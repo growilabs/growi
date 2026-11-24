@@ -1,10 +1,12 @@
 import type { IUserHasId } from '@growi/core';
 
+import type { ExternalUserGroupRow } from '~/features/external-user-group/server/models/external-user-group';
 import type { IExternalAuthProviderType } from '~/interfaces/external-auth-provider';
 import { SocketEventName } from '~/interfaces/websocket';
 import S2sMessage from '~/server/models/vo/s2s-message';
 import type { S2sMessagingService } from '~/server/service/s2s-messaging/base';
 import type { S2sMessageHandlable } from '~/server/service/s2s-messaging/handlable';
+import { deleteGroupsLeafFirst } from '~/server/service/user-group/delete-groups-leaf-first';
 import { excludeTestIdsFromTargetIds } from '~/server/util/compare-objectId';
 import loggerFactory from '~/utils/logger';
 import { prisma } from '~/utils/prisma';
@@ -16,9 +18,7 @@ import type {
   ExternalGroupProviderType,
   ExternalUserGroupTreeNode,
   ExternalUserInfo,
-  IExternalUserGroupHasId,
 } from '../../interfaces/external-user-group';
-import ExternalUserGroup from '../models/external-user-group';
 import ExternalUserGroupRelation from '../models/external-user-group-relation';
 
 const logger = loggerFactory('growi:service:external-user-group-sync-service');
@@ -126,7 +126,7 @@ abstract class ExternalUserGroupSyncService implements S2sMessageHandlable {
         node,
         parentId,
       );
-      existingExternalUserGroupIds.push(externalUserGroup._id);
+      existingExternalUserGroupIds.push(externalUserGroup.id);
       await this.setSyncStatus({
         isExecutingSync: true,
         totalCount: this.syncStatus.totalCount,
@@ -143,7 +143,7 @@ abstract class ExternalUserGroupSyncService implements S2sMessageHandlable {
       // Do not use Promise.all, because the number of promises processed can
       // exponentially grow when group tree is enormous
       for await (const childNode of node.childGroupNodes) {
-        await syncNode(childNode, externalUserGroup._id);
+        await syncNode(childNode, externalUserGroup.id);
       }
     };
 
@@ -151,7 +151,7 @@ abstract class ExternalUserGroupSyncService implements S2sMessageHandlable {
       const trees = await this.generateExternalUserGroupTrees();
       const totalCount = trees
         .map((tree) => this.getGroupCountOfTree(tree))
-        .reduce((sum, current) => sum + current);
+        .reduce((sum, current) => sum + current, 0);
 
       await this.setSyncStatus({ isExecutingSync: true, totalCount, count: 0 });
 
@@ -160,11 +160,13 @@ abstract class ExternalUserGroupSyncService implements S2sMessageHandlable {
       });
 
       if (!preserveDeletedLdapGroups) {
-        await ExternalUserGroup.deleteMany({
-          _id: { $nin: existingExternalUserGroupIds },
-          groupProviderType: this.groupProviderType,
-          provider: this.groupProviderType,
+        const groupsToDelete = await prisma.externalusergroups.findMany({
+          where: {
+            id: { notIn: existingExternalUserGroupIds },
+            provider: this.groupProviderType,
+          },
         });
+        await deleteGroupsLeafFirst(prisma.externalusergroups, groupsToDelete);
         await ExternalUserGroupRelation.removeAllInvalidRelations();
       }
       socket?.emit(
@@ -192,14 +194,14 @@ abstract class ExternalUserGroupSyncService implements S2sMessageHandlable {
    * 3. Retrun ExternalUserGroup
    * @param {string} node Node of external group tree
    * @param {string} parentId Parent group id (id in GROWI) of the group we want to create/update
-   * @returns {Promise<IExternalUserGroupHasId>} ExternalUserGroup that was created/updated
+   * @returns {Promise<ExternalUserGroupRow>} ExternalUserGroup that was created/updated
    */
   private async createUpdateExternalUserGroup(
     node: ExternalUserGroupTreeNode,
     parentId?: string,
-  ): Promise<IExternalUserGroupHasId> {
+  ): Promise<ExternalUserGroupRow> {
     const externalUserGroup =
-      await ExternalUserGroup.findAndUpdateOrCreateGroup(
+      await prisma.externalusergroups.findAndUpdateOrCreateGroup(
         node.name,
         node.id,
         this.groupProviderType,
@@ -214,7 +216,7 @@ abstract class ExternalUserGroupSyncService implements S2sMessageHandlable {
 
         if (user != null) {
           const userGroups =
-            await ExternalUserGroup.findGroupsWithAncestorsRecursively(
+            await prisma.externalusergroups.findGroupsWithAncestorsRecursively(
               externalUserGroup,
             );
           const userGroupIds = userGroups.map((g) => g._id);

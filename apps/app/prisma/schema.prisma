@@ -415,18 +415,21 @@ model externalusergrouprelations {
 }
 
 model externalusergroups {
-  id         String @id @default(auto()) @map("_id") @db.ObjectId
-  /// Field referred in an index, but found no data to define the type.
-  externalId Json?  @unique(map: "externalId_1")
-  /// Field referred in an index, but found no data to define the type.
-  name       Json?
-  /// Field referred in an index, but found no data to define the type.
-  parent     Json?
-  /// Field referred in an index, but found no data to define the type.
-  provider   Json?
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  v           Int      @default(0) @map("__v")
+  createdAt   DateTime @default(now())
+  description String   @default("")
+  externalId  String   @unique(map: "externalId_1")
+  name        String
+  parentId    String?  @map("parent") @db.ObjectId
+  provider    String
+  updatedAt   DateTime @updatedAt
+
+  parent   externalusergroups?  @relation("ExternalUserGroupParentChild", fields: [parentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  children externalusergroups[] @relation("ExternalUserGroupParentChild")
 
   @@unique([name, provider], map: "name_1_provider_1")
-  @@index([parent], map: "parent_1")
+  @@index([parentId], map: "parent_1")
 }
 
 model extractionfailurelogs {

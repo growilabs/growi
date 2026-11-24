@@ -5,12 +5,12 @@ import mongoose from 'mongoose';
 
 import { getInstance } from '^/test/setup/crowi';
 
-import ExternalUserGroup from '~/features/external-user-group/server/models/external-user-group';
 import ExternalUserGroupRelation from '~/features/external-user-group/server/models/external-user-group-relation';
 import type { PageDocument, PageModel } from '~/server/models/page';
 import { UserStatus } from '~/server/models/user/conts';
 import UserGroup from '~/server/models/user-group';
 import UserGroupRelation from '~/server/models/user-group-relation';
+import { prisma } from '~/utils/prisma';
 
 import type {
   OperationRecord,
@@ -160,10 +160,12 @@ describe('resolveReviewScope', () => {
       await UserGroup.create({ name: 'cpScopeForeignGroup' })
     )._id.toString();
     groups.external = (
-      await ExternalUserGroup.create({
-        name: 'cpScopeExternalGroup',
-        externalId: 'cp-scope-external',
-        provider: 'ldap',
+      await prisma.externalusergroups.create({
+        data: {
+          name: 'cpScopeExternalGroup',
+          externalId: 'cp-scope-external',
+          provider: 'ldap',
+        },
       })
     )._id.toString();
     await UserGroupRelation.create({
@@ -188,7 +190,9 @@ describe('resolveReviewScope', () => {
     await UserGroup.deleteMany({
       _id: { $in: [groups.member, groups.foreign] },
     });
-    await ExternalUserGroup.deleteMany({ _id: groups.external });
+    await prisma.externalusergroups.deleteMany({
+      where: { id: groups.external },
+    });
     await mongoose.model('User').deleteMany({ _id: reviewer._id });
   });
 

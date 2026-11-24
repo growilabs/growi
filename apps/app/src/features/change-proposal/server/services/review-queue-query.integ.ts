@@ -5,7 +5,6 @@ import mongoose from 'mongoose';
 
 import { getInstance } from '^/test/setup/crowi';
 
-import ExternalUserGroup from '~/features/external-user-group/server/models/external-user-group';
 import ExternalUserGroupRelation from '~/features/external-user-group/server/models/external-user-group-relation';
 import type { PageDocument, PageModel } from '~/server/models/page';
 import { UserStatus } from '~/server/models/user/conts';
@@ -69,10 +68,12 @@ describe('listReviewQueue', () => {
   const newReviewer = async (): Promise<Reviewer> => {
     const user = await newUser('Reviewer');
     const group = await UserGroup.create({ name: `cpQueueGroup${seq}` });
-    const externalGroup = await ExternalUserGroup.create({
-      name: `cpQueueExternalGroup${seq}`,
-      externalId: `cp-queue-external-${seq}`,
-      provider: 'ldap',
+    const externalGroup = await prisma.externalusergroups.create({
+      data: {
+        name: `cpQueueExternalGroup${seq}`,
+        externalId: `cp-queue-external-${seq}`,
+        provider: 'ldap',
+      },
     });
     groupIds.push(group._id.toString());
     externalGroupIds.push(externalGroup._id.toString());
@@ -191,7 +192,9 @@ describe('listReviewQueue', () => {
       relatedGroup: { $in: externalGroupIds },
     });
     await UserGroup.deleteMany({ _id: { $in: groupIds } });
-    await ExternalUserGroup.deleteMany({ _id: { $in: externalGroupIds } });
+    await prisma.externalusergroups.deleteMany({
+      where: { id: { in: externalGroupIds } },
+    });
     await mongoose.model('User').deleteMany({ _id: { $in: userIds } });
   });
 

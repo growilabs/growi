@@ -8,13 +8,13 @@ import mongoose, { type HydratedDocument, Types } from 'mongoose';
 
 import { getInstance } from '^/test/setup/crowi';
 
-import ExternalUserGroup from '~/features/external-user-group/server/models/external-user-group';
 import ExternalUserGroupRelation from '~/features/external-user-group/server/models/external-user-group-relation';
 import { SupportedTargetModel } from '~/interfaces/activity';
 import type { PageDocument, PageModel } from '~/server/models/page';
 import Subscription from '~/server/models/subscription';
 import UserGroup from '~/server/models/user-group';
 import UserGroupRelation from '~/server/models/user-group-relation';
+import { prisma } from '~/utils/prisma';
 
 import { up } from './20261207120000-delete-subscriptions-to-unviewable-pages';
 
@@ -84,12 +84,14 @@ describe('delete-subscriptions-to-unviewable-pages', () => {
       relatedGroup: userGroupId,
       relatedUser: member._id,
     });
-    const externalGroup = await ExternalUserGroup.create({
-      name: `dsup-eg-${WORKER_ID}`,
-      externalId: `dsup-eg-${WORKER_ID}`,
-      provider: 'ldap',
+    const externalGroup = await prisma.externalusergroups.create({
+      data: {
+        name: `dsup-eg-${WORKER_ID}`,
+        externalId: `dsup-eg-${WORKER_ID}`,
+        provider: 'ldap',
+      },
     });
-    externalGroupId = externalGroup._id;
+    externalGroupId = new Types.ObjectId(externalGroup.id);
     await ExternalUserGroupRelation.create({
       relatedGroup: externalGroupId,
       relatedUser: externalMember._id,
@@ -109,7 +111,9 @@ describe('delete-subscriptions-to-unviewable-pages', () => {
     await ExternalUserGroupRelation.deleteMany({
       relatedGroup: externalGroupId,
     });
-    await ExternalUserGroup.deleteOne({ _id: externalGroupId });
+    await prisma.externalusergroups.delete({
+      where: { id: externalGroupId.toString() },
+    });
     await mongoose
       .model('User')
       .deleteMany({ _id: { $in: allUsers().map((user) => user._id) } });

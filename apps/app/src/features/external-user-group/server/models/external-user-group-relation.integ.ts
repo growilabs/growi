@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 
-import ExternalUserGroup from './external-user-group';
+import { prisma } from '~/utils/prisma';
+
 import ExternalUserGroupRelation from './external-user-group-relation';
 
 // TODO: use actual user model after ~/server/models/user.js becomes importable in vitest
@@ -45,26 +46,28 @@ describe('ExternalUserGroupRelation model', () => {
       email: 'user2@example.com',
     });
 
-    await ExternalUserGroup.insertMany([
-      {
-        _id: groupId1,
-        name: 'test group 1',
-        externalId: 'testExternalId',
-        provider: 'testProvider',
-      },
-      {
-        _id: groupId2,
-        name: 'test group 2',
-        externalId: 'testExternalId2',
-        provider: 'testProvider',
-      },
-      {
-        _id: groupId3,
-        name: 'test group 3',
-        externalId: 'testExternalId3',
-        provider: 'testProvider',
-      },
-    ]);
+    await prisma.externalusergroups.createMany({
+      data: [
+        {
+          id: groupId1.toString(),
+          name: 'test group 1',
+          externalId: 'testExternalId',
+          provider: 'testProvider',
+        },
+        {
+          id: groupId2.toString(),
+          name: 'test group 2',
+          externalId: 'testExternalId2',
+          provider: 'testProvider',
+        },
+        {
+          id: groupId3.toString(),
+          name: 'test group 3',
+          externalId: 'testExternalId3',
+          provider: 'testProvider',
+        },
+      ],
+    });
   });
 
   afterEach(async () => {

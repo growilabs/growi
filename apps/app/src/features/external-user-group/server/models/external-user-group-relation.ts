@@ -6,7 +6,7 @@ import UserGroupRelation from '~/server/models/user-group-relation';
 
 import { getOrCreateModel } from '../../../../server/util/mongoose-utils';
 import type { IExternalUserGroupRelation } from '../../interfaces/external-user-group';
-import type { ExternalUserGroupDocument } from './external-user-group';
+import type { ExternalUserGroupRow } from './external-user-group';
 
 export interface ExternalUserGroupRelationDocument
   extends IExternalUserGroupRelation,
@@ -20,7 +20,7 @@ export interface ExternalUserGroupRelationModel
   PAGE_ITEMS: 50;
 
   removeAllByUserGroups: (
-    groupsToDelete: ExternalUserGroupDocument[],
+    groupsToDelete: ExternalUserGroupRow[],
   ) => Promise<any>;
 
   findAllUserIdsForUserGroups: (
@@ -28,16 +28,16 @@ export interface ExternalUserGroupRelationModel
   ) => Promise<string[]>;
 
   findGroupsWithDescendantsByGroupAndUser: (
-    group: ExternalUserGroupDocument,
+    group: ExternalUserGroupRow,
     user,
-  ) => Promise<ExternalUserGroupDocument[]>;
+  ) => Promise<ExternalUserGroupRow[]>;
 
   countByGroupIdsAndUser: (
     userGroupIds: ObjectIdLike[],
     userData,
   ) => Promise<number>;
 
-  findAllGroupsForUser: (user) => Promise<ExternalUserGroupDocument[]>;
+  findAllGroupsForUser: (user) => Promise<ExternalUserGroupRow[]>;
 
   findAllUserGroupIdsRelatedToUser: (user) => Promise<ObjectIdLike[]>;
 }

@@ -1,29 +1,14 @@
-import type { Document, Model } from 'mongoose';
 import { Schema } from 'mongoose';
-import mongoosePaginate from 'mongoose-paginate-v2';
 
-import type { IExternalUserGroup } from '~/features/external-user-group/interfaces/external-user-group';
-import UserGroup from '~/server/models/user-group';
+import type { ExternalGroupProviderType } from '~/features/external-user-group/interfaces/external-user-group';
+import type { externalusergroups } from '~/generated/prisma/client';
+import { Prisma } from '~/generated/prisma/client';
 import { getOrCreateModel } from '~/server/util/mongoose-utils';
+import type { prisma } from '~/utils/prisma';
 
-export interface ExternalUserGroupDocument
-  extends IExternalUserGroup,
-    Document {}
-
-export interface ExternalUserGroupModel
-  extends Model<ExternalUserGroupDocument> {
-  // biome-ignore lint/suspicious/noExplicitAny: ignore
-  [x: string]: any; // for old methods
-
-  PAGE_ITEMS: 10;
-
-  findGroupsWithDescendantsRecursively: (
-    groups: ExternalUserGroupDocument[],
-    descendants?: ExternalUserGroupDocument[],
-  ) => Promise<ExternalUserGroupDocument[]>;
-}
-
-const schema = new Schema<ExternalUserGroupDocument, ExternalUserGroupModel>(
+// TODO: remove mongoose model and use `prisma db push` after all models are migrated to prisma.
+// Until then, use mongoose to automatically create collections and indexes when connected.
+const schema = new Schema(
   {
     name: { type: String, required: true },
     parent: {
@@ -39,60 +24,203 @@ const schema = new Schema<ExternalUserGroupDocument, ExternalUserGroupModel>(
     timestamps: true,
   },
 );
-schema.plugin(mongoosePaginate);
 // group name should be unique for each provider
 schema.index({ name: 1, provider: 1 }, { unique: true });
+getOrCreateModel('ExternalUserGroup', schema);
 
-/**
- * Find group that has specified externalId and update, or create one if it doesn't exist.
- * @param name ExternalUserGroup name
- * @param name ExternalUserGroup externalId
- * @param name ExternalUserGroup provider
- * @param name ExternalUserGroup description
- * @param name ExternalUserGroup parentId
- * @returns ExternalUserGroupDocument[]
- */
-schema.statics.findAndUpdateOrCreateGroup = async function (
-  name: string,
-  externalId: string,
-  provider: string,
-  description?: string,
-  parentId?: string,
-) {
-  let parent: ExternalUserGroupDocument | null = null;
-  if (parentId != null) {
-    parent = await this.findOne({ _id: parentId });
-    if (parent == null) {
-      throw Error('Parent does not exist.');
-    }
-  }
+const PAGE_ITEMS = 10;
 
-  return this.findOneAndUpdate(
-    { externalId },
-    {
-      name,
-      description,
-      provider,
-      parent,
-    },
-    { upsert: true, new: true },
-  );
+// `parentId: null` alone does not match documents that have no `parent` field at all,
+// which Mongoose's `{ parent: null }` did
+const ROOT_GROUP_WHERE = {
+  OR: [{ parentId: null }, { parentId: { isSet: false } }],
 };
 
-schema.statics.findWithPagination = UserGroup.findWithPagination;
+// `_id` / `__v` are the backward-compat aliases declared in the extension below.
+export type ExternalUserGroupRow = externalusergroups & {
+  _id: string;
+  __v: number;
+};
 
-schema.statics.findChildrenByParentIds = UserGroup.findChildrenByParentIds;
+export const extension = Prisma.defineExtension((client) => {
+  return client.$extends({
+    result: {
+      externalusergroups: {
+        // for backward compatibility with mongoose
+        _id: {
+          needs: { id: true },
+          compute(model) {
+            return model.id;
+          },
+        },
+        // for backward compatibility with mongoose
+        __v: {
+          needs: { v: true },
+          compute(model) {
+            return model.v;
+          },
+        },
+      },
+    },
+    model: {
+      externalusergroups: {
+        /**
+         * Find group that has specified externalId and update, or create one if it doesn't exist.
+         */
+        async findAndUpdateOrCreateGroup(
+          name: string,
+          externalId: string,
+          provider: ExternalGroupProviderType,
+          description?: string,
+          parentId?: string,
+        ): Promise<ExternalUserGroupRow> {
+          const context =
+            Prisma.getExtensionContext<typeof prisma.externalusergroups>(this);
 
-schema.statics.findGroupsWithAncestorsRecursively =
-  UserGroup.findGroupsWithAncestorsRecursively;
+          if (parentId != null) {
+            const parent = await context.findUnique({
+              where: { id: parentId },
+            });
+            if (parent == null) {
+              throw Error('Parent does not exist.');
+            }
+          }
 
-schema.statics.findGroupsWithDescendantsRecursively =
-  UserGroup.findGroupsWithDescendantsRecursively;
+          const data = {
+            name,
+            description,
+            provider,
+            parentId: parentId ?? null,
+          };
+          return context.upsert({
+            where: { externalId },
+            create: { ...data, externalId },
+            update: data,
+          });
+        },
 
-schema.statics.findGroupsWithDescendantsById =
-  UserGroup.findGroupsWithDescendantsById;
+        /**
+         * List root groups. `pagination: false` returns all of them.
+         */
+        async findWithPagination(opts: {
+          page?: number;
+          limit?: number;
+          offset?: number;
+          pagination?: boolean;
+        }): Promise<{
+          docs: ExternalUserGroupRow[];
+          totalDocs: number;
+          limit?: number;
+        }> {
+          const context =
+            Prisma.getExtensionContext<typeof prisma.externalusergroups>(this);
+          const where = ROOT_GROUP_WHERE;
 
-export default getOrCreateModel<
-  ExternalUserGroupDocument,
-  ExternalUserGroupModel
->('ExternalUserGroup', schema);
+          if (opts.pagination === false) {
+            const docs = await context.findMany({ where });
+            return { docs, totalDocs: docs.length };
+          }
+
+          const limit = opts.limit ?? PAGE_ITEMS;
+          const offset = opts.offset ?? ((opts.page ?? 1) - 1) * limit;
+          const { docs, totalDocs } = await context.paginate({
+            where,
+            offset,
+            limit,
+          });
+          return { docs, totalDocs, limit };
+        },
+
+        /**
+         * Without `parentIds` the root groups are returned, as `{ parent: { $in: undefined } }` did.
+         */
+        async findChildrenByParentIds(
+          parentIds: string[] | undefined,
+          includeGrandChildren = false,
+        ): Promise<{
+          childUserGroups: ExternalUserGroupRow[];
+          grandChildUserGroups: ExternalUserGroupRow[] | null;
+        }> {
+          const context =
+            Prisma.getExtensionContext<typeof prisma.externalusergroups>(this);
+
+          const childUserGroups = await context.findMany({
+            where:
+              parentIds == null
+                ? ROOT_GROUP_WHERE
+                : { parentId: { in: parentIds } },
+          });
+          const grandChildUserGroups = includeGrandChildren
+            ? await context.findMany({
+                where: { parentId: { in: childUserGroups.map((g) => g.id) } },
+              })
+            : null;
+
+          return { childUserGroups, grandChildUserGroups };
+        },
+
+        /**
+         * Prepend the ancestors of `group` to `ancestors` (root first).
+         * Pass `[]` as `ancestors` to exclude `group` itself from the result.
+         */
+        async findGroupsWithAncestorsRecursively(
+          group: ExternalUserGroupRow,
+          ancestors: ExternalUserGroupRow[] = [group],
+        ): Promise<ExternalUserGroupRow[]> {
+          const context =
+            Prisma.getExtensionContext<typeof prisma.externalusergroups>(this);
+
+          let result = ancestors;
+          let current = group;
+          while (current.parentId != null) {
+            const parent = await context.findUnique({
+              where: { id: current.parentId },
+            });
+            if (parent == null) {
+              break;
+            }
+            result = [parent, ...result];
+            current = parent;
+          }
+          return result;
+        },
+
+        /**
+         * Append all descendants of `groups` to `descendants`.
+         * Pass `[]` as `descendants` to exclude `groups` themselves from the result.
+         * TODO: use $graphLookup
+         */
+        async findGroupsWithDescendantsRecursively(
+          groups: ExternalUserGroupRow[],
+          descendants: ExternalUserGroupRow[] = groups,
+        ): Promise<ExternalUserGroupRow[]> {
+          const context =
+            Prisma.getExtensionContext<typeof prisma.externalusergroups>(this);
+
+          let result = descendants;
+          let current = groups;
+          while (current.length > 0) {
+            current = await context.findMany({
+              where: { parentId: { in: current.map((g) => g.id) } },
+            });
+            result = result.concat(current);
+          }
+          return result;
+        },
+
+        async findGroupsWithDescendantsById(
+          groupId: string,
+        ): Promise<ExternalUserGroupRow[]> {
+          const context =
+            Prisma.getExtensionContext<typeof prisma.externalusergroups>(this);
+
+          const root = await context.findUnique({ where: { id: groupId } });
+          if (root == null) {
+            throw Error('The root user group does not exist');
+          }
+          return context.findGroupsWithDescendantsRecursively([root]);
+        },
+      },
+    },
+  });
+});

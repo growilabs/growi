@@ -23,7 +23,6 @@ import mongoosePaginate from 'mongoose-paginate-v2';
 import uniqueValidator from 'mongoose-unique-validator';
 import nodePath from 'path';
 
-import type { ExternalUserGroupDocument } from '~/features/external-user-group/server/models/external-user-group';
 import ExternalUserGroupRelation from '~/features/external-user-group/server/models/external-user-group-relation';
 import type {
   IOptionsForCreate,
@@ -43,7 +42,6 @@ import {
   populateDataToShowRevision,
 } from './obsolete-page';
 import { USER_FIELDS_EXCEPT_CONFIDENTIAL } from './user/conts';
-import type { UserGroupDocument } from './user-group';
 import UserGroupRelation from './user-group-relation';
 
 type ObjectId = mongoose.Types.ObjectId;
@@ -201,7 +199,7 @@ export interface PageModel extends Model<PageDocument> {
   }>;
   removeGroupsToDeleteFromPages(
     pages: PageDocument[],
-    groupsToDelete: UserGroupDocument[] | ExternalUserGroupDocument[],
+    groupsToDelete: { _id?: ObjectIdLike }[],
   ): Promise<void>;
 
   PageQueryBuilder: typeof PageQueryBuilder;
@@ -1510,9 +1508,9 @@ schema.statics.findNonEmptyClosestAncestor = async function (
 
 schema.statics.removeGroupsToDeleteFromPages = async function (
   pages: PageDocument[],
-  groupsToDelete: UserGroupDocument[] | ExternalUserGroupDocument[],
+  groupsToDelete: { _id?: ObjectIdLike }[],
 ) {
-  const groupsToDeleteIds = groupsToDelete.map((group) => group._id.toString());
+  const groupsToDeleteIds = groupsToDelete.map((group) => String(group._id));
   const pageGroups = pages.reduce(
     (
       acc: { canPublicize: PageDocument[]; cannotPublicize: PageDocument[] },

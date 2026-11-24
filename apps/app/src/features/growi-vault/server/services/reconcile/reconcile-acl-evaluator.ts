@@ -102,7 +102,7 @@ export function createAclEvaluator(deps: {
 
       // 2. Map groups to their _id values for the grant filter.
       //    getUserRelatedGroups returns PopulatedGrantedGroup[] = { type, item }.
-      //    The _id lives on item (UserGroupDocument / ExternalUserGroupDocument).
+      //    The _id lives on item (UserGroupDocument / ExternalUserGroupRow).
       const groupIds = userRelatedGroups.map((g) => g.item._id);
 
       // 3. Build a Mongoose query from baseQuery and apply the viewer condition.

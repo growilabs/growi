@@ -13,6 +13,7 @@ import { mock } from 'vitest-mock-extended';
 
 import { getInstance } from '^/test/setup/crowi';
 
+import type { ExternalUserGroupRow } from '~/features/external-user-group/server/models/external-user-group';
 import type Crowi from '~/server/crowi';
 import type { PageModel } from '~/server/models/page';
 import PageOperation from '~/server/models/page-operation';
@@ -20,15 +21,14 @@ import { configManager } from '~/server/service/config-manager';
 import instanciateExternalAccountService from '~/server/service/external-account';
 import type PassportService from '~/server/service/passport';
 import type { S2sMessagingService } from '~/server/service/s2s-messaging/base';
+import { deleteGroupsLeafFirst } from '~/server/service/user-group/delete-groups-leaf-first';
 import { prisma } from '~/utils/prisma';
 
 import type {
   ExternalUserGroupTreeNode,
   IExternalUserGroup,
-  IExternalUserGroupHasId,
 } from '../../interfaces/external-user-group';
 import { ExternalGroupProviderType } from '../../interfaces/external-user-group';
-import ExternalUserGroup from '../models/external-user-group';
 import ExternalUserGroupRelation from '../models/external-user-group-relation';
 import ExternalUserGroupSyncService from './external-user-group-sync';
 
@@ -101,12 +101,14 @@ class TestExternalUserGroupSyncService extends ExternalUserGroupSyncService {
 }
 
 const checkGroup = (
-  group: IExternalUserGroupHasId,
-  expected: Omit<IExternalUserGroup, 'createdAt'>,
+  group: ExternalUserGroupRow,
+  expected: Omit<IExternalUserGroup, 'createdAt' | 'parent'> & {
+    parentId: string | null;
+  },
 ) => {
   const actual = {
     name: group.name,
-    parent: group.parent,
+    parentId: group.parentId,
     description: group.description,
     externalId: group.externalId,
     provider: group.provider,
@@ -115,8 +117,8 @@ const checkGroup = (
 };
 
 const checkSync = async (autoGenerateUserOnGroupSync = true) => {
-  const grandParentGroup = await ExternalUserGroup.findOne({
-    name: 'grandParentGroup',
+  const grandParentGroup = await prisma.externalusergroups.findFirst({
+    where: { name: 'grandParentGroup' },
   });
   expect(grandParentGroup).not.toBeNull();
   checkGroup(grandParentGroup!, {
@@ -124,31 +126,35 @@ const checkSync = async (autoGenerateUserOnGroupSync = true) => {
     name: 'grandParentGroup',
     description: 'this is a grand parent group',
     provider: 'ldap',
-    parent: null,
+    parentId: null,
   });
 
-  const parentGroup = await ExternalUserGroup.findOne({ name: 'parentGroup' });
+  const parentGroup = await prisma.externalusergroups.findFirst({
+    where: { name: 'parentGroup' },
+  });
   expect(parentGroup).not.toBeNull();
   checkGroup(parentGroup!, {
     externalId: 'cn=parentGroup,ou=groups,dc=example,dc=org',
     name: 'parentGroup',
     description: 'this is a parent group',
     provider: 'ldap',
-    parent: grandParentGroup!._id,
+    parentId: grandParentGroup!._id,
   });
 
-  const childGroup = await ExternalUserGroup.findOne({ name: 'childGroup' });
+  const childGroup = await prisma.externalusergroups.findFirst({
+    where: { name: 'childGroup' },
+  });
   expect(childGroup).not.toBeNull();
   checkGroup(childGroup!, {
     externalId: 'cn=childGroup,ou=groups,dc=example,dc=org',
     name: 'childGroup',
     description: 'this is a child group',
     provider: 'ldap',
-    parent: parentGroup!._id,
+    parentId: parentGroup!._id,
   });
 
-  const previouslySyncedGroup = await ExternalUserGroup.findOne({
-    name: 'previouslySyncedGroup',
+  const previouslySyncedGroup = await prisma.externalusergroups.findFirst({
+    where: { name: 'previouslySyncedGroup' },
   });
   expect(previouslySyncedGroup).not.toBeNull();
   checkGroup(previouslySyncedGroup!, {
@@ -156,7 +162,7 @@ const checkSync = async (autoGenerateUserOnGroupSync = true) => {
     name: 'previouslySyncedGroup',
     description: 'this is a previouslySynced group',
     provider: 'ldap',
-    parent: null,
+    parentId: null,
   });
 
   const grandParentGroupRelations = await ExternalUserGroupRelation.find({
@@ -310,11 +316,13 @@ describe('ExternalUserGroupSyncService.syncExternalUserGroups', () => {
     // Create new testService instance for each test to reset syncStatus
     testService = new TestExternalUserGroupSyncService(null, null);
 
-    await ExternalUserGroup.create({
-      name: 'nameBeforeEdit',
-      description: 'this is a description before edit',
-      externalId: 'cn=previouslySyncedGroup,ou=groups,dc=example,dc=org',
-      provider: 'ldap',
+    await prisma.externalusergroups.create({
+      data: {
+        name: 'nameBeforeEdit',
+        description: 'this is a description before edit',
+        externalId: 'cn=previouslySyncedGroup,ou=groups,dc=example,dc=org',
+        provider: 'ldap',
+      },
     });
   });
 
@@ -337,7 +345,10 @@ describe('ExternalUserGroupSyncService.syncExternalUserGroups', () => {
       ).toBe(0);
     }, 5000);
 
-    await ExternalUserGroup.deleteMany();
+    await deleteGroupsLeafFirst(
+      prisma.externalusergroups,
+      await prisma.externalusergroups.findMany(),
+    );
     await ExternalUserGroupRelation.deleteMany();
     await mongoose.model('User').deleteMany({
       username: {
@@ -346,6 +357,7 @@ describe('ExternalUserGroupSyncService.syncExternalUserGroups', () => {
           'parentGroupUser',
           'grandParentGroupUser',
           'previouslySyncedGroupUser',
+          'nonExistentGroupUser',
         ],
       },
     });
@@ -417,11 +429,22 @@ describe('ExternalUserGroupSyncService.syncExternalUserGroups', () => {
       const groupId = new Types.ObjectId();
       const userId = new Types.ObjectId();
 
-      await ExternalUserGroup.create({
-        _id: groupId,
-        name: 'non existent group',
-        externalId: 'cn=nonExistentGroup,ou=groups,dc=example,dc=org',
-        provider: 'ldap',
+      await prisma.externalusergroups.create({
+        data: {
+          id: groupId.toString(),
+          name: 'non existent group',
+          externalId: 'cn=nonExistentGroup,ou=groups,dc=example,dc=org',
+          provider: 'ldap',
+        },
+      });
+      // a stale child of the stale group: both must be deleted in one sync
+      await prisma.externalusergroups.create({
+        data: {
+          name: 'non existent child group',
+          externalId: 'cn=nonExistentChildGroup,ou=groups,dc=example,dc=org',
+          provider: 'ldap',
+          parentId: groupId.toString(),
+        },
       });
       await mongoose
         .model('User')
@@ -435,8 +458,19 @@ describe('ExternalUserGroupSyncService.syncExternalUserGroups', () => {
     it('syncs groups and deletes groups that do not exist externally', async () => {
       await testService.syncExternalUserGroups();
       await checkSync();
-      expect(await ExternalUserGroup.countDocuments()).toBe(4);
+      expect(await prisma.externalusergroups.count()).toBe(4);
       expect(await ExternalUserGroupRelation.countDocuments()).toBe(7);
+    });
+
+    it('deletes a stale group together with its stale children', async () => {
+      await testService.syncExternalUserGroups();
+
+      const staleGroups = await prisma.externalusergroups.findMany({
+        where: {
+          name: { in: ['non existent group', 'non existent child group'] },
+        },
+      });
+      expect(staleGroups).toHaveLength(0);
     });
   });
 });

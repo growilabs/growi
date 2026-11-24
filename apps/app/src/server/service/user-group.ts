@@ -21,6 +21,7 @@ import type {
   UserGroupRelationModel,
 } from '../models/user-group-relation';
 import UserGroupRelation from '../models/user-group-relation';
+import type { GroupNode, GroupStore } from './user-group/group-store';
 
 const logger = loggerFactory('growi:service:UserGroupService');
 
@@ -203,6 +204,41 @@ class UserGroupService implements IUserGroupService {
     await userGroupRelationModel.removeAllByUserGroups(groupsToDelete);
 
     return deletedGroups;
+  }
+
+  /**
+   * Remove the group tree rooted at `rootGroupId`, handling its private pages first.
+   * TODO: replace removeCompletelyByRootGroupId with this after UserGroup is migrated to prisma.
+   */
+  async removeCompletelyByRootGroupIdWithStore<
+    G extends GroupNode & { _id: ObjectIdLike },
+  >(
+    rootGroupId: string,
+    action: PageActionOnGroupDelete,
+    user: IUser,
+    store: GroupStore<G>,
+    transferToUserGroup?: IGrantedGroup,
+  ): Promise<{ deletedCount: number }> {
+    const rootGroup = await store.findById(rootGroupId);
+    if (rootGroup == null) {
+      throw new Error(`UserGroup data does not exist. id: ${rootGroupId}`);
+    }
+
+    const groupsToDelete = await store.findWithDescendants([rootGroup]);
+
+    // 1. update page
+    await this.crowi.pageService.handlePrivatePagesForGroupsToDelete(
+      groupsToDelete,
+      action,
+      transferToUserGroup,
+      user,
+    );
+    // 2. remove all groups
+    const deleted = await store.deleteLeafFirst(groupsToDelete);
+    // 3. remove all relations
+    await store.removeRelations(groupsToDelete);
+
+    return deleted;
   }
 
   async removeUserByUsername(

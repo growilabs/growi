@@ -1,6 +1,5 @@
 import mongoose from 'mongoose';
 
-import ExternalUserGroup from '~/features/external-user-group/server/models/external-user-group';
 import userModelFactory from '~/server/models/user';
 import UserGroup from '~/server/models/user-group';
 
@@ -128,7 +127,7 @@ const DRIFT_TARGETS: readonly DriftTarget[] = [
   {
     collection: 'externalusergroups',
     declaredFieldGroups: toFieldGroups(EXTERNAL_USER_GROUP_UNIQUE_KEYS),
-    schema: ExternalUserGroup.schema,
+    schema: mongoose.model('ExternalUserGroup').schema,
   },
 ];
 

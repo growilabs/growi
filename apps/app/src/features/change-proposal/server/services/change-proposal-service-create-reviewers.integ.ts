@@ -3,7 +3,6 @@ import mongoose from 'mongoose';
 
 import { getInstance } from '^/test/setup/crowi';
 
-import ExternalUserGroup from '~/features/external-user-group/server/models/external-user-group';
 import type Crowi from '~/server/crowi';
 import { UserStatus } from '~/server/models/user/conts';
 import UserGroup from '~/server/models/user-group';
@@ -116,10 +115,12 @@ describe('ChangeProposalService.createProposal: reviewers and purpose', () => {
     await kit.setUp();
     const group = await UserGroup.create({ name: GROUP_NAME });
     groupId = group._id.toString();
-    const externalGroup = await ExternalUserGroup.create({
-      name: EXTERNAL_GROUP_NAME,
-      externalId: EXTERNAL_GROUP_NAME,
-      provider: 'ldap',
+    const externalGroup = await prisma.externalusergroups.create({
+      data: {
+        name: EXTERNAL_GROUP_NAME,
+        externalId: EXTERNAL_GROUP_NAME,
+        provider: 'ldap',
+      },
     });
     externalGroupId = externalGroup._id.toString();
     service = createChangeProposalService(crowi, {
@@ -150,7 +151,9 @@ describe('ChangeProposalService.createProposal: reviewers and purpose', () => {
       where: { requester: idOf(users.requester) },
     });
     await UserGroup.deleteMany({ name: GROUP_NAME });
-    await ExternalUserGroup.deleteMany({ name: EXTERNAL_GROUP_NAME });
+    await prisma.externalusergroups.deleteMany({
+      where: { name: EXTERNAL_GROUP_NAME },
+    });
     await kit.tearDown();
   });
 

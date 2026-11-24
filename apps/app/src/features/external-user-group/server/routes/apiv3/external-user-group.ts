@@ -5,8 +5,9 @@ import type { Request } from 'express';
 import { Router } from 'express';
 import { body, param, query, validationResult } from 'express-validator';
 
-import ExternalUserGroup from '~/features/external-user-group/server/models/external-user-group';
+import type { ExternalUserGroupRow } from '~/features/external-user-group/server/models/external-user-group';
 import ExternalUserGroupRelation from '~/features/external-user-group/server/models/external-user-group-relation';
+import { externalUserGroupStore } from '~/features/external-user-group/server/service/external-user-group-store';
 import { SupportedAction } from '~/interfaces/activity';
 import type { PageActionOnGroupDelete } from '~/interfaces/user-group';
 import type Crowi from '~/server/crowi';
@@ -20,8 +21,18 @@ import type { ApiV3Response } from '~/server/routes/apiv3/interfaces/apiv3-respo
 import { configManager } from '~/server/service/config-manager';
 import type UserGroupService from '~/server/service/user-group';
 import loggerFactory from '~/utils/logger';
+import { prisma } from '~/utils/prisma';
 
 const logger = loggerFactory('growi:routes:apiv3:external-user-group');
+
+// the client still expects `parent` instead of Prisma's `parentId`
+const toLegacyExternalUserGroup = ({
+  parentId,
+  ...group
+}: ExternalUserGroupRow) => ({
+  ...group,
+  parent: parentId,
+});
 
 const router = Router();
 
@@ -173,18 +184,18 @@ export const setup = (crowi: Crowi): Router => {
         const pagination =
           query.pagination != null ? query.pagination !== 'false' : undefined;
 
-        const result = await ExternalUserGroup.findWithPagination({
+        const result = await prisma.externalusergroups.findWithPagination({
           page,
           limit,
           offset,
           pagination,
         });
-        const {
-          docs: userGroups,
-          totalDocs: totalUserGroups,
-          limit: pagingLimit,
-        } = result;
-        return res.apiv3({ userGroups, totalUserGroups, pagingLimit });
+        const { docs, totalDocs: totalUserGroups, limit: pagingLimit } = result;
+        return res.apiv3({
+          userGroups: docs.map(toLegacyExternalUserGroup),
+          totalUserGroups,
+          pagingLimit,
+        });
       } catch (err) {
         const msg = 'Error occurred in fetching external user group list';
         logger.error('Error', err);
@@ -233,12 +244,25 @@ export const setup = (crowi: Crowi): Router => {
       const { groupId } = req.query;
 
       try {
-        const userGroup = await ExternalUserGroup.findOne({
-          _id: { $eq: groupId },
+        const userGroup = await prisma.externalusergroups.findUnique({
+          where: { id: groupId },
         });
+        if (userGroup == null) {
+          return res.apiv3Err(
+            new ErrorV3(
+              'The external user group does not exist',
+              'external-user-group-not-found',
+            ),
+            404,
+          );
+        }
         const ancestorUserGroups =
-          await ExternalUserGroup.findGroupsWithAncestorsRecursively(userGroup);
-        return res.apiv3({ ancestorUserGroups });
+          await prisma.externalusergroups.findGroupsWithAncestorsRecursively(
+            userGroup,
+          );
+        return res.apiv3({
+          ancestorUserGroups: ancestorUserGroups.map(toLegacyExternalUserGroup),
+        });
       } catch (err) {
         const msg = 'Error occurred while searching user groups';
         logger.error(msg, err);
@@ -297,13 +321,18 @@ export const setup = (crowi: Crowi): Router => {
         const { parentIds, includeGrandChildren = false } = req.query;
 
         const externalUserGroupsResult =
-          await ExternalUserGroup.findChildrenByParentIds(
+          await prisma.externalusergroups.findChildrenByParentIds(
             parentIds,
             includeGrandChildren,
           );
         return res.apiv3({
-          childUserGroups: externalUserGroupsResult.childUserGroups,
-          grandChildUserGroups: externalUserGroupsResult.grandChildUserGroups,
+          childUserGroups: externalUserGroupsResult.childUserGroups.map(
+            toLegacyExternalUserGroup,
+          ),
+          grandChildUserGroups:
+            externalUserGroupsResult.grandChildUserGroups?.map(
+              toLegacyExternalUserGroup,
+            ) ?? null,
         });
       } catch (err) {
         const msg = 'Error occurred in fetching child user group list';
@@ -350,8 +379,13 @@ export const setup = (crowi: Crowi): Router => {
       const { id } = req.params;
 
       try {
-        const userGroup = await ExternalUserGroup.findById(id);
-        return res.apiv3({ userGroup });
+        const userGroup = await prisma.externalusergroups.findUnique({
+          where: { id },
+        });
+        return res.apiv3({
+          userGroup:
+            userGroup != null ? toLegacyExternalUserGroup(userGroup) : null,
+        });
       } catch (err) {
         const msg = 'Error occurred while getting external user group';
         logger.error(msg, err);
@@ -431,13 +465,12 @@ export const setup = (crowi: Crowi): Router => {
       try {
         const userGroups = await (
           crowi.userGroupService as UserGroupService
-        ).removeCompletelyByRootGroupId(
+        ).removeCompletelyByRootGroupIdWithStore(
           deleteGroupId,
           actionName,
           req.user,
+          externalUserGroupStore,
           transferToUserGroup,
-          ExternalUserGroup,
-          ExternalUserGroupRelation,
         );
 
         const parameters = {
@@ -445,7 +478,9 @@ export const setup = (crowi: Crowi): Router => {
         };
         activityEvent.emit('update', res.locals.activity._id, parameters);
 
-        return res.apiv3({ userGroups });
+        // Keep the response shape of Mongoose's DeleteResult for API consumers;
+        // Prisma's delete result has no `acknowledged`.
+        return res.apiv3({ userGroups: { acknowledged: true, ...userGroups } });
       } catch (err) {
         const msg = 'Error occurred while deleting user groups';
         logger.error(msg, err);
@@ -503,17 +538,17 @@ export const setup = (crowi: Crowi): Router => {
       const { description } = req.body;
 
       try {
-        const userGroup = await ExternalUserGroup.findOneAndUpdate(
-          { _id: id },
-          { $set: { description } },
-        );
+        const userGroup = await prisma.externalusergroups.update({
+          where: { id },
+          data: { description },
+        });
 
         const parameters = {
           action: SupportedAction.ACTION_ADMIN_USER_GROUP_UPDATE,
         };
         activityEvent.emit('update', res.locals.activity._id, parameters);
 
-        return res.apiv3({ userGroup });
+        return res.apiv3({ userGroup: toLegacyExternalUserGroup(userGroup) });
       } catch (err) {
         const msg = 'Error occurred in updating an external user group';
         logger.error(msg, err);
@@ -563,9 +598,8 @@ export const setup = (crowi: Crowi): Router => {
       const { id } = req.params;
 
       try {
-        const externalUserGroup = await ExternalUserGroup.findById(id);
         const userGroupRelations = await ExternalUserGroupRelation.find({
-          relatedGroup: externalUserGroup,
+          relatedGroup: id,
         }).populate('relatedUser');
         const serialized = userGroupRelations.map((relation) =>
           serializeUserGroupRelationSecurely(relation),
