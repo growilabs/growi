@@ -1,25 +1,15 @@
 import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import type {
-  IDataWithMeta,
-  IPage,
-  IPageInfoExt,
-  IPageNotFoundInfo,
-} from '@growi/core';
+import type { IPage } from '@growi/core';
 import {
   AllSubscriptionStatusType,
   getIdForRef,
-  isIPageNotFoundInfo,
   PageGrant,
   SCOPE,
   SubscriptionStatusType,
 } from '@growi/core';
 import { ErrorV3 } from '@growi/core/dist/models';
-import {
-  convertToNewAffiliationPath,
-  isUserPage,
-  isUsersTopPage,
-} from '@growi/core/dist/utils/page-path-utils';
+import { convertToNewAffiliationPath } from '@growi/core/dist/utils/page-path-utils';
 import { normalizePath } from '@growi/core/dist/utils/path-utils';
 import type { HydratedDocument } from 'mongoose';
 import mongoose from 'mongoose';
