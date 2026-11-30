@@ -533,17 +533,7 @@ async function applyBulkUpsert(
   const revisionIds = filteredEntries.map((e) => e.revisionId);
   const revisionMap = new Map<string, string>(); // revisionId → body
 
-  const { query, skippedIds } = RevisionModel.bodyQueryByIds(revisionIds);
-  if (skippedIds.length > 0) {
-    logger.warn(
-      {
-        instructionId: String(instruction._id),
-        skippedCount: skippedIds.length,
-        skippedIds,
-      },
-      'bulk-upsert: skipped invalid revisionId(s) in instruction',
-    );
-  }
+  const { query } = RevisionModel.bodyQueryByIds(revisionIds);
   const cursor = query.cursor();
   for await (const rawDoc of cursor) {
     // Mongoose document cursor yields typed documents; cast for safe field access.
@@ -551,9 +541,32 @@ async function applyBulkUpsert(
     revisionMap.set(String(doc._id), doc.body);
   }
 
+  // Presence in the map decides, not the body: an empty body is a real revision.
+  // An id that bodyQueryByIds rejected as invalid can never be in the map.
+  const writableEntries = filteredEntries.filter((e) =>
+    revisionMap.has(e.revisionId),
+  );
+  const missingRevisionIds = filteredEntries
+    .filter((e) => !revisionMap.has(e.revisionId))
+    .map((e) => e.revisionId);
+  if (missingRevisionIds.length > 0) {
+    logger.warn(
+      {
+        instructionId: String(instruction._id),
+        missingCount: missingRevisionIds.length,
+        missingRevisionIds,
+      },
+      'bulk-upsert: skipped entries whose revision was not found',
+    );
+  }
+  if (writableEntries.length === 0) {
+    // No revision found — no commit, no vault_namespace_state update.
+    return;
+  }
+
   // Compute (filePath, blobOid) in parallel with concurrency 16.
   const tasks: Array<() => Promise<{ filePath: string; blobOid: string }>> =
-    filteredEntries.map((entry) => async () => {
+    writableEntries.map((entry) => async () => {
       const filePath = VaultPathMapper.map(entry.pagePath);
       const body = revisionMap.get(entry.revisionId) ?? '';
       const bodyBuffer = Buffer.from(body);
@@ -568,13 +581,13 @@ async function applyBulkUpsert(
   const rootEntries = await readRootTree(namespace);
   const newTreeOid = await applyPatchesToTree(rootEntries, patches);
 
-  const firstEntry = filteredEntries[0];
-  const lastEntry = filteredEntries[filteredEntries.length - 1];
+  const firstEntry = writableEntries[0];
+  const lastEntry = writableEntries[writableEntries.length - 1];
 
   const message =
-    `vault: ${namespace} bulk-upsert ${filteredEntries.length} entries\n\n` +
+    `vault: ${namespace} bulk-upsert ${writableEntries.length} entries\n\n` +
     `operation: bulk-upsert\n` +
-    `entryCount: ${filteredEntries.length}\n` +
+    `entryCount: ${writableEntries.length}\n` +
     `firstPageId: ${firstEntry.pageId}\n` +
     `lastPageId: ${lastEntry.pageId}\n` +
     `issuedAt: ${instruction.issuedAt.toISOString()}`;

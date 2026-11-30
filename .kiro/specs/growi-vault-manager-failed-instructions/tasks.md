@@ -49,7 +49,7 @@
   - _Depends: 1.1, 1.3_
 
 - [ ] 2. 指示を Vault に反映する処理の変更
-- [ ] 2.1 `bulk-upsert` が、版の見つからないページを飛ばすようにする
+- [x] 2.1 `bulk-upsert` が、版の見つからないページを飛ばすようにする
   - 版が見つからないページは、ファイルを書かず、既存のファイルにも手を加えない。版が見つかるページはすべて反映する
   - 版が見つからないページがあったら、指示の識別子・件数・版の識別子を、警告として 1 回出す
   - 版が見つかるページが 1 つも無ければ、commit を作らずに戻る
@@ -172,3 +172,4 @@
 - `abandonedAt` に 30 日より古い日時を入れたテストデータは、MongoDB の TTL の処理（60 秒ごと）に消されることがある。テストでは直近の日時を使う。
 - 指示を流し直しの対象として DB に置く結合テストは、テスト用サーバーの change stream に先に処理されないよう、`restartIntegServer` でサーバーを止めてから置く（`vault-instruction-model.integ.ts` の `withServerStopped` を参照）。
 - `vault-namespace-builder.spec.ts` の `makeInstruction` は `as VaultInstructionDoc` の cast で `abandonedAt` の欠落を隠している。このファイルを触るタスクで、cast を外して `abandonedAt: null` を足す。
+- `vault-namespace-builder.spec.ts` は repo の保存の処理をファイル全体で mock している。ファイルの中身を確かめるテストは、実際の bare リポジトリを一時ディレクトリに作る別の spec（`vault-namespace-builder.bulk-missing-revision.spec.ts` が手本）に書く。テストは 1 件ずつ単独で通ること（`-t` で確かめる）、一時ディレクトリを `afterAll` で消すこと。

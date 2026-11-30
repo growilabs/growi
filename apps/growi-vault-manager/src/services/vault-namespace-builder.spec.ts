@@ -109,9 +109,10 @@ function makeInstruction(
     processedAt: null,
     attempts: 0,
     lastError: null,
+    abandonedAt: null,
     payload: {},
     ...overrides,
-  } as VaultInstructionDoc;
+  };
 }
 
 type MockFn = ReturnType<typeof vi.fn> & {
@@ -566,7 +567,7 @@ describe('op: bulk-upsert', () => {
     expect(mockLoggerWarn).toHaveBeenCalledWith(
       expect.objectContaining({
         instructionId: 'inst-bulk-mixed',
-        skippedCount: INVALID_COUNT,
+        missingCount: INVALID_COUNT,
       }),
       expect.stringContaining('skipped'),
     );
