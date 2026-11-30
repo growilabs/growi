@@ -153,7 +153,7 @@ export const ImageCommentButton = (
   }
 
   return (
-    <SelectionPopover range={range}>
+    <SelectionPopover range={range} cursorEdge="end">
       {/* biome-ignore lint/a11y/noStaticElementInteractions: not an interactive element itself — it only keeps the button it wraps open while the pointer is on it */}
       <div
         onPointerEnter={cancelHide}
