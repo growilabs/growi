@@ -100,6 +100,7 @@ export function createVaultInstructionWatcher(): VaultInstructionWatcher {
       payload: doc.payload,
       issuedAt: doc.issuedAt,
       processedAt: doc.processedAt,
+      abandonedAt: doc.abandonedAt,
       attempts: doc.attempts,
       lastError: doc.lastError,
     };

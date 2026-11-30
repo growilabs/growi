@@ -93,6 +93,7 @@ const vaultInstructionSchema = new Schema<
     payload: { type: payloadSchema, required: true },
     issuedAt: { type: Date, required: true, default: () => new Date() },
     processedAt: { type: Date, default: null },
+    abandonedAt: { type: Date, default: null },
     attempts: { type: Number, required: true, default: 0 },
     lastError: { type: String, default: null },
   },

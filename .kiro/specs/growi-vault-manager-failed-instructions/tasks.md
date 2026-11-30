@@ -14,7 +14,7 @@
   - _Requirements: 6.1, 6.2, 6.3, 6.5_
   - _Boundary: @growi/core, VaultDispatcher, VaultNamespaceBuilder, VaultInstructionModel_
 
-- [ ] 1.2 指示のモデルに「諦めた」状態を足す
+- [x] 1.2 指示のモデルに「諦めた」状態を足す
   - 指示の文書に、諦めた日時の項目を足す（共有の契約、apps/app と vault-manager の両方のモデル）。諦めた記録が 30 日で消えるように、vault-manager のモデルに索引を足す
   - 指示を「諦めた」と記録する操作を足す。諦めた日時・試行した回数・最後の失敗の内容を、1 回の更新で書く
   - 起動時の流し直しの対象を「未処理で、かつ諦めていない」指示にする。順番は、発行時刻、次に識別子の順にする
@@ -168,3 +168,7 @@
 
 - `apps/growi-vault-manager/src/services/vault-path-mapper.ts` は生の制御文字を含むので、grep がバイナリ扱いして一致行を出さない。検索には `git grep -a` を使う。
 - apps/app の `pnpm run lint:typecheck` は、この作業ツリーでは `page-bulk-export` の生成ファイル `bulk-export.generated` が無いために 3 件の TS2307 を出す（この spec とは無関係。`pre:styles-bulk-export` が生成する）。growi-vault 配下にエラーが無いことで判断する。
+- 結合テスト用の DB（worker ごと）は、実行をまたいで索引が残る。索引の宣言を確かめるテストは、DB の索引ではなく `schema.indexes()` を見る。
+- `abandonedAt` に 30 日より古い日時を入れたテストデータは、MongoDB の TTL の処理（60 秒ごと）に消されることがある。テストでは直近の日時を使う。
+- 指示を流し直しの対象として DB に置く結合テストは、テスト用サーバーの change stream に先に処理されないよう、`restartIntegServer` でサーバーを止めてから置く（`vault-instruction-model.integ.ts` の `withServerStopped` を参照）。
+- `vault-namespace-builder.spec.ts` の `makeInstruction` は `as VaultInstructionDoc` の cast で `abandonedAt` の欠落を隠している。このファイルを触るタスクで、cast を外して `abandonedAt: null` を足す。

@@ -38,6 +38,7 @@ export interface VaultInstructionDoc {
   readonly payload: VaultInstructionPayload;
   readonly issuedAt: Date;
   readonly processedAt: Date | null;
+  readonly abandonedAt: Date | null;
   readonly attempts: number;
   readonly lastError: string | null;
 }

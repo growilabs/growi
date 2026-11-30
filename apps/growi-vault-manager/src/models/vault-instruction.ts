@@ -13,7 +13,7 @@ type ChangeStream = InstanceType<typeof mongoose.mongo.ChangeStream>;
 
 /**
  * Extends VaultInstructionDoc with Mongoose Document methods.
- * vault-manager owns only processedAt / attempts / lastError writes.
+ * vault-manager owns only processedAt / abandonedAt / attempts / lastError writes.
  * apps/app is the write owner for all other fields.
  */
 export interface IVaultInstructionDocument
@@ -22,6 +22,8 @@ export interface IVaultInstructionDocument
     Document {
   /** Mark this instruction as successfully processed. */
   markProcessed(): Promise<void>;
+  /** Mark this instruction as abandoned in a single update. */
+  markAbandoned(attempts: number, lastError: string): Promise<void>;
   /** Record a processing failure: increment attempts and store the error message. */
   recordFailure(errorMessage: string): Promise<void>;
 }
@@ -57,10 +59,20 @@ const payloadSchema = new Schema<VaultInstructionPayload>(
 export interface IVaultInstructionModel
   extends Model<IVaultInstructionDocument> {
   /**
-   * Returns a Mongoose Query for all unprocessed instructions ordered by issuedAt.
+   * Returns a Mongoose Query for all unprocessed, non-abandoned instructions
+   * ordered by issuedAt, then _id.
    * Used by VaultInstructionWatcher during the startup drain phase.
    */
   drainCursor(): ReturnType<IVaultInstructionModel['find']>;
+
+  /**
+   * Abandons every unprocessed, non-abandoned instruction that has already been
+   * attempted (attempts >= 1). Returns the number of instructions abandoned.
+   */
+  abandonLegacyFailures(): Promise<number>;
+
+  /** Returns the number of abandoned instructions currently stored. */
+  countAbandoned(): Promise<number>;
 
   /**
    * Opens a MongoDB change stream restricted to insert operations on the
@@ -81,8 +93,8 @@ export interface IVaultInstructionModel
   appendFailure(id: string, errorMessage: string): Promise<void>;
 
   /**
-   * Marks every still-unprocessed instruction issued before `issuedAt` as
-   * processed, so a startup drain never replays it.
+   * Marks every still-unprocessed, non-abandoned instruction issued before
+   * `issuedAt` as processed, so a startup drain never replays it.
    */
   supersedeUnprocessedBefore(issuedAt: Date): Promise<void>;
 }
@@ -108,6 +120,7 @@ const vaultInstructionSchema = new Schema<
     payload: { type: payloadSchema, required: true },
     issuedAt: { type: Date, required: true },
     processedAt: { type: Date, default: null },
+    abandonedAt: { type: Date, default: null },
     attempts: { type: Number, default: 0 },
     lastError: { type: String, default: null },
   },
@@ -131,8 +144,17 @@ vaultInstructionSchema.index(
 );
 
 /**
+ * TTL index: abandoned documents expire 30 days after abandonedAt.
+ * Documents whose abandonedAt is null or absent are not eligible for eviction.
+ */
+vaultInstructionSchema.index(
+  { abandonedAt: 1 },
+  { expireAfterSeconds: 60 * 60 * 24 * 30 },
+);
+
+/**
  * Compound index for drain query: find unprocessed instructions ordered by issuedAt.
- * Pattern: find({ processedAt: null }).sort({ issuedAt: 1 })
+ * Pattern: find({ processedAt: null, abandonedAt: null }).sort({ issuedAt: 1, _id: 1 })
  */
 vaultInstructionSchema.index({ processedAt: 1, issuedAt: 1 });
 
@@ -148,6 +170,21 @@ vaultInstructionSchema.methods.markProcessed = async function (
   await VaultInstructionModel.updateOne(
     { _id: this._id },
     { $set: { processedAt: new Date() } },
+  );
+};
+
+/**
+ * Marks this instruction as abandoned: it is never retried and is kept for
+ * inspection until the abandonedAt TTL expires it.
+ */
+vaultInstructionSchema.methods.markAbandoned = async function (
+  this: IVaultInstructionDocument,
+  attempts: number,
+  lastError: string,
+): Promise<void> {
+  await VaultInstructionModel.updateOne(
+    { _id: this._id },
+    { $set: { abandonedAt: new Date(), attempts, lastError } },
   );
 };
 
@@ -173,7 +210,26 @@ vaultInstructionSchema.methods.recordFailure = async function (
 vaultInstructionSchema.statics.drainCursor = function (
   this: IVaultInstructionModel,
 ) {
-  return this.find({ processedAt: null }).sort({ issuedAt: 1 });
+  return this.find({ processedAt: null, abandonedAt: null }).sort({
+    issuedAt: 1,
+    _id: 1,
+  });
+};
+
+vaultInstructionSchema.statics.abandonLegacyFailures = async function (
+  this: IVaultInstructionModel,
+): Promise<number> {
+  const result = await this.updateMany(
+    { processedAt: null, abandonedAt: null, attempts: { $gte: 1 } },
+    { $set: { abandonedAt: new Date() } },
+  );
+  return result.modifiedCount;
+};
+
+vaultInstructionSchema.statics.countAbandoned = function (
+  this: IVaultInstructionModel,
+): Promise<number> {
+  return this.countDocuments({ abandonedAt: { $ne: null } }).exec();
 };
 
 vaultInstructionSchema.statics.watchInserts = function (
@@ -211,7 +267,7 @@ vaultInstructionSchema.statics.supersedeUnprocessedBefore = async function (
   issuedAt: Date,
 ): Promise<void> {
   await this.updateMany(
-    { processedAt: null, issuedAt: { $lt: issuedAt } },
+    { processedAt: null, abandonedAt: null, issuedAt: { $lt: issuedAt } },
     { $set: { processedAt: new Date() } },
   );
 };
@@ -221,7 +277,7 @@ vaultInstructionSchema.statics.supersedeUnprocessedBefore = async function (
 /**
  * Mongoose model for the vault_instructions collection.
  * vault-manager has read access and limited write access
- * (processedAt / attempts / lastError only).
+ * (processedAt / abandonedAt / attempts / lastError only).
  */
 export const VaultInstructionModel = mongoose.model<
   IVaultInstructionDocument,
