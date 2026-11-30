@@ -1,7 +1,6 @@
 {
   "Show": "Afficher",
   "View": "Lecture",
-  "Edit": "Écriture",
   "Hide": "Cacher",
   "Add": "Ajouter",
   "Insert": "Insérer",
@@ -18,6 +17,7 @@
   "Created": "Crée le",
   "Description": "Description",
   "Done": "Terminer",
+  "Edit": "Écriture",
   "Email": "Adresse courriel",
   "Error occurred": "Une erreur est survenue",
   "Help": "Aide",
@@ -86,7 +86,11 @@
     "notifications": "Notifications",
     "filter_all": "Tout",
     "no_news": "Aucune actualité disponible",
-    "view_detail": "Voir les détails"
+    "view_detail": "Voir les détails",
+    "page_duplicate_interrupted": {
+      "summary": "La copie située à {{toPath}} est incomplète : {{copiedPageCount}} pages sur {{sourcePageCount}} ont été copiées depuis {{fromPath}}.",
+      "advice": "Vous pouvez supprimer cette copie incomplète ou dupliquer à nouveau sous un autre nom."
+    }
   },
   "personal_dropdown": {
     "home": "Accueil",

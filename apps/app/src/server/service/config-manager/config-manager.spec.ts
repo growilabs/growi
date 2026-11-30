@@ -2,7 +2,11 @@ import type { RawConfigData } from '@growi/core/dist/interfaces';
 import { mock } from 'vitest-mock-extended';
 
 import type { S2sMessagingService } from '../s2s-messaging/base';
-import type { ConfigKey, ConfigValues } from './config-definition';
+import {
+  CONFIG_DEFINITIONS,
+  type ConfigKey,
+  type ConfigValues,
+} from './config-definition';
 import { configManager } from './config-manager';
 
 // Test helper type for setting configs
@@ -264,6 +268,51 @@ describe('ConfigManager test', () => {
     });
   });
 
+  describe('app:attachmentFullTextSearch config keys', () => {
+    // Load from env so all keys get their default values populated in envConfig.
+    // Also set dbConfig to an empty object so getConfig does not throw "Config is not loaded".
+    beforeAll(async () => {
+      await configManager.loadConfigs({ source: 'env' });
+      Object.defineProperty(configManager, 'dbConfig', {
+        value: {},
+        configurable: true,
+      });
+    });
+
+    test('extractorUri returns undefined by default', () => {
+      expect(
+        configManager.getConfig('app:attachmentFullTextSearch:extractorUri'),
+      ).toBeUndefined();
+    });
+
+    test('extractorToken returns undefined by default', () => {
+      expect(
+        configManager.getConfig('app:attachmentFullTextSearch:extractorToken'),
+      ).toBeUndefined();
+    });
+
+    test('timeoutMs returns 90000 by default', () => {
+      expect(
+        configManager.getConfig('app:attachmentFullTextSearch:timeoutMs'),
+      ).toBe(90000);
+    });
+
+    test('maxFileSizeBytes returns 52428800 by default', () => {
+      expect(
+        configManager.getConfig(
+          'app:attachmentFullTextSearch:maxFileSizeBytes',
+        ),
+      ).toBe(52428800);
+    });
+
+    test('extractorToken has isSecret: true', () => {
+      expect(
+        CONFIG_DEFINITIONS['app:attachmentFullTextSearch:extractorToken']
+          .isSecret,
+      ).toBe(true);
+    });
+  });
+
   describe('getConfig()', () => {
     // Helper function to set configs with proper typing
     const setTestConfigs = (
@@ -324,9 +373,10 @@ describe('ConfigManager test', () => {
     });
 
     describe('env-only mode for AI settings (env:useOnlyEnvVars:ai)', () => {
-      // The 3 keys fixed by the env:useOnlyEnvVars:ai control key: the AI
-      // enable toggle + the two provider connection keys (multi-provider
-      // settings and per-provider API keys). ai:allowedModels is deliberately
+      // The 3 connection keys fixed by the env:useOnlyEnvVars:ai control key:
+      // the AI enable toggle + the two provider connection keys (multi-provider
+      // settings and per-provider API keys). The two usage-metering keys are
+      // also in the group but are covered by their own readers. ai:allowedModels is deliberately
       // NOT part of the group: model settings stay editable from the admin UI
       // even in env-only mode (R5.3).
       const aiEnvOnlyKeys = [
