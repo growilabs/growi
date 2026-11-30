@@ -128,7 +128,7 @@
   - _Requirements: 7.1, 7.2, 7.3, 7.4, 7.5, 7.6, 7.7_
   - _Boundary: VaultInstructionWatcher_
 
-- [ ] 5. 統計に「諦めた」指示の件数を出す
+- [x] 5. 統計に「諦めた」指示の件数を出す
   - 統計の応答の `stuckInstructionCount` を、諦めた指示の件数 `abandonedInstructionCount` に置き換える
   - 完了の状態: テストで、諦めた指示が 1 件あるとき、統計の応答が `abandonedInstructionCount: 1` を返し、`stuckInstructionCount` を含まないことを確かめられる
   - _Requirements: 4.2_
