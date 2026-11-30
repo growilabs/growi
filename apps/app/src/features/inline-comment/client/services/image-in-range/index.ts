@@ -1,4 +1,3 @@
-export type { ImageHighlightState } from './image-highlight-marker';
 export {
   imageOutlineSelector,
   isImageInState,
