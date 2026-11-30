@@ -42,6 +42,18 @@ type InsertEvent = {
 
 type DrainCounts = { processed: number; abandoned: number };
 
+// Instructions that failed under the previous version; see design.md "Migration Strategy".
+async function abandonLegacyFailures(): Promise<number> {
+  const count = await VaultInstructionModel.abandonLegacyFailures();
+  if (count > 0) {
+    logger.error(
+      { count },
+      'vault-instruction-watcher: abandoned instructions that failed before this version; they will not be replayed',
+    );
+  }
+  return count;
+}
+
 /**
  * Creates a VaultInstructionWatcher instance.
  * Call `start()` to begin watching and `stop()` to shut down gracefully.
@@ -114,12 +126,18 @@ export function createVaultInstructionWatcher(
   async function drain(): Promise<void> {
     const startedAt = Date.now();
     const counts: DrainCounts = { processed: 0, abandoned: 0 };
+    const legacyFailuresAbandoned = await abandonLegacyFailures();
     const completed =
       (await processInOrder(await unprocessedInstructionIds(), counts)) &&
       (await processInOrder(takeArrivedDuringDrain(), counts));
     arrivedDuringDrain = null;
     logger.info(
-      { ...counts, aborted: !completed, durationMs: Date.now() - startedAt },
+      {
+        ...counts,
+        legacyFailuresAbandoned,
+        aborted: !completed,
+        durationMs: Date.now() - startedAt,
+      },
       'vault-instruction-watcher: drain complete',
     );
   }

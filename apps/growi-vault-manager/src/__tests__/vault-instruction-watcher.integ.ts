@@ -117,6 +117,24 @@ async function issueInstruction(
   return _id;
 }
 
+/** Inserts a document as an older version left it: no abandonedAt field at all. */
+async function insertLegacyInstruction(
+  op: string,
+  payload: Record<string, unknown>,
+  fields: { attempts: number; lastError: string | null },
+): Promise<mongoose.Types.ObjectId> {
+  const _id = new mongoose.Types.ObjectId();
+  await VaultInstructionModel.collection.insertOne({
+    _id,
+    op,
+    payload,
+    issuedAt: new Date(),
+    processedAt: null,
+    ...fields,
+  });
+  return _id;
+}
+
 function issueUpsert(
   namespace: string,
   pagePath: string,
@@ -359,7 +377,9 @@ function inStoppedServer(scenario: () => Promise<void>): Promise<void> {
 
           await watcher.start();
 
-          expect((await findInstruction(id))?.processedAt).not.toBeNull();
+          const processed = await findInstruction(id);
+          expect(processed?.processedAt).not.toBeNull();
+          expect(processed?.abandonedAt).toBeNull();
           expect(await readFileAtHead(namespace, 'stop/page.md')).toBe(
             `${REVISION_BODY_PREFIX}after stop`,
           );
@@ -432,6 +452,76 @@ function inStoppedServer(scenario: () => Promise<void>): Promise<void> {
           expect((await findInstruction(second))?.processedAt).not.toBeNull();
           expect(await readFileAtHead(namespace, 'drain/page.md')).toBe(
             `${REVISION_BODY_PREFIX}drained revision 2`,
+          );
+        });
+      });
+    });
+
+    it('abandons an instruction that failed before this version without replaying it, and applies the others', async () => {
+      await inStoppedServer(async () => {
+        const namespace = uniqueNamespace('legacy');
+        const oldRevision = await insertRevision('old failure');
+        const newRevision = await insertRevision('fresh');
+        const old = await insertLegacyInstruction(
+          'upsert',
+          {
+            namespace,
+            pageId: new mongoose.Types.ObjectId().toHexString(),
+            pagePath: '/legacy/old',
+            revisionId: oldRevision,
+          },
+          { attempts: 3, lastError: 'old failure' },
+        );
+        const fresh = await insertLegacyInstruction(
+          'upsert',
+          {
+            namespace,
+            pageId: new mongoose.Types.ObjectId().toHexString(),
+            pagePath: '/legacy/fresh',
+            revisionId: newRevision,
+          },
+          { attempts: 0, lastError: null },
+        );
+
+        await runWatcher({ sleep: noWait }, async () => {
+          expect(await findInstruction(old)).toMatchObject({
+            abandonedAt: expect.any(Date),
+            processedAt: null,
+            attempts: 3,
+            lastError: 'old failure',
+          });
+          expect(await readFileAtHead(namespace, 'legacy/old.md')).toBeNull();
+          const freshDoc = await findInstruction(fresh);
+          expect(freshDoc?.processedAt).not.toBeNull();
+          expect(freshDoc?.abandonedAt ?? null).toBeNull();
+          expect(await readFileAtHead(namespace, 'legacy/fresh.md')).toBe(
+            `${REVISION_BODY_PREFIX}fresh`,
+          );
+        });
+      });
+    });
+
+    it('abandons an instruction of an unknown op placed directly in the collection and applies the one after it', async () => {
+      await inStoppedServer(async () => {
+        const namespace = uniqueNamespace('unknown-op');
+        const revision = await insertRevision('after unknown op');
+        const unknown = await issueInstruction('grant-change-prefix', {
+          namespace,
+          oldPrefix: '/a',
+          newPrefix: '/b',
+        });
+        const next = await issueUpsert(namespace, '/unknown-op/page', revision);
+
+        await runWatcher({ sleep: noWait }, async () => {
+          expect(await findInstruction(unknown)).toMatchObject({
+            abandonedAt: expect.any(Date),
+            processedAt: null,
+            attempts: 0,
+            lastError: expect.stringContaining('grant-change-prefix'),
+          });
+          expect((await findInstruction(next))?.processedAt).not.toBeNull();
+          expect(await readFileAtHead(namespace, 'unknown-op/page.md')).toBe(
+            `${REVISION_BODY_PREFIX}after unknown op`,
           );
         });
       });

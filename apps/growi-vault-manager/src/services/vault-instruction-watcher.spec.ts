@@ -30,6 +30,7 @@ class FakeChangeStream extends EventEmitter {
 const mocks = vi.hoisted(() => ({
   pendingIds: [] as string[],
   readPending: vi.fn<() => Promise<{ _id: string }[]>>(),
+  abandonLegacyFailures: vi.fn<() => Promise<number>>(),
   watchInserts: vi.fn(),
   currentOperationTime: vi.fn(),
   getSingleton: vi.fn(),
@@ -40,6 +41,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../models/vault-instruction.js', () => ({
   VaultInstructionModel: {
     drainCursor: () => ({ select: () => ({ lean: mocks.readPending }) }),
+    abandonLegacyFailures: mocks.abandonLegacyFailures,
     watchInserts: mocks.watchInserts,
     currentOperationTime: mocks.currentOperationTime,
   },
@@ -105,11 +107,14 @@ function untilAborted(signal: AbortSignal): Promise<InstructionOutcome> {
 describe('VaultInstructionWatcher', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    watcherLogger().info.mockClear();
+    watcherLogger().error.mockClear();
     stream = new FakeChangeStream();
     mocks.pendingIds = [];
     mocks.readPending.mockImplementation(() =>
       Promise.resolve(mocks.pendingIds.map((_id) => ({ _id }))),
     );
+    mocks.abandonLegacyFailures.mockResolvedValue(0);
     mocks.watchInserts.mockReturnValue(stream);
     mocks.getSingleton.mockResolvedValue(null);
     mocks.saveResumeToken.mockResolvedValue(undefined);
@@ -146,6 +151,74 @@ describe('VaultInstructionWatcher', () => {
         message: 'database unavailable',
       });
       await expect(watcher.stop()).resolves.toBeUndefined();
+    });
+  });
+
+  describe('instructions that failed before this version', () => {
+    const LEGACY_MESSAGE =
+      'vault-instruction-watcher: abandoned instructions that failed before this version; they will not be replayed';
+
+    it('logs one error with the count when some were abandoned', async () => {
+      mocks.abandonLegacyFailures.mockResolvedValue(3);
+
+      await createVaultInstructionWatcher().start();
+
+      const errorCalls = watcherLogger().error.mock.calls;
+      expect(errorCalls).toHaveLength(1);
+      expect(errorCalls[0]).toEqual([
+        expect.objectContaining({ count: 3 }),
+        LEGACY_MESSAGE,
+      ]);
+    });
+
+    it('logs no error when none were abandoned', async () => {
+      await createVaultInstructionWatcher().start();
+
+      expect(watcherLogger().error).not.toHaveBeenCalled();
+    });
+
+    it('replays no unprocessed instruction until the earlier failures have been abandoned', async () => {
+      let finishAbandoning: (count: number) => void = () => {};
+      mocks.abandonLegacyFailures.mockReturnValue(
+        new Promise<number>((resolve) => {
+          finishAbandoning = resolve;
+        }),
+      );
+      mocks.pendingIds = ['p1'];
+
+      const starting = createVaultInstructionWatcher().start();
+      await settle();
+      expect(processedIds()).toEqual([]);
+
+      finishAbandoning(0);
+      await starting;
+
+      expect(processedIds()).toEqual(['p1']);
+    });
+
+    it('rejects start() when abandoning them fails, and stop() still resolves', async () => {
+      mocks.abandonLegacyFailures.mockRejectedValue(new Error('write failed'));
+      mocks.pendingIds = ['p1'];
+      const watcher = createVaultInstructionWatcher();
+
+      await expect(watcher.start()).rejects.toMatchObject({
+        message: 'write failed',
+      });
+      await expect(watcher.stop()).resolves.toBeUndefined();
+      expect(mocks.processInstruction).not.toHaveBeenCalled();
+    });
+
+    it('reports the count in the drain summary apart from the abandoned count', async () => {
+      mocks.abandonLegacyFailures.mockResolvedValue(2);
+      mocks.pendingIds = ['a1'];
+      processWith(() => Promise.resolve('abandoned'));
+
+      await createVaultInstructionWatcher().start();
+
+      expect(watcherLogger().info).toHaveBeenCalledWith(
+        expect.objectContaining({ abandoned: 1, legacyFailuresAbandoned: 2 }),
+        'vault-instruction-watcher: drain complete',
+      );
     });
   });
 

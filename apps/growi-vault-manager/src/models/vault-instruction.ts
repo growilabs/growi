@@ -40,8 +40,6 @@ export interface IVaultInstructionDocument
   markProcessed(): Promise<void>;
   /** Mark this instruction as abandoned in a single update. */
   markAbandoned(attempts: number, lastError: string): Promise<void>;
-  /** Record a processing failure: increment attempts and store the error message. */
-  recordFailure(errorMessage: string): Promise<void>;
 }
 
 // ---- Bulk-upsert entry sub-schema ----
@@ -102,17 +100,6 @@ export interface IVaultInstructionModel
    * `startAtOperationTime`. Requires a replica set.
    */
   currentOperationTime(): Promise<OperationTime>;
-
-  /**
-   * Updates processedAt for the given document _id.
-   * Preferred when the caller does not hold the document instance.
-   */
-  setProcessedAt(id: string, at?: Date): Promise<void>;
-
-  /**
-   * Increments attempts and records lastError for the given document _id.
-   */
-  appendFailure(id: string, errorMessage: string): Promise<void>;
 
   /**
    * Marks every still-unprocessed, non-abandoned instruction issued before
@@ -210,23 +197,6 @@ vaultInstructionSchema.methods.markAbandoned = async function (
   );
 };
 
-/**
- * Records a processing failure: increments the attempts counter and stores
- * the error message. processedAt remains null so the instruction can be retried.
- */
-vaultInstructionSchema.methods.recordFailure = async function (
-  this: IVaultInstructionDocument,
-  errorMessage: string,
-): Promise<void> {
-  await VaultInstructionModel.updateOne(
-    { _id: this._id },
-    {
-      $inc: { attempts: 1 },
-      $set: { lastError: errorMessage },
-    },
-  );
-};
-
 // ---- Static implementations ----
 
 vaultInstructionSchema.statics.drainCursor = function (
@@ -295,25 +265,6 @@ vaultInstructionSchema.statics.currentOperationTime = async function (
     );
   }
   return operationTime;
-};
-
-vaultInstructionSchema.statics.setProcessedAt = async function (
-  this: IVaultInstructionModel,
-  id: string,
-  at: Date = new Date(),
-): Promise<void> {
-  await this.updateOne({ _id: id }, { $set: { processedAt: at } });
-};
-
-vaultInstructionSchema.statics.appendFailure = async function (
-  this: IVaultInstructionModel,
-  id: string,
-  errorMessage: string,
-): Promise<void> {
-  await this.updateOne(
-    { _id: id },
-    { $inc: { attempts: 1 }, $set: { lastError: errorMessage } },
-  );
 };
 
 vaultInstructionSchema.statics.supersedeUnprocessedBefore = async function (
