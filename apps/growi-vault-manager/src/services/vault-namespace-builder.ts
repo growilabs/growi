@@ -353,6 +353,46 @@ async function removeSubtreeFromTree(
 // ---------------------------------------------------------------------------
 
 /**
+ * The namespace ref has moved to the new commit, but vault_namespace_state
+ * was not updated; retry with `completeRecording`, not by re-applying (see
+ * research.md).
+ */
+export class NamespaceStateNotRecordedError extends Error {
+  /**
+   * Records the commit the namespace ref points to when called. Must not be
+   * called while holding this namespace's lock: the lock is not reentrant.
+   */
+  readonly completeRecording: () => Promise<void>;
+
+  constructor(namespace: string, cause: unknown) {
+    const reason = cause instanceof Error ? cause.message : String(cause);
+    super(
+      `vault_namespace_state for ${namespace} was not recorded after its ref moved: ${reason}`,
+      { cause },
+    );
+    this.name = 'NamespaceStateNotRecordedError';
+    this.completeRecording = () =>
+      withNamespaceLock([namespace], () => recordCurrentRef(namespace));
+  }
+}
+
+/**
+ * Writes vault_namespace_state from the ref as it is now, not from the
+ * applied commit: a squash may have rewritten the ref since (see design.md,
+ * VaultNamespaceBuilder, change 3).
+ */
+async function recordCurrentRef(namespace: string): Promise<void> {
+  const commitOid = await VaultRepoStorage.readRef(nsRef(namespace));
+  if (commitOid == null) {
+    // No writer deletes a ref between an apply and its continuation.
+    throw new Error(
+      `namespace ${namespace} has no ref to record after its instruction was applied`,
+    );
+  }
+  await VaultNamespaceStateModel.upsertNamespace(namespace, commitOid);
+}
+
+/**
  * Creates a commit on top of the current namespace HEAD and updates the ref.
  *
  * @param namespace  - Namespace string used to resolve the ref path.
@@ -378,7 +418,11 @@ async function commitAndUpdateRef(
   });
 
   await VaultRepoStorage.updateRef(nsRef(namespace), commitOid);
-  await VaultNamespaceStateModel.upsertNamespace(namespace, commitOid);
+  try {
+    await VaultNamespaceStateModel.upsertNamespace(namespace, commitOid);
+  } catch (err) {
+    throw new NamespaceStateNotRecordedError(namespace, err);
+  }
 
   return commitOid;
 }

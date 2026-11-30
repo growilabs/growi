@@ -60,7 +60,7 @@
   - _Requirements: 8.1, 8.2, 8.3, 8.4, 8.5, 8.6_
   - _Boundary: VaultNamespaceBuilder_
 
-- [ ] 2.2 ref が進んだあとの失敗を、専用のエラーで伝える
+- [x] 2.2 ref が進んだあとの失敗を、専用のエラーで伝える
   - ref を進めたあとで namespace の状態の更新に失敗したら、「状態の更新だけをやり直す続き」を持つ専用のエラーを投げる。ref を進める前の失敗は、これまでどおりの例外にする
   - 続きは、その namespace の排他の中で、ref をその時点で読み直し、読んだ commit で状態を更新する
   - 完了の状態: テストで、状態の更新を 1 回失敗させると専用のエラーが投げられること、その続きを呼ぶと namespace の状態の commit が ref と一致し、ref と tree は反映の直後から変わっていないこと、反映と続きの間に squash が入っても、続きのあとで状態の commit が ref と一致することを確かめられる
@@ -173,3 +173,5 @@
 - 指示を流し直しの対象として DB に置く結合テストは、テスト用サーバーの change stream に先に処理されないよう、`restartIntegServer` でサーバーを止めてから置く（`vault-instruction-model.integ.ts` の `withServerStopped` を参照）。
 - `vault-namespace-builder.spec.ts` の `makeInstruction` は `as VaultInstructionDoc` の cast で `abandonedAt` の欠落を隠している。このファイルを触るタスクで、cast を外して `abandonedAt: null` を足す。
 - `vault-namespace-builder.spec.ts` は repo の保存の処理をファイル全体で mock している。ファイルの中身を確かめるテストは、実際の bare リポジトリを一時ディレクトリに作る別の spec（`vault-namespace-builder.bulk-missing-revision.spec.ts` が手本）に書く。テストは 1 件ずつ単独で通ること（`-t` で確かめる）、一時ディレクトリを `afterAll` で消すこと。
+- `withNamespaceLock` は再入できない（同じ namespace の lock を持ったまま取り直すと永久に待つ）。`NamespaceStateNotRecordedError.completeRecording()` は、lock の外（`applyInstruction` が失敗して戻ったあと）からだけ呼ぶ。
+- `completeRecording()` は、ref が無くなっていた場合に普通の `Error` で失敗する（設計上は起きない。起きたら、呼び出し側が方針に従って再試行するか諦める）。書き戻しのとき、この動きを `growi-vault-manager` の design.md に書く。
