@@ -81,7 +81,7 @@
   - _Requirements: 1.1, 1.3, 2.1, 2.6, 3.4, 3.5, 3.6, 4.1, 5.3, 6.4, 7.4_
   - _Boundary: InstructionProcessor_
 
-- [ ] 3.2 結果の記録の再試行と、ref が進んだあとの続きを組み込む
+- [x] 3.2 結果の記録の再試行と、ref が進んだあとの続きを組み込む
   - 処理済みの記録と「諦めた」の記録を、成功するか停止の合図が来るまで再試行する。反映はやり直さない。知らせる試行で error を出す
   - 処理の直前の読み直しが失敗した場合も、同じように再試行する
   - 反映が「ref は進んだが状態の更新が残っている」のエラーで失敗したら、以後の試行では、反映の代わりにエラーが持つ続きを実行する
@@ -179,3 +179,5 @@
 - ログの確認は、`@growi/logger` を名前ごとに mock し、`growi:vault-manager:vault-instruction-processor` の logger だけを見る（テスト用サーバーのほかの logger も error を出すため）。
 - `withServerStopped` が 2 つの結合テストに複製されている。4.2 で `src/__tests__/setup/with-server-stopped.ts` に切り出す（`integ-server.ts` には置かない。setupFile なので、モデルを先に読み込んでテストの mock より前になる）。
 - タスクが名指しする保証（排他・ログ・索引・順番）は、それを外すとテストが落ちることを実装者が確かめて報告する。これまでのタスクは、ここが抜けてレビューで差し戻された。
+- 反映に成功したあとの「処理済み」の記録は、停止の合図がすでに出ていても必ず 1 回は試す（進行役の判断、2026-11-30。試さないと、通常の停止のたびに同じ指示が次の起動でもう一度反映される）。「諦めた」の記録と処理前の読み直しは、停止の合図が先なら試さずに打ち切る。書き戻しのとき、この動きを `growi-vault-manager` の design.md と research.md に書く。
+- `withServerStopped` の複製は 3 つになった（`vault-instruction-model.integ.ts`、`vault-instruction-processor.integ.ts`、`vault-instruction-processor.real-builder.integ.ts`）。4.2 で 1 つにまとめる。テスト用サーバーを 1 つの worker で 10 回以上起動すると `MaxListenersExceededWarning` が出る（害は無い）。
