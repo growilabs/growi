@@ -6,7 +6,7 @@
 
 旧形式パスワードの除去そのものは password-hash-upgrade が担当する。ログイン・パスワード設定・変更・リセットのいずれかで新形式が書かれるとき、同じ保存で旧形式が除去されるため、削除を実行する操作はこの機能に存在しない。残っている旧形式パスワードは未移行ユーザーのもの＝そのユーザーの唯一の資格情報であり、管理者が消せるものではない。
 
-**Users**: サーバーのシェルに入れない GROWI 管理者（GROWI.cloud など）。status 系のスクリプトを実行できないため、移行の進み具合と、誰に声をかければ移行が進むのかを画面から知る必要がある。
+**Users**: サーバーのシェルに入れない GROWI 管理者（GROWI.cloud など）。status migration はアップグレードのときに一度だけ件数をログに出すだけなので、移行の進み具合と、誰に声をかければ移行が進むのかを画面から知る必要がある。
 **Impact**: 管理画面のセキュリティ設定に読み取り専用のセクションを 1 つ追加する。認証の挙動とユーザーの保存データは変更しない。
 
 ### Goals
@@ -32,6 +32,7 @@
 - 催促が必要な未移行ユーザーの一覧を返す読み取り専用エンドポイントと、その抽出クエリ・並び順・ページング
 - 上記 2 つのエンドポイントの**レスポンスの形**（`~/interfaces/password-hash-status`）。ただし件数の**区分の集合そのものは親 spec が定義**しており、本 spec はそれを写して公開するだけである
 - このセクションが追加する表示文言（5 ロケール）
+- 一覧の抽出に使う 2 つの索引（`users` の部分索引と、`externalaccounts.user` の索引）
 
 ### Out of Boundary
 
@@ -39,13 +40,13 @@
 - パスワード形式の分類ルールと**区分の集合の定義**（`password-hash-format-filters.ts` と親 spec の Requirement 3.1 が単一の正。本 spec はそれを**利用するだけ**で定義しない）
 - status migration が報告する区分の変更（親 spec の成果物であり、親 spec の tasks で扱う）
 - ユーザーのステータス定義（`UserStatus`）
-- 外部アカウント（`externalaccounts`）のデータモデル
+- 外部アカウント（`externalaccounts`）のデータモデル。ただし一覧の結合に使う `user` の索引だけは本 spec が追加する（Physical Data Model 参照）
 - 認証・ログインの挙動
 
 ### Allowed Dependencies
 
 - `~/server/models/user/password-hash-format-filters`（分類フィルタの単一の正）
-- `users` / `externalaccounts` コレクション（読み取りのみ）
+- `users` / `externalaccounts` コレクション（読み取りのみ。索引の追加を除く）
 - 既存の管理者向けミドルウェア連鎖（`accessTokenParser` → `loginRequiredStrictly` → `adminRequired`）
 - 既存の apiv3 ルーター（`security-settings`）と `express-validator`
 - クライアントの SWR 規約（`~/stores/admin/*`）と既存の管理画面コンポーネント
@@ -110,10 +111,12 @@ apps/app/src/
 ├── interfaces/
 │   └── password-hash-status.ts              # 2 つのレスポンス型と件数の型
 ├── migrations/
-│   └── <timestamp>-add-legacy-password-index-to-users.js
+│   ├── <timestamp>-add-legacy-password-index-to-users.js
 │                                             # 部分索引 lastLoginAt_-1__id_1 を作る。
 │                                             # タイムスタンプは既存の最新（20261117120000）より
 │                                             # 後にする。既存の add-indexes-to-* と同じ命名
+│   └── <timestamp>-add-user-index-to-externalaccounts.js
+│                                             # 一覧の $lookup が使う索引 user_1 を作る
 ├── server/
 │   ├── service/
 │   │   ├── password-hash-status.ts          # 3 区分の件数を 1 回の走査で集計
@@ -136,6 +139,7 @@ apps/app/src/
 
 - `apps/app/src/client/components/Admin/Security/SecurityManagementContents.jsx` — セクションの組み込み先。読み込むコンポーネント名を `PasswordHashStatusSetting` に変更する
 - `apps/app/src/server/routes/apiv3/security-settings/index.js` — 読み取り専用の 2 ルートのみを登録する
+- `apps/app/prisma/schema.prisma` — `externalaccounts` に `@@index([userId], map: "user_1")` を宣言する（部分索引と違い Prisma で書けるため、`.claude/rules/model.md` のとおり宣言する）
 - `apps/app/public/static/locales/{en_US,ja_JP,fr_FR,ko_KR,zh_CN}/admin.json` — 残る表示文言のみを保持する
 
 ### 削除するファイル
@@ -276,6 +280,7 @@ export const listUnmigratedUsersToNudge = (
 
 **Implementation Notes**
 - Integration: 外部アカウントの除外は `$lookup` + `$match` で行う。**`externalaccounts.distinct('user')` の結果を `$nin` に渡す実装は採用しない** — 連携ユーザー数に比例して配列が大きくなり、16MB の BSON 上限を超えると一覧が 500 になるため
+- Integration: `$lookup` は、結合先の `externalaccounts` を `user` で引ける索引が無いと、未移行者 1 人ごとに外部アカウントを全件読む。`totalCount` はこれを未移行者全員について行うので、`externalaccounts` に `{ user: 1 }` の索引を作る（Physical Data Model 参照）
 - Integration: 段の順序は `$match`（`legacyOnlyFilter`） → `$sort`（`lastLoginAt` 降順, `_id` 昇順） → `$lookup` → `$match`（連携なし） → `$skip` → `$limit` → `$project` とする。`$sort` を `$lookup` より前に置くのは、部分索引で整列済みの順序をそのまま使い、全件を読み込んでから並べ替える形（ブロッキングソート）を避けるためである
 - Integration: `totalCount` は同じ `$match` → `$lookup` → `$match` に `$count` を続けて求める。除外条件を含めずに数えると、一覧に出ない行まで件数に入る
 - Validation: 並び順は `lastLoginAt` 降順に `_id` を第 2 キーとして加える。`lastLoginAt` は同値・欠損が起きるため、これがないとページ送りで行が重複・欠落する
@@ -321,6 +326,7 @@ noPassword   : どちらも なし                        — パスワード未
 - 絞り込みは `partialFilterExpression` が担う。`$exists: false` は受け付けられないため「`passwordHash` が無い」を条件に含められないが、両形式を同時に持つユーザーが存在しない以上「`password` がある」は旧形式保持者と一致する。一覧側のクエリの述語 `{ $exists: true, $nin: [null, ''] }` はこの条件の部分集合になるため、索引は選択されうる
 - 件数側は `lastLoginAt` を条件に含まないためこの索引は効かない。件数は `$facet` による単一走査で賄う
 - **索引は migrate-mongo のマイグレーションで `collection.createIndex(...)` により作り、Mongoose スキーマには定義しない。** キーは **`{ lastLoginAt: -1, _id: 1 }`**、`partialFilterExpression` は **`{ password: { $exists: true } }`**、名前は `lastLoginAt_-1__id_1`。`createIndex` は同じ索引に対して no-op なので、マイグレーションは再実行しても安全である。`.claude/rules/model.md` の `## Indexes` は `schema.prisma` にも同じ `map:` 名で `@@index` を宣言することを求めているが、**この索引については宣言しない**。Prisma には `partialFilterExpression` を表現する構文が無く（`schema.prisma` 全体で前例ゼロ）、宣言すると全件索引という別物の記述になるためである。規約の趣旨は「宣言だけでは索引は作られず、マイグレーションが正」という点にあるので、宣言を省いても索引は作られる。前例: `apps/app/src/migrations/20260619120000-add-unique-key-index-to-auditlog-es-sync-collections.js`
+- **`externalaccounts` には `{ user: 1 }`（名前 `user_1`）の索引を別のマイグレーションで作る。** 今の `externalaccounts` の索引は `{ providerType: 1, accountId: 1 }` の一意索引だけで、`user` では引けない。こちらは部分索引ではないので、`schema.prisma` にも `@@index([userId], map: "user_1")` として宣言する。部分索引と同じく `createIndex` で作り、再実行しても安全にする
 
 ## Error Handling
 
@@ -371,5 +377,6 @@ noPassword   : どちらも なし                        — パスワード未
 - 件数: 区分ごとの `countDocuments` ではなく `$facet` による単一走査とする。区分数ぶんの走査を避ける
 - 一覧: 外部アカウントの除外を `$lookup` で行い、連携ユーザー ID の配列をアプリケーション側に載せない（BSON 16MB 上限による 500 を避ける）
 - 一覧: 旧形式保持者のみを含む部分索引により、`lastLoginAt` 降順の走査を未移行者に限定する
+- 一覧: `externalaccounts.user` の索引により、`$lookup` が未移行者 1 人ごとに外部アカウントを全件読まないようにする
 - いずれも管理者が開いたときにのみ実行される低頻度の読み取りであり、常時の負荷は生じない
-- 実装時に `explain` で、一覧のクエリが部分索引を `IXSCAN` として選び、ブロッキングソートが発生しないことを確認する。確認できない場合は段の順序か索引の条件を見直す
+- 実装時に `explain` で、一覧のクエリが部分索引を `IXSCAN` として選び、ブロッキングソートが発生しないことと、`$lookup` が `user_1` を使っていることを確認する。確認できない場合は段の順序か索引の条件を見直す
