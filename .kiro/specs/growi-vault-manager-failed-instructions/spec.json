@@ -1,9 +1,9 @@
 {
   "feature_name": "growi-vault-manager-failed-instructions",
   "created_at": "2026-11-27T00:00:00.000Z",
-  "updated_at": "2026-11-27T00:00:00.000Z",
+  "updated_at": "2026-11-30T00:00:00.000Z",
   "language": "ja",
-  "phase": "design-generated",
+  "phase": "tasks-generated",
   "kind": "amend",
   "amend_targets": ["growi-vault-manager", "growi-vault-gateway"],
   "approvals": {
@@ -13,10 +13,10 @@
     },
     "design": {
       "generated": true,
-      "approved": false
+      "approved": true
     },
     "tasks": {
-      "generated": false,
+      "generated": true,
       "approved": false
     }
   },

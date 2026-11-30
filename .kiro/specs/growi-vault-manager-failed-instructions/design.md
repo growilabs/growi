@@ -412,9 +412,15 @@ export function shouldReportRetry(attempt: number): boolean;
 ```typescript
 export type InstructionOutcome = 'processed' | 'skipped' | 'abandoned' | 'aborted';
 
+export interface ProcessInstructionOptions {
+  readonly signal: AbortSignal;
+  /** 待ち時間の実装。渡さなければ実際に待つ。結合テストでは待たない実装を渡す */
+  readonly sleep?: RetryOptions["sleep"];
+}
+
 export function processInstruction(
   instructionId: string,
-  signal: AbortSignal,
+  options: ProcessInstructionOptions,
 ): Promise<InstructionOutcome>;
 ```
 
@@ -435,7 +441,7 @@ export function processInstruction(
 
 **Responsibilities & Constraints**
 
-- 公開する形（`start()` / `stop()`）は変えない。
+- 公開する形（`start()` / `stop()`）は変えない。`createVaultInstructionWatcher` は、待ち時間の実装を省略できる引数として受け取り、`processInstruction` と、つなぎ直しの再試行に渡す。
 - `connect()`（起動とつなぎ直しで共通）:
   1. 保存した再開位置を読む
   2. change stream を開く（再開位置があればそこから、無ければ手順 4 の前に取得したサーバーの時刻から）
