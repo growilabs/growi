@@ -3145,10 +3145,21 @@ class PageService implements IPageService {
   async normalizeParentByPageIds(pageIds: ObjectIdLike[], user): Promise<void> {
     const Page = mongoose.model<IPage, PageModel>('Page');
 
+    // A page the user cannot view is skipped exactly like a non-existent id,
+    // so the response does not reveal whether it exists
+    const viewablePages = await Page.findByIdsAndViewer(pageIds, user, null);
+    if (viewablePages.length === 0) {
+      throw Error('No page is available for migration.');
+    }
+    const viewablePageById = new Map(
+      viewablePages.map((page) => [page._id.toString(), page]),
+    );
+
     const socket = this.crowi.socketIoService.getDefaultSocket();
 
+    // Follow the requested order: a page may become the parent of one selected after it
     for await (const pageId of pageIds) {
-      const page = await Page.findById(pageId);
+      const page = viewablePageById.get(pageId.toString());
       if (page == null) {
         continue;
       }
