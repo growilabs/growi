@@ -118,7 +118,7 @@
   - _Requirements: 5.1, 5.2, 5.3, 6.4_
   - _Boundary: VaultInstructionWatcher, VaultInstructionModel_
 
-- [ ] 4.4 接続のエラーのあとで、つなぎ直す
+- [x] 4.4 接続のエラーのあとで、つなぎ直す
   - 接続でエラーが起きたら、エラーをログに出し、つなぎ直しを指示の列につなぐ。すでに列にあれば重ねない。停止の最中なら何もしない
   - 停止を求めていないのに接続が `close` を出した場合も、エラーと同じに扱う（接続は `error` を出さずに `close` だけで止まることがある。設計の VaultInstructionWatcher と research.md の実測を参照）。`error` と `close` が続けて届いても、つなぎ直しは 1 回だけにする
   - つなぎ直しは、古い接続を閉じ、4.2 でまとめた「接続を開く手順」を、成功するか停止を求められるまで間隔を空けて繰り返す。知らせる試行で error を出す
@@ -191,3 +191,7 @@
 - `withServerStopped` は `src/__tests__/setup/with-server-stopped.ts` にまとめた（4 つの複製を置き換え済み）。
 - 指示の受け取りの結合テスト（`vault-instruction-watcher.integ.ts`）は、テスト用サーバーを止めた状態で自分の watcher を動かす。失敗は `RevisionModel.findBodyById` などの spy で起こす。「再起動」は、その watcher の `stop()` と `start()` である。
 - サーバーの時刻を `ping` に戻しても落ちるテストは無い（過半数に確定した時点を使う理由は理屈の上の保証で、テストでは観測できない）。
+- つなぎ直しには、設計に無かった決まりを 1 つ足した（進行役の判断、2026-11-30。design.md の VaultInstructionWatcher に追記済み）: 開いた直後に壊れる接続が続く場合に、間隔を空ける。「健全な接続」は、指示を届けたか、5 分以上つながっていた接続。書き戻しのとき、理由（間隔なしのつなぎ直しが共有の DB とログを埋める。指示の到着だけを基準にすると、編集の無い時間帯の無関係な切断が error で出なくなる）を research.md に書く。
+- でたらめな再開位置で開いた接続は `close` が先に届くので、そのときの切断のログにはエラーの内容が入らない（ドライバが、閉じたあとの `error` を落とすため。受け入れた制約）。
+- 再試行やつなぎ直しのループを確かめる単体テストでは、待ち時間の差し替えを `setImmediate` で 1 回ゆずる形にする（`Promise.resolve()` だと、ループの不具合がテストの失敗にならずに固まる）。
+- 待ち時間の既定の実装は `retry-with-backoff.ts` の `sleepUnlessAborted` の 1 つだけ（watcher も使う）。`VaultSyncStateModel.clearResumeToken()` を足した。つなぎ直しのテストは `services/vault-instruction-watcher.reconnect.spec.ts` と `__tests__/vault-instruction-watcher.reconnect.integ.ts` にある。

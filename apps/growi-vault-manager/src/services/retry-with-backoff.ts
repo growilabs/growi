@@ -31,7 +31,10 @@ export interface RetryOptions {
 }
 
 // Resolves on abort instead of rejecting; the caller decides by checking signal.aborted.
-const defaultSleep = (ms: number, signal: AbortSignal): Promise<void> =>
+export const sleepUnlessAborted = (
+  ms: number,
+  signal: AbortSignal,
+): Promise<void> =>
   new Promise<void>((resolve) => {
     if (signal.aborted) {
       resolve();
@@ -54,7 +57,7 @@ export async function retryWithBackoff<T>(
   options: RetryOptions,
 ): Promise<RetryResult<T>> {
   const { schedule, signal, onFailure } = options;
-  const sleep = options.sleep ?? defaultSleep;
+  const sleep = options.sleep ?? sleepUnlessAborted;
   const { delaysMs, repeatLast } = schedule;
 
   let attempts = 0;

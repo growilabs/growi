@@ -5,7 +5,7 @@
  * hands them, one at a time and in the order they were issued, to
  * processInstruction. Retrying, abandoning and recording an instruction's
  * outcome belong to the processor; this module owns the connection, the
- * startup drain and the order.
+ * startup drain, the order, and reconnecting after the stream breaks.
  */
 
 import { loggerFactory } from '@growi/logger';
@@ -17,6 +17,11 @@ import {
   type WatchInsertsStart,
 } from '../models/vault-instruction.js';
 import { VaultSyncStateModel } from '../models/vault-sync-state.js';
+import {
+  shouldReportRetry,
+  UNBOUNDED_RETRY_SCHEDULE,
+} from './instruction-failure-policy.js';
+import { retryWithBackoff, sleepUnlessAborted } from './retry-with-backoff.js';
 import {
   type InstructionOutcome,
   type ProcessInstructionOptions,
@@ -31,7 +36,7 @@ export interface VaultInstructionWatcher {
 }
 
 export interface VaultInstructionWatcherOptions {
-  /** Wait between retries, passed to processInstruction; real waiting when omitted. */
+  /** Wait between retries and reconnect attempts; real waiting when omitted. */
   readonly sleep?: ProcessInstructionOptions['sleep'];
 }
 
@@ -41,6 +46,21 @@ type InsertEvent = {
 };
 
 type DrainCounts = { processed: number; abandoned: number };
+
+/** One opened change stream and what the watcher has seen on it. */
+type Connection = {
+  readonly stream: VaultChangeStream;
+  readonly openedFromResumeToken: boolean;
+  readonly openedAt: number;
+  // IDs delivered while this connection's drain runs, in arrival order; null once it is over.
+  arrivedDuringDrain: string[] | null;
+  delivered: boolean;
+  broken: boolean;
+};
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
 
 // Instructions that failed under the previous version; see design.md "Migration Strategy".
 async function abandonLegacyFailures(): Promise<number> {
@@ -54,6 +74,61 @@ async function abandonLegacyFailures(): Promise<number> {
   return count;
 }
 
+// Longer than the longest reconnect delay; also bounds the error logs of a stream killed periodically.
+const HEALTHY_CONNECTION_MS = 5 * 60 * 1_000;
+
+/** The wait before reconnecting after `fruitless` (>= 1) fruitless connections in a row. */
+function delayBeforeReconnecting(fruitless: number): number {
+  const { delaysMs } = UNBOUNDED_RETRY_SCHEDULE;
+  return delaysMs[Math.min(fruitless, delaysMs.length) - 1];
+}
+
+/** `fruitless`: connections in a row, this one included, that broke soon without delivering anything. */
+function reportBreakage(error: Error | undefined, fruitless: number): void {
+  const payload =
+    error == null
+      ? { fruitlessConnections: fruitless }
+      : { fruitlessConnections: fruitless, changeStreamError: error.message };
+  const message =
+    error == null
+      ? 'vault-instruction-watcher: change stream closed unexpectedly; reconnecting'
+      : 'vault-instruction-watcher: change stream error; reconnecting';
+  if (fruitless === 0 || shouldReportRetry(fruitless)) {
+    logger.error(payload, message);
+  } else {
+    logger.debug(payload, message);
+  }
+}
+
+function reportReconnectFailure(failure: {
+  readonly attempt: number;
+  readonly error: unknown;
+}): void {
+  const payload = {
+    attempt: failure.attempt,
+    error: errorMessage(failure.error),
+  };
+  if (shouldReportRetry(failure.attempt)) {
+    logger.error(
+      payload,
+      'vault-instruction-watcher: reconnecting failed; retrying until it succeeds',
+    );
+  } else {
+    logger.debug(payload, 'vault-instruction-watcher: reconnecting failed');
+  }
+}
+
+/** Without a saved resume token, starts from a time taken before the drain. */
+async function watchStart(): Promise<WatchInsertsStart> {
+  const resumeToken = (await VaultSyncStateModel.getSingleton())?.resumeToken;
+  if (resumeToken != null) {
+    return { resumeToken };
+  }
+  return {
+    startAtOperationTime: await VaultInstructionModel.currentOperationTime(),
+  };
+}
+
 /**
  * Creates a VaultInstructionWatcher instance.
  * Call `start()` to begin watching and `stop()` to shut down gracefully.
@@ -61,11 +136,21 @@ async function abandonLegacyFailures(): Promise<number> {
 export function createVaultInstructionWatcher(
   options: VaultInstructionWatcherOptions = {},
 ): VaultInstructionWatcher {
-  let changeStream: VaultChangeStream | null = null;
+  // The newest stream the watcher opened and has not closed itself.
+  let current: Connection | null = null;
+  let fruitlessInARow = 0;
   let controller = new AbortController();
-  // IDs delivered while the drain runs, in arrival order; null once it is over.
-  let arrivedDuringDrain: string[] | null = null;
+  const sleep = options.sleep ?? sleepUnlessAborted;
   let pipeline: Promise<void> = Promise.resolve();
+
+  // One instruction at a time is required for correctness, not just order:
+  // commitAndUpdateRef reads the parent and moves the ref without a
+  // compare-and-swap, so two concurrent writes to a namespace lose one.
+  function enqueue(task: () => Promise<void>, failureMessage: string): void {
+    pipeline = pipeline.then(task).catch((err: unknown) => {
+      logger.error({ err: errorMessage(err) }, failureMessage);
+    });
+  }
 
   async function runInstruction(
     instructionId: string,
@@ -75,7 +160,7 @@ export function createVaultInstructionWatcher(
     }
     const outcome = await processInstruction(instructionId, {
       signal: controller.signal,
-      sleep: options.sleep,
+      sleep,
     });
     if (outcome === 'aborted') {
       // Nothing after an aborted instruction may run before it does.
@@ -111,26 +196,26 @@ export function createVaultInstructionWatcher(
   }
 
   /** IDs delivered during the drain; ends the drain once none are left. */
-  function* takeArrivedDuringDrain(): Generator<string> {
+  function* takeArrivedDuringDrain(connection: Connection): Generator<string> {
     for (;;) {
-      const next = arrivedDuringDrain?.shift();
+      const next = connection.arrivedDuringDrain?.shift();
       if (next == null) {
         // Same tick as the empty check: later events go to the pipeline, after these.
-        arrivedDuringDrain = null;
+        connection.arrivedDuringDrain = null;
         return;
       }
       yield next;
     }
   }
 
-  async function drain(): Promise<void> {
+  async function drain(connection: Connection): Promise<void> {
     const startedAt = Date.now();
     const counts: DrainCounts = { processed: 0, abandoned: 0 };
     const legacyFailuresAbandoned = await abandonLegacyFailures();
     const completed =
       (await processInOrder(await unprocessedInstructionIds(), counts)) &&
-      (await processInOrder(takeArrivedDuringDrain(), counts));
-    arrivedDuringDrain = null;
+      (await processInOrder(takeArrivedDuringDrain(connection), counts));
+    connection.arrivedDuringDrain = null;
     logger.info(
       {
         ...counts,
@@ -152,60 +237,138 @@ export function createVaultInstructionWatcher(
     }
   }
 
-  function attachChangeStreamListener(stream: VaultChangeStream): void {
-    stream.on('change', (event: InsertEvent) => {
-      const instructionId = event.documentKey?._id;
-      if (controller.signal.aborted || instructionId == null) {
-        return;
-      }
-      if (arrivedDuringDrain != null) {
-        arrivedDuringDrain.push(String(instructionId));
-        return;
-      }
-      // One instruction at a time is required for correctness, not just order:
-      // commitAndUpdateRef reads the parent and moves the ref without a
-      // compare-and-swap, so two concurrent writes to a namespace lose one.
-      pipeline = pipeline
-        .then(() => processChangeEvent(String(instructionId), event._id))
-        .catch((err: unknown) => {
-          logger.error(
-            { err: err instanceof Error ? err.message : String(err) },
-            'vault-instruction-watcher: change event processing error',
-          );
-        });
-    });
-
-    stream.on('error', (err: Error) => {
-      // Do not throw here — the error listener must not propagate synchronously.
-      logger.error(
-        { changeStreamError: err.message },
-        'vault-instruction-watcher: change stream error',
-      );
-    });
+  /** Whether events from this connection still count; stale and broken ones do not. */
+  function isLive(connection: Connection): boolean {
+    return connection === current && !connection.broken;
   }
 
-  /** Without a saved resume token, starts from a time taken before the drain. */
-  async function watchStart(): Promise<WatchInsertsStart> {
-    const resumeToken = (await VaultSyncStateModel.getSingleton())?.resumeToken;
-    if (resumeToken != null) {
-      return { resumeToken };
+  function onChange(connection: Connection, event: InsertEvent): void {
+    const instructionId = event.documentKey?._id;
+    if (
+      !isLive(connection) ||
+      controller.signal.aborted ||
+      instructionId == null
+    ) {
+      return;
     }
-    return {
-      startAtOperationTime: await VaultInstructionModel.currentOperationTime(),
+    connection.delivered = true;
+    if (connection.arrivedDuringDrain != null) {
+      connection.arrivedDuringDrain.push(String(instructionId));
+      return;
+    }
+    enqueue(
+      () => processChangeEvent(String(instructionId), event._id),
+      'vault-instruction-watcher: change event processing error',
+    );
+  }
+
+  // 'close' without 'error' also means broken (design.md, VaultInstructionWatcher).
+  function onBroken(connection: Connection, error?: Error): void {
+    if (!isLive(connection)) {
+      return;
+    }
+    connection.broken = true;
+    if (controller.signal.aborted) {
+      return;
+    }
+    const fruitful =
+      connection.delivered ||
+      Date.now() - connection.openedAt >= HEALTHY_CONNECTION_MS;
+    fruitlessInARow = fruitful ? 0 : fruitlessInARow + 1;
+    const fruitless = fruitlessInARow;
+    reportBreakage(error, fruitless);
+    enqueue(
+      () => reconnect(connection, fruitless),
+      'vault-instruction-watcher: reconnect error',
+    );
+  }
+
+  function open(start: WatchInsertsStart): Connection {
+    const connection: Connection = {
+      stream: VaultInstructionModel.watchInserts(start),
+      openedFromResumeToken: start.resumeToken != null,
+      openedAt: Date.now(),
+      arrivedDuringDrain: [],
+      delivered: false,
+      broken: false,
     };
+    current = connection;
+    connection.stream.on('change', (event: InsertEvent) =>
+      onChange(connection, event),
+    );
+    // Do not throw from these listeners: they run inside the driver's emit.
+    connection.stream.on('error', (err: Error) => onBroken(connection, err));
+    connection.stream.on('close', () => onBroken(connection));
+    return connection;
+  }
+
+  /** Stops counting the connection's events first, so this close is not a breakage. */
+  async function close(connection: Connection): Promise<void> {
+    if (current === connection) {
+      current = null;
+    }
+    try {
+      await connection.stream.close();
+    } catch (err) {
+      logger.debug(
+        { err: errorMessage(err) },
+        'vault-instruction-watcher: closing the change stream failed',
+      );
+    }
   }
 
   async function connect(): Promise<void> {
-    const start = await watchStart();
-    arrivedDuringDrain = [];
-    changeStream = VaultInstructionModel.watchInserts(start);
-    attachChangeStreamListener(changeStream);
-    await drain();
+    const connection = open(await watchStart());
+    try {
+      await drain(connection);
+    } catch (err) {
+      await close(connection);
+      throw err;
+    }
+  }
+
+  async function reconnect(
+    broken: Connection,
+    fruitless: number,
+  ): Promise<void> {
+    // A newer connection replaced it while this reconnect waited in the pipeline.
+    if (broken !== current) {
+      return;
+    }
+    await close(broken);
+    if (fruitless > 0) {
+      // An abort here leaves retryWithBackoff below to return 'aborted' without connecting.
+      await sleep(delayBeforeReconnecting(fruitless), controller.signal);
+    }
+    // Taken as unusable; see design.md "接続のつなぎ直し" and research.md's measurements.
+    const discardResumeToken =
+      broken.openedFromResumeToken && !broken.delivered;
+    const result = await retryWithBackoff(
+      async () => {
+        if (discardResumeToken) {
+          await VaultSyncStateModel.clearResumeToken();
+        }
+        await connect();
+      },
+      {
+        schedule: UNBOUNDED_RETRY_SCHEDULE,
+        signal: controller.signal,
+        sleep,
+        onFailure: reportReconnectFailure,
+      },
+    );
+    logger.info(
+      { attempts: result.attempts, status: result.status },
+      result.status === 'succeeded' && !controller.signal.aborted
+        ? 'vault-instruction-watcher: reconnected'
+        : 'vault-instruction-watcher: reconnecting stopped',
+    );
   }
 
   return {
     async start(): Promise<void> {
       controller = new AbortController();
+      fruitlessInARow = 0;
       const connecting = connect();
       pipeline = connecting.catch(() => {
         // start() reports this failure; stop() must not report it again.
@@ -216,9 +379,8 @@ export function createVaultInstructionWatcher(
     async stop(): Promise<void> {
       controller.abort();
       await pipeline;
-      if (changeStream != null) {
-        await changeStream.close();
-        changeStream = null;
+      if (current != null) {
+        await close(current);
       }
     },
   };
