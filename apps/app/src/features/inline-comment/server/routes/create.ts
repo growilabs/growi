@@ -92,18 +92,22 @@ const validator = [
  *          quote:
  *            type: string
  *            description: >
- *              The commented passage, exactly as it appears in the rendered text. Must
- *              not be empty. The server does not check that it occurs in the page.
+ *              The commented passage, exactly as it appears in the rendered text. Each
+ *              image in the page body counts as one U+FFFC character. Must not be
+ *              empty or whitespace only. The server does not check that it occurs in
+ *              the page.
  *          prefix:
  *            type: string
  *            description: >
- *              Text right before the passage. Stored, but not used to find the passage
- *              again. May be empty.
+ *              Text right before the passage. Not used to find the passage again,
+ *              except for a `quote` of only images and whitespace, which is placed only
+ *              where both `prefix` and `suffix` still match. May be empty.
  *          suffix:
  *            type: string
  *            description: >
- *              Text right after the passage. Stored, but not used to find the passage
- *              again. May be empty.
+ *              Text right after the passage. Not used to find the passage again,
+ *              except for a `quote` of only images and whitespace (see `prefix`). May
+ *              be empty.
  *          approxOffset:
  *            type: integer
  *            minimum: 0
@@ -254,7 +258,7 @@ const validator = [
  *          400:
  *            description: >
  *              Invalid input, or the caller is a read-only user (code
- *              `validation_failed`); an empty `anchor.quote`, or an
+ *              `validation_failed`); an empty or whitespace-only `anchor.quote`, or an
  *              `anchorOriginRevisionId` of a revision of another page (code
  *              `inline-comment-create-failed`).
  *            content:
@@ -342,7 +346,8 @@ export const createInlineCommentRouteHandlersFactory = (
         );
         return res.apiv3({ inlineComment }, 201);
       } catch (err) {
-        // The service's only precondition error here is an empty anchor.quote.
+        // The service's only precondition error here is an empty or
+        // whitespace-only anchor.quote.
         logger.error('Failed to create inline comment', err);
         return res.apiv3Err(
           new ErrorV3(
