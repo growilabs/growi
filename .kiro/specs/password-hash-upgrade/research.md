@@ -214,7 +214,7 @@ the legacy hash, they become wrong for everyone who has logged in.
 |---|---|
 | `routes/apiv3/security-settings/checkSetupStrategiesHasAdmin.ts:18` (`password: { $exists: true }`) | A migrated administrator is not counted, so disabling SAML/LDAP answers 405 |
 | `client/components/Admin/Users/ExternalAccountTable.tsx:110` (`ea.user.password`) | Shows "unset" for migrated users. Note the response has been serialized since #11607, so the field is already always absent |
-| `service/import/rescue-admins.ts:83` (`hasValue(user.password)`) | A scrypt-only administrator is not rescued. A fix exists on the #12145 branch |
+| `service/import/rescue-admins.ts:83` (`hasValue(user.password)`) | A scrypt-only administrator is not rescued. Task 2.6 covers it |
 
 ### Implementation approach options
 
@@ -241,8 +241,9 @@ the legacy hash, they become wrong for everyone who has logged in.
 
 ### Research Needed
 
-- Whether `sendPasswordResetTemplateEmail` (the "reset succeeded" mail) is covered by
-  master's `processPasswordResetRequest`, or whether deleting
-  `send-password-reset-email.ts` would drop that mail.
+- Resolved: `forgot-password.js` sends both the request mail and the "reset succeeded"
+  mail through its own `sendPasswordResetEmail` helper; `send-password-reset-email.ts` is
+  imported only by downgrade-prep (checked on `8f3d0735a7`). Task 7.1 re-checks this
+  before deleting it.
 - Whether any operator runbook or deployment document references the `password-hash:*`
   npm scripts, which would need a note when they are removed.

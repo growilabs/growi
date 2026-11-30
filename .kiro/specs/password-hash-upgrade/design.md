@@ -41,9 +41,10 @@ Returning to a build that cannot verify scrypt is handled by restoring the datab
 - Deleting `findUserByEmailAndPassword` (dead code; since no call sites exist, delete it rather than refactoring it into a fetch-then-compare)
 - Making the Passport LocalStrategy async and triggering the lazy migration
 - **Making all call sites of `isPasswordValid` async**: the 2 locations `passport.ts` (LocalStrategy) and `personal-setting/index.js` (old-password verification on password change)
-- **Replacing password-set detection based on the `password == null` proxy with `isPasswordSet()`**: the 3 locations `login.js`, `personal-setting/index.js`, and `user-activation.ts` (to prevent misjudging passwordHash-only users)
-- **Preventing `passwordHash` leakage in API responses**: add `passwordHash` to `omitInsecureAttributes()` in `@growi/core`, and add `passwordHash?: string` to the `IUser` interface
-- One read-only migrate-mongo migration that reports the user count per credential format
+- **Replacing every "has a password" check that reads `password` alone with one that consults both credential fields**: `login.js`, `personal-setting/index.js` and `user-activation.ts` (via `isPasswordSet()`), `security-settings/checkSetupStrategiesHasAdmin.ts` (its aggregation), `client/components/Admin/Users/ExternalAccountTable.tsx` (the server sends the decision, not the credential) and `service/import/rescue-admins.ts` (its rescue check). Each misjudges a passwordHash-only user, which after Req 2.2 is everyone who has logged in
+- **Preventing `passwordHash` leakage in API responses**: add `passwordHash` to `omitInsecureAttributes()` in `@growi/core`, and add `passwordHash?: string` to the `IUser` interface. Serializers that apply the omission to Prisma rows must drop credentials through `@growi/core`'s shared list (`isInsecureUserAttribute`), not a hand-written destructure: `index.prisma.ts`'s `serializeSecurely`, and the deprecated comments API's `toLegacyCreator` (`features/comment/server/serializers/to-comment-list-item.ts`), whose `include: { creator: true }` reads every `users` column
+- **Deleting what the no-downgrade decision left without a requirement**: the `password-hash-cleanup` / `password-hash-downgrade-prep` / `password-hash-reupgrade-prep` scripts and their tests, `script-runner`, their `package.json` entries, `bothFilter`, and `service/password-reset/send-password-reset-email.ts` if downgrade-prep is still its only consumer
+- One read-only migrate-mongo migration that reports the user count per credential format at the upgrade (a one-time record; ongoing progress is shown by the admin screen that `password-hash-migration-status` owns)
 - **The login endpoint's rate-limit key** (`features/rate-limiter/config/index.ts`): correcting it to the fully-mounted path. The key matched nothing before, which only became load-bearing once each unauthenticated attempt costs a ~128MiB / ~100ms scrypt on the libuv pool
 - Self-describing encoding of the scrypt hash (`scrypt$N$r$p$salt$hash`) and parameter management (no new dependency; scrypt is built into `node:crypto`)
 
@@ -71,6 +72,7 @@ Returning to a build that cannot verify scrypt is handled by restoring the datab
 - Changes to the callback signature of the Passport LocalStrategy
 - Migrating `user/index.js` to TypeScript (the type definitions would need to be updated)
 - Remounting the login endpoint (the rate-limit key matches `req.path` exactly, so a move silently disables the limit)
+- Changing the classification in `password-hash-format-filters.ts`, or the rule that writing a scrypt hash removes the legacy hash: `password-hash-migration-status` counts and lists users by these three categories and must be revalidated
 
 ---
 
@@ -143,7 +145,7 @@ apps/app/src/migrations/
                                                 # v8: timestamp MUST be later than the latest existing migration (20260721103639)
 ```
 
-> **Why the status report is a migrate-mongo migration**: it only reads, so running it automatically cannot break a deployment, and it needs no Crowi bootstrap. No standalone administrative script is required by this spec.
+> **Why the status report is a migrate-mongo migration**: it only reads, so running it automatically cannot break a deployment, and it needs no Crowi bootstrap. No standalone administrative script is required by this spec. migrate-mongo records an applied migration and never runs it again, so the report is the starting point at the upgrade, not a progress view; the admin screen of `password-hash-migration-status` is the progress view.
 
 ### Modified Files
 
@@ -208,7 +210,36 @@ apps/app/package.json
     @types/bcryptjs are unnecessary, and the status report runs through the existing
     migrate-mongo entry point)
 
+apps/app/src/server/routes/apiv3/security-settings/checkSetupStrategiesHasAdmin.ts
+  — Count an administrator who holds either credential field (a migrated admin made
+    disabling SAML / LDAP answer 405)
+
+apps/app/src/client/components/Admin/Users/ExternalAccountTable.tsx
+  — Show the "password set" badge from a decision the server sends, not ea.user.password
+    (the serialized response never carries the credential)
+
+apps/app/src/server/service/import/rescue-admins.ts
+  — Treat either credential field as a local credential in the rescue check
+
+apps/app/src/features/comment/server/serializers/to-comment-list-item.ts
+  — toLegacyCreator drops credentials via @growi/core's isInsecureUserAttribute
+    (GET /_api/comments.get otherwise returns each commenter's passwordHash)
+
 (Changes to @growi/core's serializer/IUser require a changeset because it is a published package — see above)
+```
+
+### Deleted Files
+
+```
+apps/app/src/server/scripts/password-hash-cleanup.ts (+ .integ.ts)
+apps/app/src/server/scripts/password-hash-downgrade-prep.ts (+ .integ.ts)
+apps/app/src/server/scripts/password-hash-reupgrade-prep.ts (+ .integ.ts)
+apps/app/src/server/scripts/script-runner.ts (+ .spec.ts)   — its only consumers are the three above
+apps/app/package.json                                        — the password-hash:* entries (6)
+apps/app/src/server/models/user/password-hash-format-filters.ts — bothFilter only
+apps/app/src/server/service/password-reset/send-password-reset-email.ts (+ .spec.ts, index.ts re-exports)
+  — only if downgrade-prep is still its only consumer; forgot-password.js sends its
+    mail through its own helper
 ```
 
 ---
@@ -262,11 +293,11 @@ flowchart TD
     A[User: password=sha256, passwordHash=unset] -->|uses local password on new version| B[Lazy Migration]
     B --> C[User: password=unset, passwordHash=scrypt]
     A -->|external auth only, inactive, or never returns| A2[stays legacy indefinitely]
-    A2 -->|administrator sees the remaining count| S[Status migration report]
+    A2 -->|administrator sees the remaining count| S[Admin screen: migration status]
     C -->|needs an older build| R[restore the pre-upgrade database backup]
 ```
 
-> A user moves from legacy to scrypt in one step; there is no intermediate state holding both credentials, and therefore no cleanup phase. Users who never use their local password keep their legacy hash, which is what the status report makes visible.
+> A user moves from legacy to scrypt in one step; there is no intermediate state holding both credentials, and therefore no cleanup phase. Users who never use their local password keep their legacy hash, which is what the admin screen makes visible.
 
 ---
 
@@ -319,7 +350,7 @@ flowchart TD
   - `scryptHash` does not exist and `legacyHash` exists → compare `SHA256(SEED + plaintext)` with `legacyHash` via `timingSafeEqual` → `{ isValid, needsRehash: true }`
   - Neither field exists (password not set = `noPassword`) → `{ isValid: false, needsRehash: false }`. **This is the normal state for external-auth-only or not-yet-activated users, and no WARNING log is output** (Req 2.5)
   - A field exists but its content does not match a known format (`scrypt$…` prefix / SHA-256 hex) (an error case such as data corruption) → return `{ isValid: false, needsRehash: false }` and output a WARNING log including the user identifier (Req 2.4)
-    - **Deliberately no fallback to the legacy path**: when `passwordHash` is present but unparsable, verification is rejected outright — it does NOT retry against the SHA-256 `password` even for a `both` user who still holds a valid one. Which field is present is what decides the format, so an unparsable `passwordHash` is data corruption, not a format hint; silently falling back would both hide the corruption this WARNING exists to surface and let a forged/damaged envelope steer verification onto the weaker scheme. The cost is that such a user cannot log in until the corruption is fixed (password reset remains available), which is accepted: corruption is an abnormal state, and `both` is transient to the migration window
+    - **Deliberately no fallback to the legacy path**: when `passwordHash` is present but unparsable, verification is rejected outright — it does NOT retry against the SHA-256 `password`. Which field is present is what decides the format, so an unparsable `passwordHash` is data corruption, not a format hint; silently falling back would both hide the corruption this WARNING exists to surface and let a forged/damaged envelope steer verification onto the weaker scheme. The cost is that such a user cannot log in until the corruption is fixed (password reset remains available), which is accepted: corruption is an abnormal state
 - `SCRYPT_PARAMS`: N/r/p are adjustable via environment variables (defaults **N=131072 (2^17), r=8, p=1 = the OWASP minimum recommendation**; keylen=64). Because it consumes about 128MB per call, `maxmem` must be explicitly set to ≥192MB (if unset, `crypto.scrypt` throws when it exceeds Node's default `maxmem=32MB`)
 - scrypt generation and verification use `node:crypto` only. `node:crypto`'s SHA-256 is for the legacy path only
 
@@ -464,7 +495,7 @@ passport.use(
 Trigger: pnpm run migrate:migrate-mongo (the normal migration run at startup)
 Input: MongoDB Users collection (read-only)
 Output: counts output to standard output (logger.info)
-Idempotency: always read-only; safe to run any number of times
+Idempotency: always read-only. migrate-mongo runs it once per database (at the upgrade), so it records the starting point, not ongoing progress
 ```
 
 **Count targets** — the three shared filters from `password-hash-format-filters.ts` (the single source of truth for classifying a user document). A field counts as PRESENT only when it exists **and** is non-empty (`{ $exists: true, $nin: [null, ''] }`); a `null`/`''` value reads as ABSENT — so a `password: ''` scrubbed-deleted user classifies as `noPassword`, **not** `legacyOnly`:
@@ -566,7 +597,7 @@ passwordHash: { type: String },  // scrypt self-describing hash (scrypt$N$r$p$sa
 - **Approach to confirming CodeQL alert (#541) resolution (important)**: for backward compatibility, the legacy path of `verify()` keeps computing `SHA256(SEED + plaintext)` during the migration period (essential for verifying existing users; Req 2.1). Since CodeQL `js/insufficient-password-hash` detects "places where a password flows into a weak hash," **the legacy verification code may be re-flagged even though it is not used for storage**. Therefore, confirm and address alert resolution with the following steps:
   1. After implementation, **re-scan** with CodeQL and confirm whether the alert is actually resolved (assuming the case where it is resolved because the storage path is now scrypt-based)
   2. If the legacy verification path is re-flagged, apply a **justified dismissal** to that location ("legacy hash verification limited to the migration period; not used for new storage"). SHA-256 remains solely for verification, and as long as it satisfies backward compatibility (Req 2), the computation itself cannot be removed (removal = a forced reset for all users, violating the requirement)
-  3. **Full green status requires removing the legacy verification code**, which is only possible once no user holds a legacy hash. Nothing in this feature forces that point to arrive — a user who never uses their local password keeps theirs indefinitely — so the dismissal in step 2 stands until an operator confirms, via the status report, that the legacy count has reached zero and a later release deletes the verification path
+  3. **Full green status requires removing the legacy verification code**, which is only possible once no user holds a legacy hash. Nothing in this feature forces that point to arrive — a user who never uses their local password keeps theirs indefinitely — so the dismissal in step 2 stands until an operator confirms, on the admin screen, that the legacy count has reached zero and a later release deletes the verification path
   - Note that **the security objective (not storing new/changed passwords with weak SHA-256) is reliably achieved at implementation time**. The above concerns the handling of the alert display (the tool-side state)
 - **Preventing `passwordHash` leakage in API responses**: the existing `omitInsecureAttributes()` (`@growi/core`) excludes only `password`/`apiToken`/`email` and does not exclude `passwordHash`. In line with adding the new field, add `passwordHash` to the omit list and add `passwordHash?: string` to `IUser` as well. Because `@growi/core` is a published package, `npx changeset` is required when changing it
 - **Credential scrubbing for deleted users**: `statusDelete()` unsets both credential fields (`password = undefined` and `passwordHash = undefined`). Previously it scrubbed the legacy credential via `password = ''`; unless `passwordHash` is unset at the same time, a deleted user's scrypt hash (a credential) persists in the DB even after anonymization. To prevent post-migration regression, `statusDelete()` unsets both fields — using `undefined` rather than `''` so the shared filters classify the user as `noPassword`, not `legacyOnly`
@@ -576,7 +607,7 @@ passwordHash: { type: String },  // scrypt self-describing hash (scrypt$N$r$p$sa
 - **Rate limiting on the login endpoint (fixed in this scope)**: `features/rate-limiter` matches its endpoint keys against `req.path` **exactly** (`middleware/factory.ts`), so a key that is not the fully-mounted path silently matches nothing and the endpoint falls back to the permissive default (`DEFAULT_MAX_REQUESTS` 500 × `usersPerIpProspection` 5 = 2500 req/min/IP). `/login` was in that state: the legacy `POST /login` route was removed and the live endpoint is `apiV3AuthRouter`'s, mounted at `/_api/v3`, so the key is now **`/_api/v3/login`**. This was latent before — it only became load-bearing once verification cost ~128MiB / ~100ms of scrypt on a libuv thread per unauthenticated attempt. `config/index.spec.ts` pins the mounted path and the effective per-IP ceiling so a remount or a loosened value fails the test
 - **Remaining exposure (accepted, not closed here)**: the limiter is keyed per IP (and per user), so a *distributed* credential-stuffing campaign still spends one scrypt per source IP and can saturate the libuv pool — there is no global concurrency cap on password verification. Separately, **only the login key was corrected**: other `defaultConfig` keys are stale in the same way (`/invited`, `/register`, `/user-activation/register`, `/installer`, `/_api/check_username` are all pre-mount, and `POST/PUT /_api/v3/forgot-password` has no key at all while its PUT runs `updatePassword` → scrypt). Several of those are unauthenticated and password-hashing, so they carry the same DoS surface — but they are pre-existing defects unrelated to the hash algorithm, and auditing and correcting them belongs to a separate rate-limiter task, deliberately out of this spec's boundary
 - **Limiting the role of PASSWORD_SEED**: after migration, `PASSWORD_SEED` is used only to verify legacy SHA-256 hashes. New hashes do not depend on `PASSWORD_SEED`
-- **PASSWORD_SEED has no scheduled end**: it stays required for as long as one user still holds a legacy hash. Because a hash is only removed when that user next uses their local password, external-authentication-only, inactive and departed users keep theirs indefinitely, and the status report is the only way to see how many remain. The existing exported `meta.json` issue is out of scope
+- **PASSWORD_SEED has no scheduled end**: it stays required for as long as one user still holds a legacy hash. Because a hash is only removed when that user next uses their local password, external-authentication-only, inactive and departed users keep theirs indefinitely, and the admin screen of `password-hash-migration-status` is how an administrator sees how many remain. The existing exported `meta.json` issue is out of scope
 - **No password length limit**: scrypt has no 72-byte truncation like bcrypt, so long passwords can also be hashed safely as-is
 - **User-enumeration timing attack (known limitation)**: with the introduction of scrypt, a "nonexistent user" returns immediately while an "existing user" takes tens to hundreds of ms, so user existence can be inferred from the time difference. This can be mitigated with a dummy scrypt comparison, which is **not** implemented here. Rate limiting on the login endpoint was checked in this scope and found to be misconfigured (the key did not match the mounted path) — that is now fixed (see the rate-limiting item above), which bounds how fast the timing oracle can be sampled from one IP but does not eliminate it. A dummy scrypt comparison for nonexistent users remains a separate, optional task
 - **Constant-time comparison on the legacy path**: the legacy SHA-256 check uses `crypto.timingSafeEqual` (on equal-length buffers, guaranteed by the 64-char hex format check), not `===`. Hash-against-hash comparison made the risk low either way, but both verification paths are now constant-time
@@ -593,11 +624,11 @@ flowchart LR
     B --> C[Lazy migration starts]
     C -->|each user's next local login| D[that user becomes scrypt-only]
     C -->|users who never use a local password| E[stay legacy indefinitely]
-    E -->|visible in the status report| B
+    E -->|visible on| M[Admin screen: migration status]
 ```
 
 - **Phase 1** (immediately after the new version release): the status migration auto-runs and lazy migration starts. `PASSWORD_SEED` is still needed. Re-scan with CodeQL and confirm the alert status (if it is not resolved by making the storage path scrypt-based, apply a justified dismissal to the legacy verification lines)
-- **Phase 2** (ongoing): users migrate as they use their local password. Check progress with the status migration. There is no phase that removes the remaining legacy hashes in bulk: an administrator who wants the count to reach zero has to get the remaining users to log in or to reset their password
-- **Removing the legacy verification path** (a later release, optional): only once the status report shows no legacy hashes left. That release also makes `PASSWORD_SEED` unnecessary and takes the CodeQL alert fully green without a dismissal
+- **Phase 2** (ongoing): users migrate as they use their local password. Check progress on the admin screen (`password-hash-migration-status`); the status migration only recorded the counts at the upgrade. There is no phase that removes the remaining legacy hashes in bulk: an administrator who wants the count to reach zero has to get the remaining users to log in or to reset their password
+- **Removing the legacy verification path** (a later release, optional): only once the admin screen shows no legacy hashes left. That release also makes `PASSWORD_SEED` unnecessary and takes the CodeQL alert fully green without a dismissal
 
 **Rollback**: restoring the database backup taken before the upgrade is the supported procedure (Req 4.1); everything written after the upgrade is lost. Reverting the program while keeping the upgraded database is **not** supported — every user who has used their local password since the upgrade is scrypt-only and the older build cannot verify them. Those users are not permanently stranded: they are ACTIVE with no verifiable credential, which is exactly the state `/forgot-password` serves, so recovery is a password reset per affected user.

@@ -85,12 +85,13 @@
   - _Boundary: User Model_
 
 - [ ] 2.6 Replace password-set checks that use `password == null` as a proxy with isPasswordSet()
-  - Because they misclassify passwordHash-only users (`password` unset, `passwordHash` set), replace the following 5 locations with `isPasswordSet()`-based checks:
+  - Because they misclassify passwordHash-only users (`password` unset, `passwordHash` set), replace the following 6 locations with checks that consult both credential fields (`isPasswordSet()` where a document is at hand):
     - `apps/app/src/server/routes/login.js` (line ~145): `userData.password == null` → `!userData.isPasswordSet()` (prevents every passwordHash-only user from being wrongly redirected to `/me#password_settings` on each login)
     - `apps/app/src/server/routes/apiv3/personal-setting/index.js` (v8: line ~715): `user.password == null && count <= 1` → `!user.isPasswordSet() && count <= 1` (prevents wrongly blocking LDAP account disassociation)
     - `apps/app/src/server/routes/apiv3/user-activation.ts` (line ~278): `userData.password != null` → `userData.isPasswordSet()` (prevents misjudging the redirect destination)
     - `apps/app/src/server/routes/apiv3/security-settings/checkSetupStrategiesHasAdmin.ts` (line ~18): the aggregation matches `password: { $exists: true }`, so a migrated administrator is not counted and disabling SAML / LDAP answers 405. Match either credential field instead
     - `apps/app/src/client/components/Admin/Users/ExternalAccountTable.tsx` (line ~110): `ea.user.password` decides the "set / unset" badge. The response is serialized, so the field is always absent and every user reads as unset. The server has to send the decision instead of the credential
+    - `apps/app/src/server/service/import/rescue-admins.ts` (line ~83): `hasValue(user.password)` decides whether an imported administrator has a local credential, so a scrypt-only administrator is not rescued. Accept either field. A fix already exists on the #12145 branch (`feat/170496-192486-legacy-password-hash-cleanup`) and can be carried over
   - Sweep both the server and the client for any other check that reads `password` alone as a proxy for "has a password". `isPasswordSet()` and g2g's `isLoginable` already consult both fields and need no change
   - Confirm that each check is replaced with `isPasswordSet()` and that passwordHash-only users no longer experience wrong redirects / wrong blocks / wrong counts
   - _Requirements: 2.2, 2.3_
@@ -111,6 +112,14 @@
   - Confirm that these tests fully PASS with `pnpm vitest run`
   - _Requirements: 2.1, 2.2, 2.3_
   - _Depends: 2.5, 2.6_
+  - _Boundary: User Model_
+
+- [ ] 2.9 Stop the deprecated comments API from returning passwordHash
+  - `features/comment/server/serializers/to-comment-list-item.ts`'s `toLegacyCreator` omits only `password` / `apiToken` / `email` by hand, while its Prisma `include: { creator: true }` reads every `users` column, so `GET /_api/comments.get` returns each commenter's `passwordHash`
+  - Drop credentials with `@growi/core`'s `isInsecureUserAttribute` (the same list `omitInsecureAttributes()` uses) instead of a hand-written destructure. A fix already exists on the #12145 branch and can be carried over
+  - Sweep the other Prisma-row serializers for the same hand-written omission
+  - Confirm with a test that the legacy comment list item carries no `passwordHash`
+  - _Requirements: 1.1, 2.2_
   - _Boundary: User Model_
 
 - [ ] 3. (P) Making Passport LocalStrategy async and integrating lazy migration
@@ -158,13 +167,25 @@
 - [ ] 6. Confirming resolution of the CodeQL alert (CWE-916 / #541)
 - [ ] 6.1 Re-scan CodeQL after implementation and confirm the alert state
   _Manual/CI: CodeQL runs on GitHub Actions, so it cannot be confirmed in the devcontainer. After pushing the branch, confirm the state of #541 in the CI CodeQL re-scan._
-  _Code-level evidence (confirmed in this run): the password **storage** path is scrypt-only (`hash()` in `password-hash.ts` is scrypt, and `setPassword` delegates to `hash()`). SHA-256 remains only in the legacy **verification** path (`SHA256(SEED+plaintext)` inside `verifyLegacy` at `password-hash.ts:248`) and cannot be removed for Req 2.1 backward compatibility. The sha256 at `user/index.js:163` is `generateApiToken` (out of scope). → The CWE-916 storage-path vulnerability is resolved. If the legacy verification line is re-flagged by CodeQL, it needs a dismissal that does not promise a removal date: nothing forces the remaining legacy hashes to disappear, so the verification path can only go once an operator confirms via the status report that no user holds one._
+  _Code-level evidence (confirmed in this run): the password **storage** path is scrypt-only (`hash()` in `password-hash.ts` is scrypt, and `setPassword` delegates to `hash()`). SHA-256 remains only in the legacy **verification** path (`SHA256(SEED+plaintext)` inside `verifyLegacy` at `password-hash.ts:248`) and cannot be removed for Req 2.1 backward compatibility. The sha256 at `user/index.js:163` is `generateApiToken` (out of scope). → The CWE-916 storage-path vulnerability is resolved. If the legacy verification line is re-flagged by CodeQL, it needs a dismissal that does not promise a removal date: nothing forces the remaining legacy hashes to disappear, so the verification path can only go once an operator confirms on the admin screen (`password-hash-migration-status`) that no user holds one._
   - Confirm via a CodeQL re-scan whether making the storage path scrypt-based resolves `js/insufficient-password-hash` (alert #541)
   - If the legacy verification path (`SHA256(SEED + plaintext)` inside `verify()`) is re-flagged, apply a **justified dismissal** at that location (e.g. "legacy hash verification only. Not used for new storage. Removable once no user holds a legacy hash")
-  - Record in the PR / Issue that the SHA-256 computation cannot be removed for backward compatibility (Req 2.1), and that it has **no scheduled removal date**: a user who never uses their local password keeps their legacy hash indefinitely, so the status report is what tells an operator when the path can finally be deleted
+  - Record in the PR / Issue that the SHA-256 computation cannot be removed for backward compatibility (Req 2.1), and that it has **no scheduled removal date**: a user who never uses their local password keeps their legacy hash indefinitely, so the admin screen (`password-hash-migration-status`) is what tells an operator when the path can finally be deleted
   - Confirm that the alert is resolved on CodeQL (or a justified dismissal is applied)
   - _Requirements: 1.1, 1.3_
   - _Boundary: PasswordHashService_
+
+- [ ] 7. Remove what the no-downgrade decision left without a requirement
+- [ ] 7.1 Delete the lifecycle scripts and the unreachable category
+  - Delete `server/scripts/password-hash-cleanup.ts`, `password-hash-downgrade-prep.ts`, `password-hash-reupgrade-prep.ts` and their `.integ.ts`
+  - Delete `server/scripts/script-runner.ts` and its spec once grep shows no other consumer
+  - Remove the six `password-hash:*` entries (`cleanup` / `downgrade-prep` / `reupgrade-prep` and their `:dev` counterparts) from `apps/app/package.json`
+  - Remove `bothFilter` from `password-hash-format-filters.ts` and update the module comment that lists the scripts as consumers
+  - Re-grep `send-password-reset-email`: if downgrade-prep was its only consumer, delete it with its spec and the `service/password-reset/index.ts` re-exports; if anything else uses it, keep it
+  - Confirm that grep finds no reference to the deleted names, and that `pnpm run lint` and the affected tests pass
+  - _Requirements: 1.5, 2.2, 4.1_
+  - _Depends: 3.1, 4.1_
+  - _Boundary: User Model, Status migration script_
 
 ## v8 (8.0.x line) implementation notes
 
