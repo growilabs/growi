@@ -10,8 +10,6 @@
  * This test suite is enabled only when RUN_VAULT_INTEG=true is set.
  */
 
-import fs from 'node:fs';
-import git from 'isomorphic-git';
 import mongoose from 'mongoose';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -19,20 +17,23 @@ import { RevisionModel } from '../models/revision.js';
 import { VaultInstructionModel } from '../models/vault-instruction.js';
 import { VaultNamespaceStateModel } from '../models/vault-namespace-state.js';
 import { VaultSyncStateModel } from '../models/vault-sync-state.js';
+import { createVaultInstructionWatcher } from '../services/vault-instruction-watcher.js';
 import {
-  createVaultInstructionWatcher,
-  type VaultInstructionWatcher,
-  type VaultInstructionWatcherOptions,
-} from '../services/vault-instruction-watcher.js';
-import { getRepoPath, readRef } from '../services/vault-repo-storage.js';
+  deferred,
+  delay,
+  findInstruction,
+  issueInstruction,
+  issueUpsert,
+  noWait,
+  readFileAtHead,
+  revisionFixtures,
+  runWatcher,
+  type Sleep,
+  uniqueNamespace,
+  waitUntilSettled,
+  withinTimeout,
+} from './setup/instruction-integ-helpers.js';
 import { withServerStopped } from './setup/with-server-stopped.js';
-
-type Sleep = NonNullable<VaultInstructionWatcherOptions['sleep']>;
-
-const noWait: Sleep = () =>
-  new Promise((resolve) => {
-    setImmediate(resolve);
-  });
 
 const waitUntilAborted: Sleep = (_ms, signal) =>
   new Promise((resolve) => {
@@ -43,39 +44,9 @@ const waitUntilAborted: Sleep = (_ms, signal) =>
     signal.addEventListener('abort', () => resolve(), { once: true });
   });
 
-// Marks the revisions this file inserts, so cleanup leaves other files' data alone.
 const REVISION_BODY_PREFIX = 'watcher-integ body ';
-
-const SETTLE_TIMEOUT_MS = 3_000;
-
-type Deferred = {
-  readonly promise: Promise<void>;
-  readonly resolve: () => void;
-};
-
-function deferred(): Deferred {
-  let resolve: () => void = () => {};
-  const promise = new Promise<void>((r) => {
-    resolve = r;
-  });
-  return { promise, resolve };
-}
-
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
-function uniqueNamespace(label: string): string {
-  return `ns-${label}-${new mongoose.Types.ObjectId().toHexString()}`;
-}
-
-async function deleteOwnRevisions(): Promise<void> {
-  await RevisionModel.collection.deleteMany({
-    body: { $regex: `^${REVISION_BODY_PREFIX}` },
-  });
-}
+const { insertRevision, deleteOwnRevisions } =
+  revisionFixtures(REVISION_BODY_PREFIX);
 
 async function clearResumeToken(): Promise<void> {
   await VaultSyncStateModel.updateOne(
@@ -87,34 +58,6 @@ async function clearResumeToken(): Promise<void> {
 
 async function storedResumeToken(): Promise<unknown> {
   return (await VaultSyncStateModel.getSingleton())?.resumeToken ?? null;
-}
-
-/** Inserts a revision and returns its id; its body is REVISION_BODY_PREFIX + label. */
-async function insertRevision(label: string): Promise<string> {
-  const _id = new mongoose.Types.ObjectId();
-  await RevisionModel.collection.insertOne({
-    _id,
-    body: `${REVISION_BODY_PREFIX}${label}`,
-  });
-  return _id.toHexString();
-}
-
-async function issueInstruction(
-  op: string,
-  payload: Record<string, unknown>,
-): Promise<mongoose.Types.ObjectId> {
-  const _id = new mongoose.Types.ObjectId();
-  await VaultInstructionModel.collection.insertOne({
-    _id,
-    op,
-    payload,
-    issuedAt: new Date(),
-    processedAt: null,
-    abandonedAt: null,
-    attempts: 0,
-    lastError: null,
-  });
-  return _id;
 }
 
 /** Inserts a document as an older version left it: no abandonedAt field at all. */
@@ -135,45 +78,6 @@ async function insertLegacyInstruction(
   return _id;
 }
 
-function issueUpsert(
-  namespace: string,
-  pagePath: string,
-  revisionId: string,
-  pageId: string = new mongoose.Types.ObjectId().toHexString(),
-): Promise<mongoose.Types.ObjectId> {
-  return issueInstruction('upsert', {
-    namespace,
-    pageId,
-    pagePath,
-    revisionId,
-  });
-}
-
-function findInstruction(
-  id: mongoose.Types.ObjectId,
-): Promise<Record<string, unknown> | null> {
-  return VaultInstructionModel.collection.findOne({ _id: id });
-}
-
-/** Resolves once the instruction is processed or abandoned. */
-async function waitUntilSettled(
-  id: mongoose.Types.ObjectId,
-): Promise<Record<string, unknown>> {
-  const deadline = Date.now() + SETTLE_TIMEOUT_MS;
-  let doc = await findInstruction(id);
-  while (doc?.processedAt == null && doc?.abandonedAt == null) {
-    if (Date.now() > deadline) {
-      throw new Error(
-        `instruction ${id.toHexString()} was neither processed nor abandoned within ${SETTLE_TIMEOUT_MS} ms: ${JSON.stringify(doc)}`,
-      );
-    }
-    // biome-ignore lint/performance/noAwaitInLoops: polling the document until the watcher settles it
-    await delay(25);
-    doc = await findInstruction(id);
-  }
-  return doc;
-}
-
 /**
  * Runs `onRead` before each read of `revisionId` (numbered from 1); a
  * rejection from it fails that read. Other revisions are read normally.
@@ -191,41 +95,6 @@ function interceptRevisionReads(
     }
     return read(id);
   });
-}
-
-/** Returns the file's content at the namespace HEAD, or null when absent. */
-async function readFileAtHead(
-  namespace: string,
-  filepath: string,
-): Promise<string | null> {
-  const head = await readRef(`refs/namespaces/${namespace}/refs/heads/main`);
-  if (head == null) {
-    return null;
-  }
-  try {
-    const { blob } = await git.readBlob({
-      fs,
-      gitdir: getRepoPath(),
-      oid: head,
-      filepath,
-    });
-    return Buffer.from(blob).toString('utf8');
-  } catch {
-    return null;
-  }
-}
-
-async function runWatcher(
-  options: VaultInstructionWatcherOptions,
-  scenario: (watcher: VaultInstructionWatcher) => Promise<void>,
-): Promise<void> {
-  const watcher = createVaultInstructionWatcher(options);
-  await watcher.start();
-  try {
-    await scenario(watcher);
-  } finally {
-    await watcher.stop();
-  }
 }
 
 function inStoppedServer(scenario: () => Promise<void>): Promise<void> {
@@ -293,6 +162,14 @@ function inStoppedServer(scenario: () => Promise<void>): Promise<void> {
           vi.restoreAllMocks();
           await watcher.stop();
           await watcher.start();
+          // Processed after whatever the restart found pending.
+          await waitUntilSettled(
+            await issueUpsert(
+              uniqueNamespace('sentinel'),
+              '/sentinel',
+              revision1,
+            ),
+          );
 
           expect(await readFileAtHead(namespace, 'order/page.md')).toBe(
             `${REVISION_BODY_PREFIX}revision 2`,
@@ -336,6 +213,14 @@ function inStoppedServer(scenario: () => Promise<void>): Promise<void> {
           vi.restoreAllMocks();
           await watcher.stop();
           await watcher.start();
+          // Processed after whatever the restart found pending.
+          await waitUntilSettled(
+            await issueUpsert(
+              uniqueNamespace('sentinel'),
+              '/sentinel',
+              succeeding,
+            ),
+          );
 
           expect(await readFileAtHead(namespace, 'abandon/page.md')).toBe(
             `${REVISION_BODY_PREFIX}readable`,
@@ -377,7 +262,7 @@ function inStoppedServer(scenario: () => Promise<void>): Promise<void> {
 
           await watcher.start();
 
-          const processed = await findInstruction(id);
+          const processed = await waitUntilSettled(id);
           expect(processed?.processedAt).not.toBeNull();
           expect(processed?.abandonedAt).toBeNull();
           expect(await readFileAtHead(namespace, 'stop/page.md')).toBe(
@@ -448,8 +333,8 @@ function inStoppedServer(scenario: () => Promise<void>): Promise<void> {
         );
 
         await runWatcher({ sleep: noWait }, async () => {
+          expect((await waitUntilSettled(second)).processedAt).not.toBeNull();
           expect((await findInstruction(first))?.processedAt).not.toBeNull();
-          expect((await findInstruction(second))?.processedAt).not.toBeNull();
           expect(await readFileAtHead(namespace, 'drain/page.md')).toBe(
             `${REVISION_BODY_PREFIX}drained revision 2`,
           );
@@ -484,6 +369,7 @@ function inStoppedServer(scenario: () => Promise<void>): Promise<void> {
         );
 
         await runWatcher({ sleep: noWait }, async () => {
+          const freshDoc = await waitUntilSettled(fresh);
           expect(await findInstruction(old)).toMatchObject({
             abandonedAt: expect.any(Date),
             processedAt: null,
@@ -491,7 +377,6 @@ function inStoppedServer(scenario: () => Promise<void>): Promise<void> {
             lastError: 'old failure',
           });
           expect(await readFileAtHead(namespace, 'legacy/old.md')).toBeNull();
-          const freshDoc = await findInstruction(fresh);
           expect(freshDoc?.processedAt).not.toBeNull();
           expect(freshDoc?.abandonedAt ?? null).toBeNull();
           expect(await readFileAtHead(namespace, 'legacy/fresh.md')).toBe(
@@ -513,17 +398,108 @@ function inStoppedServer(scenario: () => Promise<void>): Promise<void> {
         const next = await issueUpsert(namespace, '/unknown-op/page', revision);
 
         await runWatcher({ sleep: noWait }, async () => {
+          const nextDoc = await waitUntilSettled(next);
           expect(await findInstruction(unknown)).toMatchObject({
             abandonedAt: expect.any(Date),
             processedAt: null,
             attempts: 0,
             lastError: expect.stringContaining('grant-change-prefix'),
           });
-          expect((await findInstruction(next))?.processedAt).not.toBeNull();
+          expect(nextDoc.processedAt).not.toBeNull();
           expect(await readFileAtHead(namespace, 'unknown-op/page.md')).toBe(
             `${REVISION_BODY_PREFIX}after unknown op`,
           );
         });
+      });
+    });
+
+    it('lets start() resolve while an instruction found pending is still being retried, and applies it once a retry succeeds', async () => {
+      await inStoppedServer(async () => {
+        const namespace = uniqueNamespace('background');
+        const revision = await insertRevision('applied after start');
+        const secondAttemptStarted = deferred();
+        const secondAttemptMayFinish = deferred();
+        interceptRevisionReads(revision, async (call) => {
+          if (call === 1) {
+            throw new Error('transient failure');
+          }
+          if (call === 2) {
+            secondAttemptStarted.resolve();
+            await secondAttemptMayFinish.promise;
+          }
+        });
+        const id = await issueUpsert(namespace, '/background/page', revision);
+        const watcher = createVaultInstructionWatcher({ sleep: noWait });
+
+        const starting = watcher.start();
+        try {
+          await withinTimeout(
+            secondAttemptStarted.promise,
+            'the second attempt',
+          );
+          // A bound for a regression, not a wait: a fixed start() has resolved already.
+          const first = await Promise.race([
+            starting.then(() => 'start() resolved'),
+            delay(500).then(() => 'start() still pending'),
+          ]);
+          expect(first).toBe('start() resolved');
+          expect(await findInstruction(id)).toMatchObject({
+            processedAt: null,
+            abandonedAt: null,
+          });
+          expect(
+            await readFileAtHead(namespace, 'background/page.md'),
+          ).toBeNull();
+
+          secondAttemptMayFinish.resolve();
+
+          expect((await waitUntilSettled(id)).processedAt).not.toBeNull();
+          expect(await readFileAtHead(namespace, 'background/page.md')).toBe(
+            `${REVISION_BODY_PREFIX}applied after start`,
+          );
+        } finally {
+          secondAttemptMayFinish.resolve();
+          await starting.catch(() => undefined);
+          await watcher.stop();
+        }
+      });
+    });
+
+    it('leaves an instruction found pending at startup unprocessed and unattempted when stop() comes during its attempt', async () => {
+      await inStoppedServer(async () => {
+        const namespace = uniqueNamespace('stop-at-startup');
+        const revision = await insertRevision('never applied');
+        const attemptStarted = deferred();
+        const attemptMayFail = deferred();
+        interceptRevisionReads(revision, async () => {
+          attemptStarted.resolve();
+          await attemptMayFail.promise;
+          throw new Error('transient failure');
+        });
+        const id = await issueUpsert(namespace, '/stop/page', revision);
+        const watcher = createVaultInstructionWatcher({ sleep: noWait });
+
+        const starting = watcher.start();
+        try {
+          await withinTimeout(attemptStarted.promise, 'the first attempt');
+          await withinTimeout(starting, 'start()');
+
+          const stopping = watcher.stop();
+          attemptMayFail.resolve();
+          await withinTimeout(stopping, 'stop()');
+
+          expect(await findInstruction(id)).toMatchObject({
+            processedAt: null,
+            abandonedAt: null,
+            attempts: 0,
+            lastError: null,
+          });
+          expect(await readFileAtHead(namespace, 'stop/page.md')).toBeNull();
+        } finally {
+          attemptMayFail.resolve();
+          await starting.catch(() => undefined);
+          await watcher.stop();
+        }
       });
     });
 

@@ -18,7 +18,10 @@ import type {
   InstructionOutcome,
   processInstruction,
 } from './vault-instruction-processor.js';
-import { createVaultInstructionWatcher } from './vault-instruction-watcher.js';
+import {
+  createVaultInstructionWatcher,
+  type VaultInstructionWatcher,
+} from './vault-instruction-watcher.js';
 
 class FakeChangeStream extends EventEmitter {
   closed = false;
@@ -163,6 +166,23 @@ async function deliverAndProcess(instructionId: string): Promise<void> {
   await vi.waitFor(() => expect(processedIds()).toContain(instructionId));
 }
 
+const DRAIN_COMPLETE = 'vault-instruction-watcher: drain complete';
+
+function drainSummaries(): unknown[][] {
+  return watcherLogger().info.mock.calls.filter(
+    ([, message]) => message === DRAIN_COMPLETE,
+  );
+}
+
+/** start(), then waits until the instructions it found pending have been processed. */
+async function startAndDrain(watcher: VaultInstructionWatcher): Promise<void> {
+  const summariesBefore = drainSummaries().length;
+  await watcher.start();
+  await vi.waitFor(() =>
+    expect(drainSummaries()).toHaveLength(summariesBefore + 1),
+  );
+}
+
 async function untilStreamsOpened(count: number): Promise<void> {
   await vi.waitFor(() => expect(streams).toHaveLength(count));
   await settle();
@@ -210,7 +230,7 @@ describe('VaultInstructionWatcher reconnecting after the change stream breaks', 
     });
 
   it('reconnects once after an error, logging the error', async () => {
-    await createVaultInstructionWatcher({ sleep: noSleep }).start();
+    await startAndDrain(createVaultInstructionWatcher({ sleep: noSleep }));
 
     streams[0].emit('error', new Error('stream failed'));
     await untilStreamsOpened(2);
@@ -225,7 +245,7 @@ describe('VaultInstructionWatcher reconnecting after the change stream breaks', 
   });
 
   it('reconnects once after a close it did not cause', async () => {
-    await createVaultInstructionWatcher({ sleep: noSleep }).start();
+    await startAndDrain(createVaultInstructionWatcher({ sleep: noSleep }));
 
     streams[0].dropCursor();
     await untilStreamsOpened(2);
@@ -255,7 +275,7 @@ describe('VaultInstructionWatcher reconnecting after the change stream breaks', 
       await inProgress.opened;
       return 'processed';
     });
-    await createVaultInstructionWatcher({ sleep: noSleep }).start();
+    await startAndDrain(createVaultInstructionWatcher({ sleep: noSleep }));
     deliver('in-progress');
     await vi.waitFor(() => expect(processedIds()).toEqual(['in-progress']));
 
@@ -269,7 +289,7 @@ describe('VaultInstructionWatcher reconnecting after the change stream breaks', 
   });
 
   it('closes the broken stream and ignores what it emits afterwards', async () => {
-    await createVaultInstructionWatcher({ sleep: noSleep }).start();
+    await startAndDrain(createVaultInstructionWatcher({ sleep: noSleep }));
     const broken = streams[0];
     broken.dropCursor();
     await untilStreamsOpened(2);
@@ -287,7 +307,7 @@ describe('VaultInstructionWatcher reconnecting after the change stream breaks', 
 
   it('does not reconnect when stop() closes the stream', async () => {
     const watcher = createVaultInstructionWatcher({ sleep: noSleep });
-    await watcher.start();
+    await startAndDrain(watcher);
 
     await watcher.stop();
     await settle();
@@ -299,7 +319,7 @@ describe('VaultInstructionWatcher reconnecting after the change stream breaks', 
   it('does not reconnect when the stream breaks while stop() waits for the instruction in progress', async () => {
     processWith((_id, { signal }) => untilAborted(signal));
     const watcher = createVaultInstructionWatcher({ sleep: noSleep });
-    await watcher.start();
+    await startAndDrain(watcher);
     deliver('in-progress');
     await vi.waitFor(() => expect(processedIds()).toEqual(['in-progress']));
 
@@ -314,7 +334,7 @@ describe('VaultInstructionWatcher reconnecting after the change stream breaks', 
   });
 
   it('closes the stream of a failed attempt without treating that close as a breakage', async () => {
-    await createVaultInstructionWatcher({ sleep: noSleep }).start();
+    await startAndDrain(createVaultInstructionWatcher({ sleep: noSleep }));
     mocks.readPending.mockRejectedValueOnce(new Error('database unavailable'));
 
     streams[0].dropCursor();
@@ -334,7 +354,7 @@ describe('VaultInstructionWatcher reconnecting after the change stream breaks', 
       }
       return 'processed';
     });
-    await createVaultInstructionWatcher({ sleep: noSleep }).start();
+    await startAndDrain(createVaultInstructionWatcher({ sleep: noSleep }));
     deliver('in-progress');
     await vi.waitFor(() => expect(processedIds()).toEqual(['in-progress']));
 
@@ -347,7 +367,7 @@ describe('VaultInstructionWatcher reconnecting after the change stream breaks', 
   });
 
   it('processes the instructions delivered on the new stream in order', async () => {
-    await createVaultInstructionWatcher({ sleep: noSleep }).start();
+    await startAndDrain(createVaultInstructionWatcher({ sleep: noSleep }));
     streams[0].dropCursor();
     await untilStreamsOpened(2);
 
@@ -358,7 +378,7 @@ describe('VaultInstructionWatcher reconnecting after the change stream breaks', 
   });
 
   it('replays the instructions left unprocessed while the stream was broken', async () => {
-    await createVaultInstructionWatcher({ sleep: noSleep }).start();
+    await startAndDrain(createVaultInstructionWatcher({ sleep: noSleep }));
     mocks.pendingIds = ['issued-while-broken'];
 
     streams[0].dropCursor();
@@ -369,7 +389,7 @@ describe('VaultInstructionWatcher reconnecting after the change stream breaks', 
   });
 
   it('retries connecting until it succeeds, reporting attempt 1 and attempt 21 as errors', async () => {
-    await createVaultInstructionWatcher({ sleep: noSleep }).start();
+    await startAndDrain(createVaultInstructionWatcher({ sleep: noSleep }));
     for (let failure = 0; failure < 21; failure++) {
       mocks.getSingleton.mockRejectedValueOnce(new Error('database down'));
     }
@@ -392,7 +412,7 @@ describe('VaultInstructionWatcher reconnecting after the change stream breaks', 
       return untilAborted(signal).then(() => undefined);
     };
     const watcher = createVaultInstructionWatcher({ sleep });
-    await watcher.start();
+    await startAndDrain(watcher);
     await deliverAndProcess('delivered');
     mocks.getSingleton.mockRejectedValue(new Error('database down'));
     streams[0].dropCursor();
@@ -410,7 +430,7 @@ describe('VaultInstructionWatcher reconnecting after the change stream breaks', 
     const watcher = createVaultInstructionWatcher({
       sleep: (_ms, signal) => untilAborted(signal).then(() => undefined),
     });
-    await watcher.start();
+    await startAndDrain(watcher);
     await deliverAndProcess('delivered');
     mocks.getSingleton.mockRejectedValueOnce(new Error('database down'));
     streams[0].dropCursor();
@@ -419,7 +439,7 @@ describe('VaultInstructionWatcher reconnecting after the change stream breaks', 
     );
     await watcher.stop();
 
-    await watcher.start();
+    await startAndDrain(watcher);
     deliver('after-restart');
 
     await vi.waitFor(() =>
@@ -428,7 +448,7 @@ describe('VaultInstructionWatcher reconnecting after the change stream breaks', 
   });
 
   it('does not reconnect again for a stream that broke during an attempt the retry has already replaced', async () => {
-    await createVaultInstructionWatcher({ sleep: noSleep }).start();
+    await startAndDrain(createVaultInstructionWatcher({ sleep: noSleep }));
     await deliverAndProcess('delivered');
     mocks.readPending.mockImplementationOnce(() => {
       stream.emit('error', new Error('new stream failed'));
@@ -447,7 +467,7 @@ describe('VaultInstructionWatcher reconnecting after the change stream breaks', 
     const readStarted = gate();
     const readMayFinish = gate();
     const watcher = createVaultInstructionWatcher({ sleep: noSleep });
-    await watcher.start();
+    await startAndDrain(watcher);
     mocks.readPending.mockImplementationOnce(async () => {
       readStarted.open();
       await readMayFinish.opened;
@@ -488,9 +508,9 @@ describe('VaultInstructionWatcher reconnecting after the change stream breaks', 
 
     it('waits longer before each reconnect, up to 30 s, and logs the 1st and 21st breakage as errors', async () => {
       const sleeps: number[] = [];
-      await createVaultInstructionWatcher({
-        sleep: recordingSleep(sleeps),
-      }).start();
+      await startAndDrain(
+        createVaultInstructionWatcher({ sleep: recordingSleep(sleeps) }),
+      );
 
       for (let breakage = 1; breakage <= 22; breakage++) {
         streams[breakage - 1].dropCursor();
@@ -512,9 +532,9 @@ describe('VaultInstructionWatcher reconnecting after the change stream breaks', 
 
     it('reconnects without waiting after a connection that delivered an instruction, and then starts again from the shortest wait', async () => {
       const sleeps: number[] = [];
-      await createVaultInstructionWatcher({
-        sleep: recordingSleep(sleeps),
-      }).start();
+      await startAndDrain(
+        createVaultInstructionWatcher({ sleep: recordingSleep(sleeps) }),
+      );
       streams[0].dropCursor();
       await untilStreamsOpened(2);
       expect(sleeps).toEqual([1_000]);
@@ -545,9 +565,9 @@ describe('VaultInstructionWatcher reconnecting after the change stream breaks', 
 
       it('for 5 minutes counts as fruitful: no wait and an error log', async () => {
         const sleeps: number[] = [];
-        await createVaultInstructionWatcher({
-          sleep: recordingSleep(sleeps),
-        }).start();
+        await startAndDrain(
+          createVaultInstructionWatcher({ sleep: recordingSleep(sleeps) }),
+        );
         streams[0].dropCursor();
         await untilStreamsOpened(2);
 
@@ -562,9 +582,9 @@ describe('VaultInstructionWatcher reconnecting after the change stream breaks', 
 
       it('for clearly less than 5 minutes still counts as fruitless', async () => {
         const sleeps: number[] = [];
-        await createVaultInstructionWatcher({
-          sleep: recordingSleep(sleeps),
-        }).start();
+        await startAndDrain(
+          createVaultInstructionWatcher({ sleep: recordingSleep(sleeps) }),
+        );
         streams[0].dropCursor();
         await untilStreamsOpened(2);
 
@@ -584,12 +604,12 @@ describe('VaultInstructionWatcher reconnecting after the change stream breaks', 
       const watcher = createVaultInstructionWatcher({
         sleep: recordingSleep(sleeps),
       });
-      await watcher.start();
+      await startAndDrain(watcher);
       streams[0].dropCursor();
       await untilStreamsOpened(2);
       await watcher.stop();
 
-      await watcher.start();
+      await startAndDrain(watcher);
       streams[2].dropCursor();
       await untilStreamsOpened(4);
 
@@ -604,7 +624,7 @@ describe('VaultInstructionWatcher reconnecting after the change stream breaks', 
           return untilAborted(signal).then(() => undefined);
         },
       });
-      await watcher.start();
+      await startAndDrain(watcher);
       streams[0].dropCursor();
       await waiting.opened;
 
@@ -621,7 +641,7 @@ describe('VaultInstructionWatcher reconnecting after the change stream breaks', 
       mocks.savedToken = { _data: 'unusable' };
       const startAtOperationTime = { t: 2, i: 1 };
       mocks.currentOperationTime.mockResolvedValue(startAtOperationTime);
-      await createVaultInstructionWatcher({ sleep: noSleep }).start();
+      await startAndDrain(createVaultInstructionWatcher({ sleep: noSleep }));
 
       streams[0].rejectResumeToken(new Error('unusable resume token'));
       await untilStreamsOpened(2);
@@ -635,7 +655,7 @@ describe('VaultInstructionWatcher reconnecting after the change stream breaks', 
 
     it('is kept when the stream opened from it had delivered an instruction', async () => {
       mocks.savedToken = { _data: 'saved' };
-      await createVaultInstructionWatcher({ sleep: noSleep }).start();
+      await startAndDrain(createVaultInstructionWatcher({ sleep: noSleep }));
       const delivered = { _data: 'delivered' };
       deliver('delivered', delivered);
       await vi.waitFor(() => expect(mocks.savedToken).toBe(delivered));
@@ -669,6 +689,32 @@ describe('VaultInstructionWatcher reconnecting after the change stream breaks', 
       drainMayFinish.open();
       await starting;
       await untilStreamsOpened(2);
+      expect(streams).toHaveLength(2);
+    });
+
+    it('reconnects and drains again when processing the startup drain fails unexpectedly, then keeps processing', async () => {
+      mocks.pendingIds = ['pending'];
+      mocks.processInstruction.mockRejectedValueOnce(new Error('bug'));
+      const watcher = createVaultInstructionWatcher({ sleep: noSleep });
+
+      await watcher.start();
+      await untilStreamsOpened(2);
+      await vi.waitFor(() =>
+        expect(processedIds()).toEqual(['pending', 'pending']),
+      );
+      mocks.pendingIds = [];
+      await deliverAndProcess('after-reconnecting');
+
+      expect(streams[0].closed).toBe(true);
+      expect(errorLogs(BREAKAGE_MESSAGES)).toEqual([
+        [
+          expect.objectContaining({
+            changeStreamError: expect.stringContaining('bug'),
+          }),
+          expect.any(String),
+        ],
+      ]);
+      await watcher.stop();
     });
 
     it('rejects start() and does not reconnect when the stream breaks and then the startup drain fails', async () => {

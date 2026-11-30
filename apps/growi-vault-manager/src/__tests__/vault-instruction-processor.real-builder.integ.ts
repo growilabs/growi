@@ -9,25 +9,27 @@
  * This test suite is enabled only when RUN_VAULT_INTEG=true is set.
  */
 
-import fs from 'node:fs';
-import git from 'isomorphic-git';
 import mongoose from 'mongoose';
 import { describe, expect, it, vi } from 'vitest';
 
-import { RevisionModel } from '../models/revision.js';
-import { VaultInstructionModel } from '../models/vault-instruction.js';
 import { VaultNamespaceStateModel } from '../models/vault-namespace-state.js';
 import {
   type InstructionOutcome,
   processInstruction,
 } from '../services/vault-instruction-processor.js';
-import { getRepoPath, readRef } from '../services/vault-repo-storage.js';
+import { readRef } from '../services/vault-repo-storage.js';
+import {
+  issueInstruction,
+  readFileAtHead,
+  revisionFixtures,
+} from './setup/instruction-integ-helpers.js';
 import { withServerStopped } from './setup/with-server-stopped.js';
 
 const noWait = (): Promise<void> => Promise.resolve();
 
-// Marks the revisions this file inserts, so cleanup leaves other files' data alone.
 const REVISION_BODY_PREFIX = 'real-builder body of ';
+const { insertRevision, deleteOwnRevisions } =
+  revisionFixtures(REVISION_BODY_PREFIX);
 
 function nsRef(namespace: string): string {
   return `refs/namespaces/${namespace}/refs/heads/main`;
@@ -37,17 +39,7 @@ async function issueAndProcess(
   op: string,
   payload: Record<string, unknown>,
 ): Promise<InstructionOutcome> {
-  const _id = new mongoose.Types.ObjectId();
-  await VaultInstructionModel.collection.insertOne({
-    _id,
-    op,
-    payload,
-    issuedAt: new Date(),
-    processedAt: null,
-    abandonedAt: null,
-    attempts: 0,
-    lastError: null,
-  });
+  const _id = await issueInstruction(op, payload);
   return processInstruction(_id.toHexString(), {
     signal: new AbortController().signal,
     sleep: noWait,
@@ -58,16 +50,11 @@ async function upsertPage(
   namespace: string,
   pagePath: string,
 ): Promise<InstructionOutcome> {
-  const revisionId = new mongoose.Types.ObjectId();
-  await RevisionModel.collection.insertOne({
-    _id: revisionId,
-    body: `${REVISION_BODY_PREFIX}${pagePath}`,
-  });
   return issueAndProcess('upsert', {
     namespace,
     pageId: new mongoose.Types.ObjectId().toHexString(),
     pagePath,
-    revisionId: revisionId.toHexString(),
+    revisionId: await insertRevision(pagePath),
   });
 }
 
@@ -77,30 +64,6 @@ async function headOf(namespace: string): Promise<string> {
     throw new Error(`namespace ${namespace} has no commit`);
   }
   return head;
-}
-
-/** Returns the file's content at the namespace HEAD, or null when absent. */
-async function readFileAtHead(
-  namespace: string,
-  filepath: string,
-): Promise<string | null> {
-  try {
-    const { blob } = await git.readBlob({
-      fs,
-      gitdir: getRepoPath(),
-      oid: await headOf(namespace),
-      filepath,
-    });
-    return Buffer.from(blob).toString('utf8');
-  } catch {
-    return null;
-  }
-}
-
-async function deleteOwnRevisions(): Promise<void> {
-  await RevisionModel.collection.deleteMany({
-    body: { $regex: `^${REVISION_BODY_PREFIX}` },
-  });
 }
 
 (process.env.RUN_VAULT_INTEG === 'true' ? describe : describe.skip)(

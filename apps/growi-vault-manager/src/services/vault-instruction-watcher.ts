@@ -47,6 +47,14 @@ type InsertEvent = {
 
 type DrainCounts = { processed: number; abandoned: number };
 
+/** What connect() found pending on a freshly opened connection. */
+type PendingDrain = {
+  readonly connection: Connection;
+  readonly instructionIds: readonly string[];
+  readonly legacyFailuresAbandoned: number;
+  readonly startedAt: number;
+};
+
 /** One opened change stream and what the watcher has seen on it. */
 type Connection = {
   readonly stream: VaultChangeStream;
@@ -208,23 +216,42 @@ export function createVaultInstructionWatcher(
     }
   }
 
-  async function drain(connection: Connection): Promise<void> {
+  /** Abandons the earlier failures and reads what is pending; its failures fail connect(). */
+  async function readPending(connection: Connection): Promise<PendingDrain> {
     const startedAt = Date.now();
-    const counts: DrainCounts = { processed: 0, abandoned: 0 };
     const legacyFailuresAbandoned = await abandonLegacyFailures();
-    const completed =
-      (await processInOrder(await unprocessedInstructionIds(), counts)) &&
-      (await processInOrder(takeArrivedDuringDrain(connection), counts));
-    connection.arrivedDuringDrain = null;
-    logger.info(
-      {
-        ...counts,
-        legacyFailuresAbandoned,
-        aborted: !completed,
-        durationMs: Date.now() - startedAt,
-      },
-      'vault-instruction-watcher: drain complete',
-    );
+    const instructionIds = await unprocessedInstructionIds();
+    return { connection, instructionIds, legacyFailuresAbandoned, startedAt };
+  }
+
+  /** Never rejects; start() does not wait for it (design.md, VaultInstructionWatcher). */
+  async function processPending(pending: PendingDrain): Promise<void> {
+    const { connection } = pending;
+    const counts: DrainCounts = { processed: 0, abandoned: 0 };
+    try {
+      const completed =
+        (await processInOrder(pending.instructionIds, counts)) &&
+        (await processInOrder(takeArrivedDuringDrain(connection), counts));
+      logger.info(
+        {
+          ...counts,
+          legacyFailuresAbandoned: pending.legacyFailuresAbandoned,
+          aborted: !completed,
+          durationMs: Date.now() - pending.startedAt,
+        },
+        'vault-instruction-watcher: drain complete',
+      );
+    } catch (err) {
+      // Not expected (processInstruction does not reject); the reconnect drains again.
+      onBroken(
+        connection,
+        new Error(
+          `processing the drained instructions failed: ${errorMessage(err)}`,
+        ),
+      );
+    } finally {
+      connection.arrivedDuringDrain = null;
+    }
   }
 
   async function processChangeEvent(
@@ -317,14 +344,19 @@ export function createVaultInstructionWatcher(
     }
   }
 
-  async function connect(): Promise<void> {
+  /** Opens a stream and reads what is pending; closes the stream again if that fails. */
+  async function establish(): Promise<PendingDrain> {
     const connection = open(await watchStart());
     try {
-      await drain(connection);
+      return await readPending(connection);
     } catch (err) {
       await close(connection);
       throw err;
     }
+  }
+
+  async function connect(): Promise<void> {
+    await processPending(await establish());
   }
 
   async function reconnect(
@@ -369,11 +401,10 @@ export function createVaultInstructionWatcher(
     async start(): Promise<void> {
       controller = new AbortController();
       fruitlessInARow = 0;
-      const connecting = connect();
-      pipeline = connecting.catch(() => {
-        // start() reports this failure; stop() must not report it again.
-      });
-      await connecting;
+      const establishing = establish();
+      // start() reports a failure to establish; stop() must not report it again.
+      pipeline = establishing.then(processPending, () => undefined);
+      await establishing;
     },
 
     async stop(): Promise<void> {

@@ -16,7 +16,10 @@ import type {
   InstructionOutcome,
   processInstruction,
 } from './vault-instruction-processor.js';
-import { createVaultInstructionWatcher } from './vault-instruction-watcher.js';
+import {
+  createVaultInstructionWatcher,
+  type VaultInstructionWatcher,
+} from './vault-instruction-watcher.js';
 
 class FakeChangeStream extends EventEmitter {
   closed = false;
@@ -104,6 +107,46 @@ function untilAborted(signal: AbortSignal): Promise<InstructionOutcome> {
   });
 }
 
+type Gate = { readonly opened: Promise<void>; readonly open: () => void };
+
+function gate(): Gate {
+  let open: () => void = () => {};
+  const opened = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { opened, open };
+}
+
+const DRAIN_COMPLETE = 'vault-instruction-watcher: drain complete';
+
+function drainSummaries(): unknown[][] {
+  return watcherLogger().info.mock.calls.filter(
+    ([, message]) => message === DRAIN_COMPLETE,
+  );
+}
+
+/** start(), then waits until the instructions it found pending have been processed. */
+async function startAndDrain(watcher: VaultInstructionWatcher): Promise<void> {
+  const summariesBefore = drainSummaries().length;
+  await watcher.start();
+  await vi.waitFor(() =>
+    expect(drainSummaries()).toHaveLength(summariesBefore + 1),
+  );
+}
+
+/** Whether the promise has settled once every pending continuation has run. */
+async function settledBy<T>(promise: Promise<T>): Promise<boolean> {
+  const marker = Symbol('pending');
+  const winner = await Promise.race([
+    promise.then(
+      () => true,
+      () => true,
+    ),
+    settle().then(() => marker),
+  ]);
+  return winner !== marker;
+}
+
 describe('VaultInstructionWatcher', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -126,7 +169,7 @@ describe('VaultInstructionWatcher', () => {
       const resumeToken = { _data: 'saved' };
       mocks.getSingleton.mockResolvedValue({ resumeToken });
 
-      await createVaultInstructionWatcher().start();
+      await startAndDrain(createVaultInstructionWatcher());
 
       expect(mocks.watchInserts).toHaveBeenCalledWith({ resumeToken });
     });
@@ -135,7 +178,7 @@ describe('VaultInstructionWatcher', () => {
       const startAtOperationTime = { t: 1, i: 1 };
       mocks.currentOperationTime.mockResolvedValue(startAtOperationTime);
 
-      await createVaultInstructionWatcher().start();
+      await startAndDrain(createVaultInstructionWatcher());
 
       expect(mocks.watchInserts).toHaveBeenCalledWith({ startAtOperationTime });
       expect(
@@ -154,6 +197,54 @@ describe('VaultInstructionWatcher', () => {
     });
   });
 
+  describe('processing the instructions found pending at startup', () => {
+    it('lets start() resolve before the first of them has been processed, and logs the drain summary only once they have', async () => {
+      mocks.pendingIds = ['held', 'next'];
+      const heldMayFinish = gate();
+      processWith(async (id) => {
+        if (id === 'held') {
+          await heldMayFinish.opened;
+        }
+        return 'processed';
+      });
+      const watcher = createVaultInstructionWatcher();
+
+      const starting = watcher.start();
+      await vi.waitFor(() => expect(processedIds()).toEqual(['held']));
+
+      expect(await settledBy(starting)).toBe(true);
+      await expect(starting).resolves.toBeUndefined();
+      expect(drainSummaries()).toEqual([]);
+
+      heldMayFinish.open();
+      await vi.waitFor(() => expect(drainSummaries()).toHaveLength(1));
+      expect(processedIds()).toEqual(['held', 'next']);
+      expect(drainSummaries()[0][0]).toMatchObject({ processed: 2 });
+    });
+
+    it('stop() aborts them, resolves only after the one in progress has returned, and closes the stream', async () => {
+      mocks.pendingIds = ['in-progress', 'never'];
+      const abortedMayReturn = gate();
+      processWith(async (_id, { signal }) => {
+        await untilAborted(signal);
+        await abortedMayReturn.opened;
+        return 'aborted';
+      });
+      const watcher = createVaultInstructionWatcher();
+      await watcher.start();
+      await vi.waitFor(() => expect(processedIds()).toEqual(['in-progress']));
+
+      const stopping = watcher.stop();
+      expect(await settledBy(stopping)).toBe(false);
+      expect(stream.closed).toBe(false);
+
+      abortedMayReturn.open();
+      await stopping;
+      expect(stream.closed).toBe(true);
+      expect(processedIds()).toEqual(['in-progress']);
+    });
+  });
+
   describe('instructions that failed before this version', () => {
     const LEGACY_MESSAGE =
       'vault-instruction-watcher: abandoned instructions that failed before this version; they will not be replayed';
@@ -161,7 +252,7 @@ describe('VaultInstructionWatcher', () => {
     it('logs one error with the count when some were abandoned', async () => {
       mocks.abandonLegacyFailures.mockResolvedValue(3);
 
-      await createVaultInstructionWatcher().start();
+      await startAndDrain(createVaultInstructionWatcher());
 
       const errorCalls = watcherLogger().error.mock.calls;
       expect(errorCalls).toHaveLength(1);
@@ -172,7 +263,7 @@ describe('VaultInstructionWatcher', () => {
     });
 
     it('logs no error when none were abandoned', async () => {
-      await createVaultInstructionWatcher().start();
+      await startAndDrain(createVaultInstructionWatcher());
 
       expect(watcherLogger().error).not.toHaveBeenCalled();
     });
@@ -193,7 +284,7 @@ describe('VaultInstructionWatcher', () => {
       finishAbandoning(0);
       await starting;
 
-      expect(processedIds()).toEqual(['p1']);
+      await vi.waitFor(() => expect(processedIds()).toEqual(['p1']));
     });
 
     it('rejects start() when abandoning them fails, and stop() still resolves', async () => {
@@ -213,7 +304,7 @@ describe('VaultInstructionWatcher', () => {
       mocks.pendingIds = ['a1'];
       processWith(() => Promise.resolve('abandoned'));
 
-      await createVaultInstructionWatcher().start();
+      await startAndDrain(createVaultInstructionWatcher());
 
       expect(watcherLogger().info).toHaveBeenCalledWith(
         expect.objectContaining({ abandoned: 1, legacyFailuresAbandoned: 2 }),
@@ -234,7 +325,7 @@ describe('VaultInstructionWatcher', () => {
       });
       const watcher = createVaultInstructionWatcher();
 
-      await watcher.start();
+      await startAndDrain(watcher);
       deliver('after-drain');
       await vi.waitFor(() => expect(processedIds()).toHaveLength(5));
 
@@ -247,6 +338,41 @@ describe('VaultInstructionWatcher', () => {
       ]);
     });
 
+    it('processes one instruction at a time, in order, while start() has already resolved', async () => {
+      mocks.pendingIds = ['pending-1', 'pending-2'];
+      const firstMayFinish = gate();
+      let inProgress = 0;
+      let mostAtOnce = 0;
+      processWith(async (id) => {
+        inProgress += 1;
+        mostAtOnce = Math.max(mostAtOnce, inProgress);
+        if (id === 'pending-1') {
+          await firstMayFinish.opened;
+        }
+        inProgress -= 1;
+        return 'processed';
+      });
+      const watcher = createVaultInstructionWatcher();
+
+      await watcher.start();
+      deliver('during-drain');
+      await settle();
+      expect(processedIds()).toEqual(['pending-1']);
+
+      firstMayFinish.open();
+      await vi.waitFor(() => expect(drainSummaries()).toHaveLength(1));
+      deliver('after-drain');
+      await vi.waitFor(() => expect(processedIds()).toHaveLength(4));
+
+      expect(processedIds()).toEqual([
+        'pending-1',
+        'pending-2',
+        'during-drain',
+        'after-drain',
+      ]);
+      expect(mostAtOnce).toBe(1);
+    });
+
     it('does not start a delivered instruction before the previous one has finished', async () => {
       let finishFirst: (outcome: InstructionOutcome) => void = () => {};
       processWith((id) =>
@@ -257,7 +383,7 @@ describe('VaultInstructionWatcher', () => {
           : Promise.resolve('processed'),
       );
       const watcher = createVaultInstructionWatcher();
-      await watcher.start();
+      await startAndDrain(watcher);
 
       deliver('first');
       deliver('second');
@@ -274,7 +400,7 @@ describe('VaultInstructionWatcher', () => {
       const sleep = (): Promise<void> => Promise.resolve();
       mocks.pendingIds = ['pending'];
 
-      await createVaultInstructionWatcher({ sleep }).start();
+      await startAndDrain(createVaultInstructionWatcher({ sleep }));
 
       expect(mocks.processInstruction).toHaveBeenCalledWith(
         'pending',
@@ -291,7 +417,7 @@ describe('VaultInstructionWatcher', () => {
     ])('saves the token of a delivered instruction once processing returned %s', async (outcome) => {
       processWith(() => Promise.resolve(outcome));
       const resumeToken = { _data: 'delivered' };
-      await createVaultInstructionWatcher().start();
+      await startAndDrain(createVaultInstructionWatcher());
 
       deliver('delivered', resumeToken);
 
@@ -302,7 +428,7 @@ describe('VaultInstructionWatcher', () => {
 
     it('does not save the token of a delivered instruction whose processing was aborted', async () => {
       processWith(() => Promise.resolve('aborted'));
-      await createVaultInstructionWatcher().start();
+      await startAndDrain(createVaultInstructionWatcher());
 
       deliver('delivered', { _data: 'delivered' });
       await vi.waitFor(() => expect(processedIds()).toEqual(['delivered']));
@@ -320,7 +446,7 @@ describe('VaultInstructionWatcher', () => {
         return Promise.resolve('processed');
       });
 
-      await createVaultInstructionWatcher().start();
+      await startAndDrain(createVaultInstructionWatcher());
 
       expect(processedIds()).toEqual(['pending', 'during-drain']);
       expect(mocks.saveResumeToken).not.toHaveBeenCalled();
@@ -328,7 +454,7 @@ describe('VaultInstructionWatcher', () => {
 
     it('keeps going after saving a token fails', async () => {
       mocks.saveResumeToken.mockRejectedValueOnce(new Error('write failed'));
-      await createVaultInstructionWatcher().start();
+      await startAndDrain(createVaultInstructionWatcher());
 
       deliver('first');
       deliver('second');
@@ -351,7 +477,7 @@ describe('VaultInstructionWatcher', () => {
       });
       const watcher = createVaultInstructionWatcher();
 
-      await watcher.start();
+      await startAndDrain(watcher);
       deliver('after-drain');
       await settle();
 
@@ -362,7 +488,7 @@ describe('VaultInstructionWatcher', () => {
       processWith((id) =>
         Promise.resolve(id === 'aborted' ? 'aborted' : 'processed'),
       );
-      await createVaultInstructionWatcher().start();
+      await startAndDrain(createVaultInstructionWatcher());
 
       deliver('aborted');
       deliver('later');
@@ -375,7 +501,7 @@ describe('VaultInstructionWatcher', () => {
     it('stop() aborts the instruction in progress, waits for it and closes the stream', async () => {
       processWith((_id, { signal }) => untilAborted(signal));
       const watcher = createVaultInstructionWatcher();
-      await watcher.start();
+      await startAndDrain(watcher);
       deliver('in-progress');
       await vi.waitFor(() => expect(processedIds()).toEqual(['in-progress']));
 
@@ -389,7 +515,7 @@ describe('VaultInstructionWatcher', () => {
 
     it('works again after stop() with a signal that is not aborted', async () => {
       const watcher = createVaultInstructionWatcher();
-      await watcher.start();
+      await startAndDrain(watcher);
       await watcher.stop();
       stream = new FakeChangeStream();
       mocks.watchInserts.mockReturnValue(stream);
@@ -399,7 +525,7 @@ describe('VaultInstructionWatcher', () => {
         return Promise.resolve('processed');
       });
 
-      await watcher.start();
+      await startAndDrain(watcher);
       deliver('after-restart');
 
       await vi.waitFor(() => expect(signals).toHaveLength(1));
@@ -418,7 +544,7 @@ describe('VaultInstructionWatcher', () => {
       };
       processWith((id) => Promise.resolve(outcomes[id]));
 
-      await createVaultInstructionWatcher().start();
+      await startAndDrain(createVaultInstructionWatcher());
 
       expect(watcherLogger().info).toHaveBeenCalledWith(
         expect.objectContaining({ processed: 2, abandoned: 1, aborted: false }),
@@ -432,7 +558,7 @@ describe('VaultInstructionWatcher', () => {
         Promise.resolve(id === 'p1' ? 'processed' : 'aborted'),
       );
 
-      await createVaultInstructionWatcher().start();
+      await startAndDrain(createVaultInstructionWatcher());
 
       expect(watcherLogger().info).toHaveBeenCalledWith(
         expect.objectContaining({ processed: 1, abandoned: 0, aborted: true }),

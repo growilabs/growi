@@ -15,9 +15,7 @@
  * This test suite is enabled only when RUN_VAULT_INTEG=true is set.
  */
 
-import fs from 'node:fs';
 import type { Logger } from '@growi/logger';
-import git from 'isomorphic-git';
 import mongoose from 'mongoose';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockProxy } from 'vitest-mock-extended';
@@ -28,12 +26,21 @@ import {
   VaultInstructionModel,
 } from '../models/vault-instruction.js';
 import { VaultSyncStateModel } from '../models/vault-sync-state.js';
+import { createVaultInstructionWatcher } from '../services/vault-instruction-watcher.js';
 import {
-  createVaultInstructionWatcher,
-  type VaultInstructionWatcher,
-  type VaultInstructionWatcherOptions,
-} from '../services/vault-instruction-watcher.js';
-import { getRepoPath, readRef } from '../services/vault-repo-storage.js';
+  deferred,
+  issueInstruction,
+  issueUpsert,
+  noWait,
+  readFileAtHead,
+  revisionFixtures,
+  runWatcher,
+  type Sleep,
+  uniqueNamespace,
+  waitUntil,
+  waitUntilSettled,
+  withinTimeout,
+} from './setup/instruction-integ-helpers.js';
 import { withServerStopped } from './setup/with-server-stopped.js';
 
 const loggers = vi.hoisted(() => new Map<string, MockProxy<Logger>>());
@@ -54,8 +61,6 @@ vi.mock('@growi/logger', async (importOriginal) => {
   };
 });
 
-type Sleep = NonNullable<VaultInstructionWatcherOptions['sleep']>;
-
 const ERROR_BREAKAGE =
   'vault-instruction-watcher: change stream error; reconnecting';
 const CLOSE_BREAKAGE =
@@ -63,72 +68,12 @@ const CLOSE_BREAKAGE =
 const RECONNECT_FAILED =
   'vault-instruction-watcher: reconnecting failed; retrying until it succeeds';
 
-// Marks the revisions this file inserts, so cleanup leaves other files' data alone.
 const REVISION_BODY_PREFIX = 'watcher-reconnect-integ body ';
+const { insertRevision, deleteOwnRevisions } =
+  revisionFixtures(REVISION_BODY_PREFIX);
 
-const WAIT_TIMEOUT_MS = 3_000;
 // stop() aborts the wait between attempts, so it should finish almost at once.
 const STOP_TIMEOUT_MS = 1_000;
-
-const noWait: Sleep = () =>
-  new Promise((resolve) => {
-    setImmediate(resolve);
-  });
-
-type Deferred = {
-  readonly promise: Promise<void>;
-  readonly resolve: () => void;
-};
-
-function deferred(): Deferred {
-  let resolve: () => void = () => {};
-  const promise = new Promise<void>((r) => {
-    resolve = r;
-  });
-  return { promise, resolve };
-}
-
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
-/** Resolves once `condition` holds; fails after WAIT_TIMEOUT_MS naming what it waited for. */
-async function waitUntil(
-  condition: () => boolean | Promise<boolean>,
-  what: string,
-): Promise<void> {
-  const deadline = Date.now() + WAIT_TIMEOUT_MS;
-  // biome-ignore lint/performance/noAwaitInLoops: polling observable state
-  while (!(await condition())) {
-    if (Date.now() > deadline) {
-      throw new Error(
-        `timed out after ${WAIT_TIMEOUT_MS} ms waiting for ${what}`,
-      );
-    }
-    await delay(25);
-  }
-}
-
-async function withinTimeout<T>(
-  promise: Promise<T>,
-  what: string,
-  timeoutMs: number = WAIT_TIMEOUT_MS,
-): Promise<T> {
-  let timer: NodeJS.Timeout | undefined;
-  const timeout = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(
-      () => reject(new Error(`${what} did not finish within ${timeoutMs} ms`)),
-      timeoutMs,
-    );
-  });
-  try {
-    return await Promise.race([promise, timeout]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
 
 function watcherLogger(): MockProxy<Logger> {
   const logger = loggers.get('growi:vault-manager:vault-instruction-watcher');
@@ -148,103 +93,8 @@ function breakageLogs(): unknown[][] {
   );
 }
 
-function uniqueNamespace(label: string): string {
-  return `ns-${label}-${new mongoose.Types.ObjectId().toHexString()}`;
-}
-
-async function deleteOwnRevisions(): Promise<void> {
-  await RevisionModel.collection.deleteMany({
-    body: { $regex: `^${REVISION_BODY_PREFIX}` },
-  });
-}
-
 async function storedResumeToken(): Promise<unknown> {
   return (await VaultSyncStateModel.getSingleton())?.resumeToken ?? null;
-}
-
-/** Inserts a revision and returns its id; its body is REVISION_BODY_PREFIX + label. */
-async function insertRevision(label: string): Promise<string> {
-  const _id = new mongoose.Types.ObjectId();
-  await RevisionModel.collection.insertOne({
-    _id,
-    body: `${REVISION_BODY_PREFIX}${label}`,
-  });
-  return _id.toHexString();
-}
-
-async function issueInstruction(
-  op: string,
-  payload: Record<string, unknown>,
-): Promise<mongoose.Types.ObjectId> {
-  const _id = new mongoose.Types.ObjectId();
-  await VaultInstructionModel.collection.insertOne({
-    _id,
-    op,
-    payload,
-    issuedAt: new Date(),
-    processedAt: null,
-    abandonedAt: null,
-    attempts: 0,
-    lastError: null,
-  });
-  return _id;
-}
-
-function issueUpsert(
-  namespace: string,
-  pagePath: string,
-  revisionId: string,
-  pageId: string = new mongoose.Types.ObjectId().toHexString(),
-): Promise<mongoose.Types.ObjectId> {
-  return issueInstruction('upsert', {
-    namespace,
-    pageId,
-    pagePath,
-    revisionId,
-  });
-}
-
-function findInstruction(
-  id: mongoose.Types.ObjectId,
-): Promise<Record<string, unknown> | null> {
-  return VaultInstructionModel.collection.findOne({ _id: id });
-}
-
-/** Resolves with the document once the instruction is processed or abandoned. */
-async function waitUntilSettled(
-  id: mongoose.Types.ObjectId,
-): Promise<Record<string, unknown>> {
-  let doc: Record<string, unknown> | null = null;
-  await waitUntil(async () => {
-    doc = await findInstruction(id);
-    return doc?.processedAt != null || doc?.abandonedAt != null;
-  }, `instruction ${id.toHexString()} to be processed or abandoned`);
-  if (doc == null) {
-    throw new Error(`instruction ${id.toHexString()} disappeared`);
-  }
-  return doc;
-}
-
-/** Returns the file's content at the namespace HEAD, or null when absent. */
-async function readFileAtHead(
-  namespace: string,
-  filepath: string,
-): Promise<string | null> {
-  const head = await readRef(`refs/namespaces/${namespace}/refs/heads/main`);
-  if (head == null) {
-    return null;
-  }
-  try {
-    const { blob } = await git.readBlob({
-      fs,
-      gitdir: getRepoPath(),
-      oid: head,
-      filepath,
-    });
-    return Buffer.from(blob).toString('utf8');
-  } catch {
-    return null;
-  }
 }
 
 /** Every stream the watcher opens, oldest first. */
@@ -331,19 +181,6 @@ async function breakStreamDuringAnInstruction(
     () => breakageLogs().length > 0,
     'the watcher to log the breakage',
   );
-}
-
-async function runWatcher(
-  options: VaultInstructionWatcherOptions,
-  scenario: (watcher: VaultInstructionWatcher) => Promise<void>,
-): Promise<void> {
-  const watcher = createVaultInstructionWatcher(options);
-  await watcher.start();
-  try {
-    await scenario(watcher);
-  } finally {
-    await watcher.stop();
-  }
 }
 
 function inStoppedServer(scenario: () => Promise<void>): Promise<void> {

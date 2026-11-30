@@ -101,7 +101,6 @@ function makeInstruction(
 /** Makes the revision query yield exactly these revisions. */
 function stubRevisions(
   bodies: ReadonlyArray<{ _id: string; body: string }>,
-  skippedIds: string[] = [],
 ): void {
   vi.mocked(RevisionModel.bodyQueryByIds).mockReturnValue({
     query: {
@@ -114,7 +113,6 @@ function stubRevisions(
         },
       }),
     },
-    skippedIds,
   } as unknown as ReturnType<typeof RevisionModel.bodyQueryByIds>);
 }
 
@@ -243,7 +241,7 @@ describe('bulk-upsert with revisions that cannot be found', () => {
   });
 
   it('warns once with the instruction id, the count and the revision ids', async () => {
-    stubRevisions([{ _id: 'rev-a', body: 'a' }], ['']);
+    stubRevisions([{ _id: 'rev-a', body: 'a' }]);
     await applyInstruction(
       makeInstruction({
         _id: 'inst-warn',
