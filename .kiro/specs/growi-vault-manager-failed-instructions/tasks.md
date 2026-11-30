@@ -68,7 +68,7 @@
   - _Boundary: VaultNamespaceBuilder_
 
 - [ ] 3. 1 件の指示を処理する手順
-- [ ] 3.1 読み直し・方針・反映の再試行・諦める、の流れを作る
+- [x] 3.1 読み直し・方針・反映の再試行・諦める、の流れを作る
   - 指示の識別子を受け取り、処理の直前に DB から読み直す。指示が無い、処理済み、諦めた、のどれかなら何もしない
   - 種類を方針の表で引く。表に無ければ、反映を試みずに「諦めた」と記録する
   - 反映を、方針の間隔で再試行する。成功したら処理済みと記録する。使い切ったら「諦めた」と記録する。停止の合図で打ち切られたら、指示の文書を変えずに「打ち切られた」を返す
@@ -175,3 +175,7 @@
 - `vault-namespace-builder.spec.ts` は repo の保存の処理をファイル全体で mock している。ファイルの中身を確かめるテストは、実際の bare リポジトリを一時ディレクトリに作る別の spec（`vault-namespace-builder.bulk-missing-revision.spec.ts` が手本）に書く。テストは 1 件ずつ単独で通ること（`-t` で確かめる）、一時ディレクトリを `afterAll` で消すこと。
 - `withNamespaceLock` は再入できない（同じ namespace の lock を持ったまま取り直すと永久に待つ）。`NamespaceStateNotRecordedError.completeRecording()` は、lock の外（`applyInstruction` が失敗して戻ったあと）からだけ呼ぶ。
 - `completeRecording()` は、ref が無くなっていた場合に普通の `Error` で失敗する（設計上は起きない。起きたら、呼び出し側が方針に従って再試行するか諦める）。書き戻しのとき、この動きを `growi-vault-manager` の design.md に書く。
+- 1 件の指示を処理する手順のテストは、DB の文書の状態を確かめる必要があるので、`src/__tests__/vault-instruction-processor.integ.ts`（実際の MongoDB、`applyInstruction` だけ mock）にある。設計の File Structure Plan が挙げる `services/vault-instruction-processor.spec.ts` は作っていない（書き戻しのときに直す）。
+- ログの確認は、`@growi/logger` を名前ごとに mock し、`growi:vault-manager:vault-instruction-processor` の logger だけを見る（テスト用サーバーのほかの logger も error を出すため）。
+- `withServerStopped` が 2 つの結合テストに複製されている。4.2 で `src/__tests__/setup/with-server-stopped.ts` に切り出す（`integ-server.ts` には置かない。setupFile なので、モデルを先に読み込んでテストの mock より前になる）。
+- タスクが名指しする保証（排他・ログ・索引・順番）は、それを外すとテストが落ちることを実装者が確かめて報告する。これまでのタスクは、ここが抜けてレビューで差し戻された。
