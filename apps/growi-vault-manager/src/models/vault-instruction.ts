@@ -8,6 +8,22 @@ import mongoose, { type Document, type Model, Schema } from 'mongoose';
 // Use ResumeToken and ChangeStream types re-exported through mongoose.mongo (mongodb v4)
 type ResumeToken = InstanceType<typeof mongoose.mongo.Binary> | object;
 type ChangeStream = InstanceType<typeof mongoose.mongo.ChangeStream>;
+type OperationTime = InstanceType<typeof mongoose.mongo.Timestamp>;
+type WatchStartOptions = {
+  readonly resumeAfter?: ResumeToken;
+  readonly startAtOperationTime?: OperationTime;
+};
+
+/**
+ * Where a change stream opened by `watchInserts` starts. Omit it to start
+ * from the moment the stream is opened.
+ */
+export type WatchInsertsStart =
+  | { readonly resumeToken: ResumeToken; readonly startAtOperationTime?: never }
+  | {
+      readonly startAtOperationTime: OperationTime;
+      readonly resumeToken?: never;
+    };
 
 // ---- Mongoose document interface ----
 
@@ -76,10 +92,16 @@ export interface IVaultInstructionModel
 
   /**
    * Opens a MongoDB change stream restricted to insert operations on the
-   * vault_instructions collection. The caller supplies an optional resumeToken
-   * from vault_sync_state so that events missed during downtime are replayed.
+   * vault_instructions collection, starting after a resume token from
+   * vault_sync_state or at a server operation time (inclusive).
    */
-  watchInserts(resumeToken?: ResumeToken): ChangeStream;
+  watchInserts(start?: WatchInsertsStart): ChangeStream;
+
+  /**
+   * Returns the server's current operation time, usable as
+   * `startAtOperationTime`. Requires a replica set.
+   */
+  currentOperationTime(): Promise<OperationTime>;
 
   /**
    * Updates processedAt for the given document _id.
@@ -234,13 +256,37 @@ vaultInstructionSchema.statics.countAbandoned = function (
 
 vaultInstructionSchema.statics.watchInserts = function (
   this: IVaultInstructionModel,
-  resumeToken?: ResumeToken,
+  start?: WatchInsertsStart,
 ): ChangeStream {
   const pipeline = [{ $match: { operationType: 'insert' } }];
-  const options =
-    resumeToken != null ? { resumeAfter: resumeToken as object } : {};
   // Access the underlying MongoDB native collection to open the change stream
-  return this.collection.watch(pipeline, options) as unknown as ChangeStream;
+  return this.collection.watch(
+    pipeline,
+    toChangeStreamOptions(start),
+  ) as unknown as ChangeStream;
+};
+
+function toChangeStreamOptions(start?: WatchInsertsStart): WatchStartOptions {
+  if (start?.resumeToken != null) {
+    return { resumeAfter: start.resumeToken };
+  }
+  if (start?.startAtOperationTime != null) {
+    return { startAtOperationTime: start.startAtOperationTime };
+  }
+  return {};
+}
+
+vaultInstructionSchema.statics.currentOperationTime = async function (
+  this: IVaultInstructionModel,
+): Promise<OperationTime> {
+  const reply = await this.db.db.command({ ping: 1 });
+  const { operationTime } = reply;
+  if (!(operationTime instanceof mongoose.mongo.Timestamp)) {
+    throw new Error(
+      'The MongoDB server did not report an operation time; a replica set is required',
+    );
+  }
+  return operationTime;
 };
 
 vaultInstructionSchema.statics.setProcessedAt = async function (
@@ -285,4 +331,4 @@ export const VaultInstructionModel = mongoose.model<
 >('VaultInstruction', vaultInstructionSchema);
 
 // Re-export the ResumeToken type alias for callers (e.g., VaultInstructionWatcher)
-export type { ChangeStream as VaultChangeStream, ResumeToken };
+export type { ChangeStream as VaultChangeStream, OperationTime, ResumeToken };

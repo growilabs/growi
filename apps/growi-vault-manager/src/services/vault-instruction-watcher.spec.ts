@@ -225,7 +225,7 @@ describe('VaultInstructionWatcher', () => {
       const watcher = createWatcher();
       await watcher.start();
 
-      expect(mockWatchInserts).toHaveBeenCalledWith(token);
+      expect(mockWatchInserts).toHaveBeenCalledWith({ resumeToken: token });
     });
   });
 

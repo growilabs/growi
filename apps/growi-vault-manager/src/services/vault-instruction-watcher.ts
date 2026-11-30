@@ -304,7 +304,9 @@ export function createVaultInstructionWatcher(): VaultInstructionWatcher {
       const resumeToken = syncState?.resumeToken ?? undefined;
 
       // 2. Open the change stream (with resumeAfter when token is available).
-      changeStream = VaultInstructionModel.watchInserts(resumeToken);
+      changeStream = VaultInstructionModel.watchInserts(
+        resumeToken != null ? { resumeToken } : undefined,
+      );
 
       // 3. Attach the listener before drain so no events are missed.
       attachChangeStreamListener(changeStream);
