@@ -1,8 +1,82 @@
 # Changelog
 
-## [Unreleased](https://github.com/growilabs/compare/v8.0.9...HEAD)
+## [Unreleased](https://github.com/growilabs/compare/v8.0.12...HEAD)
 
 *Please do not manually update this file. We've automated the process.*
+
+## [v8.0.12](https://github.com/growilabs/compare/v8.0.11...v8.0.12) - 2026-11-25
+
+### 💎 Features
+
+> [!NOTE]
+The attachment full-text search (#12197, with the attachment-text-extractor changes in #12304) and the change proposal review (#12288) land the foundation of features planned for the next minor release. They are explicitly disabled in this version and cannot be used yet. The attachment-text-extractor service itself runs when started, but GROWI does not call its API in this version, so there is no need to deploy it.
+
+* feat(attachment-search): full-text search for attachments (specs, extractor service, partial app implementation) (#12197) @yuki-takei
+* feat(attachment-search): Add the caller app ID to the log, a /metrics endpoint and limit fixes to attachment-text-extractor 1.1.0 (#12304) @yuki-takei
+* feat(change-proposal): Let reviewers approve, reject and abstain on change proposals (#12288) @yuki-takei
+
+### 🚀 Improvement
+
+* imprv(duplicate): memory-flat descendant duplication with stall recovery (#12315) @yuki-takei
+
+### 🐛 Bug Fixes
+
+* fix(s2c-message): stop sending the editor's password hash and API token in page update events (#12270) @miya
+* fix(bookmarks): Require view permission on the page for GET /bookmarks/info (#12327) @miya
+* fix: Page search shows body snippets of "Specified users only" pages to anyone and hides group page snippets from members (#12277) @yuki-takei
+* fix(math): Render math with the same KaTeX version as the bundled CSS (#12263) @hamataku
+* fix: reject POST /_api/v3/invited from users who are not INVITED (#12282) @miya
+* fix: Users are sent back to the login page right after logging in (#12274) @yuki-takei
+* fix: answer a refused duplicate instead of leaving the request unanswered (#12284) @yuki-takei
+
+### 🧰 Maintenance
+
+* support: Read the tag of a published version from the remote in the release workflows (#12314) @yuki-takei
+* support(flaky-ci): attribute flaky Playwright tests from the end-of-run list instead of annotations (#12275) @yuki-takei
+* ci(deps): Bump next from 16.4.1 to 16.4.6 (#12272) @[dependabot[bot]](https://github.com/apps/dependabot)
+* ci: Publish the attachment-text-extractor image to Docker Hub (#12291) @yuki-takei
+* docs(change-proposal-core): Reword the core spec with self-explanatory terms (#12292) @yuki-takei
+
+## [v8.0.11](https://github.com/growilabs/compare/v8.0.10...v8.0.11) - 2026-11-17
+
+### 💎 Features
+
+* feat: infinite scroll at search (#11970) @mariko-h
+* feat(change-proposal): Implement the core of change proposals (#12222) @yuki-takei
+
+### 🚀 Improvement
+
+* imprv: render large PlantUML diagrams (choose GET/POST by destination, lighter theme, per-diagram errors) (#12243) @yuki-takei
+
+### 🐛 Bug Fixes
+
+* fix(user-activities): stop returning activities on pages the viewer cannot list (#12239) @yuki-takei
+* fix(page-operation): clean up interrupted operation records at startup again (#12264) @yuki-takei
+* fix: Plugin installation never finishes when the download stalls (#12261) @yuki-takei
+* fix: Sidebar menus close by themselves right after page load (#12256) @yuki-takei
+
+### 🧰 Maintenance
+
+* test(e2e): await page template modal expectations (#12229) @katesaikishore
+* ci: Integration tests intermittently time out when the CI runner's disk is slow (#12258) @yuki-takei
+* chore(deps): Bump @mastra/core to 1.80.0 (#12217) @Appleple47
+* ci(deps): Bump mongoose from 6.13.9 to 6.13.12 (#12231) @[dependabot[bot]](https://github.com/apps/dependabot)
+* ci(deps): Bump isomorphic-git from 1.38.4 to 1.38.6 (#12224) @[dependabot[bot]](https://github.com/apps/dependabot)
+* ci(deps): Bump next from 16.4.1 to 16.4.5 (#12259) @[dependabot[bot]](https://github.com/apps/dependabot)
+
+## [v8.0.10](https://github.com/growilabs/compare/v8.0.9...v8.0.10) - 2026-11-09
+
+### 🐛 Bug Fixes
+
+* fix(page-bulk-export): Embed attachment images in PDFs for every storage response mode (#12209) @yuki-takei
+* fix(i18n): correct spelling and grammar mistakes in English translations (#193092) (#12199) @arvid-e
+
+### 🧰 Maintenance
+
+* support: audit log bulk export job model  (#12198) @mizozobu
+* chore(opentelemetry): mark CI and devcontainer runs as service type dev with telemetry off (#12204) @yuki-takei
+* chore(app): Add contributor (#12218) @miya
+* chore(app): Add contributor (#12205) @miya
 
 ## [v8.0.9](https://github.com/growilabs/compare/v8.0.8...v8.0.9) - 2026-11-04
 
