@@ -5,7 +5,7 @@
 > どのタスクも、テストを先に書き、変更の前に落ちることを確かめてから実装する。
 
 - [ ] 1. 土台: 指示の契約と、再試行の部品
-- [ ] 1.1 指示の種類 `grant-change-prefix` を、共有の契約と両方のアプリから削除する
+- [x] 1.1 指示の種類 `grant-change-prefix` を、共有の契約と両方のアプリから削除する
   - 共有の契約（`@growi/core`）から、指示の種類 `grant-change-prefix` と、それだけが使っていた項目 `fromNamespace` を除く。`@growi/core` の変更を changeset に記録する（手で書く）
   - apps/app から、この指示を発行する分岐と型、指示のモデルの列挙を除く
   - vault-manager から、この指示を反映する処理と分岐、指示のモデルの列挙を除く。`rename-prefix` も使っている tree の合成の処理は残す。README の該当する 1 文を直す
@@ -163,3 +163,8 @@
   - この spec は umbrella の roadmap.md に登録していないので、そこから消す行は無い。`.kiro/steering/` からこのディレクトリの中のファイルを名前で参照している箇所が無いことを、検索で確かめてから削除する
   - 完了の状態: ディレクトリが無く、リポジトリの中にこの spec への参照が残っていない
   - _Requirements: 6.3_
+
+## Implementation Notes
+
+- `apps/growi-vault-manager/src/services/vault-path-mapper.ts` は生の制御文字を含むので、grep がバイナリ扱いして一致行を出さない。検索には `git grep -a` を使う。
+- apps/app の `pnpm run lint:typecheck` は、この作業ツリーでは `page-bulk-export` の生成ファイル `bulk-export.generated` が無いために 3 件の TS2307 を出す（この spec とは無関係。`pre:styles-bulk-export` が生成する）。growi-vault 配下にエラーが無いことで判断する。

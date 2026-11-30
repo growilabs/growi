@@ -61,8 +61,6 @@ const payloadSchema = new Schema<VaultInstructionPayload>(
     oldPrefix: { type: String },
     /** New path prefix for rename-prefix instructions. */
     newPrefix: { type: String },
-    /** Source namespace for grant-change-prefix instructions. */
-    fromNamespace: { type: String },
   },
   { _id: false },
 );
@@ -88,7 +86,6 @@ const vaultInstructionSchema = new Schema<
         'bulk-upsert',
         'remove',
         'rename-prefix',
-        'grant-change-prefix',
         'reset-all',
       ] satisfies VaultInstructionOp[],
       required: true,

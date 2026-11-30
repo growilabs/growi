@@ -9,7 +9,6 @@
  *  - remove            — delete a single page blob from a namespace tree
  *  - bulk-upsert       — add or update N page blobs in one commit (concurrency 16)
  *  - rename-prefix     — move a subtree within the same namespace (no blob re-write)
- *  - grant-change-prefix — move a subtree between two namespaces
  *  - reset-all         — delete all namespace refs and clear state; keep object pool
  *
  * All ops are idempotent: submitting the same instruction twice produces the
@@ -191,7 +190,7 @@ async function applyPatchesToTree(
 }
 
 // ---------------------------------------------------------------------------
-// Subtree extraction / mounting helpers (rename-prefix / grant-change-prefix)
+// Subtree extraction / mounting helpers (rename-prefix)
 // ---------------------------------------------------------------------------
 
 /**
@@ -665,64 +664,6 @@ async function applyRenamePrefix(
 }
 
 /**
- * Handles op === 'grant-change-prefix': move a subtree from `fromNamespace`
- * to the target `namespace`.  Both namespaces receive a commit.
- */
-async function applyGrantChangePrefix(
-  instruction: VaultInstructionDoc,
-): Promise<void> {
-  const { namespace, fromNamespace, oldPrefix } = instruction.payload;
-
-  if (namespace == null || fromNamespace == null || oldPrefix == null) {
-    throw new Error(
-      `grant-change-prefix instruction ${instruction._id} is missing required payload fields`,
-    );
-  }
-
-  const filePrefix = VaultPathMapper.mapPrefix(oldPrefix);
-  const segments = filePrefix.split('/');
-
-  // --- source namespace: extract and remove ---
-  const fromRootEntries = await readRootTree(fromNamespace);
-  const subtreeOid = await getSubtreeOid(fromRootEntries, segments);
-
-  const fromAfterOid = await removeSubtreeFromTree(fromRootEntries, segments);
-  const fromFinalTreeOid =
-    fromAfterOid ?? (await VaultRepoStorage.writeTree([]));
-
-  const fromMessage =
-    `vault: ${fromNamespace} grant-change-prefix (source) ${oldPrefix}→${namespace}\n\n` +
-    `operation: grant-change-prefix\n` +
-    `fromNamespace: ${fromNamespace}\n` +
-    `oldPrefix: ${oldPrefix}\n` +
-    `issuedAt: ${instruction.issuedAt.toISOString()}`;
-
-  await commitAndUpdateRef(fromNamespace, fromFinalTreeOid, fromMessage);
-
-  // --- destination namespace: mount ---
-  const toRootEntries = await readRootTree(namespace);
-  let toNewTreeOid: string;
-  if (subtreeOid != null) {
-    toNewTreeOid = await mountSubtreeInTree(
-      toRootEntries,
-      segments,
-      subtreeOid,
-    );
-  } else {
-    toNewTreeOid = await VaultRepoStorage.writeTree([...toRootEntries]);
-  }
-
-  const toMessage =
-    `vault: ${namespace} grant-change-prefix (destination) ${oldPrefix} from ${fromNamespace}\n\n` +
-    `operation: grant-change-prefix\n` +
-    `fromNamespace: ${fromNamespace}\n` +
-    `oldPrefix: ${oldPrefix}\n` +
-    `issuedAt: ${instruction.issuedAt.toISOString()}`;
-
-  await commitAndUpdateRef(namespace, toNewTreeOid, toMessage);
-}
-
-/**
  * Handles op === 'reset-all': delete every namespace ref on disk, including
  * view refs and refs vault_namespace_state has no record of, and clear
  * vault_namespace_state + vault_user_views.  The object pool is preserved.
@@ -780,8 +721,8 @@ async function namespacesWrittenBy(
     >();
     return docs.map((doc) => doc.namespace);
   }
-  const { namespace, fromNamespace } = instruction.payload;
-  return [namespace, fromNamespace].filter((ns): ns is string => ns != null);
+  const { namespace } = instruction.payload;
+  return namespace != null ? [namespace] : [];
 }
 
 async function dispatchOp(instruction: VaultInstructionDoc): Promise<void> {
@@ -797,9 +738,6 @@ async function dispatchOp(instruction: VaultInstructionDoc): Promise<void> {
       break;
     case 'rename-prefix':
       await applyRenamePrefix(instruction);
-      break;
-    case 'grant-change-prefix':
-      await applyGrantChangePrefix(instruction);
       break;
     case 'reset-all':
       await applyResetAll(instruction);

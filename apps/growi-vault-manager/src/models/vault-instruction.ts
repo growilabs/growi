@@ -48,7 +48,6 @@ const payloadSchema = new Schema<VaultInstructionPayload>(
     entries: { type: [bulkUpsertEntrySchema] },
     oldPrefix: { type: String },
     newPrefix: { type: String },
-    fromNamespace: { type: String },
   },
   { _id: false },
 );
@@ -103,7 +102,6 @@ const vaultInstructionSchema = new Schema<
         'bulk-upsert',
         'remove',
         'rename-prefix',
-        'grant-change-prefix',
         'reset-all',
       ] satisfies VaultInstructionOp[],
     },

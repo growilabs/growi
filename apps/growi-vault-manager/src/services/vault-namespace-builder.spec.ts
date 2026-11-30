@@ -1139,27 +1139,6 @@ describe('namespace lock', () => {
     await holder.held;
   });
 
-  it('grant-change-prefix waits while its source namespace is held', async () => {
-    const holder = holdNamespaces(['group-g1']);
-
-    const applying = applyInstruction(
-      makeInstruction({
-        op: 'grant-change-prefix',
-        payload: {
-          namespace: 'public',
-          fromNamespace: 'group-g1',
-          oldPrefix: '/docs',
-        },
-      }),
-    );
-    await flush();
-    expect(VaultRepoStorage.updateRef).not.toHaveBeenCalled();
-
-    holder.release();
-    await Promise.all([holder.held, applying]);
-    expect(VaultRepoStorage.updateRef).toHaveBeenCalledTimes(2);
-  });
-
   it('reset-all waits while any known namespace is held', async () => {
     asMock(VaultNamespaceStateModel.find).mockReturnValue({
       lean: () =>
