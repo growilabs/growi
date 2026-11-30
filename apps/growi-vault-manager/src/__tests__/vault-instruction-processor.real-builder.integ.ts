@@ -22,7 +22,7 @@ import {
   processInstruction,
 } from '../services/vault-instruction-processor.js';
 import { getRepoPath, readRef } from '../services/vault-repo-storage.js';
-import { restartIntegServer } from './setup/integ-server.js';
+import { withServerStopped } from './setup/with-server-stopped.js';
 
 const noWait = (): Promise<void> => Promise.resolve();
 
@@ -97,63 +97,50 @@ async function readFileAtHead(
   }
 }
 
-async function withServerStopped(scenario: () => Promise<void>): Promise<void> {
-  let failure: unknown;
-  await restartIntegServer(async () => {
-    await mongoose.connect(process.env.MONGO_URI as string);
-    try {
-      await VaultInstructionModel.deleteMany({});
-      await scenario();
-    } catch (error) {
-      failure = error;
-    } finally {
-      await VaultInstructionModel.deleteMany({});
-      await RevisionModel.collection.deleteMany({
-        body: { $regex: `^${REVISION_BODY_PREFIX}` },
-      });
-      await mongoose.disconnect();
-    }
+async function deleteOwnRevisions(): Promise<void> {
+  await RevisionModel.collection.deleteMany({
+    body: { $regex: `^${REVISION_BODY_PREFIX}` },
   });
-  if (failure != null) {
-    throw failure;
-  }
 }
 
 (process.env.RUN_VAULT_INTEG === 'true' ? describe : describe.skip)(
   'processInstruction with the real namespace builder',
   () => {
     it('nests a directory renamed under itself exactly once when the state write fails after the ref moved', async () => {
-      await withServerStopped(async () => {
-        const namespace = `ns-rename-${new mongoose.Types.ObjectId().toHexString()}`;
-        expect(await upsertPage(namespace, '/a/x')).toBe('processed');
-        expect(await upsertPage(namespace, '/a/sub/y')).toBe('processed');
-        const stateWrites = vi
-          .spyOn(VaultNamespaceStateModel, 'upsertNamespace')
-          .mockRejectedValueOnce(new Error('state store unavailable'));
+      await withServerStopped(
+        async () => {
+          const namespace = `ns-rename-${new mongoose.Types.ObjectId().toHexString()}`;
+          expect(await upsertPage(namespace, '/a/x')).toBe('processed');
+          expect(await upsertPage(namespace, '/a/sub/y')).toBe('processed');
+          const stateWrites = vi
+            .spyOn(VaultNamespaceStateModel, 'upsertNamespace')
+            .mockRejectedValueOnce(new Error('state store unavailable'));
 
-        try {
-          const outcome = await issueAndProcess('rename-prefix', {
-            namespace,
-            oldPrefix: '/a',
-            newPrefix: '/a/b',
-          });
+          try {
+            const outcome = await issueAndProcess('rename-prefix', {
+              namespace,
+              oldPrefix: '/a',
+              newPrefix: '/a/b',
+            });
 
-          expect(outcome).toBe('processed');
-          expect(await readFileAtHead(namespace, 'a/b/b/x.md')).toBeNull();
-          expect(await readFileAtHead(namespace, 'a/b/x.md')).toBe(
-            `${REVISION_BODY_PREFIX}/a/x`,
-          );
-          expect(await readFileAtHead(namespace, 'a/b/sub/y.md')).toBe(
-            `${REVISION_BODY_PREFIX}/a/sub/y`,
-          );
-          expect(await readFileAtHead(namespace, 'a/x.md')).toBeNull();
-          const state =
-            await VaultNamespaceStateModel.findByNamespace(namespace);
-          expect(state?.commitOid).toBe(await headOf(namespace));
-        } finally {
-          stateWrites.mockRestore();
-        }
-      });
+            expect(outcome).toBe('processed');
+            expect(await readFileAtHead(namespace, 'a/b/b/x.md')).toBeNull();
+            expect(await readFileAtHead(namespace, 'a/b/x.md')).toBe(
+              `${REVISION_BODY_PREFIX}/a/x`,
+            );
+            expect(await readFileAtHead(namespace, 'a/b/sub/y.md')).toBe(
+              `${REVISION_BODY_PREFIX}/a/sub/y`,
+            );
+            expect(await readFileAtHead(namespace, 'a/x.md')).toBeNull();
+            const state =
+              await VaultNamespaceStateModel.findByNamespace(namespace);
+            expect(state?.commitOid).toBe(await headOf(namespace));
+          } finally {
+            stateWrites.mockRestore();
+          }
+        },
+        { cleanup: deleteOwnRevisions },
+      );
     });
   },
 );

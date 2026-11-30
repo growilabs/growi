@@ -31,7 +31,7 @@ import {
   applyInstruction,
   NamespaceStateNotRecordedError,
 } from '../services/vault-namespace-builder.js';
-import { restartIntegServer } from './setup/integ-server.js';
+import { withServerStopped } from './setup/with-server-stopped.js';
 
 vi.mock('../services/vault-namespace-builder.js', async (importOriginal) => ({
   ...(await importOriginal<
@@ -136,25 +136,6 @@ function failingRecordWrites(
     spy.mockRejectedValueOnce(new Error(`record failure ${i}`));
   }
   return spy;
-}
-
-async function withServerStopped(scenario: () => Promise<void>): Promise<void> {
-  let failure: unknown;
-  await restartIntegServer(async () => {
-    await mongoose.connect(process.env.MONGO_URI as string);
-    try {
-      await VaultInstructionModel.deleteMany({});
-      await scenario();
-    } catch (error) {
-      failure = error;
-    } finally {
-      await VaultInstructionModel.deleteMany({});
-      await mongoose.disconnect();
-    }
-  });
-  if (failure != null) {
-    throw failure;
-  }
 }
 
 (process.env.RUN_VAULT_INTEG === 'true' ? describe : describe.skip)(

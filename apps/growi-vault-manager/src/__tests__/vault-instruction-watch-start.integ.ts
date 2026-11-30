@@ -26,7 +26,7 @@ import {
   VaultInstructionModel,
   type WatchInsertsStart,
 } from '../models/vault-instruction.js';
-import { restartIntegServer } from './setup/integ-server.js';
+import { withServerStopped } from './setup/with-server-stopped.js';
 
 type InsertEvent = {
   readonly documentKey: { readonly _id: mongoose.Types.ObjectId };
@@ -96,6 +96,23 @@ function nextIncrement(time: OperationTime): OperationTime {
   });
 }
 
+function isAtOrBefore(a: OperationTime, b: OperationTime): boolean {
+  const [aSeconds, bSeconds] = [a.getHighBits() >>> 0, b.getHighBits() >>> 0];
+  if (aSeconds !== bSeconds) {
+    return aSeconds < bSeconds;
+  }
+  return a.getLowBits() >>> 0 <= b.getLowBits() >>> 0;
+}
+
+async function pingOperationTime(): Promise<OperationTime> {
+  const reply = await mongoose.connection.db?.command({ ping: 1 });
+  const operationTime = reply?.operationTime;
+  if (!(operationTime instanceof mongoose.mongo.Timestamp)) {
+    throw new Error('ping did not report an operation time');
+  }
+  return operationTime;
+}
+
 async function expectInsertBeforeWatchDelivered(): Promise<void> {
   const startAtOperationTime =
     await VaultInstructionModel.currentOperationTime();
@@ -111,25 +128,6 @@ async function expectInsertBeforeWatchDelivered(): Promise<void> {
   expect(ids.indexOf(targetId)).toBeLessThan(ids.indexOf(sentinelId));
 }
 
-async function withServerStopped(scenario: () => Promise<void>): Promise<void> {
-  let failure: unknown;
-  await restartIntegServer(async () => {
-    await mongoose.connect(process.env.MONGO_URI as string);
-    try {
-      await VaultInstructionModel.deleteMany({});
-      await scenario();
-    } catch (error) {
-      failure = error;
-    } finally {
-      await VaultInstructionModel.deleteMany({});
-      await mongoose.disconnect();
-    }
-  });
-  if (failure != null) {
-    throw failure;
-  }
-}
-
 (process.env.RUN_VAULT_INTEG === 'true' ? describe : describe.skip)(
   'VaultInstructionModel.watchInserts start position',
   () => {
@@ -138,6 +136,18 @@ async function withServerStopped(scenario: () => Promise<void>): Promise<void> {
         for (let iteration = 0; iteration < 20; iteration++) {
           // biome-ignore lint/performance/noAwaitInLoops: each run must be alone so another run's writes cannot fill its gap
           await expectInsertBeforeWatchDelivered();
+        }
+      });
+    });
+
+    it('reports an operation time no later than that of a ping issued right after it', async () => {
+      await withServerStopped(async () => {
+        for (let iteration = 0; iteration < 20; iteration++) {
+          // biome-ignore lint/performance/noAwaitInLoops: each pair must be read back to back
+          const reported = await VaultInstructionModel.currentOperationTime();
+          const pinged = await pingOperationTime();
+
+          expect(isAtOrBefore(reported, pinged)).toBe(true);
         }
       });
     });

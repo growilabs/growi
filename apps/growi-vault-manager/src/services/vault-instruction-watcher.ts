@@ -1,277 +1,154 @@
 /**
  * VaultInstructionWatcher
  *
- * Subscribes to the vault_instructions collection via a MongoDB change stream
- * and processes instructions idempotently.
- *
- * Startup sequence:
- *  1. Read resumeToken from vault_sync_state.
- *  2. Open the change stream (with resumeAfter when a token is available).
- *  3. Drain all unprocessed instructions (processedAt: null) using a cursor.
- *  4. After drain, begin processing buffered and incoming change stream events.
- *
- * At-least-once delivery guarantee:
- *  - On success: processedAt is set and the resume token is persisted.
- *  - On failure: attempts is incremented, lastError is recorded,
- *                processedAt remains null so the instruction is retried
- *                on the next drain or change stream re-delivery.
+ * Receives vault_instructions inserts through a MongoDB change stream and
+ * hands them, one at a time and in the order they were issued, to
+ * processInstruction. Retrying, abandoning and recording an instruction's
+ * outcome belong to the processor; this module owns the connection, the
+ * startup drain and the order.
  */
 
-import type { VaultInstructionDoc } from '@growi/core/dist/interfaces/vault';
 import { loggerFactory } from '@growi/logger';
 
 import {
-  type IVaultInstructionDocument,
+  type ResumeToken,
   type VaultChangeStream,
   VaultInstructionModel,
+  type WatchInsertsStart,
 } from '../models/vault-instruction.js';
 import { VaultSyncStateModel } from '../models/vault-sync-state.js';
-import * as VaultNamespaceBuilder from './vault-namespace-builder.js';
+import {
+  type InstructionOutcome,
+  type ProcessInstructionOptions,
+  processInstruction,
+} from './vault-instruction-processor.js';
 
 const logger = loggerFactory('growi:vault-manager:vault-instruction-watcher');
-
-// Number of attempts after which an instruction is considered dead-lettered.
-const DEAD_LETTER_THRESHOLD = 5;
-
-// ---------------------------------------------------------------------------
-// Public interface
-// ---------------------------------------------------------------------------
 
 export interface VaultInstructionWatcher {
   start(): Promise<void>;
   stop(): Promise<void>;
 }
 
-// ---------------------------------------------------------------------------
-// Factory
-// ---------------------------------------------------------------------------
+export interface VaultInstructionWatcherOptions {
+  /** Wait between retries, passed to processInstruction; real waiting when omitted. */
+  readonly sleep?: ProcessInstructionOptions['sleep'];
+}
+
+type InsertEvent = {
+  readonly _id?: ResumeToken;
+  readonly documentKey?: { readonly _id?: unknown };
+};
+
+type DrainCounts = { processed: number; abandoned: number };
 
 /**
  * Creates a VaultInstructionWatcher instance.
  * Call `start()` to begin watching and `stop()` to shut down gracefully.
  */
-export function createVaultInstructionWatcher(): VaultInstructionWatcher {
-  // Active change stream handle; null when stopped.
+export function createVaultInstructionWatcher(
+  options: VaultInstructionWatcherOptions = {},
+): VaultInstructionWatcher {
   let changeStream: VaultChangeStream | null = null;
+  let controller = new AbortController();
+  // IDs delivered while the drain runs, in arrival order; null once it is over.
+  let arrivedDuringDrain: string[] | null = null;
+  let pipeline: Promise<void> = Promise.resolve();
 
-  // Resolves when all in-flight processing has completed (set during stop).
-  let drainComplete = false;
-
-  // Buffer for change stream events that arrive during the drain phase.
-  // Flushed in arrival order once the cursor drain finishes.
-  const eventBuffer: IVaultInstructionDocument[] = [];
-
-  // Whether the watcher has been asked to stop.
-  let stopping = false;
-
-  // Promise tracking the active processing pipeline so stop() can await it.
-  let pipelinePromise: Promise<void> = Promise.resolve();
-
-  // ---------------------------------------------------------------------------
-  // Single-instruction processor (shared by drain and change stream paths)
-  // ---------------------------------------------------------------------------
-
-  /**
-   * Processes a single instruction document.
-   *
-   * Idempotency: if processedAt is already set the instruction is skipped.
-   * On success: processedAt is written and the resume token is saved (if provided).
-   * On failure: attempts++ / lastError recorded; processedAt stays null.
-   *
-   * Returns an outcome tag so callers (drain) can aggregate counts.
-   */
-  type InstructionOutcome = 'processed' | 'skipped' | 'failed';
-
-  async function processInstruction(
-    doc: IVaultInstructionDocument,
-    resumeTokenToSave?: object,
+  async function runInstruction(
+    instructionId: string,
   ): Promise<InstructionOutcome> {
-    // Idempotency check: skip already-processed instructions.
-    if (doc.processedAt != null) {
-      return 'skipped';
+    if (controller.signal.aborted) {
+      return 'aborted';
     }
+    const outcome = await processInstruction(instructionId, {
+      signal: controller.signal,
+      sleep: options.sleep,
+    });
+    if (outcome === 'aborted') {
+      // Nothing after an aborted instruction may run before it does.
+      controller.abort();
+    }
+    return outcome;
+  }
 
-    // Build a plain VaultInstructionDoc view from the Mongoose document.
-    // _id is stringified at this boundary because Mongoose stores it as ObjectId
-    // while VaultInstructionDoc declares it as string.
-    const instruction: VaultInstructionDoc = {
-      _id: String(doc._id),
-      op: doc.op,
-      payload: doc.payload,
-      issuedAt: doc.issuedAt,
-      processedAt: doc.processedAt,
-      abandonedAt: doc.abandonedAt,
-      attempts: doc.attempts,
-      lastError: doc.lastError,
-    };
-
-    try {
-      await VaultNamespaceBuilder.applyInstruction(instruction);
-
-      // Success: mark as processed.
-      await doc.markProcessed();
-
-      // Persist the resume token and update lastProcessedAt atomically.
-      await VaultSyncStateModel.updateWatcherFields({
-        ...(resumeTokenToSave != null
-          ? { resumeToken: resumeTokenToSave }
-          : {}),
-        lastProcessedAt: new Date(),
-      });
-      return 'processed';
-    } catch (err) {
-      // Failure: record the error; processedAt remains null for retry.
-      const errorMessage = err instanceof Error ? err.message : String(err);
-      await doc.recordFailure(errorMessage);
-
-      const attemptsAfter = (doc.attempts ?? 0) + 1;
-      const failurePayload = {
-        instructionId: instruction._id,
-        op: instruction.op,
-        attempts: attemptsAfter,
-        lastError: errorMessage,
-      };
-
-      // Per-failure DEBUG log: visible only when debug logging is enabled.
-      // Suppressed by default in production so retries don't flood logs, but
-      // available for diagnosing transient failures that haven't yet reached
-      // the dead-letter threshold.
-      logger.debug(
-        failurePayload,
-        'vault-instruction-watcher: instruction processing failed',
-      );
-
-      // Dead-letter ERROR: emitted only at the exact moment attempts reaches
-      // the threshold. Using === (not >=) prevents log flooding when the
-      // instruction continues to be retried beyond the threshold.
-      if (attemptsAfter === DEAD_LETTER_THRESHOLD) {
-        logger.error(
-          failurePayload,
-          'vault-instruction-watcher: instruction reached dead-letter threshold',
-        );
+  /** Returns false once an instruction was aborted. */
+  async function processInOrder(
+    instructionIds: Iterable<string>,
+    counts: DrainCounts,
+  ): Promise<boolean> {
+    for (const instructionId of instructionIds) {
+      // biome-ignore lint/performance/noAwaitInLoops: instructions are applied one at a time, in order
+      const outcome = await runInstruction(instructionId);
+      if (outcome === 'aborted') {
+        return false;
       }
-      return 'failed';
+      if (outcome !== 'skipped') {
+        counts[outcome] += 1;
+      }
+    }
+    return true;
+  }
+
+  async function unprocessedInstructionIds(): Promise<string[]> {
+    // Read up front: retries can outlast the server's idle cursor timeout.
+    const docs = await VaultInstructionModel.drainCursor()
+      .select({ _id: 1 })
+      .lean<{ _id: unknown }[]>();
+    return docs.map((doc) => String(doc._id));
+  }
+
+  /** IDs delivered during the drain; ends the drain once none are left. */
+  function* takeArrivedDuringDrain(): Generator<string> {
+    for (;;) {
+      const next = arrivedDuringDrain?.shift();
+      if (next == null) {
+        // Same tick as the empty check: later events go to the pipeline, after these.
+        arrivedDuringDrain = null;
+        return;
+      }
+      yield next;
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // Startup drain
-  // ---------------------------------------------------------------------------
-
-  /**
-   * Drains all instructions with processedAt: null using a cursor.
-   * Processes them sequentially ordered by issuedAt.
-   *
-   * Emits a single INFO summary log on completion so operators can observe
-   * the drain result without inspecting MongoDB. Idempotent-skip outcomes
-   * (already-processed docs encountered on retry paths) are excluded from
-   * the counts — only fresh work performed in this drain is reported.
-   */
-  async function runDrain(): Promise<void> {
+  async function drain(): Promise<void> {
     const startedAt = Date.now();
-    let processed = 0;
-    let failed = 0;
-
-    const tally = (outcome: InstructionOutcome): void => {
-      if (outcome === 'processed') processed += 1;
-      else if (outcome === 'failed') failed += 1;
-    };
-
-    const cursor = VaultInstructionModel.drainCursor().cursor();
-
-    for await (const doc of cursor) {
-      if (stopping) break;
-      // During drain we do not have a resume token from the change stream event;
-      // we skip saving one so we do not overwrite the token loaded from state.
-      tally(await processInstruction(doc as IVaultInstructionDocument));
-    }
-
-    drainComplete = true;
-
-    // Flush buffered change stream events that arrived during the drain.
-    for (const bufferedDoc of eventBuffer) {
-      if (stopping) break;
-      // biome-ignore lint/performance/noAwaitInLoops: instructions must be processed in arrival order to preserve causal ordering
-      tally(await processInstruction(bufferedDoc));
-    }
-    eventBuffer.length = 0;
-
+    const counts: DrainCounts = { processed: 0, abandoned: 0 };
+    const completed =
+      (await processInOrder(await unprocessedInstructionIds(), counts)) &&
+      (await processInOrder(takeArrivedDuringDrain(), counts));
+    arrivedDuringDrain = null;
     logger.info(
-      {
-        processed,
-        failed,
-        durationMs: Date.now() - startedAt,
-      },
+      { ...counts, aborted: !completed, durationMs: Date.now() - startedAt },
       'vault-instruction-watcher: drain complete',
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // Change stream handler
-  // ---------------------------------------------------------------------------
-
-  /**
-   * Registers the 'change' listener on the open change stream.
-   * Events received during the drain phase are buffered; after drain they
-   * are processed immediately.
-   */
-  /**
-   * Handles a single change stream event: resolves the live document and
-   * applies it (or buffers it while the drain is still running).
-   */
-  async function handleChangeEvent(event: {
-    fullDocument?: unknown;
-    _id?: unknown;
-  }): Promise<void> {
-    if (stopping) return;
-
-    // The fullDocument field carries the inserted MongoDB document.
-    // We need to wrap it as a Mongoose document for method access.
-    // Since we only watch inserts, fullDocument is always populated.
-    if (event.fullDocument == null) return;
-
-    // Look up the live Mongoose document so instance methods are available.
-    const rawDoc = event.fullDocument as { _id: unknown };
-    const liveDoc = await VaultInstructionModel.findById(rawDoc._id);
-    if (liveDoc == null) return;
-
-    const resumeToken = event._id as object | undefined;
-
-    if (!drainComplete) {
-      // Buffer the event; it will be flushed after drain completes.
-      eventBuffer.push(liveDoc);
-      return;
-    }
-
-    // Drain is done — process and persist the resume token.
-    await processInstruction(liveDoc, resumeToken ?? undefined);
-
-    if (resumeToken != null) {
+  async function processChangeEvent(
+    instructionId: string,
+    resumeToken: ResumeToken | undefined,
+  ): Promise<void> {
+    const outcome = await runInstruction(instructionId);
+    if (outcome !== 'aborted' && resumeToken != null) {
       await VaultSyncStateModel.saveResumeToken(resumeToken);
     }
   }
 
   function attachChangeStreamListener(stream: VaultChangeStream): void {
-    // The MongoDB change stream emits typed ChangeStreamDocument objects.
-    // We only watch inserts (see VaultInstructionModel.watchInserts), so
-    // fullDocument is always present on the event.
-    stream.on('change', (event: { fullDocument?: unknown; _id?: unknown }) => {
-      if (stopping) return;
-
-      // Chain each event synchronously (at arrival time) onto the single
-      // processing pipeline. This serializes instruction application — they
-      // are applied one at a time, in arrival order, after the startup drain.
-      //
-      // Serialization is REQUIRED for correctness, not just ordering:
-      // applyInstruction → commitAndUpdateRef performs a read-parent →
-      // writeCommit → updateRef sequence with no compare-and-swap. Two
-      // instructions on the same namespace applied concurrently would both
-      // read the same parent commit and the last updateRef would win — losing
-      // one update. A single-page rename emits remove(oldPath) + upsert(newPath)
-      // on the same namespace, so without serialization the remove is lost and
-      // the old file is left orphaned in the cloned repo.
-      pipelinePromise = pipelinePromise
-        .then(() => handleChangeEvent(event))
+    stream.on('change', (event: InsertEvent) => {
+      const instructionId = event.documentKey?._id;
+      if (controller.signal.aborted || instructionId == null) {
+        return;
+      }
+      if (arrivedDuringDrain != null) {
+        arrivedDuringDrain.push(String(instructionId));
+        return;
+      }
+      // One instruction at a time is required for correctness, not just order:
+      // commitAndUpdateRef reads the parent and moves the ref without a
+      // compare-and-swap, so two concurrent writes to a namespace lose one.
+      pipeline = pipeline
+        .then(() => processChangeEvent(String(instructionId), event._id))
         .catch((err: unknown) => {
           logger.error(
             { err: err instanceof Error ? err.message : String(err) },
@@ -289,40 +166,38 @@ export function createVaultInstructionWatcher(): VaultInstructionWatcher {
     });
   }
 
-  // ---------------------------------------------------------------------------
-  // Public API
-  // ---------------------------------------------------------------------------
+  /** Without a saved resume token, starts from a time taken before the drain. */
+  async function watchStart(): Promise<WatchInsertsStart> {
+    const resumeToken = (await VaultSyncStateModel.getSingleton())?.resumeToken;
+    if (resumeToken != null) {
+      return { resumeToken };
+    }
+    return {
+      startAtOperationTime: await VaultInstructionModel.currentOperationTime(),
+    };
+  }
+
+  async function connect(): Promise<void> {
+    const start = await watchStart();
+    arrivedDuringDrain = [];
+    changeStream = VaultInstructionModel.watchInserts(start);
+    attachChangeStreamListener(changeStream);
+    await drain();
+  }
 
   return {
     async start(): Promise<void> {
-      stopping = false;
-      drainComplete = false;
-      eventBuffer.length = 0;
-
-      // 1. Read the persisted resume token.
-      const syncState = await VaultSyncStateModel.getSingleton();
-      const resumeToken = syncState?.resumeToken ?? undefined;
-
-      // 2. Open the change stream (with resumeAfter when token is available).
-      changeStream = VaultInstructionModel.watchInserts(
-        resumeToken != null ? { resumeToken } : undefined,
-      );
-
-      // 3. Attach the listener before drain so no events are missed.
-      attachChangeStreamListener(changeStream);
-
-      // 4. Run the startup drain (and flush the event buffer when done).
-      pipelinePromise = runDrain();
-      await pipelinePromise;
+      controller = new AbortController();
+      const connecting = connect();
+      pipeline = connecting.catch(() => {
+        // start() reports this failure; stop() must not report it again.
+      });
+      await connecting;
     },
 
     async stop(): Promise<void> {
-      stopping = true;
-
-      // Wait for any in-flight drain / processing to complete.
-      await pipelinePromise;
-
-      // Close the change stream.
+      controller.abort();
+      await pipeline;
       if (changeStream != null) {
         await changeStream.close();
         changeStream = null;

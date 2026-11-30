@@ -98,7 +98,7 @@ export interface IVaultInstructionModel
   watchInserts(start?: WatchInsertsStart): ChangeStream;
 
   /**
-   * Returns the server's current operation time, usable as
+   * Returns the server's majority-committed operation time, usable as
    * `startAtOperationTime`. Requires a replica set.
    */
   currentOperationTime(): Promise<OperationTime>;
@@ -276,10 +276,18 @@ function toChangeStreamOptions(start?: WatchInsertsStart): WatchStartOptions {
   return {};
 }
 
+// A majority read reports the majority commit point, so every write before it
+// is visible to the drain (research.md, "T の取り方").
 vaultInstructionSchema.statics.currentOperationTime = async function (
   this: IVaultInstructionModel,
 ): Promise<OperationTime> {
-  const reply = await this.db.db.command({ ping: 1 });
+  const reply = await this.db.db.command({
+    find: this.collection.collectionName,
+    filter: { _id: { $in: [] } },
+    limit: 1,
+    singleBatch: true,
+    readConcern: { level: 'majority' },
+  });
   const { operationTime } = reply;
   if (!(operationTime instanceof mongoose.mongo.Timestamp)) {
     throw new Error(

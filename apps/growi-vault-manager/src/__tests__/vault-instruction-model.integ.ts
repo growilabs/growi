@@ -13,7 +13,7 @@ import mongoose from 'mongoose';
 import { describe, expect, it } from 'vitest';
 
 import { VaultInstructionModel } from '../models/vault-instruction.js';
-import { restartIntegServer } from './setup/integ-server.js';
+import { withServerStopped } from './setup/with-server-stopped.js';
 
 const THIRTY_DAYS_SECONDS = 60 * 60 * 24 * 30;
 
@@ -56,26 +56,6 @@ async function drainedIds(): Promise<string[]> {
       { _id: mongoose.Types.ObjectId }[]
     >();
   return docs.map((d) => String(d._id));
-}
-
-async function withServerStopped(scenario: () => Promise<void>): Promise<void> {
-  let failure: unknown;
-  await restartIntegServer(async () => {
-    await mongoose.connect(process.env.MONGO_URI as string);
-    try {
-      await VaultInstructionModel.init();
-      await VaultInstructionModel.deleteMany({});
-      await scenario();
-    } catch (error) {
-      failure = error;
-    } finally {
-      await VaultInstructionModel.deleteMany({});
-      await mongoose.disconnect();
-    }
-  });
-  if (failure != null) {
-    throw failure;
-  }
 }
 
 (process.env.RUN_VAULT_INTEG === 'true' ? describe : describe.skip)(

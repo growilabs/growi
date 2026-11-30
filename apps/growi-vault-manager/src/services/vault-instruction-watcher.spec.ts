@@ -1,693 +1,370 @@
 /**
- * Unit tests for VaultInstructionWatcher.
+ * Unit tests for what VaultInstructionWatcher itself decides: where the
+ * change stream starts, which instruction IDs reach processInstruction and in
+ * what order, when a resume token is saved, and how stopping ends the work.
  *
- * All external dependencies (Mongoose models, VaultNamespaceBuilder) are mocked
- * with vi.mock so tests run without a real MongoDB connection.
+ * Applying, retrying and recording an instruction belong to the processor,
+ * which is replaced here; vault-instruction-watcher.integ.ts runs the real one.
  */
 
 import { EventEmitter } from 'node:events';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Logger } from '@growi/logger';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { MockProxy } from 'vitest-mock-extended';
 
-// ---------------------------------------------------------------------------
-// Mocks (must be declared before any import that triggers the module graph)
-// ---------------------------------------------------------------------------
+import type {
+  InstructionOutcome,
+  processInstruction,
+} from './vault-instruction-processor.js';
+import { createVaultInstructionWatcher } from './vault-instruction-watcher.js';
 
-// Fake change stream that extends EventEmitter so we can emit events manually.
 class FakeChangeStream extends EventEmitter {
   closed = false;
-  // biome-ignore lint/suspicious/useAwait: mirrors the real ChangeStream.close() async signature
-  async close() {
+
+  close(): Promise<void> {
     this.closed = true;
+    return Promise.resolve();
   }
 }
 
-// Mock VaultInstructionModel
-const mockDrainCursor = vi.fn();
-const mockWatchInserts = vi.fn();
-const mockFindById = vi.fn();
+const mocks = vi.hoisted(() => ({
+  pendingIds: [] as string[],
+  readPending: vi.fn<() => Promise<{ _id: string }[]>>(),
+  watchInserts: vi.fn(),
+  currentOperationTime: vi.fn(),
+  getSingleton: vi.fn(),
+  saveResumeToken: vi.fn(),
+  processInstruction: vi.fn<typeof processInstruction>(),
+}));
 
 vi.mock('../models/vault-instruction.js', () => ({
   VaultInstructionModel: {
-    drainCursor: mockDrainCursor,
-    watchInserts: mockWatchInserts,
-    findById: mockFindById,
+    drainCursor: () => ({ select: () => ({ lean: mocks.readPending }) }),
+    watchInserts: mocks.watchInserts,
+    currentOperationTime: mocks.currentOperationTime,
   },
 }));
-
-// Mock @growi/logger
-const mockLoggerError = vi.fn();
-const mockLoggerInfo = vi.fn();
-const mockLoggerDebug = vi.fn();
-
-vi.mock('@growi/logger', () => ({
-  loggerFactory: () => ({
-    error: mockLoggerError,
-    warn: vi.fn(),
-    info: mockLoggerInfo,
-    debug: mockLoggerDebug,
-  }),
-}));
-
-// Mock VaultSyncStateModel
-const mockGetSingleton = vi.fn();
-const mockSaveResumeToken = vi.fn();
-const mockUpdateWatcherFields = vi.fn();
 
 vi.mock('../models/vault-sync-state.js', () => ({
   VaultSyncStateModel: {
-    getSingleton: mockGetSingleton,
-    saveResumeToken: mockSaveResumeToken,
-    updateWatcherFields: mockUpdateWatcherFields,
+    getSingleton: mocks.getSingleton,
+    saveResumeToken: mocks.saveResumeToken,
   },
 }));
 
-// Mock VaultNamespaceBuilder
-const mockApplyInstruction = vi.fn();
-
-vi.mock('./vault-namespace-builder.js', () => ({
-  applyInstruction: mockApplyInstruction,
+vi.mock('./vault-instruction-processor.js', () => ({
+  processInstruction: mocks.processInstruction,
 }));
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
+const loggers: { watcher?: MockProxy<Logger> } = vi.hoisted(() => ({}));
 
-/**
- * Creates a fake Mongoose document that mimics IVaultInstructionDocument.
- */
-function makeDoc(opts: { id?: string; processedAt?: Date | null }): {
-  _id: string;
-  processedAt: Date | null;
-  op: string;
-  payload: object;
-  issuedAt: Date;
-  attempts: number;
-  lastError: string | null;
-  markProcessed: ReturnType<typeof vi.fn>;
-  recordFailure: ReturnType<typeof vi.fn>;
-} {
-  return {
-    _id: opts.id ?? 'doc-id-1',
-    processedAt: opts.processedAt ?? null,
-    op: 'upsert',
-    payload: {
-      namespace: 'ns1',
-      pageId: 'p1',
-      pagePath: '/Page',
-      revisionId: 'r1',
-    },
-    issuedAt: new Date(),
-    attempts: 0,
-    lastError: null,
-    markProcessed: vi.fn().mockResolvedValue(undefined),
-    recordFailure: vi.fn().mockResolvedValue(undefined),
-  };
+vi.mock('@growi/logger', async () => {
+  const { mock } = await import('vitest-mock-extended');
+  const watcher = mock<Logger>();
+  loggers.watcher = watcher;
+  return { loggerFactory: (): Logger => watcher };
+});
+
+function watcherLogger(): MockProxy<Logger> {
+  if (loggers.watcher == null) {
+    throw new Error('the watcher logger was never created');
+  }
+  return loggers.watcher;
 }
 
-/**
- * Builds an async cursor over the provided documents.
- */
-function makeCursor(docs: object[]) {
-  let index = 0;
-  return {
-    [Symbol.asyncIterator]() {
-      return {
-        // biome-ignore lint/suspicious/useAwait: AsyncIterator.next() must return a Promise to satisfy the protocol
-        async next() {
-          if (index < docs.length) {
-            return { value: docs[index++], done: false };
-          }
-          return { value: undefined, done: true };
-        },
-      };
-    },
-  };
+let stream: FakeChangeStream;
+
+function processWith(impl: typeof processInstruction): void {
+  mocks.processInstruction.mockImplementation(impl);
 }
 
-/**
- * Returns a drainCursor stub that yields the supplied documents.
- */
-function stubDrainCursor(docs: object[]) {
-  return {
-    cursor: () => makeCursor(docs),
-  };
+function processedIds(): string[] {
+  return mocks.processInstruction.mock.calls.map(([id]) => id);
 }
 
-// ---------------------------------------------------------------------------
-// Import SUT (after mocks are registered)
-// ---------------------------------------------------------------------------
-
-// Dynamic import ensures the module sees the mocked dependencies.
-async function getSut() {
-  const { createVaultInstructionWatcher } = await import(
-    './vault-instruction-watcher.js'
-  );
-  return createVaultInstructionWatcher;
+function deliver(instructionId: string, resumeToken: object = {}): void {
+  stream.emit('change', {
+    _id: resumeToken,
+    documentKey: { _id: instructionId },
+  });
 }
 
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
+/** Lets every already-settled promise continuation run. */
+function settle(): Promise<void> {
+  return new Promise((resolve) => {
+    setImmediate(resolve);
+  });
+}
+
+function untilAborted(signal: AbortSignal): Promise<InstructionOutcome> {
+  return new Promise((resolve) => {
+    signal.addEventListener('abort', () => resolve('aborted'), { once: true });
+  });
+}
 
 describe('VaultInstructionWatcher', () => {
-  let fakeStream: FakeChangeStream;
-
   beforeEach(() => {
     vi.clearAllMocks();
-    mockLoggerError.mockReset();
-    mockLoggerInfo.mockReset();
-    mockLoggerDebug.mockReset();
-
-    fakeStream = new FakeChangeStream();
-    mockWatchInserts.mockReturnValue(fakeStream);
-    mockGetSingleton.mockResolvedValue(null); // no saved resumeToken by default
-    mockSaveResumeToken.mockResolvedValue(undefined);
-    mockUpdateWatcherFields.mockResolvedValue(undefined);
-    mockApplyInstruction.mockResolvedValue(undefined);
+    stream = new FakeChangeStream();
+    mocks.pendingIds = [];
+    mocks.readPending.mockImplementation(() =>
+      Promise.resolve(mocks.pendingIds.map((_id) => ({ _id }))),
+    );
+    mocks.watchInserts.mockReturnValue(stream);
+    mocks.getSingleton.mockResolvedValue(null);
+    mocks.saveResumeToken.mockResolvedValue(undefined);
+    processWith(() => Promise.resolve('processed'));
   });
 
-  afterEach(() => {
-    vi.restoreAllMocks();
+  describe('where the change stream starts', () => {
+    it('resumes after the saved resume token', async () => {
+      const resumeToken = { _data: 'saved' };
+      mocks.getSingleton.mockResolvedValue({ resumeToken });
+
+      await createVaultInstructionWatcher().start();
+
+      expect(mocks.watchInserts).toHaveBeenCalledWith({ resumeToken });
+    });
+
+    it('starts from an operation time read before the drain when no resume token is saved', async () => {
+      const startAtOperationTime = { t: 1, i: 1 };
+      mocks.currentOperationTime.mockResolvedValue(startAtOperationTime);
+
+      await createVaultInstructionWatcher().start();
+
+      expect(mocks.watchInserts).toHaveBeenCalledWith({ startAtOperationTime });
+      expect(
+        mocks.currentOperationTime.mock.invocationCallOrder[0],
+      ).toBeLessThan(mocks.readPending.mock.invocationCallOrder[0]);
+    });
+
+    it('rejects start() when the unprocessed instructions cannot be read, and stop() still resolves', async () => {
+      mocks.readPending.mockRejectedValue(new Error('database unavailable'));
+      const watcher = createVaultInstructionWatcher();
+
+      await expect(watcher.start()).rejects.toMatchObject({
+        message: 'database unavailable',
+      });
+      await expect(watcher.stop()).resolves.toBeUndefined();
+    });
   });
 
-  // -------------------------------------------------------------------------
-  // 9.1 — Drain on startup
-  // -------------------------------------------------------------------------
+  describe('order', () => {
+    it('processes the unprocessed instructions, then those delivered during the drain, then later ones', async () => {
+      mocks.pendingIds = ['pending-1', 'pending-2'];
+      processWith((id) => {
+        if (id === 'pending-1') {
+          deliver('during-drain-1');
+          deliver('during-drain-2');
+        }
+        return Promise.resolve('processed');
+      });
+      const watcher = createVaultInstructionWatcher();
 
-  describe('start() — drain', () => {
-    it('processes unprocessed instructions (processedAt: null) during drain', async () => {
-      const doc = makeDoc({ processedAt: null });
-      mockDrainCursor.mockReturnValue(stubDrainCursor([doc]));
-      mockFindById.mockResolvedValue(doc);
+      await watcher.start();
+      deliver('after-drain');
+      await vi.waitFor(() => expect(processedIds()).toHaveLength(5));
 
-      const createWatcher = await getSut();
-      const watcher = createWatcher();
+      expect(processedIds()).toEqual([
+        'pending-1',
+        'pending-2',
+        'during-drain-1',
+        'during-drain-2',
+        'after-drain',
+      ]);
+    });
+
+    it('does not start a delivered instruction before the previous one has finished', async () => {
+      let finishFirst: (outcome: InstructionOutcome) => void = () => {};
+      processWith((id) =>
+        id === 'first'
+          ? new Promise((resolve) => {
+              finishFirst = resolve;
+            })
+          : Promise.resolve('processed'),
+      );
+      const watcher = createVaultInstructionWatcher();
       await watcher.start();
 
-      expect(mockApplyInstruction).toHaveBeenCalledOnce();
-      expect(doc.markProcessed).toHaveBeenCalledOnce();
-      expect(mockUpdateWatcherFields).toHaveBeenCalledWith(
-        expect.objectContaining({ lastProcessedAt: expect.any(Date) }),
+      deliver('first');
+      deliver('second');
+      await settle();
+      expect(processedIds()).toEqual(['first']);
+
+      finishFirst('abandoned');
+      await vi.waitFor(() =>
+        expect(processedIds()).toEqual(['first', 'second']),
       );
     });
 
-    it('processes multiple drain documents in order', async () => {
-      const doc1 = makeDoc({ id: 'id-1', processedAt: null });
-      const doc2 = makeDoc({ id: 'id-2', processedAt: null });
-      mockDrainCursor.mockReturnValue(stubDrainCursor([doc1, doc2]));
+    it('passes the sleep it was created with to processInstruction', async () => {
+      const sleep = (): Promise<void> => Promise.resolve();
+      mocks.pendingIds = ['pending'];
 
-      const createWatcher = await getSut();
-      const watcher = createWatcher();
-      await watcher.start();
+      await createVaultInstructionWatcher({ sleep }).start();
 
-      expect(mockApplyInstruction).toHaveBeenCalledTimes(2);
-      expect(doc1.markProcessed).toHaveBeenCalledOnce();
-      expect(doc2.markProcessed).toHaveBeenCalledOnce();
-    });
-
-    it('opens the change stream without resumeToken when none is stored', async () => {
-      mockGetSingleton.mockResolvedValue(null);
-      mockDrainCursor.mockReturnValue(stubDrainCursor([]));
-
-      const createWatcher = await getSut();
-      const watcher = createWatcher();
-      await watcher.start();
-
-      expect(mockWatchInserts).toHaveBeenCalledWith(undefined);
-    });
-
-    it('opens the change stream with the stored resumeToken', async () => {
-      const token = { _data: 'resume-token-abc' };
-      mockGetSingleton.mockResolvedValue({ resumeToken: token });
-      mockDrainCursor.mockReturnValue(stubDrainCursor([]));
-
-      const createWatcher = await getSut();
-      const watcher = createWatcher();
-      await watcher.start();
-
-      expect(mockWatchInserts).toHaveBeenCalledWith({ resumeToken: token });
+      expect(mocks.processInstruction).toHaveBeenCalledWith(
+        'pending',
+        expect.objectContaining({ sleep }),
+      );
     });
   });
 
-  // -------------------------------------------------------------------------
-  // Drain summary logging
-  // -------------------------------------------------------------------------
+  describe('resume token', () => {
+    it.each<InstructionOutcome>([
+      'processed',
+      'skipped',
+      'abandoned',
+    ])('saves the token of a delivered instruction once processing returned %s', async (outcome) => {
+      processWith(() => Promise.resolve(outcome));
+      const resumeToken = { _data: 'delivered' };
+      await createVaultInstructionWatcher().start();
+
+      deliver('delivered', resumeToken);
+
+      await vi.waitFor(() =>
+        expect(mocks.saveResumeToken).toHaveBeenCalledWith(resumeToken),
+      );
+    });
+
+    it('does not save the token of a delivered instruction whose processing was aborted', async () => {
+      processWith(() => Promise.resolve('aborted'));
+      await createVaultInstructionWatcher().start();
+
+      deliver('delivered', { _data: 'delivered' });
+      await vi.waitFor(() => expect(processedIds()).toEqual(['delivered']));
+      await settle();
+
+      expect(mocks.saveResumeToken).not.toHaveBeenCalled();
+    });
+
+    it('does not save the tokens of instructions delivered during the drain', async () => {
+      mocks.pendingIds = ['pending'];
+      processWith((id) => {
+        if (id === 'pending') {
+          deliver('during-drain', { _data: 'during-drain' });
+        }
+        return Promise.resolve('processed');
+      });
+
+      await createVaultInstructionWatcher().start();
+
+      expect(processedIds()).toEqual(['pending', 'during-drain']);
+      expect(mocks.saveResumeToken).not.toHaveBeenCalled();
+    });
+
+    it('keeps going after saving a token fails', async () => {
+      mocks.saveResumeToken.mockRejectedValueOnce(new Error('write failed'));
+      await createVaultInstructionWatcher().start();
+
+      deliver('first');
+      deliver('second');
+
+      await vi.waitFor(() =>
+        expect(processedIds()).toEqual(['first', 'second']),
+      );
+    });
+  });
+
+  describe('stopping', () => {
+    it('processes nothing after the drain reaches an aborted instruction', async () => {
+      mocks.pendingIds = ['aborted', 'pending'];
+      processWith((id) => {
+        if (id === 'aborted') {
+          deliver('during-drain');
+          return Promise.resolve('aborted');
+        }
+        return Promise.resolve('processed');
+      });
+      const watcher = createVaultInstructionWatcher();
+
+      await watcher.start();
+      deliver('after-drain');
+      await settle();
+
+      expect(processedIds()).toEqual(['aborted']);
+    });
+
+    it('processes no delivered instruction after one was aborted', async () => {
+      processWith((id) =>
+        Promise.resolve(id === 'aborted' ? 'aborted' : 'processed'),
+      );
+      await createVaultInstructionWatcher().start();
+
+      deliver('aborted');
+      deliver('later');
+      await vi.waitFor(() => expect(processedIds()).toContain('aborted'));
+      await settle();
+
+      expect(processedIds()).toEqual(['aborted']);
+    });
+
+    it('stop() aborts the instruction in progress, waits for it and closes the stream', async () => {
+      processWith((_id, { signal }) => untilAborted(signal));
+      const watcher = createVaultInstructionWatcher();
+      await watcher.start();
+      deliver('in-progress');
+      await vi.waitFor(() => expect(processedIds()).toEqual(['in-progress']));
+
+      await watcher.stop();
+
+      expect(stream.closed).toBe(true);
+      deliver('after-stop');
+      await settle();
+      expect(processedIds()).toEqual(['in-progress']);
+    });
+
+    it('works again after stop() with a signal that is not aborted', async () => {
+      const watcher = createVaultInstructionWatcher();
+      await watcher.start();
+      await watcher.stop();
+      stream = new FakeChangeStream();
+      mocks.watchInserts.mockReturnValue(stream);
+      const signals: AbortSignal[] = [];
+      processWith((_id, { signal }) => {
+        signals.push(signal);
+        return Promise.resolve('processed');
+      });
+
+      await watcher.start();
+      deliver('after-restart');
+
+      await vi.waitFor(() => expect(signals).toHaveLength(1));
+      expect(signals[0].aborted).toBe(false);
+    });
+  });
 
   describe('drain summary log', () => {
-    it('emits a summary info log after drain completes (with processed/failed counts and durationMs)', async () => {
-      const doc1 = makeDoc({ id: 'id-1', processedAt: null });
-      const doc2 = makeDoc({ id: 'id-2', processedAt: null });
-      mockDrainCursor.mockReturnValue(stubDrainCursor([doc1, doc2]));
+    it('counts the instructions the drain processed and abandoned', async () => {
+      mocks.pendingIds = ['p1', 'a1', 's1', 'p2'];
+      const outcomes: Record<string, InstructionOutcome> = {
+        p1: 'processed',
+        a1: 'abandoned',
+        s1: 'skipped',
+        p2: 'processed',
+      };
+      processWith((id) => Promise.resolve(outcomes[id]));
 
-      const createWatcher = await getSut();
-      const watcher = createWatcher();
-      await watcher.start();
+      await createVaultInstructionWatcher().start();
 
-      // Exactly one summary log per drain.
-      expect(mockLoggerInfo).toHaveBeenCalledOnce();
-      const [payload, message] = mockLoggerInfo.mock.calls[0];
-      expect(payload).toEqual(
-        expect.objectContaining({
-          processed: 2,
-          failed: 0,
-          durationMs: expect.any(Number),
-        }),
-      );
-      expect(typeof message).toBe('string');
-      expect(
-        (payload as { durationMs: number }).durationMs,
-      ).toBeGreaterThanOrEqual(0);
-    });
-
-    it('emits a summary info log even when no instructions are pending (0 processed, 0 failed)', async () => {
-      mockDrainCursor.mockReturnValue(stubDrainCursor([]));
-
-      const createWatcher = await getSut();
-      const watcher = createWatcher();
-      await watcher.start();
-
-      expect(mockLoggerInfo).toHaveBeenCalledOnce();
-      expect(mockLoggerInfo).toHaveBeenCalledWith(
-        expect.objectContaining({
-          processed: 0,
-          failed: 0,
-          durationMs: expect.any(Number),
-        }),
-        expect.any(String),
+      expect(watcherLogger().info).toHaveBeenCalledWith(
+        expect.objectContaining({ processed: 2, abandoned: 1, aborted: false }),
+        'vault-instruction-watcher: drain complete',
       );
     });
 
-    it('counts failed instructions separately from processed (1 success + 1 failure → processed:1 failed:1)', async () => {
-      const ok = makeDoc({ id: 'ok', processedAt: null });
-      const ng = makeDoc({ id: 'ng', processedAt: null });
-      mockDrainCursor.mockReturnValue(stubDrainCursor([ok, ng]));
-      // First call succeeds, second throws.
-      mockApplyInstruction
-        .mockResolvedValueOnce(undefined)
-        .mockRejectedValueOnce(new Error('boom'));
-
-      const createWatcher = await getSut();
-      const watcher = createWatcher();
-      await watcher.start();
-
-      expect(mockLoggerInfo).toHaveBeenCalledOnce();
-      expect(mockLoggerInfo).toHaveBeenCalledWith(
-        expect.objectContaining({ processed: 1, failed: 1 }),
-        expect.any(String),
+    it('reports a drain that ended because an instruction was aborted', async () => {
+      mocks.pendingIds = ['p1', 'x1'];
+      processWith((id) =>
+        Promise.resolve(id === 'p1' ? 'processed' : 'aborted'),
       );
-    });
 
-    it('does not count idempotent-skip instructions as processed (already-done docs are excluded)', async () => {
-      const skipped = makeDoc({ id: 'skipped', processedAt: new Date() });
-      const fresh = makeDoc({ id: 'fresh', processedAt: null });
-      mockDrainCursor.mockReturnValue(stubDrainCursor([skipped, fresh]));
+      await createVaultInstructionWatcher().start();
 
-      const createWatcher = await getSut();
-      const watcher = createWatcher();
-      await watcher.start();
-
-      expect(mockLoggerInfo).toHaveBeenCalledOnce();
-      expect(mockLoggerInfo).toHaveBeenCalledWith(
-        expect.objectContaining({ processed: 1, failed: 0 }),
-        expect.any(String),
+      expect(watcherLogger().info).toHaveBeenCalledWith(
+        expect.objectContaining({ processed: 1, abandoned: 0, aborted: true }),
+        'vault-instruction-watcher: drain complete',
       );
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // Per-failure debug logging (below dead-letter threshold)
-  // -------------------------------------------------------------------------
-
-  describe('per-failure debug log (below dead-letter threshold)', () => {
-    it('emits logger.debug on a single failure with instructionId / op / attempts / lastError', async () => {
-      const doc = makeDoc({ processedAt: null });
-      doc.attempts = 0;
-      mockDrainCursor.mockReturnValue(stubDrainCursor([doc]));
-      mockApplyInstruction.mockRejectedValue(new Error('transient io error'));
-
-      const createWatcher = await getSut();
-      const watcher = createWatcher();
-      await watcher.start();
-
-      expect(mockLoggerDebug).toHaveBeenCalledOnce();
-      expect(mockLoggerDebug).toHaveBeenCalledWith(
-        expect.objectContaining({
-          instructionId: String(doc._id),
-          op: doc.op,
-          attempts: 1,
-          lastError: 'transient io error',
-        }),
-        expect.any(String),
-      );
-    });
-
-    it('still emits debug log even on the failure that reaches the dead-letter threshold', async () => {
-      // attempts is 4 before this failure — recordFailure pushes it to 5 (== threshold).
-      // The dead-letter ERROR log fires, AND the per-failure DEBUG log also fires.
-      const doc = makeDoc({ processedAt: null });
-      doc.attempts = 4;
-      mockDrainCursor.mockReturnValue(stubDrainCursor([doc]));
-      mockApplyInstruction.mockRejectedValue(new Error('persistent error'));
-
-      const createWatcher = await getSut();
-      const watcher = createWatcher();
-      await watcher.start();
-
-      expect(mockLoggerError).toHaveBeenCalledOnce();
-      expect(mockLoggerDebug).toHaveBeenCalledOnce();
-      expect(mockLoggerDebug).toHaveBeenCalledWith(
-        expect.objectContaining({ attempts: 5, lastError: 'persistent error' }),
-        expect.any(String),
-      );
-    });
-
-    it('does not emit debug log on success', async () => {
-      const doc = makeDoc({ processedAt: null });
-      mockDrainCursor.mockReturnValue(stubDrainCursor([doc]));
-
-      const createWatcher = await getSut();
-      const watcher = createWatcher();
-      await watcher.start();
-
-      expect(mockLoggerDebug).not.toHaveBeenCalled();
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // 9.1 — Idempotency
-  // -------------------------------------------------------------------------
-
-  describe('idempotency', () => {
-    it('skips instructions with processedAt already set (drain path)', async () => {
-      const doc = makeDoc({ processedAt: new Date() });
-      mockDrainCursor.mockReturnValue(stubDrainCursor([doc]));
-
-      const createWatcher = await getSut();
-      const watcher = createWatcher();
-      await watcher.start();
-
-      // applyInstruction must not be called for an already-processed instruction.
-      expect(mockApplyInstruction).not.toHaveBeenCalled();
-      expect(doc.markProcessed).not.toHaveBeenCalled();
-    });
-
-    it('skips instructions with processedAt set received via change stream', async () => {
-      mockDrainCursor.mockReturnValue(stubDrainCursor([]));
-
-      // The live document returned by findById has processedAt set.
-      const liveDoc = makeDoc({ processedAt: new Date() });
-      mockFindById.mockResolvedValue(liveDoc);
-
-      const createWatcher = await getSut();
-      const watcher = createWatcher();
-
-      // start() awaits drain; after that we can emit change stream events.
-      const startPromise = watcher.start();
-      await startPromise;
-
-      // Emit a change stream insert event.
-      fakeStream.emit('change', {
-        _id: { _data: 'token-1' },
-        fullDocument: { _id: 'doc-id-1' },
-      });
-
-      // Give the event handler a tick to run.
-      await new Promise((r) => setImmediate(r));
-
-      expect(mockApplyInstruction).not.toHaveBeenCalled();
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // 9.2 — Failure / retry handling
-  // -------------------------------------------------------------------------
-
-  describe('failure handling (task 9.2)', () => {
-    it('records failure and keeps processedAt null when applyInstruction throws (drain)', async () => {
-      const doc = makeDoc({ processedAt: null });
-      mockDrainCursor.mockReturnValue(stubDrainCursor([doc]));
-      mockApplyInstruction.mockRejectedValue(new Error('git error'));
-
-      const createWatcher = await getSut();
-      const watcher = createWatcher();
-      await watcher.start();
-
-      // recordFailure must be called with the error message.
-      expect(doc.recordFailure).toHaveBeenCalledWith('git error');
-      // markProcessed must NOT be called.
-      expect(doc.markProcessed).not.toHaveBeenCalled();
-      // processedAt remains null — the doc object is unchanged.
-      expect(doc.processedAt).toBeNull();
-    });
-
-    it('increments attempts implicitly through recordFailure on repeated failure', async () => {
-      const doc = makeDoc({ processedAt: null });
-      mockDrainCursor.mockReturnValue(stubDrainCursor([doc]));
-      mockApplyInstruction.mockRejectedValue(new Error('transient failure'));
-
-      const createWatcher = await getSut();
-      const watcher = createWatcher();
-      await watcher.start();
-
-      expect(doc.recordFailure).toHaveBeenCalledOnce();
-      // The model method recordFailure internally does $inc attempts — verified
-      // at the model level; here we assert the watcher calls it.
-      expect(doc.recordFailure).toHaveBeenCalledWith('transient failure');
-    });
-
-    it('sets processedAt only on success, not on failure', async () => {
-      const doc = makeDoc({ processedAt: null });
-      mockDrainCursor.mockReturnValue(stubDrainCursor([doc]));
-      // Fail first call, succeed second.
-      mockApplyInstruction
-        .mockRejectedValueOnce(new Error('first failure'))
-        .mockResolvedValue(undefined);
-
-      const createWatcher = await getSut();
-      const watcher = createWatcher();
-      await watcher.start();
-
-      // First drain pass: failure.
-      expect(doc.recordFailure).toHaveBeenCalledWith('first failure');
-      expect(doc.markProcessed).not.toHaveBeenCalled();
-    });
-
-    it('processes successfully on retry (processedAt updated on success)', async () => {
-      const doc = makeDoc({ processedAt: null });
-      mockDrainCursor.mockReturnValue(stubDrainCursor([doc]));
-      mockApplyInstruction.mockResolvedValue(undefined);
-
-      const createWatcher = await getSut();
-      const watcher = createWatcher();
-      await watcher.start();
-
-      expect(doc.markProcessed).toHaveBeenCalledOnce();
-      expect(doc.recordFailure).not.toHaveBeenCalled();
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // 13.3 — Dead-letter detection
-  // -------------------------------------------------------------------------
-
-  describe('dead-letter detection (task 13.3)', () => {
-    it('emits logger.error when attempts reaches 5 (doc.attempts === 4 before failure)', async () => {
-      // attempts is 4 before this failure — recordFailure will make it 5.
-      const doc = makeDoc({ processedAt: null });
-      doc.attempts = 4;
-      mockDrainCursor.mockReturnValue(stubDrainCursor([doc]));
-      mockApplyInstruction.mockRejectedValue(new Error('persistent error'));
-
-      const createWatcher = await getSut();
-      const watcher = createWatcher();
-      await watcher.start();
-
-      expect(doc.recordFailure).toHaveBeenCalledWith('persistent error');
-      expect(mockLoggerError).toHaveBeenCalledOnce();
-      expect(mockLoggerError).toHaveBeenCalledWith(
-        expect.objectContaining({
-          instructionId: String(doc._id),
-          attempts: 5,
-        }),
-        expect.any(String),
-      );
-    });
-
-    it('does NOT emit logger.error when attempts is below the threshold (doc.attempts === 3)', async () => {
-      // attempts is 3 before this failure — recordFailure will make it 4, below threshold.
-      const doc = makeDoc({ processedAt: null });
-      doc.attempts = 3;
-      mockDrainCursor.mockReturnValue(stubDrainCursor([doc]));
-      mockApplyInstruction.mockRejectedValue(new Error('transient'));
-
-      const createWatcher = await getSut();
-      const watcher = createWatcher();
-      await watcher.start();
-
-      expect(doc.recordFailure).toHaveBeenCalledOnce();
-      expect(mockLoggerError).not.toHaveBeenCalled();
-    });
-
-    it('does NOT emit logger.error on the first failure (doc.attempts === 0)', async () => {
-      const doc = makeDoc({ processedAt: null });
-      doc.attempts = 0;
-      mockDrainCursor.mockReturnValue(stubDrainCursor([doc]));
-      mockApplyInstruction.mockRejectedValue(new Error('first failure'));
-
-      const createWatcher = await getSut();
-      const watcher = createWatcher();
-      await watcher.start();
-
-      expect(mockLoggerError).not.toHaveBeenCalled();
-    });
-
-    it('does NOT emit logger.error again when already past threshold (doc.attempts === 5)', async () => {
-      // attempts is already 5 — recordFailure will make it 6 (beyond threshold).
-      // The log must NOT fire again to prevent flooding on subsequent retries.
-      const doc = makeDoc({ processedAt: null });
-      doc.attempts = 5;
-      mockDrainCursor.mockReturnValue(stubDrainCursor([doc]));
-      mockApplyInstruction.mockRejectedValue(new Error('still failing'));
-
-      const createWatcher = await getSut();
-      const watcher = createWatcher();
-      await watcher.start();
-
-      expect(doc.recordFailure).toHaveBeenCalledOnce();
-      expect(mockLoggerError).not.toHaveBeenCalled();
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // Change stream events (post-drain)
-  // -------------------------------------------------------------------------
-
-  describe('change stream event handling (post-drain)', () => {
-    it('processes a change stream event after drain and saves the resume token', async () => {
-      mockDrainCursor.mockReturnValue(stubDrainCursor([]));
-
-      const liveDoc = makeDoc({ processedAt: null });
-      mockFindById.mockResolvedValue(liveDoc);
-
-      const createWatcher = await getSut();
-      const watcher = createWatcher();
-      await watcher.start();
-
-      const resumeToken = { _data: 'token-post-drain' };
-      fakeStream.emit('change', {
-        _id: resumeToken,
-        fullDocument: { _id: 'doc-id-1' },
-      });
-
-      await new Promise((r) => setImmediate(r));
-
-      expect(mockApplyInstruction).toHaveBeenCalledOnce();
-      expect(liveDoc.markProcessed).toHaveBeenCalledOnce();
-      expect(mockSaveResumeToken).toHaveBeenCalledWith(resumeToken);
-    });
-
-    it('records failure when change stream event processing fails', async () => {
-      mockDrainCursor.mockReturnValue(stubDrainCursor([]));
-
-      const liveDoc = makeDoc({ processedAt: null });
-      mockFindById.mockResolvedValue(liveDoc);
-      mockApplyInstruction.mockRejectedValue(new Error('stream error'));
-
-      const createWatcher = await getSut();
-      const watcher = createWatcher();
-      await watcher.start();
-
-      fakeStream.emit('change', {
-        _id: { _data: 'tok' },
-        fullDocument: { _id: 'doc-id-1' },
-      });
-
-      await new Promise((r) => setImmediate(r));
-
-      expect(liveDoc.recordFailure).toHaveBeenCalledWith('stream error');
-      expect(liveDoc.markProcessed).not.toHaveBeenCalled();
-    });
-
-    it('applies concurrently-arriving events serially (no overlapping applyInstruction)', async () => {
-      // commitAndUpdateRef is an unguarded read-modify-write on the namespace
-      // ref, so two instructions on the same namespace applied concurrently
-      // would lose an update (e.g. a rename's remove + upsert clobbering each
-      // other and orphaning the old file). The watcher must serialize them.
-      mockDrainCursor.mockReturnValue(stubDrainCursor([]));
-
-      const doc1 = makeDoc({ processedAt: null });
-      const doc2 = makeDoc({ processedAt: null });
-      mockFindById.mockResolvedValueOnce(doc1).mockResolvedValueOnce(doc2);
-
-      let active = 0;
-      let maxActive = 0;
-      mockApplyInstruction.mockImplementation(async () => {
-        active += 1;
-        maxActive = Math.max(maxActive, active);
-        await new Promise((r) => setTimeout(r, 10));
-        active -= 1;
-      });
-
-      const createWatcher = await getSut();
-      const watcher = createWatcher();
-      await watcher.start();
-
-      // Two inserts arriving back-to-back (as a rename's remove + upsert do).
-      fakeStream.emit('change', {
-        _id: { _data: 't1' },
-        fullDocument: { _id: 'doc-id-1' },
-      });
-      fakeStream.emit('change', {
-        _id: { _data: 't2' },
-        fullDocument: { _id: 'doc-id-2' },
-      });
-
-      // Wait for both serialized tasks (10ms each) to run to completion. They
-      // must NOT overlap, so two serial 10ms tasks take ~20ms — 100ms is ample.
-      await new Promise((r) => setTimeout(r, 100));
-
-      expect(mockApplyInstruction).toHaveBeenCalledTimes(2);
-      expect(maxActive).toBe(1);
-
-      await watcher.stop();
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // stop()
-  // -------------------------------------------------------------------------
-
-  describe('stop()', () => {
-    it('closes the change stream when stop() is called', async () => {
-      mockDrainCursor.mockReturnValue(stubDrainCursor([]));
-
-      const createWatcher = await getSut();
-      const watcher = createWatcher();
-      await watcher.start();
-      await watcher.stop();
-
-      expect(fakeStream.closed).toBe(true);
-    });
-
-    it('does not process new change stream events after stop()', async () => {
-      mockDrainCursor.mockReturnValue(stubDrainCursor([]));
-      const liveDoc = makeDoc({ processedAt: null });
-      mockFindById.mockResolvedValue(liveDoc);
-
-      const createWatcher = await getSut();
-      const watcher = createWatcher();
-      await watcher.start();
-      await watcher.stop();
-
-      // Emit after stop — should be ignored.
-      fakeStream.emit('change', {
-        _id: { _data: 'tok' },
-        fullDocument: { _id: 'doc-id-1' },
-      });
-
-      await new Promise((r) => setImmediate(r));
-
-      expect(mockApplyInstruction).not.toHaveBeenCalled();
     });
   });
 });
