@@ -49,8 +49,9 @@
 - **Context**: Req 5.2（Escape で閉じ選択は維持）、7.2/7.3（既存挙動不変）。
 - **Findings**:
   - `defaultKeymap` は `Escape → simplifySelection`（選択を畳む）を `Prec.lowest` で登録している。バブル用 Escape を通常優先度で登録し、表示中のみ `true` を返せば `simplifySelection` より先に処理され選択が維持される。非表示時は `false` で既存挙動へ通過する。
-  - `@replit/codemirror-vim` は自身の `keydown` ハンドラでキーを処理する。vim の visual モード中に Escape がバブル側で消費されると visual 終了が遅れる可能性がある。
-- **Implications**: vim キーマップでの Escape の順序は実装時に実機確認する（Risk に記録）。
+  - `@replit/codemirror-vim` の `vim()` は ViewPlugin の `keydown` イベントハンドラでキーを処理する。GROWI は `vim()` を `Prec.high` で登録している（`keymaps/vim.ts`）。
+  - `@codemirror/view` では、`keymap` facet の全 keymap が `Prec.default` の 1 つの `keydown` ハンドラ（`handleKeyEvents`）の中でまとめて処理される。そのため `Prec.high` の vim のハンドラが、バブルの Escape keymap より先に走る。
+- **Implications**: vim の visual モードでは vim が Escape を消費して選択を解除し、バブルは選択が空になったことで閉じる（5.5）。バブル側で vim を特別扱いする分岐は不要（後述 Decision）。
 
 ### フォーカス喪失の検知
 - **Findings**: `EditorView.focusChangeEffect`（6.43 で利用可）でフォーカス変化時に StateEffect を発行できる。バブルのボタンで `mousedown` の `preventDefault()` を行えばクリックでエディタのフォーカスは外れない。`toggleMarkdownSymbol` は末尾で `view.focus()` を呼ぶ。
@@ -91,8 +92,30 @@
 - **Trade-offs**: ツールチップの見た目はブラウザ標準になる（要件は操作名の表示のみを求める）。
 
 ### Decision: 表示状態は「選択」「dismiss」「フォーカス」の 3 要素で決める
-- **Selected Approach**: StateField に `{ dismissed, focused }` を持ち、「非空選択 かつ 未 dismiss かつ フォーカスあり」のときだけ Tooltip を返す。選択が変わると dismiss を解除する。
+- **Selected Approach**: StateField に `{ dismissed, focused }` を持ち、「読み取り専用でない かつ 非空選択 かつ 未 dismiss かつ フォーカスあり」のときだけ Tooltip を返す。`tr.selection` があるトランザクションでだけ dismiss を解除する。
 - **Rationale**: Req 5.2（Escape 後も選択維持）と 5.3（選択変更で再表示）、5.4（フォーカス喪失で閉じる）を 1 つの純粋な状態遷移で表現できる。
+
+### Decision: dismiss の解除は `tr.selection` があるトランザクションに限る
+- **Context**: Req 5.3、7.4。協調編集では、他ユーザーが上の行を編集すると自分の選択も位置だけずれる。
+- **Selected Approach**: 「選択範囲が変わったか」ではなく「`tr.selection` があるか」で dismiss を解除する。
+- **Rationale**: y-codemirror.next は他ユーザーの編集を `selection` を指定しないトランザクションとして届ける。位置のずれで解除すると、Escape で閉じたバブルが他ユーザーの編集で勝手に再表示される。
+
+### Decision: tooltip の `create` は field を作るときに 1 回だけ作る
+- **Context**: Req 4.6、7.4。
+- **Findings**: `@codemirror/view` の tooltip は、新しい tooltip の `create` が前回と同じ関数のときだけ既存の TooltipView と DOM を使い回す（`other.create == tip.create`）。
+- **Selected Approach**: `create` を `createSelectionBubbleField` のクロージャで 1 回だけ作り、トランザクションごとの `Tooltip` オブジェクトはこれを共有する。TooltipView が使い回されるので、`getCoords` は捕まえた値ではなく、その時点の `view.state` から選択の向きを読む。
+- **Rationale**: トランザクションごとに `create` を作ると、他ユーザーの編集のたびにボタンの DOM が作り直され、押している途中のクリックを取りこぼすおそれがある。
+
+### Decision: バブルは呼び出し側で登録し、既定の拡張には入れない
+- **Context**: requirements の Boundary（出すのはメインのエディタとページ下部のコメント入力欄だけ）、Req 1.4。
+- **Findings**: `useDefaultExtensions` は `CodeMirrorEditor.tsx` から条件なしに呼ばれ（`CodeMirrorEditorDiff` も直接呼ぶ）、全エディタに入る。ページ下部のコメント入力欄とインラインコメントの入力欄は同じ `CodeMirrorEditorComment` を使う。
+- **Selected Approach**: `use-default-extensions.ts` は変更しない。`useSelectionBubble(editor, enabled)` フックを用意し、`CodeMirrorEditorMain` では常に、`CodeMirrorEditorComment` では新しい prop `enableSelectionBubble`（既定 `false`）が `true` のときだけ `appendExtensions` で登録する。prop を渡すのは `CommentEditor.tsx` だけ。
+- **Rationale**: 既定 off にすることで、inline-comment 側（`MentionAwareCommentInput.tsx`）を変更せずに対象外にできる。差分画面・読み取り専用エディタは登録しないので出ない。表示条件の `!state.readOnly` は、読み取り専用のエディタに誤って登録された場合にも 1.4 を守るためのもの。
+
+### Decision: vim の visual モードでは vim の Escape を優先する
+- **Context**: Req 5.2 と 7.2 の衝突を解消した 5.5。
+- **Selected Approach**: バブルの Escape keymap を通常優先度で登録し、`Prec.high` の `vim()` の keydown ハンドラに先に処理させる。vim 用の分岐はバブル側に持たない。
+- **Verification**: `vim()` を読み込んだ EditorView の結合テストで、visual モードの Escape で選択が空になりバブルが閉じることを確かめる。
 
 ## Design Synthesis
 - **Generalization**: 4 つの操作は `toggleMarkdownSymbol` の (prefix, suffix) の違いだけなので、データ宣言 1 つで表現する。
@@ -105,10 +128,10 @@
 - **Simplification**: Popper / React オーバーレイを持ち込まない。前方向/後方向の判定は `head` で不要になる。
 
 ## Risks & Mitigations
-- **vim キーマップの Escape** — バブル側の Escape が vim の visual モード終了より先に消費されると挙動が変わる。→ 実装時に vim キーマップで確認し、問題があれば vim の処理が先に走る優先度へ下げる。
+- **vim キーマップの登録優先度** — vim の `Prec.high` が下がると、バブルの Escape が先に消費されて 5.5 が崩れる。→ design.md の Revalidation Triggers に登録し、`vim()` を読み込んだ結合テストで検知する。
 - **`.cm-tooltip` の既定スタイル** — CM baseTheme の枠線・背景がバブルの見た目に混ざる。→ バブルの tooltip 要素で枠線・背景・パディングを打ち消す。
 - **中央寄せ用の幅の読み取り** — `getCoords` は read フェーズで呼ばれるため DOM 幅の取得は安全。初回測定前は幅 0 となり左揃えになるが、次の測定で補正される。
-- **言語切替** — `t` は `useDefaultExtensions` の再登録で反映される（slash と同方針）。
+- **言語切替** — `t` が変わると `useSelectionBubble` が前の登録を cleanup で外し、新しい `t` で登録し直す。
 
 ## References
 - `@codemirror/view` `showTooltip` / `Tooltip` / `TooltipView.getCoords` / `EditorView.focusChangeEffect`
