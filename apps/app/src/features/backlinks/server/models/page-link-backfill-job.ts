@@ -173,6 +173,7 @@ export const createPageLinkBackfillJobModel = (
                 status: 'idle',
                 requestedScope: null,
                 requestedAt: null,
+                requestType: null,
                 stopRequested: false,
                 runCutoff: null,
                 runTotal: null,
@@ -223,6 +224,7 @@ export const createPageLinkBackfillJobModel = (
             stopRequested: false,
             runCutoff: null,
             runTotal: null,
+            requestType: 'start',
             ...progressFields({
               progressMarker: null,
               processed: 0,
@@ -255,7 +257,7 @@ export const createPageLinkBackfillJobModel = (
     async requestStop(): Promise<boolean> {
       const isRequested = { $eq: ['$status', 'requested'] };
       const isNewRunRequest = {
-        $and: [isRequested, { $eq: ['$runTotal', null] }],
+        $and: [isRequested, { $eq: ['$requestType', 'start'] }],
       };
       const keepIfLive = (field: string) => ({
         $cond: [IS_RUNNING_WITH_LIVE_LEASE, field, null],
@@ -320,6 +322,7 @@ export const createPageLinkBackfillJobModel = (
           $set: {
             status: 'requested',
             stopRequested: false,
+            requestType: 'resume',
             ...noFailureFields,
             lastError: null,
           },
