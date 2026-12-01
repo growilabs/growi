@@ -332,7 +332,7 @@ export const initializeVaultFeature = async (crowi: any): Promise<void> => {
     );
 
     // ------------------------------------------------------------------
-    // Stage 2 (task 21.1-B) — rename / grant-change-prefix propagation
+    // Stage 2 (task 21.1-B) — rename propagation
     // ------------------------------------------------------------------
     //
     // 'rename' (single page): GROWI core was extended to carry

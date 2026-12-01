@@ -146,10 +146,10 @@ async function upsertPageAndWait(opts: {
       .findOne({ _id: new ObjectId(instrId) });
 
     if (doc?.processedAt != null) {
-      if (doc.lastError != null) {
-        throw new Error(`Instruction failed: ${doc.lastError as string}`);
-      }
       return;
+    }
+    if (doc?.abandonedAt != null) {
+      throw new Error(`Instruction abandoned: ${doc.lastError as string}`);
     }
 
     // biome-ignore lint/performance/noAwaitInLoops: polling delay between instruction-completion checks

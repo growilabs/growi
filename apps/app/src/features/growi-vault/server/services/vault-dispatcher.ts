@@ -74,28 +74,17 @@ export interface PageChangedEvent {
  *
  * `type`:
  *   - 'rename-prefix' — parent page path renamed; all descendants shift prefix
- *   - 'grant-change-prefix' — parent page grant changed in bulk
  */
-export type BulkPageOperationEventType =
-  | 'rename-prefix'
-  | 'grant-change-prefix';
+export type BulkPageOperationEventType = 'rename-prefix';
 
 export interface BulkPageOperationEvent {
   readonly type: BulkPageOperationEventType;
-  /** Namespaces affected by the operation (used for rename-prefix). */
+  /** Namespaces affected by the operation. */
   readonly namespaces: ReadonlyArray<Namespace>;
-  /** For rename-prefix: the old path prefix. */
+  /** The old path prefix. */
   readonly oldPrefix?: string;
-  /** For rename-prefix: the new path prefix. */
+  /** The new path prefix. */
   readonly newPrefix?: string;
-  /**
-   * For grant-change-prefix: pairs of (fromNamespace, toNamespace).
-   * Each pair generates one grant-change-prefix instruction.
-   */
-  readonly namespacePairs?: ReadonlyArray<{
-    fromNamespace: Namespace;
-    toNamespace: Namespace;
-  }>;
 }
 
 // ---------------------------------------------------------------------------
@@ -142,7 +131,7 @@ export interface VaultDispatcher {
 
   /**
    * Handle a bulk operation affecting many descendant pages.
-   * Writes rename-prefix or grant-change-prefix instructions to vault_instructions,
+   * Writes rename-prefix instructions to vault_instructions,
    * one per affected namespace (regardless of descendant page count).
    */
   onBulkOperation(event: BulkPageOperationEvent): Promise<void>;
@@ -530,60 +519,30 @@ export const createVaultDispatcher = (
     },
 
     async onBulkOperation(event: BulkPageOperationEvent): Promise<void> {
-      if (event.type === 'rename-prefix') {
-        if (event.oldPrefix != null && event.newPrefix != null) {
-          retargetPendingUpserts(
-            event.namespaces,
-            event.oldPrefix,
-            event.newPrefix,
-          );
-        }
-        // One rename-prefix instruction per affected namespace, written concurrently.
-        await Promise.all(
-          event.namespaces.map((ns) =>
-            writeWithRetry(
-              () =>
-                VaultInstruction.create({
-                  op: 'rename-prefix',
-                  payload: {
-                    namespace: ns,
-                    oldPrefix: event.oldPrefix,
-                    newPrefix: event.newPrefix,
-                  },
-                  issuedAt: new Date(),
-                }).then(() => undefined),
-              `rename-prefix namespace=${ns}`,
-            ),
-          ),
+      if (event.oldPrefix != null && event.newPrefix != null) {
+        retargetPendingUpserts(
+          event.namespaces,
+          event.oldPrefix,
+          event.newPrefix,
         );
-        return;
       }
-
-      if (event.type === 'grant-change-prefix') {
-        // One grant-change-prefix instruction per (fromNamespace, toNamespace) pair.
-        const pairs = event.namespacePairs ?? [];
-        await Promise.all(
-          pairs.map(({ fromNamespace, toNamespace }) =>
-            writeWithRetry(
-              () =>
-                VaultInstruction.create({
-                  op: 'grant-change-prefix',
-                  payload: {
-                    namespace: toNamespace,
-                    fromNamespace,
-                  },
-                  issuedAt: new Date(),
-                }).then(() => undefined),
-              `grant-change-prefix from=${fromNamespace} to=${toNamespace}`,
-            ),
+      // One rename-prefix instruction per affected namespace, written concurrently.
+      await Promise.all(
+        event.namespaces.map((ns) =>
+          writeWithRetry(
+            () =>
+              VaultInstruction.create({
+                op: 'rename-prefix',
+                payload: {
+                  namespace: ns,
+                  oldPrefix: event.oldPrefix,
+                  newPrefix: event.newPrefix,
+                },
+                issuedAt: new Date(),
+              }).then(() => undefined),
+            `rename-prefix namespace=${ns}`,
           ),
-        );
-        return;
-      }
-
-      logger.warn(
-        { type: event.type },
-        'vault-dispatcher: received unknown BulkPageOperationEvent type',
+        ),
       );
     },
   };

@@ -109,9 +109,10 @@ function makeInstruction(
     processedAt: null,
     attempts: 0,
     lastError: null,
+    abandonedAt: null,
     payload: {},
     ...overrides,
-  } as VaultInstructionDoc;
+  };
 }
 
 type MockFn = ReturnType<typeof vi.fn> & {
@@ -407,7 +408,6 @@ describe('op: bulk-upsert', () => {
     const cursor = makeBulkCursor([{ _id: 'rev-001', body: 'body-1' }]);
     asMock(RevisionModel.bodyQueryByIds).mockReturnValue({
       query: { cursor: () => cursor },
-      skippedIds: [],
     });
     asMock(VaultPathMapper.map).mockReturnValue('pages/p1.md');
     asMock(VaultBlobHasher.hashBlob).mockResolvedValue('blob-1');
@@ -447,7 +447,6 @@ describe('op: bulk-upsert', () => {
     const cursor = makeBulkCursor(revisions);
     asMock(RevisionModel.bodyQueryByIds).mockReturnValue({
       query: { cursor: () => cursor },
-      skippedIds: [],
     });
     asMock(VaultPathMapper.map).mockImplementation(
       (_path: unknown, _id: unknown) => `pages/p${_id}.md`,
@@ -486,7 +485,6 @@ describe('op: bulk-upsert', () => {
     const cursor = makeBulkCursor(revisions);
     asMock(RevisionModel.bodyQueryByIds).mockReturnValue({
       query: { cursor: () => cursor },
-      skippedIds: [],
     });
     asMock(VaultPathMapper.map).mockImplementation(
       (_path: unknown, _id: unknown) => `pages/p${_id}.md`,
@@ -538,11 +536,9 @@ describe('op: bulk-upsert', () => {
     }));
 
     const cursor = makeBulkCursor(validRevisions);
-    // bodyQueryByIds returns the valid query and skippedIds for the empty strings
-    const skippedIds = entries.slice(0, INVALID_COUNT).map((e) => e.revisionId);
+    // bodyQueryByIds leaves the empty strings out of the query
     asMock(RevisionModel.bodyQueryByIds).mockReturnValue({
       query: { cursor: () => cursor },
-      skippedIds,
     });
     asMock(VaultPathMapper.map).mockImplementation(
       (_path: unknown, _id: unknown) => `pages/p${_id}.md`,
@@ -566,7 +562,7 @@ describe('op: bulk-upsert', () => {
     expect(mockLoggerWarn).toHaveBeenCalledWith(
       expect.objectContaining({
         instructionId: 'inst-bulk-mixed',
-        skippedCount: INVALID_COUNT,
+        missingCount: INVALID_COUNT,
       }),
       expect.stringContaining('skipped'),
     );
@@ -953,7 +949,6 @@ describe('isExcludedFromVault filtering', () => {
     const cursor = makeBulkCursor([]);
     asMock(RevisionModel.bodyQueryByIds).mockReturnValue({
       query: { cursor: () => cursor },
-      skippedIds: [],
     });
 
     const instruction = makeInstruction({
@@ -984,7 +979,6 @@ describe('isExcludedFromVault filtering', () => {
     const cursor = makeBulkCursor([{ _id: 'rev-002', body: 'normal body' }]);
     asMock(RevisionModel.bodyQueryByIds).mockReturnValue({
       query: { cursor: () => cursor },
-      skippedIds: [],
     });
     asMock(VaultPathMapper.map).mockReturnValue('pages/normal.md');
     asMock(VaultBlobHasher.hashBlob).mockResolvedValue('blob-normal');
@@ -1137,27 +1131,6 @@ describe('namespace lock', () => {
     );
     holder.release();
     await holder.held;
-  });
-
-  it('grant-change-prefix waits while its source namespace is held', async () => {
-    const holder = holdNamespaces(['group-g1']);
-
-    const applying = applyInstruction(
-      makeInstruction({
-        op: 'grant-change-prefix',
-        payload: {
-          namespace: 'public',
-          fromNamespace: 'group-g1',
-          oldPrefix: '/docs',
-        },
-      }),
-    );
-    await flush();
-    expect(VaultRepoStorage.updateRef).not.toHaveBeenCalled();
-
-    holder.release();
-    await Promise.all([holder.held, applying]);
-    expect(VaultRepoStorage.updateRef).toHaveBeenCalledTimes(2);
   });
 
   it('reset-all waits while any known namespace is held', async () => {

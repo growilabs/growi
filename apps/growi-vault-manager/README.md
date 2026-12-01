@@ -51,7 +51,7 @@ These rules are versioned (v1) and are **immutable after the first release**.
 
 ### `mapPrefix` (directory prefix variant)
 
-`mapPrefix(pagePath)` applies the same segment encoding and reserved-name prefixing but does **not** append `.md` and does **not** add the `__<hash8>` suffix. It is used for rename-prefix and grant-change-prefix instructions where only the directory portion matters.
+`mapPrefix(pagePath)` applies the same segment encoding and reserved-name prefixing but does **not** append `.md` and does **not** add the `__<hash8>` suffix. It is used for rename-prefix instructions where only the directory portion matters.
 
 ---
 
