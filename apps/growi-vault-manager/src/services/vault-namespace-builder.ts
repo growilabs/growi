@@ -9,7 +9,6 @@
  *  - remove            — delete a single page blob from a namespace tree
  *  - bulk-upsert       — add or update N page blobs in one commit (concurrency 16)
  *  - rename-prefix     — move a subtree within the same namespace (no blob re-write)
- *  - grant-change-prefix — move a subtree between two namespaces
  *  - reset-all         — delete all namespace refs and clear state; keep object pool
  *
  * All ops are idempotent: submitting the same instruction twice produces the
@@ -191,7 +190,7 @@ async function applyPatchesToTree(
 }
 
 // ---------------------------------------------------------------------------
-// Subtree extraction / mounting helpers (rename-prefix / grant-change-prefix)
+// Subtree extraction / mounting helpers (rename-prefix)
 // ---------------------------------------------------------------------------
 
 /**
@@ -354,6 +353,46 @@ async function removeSubtreeFromTree(
 // ---------------------------------------------------------------------------
 
 /**
+ * The namespace ref has moved to the new commit, but vault_namespace_state
+ * was not updated; retry with `completeRecording`, not by re-applying (see
+ * research.md).
+ */
+export class NamespaceStateNotRecordedError extends Error {
+  /**
+   * Records the commit the namespace ref points to when called. Must not be
+   * called while holding this namespace's lock: the lock is not reentrant.
+   */
+  readonly completeRecording: () => Promise<void>;
+
+  constructor(namespace: string, cause: unknown) {
+    const reason = cause instanceof Error ? cause.message : String(cause);
+    super(
+      `vault_namespace_state for ${namespace} was not recorded after its ref moved: ${reason}`,
+      { cause },
+    );
+    this.name = 'NamespaceStateNotRecordedError';
+    this.completeRecording = () =>
+      withNamespaceLock([namespace], () => recordCurrentRef(namespace));
+  }
+}
+
+/**
+ * Writes vault_namespace_state from the ref as it is now, not from the
+ * applied commit: a squash may have rewritten the ref since (see design.md,
+ * VaultNamespaceBuilder, "ref が進んだあとの失敗").
+ */
+async function recordCurrentRef(namespace: string): Promise<void> {
+  const commitOid = await VaultRepoStorage.readRef(nsRef(namespace));
+  if (commitOid == null) {
+    // No writer deletes a ref between an apply and its continuation.
+    throw new Error(
+      `namespace ${namespace} has no ref to record after its instruction was applied`,
+    );
+  }
+  await VaultNamespaceStateModel.upsertNamespace(namespace, commitOid);
+}
+
+/**
  * Creates a commit on top of the current namespace HEAD and updates the ref.
  *
  * @param namespace  - Namespace string used to resolve the ref path.
@@ -379,7 +418,11 @@ async function commitAndUpdateRef(
   });
 
   await VaultRepoStorage.updateRef(nsRef(namespace), commitOid);
-  await VaultNamespaceStateModel.upsertNamespace(namespace, commitOid);
+  try {
+    await VaultNamespaceStateModel.upsertNamespace(namespace, commitOid);
+  } catch (err) {
+    throw new NamespaceStateNotRecordedError(namespace, err);
+  }
 
   return commitOid;
 }
@@ -534,17 +577,7 @@ async function applyBulkUpsert(
   const revisionIds = filteredEntries.map((e) => e.revisionId);
   const revisionMap = new Map<string, string>(); // revisionId → body
 
-  const { query, skippedIds } = RevisionModel.bodyQueryByIds(revisionIds);
-  if (skippedIds.length > 0) {
-    logger.warn(
-      {
-        instructionId: String(instruction._id),
-        skippedCount: skippedIds.length,
-        skippedIds,
-      },
-      'bulk-upsert: skipped invalid revisionId(s) in instruction',
-    );
-  }
+  const { query } = RevisionModel.bodyQueryByIds(revisionIds);
   const cursor = query.cursor();
   for await (const rawDoc of cursor) {
     // Mongoose document cursor yields typed documents; cast for safe field access.
@@ -552,9 +585,32 @@ async function applyBulkUpsert(
     revisionMap.set(String(doc._id), doc.body);
   }
 
+  // Presence in the map decides, not the body: an empty body is a real revision.
+  // An id that bodyQueryByIds rejected as invalid can never be in the map.
+  const writableEntries = filteredEntries.filter((e) =>
+    revisionMap.has(e.revisionId),
+  );
+  const missingRevisionIds = filteredEntries
+    .filter((e) => !revisionMap.has(e.revisionId))
+    .map((e) => e.revisionId);
+  if (missingRevisionIds.length > 0) {
+    logger.warn(
+      {
+        instructionId: String(instruction._id),
+        missingCount: missingRevisionIds.length,
+        missingRevisionIds,
+      },
+      'bulk-upsert: skipped entries whose revision was not found',
+    );
+  }
+  if (writableEntries.length === 0) {
+    // No revision found — no commit, no vault_namespace_state update.
+    return;
+  }
+
   // Compute (filePath, blobOid) in parallel with concurrency 16.
   const tasks: Array<() => Promise<{ filePath: string; blobOid: string }>> =
-    filteredEntries.map((entry) => async () => {
+    writableEntries.map((entry) => async () => {
       const filePath = VaultPathMapper.map(entry.pagePath);
       const body = revisionMap.get(entry.revisionId) ?? '';
       const bodyBuffer = Buffer.from(body);
@@ -569,13 +625,13 @@ async function applyBulkUpsert(
   const rootEntries = await readRootTree(namespace);
   const newTreeOid = await applyPatchesToTree(rootEntries, patches);
 
-  const firstEntry = filteredEntries[0];
-  const lastEntry = filteredEntries[filteredEntries.length - 1];
+  const firstEntry = writableEntries[0];
+  const lastEntry = writableEntries[writableEntries.length - 1];
 
   const message =
-    `vault: ${namespace} bulk-upsert ${filteredEntries.length} entries\n\n` +
+    `vault: ${namespace} bulk-upsert ${writableEntries.length} entries\n\n` +
     `operation: bulk-upsert\n` +
-    `entryCount: ${filteredEntries.length}\n` +
+    `entryCount: ${writableEntries.length}\n` +
     `firstPageId: ${firstEntry.pageId}\n` +
     `lastPageId: ${lastEntry.pageId}\n` +
     `issuedAt: ${instruction.issuedAt.toISOString()}`;
@@ -665,64 +721,6 @@ async function applyRenamePrefix(
 }
 
 /**
- * Handles op === 'grant-change-prefix': move a subtree from `fromNamespace`
- * to the target `namespace`.  Both namespaces receive a commit.
- */
-async function applyGrantChangePrefix(
-  instruction: VaultInstructionDoc,
-): Promise<void> {
-  const { namespace, fromNamespace, oldPrefix } = instruction.payload;
-
-  if (namespace == null || fromNamespace == null || oldPrefix == null) {
-    throw new Error(
-      `grant-change-prefix instruction ${instruction._id} is missing required payload fields`,
-    );
-  }
-
-  const filePrefix = VaultPathMapper.mapPrefix(oldPrefix);
-  const segments = filePrefix.split('/');
-
-  // --- source namespace: extract and remove ---
-  const fromRootEntries = await readRootTree(fromNamespace);
-  const subtreeOid = await getSubtreeOid(fromRootEntries, segments);
-
-  const fromAfterOid = await removeSubtreeFromTree(fromRootEntries, segments);
-  const fromFinalTreeOid =
-    fromAfterOid ?? (await VaultRepoStorage.writeTree([]));
-
-  const fromMessage =
-    `vault: ${fromNamespace} grant-change-prefix (source) ${oldPrefix}→${namespace}\n\n` +
-    `operation: grant-change-prefix\n` +
-    `fromNamespace: ${fromNamespace}\n` +
-    `oldPrefix: ${oldPrefix}\n` +
-    `issuedAt: ${instruction.issuedAt.toISOString()}`;
-
-  await commitAndUpdateRef(fromNamespace, fromFinalTreeOid, fromMessage);
-
-  // --- destination namespace: mount ---
-  const toRootEntries = await readRootTree(namespace);
-  let toNewTreeOid: string;
-  if (subtreeOid != null) {
-    toNewTreeOid = await mountSubtreeInTree(
-      toRootEntries,
-      segments,
-      subtreeOid,
-    );
-  } else {
-    toNewTreeOid = await VaultRepoStorage.writeTree([...toRootEntries]);
-  }
-
-  const toMessage =
-    `vault: ${namespace} grant-change-prefix (destination) ${oldPrefix} from ${fromNamespace}\n\n` +
-    `operation: grant-change-prefix\n` +
-    `fromNamespace: ${fromNamespace}\n` +
-    `oldPrefix: ${oldPrefix}\n` +
-    `issuedAt: ${instruction.issuedAt.toISOString()}`;
-
-  await commitAndUpdateRef(namespace, toNewTreeOid, toMessage);
-}
-
-/**
  * Handles op === 'reset-all': delete every namespace ref on disk, including
  * view refs and refs vault_namespace_state has no record of, and clear
  * vault_namespace_state + vault_user_views.  The object pool is preserved.
@@ -780,8 +778,8 @@ async function namespacesWrittenBy(
     >();
     return docs.map((doc) => doc.namespace);
   }
-  const { namespace, fromNamespace } = instruction.payload;
-  return [namespace, fromNamespace].filter((ns): ns is string => ns != null);
+  const { namespace } = instruction.payload;
+  return namespace != null ? [namespace] : [];
 }
 
 async function dispatchOp(instruction: VaultInstructionDoc): Promise<void> {
@@ -797,9 +795,6 @@ async function dispatchOp(instruction: VaultInstructionDoc): Promise<void> {
       break;
     case 'rename-prefix':
       await applyRenamePrefix(instruction);
-      break;
-    case 'grant-change-prefix':
-      await applyGrantChangePrefix(instruction);
       break;
     case 'reset-all':
       await applyResetAll(instruction);
