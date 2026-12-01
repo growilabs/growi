@@ -15,7 +15,7 @@
 ### Goals
 - 非空選択時に、「Comment」バブルと同じ位置合わせ（カーソル側の端の上・中央寄せ・上下反転・左右はみ出し回避・8px 間隔）でバブルメニューを表示する。
 - 「Comment」バブルと同じ配色・枠・影・ホバー/押下表現を、単一の情報源（core-styles の mixin）から適用する。
-- 4 つの基本書式をトグル適用し、新規依存ライブラリなしで実装する。
+- 4 つの基本書式をトグル適用し、新規の実行時依存ライブラリなしで実装する（テスト用に `@testing-library/react` を devDependencies に宣言するのみ）。
 
 ### Non-Goals
 - リンク化・見出し化（H1–H3）・引用化（将来拡張）。
@@ -45,7 +45,7 @@
 - 絵文字補完・既存キーバインド・グローバルホットキー。
 
 ### Allowed Dependencies
-- `@codemirror/view`（`showTooltip`, `Tooltip`, `TooltipView.getCoords`, `keymap`, `EditorView.focusChangeEffect`）。
+- `@codemirror/view`（`showTooltip`, `Tooltip`, `TooltipView.getCoords`, `keymap`, `EditorView.focusChangeEffect`, `ViewPlugin`）。
 - `@codemirror/state`（`StateField`, `StateEffect`, `EditorSelection`）。
 - 基底 `toggleMarkdownSymbol`（`services-internal/markdown-utils`、既存）。
 - `i18next` の `TFunction` 型と既存 locale キー（`toolbar.bold` / `toolbar.italic` / `toolbar.strikethrough` / `toolbar.code`）。`t` は登録フック（`use-selection-bubble`）で注入する。
@@ -127,7 +127,7 @@ graph TB
 | Frontend (i18n) | `react-i18next` + 既存 `toolbar.*` | ツールチップ・読み上げ名 | 新規キー不要 |
 | Styles | `@growi/core-styles`（既存パッケージ）+ Bootstrap 5 | 配色 mixin・`btn` / `btn-group` | mixin を新設 |
 
-新規依存ライブラリは**なし**。
+新規の実行時依存ライブラリは**なし**（テスト用に `@testing-library/react` を devDependencies に宣言するのみ）。
 
 ## File Structure Plan
 
@@ -159,7 +159,8 @@ packages/editor/src/client/stores/
 - `packages/editor/src/client/services-internal/index.ts` — `selection-bubble` barrel を追加。
 - `packages/editor/src/client/components/CodeMirrorEditorMain.tsx` — `useSelectionBubble(codeMirrorEditor, true)` を呼び、常にバブルを登録する。
 - `packages/editor/src/client/components/CodeMirrorEditorComment.tsx` — prop `enableSelectionBubble?: boolean`（既定 `false`）を追加し、`useSelectionBubble(codeMirrorEditor, enableSelectionBubble)` を呼ぶ。prop は `CodeMirrorEditor` へは渡さない。
-- `packages/editor/src/client/components/CodeMirrorEditorComment.spec.tsx`（新規）— prop の有無でバブルが出る／出ないことを確かめる。
+- `packages/editor/src/client/components/CodeMirrorEditorComment.spec.tsx`（新規）— prop の有無でバブルが出る／出ないことを確かめる。`packages/editor` で初めての React コンポーネントのテストになる（テスト方法は Testing Strategy を参照）。
+- `packages/editor/package.json` — `@testing-library/react` を devDependencies に追加する（現在はルートの devDependencies から解決されているだけで、`packages/editor` の依存として宣言されていない）。
 - `apps/app/src/client/components/PageComment/CommentEditor.tsx` — `<CodeMirrorEditorComment enableSelectionBubble …>` を渡す。
 
 `use-default-extensions.ts`、`MentionAwareCommentInput.tsx`（inline-comment）、`CodeMirrorEditorDiff`、`CodeMirrorEditorReadOnly` は変更しない。
@@ -191,7 +192,7 @@ stateDiagram-v2
 
 | Requirement | Summary | Components | Interfaces | Flows |
 |-------------|---------|------------|------------|-------|
-| 1.1 | 非空選択で表示 | selection-bubble-tooltip | `selectionBubbleField` | 表示条件 |
+| 1.1 | 非空選択で表示 | selection-bubble-tooltip, selection-bubble（フォーカス初期化） | `selectionBubbleField`, dispatch 時の `view.hasFocus` | 表示条件 |
 | 1.2 | 空選択で非表示 | selection-bubble-tooltip | `selectionBubbleField` | 表示条件 |
 | 1.3 | 4 操作をこの順に表示 | selection-bubble-operations, selection-bubble-dom | `BUBBLE_OPERATIONS` | — |
 | 1.4 | 読み取り専用では非表示 | selection-bubble-tooltip; 読み取り専用エディタは登録しない | 表示条件の `!state.readOnly` | 表示条件 |
@@ -215,7 +216,7 @@ stateDiagram-v2
 | 5.1 | 選択解除で閉じる | selection-bubble-tooltip | 表示条件 | → Hidden |
 | 5.2 | Escape で閉じ選択維持（5.5 を除く） | selection-bubble（keymap） | `dismissBubbleEffect` | → Dismissed |
 | 5.3 | Escape 後の選択変更で再表示 | selection-bubble-tooltip | `tr.selection` があるときだけ dismiss 解除 | Dismissed → Shown |
-| 5.4 | フォーカス喪失で閉じる | selection-bubble（focusChangeEffect） | `bubbleFocusEffect` | → Unfocused |
+| 5.4 | フォーカス喪失で閉じる | selection-bubble（focusChangeEffect、フォーカス初期化） | `bubbleFocusEffect` | → Unfocused |
 | 5.5 | vim の visual モードでは vim の Escape を優先 | selection-bubble（keymap は通常優先度）, vim キーマップ（`Prec.high`） | vim が先に Escape を処理 → 選択が空 → 5.1 | → Hidden |
 | 6.1 | ツールチップの多言語表示 | selection-bubble-dom | `title = t(labelKey)` | — |
 | 6.2 | 読み上げ名 | selection-bubble-dom | `aria-label = t(labelKey)` | — |
@@ -236,7 +237,7 @@ stateDiagram-v2
 | selection-bubble-anchor | logic（純粋） | 中央寄せの基準矩形を算出 | 2.1 | — | Service |
 | selection-bubble-dom | UI | バブル DOM 構築と書式トグルの結線 | 1.3, 3.1, 3.4, 4.1, 4.2, 4.6, 6.1, 6.2 | operations (P0), toggleMarkdownSymbol (P0), mixin (P0) | Service |
 | selection-bubble-tooltip | logic | 表示状態と Tooltip の供給 | 1.1, 1.2, 1.4, 2.1–2.3, 2.6, 4.4, 5.1, 5.3, 7.4 | dom (P0), anchor (P0), @codemirror/state (P0) | State |
-| selection-bubble（factory） | integration | field・showTooltip・Escape・フォーカスの合成 | 2.4, 2.5, 2.7, 5.2, 5.4, 5.5, 7.1–7.3 | tooltip (P0), @codemirror/view (P0) | Service |
+| selection-bubble（factory） | integration | field・showTooltip・Escape・フォーカスの合成 | 1.1, 2.4, 2.5, 2.7, 5.2, 5.4, 5.5, 7.1–7.3 | tooltip (P0), @codemirror/view (P0) | Service |
 | use-selection-bubble（新規） | integration | `enabled` のときだけ `selectionBubble(t)` を登録 | 6.1, Boundary | factory (P0), react-i18next (P1) | Service |
 | CodeMirrorEditorMain（変更） | integration | 常に登録する | Boundary | use-selection-bubble (P0) | — |
 | CodeMirrorEditorComment（変更） | integration | `enableSelectionBubble` が `true` のときだけ登録する | Boundary | use-selection-bubble (P0) | Service |
@@ -375,6 +376,7 @@ export const createSelectionBubbleField: (
   - `dismissBubbleEffect` → `dismissed = true`。
   - `tr.selection` があるトランザクション（選択を指定したもの）→ `dismissed = false`。`tr.selection` がないトランザクションでは `dismissed` を変えない。他ユーザーの編集は y-codemirror.next から `selection` を指定しないトランザクションとして届き、自分の選択は位置がマップされるだけなので、Escape で閉じたバブルが他ユーザーの編集で再表示されることはない。
   - `bubbleFocusEffect(v)` → `focused = v`。
+  - **`focused` の初期値**: field の初期値は `focused = false` とし、登録した時点の実際のフォーカス状態は factory のフォーカス初期化（下記 selection-bubble（factory））で反映する。`EditorState` はフォーカスを知らず、`focusChangeEffect` はフォーカスが**変わったとき**しか発行されないため、すでにフォーカスがあるエディタに後から登録すると、初期化しない限り `focused` が `false` のまま残る。ページ下部のコメント入力欄は `CommentEditor.tsx` の `useLayoutEffect` で、登録（子の `useEffect`）より先にフォーカスされるので、この初期化が必要になる。言語切替による登録し直しでも同じ。
   - `tooltip` は「`!state.readOnly` かつ `selection.main` が非空 かつ `!dismissed` かつ `focused`」のとき生成し、それ以外は `null`。
   - **`create` の同一性**: CodeMirror は、新しい tooltip の `create` 関数が前回と同じ（`===`）ときだけ既存の TooltipView と DOM を使い回す。そのため `create` は `createSelectionBubbleField` の中で 1 回だけ作り、トランザクションごとに作る各 `Tooltip` オブジェクトはこの同じ関数を参照する。これにより、表示中に他ユーザーの編集が届いて `pos` だけが変わってもボタンの DOM は作り直されず、押している途中のクリックを取りこぼさない。
 - **Tooltip spec**:
@@ -389,7 +391,7 @@ export const createSelectionBubbleField: (
 | Field | Detail |
 |-------|--------|
 | Intent | StateField・showTooltip・Escape keymap・フォーカス検知を 1 つの Extension に合成する |
-| Requirements | 2.4, 2.5, 2.7, 5.2, 5.4, 5.5, 7.1–7.3 |
+| Requirements | 1.1, 2.4, 2.5, 2.7, 5.2, 5.4, 5.5, 7.1–7.3 |
 
 **Contracts**: Service [x]
 
@@ -403,6 +405,7 @@ export const selectionBubble: (t: TFunction) => Extension;
   - `showTooltip.compute([field], state => state.field(field).tooltip)` で facet に供給する。反転（2.4）・左右 clamp（2.5）・再測定による追従（2.7）は CM 標準の挙動による。
   - Escape keymap は通常優先度で登録する。表示中のみ `dismissBubbleEffect` を dispatch して `true` を返し、非表示時は `false` を返す（`Prec.lowest` の `simplifySelection` に通過）。Escape 以外のキーは追加しない。
   - `EditorView.focusChangeEffect.of((_, focusing) => bubbleFocusEffect.of(focusing))` でフォーカス変化を反映する。
+  - **フォーカス初期化**: ViewPlugin を 1 つ合成し、生成時に `bubbleFocusEffect.of(view.hasFocus)` の dispatch を予約する。ViewPlugin の生成は view の更新処理の中で起こり、そこでは dispatch できないため、dispatch はマイクロタスクに遅らせる。`view.hasFocus` は生成時ではなく dispatch する時点で読み、その間にフォーカスが変わっても古い値で上書きしないようにする。dispatch する前に plugin が破棄されていたら（登録がすぐ外れた場合）何もしない。
   - スタイルには関与しない（`selection-bubble.module.scss` とそのクラス付与は selection-bubble-dom が所有する）。
   - autocomplete（slash / emoji）とは別 facet のため共存する（7.1）。
   - **vim の Escape（決定）**: vim キーマップでは vim の Escape を優先する（5.5）。バブルの Escape keymap は通常優先度（`keymap` facet、`Prec.default` の keydown ハンドラ内）で登録し、`Prec.high` で登録される `vim()` の keydown ハンドラより後に処理されるようにする。vim は visual モードの Escape を自分で消費して選択を解除するため、バブルは 5.1 で閉じる。
@@ -452,6 +455,7 @@ export const useSelectionBubble: (
    - `dismissBubbleEffect` の後に、本文の変更だけで `selection` を指定しないトランザクション（他ユーザーの編集に相当）を流しても `null` のまま（7.4）。
    - 表示中に本文の変更だけのトランザクションを流しても、`tooltip.create` が前回と同じ関数である（7.4）。
    - `bubbleFocusEffect(false)` で `null`、`true` で再表示（5.4）。
+   - field の初期状態は `focused = false` で、非空選択でも `null`。
    - `EditorState.readOnly` が `true` の状態では、非空選択でも `null`（1.4）。
 4. `createBubbleDom`:
    - 4 ボタンが `title` / `aria-label` に `t(labelKey)` を持つ（6.1, 6.2）。
@@ -468,9 +472,12 @@ export const useSelectionBubble: (
    - 表示中に本文の変更だけのトランザクションを流しても、バブルの DOM 要素が同じもの（同一の要素参照）のまま変わらない（7.4）。
    - Escape で閉じた後に同じトランザクションを流しても、バブルが再表示されない（5.3, 7.4）。
 6. `vim()` を `Prec.high` で読み込んだ EditorView で、visual モードで範囲を選んでバブルが出た状態から Escape を押すと、visual モードを抜けて選択が空になり、バブルも閉じる（5.5）。
-7. `CodeMirrorEditorComment`（コンポーネントテスト）:
+7. フォーカス済みのエディタに後から `selectionBubble(t)` を登録しても、非空選択でバブルが出る（1.1。ページ下部のコメント入力欄と、言語切替による登録し直しの再現）。
+8. `CodeMirrorEditorComment`（コンポーネントテスト）:
    - `enableSelectionBubble` を渡さない場合、非空のテキストを選択してもバブルが出ない（Boundary：インラインコメントの入力欄）。
    - `enableSelectionBubble` を渡した場合、非空のテキストを選択するとバブルが出る（Boundary：ページ下部のコメント入力欄）。
+   - **テスト方法**: `packages/editor` で初めての React コンポーネントのテストになる。vitest の既存設定（`environment: 'happy-dom'`、`**/*.spec.tsx` を対象に含む）のまま、`@testing-library/react` の `render` で `CodeMirrorEditorComment` を描画する。エディタは `useCodeMirrorEditorIsolated(editorKey)` で取得した `view` に選択を dispatch して操作し、バブルの有無は `.cm-tooltip` 内のバブルのルート要素の有無で判定する。テストごとに別の `editorKey` を使い、jotai の `atomFamily` に `editorKey` ごとに保持されるエディタがテスト間で共有されないようにする。
+   - **描画できない場合の代わりの方法**: ツールバーやファイルのドロップ領域などの描画が happy-dom で動かない場合は、次の 2 段に分ける。1 つ目は、`useSelectionBubble` を `renderHook` と実際の EditorView で確かめるテスト（`enabled = false` では非空選択でもバブルが出ず、`true` では出る）。2 つ目は、apps/app 側の既存の `CommentEditor.spec.tsx` で、`CodeMirrorEditorComment` に `enableSelectionBubble` が渡されることを確かめるテスト（同 spec は既に `CodeMirrorEditorComment` をモックして受け取った props を記録しているので、それに対する検証を 1 つ足す）。どちらの方法にしたかは実装時に tasks.md へ記録する。
 
 ### E2E/UI Tests（手動スモーク）
 1. エディタでテキストを前方向/後方向に選択し、バブルがカーソル側の端の上・中央に出る。エディタ上端付近の行では下側に出る。左右端付近でははみ出さない（2.1–2.5）。
