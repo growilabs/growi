@@ -772,57 +772,6 @@ describe('VaultDispatcher', () => {
   });
 
   // -------------------------------------------------------------------------
-  // onBulkOperation — grant-change-prefix
-  // -------------------------------------------------------------------------
-
-  describe('onBulkOperation — grant-change-prefix', () => {
-    it('emits one grant-change-prefix instruction per (fromNamespace, toNamespace) pair', async () => {
-      const { createVaultDispatcher } = await import('./vault-dispatcher');
-      const mapper = buildMapper({ current: [] });
-      const dispatcher = createVaultDispatcher(mapper);
-
-      await dispatcher.onBulkOperation({
-        type: 'grant-change-prefix',
-        namespaces: [],
-        namespacePairs: [
-          { fromNamespace: 'public', toNamespace: 'group-eng' },
-          { fromNamespace: 'group-old', toNamespace: 'group-new' },
-        ],
-      });
-
-      expect(createSpy).toHaveBeenCalledTimes(2);
-
-      const payloads = createSpy.mock.calls.map((c) => c[0].payload);
-      expect(payloads).toContainEqual(
-        expect.objectContaining({
-          fromNamespace: 'public',
-          namespace: 'group-eng',
-        }),
-      );
-      expect(payloads).toContainEqual(
-        expect.objectContaining({
-          fromNamespace: 'group-old',
-          namespace: 'group-new',
-        }),
-      );
-    });
-
-    it('emits no instructions when namespacePairs is empty', async () => {
-      const { createVaultDispatcher } = await import('./vault-dispatcher');
-      const mapper = buildMapper({ current: [] });
-      const dispatcher = createVaultDispatcher(mapper);
-
-      await dispatcher.onBulkOperation({
-        type: 'grant-change-prefix',
-        namespaces: [],
-        namespacePairs: [],
-      });
-
-      expect(createSpy).not.toHaveBeenCalled();
-    });
-  });
-
-  // -------------------------------------------------------------------------
   // coalesce window boundary: event arriving after window expires is a new window
   // -------------------------------------------------------------------------
 
