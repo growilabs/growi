@@ -38,8 +38,11 @@ export type BacklinksBackfillJobStatus =
   | 'complete'
   | 'failed';
 
-/** The job state the admin endpoints return; dates are ISO 8601 strings. */
-export interface BacklinksBackfillState {
+/**
+ * The job document as the admin sees it; dates are ISO 8601 strings. Start, Stop and Resume
+ * return this, read from their own write.
+ */
+export interface BacklinksBackfillJobState {
   readonly status: BacklinksBackfillJobStatus;
   readonly stopRequested: boolean;
   /** Pages of the current or last run walked so far, skipped ones included. */
@@ -56,6 +59,10 @@ export interface BacklinksBackfillState {
   readonly failedAttempts: number;
   /** When a failed run is retried on its own; null when no retry is due. */
   readonly retryAt: string | null;
+}
+
+/** The job state with its page counts, which only GET computes. */
+export interface BacklinksBackfillState extends BacklinksBackfillJobState {
   /** Pages the walk scans that the coverage does not include yet; computed on read. */
   readonly notIncludedCount: number;
   /** Pages the walk scans (neither trashed nor empty); computed on read. */

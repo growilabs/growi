@@ -1,9 +1,9 @@
-import type { pagelinkbackfilljobs } from '~/generated/prisma/client';
-
 import type {
+  BacklinksBackfillJobState,
   BacklinksBackfillJobStatus,
   BacklinksBackfillState,
 } from '../../interfaces/page-link-backfill';
+import type { BackfillJobRow } from '../models/parse-backfill-job-row';
 import { toBackfillCoverage } from './backfill-range';
 
 const JOB_STATUSES: ReadonlySet<string> = new Set<BacklinksBackfillJobStatus>([
@@ -18,35 +18,20 @@ const JOB_STATUSES: ReadonlySet<string> = new Set<BacklinksBackfillJobStatus>([
 const isJobStatus = (status: string): status is BacklinksBackfillJobStatus =>
   JOB_STATUSES.has(status);
 
-export type BackfillJobRow = Pick<
-  pagelinkbackfilljobs,
-  | 'status'
-  | 'stopRequested'
-  | 'processed'
-  | 'runTotal'
-  | 'skippedPages'
-  | 'coverage'
-  | 'coveredSince'
-  | 'completedAt'
-  | 'lastError'
-  | 'failedAttempts'
-  | 'retryAt'
->;
-
 export interface BackfillPageCounts {
   readonly notIncludedCount: number;
   readonly totalPageCount: number;
 }
 
 /**
- * The state the admin sees. The claim (`claimedBy`, which names a host and pid) is left out.
+ * The job document as the admin sees it. The claim (`claimedBy`, which names a host and pid) is
+ * left out.
  *
  * @throws when the stored status is not one the job writes
  */
-export const toBacklinksBackfillState = (
+export const toBacklinksBackfillJobState = (
   job: BackfillJobRow,
-  counts: BackfillPageCounts,
-): BacklinksBackfillState => {
+): BacklinksBackfillJobState => {
   if (!isJobStatus(job.status)) {
     throw new Error(`unknown backfill job status: ${job.status}`);
   }
@@ -66,6 +51,18 @@ export const toBacklinksBackfillState = (
     lastError: job.lastError,
     failedAttempts: job.failedAttempts,
     retryAt: job.retryAt?.toISOString() ?? null,
-    ...counts,
   };
 };
+
+/**
+ * The job state with its page counts, as GET returns it.
+ *
+ * @throws when the stored status is not one the job writes
+ */
+export const toBacklinksBackfillState = (
+  job: BackfillJobRow,
+  counts: BackfillPageCounts,
+): BacklinksBackfillState => ({
+  ...toBacklinksBackfillJobState(job),
+  ...counts,
+});

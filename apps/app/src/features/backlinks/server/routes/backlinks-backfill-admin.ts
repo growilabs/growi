@@ -19,6 +19,8 @@ import type { ApiV3Response } from '~/server/routes/apiv3/interfaces/apiv3-respo
 import loggerFactory from '~/utils/logger';
 import { prisma } from '~/utils/prisma';
 
+import type { BackfillJobRow } from '../models/parse-backfill-job-row';
+import { toBacklinksBackfillJobState } from '../services/backfill-admin-state';
 import { parseBackfillStartRequest } from '../services/backfill-scope-request';
 import { readBacklinksBackfillState } from '../services/read-backfill-admin-state';
 
@@ -43,7 +45,7 @@ const conflict = (res: ApiV3Response, message: string, code: string) =>
  * @swagger
  * components:
  *   schemas:
- *     BacklinksBackfillState:
+ *     BacklinksBackfillJobState:
  *       type: object
  *       properties:
  *         status:
@@ -82,11 +84,16 @@ const conflict = (res: ApiV3Response, message: string, code: string) =>
  *           nullable: true
  *           description: >
  *             When a failed run is retried on its own; null when no retry is due
- *         notIncludedCount:
- *           type: integer
- *           description: Pages the coverage does not include yet
- *         totalPageCount:
- *           type: integer
+ *     BacklinksBackfillState:
+ *       allOf:
+ *         - $ref: '#/components/schemas/BacklinksBackfillJobState'
+ *         - type: object
+ *           properties:
+ *             notIncludedCount:
+ *               type: integer
+ *               description: Pages the coverage does not include yet
+ *             totalPageCount:
+ *               type: integer
  */
 
 /**
@@ -174,14 +181,16 @@ const conflict = (res: ApiV3Response, message: string, code: string) =>
  *                        description: Pages edited at or after this time; not in the future
  *        responses:
  *          200:
- *            description: The job state after the request
+ *            description: >
+ *              The job state as the request wrote it, without the page counts (GET
+ *              computes those)
  *            content:
  *              application/json:
  *                schema:
  *                  type: object
  *                  properties:
  *                    state:
- *                      $ref: '#/components/schemas/BacklinksBackfillState'
+ *                      $ref: '#/components/schemas/BacklinksBackfillJobState'
  *          400:
  *            description: Invalid scope
  *          409:
@@ -213,14 +222,16 @@ const conflict = (res: ApiV3Response, message: string, code: string) =>
  *          waiting to retry.
  *        responses:
  *          200:
- *            description: The job state after the stop
+ *            description: >
+ *              The job state as the stop wrote it, without the page counts (GET
+ *              computes those)
  *            content:
  *              application/json:
  *                schema:
  *                  type: object
  *                  properties:
  *                    state:
- *                      $ref: '#/components/schemas/BacklinksBackfillState'
+ *                      $ref: '#/components/schemas/BacklinksBackfillJobState'
  *          409:
  *            description: >
  *              No run is requested, running or waiting to retry (code backfill_not_stoppable)
@@ -247,14 +258,16 @@ const conflict = (res: ApiV3Response, message: string, code: string) =>
  *          continues where it stopped. A failed run gets its retries again.
  *        responses:
  *          200:
- *            description: The job state after the request
+ *            description: >
+ *              The job state as the request wrote it, without the page counts (GET
+ *              computes those)
  *            content:
  *              application/json:
  *                schema:
  *                  type: object
  *                  properties:
  *                    state:
- *                      $ref: '#/components/schemas/BacklinksBackfillState'
+ *                      $ref: '#/components/schemas/BacklinksBackfillJobState'
  *          409:
  *            description: The run is neither stopped nor failed (code backfill_not_resumable)
  *          302:
@@ -285,8 +298,10 @@ export const createBacklinksBackfillAdminRouter = (crowi: Crowi): Router => {
     crowi.events.activity.emit('update', res.locals.activity._id, { action });
   };
 
-  const respondWithState = async (res: ApiV3Response) =>
-    res.apiv3({ state: await readBacklinksBackfillState() });
+  // From the document the write returned, without the page counts: design.md, "Counts shown to
+  // the admin".
+  const respondWithWrittenState = (res: ApiV3Response, job: BackfillJobRow) =>
+    res.apiv3({ state: toBacklinksBackfillJobState(job) });
 
   // Not awaited: the run continues after the response. It logs its own failures and never rejects.
   const claimNow = (): void => {
@@ -298,7 +313,7 @@ export const createBacklinksBackfillAdminRouter = (crowi: Crowi): Router => {
     adminOnly(SCOPE.READ.ADMIN.APP),
     async (_req: Request, res: ApiV3Response) => {
       try {
-        return await respondWithState(res);
+        return res.apiv3({ state: await readBacklinksBackfillState() });
       } catch (err) {
         return internalError(res, err, 'read');
       }
@@ -312,7 +327,8 @@ export const createBacklinksBackfillAdminRouter = (crowi: Crowi): Router => {
     }
     try {
       await jobs.ensureExists();
-      if (!(await jobs.requestStart(parsed.scope))) {
+      const requested = await jobs.requestStart(parsed.scope);
+      if (requested == null) {
         // Read after the refusal only to name its reason; the write's filter was the check.
         const job = await jobs.findFirst({});
         return job?.coverage === 'all'
@@ -332,7 +348,7 @@ export const createBacklinksBackfillAdminRouter = (crowi: Crowi): Router => {
         SupportedAction.ACTION_ADMIN_BACKLINKS_BACKFILL_START,
       );
       claimNow();
-      return await respondWithState(res);
+      return respondWithWrittenState(res, requested);
     } catch (err) {
       return internalError(res, err, 'start');
     }
@@ -341,7 +357,8 @@ export const createBacklinksBackfillAdminRouter = (crowi: Crowi): Router => {
   router.post('/stop', audited(), async (_req: Request, res: ApiV3Response) => {
     try {
       await jobs.ensureExists();
-      if (!(await jobs.requestStop())) {
+      const stopped = await jobs.requestStop();
+      if (stopped == null) {
         return conflict(
           res,
           'No backlinks backfill run is requested, running or waiting to retry',
@@ -349,7 +366,7 @@ export const createBacklinksBackfillAdminRouter = (crowi: Crowi): Router => {
         );
       }
       recordActivity(res, SupportedAction.ACTION_ADMIN_BACKLINKS_BACKFILL_STOP);
-      return await respondWithState(res);
+      return respondWithWrittenState(res, stopped);
     } catch (err) {
       return internalError(res, err, 'stop');
     }
@@ -361,7 +378,8 @@ export const createBacklinksBackfillAdminRouter = (crowi: Crowi): Router => {
     async (_req: Request, res: ApiV3Response) => {
       try {
         await jobs.ensureExists();
-        if (!(await jobs.requestResume())) {
+        const resumed = await jobs.requestResume();
+        if (resumed == null) {
           return conflict(
             res,
             'Only a stopped or failed backlinks backfill run can be resumed',
@@ -373,7 +391,7 @@ export const createBacklinksBackfillAdminRouter = (crowi: Crowi): Router => {
           SupportedAction.ACTION_ADMIN_BACKLINKS_BACKFILL_RESUME,
         );
         claimNow();
-        return await respondWithState(res);
+        return respondWithWrittenState(res, resumed);
       } catch (err) {
         return internalError(res, err, 'resume');
       }

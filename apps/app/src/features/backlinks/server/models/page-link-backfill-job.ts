@@ -1,6 +1,10 @@
 import type { Prisma, PrismaClient } from '~/generated/prisma/client';
 
 import type { BackfillScopeOf } from '../../interfaces/page-link-backfill';
+import {
+  type BackfillJobRow,
+  parseBackfillJobRow,
+} from './parse-backfill-job-row';
 import { throwOnWriteErrors } from './throw-on-write-errors';
 
 const COLLECTION = 'pagelinkbackfilljobs';
@@ -59,6 +63,11 @@ const assertValidRetryDelays = (retryDelaysMs: readonly number[]): void => {
     throw new Error('retryDelaysMs value is invalid');
   }
 };
+
+// `findAndModify` with `new: true` hands back the document it wrote, or null when its filter
+// matched nothing.
+const toWrittenRow = (value: unknown): BackfillJobRow | null =>
+  value == null ? null : parseBackfillJobRow(value);
 
 const toOid = (hex: string | null) => (hex != null ? { $oid: hex } : null);
 const toDate = (date: Date | null) =>
@@ -202,9 +211,9 @@ export const createPageLinkBackfillJobModel = (
      * `running` under a live lease, or `failed` with a retry due) and once coverage is `all`; a
      * dead owner's later fenced writes are refused too, since the job is no longer `running`.
      *
-     * @returns whether the request was written
+     * @returns the document as written, or null when the request was refused
      */
-    async requestStart(scope: BackfillScope): Promise<boolean> {
+    async requestStart(scope: BackfillScope): Promise<BackfillJobRow | null> {
       const result = await client.$runCommandRaw({
         findAndModify: COLLECTION,
         query: {
@@ -239,7 +248,7 @@ export const createPageLinkBackfillJobModel = (
         new: true,
       });
       throwOnWriteErrors(result, 'backfill job requestStart');
-      return result.value != null;
+      return toWrittenRow(result.value);
     },
 
     /**
@@ -252,9 +261,9 @@ export const createPageLinkBackfillJobModel = (
      * - `failed` with a retry due: `stopped`, with the retry cancelled. Nobody holds the claim
      *   while a retry waits, so nothing else has to see the Stop.
      *
-     * @returns whether the Stop applied; false in any other state
+     * @returns the document as written, or null when the Stop did not apply (any other state)
      */
-    async requestStop(): Promise<boolean> {
+    async requestStop(): Promise<BackfillJobRow | null> {
       const isRequested = { $eq: ['$status', 'requested'] };
       const isNewRunRequest = {
         $and: [isRequested, { $eq: ['$requestType', 'start'] }],
@@ -303,7 +312,7 @@ export const createPageLinkBackfillJobModel = (
         new: true,
       });
       throwOnWriteErrors(result, 'backfill job requestStop');
-      return result.value != null;
+      return toWrittenRow(result.value);
     },
 
     /**
@@ -312,9 +321,9 @@ export const createPageLinkBackfillJobModel = (
      * run gets its retries again, and its old error is cleared; one with a retry due is retried
      * now instead of at `retryAt`.
      *
-     * @returns whether the job was `stopped` or `failed` and is now requested
+     * @returns the document as written, or null when the job was neither `stopped` nor `failed`
      */
-    async requestResume(): Promise<boolean> {
+    async requestResume(): Promise<BackfillJobRow | null> {
       const result = await client.$runCommandRaw({
         findAndModify: COLLECTION,
         query: { _id: JOB_ID, status: { $in: ['stopped', 'failed'] } },
@@ -331,7 +340,7 @@ export const createPageLinkBackfillJobModel = (
         new: true,
       });
       throwOnWriteErrors(result, 'backfill job requestResume');
-      return result.value != null;
+      return toWrittenRow(result.value);
     },
 
     /**
