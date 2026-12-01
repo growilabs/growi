@@ -617,8 +617,8 @@ Independent of B4/B5.
 - [x] B3.6 Add the admin start, state, stop and resume endpoints
   - Add apiv3 admin routes behind `loginRequired` and `adminRequired`: GET the job state (status,
     processed and `runTotal` while a run is active, `coverage`, `coveredSince`, `completedAt`,
-    `lastError`, and, computed on read, the number of pages not yet included and the total page count
-    (the `updatedAt`-index count with the walk's page filter)); POST start with a
+    `lastError`, and, computed on read for a partial coverage only, the number of pages not yet
+    included (the `updatedAt`-index count with the walk's page filter)); POST start with a
     scope (`all`, `maxPages` N, or `since` date), which writes `requestedScope`, `requestedAt` and
     status `requested` and clears the previous run's `runCutoff`, `runTotal`, `progressMarker`,
     `processed` and `skippedPages` in the same write (the loop treats a claimed job with

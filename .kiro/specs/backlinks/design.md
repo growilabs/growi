@@ -389,7 +389,7 @@ other upsert.
 | 4.7 | Partial coverage shown; wider re-run possible | `coverage` / `coveredSince` on the job; a run walks only the uncovered gap | Backfill flow |
 | 4.8 | Full coverage stated; no start offered | `coverage: all` -> status line only; start endpoint rejects | Backfill flow |
 | 4.9 | Admin can stop a run and continue it | `stopRequested` checked at each checkpoint; `stopped` status keeps the marker; resume re-requests the stored run | Backfill flow |
-| 4.10 | Processed / total while running; pages not included after a partial run | `runTotal` stored at the first claim; uncovered and total counts computed when the state is read | Backfill flow |
+| 4.10 | Processed / total while running; pages not included after a partial run | `runTotal` stored at the first claim; the uncovered count computed when the state is read, for a partial coverage only | Backfill flow |
 | 5.1 | Links survive rename/move | resolveToPageIds redirect-following + `_id`-stable cache | Reconcile notes |
 | 5.2 | Descendants re-associated | same (each descendant keeps `_id`) | Reconcile notes |
 | 5.3 | Unresolvable move → broken | absent from the resolveToPageIds map → `toPage: null` → broken state | Read flow |
@@ -1130,19 +1130,22 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
   `complete`, and 100 only then; the count reads `min(processed, runTotal)` of `runTotal`; and
   `skippedPages` is shown as its own count ("N pages skipped; indexed on their next save"), never
   folded into the percent, so a finished run never reads as unfinished. After a partial run: the number of
-  pages not included, which is the count of pages with `updatedAt < coveredSince`, and the total
-  page count, so the line can say "about N older pages are not included". These two are **computed
-  when the state is read, not stored**, because pages are created and edited all the time and a
-  stored figure would go stale; the count uses the `updatedAt` index and the same range filter as the
-  walk. Only GET returns them. Start, Stop and Resume answer with the job document their own write
-  returned, without the counts: a count that failed or timed out after the write would turn a
-  request that already took effect (and was audited, and claimed) into a 500, and the admin's retry
-  would then be refused with 409. They are approximate and worded that way ("about"): pages edited after a run move out of the
+  pages not included, which is the count of pages with `updatedAt < coveredSince`, so the line can
+  say "about N older pages are not included". It is **computed when the state is read, not
+  stored**, because pages are created and edited all the time and a stored figure would go stale.
+  It is counted only while coverage is `partial` (null otherwise), the one state that shows it, so
+  the query always has the `updatedAt < coveredSince` bound the `updatedAt` index can narrow; the
+  trashed and empty filters cannot (they are `$ne`). No wiki-wide total is counted: no state shows
+  one, and with no `updatedAt` bound it would scan every page on every read. Only GET returns the
+  count. Start, Stop and Resume answer with the job document their own write returned, without
+  it: a count that failed or timed out after the write would turn a request that already took
+  effect (and was audited, and claimed) into a 500, and the admin's retry would then be refused
+  with 409. It is approximate and worded that way ("about"): pages edited after a run move out of the
   uncovered range, and a percent after a partial run can drift. **Which pages count:** the walk
   scans pages that are neither trashed (`status` not `deleted`) nor empty (`isEmpty` not true),
   matched null-safely for legacy documents. A trashed source is not indexed by the live drain
   either, and an empty page has no body. The filter is `BACKFILL_PAGE_CONDITION` in
-  `backfill/range.ts`, used by the walk, `runTotal`, the `maxPages` cutoff and these counts, so a
+  `backfill/range.ts`, used by the walk, `runTotal`, the `maxPages` cutoff and this count, so a
   page the backfill skips can never sit in "not included" forever.
 - **Admin settings (what the admin sees).** One state at a time, read from the job document:
 
