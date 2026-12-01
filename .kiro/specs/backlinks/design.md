@@ -1177,8 +1177,9 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
     `stopped` directly, since no loop will see the flag.
   - A `failed` job with a retry due holds no claim, so Stop sets `stopped` directly and clears
     `retryAt` and `failedAttempts`; the marker stays, so Resume continues from it.
-  - Only a claim from `requested` clears a stale `stopRequested`, so a Stop clicked as a run finishes
-    cannot stop the next one at once. A take-over of a `running` job keeps the flag, so a live Stop
+  - A stale `stopRequested` never reaches the next run: the `stopped` and `complete` endings clear
+    it, and so do the start and resume requests and a claim from `requested`, so a Stop clicked as
+    a run finishes cannot stop the next one at once. A take-over of a `running` job keeps the flag, so a live Stop
     still takes effect at the next owner's checkpoint. A run that fails while a Stop is pending is
     not retried (the `failed` ending leaves `retryAt` null), so the Stop holds; that ending keeps the
     flag, and only the `stopped` and `complete` endings, which settle the run, clear it.
