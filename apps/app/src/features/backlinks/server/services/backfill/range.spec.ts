@@ -5,7 +5,7 @@ import {
   coverageAfterRun,
   runRangeFor,
   toBackfillCoverage,
-} from './backfill-range';
+} from './range';
 
 const JAN = new Date('2026-01-01T00:00:00Z');
 const MAR = new Date('2026-03-01T00:00:00Z');

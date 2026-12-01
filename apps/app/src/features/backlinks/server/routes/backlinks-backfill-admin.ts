@@ -17,10 +17,16 @@ import adminRequiredFactory from '~/server/middlewares/admin-required';
 import loginRequiredFactory from '~/server/middlewares/login-required';
 import type { ApiV3Response } from '~/server/routes/apiv3/interfaces/apiv3-response';
 import loggerFactory from '~/utils/logger';
-import { prisma } from '~/utils/prisma';
 
-import { parseBackfillStartRequest } from '../services/backfill-scope-request';
-import { readBacklinksBackfillState } from '../services/read-backfill-admin-state';
+import type { BackfillJobRow } from '../models/parse-backfill-job-row';
+import {
+  parseBackfillStartRequest,
+  readBacklinksBackfillState,
+  resumeBackfill,
+  startBackfill,
+  stopBackfill,
+  toBacklinksBackfillJobState,
+} from '../services/backfill';
 
 const logger = loggerFactory('growi:features:backlinks:routes:backfill-admin');
 
@@ -43,7 +49,7 @@ const conflict = (res: ApiV3Response, message: string, code: string) =>
  * @swagger
  * components:
  *   schemas:
- *     BacklinksBackfillState:
+ *     BacklinksBackfillJobState:
  *       type: object
  *       properties:
  *         status:
@@ -82,11 +88,17 @@ const conflict = (res: ApiV3Response, message: string, code: string) =>
  *           nullable: true
  *           description: >
  *             When a failed run is retried on its own; null when no retry is due
- *         notIncludedCount:
- *           type: integer
- *           description: Pages the coverage does not include yet
- *         totalPageCount:
- *           type: integer
+ *     BacklinksBackfillState:
+ *       allOf:
+ *         - $ref: '#/components/schemas/BacklinksBackfillJobState'
+ *         - type: object
+ *           properties:
+ *             notIncludedCount:
+ *               type: integer
+ *               nullable: true
+ *               description: >
+ *                 Pages a partial coverage does not include yet; null unless coverage is
+ *                 partial
  */
 
 /**
@@ -101,9 +113,9 @@ const conflict = (res: ApiV3Response, message: string, code: string) =>
  *          - accessTokenHeaderAuth: []
  *        summary: Get the state of the backlinks backfill
  *        description: >
- *          Admin only. Requires the `read:admin:app` scope. `notIncludedCount` and
- *          `totalPageCount` are counted on every read over the pages the backfill scans
- *          (neither trashed nor empty), so they are approximate.
+ *          Admin only. Requires the `read:admin:app` scope. Where coverage is partial,
+ *          `notIncludedCount` is counted on every read over the pages the backfill scans
+ *          (neither trashed nor empty), so it is approximate.
  *        responses:
  *          200:
  *            description: The job state
@@ -174,14 +186,16 @@ const conflict = (res: ApiV3Response, message: string, code: string) =>
  *                        description: Pages edited at or after this time; not in the future
  *        responses:
  *          200:
- *            description: The job state after the request
+ *            description: >
+ *              The job state as the request wrote it, without the page counts (GET
+ *              computes those)
  *            content:
  *              application/json:
  *                schema:
  *                  type: object
  *                  properties:
  *                    state:
- *                      $ref: '#/components/schemas/BacklinksBackfillState'
+ *                      $ref: '#/components/schemas/BacklinksBackfillJobState'
  *          400:
  *            description: Invalid scope
  *          409:
@@ -213,14 +227,16 @@ const conflict = (res: ApiV3Response, message: string, code: string) =>
  *          waiting to retry.
  *        responses:
  *          200:
- *            description: The job state after the stop
+ *            description: >
+ *              The job state as the stop wrote it, without the page counts (GET
+ *              computes those)
  *            content:
  *              application/json:
  *                schema:
  *                  type: object
  *                  properties:
  *                    state:
- *                      $ref: '#/components/schemas/BacklinksBackfillState'
+ *                      $ref: '#/components/schemas/BacklinksBackfillJobState'
  *          409:
  *            description: >
  *              No run is requested, running or waiting to retry (code backfill_not_stoppable)
@@ -247,14 +263,16 @@ const conflict = (res: ApiV3Response, message: string, code: string) =>
  *          continues where it stopped. A failed run gets its retries again.
  *        responses:
  *          200:
- *            description: The job state after the request
+ *            description: >
+ *              The job state as the request wrote it, without the page counts (GET
+ *              computes those)
  *            content:
  *              application/json:
  *                schema:
  *                  type: object
  *                  properties:
  *                    state:
- *                      $ref: '#/components/schemas/BacklinksBackfillState'
+ *                      $ref: '#/components/schemas/BacklinksBackfillJobState'
  *          409:
  *            description: The run is neither stopped nor failed (code backfill_not_resumable)
  *          302:
@@ -264,7 +282,6 @@ const conflict = (res: ApiV3Response, message: string, code: string) =>
  */
 export const createBacklinksBackfillAdminRouter = (crowi: Crowi): Router => {
   const router = express.Router();
-  const jobs = prisma.pagelinkbackfilljobs;
   const adminOnly = (scope: Scope): RequestHandler[] => [
     accessTokenParser([scope], { acceptLegacy: true }),
     loginRequiredFactory(crowi),
@@ -285,8 +302,10 @@ export const createBacklinksBackfillAdminRouter = (crowi: Crowi): Router => {
     crowi.events.activity.emit('update', res.locals.activity._id, { action });
   };
 
-  const respondWithState = async (res: ApiV3Response) =>
-    res.apiv3({ state: await readBacklinksBackfillState() });
+  // From the document the write returned, without the page counts: design.md, "Counts shown to
+  // the admin".
+  const respondWithWrittenState = (res: ApiV3Response, job: BackfillJobRow) =>
+    res.apiv3({ state: toBacklinksBackfillJobState(job) });
 
   // Not awaited: the run continues after the response. It logs its own failures and never rejects.
   const claimNow = (): void => {
@@ -298,7 +317,7 @@ export const createBacklinksBackfillAdminRouter = (crowi: Crowi): Router => {
     adminOnly(SCOPE.READ.ADMIN.APP),
     async (_req: Request, res: ApiV3Response) => {
       try {
-        return await respondWithState(res);
+        return res.apiv3({ state: await readBacklinksBackfillState() });
       } catch (err) {
         return internalError(res, err, 'read');
       }
@@ -311,28 +330,27 @@ export const createBacklinksBackfillAdminRouter = (crowi: Crowi): Router => {
       return res.apiv3Err(new ErrorV3(parsed.reason, 'invalid_scope'), 400);
     }
     try {
-      await jobs.ensureExists();
-      if (!(await jobs.requestStart(parsed.scope))) {
-        // Read after the refusal only to name its reason; the write's filter was the check.
-        const job = await jobs.findFirst({});
-        return job?.coverage === 'all'
-          ? conflict(
-              res,
-              'Backlinks are already indexed for all pages',
-              'backfill_already_complete',
-            )
-          : conflict(
-              res,
-              'A backlinks backfill run is already requested, running or waiting to retry',
-              'backfill_run_active',
-            );
+      const result = await startBackfill(parsed.scope, claimNow);
+      switch (result.kind) {
+        case 'already_complete':
+          return conflict(
+            res,
+            'Backlinks are already indexed for all pages',
+            'backfill_already_complete',
+          );
+        case 'run_active':
+          return conflict(
+            res,
+            'A backlinks backfill run is already requested, running or waiting to retry',
+            'backfill_run_active',
+          );
+        case 'requested':
+          recordActivity(
+            res,
+            SupportedAction.ACTION_ADMIN_BACKLINKS_BACKFILL_START,
+          );
+          return respondWithWrittenState(res, result.job);
       }
-      recordActivity(
-        res,
-        SupportedAction.ACTION_ADMIN_BACKLINKS_BACKFILL_START,
-      );
-      claimNow();
-      return await respondWithState(res);
     } catch (err) {
       return internalError(res, err, 'start');
     }
@@ -340,16 +358,21 @@ export const createBacklinksBackfillAdminRouter = (crowi: Crowi): Router => {
 
   router.post('/stop', audited(), async (_req: Request, res: ApiV3Response) => {
     try {
-      await jobs.ensureExists();
-      if (!(await jobs.requestStop())) {
-        return conflict(
-          res,
-          'No backlinks backfill run is requested, running or waiting to retry',
-          'backfill_not_stoppable',
-        );
+      const result = await stopBackfill();
+      switch (result.kind) {
+        case 'not_stoppable':
+          return conflict(
+            res,
+            'No backlinks backfill run is requested, running or waiting to retry',
+            'backfill_not_stoppable',
+          );
+        case 'stopped':
+          recordActivity(
+            res,
+            SupportedAction.ACTION_ADMIN_BACKLINKS_BACKFILL_STOP,
+          );
+          return respondWithWrittenState(res, result.job);
       }
-      recordActivity(res, SupportedAction.ACTION_ADMIN_BACKLINKS_BACKFILL_STOP);
-      return await respondWithState(res);
     } catch (err) {
       return internalError(res, err, 'stop');
     }
@@ -360,20 +383,21 @@ export const createBacklinksBackfillAdminRouter = (crowi: Crowi): Router => {
     audited(),
     async (_req: Request, res: ApiV3Response) => {
       try {
-        await jobs.ensureExists();
-        if (!(await jobs.requestResume())) {
-          return conflict(
-            res,
-            'Only a stopped or failed backlinks backfill run can be resumed',
-            'backfill_not_resumable',
-          );
+        const result = await resumeBackfill(claimNow);
+        switch (result.kind) {
+          case 'not_resumable':
+            return conflict(
+              res,
+              'Only a stopped or failed backlinks backfill run can be resumed',
+              'backfill_not_resumable',
+            );
+          case 'requested':
+            recordActivity(
+              res,
+              SupportedAction.ACTION_ADMIN_BACKLINKS_BACKFILL_RESUME,
+            );
+            return respondWithWrittenState(res, result.job);
         }
-        recordActivity(
-          res,
-          SupportedAction.ACTION_ADMIN_BACKLINKS_BACKFILL_RESUME,
-        );
-        claimNow();
-        return await respondWithState(res);
       } catch (err) {
         return internalError(res, err, 'resume');
       }

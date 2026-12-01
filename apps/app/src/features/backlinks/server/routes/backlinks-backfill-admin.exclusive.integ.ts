@@ -19,7 +19,7 @@ import { prisma } from '~/utils/prisma';
 
 import { ensurePageLinkIndexes } from '../models/page-link-indexes';
 import { throwOnWriteErrors } from '../models/throw-on-write-errors';
-import { PageLinkBackfillCron } from '../services/page-link-backfill-cron';
+import { PageLinkBackfillCron } from '../services/backfill';
 import { PageLinkService } from '../services/page-link-service';
 import { createBacklinksBackfillAdminRouter } from './backlinks-backfill-admin';
 
@@ -28,10 +28,8 @@ import { createBacklinksBackfillAdminRouter } from './backlinks-backfill-admin';
 const { NEVER_DURING_TEST } = vi.hoisted(() => ({
   NEVER_DURING_TEST: '0 0 1 1 *',
 }));
-vi.mock('../services/page-link-backfill-cron', async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import('../services/page-link-backfill-cron')
-  >()),
+vi.mock('../services/backfill/cron', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/backfill/cron')>()),
   BACKFILL_POLL_CRON_SCHEDULE: NEVER_DURING_TEST,
 }));
 
@@ -136,9 +134,6 @@ const claimRunning = async (owner = 'owner-a'): Promise<void> => {
   await patchJob({ stopRequested: false });
 };
 
-const expireLease = () =>
-  patchJob({ leaseExpiresAt: date('2000-01-01T00:00:00.000Z') });
-
 /** The previous run failed, and the poll will retry it on its own. */
 const FAILED_WITH_RETRY_DUE = {
   ...PREVIOUS_RUN,
@@ -146,15 +141,6 @@ const FAILED_WITH_RETRY_DUE = {
   lastError: 'db down',
   failedAttempts: 2,
   retryAt: date('2999-01-01T00:00:00.000Z'),
-};
-
-/** The previous run failed and will not be retried: its retries are used up. */
-const FAILED_NOT_RETRIED = {
-  ...PREVIOUS_RUN,
-  status: 'failed',
-  lastError: 'db down',
-  failedAttempts: 4,
-  retryAt: null,
 };
 
 interface SeedPage {
@@ -312,8 +298,7 @@ describe('backlinks backfill admin routes', () => {
         lastError: null,
         failedAttempts: 0,
         retryAt: null,
-        notIncludedCount: 1,
-        totalPageCount: 1,
+        notIncludedCount: null,
       });
     });
 
@@ -370,12 +355,11 @@ describe('backlinks backfill admin routes', () => {
         coverage: 'partial',
         coveredSince: since.toISOString(),
         notIncludedCount: 3,
-        totalPageCount: 5,
       });
       expect(res.body.state.completedAt).toEqual(expect.any(String));
     });
 
-    it('reports no page left out once coverage is all', async () => {
+    it('reports no not-included count once coverage is all', async () => {
       await seedPage({ path: '/a', updatedAt: new Date('2026-01-01') });
       await patchJob({ status: 'complete', coverage: 'all' });
 
@@ -383,8 +367,7 @@ describe('backlinks backfill admin routes', () => {
 
       expect(res.body.state).toMatchObject({
         coverage: 'all',
-        notIncludedCount: 0,
-        totalPageCount: 1,
+        notIncludedCount: null,
       });
     });
 
@@ -414,126 +397,36 @@ describe('backlinks backfill admin routes', () => {
     });
   });
 
+  // The transitions themselves are tested on the model (page-link-backfill-job.integ.ts); these
+  // cover how each outcome maps to HTTP.
   describe('POST /start', () => {
-    it.each([
-      ['all', { kind: 'all' }, { kind: 'all', maxPages: null, since: null }],
-      [
-        'maxPages',
-        { kind: 'maxPages', maxPages: 25 },
-        { kind: 'maxPages', maxPages: 25, since: null },
-      ],
-      [
-        'since',
-        { kind: 'since', since: '2026-01-15T00:00:00.000Z' },
-        {
-          kind: 'since',
-          maxPages: null,
-          since: new Date('2026-01-15T00:00:00.000Z'),
-        },
-      ],
-    ])('writes a %s request, clears the previous run and returns the state', async (_kind, body, storedScope) => {
+    it('answers 200 with the written state, dates as ISO strings', async () => {
       await patchJob({
         ...PREVIOUS_RUN,
         status: 'stopped',
         coverage: 'partial',
         coveredSince: date('2026-03-01T00:00:00.000Z'),
-        lastError: 'an old failure',
       });
-      const startedAt = new Date();
 
-      const res = await post('start', body);
+      const res = await post('start', { kind: 'maxPages', maxPages: 25 });
 
       expect(res.status).toBe(200);
       expect(res.body.state).toMatchObject({
         status: 'requested',
         processed: 0,
         runTotal: null,
-        skippedPages: 0,
         coverage: 'partial',
         coveredSince: '2026-03-01T00:00:00.000Z',
-        lastError: null,
       });
-      const job = await readJob();
-      expect(job).toMatchObject({
-        status: 'requested',
-        requestedScope: storedScope,
-        stopRequested: false,
-        runCutoff: null,
-        runTotal: null,
-        progressMarker: null,
-        processed: 0,
-        skippedPages: 0,
-        claimedBy: null,
-        leaseExpiresAt: null,
-      });
-      expect(job?.requestedAt?.getTime()).toBeGreaterThanOrEqual(
-        startedAt.getTime() - 1000,
-      );
-    });
-
-    it.each([
-      ['idle', { ...PREVIOUS_RUN, status: 'idle' }],
-      ['complete', { ...PREVIOUS_RUN, status: 'complete' }],
-      ['stopped', { ...PREVIOUS_RUN, status: 'stopped' }],
-      ['failed and not retried', FAILED_NOT_RETRIED],
-    ])('accepts a start from %s as a new run', async (_case, previous) => {
-      await patchJob(previous);
-
-      const res = await post('start', { kind: 'all' });
-
-      expect(res.status).toBe(200);
-      // The fields that make the loop's next claim a new run rather than a resume.
       expect(await readJob()).toMatchObject({
-        status: 'requested',
-        runCutoff: null,
-        runTotal: null,
-        progressMarker: null,
-        processed: 0,
-        skippedPages: 0,
-        failedAttempts: 0,
-        retryAt: null,
-      });
-    });
-
-    it('takes over a run whose owner lease has expired, and refuses that owner later writes', async () => {
-      await claimRunning('owner-dead');
-      await expireLease();
-
-      const res = await post('start', { kind: 'maxPages', maxPages: 5 });
-
-      expect(res.status).toBe(200);
-      expect(await readJob()).toMatchObject({
-        status: 'requested',
-        claimedBy: null,
-        runTotal: null,
-      });
-      await expect(
-        jobs().checkpoint(
-          'owner-dead',
-          { progressMarker: null, processed: 99, skippedPages: 0 },
-          LEASE,
-        ),
-      ).resolves.toBeNull();
-      expect(await readJob()).toMatchObject({
-        status: 'requested',
-        processed: 0,
+        requestedScope: { kind: 'maxPages', maxPages: 25 },
       });
     });
 
     it.each([
       [
-        'a run is requested',
+        'a run is active',
         () => patchJob({ ...PREVIOUS_RUN, status: 'requested' }),
-        'backfill_run_active',
-      ],
-      [
-        'a run is running under a live lease',
-        () => claimRunning(),
-        'backfill_run_active',
-      ],
-      [
-        'a failed run is waiting to retry',
-        () => patchJob(FAILED_WITH_RETRY_DUE),
         'backfill_run_active',
       ],
       [
@@ -541,24 +434,17 @@ describe('backlinks backfill admin routes', () => {
         () => patchJob({ status: 'complete', coverage: 'all' }),
         'backfill_already_complete',
       ],
-    ])('is refused with 409 when %s, changing nothing', async (_case, arrange, code) => {
+    ])('is refused with 409 when %s, naming the reason', async (_case, arrange, code) => {
       await arrange();
-      const before = await readStoredJob();
 
       const res = await post('start', { kind: 'all' });
 
       expect(res.status).toBe(409);
       expect(res.body.errors[0].code).toBe(code);
-      expect(await readStoredJob()).toEqual(before);
     });
 
     it.each([
-      ['an unknown kind', { kind: 'newest' }],
-      ['a page count given as a string', { kind: 'maxPages', maxPages: '5' }],
-      ['a zero page count', { kind: 'maxPages', maxPages: 0 }],
-      ['a negative page count', { kind: 'maxPages', maxPages: -1 }],
-      ['a fractional page count', { kind: 'maxPages', maxPages: 2.5 }],
-      ['an unparseable date', { kind: 'since', since: 'yesterday-ish' }],
+      ['an invalid body', { kind: 'maxPages', maxPages: '5' }],
       [
         'a date in the future',
         {
@@ -573,22 +459,8 @@ describe('backlinks backfill admin routes', () => {
       const res = await post('start', body);
 
       expect(res.status).toBe(400);
+      expect(res.body.errors[0].code).toBe('invalid_scope');
       expect(await readStoredJob()).toEqual(before);
-    });
-
-    it('leaves exactly one request when two starts arrive at once', async () => {
-      const bodies = [{ kind: 'maxPages', maxPages: 10 }, { kind: 'all' }];
-
-      const responses = await Promise.all(
-        bodies.map((body) => post('start', body)),
-      );
-
-      expect(responses.map((res) => res.status).sort()).toEqual([200, 409]);
-      const winner = bodies[responses.findIndex((res) => res.status === 200)];
-      expect(await readJob()).toMatchObject({
-        status: 'requested',
-        requestedScope: { kind: winner.kind },
-      });
     });
 
     it('makes a start after a stopped run walk its own range instead of resuming the old one', async () => {
@@ -626,215 +498,84 @@ describe('backlinks backfill admin routes', () => {
   });
 
   describe('POST /stop', () => {
-    it('cancels a new run request not yet claimed, returning the job to rest with coverage unchanged', async () => {
-      await patchJob({
-        status: 'complete',
-        coverage: 'partial',
-        coveredSince: date('2026-03-01T00:00:00.000Z'),
-      });
-      await post('start', { kind: 'all' });
-
-      const res = await post('stop');
-
-      expect(res.status).toBe(200);
-      expect(res.body.state).toMatchObject({
-        status: 'idle',
-        coverage: 'partial',
-        coveredSince: '2026-03-01T00:00:00.000Z',
-      });
-      expect(await readJob()).toMatchObject({
-        status: 'idle',
-        requestedScope: null,
-        requestedAt: null,
-        stopRequested: false,
-      });
-    });
-
-    it('cancels a resume not yet claimed back to stopped, so the run can still be resumed', async () => {
+    it('is refused with 409 when nothing is outstanding', async () => {
       await patchJob({ ...PREVIOUS_RUN, status: 'stopped' });
-      await post('resume');
-
-      const res = await post('stop');
-
-      expect(res.status).toBe(200);
-      expect(await readJob()).toMatchObject({
-        status: 'stopped',
-        requestedScope: { kind: 'since' },
-        runTotal: 50,
-        processed: 20,
-        progressMarker: '0000000000000000000000aa',
-      });
-      expect((await post('resume')).status).toBe(200);
-    });
-
-    it('cancels a resume of a failed run not yet claimed to stopped, keeping its progress', async () => {
-      await patchJob(FAILED_NOT_RETRIED);
-      await post('resume');
-
-      const res = await post('stop');
-
-      expect(res.status).toBe(200);
-      expect(await readJob()).toMatchObject({
-        status: 'stopped',
-        runTotal: 50,
-        processed: 20,
-        progressMarker: '0000000000000000000000aa',
-      });
-    });
-
-    it('flags a run under a live lease, leaving its claim for the loop to settle', async () => {
-      await claimRunning('owner-live');
-
-      const res = await post('stop');
-
-      expect(res.status).toBe(200);
-      expect(res.body.state).toMatchObject({
-        status: 'running',
-        stopRequested: true,
-      });
-      expect(await readJob()).toMatchObject({
-        status: 'running',
-        stopRequested: true,
-        claimedBy: 'owner-live',
-      });
-      await expect(
-        jobs().checkpoint(
-          'owner-live',
-          { progressMarker: null, processed: 21, skippedPages: 3 },
-          LEASE,
-        ),
-      ).resolves.toEqual({ stopRequested: true });
-    });
-
-    it('ends a run whose lease has expired directly, releasing the claim and fencing out its owner', async () => {
-      await claimRunning('owner-dead');
-      await expireLease();
-
-      const res = await post('stop');
-
-      expect(res.status).toBe(200);
-      expect(res.body.state).toMatchObject({
-        status: 'stopped',
-        stopRequested: false,
-        processed: 20,
-        runTotal: 50,
-      });
-      expect(await readJob()).toMatchObject({
-        status: 'stopped',
-        claimedBy: null,
-        leaseExpiresAt: null,
-        progressMarker: '0000000000000000000000aa',
-      });
-      await expect(
-        jobs().checkpoint(
-          'owner-dead',
-          { progressMarker: null, processed: 99, skippedPages: 0 },
-          LEASE,
-        ),
-      ).resolves.toBeNull();
-      expect(await readJob()).toMatchObject({ processed: 20 });
-    });
-
-    it('ends a failed run waiting to retry as stopped, cancelling the retry and keeping its progress', async () => {
-      await patchJob(FAILED_WITH_RETRY_DUE);
-
-      const res = await post('stop');
-
-      expect(res.status).toBe(200);
-      expect(res.body.state).toMatchObject({
-        status: 'stopped',
-        failedAttempts: 0,
-        retryAt: null,
-        processed: 20,
-      });
-      expect(await readJob()).toMatchObject({
-        status: 'stopped',
-        stopRequested: false,
-        claimedBy: null,
-        progressMarker: '0000000000000000000000aa',
-        runTotal: 50,
-      });
-      expect(await jobs().tryClaim('poll', LEASE)).toBe(false);
-    });
-
-    it.each([
-      ['idle', { ...PREVIOUS_RUN, status: 'idle' }],
-      ['complete', { ...PREVIOUS_RUN, status: 'complete' }],
-      ['stopped', { ...PREVIOUS_RUN, status: 'stopped' }],
-      ['failed and not retried', FAILED_NOT_RETRIED],
-    ])('is refused with 409 in %s, changing nothing', async (_case, previous) => {
-      await patchJob(previous);
-      const before = await readStoredJob();
 
       const res = await post('stop');
 
       expect(res.status).toBe(409);
       expect(res.body.errors[0].code).toBe('backfill_not_stoppable');
-      expect(await readStoredJob()).toEqual(before);
     });
   });
 
   describe('POST /resume', () => {
-    it('requests a stopped run again, keeping its scope, range, marker and counts', async () => {
-      await patchJob({ ...PREVIOUS_RUN, status: 'stopped' });
-
-      const res = await post('resume');
-
-      expect(res.status).toBe(200);
-      expect(res.body.state).toMatchObject({
-        status: 'requested',
-        processed: 20,
-        runTotal: 50,
-        skippedPages: 3,
-      });
-      expect(await readJob()).toMatchObject({
-        status: 'requested',
-        requestedScope: {
-          kind: 'since',
-          since: new Date('2026-02-01T00:00:00.000Z'),
-        },
-        runCutoff: new Date('2026-02-01T00:00:00.000Z'),
-        runTotal: 50,
-        progressMarker: '0000000000000000000000aa',
-        processed: 20,
-        skippedPages: 3,
-      });
-    });
-
-    it.each([
-      ['not retried', FAILED_NOT_RETRIED],
-      ['waiting to retry', FAILED_WITH_RETRY_DUE],
-    ])('requests a failed run (%s) again from its marker, with its retries restored', async (_case, previous) => {
-      await patchJob(previous);
-
-      const res = await post('resume');
-
-      expect(res.status).toBe(200);
-      expect(await readJob()).toMatchObject({
-        status: 'requested',
-        failedAttempts: 0,
-        retryAt: null,
-        lastError: null,
-        runTotal: 50,
-        progressMarker: '0000000000000000000000aa',
-        processed: 20,
-      });
-    });
-
-    it.each([
-      ['idle', () => patchJob({ status: 'idle' })],
-      ['requested', () => patchJob({ ...PREVIOUS_RUN, status: 'requested' })],
-      ['running', () => claimRunning()],
-      ['complete', () => patchJob({ status: 'complete' })],
-    ])('is refused with 409 in %s, changing nothing', async (_status, arrange) => {
-      await arrange();
-      const before = await readStoredJob();
+    it('is refused with 409 when the run is neither stopped nor failed', async () => {
+      await patchJob({ status: 'idle' });
 
       const res = await post('resume');
 
       expect(res.status).toBe(409);
       expect(res.body.errors[0].code).toBe('backfill_not_resumable');
-      expect(await readStoredJob()).toEqual(before);
+    });
+  });
+
+  describe('the state Start, Stop and Resume answer with', () => {
+    it.each([
+      [
+        'start',
+        async () => {},
+        () => post('start', { kind: 'all' }),
+        'requested',
+      ],
+      ['stop', () => claimRunning('owner-live'), () => post('stop'), 'running'],
+      [
+        'resume',
+        () => patchJob({ ...PREVIOUS_RUN, status: 'stopped' }),
+        () => post('resume'),
+        'requested',
+      ],
+    ])('%s answers 200 from its own write, without page counts, even when counting pages fails', async (_action, arrange, send, status) => {
+      await arrange();
+      const countSpy = vi
+        .spyOn(Page, 'countDocuments')
+        .mockImplementation(() => {
+          throw new Error('count timed out');
+        });
+      onTestFinished(() => countSpy.mockRestore());
+
+      const res = await send();
+
+      expect(res.status).toBe(200);
+      expect(res.body.state).toMatchObject({ status });
+      expect(res.body.state).not.toHaveProperty('notIncludedCount');
+      expect(await readJob()).toMatchObject({ status });
+    });
+  });
+
+  describe('when handling a command fails', () => {
+    // A field none of the three writes touches, so each write applies and reading it back fails.
+    const CORRUPT = { completedAt: 'not a date' };
+
+    it.each([
+      [
+        'start',
+        { status: 'stopped', ...CORRUPT },
+        () => post('start', { kind: 'all' }),
+      ],
+      ['stop', { ...FAILED_WITH_RETRY_DUE, ...CORRUPT }, () => post('stop')],
+      [
+        'resume',
+        { ...PREVIOUS_RUN, status: 'stopped', ...CORRUPT },
+        () => post('resume'),
+      ],
+    ])('%s answers 500 without the underlying error message', async (_action, previous, send) => {
+      await patchJob(previous);
+
+      const res = await send();
+
+      expect(res.status).toBe(500);
+      expect(res.body.errors[0].code).toBe('backfill_request_failed');
+      expect(res.body.errors[0].message).not.toMatch(/completedAt/);
     });
   });
 });

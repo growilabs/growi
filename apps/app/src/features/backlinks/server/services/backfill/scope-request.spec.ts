@@ -1,4 +1,4 @@
-import { parseBackfillStartRequest } from './backfill-scope-request';
+import { parseBackfillStartRequest } from './scope-request';
 
 const NOW = new Date('2026-06-01T12:00:00.000Z');
 
@@ -21,6 +21,10 @@ describe('parseBackfillStartRequest', () => {
       { kind: 'since', since: NOW.toISOString() },
       { kind: 'since', since: NOW },
     ],
+    [
+      { kind: 'since', since: '2026-01-01T09:00:00+09:00' },
+      { kind: 'since', since: new Date('2026-01-01T00:00:00.000Z') },
+    ],
   ])('accepts %j', (body, scope) => {
     expect(parseBackfillStartRequest(body, NOW)).toEqual({ ok: true, scope });
   });
@@ -40,6 +44,7 @@ describe('parseBackfillStartRequest', () => {
     ],
     ['a missing page count', { kind: 'maxPages' }],
     ['an unparseable date', { kind: 'since', since: 'last tuesday' }],
+    ['a date without a time', { kind: 'since', since: '2026-01-01' }],
     ['a date given as a number', { kind: 'since', since: 1_700_000_000_000 }],
     [
       'a date in the future',
@@ -52,5 +57,15 @@ describe('parseBackfillStartRequest', () => {
     ],
   ])('refuses %s', (_label, body) => {
     expect(parseBackfillStartRequest(body, NOW)).toMatchObject({ ok: false });
+  });
+
+  it.each([
+    ['maxPages', { kind: 'maxPages', maxPages: '5' }],
+    ['since', { kind: 'since', since: 'last tuesday' }],
+  ])('names %s in the reason when it is invalid', (field, body) => {
+    expect(parseBackfillStartRequest(body, NOW)).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining(field),
+    });
   });
 });

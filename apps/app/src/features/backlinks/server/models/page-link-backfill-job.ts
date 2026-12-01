@@ -1,6 +1,11 @@
 import type { Prisma, PrismaClient } from '~/generated/prisma/client';
 
-import type { BackfillScopeOf } from '../../interfaces/page-link-backfill';
+import type { BackfillScope } from '../../interfaces/backfill-start-request';
+import { BacklinksBackfillJobStatus as JobStatus } from '../../interfaces/page-link-backfill';
+import {
+  type BackfillJobRow,
+  parseBackfillJobRow,
+} from './parse-backfill-job-row';
 import { throwOnWriteErrors } from './throw-on-write-errors';
 
 const COLLECTION = 'pagelinkbackfilljobs';
@@ -32,9 +37,6 @@ export type BackfillCoverageRecord =
   | { readonly coverage: 'partial'; readonly coveredSince: Date }
   | { readonly coverage: 'all' };
 
-/** A validated start scope, as stored in `requestedScope`. */
-export type BackfillScope = BackfillScopeOf<Date>;
-
 /** The checkpoint's view of the admin-owned fields, from the document it just wrote. */
 export interface BackfillCheckpointReply {
   readonly stopRequested: boolean;
@@ -60,6 +62,11 @@ const assertValidRetryDelays = (retryDelaysMs: readonly number[]): void => {
   }
 };
 
+// `findAndModify` with `new: true` hands back the document it wrote, or null when its filter
+// matched nothing.
+const toWrittenRow = (value: unknown): BackfillJobRow | null =>
+  value == null ? null : parseBackfillJobRow(value);
+
 const toOid = (hex: string | null) => (hex != null ? { $oid: hex } : null);
 const toDate = (date: Date | null) =>
   date != null ? { $date: date.toISOString() } : null;
@@ -74,13 +81,13 @@ const HOLDS_LIVE_LEASE = {
 };
 
 const IS_RUNNING_WITH_LIVE_LEASE = {
-  $and: [{ $eq: ['$status', 'running'] }, HOLDS_LIVE_LEASE],
+  $and: [{ $eq: ['$status', JobStatus.RUNNING] }, HOLDS_LIVE_LEASE],
 };
 
 // A failed run the poll will retry on its own. In `$expr` null and a missing field sort before
 // every date, so `$gt` null is the test for "set".
 const IS_FAILED_WITH_RETRY_DUE = {
-  $and: [{ $eq: ['$status', 'failed'] }, { $gt: ['$retryAt', null] }],
+  $and: [{ $eq: ['$status', JobStatus.FAILED] }, { $gt: ['$retryAt', null] }],
 };
 
 const toStoredScope = (scope: BackfillScope) => ({
@@ -115,13 +122,14 @@ const settledEndingFields = {
 };
 
 // A run is outstanding while it is requested, running, or failed with a retry due: the poll
-// runs only then (design.md, Batch / Job Contract). A query filter, where `$ne: null` also
-// excludes a document written before `retryAt` existed.
+// runs only then (design.md, Batch / Job Contract). It is also the set Stop applies to, so check
+// a state added here against `requestStop`'s update. A query filter, where `$ne: null`
+// also excludes a document written before `retryAt` existed.
 const RUN_OUTSTANDING_FILTER = {
   _id: JOB_ID,
   $or: [
-    { status: { $in: ['requested', 'running'] } },
-    { status: 'failed', retryAt: { $ne: null } },
+    { status: { $in: [JobStatus.REQUESTED, JobStatus.RUNNING] } },
+    { status: JobStatus.FAILED, retryAt: { $ne: null } },
   ],
 };
 
@@ -144,7 +152,7 @@ export const createPageLinkBackfillJobModel = (
   ): Promise<Prisma.JsonObject | null> => {
     const result = await client.$runCommandRaw({
       findAndModify: COLLECTION,
-      query: { _id: JOB_ID, claimedBy: owner, status: 'running' },
+      query: { _id: JOB_ID, claimedBy: owner, status: JobStatus.RUNNING },
       update: [{ $set: set }],
       new: true,
     });
@@ -170,9 +178,10 @@ export const createPageLinkBackfillJobModel = (
             q: { _id: JOB_ID },
             u: {
               $setOnInsert: {
-                status: 'idle',
+                status: JobStatus.IDLE,
                 requestedScope: null,
                 requestedAt: null,
+                requestType: null,
                 stopRequested: false,
                 runCutoff: null,
                 runTotal: null,
@@ -201,15 +210,15 @@ export const createPageLinkBackfillJobModel = (
      * `running` under a live lease, or `failed` with a retry due) and once coverage is `all`; a
      * dead owner's later fenced writes are refused too, since the job is no longer `running`.
      *
-     * @returns whether the request was written
+     * @returns the document as written, or null when the request was refused
      */
-    async requestStart(scope: BackfillScope): Promise<boolean> {
+    async requestStart(scope: BackfillScope): Promise<BackfillJobRow | null> {
       const result = await client.$runCommandRaw({
         findAndModify: COLLECTION,
         query: {
           _id: JOB_ID,
           coverage: { $ne: 'all' },
-          status: { $ne: 'requested' },
+          status: { $ne: JobStatus.REQUESTED },
           $expr: {
             $not: [
               { $or: [IS_RUNNING_WITH_LIVE_LEASE, IS_FAILED_WITH_RETRY_DUE] },
@@ -218,11 +227,12 @@ export const createPageLinkBackfillJobModel = (
         },
         update: {
           $set: {
-            status: 'requested',
+            status: JobStatus.REQUESTED,
             requestedScope: toStoredScope(scope),
             stopRequested: false,
             runCutoff: null,
             runTotal: null,
+            requestType: 'start',
             ...progressFields({
               progressMarker: null,
               processed: 0,
@@ -237,7 +247,7 @@ export const createPageLinkBackfillJobModel = (
         new: true,
       });
       throwOnWriteErrors(result, 'backfill job requestStart');
-      return result.value != null;
+      return toWrittenRow(result.value);
     },
 
     /**
@@ -250,12 +260,12 @@ export const createPageLinkBackfillJobModel = (
      * - `failed` with a retry due: `stopped`, with the retry cancelled. Nobody holds the claim
      *   while a retry waits, so nothing else has to see the Stop.
      *
-     * @returns whether the Stop applied; false in any other state
+     * @returns the document as written, or null when the Stop did not apply (any other state)
      */
-    async requestStop(): Promise<boolean> {
-      const isRequested = { $eq: ['$status', 'requested'] };
+    async requestStop(): Promise<BackfillJobRow | null> {
+      const isRequested = { $eq: ['$status', JobStatus.REQUESTED] };
       const isNewRunRequest = {
-        $and: [isRequested, { $eq: ['$runTotal', null] }],
+        $and: [isRequested, { $eq: ['$requestType', 'start'] }],
       };
       const keepIfLive = (field: string) => ({
         $cond: [IS_RUNNING_WITH_LIVE_LEASE, field, null],
@@ -266,22 +276,20 @@ export const createPageLinkBackfillJobModel = (
 
       const result = await client.$runCommandRaw({
         findAndModify: COLLECTION,
-        query: {
-          _id: JOB_ID,
-          $or: [
-            { status: { $in: ['requested', 'running'] } },
-            { status: 'failed', retryAt: { $ne: null } },
-          ],
-        },
+        query: RUN_OUTSTANDING_FILTER,
         update: [
           {
             $set: {
               status: {
                 $cond: [
                   isNewRunRequest,
-                  'idle',
+                  JobStatus.IDLE,
                   {
-                    $cond: [IS_RUNNING_WITH_LIVE_LEASE, 'running', 'stopped'],
+                    $cond: [
+                      IS_RUNNING_WITH_LIVE_LEASE,
+                      JobStatus.RUNNING,
+                      JobStatus.STOPPED,
+                    ],
                   },
                 ],
               },
@@ -301,7 +309,7 @@ export const createPageLinkBackfillJobModel = (
         new: true,
       });
       throwOnWriteErrors(result, 'backfill job requestStop');
-      return result.value != null;
+      return toWrittenRow(result.value);
     },
 
     /**
@@ -310,16 +318,20 @@ export const createPageLinkBackfillJobModel = (
      * run gets its retries again, and its old error is cleared; one with a retry due is retried
      * now instead of at `retryAt`.
      *
-     * @returns whether the job was `stopped` or `failed` and is now requested
+     * @returns the document as written, or null when the job was neither `stopped` nor `failed`
      */
-    async requestResume(): Promise<boolean> {
+    async requestResume(): Promise<BackfillJobRow | null> {
       const result = await client.$runCommandRaw({
         findAndModify: COLLECTION,
-        query: { _id: JOB_ID, status: { $in: ['stopped', 'failed'] } },
+        query: {
+          _id: JOB_ID,
+          status: { $in: [JobStatus.STOPPED, JobStatus.FAILED] },
+        },
         update: {
           $set: {
-            status: 'requested',
+            status: JobStatus.REQUESTED,
             stopRequested: false,
+            requestType: 'resume',
             ...noFailureFields,
             lastError: null,
           },
@@ -328,7 +340,7 @@ export const createPageLinkBackfillJobModel = (
         new: true,
       });
       throwOnWriteErrors(result, 'backfill job requestResume');
-      return result.value != null;
+      return toWrittenRow(result.value);
     },
 
     /**
@@ -360,10 +372,10 @@ export const createPageLinkBackfillJobModel = (
           _id: JOB_ID,
           $expr: {
             $or: [
-              { $eq: ['$status', 'requested'] },
+              { $eq: ['$status', JobStatus.REQUESTED] },
               {
                 $and: [
-                  { $eq: ['$status', 'running'] },
+                  { $eq: ['$status', JobStatus.RUNNING] },
                   { $not: [HOLDS_LIVE_LEASE] },
                 ],
               },
@@ -385,13 +397,13 @@ export const createPageLinkBackfillJobModel = (
             $set: {
               stopRequested: {
                 $cond: [
-                  { $eq: ['$status', 'requested'] },
+                  { $eq: ['$status', JobStatus.REQUESTED] },
                   false,
                   '$stopRequested',
                 ],
               },
               claimedBy: { $literal: owner },
-              status: 'running',
+              status: JobStatus.RUNNING,
               leaseExpiresAt: { $add: ['$$NOW', leaseMs] },
               retryAt: null,
             },
@@ -477,7 +489,7 @@ export const createPageLinkBackfillJobModel = (
       const value = await fencedWrite(owner, 'finishStopped', {
         ...progressFields(progress),
         ...settledEndingFields,
-        status: 'stopped',
+        status: JobStatus.STOPPED,
       });
       return value != null;
     },
@@ -491,7 +503,7 @@ export const createPageLinkBackfillJobModel = (
       const value = await fencedWrite(owner, 'finishComplete', {
         ...progressFields(progress),
         ...settledEndingFields,
-        status: 'complete',
+        status: JobStatus.COMPLETE,
         coverage: record.coverage,
         coveredSince: toDate(
           record.coverage === 'partial' ? record.coveredSince : null,
@@ -524,7 +536,7 @@ export const createPageLinkBackfillJobModel = (
       };
       const value = await fencedWrite(owner, 'finishFailed', {
         ...releaseClaimFields,
-        status: 'failed',
+        status: JobStatus.FAILED,
         lastError: { $literal: lastError },
         failedAttempts: failuresInARow,
         retryAt: {

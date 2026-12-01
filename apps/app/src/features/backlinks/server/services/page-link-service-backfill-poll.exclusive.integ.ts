@@ -17,8 +17,8 @@ import { PageLinkService } from './page-link-service';
 const { NEVER_DURING_TEST } = vi.hoisted(() => ({
   NEVER_DURING_TEST: '0 0 1 1 *',
 }));
-vi.mock('./page-link-backfill-cron', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('./page-link-backfill-cron')>()),
+vi.mock('./backfill/cron', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./backfill/cron')>()),
   BACKFILL_POLL_CRON_SCHEDULE: NEVER_DURING_TEST,
 }));
 
