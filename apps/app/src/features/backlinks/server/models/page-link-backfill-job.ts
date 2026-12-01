@@ -124,8 +124,9 @@ const settledEndingFields = {
 };
 
 // A run is outstanding while it is requested, running, or failed with a retry due: the poll
-// runs only then (design.md, Batch / Job Contract). A query filter, where `$ne: null` also
-// excludes a document written before `retryAt` existed.
+// runs only then (design.md, Batch / Job Contract). It is also the set Stop applies to, so check
+// a state added here against `requestStop`'s update. A query filter, where `$ne: null`
+// also excludes a document written before `retryAt` existed.
 const RUN_OUTSTANDING_FILTER = {
   _id: JOB_ID,
   $or: [
@@ -277,13 +278,7 @@ export const createPageLinkBackfillJobModel = (
 
       const result = await client.$runCommandRaw({
         findAndModify: COLLECTION,
-        query: {
-          _id: JOB_ID,
-          $or: [
-            { status: { $in: ['requested', 'running'] } },
-            { status: 'failed', retryAt: { $ne: null } },
-          ],
-        },
+        query: RUN_OUTSTANDING_FILTER,
         update: [
           {
             $set: {
