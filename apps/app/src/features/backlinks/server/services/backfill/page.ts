@@ -3,15 +3,15 @@ import type { Types } from 'mongoose';
 import loggerFactory from '~/utils/logger';
 import { prisma } from '~/utils/prisma';
 
-import type { BackfillLinkResolver } from './backfill-link-resolver';
+import { extractInternalLinkPaths } from '../extract-internal-link-paths';
+import { syncOutboundLinks } from '../page-link-sync';
+import type { BackfillLinkResolver } from './link-resolver';
 import {
   BACKFILL_PAGE_RETRY_BACKOFF_MS,
   MAX_BACKFILL_PAGE_ATTEMPTS,
-} from './backfill-pacing';
-import { extractInternalLinkPaths } from './extract-internal-link-paths';
-import { syncOutboundLinks } from './page-link-sync';
+} from './pacing';
 
-const logger = loggerFactory('growi:features:backlinks:backfill-page');
+const logger = loggerFactory('growi:features:backlinks:backfill:page');
 
 export interface BackfillPageRow {
   readonly _id: Types.ObjectId;

@@ -19,7 +19,7 @@ import { prisma } from '~/utils/prisma';
 
 import { ensurePageLinkIndexes } from '../models/page-link-indexes';
 import { throwOnWriteErrors } from '../models/throw-on-write-errors';
-import { PageLinkBackfillCron } from '../services/page-link-backfill-cron';
+import { PageLinkBackfillCron } from '../services/backfill';
 import { PageLinkService } from '../services/page-link-service';
 import { createBacklinksBackfillAdminRouter } from './backlinks-backfill-admin';
 
@@ -28,10 +28,8 @@ import { createBacklinksBackfillAdminRouter } from './backlinks-backfill-admin';
 const { NEVER_DURING_TEST } = vi.hoisted(() => ({
   NEVER_DURING_TEST: '0 0 1 1 *',
 }));
-vi.mock('../services/page-link-backfill-cron', async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import('../services/page-link-backfill-cron')
-  >()),
+vi.mock('../services/backfill/cron', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/backfill/cron')>()),
   BACKFILL_POLL_CRON_SCHEDULE: NEVER_DURING_TEST,
 }));
 

@@ -6,22 +6,19 @@ import type { PageModel } from '~/server/models/page';
 import PageModelFactory from '~/server/models/page';
 import { prisma } from '~/utils/prisma';
 
-import type { BacklinksBackfillProgressData } from '../../interfaces/page-link-backfill';
-import { ensurePageLinkIndexes } from '../models/page-link-indexes';
-import { throwOnWriteErrors } from '../models/throw-on-write-errors';
-import {
-  BACKFILL_RETRY_DELAYS_MS,
-  type BackfillPacing,
-} from './backfill-pacing';
-import { PageLinkBackfillCron } from './page-link-backfill-cron';
-import { handlePageUpsertById } from './page-link-service-handlers';
+import type { BacklinksBackfillProgressData } from '../../../interfaces/page-link-backfill';
+import { ensurePageLinkIndexes } from '../../models/page-link-indexes';
+import { throwOnWriteErrors } from '../../models/throw-on-write-errors';
+import { handlePageUpsertById } from '../page-link-service-handlers';
+import { PageLinkBackfillCron } from './cron';
+import { BACKFILL_RETRY_DELAYS_MS, type BackfillPacing } from './pacing';
 
 // Exclusive project: the walk scans the whole `pages` collection, so each test empties it.
 
 const mocks = vi.hoisted(() => ({ extractionsOfFailingBody: 0 }));
-vi.mock('./extract-internal-link-paths', async (importOriginal) => {
+vi.mock('../extract-internal-link-paths', async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import('./extract-internal-link-paths')>();
+    await importOriginal<typeof import('../extract-internal-link-paths')>();
   return {
     extractInternalLinkPaths: (
       markdown: string,

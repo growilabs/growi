@@ -7,15 +7,15 @@ import {
   type BacklinksBackfillJobState,
   BacklinksBackfillJobStatus,
   type BacklinksBackfillState,
-} from '../../interfaces/page-link-backfill';
-import type { BackfillJobRow } from '../models/parse-backfill-job-row';
+} from '../../../interfaces/page-link-backfill';
+import type { BackfillJobRow } from '../../models/parse-backfill-job-row';
 import {
   BACKFILL_PAGE_CONDITION,
   type BackfillCoverage,
   backfillPageFilter,
   runRangeFor,
   toBackfillCoverage,
-} from './backfill-range';
+} from './range';
 
 const JOB_STATUSES: ReadonlySet<string> = new Set(
   Object.values(BacklinksBackfillJobStatus),

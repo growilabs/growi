@@ -1,8 +1,8 @@
-import type { BackfillJobRow } from '../models/parse-backfill-job-row';
+import type { BackfillJobRow } from '../../models/parse-backfill-job-row';
 import {
   toBacklinksBackfillJobState,
   toBacklinksBackfillState,
-} from './backfill-admin-state';
+} from './admin-state';
 
 const COVERED_SINCE = new Date('2026-03-01T00:00:00.000Z');
 

@@ -1,5 +1,6 @@
 import { CONFIG_DEFINITIONS } from '~/server/service/config-manager/config-definition';
 
+import { MAX_CHARGED_WORK_MS } from '../duty-cycle-rest';
 import {
   BACKFILL_CHECKPOINT_INTERVAL_MS,
   BACKFILL_PAGE_RETRY_BACKOFF_MS,
@@ -9,8 +10,7 @@ import {
   MAX_BACKFILL_PAGE_ATTEMPTS,
   resolveBackfillPacing,
   restAfterBackfillPageMs,
-} from './backfill-pacing';
-import { MAX_CHARGED_WORK_MS } from './duty-cycle-rest';
+} from './pacing';
 
 vi.mock('~/utils/logger', () => ({
   default: () => ({

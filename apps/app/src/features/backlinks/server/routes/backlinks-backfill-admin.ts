@@ -20,15 +20,13 @@ import loggerFactory from '~/utils/logger';
 
 import type { BackfillJobRow } from '../models/parse-backfill-job-row';
 import {
+  parseBackfillStartRequest,
+  readBacklinksBackfillState,
   resumeBackfill,
   startBackfill,
   stopBackfill,
-} from '../services/backfill-admin-commands';
-import {
-  readBacklinksBackfillState,
   toBacklinksBackfillJobState,
-} from '../services/backfill-admin-state';
-import { parseBackfillStartRequest } from '../services/backfill-scope-request';
+} from '../services/backfill';
 
 const logger = loggerFactory('growi:features:backlinks:routes:backfill-admin');
 

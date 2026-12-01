@@ -3,8 +3,8 @@ import { z } from 'zod';
 import {
   type BackfillScope,
   backfillStartRequestSchema,
-} from '../../interfaces/backfill-start-request';
-import { BackfillScopeKind } from '../../interfaces/page-link-backfill';
+} from '../../../interfaces/backfill-start-request';
+import { BackfillScopeKind } from '../../../interfaces/page-link-backfill';
 
 export type BackfillScopeParseResult =
   | { readonly ok: true; readonly scope: BackfillScope }

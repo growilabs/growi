@@ -7,21 +7,21 @@ import { prisma } from '~/utils/prisma';
 import {
   BackfillScopeKind,
   type BacklinksBackfillProgressData,
-} from '../../interfaces/page-link-backfill';
-import type { BackfillProgress } from '../models/page-link-backfill-job';
-import { loadBackfillLinkResolver } from './backfill-link-resolver';
+} from '../../../interfaces/page-link-backfill';
+import type { BackfillProgress } from '../../models/page-link-backfill-job';
+import { loadBackfillLinkResolver } from './link-resolver';
 import {
   BACKFILL_CHECKPOINT_EVERY_PAGES,
   BACKFILL_CHECKPOINT_INTERVAL_MS,
   BACKFILL_RETRY_DELAYS_MS,
   type BackfillPacing,
   restAfterBackfillPageMs,
-} from './backfill-pacing';
+} from './pacing';
 import {
   type BackfillPageContext,
   type BackfillPageRow,
   backfillPage,
-} from './backfill-page';
+} from './page';
 import {
   BACKFILL_PAGE_CONDITION,
   type BackfillCoverage,
@@ -30,9 +30,9 @@ import {
   runRangeFor,
   toBackfillCoverage,
   type UpdatedAtRange,
-} from './backfill-range';
+} from './range';
 
-const logger = loggerFactory('growi:features:backlinks:page-link-backfill-run');
+const logger = loggerFactory('growi:features:backlinks:backfill:run');
 
 /** Pages fetched per keyset query; only `_id`, `path` and `revision` are read. */
 const WALK_BATCH_SIZE = 100;

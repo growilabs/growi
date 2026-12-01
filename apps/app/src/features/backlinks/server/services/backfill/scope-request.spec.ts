@@ -1,4 +1,4 @@
-import { parseBackfillStartRequest } from './backfill-scope-request';
+import { parseBackfillStartRequest } from './scope-request';
 
 const NOW = new Date('2026-06-01T12:00:00.000Z');
 
