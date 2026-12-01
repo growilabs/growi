@@ -1156,7 +1156,7 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
   the check.
 - **Stop and resume.** Stop is an admin-owned `stopRequested` flag on the job document.
   - A request not yet claimed (`requested`) is cancelled, with coverage unchanged. A new run's
-    request (`runTotal` null) is cleared and the document returns to rest. A resumed run's request
+    request (`requestType` `start`) is cleared and the document returns to rest. A resumed run's request
     returns to `stopped` with its scope, range, marker and counts, so it can still be resumed; this
     holds for a resumed `failed` run too, since the admin halted it.
   - For a `running` run the endpoint sets `stopRequested`. The loop checks it at each checkpoint,
@@ -1221,7 +1221,7 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
   value falls back, with a warning, to its default).
 - **The job document is both the control and the status surface.** The app upserts it at boot
   (`$setOnInsert`: idle, `coverage: none`); the admin endpoints write the request (`requestedScope`,
-  `requestedAt`, `stopRequested`) and `status`; the job writes everything else (`runCutoff`,
+  `requestedAt`, `requestType`, `stopRequested`) and `status`; the job writes everything else (`runCutoff`,
   `coverage`, `coveredSince`, progress marker, `processed`, `skippedPages`, `runTotal`,
   claim/lease, `completedAt`, `lastError`, `failedAttempts`, `retryAt`). Besides the request, the
   endpoints only ever reset job-written fields: Start clears the previous run (`runCutoff`,
