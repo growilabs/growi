@@ -298,8 +298,7 @@ describe('backlinks backfill admin routes', () => {
         lastError: null,
         failedAttempts: 0,
         retryAt: null,
-        notIncludedCount: 1,
-        totalPageCount: 1,
+        notIncludedCount: null,
       });
     });
 
@@ -356,12 +355,11 @@ describe('backlinks backfill admin routes', () => {
         coverage: 'partial',
         coveredSince: since.toISOString(),
         notIncludedCount: 3,
-        totalPageCount: 5,
       });
       expect(res.body.state.completedAt).toEqual(expect.any(String));
     });
 
-    it('reports no page left out once coverage is all', async () => {
+    it('reports no not-included count once coverage is all', async () => {
       await seedPage({ path: '/a', updatedAt: new Date('2026-01-01') });
       await patchJob({ status: 'complete', coverage: 'all' });
 
@@ -369,8 +367,7 @@ describe('backlinks backfill admin routes', () => {
 
       expect(res.body.state).toMatchObject({
         coverage: 'all',
-        notIncludedCount: 0,
-        totalPageCount: 1,
+        notIncludedCount: null,
       });
     });
 
@@ -551,7 +548,6 @@ describe('backlinks backfill admin routes', () => {
       expect(res.status).toBe(200);
       expect(res.body.state).toMatchObject({ status });
       expect(res.body.state).not.toHaveProperty('notIncludedCount');
-      expect(res.body.state).not.toHaveProperty('totalPageCount');
       expect(await readJob()).toMatchObject({ status });
     });
   });

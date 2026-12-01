@@ -100,18 +100,14 @@ describe('toBacklinksBackfillJobState', () => {
 });
 
 describe('toBacklinksBackfillState', () => {
-  it('reports the job state together with the page counts', () => {
-    const row = job({ status: 'stopped', processed: 40, runTotal: 100 });
+  it('reports the job state together with the not-included count', () => {
+    const row = job({ coverage: 'partial', coveredSince: COVERED_SINCE });
 
-    const state = toBacklinksBackfillState(row, {
-      notIncludedCount: 7,
-      totalPageCount: 10,
-    });
+    const state = toBacklinksBackfillState(row, 7);
 
     expect(state).toEqual({
       ...toBacklinksBackfillJobState(row),
       notIncludedCount: 7,
-      totalPageCount: 10,
     });
   });
 });
