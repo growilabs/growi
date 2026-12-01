@@ -1,19 +1,14 @@
-import type {
-  BacklinksBackfillJobState,
+import {
+  type BacklinksBackfillJobState,
   BacklinksBackfillJobStatus,
-  BacklinksBackfillState,
+  type BacklinksBackfillState,
 } from '../../interfaces/page-link-backfill';
 import type { BackfillJobRow } from '../models/parse-backfill-job-row';
 import { toBackfillCoverage } from './backfill-range';
 
-const JOB_STATUSES: ReadonlySet<string> = new Set<BacklinksBackfillJobStatus>([
-  'idle',
-  'requested',
-  'running',
-  'stopped',
-  'complete',
-  'failed',
-]);
+const JOB_STATUSES: ReadonlySet<string> = new Set(
+  Object.values(BacklinksBackfillJobStatus),
+);
 
 const isJobStatus = (status: string): status is BacklinksBackfillJobStatus =>
   JOB_STATUSES.has(status);

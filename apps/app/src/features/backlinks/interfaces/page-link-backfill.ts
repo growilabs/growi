@@ -9,7 +9,10 @@ export type BackfillScopeKind =
 
 /** Payload of `SocketEventName.BacklinksBackfillProgress` on the admin channel. */
 export interface BacklinksBackfillProgressData {
-  readonly status: 'running' | 'stopped' | 'complete';
+  readonly status:
+    | typeof BacklinksBackfillJobStatus.RUNNING
+    | typeof BacklinksBackfillJobStatus.STOPPED
+    | typeof BacklinksBackfillJobStatus.COMPLETE;
   readonly processed: number;
   readonly runTotal: number;
   readonly skippedPages: number;
@@ -30,13 +33,17 @@ export type BackfillScopeOf<TDate> =
  */
 export type BacklinksBackfillStartRequest = BackfillScopeOf<string>;
 
+/** The statuses of the backfill job document; the only place they are spelled out. */
+export const BacklinksBackfillJobStatus = {
+  IDLE: 'idle',
+  REQUESTED: 'requested',
+  RUNNING: 'running',
+  STOPPED: 'stopped',
+  COMPLETE: 'complete',
+  FAILED: 'failed',
+} as const;
 export type BacklinksBackfillJobStatus =
-  | 'idle'
-  | 'requested'
-  | 'running'
-  | 'stopped'
-  | 'complete'
-  | 'failed';
+  (typeof BacklinksBackfillJobStatus)[keyof typeof BacklinksBackfillJobStatus];
 
 /**
  * The job document as the admin sees it; dates are ISO 8601 strings. Start, Stop and Resume

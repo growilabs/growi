@@ -588,7 +588,7 @@ model pagelinkbackfilljobs {
   // otherwise only reset job-written fields (design.md, "The job document is both the control
   // and the status surface"); the job writes everything else.
   id             String                              @id @default(auto()) @map("_id") @db.ObjectId
-  // idle / requested / running / stopped / complete / failed
+  // One of BacklinksBackfillJobStatus (features/backlinks/interfaces/page-link-backfill.ts)
   status         String                              @default("idle")
   requestedScope PagelinkbackfilljobsRequestedScope?
   requestedAt    DateTime?
