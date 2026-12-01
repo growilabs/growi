@@ -9,7 +9,9 @@ Ts.ED v7.x ベースのマイクロサービスとして、`apps/pdf-converter` 
 ### Goals
 
 - `vault_instructions` の change stream を at-least-once 配送で冪等に処理し、namespace ref を常に最新状態に保つ
-- 全 6 instruction op（upsert / bulk-upsert / remove / rename-prefix / grant-change-prefix / reset-all）を正確に実行する
+- 全 5 instruction op（upsert / bulk-upsert / remove / rename-prefix / reset-all）を正確に実行する
+- 一時的な失敗があっても、instruction を発行された順のまま反映する。成功しない instruction は、後続を止め続けたり再起動のたびに流し直されたりしない（諦めたと記録する）。`reset-all` は失敗したまま先へ進まない
+- instruction を受け取る接続（change stream）が壊れても、再起動なしに処理を再開する
 - per-user view ref を namespace tree merge として lazy 合成し、`sourceVersions` キャッシュで重複合成を回避する
 - `git upload-pack` spawn による pack streaming で 30,000 ページ規模のクローンをメモリ O(1) で処理する
 - namespace ref の squash と `git gc` を外部スケジューラ不要で自走させる
@@ -21,6 +23,10 @@ Ts.ED v7.x ベースのマイクロサービスとして、`apps/pdf-converter` 
 - git push（書き込み）受付（将来 spec）
 - bare repo の delta 圧縮・pack format 実装（git binary に委譲）
 - shared secret の発行・rotation 機構
+- 諦めた `remove` / `rename-prefix` の instruction が古いパスに残す余分なファイルの後始末
+- 失敗の原因を分類して、原因ごとに扱いを変えること
+- 諦めた instruction を管理者が手動でやり直す操作、apps/app の管理画面への表示
+- 反映して ref が進んだあと、`processedAt` が書かれる前に vault-manager が止まった instruction を、次の起動で反映し直さないようにすること（research.md の Decision N の Trade-offs）
 
 ---
 
@@ -31,7 +37,10 @@ Ts.ED v7.x ベースのマイクロサービスとして、`apps/pdf-converter` 
 - `apps/growi-vault-manager/` 配下の全ファイル（server.ts / controllers / services / models / middlewares / Dockerfile）
 - `vault_namespace_state` / `vault_user_views` コレクションの所有（読み書き）
 - `vault_sync_state` の resume token / lastProcessedAt / watcherInstanceId フィールドの書き込み
-- `vault_instructions` の `processedAt` / `attempts` / `lastError` フィールドへの書き込み（ops の実行後更新）
+- `vault_instructions` の `processedAt` / `abandonedAt` / `attempts` / `lastError` フィールドへの書き込み（ops の実行後更新）
+- 1 件の instruction を処理する手順（読み直し、失敗時の方針の決定、反映の再試行、結果の記録）と、instruction の種類ごとの「失敗時の方針」の表・再試行の間隔
+- 「諦めた」という状態（`abandonedAt`）と、その書き込み・集計・保持期間
+- instruction を受け取る change stream のつなぎ直し
 - 共有 fs 上の bare repo（object pool + namespace refs）の維持
 
 ### Out of Boundary
@@ -66,6 +75,12 @@ Ts.ED v7.x ベースのマイクロサービスとして、`apps/pdf-converter` 
 - 公開する sparse-checkout パターン集合（`PUBLISHED_SPARSE_FILTERS`）を変更する場合（object の ID が内容から決まるため、README に載せた clone コマンドと既存クライアントに残る `remote.origin.partialclonefilter` が無効になる。README との突き合わせは単体テストで固定済み）
 - `uploadpack.allowReachableSHA1InWant` を有効にする場合（クライアントが object を ID で名指しできるようになるため、要件 5.6 の検査を blob / tree の到達性まで拡張することが前提になる。research.md の Decision D 参照）
 - gateway がクライアントの `Git-Protocol` ヘッダを転送し、upload-pack が protocol v2 を使うようになる場合（同検査が v0 の形式のみ解釈するため）
+- 「失敗時の方針」の表を変える（種類を足す、方針を変える）場合 → `growi-vault-gateway`（その種類を発行する側）と `growi-vault-resilience`（`reset-all` を発行する側）を確かめ直す
+- 諦めた instruction を流し直す、または自動でやり直す仕組みを足す場合（「諦めた instruction は二度と反映されない」という前提が崩れるので、順番の保証を設計し直す）
+- `abandonedAt` の意味や保持期間を変える場合 → `/internal/storage-stats` を読む側を確かめ直す
+- instruction の処理を並列にする、または vault-manager を複数台で動かす場合（「再試行の間は後続を止める」が成り立たなくなる。`growi-vault-ha`）
+- MongoDB のドライバの版を上げる場合（change stream が `error` を出さずに `close` だけで止まる動きと、開始の時刻が「その時刻を含む」動きを、結合テストで確かめ直す）
+- 1 つの instruction が複数の namespace に commit を書くようにする場合（「ref が進んだあとの失敗の続きは 1 つ」という前提が崩れる。`NamespaceStateNotRecordedError`）
 
 ---
 
@@ -87,6 +102,9 @@ graph TB
         GitProxy[GitProxyController]
         Health[HealthController]
         Watcher[VaultInstructionWatcher]
+        Proc[InstructionProcessor]
+        Policy[InstructionFailurePolicy]
+        Retry[retryWithBackoff]
         NsBuilder[VaultNamespaceBuilder]
         ViewComp[VaultViewComposer]
         RepoSt[VaultRepoStorage]
@@ -128,9 +146,14 @@ graph TB
     VDisp --> Inst
     VBoot --> Inst
     Inst -.->|change stream| Watcher
-    Watcher --> Revs
-    Watcher --> NsBuilder
+    Watcher -->|instruction ID を 1 件ずつ| Proc
+    Watcher --> Retry
     Watcher --> SyncState
+    Proc --> Inst
+    Proc --> Policy
+    Proc --> Retry
+    Proc --> NsBuilder
+    NsBuilder --> Revs
     NsBuilder --> PathMap
     NsBuilder --> BlobHash
     NsBuilder --> RepoSt
@@ -176,7 +199,10 @@ apps/growi-vault-manager/
 │   │   ├── health-controller.ts             # GET /health
 │   │   └── storage-stats-controller.ts      # GET /internal/storage-stats
 │   ├── services/
-│   │   ├── vault-instruction-watcher.ts     # change stream 購読 + 起動時 drain
+│   │   ├── vault-instruction-watcher.ts     # change stream 購読・drain・順番・つなぎ直し
+│   │   ├── vault-instruction-processor.ts   # 1 件の instruction の処理（読み直し・方針・反映の再試行・結果の記録）
+│   │   ├── instruction-failure-policy.ts    # instruction の種類ごとの「失敗時の方針」と再試行の間隔
+│   │   ├── retry-with-backoff.ts            # 間隔を空けて繰り返す。停止の合図で打ち切る
 │   │   ├── vault-namespace-builder.ts       # instruction → blob/tree/commit + ref 更新
 │   │   ├── vault-view-composer.ts           # 複数 namespace tree merge → user view ref
 │   │   ├── vault-repo-storage.ts            # bare repo 物理操作の抽象（git object I/O）
@@ -191,13 +217,38 @@ apps/growi-vault-manager/
 │   │   └── vault-maintenance-scheduler.ts  # squash + 周期 gc 自走スケジューラ
 │   ├── models/
 │   │   ├── revision.ts                      # read-only (_id, body のみ・ID lookup 用)
-│   │   ├── vault-instruction.ts             # change stream watch + processedAt 更新
+│   │   ├── vault-instruction.ts             # change stream watch + processedAt / abandonedAt 更新
 │   │   ├── vault-namespace-state.ts         # owned（namespace → commitOid + version）
 │   │   ├── vault-user-view.ts               # owned（per-user view cache）
 │   │   └── vault-sync-state.ts              # resumeToken / lastProcessedAt / watcherInstanceId
 │   └── middlewares/
 │       └── shared-secret-auth.ts            # Authorization: Bearer <secret> constant-time 検証
 └── README.md
+```
+
+### instruction の処理のテストの配置
+
+1 件の instruction の処理は DB の文書の状態を確かめる必要があるため、単体テスト（`.spec.ts`）ではなく、実際の MongoDB を使う結合テストに置く。
+
+```
+apps/growi-vault-manager/src/
+├── services/
+│   ├── retry-with-backoff.spec.ts
+│   ├── instruction-failure-policy.spec.ts
+│   ├── vault-instruction-watcher.spec.ts
+│   ├── vault-instruction-watcher.reconnect.spec.ts            # つなぎ直しのループ（待ち時間を差し替える）
+│   ├── vault-namespace-builder.bulk-missing-revision.spec.ts  # 実際の bare repo で bulk-upsert の飛ばし方を確かめる
+│   └── vault-namespace-builder.state-not-recorded.spec.ts     # NamespaceStateNotRecordedError と completeRecording
+└── __tests__/
+    ├── vault-instruction-processor.integ.ts                   # 1 件の処理（実際の MongoDB、applyInstruction だけ mock）
+    ├── vault-instruction-processor.real-builder.integ.ts      # 実際の bare repo で記録だけの再試行を確かめる
+    ├── vault-instruction-model.integ.ts
+    ├── vault-instruction-watcher.integ.ts                     # 順番・諦める・停止・以前の版の失敗
+    ├── vault-instruction-watch-start.integ.ts                 # 再開位置なしで開いても取りこぼさない
+    ├── vault-instruction-watcher.reconnect.integ.ts           # 接続を壊して、つなぎ直しを確かめる
+    └── setup/
+        ├── with-server-stopped.ts                             # テスト用サーバーを止めてから文書を置く
+        └── instruction-integ-helpers.ts                       # 結合テストの共通の補助関数
 ```
 
 ### 既存ファイルへの修正
@@ -218,7 +269,7 @@ vault-manager は `VaultUploadPackSpawner` が `git upload-pack` を spawn す�
 
 | 要件 | サマリ | コンポーネント |
 |------|--------|--------------|
-| 1.1–1.6 | change stream 購読・冪等処理 | VaultInstructionWatcher |
+| 1.1–1.6 | change stream 購読・冪等処理 | VaultInstructionWatcher, InstructionProcessor, VaultInstructionModel |
 | 2.1–2.8 | 全 op の namespace tree 更新 | VaultNamespaceBuilder, VaultPathMapper, VaultBlobHasher, VaultRepoStorage |
 | 3.1–3.7 | ページパス純関数マッピング | VaultPathMapper |
 | 4.1–4.12 | per-user view 合成・キャッシュ・tree 正規化 | ComposeViewController, VaultViewComposer, VaultTreeNormalizer |
@@ -232,6 +283,22 @@ vault-manager は `VaultUploadPackSpawner` が `git upload-pack` を spawn す�
 | 10.1–10.4 | アプリスケルトン・デプロイ | server.ts, Dockerfile, docker-compose |
 | 11.1–11.5 | storage stats RPC | StorageStatsController, VaultMaintenanceScheduler |
 | 12.1–12.7 | 利用者に対応しない view の起動時の片付け | VaultLegacyAnonymousView, VaultRepoStorage, server-runtime.ts |
+| 13.1–13.3 | 失敗したらその場で再試行し、その間は後続を進めない | InstructionProcessor, retryWithBackoff, VaultInstructionWatcher（1 本の列） |
+| 13.4 | 合計およそ 1 分で打ち切る | InstructionFailurePolicy（`BOUNDED_RETRY_SCHEDULE`） |
+| 13.5 | 記録だけ失敗したら記録だけ再試行 | InstructionProcessor, VaultNamespaceBuilder（`NamespaceStateNotRecordedError`） |
+| 13.6 | 再試行中の停止で未処理のまま残す | VaultInstructionWatcher, InstructionProcessor, retryWithBackoff（`AbortSignal`） |
+| 13.7 | drain にも再試行を適用 | VaultInstructionWatcher → InstructionProcessor |
+| 14.1–14.4 | 使い切ったら諦める・区別して記録する・流し直さない | InstructionProcessor, VaultInstructionModel（`markAbandoned`, `abandonedAt`, `drainCursor`） |
+| 14.5 | `reset-all` は諦めた instruction に手を加えない | VaultInstructionModel（`supersedeUnprocessedBefore`） |
+| 14.6 | 失敗の原因で扱いを変えない | InstructionProcessor, InstructionFailurePolicy |
+| 15.1–15.3 | 種類ごとの方針 | InstructionFailurePolicy（`FAILURE_POLICY_BY_OP`） |
+| 15.4, 15.5 | 「成功するまで」の再試行と、長引く再試行の通知 | InstructionProcessor, InstructionFailurePolicy（`UNBOUNDED_RETRY_SCHEDULE`, `shouldReportRetry`） |
+| 15.6 | 方針の無い種類はすぐ諦める | InstructionProcessor, InstructionFailurePolicy（`failurePolicyFor`） |
+| 16.1 | 諦めたときにエラーを 1 回 | InstructionProcessor |
+| 16.2 | 統計に諦めた件数を含める | StorageStatsController, VaultInstructionModel（`countAbandoned`） |
+| 16.3 | 諦めた記録を保つ | VaultInstructionModel（`abandonedAt` の TTL 索引、30 日） |
+| 17.1–17.3 | 以前の版が残した失敗した instruction | VaultInstructionWatcher, VaultInstructionModel（`abandonLegacyFailures`）, InstructionProcessor（試行回数は諦めるときにだけ書く） |
+| 18.1–18.7 | 接続が壊れたらつなぎ直す | VaultInstructionWatcher, retryWithBackoff, InstructionProcessor（処理の直前の読み直し） |
 
 ---
 
@@ -244,9 +311,13 @@ vault-manager は `VaultUploadPackSpawner` が `git upload-pack` を spawn す�
 | ComposeViewController | HTTP Controller | POST /internal/compose-view の RPC handler | 4.1, 4.7 |
 | GitProxyController | HTTP Controller | git smart HTTP lower-half（spawn pipe） | 5.1–5.5 |
 | HealthController | HTTP Controller | GET /health の監視用エンドポイント | 8.1–8.4 |
-| StorageStatsController | HTTP Controller | GET /internal/storage-stats（admin UI 観測用） | 11.1–11.5 |
-| VaultInstructionWatcher | Service | change stream 購読 + drain + retry | 1.1–1.6 |
-| VaultNamespaceBuilder | Service | instruction → blob/tree/commit + ref 更新 | 2.1–2.8 |
+| StorageStatsController | HTTP Controller | GET /internal/storage-stats（admin UI 観測用） | 11.1–11.5, 16.2 |
+| VaultInstructionWatcher | Service | change stream 購読・drain・順番・つなぎ直し | 1.1, 1.2, 1.6, 13.2, 13.6, 13.7, 17.1, 18.1–18.3, 18.5–18.7 |
+| InstructionProcessor | Service | 1 件の instruction を、読み直しから結果の記録まで処理する | 1.3–1.5, 13.1, 13.3, 13.5, 14.1, 14.6, 15.4–15.6, 16.1, 17.3, 18.4 |
+| InstructionFailurePolicy | Service | instruction の種類ごとの「失敗時の方針」と再試行の間隔 | 13.4, 15.1–15.3, 15.5, 15.6 |
+| retryWithBackoff | Service | 間隔を空けて繰り返す。停止の合図で打ち切る | 13.1, 13.6, 15.4, 18.2, 18.7 |
+| VaultNamespaceBuilder | Service | instruction → blob/tree/commit + ref 更新 | 2.1–2.8, 13.5 |
+| VaultInstructionModel | Model | `vault_instructions` の読み書き | 1.2, 14.2–14.5, 16.2, 16.3, 17.1, 17.2 |
 | VaultViewComposer | Service | namespace merge → user view ref（delta merge + cache） | 4.2–4.8 |
 | VaultTreeNormalizer | Service | merged tree のエントリ名正規化（大小衝突 suffix + 名前の長さの上限） | 4.9–4.12 |
 | VaultRepoStorage | Service | bare repo object I/O 抽象 | 9.1–9.5, 12.2, 12.6 |
@@ -337,13 +408,13 @@ interface ComposeViewResponse {
 | フィールド | 詳細 |
 |-----------|------|
 | Intent | apps/app の admin UI に bare repo のストレージ使用状況を提供する。`vault_namespace_state` の owner 越境を回避するための専用 RPC |
-| 要件 | 11.1–11.5 |
+| 要件 | 11.1–11.5, 16.2 |
 
 **API Contract**
 
 | Method | Endpoint | Auth | Response | Errors |
 |--------|----------|------|----------|--------|
-| GET | `/internal/storage-stats` | Bearer | StorageStatsResponse | 401, 500 |
+| GET | `/internal/storage-stats` | Bearer | StorageStatsResponse に `abandonedInstructionCount: number` を足したもの | 401, 500 |
 
 ```typescript
 // @growi/core から import
@@ -359,6 +430,8 @@ interface StorageStatsResponse {
 
 owner 越境を避け `vault_namespace_state` の集約と git 統計（`git count-objects` 等）で取得する。`lastSquashAt` / `lastGcAt` は `VaultMaintenanceScheduler.getStatus()` から取得し、未実行時は null。O(repo size) の重い走査は行わない。
 
+`abandonedInstructionCount` は、いま残っている諦めた instruction の件数（`VaultInstructionModel.countAbandoned()`）である。諦めた記録は 30 日で消えるので、累計ではない。この項目は `@growi/core` の `StorageStatsResponse` 型には含めず、controller が応答に足している。
+
 ---
 
 ### Services
@@ -367,17 +440,215 @@ owner 越境を避け `vault_namespace_state` の集約と git 統計（`git cou
 
 | フィールド | 詳細 |
 |-----------|------|
-| Intent | vault_instructions コレクションの change stream を購読し、起動時は未処理 instruction を drain する |
-| 要件 | 1.1–1.6 |
+| Intent | instruction を受け取り、発行された順に 1 件ずつ `processInstruction` に渡す。接続・drain・順番・つなぎ直しを持つ |
+| 要件 | 1.1, 1.2, 1.6, 13.2, 13.6, 13.7, 17.1, 18.1–18.3, 18.5–18.7 |
 
 ```typescript
 interface VaultInstructionWatcher {
-  start(): Promise<void>;  // drain → change stream subscribe
-  stop(): Promise<void>;
+  start(): Promise<void>;  // 接続を開き、未処理の instruction の ID を読んだ時点で戻る
+  stop(): Promise<void>;   // 停止の合図を出し、列が終わるのを待ち、接続を閉じる
 }
+
+interface VaultInstructionWatcherOptions {
+  // 再試行とつなぎ直しの待ち時間の実装。省略すると実際に待つ（sleepUnlessAborted）
+  readonly sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
+}
+
+function createVaultInstructionWatcher(options?: VaultInstructionWatcherOptions): VaultInstructionWatcher;
 ```
 
-起動時に `resumeToken` で change stream を再開しつつ、並行して `processedAt: null` の未処理 instruction を drain する（resume token 期限切れ耐性）。`processedAt != null` チェックで at-least-once 配送を冪等化し、失敗時は `attempts++` / `lastError` を記録して retry に委ねる。
+**1 本の列**: instruction の処理と、つなぎ直しを、1 本の Promise の列につないで 1 件ずつ実行する。この直列の処理は順番のためだけでなく正しさのために必要である。`commitAndUpdateRef` は排他なしで親の commit を読んで ref を進めるので、同じ namespace への 2 つの書き込みが同時に走ると一方が失われる。
+
+**`connect()`（起動とつなぎ直しで共通）**:
+
+1. 保存した再開位置（`vault_sync_state.resumeToken`）を読む
+2. change stream を開く。再開位置があればそこから、無ければサーバーの時刻から開く。サーバーの時刻は、過半数に書き込みが確定した時点（`readConcern: majority` の読み取りが返す `operationTime`、`VaultInstructionModel.currentOperationTime()`）を使う。この時点より前の書き込みはすべて確定していて、あとの drain の問い合わせから見える（research.md の「T の取り方」）。開始の時刻は「その時刻を含む」ので、時刻を取る直前に書かれた instruction は、drain と接続の両方から届くことがある。2 回目は処理の直前の読み直しで飛ばす
+3. 受け取りの処理を付ける。drain が終わるまでに届いた instruction は、ID だけをためておく
+4. `abandonLegacyFailures()` を呼ぶ（要件 17.1。本書「Migration Strategy」）。1 件以上を諦めたら、件数だけを error として 1 回出す
+5. 未処理の instruction の ID を、`drainCursor()` の条件と順番（`{ processedAt: null, abandonedAt: null }`、`issuedAt`・`_id` の順）で最初に全部読む。cursor を開いたまま 1 件ずつ処理することはしない。drain の中で再試行する（1 件につき最大 60 秒、`reset-all` は無期限）ので、MongoDB の cursor の時間切れ（10 分）を超えうるためである。読む ID の件数に比例してメモリを使う（research.md の Decision S）
+6. 読んだ ID を順に `processInstruction` に渡す（要件 13.7）。続けて、3 でためておいた ID を届いた順に渡す。ためておく仕組みは、順番のためではない（drain は列の上で動くので、列に直接つないでも drain のあとに処理される）。drain で処理した instruction について再開位置を保存しないことと、drain の件数に含めることのために残している
+7. drain が終わったら、info で `vault-instruction-watcher: drain complete` を 1 行出す（本書「Monitoring」）
+
+`connect()` はつなぎ直しのたびにも実行するので、4 の「以前の版の失敗を諦める」と 7 のログは、起動のときだけでなく、つなぎ直しのたびにも出る。
+
+**`start()`**: 手順 1〜5（接続を開き、以前の版の失敗を諦め、未処理の instruction の ID を読む）が終わった時点で戻る。これらの失敗は起動の失敗である（`start()` が reject する）。読んだ instruction の処理（再試行を含む）と手順 6・7 は、列の上で、起動の完了を待たせずに行う。`server-runtime.ts` は `start()` が戻ったあとでメンテナンスの scheduler と HTTP サーバー（クローンの配信と `/health`）を始めるので、drain の終わりを `start()` で待つと、成功しない instruction があるだけで起動が 1 分以上遅れ、`reset-all` が成功しない間は起動が終わらない。そのあいだ `/health` が応答せず、生存確認で落とされて再起動を繰り返す（research.md の Decision T）。
+
+**drain のあとに届いた instruction**: ID を 1 本の列につなぐ。処理が終わったら、その instruction の再開位置を保存する。結果が `'aborted'` のときは保存しない。
+
+**停止**: `processInstruction` が `'aborted'` を返したら、watcher は停止の合図を出し、drain も列も残りの instruction を処理しない（打ち切った instruction より後の instruction を先に処理しない）。`stop()` は停止の合図を出し、列が終わるのを待ってから接続を閉じる。
+
+**想定外の失敗**: drain の処理の途中で想定外の失敗が起きた場合（`processInstruction` は reject しないので、通常は起きない）は、接続が壊れたときと同じ扱いにして、つなぎ直しから drain し直す。何も処理されないまま止まった状態を残さない。
+
+**接続が壊れたとき**: 本書「接続のつなぎ直し」。
+
+---
+
+#### 接続のつなぎ直し
+
+要件 18 に対応する。
+
+```mermaid
+sequenceDiagram
+  participant CS as change stream
+  participant W as Watcher
+  participant P as 1 本の列
+  CS->>W: error、または停止を求めていない close
+  W->>W: 壊れたことをログに出す。この接続から届く instruction は受け付けない
+  W->>P: つなぎ直しを列につなぐ
+  Note over P: 処理中の instruction（再試行を含む）が終わるのを待つ
+  P->>W: 古い接続を閉じる。開いた直後に壊れる接続が続いていれば待つ
+  loop 成功するか、停止を求められるまで（間隔を空けて）
+    P->>W: connect()
+    W->>CS: 再開位置、またはサーバーの時刻から開く
+    W->>W: 未処理の instruction を drain する
+  end
+```
+
+- **壊れたと判断する条件**: change stream の `error`、および停止を求めていないのに届いた `close`。接続は `error` を出さずに `close` だけを出して止まることがある（サーバー側で cursor が打ち切られた場合や、コレクションが消えた場合。このとき接続は閉じた状態にもならず、以後の instruction は届かない。MongoDB のドライバ 4.17.2 で実測。research.md の「指示を受け取る接続のエラー」）。そのため `close` も `error` と同じに扱う。`error` と `close` が続けて届いても、つなぎ直しは 1 回だけ列につなぐ。この動きはドライバの版に依存するので、ドライバを上げるときは結合テストで確かめ直す（Revalidation Triggers）。
+- 停止の最中なら何もしない。すでに別の接続に置き換わった古い接続のイベントも無視する。
+- **つなぎ直しの手順**: 列の順番が来たら、壊れた接続がすでに別の接続に置き換わっていれば何もしない。そうでなければ古い接続を閉じ、`retryWithBackoff(connect, UNBOUNDED_RETRY_SCHEDULE)` を、成功するか停止を求められるまで実行する（要件 18.2、18.7）。つなぎ直しの失敗は、`shouldReportRetry` が true の試行（1 回目と、以後 20 回ごと）で error、それ以外は debug で出す。つなぎ直しが終わったら、結果を info で出す。
+- **使えない再開位置を捨てる**: 保存した再開位置で開いた接続が、instruction を 1 件も届けないうちに壊れたら、その再開位置は使えないとみなす。つなぎ直しの各試行の前に `vault_sync_state` の再開位置を消し（`VaultSyncStateModel.clearResumeToken()`）、次の `connect()` はサーバーの時刻から開く。再開位置の壊れ方によっては、接続を開いた時点ではエラーにならず、最初の instruction が届いた時点でエラーになる（その instruction は接続からは届かず、つなぎ直しのあとの drain が拾う。実測）。起動のときに使えない再開位置が保存されていた場合も、起動は成功し、そのあとの `error` からつなぎ直しに入る。
+- **開いた直後に壊れる接続が続くとき**: 間隔を空けずにつなぎ直し続けない。「instruction を 1 件も届けず、かつ 5 分未満で壊れた」接続が n 回続いたら、つなぎ直しの前に、再試行と同じ間隔の並び（1・2・4・8・15・30 秒）の n 番目（最長 30 秒）だけ待つ。instruction を届けた接続、または 5 分以上つながっていた接続（健全な接続）が壊れたときは、回数を 0 に戻してすぐにつなぎ直す。5 分は、つなぎ直しの最長の間隔より長く、定期的に打ち切られる接続が出す error のログの量も抑える長さである（research.md の Decision R）。
+- **壊れたことのログ**: 1 回の切断につき 1 回出す。回数が 0（健全な接続が壊れた）のときと、続けて壊れた回数が 1 回目・以後 20 回ごとのときに error、それ以外（続けて壊れた 2〜20 回目など）は debug にする（要件 18.6）。でたらめな再開位置で開いた接続は `close` が先に届くので、そのときのログにはエラーの内容が入らない（ドライバが、閉じたあとの `error` を落とすため。受け入れた制約）。
+- **つなぎ直しの前後で同じ instruction が 2 回届いた場合**: 処理の直前の読み直しで、処理済みと諦めた instruction を飛ばす（要件 18.4）。
+
+**状態**: `接続中（drain 中）` → `接続中（受け取り中）` → `つなぎ直し中` → `接続中（drain 中）` …。どの状態からも `停止` に移る。メモリの中の状態（ためた ID、列）は停止すると失われるが、未処理の instruction は次の起動の drain で拾う。
+
+---
+
+#### 1 件の instruction の処理
+
+```mermaid
+flowchart TD
+  start([instruction の ID を受け取る]) --> load[DB から読み直す<br/>成功するまで再試行]
+  load --> done{無い・処理済み・諦めた?}
+  done -- はい --> skipped([skipped])
+  done -- いいえ --> lookup{種類が方針の表にある?}
+  lookup -- いいえ --> abandon
+  lookup -- はい --> apply[反映する]
+  apply -- 成功 --> mark[処理済みと記録する<br/>成功するまで再試行]
+  apply -- 失敗 --> more{方針に従って<br/>まだ再試行する?}
+  more -- はい --> wait[間隔を空ける] --> apply
+  more -- いいえ --> abandon[諦めたと記録する<br/>成功するまで再試行]
+  mark --> processed([processed])
+  abandon --> abandoned([abandoned])
+  load -. 停止の合図 .-> aborted([aborted: 未処理のまま残す])
+  wait -. 停止の合図 .-> aborted
+  mark -. 停止の合図（1 回は試したあと） .-> aborted
+  abandon -. 停止の合図 .-> aborted
+```
+
+- 「反映する」が `NamespaceStateNotRecordedError` で失敗した場合、次の試行では反映をやり直さず、エラーが持っている続き（`completeRecording`、`vault_namespace_state` の更新）だけを実行する。
+- 方針が「成功するまで再試行を続ける」の場合、「まだ再試行する?」は常に「はい」になる。
+- 列は、この処理が `processed` / `skipped` / `abandoned` のどれかを返すまで、次の instruction に進まない。`aborted` を返したら、列は残りの instruction を処理せずに終わる。
+
+---
+
+#### InstructionProcessor
+
+| フィールド | 詳細 |
+|-----------|------|
+| Intent | 1 件の instruction を、読み直しから結果の記録まで処理する（`vault-instruction-processor.ts`） |
+| 要件 | 1.3–1.5, 13.1, 13.3, 13.5, 14.1, 14.6, 15.4–15.6, 16.1, 17.3, 18.4 |
+
+```typescript
+type InstructionOutcome = 'processed' | 'skipped' | 'abandoned' | 'aborted';
+
+interface ProcessInstructionOptions {
+  readonly signal: AbortSignal;
+  // 待ち時間の実装。渡さなければ実際に待つ。結合テストでは待たない実装を渡す
+  readonly sleep?: RetryOptions['sleep'];
+}
+
+function processInstruction(instructionId: string, options: ProcessInstructionOptions): Promise<InstructionOutcome>;
+```
+
+- **前提**: 呼び出し側が同時に 2 件以上を呼ばない（直列の処理は VaultInstructionWatcher の責務）。この関数は reject しない。
+- **読み直し**: 処理の直前に instruction を DB から読み直す。無い・処理済み・諦めたのどれかなら `'skipped'` を返す（要件 1.3、18.4）。読み直し自体の失敗は、`UNBOUNDED_RETRY_SCHEDULE` で成功するまで再試行する。停止の合図が先に出ていれば試さずに `'aborted'` を返す。
+- **方針を引く**: DB から読んだままの `op` の文字列を `failurePolicyFor` で引く。表に無ければ、反映を試みずに諦める（`attempts` は 0、`lastError` は `op "<op>" has no failure policy`。要件 15.6）。表にあった場合だけ、型の付いた instruction に変換して反映に渡す。
+- **反映の再試行**: `VaultNamespaceBuilder.applyInstruction` を、方針の間隔（`scheduleFor(policy)`）で再試行する。`NamespaceStateNotRecordedError` で失敗したら、以後の試行では反映の代わりにエラーが持つ `completeRecording` を実行する（要件 13.5）。失敗の内容によって、再試行の回数や諦めるかどうかを変えない（要件 14.6）。エラーの種類で変わるのは「次の試行で何を実行するか」だけである。
+- **結果の記録**:
+  - 反映に成功したら、`markProcessed()` を `UNBOUNDED_RETRY_SCHEDULE` で成功するまで再試行する。反映をやり直さない。停止の合図がすでに出ていても、処理済みの記録は必ず 1 回は試す（その 1 回が終わると打ち切る）。試さないと、通常の停止のたびに、反映を終えた instruction が次の起動でもう一度反映される（research.md の Decision N）。
+  - 再試行を使い切ったら、`markAbandoned(attempts, lastError)` を同じく成功するまで再試行する。こちらは、停止の合図が先なら試さずに打ち切る。
+  - 記録の再試行を停止の合図で打ち切ったら `'aborted'` を返す。
+- **試行回数**: 試行の回数と失敗の内容は、メモリの中で数え、諦めるときにだけ DB に書く。再試行のたびには書かない（要件 17.3 の前提。research.md の Decision L）。
+- **最後に処理した時刻**: 処理済みにしたあと、`vault_sync_state.lastProcessedAt` を更新する。この更新の失敗は warn にとどめ、結果に影響させない。
+- **結果ごとの状態**: `'processed'` は `processedAt` が入っている。`'abandoned'` は `abandonedAt`・`attempts`・`lastError` が入り、`processedAt` は null のまま。`'aborted'` は instruction の文書を変えていない（反映に成功していれば Vault には反映済みで、次の起動でもう一度反映される）。
+- **ログ**（logger 名は `growi:vault-manager:vault-instruction-processor`）:
+  - 反映の失敗ごと: debug
+  - 諦めたとき: error を 1 回（識別子・種類・試行した回数・最後の失敗の内容。要件 16.1）
+  - 方針が「成功するまで」の反映の再試行と、読み直し・記録の再試行: `shouldReportRetry` が true の試行（1 回目と、以後 20 回ごと）で error、それ以外は debug（要件 15.5）
+
+---
+
+#### InstructionFailurePolicy
+
+| フィールド | 詳細 |
+|-----------|------|
+| Intent | instruction の種類ごとの「失敗時の方針」と、再試行の間隔を 1 か所で定める（`instruction-failure-policy.ts`） |
+| 要件 | 13.4, 15.1–15.3, 15.5, 15.6 |
+
+```typescript
+type FailurePolicy =
+  | { readonly kind: 'give-up-after-retries' }
+  | { readonly kind: 'retry-until-success' };
+
+// upsert / bulk-upsert / remove / rename-prefix → 'give-up-after-retries'
+// reset-all → 'retry-until-success'
+const FAILURE_POLICY_BY_OP: Readonly<Record<VaultInstructionOp, FailurePolicy>>;
+
+// 表に無い種類（古い種類・未知の種類）には undefined を返す
+function failurePolicyFor(op: string): { readonly op: VaultInstructionOp; readonly policy: FailurePolicy } | undefined;
+
+// 失敗のあと 1, 2, 4, 8, 15, 30 秒待つ（合計 60 秒、最大 7 回試行）。使い切ったら終わり
+const BOUNDED_RETRY_SCHEDULE: RetrySchedule;
+// 同じ間隔で始め、30 秒の間隔で繰り返し続ける
+const UNBOUNDED_RETRY_SCHEDULE: RetrySchedule;
+
+function scheduleFor(policy: FailurePolicy): RetrySchedule;
+
+// 1 回目と、以後 20 回ごと（21, 41, …。30 秒間隔で約 10 分ごと）に true
+function shouldReportRetry(attempt: number): boolean;
+```
+
+- 方針は instruction の種類だけで決まり、失敗の内容は見ない（要件 14.6）。
+- 表は `Record<VaultInstructionOp, FailurePolicy>` で持つ。`@growi/core` に種類が足されたとき、方針を決めないとコンパイルが通らない。
+- `failurePolicyFor` は DB から読んだままの文字列を受け取る。文書の `op` は型の上では `VaultInstructionOp` だが、実際には古い種類や未知の種類が入りうる。ここがその検査をする入口である（prototype のキーに一致しないよう `Object.hasOwn` で引く）。
+
+---
+
+#### retryWithBackoff
+
+| フィールド | 詳細 |
+|-----------|------|
+| Intent | 処理を、間隔を空けて繰り返す。停止の合図が来たら打ち切る（`retry-with-backoff.ts`） |
+| 要件 | 13.1, 13.6, 15.4, 18.2, 18.7 |
+
+```typescript
+interface RetrySchedule {
+  readonly delaysMs: readonly number[];  // n 回目の失敗のあとは delaysMs[n - 1] だけ待つ
+  readonly repeatLast: boolean;          // true: 使い切ったら最後の間隔で続ける。false: 'exhausted'
+}
+
+type RetryResult<T> =
+  | { readonly status: 'succeeded'; readonly value: T; readonly attempts: number }
+  | { readonly status: 'exhausted'; readonly attempts: number; readonly lastError: unknown }
+  | { readonly status: 'aborted'; readonly attempts: number };
+
+interface RetryOptions {
+  readonly schedule: RetrySchedule;
+  readonly signal: AbortSignal;
+  readonly onFailure?: (failure: { readonly attempt: number; readonly error: unknown }) => void;
+  readonly sleep?: (ms: number, signal: AbortSignal) => Promise<void>;  // 既定は sleepUnlessAborted
+}
+
+function retryWithBackoff<T>(step: (attempt: number) => Promise<T>, options: RetryOptions): Promise<RetryResult<T>>;
+```
+
+- 何を繰り返すか、どの間隔で繰り返すかは呼び出し側が渡す。この関数は instruction のことも接続のことも知らない。反映の再試行、読み直しと記録の再試行、つなぎ直しの 3 つの場面で使う。
+- 例外を投げない（`step` の例外は結果として返す。`onFailure` の例外も結果を変えない）。`repeatLast` が true のとき `'exhausted'` は返らない。
+- 試行の前と失敗のあとに停止の合図を見て、出ていれば `'aborted'` を返す。`step` の実行中に出た合図は、その `step` が終わってから見る（途中では打ち切らない）。
+- 待ち時間の既定の実装は `sleepUnlessAborted` の 1 つだけで、watcher も使う。停止の合図が来ると reject せずにすぐ resolve する。
 
 ---
 
@@ -386,22 +657,30 @@ interface VaultInstructionWatcher {
 | フィールド | 詳細 |
 |-----------|------|
 | Intent | 1 件の instruction を実行し、blob/tree/commit を構築して namespace ref を更新する |
-| 要件 | 2.1–2.8 |
+| 要件 | 2.1–2.8, 13.5 |
 
 ```typescript
 interface VaultNamespaceBuilder {
   applyInstruction(instruction: VaultInstructionDoc): Promise<{ namespace: string; commitOid: string }>;
 }
+
+// ref は進んだが、vault_namespace_state の更新が終わっていない
+class NamespaceStateNotRecordedError extends Error {
+  // vault_namespace_state の更新だけをやり直す。反映はやり直さない
+  readonly completeRecording: () => Promise<void>;
+}
 ```
+
+失敗は例外で伝える。どの instruction も「1 つの namespace に commit を 1 回だけ書く」か「commit を書かない（`reset-all`）」のどちらかである。
 
 **各 op の動作（要点）**
 
 `instruction` は `VaultInstructionDoc` 型。`op` はトップレベル（`instruction.op`）でアクセスし、ページ固有フィールドは `instruction.payload.*` でアクセスする。
 
 - **upsert / remove**: `VaultPathMapper.map` で filePath を求め、blob write（content-addressed・既存 OID は no-op）→ tree を root まで再計算 → commit → `updateRef` → `vault_namespace_state.upsert({ version++ })`
-- **bulk-upsert**: revisions を `$in` 1 クエリで取得し、blob hash/write を並列（concurrency 16）化。全 entry を 1 度の tree rebuild・1 commit・1 ref update に集約する（N entries でも state は 1 step）
+- **upsert の revision が見つからない場合**: 例外を投げる。instruction は失敗として扱われ、方針に従って再試行され、使い切れば諦められる
+- **bulk-upsert**: revisions を `$in` 1 クエリで取得し、blob hash/write を並列（concurrency 16）化。全 entry を 1 度の tree rebuild・1 commit・1 ref update に集約する（N entries でも state は 1 step）。revision を取得したあと、entry を「revision が見つかった」「見つからなかった」に分ける。判定は本文の中身ではなく revision の有無で行うので、本文が空の文字列である revision は「見つかった」に入り、空のファイルとして書かれる。見つからなかった entry は tree の変更に含めない（ファイルを書かず、既存のファイルにも手を加えない）。見つからなかった entry が 1 件以上あれば、warn を 1 回出す（`{ instructionId, missingCount, missingRevisionIds }`、メッセージは `bulk-upsert: skipped entries whose revision was not found`）。見つかった entry が 0 件なら、commit を作らずに戻る（`/trash/` だけの instruction と同じ扱い。ref も `vault_namespace_state` も変えない）。commit message の件数（`N entries`、`entryCount`）は、実際に書いた entry の件数である。理由は research.md の Decision V
 - **rename-prefix**: `oldFilePrefix` の subtree を抽出し、`newFilePrefix` へ移す。移動先ディレクトリが既にあれば再帰的に合成し、同名の項目は移動先の側を残す（research.md Decision I）。自分の配下への rename では、`newPrefix` に対応するページ自身のファイルを移動せずその位置に残す。blob は再書き込み不要（content-addressing で OID 不変）
-- **grant-change-prefix**: subtree を抽出し移動先 namespace に mount する。blob は再書き込み不要。両 namespace で namespace 単位 atomic に commit + updateRef
 - **reset-all**: `payload.namespace` は **undefined**（特定 namespace を対象としない全体操作）。`refs/namespaces/` の下を丸ごと消し、`vault_namespace_state` / `vault_user_views` を wipe するが、**object pool は保持**し後続 upsert で content-addressing により再利用する。消す対象を `vault_namespace_state` の記録から決めないのは、`updateRef` と state の記録の間で失敗した namespace の ref が残り、再構築後の書き込みがその古い tree の上に積まれて、削除済みのページが残るため。view の ref と HEAD も同じく消える（`vault_user_views` も消すので、次の合成で作り直される）。`refs/vault/sparse-filters/` は `refs/namespaces/` の外にあるので残る。ロックは `vault_namespace_state` にある namespace を押さえる（`reset-all` と重なりうる書き込みは squash だけで、squash は state の記録をもとにロックするため）
 
 **Commit message フォーマット**（要件 2.8）
@@ -415,11 +694,18 @@ revisionId: <oid>       (upsert)
 entryCount: <number>    (bulk-upsert)
 firstPageId: <oid>      (bulk-upsert)
 lastPageId: <oid>       (bulk-upsert)
-oldPrefix: <path>       (rename-prefix / grant-change-prefix)
+oldPrefix: <path>       (rename-prefix)
 newPrefix: <path>       (rename-prefix)
-fromNamespace: <ns>     (grant-change-prefix)
 issuedAt: <iso8601>
 ```
+
+**ref が進んだあとの失敗**（要件 13.5）
+
+- `commitAndUpdateRef` の順番は、ref の読み取り → commit の作成 → `updateRef` → `vault_namespace_state` の `upsertNamespace`（`commitOid` を書き、`version` を 1 増やす）である。
+- `updateRef` が成功したあとの `upsertNamespace` の失敗は、`NamespaceStateNotRecordedError` に包んで投げる。`updateRef` より前の失敗は、通常の例外である（反映をやり直してよい）。反映をやり直すと、すでに進んだ ref の上にもう一度同じ変更を重ねる。ほとんどの instruction は同じ結果に収束するが、自分の配下への `rename-prefix` はフォルダがもう一段深くなる（要件 2.7）。また `version` が進まないままだと、VaultViewComposer が変更に気づかない。
+- `completeRecording` は、その namespace の ref をその時点で読み直し、読んだ commit で `upsertNamespace` を呼ぶ。反映のときの commit を覚えておいて書くことはしない。反映から `completeRecording` までの間に、squash が同じ namespace の ref を書き換えることがあるためである（squash は ref と `vault_namespace_state` の両方を自分で更新する）。
+- `completeRecording` は、その namespace の排他（`withNamespaceLock`）の中で、ref の読み直しと状態の更新を行う。間に squash が割り込まないようにするためである。`withNamespaceLock` は再入できない（同じ namespace の lock を持ったまま取り直すと永久に待つ）ので、`completeRecording` は lock の外（`applyInstruction` が失敗して戻ったあと）からだけ呼ぶ。
+- `completeRecording` は、ref が無くなっていた場合（`readRef` が null を返した場合）、`NamespaceStateNotRecordedError` ではなく通常の `Error` で失敗する。反映と続きの間に ref を消す書き込みは無いので、設計上は起きない。起きた場合は、InstructionProcessor が反映の失敗と同じく方針に従って再試行するか諦める。
 
 ---
 
@@ -452,7 +738,7 @@ merged tree 確定後、view ごとに大小衝突解消と名前の長さの調
 長さの上限を「mapper 側（`VaultPathMapper.encodeSegment`）ではなく view 側に置く」のは意図的な選択である。mapper 側で切り詰めると次の 2 つが起き、既存 vault を作り直す（再 bootstrap する）必要が出てしまう。
 
 1. namespace repo にはすでに長い名前のエントリが入っている。upsert はファイルごとの差し替えなので古いエントリが消えず、view に古い名前と新しい名前が並ぶ。
-2. `rename-prefix` / `grant-change-prefix` は `mapPrefix()` の結果で保存済みツリーから subtree を探す。切り詰めた prefix は保存済みの長い prefix と一致しないので subtree が見つからず、「すでに目的の状態」と判断してエラーも出さずに何もしないまま終わる（ページの移動が失敗しても気づけない）。
+2. `rename-prefix` は `mapPrefix()` の結果で保存済みツリーから subtree を探す。切り詰めた prefix は保存済みの長い prefix と一致しないので subtree が見つからず、「すでに目的の状態」と判断してエラーも出さずに何もしないまま終わる（ページの移動が失敗しても気づけない）。
 
 view は compose のたびに namespace 群から全エントリを作り直すため、view 側に置けば次の compose で新しい規則が行き渡り、移行作業が要らない。
 
@@ -524,7 +810,7 @@ interface CommitOptions {
 interface VaultPathMapper {
   // pagePath → base filePath（純関数・tree state 非依存・suffix なし）
   map(pagePath: string): string;
-  // page path prefix → file path prefix（rename-prefix / grant-change-prefix 用）
+  // page path prefix → file path prefix（rename-prefix 用）
   mapPrefix(pagePath: string): string;
 }
 ```
@@ -628,7 +914,7 @@ interface MaintenanceStatus {
 | **Squash** | commit 数 > N（デフォルト 1000）**または** 経過時間 > T（デフォルト 1h）。5 分間隔チェック。ただし前回の squash（または最初の commit）の後に書き込みがなければ何もしない | 現 tree OID を取得 → `parents: []` の新 commit → `updateRef` → `vault_namespace_state.version` を 1 に戻す |
 | **GC** | 24h ごと **または** loose object 数 > L（デフォルト 50,000） | `git -c gc.packRefs=false gc --prune=2.weeks.ago` を spawn |
 
-**ref は常に loose ファイルで保つ**: `VaultRepoStorage` の `readRef` / `updateRef` は ref ファイルを直接読み書きし、`packed-refs` を見ない。gc が ref を `packed-refs` にまとめると namespace の HEAD が「無い」と読まれ、次の instruction がその 1 ページだけの root commit で namespace を置き換えてしまう。そのため gc は `gc.packRefs=false` で実行する。それでも `packed-refs` がある場合（過去の gc や手作業の gc）は、ref を戻さずに再構築を求める。`init()` は再構築を促す error ログを出し、`readRef` は例外を投げる（instruction・view の合成・squash が失敗する）。`packed-refs` があるかどうかを確かめられないとき（ファイルが無いことを示す ENOENT 以外のエラー。NFS の一時的な I/O エラーなど）も、同じく読ませずにそのエラーを投げる。squash は名前空間ごとに失敗させず、tick の最初に `packed-refs` の有無を確かめて、squash の確認全体を 1 回だけ失敗させる（error ログは tick ごとに 1 件。名前空間の数だけログが出るのを避ける）。gc の確認はそのまま続ける。view の合成は、合成済みの view をそのまま返せる場合（ref を読まない場合）でも同じ例外を投げる。合成済みの view が、すでに 1 ページに置き換わった名前空間から作られている可能性があるため。loose ファイルがある ref も読ませないのは、過去の gc の後の書き込みで、その名前空間がそのページ 1 件に置き換わっている可能性があるため。`packed-refs` の ref を起動時に loose へ戻さないのは、再構築（`reset-all`）で消したはずの namespace ref も `packed-refs` に残ることがあり、ref だけでは生きている ref と区別できないため。再構築の `reset-all` は `packed-refs` の namespace ref を消し（sparse filter の ref などそれ以外は loose ファイルとして残す）、DB から作り直す。`packed-refs` を消すのは `reset-all` の最後にする。loose ファイルの ref・state・view の記録の削除や、未処理 instruction の処理済み化が途中で失敗したときに、`packed-refs` が残って ref が読めないままになるようにするため（先に消すと、1 ページに置き換わった loose ファイルの ref が読める状態で残る）。再構築より前に出されて未処理のまま残った instruction は、`reset-all` が処理済みにする。残すと、再構築の後の起動時に古い instruction が再実行され、ページが古い版に戻ったり、削除・権限変更が取り消されたりする
+**ref は常に loose ファイルで保つ**: `VaultRepoStorage` の `readRef` / `updateRef` は ref ファイルを直接読み書きし、`packed-refs` を見ない。gc が ref を `packed-refs` にまとめると namespace の HEAD が「無い」と読まれ、次の instruction がその 1 ページだけの root commit で namespace を置き換えてしまう。そのため gc は `gc.packRefs=false` で実行する。それでも `packed-refs` がある場合（過去の gc や手作業の gc）は、ref を戻さずに再構築を求める。`init()` は再構築を促す error ログを出し、`readRef` は例外を投げる（instruction・view の合成・squash が失敗する）。`packed-refs` があるかどうかを確かめられないとき（ファイルが無いことを示す ENOENT 以外のエラー。NFS の一時的な I/O エラーなど）も、同じく読ませずにそのエラーを投げる。squash は名前空間ごとに失敗させず、tick の最初に `packed-refs` の有無を確かめて、squash の確認全体を 1 回だけ失敗させる（error ログは tick ごとに 1 件。名前空間の数だけログが出るのを避ける）。gc の確認はそのまま続ける。view の合成は、合成済みの view をそのまま返せる場合（ref を読まない場合）でも同じ例外を投げる。合成済みの view が、すでに 1 ページに置き換わった名前空間から作られている可能性があるため。loose ファイルがある ref も読ませないのは、過去の gc の後の書き込みで、その名前空間がそのページ 1 件に置き換わっている可能性があるため。`packed-refs` の ref を起動時に loose へ戻さないのは、再構築（`reset-all`）で消したはずの namespace ref も `packed-refs` に残ることがあり、ref だけでは生きている ref と区別できないため。再構築の `reset-all` は `packed-refs` の namespace ref を消し（sparse filter の ref などそれ以外は loose ファイルとして残す）、DB から作り直す。`packed-refs` を消すのは `reset-all` の最後にする。loose ファイルの ref・state・view の記録の削除や、未処理 instruction の処理済み化が途中で失敗したときに、`packed-refs` が残って ref が読めないままになるようにするため（先に消すと、1 ページに置き換わった loose ファイルの ref が読める状態で残る）。再構築より前に出されて未処理のまま残った instruction は、`reset-all` が処理済みにする（`supersedeUnprocessedBefore`。諦めた instruction は条件から外れるので、`abandonedAt` のまま変えず、`processedAt` も入れない）。残すと、再構築の後の起動時に古い instruction が再実行され、ページが古い版に戻ったり、削除・権限変更が取り消されたりする
 
 **書き込みのない namespace は squash し直さない**: squash は、ロックの中で HEAD を読み、`vault_namespace_state` の `version` が 1 で、かつ `commitOid` が HEAD と同じなら何もしない。経過時間の条件は `updatedAt` で判定するので、書き込みのない namespace は毎回この条件に当たる。そのたびに squash すると、tree は同じなのに commit OID だけが変わり、その namespace を含む view がすべて作り直される。`version` が 1 になるのは最初の commit と squash の直後だけで、どちらも親なし commit なので、この 2 つが成り立てば履歴は commit 1 つである。HEAD の commit を git から読んで親の有無を確かめる方法は採らない。何もしないと判定した namespace は `updatedAt` が変わらず 5 分ごとに判定し直すことになり、commit が pack に入っていると、isomorphic-git はそのたびに pack ファイル全体を読むため。`commitOid` も比べるのは、state の記録が ref とずれている場合（`updateRef` の後で state の更新に失敗した場合）に squash して、ずれを直すため
 
@@ -660,19 +946,19 @@ interface MaintenanceStatus {
 
 ### ドメインモデル
 
-- **VaultInstruction**: apps/app から vault-manager への durable な指示。MongoDB outbox として機能。vault-manager は `processedAt` / `attempts` / `lastError` フィールドのみ書き込む
+- **VaultInstruction**: apps/app から vault-manager への durable な指示。MongoDB outbox として機能。vault-manager は `processedAt` / `abandonedAt` / `attempts` / `lastError` フィールドのみ書き込む。apps/app は instruction を作るだけで、これらのフィールドに値を書かない（`abandonedAt` は既定値の null で作られる）
 - **VaultNamespaceState**: 各 namespace の現在の HEAD commit OID と version（view 合成キャッシュ判定用）
 - **VaultUserView**: per-user の合成 view ref キャッシュ。source namespace versions のスナップショットで再合成の要否を判定
 - **VaultSyncState**: change stream resume token と vault-manager の稼働状態（`bootstrap*` フィールドは apps/app owned）
 
 ### 論理データモデル
 
-**vault_instructions コレクション**（apps/app が write、vault-manager が processedAt 書き込み）
+**vault_instructions コレクション**（apps/app が write、vault-manager が processedAt / abandonedAt 書き込み）
 
 ```
 {
   _id: ObjectId,
-  op: 'upsert' | 'bulk-upsert' | 'remove' | 'rename-prefix' | 'grant-change-prefix' | 'reset-all',
+  op: 'upsert' | 'bulk-upsert' | 'remove' | 'rename-prefix' | 'reset-all',
   payload: {
     namespace: string,          // 操作対象 namespace
 
@@ -688,19 +974,52 @@ interface MaintenanceStatus {
       revisionId: ObjectId
     }> | null,
 
-    // rename-prefix / grant-change-prefix
+    // rename-prefix
     oldPrefix: string | null,
-    newPrefix: string | null,     // rename-prefix のみ
-    fromNamespace: string | null  // grant-change-prefix のみ
+    newPrefix: string | null
   },
   issuedAt: Date,
   processedAt: Date | null,       // vault-manager が書き込む
-  attempts: number,               // vault-manager が書き込む
-  lastError: string | null        // vault-manager が書き込む
+  abandonedAt: Date | null,       // vault-manager が書き込む（諦めた時刻）
+  attempts: number,               // vault-manager が書き込む（諦めるときだけ）
+  lastError: string | null        // vault-manager が書き込む（諦めるときだけ）
 }
 インデックス:
-  { processedAt: 1, issuedAt: 1 }
-  TTL: { processedAt: 1, expireAfterSeconds: 86400 }
+  { processedAt: 1, issuedAt: 1 }                         // drain の問い合わせ
+  TTL: { processedAt: 1, expireAfterSeconds: 86400 }      // 処理済みは 24 時間で消える
+  TTL: { abandonedAt: 1, expireAfterSeconds: 2592000 }    // 諦めたものは 30 日で消える（vault-manager の schema）
+```
+
+文書の状態は次の 3 つのどれかである。
+
+| 状態 | `processedAt` | `abandonedAt` | `attempts` | drain での扱い |
+|---|---|---|---|---|
+| 未処理 | null | null（または項目なし） | 0 | 処理する |
+| 処理済み | 日時 | null | 0（以前の版が残した値のこともある） | 何もしない。24 時間後に消える |
+| 諦めた | null | 日時 | 試行した回数 | 何もしない。30 日後に消える |
+
+- 文書を書き換えるのは `markProcessed`（`processedAt` だけ）と `markAbandoned`（`abandonedAt`・`attempts`・`lastError` を 1 回の更新で書く）、`abandonLegacyFailures`、`supersedeUnprocessedBefore` に限る。`processedAt` と `abandonedAt` の両方が入った文書は型では防げないので、書き込む箇所を限ることで防ぐ。
+- `{ processedAt: null, abandonedAt: null, attempts >= 1 }` は、試行回数を再試行のたびに書いていた以前の版が残した文書だけがとる形である。drain の前に `abandonLegacyFailures` が「諦めた」に変える（`abandonedAt` だけを書き、以前の版が書いた `attempts` と `lastError` はそのまま残る。本書「Migration Strategy」）。
+- 方針の無い種類をすぐに諦めた場合、`attempts` は 0、`lastError` は `op "<op>" has no failure policy` になる。
+- 項目の無い文書は `abandonedAt: null` の条件に一致するので、既存の文書を書き換える移行の処理は要らない。
+- drain の問い合わせ `{ processedAt: null, abandonedAt: null }` は、既存の索引 `{ processedAt: 1, issuedAt: 1 }` を使う。未処理と諦めた instruction は、通常どちらも少数なので、`abandonedAt` の絞り込みのための複合索引は足さない。
+
+`VaultInstructionModel`（vault-manager）の操作:
+
+```typescript
+interface IVaultInstructionDocument {
+  markProcessed(): Promise<void>;
+  markAbandoned(attempts: number, lastError: string): Promise<void>;
+}
+
+interface IVaultInstructionModel {
+  drainCursor(): Query;                                  // { processedAt: null, abandonedAt: null } を issuedAt, _id の順に
+  abandonLegacyFailures(): Promise<number>;              // { processedAt: null, abandonedAt: null, attempts >= 1 } を諦めた状態にし、件数を返す
+  countAbandoned(): Promise<number>;                     // abandonedAt が null でない文書の件数
+  watchInserts(start?: WatchInsertsStart): ChangeStream; // 再開位置か、開始の時刻（その時刻を含む）から開く
+  currentOperationTime(): Promise<OperationTime>;        // 過半数に確定した時点（readConcern: majority の operationTime）
+  supersedeUnprocessedBefore(issuedAt: Date): Promise<void>; // reset-all 用。諦めた instruction には手を加えない
+}
 ```
 
 **vault_namespace_state コレクション**（vault-manager owned）
@@ -740,7 +1059,7 @@ interface MaintenanceStatus {
   _id: 'singleton',
 
   // vault-manager owned
-  resumeToken: object | null,       // MongoDB change stream resume token
+  resumeToken: object | null,       // MongoDB change stream resume token（使えないと判断したら null に戻す）
   lastProcessedAt: Date,
   watcherInstanceId: string,        // 多重起動検出用
 
@@ -775,25 +1094,56 @@ refs/namespaces/user-<uid>-view/refs/heads/main         # per-user 合成 view r
 | compose-view の `userId` が空でない文字列でない | 400 Bad Request | ComposeViewController が合成の前に拒否する。view も記録も作らない（要件 4.7） |
 | compose-view 処理失敗 | 500 Internal Server Error | VaultViewComposer の例外をキャッチしてログ記録 |
 | upload-pack spawn 失敗 | 502 Bad Gateway | GitProxyController がプロセスエラーをキャッチ |
-| instruction 処理失敗 | — | `attempts++` / `lastError` 記録、次回 drain で retry |
-| MongoDB 接続失失 | 503（health endpoint） | watcher は接続回復まで待機、health は 503 |
+| instruction の処理の失敗 | — | 下の「instruction の処理の失敗」 |
+| MongoDB 接続失失 | 503（health endpoint） | watcher は読み直し・記録・つなぎ直しを成功するまで再試行して接続の回復を待つ。health は 503 |
 | bare repo 到達不能 | 503（health endpoint） | health check で fs アクセスを確認 |
 | 起動時の片付けの失敗 | — | error ログに残して起動を続け、次の起動で再試行（要件 12.4、本書「起動時の片付け」） |
+
+### instruction の処理の失敗
+
+失敗の原因は分類しない。instruction の種類だけで方針を決める（要件 14.6）。
+
+| 場面 | 対応 | ログ |
+|---|---|---|
+| 反映の失敗（方針: 使い切ったら諦める） | 1, 2, 4, 8, 15, 30 秒の間隔で再試行（最大 7 回）。使い切ったら諦める | 失敗ごとに debug。諦めたときに error を 1 回 |
+| 反映の失敗（方針: 成功するまで。`reset-all`） | 30 秒の間隔まで広げて、成功するまで再試行。その間、後続を止める | 失敗ごとに debug。1 回目と、以後 20 回ごとに error |
+| ref が進んだあとの状態の更新の失敗（`NamespaceStateNotRecordedError`） | 次の試行から、状態の更新（`completeRecording`）だけを、方針の間隔で再試行 | 反映の失敗と同じ |
+| 処理前の読み直し・処理済みの記録・諦めたの記録の失敗 | 成功するまで再試行（反映はやり直さない） | 1 回目と、以後 20 回ごとに error、それ以外は debug |
+| 方針の無い種類の instruction | 反映を試みずに諦める | error を 1 回 |
+| 以前の版が残した、失敗した instruction | drain の前にまとめて諦める | 件数だけを error で 1 回 |
+| change stream の `error`、停止を求めていない `close` | つなぎ直しを、成功するまで再試行（本書「接続のつなぎ直し」） | 切断ごとに 1 回（健全な接続の切断と、続けて壊れた 1 回目・以後 20 回ごとは error、それ以外は debug）。つなぎ直しの失敗は 1 回目と以後 20 回ごとに error |
+| `bulk-upsert` で revision が見つからない | そのページを飛ばす | warn を 1 回（`missingCount`、`missingRevisionIds`） |
+| 再試行・つなぎ直しの最中の停止 | 打ち切る。instruction は未処理のまま残す（処理済みの記録だけは 1 回試す） | info |
+| 処理済みにしたあとの `lastProcessedAt` の更新の失敗 | 結果に影響させない | warn |
 
 ### Monitoring
 
 - `@growi/logger`（pino）で全エラーをログ記録
 - `/health` endpoint で MongoDB・change stream・bare repo 到達性をチェック
-- `vault_instructions` の未処理件数（`processedAt: null`）は apps/app の admin 画面に surface される（本 spec はログのみ）
+- `GET /internal/storage-stats` の `abandonedInstructionCount` で、いま残っている諦めた instruction の件数を確かめられる。諦めた instruction の内容（識別子・種類・試行した回数・最後の失敗の内容）は、諦めたときの error ログと、`vault_instructions` の文書（30 日間残る）で確かめる
 - `VaultMaintenanceScheduler` の job 実行結果（所要時間・対象 namespace 数・before/after object 数）をログに記録
-- `VaultInstructionWatcher` の起動時 drain は処理結果を以下の粒度でログ記録する:
+- `VaultInstructionWatcher` と `InstructionProcessor` は次のログを出す:
 
 | イベント | レベル | 内容 |
 |---------|--------|------|
-| 起動 drain 完了 | INFO | `{ processed, failed, durationMs }` の 1 行 summary（0 件でも出力。watcher が drain phase を完走したことの観測点として機能） |
-| instruction 単発失敗 | DEBUG | `{ instructionId, op, attempts, lastError }`（`attempts < DEAD_LETTER_THRESHOLD` の段階の失敗を可視化。本番では default で抑制されるが、debug 有効時にリトライ挙動を追跡可能） |
-| dead-letter 到達 | ERROR | `attempts === DEAD_LETTER_THRESHOLD` の瞬間のみ。`>=` ではなく `===` で flooding を防ぐ |
-| change stream エラー | ERROR | change stream の `error` イベントを記録 |
+| drain 完了 | INFO | `{ processed, abandoned, legacyFailuresAbandoned, aborted, durationMs }` の 1 行 summary（0 件でも出力）。起動のときとつなぎ直しのたびに出る。`start()` の完了を待たせずに列の上で出るので、HTTP と `/health` が動き始める前後のどちらに出るかは決まっておらず、起動が終わった印には使えない。停止で打ち切られたときも `aborted: true` で出る |
+| 以前の版が残した失敗を諦めた | ERROR | `{ count }`。1 件以上のときだけ |
+| 反映の失敗 | DEBUG | `{ instructionId, op, attempt, error }`。1 回の失敗ごと |
+| 「成功するまで」の再試行が続いている | ERROR | `shouldReportRetry` が true の試行（1 回目、21 回目、41 回目…）のみ |
+| instruction を諦めた | ERROR | `{ instructionId, op, attempts, lastError }`。1 件につき 1 回 |
+| 読み直し・記録の再試行 | ERROR / DEBUG | `shouldReportRetry` が true の試行は ERROR、それ以外は DEBUG |
+| `bulk-upsert` で revision が見つからない | WARN | `{ instructionId, missingCount, missingRevisionIds }` |
+| change stream が壊れた | ERROR / DEBUG | `{ fruitlessConnections, changeStreamError? }`。本書「接続のつなぎ直し」の規則 |
+| つなぎ直しの失敗 | ERROR / DEBUG | `{ attempt, error }`。`shouldReportRetry` が true の試行は ERROR |
+| つなぎ直しの終了 | INFO | `{ attempts, status }` |
+
+### Migration Strategy
+
+- **以前の版が残した、失敗した instruction**: 試行回数を再試行のたびに書いていた以前の版は、失敗した instruction を `{ processedAt: null, attempts >= 1 }` のまま残し、次の起動で流し直していた。いまの版は試行回数を諦めるときにだけ書くので、`{ processedAt: null, abandonedAt: null, attempts >= 1 }` の文書は以前の版だけが作る。drain の前に `abandonLegacyFailures` がこれらを「諦めた」に変える（要件 17.1）。データの移行の処理は無い。何度実行しても結果は同じで、印も要らない（research.md の Decision L）。
+- **以前の版で試行されなかった instruction**: `attempts` が 0 のまま残るので、これまでどおり drain で処理する（要件 17.2）。
+- **apps/app と vault-manager の更新の順番**: どちらを先に更新しても動く。apps/app は要件 2.5 で削除した種類を発行せず、`abandonedAt` を読まない。
+- **storage-stats の応答**: 諦めた instruction の件数は `abandonedInstructionCount` で返す。以前の版が返していた `stuckInstructionCount`（未処理で、試行回数が 5 以上の instruction の件数）は応答に無い。この項目を読むコードはリポジトリの中に無い。
+- **以前の版に戻した場合**: 以前の版は `abandonedAt` を知らないので、諦めた instruction（`processedAt: null`）を次の起動で流し直す。古い instruction が新しい内容を上書きしうる、以前の版の動きに戻る。リリースノートに書く。
 
 ---
 

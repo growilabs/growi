@@ -379,7 +379,7 @@ export class NamespaceStateNotRecordedError extends Error {
 /**
  * Writes vault_namespace_state from the ref as it is now, not from the
  * applied commit: a squash may have rewritten the ref since (see design.md,
- * VaultNamespaceBuilder, change 3).
+ * VaultNamespaceBuilder, "ref が進んだあとの失敗").
  */
 async function recordCurrentRef(namespace: string): Promise<void> {
   const commitOid = await VaultRepoStorage.readRef(nsRef(namespace));
