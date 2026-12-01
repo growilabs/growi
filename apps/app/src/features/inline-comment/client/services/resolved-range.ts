@@ -1,5 +1,10 @@
 import type { ResolvedRange } from '../../interfaces';
-import { type RenderedText, renderedTextOf } from './rendered-text';
+import { splitRangeAroundImages } from './image-in-range';
+import {
+  hasNoRenderedText,
+  type RenderedText,
+  renderedTextOf,
+} from './rendered-text';
 
 /**
  * Reconstructs a DOM `Range` from a single resolved anchor, or `null` when the
@@ -50,15 +55,38 @@ export const rangesById = (
 };
 
 /**
+ * Whether an image is at an edge of `range`: nothing `renderedTextOf` counts
+ * lies between the boundary and the first (or last) image inside it.
+ */
+const hasImageAtEdge = (range: Range): boolean => {
+  const { images } = splitRangeAroundImages(range);
+  if (images.length === 0) {
+    return false;
+  }
+  const head = range.cloneRange();
+  head.setEndBefore(images[0]);
+  const tail = range.cloneRange();
+  tail.setStartAfter(images[images.length - 1]);
+  return hasNoRenderedText(head) || hasNoRenderedText(tail);
+};
+
+/**
  * The Range a comment saved from `selection` will be restored to after a
  * reload. Only text offsets are saved, so an image at either edge of the
  * selection is not part of it; painting the pending highlight with this
  * Range keeps it identical to the saved one.
+ *
+ * Restoring walks the whole container, so it is done only when an image is
+ * at an edge; otherwise the restored Range would paint the same as
+ * `selection`, which is returned as it is.
  */
 export const savedRangeOf = (
   container: HTMLElement,
   selection: Range,
 ): Range | null => {
+  if (!hasImageAtEdge(selection)) {
+    return selection.cloneRange();
+  }
   const renderedText = renderedTextOf(container);
   return rangeForResolved(renderedText, {
     status: 'exact',

@@ -173,6 +173,18 @@ const textOffsetOfBoundary = (
   return length;
 };
 
+/**
+ * Whether `range` holds no character that `text` would count, judged by the same
+ * traversal as `text`. Costs only the size of `range`, not of the whole container.
+ */
+export const hasNoRenderedText = (range: Range): boolean => {
+  let length = 0;
+  walkTextNodes(range.cloneContents(), (textNode) => {
+    length += (textNode.nodeValue ?? '').length;
+  });
+  return length === 0;
+};
+
 export const renderedTextOf = (container: HTMLElement): RenderedText => {
   const { spans, text } = collectTextNodeSpans(container);
 

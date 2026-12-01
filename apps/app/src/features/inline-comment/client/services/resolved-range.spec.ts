@@ -211,4 +211,35 @@ describe('savedRangeOf', () => {
     expect(saved?.toString()).toBe('Before  after');
     expect(saved?.intersectsNode(image)).toBe(true);
   });
+
+  it('drops an image separated from the edge only by text the rendered text skips', () => {
+    const container = document.createElement('div');
+    container.innerHTML =
+      '<span aria-hidden="true">icon</span><img alt="pic"> after.';
+    document.body.appendChild(container);
+    const image = container.querySelector('img') as HTMLImageElement;
+    const selection = document.createRange();
+    selection.setStart(container, 0);
+    selection.setEnd(container.lastChild as Node, ' after'.length);
+
+    const saved = savedRangeOf(container, selection);
+
+    expect(saved?.toString()).toBe(' after');
+    expect(saved?.intersectsNode(image)).toBe(false);
+  });
+
+  it('keeps the selection as it is when no image sits at either edge', () => {
+    const container = document.createElement('div');
+    container.innerHTML = 'Before <video></video> after.';
+    document.body.appendChild(container);
+    const video = container.querySelector('video') as HTMLVideoElement;
+    const selection = document.createRange();
+    selection.setStartBefore(video);
+    selection.setEnd(container.lastChild as Node, ' after'.length);
+
+    const saved = savedRangeOf(container, selection);
+
+    expect(saved?.toString()).toBe(' after');
+    expect(saved?.intersectsNode(video)).toBe(true);
+  });
 });

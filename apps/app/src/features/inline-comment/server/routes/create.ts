@@ -93,8 +93,7 @@ const validator = [
  *            type: string
  *            description: >
  *              The commented passage, exactly as it appears in the rendered text. Must
- *              not be empty or whitespace only. The server does not check that it
- *              occurs in the page.
+ *              not be empty. The server does not check that it occurs in the page.
  *          prefix:
  *            type: string
  *            description: >
@@ -255,7 +254,7 @@ const validator = [
  *          400:
  *            description: >
  *              Invalid input, or the caller is a read-only user (code
- *              `validation_failed`); an empty or whitespace-only `anchor.quote`, or an
+ *              `validation_failed`); an empty `anchor.quote`, or an
  *              `anchorOriginRevisionId` of a revision of another page (code
  *              `inline-comment-create-failed`).
  *            content:
@@ -343,8 +342,7 @@ export const createInlineCommentRouteHandlersFactory = (
         );
         return res.apiv3({ inlineComment }, 201);
       } catch (err) {
-        // The service's only precondition error here is an empty or
-        // whitespace-only anchor.quote.
+        // The service's only precondition error here is an empty anchor.quote.
         logger.error('Failed to create inline comment', err);
         return res.apiv3Err(
           new ErrorV3(
