@@ -682,6 +682,50 @@ describe('backlinks backfill admin routes', () => {
       });
     });
 
+    it('cancels a resume back to stopped even when the run failed before it was planned, keeping its scope', async () => {
+      expect(
+        (await post('start', { kind: 'maxPages', maxPages: 25 })).status,
+      ).toBe(200);
+      const countSpy = vi
+        .spyOn(Page, 'countDocuments')
+        .mockRejectedValueOnce(new Error('db down'));
+      onTestFinished(() => countSpy.mockRestore());
+      await runCron();
+      // The fault must have landed before the plan, or this case is not exercised.
+      expect(await readJob()).toMatchObject({
+        status: 'failed',
+        runTotal: null,
+      });
+      // A refused Resume would leave a failed run with a retry due, which Stop also sends to
+      // stopped with its scope, so the case would pass without being exercised.
+      expect((await post('resume')).status).toBe(200);
+
+      const res = await post('stop');
+
+      expect(res.status).toBe(200);
+      expect(await readJob()).toMatchObject({
+        status: 'stopped',
+        requestedScope: { kind: 'maxPages', maxPages: 25 },
+      });
+      expect((await post('resume')).status).toBe(200);
+    });
+
+    it('cancels a new run request made after a cancelled resume, returning the job to rest', async () => {
+      await patchJob({ ...PREVIOUS_RUN, status: 'stopped' });
+      expect((await post('resume')).status).toBe(200);
+      expect((await post('stop')).status).toBe(200);
+      expect((await post('start', { kind: 'all' })).status).toBe(200);
+
+      const res = await post('stop');
+
+      expect(res.status).toBe(200);
+      expect(await readJob()).toMatchObject({
+        status: 'idle',
+        requestedScope: null,
+        requestedAt: null,
+      });
+    });
+
     it('flags a run under a live lease, leaving its claim for the loop to settle', async () => {
       await claimRunning('owner-live');
 

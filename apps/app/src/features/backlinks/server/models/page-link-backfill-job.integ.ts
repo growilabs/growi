@@ -83,6 +83,7 @@ describe('pagelinkbackfilljobs (integration)', () => {
           'status',
           'requestedScope',
           'requestedAt',
+          'requestType',
           'stopRequested',
           'runCutoff',
           'runTotal',
