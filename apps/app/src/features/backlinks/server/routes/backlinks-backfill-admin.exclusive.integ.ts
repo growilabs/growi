@@ -881,6 +881,40 @@ describe('backlinks backfill admin routes', () => {
       expect(await readStoredJob()).toEqual(before);
     });
   });
+
+  describe('the state Start, Stop and Resume answer with', () => {
+    it.each([
+      [
+        'start',
+        async () => {},
+        () => post('start', { kind: 'all' }),
+        'requested',
+      ],
+      ['stop', () => claimRunning('owner-live'), () => post('stop'), 'running'],
+      [
+        'resume',
+        () => patchJob({ ...PREVIOUS_RUN, status: 'stopped' }),
+        () => post('resume'),
+        'requested',
+      ],
+    ])('%s answers 200 from its own write, without page counts, even when counting pages fails', async (_action, arrange, send, status) => {
+      await arrange();
+      const countSpy = vi
+        .spyOn(Page, 'countDocuments')
+        .mockImplementation(() => {
+          throw new Error('count timed out');
+        });
+      onTestFinished(() => countSpy.mockRestore());
+
+      const res = await send();
+
+      expect(res.status).toBe(200);
+      expect(res.body.state).toMatchObject({ status });
+      expect(res.body.state).not.toHaveProperty('notIncludedCount');
+      expect(res.body.state).not.toHaveProperty('totalPageCount');
+      expect(await readJob()).toMatchObject({ status });
+    });
+  });
 });
 
 describe('backlinks backfill admin routes, audit log', () => {

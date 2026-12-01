@@ -1,5 +1,6 @@
+import type { BackfillJobRow } from '../models/parse-backfill-job-row';
 import {
-  type BackfillJobRow,
+  toBacklinksBackfillJobState,
   toBacklinksBackfillState,
 } from './backfill-admin-state';
 
@@ -20,13 +21,11 @@ const job = (overrides: Partial<BackfillJobRow> = {}): BackfillJobRow => ({
   ...overrides,
 });
 
-const COUNTS = { notIncludedCount: 7, totalPageCount: 10 };
-
-describe('toBacklinksBackfillState', () => {
-  it('reports the progress, coverage and counts with dates as ISO strings', () => {
+describe('toBacklinksBackfillJobState', () => {
+  it('reports the progress and coverage with dates as ISO strings, and no page counts', () => {
     const completedAt = new Date('2026-03-02T10:00:00.000Z');
 
-    const state = toBacklinksBackfillState(
+    const state = toBacklinksBackfillJobState(
       job({
         status: 'stopped',
         processed: 40,
@@ -37,7 +36,6 @@ describe('toBacklinksBackfillState', () => {
         completedAt,
         lastError: 'boom',
       }),
-      COUNTS,
     );
 
     expect(state).toEqual({
@@ -52,20 +50,17 @@ describe('toBacklinksBackfillState', () => {
       lastError: 'boom',
       failedAttempts: 0,
       retryAt: null,
-      notIncludedCount: 7,
-      totalPageCount: 10,
     });
   });
 
   it('reports a failed run waiting to retry with its count and retry time', () => {
-    const state = toBacklinksBackfillState(
+    const state = toBacklinksBackfillJobState(
       job({
         status: 'failed',
         lastError: 'db down',
         failedAttempts: 2,
         retryAt: new Date('2026-03-02T10:15:00.000Z'),
       }),
-      COUNTS,
     );
 
     expect(state).toMatchObject({
@@ -83,16 +78,15 @@ describe('toBacklinksBackfillState', () => {
       leaseExpiresAt: new Date(),
     };
 
-    const state = toBacklinksBackfillState(row, COUNTS);
+    const state = toBacklinksBackfillJobState(row);
 
     expect(state).not.toHaveProperty('claimedBy');
     expect(state).not.toHaveProperty('leaseExpiresAt');
   });
 
   it('reads a partial coverage without its boundary as none, as the run does', () => {
-    const state = toBacklinksBackfillState(
+    const state = toBacklinksBackfillJobState(
       job({ coverage: 'partial', coveredSince: null }),
-      COUNTS,
     );
 
     expect(state).toMatchObject({ coverage: 'none', coveredSince: null });
@@ -100,7 +94,24 @@ describe('toBacklinksBackfillState', () => {
 
   it('throws on a status the job never writes', () => {
     expect(() =>
-      toBacklinksBackfillState(job({ status: 'paused' }), COUNTS),
+      toBacklinksBackfillJobState(job({ status: 'paused' })),
     ).toThrow(/paused/);
+  });
+});
+
+describe('toBacklinksBackfillState', () => {
+  it('reports the job state together with the page counts', () => {
+    const row = job({ status: 'stopped', processed: 40, runTotal: 100 });
+
+    const state = toBacklinksBackfillState(row, {
+      notIncludedCount: 7,
+      totalPageCount: 10,
+    });
+
+    expect(state).toEqual({
+      ...toBacklinksBackfillJobState(row),
+      notIncludedCount: 7,
+      totalPageCount: 10,
+    });
   });
 });
