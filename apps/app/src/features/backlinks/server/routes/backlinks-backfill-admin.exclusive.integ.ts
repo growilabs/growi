@@ -915,6 +915,33 @@ describe('backlinks backfill admin routes', () => {
       expect(await readJob()).toMatchObject({ status });
     });
   });
+
+  describe('when handling a command fails', () => {
+    // A field none of the three writes touches, so each write applies and reading it back fails.
+    const CORRUPT = { completedAt: 'not a date' };
+
+    it.each([
+      [
+        'start',
+        { status: 'stopped', ...CORRUPT },
+        () => post('start', { kind: 'all' }),
+      ],
+      ['stop', { ...FAILED_WITH_RETRY_DUE, ...CORRUPT }, () => post('stop')],
+      [
+        'resume',
+        { ...PREVIOUS_RUN, status: 'stopped', ...CORRUPT },
+        () => post('resume'),
+      ],
+    ])('%s answers 500 without the underlying error message', async (_action, previous, send) => {
+      await patchJob(previous);
+
+      const res = await send();
+
+      expect(res.status).toBe(500);
+      expect(res.body.errors[0].code).toBe('backfill_request_failed');
+      expect(res.body.errors[0].message).not.toMatch(/completedAt/);
+    });
+  });
 });
 
 describe('backlinks backfill admin routes, audit log', () => {
