@@ -17,9 +17,7 @@ import type { UseCodeMirrorEditor } from '../services/index.js';
 import {
   getEditorTheme,
   getKeymap,
-  insertNewlineContinueMarkup,
-  insertNewRowToMarkdownTable,
-  isInTable,
+  insertNewlineOnEnter,
 } from '../services-internal/index.js';
 import type { KeymapResult } from '../services-internal/keymaps/index.js';
 import { useEditorShortcuts } from './use-editor-shortcuts.js';
@@ -46,15 +44,7 @@ const useEnterKeyHandler = (
 ): void => {
   const onPressEnter: Command = useCallback(
     (editor) => {
-      if (
-        autoFormatMarkdownTable &&
-        editor.state.selection.main.empty &&
-        isInTable(editor)
-      ) {
-        insertNewRowToMarkdownTable(editor);
-        return true;
-      }
-      insertNewlineContinueMarkup(editor);
+      insertNewlineOnEnter(editor, autoFormatMarkdownTable ?? false);
       return true;
     },
     [autoFormatMarkdownTable],

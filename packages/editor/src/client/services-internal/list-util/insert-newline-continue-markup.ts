@@ -1,5 +1,9 @@
-import { EditorSelection, type EditorState } from '@codemirror/state';
-import type { EditorView } from '@codemirror/view';
+import {
+  type ChangeSpec,
+  EditorSelection,
+  type EditorState,
+  type SelectionRange,
+} from '@codemirror/state';
 
 // https://regex101.com/r/r9plEA/1
 const indentAndMarkRE =
@@ -12,14 +16,19 @@ type NewlineReplacement = { readonly from: number; readonly insert: string };
 
 const buildReplacement = (
   state: EditorState,
-  from: number,
+  range: SelectionRange,
 ): NewlineReplacement => {
-  const bolPos = state.doc.lineAt(from).from;
-  const strFromBol = state.sliceDoc(bolPos, from);
+  const { from, to } = range;
+  const line = state.doc.lineAt(from);
+  const strFromBol = state.sliceDoc(line.from, from);
 
-  // The text before the cursor is only markdown symbols: clear them
-  if (indentAndMarkOnlyRE.test(strFromBol)) {
-    return { from: bolPos, insert: state.lineBreak };
+  // The line holds nothing but markdown symbols: clear them
+  const isMarkupOnlyLine =
+    range.empty &&
+    indentAndMarkOnlyRE.test(strFromBol) &&
+    state.sliceDoc(to, line.to).trim() === '';
+  if (isMarkupOnlyLine) {
+    return { from: line.from, insert: state.lineBreak };
   }
 
   // The text before the cursor is markdown text: continue the markup
@@ -31,16 +40,13 @@ const buildReplacement = (
   return { from, insert: state.lineBreak };
 };
 
-export const insertNewlineContinueMarkup = (editor: EditorView): void => {
-  const { state } = editor;
-
-  const transaction = state.changeByRange((range) => {
-    const { from, insert } = buildReplacement(state, range.from);
-    return {
-      changes: { from, to: range.to, insert },
-      range: EditorSelection.cursor(from + insert.length),
-    };
-  });
-
-  editor.dispatch(transaction, { userEvent: 'input' });
+export const insertNewlineContinueMarkupInRange = (
+  state: EditorState,
+  range: SelectionRange,
+): { readonly changes: ChangeSpec; readonly range: SelectionRange } => {
+  const { from, insert } = buildReplacement(state, range);
+  return {
+    changes: { from, to: range.to, insert },
+    range: EditorSelection.cursor(from + insert.length),
+  };
 };
