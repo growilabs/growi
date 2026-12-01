@@ -13,9 +13,9 @@ import loginRequiredFactory from '~/server/middlewares/login-required';
 import type { ApiV3Response } from '~/server/routes/apiv3/interfaces/apiv3-response';
 import loggerFactory from '~/utils/logger';
 
+import { readBacklinksIndexState } from '../services/backfill';
 import { findUserGroupIdsForViewer } from '../services/find-user-group-ids-for-viewer';
 import { isPageReadableByViewer } from '../services/is-page-readable-by-viewer';
-import { readBacklinksIndexState } from '../services/read-backlinks-index-state';
 
 const logger = loggerFactory('growi:routes:apiv3:backlink');
 
