@@ -1,8 +1,8 @@
-import type { IBacklinksIndexState } from '../../interfaces/backlink';
+import type { IBacklinksIndexState } from '../../../interfaces/backlink';
 import {
   type BacklinksIndexJobRow,
   toBacklinksIndexState,
-} from './backlinks-index-state';
+} from './panel-state';
 
 const COVERED_SINCE = new Date('2026-03-01T12:00:00.000Z');
 

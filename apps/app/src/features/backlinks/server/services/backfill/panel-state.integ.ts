@@ -1,7 +1,7 @@
 import { prisma } from '~/utils/prisma';
 
-import { throwOnWriteErrors } from '../models/throw-on-write-errors';
-import { readBacklinksIndexState } from './read-backlinks-index-state';
+import { throwOnWriteErrors } from '../../models/throw-on-write-errors';
+import { readBacklinksIndexState } from './panel-state';
 
 const COLLECTION = 'pagelinkbackfilljobs';
 

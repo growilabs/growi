@@ -52,10 +52,10 @@ vi.mock('../services/find-user-group-ids-for-viewer', () => ({
   findUserGroupIdsForViewer: mocks.findUserGroupIdsForViewer,
 }));
 
-// The summary itself is its own module's contract (backlinks-index-state.spec.ts,
-// read-backlinks-index-state.integ.ts); what this endpoint owns is carrying it, and not
-// failing the backlinks when it cannot be read.
-vi.mock('../services/read-backlinks-index-state', () => ({
+// The summary itself is its own module's contract (backfill/panel-state.spec.ts and
+// panel-state.integ.ts); what this endpoint owns is carrying it, and not failing the backlinks
+// when it cannot be read.
+vi.mock('../services/backfill/panel-state', () => ({
   readBacklinksIndexState: mocks.readBacklinksIndexState,
 }));
 
