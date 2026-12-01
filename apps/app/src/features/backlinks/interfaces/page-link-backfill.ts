@@ -18,21 +18,6 @@ export interface BacklinksBackfillProgressData {
   readonly skippedPages: number;
 }
 
-/** A start scope, generic over how its date travels: a string on the wire, a Date once parsed. */
-export type BackfillScopeOf<TDate> =
-  | { readonly kind: typeof BackfillScopeKind.ALL }
-  | {
-      readonly kind: typeof BackfillScopeKind.MAX_PAGES;
-      readonly maxPages: number;
-    }
-  | { readonly kind: typeof BackfillScopeKind.SINCE; readonly since: TDate };
-
-/**
- * Body of `POST /_api/v3/backlinks-backfill/start`: the scope of the run to request; `since` is
- * ISO 8601 and not in the future.
- */
-export type BacklinksBackfillStartRequest = BackfillScopeOf<string>;
-
 /** The statuses of the backfill job document; the only place they are spelled out. */
 export const BacklinksBackfillJobStatus = {
   IDLE: 'idle',

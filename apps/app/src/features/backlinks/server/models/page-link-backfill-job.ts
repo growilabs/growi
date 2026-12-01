@@ -1,9 +1,7 @@
 import type { Prisma, PrismaClient } from '~/generated/prisma/client';
 
-import {
-  type BackfillScopeOf,
-  BacklinksBackfillJobStatus as JobStatus,
-} from '../../interfaces/page-link-backfill';
+import type { BackfillScope } from '../../interfaces/backfill-start-request';
+import { BacklinksBackfillJobStatus as JobStatus } from '../../interfaces/page-link-backfill';
 import {
   type BackfillJobRow,
   parseBackfillJobRow,
@@ -38,9 +36,6 @@ export interface BackfillRunStart {
 export type BackfillCoverageRecord =
   | { readonly coverage: 'partial'; readonly coveredSince: Date }
   | { readonly coverage: 'all' };
-
-/** A validated start scope, as stored in `requestedScope`. */
-export type BackfillScope = BackfillScopeOf<Date>;
 
 /** The checkpoint's view of the admin-owned fields, from the document it just wrote. */
 export interface BackfillCheckpointReply {

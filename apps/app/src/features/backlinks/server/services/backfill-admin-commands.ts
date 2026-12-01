@@ -1,6 +1,6 @@
 import { prisma } from '~/utils/prisma';
 
-import type { BackfillScope } from '../models/page-link-backfill-job';
+import type { BackfillScope } from '../../interfaces/backfill-start-request';
 import type { BackfillJobRow } from '../models/parse-backfill-job-row';
 
 // The admin's commands on the backfill job. Each recreates a missing job document first
