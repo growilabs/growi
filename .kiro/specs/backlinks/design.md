@@ -1130,7 +1130,10 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
   page count, so the line can say "about N older pages are not included". These two are **computed
   when the state is read, not stored**, because pages are created and edited all the time and a
   stored figure would go stale; the count uses the `updatedAt` index and the same range filter as the
-  walk. They are approximate and worded that way ("about"): pages edited after a run move out of the
+  walk. Only GET returns them. Start, Stop and Resume answer with the job document their own write
+  returned, without the counts: a count that failed or timed out after the write would turn a
+  request that already took effect (and was audited, and claimed) into a 500, and the admin's retry
+  would then be refused with 409. They are approximate and worded that way ("about"): pages edited after a run move out of the
   uncovered range, and a percent after a partial run can drift. **Which pages count:** the walk
   scans pages that are neither trashed (`status` not `deleted`) nor empty (`isEmpty` not true),
   matched null-safely for legacy documents. A trashed source is not indexed by the live drain
