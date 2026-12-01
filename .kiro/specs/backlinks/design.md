@@ -235,7 +235,7 @@ apps/app/src/features/backlinks/
     │   ├── backlinks.ts                # SWR hook — useSWRxBacklinks
     │   └── backlinks-backfill.ts       # (B3) SWR hook for the admin state; polls while a run is requested or running
     ├── hooks/
-    │   ├── use-backfill-progress-socket.ts  # (B3) admin-socket progress -> state cache, then revalidate
+    │   ├── use-backfill-progress-socket.ts  # (B3) admin-socket progress -> state cache; revalidate when a run ends
     │   └── use-backfill-actions.ts     # (B3) POST start / stop / resume, refusals toasted
     ├── utils/
     │   ├── backfill-admin-view.ts      # (B3) pure: state -> which row of the admin-settings table, and its controls
@@ -1170,13 +1170,13 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
 
   | Job document | Shown | Controls |
   |---|---|---|
-  | `coverage: none`, idle | "Backlinks have not been built for existing pages" (with the page count) | scope picker + Start |
+  | `coverage: none`, idle | "Backlinks have not been built for existing pages" | scope picker + Start |
   | `requested` / `running` | processed of `runTotal` pages (count and percent, capped as in "Counts shown to the admin"), over the admin Socket.IO channel | Stop; Start disabled |
   | `running` with `stopRequested` | "Stopping…" | none |
   | `failed`, retry due (`retryAt` set) | the last error, and when it retries (`retryAt`, retry `failedAttempts` of 3) | Stop, or Resume to retry now; Start disabled |
   | `failed`, no retry due | the last error; it is not retried | Resume, or a new scope + Start |
   | `stopped` | where it stopped (processed of `runTotal`) | Resume, or a new scope + Start |
-  | `coverage: partial`, idle | "Backlinks are built only for the newer pages", then `<coveredSince>` and "about N of <total>" older pages not included, each on its own labelled line | scope picker + Start |
+  | `coverage: partial`, idle | "Backlinks are built only for the newer pages", then `<coveredSince>` and "about N" older pages not included, each on its own labelled line | scope picker + Start |
   | `coverage: all` | "Backlinks are indexed for all pages (completed `<completedAt>`)" | none |
 
   The line stays after completion instead of hiding the whole section, so an admin who comes back can
