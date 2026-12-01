@@ -216,12 +216,16 @@ apps/app/src/features/backlinks/
 │   │   ├── find-forward-link-health.ts # read query: a page's trashed/broken outbound targets, viewer-filtered
 │   │   ├── page-link-service.ts        # thin Crowi adapter: subscribes to crowi.events.page, owns config access, delegates
 │   │   ├── duty-cycle-rest.ts          # pure: rest owed after measured work at a duty (shared by the drain and the backfill)
-│   │   ├── backfill-range.ts           # (B3) pure: the walk's page filter; scope cutoff + coverage -> the run's updatedAt range; coverage after a run
-│   │   ├── backfill-pacing.ts          # (B3) backfill config validation, rest with the page-rate floor, checkpoint cadence, lease length, failed-run retry schedule
-│   │   ├── backfill-link-resolver.ts   # (B3) in-memory path->id map + permalink id set (one projection query per run)
-│   │   ├── backfill-page.ts            # (B3) one page: body read, size cap, extract, resolve, write; bounded retries
-│   │   ├── page-link-backfill-run.ts   # (B3) one claimed run: first-claim cutoff/total, paced walk, fenced checkpoints and endings
-│   │   └── page-link-backfill-cron.ts  # (B3) CronService start poll: in-process guard, claim, self-stop, admin progress emitter
+│   │   └── backfill/               # (B3) the backfill; index.ts re-exports what PageLinkService and the admin routes use
+│   │       ├── range.ts            # pure: the walk's page filter; scope cutoff + coverage -> the run's updatedAt range; coverage after a run
+│   │       ├── pacing.ts           # backfill config validation, rest with the page-rate floor, checkpoint cadence, lease length, failed-run retry schedule
+│   │       ├── link-resolver.ts    # in-memory path->id map + permalink id set (one projection query per run)
+│   │       ├── page.ts             # one page: body read, size cap, extract, resolve, write; bounded retries
+│   │       ├── run.ts              # one claimed run: first-claim cutoff/total, paced walk, fenced checkpoints and endings
+│   │       ├── cron.ts             # CronService start poll: in-process guard, claim, self-stop, admin progress emitter
+│   │       ├── scope-request.ts    # validates the admin's start request (schema in interfaces/backfill-start-request.ts)
+│   │       ├── admin-commands.ts   # Start / Stop / Resume as results the admin routes map to HTTP
+│   │       └── admin-state.ts      # the state the admin sees: the job document mapped, plus the page counts GET adds
 │   └── routes/
 │       ├── backlinks.ts                # apiv3 route factory (GET) — getBacklinksHandlerFactory
 │       └── backlinks-backfill-admin.ts # (B3) apiv3 admin routes: GET state, POST start (scope), POST stop, POST resume
@@ -903,7 +907,7 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
   duty slightly under target on tiny pages, which is the gentle direction.
   The rest computation is shared with the live drain as one pure function (`restMsFor` in
   `duty-cycle-rest.ts`); the backfill then lengthens the rest to the page-rate floor when that is
-  longer (`restAfterBackfillPageMs` in `backfill-pacing.ts`). The drain's loop and
+  longer (`restAfterBackfillPageMs` in `backfill/pacing.ts`). The drain's loop and
   `handlePageUpsertById` are not reused, because the backfill resolves through the in-memory map.
   The charge is the time spent in a page's attempts, not the backoffs between retries.
   A page-denominated chunk was never a throttle: extraction cost spans ~700× across bodies.
@@ -934,7 +938,7 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
     backfill instead walks every large page of the wiki unattended in one run, which is where a
     cap pays. The live listener therefore keeps parsing every body.
   - Off-thread parsing is the alternative and stays deferred.
-- **Checkpoint cadence and lease** (`backfill-pacing.ts`; provisional, to be confirmed by B3.4's
+- **Checkpoint cadence and lease** (`backfill/pacing.ts`; provisional, to be confirmed by B3.4's
   performance run): the progress marker, the processed and skipped counts, and the lease renewal
   are saved every **100 pages or 10 s, whichever comes first**, checked between pages. 10 s keeps
   a Stop prompt (it takes effect at the next checkpoint) and redoes at most ~10 s of pages after a
@@ -1006,7 +1010,7 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
   of a round trip per page, so it is not added. The same holds for the path map below: a page
   created during a run is not in the run's snapshot, so a link to it written by the backfill reads
   `broken` until the linking page is saved again.
-- **In-memory resolution** (`backfill-link-resolver.ts`): one lightweight projection query over
+- **In-memory resolution** (`backfill/link-resolver.ts`): one lightweight projection query over
   every page (`_id`, `path`, `isEmpty`), loaded at the start of each claimed run, builds `{path →
   _id}` and resolves extracted links by hash lookup — **never** the live `resolveToPageIds` per
   page. The path map holds non-empty pages, trashed ones included, matching the live path lookup.
@@ -1111,7 +1115,7 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
   by the live listener, so skipping the covered range is safe. `coveredSince` moves only when a run
   completes, because the walk is in `_id` order and a stopped or crashed run leaves no clean cutoff;
   it resumes from its marker instead. The range from a scope and the coverage after a run are pure
-  functions (`backfill-range.ts`), tested as tables.
+  functions (`backfill/range.ts`), tested as tables.
 - **Progress marker vs. coverage.** The marker (last `_id` processed in the run) says where
   the active run is, resets at the start of each run, and means nothing once the run ends.
   Coverage says what is finished and persists between runs. The marker is an `_id` position and cannot
@@ -1138,7 +1142,7 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
   scans pages that are neither trashed (`status` not `deleted`) nor empty (`isEmpty` not true),
   matched null-safely for legacy documents. A trashed source is not indexed by the live drain
   either, and an empty page has no body. The filter is `BACKFILL_PAGE_CONDITION` in
-  `backfill-range.ts`, used by the walk, `runTotal`, the `maxPages` cutoff and these counts, so a
+  `backfill/range.ts`, used by the walk, `runTotal`, the `maxPages` cutoff and these counts, so a
   page the backfill skips can never sit in "not included" forever.
 - **Admin settings (what the admin sees).** One state at a time, read from the job document:
 
@@ -1257,7 +1261,7 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
   - Accepted: a fault that strikes just after every checkpoint never reaches the cap. Each retry
     still saves progress, so the run moves toward its end rather than retrying forever, though
     each retry rebuilds the path map.
-  - The schedule is a list of delays in `backfill-pacing.ts` (`BACKFILL_RETRY_DELAYS_MS`), whose
+  - The schedule is a list of delays in `backfill/pacing.ts` (`BACKFILL_RETRY_DELAYS_MS`), whose
     length is the cap. The failure write takes it as a parameter and picks the delay on the
     database, from the stored count in the same write, so the count and the retry time cannot
     disagree.
