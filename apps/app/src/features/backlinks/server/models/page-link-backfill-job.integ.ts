@@ -3,6 +3,7 @@ import { Types } from 'mongoose';
 import type { Prisma } from '~/generated/prisma/client';
 import { prisma } from '~/utils/prisma';
 
+import type { BackfillScope } from '../../interfaces/backfill-start-request';
 import { throwOnWriteErrors } from './throw-on-write-errors';
 
 const COLLECTION = 'pagelinkbackfilljobs';
@@ -804,6 +805,414 @@ describe('pagelinkbackfilljobs (integration)', () => {
           { leaseMs },
         ),
       ).rejects.toThrow(/leaseMs/);
+    });
+  });
+
+  describe('admin requests', () => {
+    const jobs = () => prisma.pagelinkbackfilljobs;
+    const LEASE = { leaseMs: LEASE_MS };
+    const date = (iso: string) => ({ $date: iso });
+
+    /** A run a dead or live owner left mid-way, with the request it came from. */
+    const PREVIOUS_RUN = {
+      requestedScope: {
+        kind: 'since',
+        maxPages: null,
+        since: date('2026-02-01T00:00:00.000Z'),
+      },
+      requestedAt: date('2026-02-10T00:00:00.000Z'),
+      runCutoff: date('2026-02-01T00:00:00.000Z'),
+      runTotal: 50,
+      progressMarker: { $oid: '0000000000000000000000aa' },
+      processed: 20,
+      skippedPages: 3,
+    };
+    const PREVIOUS_PROGRESS = {
+      runTotal: 50,
+      progressMarker: '0000000000000000000000aa',
+      processed: 20,
+      skippedPages: 3,
+    };
+
+    /** The previous run failed, and the poll will retry it on its own. */
+    const FAILED_WITH_RETRY_DUE = {
+      ...PREVIOUS_RUN,
+      status: 'failed',
+      lastError: 'db down',
+      failedAttempts: 2,
+      retryAt: date('2999-01-01T00:00:00.000Z'),
+    };
+
+    /** The previous run failed and will not be retried: its retries are used up. */
+    const FAILED_NOT_RETRIED = {
+      ...PREVIOUS_RUN,
+      status: 'failed',
+      lastError: 'db down',
+      failedAttempts: 4,
+      retryAt: null,
+    };
+
+    const claimRunning = async (owner: string): Promise<void> => {
+      await patchJobDocument({ ...PREVIOUS_RUN, status: 'requested' });
+      if (!(await jobs().tryClaim(owner, LEASE))) {
+        throw new Error('fixture claim failed');
+      }
+    };
+
+    beforeEach(async () => {
+      await jobs().ensureExists();
+    });
+
+    describe('requestStart', () => {
+      const scopes: [string, BackfillScope, Record<string, unknown>][] = [
+        ['all', { kind: 'all' }, { kind: 'all', maxPages: null, since: null }],
+        [
+          'maxPages',
+          { kind: 'maxPages', maxPages: 25 },
+          { kind: 'maxPages', maxPages: 25, since: null },
+        ],
+        [
+          'since',
+          { kind: 'since', since: new Date('2026-01-15T00:00:00.000Z') },
+          {
+            kind: 'since',
+            maxPages: null,
+            since: new Date('2026-01-15T00:00:00.000Z'),
+          },
+        ],
+      ];
+
+      it.each(
+        scopes,
+      )('writes a %s request and clears the previous run, keeping the coverage', async (_kind, scope, storedScope) => {
+        await patchJobDocument({
+          ...FAILED_NOT_RETRIED,
+          coverage: 'partial',
+          coveredSince: date('2026-03-01T00:00:00.000Z'),
+        });
+        const requestedFrom = new Date();
+
+        const written = await jobs().requestStart(scope);
+
+        expect(written).toMatchObject({
+          status: 'requested',
+          runTotal: null,
+          processed: 0,
+          skippedPages: 0,
+          coverage: 'partial',
+          coveredSince: new Date('2026-03-01T00:00:00.000Z'),
+          lastError: null,
+          failedAttempts: 0,
+          retryAt: null,
+        });
+        const job = await readJob();
+        expect(job).toMatchObject({
+          status: 'requested',
+          requestedScope: storedScope,
+          stopRequested: false,
+          runCutoff: null,
+          runTotal: null,
+          progressMarker: null,
+          processed: 0,
+          skippedPages: 0,
+          claimedBy: null,
+          leaseExpiresAt: null,
+        });
+        expect(job?.requestedAt?.getTime()).toBeGreaterThanOrEqual(
+          requestedFrom.getTime() - 1000,
+        );
+      });
+
+      it.each([
+        ['idle', { ...PREVIOUS_RUN, status: 'idle' }],
+        ['complete', { ...PREVIOUS_RUN, status: 'complete' }],
+        ['stopped', { ...PREVIOUS_RUN, status: 'stopped' }],
+        ['failed and not retried', FAILED_NOT_RETRIED],
+      ])('accepts a start from %s as a new run', async (_case, previous) => {
+        await patchJobDocument(previous);
+
+        expect(await jobs().requestStart({ kind: 'all' })).not.toBeNull();
+        // What makes the loop's next claim plan a new run rather than resume the old one.
+        expect(await readJob()).toMatchObject({
+          status: 'requested',
+          runCutoff: null,
+          runTotal: null,
+          progressMarker: null,
+          processed: 0,
+          skippedPages: 0,
+        });
+      });
+
+      it('takes over a run whose owner lease has expired, and refuses that owner later writes', async () => {
+        await claimRunning('owner-dead');
+        await expireLease();
+
+        expect(await jobs().requestStart({ kind: 'all' })).not.toBeNull();
+
+        expect(await readJob()).toMatchObject({
+          status: 'requested',
+          claimedBy: null,
+        });
+        await expect(
+          jobs().checkpoint(
+            'owner-dead',
+            { progressMarker: null, processed: 99, skippedPages: 0 },
+            LEASE,
+          ),
+        ).resolves.toBeNull();
+        expect(await readJob()).toMatchObject({ processed: 0 });
+      });
+
+      it.each([
+        [
+          'a run is requested',
+          () => patchJobDocument({ ...PREVIOUS_RUN, status: 'requested' }),
+        ],
+        ['a run is running under a live lease', () => claimRunning('owner-a')],
+        [
+          'a failed run is waiting to retry',
+          () => patchJobDocument(FAILED_WITH_RETRY_DUE),
+        ],
+        [
+          'coverage is all',
+          () => patchJobDocument({ status: 'complete', coverage: 'all' }),
+        ],
+      ])('is refused when %s, changing nothing', async (_case, arrange) => {
+        await arrange();
+        const before = await readStoredJob();
+
+        expect(await jobs().requestStart({ kind: 'all' })).toBeNull();
+        expect(await readStoredJob()).toEqual(before);
+      });
+
+      it('leaves exactly one request when two starts arrive at once', async () => {
+        const scopes: BackfillScope[] = [
+          { kind: 'maxPages', maxPages: 10 },
+          { kind: 'all' },
+        ];
+
+        const written = await Promise.all(
+          scopes.map((scope) => jobs().requestStart(scope)),
+        );
+
+        expect(written.filter((row) => row != null)).toHaveLength(1);
+        const winner = scopes[written.findIndex((row) => row != null)];
+        expect(await readJob()).toMatchObject({
+          status: 'requested',
+          requestedScope: { kind: winner.kind },
+        });
+      });
+    });
+
+    describe('requestStop', () => {
+      it('cancels a new run request not yet claimed, returning the job to rest with coverage unchanged', async () => {
+        await patchJobDocument({
+          status: 'complete',
+          coverage: 'partial',
+          coveredSince: date('2026-03-01T00:00:00.000Z'),
+        });
+        await jobs().requestStart({ kind: 'all' });
+
+        const written = await jobs().requestStop();
+
+        expect(written).toMatchObject({
+          status: 'idle',
+          coverage: 'partial',
+          coveredSince: new Date('2026-03-01T00:00:00.000Z'),
+        });
+        expect(await readJob()).toMatchObject({
+          status: 'idle',
+          requestedScope: null,
+          requestedAt: null,
+          stopRequested: false,
+        });
+      });
+
+      it.each([
+        ['a stopped run', { ...PREVIOUS_RUN, status: 'stopped' }],
+        ['a failed run', FAILED_NOT_RETRIED],
+      ])('cancels a resume of %s not yet claimed back to stopped, keeping its scope and progress', async (_case, previous) => {
+        await patchJobDocument(previous);
+        await jobs().requestResume();
+
+        expect(await jobs().requestStop()).toMatchObject({
+          status: 'stopped',
+        });
+
+        expect(await readJob()).toMatchObject({
+          status: 'stopped',
+          requestedScope: { kind: 'since' },
+          ...PREVIOUS_PROGRESS,
+        });
+        expect(await jobs().requestResume()).not.toBeNull();
+      });
+
+      it('cancels a resume back to stopped even when the run failed before it was planned, keeping its scope', async () => {
+        await jobs().requestStart({ kind: 'maxPages', maxPages: 25 });
+        await jobs().tryClaim('owner-a', LEASE);
+        // No startRun: the first claim fails before the plan is written.
+        await jobs().finishFailed('owner-a', 'db down', {
+          retryDelaysMs: RETRY_DELAYS_MS,
+        });
+        expect(await readJob()).toMatchObject({
+          status: 'failed',
+          runTotal: null,
+        });
+        // A refused Resume would leave a failed run with a retry due, which Stop also sends to
+        // stopped with its scope, so the case would pass without being exercised.
+        expect(await jobs().requestResume()).not.toBeNull();
+
+        expect(await jobs().requestStop()).not.toBeNull();
+
+        expect(await readJob()).toMatchObject({
+          status: 'stopped',
+          requestedScope: { kind: 'maxPages', maxPages: 25 },
+        });
+        expect(await jobs().requestResume()).not.toBeNull();
+      });
+
+      it('cancels a new run request made after a cancelled resume, returning the job to rest', async () => {
+        await patchJobDocument({ ...PREVIOUS_RUN, status: 'stopped' });
+        expect(await jobs().requestResume()).not.toBeNull();
+        expect(await jobs().requestStop()).not.toBeNull();
+        expect(await jobs().requestStart({ kind: 'all' })).not.toBeNull();
+
+        expect(await jobs().requestStop()).not.toBeNull();
+
+        expect(await readJob()).toMatchObject({
+          status: 'idle',
+          requestedScope: null,
+          requestedAt: null,
+        });
+      });
+
+      it('flags a run under a live lease, leaving its claim for the loop to settle', async () => {
+        await claimRunning('owner-live');
+
+        const written = await jobs().requestStop();
+
+        expect(written).toMatchObject({
+          status: 'running',
+          stopRequested: true,
+        });
+        expect(await readJob()).toMatchObject({ claimedBy: 'owner-live' });
+        await expect(
+          jobs().checkpoint(
+            'owner-live',
+            { progressMarker: null, processed: 21, skippedPages: 3 },
+            LEASE,
+          ),
+        ).resolves.toEqual({ stopRequested: true });
+      });
+
+      it('ends a run whose lease has expired directly, releasing the claim and fencing out its owner', async () => {
+        await claimRunning('owner-dead');
+        await expireLease();
+
+        const written = await jobs().requestStop();
+
+        expect(written).toMatchObject({
+          status: 'stopped',
+          stopRequested: false,
+        });
+        expect(await readJob()).toMatchObject({
+          status: 'stopped',
+          claimedBy: null,
+          leaseExpiresAt: null,
+          ...PREVIOUS_PROGRESS,
+        });
+        await expect(
+          jobs().checkpoint(
+            'owner-dead',
+            { progressMarker: null, processed: 99, skippedPages: 0 },
+            LEASE,
+          ),
+        ).resolves.toBeNull();
+        expect(await readJob()).toMatchObject({ processed: 20 });
+      });
+
+      it('ends a failed run waiting to retry as stopped, cancelling the retry and keeping its progress', async () => {
+        await patchJobDocument(FAILED_WITH_RETRY_DUE);
+
+        const written = await jobs().requestStop();
+
+        expect(written).toMatchObject({
+          status: 'stopped',
+          failedAttempts: 0,
+          retryAt: null,
+        });
+        expect(await readJob()).toMatchObject({
+          stopRequested: false,
+          claimedBy: null,
+          ...PREVIOUS_PROGRESS,
+        });
+        expect(await jobs().tryClaim('poll', LEASE)).toBe(false);
+      });
+
+      it.each([
+        ['idle', { ...PREVIOUS_RUN, status: 'idle' }],
+        ['complete', { ...PREVIOUS_RUN, status: 'complete' }],
+        ['stopped', { ...PREVIOUS_RUN, status: 'stopped' }],
+        ['failed and not retried', FAILED_NOT_RETRIED],
+      ])('is refused in %s, changing nothing', async (_case, previous) => {
+        await patchJobDocument(previous);
+        const before = await readStoredJob();
+
+        expect(await jobs().requestStop()).toBeNull();
+        expect(await readStoredJob()).toEqual(before);
+      });
+    });
+
+    describe('requestResume', () => {
+      it('requests a stopped run again, keeping its scope, range, marker and counts', async () => {
+        await patchJobDocument({ ...PREVIOUS_RUN, status: 'stopped' });
+
+        const written = await jobs().requestResume();
+
+        expect(written).toMatchObject({ status: 'requested', processed: 20 });
+        expect(await readJob()).toMatchObject({
+          status: 'requested',
+          requestedScope: {
+            kind: 'since',
+            since: new Date('2026-02-01T00:00:00.000Z'),
+          },
+          runCutoff: new Date('2026-02-01T00:00:00.000Z'),
+          ...PREVIOUS_PROGRESS,
+        });
+      });
+
+      it.each([
+        ['not retried', FAILED_NOT_RETRIED],
+        ['waiting to retry', FAILED_WITH_RETRY_DUE],
+      ])('requests a failed run (%s) again from its marker, with its retries restored', async (_case, previous) => {
+        await patchJobDocument(previous);
+
+        expect(await jobs().requestResume()).not.toBeNull();
+
+        expect(await readJob()).toMatchObject({
+          status: 'requested',
+          failedAttempts: 0,
+          retryAt: null,
+          lastError: null,
+          ...PREVIOUS_PROGRESS,
+        });
+      });
+
+      it.each([
+        ['idle', () => patchJobDocument({ status: 'idle' })],
+        [
+          'requested',
+          () => patchJobDocument({ ...PREVIOUS_RUN, status: 'requested' }),
+        ],
+        ['running', () => claimRunning('owner-a')],
+        ['complete', () => patchJobDocument({ status: 'complete' })],
+      ])('is refused in %s, changing nothing', async (_case, arrange) => {
+        await arrange();
+        const before = await readStoredJob();
+
+        expect(await jobs().requestResume()).toBeNull();
+        expect(await readStoredJob()).toEqual(before);
+      });
     });
   });
 });
