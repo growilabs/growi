@@ -2,10 +2,8 @@ import type { FormEvent, JSX } from 'react';
 import { useId, useState } from 'react';
 import { useTranslation } from 'next-i18next';
 
-import {
-  BackfillScopeKind,
-  type BacklinksBackfillStartRequest,
-} from '../../interfaces/page-link-backfill';
+import type { BacklinksBackfillStartRequest } from '../../interfaces/backfill-start-request';
+import { BackfillScopeKind } from '../../interfaces/page-link-backfill';
 import {
   type BackfillScopeForm as ScopeFormValue,
   toBackfillStartRequest,

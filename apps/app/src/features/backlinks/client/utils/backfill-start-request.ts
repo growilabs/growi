@@ -1,7 +1,5 @@
-import {
-  BackfillScopeKind,
-  type BacklinksBackfillStartRequest,
-} from '../../interfaces/page-link-backfill';
+import type { BacklinksBackfillStartRequest } from '../../interfaces/backfill-start-request';
+import { BackfillScopeKind } from '../../interfaces/page-link-backfill';
 
 /** The scope picker's raw input. */
 export interface BackfillScopeForm {
@@ -30,7 +28,7 @@ const startOfLocalDay = (value: string): Date | null => {
 
 /**
  * The start request for the picked scope. A convenience before the server's own validation
- * (`backfill-scope-request.ts`), which stays the check.
+ * (`server/services/backfill/scope-request.ts`), which stays the check.
  */
 export const toBackfillStartRequest = (
   form: BackfillScopeForm,

@@ -4,12 +4,13 @@ import type { KeyedMutator } from 'swr';
 import { apiv3Post } from '~/client/util/apiv3-client';
 import { toastError } from '~/client/util/toastr';
 
+import type { BacklinksBackfillStartRequest } from '../../interfaces/backfill-start-request';
 import type {
-  BacklinksBackfillStartRequest,
+  BacklinksBackfillJobState,
   BacklinksBackfillState,
 } from '../../interfaces/page-link-backfill';
 
-type StateResponse = { state: BacklinksBackfillState };
+type StateResponse = { state: BacklinksBackfillJobState };
 
 export interface BackfillActions {
   readonly start: (request: BacklinksBackfillStartRequest) => Promise<void>;
@@ -28,8 +29,13 @@ export const useBackfillActions = (
     async (send: () => Promise<{ data: StateResponse }>) => {
       setIsSubmitting(true);
       try {
-        const response = await send();
-        await mutate(response.data.state, { revalidate: false });
+        const { state } = (await send()).data;
+        // The answer has no not-included count (only GET counts), and no command changes the
+        // coverage it depends on, so the cached count still holds.
+        await mutate(
+          (current) => (current == null ? current : { ...current, ...state }),
+          { revalidate: false },
+        );
       } catch (err) {
         toastError(err);
       } finally {
