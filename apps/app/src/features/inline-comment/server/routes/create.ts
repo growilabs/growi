@@ -92,22 +92,19 @@ const validator = [
  *          quote:
  *            type: string
  *            description: >
- *              The commented passage, exactly as it appears in the rendered text. Each
- *              image in the page body counts as one U+FFFC character. Must not be
- *              empty or whitespace only. The server does not check that it occurs in
- *              the page.
+ *              The commented passage, exactly as it appears in the rendered text. Must
+ *              not be empty or whitespace only. The server does not check that it
+ *              occurs in the page.
  *          prefix:
  *            type: string
  *            description: >
- *              Text right before the passage. Not used to find the passage again,
- *              except for a `quote` of only images and whitespace, which is placed only
- *              where both `prefix` and `suffix` still match. May be empty.
+ *              Text right before the passage. Stored, but not used to find the passage
+ *              again. May be empty.
  *          suffix:
  *            type: string
  *            description: >
- *              Text right after the passage. Not used to find the passage again,
- *              except for a `quote` of only images and whitespace (see `prefix`). May
- *              be empty.
+ *              Text right after the passage. Stored, but not used to find the passage
+ *              again. May be empty.
  *          approxOffset:
  *            type: integer
  *            minimum: 0

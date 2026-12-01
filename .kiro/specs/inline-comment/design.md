@@ -18,7 +18,7 @@
 インラインコメント機能は、ページ本文の読み取り専用ビュー（`RevisionRenderer.tsx` がレンダリングした結果）に対して、閲覧者が選んだテキスト範囲を対象としたコメントを作成・閲覧できるようにする。位置情報はDOM XPathやmarkdownソースの文字オフセットではなく、レンダリング後のプレーンテキストに対する「選択文字列（exact quote）＋前後文脈（prefix/suffix）＋おおよそのオフセット」（W3C Web Annotation Data Model の TextQuoteSelector/TextPositionSelector 相当）として保存し、表示のたびにクライアント側で再検索してハイライトを復元する。
 
 **Users**: ページ閲覧者・編集者が、本文の特定範囲について議論するために利用する。
-**Impact**: 既存のページ末尾コメントスレッド（`apps/app/src/features/comment/`、`/_api/comments.*`）の**投稿・編集・削除・通知の挙動は変更しない**。データは既存の `comments` Prisma/Mongooseモデルに新しいフィールドを追加する形で共存させ、新しい種類の行（インラインコメント）を区別するための識別フィールドを1つ追加する。旧式の一覧取得（`/_api/comments.get`）は、この新しい種類の行を返さない。旧式の一覧取得が使う取得関数（`findCommentsByPageId`／`findCommentsByRevisionId`）がインラインコメントの行を除いて返し、この約束は `comment` スペックの要件 5.2 が定める。インラインコメントを画面に出すための取得と、ページのコメント件数は、`comment` スペックが持つ（`GET /_api/v3/comments` が通常コメントとインラインコメントを1つの平らな一覧で返し、件数はインラインコメントも合算する）。既存の `RevisionRenderer.tsx` に対する変更は「コンテナへのref転送」1点のみに限定する。本文レンダリング用コンポーネントのうち `Header.tsx`／`TableWithEditButton.tsx`／`DrawioViewerWithEditButton.tsx` の3つには、条件付き表示の編集ボタンのアイコン要素へ `aria-hidden="true"` を付与する変更が入る（本文テキストの抽出範囲を安定させるための標準属性の付与であり、これらのコンポーネントの表示条件・振る舞い・見た目は変えない）。同じ目的で、添付ファイルの表示（`RichAttachment.tsx`、`packages/ui` の `Attachment.tsx`）のアイコンと投稿者のアバターを包む要素には `GROWI_DECORATION_ATTR`（`@growi/core` の定数）を付与する（同じく表示・振る舞いは変えない）。既存の `PageView.tsx` に対する変更は、本文コンテナへの参照を得るための配線と、この機能のクライアントコンポーネント3つ（`SelectionCapture`／`InlineCommentHighlight`／`InlineCommentBodyInteraction`。いずれも `next/dynamic(..., { ssr: false })` 経由）およびフック2つ（`useAnchorResolver`／`useSWRxInlineComments`）の組み込みで構成される。`InlineCommentForm` はこの一覧に含まれない——`SelectionCapture` の内部で描画される子コンポーネントであり、`PageView.tsx` が直接組み込むわけではない。また `PageView.tsx` は、この配線とは別に、本文サブツリーを `useMemo` で作った要素（値）としてレンダーする。`useCallback` で作った関数を要素の型にすると、依存が変わるたびにサブツリー全体が再マウントされ、`SelectionCapture` の入力途中のフォームが消えてしまうためである。
+**Impact**: 既存のページ末尾コメントスレッド（`apps/app/src/features/comment/`、`/_api/comments.*`）の**投稿・編集・削除・通知の挙動は変更しない**。データは既存の `comments` Prisma/Mongooseモデルに新しいフィールドを追加する形で共存させ、新しい種類の行（インラインコメント）を区別するための識別フィールドを1つ追加する。旧式の一覧取得（`/_api/comments.get`）は、この新しい種類の行を返さない。旧式の一覧取得が使う取得関数（`findCommentsByPageId`／`findCommentsByRevisionId`）がインラインコメントの行を除いて返し、この約束は `comment` スペックの要件 5.2 が定める。インラインコメントを画面に出すための取得と、ページのコメント件数は、`comment` スペックが持つ（`GET /_api/v3/comments` が通常コメントとインラインコメントを1つの平らな一覧で返し、件数はインラインコメントも合算する）。既存の `RevisionRenderer.tsx` に対する変更は「コンテナへのref転送」1点のみに限定する。本文レンダリング用コンポーネントのうち `Header.tsx`／`TableWithEditButton.tsx`／`DrawioViewerWithEditButton.tsx` の3つには、条件付き表示の編集ボタンのアイコン要素へ `aria-hidden="true"` を付与する変更が入る（本文テキストの抽出範囲を安定させるための標準属性の付与であり、これらのコンポーネントの表示条件・振る舞い・見た目は変えない）。既存の `PageView.tsx` に対する変更は、本文コンテナへの参照を得るための配線と、この機能のクライアントコンポーネント3つ（`SelectionCapture`／`InlineCommentHighlight`／`InlineCommentBodyInteraction`。いずれも `next/dynamic(..., { ssr: false })` 経由）およびフック2つ（`useAnchorResolver`／`useSWRxInlineComments`）の組み込みで構成される。`InlineCommentForm` はこの一覧に含まれない——`SelectionCapture` の内部で描画される子コンポーネントであり、`PageView.tsx` が直接組み込むわけではない。また `PageView.tsx` は、この配線とは別に、本文サブツリーを `useMemo` で作った要素（値）としてレンダーする。`useCallback` で作った関数を要素の型にすると、依存が変わるたびにサブツリー全体が再マウントされ、`SelectionCapture` の入力途中のフォームが消えてしまうためである。
 
 ### Goals
 - 文字単位で選択したテキスト範囲にインラインコメントを作成・表示できる（1.1–2.6）
@@ -137,15 +137,12 @@
 
 「この本文コンテナに今どんな文字が存在するか」を定義する処理は `renderedTextOf`（`services/rendered-text.ts`）**1箇所だけ**であり、コメント作成時（`use-text-selection` の `captureSelection`）とハイライト解決時（`useAnchorResolver`）は同じ関数を通して同じ答えを得る。一本化の対象は本文テキスト（`fullText`）と位置（`startOffset`／`endOffset`／`approxOffset`）であり、`quote` は選択時の原文をそのまま保持する（要件1.4。この違いから生じる帰結はSystem Flowsの「フロー上の決定事項」を参照）。作成時に保存する `approxOffset` と、解決時に `quote-matcher` へ渡す本文テキストが同一の座標系に乗るのはこの一本化によるものであり、除外条件が将来変わっても両方の呼び出し元に自動的に反映される。この性質を満たすため、`renderedTextOf` は「テキストオフセット→DOM位置」（`resolveDomPosition`）と「DOM境界点→テキストオフセット」（`textOffsetOf`）の双方向の変換を提供する。
 
-除外するサブツリーは次の3条件のOR（`isExcludedRoot`）で判定する：
+除外するサブツリーは次の2条件のOR（`isExcludedRoot`）で判定する：
 
 - **`.katex` クラスを持つ要素**（数式）。KaTeXはアクセシビリティ用の `.katex-mathml` とビジュアル表示用の `.katex-html` を並べて出力する二重構造のため、そのまま数えると数式の文字が重複・破綻する
 - **`aria-hidden="true"` を持つ要素**。「装飾であって内容ではない」ことを表す標準の宣言的な印である。たとえば見出し・表・draw.io図に付く編集ボタンのアイコンは、DOM上は Material Symbols のリガチャ名（`edit_square` など）という素のテキストノードとして存在し、その有無は共同編集データの読み込み進捗といったインラインコメントとは無関係なクライアント側の状態で切り替わる。これを本文テキストに含めると、同じページでも読み込みの進み具合によって前後文脈・位置の数え方が変わってしまう
-- **`GROWI_DECORATION_ATTR`（`data-growi-decoration`）を持つ要素**。画面の飾りであって本文ではないが、支援技術からは見えたままにしておく必要がある要素に付ける。添付ファイルの表示のアイコンと投稿者のアバターがこれに当たる。アバターはユーザーページへのリンクとしてフォーカスできるため、`aria-hidden="true"` を付けると操作できる要素を支援技術から隠してしまう
 
 除外すべき対象の知識は、除外する側（`renderedTextOf`）がセレクタを列挙するのではなく、**除外されるべき要素を持つ側**が `aria-hidden="true"` を付けることで表明する（`.claude/rules/coding-style.md` の「実行する側で個別分岐せず、宣言された集合を参照する」原則）。これにより、同じ形の要素が今後どの機能で増えても `renderedTextOf` は変更不要であり、付与する側も `inline-comment` フィーチャーへの依存を持たない。
-
-**本文中の画像（`<img>`）は、それぞれを1文字の `IMAGE_TOKEN`（U+FFFC）として数える**（Requirement 27.1）。画像は文字を持たないため、数えなければ画像だけの選択はクオートが空になり、コメントの対象にできない。除外されたサブツリーの中の画像は数えない（Requirement 27.2）。画像に作成の起点を出す側は、`isCountedImage` で「この画像が本文テキストで1文字として数えられるか」を同じ除外条件で確かめてから出す（数えられない画像にコメントを作ると、クオートに画像の文字が入らないため）。画像を1文字にした理由（Markdown の表記などの長い文字列にしない理由）は research.md を参照。
 
 `lsx`/`drawio`/`mermaid` の出力は除外しない——上記のレンダリング状態属性プロトコルで静定を待ってから抽出するため、他の本文と同様にアンカーの対象に含めてよい。コードブロックも同期的・決定的にレンダリングされるため除外しない。
 
@@ -153,22 +150,12 @@
 
 CSS Custom Highlight API の `::highlight()` は、範囲に含まれる `<img>` の上に背景色を重ねて描く。そのままでは不透明な色（保存済み・一時的な強調）で画像が塗りつぶされ、半透明の色（作成中）でも画像が薄くなる。そこで、ハイライトを描く3つの箇所（`InlineCommentHighlight`・`PendingSelectionHighlight`・`PageView` の一時的な強調）はいずれも `image-in-range` を通して次のように描く（Requirement 26.1–26.3）。
 
-- **文字だけを塗る**: `splitRangeAroundImages(range, isImage)` が、範囲を画像の前後で区切った文字だけの `Range` の列と、範囲に含まれる画像の列を返す。ハイライトには文字だけの `Range` を登録する。画像の判定には `isCountedImage` を渡し、本文テキストで数える画像と同じ画像を対象にする
+- **文字だけを塗る**: `splitRangeAroundImages(range)` が、範囲を画像の前後で区切った文字だけの `Range` の列と、範囲に含まれる画像の列を返す。ハイライトには文字だけの `Range` を登録する
 - **画像には枠線を付ける**: `markImages(images, state)` が画像に `data-inline-comment-image` 属性（状態を空白区切りで並べる）を足し、取り除く関数を返す。要素の追加・移動はせず属性だけを変えるので、React が持つ本文の DOM 構造は変わらない。枠線は、各ハイライトの部品が `imageOutlineSelector(state)` で選んだ画像に、同じ状態のハイライト色トークンで4pxの `outline` を引く。`::highlight()` には `border`/`outline` を使えないため、画像は通常の要素の装飾として描く
 - **優先順位**: 1つの画像が複数の状態にあるときは、`imageOutlineSelector` が最も優先度の高い状態（一時的な強調 > 作成中 > 保存済み）だけに一致するので、枠線は1つだけになる（Requirement 26.4）
 - **当たり判定は元の範囲で行う**: `useHighlightHitTest` には区切る前の `Range`（`rangesById`）を渡すので、画像にポインタを乗せてもポップオーバーが開く
 - **作成中のハイライトは保存後の範囲で描く**: `PendingSelectionHighlight` は選択範囲そのものではなく、保存後に復元される範囲（`savedRangeOf`）を描く。保存するのは文字のオフセットだけなので、範囲の端にある文字を持たない要素は復元される範囲から外れる。作成中もその範囲で描けば、保存の前後で見た目が変わらない（Requirement 26.5）。また、ブラウザ標準の選択色が画像に重ならないよう、本文の `img::selection` を透明にする
 - **終わりの境界は前のノードに寄せる**: `resolveDomPosition` は、範囲の終わりがテキストノードの境目に当たるとき前のノードの末尾に解決する（`'end'` の寄せ方）。後ろのノードの先頭に解決すると、コメントした文字のすぐ後ろにある画像が範囲に入ってしまうため（Requirement 26.6）
-
-### 画像だけを対象にした作成の起点
-
-`ImageCommentButton` は、本文コンテナ上の `pointerover` を見て、数えられる画像（`isCountedImage`）で、保存済みのコメントの範囲に含まれていない画像にポインタが乗ったときだけ、その画像だけを囲む `Range` に対して `SelectionActionButton` を `SelectionPopover` で出す（Requirement 27.3–27.5）。
-
-- `pointerType` が `touch` のとき、キーボードのフォーカス、`useIsCommentActionBlockedForReadOnlyUser` が真のときは出さない（Requirement 27.4）。キーボードとタッチでは、画像も文字と同じく選択から作成する
-- 保存済みのコメントの範囲にある画像に出さないのは、その画像へのポインタでコメントのポップオーバーが開き、ボタンと重なるため
-- ポインタが画像から離れても250ms は消さず、その間にボタンに乗れば出したままにする（画像からボタンへポインタを動かせるように）。Esc で消す
-- ボタンを押すと `SelectionCapture` は `selecting` を通らず、その画像の `Range` を `captureRange` で取り込んで `composing` に入る。`captureRange` は `captureSelection` と同じ取り込み処理で、ドキュメントの選択を変えない
-- `SelectionCapture` は `idle` の段階でだけ `ImageCommentButton` を描く
 
 ### 解決済みオフセットキャッシュを持たない判断
 
@@ -198,7 +185,6 @@ CSS Custom Highlight API の `::highlight()` は、範囲に含まれる `<img>`
 - **配置**は Popper の `top` で、基準の矩形の上に、端の x 座標を中心として置く。上に余白がなければ Popper 標準の `flip` が下側へ切り替える（Requirement 19.4・19.7）。`use-popper-position` はポップオーバー要素のサイズ変化を `ResizeObserver` で拾って位置を計算し直すので、入力フォームの行数が増えても下端が選択範囲の上に固定されたまま上へ伸びる（Requirement 19.6）
 - **入力フォームの幅**は `max-content`（内容に合わせる）を、最小幅 `min(24rem, calc(100vw - 2rem))`・最大幅 `min(40rem, calc(100vw - 2rem))` で挟む（Requirement 23.1–23.4）。どちらも画面幅から左右の余白を引いた値で頭打ちにするのは、Popper の `preventOverflow` は箱をずらすだけで縮めないため。幅が変わったときの位置の再計算は、上の `ResizeObserver` がそのまま受け持つ（Requirement 23.5）
 - `cursorEdge` を渡さない場合、`SelectionPopover` は選択範囲全体の矩形の下側・中央に置く（`bottom`）。`SelectionCapture` は作成の起点・入力フォームのどちらの段階でも `cursorEdge` を渡す
-- 画像にポインタを乗せたときの作成の起点（`ImageCommentButton`）も、画像だけを囲む `Range` に `cursorEdge="end"` を渡して、文字を左から右へ選んだときと同じ位置（画像の上側・終わり側の端）に置く（Requirement 27.5）
 
 ### 解決済みインラインコメントは、一覧で既定で折りたたむ
 
@@ -480,9 +466,7 @@ stateDiagram-v2
 | InlineCommentQuote / InlineCommentStatusBadge | Client / UI | 引用文（押せるボタン。`clamped`で省略表示）と解決済み／未解決の札。`InlineCommentItem`と`CollapsedInlineCommentItem`の両方から使い、2つの表示の見た目を揃える | 20.2 | — | — |
 | InlineCommentListMenu | Client / UI | 三点ボタンとドロップダウン。項目の配列（`InlineCommentListMenuItem`）を受け取って描くだけで、個々の項目の中身を知らない。一覧右端（一括展開）と、狭い画面の起点コメント操作の両方から使う。`ariaLabelKey`でボタンのaccessible nameを差し替える（既定は一覧用）。権限判定では包まない | 22.1-22.2, 22.6-22.7, 24.1 | reactstrap `Dropdown`(P0) | — |
 | resolved-range (`rangeForResolved`, `rangesById`) | Client / ロジック | 解決済みオフセット（`ResolvedRange`）からDOM `Range`を再構築する共有ユーティリティ。`InlineCommentHighlight`・`InlineCommentBodyInteraction`・`PageView.scrollToRange`の3箇所から使われる | 14.2, 15.1-15.2, 15.6, 16.1 | rendered-text(P0) | State |
-| image-in-range (`splitRangeAroundImages`, `markImages`, `imageOutlineSelector`, `isImageInState`) | Client / ロジック | 範囲を画像の前後で区切った文字だけの`Range`と、範囲内の画像を返す。画像に状態の属性を付け外しし、最も優先度の高い状態の画像を選ぶセレクタを返す | 26.1-26.4 | rendered-text(P0) | State |
-| ImageCommentButton | Client / UI | ポインタを乗せた画像に、その画像だけを対象にした作成の起点を出す。押すと画像の`Range`を`SelectionCapture`に渡す | 27.3-27.5 | rendered-text(P0), image-in-range(P0), SelectionPopover(P0), SelectionActionButton(P0), useIsCommentActionBlockedForReadOnlyUser(P0) | — |
-| quote-for-display (`quoteForDisplay`) | Client / ロジック | 保存されたクオートの`IMAGE_TOKEN`を「[Image]」に置き換えて表示用の文字列にする。一覧の引用文・ポップオーバー・入力フォームが使う | 27.6 | rendered-text(P0) | — |
+| image-in-range (`splitRangeAroundImages`, `markImages`, `imageOutlineSelector`) | Client / ロジック | 範囲を画像の前後で区切った文字だけの`Range`と、範囲内の画像を返す。画像に状態の属性を付け外しし、最も優先度の高い状態の画像を選ぶセレクタを返す | 26.1-26.4 | — | State |
 | PendingSelectionHighlight | Client / UI | 作成中（選択中・入力中）の範囲を、保存済みとは別のテーマ対応トークン（半透明）で描画する。画像は塗らずに枠線を付け、保存後に復元される範囲で描く | 14.1, 14.2, 14.3, 14.4, 26.1-26.5 | `--grw-inline-comment-marker-bg-pending`(P0) | — |
 | use-highlight-hit-test (`useHighlightHitTest`) | Client / ロジック | document上のpointermove/clickの座標を、引数で受け取った各`Range`の`getClientRects()`と比較し、当たったコメントidと発生源（hover/click）を返す | 15.1, 15.2, 15.6 | `useDeviceLargerThanMd`(P0)。判定対象の`Range`は呼び出し側（`InlineCommentBodyInteraction`が`rangesById`で作る）から引数で受け取る | State |
 | InlineCommentBodyInteraction / InlineCommentPreviewPopover / InlineCommentPopoverEntry | Client / UI | 当たり判定結果に応じてポップオーバーの開閉・対象コメントを決定する（`InlineCommentBodyInteraction`）。クリックは即座にピン留めし、hoverは出現(150ms)・消失(250ms)双方に遅延を設けたうえで、ポインタがポップオーバー自体に到達した時点で同じピン留め状態へ昇格させる（以後は明示的な閉じる操作まで維持）。ポップオーバーは`CommentCard`を使わず独自のフラットなマークアップで描き、起点コメント・返信の1件ごとの表示は共通の`InlineCommentPopoverEntry`が受け持つ（違いは引用ブロックと解決トグル・閉じるボタンの有無のみ）。内容確認＋簡易返信欄に加え、起点コメント・返信双方の投稿者本人限定の編集・削除手段（起点の削除は返信も道連れに削除する）、解決する切り替えボタン（起点コメントのみ。一覧側`InlineCommentItem`と同じ判定・マークアップを個別に実装。ただし一覧側は広い画面ではホバーでのみ表示し（狭い画面では三点メニューに入る）、ポップオーバー側は常に表示する——解決トグルのUIは一覧とポップオーバーで共有コンポーネント化していない。状態バッジは持たない——未解決のコメントに対してしか開かれないため）、引用の帯を表示する。返信は投稿日時の古い順に並べ直して表示する。対象コメントが解決済み（または削除済み）になり`inlineComments`から消えた時点で`pinnedId`/`hoverPreviewId`をクリアしポップオーバーを閉じる | 15.1-15.17, 4.6, 2.7, 9.5 | use-highlight-hit-test(P0), resolved-range(P0), createReply(P0), resolve(P0), update(P0), updateReply(P0), remove(P0), removeReply(P0), MentionAwareCommentInput(P0) | Service, State |
@@ -624,8 +608,8 @@ function hasRenderingElements(container: HTMLElement): boolean;
 
 | Field | Detail |
 |---|---|
-| Intent | 除外対象のサブツリーを読み飛ばしたプレーンテキスト（画像は1文字）と、テキストオフセット⇄DOM位置の双方向の対応を構築する。「このコンテナに今どんな文字が存在するか」の唯一の情報源 |
-| Requirements | 1.2, 1.3, 2.1, 2.2, 2.3, 5.1, 5.2, 26.6, 27.1, 27.2 |
+| Intent | 除外対象のサブツリーを読み飛ばしたプレーンテキストと、テキストオフセット⇄DOM位置の双方向の対応を構築する。「このコンテナに今どんな文字が存在するか」の唯一の情報源 |
+| Requirements | 1.2, 1.3, 2.1, 2.2, 2.3, 5.1, 5.2, 26.6 |
 
 **Contracts**: Service [ ] / API [ ] / Event [ ] / Batch [ ] / State [x]
 
@@ -649,8 +633,7 @@ interface RenderedText {
 
 function renderedTextOf(container: HTMLElement): RenderedText;
 ```
-- 除外条件は `isExcludedRoot(node)` として1箇所にまとめる: `.katex` クラスを持つ要素、`aria-hidden="true"` を持つ要素、または `GROWI_DECORATION_ATTR` を持つ要素。それぞれの理由はArchitecture節「本文テキストの抽出範囲」を参照
-- 除外されていない `<img>` は、テキストノードと同じ1つの単位として走査し、`text` には `IMAGE_TOKEN`（U+FFFC）1文字として入れる。`isCountedImage(image, container)` は、画像から `container` までの祖先に除外対象がないかを同じ `isExcludedRoot` で確かめ、走査と同じ答えを返す
+- 除外条件は `isExcludedRoot(node)` として1箇所にまとめる: `.katex` クラスを持つ要素、または `aria-hidden="true"` を持つ要素。それぞれの理由はArchitecture節「本文テキストの抽出範囲」を参照
 - **判定は要素そのものに対してのみ行い、祖先を遡らない。** `aria-hidden` は除外したい要素そのものに付ける前提である。この判定に祖先参照や算出スタイル参照（例: `getComputedStyle(el).display`）を足してはならない——`textOffsetOf` は後述の通りレイアウトを持たないクローンDOM上でこの同じ判定を評価するため、`text` 側の判定結果と静かに食い違う
 - `textOffsetOf` は、`container` の先頭から `(node, offset)` までを範囲とする `Range` を作り、その `cloneContents()` に対して `text` を構築したのと同一の走査関数（除外条件込み）を適用して文字数を数える。走査ロジックを2箇所に複製しないことで、2方向の変換が食い違わない。部分的に選択された除外対象の要素も属性ごとクローンされるため、`isExcludedRoot` が引き続きそれを弾き、除外済みサブツリー内部の境界は自然に「その直前までの長さ」になる
 - 呼び出し元は2つあり、どちらも同じインスタンス経由で本文テキストと位置を得る: コメント作成時の `use-text-selection`（`fullText`／`startOffset`／`endOffset`）と、ハイライト解決時の `useAnchorResolver`
@@ -660,8 +643,8 @@ function renderedTextOf(container: HTMLElement): RenderedText;
 
 | Field | Detail |
 |---|---|
-| Intent | 選択したテキスト（クオート）だけを `RenderedText.text` から探す。まず完全一致を試し、見つからなければNFC正規化後のあいまい一致を試す。同じ文字列が複数ある場合は、記録した `approxOffset` に最も近い候補を選ぶ。`prefix`／`suffix` は、画像だけのクオートの場合を除いて検索に使わない |
-| Requirements | 2.1, 2.2, 2.3, 5.1, 5.2, 5.3, 27.7, 27.8 |
+| Intent | 選択したテキスト（クオート）だけを `RenderedText.text` から探す。まず完全一致を試し、見つからなければNFC正規化後のあいまい一致を試す。同じ文字列が複数ある場合は、記録した `approxOffset` に最も近い候補を選ぶ。`prefix`／`suffix` は検索に使わない |
+| Requirements | 2.1, 2.2, 2.3, 5.1, 5.2, 5.3 |
 
 **Contracts**: Service [x] / API [ ] / Event [ ] / Batch [ ] / State [ ]
 
@@ -677,14 +660,12 @@ function matchQuote(text: string, anchor: InlineCommentAnchor): QuoteMatchResult
 
 **アルゴリズム契約（brief.md の Constraints を具体化）**:
 1. まず正規化前の `text` に対して `anchor.quote` の完全一致箇所を**すべて**列挙する（`String.prototype.indexOf` を使った反復検索）。1件以上見つかれば、`anchor.approxOffset` に最も近い開始位置を持つ候補を選び、`status: 'exact'` としてそのオフセットを返す（クオートがページ内に複数回出現する場合の曖昧性を、作成時に記録したおおよその位置で解消する。`approxOffset` はこの目的のためだけに保存・使用し、他の用途では読まない）
-2. 完全一致が0件であれば、`text` と `anchor.quote` の両方を `String.prototype.normalize('NFC')` で正規化し（`anchor.prefix`／`anchor.suffix` は使わない。理由は research.md）、`approx-string-match` の `search(normalizedText, normalizedQuote, maxErrors)` を実行する。`maxErrors` は `Math.min(Math.ceil(quote.length * 0.2), 20, quote.length - 1)`（クオート長の20%、ただし20編集を上限とするキャップ付き。さらにクオートの文字数より少なくする。ずれの数がクオートの文字数と同じだと、短いクオートが同じ長さの任意の文字列に一致してしまうため（Requirement 27.8）。長いクオートほど誤差を甘くしすぎないための固定上限。2つの値は `quote-matcher.ts` の定数 `FUZZY_MATCH_ERROR_RATE`／`FUZZY_MATCH_MAX_ERRORS` として切り出してあり、`quote` の長さは正規化前の長さを使う）
+2. 完全一致が0件であれば、`text` と `anchor.quote` の両方を `String.prototype.normalize('NFC')` で正規化し（`anchor.prefix`／`anchor.suffix` は使わない。理由は research.md）、`approx-string-match` の `search(normalizedText, normalizedQuote, maxErrors)` を実行する。`maxErrors` は `Math.min(Math.ceil(quote.length * 0.2), 20)`（クオート長の20%、ただし20編集を上限とするキャップ付き。長いクオートほど誤差を甘くしすぎないための固定上限。2つの値は `quote-matcher.ts` の定数 `FUZZY_MATCH_ERROR_RATE`／`FUZZY_MATCH_MAX_ERRORS` として切り出してあり、`quote` の長さは正規化前の長さを使う）
 3. `approx-string-match` が複数の候補を返した場合は、`anchor.approxOffset` を同じNFC正規化後の座標系に変換した上で、最も近い開始位置を持つ候補を選ぶ（ステップ1と同じ曖昧性解消の考え方）
 4. 選ばれた候補の一致位置は正規化後の `normalizedText` 上のオフセットである。これを正規化前の `text` 上のオフセットへ逆変換する（`normalized-offset-mapping.ts`）。逆変換は、正規化前後の文字列を先頭から並行して走査し、各正規化ステップが何コード単位を消費・生成したかを記録することで実装する（結合文字・互換分解でコード単位数が変わりうるため、単純な差分オフセットの流用はしない）。この関数はステップ3の `approxOffset` 変換にも同じロジックを使う。逆変換の前に、一致の終了位置を `snapToGraphemeEnd` で書記素境界まで後ろへ延ばす（終了位置が NFC で書き換えられた文字の途中に当たると、逆変換でその文字の先頭へ丸められ、文字が一致から落ちるため。NFC は書記素の境界をまたいで書き換えないので、書記素境界は逆変換で正確に戻せる）
 5. あいまい一致でも見つからなければ `status: 'not_found'` を返す（2.4, 5.3）
 
-**画像だけのクオートの例外**（Requirement 27.7）: クオートが `IMAGE_TOKEN` と空白だけからなるときは、上の手順の代わりに `matchImagesInContext` を使う。完全一致箇所のうち、直前の本文が `anchor.prefix` で終わり、かつ直後の本文が `anchor.suffix` で始まるものだけを候補にし、その中から `approxOffset` に最も近いものを選ぶ。候補がなければ、あいまい一致は試さずに `status: 'not_found'` を返す。どの画像も同じ1文字なので、クオートだけでは画像を見分けられないため（理由は research.md）
-
-`matchQuote` は選択したテキスト（クオート）だけを探し、`anchor.prefix`／`anchor.suffix` は使わない（画像だけのクオートを除く）。`prefix`／`suffix` の文脈窓は `matchQuote` ではなく、選択を取り込む側の `use-text-selection.ts`（`buildPrefixWindow`／`buildSuffixWindow`）がコメント作成時に作る。選択位置の周辺のテキストに対して `Intl.Segmenter(locale, { granularity: 'grapheme' })` で書記素境界を求め、目標の窓サイズに収まる最も近い境界へ**内側に**スナップする。各セグメントの `index` はコード単位オフセットであり、そのままスライスの境界に使うため、単位の変換は要らない。
+`matchQuote` は選択したテキスト（クオート）だけを探し、`anchor.prefix`／`anchor.suffix` は使わない。`prefix`／`suffix` の文脈窓は `matchQuote` ではなく、選択を取り込む側の `use-text-selection.ts`（`buildPrefixWindow`／`buildSuffixWindow`）がコメント作成時に作る。選択位置の周辺のテキストに対して `Intl.Segmenter(locale, { granularity: 'grapheme' })` で書記素境界を求め、目標の窓サイズに収まる最も近い境界へ**内側に**スナップする。各セグメントの `index` はコード単位オフセットであり、そのままスライスの境界に使うため、単位の変換は要らない。
 
 #### `resolved-range` (`rangeForResolved`, `rangesById`)
 
@@ -844,8 +825,6 @@ model comments {
 - **他の利用者による解決／未解決の切り替えでは、展開済みの記録は消えない。** 記録を消すのは自分の操作で包んだ `resolve` が成功したときだけで、他の利用者の切り替えは再取得されたときに「解決済み かつ 集合にない なら折りたたみ」の規則どおりに表示される。そのため、自分が展開していたコメントを他の利用者が未解決に戻し、さらに解決済みにした場合は、展開されたまま残る
 - **折りたたみ中は編集・削除・解決の切り替えができない。** 一度展開する必要がある（折りたたみの目的は一覧を短くすることで、操作を並べると高さも情報量も減らないため）
 - **展開済みの集合には、削除されたコメントの id が残ることがある。** 集合はページを開いている間だけの小さなもので、実害はない
-- **画像を1文字として数える前に作られたコメントのうち、短いクオートの中に画像が複数あるものは、ハイライトが復元されないことがある。** そのころのクオートには画像の文字が入っていないため、画像の数だけ現在の本文とずれる。画像が1つならあいまい一致で見つかるが、短いクオートに複数あるとずれが許容範囲を超える。コメント自体は一覧に残る
-- **画像だけのコメントは、画像の前後の文字（前後文脈の範囲。それぞれ最大40文字）を編集するとハイライトされなくなる。** 別の画像に移るのを防ぐために前後文脈の一致を求めているため。コメント自体は一覧に残る
 
 ## Supporting References
 
