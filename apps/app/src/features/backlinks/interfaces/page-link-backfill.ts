@@ -53,10 +53,11 @@ export interface BacklinksBackfillJobState {
   readonly retryAt: string | null;
 }
 
-/** The job state with its page counts, which only GET computes. */
+/** The job state with the not-included count, which only GET computes. */
 export interface BacklinksBackfillState extends BacklinksBackfillJobState {
-  /** Pages the walk scans that the coverage does not include yet; computed on read. */
-  readonly notIncludedCount: number;
-  /** Pages the walk scans (neither trashed nor empty); computed on read. */
-  readonly totalPageCount: number;
+  /**
+   * Pages the walk scans that a partial coverage does not include yet, counted on read; null
+   * unless coverage is `partial`.
+   */
+  readonly notIncludedCount: number | null;
 }

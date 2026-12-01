@@ -10,10 +10,8 @@ import {
 } from '../../../interfaces/page-link-backfill';
 import type { BackfillJobRow } from '../../models/parse-backfill-job-row';
 import {
-  BACKFILL_PAGE_CONDITION,
   type BackfillCoverage,
   backfillPageFilter,
-  runRangeFor,
   toBackfillCoverage,
 } from './range';
 
@@ -23,11 +21,6 @@ const JOB_STATUSES: ReadonlySet<string> = new Set(
 
 const isJobStatus = (status: string): status is BacklinksBackfillJobStatus =>
   JOB_STATUSES.has(status);
-
-interface BackfillPageCounts {
-  readonly notIncludedCount: number;
-  readonly totalPageCount: number;
-}
 
 /**
  * The job document as the admin sees it. The claim (`claimedBy`, which names a host and pid) is
@@ -61,37 +54,35 @@ export const toBacklinksBackfillJobState = (
 };
 
 /**
- * The job state with its page counts, as GET returns it.
+ * The job state with the not-included count, as GET returns it.
  *
  * @throws when the stored status is not one the job writes
  */
 export const toBacklinksBackfillState = (
   job: BackfillJobRow,
-  counts: BackfillPageCounts,
+  notIncludedCount: number | null,
 ): BacklinksBackfillState => ({
   ...toBacklinksBackfillJobState(job),
-  ...counts,
+  notIncludedCount,
 });
 
-const countPages = (filter: Record<string, unknown>): Promise<number> =>
-  mongoose.model<PageDocument, PageModel>('Page').countDocuments(filter).exec();
-
-// Computed on read, not stored: design.md, "Counts shown to the admin".
-const countPagesFor = async (
+// Computed on read, not stored, and only where coverage is partial: design.md, "Counts shown
+// to the admin".
+const countNotIncluded = (
   coverage: BackfillCoverage,
-): Promise<BackfillPageCounts> => {
-  // Not included = what a run over every page would still walk.
-  const range = runRangeFor(null, coverage);
-  const [totalPageCount, notIncludedCount] = await Promise.all([
-    countPages(BACKFILL_PAGE_CONDITION),
-    range == null ? 0 : countPages(backfillPageFilter(range)),
-  ]);
-  return { totalPageCount, notIncludedCount };
-};
+): Promise<number> | null =>
+  coverage.coverage === 'partial'
+    ? mongoose
+        .model<PageDocument, PageModel>('Page')
+        .countDocuments(
+          backfillPageFilter({ from: null, until: coverage.coveredSince }),
+        )
+        .exec()
+    : null;
 
 /**
- * The job state with its page counts, as GET returns it; recreates the job document idle if it
- * is missing, as the admin commands do.
+ * The job state with the not-included count, as GET returns it; recreates the job document idle
+ * if it is missing, as the admin commands do.
  */
 export const readBacklinksBackfillState =
   async (): Promise<BacklinksBackfillState> => {
@@ -99,8 +90,8 @@ export const readBacklinksBackfillState =
     await jobs.ensureExists();
     const job = await jobs.findFirst({});
     if (job == null) throw new Error('backfill job document is missing');
-    const counts = await countPagesFor(
+    const notIncludedCount = await countNotIncluded(
       toBackfillCoverage(job.coverage, job.coveredSince),
     );
-    return toBacklinksBackfillState(job, counts);
+    return toBacklinksBackfillState(job, notIncludedCount);
   };

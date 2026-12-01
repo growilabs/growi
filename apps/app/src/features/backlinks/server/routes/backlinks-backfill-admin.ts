@@ -95,9 +95,10 @@ const conflict = (res: ApiV3Response, message: string, code: string) =>
  *           properties:
  *             notIncludedCount:
  *               type: integer
- *               description: Pages the coverage does not include yet
- *             totalPageCount:
- *               type: integer
+ *               nullable: true
+ *               description: >
+ *                 Pages a partial coverage does not include yet; null unless coverage is
+ *                 partial
  */
 
 /**
@@ -112,9 +113,9 @@ const conflict = (res: ApiV3Response, message: string, code: string) =>
  *          - accessTokenHeaderAuth: []
  *        summary: Get the state of the backlinks backfill
  *        description: >
- *          Admin only. Requires the `read:admin:app` scope. `notIncludedCount` and
- *          `totalPageCount` are counted on every read over the pages the backfill scans
- *          (neither trashed nor empty), so they are approximate.
+ *          Admin only. Requires the `read:admin:app` scope. Where coverage is partial,
+ *          `notIncludedCount` is counted on every read over the pages the backfill scans
+ *          (neither trashed nor empty), so it is approximate.
  *        responses:
  *          200:
  *            description: The job state
