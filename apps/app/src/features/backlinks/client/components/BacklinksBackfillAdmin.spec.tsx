@@ -6,6 +6,7 @@ import { SWRConfig } from 'swr';
 import { SocketEventName } from '~/interfaces/websocket';
 
 import type {
+  BacklinksBackfillJobState,
   BacklinksBackfillProgressData,
   BacklinksBackfillState,
 } from '../../interfaces/page-link-backfill';
@@ -59,10 +60,17 @@ const stateOf = (
   lastError: null,
   failedAttempts: 0,
   retryAt: null,
-  notIncludedCount: 0,
-  totalPageCount: 1234,
+  notIncludedCount: null,
   ...overrides,
 });
+
+/** What Start, Stop and Resume answer with: the job state, without the not-included count. */
+const jobStateOf = (
+  overrides: Partial<BacklinksBackfillJobState> = {},
+): BacklinksBackfillJobState => {
+  const { notIncludedCount: _onlyGetCounts, ...jobState } = stateOf(overrides);
+  return jobState;
+};
 
 const RUNNING = stateOf({ status: 'running', processed: 10, runTotal: 100 });
 
@@ -92,7 +100,9 @@ const emitProgress = (
     socket.serverEmit(SocketEventName.BacklinksBackfillProgress, data);
   });
 
-const respondWith = (state: BacklinksBackfillState) => ({ data: { state } });
+const respondWith = (
+  state: BacklinksBackfillState | BacklinksBackfillJobState,
+) => ({ data: { state } });
 
 /** First read answers `state`; later reads never settle, so only the socket can move the view. */
 const serveOnceThenHang = (state: BacklinksBackfillState) => {
@@ -128,14 +138,13 @@ describe('BacklinksBackfillAdmin', () => {
   });
 
   describe('states (design.md, "Admin settings (what the admin sees)")', () => {
-    it('not started: says so with the page count, and offers the scope and Start', async () => {
+    it('not started: says so, and offers the scope and Start', async () => {
       mocks.apiv3Get.mockResolvedValue(respondWith(stateOf()));
 
       renderAdmin();
 
       const status = await screen.findByTestId('backfill-status');
       expect(status).toHaveTextContent(`${K}.not_started`);
-      expect(status).toHaveTextContent('"pages":1234');
       expect(button(START)).toBeEnabled();
       expect(screen.getByLabelText(`${K}.scope_all`)).toBeInTheDocument();
       expect(button(STOP)).not.toBeInTheDocument();
@@ -245,7 +254,7 @@ describe('BacklinksBackfillAdmin', () => {
       expect(button(STOP)).not.toBeInTheDocument();
     });
 
-    it('partial coverage: names the boundary and about how many of all pages are not included, and keeps Start', async () => {
+    it('partial coverage: names the boundary and about how many pages are not included, and keeps Start', async () => {
       mocks.apiv3Get.mockResolvedValue(
         respondWith(
           stateOf({
@@ -253,7 +262,6 @@ describe('BacklinksBackfillAdmin', () => {
             coverage: 'partial',
             coveredSince: COVERED_SINCE,
             notIncludedCount: 321,
-            totalPageCount: 1234,
           }),
         ),
       );
@@ -266,7 +274,6 @@ describe('BacklinksBackfillAdmin', () => {
         within(status).getAllByRole('definition');
       expect(coveredSince).toHaveTextContent('2026-03-01');
       expect(notIncluded).toHaveTextContent('"pages":321');
-      expect(notIncluded).toHaveTextContent('"total":1234');
       expect(button(START)).toBeEnabled();
       expect(screen.getByLabelText(`${K}.scope_all`)).toBeInTheDocument();
     });
@@ -358,7 +365,7 @@ describe('BacklinksBackfillAdmin', () => {
     });
 
     // The event carries no coverage or completion time, so the state is read again.
-    it('reads the job state again on a progress event, so a completed run shows its coverage', async () => {
+    it('reads the job state again on the event that ends a run, so a completed run shows its coverage', async () => {
       mocks.apiv3Get
         .mockResolvedValueOnce(respondWith(RUNNING))
         .mockResolvedValue(
@@ -387,6 +394,26 @@ describe('BacklinksBackfillAdmin', () => {
           `${K}.all`,
         ),
       );
+    });
+
+    it("does not read the job state again on a checkpoint's progress event", async () => {
+      mocks.apiv3Get.mockResolvedValue(respondWith(RUNNING));
+      renderAdmin();
+      await screen.findByTestId('backfill-progress');
+      const readsBefore = mocks.apiv3Get.mock.calls.length;
+
+      emitProgress(socket, {
+        status: 'running',
+        processed: 50,
+        runTotal: 100,
+        skippedPages: 0,
+      });
+      await act(() => Promise.resolve());
+
+      expect(screen.getByTestId('backfill-progress')).toHaveTextContent(
+        '"processed":50',
+      );
+      expect(mocks.apiv3Get).toHaveBeenCalledTimes(readsBefore);
     });
 
     // A failing run emits nothing, so an active run is re-read on an interval.
@@ -428,7 +455,7 @@ describe('BacklinksBackfillAdmin', () => {
       const user = userEvent.setup();
       mocks.apiv3Get.mockResolvedValue(respondWith(stateOf()));
       mocks.apiv3Post.mockResolvedValue(
-        respondWith(stateOf({ status: 'requested' })),
+        respondWith(jobStateOf({ status: 'requested' })),
       );
       renderAdmin();
       await screen.findByTestId('backfill-status');
@@ -449,7 +476,7 @@ describe('BacklinksBackfillAdmin', () => {
       const user = userEvent.setup();
       mocks.apiv3Get.mockResolvedValue(respondWith(stateOf()));
       mocks.apiv3Post.mockResolvedValue(
-        respondWith(stateOf({ status: 'requested' })),
+        respondWith(jobStateOf({ status: 'requested' })),
       );
       renderAdmin();
       await screen.findByTestId('backfill-status');
@@ -507,7 +534,14 @@ describe('BacklinksBackfillAdmin', () => {
       const user = userEvent.setup();
       serveOnceThenHang(RUNNING);
       mocks.apiv3Post.mockResolvedValue(
-        respondWith({ ...RUNNING, stopRequested: true }),
+        respondWith(
+          jobStateOf({
+            status: 'running',
+            processed: 10,
+            runTotal: 100,
+            stopRequested: true,
+          }),
+        ),
       );
       renderAdmin();
       await screen.findByTestId('backfill-progress');
@@ -522,6 +556,35 @@ describe('BacklinksBackfillAdmin', () => {
       );
     });
 
+    it('keeps the not-included count when a command answers without it', async () => {
+      const user = userEvent.setup();
+      const partial = {
+        coverage: 'partial' as const,
+        coveredSince: COVERED_SINCE,
+      };
+      serveOnceThenHang(
+        stateOf({ status: 'requested', ...partial, notIncludedCount: 321 }),
+      );
+      // Cancelling a new run's request returns the job to rest, so the coverage line shows again.
+      mocks.apiv3Post.mockResolvedValue(
+        respondWith(jobStateOf({ status: 'idle', ...partial })),
+      );
+      renderAdmin();
+      await screen.findByTestId('backfill-status');
+
+      await user.click(screen.getByRole('button', { name: STOP }));
+
+      await waitFor(() =>
+        expect(screen.getByTestId('backfill-status')).toHaveTextContent(
+          `${K}.partial`,
+        ),
+      );
+      const [, notIncluded] = within(
+        screen.getByTestId('backfill-status'),
+      ).getAllByRole('definition');
+      expect(notIncluded).toHaveTextContent('"pages":321');
+    });
+
     it('resumes a stopped run', async () => {
       const user = userEvent.setup();
       mocks.apiv3Get.mockResolvedValue(
@@ -531,7 +594,7 @@ describe('BacklinksBackfillAdmin', () => {
       );
       mocks.apiv3Post.mockResolvedValue(
         respondWith(
-          stateOf({ status: 'requested', processed: 40, runTotal: 100 }),
+          jobStateOf({ status: 'requested', processed: 40, runTotal: 100 }),
         ),
       );
       renderAdmin();

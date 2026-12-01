@@ -19,8 +19,7 @@ const stateOf = (
   lastError: null,
   failedAttempts: 0,
   retryAt: null,
-  notIncludedCount: 0,
-  totalPageCount: 0,
+  notIncludedCount: null,
   ...overrides,
 });
 
