@@ -4,7 +4,7 @@
 >
 > どのタスクも、テストを先に書き、変更の前に落ちることを確かめてから実装する。
 
-- [ ] 1. 土台: 指示の契約と、再試行の部品
+- [x] 1. 土台: 指示の契約と、再試行の部品
 - [x] 1.1 指示の種類 `grant-change-prefix` を、共有の契約と両方のアプリから削除する
   - 共有の契約（`@growi/core`）から、指示の種類 `grant-change-prefix` と、それだけが使っていた項目 `fromNamespace` を除く。`@growi/core` の変更を changeset に記録する（手で書く）
   - apps/app から、この指示を発行する分岐と型、指示のモデルの列挙を除く
@@ -48,7 +48,7 @@
   - _Boundary: InstructionFailurePolicy_
   - _Depends: 1.1, 1.3_
 
-- [ ] 2. 指示を Vault に反映する処理の変更
+- [x] 2. 指示を Vault に反映する処理の変更
 - [x] 2.1 `bulk-upsert` が、版の見つからないページを飛ばすようにする
   - 版が見つからないページは、ファイルを書かず、既存のファイルにも手を加えない。版が見つかるページはすべて反映する
   - 版が見つからないページがあったら、指示の識別子・件数・版の識別子を、警告として 1 回出す
@@ -67,7 +67,7 @@
   - _Requirements: 1.5_
   - _Boundary: VaultNamespaceBuilder_
 
-- [ ] 3. 1 件の指示を処理する手順
+- [x] 3. 1 件の指示を処理する手順
 - [x] 3.1 読み直し・方針・反映の再試行・諦める、の流れを作る
   - 指示の識別子を受け取り、処理の直前に DB から読み直す。指示が無い、処理済み、諦めた、のどれかなら何もしない
   - 種類を方針の表で引く。表に無ければ、反映を試みずに「諦めた」と記録する
@@ -89,7 +89,7 @@
   - _Requirements: 1.5, 2.1_
   - _Boundary: InstructionProcessor_
 
-- [ ] 4. 指示の受け取りと順番
+- [x] 4. 指示の受け取りと順番
 - [x] 4.1 再開位置なしで接続を開いたときに、指示を取りこぼさないことを確かめる
   - 指示を受け取る接続を、再開位置が無いときに「指定したサーバーの時刻から」開けるようにする
   - 実際の MongoDB を使った結合テストで、サーバーの時刻を取得する → その直後に指示を書く → その時刻から接続を開く、の順に行い、書いた指示が接続から届くことを確かめる
@@ -135,7 +135,7 @@
   - _Boundary: StorageStatsController_
   - _Depends: 1.2_
 
-- [ ] 6. 全体の確認
+- [x] 6. 全体の確認
   - vault-manager の単体テスト・結合テスト・lint と、apps/app の Vault 関連の単体テスト・クローンの結合テスト・lint を、すべて実行する（apps/app は `env -u MONGO_URI` を付ける）
   - `@growi/core`・apps/app・vault-manager のビルドが通ることを確かめる
   - 要件 1.1〜8.6 のそれぞれについて、確かめているテストを 1 つ以上挙げられることを確かめる。挙げられない要件があれば、テストを足す
@@ -199,3 +199,5 @@
 - 最終レビューが挙げた、書き戻しで記録すること: (1) 更新後に古い版へ戻すと、諦めた指示が流し直される。(2) `/internal/storage-stats` の `stuckInstructionCount` は `abandonedInstructionCount` に変わった。(3) apps/app の初期構築の完了確認（`bootstrap-runner.ts`）は、最後の指示の `processedAt` を待つ。その指示が諦められると、5 分の時間切れまで待って「時間内に処理されなかった」と報告する（`growi-vault-resilience` の Revalidation Trigger に 1 行足す）。(4) 更新前から残る失敗した指示を諦めたときのログは件数だけ。(5) `bulk-upsert` の警告の項目名は `missingCount` / `missingRevisionIds`。(6) 流し直しの最中に届いた指示をためておく仕組みは、順番のためではなく、再開位置を保存しない決まりと流し直しの件数のために残っている。
 - 設計に無かった判断のうち、ユーザーにはっきり確認を取るべきもの（最終レビューの意見）: つなぎ直しの前に間隔を空ける決まり（5 分のしきい値、連続 2〜20 回目の切断のログを debug に下げること）。 **ユーザーが 2026-12-01 に承認した。** 実装はこのままでよい。書き戻しのとき、要件 7.6 の読み方（続けて起きた切断は、1 回目と以後 20 回ごとだけを error で知らせる）とあわせて `growi-vault-manager` の requirements.md / design.md / research.md に書く。
 - 共有の MongoDB は 2026-11-30 に 6 回再起動した（10:26、10:36、10:37、10:46、12:53、12:56 UTC）。原因は未特定。再起動と重なった結合テストは `MongoNetworkError` で落ちる。起動時刻は `local.startup_log` で確かめられる。
+- 最終レビュー（2 回目、2026-12-01、Opus の別のサブエージェント）は GO。指摘は 0 件。1 回目の指摘の修正は、`start()` で流し直しの終わりを待つ形に戻すと単体テストが 3 件落ちることで確かめた。vault-manager の単体 377 件・結合 81 件、apps/app の Vault 関連 778 件（`clone-e2e.integ` を含む）、lint、ビルドが通った。
+- 2 回目の最終レビューが挙げた、書き戻しで記録すること: (7) `growi-vault-manager` の design.md の `start(): drain → change stream subscribe` と「並行して drain する」は、いまの動き（接続を開き、更新前の失敗を諦め、未処理の指示の識別子を読んだ時点で `start()` が戻り、処理は列の上で続く）に書き直す。(8)「起動 drain 完了」のログの項目は `{ processed, abandoned, legacyFailuresAbandoned, aborted, durationMs }` になり、HTTP と `/health` が動き始めたあとに出るので、起動が終わった印には使えない。停止で打ち切られたときも `aborted: true` で出る。(9) File Structure Plan に、計画に無かったファイル（`vault-instruction-watcher.reconnect.spec.ts`、`__tests__/vault-instruction-watch-start.integ.ts`、`__tests__/vault-instruction-watcher.reconnect.integ.ts`、`__tests__/setup/with-server-stopped.ts`、`__tests__/setup/instruction-integ-helpers.ts`）を足す。
