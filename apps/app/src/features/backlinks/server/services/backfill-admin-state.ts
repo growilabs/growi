@@ -1,10 +1,21 @@
+import mongoose from 'mongoose';
+
+import type { PageDocument, PageModel } from '~/server/models/page';
+import { prisma } from '~/utils/prisma';
+
 import {
   type BacklinksBackfillJobState,
   BacklinksBackfillJobStatus,
   type BacklinksBackfillState,
 } from '../../interfaces/page-link-backfill';
 import type { BackfillJobRow } from '../models/parse-backfill-job-row';
-import { toBackfillCoverage } from './backfill-range';
+import {
+  BACKFILL_PAGE_CONDITION,
+  type BackfillCoverage,
+  backfillPageFilter,
+  runRangeFor,
+  toBackfillCoverage,
+} from './backfill-range';
 
 const JOB_STATUSES: ReadonlySet<string> = new Set(
   Object.values(BacklinksBackfillJobStatus),
@@ -13,7 +24,7 @@ const JOB_STATUSES: ReadonlySet<string> = new Set(
 const isJobStatus = (status: string): status is BacklinksBackfillJobStatus =>
   JOB_STATUSES.has(status);
 
-export interface BackfillPageCounts {
+interface BackfillPageCounts {
   readonly notIncludedCount: number;
   readonly totalPageCount: number;
 }
@@ -61,3 +72,35 @@ export const toBacklinksBackfillState = (
   ...toBacklinksBackfillJobState(job),
   ...counts,
 });
+
+const countPages = (filter: Record<string, unknown>): Promise<number> =>
+  mongoose.model<PageDocument, PageModel>('Page').countDocuments(filter).exec();
+
+// Computed on read, not stored: design.md, "Counts shown to the admin".
+const countPagesFor = async (
+  coverage: BackfillCoverage,
+): Promise<BackfillPageCounts> => {
+  // Not included = what a run over every page would still walk.
+  const range = runRangeFor(null, coverage);
+  const [totalPageCount, notIncludedCount] = await Promise.all([
+    countPages(BACKFILL_PAGE_CONDITION),
+    range == null ? 0 : countPages(backfillPageFilter(range)),
+  ]);
+  return { totalPageCount, notIncludedCount };
+};
+
+/**
+ * The job state with its page counts, as GET returns it; recreates the job document idle if it
+ * is missing, as the admin commands do.
+ */
+export const readBacklinksBackfillState =
+  async (): Promise<BacklinksBackfillState> => {
+    const jobs = prisma.pagelinkbackfilljobs;
+    await jobs.ensureExists();
+    const job = await jobs.findFirst({});
+    if (job == null) throw new Error('backfill job document is missing');
+    const counts = await countPagesFor(
+      toBackfillCoverage(job.coverage, job.coveredSince),
+    );
+    return toBacklinksBackfillState(job, counts);
+  };

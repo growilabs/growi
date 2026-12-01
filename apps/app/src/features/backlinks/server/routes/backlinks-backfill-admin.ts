@@ -24,9 +24,11 @@ import {
   startBackfill,
   stopBackfill,
 } from '../services/backfill-admin-commands';
-import { toBacklinksBackfillJobState } from '../services/backfill-admin-state';
+import {
+  readBacklinksBackfillState,
+  toBacklinksBackfillJobState,
+} from '../services/backfill-admin-state';
 import { parseBackfillStartRequest } from '../services/backfill-scope-request';
-import { readBacklinksBackfillState } from '../services/read-backfill-admin-state';
 
 const logger = loggerFactory('growi:features:backlinks:routes:backfill-admin');
 
