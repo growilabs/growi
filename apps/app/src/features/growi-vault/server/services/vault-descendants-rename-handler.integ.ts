@@ -320,21 +320,18 @@ describe('PageService descendant rename → vault_instructions', () => {
     });
     await allWritesFinished();
 
-    const upsertPathOf = async (pageId: unknown) => {
-      let path: string | undefined;
-      await vi.waitFor(
+    const upsertPathOf = (pageId: unknown) =>
+      vi.waitFor(
         async () => {
           const upsert = await VaultInstruction.findOne({
             op: 'upsert',
             'payload.pageId': String(pageId),
           }).lean();
           assert(upsert != null);
-          path = upsert.payload.pagePath;
+          return upsert.payload.pagePath;
         },
         { timeout: 5000, interval: 50 },
       );
-      return path;
-    };
     expect(await upsertPathOf(notReachedYet._id)).toBe(`${to}/not-reached-yet`);
     expect(await upsertPathOf(createdAfterwards._id)).toBe(
       `${from}/created-afterwards`,

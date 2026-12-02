@@ -28,18 +28,14 @@ export type VaultDescendantsRenameHandler = (
  * emits for each batch of renamed descendants.
  *
  * A 'subtree' rename moves the old directory in every namespace that holds a
- * descendant, so each namespace gets its rename-prefix exactly once per
- * operation: in the first batch that contains it. A 'listed-pages' rename only
- * relocates the pages in the event, one by one.
+ * descendant; the dispatcher moves each namespace once per operation, in the
+ * first batch that contains it. A 'listed-pages' rename only relocates the
+ * pages in the event, one by one.
  */
 export const createVaultDescendantsRenameHandler = (
   dispatcher: Pick<VaultDispatcher, 'onPageRenamed' | 'onBulkOperation'>,
   namespaceMapper: Pick<VaultNamespaceMapper, 'computePageNamespaces'>,
 ): VaultDescendantsRenameHandler => {
-  // Entries live only while PageService still references the operation, so
-  // the map holds at most the renames currently in progress.
-  const namespacesMovedByOperation = new WeakMap<object, Set<Namespace>>();
-
   const warnOnFailure = (dispatch: Promise<void>): Promise<void> =>
     dispatch.catch((err) => {
       logger.warn({ err }, 'vault-dispatcher: error handling updateMany entry');
@@ -77,25 +73,17 @@ export const createVaultDescendantsRenameHandler = (
       return;
     }
 
-    const alreadyMoved =
-      namespacesMovedByOperation.get(extras.operation) ?? new Set<Namespace>();
-    namespacesMovedByOperation.set(extras.operation, alreadyMoved);
-
-    const namespacesToMove = new Set<Namespace>();
-    for (const page of pages) {
-      for (const ns of namespaceMapper.computePageNamespaces(page).current) {
-        if (!alreadyMoved.has(ns)) namespacesToMove.add(ns);
-      }
-    }
-    if (namespacesToMove.size === 0) return;
-    // Recorded before the dispatch is awaited, so a batch arriving meanwhile
-    // does not move the same namespace again.
-    for (const ns of namespacesToMove) alreadyMoved.add(ns);
+    const namespaces = new Set<Namespace>(
+      pages.flatMap(
+        (page) => namespaceMapper.computePageNamespaces(page).current,
+      ),
+    );
+    if (namespaces.size === 0) return;
 
     await warnOnFailure(
       dispatcher.onBulkOperation({
         type: 'rename-prefix',
-        namespaces: Array.from(namespacesToMove),
+        namespaces: Array.from(namespaces),
         oldPrefix: oldPagePathPrefix,
         newPrefix: newPagePathPrefix,
         operation: extras.operation,

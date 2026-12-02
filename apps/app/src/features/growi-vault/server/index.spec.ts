@@ -591,60 +591,6 @@ describe('initializeVaultFeature — Stage 2 subscriptions (task 21.1-B)', () =>
       });
       expect(renamePrefixNamespaces().sort()).toEqual(['group-eng', 'public']);
     });
-
-    it('dispatches rename-prefix once per namespace across all batches of one operation, as soon as the namespace appears', async () => {
-      const crowi = makeCrowiStub();
-      await initializeVaultFeature(crowi);
-      const rename = subtreeRename();
-
-      crowi.events.page.emit(
-        'updateMany',
-        [pageIn('p1', ['public'])],
-        { _id: 'u1' },
-        rename,
-      );
-      await flush();
-      expect(renamePrefixNamespaces()).toEqual(['public']);
-
-      crowi.events.page.emit(
-        'updateMany',
-        [pageIn('p2', ['public'])],
-        { _id: 'u1' },
-        rename,
-      );
-      await flush();
-      expect(renamePrefixNamespaces()).toEqual(['public']);
-
-      crowi.events.page.emit(
-        'updateMany',
-        [pageIn('p3', ['public', 'group-eng'])],
-        { _id: 'u1' },
-        rename,
-      );
-      await flush();
-      expect(renamePrefixNamespaces()).toEqual(['public', 'group-eng']);
-    });
-
-    it('dispatches again for a later, separate rename with the same paths', async () => {
-      const crowi = makeCrowiStub();
-      await initializeVaultFeature(crowi);
-
-      crowi.events.page.emit(
-        'updateMany',
-        [pageIn('p1', ['public'])],
-        { _id: 'u1' },
-        subtreeRename(),
-      );
-      crowi.events.page.emit(
-        'updateMany',
-        [pageIn('p1', ['public'])],
-        { _id: 'u1' },
-        subtreeRename(),
-      );
-      await flush();
-
-      expect(renamePrefixNamespaces()).toEqual(['public', 'public']);
-    });
   });
 
   describe("'update' event carrying the previous grant state", () => {
