@@ -1110,7 +1110,8 @@
     "Search": "検索",
     "User": "ユーザー",
     "Admin": "管理者ユーザー",
-    "ChangeProposal": "Change Proposal"
+    "ChangeProposal": "Change Proposal",
+    "Mcp": "MCP"
   },
   "audit_log_action": {
     "USER_REGISTRATION_SUCCESS": "ユーザー作成",
@@ -1187,6 +1188,9 @@
     "CHANGE_PROPOSAL_REVIEWER_ADD": "Change Proposal の承認者の追加",
     "CHANGE_PROPOSAL_REVIEWER_REMOVE": "Change Proposal の承認者の削除",
     "ADMIN_CHANGE_PROPOSAL_SETTINGS_UPDATE": "Change Proposal 設定の更新",
+    "MCP_TOOL_SEARCH_PAGES": "MCPツール: ページ検索",
+    "MCP_TOOL_GET_PAGE_CONTENT": "MCPツール: ページ内容の取得",
+    "ADMIN_MCP_SETTING_UPDATE": "MCP設定の更新",
     "ADMIN_SITE_URL_UPDATE": "サイトURL設定の更新",
     "ADMIN_MAIL_SMTP_UPDATE": "メール設定（SMTP）の更新",
     "ADMIN_MAIL_SES_UPDATE": "メール設定（SES）の更新",

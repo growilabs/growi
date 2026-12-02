@@ -116,6 +116,9 @@ const ACTION_CHANGE_PROPOSAL_REVIEWER_REMOVE =
   'CHANGE_PROPOSAL_REVIEWER_REMOVE';
 const ACTION_ADMIN_CHANGE_PROPOSAL_SETTINGS_UPDATE =
   'ADMIN_CHANGE_PROPOSAL_SETTINGS_UPDATE';
+const ACTION_MCP_TOOL_SEARCH_PAGES = 'MCP_TOOL_SEARCH_PAGES';
+const ACTION_MCP_TOOL_GET_PAGE_CONTENT = 'MCP_TOOL_GET_PAGE_CONTENT';
+const ACTION_ADMIN_MCP_SETTING_UPDATE = 'ADMIN_MCP_SETTING_UPDATE';
 const ACTION_ADMIN_SITE_URL_UPDATE = 'ADMIN_SITE_URL_UPDATE';
 const ACTION_ADMIN_MAIL_SMTP_UPDATE = 'ADMIN_MAIL_SMTP_UPDATE';
 const ACTION_ADMIN_MAIL_SES_UPDATE = 'ADMIN_MAIL_SES_UPDATE';
@@ -299,6 +302,7 @@ export const SupportedActionCategory = {
   USER: 'User',
   ADMIN: 'Admin',
   CHANGE_PROPOSAL: 'ChangeProposal',
+  MCP: 'Mcp',
 } as const;
 
 export const SupportedAction = {
@@ -383,6 +387,9 @@ export const SupportedAction = {
   ACTION_CHANGE_PROPOSAL_REVIEWER_ADD,
   ACTION_CHANGE_PROPOSAL_REVIEWER_REMOVE,
   ACTION_ADMIN_CHANGE_PROPOSAL_SETTINGS_UPDATE,
+  ACTION_MCP_TOOL_SEARCH_PAGES,
+  ACTION_MCP_TOOL_GET_PAGE_CONTENT,
+  ACTION_ADMIN_MCP_SETTING_UPDATE,
   ACTION_ADMIN_SITE_URL_UPDATE,
   ACTION_ADMIN_MAIL_SMTP_UPDATE,
   ACTION_ADMIN_MAIL_SES_UPDATE,
@@ -787,6 +794,7 @@ const adminRegExp = new RegExp(
 
 // Written out because upper-casing the category name would give CHANGEPROPOSAL_
 const changeProposalRegExp = /^CHANGE_PROPOSAL_/;
+const mcpRegExp = new RegExp(`^${SupportedActionCategory.MCP.toUpperCase()}_`);
 
 export const PageActions = AllSupportedActions.filter((action) =>
   action.match(pageRegExp),
@@ -817,6 +825,9 @@ export const AdminActions = AllSupportedActions.filter((action) =>
 );
 export const ChangeProposalActions = AllSupportedActions.filter((action) =>
   action.match(changeProposalRegExp),
+);
+export const McpActions = AllSupportedActions.filter((action) =>
+  action.match(mcpRegExp),
 );
 
 /*

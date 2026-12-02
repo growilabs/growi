@@ -1110,7 +1110,8 @@
     "Search": "搜索",
     "User": "用户",
     "Admin": "管理",
-    "ChangeProposal": "Change Proposal"
+    "ChangeProposal": "Change Proposal",
+    "Mcp": "MCP"
   },
   "audit_log_action": {
     "USER_REGISTRATION_SUCCESS": "用户创建",
@@ -1187,6 +1188,9 @@
     "CHANGE_PROPOSAL_REVIEWER_ADD": "添加 Change Proposal 批准人",
     "CHANGE_PROPOSAL_REVIEWER_REMOVE": "移除 Change Proposal 批准人",
     "ADMIN_CHANGE_PROPOSAL_SETTINGS_UPDATE": "更新 Change Proposal 设置",
+    "MCP_TOOL_SEARCH_PAGES": "MCP 工具：搜索页面",
+    "MCP_TOOL_GET_PAGE_CONTENT": "MCP 工具：获取页面内容",
+    "ADMIN_MCP_SETTING_UPDATE": "更新 MCP 设置",
     "ADMIN_SITE_URL_UPDATE": "更新站点 URL 设置",
     "ADMIN_MAIL_SMTP_UPDATE": "更新电子邮件（SMTP）设置",
     "ADMIN_MAIL_SES_UPDATE": "更新电子邮件（SES）设置",

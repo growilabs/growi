@@ -1111,7 +1111,8 @@
     "Search": "검색",
     "User": "사용자",
     "Admin": "관리자",
-    "ChangeProposal": "Change Proposal"
+    "ChangeProposal": "Change Proposal",
+    "Mcp": "MCP"
   },
   "audit_log_action": {
     "USER_REGISTRATION_SUCCESS": "사용자 생성",
@@ -1188,6 +1189,9 @@
     "CHANGE_PROPOSAL_REVIEWER_ADD": "Change Proposal 승인자 추가",
     "CHANGE_PROPOSAL_REVIEWER_REMOVE": "Change Proposal 승인자 삭제",
     "ADMIN_CHANGE_PROPOSAL_SETTINGS_UPDATE": "Change Proposal 설정 업데이트",
+    "MCP_TOOL_SEARCH_PAGES": "MCP 도구: 페이지 검색",
+    "MCP_TOOL_GET_PAGE_CONTENT": "MCP 도구: 페이지 내용 가져오기",
+    "ADMIN_MCP_SETTING_UPDATE": "MCP 설정 업데이트",
     "ADMIN_SITE_URL_UPDATE": "사이트 URL 설정 업데이트",
     "ADMIN_MAIL_SMTP_UPDATE": "이메일(SMTP) 설정 업데이트",
     "ADMIN_MAIL_SES_UPDATE": "이메일(SES) 설정 업데이트",
