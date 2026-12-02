@@ -575,6 +575,83 @@ describe('Test page service methods', () => {
       expect(page3?.descendantCount).toBe(0);
     });
 
+    it('does not rename an already renamed descendant again when resuming a rename to under the page itself', async () => {
+      // rename /resume_self_a --> /resume_self_a/b, interrupted after the first descendant
+      const fromPath = '/resume_self_a';
+      const toPath = '/resume_self_a/b';
+      const emptyParentId = new mongoose.Types.ObjectId();
+      const targetId = new mongoose.Types.ObjectId();
+      const renamedChildId = new mongoose.Types.ObjectId();
+      const pendingChildId = new mongoose.Types.ObjectId();
+      const common = {
+        grant: Page.GRANT_PUBLIC,
+        creator: dummyUser1,
+        lastUpdateUser: dummyUser1._id,
+      };
+      await Page.insertMany([
+        {
+          ...common,
+          _id: emptyParentId,
+          path: fromPath,
+          parent: rootPage._id,
+          descendantCount: 1,
+          isEmpty: true,
+        },
+        {
+          ...common,
+          _id: targetId,
+          path: toPath,
+          parent: emptyParentId,
+          descendantCount: 2,
+          isEmpty: false,
+        },
+        {
+          ...common,
+          _id: renamedChildId,
+          path: `${toPath}/x`,
+          parent: targetId,
+          descendantCount: 0,
+          isEmpty: false,
+        },
+        {
+          ...common,
+          _id: pendingChildId,
+          path: `${fromPath}/y`,
+          parent: targetId,
+          descendantCount: 0,
+          isEmpty: false,
+        },
+      ]);
+      const [pageOperation] = await PageOperation.insertMany([
+        {
+          actionType: 'Rename',
+          actionStage: 'Sub',
+          fromPath,
+          toPath,
+          page: {
+            ...common,
+            _id: targetId,
+            parent: rootPage._id,
+            descendantCount: 2,
+            isEmpty: false,
+            path: fromPath,
+            status: 'published',
+            grantedUsers: [],
+            grantedGroups: [],
+          },
+          user: { _id: dummyUser1._id },
+          options: { createRedirectPage: false, updateMetadata: true },
+          unprocessableExpiryDate: null,
+        },
+      ]);
+      const target = await Page.findById(targetId);
+
+      await resumeRenameSubOperation(target, pageOperation);
+
+      expect((await Page.findById(renamedChildId))?.path).toBe(`${toPath}/x`);
+      expect((await Page.findById(pendingChildId))?.path).toBe(`${toPath}/y`);
+    });
+
     it('it should successfully restart rename operation when unprocessableExpiryDate is null', async () => {
       // paths before renaming
       const _path0 = '/resume_rename_8'; // out of renaming scope
