@@ -9,6 +9,7 @@ import {
   type BackfillJobRow,
   parseBackfillJobRow,
 } from './parse-backfill-job-row';
+import { toStoredScope } from './stored-backfill-scope';
 import { throwOnWriteErrors } from './throw-on-write-errors';
 
 const COLLECTION = 'pagelinkbackfilljobs';
@@ -92,12 +93,6 @@ const IS_RUNNING_WITH_LIVE_LEASE = {
 const IS_FAILED_WITH_RETRY_DUE = {
   $and: [{ $eq: ['$status', JobStatus.FAILED] }, { $gt: ['$retryAt', null] }],
 };
-
-const toStoredScope = (scope: BackfillScope) => ({
-  kind: scope.kind,
-  maxPages: scope.kind === 'maxPages' ? scope.maxPages : null,
-  since: toDate(scope.kind === 'since' ? scope.since : null),
-});
 
 const progressFields = (progress: BackfillProgress) => ({
   progressMarker: toOid(progress.progressMarker),
