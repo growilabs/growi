@@ -22,17 +22,11 @@ const { isEitherOfPathAreaOverlap, isPathAreaOverlap, isTrashPage } =
   pagePathUtils;
 const AUTO_UPDATE_INTERVAL_SEC = 5;
 
-const {
-  Create,
-  Update,
-  Duplicate,
-  Delete,
-  DeleteCompletely,
-  Revert,
-  NormalizeParent,
-} = PageActionType;
+const { Create, Update, Delete, DeleteCompletely, Revert, NormalizeParent } =
+  PageActionType;
 
 export interface IPageOperationService {
+  init(): Promise<void>;
   generateProcessInfo(
     pageOperations: PageOperationDocument[],
   ): IPageOperationProcessInfo;
@@ -56,10 +50,10 @@ class PageOperationService implements IPageOperationService {
 
   async init(): Promise<void> {
     // cleanup PageOperation documents except ones with { actionType: Rename, actionStage: Sub }
+    // and Duplicate ones, which the interrupted-duplicate recovery cron takes over
     const types = [
       Create,
       Update,
-      Duplicate,
       Delete,
       DeleteCompletely,
       Revert,
@@ -236,7 +230,11 @@ class PageOperationService implements IPageOperationService {
   autoUpdateExpiryDate(operationId: ObjectIdLike): NodeJS.Timeout {
     // https://github.com/Microsoft/TypeScript/issues/30128#issuecomment-651877225
     const timerObj = global.setInterval(async () => {
-      await PageOperation.extendExpiryDate(operationId);
+      try {
+        await PageOperation.extendExpiryDate(operationId);
+      } catch (err) {
+        logger.error({ err, operationId }, 'extendExpiryDate failed');
+      }
     }, AUTO_UPDATE_INTERVAL_SEC * 1000);
     return timerObj;
   }

@@ -2,10 +2,10 @@ import React, { type JSX, useCallback, useMemo } from 'react';
 import { GROWI_IS_CONTENT_RENDERING_ATTR } from '@growi/core/dist/consts';
 import { LoadingSpinner } from '@growi/ui/dist/components';
 
-import { useSWRxLsx } from '../stores/lsx';
-import { generatePageNodeTree } from '../utils/page-node';
-import { LsxListView } from './LsxPageList/LsxListView';
-import { LsxContext } from './lsx-context';
+import { useSWRxLsx } from '../stores/lsx/index.js';
+import { generatePageNodeTree } from '../utils/page-node.js';
+import { LsxListView } from './LsxPageList/LsxListView.js';
+import { LsxContext } from './lsx-context.js';
 
 import styles from './Lsx.module.scss';
 
@@ -20,6 +20,7 @@ type Props = {
   reverse?: string;
   filter?: string;
   except?: string;
+  tag?: string;
 
   isImmutable?: boolean;
   isSharedPage?: boolean;
@@ -34,6 +35,7 @@ const LsxSubstance = React.memo(
     reverse,
     filter,
     except,
+    tag,
     isImmutable,
   }: Props): JSX.Element => {
     const lsxContext = useMemo(() => {
@@ -44,9 +46,10 @@ const LsxSubstance = React.memo(
         reverse,
         filter,
         except,
+        tag,
       };
       return new LsxContext(prefix, options);
-    }, [depth, filter, num, prefix, reverse, sort, except]);
+    }, [depth, filter, num, prefix, reverse, sort, except, tag]);
 
     const { data, error, isLoading, setSize } = useSWRxLsx(
       lsxContext.pagePath,

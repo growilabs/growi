@@ -1,15 +1,21 @@
 import { getIdStringForRef } from '@growi/core';
-import { serializeUserSecurely } from '@growi/core/dist/models/serializers';
+import { objectIdUtils } from '@growi/core/dist/utils';
+import { body, query, validationResult } from 'express-validator';
+import mongoose from 'mongoose';
 
-import { Comment, CommentEvent, commentEvent } from '~/features/comment/server';
+import { CommentEvent, commentEvent } from '~/features/comment/server';
+import { toLegacyCommentListItem } from '~/features/comment/server/serializers/to-comment-list-item';
 import {
   SupportedAction,
   SupportedEventModel,
   SupportedTargetModel,
 } from '~/interfaces/activity';
 import loggerFactory from '~/utils/logger';
+import { prisma } from '~/utils/prisma';
 
 import { GlobalNotificationSettingEvent } from '../models/GlobalNotificationSetting';
+import ApiResponse from '../util/apiResponse';
+import { isRevisionOfPage } from '../util/is-revision-of-page';
 
 /**
  * @swagger
@@ -57,18 +63,43 @@ import { GlobalNotificationSettingEvent } from '../models/GlobalNotificationSett
  */
 
 /** @param {import('~/server/crowi').default} crowi Crowi instance */
-module.exports = (crowi, _app) => {
+export const setup = (crowi, _app) => {
+  // A revision id from a request says nothing about which page it belongs to.
+  const isRevisionOfPageId = async (revisionId, pageId) =>
+    isRevisionOfPage(
+      await prisma.revisions.findUnique({
+        where: { id: revisionId },
+        select: { pageId: true },
+      }),
+      pageId,
+    );
+
+  // Replies are one level deep and stay in the thread kind of their parent, as
+  // the comment UI renders them; inline comment replies have their own route.
+  const isRepliableCommentOfPageId = async (commentId, pageId) => {
+    if (!objectIdUtils.isValidObjectId(commentId)) {
+      return false;
+    }
+    const target = await prisma.comments.findUnique({
+      where: { id: commentId },
+      select: { pageId: true, isInline: true, replyToId: true },
+    });
+    return (
+      target != null &&
+      target.pageId === pageId &&
+      target.isInline !== true &&
+      target.replyToId == null
+    );
+  };
+
   const logger = loggerFactory('growi:routes:comment');
-  const { User, Page } = crowi.models;
-  const ApiResponse = require('../util/apiResponse');
+  const { Page } = crowi.models;
 
   const activityEvent = crowi.events.activity;
 
   const globalNotificationService = crowi.globalNotificationService;
   const userNotificationService = crowi.userNotificationService;
 
-  const { body, query } = require('express-validator');
-  const mongoose = require('mongoose');
   const ObjectId = mongoose.Types.ObjectId;
 
   const actions = {};
@@ -85,7 +116,10 @@ module.exports = (crowi, _app) => {
    *        tags: [Comments]
    *        operationId: getComments
    *        summary: /comments.get
-   *        description: Get comments of the page of the revision
+   *        deprecated: true
+   *        description: |
+   *          Deprecated. Use GET /comments (apiv3) instead, which also returns inline comments.
+   *          Get comments of the page of the revision
    *        parameters:
    *          - in: query
    *            name: page_id
@@ -143,30 +177,35 @@ module.exports = (crowi, _app) => {
       );
     }
 
-    let commentQuery = null;
+    let comments;
 
     try {
       // revision_id can point to a revision belonging to a different page.
       // In a share context the access bypass is scoped to the verified
       // page_id, so we must NOT honor revision_id there; fetch strictly by
-      // page_id. Non-shared (authenticated) access keeps the revision_id path.
-      if (revisionId && !isSharedPage) {
-        commentQuery = Comment.findCommentsByRevisionId(revisionId);
+      // page_id. Non-shared access honors revision_id only when it belongs to page_id.
+      if (
+        revisionId &&
+        !isSharedPage &&
+        (await isRevisionOfPageId(revisionId, pageId))
+      ) {
+        comments = await prisma.comments.findCommentsByRevisionId(revisionId, {
+          include: { creator: true },
+        });
       } else {
-        commentQuery = Comment.findCommentsByPageId(pageId);
+        comments = await prisma.comments.findCommentsByPageId(pageId, {
+          include: { creator: true },
+        });
       }
     } catch (err) {
       return res.json(ApiResponse.error(err));
     }
 
-    const comments = await commentQuery.populate('creator');
-    comments.forEach((comment) => {
-      if (comment.creator != null && comment.creator instanceof User) {
-        comment.creator = serializeUserSecurely(comment.creator);
-      }
-    });
-
-    res.json(ApiResponse.success({ comments }));
+    res.json(
+      ApiResponse.success({
+        comments: comments.map(toLegacyCommentListItem),
+      }),
+    );
   };
 
   api.validators.get = () => {
@@ -241,15 +280,42 @@ module.exports = (crowi, _app) => {
    *                properties:
    *                  commentForm:
    *                    type: object
+   *                    required:
+   *                      - page_id
+   *                      - revision_id
+   *                      - comment
    *                    properties:
    *                      page_id:
    *                        $ref: '#/components/schemas/ObjectId'
    *                      revision_id:
-   *                        $ref: '#/components/schemas/ObjectId'
+   *                        allOf:
+   *                          - $ref: '#/components/schemas/ObjectId'
+   *                        description: ID of a revision of the page, usually the latest one.
    *                      comment:
    *                        $ref: '#/components/schemas/CommentBody'
    *                      comment_position:
    *                        $ref: '#/components/schemas/CommentPosition'
+   *                      replyTo:
+   *                        allOf:
+   *                          - $ref: '#/components/schemas/ObjectId'
+   *                        description: >
+   *                          ID of the comment to reply to. It must be a top-level
+   *                          (not itself a reply), non-inline comment of the same page;
+   *                          otherwise the request fails. Omit it, or send an empty
+   *                          string, to post a top-level comment. To reply to an inline
+   *                          comment, use POST /_api/v3/inline-comments/{id}/replies.
+   *                  slackNotificationForm:
+   *                    type: object
+   *                    description: >
+   *                      Optional. Notifies Slack channels of the new comment when Slack
+   *                      integration is configured. Omit it to send no Slack notification.
+   *                    properties:
+   *                      isSlackEnabled:
+   *                        type: boolean
+   *                        description: true to send the notification.
+   *                      slackChannels:
+   *                        type: string
+   *                        description: Comma-separated channel names, e.g. "general,dev".
    *                required:
    *                  - commentForm
    *        responses:
@@ -282,7 +348,6 @@ module.exports = (crowi, _app) => {
    */
   api.add = async (req, res) => {
     const { commentForm, slackNotificationForm } = req.body;
-    const { validationResult } = require('express-validator');
 
     const errors = validationResult(req.body);
     if (!errors.isEmpty()) {
@@ -293,7 +358,8 @@ module.exports = (crowi, _app) => {
     const revisionId = commentForm.revision_id;
     const comment = commentForm.comment;
     const position = commentForm.comment_position || -1;
-    const replyTo = commentForm.replyTo;
+    const replyTo =
+      commentForm.replyTo === '' ? undefined : commentForm.replyTo;
 
     // check whether accessible
     const isAccessible = await Page.isAccessiblePageByViewer(pageId, req.user);
@@ -309,7 +375,22 @@ module.exports = (crowi, _app) => {
 
     let createdComment;
     try {
-      createdComment = await Comment.add(
+      if (!(await isRevisionOfPageId(revisionId, pageId))) {
+        return res.json(
+          ApiResponse.error('The revision does not belong to this page.'),
+        );
+      }
+      if (
+        replyTo != null &&
+        !(await isRepliableCommentOfPageId(replyTo, pageId))
+      ) {
+        return res.json(
+          ApiResponse.error(
+            'The reply target must be a top-level, non-inline comment of this page.',
+          ),
+        );
+      }
+      createdComment = await prisma.comments.add(
         pageId,
         req.user._id,
         revisionId,
@@ -335,7 +416,7 @@ module.exports = (crowi, _app) => {
       targetModel: SupportedTargetModel.MODEL_PAGE,
       target: page,
       eventModel: SupportedEventModel.MODEL_COMMENT,
-      event: createdComment,
+      event: createdComment.id,
       action: SupportedAction.ACTION_COMMENT_CREATE,
       contributor: req.user,
     };
@@ -356,7 +437,17 @@ module.exports = (crowi, _app) => {
       generatePreNotify,
     );
 
-    res.json(ApiResponse.success({ comment: createdComment }));
+    res.json(
+      ApiResponse.success({
+        comment: {
+          ...createdComment,
+          page: createdComment.pageId,
+          creator: createdComment.creatorId,
+          revision: createdComment.revisionId,
+          replyTo: createdComment.replyToId,
+        },
+      }),
+    );
 
     try {
       await notifyMentions();
@@ -379,7 +470,7 @@ module.exports = (crowi, _app) => {
     }
 
     // slack notification
-    if (slackNotificationForm.isSlackEnabled) {
+    if (slackNotificationForm?.isSlackEnabled) {
       const { slackChannels } = slackNotificationForm;
 
       try {
@@ -416,22 +507,25 @@ module.exports = (crowi, _app) => {
    *            application/json:
    *              schema:
    *                properties:
-   *                  form:
+   *                  commentForm:
    *                    type: object
+   *                    required:
+   *                      - comment_id
+   *                      - revision_id
+   *                      - comment
    *                    properties:
-   *                      commentForm:
-   *                        type: object
-   *                        properties:
-   *                          page_id:
-   *                            $ref: '#/components/schemas/ObjectId'
-   *                          revision_id:
-   *                            $ref: '#/components/schemas/ObjectId'
-   *                          comment_id:
-   *                            $ref: '#/components/schemas/ObjectId'
-   *                          comment:
-   *                            $ref: '#/components/schemas/CommentBody'
+   *                      comment_id:
+   *                        $ref: '#/components/schemas/ObjectId'
+   *                      revision_id:
+   *                        allOf:
+   *                          - $ref: '#/components/schemas/ObjectId'
+   *                        description: >
+   *                          ID of a revision of the comment's page, usually the latest one.
+   *                          The comment is re-linked to this revision.
+   *                      comment:
+   *                        $ref: '#/components/schemas/CommentBody'
    *                required:
-   *                  - form
+   *                  - commentForm
    *        responses:
    *          200:
    *            description: Succeeded to update comment dody.
@@ -460,7 +554,7 @@ module.exports = (crowi, _app) => {
 
     const commentStr = commentForm?.comment;
     const commentId = commentForm?.comment_id;
-    const revision = commentForm?.revision_id;
+    const revisionId = commentForm?.revision_id;
 
     if (commentStr === '') {
       return res.json(ApiResponse.error('Comment text is required'));
@@ -472,14 +566,22 @@ module.exports = (crowi, _app) => {
 
     let updatedComment;
     try {
-      const comment = await Comment.findOne({ _id: { $eq: commentId } }).exec();
+      const comment = await prisma.comments.findUnique({
+        select: {
+          pageId: true,
+          creatorId: true,
+        },
+        where: {
+          id: commentId,
+        },
+      });
 
       if (comment == null) {
         throw new Error('This comment does not exist.');
       }
 
       // check whether accessible
-      const pageId = comment.page;
+      const pageId = comment.pageId;
       const isAccessible = await Page.isAccessiblePageByViewer(
         pageId,
         req.user,
@@ -487,14 +589,27 @@ module.exports = (crowi, _app) => {
       if (!isAccessible) {
         throw new Error('Current user is not accessible to this page.');
       }
-      if (req.user._id.toString() !== comment.creator.toString()) {
+      if (req.user._id.toString() !== comment.creatorId.toString()) {
         throw new Error('Current user is not operatable to this comment.');
       }
 
-      updatedComment = await Comment.findOneAndUpdate(
-        { _id: { $eq: commentId } },
-        { $set: { comment: commentStr, revision } },
-      );
+      if (!(await isRevisionOfPageId(revisionId, pageId))) {
+        throw new Error('The revision does not belong to this page.');
+      }
+
+      updatedComment = await prisma.comments.update({
+        where: {
+          id: commentId,
+        },
+        data: {
+          comment: commentStr,
+          revision: {
+            connect: {
+              id: revisionId,
+            },
+          },
+        },
+      });
       commentEvent.emit(CommentEvent.UPDATE, updatedComment);
     } catch (err) {
       logger.error(err);
@@ -504,7 +619,17 @@ module.exports = (crowi, _app) => {
     const parameters = { action: SupportedAction.ACTION_COMMENT_UPDATE };
     activityEvent.emit('update', res.locals.activity._id, parameters);
 
-    res.json(ApiResponse.success({ comment: updatedComment }));
+    res.json(
+      ApiResponse.success({
+        comment: {
+          ...updatedComment,
+          page: updatedComment.pageId,
+          creator: updatedComment.creatorId,
+          revision: updatedComment.revisionId,
+          replyTo: updatedComment.replyToId,
+        },
+      }),
+    );
 
     // process notification if needed
   };
@@ -555,15 +680,21 @@ module.exports = (crowi, _app) => {
     }
 
     try {
-      /** @type {import('mongoose').HydratedDocument<import('~/interfaces/comment').IComment>} */
-      const comment = await Comment.findOne({ _id: { $eq: commentId } }).exec();
+      const comment = await prisma.comments.findUnique({
+        include: {
+          page: true,
+        },
+        where: {
+          id: commentId,
+        },
+      });
 
       if (comment == null) {
         throw new Error('This comment does not exist.');
       }
 
       // check whether accessible
-      const pageId = getIdStringForRef(comment.page);
+      const pageId = comment.pageId;
       const isAccessible = await Page.isAccessiblePageByViewer(
         pageId,
         req.user,
@@ -571,12 +702,17 @@ module.exports = (crowi, _app) => {
       if (!isAccessible) {
         throw new Error('Current user is not accessible to this page.');
       }
-      if (getIdStringForRef(req.user) !== getIdStringForRef(comment.creator)) {
+      if (getIdStringForRef(req.user) !== comment.creatorId) {
         throw new Error('Current user is not operatable to this comment.');
       }
 
-      await Comment.removeWithReplies(comment);
-      await Page.updateCommentCount(comment.page);
+      await prisma.comments.removeWithReplies(comment.id);
+      // The comment is already deleted; a failed count refresh must not turn that into an error response.
+      try {
+        await Page.updateCommentCount(comment.pageId);
+      } catch (err) {
+        logger.error('Failed to update the comment count', err);
+      }
       commentEvent.emit(CommentEvent.DELETE, comment);
     } catch (err) {
       return res.json(ApiResponse.error(err));

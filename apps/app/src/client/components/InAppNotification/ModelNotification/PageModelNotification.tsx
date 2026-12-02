@@ -2,12 +2,14 @@ import React, { useCallback } from 'react';
 import { useRouter } from 'next/router';
 import type { HasObjectId, IPage } from '@growi/core';
 
-import { SupportedTargetModel } from '~/interfaces/activity';
+import { SupportedAction, SupportedTargetModel } from '~/interfaces/activity';
 import type { IInAppNotification } from '~/interfaces/in-app-notification';
 import * as pageSerializers from '~/models/serializers/in-app-notification-snapshot/page';
 
 import type { ModelNotificationUtils } from '.';
+import { buildActionUsersLabel } from './build-action-users-label';
 import { ModelNotification } from './ModelNotification';
+import { PageDuplicateInterruptedSubMsg } from './PageDuplicateInterruptedSubMsg';
 import { useActionMsgAndIconForModelNotification } from './useActionAndMsg';
 
 export const usePageModelNotification = (
@@ -17,24 +19,10 @@ export const usePageModelNotification = (
   const { actionMsg, actionIcon } =
     useActionMsgAndIconForModelNotification(notification);
 
-  const getActionUsers = useCallback(() => {
-    const latestActionUsers = notification.actionUsers.slice(0, 3);
-    const latestUsers = latestActionUsers.map((user) => {
-      return `@${user.name}`;
-    });
-
-    let actionedUsers = '';
-    const latestUsersCount = latestUsers.length;
-    if (latestUsersCount === 1) {
-      actionedUsers = latestUsers[0];
-    } else if (notification.actionUsers.length >= 4) {
-      actionedUsers = `${latestUsers.slice(0, 2).join(', ')} and ${notification.actionUsers.length - 2} others`;
-    } else {
-      actionedUsers = latestUsers.join(', ');
-    }
-
-    return actionedUsers;
-  }, [notification.actionUsers]);
+  const getActionUsers = useCallback(
+    () => buildActionUsersLabel(notification.actionUsers),
+    [notification.actionUsers],
+  );
 
   const isPageModelNotification = (
     notification: IInAppNotification & HasObjectId,
@@ -52,6 +40,9 @@ export const usePageModelNotification = (
     notification.snapshot,
   );
 
+  const isDuplicateInterrupted =
+    notification.action === SupportedAction.ACTION_PAGE_DUPLICATE_INTERRUPTED;
+
   const Notification = () => {
     return (
       <ModelNotification
@@ -59,6 +50,12 @@ export const usePageModelNotification = (
         actionMsg={actionMsg}
         actionIcon={actionIcon}
         actionUsers={actionUsers}
+        hideActionUsers={isDuplicateInterrupted}
+        subMsg={
+          isDuplicateInterrupted ? (
+            <PageDuplicateInterruptedSubMsg snapshot={notification.snapshot} />
+          ) : undefined
+        }
       />
     );
   };

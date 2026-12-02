@@ -1,36 +1,25 @@
 import assert from 'node:assert';
-import { GroupType, type IRevision, type ITag, type IUser } from '@growi/core';
-import mongoose, {
-  type HydratedDocument,
-  type Model,
-  type Types,
-} from 'mongoose';
+import { GroupType, type IUser } from '@growi/core';
+import mongoose, { type HydratedDocument, type Model } from 'mongoose';
 import type { MockInstance } from 'vitest';
 
 import { getInstance } from '^/test/setup/crowi';
 
-import type { CommentModel } from '~/features/comment/server';
-import type { IBookmark } from '~/interfaces/bookmark-info';
-import type { IComment } from '~/interfaces/comment';
-import type { IShareLink } from '~/interfaces/share-link';
 import type Crowi from '~/server/crowi';
+import type { PageUpdateManyEventExtras } from '~/server/events/page';
 import type { PageDocument, PageModel } from '~/server/models/page';
-import PageTagRelation from '~/server/models/page-tag-relation';
-import Tag from '~/server/models/tag';
 import UserGroup from '~/server/models/user-group';
 import UserGroupRelation from '~/server/models/user-group-relation';
 import { generalXssFilter } from '~/services/general-xss-filter';
-
-import type { BookmarkModel } from '../../models/bookmark';
-import type { ShareLinkModel } from '../../models/share-link';
+import { prisma } from '~/utils/prisma';
 
 let rootPage: PageDocument;
 let dummyUser1: HydratedDocument<IUser>;
 let testUser1: HydratedDocument<IUser>;
 let testUser2: HydratedDocument<IUser>;
 let testUser3: HydratedDocument<IUser>;
-let parentTag: (ITag & { _id: Types.ObjectId }) | null;
-let childTag: (ITag & { _id: Types.ObjectId }) | null;
+let parentTag: Awaited<ReturnType<typeof prisma.tags.findUnique>>;
+let childTag: Awaited<ReturnType<typeof prisma.tags.findUnique>>;
 
 let parentForRename1: PageDocument | null;
 let parentForRename2: PageDocument | null;
@@ -70,11 +59,7 @@ let childForRevert: PageDocument | null;
 describe('PageService', () => {
   let crowi: Crowi;
   let Page: PageModel;
-  let Revision: Model<IRevision>;
   let User: Model<IUser>;
-  let Bookmark: BookmarkModel;
-  let Comment: CommentModel;
-  let ShareLink: ShareLinkModel;
   let generalXssFilterProcessSpy: MockInstance;
 
   beforeAll(async () => {
@@ -83,10 +68,6 @@ describe('PageService', () => {
 
     User = mongoose.model('User');
     Page = mongoose.model('Page') as PageModel;
-    Revision = mongoose.model<IRevision>('Revision');
-    Bookmark = mongoose.model<IBookmark, BookmarkModel>('Bookmark');
-    Comment = mongoose.model<IComment, CommentModel>('Comment');
-    ShareLink = mongoose.model<IShareLink, ShareLinkModel>('ShareLink');
 
     // Create test users if they don't exist
     const existingUser1 = await User.findOne({ username: 'someone1' });
@@ -414,44 +395,64 @@ describe('PageService', () => {
       path: '/trash/parentForRevert/child',
     });
 
-    const existingTag = await Tag.findOne({ name: 'Parent' });
+    const existingTag = await prisma.tags.findUnique({
+      where: { name: 'Parent' },
+    });
     if (existingTag == null) {
-      await Tag.insertMany([{ name: 'Parent' }, { name: 'Child' }]);
+      await prisma.tags.createMany({
+        data: [{ name: 'Parent' }, { name: 'Child' }],
+      });
     }
 
-    parentTag = await Tag.findOne({ name: 'Parent' });
-    childTag = await Tag.findOne({ name: 'Child' });
+    parentTag = await prisma.tags.findUnique({ where: { name: 'Parent' } });
+    childTag = await prisma.tags.findUnique({ where: { name: 'Child' } });
 
-    const existingPageTagRelation = await PageTagRelation.findOne({
-      relatedPage: parentForDuplicate?._id,
+    const existingPageTagRelation = await prisma.pagetagrelations.findFirst({
+      where: { relatedPageId: parentForDuplicate?._id?.toString() },
     });
     if (
       existingPageTagRelation == null &&
       parentForDuplicate &&
       childForDuplicate
     ) {
-      await PageTagRelation.insertMany([
-        { relatedPage: parentForDuplicate, relatedTag: parentTag },
-        { relatedPage: childForDuplicate, relatedTag: childTag },
-      ]);
+      assert(parentTag != null);
+      assert(childTag != null);
+      assert(parentForDuplicate._id != null);
+      assert(childForDuplicate._id != null);
+      await prisma.pagetagrelations.createMany({
+        data: [
+          {
+            relatedPageId: parentForDuplicate._id.toString(),
+            relatedTagId: parentTag._id,
+          },
+          {
+            relatedPageId: childForDuplicate._id.toString(),
+            relatedTagId: childTag._id,
+          },
+        ],
+      });
     }
 
-    const existingRevision = await Revision.findOne({
-      _id: '600d395667536503354cbe91',
+    const existingRevision = await prisma.revisions.findUnique({
+      where: { id: '600d395667536503354cbe91' },
     });
     if (existingRevision == null && parentForDuplicate && childForDuplicate) {
-      await Revision.insertMany([
-        {
-          _id: '600d395667536503354cbe91',
-          pageId: parentForDuplicate._id,
-          body: 'duplicateBody',
-        },
-        {
-          _id: '600d395667536503354cbe92',
-          pageId: childForDuplicate._id,
-          body: 'duplicateChildBody',
-        },
-      ]);
+      assert(parentForDuplicate._id != null);
+      assert(childForDuplicate._id != null);
+      await prisma.revisions.createMany({
+        data: [
+          {
+            id: '600d395667536503354cbe91',
+            pageId: parentForDuplicate._id.toString(),
+            body: 'duplicateBody',
+          },
+          {
+            id: '600d395667536503354cbe92',
+            pageId: childForDuplicate._id.toString(),
+            body: 'duplicateChildBody',
+          },
+        ],
+      });
     }
 
     generalXssFilterProcessSpy = vi.spyOn(generalXssFilter, 'process');
@@ -609,6 +610,107 @@ describe('PageService', () => {
     });
   });
 
+  describe("'updateMany' emitted while renaming descendants", () => {
+    let pageEventSpy: MockInstance;
+
+    beforeEach(() => {
+      pageEventSpy = vi.spyOn(crowi.pageService.pageEvent, 'emit');
+    });
+
+    afterEach(() => {
+      pageEventSpy.mockRestore();
+    });
+
+    const updateManyCalls = (): Array<{
+      pages: Array<{ path: string }>;
+      extras: PageUpdateManyEventExtras;
+    }> =>
+      pageEventSpy.mock.calls
+        .filter(([eventName]) => eventName === 'updateMany')
+        .map(([, pages, , extras]) => ({ pages, extras }));
+
+    it('carries the page-path prefixes and the pre-rename paths for the legacy (v4) process', async () => {
+      await Page.insertMany(
+        ['/v4RenameTarget', '/v4RenameTarget/a', '/v4RenameTarget/b'].map(
+          (path) => ({
+            path,
+            grant: Page.GRANT_PUBLIC,
+            creator: testUser1,
+            lastUpdateUser: testUser1,
+          }),
+        ),
+      );
+      const target = await Page.findOne({ path: '/v4RenameTarget' });
+      assert(target != null);
+
+      await (crowi.pageService as any).renameDescendantsWithStream(
+        target,
+        '/v4Renamed',
+        testUser1,
+        {},
+        true,
+      );
+
+      const calls = updateManyCalls();
+      expect(calls).toHaveLength(1);
+      expect(calls[0].extras).toEqual({
+        scope: 'listed-pages',
+        oldPagePathPrefix: '/v4RenameTarget',
+        newPagePathPrefix: '/v4Renamed',
+      });
+      expect(calls[0].pages.map((p) => p.path).sort()).toEqual([
+        '/v4RenameTarget/a',
+        '/v4RenameTarget/b',
+      ]);
+      expect(await Page.exists({ path: '/v4Renamed/a' })).not.toBeNull();
+    });
+
+    it('carries the page-path prefixes in every batch for the v5 page tree', async () => {
+      const [target] = await Page.insertMany([
+        {
+          path: '/v5RenameTarget',
+          parent: rootPage._id,
+          grant: Page.GRANT_PUBLIC,
+          creator: testUser1,
+          lastUpdateUser: testUser1,
+        },
+      ]);
+      // More children than one batch (BULK_REINDEX_SIZE = 100) holds.
+      await Page.insertMany(
+        Array.from({ length: 101 }, (_, i) => ({
+          path: `/v5RenameTarget/child${i}`,
+          parent: target._id,
+          grant: Page.GRANT_PUBLIC,
+          creator: testUser1,
+          lastUpdateUser: testUser1,
+        })),
+      );
+
+      await (crowi.pageService as any).renameDescendantsWithStream(
+        target,
+        '/v5Renamed',
+        testUser1,
+        {},
+        false,
+        new Set(),
+      );
+
+      const calls = updateManyCalls();
+      expect(calls).toHaveLength(2);
+      for (const { extras, pages } of calls) {
+        expect(extras).toEqual({
+          scope: 'subtree',
+          oldPagePathPrefix: '/v5RenameTarget',
+          newPagePathPrefix: '/v5Renamed',
+          operation: expect.any(Object),
+        });
+        for (const page of pages) {
+          expect(page.path.startsWith('/v5RenameTarget/')).toBe(true);
+        }
+      }
+    });
+  });
+
   describe('rename page', () => {
     let pageEventSpy: MockInstance;
     let renameDescendantsWithStreamSpy: MockInstance;
@@ -640,7 +742,10 @@ describe('PageService', () => {
 
         expect(generalXssFilterProcessSpy).toHaveBeenCalled();
 
-        expect(pageEventSpy).toHaveBeenCalledWith('rename');
+        expect(pageEventSpy).toHaveBeenCalledWith(
+          'rename',
+          expect.objectContaining({ newPath: '/renamed1', user: testUser2 }),
+        );
 
         assert(resultPage != null);
         expect(resultPage.path).toBe('/renamed1');
@@ -660,7 +765,10 @@ describe('PageService', () => {
 
         expect(generalXssFilterProcessSpy).toHaveBeenCalled();
 
-        expect(pageEventSpy).toHaveBeenCalledWith('rename');
+        expect(pageEventSpy).toHaveBeenCalledWith(
+          'rename',
+          expect.objectContaining({ newPath: '/renamed2', user: testUser2 }),
+        );
 
         assert(resultPage != null);
         expect(resultPage.path).toBe('/renamed2');
@@ -679,7 +787,10 @@ describe('PageService', () => {
         );
 
         expect(generalXssFilterProcessSpy).toHaveBeenCalled();
-        expect(pageEventSpy).toHaveBeenCalledWith('rename');
+        expect(pageEventSpy).toHaveBeenCalledWith(
+          'rename',
+          expect.objectContaining({ newPath: '/renamed3', user: testUser2 }),
+        );
 
         assert(resultPage != null);
         expect(resultPage.path).toBe('/renamed3');
@@ -699,7 +810,10 @@ describe('PageService', () => {
 
         expect(generalXssFilterProcessSpy).toHaveBeenCalled();
         expect(renameDescendantsWithStreamSpy).toHaveBeenCalled();
-        expect(pageEventSpy).toHaveBeenCalledWith('rename');
+        expect(pageEventSpy).toHaveBeenCalledWith(
+          'rename',
+          expect.objectContaining({ newPath: '/renamed4', user: testUser2 }),
+        );
 
         assert(resultPage != null);
         expect(resultPage.path).toBe('/renamed4');
@@ -731,15 +845,17 @@ describe('PageService', () => {
 
     it('renameDescendants without options', async () => {
       assert(childForRename1 != null);
-      const oldPagePathPrefix = /^\/parentForRename1/i;
-      const newPagePathPrefix = '/renamed1';
+      const rename: PageUpdateManyEventExtras = {
+        scope: 'listed-pages',
+        oldPagePathPrefix: '/parentForRename1',
+        newPagePathPrefix: '/renamed1',
+      };
 
       await (crowi.pageService as any).renameDescendants(
         [childForRename1],
         testUser2,
         {},
-        oldPagePathPrefix,
-        newPagePathPrefix,
+        rename,
       );
       const resultPage = await Page.findOne({ path: '/renamed1/child' });
 
@@ -748,6 +864,7 @@ describe('PageService', () => {
         'updateMany',
         [childForRename1],
         testUser2,
+        rename,
       );
 
       expect(resultPage?.path).toBe('/renamed1/child');
@@ -757,15 +874,17 @@ describe('PageService', () => {
 
     it('renameDescendants with updateMetadata option', async () => {
       assert(childForRename2 != null);
-      const oldPagePathPrefix = /^\/parentForRename2/i;
-      const newPagePathPrefix = '/renamed2';
+      const rename: PageUpdateManyEventExtras = {
+        scope: 'listed-pages',
+        oldPagePathPrefix: '/parentForRename2',
+        newPagePathPrefix: '/renamed2',
+      };
 
       await (crowi.pageService as any).renameDescendants(
         [childForRename2],
         testUser2,
         { updateMetadata: true },
-        oldPagePathPrefix,
-        newPagePathPrefix,
+        rename,
       );
       const resultPage = await Page.findOne({ path: '/renamed2/child' });
 
@@ -774,6 +893,7 @@ describe('PageService', () => {
         'updateMany',
         [childForRename2],
         testUser2,
+        rename,
       );
 
       expect(resultPage?.path).toBe('/renamed2/child');
@@ -783,15 +903,17 @@ describe('PageService', () => {
 
     it('renameDescendants with createRedirectPage option', async () => {
       assert(childForRename3 != null);
-      const oldPagePathPrefix = /^\/parentForRename3/i;
-      const newPagePathPrefix = '/renamed3';
+      const rename: PageUpdateManyEventExtras = {
+        scope: 'listed-pages',
+        oldPagePathPrefix: '/parentForRename3',
+        newPagePathPrefix: '/renamed3',
+      };
 
       await (crowi.pageService as any).renameDescendants(
         [childForRename3],
         testUser2,
         { createRedirectPage: true },
-        oldPagePathPrefix,
-        newPagePathPrefix,
+        rename,
       );
       const resultPage = await Page.findOne({ path: '/renamed3/child' });
 
@@ -800,6 +922,7 @@ describe('PageService', () => {
         'updateMany',
         [childForRename3],
         testUser2,
+        rename,
       );
 
       expect(resultPage?.path).toBe('/renamed3/child');
