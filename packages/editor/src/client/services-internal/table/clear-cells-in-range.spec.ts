@@ -1,6 +1,6 @@
 import { EditorSelection, EditorState } from '@codemirror/state';
 
-import { clearCellsInRange } from './clear-selected-cells.js';
+import { clearCellsInRange } from './clear-cells-in-range.js';
 
 const TABLE = ['| a | bc |', '| --- | --- |', '| d | ef |'].join('\n');
 

@@ -8,7 +8,7 @@ import {
   isRangeInTable,
 } from '../table/index.js';
 
-export const insertNewlineOnEnter = (
+export const handleEnterKey = (
   editor: EditorView,
   autoFormatMarkdownTable: boolean,
 ): void => {

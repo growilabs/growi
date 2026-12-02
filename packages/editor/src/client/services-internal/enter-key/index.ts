@@ -1,1 +1,1 @@
-export * from './insert-newline-on-enter.js';
+export * from './handle-enter-key.js';

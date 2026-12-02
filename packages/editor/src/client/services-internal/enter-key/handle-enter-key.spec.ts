@@ -1,7 +1,7 @@
 import { EditorSelection, EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 
-import { insertNewlineOnEnter } from './insert-newline-on-enter.js';
+import { handleEnterKey } from './handle-enter-key.js';
 
 const TABLE = ['| a | bc |', '| --- | --- |', '| d | ef |'].join('\n');
 
@@ -31,7 +31,7 @@ const pressEnter = (
   });
   views.push(view);
 
-  insertNewlineOnEnter(view, autoFormatMarkdownTable);
+  handleEnterKey(view, autoFormatMarkdownTable);
 
   return {
     lines: view.state.doc.toString().split('\n'),
@@ -42,7 +42,7 @@ const pressEnter = (
   };
 };
 
-describe('insertNewlineOnEnter', () => {
+describe('handleEnterKey', () => {
   it('adds a table row when the cursor is at the end of a row', () => {
     const result = pressEnter(TABLE, [[TABLE.length, TABLE.length]], true);
 
