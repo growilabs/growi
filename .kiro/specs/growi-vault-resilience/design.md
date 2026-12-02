@@ -25,7 +25,7 @@
 - **hard delete (`pages` doc の物理削除) 由来の drift の自動回収** → 本 spec の責務外。event-driven sync の信頼性に委ね、構造的回収は将来 `growi-vault-ha` 適用後に「change stream 取りこぼしが起きない」前提で実用上解消する想定（要件 4.9）
 - マルチレプリカ対応（writer 単一化、leader election） → `growi-vault-ha`
 - Squash / GC 戦略の変更 → `growi-vault-manager` Req 6 のまま
-- 既存 op（upsert / bulk-upsert / remove / rename-prefix / grant-change-prefix）の挙動変更
+- 既存 op（upsert / bulk-upsert / remove / rename-prefix）の挙動変更
 - 新規 admin UI 画面の独立構築（既存 `/admin/vault` を拡張する形のみ）
 - PAT 認証 / ACL 評価ロジックの変更
 
@@ -75,6 +75,7 @@
 - `VAULT_BOOTSTRAP_ON_START` の型変更（boolean → enum）→ consumer は `index.ts:396` の 1 箇所のみ
 - drift 検出 watermark の追加 → 既存 spec に影響なし
 - `VaultInstructionOp` 型の不変 → 下流の vault-manager / gateway への再検証は不要
+- vault-manager が instruction を「諦めた」と記録する条件や扱いを変える場合（`growi-vault-manager` の要件 14・15）→ 初期構築の完了確認（`bootstrap-runner.ts`）は、最後に発行した instruction の `processedAt` が入るのを待つ。その instruction が諦められると `processedAt` は入らないので、5 分の時間切れまで待って「時間内に処理されなかった」（`vault-manager did not process last instruction within timeout`）と報告する
 
 ---
 
