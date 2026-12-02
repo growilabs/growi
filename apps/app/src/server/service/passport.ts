@@ -1,4 +1,3 @@
-import axiosRetry from 'axios-retry';
 import type { IncomingMessage } from 'http';
 import luceneQueryParser from 'lucene-query-parser';
 // Only the `Issuer` type is needed at module scope (for the getOIDCIssuerInstance
@@ -12,7 +11,6 @@ import type { Profile, VerifiedCallback } from 'passport-saml';
 import urljoin from 'url-join';
 
 import type { IExternalAuthProviderType } from '~/interfaces/external-auth-provider';
-import axios from '~/utils/axios';
 import loggerFactory from '~/utils/logger';
 
 import S2sMessage from '../models/vo/s2s-message';
@@ -22,6 +20,12 @@ import { growiInfoService } from './growi-info';
 import type { S2sMessageHandlable } from './s2s-messaging/handlable';
 
 const logger = loggerFactory('growi:service:PassportService');
+
+/**
+ * After a failed lazy OIDC setup, logins skip re-trying for this long so an
+ * unreachable issuer does not add a discovery wait to every login.
+ */
+const OIDC_LAZY_SETUP_COOLDOWN_MS = 30_000;
 
 /**
  * The single source of truth for the auth strategy ids this service dispatches.
@@ -94,6 +98,16 @@ class PassportService implements S2sMessageHandlable {
    * the flag whether OidcStrategy is set up successfully
    */
   isOidcStrategySetup = false;
+
+  /**
+   * the lazy OIDC setup currently running, shared by concurrent logins
+   */
+  private oidcLazySetup: Promise<boolean> | null = null;
+
+  /**
+   * when the last lazy OIDC setup failed (epoch ms), for the cooldown
+   */
+  private oidcLazySetupFailedAt: number | null = null;
 
   /**
    * the flag whether SamlStrategy is set up successfully
@@ -673,7 +687,57 @@ class PassportService implements S2sMessageHandlable {
     this.isGitHubStrategySetup = false;
   }
 
-  async setupOidcStrategy() {
+  /**
+   * Set up OidcStrategy from a login request when it is enabled but not set up
+   * yet (e.g. issuer discovery failed at boot). Concurrent callers share one
+   * setup, and a failure starts a cooldown before the next try.
+   *
+   * Never rejects, so plain Express handlers can await it.
+   *
+   * @returns whether OidcStrategy is set up
+   */
+  async ensureOidcStrategySetup(): Promise<boolean> {
+    if (this.isOidcStrategySetup) {
+      return true;
+    }
+    if (!configManager.getConfig('security:passport-oidc:isEnabled')) {
+      return false;
+    }
+
+    if (this.oidcLazySetup == null) {
+      const failedAt = this.oidcLazySetupFailedAt;
+      if (
+        failedAt != null &&
+        Date.now() - failedAt < OIDC_LAZY_SETUP_COOLDOWN_MS
+      ) {
+        return false;
+      }
+      this.oidcLazySetup = this.runLazyOidcSetup().finally(() => {
+        this.oidcLazySetup = null;
+      });
+    }
+    return this.oidcLazySetup;
+  }
+
+  // Calls setupOidcStrategy directly rather than setupStrategyById: the latter
+  // stamps lastLoadedAt, which would make this instance drop a newer S2s
+  // config-change message (see shouldHandleS2sMessage).
+  private async runLazyOidcSetup(): Promise<boolean> {
+    try {
+      // A single discovery attempt: the waiting logins share this wait.
+      await this.setupOidcStrategy({ discoveryRetries: 0 });
+    } catch (err) {
+      logger.error('OidcStrategy: lazy setup failed', err);
+      this.resetOidcStrategy();
+    }
+
+    this.oidcLazySetupFailedAt = this.isOidcStrategySetup ? null : Date.now();
+    return this.isOidcStrategySetup;
+  }
+
+  async setupOidcStrategy(
+    opts: { discoveryRetries?: number } = {},
+  ): Promise<void> {
     this.resetOidcStrategy();
 
     const isOidcEnabled = configManager.getConfig(
@@ -722,7 +786,10 @@ class PassportService implements S2sMessageHandlable {
           ); // DEPRECATED: backward compatible with v3.2.3 and below
 
     // Prevent request timeout error on app init
-    const oidcIssuer = await this.getOIDCIssuerInstance(issuerHost);
+    const oidcIssuer = await this.getOIDCIssuerInstance(
+      issuerHost,
+      opts.discoveryRetries,
+    );
     if (clientId != null && oidcIssuer != null) {
       const oidcIssuerMetadata = oidcIssuer.metadata;
 
@@ -859,44 +926,16 @@ class PassportService implements S2sMessageHandlable {
   }
 
   /**
-   *
-   * Check and initialize connection to OIDC issuer host
-   * Prevent request timeout error on app init
-   *
-   * @param issuerHost string
-   * @returns boolean
-   */
-  async isOidcHostReachable(issuerHost: string): Promise<boolean | undefined> {
-    try {
-      const metadataUrl = this.getOIDCMetadataURL(issuerHost);
-      // axios ships dual-format type declarations (index.d.ts / index.d.cts).
-      // This ESM file sees the import-condition types while axios-retry's CJS
-      // declaration file references the require-condition ones; the two are
-      // structurally identical but nominally distinct, so realign the type.
-      axiosRetry(axios as Parameters<typeof axiosRetry>[0], {
-        retries: 3,
-      });
-      const response = await axios.get(metadataUrl);
-      // Check for valid OIDC Issuer configuration
-      if (!response.data.issuer) {
-        logger.debug('OidcStrategy: Invalid OIDC Issuer configurations');
-        return false;
-      }
-      return true;
-    } catch (err) {
-      logger.error('OidcStrategy: issuer host unreachable:', err.code);
-    }
-  }
-
-  /**
    * Get oidcIssuer object
    * Utilize p-retry package to retry oidcIssuer initialization 3 times
    *
    * @param issuerHost string
+   * @param discoveryRetries overrides the configured retry count
    * @returns instance of OIDCIssuer
    */
   async getOIDCIssuerInstance(
     issuerHost: string | undefined,
+    discoveryRetries?: number,
   ): Promise<void | Issuer> {
     // Lazy-load the strategy SDK only when OIDC is enabled (this method is
     // only reached from setupOidcStrategy, after its enabled check).
@@ -905,17 +944,14 @@ class PassportService implements S2sMessageHandlable {
     const OIDC_TIMEOUT_MULTIPLIER = configManager.getConfig(
       'security:passport-oidc:timeoutMultiplier',
     );
-    const OIDC_DISCOVERY_RETRIES = configManager.getConfig(
-      'security:passport-oidc:discoveryRetries',
-    );
+    const OIDC_DISCOVERY_RETRIES =
+      discoveryRetries ??
+      configManager.getConfig('security:passport-oidc:discoveryRetries');
     const OIDC_ISSUER_TIMEOUT_OPTION = configManager.getConfig(
       'security:passport-oidc:oidcIssuerTimeoutOption',
     );
-    const oidcIssuerHostReady =
-      issuerHost != null && this.isOidcHostReachable(issuerHost);
-
-    if (!oidcIssuerHostReady) {
-      logger.error('OidcStrategy: setup failed');
+    if (issuerHost == null) {
+      logger.error('OidcStrategy: setup failed: issuerHost is not configured');
       return;
     }
 
