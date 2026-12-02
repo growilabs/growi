@@ -195,8 +195,11 @@ describe('change proposal notifications through the notification list API', () =
             doc.action ===
             SupportedAction.ACTION_CHANGE_PROPOSAL_REVERT_REQUEST,
         );
-        if (listed.length === 0) {
-          throw new Error('the revert request is not listed yet');
+        // The sender comes from the activity, which settles after the response.
+        if (listed.length === 0 || listed[0].actionUsers.length === 0) {
+          throw new Error(
+            'the revert request is not listed with its sender yet',
+          );
         }
         return listed;
       },
