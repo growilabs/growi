@@ -1,12 +1,19 @@
 // @vitest-environment happy-dom
 
 import type { PropsWithChildren } from 'react';
-import { act, renderHook, waitFor } from '@testing-library/react';
+import {
+  act,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import { SWRConfig } from 'swr';
 import { mock } from 'vitest-mock-extended';
 
 import { apiv3Get, apiv3Put } from '~/client/util/apiv3-client';
 import { toastError } from '~/client/util/toastr';
+import { useSWRxCommentList } from '~/features/comment/client/stores/comment-list';
 import type { ICommentListItem } from '~/features/comment/interfaces';
 import { useShareLinkId } from '~/states/page/hooks';
 
@@ -155,6 +162,29 @@ describe('useCommentReactions', () => {
       );
 
       await waitFor(() => expect(result.current.chips).toBeNull());
+    });
+
+    it('does not refetch the list when mounted after another reader loaded it', async () => {
+      const ListReader = (): JSX.Element => {
+        const { data } = useSWRxCommentList('page1');
+        return <p>{data == null ? 'list loading' : 'list loaded'}</p>;
+      };
+      const Bar = (): JSX.Element => {
+        const { chips } = useCommentReactions('page1', 'c1');
+        return <p>{`chips: ${chips?.length ?? 'none'}`}</p>;
+      };
+      const { rerender } = render(<ListReader />, { wrapper });
+      await screen.findByText('list loaded');
+
+      rerender(
+        <>
+          <ListReader />
+          <Bar />
+        </>,
+      );
+
+      expect(await screen.findByText('chips: 1')).toBeTruthy();
+      expect(apiv3Get).toHaveBeenCalledTimes(1);
     });
   });
 

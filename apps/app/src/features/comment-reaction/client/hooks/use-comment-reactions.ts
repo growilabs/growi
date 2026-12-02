@@ -41,7 +41,11 @@ export const useCommentReactions = (
   commentId: string,
 ): UseCommentReactions => {
   const { t } = useTranslation();
-  const { data: comments, mutate } = useSWRxCommentList(pageId);
+  // A bar only reads the shared list; mounting one must not refetch it (see
+  // design.md, useCommentReactions State model).
+  const { data: comments, mutate } = useSWRxCommentList(pageId, {
+    revalidateIfStale: false,
+  });
   const [isUpdating, setIsUpdating] = useState(false);
 
   const chips =

@@ -25,6 +25,9 @@ export const loadReactionChips = async (
   { prisma: client }: LoadReactionChipsDeps,
   { commentIds, viewerId, formatUser }: LoadReactionChipsInput,
 ): Promise<ReadonlyMap<string, readonly ReactionChip[]>> => {
+  if (commentIds.length === 0) {
+    return new Map();
+  }
   const rows = await client.commentreactions.findMany({
     where: { commentId: { in: [...commentIds] } },
     orderBy: { createdAt: 'asc' },
@@ -33,16 +36,19 @@ export const loadReactionChips = async (
   const userIds = [...new Set(rows.map((r) => r.userId))];
   // `_id` is a computed field: it is absent from an explicit `select` unless chosen,
   // and the formatter reads it.
-  const users: ReactionUserRow[] = await client.users.findMany({
-    where: { id: { in: userIds } },
-    select: {
-      id: true,
-      _id: true,
-      username: true,
-      name: true,
-      imageUrlCached: true,
-    },
-  });
+  const users: ReactionUserRow[] =
+    userIds.length === 0
+      ? []
+      : await client.users.findMany({
+          where: { id: { in: userIds } },
+          select: {
+            id: true,
+            _id: true,
+            username: true,
+            name: true,
+            imageUrlCached: true,
+          },
+        });
   const usersById = new Map(users.map((u) => [u.id, u]));
 
   const summarized = summarizeReactions(rows, usersById, viewerId, formatUser);
