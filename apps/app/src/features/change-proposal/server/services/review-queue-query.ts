@@ -79,8 +79,9 @@ const toQueueEntries = async (
       const visible = summary.operations.filter((op) =>
         scope.visibleKeys.has(op.key),
       );
-      // No revert counterparts are read here: no operation on a gone page is
-      // visible to a reviewer, so no recorded path is needed.
+      // No revert counterparts are read here: the queue summary leaves out
+      // operations on gone pages even for a reviewer who is also a revert
+      // counterpart (Req 19.6), so no recorded path is needed.
       const pages = visiblePagesOf(visible, viewable, new Map());
       return [[summary.id, { summary, visible, pages }] as const];
     }),

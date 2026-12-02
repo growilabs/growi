@@ -20,7 +20,10 @@ import {
   type ChangeProposalService,
   createChangeProposalService,
 } from '../services/change-proposal-service';
-import { createApplierTestKit } from '../services/proposal-applier.test-kit';
+import {
+  createApplierTestKit,
+  type StoreProposalOptions,
+} from '../services/proposal-applier.test-kit';
 import { createChangeProposalRouter } from '.';
 
 const TEST_IP = '10.0.0.185';
@@ -107,8 +110,9 @@ describe('operations on pages that no longer exist', () => {
 
   const applyAll = async (
     operations: readonly CreateOperationInput[],
+    options: StoreProposalOptions = {},
   ): Promise<ChangeProposalDocument> => {
-    const proposal = await kit.storeProposal(operations);
+    const proposal = await kit.storeProposal(operations, options);
     await kit.newApplier().apply(proposal._id, BACKGROUND);
     await kit.waitForPageOperationsToFinish();
     const applied = await kit.reload(proposal._id);
@@ -160,10 +164,26 @@ describe('operations on pages that no longer exist', () => {
   };
 
   // A create the requester asked for, applied, then reverted by `other`.
-  const createRevertedByOther = async (label: string) => {
-    const original = await applyAll([
-      { type: 'create', path: kit.nextPath(label), body: '作った本文' },
-    ]);
+  // `reviewer` is named as a reviewer of the original proposal.
+  const createRevertedByOther = async (
+    label: string,
+    reviewer?: IUserHasId,
+  ) => {
+    const original = await applyAll(
+      [{ type: 'create', path: kit.nextPath(label), body: '作った本文' }],
+      reviewer == null
+        ? {}
+        : {
+            reviewers: [
+              {
+                kind: 'user',
+                id: reviewer._id.toString(),
+                addedBy: users.requester._id.toString(),
+                addedAt: new Date(),
+              },
+            ],
+          },
+    );
     const revert = await revertAs(original._id, users.other);
     return { original, revert, created: createdOf(original) };
   };
@@ -453,6 +473,56 @@ describe('operations on pages that no longer exist', () => {
       expect(thirdPartyView.operations[0]).not.toHaveProperty(
         'linkedProposals',
       );
+    });
+  });
+
+  describe('(6) a reviewer of the original proposal', () => {
+    it('reads the original and the revert of a gone page as not found when they did not revert it, and learns nothing of the page', async () => {
+      const { original, revert, created } = await createRevertedByOther(
+        'reviewer-not-reverter',
+        users.subscriber,
+      );
+      const secrets = [created.path, created.pageId, created.key];
+
+      asUser(users.subscriber);
+      const responses = await Promise.all([
+        getProposal(original._id),
+        getProposal(revert._id),
+      ]);
+
+      for (const res of responses) {
+        expect(res.status).toBe(404);
+        expect(res.body.errors[0].code).toBe('notfound');
+      }
+      const summaries = await appliedSummariesFor(users.subscriber);
+      expect(
+        leakedOf([responses.map((res) => res.body), summaries], secrets),
+      ).toEqual([]);
+      expect(summaries.map((item) => item.id)).not.toContain(original._id);
+    });
+
+    it('gets the create as reverted with its path, as the reverter does, when they also reverted it', async () => {
+      const { original, revert, created } = await createRevertedByOther(
+        'reviewer-and-reverter',
+        users.other,
+      );
+
+      const view = await viewAs(users.other, original._id);
+
+      expect(view.viewerRole).toBe('reviewer');
+      expect(view.operations).toEqual([
+        expect.objectContaining({
+          key: created.key,
+          type: 'create',
+          status: 'reverted',
+          path: created.path,
+          revertedByProposalId: revert._id,
+        }),
+      ]);
+      expect(view.operations[0]).not.toHaveProperty('page');
+      expect(
+        summaryIn(await appliedSummariesFor(users.other), original._id)?.pages,
+      ).toEqual([{ id: created.pageId, path: created.path }]);
     });
   });
 
