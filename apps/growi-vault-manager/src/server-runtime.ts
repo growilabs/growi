@@ -3,7 +3,11 @@ import mongoose from 'mongoose';
 
 import { checkMongoConnection } from './preflight.js';
 import { Server } from './server.js';
-import { createVaultInstructionWatcher } from './services/vault-instruction-watcher.js';
+import {
+  createVaultInstructionWatcher,
+  type VaultInstructionWatcherOptions,
+} from './services/vault-instruction-watcher.js';
+import { removeLegacyAnonymousView } from './services/vault-legacy-anonymous-view.js';
 import { getSchedulerInstance } from './services/vault-maintenance-scheduler-instance.js';
 import { init as initRepo } from './services/vault-repo-storage.js';
 import {
@@ -19,6 +23,10 @@ export interface VaultManagerServer {
   stop(): Promise<void>;
 }
 
+export interface StartServerOptions {
+  readonly watcher?: VaultInstructionWatcherOptions;
+}
+
 /**
  * Boots the full vault-manager runtime in the current process:
  * MongoDB connection, bare repo, instruction watcher, maintenance scheduler,
@@ -29,7 +37,9 @@ export interface VaultManagerServer {
  * production entrypoint (index.ts) and the in-process integration-test setup,
  * so tests exercise the real boot path without spawning a child process.
  */
-export async function startServer(): Promise<VaultManagerServer> {
+export async function startServer(
+  options: StartServerOptions = {},
+): Promise<VaultManagerServer> {
   const mongoUri = process.env.MONGO_URI ?? 'mongodb://localhost:27017/growi';
 
   // Connects the global mongoose connection and verifies connectivity.
@@ -38,12 +48,14 @@ export async function startServer(): Promise<VaultManagerServer> {
   // Bare repo path is derived from VAULT_REPO_PATH at first call.
   await initRepo();
 
+  await removeLegacyAnonymousView();
+
   // The published partial-clone filter specs have to be present before the
   // first clone can name one, and re-anchored on every boot so a gc between
   // boots cannot leave a published object name unresolvable.
   await installSparseFilters(PUBLISHED_SPARSE_FILTERS);
 
-  const watcher = createVaultInstructionWatcher();
+  const watcher = createVaultInstructionWatcher(options.watcher);
   await watcher.start();
 
   const scheduler = getSchedulerInstance();
