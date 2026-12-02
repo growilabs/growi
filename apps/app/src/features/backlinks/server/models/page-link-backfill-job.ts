@@ -1,5 +1,15 @@
 import type { Prisma, PrismaClient } from '~/generated/prisma/client';
 
+import type { BackfillScope } from '../../interfaces/backfill-start-request';
+import {
+  BackfillRequestType,
+  BacklinksBackfillJobStatus as JobStatus,
+} from '../../interfaces/page-link-backfill';
+import {
+  type BackfillJobRow,
+  parseBackfillJobRow,
+} from './parse-backfill-job-row';
+import { toStoredScope } from './stored-backfill-scope';
 import { throwOnWriteErrors } from './throw-on-write-errors';
 
 const COLLECTION = 'pagelinkbackfilljobs';
@@ -56,9 +66,33 @@ const assertValidRetryDelays = (retryDelaysMs: readonly number[]): void => {
   }
 };
 
+// `findAndModify` with `new: true` hands back the document it wrote, or null when its filter
+// matched nothing.
+const toWrittenRow = (value: unknown): BackfillJobRow | null =>
+  value == null ? null : parseBackfillJobRow(value);
+
 const toOid = (hex: string | null) => (hex != null ? { $oid: hex } : null);
 const toDate = (date: Date | null) =>
   date != null ? { $date: date.toISOString() } : null;
+
+// Held by someone, with a lease not yet past; `tryClaim` takes a `running` job over exactly when
+// this is false.
+const HOLDS_LIVE_LEASE = {
+  $and: [
+    { $ne: ['$claimedBy', null] },
+    { $not: [{ $lt: ['$leaseExpiresAt', '$$NOW'] }] },
+  ],
+};
+
+const IS_RUNNING_WITH_LIVE_LEASE = {
+  $and: [{ $eq: ['$status', JobStatus.RUNNING] }, HOLDS_LIVE_LEASE],
+};
+
+// A failed run the poll will retry on its own. In `$expr` null and a missing field sort before
+// every date, so `$gt` null is the test for "set".
+const IS_FAILED_WITH_RETRY_DUE = {
+  $and: [{ $eq: ['$status', JobStatus.FAILED] }, { $gt: ['$retryAt', null] }],
+};
 
 const progressFields = (progress: BackfillProgress) => ({
   progressMarker: toOid(progress.progressMarker),
@@ -86,13 +120,14 @@ const settledEndingFields = {
 };
 
 // A run is outstanding while it is requested, running, or failed with a retry due: the poll
-// runs only then (design.md, Batch / Job Contract). A query filter, where `$ne: null` also
-// excludes a document written before `retryAt` existed.
+// runs only then (design.md, Batch / Job Contract). It is also the set Stop applies to, so check
+// a state added here against `requestStop`'s update. A query filter, where `$ne: null`
+// also excludes a document written before `retryAt` existed.
 const RUN_OUTSTANDING_FILTER = {
   _id: JOB_ID,
   $or: [
-    { status: { $in: ['requested', 'running'] } },
-    { status: 'failed', retryAt: { $ne: null } },
+    { status: { $in: [JobStatus.REQUESTED, JobStatus.RUNNING] } },
+    { status: JobStatus.FAILED, retryAt: { $ne: null } },
   ],
 };
 
@@ -115,7 +150,7 @@ export const createPageLinkBackfillJobModel = (
   ): Promise<Prisma.JsonObject | null> => {
     const result = await client.$runCommandRaw({
       findAndModify: COLLECTION,
-      query: { _id: JOB_ID, claimedBy: owner, status: 'running' },
+      query: { _id: JOB_ID, claimedBy: owner, status: JobStatus.RUNNING },
       update: [{ $set: set }],
       new: true,
     });
@@ -141,9 +176,10 @@ export const createPageLinkBackfillJobModel = (
             q: { _id: JOB_ID },
             u: {
               $setOnInsert: {
-                status: 'idle',
+                status: JobStatus.IDLE,
                 requestedScope: null,
                 requestedAt: null,
+                requestType: null,
                 stopRequested: false,
                 runCutoff: null,
                 runTotal: null,
@@ -164,6 +200,148 @@ export const createPageLinkBackfillJobModel = (
         ],
       });
       throwOnWriteErrors(result, 'backfill job ensureExists');
+    },
+
+    /**
+     * The admin's start: write the request and clear the previous run, so the loop's first claim
+     * treats it as a new run over its own range. Refused while a run is active (`requested`,
+     * `running` under a live lease, or `failed` with a retry due) and once coverage is `all`; a
+     * dead owner's later fenced writes are refused too, since the job is no longer `running`.
+     *
+     * @returns the document as written, or null when the request was refused
+     */
+    async requestStart(scope: BackfillScope): Promise<BackfillJobRow | null> {
+      const result = await client.$runCommandRaw({
+        findAndModify: COLLECTION,
+        query: {
+          _id: JOB_ID,
+          coverage: { $ne: 'all' },
+          status: { $ne: JobStatus.REQUESTED },
+          $expr: {
+            $not: [
+              { $or: [IS_RUNNING_WITH_LIVE_LEASE, IS_FAILED_WITH_RETRY_DUE] },
+            ],
+          },
+        },
+        update: {
+          $set: {
+            status: JobStatus.REQUESTED,
+            requestedScope: toStoredScope(scope),
+            stopRequested: false,
+            runCutoff: null,
+            runTotal: null,
+            requestType: BackfillRequestType.START,
+            ...progressFields({
+              progressMarker: null,
+              processed: 0,
+              skippedPages: 0,
+            }),
+            ...releaseClaimFields,
+            ...noFailureFields,
+            lastError: null,
+          },
+          $currentDate: { requestedAt: true },
+        },
+        new: true,
+      });
+      throwOnWriteErrors(result, 'backfill job requestStart');
+      return toWrittenRow(result.value);
+    },
+
+    /**
+     * The admin's Stop, decided in one write from the state it finds:
+     * - `requested`: the request is cancelled. A new run's goes back to `idle` with the request
+     *   cleared; a resumed run's goes back to `stopped`, so it can still be resumed.
+     * - `running` under a live lease: `stopRequested`, which the loop acts on at its checkpoint.
+     * - `running` whose lease has expired: `stopped` with the claim released, since no loop will
+     *   see the flag; the dead owner's later fenced writes are refused.
+     * - `failed` with a retry due: `stopped`, with the retry cancelled. Nobody holds the claim
+     *   while a retry waits, so nothing else has to see the Stop.
+     *
+     * @returns the document as written, or null when the Stop did not apply (any other state)
+     */
+    async requestStop(): Promise<BackfillJobRow | null> {
+      const isRequested = { $eq: ['$status', JobStatus.REQUESTED] };
+      const isNewRunRequest = {
+        $and: [
+          isRequested,
+          { $eq: ['$requestType', BackfillRequestType.START] },
+        ],
+      };
+      const keepIfLive = (field: string) => ({
+        $cond: [IS_RUNNING_WITH_LIVE_LEASE, field, null],
+      });
+      const keepUnlessNewRunRequest = (field: string) => ({
+        $cond: [isNewRunRequest, null, field],
+      });
+
+      const result = await client.$runCommandRaw({
+        findAndModify: COLLECTION,
+        query: RUN_OUTSTANDING_FILTER,
+        update: [
+          {
+            $set: {
+              status: {
+                $cond: [
+                  isNewRunRequest,
+                  JobStatus.IDLE,
+                  {
+                    $cond: [
+                      IS_RUNNING_WITH_LIVE_LEASE,
+                      JobStatus.RUNNING,
+                      JobStatus.STOPPED,
+                    ],
+                  },
+                ],
+              },
+              stopRequested: IS_RUNNING_WITH_LIVE_LEASE,
+              claimedBy: keepIfLive('$claimedBy'),
+              leaseExpiresAt: keepIfLive('$leaseExpiresAt'),
+              requestedScope: keepUnlessNewRunRequest('$requestedScope'),
+              requestedAt: keepUnlessNewRunRequest('$requestedAt'),
+              // A failed run's count ends with the Stop; a live run keeps its own until it settles.
+              failedAttempts: {
+                $cond: [IS_FAILED_WITH_RETRY_DUE, 0, '$failedAttempts'],
+              },
+              retryAt: null,
+            },
+          },
+        ],
+        new: true,
+      });
+      throwOnWriteErrors(result, 'backfill job requestStop');
+      return toWrittenRow(result.value);
+    },
+
+    /**
+     * The admin's Resume of a `stopped` or `failed` run: request it again, keeping its scope,
+     * cutoff, total, marker and counts, so the next claim continues where it stopped. A failed
+     * run gets its retries again, and its old error is cleared; one with a retry due is retried
+     * now instead of at `retryAt`.
+     *
+     * @returns the document as written, or null when the job was neither `stopped` nor `failed`
+     */
+    async requestResume(): Promise<BackfillJobRow | null> {
+      const result = await client.$runCommandRaw({
+        findAndModify: COLLECTION,
+        query: {
+          _id: JOB_ID,
+          status: { $in: [JobStatus.STOPPED, JobStatus.FAILED] },
+        },
+        update: {
+          $set: {
+            status: JobStatus.REQUESTED,
+            stopRequested: false,
+            requestType: BackfillRequestType.RESUME,
+            ...noFailureFields,
+            lastError: null,
+          },
+          $currentDate: { requestedAt: true },
+        },
+        new: true,
+      });
+      throwOnWriteErrors(result, 'backfill job requestResume');
+      return toWrittenRow(result.value);
     },
 
     /**
@@ -195,24 +373,18 @@ export const createPageLinkBackfillJobModel = (
           _id: JOB_ID,
           $expr: {
             $or: [
-              { $eq: ['$status', 'requested'] },
+              { $eq: ['$status', JobStatus.REQUESTED] },
               {
                 $and: [
-                  { $eq: ['$status', 'running'] },
-                  {
-                    $or: [
-                      { $eq: ['$claimedBy', null] },
-                      { $lt: ['$leaseExpiresAt', '$$NOW'] },
-                    ],
-                  },
+                  { $eq: ['$status', JobStatus.RUNNING] },
+                  { $not: [HOLDS_LIVE_LEASE] },
                 ],
               },
               {
+                // Without the "set" test a bare `$lte` would also hand out a job whose retries
+                // are used up: null sorts before `$$NOW`.
                 $and: [
-                  { $eq: ['$status', 'failed'] },
-                  // In `$expr` null and a missing field sort before every date, so a bare `$lte`
-                  // would hand out a job whose retries are used up.
-                  { $gt: ['$retryAt', null] },
+                  IS_FAILED_WITH_RETRY_DUE,
                   { $lte: ['$retryAt', '$$NOW'] },
                 ],
               },
@@ -226,13 +398,13 @@ export const createPageLinkBackfillJobModel = (
             $set: {
               stopRequested: {
                 $cond: [
-                  { $eq: ['$status', 'requested'] },
+                  { $eq: ['$status', JobStatus.REQUESTED] },
                   false,
                   '$stopRequested',
                 ],
               },
               claimedBy: { $literal: owner },
-              status: 'running',
+              status: JobStatus.RUNNING,
               leaseExpiresAt: { $add: ['$$NOW', leaseMs] },
               retryAt: null,
             },
@@ -318,7 +490,7 @@ export const createPageLinkBackfillJobModel = (
       const value = await fencedWrite(owner, 'finishStopped', {
         ...progressFields(progress),
         ...settledEndingFields,
-        status: 'stopped',
+        status: JobStatus.STOPPED,
       });
       return value != null;
     },
@@ -332,7 +504,7 @@ export const createPageLinkBackfillJobModel = (
       const value = await fencedWrite(owner, 'finishComplete', {
         ...progressFields(progress),
         ...settledEndingFields,
-        status: 'complete',
+        status: JobStatus.COMPLETE,
         coverage: record.coverage,
         coveredSince: toDate(
           record.coverage === 'partial' ? record.coveredSince : null,
@@ -365,7 +537,7 @@ export const createPageLinkBackfillJobModel = (
       };
       const value = await fencedWrite(owner, 'finishFailed', {
         ...releaseClaimFields,
-        status: 'failed',
+        status: JobStatus.FAILED,
         lastError: { $literal: lastError },
         failedAttempts: failuresInARow,
         retryAt: {

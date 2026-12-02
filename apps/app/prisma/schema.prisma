@@ -584,12 +584,18 @@ type PagelinkbackfilljobsRequestedScope {
 model pagelinkbackfilljobs {
   // The single control/status document of the backlinks backfill, read by the admin settings.
   // Prisma-only and `v`-less like pagelinks. The admin endpoints write the request fields
-  // (`requestedScope`, `requestedAt`, `stopRequested`); the job writes everything else.
+  // (`requestedScope`, `requestedAt`, `requestType`, `stopRequested`) and `status`, and
+  // otherwise only reset job-written fields (design.md, "The job document is both the control
+  // and the status surface"); the job writes everything else.
   id             String                              @id @default(auto()) @map("_id") @db.ObjectId
-  // idle / requested / running / stopped / complete / failed
+  // One of BacklinksBackfillJobStatus (features/backlinks/interfaces/page-link-backfill.ts)
   status         String                              @default("idle")
   requestedScope PagelinkbackfilljobsRequestedScope?
   requestedAt    DateTime?
+  // One of BackfillRequestType (features/backlinks/interfaces/page-link-backfill.ts): which admin
+  // action wrote the pending request, so Stop knows where to send it back. Only read while
+  // `status` is `requested`.
+  requestType    String?
   stopRequested  Boolean                             @default(false)
   // Fixed at the run's first claim so they do not float across restarts.
   runCutoff      DateTime?

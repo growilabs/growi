@@ -9,16 +9,11 @@ import type { SocketIoService } from '~/server/service/socket-io';
 import loggerFactory from '~/utils/logger';
 import { prisma } from '~/utils/prisma';
 
-import type { BacklinksBackfillProgressData } from '../../interfaces/page-link-backfill';
-import { backfillLeaseMsFor } from './backfill-pacing';
-import {
-  type BackfillRunDeps,
-  runClaimedBackfill,
-} from './page-link-backfill-run';
+import type { BacklinksBackfillProgressData } from '../../../interfaces/page-link-backfill';
+import { backfillLeaseMsFor } from './pacing';
+import { type BackfillRunDeps, runClaimedBackfill } from './run';
 
-const logger = loggerFactory(
-  'growi:features:backlinks:page-link-backfill-cron',
-);
+const logger = loggerFactory('growi:features:backlinks:backfill:cron');
 
 /** The run's dependencies minus the lease, which the cron derives from the pacing. */
 export interface PageLinkBackfillCronDeps

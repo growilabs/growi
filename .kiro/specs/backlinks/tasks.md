@@ -490,11 +490,11 @@ Independent of B4/B5.
     links via the B1 extractor (passing the configured site URL), resolve permalink targets via an
     id-existence check against the known page ids (not the path map), upsert that page's rows, then
     rest. Persist the progress marker at each checkpoint and resume from it on restart
-  - Add the two pure functions in `backfill-range.ts`: the run's `updatedAt` range from a scope and
+  - Add the two pure functions in `backfill/range.ts`: the run's `updatedAt` range from a scope and
     the current coverage (the gap only), and the coverage after a completed run
     (`coveredSince = min(coveredSince, runCutoff)`; `all` when the run had no lower bound)
   - Walk the run's range in one pass at the backfill duty (default 25%); the run is complete when
-    the cursor is exhausted, and then records its coverage (`backfill-range.ts`). The duty is config-driven
+    the cursor is exhausted, and then records its coverage (`backfill/range.ts`). The duty is config-driven
     (design.md's Delivery decision)
   - Pace by resting `restRatio × pageCycleMs` after each page, where the page cycle is the body read,
     parse and writes (not the parse alone), with the charged work capped as in the live drain;
@@ -518,7 +518,7 @@ Independent of B4/B5.
     cap the body size parsed (at what size, and how skipped pages are recorded) since one large page
     stalls the thread for its whole parse, the default for `backfillMaxPagesPerSecond`, whether to batch the body reads and the page-link
     writes (fewer commands, same documents; judge it from B3.4's DB-side numbers), which pages the walk scans (for example
-    empty or trashed pages), defined once in `backfill-range.ts` and shared by the walk, `runTotal` and
+    empty or trashed pages), defined once in `backfill/range.ts` and shared by the walk, `runTotal` and
     the admin counts, the checkpoint cadence and
     lease length (the lease must outlast the checkpoint interval plus the longest single rest), and
     the policy for a page whose write keeps failing. The pacing shape is decided: the per-page proportional rest
@@ -587,7 +587,7 @@ Independent of B4/B5.
     per-app duration across a realistic page-count spread, estimate how many apps may
     overlap (the cloud control has no other bound, design.md), and decide whether the fixed limits suffice or the app needs to back
     off when its own database round trips slow down (design.md's fallback). Agree the success numbers before running
-  - Memory: the in-memory resolver (`backfill-link-resolver.ts`) holds every page's path and id for
+  - Memory: the in-memory resolver (`backfill/link-resolver.ts`) holds every page's path and id for
     the whole run, so the app's memory grows with the page count. In the same performance run,
     measure the heap and RSS peak with and without the job, and extrapolate to the largest known
     customer size. Decide whether the growth is negligible against the app's memory limit; if it is
@@ -614,27 +614,28 @@ Independent of B4/B5.
   - _Boundary: PageService (page events), PageLinkService_
   - _Depends: B1.12_
 
-- [ ] B3.6 Add the admin start, state, stop and resume endpoints
+- [x] B3.6 Add the admin start, state, stop and resume endpoints
   - Add apiv3 admin routes behind `loginRequired` and `adminRequired`: GET the job state (status,
     processed and `runTotal` while a run is active, `coverage`, `coveredSince`, `completedAt`,
-    `lastError`, and, computed on read, the number of pages not yet included and the total page count
-    (the `updatedAt`-index count with the walk's page filter)); POST start with a
+    `lastError`, and, computed on read for a partial coverage only, the number of pages not yet
+    included (the `updatedAt`-index count with the walk's page filter)); POST start with a
     scope (`all`, `maxPages` N, or `since` date), which writes `requestedScope`, `requestedAt` and
     status `requested` and clears the previous run's `runCutoff`, `runTotal`, `progressMarker`,
     `processed` and `skippedPages` in the same write (the loop treats a claimed job with
     `runTotal == null` as a new run, design.md; without the reset a new start resumes the old
-    range); POST stop, which cancels an unclaimed request, sets `stopRequested` on a running
+    range); POST stop, which cancels an unclaimed request (a new run's back to rest, a resumed
+    run's back to `stopped`), sets `stopRequested` on a running
     run, and sets `stopped` directly when the run's lease has expired or when the job is `failed`
     with a retry due (clearing `failedAttempts` and `retryAt`); and POST resume, valid in `stopped`
     and `failed`, which sets `requested`, keeps the scope, `runCutoff` and the
-    marker, and resets `failedAttempts` and `retryAt`. A start also resets `failedAttempts` and
-    `retryAt`. After start or resume writes `requested`, call the `PageLinkService` method from
+    marker, resets `failedAttempts` and `retryAt` and clears `lastError`. A start also resets
+    `failedAttempts` and `retryAt`, clears `lastError` and releases any claim. After start or resume writes `requested`, call the `PageLinkService` method from
     B3.3 that starts the poll in this process and claims at once; respond without waiting for the
     run. Validate the scope (N a positive integer, the date not in the future). Reject a start while
     a run is active (`requested`, `running` with a live lease, or `failed` with a retry due) and
     when coverage is `all`. Run the boot upsert before reading or writing, so a missing job document
     is recreated (design.md, "If the document goes missing"). GET returns `failedAttempts` and
-    `retryAt`
+    `retryAt`. Start, stop and resume record an admin audit activity (design.md, "Audit log")
   - Done when a non-admin is refused on every route; a valid start writes the request, clears the
     previous run's fields, and returns the state; a new start after a completed or stopped run walks
     its own range rather than resuming the old one; a start while a run is active, with coverage `all`, or with an invalid scope is rejected
@@ -642,7 +643,10 @@ Independent of B4/B5.
     the number of seeded pages older than `coveredSince` and excludes pages the walk skips; stop cancels an
     unclaimed request, flags a running one, and ends an expired-lease run and a `failed` job with a
     retry due directly; resume is accepted in `stopped` and `failed` and rejected otherwise; a start or resume is claimed in the same process without waiting for a
-    tick; with the job document deleted, GET reports "not started" and a start succeeds
+    tick; with the job document deleted, GET reports "not started" and a start succeeds; a
+    successful start, stop or resume settles its audit action with the admin as the operator,
+    emitted before the response, a refused or invalid one leaves an unsettled attempt, and GET
+    records nothing
   - _Requirements: 4.5, 4.6, 4.8, 4.9, 4.10_
   - _Boundary: backlinks-backfill-admin routes_
   - _Depends: B3.1, B3.3_

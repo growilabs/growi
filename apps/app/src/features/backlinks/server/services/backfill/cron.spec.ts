@@ -3,12 +3,12 @@ import { mock } from 'vitest-mock-extended';
 import { SocketEventName } from '~/interfaces/websocket';
 import type { SocketIoService } from '~/server/service/socket-io';
 
-import type { BacklinksBackfillProgressData } from '../../interfaces/page-link-backfill';
+import type { BacklinksBackfillProgressData } from '../../../interfaces/page-link-backfill';
 import {
   BACKFILL_POLL_CRON_SCHEDULE,
   createAdminProgressEmitter,
   PageLinkBackfillCron,
-} from './page-link-backfill-cron';
+} from './cron';
 
 // The job store is the boundary the race is about: holding its replies open fixes the order in
 // which a tick and an admin request interleave, which real database calls cannot.
