@@ -592,8 +592,9 @@ model pagelinkbackfilljobs {
   status         String                              @default("idle")
   requestedScope PagelinkbackfilljobsRequestedScope?
   requestedAt    DateTime?
-  // start / resume: which admin action wrote the pending request, so Stop knows where to send
-  // it back. Only read while `status` is `requested`.
+  // One of BackfillRequestType (features/backlinks/interfaces/page-link-backfill.ts): which admin
+  // action wrote the pending request, so Stop knows where to send it back. Only read while
+  // `status` is `requested`.
   requestType    String?
   stopRequested  Boolean                             @default(false)
   // Fixed at the run's first claim so they do not float across restarts.
