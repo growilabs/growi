@@ -395,6 +395,7 @@ interface VaultDispatcher {
   - dispatcher は `previous` のうち `current` に含まれない namespace（ページが抜けた namespace）にだけ `remove` を発行する。ページが引き続き属する namespace には `remove` を発行しない（同じ namespace への `remove` と `upsert` は書き込み順が保証されないため）。抜けた namespace が無ければ通常の `update`（coalesce 対象の `upsert`）として扱う。この規則は親ページ grant 一括変更の経路にも同じく適用される
   - `remove` を伴う操作（`delete` / ACL 変更 / 単一ページ rename）は、発行の前に、同じページの coalesce 待ちの `upsert` を対象 namespace のバッファから取り除く（待機中の `upsert` が後から書き込まれて `remove` を打ち消すのを防ぐ）
   - `rename-prefix` を発行する前に、対象 namespace のバッファで coalesce 待ちになっている `upsert` のうち、パスが `<旧 prefix>/` で始まるものを新 prefix のパスに書き換える（待機中の `upsert` が、ディレクトリの移動後に旧パスへファイルを作り直すのを防ぐ）
+  - `rename-prefix` を発行した namespace と旧 prefix・新 prefix を、その rename の `operation` ごとにメモリ上に記録し、rename が終わるまで、その namespace で旧 prefix の配下のページに出す `upsert` / `remove` のパスを新 prefix に書き換える（要件 4.9。rename がまだ届いていない descendant は DB では旧パスのままだが、Vault のファイルはすでに新パスにある）。page service は v5 の descendants の rename が終わると、成功・失敗を問わず `pageEvent.emit('renameDescendantsSettled', operation)` を発行し、購読側（`vault-descendants-rename-handler.ts`）が `onRenameSettled(operation)` で記録を消す
 - 単一ページ rename（`onPageRenamed`）: `current` 配列の各 namespace に `remove`（oldPath）+ `upsert`（newPath）を 1 件ずつ。ページ自身は namespace tree 上で blob（`<name>.md`）として保持されるため、ディレクトリ subtree 移動である `rename-prefix` では再配置できない（`rename-prefix` は `type === 'tree'` のエントリのみ移動する）。remove + upsert で blob を確実に旧パスから削除し新パスに再作成する。grant は rename で不変なので old/new は同一 namespace 集合に属する
 
 **coalesce 挙動**
