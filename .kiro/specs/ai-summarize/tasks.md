@@ -110,7 +110,7 @@
 - [x] 4.3 長いページで読み取り量の上限に到達すると、打ち切りと部分要約である旨が明示される
   - 60,000文字を超える長いページのフィクスチャで、`pageReadBudget.used` がちょうど上限で止まり、その後の呼び出しで `limitedGetPageContentTool` が `limit_exceeded` を返すことを確認できる
   - 長いページの要約では message-metadata に `partialCoverage: true` が届き、全文を読み終えた短いページの要約では届かないことを確認できる
-  - `limitedGetPageContentTool` が本文を返したときだけ `pageReadBudget.lastBodyHasMore` を更新し、`isPartialCoverage` がページがちょうど上限で終わった場合を部分的な要約としないことをユニットテストで確認できる
+  - `limitedGetPageContentTool` がLLMに届いた行の範囲を記録し、`isPartialCoverage` が1行目から最終行までのすべての行が届いた場合だけ部分的な要約としない（途中を飛ばして末尾を読んだ場合は部分的な要約とする）ことをユニットテストで確認できる
   - リード文1文＋主要ポイント3〜5個の箇条書き形式は、要約エージェントの指示文に含まれることを `instructions.spec.ts` で確認する（LLMの指示追従性そのものは検証対象としない）
   - `partialCoverage` をクライアントで表示することは、タスク8.2で確認する
   - _Requirements: 2.1, 2.2, 3.1_

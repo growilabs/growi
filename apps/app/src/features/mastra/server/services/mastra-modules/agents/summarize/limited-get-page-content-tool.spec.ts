@@ -11,6 +11,7 @@ import {
 
 import { getPageContentTool } from '../../tools/get-page-content-tool';
 import { limitedGetPageContentTool } from './limited-get-page-content-tool';
+import { isPartialCoverage } from './page-read-budget';
 import type {
   PageReadBudget,
   SummarizeRequestContextShape,
@@ -358,21 +359,61 @@ describe('limitedGetPageContentTool', () => {
     });
   });
 
-  describe('recording whether the last body read reached the end', () => {
-    it('records the hasMore of the latest read that returned body content', async () => {
+  describe('tracking whether the whole page reached the LLM', () => {
+    const TOTAL_LINES = 1200;
+
+    // What getPageContentTool returns for lines [offset, offset + 499].
+    const okLines = (offset: number) => {
+      const lastLine = Math.min(offset + 499, TOTAL_LINES);
+      return {
+        result: 'ok' as const,
+        page: {
+          pageId: 'p1',
+          path: '/page1',
+          totalLines: TOTAL_LINES,
+          content: Array.from(
+            { length: lastLine - offset + 1 },
+            (_, i) => `l${offset + i}`,
+          ).join('\n'),
+          offset,
+          limit: 500,
+          hasMore: lastLine < TOTAL_LINES,
+        },
+      };
+    };
+
+    const readAll = async (
+      offsets: readonly number[],
+      requestContext: RequestContext<SummarizeRequestContextShape>,
+    ): Promise<void> => {
+      for (const offset of offsets) {
+        delegateSpy.mockResolvedValueOnce(okLines(offset));
+        // biome-ignore lint/performance/noAwaitInLoops: reads are sequential, as the agent makes them
+        await invokeExecute({ pageId: 'p1', offset }, requestContext);
+      }
+    };
+
+    it('reports full coverage once every line has been read', async () => {
       const requestContext = buildRequestContext();
       const budget = buildBudget(60_000);
       requestContext.set('pageReadBudget', budget);
-      delegateSpy.mockResolvedValueOnce(okWithContent('abc', true));
-      delegateSpy.mockResolvedValueOnce(okWithContent('de', false));
 
-      await invokeExecute({ pageId: 'p1', offset: 1 }, requestContext);
-      expect(budget.lastBodyHasMore).toBe(true);
-      await invokeExecute({ pageId: 'p1', offset: 4 }, requestContext);
-      expect(budget.lastBodyHasMore).toBe(false);
+      await readAll([1, 501, 1001], requestContext);
+
+      expect(isPartialCoverage(budget)).toBe(false);
     });
 
-    it('records a body cut at the budget as not reaching the end', async () => {
+    it('reports partial coverage when the reads skipped part of the page before reaching its end', async () => {
+      const requestContext = buildRequestContext();
+      const budget = buildBudget(60_000);
+      requestContext.set('pageReadBudget', budget);
+
+      await readAll([1, 701], requestContext);
+
+      expect(isPartialCoverage(budget)).toBe(true);
+    });
+
+    it('reports partial coverage when the budget cut the last body', async () => {
       const requestContext = buildRequestContext();
       const budget = buildBudget(100, 90);
       requestContext.set('pageReadBudget', budget);
@@ -380,34 +421,47 @@ describe('limitedGetPageContentTool', () => {
 
       await invokeExecute({ pageId: 'p1', offset: 1 }, requestContext);
 
-      expect(budget.lastBodyHasMore).toBe(true);
+      expect(isPartialCoverage(budget)).toBe(true);
     });
 
     it.each([
-      ['an outline-only response', okOutlineOnly()],
       [
         'a failure response',
         { result: 'not_found_or_forbidden' as const, reason: 'gone' },
       ],
-    ])('leaves the record unchanged after %s', async (_label, response) => {
+      [
+        'an outline-only response',
+        {
+          ...okOutlineOnly(),
+          page: { ...okOutlineOnly().page, totalLines: TOTAL_LINES },
+        },
+      ],
+    ])('keeps full coverage after %s', async (_label, response) => {
       const requestContext = buildRequestContext();
-      const budget = { ...buildBudget(60_000), lastBodyHasMore: false };
+      const budget = buildBudget(60_000);
       requestContext.set('pageReadBudget', budget);
-      delegateSpy.mockResolvedValue(response);
+      await readAll([1, 501, 1001], requestContext);
+      delegateSpy.mockResolvedValueOnce(response);
 
       await invokeExecute({ pageId: 'p1' }, requestContext);
 
-      expect(budget.lastBodyHasMore).toBe(false);
+      expect(isPartialCoverage(budget)).toBe(false);
     });
 
-    it('leaves the record unchanged when it answers limit_exceeded', async () => {
+    it('keeps full coverage after it answers limit_exceeded', async () => {
       const requestContext = buildRequestContext();
-      const budget = { ...buildBudget(60_000, 60_000), lastBodyHasMore: true };
+      const budget = buildBudget(60_000);
       requestContext.set('pageReadBudget', budget);
+      await readAll([1, 501, 1001], requestContext);
+      budget.used = budget.limit;
 
-      await invokeExecute({ pageId: 'p1', offset: 1 }, requestContext);
+      const result = await invokeExecute(
+        { pageId: 'p1', offset: 1 },
+        requestContext,
+      );
 
-      expect(budget.lastBodyHasMore).toBe(true);
+      expect(result.result).toBe('limit_exceeded');
+      expect(isPartialCoverage(budget)).toBe(false);
     });
   });
 
