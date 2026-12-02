@@ -138,7 +138,7 @@
   - _Depends: 1.1, 1.3_
 
 - [ ] 5. 管理者の設定: 管理 API と管理画面
-- [ ] 5.1 MCP 連携の設定を読み書きする管理 API を作る
+- [x] 5.1 MCP 連携の設定を読み書きする管理 API を作る
   - 設定の取得と更新のエンドポイントを作り、管理 API としてマウントする。AI の設定の状態を条件にしない。サイト URL が未設定でも更新を受け付ける
   - ミドルウェアは、認証と管理者の確認、Activity の準備、入力の検証、処理の順に並べる。管理用スコープは、AI 連携の設定と同じものを使う
   - 更新のときは、応答を返す前に設定変更の Activity を確定する。無効として保存したら、保持している MCP の部品への参照を解放する
@@ -215,3 +215,5 @@
 - ルーターのバレル（`routes/mcp/index.ts`）は `factory` と `release` を公開する。管理 API（5.1）は `release` をバレル経由で import する。`lazy-mcp-request-handler.ts` を直接 import しない。ルーターの静的 import グラフは `@modelcontextprotocol/*` にも `@mastra/*` にも届かない。
 - Express 4 は、async ミドルウェアの reject を処理しない。ルーターは、パスの一致と有効判定より後の処理（入場判定、読み込み、`handle`）をすべて 1 つの try/catch の中で行う。
 - ルーターの結合テストは、`./mcp-request-handler` をモックし、本物の遅延ローダーを使う。レート制限は、import の前に環境変数で小さい上限にし、テストごとに `rlflx` コレクションを空にする。`APP_SITE_URL` はスタブで未設定にしている。
+- 管理 API（`/_api/v3/mcp-settings`）は、管理者でないリクエストに 302（`/` へのリダイレクト）、未認証のリクエストに 403 を返す。既存の `adminRequired` と `loginRequiredStrictly` の挙動で、AI 設定の API と同じである。管理画面は、2xx 以外をすべて失敗として扱う。
+- `ACTION_ADMIN_MCP_SETTING_UPDATE` はどのアクショングループにも入っていない。Activity の記録を結合テストで確かめるには、`app:auditLogAdditionalActions` にこのアクションを設定する。

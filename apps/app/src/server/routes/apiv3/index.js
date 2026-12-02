@@ -25,6 +25,7 @@ import { updateInlineCommentRouteHandlersFactory } from '~/features/inline-comme
 import { updateInlineCommentReplyRouteHandlersFactory } from '~/features/inline-comment/server/routes/update-reply';
 import { factory as mastraRouteFactory } from '~/features/mastra/server/routes';
 import { factory as adminAiSettingsRouteFactory } from '~/features/mastra/server/routes/admin-ai-settings';
+import { factory as adminMcpSettingsRouteFactory } from '~/features/mcp-server/server/routes/admin-mcp-settings';
 import newsRoute from '~/features/news/server/routes/news';
 import { setup as setupPageBulkExport } from '~/features/page-bulk-export/server/routes/apiv3/page-bulk-export';
 import { changesRouteHandlersFactory } from '~/features/revision-diff/server/routes/changes';
@@ -118,6 +119,8 @@ export const setup = (crowi, app) => {
     setupContentDispositionSettings(crowi),
   );
   routerForAdmin.use('/ai-settings', adminAiSettingsRouteFactory(crowi));
+  // Must stay outside aiReadyGuard: MCP is switchable regardless of AI configuration.
+  routerForAdmin.use('/mcp-settings', adminMcpSettingsRouteFactory(crowi));
   routerForAdmin.use(
     '/change-proposal-settings',
     createChangeProposalAdminRouter(crowi),
