@@ -25,7 +25,7 @@ import type EventEmitter from 'events';
 import type { Cursor, HydratedDocument } from 'mongoose';
 import mongoose from 'mongoose';
 import pathlib from 'path';
-import { Writable } from 'stream';
+import { Readable, Writable } from 'stream';
 import { pipeline } from 'stream/promises';
 
 import type { ExternalUserGroupDocument } from '~/features/external-user-group/server/models/external-user-group';
@@ -97,7 +97,10 @@ import {
 } from './duplicate';
 import { onSeen } from './events/seen';
 import { isGrantImmutablePath } from './grant-immutable-path';
-import { PageCursorsForDescendantsFactory } from './page-cursors-for-descendants';
+import {
+  type DescendantWithRelativePath,
+  PageCursorsForDescendantsFactory,
+} from './page-cursors-for-descendants';
 import {
   PageOperationRefusalReason,
   PageOperationRefusedError,
@@ -838,6 +841,7 @@ class PageService implements IPageService {
     renamedPage,
     pageOpId: ObjectIdLike,
     activity?,
+    descendantsEventScope: PageUpdateManyEventExtras['scope'] = 'subtree',
   ): Promise<void> {
     const Page = mongoose.model<IPage, PageModel>('Page');
 
@@ -853,8 +857,8 @@ class PageService implements IPageService {
         newPagePathSanitized,
         user,
         options,
-        false,
         descendantsSubscribedSets,
+        descendantsEventScope,
       );
       const descendantsSubscribedUsers = Array.from(
         descendantsSubscribedSets,
@@ -957,6 +961,9 @@ class PageService implements IPageService {
       renamedPage,
       pageOpId,
       activity,
+      // The interrupted run may have moved some descendants already, so the
+      // Vault must move the remaining pages and not the whole directory again.
+      'listed-pages',
     );
     const ancestorsPaths =
       this.crowi.pageOperationService.getAncestorsPathsByFromAndToPath(
@@ -1144,7 +1151,7 @@ class PageService implements IPageService {
 
     // create descendants first
     if (isRecursively) {
-      await this.renameDescendantsWithStream(
+      await this.renameDescendantsWithStreamV4(
         page,
         newPagePathSanitized,
         user,
@@ -1201,11 +1208,6 @@ class PageService implements IPageService {
     options,
     rename: PageUpdateManyEventExtras,
   ) {
-    // v4 compatible process
-    if (rename.scope === 'listed-pages') {
-      return this.renameDescendantsV4(pages, user, options, rename);
-    }
-
     const Page = mongoose.model<IPage, PageModel>('Page');
 
     const { updateMetadata, createRedirectPage } = options;
@@ -1328,46 +1330,51 @@ class PageService implements IPageService {
     targetPage,
     newPagePathSanitized: string,
     user,
-    options = {},
-    shouldUseV4Process = true,
-    descendantsSubscribedSets?,
+    options,
+    descendantsSubscribedSets: Set<unknown>,
+    descendantsEventScope: PageUpdateManyEventExtras['scope'] = 'subtree',
   ) {
-    // v4 compatible process
-    if (shouldUseV4Process) {
-      return this.renameDescendantsWithStreamV4(
-        targetPage,
-        newPagePathSanitized,
-        user,
-        options,
-      );
-    }
-
     const factory = new PageCursorsForDescendantsFactory(
       user,
       targetPage,
       true,
     );
-    const readStream = await factory.generateReadable();
+    const readStream = Readable.from(
+      await factory.generateIterableWithRelativePaths(),
+    );
 
     const batchStream = createBatchStream(BULK_REINDEX_SIZE);
 
-    const rename: PageUpdateManyEventExtras = {
-      scope: 'subtree',
+    const prefixes = {
       oldPagePathPrefix: targetPage.path,
       newPagePathPrefix: newPagePathSanitized,
-      operation: {},
     };
+    const rename: PageUpdateManyEventExtras =
+      descendantsEventScope === 'listed-pages'
+        ? { scope: 'listed-pages', ...prefixes }
+        : { scope: 'subtree', ...prefixes, operation: {} };
 
     const renameDescendants = this.renameDescendants.bind(this);
     const pageEvent = this.pageEvent;
     let count = 0;
     const writeStream = new Writable({
       objectMode: true,
-      async write(batch, encoding, callback) {
+      async write(batch: DescendantWithRelativePath[], encoding, callback) {
         try {
           count += batch.length;
-          await renameDescendants(batch, user, options, rename);
-          const subscribedUsers = await Subscription.getSubscriptions(batch);
+          // A resumed rename meets the descendants the interrupted run moved.
+          const pagesToMove = batch
+            .filter(
+              ({ page, relativePath }) =>
+                page.path !== `${newPagePathSanitized}${relativePath}`,
+            )
+            .map(({ page }) => page);
+          if (pagesToMove.length > 0) {
+            await renameDescendants(pagesToMove, user, options, rename);
+          }
+          const subscribedUsers = await Subscription.getSubscriptions(
+            batch.map(({ page }) => page._id),
+          );
           subscribedUsers.forEach((eachUser) => {
             descendantsSubscribedSets.add(eachUser);
           });
@@ -1410,7 +1417,7 @@ class PageService implements IPageService {
       newPagePathPrefix: newPagePathSanitized,
     };
 
-    const renameDescendants = this.renameDescendants.bind(this);
+    const renameDescendantsV4 = this.renameDescendantsV4.bind(this);
     const pageEvent = this.pageEvent;
     let count = 0;
     const writeStream = new Writable({
@@ -1418,7 +1425,7 @@ class PageService implements IPageService {
       async write(batch, encoding, callback) {
         try {
           count += batch.length;
-          await renameDescendants(batch, user, options, rename);
+          await renameDescendantsV4(batch, user, options, rename);
           logger.debug(`Renaming pages progressing: (count=${count})`);
         } catch (err) {
           logger.error('renameDescendants error on add anyway: ', err);
