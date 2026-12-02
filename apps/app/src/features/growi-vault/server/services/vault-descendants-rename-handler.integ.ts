@@ -161,7 +161,7 @@ describe('PageService descendant rename → vault_instructions', () => {
     });
 
     await renameDescendants(target, dst);
-    await waitForInstructions(dst, 1);
+    await allWritesFinished();
 
     const [instruction] = await renamePrefixInstructions(dst);
     expect(instruction.payload.newPrefix).toBe(dst);
