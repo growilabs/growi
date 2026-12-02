@@ -1,5 +1,9 @@
-import type { ChangeSpec } from '@codemirror/state';
-import type { EditorView } from '@codemirror/view';
+import {
+  type ChangeSpec,
+  EditorSelection,
+  type EditorState,
+  type SelectionRange,
+} from '@codemirror/state';
 
 // https://regex101.com/r/r9plEA/1
 const indentAndMarkRE =
@@ -8,70 +12,41 @@ const indentAndMarkRE =
 const indentAndMarkOnlyRE =
   /^(\s*)(>[> ]*|[*+-] \[[x ]\]|[*+-]|(\d+)[.)])(\s*)$/;
 
-export const insertNewlineContinueMarkup = (editor: EditorView): void => {
-  const changes: ChangeSpec[] = [];
+type NewlineReplacement = { readonly from: number; readonly insert: string };
 
-  let selection:
-    | typeof editor.state.selection
-    | {
-        anchor: number;
-        head?: number;
-      }
-    | undefined;
+const buildReplacement = (
+  state: EditorState,
+  range: SelectionRange,
+): NewlineReplacement => {
+  const { from, to } = range;
+  const line = state.doc.lineAt(from);
+  const strFromBol = state.sliceDoc(line.from, from);
 
-  const curPos = editor.state.selection.main.head;
-
-  const aboveLine = editor.state.doc.lineAt(curPos).number;
-  const bolPos = editor.state.doc.line(aboveLine).from;
-
-  const strFromBol = editor.state.sliceDoc(bolPos, curPos);
-
-  // If the text before the cursor is only markdown symbols
-  if (indentAndMarkOnlyRE.test(strFromBol)) {
-    const insert = editor.state.lineBreak;
-
-    changes.push({
-      from: bolPos,
-      to: curPos,
-      insert,
-    });
+  // The line holds nothing but markdown symbols: clear them
+  const isMarkupOnlyLine =
+    range.empty &&
+    indentAndMarkOnlyRE.test(strFromBol) &&
+    state.sliceDoc(to, line.to).trim() === '';
+  if (isMarkupOnlyLine) {
+    return { from: line.from, insert: state.lineBreak };
   }
 
-  // If the text before the cursor is markdown text
-  else if (indentAndMarkRE.test(strFromBol)) {
-    const indentAndMark = strFromBol.match(indentAndMarkRE)?.[0];
-
-    if (indentAndMark == null) {
-      return;
-    }
-
-    const insert = editor.state.lineBreak + indentAndMark;
-    const nextCurPos = curPos + insert.length;
-
-    selection = { anchor: nextCurPos };
-
-    changes.push({
-      from: curPos,
-      insert,
-    });
+  // The text before the cursor is markdown text: continue the markup
+  const indentAndMark = strFromBol.match(indentAndMarkRE)?.[0];
+  if (indentAndMark != null) {
+    return { from, insert: state.lineBreak + indentAndMark };
   }
 
-  // If the text before the cursor is regular text
-  else {
-    const insert = editor.state.lineBreak;
-    const nextCurPos = curPos + insert.length;
+  return { from, insert: state.lineBreak };
+};
 
-    selection = { anchor: nextCurPos };
-
-    changes.push({
-      from: curPos,
-      insert,
-    });
-  }
-
-  editor.dispatch({
-    changes,
-    selection,
-    userEvent: 'input',
-  });
+export const insertNewlineContinueMarkupInRange = (
+  state: EditorState,
+  range: SelectionRange,
+): { readonly changes: ChangeSpec; readonly range: SelectionRange } => {
+  const { from, insert } = buildReplacement(state, range);
+  return {
+    changes: { from, to: range.to, insert },
+    range: EditorSelection.cursor(from + insert.length),
+  };
 };

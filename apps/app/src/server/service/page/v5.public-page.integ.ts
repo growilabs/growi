@@ -1462,6 +1462,17 @@ describe('PageService page operations with only public pages', () => {
       return renamedPage;
     };
 
+    const resumeRename = async (renamedPage, fromPath: string) => {
+      const pageOp = await PageOperation.findOneAndUpdate(
+        { fromPath },
+        { $set: { unprocessableExpiryDate: null } },
+        { new: true },
+      );
+      assert(renamedPage != null && pageOp != null);
+      await crowi.pageService.resumeRenameSubOperation(renamedPage, pageOp);
+      await waitForPageOperationComplete(fromPath);
+    };
+
     it('Should NOT rename top page', async () => {
       expect(rootPage).toBeTruthy();
       let isThrown = false;
@@ -1481,6 +1492,145 @@ describe('PageService page operations with only public pages', () => {
       }
 
       expect(isThrown).toBe(true);
+    });
+
+    describe('to under the page itself, onto an empty page that already has a child', () => {
+      // /root (target), /root/b (empty), /root/b/c, /root/x
+      const seedTree = async (root: string) => {
+        const ids = {
+          root: new mongoose.Types.ObjectId(),
+          emptyB: new mongoose.Types.ObjectId(),
+          c: new mongoose.Types.ObjectId(),
+          x: new mongoose.Types.ObjectId(),
+        };
+        const common = {
+          grant: Page.GRANT_PUBLIC,
+          creator: dummyUser1._id,
+          lastUpdateUser: dummyUser1._id,
+        };
+        await Page.insertMany([
+          {
+            ...common,
+            _id: ids.root,
+            path: root,
+            parent: rootPage._id,
+            descendantCount: 2,
+          },
+          {
+            _id: ids.emptyB,
+            path: `${root}/b`,
+            parent: ids.root,
+            isEmpty: true,
+            descendantCount: 1,
+          },
+          { ...common, _id: ids.c, path: `${root}/b/c`, parent: ids.emptyB },
+          { ...common, _id: ids.x, path: `${root}/x`, parent: ids.root },
+        ]);
+        return ids;
+      };
+
+      const pathsAfterRename = (root: string) => ({
+        root: `${root}/b`,
+        emptyB: `${root}/b/b`,
+        c: `${root}/b/b/c`,
+        x: `${root}/b/x`,
+      });
+
+      const pathsOf = async (ids: Record<string, mongoose.Types.ObjectId>) =>
+        Object.fromEntries(
+          await Promise.all(
+            Object.entries(ids).map(async ([key, id]) => [
+              key,
+              (await Page.findById(id))?.path,
+            ]),
+          ),
+        );
+
+      it('moves the existing subtree one level deeper with the other descendants', async () => {
+        const root = '/v5_RenameOntoEmptyChild1';
+        const ids = await seedTree(root);
+        const target = await Page.findById(ids.root);
+
+        await renamePage(
+          target,
+          `${root}/b`,
+          dummyUser1,
+          {},
+          {
+            ip: '::ffff:127.0.0.1',
+            endpoint: '/_api/v3/pages/rename',
+          },
+        );
+
+        expect(await pathsOf(ids)).toEqual(pathsAfterRename(root));
+      });
+
+      it('gives the same paths when the rename is resumed after some descendants were renamed', async () => {
+        const root = '/v5_RenameOntoEmptyChild2';
+        const ids = await seedTree(root);
+        const target = await Page.findById(ids.root);
+        const renamedPage = await renameMainOperation(
+          target,
+          `${root}/b`,
+          dummyUser1,
+          {},
+        );
+        // the interrupted run had renamed /x only
+        await Page.updateOne({ _id: ids.x }, { $set: { path: `${root}/b/x` } });
+
+        await resumeRename(renamedPage, root);
+
+        expect(await pathsOf(ids)).toEqual(pathsAfterRename(root));
+      });
+    });
+
+    it.each([
+      ['/v5_ResumeRenameFrom', '/v5_ResumeRenameTo'],
+      ['/v5_ResumeRenamePrefix', '/v5_ResumeRenamePrefix-2025'],
+    ])('leaves a descendant the interrupted run already renamed untouched when the rename %s -> %s is resumed', async (from, to) => {
+      const targetId = new mongoose.Types.ObjectId();
+      const renamedChildId = new mongoose.Types.ObjectId();
+      await Page.insertMany([
+        {
+          _id: targetId,
+          path: from,
+          parent: rootPage._id,
+          grant: Page.GRANT_PUBLIC,
+          creator: dummyUser1._id,
+          lastUpdateUser: dummyUser1._id,
+          descendantCount: 1,
+        },
+        {
+          _id: renamedChildId,
+          path: `${from}/x`,
+          parent: targetId,
+          grant: Page.GRANT_PUBLIC,
+          creator: dummyUser2._id,
+          lastUpdateUser: dummyUser2._id,
+        },
+      ]);
+      const renamedPage = await renameMainOperation(
+        await Page.findById(targetId),
+        to,
+        dummyUser1,
+        { createRedirectPage: true, updateMetadata: true },
+      );
+      // the interrupted run had renamed /x with the path only
+      await Page.updateOne(
+        { _id: renamedChildId },
+        { $set: { path: `${to}/x` } },
+      );
+
+      await resumeRename(renamedPage, from);
+
+      const child = await Page.findById(renamedChildId);
+      expect(child?.path).toBe(`${to}/x`);
+      expect(child?.lastUpdateUser?.toString()).toBe(dummyUser2._id.toString());
+      expect(
+        await prisma.pageredirects.findFirst({
+          where: { fromPath: `${to}/x` },
+        }),
+      ).toBeNull();
     });
 
     it('Should rename/move to under non-empty page', async () => {

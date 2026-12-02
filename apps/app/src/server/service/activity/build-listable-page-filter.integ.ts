@@ -389,7 +389,12 @@ describe('aggregateUserActivities with the filter built by buildListablePageFilt
     createdAt: Date,
   ) => ({ page, seed: makeActivity(userId, idOf(page), action, createdAt) });
 
-  const day = (n: number): Date => new Date(Date.UTC(2025, 8, n));
+  // Future timestamps: the integration setup puts a TTL index on
+  // activities.createdAt (crowi.setupActivityService), so a past-dated
+  // fixture can be deleted by MongoDB's TTL monitor in the middle of a test.
+  const fixtureEpoch = Date.now();
+  const day = (n: number): Date =>
+    new Date(fixtureEpoch + n * 24 * 60 * 60 * 1000);
 
   // Every activity of the target user on a page that exists.
   const targetUserActivities = [
@@ -501,7 +506,7 @@ describe('aggregateUserActivities with the filter built by buildListablePageFilt
         actorOnLargePagesId,
         largePageCycle[i % largePageCycle.length],
         ActivityLogActions.ACTION_PAGE_UPDATE,
-        new Date(Date.UTC(2025, 8, 1) + i * 1000),
+        new Date(day(1).getTime() + i * 1000),
       ),
   );
 
