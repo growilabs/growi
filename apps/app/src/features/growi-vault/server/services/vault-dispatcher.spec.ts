@@ -698,6 +698,7 @@ describe('VaultDispatcher', () => {
         namespaces: ['public', 'group-eng'],
         oldPrefix: '/old/parent',
         newPrefix: '/new/parent',
+        operation: {},
       });
 
       expect(createSpy).toHaveBeenCalledTimes(2);
@@ -728,6 +729,7 @@ describe('VaultDispatcher', () => {
         namespaces: ['public'],
         oldPrefix: '/old',
         newPrefix: '/new',
+        operation: {},
       });
 
       expect(createSpy).toHaveBeenCalledOnce();
@@ -760,6 +762,7 @@ describe('VaultDispatcher', () => {
         namespaces: ['public'],
         oldPrefix: '/old/parent',
         newPrefix: '/new/parent',
+        operation: {},
       });
       await vi.advanceTimersByTimeAsync(COALESCE_WINDOW_MS + 1);
 
@@ -768,6 +771,107 @@ describe('VaultDispatcher', () => {
         .map((c) => c[0].payload.pagePath)
         .sort();
       expect(upsertPaths).toEqual(['/new/parent/child', '/old/parentheses']);
+    });
+  });
+
+  describe('a page under the old prefix changed while its descendant rename is in progress', () => {
+    const operation = {};
+    const moveOldParent = (
+      dispatcher: VaultDispatcher,
+      namespaces: string[],
+    ): Promise<void> =>
+      dispatcher.onBulkOperation({
+        type: 'rename-prefix',
+        namespaces,
+        oldPrefix: '/old/parent',
+        newPrefix: '/new/parent',
+        operation,
+      });
+
+    const writtenPaths = (op: string): string[] =>
+      createSpy.mock.calls
+        .filter((c) => c[0].op === op)
+        .map((c) => `${c[0].payload.namespace} ${c[0].payload.pagePath}`)
+        .sort();
+
+    it('is written to the new path in a namespace whose directory has already moved', async () => {
+      const { createVaultDispatcher, COALESCE_WINDOW_MS } = await import(
+        './vault-dispatcher'
+      );
+      const dispatcher = createVaultDispatcher(
+        buildMapper({ current: ['public'] }),
+      );
+
+      await moveOldParent(dispatcher, ['public']);
+      await dispatcher.onPageChanged({
+        type: 'update',
+        page: buildPage({ path: '/old/parent/child' }),
+        revisionId: 'rev-1',
+      });
+      await vi.advanceTimersByTimeAsync(COALESCE_WINDOW_MS + 1);
+
+      expect(writtenPaths('upsert')).toEqual(['public /new/parent/child']);
+    });
+
+    it('keeps the old path in a namespace the rename has not moved yet', async () => {
+      const { createVaultDispatcher, COALESCE_WINDOW_MS } = await import(
+        './vault-dispatcher'
+      );
+      const dispatcher = createVaultDispatcher(
+        buildMapper({ current: ['public', 'group-eng'] }),
+      );
+
+      await moveOldParent(dispatcher, ['public']);
+      await dispatcher.onPageChanged({
+        type: 'update',
+        page: buildPage({ path: '/old/parent/child' }),
+        revisionId: 'rev-1',
+      });
+      await vi.advanceTimersByTimeAsync(COALESCE_WINDOW_MS + 1);
+
+      expect(writtenPaths('upsert')).toEqual([
+        'group-eng /old/parent/child',
+        'public /new/parent/child',
+      ]);
+    });
+
+    it('removes the page at the new path when an acl-change takes it out of a moved namespace', async () => {
+      const { createVaultDispatcher } = await import('./vault-dispatcher');
+      const dispatcher = createVaultDispatcher(
+        buildMapper({ current: ['group-eng'] }),
+      );
+
+      await moveOldParent(dispatcher, ['public']);
+      await dispatcher.onPageChanged({
+        type: 'acl-change',
+        page: buildPage({ path: '/old/parent/child' }),
+        revisionId: 'rev-1',
+        previousNamespaces: ['public'],
+      });
+
+      expect(writtenPaths('remove')).toEqual(['public /new/parent/child']);
+    });
+
+    it('is written to the old path again once the rename has settled', async () => {
+      const { createVaultDispatcher, COALESCE_WINDOW_MS } = await import(
+        './vault-dispatcher'
+      );
+      const dispatcher = createVaultDispatcher(
+        buildMapper({ current: ['public'] }),
+      );
+
+      await moveOldParent(dispatcher, ['public']);
+      dispatcher.onRenameSettled(operation);
+      await dispatcher.onPageChanged({
+        type: 'create',
+        page: buildPage({ path: '/old/parent/created-afterwards' }),
+        revisionId: 'rev-1',
+      });
+      await vi.advanceTimersByTimeAsync(COALESCE_WINDOW_MS + 1);
+
+      expect(writtenPaths('upsert')).toEqual([
+        'public /old/parent/created-afterwards',
+      ]);
     });
   });
 

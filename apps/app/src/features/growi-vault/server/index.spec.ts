@@ -547,7 +547,10 @@ describe('initializeVaultFeature — Stage 2 subscriptions (task 21.1-B)', () =>
       );
     });
 
-    const subtreeRename = (): PageUpdateManyEventExtras => ({
+    const subtreeRename = (): Extract<
+      PageUpdateManyEventExtras,
+      { scope: 'subtree' }
+    > => ({
       scope: 'subtree',
       oldPagePathPrefix: '/old',
       newPagePathPrefix: '/new',
@@ -564,6 +567,7 @@ describe('initializeVaultFeature — Stage 2 subscriptions (task 21.1-B)', () =>
       const crowi = makeCrowiStub();
       await initializeVaultFeature(crowi);
 
+      const rename = subtreeRename();
       crowi.events.page.emit(
         'updateMany',
         [
@@ -572,7 +576,7 @@ describe('initializeVaultFeature — Stage 2 subscriptions (task 21.1-B)', () =>
           pageIn('p3', ['group-eng']),
         ],
         { _id: 'u1' },
-        subtreeRename(),
+        rename,
       );
       await flush();
 
@@ -583,6 +587,7 @@ describe('initializeVaultFeature — Stage 2 subscriptions (task 21.1-B)', () =>
         namespaces: expect.any(Array),
         oldPrefix: '/old',
         newPrefix: '/new',
+        operation: rename.operation,
       });
       expect(renamePrefixNamespaces().sort()).toEqual(['group-eng', 'public']);
     });

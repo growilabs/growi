@@ -98,6 +98,7 @@ export const createVaultDescendantsRenameHandler = (
         namespaces: Array.from(namespacesToMove),
         oldPrefix: oldPagePathPrefix,
         newPrefix: newPagePathPrefix,
+        operation: extras.operation,
       }),
     );
   };
@@ -110,7 +111,10 @@ export const createVaultDescendantsRenameHandler = (
  */
 export const subscribeToDescendantsRename = (
   pageEvent: EventEmitter,
-  dispatcher: Pick<VaultDispatcher, 'onPageRenamed' | 'onBulkOperation'>,
+  dispatcher: Pick<
+    VaultDispatcher,
+    'onPageRenamed' | 'onBulkOperation' | 'onRenameSettled'
+  >,
   namespaceMapper: Pick<VaultNamespaceMapper, 'computePageNamespaces'>,
 ): (() => void) => {
   const handleDescendantsRenamed = createVaultDescendantsRenameHandler(
@@ -127,8 +131,13 @@ export const subscribeToDescendantsRename = (
       logger.warn({ err }, 'vault-dispatcher: error handling updateMany event');
     });
   };
+  const onRenameSettled = (operation: object): void => {
+    dispatcher.onRenameSettled(operation);
+  };
   pageEvent.on('updateMany', onUpdateMany);
+  pageEvent.on('renameDescendantsSettled', onRenameSettled);
   return () => {
     pageEvent.off('updateMany', onUpdateMany);
+    pageEvent.off('renameDescendantsSettled', onRenameSettled);
   };
 };

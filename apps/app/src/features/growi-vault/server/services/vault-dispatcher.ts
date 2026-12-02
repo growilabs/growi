@@ -85,6 +85,8 @@ export interface BulkPageOperationEvent {
   readonly oldPrefix?: string;
   /** The new path prefix. */
   readonly newPrefix?: string;
+  /** Identifies the rename this event belongs to; passed to onRenameSettled. */
+  readonly operation: object;
 }
 
 // ---------------------------------------------------------------------------
@@ -133,8 +135,13 @@ export interface VaultDispatcher {
    * Handle a bulk operation affecting many descendant pages.
    * Writes rename-prefix instructions to vault_instructions,
    * one per affected namespace (regardless of descendant page count).
+   * Until onRenameSettled is called for the same operation, a page changed
+   * under the old prefix is written to the new prefix in those namespaces.
    */
   onBulkOperation(event: BulkPageOperationEvent): Promise<void>;
+
+  /** Ends the path rewriting that onBulkOperation started for the operation. */
+  onRenameSettled(operation: object): void;
 }
 
 // ---------------------------------------------------------------------------
@@ -220,6 +227,15 @@ const flushCoalesceBuffer = async (
     ),
   );
 };
+
+const retargetPath = (
+  pagePath: string,
+  oldPrefix: string,
+  newPrefix: string,
+): string =>
+  pagePath.startsWith(`${oldPrefix}/`)
+    ? `${newPrefix}${pagePath.slice(oldPrefix.length)}`
+    : pagePath;
 
 // ---------------------------------------------------------------------------
 // Factory
@@ -354,16 +370,41 @@ export const createVaultDispatcher = (
     for (const ns of namespaces) {
       const buf = coalesceMap.get(ns);
       if (buf != null) {
-        buf.entries = buf.entries.map((entry) =>
-          entry.pagePath.startsWith(`${oldPrefix}/`)
-            ? {
-                ...entry,
-                pagePath: `${newPrefix}${entry.pagePath.slice(oldPrefix.length)}`,
-              }
-            : entry,
-        );
+        buf.entries = buf.entries.map((entry) => ({
+          ...entry,
+          pagePath: retargetPath(entry.pagePath, oldPrefix, newPrefix),
+        }));
       }
     }
+  };
+
+  /**
+   * Directories moved by a descendant rename that is still in progress, keyed
+   * by its operation. A descendant the rename has not reached yet still has
+   * its old path in the database, but its file is already under the new one.
+   */
+  const renamesInProgress = new Map<
+    object,
+    {
+      readonly oldPrefix: string;
+      readonly newPrefix: string;
+      readonly namespaces: Set<Namespace>;
+    }
+  >();
+
+  /** The path of the page's file in the namespace tree. */
+  const pathInVault = (namespace: Namespace, pagePath: string): string => {
+    for (const rename of renamesInProgress.values()) {
+      if (rename.namespaces.has(namespace)) {
+        const retargeted = retargetPath(
+          pagePath,
+          rename.oldPrefix,
+          rename.newPrefix,
+        );
+        if (retargeted !== pagePath) return retargeted;
+      }
+    }
+    return pagePath;
   };
 
   return {
@@ -387,7 +428,11 @@ export const createVaultDispatcher = (
         // Compute current namespaces and enqueue an upsert per namespace.
         const { current } = namespaceMapper.computePageNamespaces(page);
         for (const ns of current) {
-          enqueueUpsert(ns, { pageId, pagePath, revisionId });
+          enqueueUpsert(ns, {
+            pageId,
+            pagePath: pathInVault(ns, pagePath),
+            revisionId,
+          });
         }
         return;
       }
@@ -403,7 +448,11 @@ export const createVaultDispatcher = (
               () =>
                 VaultInstruction.create({
                   op: 'remove',
-                  payload: { namespace: ns, pageId, pagePath },
+                  payload: {
+                    namespace: ns,
+                    pageId,
+                    pagePath: pathInVault(ns, pagePath),
+                  },
                   issuedAt: new Date(),
                 }).then(() => undefined),
               `remove namespace=${ns} pageId=${pageId}`,
@@ -424,7 +473,11 @@ export const createVaultDispatcher = (
         if (leftNamespaces.length === 0) {
           if (revisionId) {
             for (const ns of current) {
-              enqueueUpsert(ns, { pageId, pagePath, revisionId });
+              enqueueUpsert(ns, {
+                pageId,
+                pagePath: pathInVault(ns, pagePath),
+                revisionId,
+              });
             }
           }
           return;
@@ -437,7 +490,11 @@ export const createVaultDispatcher = (
             () =>
               VaultInstruction.create({
                 op: 'remove',
-                payload: { namespace: ns, pageId, pagePath },
+                payload: {
+                  namespace: ns,
+                  pageId,
+                  pagePath: pathInVault(ns, pagePath),
+                },
                 issuedAt: new Date(),
               }).then(() => undefined),
             `acl-remove namespace=${ns} pageId=${pageId}`,
@@ -452,7 +509,12 @@ export const createVaultDispatcher = (
                 () =>
                   VaultInstruction.create({
                     op: 'upsert',
-                    payload: { namespace: ns, pageId, pagePath, revisionId },
+                    payload: {
+                      namespace: ns,
+                      pageId,
+                      pagePath: pathInVault(ns, pagePath),
+                      revisionId,
+                    },
                     issuedAt: new Date(),
                   }).then(() => undefined),
                 `acl-upsert namespace=${ns} pageId=${pageId}`,
@@ -519,12 +581,16 @@ export const createVaultDispatcher = (
     },
 
     async onBulkOperation(event: BulkPageOperationEvent): Promise<void> {
-      if (event.oldPrefix != null && event.newPrefix != null) {
-        retargetPendingUpserts(
-          event.namespaces,
-          event.oldPrefix,
-          event.newPrefix,
-        );
+      const { oldPrefix, newPrefix, operation } = event;
+      if (oldPrefix != null && newPrefix != null) {
+        retargetPendingUpserts(event.namespaces, oldPrefix, newPrefix);
+        const rename = renamesInProgress.get(operation) ?? {
+          oldPrefix,
+          newPrefix,
+          namespaces: new Set<Namespace>(),
+        };
+        for (const ns of event.namespaces) rename.namespaces.add(ns);
+        renamesInProgress.set(operation, rename);
       }
       // One rename-prefix instruction per affected namespace, written concurrently.
       await Promise.all(
@@ -544,6 +610,10 @@ export const createVaultDispatcher = (
           ),
         ),
       );
+    },
+
+    onRenameSettled(operation: object): void {
+      renamesInProgress.delete(operation);
     },
   };
 };
