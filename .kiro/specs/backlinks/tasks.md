@@ -567,7 +567,7 @@ Independent of B4/B5.
   - _Boundary: crowi setup, PageLinkService, PageLinkBackfillCron, PageLinkBackfillJob_
   - _Depends: B3.2, B1.12_
 
-- [ ] B3.4 Backfill tests
+- [x] B3.4 Backfill tests
   - Verify backfill output matches the live path; running twice or resuming after an interrupted run
     produces no duplicates; the atomic claim prevents two instances/ticks double-processing
   - Correctness cases: kill mid-run and resume (no missing or duplicate rows); two instances (only
