@@ -13,8 +13,12 @@ set -euo pipefail
 MONGODB_VERSION="${1:?usage: start-mongodb-replica-set.sh <mongodb-version>}"
 CONTAINER_NAME=mongodb
 
+# The image sets HOME=/data/db, so mongosh would create and delete its lock
+# files inside the data directory while the image's entrypoint is still
+# chown-ing that directory; a file vanishing mid-chown makes the entrypoint
+# exit and MongoDB never starts. Keep mongosh's files out of the data directory.
 run_mongosh() {
-  docker exec "$CONTAINER_NAME" mongosh --quiet --eval "$1"
+  docker exec -e HOME=/tmp "$CONTAINER_NAME" mongosh --quiet --eval "$1"
 }
 
 # Retries a mongosh check once a second; fails after the given number of tries.
