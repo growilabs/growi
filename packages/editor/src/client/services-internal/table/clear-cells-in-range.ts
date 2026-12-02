@@ -48,9 +48,10 @@ const keepCellSeparators = (
 };
 
 // Nothing precedes the first edit, so its offset holds after the change.
-// A cleared row keeps its leading pipe; the cursor goes after it, into the cell.
+// When the cleared text starts with a kept pipe, the cursor goes after it,
+// into the cell.
 const cursorInFirstCell = (state: EditorState, edit: CellEdit): number =>
-  edit.insert.startsWith('|') && state.doc.lineAt(edit.from).from === edit.from
+  state.sliceDoc(edit.from, edit.to).startsWith('|')
     ? edit.from + 1
     : edit.from;
 
@@ -68,7 +69,8 @@ export const clearCellsInRange = (
         Math.min(range.to, line.to),
       ),
     );
-  const [first] = edits;
+  // A selection starting at a row's end leaves that row an empty edit
+  const first = edits.find((edit) => edit.to > edit.from) ?? edits[0];
   return {
     changes: edits,
     range: EditorSelection.cursor(

@@ -55,6 +55,36 @@ describe('clearCellsInRange', () => {
     expect(result.cursor).toBe(26);
   });
 
+  it('leaves the cursor in the cleared row when the selection starts at the end of the row above', () => {
+    // from the end of the "d" row to the end of the row below, as Shift+Down selects
+    const doc = `${TABLE}\n| g | hi |`;
+    const result = clear(doc, TABLE.length, doc.length);
+
+    expect(result.lines).toEqual([
+      '| a | bc |',
+      '| --- | --- |',
+      '| d | ef |',
+      '|||',
+    ]);
+    expect(result.cursor).toBe(TABLE.length + 2);
+  });
+
+  it('leaves the cursor after the leading pipe of an indented row', () => {
+    const doc = [
+      '- item',
+      '',
+      '  | a | b |',
+      '  | - | - |',
+      '  | c | d |',
+    ].join('\n');
+    // the last row without its indentation
+    const rowStart = doc.lastIndexOf('| c');
+    const result = clear(doc, rowStart, doc.length);
+
+    expect(result.lines[4]).toBe('  |||');
+    expect(result.cursor).toBe(rowStart + 1);
+  });
+
   it('clears a body row made of dashes like any other text', () => {
     const doc = ['| a | b |', '| --- | --- |', '| - | -- |'].join('\n');
 
