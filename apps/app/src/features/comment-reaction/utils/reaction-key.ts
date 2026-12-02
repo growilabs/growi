@@ -170,15 +170,11 @@ export const fromPickerSelection = (
 
 /** Native glyph for display; null when the emoji data no longer knows the key. */
 export const resolveReactionGlyph = (key: ReactionKey): string | null => {
-  // A persisted key can outlive the emoji data, so resolve defensively instead of throwing.
-  const structure = parseStructure(key);
-  if (!structure.ok || structure.value.namespace !== SUPPORTED_NAMESPACE) {
+  const parsed = tryParseReactionKey(key);
+  if (parsed == null || !Object.hasOwn(emojiNativeLookup, parsed.shortcode)) {
     return null;
   }
-  const { shortcode, skinTone } = structure.value;
-  if (!Object.hasOwn(emojiNativeLookup, shortcode)) {
-    return null;
-  }
+  const { shortcode, skinTone } = parsed;
   const { skins } = emojiNativeLookup[shortcode];
   return skins[skinTone == null ? 0 : skinTone - 1]?.native ?? null;
 };

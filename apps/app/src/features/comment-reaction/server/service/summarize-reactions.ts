@@ -16,24 +16,6 @@ type ChipDraft = {
 const byCreatedAt = (a: commentreactions, b: commentreactions): number =>
   a.createdAt.getTime() - b.createdAt.getTime();
 
-const groupBy = <T>(
-  items: readonly T[],
-  keyOf: (item: T) => string,
-): ReadonlyMap<string, readonly T[]> => {
-  const groups = new Map<string, T[]>();
-  for (const item of items) {
-    const key = keyOf(item);
-    const group = groups.get(key);
-    if (group != null) {
-      // Mutates an array this function builds: it is visible to callers through the returned Map, but never changed after the return. Copying per item would be quadratic.
-      group.push(item);
-    } else {
-      groups.set(key, [item]);
-    }
-  }
-  return groups;
-};
-
 const toChip = (
   draft: ChipDraft,
   usersById: ReadonlyMap<string, ReactionUserRow>,
@@ -62,11 +44,14 @@ export const summarizeReactions = (
 ): ReadonlyMap<string, readonly ReactionChip[]> => {
   const chipsByComment = new Map<string, readonly ReactionChip[]>();
 
-  for (const [commentId, commentRows] of groupBy(rows, (r) => r.commentId)) {
-    const drafts: ChipDraft[] = [...groupBy(commentRows, (r) => r.emoji)]
+  for (const [commentId, commentRows] of Map.groupBy(
+    rows,
+    (r) => r.commentId,
+  )) {
+    const drafts: ChipDraft[] = [...Map.groupBy(commentRows, (r) => r.emoji)]
       .map(([emoji, emojiRows]) => ({
         emoji: emoji as ReactionKey,
-        rows: [...emojiRows].sort(byCreatedAt),
+        rows: emojiRows.toSorted(byCreatedAt),
       }))
       // rows are sorted, so rows[0] is the earliest remaining row of the chip
       .sort((a, b) => byCreatedAt(a.rows[0], b.rows[0]));

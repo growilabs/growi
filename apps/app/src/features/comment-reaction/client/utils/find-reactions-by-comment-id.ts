@@ -18,7 +18,7 @@ const indexOf = (
     return cached;
   }
   const index = new Map(
-    comments.map((comment) => [comment.id, comment.reactions ?? null]),
+    comments.map((comment) => [comment.id, comment.reactions]),
   );
   indexCache.set(comments, index);
   return index;

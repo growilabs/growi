@@ -31,6 +31,7 @@ import type { ReactionKey } from '../../interfaces';
 import { normalizeReactionKey } from '../../utils';
 import {
   addReaction,
+  type ReactionTarget,
   removeReaction,
 } from '../service/comment-reaction-service';
 
@@ -48,8 +49,6 @@ type Req = Request<
   // loginRequired rejects guests before the handler runs.
   user: HydratedDocument<IUser>;
 };
-
-type ReactionTarget = { commentId: string; pageId: string };
 
 // Removal passes the sent key through unchecked (see research.md, Decision: removal deletes by both the sent and the normalized key).
 type ReactionChange =
