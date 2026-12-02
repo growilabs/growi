@@ -526,11 +526,71 @@ PR のレビューで、`@modelcontextprotocol/server` を直接使う案との�
 - 3 万件送っても、使用中のヒープは横ばいで、漏れは無い。
 - GROWI の中では、もとのヒープが大きいので、同じ量が上乗せされるとは限らない。
 
+### 動き始めたエンドポイントでの確認（2026-12-02、タスク 6.2）
+
+開発サーバー（使い捨ての DB と Elasticsearch のインデックス、AI は無効）の `/_api/v3/mcp` に、実際にリクエストを送った。トークンは個人設定の API で発行した（スコープ `read:features:page`）。ページを 2 つ作り、2 つのツールの対象にした。`@modelcontextprotocol/server` 2.4.0、`compression` 1.8.2、Node 24.22。検証用のスクリプトは scratchpad に置き、リポジトリには入れていない。
+
+**Verification Checkpoints 5（`compression()` の下の SSE）: 成り立つ**
+
+応答は、自動で展開しない `node:http` で受け、塊ごとの到着時刻を記録した。
+
+| 送ったもの | `Accept-Encoding` | 応答 |
+|---|---|---|
+| 2025-11-25・2025-06-18・2025-03-26 の `tools/list` | なし / `gzip` | 200、`text/event-stream`、`Content-Encoding` なし、`Cache-Control: no-cache, no-transform`。6,108 バイトが 1 つの塊で届き、ヘッダーの受信から終わりまで 1 ms 未満 |
+| 2025-11-25 の `initialize` | なし / `gzip` | 同じ（342 バイト） |
+| 2025-11-25 の 2 つのツールの `tools/call` | `gzip` | 同じ（1,035・799 バイト）。ツールの結果も正しい |
+| 2026-07-28 の `tools/list` | `gzip` | 200、`application/json`、`Content-Encoding: gzip`（6,230 → 1,951 バイト）、`Vary: Accept-Encoding`。展開すると正しい JSON |
+| 2026-07-28 の `tools/list` | なし | 200、`application/json`、圧縮なし |
+| 2026-07-28 の `subscriptions/listen`（後述）を 33 秒開く | なし / `gzip` | 200、`text/event-stream`、圧縮なし。確認の通知が 34 ms、`: keepalive` が 15.0 秒と 30.0 秒に、溜め込まれずに届いた |
+
+- SDK は、SSE の応答に `Cache-Control: no-cache, no-transform` を付ける。`compression` は `no-transform` の応答を圧縮しない（`shouldTransform`）。そのため SSE は、`Accept-Encoding` にかかわらず、圧縮も溜め込みもされない。開いたままの SSE（`subscriptions/listen`）でも、書いたものがその場で届く。
+- 圧縮されるのは 2026-07-28 版の JSON の応答だけで、1 回で終わる応答なので、遅れは問題にならない。
+- 前提が崩れたときの対処（`/_api/v3/mcp` を圧縮の対象から外す）は要らない。ただし `no-transform` を付けているのは SDK なので、SDK を上げるときに変わり得る。
+- 認証済みの最初のリクエスト（重い層の読み込みを含む）は 128 ms、以後は 10〜20 ms だった。
+
+**Verification Checkpoints 8 のうち、手元のクライアントで分かる部分（Claude Code 2.1.334）: 成り立つ**
+
+`claude -p --mcp-config`（`type: http`、`headers` に `Authorization: Bearer <token>`）で接続した。受け取ったリクエストを記録してそのまま転送する中継を、間に挟んだ。接続、ツールの一覧、2 つのツールの呼び出しができ、結果（検索で 2 件のパス、本文の 1 行目）も正しかった。
+
+| 確かめたこと | 結果 |
+|---|---|
+| プロトコルの版 | すべて 2026-07-28。`initialize` は送らず、最初に `server/discover` を送る |
+| ヘッダーと本文の版 | `MCP-Protocol-Version` と `_meta` の `io.modelcontextprotocol/protocolVersion` は、いつも一致する。食い違いは無い |
+| `Mcp-Method`・`Mcp-Name` | すべてのリクエストに付く。`tools/call` の `Mcp-Name` は `params.name` と一致する |
+| `Origin` | 送らない |
+| バッチ | 送らない（すべて 1 件のオブジェクト） |
+| `Authorization` | 設定した値をそのまま送る。`Bearer ` と書けば、厳密な一致（tasks.md の Implementation Notes）で問題ない。大文字と小文字は、利用者の設定しだいである |
+| `Accept-Encoding` | `identity`。応答は圧縮されない |
+| `_meta` | `clientInfo`、`clientCapabilities`、`progressToken`、`claudecode/toolUseId` が届き、SDK に拒否されない |
+| リクエストの順 | `server/discover` → `subscriptions/listen` → `tools/list` → `tools/call` × 2 |
+
+- 2025 年の版のクライアント（MCP Inspector など）は開発コンテナに無く、新たに入れていないので、試していない。2025 年の版は、上の表の手書きのリクエストでだけ確かめた。
+- claude.ai が送るものは、タスク 7.3 で確かめる。
+
+**前提と違った点: 2026-07-28 版の `subscriptions/listen` を、開いたままの SSE で受け付ける**
+
+- Claude Code は、接続の直後に `subscriptions/listen`（`notifications: { toolsListChanged: true }`）を送る。2026-07-28 版で、サーバーからの通知を待つ接続にあたる。
+- GROWI の応答は 200、`text/event-stream` である。`notifications/subscriptions/acknowledged` を送ったあと、15 秒ごとに `: keepalive` を書き、クライアントが切るまで閉じない。クライアントが切ると、サーバーの側も閉じた。
+- SDK（`createMcpHandler`）は、このリクエストを内部の `listenRouter` で扱う。リクエストごとの `McpServer` はすぐに閉じ、購読だけをプロセス内のイベントバス（`InMemoryServerEventBus`）に持つ。購読の上限は、既定で 1 プロセスあたり 1,024 本（`maxSubscriptions`）で、超えると拒否する。ハンドラの `close()` で、すべて閉じる。
+- `server/discover` と `initialize` の応答は、`capabilities.tools.listChanged: true` を返す（SDK の既定）。GROWI はツールの一覧を変えないので、通知が送られることは無い。
+- 設計との違い:
+  - 要件 3.6 は、サーバーからの通知を待つ接続にエラーを返すとしている。design.md は 3.6 を GET と DELETE の 405 だけに対応させており、2026-07-28 版の `subscriptions/listen` を扱っていない。
+  - McpRouter の「プロセス内に、利用者や接続ごとの状態を持たない」に対し、開いた購読がプロセス内に残る。中身は購読の ID と通知の種類だけで、利用者の情報は持たない。
+  - 接続 1 本が、クライアントを使っているあいだ、GROWI のソケットを 1 つ使い続ける。回数制限は、購読を始めるときの 1 回だけ数える。
+- 拒否したときの Claude Code の動き: 中継で `subscriptions/listen` にだけ、SDK が知らないメソッドに返すものと同じ 404（-32601 `Method not found`）を返して試した（製品のコードは変えていない）。接続、ツールの一覧、2 つのツールの呼び出しは成功した。`subscriptions/listen` は、1 回の実行のあいだに、さらに 2 回送り直された。
+- 対処の案（利用者と決める）:
+  - (a) SDK に渡す前に `subscriptions/listen` を拒否する（要件 3.6 のとおり）。Claude Code は動く。送り直しのぶん、リクエストと回数制限の消費が増える。
+  - (b) 受け付けたままにし、要件 3.6 と design.md を、2026-07-28 版の購読を許す形に直す。プロセス内の状態と、開いた接続の扱い（上限、リバースプロキシの切断時間）を設計に書く。回数制限は購読を始めるときの 1 回しか数えないので、利用者 1 人（毎分 120 回）が、約 8.5 分で 1,024 本の上限を埋められる。上限に達すると、購読だけが拒否され、ツールの呼び出しは動く。開いた接続はプロセスあたり最大 1,024 個のファイル記述子を使い、ホストの `nofile` の上限（1,024 が多い）に近づくと、MCP 以外にも影響する。MCP を無効にしたとき、ほかのインスタンスの接続は、そのインスタンスのルーターにリクエストが届くまで開いたままになる。
+  - (c) `McpServer` の作成時に `capabilities: { tools: { listChanged: false } }` を渡し、`listChanged` を広告しない。SDK のコードで確かめた動きは次のとおり（実機では未確認）。明示した `false` は `registerTool` の後も残る。購読できる通知が無くなるので、SDK は `subscriptions/listen` に、確認の通知と `resultType: "complete"` の結果を書いて、すぐに閉じる。購読もタイマーもプロセス内に残らない。これは、クライアントが何を送っても変わらない。応答はエラーではなく成功なので、要件 3.6 と design.md の 3.6 の行の書き方は直す必要がある。Claude Code が、すぐに閉じた購読を繰り返し送り直さないかは、未確認である。
+  - (d) `createMcpHandler` に `maxSubscriptions: 0` を渡す。すべての `subscriptions/listen` が、HTTP 200 の中の -32603（`Subscription limit reached`）で拒否される。エラーにはなるが、コードとメッセージが実態と合わない。拒否のたびに `onerror` が呼ばれ、warn のログが出る。
+  - SDK には、`subscriptions/listen` の経路そのものを無効にする設定は無い。`legacy: 'stateless'` は、この経路に効かない。
+
 ### Risks & Mitigations
 
 - claude.ai が送るプロトコルの版・`Origin`・バッチの有無が未確認 — 実装の最初と、実機での確認で確かめる（design.md の Verification Checkpoints 8）。
 - `@mastra/mcp` 2.8.0 の動作のうち、コードを読んだだけのものがある — Verification Checkpoints 1〜5 を、実装の最初のタスクにする。
 - 既存ツールからの取り出しで、AI チャットの結果が変わる — 既存の spec を変えずに通すことを、取り出しのタスクの完了条件にする。
+- 2026-07-28 版の `subscriptions/listen` を、SDK が開いたままの SSE で受け付ける（要件 3.6 と違う）— 対処を利用者と決めてから、タスク 7 に進む（「動き始めたエンドポイントでの確認」）。
 
 ---
-_Updated: 2026-11-27. PR のレビューで確かめられた動作を記録した。Prior: 2026-11-27. 認証の成功の結果に `extra` を持たせる Decision を足した。Prior: 2026-11-27. 置き場所を `features/mcp-server` に改める Decision を足した。Prior: 2026-11-27. `@mastra/mcp` と SDK の比較の検証と、SDK を直接使う Decision を足した。Prior: 2026-11-27. マウントする位置の Decision（セッションより前）と検証の結果を足し、それで覆った記述（3.1、3.2、3.8、3.9）に結論を書いた。Prior: 2026-11-27. PR のレビューを受けて、動かない状態のメモリの扱いの Decision と、共有された計測値を足した。Prior: 2026-11-25. PR のレビューを受けて、後の決定で覆った記述（ギャップ分析の 2 と 3）を直し、Decision を 3 つ足した。Prior: 2026-11-25. 設計の調査と判断（Design Discovery）を足した。Prior: 2026-11-25. 置き場所を `features/mastra` にする決定を、設計への申し送りに足した。Prior: 2026-11-25. パスを `/_api/v3/mcp` にする決定を反映した（1.1 を解決済みにし、`CertifyOrigin` の制約を 3.9 に足した）。Prior: 2026-11-24. ギャップ分析を記録。_
+_Updated: 2026-12-02. タスク 6.2 の確認（Verification Checkpoints 5、8 のうち手元のクライアントの部分、`subscriptions/listen` の扱い）を記録した。Prior: 2026-11-27. PR のレビューで確かめられた動作を記録した。Prior: 2026-11-27. 認証の成功の結果に `extra` を持たせる Decision を足した。Prior: 2026-11-27. 置き場所を `features/mcp-server` に改める Decision を足した。Prior: 2026-11-27. `@mastra/mcp` と SDK の比較の検証と、SDK を直接使う Decision を足した。Prior: 2026-11-27. マウントする位置の Decision（セッションより前）と検証の結果を足し、それで覆った記述（3.1、3.2、3.8、3.9）に結論を書いた。Prior: 2026-11-27. PR のレビューを受けて、動かない状態のメモリの扱いの Decision と、共有された計測値を足した。Prior: 2026-11-25. PR のレビューを受けて、後の決定で覆った記述（ギャップ分析の 2 と 3）を直し、Decision を 3 つ足した。Prior: 2026-11-25. 設計の調査と判断（Design Discovery）を足した。Prior: 2026-11-25. 置き場所を `features/mastra` にする決定を、設計への申し送りに足した。Prior: 2026-11-25. パスを `/_api/v3/mcp` にする決定を反映した（1.1 を解決済みにし、`CertifyOrigin` の制約を 3.9 に足した）。Prior: 2026-11-24. ギャップ分析を記録。_

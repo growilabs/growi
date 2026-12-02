@@ -168,7 +168,7 @@
   - _Requirements: 1.4, 1.8, 3.3, 8.3, 8.6_
   - _Depends: 4.5, 5.1_
 
-- [ ] 6.2 動き始めたエンドポイントで、設計の前提を最初に確かめる
+- [x] 6.2 動き始めたエンドポイントで、設計の前提を最初に確かめる
   - 開発サーバーで、応答の圧縮の下でも、2025 年の版の応答（SSE）が遅れずに届くことを確かめる（Verification Checkpoints 5）
   - 手元の MCP クライアント（Claude Code または MCP Inspector）に Bearer トークンを設定し、接続確認・ツールの一覧・2 つのツールの呼び出しができることを確かめる。クライアントが送るプロトコルの版、`Origin` ヘッダーの有無、バッチの有無を記録する（Verification Checkpoints 8 のうち、手元で分かる部分）
   - 前提と違う結果が出たら、先へ進まずに、設計に戻って対処を決める
@@ -225,3 +225,6 @@
 - グローバルのレート制限（`server/routes/index.js`）はマウントより後にある。ルーターが応答したリクエストは通らないので、二重には数えられない。素通りしたリクエストは、グローバルの側で 1 回だけ数えられる。
 - 無効時（またはサイト URL 未設定時）の `/_api/v3/mcp` は、存在しないパスと同じ応答になる。未認証の POST は 404 の HTML、GET は `/login` への 302 である。
 - アクセストークンは `POST /_api/v3/personal-setting/access-token` で作る。`expiredAt` が必須である。
+- 未決（設計の判断待ち。決まるまでタスク 7 に進まない）: SDK は 2026-07-28 版の `subscriptions/listen` を、開いたままの SSE で受け付ける（要件 3.6 と違う）。確認の内容と対処の案は、research.md の「動き始めたエンドポイントでの確認」にある。
+- SDK は SSE の応答に `Cache-Control: no-cache, no-transform` を付ける。`compression` はこれを圧縮しない。SDK を上げるときは、この前提を確かめ直す。
+- Claude Code 2.1.334 は、2026-07-28 版だけを送る。`initialize` の代わりに `server/discover` を送り、`Origin` もバッチも送らない。
