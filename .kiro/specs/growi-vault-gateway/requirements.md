@@ -114,7 +114,7 @@
 5. When 親ページの grant が一括変更された場合, the GROWI Vault Gateway shall 影響を受けた各 page に対して per-page `acl-change` instruction を発行する（remove from previous namespaces + upsert to current namespaces）
 6. When 同一 namespace 向けの `upsert` イベントが coalesce window（既定 1 秒）内に 100 件以上発生した場合, the GROWI Vault Gateway shall それらを 1 件の `op: 'bulk-upsert'` instruction にまとめる（chunk size 上限 1000 entries）
 7. When vault_instructions への書き込みが一時的に失敗した場合, the GROWI Vault Gateway shall WARN ログを記録してリトライする（ページ編集レスポンスとは切り離して処理する）
-8. When 中断した親ページの rename が再開された場合, the GROWI Vault Gateway shall `op: 'rename-prefix'` instruction を挿入せず、再開で rename された各 descendant について旧パスの `op: 'remove'` と新パスの `op: 'upsert'` を挿入する。中断の前に rename 済みだった descendants には instruction を挿入しない
+8. When 中断した親ページの rename が再開された場合, the GROWI Vault Gateway shall `op: 'rename-prefix'` instruction を挿入せず、再開で rename された各 descendant（空ページを除く）について旧パスの `op: 'remove'` と新パスの `op: 'upsert'` を挿入する。中断の前に rename 済みだった descendants には instruction を挿入しない
 
 ### 要件 5: bootstrap 主導（VaultBootstrapper）
 

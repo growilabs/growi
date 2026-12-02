@@ -4,9 +4,10 @@ import mongoose, { type HydratedDocument, type Model } from 'mongoose';
 
 import { getInstance } from '^/test/setup/crowi';
 
+import { PageActionStage, PageActionType } from '~/interfaces/page-operation';
 import type Crowi from '~/server/crowi';
-import type { PageUpdateManyEventExtras } from '~/server/events/page';
 import type { PageModel } from '~/server/models/page';
+import type { PageOperationModel } from '~/server/models/page-operation';
 
 import { VaultInstruction } from '../models/vault-instruction';
 import { subscribeToDescendantsRename } from './vault-descendants-rename-handler';
@@ -26,6 +27,7 @@ const PUBLIC_CHILDREN_FILLING_ONE_BATCH = 100;
 describe('PageService descendant rename → vault_instructions', () => {
   let crowi: Crowi;
   let Page: PageModel;
+  let PageOperation: PageOperationModel;
   let User: Model<IUser>;
   let user: HydratedDocument<IUser>;
   let unsubscribe: () => void;
@@ -46,7 +48,6 @@ describe('PageService descendant rename → vault_instructions', () => {
   const renameDescendants = (
     target: { _id: unknown; path: string },
     newPath: string,
-    scope: PageUpdateManyEventExtras['scope'] = 'subtree',
   ): Promise<void> =>
     // biome-ignore lint/suspicious/noExplicitAny: renameDescendantsWithStream is private
     (crowi.pageService as any).renameDescendantsWithStream(
@@ -55,12 +56,12 @@ describe('PageService descendant rename → vault_instructions', () => {
       user,
       {},
       new Set(),
-      scope,
     );
 
   beforeAll(async () => {
     crowi = await getInstance();
     Page = mongoose.model('Page') as PageModel;
+    PageOperation = mongoose.model('PageOperation') as PageOperationModel;
     User = mongoose.model('User');
 
     user = await User.create({
@@ -144,39 +145,58 @@ describe('PageService descendant rename → vault_instructions', () => {
   it('moves only the descendants left behind, one by one, when a rename to under the page is resumed', async () => {
     const from = '/vault-descendants-rename-seam/resume';
     const to = `${from}/b`;
+    // the resumed operation updates the counts of the real ancestors
+    const parent = await Page.create({
+      path: '/vault-descendants-rename-seam',
+      parent: null,
+      isEmpty: true,
+    });
     const target = await Page.create({
       path: to,
-      parent: new mongoose.Types.ObjectId(),
+      parent: parent._id,
       grant: PageGrant.GRANT_PUBLIC,
       creator: user,
       lastUpdateUser: user,
     });
-    const child = (path: string) =>
+    const child = (path: string, isEmpty = false) =>
       Page.create({
         path,
         parent: target._id,
         grant: PageGrant.GRANT_PUBLIC,
         creator: user,
         lastUpdateUser: user,
-        revision: new mongoose.Types.ObjectId(),
+        isEmpty,
+        revision: isEmpty ? undefined : new mongoose.Types.ObjectId(),
       });
     const moved = await child(`${to}/moved`);
     const pending = await child(`${from}/pending`);
+    // an empty page that was at the destination path before the rename
+    const emptyAtDestination = await child(to, true);
+    const pageOp = await PageOperation.create({
+      actionType: PageActionType.Rename,
+      actionStage: PageActionStage.Sub,
+      fromPath: from,
+      toPath: to,
+      page: { ...target.toObject(), path: from },
+      user: { _id: user._id },
+      options: {},
+      unprocessableExpiryDate: null,
+    });
 
-    await renameDescendants(
-      { _id: target._id, path: from },
-      to,
-      'listed-pages',
-    );
+    await crowi.pageService.resumeRenameSubOperation(target, pageOp);
 
     const instructionsFor = (pageId: unknown) =>
       VaultInstruction.find({ 'payload.pageId': String(pageId) }).lean();
     await vi.waitFor(
       async () => {
         expect(await instructionsFor(pending._id)).toHaveLength(2);
+        expect(await PageOperation.exists({ _id: pageOp._id })).toBeNull();
       },
       { timeout: 5000, interval: 50 },
     );
+    // Give an instruction for another page, if one were written, the time to arrive.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+
     expect(
       (await instructionsFor(pending._id))
         .map(({ op, payload }) => [op, payload.pagePath])
@@ -186,9 +206,8 @@ describe('PageService descendant rename → vault_instructions', () => {
       ['upsert', `${to}/pending`],
     ]);
     expect(await instructionsFor(moved._id)).toEqual([]);
+    expect(await instructionsFor(emptyAtDestination._id)).toEqual([]);
     expect(await renamePrefixInstructions(to)).toEqual([]);
-    expect((await Page.findById(moved._id))?.path).toBe(`${to}/moved`);
-    expect((await Page.findById(pending._id))?.path).toBe(`${to}/pending`);
   });
 
   it('writes the rename-prefix again when the same subtree is renamed back', async () => {
