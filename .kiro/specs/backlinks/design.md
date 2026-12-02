@@ -914,21 +914,45 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
 - **Bounded continuous blocking = one page.** The loop never holds the thread longer than one
   page's parse, plus its writes' synchronous part. The test is event-loop delay (max / p99), not
   duty cycle.
+- **Accepted cost to live requests (B3.4).** While the backfill runs, a request served by the
+  instance running it waits for the rest of the page cycle in progress, if one is.
+  - At 25% duty about a quarter of arrivals land in a cycle. The wait is a few milliseconds for a
+    typical page, 100–250 ms for a large one, and up to the cap's stall (about 0.76 s at 160 KiB)
+    for a page near the cap.
+  - Measured over a 45k-page run, with the 256 KiB cap:
+    - the median of a page read and of `findBacklinks` was unchanged;
+    - p95 rose from 7 to 32 ms for a page read and from 39 to 55 ms for `findBacklinks`;
+    - p99 rose from 9 to 153 ms and from 50 to 186 ms;
+    - the slowest read took about 1 s.
+  - The p99 depends on how many near-cap pages a wiki has: a 10k-page run with the same 26 such
+    pages reached about 0.5 s.
+  - Requests served by other instances are unaffected, and the backfill runs only after an admin
+    starts it.
+  - This is accepted rather than bounded by a latency target. A relative target such as "p99 at
+    most 2× the baseline" cannot be met by any job on the request thread: a 9 ms baseline allows no
+    page cycle over about 17 ms, and the median cycle is 13 ms.
+  - The controls are when the admin starts it (quiet hours), the duty (fewer waits, longer run) and
+    the cap (a shorter worst wait). Off-thread parsing is the fix that removes the cost; it stays
+    deferred.
 - **Single-page overshoot — bounded by a body-size cap, checked before parsing.** The per-page
   rest cannot interrupt a parse, so one large body stalls the thread for its whole parse time
   (measured on the B2.2 pipeline: ~88 ms at 32.6 KiB, ~1.1 s at 333 KiB — a single stall, however
   low the configured duty). The rest that follows a large page is harmless; the stall is the
   problem, and only a check made **before parsing** bounds it. Parse time is linear in size
   (≈1.5 ms/KiB for text, ≈2.5 ms/KiB for table-dense bodies, ≈0.4 ms/KiB for code and draw.io
-  blocks; see research.md), so a size cap is that check. The linearity depends on
+  blocks; see research.md), so a size cap is that check. Measured through the whole page cycle,
+  table-dense bodies near the cap cost 3.5–4.2 ms/KiB (B3.4). The linearity depends on
   `micromark-extension-gfm-table` ≥ 2.1.2, pinned by a workspace override; earlier versions are
   quadratic in table cells and a size cap would not bound them.
   - **The cap** is `backlinks:backfillMaxBodyKiB` (env `BACKLINKS_BACKFILL_MAX_BODY_KIB`),
-    **provisionally 256 KiB, to be confirmed by B3.4's performance run** (which must include
-    table-heavy bodies). Reasoning: it bounds a single stall at about 0.4 s for text and 0.65 s
-    for tables — under the 1 s points (~700 / ~400 KiB) with room for a slower host — while very
-    few wiki pages reach it. The size is measured in UTF-8 bytes of the stored body, so a body in
-    a multi-byte script reaches the cap at fewer characters, which errs toward the shorter stall.
+    **default 160 KiB**. B3.4 measured the longest stall of table-dense bodies just under each cap:
+    about 1.0–1.3 s at 256 KiB, 0.96 s at 192 KiB and 0.76 s at 160 KiB. The longest stall runs
+    1.2–1.4× a page's mean cycle. 160 KiB keeps a single stall under 1 s with about 25% room for a
+    slower host. Text bodies at the cap stall for less. The size is measured in UTF-8 bytes of the
+    stored body, so a body in a multi-byte script reaches the cap at fewer characters, which errs
+    toward the shorter stall. How many pages the cap skips is not known: it needs a real body-size
+    histogram, which B3.4 did not have. The skipped count is reported per run, and an operator can
+    raise the cap.
   - **A skipped page** is logged (page id, size, cap) and counted in the job document's
     `skippedPages`, so the gap is visible rather than silent. Its rows stay as they are, and it
     is indexed on its next save.
@@ -938,8 +962,8 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
     backfill instead walks every large page of the wiki unattended in one run, which is where a
     cap pays. The live listener therefore keeps parsing every body.
   - Off-thread parsing is the alternative and stays deferred.
-- **Checkpoint cadence and lease** (`backfill/pacing.ts`; provisional, to be confirmed by B3.4's
-  performance run): the progress marker, the processed and skipped counts, and the lease renewal
+- **Checkpoint cadence and lease** (`backfill/pacing.ts`; confirmed by B3.4, where the longest
+  checkpoint gap was 12.2 s against the 60 s lease): the progress marker, the processed and skipped counts, and the lease renewal
   are saved every **100 pages or 10 s, whichever comes first**, checked between pages. 10 s keeps
   a Stop prompt (it takes effect at the next checkpoint) and redoes at most ~10 s of pages after a
   crash; 100 pages bounds the redo when pages are fast. The marker is advanced in memory only
@@ -1019,6 +1043,12 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
   included (the live permalink lookup does not filter them either): present → that id; absent →
   `null` (broken). The id is the target, so the path map is not consulted for permalinks. Rows are
   written through `syncOutboundLinks`, which drops self-links, as the live path does.
+  - **Memory is negligible (B3.4).** The resolver retains about 18 MiB at 45k pages (about
+    430 B/page with 31-character paths, heap plus external) and loads in about 150 ms. Longer real
+    paths and empty or trashed pages scale it linearly. The process heap peaked at 1.1 GiB during an
+    uncapped run, but that was uncollected garbage from parsing large bodies. Under the heap a 1 GiB
+    container gets (`--max-heap-size=614`), the heap levelled at about 375 MiB, with no
+    out-of-memory error and no slowdown. So the in-memory resolution stays.
 
 **Contracts**: Batch [x] / State [x]
 
@@ -1053,12 +1083,14 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
   map (or, for a permalink path, via the id-existence set) → that page's upserts. **`pagelinks` is a
   Prisma-only collection with no mongoose model, so there is no `Model.bulkWrite`**: a page's write
   is a `replaceOutboundLinks` call (through `syncOutboundLinks`), one per page.
-- **Batched I/O: not implemented; deferred to B3.4's DB-side numbers.** Each page costs its own
-  body read and its own writes. Grouping the body reads of a batch into one query and the
-  page-link writes into one bulk command would cut commands and round trips, which is most of
-  the cost for tiny pages, but not the documents read or written nor the oplog volume; whether
-  that is worth the extra shape is judged from B3.4's database-side measurements. If adopted, it
-  combines with the per-page rest (group the I/O, still rest after each page's parse).
+- **Batched I/O: not adopted (B3.4).** Each page costs its own body read and its own writes, about
+  3 commands per page, so the page-rate floor bounds an app at about 60 commands/s. A 45k-page run
+  averaged 35. Grouping the reads and writes would cut commands and round trips, but not the
+  documents read or written, nor the oplog volume (about 2.4 KB/page). The floor already bounds
+  the command rate, so the extra shape buys nothing a limit does not already give. Revisit if the
+  shared cluster's command rate, rather than its document or oplog volume, becomes the constraint.
+  If adopted, batching combines with the per-page rest: group the I/O, and still rest after each
+  page's parse.
 - Idempotency: unique `{fromPage,toPath}` + upsert; safe to re-run and to resume mid-run (4.3).
 - Progress/observability: emit `{ status, processed, runTotal, skippedPages }` as
   `SocketEventName.BacklinksBackfillProgress` over the existing admin Socket.IO channel (as the
@@ -1202,14 +1234,21 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
   share a MongoDB, and a duty cycle bounds one app's busy share, not the total: many customer admins
   starting a full backfill at about the same time would load the shared cluster at (apps × duty).
   The start control is shown on cloud exactly as on-prem, with no cloud-specific scope bound, start
-  window or infra-driven start. The load is bounded by each app's own limits (below) and, if B3.4
-  shows they are not enough, by the latency-backoff fallback. Nothing in the job depends on this
-  choice: the request and the scope live in the same document either way.
-- **Fallback if the fixed limits are not enough: latency backoff in the app.** The loop already
-  times each page's database round trips; when they rise above a baseline it lengthens its rest,
-  and shortens it again as they recover. It uses only the tenant's own connection, so it needs
-  no new permissions and no infra work. It is a weaker signal than replication lag (which needs
-  admin access) and is added only if B3.4's measurements call for it.
+  window or infra-driven start. The load is bounded by each app's own limits (below). Nothing in
+  the job depends on this choice: the request and the scope live in the same document either way.
+  - **Per-app load, measured by B3.4.** An app runs at most about 60 commands/s (about 35 on
+    typical pages) and writes about 2.4 KB of oplog per page (about 30 KB/s), for about 1.5 min
+    per 1,000 pages. That is about 4–5 min for most wikis (under 3k pages), about 30 min at 20k
+    and about 65 min at 45k.
+  - **Overlap on the shared cluster.** N backfills running at once cost about N × those rates.
+    Starts are admin-driven, so they are spread over time, and most runs finish within minutes,
+    so overlap stays small. The cluster's headroom was not measured, and nothing caps N. Replication
+    delay was not measured either, because the devcontainer's replica set is a single node.
+- **Latency backoff in the app: not added (B3.4).** The fixed limits suffice per app, and the loop
+  already backs off when the database slows: the charged time is the whole page cycle, database
+  round trips included, so slower round trips lengthen the rest in proportion (3× the cycle at
+  25% duty). A separate latency signal would duplicate that. Revisit only with evidence of
+  cluster-wide pressure while many backfills overlap.
 - **Per-app load bound.** The duty cycle alone does not bound DB access, because the rest was set
   from parse time only and the body read and page-link writes were not counted. Three limits apply
   to a page cycle:
@@ -1218,15 +1257,18 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
     charge stays.
   - **A floor on the interval between pages**, `backlinks:backfillMaxPagesPerSecond`, bounds the
     per-app DB operation rate directly, whatever the parse time (a 1.3 ms page would otherwise be
-    processed 100+ times a second). **Provisional default 20 pages/s, to be confirmed by B3.4's
-    performance run** (env `BACKLINKS_BACKFILL_MAX_PAGES_PER_SECOND`, a positive integer). A page
-    costs about three commands (body read, upsert, prune), so this bounds one app at about 60
-    commands/s on a shared cluster, while a 3k-page wiki still finishes in under 3 minutes and the
-    largest known (45k pages) in under 40.
+    processed 100+ times a second). **Default 20 pages/s** (env
+    `BACKLINKS_BACKFILL_MAX_PAGES_PER_SECOND`, a positive integer), confirmed by B3.4.
+    - A page costs about three commands (body read, upsert, prune): 3.06/page measured. This bounds
+      one app at about 60 commands/s on a shared cluster.
+    - On typical pages the duty binds before the floor: 11.5 pages/s, 65 min for 45k pages. On
+      tiny pages the floor binds: 16.7 pages/s.
+    - A faster run costs other bounds. A higher floor raises the database rate. A higher duty
+      raises the live-request tail: at full speed, page-read p99 rose to 0.9 s.
   - **The duty** (below), unchanged.
-  - **Batched I/O**: not implemented; see the Batch / Job Contract (deferred to B3.4).
+  - **Batched I/O**: not adopted; see the Batch / Job Contract.
 - **Duty**: the loop runs at `backlinks:backfillDutyCyclePercent` (env
-  `BACKLINKS_BACKFILL_DUTY_CYCLE_PERCENT`, default 25), operator-tunable so cloud can change it
+  `BACKLINKS_BACKFILL_DUTY_CYCLE_PERCENT`, default 25, kept by B3.4), operator-tunable so cloud can change it
   without a release. It is separate from `backlinks:dutyCyclePercent`, which paces the live
   listener's queue. The three backfill values are validated like the live queue's (an unusable
   value falls back, with a warning, to its default).
@@ -1510,9 +1552,9 @@ interface IBacklinkResponse {
 - **Backfill** is the only bulk-CPU operation. It runs online but on the single JS thread, so its
   per-page rest (duty cycle) and its bounded continuous block (one page) bound latency impact on live
   traffic; the in-memory `{path→_id}` map keeps link resolution CPU-bound, not round-trip-bound.
-  Measured ~5 ms/page; full-speed ~10 min/100k pages, ~50 min/500k, scaled by duty cycle and page
-  size. Body reads remain one DB read per page (batching is deferred to B3.4; see Batched I/O in
-  the Batch / Job Contract).
+  Measured by B3.4 on an assumed mix averaging 7.9 KB: a page cycle averages 20 ms (median 13 ms),
+  so a run takes about 1.5 min per 1,000 pages at the defaults and about 0.35–0.4 min at full speed.
+  Body reads remain one DB read per page (see Batched I/O in the Batch / Job Contract).
 
 ## Migration Strategy
 
@@ -1554,10 +1596,11 @@ graph TB
 
 - **No boot downtime**: the index migration on the empty `pagelinks` collection is effectively instant. The
   wiki is online throughout the backfill; pre-existing backlinks fill in progressively.
-- **Estimated backfill wall-clock** (≈5 ms/page CPU; in-memory resolution): ~10 min/100k pages at
-  full speed, scaled up by the inverse duty cycle (e.g. ~40 min/100k at 25% duty) and by average
-  page size. These figures charge parse time only; charging the whole page cycle and the page-rate
-  floor make the run longer, and B3.4 re-measures it. For the known customer sizes (largest 45k
-  pages, most under 3k) this was minutes, not hours; see `research.md` for the benchmark, the scale table and the unmeasured caveats.
+- **Backfill wall-clock (measured by B3.4, default pacing)**:
+  - about 1.5 min per 1,000 pages, so 65 min for 45k pages, the largest known wiki, and about
+    4–5 min for most wikis (under 3k pages);
+  - measured on an assumed body mix with a local database, so real cloud runs are slower.
+
+  See `research.md` ("Backfill performance run (B3.4)") for the run and its caveats.
 - Rollback: stop the job and drop the `PageLink` collection (indexes go with it). Recovery from a
   crash = resume from the progress marker; idempotent upserts make partial progress safe.

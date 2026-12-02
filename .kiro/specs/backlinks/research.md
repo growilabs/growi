@@ -312,7 +312,8 @@
   page-rate floor lengthen it): ~1.5 min for 3k pages, 4–8 min for 8k–20k, ~18 min for 45k
   (~70 min if pages average 15 KB). This covers only the customers we can see; self-hosted
   installs may be larger, which is why the job stays online and throttled rather than assuming
-  small wikis.
+  small wikis. B3.4 measured the whole page cycle with the floor: about 1.5 min per 1,000 pages at
+  the defaults, so 65 min for 45k pages (see the B3.4 decision below).
 - **Scheduler facts that shape the throttle** (node-cron 3.0.3 source): the callback is not
   awaited and there is no no-overlap option, so ticks can overlap on a slow write; a tick due
   while the previous is running is dropped (`recoverMissedExecutions: false`) and the next starts
@@ -553,13 +554,86 @@
     cloud and keep an infra-driven start, and (2) show it with a scope bounded by infra config, both
     need infra work or limit what a customer can do; (3) show it unbounded and rely on the per-app
     limits was chosen because it needs neither. The per-app limits are the whole-page-cycle charge,
-    the page-rate floor and the duty. B3.4's per-app duration and database-side numbers decide
-    whether they suffice or the latency-backoff fallback is added. The backfill load is estimated,
-    not measured, until then.
+    the page-rate floor and the duty. B3.4 measured them and found they suffice, so no latency
+    backoff was added (see "Decision: backfill pacing defaults and per-app limits after the
+    performance run (B3.4)").
   Implementation reuses the page-bulk-export scaffolding:
   `CronService` base, `createBatchStream`, the cursor→resume(progress marker)→`pipeline` skeleton, and
   the watchdog start/stop logic; the new code is link extraction/resolution, the in-memory `{path→_id}`
   map, the write sink (Prisma raw/upsert; mechanism decided in B3), and an atomic claim (stronger than the bulk-export watchdog race).
+
+### Decision: backfill pacing defaults and per-app limits after the performance run (B3.4)
+
+- **Context**:
+  - The backfill's cap, page-rate floor, checkpoint cadence and lease were provisional until
+    B3.4.
+  - So were two other choices: batching the I/O, and adding a latency backoff.
+  - The success numbers were agreed before the run (all at 45k pages and the defaults):
+    - duration under 40 min;
+    - no single stall over 1 s at the cap, and event-loop p99 under 50 ms;
+    - about 60 commands/s per app at 20 pages/s;
+    - live-read p99 at most 2× the no-job baseline;
+    - resolver growth under 50 MiB.
+  - The run itself, its harness and every figure are in tasks.md (B3.4, Result).
+- **Findings that drove the decisions**:
+  - **The 40-minute figure was arithmetic, not a requirement.**
+    - It came from the floor alone: 45k ÷ 20 pages/s = 37.5 min.
+    - At 25% duty the duty binds first on typical pages: 11.5 pages/s, 65.3 min.
+    - Requirement 4.2 asks only for completeness once the job finishes.
+    - The run's prediction grid (duty × floor) shows the settings under 40 min trade against other
+      bounds. A floor of 25–30 raises the per-app database ceiling to 77–92 commands/s. Duty at or
+      near 100% raises the live tail: page-read p99 was 0.9 s at full speed. The 40–50% duty
+      points were not measured for live reads.
+    - The earlier estimate of ~18 min for 45k (this file, "Scale assumption") charged parse time
+      only, as it said.
+  - **Table-dense bodies cost more per KiB through the whole page cycle than parse alone.**
+    - Near the cap they cost 3.5–4.2 ms/KiB, against 2.5 ms/KiB parse-only. So 256 KiB stalls for
+      1.0–1.3 s, not the 0.65 s design.md expected.
+    - The longest stall runs 1.2–1.4× the mean cycle.
+    - A maximum taken from 10 samples moves by about ±25% between runs.
+  - **The relative live-read bound is structurally unreachable on the request thread.**
+    - Reads wait behind the page cycle in progress. With a 9 ms baseline, "p99 at most 2×" allows
+      no cycle over about 17 ms, and the median cycle is 13 ms.
+    - The median did not move; the tail did, by 153 / 186 ms at the 45k p99.
+    - The p99 depends on the share of run time spent on near-cap pages. That share was 0.7% at 45k
+      pages and 2.7% at 10k pages, where the p99 reached about 0.5 s.
+  - **The heap peak was garbage.**
+    - Uncapped, the job's window peaked at 1.1 GiB of heap.
+    - Under a 1 GiB container's heap (`--max-heap-size=614`, as the entrypoint derives it), the heap
+      levelled at about 375 MiB, with the same page cycle and no out-of-memory error.
+  - **Database load per app.**
+    - 3.06 commands/page, so 61/s at the floor. The 45k run averaged 35/s.
+    - About 2.4 KB of oplog per page.
+    - Replication delay was not measured: the devcontainer's replica set is a single node.
+- **Decisions**:
+  - **Cap 256 → 160 KiB.** The longest stall drops to about 0.76 s, leaving about 25% room under 1 s
+    for a slower host. 192 KiB passed at 0.96 s with no room. 128 KiB gains little more (0.71 s).
+    How many pages the cap skips is unknown until a real `latestRevisionBodyLength` histogram is
+    available. Each run reports its skipped count, and the cap is tunable.
+  - **Duty 25% and floor 20 pages/s are kept.** The duration figure becomes the measured one:
+    about 1.5 min per 1,000 pages, 65 min for 45k. Every faster setting spends a bound that held.
+  - **The live-request cost is accepted and documented** (design.md, "Accepted cost to live
+    requests"), not bounded by a new target picked after the result. Off-thread parsing remains the
+    fix that removes it, and it stays deferred.
+  - **Batched I/O is not adopted.** The floor already bounds the command rate. Batching would not cut
+    the documents or oplog written.
+  - **No latency backoff.** The page-cycle charge includes database round trips, so a slower
+    database already lengthens the rest in proportion.
+  - **In-memory resolution stays.** It retained 18 MiB at 45k pages.
+  - **Checkpoint cadence and lease confirmed.** The longest checkpoint gap was 12.2 s, against a
+    60 s lease.
+- **Not chosen**:
+  - Raising the duty to 40–50%, with or without a higher floor, to meet 40 min. Each predicted
+    setting under 40 min raises the database ceiling or the live-request tail. It was not measured
+    for live reads.
+  - Replacing the 2× live-read bound with an absolute one. No independent latency target exists, and
+    choosing a number after seeing the result would only fit the result.
+  - A 192 KiB cap. It passes on this machine with no margin, and cloud vCPUs are likely slower.
+- **Revisit when**:
+  - a body-size histogram shows the 160 KiB cap skips a meaningful share of pages;
+  - many backfills overlap on the shared cluster and its load shows pressure (then batching or a
+    latency backoff);
+  - users report slowness during backfills (then off-thread parsing).
 
 ### Decision: recognize permalink (`/{id}`) and same-wiki absolute-URL link targets
 
@@ -637,7 +711,8 @@
   backfill decision above.
 - **Backfill CPU contention with live traffic** (single JS thread) — Mitigation: a rest
   proportional to the work after every page (duty cycle), so a stall is at most one page;
-  conservative default; admin-tunable. Full elimination needs
+  conservative default; admin-tunable. The remaining tail on the instance running the job is
+  measured and accepted (B3.4 decision below). Full elimination needs
   `worker_threads` (deferred, no infra).
 - **Redirect record accumulation** — Mitigation: none required for correctness (`$graphLookup`
   handles depth); note for future cleanup.
