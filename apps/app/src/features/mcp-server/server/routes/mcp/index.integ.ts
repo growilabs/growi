@@ -1,3 +1,4 @@
+import os from 'node:os';
 import { faker } from '@faker-js/faker';
 import type { IUserHasId } from '@growi/core';
 import express from 'express';
@@ -5,7 +6,13 @@ import mongoose, { type Types } from 'mongoose';
 import request from 'supertest';
 import { mock } from 'vitest-mock-extended';
 
+import type { SessionConfig } from '~/interfaces/session-config';
 import type Crowi from '~/server/crowi';
+import { setup as setupExpressInit } from '~/server/crowi/express-init';
+import {
+  createSessionIdGenerator,
+  FIXED_SESSION_ID_PATHS,
+} from '~/server/crowi/session-id';
 import type UserEvent from '~/server/events/user';
 import { AccessToken } from '~/server/models/access-token';
 import { configManager } from '~/server/service/config-manager';
@@ -506,6 +513,105 @@ describe('MCP router (routes/mcp)', () => {
 
       expect(res.status).toBe(200);
       expect(res.text).toBe('partial');
+    });
+  });
+
+  // The real global middleware chain, with the router mounted by express-init
+  // itself rather than by the test.
+  describe('as mounted by express-init', () => {
+    const SESSION_COLLECTION = 'sessions_mcp_mount_integ';
+    const SESSION_COOKIE = /connect\.sid=/;
+    const META = {
+      'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+      'io.modelcontextprotocol/clientCapabilities': {},
+    };
+    let app: express.Express;
+
+    const countSessions = (): Promise<number> =>
+      mongoose.connection.collection(SESSION_COLLECTION).countDocuments();
+
+    beforeAll(async () => {
+      const { default: MongoStore } = await import('connect-mongo');
+      const sessionConfig: SessionConfig = {
+        rolling: true,
+        secret: 'mcp-mount-integ-secret',
+        resave: false,
+        saveUninitialized: true,
+        cookie: { maxAge: 60_000 },
+        genid: createSessionIdGenerator(FIXED_SESSION_ID_PATHS),
+        store: MongoStore.create({
+          client: mongoose.connection.getClient(),
+          collectionName: SESSION_COLLECTION,
+        }),
+      };
+      // A deep mock types every field as a mock, so plain values go in via assign.
+      Object.assign(crowi, {
+        node_env: 'test',
+        publicDir: os.tmpdir(),
+        sessionConfig,
+      });
+
+      app = express();
+      setupExpressInit(crowi, app);
+      // Stands in for server/routes/index.js behind the global middleware.
+      app.get('/a-page', (_req, res) => {
+        res.end('a page');
+      });
+      app.use((_req, res) => {
+        res.status(404).json(FELL_THROUGH);
+      });
+    });
+
+    afterAll(async () => {
+      await mongoose.connection.collection(SESSION_COLLECTION).drop();
+    });
+
+    it('gives an ordinary request a session cookie and a session record', async () => {
+      const before = await countSessions();
+
+      const res = await request(app).get('/a-page');
+
+      expect(String(res.headers['set-cookie'])).toMatch(SESSION_COOKIE);
+      expect(await countSessions()).toBe(before + 1);
+    });
+
+    it('answers an MCP request without a session cookie or a session record', async () => {
+      const { token } = await createUserWithToken();
+      const before = await countSessions();
+
+      const res = await post(app, { headers: bearer(token) });
+
+      expect(res.body).toEqual(HANDLED);
+      expect(res.headers['set-cookie']).toBeUndefined();
+      expect(await countSessions()).toBe(before);
+    });
+
+    it('delivers the dotted keys in params._meta to the heavy layer intact', async () => {
+      const { token } = await createUserWithToken();
+      const body = {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'server/discover',
+        params: { _meta: META },
+      };
+
+      const res = await post(app, { headers: bearer(token), body });
+
+      expect(res.body).toEqual(HANDLED);
+      const [[handledReq]] = vi.mocked(createdHandler(0).handle).mock.calls;
+      expect(handledReq.body).toEqual(body);
+    });
+
+    it('falls through to the ordinary routes behind the session while MCP is disabled', async () => {
+      await setMcpConfig({ mcpEnabled: false, siteUrl: SITE_URL });
+      const { token } = await createUserWithToken();
+
+      const res = await post(app, { headers: bearer(token) });
+
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual(FELL_THROUGH);
+      expect(String(res.headers['set-cookie'])).toMatch(SESSION_COOKIE);
+      expect(createMcpRequestHandlerMock).not.toHaveBeenCalled();
     });
   });
 });
