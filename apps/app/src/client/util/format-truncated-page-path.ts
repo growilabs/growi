@@ -26,11 +26,10 @@ export interface ParsedPagePath {
   /** Normalized full path, used for the hover tooltip. */
   readonly fullPath: string;
   /**
-   * Ancestor portion of the path as split with trailing-date bundling
-   * (`DevidedPagePath.former`), so callers can walk the ancestors without
-   * re-parsing the same path.
+   * All ancestor segments, root first, split with trailing-date bundling
+   * (`DevidedPagePath.former`), so callers can walk them without re-parsing.
    */
-  readonly ancestorPath: string;
+  readonly ancestors: readonly string[];
   readonly pageName: string;
   /** Ancestors visible in the base form (level 0). */
   readonly visibleAncestors: readonly string[];
@@ -50,10 +49,6 @@ export interface TruncatedPagePath {
   readonly parts: readonly PagePathPart[];
   /** Normalized full path, used for the hover tooltip. */
   readonly fullPath: string;
-  /** Same as `ParsedPagePath.ancestorPath`. */
-  readonly ancestorPath: string;
-  /** Same as `ParsedPagePath.maxCollapseLevel`. */
-  readonly maxCollapseLevel: number;
 }
 
 const toSegment = (text: string, isPageName: boolean): PagePathPart => ({
@@ -125,7 +120,7 @@ export const parsePagePath = (path: string): ParsedPagePath => {
       path,
       isRoot: true,
       fullPath: '/',
-      ancestorPath: devided.former,
+      ancestors: [],
       pageName: '',
       visibleAncestors: [],
       hasMiddleEllipsis: false,
@@ -142,7 +137,7 @@ export const parsePagePath = (path: string): ParsedPagePath => {
     path,
     isRoot: false,
     fullPath: normalizePath(path),
-    ancestorPath: devided.former,
+    ancestors,
     pageName: devided.latter,
     ...visible,
     maxCollapseLevel: visible.visibleAncestors.length,
@@ -163,9 +158,9 @@ export const formatTruncatedPagePath = (
   parsed: ParsedPagePath,
   collapseLevel = 0,
 ): TruncatedPagePath => {
-  const { isRoot, fullPath, ancestorPath, maxCollapseLevel } = parsed;
+  const { isRoot, fullPath, maxCollapseLevel } = parsed;
   if (isRoot) {
-    return { isRoot, parts: [], fullPath, ancestorPath, maxCollapseLevel };
+    return { isRoot, parts: [], fullPath };
   }
   const level = clampLevel(collapseLevel, maxCollapseLevel);
   return {
@@ -175,7 +170,5 @@ export const formatTruncatedPagePath = (
       toSegment(parsed.pageName, true),
     ],
     fullPath,
-    ancestorPath,
-    maxCollapseLevel,
   };
 };

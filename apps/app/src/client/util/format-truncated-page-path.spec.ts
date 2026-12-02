@@ -119,7 +119,9 @@ describe('formatTruncatedPagePath', () => {
       expect(result.fullPath).toBe('/Projects/team/notes/2024/01/01');
       // The ancestor portion excludes the bundled date, so callers walking the
       // ancestors never see '2024' / '01' as ancestors.
-      expect(result.ancestorPath).toBe('/Projects/team/notes');
+      expect(
+        parsePagePath('/Projects/team/notes/2024/01/01').ancestors,
+      ).toEqual(['Projects', 'team', 'notes']);
     });
 
     it('does NOT bundle a trailing date when only one ancestor segment precedes it', () => {
@@ -135,7 +137,11 @@ describe('formatTruncatedPagePath', () => {
         { type: 'segment', text: '01', isPageName: true },
       ]);
       expect(result.fullPath).toBe('/notes/2024/01/01');
-      expect(result.ancestorPath).toBe('/notes/2024/01');
+      expect(parsePagePath('/notes/2024/01/01').ancestors).toEqual([
+        'notes',
+        '2024',
+        '01',
+      ]);
     });
 
     it('treats a short trailing-year path as two units without bundling (/notes/2024)', () => {
@@ -237,12 +243,11 @@ describe('formatTruncatedPagePath', () => {
       ],
       ['/leaf', 0, [[seg('leaf', true)]]],
     ])('%s: maxCollapseLevel %i and the shape at each level', (path, max, expectedByLevel) => {
-      expect(format(path).maxCollapseLevel).toBe(max);
+      expect(parsePagePath(path).maxCollapseLevel).toBe(max);
 
       expectedByLevel.forEach((expected, level) => {
         const result = format(path, level);
         expect(result.parts).toEqual(expected);
-        expect(result.maxCollapseLevel).toBe(max);
         expect(
           result.parts.filter((p) => p.type === 'ellipsis').length,
         ).toBeLessThanOrEqual(1);
@@ -254,7 +259,6 @@ describe('formatTruncatedPagePath', () => {
 
       expect(result.isRoot).toBe(true);
       expect(result.parts).toEqual([]);
-      expect(result.maxCollapseLevel).toBe(0);
     });
 
     it('keeps a bundled trailing date as the page name when folding', () => {
@@ -268,9 +272,7 @@ describe('formatTruncatedPagePath', () => {
       '/a/b/c/leaf',
       '/a/b/leaf',
     ])('%s: ancestors after the ellipsis are the tail of the original chain at every level', (path) => {
-      const ancestorTexts = format(path)
-        .ancestorPath.split('/')
-        .filter(Boolean);
+      const ancestorTexts = parsePagePath(path).ancestors;
 
       // Levels 1 and 2 fold from the root side, so the path starts with the ellipsis.
       [1, 2].forEach((level) => {
