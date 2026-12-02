@@ -5,7 +5,7 @@
  * Runs against a real MongoDB: Prisma's `relationMode = "prisma"` checks only
  * run on a real client, so a mock cannot reveal a P2014 from the delete order.
  */
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 
 import { prisma } from '~/utils/prisma';
 
@@ -68,6 +68,12 @@ describe('prisma.comments.removeWithReplies (reaction cleanup)', () => {
 
   const countReactions = (ids: string[]) =>
     prisma.commentreactions.count({ where: { commentId: { in: ids } } });
+
+  // Registering the Comment model starts Mongoose's background index build on
+  // `comments`; a transaction that overlaps it fails with LockTimeout.
+  beforeAll(async () => {
+    await mongoose.model('Comment').init();
+  });
 
   afterAll(async () => {
     await prisma.commentreactions.deleteMany({
