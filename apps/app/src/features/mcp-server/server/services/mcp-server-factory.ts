@@ -1,0 +1,46 @@
+import { McpServer, type McpServerFactory } from '@modelcontextprotocol/server';
+
+import type ActivityService from '~/server/service/activity';
+import type SearchService from '~/server/service/search';
+
+import { readCallerContext } from './caller-context';
+import { MCP_TOOL_DECLARATIONS } from './mcp-tools';
+import { registerMcpTools } from './register-mcp-tools';
+
+export type GrowiMcpServerDeps = {
+  readonly searchService: SearchService;
+  readonly activityService: Pick<ActivityService, 'createActivity'>;
+  readonly version: string;
+};
+
+const INSTRUCTIONS =
+  'Use search_pages to find GROWI wiki pages by keyword, then use get_page_content to read the body of a page from its pageId or pagePath.';
+
+export const createGrowiMcpServerFactory =
+  ({
+    searchService,
+    activityService,
+    version,
+  }: GrowiMcpServerDeps): McpServerFactory =>
+  (ctx) => {
+    const caller = readCallerContext(ctx.authInfo);
+    const server = new McpServer(
+      { name: 'GROWI', version },
+      { instructions: INSTRUCTIONS },
+    );
+
+    registerMcpTools(server, MCP_TOOL_DECLARATIONS, caller, {
+      searchService,
+      recordActivity: async ({ user, ip, endpoint }, action) => {
+        await activityService.createActivity({
+          ip,
+          endpoint,
+          action,
+          user: user._id,
+          snapshot: { username: user.username },
+        });
+      },
+    });
+
+    return server;
+  };
