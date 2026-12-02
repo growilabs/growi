@@ -1,5 +1,19 @@
 # @growi/core
 
+## 3.4.0
+
+### Minor Changes
+
+- [#12375](https://github.com/growilabs/growi/pull/12375) [`458db47`](https://github.com/growilabs/growi/commit/458db47a8473744df77aaf0a9c9edff6d1a2d6b5) Thanks [@yuki-takei](https://github.com/yuki-takei)! - Removed the `grant-change-prefix` vault instruction op and the `fromNamespace` payload field from the shared vault instruction types. A bulk grant change is expressed as per-page remove and upsert instructions.
+
+  Added `abandonedAt: Date | null` to `VaultInstructionDoc`. vault-manager sets it when it gives up on an instruction; apps/app only ever writes `null`.
+
+## 3.3.0
+
+### Minor Changes
+
+- [#12352](https://github.com/growilabs/growi/pull/12352) [`040283f`](https://github.com/growilabs/growi/commit/040283f82a22cf8622f635434d818654b529fe5d) Thanks [@yuki-takei](https://github.com/yuki-takei)! - `ComposeViewRequest.userId` is now `string`. The compose-view RPC to vault-manager no longer accepts a `null` user id.
+
 ## 3.2.0
 
 ### Minor Changes

@@ -39,7 +39,15 @@ let server: VaultManagerServer | undefined;
 async function bootServer(): Promise<VaultManagerServer> {
   // Dynamic import so the env set below is applied before server.ts is evaluated.
   const { startServer } = await import('../../server-runtime.js');
-  return startServer();
+  // Retries do not wait, so a failing instruction settles in milliseconds, not a minute.
+  return startServer({
+    watcher: {
+      sleep: () =>
+        new Promise((resolve) => {
+          setImmediate(resolve);
+        }),
+    },
+  });
 }
 
 /**

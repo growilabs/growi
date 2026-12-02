@@ -643,12 +643,11 @@ describe('PageService', () => {
       const target = await Page.findOne({ path: '/v4RenameTarget' });
       assert(target != null);
 
-      await (crowi.pageService as any).renameDescendantsWithStream(
+      await (crowi.pageService as any).renameDescendantsWithStreamV4(
         target,
         '/v4Renamed',
         testUser1,
         {},
-        true,
       );
 
       const calls = updateManyCalls();
@@ -691,7 +690,6 @@ describe('PageService', () => {
         '/v5Renamed',
         testUser1,
         {},
-        false,
         new Set(),
       );
 
@@ -725,7 +723,7 @@ describe('PageService', () => {
         .spyOn(crowi.pageService.pageEvent, 'emit')
         .mockImplementation(() => true);
       renameDescendantsWithStreamSpy = vi
-        .spyOn(crowi.pageService as any, 'renameDescendantsWithStream')
+        .spyOn(crowi.pageService as any, 'renameDescendantsWithStreamV4')
         .mockImplementation(() => Promise.resolve());
     });
 
@@ -851,7 +849,7 @@ describe('PageService', () => {
         newPagePathPrefix: '/renamed1',
       };
 
-      await (crowi.pageService as any).renameDescendants(
+      await (crowi.pageService as any).renameDescendantsV4(
         [childForRename1],
         testUser2,
         {},
@@ -880,7 +878,7 @@ describe('PageService', () => {
         newPagePathPrefix: '/renamed2',
       };
 
-      await (crowi.pageService as any).renameDescendants(
+      await (crowi.pageService as any).renameDescendantsV4(
         [childForRename2],
         testUser2,
         { updateMetadata: true },
@@ -909,7 +907,7 @@ describe('PageService', () => {
         newPagePathPrefix: '/renamed3',
       };
 
-      await (crowi.pageService as any).renameDescendants(
+      await (crowi.pageService as any).renameDescendantsV4(
         [childForRename3],
         testUser2,
         { createRedirectPage: true },

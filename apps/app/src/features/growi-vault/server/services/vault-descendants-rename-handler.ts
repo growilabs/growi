@@ -5,6 +5,7 @@ import { convertToNewAffiliationPath } from '@growi/core/dist/utils/page-path-ut
 import type { PageUpdateManyEventExtras } from '~/server/events/page';
 import loggerFactory from '~/utils/logger';
 
+import { resolveRevisionId } from './resolve-revision-id';
 import type { DispatchedPage, VaultDispatcher } from './vault-dispatcher';
 import type { VaultNamespaceMapper } from './vault-namespace-mapper';
 
@@ -14,21 +15,13 @@ const logger = loggerFactory(
 
 export type RenamedDescendant = DispatchedPage & {
   readonly revision?: unknown;
+  readonly isEmpty?: boolean;
 };
 
 export type VaultDescendantsRenameHandler = (
   pages: ReadonlyArray<RenamedDescendant>,
   extras?: PageUpdateManyEventExtras,
 ) => Promise<void>;
-
-const resolveRevisionId = (revision: unknown): string | undefined => {
-  if (revision == null) {
-    return undefined;
-  }
-  return typeof revision === 'object' && '_id' in revision
-    ? (revision as { _id: { toString(): string } })._id.toString()
-    : (revision as { toString(): string }).toString();
-};
 
 /**
  * Builds the subscriber for the page 'updateMany' event, which PageService
@@ -62,8 +55,11 @@ export const createVaultDescendantsRenameHandler = (
     const { oldPagePathPrefix, newPagePathPrefix } = extras;
 
     if (extras.scope === 'listed-pages') {
+      // An empty page has no file in the Vault, and its old path may now be
+      // another page's (the renamed page itself, when renamed onto it).
+      const pagesWithFiles = pages.filter((page) => page.isEmpty !== true);
       await Promise.all(
-        pages.map((page) =>
+        pagesWithFiles.map((page) =>
           warnOnFailure(
             dispatcher.onPageRenamed({
               page,

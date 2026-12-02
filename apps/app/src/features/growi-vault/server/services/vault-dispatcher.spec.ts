@@ -733,56 +733,41 @@ describe('VaultDispatcher', () => {
       expect(createSpy).toHaveBeenCalledOnce();
       expect(createSpy.mock.calls[0][0].op).toBe('rename-prefix');
     });
-  });
 
-  // -------------------------------------------------------------------------
-  // onBulkOperation — grant-change-prefix
-  // -------------------------------------------------------------------------
-
-  describe('onBulkOperation — grant-change-prefix', () => {
-    it('emits one grant-change-prefix instruction per (fromNamespace, toNamespace) pair', async () => {
-      const { createVaultDispatcher } = await import('./vault-dispatcher');
-      const mapper = buildMapper({ current: [] });
-      const dispatcher = createVaultDispatcher(mapper);
-
-      await dispatcher.onBulkOperation({
-        type: 'grant-change-prefix',
-        namespaces: [],
-        namespacePairs: [
-          { fromNamespace: 'public', toNamespace: 'group-eng' },
-          { fromNamespace: 'group-old', toNamespace: 'group-new' },
-        ],
-      });
-
-      expect(createSpy).toHaveBeenCalledTimes(2);
-
-      const payloads = createSpy.mock.calls.map((c) => c[0].payload);
-      expect(payloads).toContainEqual(
-        expect.objectContaining({
-          fromNamespace: 'public',
-          namespace: 'group-eng',
-        }),
+    it('writes an upsert still waiting in the coalesce window to the new path', async () => {
+      const { createVaultDispatcher, COALESCE_WINDOW_MS } = await import(
+        './vault-dispatcher'
       );
-      expect(payloads).toContainEqual(
-        expect.objectContaining({
-          fromNamespace: 'group-old',
-          namespace: 'group-new',
-        }),
+      const dispatcher = createVaultDispatcher(
+        buildMapper({ current: ['public'] }),
       );
-    });
 
-    it('emits no instructions when namespacePairs is empty', async () => {
-      const { createVaultDispatcher } = await import('./vault-dispatcher');
-      const mapper = buildMapper({ current: [] });
-      const dispatcher = createVaultDispatcher(mapper);
-
-      await dispatcher.onBulkOperation({
-        type: 'grant-change-prefix',
-        namespaces: [],
-        namespacePairs: [],
+      await dispatcher.onPageChanged({
+        type: 'update',
+        page: buildPage({ path: '/old/parent/child' }),
+        revisionId: 'rev-1',
       });
+      await dispatcher.onPageChanged({
+        type: 'update',
+        page: buildPage({
+          _id: { toString: () => 'page-id-002' },
+          path: '/old/parentheses',
+        }),
+        revisionId: 'rev-2',
+      });
+      await dispatcher.onBulkOperation({
+        type: 'rename-prefix',
+        namespaces: ['public'],
+        oldPrefix: '/old/parent',
+        newPrefix: '/new/parent',
+      });
+      await vi.advanceTimersByTimeAsync(COALESCE_WINDOW_MS + 1);
 
-      expect(createSpy).not.toHaveBeenCalled();
+      const upsertPaths = createSpy.mock.calls
+        .filter((c) => c[0].op === 'upsert')
+        .map((c) => c[0].payload.pagePath)
+        .sort();
+      expect(upsertPaths).toEqual(['/new/parent/child', '/old/parentheses']);
     });
   });
 
