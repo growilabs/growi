@@ -556,10 +556,7 @@ export const setup = (crowi, app) => {
     });
   };
 
-  /**
-   * @returns an error to pass to next() when OidcStrategy cannot be set up
-   */
-  const ensureOidcStrategySetup = async () => {
+  const getOidcSetupError = async () => {
     if (await passportService.ensureOidcStrategySetup()) {
       return null;
     }
@@ -571,7 +568,7 @@ export const setup = (crowi, app) => {
   };
 
   const loginWithOidc = async (req, res, next) => {
-    const setupError = await ensureOidcStrategySetup();
+    const setupError = await getOidcSetupError();
     if (setupError != null) {
       return next(setupError);
     }
@@ -580,7 +577,7 @@ export const setup = (crowi, app) => {
   };
 
   const loginPassportOidcCallback = async (req, res, next) => {
-    const setupError = await ensureOidcStrategySetup();
+    const setupError = await getOidcSetupError();
     if (setupError != null) {
       return next(setupError);
     }

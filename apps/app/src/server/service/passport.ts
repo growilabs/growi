@@ -688,9 +688,9 @@ class PassportService implements S2sMessageHandlable {
   }
 
   /**
-   * Set up OidcStrategy from a login request when it is enabled but not set up
-   * yet (e.g. issuer discovery failed at boot). Concurrent callers share one
-   * setup, and a failure starts a cooldown before the next try.
+   * Retry an OIDC setup that failed (e.g. issuer discovery at boot) from the
+   * login path. Concurrent callers share one setup, and a failure starts a
+   * cooldown before the next try.
    *
    * Never rejects, so plain Express handlers can await it.
    *
@@ -705,10 +705,9 @@ class PassportService implements S2sMessageHandlable {
     }
 
     if (this.oidcLazySetup == null) {
-      const failedAt = this.oidcLazySetupFailedAt;
       if (
-        failedAt != null &&
-        Date.now() - failedAt < OIDC_LAZY_SETUP_COOLDOWN_MS
+        this.oidcLazySetupFailedAt != null &&
+        Date.now() - this.oidcLazySetupFailedAt < OIDC_LAZY_SETUP_COOLDOWN_MS
       ) {
         return false;
       }
@@ -719,25 +718,24 @@ class PassportService implements S2sMessageHandlable {
     return this.oidcLazySetup;
   }
 
-  // Calls setupOidcStrategy directly rather than setupStrategyById: the latter
-  // stamps lastLoadedAt, which would make this instance drop a newer S2s
-  // config-change message (see shouldHandleS2sMessage).
+  // Calls setupOidcStrategy directly rather than setupStrategyById: this path
+  // does not reload configs, so it must not stamp lastLoadedAt, which
+  // shouldHandleS2sMessage compares against config-change messages.
   private async runLazyOidcSetup(): Promise<boolean> {
     try {
       // A single discovery attempt: the waiting logins share this wait.
-      await this.setupOidcStrategy({ discoveryRetries: 0 });
+      await this.setupOidcStrategy(0);
     } catch (err) {
       logger.error('OidcStrategy: lazy setup failed', err);
       this.resetOidcStrategy();
     }
 
-    this.oidcLazySetupFailedAt = this.isOidcStrategySetup ? null : Date.now();
-    return this.isOidcStrategySetup;
+    const isSetup = this.isOidcStrategySetup;
+    this.oidcLazySetupFailedAt = isSetup ? null : Date.now();
+    return isSetup;
   }
 
-  async setupOidcStrategy(
-    opts: { discoveryRetries?: number } = {},
-  ): Promise<void> {
+  async setupOidcStrategy(discoveryRetries?: number): Promise<void> {
     this.resetOidcStrategy();
 
     const isOidcEnabled = configManager.getConfig(
@@ -785,10 +783,9 @@ class PassportService implements S2sMessageHandlable {
             'security:passport-oidc:callbackUrl',
           ); // DEPRECATED: backward compatible with v3.2.3 and below
 
-    // Prevent request timeout error on app init
     const oidcIssuer = await this.getOIDCIssuerInstance(
       issuerHost,
-      opts.discoveryRetries,
+      discoveryRetries,
     );
     if (clientId != null && oidcIssuer != null) {
       const oidcIssuerMetadata = oidcIssuer.metadata;
@@ -926,8 +923,7 @@ class PassportService implements S2sMessageHandlable {
   }
 
   /**
-   * Get oidcIssuer object
-   * Utilize p-retry package to retry oidcIssuer initialization 3 times
+   * Discover the issuer, retrying with p-retry
    *
    * @param issuerHost string
    * @param discoveryRetries overrides the configured retry count
@@ -937,6 +933,11 @@ class PassportService implements S2sMessageHandlable {
     issuerHost: string | undefined,
     discoveryRetries?: number,
   ): Promise<void | Issuer> {
+    if (issuerHost == null) {
+      logger.error('OidcStrategy: setup failed: issuerHost is not configured');
+      return;
+    }
+
     // Lazy-load the strategy SDK only when OIDC is enabled (this method is
     // only reached from setupOidcStrategy, after its enabled check).
     const { custom, Issuer: OIDCIssuer } = await import('openid-client');
@@ -950,10 +951,6 @@ class PassportService implements S2sMessageHandlable {
     const OIDC_ISSUER_TIMEOUT_OPTION = configManager.getConfig(
       'security:passport-oidc:oidcIssuerTimeoutOption',
     );
-    if (issuerHost == null) {
-      logger.error('OidcStrategy: setup failed: issuerHost is not configured');
-      return;
-    }
 
     const metadataURL = this.getOIDCMetadataURL(issuerHost);
     const oidcIssuer = await pRetry(

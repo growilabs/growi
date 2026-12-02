@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import passport from 'passport';
+import type { Mock, MockInstance } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import { ExternalAccountLoginError } from '~/models/vo/external-account-login-error';
@@ -9,19 +10,15 @@ import type PassportService from '~/server/service/passport';
 import { setup } from './login-passport';
 
 describe('OIDC login routes', () => {
-  let ensureOidcStrategySetup: ReturnType<typeof vi.fn<() => Promise<boolean>>>;
+  let passportService: ReturnType<typeof mock<PassportService>>;
   let routes: ReturnType<typeof setup>;
-  let authenticateSpy: ReturnType<typeof vi.spyOn>;
-  let authenticateHandler: ReturnType<typeof vi.fn>;
-  let next: ReturnType<typeof vi.fn<NextFunction>>;
+  let authenticateSpy: MockInstance<typeof passport.authenticate>;
+  let authenticateHandler: Mock;
+  let next: Mock<NextFunction>;
 
   beforeEach(() => {
-    ensureOidcStrategySetup = vi.fn<() => Promise<boolean>>();
-    const crowi = mock<Crowi>({
-      passportService: mock<PassportService>({ ensureOidcStrategySetup }),
-      configManager: mock<Crowi['configManager']>(),
-    });
-    routes = setup(crowi, mock());
+    passportService = mock<PassportService>();
+    routes = setup(mock<Crowi>({ passportService }), mock());
 
     authenticateHandler = vi.fn();
     authenticateSpy = vi
@@ -34,23 +31,20 @@ describe('OIDC login routes', () => {
     vi.restoreAllMocks();
   });
 
-  describe.each`
-    route
-    ${'loginWithOidc'}
-    ${'loginPassportOidcCallback'}
-  `('$route', ({ route }) => {
-    it('rejects with ExternalAccountLoginError without authenticating when OIDC cannot be set up', async () => {
-      ensureOidcStrategySetup.mockResolvedValue(false);
+  it.each([
+    'loginWithOidc',
+    'loginPassportOidcCallback',
+  ] as const)('%s rejects with ExternalAccountLoginError without authenticating when OIDC cannot be set up', async (route) => {
+    passportService.ensureOidcStrategySetup.mockResolvedValue(false);
 
-      await routes[route](mock<Request>(), mock<Response>(), next);
+    await routes[route](mock<Request>(), mock<Response>(), next);
 
-      expect(next).toHaveBeenCalledWith(expect.any(ExternalAccountLoginError));
-      expect(authenticateSpy).not.toHaveBeenCalled();
-    });
+    expect(next).toHaveBeenCalledWith(expect.any(ExternalAccountLoginError));
+    expect(authenticateSpy).not.toHaveBeenCalled();
   });
 
   it('loginWithOidc authenticates with the oidc strategy once OIDC is set up', async () => {
-    ensureOidcStrategySetup.mockResolvedValue(true);
+    passportService.ensureOidcStrategySetup.mockResolvedValue(true);
 
     await routes.loginWithOidc(mock<Request>(), mock<Response>(), next);
 
