@@ -1,20 +1,13 @@
 import type { EditorView } from '@codemirror/view';
 
 import { MarkdownTable } from '../../../models/index.js';
+import { isInTable, isTableLine } from './table-line.js';
 
-// https://regex101.com/r/7BN2fR/10
-export const linePartOfTableRE = /^([^\r\n|]*)\|(([^\r\n|]*\|)+)$/;
 // https://regex101.com/r/1UuWBJ/3
 export const emptyLineOfTableRE = /^([^\r\n|]*)\|((\s*\|)+)$/;
 
 const getCurPos = (editor: EditorView): number => {
   return editor.state.selection.main.head;
-};
-
-export const isInTable = (editor: EditorView): boolean => {
-  const curPos = getCurPos(editor);
-  const lineText = editor.state.doc.lineAt(curPos).text;
-  return linePartOfTableRE.test(lineText);
 };
 
 const getBot = (editor: EditorView): number => {
@@ -26,8 +19,7 @@ const getBot = (editor: EditorView): number => {
   const firstLine = 1;
   let line = doc.lineAt(getCurPos(editor)).number - 1;
   for (; line >= firstLine; line--) {
-    const strLine = doc.line(line).text;
-    if (!linePartOfTableRE.test(strLine)) {
+    if (!isTableLine(doc.line(line))) {
       break;
     }
   }
@@ -46,8 +38,7 @@ const getEot = (editor: EditorView): number => {
   let line = doc.lineAt(getCurPos(editor)).number + 1;
 
   for (; line <= lastLine; line++) {
-    const strLine = doc.line(line).text;
-    if (!linePartOfTableRE.test(strLine)) {
+    if (!isTableLine(doc.line(line))) {
       break;
     }
   }

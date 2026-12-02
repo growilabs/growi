@@ -6,26 +6,10 @@ import {
   type SelectionRange,
 } from '@codemirror/state';
 
-import { linePartOfTableRE } from './insert-new-row-to-table-markdown.js';
+import { getLinesInRange, isTableLine } from './table-line.js';
 
 // e.g. `| --- | :-: |`
 const alignmentRowRE = /^[\s|:-]*-[\s|:-]*$/;
-
-const isTableLine = (line: Line): boolean => linePartOfTableRE.test(line.text);
-
-const getLinesInRange = (state: EditorState, range: SelectionRange): Line[] => {
-  const first = state.doc.lineAt(range.from).number;
-  const endLine = state.doc.lineAt(range.to);
-  // A selection that ends at the very start of a line (e.g. a triple-click)
-  // does not select anything on that line
-  const last =
-    !range.empty && range.to === endLine.from
-      ? endLine.number - 1
-      : endLine.number;
-  return Array.from({ length: last - first + 1 }, (_, i) =>
-    state.doc.line(first + i),
-  );
-};
 
 // Only the line right below a table's first row can be the alignment row;
 // a body row made of dashes is ordinary cell text
@@ -69,11 +53,6 @@ const cursorInFirstCell = (state: EditorState, edit: CellEdit): number =>
   edit.insert.startsWith('|') && state.doc.lineAt(edit.from).from === edit.from
     ? edit.from + 1
     : edit.from;
-
-export const isRangeInTable = (
-  state: EditorState,
-  range: SelectionRange,
-): boolean => getLinesInRange(state, range).every(isTableLine);
 
 export const clearCellsInRange = (
   state: EditorState,
