@@ -146,7 +146,7 @@ GROWI Vault の運用者（admin）および一般ユーザーは、MongoDB の 
 2. The GROWI Vault Reconcile Service shall `growi-vault-manager` の at-least-once 配送保証を破壊しない
 3. The GROWI Vault Reconcile Service shall `growi-vault-resilience` の state machine（7-state）および自動 drift detection ロジックを変更しない
 4. The GROWI Vault Reconcile Service shall `growi-vault-gateway` の PAT 認証 / ACL 評価 / namespace 計算ロジック本体を変更せず、既存実装を依存として使用するのみとする
-5. The GROWI Vault Reconcile Service shall 既存 `vault_instructions` op（upsert / bulk-upsert / remove / rename-prefix / grant-change-prefix / reset-all）の挙動を変更しない
+5. The GROWI Vault Reconcile Service shall 既存 `vault_instructions` op（upsert / bulk-upsert / remove / rename-prefix / reset-all）の挙動を変更しない
 6. The GROWI Vault Reconcile Service shall single-replica 運用を前提とする（マルチレプリカ対応は `growi-vault-ha` の責務）
 7. The GROWI Vault Reconcile Service shall cleanup 済み sub-spec（`growi-vault-gateway` / `growi-vault-manager`）の reference 性を維持し、これらの spec ファイルを本 spec の実装過程で再編集しない（新規 spec として置き換え設計を提示する形を採る）
 8. The GROWI Vault Reconcile Service shall vault は read-only 公開面であるという既存の前提を維持し、git 側 → MongoDB 側への push（双方向同期）を導入しない
