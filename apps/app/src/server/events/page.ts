@@ -31,8 +31,6 @@ export type PageUpdateManyEventExtras =
       /**
        * The same object for every batch of one rename operation, a new one
        * per operation, so subscribers can tell which batches belong together.
-       * PageService emits 'renameDescendantsSettled' with it once the last
-       * batch has been handled, whether the rename succeeded or failed.
        */
       readonly operation: object;
     }

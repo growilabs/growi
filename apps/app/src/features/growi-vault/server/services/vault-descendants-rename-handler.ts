@@ -28,14 +28,18 @@ export type VaultDescendantsRenameHandler = (
  * emits for each batch of renamed descendants.
  *
  * A 'subtree' rename moves the old directory in every namespace that holds a
- * descendant; the dispatcher moves each namespace once per operation, in the
- * first batch that contains it. A 'listed-pages' rename only relocates the
- * pages in the event, one by one.
+ * descendant, so each namespace gets its rename-prefix exactly once per
+ * operation: in the first batch that contains it. A 'listed-pages' rename only
+ * relocates the pages in the event, one by one.
  */
 export const createVaultDescendantsRenameHandler = (
   dispatcher: Pick<VaultDispatcher, 'onPageRenamed' | 'onBulkOperation'>,
   namespaceMapper: Pick<VaultNamespaceMapper, 'computePageNamespaces'>,
 ): VaultDescendantsRenameHandler => {
+  // Entries live only while PageService still references the operation, so
+  // the map holds at most the renames currently in progress.
+  const namespacesMovedByOperation = new WeakMap<object, Set<Namespace>>();
+
   const warnOnFailure = (dispatch: Promise<void>): Promise<void> =>
     dispatch.catch((err) => {
       logger.warn({ err }, 'vault-dispatcher: error handling updateMany entry');
@@ -73,22 +77,27 @@ export const createVaultDescendantsRenameHandler = (
       return;
     }
 
-    const namespaces = new Set<Namespace>(
-      pages.flatMap(
-        (page) => namespaceMapper.computePageNamespaces(page).current,
-      ),
-    );
-    if (namespaces.size === 0) return;
+    const alreadyMoved =
+      namespacesMovedByOperation.get(extras.operation) ?? new Set<Namespace>();
+    namespacesMovedByOperation.set(extras.operation, alreadyMoved);
 
-    // Called before any await: PageService emits 'renameDescendantsSettled'
-    // right after the last batch, and the dispatcher must have seen it by then.
+    const namespacesToMove = new Set<Namespace>();
+    for (const page of pages) {
+      for (const ns of namespaceMapper.computePageNamespaces(page).current) {
+        if (!alreadyMoved.has(ns)) namespacesToMove.add(ns);
+      }
+    }
+    if (namespacesToMove.size === 0) return;
+    // Recorded before the dispatch is awaited, so a batch arriving meanwhile
+    // does not move the same namespace again.
+    for (const ns of namespacesToMove) alreadyMoved.add(ns);
+
     await warnOnFailure(
       dispatcher.onBulkOperation({
         type: 'rename-prefix',
-        namespaces: Array.from(namespaces),
+        namespaces: Array.from(namespacesToMove),
         oldPrefix: oldPagePathPrefix,
         newPrefix: newPagePathPrefix,
-        operation: extras.operation,
       }),
     );
   };
@@ -101,10 +110,7 @@ export const createVaultDescendantsRenameHandler = (
  */
 export const subscribeToDescendantsRename = (
   pageEvent: EventEmitter,
-  dispatcher: Pick<
-    VaultDispatcher,
-    'onPageRenamed' | 'onBulkOperation' | 'onRenameSettled'
-  >,
+  dispatcher: Pick<VaultDispatcher, 'onPageRenamed' | 'onBulkOperation'>,
   namespaceMapper: Pick<VaultNamespaceMapper, 'computePageNamespaces'>,
 ): (() => void) => {
   const handleDescendantsRenamed = createVaultDescendantsRenameHandler(
@@ -121,13 +127,8 @@ export const subscribeToDescendantsRename = (
       logger.warn({ err }, 'vault-dispatcher: error handling updateMany event');
     });
   };
-  const onRenameSettled = (operation: object): void => {
-    dispatcher.onRenameSettled(operation);
-  };
   pageEvent.on('updateMany', onUpdateMany);
-  pageEvent.on('renameDescendantsSettled', onRenameSettled);
   return () => {
     pageEvent.off('updateMany', onUpdateMany);
-    pageEvent.off('renameDescendantsSettled', onRenameSettled);
   };
 };
