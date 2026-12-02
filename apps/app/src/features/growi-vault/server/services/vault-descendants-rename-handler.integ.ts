@@ -5,6 +5,7 @@ import mongoose, { type HydratedDocument, type Model } from 'mongoose';
 import { getInstance } from '^/test/setup/crowi';
 
 import type Crowi from '~/server/crowi';
+import type { PageUpdateManyEventExtras } from '~/server/events/page';
 import type { PageModel } from '~/server/models/page';
 
 import { VaultInstruction } from '../models/vault-instruction';
@@ -45,6 +46,7 @@ describe('PageService descendant rename → vault_instructions', () => {
   const renameDescendants = (
     target: { _id: unknown; path: string },
     newPath: string,
+    scope: PageUpdateManyEventExtras['scope'] = 'subtree',
   ): Promise<void> =>
     // biome-ignore lint/suspicious/noExplicitAny: renameDescendantsWithStream is private
     (crowi.pageService as any).renameDescendantsWithStream(
@@ -52,8 +54,8 @@ describe('PageService descendant rename → vault_instructions', () => {
       newPath,
       user,
       {},
-      false,
       new Set(),
+      scope,
     );
 
   beforeAll(async () => {
@@ -90,7 +92,10 @@ describe('PageService descendant rename → vault_instructions', () => {
     unsubscribe();
     await Page.deleteMany({ path: /^\/vault-descendants-rename-seam\// });
     await VaultInstruction.deleteMany({
-      'payload.newPrefix': /^\/vault-descendants-rename-seam\//,
+      $or: [
+        { 'payload.newPrefix': /^\/vault-descendants-rename-seam\// },
+        { 'payload.pagePath': /^\/vault-descendants-rename-seam\// },
+      ],
     });
     await User.deleteOne({ _id: user._id });
   });
@@ -134,6 +139,56 @@ describe('PageService descendant rename → vault_instructions', () => {
     }
 
     assert((await Page.exists({ path: `${NEW_PATH}/only-me` })) != null);
+  });
+
+  it('moves only the descendants left behind, one by one, when a rename to under the page is resumed', async () => {
+    const from = '/vault-descendants-rename-seam/resume';
+    const to = `${from}/b`;
+    const target = await Page.create({
+      path: to,
+      parent: new mongoose.Types.ObjectId(),
+      grant: PageGrant.GRANT_PUBLIC,
+      creator: user,
+      lastUpdateUser: user,
+    });
+    const child = (path: string) =>
+      Page.create({
+        path,
+        parent: target._id,
+        grant: PageGrant.GRANT_PUBLIC,
+        creator: user,
+        lastUpdateUser: user,
+        revision: new mongoose.Types.ObjectId(),
+      });
+    const moved = await child(`${to}/moved`);
+    const pending = await child(`${from}/pending`);
+
+    await renameDescendants(
+      { _id: target._id, path: from },
+      to,
+      'listed-pages',
+    );
+
+    const instructionsFor = (pageId: unknown) =>
+      VaultInstruction.find({ 'payload.pageId': String(pageId) }).lean();
+    await vi.waitFor(
+      async () => {
+        expect(await instructionsFor(pending._id)).toHaveLength(2);
+      },
+      { timeout: 5000, interval: 50 },
+    );
+    expect(
+      (await instructionsFor(pending._id))
+        .map(({ op, payload }) => [op, payload.pagePath])
+        .sort(),
+    ).toEqual([
+      ['remove', `${from}/pending`],
+      ['upsert', `${to}/pending`],
+    ]);
+    expect(await instructionsFor(moved._id)).toEqual([]);
+    expect(await renamePrefixInstructions(to)).toEqual([]);
+    expect((await Page.findById(moved._id))?.path).toBe(`${to}/moved`);
+    expect((await Page.findById(pending._id))?.path).toBe(`${to}/pending`);
   });
 
   it('writes the rename-prefix again when the same subtree is renamed back', async () => {
