@@ -105,6 +105,7 @@ export interface SeededDataset {
   readonly avgBodyBytes: number;
   readonly profileCounts: Readonly<Record<string, number>>;
   readonly nearCapPages: number;
+  /** Every page over the cap, mix pages included: the pages the run must skip. */
   readonly overCapPages: number;
   readonly hubId: Types.ObjectId;
   readonly hubInbound: number;
@@ -153,6 +154,7 @@ export const seedDataset = async (
   const profileCounts: Record<string, number> = {};
   const profileByIndex: string[] = [];
   let totalBodyBytes = 0;
+  let overCapPages = 0;
 
   const bodyAt = (i: number): string => {
     const cap = caps.get(i);
@@ -179,6 +181,7 @@ export const seedDataset = async (
       const name = profileByIndex[i];
       profileCounts[name] = (profileCounts[name] ?? 0) + 1;
       totalBodyBytes += bodyBytes;
+      if (bodyBytes > params.capKiB * 1024) overCapPages += 1;
       revisionDocs.push({
         _id: revisionIdAt(i),
         pageId: ids[i],
@@ -234,7 +237,7 @@ export const seedDataset = async (
     avgBodyBytes: Math.round(totalBodyBytes / count),
     profileCounts,
     nearCapPages: capCounts.filter((p) => !p.overCap).length,
-    overCapPages: capCounts.filter((p) => p.overCap).length,
+    overCapPages,
     hubId: ids[0],
     hubInbound: sources.size,
     avgPathChars: Math.round(

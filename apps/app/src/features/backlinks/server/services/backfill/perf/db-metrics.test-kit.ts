@@ -177,12 +177,13 @@ export const startCommandRateSampler = (
       clearInterval(timer);
       await initial;
       await sample();
-      return totals
-        .slice(1)
-        .map(
-          (s, k) =>
-            (s.total - totals[k].total) / ((s.at - totals[k].at) / 1000),
-        );
+      // The window cut short by stop() divides by a short span and reads as a false peak.
+      return totals.slice(1).flatMap((s, k) => {
+        const spanMs = s.at - totals[k].at;
+        return spanMs < intervalMs / 2
+          ? []
+          : [(s.total - totals[k].total) / (spanMs / 1000)];
+      });
     },
   };
 };
