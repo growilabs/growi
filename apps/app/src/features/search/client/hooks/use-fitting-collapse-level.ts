@@ -65,7 +65,7 @@ const initialState = (resetKey: string): FittingState => ({
  *   fitting then restarts from level 0.
  * - Assumes the container's width does not depend on its content; otherwise
  *   widening could not be detected and the path would stay collapsed. The
- *   shared row recipe (`_truncated-path-row.scss`) provides this as long as the
+ *   shared row recipe (`TruncatedPathRow.module.scss`) provides this as long as the
  *   container is placed directly in a flex row or a block.
  */
 export const useFittingCollapseLevel = (

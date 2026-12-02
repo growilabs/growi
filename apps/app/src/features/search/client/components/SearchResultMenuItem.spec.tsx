@@ -124,7 +124,7 @@ describe('SearchResultMenuItem', () => {
       );
 
       // The path sizes itself as a flex item of the row; a wrapper in between
-      // would decide its width instead (see _truncated-path-row.scss).
+      // would decide its width instead (see TruncatedPathRow.module.scss).
       const path = screen.getByTitle(DEEP_PATH);
       expect(path.parentElement?.tagName).toBe('LI');
     });

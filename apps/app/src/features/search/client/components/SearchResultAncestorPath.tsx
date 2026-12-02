@@ -16,8 +16,6 @@ import {
   ROW_CLASS_NAME,
 } from './truncated-path-row-classes';
 
-import styles from './SearchResultAncestorPath.module.scss';
-
 const { isTrashPage, isTrashTopPage } = pagePathUtils;
 
 interface SearchResultAncestorPathProps {
@@ -29,11 +27,6 @@ interface SearchResultAncestorPathProps {
 // the "/" after it) for the root node, so it is reused as-is for the row head.
 const ROOT_LINKED_PAGE_PATH = new LinkedPagePath('/');
 
-// A surviving ancestor segment (`link`) is rendered as a next/link, either as
-// plain text or, when a corresponding highlight was resolved, with the
-// Elasticsearch <em> markup applied. `ellipsis` renders as plain, non-link text
-// (the ellipsis is never itself a navigation target). Neither
-// ever shrinks: an ancestor is shown in full or collapsed into the ellipsis.
 const AncestorNode = ({
   node,
 }: {
@@ -57,26 +50,14 @@ const AncestorNode = ({
   );
 };
 
-// Stable key per node: link nodes are keyed by their (unique) href, and at
-// most one ellipsis node ever appears in a plan at any collapse level, so a
-// constant key is safe.
+// Hrefs are unique, and a plan holds at most one ellipsis.
 const nodeKey = (node: AncestorPathNode): string =>
   node.type === 'ellipsis' ? 'ellipsis' : node.href;
 
 /**
- * Presentational component that renders the ancestor-path portion of a search
- * result row on a single line, with Notion-style middle truncation. When the
- * base form does not fit, ancestors are folded into the ellipsis one by one
- * (the parent last), following the same rule as the search modal. Since the
- * page name sits on its own row, nothing here is character-truncated. The
- * row sizes itself to the free space of its flex parent. Surviving
- * ancestor segments stay individually clickable and keep search-keyword
- * highlighting; the page name itself is rendered separately by the caller
- * on its own row.
- *
- * The full path (including the page name) is always exposed via the native
- * `title` attribute so it can be inspected on hover, regardless of whether the
- * row is currently truncated.
+ * Ancestor portion of a search result row on a single line, folded into an
+ * ellipsis the same way as the search modal. The page name is rendered
+ * separately by the caller. The full path is exposed via `title`.
  */
 export const SearchResultAncestorPath = memo(
   ({ path, highlightedPath }: SearchResultAncestorPathProps): JSX.Element => {
@@ -94,18 +75,14 @@ export const SearchResultAncestorPath = memo(
     const isInTrash = isTrashPage(path) && !isTrashTopPage(path);
 
     return (
-      <span
-        ref={containerRef}
-        className={`${styles['search-result-ancestor-path']} ${ROW_CLASS_NAME}`}
-        title={fullPath}
-      >
+      <span ref={containerRef} className={ROW_CLASS_NAME} title={fullPath}>
         <PagePathHierarchicalLink
           linkedPagePath={ROOT_LINKED_PAGE_PATH}
           isInTrash={isInTrash}
         />
         {nodes.map((node, index) => (
           <Fragment key={nodeKey(node)}>
-            {index > 0 && <PathSeparator className={styles.separator} />}
+            {index > 0 && <PathSeparator />}
             <AncestorNode node={node} />
           </Fragment>
         ))}

@@ -15,8 +15,6 @@ import {
   ROW_CLASS_NAME,
 } from './truncated-path-row-classes';
 
-import styles from './SearchResultPagePath.module.scss';
-
 interface SearchResultPagePathProps {
   readonly path: string;
   /** Spacing from the caller (e.g. margins); the row sizes itself */
@@ -40,8 +38,6 @@ const toKeyedParts = (parts: readonly PagePathPart[]): readonly KeyedPart[] => {
   }));
 };
 
-const PAGE_NAME_CLASS = `${styles['page-name']} ${PAGE_NAME_CLASS_NAME}`;
-
 interface PathPartViewProps {
   readonly part: PagePathPart;
   /** Attached to the page name so a character-truncated name counts as not fitting */
@@ -57,7 +53,7 @@ const PathPartView = ({
   }
   if (part.isPageName) {
     return (
-      <strong ref={pageNameRef} className={PAGE_NAME_CLASS}>
+      <strong ref={pageNameRef} className={PAGE_NAME_CLASS_NAME}>
         {part.text}
       </strong>
     );
@@ -95,18 +91,18 @@ export const SearchResultPagePath = memo(
     return (
       <span
         ref={containerRef}
-        className={`${styles['search-result-page-path']} ${ROW_CLASS_NAME} ${className ?? ''}`}
+        className={`${ROW_CLASS_NAME} ${className ?? ''}`}
         title={fullPath}
       >
         {isRoot ? (
           // The root page's name is "/" itself, shown bold like other page names
-          <strong className={PAGE_NAME_CLASS}>/</strong>
+          <strong className={PAGE_NAME_CLASS_NAME}>/</strong>
         ) : (
           // A separator precedes every part, producing the leading '/' plus the
           // '/' separators between parts.
           toKeyedParts(parts).map(({ part, key }) => (
             <Fragment key={key}>
-              <PathSeparator className={styles.separator} />
+              <PathSeparator />
               <PathPartView part={part} pageNameRef={shrinkableRef} />
             </Fragment>
           ))

@@ -7,7 +7,7 @@ import {
 } from '../hooks/layout-test-utils';
 import { SearchResultPagePath } from './SearchResultPagePath';
 
-import styles from './SearchResultPagePath.module.scss';
+import styles from './TruncatedPathRow.module.scss';
 
 describe('SearchResultPagePath', () => {
   describe('deep path (display units >= 4)', () => {
@@ -127,9 +127,7 @@ describe('SearchResultPagePath', () => {
       const { container } = render(<SearchResultPagePath path="/A/B" />);
 
       const root = container.firstElementChild as HTMLElement;
-      expect(root.classList.contains(styles['search-result-page-path'])).toBe(
-        true,
-      );
+      expect(root.classList.contains(styles.row)).toBe(true);
     });
   });
 

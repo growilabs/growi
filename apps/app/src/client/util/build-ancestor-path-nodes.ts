@@ -46,25 +46,14 @@ const toLinkNode = (
 };
 
 /**
- * Takes the path already split by `parsePagePath`, so the caller that also
- * needs its maximum collapse level parses it only once.
+ * Display plan for the ancestor-only portion of a path (the page name is
+ * rendered separately by callers): `formatTruncatedPagePath`'s truncation at
+ * `collapseLevel`, combined with each ancestor's link and trusted highlight
+ * markup.
  *
- * Bridge `formatTruncatedPagePath`'s truncation decision with the plain
- * ancestor segments (links) and the per-segment highlight markup, returning a
- * React-agnostic display plan for the ancestor-only portion of a page path
- * (the page name itself is dropped; callers render it separately).
- *
- * Surviving parts are mapped back to ancestor positions by counting from the head
- * for parts before the ellipsis and from the tail for parts after it, so this
- * works for any truncation shape with at most one ellipsis.
- *
- * `collapseLevel` is passed straight to `formatTruncatedPagePath` (default 0 =
- * base form), so both search screens fold the same path the same way.
- *
- * Highlight markup is resolved per segment by `alignHighlightedPathSegments`;
- * a segment whose markup cannot be trusted is rendered as plain text.
- *
- * Pure function: no React, no DOM, no network. Never throws on a valid string input.
+ * Surviving parts are mapped back to ancestor positions by counting from the
+ * head for parts before the ellipsis and from the tail for parts after it,
+ * which holds for at most one ellipsis.
  */
 export const buildAncestorPathNodes = (
   parsed: ParsedPagePath,
