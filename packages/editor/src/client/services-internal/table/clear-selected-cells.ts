@@ -1,5 +1,5 @@
 import {
-  type ChangeSet,
+  type ChangeSpec,
   EditorSelection,
   type EditorState,
   type Line,
@@ -10,11 +10,6 @@ import { linePartOfTableRE } from './insert-new-row-to-table-markdown.js';
 
 // e.g. `| --- | :-: |`
 const alignmentRowRE = /^[\s|:-]*-[\s|:-]*$/;
-
-type RangeEdit = {
-  readonly changes: ChangeSet;
-  readonly range: SelectionRange;
-};
 
 const isTableLine = (line: Line): boolean => linePartOfTableRE.test(line.text);
 
@@ -44,6 +39,12 @@ const isAlignmentRow = (state: EditorState, line: Line): boolean => {
   return isTableLine(header) && isHeaderFirstRow;
 };
 
+type CellEdit = {
+  readonly from: number;
+  readonly to: number;
+  readonly insert: string;
+};
+
 // Keeps only the cell separators, so the row keeps its columns.
 // An escaped pipe `\|` is cell text and is never split.
 const keepCellSeparators = (
@@ -51,7 +52,7 @@ const keepCellSeparators = (
   line: Line,
   from: number,
   to: number,
-): { from: number; to: number; insert: string } => {
+): CellEdit => {
   const start =
     from > line.from && state.sliceDoc(from - 1, from + 1) === '\\|'
       ? from - 1
@@ -62,6 +63,13 @@ const keepCellSeparators = (
   return { from: start, to: end, insert };
 };
 
+// Nothing precedes the first edit, so its offset holds after the change.
+// A cleared row keeps its leading pipe; the cursor goes after it, into the cell.
+const cursorInFirstCell = (state: EditorState, edit: CellEdit): number =>
+  edit.insert.startsWith('|') && state.doc.lineAt(edit.from).from === edit.from
+    ? edit.from + 1
+    : edit.from;
+
 export const isRangeInTable = (
   state: EditorState,
   range: SelectionRange,
@@ -70,21 +78,22 @@ export const isRangeInTable = (
 export const clearCellsInRange = (
   state: EditorState,
   range: SelectionRange,
-): RangeEdit => {
-  const changes = state.changes(
-    getLinesInRange(state, range)
-      .filter((line) => !isAlignmentRow(state, line))
-      .map((line) =>
-        keepCellSeparators(
-          state,
-          line,
-          Math.max(range.from, line.from),
-          Math.min(range.to, line.to),
-        ),
+): { readonly changes: ChangeSpec; readonly range: SelectionRange } => {
+  const edits = getLinesInRange(state, range)
+    .filter((line) => !isAlignmentRow(state, line))
+    .map((line) =>
+      keepCellSeparators(
+        state,
+        line,
+        Math.max(range.from, line.from),
+        Math.min(range.to, line.to),
       ),
-  );
+    );
+  const [first] = edits;
   return {
-    changes,
-    range: EditorSelection.cursor(changes.mapPos(range.from, -1)),
+    changes: edits,
+    range: EditorSelection.cursor(
+      first == null ? range.from : cursorInFirstCell(state, first),
+    ),
   };
 };

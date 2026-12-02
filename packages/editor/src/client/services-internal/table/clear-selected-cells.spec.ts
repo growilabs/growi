@@ -67,6 +67,14 @@ describe('clearCellsInRange', () => {
     expect(result.cursor).toBe(13);
   });
 
+  it('leaves the cursor in the first cleared cell when the selection starts in the alignment row', () => {
+    // from the middle of the alignment row to "e" in the last row
+    const result = clear(TABLE, 16, 32);
+
+    expect(result.lines).toEqual(['| a | bc |', '| --- | --- |', '||f |']);
+    expect(result.cursor).toBe(26);
+  });
+
   it('clears a body row made of dashes like any other text', () => {
     const doc = ['| a | b |', '| --- | --- |', '| - | -- |'].join('\n');
 
@@ -102,6 +110,7 @@ describe('clearCellsInRange', () => {
       '|||',
       'text',
     ]);
-    expect(result.cursor).toBe(25);
+    // inside the first cell, not before the row's leading pipe
+    expect(result.cursor).toBe(26);
   });
 });
