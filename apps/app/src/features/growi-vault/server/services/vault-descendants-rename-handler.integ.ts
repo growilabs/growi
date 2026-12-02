@@ -91,7 +91,7 @@ describe('PageService descendant rename → vault_instructions', () => {
 
   afterAll(async () => {
     unsubscribe();
-    await Page.deleteMany({ path: /^\/vault-descendants-rename-seam\// });
+    await Page.deleteMany({ path: /^\/vault-descendants-rename-seam(\/|$)/ });
     await VaultInstruction.deleteMany({
       $or: [
         { 'payload.newPrefix': /^\/vault-descendants-rename-seam\// },
@@ -207,6 +207,9 @@ describe('PageService descendant rename → vault_instructions', () => {
     ]);
     expect(await instructionsFor(moved._id)).toEqual([]);
     expect(await instructionsFor(emptyAtDestination._id)).toEqual([]);
+    expect(
+      await VaultInstruction.exists({ op: 'remove', 'payload.pagePath': to }),
+    ).toBeNull();
     expect(await renamePrefixInstructions(to)).toEqual([]);
   });
 
