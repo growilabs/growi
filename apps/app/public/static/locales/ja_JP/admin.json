@@ -547,6 +547,18 @@
     "azure_api_version_help": "任意。空欄の場合はデフォルトが使用されます。特定のデプロイメントが特定の API バージョンを要求する場合のみ設定してください。",
     "azure_model_deployment_label": "デプロイメント名"
   },
+  "mcp_settings": {
+    "heading": "MCP 連携",
+    "enabled_label": "MCP 連携を有効にする",
+    "memory_note": "MCP 連携を一度でも使うと、そのための部品がメモリに読み込まれます。無効にしても、GROWI を再起動するまで、そのメモリは解放されません。",
+    "endpoint_url_label": "MCP エンドポイントの URL",
+    "copy_button": "MCP エンドポイントの URL をコピー",
+    "update": "更新",
+    "save_success": "MCP 連携の設定を更新しました",
+    "copied": "MCP エンドポイントの URL をコピーしました",
+    "copy_failed": "MCP エンドポイントの URL をコピーできませんでした",
+    "site_url_warning": "「サイト URL」が設定されていないため、設定するまで MCP 連携は動きません。次のページから設定してください:"
+  },
   "change_proposal_settings": {
     "change_proposal_settings": "Change Proposal 設定",
     "description": "AI チャットからの依頼など、Change Proposal を通した wiki への書き込みの設定です。",

@@ -548,6 +548,18 @@
     "azure_api_version_help": "可选。留空则使用默认值。仅当特定部署需要特定 API 版本时才设置。",
     "azure_model_deployment_label": "部署名称"
   },
+  "mcp_settings": {
+    "heading": "MCP 集成",
+    "enabled_label": "启用 MCP 集成",
+    "memory_note": "只要使用过一次 MCP 集成，相关组件就会被加载到内存中。即使禁用，在重启 GROWI 之前这些内存也不会被释放。",
+    "endpoint_url_label": "MCP 端点 URL",
+    "copy_button": "复制 MCP 端点 URL",
+    "update": "更新",
+    "save_success": "MCP 集成设置已更新",
+    "copied": "已复制 MCP 端点 URL",
+    "copy_failed": "复制 MCP 端点 URL 失败",
+    "site_url_warning": "未设置“主页 URL”，在设置之前 MCP 集成无法工作。请通过以下页面设置："
+  },
   "change_proposal_settings": {
     "change_proposal_settings": "Change Proposal 设置",
     "description": "通过 Change Proposal 写入 wiki 的设置，例如来自 AI 聊天的请求。",

@@ -548,6 +548,18 @@
     "azure_api_version_help": "Optional. Leave empty to use the default. Set only when a specific deployment requires a particular API version.",
     "azure_model_deployment_label": "Deployment name"
   },
+  "mcp_settings": {
+    "heading": "MCP Integration",
+    "enabled_label": "Enable MCP integration",
+    "memory_note": "Using MCP integration even once loads its components into memory. Disabling it does not release that memory until GROWI is restarted.",
+    "endpoint_url_label": "MCP endpoint URL",
+    "copy_button": "Copy the MCP endpoint URL",
+    "update": "Update",
+    "save_success": "MCP integration setting has been updated",
+    "copied": "Copied the MCP endpoint URL",
+    "copy_failed": "Failed to copy the MCP endpoint URL",
+    "site_url_warning": "'Site URL' is NOT set, so MCP integration does not work until it is set. Set it from the"
+  },
   "change_proposal_settings": {
     "change_proposal_settings": "Change Proposal Settings",
     "description": "Settings for writing to the wiki through Change Proposals, such as changes requested from the AI chat.",

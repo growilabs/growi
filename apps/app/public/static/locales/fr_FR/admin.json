@@ -546,6 +546,18 @@
     "azure_api_version_help": "Facultatif. Laissez vide pour utiliser la valeur par défaut. À définir uniquement si un déploiement spécifique nécessite une version d'API particulière.",
     "azure_model_deployment_label": "Nom du déploiement"
   },
+  "mcp_settings": {
+    "heading": "Intégration MCP",
+    "enabled_label": "Activer l'intégration MCP",
+    "memory_note": "Dès que l'intégration MCP est utilisée une fois, ses composants sont chargés en mémoire. Même désactivée, cette mémoire n'est libérée qu'au redémarrage de GROWI.",
+    "endpoint_url_label": "URL du point de terminaison MCP",
+    "copy_button": "Copier l'URL du point de terminaison MCP",
+    "update": "Mettre à jour",
+    "save_success": "Le paramètre d'intégration MCP a été mis à jour",
+    "copied": "URL du point de terminaison MCP copiée",
+    "copy_failed": "Échec de la copie de l'URL du point de terminaison MCP",
+    "site_url_warning": "'URL du site' n'est pas renseigné : l'intégration MCP ne fonctionne pas tant qu'il ne l'est pas. Remplir depuis"
+  },
   "change_proposal_settings": {
     "change_proposal_settings": "Paramètres des Change Proposals",
     "description": "Paramètres de l'écriture dans le wiki via les Change Proposals, comme les modifications demandées depuis le chat IA.",
