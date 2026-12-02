@@ -204,7 +204,8 @@ apps/app/src/features/backlinks/
 │   │   ├── page-link-indexes.ts  # index declaration + ensurePageLinkIndexes (integ harness; production uses the migration)
 │   │   ├── throw-on-write-errors.ts    # $runCommandRaw replies carry writeErrors/writeConcernError inside ok:1 — throw on both
 │   │   ├── page-link-backfill-job.ts   # (B3) model for the backfill progress marker + atomic claim (multi-instance)
-│   │   └── parse-backfill-job-row.ts   # (B3) parses a raw job document returned by a write into the admin-state row
+│   │   ├── parse-backfill-job-row.ts   # (B3) parses a raw job document returned by a write into the admin-state row
+│   │   └── stored-backfill-scope.ts    # (B3) BackfillScope <-> the flat stored `requestedScope`, exhaustive over the kinds
 │   ├── services/
 │   │   ├── extract-internal-link-paths.ts  # pure: (markdown, pagePath, siteUrl?) => Promise<string[]> (resolved, deduped)
 │   │   ├── target-page-resolution.ts   # toPaths -> Map<toPath, toPage id> (permalink by id | path lookup + redirect) — live path only
