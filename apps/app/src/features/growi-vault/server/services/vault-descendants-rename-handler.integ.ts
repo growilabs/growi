@@ -31,6 +31,7 @@ describe('PageService descendant rename → vault_instructions', () => {
   let User: Model<IUser>;
   let user: HydratedDocument<IUser>;
   let unsubscribe: () => void;
+  let dispatcher: VaultDispatcher;
 
   const renamePrefixInstructions = (newPrefix: string) =>
     VaultInstruction.find({
@@ -70,12 +71,13 @@ describe('PageService descendant rename → vault_instructions', () => {
       email: `${USERNAME}@example.com`,
     });
 
-    const dispatcher = createVaultDispatcher(vaultNamespaceMapper);
+    dispatcher = createVaultDispatcher(vaultNamespaceMapper);
     const trackedDispatcher: Pick<
       VaultDispatcher,
-      'onPageRenamed' | 'onBulkOperation'
+      'onPageRenamed' | 'onBulkOperation' | 'onRenameSettled'
     > = {
       onPageRenamed: (event) => dispatcher.onPageRenamed(event),
+      onRenameSettled: (operation) => dispatcher.onRenameSettled(operation),
       onBulkOperation: (event) => {
         const write = dispatcher.onBulkOperation(event);
         startedWrites.push(write);
@@ -272,5 +274,67 @@ describe('PageService descendant rename → vault_instructions', () => {
       oldPrefix: back,
       newPrefix: there,
     });
+  });
+  it('writes an edit of a descendant the rename has not reached yet to the new path, and an edit after the rename to the path as edited', async () => {
+    const from = '/vault-descendants-rename-seam/editing';
+    const to = '/vault-descendants-rename-seam/edited';
+    const target = await Page.create({
+      path: from,
+      parent: new mongoose.Types.ObjectId(),
+      grant: PageGrant.GRANT_PUBLIC,
+      creator: user,
+      lastUpdateUser: user,
+    });
+    const child = (name: string) => ({
+      path: `${from}/${name}`,
+      parent: target._id,
+      grant: PageGrant.GRANT_PUBLIC,
+      creator: user,
+      lastUpdateUser: user,
+    });
+    await Page.insertMany(
+      Array.from({ length: PUBLIC_CHILDREN_FILLING_ONE_BATCH }, (_, i) =>
+        child(`filler${i}`),
+      ),
+    );
+    const notReachedYet = await Page.create(child('not-reached-yet'));
+
+    const editNotReachedYetOnce = () => {
+      crowi.events.page.off('updateMany', editNotReachedYetOnce);
+      startedWrites.push(
+        dispatcher.onPageChanged({
+          type: 'update',
+          page: notReachedYet,
+          revisionId: new mongoose.Types.ObjectId().toString(),
+        }),
+      );
+    };
+    crowi.events.page.on('updateMany', editNotReachedYetOnce);
+    await renameDescendants(target, to);
+
+    const createdAfterwards = await Page.create(child('created-afterwards'));
+    await dispatcher.onPageChanged({
+      type: 'create',
+      page: createdAfterwards,
+      revisionId: new mongoose.Types.ObjectId().toString(),
+    });
+    await allWritesFinished();
+
+    const upsertPathOf = (pageId: unknown) =>
+      vi.waitFor(
+        async () => {
+          const upsert = await VaultInstruction.findOne({
+            op: 'upsert',
+            'payload.pageId': String(pageId),
+          }).lean();
+          assert(upsert != null);
+          return upsert.payload.pagePath;
+        },
+        { timeout: 5000, interval: 50 },
+      );
+    expect(await upsertPathOf(notReachedYet._id)).toBe(`${to}/not-reached-yet`);
+    expect(await upsertPathOf(createdAfterwards._id)).toBe(
+      `${from}/created-afterwards`,
+    );
   });
 });

@@ -698,6 +698,7 @@ describe('VaultDispatcher', () => {
         namespaces: ['public', 'group-eng'],
         oldPrefix: '/old/parent',
         newPrefix: '/new/parent',
+        operation: {},
       });
 
       expect(createSpy).toHaveBeenCalledTimes(2);
@@ -728,6 +729,7 @@ describe('VaultDispatcher', () => {
         namespaces: ['public'],
         oldPrefix: '/old',
         newPrefix: '/new',
+        operation: {},
       });
 
       expect(createSpy).toHaveBeenCalledOnce();
@@ -760,6 +762,7 @@ describe('VaultDispatcher', () => {
         namespaces: ['public'],
         oldPrefix: '/old/parent',
         newPrefix: '/new/parent',
+        operation: {},
       });
       await vi.advanceTimersByTimeAsync(COALESCE_WINDOW_MS + 1);
 
@@ -768,6 +771,188 @@ describe('VaultDispatcher', () => {
         .map((c) => c[0].payload.pagePath)
         .sort();
       expect(upsertPaths).toEqual(['/new/parent/child', '/old/parentheses']);
+    });
+
+    it('writes one rename-prefix per namespace across all events of one operation', async () => {
+      const { createVaultDispatcher } = await import('./vault-dispatcher');
+      const dispatcher = createVaultDispatcher(buildMapper({ current: [] }));
+      const event = {
+        type: 'rename-prefix',
+        oldPrefix: '/old',
+        newPrefix: '/new',
+        operation: {},
+      } as const;
+
+      await dispatcher.onBulkOperation({ ...event, namespaces: ['public'] });
+      await dispatcher.onBulkOperation({ ...event, namespaces: ['public'] });
+      await dispatcher.onBulkOperation({
+        ...event,
+        namespaces: ['public', 'group-eng'],
+      });
+
+      expect(writtenOpsByNamespace(createSpy)).toEqual([
+        'rename-prefix public',
+        'rename-prefix group-eng',
+      ]);
+    });
+
+    it('writes the rename-prefix again for a later, separate operation with the same prefixes', async () => {
+      const { createVaultDispatcher } = await import('./vault-dispatcher');
+      const dispatcher = createVaultDispatcher(buildMapper({ current: [] }));
+      const event = {
+        type: 'rename-prefix',
+        namespaces: ['public'],
+        oldPrefix: '/old',
+        newPrefix: '/new',
+      } as const;
+
+      await dispatcher.onBulkOperation({ ...event, operation: {} });
+      await dispatcher.onBulkOperation({ ...event, operation: {} });
+
+      expect(writtenOpsByNamespace(createSpy)).toEqual([
+        'rename-prefix public',
+        'rename-prefix public',
+      ]);
+    });
+  });
+
+  describe('a page under the old prefix changed while its descendant rename is in progress', () => {
+    const operation = {};
+    const moveOldParent = (
+      dispatcher: VaultDispatcher,
+      namespaces: string[],
+    ): Promise<void> =>
+      dispatcher.onBulkOperation({
+        type: 'rename-prefix',
+        namespaces,
+        oldPrefix: '/old/parent',
+        newPrefix: '/new/parent',
+        operation,
+      });
+
+    const writtenPaths = (op: string): string[] =>
+      createSpy.mock.calls
+        .filter((c) => c[0].op === op)
+        .map((c) => `${c[0].payload.namespace} ${c[0].payload.pagePath}`)
+        .sort();
+
+    it('is written to the new path in a namespace whose directory has moved, and to the old path in one not moved yet', async () => {
+      const { createVaultDispatcher, COALESCE_WINDOW_MS } = await import(
+        './vault-dispatcher'
+      );
+      const dispatcher = createVaultDispatcher(
+        buildMapper({ current: ['public', 'group-eng'] }),
+      );
+
+      await moveOldParent(dispatcher, ['public']);
+      await dispatcher.onPageChanged({
+        type: 'update',
+        page: buildPage({ path: '/old/parent/child' }),
+        revisionId: 'rev-1',
+      });
+      await vi.advanceTimersByTimeAsync(COALESCE_WINDOW_MS + 1);
+
+      expect(writtenPaths('upsert')).toEqual([
+        'group-eng /old/parent/child',
+        'public /new/parent/child',
+      ]);
+    });
+
+    it('removes the page at the new path when an acl-change takes it out of a moved namespace', async () => {
+      const { createVaultDispatcher } = await import('./vault-dispatcher');
+      const dispatcher = createVaultDispatcher(
+        buildMapper({ current: ['group-eng'] }),
+      );
+
+      await moveOldParent(dispatcher, ['public']);
+      await dispatcher.onPageChanged({
+        type: 'acl-change',
+        page: buildPage({ path: '/old/parent/child' }),
+        revisionId: 'rev-1',
+        previousNamespaces: ['public'],
+      });
+
+      expect(writtenPaths('remove')).toEqual(['public /new/parent/child']);
+    });
+
+    it('leaves the paths already under the new prefix as they are when the page is renamed to under itself', async () => {
+      const { createVaultDispatcher, COALESCE_WINDOW_MS } = await import(
+        './vault-dispatcher'
+      );
+      const dispatcher = createVaultDispatcher(
+        buildMapper({ current: ['public'] }),
+      );
+
+      await dispatcher.onBulkOperation({
+        type: 'rename-prefix',
+        namespaces: ['public'],
+        oldPrefix: '/a',
+        newPrefix: '/a/b',
+        operation,
+      });
+      const edit = (id: string, path: string) =>
+        dispatcher.onPageChanged({
+          type: 'update',
+          page: buildPage({ _id: { toString: () => id }, path }),
+          revisionId: 'rev-1',
+        });
+      await edit('renamed-page', '/a/b');
+      await edit('moved-already', '/a/b/x');
+      await edit('not-reached-yet', '/a/y');
+      await vi.advanceTimersByTimeAsync(COALESCE_WINDOW_MS + 1);
+
+      expect(writtenPaths('upsert')).toEqual([
+        'public /a/b',
+        'public /a/b/x',
+        'public /a/b/y',
+      ]);
+    });
+
+    it('is written to the new path when a page is renamed to its ancestor', async () => {
+      const { createVaultDispatcher, COALESCE_WINDOW_MS } = await import(
+        './vault-dispatcher'
+      );
+      const dispatcher = createVaultDispatcher(
+        buildMapper({ current: ['public'] }),
+      );
+
+      await dispatcher.onBulkOperation({
+        type: 'rename-prefix',
+        namespaces: ['public'],
+        oldPrefix: '/a/b',
+        newPrefix: '/a',
+        operation,
+      });
+      await dispatcher.onPageChanged({
+        type: 'update',
+        page: buildPage({ path: '/a/b/x' }),
+        revisionId: 'rev-1',
+      });
+      await vi.advanceTimersByTimeAsync(COALESCE_WINDOW_MS + 1);
+
+      expect(writtenPaths('upsert')).toEqual(['public /a/x']);
+    });
+
+    it('is written to the old path again once the rename has settled', async () => {
+      const { createVaultDispatcher, COALESCE_WINDOW_MS } = await import(
+        './vault-dispatcher'
+      );
+      const dispatcher = createVaultDispatcher(
+        buildMapper({ current: ['public'] }),
+      );
+
+      await moveOldParent(dispatcher, ['public']);
+      dispatcher.onRenameSettled(operation);
+      await dispatcher.onPageChanged({
+        type: 'create',
+        page: buildPage({ path: '/old/parent/created-afterwards' }),
+        revisionId: 'rev-1',
+      });
+      await vi.advanceTimersByTimeAsync(COALESCE_WINDOW_MS + 1);
+
+      expect(writtenPaths('upsert')).toEqual([
+        'public /old/parent/created-afterwards',
+      ]);
     });
   });
 
