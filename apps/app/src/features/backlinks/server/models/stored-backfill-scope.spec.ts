@@ -16,7 +16,7 @@ describe('parseStoredScope', () => {
       { kind: 'since', since: SINCE },
     ],
   ])('reads a stored %s scope as a start scope without the unused fields', (_, stored, expected) => {
-    expect(parseStoredScope(stored)).toEqual(expected);
+    expect(parseStoredScope(stored)).toStrictEqual(expected);
   });
 
   it.each([
@@ -73,6 +73,6 @@ describe('toStoredScope', () => {
       },
     ],
   ])('writes a %s scope with every field, unused ones null, for a raw command', (_, scope, expected) => {
-    expect(toStoredScope(scope)).toEqual(expected);
+    expect(toStoredScope(scope)).toStrictEqual(expected);
   });
 });
