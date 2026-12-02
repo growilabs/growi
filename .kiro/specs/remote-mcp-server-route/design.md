@@ -446,6 +446,7 @@ export const factory: (crowi: Crowi) => express.Router;
   - `Authorization` ヘッダーの Bearer トークンだけを見る。`X-GROWI-ACCESS-TOKEN`、クエリ、本文は見ない。
   - `AccessToken.findUserIdByToken(token, MCP_REQUIRED_SCOPES)` で検証する。存在しない・期限切れ・スコープ不足は、1 回の検索で区別できないので、どれも `invalid_token` として返す。Bearer が無いときは `missing_token` を返す。`insufficient_scope` は、暫定の認証では返さない。
   - 閲覧専用の利用者のトークンは受け付けない（既存の `accessTokenParser` と同じ扱い）。
+  - 持ち主が有効（ACTIVE）でない利用者のトークンは受け付けない。既存の API では、この判定を parser ではなく後続の `loginRequired` が行っている。同じ関数（`isActiveUser`）を使う。
   - 戻す利用者は `serializeUserSecurely` を通す。
 - 暫定の `respondAuthFailure`（`auth-failure-response.ts`）: 理由によらず、固定の本文の 401 を返す。`WWW-Authenticate` を付けない。リダイレクトしない（2.5、2.9、2.10）。
 - **成功の結果の `extra`**: 認証の中身が、利用者のほかに運びたい情報を入れる入れ物である。暫定の認証は使わない（省略する）。
@@ -479,7 +480,9 @@ export type McpAuthFailureReason =
   | 'invalid_token'
   | 'insufficient_scope';
 
-// 値は unknown。読む側が型ガードで確かめてから使う
+// 値は unknown。読む側が型ガードで確かめてから使う。
+// 定義はサービス層（server/services/caller-context.ts）に置き、ここでは読み込んで使う。
+// McpCallerContext も同じ型を使い、サービス層はルート層を読み込まないためである。
 export type McpAuthExtra = Readonly<Record<string, unknown>>;
 
 export type McpAuthResult =
@@ -945,7 +948,7 @@ HTTP の層のエラーと、ツールの結果としてのエラーを分ける
 
 ### Integration Tests
 
-- **認証の境界**（`access-token-authenticator.integ.ts`、MongoDB を使う）: 有効なトークン、期限切れ、スコープ不足、存在しないトークン、閲覧専用の利用者、`X-GROWI-ACCESS-TOKEN` だけ、クエリだけ、本文だけ、旧形式の API トークン（2.1〜2.6）。
+- **認証の境界**（`access-token-authenticator.integ.ts`、MongoDB を使う）: 有効なトークン、期限切れ、スコープ不足、存在しないトークン、閲覧専用の利用者、有効（ACTIVE）でない利用者、`X-GROWI-ACCESS-TOKEN` だけ、クエリだけ、本文だけ、旧形式の API トークン（2.1〜2.6）。
 - **ルーターの処理の順序**（`routes/mcp/index.integ.ts`、`McpRequestHandler` は差し替える）:
   - `/_api/v3/mcp/`、`/_api/v3/MCP`、`/_api/v3/mcp/xxx` は、有効で正しいトークンがあっても、存在しないパスと同じ応答になり、認証もハンドラも呼ばれない。
   - 無効のとき、存在しないパスと同じ応答になる（1.4）。有効でもサイト URL が未設定なら、同じ応答になる（1.10）。
@@ -984,7 +987,7 @@ HTTP の層のエラーと、ツールの結果としてのエラーを分ける
 
 ## Verification Checkpoints
 
-設計の前提のうち、コードを読んだだけで、動かして確かめていないものがある。実装の最初のタスクで確かめ、結果が違えば設計を直す。
+設計の前提のうち、動かして確かめていないものがある。5〜8 は、動くエンドポイントか本番ビルドが要る。5 と、8 のうち手元のクライアントで分かる部分は、エンドポイントが動いた直後に確かめる。結果が違えば、先へ進まずに設計を直す。
 
 | # | 確かめること | 前提が崩れたとき |
 |---|---|---|
