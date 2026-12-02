@@ -37,7 +37,8 @@ export type PageUpdateManyEventExtras =
   | {
       /**
        * Only the pages in this event were renamed: the v4 process skips the
-       * descendants the operating user may not edit.
+       * descendants the operating user may not edit, and a resumed v5 rename
+       * skips the ones the interrupted run already moved.
        */
       readonly scope: 'listed-pages';
       readonly oldPagePathPrefix: string;
