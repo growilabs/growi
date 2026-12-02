@@ -230,8 +230,8 @@ const flushCoalesceBuffer = async (
 };
 
 /**
- * A path already at or under the new prefix is left as it is: when a page is
- * renamed to under itself (`/a` -> `/a/b`), that is where the page and the
+ * When a page is renamed to under itself (`/a` -> `/a/b`), a path already at
+ * or under the new prefix is left as it is: that is where the page and the
  * descendants the rename has already moved are.
  */
 const retargetPath = (
@@ -239,7 +239,11 @@ const retargetPath = (
   oldPrefix: string,
   newPrefix: string,
 ): string => {
-  if (pagePath === newPrefix || pagePath.startsWith(`${newPrefix}/`)) {
+  const renamedToUnderItself = newPrefix.startsWith(`${oldPrefix}/`);
+  if (
+    renamedToUnderItself &&
+    (pagePath === newPrefix || pagePath.startsWith(`${newPrefix}/`))
+  ) {
     return pagePath;
   }
   return pagePath.startsWith(`${oldPrefix}/`)

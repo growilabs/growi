@@ -908,6 +908,31 @@ describe('VaultDispatcher', () => {
       ]);
     });
 
+    it('is written to the new path when a page is renamed to its ancestor', async () => {
+      const { createVaultDispatcher, COALESCE_WINDOW_MS } = await import(
+        './vault-dispatcher'
+      );
+      const dispatcher = createVaultDispatcher(
+        buildMapper({ current: ['public'] }),
+      );
+
+      await dispatcher.onBulkOperation({
+        type: 'rename-prefix',
+        namespaces: ['public'],
+        oldPrefix: '/a/b',
+        newPrefix: '/a',
+        operation,
+      });
+      await dispatcher.onPageChanged({
+        type: 'update',
+        page: buildPage({ path: '/a/b/x' }),
+        revisionId: 'rev-1',
+      });
+      await vi.advanceTimersByTimeAsync(COALESCE_WINDOW_MS + 1);
+
+      expect(writtenPaths('upsert')).toEqual(['public /a/x']);
+    });
+
     it('is written to the old path again once the rename has settled', async () => {
       const { createVaultDispatcher, COALESCE_WINDOW_MS } = await import(
         './vault-dispatcher'
