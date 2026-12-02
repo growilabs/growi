@@ -67,7 +67,7 @@
   - _Boundary: McpToolDeclarations (search_pages)_
   - _Depends: 1.2, 2.1_
 
-- [ ] 3.3 (P) ページ本文取得の MCP 用のツールを宣言する
+- [x] 3.3 (P) ページ本文取得の MCP 用のツールを宣言する
   - 名前 `get_page_content`、説明、読み取り専用であることの annotation、出力の定義を宣言する。入力の定義は、共有関数のものを使う
   - 共有関数の結果を MCP 向けの出力に写す。失敗は、見つからないか権限が無い場合と同じ出力にする
   - 完了の状態: 失敗と「見つからないか権限が無い」が同じ出力になること、入力が足りないことが結果として返ることを、単体テストで確かめられる
@@ -203,3 +203,4 @@
 - `tools/shared` の barrel を読み込むと、`search-pages.ts` 経由でユーザーグループの Mongoose モデルの実物が読み込まれる。`mongoose` を丸ごと差し替えているテストは、barrel を読み込むと失敗する。そのため `get-page-content-tool.ts` だけは `./shared/read-page-content` を直接読み込んでいる（既存の spec を変えない制約のため）。barrel を読み込む側のテストでは、共有関数のモジュールを差し替える。
 - `searchPagesInputSchema` / `readPageContentInputSchema` は具体的な zod のオブジェクトで、`SearchPagesInput` / `ReadPageContentInput` は既定値を適用した後の型である。スキーマを通さずに共有関数を呼ばない。
 - SDK（`@modelcontextprotocol/server` 2.4.0）の `registerTool` は、`outputSchema` に `z.discriminatedUnion` をそのまま受け付ける（実物の `McpServer` で確認）。出力される JSON Schema は最上位が `type: object` になり、`structuredContent` はこのスキーマで検証される。`.array().readonly()` も変換できる。
+- SDK の `registerTool` は、`.refine` つきの入力スキーマも受け付ける（実物の `McpServer` で確認）。`refine` の条件は公開される JSON Schema に現れない。`pageId` も `pagePath` も無い `tools/call` は、ツールの中身に届く前に、SDK が `isError: true` の入力エラーとして返す。
