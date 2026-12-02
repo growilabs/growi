@@ -7,7 +7,7 @@
 - **Feature**: `password-hash-migration-status`
 - **Discovery Scope**: Extension（既存の管理画面セクションの追加。新規依存なし）
 - **Key Findings**:
-  - password-hash-upgrade が「新形式を書くとき旧形式を同じ保存で除去する」方針になったため、ユーザーは常に 3 区分のいずれか 1 つに属し、「両形式を持つ」状態は到達不能になった。この機能が当初持っていた削除操作は、対象になるデータが構造的に存在しなくなる
+  - password-hash-upgrade が、新形式のハッシュを旧形式と同じ `password` に書いて旧形式を上書きし、形式を値から判断する方針になったため、ユーザーは常に 3 区分のいずれか 1 つに属し、「両形式を持つ」状態は存在しなくなった。この機能が当初持っていた削除操作は、対象になるデータが構造的に存在しなくなる
   - 残る旧形式パスワードは未移行ユーザーのものだけで、それはそのユーザーの唯一の資格情報である。管理者が消せば本人がログインできなくなるため、削除操作は提供しない
   - 一覧の外部アカウント除外を `externalaccounts.distinct('user')` + `$nin` で実装すると、連携ユーザー数に比例して配列が大きくなり、BSON の 16MB 上限を超えた環境で一覧が 500 になる
   - 分類の定義は `password-hash-format-filters.ts` に集約済みで、status migration も同じものを使う。画面と CLI の数字を一致させるには、この単一の正を参照する以外の実装をしてはならない
@@ -30,7 +30,8 @@
 - **Context**: 画面の件数と status migration の件数が食い違わないようにする方法
 - **Findings**:
   - `password-hash-format-filters.ts` が `upgradedOnlyFilter` / `legacyOnlyFilter` / `noPasswordFilter` と `activeUserFilter` / `nonActiveUserFilter` を公開しており、status migration が参照している
-  - フィールドは「存在し、かつ空でない」ときだけ PRESENT と数える。`password: ''` に退避された削除済みユーザーは `noPassword` に数えられる
+  - 3 区分は `password` の値に対する範囲の条件で書かれている（新形式 `{ $gte: 'scrypt$', $lt: 'scrypt%' }`、旧形式 `{ $gt: '', $lt: 's' }`、未設定は値が無い・null・空文字）。`password: ''` に退避された削除済みユーザーは `noPassword` に数えられる
+  - 範囲の条件は、正しい形の値については親 spec の `verify()` の判定と一致するが、壊れた値（親 spec の Requirement 2.4）については一致しない。`s` より前に並ぶ壊れた値は `legacyOnly` に数えられ、`s` 以降で `scrypt$` で始まらない値はどの区分にも入らない
 - **Implications**: 件数サービスは条件を書き写さず、このフィルタを参照する
 
 ### 未移行ユーザー一覧のクエリ
@@ -59,7 +60,7 @@
 
 ### Decision: 削除操作を提供しない
 
-- **Context**: password-hash-upgrade がログイン・設定・変更・リセットのすべてで旧形式を同時に除去する方針になった
+- **Context**: password-hash-upgrade が、ログイン・設定・変更・リセットのすべてで旧形式を新形式で上書きする方針になった
 - **Alternatives Considered**:
   1. 移行済みユーザーの旧形式を一括削除する操作を残す
   2. 削除操作を持たず、状況の可視化に徹する（採用）
@@ -71,7 +72,8 @@
 
 - **Context**: 当初は 4 区分（新形式のみ / 両形式 / 旧形式のみ / 未設定）だった
 - **Selected Approach**: `upgradedOnly` / `legacyOnly`（アクティブと非アクティブの内訳つき） / `noPassword` の 3 区分
-- **Rationale**: 新形式を保存するリリースは旧形式を必ず除去し、旧バージョンは新形式を保存しないため、両形式を同時に持つユーザーは存在しない
+- **Rationale**: パスワードは 1 つのフィールドに 1 つの値として保存されるため、両形式を同時に持つユーザーは存在しない
+- **Trade-offs**: 壊れた値を持つユーザーは、値の並び順によって「旧形式のみ」に数えられるか、どの区分にも入らない。そのため 3 区分の合計は総ユーザー数と一致するとは限らない。壊れた値は異常な状態であり、そのユーザーに必要な対応（パスワードリセット）は未移行ユーザーと同じなので、受け入れる
 - **Follow-up**: 本 spec の作業は `PasswordHashFormatCounts` から `both` を外すところまで。区分の集合を定義しているのは親 spec（Requirement 3.1）であり、status migration を 3 区分に合わせる作業は親 spec の tasks に属する
 
 ### Decision: 外部アカウントの除外は `$lookup` で行う
@@ -92,8 +94,8 @@
 
 - **Rationale**: 全ユーザー対象の `lastLoginAt` 索引では、未移行者が降順走査の最後尾に来るため、1 ページ目を埋めるだけで実質全件を読む
 - **Trade-offs**: 索引が 1 つ増える。移行が完了すれば対象行は 0 件に近づくため、索引自体も小さくなる
-- **制約**: `partialFilterExpression` は `$exists: false` を受け付けないため、条件は `{ password: { $exists: true } }` とする。両形式を同時に持つユーザーが存在しないため、これは旧形式保持者と一致する
-- **Follow-up**: 索引は migrate-mongo のマイグレーションで作る。キーは `{ lastLoginAt: -1, _id: 1 }`、`partialFilterExpression` は `{ password: { $exists: true } }`、名前は `lastLoginAt_-1__id_1`。`password` を先頭キーにする案は成立しない（抽出条件が範囲述語なので後続キーが整列に使えず、`_id` も索引に含まれない）。`.claude/rules/model.md` が求める `schema.prisma` への `@@index` 宣言は、Prisma が `partialFilterExpression` を表現できないため**この索引では行わない**。
+- **制約**: `partialFilterExpression` には正規表現を書けない。新形式も旧形式も同じ `password` に入るため、「`password` がある」（`$exists: true`）では新形式のユーザーまで索引に載る。そこで、旧形式だけを含む範囲の条件 `{ password: { $gt: '', $lt: 's' } }` を使う。一覧のクエリも `legacyOnlyFilter` として同じ条件を使うので、述語が索引の条件と一致して索引が選ばれる。この条件で索引が使われ、整列のための全件読み込みが起きないことは、MongoDB 8.2 で確認されている。範囲の条件は既定の文字列比較を前提にするので、照合順序（collation）は指定しない
+- **Follow-up**: 索引は migrate-mongo のマイグレーションで作る。キーは `{ lastLoginAt: -1, _id: 1 }`、`partialFilterExpression` は `{ password: { $gt: '', $lt: 's' } }`、名前は `lastLoginAt_-1__id_1`。`password` を先頭キーにする案は成立しない（抽出条件が範囲述語なので後続キーが整列に使えず、`_id` も索引に含まれない）。`.claude/rules/model.md` が求める `schema.prisma` への `@@index` 宣言は、Prisma が `partialFilterExpression` を表現できないため**この索引では行わない**。
 
 ### Decision: 件数と一覧のエラー状態を分ける
 
@@ -118,6 +120,6 @@
 
 ## References
 
-- `password-hash-upgrade` spec（Requirement 1.5 / 2.2 が旧形式の除去を規定、Requirement 4 がダウングレードの方針）
+- `password-hash-upgrade` spec（Requirement 1.5 / 2.2 が旧形式の上書き、Requirement 2.4 が値による形式の判断を規定、Requirement 4 がダウングレードの方針）
 - `apps/app/src/server/models/user/password-hash-format-filters.ts`（分類の単一の正）
 - PR #12145 レビュー（2026-10-29）— 削除機能の撤去、残す機能、性能上の指摘

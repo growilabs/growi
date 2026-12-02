@@ -4,7 +4,7 @@
 
 管理画面のセキュリティ設定に、ローカル認証パスワードの移行状況を見るための**読み取り専用のセクション**を追加する。表示するのは、パスワード形式ごとのユーザー数（3 区分）と、移行を催促すべき未移行ユーザーの一覧の 2 つである。
 
-旧形式パスワードの除去そのものは password-hash-upgrade が担当する。ログイン・パスワード設定・変更・リセットのいずれかで新形式が書かれるとき、同じ保存で旧形式が除去されるため、削除を実行する操作はこの機能に存在しない。残っている旧形式パスワードは未移行ユーザーのもの＝そのユーザーの唯一の資格情報であり、管理者が消せるものではない。
+旧形式パスワードの置き換えそのものは password-hash-upgrade が担当する。ログイン・パスワード設定・変更・リセットのいずれかで新形式が書かれるとき、新形式が旧形式を上書きするため、削除を実行する操作はこの機能に存在しない。残っている旧形式パスワードは未移行ユーザーのもの＝そのユーザーの唯一の資格情報であり、管理者が消せるものではない。
 
 **Users**: サーバーのシェルに入れない GROWI 管理者（GROWI.cloud など）。status migration はアップグレードのときに一度だけ件数をログに出すだけなので、移行の進み具合と、誰に声をかければ移行が進むのかを画面から知る必要がある。
 **Impact**: 管理画面のセキュリティ設定に読み取り専用のセクションを 1 つ追加する。認証の挙動とユーザーの保存データは変更しない。
@@ -17,7 +17,7 @@
 
 ### Non-Goals
 
-- 旧形式パスワードの削除操作（移行時に除去されるため、残るのは未移行ユーザーの唯一の資格情報だけ）
+- 旧形式パスワードの削除操作（移行時に新形式で上書きされるため、残るのは未移行ユーザーの唯一の資格情報だけ）
 - 催促そのもの（メール・通知の送信）
 - パスワードリセットの代行
 - PASSWORD_SEED の削除・変更の案内
@@ -36,7 +36,7 @@
 
 ### Out of Boundary
 
-- 旧形式パスワードの除去（password-hash-upgrade の Requirement 1.5 / 2.2 が担当）
+- 旧形式パスワードの上書き（password-hash-upgrade の Requirement 1.5 / 2.2 が担当）
 - パスワード形式の分類ルールと**区分の集合の定義**（`password-hash-format-filters.ts` と親 spec の Requirement 3.1 が単一の正。本 spec はそれを**利用するだけ**で定義しない）
 - status migration が報告する区分の変更（親 spec の成果物であり、親 spec の tasks で扱う）
 - ユーザーのステータス定義（`UserStatus`）
@@ -56,7 +56,7 @@
 ### Revalidation Triggers
 
 - `password-hash-format-filters.ts` の分類の定義が変わったとき（件数の意味が変わる）
-- password-hash-upgrade が「新形式を書くとき旧形式を除去する」挙動をやめたとき（3 区分では表せなくなる）
+- password-hash-upgrade が「新形式が旧形式を同じフィールドで上書きする」挙動か、値の形で形式を判断する規則を変えたとき（3 区分の意味と、部分索引の条件が変わる）
 - 2 つのエンドポイントのレスポンス形が変わったとき
 - `UserStatus` の値が増減したとき（アクティブ / アクティブ以外の内訳が変わる）
 - `externalaccounts` の `user` 参照の持ち方が変わったとき（一覧の除外条件が変わる）
@@ -245,11 +245,11 @@ export const countPasswordHashFormats = (
 ```
 - Preconditions: MongoDB に接続済みであること
 - Postconditions: 書き込みを一切行わない
-- Invariants: 3 区分の合計が対象ユーザー総数に一致する（どのユーザーも必ず 1 区分に属する）
+- Invariants: 正しい形の値を持つユーザーは、必ず 3 区分のどれか 1 つに属する。壊れた値（親 spec の Requirement 2.4）を持つユーザーは、値の並び順によって「旧形式のみ」に数えられるか、どの区分にも入らない。そのため 3 区分の合計は、対象ユーザー総数と一致するとは限らない
 
 **Implementation Notes**
 - Integration: 区分ごとに `countDocuments` を呼ぶと走査が区分数ぶん増えるため、`$facet` で 1 回の走査にまとめる
-- Validation: 「両形式」の区分は持たない。password-hash-upgrade が同時書き込みを行わないため、その状態は到達不能である
+- Validation: 「両形式」の区分は持たない。パスワードは 1 つのフィールドに 1 つの値として保存されるため、その状態は存在しない
 - Risks: フィルタ側の定義が変われば件数の意味が変わる（Revalidation Triggers に記載）
 
 #### 一覧サービス（`password-hash-unmigrated-users.ts`）
@@ -309,23 +309,23 @@ export const listUnmigratedUsersToNudge = (
 
 ### Domain Model
 
-ユーザーは資格情報フィールドの有無により、次の 3 区分のいずれか 1 つに属する。
+正しい形の `password` を持つユーザーは、その値により、次の 3 区分のいずれか 1 つに属する（壊れた値の扱いは件数サービスの Invariants を参照）。条件は親 spec の `password-hash-format-filters.ts` が定義する範囲の条件で、本 spec はそれを使うだけである。
 
 ```
-upgradedOnly : passwordHash あり / password なし   — 移行済み
-legacyOnly   : passwordHash なし / password あり   — 未移行（アクティブ / それ以外に細分）
-noPassword   : どちらも なし                        — パスワード未設定
+upgradedOnly : password が scrypt$ で始まる   { $gte: 'scrypt$', $lt: 'scrypt%' }   — 移行済み
+legacyOnly   : password が s より前に並ぶ値   { $gt: '', $lt: 's' }                 — 未移行（アクティブ / それ以外に細分）
+noPassword   : password が無い・null・空文字                                       — パスワード未設定
 ```
 
-「両方あり」は、password-hash-upgrade が新形式を書くときに必ず旧形式を除去するため存在しない。
+16 進数の文字はすべて `s` より前に並び、新形式は `s` で始まるため、正しい形の値はこの 3 区分で漏れなく分かれる。「両方あり」は、パスワードが 1 つのフィールドに 1 つの値として保存されるため存在しない。
 
 ### Physical Data Model
 
 - 一覧は `legacyOnly` を `lastLoginAt` 降順で読む。全ユーザーを対象とした `lastLoginAt` の索引では、未移行者が走査の最後尾に来るため実質的に全件を読む。**旧形式保持者のみを含む部分索引**を用意し、走査を未移行者の集合に限定する
-- **キーの順序が一覧の並び順と一致していることが要点である。** 一覧の整列は `lastLoginAt` 降順 + `_id` 昇順なので、索引のキーを同じ順序にすることで整列済みの走査になり、ブロッキングソートが起きない。`password` を先頭キーに置く案は成立しない — 抽出条件の `password` は `{ $exists: true, $nin: [null, ''] }` という範囲述語であり、先頭キーが範囲で縛られると後続キーは整列キーとして使えないうえ、`_id` が索引に含まれないためである
-- 絞り込みは `partialFilterExpression` が担う。`$exists: false` は受け付けられないため「`passwordHash` が無い」を条件に含められないが、両形式を同時に持つユーザーが存在しない以上「`password` がある」は旧形式保持者と一致する。一覧側のクエリの述語 `{ $exists: true, $nin: [null, ''] }` はこの条件の部分集合になるため、索引は選択されうる
+- **キーの順序が一覧の並び順と一致していることが要点である。** 一覧の整列は `lastLoginAt` 降順 + `_id` 昇順なので、索引のキーを同じ順序にすることで整列済みの走査になり、ブロッキングソートが起きない。`password` を先頭キーに置く案は成立しない — 抽出条件の `password` は `{ $gt: '', $lt: 's' }` という範囲述語であり、先頭キーが範囲で縛られると後続キーは整列キーとして使えないうえ、`_id` が索引に含まれないためである
+- 絞り込みは `partialFilterExpression` が担う。条件は `legacyOnlyFilter` と同じ `{ password: { $gt: '', $lt: 's' } }` とする。`partialFilterExpression` には正規表現を書けないため、分類フィルタが正規表現ではなく範囲の条件で書かれていることが前提になる。一覧側のクエリは `legacyOnlyFilter` をそのまま使うので、述語が索引の条件と一致し、索引が選ばれる。新形式は `s` で始まるため、この範囲に入らず、索引にも載らない
 - 件数側は `lastLoginAt` を条件に含まないためこの索引は効かない。件数は `$facet` による単一走査で賄う
-- **索引は migrate-mongo のマイグレーションで `collection.createIndex(...)` により作り、Mongoose スキーマには定義しない。** キーは **`{ lastLoginAt: -1, _id: 1 }`**、`partialFilterExpression` は **`{ password: { $exists: true } }`**、名前は `lastLoginAt_-1__id_1`。`createIndex` は同じ索引に対して no-op なので、マイグレーションは再実行しても安全である。`.claude/rules/model.md` の `## Indexes` は `schema.prisma` にも同じ `map:` 名で `@@index` を宣言することを求めているが、**この索引については宣言しない**。Prisma には `partialFilterExpression` を表現する構文が無く（`schema.prisma` 全体で前例ゼロ）、宣言すると全件索引という別物の記述になるためである。規約の趣旨は「宣言だけでは索引は作られず、マイグレーションが正」という点にあるので、宣言を省いても索引は作られる。前例: `apps/app/src/migrations/20260619120000-add-unique-key-index-to-auditlog-es-sync-collections.js`
+- **索引は migrate-mongo のマイグレーションで `collection.createIndex(...)` により作り、Mongoose スキーマには定義しない。** キーは **`{ lastLoginAt: -1, _id: 1 }`**、`partialFilterExpression` は **`{ password: { $gt: '', $lt: 's' } }`**、名前は `lastLoginAt_-1__id_1`。範囲の条件は MongoDB の既定の文字列比較（バイナリ比較）を前提にするため、`users` コレクションにも一覧のクエリにも照合順序（collation）を指定しない。この条件で索引が使われ、整列のための全件読み込みも起きないことは、MongoDB 8.2 で確認されている。`createIndex` は同じ索引に対して no-op なので、マイグレーションは再実行しても安全である。`.claude/rules/model.md` の `## Indexes` は `schema.prisma` にも同じ `map:` 名で `@@index` を宣言することを求めているが、**この索引については宣言しない**。Prisma には `partialFilterExpression` を表現する構文が無く（`schema.prisma` 全体で前例ゼロ）、宣言すると全件索引という別物の記述になるためである。規約の趣旨は「宣言だけでは索引は作られず、マイグレーションが正」という点にあるので、宣言を省いても索引は作られる。前例: `apps/app/src/migrations/20260619120000-add-unique-key-index-to-auditlog-es-sync-collections.js`
 - **`externalaccounts` には `{ user: 1 }`（名前 `user_1`）の索引を別のマイグレーションで作る。** 今の `externalaccounts` の索引は `{ providerType: 1, accountId: 1 }` の一意索引だけで、`user` では引けない。こちらは部分索引ではないので、`schema.prisma` にも `@@index([userId], map: "user_1")` として宣言する。部分索引と同じく `createIndex` で作り、再実行しても安全にする
 
 ## Error Handling
@@ -348,7 +348,8 @@ noPassword   : どちらも なし                        — パスワード未
 
 ### Unit Tests
 - 件数サービス: 3 区分それぞれに属するユーザーを置き、件数と `legacyOnly` の内訳が一致すること
-- 件数サービス: `password: ''` のユーザーが `noPassword` に数えられること（空文字は不在として扱う）
+- 件数サービス: `password: ''` と `password: null` のユーザーが `noPassword` に数えられること（空文字は不在として扱う）
+- 件数サービス: `scrypt$` で始まる値が `upgradedOnly` に、64 文字の小文字の 16 進数が `legacyOnly` に数えられること
 - 一覧サービス: 外部アカウントを持つ未移行ユーザーが一覧に出ないこと
 - 一覧サービス: `lastLoginAt` が同値のユーザーが複数いても、ページを跨いで重複・欠落しないこと
 - 一覧サービス: 未ログインのユーザーが最後に並ぶこと
