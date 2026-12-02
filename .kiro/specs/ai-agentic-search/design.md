@@ -148,6 +148,8 @@ Key 決定:
 
 tool は既存 `fileSearchTool` と同じ配置規約（`services/mastra-modules/tools/` に 1 ファイル 1 export、`zod` で入出力、co-located `.spec.ts` / `.integ.ts`）に従い、`fullTextSearchTool` と `getPageContentTool` をそれぞれ 1 ファイルとして新設した。
 
+`fullTextSearchTool` と `getPageContentTool` は、requestContext から依存を取り出して共有関数を呼び、結果を tool の出力へ写すだけの薄い層である。検索の中身は `tools/shared/search-pages.ts`、ページ本文取得の中身は `tools/shared/read-page-content.ts` にあり、公開の口は barrel `tools/shared/index.ts` である。共有関数は `@mastra/*` を読み込まない。
+
 `RequestContext` の key 契約（`MastraRequestContextShape`）は `services/mastra-modules/types/` に単一情報源として切り出し、post-message handler と両 tool の 3 箇所が同じ型を import する構造にした。これにより、将来 tool や key を追加する際は 1 ファイルの型変更が全参照箇所に型エラーとして伝播する。
 
 tool 数が 2 個の時点では、tool 共通基盤（factory 関数や抽象基底クラス）を抽出する費用対効果は薄いと判断し、抽象化は導入しなかった（tool が増えた時点で再検討）。
