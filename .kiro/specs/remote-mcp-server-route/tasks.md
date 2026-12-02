@@ -101,7 +101,7 @@
   - _Requirements: 3.11, 6.7_
   - _Boundary: isBatchRequest, isAllowedOrigin, JsonRpcErrorResponse_
 
-- [ ] 4.2 認証の差し込み口と、暫定の中身を作る
+- [x] 4.2 認証の差し込み口と、暫定の中身を作る
   - 差し込み口の型（認証の結果、失敗の理由 3 種類、成功のときの任意の情報、失敗の応答を書く関数）を定義し、現在の中身を 1 か所から公開する。任意の情報の型は、3.1 で定義したものを使う
   - 暫定の認証は、`Authorization: Bearer` のアクセストークンだけを見る。存在しない・期限切れ・スコープ不足のトークン、閲覧専用の利用者、有効でない利用者は、失敗にする。例外は投げない
   - 暫定の失敗の応答は、理由によらず、4.1 の固定の 401 を返す。`WWW-Authenticate` を付けず、リダイレクトしない
@@ -204,3 +204,5 @@
 - `searchPagesInputSchema` / `readPageContentInputSchema` は具体的な zod のオブジェクトで、`SearchPagesInput` / `ReadPageContentInput` は既定値を適用した後の型である。スキーマを通さずに共有関数を呼ばない。
 - SDK（`@modelcontextprotocol/server` 2.4.0）の `registerTool` は、`outputSchema` に `z.discriminatedUnion` をそのまま受け付ける（実物の `McpServer` で確認）。出力される JSON Schema は最上位が `type: object` になり、`structuredContent` はこのスキーマで検証される。`.array().readonly()` も変換できる。
 - SDK の `registerTool` は、`.refine` つきの入力スキーマも受け付ける（実物の `McpServer` で確認）。`refine` の条件は公開される JSON Schema に現れない。`pageId` も `pagePath` も無い `tools/call` は、ツールの中身に届く前に、SDK が `isError: true` の入力エラーとして返す。
+- 暫定の認証は、利用者を `serializeUserSecurely(owner) as IUserHasId` として返す。直列化後の型は `password`・`apiToken`・`email` を落とした狭い型だが、設計の `McpAuthResult.user` は `IUserHasId` で、下流（呼び出し元の情報、検索、ページの取得）は落とされる項目を読まない。`accessTokenParser` の `req.user` と同じ扱いである。型で閉じるなら `McpAuthResult.user` と `McpCallerContext.user` の型を変えることになるので、`remote-mcp-server-oauth` で差し替えるときに見直す。
+- 既存の `extractBearerToken` は `Bearer `（大文字の B、空白 1 つ）に厳密に一致する。小文字の `bearer` は `missing_token` になる。既存の API と同じ動作だが、RFC 6750 より厳しい。
