@@ -146,6 +146,17 @@
 
 `lsx`/`drawio`/`mermaid` の出力は除外しない——上記のレンダリング状態属性プロトコルで静定を待ってから抽出するため、他の本文と同様にアンカーの対象に含めてよい。コードブロックも同期的・決定的にレンダリングされるため除外しない。
 
+### 範囲内の画像は塗らずに枠線で示す
+
+CSS Custom Highlight API の `::highlight()` は、範囲に含まれる `<img>` の上に背景色を重ねて描く。そのままでは不透明な色（保存済み・一時的な強調）で画像が塗りつぶされ、半透明の色（作成中）でも画像が薄くなる。そこで、ハイライトを描く3つの箇所（`InlineCommentHighlight`・`PendingSelectionHighlight`・`PageView` の一時的な強調）はいずれも `image-in-range` を通して次のように描く（Requirement 27.1–27.3）。
+
+- **文字だけを塗る**: `splitRangeAroundImages(range)` が、範囲を画像の前後で区切った文字だけの `Range` の列と、範囲に含まれる画像の列を返す。ハイライトには文字だけの `Range` を登録する
+- **画像には枠線を付ける**: `markImages(images, state)` が画像に `data-inline-comment-image` 属性（状態を空白区切りで並べる）を足し、取り除く関数を返す。要素の追加・移動はせず属性だけを変えるので、React が持つ本文の DOM 構造は変わらない。枠線は、各ハイライトの部品が `imageOutlineSelector(state)` で選んだ画像に、同じ状態のハイライト色トークンで4pxの `outline` を引く。`::highlight()` には `border`/`outline` を使えないため、画像は通常の要素の装飾として描く
+- **優先順位**: 1つの画像が複数の状態にあるときは、`imageOutlineSelector` が最も優先度の高い状態（一時的な強調 > 作成中 > 保存済み）だけに一致するので、枠線は1つだけになる（Requirement 27.4）
+- **当たり判定は元の範囲で行う**: `useHighlightHitTest` には区切る前の `Range`（`rangesById`）を渡すので、画像にポインタを乗せてもポップオーバーが開く
+- **作成中のハイライトは保存後の範囲で描く**: `PendingSelectionHighlight` は選択範囲そのものではなく、保存後に復元される範囲（`savedRangeOf`）を描く。保存するのは文字のオフセットだけなので、範囲の端にある文字を持たない要素は復元される範囲から外れる。作成中もその範囲で描けば、保存の前後で見た目が変わらない（Requirement 27.5）。また、ブラウザ標準の選択色が画像に重ならないよう、本文の `img::selection` を透明にする
+- **終わりの境界は前のノードに寄せる**: `resolveDomPosition` は、範囲の終わりがテキストノードの境目に当たるとき前のノードの末尾に解決する（`'end'` の寄せ方）。後ろのノードの先頭に解決すると、コメントした文字のすぐ後ろにある画像が範囲に入ってしまうため（Requirement 27.6）
+
 ### 解決済みオフセットキャッシュを持たない判断
 
 再アンカーに成功した場合の解決済みオフセットをキャッシュとして永続化することは、`requirements.md` の要件5（5.1–5.5）が求めていない。持続的なキャッシュを実装すると、(a) 新しい永続フィールド、(b) リビジョン一致判定によるキャッシュ無効化ロジック、(c) 本文編集直後に複数閲覧者が同時に閲覧した場合の再計算競合、という3つのコストが生じる一方、得られるのは「クライアント側での文字列検索1回分の節約」という未計測の効果でしかない。設計をシンプルに保つため、キャッシュを持たず、**ページ表示のたびにクライアント側で再計算する**（後述のAnchorResolverが冪等な再計算として扱う）。将来、実際の計測でボトルネックと判明した場合にキャッシュ導入を検討する（`research.md` の「解決済みオフセットの永続キャッシュは見送り」の項を参照）。
@@ -455,7 +466,8 @@ stateDiagram-v2
 | InlineCommentQuote / InlineCommentStatusBadge | Client / UI | 引用文（押せるボタン。`clamped`で省略表示）と解決済み／未解決の札。`InlineCommentItem`と`CollapsedInlineCommentItem`の両方から使い、2つの表示の見た目を揃える | 20.2 | — | — |
 | InlineCommentListMenu | Client / UI | 三点ボタンとドロップダウン。項目の配列（`InlineCommentListMenuItem`）を受け取って描くだけで、個々の項目の中身を知らない。一覧右端（一括展開）と、狭い画面の起点コメント操作の両方から使う。`ariaLabelKey`でボタンのaccessible nameを差し替える（既定は一覧用）。権限判定では包まない | 22.1-22.2, 22.6-22.7, 24.1 | reactstrap `Dropdown`(P0) | — |
 | resolved-range (`rangeForResolved`, `rangesById`) | Client / ロジック | 解決済みオフセット（`ResolvedRange`）からDOM `Range`を再構築する共有ユーティリティ。`InlineCommentHighlight`・`InlineCommentBodyInteraction`・`PageView.scrollToRange`の3箇所から使われる | 14.2, 15.1-15.2, 15.6, 16.1 | rendered-text(P0) | State |
-| PendingSelectionHighlight | Client / UI | 作成中（選択中・入力中）の範囲を、保存済みとは別のテーマ対応トークン（半透明）で描画する | 14.1, 14.2, 14.3, 14.4 | `--grw-inline-comment-marker-bg-pending`(P0) | — |
+| image-in-range (`splitRangeAroundImages`, `markImages`, `imageOutlineSelector`) | Client / ロジック | 範囲を画像の前後で区切った文字だけの`Range`と、範囲内の画像を返す。画像に状態の属性を付け外しし、最も優先度の高い状態の画像を選ぶセレクタを返す | 27.1-27.4 | — | State |
+| PendingSelectionHighlight | Client / UI | 作成中（選択中・入力中）の範囲を、保存済みとは別のテーマ対応トークン（半透明）で描画する。画像は塗らずに枠線を付け、保存後に復元される範囲で描く | 14.1, 14.2, 14.3, 14.4, 27.1-27.5 | `--grw-inline-comment-marker-bg-pending`(P0) | — |
 | use-highlight-hit-test (`useHighlightHitTest`) | Client / ロジック | document上のpointermove/clickの座標を、引数で受け取った各`Range`の`getClientRects()`と比較し、当たったコメントidと発生源（hover/click）を返す | 15.1, 15.2, 15.6 | `useDeviceLargerThanMd`(P0)。判定対象の`Range`は呼び出し側（`InlineCommentBodyInteraction`が`rangesById`で作る）から引数で受け取る | State |
 | InlineCommentBodyInteraction / InlineCommentPreviewPopover / InlineCommentPopoverEntry | Client / UI | 当たり判定結果に応じてポップオーバーの開閉・対象コメントを決定する（`InlineCommentBodyInteraction`）。クリックは即座にピン留めし、hoverは出現(150ms)・消失(250ms)双方に遅延を設けたうえで、ポインタがポップオーバー自体に到達した時点で同じピン留め状態へ昇格させる（以後は明示的な閉じる操作まで維持）。ポップオーバーは`CommentCard`を使わず独自のフラットなマークアップで描き、起点コメント・返信の1件ごとの表示は共通の`InlineCommentPopoverEntry`が受け持つ（違いは引用ブロックと解決トグル・閉じるボタンの有無のみ）。内容確認＋簡易返信欄に加え、起点コメント・返信双方の投稿者本人限定の編集・削除手段（起点の削除は返信も道連れに削除する）、解決する切り替えボタン（起点コメントのみ。一覧側`InlineCommentItem`と同じ判定・マークアップを個別に実装。ただし一覧側は広い画面ではホバーでのみ表示し（狭い画面では三点メニューに入る）、ポップオーバー側は常に表示する——解決トグルのUIは一覧とポップオーバーで共有コンポーネント化していない。状態バッジは持たない——未解決のコメントに対してしか開かれないため）、引用の帯を表示する。返信は投稿日時の古い順に並べ直して表示する。対象コメントが解決済み（または削除済み）になり`inlineComments`から消えた時点で`pinnedId`/`hoverPreviewId`をクリアしポップオーバーを閉じる | 15.1-15.17, 4.6, 2.7, 9.5 | use-highlight-hit-test(P0), resolved-range(P0), createReply(P0), resolve(P0), update(P0), updateReply(P0), remove(P0), removeReply(P0), MentionAwareCommentInput(P0) | Service, State |
 | MentionAwareCommentInput | Client / UI | メンション対応コメント入力の共有部品（CodeMirrorエディタ組み立て・メンション補完・送信・エラー表示）。永続化は持たず`onSubmit`で注入される。`InlineCommentForm`・`InlineCommentPopoverEntry`・`InlineCommentPreviewPopover`の3つから使われる。一覧側の返信・編集（`InlineCommentReplies`、`InlineCommentItem`）は`CommentEditor`を使い、この部品は使わない | 17.2, 17.5 | `CodeMirrorEditorComment`(P0), `createMentionCompletionExtension`(P0), fetchMentionUsers(P0) | Service |
@@ -597,7 +609,7 @@ function hasRenderingElements(container: HTMLElement): boolean;
 | Field | Detail |
 |---|---|
 | Intent | 除外対象のサブツリーを読み飛ばしたプレーンテキストと、テキストオフセット⇄DOM位置の双方向の対応を構築する。「このコンテナに今どんな文字が存在するか」の唯一の情報源 |
-| Requirements | 1.2, 1.3, 2.1, 2.2, 2.3, 5.1, 5.2 |
+| Requirements | 1.2, 1.3, 2.1, 2.2, 2.3, 5.1, 5.2, 27.6 |
 
 **Contracts**: Service [ ] / API [ ] / Event [ ] / Batch [ ] / State [x]
 
