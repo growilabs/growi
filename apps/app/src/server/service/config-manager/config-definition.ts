@@ -1699,7 +1699,7 @@ export const CONFIG_DEFINITIONS = {
     defaultValue: 20,
   }),
   // Pacing of the backfill of pre-existing pages, separate from the live queue's above. The
-  // defaults are the ones B3.4's performance run confirmed (design.md, PageLinkBackfillCron).
+  // defaults were set by B3.4's performance run (design.md, PageLinkBackfillCron).
   'backlinks:backfillDutyCyclePercent': defineConfig<number>({
     envVarName: 'BACKLINKS_BACKFILL_DUTY_CYCLE_PERCENT',
     defaultValue: 25,
