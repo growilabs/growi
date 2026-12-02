@@ -602,15 +602,18 @@ Independent of B4/B5.
 
   **Result — performance run, measured 2026-12-02.** The success numbers were agreed before the run.
   Memory and the event-loop p99 met them. The database rate sits at its bound. Duration, the single
-  stall at the 256 KiB cap and the live-read p99 failed. That led to three decisions: the cap was
-  lowered to 160 KiB (now 0.76 s), the duration figure was replaced with the measured one, and the
-  live-read cost is accepted and documented (design.md, PageLinkBackfillCron; reasoning in
-  research.md, "Backfill performance run (B3.4)").
+  stall at the 256 KiB cap and the live-read p99 failed. That led to three decisions:
+  - the cap was lowered to 160 KiB, which brings the longest stall to 0.76 s but also skips long
+    text pages; the real share of those is unknown;
+  - the duration figure was replaced with the measured one;
+  - the live-read cost is accepted and documented.
 
-  How to reproduce:
+  See design.md (PageLinkBackfillCron) for the decisions and research.md ("Decision: backfill pacing defaults and per-app limits after the performance run (B3.4)") for the reasoning.
+
+  How to reproduce (`/256` pins the cap these runs were measured at, which the default no longer is):
   ```
   MONGO_URI=mongodb://mongo:27017/growi?replicaSet=rs0 BACKLINKS_BACKFILL_PERF=1 \
-    BACKLINKS_BACKFILL_PERF_RUNS='tiny:10000@defaults#0,typical:5000@100/100000,typical:45000@defaults' \
+    BACKLINKS_BACKFILL_PERF_RUNS='tiny:10000@defaults/256#0,typical:5000@100/100000/256,typical:45000@defaults/256' \
     pnpm vitest run backfill-perf
   ```
   - **Harness:** `backfill/perf/backfill-perf.exclusive.integ.ts`.
@@ -634,13 +637,13 @@ Independent of B4/B5.
   - Environment: i7-12650H (16 threads), Node v24.15.0, MongoDB 8.2.9, single-node `rs0`,
     `micromark-extension-gfm-table` 2.1.2.
 
-  | Criterion (agreed before the run) | Measured, 45k typical pages at the defaults | Verdict |
+  | Criterion (agreed before the run) | Measured, 45k typical pages at the defaults of the time (256 KiB cap) | Verdict |
   |---|---|---|
   | Duration: 45k pages under 40 min | **65.3 min** (11.5 pages/s, achieved duty 23.4%) | ❌, figure replaced (below) |
-  | Event loop: no single stall over 1 s at the cap, table bodies included | **1,020 ms** at 256 KiB; the sweep below gives **758 ms** at the new 160 KiB default | ❌ at 256, ✅ at 160 |
+  | Event loop: no single stall over 1 s at the cap, table bodies included | **1,020 ms** at 256 KiB; **755 ms** at 160 KiB in the sweep below, and 758 ms on the confirmation run at the new default | ❌ at 256, ✅ at 160 |
   | Event loop: p99 under 50 ms | 4.8 ms at 1 ms resolution / 43.3 ms at Node's default 10 ms | ✅ |
   | Database: about 60 cmd/s or less per app at 20 pages/s | 3.06 cmd/page, so **61 cmd/s at the floor**. The run itself averaged 34.6 and peaked at 47.4 (10 s windows); the tiny run peaked at 59.3 | ✅, at the bound |
-  | Live reads: p99 at most 2× the no-job baseline | page read **153 ms** vs 8.5 ms; `findBacklinks` **186 ms** vs 50 ms; p50 unchanged | ❌, accepted (below) |
+  | Live reads: p99 at most 2× the no-job baseline | page read **153 ms** vs 8.5 ms; `findBacklinks` **186 ms** vs 50 ms; p50 did not rise | ❌, accepted (below) |
   | Memory: resolver growth at 45k pages under 50 MiB | **18.3 MiB** retained (heap + external, 426 B/page; load 146 ms) | ✅ |
 
   **Other runs:**
@@ -667,8 +670,11 @@ Independent of B4/B5.
 
   - The page cycle is linear in size, at 3.5–4.2 ms/KiB for table-dense bodies.
   - The longest stall is 1.2–1.4× the mean.
-  - The maximum of 10 samples varies by about ±25% between runs: 256 KiB gave 1,020 ms in the 45k run
-    and 1,290 ms here.
+  - The maximum of 10 samples varies by about ±13% between runs: six runs at 256 KiB gave
+    990–1,290 ms.
+  - The near-cap pages are sized from the cap, but the mix's other pages are not. At 160 KiB the
+    typical mix's 1% "huge" class (200 KB of text, about 0.22 s per page) is also over the cap and
+    skipped, so the harness counts every page over the cap, not only the near-cap set.
 
   **Heap cap** (`--max-heap-size=614`, the heap production's entrypoint gives a 1 GiB container):
 
@@ -679,22 +685,27 @@ Independent of B4/B5.
   | Uncapped 45k run, for comparison | 1,103 MiB | 1,473 MiB | 20.3 ms | |
 
   The uncapped peak was uncollected garbage: under the cap the heap levels off, nothing runs out of
-  memory and the job is no slower. A 512 MiB container was not measured.
+  memory, and per-profile page cycles stay within about 5% of the uncapped runs. A 512 MiB container
+  was not measured.
 
   The 10k run's live-read p99 (445 / 527 ms) was higher than the 45k run's. The reason is that the
-  26 near-cap pages take about 2.7% of a 10k run's time against 0.7% of a 45k run's, so the p99 falls
-  inside their stalls. During a backfill, a wiki's live-read p99 therefore depends on how many pages
+  20 near-cap pages take about 2.05% of a 10k run's time against 0.47% of a 45k run's, so the p99
+  falls inside their stalls. That run was also heap-capped, which is a confound. During a backfill, a wiki's live-read p99 therefore depends on how many pages
   it has near the cap.
 
   **Caveats:**
   - Local mongod round trips are close to zero and the WiredTiger cache is warm, so cloud runs will
     be slower.
   - The live reads skip HTTP/Express, so a real page view has more chances to wait than the probe.
-  - The baseline p99 rests on about 600 samples per kind, with no warm-up.
+  - The baseline p99 rests on about 600 samples per kind, with no warm-up; its p50 sat slightly above
+    the job window's.
+  - The event-loop p99 is sample-weighted: one sample per stall against hundreds per idle second.
+    The 10 ms-resolution values include the 10 ms interval itself (the idle p50 reads 10.1 ms).
   - The resolver loads every page document, empty and trashed ones included. The seed has neither,
     and its paths average 31 characters.
-  - **Open input:** a real `latestRevisionBodyLength` histogram. Until one exists, the share of pages
-    the 160 KiB cap skips and the duration for a given wiki remain estimates.
+  - **Open input:** real page sizes, which were not available. Until real runs report their skipped
+    counts, the share of pages the 160 KiB cap skips and the duration for a given wiki remain
+    estimates.
 
 - [ ] B3.5 Index the descendants of a recursive duplicate
   - Gap found in review of B2.2. A recursive duplicate bulk-inserts the copied descendants

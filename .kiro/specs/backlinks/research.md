@@ -532,12 +532,12 @@
     releases; a scheduled absolute start time; a control-plane permission endpoint or a shared lease
     (the only options with a real concurrency cap, but infra would have to build them or tenants
     would share state, which is more infra work than the one-time setup allows; revisit only if
-    B3.4 shows the per-app limits and the latency backoff are not enough).
+    the per-app limits prove not enough in practice; B3.4 found them sufficient per app).
   - *Also considered, not adopted*: lazy backfill on page view (cannot work for backlinks, which
     come from other pages' bodies); an infra-run external
-    script that parses pages (the parse needs the app's extractor). The planned fallback if B3.4
-    shows the fixed limits are not enough is backing off when the page's own database round trips
-    slow down (design.md); it needs no permissions or infra work. A candidate to add later: reading
+    script that parses pages (the parse needs the app's extractor). A latency backoff (backing
+    off when the page's own database round trips slow down) was the planned fallback; B3.4 found
+    the fixed limits sufficient and did not add it (design.md). A candidate to add later: reading
     bodies with `secondaryPreferred` (backfill tolerates stale reads, not verified against the
     cluster).
   - *Infra answers (2026-10-21)*: the GROWI.cloud release job updates at most 5 apps every 20
@@ -592,35 +592,48 @@
     - Near the cap they cost 3.5–4.2 ms/KiB, against 2.5 ms/KiB parse-only. So 256 KiB stalls for
       1.0–1.3 s, not the 0.65 s design.md expected.
     - The longest stall runs 1.2–1.4× the mean cycle.
-    - A maximum taken from 10 samples moves by about ±25% between runs.
-  - **The relative live-read bound is structurally unreachable on the request thread.**
-    - Reads wait behind the page cycle in progress. With a 9 ms baseline, "p99 at most 2×" allows
-      no cycle over about 17 ms, and the median cycle is 13 ms.
-    - The median did not move; the tail did, by 153 / 186 ms at the 45k p99.
-    - The p99 depends on the share of run time spent on near-cap pages. That share was 0.7% at 45k
-      pages and 2.7% at 10k pages, where the p99 reached about 0.5 s.
+    - A maximum taken from 10 samples moves by about ±13% between runs: six runs at 256 KiB gave
+      0.99–1.29 s.
+  - **The relative live-read bound is unreachable at any duty that finishes in hours.**
+    - Reads wait behind the synchronous part of the page cycle in progress. With a 9 ms baseline,
+      "p99 at most 2×" lets under 1% of reads wait over 9 ms. The 45k run's cycles put that share
+      at up to about 14% at 25% duty. About 2% duty would meet it, at about 14 h for 45k pages.
+    - The median did not rise; the tail did, by 153 / 186 ms at the 45k p99.
+    - The p99 depends on the share of run time spent on the 20 near-cap pages. That share was
+      0.47% at 45k pages and 2.05% at 10k pages, where the p99 reached about 0.5 s. The 10k run
+      was also the heap-capped one.
   - **The heap peak was garbage.**
     - Uncapped, the job's window peaked at 1.1 GiB of heap.
     - Under a 1 GiB container's heap (`--max-heap-size=614`, as the entrypoint derives it), the heap
-      levelled at about 375 MiB, with the same page cycle and no out-of-memory error.
+      levelled at about 375 MiB, with no out-of-memory error, and the page cycles stayed within
+      about 5% of the uncapped run's (one 10k run).
   - **Database load per app.**
     - 3.06 commands/page, so 61/s at the floor. The 45k run averaged 35/s.
     - About 2.4 KB of oplog per page.
     - Replication delay was not measured: the devcontainer's replica set is a single node.
 - **Decisions**:
-  - **Cap 256 → 160 KiB.** The longest stall drops to about 0.76 s, leaving about 25% room under 1 s
-    for a slower host. 192 KiB passed at 0.96 s with no room. 128 KiB gains little more (0.71 s).
-    How many pages the cap skips is unknown until a real `latestRevisionBodyLength` histogram is
-    available. Each run reports its skipped count, and the cap is tunable.
+  - **Cap 256 → 160 KiB.**
+    - The longest stall drops to about 0.76 s. That is about 25% below 1 s on the measuring machine,
+      and roughly 10–15% for a slower host once the ±13% run-to-run spread is allowed for.
+    - 192 KiB passed at 0.96 s with no room. 128 KiB gains little more (0.71 s).
+    - **Its cost, found in review:** a byte cap is a proxy for parse time and also skips long text.
+      Text costs about 3× less per KiB than table-dense bodies through the page cycle (about 1.1
+      against 3.5–4.2 ms/KiB), so a 195 KiB text page would stall for only about 0.22 s, yet it is
+      skipped. In the assumed mix that is the 1% "huge" class.
+    - No real page-size data was available, so the real share is unknown. Each run counts its
+      skipped pages and logs each with its size, so the first real runs show it, and the cap is
+      tunable.
   - **Duty 25% and floor 20 pages/s are kept.** The duration figure becomes the measured one:
-    about 1.5 min per 1,000 pages, 65 min for 45k. Every faster setting spends a bound that held.
+    about 1.5 min per 1,000 pages, 65 min for 45k (with the 256 KiB cap; about 58 min at 160 KiB on
+    the same mix). Every faster setting spends a bound that held.
   - **The live-request cost is accepted and documented** (design.md, "Accepted cost to live
     requests"), not bounded by a new target picked after the result. Off-thread parsing remains the
     fix that removes it, and it stays deferred.
   - **Batched I/O is not adopted.** The floor already bounds the command rate. Batching would not cut
     the documents or oplog written.
-  - **No latency backoff.** The page-cycle charge includes database round trips, so a slower
-    database already lengthens the rest in proportion.
+  - **No latency backoff.** A slower database never raises an app's demand. Below a 12.5 ms cycle
+    the floor holds the rate at 20 pages/s. Above it, the page-cycle charge, which includes database
+    round trips, lengthens the rest in proportion.
   - **In-memory resolution stays.** It retained 18 MiB at 45k pages.
   - **Checkpoint cadence and lease confirmed.** The longest checkpoint gap was 12.2 s, against a
     60 s lease.
@@ -631,8 +644,13 @@
   - Replacing the 2× live-read bound with an absolute one. No independent latency target exists, and
     choosing a number after seeing the result would only fit the result.
   - A 192 KiB cap. It passes on this machine with no margin, and cloud vCPUs are likely slower.
+  - Keeping 256 KiB. It skips almost nothing, but its 1.0–1.3 s stall breaks the agreed bound.
+  - A cost estimate made before parsing from the body's table content, which would keep long text
+    and skip only pages predicted to stall. It is deferred: without real page sizes, the share of
+    text it would save is unknown, and it needs a code change and a new run.
 - **Revisit when**:
-  - a body-size histogram shows the 160 KiB cap skips a meaningful share of pages;
+  - the skipped-page counts of real runs show the 160 KiB cap skips a meaningful share of pages
+    (then the table-content cost estimate above);
   - many backfills overlap on the shared cluster and its load shows pressure (then batching or a
     latency backoff);
   - users report slowness during backfills (then off-thread parsing).
