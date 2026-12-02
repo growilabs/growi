@@ -335,7 +335,7 @@
   renames) and depends on Elasticsearch; *lazy on view of the source page* — cannot work, rows live
   under the source page; *lazy start (first backlinks panel open)* — cheap and can be added later
   without changing the job; *admin trigger* — already deferred above.
-- **Open questions (settle in B3.2)**: write ordering between the live listener and the backfill on
+- **Open questions (settled in B3.2, with the cap and the cadence confirmed by B3.4; see design.md, PageLinkBackfillCron)**: write ordering between the live listener and the backfill on
   the same page (can a stale backfill read overwrite fresher rows?); the checkpoint cadence and
   lease length; the policy for a page whose write keeps failing; whether to cap the body size
   parsed, since the per-page rest cannot interrupt a parse and so cannot bound one large page (~1.1 s at
@@ -495,9 +495,10 @@
     body read and the writes were free. By the reviewer's estimate (not measured), a 5 ms page at
     25% duty rests ~15 ms (~40 pages/s per app) and a 1.3 ms note runs 100+ pages/s, so lowering
     the duty barely lowers the database load for small pages. Hence the charge covers the whole
-    page cycle, a page-rate floor bounds the operation rate directly, and B3.4 measures the
-    database side (operations/s, writes, oplog, replication delay) that the event-loop and
-    live-request numbers do not show.
+    page cycle, a page-rate floor bounds the operation rate directly, and B3.4 measured the
+    database side (operations/s, writes, oplog; replication delay could not be measured on a
+    single-node replica set) that the event-loop and live-request numbers do not show (see the
+    B3.4 decision below).
   - *Cloud candidate (2), not adopted: a bounded scope set by infra*: bounding the backfill (for example the last
     year, or the last 10,000 pages) cuts the total work and the
     overlap window, which are the main levers on shared-DB load. As an env value infra sets in the
@@ -516,7 +517,8 @@
     2026-07-07 (batches of 5 to 10), and a 30-app sample (20 random, 10 of the largest or slowest)
     all had the index afterwards. That pace does not predict the backfill's: a `createIndex` took
     seconds to about two minutes per app (the largest, 14 GB of revisions, 109 s), while the
-    backfill runs for much longer under its duty cycle, and its per-app time is not measured yet.
+    backfill runs for much longer under its duty cycle: B3.4 measured about 1.5 min per 1,000
+    pages at the defaults, 65 min for the largest known wiki.
     The precedent supports the facts it records (database naming, active-app count, the plan
     groups) but not the control: a person watching Grafana between batches is the repeated manual
     work the backfill must avoid, and `createIndex` (one call, database-side only) is not a
