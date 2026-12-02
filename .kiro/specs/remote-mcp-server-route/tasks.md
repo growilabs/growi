@@ -111,7 +111,7 @@
   - _Boundary: McpAuth_
   - _Depends: 1.1, 3.1_
 
-- [ ] 4.3 認証済みのリクエストを SDK に渡す、重い層の入口を作る
+- [x] 4.3 認証済みのリクエストを SDK に渡す、重い層の入口を作る
   - サーバーのファクトリから、2026-07-28 版と 2025 年の各版をセッションなしで受ける SDK のハンドラを作り、Express に載せる
   - 呼び出し元の情報を認証情報としてリクエストに付け、解析済みの本文と一緒に SDK に渡す
   - 保持している SDK のハンドラを閉じる手段を持つ
@@ -206,3 +206,6 @@
 - SDK の `registerTool` は、`.refine` つきの入力スキーマも受け付ける（実物の `McpServer` で確認）。`refine` の条件は公開される JSON Schema に現れない。`pageId` も `pagePath` も無い `tools/call` は、ツールの中身に届く前に、SDK が `isError: true` の入力エラーとして返す。
 - 暫定の認証は、利用者を `serializeUserSecurely(owner) as IUserHasId` として返す。直列化後の型は `password`・`apiToken`・`email` を落とした狭い型だが、設計の `McpAuthResult.user` は `IUserHasId` で、下流（呼び出し元の情報、検索、ページの取得）は落とされる項目を読まない。`accessTokenParser` の `req.user` と同じ扱いである。型で閉じるなら `McpAuthResult.user` と `McpCallerContext.user` の型を変えることになるので、`remote-mcp-server-oauth` で差し替えるときに見直す。
 - 既存の `extractBearerToken` は `Bearer `（大文字の B、空白 1 つ）に厳密に一致する。小文字の `bearer` は `missing_token` になる。既存の API と同じ動作だが、RFC 6750 より厳しい。
+- SDK のハンドラ（`createMcpHandler` と `toNodeHandler`）は、内部の例外（ファクトリの例外、変換の失敗、`close()` 後のリクエスト）を自分で捕まえ、固定の 500（-32603 `Internal server error`）を書く。`McpRequestHandler.handle()` は、ほぼ reject しない。ルーターの 500 の分岐が受けるのは、重い層の読み込みの失敗と、応答を書く段階の失敗だけである。SDK の失敗は `onerror` 経由で、`mcp-request-handler.ts` が warn でログに残す。同じコールバックに、クライアントの間違い（415、版の不一致、必須ヘッダーの欠落）も届くので、error にはしていない。
+- 2026-07-28 版のリクエストには、`MCP-Protocol-Version: 2026-07-28` と `Mcp-Method: <method>` のヘッダーが要る（欠けると 400、-32020）。`tools/call` では `Mcp-Name` が `params.name` と一致している必要がある。`params._meta` には `io.modelcontextprotocol/protocolVersion` と `io.modelcontextprotocol/clientCapabilities` が要る。応答は、2026-07-28 版が JSON、2025 年の版が `text/event-stream` である。
+- `toNodeHandler` は、渡された解析済みの本文を使う。ルーターは `bodyParser.json` の後で `handle()` を呼ぶ。SDK は、元のリクエスト（`Authorization` ヘッダーを含む）を `ctx.requestInfo` としてファクトリに渡す。ファクトリはこれを読まない（7.6）。
