@@ -442,9 +442,6 @@ importers:
       axios:
         specifier: ^1.15.0
         version: 1.15.0
-      axios-retry:
-        specifier: ^3.2.4
-        version: 3.9.1
       babel-plugin-superjson-next:
         specifier: ^0.4.2
         version: 0.4.5(next@16.4.6(@babel/core@7.29.7)(@opentelemetry/api@1.9.0)(@playwright/test@1.64.1)(@types/node@24.19.4)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)(sass@1.77.6))(superjson@2.2.2)
@@ -7785,10 +7782,6 @@ packages:
     engines: {node: '>= 10.0.0'}
     deprecated: The AWS SDK for JavaScript (v2) has reached end-of-support, and no longer receives updates. Please migrate your code to use AWS SDK for JavaScript (v3). More info https://a.co/cUPnyil
 
-  axios-retry@3.9.1:
-    resolution: {integrity: sha512-8PJDLJv7qTTMMwdnbMvrLYuvB47M81wRtxQmEdV5w4rgbTXTt+vtPkXwajOfOdSyv/wZICJOC+/UhXH4aQ/R+w==}
-    deprecated: axios-retry is no longer maintained. See https://github.com/softonic/axios-retry for alternatives.
-
   axios@1.15.0:
     resolution: {integrity: sha512-wWyJDlAatxk30ZJer+GeCWS209sA42X+N5jU2jy6oHTp7ufw8uzUTVFBX9+wTfAlhiJXGS0Bq7X6efruWjuK9Q==}
 
@@ -11112,10 +11105,6 @@ packages:
   is-regex@1.1.4:
     resolution: {integrity: sha512-kvRdxDsxZjhzUX07ZnLydzS1TU/TJlTUHHY4YLL87e37oUA49DfkLqgy+VjFocowy29cKvcSiu+kIv728jTTVg==}
     engines: {node: '>= 0.4'}
-
-  is-retry-allowed@2.2.0:
-    resolution: {integrity: sha512-XVm7LOeLpTW4jV19QSH38vkswxoLud8sQ57YwJVTPWdiaI9I8keEhGFpBlslyVsgdQy4Opg8QOLb8YRgsyZiQg==}
-    engines: {node: '>=10'}
 
   is-shared-array-buffer@1.0.3:
     resolution: {integrity: sha512-nA2hv5XIhLR3uVzDDfCIknerhx8XUKnstuOERPNNIinXG7v9u+ohXF67vxm4TPTEPU6lm61ZkwP3c9PCB97rhg==}
@@ -23795,11 +23784,6 @@ snapshots:
       uuid: 3.3.2
       xml2js: 0.4.19
 
-  axios-retry@3.9.1:
-    dependencies:
-      '@babel/runtime': 7.29.7
-      is-retry-allowed: 2.2.0
-
   axios@1.15.0:
     dependencies:
       follow-redirects: 1.16.3(debug@4.4.3)
@@ -27323,8 +27307,6 @@ snapshots:
     dependencies:
       call-bind: 1.0.9
       has-tostringtag: 1.0.2
-
-  is-retry-allowed@2.2.0: {}
 
   is-shared-array-buffer@1.0.3:
     dependencies:

@@ -1,3 +1,4 @@
+import { Issuer } from 'openid-client';
 import passport from 'passport';
 import type { MockInstance } from 'vitest';
 import { mock } from 'vitest-mock-extended';
@@ -277,5 +278,132 @@ describe('setupStrategyById — dispatch and unknown-id boundary', () => {
 
     expect(useSpy).not.toHaveBeenCalled();
     expect(passportService.lastLoadedAt).toBeUndefined();
+  });
+});
+
+describe('ensureOidcStrategySetup — lazy re-setup after a failed boot-time discovery', () => {
+  const ISSUER_URL = 'https://idp.example.com';
+  const COOLDOWN_MS = 30_000;
+
+  let passportService: PassportService;
+  let useSpy: MockInstance<typeof passport.use>;
+  let discoverSpy: MockInstance<typeof Issuer.discover>;
+  let isOidcEnabled: boolean;
+
+  const reachableIssuer = () =>
+    new Issuer({
+      issuer: ISSUER_URL,
+      authorization_endpoint: `${ISSUER_URL}/auth`,
+      token_endpoint: `${ISSUER_URL}/token`,
+      userinfo_endpoint: `${ISSUER_URL}/userinfo`,
+      jwks_uri: `${ISSUER_URL}/jwks`,
+    });
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+
+    isOidcEnabled = true;
+    passportService = new PassportService(mock<Crowi>({ configManager }));
+    useSpy = vi.spyOn(passport, 'use').mockReturnValue(passport);
+    vi.spyOn(passport, 'unuse').mockReturnValue(passport);
+    vi.spyOn(configManager, 'getConfig').mockImplementation((key) => {
+      switch (key) {
+        case 'security:passport-oidc:isEnabled':
+          return isOidcEnabled;
+        case 'security:passport-oidc:issuerHost':
+          return ISSUER_URL;
+        case 'security:passport-oidc:clientId':
+          return 'test-client-id';
+        case 'security:passport-oidc:clientSecret':
+          return 'test-client-secret';
+        case 'security:passport-oidc:discoveryRetries':
+          // the boot-time retry budget; the lazy path must not use it
+          return 3;
+        case 'security:passport-oidc:oidcIssuerTimeoutOption':
+          return 5000;
+        case 'security:passport-oidc:timeoutMultiplier':
+          return 1.5;
+        default:
+          return undefined;
+      }
+    });
+    vi.spyOn(configManager, 'getConfigLegacy').mockReturnValue(
+      `http://localhost:3000/passport/oidc/callback`,
+    );
+    discoverSpy = vi.spyOn(Issuer, 'discover');
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('sets up OIDC when the issuer has become reachable', async () => {
+    discoverSpy.mockResolvedValue(reachableIssuer());
+
+    await expect(passportService.ensureOidcStrategySetup()).resolves.toBe(true);
+
+    expect(passportService.isOidcStrategySetup).toBe(true);
+    expect(useSpy).toHaveBeenCalledWith('oidc', expect.anything());
+  });
+
+  it('returns true without discovering again once OIDC is set up', async () => {
+    discoverSpy.mockResolvedValue(reachableIssuer());
+    await passportService.ensureOidcStrategySetup();
+
+    await expect(passportService.ensureOidcStrategySetup()).resolves.toBe(true);
+
+    expect(discoverSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns false without discovering when OIDC is disabled', async () => {
+    isOidcEnabled = false;
+
+    await expect(passportService.ensureOidcStrategySetup()).resolves.toBe(
+      false,
+    );
+
+    expect(discoverSpy).not.toHaveBeenCalled();
+  });
+
+  it('makes a single discovery attempt and resolves false when the issuer is still unreachable', async () => {
+    discoverSpy.mockRejectedValue(new Error('getaddrinfo ENOTFOUND'));
+
+    await expect(passportService.ensureOidcStrategySetup()).resolves.toBe(
+      false,
+    );
+
+    expect(discoverSpy).toHaveBeenCalledTimes(1);
+    expect(passportService.isOidcStrategySetup).toBe(false);
+  });
+
+  it('runs one setup for concurrent callers and gives them all its result', async () => {
+    discoverSpy.mockResolvedValue(reachableIssuer());
+
+    const results = await Promise.all([
+      passportService.ensureOidcStrategySetup(),
+      passportService.ensureOidcStrategySetup(),
+      passportService.ensureOidcStrategySetup(),
+    ]);
+
+    expect(results).toEqual([true, true, true]);
+    expect(discoverSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not retry within the cooldown after a failure, and recovers once it has passed', async () => {
+    discoverSpy.mockRejectedValueOnce(new Error('getaddrinfo ENOTFOUND'));
+    await passportService.ensureOidcStrategySetup();
+    discoverSpy.mockResolvedValue(reachableIssuer());
+
+    vi.advanceTimersByTime(COOLDOWN_MS - 1);
+    await expect(passportService.ensureOidcStrategySetup()).resolves.toBe(
+      false,
+    );
+    expect(discoverSpy).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(1);
+    await expect(passportService.ensureOidcStrategySetup()).resolves.toBe(true);
+    expect(discoverSpy).toHaveBeenCalledTimes(2);
+    expect(passportService.isOidcStrategySetup).toBe(true);
   });
 });
