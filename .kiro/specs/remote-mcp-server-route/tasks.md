@@ -59,7 +59,7 @@
   - _Requirements: 2.11, 7.6_
   - _Depends: 1.1_
 
-- [ ] 3.2 全文検索の MCP 用のツールを宣言する
+- [x] 3.2 全文検索の MCP 用のツールを宣言する
   - 名前 `search_pages`、MCP クライアントの AI 向けの説明、読み取り専用であることの annotation、出力の定義を宣言する。入力の定義は、共有関数のものを使う
   - 共有関数の結果を MCP 向けの出力に写す。使えない・失敗は、固定の文言にする
   - 完了の状態: 成功のとき各ページの ID・パス・抜粋と総件数が返ること、失敗の出力に例外の文面が含まれないことを、単体テストで確かめられる
@@ -202,3 +202,4 @@
 
 - `tools/shared` の barrel を読み込むと、`search-pages.ts` 経由でユーザーグループの Mongoose モデルの実物が読み込まれる。`mongoose` を丸ごと差し替えているテストは、barrel を読み込むと失敗する。そのため `get-page-content-tool.ts` だけは `./shared/read-page-content` を直接読み込んでいる（既存の spec を変えない制約のため）。barrel を読み込む側のテストでは、共有関数のモジュールを差し替える。
 - `searchPagesInputSchema` / `readPageContentInputSchema` は具体的な zod のオブジェクトで、`SearchPagesInput` / `ReadPageContentInput` は既定値を適用した後の型である。スキーマを通さずに共有関数を呼ばない。
+- SDK（`@modelcontextprotocol/server` 2.4.0）の `registerTool` は、`outputSchema` に `z.discriminatedUnion` をそのまま受け付ける（実物の `McpServer` で確認）。出力される JSON Schema は最上位が `type: object` になり、`structuredContent` はこのスキーマで検証される。`.array().readonly()` も変換できる。
