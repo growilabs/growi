@@ -72,3 +72,28 @@ cleanup 済みの両 sub-spec（gateway / manager）は historical record とし
 - **Design direction**: Competing Consumers + per-namespace lease（同一 image / config の N replica + `vault_instructions` への atomic claim + `namespace_leases` collection で `.git/index.lock` race を回避、failover は per-instruction TTL の秒オーダー）。
 - **Brief**: [.kiro/specs/growi-vault-ha/brief.md](../growi-vault-ha/brief.md) — Problem / Current State / Desired Outcome / Approach / Scope / Boundary Candidates / Out of Boundary / Upstream / Existing Spec Touchpoints / Constraints を保持。
 - **Sibling spec への波及方針**: resilience の heartbeat / instanceId primitive は本 spec 内で共通基盤に抽出 (resilience spec 本体は無変更)。reconcile の sub-tree 並行発火は冪等性に委ねるか namespace lease で serialize するかを design 段階で確定 (reconcile spec 本体は無変更、Implementation Notes に 1 行追記の方針)。
+
+---
+
+## 改名まわりの未解決の不具合
+
+配下のあるページの改名を Vault に反映する処理（#12360）で、直していないと明記した 4 件。spec を新しく作るほどの規模ではないため、不具合の修正として 1 件ずつ PR にする。
+
+- [ ] **問題 4: 新しいパスの `$&` などが、置き換えの記号として展開される** — PR #12361。`convertToNewAffiliationPath` と配下の複製処理で、新しいパスを書いたとおりに使う。改名・複製・変更提案の入口の `isCreatablePage` が `$` を拒否するため、利用者が踏む不具合ではなく、予防の修正。
+- [ ] **問題 3: 中断した改名を再開すると、パスが二重に深くなる** — 着手中（ブランチ `fix/vault-resume-rename-double-depth`）。`/a` を `/a/b` に改名して再開すると、GROWI 本体で改名済みの配下がもう一度書き換えられ、`/a/b/b/x` になる（再現テストで確認済み）。Vault でも、フォルダごと動かす指示（`rename-prefix`）がもう一度出て二重に深くなる。範囲:
+  - 再開では、改名済みの配下を書き換えない。自分の配下への改名に限らず、すべての再開に効かせる。
+  - 改名の前から改名先と同じパスに空のページとその子がある場合（`/a` の配下に空の `/a/b` と `/a/b/c`）も、正しく扱う。
+  - 再開の通知は `listed-pages` にし、Vault では残りのページを 1 件ずつ動かす。DB の書き込みを v4 用にするか v5 用にするかは、通知の種類で決めない。
+  - growi-vault-gateway の design.md（`listed-pages` は v4 用、という記述）と、growi-vault-manager の research.md の Decision I（再開では二重に深くなりうる、という記述）を直す。
+  - 範囲外: 再開では、Vault への指示が 1 ページにつき 2 件出る（再開はまれなので許容する）。
+- [ ] **問題 1: すでに食い違っている Vault が直らない** — 未着手。v8.0.0〜v8.0.12 で配下のあるページを改名したサイトでは、Vault の古いパスにファイルが残り、新しいパスに無い。いまの対処は、管理画面から Vault を作り直すよう案内することだけ。
+- [ ] **問題 2: 改名の処理中に、まだ動いていない配下を編集すると、古いパスにファイルが残る** — 未着手。`rename-prefix` を出したあとに、まだ GROWI で改名されていない配下が編集された場合に限られる（改名の直前に保存されたページの分は、#12360 の `retargetPendingUpserts` で直っている）。
+
+問題 1・2 は、どちらも「Vault にあって GROWI に無いファイルを見つけて消す仕組み」が要るので、まとめて設計し、案を決めてから実装する（作り直しの案内だけで足りる、という結論もありうる）。いまの自動のずれ検出（`drift-detector.ts`）と手動の再同期は `bulk-upsert` しか出さないので、ファイルを消せない。この仕組みで回収できるべき場合:
+
+- 問題 1・2 そのもの
+- 配下の改名で、あるバッチの DB への書き込みだけが失敗した場合（GROWI では古いパスのまま、Vault ではフォルダごと動いている。コードを読んだだけで、確かめていない）
+- `rename-prefix` の書き込みが 1 回のやり直しでも失敗し、捨てられた場合（後のバッチで出し直す修正は、`retargetPendingUpserts` と組み合わさると `/a` → `/a/b` でパスが二重に書き換わるので採らなかった）
+- 配下のパスの大文字小文字が親と食い違う場合（GROWI は区別せずに書き換え、vault-manager は区別してフォルダを探す。そういうサイトが実在するかは確かめていない）
+- vault-manager が諦めた `remove` / `rename-prefix` が残すファイル（growi-vault-manager の要件 14）
+- 改名の途中で、あるバッチの DB への書き込みのあと、Vault への通知を送る前に止まった場合
