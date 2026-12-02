@@ -111,6 +111,29 @@ describe('clearCellsInRange', () => {
     expect(result.cursor).toBe(4);
   });
 
+  it('keeps a separator that follows an escaped backslash at the edge of the selection', () => {
+    // `a\\` is a cell ending in a backslash; select "| b" from the separator after it
+    const result = clear('| a\\\\| b | c |', 5, 8);
+
+    expect(result.lines).toEqual(['| a\\\\| | c |']);
+    expect(result.cursor).toBe(6);
+  });
+
+  it('keeps a separator that follows an escaped backslash inside the selection', () => {
+    // select "a\\| b"
+    const result = clear('| a\\\\| b | c |', 2, 8);
+
+    expect(result.lines).toEqual(['| | | c |']);
+    expect(result.cursor).toBe(2);
+  });
+
+  it('changes nothing for a cursor between a backslash and its pipe', () => {
+    const result = clear('| a \\| b | c |', 5, 5);
+
+    expect(result.lines).toEqual(['| a \\| b | c |']);
+    expect(result.cursor).toBe(5);
+  });
+
   it('clears only the cells of a row selected with its line break', () => {
     const result = clear(`${TABLE}\ntext`, 25, 36);
 

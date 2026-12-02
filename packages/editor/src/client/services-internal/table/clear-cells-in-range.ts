@@ -29,21 +29,30 @@ type CellEdit = {
   readonly insert: string;
 };
 
+// A backslash and the character after it, e.g. `\|` (cell text) or `\\`
+const escapePairRE = /\\./g;
+
 // Keeps only the cell separators, so the row keeps its columns.
-// An escaped pipe `\|` is cell text and is never split.
+// An escape pair is cell text and is never split; pairs are counted from
+// the line start so that `\\|` reads as `\\` followed by a separator.
 const keepCellSeparators = (
   state: EditorState,
   line: Line,
   from: number,
   to: number,
 ): CellEdit => {
-  const start =
-    from > line.from && state.sliceDoc(from - 1, from + 1) === '\\|'
-      ? from - 1
-      : from;
-  const end =
-    to < line.to && state.sliceDoc(to - 1, to + 1) === '\\|' ? to + 1 : to;
-  const insert = state.sliceDoc(start, end).replace(/\\\||[^|]/g, '');
+  if (from === to) {
+    return { from, to, insert: '' };
+  }
+  let start = from;
+  let end = to;
+  for (const match of line.text.matchAll(escapePairRE)) {
+    const pairFrom = line.from + match.index;
+    const pairTo = pairFrom + match[0].length;
+    if (pairFrom < start && start < pairTo) start = pairFrom;
+    if (pairFrom < end && end < pairTo) end = pairTo;
+  }
+  const insert = state.sliceDoc(start, end).replace(/\\.|[^|]/g, '');
   return { from: start, to: end, insert };
 };
 
