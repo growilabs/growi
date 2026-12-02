@@ -30,6 +30,14 @@ export const BacklinksBackfillJobStatus = {
 export type BacklinksBackfillJobStatus =
   (typeof BacklinksBackfillJobStatus)[keyof typeof BacklinksBackfillJobStatus];
 
+/** Which admin command wrote a pending request, as stored in `requestType`. */
+export const BackfillRequestType = {
+  START: 'start',
+  RESUME: 'resume',
+} as const;
+export type BackfillRequestType =
+  (typeof BackfillRequestType)[keyof typeof BackfillRequestType];
+
 /**
  * The job document as the admin sees it; dates are ISO 8601 strings. Start, Stop and Resume
  * return this, read from their own write.
