@@ -15,6 +15,8 @@ import {
   ROW_CLASS_NAME,
 } from './truncated-path-row-classes';
 
+import styles from './TruncatedPathRow.module.scss';
+
 interface SearchResultPagePathProps {
   readonly path: string;
   /** Spacing from the caller (e.g. margins); the row sizes itself */
@@ -91,7 +93,7 @@ export const SearchResultPagePath = memo(
     return (
       <span
         ref={containerRef}
-        className={`${ROW_CLASS_NAME} ${className ?? ''}`}
+        className={`${styles.row} ${ROW_CLASS_NAME} ${className ?? ''}`}
         title={fullPath}
       >
         {isRoot ? (

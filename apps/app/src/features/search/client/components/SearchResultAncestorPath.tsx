@@ -16,6 +16,8 @@ import {
   ROW_CLASS_NAME,
 } from './truncated-path-row-classes';
 
+import styles from './TruncatedPathRow.module.scss';
+
 const { isTrashPage, isTrashTopPage } = pagePathUtils;
 
 interface SearchResultAncestorPathProps {
@@ -75,7 +77,11 @@ export const SearchResultAncestorPath = memo(
     const isInTrash = isTrashPage(path) && !isTrashTopPage(path);
 
     return (
-      <span ref={containerRef} className={ROW_CLASS_NAME} title={fullPath}>
+      <span
+        ref={containerRef}
+        className={`${styles.row} ${ROW_CLASS_NAME}`}
+        title={fullPath}
+      >
         <PagePathHierarchicalLink
           linkedPagePath={ROOT_LINKED_PAGE_PATH}
           isInTrash={isInTrash}
