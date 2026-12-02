@@ -229,14 +229,23 @@ const flushCoalesceBuffer = async (
   );
 };
 
+/**
+ * A path already at or under the new prefix is left as it is: when a page is
+ * renamed to under itself (`/a` -> `/a/b`), that is where the page and the
+ * descendants the rename has already moved are.
+ */
 const retargetPath = (
   pagePath: string,
   oldPrefix: string,
   newPrefix: string,
-): string =>
-  pagePath.startsWith(`${oldPrefix}/`)
+): string => {
+  if (pagePath === newPrefix || pagePath.startsWith(`${newPrefix}/`)) {
+    return pagePath;
+  }
+  return pagePath.startsWith(`${oldPrefix}/`)
     ? `${newPrefix}${pagePath.slice(oldPrefix.length)}`
     : pagePath;
+};
 
 // ---------------------------------------------------------------------------
 // Factory
@@ -433,11 +442,7 @@ export const createVaultDispatcher = (
         // Compute current namespaces and enqueue an upsert per namespace.
         const { current } = namespaceMapper.computePageNamespaces(page);
         for (const ns of current) {
-          enqueueUpsert(ns, {
-            pageId,
-            pagePath,
-            revisionId,
-          });
+          enqueueUpsert(ns, { pageId, pagePath, revisionId });
         }
         return;
       }
@@ -478,11 +483,7 @@ export const createVaultDispatcher = (
         if (leftNamespaces.length === 0) {
           if (revisionId) {
             for (const ns of current) {
-              enqueueUpsert(ns, {
-                pageId,
-                pagePath,
-                revisionId,
-              });
+              enqueueUpsert(ns, { pageId, pagePath, revisionId });
             }
           }
           return;

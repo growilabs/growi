@@ -875,6 +875,39 @@ describe('VaultDispatcher', () => {
       expect(writtenPaths('remove')).toEqual(['public /new/parent/child']);
     });
 
+    it('leaves the paths already under the new prefix as they are when the page is renamed to under itself', async () => {
+      const { createVaultDispatcher, COALESCE_WINDOW_MS } = await import(
+        './vault-dispatcher'
+      );
+      const dispatcher = createVaultDispatcher(
+        buildMapper({ current: ['public'] }),
+      );
+
+      await dispatcher.onBulkOperation({
+        type: 'rename-prefix',
+        namespaces: ['public'],
+        oldPrefix: '/a',
+        newPrefix: '/a/b',
+        operation,
+      });
+      const edit = (id: string, path: string) =>
+        dispatcher.onPageChanged({
+          type: 'update',
+          page: buildPage({ _id: { toString: () => id }, path }),
+          revisionId: 'rev-1',
+        });
+      await edit('renamed-page', '/a/b');
+      await edit('moved-already', '/a/b/x');
+      await edit('not-reached-yet', '/a/y');
+      await vi.advanceTimersByTimeAsync(COALESCE_WINDOW_MS + 1);
+
+      expect(writtenPaths('upsert')).toEqual([
+        'public /a/b',
+        'public /a/b/x',
+        'public /a/b/y',
+      ]);
+    });
+
     it('is written to the old path again once the rename has settled', async () => {
       const { createVaultDispatcher, COALESCE_WINDOW_MS } = await import(
         './vault-dispatcher'

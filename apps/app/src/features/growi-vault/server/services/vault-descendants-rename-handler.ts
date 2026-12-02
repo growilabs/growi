@@ -80,6 +80,8 @@ export const createVaultDescendantsRenameHandler = (
     );
     if (namespaces.size === 0) return;
 
+    // Called before any await: PageService emits 'renameDescendantsSettled'
+    // right after the last batch, and the dispatcher must have seen it by then.
     await warnOnFailure(
       dispatcher.onBulkOperation({
         type: 'rename-prefix',
