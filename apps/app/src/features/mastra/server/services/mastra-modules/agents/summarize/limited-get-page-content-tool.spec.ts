@@ -11,6 +11,7 @@ import {
 
 import { getPageContentTool } from '../../tools/get-page-content-tool';
 import { limitedGetPageContentTool } from './limited-get-page-content-tool';
+import { isPartialCoverage } from './page-read-budget';
 import type {
   PageReadBudget,
   SummarizeRequestContextShape,
@@ -355,6 +356,112 @@ describe('limitedGetPageContentTool', () => {
         page: { content: 'ab', hasMore: true },
       });
       expect(budget.used).toBe(2);
+    });
+  });
+
+  describe('tracking whether the whole page reached the LLM', () => {
+    const TOTAL_LINES = 1200;
+
+    // What getPageContentTool returns for lines [offset, offset + 499].
+    const okLines = (offset: number) => {
+      const lastLine = Math.min(offset + 499, TOTAL_LINES);
+      return {
+        result: 'ok' as const,
+        page: {
+          pageId: 'p1',
+          path: '/page1',
+          totalLines: TOTAL_LINES,
+          content: Array.from(
+            { length: lastLine - offset + 1 },
+            (_, i) => `l${offset + i}`,
+          ).join('\n'),
+          offset,
+          limit: 500,
+          hasMore: lastLine < TOTAL_LINES,
+        },
+      };
+    };
+
+    const readAll = async (
+      offsets: readonly number[],
+      requestContext: RequestContext<SummarizeRequestContextShape>,
+    ): Promise<void> => {
+      for (const offset of offsets) {
+        delegateSpy.mockResolvedValueOnce(okLines(offset));
+        // biome-ignore lint/performance/noAwaitInLoops: reads are sequential, as the agent makes them
+        await invokeExecute({ pageId: 'p1', offset }, requestContext);
+      }
+    };
+
+    it('reports full coverage once every line has been read', async () => {
+      const requestContext = buildRequestContext();
+      const budget = buildBudget(60_000);
+      requestContext.set('pageReadBudget', budget);
+
+      await readAll([1, 501, 1001], requestContext);
+
+      expect(isPartialCoverage(budget)).toBe(false);
+    });
+
+    it('reports partial coverage when the reads skipped part of the page before reaching its end', async () => {
+      const requestContext = buildRequestContext();
+      const budget = buildBudget(60_000);
+      requestContext.set('pageReadBudget', budget);
+
+      await readAll([1, 701], requestContext);
+
+      expect(isPartialCoverage(budget)).toBe(true);
+    });
+
+    it('reports partial coverage when the budget cut the last body', async () => {
+      const requestContext = buildRequestContext();
+      const budget = buildBudget(100, 90);
+      requestContext.set('pageReadBudget', budget);
+      delegateSpy.mockResolvedValue(okWithContent('y'.repeat(500), false));
+
+      await invokeExecute({ pageId: 'p1', offset: 1 }, requestContext);
+
+      expect(isPartialCoverage(budget)).toBe(true);
+    });
+
+    it.each([
+      [
+        'a failure response',
+        { result: 'not_found_or_forbidden' as const, reason: 'gone' },
+      ],
+      [
+        'an outline-only response',
+        {
+          ...okOutlineOnly(),
+          page: { ...okOutlineOnly().page, totalLines: TOTAL_LINES },
+        },
+      ],
+    ])('keeps full coverage after %s', async (_label, response) => {
+      const requestContext = buildRequestContext();
+      const budget = buildBudget(60_000);
+      requestContext.set('pageReadBudget', budget);
+      await readAll([1, 501, 1001], requestContext);
+      delegateSpy.mockResolvedValueOnce(response);
+
+      await invokeExecute({ pageId: 'p1' }, requestContext);
+
+      expect(isPartialCoverage(budget)).toBe(false);
+    });
+
+    it('keeps full coverage after it answers limit_exceeded', async () => {
+      const requestContext = buildRequestContext();
+      const budget = buildBudget(60_000);
+      requestContext.set('pageReadBudget', budget);
+      await readAll([1, 501, 1001], requestContext);
+      budget.used = budget.limit;
+
+      const result = await invokeExecute(
+        { pageId: 'p1', offset: 1 },
+        requestContext,
+      );
+
+      expect(result.result).toBe('limit_exceeded');
+      expect(isPartialCoverage(budget)).toBe(false);
     });
   });
 

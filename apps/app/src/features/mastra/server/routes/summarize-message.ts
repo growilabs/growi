@@ -36,6 +36,7 @@ import { resolveEffectiveModelKey } from '../services/ai-sdk-modules/llm-provide
 import { getProviderOptionsForModel } from '../services/ai-sdk-modules/resolve-provider-options';
 import { mastra } from '../services/mastra-modules';
 import type { summarizeAgent } from '../services/mastra-modules/agents/summarize';
+import { isPartialCoverage } from '../services/mastra-modules/agents/summarize/page-read-budget';
 import type {
   PageReadBudget,
   SummarizeRequestContextShape,
@@ -125,6 +126,7 @@ type StartedSummary = {
   readonly stream: SummarizeStream;
   // Closed by whoever ends the run: pipeSummaryRun, or the throw below.
   readonly usageMeter: UsageMeter;
+  readonly pageReadBudget: PageReadBudget;
 };
 
 const startSummarizeStream = async (
@@ -143,7 +145,7 @@ const startSummarizeStream = async (
   });
 
   // Built per request so concurrent summaries never share a budget. The same
-  // object is read by the tool and by the per-step tool gate.
+  // object is read by the tool, the per-step tool gate, and the settle step.
   const pageReadBudget: PageReadBudget = { used: 0, limit: PAGE_READ_LIMIT };
   const requestContext = new RequestContext<SummarizeRequestContextShape>();
   requestContext.set('user', req.user);
@@ -165,7 +167,7 @@ const startSummarizeStream = async (
         abortSignal: abortOnDisconnect(res),
       },
     );
-    return { stream, usageMeter };
+    return { stream, usageMeter, pageReadBudget };
   } catch (error) {
     usageMeter.close({ outcome: 'failed' });
     throw error;
@@ -207,6 +209,7 @@ type SummaryRun = {
   readonly page: SummaryPage;
   readonly stream: SummarizeStream;
   readonly usageMeter: UsageMeter;
+  readonly pageReadBudget: PageReadBudget;
   readonly startMetadata: CustomUIMessageMetadata;
   // Undefined when addActivity failed to begin tracking.
   readonly activityId: string | undefined;
@@ -236,7 +239,7 @@ const settleSummaryRun = async (
   writer: UIMessageStreamWriter,
   state: SummaryRelayState,
 ): Promise<UsageMeterOutcome> => {
-  const { res, stream, activityId } = run;
+  const { res, stream, pageReadBudget, activityId } = run;
   // The fail-safe finalizer has recorded that attempt.
   if (res.destroyed) return 'failed';
   // The client already got the error chunk; awaiting the stream's promises
@@ -254,7 +257,13 @@ const settleSummaryRun = async (
   // The client may have left while the promises above settled.
   if (res.destroyed) return 'failed';
 
-  const messageMetadata: CustomUIMessageMetadata = { finishReason };
+  // Req 2.2: the client states partial coverage from this flag, not from
+  // the LLM's own wording.
+  const messageMetadata: CustomUIMessageMetadata = isPartialCoverage(
+    pageReadBudget,
+  )
+    ? { finishReason, partialCoverage: true }
+    : { finishReason };
   writer.write({ type: 'message-metadata', messageMetadata });
   logger.info(
     {
@@ -345,12 +354,8 @@ export const summarizeMessageHandlersFactory: SummarizeMessageHandlersFactory =
             sourceRevisionId: getIdStringForRef(page.revision),
             capturedAt: new Date().toISOString(),
           };
-          const { stream, usageMeter } = await startSummarizeStream(
-            req,
-            res,
-            crowi,
-            page,
-          );
+          const { stream, usageMeter, pageReadBudget } =
+            await startSummarizeStream(req, res, crowi, page);
           pipeSummaryRun({
             req,
             res,
@@ -358,6 +363,7 @@ export const summarizeMessageHandlersFactory: SummarizeMessageHandlersFactory =
             page,
             stream,
             usageMeter,
+            pageReadBudget,
             startMetadata,
             activityId: res.locals.activity?._id,
           });

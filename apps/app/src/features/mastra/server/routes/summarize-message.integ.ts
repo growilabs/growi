@@ -1,13 +1,7 @@
 /**
- * Drift guard (rules/activity-recording.md Rule 1): the PAGE_AI_SUMMARIZE row
- * must settle with its operator. The emit runs inside the stream's `execute`,
- * before the response ends; moved after the response finishes, the fail-safe
- * finalizer clears the pending context first and the row settles with
- * `user: null`.
- *
- * Real: addActivity, the ActivityService listener, settle, prisma, and the
- * route's HTTP stream. Mocked: the Mastra registry barrel and toAISdkStream
- * (cannot load under vitest), model-key resolution, and the Page lookup.
+ * POST /summary against the real Crowi stack. Mocked throughout: the Mastra
+ * registry barrel and toAISdkStream (cannot load under vitest), and
+ * model-key resolution.
  */
 
 import type { IUserHasId } from '@growi/core';
@@ -79,6 +73,12 @@ async function waitForActivityRows(
   );
 }
 
+// Drift guard (rules/activity-recording.md Rule 1): the PAGE_AI_SUMMARIZE row
+// must settle with its operator. The emit runs inside the stream's `execute`,
+// before the response ends; moved after the response finishes, the fail-safe
+// finalizer clears the pending context first and the row settles with
+// `user: null`. Real: addActivity, the ActivityService listener, settle,
+// prisma, and the route's HTTP stream. The Page lookup is mocked here.
 describe('POST /summary — settles PAGE_AI_SUMMARIZE with its operator (drift guard)', () => {
   let crowi: Crowi;
   let testUser: IUserHasId;
@@ -169,5 +169,112 @@ describe('POST /summary — settles PAGE_AI_SUMMARIZE with its operator (drift g
     expect(rows).toHaveLength(1);
     expect(rows[0].action).toBe(SupportedAction.ACTION_PAGE_AI_SUMMARIZE);
     expect(rows[0].userId).toBe(testUser._id.toString());
+  });
+});
+
+// Req 4.1 / 4.2 against the real viewer-filtered finders: a page the viewer
+// cannot see must be indistinguishable from one that does not exist, via
+// both lookup paths. The owner's 200 is the control that the forbidden page
+// really exists and resolves.
+describe('POST /summary — answers a page the viewer cannot see exactly as a missing one', () => {
+  const OWNER_USERNAME = 'summarize-message-integ-owner';
+  const VIEWER_USERNAME = 'summarize-message-integ-viewer';
+  const OWNER_ONLY_PATH = '/summarize-message-integ-owner-only';
+  const MISSING_PATH = '/summarize-message-integ-missing';
+
+  const stream = vi.fn(async () => ({
+    uiChunks: SUMMARY_CHUNKS,
+    usage: Promise.resolve({}),
+    finishReason: Promise.resolve('stop'),
+    steps: Promise.resolve([]),
+  }));
+  let crowi: Crowi;
+  let app: express.Application;
+  let owner: IUserHasId;
+  let viewer: IUserHasId;
+  let currentUser: IUserHasId;
+  let ownerOnlyPageId: string;
+
+  beforeAll(async () => {
+    crowi = await getInstance();
+    owner = await crowi.models.User.create({
+      name: 'Summarize Message Integ Owner',
+      username: OWNER_USERNAME,
+      email: 'summarize-message-integ-owner@example.com',
+    });
+    viewer = await crowi.models.User.create({
+      name: 'Summarize Message Integ Viewer',
+      username: VIEWER_USERNAME,
+      email: 'summarize-message-integ-viewer@example.com',
+    });
+    const Page = mongoose.model<PageDocument, PageModel>('Page');
+    const ownerOnlyPage = await Page.create({
+      path: OWNER_ONLY_PATH,
+      grant: Page.GRANT_OWNER,
+      grantedUsers: [owner._id],
+      creator: owner._id,
+      lastUpdateUser: owner._id,
+      revision: new Types.ObjectId(),
+    });
+    ownerOnlyPageId = ownerOnlyPage._id.toString();
+
+    const { summarizeMessageHandlersFactory } = await import(
+      './summarize-message'
+    );
+    const handlers = summarizeMessageHandlersFactory(crowi);
+    addCustomFunctionToResponse(express);
+    app = express();
+    app.use(express.json());
+    app.post(
+      '/summary',
+      (req: Request, _res: Response, next: NextFunction) => {
+        Object.assign(req, { user: currentUser });
+        next();
+      },
+      handlers[handlers.length - 1],
+    );
+  }, 120_000);
+
+  beforeEach(() => {
+    stream.mockClear();
+    mocks.getAgent.mockReturnValue({ stream });
+  });
+
+  afterAll(async () => {
+    await mongoose.model('Page').deleteMany({ path: OWNER_ONLY_PATH });
+    await crowi.models.User.deleteMany({
+      username: { $in: [OWNER_USERNAME, VIEWER_USERNAME] },
+    });
+  });
+
+  it.each([
+    {
+      by: 'pageId',
+      ownerOnly: () => ({ pageId: ownerOnlyPageId }),
+      missing: () => ({ pageId: new Types.ObjectId().toString() }),
+    },
+    {
+      by: 'pagePath',
+      ownerOnly: () => ({ pagePath: OWNER_ONLY_PATH }),
+      missing: () => ({ pagePath: MISSING_PATH }),
+    },
+  ])('via $by', async ({ ownerOnly, missing }) => {
+    currentUser = owner;
+    await request(app).post('/summary').send(ownerOnly()).expect(200);
+    stream.mockClear();
+
+    currentUser = viewer;
+    const forbiddenResponse = await request(app)
+      .post('/summary')
+      .send(ownerOnly());
+    const missingResponse = await request(app).post('/summary').send(missing());
+
+    expect(forbiddenResponse.status).toBe(404);
+    expect(missingResponse.status).toBe(404);
+    expect(forbiddenResponse.body).toEqual(missingResponse.body);
+    expect(forbiddenResponse.headers['content-type']).not.toMatch(
+      /text\/event-stream/,
+    );
+    expect(stream).not.toHaveBeenCalled();
   });
 });

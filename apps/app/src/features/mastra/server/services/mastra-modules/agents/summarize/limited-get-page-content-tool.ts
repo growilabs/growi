@@ -5,7 +5,11 @@ import { z } from 'zod';
 import loggerFactory from '~/utils/logger';
 
 import { getPageContentTool } from '../../tools/get-page-content-tool';
-import { fitPageToBudget, isPageReadBudgetExhausted } from './page-read-budget';
+import {
+  fitPageToBudget,
+  isPageReadBudgetExhausted,
+  recordPageRead,
+} from './page-read-budget';
 import type { SummarizeRequestContextShape } from './request-context';
 
 const logger = loggerFactory(
@@ -125,6 +129,11 @@ export const limitedGetPageContentTool = createTool({
       pageReadBudget.limit - pageReadBudget.used,
     );
     pageReadBudget.used += consumed;
+    pageReadBudget.coverage = recordPageRead(
+      pageReadBudget.coverage,
+      typedResult.page,
+      page,
+    );
     return { ...typedResult, page };
   },
 });

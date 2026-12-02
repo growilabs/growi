@@ -4,17 +4,27 @@ import type { MastraRequestContextShape } from '../../types/request-context';
  * Per-request page-read budget propagated through the request context, in
  * characters sent to the LLM.
  *
- * `used` is intentionally mutable: it is per-request accumulation state
- * scoped to a single RequestContext instance and is never shared across
- * request boundaries (Requirement 1.5 — concurrent requests must not leak
- * budget consumption into each other). The limited get-page-content tool
- * increments `used` by the characters actually returned, BEFORE returning
- * the result, so the budget check on the next call and the route's
- * per-step tool gate are always consistent with what has been read.
+ * `used` and `coverage` are intentionally mutable: they are per-request
+ * accumulation state scoped to a single RequestContext instance and are never
+ * shared across request boundaries (Requirement 1.5 — concurrent requests
+ * must not leak budget consumption into each other). The limited
+ * get-page-content tool updates them BEFORE returning the result, so the
+ * budget check on the next call, the route's per-step tool gate, and the
+ * route's partial-coverage flag are always consistent with what has been read.
  */
 export type PageReadBudget = {
   readonly limit: number;
   used: number;
+  // Unset until the first successful read.
+  coverage?: PageCoverage;
+};
+
+// 1-indexed, inclusive.
+export type LineRange = { readonly from: number; readonly to: number };
+
+export type PageCoverage = {
+  readonly totalLines: number;
+  readonly linesRead: readonly LineRange[];
 };
 
 /**

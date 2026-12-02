@@ -16,7 +16,7 @@
 - 永続化された要約を、本文と同じ権限ゲート経由で、以後そのページを開く全閲覧者にデフォルト表示する。
 - 永続化された要約が保存後のページ更新によって古くなった可能性を、控えめに（背景色を変える等の目立つ演出なしに）示す。追加のLLM呼び出し・DBアクセスなしで判定できるようにする。
 - 永続化された要約を、閲覧者ごとに自分の画面上でのみ非表示にする手段を提供する（ページに紐づく永続データ自体は変更せず、他の閲覧者や同一ユーザーの別ブラウザ・別デバイスには影響しない。再表示機能は設けない）。
-- 長いページについて、既存の検索Q&A用途の読み取り方針を変えずに、要約時のみ全文カバレッジの読み取り方針を適用する。読み取り量の上限は、以下の3層構えで制御される：**(1) limitedGetPageContentTool がLLMに渡す文字数を 60,000文字でカット（ハード上限、コードで強制）、(2) 上限に達した後と最後のステップでは、`prepareStep` でツールを使えなくする（コードで強制）、(3) instructions が、`hasMore === false` を受け取らずに要約を書く場合（limit_exceeded の受領、本文が上限で切られた、ツールが使えなくなった）に部分的な要約である旨を明示させる（LLM依存）**。`maxSteps=6` は全体のステップ数の上限である。
+- 長いページについて、既存の検索Q&A用途の読み取り方針を変えずに、要約時のみ全文カバレッジの読み取り方針を適用する。読み取り量の上限は、以下の3層構えで制御される：**(1) limitedGetPageContentTool がLLMに渡す文字数を 60,000文字でカット（ハード上限、コードで強制）、(2) 上限に達した後と最後のステップでは、`prepareStep` でツールを使えなくする（コードで強制）、(3) ページの1行目から最終行までのすべての行がLLMに届いていない要約（本文が上限で切られた、本文を読まずに終わった、途中を飛ばして読んだ、ツールが使えなくなった）には、ルートが message-metadata に `partialCoverage: true` を付け、クライアントがそれを見て決まった文言で部分的な要約である旨を表示する（コードで強制）**。`maxSteps=6` は全体のステップ数の上限である。
 - 要約対象コンテンツの取得経路を既存の `getPageContentTool` に一本化し（読み取り量の上限を強制する専用ラッパー越しに呼び出す）、要約生成のたびに閲覧権限が再チェックされる構造を維持する。
 - 本文に埋め込まれた画像のデータと draw.io の図を、LLMに渡す前に短い文字に置き換える。要約だけでなく、同じツールを使う検索Q&A・パス提案にも効かせる。
 - 利用状況をOpenTelemetryの既存カスタムメトリクス基盤にCounterとして計測する。
@@ -210,7 +210,7 @@ apps/app/src/components/PageView/
 - `packages/core/src/interfaces/page.ts` — `IPage` に `summary` の型を追加する（クライアントが `summary` を参照するために必須。Changeset対象）。
 - `apps/app/src/features/rate-limiter/config/index.ts` — `defaultConfigWithRegExp` に永続化ルート（`/_api/v3/page/[^/]+/ai-summary`、`POST`、`MAX_REQUESTS_TIER_1`、`usersPerIpProspection: 20`。倍率の根拠は research.md 7.10）のエントリを1件追加する。レート制限はルートへのミドルウェア適用ではなく、この設定マップへの宣言で有効になる。
 - `apps/app/src/components/PageView/PageView.tsx` — `PersistedSummaryView` をMarkdown本文の描画箇所の外側に追加する。
-- `apps/app/src/features/mastra/interfaces/chat-message.ts` — `CustomUIMessageMetadata` に `sourceRevisionId` / `capturedAt` を追加する。現状は `{ finishReason?: string }` のみであり、`/summary` がこれらをストリームメタデータ（`writer.write({ type: 'message-metadata', ... })`）で返すには拡張が必須。サーバとクライアントが共有する型であるため、既存の `finishReason` は optional のまま維持し、追加分も optional にして `/message` 側の互換を壊さない。
+- `apps/app/src/features/mastra/interfaces/chat-message.ts` — `CustomUIMessageMetadata` に `sourceRevisionId` / `capturedAt` / `partialCoverage` を追加する。現状は `{ finishReason?: string }` のみであり、`/summary` がこれらをストリームメタデータ（`writer.write({ type: 'message-metadata', ... })`）で返すには拡張が必須。サーバとクライアントが共有する型であるため、既存の `finishReason` は optional のまま維持し、追加分も optional にして `/message` 側の互換を壊さない。
 - `apps/app/src/features/mastra/interfaces/chat-tools.ts` — `GrowiChatTools.getPageContentTool.output` の型を、`limitedGetPageContentTool` が返す `limit_exceeded` を含む形に広げる。`summarizeAgent` は本文取得ツールを `getPageContentTool` という**キー**で登録するため（クライアントの `tool-getPageContentTool` パートの型をそのまま使えるようにするため）、要約ストリームの `tool-getPageContentTool` パートの `output` には `limit_exceeded` が現れうる。現状の型は `GetPageContentToolOutput`（`limit_exceeded` を含まない）のみであり、クライアントが型安全に読むには拡張が必要。
 - `features/mastra/server/services/mastra-modules/tools/get-page-content-tool.ts` — 本文を返す前に、埋め込み画像のデータと draw.io の図を短い文字に置き換える。置き換えた本文と見出しの一覧はページごとに1回だけ作り、`RequestContext` の `preparedPageBodies` に入れて、同じリクエストの2回目以降の呼び出しで使う。入出力スキーマと閲覧権限チェックは変えない（詳細は「GetPageContentTool」）。
 - `features/mastra/server/services/mastra-modules/types/request-context.ts` — `MastraRequestContextShape` に任意の `preparedPageBodies` を追加する。どのルートも設定せず、ツールが最初の呼び出しで作る。
@@ -278,7 +278,7 @@ flowchart TD
     ShortPage -->|yes, content and hasMore false returned in same call| FullSummary
     ShortPage -->|no, content and hasMore both undefined, nothing read yet| Read[Call limitedGetPageContentTool with explicit offset]
     Read --> BudgetCheck{PageReadBudget used greater or equal limit}
-    BudgetCheck -->|yes, limit_exceeded returned, used not incremented| PartialSummary[Generate summary and state partial coverage]
+    BudgetCheck -->|yes, limit_exceeded returned, used not incremented| PartialSummary[Generate summary from what was read, route sets partialCoverage]
     BudgetCheck -->|no, delegate, cut content to the remaining room, add outline and content characters to used| HasMore{hasMore true}
     HasMore -->|yes, advance offset| Read
     HasMore -->|false| FullSummary[Generate summary from full content]
@@ -293,7 +293,8 @@ flowchart TD
   - 1回の読み込みは、LLMが渡した `limit` を使わず500行に固定して `getPageContentTool` を呼ぶ。後述のステップ数はこの行数を前提にしている。
 - **上限到達後のツール停止（呼び出し側、コードで強制）**: `/summary` ルートは `summarizeAgent.stream()` に `prepareStep` を渡す。`prepareStep` は各ステップの直前に呼ばれ、`pageReadBudget.used >= pageReadBudget.limit` のとき、または最後のステップ（`stepNumber >= maxSteps - 1`）のときに `{ toolChoice: 'none' }` を返す。そのステップではLLMはツールを呼べず、読んだ内容から要約を書く。LLMが instructions に従うかどうかに関係なく、上限の後に読み直しが続かない。`stopWhen` は使わない（条件を満たした時点で処理全体が終わり、要約が書かれないため）。ツールに渡す `pageReadBudget` と `prepareStep` が見る `pageReadBudget` は同じオブジェクトである。
 - **ステップ数（呼び出し側）**: `maxSteps` は **6** とする（`post-message.ts` の `maxSteps: 10` とは独立）。内訳は、見出しの一覧の取得1回＋本文の読み込み最大4回＋要約を書く1回である。最後のステップではツールを使えないため、本文を読めるのは最大4回で、要約は必ず書かれる。1行40文字程度のページなら3回（1回500行 × 3 ≒ 1500行）で上限の60,000文字に達し、5回目のステップで要約を書く。1行が短いページでは上限より先に4回を使い切り、それまでに読んだ範囲で要約を書く（部分的な要約になる）。両者は別の呼び出し箇所のパラメータであるため、この値が `growiAgent` の呼び出しに影響することはない（2.3）。
-- **打ち切り時の振る舞い（instructions側）**: `summarizeAgent` のinstructionsは、`limitedGetPageContentTool` から `limit_exceeded` を受け取った時点で読み取りを止め、「読み取れた範囲からの要約である」ことを明示して要約を生成するよう指示する。`limit_exceeded` を受け取らずに終わる場合もある（最後の本文が残りの文字数で切られて `hasMore: true` のまま `prepareStep` がツールを止めた場合や、最後のステップに達した場合）ため、`hasMore === false` を受け取らずに要約を書くときは常に部分的な要約である旨を明示させる。上限そのものはツールと `prepareStep` がコードで強制するため、instructionsは打ち切り後の振る舞いのみを規定すればよい。
+- **打ち切り時の振る舞い（instructions側）**: `summarizeAgent` のinstructionsは、`limitedGetPageContentTool` から `limit_exceeded` を受け取った時点で読み取りを止め、読み取れた範囲から要約を生成するよう指示する。上限そのものはツールと `prepareStep` がコードで強制するため、instructionsは打ち切り後の振る舞いのみを規定すればよい。
+- **部分的な要約の明示（ルートとクライアント、コードで強制）**: `limitedGetPageContentTool` は、成功応答のたびにページの総行数（`totalLines`）を、本文を返したときはLLMに届いた行の範囲を、`pageReadBudget.coverage` に記録する（`page-read-budget.ts` の純粋関数 `recordPageRead`）。上限で切られた本文では、途中で切れた最後の行は届いた行に数えない。`limit_exceeded`・失敗応答では記録を変えない。ルートは要約の終わりに、1行目から切れ目なく届いた行数が総行数に届いていなければ（純粋関数 `isPartialCoverage`）、`finishReason` と同じ message-metadata に `partialCoverage: true` を付ける。どの行から読むかはLLMが決めるため、読み取りの順番や最後の読み取りの `hasMore` では判定しない。ページがちょうど上限で終わり全行が届いた場合は部分的な要約としない。クライアントはこのフラグを見て、決まった文言で部分的な要約である旨を表示する。LLMが本文で書くかどうかには依存しない。
 
 ### 要約の永続化・共有表示・ローカル非表示
 
@@ -341,7 +342,7 @@ sequenceDiagram
 | 1.3 | 現在ページ非依存時は非提供 | SummaryRoute Validator | `pageId` 必須のリクエストスキーマ | — |
 | 1.5 | 重複生成の抑止 | トリガーUI（別PR、Out of Boundary） | — | 要約開始フロー注記 |
 | 2.1 | 全文カバレッジ | SummarizeAgent instructions | `limitedGetPageContentTool` 呼び出しループ | 全文カバレッジ制御 |
-| 2.2 | 読み取り量の上限 | LimitedGetPageContentTool, SummarizeMessageRoute | `pageReadBudget`（60,000文字のハード上限）＋`prepareStep`（上限後のツール停止）＋`maxSteps` | 全文カバレッジ制御 |
+| 2.2 | 読み取り量の上限・部分的な要約の明示 | LimitedGetPageContentTool, SummarizeMessageRoute, AiSummarizeQuickMenuItem | `pageReadBudget`（60,000文字のハード上限）＋`prepareStep`（上限後のツール停止）＋`maxSteps`＋`partialCoverage`（ルートが付け、クライアントが表示） | 全文カバレッジ制御 |
 | 2.3 | Q&A用途への非影響 | SummarizeAgent（別ファイル）, LimitedGetPageContentTool（新規）, GrowiAgent（無変更） | 独立した `maxSteps`／`pageReadBudget`／`prepareStep`／instructions。`getPageContentTool` の埋め込み置換は本文の表し方を変えるだけで、読む量や読み進め方（読み取り方針）は変えない | 全文カバレッジ制御 |
 | 3.1 | 出力形式統一 | SummarizeAgent instructions | 固定の初期リクエスト文言 | 要約開始フロー |
 | 4.1 | 都度の権限確認 | SummarizeMessageRoute（ルート層ゲート）, GetPageContentTool（既存。呼び出しのたびの権限確認は維持、TOCTOU窓の二重防護） | ルート層の `Page.findByIdAndViewer` ＋ `execute()` 内の `findByIdAndViewer` | 要約開始フロー |
@@ -396,8 +397,8 @@ sequenceDiagram
        - ページが `limit` を超える長さの場合、初回呼び出しは**アウトラインのみ**を返し、**`content` と `hasMore` はいずれも `undefined`** になる（`includeContent = (offset != null) || totalLines <= limit`）。この `hasMore === undefined` を「偽だから読み終わった」と解釈してはならない。`content` が返らなかった＝**まだ本文を1行も読んでいない**と扱う。`totalLines` はカバレッジの見積り情報として使うが、打ち切り判定には**使わない**。
     2. **2回目以降は `offset` を明示して**（1始まりの行番号）、ページ先頭から順に本文を段階的に読み込む。各呼び出しの結果の `hasMore` と、読み込んだ行数の累計を参考に、次の `offset` を決めて読み進める。`content` が `undefined` でない限り、その行数を累積カウンタに加算する。
     3. **打ち切り条件は次の3つのみ**: (i) `hasMore === false` が返った（＝全文を読み終えた）、(ii) `limit_exceeded` が返った（＝読み取り量のハード上限に到達した）、(iii) `not_found_or_forbidden` 等の失敗が返った（＝これ以上読めない）。それ以外の理由で読み取りを途中でやめてはならない。特に、アウトラインだけを見て「構成が分かったので本文は読まなくてよい」と判断してはならない（要件2.1の全文カバレッジに反する）。
-    4. `totalLines` は**カバレッジ判定の参考値**として用いる（`getPageContentTool` の応答に常に含まれる）。「あと何行残っているか」の見積り、および要約が全文に基づくか一部に基づくかの自己判断の材料とする。打ち切り条件そのものは (3) の3条件で判定し、`totalLines` の値で代替しない。**`content` が `undefined` のときは行数を加算しない**（加算量0。初回のアウトラインのみ取得や失敗応答の場合）。
-  - **(b) 打ち切り時の明示**: `limitedGetPageContentTool` から `limit_exceeded` を受け取ったら読み取りを止め、要約が部分的な内容に基づくものである旨を明示する。`hasMore === false` を受け取らずに要約を書く場合（本文が上限で切られた後にツールが使えなくなった場合を含む）も同様に明示する。
+    4. `totalLines` は**カバレッジ判定の参考値**として用いる（`getPageContentTool` の応答に常に含まれる）。「あと何行残っているか」の見積りの材料とする。打ち切り条件そのものは (3) の3条件で判定し、`totalLines` の値で代替しない。**`content` が `undefined` のときは行数を加算しない**（加算量0。初回のアウトラインのみ取得や失敗応答の場合）。
+  - **(b) 打ち切り時の振る舞い**: `limitedGetPageContentTool` から `limit_exceeded` を受け取ったら読み取りを止め、読み取れた範囲から要約を書く。本文が上限で切られた後にツールが使えなくなった場合も同様である。部分的な要約である旨を利用者に示すのはルートの `partialCoverage` とクライアントの表示であり、instructionsでLLMに書かせることはしない。
   - **(c) 出力形式**: リード文1文＋主要ポイント3〜5個の箇条書きで出力する。
   - **(d) 応答言語**: リクエストで指定されたロケールの言語で応答する。指定がなければページ本文の言語で応答する。
 - `growi-agent.ts` のinstructionsとは完全に独立したファイルとし、共有しない。
@@ -422,7 +423,7 @@ export const summarizeAgent: Agent; // registered in mastra-modules/index.ts as 
 
 **Implementation Notes**
 - Integration: `mastra-modules/index.ts` の `Mastra` インスタンスに `summarizeAgent` として登録する（`suggestPathAgent` と同じ並び）。
-- Validation: `limit_exceeded` を受け取った場合、および `hasMore === false` を受け取らずに要約を書く場合に「部分的な内容に基づく」旨を明示する文言をinstructionsでテンプレート化し、出力形式の一貫性をテストで検証する。
+- Validation: instructionsに (a)〜(d) の各方針の文言が含まれることをテストで検証する。
 - Risks: なし。読み取り量の上限は `limitedGetPageContentTool` が、上限後のツール呼び出しの停止はルートの `prepareStep` が、どちらもコードで強制するため、LLMが指示に従わなくてもコスト超過は発生しない。
 
 #### LimitedGetPageContentTool
@@ -440,6 +441,7 @@ export const summarizeAgent: Agent; // registered in mastra-modules/index.ts as 
   - 見出しの一覧（`outline`）があれば、JSONにした文字数を先に数える。残りの文字数に収まらない場合は、収まるところまで末尾の見出しを落とす。
   - 本文（`content`）は、見出しの一覧を数えた後の残りの文字数で切る。切った場合は `hasMore: true` にする。サロゲートペアの途中では切らない（不正なUnicodeをLLMに渡さないため）。
   - 失敗応答（`not_found_or_forbidden` 等）は数えない。
+- 成功応答のときはページの総行数を、本文（`content`）を返したときはLLMに届いた行の範囲を、`pageReadBudget.coverage` に記録する。ルートが部分的な要約かどうかを判定するのに使う（「全文カバレッジの読み取り制御」参照）。
 - 切らなかった場合、委譲結果の `hasMore` / `totalLines` は加工せずそのまま通す（Agentが段階的読み取りの判断に使うため）。`limit_exceeded` を返す場合はこれらを含めない。
 - `growiAgent` はこのツールを一切参照しない。`getPageContentTool` 自体の入出力契約は変更しない。
 
@@ -454,12 +456,12 @@ export const summarizeAgent: Agent; // registered in mastra-modules/index.ts as 
 export const limitedGetPageContentTool: Tool; // used only by summarizeAgent
 ```
 - Preconditions: `RequestContext` に `pageReadBudget` と `targetPageId` が設定済みであること（`SummarizeMessageRoute` が要約開始時に、そのリクエスト専用の新規オブジェクト `{ used: 0, limit: 60000 }` と、ルート層ゲートで解決したページのIDを注入する。リクエスト間で共有されるインスタンスではない）。
-- Postconditions: `used` は実際に返した見出しの一覧と本文の文字数だけ単調増加し、`limit` を超えない。失敗応答のときは増加しない。`limit_exceeded` を返したときは `used`/`limit` を変更しない。
+- Postconditions: `used` は実際に返した見出しの一覧と本文の文字数だけ単調増加し、`limit` を超えない。失敗応答のときは増加しない。`limit_exceeded` を返したときは `used`/`limit` を変更しない。`coverage` は成功応答のときだけ更新され、本文を返したときはLLMに届いた行の範囲が加わる。
 - Invariants: `getPageContentTool` の権限チェック・入出力契約には一切手を加えない。
 
 **Implementation Notes**
 - Integration: `suggestPathAgent` の `limited-search-tool.ts` と同じファイル構成・命名パターンに揃える。
-- Validation: バジェットまたは `targetPageId` 未設定時の `context_error`、LLMが別ページを指定しても `targetPageId` のページを読むこと、`used >= limit` 時の `limit_exceeded`（委譲なし）、通常時の委譲＋文字数の加算、見出しの一覧の加算、最後の1回で残りの分だけを返すこと、残りに収まらない見出しを末尾から落とすこと、サロゲートペアの途中で切らないことをユニットテストで検証する。
+- Validation: バジェットまたは `targetPageId` 未設定時の `context_error`、LLMが別ページを指定しても `targetPageId` のページを読むこと、`used >= limit` 時の `limit_exceeded`（委譲なし）、通常時の委譲＋文字数の加算、見出しの一覧の加算、最後の1回で残りの分だけを返すこと、残りに収まらない見出しを末尾から落とすこと、サロゲートペアの途中で切らないこと、途中を飛ばした読み取り・上限で切られた本文のあとは部分的な要約と判定され、失敗応答・見出しの一覧だけの応答・`limit_exceeded` のあとも判定が変わらないことをユニットテストで検証する。
 - Risks: なし（既存ツールをラップするのみ）。
 
 #### GetPageContentTool（既存・変更）
@@ -515,6 +517,7 @@ export const limitedGetPageContentTool: Tool; // used only by summarizeAgent
 - `summarizeAgent.stream()` には `maxSteps: 6` と、上限到達後と最後のステップでツールを使えなくする `prepareStep` を渡す（「全文カバレッジの読み取り制御」参照）。判定は純粋関数 `resolveStepToolChoice`（`step-tool-choice.ts`）に置き、ツールが足していくのと同じ `pageReadBudget` を見る。
 - `summarizeAgent.stream()` に渡す `RequestContext` は**リクエスト毎に新規生成**し、その中の `pageReadBudget` も毎回 `{ used: 0, limit: 60000 }` の新規オブジェクトとする。モジュールスコープやAgentインスタンスに保持されたコンテキスト／バジェットを再利用してはならない。これにより複数同時リクエスト間でバジェットが漏れない（1.5 の状態安全性）。
 - `capturedAt` を、`sourceRevisionId` を取得するのと**同じ時点（生成開始時点、`findByIdAndViewer` 直後）**に `new Date()` でサーバ側に生成し、`sourceRevisionId` と併せてストリーム応答に含める。クライアントから受け取った日時は使わない（7.2）。両者が同一の瞬間を指すことで、鮮度表示と生成時刻表示の基準時刻が一致する。
+- ストリームの終わりに `finishReason` を送る message-metadata に、部分的な要約であれば `partialCoverage: true` を付ける（2.2）。判定は `pageReadBudget` を見る純粋関数 `isPartialCoverage`（`page-read-budget.ts`）に置く。全文を読んだ要約にはこのキーを付けない（「全文カバレッジの読み取り制御」参照）。
 - ストリーミング応答の構築（`createUIMessageStream` / `toAISdkStream` / `pipeUIMessageStreamToResponse`）は `post-message.ts` と同型のパターンを踏襲し、`CustomUIMessage`（既存の型）と互換のストリームを返す。将来のトリガーUIが、既存のチャット表示コンポーネント（`ChatSidebar` のメッセージレンダリング）をそのまま再利用できるようにするため。
 - 「正常終了」は、error チャンクがなく、`finishReason === 'stop'` で、最後のステップに空白でない本文テキストが1つ以上届いた場合に限る。判定はストリームのチャンクを順に読む純粋関数（`summarize-stream-outcome.ts` の `trackSummaryChunk` / `isCompleteSummary`）に置き、ハンドラはそれを呼ぶだけにする。`'tool-calls'`（`maxSteps` を使い切った）や `'length'`（出力の打ち切り）は要約が完成していないため正常終了に含めない。
 - リクエストごとに `createUsageMeter({ userId, feature: 'summarize', modelKey })` で利用量の集計器を作り、`RequestContext` の `usageMeter` に入れる。1回の要約のすべてのステップの呼び出しを、1件の記録にまとめる。集計器は、ストリームの終わり（正常終了・失敗・切断のいずれでも）か、ストリームの開始に失敗したときに1回だけ閉じる。
@@ -536,7 +539,7 @@ export const limitedGetPageContentTool: Tool; // used only by summarizeAgent
 ##### API Contract
 | Method | Endpoint | Request | Response | Errors |
 |--------|----------|---------|----------|--------|
-| POST | `/_api/v3/mastra/summary` | `{ pageId?: string; pagePath?: string; modelKey?: string }` | UI Message Stream（ストリームのメタデータとして `sourceRevisionId`、`capturedAt` を含む）。ストリーム構築の形式は `post-message.ts` と同型 | 400（入力不正）, 401 または 403（未ログイン、`loginRequiredStrictly`）, **403/404（`not_found_or_forbidden`）— ルート層の `Page.findByIdAndViewer` が `null` を返した時点で短絡し、ストリームは開始されない。不存在と権限なしで応答を区別しない（403/404 のいずれか一方に統一）**, 429（レート制限超過）, 501（AI未設定/無効、`aiReadyGuard`）, 500（生成失敗） |
+| POST | `/_api/v3/mastra/summary` | `{ pageId?: string; pagePath?: string; modelKey?: string }` | UI Message Stream（ストリームのメタデータとして `sourceRevisionId`、`capturedAt` を含み、部分的な要約であれば `partialCoverage: true` も含む）。ストリーム構築の形式は `post-message.ts` と同型 | 400（入力不正）, 401 または 403（未ログイン、`loginRequiredStrictly`）, **403/404（`not_found_or_forbidden`）— ルート層の `Page.findByIdAndViewer` が `null` を返した時点で短絡し、ストリームは開始されない。不存在と権限なしで応答を区別しない（403/404 のいずれか一方に統一）**, 429（レート制限超過）, 501（AI未設定/無効、`aiReadyGuard`）, 500（生成失敗） |
 
 **Implementation Notes**
 - Integration: `routes/index.ts` に `router.post('/summary', summarizeMessageHandlersFactory(crowi))` を追加し、`loadHandlersRouter` の動的importリストに `./summarize-message` を加える（既存の遅延ロードパターンを維持し、AI未使用インスタンスの起動コストを増やさない）。
@@ -708,11 +711,12 @@ export const limitedGetPageContentTool: Tool; // used only by summarizeAgent
 - **偽のAgentがツール呼び出しループを再現する**。`stream()` のモック実装は、渡された `options.requestContext` を捕捉した上で、**実物の `limitedGetPageContentTool.execute()` を実際に呼ぶ**。これにより「Agentが何回ツールを呼び、バジェットがどう消費され、`limit_exceeded` がどこで返るか」というループの挙動を、LLMの非決定性なしに検証できる。`limit_exceeded` を受け取ったらループを抜ける。
 - **実物のツールは必ず「バレル経由ではなく直接そのファイルから」インポートする**（`.../agents/summarize/limited-get-page-content-tool` を直指定）。Agentのバレル経由でインポートすると `@mastra/core/agent` が引き込まれ、vitest 下でロードできない（pnpm の `@mastra/core>p-map` override に起因する既知の制約。前例が同じ理由で同じ回避をしている）。
 - **ツール呼び出しの入出力は `as never` キャストで実行時の呼び出し形状に合わせる**（`limitedGetPageContentTool.execute!({ pageId, offset } as never, { requestContext } as never)`）。前例と同じ形にする。
-- **偽のAgentが返すストリームは、tool-call / tool-result パートと最終テキストを偽の `data` として組み立てる**。要件3.1の出力形式（リード文＋箇条書き）や「部分的な内容に基づく旨の明示」の検証は、この偽の最終テキストに対して行う。すなわち**LLMが指示に従うかは検証対象にせず**、ルート層・ツール層・ストリーム構築が仕様どおりに振る舞うかを検証する（LLMの指示追従性はテストで保証できない領域であり、design側で「ハード上限はコードで強制する」としている理由でもある）。
+- **偽のAgentが返すストリームは、tool-call / tool-result パートと最終テキストを偽の `data` として組み立てる**。要件3.1の出力形式（リード文＋箇条書き）は、エージェントの指示文に含まれることを `instructions.spec.ts` で確認し、偽の最終テキストはルートがそのまま中継することの確認にだけ使う。すなわち**LLMが指示に従うかは検証対象にせず**、ルート層・ツール層・ストリーム構築が仕様どおりに振る舞うかを検証する（LLMの指示追従性はテストで保証できない領域であり、design側で「ハード上限はコードで強制する」としている理由でもある）。
 - **周辺のモック**: `configManager` は `getConfig(key)` の switch で `app:aiEnabled` 等を返す（`aiReadyGuard` の分岐を実際に通すため）。認証ミドルウェア（`~/server/middlewares/login-required` はデフォルトエクスポートを含めてモックし、`req.user` を注入するパススルーにする。`access-token-parser` も同様）。`~/utils/logger` は無害化する。`Crowi` インスタンスは `vitest-mock-extended` の `mock<Crowi>()` を使い、型アサーションを避ける（`.claude/rules/testing.md`）。ルートは `express` + `supertest` でHTTP経由で駆動する。
 
 ### Unit Tests
-- `summarize-agent`: instructionsに全文カバレッジ・`limit_exceeded`受領時の打ち切り・`hasMore === false` を受け取らずに要約を書く場合の部分要約の明示・出力形式の各方針の文言が含まれることを検証する。
+- `summarize-agent`: instructionsに全文カバレッジ・`limit_exceeded`受領時の打ち切り・出力形式の各方針の文言が含まれることを検証する。
+- `page-read-budget`: `isPartialCoverage` が、1行目から最終行までのすべての行が届いた場合（読み取りの順番は問わない）だけ部分的な要約としないこと、途中を飛ばして末尾を読んだ場合・末尾だけを読んだ場合・最終行より後ろを指定した場合・本文を読んでいない場合を部分的な要約とすること、上限で切られた本文では途中で切れた行を届いた行に数えないことを検証する。
 - `limited-get-page-content-tool`: `pageReadBudget` 未設定時の `context_error`、`used >= limit` 時に委譲せず `limit_exceeded` を返すこと、通常時は `getPageContentTool` に委譲し `used` が返された文字数分増加すること（1行がとても長い場合も文字数で数えること）を検証する。加えて、見出しの一覧が文字数で数えられ、見出しだけの呼び出しを繰り返しても上限で止まること、最後の1回では残りの文字数だけが返り `hasMore: true` になること、残りに収まらない見出しは末尾から落とし `used` が `limit` を超えないこと、本文をサロゲートペアの途中で切らないこと、失敗応答では `used` が加算されないことを検証する。
 - `step-tool-choice`: 上限に達したとき、および最後のステップで `{ toolChoice: 'none' }` を返し、それ以外ではツールを使えるままにすることを検証する。
 - `summarize-stream-outcome`: 前のステップの文字が新しいステップの開始で忘れられること、error チャンクが記録されること、`finishReason` と本文の有無による正常終了の判定を検証する。
@@ -728,8 +732,9 @@ export const limitedGetPageContentTool: Tool; // used only by summarizeAgent
 ### Integration Tests
 - `summarize-message` ハンドラ: **閲覧権限のあるページ**に対する要約リクエストが、スレッドを作らずにストリーム応答を返すこと。テストは観点ごとに3ファイルに分ける（入力の検証と404・ストリームの完了判定・接続の切断と監査ログ）。共通の準備（モックと偽のAgent）は `routes/test-utils/` にまとめる。
 - **上限到達後のツール停止**: 上限を超えるページを読んだ後、ルートが渡した `prepareStep` が以後のステップで `{ toolChoice: 'none' }` を返すこと。上限に余裕があるときはツールを使えるままで、最後のステップだけツールを使えなくすること。
-- **権限なし／存在しないページへのリクエストが 403（または404、実装で統一した側）で短絡すること**: ルート層の `Page.findByIdAndViewer` が `null` を返した時点でエラー応答となり、**ストリームが開始されない**こと（`summarizeAgent.stream()` のモックが呼ばれていないこと、およびレスポンスがUIメッセージストリーム形式でないこと）。権限なしと存在しないページの2ケースで**同一のステータスコード・同一の応答本文**になり、ページの存在有無が判別できないこと（4.2）。
-- **`RequestContext` と `pageReadBudget` がリクエスト毎に新規生成されること**: 連続する2リクエストで捕捉した `requestContext` が別インスタンスであり、2回目の `pageReadBudget.used` が0から始まること（1回目の消費が漏れていないこと）。
+- **権限なし／存在しないページへのリクエストが 403（または404、実装で統一した側）で短絡すること**: ルート層の `Page.findByIdAndViewer` が `null` を返した時点でエラー応答となり、**ストリームが開始されない**こと（`summarizeAgent.stream()` のモックが呼ばれていないこと、およびレスポンスがUIメッセージストリーム形式でないこと）。権限なしと存在しないページの2ケースで**同一のステータスコード・同一の応答本文**になり、ページの存在有無が判別できないこと（4.2）。この2ケースの比較は、本物のMongoDBと本物の grant（`GRANT_OWNER`）を持つページを使い、`pageId` と `pagePath` の両方の指定で行う（`summarize-message.integ.ts`）。同じページを持ち主が要約すると200になることも確かめ、ページが実在して解決できることを対照とする。
+- **`RequestContext` と `pageReadBudget` がリクエスト毎に新規生成されること**: 一方のリクエストが最初のツール呼び出し（見出しの一覧の取得）で止まっている間にもう一方のリクエストを最後まで処理し、両方が要約を返すこと、捕捉した `requestContext` と `pageReadBudget` が別インスタンスであること、後から始まったリクエストが上限まで読んでも止まっている側の `used` が0のままであることを確かめる（1.5）。
+- **部分的な要約のフラグ**: 上限を超えるページの要約では message-metadata に `partialCoverage: true` が届き、全文を読み終えたページの要約では届かないこと（2.2）。
 - **`capturedAt` がサーバ側で生成され、ストリーム応答に含まれること**: 応答に含まれる `capturedAt` が有効なISO Date Stringであり、リクエスト時刻の近傍であること。
 - **Audit Logへの記録**（18.1）: ストリームが正常終了したとき、`crowi.events.activity.emit` が `action: SupportedAction.ACTION_PAGE_AI_SUMMARIZE`、`targetModel: SupportedTargetModel.MODEL_PAGE`、対象ページ、`req.user` を引数として1回呼ばれること（`mock<Crowi>({ events: { activity: { emit } } })` で検証。既存の `put-ai-settings.spec.ts` と同じ検証パターン）。error チャンク、`finishReason` が `'tool-calls'` / `'length'`、本文なしの `'stop'` のいずれでも `emit` もCounterも呼ばれず、`ACTION_UNSETTLED` の試行記録が1回残ること。クライアント切断後にエージェントが完了しても、`emit`・Counter・試行記録のいずれも行われないこと。永続化ルート（`ai-summary-persistence`）のテストでは、この `emit` が呼ばれないことを確認する（18.3）。
 - AI未設定・無効時に `POST /summary` が501を返すこと（`aiReadyGuard` の既存挙動の回帰確認）。
@@ -791,6 +796,7 @@ PersistedSummaryView（既存の ai-summarize spec）
 - クリック → `POST /_api/v3/mastra/summary` 呼び出し
 - ローディング状態管理・二重送信防止（`isGenerating`）
 - 新規チャット画面を開き、要約のストリームを表示する。要約の画面ではメッセージの入力欄を出さない（要約はスレッドとして保存されず、入力欄から送った質問は要約とつながらないため。11.6）
+- 要約のメッセージの metadata に `partialCoverage: true` があれば、ページの一部だけを読んだ要約である旨を決まった文言で表示する。表示は既存の `IncompleteResponseNotice`（`finishReason` を見てアシスタントのメッセージの下に注意書きを出す）と同じ形にする（2.2）
 - エラー時は通知
 
 **Props**:

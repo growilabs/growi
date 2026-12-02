@@ -103,6 +103,28 @@ describe('POST /summary — request handling', () => {
       );
     });
 
+    it('flags the summary of a page longer than the budget as partial coverage', async () => {
+      const response = await request(route.app)
+        .post('/summary')
+        .send({ pageId: longPage._id.toString() })
+        .expect(200);
+
+      expect(mergedMetadata(parseSse(response.text)).partialCoverage).toBe(
+        true,
+      );
+    });
+
+    it('does not flag the summary of a page read to its end', async () => {
+      const response = await request(route.app)
+        .post('/summary')
+        .send({ pageId: shortPage._id.toString() })
+        .expect(200);
+
+      expect(mergedMetadata(parseSse(response.text))).not.toHaveProperty(
+        'partialCoverage',
+      );
+    });
+
     it('withdraws tools from every later step once the budget is spent', async () => {
       await request(route.app)
         .post('/summary')
@@ -125,23 +147,60 @@ describe('POST /summary — request handling', () => {
         toolChoice: 'none',
       });
     });
+  });
 
-    it('gives each request its own RequestContext and a budget that starts at 0', async () => {
+  // Suppressing a duplicate click is the trigger UI's job (Req 11.3); the
+  // server only has to keep concurrent runs independent.
+  describe('concurrent requests for the same page', () => {
+    it('serves a request that runs entirely inside another, each with its own RequestContext and a budget neither run shares', async () => {
       const body = { pageId: longPage._id.toString() };
-      await request(route.app).post('/summary').send(body).expect(200);
-      await request(route.app).post('/summary').send(body).expect(200);
+      // Lookup 1 is the outer request's page check; lookup 2 is its first
+      // tool call (the outline read), held open until the inner request has
+      // finished.
+      const reachedRead = Promise.withResolvers<void>();
+      const releaseRead = Promise.withResolvers<void>();
+      mocks.pageLookup
+        .mockImplementationOnce(async () => {})
+        .mockImplementationOnce(async () => {
+          reachedRead.resolve();
+          await releaseRead.promise;
+        });
 
-      const [first, second] = route.streamCalls;
-      expect(second.options.requestContext).not.toBe(
-        first.options.requestContext,
+      const outerResponse = request(route.app)
+        .post('/summary')
+        .send(body)
+        .then((response) => response);
+      await reachedRead.promise;
+      const outerContext = mocks.stream.mock.calls[0][1].requestContext;
+
+      const inner = await request(route.app)
+        .post('/summary')
+        .send(body)
+        .expect(200);
+      expect(textOf(parseSse(inner.text))).toBe(FINAL_TEXT);
+      expect(outerContext.get('pageReadBudget')?.used).toBe(0);
+
+      releaseRead.resolve();
+      const outer = await outerResponse;
+      expect(outer.status).toBe(200);
+      expect(textOf(parseSse(outer.text))).toBe(FINAL_TEXT);
+
+      const [innerCall, outerCall] = route.streamCalls;
+      expect(outerCall.options.requestContext).toBe(outerContext);
+      expect(innerCall.options.requestContext).not.toBe(outerContext);
+      expect(innerCall.options.requestContext.get('pageReadBudget')).not.toBe(
+        outerContext.get('pageReadBudget'),
       );
-      expect(second.options.requestContext.get('pageReadBudget')).not.toBe(
-        first.options.requestContext.get('pageReadBudget'),
-      );
-      expect(second.budgetAtStart).toEqual({
-        used: 0,
-        limit: PAGE_READ_LIMIT,
-      });
+      for (const call of route.streamCalls) {
+        expect(call.budgetAtStart).toEqual({ used: 0, limit: PAGE_READ_LIMIT });
+        expect(call.toolOutputs.at(-1)).toMatchObject({
+          result: 'limit_exceeded',
+        });
+        expect(call.options.requestContext.get('pageReadBudget')?.used).toBe(
+          PAGE_READ_LIMIT,
+        );
+      }
+      expect(outerCall.toolOutputs).toEqual(innerCall.toolOutputs);
     });
   });
 

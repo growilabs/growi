@@ -51,15 +51,9 @@ describe('SUMMARIZE_INSTRUCTIONS', () => {
     expect(SUMMARIZE_INSTRUCTIONS).toMatch(/not_found_or_forbidden/);
   });
 
-  it('instructs to state that the summary is partial when limit_exceeded is received', () => {
+  it('instructs to stop reading on limit_exceeded and summarize the content already read', () => {
     expect(SUMMARIZE_INSTRUCTIONS).toMatch(
-      /limit_exceeded[\s\S]{0,250}(partial|PARTIAL)/i,
-    );
-  });
-
-  it('instructs to state that the summary is partial whenever reading ended before hasMore false, not only on limit_exceeded', () => {
-    expect(SUMMARIZE_INSTRUCTIONS).toMatch(
-      /without having received `?hasMore: false`?[\s\S]{0,250}PARTIAL/,
+      /limit_exceeded`?, stop calling it immediately and produce a summary from the content you have already read/i,
     );
   });
 
