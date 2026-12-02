@@ -117,10 +117,7 @@ jobs:
       # failure it is reproducing — and would report a stable spec as failing.
       - name: Start MongoDB (replica set)
         if: steps.request.outputs.requested == 'true'
-        uses: supercharge/mongodb-github-action@1.12.1
-        with:
-          mongodb-version: '8.0'
-          mongodb-replica-set: rs0
+        run: .github/scripts/start-mongodb-replica-set.sh '8.0'
 
       # Elasticsearch, by contrast, is only ever used by the integration
       # projects (apps/app/test/setup/elasticsearch.ts is in their setupFiles

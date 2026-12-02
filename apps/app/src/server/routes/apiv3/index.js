@@ -2,7 +2,12 @@ import { ErrorV3 } from '@growi/core/dist/models';
 import express from 'express';
 
 import { factory as aiToolsRouteFactory } from '~/features/ai-tools/server/routes/apiv3';
+import { createAiUsageRouter } from '~/features/ai-usage/server';
 import { factory as auditLogBulkExportRouteFactory } from '~/features/audit-log-bulk-export/server/routes/apiv3';
+import {
+  createChangeProposalAdminRouter,
+  createChangeProposalRouter,
+} from '~/features/change-proposal/server';
 import { listCommentsRouteHandlersFactory } from '~/features/comment/server/routes/list';
 import { setup as setupExternalUserGroup } from '~/features/external-user-group/server/routes/apiv3/external-user-group';
 import { setup as setupExternalUserGroupRelation } from '~/features/external-user-group/server/routes/apiv3/external-user-group-relation';
@@ -25,6 +30,9 @@ import { setup as setupPageBulkExport } from '~/features/page-bulk-export/server
 import { changesRouteHandlersFactory } from '~/features/revision-diff/server/routes/changes';
 import { diffRouteHandlersFactory } from '~/features/revision-diff/server/routes/diff';
 import { createSearchHistoryRouter } from '~/features/search/server/routes/search-history';
+import { createAttachmentReextractRouter } from '~/features/search-attachments/server/routes/apiv3/attachment-reextract';
+import { attachmentSearchAdminFactory } from '~/features/search-attachments/server/routes/apiv3/attachment-search-admin';
+import { createSearchAttachmentsRouter } from '~/features/search-attachments/server/routes/apiv3/search-attachments';
 import { setup as setupTemplates } from '~/features/templates/server/routes/apiv3';
 import { allreadyInstalledMiddleware } from '~/server/middlewares/application-not-installed';
 import loggerFactory from '~/utils/logger';
@@ -100,6 +108,8 @@ export const setup = (crowi, app) => {
   addCustomFunctionToResponse(express, crowi);
 
   routerForAdmin.use('/healthcheck', setupHealthcheck(crowi));
+  // Must stay outside the maintenance check and aiReadyGuard (see ai-usage-metering design.md, AiUsageRoute).
+  routerForAdmin.use('/ai-usage', createAiUsageRouter());
 
   // admin
   routerForAdmin.use('/admin-home', setupAdminHome(crowi));
@@ -109,6 +119,10 @@ export const setup = (crowi, app) => {
     setupContentDispositionSettings(crowi),
   );
   routerForAdmin.use('/ai-settings', adminAiSettingsRouteFactory(crowi));
+  routerForAdmin.use(
+    '/change-proposal-settings',
+    createChangeProposalAdminRouter(crowi),
+  );
   routerForAdmin.use('/app-settings', setupAppSettings(crowi));
   routerForAdmin.use('/customize-setting', setupCustomizeSetting(crowi));
   routerForAdmin.use('/notification-setting', setupNotificationSetting(crowi));
@@ -118,6 +132,11 @@ export const setup = (crowi, app) => {
   routerForAdmin.use('/export', setupExport(crowi));
   routerForAdmin.use('/import', importRoute(crowi));
   routerForAdmin.use('/search', setupSearch(crowi));
+  // Not feature-gated: this is where an admin enables attachment search.
+  routerForAdmin.use(
+    '/admin/attachment-search',
+    attachmentSearchAdminFactory(crowi),
+  );
   routerForAdmin.use('/security-setting', securitySettings(crowi));
   routerForAdmin.use('/mongo', setupMongo(crowi));
   routerForAdmin.use(
@@ -199,6 +218,9 @@ export const setup = (crowi, app) => {
 
   router.use('/statistics', setupStatistics(crowi));
 
+  // Each router carries its own auth chain and the attachment search gate.
+  router.use('/search/attachments', createSearchAttachmentsRouter(crowi));
+  router.use('/attachments', createAttachmentReextractRouter(crowi));
   router.use('/search', setupSearch(crowi));
   router.use('/search-history', createSearchHistoryRouter(crowi));
 
@@ -259,6 +281,8 @@ export const setup = (crowi, app) => {
     commentsRouter.get('/', listCommentsRouteHandlersFactory(crowi));
     router.use('/comments', commentsRouter);
   }
+
+  router.use('/change-proposals', createChangeProposalRouter(crowi));
 
   router.use('/page-listing', pageListing(crowi));
 

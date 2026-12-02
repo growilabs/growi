@@ -9,7 +9,6 @@ import type { Express } from 'express';
 import expressFactory from 'express';
 import expressSession from 'express-session';
 import mongoose from 'mongoose';
-import uidSafe from 'uid-safe';
 
 import instantiateAuditLogBulkExportJobCleanUpCronService from '~/features/audit-log-bulk-export/server/service/audit-log-bulk-export-job-clean-up-cron';
 import instantiateAuditLogBulkExportJobCronService from '~/features/audit-log-bulk-export/server/service/audit-log-bulk-export-job-cron';
@@ -23,12 +22,17 @@ import { modelConfigSync } from '~/features/mastra/server/services/model-config-
 import { checkPageBulkExportJobInProgressCronService } from '~/features/page-bulk-export/server/service/check-page-bulk-export-job-in-progress-cron';
 import instanciatePageBulkExportJobCleanUpCronService from '~/features/page-bulk-export/server/service/page-bulk-export-job-clean-up-cron';
 import instanciatePageBulkExportJobCronService from '~/features/page-bulk-export/server/service/page-bulk-export-job-cron';
+import { initAttachmentFullTextSearch } from '~/features/search-attachments/server';
+import type { AttachmentReindexBatchInterface } from '~/features/search-attachments/server/services/attachment-reindex-batch';
+import type { AttachmentIndexOperations } from '~/features/search-attachments/server/services/attachment-search-delegator-extension';
+import type { AttachmentSearchIndexerInterface } from '~/features/search-attachments/server/services/attachment-search-indexer';
 import type { SessionConfig } from '~/interfaces/session-config';
 import { startCron as startAccessTokenCron } from '~/server/service/access-token';
 import { projectRoot } from '~/server/util/project-dir-utils';
 import { getGrowiVersion } from '~/utils/growi-version';
 import loggerFactory from '~/utils/logger';
-import { prisma } from '~/utils/prisma';
+import type { PrismaClient } from '~/utils/prisma';
+import * as prismaUtils from '~/utils/prisma';
 import { connectPrismaAtBoot } from '~/utils/prisma-connect';
 
 import ActivityEvent from '../events/activity';
@@ -75,6 +79,7 @@ import { UserNotificationService } from '../service/user-notification';
 import { initializeYjsService } from '../service/yjs';
 import { getMongoUri, mongoOptions } from '../util/mongoose-utils';
 import { setup as setupExpressInit } from './express-init';
+import { createSessionIdGenerator, FIXED_SESSION_ID_PATHS } from './session-id';
 import type { ModelsMapDependentOnCrowi } from './setup-models';
 import { setupModelsDependentOnCrowi } from './setup-models';
 
@@ -120,6 +125,12 @@ class Crowi {
 
   loginRequiredFactory: typeof loginRequiredFactory;
 
+  // Read lazily: a module-scope `import { prisma }` would resolve before
+  // test/setup/prisma.ts has MONGO_URI and cache a broken client.
+  get prisma(): PrismaClient {
+    return prismaUtils.prisma;
+  }
+
   nextApp!: ReturnType<typeof next>;
 
   configManager!: ConfigManager;
@@ -147,6 +158,13 @@ class Crowi {
   passportService!: PassportService;
 
   searchService!: SearchService;
+
+  /** Set by initAttachmentFullTextSearch when the search service is configured. */
+  attachmentSearchIndexer?: AttachmentSearchIndexerInterface;
+
+  attachmentReindexBatch?: AttachmentReindexBatchInterface;
+
+  attachmentIndexOperations?: AttachmentIndexOperations;
 
   auditlogChangeStreamService: AuditlogChangeStreamService | null = null;
 
@@ -308,6 +326,9 @@ class Crowi {
       this.setUpCustomize(), // depends on pluginService
     ]);
 
+    // Wire attachment full-text search after searchService + attachmentService are ready.
+    await initAttachmentFullTextSearch(this);
+
     await Promise.all([
       // globalNotification depends on slack and mailer
       this.setUpGlobalNotification(),
@@ -328,12 +349,20 @@ class Crowi {
    * Execute functions that should be run after the express server is ready.
    */
   async asyncAfterExpressServerReady(): Promise<void> {
+    // Fire-and-forget so a slow or failed check never delays the steps below.
+    import('~/features/ai-usage/server')
+      .then(({ warnIfUsageBaseModelInvalid }) => warnIfUsageBaseModelInvalid())
+      .catch((err) => {
+        logger.warn('Failed to validate ai:usageBaseModel at startup', err);
+      });
+
     if (this.pageOperationService != null) {
       await this.pageOperationService.afterExpressServerReady();
     }
 
-    // One-shot model-catalog refresh (no-op unless AI is enabled AND
-    // ai:modelCatalogRefreshOnStartup is true). Fire-and-forget inside — a
+    // One-shot model-catalog refresh (no-op unless the refresh is allowed: AI
+    // enabled or disabled for catalog_stale, and ai:modelCatalogRefreshOnStartup
+    // is true). Fire-and-forget inside — a
     // failure only logs and the bundled/last-good catalog stays in effect.
     const { triggerModelCatalogRefreshOnStartupIfEnabled } = await import(
       '~/features/mastra/server/services/model-catalog-refresh-jobs'
@@ -394,11 +423,6 @@ class Crowi {
       this.env.REDIS_URI ||
       this.env.REDIS_URL ||
       null;
-    const uid = uidSafe.sync;
-
-    // generate pre-defined uid for healthcheck
-    const healthcheckUid = uid(24);
-
     const sessionConfig: SessionConfig = {
       rolling: true,
       secret: this.env.SECRET_TOKEN || 'this is default session secret',
@@ -407,13 +431,7 @@ class Crowi {
       cookie: {
         maxAge: sessionMaxAge,
       },
-      genid(req) {
-        // return pre-defined uid when healthcheck
-        if (req.path === '/_api/v3/healthcheck') {
-          return healthcheckUid;
-        }
-        return uid(24);
-      },
+      genid: createSessionIdGenerator(FIXED_SESSION_ID_PATHS),
     };
 
     if (this.env.SESSION_NAME) {
@@ -509,12 +527,29 @@ class Crowi {
     );
     startWipPageCleanupCronIfEnabled(this);
 
-    // Periodic model-catalog refresh (no-op unless AI is enabled; the schedule
+    // Periodic model-catalog refresh (no-op unless the refresh is allowed; the schedule
     // defaults to daily and can be disabled with an empty ai:modelCatalogRefreshCronSchedule)
     const { startModelCatalogRefreshCronIfEnabled } = await import(
       '~/features/mastra/server/services/model-catalog-refresh-jobs'
     );
     startModelCatalogRefreshCronIfEnabled();
+
+    // Change proposal maintenance (expiry, withdrawal while the feature is disabled,
+    // resuming stopped applies); disabled only by an empty schedule
+    const { startChangeProposalMaintenanceCronIfEnabled } = await import(
+      '~/features/change-proposal/server'
+    );
+    startChangeProposalMaintenanceCronIfEnabled(this);
+
+    // Recovery of duplicates interrupted by a crash or restart (disabled only by an
+    // empty app:interruptedDuplicateRecoveryCronSchedule)
+    const { startInterruptedDuplicateRecoveryCronIfEnabled } = await import(
+      '~/server/service/page/duplicate'
+    );
+    startInterruptedDuplicateRecoveryCronIfEnabled({
+      duplicateDeps: this.pageService.duplicateDeps(),
+      appService: this.appService,
+    });
   }
 
   getSlack(): unknown {
@@ -760,7 +795,7 @@ class Crowi {
   setupRoutesForPlugins(): void {
     lsxRoutes(this, this.express, {
       resolveTagPageIds: (tagNames) =>
-        prisma.pagetagrelations.findPageIdsWithAllTags(tagNames),
+        this.prisma.pagetagrelations.findPageIdsWithAllTags(tagNames),
     });
     attachmentRoutes(this, this.express);
   }
@@ -916,7 +951,7 @@ class Crowi {
     await growiPluginService.downloadNotExistPluginRepositories();
   }
 
-  setupPageService(): void {
+  async setupPageService(): Promise<void> {
     if (this.pageGrantService == null) {
       this.pageGrantService = new PageGrantService(this);
     }
@@ -925,6 +960,8 @@ class Crowi {
       this.pageService = new PageService(this);
     }
     this.pageOperationService = instanciatePageOperationService(this);
+    // canOperate() ignores expiry, so a record left by an interrupted operation blocks its paths until removed
+    await this.pageOperationService.init();
   }
 
   setupInAppNotificationService(): void {
