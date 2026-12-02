@@ -45,7 +45,7 @@
 | R1.3 現在ページ非依存時は非提供 | `useCurrentPageId`（既存、7.1で判明）。リクエストに載せる配線のみ新規 | Missing（軽微。当初の「新規配線が必要」は過大評価だった） |
 | R1.4（欠番） | スコープ外（7.6） | — |
 | R1.5 重複生成の抑止 | サーバ側の状態安全性は「要約が状態を書き換えない」構造で満たす。UI層の送信中ガードは別PR（7.5） | Constraint（サーバ側）＋ Out of scope（UI側） |
-| R2.1/2.2 全文カバレッジ・上限到達時の明示 | `getPageContentTool`（共有して流用）＋新規 `limitedGetPageContentTool`（ハード上限をコード強制）＋新規instructions | Missing（新規ラッパー。前例は `limitedSearchTool`） |
+| R2.1/2.2 全文カバレッジ・上限到達時の明示 | `getPageContentTool`（共有して流用）＋新規 `limitedGetPageContentTool`（ハード上限をコード強制）＋新規instructions＋ルートの `partialCoverage`（部分的な要約の明示） | Missing（新規ラッパー。前例は `limitedSearchTool`） |
 | R2.3 検索Q&A用の読み取り方針を変更しない | `growi-agent.ts` は不変。`getPageContentTool` の変更は埋め込みの置き換え（7.11）に限り、読む量・読み進め方は変えない | Constraint |
 | R3.1 出力形式統一 | 新規エージェントのinstructionsで指定 | Missing（軽微） |
 | R4.1/4.2 都度の権限確認・非開示 | `Page.findByIdAndViewer`（ルート層ゲート）＋ `getPageContentTool` の既存実装（TOCTOU窓の二重防護） | Constraint（変更不要、破ってはいけない） |
@@ -206,7 +206,7 @@ R7〜R9 のスコープ追加により、R1〜R6 だけを見ていた当初の�
 - **選定**:
   1. `limitedGetPageContentTool` が `RequestContext` の `pageReadBudget`（`{ used, limit }`、`limit` は **60,000文字**。1500行程度に相当する量）を読み、LLMに渡す文字数を `used` に足す。1回目の呼び出しで返す見出しの一覧も、JSONにした文字数で足す（足さないと、見出しが多いページで同じ一覧を上限に関係なく何度も送れてしまう）。見出しの一覧と本文は上限までの残りの文字数で切って返すため、`used` は `limit` を超えない。`used >= limit` なら委譲せず `limit_exceeded` を返す。
   2. `/summary` ルートは `summarizeAgent.stream()` に `prepareStep` を渡し、上限に達した後と最後のステップでは `{ toolChoice: 'none' }` を返す。`limit_exceeded` を受けて読むのをやめるかどうかがLLMの指示追従に依存しないよう、上限後のツール呼び出しそのものをコードで止める。`stopWhen` は、条件を満たした時点で処理全体が終わり要約が書かれないため使わない。
-  3. instructionsは `limit_exceeded` 受領後の打ち切りと、部分的な内容に基づく旨の明示のみを規定する。本文が上限で切られた後は `limit_exceeded` を受け取る前にツールが止まるため、明示の条件は「`hasMore === false` を受け取らずに要約を書くこと」とする。
+  3. instructionsは `limit_exceeded` 受領後の打ち切りのみを規定する。部分的な要約である旨は、LLMに書かせるとLLMが書き忘れたときに利用者に何も示されないため（要件2.2を満たせない）、ルートが判定して message-metadata の `partialCoverage: true` で送り、クライアントが決まった文言で表示する。判定は「本文を返した最後の読み取りが `hasMore: false` で終わったか」で行う。本文が上限で切られるとツールが `hasMore: true` を返すため上限による打ち切りもこの条件で捕まえられ、本文を読まずに要約した場合も部分的な要約になる。「`used >= limit`」を条件に加えないのは、ページがちょうど上限で終わり全文を読み終えた場合まで部分的な要約にしてしまうためである。
   4. `maxSteps` は **6**（見出しの一覧1回＋本文の読み込み最大4回＋要約を書く1回）。1行40文字程度のページなら本文3回（500行×3）で上限に達する。最後のステップではツールを使えないため、1行が短いページで上限より先にステップ数に達しても、要約は書かれる。
 
 ### 7.4 決定: 要約リクエストはクライアントの自由入力を受け取らず、`pageId`/`pagePath`からサーバ側で初期発話を組み立てる

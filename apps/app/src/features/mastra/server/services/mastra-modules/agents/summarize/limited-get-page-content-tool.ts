@@ -125,6 +125,9 @@ export const limitedGetPageContentTool = createTool({
       pageReadBudget.limit - pageReadBudget.used,
     );
     pageReadBudget.used += consumed;
+    if (page.content != null) {
+      pageReadBudget.lastBodyHasMore = page.hasMore !== false;
+    }
     return { ...typedResult, page };
   },
 });

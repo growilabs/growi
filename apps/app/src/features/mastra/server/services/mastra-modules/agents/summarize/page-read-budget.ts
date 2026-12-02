@@ -10,6 +10,11 @@ type PageSlice = {
 export const isPageReadBudgetExhausted = (budget: PageReadBudget): boolean =>
   budget.used >= budget.limit;
 
+// A body cut by the budget is reported as `hasMore`, so only a last body read
+// that reached the end of the page counts as full coverage.
+export const isPartialCoverage = (budget: PageReadBudget): boolean =>
+  budget.lastBodyHasMore !== false;
+
 // Keeps the leading outline entries whose JSON array fits in `room`; the
 // count is exactly JSON.stringify(outline).length.
 const fitOutline = <T extends PageSlice>(

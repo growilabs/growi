@@ -358,6 +358,59 @@ describe('limitedGetPageContentTool', () => {
     });
   });
 
+  describe('recording whether the last body read reached the end', () => {
+    it('records the hasMore of the latest read that returned body content', async () => {
+      const requestContext = buildRequestContext();
+      const budget = buildBudget(60_000);
+      requestContext.set('pageReadBudget', budget);
+      delegateSpy.mockResolvedValueOnce(okWithContent('abc', true));
+      delegateSpy.mockResolvedValueOnce(okWithContent('de', false));
+
+      await invokeExecute({ pageId: 'p1', offset: 1 }, requestContext);
+      expect(budget.lastBodyHasMore).toBe(true);
+      await invokeExecute({ pageId: 'p1', offset: 4 }, requestContext);
+      expect(budget.lastBodyHasMore).toBe(false);
+    });
+
+    it('records a body cut at the budget as not reaching the end', async () => {
+      const requestContext = buildRequestContext();
+      const budget = buildBudget(100, 90);
+      requestContext.set('pageReadBudget', budget);
+      delegateSpy.mockResolvedValue(okWithContent('y'.repeat(500), false));
+
+      await invokeExecute({ pageId: 'p1', offset: 1 }, requestContext);
+
+      expect(budget.lastBodyHasMore).toBe(true);
+    });
+
+    it.each([
+      ['an outline-only response', okOutlineOnly()],
+      [
+        'a failure response',
+        { result: 'not_found_or_forbidden' as const, reason: 'gone' },
+      ],
+    ])('leaves the record unchanged after %s', async (_label, response) => {
+      const requestContext = buildRequestContext();
+      const budget = { ...buildBudget(60_000), lastBodyHasMore: false };
+      requestContext.set('pageReadBudget', budget);
+      delegateSpy.mockResolvedValue(response);
+
+      await invokeExecute({ pageId: 'p1' }, requestContext);
+
+      expect(budget.lastBodyHasMore).toBe(false);
+    });
+
+    it('leaves the record unchanged when it answers limit_exceeded', async () => {
+      const requestContext = buildRequestContext();
+      const budget = { ...buildBudget(60_000, 60_000), lastBodyHasMore: true };
+      requestContext.set('pageReadBudget', budget);
+
+      await invokeExecute({ pageId: 'p1', offset: 1 }, requestContext);
+
+      expect(budget.lastBodyHasMore).toBe(true);
+    });
+  });
+
   describe('never modifies getPageContentTool', () => {
     it('forwards the input with a 500-line limit and the same requestContext to the delegate', async () => {
       const requestContext = buildRequestContext();

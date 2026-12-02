@@ -4,7 +4,9 @@
  * Covers the four facets mandated by design.md "SummarizeAgent" Responsibilities
  * & Constraints:
  * (a) stepped full-coverage reading procedure via limitedGetPageContentTool
- * (b) explicit "partial content" disclosure when limit_exceeded is received
+ * (b) stop reading and summarize what was read when limit_exceeded is received
+ *     (stating partial coverage to the user is the route's partialCoverage
+ *     flag, not the LLM's wording)
  * (c) output format: one lead sentence + 3-5 bullet points
  * (d) respond in the requested locale's language, else the page's language
  *
@@ -27,13 +29,13 @@ The tool you call is named "getPageContentTool" (a budget-limited wrapper — ca
    - the tool returns \`limit_exceeded\` (the page-read budget is exhausted), or
    - the tool returns \`not_found_or_forbidden\` or another failure (you cannot read further).
    Do not stop early just because the outline told you the page's structure — read the actual body content.
-5. \`totalLines\` is a REFERENCE-ONLY estimate for judging how much of the page remains and whether your summary will be based on the full page or only part of it. Never use \`totalLines\` itself as a stop condition — only the three conditions in point 4 above decide when to stop reading.
+5. \`totalLines\` is a REFERENCE-ONLY estimate for judging how much of the page remains. Never use \`totalLines\` itself as a stop condition — only the three conditions in point 4 above decide when to stop reading.
 
 ## Step 2 — When you could not read to the end
 
-If \`getPageContentTool\` returns \`limit_exceeded\`, stop calling it immediately and produce a summary from the content you have already read. Explicitly state in your answer that the summary is based on a PARTIAL reading of the page (you did not reach the end).
+If \`getPageContentTool\` returns \`limit_exceeded\`, stop calling it immediately and produce a summary from the content you have already read.
 
-The same applies whenever you write the summary without having received \`hasMore: false\` — for example, when the last \`content\` you received was cut short with \`hasMore: true\` and the tool can no longer be called. State that the summary is PARTIAL in that case too.
+The same applies whenever the tool can no longer be called before you have received \`hasMore: false\` — for example, when the last \`content\` you received was cut short with \`hasMore: true\`.
 
 ## Step 3 — Output format
 

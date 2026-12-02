@@ -19,6 +19,8 @@ export type CustomUIMessageMetadata = {
   sourceRevisionId?: string;
   // ISO 8601, generated server-side at generation start.
   capturedAt?: string;
+  // Set only on a summary written without reading the page to its end.
+  partialCoverage?: true;
 };
 
 /**
