@@ -30,7 +30,7 @@
 ### This Spec Owns
 - `/_search` の検索結果一覧の各行における**祖先パス部分**の表示形式（中間省略の判定・生存セグメントのリンク／ハイライト描画・1 行制御・ホバーでのフルパス提示）。
 - `formatTruncatedPagePath` の共有配置への移設（`features/search` → `client/util/`、振る舞い変更なし）。
-- 祖先パスの中間省略判定結果と `LinkedPagePath`（リンク・ハイライト）を橋渡しする新規の純粋関数 `buildAncestorPathNodes`。**この関数も `client/util/` に配置する**（検索結果一覧固有ではなく、「truncation判定 ⇔ `LinkedPagePath` の橋渡し」という骨格自体は将来の他サーフェス — [roadmap.md](./roadmap.md) 参照 — でも同型で必要になるため。ハイライト対応は本specの検索結果一覧固有の関心事だが、`highlightedPath` を省略可能な引数にすることでインターフェース自体は汎用に保つ）。
+- 祖先パスの中間省略判定結果と、祖先ごとのリンク・ハイライトを結びつける新規の純粋関数 `buildAncestorPathNodes`。**この関数も `client/util/` に配置する**（検索結果一覧固有ではなく、「truncation判定 ⇔ 祖先ごとのリンクの対応付け」という骨格自体は将来の他サーフェス — [roadmap.md](./roadmap.md) 参照 — でも同型で必要になるため。ハイライト対応は本specの検索結果一覧固有の関心事だが、`highlightedPath` を省略可能な引数にすることでインターフェース自体は汎用に保つ）。
 - `PageListItemL` への新規オプトイン prop（`renderTruncatedAncestorPath`）と、それに伴う `evalDatePath` 統一。
 - ES ハイライト markup とプレーンパスのセグメント対応付け（`alignHighlightedPathSegments`、`client/util/`）。
 - 検索モーダルと検索結果一覧で共有する 1 行表示の CSS（祖先・区切り・省略記号は縮めず、ページ名だけを縮める）。
@@ -38,7 +38,7 @@
 
 ### Out of Boundary
 - `LinkedPagePath`・`DevidedPagePath` の実装変更（利用のみ）。
-- `PagePathHierarchicalLink` の振る舞い変更。変更は、href 生成を `buildAncestorPathNodes` と共有する `buildLinkedPagePathHref`（`~/utils/`）の呼び出しに置き換えることのみ。
+- `PagePathHierarchicalLink` の変更（ルートのアイコン描画に既存のまま使うのみ）。
 - `PageList.tsx`・`IdenticalPathPage.tsx` の呼び出し内容（prop を渡さないことで現状維持。ファイル自体への変更もなし）。
 - `PageListItemL` のページ名表示行（H5 タイトル、`UserPicture`、`PageListMeta`、`PageItemControl`）の構造・マークアップ。
 - 検索結果のデータ取得・追加ネットワークリクエスト。
@@ -48,7 +48,7 @@
 ### Allowed Dependencies
 - `@growi/core/dist/models` の `DevidedPagePath`（`evalDatePath` によるページ名決定・former/latter 分割に利用のみ）。
 - `@growi/core/dist/utils` の `normalizePath`・`pagePathUtils.isTrashPage` / `isTrashTopPage`。
-- `~/models/linked-page-path` の `LinkedPagePath`（各祖先の href 導出に利用のみ）。
+- `~/models/linked-page-path` の `LinkedPagePath`（ルートのアイコン描画用に `PagePathHierarchicalLink` へ渡す根ノードの生成にのみ利用）。
 - 移設後の `~/client/util/format-truncated-page-path`（`parsePagePath` / `formatTruncatedPagePath`）。
 - 既存の検索結果データ `pageData.path` / `elasticSearchResult.highlightedPath`（追加取得なし）。
 - `usehooks-ts`（既存依存, 2.16）の `useResizeObserver` / `useIsomorphicLayoutEffect`。ResizeObserver の無い環境（jsdom・SSR）では何もしないため、テストや初回描画で例外にならない。
@@ -60,7 +60,7 @@
 - `PageListItemL` の新規 prop 以外の方法で `/_search` 以外の消費者が祖先パス表示のカスタマイズを必要とする場合（現状は「prop を渡さなければ現行維持」という前提に依存）。
 - `collapseLevel` の意味（先頭側から畳む・省略記号は高々 1 個）を変える場合。`buildAncestorPathNodes` の対応付けがこの不変条件に依存する。
 - パス表示の行に、パス以外の縮む要素が加わる場合。「収まらない」の判定が、コンテナとページ名の 2 か所の溢れだけを見ている前提が崩れる。
-- 共通 mixin `_truncated-path-row.scss` の `row` から `flex: 1 1 0` を外す場合、またはパス表示を flex の行・block 要素以外（`inline-block` の要素や、幅を中身で決める包み要素の中など）に置く場合。パス表示の要素の幅が中身の長さで決まるようになり、`collapseLevel` を上げた後にウィンドウを広げても `useFittingCollapseLevel` が幅の変化を検知できず、祖先セグメントが `…` に置き換えられたままになる。
+- 共有 CSS モジュール `TruncatedPathRow.module.scss` の `.row` から `flex: 1 1 0` を外す場合、またはパス表示を flex の行・block 要素以外（`inline-block` の要素や、幅を中身で決める包み要素の中など）に置く場合。パス表示の要素の幅が中身の長さで決まるようになり、`collapseLevel` を上げた後にウィンドウを広げても `useFittingCollapseLevel` が幅の変化を検知できず、祖先セグメントが `…` に置き換えられたままになる。
 
 ## Architecture
 
@@ -84,7 +84,6 @@ graph TB
 
     SearchResultAncestorPath --> BuildAncestorPathNodes
     BuildAncestorPathNodes --> FormatTruncatedPagePath
-    BuildAncestorPathNodes --> LinkedPagePath
     PagePathHierarchicalLink --> LinkedPagePath
 
     FormatTruncatedPagePath --> DevidedPagePath
@@ -99,7 +98,7 @@ graph TB
 
 **Architecture Integration**:
 - 選択パターン: Hybrid（`PageListItemL` 側の呼び出し切り替え + former 部分専用の新規コンポーネント）。research.md の Architecture Pattern Evaluation で比較検討済み。
-- ドメイン境界: 「中間省略の判定 + `LinkedPagePath` への橋渡し」（`formatTruncatedPagePath` / `buildAncestorPathNodes`、いずれも共有 `client/util/`）と「リンク・ハイライト付き描画」（`SearchResultAncestorPath`、`features/search` 内の画面固有コンポーネント）を分離。
+- ドメイン境界: 「中間省略の判定 + 祖先ごとのリンク・ハイライトの対応付け」（`formatTruncatedPagePath` / `buildAncestorPathNodes`、いずれも共有 `client/util/`）と「リンク・ハイライト付き描画」（`SearchResultAncestorPath`、`features/search` 内の画面固有コンポーネント）を分離。
 - 依存方向: 共有の `PageListItemL` は `features/search` を import しない。`SearchResultList` が `SearchResultAncestorPath` を render prop で注入する。
 - 既存の再利用: ルートのアイコンと `/` は `PagePathHierarchicalLink` に root ノードを渡して描画させる（複製しない）。
 - ハイライトの対応付けは、ハイライト文字列に `DevidedPagePath` をかけ直す方式を採らない。`</em>` の `/` を日付束ねの正規表現が区切りとして拾い、プレーン側と分割がずれるため。
@@ -112,8 +111,7 @@ graph TB
 | Layer | Choice / Version | Role in Feature | Notes |
 |-------|------------------|------------------|-------|
 | Frontend | React 18 / Next.js（既存, `next/link`） | 祖先パスのリンク描画 | 新規ライブラリ追加なし |
-| Frontend | `url-join`（既存依存） | href の正規化結合 | `PagePathHierarchicalLink` と同じ利用パターン |
-| Styling | CSS Modules（既存, Biome/Stylelint 対象） | 1 行固定（祖先・区切り・省略記号は縮めず、ページ名だけを縮める） | 共通 mixin `_truncated-path-row.scss` を両コンポーネントの module から `@use` する |
+| Styling | CSS Modules（既存, Biome/Stylelint 対象） | 1 行固定（祖先・区切り・省略記号は縮めず、ページ名だけを縮める） | 共有 CSS モジュール `TruncatedPathRow.module.scss`（`.row` と `.separator`）を、クラス名定数 `truncated-path-row-classes.ts` 経由で両コンポーネントが使う |
 | Frontend | `usehooks-ts` 2.16（既存依存） | パス表示の幅の変化を検知し（`useResizeObserver`）、描画後・表示前に溢れを確認する（`useIsomorphicLayoutEffect`） | 新規ライブラリ追加なし |
 
 ## File Structure Plan
@@ -125,24 +123,19 @@ apps/app/src/
 │   ├── util/
 │   │   ├── format-truncated-page-path.ts        # 移設: features/search から（振る舞い変更なし）
 │   │   ├── format-truncated-page-path.spec.ts   # 移設（既存テストのまま）
-│   │   ├── build-ancestor-path-nodes.ts         # 新規: 中間省略判定と LinkedPagePath の橋渡し（純粋関数）。将来の他サーフェスからも再利用できるようここに配置
+│   │   ├── build-ancestor-path-nodes.ts         # 新規: 中間省略判定と祖先ごとのリンク・ハイライトの対応付け（純粋関数）。将来の他サーフェスからも再利用できるようここに配置
 │   │   ├── build-ancestor-path-nodes.spec.ts    # 新規
 │   │   └── align-highlighted-path-segments.ts   # 新規: ハイライトとプレーンパスのセグメント対応付け（祖先行・ページ名行で共用）
 │   └── components/PageList/
 │       ├── PageListItemL.tsx                    # 変更: オプトイン prop 追加
 │       └── PageListItemL.spec.tsx               # 新規: prop 配線の統合テスト
-├── utils/
-│   ├── build-linked-page-path-href.ts           # 新規: LinkedPagePath から表示用 href を組み立てる（PagePathHierarchicalLink と buildAncestorPathNodes で共用）。PagePathHierarchicalLink（components/）から import するため、client/ ではなく汎用の utils/ に置く
-│   └── build-linked-page-path-href.spec.ts      # 新規
-├── components/Common/PagePathHierarchicalLink/
-│   └── PagePathHierarchicalLink.tsx             # 変更: href 生成を buildLinkedPagePathHref に置換（振る舞い変更なし）
 └── features/search/client/
     ├── components/
-    │   ├── _truncated-path-row.scss              # 新規: 1 行表示レシピのうち Bootstrap に相当ユーティリティがない部分（min-width）の共通 mixin
-    │   ├── truncated-path-row-classes.ts         # 新規: 同レシピの Bootstrap ユーティリティ部分（d-flex・text-truncate 等）のクラス名定数。SCSS 側と対で 2 つの描画コンポーネントに共有
+    │   ├── TruncatedPathRow.module.scss          # 新規: 1 行表示レシピのうち Bootstrap に相当ユーティリティがない部分（`.row` の `flex: 1 1 0`、`.separator` の余白）
+    │   ├── truncated-path-row-classes.ts         # 新規: 同レシピのクラス名定数（Bootstrap ユーティリティと上記モジュールのクラス）。2 つの描画コンポーネントに共有
+    │   ├── PathSeparator.tsx                     # 新規: 区切りの `/`。2 つの描画コンポーネントに共有
     │   ├── SearchResultPagePath.tsx              # 変更: import 元のみ更新（移設追随）
     │   ├── SearchResultAncestorPath.tsx           # 新規: 検索結果一覧専用の祖先パス描画コンポーネント
-    │   ├── SearchResultAncestorPath.module.scss   # 新規: 1 行固定 CSS
     │   ├── SearchResultAncestorPath.spec.tsx      # 新規
     │   └── SearchPage/
     │       └── SearchResultList.tsx               # 変更: `renderTruncatedAncestorPath` で `SearchResultAncestorPath` を注入
@@ -151,8 +144,7 @@ apps/app/src/
 ### Modified Files
 - `apps/app/src/client/components/PageList/PageListItemL.tsx` — `renderTruncatedAncestorPath?`（既定 未指定）を追加。指定時は祖先パス描画をその戻り値に切り替え、ページ名を `evalDatePath` 有効で決定する。
 - `apps/app/src/features/search/client/components/SearchPage/SearchResultList.tsx` — `renderTruncatedAncestorPath` に `SearchResultAncestorPath` を渡す。
-- `apps/app/src/features/search/client/components/SearchResultPagePath.tsx` — `formatTruncatedPagePath` の import パスを `~/client/util/format-truncated-page-path` に更新し、1 行省略レシピを共通 mixin・クラス名定数から適用する（表示は変更なし）。
-- `apps/app/src/components/Common/PagePathHierarchicalLink/PagePathHierarchicalLink.tsx` — href 生成を `buildLinkedPagePathHref` の呼び出しに置き換える（生成される href は変更なし）。
+- `apps/app/src/features/search/client/components/SearchResultPagePath.tsx` — `formatTruncatedPagePath` の import パスを `~/client/util/format-truncated-page-path` に更新し、1 行省略レシピを共有のクラス名定数から適用する（表示は変更なし）。
 
 ### Removed Files
 - `apps/app/src/features/search/client/utils/format-truncated-page-path.ts`
@@ -164,7 +156,7 @@ apps/app/src/
 ├── client/util/
 │   ├── format-truncated-page-path.ts       # 変更: collapseLevel 引数と maxCollapseLevel を追加（既定 0 = 現行の基本形）
 │   ├── format-truncated-page-path.spec.ts  # 変更: 段階ごとの形を追加検証
-│   ├── build-ancestor-path-nodes.ts        # 変更: collapseLevel を受け取り formatTruncatedPagePath に渡す。祖先を接頭辞ごとに組む
+│   ├── build-ancestor-path-nodes.ts        # 変更: collapseLevel を受け取り formatTruncatedPagePath に渡す。href は祖先の接頭辞から組む
 │   ├── build-ancestor-path-nodes.spec.ts   # 変更: 畳んだ段階でもリンク・ハイライトが正しい祖先に対応することを検証
 │   ├── align-highlighted-path-segments.ts  # 変更: HTML として埋め込むフォールバックのページ名をエスケープ
 │   └── align-highlighted-path-segments.spec.ts
@@ -177,13 +169,10 @@ apps/app/src/
     │   ├── web-fonts-loaded.ts                 # 新規: Web フォント読み込み完了を全行へ知らせる（リスナーは 1 つだけ登録）
     │   └── web-fonts-loaded.spec.ts            # 新規
     └── components/
-        ├── _truncated-path-row.scss            # 変更: 祖先は縮めない／ページ名だけ縮む、に組み替え
         ├── truncated-path-row-classes.ts       # 変更: 文字単位の省略クラスをページ名専用にする
         ├── SearchResultPagePath.tsx            # 変更: フックで選んだ段階で描画。ページ名に溢れ判定用の ref を付ける
-        ├── SearchResultPagePath.module.scss    # 変更: 祖先・ページ名の縮み方を新レシピに合わせる
         ├── SearchResultPagePath.spec.tsx       # 変更: 溢れ時の畳み込みと `//` が出ないことを検証
         ├── SearchResultAncestorPath.tsx        # 変更: フックで選んだ段階で描画
-        ├── SearchResultAncestorPath.module.scss # 変更: 祖先は縮めない
         └── SearchResultAncestorPath.spec.tsx   # 変更: 溢れ時の畳み込みとリンク・ハイライトの維持を検証
 ```
 - フックは `features/search/client/hooks/` に置く。現時点の消費者は `features/search` 内の 2 コンポーネントのみで、将来のパンくず（roadmap Phase 2）で必要になった時点で共有の場所へ移す（先取りしない）。
@@ -242,10 +231,10 @@ flowchart TD
 | 1.1–1.2 | 4 単位以上の基本形（中間省略） | `formatTruncatedPagePath`（段階 0） | `TruncatedPagePath` | System Flows: Format |
 | 1.3 | 省略記号は区切りで囲まれた独立要素 | `SearchResultPagePath`, `SearchResultAncestorPath` | `PagePathPart` / `AncestorPathNode` の `ellipsis` | — |
 | 2.1–2.2 | 3 単位以下は全表示が基本形、ルートは現行表現 | `formatTruncatedPagePath`, `buildAncestorPathNodes`, `PagePathHierarchicalLink`（root） | `AncestorPathPlan.nodes` | System Flows: HasAncestors |
-| 3.1 | 1 行固定 | 共通 1 行 CSS レシピ（`_truncated-path-row.scss`, `truncated-path-row-classes.ts`） | — | — |
+| 3.1 | 1 行固定 | 共通 1 行 CSS レシピ（`TruncatedPathRow.module.scss`, `truncated-path-row-classes.ts`） | — | — |
 | 3.2–3.3 | 先頭側から段階的に畳む・省略記号は 1 つ | `formatTruncatedPagePath`（`collapseLevel`）, `useFittingCollapseLevel` | `collapseLevel` / `maxCollapseLevel` | 畳み込み段階の選択 |
 | 3.4–3.5 | 祖先を文字単位で切らない・`//` を出さない | 共通 1 行 CSS レシピ（祖先は縮めない） | — | — |
-| 3.6 | ページ名のみ文字単位で切り詰め（モーダル） | `SearchResultPagePath`, `SearchResultPagePath.module.scss` | — | 畳み込み段階の選択: Last |
+| 3.6 | ページ名のみ文字単位で切り詰め（モーダル） | `SearchResultPagePath`, `truncated-path-row-classes.ts`（`PAGE_NAME_CLASS_NAME`） | — | 畳み込み段階の選択: Last |
 | 3.7 | 幅の変化で判定し直す | `useFittingCollapseLevel`（`useResizeObserver`） | — | 畳み込み段階の選択: Resize |
 | 3.8 | 横幅を超えない | `useFittingCollapseLevel`, 共通 1 行 CSS レシピ（行の `overflow: hidden`） | — | — |
 | 3.9 | 両画面で同一の規則 | `formatTruncatedPagePath`, `useFittingCollapseLevel`（両コンポーネントで共有） | — | — |
@@ -262,7 +251,7 @@ flowchart TD
 |-----------|--------------|--------|---------------|---------------------------|-----------|
 | `formatTruncatedPagePath` | Shared util | プレーンパス文字列から、指定された畳み込み段階の表示パーツ列と祖先部分を決定する | 1, 2, 3, 7 | `DevidedPagePath`（P0） | Service |
 | `alignHighlightedPathSegments` | Shared util（`client/util/`） | ハイライト markup をプレーンパスのセグメントに対応付ける（祖先行・ページ名行で共用） | 6, 7 | `normalizePath`（P0） | Service |
-| `buildAncestorPathNodes` | Shared util（`client/util/`） | 中間省略判定と `LinkedPagePath`・ハイライトを橋渡しし、React 非依存のレンダリング計画を返す | 2, 5, 6 | `formatTruncatedPagePath`（P0）, `LinkedPagePath`（P0）, `alignHighlightedPathSegments`（P0） | Service |
+| `buildAncestorPathNodes` | Shared util（`client/util/`） | 中間省略判定と、祖先ごとのリンク・ハイライトを結びつけ、React 非依存のレンダリング計画を返す | 2, 5, 6 | `formatTruncatedPagePath`（P0）, `alignHighlightedPathSegments`（P0） | Service |
 | `useFittingCollapseLevel` | `features/search` hook | 描画結果の溢れと幅の変化から、収まる最小の畳み込み段階を選ぶ | 3 | `useResizeObserver`（P0） | State |
 | `SearchResultAncestorPath` | `features/search` component | 検索結果一覧の祖先パス部分を 1 行・リンク付き・ハイライト付きで描画する | 1, 2, 3, 4, 5, 6 | `buildAncestorPathNodes`（P0）, `usePathCollapseLevel`（P0） | State |
 | `SearchResultPagePath` | `features/search` component | 検索モーダルのパスを、選ばれた段階で 1 行描画する | 1, 2, 3, 4 | `formatTruncatedPagePath`（P0）, `usePathCollapseLevel`（P0） | State |
@@ -270,7 +259,7 @@ flowchart TD
 
 ### Shared Util
 
-#### `formatTruncatedPagePath`（移設、戻り値に `ancestorPath` を追加）
+#### `formatTruncatedPagePath`（移設）
 
 | Field | Detail |
 |-------|--------|
@@ -294,7 +283,7 @@ export interface ParsedPagePath {
   readonly path: string; // 渡されたままのパス（ハイライトの対応付けに使う）
   readonly isRoot: boolean;
   readonly fullPath: string;
-  readonly ancestorPath: string;
+  readonly ancestors: readonly string[]; // 日付束ね後の祖先セグメント（root 側から）。buildAncestorPathNodes が同じパスを再分割せずに使う
   readonly pageName: string;
   readonly visibleAncestors: readonly string[]; // 基本形で見えている祖先
   readonly hasMiddleEllipsis: boolean;
@@ -307,10 +296,6 @@ export interface TruncatedPagePath {
   readonly isRoot: boolean;
   readonly parts: readonly PagePathPart[];
   readonly fullPath: string;
-  /** 日付束ね後の祖先部分（DevidedPagePath.former）。buildAncestorPathNodes が同じパスを再分割せずに祖先を組むために使う */
-  readonly ancestorPath: string;
-  /** このパスで取りうる最大の畳み込み段階。基本形で見えている祖先セグメントの数に等しい（0〜2） */
-  readonly maxCollapseLevel: number;
 }
 
 export const formatTruncatedPagePath: (
@@ -328,18 +313,17 @@ export const formatTruncatedPagePath: (
 
 | Field | Detail |
 |-------|--------|
-| Intent | `formatTruncatedPagePath` の判定結果からページ名パーツを除いた「祖先のみ」の表示計画を、`LinkedPagePath` によるリンク／ハイライト情報と結合して返す |
+| Intent | `formatTruncatedPagePath` の判定結果からページ名パーツを除いた「祖先のみ」の表示計画を、祖先ごとのリンク／ハイライト情報と結合して返す |
 | Requirements | 2.1, 2.2, 3.2, 3.3, 5.1, 5.2, 6.1, 6.2 |
 
 **Responsibilities & Constraints**
 - 純粋関数。React 要素は生成しない。
-- 祖先は `/` で区切ったセグメントごとに、そのパス接頭辞から `LinkedPagePath` を作って href を導く。`LinkedPagePath` は `</em>` を守るため `</` で分割しないので、1 本のチェーンを辿ると `/a</b` のような素のパスでセグメント数とずれる。
+- 祖先は `parsePagePath` が返す `ancestors`（`/` で区切ったセグメント）をそのまま使い、href は先頭からそのセグメントまでの接頭辞を `encodeURI` したものにする。`LinkedPagePath` のチェーンは使わない（`</em>` を守るため `</` で分割しないので、`/a</b` のような素のパスでセグメント数とずれる）。`url-join` も通さないため、`&` で始まるセグメントの手前の `/` も保たれる。
 - ハイライトは `alignHighlightedPathSegments` がセグメントごとにテキスト照合で検証する。位置が偶然一致しているだけのセグメントに誤ってハイライトを付けないため、検証できたセグメントにのみ `highlightedHtml` を付ける。
 - 本 spec の呼び出し元は検索結果一覧のみだが、`highlightedPath` を省略可能な引数とすることで、ハイライト非対応の将来消費者(roadmap.md 参照)からも同じ関数をそのまま呼べるインターフェースにする。実装や呼び出し元を先取りして増やすことはしない。
 
 **Dependencies**
 - Outbound: `formatTruncatedPagePath`（P0） — 中間省略の判定
-- Outbound: `LinkedPagePath`（P0） — 各祖先の href 導出
 
 **Contracts**: Service [x]
 

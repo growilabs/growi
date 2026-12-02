@@ -71,7 +71,7 @@ graph LR
 | Layer | Choice / Version | Role in Feature | Notes |
 |-------|------------------|-----------------|-------|
 | Frontend | React 18 / Next.js 14 (Pages Router) | 表示コンポーネント | 既存スタック |
-| Frontend | SCSS module | 1 行固定（共通 mixin `_truncated-path-row.scss` を `@use`） | 既存パターン（`*.module.scss`） |
+| Frontend | SCSS module | 1 行固定（共有モジュール `TruncatedPathRow.module.scss` のクラスを `truncated-path-row-classes.ts` 経由で適用） | 既存パターン（`*.module.scss`） |
 | Shared util | `@growi/core/dist/utils` `normalizePath` | パス正規化 | 既存依存 |
 | Shared model | `@growi/core/dist/models` `DevidedPagePath` | ページ名決定（末尾日付束ね） | 既存依存・利用のみ |
 
@@ -87,7 +87,7 @@ apps/app/src/features/search/client/
 │   └── format-truncated-page-path.spec.ts    # 純粋関数のユニットテスト
 └── components/
     ├── SearchResultPagePath.tsx              # 表示コンポーネント（パス span を所有）
-    ├── SearchResultPagePath.module.scss      # 1 行固定の CSS（共通 mixin を `@use`）
+    ├── TruncatedPathRow.module.scss          # 1 行固定の CSS（page-path-truncation と共有）
     └── SearchResultPagePath.spec.tsx         # コンポーネントの contract テスト（RTL）
 ```
 
@@ -126,7 +126,7 @@ flowchart TD
 | 2.1 | 3 セグ以下は全表示 | formatTruncatedPagePath | `TruncatedPagePath.parts` | 判定フロー |
 | 2.2 | ルートは現行表現 | formatTruncatedPagePath, SearchResultPagePath | `isRoot` | 判定フロー |
 | 2.3 | ちょうど 4 セグは中間 1 個省略 | formatTruncatedPagePath | `parts` | 判定フロー |
-| 3.1, 3.3 | 1 行固定・深さ/長さに依らずオーバーフローしない | SearchResultPagePath.module.scss, SearchResultMenuItem | — | — |
+| 3.1, 3.3 | 1 行固定・深さ/長さに依らずオーバーフローしない | `truncated-path-row-classes.ts`, SearchResultMenuItem | — | — |
 | 3.2 | 収まらない場合は祖先を段階的に畳み、最後にページ名のみ切り詰め | SearchResultPagePath, `useFittingCollapseLevel`（page-path-truncation） | `collapseLevel` | page-path-truncation「畳み込み段階の選択」 |
 | 4.1, 4.2 | 省略時ホバーでフルパス | SearchResultPagePath | `title` 属性 / `fullPath` | — |
 | 5.1 | クリック遷移維持 | SearchResultMenuItem（非改変部） | Downshift `getItemProps` | — |

@@ -17,7 +17,7 @@
   - RTL テスト: 4 単位以上でページ名が `strong`・`…` が独立要素として描画される / ルート要素に `title` としてフルパスが付与される / ルートパスで `/` が描画される / 1 行制御のクラス構造が適用されている（essential-test-design に従い実装詳細のスパイではなく可観測構造を検証）
   - 完了条件: 上記描画・`title`・構造を検証するコンポーネントテストが green（実機での「1 行に収まる」目視はタスク 4 で確認）
   - _Requirements: 1.1, 1.3, 1.4, 3.1, 3.2, 3.3, 4.1, 4.2_
-  - _Boundary: SearchResultPagePath, SearchResultPagePath.module.scss_
+  - _Boundary: SearchResultPagePath, TruncatedPathRow.module.scss_
   - _Depends: 1_
 
 - [x] 3. 検索モーダルの結果行に新パス表示を統合する

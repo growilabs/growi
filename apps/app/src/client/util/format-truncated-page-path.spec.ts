@@ -17,6 +17,11 @@ describe('parsePagePath', () => {
     expect(parsePagePath('/a/b/c/d/leaf').maxCollapseLevel).toBe(2);
   });
 
+  it('lists the ancestors root first, and none for the root', () => {
+    expect(parsePagePath('/').ancestors).toEqual([]);
+    expect(parsePagePath('/a/b/leaf').ancestors).toEqual(['a', 'b']);
+  });
+
   it('keeps the given path as is while normalizing the full path', () => {
     const parsed = parsePagePath('/A/B/C/');
 
@@ -254,7 +259,7 @@ describe('formatTruncatedPagePath', () => {
       });
     });
 
-    it('returns maxCollapseLevel 0 and empty parts for the root at any level', () => {
+    it('returns empty parts for the root at any level', () => {
       const result = format('/', 2);
 
       expect(result.isRoot).toBe(true);

@@ -187,6 +187,30 @@ describe('buildAncestorPathNodes', () => {
     });
   });
 
+  describe('ancestor hrefs', () => {
+    it('percent-encodes non-ASCII characters and spaces', () => {
+      const result = build('/日本語/a b/leaf');
+
+      expect(result.nodes).toEqual([
+        { type: 'link', href: '/%E6%97%A5%E6%9C%AC%E8%AA%9E', text: '日本語' },
+        {
+          type: 'link',
+          href: '/%E6%97%A5%E6%9C%AC%E8%AA%9E/a%20b',
+          text: 'a b',
+        },
+      ]);
+    });
+
+    it('keeps the "/" before a segment that starts with "&"', () => {
+      const result = build('/A/&B/leaf');
+
+      expect(result.nodes).toEqual([
+        { type: 'link', href: '/A', text: 'A' },
+        { type: 'link', href: '/A/&B', text: '&B' },
+      ]);
+    });
+  });
+
   describe('fullPath', () => {
     it('always includes the page name, delegating to formatTruncatedPagePath', () => {
       const result = build('/A/B/C/D');
