@@ -119,7 +119,7 @@
   - _Requirements: 3.1, 3.2, 3.3, 3.4, 3.6, 3.7, 7.1, 7.3_
   - _Depends: 3.5_
 
-- [ ] 4.4 重い層の遅延ロードと、保持している参照の解放を作る
+- [x] 4.4 重い層の遅延ロードと、保持している参照の解放を作る
   - 重い層は、求められたときに初めて動的に読み込み、以後は保持したものを返す
   - 読み込みに失敗したら保持を捨て、次に求められたときにやり直す
   - 解放を呼ぶと、保持しているハンドラを閉じて手放す。保持していなければ何もしない
@@ -209,3 +209,6 @@
 - SDK のハンドラ（`createMcpHandler` と `toNodeHandler`）は、内部の例外（ファクトリの例外、変換の失敗、`close()` 後のリクエスト）を自分で捕まえ、固定の 500（-32603 `Internal server error`）を書く。`McpRequestHandler.handle()` は、ほぼ reject しない。ルーターの 500 の分岐が受けるのは、重い層の読み込みの失敗と、応答を書く段階の失敗だけである。SDK の失敗は `onerror` 経由で、`mcp-request-handler.ts` が warn でログに残す。同じコールバックに、クライアントの間違い（415、版の不一致、必須ヘッダーの欠落）も届くので、error にはしていない。
 - 2026-07-28 版のリクエストには、`MCP-Protocol-Version: 2026-07-28` と `Mcp-Method: <method>` のヘッダーが要る（欠けると 400、-32020）。`tools/call` では `Mcp-Name` が `params.name` と一致している必要がある。`params._meta` には `io.modelcontextprotocol/protocolVersion` と `io.modelcontextprotocol/clientCapabilities` が要る。応答は、2026-07-28 版が JSON、2025 年の版が `text/event-stream` である。
 - `toNodeHandler` は、渡された解析済みの本文を使う。ルーターは `bodyParser.json` の後で `handle()` を呼ぶ。SDK は、元のリクエスト（`Authorization` ヘッダーを含む）を `ctx.requestInfo` としてファクトリに渡す。ファクトリはこれを読まない（7.6）。
+- `release()` は同期で、保持している Promise をすぐに手放す。ハンドラの `close()` は 1 マイクロタスク後に呼ばれる。読み込みの途中で `release()` された場合も、後で解決したハンドラは閉じられ、保持されない。
+- テストで `vi.resetModules()` と `vi.mock()` を併用し、モックしたモジュールの動的 `import()` を同時に 2 つ走らせると、2 つ目が本物のモジュールに解決されることがある（vitest 3.2.6）。重い層をモックするテストでは、読み込みを同時に 2 つ始めない。ハンドラの同一性か作成回数を必ず検証する。
+- この vitest の CLI には `--repeat` がない。繰り返し実行はシェルのループで行う。
