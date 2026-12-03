@@ -171,17 +171,53 @@ export const setup = (crowi: Crowi, app) => {
    *                   - type: object
    *                     properties:
    *                       meta:
-   *                         $ref: '#/components/schemas/ElasticsearchResultMeta'
-   *                         description: Elasticsearch metadata
+   *                         description: |
+   *                           Elasticsearch metadata. With `facet=attachments`
+   *                           (attachment search enabled) it is the facet meta.
+   *                         oneOf:
+   *                           - $ref: '#/components/schemas/ElasticsearchResultMeta'
+   *                           - type: object
+   *                             required: [facet, total, hitsCount, primaryResultIncomplete]
+   *                             properties:
+   *                               facet:
+   *                                 type: string
+   *                                 enum: [attachments]
+   *                               total:
+   *                                 type: number
+   *                                 nullable: true
+   *                                 description: Always null for facet=attachments
+   *                               hitsCount:
+   *                                 type: integer
+   *                                 description: Number of items before pages that no longer exist were left out
+   *                                 example: 12
+   *                               primaryResultIncomplete:
+   *                                 type: boolean
+   *                                 description: true only when the attachment search or its permission lookup failed
    *                       totalCount:
    *                         type: integer
    *                         description: total count of pages
    *                         example: 35
    *                       data:
    *                         type: array
+   *                         description: page list; with `facet=attachments`, the parent pages of the hits
    *                         items:
-   *                           $ref: '#/components/schemas/Page'
-   *                         description: page list
+   *                           oneOf:
+   *                             - $ref: '#/components/schemas/Page'
+   *                             - type: object
+   *                               description: Item of a facet=attachments search
+   *                               properties:
+   *                                 data:
+   *                                   $ref: '#/components/schemas/Page'
+   *                                 meta:
+   *                                   type: object
+   *                                   properties:
+   *                                     attachmentHits:
+   *                                       type: array
+   *                                       items:
+   *                                         $ref: '#/components/schemas/AttachmentHit'
+   *                                     elasticSearchResult:
+   *                                       type: object
+   *                                       description: Page search snippet; present only when the page itself also matches the query
    *         403:
    *           $ref: '#/components/responses/Forbidden'
    *         500:
