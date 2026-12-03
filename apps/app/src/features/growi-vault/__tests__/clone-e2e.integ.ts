@@ -179,6 +179,14 @@ describe('GROWI Vault — clone E2E contract', () => {
     await db()
       .collection('revisions')
       .insertOne({ _id: revisionId, body, pageId });
+    // The dispatcher writes at the path the page has in the DB.
+    await db().collection('pages').insertOne({
+      _id: pageId,
+      path: oldPath,
+      grant: PageGrant.GRANT_PUBLIC,
+      status: 'published',
+      revision: revisionId,
+    });
 
     const { dispatcher } = getVaultE2eHandle();
 
@@ -272,6 +280,17 @@ describe('GROWI Vault — clone E2E contract', () => {
       body: '# grant change target\nsentinel:grant-change\n',
       pageId,
     });
+    await db()
+      .collection('pages')
+      .insertOne({
+        _id: pageId,
+        path,
+        grant: PageGrant.GRANT_OWNER,
+        grantedGroups: [],
+        grantedUsers: [grantedUserId],
+        status: 'published',
+        revision: revisionId,
+      });
 
     const onlyMeGrantState = {
       grant: PageGrant.GRANT_OWNER,
@@ -358,6 +377,14 @@ describe('GROWI Vault — clone E2E contract', () => {
         .collection('revisions')
         .insertMany(
           pages.map((p) => ({ _id: p.revision, body: p.body, pageId: p._id })),
+        );
+      await db()
+        .collection('pages')
+        .insertMany(
+          pages.map(({ body: _body, ...page }) => ({
+            ...page,
+            status: 'published',
+          })),
         );
       const { dispatcher } = getVaultE2eHandle();
       await Promise.all(
