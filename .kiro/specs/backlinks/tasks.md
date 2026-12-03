@@ -597,21 +597,33 @@ Independent of B4/B5.
 
 - [ ] B3.5 Index the descendants of a recursive duplicate
   - Gap found in review of B2.2. A recursive duplicate bulk-inserts the copied descendants
-    (`PageService.duplicateDescendants` → `Page.insertMany`) and emits no per-page event, so their
-    outbound links are never extracted. The duplicated **root** is already covered: it goes through
-    `PageService.create`, which emits `create`. Not fixable inside this feature — `duplicate` carries
-    the *source* page and fires *before* `duplicateDescendantsWithStream` runs, so the copies do not
-    yet exist and their ids are never published.
-  - Note: the Elasticsearch index has the same blind spot (nothing subscribes to `duplicate`, and no
-    `syncDescendantsUpdate` is emitted here), so the fix belongs in `PageService` and should be decided
-    for search and backlinks together rather than worked around per-consumer.
-  - Options: (a) emit a descendants-created event from `duplicateDescendants` and subscribe to it;
-    (b) accept the gap and let the B3 backfill repair it, documenting that a recursive duplicate is
-    not indexed until then
+    (`copyDescendantBatch` → `Page.insertMany` in `server/service/page/duplicate/copy-descendant-batch.ts`,
+    shared by the v5 and v4 flows) and emits no per-page event, so neither half of
+    `handlePageUpsert` runs for a copy: its own outbound links are never extracted, and existing rows
+    whose `toPath` names a copy's path keep `toPage: null` (broken). The duplicated **root** is
+    already covered: a root with a body goes through `PageService.create`, which emits `create` (an
+    empty root is made by `createEmptyPage`, which emits nothing, but has no body to extract).
+  - Hook: once the copies are inserted, both flows emit `syncDescendantsUpdate` — the v5
+    sub-operation with the copied root document (`duplicate/run-duplicate-sub-operation.ts`), the v4
+    flow with a bare `{ path }` (`duplicate/run-descendant-duplication-v4.ts`). Search subscribes to
+    it and re-indexes the subtree by path (`updateOrInsertDescendantsPagesById`), so backlinks is the
+    only consumer left with this gap, and the fix needs no `PageService` change. `duplicate` does not
+    help: it carries the *source* page and fires before the descendants are copied.
+  - Options: (a) subscribe to `syncDescendantsUpdate`, list the subtree under the payload's `path`
+    and enqueue each page on the coalescing upsert queue. The event also fires from the rename
+    descendant streams (v5 and v4), recursive delete and both revert paths: delete costs only the
+    subtree read (trashed pages are skipped at drain), while rename and revert re-extract the whole
+    subtree. On rename that work also refreshes relative links, which resolve against the page's
+    own path, so a renamed page's stored rows otherwise keep the targets of its old location.
+    (b) accept the gap. The B3 backfill does **not** repair it: copies get `updatedAt = now`, and
+    `runRangeFor` walks only pages older than the coverage boundary (nothing once coverage is
+    `all`), so only a duplicate made before the first completed run is picked up. The user-visible
+    effect to record: the copied descendants do not appear as backlink sources, and links to their
+    paths stay broken, until the copy (or, for the inbound side, the linking page) is edited
   - Done when a duplicated subtree's descendants appear as backlink sources in an integration test, or
     option (b) is recorded here as an accepted limitation with the user-visible effect stated
   - _Requirements: 3.1, 3.2_
-  - _Boundary: PageService (page events), PageLinkService_
+  - _Boundary: PageLinkService_
   - _Depends: B1.12_
 
 - [x] B3.6 Add the admin start, state, stop and resume endpoints

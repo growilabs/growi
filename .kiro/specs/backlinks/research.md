@@ -66,7 +66,8 @@
   | `delete` (soft / trash) | `(targetPage, deletedPage, user)` |
   | `deleteCompletely` | `(page, user)` |
   | `syncDescendantsDelete` | `(pages[], user)` — fires in **both** soft and complete descendant flows |
-  | `rename` | `()` — no payload, and the main-page rename does not even emit |
+  | `syncDescendantsUpdate` | `(page, user)` — the subtree's top page; the v4 duplicate passes a bare `{ path }`. Fires after a recursive duplicate, rename, delete or revert of a subtree |
+  | `rename` | `({ page, oldPath, newPath, user })` |
 - **Implications**:
   - A new `PageLinkService` subscribes in `crowi` setup exactly like `search.ts`.
   - `syncDescendantsDelete` cannot tell soft from complete delete from its payload. This drove
