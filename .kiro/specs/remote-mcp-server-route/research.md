@@ -609,6 +609,75 @@ PR のレビューで、`@modelcontextprotocol/server` を直接使う案との�
 - 比べるために、中継で `server/discover` の応答だけを `listChanged: true` に書き換えて、同じ手順を実行した（製品のコードは変えていない）。Claude Code は `subscriptions/listen` を送り、GROWI はすぐに完了で閉じた。Claude Code は、そのたびに `tools/list` を取り直し、間を空けて送り直した（接続から 0 秒、6 秒、13 秒、22 秒の 4 回）。その後の 58 秒の待機のあいだは、送らなかった。完了で閉じた購読を、止まらずに送り直し続けることはない。
 - `subscriptions/listen` を送らないのが、`listChanged: false` によるものか、6.2 の 2.1.334 から版が変わったことによるものかは、上の比較で分かる。2.1.335 も、`listChanged: true` を見れば送る。
 
+### 通しの動作の確認（2026-12-03、タスク 7.1）
+
+開発サーバー（`MONGO_URI` と `ELASTICSEARCH_URI` を使い捨ての DB とインデックスに、ポートを 3411 に、`APP_SITE_URL` を空に上書き）で確かめた。サイト URL と MCP 連携の有効化は管理 API で設定した。トークンは個人設定の API で、管理者と一般利用者の 2 人分を発行した（スコープ `read:features:page`）。`@modelcontextprotocol/server` 2.4.0、Node 24.22。A〜C は AI を無効にして（`AI_ENABLED=false`、`OPENAI_*` を空に）、監査ログを `AUDIT_LOG_ENABLED=true`、`AUDIT_LOG_ACTION_GROUP_SIZE=Small`、`AUDIT_LOG_ADDITIONAL_ACTIONS=MCP_TOOL_SEARCH_PAGES,MCP_TOOL_GET_PAGE_CONTENT,ADMIN_MCP_SETTING_UPDATE` にして起動した。D は AI の上書きなしで起動し直した。検証用のスクリプトは scratchpad に置き、リポジトリには入れていない。確認の後、サーバーを止め、DB とインデックスを消した。
+
+**A. 2 つのプロトコルの版（個人設定のアクセストークン）: 成り立つ**
+
+| 版 | 送ったもの | 結果 |
+|---|---|---|
+| 2025-11-25 | `initialize` | 200、`text/event-stream`。`capabilities.tools.listChanged: false`、`serverInfo.name: GROWI` |
+| 2025-11-25 | `tools/list` | 200。`search_pages` と `get_page_content` の 2 つ |
+| 2025-11-25 | `tools/call`（検索、本文の取得） | 200。検索は `structuredContent.result: ok` で、`hits`（`pageId`、`pagePath`、`snippet`）と `totalCount`。本文は `result: ok` と `page`（`pageId`、`path`、`updatedAt`、`totalLines`、`content`、`outline`） |
+| 2026-07-28 | `server/discover` | 200、`application/json`。`supportedVersions: ["2026-07-28"]`、`capabilities.tools.listChanged: false` |
+| 2026-07-28 | `tools/list` | 200。同じ 2 つのツール |
+| 2026-07-28 | `tools/call`（検索、本文の取得） | 200。結果の形は 2025 年の版と同じ |
+
+- トークン無しの `tools/list` と `tools/call` は、どちらも 401 だった。
+- 検索の `limit` の上限は 20 で、超える値は入力エラー（`isError: true`）になる。
+
+**B. 閲覧権限の絞り込み: 成り立つ。ただし、既定の一覧の設定では、閲覧できないページのパスが検索結果に出る**
+
+ページを作った。全文に同じキーワードを入れた。
+
+| パス | 作成者 | 公開範囲 |
+|---|---|---|
+| `/v71/pub-a`、`/v71/pub-b` | 管理者 | 全員 |
+| `/v71/secret-a`、`/v71/secret-b/child` | 管理者 | 自分のみ |
+| `/v71/group-only` | 管理者 | 管理者だけが入るユーザーグループ |
+| `/v71/u2-own` | 一般利用者 | 自分のみ |
+
+- 一般利用者（管理者ではない）のトークンで、本文の取得を、パスと ID の両方で試した。`pub-a`・`pub-b`・`u2-own` は `ok`、`secret-a`・`secret-b/child`・`group-only` は、どちらの指定でも `not_found_or_forbidden` だった。管理者のトークンでは、`u2-own` 以外の 5 ページが `ok`、`u2-own` が `not_found_or_forbidden` だった。
+- 検索の結果を、同じ利用者のセッションで呼んだ画面の全文検索 API（`GET /_api/search?q=...`）と比べた。2 つの版、2 人の利用者のすべてで、パスの集合が一致した（要件 4.9）。
+
+| 「制限されたページを一覧から隠す」（`hideRestrictedByOwner`・`hideRestrictedByGroup`） | 一般利用者の検索結果（MCP、画面とも） | 管理者の検索結果（MCP、画面とも） |
+|---|---|---|
+| 既定（どちらも false） | 6 件。`pub-a`、`pub-b`、`u2-own` に加えて、`secret-a`、`secret-b/child`、`group-only` が出る。この 3 件に `snippet` は無い | 6 件 |
+| 両方 true（管理 API の `general-setting` で設定） | 3 件（`pub-a`、`pub-b`、`u2-own`） | 5 件（`u2-own` は出ない） |
+
+- 既定の設定では、閲覧できないページのパスが、検索結果に（抜粋と本文は無しで）出る。画面の全文検索の挙動と同じで、要件 4.9 は満たす。要件 4.1（トークンの持ち主が閲覧できるページだけを返す）は、パスの表示について、既定の一覧の設定のもとでは字義どおりには成り立たない。本文と抜粋は、どちらの設定でも漏れない。この食い違いは、実装を変えずに報告する。
+
+**C. 監査ログ: 成り立つ**
+
+- 記録の確認は、Activity のコレクションを直接読んだ。`MCP_TOOL_SEARCH_PAGES` と `MCP_TOOL_GET_PAGE_CONTENT` が、呼び出した利用者の ID、IP、`endpoint: /_api/v3/mcp` つきで残る。`ADMIN_MCP_SETTING_UPDATE` が、変更した管理者の ID、`endpoint: /_api/v3/mcp-settings` つきで残る。アクセストークンの値は、どの Activity の文書にも含まれない。
+- 件数の確認では、`initialize` を 1 回、`server/discover` を 1 回、`tools/list` を 2 回（2 つの版）送り、さらにトークン無しの 2 リクエスト（401）を送っても、MCP の Activity は増えなかった（62 のまま）。管理者の `tools/call` を 1 回送ると 63、MCP 連携の設定の保存（有効のまま）で 64 になった。
+- 絞り込みの確認は 2 通りで行った。
+  - API: 画面が使う `POST /_api/v3/activity/list` に `searchFilter: { actions: [...] }` を渡した。ツール 2 つの指定で、`MCP_TOOL_*` の 62 件だけ（検索 12、本文の取得 50）。`ADMIN_MCP_SETTING_UPDATE` の指定で、設定変更の 2 件だけが返った。フィールド名は `actions` である（`action` では絞り込まれない）。
+  - 画面（Playwright の Chromium、管理画面 `/admin/audit-log`）: 「Action」のドロップダウンに、分類「Admin」と「MCP」が出る。「MCP」には「MCP Tool: Search Pages」と「MCP Tool: Get Page Content」が入る。「MCP」以外の分類のチェックを外すと、一覧は 2 つのツールの行だけになり、送られた本文の `actions` は `["MCP_TOOL_SEARCH_PAGES","MCP_TOOL_GET_PAGE_CONTENT"]` だった。
+- 設定変更の Activity は、分類「MCP」ではなく分類「Admin」の中の「Update MCP Settings」として選ぶ。`ADMIN_MCP_SETTING_UPDATE` の名前が `ADMIN_` で始まるためで、「Admin」の中のこの項目にチェックを入れると、一覧にこの行が出た。要件 7.7（種類を指定して絞り込める）は満たすが、設定変更は「MCP」の一括では選べない。
+
+**D. AI チャットと suggest-path: 実機では確かめられなかった**
+
+- AI の上書きなしで起動した使い捨ての DB では、AI は有効だが、設定が無い。`GET /_api/v3/mastra/threads`、`GET /_api/v3/mastra/models`、`POST /_api/v3/mastra/message`、`POST /_api/v3/ai-tools/suggest-path` は、すべて 501（`GROWI AI is not configured`）を返した。モデルの設定は DB にあるので、使い捨ての DB には入らない。鍵は取得していないので、モデルの呼び出しは 1 回も行っていない。
+- 代わりに確かめたこと: 親のブランチ（`master` との merge-base）からの `features/mastra` と `features/ai-tools` の差分は、`full-text-search-tool.ts`・`get-page-content-tool.ts` と、そこから取り出した `tools/shared/` の 5 ファイルだけである。`ai-ready-guard` と suggest-path のコードは変わっていない。`pnpm vitest run mastra` は 91 ファイル 1,023 テスト、`pnpm vitest run suggest-path` は 16 ファイル 223 テストが通った。
+- AI チャットのツールの共有化の前後での同一性は、実機ではなく、これらのテスト（`full-text-search-tool.integ.ts` を含む）で確かめている。
+- 実機での確認は残っている。行うには、DB に AI のプロバイダー（API キーつき）と、許可するモデルを 1 つ以上設定したうえで、検索ツールを使う `POST /_api/v3/mastra/message` と、`POST /_api/v3/ai-tools/suggest-path` を呼ぶ。
+
+**静的な確認**
+
+| 確認 | 結果 |
+|---|---|
+| `turbo run lint --filter @growi/app` | 通った（終了コード 0）。Biome は 3,287 ファイル、型検査と i18n の監査を含む |
+| `turbo run test --filter @growi/app` | 957 ファイルが通り、2 ファイルが失敗、3 ファイルがスキップ。12,047 テストが通り、13 がスキップ |
+
+- 失敗した 2 ファイルは `contribution-graph/server/routes/get-contributions.spec.ts` と `contribution-graph/server/services/contribution-service.spec.ts` で、どちらも `beforeAll`（インメモリ MongoDB の起動）が 10 秒で時間切れになった。この機能とは関係が無い。単独で再実行すると、2 ファイル 9 テストが通った。
+
+**期待と違った点**
+
+- 管理者の検索の結果に、他の利用者の「自分のみ」のページ（`u2-own`）は出なかった。画面の検索も同じである。
+- 開発コンテナには Playwright の Chromium が入っていなかったので、`playwright install chromium-headless-shell` と `install-deps` で入れた。
+
 ### Risks & Mitigations
 
 - claude.ai が送るプロトコルの版・`Origin`・バッチの有無が未確認 — 実装の最初と、実機での確認で確かめる（design.md の Verification Checkpoints 8）。
@@ -617,4 +686,4 @@ PR のレビューで、`@modelcontextprotocol/server` を直接使う案との�
 - 2026-07-28 版の `subscriptions/listen` の扱いが、SDK の実装に依る（`listChanged` を広告しなければ、すぐに完了で閉じる）— SDK を上げるときは、`mcp-request-handler.integ.ts` が崩れを検出する。ツールの一覧を動的にするときは、design.md の Revalidation Triggers に従って、開いたままの接続の扱いを設計する（Decision「ツールの一覧の変更の通知（`listChanged`）を広告しない」）。
 
 ---
-_Updated: 2026-12-03. タスク 6.4 で、ツールの一覧の変更の通知（`listChanged`）を広告しない Decision と、その形での確認を足し、6.2 の記録と Risks を決まった内容に直した。Prior: 2026-12-02. タスク 6.2 の確認（Verification Checkpoints 5、8 のうち手元のクライアントの部分、`subscriptions/listen` の扱い）を記録した。Prior: 2026-11-27. PR のレビューで確かめられた動作を記録した。Prior: 2026-11-27. 認証の成功の結果に `extra` を持たせる Decision を足した。Prior: 2026-11-27. 置き場所を `features/mcp-server` に改める Decision を足した。Prior: 2026-11-27. `@mastra/mcp` と SDK の比較の検証と、SDK を直接使う Decision を足した。Prior: 2026-11-27. マウントする位置の Decision（セッションより前）と検証の結果を足し、それで覆った記述（3.1、3.2、3.8、3.9）に結論を書いた。Prior: 2026-11-27. PR のレビューを受けて、動かない状態のメモリの扱いの Decision と、共有された計測値を足した。Prior: 2026-11-25. PR のレビューを受けて、後の決定で覆った記述（ギャップ分析の 2 と 3）を直し、Decision を 3 つ足した。Prior: 2026-11-25. 設計の調査と判断（Design Discovery）を足した。Prior: 2026-11-25. 置き場所を `features/mastra` にする決定を、設計への申し送りに足した。Prior: 2026-11-25. パスを `/_api/v3/mcp` にする決定を反映した（1.1 を解決済みにし、`CertifyOrigin` の制約を 3.9 に足した）。Prior: 2026-11-24. ギャップ分析を記録。_
+_Updated: 2026-12-03. タスク 7.1 の通しの確認を記録した。Prior: 2026-12-03. タスク 6.4 で、ツールの一覧の変更の通知（`listChanged`）を広告しない Decision と、その形での確認を足し、6.2 の記録と Risks を決まった内容に直した。Prior: 2026-12-02. タスク 6.2 の確認（Verification Checkpoints 5、8 のうち手元のクライアントの部分、`subscriptions/listen` の扱い）を記録した。Prior: 2026-11-27. PR のレビューで確かめられた動作を記録した。Prior: 2026-11-27. 認証の成功の結果に `extra` を持たせる Decision を足した。Prior: 2026-11-27. 置き場所を `features/mcp-server` に改める Decision を足した。Prior: 2026-11-27. `@mastra/mcp` と SDK の比較の検証と、SDK を直接使う Decision を足した。Prior: 2026-11-27. マウントする位置の Decision（セッションより前）と検証の結果を足し、それで覆った記述（3.1、3.2、3.8、3.9）に結論を書いた。Prior: 2026-11-27. PR のレビューを受けて、動かない状態のメモリの扱いの Decision と、共有された計測値を足した。Prior: 2026-11-25. PR のレビューを受けて、後の決定で覆った記述（ギャップ分析の 2 と 3）を直し、Decision を 3 つ足した。Prior: 2026-11-25. 設計の調査と判断（Design Discovery）を足した。Prior: 2026-11-25. 置き場所を `features/mastra` にする決定を、設計への申し送りに足した。Prior: 2026-11-25. パスを `/_api/v3/mcp` にする決定を反映した（1.1 を解決済みにし、`CertifyOrigin` の制約を 3.9 に足した）。Prior: 2026-11-24. ギャップ分析を記録。_
