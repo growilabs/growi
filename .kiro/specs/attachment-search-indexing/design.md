@@ -273,6 +273,7 @@ packages/attachment-text-extractor-client/
 - `apps/app/src/server/service/search-delegator/elasticsearch.ts` — ページ検索のクエリを 1 か所で組み立て、`search()` と、ページ id に絞った `searchWithinPages()` (facet=attachments の抜粋) が共有する
 - [apps/app/src/server/service/config-manager/config-definition.ts](apps/app/src/server/service/config-manager/config-definition.ts) — `app:attachmentFullTextSearch:*` 4 キー追加 (`extractorUri` / **`extractorToken` (`isSecret: true`。API からは write-only)** / `timeoutMs` / `maxFileSizeBytes`)。各キーの env var 名: `GROWI_ATTACHMENT_EXTRACTOR_URI` / `GROWI_ATTACHMENT_EXTRACTOR_SERVICE_TOKEN` / `GROWI_ATTACHMENT_EXTRACTOR_TIMEOUT_MS` / `GROWI_ATTACHMENT_EXTRACTOR_MAX_FILE_SIZE_BYTES`。`enabled` / `maxConcurrency` の Config キーは無い (前者は算出値、後者は抽出サービス側の env var 専用)。加えて `ENV_ONLY_GROUPS` に `env:useOnlyEnvVars:app:attachmentFullTextSearch` エントリを追加し、control env var `ATTACHMENT_EXTRACTOR_USES_ONLY_ENV_VARS_FOR_SOME_OPTIONS=true` で 4 キー全てを env-only 強制できるようにする (マルチテナント向け詳細は下記「ENV_ONLY_GROUPS エントリ」参照)
 - `apps/app/bin/openapi/generate-spec-apiv3.sh` — 公開する apiv3 の OpenAPI 文書の読み込み対象に `src/features/search-attachments/server/routes/apiv3/search-attachments.ts` を足す (Req 10.1)
+- `apps/app/bin/openapi/definition-apiv3.cjs` — `x-tagGroups` の `User API` に `Search` タグを足す。足さないと、描画した API 文書 (Redoc) に `GET /search/attachments` が出ない (Req 10.1)
 - `apps/app/src/server/models/openapi/attachment-hit.ts` (新規) — OpenAPI の部品 `AttachmentHit` / `SnippetSegment`。apiv1 と apiv3 の文書が共に読むフォルダに置き、両方から参照する (Req 10.1, 10.2)
 - [apps/app/src/interfaces/search.ts](apps/app/src/interfaces/search.ts) — `IPageSearchMeta.attachmentHits?: IAttachmentHit[]` (optional) と、facet 付き検索の応答型 `IFacetedSearchResult` / `SearchFacet` を追加
 - `apps/app/src/server/service/search/can-show-snippet.ts` (新規) — 本文の抜粋の表示規則 (`canShowSnippetForGrant` / `canShowSnippetOfPage`)
@@ -1193,8 +1194,8 @@ async function computeRequiresReindex(): Promise<boolean> {
 
 #### 公開する OpenAPI 文書
 
-- `GET /_api/v3/search/attachments` は、公開する apiv3 の OpenAPI 文書に載せる (Req 10.1)。要求の引数 (`q`、`pageIds`)、応答 `{ enrichments }`、上の表のエラー (状態とエラーコード) を書く。operationId は既存の生成の仕組み (`bin/openapi/generate-operation-ids`) に任せる
-- `GET /_api/search` の OpenAPI の応答の定義に、`facet=attachments` のときの形を書く (Req 10.2)。各項目の `meta.attachmentHits` と、応答全体の `meta` の `facet`・`hitsCount`・`primaryResultIncomplete` を含める
+- `GET /_api/v3/search/attachments` は、公開する apiv3 の OpenAPI 文書に載せる (Req 10.1)。要求の引数 (`q`、`pageIds`)、応答 `{ enrichments }`、API 一覧の表 (「apiv3 エンドポイント群」の表) にあるエラー (状態とエラーコード) を書く。operationId は既存の生成の仕組み (`bin/openapi/generate-operation-ids`) に任せる
+- `GET /_api/search` の OpenAPI の応答の定義に、`facet=attachments` のときの形を書く (Req 10.2)。各項目は、ページ検索でも添付だけの検索でも `{ data: ページ文書, meta }` (`IPageWithSearchMeta`) の形なので、1 つの定義で書く。項目の `meta` には `bookmarkCount`・`elasticSearchResult` (`snippet`・`highlightedPath`)・`attachmentHits` を含める。応答全体の `meta` は、ページ検索の形と、`facet`・`hitsCount`・`primaryResultIncomplete` を持つ添付だけの検索の形の 2 通りを書く
 - 添付ヒットと本文の抜粋の部品 (`IAttachmentHit` と `ISnippetSegment` に当たる `AttachmentHit` / `SnippetSegment`) は、`src/server/models/openapi/` に 1 か所だけ書く。apiv1 と apiv3 の文書の生成は、どちらもこのフォルダを読む
 - 同じフォルダにある管理用の API (`attachment-search-admin.ts`) と再抽出の API (`attachment-reextract.ts`) は載せない (research.md 14.6)
 

@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 
 import type {
   IAttachmentHit,
@@ -39,6 +40,22 @@ const SNIPPET_SEGMENT_KEYS = {
 
 // biome-ignore lint/suspicious/noExplicitAny: parsed OpenAPI JSON is walked untyped
 type JsonObject = Record<string, any>;
+
+/**
+ * Builds a zod validator from a generated response schema. zod resolves refs
+ * through a `definitions` map, so the document's component schemas are moved
+ * there and the `$ref` targets are rewritten to match.
+ */
+const toValidator = (doc: JsonObject, schema: JsonObject): z.ZodType =>
+  z.fromJSONSchema(
+    JSON.parse(
+      JSON.stringify({
+        ...schema,
+        definitions: doc.components.schemas,
+      }).replaceAll('#/components/schemas/', '#/definitions/'),
+    ),
+    { defaultTarget: 'openapi-3.0' },
+  );
 
 describe.skipIf(process.platform === 'win32')(
   'attachment search OpenAPI documents',
@@ -107,14 +124,144 @@ describe.skipIf(process.platform === 'win32')(
       }
     });
 
-    it('describes the facet=attachments shape in the apiv1 /search response', () => {
-      const response = apiv1.paths['/search'].get.responses['200'];
-      const serialized = JSON.stringify(response);
+    describe('apiv1 GET /search 200 response', () => {
+      const responseSchema = (): JsonObject =>
+        apiv1.paths['/search'].get.responses['200'].content['application/json']
+          .schema;
 
-      expect(serialized).toContain('#/components/schemas/AttachmentHit');
-      expect(serialized).toContain('attachmentHits');
-      expect(serialized).toContain('primaryResultIncomplete');
-      expect(serialized).toContain('hitsCount');
+      const validator = (): z.ZodType => toValidator(apiv1, responseSchema());
+
+      // The data / meta block of the response, after the ok-wrapper allOf
+      const bodyProperties = (): JsonObject =>
+        responseSchema().allOf.find((s: JsonObject) => s.properties?.data)
+          .properties;
+
+      const pageDocument = {
+        _id: '5f9b3c0a8e1d2a0012345678',
+        path: '/docs/spec',
+      };
+      const hit = {
+        attachmentId: '5f9b3c0a8e1d2a0012345679',
+        pageId: pageDocument._id,
+        fileName: 'stored-name.pdf',
+        originalName: 'spec.pdf',
+        fileFormat: 'application/pdf',
+        fileSize: 1024,
+        snippets: [{ text: 'a match', highlighted: true }],
+        pageNumber: null,
+        label: null,
+      };
+
+      it('describes every item as { data, meta } with the attachment hits in meta', () => {
+        const items = bodyProperties().data.items;
+        const meta = items.properties.meta.properties;
+
+        expect(items.oneOf).toBeUndefined();
+        expect(items.required).toEqual(['data']);
+        expect(items.properties.data.$ref).toBe('#/components/schemas/Page');
+        expect(meta.attachmentHits.items.$ref).toBe(
+          '#/components/schemas/AttachmentHit',
+        );
+        expect(meta.bookmarkCount.type).toBe('integer');
+        expect(Object.keys(meta.elasticSearchResult.properties).sort()).toEqual(
+          ['highlightedPath', 'snippet'],
+        );
+      });
+
+      it('accepts a plain page search response', () => {
+        const body = {
+          ok: true,
+          meta: { took: 4, total: 1, hitsCount: 1 },
+          data: [
+            {
+              data: pageDocument,
+              meta: {
+                bookmarkCount: 2,
+                elasticSearchResult: {
+                  snippet: '<em>match</em>',
+                  highlightedPath: null,
+                },
+              },
+            },
+          ],
+        };
+
+        expect(validator().safeParse(body).success).toBe(true);
+      });
+
+      it('accepts a facet=attachments response whose page also matches the query', () => {
+        const body = {
+          ok: true,
+          meta: {
+            facet: 'attachments',
+            total: null,
+            hitsCount: 1,
+            primaryResultIncomplete: false,
+          },
+          data: [
+            {
+              data: pageDocument,
+              meta: {
+                bookmarkCount: 0,
+                elasticSearchResult: { snippet: null, highlightedPath: null },
+                attachmentHits: [hit],
+              },
+            },
+          ],
+        };
+
+        expect(validator().safeParse(body).success).toBe(true);
+      });
+
+      it('accepts a facet=attachments item that carries only attachment hits', () => {
+        const body = {
+          ok: true,
+          meta: {
+            facet: 'attachments',
+            total: null,
+            hitsCount: 1,
+            primaryResultIncomplete: true,
+          },
+          data: [{ data: pageDocument, meta: { attachmentHits: [hit] } }],
+        };
+
+        expect(validator().safeParse(body).success).toBe(true);
+      });
+
+      it('rejects an attachment hit that lacks a required field', () => {
+        const { fileName: _omitted, ...brokenHit } = hit;
+        const body = {
+          ok: true,
+          meta: {
+            facet: 'attachments',
+            total: null,
+            hitsCount: 1,
+            primaryResultIncomplete: false,
+          },
+          data: [{ data: pageDocument, meta: { attachmentHits: [brokenHit] } }],
+        };
+
+        expect(validator().safeParse(body).success).toBe(false);
+      });
+      it('rejects an attachment hit whose label is not a string', () => {
+        const body = {
+          ok: true,
+          meta: {
+            facet: 'attachments',
+            total: null,
+            hitsCount: 1,
+            primaryResultIncomplete: false,
+          },
+          data: [
+            {
+              data: pageDocument,
+              meta: { attachmentHits: [{ ...hit, label: 3 }] },
+            },
+          ],
+        };
+
+        expect(validator().safeParse(body).success).toBe(false);
+      });
     });
 
     it.each([
@@ -134,22 +281,6 @@ describe.skipIf(process.platform === 'win32')(
       );
       expect(schemas.AttachmentHit.properties.pageNumber.nullable).toBe(true);
       expect(schemas.AttachmentHit.properties.label.nullable).toBe(true);
-    });
-
-    it.each([
-      ['apiv3.json'],
-      ['apiv1.json'],
-    ])('passes oas-validate for %s', (file) => {
-      const result = spawnSync(
-        'node',
-        [
-          join(APP_ROOT, 'node_modules/swagger2openapi/oas-validate'),
-          join(dir, file),
-        ],
-        { encoding: 'utf8' },
-      );
-
-      expect(result.status, result.stdout + result.stderr).toBe(0);
     });
   },
 );

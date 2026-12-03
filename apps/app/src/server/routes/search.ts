@@ -201,23 +201,35 @@ export const setup = (crowi: Crowi, app) => {
    *                         type: array
    *                         description: page list; with `facet=attachments`, the parent pages of the hits
    *                         items:
-   *                           oneOf:
-   *                             - $ref: '#/components/schemas/Page'
-   *                             - type: object
-   *                               description: Item of a facet=attachments search
+   *                           type: object
+   *                           description: |
+   *                             A page and its search metadata. The same shape for
+   *                             page search and `facet=attachments`.
+   *                           required: [data]
+   *                           properties:
+   *                             data:
+   *                               $ref: '#/components/schemas/Page'
+   *                             meta:
+   *                               type: object
    *                               properties:
-   *                                 data:
-   *                                   $ref: '#/components/schemas/Page'
-   *                                 meta:
+   *                                 bookmarkCount:
+   *                                   type: integer
+   *                                   description: Omitted for a facet=attachments item whose page does not match the query itself
+   *                                 elasticSearchResult:
    *                                   type: object
+   *                                   description: Page search snippet; for facet=attachments, present only when the page itself also matches the query
    *                                   properties:
-   *                                     attachmentHits:
-   *                                       type: array
-   *                                       items:
-   *                                         $ref: '#/components/schemas/AttachmentHit'
-   *                                     elasticSearchResult:
-   *                                       type: object
-   *                                       description: Page search snippet; present only when the page itself also matches the query
+   *                                     snippet:
+   *                                       type: string
+   *                                       nullable: true
+   *                                     highlightedPath:
+   *                                       type: string
+   *                                       nullable: true
+   *                                 attachmentHits:
+   *                                   type: array
+   *                                   description: Only with `facet=attachments`
+   *                                   items:
+   *                                     $ref: '#/components/schemas/AttachmentHit'
    *         403:
    *           $ref: '#/components/responses/Forbidden'
    *         500:
