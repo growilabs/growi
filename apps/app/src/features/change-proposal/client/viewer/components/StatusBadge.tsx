@@ -30,6 +30,6 @@ export const StatusBadge = ({
     } ${TONE_CLASSES[appearance.tone]}`}
   >
     <SymbolIcon name={appearance.icon} className={styles.icon} />
-    {label}
+    <span>{label}</span>
   </span>
 );
