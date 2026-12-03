@@ -31,6 +31,7 @@ PR #12410 では、dispatcher がメモリ上に「どの区分を移したか�
 - **In scope**:
   - 走っている改名の範囲にあるページの、作成・更新・権限変更による Vault への反映を保留し、改名の終了後に反映すること
   - 5 分ごとのずれ検出と手動の再同期が、同じ範囲のページを同じ規則で扱うこと
+  - GROWI の起動時に、再開を待つ改名を走っているものとして扱えるようにすること（改名の記録の期限を揃える）
   - 上の変更に合わせて growi-vault-gateway / growi-vault-resilience / growi-vault-reconcile の要件と、growi-vault の roadmap を書き換えること
 - **Out of scope**:
   - GROWI での保存・編集を止めること（保存はこれまでどおり完了する）
@@ -39,7 +40,7 @@ PR #12410 では、dispatcher がメモリ上に「どの区分を移したか�
   - 書き込みの失敗や、処理と処理の隙間でサーバーが止まったことによる食い違いを直すこと（Vault の作り直しで直す）
   - 自分の配下への改名（`/a` → `/a/b`）を禁止すること
 - **Adjacent expectations**:
-  - GROWI 本体は、改名が走っているあいだ `pageoperations` に rename の記録を持ち、処理を続けているあいだはその記録の期限を延長し続け、改名が終わると記録を消す
+  - GROWI 本体は、改名が走っているあいだ `pageoperations` に rename の記録を持ち、配下を移す段階のあいだはその記録の期限を延長し続け、改名が終わると記録を消す。起動時には、配下を移す段階で止まっていた改名を同じ記録のまま再開する
   - vault-manager は、指示を `vault_instructions` に挿入された順に処理する
 
 ## Requirements
