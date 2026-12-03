@@ -1,9 +1,9 @@
 {
   "feature_name": "growi-vault-rename-pending",
   "created_at": "2026-12-02T19:22:19.000Z",
-  "updated_at": "2026-12-03T14:21:34.539Z",
+  "updated_at": "2026-12-03T14:39:08.824Z",
   "language": "ja",
-  "phase": "design-generated",
+  "phase": "tasks-generated",
   "approvals": {
     "requirements": {
       "generated": true,
@@ -11,10 +11,10 @@
     },
     "design": {
       "generated": true,
-      "approved": false
+      "approved": true
     },
     "tasks": {
-      "generated": false,
+      "generated": true,
       "approved": false
     }
   },
