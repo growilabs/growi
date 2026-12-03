@@ -597,8 +597,9 @@ Independent of B4/B5.
 
 - [ ] B3.5 Index the descendants of a recursive duplicate
   - Gap found in review of B2.2. A recursive duplicate bulk-inserts the copied descendants
-    (`copyDescendantBatch` → `Page.insertMany` in `server/service/page/duplicate/copy-descendant-batch.ts`,
-    shared by the v5 and v4 flows) and emits no per-page event, so neither half of
+    (`copyDescendantBatch` → `Page.insertMany` in
+    `server/service/page/duplicate/copy-descendant-batch.ts`, shared by the v5 and v4 flows) and
+    emits no per-page event, so neither half of
     `handlePageUpsert` runs for a copy: its own outbound links are never extracted, and existing rows
     whose `toPath` names a copy's path keep `toPage: null` (broken). The duplicated **root** is
     already covered: a root with a body goes through `PageService.create`, which emits `create` (an
@@ -625,8 +626,8 @@ Independent of B4/B5.
     say which operation sent it:
     - recursive rename (v5 and v4 descendant streams, payload at the new path): re-extracts the
       subtree, which also refreshes the renamed pages' relative links
-    - recursive delete (payload under `/trash`): every page there is deleted, so the listing finds nothing and nothing
-      is queued
+    - recursive delete (payload under `/trash`): every page there is deleted, so the listing
+      finds nothing and nothing is queued
     - recursive revert (payload at the restored path): re-extracts the subtree; mostly redundant,
       since the rows were kept through the trash
     - "overwrite scopes of all descendants" on a create or update
