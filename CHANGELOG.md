@@ -1,8 +1,51 @@
 # Changelog
 
-## [Unreleased](https://github.com/growilabs/compare/v8.0.12...HEAD)
+## [Unreleased](https://github.com/growilabs/compare/v8.0.13...HEAD)
 
 *Please do not manually update this file. We've automated the process.*
+
+## [v8.0.13](https://github.com/growilabs/compare/v8.0.12...v8.0.13) - 2026-12-02
+
+### 💎 Features
+
+> [!NOTE]
+The attachment full-text search (#12330, #12348, #12349) continues the foundation of a feature planned for the next minor release. It is disabled by default: it stays inactive unless both the attachment-text-extractor URI and token are configured, and no UI is included yet. There is no need to deploy attachment-text-extractor in this version.
+
+* feat(inline-comment): create an inline comment from a part of the page markdown, without computing the anchor client-side (#12362) @yuki-takei
+* feat(attachment-search): return page documents and snippets in facet=attachments items, and report env-pinned settings (#12330) @yuki-takei
+* feat(attachment-search-indexing): put the bookmark count into facet=attachments items that carry a snippet (#12348) @yuki-takei
+* feat(attachment-search-indexing): refuse admin config saves while the settings are pinned by environment variables (#12349) @yuki-takei
+
+### 🚀 Improvement
+
+* imprv(inline-comment): the inline comment write API is missing from the public OpenAPI spec, so the SDK and MCP cannot write inline comments (#12356) @yuki-takei
+* imprv(rate-limiter): Return an error code with rate-limited apiv3 responses (#12343) @yuki-takei
+* imprv: anonymize plugin route traces (#12387) @mariko-h
+* imprv: unify forgot password response time and notify mailer errors (#11296) @Ryosei-Fukushima
+
+### 🐛 Bug Fixes
+
+* fix(vault): refuse git clone without credentials, even on sites that allow guest reading (#12352) @yuki-takei
+* fix(vault): descendants stay at the old path in the Vault after their parent page is renamed (#12360) @yuki-takei
+* fix(vault): stop replaying failed vault instructions on every vault-manager restart (#12375) @yuki-takei
+* fix(vault-manager): vault namespaces silently lose pages after a squash or gc (#12334) @yuki-takei
+* fix(vault-manager): gc can prune an object in use, idle namespaces are re-squashed hourly, and a rebuild leaves stale refs (#12347) @yuki-takei
+* fix(comment): comments.add can attach a reply to another page's comment, an inline comment, or a reply (#12353) @yuki-takei
+* fix(comment): the SDK's updateComment always fails because the apiv1 spec describes the wrong request body (#12359) @yuki-takei
+* fix: Comment list fails on pages with comments created before v3.5.13 (#12380) @yuki-takei
+* fix(page): Only migrate legacy pages the user can view in non-recursive legacy page migration (#12366) @miya
+* fix: OIDC login stays broken after boot when issuer discovery fails transiently (#12394) @yuki-takei
+* fix: resuming an interrupted rename renames the already moved descendants again (#12386) @yuki-takei
+* fix: keep $ sequences in a new page path literal when moving descendants (#12361) @yuki-takei
+* fix: Old attachments with no attachmentType hang instead of loading (#12379) @yuki-takei
+* fix: Keep images visible in inline comment highlights (#12365) @toru-i-blip
+* fix(editor): #195927 replace selected text on Enter (#12354) @DisplayDesign
+
+### 🧰 Maintenance
+
+* ci(deps): Bump ws from 8.22.2 to 8.23.0 (#12395) @[dependabot[bot]](https://github.com/apps/dependabot)
+* ci(deps): Bump isomorphic-git from 1.38.6 to 1.38.8 (#12373) @[dependabot[bot]](https://github.com/apps/dependabot)
+* chore(app): Add contributor (#12368) @miya
 
 ## [v8.0.12](https://github.com/growilabs/compare/v8.0.11...v8.0.12) - 2026-11-25
 
