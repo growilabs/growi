@@ -244,8 +244,9 @@ describe('ActivityService.createActivity', () => {
     expect(result).toBeNull();
   });
 
-  it('swallows prisma errors and returns null (recording failure must not stop main flow)', async () => {
-    mockCreateByParameters.mockRejectedValueOnce(new Error('DB error'));
+  it('swallows prisma errors, returns null, and logs the action, the endpoint and the original error once', async () => {
+    const cause = new Error('DB error');
+    mockCreateByParameters.mockRejectedValueOnce(cause);
 
     const { crowi } = makeCrowi();
     const service = new ActivityService(crowi);
@@ -258,16 +259,20 @@ describe('ActivityService.createActivity', () => {
       ),
     );
 
-    const params = {
+    const result = await service.createActivity({
       action: SupportedAction.ACTION_PAGE_CREATE,
       ip: '1.2.3.4',
-      endpoint: '/test',
-    };
-    // Must NOT throw — error is swallowed with logger.error, then returns null
-    const result = await service.createActivity(params);
+      endpoint: '/test-endpoint',
+    });
 
     expect(mockCreateByParameters).toHaveBeenCalledTimes(1);
     expect(result).toBeNull();
+    expect(mockLoggerError).toHaveBeenCalledTimes(1);
+    expect(mockLoggerError.mock.calls[0][0]).toMatchObject({
+      action: SupportedAction.ACTION_PAGE_CREATE,
+      endpoint: '/test-endpoint',
+      err: cause,
+    });
   });
 });
 
