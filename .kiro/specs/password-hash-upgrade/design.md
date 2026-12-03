@@ -151,8 +151,10 @@ apps/app/src/migrations/
 
 ```
 apps/app/src/server/models/user/index.js
-  — Mongoose schema unchanged: `password` holds either format
-  — isPasswordSet() unchanged: a present `password` means a password is set, in either format
+  — Mongoose schema: `password` is the only credential field and holds either format
+    (the integration branch's `passwordHash` field is removed — see Deleted Files)
+  — isPasswordSet() reads `password` only: a present value means a password is set, in
+    either format
   — Make isPasswordValid(password) async → delegates to PasswordHashService.verify()
   — Make setPassword(password) async → writes the PasswordHashService.hash() result to
     `password`, overwriting the legacy SHA-256 hash, so a user never holds two credentials
@@ -196,8 +198,16 @@ apps/app/package.json
     @types/bcryptjs are unnecessary, and the status report runs through the existing
     migrate-mongo entry point)
 
+apps/app/src/server/routes/login.js, routes/apiv3/personal-setting/index.js,
+apps/app/src/server/routes/apiv3/user-activation.ts
+  — decide "has a password" through isPasswordSet() instead of testing `password`
+    directly; with one field the two mean the same
+
+apps/app/src/server/routes/apiv3/users.js (GET /users/external-accounts)
+  — send, with each serialized user, whether that user has a password (isPasswordSet())
+
 apps/app/src/client/components/Admin/Users/ExternalAccountTable.tsx
-  — Show the "password set" badge from a decision the server sends, not ea.user.password
+  — Show the "password set" badge from the decision the server sends, not ea.user.password
     (the serialized response never carries the credential)
 
 (Changes to @growi/core's serializer require a changeset because it is a published package — see above)
@@ -216,6 +226,15 @@ apps/app/src/server/models/user/index.js                      — setPassword's 
 apps/app/src/server/service/password-reset/send-password-reset-email.ts (+ .spec.ts, index.ts re-exports)
   — only if downgrade-prep is still its only consumer; forgot-password.js sends its
     mail through its own helper
+
+The `passwordHash` field, which the integration branch added and no release ever wrote:
+apps/app/src/server/models/user/index.js                      — the schema field, its use in
+                                                                isPasswordSet() / isPasswordValid() /
+                                                                setPassword() / statusDelete()
+apps/app/prisma/schema.prisma                                 — users.passwordHash
+packages/core/src/interfaces/user.ts                          — IUser.passwordHash
+packages/core/src/models/serializers/user-serializer.ts       — 'passwordHash' in INSECURE_USER_ATTRIBUTES
+apps/app/src/server/models/user/index.prisma.ts               — passwordHash in serializeSecurely's needs
 ```
 
 ---
@@ -417,7 +436,7 @@ updatePassword(password: string): Promise<UserDocument>
 - `findUserByEmailAndPassword` is dead code with no call sites, so delete it (confirmed with `grep -rn findUserByEmailAndPassword`)
 - The 5 methods that call `setPassword` (`updatePassword`, `activateInvitedUser`, `resetPasswordByRandomString`, `createUserByEmail`, `createUserByEmailAndPasswordAndStatus`) are all changed to `await setPassword()`
 - The external call sites of `isPasswordValid` are the 2 locations `passport.ts` and `personal-setting/index.js`. Update both to `await` + reading `VerifyResult.isValid` (in particular, `personal-setting`'s `!user.isPasswordValid(...)` is essential because `!Promise` is always false and would bypass the old-password verification)
-- Existing code that decides "has a password" from `password` (`login.js`, `personal-setting/index.js`, `user-activation.ts`, `checkSetupStrategiesHasAdmin.ts`, `rescue-admins.ts`) keeps working unchanged, because a migrated user's scrypt hash is in that same field
+- `login.js`, `personal-setting/index.js` and `user-activation.ts` decide "has a password" through `isPasswordSet()`; `checkSetupStrategiesHasAdmin.ts` and `rescue-admins.ts` read `password` directly. Both are correct with no further change, because a migrated user's scrypt hash is in that same field
 
 ---
 
@@ -504,7 +523,7 @@ Migration state (derived from the value of password):
 
 **Schema change (Mongoose)**:
 
-No schema change. The existing `password: String` field holds either format; the scrypt hash overwrites the SHA-256 hash when it is written.
+No credential field is added: the existing `password: String` field holds either format, and the scrypt hash overwrites the SHA-256 hash when it is written. The `passwordHash` field that the integration branch added is removed (see Deleted Files).
 
 **Index**: This spec adds no index (password verification is fetch-then-compare, so `password` is not used in a lookup). The partial index on the legacy range belongs to `password-hash-migration-status`
 

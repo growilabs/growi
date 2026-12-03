@@ -38,7 +38,7 @@ password-hash-upgrade により、ローカル認証のパスワードは旧形�
 - **Adjacent expectations**:
   - 新形式パスワードを持つユーザーのログイン検証は、すでに新形式だけで行われている（password-hash-upgrade の Requirement 2）。
   - ログイン時の移行では、旧形式パスワードが新形式で上書きされる（password-hash-upgrade の Requirement 2.2）。パスワードの設定・変更・リセットでも同様に上書きされる（同 Requirement 1.5）。この機能はその挙動に依存するだけで、変更はしない。
-  - パスワードは、どのバージョンでもユーザーごとに 1 つの値として保存され、どちらの形式かは値から判断される（password-hash-upgrade の Requirement 2.4）。そのため、両形式を同時に持つユーザーは存在しない。
+  - パスワードは、どのバージョンでもユーザーごとに 1 つの値として保存され、どちらの形式かは値から判断される（password-hash-upgrade の Boundary Context の Adjacent expectations と Requirement 2.4）。そのため、両形式を同時に持つユーザーは存在しない。
   - 外部認証だけを使うユーザーなど、パスワード未設定のユーザーはこの機能の影響を受けない。
 
 ## Requirements

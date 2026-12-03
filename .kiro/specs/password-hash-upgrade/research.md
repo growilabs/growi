@@ -167,6 +167,8 @@ Verified the gaps between the requirements ↔ the existing codebase by cross-ch
 | mailService | `crowi.mailService.send(...)` (used by forgot-password.js) ✅ |
 | scrypt | built into `node:crypto`, zero dependencies ✅ |
 
+> The `passwordHash` rows above reflect the two-field design of that time; the field was later dropped (see "Decision: one credential field" and the 2026-12-02 gap analysis).
+
 ### Detected gaps (to be addressed during implementation)
 
 1. **`PasswordResetOrder` has both a Mongoose and a Prisma version**: `src/generated/prisma/models/passwordresetorders.ts` also exists, but `forgot-password.js` uses the Mongoose version (`~/server/models/password-reset-order`). This spec also standardizes on the Mongoose version for consistency (the Prisma version is not used).

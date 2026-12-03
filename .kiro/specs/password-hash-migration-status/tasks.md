@@ -59,7 +59,7 @@
   - 管理者救出の判定（`rescue-admins.ts`）と g2g 移行（`g2g-transfer.ts`）に入れた、`passwordHash` も資格情報として扱う変更を元に戻し、そのテストも戻す。新形式も `password` に入るため不要になる
   - 非同期になった `setPassword` / `isPasswordValid` を await するように直した結合テストは、そのまま残す
   - 旧コメント一覧 API の `toLegacyCreator` を `@growi/core` の共通の一覧で資格情報を除く形にした変更は、共通化として残す。テストの fixture からは `passwordHash` を外す
-  - 完了の確認: このブランチと取り込み先ブランチの差分に、`passwordHash` を参照する行が残っていない
+  - 完了の確認: `rescue-admins.ts`・`g2g-transfer.ts`・`to-comment-list-item.ts` とそれぞれのテストについて、取り込み先ブランチとの差分に `passwordHash` を参照する行が残っていない（ほかのファイルの `passwordHash` は、それぞれを担当するタスクで取り除き、4.1 でまとめて確かめる）
   - _Requirements: なし（親 spec の設計に合わせるための整理）_
   - _Boundary: 親 spec の範囲の修正_
 
@@ -113,8 +113,9 @@
 - [ ] 4. 統合と検証
 - [ ] 4.1 削除機能の名残が残っていないことを確かめる
   - サーバーの経路・共有サービス・クライアントのフック・確認ダイアログ・監査ログ action・翻訳文言・型について、削除に関するものが残っていないことを確認する
-  - 完了の確認: 削除に関する識別子をリポジトリ全体で検索して該当がゼロになる
-  - _Depends: 2.4, 3.4, 3.5_
+  - あわせて、このブランチの差分に `passwordHash` という単語が残っていないことを確かめる（`git diff <取り込み先ブランチ>... | grep -w passwordHash`。`passwordHashService` は別の名前なので対象外）
+  - 完了の確認: 削除に関する識別子と `passwordHash` をリポジトリ全体で検索して該当がゼロになる
+  - _Depends: 2.4, 2.5, 3.4, 3.5_
   - _Requirements: 1.1_
 
 - [ ] 4.2 一覧の問い合わせが部分索引を使っていることを確かめる
