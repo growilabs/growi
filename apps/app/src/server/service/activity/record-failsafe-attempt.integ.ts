@@ -131,4 +131,36 @@ describe('recordFailsafeAttempt (real DB)', () => {
       [firstId, secondId].sort(),
     );
   });
+
+  it('keeps both rows when two settled activities of one operator share target, action and createdAt', async () => {
+    const context = buildContext();
+    const target = new Types.ObjectId().toString();
+    const firstId = new Types.ObjectId().toString();
+    const secondId = new Types.ObjectId().toString();
+
+    const settledParams = {
+      action: SupportedAction.ACTION_PAGE_UPDATE,
+      ip: context.ip,
+      endpoint: context.endpoint,
+      createdAt: context.createdAt,
+      user: context.userId,
+      target,
+      snapshot: { username: context.username },
+    };
+    await prisma.activities.createByParameters({
+      ...settledParams,
+      id: firstId,
+    });
+    await prisma.activities.createByParameters({
+      ...settledParams,
+      id: secondId,
+    });
+
+    const rows = await prisma.activities.findMany({
+      where: { id: { in: [firstId, secondId] } },
+    });
+    expect(rows.map((row) => row.id).sort()).toEqual(
+      [firstId, secondId].sort(),
+    );
+  });
 });

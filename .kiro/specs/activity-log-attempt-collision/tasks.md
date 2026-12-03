@@ -3,12 +3,13 @@
 テストを書く前に `essential-test-design` と `essential-test-patterns` のスキルを確かめる。統合テストは `env -u MONGO_URI pnpm vitest run <名前>` で回し、pnpm は並行して実行しない。
 
 - [ ] 1. 監査ログの複合索引を一意でない索引にする
-- [ ] 1.1 索引の宣言を、Mongoose スキーマから外し、Prisma スキーマでは一意でない索引に変える
+- [x] 1.1 索引の宣言を、Mongoose スキーマから外し、Prisma スキーマでは一意でない索引に変える
   - Mongoose の activity スキーマから、複合索引の一意の宣言を消す（索引の持ち主が migration であることを短いコメントで示す）。ほかの索引の宣言は変えない
   - Prisma スキーマの複合索引を、同じ名前の一意でない索引の宣言に変え、Prisma クライアントを生成し直す
   - 先にこちらを行う理由: 起動時の索引作成は、スキーマに書かれた索引を作るだけで既存の索引を消さない。宣言を先に外せば、次の migration の前後どちらでも起動時の索引作成がぶつからない
   - 同じ操作者・同じ対象・同じ確定した操作・同じ時刻の記録を、別々の id で 2 件書くと 2 行とも残る統合テストを、試行記録の統合テストのファイルに足す（作成済みの「同じ時刻の失敗 2 件が 2 行とも残る」テストと同じ場所）
   - テスト用 DB（手元・CI とも）でこの一意索引を作っていたのは Mongoose の宣言だけなので、この 2 つのテストはこのタスクで通る（design.md「テスト用 DB での索引の出どころ」）
+  - 「同じ 4 つの値の行は重複エラーで弾かれる」ことを確かめている既存の統合テスト（`activity-phase1.integ.ts` の複合一意索引のブロック）は、変える前の契約を確かめているので消す。新しい契約は上のテストが、同じリクエストの二重記録を防ぐことは試行記録の既存の統合テストが確かめる。ほかのテストにある「索引が一意なので」を理由にした時刻ずらしやコメントも、事実に合わせて消す・直す
   - テストが本当に落ちることの確認: 先に 2 つのテストを書いて、宣言を外す前は複合索引の重複で失敗することを確かめる。宣言を外すと通ることを確かめる
   - 完了の状態: 型チェックが通り、統合テストのサーバー初期化（TTL 索引の作成を含む）が成功し、上の 2 つのテストが通る
   - _Requirements: 1.1, 1.2, 3.2_
@@ -49,17 +50,18 @@
   - 完了の状態: 上の 3 つの結果（繰り返し実行の回数と失敗数を含む）を、このタスクのコミットメッセージに書いてある
   - _Requirements: 1.1, 1.2, 1.3, 2.1, 2.2, 3.3_
 
-- [ ] 4. activity-log spec へ書き戻し、この spec を消す
-- [ ] 4.1 activity-log の requirements.md と design.md を、この修正が最初からあった形に書き直す
-  - requirements.md: この spec の Requirement 1〜3 の受け入れ基準を、Requirement 4 の末尾に番号を足して追加する（既存の番号は振り直さない）
-  - design.md: 「一意索引は id 事前採番で意味が変わらない」とした箇所と、試行記録の重複の扱いの記述を、今の事実（索引は一意でなく migration が持つ／捨てるのは主キーの重複だけ）に書き直す。経緯の説明は書かない
-  - design.md の Revalidation Triggers に「activities の複合索引は一意でない」項目を足す
-  - 完了の状態: activity-log の requirements.md・design.md に、この spec への参照も「以前は〜だった」という記述も無く、新しい受け入れ基準と索引の事実が書かれている
+- [ ] 4. activity-log と activity-log-snapshot の spec へ書き戻し、この spec を消す
+- [ ] 4.1 activity-log と activity-log-snapshot の requirements.md・design.md を、この修正が最初からあった形に書き直す
+  - activity-log の requirements.md: この spec の Requirement 1〜3 の受け入れ基準を、Requirement 4 の末尾に番号を足して追加する（既存の番号は振り直さない）
+  - activity-log の design.md: 「一意索引は id 事前採番で意味が変わらない」とした箇所と、試行記録の重複の扱いの記述を、今の事実（索引は一意でなく migration が持つ／捨てるのは主キーの重複だけ／確定した記録を書けなかったときのログに記録の id を含める）に書き直す。経緯の説明は書かない
+  - activity-log の design.md の Revalidation Triggers に「activities の複合索引は一意でない」項目を足す
+  - activity-log-snapshot の design.md: 複合一意索引との衝突を避ける、という説明（「unique index 衝突の回避」「E11000 が発生しない」「unique index 衝突なし」「DOWNLOAD の unique index 衝突」など）を、索引が一意でない事実に合わせて書き直す。添付ごとの記録の `target` を添付の `_id` にする設計は残す
+  - 完了の状態: 両 spec の requirements.md・design.md に、この spec への参照も「以前は〜だった」という記述も、複合索引が一意であることを前提にした記述も無く、activity-log には新しい受け入れ基準と索引の事実が書かれている
   - _Requirements: 1.1, 1.2, 1.3, 2.1, 2.2, 3.1, 3.2, 3.3_
 
 - [ ] 4.2 設計の理由を activity-log の research.md へ移し、この spec を消す
   - この spec の research.md にある判断（索引を一意でなくす理由、Mongoose スキーマから外す理由、捨てる重複を絞る理由、採らなかった案）を activity-log の research.md へ移す
-  - activity-log の spec.json の `updated_at` を更新する（`phase` と `approvals` は変えない）
+  - activity-log と activity-log-snapshot の spec.json の `updated_at` を更新する（`phase` と `approvals` は変えない）
   - roadmap.md にこの spec の行があれば消す。steering からこの spec のファイルを名前で参照している箇所があれば移し先へ付け替える
   - この spec のディレクトリを消す
   - 完了の状態: この spec のディレクトリが無く、リポジトリ全体を spec 名で grep して 0 件である
