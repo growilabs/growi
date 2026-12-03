@@ -1243,16 +1243,16 @@
       "delete_completely": "Delete page completely"
     },
     "operation_status": {
-      "pending": "Waiting for approval",
+      "pending": "Waiting to be applied",
       "applied": "Applied",
-      "failed": "Failed",
+      "failed": "Failed to apply",
       "stale": "Not applied (the page had changed)",
       "skipped": "Skipped",
       "reverted": "Reverted",
       "revert_refused": "Could not be reverted"
     },
     "proposal_status": {
-      "pending": "Awaiting approval",
+      "pending": "Waiting to be applied",
       "applied": "Applied",
       "partially_applied": "Partially applied",
       "reverted": "Reverted",
@@ -1263,14 +1263,14 @@
       "withdrawn": "Withdrawn"
     },
     "reason": {
-      "page_being_edited": "The page is being edited",
+      "page_being_edited": "The page is being edited collaboratively",
       "page_operation_in_progress": "Another operation on the page is in progress",
       "target_unavailable": "The target page is not available",
       "path_occupied": "A page already exists at the path",
       "grant_not_assignable": "The page permission cannot be set",
       "feature_disabled": "The feature is turned off",
-      "operation_type_disabled": "This kind of operation is turned off",
-      "requester_not_allowed": "The requester is not allowed to do this",
+      "operation_type_disabled": "This kind of change operation is turned off",
+      "requester_not_allowed": "The proposer is not allowed to do this",
       "write_error": "Failed to write the change",
       "not_revertible_state": "Not in a state that can be reverted",
       "edited_after_apply": "The page was edited after it was applied",
@@ -1280,7 +1280,7 @@
       "not_deletable": "You are not allowed to delete the page",
       "apply_failed": "Reverting failed",
       "base_revision_changed": "The page had changed before it was applied",
-      "skipped_by_requester": "Skipped by the requester",
+      "skipped_by_requester": "Skipped by the proposer",
       "discarded": "Closed without applying the rest",
       "expired": "Expired",
       "withdrawn": "Withdrawn"
@@ -1297,7 +1297,7 @@
       "apply_failed": "Reverting failed"
     },
     "lifecycle": {
-      "open": "Awaiting approval",
+      "open": "Open",
       "settled": "Completed",
       "discarded": "Closed without applying the rest",
       "expired": "Expired",
@@ -1306,10 +1306,10 @@
     "link": {
       "follow_up": "Follow-up",
       "rework": "Rework",
-      "based_on": "Based on"
+      "based_on": "Original"
     },
     "achievement": {
-      "settled_with_percent": "Completed ({{percent}}% achieved)"
+      "settled_with_percent": "Completed ({{percent}}% applied)"
     },
     "review_term": {
       "reviewer": "Reviewer",
@@ -1317,8 +1317,8 @@
       "reject": "Reject",
       "abstain": "Abstain",
       "comment": "Comment",
-      "purpose": "Purpose of the change",
-      "decision": "Decision"
+      "purpose": "Purpose of the proposal",
+      "decision": "Review"
     }
   },
   "change_proposal_viewer": {
@@ -1351,16 +1351,16 @@
     "detail": {
       "not_found": "This Change Proposal was not found",
       "error": "Failed to load the Change Proposal",
-      "requested_by": "Requested by",
-      "entry": "Entry",
+      "requested_by": "Proposer",
+      "entry": "Source",
       "model": "Model",
       "created_at": "Created",
       "last_applied_at": "Last applied",
       "reverts": "Reverts",
-      "operations": "Changes"
+      "operations": "Change operations"
     },
     "remaining_operations": {
-      "title": "Changes that were not applied"
+      "title": "Change operations that were not applied"
     },
     "per_page_notifications": {
       "enabled": "Per-page notifications: sent",
@@ -1389,8 +1389,8 @@
       "timed_out": "The revert is still running on the server. Reload this page later to see the result."
     },
     "revert_request": {
-      "button": "Ask the requester to revert",
-      "modal_title": "Ask the requester to revert this Change Proposal",
+      "button": "Ask the proposer to revert",
+      "modal_title": "Ask the proposer to revert this Change Proposal",
       "message_label": "Message (optional)",
       "message_too_long": "The message is too long",
       "submit": "Send request",
@@ -1400,7 +1400,7 @@
         "too_long": "The message is too long",
         "recently_sent": "A request was sent a moment ago. Please try again later.",
         "own_proposal": "You cannot send a request for your own Change Proposal",
-        "requester_unavailable": "The requester can no longer receive requests",
+        "requester_unavailable": "The proposer can no longer receive requests",
         "error": "Failed to send the request"
       }
     }

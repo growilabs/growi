@@ -1226,82 +1226,82 @@
       "delete_completely": "ページの完全削除"
     },
     "operation_status": {
-      "pending": "承認待ち",
-      "applied": "反映済み",
-      "failed": "失敗",
+      "pending": "適用待ち",
+      "applied": "適用済み",
+      "failed": "適用失敗",
       "stale": "見送り（ページが先に変わっていた）",
       "skipped": "スキップ",
       "reverted": "取り消し済み",
-      "revert_refused": "取り消せなかった"
+      "revert_refused": "取り消し不可"
     },
     "proposal_status": {
-      "pending": "承認待ち",
-      "applied": "反映済み",
-      "partially_applied": "一部を反映",
+      "pending": "適用待ち",
+      "applied": "適用済み",
+      "partially_applied": "一部を適用",
       "reverted": "取り消し済み",
       "partially_reverted": "一部を取り消し",
-      "not_applied": "反映されなかった",
-      "discarded": "残りを反映せずに閉じた",
+      "not_applied": "適用されなかった",
+      "discarded": "残りを適用せずに閉じた",
       "expired": "期限切れ",
       "withdrawn": "取り下げ"
     },
     "reason": {
-      "page_being_edited": "ページが編集中",
+      "page_being_edited": "ページが共同編集中",
       "page_operation_in_progress": "ページに対する別の操作が実行中",
       "target_unavailable": "対象のページが見つからない",
       "path_occupied": "そのパスにはすでにページがある",
       "grant_not_assignable": "ページの公開範囲を設定できない",
       "feature_disabled": "機能が無効になっている",
-      "operation_type_disabled": "この種類の操作が無効になっている",
-      "requester_not_allowed": "依頼した人にこの操作の権限がない",
+      "operation_type_disabled": "この種類の Change オペレーションが無効になっている",
+      "requester_not_allowed": "Proposal 作成者にこの Change オペレーションの権限がない",
       "write_error": "変更の書き込みに失敗した",
       "not_revertible_state": "取り消せる状態ではない",
-      "edited_after_apply": "反映のあとにページが編集された",
+      "edited_after_apply": "適用のあとにページが編集された",
       "has_children": "ページに子ページがある",
-      "moved_after_apply": "反映のあとにページが移動された",
+      "moved_after_apply": "適用のあとにページが移動された",
       "original_path_occupied": "元のパスにはすでにページがある",
       "not_deletable": "ページを削除する権限がない",
       "apply_failed": "取り消しに失敗した",
-      "base_revision_changed": "反映の前にページが変わっていた",
-      "skipped_by_requester": "依頼した人がスキップした",
-      "discarded": "残りを反映せずに閉じた",
+      "base_revision_changed": "適用の前にページが変わっていた",
+      "skipped_by_requester": "Proposal 作成者がスキップした",
+      "discarded": "残りを適用せずに閉じた",
       "expired": "期限切れ",
       "withdrawn": "取り下げ"
     },
     "revert_refusal_reason": {
       "not_revertible_state": "取り消せる状態ではない",
       "target_unavailable": "対象のページが見つからない",
-      "edited_after_apply": "反映のあとにページが編集された",
+      "edited_after_apply": "適用のあとにページが編集された",
       "has_children": "ページに子ページがある",
-      "moved_after_apply": "反映のあとにページが移動された",
+      "moved_after_apply": "適用のあとにページが移動された",
       "original_path_occupied": "元のパスにはすでにページがある",
       "not_deletable": "ページを削除する権限がない",
       "page_operation_in_progress": "ページに対する別の操作が実行中",
       "apply_failed": "取り消しに失敗した"
     },
     "lifecycle": {
-      "open": "承認待ち",
+      "open": "進行中",
       "settled": "完了",
-      "discarded": "残りを反映せずに閉じた",
+      "discarded": "残りを適用せずに閉じた",
       "expired": "期限切れ",
       "withdrawn": "取り下げ"
     },
     "link": {
       "follow_up": "後続",
       "rework": "見直し",
-      "based_on": "元"
+      "based_on": "オリジナル"
     },
     "achievement": {
-      "settled_with_percent": "完了（達成度 {{percent}}%）"
+      "settled_with_percent": "完了（適用率 {{percent}}%）"
     },
     "review_term": {
-      "reviewer": "承認者",
+      "reviewer": "Proposal 承認者",
       "approve": "承認",
       "reject": "却下",
       "abstain": "放棄",
       "comment": "コメント",
-      "purpose": "変更の目的",
-      "decision": "判断"
+      "purpose": "Proposal の目的",
+      "decision": "レビュー"
     }
   },
   "change_proposal_viewer": {
@@ -1323,7 +1323,7 @@
       "title": "Change Proposal",
       "tab": {
         "mine": "自分の Change Proposal",
-        "applied": "反映済み"
+        "applied": "適用済み"
       },
       "empty": "Change Proposal はありません",
       "load_more": "さらに読み込む",
@@ -1334,16 +1334,16 @@
     "detail": {
       "not_found": "Change Proposal が見つかりません",
       "error": "Change Proposal を読み込めませんでした",
-      "requested_by": "依頼した人",
-      "entry": "入口",
+      "requested_by": "Proposal 作成者",
+      "entry": "Proposal 作成元",
       "model": "モデル",
       "created_at": "作成日時",
-      "last_applied_at": "最後に反映した日時",
-      "reverts": "取り消し元",
-      "operations": "操作"
+      "last_applied_at": "最後に適用した日時",
+      "reverts": "取り消し対象 Proposal",
+      "operations": "Change オペレーション"
     },
     "remaining_operations": {
-      "title": "反映されなかった操作"
+      "title": "適用されなかった Change オペレーション"
     },
     "per_page_notifications": {
       "enabled": "ページごとの通知: 出す",
@@ -1372,19 +1372,19 @@
       "timed_out": "取り消しはサーバーで続いています。しばらくしてからこのページを再読み込みすると、結果が分かります。"
     },
     "revert_request": {
-      "button": "本人に戻すよう頼む",
-      "modal_title": "この Change Proposal を戻すよう本人に頼む",
+      "button": "Proposal 作成者に取り消しを依頼",
+      "modal_title": "この Change Proposal の取り消しを Proposal 作成者に依頼",
       "message_label": "一言（任意）",
       "message_too_long": "一言が長すぎます",
-      "submit": "頼む通知を送る",
+      "submit": "依頼を送る",
       "result": {
-        "sent": "頼む通知を送りました",
+        "sent": "依頼を送りました",
         "not_found": "Change Proposal が見つかりません",
         "too_long": "一言が長すぎます",
-        "recently_sent": "少し前に頼む通知を送りました。しばらくしてからもう一度お試しください。",
-        "own_proposal": "自分の Change Proposal には頼む通知を送れません",
-        "requester_unavailable": "依頼した人には通知を送れません",
-        "error": "頼む通知を送れませんでした"
+        "recently_sent": "少し前に依頼を送りました。しばらくしてからもう一度お試しください。",
+        "own_proposal": "自分の Change Proposal には取り消しを依頼できません",
+        "requester_unavailable": "Proposal 作成者には通知を送れません",
+        "error": "依頼を送れませんでした"
       }
     }
   },
