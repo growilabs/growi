@@ -46,28 +46,30 @@ PR #12410 では、dispatcher がメモリ上に「どの区分を移したか�
 
 ### Requirement 1: 走っている改名の範囲にあるページの反映を保留する
 
-**Objective:** As a Vault の利用者, I want 改名の最中に編集されたページが Vault の旧パスに残らないこと, so that clone した内容が GROWI のページ構成と食い違わない
+**Objective:** As a Vault の利用者, I want 改名の最中に変更されたページが Vault の旧パスに残らないこと, so that clone した内容が GROWI のページ構成と食い違わない
 
 #### Acceptance Criteria
-1. While Vault が有効で、ページのパスが走っている改名の範囲に入っている, when そのページが作成・更新された、または権限が変わった, the GROWI Vault Gateway shall そのページの Vault への反映を保留する。
+1. While Vault が有効で、ページのパスが走っている改名の範囲に入っている, when そのページが更新された、または権限が変わった, the GROWI Vault Gateway shall そのページの Vault への反映を保留する。
 2. The GROWI Vault Gateway shall 改名の旧パスまたは新パスの配下にあるパスを「改名の範囲」とみなし、ページがすでに新パスへ移ったかどうかで扱いを変えない。自分の配下への改名（新パスが旧パスの配下にある改名）にも同じ規則を当てはめる。
-3. The GROWI Vault Gateway shall 改名の記録のうち、処理中に延長される期限が切れていないものだけを「走っている改名」とみなす。
-4. If 改名の記録が残っているが、その期限が切れている, the GROWI Vault Gateway shall その改名を走っていないものとみなし、範囲内のページの反映を保留せずにすぐ行う。
-5. When ページのパスがどの走っている改名の範囲にも入っていない, the GROWI Vault Gateway shall これまでどおり、そのページの反映をすぐ行う。
-6. The GROWI Vault Gateway shall 改名の処理そのものが出す Vault への指示（フォルダの移動、改名されたページ自身の移動、中断した改名の再開での 1 件ずつの移動）を保留しない。
-7. The GROWI Vault Gateway shall 反映を保留するかどうかにかかわらず、GROWI でのページの保存を遅らせたり失敗させたりしない。
+3. The GROWI Vault Gateway shall 配下のページを移す段階に入った改名のうち、止まったとみなされていないものを「走っている改名」とみなす。
+4. If 改名の処理中に延長される期限が、決められた猶予を超えて過ぎている, the GROWI Vault Gateway shall その改名を止まったものとみなし、範囲内のページの反映を保留せずにすぐ行う。
+5. When GROWI が起動した, the GROWI Vault Gateway shall 再開を待つ改名を、利用者の要求を受け付ける前から走っているものとみなす（起動から再開までのあいだも、範囲内のページの反映を保留する）。
+6. When ページのパスがどの走っている改名の範囲にも入っていない, the GROWI Vault Gateway shall これまでどおり、そのページの反映をすぐ行う。
+7. The GROWI Vault Gateway shall 範囲に入るかの判定と Vault への書き込みに、保存のイベントが持つパスではなく、そのときの DB にあるページのパスを使う。
+8. The GROWI Vault Gateway shall 改名の処理そのものが出す Vault への指示（フォルダの移動、改名されたページ自身の移動、中断した改名の再開での 1 件ずつの移動）を保留しない。
+9. The GROWI Vault Gateway shall 反映を保留するかどうかにかかわらず、GROWI でのページの保存を遅らせたり失敗させたりしない。
 
 ### Requirement 2: 改名が終わったときに、改名中に変更されたページを反映する
 
-**Objective:** As a Vault の利用者, I want 改名の最中に編集したページが、改名が終わった後に正しいパスで Vault に入ること, so that 編集した内容が失われず、正しい場所で読める
+**Objective:** As a Vault の利用者, I want 改名の最中に変更したページが、改名が終わった後に正しいパスで Vault に入ること, so that 変更した内容が失われず、正しい場所で読める
 
 #### Acceptance Criteria
-1. When 改名が終わった, the GROWI Vault Gateway shall その改名の範囲で、改名が始まった後に作成・本文の更新・権限の変更があったページを、そのときの DB にあるパスと最新の状態で、ページが属している区分に反映する。
+1. When 改名が終わった, the GROWI Vault Gateway shall 改名中に反映を保留したページを、そのときの DB にあるパスと最新の状態で、ページが属している区分に反映する。
 2. When 改名中に同じページが複数回変更された, the GROWI Vault Gateway shall 改名の終了後に、そのときの最新の状態を 1 回反映する（途中の版をそれぞれ反映し直す必要はない）。
-3. When 改名中に権限の変更で、ページがある区分に属さなくなった, the GROWI Vault Gateway shall 改名の終了後の反映が終わるまでに、その区分からそのページのファイルを、旧パスにあっても新パスにあっても取り除く。
+3. When 改名中に権限の変更で、ページがある区分に属さなくなった, the GROWI Vault Gateway shall その区分からそのページのファイルを、旧パスにあっても新パスにあっても、保留せずに取り除く。
 4. If 改名の終了後の反映のとき、ページが DB に無い、または版を持たない, the GROWI Vault Gateway shall そのページについて Vault への書き込みを行わない。
-5. When 途中で GROWI が再起動し、再開された改名が終わった, the GROWI Vault Gateway shall 再起動の前と後のどちらで変更されたページも、Requirement 2.1 と同じく反映する。
-6. If 改名の記録の期限が切れて、その改名が走っていないとみなされるようになった, the GROWI Vault Gateway shall その改名が走っていたあいだに変更された範囲内のページを、ずれ検出（Requirement 3）で反映される状態に置く（改名が終わらなかったことを理由に、反映されないまま残さない）。
+5. When 途中で GROWI が再起動し、再開された改名が終わった, the GROWI Vault Gateway shall 再起動の前と後のどちらで保留したページも、Requirement 2.1 と同じく反映する。
+6. When 改名が止まったとみなされた（Requirement 1.4）, the GROWI Vault Gateway shall その改名のあいだに反映を保留したページを、5 分ごとのずれ検出で反映する（改名が終わらなかったことを理由に、反映されないまま残さない）。
 7. The GROWI Vault Gateway shall 改名の終了後の反映で、改名中に変更されていないページを 1 件ずつ移し直さない（改名の Vault への反映はフォルダの移動で行われており、変更されていないページは正しい位置にある）。
 
 ### Requirement 3: ずれ検出と手動の再同期も同じ規則で扱う
@@ -75,7 +77,6 @@ PR #12410 では、dispatcher がメモリ上に「どの区分を移したか�
 **Objective:** As a Vault の管理者, I want 5 分ごとのずれ検出と手動の再同期が、改名の最中のページを旧パスに書かないこと, so that 補修の仕組みが新たな食い違いを作らない
 
 #### Acceptance Criteria
-1. While ページのパスが走っている改名の範囲に入っている, the GROWI Vault Resilience Layer shall ずれ検出の補修でそのページを Vault に書かない。
-2. When ずれ検出の補修で書かなかったページを範囲に含む改名が終わった, the GROWI Vault Resilience Layer shall そのページを、後のずれ検出で、そのときのパスで補修の対象にする（改名の範囲にあったことを理由に、補修の対象から永久に外さない）。
-3. While ページのパスが走っている改名の範囲に入っている, the GROWI Vault Reconcile Service shall 手動の再同期でそのページを Vault に書かない。
-4. When 手動の再同期で、走っている改名の範囲にあるために書かなかったページがあった, the GROWI Vault Reconcile Service shall その件数を再同期の履歴に残し、管理者が改名の終了後に再同期をやり直せるようにする。
+1. When ずれ検出の補修で書こうとしたページが走っている改名の範囲に入っている, the GROWI Vault Resilience Layer shall そのページを Requirement 1 と同じく保留し、Requirement 2 と同じく反映する。
+2. When 手動の再同期で書こうとしたページが走っている改名の範囲に入っている, the GROWI Vault Reconcile Service shall そのページを Requirement 1 と同じく保留し、Requirement 2 と同じく反映する。
+3. The GROWI Vault Reconcile Service shall 改名の範囲にあったために保留したページも、その再同期で処理したページとして数える。
