@@ -26,6 +26,7 @@
 
 import { Types } from 'mongoose';
 
+import { Prisma } from '~/generated/prisma/client';
 import { SupportedAction } from '~/interfaces/activity';
 import { prisma } from '~/utils/prisma';
 
@@ -111,6 +112,27 @@ describe('recordFailsafeAttempt (real DB)', () => {
     });
     expect(rows).toHaveLength(1);
     expect(rows[0].action).toBe(SupportedAction.ACTION_PAGE_UPDATE);
+  });
+
+  it('reports a second create under the same id as a P2002 duplicate on the primary key (_id_)', async () => {
+    const activityId = new Types.ObjectId().toString();
+    const params = {
+      id: activityId,
+      action: SupportedAction.ACTION_UNSETTLED,
+      ip: TEST_IP,
+      endpoint: TEST_ENDPOINT,
+      createdAt: new Date(),
+      user: new Types.ObjectId().toHexString(),
+      snapshot: { username: 'failsafe_operator' },
+    };
+    await prisma.activities.createByParameters(params);
+
+    const error = await prisma.activities
+      .createByParameters(params)
+      .catch((err: unknown) => err);
+
+    expect(error).toBeInstanceOf(Prisma.PrismaClientKnownRequestError);
+    expect(error).toMatchObject({ code: 'P2002', meta: { target: '_id_' } });
   });
 
   it('records each of two failed requests by one operator that arrive in the same millisecond', async () => {
