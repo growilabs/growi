@@ -112,4 +112,23 @@ describe('recordFailsafeAttempt (real DB)', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].action).toBe(SupportedAction.ACTION_PAGE_UPDATE);
   });
+
+  it('records each of two failed requests by one operator that arrive in the same millisecond', async () => {
+    const context = buildContext();
+    const firstId = new Types.ObjectId().toString();
+    const secondId = new Types.ObjectId().toString();
+
+    await recordFailsafeAttempt(firstId, context);
+    await recordFailsafeAttempt(secondId, {
+      ...context,
+      endpoint: `${TEST_ENDPOINT}/another`,
+    });
+
+    const rows = await prisma.activities.findMany({
+      where: { id: { in: [firstId, secondId] } },
+    });
+    expect(rows.map((row) => row.id).sort()).toEqual(
+      [firstId, secondId].sort(),
+    );
+  });
 });
