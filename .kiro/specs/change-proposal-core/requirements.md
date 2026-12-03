@@ -380,7 +380,7 @@ Change オペレーションの状態とは別に、Proposal 全体が動いて�
 2. The Change Proposal System shall 1 の表示名を、値から表示名の翻訳キーを引く表として、兄弟の spec の画面から import できる形で提供する。値の型に含まれるすべての値に表示名があることを、型の検査で確かめられるようにする。
 3. The Change Proposal System shall Proposal の本文の差分を、ページ履歴の差分と同じ diff2html の設定と見た目で表示するための部品を、兄弟の spec の画面から import できる形で提供し、ページ履歴の差分もそれを使う。ページ履歴の差分の見た目は変えない。
 4. The Change Proposal System shall Proposal のライフサイクル・つながりの関係（`follow-up` (後続)・`rework` (見直し)・オリジナル）の表示名と、適用率を表す文言を、11.1 と同じく 5 言語で用意し、11.2 と同じ形で兄弟の spec の画面から使えるようにする。
-5. The Change Proposal System shall 状態 `stale` (見送り) の表示名を、対応が要る誤りではなく、ページが先に変わっていたために見送ったことが分かる言葉（日本語では「見送り（ページが先に変わっていた）」）にする。ライフサイクル `discarded` (破棄) と全体の状態 `discarded` の表示名は、残りの Change オペレーションを適用せずに閉じたことが分かる言葉（日本語では「残りを反映せずに閉じた」）にする。
+5. The Change Proposal System shall 状態 `stale` (見送り) の表示名を、対応が要る誤りではなく、ページが先に変わっていたために見送ったことが分かる言葉（日本語では「見送り（ページが先に変わっていた）」）にする。ライフサイクル `discarded` (破棄) と全体の状態 `discarded` の表示名は、残りの Change オペレーションを適用せずに閉じたことが分かる言葉（日本語では「残りを適用せずに閉じた」）にする。
 
 ### Requirement 12: 完了と適用率
 
