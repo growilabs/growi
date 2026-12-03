@@ -4,12 +4,14 @@ import type { PageDocument, PageModel } from '~/server/models/page';
 import loggerFactory from '~/utils/logger';
 import { prisma } from '~/utils/prisma';
 
+import type { BackfillScope } from '../../../interfaces/backfill-start-request';
 import {
   BACKFILL_RETRY_DELAYS_MS,
   BackfillScopeKind,
   type BacklinksBackfillProgressData,
 } from '../../../interfaces/page-link-backfill';
 import type { BackfillProgress } from '../../models/page-link-backfill-job';
+import { parseStoredScope } from '../../models/stored-backfill-scope';
 import { loadBackfillLinkResolver } from './link-resolver';
 import {
   BACKFILL_CHECKPOINT_EVERY_PAGES,
@@ -46,42 +48,27 @@ export interface BackfillRunDeps {
   readonly sleep: (ms: number) => Promise<void>;
 }
 
-interface RequestedScope {
-  readonly kind: string;
-  readonly maxPages: number | null;
-  readonly since: Date | null;
-}
-
 type WalkEnd = 'exhausted' | 'stopped' | 'refused';
 
 const getPageModel = () => mongoose.model<PageDocument, PageModel>('Page');
 
 /** The scope's `updatedAt` lower bound; null when the scope reaches the oldest page. */
-const resolveRunCutoff = async (
-  scope: RequestedScope | null,
-): Promise<Date | null> => {
-  switch (scope?.kind) {
+const resolveRunCutoff = async (scope: BackfillScope): Promise<Date | null> => {
+  switch (scope.kind) {
     case BackfillScopeKind.ALL:
       return null;
     case BackfillScopeKind.SINCE:
-      if (scope.since == null) throw new Error('since scope has no date');
       return scope.since;
     case BackfillScopeKind.MAX_PAGES: {
-      const { maxPages } = scope;
-      if (maxPages == null || !Number.isInteger(maxPages) || maxPages <= 0) {
-        throw new Error(`maxPages scope is invalid: ${String(maxPages)}`);
-      }
       // Fewer pages than N means the scope is every page, so the run can end with coverage `all`.
       const nth = await getPageModel()
         .findOne(BACKFILL_PAGE_CONDITION)
         .sort({ updatedAt: -1 })
-        .skip(maxPages - 1)
+        .skip(scope.maxPages - 1)
         .select({ updatedAt: 1 })
         .lean<{ updatedAt: Date }>();
       return nth?.updatedAt ?? null;
     }
-    default:
-      throw new Error(`unknown backfill scope: ${String(scope?.kind)}`);
   }
 };
 
@@ -175,7 +162,12 @@ const runToEnd = async (
   // `runTotal` is written once, at the first claim, so it tells a new run from a resume.
   const plan =
     job.runTotal == null
-      ? await beginRun(owner, job.requestedScope, coverage, deps)
+      ? await beginRun(
+          owner,
+          parseStoredScope(job.requestedScope),
+          coverage,
+          deps,
+        )
       : {
           runCutoff: job.runCutoff,
           runTotal: job.runTotal,
@@ -233,7 +225,7 @@ const runToEnd = async (
  */
 const beginRun = async (
   owner: string,
-  scope: RequestedScope | null,
+  scope: BackfillScope,
   coverage: BackfillCoverage,
   deps: BackfillRunDeps,
 ): Promise<RunPlan | null> => {

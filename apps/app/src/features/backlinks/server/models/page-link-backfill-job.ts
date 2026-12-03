@@ -1,11 +1,15 @@
 import type { Prisma, PrismaClient } from '~/generated/prisma/client';
 
 import type { BackfillScope } from '../../interfaces/backfill-start-request';
-import { BacklinksBackfillJobStatus as JobStatus } from '../../interfaces/page-link-backfill';
+import {
+  BackfillRequestType,
+  BacklinksBackfillJobStatus as JobStatus,
+} from '../../interfaces/page-link-backfill';
 import {
   type BackfillJobRow,
   parseBackfillJobRow,
 } from './parse-backfill-job-row';
+import { toStoredScope } from './stored-backfill-scope';
 import { throwOnWriteErrors } from './throw-on-write-errors';
 
 const COLLECTION = 'pagelinkbackfilljobs';
@@ -89,12 +93,6 @@ const IS_RUNNING_WITH_LIVE_LEASE = {
 const IS_FAILED_WITH_RETRY_DUE = {
   $and: [{ $eq: ['$status', JobStatus.FAILED] }, { $gt: ['$retryAt', null] }],
 };
-
-const toStoredScope = (scope: BackfillScope) => ({
-  kind: scope.kind,
-  maxPages: scope.kind === 'maxPages' ? scope.maxPages : null,
-  since: toDate(scope.kind === 'since' ? scope.since : null),
-});
 
 const progressFields = (progress: BackfillProgress) => ({
   progressMarker: toOid(progress.progressMarker),
@@ -232,7 +230,7 @@ export const createPageLinkBackfillJobModel = (
             stopRequested: false,
             runCutoff: null,
             runTotal: null,
-            requestType: 'start',
+            requestType: BackfillRequestType.START,
             ...progressFields({
               progressMarker: null,
               processed: 0,
@@ -265,7 +263,10 @@ export const createPageLinkBackfillJobModel = (
     async requestStop(): Promise<BackfillJobRow | null> {
       const isRequested = { $eq: ['$status', JobStatus.REQUESTED] };
       const isNewRunRequest = {
-        $and: [isRequested, { $eq: ['$requestType', 'start'] }],
+        $and: [
+          isRequested,
+          { $eq: ['$requestType', BackfillRequestType.START] },
+        ],
       };
       const keepIfLive = (field: string) => ({
         $cond: [IS_RUNNING_WITH_LIVE_LEASE, field, null],
@@ -331,7 +332,7 @@ export const createPageLinkBackfillJobModel = (
           $set: {
             status: JobStatus.REQUESTED,
             stopRequested: false,
-            requestType: 'resume',
+            requestType: BackfillRequestType.RESUME,
             ...noFailureFields,
             lastError: null,
           },
