@@ -2,6 +2,8 @@ import type { VaultInstructionModel } from '~/features/growi-vault/server/models
 import type { VaultSyncStateModel } from '~/features/growi-vault/server/models/vault-sync-state';
 import loggerFactory from '~/utils/logger';
 
+import type { Admission, RenameGate } from '../rename-gate';
+
 const logger = loggerFactory('growi:vault:drift-detector');
 
 /**
@@ -13,6 +15,8 @@ const logger = loggerFactory('growi:vault:drift-detector');
  *   - NO trash filter — this layer is trash-agnostic. vault-manager applies
  *     isExcludedFromVault() at materialise time.
  *   - NO remove instructions — v1 scope only emits bulk-upsert.
+ *   - Repairs go through the rename gate: pages it holds or reports gone are
+ *     not written, and the others are written at the path it returns.
  *   - Hard-delete drift (pages removed from DB) is out of scope for v1.
  *   - Watermark is only advanced on a fully-successful tick; scope-out or
  *     errors leave it unchanged so the next tick retries the same window.
@@ -58,6 +62,9 @@ export type DriftDetectorDeps = {
     computePageNamespaces(page: unknown): { current: ReadonlyArray<string> };
   };
 
+  /** Decides whether each repaired page may be written now, and at which path. */
+  renameGate: Pick<RenameGate, 'admitMany'>;
+
   /**
    * Maximum number of pages processed in a single tick.
    * If more pages are found, the tick is aborted (scope-out) and the watermark
@@ -101,6 +108,7 @@ export function createDriftDetector(deps: DriftDetectorDeps): DriftDetector {
     vaultInstruction,
     pageModel,
     namespaceMapper,
+    renameGate,
     maxPagesPerTick,
     intervalMs,
     createActivity,
@@ -202,7 +210,28 @@ export function createDriftDetector(deps: DriftDetectorDeps): DriftDetector {
     }
 
     // ------------------------------------------------------------------
-    // Step 6: Emit bulk-upsert instructions per page × namespace
+    // Step 6: Ask the rename gate which pages may be written, and where
+    // ------------------------------------------------------------------
+    let admissions: ReadonlyMap<string, Admission>;
+    try {
+      admissions = await renameGate.admitMany(
+        pages
+          .filter((page) => page.revision != null)
+          .map((page) => ({ id: String(page._id), path: page.path })),
+      );
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      logger.warn({ error: errMsg }, 'Drift sweep rename gate failed');
+      await vaultSyncState.updateOne(
+        { _id: 'singleton' },
+        { $set: { driftLastError: `Rename gate failed: ${errMsg}` } },
+      );
+      await emitActivity(ACTION_DRIFT_SWEEP_FAILED, { error: errMsg });
+      return;
+    }
+
+    // ------------------------------------------------------------------
+    // Step 7: Emit bulk-upsert instructions per admitted page × namespace
     // ------------------------------------------------------------------
     let detectedCount = 0;
     let repairedCount = 0;
@@ -244,7 +273,15 @@ export function createDriftDetector(deps: DriftDetectorDeps): DriftDetector {
       // pages) — VaultInstruction.payload.entries[].revisionId is a required
       // field, so there is nothing valid to send, and there is no content to
       // sync anyway. Mirrors the same guard in bootstrap-runner.ts.
-      if (page.revision == null) {
+      const revision = page.revision;
+      if (revision == null) {
+        continue;
+      }
+
+      // A held page stays recorded on its rename, which writes it when it
+      // finishes, so the watermark may still move past it.
+      const admission = admissions.get(String(page._id));
+      if (admission?.kind !== 'write') {
         continue;
       }
 
@@ -259,8 +296,8 @@ export function createDriftDetector(deps: DriftDetectorDeps): DriftDetector {
             entries: [
               {
                 pageId: String(page._id),
-                pagePath: page.path,
-                revisionId: page.revision.toString(),
+                pagePath: admission.pagePath,
+                revisionId: revision.toString(),
               },
             ],
           },
@@ -270,7 +307,7 @@ export function createDriftDetector(deps: DriftDetectorDeps): DriftDetector {
     }
 
     // ------------------------------------------------------------------
-    // Step 7: Update vault_sync_state (success path)
+    // Step 8: Update vault_sync_state (success path)
     // ------------------------------------------------------------------
     const existingDetected = stateDoc.driftDetectedSinceBoot ?? 0;
     const existingRepaired = stateDoc.driftRepairsEmittedSinceBoot ?? 0;
@@ -290,7 +327,7 @@ export function createDriftDetector(deps: DriftDetectorDeps): DriftDetector {
     );
 
     // ------------------------------------------------------------------
-    // Step 8: Emit audit events
+    // Step 9: Emit audit events
     // ------------------------------------------------------------------
     if (detectedCount > 0) {
       await emitActivity(ACTION_DRIFT_DETECTED, { count: detectedCount });

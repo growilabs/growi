@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mock } from 'vitest-mock-extended';
 
+import type { Admission, RenameGate } from '../../rename-gate';
 import { createDriftDetector } from '../drift-detector';
 
 // ---------------------------------------------------------------------------
@@ -31,6 +33,22 @@ const mockNamespaceMapper = {
 };
 
 const mockCreateActivity = vi.fn();
+
+const mockRenameGate = mock<RenameGate>();
+
+/** Admits every page at the path it was read with, except the given overrides. */
+function admitAllExcept(overrides: Record<string, Admission> = {}) {
+  mockRenameGate.admitMany.mockImplementation((pages) =>
+    Promise.resolve(
+      new Map(
+        pages.map(({ id, path }): [string, Admission] => [
+          id,
+          overrides[id] ?? { kind: 'write', pagePath: path },
+        ]),
+      ),
+    ),
+  );
+}
 
 // ---------------------------------------------------------------------------
 // Default config
@@ -105,6 +123,7 @@ function createDetector(
     vaultInstruction: mockVaultInstruction,
     pageModel: mockPageModel,
     namespaceMapper: mockNamespaceMapper,
+    renameGate: mockRenameGate,
     maxPagesPerTick: opts.maxPagesPerTick ?? MAX_PAGES_PER_TICK,
     intervalMs: opts.intervalMs ?? INTERVAL_MS,
     createActivity: opts.createActivity ?? mockCreateActivity,
@@ -122,6 +141,7 @@ describe('DriftDetector', () => {
     mockVaultSyncStateUpdateOne.mockResolvedValue({});
     mockVaultInstructionCreate.mockResolvedValue({});
     mockCreateActivity.mockResolvedValue(undefined);
+    admitAllExcept();
   });
 
   afterEach(() => {
@@ -456,6 +476,115 @@ describe('DriftDetector', () => {
   // -------------------------------------------------------------------------
   // Watermark logic: use bootstrapCompletedAt when driftLastWatermark is null
   // -------------------------------------------------------------------------
+  // -------------------------------------------------------------------------
+  // (h) rename gate: repairs go through the gate before being written
+  // -------------------------------------------------------------------------
+  describe('(h) rename gate', () => {
+    const heldPage = makePage({
+      _id: 'p-held',
+      path: '/from/child',
+      updatedAt: new Date('2024-01-03T00:00:00Z'),
+    });
+    const freePage = makePage({
+      _id: 'p-free',
+      path: '/other',
+      updatedAt: new Date('2024-01-02T00:00:00Z'),
+    });
+
+    beforeEach(() => {
+      mockVaultSyncStateFindOne.mockReturnValue({
+        lean: () => Promise.resolve(makeSyncState()),
+      });
+      mockComputePageNamespaces.mockReturnValue({ current: ['public'] });
+    });
+
+    const writtenPageIds = (): string[] =>
+      mockVaultInstructionCreate.mock.calls.flatMap(([doc]) =>
+        doc.payload.entries.map((entry: { pageId: string }) => entry.pageId),
+      );
+
+    const watermarkUpdates = () =>
+      mockVaultSyncStateUpdateOne.mock.calls.filter(
+        ([, update]) => update.$set?.driftLastWatermark !== undefined,
+      );
+
+    it('does not write a page the gate holds, and still writes the others', async () => {
+      mockPageFind.mockReturnValue(makePageCursor([heldPage, freePage]));
+      admitAllExcept({
+        'p-held': {
+          kind: 'held',
+          pagePath: heldPage.path,
+          renames: [{ fromPath: '/from', toPath: '/to' }],
+        },
+      });
+
+      await createDetector()._tick();
+
+      expect(writtenPageIds()).toEqual(['p-free']);
+    });
+
+    it('does not write a page the gate reports as gone', async () => {
+      mockPageFind.mockReturnValue(makePageCursor([freePage]));
+      admitAllExcept({ 'p-free': { kind: 'gone' } });
+
+      await createDetector()._tick();
+
+      expect(mockVaultInstructionCreate).not.toHaveBeenCalled();
+    });
+
+    it('writes at the path the gate returns, not the path read by the sweep', async () => {
+      mockPageFind.mockReturnValue(makePageCursor([freePage]));
+      admitAllExcept({
+        'p-free': { kind: 'write', pagePath: '/moved/other' },
+      });
+
+      await createDetector()._tick();
+
+      const paths = mockVaultInstructionCreate.mock.calls.flatMap(([doc]) =>
+        doc.payload.entries.map(
+          (entry: { pagePath: string }) => entry.pagePath,
+        ),
+      );
+      expect(paths).toEqual(['/moved/other']);
+    });
+
+    it('advances the watermark past a held page as for any other page', async () => {
+      mockPageFind.mockReturnValue(makePageCursor([heldPage, freePage]));
+      admitAllExcept({
+        'p-held': {
+          kind: 'held',
+          pagePath: heldPage.path,
+          renames: [{ fromPath: '/from', toPath: '/to' }],
+        },
+      });
+
+      await createDetector()._tick();
+
+      const [[, update]] = watermarkUpdates();
+      expect(update.$set.driftLastWatermark).toEqual(heldPage.updatedAt);
+      expect(update.$set.driftLastError).toBeNull();
+    });
+
+    it('fails the tick without writing or advancing the watermark when the gate fails', async () => {
+      mockPageFind.mockReturnValue(makePageCursor([heldPage, freePage]));
+      mockRenameGate.admitMany.mockRejectedValue(new Error('gate failure'));
+
+      await createDetector()._tick();
+
+      expect(mockVaultInstructionCreate).not.toHaveBeenCalled();
+      expect(watermarkUpdates()).toEqual([]);
+      const errorUpdate = mockVaultSyncStateUpdateOne.mock.calls.find(
+        ([, update]) => update.$set?.driftLastError != null,
+      );
+      expect(errorUpdate?.[1].$set.driftLastError).toContain('gate failure');
+      expect(mockCreateActivity).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'vault.resilience.drift-sweep-failed',
+        }),
+      );
+    });
+  });
+
   describe('watermark fallback', () => {
     it('uses bootstrapCompletedAt when driftLastWatermark is null', async () => {
       const completedAt = new Date('2024-01-01T12:00:00Z');
