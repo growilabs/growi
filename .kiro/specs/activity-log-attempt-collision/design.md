@@ -33,9 +33,10 @@
 - `schema.prisma` の activities モデルにある、この索引の宣言。
 - Mongoose の activity スキーマから、この索引の宣言を外すこと。
 - `recordFailsafeAttempt` が、どの重複エラーを「同じリクエストの記録がすでにある」とみなすかの判定。
+- 確定した記録を書けなかったときのエラーログ（`service/activity.ts` の `update` リスナー）に、どのリクエストの記録かを示す `activityId` を含めること。
 
 ### Out of Boundary
-- 記録ゲート（`shouldPersist` の判断）、`addActivity` の置き場所の規約、settle の流れ（`settleActivityRecord` と `service/activity.ts` の呼び出し）。
+- 記録ゲート（`shouldPersist` の判断）、`addActivity` の置き場所の規約、settle の流れ（`settleActivityRecord` と `service/activity.ts` の呼び出し。失敗時のエラーログの中身だけは This Spec Owns）。
 - activities のほかの索引（`user_1`・`target_1_action_1`・`snapshot.username_1`・TTL の `createdAt_1`）と、TTL を作る `createTtlIndex` の処理。
 - 記録の中身（snapshot）と監査ログ画面。
 - change-proposal の `write-routes.integ.ts`（変更しない。修正後に間欠的な時間切れが止まることの確認にだけ使う）。
@@ -71,8 +72,13 @@ flowchart LR
   B[createTtlIndex / Activity.createIndexes] -->|この索引には触れない| DB
 ```
 
-- 変えるのは、migration（新規）、Mongoose スキーマの索引宣言、`schema.prisma` の宣言、`recordFailsafeAttempt` の重複判定の 4 か所だけ。
+- 変えるのは、migration（新規）、Mongoose スキーマの索引宣言、`schema.prisma` の宣言、`recordFailsafeAttempt` の重複判定、settle 失敗時のエラーログの中身の 5 か所だけ。
 - settle の流れと `createByParameters` は変えない。
+
+### テスト用 DB での索引の出どころ
+- 統合テストを `MONGO_URI` なしで回すと（手元）、migration は一切走らない（`test/setup/mongo/global-setup.ts`・`test/setup/migrate-mongo.ts`）。`MONGO_URI` ありで回すと（CI）、migration を実行したひな型 DB を各テストファイルが複製する。
+- この複合索引を作る migration は今まで無く、テスト用 DB にこの一意索引を作っていたのは、どちらの場合も Mongoose の宣言（autoIndex と `createTtlIndex` の `Activity.createIndexes()`）だけである。
+- したがって、時刻が重なった記録が残ることを確かめるテストは、Mongoose の宣言を外した時点で通る。既存環境の一意索引を作り直すこと（Requirement 3.2）は、migration 自身の統合テストでしか確かめられない。
 
 ### Technology Stack
 
@@ -92,8 +98,10 @@ flowchart LR
 - `apps/app/src/server/models/activity.ts` — `activitySchema.index({ user, target, action, createdAt }, { unique: true })` を消す。索引の持ち主が migration であることを短いコメントで示す。
 - `apps/app/prisma/schema.prisma` — activities の `@@unique([userId, target, action, createdAt], map: "user_1_target_1_action_1_createdAt_1")` を `@@index` に変える（同じ `map:`）。
 - `apps/app/src/server/service/activity/record-failsafe-attempt.ts` — 捨てる重複を、`meta.target` が主キー（`"_id_"`）のものに限る。それ以外は他のエラーと同じく logger.error に出す。
-- `apps/app/src/server/service/activity/record-failsafe-attempt.integ.ts` — 同じ操作者・同じ時刻の失敗 2 件が 2 行とも残るケース（作成済み）。主キーの重複は 1 行のまま（既存の req 4.2 のケース）。
+- `apps/app/src/server/service/activity/record-failsafe-attempt.integ.ts` — 同じ操作者・同じ時刻の失敗 2 件が 2 行とも残るケース（作成済み）。主キーの重複は 1 行のまま（既存の req 4.2 のケース）。主キーの重複で Prisma が返す `meta.target` が `"_id_"` であることを確かめるケースを足す。
 - `apps/app/src/server/service/activity/record-failsafe-attempt.spec.ts` — 主キー以外の重複エラーが logger.error に出るケースを足す。
+- `apps/app/src/server/service/activity.ts` — `update` リスナーの「Settle activity failed」のエラーログに `activityId` を含める。
+- `apps/app/src/server/service/activity.spec.ts` — settle が失敗したときのエラーログに `activityId` が含まれるケースを足す。
 
 ## System Flows
 
@@ -113,7 +121,7 @@ flowchart TD
 |-------------|---------|------------|------------|-------|
 | 1.1 | 時刻が重なった別々の失敗リクエストの試行記録を 1 件ずつ残す | ActivityIndexMigration, ActivityMongooseSchema, PrismaSchema | `up(db)` | System Flows「成功」 |
 | 1.2 | 時刻が重なった別々の確定した記録を 1 件ずつ残す | ActivityIndexMigration, ActivityMongooseSchema, PrismaSchema | `up(db)` | — |
-| 1.3 | 書き込めなかった記録を黙って捨てずログに出す | RecordFailsafeAttempt（settle 側は既存の logger.error） | `recordFailsafeAttempt` | System Flows「logger.error」 |
+| 1.3 | 書き込めなかった記録を黙って捨てずログに出す | RecordFailsafeAttempt, ActivityServiceUpdateListener | `recordFailsafeAttempt`, `update` リスナー | System Flows「logger.error」 |
 | 2.1 | 確定した記録と試行記録がぶつかったら確定した記録 1 件だけ | RecordFailsafeAttempt | `recordFailsafeAttempt` | System Flows「何もしない」 |
 | 2.2 | 1 リクエストの記録を 2 件以上作らない | 主キー（既存）, RecordFailsafeAttempt | — | — |
 | 3.1 | 更新前の記録を変えず消さない | ActivityIndexMigration | `up(db)` | Migration Strategy |
@@ -128,6 +136,7 @@ flowchart TD
 | ActivityMongooseSchema | server/models | 起動時に一意の索引を作らないようにする | 1.1, 1.2, 3.2 | Mongoose (P0) | State |
 | PrismaSchema | prisma | 索引の宣言を実態に合わせる | 1.1, 1.2 | Prisma (P1) | State |
 | RecordFailsafeAttempt | server/service/activity | 捨てる重複を主キーの重複に限る | 1.3, 2.1, 2.2 | Prisma error (P0) | Service |
+| ActivityServiceUpdateListener | server/service | settle 失敗時のログに、どのリクエストの記録かを含める | 1.3 | logger (P1) | Service |
 
 ### migrations
 
@@ -230,6 +239,21 @@ export async function recordFailsafeAttempt(
 **Implementation Notes**
 - 主キーの重複かどうかの判定は、小さな純粋関数（例: `isDuplicateOfThisRequest(err): boolean`）に切り出してよい。`meta.target` は Prisma の型では `unknown` なので、文字列として比べる。
 
+### server/service
+
+#### ActivityServiceUpdateListener
+
+| Field | Detail |
+|-------|--------|
+| Intent | 確定した記録を書けなかったとき、どのリクエストの記録が失われたかをログで分かるようにする |
+| Requirements | 1.3 |
+
+**Responsibilities & Constraints**
+- `service/activity.ts` の `update` リスナーで、`settleActivityRecord` の例外を受けて出す「Settle activity failed」のエラーログに `activityId` を含める。
+- 例外を受けたあとの流れ（通知せずに返る）と、settle の呼び出し方は変えない。
+
+**Contracts**: Service [x]
+
 ## Data Models
 
 ### Physical Data Model
@@ -250,34 +274,42 @@ activities コレクションの索引だけが変わる。ドキュメントの
 
 ### Monitoring
 - 主キー以外の重複で試行記録を書けなかった場合、logger.error に `activityId`・`endpoint` と元の例外が出る。索引を直した後は、この経路に入るのは想定外の一意索引が足されたときだけになる。
+- 確定した記録を書けなかった場合、「Settle activity failed」の logger.error に `activityId` と元の例外が出る。
 
 ## Testing Strategy
 
 テストを書く前に `essential-test-design` と `essential-test-patterns` のスキルを確かめる。統合テストは `env -u MONGO_URI pnpm vitest run <名前>` で回す。
 
 ### 統合テスト（`record-failsafe-attempt.integ.ts`）
-1. 同じ操作者・target なし・同じ `createdAt` で、別々の id の試行記録を 2 回書くと、2 行とも残る（1.1）。作成済み。今は毎回失敗し、修正後に通ることを確かめる。
+1. 同じ操作者・target なし・同じ `createdAt` で、別々の id の試行記録を 2 回書くと、2 行とも残る（1.1）。作成済み。Mongoose の宣言を外した時点で通る（「テスト用 DB での索引の出どころ」）。
 2. 同じ id で確定した記録を先に作り、`recordFailsafeAttempt` を呼んでも行は 1 件のまま、確定した記録のまま（2.1・2.2）。既存の req 4.2 のケースを、修正後も通ることで確かめる。
 3. 同じ操作者・同じ対象・同じ確定した操作・同じ `createdAt` の記録を、別々の id で `createByParameters` から 2 件書くと、2 行とも残る（1.2）。
+4. 同じ id で `createByParameters` を 2 回呼ぶと、2 回目は P2002 で失敗し、その `meta.target` が `"_id_"` である（2.1）。`recordFailsafeAttempt` の判定が頼っている Prisma の値を、実際の DB で確かめる。
 
 ### migration の統合テスト（`...-non-unique.integ.ts`）
 1. 一意の索引がある状態で `up` を実行すると、同じ名前・同じキーの一意でない索引になる（1.1・3.2・3.3）。
 2. `up` の前に入れておいた行が、`up` の後もすべて同じ内容で残る（3.1）。
-3. `up` の後、同じ 4 つの値を持つ別々の行を書ける（1.1・1.2）。
+3. 一意の索引がある状態から `up` を実行した後、同じ 4 つの値を持つ別々の行を書ける（1.1・1.2・3.2）。既存環境の更新で直ることを確かめられるのはこのテストだけである。
 4. `up` を 2 回実行しても索引の状態が変わらない。
 5. `down` で一意の索引に戻る。コレクションが無いときの `down` は失敗しない。
-- ひな型 DB はすでに全 migration を実行済みなので、各ケースの前に「一意の索引がある状態」を作り、後で `up` を実行して元の状態に戻す。ほかのテストが同じ worker の DB を使うので、コレクションごと消すことはしない（`.exclusive` にしない）。テスト用の行は専用の ip で入れて、後で消す。
+6. 索引が無い状態から `up` を実行すると、一意でない索引ができる（新規インストール）。
+- テストを始めたときの索引の状態を決めつけない。手元（`MONGO_URI` なし）ではこの索引そのものが無く、CI ではひな型 DB から複製した一意でない索引がある。各ケースは、必要な状態（一意の索引がある／索引が無い）を自分で作ってから `up` を実行し、終わったら `up` を実行した後の状態に戻す。ほかのテストが同じ worker の DB を使うので、コレクションごと消すことはしない（`.exclusive` にしない）。テスト用の行は専用の ip で入れて、後で消す。
 
 ### 単体テスト（`record-failsafe-attempt.spec.ts`）
 1. `createByParameters` が `meta.target` を主キー以外にした P2002 を投げると、例外は投げず、logger.error が 1 回呼ばれ、ログに `activityId` が含まれる（1.3）。
 2. `meta.target` が `"_id_"` の P2002 では logger.error を呼ばない（2.1）。
 
+### 単体テスト（`activity.spec.ts`）
+1. `update` リスナーで `settleActivityRecord` が例外を投げると、logger.error が呼ばれ、ログに `activityId` が含まれる（1.3）。
+
 ### 修正の確認（コードは変えない）
 - change-proposal の `write-routes.integ.ts`「identical 404」を 40 回繰り返して、時間切れが出ないことを確かめる（修正前は手元で 31 回中 3 回失敗）。
 
 ### テストが本当に落ちることの確認
-- 統合テスト 1・3 と migration テスト 3 は、migration と Mongoose スキーマの変更を一時的に戻すと失敗することを確かめてから戻す。
-- 単体テスト 1 は、判定を「すべての P2002 を捨てる」に一時的に戻すと失敗することを確かめてから戻す。
+- 統合テスト 1・3 は、Mongoose スキーマの宣言を一時的に戻すと、複合索引の重複で失敗することを確かめてから戻す（migration を戻しても手元のテストには影響しない）。
+- migration テスト 3 は、`up` の中身を一時的に空にすると失敗することを確かめてから戻す。
+- 単体テスト（`record-failsafe-attempt.spec.ts`）1 は、判定を「すべての P2002 を捨てる」に一時的に戻すと失敗することを確かめてから戻す。
+- 単体テスト（`activity.spec.ts`）1 は、ログから `activityId` を一時的に外すと失敗することを確かめてから戻す。
 
 ## Migration Strategy
 

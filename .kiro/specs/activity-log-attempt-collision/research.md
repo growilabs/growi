@@ -38,6 +38,14 @@
   - Docker の起動処理は、サーバーを立ち上げる前に migrate-mongo を実行する。統合テストのひな型 DB も、全 migration を実行してから使われる。
 - **Implications**: この索引は migration の持ち物に移す。Mongoose スキーマからは宣言を外し、`schema.prisma` は `@@index` に変える。
 
+### テスト用 DB でこの索引を作っているもの
+- **Context**: どのテストが、どの変更で通るようになるかを決めるため。
+- **Sources Consulted**: `apps/app/test/setup/mongo/global-setup.ts`、`apps/app/test/setup/migrate-mongo.ts`、`apps/app/src/migrations/` 全体の検索（`activit` に一致するものは 0 件）。
+- **Findings**:
+  - `MONGO_URI` なし（手元）では migration を一切走らせない。`MONGO_URI` あり（CI）では、migration を実行したひな型 DB を各テストファイルが複製する。
+  - activities の索引を作る migration は今まで無い。テスト用 DB にこの一意索引を作っていたのは、どちらの場合も Mongoose の宣言だけだった。
+- **Implications**: 時刻が重なった記録が残ることを確かめるテストは、Mongoose の宣言を外した時点で通る。既存環境の更新で直ることは migration の統合テストでしか確かめられないので、そのテストでは「一意の索引がある状態」を自分で作ってから `up` を実行する。
+
 ## Architecture Pattern Evaluation
 
 | Option | Description | Strengths | Risks / Limitations | Notes |
@@ -78,7 +86,7 @@
 ### Decision: 確定した記録の側（settle）は変えない
 - **Context**: Requirement 1.2。確定した記録も同じ索引で弾かれうる。
 - **Findings**: settle の呼び出し元（`service/activity.ts`）は、書き込みの例外を logger.error に出している。黙っては捨てていない。
-- **Selected Approach**: 索引を一意でなくすれば弾かれなくなるので、settle 側のコードは変えない。
+- **Selected Approach**: 索引を一意でなくすれば弾かれなくなるので、settle の流れは変えない。ただし今のログは `logger.error('Settle activity failed', err)` で、どのリクエストの記録が失われたかが分からず Requirement 1.3 を満たさないため、このログに `activityId` を含める。
 
 ## Risks & Mitigations
 - 既存環境の activities に、ほかの理由で同じ 4 つの値を持つ行がすでにある場合 — 一意の索引があったので、今は存在しない。新しい索引は一意でないので、作り直しは失敗しない。
