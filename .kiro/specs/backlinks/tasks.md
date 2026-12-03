@@ -609,19 +609,42 @@ Independent of B4/B5.
     it and re-indexes the subtree by path (`updateOrInsertDescendantsPagesById`), so backlinks is the
     only consumer left with this gap, and the fix needs no `PageService` change. `duplicate` does not
     help: it carries the *source* page and fires before the descendants are copied.
-  - Options: (a) subscribe to `syncDescendantsUpdate`, list the subtree under the payload's `path`
-    and enqueue each page on the coalescing upsert queue. The event also fires from the rename
-    descendant streams (v5 and v4), recursive delete and both revert paths: delete costs only the
-    subtree read (trashed pages are skipped at drain), while rename and revert re-extract the whole
-    subtree. On rename that work also refreshes relative links, which resolve against the page's
-    own path, so a renamed page's stored rows otherwise keep the targets of its old location.
-    (b) accept the gap. The B3 backfill does **not** repair it: copies get `updatedAt = now`, and
-    `runRangeFor` walks only pages older than the coverage boundary (nothing once coverage is
-    `all`), so only a duplicate made before the first completed run is picked up. The user-visible
-    effect to record: the copied descendants do not appear as backlink sources, and links to their
-    paths stay broken, until the copy (or, for the inbound side, the linking page) is edited
-  - Done when a duplicated subtree's descendants appear as backlink sources in an integration test, or
-    option (b) is recorded here as an accepted limitation with the user-visible effect stated
+  - Subscribe `PageLinkService` to `syncDescendantsUpdate`: list the ids of the non-deleted,
+    non-empty pages at the payload's `path` and under it (`_id` only, streamed with a cursor; key on
+    `payload.path`, since the v4 payload has no `_id`), and enqueue each on the coalescing upsert
+    queue, so every page in the subtree runs the full `handlePageUpsert` (outbound and inbound) like
+    any other upsert. Deleted pages are excluded because the drain declines them anyway; empty pages
+    because they have no body and never resolve by path. Wrap the whole listing in one try/catch
+    and log: the emitter ignores the returned promise
+  - Skip the top page (`/`) and log it: `addConditionToListWithDescendants('/')` adds no condition,
+    so that payload would queue the whole wiki. Of the emitters below, only the grant one could send
+    `/`
+  - No body-size cap: every page is extracted, as on a normal save (design.md, research.md
+    § subtree events)
+  - The event has other emitters too, and the subscription takes them all — the payload does not
+    say which operation sent it:
+    - recursive rename (v5 and v4 descendant streams, payload at the new path): re-extracts the
+      subtree, which also refreshes the renamed pages' relative links
+    - recursive delete (payload under `/trash`): every page there is deleted, so the listing finds nothing and nothing
+      is queued
+    - recursive revert (payload at the restored path): re-extracts the subtree; mostly redundant,
+      since the rows were kept through the trash
+    - "overwrite scopes of all descendants" on a create or update
+      (`applyScopesToDescendantsWithStream`): re-extracts a subtree whose links did not change — a
+      grant change needs no index write (2.4). Accepted: it is a rare, explicit user action, and
+      the queue's pacing still bounds it
+  - Existing tests: `page-link-lifecycle.integ.ts`'s header and its B4.4 descendant-move spec say a
+    descendant move causes "no index write" and is "invisible by construction"; after this the moved
+    subtree is re-extracted, so reword both (the source row stays unchanged, which is what the spec
+    asserts). Every integration test that duplicates, renames, deletes or reverts a subtree now
+    leaves a queue drain behind; run those suites too and watch for writes landing after cleanup
+  - Option (b), accepting the gap, was rejected: the B3 backfill does **not** repair it (copies get
+    `updatedAt = now`, and `runRangeFor` walks only pages older than the coverage boundary, nothing
+    once coverage is `all`), so the copies would stay out of backlinks until each was edited
+  - Done when integration tests driving the real `PageService` calls show that a recursive
+    duplicate's copied descendants appear as backlink sources, that an existing link to a copied
+    path resolves, and that a recursive rename re-resolves a descendant's relative link against
+    its new location
   - _Requirements: 3.1, 3.2_
   - _Boundary: PageLinkService_
   - _Depends: B1.12_
