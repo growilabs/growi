@@ -6,11 +6,8 @@ import {
   searchPagesInputSchema,
 } from '~/features/mastra/server/services/mastra-modules/tools/shared';
 import { SupportedAction } from '~/interfaces/activity';
-import loggerFactory from '~/utils/logger';
 
 import type { McpToolDeclaration } from './types';
-
-const logger = loggerFactory('growi:features:mastra:mcp:search-pages-tool');
 
 const SEARCH_UNAVAILABLE_MESSAGE =
   'Full-text search is not available on this GROWI instance.';
@@ -85,7 +82,6 @@ export const searchPagesMcpTool: McpToolDeclaration<
           message: SEARCH_UNAVAILABLE_MESSAGE,
         };
       case 'failed':
-        logger.error(result.cause);
         return searchFailedOutput;
     }
   },

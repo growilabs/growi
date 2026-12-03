@@ -5,7 +5,7 @@ import loggerFactory from '~/utils/logger';
 import type { McpCallerContext } from './caller-context';
 import type { AnyMcpToolDeclaration, McpToolDeps } from './mcp-tools';
 
-const logger = loggerFactory('growi:features:mastra:mcp:register-mcp-tools');
+const logger = loggerFactory('growi:features:mcp-server:register-mcp-tools');
 
 const toToolResult = (output: Record<string, unknown>): CallToolResult => ({
   content: [{ type: 'text', text: JSON.stringify(output) }],

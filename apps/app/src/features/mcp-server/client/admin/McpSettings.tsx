@@ -120,7 +120,7 @@ export const McpSettings = (): JSX.Element | null => {
       <Button
         color="primary"
         onClick={handleUpdate}
-        disabled={isSaving || draft == null}
+        disabled={isSaving || (draft ?? data.mcpEnabled) === data.mcpEnabled}
       >
         {t('mcp_settings.update')}
       </Button>

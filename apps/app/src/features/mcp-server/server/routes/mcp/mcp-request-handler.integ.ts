@@ -137,30 +137,56 @@ describe('createMcpRequestHandler (real MCP SDK)', () => {
 
   const postLegacy = (body: Record<string, unknown>) => postLegacyTo(app, body);
 
-  it('answers a 2025 initialize', async () => {
-    const res = await request(app)
-      .post('/mcp')
-      .set('Accept', ACCEPT)
-      .buffer(true)
-      .send({
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'initialize',
-        params: {
-          protocolVersion: LEGACY_VERSION,
-          capabilities: {},
-          clientInfo: { name: 'test-client', version: '1.0.0' },
-        },
-      });
-
-    expect(res.status).toBe(200);
-    const message = readJsonRpc(res);
-    expect(message.id).toBe(1);
-    expect(message.result).toMatchObject({
-      protocolVersion: LEGACY_VERSION,
-      serverInfo: { name: 'GROWI', version: '9.9.9' },
+  describe('a 2025-era initialize', () => {
+    const initializeBody = (protocolVersion: string) => ({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: {
+        protocolVersion,
+        capabilities: {},
+        clientInfo: { name: 'test-client', version: '1.0.0' },
+      },
     });
-    expect(createActivity).not.toHaveBeenCalled();
+
+    it.each([
+      ['2025-03-26', '2025-03-26'],
+      ['2025-06-18', '2025-06-18'],
+      ['2025-11-25', '2025-11-25'],
+    ])('answers with MCP-Protocol-Version %s negotiated as %s', async (headerVersion, negotiated) => {
+      const res = await request(app)
+        .post('/mcp')
+        .set('Accept', ACCEPT)
+        .set('MCP-Protocol-Version', headerVersion)
+        .buffer(true)
+        .send(initializeBody(headerVersion));
+
+      expect(res.status).toBe(200);
+      const message = readJsonRpc(res);
+      expect(message.id).toBe(1);
+      expect(message.result).toMatchObject({
+        protocolVersion: negotiated,
+        serverInfo: { name: 'GROWI', version: '9.9.9' },
+      });
+      expect(createActivity).not.toHaveBeenCalled();
+    });
+
+    it('answers without an MCP-Protocol-Version header, negotiating the version in the body', async () => {
+      const res = await request(app)
+        .post('/mcp')
+        .set('Accept', ACCEPT)
+        .buffer(true)
+        .send(initializeBody(LEGACY_VERSION));
+
+      expect(res.status).toBe(200);
+      const message = readJsonRpc(res);
+      expect(message.id).toBe(1);
+      expect(message.result).toMatchObject({
+        protocolVersion: LEGACY_VERSION,
+        serverInfo: { name: 'GROWI', version: '9.9.9' },
+      });
+      expect(createActivity).not.toHaveBeenCalled();
+    });
   });
 
   it('answers a 2026-07-28 server/discover', async () => {

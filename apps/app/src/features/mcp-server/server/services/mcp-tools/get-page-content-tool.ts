@@ -7,11 +7,8 @@ import {
   readPageContentInputSchema,
 } from '~/features/mastra/server/services/mastra-modules/tools/shared';
 import { SupportedAction } from '~/interfaces/activity';
-import loggerFactory from '~/utils/logger';
 
 import type { McpToolDeclaration } from './types';
-
-const logger = loggerFactory('growi:features:mastra:mcp:get-page-content-tool');
 
 const NOT_FOUND_OR_FORBIDDEN_MESSAGE =
   'The page was not found, or you are not permitted to view it.';
@@ -105,7 +102,6 @@ export const getPageContentMcpTool: McpToolDeclaration<
       case 'failed':
         // Same output as not_found_or_forbidden so that an error cannot be
         // used to tell whether a page exists.
-        logger.error(result.cause);
         return notFoundOrForbiddenOutput;
     }
   },

@@ -15,7 +15,6 @@ import type { McpToolDeps } from './types';
 
 const mocks = vi.hoisted(() => ({
   readPageContent: vi.fn(),
-  loggerError: vi.fn(),
 }));
 
 // The real barrel loads Mongoose models, so it is replaced wholesale.
@@ -26,15 +25,6 @@ vi.mock(
     readPageContentInputSchema: z.object({ pageId: z.string().optional() }),
   }),
 );
-
-vi.mock('~/utils/logger', () => ({
-  default: () => ({
-    warn: vi.fn(),
-    error: mocks.loggerError,
-    debug: vi.fn(),
-    info: vi.fn(),
-  }),
-}));
 
 const user = mock<IUserHasId>({ _id: 'user1' });
 const caller: McpCallerContext = {
@@ -164,7 +154,7 @@ describe('getPageContentMcpTool', () => {
       expect(isValid(failed)).toBe(true);
     });
 
-    it('does not leak the exception text for a failure, and logs the cause', async () => {
+    it('does not leak the exception text for a failure', async () => {
       mocks.readPageContent.mockResolvedValue({
         kind: 'failed',
         cause: new Error('mongodb://secret-host:27017 exploded'),
@@ -174,7 +164,6 @@ describe('getPageContentMcpTool', () => {
 
       expect(JSON.stringify(output)).not.toContain('secret-host');
       expect(JSON.stringify(output)).not.toContain('exploded');
-      expect(mocks.loggerError).toHaveBeenCalled();
     });
   });
 

@@ -26,7 +26,7 @@ import { getMcpRequestHandler, release } from './lazy-mcp-request-handler';
 
 export { release } from './lazy-mcp-request-handler';
 
-const logger = loggerFactory('growi:features:mastra:mcp:router');
+const logger = loggerFactory('growi:features:mcp-server:router');
 
 // The router is prefix-mounted, which also lets trailing slashes, other
 // letter cases and sub-paths in; only the exact path is the endpoint.
@@ -56,7 +56,10 @@ const admit = async (
   };
 
   if (!(await isWithinLimit(() => consumeIpPoints(req.ip ?? '', target)))) {
-    logger.warn(`${req.ip}: too many requests at ${MCP_ENDPOINT_PATH}`);
+    logger.warn(
+      { ip: req.ip, reason: 'ip_rate_limited' },
+      'Rejected an MCP request',
+    );
     respondJsonRpcError(res, 'tooManyRequests');
     return null;
   }
@@ -83,7 +86,10 @@ const admit = async (
 
   const { user, extra } = auth;
   if (!(await isWithinLimit(() => consumeUserPoints(user._id, target)))) {
-    logger.warn(`${user._id}: too many requests at ${MCP_ENDPOINT_PATH}`);
+    logger.warn(
+      { ip: req.ip, reason: 'user_rate_limited', userId: String(user._id) },
+      'Rejected an MCP request',
+    );
     respondJsonRpcError(res, 'tooManyRequests');
     return null;
   }

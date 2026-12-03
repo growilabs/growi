@@ -11,7 +11,7 @@ import {
 } from '../../services/caller-context';
 import { createGrowiMcpServerFactory } from '../../services/mcp-server-factory';
 
-const logger = loggerFactory('growi:features:mastra:mcp:mcp-request-handler');
+const logger = loggerFactory('growi:features:mcp-server:mcp-request-handler');
 
 // The SDK answers every failure with a fixed response itself; this is the only
 // place its errors become visible. It also reports ordinary client protocol

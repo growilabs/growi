@@ -222,6 +222,23 @@ describe('McpSettings', () => {
     );
   });
 
+  it('enables Update only while the draft differs from the saved value', async () => {
+    const user = userEvent.setup();
+    mockSaved(false);
+    renderSection();
+
+    const update = () =>
+      screen.getByRole('button', { name: text('mcp_settings.update') });
+    const toggle = await screen.findByRole('switch');
+    expect(update()).toBeDisabled();
+
+    await user.click(toggle);
+    expect(update()).toBeEnabled();
+
+    await user.click(toggle);
+    expect(update()).toBeDisabled();
+  });
+
   it('shows an error and keeps the saved state and the draft when saving fails', async () => {
     const user = userEvent.setup();
     const failure = [new Error('boom')];

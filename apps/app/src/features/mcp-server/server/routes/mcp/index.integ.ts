@@ -76,7 +76,7 @@ vi.mock('~/utils/logger', () => ({
     return stub;
   },
 }));
-const ROUTER_LOGGER = 'growi:features:mastra:mcp:router';
+const ROUTER_LOGGER = 'growi:features:mcp-server:router';
 
 const SITE_URL = 'https://wiki.example.com';
 // RateLimiterMongo's default collection on the mongoose connection.
@@ -541,7 +541,7 @@ describe('MCP router (routes/mcp)', () => {
       expect(routerWarnCalls()).toHaveLength(0);
     });
 
-    it('still logs a 429 as a warn naming the IP', async () => {
+    it('logs one structured warn with an IP-limit reason for a 429 from the IP limit', async () => {
       const app = buildApp();
       for (let i = 0; i < MAX_REQUESTS * USERS_PER_IP; i++) {
         // biome-ignore lint/performance/noAwaitInLoops: requests are counted one after another
@@ -553,7 +553,34 @@ describe('MCP router (routes/mcp)', () => {
 
       expect(overLimit.status).toBe(429);
       expect(routerWarnCalls()).toHaveLength(1);
-      expect(String(routerWarnCalls()[0][0])).toContain('too many requests');
+      const [fields] = routerWarnCalls()[0];
+      expect(fields).toMatchObject({
+        ip: expect.any(String),
+        reason: 'ip_rate_limited',
+      });
+    });
+
+    it('logs one structured warn with a user-limit reason and the user id for a 429 from the user limit, and never the token', async () => {
+      const { user, token } = await createUserWithToken();
+      const app = buildApp();
+      for (let i = 0; i < MAX_REQUESTS; i++) {
+        // biome-ignore lint/performance/noAwaitInLoops: requests are counted one after another
+        await post(app, { headers: bearer(token) });
+      }
+      loggers.get(ROUTER_LOGGER)?.warn.mockClear();
+
+      const overLimit = await post(app, { headers: bearer(token) });
+
+      expect(overLimit.status).toBe(429);
+      expect(routerWarnCalls()).toHaveLength(1);
+      const [fields] = routerWarnCalls()[0];
+      expect(fields).toMatchObject({
+        ip: expect.any(String),
+        reason: 'user_rate_limited',
+        userId: String(user._id),
+      });
+      expect(JSON.stringify(routerWarnCalls())).not.toContain(token);
+      expect(Object.keys(fields as object)).not.toContain('headers');
     });
   });
 

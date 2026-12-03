@@ -11,7 +11,7 @@ import { MCP_REQUIRED_SCOPES } from '../../../services/required-scopes';
 import type { McpAuthenticator, McpAuthResult } from './types';
 
 const logger = loggerFactory(
-  'growi:features:mastra:mcp:access-token-authenticator',
+  'growi:features:mcp-server:access-token-authenticator',
 );
 
 const MISSING_TOKEN: McpAuthResult = {

@@ -14,7 +14,6 @@ import type { McpToolDeps } from './types';
 
 const mocks = vi.hoisted(() => ({
   searchPages: vi.fn(),
-  loggerError: vi.fn(),
 }));
 
 // The real barrel loads Mongoose models, so it is replaced wholesale.
@@ -25,15 +24,6 @@ vi.mock(
     searchPagesInputSchema: z.object({ query: z.string().min(1) }),
   }),
 );
-
-vi.mock('~/utils/logger', () => ({
-  default: () => ({
-    warn: vi.fn(),
-    error: mocks.loggerError,
-    debug: vi.fn(),
-    info: vi.fn(),
-  }),
-}));
 
 const user = mock<IUserHasId>({ _id: 'user1' });
 const caller: McpCallerContext = {
@@ -149,7 +139,7 @@ describe('searchPagesMcpTool', () => {
       );
     });
 
-    it('returns search_failed without leaking the exception text, and logs the cause', async () => {
+    it('returns search_failed without leaking the exception text', async () => {
       const cause = new Error('mongodb://secret-host:27017 exploded');
       mocks.searchPages.mockResolvedValue({ kind: 'failed', cause });
 
@@ -162,7 +152,6 @@ describe('searchPagesMcpTool', () => {
       expect(searchPagesMcpTool.outputSchema.safeParse(output).success).toBe(
         true,
       );
-      expect(mocks.loggerError).toHaveBeenCalled();
     });
   });
 

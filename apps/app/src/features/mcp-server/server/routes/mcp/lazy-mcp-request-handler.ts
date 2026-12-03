@@ -4,7 +4,7 @@ import loggerFactory from '~/utils/logger';
 import type { McpRequestHandler } from './mcp-request-handler';
 
 const logger = loggerFactory(
-  'growi:features:mastra:mcp:lazy-mcp-request-handler',
+  'growi:features:mcp-server:lazy-mcp-request-handler',
 );
 
 // The one piece of process state: the handler (or its in-flight load) held so
