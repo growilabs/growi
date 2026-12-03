@@ -203,7 +203,7 @@
   - 完了の状態: 上の確認の結果を、research.md に記録する。lint・型検査・`@growi/app` の全テストが通る
   - _Requirements: 2.1, 3.1, 3.2, 3.3, 4.1, 4.9, 5.1, 5.2, 7.1, 7.5, 7.7, 8.1, 8.2_
 
-- [ ] 7.2 本番ビルドで、依存の分類とメモリを確かめる
+- [x] 7.2 本番ビルドで、依存の分類とメモリを確かめる
   - 本番ビルドの後、SDK と、それが伴うパッケージが `.next/node_modules/` に現れるかを確かめ、`dependencies` か `devDependencies` かを確定する
   - 本番ビルドの GROWI で、MCP の部品を読み込む前、読み込んだ後、リクエストを処理した後、無効に戻して解放した後のメモリ（RSS とヒープ）を測る
   - 動かない状態で起動したプロセスが、MCP の部品を読み込んでいないことを確かめる
@@ -252,3 +252,6 @@
 - 監査ログの絞り込みでは、`ADMIN_MCP_SETTING_UPDATE` は「Admin」、ツール呼び出しの 2 つは「Mcp」の分類に入る（design.md のとおり）。`POST /_api/v3/activity/list` の絞り込みの項目名は `searchFilter.actions` である。
 - AI が「設定済み」になる条件は、DB の `ai:providers` と `ai:allowedModels` である。環境変数だけでは満たせないので、使い捨ての DB では AI の経路は 501 を返す。
 - `turbo run test --filter @growi/app` では、`contribution-graph` の 2 つの spec が、負荷のかかった状態で `beforeAll` の 10 秒のタイムアウトで落ちることがある。単独では通る。このブランチは触れていない。
+- SDK の 2 つのパッケージは `dependencies` に置く。`.next/node_modules/` には現れないが、Express 側（`dist/`）が実行時に読み込むので、本番の配置（`pnpm deploy --prod`）に含まれる必要がある。
+- 本番ビルドの GROWI では、SDK の読み込みで RSS が約 7 MB 増える。リクエストの処理で RSS が約 60 MB 増え、最初の 200 件の後は横ばいになる（V8 のヒープの外。漏れではない）。
+- 本番ビルドをその場で起動するときは、`MONGO_URI` に加えて `MONGODB_URI`・`MONGOLAB_URI`・`MONGOHQ_URL` も使い捨ての DB に向ける（`getMongoUri` で優先される）。Elasticsearch の `auditlogs` インデックスは名前が固定で、`ELASTICSEARCH_URI` では分けられない。

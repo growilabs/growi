@@ -521,7 +521,7 @@ PR のレビューで、`@modelcontextprotocol/server` を直接使う案との�
 | `@mastra/core` 読み込み済みの後に `@mastra/mcp` | 7〜12 MB | 11 MB |
 
 - リクエストを処理した後も RSS が増える。毎秒 20 件を 1,800 件送ると、119 MB から 183 MB になった。
-- 使用中のヒープは増えない。増えるのは V8 が確保したままの領域で、45 秒待っても戻らなかった。
+- 使用中のヒープは増えない。増えた RSS は、45 秒待っても戻らなかった（GROWI の中での計測では、増えるのは V8 のヒープの外だった。「本番ビルドでの確認」を参照）。
 - SDK を直接使っても同じ値で、Mastra が原因ではない。
 - 3 万件送っても、使用中のヒープは横ばいで、漏れは無い。
 - GROWI の中では、もとのヒープが大きいので、同じ量が上乗せされるとは限らない。
@@ -678,6 +678,99 @@ PR のレビューで、`@modelcontextprotocol/server` を直接使う案との�
 - 管理者の検索の結果に、他の利用者の「自分のみ」のページ（`u2-own`）は出なかった。画面の検索も同じである。
 - 開発コンテナには Playwright の Chromium が入っていなかったので、`playwright install chromium-headless-shell` と `install-deps` で入れた。
 
+### 本番ビルドでの確認（2026-12-03、タスク 7.2）
+
+`turbo run build --filter @growi/app` で本番ビルドを 1 回行い、その出力をその場で使った（`assemble-prod.sh` や `pnpm deploy` は使っていない）。`@modelcontextprotocol/server` 2.4.0、`@modelcontextprotocol/core` 2.4.0、`@modelcontextprotocol/node` 2.1.2、`hono` 4.13.17、`@hono/node-server` 2.1.7、Node 24.22.0。検証用のスクリプトは scratchpad に置き、リポジトリには入れていない。
+
+**Verification Checkpoints 7（依存の分類）: `dependencies` のまま。package.json は変えていない**
+
+| 確かめたこと | 結果 |
+|---|---|
+| `.next/node_modules/` に現れるか | 現れない。135 件のうち、`@modelcontextprotocol/*`・`hono`・`@hono/node-server` は 1 つも無い |
+| `.next/server/` の中の文字列 | SSR のチャンク 1 つに `@modelcontextprotocol/node` と `@modelcontextprotocol/server` の文字列があるが、埋め込まれた `package.json` の依存の一覧であり、読み込みではない |
+| Express の側（`dist/`）の読み込み | `dist/features/mcp-server/server/routes/mcp/mcp-request-handler.js` が `@modelcontextprotocol/node` と `@modelcontextprotocol/server` を、`dist/features/mcp-server/server/services/mcp-server-factory.js` が `@modelcontextprotocol/server` を、ESM の `import` で読む。前者は遅延ローダーの動的 `import()` の先である |
+| 本番の依存の木（`pnpm --filter @growi/app list --prod` と `why --prod`） | 2 つの SDK は `dependencies` に入っている。`@modelcontextprotocol/core` は `server` の依存、`hono` と `@hono/node-server` は `node` の依存として、本番の木に入る |
+
+- `package-dependencies` のルールの判定（`.next/node_modules/` に現れるか）だけなら、`devDependencies` でもよいことになる。しかし、Express のサーバーは `dist/` から実行時に SDK を読む。`pnpm deploy --prod` は `devDependencies` を入れないので、`devDependencies` に置くと、本番では最初の MCP のリクエストで読み込みに失敗する。同じく Express の側だけで使う `@mastra/core` も、`.next/node_modules/` に現れず、`dependencies` にある。
+- `hono`・`@hono/node-server`・`@modelcontextprotocol/core` は、SDK の `dependencies` として入るので、`apps/app` の package.json には書かない。
+
+**Verification Checkpoints 6（メモリ）**
+
+起動の方法は、package.json の `server` のスクリプトと同じ（`NODE_ENV=production`、`node --import ./bin/runtime/env-preload.mjs dist/server/app.js`、その前に `pnpm run migrate`）に、`--expose-gc` と `--inspect=127.0.0.1:<port>` を足した。DB と Elasticsearch のインデックスは使い捨てにし、AI は無効、サイト URL は管理 API で設定した。インストーラーで管理者を作り、MCP 連携を有効にし、アクセストークン（スコープ `read:features:page`）を発行した。
+
+各時点の値は、インスペクターから `Runtime.evaluate` で `gc()` を 2 回、3 秒待って `gc()` を 2 回、0.5 秒待って `process.memoryUsage()` を読んだ。これを 1 秒おきに 5 回繰り返した。各時点の前に 10 秒置いた。`--inspect` は全時点で有効にしてあり、各時点の計測のたびにインスペクターに接続した。
+
+手順:
+
+1. 準備運動として、`GET /Sandbox`（SSR のページ）、`GET /_api/v3/healthcheck`、`GET /_api/v3/page?path=/Sandbox`、トークン無しの `POST /_api/v3/mcp`（401）を、20 回ずつ 2 巡送った。ここで時点 1 を測った。
+2. 認証済みの 2025-11-25 の `tools/list` を 1 回送った（重い層が読み込まれる）。ここで時点 2 を測った。
+3. 200 件を 550 ms おきに送った（利用者単位の上限 毎分 120 回を超えない間隔。117 秒）。2025-11-25 と 2026-07-28 の `tools/list`、`search_pages`（`query: "Sandbox"`）、`get_page_content`（`pagePath: "/Sandbox"`）の 6 種類を順に繰り返した。すべて 200 で、ツールの結果は `ok` だった。ここで時点 3 を測った。
+4. `PUT /_api/v3/mcp-settings {"mcpEnabled":false}`（200）の後、`/_api/v3/mcp` に 1 回送った（404 の HTML）。ここで時点 4 を測った。
+
+| 時点 | RSS（中央値、範囲） | 使用中のヒープ（中央値、範囲） | ヒープの確保量（中央値） |
+|---|---|---|---|
+| 1. 有効、MCP のリクエスト前（未読み込み） | 372.5 MB（372.4〜372.5） | 137.2 MB（137.2〜137.3） | 147.6 MB |
+| 2. 最初の MCP のリクエストの後 | 379.7 MB（373.9〜379.7） | 143.2 MB（143.2〜143.2） | 152.9 MB |
+| 3. 200 件の処理の後 | 445.0 MB（445.0〜445.3） | 138.6 MB（138.6〜138.6） | 154.3 MB |
+| 4. 無効に戻し、`release()` の後 | 441.3 MB（441.3〜441.3） | 138.7 MB（138.7〜138.7） | 154.3 MB |
+
+| 区間 | RSS | 使用中のヒープ | ヒープの確保量 |
+|---|---|---|---|
+| 1 → 2（読み込み） | +7.2 MB | +6.0 MB | +5.3 MB |
+| 2 → 3（200 件） | +65.3 MB | −4.6 MB | +1.4 MB |
+| 3 → 4（解放） | −3.7 MB | +0.1 MB | 0 MB |
+| 1 → 4 | +68.8 MB | +1.5 MB | +6.7 MB |
+
+比べるために、MCP 連携を無効のまま起動した別のプロセスで、同じ準備運動の後に、MCP 以外のリクエスト 200 件（`GET /_api/search?q=Sandbox` と `GET /_api/v3/page?path=/Sandbox` を交互に、550 ms おき）を送って、同じ方法で測った。
+
+| 時点（無効のプロセス） | RSS（中央値、範囲） | 使用中のヒープ（中央値、範囲） | ヒープの確保量（中央値） |
+|---|---|---|---|
+| 準備運動の後 | 376.0 MB（369.4〜382.6） | 138.4 MB（138.4〜138.5） | 145.1 MB |
+| MCP 以外の 200 件の後 | 403.1 MB（403.1〜403.1） | 134.1 MB（134.1〜134.2） | 146.5 MB |
+
+- 読み込みで増えるのは、RSS が約 7 MB、使用中のヒープが約 6 MB である。単独のプロセスでの値（RSS 36〜45 MB、ヒープ 10 MB）より小さい。読み込まれたのは、`@modelcontextprotocol/server`・`core`・`node` の 12 ファイルと、`@hono/node-server`・`hono` の 3 ファイルで、`zod` は GROWI がすでに読み込んでいる。
+- 200 件の処理の後、RSS は 65 MB 増えた。使用中のヒープは増えず（−4.6 MB）、ヒープの確保量もほぼ変わらない（+1.4 MB）。増えた RSS は、V8 のヒープの外にある。MCP 以外の 200 件でも、RSS は 27 MB 増え、使用中のヒープは 4.3 MB 減った。使用中のヒープが減るのは、MCP の有無によらない。
+- 無効に戻しても、使用中のヒープは戻らない（+0.1 MB）。RSS は 3.7 MB 減っただけである。
+- `release()` が参照を手放したことは、ヒープのスナップショットで確かめた（`HeapProfiler.takeHeapSnapshot`、名前が一致するオブジェクトを数えた）。時点 4 の後に有効に戻して 1 回送ると、SDK のハンドラが持つ `InMemoryServerEventBus` が 1 個になり、`PUT … {"mcpEnabled":false}` の後は 0 個になった。リクエストごとの `McpServer` は、有効のあいだも 0 個（リクエストの後に残らない）。SDK のモジュールが作る `Ajv` 3 個と `Protocol` 1 個は、無効に戻した後も残った。無効で起動したプロセスでは、どちらも 0 個だった。
+- 手放せるのは、ハンドラの実体だけで、その大きさは使用中のヒープの差に現れないほど小さい。読み込んだモジュールと、それが作ったオブジェクト、リクエストの処理で増えた RSS は、再起動まで戻らない。
+
+**リクエストを続けたときの RSS**
+
+1 つのプロセス（有効）に、同じ内訳の MCP のリクエスト 200 件を、続けて 5 回送った。同時に、無効で起動した別のプロセスに、MCP 以外のリクエスト 200 件を 5 回送った。各回の後に GC を行い、3 回測った中央値（MB）を示す。1,000 件の MCP のリクエストは、すべて 200 で成功した。
+
+| MCP のプロセス | 読み込み前 | 読み込み後 | 1 回目 | 2 回目 | 3 回目 | 4 回目 | 5 回目 |
+|---|---|---|---|---|---|---|---|
+| RSS | 367.0 | 378.9 | 439.7 | 443.0 | 446.0 | 446.3 | 443.1 |
+| 使用中のヒープ | 133.4 | 139.3 | 138.9 | 138.8 | 139.0 | 139.2 | 139.2 |
+| ヒープの確保量 | 143.3 | 148.3 | 150.8 | 151.5 | 151.8 | 152.5 | 152.0 |
+
+| 対照（無効、MCP 以外） | 送る前 | 1 回目 | 2 回目 | 3 回目 | 4 回目 | 5 回目 |
+|---|---|---|---|---|---|---|
+| RSS | 369.0 | 393.1 | 404.9 | 407.2 | 404.7 | 405.0 |
+| 使用中のヒープ | 138.4 | 134.3 | 130.2 | 130.2 | 130.3 | 130.5 |
+
+- RSS は最初の 200 件で約 61 MB 増え、その後の 800 件では −3〜+3 MB で横ばいだった。使用中のヒープ・確保量・`external`（39.6〜39.7）・`arrayBuffers`（35.5〜35.6）も横ばいだった。
+- 1,000 件の後のヒープのスナップショットでは、リクエストごとに作る `McpServer` とトランスポートは 0 個だった。
+- MCP 以外のリクエストでも、RSS は約 36 MB 増えて横ばいになる。
+- リクエストごとの漏れではない。処理の量に応じて、V8 のヒープの外のメモリの確保が一度増える動きと見られる（何が確保しているかは、特定していない）。
+
+**動かない状態で起動したプロセスは、MCP の部品を読み込まない（要件 8.3）: 成り立つ**
+
+読み込まれたかどうかは、インスペクターの `Debugger.enable` が送る `Debugger.scriptParsed`（そのプロセスでコンパイルされたスクリプトの URL）で判定した。
+
+| プロセスの状態 | `@modelcontextprotocol/*` | `hono`・`@hono/node-server` | `mcp-request-handler.js` | `mcp-server-factory.js` | `lazy-mcp-request-handler.js`（ルーター、静的） |
+|---|---|---|---|---|---|
+| 無効で起動。準備運動、`/_api/v3/mcp` への 50 件（トークン無し 40 件、トークンつき 10 件。すべて 404）、MCP 以外の 200 件の後 | 0 | 0 | 0 | 0 | 1 |
+| 同じプロセスで、管理 API で有効にし、認証済みの `tools/list` を 1 回送った後 | 12 | 3 | 1 | 1 | 1 |
+| 時点 1〜4 を測ったプロセス（時点 4 の後） | 12 | 3 | 1 | 1 | 1 |
+
+- 無効のプロセスでも、静的に読み込まれるルーターのファイルは見えるので、この判定は `dist/` のファイルを拾えている。同じ判定が、有効にして 1 回送った後には陽性になる。
+- 無効のプロセスのヒープのスナップショットにも、`InMemoryServerEventBus`・`McpServer`・`Ajv`・`Protocol` は 1 個も無かった。
+
+**後片付け**
+
+サーバーを止め、ポートが空いたことを確かめた。使い捨ての DB 2 つと Elasticsearch のインデックス 2 つ（と別名）を消し、残っていないことを確かめた。ビルドの出力（`.next`、`dist`）は残した。
+
 ### Risks & Mitigations
 
 - claude.ai が送るプロトコルの版・`Origin`・バッチの有無が未確認 — 実装の最初と、実機での確認で確かめる（design.md の Verification Checkpoints 8）。
@@ -686,4 +779,4 @@ PR のレビューで、`@modelcontextprotocol/server` を直接使う案との�
 - 2026-07-28 版の `subscriptions/listen` の扱いが、SDK の実装に依る（`listChanged` を広告しなければ、すぐに完了で閉じる）— SDK を上げるときは、`mcp-request-handler.integ.ts` が崩れを検出する。ツールの一覧を動的にするときは、design.md の Revalidation Triggers に従って、開いたままの接続の扱いを設計する（Decision「ツールの一覧の変更の通知（`listChanged`）を広告しない」）。
 
 ---
-_Updated: 2026-12-03. タスク 7.1 の通しの確認を記録した。Prior: 2026-12-03. タスク 6.4 で、ツールの一覧の変更の通知（`listChanged`）を広告しない Decision と、その形での確認を足し、6.2 の記録と Risks を決まった内容に直した。Prior: 2026-12-02. タスク 6.2 の確認（Verification Checkpoints 5、8 のうち手元のクライアントの部分、`subscriptions/listen` の扱い）を記録した。Prior: 2026-11-27. PR のレビューで確かめられた動作を記録した。Prior: 2026-11-27. 認証の成功の結果に `extra` を持たせる Decision を足した。Prior: 2026-11-27. 置き場所を `features/mcp-server` に改める Decision を足した。Prior: 2026-11-27. `@mastra/mcp` と SDK の比較の検証と、SDK を直接使う Decision を足した。Prior: 2026-11-27. マウントする位置の Decision（セッションより前）と検証の結果を足し、それで覆った記述（3.1、3.2、3.8、3.9）に結論を書いた。Prior: 2026-11-27. PR のレビューを受けて、動かない状態のメモリの扱いの Decision と、共有された計測値を足した。Prior: 2026-11-25. PR のレビューを受けて、後の決定で覆った記述（ギャップ分析の 2 と 3）を直し、Decision を 3 つ足した。Prior: 2026-11-25. 設計の調査と判断（Design Discovery）を足した。Prior: 2026-11-25. 置き場所を `features/mastra` にする決定を、設計への申し送りに足した。Prior: 2026-11-25. パスを `/_api/v3/mcp` にする決定を反映した（1.1 を解決済みにし、`CertifyOrigin` の制約を 3.9 に足した）。Prior: 2026-11-24. ギャップ分析を記録。_
+_Updated: 2026-12-03. タスク 7.2 の本番ビルドでの確認を記録した。Prior: 2026-12-03. タスク 7.1 の通しの確認を記録した。Prior: 2026-12-03. タスク 6.4 で、ツールの一覧の変更の通知（`listChanged`）を広告しない Decision と、その形での確認を足し、6.2 の記録と Risks を決まった内容に直した。Prior: 2026-12-02. タスク 6.2 の確認（Verification Checkpoints 5、8 のうち手元のクライアントの部分、`subscriptions/listen` の扱い）を記録した。Prior: 2026-11-27. PR のレビューで確かめられた動作を記録した。Prior: 2026-11-27. 認証の成功の結果に `extra` を持たせる Decision を足した。Prior: 2026-11-27. 置き場所を `features/mcp-server` に改める Decision を足した。Prior: 2026-11-27. `@mastra/mcp` と SDK の比較の検証と、SDK を直接使う Decision を足した。Prior: 2026-11-27. マウントする位置の Decision（セッションより前）と検証の結果を足し、それで覆った記述（3.1、3.2、3.8、3.9）に結論を書いた。Prior: 2026-11-27. PR のレビューを受けて、動かない状態のメモリの扱いの Decision と、共有された計測値を足した。Prior: 2026-11-25. PR のレビューを受けて、後の決定で覆った記述（ギャップ分析の 2 と 3）を直し、Decision を 3 つ足した。Prior: 2026-11-25. 設計の調査と判断（Design Discovery）を足した。Prior: 2026-11-25. 置き場所を `features/mastra` にする決定を、設計への申し送りに足した。Prior: 2026-11-25. パスを `/_api/v3/mcp` にする決定を反映した（1.1 を解決済みにし、`CertifyOrigin` の制約を 3.9 に足した）。Prior: 2026-11-24. ギャップ分析を記録。_
