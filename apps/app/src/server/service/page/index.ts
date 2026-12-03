@@ -1396,13 +1396,7 @@ class PageService implements IPageService {
       },
     });
 
-    try {
-      await pipeline(readStream, batchStream, writeStream);
-    } finally {
-      if (rename.scope === 'subtree') {
-        pageEvent.emit('renameDescendantsSettled', rename.operation);
-      }
-    }
+    await pipeline(readStream, batchStream, writeStream);
   }
 
   private async renameDescendantsWithStreamV4(
