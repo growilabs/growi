@@ -5,6 +5,7 @@ import { vi } from 'vitest';
 
 import { getInstance } from '^/test/setup/crowi';
 
+import { PageActionStage, PageActionType } from '~/interfaces/page-operation';
 import type Crowi from '~/server/crowi';
 import type { PageDocument, PageModel } from '~/server/models/page';
 import type { PageOperationModel } from '~/server/models/page-operation';
@@ -18,6 +19,10 @@ import {
   type VaultDispatcher,
 } from './vault-dispatcher';
 import { vaultNamespaceMapper } from './vault-namespace-mapper';
+import {
+  createVaultPageUpdateHandler,
+  readStoredGrantState,
+} from './vault-page-update-handler';
 import { subscribeToRenameFinished } from './vault-rename-finished-handler';
 
 const BASE = '/vault-rename-finished-handler';
@@ -232,5 +237,84 @@ describe('Vault writes of pages edited during a running rename', () => {
         'payload.newPrefix': to,
       }).lean(),
     ).toHaveLength(1);
+  });
+
+  it('holds a grant change made between the boot and the resume of a rename the restart stopped, and writes it at the new path once the resumed rename finishes', async () => {
+    const root = await Page.findOne({ path: '/' });
+    const from = `${BASE}/boot-from`;
+    const to = `${BASE}/boot-to`;
+    // The stopped run already moved the target and one child; the other
+    // child is left behind for the resume.
+    const target = await createPage(to, root?._id);
+    const alreadyMoved = await createPage(`${to}/moved`, target._id);
+    const notYetMoved = await createPage(`${from}/pending`, target._id);
+    await PageOperation.create({
+      actionType: PageActionType.Rename,
+      actionStage: PageActionStage.Sub,
+      fromPath: from,
+      toPath: to,
+      page: { ...target.toObject(), path: from },
+      user: { _id: user._id },
+      options: {},
+      // Expired longer ago than the grace, as after a long outage.
+      unprocessableExpiryDate: new Date(Date.now() - 60 * 60 * 1000),
+    });
+
+    await crowi.setupPageService();
+
+    await Page.updateOne(
+      { _id: alreadyMoved._id },
+      { grant: Page.GRANT_OWNER, grantedUsers: [user._id] },
+    );
+    const changed = await Page.findById(alreadyMoved._id);
+    assert(changed != null);
+    await createVaultPageUpdateHandler(
+      dispatcher,
+      vaultNamespaceMapper,
+      readStoredGrantState,
+    )(changed, {
+      previousGrant: Page.GRANT_PUBLIC,
+      previousGrantedGroups: [],
+      previousGrantedUsers: [],
+    });
+
+    expect(await upsertsOf(alreadyMoved._id)).toEqual([]);
+    const removes = await VaultInstruction.find({
+      op: 'remove',
+      'payload.pageId': String(alreadyMoved._id),
+    }).lean();
+    expect(
+      removes
+        .map(({ payload }) => [payload.namespace, payload.pagePath])
+        .sort(),
+    ).toEqual([
+      ['public', `${from}/moved`],
+      ['public', `${to}/moved`],
+    ]);
+    const record = await PageOperation.findOne({ fromPath: from });
+    assert(record != null);
+    expect((record.changedPageIds ?? []).map((id) => id.toString())).toEqual([
+      String(alreadyMoved._id),
+    ]);
+
+    await expect(
+      crowi.pageService.resumeRenameSubOperation(target, record),
+    ).resolves.toBeUndefined();
+
+    await vi.waitFor(
+      async () => {
+        expect(await PageOperation.exists({ fromPath: from })).toBeNull();
+        const upserts = await upsertsOf(alreadyMoved._id);
+        expect(upserts.map(({ payload }) => payload)).toEqual([
+          expect.objectContaining({
+            namespace: `user-${user._id}-only-me`,
+            pagePath: `${to}/moved`,
+            revisionId: String(alreadyMoved.revision),
+          }),
+        ]);
+      },
+      { timeout: 5000, interval: 100 },
+    );
+    expect((await Page.findById(notYetMoved._id))?.path).toBe(`${to}/pending`);
   });
 });
