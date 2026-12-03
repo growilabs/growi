@@ -1,3 +1,4 @@
+// PROVISIONAL(remote-mcp-server-oauth): delete this file together with ./auth-failure-response.ts.
 import express from 'express';
 import request from 'supertest';
 

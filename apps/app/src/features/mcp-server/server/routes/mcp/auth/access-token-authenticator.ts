@@ -1,3 +1,6 @@
+// PROVISIONAL(remote-mcp-server-oauth): delete this file, together with its
+// test, when the OAuth implementation of McpAuth replaces it. It must not ship
+// in a release.
 import type { IUserHasId } from '@growi/core';
 import { serializeUserSecurely } from '@growi/core/dist/models/serializers';
 
@@ -46,7 +49,7 @@ const findUsableOwner = async (token: string): Promise<IUserHasId | null> => {
   return user;
 };
 
-// Provisional McpAuthenticator, replaced by remote-mcp-server-oauth (see
+// Authenticates by a personal access token, for verification only (see
 // research.md Decision「認証は `accessTokenParser` を使わず、独立した関数にする」).
 export const authenticateByAccessToken: McpAuthenticator = async (req) => {
   const token = extractBearerToken(req.headers.authorization);

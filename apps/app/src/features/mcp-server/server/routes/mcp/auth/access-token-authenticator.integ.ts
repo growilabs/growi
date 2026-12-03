@@ -1,3 +1,4 @@
+// PROVISIONAL(remote-mcp-server-oauth): delete this file together with ./access-token-authenticator.ts.
 import { faker } from '@faker-js/faker';
 import type { IUserHasId } from '@growi/core';
 import { SCOPE } from '@growi/core/dist/interfaces';
