@@ -39,6 +39,7 @@
 - Mongoose の activity スキーマから、この索引の宣言を外すこと。
 - `recordFailsafeAttempt` が、どの重複エラーを「同じリクエストの記録がすでにある」とみなすかの判定。
 - 確定した記録を書けなかったときのエラーログ（`service/activity.ts` の `update` リスナー）に、どのリクエストの記録かを示す `activityId` を含めること。
+- `service/activity.ts` の `createActivity` が記録を書けなかったときのエラーログに、どの操作の記録かを示す `action`・`endpoint` と元の例外を含めること。
 
 ### Out of Boundary
 - 記録ゲート（`shouldPersist` の判断）、`addActivity` の置き場所の規約、settle の流れ（`settleActivityRecord` と `service/activity.ts` の呼び出し。失敗時のエラーログの中身だけは This Spec Owns）。
@@ -105,8 +106,8 @@ flowchart LR
 - `apps/app/src/server/service/activity/record-failsafe-attempt.ts` — 捨てる重複を、`meta.target` が主キー（`"_id_"`）のものに限る。それ以外は他のエラーと同じく logger.error に出す。
 - `apps/app/src/server/service/activity/record-failsafe-attempt.integ.ts` — 同じ操作者・同じ時刻の失敗 2 件が 2 行とも残るケース（作成済み）。主キーの重複は 1 行のまま（既存の req 4.2 のケース）。主キーの重複で Prisma が返す `meta.target` が `"_id_"` であることを確かめるケースを足す。
 - `apps/app/src/server/service/activity/record-failsafe-attempt.spec.ts` — 主キー以外の重複エラーが logger.error に出るケースを足す。
-- `apps/app/src/server/service/activity.ts` — `update` リスナーの「Settle activity failed」のエラーログに `activityId` を含める。
-- `apps/app/src/server/service/activity.spec.ts` — settle が失敗したときのエラーログに `activityId` が含まれるケースを足す。
+- `apps/app/src/server/service/activity.ts` — `update` リスナーの「Settle activity failed」のエラーログに `activityId` を含める。`createActivity` の「Create activity failed」のエラーログに `action`・`endpoint` と元の例外を含める。
+- `apps/app/src/server/service/activity.spec.ts` — settle が失敗したときのエラーログに `activityId` が含まれるケースと、`createActivity` が失敗したときのエラーログに `action`・`endpoint`・元の例外が含まれるケースを足す。
 
 ## System Flows
 
@@ -126,7 +127,7 @@ flowchart TD
 |-------------|---------|------------|------------|-------|
 | 1.1 | 時刻が重なった別々の失敗リクエストの試行記録を 1 件ずつ残す | ActivityIndexMigration, ActivityMongooseSchema, PrismaSchema | `up(db)` | System Flows「成功」 |
 | 1.2 | 時刻が重なった別々の確定した記録を 1 件ずつ残す | ActivityIndexMigration, ActivityMongooseSchema, PrismaSchema | `up(db)` | — |
-| 1.3 | 書き込めなかった記録を黙って捨てずログに出す | RecordFailsafeAttempt, ActivityServiceUpdateListener | `recordFailsafeAttempt`, `update` リスナー | System Flows「logger.error」 |
+| 1.3 | 書き込めなかった記録を黙って捨てずログに出す | RecordFailsafeAttempt, ActivityServiceUpdateListener, ActivityServiceCreateActivity | `recordFailsafeAttempt`, `update` リスナー, `createActivity` | System Flows「logger.error」 |
 | 2.1 | 確定した記録と試行記録がぶつかったら確定した記録 1 件だけ | RecordFailsafeAttempt | `recordFailsafeAttempt` | System Flows「何もしない」 |
 | 2.2 | 1 リクエストの記録を 2 件以上作らない | 主キー（既存）, RecordFailsafeAttempt | — | — |
 | 3.1 | 更新前の記録を変えず消さない | ActivityIndexMigration | `up(db)` | Migration Strategy |
@@ -142,6 +143,7 @@ flowchart TD
 | PrismaSchema | prisma | 索引の宣言を実態に合わせる | 1.1, 1.2 | Prisma (P1) | State |
 | RecordFailsafeAttempt | server/service/activity | 捨てる重複を主キーの重複に限る | 1.3, 2.1, 2.2 | Prisma error (P0) | Service |
 | ActivityServiceUpdateListener | server/service | settle 失敗時のログに、どのリクエストの記録かを含める | 1.3 | logger (P1) | Service |
+| ActivityServiceCreateActivity | server/service | `createActivity` 失敗時のログに、どの操作の記録かと元の例外を含める | 1.3 | logger (P1) | Service |
 
 ### migrations
 
@@ -259,6 +261,22 @@ export async function recordFailsafeAttempt(
 
 **Contracts**: Service [x]
 
+#### ActivityServiceCreateActivity
+
+| Field | Detail |
+|-------|--------|
+| Intent | GET 経路などで確定した記録を直接作る `createActivity` が書き込めなかったとき、どの操作の記録が失われたかと元の例外をログで分かるようにする |
+| Requirements | 1.3 |
+
+**Responsibilities & Constraints**
+- `service/activity.ts` の `createActivity` で、`createByParameters` の例外を受けて出す「Create activity failed」のエラーログに、操作（`action`）とエンドポイント（`endpoint`）と元の例外を含める。この経路の記録は事前に id を採番しないので、`activityId` の代わりにこの 2 つで特定する。
+- 例外を受けたあとの流れ（`null` を返す）と、記録ゲートの判定は変えない。
+
+**Contracts**: Service [x]
+
+### ログの書き方
+- `~/utils/logger`（`@growi/logger`、pino）は、`logger.error('メッセージ', err)` のようにメッセージを先に渡すと、後ろの `err` をログに出さない（pino 9.14.0 で実測。`@growi/logger` に引数を並べ替える仕掛けは無い）。この spec で変えるログはすべて `logger.error({ 識別子, err }, 'メッセージ')` の形にする。
+
 ## Data Models
 
 ### Physical Data Model
@@ -279,7 +297,7 @@ activities コレクションの索引だけが変わる。ドキュメントの
 
 ### Monitoring
 - 主キー以外の重複で試行記録を書けなかった場合、logger.error に `activityId`・`endpoint` と元の例外が出る。索引を直した後は、この経路に入るのは想定外の一意索引が足されたときだけになる。
-- 確定した記録を書けなかった場合、「Settle activity failed」の logger.error に `activityId` と元の例外が出る。
+- 確定した記録を書けなかった場合、「Settle activity failed」の logger.error に `activityId` と元の例外が出る。`createActivity` の経路では、「Create activity failed」の logger.error に `action`・`endpoint` と元の例外が出る。
 
 ## Testing Strategy
 
@@ -306,6 +324,7 @@ activities コレクションの索引だけが変わる。ドキュメントの
 
 ### 単体テスト（`activity.spec.ts`）
 1. `update` リスナーで `settleActivityRecord` が例外を投げると、logger.error が呼ばれ、ログに `activityId` が含まれる（1.3）。
+2. `createActivity` で `createByParameters` が例外を投げると、`null` が返り、logger.error が 1 回呼ばれ、ログに `action`・`endpoint` と元の例外が含まれる（1.3）。
 
 ### 修正の確認（コードは変えない）
 - change-proposal の `write-routes.integ.ts`「identical 404」を 40 回繰り返して、時間切れが出ないことを確かめる（修正前は手元で 31 回中 3 回失敗）。
@@ -315,6 +334,7 @@ activities コレクションの索引だけが変わる。ドキュメントの
 - migration テスト 3 は、`up` の中身を一時的に空にすると失敗することを確かめてから戻す。
 - 単体テスト（`record-failsafe-attempt.spec.ts`）1 は、判定を「すべての P2002 を捨てる」に一時的に戻すと失敗することを確かめてから戻す。
 - 単体テスト（`activity.spec.ts`）1 は、ログから `activityId` を一時的に外すと失敗することを確かめてから戻す。
+- 単体テスト（`activity.spec.ts`）2 は、今の `logger.error('Create activity failed', err)` のままで失敗することを確かめてから直す。
 
 ## Migration Strategy
 
