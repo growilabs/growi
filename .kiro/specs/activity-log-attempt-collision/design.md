@@ -26,6 +26,11 @@
   - requirements.md は変えない。この spec の Requirement 1〜3 は、書き戻すときに `activity-log` の Requirement 4 の末尾へ番号を足して追加する（既存の番号は振り直さない）。
 - **Revalidation Triggers への影響**: `activity-log` の Revalidation Triggers の既存項目（`ACTION_UNSETTLED` の意味、事前作成の廃止、生成タイミング、新しい記録経路の規約）は変わらない。書き戻すときに「activities の複合索引は一意でない」という項目を足す。
 
+- **spec**: `activity-log-snapshot`
+- **変わる契約**:
+  - design.md の「unique index 衝突の回避」と、それに続く「E11000 が発生しない」「unique index 衝突なし」「DOWNLOAD の unique index 衝突」などの記述（70・221・382・403・443・468・712・757 行目付近）。索引が一意でなくなるので、衝突を前提にしない説明に改める。添付ごとの記録の `target` を添付の `_id` にする設計は変えない（監査ログで添付を特定するための設計として残る）。
+  - requirements.md は変えない。
+
 ## Boundary Commitments
 
 ### This Spec Owns
