@@ -73,8 +73,9 @@
   - `syncDescendantsDelete` cannot tell soft from complete delete from its payload. This drove
     the **reconcile-by-current-DB-state** decision below.
   - Inbound links need no write on rename (see redirect decision). The renamed pages' own
-    relative links do: they resolve against the page's path, so a recursive rename re-extracts the
-    subtree through `syncDescendantsUpdate` (see the subtree-events decision).
+    relative links do: they resolve against the page's path, so a rename re-extracts the renamed
+    page and its subtree through `syncDescendantsUpdate` (every v5 rename; on v4, only a recursive
+    one — see the subtree-events decision).
 
 ### Permission filtering — reuse the canonical grant condition
 
@@ -235,10 +236,12 @@
 
 - **Context**: A recursive duplicate copies its descendants with one `insertMany` per batch and
   fires no per-page event, so the copies get no outbound rows and existing links to their paths
-  stay broken. A recursive rename moves its descendants the same way, and their relative links
-  resolve against the page's own path, so their stored `toPath`s keep the old location. Both fire
+  stay broken. A rename moves pages without a `create`/`update` either, and relative links resolve
+  against the page's own path, so a moved page's stored `toPath`s keep the old location. Both fire
   `syncDescendantsUpdate` once the descendants are written, with the subtree's top page at its new
-  path (the v4 duplicate sends only `{ path }`). Search already re-indexes the subtree from it.
+  path (the v4 duplicate sends only `{ path }`): the v5 duplicate since `7f1872510e`, the v4 one
+  since `d091f9439a`. Every v5 rename emits it, even of a page with no children; a v4 rename only
+  when recursive. Search already re-indexes the subtree from it.
 - **Alternatives**:
   1. Subscribe to `syncDescendantsUpdate` and queue every page in the subtree (**chosen**).
   2. Accept the gap. Rejected: the backfill cannot repair it. Copies get `updatedAt = now`, and a
@@ -251,8 +254,10 @@
   descendants condition leaves unfiltered.
 - **Cost by emitter** (the payload does not say which operation sent it):
   - duplicate: the work the fix exists for.
-  - rename: re-extracts the subtree, which also fixes the relative links — not wasted.
-  - delete: the payload is under `/trash`, so nothing non-deleted is found and nothing is queued.
+  - rename: re-extracts the renamed page and its subtree, which fixes their relative links — not
+    wasted.
+  - delete: the subtree has already moved to `/trash`, so nothing non-deleted is found and
+    nothing is queued.
   - revert: re-extracts the restored subtree; mostly redundant, as the rows survived the trash.
   - "overwrite scopes of all descendants" (`applyScopesToDescendantsWithStream`, on create or
     update): wasted, since a grant change needs no index write (2.4). Accepted as a rare, explicit
@@ -266,6 +271,8 @@
   pacing allows, and saves of other pages wait behind it in the same queue. Neither drain time nor
   commands per page has been measured for the live path (the B3.4 harness measures the backfill).
   The queue is in memory, so a restart mid-drain loses the remaining ids, as for any live event.
+  A non-recursive v4 rename emits nothing, so that page's relative links stay stale until it is
+  edited; accepted, since v4 is the legacy, pre-migration path.
 
 ### Decision: requirement 6.4 implies a **forward-link health** read over the same index
 

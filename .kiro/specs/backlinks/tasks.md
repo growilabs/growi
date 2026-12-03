@@ -604,6 +604,9 @@ Independent of B4/B5.
     whose `toPath` names a copy's path keep `toPage: null` (broken). The duplicated **root** is
     already covered: a root with a body goes through `PageService.create`, which emits `create` (an
     empty root is made by `createEmptyPage`, which emits nothing, but has no body to extract).
+  - A rename has a related gap. Relative links resolve against the page's own path, so after a
+    rename a moved page's stored `toPath`s still name the targets of its old location, and nothing
+    re-extracts it: renames emit no `create`/`update`.
   - Hook: once the copies are inserted, both flows emit `syncDescendantsUpdate` — the v5
     sub-operation with the copied root document (`duplicate/run-duplicate-sub-operation.ts`), the v4
     flow with a bare `{ path }` (`duplicate/run-descendant-duplication-v4.ts`). Search subscribes to
@@ -622,12 +625,16 @@ Independent of B4/B5.
     `/`
   - No body-size cap: every page is extracted, as on a normal save (design.md, research.md
     § subtree events)
-  - The event has other emitters too, and the subscription takes them all — the payload does not
-    say which operation sent it:
-    - recursive rename (v5 and v4 descendant streams, payload at the new path): re-extracts the
-      subtree, which also refreshes the renamed pages' relative links
-    - recursive delete (payload under `/trash`): every page there is deleted, so the listing
-      finds nothing and nothing is queued
+  - The subscription takes every emitter of the event — the payload does not say which operation
+    sent it:
+    - rename (payload: the renamed page at its new path): re-extracts the renamed page and its
+      subtree, which fixes the rename gap above. On v5 every rename emits, even of a page with no
+      children: `renameSubOperation` always runs `renameDescendantsWithStream`, whose `final`
+      emits. On v4 only a recursive rename emits (`renamePageV4`), so **a non-recursive v4 rename
+      stays stale** until the page is edited — an accepted limitation
+    - recursive delete: the subtree has already moved to `/trash` (the payload is the trashed page,
+      or the original path when the deleted page was empty), so the listing finds no non-deleted
+      page and nothing is queued
     - recursive revert (payload at the restored path): re-extracts the subtree; mostly redundant,
       since the rows were kept through the trash
     - "overwrite scopes of all descendants" on a create or update
@@ -644,7 +651,7 @@ Independent of B4/B5.
     once coverage is `all`), so the copies would stay out of backlinks until each was edited
   - Done when integration tests driving the real `PageService` calls show that a recursive
     duplicate's copied descendants appear as backlink sources, that an existing link to a copied
-    path resolves, and that a recursive rename re-resolves a descendant's relative link against
+    path resolves, and that a (v5) rename re-resolves a moved page's relative link against
     its new location
   - _Requirements: 3.1, 3.2_
   - _Boundary: PageLinkService_

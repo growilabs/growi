@@ -354,7 +354,7 @@ graph TB
 
 Key decisions: inbound links need no write on rename/move — `_id`-stable `toPage` plus
 redirect-following resolution keep them valid (requirement 5). The moved pages' own relative links
-do need one, and a recursive rename gets it through `syncDescendantsUpdate` (see § PageLinkService,
+do need one, and a rename gets it through `syncDescendantsUpdate` (see § PageLinkService,
 Event Contract); permalink links
 (`toPath = /{id}`) are immune by construction and need no redirect-following at all (5.4). Restore
 needs no write for the *derived target state* — it reads the restored page's status. The restored
@@ -688,9 +688,10 @@ function resolveToPageIds(paths: string[]): Promise<Map<string, ObjectId>>;
     the same upsert path page by page. Keyed on `path` because the v4 duplicate sends no `_id`. The
     top page (`/`) is skipped and logged: the descendants condition adds no filter for it. No
     body-size cap, unlike the backfill: the drain's per-page rest keeps the worst stall at one
-    page's extraction, as for a normal save. Emitted after a recursive duplicate (the case that
-    needs it), rename, delete (finds nothing: the subtree is trashed), revert, and "overwrite scopes
-    of all descendants" (wasted work: a grant change needs no index write). Rationale and costs:
+    page's extraction, as for a normal save. Emitted after a recursive duplicate and a rename (the
+    cases that need it: every v5 rename, a v4 rename only when recursive), a recursive delete
+    (finds nothing: the subtree is trashed), a recursive revert, and "overwrite scopes of all
+    descendants" (wasted work: a grant change needs no index write). Rationale and costs:
     research.md, subtree-events decision.
   - Note: handlers call the `syncOutboundLinks` / `reResolveByToPath` **services** (which drop
     self-links and resolve the target, then persist), never the raw
