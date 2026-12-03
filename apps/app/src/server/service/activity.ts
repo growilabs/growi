@@ -152,7 +152,7 @@ class ActivityService {
             activityParameters,
           });
         } catch (err) {
-          logger.error('Settle activity failed', err);
+          logger.error({ activityId, err }, 'Settle activity failed');
           return;
         }
 
