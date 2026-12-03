@@ -127,7 +127,7 @@ apps/app/src/features/growi-vault/server/services/
 ## System Flows
 
 - **通常の改名**: 上の図のとおり。保留されたページは、改名の終了の知らせを受けて書かれる。
-- **再起動を挟む改名**: `init()` が、利用者の要求を受け付ける前に、Sub 段の rename の記録の期限を「今」に揃える。これで、その記録は猶予のあいだ「走っている」とみなされ（要件 1.5）、同時に `isProcessable()` は真なので `afterExpressServerReady()` の再開は拒否されない。再開が始まれば期限はまた延長され続ける。記録には再起動の前に追記された pageId も残っており、再開が終わったときにまとめて書かれる（要件 2.5）。
+- **再起動を挟む改名**: `init()` が、利用者の要求を受け付ける前に、期限が過ぎた Sub 段の rename の記録の期限を「今」に揃える。これで、その記録は猶予のあいだ「走っている」とみなされ（要件 1.5）、同時に `isProcessable()` は真なので `afterExpressServerReady()` の再開は拒否されない。再開が始まれば期限はまた延長され続ける。記録には再起動の前に追記された pageId も残っており、再開が終わったときにまとめて書かれる（要件 2.5）。
 - **止まった改名**: 期限が猶予（`RENAME_STUCK_GRACE_MS`）を超えて過ぎた記録は「止まった」とみなし、範囲内のページはふつうに書く（要件 1.4）。ずれ検出は各回の最初に、止まった記録の `changedPageIds` を取り出して（記録からは消して）、RenameGate を通して書く（要件 2.6）。止まった記録が後で再開されて終わっても、取り出し済みのページは記録に無いので二度は書かない。
 
 ## Requirements Traceability
@@ -205,8 +205,14 @@ type Admission =
 interface RenameGate {
   /** Reads the page's current path and either admits it or holds it. */
   admit(pageId: string): Promise<Admission>;
-  /** Removes and returns the held page ids of the renames that stopped. */
+  /** Admits pages read from the DB in one batch (drift sweep, reconcile). */
+  admitMany(
+    pages: ReadonlyArray<{ readonly id: string; readonly path: string }>,
+  ): Promise<ReadonlyMap<string, Admission>>;
+  /** Returns the held page ids of the renames that stopped. */
   takeOverStuckChanges(): Promise<string[]>;
+  /** Removes the given ids from the stopped renames once they were written. */
+  releaseTakenOver(pageIds: ReadonlyArray<string>): Promise<void>;
 }
 
 /** Ancestors of the path, nearest last: '/a/b/c' -> ['/a', '/a/b']. */
@@ -222,7 +228,8 @@ declare function pathsAcrossRenames(
 ): string[];
 ```
 - `admit` はページの `path` を DB から読み、範囲内の走っている改名を探して、その `_id` と走っている条件で `$addToSet: { changedPageIds }` を行う。追記できた記録があれば `held`、無ければ `write`。読んでから追記するまでのあいだに改名が終わっていれば 0 件になり、`write` になる。このとき読んだパスは、改名が終わった後なので新しいパスである（改名の記録はすべての配下を DB で移し終えてから消える）
-- `takeOverStuckChanges` は止まった記録の `changedPageIds` を読み、読んだ値を `$pullAll` で記録から外して返す
+- `takeOverStuckChanges` は止まった記録の `changedPageIds` を読んで返す。記録から外すのは、書き手が書き終えた後に `releaseTakenOver(ids)` で、書けた ID だけを `$pullAll` する。先に外すと、書き込みに失敗したときに保留が失われる（権限だけの変更は更新日時を変えないので、ずれ検出の watermark からも見つからない）。同じページを二度書いても結果は同じなので、重なっても害はない
+- `admitMany(pages)` はバッチ用の入口である。走っている改名の一覧を 1 回だけ読み、範囲の判定はメモリ上で行い、追記は改名ごとに `$addToSet: { $each }` を 1 回にまとめる。ページのパスは呼び出し側が DB から読んだ値（cursor の値）を使い、そのあとで改名の一覧を読む。ずれ検出と手動の再同期はこちらを使う
 
 #### VaultDispatcher（変更）
 
@@ -263,17 +270,18 @@ interface PageRenameFinishedEvent {
 - `PageOperation.changedPageIds: ObjectId[]`。改名以外の操作では使わない。無い文書は空として扱う
 
 #### PageOperationService.init（変更）
-- Main 段の記録を消した後、Sub 段の rename の記録の `unprocessableExpiryDate` を「今」にする。未来にはしない（未来にすると `resumeRenameSubOperation` の `isProcessable()` が偽になり、再開が拒否される）
+- Main 段の記録を消した後、Sub 段の rename の記録のうち、期限がすでに過ぎているもの（`unprocessableExpiryDate < now`）だけの期限を「今」にする。未来にはしない（未来にすると `resumeRenameSubOperation` の `isProcessable()` が偽になり、再開が拒否される）
+- 期限が未来にある記録は触らない。期限は「同じ改名を 2 か所で同時に処理しない」ための鍵でもあり、ローリング更新などで別のプロセスがまだ処理している改名の期限を戻すと、新しいプロセスがそれを再開して二重に処理しうる。期限が過ぎた記録は誰も処理していないので、「今」にしても鍵の意味は変わらない
 
 ### Vault / resilience, reconcile
 
 #### DriftDetector（変更）
-- 各回の最初に `takeOverStuckChanges()` を呼び、返ったページを補修の対象に加える
-- 補修で書く各ページを `admit` に通し、`held` / `gone` なら書かない。`write` なら返ったパスで書く
+- 各回の最初に `takeOverStuckChanges()` を呼び、返ったページを補修の対象に加える。書き終えたら、書けたページの ID を `releaseTakenOver()` に渡す
+- 補修で書くページを `admitMany` に通し、`held` / `gone` なら書かない。`write` なら返ったパスで書く
 - watermark の扱いは変えない（保留したページは改名の記録に残り、改名の終了時か、止まった後のずれ検出で書かれるので、ずれ検出が後で拾い直す必要は無い）
 
 #### ReconcileOrchestrator（変更）
-- 書く各ページを `admit` に通し、`held` / `gone` なら書かない（保留したページは改名の記録に残り、改名の終了時に書かれる）。処理件数には数える
+- cursor で読んだページを、まとめて書く単位ごとに `admitMany` に通し、`held` / `gone` なら書かない（保留したページは改名の記録に残り、改名の終了時に書かれる）。処理件数には数える
 
 ## Data Models
 

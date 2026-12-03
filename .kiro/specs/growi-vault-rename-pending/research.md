@@ -91,6 +91,7 @@
 
 ## Design Review Log
 
+- 2026-12-03 `/kiro-validate-design` 再検証: 条件付き GO。起動時の期限のリセットを期限切れの記録に限ること、止まった改名の保留は書いた後に記録から外すこと、バッチ用の入口（`admitMany`）を足すことを反映した。
 - 2026-12-03 `/kiro-validate-design`（Opus のサブエージェント）: NO-GO。指摘 3 件（再起動直後の隙間、イベントの古いパス、権限だけの変更が止まった改名で書かれない）と補足（Amend target の節、「メタデータを保持」の改名、終了時の書き込みの順序の確認）を上の Decision と design.md に反映した。
 
 ## Risks & Mitigations
@@ -98,6 +99,9 @@
 - 入口の問い合わせに失敗する（DB の一時的な失敗） — dispatcher は WARN を残し、イベントのパスで今までどおり書く。
 - 保存のイベントは要求の最初に読んだパスを持つ — 入口が DB のパスを読み直す。
 - 共同編集（Yjs）の保存はページのイベントを出さない — 既存の制約。ずれ検出で拾う。
+
+- 別のサーバーで 1 秒まとめている upsert — 同じプロセスの upsert は、`rename-prefix` を出すときに既存の `retargetPendingUpserts` が新パスへ付け替えるが、別のプロセスで改名が始まった場合は付け替わらない。Vault は単一レプリカを前提にしている（growi-vault-ha の範囲）ので、既知の制約として残す。
+- 起動が猶予（10 分）より長い — 記録が止まったとみなされ、まだ移っていないページは旧パスに書かれうるが、再開時の 1 件ずつの移動（旧パスの `remove`）で回収される。結合テストで確かめる。
 
 ## References
 - `.kiro/specs/growi-vault-gateway/research.md` Decision 9（配下の改名を `rename-prefix` で伝える）
