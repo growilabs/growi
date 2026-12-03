@@ -81,6 +81,10 @@ export interface RenameGate {
   admitMany(
     pages: ReadonlyArray<AdmissionCandidate>,
   ): Promise<ReadonlyMap<string, Admission>>;
+  /** Returns the held page ids of the renames that stopped, leaving them recorded. */
+  takeOverStuckChanges(): Promise<string[]>;
+  /** Removes the given ids from the stopped renames once they were written. */
+  releaseTakenOver(pageIds: ReadonlyArray<string>): Promise<void>;
 }
 
 const OBJECT_ID_PATTERN = /^[0-9a-f]{24}$/i;
@@ -97,12 +101,18 @@ const readPagePath = async (pageId: string): Promise<string | null> => {
   return page?.path ?? null;
 };
 
+const stuckThreshold = (): Date => new Date(Date.now() - RENAME_STUCK_GRACE_MS);
+
 const runningRenameFilter = (): FilterQuery<PageOperationDocument> => ({
   actionType: PageActionType.Rename,
   actionStage: PageActionStage.Sub,
-  unprocessableExpiryDate: {
-    $gt: new Date(Date.now() - RENAME_STUCK_GRACE_MS),
-  },
+  unprocessableExpiryDate: { $gt: stuckThreshold() },
+});
+
+const stoppedRenameFilter = (): FilterQuery<PageOperationDocument> => ({
+  actionType: PageActionType.Rename,
+  actionStage: PageActionStage.Sub,
+  unprocessableExpiryDate: { $lte: stuckThreshold() },
 });
 
 /** Holds the page on the running renames over this path, or admits it at this path. */
@@ -284,4 +294,34 @@ const admitMany = async (
   );
 };
 
-export const createRenameGate = (): RenameGate => ({ admit, admitMany });
+const takeOverStuckChanges = async (): Promise<string[]> => {
+  const pageIds = await PageOperation.distinct(
+    'changedPageIds',
+    stoppedRenameFilter(),
+  );
+  return pageIds.map((id) => id.toString());
+};
+
+// Only stopped renames are touched: a rename that resumed since the take-over
+// keeps its held pages and writes them when it ends.
+const releaseTakenOver = async (
+  pageIds: ReadonlyArray<string>,
+): Promise<void> => {
+  const objectIds = pageIds
+    .filter((id) => OBJECT_ID_PATTERN.test(id))
+    .map((id) => new mongoose.Types.ObjectId(id));
+  if (objectIds.length === 0) {
+    return;
+  }
+  await PageOperation.updateMany(
+    { ...stoppedRenameFilter(), changedPageIds: { $in: objectIds } },
+    { $pullAll: { changedPageIds: objectIds } },
+  );
+};
+
+export const createRenameGate = (): RenameGate => ({
+  admit,
+  admitMany,
+  takeOverStuckChanges,
+  releaseTakenOver,
+});
