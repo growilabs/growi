@@ -549,7 +549,6 @@
   "mcp_settings": {
     "heading": "Intégration MCP",
     "enabled_label": "Activer l'intégration MCP",
-    "memory_note": "Dès que l'intégration MCP est utilisée une fois, ses composants sont chargés en mémoire. Même désactivée, cette mémoire n'est libérée qu'au redémarrage de GROWI.",
     "endpoint_url_label": "URL du point de terminaison MCP",
     "copy_button": "Copier l'URL du point de terminaison MCP",
     "update": "Mettre à jour",

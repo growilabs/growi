@@ -551,7 +551,6 @@
   "mcp_settings": {
     "heading": "MCP 集成",
     "enabled_label": "启用 MCP 集成",
-    "memory_note": "只要使用过一次 MCP 集成，相关组件就会被加载到内存中。即使禁用，在重启 GROWI 之前这些内存也不会被释放。",
     "endpoint_url_label": "MCP 端点 URL",
     "copy_button": "复制 MCP 端点 URL",
     "update": "更新",

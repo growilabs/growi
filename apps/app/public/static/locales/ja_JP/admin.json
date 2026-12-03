@@ -550,7 +550,6 @@
   "mcp_settings": {
     "heading": "MCP 連携",
     "enabled_label": "MCP 連携を有効にする",
-    "memory_note": "MCP 連携を一度でも使うと、そのための部品がメモリに読み込まれます。無効にしても、GROWI を再起動するまで、そのメモリは解放されません。",
     "endpoint_url_label": "MCP エンドポイントの URL",
     "copy_button": "MCP エンドポイントの URL をコピー",
     "update": "更新",

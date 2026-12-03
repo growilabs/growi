@@ -551,7 +551,6 @@
   "mcp_settings": {
     "heading": "MCP Integration",
     "enabled_label": "Enable MCP integration",
-    "memory_note": "Using MCP integration even once loads its components into memory. Disabling it does not release that memory until GROWI is restarted.",
     "endpoint_url_label": "MCP endpoint URL",
     "copy_button": "Copy the MCP endpoint URL",
     "update": "Update",

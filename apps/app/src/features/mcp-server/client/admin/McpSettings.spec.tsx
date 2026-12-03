@@ -187,16 +187,6 @@ describe('McpSettings', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('always shows the note that memory is not released until restart', async () => {
-    mockSaved(false);
-    renderSection();
-    await screen.findByRole('switch');
-
-    expect(
-      screen.getByText(text('mcp_settings.memory_note')),
-    ).toBeInTheDocument();
-  });
-
   it('sends the toggled value on update, then shows the result and a success toast', async () => {
     const user = userEvent.setup();
     mocks.apiv3Get

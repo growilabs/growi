@@ -85,9 +85,6 @@ export const McpSettings = (): JSX.Element | null => {
           {t('mcp_settings.enabled_label')}
         </Label>
       </FormGroup>
-      <p className="form-text text-muted mt-0 mb-3">
-        {t('mcp_settings.memory_note')}
-      </p>
 
       {data.mcpEnabled && endpointUrl != null && (
         <div className="mb-3">

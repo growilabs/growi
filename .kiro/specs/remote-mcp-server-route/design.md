@@ -351,7 +351,6 @@ sequenceDiagram
 | 8.4 | 既存 API のトークンの受け付け方を保つ | AccessTokenAuthenticator | `accessTokenParser` を変更しない | — |
 | 8.5, 8.6 | 読み込みの失敗 | McpRouter、LazyMcpRequestHandler | 失敗した Promise を捨てる、500 | 処理の流れ |
 | 8.7 | 動かない状態に変わったら参照を手放す | LazyMcpRequestHandler、McpRouter、AdminMcpSettingsApi | `release()` | — |
-| 8.8 | 再起動まで解放されないことの表示 | McpSettingsSection | スイッチの下の説明文 | — |
 
 ## Components and Interfaces
 
@@ -366,7 +365,7 @@ sequenceDiagram
 | RateLimiterPoints / RateLimiterConfig | Infra | 利用者単位と IP 単位の計数、既定の設定 | 6.1〜6.6 | `rate-limiter-flexible` (P0) | Service |
 | ActivityActions | Infra | アクションとカテゴリの定義 | 7.2, 7.7, 7.8 | — | State |
 | AdminMcpSettingsApi | Route | 設定の読み書き | 1.2, 1.3, 1.7, 1.8, 1.12, 7.5, 8.7 | configManager (P0) | API |
-| McpSettingsSection | UI | 管理画面の MCP の節 | 1.5, 1.6, 1.9, 1.12, 8.8 | AdminMcpSettingsApi (P0) | State |
+| McpSettingsSection | UI | 管理画面の MCP の節 | 1.5, 1.6, 1.9, 1.12 | AdminMcpSettingsApi (P0) | State |
 | McpConfig | Config | 設定キー | 1.1 | — | State |
 
 ### Route layer
@@ -406,7 +405,7 @@ export const release: () => void;
 - `release()` を呼ぶのは 2 か所である。どちらも、動かない状態になったことを知った時点で呼ぶ（8.7）。
   - 管理 API の PUT のハンドラ: 無効として保存した直後。設定を保存したインスタンスは、ここで手放す。
   - McpRouter: `isMcpAvailable()` が偽のリクエストを受けたとき。他のインスタンスと、サイト URL が消された場合は、ここで手放す。
-- **手放せるものと、手放せないもの**: `release()` で回収の対象になるのは、SDK のハンドラの実体と、ツールの宣言から作ったものである。動的に読み込んだモジュールのコード（`@modelcontextprotocol/*` と、その先の依存）は、Node.js が解放できないので、プロセスを再起動するまで残る。読み込んだモジュールと、リクエストの処理で増えたメモリは、どちらも再起動まで戻らない（本番ビルドの GROWI では、前者が RSS で約 7 MB、後者が約 60 MB で横ばい。research.md）。そのため、無効にしてもメモリが戻らないことを、管理画面に表示する（8.8）。
+- **手放せるものと、手放せないもの**: `release()` で回収の対象になるのは、SDK のハンドラの実体と、ツールの宣言から作ったものである。動的に読み込んだモジュールのコード（`@modelcontextprotocol/*` と、その先の依存）は、Node.js が解放できないので、プロセスを再起動するまで残る。読み込んだモジュールと、リクエストの処理で増えたメモリは、どちらも再起動まで戻らない（本番ビルドの GROWI では、前者が RSS で約 7 MB、後者が約 60 MB で横ばい。research.md）。この量は小さいので、管理画面には表示しない（research.md の Decision）。
 - 再び動く状態になったら、次の認証済みのリクエストで `getMcpRequestHandler` がハンドラを作り直す。モジュールは読み込み済みなので、追加の読み込みは起きない。
 - このファイルは `@modelcontextprotocol/*` を静的に読み込まない。管理 API からも読み込まれるためである。
 
@@ -894,7 +893,6 @@ export type McpSettingsUpdateRequest = { readonly mcpEnabled: boolean };
   - 保存済みの値が有効のとき: MCP エンドポイントの URL（`useSiteUrl()` の値と `MCP_ENDPOINT_PATH` をつなぐ）と、コピーのボタン（1.5）。
   - サイト URL が未設定のとき: URL の代わりに、サイト URL を設定するまで MCP 連携が動かないことの警告と、アプリ設定ページへのリンク（1.6）。スイッチの有効・無効にかかわらず出す。外部認証の設定画面（OIDC など）が、サイト URL が未設定のときに出す警告と同じ形にする。
   - スイッチと更新のボタンは、サイト URL が未設定でも操作できる（1.12）。
-  - スイッチの下に、「MCP 連携を一度でも使うと、そのための部品がメモリに読み込まれる。無効にしても、GROWI を再起動するまで、そのメモリは解放されない」という説明を常に出す（8.8）。「このプロセスが読み込み済みかどうか」で出し分けることはしない。複数のインスタンスで動いている場合、管理画面に応答した 1 つのインスタンスの状態しか分からず、表示が実態と食い違うためである。
 - 保存に成功したらトーストを出して再取得する。失敗したら、入力を保ったままトーストを出す。
 
 #### McpConfig
@@ -1021,7 +1019,7 @@ HTTP の層のエラーと、ツールの結果としてのエラーを分ける
 | 3 | **確認済み（2026-11-27）**。`req.auth` は `toNodeHandler` を通って、ファクトリの `ctx.authInfo` に届き、`extra` もそのまま読める | — |
 | 4 | **確認済み（2026-11-27）**。SDK は `authInfo` を検証せずに渡すので、`token` に固定の文字列を入れても動く | — |
 | 5 | `compression()` の下で、2025 年の版の SSE の応答が遅れずに届く | `/_api/v3/mcp` を圧縮の対象から外す |
-| 6 | 本番ビルドの GROWI で、MCP の部品を読み込む前後と、リクエストを処理した後のメモリ（RSS とヒープ）。無効に戻して `release()` したあとに、どれだけ戻るか | 数値を research.md に記録する（8.3・8.7・8.8 の根拠）。単独のプロセスでの参考値は research.md にある |
+| 6 | 本番ビルドの GROWI で、MCP の部品を読み込む前後と、リクエストを処理した後のメモリ（RSS とヒープ）。無効に戻して `release()` したあとに、どれだけ戻るか | 数値を research.md に記録する（8.3・8.7 の根拠）。単独のプロセスでの参考値は research.md にある |
 | 7 | ビルド後に、`@modelcontextprotocol/*`、`hono`、`@hono/node-server` が `.next/node_modules/` に現れるか | `dependencies` に置く |
 | 8 | claude.ai が送るプロトコルの版、`Origin` ヘッダーの有無、バッチの有無。特に、ヘッダー（`MCP-Protocol-Version`）と本文（`_meta`）で版が食い違うリクエストを送るか。SDK は、この食い違いを 400（-32020）で拒否する（PR のレビューで確認。SDK の分類の仕様でもある） | `Origin` を送るなら、`isAllowedOrigin` が許可するオリジンに足すかを、バッチを送るなら 3.11 を、利用者と相談する。版が食い違うリクエストを送るなら、claude.ai から接続できない。ルーターでヘッダーを本文に合わせて直してから SDK に渡す、などの対処を、利用者と相談する |
 

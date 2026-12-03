@@ -529,7 +529,6 @@
   "mcp_settings": {
     "heading": "MCP 연동",
     "enabled_label": "MCP 연동 활성화",
-    "memory_note": "MCP 연동을 한 번이라도 사용하면 관련 구성 요소가 메모리에 로드됩니다. 비활성화해도 GROWI를 재시작할 때까지 해당 메모리는 해제되지 않습니다.",
     "endpoint_url_label": "MCP 엔드포인트 URL",
     "copy_button": "MCP 엔드포인트 URL 복사",
     "update": "업데이트",
