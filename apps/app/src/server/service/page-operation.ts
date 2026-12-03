@@ -64,6 +64,18 @@ class PageOperationService implements IPageOperationService {
       actionType: PageActionType.Rename,
       actionStage: PageActionStage.Main,
     });
+
+    // Must stay "now", never later, and must skip unexpired records:
+    // see design.md (PageOperationService.init)
+    const now = new Date();
+    await PageOperation.updateMany(
+      {
+        actionType: PageActionType.Rename,
+        actionStage: PageActionStage.Sub,
+        unprocessableExpiryDate: { $lt: now },
+      },
+      { $set: { unprocessableExpiryDate: now } },
+    );
   }
 
   /**
