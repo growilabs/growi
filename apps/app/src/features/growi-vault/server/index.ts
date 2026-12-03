@@ -26,6 +26,7 @@ import {
   createVaultPageUpdateHandler,
   readStoredGrantState,
 } from './services/vault-page-update-handler';
+import { subscribeToRenameFinished } from './services/vault-rename-finished-handler';
 import { vaultSettingsService } from './services/vault-settings-service';
 
 export { createVaultAdminRouter } from './routes/vault-admin';
@@ -379,6 +380,7 @@ export const initializeVaultFeature = async (crowi: any): Promise<void> => {
     );
 
     subscribeToDescendantsRename(pageEvent, dispatcher, vaultNamespaceMapper);
+    subscribeToRenameFinished(pageEvent, dispatcher);
 
     // syncDescendantsUpdate fires after a bulk rename completes. The bulk
     // rename reaches the vault via 'updateMany', so this

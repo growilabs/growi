@@ -442,6 +442,35 @@ describe("initializeVaultFeature — 'updateMany' of descendants renamed page by
   });
 });
 
+describe("initializeVaultFeature — 'renameFinished'", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    enableVaultSettings();
+  });
+
+  it('listens for the end of renames when the Vault is enabled', async () => {
+    const crowi = makeCrowiStub();
+    await initializeVaultFeature(crowi);
+
+    expect(crowi.events.page.listenerCount('renameFinished')).toBe(1);
+  });
+
+  it('does not listen for the end of renames when the Vault is disabled', async () => {
+    (
+      vaultSettingsService.getSettings as ReturnType<typeof vi.fn>
+    ).mockResolvedValue({
+      enabled: false,
+      managerEndpoint: '',
+      managerInternalSecret: '',
+    });
+
+    const crowi = makeCrowiStub();
+    await initializeVaultFeature(crowi);
+
+    expect(crowi.events.page.listenerCount('renameFinished')).toBe(0);
+  });
+});
+
 describe('initializeVaultFeature — Stage 2 subscriptions (task 21.1-B)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
