@@ -22,7 +22,10 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { useTranslation } from 'next-i18next';
 
 import type { ForceHideMenuItems } from '~/client/components/Common/Dropdown/PageItemControl';
-import { PageListItemL } from '~/client/components/PageList/PageListItemL';
+import {
+  PageListItemL,
+  type TruncatedAncestorPathRenderer,
+} from '~/client/components/PageList/PageListItemL';
 import type {
   ISelectable,
   ISelectableAll,
@@ -39,6 +42,13 @@ import {
 import { mutateSearching } from '~/stores/search';
 
 import type { SearchItemMutation } from '../../util/apply-search-item-mutation';
+import { SearchResultAncestorPath } from '../SearchResultAncestorPath';
+
+// Module-level so every render passes the same reference to PageListItemL.
+const renderSearchResultAncestorPath: TruncatedAncestorPathRenderer = (
+  path,
+  highlightedPath,
+) => <SearchResultAncestorPath path={path} highlightedPath={highlightedPath} />;
 
 // The rows' CSS min-height (`.list-group-item` in
 // packages/ui/scss/molecules/_page_list.scss), so an estimate never undershoots.
@@ -325,6 +335,7 @@ const SearchResultListSubstance: ForwardRefRenderFunction<
               page={page}
               isEnableActions={!isGuestUser}
               isReadOnlyUser={!!isReadOnlyUser}
+              renderTruncatedAncestorPath={renderSearchResultAncestorPath}
               isSelected={page.data._id === selectedPageId}
               isInitiallyChecked={selectedPageIds.has(page.data._id)}
               forceHideMenuItems={forceHideMenuItems}

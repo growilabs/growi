@@ -72,3 +72,26 @@ cleanup 済みの両 sub-spec（gateway / manager）は historical record とし
 - **Design direction**: Competing Consumers + per-namespace lease（同一 image / config の N replica + `vault_instructions` への atomic claim + `namespace_leases` collection で `.git/index.lock` race を回避、failover は per-instruction TTL の秒オーダー）。
 - **Brief**: [.kiro/specs/growi-vault-ha/brief.md](../growi-vault-ha/brief.md) — Problem / Current State / Desired Outcome / Approach / Scope / Boundary Candidates / Out of Boundary / Upstream / Existing Spec Touchpoints / Constraints を保持。
 - **Sibling spec への波及方針**: resilience の heartbeat / instanceId primitive は本 spec 内で共通基盤に抽出 (resilience spec 本体は無変更)。reconcile の sub-tree 並行発火は冪等性に委ねるか namespace lease で serialize するかを design 段階で確定 (reconcile spec 本体は無変更、Implementation Notes に 1 行追記の方針)。
+
+---
+
+## 改名まわりの残りの食い違い
+
+配下のあるページの改名を Vault に反映する処理で、Vault と GROWI が食い違ったまま残る場合。どれも自動では直らず、管理画面（`/admin/vault`）から Vault を作り直すと直る。作り直しは利用者ごとのビューの履歴も新しく始めるので、すでに clone していた利用者は、手元の clone を作り直すか `git fetch` の後に `git reset --hard origin/main` を実行する必要がある。
+
+食い違いを見つけて直す仕組み（Vault にだけあるファイルを消す処理）は作らない。いまの自動のずれ検出（`drift-detector.ts`）と手動の再同期は `bulk-upsert` しか出さないので、GROWI にページが無いパスのファイルは消せない。下の場合はどれも、書き込みの失敗か、処理と処理のあいだの短い間に止まった場合に限られ、全ページと Vault の中身を突き合わせる仕組みに見合わない。
+
+- v8.0.12 以前に、配下のあるページを改名したサイト。Vault の旧パスにファイルが残る
+- 配下の改名で、あるバッチの DB への書き込みだけが失敗した場合（GROWI では旧パスのまま、Vault ではディレクトリごと動いている。コードを読んだだけで、確かめていない）
+- `rename-prefix` の書き込みが 1 回のやり直しでも失敗し、捨てられた場合（後のバッチで出し直す修正は、coalesce 待ちの `upsert` の書き換えと組み合わさると `/a` → `/a/b` でパスが二重に書き換わるので採らなかった）
+- 配下のパスの大文字小文字が親と食い違う場合（GROWI は区別せずに書き換え、vault-manager は区別してディレクトリを探す。そういうサイトが実在するかは確かめていない）
+- vault-manager が諦めた `remove` / `rename-prefix` が残すファイル（growi-vault-manager の要件 14）
+- 改名の途中で、あるバッチの DB への書き込みのあと、Vault への通知を送る前に止まった場合
+- 中断した改名の再開で、まだ動いていないページの `remove` が、すでに動いた別のページのファイルを消した場合（自分の配下への改名で、改名先の下にもとからページがあった場合に限られる）。消えたファイルは、そのページが次に更新されるまで戻らない
+
+## 中断した改名の再開時の、Vault への反映の遅さ
+
+未着手。中断した改名を再開すると、Vault では残りのページを 1 件ずつ動かす（growi-vault-gateway の要件 4.8）。GROWI は起動のたびに、中断している改名をすべて自動で再開する（`PageOperationService.afterExpressServerReady`）。そのため、大きな配下を改名している最中に再起動すると、起動の直後に Vault への指示が「残りのページ数 × 2 件」出る。vault-manager は指示を 1 件ずつ順に処理し、1 件ごとに commit を作るので、反映が終わるまで時間がかかり、その間はほかのページの更新も順番待ちになる。
+
+- 計測結果（2026-12-02、開発用コンテナ。本物の vault-manager を使う結合テストの仕組みで、公開ページを 1 つのフォルダに並べて測った）: 1,000 ページでは、フォルダごとなら指示 1 件・0.06 秒、1 件ずつなら指示 2,000 件・30 秒。3,000 ページでは、それぞれ 0.06 秒と 106 秒。1 件あたり 14〜18 ミリ秒で、ページ数が増えると 1 件あたりも少し遅くなる。この割合なら、1 万ページで 6 分前後かかる見込み（測っていない）。
+- 許容できなければ、反映の仕方を見直す。案: 中断の前に一度も動いていない namespace は、ディレクトリごと動かす。ただし、どの namespace が中断の前に動いたかの記録はプロセスが止まると消える（`vault-dispatcher.ts` のメモリ上の記録）ので、その見分け方から考える必要がある。見分け方の候補: 出した `rename-prefix` は `vault_instructions` に残っている（処理済みの指示は 24 時間で消える）ので、再開のときに同じ改名（同じ旧パス・新パス）の `rename-prefix` がその namespace に出ているかを調べる（確かめていない）。
