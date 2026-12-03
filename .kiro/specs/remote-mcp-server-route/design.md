@@ -323,7 +323,7 @@ sequenceDiagram
 | 3.10 | メンテナンス中は 503 | McpRouter | ルーターの先頭に `unavailableWhenMaintenanceModeForApi` を置く | 処理の流れ |
 | 3.11 | バッチは実行せずに拒否 | McpRouter、isBatchRequest | 400 の JSON-RPC エラー | 処理の流れ |
 | 3.12 | 403（`Origin` の不一致）を、IP・理由・`Origin` つきでログに残す | McpRouter | `logger.warn({ ip, reason, origin })` | 処理の流れ |
-| 4.1, 4.9 | 閲覧できるページだけ、画面と同じ範囲 | searchPages | `SearchService.searchKeyword` と `formatSearchResult` | ツール呼び出し |
+| 4.1, 4.9 | 画面の検索と同じページ（閲覧できないページは管理者の設定に従い、抜粋なし） | searchPages | `SearchService.searchKeyword` と `formatSearchResult` | ツール呼び出し |
 | 4.2, 4.3 | ID・パス・抜粋、総件数 | SearchPagesMcpTool | 出力スキーマ | — |
 | 4.4, 4.5 | 件数の上限、並び順 | searchPages | 入力スキーマ | — |
 | 4.6 | 0 件は正常な結果 | searchPages、SearchPagesMcpTool | `kind: 'ok'` で `hits` が空 | — |

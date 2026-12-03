@@ -248,7 +248,7 @@
 - SDK は SSE の応答に `Cache-Control: no-cache, no-transform` を付ける。`compression` はこれを圧縮しない。SDK を上げるときは、この前提を確かめ直す。
 - Claude Code 2.1.334 は、2026-07-28 版だけを送る。`initialize` の代わりに `server/discover` を送り、`Origin` もバッチも送らない。
 - `listChanged: false` を広告すると、`subscriptions/listen` は確認と完了の結果を返してすぐ閉じる。Claude Code 2.1.335 は、この形では `subscriptions/listen` を送らない。リソースやプロンプトを登録すると、SDK はそれらの `listChanged` を既定で広告するので、登録するときは同じ指定を足す（結合テストが、全種類の申し込みで検出する）。
-- 一覧の設定（`hideRestrictedByOwner`、`hideRestrictedByGroup`）が既定の false のとき、全文検索は、閲覧できないページのパスを抜粋なしで返す。画面の検索、AI チャットの検索ツール、MCP の `search_pages` で同じである。要件 4.1 と 4.9 は、この設定では文字どおりには両立しない（利用者の判断待ち）。本文は、どの設定でも返らない。
+- 一覧の設定（`hideRestrictedByOwner`、`hideRestrictedByGroup`）が既定の false のとき、全文検索は、閲覧できないページのパスを抜粋なしで返す。画面の検索、AI チャットの検索ツール、MCP の `search_pages` で同じである。これは意図した動作で、要件 4.1 はこの内容に合わせてある。本文は、どの設定でも返らない。
 - 監査ログの絞り込みでは、`ADMIN_MCP_SETTING_UPDATE` は「Admin」、ツール呼び出しの 2 つは「Mcp」の分類に入る（design.md のとおり）。`POST /_api/v3/activity/list` の絞り込みの項目名は `searchFilter.actions` である。
 - AI が「設定済み」になる条件は、DB の `ai:providers` と `ai:allowedModels` である。環境変数だけでは満たせないので、使い捨ての DB では AI の経路は 501 を返す。
 - `turbo run test --filter @growi/app` では、`contribution-graph` の 2 つの spec が、負荷のかかった状態で `beforeAll` の 10 秒のタイムアウトで落ちることがある。単独では通る。このブランチは触れていない。
