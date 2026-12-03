@@ -57,7 +57,7 @@
   - _Requirements: 1.1, 1.2, 1.3, 2.1, 2.2, 3.3_
 
 - [ ] 4. activity-log と activity-log-snapshot の spec へ書き戻し、この spec を消す
-- [ ] 4.1 activity-log と activity-log-snapshot の requirements.md・design.md を、この修正が最初からあった形に書き直す
+- [x] 4.1 activity-log と activity-log-snapshot の requirements.md・design.md を、この修正が最初からあった形に書き直す
   - activity-log の requirements.md: この spec の Requirement 1〜3 の受け入れ基準を、Requirement 4 の末尾に番号を足して追加する（既存の番号は振り直さない）
   - activity-log の design.md: 「一意索引は id 事前採番で意味が変わらない」とした箇所と、試行記録の重複の扱いの記述を、今の事実（索引は一意でなく migration が持つ／捨てるのは主キーの重複だけ／確定した記録を書けなかったときのログに記録の id を含める）に書き直す。経緯の説明は書かない
   - activity-log の design.md の Revalidation Triggers に「activities の複合索引は一意でない」項目を足す
@@ -66,7 +66,8 @@
   - _Requirements: 1.1, 1.2, 1.3, 2.1, 2.2, 3.1, 3.2, 3.3_
 
 - [ ] 4.2 設計の理由を activity-log の research.md へ移し、この spec を消す
-  - この spec の research.md にある判断（索引を一意でなくす理由、Mongoose スキーマから外す理由、捨てる重複を絞る理由、採らなかった案）を activity-log の research.md へ移す
+  - この spec の research.md にある判断（索引を一意でなくす理由、Mongoose スキーマから外す理由、捨てる重複を絞る理由、採らなかった案）を activity-log の research.md へ移す。activity-log の research.md にある「一意索引は id 事前採番で意味が変わらない」という記述も、今の事実に合うように直す
+  - activity-log-snapshot の research.md（D-2 方針2、I-5 など、衝突しないことを理由にした判断）と tasks.md の Implementation Notes に、複合索引が一意でなくなったので衝突回避という理由はもう当てはまらないことを短く書き足す。判断の記録そのものは消さない
   - activity-log と activity-log-snapshot の spec.json の `updated_at` を更新する（`phase` と `approvals` は変えない）
   - roadmap.md にこの spec の行があれば消す。steering からこの spec のファイルを名前で参照している箇所があれば移し先へ付け替える
   - この spec のディレクトリを消す

@@ -8,7 +8,7 @@
  * settle has ALREADY created the real-action row under the same pre-minted id
  * (the primary key), the duplicate-key error from `create` must be swallowed
  * as benign — no second row, the real-action row stays intact, and the
- * function must not throw (req 4.2 — no double-create).
+ * function must not throw (req 4.8 — no double-create).
  *
  * No pre-read: this suite never calls `findFirst` before `recordFailsafeAttempt`
  * to check for an existing row (design.md: Issue 1 — duplicate-key absorption
@@ -19,7 +19,7 @@
  * Requires a real MongoDB connection (wired by vitest.workspace.mts integ
  * setup; per-worker DB isolation via test/setup/mongo + test/setup/prisma).
  *
- * Requirements: 4.1, 4.2, 4.3
+ * Requirements: 4.1, 4.3, 4.5, 4.6, 4.8, 4.9
  * Design: Service / fail-safe > recordFailsafeAttempt, Error Handling
  *   (二重作成の競合（稀）)
  */
@@ -82,7 +82,7 @@ describe('recordFailsafeAttempt (real DB)', () => {
     expect(row.createdAt.getTime()).toBe(context.createdAt.getTime());
   });
 
-  it('req 4.2 — swallows the duplicate-key error and does not create a second row when settle already created the real-action row for this id', async () => {
+  it('req 4.8 — swallows the duplicate-key error and does not create a second row when settle already created the real-action row for this id', async () => {
     const activityId = new Types.ObjectId().toString();
     const context = buildContext();
 

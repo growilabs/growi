@@ -6,7 +6,7 @@
  *   - Best-effort on a NON-duplicate-key create failure: the function must
  *     not throw (the caller is a `res` finalizer with the request already
  *     ending), and the failure is surfaced via logger.error, not swallowed
- *     silently (req 4.1; design.md Error Handling: finalizer の作成失敗).
+ *     silently (req 4.7; design.md Error Handling: finalizer の作成失敗).
  *   - No pre-read: recordFailsafeAttempt must call ONLY the create port.
  *     It must never call an existence-check method (`findFirst`) first --
  *     duplicate-key absorption on the create itself is the ONLY
@@ -111,7 +111,7 @@ describe('recordFailsafeAttempt', () => {
     expect(mockFindFirst).not.toHaveBeenCalled();
   });
 
-  it('does not throw and logs via logger.error on a non-duplicate-key create failure (best-effort -- req 4.1)', async () => {
+  it('does not throw and logs via logger.error on a non-duplicate-key create failure (best-effort -- req 4.7)', async () => {
     const unexpectedError = new Error('connection reset');
     mockCreateByParameters.mockRejectedValueOnce(unexpectedError);
 

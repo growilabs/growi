@@ -36,7 +36,7 @@ function isDuplicateOfThisRequest(err: unknown): boolean {
  * Best-effort: never rejects -- the request is already ending, and a failed
  * audit write must not affect it.
  *
- * Requirements: 4.1, 4.2, 4.3
+ * Requirements: 4.1, 4.2, 4.3, 4.7, 4.8, 4.9
  */
 export async function recordFailsafeAttempt(
   activityId: string,

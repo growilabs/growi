@@ -11,7 +11,8 @@ const KEY_ENTRIES = [
   ['createdAt', 1],
 ];
 
-// A database of this suite's own (see design.md: migration の統合テスト).
+// A database of this suite's own (see .kiro/specs/activity-log/design.md:
+// migration の統合テスト).
 const testDbName = () =>
   `${mongoose.connection.db?.databaseName}_activity_index_migration`;
 
