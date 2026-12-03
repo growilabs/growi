@@ -63,12 +63,20 @@ const admit = async (
 
   const siteUrl = configManager.getConfig('app:siteUrl') ?? '';
   if (!isAllowedOrigin(req.headers.origin, siteUrl)) {
+    // The access logger is mounted after this router, so rejections are
+    // logged here (design.md, Monitoring). The Origin is caller-controlled,
+    // hence a structured field rather than part of the message.
+    logger.warn(
+      { ip: req.ip, reason: 'origin_mismatch', origin: req.headers.origin },
+      'Rejected an MCP request',
+    );
     respondJsonRpcError(res, 'forbidden');
     return null;
   }
 
   const auth = await mcpAuth.authenticate(req);
   if (!auth.authenticated) {
+    logger.warn({ ip: req.ip, reason: auth.reason }, 'Rejected an MCP request');
     mcpAuth.respondAuthFailure(req, res, auth.reason);
     return null;
   }

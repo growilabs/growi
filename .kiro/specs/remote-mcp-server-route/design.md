@@ -81,6 +81,7 @@
   5. passport: セッションから、ログイン中の利用者を `req.user` に入れる。
   6. `mongoSanitize`: 本文から、`.` を含むキーと `$` で始まるキーを削除する。
   7. グローバルの回数制限（利用者単位と IP 単位）。
+  8. HTTP のアクセスロガー（pino-http）: `server/crowi/index.ts` の `buildServer` で、`express-init` の後に登録される。
 - **MCP のルートは、1 の直後、2 より前にマウントする。** MCP エンドポイントは、セッションを使わず、Bearer トークンだけで認証する。2〜6 は MCP に不要で、そのうち 3 つは害になる。
   - 2: MCP クライアントは Cookie を保持しないので、リクエストごとにセッションの記録が増える。
   - 4: 別のオリジンの `Origin` を送るクライアントは、Bearer トークンを持っていても拒否される。応答は apiv3 のエラー形式で、JSON-RPC の形式ではない。
@@ -306,6 +307,7 @@ sequenceDiagram
 | 2.6 | 旧形式の API トークンは 401 | AccessTokenAuthenticator | API トークンの経路を持たない | — |
 | 2.7, 2.8 | セッションだけ・ゲストは 401 | McpRouter、AccessTokenAuthenticator | `req.user` を見ない | 処理の流れ |
 | 2.9, 2.10 | リダイレクトしない、理由を区別しない | AuthFailureResponse | 理由によらず固定の 401 | — |
+| 2.12 | 401 の拒否を、IP と理由つきでログに残す | McpRouter | `logger.warn({ ip, reason })`。トークンと `Authorization` は含めない | 処理の流れ |
 | 2.11 | 認証を差し替えても同じ利用者を基準にする | McpAuth、McpCallerContext | `McpAuth` の型 | 両方の流れ |
 | 3.1, 3.2 | 接続確認、ツールの一覧 | GrowiMcpServerFactory、McpToolDeclarations | `McpServer`、`createMcpHandler` | — |
 | 3.3 | 2026-07-28 版と 2025 年の各版 | McpRequestHandler、McpRouter のマウント位置 | `createMcpHandler` の `legacy: 'stateless'`、`mongoSanitize` より前にマウントするので本文が削られない | — |
@@ -315,6 +317,7 @@ sequenceDiagram
 | 3.9 | 一覧は設定によらず同じ | McpToolDeclarations | 一覧は静的な宣言 | — |
 | 3.10 | メンテナンス中は 503 | McpRouter | ルーターの先頭に `unavailableWhenMaintenanceModeForApi` を置く | 処理の流れ |
 | 3.11 | バッチは実行せずに拒否 | McpRouter、isBatchRequest | 400 の JSON-RPC エラー | 処理の流れ |
+| 3.12 | 403（`Origin` の不一致）を、IP・理由・`Origin` つきでログに残す | McpRouter | `logger.warn({ ip, reason, origin })` | 処理の流れ |
 | 4.1, 4.9 | 閲覧できるページだけ、画面と同じ範囲 | searchPages | `SearchService.searchKeyword` と `formatSearchResult` | ツール呼び出し |
 | 4.2, 4.3 | ID・パス・抜粋、総件数 | SearchPagesMcpTool | 出力スキーマ | — |
 | 4.4, 4.5 | 件数の上限、並び順 | searchPages | 入力スキーマ | — |
@@ -349,7 +352,7 @@ sequenceDiagram
 
 | Component | Layer | Intent | Req Coverage | Key Dependencies | Contracts |
 |-----------|-------|--------|--------------|------------------|-----------|
-| McpRouter | Route（軽い層） | 処理の流れを組み立てる | 1.2, 1.3, 1.4, 1.8, 1.10, 1.11, 2.7, 2.8, 3.4, 3.5, 3.10, 3.11, 6.1, 6.2, 6.3, 6.7, 7.4, 8.3, 8.5, 8.6, 8.7 | McpAuth (P0)、consumeUserPoints (P0)、McpRequestHandler (P0) | API |
+| McpRouter | Route（軽い層） | 処理の流れを組み立てる | 1.2, 1.3, 1.4, 1.8, 1.10, 1.11, 2.7, 2.8, 2.12, 3.4, 3.5, 3.10, 3.11, 3.12, 6.1, 6.2, 6.3, 6.7, 7.4, 8.3, 8.5, 8.6, 8.7 | McpAuth (P0)、consumeUserPoints (P0)、McpRequestHandler (P0) | API |
 | McpAuth | Route（軽い層） | 認証の差し込み口 | 2.1〜2.11, 8.4 | AccessToken モデル (P0) | Service |
 | McpRequestHandler | Route（重い層） | SDK のハンドラへの受け渡し | 3.3, 3.6 | `@modelcontextprotocol/server`・`node` (P0)、GrowiMcpServerFactory (P0) | Service |
 | GrowiMcpServerFactory | Service | リクエストごとの `McpServer` の組み立て | 3.1, 3.2, 3.4, 3.5 | `@modelcontextprotocol/server` (P0)、registerMcpTools (P0) | Service |
@@ -928,6 +931,18 @@ HTTP の層のエラーと、ツールの結果としてのエラーを分ける
 ### Monitoring
 
 - ルーターとツールは、拒否と失敗をロガー（`growi:features:mastra:mcp:*`）に残す。トークンの値は残さない。
+- MCP ルーターは、アクセスロガーより前にマウントされる。ルーターが応答したリクエスト（成功も、401・403・429・400・503 も）は、HTTP のアクセスログに出ない。そのため、拒否の記録はルーターが自分で書く。
+- ルーターが書くログ（ロガー `growi:features:mastra:mcp:router`）:
+
+  | 応答 | レベル | 記録する項目 |
+  |---|---|---|
+  | 401（トークンなし、トークンが無効） | warn、1 行 | `ip`、`reason`（`missing_token` または `invalid_token`） |
+  | 403（`Origin` の不一致） | warn、1 行 | `ip`、`reason`（`origin_mismatch`）、`origin` |
+  | 429 | warn、1 行 | 送信元の IP または利用者の ID |
+  | 500 | error | 例外 |
+
+  拒否の理由は、応答の本文では区別しない（2.10）。区別はサーバーのログにだけ残る。`reason` は `McpAuth` が返す失敗の理由をそのまま書くので、認証を差し替えても、同じ場所に同じ形で出る。
+- 成功したツール呼び出しは、Activity で追える（7.1）。
 - 例外の詳細は、サーバーのログにだけ残す。
 
 ## Testing Strategy
@@ -1005,7 +1020,8 @@ HTTP の層のエラーと、ツールの結果としてのエラーを分ける
 - **利用者の特定**: 利用者は Bearer トークンからだけ決まる。セッションと passport より前にマウントするので、ログインセッションは認証に関わらない。この前提を、ルーターの結合テストで固定する。
 - **情報の漏れ**: 401 は拒否の理由を区別しない。ツールは、例外の文面を結果に入れない。ページが存在しないことと、権限が無いことを、同じ出力にする。
 - **`mongoSanitize` を通らないこと**: MCP のリクエストは `mongoSanitize` を通らない。ツールの入力は zod で検証し、スキーマに無いキーは捨てる。MongoDB に渡るのは、文字列の ID とパスだけである。既存のルートは、今までどおり `mongoSanitize` を通る。
-- **トークンの値**: 呼び出し元の情報（`McpCallerContext`）に、トークンを含めない。Activity とログに出る経路が無い。
+- **トークンの値**: 呼び出し元の情報（`McpCallerContext`）に、トークンを含めない。Activity とログに出る経路が無い。拒否のログ（Monitoring）にも、トークンの値と `Authorization` ヘッダーは書かない。書くのは、`ip`、`reason`、`origin` の 3 項目だけで、リクエストのヘッダー全体は渡さない。
+- **ログに書く `Origin`**: `Origin` の値は、呼び出し側が自由に決められる入力である。ログのメッセージに文字列として埋め込まず、構造化ログの項目（`origin`）として渡す。pino が JSON の文字列としてエスケープするので、改行や制御文字で、ログの行を偽造することはできない。長さは、Node の HTTP ヘッダーの上限（16 KB）で抑えられるので、切り詰めは行わない。
 - **`Origin`**: `isAllowedOrigin` が、別のオリジンからのブラウザのリクエストを拒否する。MCP エンドポイントは Cookie で認証しないので、ブラウザが利用者の権限を勝手に使う攻撃は成り立たないが、MCP の仕様が求める検証として行う。
 - **csurf を通らないこと**: 同じ理由（Cookie で認証しない）で、問題にならない。
 - **無効のときの露出**: 無効な GROWI と、サイト URL が未設定の GROWI は、MCP の入口があることを応答で示さない。

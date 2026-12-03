@@ -52,6 +52,32 @@ vi.mock('./mcp-request-handler', () => ({
   createMcpRequestHandler: createMcpRequestHandlerMock,
 }));
 
+// Every logger is a recording stub, keyed by its namespace, so the router's
+// own log lines can be read back.
+const { loggers } = vi.hoisted(() => {
+  const created = new Map<string, Record<string, ReturnType<typeof vi.fn>>>();
+  return { loggers: created };
+});
+vi.mock('~/utils/logger', () => ({
+  default: (name: string) => {
+    const existing = loggers.get(name);
+    if (existing != null) {
+      return existing;
+    }
+    const stub = {
+      trace: vi.fn(),
+      debug: vi.fn(),
+      info: vi.fn(),
+      warn: vi.fn(),
+      error: vi.fn(),
+      fatal: vi.fn(),
+    };
+    loggers.set(name, stub);
+    return stub;
+  },
+}));
+const ROUTER_LOGGER = 'growi:features:mastra:mcp:router';
+
 const SITE_URL = 'https://wiki.example.com';
 // RateLimiterMongo's default collection on the mongoose connection.
 const RATE_LIMIT_COLLECTION = 'rlflx';
@@ -74,6 +100,11 @@ const createdHandler = (index: number): McpRequestHandler =>
 
 const flushMicrotasks = () =>
   new Promise<void>((resolve) => setImmediate(resolve));
+
+// The router's logger is created while its module is evaluated, so it is
+// looked up lazily.
+const routerWarnCalls = (): unknown[][] =>
+  loggers.get(ROUTER_LOGGER)?.warn.mock.calls ?? [];
 
 const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 
@@ -162,6 +193,11 @@ describe('MCP router (routes/mcp)', () => {
     vi.mocked(crowi.appService.isMaintenanceMode).mockReturnValue(false);
     createMcpRequestHandlerMock.mockReset();
     createMcpRequestHandlerMock.mockImplementation(createHandler);
+    for (const stub of loggers.values()) {
+      for (const log of Object.values(stub)) {
+        log.mockClear();
+      }
+    }
     await setMcpConfig({ mcpEnabled: true, siteUrl: SITE_URL });
     // Every case comes from the loopback address, hence one IP bucket.
     await mongoose.connection.collection(RATE_LIMIT_COLLECTION).deleteMany({});
@@ -446,6 +482,78 @@ describe('MCP router (routes/mcp)', () => {
 
       expect(overLimit.status).toBe(429);
       expect(overLimit.body).toMatchObject({ jsonrpc: '2.0', id: null });
+    });
+  });
+
+  describe('rejection logs', () => {
+    const SECRET_TOKEN = `secret-${faker.string.hexadecimal({ length: 48 })}`;
+    const EVIL_ORIGIN = 'https://evil.example.com';
+
+    it('logs one warn with the IP and a missing-token reason for a request without a token', async () => {
+      const res = await post(buildApp());
+
+      expect(res.status).toBe(401);
+      expect(routerWarnCalls()).toHaveLength(1);
+      const [fields] = routerWarnCalls()[0];
+      expect(fields).toMatchObject({
+        ip: expect.any(String),
+        reason: 'missing_token',
+      });
+    });
+
+    it('logs one warn with an invalid-token reason, and never the token or the header', async () => {
+      const res = await post(buildApp(), { headers: bearer(SECRET_TOKEN) });
+
+      expect(res.status).toBe(401);
+      expect(routerWarnCalls()).toHaveLength(1);
+      const [fields] = routerWarnCalls()[0];
+      expect(fields).toMatchObject({
+        ip: expect.any(String),
+        reason: 'invalid_token',
+      });
+      expect(JSON.stringify(routerWarnCalls())).not.toContain(SECRET_TOKEN);
+      expect(Object.keys(fields as object)).not.toContain('authorization');
+      expect(Object.keys(fields as object)).not.toContain('headers');
+    });
+
+    it('logs one warn with the Origin value for a cross-origin request, and never the token', async () => {
+      const res = await post(buildApp(), {
+        headers: { ...bearer(SECRET_TOKEN), origin: EVIL_ORIGIN },
+      });
+
+      expect(res.status).toBe(403);
+      expect(routerWarnCalls()).toHaveLength(1);
+      const [fields] = routerWarnCalls()[0];
+      expect(fields).toMatchObject({
+        ip: expect.any(String),
+        reason: 'origin_mismatch',
+        origin: EVIL_ORIGIN,
+      });
+      expect(JSON.stringify(routerWarnCalls())).not.toContain(SECRET_TOKEN);
+    });
+
+    it('writes no rejection log for an authenticated request', async () => {
+      const { token } = await createUserWithToken();
+
+      const res = await post(buildApp(), { headers: bearer(token) });
+
+      expect(res.status).toBe(200);
+      expect(routerWarnCalls()).toHaveLength(0);
+    });
+
+    it('still logs a 429 as a warn naming the IP', async () => {
+      const app = buildApp();
+      for (let i = 0; i < MAX_REQUESTS * USERS_PER_IP; i++) {
+        // biome-ignore lint/performance/noAwaitInLoops: requests are counted one after another
+        await post(app);
+      }
+      loggers.get(ROUTER_LOGGER)?.warn.mockClear();
+
+      const overLimit = await post(app);
+
+      expect(overLimit.status).toBe(429);
+      expect(routerWarnCalls()).toHaveLength(1);
+      expect(String(routerWarnCalls()[0][0])).toContain('too many requests');
     });
   });
 

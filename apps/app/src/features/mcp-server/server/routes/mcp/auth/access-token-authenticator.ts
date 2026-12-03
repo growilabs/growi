@@ -57,7 +57,6 @@ export const authenticateByAccessToken: McpAuthenticator = async (req) => {
   try {
     const owner = await findUsableOwner(token);
     if (owner == null) {
-      logger.debug('Rejected a Bearer access token');
       return INVALID_TOKEN;
     }
     return {
