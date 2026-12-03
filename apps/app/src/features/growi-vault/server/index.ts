@@ -16,6 +16,7 @@ import {
   type VaultReconcileService,
 } from './services/reconcile';
 import { createHistoryStore } from './services/reconcile/reconcile-history-store';
+import { createRenameGate } from './services/rename-gate';
 import { isStaleBootstrapRunner } from './services/resilience';
 import { resolveRevisionId } from './services/resolve-revision-id';
 import { createVaultBootstrapper } from './services/vault-bootstrapper';
@@ -606,6 +607,7 @@ export const initializeVaultFeature = async (crowi: any): Promise<void> => {
       vaultInstruction: VaultInstruction,
       vaultNamespaceMapper: vaultNamespaceMapper as never,
       vaultReconcileLog: VaultReconcileLog,
+      renameGate: createRenameGate(),
       chunkSize: configManager.getConfig('app:vaultReconcileChunkSize'),
     }),
     resilienceLayer: reconcileResilienceLayer,

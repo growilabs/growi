@@ -195,6 +195,7 @@ import { createVaultAdminRouter } from './routes/vault-admin';
 import { createVaultPageRouter } from './routes/vault-page';
 import { createVaultReconcileService } from './services/reconcile';
 import { createHistoryStore } from './services/reconcile/reconcile-history-store';
+import { createReconcileOrchestrator } from './services/reconcile/reconcile-orchestrator';
 import { createVaultBootstrapper } from './services/vault-bootstrapper';
 import { vaultSettingsService } from './services/vault-settings-service';
 
@@ -1623,6 +1624,16 @@ describe('initializeVaultFeature — reconcile init wiring (task 3.3)', () => {
     const callArg = vi.mocked(createHistoryStore).mock.calls[0][0];
     // The first arg should be an object with vaultReconcileLog property
     expect(callArg).toHaveProperty('vaultReconcileLog');
+  });
+
+  it('gives the reconcile orchestrator a rename gate to admit pages through', async () => {
+    const crowi = makeCrowiStub();
+    await initializeVaultFeature(crowi);
+
+    expect(createReconcileOrchestrator).toHaveBeenCalledOnce();
+    const { renameGate } = vi.mocked(createReconcileOrchestrator).mock
+      .calls[0][0];
+    expect(renameGate.admitMany).toBeTypeOf('function');
   });
 
   // -------------------------------------------------------------------------

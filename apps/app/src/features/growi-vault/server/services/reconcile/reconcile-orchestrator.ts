@@ -17,6 +17,7 @@ import type { VaultInstructionModel } from '~/features/growi-vault/server/models
 import type { VaultReconcileLogModel } from '~/features/growi-vault/server/models/vault-reconcile-log';
 import loggerFactory from '~/utils/logger';
 
+import type { RenameGate } from '../rename-gate';
 import type { ReconcileTargetType } from './reconcile-history-store';
 
 const logger = loggerFactory(
@@ -103,6 +104,8 @@ export interface ReconcileOrchestratorDeps {
   };
   /** VaultReconcileLog model — lifecycle record persistence. */
   vaultReconcileLog: Pick<VaultReconcileLogModel, 'updateOne'>;
+  /** Decides whether each streamed page may be written now, and at which path. */
+  renameGate: Pick<RenameGate, 'admitMany'>;
   /** Optional audit log factory. */
   createActivity?: CreateActivity;
   /** Max entries per bulk-upsert instruction per namespace. */
@@ -121,6 +124,7 @@ export function createReconcileOrchestrator(
     vaultInstruction,
     vaultNamespaceMapper,
     vaultReconcileLog,
+    renameGate,
     createActivity,
     chunkSize,
   } = deps;
@@ -151,6 +155,53 @@ export function createReconcileOrchestrator(
         // biome-ignore lint/performance/noAwaitInLoops: sequential flush preserves instruction order
         await flushNamespaceBuffer(namespace, entries);
         buffers.set(namespace, []);
+      }
+    }
+  }
+
+  /**
+   * Asks the rename gate once for the whole batch, then buffers only the pages
+   * it admits for writing, at the path it returns. Held and gone pages are not
+   * written (a held page is recorded on its rename, which writes it when done).
+   */
+  async function admitAndBuffer(
+    batch: ReadonlyArray<StreamedPage & { revision: { toString(): string } }>,
+    namespaceBuffers: Map<string, BulkUpsertEntry[]>,
+  ): Promise<void> {
+    if (batch.length === 0) return;
+    const admissions = await renameGate.admitMany(
+      batch.map((page) => ({
+        id: page._id.toString(),
+        path: page.path ?? '',
+      })),
+    );
+
+    for (const page of batch) {
+      const pageId = page._id.toString();
+      const admission = admissions.get(pageId);
+      if (admission?.kind !== 'write') continue;
+
+      const { current: namespaces } =
+        vaultNamespaceMapper.computePageNamespaces(page as never);
+      const entry: BulkUpsertEntry = {
+        pageId,
+        pagePath: admission.pagePath,
+        revisionId: page.revision.toString(),
+      };
+
+      for (const ns of namespaces) {
+        let buf = namespaceBuffers.get(ns);
+        if (buf == null) {
+          buf = [];
+          namespaceBuffers.set(ns, buf);
+        }
+        buf.push(entry);
+
+        if (buf.length >= chunkSize) {
+          // biome-ignore lint/performance/noAwaitInLoops: sequential flush preserves instruction order
+          await flushNamespaceBuffer(ns, buf);
+          namespaceBuffers.set(ns, []);
+        }
       }
     }
   }
@@ -212,6 +263,9 @@ export function createReconcileOrchestrator(
 
     let processedCount = 0;
     const namespaceBuffers = new Map<string, BulkUpsertEntry[]>();
+    let pendingBatch: Array<
+      StreamedPage & { revision: { toString(): string } }
+    > = [];
 
     try {
       // Step 4–6: Stream pages
@@ -248,33 +302,14 @@ export function createReconcileOrchestrator(
           continue;
         }
 
-        // Compute namespaces for this page
-        const { current: namespaces } =
-          vaultNamespaceMapper.computePageNamespaces(page as never);
-
-        const entry: BulkUpsertEntry = {
-          pageId: page._id.toString(),
-          pagePath: page.path ?? '',
-          revisionId: page.revision.toString(),
-        };
-
-        // Accumulate in per-namespace buffers
-        for (const ns of namespaces) {
-          let buf = namespaceBuffers.get(ns);
-          if (buf == null) {
-            buf = [];
-            namespaceBuffers.set(ns, buf);
-          }
-          buf.push(entry);
-
-          // Step 5: Flush when buffer reaches chunkSize
-          if (buf.length >= chunkSize) {
-            // biome-ignore lint/performance/noAwaitInLoops: sequential flush preserves instruction order
-            await flushNamespaceBuffer(ns, buf);
-            namespaceBuffers.set(ns, []);
-          }
+        pendingBatch.push({ ...page, revision: page.revision });
+        if (pendingBatch.length >= chunkSize) {
+          await admitAndBuffer(pendingBatch, namespaceBuffers);
+          pendingBatch = [];
         }
       }
+
+      await admitAndBuffer(pendingBatch, namespaceBuffers);
 
       // Step 7: Flush remaining buffers after stream ends
       await flushAllBuffers(namespaceBuffers);
