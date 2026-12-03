@@ -35,19 +35,28 @@ type JsonRpcResponse = {
   readonly error?: { readonly code: number; readonly message: string };
 };
 
+type JsonRpcMessage = JsonRpcResponse & {
+  readonly method?: string;
+  readonly params?: Record<string, unknown>;
+};
+
+const readSseMessages = (text: string): JsonRpcMessage[] =>
+  text
+    .split('\n')
+    .filter((line) => line.startsWith('data: ') && line.length > 6)
+    .map((line) => JSON.parse(line.slice('data: '.length)));
+
 // 2025-era answers come as an SSE stream; the 2026-07-28 answers as JSON.
 const readJsonRpc = (res: Response): JsonRpcResponse => {
   const { text } = res;
   if (!res.headers['content-type']?.startsWith('text/event-stream')) {
     return JSON.parse(text);
   }
-  const dataLine = text
-    .split('\n')
-    .find((line) => line.startsWith('data: ') && line.length > 6);
-  if (dataLine == null) {
+  const [first] = readSseMessages(text);
+  if (first == null) {
     expect.unreachable(`no data event in the SSE body: ${text}`);
   }
-  return JSON.parse(dataLine.slice('data: '.length));
+  return first;
 };
 
 const INTERNAL_ERROR = { code: -32603, message: 'Internal server error' };
@@ -78,6 +87,36 @@ const postLegacyTo = (app: express.Express, body: Record<string, unknown>) =>
     .set('MCP-Protocol-Version', LEGACY_VERSION)
     .buffer(true)
     .send({ jsonrpc: '2.0', ...body });
+
+const postModernTo = (
+  app: express.Express,
+  body: {
+    readonly id: number;
+    readonly method: string;
+    readonly params?: Record<string, unknown>;
+  },
+) =>
+  request(app)
+    .post('/mcp')
+    .set('Accept', ACCEPT)
+    .set('MCP-Protocol-Version', MODERN_VERSION)
+    .set('Mcp-Method', body.method)
+    .buffer(true)
+    .send({
+      jsonrpc: '2.0',
+      ...body,
+      params: {
+        ...body.params,
+        _meta: {
+          [PROTOCOL_VERSION_META_KEY]: MODERN_VERSION,
+          [CLIENT_CAPABILITIES_META_KEY]: {},
+        },
+      },
+    });
+
+// Bounds the wait for a stream that would otherwise stay open; the deadline
+// aborts the request, which also tears the SDK's subscription down.
+const LISTEN_DEADLINE_MS = 2_000;
 
 describe('createMcpRequestHandler (real MCP SDK)', () => {
   let handler: McpRequestHandler;
@@ -125,23 +164,7 @@ describe('createMcpRequestHandler (real MCP SDK)', () => {
   });
 
   it('answers a 2026-07-28 server/discover', async () => {
-    const res = await request(app)
-      .post('/mcp')
-      .set('Accept', ACCEPT)
-      .set('MCP-Protocol-Version', MODERN_VERSION)
-      .set('Mcp-Method', 'server/discover')
-      .buffer(true)
-      .send({
-        jsonrpc: '2.0',
-        id: 2,
-        method: 'server/discover',
-        params: {
-          _meta: {
-            [PROTOCOL_VERSION_META_KEY]: MODERN_VERSION,
-            [CLIENT_CAPABILITIES_META_KEY]: {},
-          },
-        },
-      });
+    const res = await postModernTo(app, { id: 2, method: 'server/discover' });
 
     expect(res.status).toBe(200);
     const message = readJsonRpc(res);
@@ -186,6 +209,64 @@ describe('createMcpRequestHandler (real MCP SDK)', () => {
       ]),
     );
     expect(tools).toHaveLength(2);
+  });
+
+  it('advertises the tools without list-change notifications on initialize', async () => {
+    const res = await request(app)
+      .post('/mcp')
+      .set('Accept', ACCEPT)
+      .buffer(true)
+      .send({
+        jsonrpc: '2.0',
+        id: 10,
+        method: 'initialize',
+        params: {
+          protocolVersion: LEGACY_VERSION,
+          capabilities: {},
+          clientInfo: { name: 'test-client', version: '1.0.0' },
+        },
+      });
+
+    expect(readJsonRpc(res).result).toHaveProperty(
+      'capabilities.tools.listChanged',
+      false,
+    );
+  });
+
+  it('advertises the tools without list-change notifications on server/discover', async () => {
+    const res = await postModernTo(app, { id: 11, method: 'server/discover' });
+
+    expect(readJsonRpc(res).result).toHaveProperty(
+      'capabilities.tools.listChanged',
+      false,
+    );
+  });
+
+  it('completes a 2026-07-28 subscriptions/listen at once instead of holding the stream open', async () => {
+    const res = await postModernTo(app, {
+      id: 12,
+      method: 'subscriptions/listen',
+      params: {
+        notifications: {
+          toolsListChanged: true,
+          promptsListChanged: true,
+          resourcesListChanged: true,
+          resourceSubscriptions: ['growi://page/1'],
+        },
+      },
+    }).timeout({ deadline: LISTEN_DEADLINE_MS });
+
+    expect(res.status).toBe(200);
+    expect(readSseMessages(res.text)).toEqual([
+      expect.objectContaining({
+        method: 'notifications/subscriptions/acknowledged',
+        params: expect.objectContaining({ notifications: {} }),
+      }),
+      expect.objectContaining({
+        id: 12,
+        result: expect.objectContaining({ resultType: 'complete' }),
+      }),
+    ]);
   });
 
   it('answers GET with 405', async () => {

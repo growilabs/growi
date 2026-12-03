@@ -184,6 +184,16 @@
   - _Boundary: McpRouter, McpAuth_
   - _Depends: 4.5, 6.1_
 
+- [x] 6.4 ツールの一覧の変更通知を広告せず、通知を待つ接続を開いたままにしない
+  - `McpServer` を作るときに `capabilities: { tools: { listChanged: false } }` を渡す。GROWI はツールの一覧を変えないので、変更の通知を広告しない
+  - 2026-07-28 版の `subscriptions/listen` に対して、SDK が完了の結果を返してすぐに接続を閉じ、購読をプロセス内に残さないことを、テストで固定する。`server/discover` と `initialize` の応答が `listChanged: true` を返さないことも固定する
+  - requirements.md の 3.6 を、通知を待つ接続を開いたままにしない、という内容に直す（番号は変えない）。design.md の 3.6 の対応、McpRouter と GrowiMcpServerFactory の記述、Testing Strategy を直し、ツールの一覧が動的になるときに見直す条件を書く
+  - 開発サーバーで Claude Code を接続し、`subscriptions/listen` への応答がすぐ閉じること、Claude Code が送り直しを繰り返さないこと、接続確認・ツールの一覧・2 つのツールの呼び出しが動くことを確かめる。送り直しが止まらない場合は、実装を変えずに利用者に報告する
+  - 完了の状態: テストが通る。実機での確認の結果が research.md に記録され、「動き始めたエンドポイントでの確認」の対処の案と Risks の項目が、決まった内容に書き直されている
+  - _Requirements: 3.6_
+  - _Boundary: GrowiMcpServerFactory, McpRequestHandler_
+  - _Depends: 6.2_
+
 - [ ] 7. 検証: 通しの動作、本番ビルド、実機
 - [ ] 7.1 開発サーバーで、通しの動作を確かめる
   - 個人設定で発行したアクセストークンで、2025 年の版と 2026-07-28 版の両方の接続確認、ツールの一覧、2 つのツールの呼び出しを行う
@@ -234,6 +244,7 @@
 - グローバルのレート制限（`server/routes/index.js`）はマウントより後にある。ルーターが応答したリクエストは通らないので、二重には数えられない。素通りしたリクエストは、グローバルの側で 1 回だけ数えられる。
 - 無効時（またはサイト URL 未設定時）の `/_api/v3/mcp` は、存在しないパスと同じ応答になる。未認証の POST は 404 の HTML、GET は `/login` への 302 である。
 - アクセストークンは `POST /_api/v3/personal-setting/access-token` で作る。`expiredAt` が必須である。
-- 未決（設計の判断待ち。決まるまでタスク 7 に進まない）: SDK は 2026-07-28 版の `subscriptions/listen` を、開いたままの SSE で受け付ける（要件 3.6 と違う）。確認の内容と対処の案は、research.md の「動き始めたエンドポイントでの確認」にある。
+- SDK は 2026-07-28 版の `subscriptions/listen` を、開いたままの SSE で受け付ける（`listChanged: true` を広告している場合）。対処は、`listChanged` を広告しないことに決まった（タスク 6.4）。確認の内容は、research.md の「動き始めたエンドポイントでの確認」にある。
 - SDK は SSE の応答に `Cache-Control: no-cache, no-transform` を付ける。`compression` はこれを圧縮しない。SDK を上げるときは、この前提を確かめ直す。
 - Claude Code 2.1.334 は、2026-07-28 版だけを送る。`initialize` の代わりに `server/discover` を送り、`Origin` もバッチも送らない。
+- `listChanged: false` を広告すると、`subscriptions/listen` は確認と完了の結果を返してすぐ閉じる。Claude Code 2.1.335 は、この形では `subscriptions/listen` を送らない。リソースやプロンプトを登録すると、SDK はそれらの `listChanged` を既定で広告するので、登録するときは同じ指定を足す（結合テストが、全種類の申し込みで検出する）。

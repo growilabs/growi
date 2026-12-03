@@ -26,7 +26,11 @@ export const createGrowiMcpServerFactory =
     const caller = readCallerContext(ctx.authInfo);
     const server = new McpServer(
       { name: 'GROWI', version },
-      { instructions: INSTRUCTIONS },
+      {
+        instructions: INSTRUCTIONS,
+        // The tool list never changes (see research.md's listChanged Decision).
+        capabilities: { tools: { listChanged: false } },
+      },
     );
 
     registerMcpTools(server, MCP_TOOL_DECLARATIONS, caller, {

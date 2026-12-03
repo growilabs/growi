@@ -67,6 +67,10 @@
 
 - `searchPages` / `readPageContent` の結果の型の変更。エージェント用のツールが、この結果を既存の出力へ写している。
 
+次の変更は、この spec の 3.6 の扱い（GrowiMcpServerFactory の `listChanged: false`）の見直しを要する。
+
+- ツールの一覧が動的になること（利用者ごとのツール、プラグインが足すツール、`change-proposal` umbrella が足すツールを設定で出し入れする、など）や、更新の通知を持つリソース・プロンプトを公開すること。そのときは `listChanged` を広告し直し、開いたままの接続の扱いを設計する: 購読の上限、回数制限（購読を始めるときの 1 回しか数えない）、リバースプロキシの切断時間、複数インスタンスへの通知の配り方（SDK の既定のイベントバスはプロセス内だけ）、無効にしたときに開いている接続を閉じること。
+
 ## Architecture
 
 ### Existing Architecture Analysis
@@ -260,6 +264,7 @@ flowchart TD
 - 認証は、利用者単位の回数制限より前に置く。未認証のリクエストは、IP 単位の制限だけが数える。
 - バッチの拒否は、回数制限の後に置く。拒否されるリクエストも 1 回として数える。
 - GET と DELETE は、認証済みなら SDK のハンドラが 405 を返す（3.6）。未認証なら 401 になる。
+- 2026-07-28 版の `subscriptions/listen`（POST）は、ほかのリクエストと同じ流れで SDK のハンドラに届く。GROWI は購読できる通知を広告しないので、SDK は 200 の SSE で、空の購読の確認（`notifications/subscriptions/acknowledged`）と `resultType: "complete"` の結果を書いて、すぐに閉じる（3.6、GrowiMcpServerFactory）。
 - SDK のハンドラ（`toNodeHandler` で包んだもの）は、応答を自分で書いて終える。呼んだ後は、応答を書かず、`next()` も呼ばない。例外が出て、ヘッダーをまだ送っていないときだけ 500 を返す。
 
 ### ツール呼び出しの流れ
@@ -312,7 +317,7 @@ sequenceDiagram
 | 3.1, 3.2 | 接続確認、ツールの一覧 | GrowiMcpServerFactory、McpToolDeclarations | `McpServer`、`createMcpHandler` | — |
 | 3.3 | 2026-07-28 版と 2025 年の各版 | McpRequestHandler、McpRouter のマウント位置 | `createMcpHandler` の `legacy: 'stateless'`、`mongoSanitize` より前にマウントするので本文が削られない | — |
 | 3.4, 3.5 | 状態に頼らない、複数インスタンス | GrowiMcpServerFactory、McpRouter | プロセス内に利用者ごとの状態を持たない | — |
-| 3.6 | GET / DELETE は非対応 | McpRequestHandler | SDK のハンドラの 405 | 処理の流れ |
+| 3.6 | 通知を待つ接続を開いたままにしない | McpRequestHandler、GrowiMcpServerFactory | GET / DELETE は SDK のハンドラの 405。`listChanged: false` により、2026-07-28 版の `subscriptions/listen` は、確認の通知と完了の結果を書いてすぐに閉じる | 処理の流れ |
 | 3.7, 3.8 | 読み取り専用の表示、説明 | McpToolDeclarations | annotation、description | — |
 | 3.9 | 一覧は設定によらず同じ | McpToolDeclarations | 一覧は静的な宣言 | — |
 | 3.10 | メンテナンス中は 503 | McpRouter | ルーターの先頭に `unavailableWhenMaintenanceModeForApi` を置く | 処理の流れ |
@@ -355,7 +360,7 @@ sequenceDiagram
 | McpRouter | Route（軽い層） | 処理の流れを組み立てる | 1.2, 1.3, 1.4, 1.8, 1.10, 1.11, 2.7, 2.8, 2.12, 3.4, 3.5, 3.10, 3.11, 3.12, 6.1, 6.2, 6.3, 6.7, 7.4, 8.3, 8.5, 8.6, 8.7 | McpAuth (P0)、consumeUserPoints (P0)、McpRequestHandler (P0) | API |
 | McpAuth | Route（軽い層） | 認証の差し込み口 | 2.1〜2.11, 8.4 | AccessToken モデル (P0) | Service |
 | McpRequestHandler | Route（重い層） | SDK のハンドラへの受け渡し | 3.3, 3.6 | `@modelcontextprotocol/server`・`node` (P0)、GrowiMcpServerFactory (P0) | Service |
-| GrowiMcpServerFactory | Service | リクエストごとの `McpServer` の組み立て | 3.1, 3.2, 3.4, 3.5 | `@modelcontextprotocol/server` (P0)、registerMcpTools (P0) | Service |
+| GrowiMcpServerFactory | Service | リクエストごとの `McpServer` の組み立て | 3.1, 3.2, 3.4, 3.5, 3.6 | `@modelcontextprotocol/server` (P0)、registerMcpTools (P0) | Service |
 | McpToolDeclarations / registerMcpTools | Service | 公開するツールの宣言と、実行役 | 3.7, 3.8, 3.9, 4.2, 4.3, 4.6, 4.7, 4.8, 5.6, 5.7, 5.8, 5.9, 7.1, 7.2, 7.3 | searchPages (P0)、readPageContent (P0)、ActivityService (P1) | Service |
 | searchPages / readPageContent | Shared core | ツールの中身 | 4.1, 4.4, 4.5, 4.6, 4.7, 4.9, 5.1〜5.7, 8.1, 8.2 | SearchService (P0)、Page モデル (P0) | Service |
 | RateLimiterPoints / RateLimiterConfig | Infra | 利用者単位と IP 単位の計数、既定の設定 | 6.1〜6.6 | `rate-limiter-flexible` (P0) | Service |
@@ -382,7 +387,7 @@ sequenceDiagram
   - IP 単位の回数の計数: `consumeIpPoints` を呼ぶ（6.4）。
   - 送信元の検査: `isAllowedOrigin` で確かめ、許可しない `Origin` には 403 を返す。
 - `@modelcontextprotocol/*` と `@mastra/*` を静的に読み込まない。重い層（`mcp-request-handler.ts`）の読み込みと保持は、`lazy-mcp-request-handler.ts` に任せる。
-- プロセス内に、利用者や接続ごとの状態を持たない。保持するのは、`lazy-mcp-request-handler.ts` が持つ、読み込んだハンドラの Promise だけである。
+- プロセス内に、利用者や接続ごとの状態を持たない。保持するのは、`lazy-mcp-request-handler.ts` が持つ、読み込んだハンドラの Promise だけである。SDK のハンドラも、`subscriptions/listen` の購読をプロセス内に残さない（GrowiMcpServerFactory の `listChanged: false`）。
 - `isMcpAvailable()` が偽のリクエストを受けたら、素通しする前に `release()` を呼ぶ（8.7）。
 
 **LazyMcpRequestHandler（`lazy-mcp-request-handler.ts`）**
@@ -420,7 +425,7 @@ export const factory: (crowi: Crowi) => express.Router;
 
 | Method | Endpoint | Request | Response | Errors |
 |--------|----------|---------|----------|--------|
-| POST | `/_api/v3/mcp` | JSON-RPC 2.0 のメッセージ 1 件。`Authorization: Bearer <token>` | MCP の応答（2025 年の各版は SSE、2026-07-28 版は JSON） | 400（バッチ）、401、403（送信元）、429、500、503 |
+| POST | `/_api/v3/mcp` | JSON-RPC 2.0 のメッセージ 1 件。`Authorization: Bearer <token>` | MCP の応答（2025 年の各版は SSE、2026-07-28 版は JSON。2026-07-28 版の `subscriptions/listen` だけは、すぐに閉じる SSE） | 400（バッチ）、401、403（送信元）、429、500、503 |
 | GET / DELETE | `/_api/v3/mcp` | — | — | 401（未認証）、405（認証済み） |
 
 - マウント: `express-init.js` の `bodyParser.json` の直後、セッションの前に、`app.use(MCP_ENDPOINT_PATH, mcpRouteFactory(crowi))` を置く。`express-init.js` は起動時に読み込まれるので、ルーターのファイル（軽い層）は `@modelcontextprotocol/*` を静的に読み込んではならない。drift spec が、起動の入口からの連鎖として検査する。`app.use` は前方一致で、大文字と小文字や末尾のスラッシュも区別しないので、`/_api/v3/mcp/`、`/_api/v3/MCP`、`/_api/v3/mcp/xxx` もルーターに届く。
@@ -695,9 +700,11 @@ export const createGrowiMcpServerFactory: (
 
 - ファクトリは、リクエストごとに次を行う。
   1. `readCallerContext(ctx.authInfo)` で呼び出し元を取り出す。
-  2. `new McpServer({ name: 'GROWI', version }, { instructions })` を作る。
+  2. `new McpServer({ name: 'GROWI', version }, { instructions, capabilities: { tools: { listChanged: false } } })` を作る。
   3. `registerMcpTools(server, MCP_TOOL_DECLARATIONS, caller, deps)` でツールを登録する。
 - `instructions` には、ツールの使い方（「`search_pages` で探してから、`get_page_content` で本文を読む」）を短く書く。`initialize` と `server/discover` の両方の応答に載る（検証で確認）。
+- `listChanged: false` で、ツールの一覧の変更の通知を広告しない。GROWI はツールの一覧を変えないので、送る通知が無い。SDK の既定（`registerTool` が `listChanged ?? true` を広告する）のままだと、SDK は 2026-07-28 版の `subscriptions/listen` を、開いたままの SSE で受け付け、購読をプロセス内に持つ。広告しなければ、購読できる通知が無いので、SDK は確認の通知と完了の結果を書いてすぐに閉じ、購読もタイマーも残さない（3.6）。判断の経緯は research.md の「動き始めたエンドポイントでの確認」にある。
+  - この動作は SDK（`@modelcontextprotocol/server` 2.4.0）の実装に依る。SDK を上げるときは、明示した `false` が `registerTool` の後も残ることと、`subscriptions/listen` がすぐに閉じることを確かめ直す。`mcp-request-handler.integ.ts` が、どちらが崩れても失敗する。
 - サーバーはリクエストごとに作って捨てる。インスタンスをまたいで共有する状態は無い（3.4、3.5）。
 - リソース、プロンプトは登録しない。
 
@@ -984,7 +991,9 @@ HTTP の層のエラーと、ツールの結果としてのエラーを分ける
   - `tools/list` が 2 つのツールを、annotation つきで返す（3.2、3.7）。
   - `initialize` を経ていない `tools/call` に応答する（3.4）。
   - `tools/call` で Activity が 1 件、ツールのアクションで記録される。`tools/list` では記録されない（7.1、7.3）。
-  - GET に 405 を返す（3.6）。
+  - GET と DELETE に 405 を返す（3.6）。
+  - `initialize` と `server/discover` の応答が、`capabilities.tools.listChanged` を `false` で返す（3.6）。
+  - 2026-07-28 版の `subscriptions/listen`（`notifications: { toolsListChanged: true }`）の応答が、短い期限の内に自分で終わる。本文は、空の購読の確認と `resultType: "complete"` の結果の 2 件だけである（3.6）。
 - **管理 API**（`put-mcp-settings.integ.ts`）: 管理者でない利用者は拒否される（1.7）。保存すると `app:mcpEnabled` が変わる。応答がすぐ終わっても、Activity に操作した管理者が残る（`activity-recording` の drift test）。
 
 ### Guard / Drift Specs
