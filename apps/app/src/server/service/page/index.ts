@@ -73,6 +73,7 @@ import { prisma } from '~/utils/prisma';
 
 import {
   capturePreviousGrantState,
+  type PageRenameFinishedEvent,
   type PageUpdateManyEventExtras,
 } from '../../events/page';
 import type { ObjectIdLike } from '../../interfaces/mongoose-utils';
@@ -906,7 +907,32 @@ class PageService implements IPageService {
       await Page.removeLeafEmptyPagesRecursively(page.parent);
     }
 
-    await PageOperation.findByIdAndDelete(pageOpId);
+    const deletedPageOp = await PageOperation.findByIdAndDelete(pageOpId);
+    // Emitted only after the deletion: see design.md (PageService Event Contract)
+    if (deletedPageOp != null) {
+      this.emitRenameFinished(deletedPageOp, newPagePathSanitized);
+    }
+  }
+
+  private emitRenameFinished(
+    deletedPageOp: PageOperationDocument,
+    toPath: string,
+  ): void {
+    const changedPageIds = deletedPageOp.changedPageIds ?? [];
+    if (changedPageIds.length === 0) {
+      return;
+    }
+    const event: PageRenameFinishedEvent = {
+      fromPath: deletedPageOp.fromPath,
+      toPath,
+      changedPageIds: changedPageIds.map((id) => id.toString()),
+    };
+    // The rename has already completed; a failing listener must not fail it.
+    try {
+      this.pageEvent.emit('renameFinished', event);
+    } catch (err) {
+      logger.error('A renameFinished listener failed', err);
+    }
   }
 
   async resumeRenameSubOperation(
