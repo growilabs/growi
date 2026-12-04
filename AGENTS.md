@@ -45,6 +45,11 @@ After each upgrade, check the diff and re-apply the local edits: no "Think in En
 generate responses in English" line, no "even a 1% chance … invoke it" line, steering
 described as not auto-loaded, and the spec-lifecycle and Phase 3 lines kept.
 
+The same upgrade regenerates the `kiro-*` skills, so do not edit them: put anything a
+generated skill should also do into a rule, as `review.md` does for the design-quality
+check in `kiro-review` and `kiro-validate-impl`. (`kiro-spec-cleanup` is this repository's
+own skill, not generated.)
+
 ### Cursor Agent (no dual management)
 
 Cursor natively loads `AGENTS.md` / nested `AGENTS.md`, and discovers skills under
@@ -65,6 +70,7 @@ Every file in `.claude/rules/` is loaded into every session, except these, which
 `paths:` frontmatter limits to matching files:
 
 - `model.md` — `apps/app/src/server/models/**` (Mongoose → Prisma migration rules)
+- `module-design.md` — source files under `apps/`, `packages/` and `bin/`, and `.kiro/specs/**` (module-shape conventions)
 - `spec-lifecycle.md` — `.kiro/specs/**` (amend specs fold back into their target)
 - `github-actions-workflows.md` — `.github/workflows/**` (no comments inside `if: |`)
 

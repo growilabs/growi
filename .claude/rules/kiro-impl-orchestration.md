@@ -63,7 +63,8 @@ tiers in `.claude/rules/model-selection.md`):
 
 ## 4. Final review runs adversarially on Opus
 
-After all tasks are implemented, the feature-level review/validation gate
+After all tasks are implemented (and after the §6 simplify pass), the feature-level
+review/validation gate
 (`/kiro-validate-impl`, applying the `kiro-review` protocol) must run on an **Opus** tier
 model, as a **fresh** subagent — never the implementer reviewing its own work. This sits
 on top of the per-task reviewer, not instead of it: the per-task gate catches local
@@ -78,6 +79,7 @@ Before the first subagent dispatch of a `/kiro-impl` run, output this block:
 Orchestration plan
 - Mode: <autonomous|manual> (<argument default | policy override | user request>)
 - Implementer model: <per-task assignment, e.g. 1.1 Sonnet / 1.2 Opus>
+- Simplify pass: <yes | skipped (reason)>
 - Final review model: <model>
 ```
 
@@ -88,6 +90,33 @@ continuing.
 Pass the assigned model explicitly on every Agent dispatch. The skill's dispatch steps
 name no model, so an implicit one silently falls back to the host default and §3 / §4
 never take effect.
+
+## 6. Trial: a `/simplify` pass before the final review
+
+After all tasks are implemented and before the §4 final review, run `/simplify`. It looks
+only for reuse, needless complexity, wasted work, and symptom-level fixes, and it edits
+the code. Its cleanup agents can run on a Sonnet tier model. Skip the pass only when the
+run changed no source code or the user says to.
+
+- **Scope**: only the lines this run's task commits added or changed. Note the commit
+  before the first task and give `/simplify` the range from it. Do not rewrite test files
+  or spec documents, and do not edit outside the tasks' `_Boundary:_`.
+- **Before applying a finding**, check it against the spec's `design.md` / `research.md`
+  Decisions, its `tasks.md`, and the existing tests. Skip a finding that contradicts a
+  decided shape or would change specified behavior. A check or branch that looks
+  redundant may be there because a per-task review asked for it; when you cannot tell
+  why it exists, skip it. List every skipped finding with the reason.
+- **After applying**, re-run lint and tests for the packages the pass touched, and commit
+  the result separately from the task commits.
+- **Hand that commit to the final reviewer** and have it read the pass's diff line by
+  line against the tasks' acceptance criteria and the existing behavior. The final
+  review does not otherwise re-check per-task criteria, so nothing else reads these edits.
+- In the run summary, report the findings fixed, the findings skipped, and the final
+  review's verdict.
+
+This is a trial. That the pass shrinks the code is established; whether it reduces
+final-review rounds is not yet measured, and the summary line above is the data for
+deciding whether to keep it.
 
 ## Out of scope here: TDD
 

@@ -10,4 +10,5 @@ id so this survives model releases.
 - **Opus** — architectural decisions, tricky debugging, subtle correctness, review,
   and orchestrating other agents.
 
-`/kiro-impl` applies these tiers per task; see `kiro-impl-orchestration.md`.
+`/kiro-impl` applies these tiers per task; see `kiro-impl-orchestration.md`. When a
+review must run in an Opus-tier subagent is in `review.md`.
