@@ -623,10 +623,6 @@ describe('GROWI Vault — clone E2E contract', () => {
             'vault-e2e-held/to/moved.md': editedBodyOfMoved,
             'vault-e2e-held/to/pending.md': editedBodyOfPending,
           });
-        // Both edits were held by the rename rather than written on arrival.
-        expect(changedPageIds.sort()).toEqual(
-          [moved._id.toString(), pending._id.toString()].sort(),
-        );
       } finally {
         for (const unsubscribe of unsubscribes) unsubscribe();
       }

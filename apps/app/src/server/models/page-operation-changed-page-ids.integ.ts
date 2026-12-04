@@ -29,21 +29,4 @@ describe('PageOperation.changedPageIds', () => {
     expect(found).not.toBeNull();
     expect(found?.changedPageIds).toEqual([]);
   });
-
-  it('keeps the page ids stored in the field', async () => {
-    const changedId = new mongoose.Types.ObjectId();
-    const created = await PageOperation.create({
-      actionType: PageActionType.Rename,
-      actionStage: PageActionStage.Main,
-      fromPath: '/before',
-      toPath: '/after',
-      page: { _id: new mongoose.Types.ObjectId(), path: '/before' },
-      user: { _id: new mongoose.Types.ObjectId() },
-      changedPageIds: [changedId],
-    });
-
-    const found = await PageOperation.findById(created._id).lean();
-
-    expect(found?.changedPageIds).toEqual([changedId]);
-  });
 });

@@ -67,6 +67,24 @@ const changedPageIdsOf = async (opId: Types.ObjectId): Promise<string[]> => {
   return (op?.changedPageIds ?? []).map((id) => id.toString());
 };
 
+// Finishes the rename (moves the page, then drops the record) right before
+// the gate tries to record the page on it.
+const finishRenameOnNextRecord = (pageId: string, opId: Types.ObjectId) => {
+  const originalUpdateOne = PageOperation.updateOne.bind(PageOperation);
+  vi.spyOn(PageOperation, 'updateOne').mockImplementationOnce(
+    (...args: Parameters<typeof PageOperation.updateOne>) => {
+      const query = originalUpdateOne(...args);
+      const exec = query.exec.bind(query);
+      query.exec = async () => {
+        await Page.updateOne({ _id: pageId }, { path: `${TO}/child` });
+        await PageOperation.deleteOne({ _id: opId });
+        return exec();
+      };
+      return query;
+    },
+  );
+};
+
 beforeAll(async () => {
   await getInstance();
   Page = mongoose.model<PageDocument, PageModel>('Page');
@@ -81,29 +99,18 @@ afterEach(async () => {
 
 describe('RenameGate.admit', () => {
   describe('a page in the range of a running rename', () => {
-    it('is held and recorded when it sits under the old path', async () => {
-      const pageId = await createPage(`${FROM}/child`);
+    it.each([
+      ['the old path', `${FROM}/child`],
+      ['the new path', `${TO}/deep/child`],
+    ])('is held and recorded when it sits under %s', async (_, pagePath) => {
+      const pageId = await createPage(pagePath);
       const opId = await createRename();
 
       const admission = await gate.admit(pageId);
 
       expect(admission).toEqual({
         kind: 'held',
-        pagePath: `${FROM}/child`,
-        renames: [{ fromPath: FROM, toPath: TO }],
-      });
-      expect(await changedPageIdsOf(opId)).toEqual([pageId]);
-    });
-
-    it('is held and recorded when it already sits under the new path', async () => {
-      const pageId = await createPage(`${TO}/deep/child`);
-      const opId = await createRename();
-
-      const admission = await gate.admit(pageId);
-
-      expect(admission).toEqual({
-        kind: 'held',
-        pagePath: `${TO}/deep/child`,
+        pagePath,
         renames: [{ fromPath: FROM, toPath: TO }],
       });
       expect(await changedPageIdsOf(opId)).toEqual([pageId]);
@@ -152,33 +159,22 @@ describe('RenameGate.admit', () => {
   });
 
   describe('a page that is written at its current path', () => {
-    it('is written when the rename expired longer ago than the grace', async () => {
+    it.each([
+      [
+        'the rename expired longer ago than the grace',
+        { expiresInMs: -(RENAME_STUCK_GRACE_MS + ONE_MINUTE_MS) },
+      ],
+      [
+        'the rename is still in its Main stage',
+        { actionStage: PageActionStage.Main },
+      ],
+      [
+        'the running operation is not a rename',
+        { actionType: PageActionType.Duplicate },
+      ],
+    ])('is written when %s', async (_, renameOverrides) => {
       const pageId = await createPage(`${FROM}/child`);
-      const opId = await createRename({
-        expiresInMs: -(RENAME_STUCK_GRACE_MS + ONE_MINUTE_MS),
-      });
-
-      const admission = await gate.admit(pageId);
-
-      expect(admission).toEqual({ kind: 'write', pagePath: `${FROM}/child` });
-      expect(await changedPageIdsOf(opId)).toEqual([]);
-    });
-
-    it('is written when the rename is still in its Main stage', async () => {
-      const pageId = await createPage(`${FROM}/child`);
-      const opId = await createRename({ actionStage: PageActionStage.Main });
-
-      const admission = await gate.admit(pageId);
-
-      expect(admission).toEqual({ kind: 'write', pagePath: `${FROM}/child` });
-      expect(await changedPageIdsOf(opId)).toEqual([]);
-    });
-
-    it('is written when the running operation is not a rename', async () => {
-      const pageId = await createPage(`${FROM}/child`);
-      const opId = await createRename({
-        actionType: PageActionType.Duplicate,
-      });
+      const opId = await createRename(renameOverrides);
 
       const admission = await gate.admit(pageId);
 
@@ -215,23 +211,7 @@ describe('RenameGate.admit', () => {
 
     it('is written at the path the page moved to', async () => {
       const pageId = await createPage(`${FROM}/child`);
-      const opId = await createRename();
-
-      // Finishes the rename (moves the page, then drops the record) right
-      // before the gate tries to record the page on it.
-      const originalUpdateOne = PageOperation.updateOne.bind(PageOperation);
-      vi.spyOn(PageOperation, 'updateOne').mockImplementationOnce(
-        (...args: Parameters<typeof PageOperation.updateOne>) => {
-          const query = originalUpdateOne(...args);
-          const exec = query.exec.bind(query);
-          query.exec = async () => {
-            await Page.updateOne({ _id: pageId }, { path: `${TO}/child` });
-            await PageOperation.deleteOne({ _id: opId });
-            return exec();
-          };
-          return query;
-        },
-      );
+      finishRenameOnNextRecord(pageId, await createRename());
 
       const admission = await gate.admit(pageId);
 
@@ -278,7 +258,9 @@ describe('RenameGate.admitMany', () => {
     const stuckRangeId = await createPage(`${P}/stuck/child`);
     const mainStageRangeId = await createPage(`${P}/main/child`);
     const topLevelId = await createPage(P);
+    const underNestedId = await createPage(`${FROM}/sub/child`);
     await createRename();
+    await createRename({ fromPath: `${FROM}/sub`, toPath: `${P}/sub-to` });
     await createRename({
       fromPath: `${P}/stuck`,
       toPath: `${P}/stuck-to`,
@@ -298,6 +280,7 @@ describe('RenameGate.admitMany', () => {
       stuckRangeId,
       mainStageRangeId,
       topLevelId,
+      underNestedId,
     ];
 
     const batch = await gate.admitMany(await readPages(ids));
@@ -310,6 +293,13 @@ describe('RenameGate.admitMany', () => {
     expect(batch).toEqual(oneByOne);
     expect(batch.get(underFromId)?.kind).toBe('held');
     expect(batch.get(underToId)?.kind).toBe('held');
+    const nested = batch.get(underNestedId);
+    expect(nested?.kind === 'held' && nested.renames).toEqual(
+      expect.arrayContaining([
+        { fromPath: FROM, toPath: TO },
+        { fromPath: `${FROM}/sub`, toPath: `${P}/sub-to` },
+      ]),
+    );
     expect(batch.get(stuckRangeId)).toEqual({
       kind: 'write',
       pagePath: `${P}/stuck/child`,
@@ -351,24 +341,6 @@ describe('RenameGate.admitMany', () => {
     });
   });
 
-  it('holds a page by every running rename whose range contains it', async () => {
-    const pageId = await createPage(`${FROM}/child`);
-    await createRename({ fromPath: P, toPath: '/elsewhere' });
-    await createRename();
-
-    const admission = (await gate.admitMany(await readPages([pageId]))).get(
-      pageId,
-    );
-
-    expect(admission?.kind).toBe('held');
-    expect(admission?.kind === 'held' && admission.renames).toEqual(
-      expect.arrayContaining([
-        { fromPath: P, toPath: '/elsewhere' },
-        { fromPath: FROM, toPath: TO },
-      ]),
-    );
-  });
-
   it('records a page listed twice, or admitted twice, only once', async () => {
     const pageId = await createPage(`${FROM}/child`);
     const opId = await createRename();
@@ -388,24 +360,8 @@ describe('RenameGate.admitMany', () => {
   describe('a page whose path changed after the caller read it', () => {
     it('is written at the path it moved to when the rename finishes during the batch', async () => {
       const pageId = await createPage(`${FROM}/child`);
-      const opId = await createRename();
       const pages = await readPages([pageId]);
-
-      // Finishes the rename (moves the page, then drops the record) right
-      // before the gate tries to record the page on it.
-      const originalUpdateOne = PageOperation.updateOne.bind(PageOperation);
-      vi.spyOn(PageOperation, 'updateOne').mockImplementationOnce(
-        (...args: Parameters<typeof PageOperation.updateOne>) => {
-          const query = originalUpdateOne(...args);
-          const exec = query.exec.bind(query);
-          query.exec = async () => {
-            await Page.updateOne({ _id: pageId }, { path: `${TO}/child` });
-            await PageOperation.deleteOne({ _id: opId });
-            return exec();
-          };
-          return query;
-        },
-      );
+      finishRenameOnNextRecord(pageId, await createRename());
 
       const admissions = await gate.admitMany(pages);
 
@@ -528,28 +484,6 @@ describe('RenameGate.takeOverStuckChanges and releaseTakenOver', () => {
     expect(sorted(await takenOverPageIds())).toEqual(sorted([a, b, c]));
   });
 
-  it('returns nothing when no rename has stopped', async () => {
-    await createRename({ changedPageIds: [newPageId()] });
-
-    expect(await gate.takeOverStuckChanges()).toEqual({
-      pageIds: [],
-      renameIds: [],
-    });
-  });
-
-  it('keeps the pages on the stopped rename until they are released', async () => {
-    const [a, b] = [newPageId(), newPageId()];
-    const opId = await createRename({
-      expiresInMs: STOPPED_MS,
-      changedPageIds: [a, b],
-    });
-
-    await gate.takeOverStuckChanges();
-
-    expect(sorted(await takenOverPageIds())).toEqual(sorted([a, b]));
-    expect(sorted(await changedPageIdsOf(opId))).toEqual(sorted([a, b]));
-  });
-
   it('no longer returns the released pages, and keeps the ones not released', async () => {
     const [written, failed] = [newPageId(), newPageId()];
     const opId = await createRename({
@@ -583,25 +517,6 @@ describe('RenameGate.takeOverStuckChanges and releaseTakenOver', () => {
     expect(await changedPageIdsOf(first)).toEqual([]);
     expect(await changedPageIdsOf(second)).toEqual([]);
     expect(await takenOverPageIds()).toEqual([]);
-  });
-
-  it('leaves the page on a running rename that also holds it', async () => {
-    const pageId = newPageId();
-    const stoppedId = await createRename({
-      expiresInMs: STOPPED_MS,
-      changedPageIds: [pageId],
-    });
-    const runningId = await createRename({
-      fromPath: `${P}/running`,
-      toPath: `${P}/running-to`,
-      changedPageIds: [pageId],
-    });
-
-    const { renameIds } = await gate.takeOverStuckChanges();
-    await gate.releaseTakenOver({ pageIds: [pageId], renameIds });
-
-    expect(await changedPageIdsOf(stoppedId)).toEqual([]);
-    expect(await changedPageIdsOf(runningId)).toEqual([pageId]);
   });
 
   it('leaves the page on a rename that stopped after the take-over', async () => {

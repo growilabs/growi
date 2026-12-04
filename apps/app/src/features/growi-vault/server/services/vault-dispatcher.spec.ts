@@ -91,18 +91,6 @@ const buildGate = (admission?: Admission): MockProxy<RenameGate> => {
   return gate;
 };
 
-/** A promise the test settles by hand, to control when admit returns. */
-const deferred = <T>(): {
-  promise: Promise<T>;
-  resolve: (value: T) => void;
-} => {
-  let resolve: (value: T) => void = () => {};
-  const promise = new Promise<T>((r) => {
-    resolve = r;
-  });
-  return { promise, resolve };
-};
-
 /** A lightweight VaultNamespaceMapper stub that returns predetermined namespaces. */
 const buildMapper = (options: { current: string[]; previous?: string[] }) => ({
   computeAccessibleNamespaces: vi.fn(),
@@ -115,6 +103,25 @@ const buildMapper = (options: { current: string[]; previous?: string[] }) => ({
 /** `"<op> <namespace>"` of every written instruction, in write order. */
 const writtenOpsByNamespace = (createSpy: MockInstance): string[] =>
   createSpy.mock.calls.map((c) => `${c[0].op} ${c[0].payload.namespace}`);
+
+/** `"<op> <namespace> <path or prefixes>"` of every written instruction, in write order. */
+const writtenTargets = (createSpy: MockInstance): string[] =>
+  createSpy.mock.calls.map((c) =>
+    c[0].op === 'rename-prefix'
+      ? `rename-prefix ${c[0].payload.namespace} ${c[0].payload.oldPrefix}->${c[0].payload.newPrefix}`
+      : `${c[0].op} ${c[0].payload.namespace} ${c[0].payload.pagePath}`,
+  );
+
+/** A dispatcher whose first gate decision waits until the test resolves it. */
+const buildDispatcherWithWaitingAdmit = async (
+  mapper: ReturnType<typeof buildMapper>,
+) => {
+  const { createVaultDispatcher } = await import('./vault-dispatcher');
+  const gate = buildGate();
+  const firstAdmission = Promise.withResolvers<Admission>();
+  gate.admit.mockReturnValueOnce(firstAdmission.promise);
+  return { dispatcher: createVaultDispatcher(mapper, gate), firstAdmission };
+};
 
 // ---------------------------------------------------------------------------
 // Tests
@@ -852,12 +859,6 @@ describe('VaultDispatcher', () => {
       renames: [{ fromPath: '/a', toPath: '/b' }],
     };
 
-    /** `"<op> <namespace> <pagePath>"` of every written instruction. */
-    const writtenTargets = (): string[] =>
-      createSpy.mock.calls.map(
-        (c) => `${c[0].op} ${c[0].payload.namespace} ${c[0].payload.pagePath}`,
-      );
-
     describe.each(['create', 'update'] as const)('%s', (type) => {
       it('writes at the path the gate read from the DB, with the event revision', async () => {
         const { createVaultDispatcher } = await import('./vault-dispatcher');
@@ -921,7 +922,7 @@ describe('VaultDispatcher', () => {
         });
         await vi.runAllTimersAsync();
 
-        expect(writtenTargets()).toEqual([
+        expect(writtenTargets(createSpy)).toEqual([
           'remove public /db/path',
           'upsert group-kept /db/path',
         ]);
@@ -947,7 +948,7 @@ describe('VaultDispatcher', () => {
         });
         await vi.runAllTimersAsync();
 
-        expect(writtenTargets().sort()).toEqual([
+        expect(writtenTargets(createSpy).sort()).toEqual([
           'remove public /a/x/y',
           'remove public /b/x/y',
           'remove public /c/y',
@@ -967,7 +968,9 @@ describe('VaultDispatcher', () => {
         });
         await vi.runAllTimersAsync();
 
-        expect(writtenTargets()).toEqual(['remove public /event/path']);
+        expect(writtenTargets(createSpy)).toEqual([
+          'remove public /event/path',
+        ]);
       });
     });
 
@@ -1018,7 +1021,7 @@ describe('VaultDispatcher', () => {
       ).resolves.toBeUndefined();
       await vi.runAllTimersAsync();
 
-      expect(writtenTargets().sort()).toEqual([
+      expect(writtenTargets(createSpy).sort()).toEqual([
         'remove public /event/acl',
         'upsert group-new /event/acl',
         'upsert group-new /event/update',
@@ -1045,24 +1048,19 @@ describe('VaultDispatcher', () => {
         newPrefix: '/b',
       });
 
-      expect(writtenTargets()).toEqual([
+      expect(writtenTargets(createSpy)).toEqual([
         'remove public /a',
         'upsert public /b',
-        'rename-prefix public undefined',
+        'rename-prefix public /a->/b',
       ]);
     });
   });
 
   describe('events for the same page answered by the gate out of order', () => {
     it('does not upsert into a namespace a later acl-change removed the page from', async () => {
-      const { createVaultDispatcher } = await import('./vault-dispatcher');
       const mapper = buildMapper({ current: ['group-new'] });
-      const gate = buildGate();
-      const first = deferred<Admission>();
-      gate.admit
-        .mockReturnValueOnce(first.promise)
-        .mockResolvedValueOnce({ kind: 'write', pagePath: '/p' });
-      const dispatcher = createVaultDispatcher(mapper, gate);
+      const { dispatcher, firstAdmission } =
+        await buildDispatcherWithWaitingAdmit(mapper);
 
       mapper.computePageNamespaces.mockReturnValueOnce({ current: ['public'] });
       const update = dispatcher.onPageChanged({
@@ -1077,7 +1075,7 @@ describe('VaultDispatcher', () => {
         previousNamespaces: ['public'],
       });
       await vi.advanceTimersByTimeAsync(0);
-      first.resolve({ kind: 'write', pagePath: '/p' });
+      firstAdmission.resolve({ kind: 'write', pagePath: '/p' });
       await Promise.all([update, aclChange]);
       await vi.runAllTimersAsync();
 
@@ -1088,14 +1086,10 @@ describe('VaultDispatcher', () => {
     });
 
     it('does not upsert a page deleted while the gate was still answering for it', async () => {
-      const { createVaultDispatcher } = await import('./vault-dispatcher');
-      const gate = buildGate();
-      const first = deferred<Admission>();
-      gate.admit.mockReturnValueOnce(first.promise);
-      const dispatcher = createVaultDispatcher(
-        buildMapper({ current: ['public'] }),
-        gate,
-      );
+      const { dispatcher, firstAdmission } =
+        await buildDispatcherWithWaitingAdmit(
+          buildMapper({ current: ['public'] }),
+        );
 
       const update = dispatcher.onPageChanged({
         type: 'update',
@@ -1108,7 +1102,7 @@ describe('VaultDispatcher', () => {
       });
       await vi.advanceTimersByTimeAsync(0);
       // A page moved to the trash is still in the DB, at its trash path.
-      first.resolve({ kind: 'write', pagePath: '/trash/p' });
+      firstAdmission.resolve({ kind: 'write', pagePath: '/trash/p' });
       await Promise.all([update, deletion]);
       await vi.runAllTimersAsync();
 
@@ -1116,14 +1110,10 @@ describe('VaultDispatcher', () => {
     });
 
     it('does not upsert at the old path of a page renamed while the gate was still answering for it', async () => {
-      const { createVaultDispatcher } = await import('./vault-dispatcher');
-      const gate = buildGate();
-      const first = deferred<Admission>();
-      gate.admit.mockReturnValueOnce(first.promise);
-      const dispatcher = createVaultDispatcher(
-        buildMapper({ current: ['public'] }),
-        gate,
-      );
+      const { dispatcher, firstAdmission } =
+        await buildDispatcherWithWaitingAdmit(
+          buildMapper({ current: ['public'] }),
+        );
 
       const update = dispatcher.onPageChanged({
         type: 'update',
@@ -1137,35 +1127,22 @@ describe('VaultDispatcher', () => {
         revisionId: 'rev-1',
       });
       await vi.advanceTimersByTimeAsync(0);
-      first.resolve({ kind: 'write', pagePath: '/old' });
+      firstAdmission.resolve({ kind: 'write', pagePath: '/old' });
       await Promise.all([update, rename]);
       await vi.runAllTimersAsync();
 
-      const upsertedPaths = createSpy.mock.calls
-        .filter((c) => c[0].op === 'upsert')
-        .map((c) => c[0].payload.pagePath);
-      expect(upsertedPaths).toEqual(['/new']);
+      expect(
+        writtenTargets(createSpy).filter((t) => t.startsWith('upsert')),
+      ).toEqual(['upsert public /new']);
     });
   });
 
   describe('a folder move while the gate is still answering for a page under it', () => {
-    /** `"<op> <namespace> <path or prefixes>"` of every written instruction, in write order. */
-    const writtenInOrder = (): string[] =>
-      createSpy.mock.calls.map((c) =>
-        c[0].op === 'rename-prefix'
-          ? `rename-prefix ${c[0].payload.namespace} ${c[0].payload.oldPrefix}->${c[0].payload.newPrefix}`
-          : `${c[0].op} ${c[0].payload.namespace} ${c[0].payload.pagePath}`,
-      );
-
     it('writes the update at the moved path', async () => {
-      const { createVaultDispatcher } = await import('./vault-dispatcher');
-      const gate = buildGate();
-      const admission = deferred<Admission>();
-      gate.admit.mockReturnValueOnce(admission.promise);
-      const dispatcher = createVaultDispatcher(
-        buildMapper({ current: ['public'] }),
-        gate,
-      );
+      const { dispatcher, firstAdmission } =
+        await buildDispatcherWithWaitingAdmit(
+          buildMapper({ current: ['public'] }),
+        );
 
       const update = dispatcher.onPageChanged({
         type: 'update',
@@ -1180,25 +1157,21 @@ describe('VaultDispatcher', () => {
         newPrefix: '/b',
       });
       await vi.advanceTimersByTimeAsync(0);
-      admission.resolve({ kind: 'write', pagePath: '/a/x' });
+      firstAdmission.resolve({ kind: 'write', pagePath: '/a/x' });
       await Promise.all([update, folderMove]);
       await vi.runAllTimersAsync();
 
-      expect(writtenInOrder()).toEqual([
+      expect(writtenTargets(createSpy)).toEqual([
         'rename-prefix public /a->/b',
         'upsert public /b/x',
       ]);
     });
 
     it('removes a page that left a namespace before the folder moves', async () => {
-      const { createVaultDispatcher } = await import('./vault-dispatcher');
-      const gate = buildGate();
-      const admission = deferred<Admission>();
-      gate.admit.mockReturnValueOnce(admission.promise);
-      const dispatcher = createVaultDispatcher(
-        buildMapper({ current: ['group-new'] }),
-        gate,
-      );
+      const { dispatcher, firstAdmission } =
+        await buildDispatcherWithWaitingAdmit(
+          buildMapper({ current: ['group-new'] }),
+        );
 
       const aclChange = dispatcher.onPageChanged({
         type: 'acl-change',
@@ -1214,11 +1187,11 @@ describe('VaultDispatcher', () => {
         newPrefix: '/b',
       });
       await vi.advanceTimersByTimeAsync(0);
-      admission.resolve({ kind: 'write', pagePath: '/a/x' });
+      firstAdmission.resolve({ kind: 'write', pagePath: '/a/x' });
       await Promise.all([aclChange, folderMove]);
       await vi.runAllTimersAsync();
 
-      const written = writtenInOrder();
+      const written = writtenTargets(createSpy);
       expect(written.indexOf('remove public /a/x')).toBeGreaterThanOrEqual(0);
       expect(written.indexOf('remove public /a/x')).toBeLessThan(
         written.indexOf('rename-prefix public /a->/b'),

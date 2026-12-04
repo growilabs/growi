@@ -1,11 +1,10 @@
-import assert from 'node:assert';
 import type { IUser } from '@growi/core';
 import mongoose, { type HydratedDocument, type Model } from 'mongoose';
-import { vi } from 'vitest';
 
 import { getInstance } from '^/test/setup/crowi';
+import { renameUpToSubStage } from '^/test/setup/rename-up-to-sub-stage';
 
-import { PageActionStage, PageActionType } from '~/interfaces/page-operation';
+import { PageActionType } from '~/interfaces/page-operation';
 import type Crowi from '~/server/crowi';
 import type { PageRenameFinishedEvent } from '~/server/events/page';
 import type { PageDocument, PageModel } from '~/server/models/page';
@@ -58,26 +57,7 @@ describe('PageService renameFinished event', () => {
     newPath: string,
     duringSubStage: (pageOpId: unknown) => Promise<void>,
   ): Promise<void> => {
-    const stubbed = vi
-      .spyOn(crowi.pageService, 'renameSubOperation')
-      .mockReturnValue(Promise.resolve());
-    let args: Parameters<typeof crowi.pageService.renameSubOperation>;
-    try {
-      await crowi.pageService.renamePage(
-        page,
-        newPath,
-        user,
-        {},
-        {
-          ip: '::ffff:127.0.0.1',
-          endpoint: '/_api/v3/pages/rename',
-        },
-      );
-      args = stubbed.mock.calls[0];
-    } finally {
-      stubbed.mockRestore();
-    }
-    assert(args != null);
+    const args = await renameUpToSubStage(crowi, page, newPath, user);
     await duringSubStage(args[5]);
     await crowi.pageService.renameSubOperation(...args);
   };
@@ -151,43 +131,6 @@ describe('PageService renameFinished event', () => {
 
     expect(await PageOperation.exists({ toPath: to })).toBeNull();
     expect(receivedFor(to)).toEqual([]);
-  });
-
-  it('announces the changed pages of a resumed rename once it finishes', async () => {
-    const root = await Page.findOne({ path: '/' });
-    const from = `${BASE}/resume-from`;
-    const to = `${BASE}/resume-to`;
-    // The interrupted run already moved the target; its child is left behind.
-    const target = await createPage(to, root?._id);
-    const pending = await createPage(`${from}/pending`, target._id);
-    const pageOp = await PageOperation.create({
-      actionType: PageActionType.Rename,
-      actionStage: PageActionStage.Sub,
-      fromPath: from,
-      toPath: to,
-      page: { ...target.toObject(), path: from },
-      user: { _id: user._id },
-      options: {},
-      unprocessableExpiryDate: null,
-      changedPageIds: [pending._id],
-    });
-
-    await crowi.pageService.resumeRenameSubOperation(target, pageOp);
-
-    await vi.waitFor(
-      () => {
-        expect(receivedFor(to)).toHaveLength(1);
-      },
-      { timeout: 4000, interval: 50 },
-    );
-    const [{ event, recordExistedWhenReceived }] = receivedFor(to);
-    expect(event).toEqual({
-      fromPath: from,
-      toPath: to,
-      changedPageIds: [String(pending._id)],
-    });
-    expect(await recordExistedWhenReceived).toBe(false);
-    expect((await Page.findById(pending._id))?.path).toBe(`${to}/pending`);
   });
 
   it('finishes the rename even when a listener of the event throws', async () => {

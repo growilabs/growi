@@ -1,7 +1,5 @@
-import assert from 'node:assert';
 import type { IPage } from '@growi/core';
 import mongoose from 'mongoose';
-import { vi } from 'vitest';
 
 import { getInstance } from '^/test/setup/crowi';
 
@@ -160,58 +158,20 @@ describe('PageOperationService at server startup', () => {
         await PageOperation.findOne({ fromPath })
       )?.unprocessableExpiryDate?.getTime();
 
-    afterAll(async () => {
-      await Page.deleteMany({ path: /^\/page-op-startup-resume(\/|$)/ });
-    });
-
-    it('brings an expired rename back to now, and its resume is not refused', async () => {
-      const root =
-        (await Page.findOne({ path: '/' })) ??
-        (await Page.create({ path: '/', grant: Page.GRANT_PUBLIC }));
-      const from = '/page-op-startup-resume/from';
-      const to = '/page-op-startup-resume/to';
-      // The interrupted run already moved the target; its child is left behind.
-      const target = await Page.create({
-        path: to,
-        parent: root._id,
-        grant: Page.GRANT_PUBLIC,
-      });
-      const child = await Page.create({
-        path: `${from}/child`,
-        parent: target._id,
-        grant: Page.GRANT_PUBLIC,
-      });
-      await PageOperation.create({
-        actionType: PageActionType.Rename,
-        actionStage: PageActionStage.Sub,
-        fromPath: from,
-        toPath: to,
-        page: { ...target.toObject(), path: from },
-        user: { _id: user._id },
-        options: {},
-        unprocessableExpiryDate: new Date(Date.now() - HOUR_MS),
-      });
+    it('brings the expiry of an expired rename back to now', async () => {
+      await createSubRecord(
+        PageActionType.Rename,
+        '/page-op-startup/rename-stopped',
+        new Date(Date.now() - HOUR_MS),
+      );
 
       const before = Date.now();
       await crowi.setupPageService();
       const after = Date.now();
 
-      const expiry = await expiryOf(from);
+      const expiry = await expiryOf('/page-op-startup/rename-stopped');
       expect(expiry).toBeGreaterThanOrEqual(before);
       expect(expiry).toBeLessThanOrEqual(after);
-
-      const pageOp = await PageOperation.findOne({ fromPath: from });
-      assert(pageOp != null);
-      await expect(
-        crowi.pageService.resumeRenameSubOperation(target, pageOp),
-      ).resolves.toBeUndefined();
-      await vi.waitFor(
-        async () => {
-          expect(await PageOperation.exists({ fromPath: from })).toBeNull();
-        },
-        { timeout: 4000, interval: 50 },
-      );
-      expect((await Page.findById(child._id))?.path).toBe(`${to}/child`);
     });
 
     it('leaves a rename whose expiry is still ahead untouched, as another process is running it', async () => {

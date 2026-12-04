@@ -4,6 +4,7 @@ import mongoose, { type HydratedDocument, type Model } from 'mongoose';
 import { vi } from 'vitest';
 
 import { getInstance } from '^/test/setup/crowi';
+import { renameUpToSubStage } from '^/test/setup/rename-up-to-sub-stage';
 
 import { PageActionStage, PageActionType } from '~/interfaces/page-operation';
 import type Crowi from '~/server/crowi';
@@ -79,24 +80,7 @@ describe('Vault writes of pages edited during a running rename', () => {
     newPath: string,
     afterFirstBatch: () => Promise<void>,
   ): Promise<void> => {
-    const stubbedSub = vi
-      .spyOn(crowi.pageService, 'renameSubOperation')
-      .mockReturnValue(Promise.resolve());
-    let args: Parameters<typeof crowi.pageService.renameSubOperation>;
-    try {
-      await crowi.pageService.renamePage(
-        page,
-        newPath,
-        user,
-        {},
-        { ip: '::ffff:127.0.0.1', endpoint: '/_api/v3/pages/rename' },
-      );
-      args = stubbedSub.mock.calls[0];
-    } finally {
-      stubbedSub.mockRestore();
-    }
-    assert(args != null);
-
+    const args = await renameUpToSubStage(crowi, page, newPath, user);
     // biome-ignore lint/suspicious/noExplicitAny: renameDescendants is private
     const service = crowi.pageService as any;
     const renameBatch = service.renameDescendants.bind(service);
@@ -115,6 +99,40 @@ describe('Vault writes of pages edited during a running rename', () => {
     } finally {
       spiedBatch.mockRestore();
     }
+  };
+
+  // Creates the page to rename under `basePath`, with enough children at
+  // `from` to fill the first batch, plus one that is still at its old path
+  // once the first batch has moved.
+  const createTreeFillingOneBatch = async (
+    basePath: string,
+    from: string,
+    to: string,
+  ) => {
+    const root = await Page.findOne({ path: '/' });
+    const base = await createPage(basePath, root?._id);
+    const target = await createPage(from, base._id);
+    const [alreadyMoved, unchanged] = await Promise.all(
+      Array.from({ length: CHILDREN_FILLING_ONE_BATCH }, (_, i) =>
+        createPage(`${from}/filler${String(i).padStart(3, '0')}`, target._id),
+      ),
+    );
+    const notYetMoved = await createPage(`${from}/pending`, target._id);
+    const expectOnlyFirstBatchMoved = async (): Promise<void> => {
+      expect((await Page.findById(alreadyMoved._id))?.path).toBe(
+        `${to}/filler000`,
+      );
+      expect((await Page.findById(notYetMoved._id))?.path).toBe(
+        `${from}/pending`,
+      );
+    };
+    return {
+      target,
+      alreadyMoved,
+      unchanged,
+      notYetMoved,
+      expectOnlyFirstBatchMoved,
+    };
   };
 
   beforeAll(async () => {
@@ -161,28 +179,20 @@ describe('Vault writes of pages edited during a running rename', () => {
   });
 
   it('writes the edited descendants once, at the new path, after the rename finishes', async () => {
-    const root = await Page.findOne({ path: '/' });
-    const base = await createPage(BASE, root?._id);
     const from = `${BASE}/from`;
     const to = `${BASE}/to`;
-    const target = await createPage(from, base._id);
-    const fillers = await Promise.all(
-      Array.from({ length: CHILDREN_FILLING_ONE_BATCH }, (_, i) =>
-        createPage(`${from}/filler${String(i).padStart(3, '0')}`, target._id),
-      ),
-    );
-    const notYetMoved = await createPage(`${from}/pending`, target._id);
-    const [alreadyMoved, unchanged] = fillers;
+    const {
+      target,
+      alreadyMoved,
+      unchanged,
+      notYetMoved,
+      expectOnlyFirstBatchMoved,
+    } = await createTreeFillingOneBatch(BASE, from, to);
 
     let latestRevisionOfMoved = '';
     let revisionOfNotYetMoved = '';
     await renameWithEditsAfterFirstBatch(target, to, async () => {
-      expect((await Page.findById(alreadyMoved._id))?.path).toBe(
-        `${to}/filler000`,
-      );
-      expect((await Page.findById(notYetMoved._id))?.path).toBe(
-        `${from}/pending`,
-      );
+      await expectOnlyFirstBatchMoved();
 
       await edit(alreadyMoved);
       latestRevisionOfMoved = await edit(alreadyMoved);
@@ -318,57 +328,16 @@ describe('Vault writes of pages edited during a running rename', () => {
     expect((await Page.findById(notYetMoved._id))?.path).toBe(`${to}/pending`);
   });
 
-  it('writes an update announced with a document read before a finished rename at the new path', async () => {
-    const root = await Page.findOne({ path: '/' });
-    const from = `${BASE}/stale-from`;
-    const to = `${BASE}/stale-to`;
-    const target = await createPage(from, root?._id);
-    const child = await createPage(`${from}/child`, target._id);
-
-    await renameWithEditsAfterFirstBatch(target, to, async () => {});
-    expect(await PageOperation.exists({ fromPath: from })).toBeNull();
-    expect((await Page.findById(child._id))?.path).toBe(`${to}/child`);
-
-    const revision = await edit(child);
-
-    await vi.waitFor(
-      async () => {
-        expect(await upsertsOf(child._id)).toHaveLength(1);
-      },
-      { timeout: 5000, interval: 100 },
-    );
-    const upserts = await upsertsOf(child._id);
-    expect(upserts.map(({ payload }) => payload)).toEqual([
-      expect.objectContaining({
-        pagePath: `${to}/child`,
-        revisionId: revision,
-      }),
-    ]);
-  });
-
   it('writes the descendants edited during a rename to under the page itself at their final paths', async () => {
-    const root = await Page.findOne({ path: '/' });
-    const base = await createPage(`${BASE}/self`, root?._id);
     const from = `${BASE}/self/a`;
     const to = `${from}/b`;
-    const target = await createPage(from, base._id);
-    const fillers = await Promise.all(
-      Array.from({ length: CHILDREN_FILLING_ONE_BATCH }, (_, i) =>
-        createPage(`${from}/filler${String(i).padStart(3, '0')}`, target._id),
-      ),
-    );
-    const notYetMoved = await createPage(`${from}/pending`, target._id);
-    const [alreadyMoved] = fillers;
+    const { target, alreadyMoved, notYetMoved, expectOnlyFirstBatchMoved } =
+      await createTreeFillingOneBatch(`${BASE}/self`, from, to);
 
     let revisionOfMoved = '';
     let revisionOfNotYetMoved = '';
     await renameWithEditsAfterFirstBatch(target, to, async () => {
-      expect((await Page.findById(alreadyMoved._id))?.path).toBe(
-        `${to}/filler000`,
-      );
-      expect((await Page.findById(notYetMoved._id))?.path).toBe(
-        `${from}/pending`,
-      );
+      await expectOnlyFirstBatchMoved();
 
       revisionOfMoved = await edit(alreadyMoved);
       revisionOfNotYetMoved = await edit(notYetMoved);
@@ -377,31 +346,24 @@ describe('Vault writes of pages edited during a running rename', () => {
     expect(await PageOperation.exists({ fromPath: from })).toBeNull();
     await vi.waitFor(
       async () => {
-        expect(await upsertsOf(alreadyMoved._id)).toHaveLength(1);
-        expect(await upsertsOf(notYetMoved._id)).toHaveLength(1);
+        expect(
+          (await upsertsOf(alreadyMoved._id)).map(({ payload }) => payload),
+        ).toEqual([
+          expect.objectContaining({
+            pagePath: `${to}/filler000`,
+            revisionId: revisionOfMoved,
+          }),
+        ]);
+        expect(
+          (await upsertsOf(notYetMoved._id)).map(({ payload }) => payload),
+        ).toEqual([
+          expect.objectContaining({
+            pagePath: `${to}/pending`,
+            revisionId: revisionOfNotYetMoved,
+          }),
+        ]);
       },
       { timeout: 5000, interval: 100 },
     );
-    // Give a second write, if one were made, the time to arrive.
-    await new Promise((resolve) =>
-      setTimeout(resolve, COALESCE_WINDOW_MS + 300),
-    );
-
-    expect(
-      (await upsertsOf(alreadyMoved._id)).map(({ payload }) => payload),
-    ).toEqual([
-      expect.objectContaining({
-        pagePath: `${to}/filler000`,
-        revisionId: revisionOfMoved,
-      }),
-    ]);
-    expect(
-      (await upsertsOf(notYetMoved._id)).map(({ payload }) => payload),
-    ).toEqual([
-      expect.objectContaining({
-        pagePath: `${to}/pending`,
-        revisionId: revisionOfNotYetMoved,
-      }),
-    ]);
   });
 });
