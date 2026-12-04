@@ -1557,6 +1557,33 @@
       "selected_count_other": "已选择 {{count}} 个频道",
       "confirm": "确定",
       "cancel": "取消"
+    },
+    "notification_destinations": {
+      "title": "通知目标:",
+      "load_failed": "无法加载通知目标。请重新加载页面后重试。",
+      "overlap_warning": "以下频道同时也是现有 Slack 通知的目标，因此页面事件会向它们发送两次: {{channels}}。频道按名称匹配，因此其他工作区中的同名频道也会在此列出。",
+      "overlap_stale": "无法从聊天服务刷新频道名称，因此上方的重复发送检查可能已过期。同时接收两种通知的频道可能未被列出。",
+      "none_yet": "尚未添加任何通知目标。",
+      "table": {
+        "channel": "频道",
+        "channel_id": "频道 ID",
+        "path": "页面路径",
+        "events": "事件"
+      },
+      "channels_unavailable": "目前无法添加通知目标。{{reason}}",
+      "form": {
+        "channel": "频道",
+        "path": "页面路径",
+        "select_channel": "选择频道…",
+        "adding": "正在添加…",
+        "no_events": "请选择一个或多个发送事件。"
+      },
+      "add": "添加通知目标",
+      "delete": "删除",
+      "saved": "已添加通知目标。",
+      "save_failed": "无法添加通知目标。请检查输入内容后重试。",
+      "deleted": "已删除通知目标。",
+      "delete_failed": "无法删除通知目标。请重新加载页面后重试。"
     }
   }
 }

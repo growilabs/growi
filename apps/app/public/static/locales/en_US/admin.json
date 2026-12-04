@@ -1569,6 +1569,33 @@
       "selected_count_other": "{{count}} channels selected",
       "confirm": "Apply",
       "cancel": "Cancel"
+    },
+    "notification_destinations": {
+      "title": "Notification destinations:",
+      "load_failed": "The notification destinations could not be loaded. Reload the page and try again.",
+      "overlap_warning": "These channels also receive the existing Slack notification, so a page event is posted to them twice: {{channels}}. Channels are matched by name, so a channel with the same name in another workspace is listed here too.",
+      "overlap_stale": "The channel names could not be refreshed from the chat service, so the double-posting check above may be out of date. A channel that receives both notifications may be missing from it.",
+      "none_yet": "No destination has been added yet.",
+      "table": {
+        "channel": "Channel",
+        "channel_id": "Channel ID",
+        "path": "Page path",
+        "events": "Events"
+      },
+      "channels_unavailable": "Destinations cannot be added right now. {{reason}}",
+      "form": {
+        "channel": "Channel",
+        "path": "Page path",
+        "select_channel": "Select a channel…",
+        "adding": "Adding…",
+        "no_events": "Choose one or more delivery events."
+      },
+      "add": "Add destination",
+      "delete": "Delete",
+      "saved": "Notification destination added.",
+      "save_failed": "The notification destination could not be added. Check the values, then try again.",
+      "deleted": "Notification destination deleted.",
+      "delete_failed": "The notification destination could not be deleted. Reload the page and try again."
     }
   }
 }

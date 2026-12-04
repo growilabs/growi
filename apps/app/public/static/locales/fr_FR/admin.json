@@ -1555,6 +1555,33 @@
       "selected_count_other": "{{count}} canaux sélectionnés",
       "confirm": "Valider",
       "cancel": "Annuler"
+    },
+    "notification_destinations": {
+      "title": "Destinations de notification :",
+      "load_failed": "Impossible de charger les destinations de notification. Rechargez la page et réessayez.",
+      "overlap_warning": "Ces canaux reçoivent aussi la notification Slack existante ; un événement de page y est donc publié deux fois : {{channels}}. Les canaux sont associés par leur nom ; un canal du même nom dans un autre espace de travail est donc aussi listé ici.",
+      "overlap_stale": "Les noms des canaux n’ont pas pu être actualisés depuis le service de discussion ; la vérification des doublons ci-dessus peut donc être obsolète. Un canal qui reçoit les deux notifications peut en être absent.",
+      "none_yet": "Aucune destination n’a encore été ajoutée.",
+      "table": {
+        "channel": "Canal",
+        "channel_id": "ID du canal",
+        "path": "Chemin de la page",
+        "events": "Événements"
+      },
+      "channels_unavailable": "Impossible d’ajouter une destination pour le moment. {{reason}}",
+      "form": {
+        "channel": "Canal",
+        "path": "Chemin de la page",
+        "select_channel": "Sélectionner un canal…",
+        "adding": "Ajout…",
+        "no_events": "Choisissez au moins un événement de diffusion."
+      },
+      "add": "Ajouter une destination",
+      "delete": "Supprimer",
+      "saved": "Destination de notification ajoutée.",
+      "save_failed": "Impossible d’ajouter la destination de notification. Vérifiez les valeurs, puis réessayez.",
+      "deleted": "Destination de notification supprimée.",
+      "delete_failed": "Impossible de supprimer la destination de notification. Rechargez la page et réessayez."
     }
   }
 }

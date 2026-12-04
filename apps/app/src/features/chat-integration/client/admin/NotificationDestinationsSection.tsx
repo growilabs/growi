@@ -1,37 +1,26 @@
-// Task 9.3's half of the admin screen: which channels this relation posts
-// page notifications to (Requirement 2.2), and the warning about a channel
-// that Gen 1 also posts to (Requirement 12.4).
+// Which channels a relation posts page notifications to (Requirement 2.2),
+// and the warning about a channel that the existing Slack notification also
+// posts to (Requirement 12.4).
 //
-// Two things are deliberate here:
-//
-//   - The channel is PICKED FROM A LIST, never typed. The list comes from
-//     the proxy (`ChannelInventory`) and each option carries the channel's
-//     IDENTIFIER as its value, so what gets saved is the identifier even
-//     though what the administrator reads is the name. There is no
-//     free-text channel field, and no name is sent to the server -- the
-//     server takes the name from the same list it just fetched.
-//   - The screen reads BOTH the list and the warnings from ONE endpoint.
-//     The server refreshes the stored channel names from the very fetch
-//     that answers this call, so the warnings can never be computed from a
-//     name the chat service has already changed (see
-//     `server/admin/notification-destinations.ts`).
-//
-// Follows this feature's client convention (see `AdminChatIntegration.tsx`):
-// plain hooks + `~/client/util/apiv3-client`, English-first UI text.
+// The channel is PICKED FROM A LIST, never typed. The list and the warnings
+// come from ONE endpoint, because the server refreshes the stored channel
+// names from the very fetch that answers this call (see
+// `server/admin/notification-destinations.ts`).
 
-import { type JSX, useCallback, useId, useState } from 'react';
+import { type JSX, useCallback } from 'react';
+import { isErrorV3 } from '@growi/core/dist/models';
+import { useTranslation } from 'next-i18next';
 import useSWR from 'swr';
 
-import { TriggerEventType } from '~/client/interfaces/global-notification';
-import { apiv3Get, apiv3Post } from '~/client/util/apiv3-client';
+import { apiv3Get } from '~/client/util/apiv3-client';
 import { toastError, toastSuccess } from '~/client/util/toastr';
 
-interface AdminChannel {
-  readonly platform: string;
-  readonly channelId: string;
-  readonly channelName: string;
-  readonly isPrivate: boolean;
-}
+import { deleteNotificationDestination } from './api';
+import type { PickerChannel } from './channel-picker';
+import { NotificationDestinationAddForm } from './NotificationDestinationAddForm';
+import { destinationsEndpointFor } from './notification-destinations-endpoint';
+import { useDescribeChannelListUnavailable } from './permissions/use-describe-channel-list-unavailable';
+import type { NotificationDestinationIdentifier } from './types';
 
 interface AdminNotificationDestination {
   readonly platform: string;
@@ -43,7 +32,7 @@ interface AdminNotificationDestination {
 
 interface NotificationDestinationsView {
   readonly destinations: readonly AdminNotificationDestination[];
-  readonly channels: readonly AdminChannel[];
+  readonly channels: readonly (PickerChannel & { readonly platform: string })[];
   readonly channelsUnavailable: string | null;
   readonly overlaps: ReadonlyArray<{
     readonly channelId: string;
@@ -52,115 +41,72 @@ interface NotificationDestinationsView {
   readonly overlapsMayBeStale: boolean;
 }
 
-/**
- * The events a destination can subscribe to. Reuses the vocabulary the
- * existing notification screens already show, rather than restating the
- * event names here.
- */
-const TRIGGER_EVENTS: ReadonlyArray<string> = Object.values(TriggerEventType);
+// The server answers 404 with this code when the row is already gone.
+const DESTINATION_NOT_FOUND = 'destination-not-found';
 
-const DEFAULT_PATH_PATTERN = '/*';
-
-const endpointFor = (relationId: string): string =>
-  `/chat-integration/admin/relations/${relationId}/notification-destinations`;
+const isNotFound = (errors: unknown): boolean => {
+  const first: unknown = Array.isArray(errors) ? errors[0] : undefined;
+  return isErrorV3(first) && first.code === DESTINATION_NOT_FOUND;
+};
 
 const fetchDestinationsFor = (
   relationId: string,
 ): (() => Promise<NotificationDestinationsView>) => {
   return async () => {
     const res = await apiv3Get<NotificationDestinationsView>(
-      endpointFor(relationId),
+      destinationsEndpointFor(relationId),
     );
     return res.data;
   };
 };
-
-/**
- * What an administrator reads for one option. The identifier is shown
- * alongside the name because the name is only a label here -- two channels
- * can be renamed into looking alike, and the identifier is what gets saved.
- */
-const describeChannel = (channel: AdminChannel): string =>
-  `#${channel.channelName} (${channel.channelId})${channel.isPrivate ? ' - private' : ''}`;
 
 export const NotificationDestinationsSection = ({
   relationId,
 }: {
   relationId: string;
 }): JSX.Element => {
+  const { t } = useTranslation('admin');
+  const describeUnavailable = useDescribeChannelListUnavailable();
   const { data, error, mutate } = useSWR<NotificationDestinationsView>(
     `chat-integration-admin-destinations-${relationId}`,
     fetchDestinationsFor(relationId),
   );
 
-  const [channelId, setChannelId] = useState('');
-  const [pathPattern, setPathPattern] = useState(DEFAULT_PATH_PATTERN);
-  const [triggerEvents, setTriggerEvents] = useState<readonly string[]>([]);
-  const [isSaving, setIsSaving] = useState(false);
+  const reload = useCallback(() => {
+    mutate();
+  }, [mutate]);
 
-  // Safe with `id=`/`htmlFor=` (getElementById does not parse useId()'s
-  // colons as CSS) -- see apps/app/.claude/rules/ui-pitfalls.md.
-  const channelSelectId = useId();
-  const pathPatternId = useId();
-
-  const handleChannelChange = useCallback(
-    (e: React.ChangeEvent<HTMLSelectElement>) => {
-      setChannelId(e.target.value);
-    },
-    [],
-  );
-
-  const handlePathPatternChange = useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
-      setPathPattern(e.target.value);
-    },
-    [],
-  );
-
-  const handleTriggerEventToggle = useCallback(
-    (event: string) => () => {
-      setTriggerEvents((prev) =>
-        prev.includes(event)
-          ? prev.filter((each) => each !== event)
-          : [...prev, event],
-      );
-    },
-    [],
-  );
-
-  const handleSubmit = useCallback(
-    async (e: React.FormEvent) => {
-      e.preventDefault();
-      setIsSaving(true);
+  const handleDelete = useCallback(
+    async (destination: NotificationDestinationIdentifier) => {
       try {
-        // Only the identifier of the chosen channel is sent: the server
-        // resolves its name from the channel list itself.
-        await apiv3Post(endpointFor(relationId), {
-          channelId,
-          pathPattern,
-          triggerEvents: [...triggerEvents],
+        await deleteNotificationDestination(relationId, {
+          channelId: destination.channelId,
+          pathPattern: destination.pathPattern,
         });
-        toastSuccess('Notification destination saved.');
-        setChannelId('');
-        setPathPattern(DEFAULT_PATH_PATTERN);
-        setTriggerEvents([]);
-        mutate();
       } catch (err) {
-        toastError(err);
-      } finally {
-        setIsSaving(false);
+        if (!isNotFound(err)) {
+          toastError(
+            t('chat_integration.notification_destinations.delete_failed'),
+          );
+          return;
+        }
       }
+      // An already-gone row ends in the same state the administrator asked for.
+      toastSuccess(t('chat_integration.notification_destinations.deleted'));
+      await mutate();
     },
-    [channelId, mutate, pathPattern, relationId, triggerEvents],
+    [mutate, relationId, t],
   );
 
   return (
     <div className="mt-3">
-      <span className="fw-bold">Notification destinations:</span>
+      <span className="fw-bold">
+        {t('chat_integration.notification_destinations.title')}
+      </span>
 
       {error != null && (
         <p className="text-danger mb-0">
-          Failed to load notification destinations
+          {t('chat_integration.notification_destinations.load_failed')}
         </p>
       )}
 
@@ -170,44 +116,51 @@ export const NotificationDestinationsSection = ({
           role="alert"
           data-testid="grw-chat-integration-destination-overlap-warning"
         >
-          These channels are a destination for the existing (Gen 1) Slack
-          notification as well, so a page event is posted to them twice:{' '}
-          {data.overlaps.map((overlap) => overlap.channelName).join(', ')}. The
-          match is by channel name, so a channel of the same name in another
-          workspace is reported here too.
+          {t('chat_integration.notification_destinations.overlap_warning', {
+            channels: data.overlaps
+              .map((overlap) => overlap.channelName)
+              .join(', '),
+          })}
         </div>
       )}
 
-      {/*
-        Rendered right next to the overlap warning on purpose: without it,
-        an empty warning area in this state reads as "checked, nothing
-        overlaps", when in fact nothing was checked against the names the
-        chat service reports now.
-      */}
+      {/* Next to the overlap warning on purpose: an empty warning area would
+          otherwise read as "checked, nothing overlaps". */}
       {data?.overlapsMayBeStale === true && (
         <div
           className="alert alert-warning mt-2 mb-2"
           role="alert"
           data-testid="grw-chat-integration-destination-overlap-stale"
         >
-          The channel names could not be refreshed from the chat service, so the
-          double-posting check above may be stale — a channel that both
-          generations post to may be missing from it.
+          {t('chat_integration.notification_destinations.overlap_stale')}
         </div>
       )}
 
       {data != null && data.destinations.length === 0 && (
-        <p className="text-muted mb-2">No destination has been added yet.</p>
+        <p className="text-muted mb-2">
+          {t('chat_integration.notification_destinations.none_yet')}
+        </p>
       )}
 
       {data != null && data.destinations.length > 0 && (
         <table className="table table-sm table-bordered">
           <thead>
             <tr>
-              <th>Channel</th>
-              <th>Channel id</th>
-              <th>Page path</th>
-              <th>Events</th>
+              <th>
+                {t('chat_integration.notification_destinations.table.channel')}
+              </th>
+              <th>
+                {t(
+                  'chat_integration.notification_destinations.table.channel_id',
+                )}
+              </th>
+              <th>
+                {t('chat_integration.notification_destinations.table.path')}
+              </th>
+              <th>
+                {t('chat_integration.notification_destinations.table.events')}
+              </th>
+              <th />
             </tr>
           </thead>
           <tbody>
@@ -220,6 +173,15 @@ export const NotificationDestinationsSection = ({
                 <td>{destination.channelId}</td>
                 <td>{destination.pathPattern}</td>
                 <td>{destination.triggerEvents.join(', ')}</td>
+                <td>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline-danger"
+                    onClick={() => handleDelete(destination)}
+                  >
+                    {t('chat_integration.notification_destinations.delete')}
+                  </button>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -228,79 +190,21 @@ export const NotificationDestinationsSection = ({
 
       {data?.channelsUnavailable != null && (
         <p className="text-danger mb-0">
-          The channel list could not be fetched from the proxy (
-          {data.channelsUnavailable}), so no destination can be added right now.
+          {t(
+            'chat_integration.notification_destinations.channels_unavailable',
+            {
+              reason: describeUnavailable(data.channelsUnavailable),
+            },
+          )}
         </p>
       )}
 
       {data != null && data.channelsUnavailable == null && (
-        <form
-          onSubmit={handleSubmit}
-          data-testid="grw-chat-integration-destination-form"
-        >
-          <div className="row align-items-end g-2">
-            <div className="col-5">
-              <label className="form-label mb-0" htmlFor={channelSelectId}>
-                Channel
-              </label>
-              <select
-                id={channelSelectId}
-                className="form-select"
-                value={channelId}
-                onChange={handleChannelChange}
-                required
-              >
-                <option value="">Select a channel…</option>
-                {data.channels.map((channel) => (
-                  <option key={channel.channelId} value={channel.channelId}>
-                    {describeChannel(channel)}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="col-4">
-              <label className="form-label mb-0" htmlFor={pathPatternId}>
-                Page path
-              </label>
-              <input
-                id={pathPatternId}
-                type="text"
-                className="form-control"
-                value={pathPattern}
-                onChange={handlePathPatternChange}
-                required
-              />
-            </div>
-            <div className="col-3">
-              <button
-                type="submit"
-                className="btn btn-primary"
-                disabled={isSaving || channelId === ''}
-              >
-                {isSaving ? 'Saving…' : 'Add destination'}
-              </button>
-            </div>
-          </div>
-          <div className="mt-2">
-            {TRIGGER_EVENTS.map((event) => (
-              <div className="form-check form-check-inline" key={event}>
-                <input
-                  className="form-check-input"
-                  type="checkbox"
-                  id={`${channelSelectId}-${event}`}
-                  checked={triggerEvents.includes(event)}
-                  onChange={handleTriggerEventToggle(event)}
-                />
-                <label
-                  className="form-check-label"
-                  htmlFor={`${channelSelectId}-${event}`}
-                >
-                  {event}
-                </label>
-              </div>
-            ))}
-          </div>
-        </form>
+        <NotificationDestinationAddForm
+          relationId={relationId}
+          channels={data.channels}
+          onAdded={reload}
+        />
       )}
     </div>
   );
