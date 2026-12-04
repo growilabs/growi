@@ -35,6 +35,19 @@ pnpm vitest run yjs.integ --repeat=10
 turbo run test --filter @growi/app
 ```
 
+## Timeouts
+
+When a test fails by timing out, do not fix it by raising the limit (the test's own
+timeout, `testTimeout` / `hookTimeout`, or a longer `waitFor`). First find what takes the
+time, then make the test do less: drop operations that are not needed to observe the
+behavior, share setup, or wait on the actual condition instead of a fixed delay. That
+neighboring tests already use a longer limit is not a reason.
+
+If a longer limit is really needed, say what takes how long and ask the user before
+changing it. When a subagent reports that it extended a timeout or added waiting, do not
+accept the change until it has explained what is slow and what could be removed; say so
+in the brief you give an implementer.
+
 ## Essential Test Skills
 
 Whenever you write a test or review a change that adds or modifies tests, consult
