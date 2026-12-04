@@ -27,6 +27,7 @@ export const SearchMethodMenuItem = (props: Props): JSX.Element => {
   `;
 
   const shouldShowMenuItem = searchKeyword.trim().length > 0;
+  const exactMatchKeyword = toExactMatchKeyword(searchKeyword);
 
   return (
     <div>
@@ -85,8 +86,8 @@ export const SearchMethodMenuItem = (props: Props): JSX.Element => {
           getItemProps={getItemProps}
           item={{
             type: 'navigate',
-            url: `/_search?q=${encodeURIComponent(`"${searchKeyword}"`)}`,
-            historyKeyword: toExactMatchKeyword(searchKeyword),
+            url: `/_search?q=${encodeURIComponent(exactMatchKeyword)}`,
+            historyKeyword: exactMatchKeyword,
           }}
         >
           <span className="material-symbols-outlined fs-4 me-3 p-0">

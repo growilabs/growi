@@ -1040,6 +1040,8 @@ export const setup = (crowi) => {
             userId: user._id.toString(),
           },
         });
+        // The user stayed active until statusDelete, so a search may have recorded again in between
+        await removeAllSearchHistoriesOfUser(user._id.toString());
 
         const serializedUser = serializeUserSecurely(user);
 

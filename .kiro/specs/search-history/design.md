@@ -34,7 +34,7 @@
 - 検索演算子（`prefix:` / `tag:` など）の解釈。履歴は文字列として保存し、そのまま再投入する
 - エクスポート（何もしないことで対象に含まれる。`IGNORED_COLLECTION_NAMES` は変更しない）
 - activity（監査ログ）への記録。検索 API が `ACTION_SEARCH_PAGE` を既に記録しているため、`addActivity` は付けない
-- インポートで一意制約に違反した行の扱い（既存のインポートの仕組みに従う）
+- インポート（新規追加モード）で一意制約に違反した行の扱い（既存のインポートの仕組みに従い、取り込まれない）
 
 ### Allowed Dependencies
 - サーバ: `~/utils/prisma`（Prisma クライアント）、`loginRequiredFactory`、`accessTokenParser`、`apiV3FormValidator`、`express-validator`、`@growi/core`（`SCOPE`、`ErrorV3`）、`~/utils/logger`
@@ -179,9 +179,10 @@ apps/app/src/server/service/import/
 ### Modified Files
 - `apps/app/prisma/schema.prisma` — [保存] `model searchhistories` を追加する（Data Models を参照）。
 - `apps/app/src/server/routes/apiv3/index.js` — [保存] `router.use('/search-history', createSearchHistoryRouter(crowi))` を 1 行追加する。
-- `apps/app/src/server/routes/apiv3/users.js` — [保存] `statusDelete()` より前（グループ関係の削除より前）で、`removeAllSearchHistoriesOfUser(user._id.toString())` を呼ぶ。失敗は既存の `catch` に任せ、ユーザー削除全体の失敗として返す。
+- `apps/app/src/server/routes/apiv3/users.js` — [保存] `statusDelete()` より前（グループ関係の削除より前）と、外部アカウントの削除の後の 2 回、`removeAllSearchHistoriesOfUser(user._id.toString())` を呼ぶ。失敗は既存の `catch` に任せ、ユーザー削除全体の失敗として返す。
 - `apps/app/src/server/service/import/overwrite-params/index.ts` — [保存] `case 'searchhistories'` を追加する。
 - `apps/app/src/server/service/import/non-transferable-collections.ts` — [保存] `TRANSFERABLE_COLLECTIONS` に `'searchhistories'` を追加する。
+- `apps/app/src/server/service/import/upsert-rules.ts` / `import.ts` — [保存] 上書きモードで照合するキーと、照合した行の更新方法をコレクションごとに宣言する（`UPSERT_RULES`）。`bulkOperate` はその宣言を引いて書き込む。
 - `apps/app/src/client/components/Admin/ExportArchiveData/SelectCollectionsModal.tsx` — [保存] `GROUPS_USER` に `'searchhistories'` を追加する。これがないと「その他」に分類され、ユーザーデータ向けの警告（パスワードシードの注意）が出ない。
 - `apps/app/src/features/search/client/interfaces/downshift.ts` — [保存] `DownshiftItem` を `NavigateItem | SearchItem` の union にする。
 - `apps/app/src/features/search/client/components/SearchMenuItem.tsx` — [保存] `url` の代わりに `item: DownshiftItem` を受け取る。
@@ -419,9 +420,9 @@ export class InvalidSearchHistoryKeywordError extends Error {}
   2. 一意キー `userId_keyword` で upsert する（update は `lastSearchedAt: now` だけ、create は `{ userId, keyword, lastSearchedAt: now }`）。既存の識別子は変わらない（3.3）。
   3. P2002（同時の upsert による一意制約違反）のときは、1 回だけ upsert をやり直す。
   4. 同じ並び順で `skip: 50` の `id` と `lastSearchedAt` を取得する。空でなければ、その中で最も新しい `lastSearchedAt` を境界 `cutoff` とし、`deleteMany({ where: { userId, id: { in }, lastSearchedAt: { lte: cutoff } } })` で切り詰める（3.5）。`cutoff` の条件により、読み取りから削除までの間に別の記録で繰り上がった履歴は消さない。
-  5. 手順 2 の結果を `ISearchHistory` にして返す。
+  5. 手順 2 の結果を `ISearchHistory` にして返す。手順 4 が失敗しても、`logger.error` に残すだけで、手順 2 の結果を返す（行は保存済みで、次の記録でまた切り詰める）。
 - `removeSearchHistory`: `deleteMany({ where: { id, userId } })` の `count > 0` を返す。存在しない ID と他人の ID は、どちらも `false` になる（11.2）。
-- Invariants: 1 ユーザーの件数は、記録が終わった時点で 50 件以下。(userId, keyword) は一意。
+- Invariants: 1 ユーザーの件数は、切り詰めが成功した記録の後では 50 件以下。切り詰めが失敗した場合は一時的に超えうるが、次の記録で 50 件以下に戻る。(userId, keyword) は一意。
 
 **Implementation Notes**
 - 切り詰めはトランザクションの外で行う。同時に走っても「新しい 50 件以外を消す」という結果は変わらず、`cutoff` の条件で、直前に繰り上がった履歴を誤って消すこともない。
@@ -469,10 +470,12 @@ export const overwriteParams: OverwriteParams; // { user: (value) => new ObjectI
 ```
 - `generateOverwriteParams` の switch に `case 'searchhistories'` を追加する。`_id` と日付は、既存の仕組みで変換される。
 - 既存の仕組みは、指定の無いフィールドのうち ISO 日時の形の文字列を Date に変える。`2024-10-30T00:00:00Z` のようなキーワードが Date で保存されると、Prisma の `keyword String` と型が合わず、そのユーザーの一覧取得が失敗し続ける。そのため `keyword` は変換せずに文字列のまま通す（7.4）。
+- 上書きモード（upsert）では、`_id` ではなく一意キーの (`user`, `keyword`) で既存の行と照合する（`UPSERT_RULES` の `searchhistories`）。一致する行があれば、その行の `_id` は変えず、アーカイブの `lastSearchedAt` が新しいときだけ置き換える。古いときは既存の行をそのまま残す。どちらの場合もエラーにはならない。一致する行が無ければ、アーカイブの行を `_id` ごとそのまま追加する。新規追加モードでは照合せず、重複する行は一意インデックスで拒否される。
 
 #### users route（変更）
 - ユーザー削除 API で `statusDelete()` より前（グループ関係の削除より前）に、`removeAllSearchHistoriesOfUser(user._id.toString())` を呼ぶ（7.1）。一時停止などほかの状態遷移には追加しない（7.2）。
-- 履歴の削除は不可逆な手順（グループ関係の削除・`statusDelete()`・外部アカウントの削除）より前に行う。失敗した場合は既存の `catch` がエラーをログに残し（対象のユーザー ID を含める）、ユーザー削除全体の失敗として返す。ユーザーは削除されず、activity も更新されないため、管理者は削除をやり直せる。履歴の削除は冪等で、やり直しで残りの履歴が消える。
+- 1 回目の履歴の削除は、不可逆な手順（グループ関係の削除・`statusDelete()`・外部アカウントの削除）より前に行う。失敗した場合は既存の `catch` がエラーをログに残し（対象のユーザー ID を含める）、ユーザー削除全体の失敗として返す。ユーザーは削除されず、activity も更新されないため、管理者は削除をやり直せる。
+- ユーザーは `statusDelete()` までは有効なままで、その間の検索で履歴が記録されうるため、外部アカウントの削除の後にもう一度履歴を消す。この 2 回目が失敗した場合、ユーザーは削除済みになっているが、要求はエラーとして返り、activity は更新されない。履歴の削除は冪等で、管理者が削除をやり直すと残りの履歴が消える。
 
 ### Client
 
@@ -599,7 +602,7 @@ type Props = {
 
 #### 既存 UI の変更（要約）
 - `SearchMenuItem`: `url: string` の prop を `item: DownshiftItem` に変え、`getItemProps({ index, item, ... })` に渡す。
-- `SearchMethodMenuItem`: 「全体を検索」は `historyKeyword: searchKeyword`、「子ページを検索」は `historyKeyword: searchKeyword`（`prefix:` を含めない、2.4）、「完全一致」は `historyKeyword: toExactMatchKeyword(searchKeyword)`（2.5）を付ける。URL は変えない。
+- `SearchMethodMenuItem`: 「全体を検索」は `historyKeyword: searchKeyword`、「子ページを検索」は `historyKeyword: searchKeyword`（`prefix:` を含めない、2.4）、「完全一致」は `historyKeyword: toExactMatchKeyword(searchKeyword)`（2.5）を付ける。どの項目も、URL の `q` は `encodeURIComponent` でエンコードする。「完全一致」の URL は、`historyKeyword` と同じ `toExactMatchKeyword(searchKeyword)` の値から作る（検索と記録の文字列を一致させる）。
 - `SearchResultMenuItem`: `{ type: 'navigate', url: item.data._id }` を渡し、`historyKeyword` は付けない（1.5）。
 - `SearchForm`: `onKeyDown?: (e: React.KeyboardEvent<HTMLInputElement>) => void` を受け取り、既存の Home/End の処理の後で呼ぶ。
 
@@ -637,7 +640,7 @@ model searchhistories {
 ## Error Handling
 
 ### Error Strategy
-- 記録: クライアントは失敗を握りつぶしてログに残すだけで、検索を止めない（6.1〜6.3）。サーバは、想定外の例外を `logger.error` に残して 500 を返す。
+- 記録: クライアントは失敗を握りつぶしてログに残すだけで、検索を止めない（6.1〜6.3）。サーバは、想定外の例外を `logger.error` に残して 500 を返す。ただし upsert の後の切り詰めの失敗は、`logger.error` に残すだけで、保存した行を返す。
 - 一覧: 取得に失敗したら履歴セクションを出さない（8.8）。トーストは出さない。
 - 削除: 楽観的に消した後、失敗したら SWR が巻き戻し、`toastError` で知らせる（10.6）。
 
@@ -661,16 +664,17 @@ model searchhistories {
 - `record-search-history.spec.ts`: API の失敗で reject せず、ログに残す（6.2, 6.3）。
 
 ### Integration Tests（実 MongoDB）
-- `search-history.integ.ts`（サービス）: 同一キーワードの再記録で件数が増えず、`_id` が変わらず、先頭に来る。大文字小文字の違いは別の項目になる。51 件目の記録で最も古い 1 件が消える。他人の ID を指定した `remove` は `false` を返し、相手の履歴は残る。`removeAllSearchHistoriesOfUser` は本人の分だけを消す（3.1〜3.5, 7.1, 11.1, 11.2）。
+- `search-history.integ.ts`（サービス）: 同一キーワードの再記録で件数が増えず、`_id` が変わらず、先頭に来る。大文字小文字の違いは別の項目になる。51 件目の記録で最も古い 1 件が消える。切り詰めが失敗しても、保存した行が返り、一覧の先頭に来る。他人の ID を指定した `remove` は `false` を返し、相手の履歴は残る。`removeAllSearchHistoriesOfUser` は本人の分だけを消す（3.1〜3.5, 7.1, 11.1, 11.2）。
 - `routes/search-history/search-history.integ.ts`: 未ログインでは 3 操作とも拒否される。GET は本人の分だけを新しい順で返し、0 件なら `[]` を返す。POST の応答は一覧の 1 件と同じ形。DELETE で存在しない ID と他人の ID の応答（ステータス・本文）が完全に一致する。読み取りスコープだけのトークンでは POST と DELETE が拒否される（4.1〜4.4, 5.1〜5.3, 5.5, 11.1〜11.4）。
 - `20261021120000-add-unique-index-to-searchhistories.integ.ts`: `up` の後に `user_1_keyword_1` が一意インデックスとして存在し、名前が `schema.prisma` の `map` と一致する。`down` で消える。
 - 既存の `non-transferable-collections.integ.ts`: `searchhistories` が `TRANSFERABLE_COLLECTIONS` に入っていることで通る（7.5）。
-- インポートの往復（`import-search-histories.integ.ts`）: `searchhistories` は Mongoose のモデルを持たない初めての移行対象なので、実際のインポートの処理を通して確かめる。文字列の `user` と ISO 形式の `lastSearchedAt` を持つ、エクスポート形式の JSON をインポートし、次の 3 点を確かめる（3.1, 7.4, 7.5）。
+- インポートの往復（`import-search-histories.integ.ts`）: `searchhistories` は Mongoose のモデルを持たない初めての移行対象なので、実際のインポートの処理を通して確かめる。文字列の `user` と ISO 形式の `lastSearchedAt` を持つ、エクスポート形式の JSON をインポートし、次の点を確かめる（3.1, 7.4, 7.5）。
   - `user` が ObjectId で保存され、`listSearchHistories(userId)` がその行を返す。`lastSearchedAt` は Date になっている。
   - 同じキーワードで `recordSearchHistory(userId, keyword)` を呼ぶと、新しい行は増えず、その行の `lastSearchedAt` が更新され、`_id` は変わらない。`user` が文字列のまま保存されると、`@db.ObjectId` の条件に合わず、一意インデックスも重複を防げないため、この確認が必要。
   - インポートした履歴が 50 件を超えて繰り上がり・切り詰めの対象になる（新しい記録で最も古い 1 件が消える）。
   - ISO 日時の形のキーワード（`2024-10-30T00:00:00Z`）が文字列のまま保存され、一覧取得でそのまま返る（7.4）。
-- ユーザー削除 API の統合テスト: 削除済みにしたユーザーの履歴が消え、ほかのユーザーの履歴は残る（7.1）。履歴の削除が失敗すると、削除は失敗として返り、ユーザーは削除済みにならず、履歴は残り、`ACTION_ADMIN_USERS_REMOVE` の activity は更新されない。同じ削除をやり直すと成功し、履歴が消える。
+  - 同じ (user, keyword) の行が別の `_id` で既にあるとき、上書きモードではアーカイブが新しければ `lastSearchedAt` だけが更新されて `_id` は残り、古ければ既存の行が変わらない。どちらもエラーにならず、行数は増えない。一致しない行はそのまま追加される。新規追加モードでは重複キーのエラーになり、既存の行は変わらない。
+- ユーザー削除 API の統合テスト: 削除済みにしたユーザーの履歴が消え、ほかのユーザーの履歴は残る（7.1）。履歴の削除が失敗すると、削除は失敗として返り、ユーザーは削除済みにならず、履歴は残り、`ACTION_ADMIN_USERS_REMOVE` の activity は更新されない。同じ削除をやり直すと成功し、履歴が消える。削除の途中で履歴が記録されても、削除の後に履歴は残らない。
 
 ### Component Tests（RTL）
 - `SearchModal.spec.tsx`:

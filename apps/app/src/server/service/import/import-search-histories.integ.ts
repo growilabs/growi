@@ -58,8 +58,18 @@ describe('ImportService.import — searchhistories round trip', () => {
     return userId;
   };
 
+  let adminEvent: EventEmitter;
+  let importErrors: unknown[];
+
+  const recordImportErrors = (event: { appendedErrors?: unknown }): void => {
+    if (Array.isArray(event.appendedErrors)) {
+      importErrors.push(...event.appendedErrors);
+    }
+  };
+
   const importSearchHistories = async (
     docs: readonly ExportedSearchHistory[],
+    mode: ImportMode = ImportMode.insert,
   ): Promise<void> => {
     await fs.writeFile(
       path.join(importsDir, JSON_FILE_NAME),
@@ -67,7 +77,7 @@ describe('ImportService.import — searchhistories round trip', () => {
     );
     const importSettingsMap = buildImportSettingsMap(
       [{ fileName: JSON_FILE_NAME, collectionName: COLLECTION_NAME }],
-      [new GrowiArchiveImportOption(COLLECTION_NAME, ImportMode.insert)],
+      [new GrowiArchiveImportOption(COLLECTION_NAME, mode)],
       new ObjectId().toString(),
     );
 
@@ -87,12 +97,14 @@ describe('ImportService.import — searchhistories round trip', () => {
     importsDir = path.join(tmpDir, 'imports');
     await fs.mkdir(importsDir, { recursive: true });
 
+    adminEvent = new EventEmitter();
+    adminEvent.on('onProgressForImport', recordImportErrors);
     const crowi = mock<Crowi>({
       tmpDir,
       events: {
         page: mock<EventEmitter>(),
         user: mock<UserEvent>(),
-        admin: new EventEmitter(),
+        admin: adminEvent,
       },
     });
     crowi.growiBridgeService = new GrowiBridgeService(crowi);
@@ -100,6 +112,10 @@ describe('ImportService.import — searchhistories round trip', () => {
 
     await configManager.loadConfigs();
   }, 120_000);
+
+  beforeEach(() => {
+    importErrors = [];
+  });
 
   afterEach(async () => {
     await fs.rm(path.join(importsDir, JSON_FILE_NAME), { force: true });
@@ -185,5 +201,99 @@ describe('ImportService.import — searchhistories round trip', () => {
     expect(await countOf(userId)).toBe(SEARCH_HISTORY_RETENTION_LIMIT);
     expect(listed[0]._id).toBe(recorded._id);
     expect(listed.map((item) => item._id)).not.toContain(oldest._id);
+  });
+
+  describe('when the destination already has the same user and keyword under another _id', () => {
+    const seedExisting = async (
+      userId: string,
+      keyword: string,
+      lastSearchedAt: Date,
+    ): Promise<ObjectId> => {
+      const _id = new ObjectId();
+      await mongoose.connection.collection(COLLECTION_NAME).insertOne({
+        _id,
+        user: new ObjectId(userId),
+        keyword,
+        lastSearchedAt,
+      });
+      return _id;
+    };
+
+    const findByOwner = (userId: string) =>
+      mongoose.connection
+        .collection(COLLECTION_NAME)
+        .find({ user: new ObjectId(userId) })
+        .sort({ keyword: 1 })
+        .toArray();
+
+    it('upsert takes the newer archive timestamp and keeps the existing _id', async () => {
+      const userId = newUserId();
+      const existingId = await seedExisting(userId, 'keyword', minutesAgo(10));
+      const archived = toExported(userId, 'keyword', minutesAgo(5));
+
+      await importSearchHistories([archived], ImportMode.upsert);
+
+      expect(importErrors).toEqual([]);
+      const rows = await findByOwner(userId);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]._id).toEqual(existingId);
+      expect(rows[0].lastSearchedAt.toISOString()).toBe(
+        archived.lastSearchedAt,
+      );
+    });
+
+    it('upsert leaves the existing row unchanged when the archive is older', async () => {
+      const userId = newUserId();
+      const existingAt = minutesAgo(5);
+      const existingId = await seedExisting(userId, 'keyword', existingAt);
+      const archived = toExported(userId, 'keyword', minutesAgo(10));
+
+      await importSearchHistories([archived], ImportMode.upsert);
+
+      expect(importErrors).toEqual([]);
+      expect(await findByOwner(userId)).toEqual([
+        {
+          _id: existingId,
+          user: new ObjectId(userId),
+          keyword: 'keyword',
+          lastSearchedAt: existingAt,
+        },
+      ]);
+    });
+
+    it('upsert inserts an archive row that matches no existing row as-is', async () => {
+      const userId = newUserId();
+      const existingId = await seedExisting(userId, 'existing', minutesAgo(5));
+      const archived = toExported(userId, 'new keyword', minutesAgo(10));
+
+      await importSearchHistories([archived], ImportMode.upsert);
+
+      expect(importErrors).toEqual([]);
+      expect(
+        (await findByOwner(userId)).map((row) => [
+          row._id.toString(),
+          row.keyword,
+          row.lastSearchedAt.toISOString(),
+        ]),
+      ).toEqual([
+        [existingId.toString(), 'existing', expect.any(String)],
+        [archived._id, 'new keyword', archived.lastSearchedAt],
+      ]);
+    });
+
+    it('insert still rejects the duplicate', async () => {
+      const userId = newUserId();
+      const existingAt = minutesAgo(10);
+      const existingId = await seedExisting(userId, 'keyword', existingAt);
+      const archived = toExported(userId, 'keyword', minutesAgo(5));
+
+      await importSearchHistories([archived], ImportMode.insert);
+
+      expect(importErrors).toEqual([expect.objectContaining({ code: 11000 })]);
+      const rows = await findByOwner(userId);
+      expect(rows.map((row) => [row._id, row.lastSearchedAt])).toEqual([
+        [existingId, existingAt],
+      ]);
+    });
   });
 });

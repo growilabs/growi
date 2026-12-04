@@ -1,5 +1,5 @@
 // biome-ignore lint/style/noRestrictedImports: Type-only import from axios
-import type { AxiosAdapter, InternalAxiosRequestConfig } from 'axios';
+import type { AxiosAdapter } from 'axios';
 import { mutate } from 'swr';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -42,10 +42,7 @@ const respondWith = (searchHistory: ISearchHistory): void => {
 };
 
 const requestedKeywords = (): unknown[] =>
-  adapter.mock.calls.map(
-    ([config]) =>
-      JSON.parse((config as InternalAxiosRequestConfig).data).keyword,
-  );
+  adapter.mock.calls.map(([config]) => JSON.parse(config.data).keyword);
 
 // recordSearchHistory is fire-and-forget, so wait for its promise chain to settle
 const flush = (): Promise<void> =>

@@ -1,8 +1,11 @@
 import { Prisma } from '~/generated/prisma/client';
+import loggerFactory from '~/utils/logger';
 import { prisma } from '~/utils/prisma';
 
 import type { ISearchHistory } from '../../interfaces/search-history';
 import { toSearchHistoryKeyword } from '../../utils/search-history-keyword';
+
+const logger = loggerFactory('growi:features:search:search-history');
 
 export const SEARCH_HISTORY_RETENTION_LIMIT = 50;
 
@@ -104,7 +107,12 @@ export const recordSearchHistory = async (
   }
 
   const row = await upsertWithOneRetry(userId, normalized);
-  await trimToRetentionLimit(userId);
+  try {
+    await trimToRetentionLimit(userId);
+  } catch (err) {
+    // The entry is already saved; the next record trims again
+    logger.error({ err, userId }, 'Failed to trim search histories');
+  }
   return toDto(row);
 };
 

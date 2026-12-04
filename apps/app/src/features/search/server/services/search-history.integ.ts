@@ -108,6 +108,31 @@ describe('search-history service', () => {
       ).toEqual(['Foo', 'foo']);
     });
 
+    it('returns the saved entry even when trimming to the retention limit fails', async () => {
+      const userId = newUserId();
+      await seed(
+        userId,
+        Array.from(
+          { length: SEARCH_HISTORY_RETENTION_LIMIT },
+          (_, i) => `keyword-${i}`,
+        ),
+      );
+      // A spy on a Prisma delegate neither calls through nor restores cleanly,
+      // so it is never restored and delegates to the bound original instead
+      const realDeleteMany = prisma.searchhistories.deleteMany.bind(
+        prisma.searchhistories,
+      );
+      vi.spyOn(prisma.searchhistories, 'deleteMany')
+        .mockImplementation(realDeleteMany)
+        .mockRejectedValueOnce(new Error('mongo is down'));
+
+      const recorded = await recordSearchHistory(userId, 'brand-new');
+
+      expect(recorded.keyword).toBe('brand-new');
+      expect((await listSearchHistories(userId))[0]).toEqual(recorded);
+      expect(await countOf(userId)).toBe(SEARCH_HISTORY_RETENTION_LIMIT + 1);
+    });
+
     it('removes the oldest entry when the 51st keyword is recorded', async () => {
       const userId = newUserId();
       const keywords = Array.from(

@@ -677,6 +677,32 @@ describe('search histories on PUT /:id/deactivate and DELETE /:id/remove', () =>
     ).toBe(1);
   });
 
+  it('leaves no search histories even when one is recorded while the deletion is in progress', async () => {
+    const admin = await createUser('remove-race-admin', { admin: true });
+    const target = await createUser('remove-race-target');
+    currentUser.value = admin;
+    await seedHistory(target._id.toString(), ['alpha']);
+    const actual = await vi.importActual<
+      typeof import('~/features/search/server/services/search-history')
+    >('~/features/search/server/services/search-history');
+    vi.mocked(removeAllSearchHistoriesOfUser).mockImplementationOnce(
+      async (userId) => {
+        await actual.removeAllSearchHistoriesOfUser(userId);
+        // The user is still active here, so a concurrent search can record again
+        await seedHistory(userId, ['recorded-during-deletion']);
+      },
+    );
+
+    const response = await request(app).delete(`/${target._id}/remove`);
+
+    expect(response.status).toBe(200);
+    expect(
+      await prisma.searchhistories.count({
+        where: { userId: target._id.toString() },
+      }),
+    ).toBe(0);
+  });
+
   it('fails the whole deletion and keeps the user when removing the search histories fails, so the admin can retry', async () => {
     const admin = await createUser('remove-fail-admin', { admin: true });
     const target = await createUser('remove-fail-target');

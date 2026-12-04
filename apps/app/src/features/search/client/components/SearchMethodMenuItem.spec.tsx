@@ -71,6 +71,13 @@ describe('SearchMethodMenuItem', () => {
     ]);
   });
 
+  it('searches the exact-match item with the same quoted keyword it records', () => {
+    const [, , exact] = renderAndCollectItems('  hello world ');
+
+    expect(exact).toMatchObject({ historyKeyword: '"hello world"' });
+    expect(toSearchedQuery(exact)).toBe('"hello world"');
+  });
+
   it('does not put the prefix: operator in the keyword to record for the children item', () => {
     const [, children] = renderAndCollectItems('hello');
 
