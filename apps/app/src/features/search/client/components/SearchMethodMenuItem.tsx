@@ -38,7 +38,7 @@ export const SearchMethodMenuItem = (props: Props): JSX.Element => {
             getItemProps={getItemProps}
             item={{
               type: 'navigate',
-              url: `/_search?q=${searchKeyword}`,
+              url: `/_search?q=${encodeURIComponent(searchKeyword)}`,
               historyKeyword: searchKeyword,
             }}
           >
@@ -61,7 +61,7 @@ export const SearchMethodMenuItem = (props: Props): JSX.Element => {
           getItemProps={getItemProps}
           item={{
             type: 'navigate',
-            url: `/_search?q=prefix:${currentPagePath} ${searchKeyword}`,
+            url: `/_search?q=${encodeURIComponent(`prefix:${currentPagePath} ${searchKeyword}`)}`,
             historyKeyword: searchKeyword,
           }}
         >
@@ -85,7 +85,7 @@ export const SearchMethodMenuItem = (props: Props): JSX.Element => {
           getItemProps={getItemProps}
           item={{
             type: 'navigate',
-            url: `/_search?q="${searchKeyword}"`,
+            url: `/_search?q=${encodeURIComponent(`"${searchKeyword}"`)}`,
             historyKeyword: toExactMatchKeyword(searchKeyword),
           }}
         >

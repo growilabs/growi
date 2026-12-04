@@ -31,26 +31,43 @@ const renderAndCollectItems = (searchKeyword: string): DownshiftItem[] => {
   return items;
 };
 
+const toSearchedQuery = (item: DownshiftItem): string | null => {
+  if (item.type !== 'navigate') {
+    return null;
+  }
+  const url = new URL(item.url, 'http://localhost');
+  return url.pathname === '/_search' ? url.searchParams.get('q') : null;
+};
+
 describe('SearchMethodMenuItem', () => {
-  it('gives the three method items their navigation URL and the keyword to record', () => {
+  it('gives the three method items the query to search and the keyword to record', () => {
     const items = renderAndCollectItems('hello world');
 
-    expect(items).toEqual([
-      {
-        type: 'navigate',
-        url: '/_search?q=hello world',
-        historyKeyword: 'hello world',
-      },
-      {
-        type: 'navigate',
-        url: '/_search?q=prefix:/foo/bar hello world',
-        historyKeyword: 'hello world',
-      },
-      {
-        type: 'navigate',
-        url: '/_search?q="hello world"',
-        historyKeyword: '"hello world"',
-      },
+    expect(items.map(toSearchedQuery)).toEqual([
+      'hello world',
+      'prefix:/foo/bar hello world',
+      '"hello world"',
+    ]);
+    expect(items).toMatchObject([
+      { type: 'navigate', historyKeyword: 'hello world' },
+      { type: 'navigate', historyKeyword: 'hello world' },
+      { type: 'navigate', historyKeyword: '"hello world"' },
+    ]);
+  });
+
+  it.each([
+    'C#',
+    'a&b',
+    'c++',
+    '100%',
+    'x=y',
+  ])('searches %s as typed even when it contains URL-reserved characters', (keyword) => {
+    const items = renderAndCollectItems(keyword);
+
+    expect(items.map(toSearchedQuery)).toEqual([
+      keyword,
+      `prefix:/foo/bar ${keyword}`,
+      `"${keyword}"`,
     ]);
   });
 
@@ -58,18 +75,14 @@ describe('SearchMethodMenuItem', () => {
     const [, children] = renderAndCollectItems('hello');
 
     expect(children).toMatchObject({ historyKeyword: 'hello' });
-    expect(children).toMatchObject({
-      url: expect.stringContaining('prefix:/foo/bar'),
-    });
+    expect(toSearchedQuery(children)).toBe('prefix:/foo/bar hello');
   });
 
   it('renders only the children item for a blank input', () => {
     const items = renderAndCollectItems('');
 
     expect(items).toHaveLength(1);
-    expect(items[0]).toMatchObject({
-      type: 'navigate',
-      url: '/_search?q=prefix:/foo/bar ',
-    });
+    expect(items[0]).toMatchObject({ type: 'navigate' });
+    expect(toSearchedQuery(items[0])).toBe('prefix:/foo/bar ');
   });
 });

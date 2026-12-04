@@ -255,13 +255,13 @@ describe('SearchModal search history recording', () => {
       {
         name: 'only children',
         label: 'search_method_menu_item.only_children_of_this_tree',
-        url: '/_search?q=prefix:/foo/bar hello',
+        url: `/_search?q=${encodeURIComponent('prefix:/foo/bar hello')}`,
         recorded: 'hello',
       },
       {
         name: 'exact match',
         label: 'search_method_menu_item.exact_mutch',
-        url: '/_search?q="hello"',
+        url: `/_search?q=${encodeURIComponent('"hello"')}`,
         recorded: '"hello"',
       },
     ])('records the keyword of the $name method item and navigates to its URL', async ({
@@ -301,7 +301,7 @@ describe('SearchModal search history recording', () => {
       );
 
       expect(mocks.routerPush).toHaveBeenCalledWith(
-        '/_search?q=prefix:/foo/bar    ',
+        `/_search?q=${encodeURIComponent('prefix:/foo/bar    ')}`,
       );
       expect(recordedKeywords()).toEqual([]);
     });
