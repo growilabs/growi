@@ -1457,7 +1457,27 @@
       },
       "choose_channels": "Choose channels",
       "picker_title": "Channels for {{command}}",
-      "list_unavailable_hint": "Channels cannot be chosen because the channel list could not be retrieved. Reload this screen later and try again."
+      "list_unavailable_hint": "Channels cannot be chosen because the channel list could not be retrieved. Reload this screen later and try again.",
+      "title": "Channel permissions",
+      "save": "Save",
+      "unsaved_changes": "You have unsaved changes.",
+      "load_failed": "The channel permissions could not be loaded. Reload the page and try again.",
+      "error": {
+        "no_channel_selected": "Choose at least one channel.",
+        "list_unavailable": "Channels cannot be chosen because the channel list could not be retrieved. Choose another option, or try again later."
+      },
+      "list_unavailable": {
+        "title": "The channel list could not be retrieved.",
+        "reason": {
+          "unknown_relation": "This connection could not be found. It may have been disconnected.",
+          "no_signing_key": "This connection cannot be used right now. Try connecting it again.",
+          "unreachable": "The proxy did not respond. Check that the proxy is running, then try again.",
+          "rejected": "The proxy did not accept this GROWI's request. The registration may have been removed on the chat side, or a clock difference or key mismatch may be the cause. Check these, or connect again.",
+          "http_error": "The proxy returned an error. Check the proxy's status, then try again.",
+          "malformed_response": "The proxy returned an unexpected response. Check that the proxy is up to date and working, then try again.",
+          "generic": "An unexpected error occurred. Try again later."
+        }
+      }
     },
     "status": {
       "active": "In use",

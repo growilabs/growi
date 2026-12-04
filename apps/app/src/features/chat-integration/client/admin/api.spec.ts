@@ -1,13 +1,22 @@
-import { toNativeChannelId } from '@growi/chat';
+import {
+  COMMAND_NAMES,
+  type RelationSettings,
+  toNativeChannelId,
+} from '@growi/chat';
 
-import { apiv3Delete, apiv3Get } from '~/client/util/apiv3-client';
+import { apiv3Delete, apiv3Get, apiv3Post } from '~/client/util/apiv3-client';
 
-import { deleteNotificationDestination, fetchChannelList } from './api';
-import type { AdminChannelListView } from './types';
+import {
+  deleteNotificationDestination,
+  fetchChannelList,
+  saveSettingsFor,
+} from './api';
+import type { AdminChannelListView, SaveSettingsOutcome } from './types';
 
 vi.mock('~/client/util/apiv3-client', () => ({
   apiv3Get: vi.fn(),
   apiv3Delete: vi.fn(),
+  apiv3Post: vi.fn(),
 }));
 
 describe('fetchChannelList', () => {
@@ -56,6 +65,28 @@ describe('deleteNotificationDestination', () => {
     expect(apiv3Delete).toHaveBeenCalledWith(
       '/chat-integration/admin/relations/rel1/notification-destinations',
       { channelId: 'C1', pathPattern: '/team/*' },
+    );
+  });
+});
+
+describe('saveSettingsFor', () => {
+  it('posts the channel permissions to the relation-scoped settings route and returns the outcome', async () => {
+    const outcome: SaveSettingsOutcome = {
+      status: 'saved',
+      version: 4,
+      push: { ok: true },
+    };
+    vi.mocked(apiv3Post).mockResolvedValueOnce({ data: outcome } as never);
+    const channelPermissions: RelationSettings['channelPermissions'] = [
+      { commandName: COMMAND_NAMES.search, allowedChannels: 'all' },
+    ];
+
+    await expect(saveSettingsFor('rel1', channelPermissions)).resolves.toEqual(
+      outcome,
+    );
+    expect(apiv3Post).toHaveBeenCalledWith(
+      '/chat-integration/admin/relations/rel1/settings',
+      { channelPermissions },
     );
   });
 });

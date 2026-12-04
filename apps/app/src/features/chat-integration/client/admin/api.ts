@@ -1,6 +1,10 @@
-import type { CapabilityReport, ConnectionStatusView } from '@growi/chat';
+import type {
+  CapabilityReport,
+  ConnectionStatusView,
+  RelationSettings,
+} from '@growi/chat';
 
-import { apiv3Delete, apiv3Get } from '~/client/util/apiv3-client';
+import { apiv3Delete, apiv3Get, apiv3Post } from '~/client/util/apiv3-client';
 
 import type {
   AdminChannelListView,
@@ -8,6 +12,7 @@ import type {
   EncryptionStatus,
   NotificationDestinationIdentifier,
   RelationSettingsView,
+  SaveSettingsOutcome,
 } from './types';
 
 export const fetchEncryptionStatus = async (): Promise<EncryptionStatus> => {
@@ -55,6 +60,17 @@ export const fetchSettingsFor = (
     );
     return res.data;
   };
+};
+
+export const saveSettingsFor = async (
+  relationId: string,
+  channelPermissions: RelationSettings['channelPermissions'],
+): Promise<SaveSettingsOutcome> => {
+  const res = await apiv3Post<SaveSettingsOutcome>(
+    `/chat-integration/admin/relations/${relationId}/settings`,
+    { channelPermissions },
+  );
+  return res.data;
 };
 
 export const fetchChannelList = (

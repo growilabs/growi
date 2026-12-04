@@ -1443,7 +1443,27 @@
       },
       "choose_channels": "Choisir des canaux",
       "picker_title": "Canaux pour {{command}}",
-      "list_unavailable_hint": "Impossible de choisir des canaux, car la liste des canaux n'a pas pu être récupérée. Rouvrez cet écran plus tard."
+      "list_unavailable_hint": "Impossible de choisir des canaux, car la liste des canaux n'a pas pu être récupérée. Rouvrez cet écran plus tard.",
+      "title": "Autorisations des canaux",
+      "save": "Enregistrer",
+      "unsaved_changes": "Vous avez des modifications non enregistrées.",
+      "load_failed": "Les autorisations des canaux n'ont pas pu être chargées. Rechargez la page, puis réessayez.",
+      "error": {
+        "no_channel_selected": "Choisissez au moins un canal.",
+        "list_unavailable": "Impossible de choisir des canaux, car la liste des canaux n'a pas pu être récupérée. Choisissez une autre option ou réessayez plus tard."
+      },
+      "list_unavailable": {
+        "title": "La liste des canaux n'a pas pu être récupérée.",
+        "reason": {
+          "unknown_relation": "Cette connexion est introuvable. Elle a peut-être été déconnectée.",
+          "no_signing_key": "Cette connexion ne peut pas être utilisée pour le moment. Reconnectez-la.",
+          "unreachable": "Le proxy n'a pas répondu. Vérifiez que le proxy est démarré, puis réessayez.",
+          "rejected": "Le proxy n'a pas accepté la requête de ce GROWI. L'enregistrement a peut-être été supprimé côté chat, ou la cause peut être un décalage d'horloge ou une clé différente. Vérifiez ces points, ou reconnectez-vous.",
+          "http_error": "Le proxy a renvoyé une erreur. Vérifiez l'état du proxy, puis réessayez.",
+          "malformed_response": "Le proxy a renvoyé une réponse inattendue. Vérifiez que le proxy est à jour et fonctionne correctement, puis réessayez.",
+          "generic": "Une erreur inattendue s'est produite. Réessayez plus tard."
+        }
+      }
     },
     "status": {
       "active": "Utilisée",

@@ -40,7 +40,7 @@ export interface PermissionRowProps {
   readonly state: CommandFormState;
   /** Empty when the list could not be read; see `channelListUnavailable`. */
   readonly channels: readonly PickerChannel[];
-  /** The reason the channel list could not be read, or `null` when it was. */
+  /** The reason the channel list could not be read, or `null` when it was; only its presence is used here. */
   readonly channelListUnavailable: string | null;
   readonly onChange: (next: CommandFormState) => void;
 }
@@ -57,6 +57,7 @@ export const PermissionRow = ({
   const baseId = useId();
   const selectId = `${baseId}-scope`;
   const dmId = `${baseId}-dm`;
+  const hintId = `${baseId}-unavailable-hint`;
   const [isPickerOpen, setIsPickerOpen] = useState(false);
 
   const traits = COMMAND_TRAITS[commandName];
@@ -152,16 +153,14 @@ export const PermissionRow = ({
               type="button"
               className="btn btn-outline-secondary btn-sm"
               disabled={isListUnavailable}
+              aria-describedby={isListUnavailable ? hintId : undefined}
               onClick={() => setIsPickerOpen(true)}
             >
               {t('chat_integration.permissions.choose_channels')}
             </button>
             {isListUnavailable && (
-              <div className="text-danger small mt-1" role="status">
-                <div>{channelListUnavailable}</div>
-                <div>
-                  {t('chat_integration.permissions.list_unavailable_hint')}
-                </div>
+              <div id={hintId} className="text-danger small mt-1">
+                {t('chat_integration.permissions.list_unavailable_hint')}
               </div>
             )}
           </>

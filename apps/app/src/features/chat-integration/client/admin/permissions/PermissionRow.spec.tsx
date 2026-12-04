@@ -214,7 +214,7 @@ describe('PermissionRow', () => {
   });
 
   describe('when the channel list is unavailable', () => {
-    const REASON = 'upstream said no';
+    const REASON = 'malformed-response';
     const unavailableProps: Partial<Props> = {
       channels: [],
       channelListUnavailable: REASON,
@@ -224,7 +224,7 @@ describe('PermissionRow', () => {
       }),
     };
 
-    it('keeps "listed" selectable, disables only the choose button, and shows the reason', async () => {
+    it('keeps "listed" selectable, disables only the choose button, and explains it with the hint', async () => {
       const user = userEvent.setup();
       const { onChange } = renderRow(unavailableProps);
 
@@ -234,11 +234,14 @@ describe('PermissionRow', () => {
           .every((o) => !(o as HTMLOptionElement).disabled),
       ).toBe(true);
       expect(scopeSelect()).toBeEnabled();
-      expect(
-        screen.getByRole('button', { name: CHOOSE_CHANNELS }),
-      ).toBeDisabled();
-      expect(screen.getByText(REASON)).toBeInTheDocument();
+      const chooseButton = screen.getByRole('button', {
+        name: CHOOSE_CHANNELS,
+      });
+      expect(chooseButton).toBeDisabled();
+      expect(chooseButton).toHaveAccessibleDescription(UNAVAILABLE_HINT);
       expect(screen.getByText(UNAVAILABLE_HINT)).toBeInTheDocument();
+      // The raw server reason is shown (as a sentence) by the section, not the row.
+      expect(screen.queryByText(REASON)).not.toBeInTheDocument();
 
       await user.selectOptions(scopeSelect(), 'none');
       expect(onChange).toHaveBeenCalledWith(
@@ -253,10 +256,10 @@ describe('PermissionRow', () => {
       expect(screen.queryByText(NOT_IN_LIST_MARK)).not.toBeInTheDocument();
     });
 
-    it('shows no reason when the scope is not "listed"', () => {
+    it('shows no hint when the scope is not "listed"', () => {
       renderRow({ ...unavailableProps, state: stateOf({ scope: 'all' }) });
 
-      expect(screen.queryByText(REASON)).not.toBeInTheDocument();
+      expect(screen.queryByText(UNAVAILABLE_HINT)).not.toBeInTheDocument();
     });
   });
 
