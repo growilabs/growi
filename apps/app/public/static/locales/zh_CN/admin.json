@@ -1476,6 +1476,36 @@
       "degraded": "部分支持",
       "none": "不支持",
       "unverified": "未验证"
+    },
+    "pairing_failure": {
+      "code_expired": {
+        "title": "注册码已过期。",
+        "step_reissue": "请在聊天服务中重新生成新的代码。"
+      },
+      "ownership_unverified": {
+        "title": "无法确认连接。代理无法访问此 GROWI 的 URL。",
+        "step_reachable_url": "请确认“此 GROWI 的 URL”是代理可以访问的 URL。",
+        "step_running_and_certificate": "请确认 GROWI 正在运行，且 HTTPS 证书有效。",
+        "step_allow_list": "如果是公司内部网络，请确认代理的允许列表中已登记此 GROWI 的主机名。"
+      },
+      "call_failed": {
+        "title": "无法连接到代理。（详细信息：{{reason}}）",
+        "step_check_url": "请确认“代理的 URL”正确无误。",
+        "step_check_running": "请确认代理正在运行。"
+      },
+      "already_paired": {
+        "title": "此聊天服务的工作区已与此 GROWI 连接。",
+        "step_check_list": "请查看连接列表。",
+        "step_unregister": "如果列表中没有有效的连接，则代理端仍保留着注册信息。请在聊天服务中执行 `unregister`，然后使用新的注册码重试。"
+      },
+      "relation_already_known": {
+        "title": "此连接已经注册。",
+        "step_check_list": "请查看连接列表。"
+      },
+      "key_encryption_unconfigured": {
+        "title": "未配置加密密钥，因此无法添加连接。",
+        "step_follow_notice": "请按照画面顶部的提示操作。"
+      }
     }
   }
 }

@@ -1477,6 +1477,36 @@
       "degraded": "부분 지원",
       "none": "지원 안 함",
       "unverified": "확인되지 않음"
+    },
+    "pairing_failure": {
+      "code_expired": {
+        "title": "등록 코드의 유효 기간이 만료되었습니다.",
+        "step_reissue": "채팅 서비스에서 새 코드를 발급하세요."
+      },
+      "ownership_unverified": {
+        "title": "연결을 확인하지 못했습니다. 프록시가 이 GROWI의 URL에 접근하지 못했습니다.",
+        "step_reachable_url": "'이 GROWI의 URL'이 프록시에서 접근할 수 있는 URL인지 확인하세요.",
+        "step_running_and_certificate": "GROWI가 실행 중이고 HTTPS 인증서가 유효한지 확인하세요.",
+        "step_allow_list": "사내 네트워크인 경우, 프록시의 허용 목록에 이 GROWI의 호스트 이름이 등록되어 있는지 확인하세요."
+      },
+      "call_failed": {
+        "title": "프록시에 연결하지 못했습니다. (상세: {{reason}})",
+        "step_check_url": "'프록시의 URL'이 올바른지 확인하세요.",
+        "step_check_running": "프록시가 실행 중인지 확인하세요."
+      },
+      "already_paired": {
+        "title": "이 채팅 서비스의 워크스페이스는 이미 이 GROWI와 연결되어 있습니다.",
+        "step_check_list": "연결 목록을 확인하세요.",
+        "step_unregister": "목록에 유효한 연결이 없다면 프록시 쪽 등록이 남아 있는 것입니다. 채팅 서비스에서 `unregister`를 실행한 뒤 새 등록 코드로 다시 시도하세요."
+      },
+      "relation_already_known": {
+        "title": "이 연결은 이미 등록되어 있습니다.",
+        "step_check_list": "연결 목록을 확인하세요."
+      },
+      "key_encryption_unconfigured": {
+        "title": "암호화 키가 설정되어 있지 않아 연결을 추가할 수 없습니다.",
+        "step_follow_notice": "화면 상단의 안내를 따르세요."
+      }
     }
   }
 }

@@ -1488,6 +1488,36 @@
       "degraded": "Partially supported",
       "none": "Not supported",
       "unverified": "Not verified"
+    },
+    "pairing_failure": {
+      "code_expired": {
+        "title": "The registration code has expired.",
+        "step_reissue": "Issue a new code in the chat service."
+      },
+      "ownership_unverified": {
+        "title": "The connection could not be verified. The proxy could not reach this GROWI's URL.",
+        "step_reachable_url": "Check that \"This GROWI's URL\" is a URL the proxy can reach.",
+        "step_running_and_certificate": "Check that GROWI is running and its HTTPS certificate is valid.",
+        "step_allow_list": "On a company network, check that this GROWI's host name is registered in the proxy's allow-list."
+      },
+      "call_failed": {
+        "title": "Could not reach the proxy. (Details: {{reason}})",
+        "step_check_url": "Check that the \"Proxy URL\" is correct.",
+        "step_check_running": "Check that the proxy is running."
+      },
+      "already_paired": {
+        "title": "This chat service workspace is already connected to this GROWI.",
+        "step_check_list": "Check the list of connections.",
+        "step_unregister": "If there is no active connection in the list, a registration remains on the proxy side. Run `unregister` in the chat service, then try again with a new registration code."
+      },
+      "relation_already_known": {
+        "title": "This connection is already registered.",
+        "step_check_list": "Check the list of connections."
+      },
+      "key_encryption_unconfigured": {
+        "title": "The encryption key is not configured, so a connection cannot be added.",
+        "step_follow_notice": "Follow the notice at the top of the screen."
+      }
     }
   }
 }

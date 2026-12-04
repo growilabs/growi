@@ -1477,6 +1477,36 @@
       "degraded": "一部対応",
       "none": "非対応",
       "unverified": "未確認"
+    },
+    "pairing_failure": {
+      "code_expired": {
+        "title": "登録コードの有効期限が切れています。",
+        "step_reissue": "チャットサービスで新しいコードを発行してください。"
+      },
+      "ownership_unverified": {
+        "title": "接続を確認できませんでした。proxy から、この GROWI の URL にアクセスできませんでした。",
+        "step_reachable_url": "「この GROWI の URL」が、proxy から到達できる URL になっていることを確認してください。",
+        "step_running_and_certificate": "GROWI が起動していて、HTTPS の証明書が有効であることを確認してください。",
+        "step_allow_list": "社内ネットワークの場合、proxy の許可リストに、この GROWI のホスト名が登録されていることを確認してください。"
+      },
+      "call_failed": {
+        "title": "proxy に接続できませんでした。（詳細: {{reason}}）",
+        "step_check_url": "「proxy の URL」が正しいことを確認してください。",
+        "step_check_running": "proxy が起動していることを確認してください。"
+      },
+      "already_paired": {
+        "title": "このチャットサービスのワークスペースは、すでにこの GROWI と接続されています。",
+        "step_check_list": "接続の一覧を確認してください。",
+        "step_unregister": "一覧に有効な接続が無い場合は、proxy 側の登録が残っています。チャットサービスで `unregister` を実行してから、新しい登録コードでもう一度試してください。"
+      },
+      "relation_already_known": {
+        "title": "この接続はすでに登録されています。",
+        "step_check_list": "接続の一覧を確認してください。"
+      },
+      "key_encryption_unconfigured": {
+        "title": "暗号化キーが設定されていないため、接続を追加できません。",
+        "step_follow_notice": "画面上部の案内に従ってください。"
+      }
     }
   }
 }

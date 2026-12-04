@@ -4,10 +4,8 @@ import { ModalBody } from 'reactstrap';
 import { apiv3Post } from '~/client/util/apiv3-client';
 import { toastError, toastSuccess } from '~/client/util/toastr';
 
-import {
-  describePairingOutcome,
-  type PairingOutcome,
-} from './describe-pairing-outcome';
+import { describePairingOutcome } from './describe-pairing-outcome';
+import type { PairingOutcome } from './types';
 
 interface PairingFormState {
   readonly registrationCode: string;

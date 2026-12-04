@@ -1474,6 +1474,36 @@
       "degraded": "Partiellement pris en charge",
       "none": "Non pris en charge",
       "unverified": "Non vérifié"
+    },
+    "pairing_failure": {
+      "code_expired": {
+        "title": "Le code d'enregistrement a expiré.",
+        "step_reissue": "Générez un nouveau code dans le service de discussion."
+      },
+      "ownership_unverified": {
+        "title": "La connexion n'a pas pu être vérifiée. Le proxy n'a pas pu accéder à l'URL de ce GROWI.",
+        "step_reachable_url": "Vérifiez que « L'URL de ce GROWI » est une URL accessible depuis le proxy.",
+        "step_running_and_certificate": "Vérifiez que GROWI est démarré et que son certificat HTTPS est valide.",
+        "step_allow_list": "Sur un réseau d'entreprise, vérifiez que le nom d'hôte de ce GROWI figure dans la liste d'autorisation du proxy."
+      },
+      "call_failed": {
+        "title": "Impossible de joindre le proxy. (Détails : {{reason}})",
+        "step_check_url": "Vérifiez que « L'URL du proxy » est correcte.",
+        "step_check_running": "Vérifiez que le proxy est démarré."
+      },
+      "already_paired": {
+        "title": "Cet espace de travail du service de discussion est déjà connecté à ce GROWI.",
+        "step_check_list": "Consultez la liste des connexions.",
+        "step_unregister": "S'il n'y a aucune connexion active dans la liste, un enregistrement subsiste côté proxy. Exécutez `unregister` dans le service de discussion, puis réessayez avec un nouveau code d'enregistrement."
+      },
+      "relation_already_known": {
+        "title": "Cette connexion est déjà enregistrée.",
+        "step_check_list": "Consultez la liste des connexions."
+      },
+      "key_encryption_unconfigured": {
+        "title": "La clé de chiffrement n'est pas configurée : impossible d'ajouter une connexion.",
+        "step_follow_notice": "Suivez l'avis affiché en haut de l'écran."
+      }
     }
   }
 }
