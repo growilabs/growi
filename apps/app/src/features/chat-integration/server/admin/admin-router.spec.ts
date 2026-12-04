@@ -872,6 +872,131 @@ describe('admin-router', () => {
     });
   });
 
+  describe('DELETE /relations/:relationId/notification-destinations', () => {
+    const DESTINATIONS_PATH = `${MOUNT_PATH}/relations/${RELATION_ID}/notification-destinations`;
+
+    const seedDestination = (
+      overrides: Partial<{
+        relationId: string;
+        channelId: string;
+        pathPattern: string;
+      }> = {},
+    ) =>
+      ChatNotificationDestination.create({
+        relationId: RELATION_ID,
+        platform: 'slack',
+        channelId: 'C0001',
+        channelName: 'general',
+        pathPattern: '/docs/*',
+        triggerEvents: ['pageCreate'],
+        ...overrides,
+      });
+
+    it('deletes only the row identified by relation, channel, and path pattern', async () => {
+      await seedRelation();
+      await seedDestination();
+      await seedDestination({ pathPattern: '/other/*' });
+      await seedDestination({ channelId: 'C0002' });
+      const app = buildApp(adminUser);
+
+      const response = await request(app)
+        .delete(DESTINATIONS_PATH)
+        .query({ channelId: 'C0001', pathPattern: '/docs/*' });
+
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({ status: 'deleted' });
+      const remaining = await ChatNotificationDestination.find({}).lean();
+      expect(
+        remaining.map((row) => [row.channelId, row.pathPattern]).sort(),
+      ).toEqual([
+        ['C0001', '/other/*'],
+        ['C0002', '/docs/*'],
+      ]);
+    });
+
+    it('does not delete the row of another relation with the same channel and path pattern', async () => {
+      await seedRelation();
+      await seedDestination({ relationId: 'another-relation' });
+      const app = buildApp(adminUser);
+
+      const response = await request(app)
+        .delete(DESTINATIONS_PATH)
+        .query({ channelId: 'C0001', pathPattern: '/docs/*' });
+
+      expect(response.status).toBe(404);
+      expect(await ChatNotificationDestination.countDocuments({})).toBe(1);
+    });
+
+    it('answers 404 when no such row exists', async () => {
+      await seedRelation();
+      await seedDestination();
+      const app = buildApp(adminUser);
+
+      const response = await request(app)
+        .delete(DESTINATIONS_PATH)
+        .query({ channelId: 'C0001', pathPattern: '/missing/*' });
+
+      expect(response.status).toBe(404);
+      expect(response.body.errors[0].code).toBe('destination-not-found');
+      expect(await ChatNotificationDestination.countDocuments({})).toBe(1);
+    });
+
+    it.each([
+      ['channelId is missing', 'pathPattern=%2Fdocs%2F*'],
+      ['pathPattern is missing', 'channelId=C0001'],
+      ['channelId is empty', 'channelId=&pathPattern=%2Fdocs%2F*'],
+      [
+        'channelId is an operator object',
+        'channelId[$ne]=x&pathPattern=%2Fdocs%2F*',
+      ],
+      [
+        'pathPattern is an operator object',
+        'channelId=C0001&pathPattern[$ne]=x',
+      ],
+      [
+        'channelId is repeated',
+        'channelId=C0001&channelId=C0002&pathPattern=%2Fdocs%2F*',
+      ],
+      [
+        'pathPattern is repeated',
+        'channelId=C0001&pathPattern=%2Fa&pathPattern=%2Fb',
+      ],
+      [
+        'channelId is too long',
+        `channelId=${'c'.repeat(201)}&pathPattern=%2Fdocs%2F*`,
+      ],
+      [
+        'pathPattern is too long',
+        `channelId=C0001&pathPattern=${'p'.repeat(501)}`,
+      ],
+    ])('answers 400 and deletes nothing when %s', async (_label, queryString) => {
+      await seedRelation();
+      await seedDestination();
+      const app = buildApp(adminUser);
+
+      const response = await request(app).delete(
+        `${DESTINATIONS_PATH}?${queryString}`,
+      );
+
+      expect(response.status).toBe(400);
+      expect(response.body.errors[0].code).toBe('invalid-destination');
+      expect(await ChatNotificationDestination.countDocuments({})).toBe(1);
+    });
+
+    it('refuses a logged-in NON-admin user', async () => {
+      await seedRelation();
+      await seedDestination();
+      const app = buildApp(nonAdminUser);
+
+      const response = await request(app)
+        .delete(DESTINATIONS_PATH)
+        .query({ channelId: 'C0001', pathPattern: '/docs/*' });
+
+      expect(response.status).not.toBe(200);
+      expect(await ChatNotificationDestination.countDocuments({})).toBe(1);
+    });
+  });
+
   describe('GET /relations/:relationId/channels', () => {
     const CHANNELS_PATH = `${MOUNT_PATH}/relations/${RELATION_ID}/channels`;
 
