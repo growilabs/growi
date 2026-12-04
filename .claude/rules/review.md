@@ -12,9 +12,14 @@ dispatched to review does the review itself.
 
 ## Who Runs the Review
 
-When the session's main-loop model is a **Sonnet** or **Haiku** tier model, do not review
-in the main context. Dispatch a fresh general-purpose subagent on an **Opus** tier model
-or above, passing the model explicitly, and report its findings. This outranks a review
+Do not review in the main context in either of these cases:
+
+- the session's main-loop model is a **Sonnet** or **Haiku** tier model, or
+- this session wrote the change under review, whatever its model — it would review with
+  the assumptions it made while implementing.
+
+Dispatch a fresh general-purpose subagent on an **Opus** tier model or above, passing the
+model explicitly, and report its findings. This outranks a review
 skill's instruction to run its steps inline, as `/code-review` gives.
 
 Give the subagent the review target (the diff or the PR number) and the requester's
@@ -22,8 +27,8 @@ stated priorities. When the request came through a skill, also give it the skill
 and arguments, so that it follows that skill's procedure, flags, and output format. Do
 not give it your own conclusions about the change.
 
-On an Opus or Fable tier main loop, review in the main context unless the user asks for
-a subagent.
+Otherwise (an Opus or Fable tier main loop reviewing a change it did not write), review
+in the main context unless the user asks for a subagent.
 
 ## Before Judging
 
