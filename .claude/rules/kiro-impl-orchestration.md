@@ -120,9 +120,8 @@ deciding whether to keep it.
 
 ## Out of scope here: TDD
 
-cc-sdd already enforces RED → GREEN itself inside `/kiro-impl`, so this policy adds
-nothing about it (for work outside `/kiro-impl`, `.claude/rules/testing.md` sets the same
-order): `templates/implementer-prompt.md` requires the
+cc-sdd already enforces RED → GREEN itself, so this policy adds nothing about it and
+neither should any other repo document: `templates/implementer-prompt.md` requires the
 implementer to capture the pre-implementation failing output as `RED_PHASE_OUTPUT`, and
 `templates/reviewer-prompt.md` rejects a behavioral task whose `RED_PHASE_OUTPUT` is
 missing or empty. For how to *write* the tests well, `.claude/rules/testing.md` (always
