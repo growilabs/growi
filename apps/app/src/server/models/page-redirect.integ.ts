@@ -52,11 +52,19 @@ describe('PageRedirect', () => {
   };
 
   // Duplicate fromPaths can only be staged below the Prisma client, with the
-  // unique index Mongoose builds on connect dropped first.
+  // unique index dropped first. Restored as migration
+  // 20261204120000-add-unique-index-to-pageredirects builds it.
   const rawCollection = () => mongoose.connection.collection('pageredirects');
   const restoreIndexes = async (): Promise<void> => {
-    await mongoose.model('PageRedirect').syncIndexes();
+    await rawCollection().createIndex(
+      { fromPath: 1 },
+      { name: 'fromPath_1', unique: true },
+    );
   };
+
+  // Without MONGO_URI no migration runs, so the index is built here, before any test
+  // that depends on fromPath being unique.
+  beforeAll(restoreIndexes);
 
   describe('.removePageRedirectsByToPath (duplicate fromPath)', () => {
     test('shoud remove only the document pointing at the path, not its duplicate', async () => {
@@ -413,6 +421,9 @@ describe('PageRedirect', () => {
           where: { fromPath: '/org/path1' },
         }),
       ).toMatchObject({ toPath: '/original-target' });
+      expect(
+        await prisma.pageredirects.count({ where: { fromPath: '/org/path1' } }),
+      ).toBe(1);
       expect(
         await prisma.pageredirects.findFirst({
           where: { fromPath: '/org/path2' },

@@ -69,7 +69,6 @@ export const setupIndependentModels = async (): Promise<void> => {
     import('../models/in-app-notification'),
     import('../models/named-query'),
     import('../models/page-operation'),
-    import('../models/page-redirect'),
     import('../models/page-tag-relation'),
     import('../models/password-reset-order'),
     import('../models/revision'),
