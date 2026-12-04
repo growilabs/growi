@@ -28,6 +28,6 @@ if (!apiKey) {
 
 If security issue found:
 1. STOP immediately
-2. Use **security-reviewer** agent
+2. Run `/security-review` on the change
 3. Fix CRITICAL issues before continuing
 4. Rotate any exposed secrets

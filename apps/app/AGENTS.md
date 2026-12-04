@@ -8,7 +8,7 @@ The main GROWI wiki application - a full-stack Next.js application with Express.
 |-------|------------|
 | **Frontend** | Next.js 16 (Pages Router), React 18 |
 | **Backend** | Express.js with custom server |
-| **Database** | MongoDB with Mongoose ^6.13.6 |
+| **Database** | MongoDB — Mongoose models being migrated to Prisma (see `.claude/rules/model.md`) |
 | **State** | Jotai (UI state) + SWR (server state) |
 | **API** | RESTful API v3 with OpenAPI specs |
 | **Testing** | Vitest, React Testing Library |
@@ -141,21 +141,19 @@ pnpm run build            # 4. Verify build (optional)
 | Feature | Directory | Description |
 |---------|-----------|-------------|
 | Page Tree | `features/page-tree/` | Hierarchical page navigation |
-| OpenAI | `features/openai/` | AI assistant integration |
+| AI chat | `features/mastra/` | In-app AI chat agent (Mastra, multiple providers) |
 | Search | `features/search/` | Elasticsearch full-text search |
 | Plugins | `features/growi-plugin/` | Plugin system |
 | OpenTelemetry | `features/opentelemetry/` | Monitoring/telemetry |
 | draw.io | `features/drawio/` | Diagram integration; related code also lives outside this directory (editor modal, viewer script, `packages/remark-drawio`) — the 関心マップ in [the spec](../../.kiro/specs/drawio/design.md) is the full map |
 
-## Skills (Auto-Loaded)
+## Skills (On Demand)
 
-When working in this directory, these skills are automatically loaded:
+When working in this directory, these skills are offered and loaded when a task matches them (see `.claude/skills/` for the full set):
 
 - **app-architecture** - Directory structure, feature-based patterns
 - **app-commands** - apps/app specific commands (migrations, OpenAPI, etc.)
 - **app-specific-patterns** - Jotai/SWR/Next.js patterns, testing
-
-Plus all global skills (monorepo-overview, tech-stack).
 
 ---
 
