@@ -12,6 +12,7 @@ import { body, query } from 'express-validator';
 import isEmail from 'validator/lib/isEmail.js';
 
 import ExternalUserGroupRelation from '~/features/external-user-group/server/models/external-user-group-relation';
+import { removeAllSearchHistoriesOfUser } from '~/features/search/server/services/search-history';
 import { SupportedAction } from '~/interfaces/activity';
 import { accessTokenParser } from '~/server/middlewares/access-token-parser';
 import adminRequiredFactory from '~/server/middlewares/admin-required';
@@ -1028,6 +1029,9 @@ export const setup = (crowi) => {
         // catch username before delete user because username will be change to deleted_at_*
         const homepagePath = userHomepagePath(user);
 
+        // Before any irreversible step: a failure here leaves the user intact so the admin can retry
+        await removeAllSearchHistoriesOfUser(user._id.toString());
+
         await UserGroupRelation.remove({ relatedUser: user });
         await ExternalUserGroupRelation.remove({ relatedUser: user });
         await user.statusDelete();
@@ -1036,6 +1040,16 @@ export const setup = (crowi) => {
             userId: user._id.toString(),
           },
         });
+        // The user stayed active until statusDelete, so a search may have recorded again in between.
+        // Best-effort: the user is already deleted, so failing here must not abort the remaining steps.
+        try {
+          await removeAllSearchHistoriesOfUser(user._id.toString());
+        } catch (err) {
+          logger.error(
+            { err, userId: user._id.toString() },
+            'Failed to remove search histories recorded during user deletion',
+          );
+        }
 
         const serializedUser = serializeUserSecurely(user);
 
@@ -1052,7 +1066,7 @@ export const setup = (crowi) => {
 
         return res.apiv3({ user: serializedUser });
       } catch (err) {
-        logger.error('Error', err);
+        logger.error({ err, userId: id }, 'Failed to remove the user');
         return res.apiv3Err(new ErrorV3(err));
       }
     },

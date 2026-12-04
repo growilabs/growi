@@ -35,6 +35,11 @@ import { constructConvertMap } from './construct-convert-map';
 import { getModelFromCollectionName } from './get-model-from-collection-name';
 import type { ImportSettings, OverwriteParams } from './import-settings';
 import { keepOriginal } from './overwrite-function';
+import {
+  addUpsertOperation,
+  resolveUpsertRule,
+  UPSERT_RULES,
+} from './upsert-rules';
 
 import * as JSONStream from 'JSONStream';
 
@@ -631,13 +636,11 @@ export class ImportService {
       // Optimization such as splitting and adding large documents can be considered
       return bulk.insert(document);
     }
-    // upsert
-    switch (collectionName) {
-      case 'pages':
-        return bulk.find({ path: document.path }).upsert().replaceOne(document);
-      default:
-        return bulk.find({ _id: document._id }).upsert().replaceOne(document);
-    }
+    return addUpsertOperation(
+      bulk,
+      resolveUpsertRule(UPSERT_RULES, collectionName),
+      document,
+    );
   }
 
   /**

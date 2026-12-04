@@ -1,16 +1,19 @@
 import type { IUser } from '@growi/core';
 import type { NextFunction, Request, Response } from 'express';
 import express from 'express';
-import type { Model } from 'mongoose';
+import type { HydratedDocument, Model } from 'mongoose';
 import mongoose, { Types } from 'mongoose';
 import request from 'supertest';
 
 import { getInstance } from '^/test/setup/crowi';
 
+import { removeAllSearchHistoriesOfUser } from '~/features/search/server/services/search-history';
 import { SupportedAction } from '~/interfaces/activity';
 import type Crowi from '~/server/crowi';
 import Activity from '~/server/models/activity';
 import { UserStatus } from '~/server/models/user/conts';
+import loggerFactory from '~/utils/logger';
+import { prisma } from '~/utils/prisma';
 
 interface TestRequest extends Request {
   user?: unknown;
@@ -25,6 +28,23 @@ const passthroughMiddleware = (
 
 // Lets each test set req.user for the hoisted login-required mock below.
 const currentUser = vi.hoisted<{ value: unknown }>(() => ({ value: null }));
+
+// Wraps the real service so a test can make the history removal fail once.
+vi.mock(
+  '~/features/search/server/services/search-history',
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import('~/features/search/server/services/search-history')
+      >();
+    return {
+      ...actual,
+      removeAllSearchHistoriesOfUser: vi.fn(
+        actual.removeAllSearchHistoriesOfUser,
+      ),
+    };
+  },
+);
 
 vi.mock('~/server/middlewares/access-token-parser', () => ({
   accessTokenParser: () => passthroughMiddleware,
@@ -544,5 +564,222 @@ describe('GET /usernames', () => {
     expect(new Set(response.body.mixedUsernames)).toEqual(
       new Set(['somejohnson']),
     );
+  });
+});
+
+describe('search histories on PUT /:id/deactivate and DELETE /:id/remove', () => {
+  let app: express.Application;
+  let crowi: Crowi;
+  let User: Model<IUser>;
+  const createdUserIds: Types.ObjectId[] = [];
+
+  beforeAll(async () => {
+    crowi = await getInstance();
+    User = mongoose.model<IUser>('User');
+    const responseModule = await import('./response');
+    const addCustomFunctionToResponse =
+      'default' in responseModule ? responseModule.default : responseModule;
+    if (typeof addCustomFunctionToResponse !== 'function') {
+      throw new Error('Module does not export a function');
+    }
+    addCustomFunctionToResponse(express);
+  });
+
+  beforeEach(async () => {
+    app = express();
+    app.use(express.json());
+    app.use((req: TestRequest, _res, next) => {
+      req.crowi = crowi;
+      next();
+    });
+    const { setup } = await import('./users');
+    app.use('/', setup(crowi));
+  });
+
+  afterEach(async () => {
+    currentUser.value = null;
+    const userIdStrings = createdUserIds.map((id) => id.toString());
+    await Promise.all([
+      User.deleteMany({ _id: { $in: createdUserIds } }),
+      Activity.deleteMany({ user: { $in: createdUserIds } }),
+      prisma.searchhistories.deleteMany({
+        where: { userId: { in: userIdStrings } },
+      }),
+    ]);
+    createdUserIds.length = 0;
+  });
+
+  const createUser = async (
+    username: string,
+    extra: { admin?: boolean } = {},
+  ): Promise<HydratedDocument<IUser>> => {
+    const user = await User.create({
+      name: username,
+      username,
+      email: `${username}@example.com`,
+      status: UserStatus.STATUS_ACTIVE,
+      ...extra,
+    });
+    createdUserIds.push(user._id);
+    return user;
+  };
+
+  const seedHistory = async (
+    userId: string,
+    keywords: string[],
+  ): Promise<void> => {
+    await prisma.searchhistories.createMany({
+      data: keywords.map((keyword) => ({
+        userId,
+        keyword,
+        lastSearchedAt: new Date(),
+      })),
+    });
+  };
+
+  it("keeps a suspended user's search histories", async () => {
+    const admin = await createUser('suspend-admin', { admin: true });
+    const target = await createUser('suspend-target');
+    currentUser.value = admin;
+    await seedHistory(target._id.toString(), ['alpha', 'beta']);
+
+    const response = await request(app).put(`/${target._id}/deactivate`);
+
+    expect(response.status).toBe(200);
+    expect(response.body.userData.status).toBe(UserStatus.STATUS_SUSPENDED);
+    expect(
+      await prisma.searchhistories.count({
+        where: { userId: target._id.toString() },
+      }),
+    ).toBe(2);
+  });
+
+  it("removes the deleted user's search histories and leaves other users untouched", async () => {
+    const admin = await createUser('remove-admin', { admin: true });
+    const target = await createUser('remove-target');
+    const bystander = await createUser('remove-bystander');
+    currentUser.value = admin;
+    await seedHistory(target._id.toString(), ['alpha', 'beta']);
+    await seedHistory(bystander._id.toString(), ['gamma']);
+
+    const response = await request(app).delete(`/${target._id}/remove`);
+
+    expect(response.status).toBe(200);
+    expect(
+      await prisma.searchhistories.count({
+        where: { userId: target._id.toString() },
+      }),
+    ).toBe(0);
+    expect(
+      await prisma.searchhistories.count({
+        where: { userId: bystander._id.toString() },
+      }),
+    ).toBe(1);
+  });
+
+  it('leaves no search histories even when one is recorded while the deletion is in progress', async () => {
+    const admin = await createUser('remove-race-admin', { admin: true });
+    const target = await createUser('remove-race-target');
+    currentUser.value = admin;
+    await seedHistory(target._id.toString(), ['alpha']);
+    const actual = await vi.importActual<
+      typeof import('~/features/search/server/services/search-history')
+    >('~/features/search/server/services/search-history');
+    vi.mocked(removeAllSearchHistoriesOfUser).mockImplementationOnce(
+      async (userId) => {
+        await actual.removeAllSearchHistoriesOfUser(userId);
+        // The user is still active here, so a concurrent search can record again
+        await seedHistory(userId, ['recorded-during-deletion']);
+      },
+    );
+
+    const response = await request(app).delete(`/${target._id}/remove`);
+
+    expect(response.status).toBe(200);
+    expect(
+      await prisma.searchhistories.count({
+        where: { userId: target._id.toString() },
+      }),
+    ).toBe(0);
+  });
+
+  it('completes the deletion when only the cleanup after statusDelete fails', async () => {
+    const admin = await createUser('remove-late-fail-admin', { admin: true });
+    const target = await createUser('remove-late-fail-target');
+    currentUser.value = admin;
+    await seedHistory(target._id.toString(), ['alpha']);
+    const actual = await vi.importActual<
+      typeof import('~/features/search/server/services/search-history')
+    >('~/features/search/server/services/search-history');
+    vi.mocked(removeAllSearchHistoriesOfUser)
+      .mockImplementationOnce(actual.removeAllSearchHistoriesOfUser)
+      .mockRejectedValueOnce(new Error('prisma is down'));
+    const emitSpy = vi.spyOn(crowi.events.activity, 'emit');
+    const errorSpy = vi
+      .spyOn(loggerFactory('growi:routes:apiv3:users'), 'error')
+      .mockImplementation(() => {});
+
+    try {
+      const response = await request(app).delete(`/${target._id}/remove`);
+
+      expect(response.status).toBe(200);
+      expect(response.body.user.status).toBe(UserStatus.STATUS_DELETED);
+      expect(emitSpy).toHaveBeenCalledWith('update', expect.anything(), {
+        action: SupportedAction.ACTION_ADMIN_USERS_REMOVE,
+      });
+    } finally {
+      emitSpy.mockRestore();
+      errorSpy.mockRestore();
+    }
+  });
+
+  it('fails the whole deletion and keeps the user when removing the search histories fails, so the admin can retry', async () => {
+    const admin = await createUser('remove-fail-admin', { admin: true });
+    const target = await createUser('remove-fail-target');
+    currentUser.value = admin;
+    await seedHistory(target._id.toString(), ['alpha']);
+    const failure = new Error('prisma is down');
+    vi.mocked(removeAllSearchHistoriesOfUser).mockRejectedValueOnce(failure);
+    const emitSpy = vi.spyOn(crowi.events.activity, 'emit');
+    const errorSpy = vi
+      .spyOn(loggerFactory('growi:routes:apiv3:users'), 'error')
+      .mockImplementation(() => {});
+
+    try {
+      const failed = await request(app).delete(`/${target._id}/remove`);
+
+      expect(failed.status).toBeGreaterThanOrEqual(400);
+      expect((await User.findById(target._id))?.status).toBe(
+        UserStatus.STATUS_ACTIVE,
+      );
+      expect(
+        await prisma.searchhistories.count({
+          where: { userId: target._id.toString() },
+        }),
+      ).toBe(1);
+      expect(emitSpy).not.toHaveBeenCalledWith('update', expect.anything(), {
+        action: SupportedAction.ACTION_ADMIN_USERS_REMOVE,
+      });
+      expect(errorSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ err: failure }),
+        expect.any(String),
+      );
+
+      const retried = await request(app).delete(`/${target._id}/remove`);
+
+      expect(retried.status).toBe(200);
+      expect(retried.body.user.status).toBe(UserStatus.STATUS_DELETED);
+      expect(
+        await prisma.searchhistories.count({
+          where: { userId: target._id.toString() },
+        }),
+      ).toBe(0);
+      expect(emitSpy).toHaveBeenCalledWith('update', expect.anything(), {
+        action: SupportedAction.ACTION_ADMIN_USERS_REMOVE,
+      });
+    } finally {
+      emitSpy.mockRestore();
+      errorSpy.mockRestore();
+    }
   });
 });

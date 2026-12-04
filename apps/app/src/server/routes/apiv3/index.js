@@ -29,6 +29,7 @@ import newsRoute from '~/features/news/server/routes/news';
 import { setup as setupPageBulkExport } from '~/features/page-bulk-export/server/routes/apiv3/page-bulk-export';
 import { changesRouteHandlersFactory } from '~/features/revision-diff/server/routes/changes';
 import { diffRouteHandlersFactory } from '~/features/revision-diff/server/routes/diff';
+import { createSearchHistoryRouter } from '~/features/search/server/routes/search-history';
 import { createAttachmentReextractRouter } from '~/features/search-attachments/server/routes/apiv3/attachment-reextract';
 import { attachmentSearchAdminFactory } from '~/features/search-attachments/server/routes/apiv3/attachment-search-admin';
 import { createSearchAttachmentsRouter } from '~/features/search-attachments/server/routes/apiv3/search-attachments';
@@ -221,6 +222,7 @@ export const setup = (crowi, app) => {
   router.use('/search/attachments', createSearchAttachmentsRouter(crowi));
   router.use('/attachments', createAttachmentReextractRouter(crowi));
   router.use('/search', setupSearch(crowi));
+  router.use('/search-history', createSearchHistoryRouter(crowi));
 
   router.use('/page', setupPage(crowi));
   router.use('/pages', setupPages(crowi));
