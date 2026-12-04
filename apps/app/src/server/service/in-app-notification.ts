@@ -164,7 +164,10 @@ export class InAppNotificationService {
     notifications: readonly InAppNotificationDocument[],
   ): Promise<ReadonlySet<string>> => {
     const pageIds = notifications
-      .filter((n) => n.targetModel === SupportedTargetModel.MODEL_PAGE)
+      .filter(
+        (n) =>
+          n.targetModel === SupportedTargetModel.MODEL_PAGE && n.target != null,
+      )
       .map((n) => n.target);
     if (pageIds.length === 0) {
       return new Set();
@@ -216,12 +219,14 @@ export class InAppNotificationService {
       // bodies), while a recipient may only see its own snapshot. A page the
       // user cannot view now is not loaded either: the loaded page is its
       // current state (path, grant), not the one the notification was about.
+      // A page notification may have a null target: emptying the trash
+      // records its activity without one.
       const docs: InAppNotificationDocument[] = paginationResult.docs;
       const viewablePageIds = await this.findViewablePageTargetIds(user, docs);
       await InAppNotification.populate(
         docs.filter((doc) =>
           doc.targetModel === SupportedTargetModel.MODEL_PAGE
-            ? viewablePageIds.has(doc.target.toString())
+            ? doc.target != null && viewablePageIds.has(doc.target.toString())
             : doc.targetModel !== SupportedTargetModel.MODEL_CHANGE_PROPOSAL,
         ),
         { path: 'target' },

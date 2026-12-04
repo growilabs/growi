@@ -84,6 +84,30 @@ describe('listing in-app notifications', () => {
     expect(notification.target).toMatchObject({ path: page.path });
   });
 
+  it('lists a page notification that has no target, as emptying the trash stores it', async () => {
+    // Written through the collection: the schema requires a target, but the
+    // activity for emptying the trash has none and the upsert stores null.
+    await InAppNotification.collection.insertOne({
+      user: recipient._id,
+      targetModel: SupportedTargetModel.MODEL_PAGE,
+      target: null,
+      action: SupportedAction.ACTION_PAGE_RECURSIVELY_DELETE_COMPLETELY,
+      status: InAppNotificationStatuses.STATUS_UNOPENED,
+      snapshot: JSON.stringify({ path: '/trash' }),
+      activities: [],
+      createdAt: new Date(),
+    });
+
+    const notifications = await listForRecipient();
+
+    expect(notifications).toEqual([
+      expect.objectContaining({
+        action: SupportedAction.ACTION_PAGE_RECURSIVELY_DELETE_COMPLETELY,
+        target: null,
+      }),
+    ]);
+  });
+
   it('does not reveal the current state of a page the recipient can no longer view', async () => {
     const page = await Page.create({
       path: `${PREFIX}/before-rename`,
