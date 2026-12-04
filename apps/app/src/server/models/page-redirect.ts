@@ -1,12 +1,9 @@
 import { escapeStringForMongoRegex } from '@growi/core/dist/utils';
-import { Schema } from 'mongoose';
 
 import { Prisma } from '~/generated/prisma/client';
 import { chunk } from '~/utils/array-utils';
 import loggerFactory from '~/utils/logger';
 import type { prisma } from '~/utils/prisma';
-
-import { getOrCreateModel } from '../util/mongoose-utils';
 
 const logger = loggerFactory('growi:models:page-redirects');
 
@@ -22,20 +19,6 @@ export type IPageRedirectEndpoints = {
 
 const CHAINS_FIELD_NAME = 'chains';
 const DEPTH_FIELD_NAME = 'depth';
-
-// TODO: remove mongoose model and use `prisma db push` after all models are migrated to prisma.
-// Until then, use mongoose to automatically create collections and indexes when connected.
-const schema = new Schema({
-  fromPath: {
-    type: String,
-    required: true,
-    unique: true,
-    index: true,
-  },
-  toPath: { type: String, required: true },
-});
-
-getOrCreateModel('PageRedirect', schema);
 
 // aggregateRaw() serializes documents as MongoDB Extended JSON, not plain JS
 // values (ObjectId -> { $oid }, and $graphLookup's `depthField` -> a 64-bit
