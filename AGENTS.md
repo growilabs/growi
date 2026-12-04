@@ -112,9 +112,8 @@ pnpm run app:server             # Start an already-built app (runs migrations fi
 
 Run the checks that cover what you changed. For code under `apps/app`, that is
 `turbo run lint --filter @growi/app` and `turbo run test --filter @growi/app` (or
-`pnpm run lint` / `pnpm run test` in `apps/app`); add `turbo run build --filter @growi/app`
-when the change can affect the build: dependencies, build config, server entry points,
-pages, client-side imports or CSS, or `packages/*`. When unsure, run it. If you changed a
+`pnpm run lint` / `pnpm run test` in `apps/app`). The production build is checked in CI
+(`ci-app-prod.yml` on pull requests), so a local build is optional. If you changed a
 package under `packages/*`, also run the `@growi/app` checks, because apps/app consumes
 the package's built output and type errors show up there.
 `lint` is more than Biome and the type check: it also runs the route-guard,

@@ -66,7 +66,7 @@ src/
 ```bash
 pnpm run lint    # Type check, Biome, and the route-guard / import-convention / no-CJS / styles / OpenAPI / i18n checks that CI runs
 pnpm run test
-pnpm run build   # When the change can affect the build (deps, build config, pages, client imports/CSS); when unsure, run it
+pnpm run build   # Optional: CI (ci-app-prod.yml) runs the production build on pull requests
 ```
 
 ## Key Features
