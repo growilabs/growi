@@ -238,6 +238,7 @@
 - [ ] 7.1 受け持ちを移す前提を確かめる
   - `chat-integration-agent` のタスク 7（書き戻し）が済み、`.kiro/specs/chat-integration-agent/` が消えていることを確かめる。済んでいなければ、ここで止め、agent の書き戻しを先に行うよう、ユーザーに知らせる
   - 完了の条件: agent の書き戻しが済んでいることを確かめた
+  - _Blocked: `chat-integration-agent` の書き戻しが未完了（`.kiro/specs/chat-integration-agent/` が残っており、その tasks.md のタスク 6.3「実機で確かめ、能力表と導入ドキュメントを合わせる」とタスク 7「変更を対象の spec へ書き戻し、この spec を消す」が `[ ]` のまま）。7.2〜7.5 は 7.1 に依存するため、agent の書き戻しが済むまで進めない。_
   - _Requirements: 16.9_
 
 - [ ] 7.2 要件を umbrella の requirements.md へ移す
