@@ -1,4 +1,7 @@
-# Route Authentication and Authorization
+# Routes
+
+Authentication, authorization, and handler conventions for Express routes in `apps/app`.
+(For what a route module may execute at the top level, see `esm-authoring.md`.)
 
 ## Reuse the standard middleware chain
 
@@ -49,6 +52,13 @@ Route files conventionally define both of these, and the names read the wrong wa
 const loginRequired = loginRequiredFactory(crowi, true);   // guests allowed when the ACL permits
 const loginRequiredStrictly = loginRequiredFactory(crowi); // login required
 ```
+
+## An async handler must respond on every path
+
+Express 4 does not catch a rejected promise from an async handler. A throw outside the
+handler's own `try` / `catch` sends no response at all, and the client waits until it
+times out, even when the database write has already succeeded. Wrap the whole body and
+answer in the `catch` (`res.apiv3Err(...)` for apiv3).
 
 ## In review
 

@@ -75,6 +75,21 @@ Biome and `lint:typecheck` do not, so a task that adds or changes a file under
 `src/server/routes/` verifies with `pnpm run lint`, or at least `lint:route-guard`. Put
 that command in the brief when you hand such a task to an implementer.
 
+## `node --import` takes a module specifier, not a path
+
+The value of `node --import` is resolved like an `import` specifier, so a bare relative
+value such as `tmp/growi/apps/app/bin/runtime/dev-esm-resolver.mjs` is read as a package
+name and fails with `ERR_MODULE_NOT_FOUND`. The same `${VAR}/file` worked while it was
+a script argument (a path), so converting a `tsx "${VAR}/cli.ts"` call to
+`node --import` breaks only the callers that pass a bare relative value. Make the value
+absolute first, as `bin/openapi/generate-spec-apiv3.sh` does.
+
+Likewise, check "is this the entry module" with
+`import.meta.url === pathToFileURL(process.argv[1]).href`. A hand-built
+`` `file://${process.argv[1]}` ``, or comparing `process.argv[1]` with
+`new URL(import.meta.url).pathname`, does not handle percent-encoding, so on a path with a space or
+`#` it never matches and `main()` is skipped without an error.
+
 ## `config/migrate-mongo-config.cjs` ships a hand-written `.d.cts` sibling
 
 That config stays CJS because the `migrate-mongo` CLI loads it with `require()`, and

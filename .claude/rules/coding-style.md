@@ -25,8 +25,9 @@ write a source file under `apps/`, `packages/`, or `bin/`, or a spec document un
 or restructure a module, read it. It covers: Pure Function Extraction, Data-Driven
 Control over Hard-Coded Mode Checks, Executors Take Their Work-Set as Input, Factory
 Pattern with Encapsulated Metadata, Responsibility-Based Submodule Decomposition, Make
-Invalid States Unrepresentable, and Module Public Surface (one `index.ts` barrel per
-module directory, exporting only what external callers need).
+Invalid States Unrepresentable, Module Public Surface (one `index.ts` barrel per module
+directory, exporting only what external callers need), and class fields that a
+base-class constructor sets (`declare`).
 
 The review conventions (formerly "Reviewing for Design Quality" in this file) are in
 `review.md`.

@@ -35,6 +35,15 @@ pnpm vitest run yjs.integ --repeat=10
 turbo run test --filter @growi/app
 ```
 
+## Write the Failing Test First
+
+Before adding or changing behavior that an automated test can cover, write or edit the
+test first and run it: it should
+fail for the reason you expect. Then implement until it passes. A test that was never
+seen failing may not test the change at all. For a change that is already made, adding
+the test afterwards is fine; do not revert the change to redo it in this order.
+(`/kiro-impl` enforces the same order through its own RED/GREEN gate.)
+
 ## Timeouts
 
 When a test fails by timing out, do not fix it by raising the limit (the test's own

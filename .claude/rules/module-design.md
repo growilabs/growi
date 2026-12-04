@@ -208,3 +208,11 @@ y-rich-cursors/
 Before the refactor, `index.ts` re-exported `RichCaretWidget`, `createOffScreenIndicator`, `ScrollCallbackRef`, etc. — internal details leaked as public API. After: the top-level barrel exposes the single `yRichCursors` entry point, and DOM concerns live behind `dom/index.ts` so that sibling modules (`plugin.ts`) can consume them without making them part of the module's external contract.
 
 **When adding a new file, ask**: is this intended for external callers? If no, it does not belong in the top-level barrel. If it is one of several related internals, consider a subdirectory.
+
+## Class Fields Set by a Base-Class Constructor
+
+When a base-class constructor assigns a subclass's properties (for example
+`this[key] = value`), declare them in the subclass with `declare`. With the `ESNext`
+target in `tsconfig.base.json`, `useDefineForClassFields` is on, so a bare field
+declaration emits `this.x = undefined` after `super()` and silently erases the value
+(it then also disappears from `JSON.stringify`). `ImportOptionForPages` is an example.
