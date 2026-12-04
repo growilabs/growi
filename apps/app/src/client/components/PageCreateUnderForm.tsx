@@ -44,11 +44,9 @@ export const PageCreateUnderForm = ({
 
   useEffect(() => {
     checkIsUsersHomepageDebounce(pageNameInput);
+    // A bare cancel() disables the debounced function for good, which StrictMode's effect re-run would trigger
+    return () => checkIsUsersHomepageDebounce.cancel({ upcomingOnly: true });
   }, [checkIsUsersHomepageDebounce, pageNameInput]);
-
-  useEffect(() => {
-    return () => checkIsUsersHomepageDebounce.cancel();
-  }, [checkIsUsersHomepageDebounce]);
 
   // A ref, not state, so that a second click in the same tick is also rejected
   const isSubmittingRef = useRef(false);

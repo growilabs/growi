@@ -1,3 +1,4 @@
+import { StrictMode } from 'react';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createStore, Provider } from 'jotai';
@@ -49,12 +50,15 @@ const ModalOpener = (): React.JSX.Element => {
 };
 
 // The modal stays mounted in the layout while closed, so it must be rendered before it is opened.
+// StrictMode matches the app's `reactStrictMode`, which re-runs effects on mount.
 const renderClosedModal = () => {
   render(
-    <Provider store={createStore()}>
-      <ModalOpener />
-      <PageCreateModal />
-    </Provider>,
+    <StrictMode>
+      <Provider store={createStore()}>
+        <ModalOpener />
+        <PageCreateModal />
+      </Provider>
+    </StrictMode>,
   );
 };
 
@@ -149,5 +153,22 @@ describe('PageCreateModal "Create under" form', () => {
     await clickCreateUnder();
 
     expect(mockCreate).toHaveBeenCalledOnce();
+  });
+
+  it('disables Create and shows an error once the input settles on a user homepage path', async () => {
+    renderClosedModal();
+
+    await userEvent.click(screen.getByText('open-on-sandbox'));
+    await userEvent.clear(getCreateUnderInput());
+    await userEvent.type(getCreateUnderInput(), '/user/bob');
+
+    expect(
+      await screen.findByText(
+        'Error: Cannot create page under /user page directory.',
+        {},
+        { timeout: 2000 },
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('btn-create-page-under-below')).toBeDisabled();
   });
 });
