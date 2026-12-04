@@ -1698,8 +1698,8 @@ export const CONFIG_DEFINITIONS = {
     envVarName: 'BACKLINKS_DUTY_CYCLE_PERCENT',
     defaultValue: 20,
   }),
-  // Pacing of the backfill of pre-existing pages, separate from the live queue's above. The
-  // defaults are provisional until the backfill performance run (design.md, PageLinkBackfillCron).
+  // Pacing of the backfill of pre-existing pages, separate from the live queue's above. design.md
+  // (PageLinkBackfillCron) records how the defaults were chosen.
   'backlinks:backfillDutyCyclePercent': defineConfig<number>({
     envVarName: 'BACKLINKS_BACKFILL_DUTY_CYCLE_PERCENT',
     defaultValue: 25,
@@ -1712,7 +1712,7 @@ export const CONFIG_DEFINITIONS = {
   // Bodies larger than this (UTF-8 KiB) are skipped by the backfill rather than parsed.
   'backlinks:backfillMaxBodyKiB': defineConfig<number>({
     envVarName: 'BACKLINKS_BACKFILL_MAX_BODY_KIB',
-    defaultValue: 256,
+    defaultValue: 160,
   }),
 
   // Change Proposal Settings

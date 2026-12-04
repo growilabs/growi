@@ -41,6 +41,10 @@ describe('resolveBackfillPacing', () => {
     expect(DECLARED_DEFAULTS.dutyCyclePercent).toBe(25);
   });
 
+  it('declares the backfill body cap at 160 KiB', () => {
+    expect(DECLARED_DEFAULTS.maxBodyKiB).toBe(160);
+  });
+
   it('keeps usable configured values', () => {
     expect(
       resolveBackfillPacing({

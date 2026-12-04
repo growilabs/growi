@@ -1,8 +1,8 @@
 import { MAX_CHARGED_WORK_MS, restMsFor } from '../duty-cycle-rest';
 import { percentOrDefault, positiveIntOrDefault } from '../pacing-config';
 
-// Checkpoint cadence, attempt budget and lease margin are provisional values; design.md
-// (PageLinkBackfillCron) records the reasoning and the inequality the lease must satisfy.
+// design.md (PageLinkBackfillCron) records the reasoning for the checkpoint cadence, attempt budget
+// and lease margin, and the inequality the lease must satisfy.
 
 /** Save the marker and renew the lease after this many pages ... */
 export const BACKFILL_CHECKPOINT_EVERY_PAGES = 100;
