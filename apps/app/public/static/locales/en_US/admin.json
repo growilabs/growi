@@ -1528,6 +1528,9 @@
         "relation_not_found": "This connection could not be found. It may have been disconnected. Reload the page to see the current connections.",
         "generic": "The settings could not be saved. Reload the page and try again."
       }
+    },
+    "channel": {
+      "private_mark": "- private"
     }
   }
 }

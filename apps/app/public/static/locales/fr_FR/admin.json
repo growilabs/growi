@@ -1514,6 +1514,9 @@
         "relation_not_found": "Cette connexion est introuvable. Elle a peut-être été déconnectée. Rechargez la page pour voir les connexions actuelles.",
         "generic": "Les paramètres n'ont pas pu être enregistrés. Rechargez la page, puis réessayez."
       }
+    },
+    "channel": {
+      "private_mark": "- privé"
     }
   }
 }
