@@ -133,10 +133,17 @@ const HandsontableModalSubstance = (
   // Memoize window resize handler
   const handleWindowExpandedChange = useCallback(() => {
     if (hotTableContainer != null) {
-      // Get the width and height of hotTableContainer
+      // HotTable is rendered inside the container's padding, so use the content box size
       const { width, height } = hotTableContainer.getBoundingClientRect();
-      setHandsontableWidth(width);
-      setHandsontableHeight(height);
+      const style = window.getComputedStyle(hotTableContainer);
+      const paddingX =
+        Number.parseFloat(style.paddingLeft) +
+        Number.parseFloat(style.paddingRight);
+      const paddingY =
+        Number.parseFloat(style.paddingTop) +
+        Number.parseFloat(style.paddingBottom);
+      setHandsontableWidth(width - paddingX);
+      setHandsontableHeight(height - paddingY);
     }
   }, [hotTableContainer]);
 
@@ -572,7 +579,7 @@ const HandsontableModalSubstance = (
           ref={(c) => {
             setHotTableContainer(c);
           }}
-          className="hot-table-container mx-3"
+          className="hot-table-container px-3"
         >
           <HotTable
             ref={(c) => {
