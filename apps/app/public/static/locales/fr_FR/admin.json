@@ -1516,7 +1516,15 @@
       }
     },
     "channel": {
-      "private_mark": "- privé"
+      "private_mark": "- privé",
+      "not_in_list_mark": "Absent de la liste"
+    },
+    "channel_picker": {
+      "filter_label": "Filtrer les canaux",
+      "selected_count_one": "{{count}} canal sélectionné",
+      "selected_count_other": "{{count}} canaux sélectionnés",
+      "confirm": "Valider",
+      "cancel": "Annuler"
     }
   }
 }

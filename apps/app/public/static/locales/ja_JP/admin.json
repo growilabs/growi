@@ -1519,7 +1519,15 @@
       }
     },
     "channel": {
-      "private_mark": "- 非公開"
+      "private_mark": "- 非公開",
+      "not_in_list_mark": "一覧にない"
+    },
+    "channel_picker": {
+      "filter_label": "チャンネルを絞り込む",
+      "selected_count_one": "{{count}} 件のチャンネルを選択中",
+      "selected_count_other": "{{count}} 件のチャンネルを選択中",
+      "confirm": "決定",
+      "cancel": "キャンセル"
     }
   }
 }

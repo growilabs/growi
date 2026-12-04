@@ -1519,7 +1519,15 @@
       }
     },
     "channel": {
-      "private_mark": "- 비공개"
+      "private_mark": "- 비공개",
+      "not_in_list_mark": "목록에 없음"
+    },
+    "channel_picker": {
+      "filter_label": "채널 필터",
+      "selected_count_one": "{{count}}개 채널 선택됨",
+      "selected_count_other": "{{count}}개 채널 선택됨",
+      "confirm": "확인",
+      "cancel": "취소"
     }
   }
 }

@@ -1518,7 +1518,15 @@
       }
     },
     "channel": {
-      "private_mark": "- 私有"
+      "private_mark": "- 私有",
+      "not_in_list_mark": "不在列表中"
+    },
+    "channel_picker": {
+      "filter_label": "筛选频道",
+      "selected_count_one": "已选择 {{count}} 个频道",
+      "selected_count_other": "已选择 {{count}} 个频道",
+      "confirm": "确定",
+      "cancel": "取消"
     }
   }
 }

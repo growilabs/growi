@@ -1530,7 +1530,15 @@
       }
     },
     "channel": {
-      "private_mark": "- private"
+      "private_mark": "- private",
+      "not_in_list_mark": "Not in list"
+    },
+    "channel_picker": {
+      "filter_label": "Filter channels",
+      "selected_count_one": "{{count}} channel selected",
+      "selected_count_other": "{{count}} channels selected",
+      "confirm": "Decide",
+      "cancel": "Cancel"
     }
   }
 }
