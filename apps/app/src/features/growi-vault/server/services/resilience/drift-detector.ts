@@ -104,7 +104,7 @@ const ACTION_DRIFT_SWEEP_FAILED = 'vault.resilience.drift-sweep-failed';
 
 /**
  * Pages decided by one rename gate call right before they are written (see
- * tasks.md, Implementation Notes 4.2・4.3).
+ * growi-vault-resilience design.md, DriftDetector).
  */
 const ADMIT_SLICE_SIZE = 100;
 
@@ -157,7 +157,7 @@ export function createDriftDetector(deps: DriftDetectorDeps): DriftDetector {
 
   /**
    * Releases the taken-over ids the tick settled: written, or with nothing to
-   * write (see design.md, DriftDetector). A failure leaves them recorded, so
+   * write (see growi-vault-resilience design.md, DriftDetector). A failure leaves them recorded, so
    * the next tick writes them again, which is harmless.
    */
   async function releaseSettled(

@@ -908,7 +908,7 @@ class PageService implements IPageService {
     }
 
     const deletedPageOp = await PageOperation.findByIdAndDelete(pageOpId);
-    // Emitted only after the deletion: see design.md (PageService Event Contract)
+    // Emitted only after the deletion: see growi-vault-gateway design.md (PageService Event Contract)
     if (deletedPageOp != null) {
       this.emitRenameFinished(deletedPageOp, newPagePathSanitized);
     }

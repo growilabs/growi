@@ -66,7 +66,7 @@ class PageOperationService implements IPageOperationService {
     });
 
     // Must stay "now", never later, and must skip unexpired records:
-    // see design.md (PageOperationService.init)
+    // see growi-vault-gateway design.md (PageOperationService.init)
     const now = new Date();
     await PageOperation.updateMany(
       {

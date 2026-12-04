@@ -114,19 +114,19 @@
   - _Depends: 4.2, 5.1_
 
 - [ ] 6. 関係する spec に書き戻し、この spec を消す
-- [ ] 6.1 growi-vault-gateway に書き戻す
+- [x] 6.1 growi-vault-gateway に書き戻す
   - requirements.md の要件 4 の末尾に、要件 1・2 の規則を新しい番号の受入条件として足す（既存の番号は振り直さない）
   - design.md の dispatcher の節を、改名の範囲内では書き込みが改名の終了まで遅れる形に書き直し、この spec の Revalidation Triggers（期限の延長の仕方、改名の記録を消す場所、`canOperate` の対象、起動にかかる時間と猶予）を移す
   - 完了の状態: growi-vault-gateway の要件と設計だけを読んで、改名の最中の反映の規則が分かる
   - _Requirements: 1.1, 2.1_
 
-- [ ] 6.2 growi-vault-resilience と growi-vault-reconcile に書き戻す
+- [x] 6.2 growi-vault-resilience と growi-vault-reconcile に書き戻す
   - 両方の requirements.md（resilience は要件 4、reconcile は要件 3）の末尾に、入口を通すことと止まった改名の引き取りを新しい番号の受入条件として足す（既存の番号は振り直さない）
   - 両方の design.md に同じ内容を書き足し、関係する Revalidation Triggers を移す
   - 完了の状態: 両方の spec だけを読んで、ずれ検出と再同期が改名の範囲のページをどう扱うかが分かる
   - _Requirements: 2.6, 3.1, 3.2, 3.3_
 
-- [ ] 6.3 判断の理由を移し、roadmap を整理する
+- [x] 6.3 判断の理由を移し、roadmap を整理する
   - この spec の research.md の判断の理由を growi-vault-gateway の research.md に移し、Decision 9 の Trade-offs から「改名の処理中の編集で旧パスにファイルが残る」を外す
   - growi-vault の roadmap.md で、問題 2 を解決済みとし、問題 1 と、書き込みの失敗や処理の隙間での停止による食い違いを「Vault の作り直しで直す」ものとして整理する。この spec の行が roadmap にあれば消す
   - `.kiro/steering/` と roadmap.md に、この spec の中のファイルを名指しする参照が無いかを確かめ、あれば移し先に付け替える

@@ -135,8 +135,8 @@ export function createReconcileOrchestrator(
 
   /**
    * Flush a single namespace buffer as a bulk-upsert instruction, writing only
-   * the pages the rename gate admits right before the insert (see tasks.md,
-   * Implementation Notes 4.2・4.3).
+   * the pages the rename gate admits right before the insert (see
+   * growi-vault-reconcile design.md, ReconcileOrchestrator).
    */
   async function flushNamespaceBuffer(
     namespace: string,

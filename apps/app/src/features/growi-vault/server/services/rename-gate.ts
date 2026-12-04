@@ -166,7 +166,7 @@ const decide = async (
     : { kind: 'write', pagePath };
 };
 
-// Re-read after a non-held decision: see design.md (RenameGate, admit).
+// Re-read after a non-held decision: see growi-vault-gateway design.md (RenameGate, admit).
 const MAX_DECISIONS = 3;
 
 const admit = async (pageId: string): Promise<Admission> => {
@@ -266,7 +266,7 @@ const admitMany = async (
 
   // As in admit, a path the caller read before a rename finished moving the
   // page may be stale: re-read the pages not held, and re-decide the ones
-  // that moved one by one (see design.md, RenameGate).
+  // that moved one by one (see growi-vault-gateway design.md, RenameGate).
   const notHeld = candidates.filter((page) => !heldBy.has(page.id));
   const currentPaths =
     notHeld.length > 0

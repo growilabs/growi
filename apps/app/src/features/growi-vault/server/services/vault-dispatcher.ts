@@ -506,7 +506,7 @@ export const createVaultDispatcher = (
         dropPendingUpserts([...leftNamespaces, ...current], pageId);
 
         // A held page may sit on either side of a rename, so the left
-        // namespaces lose it at every reading of its path (Req 2.3). A page
+        // namespaces lose it at every reading of its path (growi-vault-gateway Req 4.20). A page
         // gone from the DB is still removed where the event saw it.
         const removePaths =
           admission.kind === 'held'
