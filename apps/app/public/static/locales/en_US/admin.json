@@ -1547,7 +1547,7 @@
       "filter_label": "Filter channels",
       "selected_count_one": "{{count}} channel selected",
       "selected_count_other": "{{count}} channels selected",
-      "confirm": "Decide",
+      "confirm": "Apply",
       "cancel": "Cancel"
     }
   }
