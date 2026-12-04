@@ -1,12 +1,13 @@
 # @growi/emoji-mart-data
 
-A build-time extraction package that produces a minimal emoji native lookup JSON
-from `@emoji-mart/data`. The generated artifact is consumed by two places in the
-monorepo:
+A build-time extraction package that produces a minimal emoji native lookup from
+`@emoji-mart/data`, as a generated ES module (`dist/index.js` + `dist/index.d.ts`).
+The generated artifact is consumed by three places in the monorepo:
 
 | Consumer | Usage |
 |---|---|
 | `apps/app` — `emoji.ts` (remark plugin) | Converts `:shortcode:` → native emoji during server-side Markdown rendering |
+| `apps/app` — `reaction-key.ts` (comment reactions) | Resolves reaction keys using the lookup and its `aliases` export |
 | `packages/editor` — `emojiAutocompletionSettings.ts` | Populates CodeMirror autocomplete suggestions with native emoji previews |
 
 ---
@@ -30,18 +31,19 @@ had to live in `apps/app` `dependencies`.
 
 The consumers only need a `name → native-emoji` mapping, a tiny subset of the
 full `@emoji-mart/data` payload. By extracting that mapping at build time into a
-plain JSON file and publishing it as `@growi/emoji-mart-data`, the static imports
+small generated JS module and publishing it as `@growi/emoji-mart-data`, the static imports
 of `@emoji-mart/data` are eliminated:
 
 - **`emoji.ts`** and **`emojiAutocompletionSettings.ts`** now import
-  `@growi/emoji-mart-data` (a JSON, bundled inline by Turbopack — never externalised).
-- **`EmojiButton.tsx`** still needs the full `@emoji-mart/data` for the
-  `<Picker>` component, but loads it via `import()` inside a `useEffect` (the
+  `@growi/emoji-mart-data` (a small generated module, bundled inline by Turbopack — not externalised).
+- **`EmojiButton.tsx`** and **`EmojiPicker.tsx`** still need the full `@emoji-mart/data`
+  for the `<Picker>` component, but load it via `import()` inside a `useEffect` (the
   only pattern confirmed to prevent Turbopack externalisation).
 
-Result: `@emoji-mart/data` and `@emoji-mart/react` are removed from
-`apps/app` `dependencies` entirely and remain only in `packages/editor`
-`devDependencies`.
+Result: `@emoji-mart/data` and `@emoji-mart/react` are not in `apps/app`
+`dependencies`. Both remain in `packages/editor` `devDependencies`;
+`@emoji-mart/data` is also a devDependency of this package (the extraction source)
+and of `apps/app` (used by `reaction-key.spec.ts`).
 
 ---
 
