@@ -2,9 +2,9 @@
 
 General coding standards for all code in the GROWI monorepo.
 
-## Immutability (CRITICAL)
+## Immutability
 
-ALWAYS create new objects, NEVER mutate:
+Create new objects instead of mutating existing ones:
 
 ```typescript
 // ❌ WRONG: Mutation

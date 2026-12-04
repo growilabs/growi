@@ -6,7 +6,7 @@
 
 ### Page Save Origin Semantics
 
-**IMPORTANT**: When working on page save, update, or revision operations, always consult the **page-save-origin-semantics** skill for understanding the two-stage origin check mechanism.
+When working on page save, update, or revision operations, consult the **page-save-origin-semantics** skill for understanding the two-stage origin check mechanism.
 
 **Key Concept**: Origin-based conflict detection uses a two-stage check (frontend + backend) to determine when revision validation should be enforced vs. bypassed for Yjs collaborative editing.
 

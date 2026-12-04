@@ -1,8 +1,8 @@
 # Testing Rules
 
-## Package Manager (CRITICAL)
+## Package Manager
 
-**NEVER use `npx` to run tests. ALWAYS use `pnpm`.**
+Run tests with `pnpm`, not `npx`.
 
 ```bash
 # ❌ WRONG
@@ -35,10 +35,10 @@ pnpm vitest run yjs.integ --repeat=10
 turbo run test --filter @growi/app
 ```
 
-## Essential Test Skills (MANDATORY)
+## Essential Test Skills
 
-Whenever you **write** a test OR **review** a change that adds/modifies tests, you
-MUST consult both skills first — they are not optional background reading:
+Whenever you write a test or review a change that adds or modifies tests, consult
+both skills first:
 
 | Skill | Apply it to |
 |-------|-------------|

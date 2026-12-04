@@ -56,7 +56,7 @@ does not force subagent dispatch there.
 ## 3. Match the implementer subagent's model to task difficulty
 
 Choose each implementer subagent's model from the task's difficulty (consistent with the
-tiers in `.claude/rules/performance.md`):
+tiers in `.claude/rules/model-selection.md`):
 
 - **Opus** — architectural tasks, tricky debugging, subtle correctness, anything where a
   wrong shape is expensive to unwind.
