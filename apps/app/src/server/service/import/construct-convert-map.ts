@@ -1,4 +1,4 @@
-import mongoose from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 
 import type { OverwriteFunction } from './overwrite-function';
 import { keepOriginal } from './overwrite-function';
@@ -25,6 +25,23 @@ const SPECIAL_CONVERT_FUNCTIONS: Record<
   //   problematicField: (value: unknown) => customProcessing(value),
   // },
 };
+
+/**
+ * ObjectId fields other than `_id` of collections that have no Mongoose model. The
+ * archive stores ObjectIds as hex strings; keepOriginal casts `_id` back by itself, but
+ * without a schema it cannot tell which other strings were ObjectIds.
+ */
+const SCHEMALESS_OBJECT_ID_FIELDS: Readonly<Record<string, readonly string[]>> =
+  {
+    pagelinks: ['fromPage', 'toPage'],
+  };
+
+const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
+
+const toObjectId: OverwriteFunction = (value) =>
+  typeof value === 'string' && OBJECT_ID_HEX.test(value)
+    ? new Types.ObjectId(value)
+    : value;
 
 /**
  * Get special conversion function for a specific collection.field combination
@@ -58,6 +75,14 @@ export const constructConvertMap = (): ConvertMap => {
       convertMap[collectionName][key] = specialHandler ?? keepOriginal;
     }
   });
+
+  for (const [collectionName, fields] of Object.entries(
+    SCHEMALESS_OBJECT_ID_FIELDS,
+  )) {
+    convertMap[collectionName] = Object.fromEntries(
+      fields.map((field) => [field, toObjectId]),
+    );
+  }
 
   return convertMap;
 };
