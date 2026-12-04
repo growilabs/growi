@@ -751,9 +751,9 @@ describe('ReconcileOrchestrator', () => {
     });
 
     it('holds a page whose rename starts after it was read but before its namespace is inserted', async () => {
-      // /a/x sits alone in a small namespace, so it is inserted only at the
-      // end of the run; a rename of /a starts while the big namespace is
-      // being inserted.
+      // /a/x is in both namespaces. The big one fills a chunk with it first;
+      // the small one holds only /a/x, so it is inserted at the end of the
+      // run, after a rename of /a starts during the first insert.
       const pages = [
         buildMockPage('ax', '/a/x'),
         buildMockPage('b1', '/b1'),
@@ -763,7 +763,7 @@ describe('ReconcileOrchestrator', () => {
       const deps = buildDeps(pages, { chunkSize: 2 });
       deps.vaultNamespaceMapper.computePageNamespaces.mockImplementation(
         (page: { path: string }) => ({
-          current: page.path.startsWith('/a/') ? ['small'] : ['big'],
+          current: page.path.startsWith('/a/') ? ['big', 'small'] : ['big'],
         }),
       );
       let renameRunning = false;
@@ -790,11 +790,21 @@ describe('ReconcileOrchestrator', () => {
 
       await buildOrchestrator(deps).run({ ...BASE_OPTS, plannedPageCount: 10 });
 
-      expect(writtenEntries(deps).map((e) => e.pageId)).toEqual([
-        'b1',
-        'b2',
-        'b3',
-      ]);
+      const written = (
+        deps.vaultInstruction.create as ReturnType<typeof vi.fn>
+      ).mock.calls.flatMap(
+        (
+          c: [
+            {
+              payload: { namespace: string; entries: { pageId: string }[] };
+            },
+          ],
+        ) =>
+          c[0].payload.entries.map(
+            (e) => `${c[0].payload.namespace}:${e.pageId}`,
+          ),
+      );
+      expect(written).toEqual(['big:ax', 'big:b1', 'big:b2', 'big:b3']);
     });
 
     it('marks the run failed when the gate fails', async () => {
