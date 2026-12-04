@@ -597,21 +597,64 @@ Independent of B4/B5.
 
 - [ ] B3.5 Index the descendants of a recursive duplicate
   - Gap found in review of B2.2. A recursive duplicate bulk-inserts the copied descendants
-    (`PageService.duplicateDescendants` → `Page.insertMany`) and emits no per-page event, so their
-    outbound links are never extracted. The duplicated **root** is already covered: it goes through
-    `PageService.create`, which emits `create`. Not fixable inside this feature — `duplicate` carries
-    the *source* page and fires *before* `duplicateDescendantsWithStream` runs, so the copies do not
-    yet exist and their ids are never published.
-  - Note: the Elasticsearch index has the same blind spot (nothing subscribes to `duplicate`, and no
-    `syncDescendantsUpdate` is emitted here), so the fix belongs in `PageService` and should be decided
-    for search and backlinks together rather than worked around per-consumer.
-  - Options: (a) emit a descendants-created event from `duplicateDescendants` and subscribe to it;
-    (b) accept the gap and let the B3 backfill repair it, documenting that a recursive duplicate is
-    not indexed until then
-  - Done when a duplicated subtree's descendants appear as backlink sources in an integration test, or
-    option (b) is recorded here as an accepted limitation with the user-visible effect stated
+    (`copyDescendantBatch` → `Page.insertMany` in
+    `server/service/page/duplicate/copy-descendant-batch.ts`, shared by the v5 and v4 flows) and
+    emits no per-page event, so neither half of
+    `handlePageUpsert` runs for a copy: its own outbound links are never extracted, and existing rows
+    whose `toPath` names a copy's path keep `toPage: null` (broken). The duplicated **root** is
+    already covered: a root with a body goes through `PageService.create`, which emits `create` (an
+    empty root is made by `createEmptyPage`, which emits nothing, but has no body to extract).
+  - A rename has a related gap. Relative links resolve against the page's own path, so after a
+    rename a moved page's stored `toPath`s still name the targets of its old location, and nothing
+    re-extracts it: renames emit no `create`/`update`.
+  - Hook: once the copies are inserted, both flows emit `syncDescendantsUpdate` — the v5
+    sub-operation with the copied root document (`duplicate/run-duplicate-sub-operation.ts`), the v4
+    flow with a bare `{ path }` (`duplicate/run-descendant-duplication-v4.ts`). Search subscribes to
+    it and re-indexes the subtree by path (`updateOrInsertDescendantsPagesById`), so backlinks is the
+    only consumer left with this gap, and the fix needs no `PageService` change. `duplicate` does not
+    help: it carries the *source* page and fires before the descendants are copied.
+  - Subscribe `PageLinkService` to `syncDescendantsUpdate`: list the ids of the non-deleted,
+    non-empty pages at the payload's `path` and under it (`_id` only, streamed with a cursor; key on
+    `payload.path`, since the v4 payload has no `_id`), and enqueue each on the coalescing upsert
+    queue, so every page in the subtree runs the full `handlePageUpsert` (outbound and inbound) like
+    any other upsert. Deleted pages are excluded because the drain declines them anyway; empty pages
+    because they have no body and never resolve by path. Wrap the whole listing in one try/catch
+    and log: the emitter ignores the returned promise
+  - Skip the top page (`/`) and log it: `addConditionToListWithDescendants('/')` adds no condition,
+    so that payload would queue the whole wiki. Of the emitters below, only the grant one could send
+    `/`
+  - No body-size cap: every page is extracted, as on a normal save (design.md, research.md
+    § subtree events)
+  - The subscription takes every emitter of the event — the payload does not say which operation
+    sent it:
+    - rename (payload: the renamed page at its new path): re-extracts the renamed page and its
+      subtree, which fixes the rename gap above. On v5 every rename emits, even of a page with no
+      children: `renameSubOperation` always runs `renameDescendantsWithStream`, whose `final`
+      emits. On v4 only a recursive rename emits (`renamePageV4`), so **a non-recursive v4 rename
+      stays stale** until the page is edited — an accepted limitation
+    - recursive delete: the subtree has already moved to `/trash` (the payload is the trashed page,
+      or the original path when the deleted page was empty), so the listing finds no non-deleted
+      page and nothing is queued
+    - recursive revert (payload at the restored path): re-extracts the subtree; mostly redundant,
+      since the rows were kept through the trash
+    - "overwrite scopes of all descendants" on a create or update
+      (`applyScopesToDescendantsWithStream`): re-extracts a subtree whose links did not change — a
+      grant change needs no index write (2.4). Accepted: it is a rare, explicit user action, and
+      the queue's pacing still bounds it
+  - Existing tests: `page-link-lifecycle.integ.ts`'s header and its B4.4 descendant-move spec say a
+    descendant move causes "no index write" and is "invisible by construction"; after this the moved
+    subtree is re-extracted, so reword both (the source row stays unchanged, which is what the spec
+    asserts). Every integration test that duplicates, renames, deletes or reverts a subtree now
+    leaves a queue drain behind; run those suites too and watch for writes landing after cleanup
+  - Option (b), accepting the gap, was rejected: the B3 backfill does **not** repair it (copies get
+    `updatedAt = now`, and `runRangeFor` walks only pages older than the coverage boundary, nothing
+    once coverage is `all`), so the copies would stay out of backlinks until each was edited
+  - Done when integration tests driving the real `PageService` calls show that a recursive
+    duplicate's copied descendants appear as backlink sources, that an existing link to a copied
+    path resolves, and that a (v5) rename re-resolves a moved page's relative link against
+    its new location
   - _Requirements: 3.1, 3.2_
-  - _Boundary: PageService (page events), PageLinkService_
+  - _Boundary: PageLinkService_
   - _Depends: B1.12_
 
 - [x] B3.6 Add the admin start, state, stop and resume endpoints
