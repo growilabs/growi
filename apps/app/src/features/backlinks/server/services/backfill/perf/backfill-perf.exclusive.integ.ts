@@ -53,7 +53,7 @@ import { measureResolverFootprint } from './runtime-probes.test-kit';
  *   BACKLINKS_BACKFILL_PERF_SEED              dataset PRNG seed               (default 1)
  */
 
-const isEnabled = process.env.BACKLINKS_BACKFILL_PERF != null;
+const isEnabled = process.env.BACKLINKS_BACKFILL_PERF === '1';
 
 const SITE_URL = 'https://wiki.example.com';
 const IDLE_SECONDS = 15;

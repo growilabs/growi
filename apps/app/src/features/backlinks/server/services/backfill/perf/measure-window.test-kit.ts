@@ -45,7 +45,15 @@ export const measureWindow = async <T>(
     seed: probe.seed,
     kinds: probe.kinds,
   });
-  const result = await work();
+  let result: T;
+  try {
+    result = await work();
+  } catch (err) {
+    // The read loop and the samplers' timers would keep the worker alive past the failure.
+    await Promise.allSettled([reads.stop(), rates.stop()]);
+    runtime.stop();
+    throw err;
+  }
   const liveReads = await reads.stop();
   const runtimeWindow = runtime.stop();
   const windowRates = await rates.stop();
