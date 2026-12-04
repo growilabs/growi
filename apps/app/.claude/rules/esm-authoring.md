@@ -59,6 +59,22 @@ Annotate it — `: Router` in `.ts`, `@returns {import('express').Router}` JSDoc
 `.js`. `lint:typecheck` (tsgo, emits no declarations) does **not** catch this; only
 `build:server` does.
 
+## Route modules run nothing at the top level
+
+Imports of the modules under `src/server/routes/**` are hoisted to application boot,
+before the Crowi container is initialized, so anything they execute at the top level runs
+too early. A top-level statement there may only declare: imports and exports, types,
+functions, and variables initialized with a literal, template, object, array, arrow or
+function, identifier, or one of `loggerFactory(...)`, `express.Router()`, `Router()`,
+`Buffer.from(...)`. A `new X()` or any other call as an initializer (for example
+`const HELP = [...].join('\n')`) and a bare expression statement are violations: move
+them inside the exported factory.
+
+`pnpm run lint:route-guard` (`tools/lint/route-top-level-guard.cjs`) enforces this.
+Biome and `lint:typecheck` do not, so a task that adds or changes a file under
+`src/server/routes/` verifies with `pnpm run lint`, or at least `lint:route-guard`. Put
+that command in the brief when you hand such a task to an implementer.
+
 ## `config/migrate-mongo-config.cjs` ships a hand-written `.d.cts` sibling
 
 That config stays CJS because the `migrate-mongo` CLI loads it with `require()`, and
