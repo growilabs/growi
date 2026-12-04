@@ -34,9 +34,8 @@ other apps too, which is both wrong and noise for everyone else. Keep `/.claude/
 things that genuinely hold monorepo-wide (coding style, security, testing, project
 structure).
 
-Both tiers use the same layout: `rules/` (always loaded), `skills/` (loaded on demand via
-the Skill tool), and root `commands/`. Each tier's rule inventory is tabulated below
-(root) and in `apps/app/AGENTS.md` (apps/app).
+Both tiers use the same layout: `rules/` (loaded as described under Always-Loaded
+Context below), `skills/` (loaded on demand via the Skill tool), and root `commands/`.
 
 ### CLAUDE.md is partly generated
 
@@ -62,11 +61,20 @@ rule bodies under `.cursor/`.
 
 ### Always-Loaded Context
 
-Every file in `.claude/rules/` is loaded into every session, except those whose
-`paths:` frontmatter limits them to matching files (for example `model.md` for
-`apps/app/src/server/models/**`). `apps/app/.claude/rules/` works the same way for
-work under `apps/app/`. Each rule file says what it covers, so they are not listed here.
-The Cursor hook above does not read `paths:`, so Cursor receives every rule.
+Every file in `.claude/rules/` is loaded into every session, except these, which a
+`paths:` frontmatter limits to matching files:
+
+- `model.md` — `apps/app/src/server/models/**` (Mongoose → Prisma migration rules)
+- `spec-lifecycle.md` — `.kiro/specs/**` (amend specs fold back into their target)
+- `github-actions-workflows.md` — `.github/workflows/**` (no comments inside `if: |`)
+
+When the decision a scoped rule covers comes up before you have opened a matching file
+(reviewing a diff, writing a new file), read the rule first.
+
+`apps/app/.claude/rules/` (and `apps/app/CLAUDE.md`) load once you read files under
+`apps/app/`. Before writing new `apps/app` code without having read any existing file
+there, read that directory's rules. The Cursor hook above does not read `paths:`, so
+Cursor receives every rule.
 
 ### On-Demand Skills and Commands
 
@@ -96,7 +104,8 @@ turbo run test --filter @growi/app
 
 # Production
 pnpm run app:build              # Build main app
-pnpm start                      # Start the built app (runs migrations first)
+pnpm start                      # Build, then start (prestart runs app:build)
+pnpm run app:server             # Start an already-built app (runs migrations first)
 ```
 
 ## Before Committing
@@ -104,13 +113,16 @@ pnpm start                      # Start the built app (runs migrations first)
 Run the checks that cover what you changed. For code under `apps/app`, that is
 `turbo run lint --filter @growi/app` and `turbo run test --filter @growi/app` (or
 `pnpm run lint` / `pnpm run test` in `apps/app`); add `turbo run build --filter @growi/app`
-when the change can affect the build (dependencies, build config, server entry points).
+when the change can affect the build: dependencies, build config, server entry points,
+pages, client-side imports or CSS, or `packages/*`. When unsure, run it. If you changed a
+package under `packages/*`, also run the `@growi/app` checks, because apps/app consumes
+the package's built output and type errors show up there.
 `lint` is more than Biome and the type check: it also runs the route-guard,
 import-convention, no-CJS, i18n and OpenAPI checks that CI enforces.
 
 ---
 
 For detailed information, refer to:
-- **Rules**: `.claude/rules/` (always loaded — coding standards, project structure)
+- **Rules**: `.claude/rules/` (loaded as described above — coding standards, project structure)
 - **Skills**: `.claude/skills/` (on-demand — app-specific patterns)
 - **Package docs**: `apps/*/CLAUDE.md` (package-specific)
