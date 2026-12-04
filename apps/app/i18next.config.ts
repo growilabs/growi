@@ -27,6 +27,7 @@ export default defineConfig({
       '**/*.spec.ts',
       '**/*.spec.tsx',
       '**/*.integ.ts',
+      '**/*.test-kit.ts',
       '**/__tests__/**',
       '**/__mocks__/**',
     ],
