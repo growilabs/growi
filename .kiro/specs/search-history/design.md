@@ -142,9 +142,9 @@ apps/app/src/features/search/
 │   └── routes/
 │       └── search-history/
 │           ├── index.ts               # [保存] createSearchHistoryRouter(crowi)：3 ハンドラを登録
-│           ├── list.ts                # [保存] GET /
-│           ├── record.ts              # [保存] POST /
-│           ├── delete.ts              # [削除] DELETE /:id
+│           ├── list-search-histories.ts   # [保存] GET /
+│           ├── record-search-history.ts   # [保存] POST /
+│           ├── delete-search-history.ts   # [削除] DELETE /:id
 │           └── search-history.integ.ts
 └── client/
     ├── interfaces/downshift.ts        # [保存] 変更: DownshiftItem を union に（下記 Modified Files）
@@ -180,11 +180,12 @@ apps/app/src/server/service/import/
 - `apps/app/prisma/schema.prisma` — [保存] `model searchhistories` を追加する（Data Models を参照）。
 - `apps/app/src/server/routes/apiv3/index.js` — [保存] `router.use('/search-history', createSearchHistoryRouter(crowi))` を 1 行追加する。
 - `apps/app/bin/openapi/generate-spec-apiv3.sh`・`definition-apiv3.cjs` — [保存] `features/search/server/routes/search-history/*.ts` を API 仕様書の生成の対象に加え、`SearchHistory` タグを User API のタググループに入れる。
-- `apps/app/src/server/routes/apiv3/users.js` — [保存] `statusDelete()` より前（グループ関係の削除より前）と、外部アカウントの削除の後の 2 回、`removeAllSearchHistoriesOfUser(user._id.toString())` を呼ぶ。失敗は既存の `catch` に任せ、ユーザー削除全体の失敗として返す。
+- `apps/app/src/server/routes/apiv3/users.js` — [保存] `statusDelete()` より前（グループ関係の削除より前）と、外部アカウントの削除の後の 2 回、`removeAllSearchHistoriesOfUser(user._id.toString())` を呼ぶ。1 回目の失敗は既存の `catch` に任せ、ユーザー削除全体の失敗として返す。2 回目の失敗はログに残すだけで、残りの処理を続ける。
 - `apps/app/src/server/service/import/overwrite-params/index.ts` — [保存] `case 'searchhistories'` を追加する。
 - `apps/app/src/server/service/import/non-transferable-collections.ts` — [保存] `TRANSFERABLE_COLLECTIONS` に `'searchhistories'` を追加する。
 - `apps/app/src/server/service/import/upsert-rules.ts` / `import.ts` — [保存] 上書きモードで照合するキーと、照合した行の更新方法をコレクションごとに宣言する（`UPSERT_RULES`）。`bulkOperate` はその宣言を引いて書き込む。
 - `apps/app/src/client/components/Admin/ExportArchiveData/SelectCollectionsModal.tsx` — [保存] `GROUPS_USER` に `'searchhistories'` を追加する。これがないと「その他」に分類され、ユーザーデータ向けの警告（パスワードシードの注意）が出ない。
+- `apps/app/vitest.workspace.mts`・`apps/app/test/setup/model-less-indexes.ts`・`apps/app/test/setup/mongo/model-less-index-migrations.ts` — [保存] 統合テストの準備で、Mongoose のモデルを持たないコレクションのインデックスを作る migration の `up` を直接実行する（組み込みの MongoDB では migration が走らないため）。
 - `apps/app/src/features/search/client/interfaces/downshift.ts` — [保存] `DownshiftItem` を `NavigateItem | SearchItem` の union にする。
 - `apps/app/src/features/search/client/components/SearchMenuItem.tsx` — [保存] `url` の代わりに `item: DownshiftItem` を受け取る。
 - `apps/app/src/features/search/client/components/SearchMethodMenuItem.tsx` — [保存] 各項目に `historyKeyword` を付ける。
@@ -459,7 +460,7 @@ export class InvalidSearchHistoryKeywordError extends Error {}
 #### searchhistories migration（`src/migrations/20261021120000-add-unique-index-to-searchhistories.js`）
 
 **Contracts**: Batch [x]
-- Trigger: 本番では起動前（`preserver` → `pnpm run migrate`）、統合テストではテンプレート DB の作成時。
+- Trigger: 本番では起動前（`preserver` → `pnpm run migrate`）、統合テストではテンプレート DB の作成時。テスト用に起動する組み込みの MongoDB では migration が走らないため、統合テストの準備ファイル（`test/setup/model-less-indexes.ts`。対象の一覧は `test/setup/mongo/model-less-index-migrations.ts`）が各テストファイルの開始時にこの `up` を直接実行する。
 - `up`: `mongoose.connection.collection('searchhistories')` に対して、(user, keyword) で重複するドキュメントを `lastSearchedAt` の新しい 1 件だけ残して消し、`createIndex({ user: 1, keyword: 1 }, { unique: true, name: 'user_1_keyword_1' })` を実行する。
 - `down`: コレクションとインデックスがあるときだけ、`user_1_keyword_1` を消す。
 - 冪等: `createIndex` は、同じインデックスが既にあれば何もしない。
@@ -675,7 +676,7 @@ model searchhistories {
   - インポートした履歴が 50 件を超えて繰り上がり・切り詰めの対象になる（新しい記録で最も古い 1 件が消える）。
   - ISO 日時の形のキーワード（`2024-10-30T00:00:00Z`）が文字列のまま保存され、一覧取得でそのまま返る（7.4）。
   - 同じ (user, keyword) の行が別の `_id` で既にあるとき、上書きモードではアーカイブが新しければ `lastSearchedAt` だけが更新されて `_id` は残り、古ければ既存の行が変わらない。どちらもエラーにならず、行数は増えない。一致しない行はそのまま追加される。新規追加モードでは重複キーのエラーになり、既存の行は変わらない。
-- ユーザー削除 API の統合テスト: 削除済みにしたユーザーの履歴が消え、ほかのユーザーの履歴は残る（7.1）。履歴の削除が失敗すると、削除は失敗として返り、ユーザーは削除済みにならず、履歴は残り、`ACTION_ADMIN_USERS_REMOVE` の activity は更新されない。同じ削除をやり直すと成功し、履歴が消える。削除の途中で履歴が記録されても、削除の後に履歴は残らない。削除済みにした後の 2 回目の履歴の削除だけが失敗した場合は、削除は成功として返り、activity も更新される。
+- ユーザー削除 API の統合テスト: 削除済みにしたユーザーの履歴が消え、ほかのユーザーの履歴は残る（7.1）。履歴の削除が失敗すると、削除は失敗として返り、ユーザーは削除済みにならず、履歴は残り、`ACTION_ADMIN_USERS_REMOVE` の activity は更新されない。同じ削除をやり直すと成功し、履歴が消える。1 回目と 2 回目の履歴の削除の間に記録された履歴は、削除の後に残らない（2 回目の削除が終わった後に書き込む、処理中の記録の要求とは競合しうる）。削除済みにした後の 2 回目の履歴の削除だけが失敗した場合は、削除は成功として返り、activity も更新される。
 
 ### Component Tests（RTL）
 - `SearchModal.spec.tsx`:
