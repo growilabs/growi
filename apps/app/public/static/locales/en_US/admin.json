@@ -1518,6 +1518,16 @@
         "title": "The encryption key is not configured, so a connection cannot be added.",
         "step_follow_notice": "Follow the notice at the top of the screen."
       }
+    },
+    "save_result": {
+      "saved": "Settings saved.",
+      "saved_not_yet_reflected": "Settings saved, but they have not been applied to the chat service yet. They will be applied automatically after a short delay.",
+      "failure": {
+        "save_conflict": "Someone else saved these settings at the same time, so nothing was saved. Reload the page and try again.",
+        "invalid_settings": "The settings could not be saved because some input is invalid. Check the values, then try again.",
+        "relation_not_found": "This connection could not be found. It may have been disconnected. Reload the page to see the current connections.",
+        "generic": "The settings could not be saved. Reload the page and try again."
+      }
     }
   }
 }

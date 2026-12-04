@@ -1504,6 +1504,16 @@
         "title": "La clé de chiffrement n'est pas configurée : impossible d'ajouter une connexion.",
         "step_follow_notice": "Suivez l'avis affiché en haut de l'écran."
       }
+    },
+    "save_result": {
+      "saved": "Les paramètres ont été enregistrés.",
+      "saved_not_yet_reflected": "Les paramètres ont été enregistrés, mais ils ne sont pas encore appliqués au service de discussion. Ils le seront automatiquement après un court délai.",
+      "failure": {
+        "save_conflict": "Une autre personne a enregistré ces paramètres en même temps, donc rien n'a été enregistré. Rechargez la page, puis réessayez.",
+        "invalid_settings": "Les paramètres n'ont pas pu être enregistrés, car certaines valeurs saisies ne sont pas valides. Vérifiez-les, puis réessayez.",
+        "relation_not_found": "Cette connexion est introuvable. Elle a peut-être été déconnectée. Rechargez la page pour voir les connexions actuelles.",
+        "generic": "Les paramètres n'ont pas pu être enregistrés. Rechargez la page, puis réessayez."
+      }
     }
   }
 }
