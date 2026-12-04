@@ -65,6 +65,7 @@ Every file in `.claude/rules/` is loaded into every session, except these, which
 `paths:` frontmatter limits to matching files:
 
 - `model.md` — `apps/app/src/server/models/**` (Mongoose → Prisma migration rules)
+- `module-design.md` — source files under `apps/` and `packages/` (module-shape conventions)
 - `spec-lifecycle.md` — `.kiro/specs/**` (amend specs fold back into their target)
 - `github-actions-workflows.md` — `.github/workflows/**` (no comments inside `if: |`)
 
