@@ -1508,6 +1508,13 @@
       "none": "지원 안 함",
       "unverified": "확인되지 않음"
     },
+    "capability_table": {
+      "platform": "서비스",
+      "capability": "기능",
+      "level": "지원 수준",
+      "alternative": "대체 방법",
+      "empty": "표시할 기능 정보가 없습니다."
+    },
     "pairing": {
       "heading": "연결",
       "add_button": "연결 추가",

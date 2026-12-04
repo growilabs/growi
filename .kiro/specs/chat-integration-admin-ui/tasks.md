@@ -165,7 +165,7 @@
   - _Boundary: DisconnectModal, admin.json_
   - _Depends: 3.4_
 
-- [ ] 4.7 「できること」の表を、意味の分かる言葉で出す
+- [x] 4.7 「できること」の表を、意味の分かる言葉で出す
   - サービス・機能・対応の程度を、言葉の hook で置き換えて出す。「代わりの方法」は、proxy が返した文をそのまま出す
   - proxy が返したサービス・機能の全行を出す。知らない値の行も、生の値のまま出し、欠落させない
   - 表の見出しなどの文言を、5 言語の文言にする
@@ -283,4 +283,6 @@
 - **文言の hook の試験**: 文言の hook の試験は、キーをそのまま返す `t` の差し替えを使う（既存の試験と同じ）。部品を、実際の言葉で試験しない。
 - **型検査の回し方**: 型検査は `NODE_OPTIONS=--max-old-space-size=8192 pnpm run lint:typecheck`（tsgo）を使い、終了コードで判定する。`tsc --noEmit -p tsconfig.json` はこの環境でメモリ不足で落ち、出力を絞った grep では「エラーなし」に見えてしまう（2.1 の型エラーがこれで見逃された）。
 - **4.2 から 4.3 への引き継ぎ**: `PermissionRow` は、チャンネルの一覧が取れないとき、サーバーの理由（`ProxyCallFailure` の種類の文字列、例: `malformed-response`）を行の中にそのまま出している。内部の用語が管理者に見えるので、4.3 で、理由を文に引いて節の上部に出し（設計の指定どおり）、行の中の生の理由は外す（試験の `REASON` の確認も合わせて直す）。行の中には、対処の文（`list_unavailable_hint`）だけを残し、押せない「チャンネルを選ぶ」から `aria-describedby` でつなぐとよい。
+- **4.7 の設計にない追加（7 で拾う）**: `CapabilityReportTable` は、レポートの行が 0 件のときの文言 `chat_integration.capability_table.empty`（5 言語）を持つ。design.md に無いため、7.2〜7.3 の書き戻しで design.md の文言のキーの一覧に足す（または 4.8 の設計判断で外す）。ja・ko の文言が 4.8 のカードの見出し「できること」と用語がそろっているかも、4.8 で確かめる。
+- **型検査の不安定さ**: `lint:typecheck`（tsgo）が、まれに、この spec の外の `src/features/ai-usage/server/routes/apiv3/ai-usage.integ.ts`（TS2589・TS2339）と `src/pages/common-props/commons.spec.ts`（TS2339、`vi.mocked` の型推論）だけで落ちる（4.4・4.7 で観測）。同じ木の再実行では、エラー 0 件・終了コード 0 に戻る。この spec の変更とは無関係の環境由来とみなすが、落ちたときは、エラーの出たファイルを確かめ、再実行して確認する。`timeout` で打ち切ると終了コード 124 になる（型エラーではない）。型検査には 300 秒ほど見込む。
 - **タスク 7 の順番**: 7 は、`chat-integration-agent` のタスク 7（書き戻し）が済んでから行う（7.1）。agent の書き戻しが、7.3 で除く app の design.md の管理画面の項を書き換えるため。

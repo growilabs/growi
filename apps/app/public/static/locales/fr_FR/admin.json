@@ -1505,6 +1505,13 @@
       "none": "Non pris en charge",
       "unverified": "Non vérifié"
     },
+    "capability_table": {
+      "platform": "Service",
+      "capability": "Fonctionnalité",
+      "level": "Niveau de prise en charge",
+      "alternative": "Alternative",
+      "empty": "Aucune information sur les fonctionnalités n'est disponible."
+    },
     "pairing": {
       "heading": "Connexions",
       "add_button": "Ajouter une connexion",

@@ -1507,6 +1507,13 @@
       "none": "不支持",
       "unverified": "未验证"
     },
+    "capability_table": {
+      "platform": "服务",
+      "capability": "功能",
+      "level": "支持程度",
+      "alternative": "替代方式",
+      "empty": "没有可显示的功能信息。"
+    },
     "pairing": {
       "heading": "连接",
       "add_button": "添加连接",

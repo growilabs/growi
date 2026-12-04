@@ -1508,6 +1508,13 @@
       "none": "非対応",
       "unverified": "未確認"
     },
+    "capability_table": {
+      "platform": "サービス",
+      "capability": "機能",
+      "level": "対応の程度",
+      "alternative": "代わりの方法",
+      "empty": "「できること」の情報がありません。"
+    },
     "pairing": {
       "heading": "接続",
       "add_button": "接続を追加",

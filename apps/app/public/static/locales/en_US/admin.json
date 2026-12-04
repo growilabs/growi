@@ -1519,6 +1519,13 @@
       "none": "Not supported",
       "unverified": "Not verified"
     },
+    "capability_table": {
+      "platform": "Service",
+      "capability": "Capability",
+      "level": "Support level",
+      "alternative": "Alternative",
+      "empty": "No capability information is available."
+    },
     "pairing": {
       "heading": "Connections",
       "add_button": "Add connection",
