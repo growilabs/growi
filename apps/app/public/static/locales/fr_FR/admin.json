@@ -1648,6 +1648,9 @@
       "settings_toggle": "Paramètres de cette connexion",
       "removal_date": "Supprimée automatiquement le {{date}} ({{days}} jours après la déconnexion).",
       "reconnect_steps": "Pour vous reconnecter, exécutez `unregister` dans le service de discussion, puis ajoutez une connexion avec un nouveau code d'enregistrement."
+    },
+    "connections": {
+      "empty": "Il n'y a aucune connexion. Vous pouvez vous intégrer à un service de discussion depuis « Ajouter une connexion »."
     }
   }
 }

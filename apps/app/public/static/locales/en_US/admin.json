@@ -1662,6 +1662,9 @@
       "settings_toggle": "Connection settings",
       "removal_date": "Removed automatically on {{date}} ({{days}} days after disconnection).",
       "reconnect_steps": "To reconnect, run `unregister` in the chat service, then add a connection with a new registration code."
+    },
+    "connections": {
+      "empty": "There are no connections. You can integrate with a chat service from \"Add connection\"."
     }
   }
 }

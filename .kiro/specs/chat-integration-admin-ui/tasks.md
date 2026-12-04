@@ -184,7 +184,7 @@
   - _Boundary: ConnectionCard, ConnectionDetails, admin.json_
   - _Depends: 3.1, 4.3, 4.4, 4.6, 4.7_
 
-- [ ] 4.9 接続の一覧と、接続がないときの表示を作る
+- [x] 4.9 接続の一覧と、接続がないときの表示を作る
   - 接続のカードを、切断済みが最後になる順に並べる。広い画面（1200px 以上）では 1 行に 2 枚、それより狭い画面では 1 枚にする。折りたたみの開閉で、隣のカードを引き伸ばさない
   - 一覧の読み込みと暗号化キーの状態が揃うまで、「接続がない」表示を出さない
   - 接続が 1 件もなく暗号化キーが設定されているとき、「接続がありません。「接続を追加」から、チャットサービスと連携できます。」を出す。設定されていないときは、接続を追加できない理由が暗号化キーの未設定であることだけを示し、「接続を追加」へ誘導しない
@@ -287,4 +287,5 @@
 - **型検査の不安定さ**: `lint:typecheck`（tsgo）が、まれに、この spec の外の `src/features/ai-usage/server/routes/apiv3/ai-usage.integ.ts`（TS2589・TS2339）と `src/pages/common-props/commons.spec.ts`（TS2339、`vi.mocked` の型推論）だけで落ちる（4.4・4.7 で観測）。同じ木の再実行では、エラー 0 件・終了コード 0 に戻る。この spec の変更とは無関係の環境由来とみなすが、落ちたときは、エラーの出たファイルを確かめ、再実行して確認する。`timeout` で打ち切ると終了コード 124 になる（型エラーではない）。型検査には 300 秒ほど見込む。
 - **4.8 から 5.1 への引き継ぎ**: 古い `AdminChatIntegration.tsx` は、書き換え済みの `connection_lost.detail`（「この接続の設定」を開き「切断」を押す案内）を、まだ出している。古い画面には、その設定の折りたたみが無く、切断のボタンも英語の「Disconnect」のままなので、5.1 で古い画面を取り除くまでの一時的な食い違いである。5.1 では、この文言の表示元が新しいカードだけになったことを確かめる。
 - **4.8 の既知の差（追跡）**: 「消える日」は、古い画面と同じ `describeRemovalDate`（UTC の日付）で出している。日本時間の日付とは 1 日ずれることがあるが、設計の「今と同じ」に従い、変えていない。直すなら、この spec の外の別件とする。
+- **4.9 から 5.1・5.2 への引き継ぎ**: `ConnectionList` の props は `{ relations: readonly AdminRelationListItem[] | undefined; encryptionConfigured: boolean | undefined; onDisconnected }` で、取得は親が持つ。5.1 では、古い骨組みの `encryptionStatus?.configured ?? false` を使わず、`encryptionStatus?.configured` を **そのまま**（読み込み中は `undefined`）渡す（`?? false` だと、読み込み中に「キー未設定」の文が出てしまう）。`relations` も `?? []` にせず、SWR の値をそのまま渡す。関係の取得が失敗すると、一覧は何も出さないので、5.1 で、取得エラーの表示を設けるか判断する。「暗号化キー未設定のため追加できない」文は、`pairing_failure.key_encryption_unconfigured.title` を流用している（5 言語で、静的な文として読めることを確認済み）。専用のキー `connections.empty_key_missing` に分けるかは、5.2 の文言の監査で判断する。
 - **タスク 7 の順番**: 7 は、`chat-integration-agent` のタスク 7（書き戻し）が済んでから行う（7.1）。agent の書き戻しが、7.3 で除く app の design.md の管理画面の項を書き換えるため。
