@@ -1,4 +1,4 @@
-import type { RelationSettings } from '@growi/chat';
+import type { ChannelInventory, RelationSettings } from '@growi/chat';
 
 export interface EncryptionStatus {
   readonly configured: boolean;
@@ -28,3 +28,16 @@ export type SaveSettingsOutcome = {
     | { readonly ok: true }
     | { readonly ok: false; readonly reason: string };
 };
+
+/** Mirrors the server's `AdminChannelListView`; `unavailable` carries the reason the list could not be read. */
+export type AdminChannelListView =
+  | {
+      readonly channels: ChannelInventory['channels'];
+      readonly unavailable: null;
+    }
+  | { readonly channels: readonly []; readonly unavailable: string };
+
+export interface NotificationDestinationIdentifier {
+  readonly channelId: string;
+  readonly pathPattern: string;
+}

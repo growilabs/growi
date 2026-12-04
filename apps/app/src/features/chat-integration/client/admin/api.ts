@@ -1,10 +1,12 @@
 import type { CapabilityReport, ConnectionStatusView } from '@growi/chat';
 
-import { apiv3Get } from '~/client/util/apiv3-client';
+import { apiv3Delete, apiv3Get } from '~/client/util/apiv3-client';
 
 import type {
+  AdminChannelListView,
   AdminRelationListItem,
   EncryptionStatus,
+  NotificationDestinationIdentifier,
   RelationSettingsView,
 } from './types';
 
@@ -53,4 +55,26 @@ export const fetchSettingsFor = (
     );
     return res.data;
   };
+};
+
+export const fetchChannelList = (
+  relationId: string,
+): (() => Promise<AdminChannelListView>) => {
+  return async () => {
+    const res = await apiv3Get<AdminChannelListView>(
+      `/chat-integration/admin/relations/${relationId}/channels`,
+    );
+    return res.data;
+  };
+};
+
+// The identifier travels as query params: a path pattern contains `/`.
+export const deleteNotificationDestination = async (
+  relationId: string,
+  destination: NotificationDestinationIdentifier,
+): Promise<void> => {
+  await apiv3Delete(
+    `/chat-integration/admin/relations/${relationId}/notification-destinations`,
+    { channelId: destination.channelId, pathPattern: destination.pathPattern },
+  );
 };
