@@ -72,8 +72,11 @@ Decisions worth knowing before touching a model (the step-by-step procedure live
 **`/mongoose-to-prisma`** skill, and the detailed rules in **`.claude/rules/model.md`**,
 which auto-loads when you edit `apps/app/src/server/models/**`):
 
-- **Mongoose still owns collection and index creation** until every model is migrated —
-  only then does `prisma db push` take over. Do not move index creation to Prisma early.
+- **Indexes are never created by Prisma.** Deploy never runs `prisma db push`, so
+  `schema.prisma`'s `@@index` / `@@unique` create nothing. Indexes that a Mongoose schema
+  already declares keep being created on connect; every **new** index is created by a
+  `migrate-mongo` migration and declared in `schema.prisma` with the same `map:` name
+  (never added to a Mongoose schema, or it disappears once that schema is removed).
 - **Mongoose statics / instance methods become `Prisma.defineExtension`**, not free
   functions bolted onto call sites.
 - **`_id` / `__v` are renamed, not dropped.** Prisma forbids field names starting with
@@ -182,4 +185,4 @@ checks do not exercise this path. Procedure and reference plugins: the "External
 Install Smoke" section of `apps/app/.claude/skills/app-commands/SKILL.md`.
 
 ---
-_Updated: 2026-08-06. (1) Added "Data Layer (Mongoose → Prisma, migration in progress)" — the incremental per-model migration was project-wide and in flight but had no steering entry at all. (2) Reduced the Turbopack externalisation section to the decision plus the counter-intuitive part, and delegated the classification procedure and the per-package inventory to `apps/app/.claude/rules/package-dependencies.md`; the list kept here had already drifted behind that rule. Prior: 2026-07-27. v8 (native ESM) is now the mainline. The `esm-migration` / `esm-import-convention` specs were retired: their durable content moved to `apps/app/.claude/rules/esm-authoring.md`, `apps/app/.claude/skills/esm-merge-coverage/`, and the app-commands skill (authorization-matrix + plugin-install smoke procedures), and the dev-runner selection rationale was folded into "Module System" above. Prior: 2026-06-17 External Plugin Distribution Contract; 2026-06-16 Module System (native ESM) + transpilePackages-empty._
+_Updated: 2026-12-04. Corrected the Data Layer index bullet to match `.claude/rules/model.md` (new indexes come from migrate-mongo migrations; `prisma db push` is never run). Prior: 2026-08-06. (1) Added "Data Layer (Mongoose → Prisma, migration in progress)" — the incremental per-model migration was project-wide and in flight but had no steering entry at all. (2) Reduced the Turbopack externalisation section to the decision plus the counter-intuitive part, and delegated the classification procedure and the per-package inventory to `apps/app/.claude/rules/package-dependencies.md`; the list kept here had already drifted behind that rule. Prior: 2026-07-27. v8 (native ESM) is now the mainline. The `esm-migration` / `esm-import-convention` specs were retired: their durable content moved to `apps/app/.claude/rules/esm-authoring.md`, `apps/app/.claude/skills/esm-merge-coverage/`, and the app-commands skill (authorization-matrix + plugin-install smoke procedures), and the dev-runner selection rationale was folded into "Module System" above. Prior: 2026-06-17 External Plugin Distribution Contract; 2026-06-16 Module System (native ESM) + transpilePackages-empty._

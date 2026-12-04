@@ -6,7 +6,7 @@ user-invocable: false
 
 # App Commands (apps/app)
 
-Commands specific to the main GROWI application. For global commands (turbo, pnpm), see the global `tech-stack` skill.
+Commands specific to the main GROWI application. For global commands (turbo, pnpm), see the root `AGENTS.md`.
 
 ## Quality Check Commands
 

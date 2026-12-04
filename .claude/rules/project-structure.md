@@ -16,8 +16,7 @@ growi/
 │   └── pluginkit/     # Plugin framework
 └── .claude/
     ├── rules/         # Always loaded into every session
-    ├── skills/        # Load on demand via Skill tool
-    └── agents/        # Specialized subagents
+    └── skills/        # Load on demand via Skill tool
 ```
 
 ## @growi/core — Shared Domain Hub
