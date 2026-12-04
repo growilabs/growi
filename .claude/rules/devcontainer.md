@@ -16,11 +16,11 @@ Connection string (already in `apps/app/.env.development`):
 mongodb://mongo:27017/growi?replicaSet=rs0
 ```
 
-`mongosh` is **not** installed in the devcontainer (`app` service). To run ad-hoc queries from the devcontainer, use the bundled MongoDB driver via Node.js:
+`mongosh` is **not** installed in the devcontainer (`app` service). To run ad-hoc queries, use the MongoDB driver that `apps/app` depends on, running Node from `apps/app` so `require('mongodb')` resolves:
 
 ```bash
-node -e "
-const { MongoClient } = require('/workspace/growi-vault/node_modules/.pnpm/mongodb@6.8.0_@aws-sdk+credential-providers@3.600.0_@aws-sdk+client-sso-oidc@3.600.0__socks@2.8.3/node_modules/mongodb');
+cd apps/app && node -e "
+const { MongoClient } = require('mongodb');
 async function main() {
   const client = new MongoClient('mongodb://mongo:27017/growi?replicaSet=rs0');
   await client.connect();

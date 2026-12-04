@@ -20,7 +20,7 @@
 | [ai-usage](../specs/ai-usage/) | sub-spec 3 本（計測の中核・GROWI.cloud 連携・fair-use 上限）に分割。計測の中核は tasks 承認済み | [roadmap.md](../specs/ai-usage/roadmap.md) |
 | [i18n](../specs/i18n/) | sub-spec 2 本（検出ゲート・コミュニティ翻訳導線）は実装完了。翻訳ファイル構成の整理方式（namespace 再編かコンパイラ移行か）が未決のまま残っており、umbrella はその判断待ちで継続中 | [roadmap.md](../specs/i18n/roadmap.md) |
 | [comment-reactions](../specs/comment-reactions/)（絵文字イニシアチブ: コメントリアクション → Slack カスタム絵文字） | コメントリアクションは実装完了。Slack カスタム絵文字は未着手（別 spec）。絵文字基盤を独立パッケージへ出す構想あり | [brief.md](../specs/comment-reactions/brief.md) |
-| [change-proposal](../specs/change-proposal/) | sub-spec 3 本のうち core と viewer は実装完了、ai-agent は実装が進行中 | [roadmap.md](../specs/change-proposal/roadmap.md) |
+| [change-proposal](../specs/change-proposal/) | sub-spec 3 本のうち core と viewer は実装完了、ai-agent は tasks 生成済み | [roadmap.md](../specs/change-proposal/roadmap.md) |
 | [attachment-search](../specs/attachment-search/) | 抽出サービス（Node 版に書き直し済み）と索引づくりの 2 本は実装中、検索画面は要件定義の段階 | [roadmap.md](../specs/attachment-search/roadmap.md) |
 
 ---

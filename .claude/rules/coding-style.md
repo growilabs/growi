@@ -4,27 +4,18 @@ General coding standards for all code in the GROWI monorepo.
 
 ## Immutability
 
-Create new objects instead of mutating existing ones:
+Do not mutate React state, props, or values that other code also holds; return a new
+object instead. This does not cover APIs built around mutation, such as setting fields
+on a Mongoose document and calling `save()`, or filling a local array inside the
+function that created it.
 
 ```typescript
-// ❌ WRONG: Mutation
-user.name = name;
+// ❌ WRONG: mutates a value the caller still holds
 pages[index].title = newTitle;
 
-// ✅ CORRECT: Immutable update
-return { ...user, name };
+// ✅ CORRECT
 const updatedPages = pages.map(p => (p.id === id ? { ...p, title: newTitle } : p));
 ```
-
-## File Organization
-
-MANY SMALL FILES > FEW LARGE FILES:
-
-- **High cohesion, low coupling** — every symbol in a file should share a single responsibility; if you struggle to name the file, it probably has too many
-- 200–400 lines typical, 800 max
-- Functions < 50 lines
-- Extract utilities from large components
-- Organize by feature/domain, not by type
 
 ## Module Design: Separation of Concerns
 
@@ -216,15 +207,6 @@ Before the refactor, `index.ts` re-exported `RichCaretWidget`, `createOffScreenI
 
 **When adding a new file, ask**: is this intended for external callers? If no, it does not belong in the top-level barrel. If it is one of several related internals, consider a subdirectory.
 
-## Naming Conventions
-
-- **camelCase** — variables, functions
-- **PascalCase** — classes, interfaces, types, React components
-- **UPPER_SNAKE_CASE** — constants
-- **PascalCase** file — React components (`Button.tsx`)
-- **kebab-case** file — utilities (`page-utils.ts`)
-- **lowercase** directory — `features/page-tree/`, `utils/`
-
 ## Export Style
 
 **Prefer named exports** over default exports:
@@ -238,33 +220,6 @@ export default MyComponent;
 ```
 
 Named exports give reliable IDE rename, better tree shaking, and unambiguous import names.
-
-## Type Safety
-
-Always provide explicit types for function parameters and return values. Use `import type` for type-only imports.
-
-```typescript
-function createPage(path: string, body: string): Promise<Page> { /* ... */ }
-
-import type { PageData } from '~/interfaces/page';
-```
-
-## Error Handling
-
-Handle errors comprehensively — log with context, rethrow with a user-friendly message:
-
-```typescript
-try {
-  return await riskyOperation();
-} catch (error) {
-  logger.error('Operation failed:', { error, context });
-  throw new Error('Detailed user-friendly message');
-}
-```
-
-## Async/Await
-
-Prefer `async/await` over `.then()` chains.
 
 ## Comments
 
@@ -298,18 +253,6 @@ Co-locate tests with source files.
 - Integration: `*.integ.ts`
 - Component: `*.spec.{tsx,jsx}`
 
-## Git Commit Messages
-
-Conventional commits:
-
-```
-<type>(<scope>): <subject>
-
-<body>
-```
-
-Types: `feat`, `fix`, `refactor`, `test`, `docs`, `chore`.
-
 ## Cross-Platform Compatibility
 
 GROWI must work on Windows, macOS, and Linux. Never use platform-specific shell commands in npm scripts.
@@ -325,29 +268,6 @@ GROWI must work on Windows, macOS, and Linux. Never use platform-specific shell 
 - Use `rimraf` instead of `rm -rf`
 - Use Node.js one-liners or cross-platform tools (`cpy-cli`, `cpx2`) instead of `cp`, `mv`, `echo`, `ls`
 - Never assume a POSIX shell in npm scripts
-
-## Code Quality Checklist
-
-Before marking work complete:
-
-- [ ] Code is readable and well-named
-- [ ] Functions are small (<50 lines)
-- [ ] Files are focused (<800 lines) and **highly cohesive** (one responsibility per file; filename describes all symbols)
-- [ ] No deep nesting (>4 levels)
-- [ ] Proper error handling
-- [ ] No `console.log` (use logger)
-- [ ] No mutation (immutable patterns used)
-- [ ] Named exports (except Next.js pages)
-- [ ] English comments, none restating WHAT the code does, none duplicating a WHY already written in a spec's design.md/research.md, none narrating the task/review/incident that produced the change
-- [ ] Co-located tests
-- [ ] Non-trivial logic extracted as pure functions from framework wrappers
-- [ ] No hard-coded mode/variant checks in consumers (use declared metadata)
-- [ ] **Executors/loaders/runners receive their work-set as input** (don't `import` the dataset); items are declared in a single source, not special-cased in the consumer
-- [ ] Modules with multiple responsibilities split by domain
-- [ ] No internal sentinel value shares a field with untrusted input (use a discriminated union); a type hole is fixed in the type, not by a runtime branch plus a test alone
-- [ ] **Module public surface is minimal** — `index.ts` re-exports only what external callers need; internals stay unexported
-- [ ] **Cohesive internals are grouped in subdirectories** with their own barrel, not flattened into the parent
-- [ ] *(apps/app)* Import specifiers follow the no-extension convention — see `apps/app/.claude/rules/import-convention.md`
 
 ## Reviewing for Design Quality (「筋の良い実装」)
 
