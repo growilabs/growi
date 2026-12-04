@@ -56,7 +56,7 @@
   - Due to the nature of a one-way hash, converting scrypt → SHA-256 is impossible (unless the plaintext is known)
   - Mainstream approaches: (A) keep the old hash in a separate field + write the new hash to a new field (B) reset the password before the downgrade
   - Lesson from Magento: there was a case where an inverted-condition bug overwrote bcrypt hashes with SHA-256 (breaking the hashes of migrated users)
-- **Implications**: Keeping the old hash alive in a second field (A) was investigated and rejected — see "Decision: no support for a program-only rollback". The supported procedure is (B)'s operational equivalent: restore the database backup taken before the upgrade. Each user therefore holds exactly one credential at a time
+- **Implications**: Keeping the old hash alive in a second field (A) was investigated and rejected — see "Decision: no support for a program-only rollback". The supported procedure is (B)'s operational equivalent: restore the database backup taken before the upgrade. Each user therefore holds exactly one credential at a time, in one field
 
 ---
 
@@ -64,8 +64,8 @@
 
 | Option | Description | Strengths | Risks / Limitations | Assessment |
 |--------|------|------|------------|------|
-| **Single-field overwrite** | Overwrite the `password` field from SHA-256 → scrypt | Simple, one field | An older build reads the field and finds an unparsable value; the format cannot be told apart from the legacy one without a prefix convention | Rejected |
-| **Two fields, one populated** | `password` (legacy SHA-256) + `passwordHash` (scrypt); writing one removes the other | The format is known from which field exists; the weak hash leaves the database as each user migrates; no state needs cleaning up later | Requires adding a field to the User schema; an older build cannot verify a migrated user | **Adopted** |
+| **Single-field overwrite** | Overwrite the `password` field from SHA-256 → scrypt; the format is told from the value (`scrypt$` prefix / 64 lowercase hex) | One field: whichever build wrote last decides the only credential; existing "has a password" checks and the serializers' omission list keep working unchanged | An older build cannot verify a migrated user (it compares the `scrypt$` value as a SHA-256 hex string) | **Adopted** |
+| **Two fields, one populated** | `password` (legacy SHA-256) + `passwordHash` (scrypt); writing one removes the other | The format is known from which field exists | An older build that changes a password writes only `password`, so the two fields can disagree and the stale scrypt hash wins; every check and serializer that knows only `password` misjudges or leaks the new field | Rejected (see the decision below) |
 | **Two fields, both retained** | Keep the SHA-256 hash alongside the scrypt hash during the migration period | An older build keeps authenticating unmigrated users after a program-only rollback | A replaced password stays verifiable; needs cleanup / downgrade-prep / re-upgrade-prep scripts to manage and remove the second credential | Rejected (see the decision below) |
 | **passwordHashVersion field** | Manage a version flag in a separate field | Explicit | Adds a field and redundantly manages information that the hash itself can already distinguish | Rejected (distinguishable by hash prefix) |
 | **argon2id** | OWASP's top recommendation | Highest security | The native-build problem on Alpine Docker persists | Rejected (prioritize the zero-dependency scrypt) |
@@ -74,17 +74,20 @@
 
 ## Design Decisions
 
-### Decision: two credential fields, only one populated at a time
+### Decision: one credential field, the format told from the value
 
 - **Context**: Representing both formats during a migration that runs for as long as users keep returning
 - **Alternatives Considered**:
-  1. Single-field overwrite — one field holding either format, told apart by prefix
-  2. Two fields, exactly one populated (adopted)
+  1. Single-field overwrite — `password` holds either format, told apart by its value (adopted)
+  2. Two fields, exactly one populated — `password` (SHA-256) and a new `passwordHash` (scrypt), every write of one removing the other
   3. Two fields both retained during the migration period — rejected, see the next decision
-- **Selected Approach**: `password` holds the legacy SHA-256 hash and `passwordHash` holds the scrypt hash. Every write of one removes the other, so which field exists *is* the user's migration state
-- **Rationale**: The format is determined by field presence rather than by parsing, which keeps verification and the status report simple, and the weak hash disappears per user at the moment that user migrates. Only three states exist, so no state has to be reconciled or cleaned up later
-- **Trade-offs**: Requires adding the `passwordHash` field to the schema, and an older build cannot verify a user who has already migrated
-- **Follow-up**: `isPasswordSet()` checks both fields, since either one means "has a password"
+- **Selected Approach**: Option 1. A value starting with `scrypt$` is scrypt, 64 lowercase hexadecimal characters are the legacy SHA-256 hash, an absent / `null` / `''` value means no password, and anything else is corrupt (Req 2.4). `setPassword` writes the scrypt hash over whatever the field held
+- **Rationale** — why option 2 was rejected:
+  1. **The reason for a second field no longer holds.** Option 1 had been rejected because an older build would find a value it cannot read. Once a program-only rollback stopped being supported (next decision), that is no longer a constraint
+  2. **Two fields still let an old password win over a new one.** A migrated user holds password P1 as a scrypt hash in `passwordHash`. The program alone is reverted, and the user resets their password to P2 there; the older build knows only `password`, so it writes P2's SHA-256 hash there and leaves `passwordHash` as it was. After the upgrade is reapplied, `verify()` checks `passwordHash` first, so P1 is accepted and P2 is not. With one field, the last write is the only credential, so this state cannot arise
+  3. **A second field breaks existing code that knows only `password`.** Every check that decides "has a password" from `password` alone (`checkSetupStrategiesHasAdmin.ts`, `rescue-admins.ts`, `login.js` and others) judges a migrated user as having no password, and every omission list that predates the field has to learn it — one that did not (`GET /_api/comments.get`) returned the scrypt hash. With one field, those checks and omission lists are correct without a change
+- **Trade-offs**: The format is told by parsing the value rather than by which field exists, so a corrupt value has to be detected from its shape (Req 2.4). The database-side filters (`password-hash-format-filters.ts`) are range predicates that agree with `verify()` on every well-formed value but not on every corrupt one (see design.md, Status Migration Script)
+- **Follow-up**: The filters are written as ranges, not regular expressions, because `partialFilterExpression` cannot hold a regular expression and `password-hash-migration-status` builds a partial index on the legacy range
 
 ### Decision: no support for a program-only rollback
 
@@ -94,7 +97,7 @@
   2. Treat restoring the pre-upgrade database backup as the supported procedure (adopted)
 - **Selected Approach**: Option 2. The database backup taken before the upgrade is restored; changes made after the upgrade are lost. Nothing in the code preserves a second credential for the older build
 - **Rationale**: Option 1 keeps the SHA-256 hash of a password that may since have been replaced, so a password the user believes they retired stays verifiable on the older build. It also needs three lifecycle scripts, each with its own abort conditions and status scoping, in the part of the system where a defect is most expensive. Comparable products (GitLab, Confluence) document backup restore as the way back rather than maintaining dual credentials
-- **Trade-offs**: If the program alone is reverted, every user who has used their local password since the upgrade must reset it. That is recoverable through `/forgot-password`; a revived leaked password is not. Accepted deliberately
+- **Trade-offs**: If the program alone is reverted, every user who has used their local password since the upgrade must reset it. That is recoverable through `/forgot-password`; a revived leaked password is not. Accepted deliberately. The reset writes a SHA-256 hash over the scrypt value, so after a later re-upgrade that user is simply unmigrated again
 - **Follow-up**: The upgrade guide has to state the backup-restore procedure and this consequence (Req 4.1); it is delivered outside this change
 
 ### Decision: Adopt scrypt (node:crypto) (changed after re-evaluation)
@@ -128,7 +131,7 @@
 - **The DB search pattern of `findUserByEmailAndPassword`** — query-by-hash is impossible with the non-deterministic scrypt hash → change to the fetch-then-compare pattern. Identify and fix every place where existing code uses `{ email, password: hash }` in a query
 - **Making Passport LocalStrategy async** — currently a synchronous callback. Making it async changes error handling → explicitly call done(err) in try/catch
 - **scrypt memory consumption (operations)** — the OWASP minimum recommendation (N=2^17=131072, r=8) uses about 128MB per call. `maxmem` must be set to ≥192MB (Node's default 32MB would throw). The asynchronous `crypto.scrypt` is capped in concurrency by the libuv thread pool, so the peak is roughly "number of threads × 128MB ≈ 512MB". Factor this transient allocation into the container's memory budget, and under pressure either shrink `UV_THREADPOOL_SIZE` or consider the alternative N=2^16, r=8, p=2 ≈ 64MB/call. Rate limiting on the login endpoint is also recommended (scrypt does not have bcrypt's 72-byte truncation limit)
-- **Legacy users not logging in for a long time** — with lazy migration alone, users who authenticate only through an external provider, who are inactive, or who never return keep their SHA-256 hash forever, and nothing removes it in bulk. `PASSWORD_SEED` and the legacy verification path therefore have no scheduled end → watch the remaining count with the status migration and the admin screen's unmigrated-user list, and handle the stragglers by asking them to log in or by resetting their password (a forced reset after a certain period is out of this scope)
+- **Legacy users not logging in for a long time** — with lazy migration alone, users who authenticate only through an external provider, who are inactive, or who never return keep their SHA-256 hash forever, and nothing removes it in bulk. `PASSWORD_SEED` and the legacy verification path therefore have no scheduled end → watch the remaining count and the unmigrated-user list on the admin screen (`password-hash-migration-status`; the status migration only records the count once, at the upgrade), and handle the stragglers by asking them to log in or by resetting their password (a forced reset after a certain period is out of this scope)
 - **User-enumeration timing attack (surfaced by the scrypt change)** — non-existent users return immediately, whereas existing users take tens to hundreds of ms due to the scrypt recomputation, so the response-time difference lets one infer whether a user exists. The difference is more pronounced than in the SHA-256 era. Mitigation: run a dummy scrypt comparison even when the user does not exist (within this scope, it is recommended to check whether rate limiting on the login endpoint already exists; if not, a separate task)
 - **Non-constant-time comparison on the legacy SHA-256 path** — `this.password === generatePassword(password)` is not a strict constant-time comparison, but because it compares hashes rather than plaintext, the actual attack risk is extremely low. It can be fully resolved by using `crypto.timingSafeEqual` on the legacy path of `PasswordHashService.verify()` (not required)
 
@@ -163,6 +166,8 @@ Verified the gaps between the requirements ↔ the existing codebase by cross-ch
 | Crowi bootstrap (standalone) | `src/server/repl.ts` uses the `new Crowi()`+`crowi.init()` pattern. Launched with `pnpm run ts-node <file>` ✅ |
 | mailService | `crowi.mailService.send(...)` (used by forgot-password.js) ✅ |
 | scrypt | built into `node:crypto`, zero dependencies ✅ |
+
+> The `passwordHash` rows above reflect the two-field design of that time; the field was later dropped (see "Decision: one credential field" and the 2026-12-02 gap analysis).
 
 ### Detected gaps (to be addressed during implementation)
 
@@ -204,40 +209,21 @@ change for the requirements as rewritten for the no-downgrade-support policy.
 | `bothFilter` in `models/user/password-hash-format-filters.ts` | Unreachable state once 1.5 and 2.2 land |
 | `service/password-reset/send-password-reset-email.ts` | Its last consumer is downgrade-prep. Master's own `processPasswordResetRequest` now owns the reset flow (arrived with the merge) |
 
-### Latent breakage that 1.5 / 2.2 will expose
+### Latent breakage that a second credential field caused
 
-These read `password` alone as a proxy for "has a password". They are already wrong for
-any user created, reset or activated on the new build; once the login path stops keeping
-the legacy hash, they become wrong for everyone who has logged in.
+These read `password` alone as a proxy for "has a password", and misjudged every user whose
+scrypt hash lived in a separate field:
 
-| Site | Effect |
+| Site | Effect under two fields |
 |---|---|
-| `routes/apiv3/security-settings/checkSetupStrategiesHasAdmin.ts:18` (`password: { $exists: true }`) | A migrated administrator is not counted, so disabling SAML/LDAP answers 405 |
-| `client/components/Admin/Users/ExternalAccountTable.tsx:110` (`ea.user.password`) | Shows "unset" for migrated users. Note the response has been serialized since #11607, so the field is already always absent |
-| `service/import/rescue-admins.ts:83` (`hasValue(user.password)`) | A scrypt-only administrator is not rescued. Task 2.6 covers it |
+| `routes/apiv3/security-settings/checkSetupStrategiesHasAdmin.ts:18` (`password: { $exists: true }`) | A migrated administrator was not counted, so disabling SAML/LDAP answered 405 |
+| `service/import/rescue-admins.ts:83` (`hasValue(user.password)`) | A scrypt-only administrator was not rescued |
+| `routes/login.js`, `personal-setting/index.js`, `user-activation.ts` | Mis-redirects and a wrongly blocked LDAP disassociation |
 
-### Implementation approach options
-
-- **Option A — one change on the integration branch.** Remove the option, the scripts and
-  the `both` category together, with the dependent-site fixes. Fewest moving parts, but it
-  mixes an auth-path behaviour change with a large deletion and with fixes to code that is
-  already broken today, so a reviewer cannot judge them separately.
-- **Option B — split by requirement.** One change per requirement (1.5, 2.2, 3.1). The
-  scripts cannot be deleted until both 1.5 and 2.2 land, so B leaves the tree carrying
-  scripts that operate on an unreachable state in between.
-- **Option C — split by "already broken" vs "newly decided" (recommended).** First land the
-  dependent-site fixes on their own, since they are a live regression independent of the
-  policy change and need no spec approval (they sit inside the approved Req 2.2/2.3). Then
-  remove `keepLegacyHash`, the three scripts and the `both` category as one coherent change,
-  because they are all consequences of the same invariant.
-
-### Effort and risk
-
-| Work | Effort | Risk | Why |
-|---|---|---|---|
-| Dependent-site fixes | S | Low | Three call sites, one shared predicate, existing test patterns |
-| Remove the option + scripts + `both` | M | Medium | Touches the authentication path; the risk is a missed consumer (`send-password-reset-email`, `script-runner`, the `package.json` entries) rather than the deletion itself |
-| Status migration to three categories | S | Low | One migration file plus the shared filter module |
+Storing the scrypt hash in `password` (see "Decision: one credential field") makes all of
+them correct without a change. `client/components/Admin/Users/ExternalAccountTable.tsx:110`
+(`ea.user.password`) is a separate defect that remains: the response has been serialized
+since #11607, so the field is always absent and every user reads as unset. Task 2.6 covers it.
 
 ### Research Needed
 
@@ -247,3 +233,37 @@ the legacy hash, they become wrong for everyone who has logged in.
   before deleting it.
 - Whether any operator runbook or deployment document references the `password-hash:*`
   npm scripts, which would need a note when they are removed.
+
+---
+
+## Gap Analysis: moving the scrypt hash into `password` (2026-12-02)
+
+Against `feat/170496-password-hash-algorithm-v8` at `7234106214`, which still stores the
+scrypt hash in a separate `passwordHash` field.
+
+### What has to change
+
+| Asset | Change | Task |
+|---|---|---|
+| `server/service/password-hash.ts` `verify()` | Take one stored value and dispatch on its shape (`scrypt$` / 64 lowercase hex / absent / other) instead of two arguments | 1.2, 1.3 |
+| `models/user/index.js` | Drop `passwordHash` from the schema; `isPasswordSet()` reads `password`; `setPassword` writes `password` and loses `keepLegacyHash`; `statusDelete()` unsets `password` only | 2.1, 2.2, 2.7 |
+| `prisma/schema.prisma` | Drop `passwordHash` from `users` | 2.1 |
+| `packages/core` `IUser`, `INSECURE_USER_ATTRIBUTES` | Drop `passwordHash`; the shared list and `isInsecureUserAttribute` stay | 2.4 |
+| `models/user/index.prisma.ts` `serializeSecurely` | Drop `passwordHash` from `needs` | 2.4 |
+| `models/user/password-hash-format-filters.ts` | Range predicates on `password`; `bothFilter` goes | 4.1, 7.1 |
+| `service/passport.ts` | Stop passing `keepLegacyHash`; drop it from the declared type | 3.1 |
+| Tests that build `passwordHash` fixtures or assert on it | Rewrite against a `scrypt$` value in `password` | 1.3, 2.1, 2.4, 2.7, 2.8, 3.2, 5.1 |
+
+No data migration is needed: no released build ever wrote `passwordHash`.
+
+### Already-landed changes that become unnecessary
+
+- `login.js`, `personal-setting/index.js` and `user-activation.ts` already call
+  `isPasswordSet()` instead of testing `password == null`. With one field the two agree
+  except on `password: ''`, which `isPasswordSet()` reads as "not set" (the correct
+  reading; the filters and `verify()` treat `''` the same way), so these stay as they are; only the regression tests that build a
+  `passwordHash`-only user go.
+- On the #12145 branch, the `rescue-admins.ts` / `g2g-transfer.ts` change that accepts
+  `passwordHash` as a local credential is reverted there. The `toLegacyCreator` rewrite onto
+  `isInsecureUserAttribute` is kept as a shared-list cleanup, not as a leak fix.
+
