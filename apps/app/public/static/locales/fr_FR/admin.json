@@ -1428,7 +1428,6 @@
   },
   "chat_integration": {
     "connection_lost": {
-      "badge": "Connexion perdue",
       "detail": "Le proxy n'accepte plus ce GROWI. L'association a peut-être été supprimée côté chat (par exemple avec `unregister`) : les notifications et les commandes sont alors indisponibles. Un décalage d'horloge ou une clé différente peut produire le même état. Pour nettoyer cette connexion côté GROWI, ouvrez « Paramètres de cette connexion » et cliquez sur « Déconnecter », ou essayez de refaire l'association."
     },
     "permissions": {
@@ -1655,9 +1654,9 @@
     "encryption_warning": {
       "title": "L'intégration de chat n'est pas disponible",
       "description": "GROWI chiffre les clés privées avec lesquelles il signe les requêtes de l'intégration de chat. Tant que la clé de chiffrement n'est pas configurée, aucune connexion ne peut être ajoutée et les clés privées des connexions ajoutées précédemment ne peuvent pas non plus être utilisées.",
-      "reason_unset": "{{name}} n'est pas définie. Définissez-la sur 32 octets aléatoires encodés en base64.",
-      "reason_invalid_key": "{{name}} est définie, mais ce n'est pas une clé valide. Elle doit contenir 32 octets aléatoires encodés en base64.",
-      "reason_invalid_generation": "{{name}} est définie, mais ce n'est pas un nombre entier supérieur ou égal à 1.",
+      "reason_unset": "La variable {{name}} n'est pas définie. Définissez-la sur 32 octets aléatoires encodés en base64.",
+      "reason_invalid_key": "La variable {{name}} est définie, mais sa valeur n'est pas une clé valide. Cette valeur doit contenir 32 octets aléatoires encodés en base64.",
+      "reason_invalid_generation": "La variable {{name}} est définie, mais sa valeur n'est pas un nombre entier supérieur ou égal à 1.",
       "generate_hint": "Vous pouvez en générer une avec :",
       "restart": "Redémarrez GROWI après avoir modifié l'environnement."
     }

@@ -1442,7 +1442,6 @@
   },
   "chat_integration": {
     "connection_lost": {
-      "badge": "Connection lost",
       "detail": "The proxy no longer accepts this GROWI. The pairing may have been removed on the chat side (for example with `unregister`), so notifications and commands are unavailable. A clock difference or a key mismatch can cause the same state. To clean up this connection on the GROWI side, open \"Connection settings\" and press \"Disconnect\", or try pairing again."
     },
     "permissions": {
