@@ -10,6 +10,7 @@ paths:
   - "packages/**/*.jsx"
   - "bin/**/*.ts"
   - "bin/**/*.js"
+  - ".kiro/specs/**"
 ---
 
 # Module Design

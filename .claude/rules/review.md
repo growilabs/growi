@@ -133,3 +133,12 @@ for a shape that is genuinely hard to maintain, hides coupling, or will force a
 rewrite. An out-of-scope change or unspecified functionality is at least
 `Important`. Design-quality review sharpens the result; it is not a license to loop on
 taste. (See `kiro-review` for the task-local severity model.)
+
+**In the kiro reviews.** The generated `kiro-review` and `kiro-validate-impl` skills have
+no design-quality item of their own; this section is that item. In a per-task
+`kiro-review`, a poor shape is a finding under the severity discipline above, not an
+automatic `REJECTED`. In `/kiro-validate-impl`, judge the feature viewed whole: each task
+can be locally fine yet, taken together, accrete needless complexity, drift-prone
+duplication across task seams, or an abstraction that fights the surrounding code. A
+spec-compliant feature with a poor emergent shape is normally a Warning to record, not a
+`NO-GO`.

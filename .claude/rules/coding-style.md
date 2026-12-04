@@ -20,8 +20,9 @@ const updatedPages = pages.map(p => (p.id === id ? { ...p, title: newTitle } : p
 ## Module Design
 
 The module-shape conventions live in `module-design.md`, which loads when you read or
-write a source file under `apps/`, `packages/`, or `bin/` with the file tools. If it is not
-in your context when you write or restructure a module, read it. It covers: Pure Function Extraction, Data-Driven
+write a source file under `apps/`, `packages/`, or `bin/`, or a spec document under
+`.kiro/specs/`, with the file tools. If it is not in your context when you design, write,
+or restructure a module, read it. It covers: Pure Function Extraction, Data-Driven
 Control over Hard-Coded Mode Checks, Executors Take Their Work-Set as Input, Factory
 Pattern with Encapsulated Metadata, Responsibility-Based Submodule Decomposition, Make
 Invalid States Unrepresentable, and Module Public Surface (one `index.ts` barrel per
