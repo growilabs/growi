@@ -180,12 +180,12 @@ apps/app/src/features/rate-limiter/config/index.ts
 
 apps/app/src/server/service/passport.ts
   — Make LocalStrategy callback async
-  — Update isPasswordValid call site (line ~285) to await + read VerifyResult.isValid
+  — Update isPasswordValid call site (line ~116) to await + read VerifyResult.isValid
   — Trigger lazy migration (await user.setPassword(pw) + save) when needsRehash is true;
     the scrypt hash overwrites the legacy hash in that save
 
 apps/app/src/server/routes/apiv3/personal-setting/index.js
-  — isPasswordValid call site (line ~432): await user.isPasswordValid(oldPassword)
+  — isPasswordValid call site (line ~447): await user.isPasswordValid(oldPassword)
     → change to !(await user.isPasswordValid(oldPassword)).isValid
     (CRITICAL: !Promise is always false → old-password check would be bypassed)
 

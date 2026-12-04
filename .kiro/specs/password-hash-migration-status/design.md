@@ -148,7 +148,7 @@ apps/app/src/
 
 - `server/service/import/rescue-admins.ts`（と spec）、`server/service/g2g-transfer.ts` — `passwordHash` も資格情報として扱う変更を元に戻す
 - `features/comment/server/serializers/to-comment-list-item.ts`（と spec） — `@growi/core` の共通の一覧で資格情報を除く形は残し、`passwordHash` に触れたコメントと fixture だけ直す
-- `server/scripts/password-hash-cleanup.ts` — 取り込み先ブランチを取り込むと、親 spec のタスク 7.1 による削除と衝突する。削除する側で解消する
+- `server/scripts/password-hash-cleanup.ts` — 親 spec のタスク 7.1 で削除される。取り込むときの衝突は削除する側で解消する（tasks.md の前提を参照）
 
 ### 削除するファイル
 

@@ -2,7 +2,7 @@
 
 本 spec の実装は、PR #12145 のブランチにある削除機能つきの実装を、読み取り専用の移行状況セクションへ作り直す形で進める。
 
-> **前提（この spec の外）**: 親 spec `password-hash-upgrade` 側で、新形式のハッシュを `password` に書いて旧形式を上書きする変更、範囲の条件で書いた分類フィルタ、`bothFilter` の撤去（同 spec のタスク 2.1 / 2.2 / 3.1 / 4.1 / 7.1）が、取り込み先ブランチに先に入っていること。本 spec の作業は、取り込み先ブランチを PR #12145 のブランチに取り込んでから始める。3 区分の定義と部分索引の条件は、そこに依存する。
+> **前提（この spec の外）**: 親 spec `password-hash-upgrade` 側で、新形式のハッシュを `password` に書いて旧形式を上書きする変更、範囲の条件で書いた分類フィルタ、`bothFilter` の撤去（同 spec のタスク 2.1 / 2.2 / 3.1 / 4.1 / 7.1）が、取り込み先ブランチに先に入っていること。本 spec の作業は、取り込み先ブランチを PR #12145 のブランチに取り込んでから始める。3 区分の定義と部分索引の条件は、そこに依存する。取り込むときに出る衝突は、その時点で解消する。たとえば `.kiro/specs/legacy-password-hash-cleanup/`（#12248 で削除済み）と `server/scripts/password-hash-cleanup.ts`（親 spec のタスク 7.1 で削除）は削除する側を採り、`password-hash-migration-status/spec.json` と `interfaces/activity.spec.ts` は両方の変更を合わせる。
 
 - [ ] 1. 基盤: 共有の型
 - [ ] 1.1 件数の型を 3 区分にする
@@ -59,9 +59,8 @@
 
 - [ ] 2.5 (P) このブランチにある、親 spec の範囲の修正を親 spec の設計に合わせる
   - 管理者救出の判定（`rescue-admins.ts`）と g2g 移行（`g2g-transfer.ts`）に入れた、`passwordHash` も資格情報として扱う変更を元に戻し、そのテストも戻す。新形式も `password` に入るため不要になる
-  - 非同期になった `setPassword` / `isPasswordValid` を await するように直した結合テストは、そのまま残す
+  - 非同期になった `setPassword` / `isPasswordValid` を await するように直した g2g の結合テストと、`users.integ.ts` の fixture の型の修正は、親 spec のタスク 2.2・2.4 が取り込み先ブランチで行う。取り込むときは親側の版を採る
   - 旧コメント一覧 API の `toLegacyCreator` を `@growi/core` の共通の一覧で資格情報を除く形にした変更は、共通化として残す。`passwordHash` に触れたコメントとテストの fixture は直す
-  - 取り込み先ブランチを取り込むときに、`server/scripts/password-hash-cleanup.ts` が親 spec のタスク 7.1 の削除と衝突する。削除する側で解消する
   - 完了の確認: `rescue-admins.ts`・`g2g-transfer.ts`・`to-comment-list-item.ts` とそれぞれのテストについて、取り込み先ブランチとの差分に `passwordHash` を参照する行が残っていない（ほかのファイルの `passwordHash` は、それぞれを担当するタスクで取り除き、4.1 でまとめて確かめる）
   - _Requirements: なし（親 spec の設計に合わせるための整理）_
   - _Boundary: 親 spec の範囲の修正_
