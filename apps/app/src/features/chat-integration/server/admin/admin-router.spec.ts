@@ -872,6 +872,110 @@ describe('admin-router', () => {
     });
   });
 
+  describe('GET /relations/:relationId/channels', () => {
+    const CHANNELS_PATH = `${MOUNT_PATH}/relations/${RELATION_ID}/channels`;
+
+    it('returns the channels the chat service reports, with no unavailable reason', async () => {
+      await seedRelation();
+      vi.mocked(proxyClient.fetchChannels).mockResolvedValue({
+        ok: true,
+        response: {
+          channels: [
+            {
+              platform: 'slack',
+              channelId: toNativeChannelId('C0001'),
+              channelName: 'general',
+              isPrivate: false,
+            },
+            {
+              platform: 'slack',
+              channelId: toNativeChannelId('C0002'),
+              channelName: 'secret',
+              isPrivate: true,
+            },
+          ],
+        },
+      });
+      const app = buildApp(adminUser);
+
+      const response = await request(app).get(CHANNELS_PATH);
+
+      expect(response.status).toBe(200);
+      expect(response.body.channels).toEqual([
+        {
+          platform: 'slack',
+          channelId: 'C0001',
+          channelName: 'general',
+          isPrivate: false,
+        },
+        {
+          platform: 'slack',
+          channelId: 'C0002',
+          channelName: 'secret',
+          isPrivate: true,
+        },
+      ]);
+      expect(response.body.unavailable).toBeNull();
+    });
+
+    it('answers 200 with an empty list and the reason when the proxy cannot be reached', async () => {
+      await seedRelation();
+      vi.mocked(proxyClient.fetchChannels).mockResolvedValue({
+        ok: false,
+        reason: 'unreachable',
+      });
+      const app = buildApp(adminUser);
+
+      const response = await request(app).get(CHANNELS_PATH);
+
+      expect(response.status).toBe(200);
+      expect(response.body.channels).toEqual([]);
+      expect(response.body.unavailable).toBe('unreachable');
+    });
+
+    it('brings a stored destination name up to date with the fetched list', async () => {
+      await seedRelation();
+      await ChatNotificationDestination.create({
+        relationId: RELATION_ID,
+        platform: 'slack',
+        channelId: 'C0001',
+        channelName: 'old-name',
+        pathPattern: '/*',
+        triggerEvents: ['pageCreate'],
+      });
+      vi.mocked(proxyClient.fetchChannels).mockResolvedValue({
+        ok: true,
+        response: {
+          channels: [
+            {
+              platform: 'slack',
+              channelId: toNativeChannelId('C0001'),
+              channelName: 'new-name',
+              isPrivate: false,
+            },
+          ],
+        },
+      });
+      const app = buildApp(adminUser);
+
+      await request(app).get(CHANNELS_PATH);
+
+      const stored = await ChatNotificationDestination.findOne({
+        relationId: RELATION_ID,
+      });
+      expect(stored?.channelName).toBe('new-name');
+    });
+
+    it('refuses a logged-in NON-admin user without asking the proxy', async () => {
+      const app = buildApp(nonAdminUser);
+
+      const response = await request(app).get(CHANNELS_PATH);
+
+      expect(response.status).not.toBe(200);
+      expect(proxyClient.fetchChannels).not.toHaveBeenCalled();
+    });
+  });
+
   // Every assertion below goes through the HTTP route, on purpose: this
   // feature's end-to-end test called `unpairRelation()` as a function, which
   // is why the missing route went unnoticed -- a green function-level test

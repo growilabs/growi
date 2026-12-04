@@ -52,6 +52,7 @@ import {
 import { fetchCapabilities, fetchConnectionStatus } from '../proxy-client';
 import { readRelationSettings } from '../settings/relation-settings-store';
 import { listRelationsForAdmin } from './admin-service';
+import { buildAdminChannelListView } from './channel-list-view';
 import {
   type Gen1NotificationSettingSource,
   readGen1SlackChannelNames,
@@ -353,6 +354,16 @@ const saveNotificationDestinationHandler: ChatAdminHandler = async (
   res.apiv3(outcome);
 };
 
+/**
+ * `GET /relations/:relationId/channels` -- the relation's channel list on its
+ * own. A proxy that cannot be reached is answered `200` with the reason in
+ * `unavailable`, never an error status (see `channel-list-view.ts`).
+ */
+const listChannelsHandler: ChatAdminHandler = async (req, res) => {
+  const { relationId } = req.params;
+  res.apiv3(await buildAdminChannelListView(relationId));
+};
+
 interface PairingRequestBody {
   readonly registrationCode?: unknown;
   readonly proxyUri?: unknown;
@@ -479,6 +490,7 @@ export const createAdminRouter = (crowi: Crowi): Router => {
     '/relations/:relationId/settings',
     asHandler(saveSettingsHandler),
   );
+  router.get('/relations/:relationId/channels', asHandler(listChannelsHandler));
   router.get(
     '/relations/:relationId/notification-destinations',
     asHandler(listNotificationDestinationsHandler(crowi)),
