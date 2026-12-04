@@ -55,7 +55,7 @@ Returning to a build that cannot verify scrypt is handled by restoring the datab
 - The password-reset request flow (`service/password-reset/`, `routes/apiv3/forgot-password.js`) and the `PasswordResetOrder` model behind it. It is the recovery path Req 4.1 relies on, but it is owned and maintained elsewhere — this feature only depends on it continuing to work
 - Forced migration of all users (lazy migration only; users who never log in remain on SHA-256)
 - **The upgrade guide that Requirement 4.1 calls for**: it is documentation delivered outside this change, so no task in this spec produces it. This spec only guarantees that the behaviour the guide describes is what the code does
-- Deprecation of the `PASSWORD_SEED` environment variable. It must stay set for as long as any user still holds a legacy hash, which — because a hash is only removed when that user next uses their local password — may be indefinitely
+- Deprecation of the `PASSWORD_SEED` environment variable. It must stay set for as long as any user still holds a legacy hash, which — because a hash is only replaced when that user next uses their local password — may be indefinitely
 
 ### Allowed Dependencies
 
@@ -201,7 +201,8 @@ apps/app/package.json
 apps/app/src/server/routes/login.js, routes/apiv3/personal-setting/index.js,
 apps/app/src/server/routes/apiv3/user-activation.ts
   — decide "has a password" through isPasswordSet() instead of testing `password`
-    directly; with one field the two mean the same
+    directly; with one field the two agree except that isPasswordSet() reads '' as
+    "not set", which matches verify() and the shared filters
 
 apps/app/src/server/routes/apiv3/users.js (GET /users/external-accounts)
   — send, with each serialized user, whether that user has a password: the route reads

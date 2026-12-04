@@ -259,8 +259,9 @@ No data migration is needed: no released build ever wrote `passwordHash`.
 ### Already-landed changes that become unnecessary
 
 - `login.js`, `personal-setting/index.js` and `user-activation.ts` already call
-  `isPasswordSet()` instead of testing `password == null`. With one field the two are
-  equivalent, so these stay as they are; only the regression tests that build a
+  `isPasswordSet()` instead of testing `password == null`. With one field the two agree
+  except on `password: ''`, which `isPasswordSet()` reads as "not set" (the correct
+  reading; the filters and `verify()` treat `''` the same way), so these stay as they are; only the regression tests that build a
   `passwordHash`-only user go.
 - On the #12145 branch, the `rescue-admins.ts` / `g2g-transfer.ts` change that accepts
   `passwordHash` as a local credential is reverted there. The `toLegacyCreator` rewrite onto

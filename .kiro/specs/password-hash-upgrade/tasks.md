@@ -1,8 +1,6 @@
 # Implementation Plan
 
-> **Landing units.** Some tasks below change one contract from both sides, so a commit that contains only one of them breaks authentication or the test suite. Land each group in a single change:
-> - **1.2, 1.3, 2.1, 2.2, 2.7** — `verify()` takes one stored value while the User model still passes two (1.2 without 2.2), or the schema drops `passwordHash` while `setPassword` still writes it and clears `password` (2.1 without 2.2), and every password write loses the credential
-> - **4.1 and the script deletions of 7.1** — the range filters classify the scripts' two-field fixtures differently, so the cleanup script's tests fail until the scripts are gone
+> **How this lands.** Tasks 1.2–7.1 land in a single pull request against the integration branch. Several of them change one contract from both sides (for example, `verify()`'s arguments and the User model that calls it, or the schema and `setPassword`), so intermediate commits may fail to build or fail tests; the pull request as a whole must pass. Task 7.2, the repository-wide check, runs after all of them.
 
 - [ ] 1. Foundation: Building PasswordHashService (scrypt)
 - [x] 1.1 Confirm that scrypt is available without any new dependencies
@@ -42,7 +40,7 @@
 
 - [ ] 2. Overhaul of the User model and password-related callers
 - [ ] 2.1 Keep the credential in the single `password` field
-  - Remove the `passwordHash` field from the Mongoose schema and from `users` in `schema.prisma`; `password` holds either format. No released build wrote `passwordHash`, so no data migration is needed
+  - Remove the `passwordHash` field from the Mongoose schema and from `users` in `schema.prisma`; `password` holds either format. No released build wrote `passwordHash`, so no data migration is needed. A development or test database that ran the integration branch may hold users with only `passwordHash`; they lose their credential, so recreate that database or reset those passwords
   - `isPasswordSet()` reads `password` only (a value in either format means a password is set)
   - Update the tests that build `passwordHash` fixtures (`models/user/index.spec.ts`) to put the `scrypt$` value in `password`
   - Confirm that the Mongoose schema and `schema.prisma` declare no `passwordHash`, and that `isPasswordSet()` is true for both a `scrypt$` and a 64-hex `password` (the User model's other `passwordHash` references belong to 2.2 and 2.7)
@@ -79,6 +77,7 @@
   - Rewrite the `passwordHash` assertions in `user-serializer.spec.ts`, `index.prisma.spec.ts`, `users.integ.ts` and `personal-setting/password-hash-auth-regression.spec.ts` (and the `g2g-transfer.spec.ts` and `features/comment/server/serializers/to-comment-list-item.spec.ts` fixtures) to assert that a `scrypt$` `password` is not serialized, and drop `passwordHash` from the comments in `personal-setting/index.js` and `users.js` that list the omitted fields
   - Confirm that the serialized user object contains no `password` whatever its format, and that `git grep -nw passwordHash -- packages/core` finds nothing
   - _Requirements: 1.1, 2.2_
+  - _Depends: 2.1, 2.2_
   - _Boundary: User Model_
 
 - [x] 2.5 Make the external caller of isPasswordValid (personal-setting) async
@@ -102,7 +101,7 @@
   - `statusDelete()` (`apps/app/src/server/models/user/index.js`) unsets `password` (`this.password = undefined`) and nothing else credential-related, so a deleted user retains no credential in either format
   - Reason for using `undefined` (unset) rather than `''`: so that verify() treats it as `noPassword` (normal case) and does not wrongly fire the format-mismatch Req 2.4 WARNING
   - In `user.integ.ts`, set a `scrypt$` value in `password` before deleting, and verify that `password` is unset afterwards
-  - Confirm that the deleted user document retains no `password`, and that `git grep -nw passwordHash -- apps/app/src/server/models/user` finds nothing (a whole-word search, so `passwordHashService` does not match)
+  - Confirm that the deleted user document retains no `password`, and that `statusDelete()` and its test in `user.integ.ts` no longer mention `passwordHash`
   - _Requirements: 1.1, 2.2_
   - _Depends: 2.1, 2.2_
   - _Boundary: User Model_
@@ -128,6 +127,7 @@
   - _Boundary: Passport LocalStrategy_
 
 - [ ] 3.2 Create integration tests for the login flow
+  - Rewrite `service/passport-local-lazy-migration.integ.ts`, which asserts on `passwordHash`, against the stored `password`
   - Confirm that a legacy SHA-256 user logs in successfully and that after lazy migration the stored `password` starts with `scrypt$`
   - Confirm that a scrypt user logs in successfully and that no rehash occurs (the stored `password` is byte-for-byte unchanged)
   - Confirm that login fails with invalid credentials
@@ -144,7 +144,6 @@
     - legacyOnly: `{ password: { $gt: '', $lt: 's' } }` — not yet migrated
     - noPassword: `password` absent, `null` or `''` — password not set
   - Inside `up()`, tally the number of users in those 3 categories (no DB writes) and output the results to stdout via `logger.info`
-  - Land this together with the script deletions of 7.1 (see Landing units)
   - Confirm that after running the migration nothing has been written to the DB and that the 3-category counts are output to logger.info
   - _Requirements: 3.1, 3.2_
   - _Depends: 2.1_
@@ -179,9 +178,16 @@
   - Remove `bothFilter` from `password-hash-format-filters.ts` and update the module comment that lists the scripts as consumers
   - Reword the comment in `apps/app/tools/authz-matrix/ws-fixtures.ts` that mentions `passwordHash`
   - Re-grep `send-password-reset-email`: if downgrade-prep was its only consumer, delete it with its spec and the `service/password-reset/index.ts` re-exports; if anything else uses it, keep it
-  - Confirm that grep finds no reference to the deleted names, that `git grep -nw -e passwordHash -e keepLegacyHash -- apps packages` finds nothing (a whole-word search, so `passwordHashService` does not match), and that `pnpm run lint` and the affected tests pass
+  - Confirm that grep finds no reference to the deleted names, and that `pnpm run lint` and the affected tests pass
   - _Requirements: 1.5, 2.2, 4.1_
-  - _Depends: 1.3, 2.1, 2.2, 2.4, 2.7, 2.8, 3.1, 3.2, 4.1, 5.1_
+  - _Depends: 3.1, 4.1_
+  - _Boundary: User Model, Status migration script_
+
+- [ ] 7.2 Confirm that nothing references the second credential field any more
+  - Run `git grep -nw -e passwordHash -e keepLegacyHash -e bothFilter -- apps packages` (a whole-word search, so `passwordHashService` does not match) and confirm it finds nothing
+  - Run the type check, lint and the full test suite once on the finished pull request
+  - _Requirements: 1.5, 2.2_
+  - _Depends: 1.3, 2.1, 2.2, 2.4, 2.6, 2.7, 2.8, 3.1, 3.2, 4.1, 5.1, 7.1_
   - _Boundary: User Model, Status migration script_
 
 ## v8 (8.0.x line) implementation notes
