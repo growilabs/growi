@@ -2,6 +2,7 @@ import mongoose, { Types } from 'mongoose';
 
 import { prisma } from '~/utils/prisma';
 
+import { BACKFILL_RETRY_DELAYS_MS } from '../../../interfaces/page-link-backfill';
 import { handlePageUpsertById } from '../page-link-service-handlers';
 import {
   createCron,
@@ -19,7 +20,6 @@ import {
   sourcesWithRows,
   trackArmedCron,
 } from './cron.test-kit';
-import { BACKFILL_RETRY_DELAYS_MS } from './pacing';
 
 // Exclusive project: the walk scans the whole `pages` collection, so each test empties it.
 
