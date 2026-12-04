@@ -12,6 +12,7 @@
  *   (e) normalizeStaleLifecycle: running + pending → failed:process-restarted
  *   (f) bootstrapState !== 'done' → rejected
  *   (g) stale descendantCount + limit-exceeded failure
+ *   (h) pages under a running rename are not written but are counted
  *
  * Requirements: 2.6, 4.4, 5.5, 6.1, 6.2, 6.7, 6.9, 6.11
  */
@@ -28,7 +29,10 @@ import { createHistoryStore } from '~/features/growi-vault/server/services/recon
 import { createReconcileOrchestrator } from '~/features/growi-vault/server/services/reconcile/reconcile-orchestrator';
 import { createVaultReconcileService } from '~/features/growi-vault/server/services/reconcile/reconcile-service';
 import { resolveTarget } from '~/features/growi-vault/server/services/reconcile/reconcile-target-resolver';
+import { createRenameGate } from '~/features/growi-vault/server/services/rename-gate';
+import { PageActionStage, PageActionType } from '~/interfaces/page-operation';
 import type Crowi from '~/server/crowi';
+import PageOperation from '~/server/models/page-operation';
 import { configManager } from '~/server/service/config-manager';
 import type { S2sMessagingService } from '~/server/service/s2s-messaging/base';
 
@@ -210,6 +214,7 @@ afterEach(async () => {
   await mongoose.connection.collection('pages').deleteMany({
     path: { $regex: '^/reconcile-' },
   });
+  await PageOperation.deleteMany({ fromPath: /^\/reconcile-/ });
 });
 
 // ---------------------------------------------------------------------------
@@ -243,6 +248,7 @@ function buildService(opts: {
     vaultInstruction: VaultInstruction,
     vaultNamespaceMapper: makeNamespaceMapper(),
     vaultReconcileLog: VaultReconcileLog,
+    renameGate: createRenameGate(),
     createActivity: opts.createActivity as Parameters<
       typeof createReconcileOrchestrator
     >[0]['createActivity'],
@@ -662,5 +668,75 @@ describe('Scenario (g): stale descendantCount causes limit-exceeded during orche
 
     expect(finalDoc.status).toBe('failed');
     expect(finalDoc.lastError).toBe('limit-exceeded');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Scenario (h): pages under a running rename are held, not written, but counted
+// ---------------------------------------------------------------------------
+
+describe('Scenario (h): pages under a running rename are not written but are counted', () => {
+  it('skips the held page, writes the free page, and counts both', async () => {
+    const rename = await PageOperation.create({
+      actionType: PageActionType.Rename,
+      actionStage: PageActionStage.Sub,
+      fromPath: '/reconcile-h/from',
+      toPath: '/reconcile-h/to',
+      page: { _id: new mongoose.Types.ObjectId(), path: '/reconcile-h/from' },
+      user: { _id: new mongoose.Types.ObjectId() },
+      unprocessableExpiryDate: new Date(Date.now() + 60 * 1000),
+    });
+    const [, heldPage, freePage] = await Page.insertMany([
+      {
+        path: '/reconcile-h',
+        descendantCount: 2,
+        grant: 1,
+        revision: new mongoose.Types.ObjectId(),
+      },
+      {
+        path: '/reconcile-h/from/child',
+        descendantCount: 0,
+        grant: 1,
+        revision: new mongoose.Types.ObjectId(),
+      },
+      {
+        path: '/reconcile-h/other',
+        descendantCount: 0,
+        grant: 1,
+        revision: new mongoose.Types.ObjectId(),
+      },
+    ]);
+
+    const { service } = buildService({});
+    const result = await service.submit({
+      targetType: 'sub-tree',
+      targetPath: '/reconcile-h',
+      triggeredBy: {
+        userId: new mongoose.Types.ObjectId().toString(),
+        isAdmin: true,
+      },
+    });
+    expect(result.status).toBe('accepted');
+    const { reconcileId } = result as {
+      status: 'accepted';
+      reconcileId: string;
+    };
+
+    const finalDoc = await waitForReconcileStatus(reconcileId, ['completed']);
+
+    const instructions = await VaultInstruction.find({
+      op: 'bulk-upsert',
+    }).lean();
+    const writtenPageIds = instructions.flatMap((instruction) =>
+      (instruction.payload.entries ?? []).map((entry) => entry.pageId),
+    );
+    expect(writtenPageIds).toContain(freePage._id.toString());
+    expect(writtenPageIds).not.toContain(heldPage._id.toString());
+    expect(finalDoc.processedCount).toBe(3);
+
+    const recorded = await PageOperation.findById(rename._id).lean();
+    expect(
+      (recorded?.changedPageIds ?? []).map((id) => id.toString()),
+    ).toContain(heldPage._id.toString());
   });
 });
