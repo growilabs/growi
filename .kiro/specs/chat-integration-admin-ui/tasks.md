@@ -213,7 +213,7 @@
   - _Boundary: admin.json, i18n audit_
   - _Depends: 5.1_
 
-- [ ] 5.3 パッケージ全体の品質の確認をする
+- [x] 5.3 パッケージ全体の品質の確認をする
   - `@growi/app` の lint と型検査を通す
   - この機能の試験（chat-integration の名前を含む spec・integ）を、1 つずつ回して通す。共有の MongoDB の問題で落ちるものは、回し直して切り分け、結果を残す
   - 本番の build を通す
@@ -294,4 +294,5 @@
   - `EncryptionKeyWarning` の環境変数名は、`<code>` ではなく、補間した平文になった（`Trans` はこの app で使われていないため）。読みやすさを戻すなら、文を名前の前後で分けるか `Trans` を使う。fr_FR の `reason_*` は、名詞なしの女性形の一致（「n'est pas définie」）なので、5.2 で「La variable {{name}} n'est pas définie」の形にするか判断する。
   - 古い 31 件のテストの対応表は、全件の置き換えを確認済み（取り込めていなかった 6 件は、新しい部品の試験に足した）。
   - `lint:typecheck` の不安定さは、`lint:i18n` などの重い処理と**同時に**走らせたときにも出る（`ogp.spec.ts`・`staffs/index.spec.ts`・`activity.integ.ts` の TS2339 も観測）。重い処理を重ねずに 1 つずつ回す。
+- **5.3 の確認結果**: lint の 7 つのスクリプト（biome・route-guard・no-cjs・import-convention・styles・i18n・typecheck）は、すべて終了コード 0（`lint:i18n`: 未使用 1504 ≤ 基準値 1558、欠落 ja 19 / zh 39 / fr 39 / ko 52 ≤ 基準値 21 / 41 / 41 / 54）。`@growi/app` の `chat-integration` を含む spec・integ は 110 ファイルを 1 つずつ回して 110 件とも成功（合計 1254 テスト、失敗 0、共有 MongoDB による再実行も無し、約 20 分）。本番の `app:build` は成功（turbo 23 タスク成功、約 9 分 42 秒）。`lint:openapi:apiv3` と `lint:openapi:apiv1` は、生成物 `tmp/openapi-spec-*.json` が無く、この機能が OpenAPI に触れないため回していない。`packages/chat` と `apps/chat-integration-proxy` の試験も、この spec の対象外として回していない。
 - **タスク 7 の順番**: 7 は、`chat-integration-agent` のタスク 7（書き戻し）が済んでから行う（7.1）。agent の書き戻しが、7.3 で除く app の design.md の管理画面の項を書き換えるため。
