@@ -142,6 +142,14 @@ apps/app/src/
 - `apps/app/prisma/schema.prisma` — `externalaccounts` に `@@index([userId], map: "user_1")` を宣言する（部分索引と違い Prisma で書けるため、`.claude/rules/model.md` のとおり宣言する）
 - `apps/app/public/static/locales/{en_US,ja_JP,fr_FR,ko_KR,zh_CN}/admin.json` — 残る表示文言のみを保持する
 
+### 親 spec の範囲の修正（PR #12145 のブランチにあるもの）
+
+このブランチには、親 spec の範囲の修正も入っている。親 spec の設計（新形式も `password` に入る）に合わせて、次のように扱う（タスク 2.5）。
+
+- `server/service/import/rescue-admins.ts`（と spec）、`server/service/g2g-transfer.ts` — `passwordHash` も資格情報として扱う変更を元に戻す
+- `features/comment/server/serializers/to-comment-list-item.ts`（と spec） — `@growi/core` の共通の一覧で資格情報を除く形は残し、`passwordHash` に触れたコメントと fixture だけ直す
+- `server/scripts/password-hash-cleanup.ts` — 取り込み先ブランチを取り込むと、親 spec のタスク 7.1 による削除と衝突する。削除する側で解消する
+
 ### 削除するファイル
 
 削除操作を提供しないため、次のファイルは存在しない状態が正しい。
@@ -245,7 +253,10 @@ export const countPasswordHashFormats = (
 ```
 - Preconditions: MongoDB に接続済みであること
 - Postconditions: 書き込みを一切行わない
-- Invariants: 正しい形の値を持つユーザーは、必ず 3 区分のどれか 1 つに属する。壊れた値（親 spec の Requirement 2.4）を持つユーザーは、値の並び順によって「旧形式のみ」に数えられるか、どの区分にも入らない。そのため 3 区分の合計は、対象ユーザー総数と一致するとは限らない
+- Invariants: 正しい形の値を持つユーザーは、必ず 3 区分のどれか 1 つに属する。壊れた値（親 spec の Requirement 2.4。`verify()` はログインを拒否する）を持つユーザーは、次のどれかになる。そのため 3 区分の合計は、対象ユーザー総数と一致するとは限らない
+  - `s` より前に並ぶ値 → 「旧形式のみ」に数えられ、催促の一覧にも載る
+  - `scrypt$` で始まるが形の崩れた値 → 「新形式のみ（移行済み）」に数えられる
+  - `s` 以降で `scrypt$` で始まらない値 → どの区分にも入らない
 
 **Implementation Notes**
 - Integration: 区分ごとに `countDocuments` を呼ぶと走査が区分数ぶん増えるため、`$facet` で 1 回の走査にまとめる

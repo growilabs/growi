@@ -31,7 +31,7 @@
 - **Findings**:
   - `password-hash-format-filters.ts` が `upgradedOnlyFilter` / `legacyOnlyFilter` / `noPasswordFilter` と `activeUserFilter` / `nonActiveUserFilter` を公開しており、status migration が参照している
   - 3 区分は `password` の値に対する範囲の条件で書かれている（新形式 `{ $gte: 'scrypt$', $lt: 'scrypt%' }`、旧形式 `{ $gt: '', $lt: 's' }`、未設定は値が無い・null・空文字）。`password: ''` に退避された削除済みユーザーは `noPassword` に数えられる
-  - 範囲の条件は、正しい形の値については親 spec の `verify()` の判定と一致するが、壊れた値（親 spec の Requirement 2.4）については一致しない。`s` より前に並ぶ壊れた値は `legacyOnly` に数えられ、`s` 以降で `scrypt$` で始まらない値はどの区分にも入らない
+  - 範囲の条件は、正しい形の値については親 spec の `verify()` の判定と一致するが、壊れた値（親 spec の Requirement 2.4）については一致しない。`s` より前に並ぶ壊れた値は `legacyOnly` に、`scrypt$` で始まるが形の崩れた値は `upgradedOnly` に数えられ、`s` 以降で `scrypt$` で始まらない値はどの区分にも入らない
 - **Implications**: 件数サービスは条件を書き写さず、このフィルタを参照する
 
 ### 未移行ユーザー一覧のクエリ
@@ -73,7 +73,7 @@
 - **Context**: 当初は 4 区分（新形式のみ / 両形式 / 旧形式のみ / 未設定）だった
 - **Selected Approach**: `upgradedOnly` / `legacyOnly`（アクティブと非アクティブの内訳つき） / `noPassword` の 3 区分
 - **Rationale**: パスワードは 1 つのフィールドに 1 つの値として保存されるため、両形式を同時に持つユーザーは存在しない
-- **Trade-offs**: 壊れた値を持つユーザーは、値の並び順によって「旧形式のみ」に数えられるか、どの区分にも入らない。そのため 3 区分の合計は総ユーザー数と一致するとは限らない。壊れた値は異常な状態であり、そのユーザーに必要な対応（パスワードリセット）は未移行ユーザーと同じなので、受け入れる
+- **Trade-offs**: 壊れた値を持つユーザーは、値によって「旧形式のみ」か「新形式のみ」に数えられるか、どの区分にも入らない。そのため 3 区分の合計は総ユーザー数と一致するとは限らず、「旧形式のみ」に数えられた壊れた値のユーザーは催促の一覧にも載る。このユーザーはログインしても移行せず、パスワードリセットが必要になる。壊れた値は異常な状態であり、件数と一覧がおおよその値になることは受け入れる
 - **Follow-up**: 本 spec の作業は `PasswordHashFormatCounts` から `both` を外すところまで。区分の集合を定義しているのは親 spec（Requirement 3.1）であり、status migration を 3 区分に合わせる作業は親 spec の tasks に属する
 
 ### Decision: 外部アカウントの除外は `$lookup` で行う

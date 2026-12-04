@@ -204,7 +204,9 @@ apps/app/src/server/routes/apiv3/user-activation.ts
     directly; with one field the two mean the same
 
 apps/app/src/server/routes/apiv3/users.js (GET /users/external-accounts)
-  — send, with each serialized user, whether that user has a password (isPasswordSet())
+  — send, with each serialized user, whether that user has a password: the route reads
+    Prisma rows (no isPasswordSet()), so it checks that the row's `password` is non-empty
+    and sends only the boolean
 
 apps/app/src/client/components/Admin/Users/ExternalAccountTable.tsx
   — Show the "password set" badge from the decision the server sends, not ea.user.password
@@ -403,12 +405,12 @@ export interface IPasswordHashService {
 | Field | Detail |
 |-------|--------|
 | Intent | Delegation to `PasswordHashService` + writing the scrypt hash over the legacy hash + making the `isPasswordValid` call sites async |
-| Requirements | 1.1, 1.3, 2.1, 2.2, 2.3 |
+| Requirements | 1.1, 1.3, 1.5, 2.1, 2.2, 2.3 |
 
 **Responsibilities & Constraints**
 
-- The schema is unchanged: `password` holds either format
-- `isPasswordSet()`: unchanged — `password` holding a value means a password is set, whichever format it is in
+- `password` is the only credential field and holds either format (the integration branch's `passwordHash` field is removed)
+- `isPasswordSet()`: reads `password` only — a value in either format means a password is set
 - `isPasswordValid(password)`: async. Calls `PasswordHashService.verify(password, this.password, SEED)`
 - `setPassword(password)`: async. Sets `this.password = await PasswordHashService.hash(password)`, which **overwrites the legacy SHA-256 hash**. Every caller — password change, admin reset, user creation, invitation acceptance, and the lazy migration on login — leaves the user `upgradedOnly` (Req 1.5, 2.2), and there is no second field where a replaced password could survive
 - Make **all 5 methods** that call `setPassword` use `await` (leaving `save()` without awaiting would save before the scrypt hash is set, making login impossible):
@@ -500,7 +502,12 @@ Idempotency: always read-only. migrate-mongo runs it once per database (at the u
 - `legacyOnlyFilter`: `{ password: { $gt: '', $lt: 's' } }` — not migrated (every hexadecimal character sorts before `s`, and a scrypt value starts with `s`)
 - `noPasswordFilter`: `password` absent, `null` or `''` — password not set (a `password: ''` scrubbed-deleted user classifies here, **not** as `legacyOnly`)
 
-The filters are the database-side counterpart of `verify()`'s value rule, and they agree on every well-formed value. They do not reproduce the Req 2.4 "malformed" branch: a corrupt value that sorts before `s` counts as `legacyOnly`, and one that sorts at or after `s` without the `scrypt$` prefix falls into no category. That is accepted — corruption is an abnormal state, and such a user needs the same action (a password reset) as an unmigrated one. The ranges rely on MongoDB's default binary string comparison, so neither the `users` collection nor these queries may carry a collation.
+The filters are the database-side counterpart of `verify()`'s value rule, and they agree on every well-formed value. They do not reproduce the Req 2.4 "malformed" branch, which `verify()` rejects. A corrupt value lands in one of three places:
+- it sorts before `s` → counted as `legacyOnly`, and listed among the unmigrated users to nudge
+- it starts with `scrypt$` but is not a well-formed envelope → counted as `upgradedOnly`
+- it sorts at or after `s` without the `scrypt$` prefix → in no category
+
+That is accepted. Corruption is an abnormal state, so counts and a list that are approximate for it are good enough; such a user cannot recover by logging in and needs a password reset. The ranges rely on MongoDB's default binary string comparison, so neither the `users` collection nor these queries may carry a collation.
 
 ---
 

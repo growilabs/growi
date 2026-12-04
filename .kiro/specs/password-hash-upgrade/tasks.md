@@ -1,5 +1,9 @@
 # Implementation Plan
 
+> **Landing units.** Some tasks below change one contract from both sides, so a commit that contains only one of them breaks authentication or the test suite. Land each group in a single change:
+> - **1.2, 1.3, 2.1, 2.2, 2.7** — `verify()` takes one stored value while the User model still passes two (1.2 without 2.2), or the schema drops `passwordHash` while `setPassword` still writes it and clears `password` (2.1 without 2.2), and every password write loses the credential
+> - **4.1 and the script deletions of 7.1** — the range filters classify the scripts' two-field fixtures differently, so the cleanup script's tests fail until the scripts are gone
+
 - [ ] 1. Foundation: Building PasswordHashService (scrypt)
 - [x] 1.1 Confirm that scrypt is available without any new dependencies
   - scrypt is built into `node:crypto`, so **no dependency additions to package.json are needed** (do not add `bcryptjs` / `@types/bcryptjs` either)
@@ -41,7 +45,7 @@
   - Remove the `passwordHash` field from the Mongoose schema and from `users` in `schema.prisma`; `password` holds either format. No released build wrote `passwordHash`, so no data migration is needed
   - `isPasswordSet()` reads `password` only (a value in either format means a password is set)
   - Update the tests that build `passwordHash` fixtures (`models/user/index.spec.ts`) to put the `scrypt$` value in `password`
-  - Confirm that a whole-word search (`git grep -nw passwordHash`) finds nothing in the User model or `schema.prisma` (`passwordHashService` is a different name and stays), and that `isPasswordSet()` is true for both a `scrypt$` and a 64-hex `password`
+  - Confirm that the Mongoose schema and `schema.prisma` declare no `passwordHash`, and that `isPasswordSet()` is true for both a `scrypt$` and a 64-hex `password` (the User model's other `passwordHash` references belong to 2.2 and 2.7)
   - _Requirements: 2.2, 2.3_
   - _Boundary: User Model_
 
@@ -49,11 +53,11 @@
   - Make `isPasswordValid(password)` async: call `PasswordHashService.verify(password, this.password, SEED)` and return the `VerifyResult`
   - Make `setPassword(password)` async: set `this.password = await PasswordHashService.hash(password)`, which overwrites a legacy SHA-256 value. Remove the `keepLegacyHash` option: there is no second field for anything to be kept in
   - Update all **five existing methods** that call `setPassword` to add `await` (if left un-awaited, `save()` would persist before the scrypt hash is set, making login impossible):
-    - `updatePassword` (v8: setPassword call at line ~230)
-    - `activateInvitedUser` (v8: line ~299) — invited-user activation. **If missing, the affected user cannot log in**
-    - `resetPasswordByRandomString` (v8: line ~598)
-    - `createUserByEmail` (v8: line ~614) — email-invited user creation. **If missing, the affected user cannot log in**
-    - `createUserByEmailAndPasswordAndStatus` (v8: line ~706)
+    - `updatePassword` (v8: setPassword call at line ~270)
+    - `activateInvitedUser` (v8: line ~341) — invited-user activation. **If missing, the affected user cannot log in**
+    - `resetPasswordByRandomString` (v8: line ~631)
+    - `createUserByEmail` (v8: line ~647) — email-invited user creation. **If missing, the affected user cannot log in**
+    - `createUserByEmailAndPasswordAndStatus` (v8: line ~739)
   - Rewrite the `setPassword` cases in `models/user/index.spec.ts` and `user.integ.ts` (the `keepLegacyHash` case goes) to assert on `password`
   - Confirm that after `setPassword()` the stored `password` starts with `scrypt$` on every path, and that all five callers work without TypeScript compilation errors
   - _Requirements: 1.1, 1.3, 1.5, 2.1, 2.2_
@@ -78,7 +82,7 @@
   - _Boundary: User Model_
 
 - [x] 2.5 Make the external caller of isPasswordValid (personal-setting) async
-  - In `apps/app/src/server/routes/apiv3/personal-setting/index.js` (v8: line ~441), replace
+  - In `apps/app/src/server/routes/apiv3/personal-setting/index.js` (v8: line ~447), replace
     `if (user.isPasswordSet() && !user.isPasswordValid(oldPassword)) {` with
     `if (user.isPasswordSet() && !(await user.isPasswordValid(oldPassword)).isValid) {`
   - **CRITICAL**: because `isPasswordValid` returns a `Promise<VerifyResult>`, `!Promise` is always `false`, so old-password verification is skipped (= an authentication bypass that lets someone change to a new password without knowing the current one). Must use `await` + `.isValid` reference
@@ -88,7 +92,7 @@
   - _Boundary: User Model_
 
 - [ ] 2.6 Show the admin external-account list's "password set" badge from a server decision
-  - `apps/app/src/client/components/Admin/Users/ExternalAccountTable.tsx` (line ~110) decides the "set / unset" badge from `ea.user.password`. The response is serialized, so the field is always absent and every user reads as unset. The `GET /users/external-accounts` route (`routes/apiv3/users.js`) sends the decision (e.g. from `isPasswordSet()`) alongside each serialized user, and the table reads that instead of the credential
+  - `apps/app/src/client/components/Admin/Users/ExternalAccountTable.tsx` (line ~110) decides the "set / unset" badge from `ea.user.password`. The response is serialized, so the field is always absent and every user reads as unset. The `GET /users/external-accounts` route (`routes/apiv3/users.js`) reads Prisma rows, which have no `isPasswordSet()`; it decides from whether the row's `password` is non-empty, sends only that boolean alongside each serialized user, and the table reads it instead of the credential
   - Confirm with a test that a user with a password is shown as set and a user without one as unset, and that the response still carries no `password`
   - _Requirements: none (a pre-existing defect kept in this spec by review; the badge is unrelated to the hash format)_
   - _Depends: 2.1_
@@ -98,9 +102,9 @@
   - `statusDelete()` (`apps/app/src/server/models/user/index.js`) unsets `password` (`this.password = undefined`) and nothing else credential-related, so a deleted user retains no credential in either format
   - Reason for using `undefined` (unset) rather than `''`: so that verify() treats it as `noPassword` (normal case) and does not wrongly fire the format-mismatch Req 2.4 WARNING
   - In `user.integ.ts`, set a `scrypt$` value in `password` before deleting, and verify that `password` is unset afterwards
-  - Confirm that the deleted user document retains no `password`
+  - Confirm that the deleted user document retains no `password`, and that `git grep -nw passwordHash -- apps/app/src/server/models/user` finds nothing (a whole-word search, so `passwordHashService` does not match)
   - _Requirements: 1.1, 2.2_
-  - _Depends: 2.1_
+  - _Depends: 2.1, 2.2_
   - _Boundary: User Model_
 
 - [ ] 2.8 Create an authentication-bypass regression test for the password-change flow
@@ -111,11 +115,11 @@
   - _Depends: 2.2, 2.5_
   - _Boundary: User Model_
 
-- [ ] 3. (P) Making Passport LocalStrategy async and integrating lazy migration
+- [ ] 3. Making Passport LocalStrategy async and integrating lazy migration
 - [ ] 3.1 Make Passport LocalStrategy async and trigger lazy migration
   - Change or wrap `findUserByUsernameOrEmail` from callback style to Promise-based (async/await)
   - Change the LocalStrategy callback to an async function, passing all errors to `done(err)` in a try/catch
-  - When `VerifyResult.needsRehash === true` (on successful legacy authentication): execute `await user.setPassword(password)` + `await user.save()` before returning `done(null, user)`; that save overwrites the legacy SHA-256 hash with the scrypt hash. Pass no option, and remove `keepLegacyHash` from the declared `setPassword` type in `passport.ts` and from the expectations in `passport.spec.ts`
+  - When `VerifyResult.needsRehash === true` (on successful legacy authentication): execute `await user.setPassword(password)` + `await user.save()` before returning `done(null, user)`; that save overwrites the legacy SHA-256 hash with the scrypt hash. Pass no option, and remove `keepLegacyHash` from the declared `setPassword` type in `passport.ts` and from the expectations in `passport.spec.ts`. Reword the `passport.ts` comments that say the credential migrates to a `passwordHash`
   - On a `save()` failure during lazy migration, record an error log but still let the login succeed (it can be retried on the next login)
   - When `isValid === false`, return `done(null, false)`
   - Confirm that when a user with a SHA-256 hash logs in for the first time, the stored `password` starts with `scrypt$`
@@ -132,31 +136,34 @@
   - _Requirements: 2.1, 2.2, 2.3, 2.4, 2.5_
   - _Boundary: Passport LocalStrategy_
 
-- [ ] 4. (P) Implementing the status migration
-- [ ] 4.1 (P) Implement the Status migration script
-  - Create the `20260724000001-password-hash-status` migration (**v8: use a timestamp later than the current latest `20260721103639`**. The old `20260514000001` would become a past date and migrate-mongo would treat it as out-of-order, so it is not allowed)
+- [ ] 4. Implementing the status migration
+- [ ] 4.1 Rewrite the Status migration script to three categories
+  - Rewrite the existing `20260724000001-password-hash-status` migration (its timestamp stays: it is later than `20260721103639`, the latest migration it was written against)
   - Write the three filters in `password-hash-format-filters.ts` as range predicates on `password`, exactly as design.md specifies (not regular expressions — `password-hash-migration-status` builds a partial index on the legacy range):
     - upgradedOnly: `{ password: { $gte: 'scrypt$', $lt: 'scrypt%' } }` — migrated
     - legacyOnly: `{ password: { $gt: '', $lt: 's' } }` — not yet migrated
     - noPassword: `password` absent, `null` or `''` — password not set
   - Inside `up()`, tally the number of users in those 3 categories (no DB writes) and output the results to stdout via `logger.info`
+  - Land this together with the script deletions of 7.1 (see Landing units)
   - Confirm that after running the migration nothing has been written to the DB and that the 3-category counts are output to logger.info
   - _Requirements: 3.1, 3.2_
+  - _Depends: 2.1_
   - _Boundary: Status migration script_
 
 - [ ] 5. Integration tests for the status migration
-- [ ] 5.1 (P) Create integration tests for the Status migration script
+- [ ] 5.1 Create integration tests for the Status migration script
   - Prepare users in the 3 categories in the test DB: a `scrypt$` `password`, a 64-hex `password`, and `password` absent / `null` / `''`
   - Confirm that after running `up()` each count matches its expected value
   - Confirm that after running `up()` no user document in the DB has been changed at all
   - Confirm that the integration test PASSes
   - _Requirements: 3.1, 3.2_
+  - _Depends: 4.1_
   - _Boundary: Status migration script_
 
 - [ ] 6. Confirming resolution of the CodeQL alert (CWE-916 / #541)
 - [ ] 6.1 Re-scan CodeQL after implementation and confirm the alert state
   _Manual/CI: CodeQL runs on GitHub Actions, so it cannot be confirmed in the devcontainer. After pushing the branch, confirm the state of #541 in the CI CodeQL re-scan._
-  _Code-level evidence (confirmed in this run): the password **storage** path is scrypt-only (`hash()` in `password-hash.ts` is scrypt, and `setPassword` delegates to `hash()`). SHA-256 remains only in the legacy **verification** path (`SHA256(SEED+plaintext)` inside `verifyLegacy` at `password-hash.ts:248`) and cannot be removed for Req 2.1 backward compatibility. The sha256 at `user/index.js:163` is `generateApiToken` (out of scope). → The CWE-916 storage-path vulnerability is resolved. If the legacy verification line is re-flagged by CodeQL, it needs a dismissal that does not promise a removal date: nothing forces the remaining legacy hashes to disappear, so the verification path can only go once an operator confirms on the admin screen (`password-hash-migration-status`) that no user holds one._
+  _Code-level evidence (confirmed in this run): the password **storage** path is scrypt-only (`hash()` in `password-hash.ts` is scrypt, and `setPassword` delegates to `hash()`). SHA-256 remains only in the legacy **verification** path (`SHA256(SEED+plaintext)` inside `verifyLegacy` at `password-hash.ts:273`) and cannot be removed for Req 2.1 backward compatibility. The sha256 at `user/index.js:163` is `generateApiToken` (out of scope). → The CWE-916 storage-path vulnerability is resolved. If the legacy verification line is re-flagged by CodeQL, it needs a dismissal that does not promise a removal date: nothing forces the remaining legacy hashes to disappear, so the verification path can only go once an operator confirms on the admin screen (`password-hash-migration-status`) that no user holds one._
   - Confirm via a CodeQL re-scan whether making the storage path scrypt-based resolves `js/insufficient-password-hash` (alert #541)
   - If the legacy verification path (`SHA256(SEED + plaintext)` inside `verify()`) is re-flagged, apply a **justified dismissal** at that location (e.g. "legacy hash verification only. Not used for new storage. Removable once no user holds a legacy hash")
   - Record in the PR / Issue that the SHA-256 computation cannot be removed for backward compatibility (Req 2.1), and that it has **no scheduled removal date**: a user who never uses their local password keeps their legacy hash indefinitely, so the admin screen (`password-hash-migration-status`) is what tells an operator when the path can finally be deleted
@@ -170,6 +177,7 @@
   - Delete `server/scripts/script-runner.ts` and its spec once grep shows no other consumer
   - Remove the six `password-hash:*` entries (`cleanup` / `downgrade-prep` / `reupgrade-prep` and their `:dev` counterparts) from `apps/app/package.json`
   - Remove `bothFilter` from `password-hash-format-filters.ts` and update the module comment that lists the scripts as consumers
+  - Reword the comment in `apps/app/tools/authz-matrix/ws-fixtures.ts` that mentions `passwordHash`
   - Re-grep `send-password-reset-email`: if downgrade-prep was its only consumer, delete it with its spec and the `service/password-reset/index.ts` re-exports; if anything else uses it, keep it
   - Confirm that grep finds no reference to the deleted names, that `git grep -nw -e passwordHash -e keepLegacyHash -- apps packages` finds nothing (a whole-word search, so `passwordHashService` does not match), and that `pnpm run lint` and the affected tests pass
   - _Requirements: 1.5, 2.2, 4.1_
@@ -193,6 +201,6 @@ This spec is implemented on the 8.0.x line (`feat/170496-password-hash-algorithm
 - **1.2 (v8)**: Export a `createPasswordHashServiceForTest(params)` factory (the `ForTest` suffix is load-bearing — it skips the security floor so tests can inject a small N), the env resolver `resolveScryptParamsFromEnv()`, and an env-bound default singleton `passwordHashService` (env names `PASSWORD_SCRYPT_N/R/P`). Defaults N=2^17/r=8/p=1, `maxmem=Math.max(192MB, 128*N*r*2)`. The factory has no floor clamp (allows injecting a small N in tests; ceiling clamp only) / the env path (`resolveScryptParamsFromEnv`) has floor+ceiling clamps + a startup WARNING. `verify()` delegates to verifyScrypt/verifyLegacy and does not throw. To avoid biome's `useAwait` warning, verifyLegacy is a synchronous method. In task 2.2 the User model imports the default singleton `passwordHashService`. **Imports have no extension** (v8 convention).
 - **PROCESS (v8)**: Subagents tend to skip the heavy `tsgo --noEmit` (~400s), and **biome/vitest do not detect type errors**, so type errors slipped through commits (tasks 1.2/2.2). Actually occurred: ① pino's `logger.warn` takes **an object as the first argument** (`logger.warn({ error }, 'msg')`. String-first, object-second is TS2769) ② `crowi.env` from `mockDeep<Crowi>()` is a proxy type, so assigning `crowi.env = {…}` is not allowed; set the property as `crowi.env.PASSWORD_SEED = …`. **Run `pnpm exec tsgo --noEmit` once at the completion of each group** (`lint:typecheck` = `tsgo --noEmit`).
 - **3.1 (v8)**: Extract the LocalStrategy verify logic into an exported pure function `verifyLocalCredentials(User, username, password, done)` and make `setupLocalStrategy` a thin adapter. `findUserByUsernameOrEmail` (callback) is Promise-wrapped inside passport.ts (the User model is unchanged = boundary maintained). On `needsRehash`, `setPassword`+`save`; a failure of that save is logged only and login continues to succeed. All errors go through try/catch → `done(err)`.
-- **2.4 (v8)**: `omitInsecureAttributes()` uses destructure-drop (`const { password, passwordHash, apiToken, email, ...rest }`) for runtime exclusion. `passwordHash` was also added to the Omit union of `IUserSerializedSecurely`. `passwordHash?: string` on `IUser`. The changeset is `.changeset/password-hash-omit.md` (@growi/core patch). **Because @growi/core consumers import `dist`, `turbo run build --filter @growi/core` is required before the app-level integ tests (2.8/3.2)**. Note: subagent tool executions leak grep/echo permissions into `.claude/settings.json` (outside the boundary) → revert with `git checkout -- .claude/settings.json` before committing.
-- **2.2 (v8)**: The User model uses the default singleton via `import { passwordHashService } from '~/server/service/password-hash';` (no extension). `isPasswordValid` passes `crowi.env.PASSWORD_SEED` (= the same accessor as the existing generatePassword) to verify and returns `Promise<VerifyResult>` (not boolean → external callers are awaited in 2.5/3.1). `setPassword` writes `this.passwordHash` and always removes the legacy `this.password`, with no opt-out — see the credential-revocation note in design.md. All 5 callers (updatePassword/activateInvitedUser/resetPasswordByRandomString/createUserByEmail/createUserByEmailAndPasswordAndStatus) are awaited. `generatePassword` is kept through 2.3 (findUserByEmailAndPassword is its last caller). This change resolves 2 pre-existing useAwait warnings in updatePassword/activateInvitedUser.
-- **1.3 (v8)**: All required matrix cases of 1.3 + the optional extension (weak parameters → needsRehash:true) are already covered by `password-hash.spec.ts` (all 12 cases) created in 1.2. Confirmed no additional tests are needed and completed 1.3. noPassword treats an empty string as absent too, and malformed verifies 3 cases: invalid scrypt envelope / non-hex legacy / corrupt envelope.
+- **2.4 (v8)**: (Reopened: the field-level details recorded here described the two-field implementation; record the single-field ones when the task is redone.) **Because @growi/core consumers import `dist`, `turbo run build --filter @growi/core` is required before the app-level integ tests (2.8/3.2)**. Note: subagent tool executions leak grep/echo permissions into `.claude/settings.json` (outside the boundary) → revert with `git checkout -- .claude/settings.json` before committing.
+- **2.2 (v8)**: The User model uses the default singleton via `import { passwordHashService } from '~/server/service/password-hash';` (no extension). `isPasswordValid` passes `crowi.env.PASSWORD_SEED` (= the same accessor as the existing generatePassword) to verify and returns `Promise<VerifyResult>` (not boolean → external callers are awaited in 2.5/3.1). (Reopened: which field `setPassword` writes is redone under the single-field design; record it when the task is redone.) All 5 callers (updatePassword/activateInvitedUser/resetPasswordByRandomString/createUserByEmail/createUserByEmailAndPasswordAndStatus) are awaited. `generatePassword` is kept through 2.3 (findUserByEmailAndPassword is its last caller). This change resolves 2 pre-existing useAwait warnings in updatePassword/activateInvitedUser.
+- **1.3 (v8)**: All required matrix cases of 1.3 + the optional extension (weak parameters → needsRehash:true) were covered by `password-hash.spec.ts` (12 cases) for the two-argument `verify()`; the task is reopened to rewrite them for a single stored value. noPassword treats an empty string as absent too, and malformed verifies 3 cases: invalid scrypt envelope / non-hex legacy / corrupt envelope.
