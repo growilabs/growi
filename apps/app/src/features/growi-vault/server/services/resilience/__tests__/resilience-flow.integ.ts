@@ -18,6 +18,7 @@ import { getInstance } from '^/test/setup/crowi';
 import { runVaultSyncStateMigration } from '~/features/growi-vault/server/index';
 import { VaultInstruction } from '~/features/growi-vault/server/models/vault-instruction';
 import { VaultSyncState } from '~/features/growi-vault/server/models/vault-sync-state';
+import { RENAME_STUCK_GRACE_MS } from '~/features/growi-vault/server/services/rename-gate';
 import { createVaultResilienceLayer } from '~/features/growi-vault/server/services/resilience/index';
 import { PageActionStage, PageActionType } from '~/interfaces/page-operation';
 import type { PageDocument, PageModel } from '~/server/models/page';
@@ -942,5 +943,68 @@ describe('drift sweep in the assembled layer', () => {
     expect(
       (recorded?.changedPageIds ?? []).map((id) => id.toString()),
     ).toContain(heldPageId);
+  });
+
+  it('writes a page held by a stopped rename and removes it from the rename', async () => {
+    // The watermark is ahead of the page, as after a grant-only change.
+    await VaultSyncState.create({
+      _id: 'singleton',
+      bootstrapState: 'done',
+      driftLastWatermark: new Date(Date.now() + 60 * 60 * 1000),
+    });
+    const stuckPageId = await createPage(`${P}/to/child`);
+    const otherHeldId = new Types.ObjectId();
+    const rename = await PageOperation.create({
+      actionType: PageActionType.Rename,
+      actionStage: PageActionStage.Sub,
+      fromPath: `${P}/from`,
+      toPath: `${P}/to`,
+      page: { _id: new Types.ObjectId(), path: `${P}/from` },
+      user: { _id: new Types.ObjectId() },
+      unprocessableExpiryDate: new Date(
+        Date.now() - RENAME_STUCK_GRACE_MS - 60 * 1000,
+      ),
+      changedPageIds: [new Types.ObjectId(stuckPageId), otherHeldId],
+    });
+
+    const config: Record<string, number | string> = {
+      'app:vaultBootstrapOnStart': 'false',
+      'app:vaultDriftDetectionIntervalMs': 50,
+      'app:vaultDriftMaxPagesPerTick': 10_000,
+    };
+    const layer = createVaultResilienceLayer({
+      vaultSyncState: VaultSyncState,
+      vaultInstruction: VaultInstruction,
+      pageModel: Page as unknown as Parameters<
+        typeof createVaultResilienceLayer
+      >[0]['pageModel'],
+      namespaceMapper: {
+        computePageNamespaces: () => ({ current: [NAMESPACE] }),
+      },
+      configManager: {
+        getConfig: (key: string) => config[key] ?? 0,
+      } as unknown as Parameters<
+        typeof createVaultResilienceLayer
+      >[0]['configManager'],
+    });
+
+    const recordedIds = async (): Promise<string[] | undefined> => {
+      const recorded = await PageOperation.findById(rename._id).lean();
+      return recorded?.changedPageIds?.map((id) => id.toString());
+    };
+
+    try {
+      await layer.initOnStartup();
+      await vi.waitFor(
+        async () => {
+          expect(await recordedIds()).toEqual([]);
+        },
+        { timeout: 3000, interval: 50 },
+      );
+    } finally {
+      await layer.stop();
+    }
+
+    expect(await upsertedPageIds()).toEqual([stuckPageId]);
   });
 });

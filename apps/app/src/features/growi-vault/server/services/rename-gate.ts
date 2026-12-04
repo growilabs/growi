@@ -74,6 +74,12 @@ export interface AdmissionCandidate {
   readonly path: string;
 }
 
+/** Pages held by stopped renames, and the renames they were read from. */
+export interface TakenOverChanges {
+  readonly pageIds: ReadonlyArray<string>;
+  readonly renameIds: ReadonlyArray<string>;
+}
+
 export interface RenameGate {
   /** Reads the page's current path and either admits it or holds it. */
   admit(pageId: string): Promise<Admission>;
@@ -82,9 +88,9 @@ export interface RenameGate {
     pages: ReadonlyArray<AdmissionCandidate>,
   ): Promise<ReadonlyMap<string, Admission>>;
   /** Returns the held page ids of the renames that stopped, leaving them recorded. */
-  takeOverStuckChanges(): Promise<string[]>;
-  /** Removes the given ids from the stopped renames once they were written. */
-  releaseTakenOver(pageIds: ReadonlyArray<string>): Promise<void>;
+  takeOverStuckChanges(): Promise<TakenOverChanges>;
+  /** Removes the given pages from the given renames, while still stopped, once they were written. */
+  releaseTakenOver(released: TakenOverChanges): Promise<void>;
 }
 
 const OBJECT_ID_PATTERN = /^[0-9a-f]{24}$/i;
@@ -294,28 +300,46 @@ const admitMany = async (
   );
 };
 
-const takeOverStuckChanges = async (): Promise<string[]> => {
-  const pageIds = await PageOperation.distinct(
-    'changedPageIds',
-    stoppedRenameFilter(),
+const takeOverStuckChanges = async (): Promise<TakenOverChanges> => {
+  const renames = await PageOperation.find(
+    { ...stoppedRenameFilter(), 'changedPageIds.0': { $exists: true } },
+    { changedPageIds: 1 },
+  ).lean();
+  const pageIds = new Set(
+    renames.flatMap(({ changedPageIds }) =>
+      (changedPageIds ?? []).map((id) => id.toString()),
+    ),
   );
-  return pageIds.map((id) => id.toString());
+  return {
+    pageIds: [...pageIds],
+    renameIds: renames.map(({ _id }) => _id.toString()),
+  };
 };
 
-// Only stopped renames are touched: a rename that resumed since the take-over
-// keeps its held pages and writes them when it ends.
-const releaseTakenOver = async (
-  pageIds: ReadonlyArray<string>,
-): Promise<void> => {
-  const objectIds = pageIds
+const toObjectIds = (ids: ReadonlyArray<string>): mongoose.Types.ObjectId[] =>
+  ids
     .filter((id) => OBJECT_ID_PATTERN.test(id))
     .map((id) => new mongoose.Types.ObjectId(id));
-  if (objectIds.length === 0) {
+
+// Only the renames taken over, and only while still stopped: a rename that
+// resumed since the take-over, or one that stopped after it, keeps its held
+// pages (it may hold changes made after the pages were read).
+const releaseTakenOver = async ({
+  pageIds,
+  renameIds,
+}: TakenOverChanges): Promise<void> => {
+  const pageObjectIds = toObjectIds(pageIds);
+  const renameObjectIds = toObjectIds(renameIds);
+  if (pageObjectIds.length === 0 || renameObjectIds.length === 0) {
     return;
   }
   await PageOperation.updateMany(
-    { ...stoppedRenameFilter(), changedPageIds: { $in: objectIds } },
-    { $pullAll: { changedPageIds: objectIds } },
+    {
+      _id: { $in: renameObjectIds },
+      ...stoppedRenameFilter(),
+      changedPageIds: { $in: pageObjectIds },
+    },
+    { $pullAll: { changedPageIds: pageObjectIds } },
   );
 };
 

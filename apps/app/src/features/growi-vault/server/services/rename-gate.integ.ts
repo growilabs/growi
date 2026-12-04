@@ -468,8 +468,10 @@ describe('RenameGate.takeOverStuckChanges and releaseTakenOver', () => {
   const STOPPED_MS = -(RENAME_STUCK_GRACE_MS + ONE_MINUTE_MS);
   const newPageId = (): string => new Types.ObjectId().toString();
   const sorted = (ids: ReadonlyArray<string>): string[] => [...ids].sort();
+  const takenOverPageIds = async (): Promise<ReadonlyArray<string>> =>
+    (await gate.takeOverStuckChanges()).pageIds;
 
-  it('returns the held pages of stopped renames only', async () => {
+  it('returns the held pages of stopped renames only, with those renames', async () => {
     const [stopped, withinGrace, running, mainStage, otherAction] = [
       newPageId(),
       newPageId(),
@@ -477,7 +479,7 @@ describe('RenameGate.takeOverStuckChanges and releaseTakenOver', () => {
       newPageId(),
       newPageId(),
     ];
-    await createRename({
+    const stoppedId = await createRename({
       expiresInMs: STOPPED_MS,
       changedPageIds: [stopped],
     });
@@ -507,7 +509,10 @@ describe('RenameGate.takeOverStuckChanges and releaseTakenOver', () => {
       changedPageIds: [otherAction],
     });
 
-    expect(await gate.takeOverStuckChanges()).toEqual([stopped]);
+    expect(await gate.takeOverStuckChanges()).toEqual({
+      pageIds: [stopped],
+      renameIds: [stoppedId.toString()],
+    });
   });
 
   it('returns each page once when several stopped renames hold it', async () => {
@@ -520,15 +525,16 @@ describe('RenameGate.takeOverStuckChanges and releaseTakenOver', () => {
       changedPageIds: [b, c],
     });
 
-    expect(sorted(await gate.takeOverStuckChanges())).toEqual(
-      sorted([a, b, c]),
-    );
+    expect(sorted(await takenOverPageIds())).toEqual(sorted([a, b, c]));
   });
 
   it('returns nothing when no rename has stopped', async () => {
     await createRename({ changedPageIds: [newPageId()] });
 
-    expect(await gate.takeOverStuckChanges()).toEqual([]);
+    expect(await gate.takeOverStuckChanges()).toEqual({
+      pageIds: [],
+      renameIds: [],
+    });
   });
 
   it('keeps the pages on the stopped rename until they are released', async () => {
@@ -540,7 +546,7 @@ describe('RenameGate.takeOverStuckChanges and releaseTakenOver', () => {
 
     await gate.takeOverStuckChanges();
 
-    expect(sorted(await gate.takeOverStuckChanges())).toEqual(sorted([a, b]));
+    expect(sorted(await takenOverPageIds())).toEqual(sorted([a, b]));
     expect(sorted(await changedPageIdsOf(opId))).toEqual(sorted([a, b]));
   });
 
@@ -551,14 +557,14 @@ describe('RenameGate.takeOverStuckChanges and releaseTakenOver', () => {
       changedPageIds: [written, failed],
     });
 
-    await gate.takeOverStuckChanges();
-    await gate.releaseTakenOver([written]);
+    const { renameIds } = await gate.takeOverStuckChanges();
+    await gate.releaseTakenOver({ pageIds: [written], renameIds });
 
-    expect(await gate.takeOverStuckChanges()).toEqual([failed]);
+    expect(await takenOverPageIds()).toEqual([failed]);
     expect(await changedPageIdsOf(opId)).toEqual([failed]);
   });
 
-  it('releases a page from every stopped rename that holds it', async () => {
+  it('releases a page from every stopped rename taken over that holds it', async () => {
     const pageId = newPageId();
     const first = await createRename({
       expiresInMs: STOPPED_MS,
@@ -571,11 +577,12 @@ describe('RenameGate.takeOverStuckChanges and releaseTakenOver', () => {
       changedPageIds: [pageId],
     });
 
-    await gate.releaseTakenOver([pageId]);
+    const { renameIds } = await gate.takeOverStuckChanges();
+    await gate.releaseTakenOver({ pageIds: [pageId], renameIds });
 
     expect(await changedPageIdsOf(first)).toEqual([]);
     expect(await changedPageIdsOf(second)).toEqual([]);
-    expect(await gate.takeOverStuckChanges()).toEqual([]);
+    expect(await takenOverPageIds()).toEqual([]);
   });
 
   it('leaves the page on a running rename that also holds it', async () => {
@@ -590,10 +597,35 @@ describe('RenameGate.takeOverStuckChanges and releaseTakenOver', () => {
       changedPageIds: [pageId],
     });
 
-    await gate.releaseTakenOver([pageId]);
+    const { renameIds } = await gate.takeOverStuckChanges();
+    await gate.releaseTakenOver({ pageIds: [pageId], renameIds });
 
     expect(await changedPageIdsOf(stoppedId)).toEqual([]);
     expect(await changedPageIdsOf(runningId)).toEqual([pageId]);
+  });
+
+  it('leaves the page on a rename that stopped after the take-over', async () => {
+    const pageId = newPageId();
+    const stoppedId = await createRename({
+      expiresInMs: STOPPED_MS,
+      changedPageIds: [pageId],
+    });
+    const laterId = await createRename({
+      fromPath: `${P}/running`,
+      toPath: `${P}/running-to`,
+      changedPageIds: [pageId],
+    });
+
+    const { renameIds } = await gate.takeOverStuckChanges();
+    await PageOperation.updateOne(
+      { _id: laterId },
+      { unprocessableExpiryDate: new Date(Date.now() + STOPPED_MS) },
+    );
+    await gate.releaseTakenOver({ pageIds: [pageId], renameIds });
+
+    expect(await changedPageIdsOf(stoppedId)).toEqual([]);
+    // Its hold may cover a change made after the page was taken over.
+    expect(await changedPageIdsOf(laterId)).toEqual([pageId]);
   });
 
   it('leaves the page on a stopped rename that resumed after the take-over', async () => {
@@ -603,26 +635,31 @@ describe('RenameGate.takeOverStuckChanges and releaseTakenOver', () => {
       changedPageIds: [pageId],
     });
 
-    expect(await gate.takeOverStuckChanges()).toEqual([pageId]);
+    const takenOver = await gate.takeOverStuckChanges();
+    expect(takenOver.pageIds).toEqual([pageId]);
     await PageOperation.updateOne(
       { _id: opId },
       { unprocessableExpiryDate: new Date(Date.now() + 10 * 1000) },
     );
-    await gate.releaseTakenOver([pageId]);
+    await gate.releaseTakenOver(takenOver);
 
     // The resumed rename writes the page again when it ends.
     expect(await changedPageIdsOf(opId)).toEqual([pageId]);
   });
 
-  it('changes nothing when releasing pages no stopped rename holds', async () => {
+  it('changes nothing when releasing pages no stopped rename taken over holds', async () => {
     const pageId = newPageId();
     const opId = await createRename({
       expiresInMs: STOPPED_MS,
       changedPageIds: [pageId],
     });
 
-    await gate.releaseTakenOver([newPageId(), 'not-an-object-id']);
-    await gate.releaseTakenOver([]);
+    const { renameIds } = await gate.takeOverStuckChanges();
+    await gate.releaseTakenOver({
+      pageIds: [newPageId(), 'not-an-object-id'],
+      renameIds,
+    });
+    await gate.releaseTakenOver({ pageIds: [pageId], renameIds: [] });
 
     expect(await changedPageIdsOf(opId)).toEqual([pageId]);
   });

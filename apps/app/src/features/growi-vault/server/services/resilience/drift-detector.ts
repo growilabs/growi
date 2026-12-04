@@ -2,7 +2,7 @@ import type { VaultInstructionModel } from '~/features/growi-vault/server/models
 import type { VaultSyncStateModel } from '~/features/growi-vault/server/models/vault-sync-state';
 import loggerFactory from '~/utils/logger';
 
-import type { Admission, RenameGate } from '../rename-gate';
+import type { Admission, RenameGate, TakenOverChanges } from '../rename-gate';
 
 const logger = loggerFactory('growi:vault:drift-detector');
 
@@ -63,7 +63,10 @@ export type DriftDetectorDeps = {
   };
 
   /** Decides whether each repaired page may be written now, and at which path. */
-  renameGate: Pick<RenameGate, 'admitMany'>;
+  renameGate: Pick<
+    RenameGate,
+    'admitMany' | 'takeOverStuckChanges' | 'releaseTakenOver'
+  >;
 
   /**
    * Maximum number of pages processed in a single tick.
@@ -98,6 +101,13 @@ const ACTION_DRIFT_REPAIRED = 'vault.resilience.drift-repaired';
 const ACTION_DRIFT_SWEEP_OUT_OF_SCOPE =
   'vault.resilience.drift-sweep-out-of-scope';
 const ACTION_DRIFT_SWEEP_FAILED = 'vault.resilience.drift-sweep-failed';
+
+type SweepPage = {
+  _id: unknown;
+  path: string;
+  updatedAt: Date;
+  revision?: { toString(): string } | null;
+};
 
 /**
  * Factory that creates a DriftDetector with explicit dependency injection.
@@ -139,6 +149,34 @@ export function createDriftDetector(deps: DriftDetectorDeps): DriftDetector {
     }
   }
 
+  /**
+   * Releases the taken-over ids the tick settled: written, or with nothing to
+   * write (see design.md, DriftDetector). A failure leaves them recorded, so
+   * the next tick writes them again, which is harmless.
+   */
+  async function releaseSettled(
+    takenOver: TakenOverChanges,
+    loadedIds: ReadonlySet<string>,
+    settledIds: ReadonlySet<string>,
+  ): Promise<void> {
+    const releasable = takenOver.pageIds.filter(
+      (id) => settledIds.has(id) || !loadedIds.has(id),
+    );
+    if (releasable.length === 0) return;
+    try {
+      await renameGate.releaseTakenOver({
+        pageIds: releasable,
+        renameIds: takenOver.renameIds,
+      });
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      logger.warn(
+        { error: errMsg, count: releasable.length },
+        'Drift sweep failed to release pages taken over from stopped renames',
+      );
+    }
+  }
+
   async function tick(): Promise<void> {
     // ------------------------------------------------------------------
     // Step 1–2: Read state; skip if not done
@@ -159,20 +197,51 @@ export function createDriftDetector(deps: DriftDetectorDeps): DriftDetector {
     await emitActivity(ACTION_DRIFT_SWEEP_STARTED, { watermark });
 
     // ------------------------------------------------------------------
+    // Step 3b: Take over the pages held by stopped renames. A grant-only
+    //          change leaves updatedAt alone, so the watermark query below
+    //          never finds them.
+    // ------------------------------------------------------------------
+    let takenOver: TakenOverChanges;
+    try {
+      takenOver = await renameGate.takeOverStuckChanges();
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      logger.warn({ error: errMsg }, 'Drift sweep take-over failed');
+      await vaultSyncState.updateOne(
+        { _id: 'singleton' },
+        {
+          $set: {
+            driftLastError: `Taking over stopped renames failed: ${errMsg}`,
+          },
+        },
+      );
+      await emitActivity(ACTION_DRIFT_SWEEP_FAILED, { error: errMsg });
+      return;
+    }
+    logger.debug(
+      { count: takenOver.pageIds.length },
+      'Drift sweep took over pages held by stopped renames',
+    );
+
+    // ------------------------------------------------------------------
     // Step 4: Query pages updated after watermark (fetch maxPagesPerTick+1 to
     //         detect scope-out without loading the whole collection)
     // ------------------------------------------------------------------
-    let pages: Array<{
-      _id: unknown;
-      path: string;
-      updatedAt: Date;
-      revision?: { toString(): string } | null;
-    }>;
+    let pages: SweepPage[];
+    let takenOverPages: SweepPage[];
     try {
       pages = await pageModel
         .find({ updatedAt: { $gt: watermark } })
         .limit(maxPagesPerTick + 1)
         .lean();
+      const selectedIds = new Set(pages.map((page) => String(page._id)));
+      const unselectedIds = takenOver.pageIds.filter(
+        (id) => !selectedIds.has(id),
+      );
+      takenOverPages =
+        unselectedIds.length > 0
+          ? await pageModel.find({ _id: { $in: unselectedIds } }).lean()
+          : [];
     } catch (err) {
       // Query failure: record error, leave watermark unchanged
       const errMsg = err instanceof Error ? err.message : String(err);
@@ -209,13 +278,21 @@ export function createDriftDetector(deps: DriftDetectorDeps): DriftDetector {
       return;
     }
 
+    // Taken-over pages are repaired with the others but stay out of the
+    // watermark, which only tracks what the updatedAt query selected.
+    const sweepPages = [...pages, ...takenOverPages];
+    const maxUpdatedAt = pages.reduce(
+      (max, page) => (page.updatedAt > max ? page.updatedAt : max),
+      watermark,
+    );
+
     // ------------------------------------------------------------------
     // Step 6: Ask the rename gate which pages may be written, and where
     // ------------------------------------------------------------------
     let admissions: ReadonlyMap<string, Admission>;
     try {
       admissions = await renameGate.admitMany(
-        pages
+        sweepPages
           .filter((page) => page.revision != null)
           .map((page) => ({ id: String(page._id), path: page.path })),
       );
@@ -235,14 +312,10 @@ export function createDriftDetector(deps: DriftDetectorDeps): DriftDetector {
     // ------------------------------------------------------------------
     let detectedCount = 0;
     let repairedCount = 0;
-    let maxUpdatedAt: Date = watermark;
+    // Pages written, or with nothing to write: a taken-over one may be released.
+    const settledIds = new Set<string>();
 
-    for (const page of pages) {
-      // Track the high-watermark across all processed pages
-      if (page.updatedAt > maxUpdatedAt) {
-        maxUpdatedAt = page.updatedAt;
-      }
-
+    for (const page of sweepPages) {
       let namespaces: ReadonlyArray<string>;
       try {
         const result = namespaceMapper.computePageNamespaces(page);
@@ -275,13 +348,18 @@ export function createDriftDetector(deps: DriftDetectorDeps): DriftDetector {
       // sync anyway. Mirrors the same guard in bootstrap-runner.ts.
       const revision = page.revision;
       if (revision == null) {
+        settledIds.add(String(page._id));
         continue;
       }
 
       // A held page stays recorded on its rename, which writes it when it
       // finishes, so the watermark may still move past it.
       const admission = admissions.get(String(page._id));
-      if (admission?.kind !== 'write') {
+      if (admission == null) {
+        continue;
+      }
+      if (admission.kind !== 'write') {
+        settledIds.add(String(page._id));
         continue;
       }
 
@@ -304,6 +382,7 @@ export function createDriftDetector(deps: DriftDetectorDeps): DriftDetector {
         });
         repairedCount += 1;
       }
+      settledIds.add(String(page._id));
     }
 
     // ------------------------------------------------------------------
@@ -324,6 +403,12 @@ export function createDriftDetector(deps: DriftDetectorDeps): DriftDetector {
           driftLastError: null,
         },
       },
+    );
+
+    await releaseSettled(
+      takenOver,
+      new Set(sweepPages.map((page) => String(page._id))),
+      settledIds,
     );
 
     // ------------------------------------------------------------------

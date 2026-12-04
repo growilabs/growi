@@ -142,6 +142,11 @@ describe('DriftDetector', () => {
     mockVaultInstructionCreate.mockResolvedValue({});
     mockCreateActivity.mockResolvedValue(undefined);
     admitAllExcept();
+    mockRenameGate.takeOverStuckChanges.mockResolvedValue({
+      pageIds: [],
+      renameIds: [],
+    });
+    mockRenameGate.releaseTakenOver.mockResolvedValue();
   });
 
   afterEach(() => {
@@ -582,6 +587,200 @@ describe('DriftDetector', () => {
           action: 'vault.resilience.drift-sweep-failed',
         }),
       );
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // (i) pages held by stopped renames are taken over and written
+  // -------------------------------------------------------------------------
+  describe('(i) pages held by stopped renames', () => {
+    const watermarkPage = makePage({
+      _id: 'p-recent',
+      path: '/recent',
+      updatedAt: new Date('2024-01-02T00:00:00Z'),
+    });
+    // A grant-only change leaves updatedAt alone, so the watermark never
+    // selects this page; here it is even newer than the selected one, to show
+    // it does not move the watermark either.
+    const stuckPage = makePage({
+      _id: 'p-stuck',
+      path: '/to/child',
+      updatedAt: new Date('2024-01-05T00:00:00Z'),
+    });
+
+    const STOPPED_RENAME_ID = 'stopped-rename';
+
+    function takeOver(...pageIds: string[]) {
+      mockRenameGate.takeOverStuckChanges.mockResolvedValue({
+        pageIds,
+        renameIds: [STOPPED_RENAME_ID],
+      });
+    }
+
+    /** Serves the watermark query and the by-id load of taken-over pages. */
+    function servePages(
+      selected: ReturnType<typeof makePage>[],
+      byId: ReturnType<typeof makePage>[],
+    ) {
+      mockPageFind.mockImplementation((query: { _id?: { $in: string[] } }) =>
+        makePageCursor(
+          query._id == null
+            ? selected
+            : byId.filter((page) => query._id?.$in.includes(page._id)),
+        ),
+      );
+    }
+
+    const writtenPageIds = (): string[] =>
+      mockVaultInstructionCreate.mock.calls.flatMap(([doc]) =>
+        doc.payload.entries.map((entry: { pageId: string }) => entry.pageId),
+      );
+
+    const watermarkUpdates = () =>
+      mockVaultSyncStateUpdateOne.mock.calls.filter(
+        ([, update]) => update.$set?.driftLastWatermark !== undefined,
+      );
+
+    beforeEach(() => {
+      mockVaultSyncStateFindOne.mockReturnValue({
+        lean: () =>
+          Promise.resolve(
+            makeSyncState({
+              driftLastWatermark: new Date('2024-01-01T00:00:00Z'),
+            }),
+          ),
+      });
+      mockComputePageNamespaces.mockReturnValue({ current: ['public'] });
+    });
+
+    it('writes a taken-over page the watermark did not select, then releases it', async () => {
+      takeOver('p-stuck');
+      servePages([watermarkPage], [stuckPage]);
+
+      await createDetector()._tick();
+
+      expect(writtenPageIds().sort()).toEqual(['p-recent', 'p-stuck']);
+      expect(mockRenameGate.releaseTakenOver).toHaveBeenCalledWith({
+        pageIds: ['p-stuck'],
+        renameIds: [STOPPED_RENAME_ID],
+      });
+      const [[, update]] = watermarkUpdates();
+      expect(update.$set.driftLastWatermark).toEqual(watermarkPage.updatedAt);
+    });
+
+    it('writes a page both selected and taken over only once', async () => {
+      takeOver('p-recent');
+      servePages([watermarkPage], [watermarkPage]);
+
+      await createDetector()._tick();
+
+      expect(writtenPageIds()).toEqual(['p-recent']);
+      expect(mockRenameGate.releaseTakenOver).toHaveBeenCalledWith({
+        pageIds: ['p-recent'],
+        renameIds: [STOPPED_RENAME_ID],
+      });
+    });
+
+    it('leaves the watermark unset when only taken-over pages were written', async () => {
+      mockVaultSyncStateFindOne.mockReturnValue({
+        lean: () => Promise.resolve(makeSyncState()),
+      });
+      takeOver('p-stuck');
+      servePages([], [stuckPage]);
+
+      await createDetector()._tick();
+
+      expect(writtenPageIds()).toEqual(['p-stuck']);
+      const [[, update]] = mockVaultSyncStateUpdateOne.mock.calls;
+      expect(update.$set.driftLastWatermark).toBeNull();
+      expect(update.$set.driftLastError).toBeNull();
+    });
+
+    it('releases taken-over pages that have nothing to write: gone, held by a running rename, or without a revision', async () => {
+      takeOver('p-deleted', 'p-gone', 'p-held', 'p-no-rev');
+      servePages(
+        [],
+        [
+          makePage({ _id: 'p-gone' }),
+          makePage({ _id: 'p-held', path: '/from/child' }),
+          makePage({ _id: 'p-no-rev', revision: null }),
+        ],
+      );
+      admitAllExcept({
+        'p-gone': { kind: 'gone' },
+        'p-held': {
+          kind: 'held',
+          pagePath: '/from/child',
+          renames: [{ fromPath: '/from', toPath: '/to' }],
+        },
+      });
+
+      await createDetector()._tick();
+
+      expect(mockVaultInstructionCreate).not.toHaveBeenCalled();
+      const [[released]] = mockRenameGate.releaseTakenOver.mock.calls;
+      expect(released.renameIds).toEqual([STOPPED_RENAME_ID]);
+      expect([...released.pageIds].sort()).toEqual([
+        'p-deleted',
+        'p-gone',
+        'p-held',
+        'p-no-rev',
+      ]);
+    });
+
+    it('keeps a taken-over page recorded when writing it fails', async () => {
+      takeOver('p-stuck');
+      servePages([], [stuckPage]);
+      mockVaultInstructionCreate.mockRejectedValue(new Error('write failure'));
+
+      await expect(createDetector()._tick()).rejects.toThrow('write failure');
+
+      expect(mockRenameGate.releaseTakenOver).not.toHaveBeenCalled();
+    });
+
+    it('keeps taken-over pages recorded when the rename gate fails', async () => {
+      takeOver('p-stuck');
+      servePages([], [stuckPage]);
+      mockRenameGate.admitMany.mockRejectedValue(new Error('gate failure'));
+
+      await createDetector()._tick();
+
+      expect(mockRenameGate.releaseTakenOver).not.toHaveBeenCalled();
+    });
+
+    it('fails the tick without writing or advancing the watermark when the take-over read fails', async () => {
+      mockRenameGate.takeOverStuckChanges.mockRejectedValue(
+        new Error('read failure'),
+      );
+      servePages([watermarkPage], []);
+
+      await createDetector()._tick();
+
+      expect(mockVaultInstructionCreate).not.toHaveBeenCalled();
+      expect(watermarkUpdates()).toEqual([]);
+      const errorUpdate = mockVaultSyncStateUpdateOne.mock.calls.find(
+        ([, update]) => update.$set?.driftLastError != null,
+      );
+      expect(errorUpdate?.[1].$set.driftLastError).toContain('read failure');
+      expect(mockCreateActivity).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'vault.resilience.drift-sweep-failed',
+        }),
+      );
+    });
+
+    it('keeps the tick successful when releasing fails', async () => {
+      takeOver('p-stuck');
+      servePages([watermarkPage], [stuckPage]);
+      mockRenameGate.releaseTakenOver.mockRejectedValue(
+        new Error('release failure'),
+      );
+
+      await createDetector()._tick();
+
+      const [[, update]] = watermarkUpdates();
+      expect(update.$set.driftLastWatermark).toEqual(watermarkPage.updatedAt);
+      expect(update.$set.driftLastError).toBeNull();
     });
   });
 

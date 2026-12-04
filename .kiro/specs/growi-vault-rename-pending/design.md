@@ -209,10 +209,15 @@ interface RenameGate {
   admitMany(
     pages: ReadonlyArray<{ readonly id: string; readonly path: string }>,
   ): Promise<ReadonlyMap<string, Admission>>;
-  /** Returns the held page ids of the renames that stopped. */
-  takeOverStuckChanges(): Promise<string[]>;
-  /** Removes the given ids from the stopped renames once they were written. */
-  releaseTakenOver(pageIds: ReadonlyArray<string>): Promise<void>;
+  /** Returns the held page ids of the renames that stopped, with those renames. */
+  takeOverStuckChanges(): Promise<TakenOverChanges>;
+  /** Removes the given page ids from the given renames while they are still stopped. */
+  releaseTakenOver(released: TakenOverChanges): Promise<void>;
+}
+
+interface TakenOverChanges {
+  readonly pageIds: ReadonlyArray<string>;
+  readonly renameIds: ReadonlyArray<string>;
 }
 
 /** Ancestors of the path, nearest last: '/a/b/c' -> ['/a', '/a/b']. */
@@ -228,7 +233,7 @@ declare function pathsAcrossRenames(
 ): string[];
 ```
 - `admit` はページの `path` を DB から読み、範囲内の走っている改名を探して、その `_id` と走っている条件で `$addToSet: { changedPageIds }` を行う。追記できた記録があれば `held`、無ければ `write`。読んでから追記するまでのあいだに改名が終わっていれば 0 件になるが、最初に読んだパスは改名の前の古いパスかもしれない。そのため、追記できなかったときは返す前にパスを DB から読み直し、変わっていれば新しいパスで判定をやり直す（回数に上限を設ける）。追記できなかったと分かった後に読んだパスは、改名の前か後の正しいパスである（改名の記録はすべての配下を DB で移し終えてから消える）
-- `takeOverStuckChanges` は止まった記録の `changedPageIds` を読んで返す。記録から外すのは、書き手が書き終えた後に `releaseTakenOver(ids)` で、書けた ID だけを `$pullAll` する。先に外すと、書き込みに失敗したときに保留が失われる（権限だけの変更は更新日時を変えないので、ずれ検出の watermark からも見つからない）。同じページを二度書いても結果は同じなので、重なっても害はない
+- `takeOverStuckChanges` は止まった記録の `changedPageIds` を読んで返す。記録から外すのは、書き手が書き終えた後に `releaseTakenOver` で、書けた ID（と、書くものが無い ID）だけを `$pullAll` する。外す先は、その回に読み出した記録のうち、まだ止まっているものだけである（読み出した後に止まった記録や、再開された記録の保留は残す）。先に外すと、書き込みに失敗したときに保留が失われる（権限だけの変更は更新日時を変えないので、ずれ検出の watermark からも見つからない）。同じページを二度書いても結果は同じなので、重なっても害はない
 - `admitMany(pages)` はバッチ用の入口である。走っている改名の一覧を 1 回だけ読み、範囲の判定はメモリ上で行い、追記は改名ごとに `$addToSet: { $each }` を 1 回にまとめる。ページのパスは呼び出し側が DB から読んだ値（cursor の値）を使い、そのあとで改名の一覧を読む。ずれ検出と手動の再同期はこちらを使う
 
 #### VaultDispatcher（変更）
@@ -276,7 +281,7 @@ interface PageRenameFinishedEvent {
 ### Vault / resilience, reconcile
 
 #### DriftDetector（変更）
-- 各回の最初に `takeOverStuckChanges()` を呼び、返ったページを補修の対象に加える。書き終えたら、書けたページの ID を `releaseTakenOver()` に渡す
+- 各回の最初に `takeOverStuckChanges()` を呼び、返ったページを補修の対象に加える。書き終えたら、書けたページと書くものが無いページ（DB に無い、版が無い、新しく走っている改名に保留された）の ID を、読み出した記録の ID とともに `releaseTakenOver()` に渡す
 - 補修で書くページを `admitMany` に通し、`held` / `gone` なら書かない。`write` なら返ったパスで書く
 - watermark の扱いは変えない（保留したページは改名の記録に残り、改名の終了時か、止まった後のずれ検出で書かれるので、ずれ検出が後で拾い直す必要は無い）
 
