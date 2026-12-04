@@ -1040,8 +1040,16 @@ export const setup = (crowi) => {
             userId: user._id.toString(),
           },
         });
-        // The user stayed active until statusDelete, so a search may have recorded again in between
-        await removeAllSearchHistoriesOfUser(user._id.toString());
+        // The user stayed active until statusDelete, so a search may have recorded again in between.
+        // Best-effort: the user is already deleted, so failing here must not abort the remaining steps.
+        try {
+          await removeAllSearchHistoriesOfUser(user._id.toString());
+        } catch (err) {
+          logger.error(
+            { err, userId: user._id.toString() },
+            'Failed to remove search histories recorded during user deletion',
+          );
+        }
 
         const serializedUser = serializeUserSecurely(user);
 

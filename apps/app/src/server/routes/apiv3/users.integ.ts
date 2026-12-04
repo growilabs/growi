@@ -703,6 +703,36 @@ describe('search histories on PUT /:id/deactivate and DELETE /:id/remove', () =>
     ).toBe(0);
   });
 
+  it('completes the deletion when only the cleanup after statusDelete fails', async () => {
+    const admin = await createUser('remove-late-fail-admin', { admin: true });
+    const target = await createUser('remove-late-fail-target');
+    currentUser.value = admin;
+    await seedHistory(target._id.toString(), ['alpha']);
+    const actual = await vi.importActual<
+      typeof import('~/features/search/server/services/search-history')
+    >('~/features/search/server/services/search-history');
+    vi.mocked(removeAllSearchHistoriesOfUser)
+      .mockImplementationOnce(actual.removeAllSearchHistoriesOfUser)
+      .mockRejectedValueOnce(new Error('prisma is down'));
+    const emitSpy = vi.spyOn(crowi.events.activity, 'emit');
+    const errorSpy = vi
+      .spyOn(loggerFactory('growi:routes:apiv3:users'), 'error')
+      .mockImplementation(() => {});
+
+    try {
+      const response = await request(app).delete(`/${target._id}/remove`);
+
+      expect(response.status).toBe(200);
+      expect(response.body.user.status).toBe(UserStatus.STATUS_DELETED);
+      expect(emitSpy).toHaveBeenCalledWith('update', expect.anything(), {
+        action: SupportedAction.ACTION_ADMIN_USERS_REMOVE,
+      });
+    } finally {
+      emitSpy.mockRestore();
+      errorSpy.mockRestore();
+    }
+  });
+
   it('fails the whole deletion and keeps the user when removing the search histories fails, so the admin can retry', async () => {
     const admin = await createUser('remove-fail-admin', { admin: true });
     const target = await createUser('remove-fail-target');

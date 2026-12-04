@@ -35,6 +35,10 @@ describe('overwrite-params for searchhistories', () => {
     expect(converted).toEqual(userId);
   });
 
+  it('leaves a missing owner as null instead of inventing one', () => {
+    expect(resolve('user', null)).toBeNull();
+  });
+
   it('keeps a keyword shaped like an ISO date as the original string', () => {
     const keyword = '2024-10-30T00:00:00Z';
 

@@ -1,6 +1,7 @@
 import { ObjectId } from 'mongodb';
 import mongoose from 'mongoose';
 
+import { Prisma } from '~/generated/prisma/client';
 import { prisma } from '~/utils/prisma';
 
 import {
@@ -106,6 +107,27 @@ describe('search-history service', () => {
       expect(
         (await listSearchHistories(userId)).map((h) => h.keyword).sort(),
       ).toEqual(['Foo', 'foo']);
+    });
+
+    it('records the keyword when its row is deleted between the upsert lookup and its update', async () => {
+      const userId = newUserId();
+      const realUpsert = prisma.searchhistories.upsert.bind(
+        prisma.searchhistories,
+      );
+      // Never restored, for the same reason as the deleteMany spy below
+      vi.spyOn(prisma.searchhistories, 'upsert')
+        .mockImplementation(realUpsert)
+        .mockRejectedValueOnce(
+          new Prisma.PrismaClientKnownRequestError(
+            'Record to update not found.',
+            { code: 'P2025', clientVersion: Prisma.prismaVersion.client },
+          ),
+        );
+
+      const recorded = await recordSearchHistory(userId, 'raced');
+
+      expect(recorded.keyword).toBe('raced');
+      expect(await listSearchHistories(userId)).toEqual([recorded]);
     });
 
     it('returns the saved entry even when trimming to the retention limit fails', async () => {

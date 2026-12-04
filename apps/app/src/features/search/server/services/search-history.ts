@@ -45,8 +45,13 @@ export const listSearchHistories = async (
   return rows.map(toDto);
 };
 
-const isUniqueConstraintViolation = (err: unknown): boolean =>
-  err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
+// P2002: a concurrent upsert created the row first.
+// P2025: the row was deleted (trim or user removal) between the upsert's lookup and its update.
+const RETRYABLE_UPSERT_ERROR_CODES: readonly string[] = ['P2002', 'P2025'];
+
+const isRetryableUpsertError = (err: unknown): boolean =>
+  err instanceof Prisma.PrismaClientKnownRequestError &&
+  RETRYABLE_UPSERT_ERROR_CODES.includes(err.code);
 
 const upsertSearchHistory = (
   userId: string,
@@ -68,7 +73,7 @@ const upsertWithOneRetry = async (
   try {
     return await upsertSearchHistory(userId, keyword);
   } catch (err) {
-    if (!isUniqueConstraintViolation(err)) {
+    if (!isRetryableUpsertError(err)) {
       throw err;
     }
     return upsertSearchHistory(userId, keyword);

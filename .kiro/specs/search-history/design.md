@@ -419,7 +419,7 @@ export class InvalidSearchHistoryKeywordError extends Error {}
 - `recordSearchHistory`:
   1. `toSearchHistoryKeyword` で正規化する。`null` なら `InvalidSearchHistoryKeywordError` を投げる。
   2. 一意キー `userId_keyword` で upsert する（update は `lastSearchedAt: now` だけ、create は `{ userId, keyword, lastSearchedAt: now }`）。既存の識別子は変わらない（3.3）。
-  3. P2002（同時の upsert による一意制約違反）のときは、1 回だけ upsert をやり直す。
+  3. P2002（同時の upsert による一意制約違反）または P2025（upsert の検索から更新までの間に、切り詰めやユーザー削除で行が消えた）のときは、1 回だけ upsert をやり直す。
   4. 同じ並び順で `skip: 50` の `id` と `lastSearchedAt` を取得する。空でなければ、その中で最も新しい `lastSearchedAt` を境界 `cutoff` とし、`deleteMany({ where: { userId, id: { in }, lastSearchedAt: { lte: cutoff } } })` で切り詰める（3.5）。`cutoff` の条件により、読み取りから削除までの間に別の記録で繰り上がった履歴は消さない。
   5. 手順 2 の結果を `ISearchHistory` にして返す。手順 4 が失敗しても、`logger.error` に残すだけで、手順 2 の結果を返す（行は保存済みで、次の記録でまた切り詰める）。
 - `removeSearchHistory`: `deleteMany({ where: { id, userId } })` の `count > 0` を返す。存在しない ID と他人の ID は、どちらも `false` になる（11.2）。
@@ -476,7 +476,7 @@ export const overwriteParams: OverwriteParams; // { user: (value) => new ObjectI
 #### users route（変更）
 - ユーザー削除 API で `statusDelete()` より前（グループ関係の削除より前）に、`removeAllSearchHistoriesOfUser(user._id.toString())` を呼ぶ（7.1）。一時停止などほかの状態遷移には追加しない（7.2）。
 - 1 回目の履歴の削除は、不可逆な手順（グループ関係の削除・`statusDelete()`・外部アカウントの削除）より前に行う。失敗した場合は既存の `catch` がエラーをログに残し（対象のユーザー ID を含める）、ユーザー削除全体の失敗として返す。ユーザーは削除されず、activity も更新されないため、管理者は削除をやり直せる。
-- ユーザーは `statusDelete()` までは有効なままで、その間の検索で履歴が記録されうるため、外部アカウントの削除の後にもう一度履歴を消す。この 2 回目が失敗した場合、ユーザーは削除済みになっているが、要求はエラーとして返り、activity は更新されない。履歴の削除は冪等で、管理者が削除をやり直すと残りの履歴が消える。
+- ユーザーは `statusDelete()` までは有効なままで、その間の検索で履歴が記録されうるため、外部アカウントの削除の後にもう一度履歴を消す。この 2 回目は、ユーザーがすでに削除済みのため、失敗してもエラーをログに残すだけで、activity の記録やホームページの削除など残りの処理を続ける（失敗で中断すると、やり直しのときにはユーザー名が変わっていて、ホームページの削除の対象を誤るため）。
 
 ### Client
 
@@ -649,7 +649,7 @@ model searchhistories {
 - 400: POST の `keyword` が文字列でない、空、または 200 コードポイントを超える（`validation_failed`。共通の `apiV3FormValidator` が返す。サービスが防御的に投げる `InvalidSearchHistoryKeywordError` は `invalid-search-history-keyword` の 400 に変換するが、validator が先に弾くため通常は到達しない）。DELETE の `:id` が MongoId の形式でない。
 - 未ログイン: `loginRequiredFactory(crowi, false)` の既存の拒否応答に従う（5.3, 11.3）。
 - 404: DELETE で、ID とユーザーの両方に合うものが無い（`search-history-not-found`。存在しない ID と他人の ID を区別しない）。
-- 500: Prisma の想定外の失敗（P2002 の再試行にも失敗した場合を含む）。
+- 500: Prisma の想定外の失敗（P2002・P2025 の再試行にも失敗した場合を含む）。
 
 ### Monitoring
 - サーバ: `loggerFactory('growi:features:search:search-history')` で、記録・削除の想定外の失敗を記録する。
@@ -675,7 +675,7 @@ model searchhistories {
   - インポートした履歴が 50 件を超えて繰り上がり・切り詰めの対象になる（新しい記録で最も古い 1 件が消える）。
   - ISO 日時の形のキーワード（`2024-10-30T00:00:00Z`）が文字列のまま保存され、一覧取得でそのまま返る（7.4）。
   - 同じ (user, keyword) の行が別の `_id` で既にあるとき、上書きモードではアーカイブが新しければ `lastSearchedAt` だけが更新されて `_id` は残り、古ければ既存の行が変わらない。どちらもエラーにならず、行数は増えない。一致しない行はそのまま追加される。新規追加モードでは重複キーのエラーになり、既存の行は変わらない。
-- ユーザー削除 API の統合テスト: 削除済みにしたユーザーの履歴が消え、ほかのユーザーの履歴は残る（7.1）。履歴の削除が失敗すると、削除は失敗として返り、ユーザーは削除済みにならず、履歴は残り、`ACTION_ADMIN_USERS_REMOVE` の activity は更新されない。同じ削除をやり直すと成功し、履歴が消える。削除の途中で履歴が記録されても、削除の後に履歴は残らない。
+- ユーザー削除 API の統合テスト: 削除済みにしたユーザーの履歴が消え、ほかのユーザーの履歴は残る（7.1）。履歴の削除が失敗すると、削除は失敗として返り、ユーザーは削除済みにならず、履歴は残り、`ACTION_ADMIN_USERS_REMOVE` の activity は更新されない。同じ削除をやり直すと成功し、履歴が消える。削除の途中で履歴が記録されても、削除の後に履歴は残らない。削除済みにした後の 2 回目の履歴の削除だけが失敗した場合は、削除は成功として返り、activity も更新される。
 
 ### Component Tests（RTL）
 - `SearchModal.spec.tsx`:
