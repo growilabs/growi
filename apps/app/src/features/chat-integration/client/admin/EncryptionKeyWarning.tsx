@@ -1,40 +1,12 @@
 import type { JSX } from 'react';
+import { useTranslation } from 'next-i18next';
 
 import type { EncryptionStatus } from './types';
 
 const ENCRYPTION_KEY_ENV_NAME = 'CHAT_INTEGRATION_KEY_ENCRYPTION_KEY';
 const ENCRYPTION_KEY_GENERATION_ENV_NAME =
   'CHAT_INTEGRATION_KEY_ENCRYPTION_KEY_GENERATION';
-
-const describeEncryptionProblem = (
-  reason: EncryptionStatus['reason'],
-): JSX.Element => {
-  switch (reason) {
-    case 'invalid-key':
-      return (
-        <>
-          <code>{ENCRYPTION_KEY_ENV_NAME}</code> is set, but it is not a valid
-          key. It must be 32 random bytes, base64-encoded. Generate one with{' '}
-          <code>openssl rand -base64 32</code>.
-        </>
-      );
-    case 'invalid-generation':
-      return (
-        <>
-          <code>{ENCRYPTION_KEY_GENERATION_ENV_NAME}</code> is set, but it is
-          not a whole number of 1 or more.
-        </>
-      );
-    default:
-      return (
-        <>
-          <code>{ENCRYPTION_KEY_ENV_NAME}</code> is not set. Set it to 32 random
-          bytes, base64-encoded. Generate one with{' '}
-          <code>openssl rand -base64 32</code>.
-        </>
-      );
-  }
-};
+const GENERATE_KEY_COMMAND = 'openssl rand -base64 32';
 
 /**
  * Shown at the top of the screen while the encryption key this feature needs
@@ -48,9 +20,30 @@ export const EncryptionKeyWarning = ({
 }: {
   status: EncryptionStatus | undefined;
 }): JSX.Element | null => {
+  const { t } = useTranslation('admin');
+
   if (status == null || status.configured) {
     return null;
   }
+
+  const describeProblem = (): string => {
+    switch (status.reason) {
+      case 'invalid-key':
+        return t('chat_integration.encryption_warning.reason_invalid_key', {
+          name: ENCRYPTION_KEY_ENV_NAME,
+        });
+      case 'invalid-generation':
+        return t(
+          'chat_integration.encryption_warning.reason_invalid_generation',
+          { name: ENCRYPTION_KEY_GENERATION_ENV_NAME },
+        );
+      default:
+        return t('chat_integration.encryption_warning.reason_unset', {
+          name: ENCRYPTION_KEY_ENV_NAME,
+        });
+    }
+  };
+  const needsNewKey = status.reason !== 'invalid-generation';
 
   return (
     <div
@@ -58,14 +51,20 @@ export const EncryptionKeyWarning = ({
       role="alert"
       data-testid="grw-chat-integration-encryption-warning"
     >
-      <h3 className="alert-heading h5">Chat integration is not available</h3>
+      <h3 className="alert-heading h5">
+        {t('chat_integration.encryption_warning.title')}
+      </h3>
       <p className="mb-2">
-        GROWI encrypts the private keys it signs chat integration requests with.
-        Until the encryption key is configured, no connection can be added, and
-        the private keys of connections added earlier cannot be used either.
+        {t('chat_integration.encryption_warning.description')}
       </p>
-      <p className="mb-2">{describeEncryptionProblem(status.reason)}</p>
-      <p className="mb-0">Restart GROWI after changing the environment.</p>
+      <p className="mb-2">{describeProblem()}</p>
+      {needsNewKey && (
+        <p className="mb-2">
+          {t('chat_integration.encryption_warning.generate_hint')}{' '}
+          <code>{GENERATE_KEY_COMMAND}</code>
+        </p>
+      )}
+      <p className="mb-0">{t('chat_integration.encryption_warning.restart')}</p>
     </div>
   );
 };

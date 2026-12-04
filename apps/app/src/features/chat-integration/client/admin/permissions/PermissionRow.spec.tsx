@@ -284,6 +284,25 @@ describe('PermissionRow', () => {
       ).not.toBeInTheDocument();
     });
 
+    it('shows the direct-message field checked exactly when the state allows it', () => {
+      const { unmount } = render(
+        <PermissionRow
+          commandName={DM_COMMAND}
+          state={stateOf({ allowedInDirectMessage: true })}
+          channels={CHANNELS}
+          channelListUnavailable={null}
+          onChange={vi.fn()}
+        />,
+      );
+      expect(screen.getByRole('checkbox', { name: ALLOW_IN_DM })).toBeChecked();
+      unmount();
+
+      renderRow({ commandName: DM_COMMAND, state: stateOf() });
+      expect(
+        screen.getByRole('checkbox', { name: ALLOW_IN_DM }),
+      ).not.toBeChecked();
+    });
+
     it('reports a direct-message checkbox change through onChange as a new state', async () => {
       const user = userEvent.setup();
       const state = stateOf();

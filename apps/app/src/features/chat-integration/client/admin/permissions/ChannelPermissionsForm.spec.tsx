@@ -122,6 +122,16 @@ describe('ChannelPermissionsForm', () => {
     mocks.toastError.mockReset();
   });
 
+  it('shows one row for each command in the vocabulary', () => {
+    renderForm();
+
+    const items = screen.getAllByTestId('grw-chat-integration-permission-item');
+    expect(items).toHaveLength(ALL_COMMANDS.length);
+    for (const commandName of ALL_COMMANDS) {
+      expect(scopeOf(commandName)).toBeInTheDocument();
+    }
+  });
+
   describe('dirty state', () => {
     it('starts with Save disabled and no unsaved-changes notice', () => {
       renderForm({
@@ -202,6 +212,39 @@ describe('ChannelPermissionsForm', () => {
       expect(sentPermissions()).toEqual([
         { commandName: PLAIN_B, allowedChannels: 'none' },
       ]);
+    });
+
+    it('carries a stored direct-message permission untouched when another command changes', async () => {
+      const [DM_COMMAND] = commandsWhere(
+        (t) => t.directMessagePolicy === 'separate-flag',
+      );
+      if (DM_COMMAND == null) {
+        throw new Error('need a command with a separate DM flag');
+      }
+      const { user } = renderForm({
+        savedPermissions: [
+          {
+            commandName: DM_COMMAND,
+            allowedChannels: 'none',
+            allowedInDirectMessage: true,
+          },
+        ],
+      });
+
+      await user.selectOptions(scopeOf(PLAIN_A), 'all');
+      await user.click(saveButton());
+
+      expect(sentPermissions()).toEqual(
+        expect.arrayContaining([
+          {
+            commandName: DM_COMMAND,
+            allowedChannels: 'none',
+            allowedInDirectMessage: true,
+          },
+          { commandName: PLAIN_A, allowedChannels: 'all' },
+        ]),
+      );
+      expect(sentPermissions()).toHaveLength(2);
     });
 
     it('keeps saved listed channels unchanged when saving while the list is unavailable', async () => {

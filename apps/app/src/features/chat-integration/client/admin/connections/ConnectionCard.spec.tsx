@@ -5,7 +5,13 @@
 
 import type { CapabilityReport, ConnectionStatusView } from '@growi/chat';
 import { ErrorV3 } from '@growi/core/dist/models';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { SWRConfig } from 'swr';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -244,6 +250,56 @@ describe('ConnectionCard', () => {
 
       expect(screen.getByRole('button', { name: DISCONNECT })).toBeTruthy();
     });
+  });
+
+  it('drops the last good health once a later check is rejected', async () => {
+    mocks.fetchConnectionStatus
+      .mockResolvedValueOnce(CONNECTED)
+      .mockRejectedValue([new ErrorV3('rejected', 'rejected')]);
+    render(
+      <SWRConfig
+        value={{
+          provider: () => new Map(),
+          dedupingInterval: 0,
+          focusThrottleInterval: 0,
+          shouldRetryOnError: false,
+        }}
+      >
+        <ConnectionCard relation={ACTIVE} onDisconnected={vi.fn()} />
+      </SWRConfig>,
+    );
+    expect(
+      await screen.findByTestId('grw-chat-integration-connection-health'),
+    ).toHaveTextContent('chat_integration.health.connected');
+
+    fireEvent.focus(window);
+
+    expect(
+      await screen.findByText('chat_integration.connection_lost.detail'),
+    ).toBeTruthy();
+    expect(
+      screen.queryByTestId('grw-chat-integration-connection-health'),
+    ).toBeNull();
+  });
+
+  it('keeps the active state and says the status could not be read when the check fails for another reason', async () => {
+    mocks.fetchConnectionStatus.mockRejectedValue([
+      new ErrorV3('unreachable', 'unreachable'),
+    ]);
+    renderCard(ACTIVE);
+
+    expect(
+      await screen.findByText(
+        'chat_integration.card.connection_status_load_failed',
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText('chat_integration.status.active')).toBeTruthy();
+    expect(
+      screen.queryByText('chat_integration.status.connection_lost'),
+    ).toBeNull();
+    expect(
+      screen.queryByText('chat_integration.connection_lost.detail'),
+    ).toBeNull();
   });
 
   describe('a disconnected connection', () => {

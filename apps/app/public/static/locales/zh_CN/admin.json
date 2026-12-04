@@ -1653,6 +1653,15 @@
     },
     "connections": {
       "empty": "暂无连接。您可以通过“添加连接”与聊天服务集成。"
+    },
+    "encryption_warning": {
+      "title": "无法使用聊天集成",
+      "description": "GROWI 会对用于签名聊天集成请求的私钥进行加密保存。在配置加密密钥之前，无法添加连接，之前添加的连接的私钥也无法使用。",
+      "reason_unset": "未设置 {{name}}。请将其设置为经 base64 编码的 32 字节随机值。",
+      "reason_invalid_key": "已设置 {{name}}，但它不是有效的密钥。它必须是经 base64 编码的 32 字节随机值。",
+      "reason_invalid_generation": "已设置 {{name}}，但它不是大于或等于 1 的整数。",
+      "generate_hint": "可以使用以下命令生成：",
+      "restart": "更改环境变量后，请重新启动 GROWI。"
     }
   }
 }

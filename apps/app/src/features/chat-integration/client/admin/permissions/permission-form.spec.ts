@@ -148,6 +148,34 @@ describe('normalizeForm', () => {
     ]);
   });
 
+  it('states the DM flag explicitly, false included, on a non-default row of a separate-flag command', () => {
+    const off = withCommand(emptyForm(), dmFlagCommand, {
+      scope: 'listed',
+      channelIds: [C1],
+      allowedInDirectMessage: false,
+    });
+    const on = withCommand(emptyForm(), dmFlagCommand, {
+      scope: 'listed',
+      channelIds: [C1],
+      allowedInDirectMessage: true,
+    });
+
+    expect(normalizeForm(off)).toEqual([
+      {
+        commandName: dmFlagCommand,
+        allowedChannels: [C1],
+        allowedInDirectMessage: false,
+      },
+    ]);
+    expect(normalizeForm(on)).toEqual([
+      {
+        commandName: dmFlagCommand,
+        allowedChannels: [C1],
+        allowedInDirectMessage: true,
+      },
+    ]);
+  });
+
   it('writes listed channel ids deduplicated and in a stable order', () => {
     const form = withCommand(emptyForm(), readCommand, {
       scope: 'listed',
