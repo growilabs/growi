@@ -1429,7 +1429,7 @@
   "chat_integration": {
     "connection_lost": {
       "badge": "Connexion perdue",
-      "detail": "Le proxy n'accepte plus ce GROWI. L'association a peut-être été supprimée côté chat (par exemple avec `unregister`) : les notifications et les commandes sont alors indisponibles. Un décalage d'horloge ou une clé différente peut produire le même état. Pour nettoyer cette relation côté GROWI, cliquez sur « Disconnect » ci-dessous, ou essayez de refaire l'association."
+      "detail": "Le proxy n'accepte plus ce GROWI. L'association a peut-être été supprimée côté chat (par exemple avec `unregister`) : les notifications et les commandes sont alors indisponibles. Un décalage d'horloge ou une clé différente peut produire le même état. Pour nettoyer cette connexion côté GROWI, ouvrez « Paramètres de cette connexion » et cliquez sur « Déconnecter », ou essayez de refaire l'association."
     },
     "permissions": {
       "creates_pages_notice": "Cette commande peut créer des pages dans GROWI. Ne l'autorisez que dans les endroits (canaux ou messages privés) où la création de pages est acceptable.",
@@ -1639,6 +1639,15 @@
         "generic": "La connexion n’a pas pu être déconnectée. Réessayez dans quelques instants.",
         "relation_not_found": "Cette connexion est introuvable. Elle a peut-être déjà été déconnectée. Rechargez la page pour voir les connexions actuelles."
       }
+    },
+    "card": {
+      "connection_status": "État de la connexion",
+      "connection_status_load_failed": "Impossible de récupérer l'état de la connexion.",
+      "capabilities": "Fonctionnalités disponibles",
+      "capabilities_load_failed": "Impossible de récupérer les fonctionnalités disponibles.",
+      "settings_toggle": "Paramètres de cette connexion",
+      "removal_date": "Supprimée automatiquement le {{date}} ({{days}} jours après la déconnexion).",
+      "reconnect_steps": "Pour vous reconnecter, exécutez `unregister` dans le service de discussion, puis ajoutez une connexion avec un nouveau code d'enregistrement."
     }
   }
 }
