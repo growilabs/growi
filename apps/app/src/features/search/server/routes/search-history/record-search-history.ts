@@ -58,6 +58,13 @@ const validator = [
  *        responses:
  *          200:
  *            description: The recorded history item
+ *            content:
+ *              application/json:
+ *                schema:
+ *                  type: object
+ *                  properties:
+ *                    searchHistory:
+ *                      $ref: '#/components/schemas/SearchHistory'
  *          400:
  *            description: The keyword is empty or too long
  */

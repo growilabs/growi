@@ -19,6 +19,31 @@ type Req = Request & { user?: IUserHasId };
 /**
  * @swagger
  *
+ *  components:
+ *    schemas:
+ *      SearchHistory:
+ *        description: One entry of the logged-in user's search history
+ *        type: object
+ *        required:
+ *          - _id
+ *          - keyword
+ *          - lastSearchedAt
+ *        properties:
+ *          _id:
+ *            type: string
+ *          keyword:
+ *            type: string
+ *            description: >
+ *              The keyword as saved: trimmed, and wrapped in double quotes when it was
+ *              searched with the exact-match method
+ *          lastSearchedAt:
+ *            type: string
+ *            format: date-time
+ */
+
+/**
+ * @swagger
+ *
  *    /search-history:
  *      get:
  *        tags: [SearchHistory]
@@ -27,6 +52,15 @@ type Req = Request & { user?: IUserHasId };
  *        responses:
  *          200:
  *            description: The caller's search history (empty when there is none)
+ *            content:
+ *              application/json:
+ *                schema:
+ *                  type: object
+ *                  properties:
+ *                    searchHistories:
+ *                      type: array
+ *                      items:
+ *                        $ref: '#/components/schemas/SearchHistory'
  */
 export const listSearchHistoriesHandlersFactory = (
   crowi: Crowi,

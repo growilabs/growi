@@ -179,6 +179,7 @@ apps/app/src/server/service/import/
 ### Modified Files
 - `apps/app/prisma/schema.prisma` — [保存] `model searchhistories` を追加する（Data Models を参照）。
 - `apps/app/src/server/routes/apiv3/index.js` — [保存] `router.use('/search-history', createSearchHistoryRouter(crowi))` を 1 行追加する。
+- `apps/app/bin/openapi/generate-spec-apiv3.sh`・`definition-apiv3.cjs` — [保存] `features/search/server/routes/search-history/*.ts` を API 仕様書の生成の対象に加え、`SearchHistory` タグを User API のタググループに入れる。
 - `apps/app/src/server/routes/apiv3/users.js` — [保存] `statusDelete()` より前（グループ関係の削除より前）と、外部アカウントの削除の後の 2 回、`removeAllSearchHistoriesOfUser(user._id.toString())` を呼ぶ。失敗は既存の `catch` に任せ、ユーザー削除全体の失敗として返す。
 - `apps/app/src/server/service/import/overwrite-params/index.ts` — [保存] `case 'searchhistories'` を追加する。
 - `apps/app/src/server/service/import/non-transferable-collections.ts` — [保存] `TRANSFERABLE_COLLECTIONS` に `'searchhistories'` を追加する。

@@ -84,6 +84,7 @@ module.exports = {
         'Pages',
         'PageListing',
         'Revisions',
+        'SearchHistory',
         'ShareLinks',
         'Users',
         'UserUISettings',
