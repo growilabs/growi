@@ -1,3 +1,5 @@
+import { toNativeChannelId } from '@growi/chat';
+
 import { apiv3Delete, apiv3Get } from '~/client/util/apiv3-client';
 
 import { deleteNotificationDestination, fetchChannelList } from './api';
@@ -14,7 +16,7 @@ describe('fetchChannelList', () => {
       channels: [
         {
           platform: 'slack',
-          channelId: 'C1',
+          channelId: toNativeChannelId('C1'),
           channelName: 'general',
           isPrivate: false,
         },
