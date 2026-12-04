@@ -9,11 +9,14 @@ import type { BacklinksBackfillState } from '../../interfaces/page-link-backfill
 
 const ENDPOINT = '/backlinks-backfill';
 
-// A failing run emits nothing on the admin socket, so an active run is re-read on this interval.
+// A failing run emits nothing on the admin socket, so an active run, or a failed one the poll will
+// retry, is re-read on this interval.
 const ACTIVE_RUN_REFRESH_MS = 30_000;
 
 const refreshIntervalFor = (state?: BacklinksBackfillState): number =>
-  state?.status === 'requested' || state?.status === 'running'
+  state?.status === 'requested' ||
+  state?.status === 'running' ||
+  (state?.status === 'failed' && state.retryAt != null)
     ? ACTIVE_RUN_REFRESH_MS
     : 0;
 

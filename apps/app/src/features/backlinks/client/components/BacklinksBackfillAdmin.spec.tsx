@@ -303,6 +303,20 @@ describe('BacklinksBackfillAdmin', () => {
       expect(button(START)).toBeEnabled();
     });
 
+    it('after a run that covered nothing new: says not started, with no finished-run bar', async () => {
+      mocks.apiv3Get.mockResolvedValue(
+        respondWith(stateOf({ status: 'complete', processed: 0, runTotal: 0 })),
+      );
+
+      renderAdmin();
+
+      expect(await screen.findByTestId('backfill-status')).toHaveTextContent(
+        `${K}.not_started`,
+      );
+      expect(screen.queryByTestId('backfill-progress')).not.toBeInTheDocument();
+      expect(button(START)).toBeEnabled();
+    });
+
     it('all pages covered: says so with the completion time and offers no control', async () => {
       mocks.apiv3Get.mockResolvedValue(
         respondWith(
@@ -438,15 +452,86 @@ describe('BacklinksBackfillAdmin', () => {
       );
     });
 
-    it('stops listening once unmounted', async () => {
+    // The retry is claimed by the poll, and a retry that fails again emits nothing either.
+    it('notices a retry that failed again without an event', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      mocks.apiv3Get
+        .mockResolvedValueOnce(
+          respondWith(
+            stateOf({
+              status: 'failed',
+              lastError: 'connection lost',
+              failedAttempts: 1,
+              retryAt: RETRY_AT,
+            }),
+          ),
+        )
+        .mockResolvedValue(
+          respondWith(
+            stateOf({
+              status: 'failed',
+              lastError: 'db down',
+              failedAttempts: 2,
+              retryAt: COMPLETED_AT,
+            }),
+          ),
+        );
+      renderAdmin();
+      await screen.findByTestId('backfill-status');
+
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+
+      await waitFor(() =>
+        expect(screen.getByTestId('backfill-status')).toHaveTextContent(
+          '"attempt":2',
+        ),
+      );
+      expect(screen.getByTestId('backfill-status')).toHaveTextContent(
+        'db down',
+      );
+    });
+
+    it('keeps showing the run and Stop when a re-read fails', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      mocks.apiv3Get
+        .mockResolvedValueOnce(respondWith(RUNNING))
+        .mockRejectedValue([{ message: 'timeout' }]);
+      renderAdmin();
+      await screen.findByTestId('backfill-progress');
+      const readsBefore = mocks.apiv3Get.mock.calls.length;
+
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      await waitFor(() =>
+        expect(mocks.apiv3Get.mock.calls.length).toBeGreaterThan(readsBefore),
+      );
+      await act(() => Promise.resolve());
+
+      expect(screen.getByTestId('backfill-progress')).toHaveTextContent(
+        '"processed":10',
+      );
+      expect(button(STOP)).toBeEnabled();
+      expect(
+        screen.queryByText(`${K}.failed_to_fetch`),
+      ).not.toBeInTheDocument();
+    });
+
+    it('stops following progress once unmounted', async () => {
       mocks.apiv3Get.mockResolvedValue(respondWith(RUNNING));
       const { unmount } = renderAdmin();
       await screen.findByTestId('backfill-progress');
+      const readsBefore = mocks.apiv3Get.mock.calls.length;
 
       unmount();
+      emitProgress(socket, {
+        status: 'complete',
+        processed: 100,
+        runTotal: 100,
+        skippedPages: 0,
+      });
+      await act(() => Promise.resolve());
 
-      const [[event, listener]] = socket.on.mock.calls;
-      expect(socket.off).toHaveBeenCalledWith(event, listener);
+      // A run's ending re-reads the state while mounted; nothing reads it after unmount.
+      expect(mocks.apiv3Get).toHaveBeenCalledTimes(readsBefore);
     });
   });
 

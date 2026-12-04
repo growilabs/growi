@@ -249,11 +249,12 @@ describe('BacklinksPanel', () => {
   // 4.4: a gated or in-progress backfill is a visible gap, not a silent one.
   describe('index state', () => {
     it('says which pages are not included when the index is partial', () => {
-      // Arrange: a midday-UTC boundary reads as the same day in any time zone
+      // Arrange: a boundary built from local time, so it reads the same in any time zone. A
+      // `maxPages` boundary is the Nth page's updatedAt, so it falls at any time of day.
       mockBacklinks({
         data: responseOf([{ pageId: 'p-a', path: '/foo' }], [], {
           coverage: 'partial',
-          coveredSince: '2026-03-01T12:00:00.000Z',
+          coveredSince: new Date(2026, 2, 1, 15, 42).toISOString(),
         }),
         isLoading: false,
       });
@@ -261,10 +262,10 @@ describe('BacklinksPanel', () => {
       // Act
       render(<BacklinksPanel />);
 
-      // Assert: the notice names the boundary, and the list is still shown
+      // Assert: the notice names the boundary to the minute, and the list is still shown
       const notice = screen.getByTestId('backlinks-index-notice');
       expect(notice).toHaveTextContent('backlinks.index_partial');
-      expect(notice).toHaveTextContent('2026-03-01');
+      expect(notice).toHaveTextContent('2026-03-01 15:42');
       expect(screen.getByTestId('backlinks-list')).toBeInTheDocument();
     });
 

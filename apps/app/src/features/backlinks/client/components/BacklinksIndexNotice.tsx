@@ -24,7 +24,10 @@ export const BacklinksIndexNotice = ({
     >
       {notice.kind === 'partial'
         ? t('backlinks.index_partial', {
-            coveredSince: format(new Date(notice.coveredSince), 'yyyy-MM-dd'),
+            coveredSince: format(
+              new Date(notice.coveredSince),
+              'yyyy-MM-dd HH:mm',
+            ),
           })
         : t('backlinks.index_building')}
     </div>

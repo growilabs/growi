@@ -233,7 +233,7 @@ apps/app/src/features/backlinks/
 └── client/
     ├── stores/
     │   ├── backlinks.ts                # SWR hook — useSWRxBacklinks
-    │   └── backlinks-backfill.ts       # (B3) SWR hook for the admin state; polls while a run is requested or running
+    │   └── backlinks-backfill.ts       # (B3) SWR hook for the admin state; polls while a run is requested, running, or failed with a retry due
     ├── hooks/
     │   ├── use-backfill-progress-socket.ts  # (B3) admin-socket progress -> state cache; revalidate when a run ends
     │   └── use-backfill-actions.ts     # (B3) POST start / stop / resume, refusals toasted
