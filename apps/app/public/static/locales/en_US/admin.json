@@ -1447,7 +1447,17 @@
     },
     "permissions": {
       "creates_pages_notice": "This command can create pages in GROWI. Allow it only in places (channels or DMs) where creating pages is acceptable.",
-      "allow_in_direct_message": "Allow use in direct messages (including Slack's AI app screen)"
+      "allow_in_direct_message": "Allow use in direct messages (including Slack's AI app screen)",
+      "scope": {
+        "default_allow": "Default (allowed in all channels)",
+        "default_deny": "Default (not allowed)",
+        "all": "All channels",
+        "listed": "Selected channels only",
+        "none": "Not allowed"
+      },
+      "choose_channels": "Choose channels",
+      "picker_title": "Channels for {{command}}",
+      "list_unavailable_hint": "Channels cannot be chosen because the channel list could not be retrieved. Reload this screen later and try again."
     },
     "status": {
       "active": "In use",

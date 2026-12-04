@@ -1436,7 +1436,17 @@
     },
     "permissions": {
       "creates_pages_notice": "このコマンドは GROWI にページを作成することがあります。ページを作成してよい場所（チャンネルや DM）にだけ許可してください。",
-      "allow_in_direct_message": "DM（Slack の AI アプリの画面を含む）で使わせる"
+      "allow_in_direct_message": "DM（Slack の AI アプリの画面を含む）で使わせる",
+      "scope": {
+        "default_allow": "既定値（すべてのチャンネルで許可）",
+        "default_deny": "既定値（許可しない）",
+        "all": "すべてのチャンネル",
+        "listed": "指定したチャンネルのみ",
+        "none": "許可しない"
+      },
+      "choose_channels": "チャンネルを選ぶ",
+      "picker_title": "{{command}} を許可するチャンネル",
+      "list_unavailable_hint": "チャンネルの一覧を取得できないため、チャンネルを選べません。時間をおいて画面を開き直してください。"
     },
     "status": {
       "active": "使用中",

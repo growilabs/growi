@@ -1433,7 +1433,17 @@
     },
     "permissions": {
       "creates_pages_notice": "Cette commande peut créer des pages dans GROWI. Ne l'autorisez que dans les endroits (canaux ou messages privés) où la création de pages est acceptable.",
-      "allow_in_direct_message": "Autoriser l'utilisation dans les messages privés (y compris l'écran de l'application IA de Slack)"
+      "allow_in_direct_message": "Autoriser l'utilisation dans les messages privés (y compris l'écran de l'application IA de Slack)",
+      "scope": {
+        "default_allow": "Par défaut (autorisé dans tous les canaux)",
+        "default_deny": "Par défaut (non autorisé)",
+        "all": "Tous les canaux",
+        "listed": "Canaux sélectionnés uniquement",
+        "none": "Non autorisé"
+      },
+      "choose_channels": "Choisir des canaux",
+      "picker_title": "Canaux pour {{command}}",
+      "list_unavailable_hint": "Impossible de choisir des canaux, car la liste des canaux n'a pas pu être récupérée. Rouvrez cet écran plus tard."
     },
     "status": {
       "active": "Utilisée",

@@ -1435,7 +1435,17 @@
     },
     "permissions": {
       "creates_pages_notice": "此命令可能会在 GROWI 中创建页面。请仅在允许创建页面的位置（频道或私信）中启用。",
-      "allow_in_direct_message": "允许在私信中使用（包括 Slack 的 AI 应用界面）"
+      "allow_in_direct_message": "允许在私信中使用（包括 Slack 的 AI 应用界面）",
+      "scope": {
+        "default_allow": "默认（在所有频道中允许）",
+        "default_deny": "默认（不允许）",
+        "all": "所有频道",
+        "listed": "仅限所选频道",
+        "none": "不允许"
+      },
+      "choose_channels": "选择频道",
+      "picker_title": "{{command}} 的允许频道",
+      "list_unavailable_hint": "由于无法获取频道列表，因此无法选择频道。请稍后重新打开此页面。"
     },
     "status": {
       "active": "使用中",
