@@ -102,6 +102,12 @@ const ACTION_DRIFT_SWEEP_OUT_OF_SCOPE =
   'vault.resilience.drift-sweep-out-of-scope';
 const ACTION_DRIFT_SWEEP_FAILED = 'vault.resilience.drift-sweep-failed';
 
+/**
+ * Pages decided by one rename gate call right before they are written (see
+ * tasks.md, Implementation Notes 4.2・4.3).
+ */
+const ADMIT_SLICE_SIZE = 100;
+
 type SweepPage = {
   _id: unknown;
   path: string;
@@ -287,102 +293,108 @@ export function createDriftDetector(deps: DriftDetectorDeps): DriftDetector {
     );
 
     // ------------------------------------------------------------------
-    // Step 6: Ask the rename gate which pages may be written, and where
-    // ------------------------------------------------------------------
-    let admissions: ReadonlyMap<string, Admission>;
-    try {
-      admissions = await renameGate.admitMany(
-        sweepPages
-          .filter((page) => page.revision != null)
-          .map((page) => ({ id: String(page._id), path: page.path })),
-      );
-    } catch (err) {
-      const errMsg = err instanceof Error ? err.message : String(err);
-      logger.warn({ error: errMsg }, 'Drift sweep rename gate failed');
-      await vaultSyncState.updateOne(
-        { _id: 'singleton' },
-        { $set: { driftLastError: `Rename gate failed: ${errMsg}` } },
-      );
-      await emitActivity(ACTION_DRIFT_SWEEP_FAILED, { error: errMsg });
-      return;
-    }
-
-    // ------------------------------------------------------------------
-    // Step 7: Emit bulk-upsert instructions per admitted page × namespace
+    // Step 6–7: Slice by slice, ask the rename gate which pages may be
+    //           written and where, then emit bulk-upsert instructions per
+    //           admitted page × namespace
     // ------------------------------------------------------------------
     let detectedCount = 0;
     let repairedCount = 0;
     // Pages written, or with nothing to write: a taken-over one may be released.
     const settledIds = new Set<string>();
 
-    for (const page of sweepPages) {
-      let namespaces: ReadonlyArray<string>;
+    for (let start = 0; start < sweepPages.length; start += ADMIT_SLICE_SIZE) {
+      const slice = sweepPages.slice(start, start + ADMIT_SLICE_SIZE);
+      const candidates = slice
+        .filter((page) => page.revision != null)
+        .map((page) => ({ id: String(page._id), path: page.path }));
+
+      let admissions: ReadonlyMap<string, Admission>;
       try {
-        const result = namespaceMapper.computePageNamespaces(page);
-        namespaces = result.current;
+        admissions =
+          candidates.length > 0
+            ? // biome-ignore lint/performance/noAwaitInLoops: each slice is decided right before its own writes
+              await renameGate.admitMany(candidates)
+            : new Map();
       } catch (err) {
-        // Mapper error: record and bail out without updating watermark
         const errMsg = err instanceof Error ? err.message : String(err);
-        logger.warn(
-          { pageId: String(page._id), error: errMsg },
-          'Drift sweep namespace mapper failed',
-        );
+        logger.warn({ error: errMsg }, 'Drift sweep rename gate failed');
         await vaultSyncState.updateOne(
           { _id: 'singleton' },
-          {
-            $set: {
-              driftLastError: `Namespace mapper failed for page ${String(page._id)}: ${errMsg}`,
-            },
-          },
+          { $set: { driftLastError: `Rename gate failed: ${errMsg}` } },
         );
-        await emitActivity(ACTION_DRIFT_SWEEP_FAILED, {
-          pageId: String(page._id),
-          error: errMsg,
-        });
+        await emitActivity(ACTION_DRIFT_SWEEP_FAILED, { error: errMsg });
         return;
       }
 
-      // Skip pages without a revision (e.g. auto-generated intermediate path
-      // pages) — VaultInstruction.payload.entries[].revisionId is a required
-      // field, so there is nothing valid to send, and there is no content to
-      // sync anyway. Mirrors the same guard in bootstrap-runner.ts.
-      const revision = page.revision;
-      if (revision == null) {
-        settledIds.add(String(page._id));
-        continue;
-      }
-
-      // A held page stays recorded on its rename, which writes it when it
-      // finishes, so the watermark may still move past it.
-      const admission = admissions.get(String(page._id));
-      if (admission == null) {
-        continue;
-      }
-      if (admission.kind !== 'write') {
-        settledIds.add(String(page._id));
-        continue;
-      }
-
-      detectedCount += 1;
-
-      for (const namespace of namespaces) {
-        // Emit bulk-upsert instruction — NO remove instructions (v1 scope)
-        await vaultInstruction.create({
-          op: 'bulk-upsert',
-          payload: {
-            namespace,
-            entries: [
-              {
-                pageId: String(page._id),
-                pagePath: admission.pagePath,
-                revisionId: revision.toString(),
+      for (const page of slice) {
+        let namespaces: ReadonlyArray<string>;
+        try {
+          const result = namespaceMapper.computePageNamespaces(page);
+          namespaces = result.current;
+        } catch (err) {
+          // Mapper error: record and bail out without updating watermark
+          const errMsg = err instanceof Error ? err.message : String(err);
+          logger.warn(
+            { pageId: String(page._id), error: errMsg },
+            'Drift sweep namespace mapper failed',
+          );
+          await vaultSyncState.updateOne(
+            { _id: 'singleton' },
+            {
+              $set: {
+                driftLastError: `Namespace mapper failed for page ${String(page._id)}: ${errMsg}`,
               },
-            ],
-          },
-        });
-        repairedCount += 1;
+            },
+          );
+          await emitActivity(ACTION_DRIFT_SWEEP_FAILED, {
+            pageId: String(page._id),
+            error: errMsg,
+          });
+          return;
+        }
+
+        // Skip pages without a revision (e.g. auto-generated intermediate path
+        // pages) — VaultInstruction.payload.entries[].revisionId is a required
+        // field, so there is nothing valid to send, and there is no content to
+        // sync anyway. Mirrors the same guard in bootstrap-runner.ts.
+        const revision = page.revision;
+        if (revision == null) {
+          settledIds.add(String(page._id));
+          continue;
+        }
+
+        // A held page stays recorded on its rename, which writes it when it
+        // finishes, so the watermark may still move past it.
+        const admission = admissions.get(String(page._id));
+        if (admission == null) {
+          continue;
+        }
+        if (admission.kind !== 'write') {
+          settledIds.add(String(page._id));
+          continue;
+        }
+
+        detectedCount += 1;
+
+        for (const namespace of namespaces) {
+          // Emit bulk-upsert instruction — NO remove instructions (v1 scope)
+          await vaultInstruction.create({
+            op: 'bulk-upsert',
+            payload: {
+              namespace,
+              entries: [
+                {
+                  pageId: String(page._id),
+                  pagePath: admission.pagePath,
+                  revisionId: revision.toString(),
+                },
+              ],
+            },
+          });
+          repairedCount += 1;
+        }
+        settledIds.add(String(page._id));
       }
-      settledIds.add(String(page._id));
     }
 
     // ------------------------------------------------------------------

@@ -750,18 +750,73 @@ describe('ReconcileOrchestrator', () => {
       ]);
     });
 
-    it('asks the gate once per write unit, not once per page', async () => {
-      const pages = ['1', '2', '3', '4', '5'].map((n) =>
+    it('decides each bulk insert from its own entries, right before inserting', async () => {
+      const pages = ['1', '2', '3'].map((n) =>
         buildMockPage(`p${n}`, `/page-${n}`),
       );
       const deps = buildDeps(pages, { chunkSize: 2 });
+      deps.vaultNamespaceMapper.computePageNamespaces.mockReturnValue({
+        current: ['public', 'group'],
+      });
 
       await buildOrchestrator(deps).run({ ...BASE_OPTS, plannedPageCount: 10 });
 
-      expect(
-        deps.renameGate.admitMany.mock.calls.map((c) => c[0].length),
-      ).toEqual([2, 2, 1]);
-      expect(writtenEntries(deps)).toHaveLength(5);
+      const inserted = deps.vaultInstruction.create.mock.calls.map(
+        (c: [{ payload: { entries: { pageId: string }[] } }]) =>
+          c[0].payload.entries.map((e) => e.pageId),
+      );
+      const asked = deps.renameGate.admitMany.mock.calls.map((c) =>
+        c[0].map(({ id }) => id),
+      );
+      expect(inserted).toEqual([['p1', 'p2'], ['p1', 'p2'], ['p3'], ['p3']]);
+      expect(asked).toEqual(inserted);
+    });
+
+    it('holds a page whose rename starts after it was read but before its namespace is inserted', async () => {
+      // /a/x sits alone in a small namespace, so it is inserted only at the
+      // end of the run; a rename of /a starts while the big namespace is
+      // being inserted.
+      const pages = [
+        buildMockPage('ax', '/a/x'),
+        buildMockPage('b1', '/b1'),
+        buildMockPage('b2', '/b2'),
+        buildMockPage('b3', '/b3'),
+      ];
+      const deps = buildDeps(pages, { chunkSize: 2 });
+      deps.vaultNamespaceMapper.computePageNamespaces.mockImplementation(
+        (page: { path: string }) => ({
+          current: page.path.startsWith('/a/') ? ['small'] : ['big'],
+        }),
+      );
+      let renameRunning = false;
+      deps.vaultInstruction.create.mockImplementation(() => {
+        renameRunning = true;
+        return Promise.resolve({ _id: 'instr' });
+      });
+      deps.renameGate.admitMany.mockImplementation((candidates) =>
+        Promise.resolve(
+          new Map<string, Admission>(
+            candidates.map(({ id, path }): [string, Admission] => [
+              id,
+              renameRunning && path.startsWith('/a/')
+                ? {
+                    kind: 'held',
+                    pagePath: path,
+                    renames: [{ fromPath: '/a', toPath: '/z' }],
+                  }
+                : { kind: 'write', pagePath: path },
+            ]),
+          ),
+        ),
+      );
+
+      await buildOrchestrator(deps).run({ ...BASE_OPTS, plannedPageCount: 10 });
+
+      expect(writtenEntries(deps).map((e) => e.pageId)).toEqual([
+        'b1',
+        'b2',
+        'b3',
+      ]);
     });
 
     it('does not ask the gate about pages without a revision', async () => {

@@ -590,6 +590,97 @@ describe('DriftDetector', () => {
     });
   });
 
+  describe('(h2) rename gate decides right before each write', () => {
+    // More pages than one decision covers, so the sweep writes some before it
+    // decides on the last one.
+    const freePages = Array.from({ length: 150 }, (_, i) =>
+      makePage({ _id: `p-${i}`, path: `/free/${i}` }),
+    );
+    const latePage = makePage({ _id: 'p-late', path: '/from/child' });
+
+    beforeEach(() => {
+      mockVaultSyncStateFindOne.mockReturnValue({
+        lean: () => Promise.resolve(makeSyncState()),
+      });
+      mockComputePageNamespaces.mockReturnValue({ current: ['public'] });
+    });
+
+    it('holds a page whose rename starts after the sweep began writing', async () => {
+      mockPageFind.mockReturnValue(makePageCursor([...freePages, latePage]));
+      let renameRunning = false;
+      mockVaultInstructionCreate.mockImplementation(() => {
+        renameRunning = true;
+        return Promise.resolve({});
+      });
+      mockRenameGate.admitMany.mockImplementation((pages) =>
+        Promise.resolve(
+          new Map(
+            pages.map(({ id, path }): [string, Admission] => [
+              id,
+              renameRunning && path.startsWith('/from/')
+                ? {
+                    kind: 'held',
+                    pagePath: path,
+                    renames: [{ fromPath: '/from', toPath: '/to' }],
+                  }
+                : { kind: 'write', pagePath: path },
+            ]),
+          ),
+        ),
+      );
+
+      await createDetector()._tick();
+
+      const writtenPaths = mockVaultInstructionCreate.mock.calls.flatMap(
+        ([doc]) =>
+          doc.payload.entries.map(
+            (entry: { pagePath: string }) => entry.pagePath,
+          ),
+      );
+      expect(writtenPaths).toHaveLength(freePages.length);
+      expect(writtenPaths).not.toContain(latePage.path);
+    });
+
+    it('fails the tick without advancing the watermark or releasing when a later decision fails', async () => {
+      mockPageFind.mockImplementation((query: { _id?: unknown }) =>
+        makePageCursor(query._id == null ? [...freePages, latePage] : []),
+      );
+      mockRenameGate.takeOverStuckChanges.mockResolvedValue({
+        pageIds: ['p-0'],
+        renameIds: ['stopped-rename'],
+      });
+      let written = false;
+      mockVaultInstructionCreate.mockImplementation(() => {
+        written = true;
+        return Promise.resolve({});
+      });
+      mockRenameGate.admitMany.mockImplementation((pages) =>
+        written
+          ? Promise.reject(new Error('gate failure'))
+          : Promise.resolve(
+              new Map(
+                pages.map(({ id, path }): [string, Admission] => [
+                  id,
+                  { kind: 'write', pagePath: path },
+                ]),
+              ),
+            ),
+      );
+
+      await createDetector()._tick();
+
+      const watermarkUpdates = mockVaultSyncStateUpdateOne.mock.calls.filter(
+        ([, update]) => update.$set?.driftLastWatermark !== undefined,
+      );
+      expect(watermarkUpdates).toEqual([]);
+      const errorUpdate = mockVaultSyncStateUpdateOne.mock.calls.find(
+        ([, update]) => update.$set?.driftLastError != null,
+      );
+      expect(errorUpdate?.[1].$set.driftLastError).toContain('gate failure');
+      expect(mockRenameGate.releaseTakenOver).not.toHaveBeenCalled();
+    });
+  });
+
   // -------------------------------------------------------------------------
   // (i) pages held by stopped renames are taken over and written
   // -------------------------------------------------------------------------

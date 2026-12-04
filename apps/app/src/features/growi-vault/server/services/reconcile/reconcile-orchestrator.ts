@@ -133,11 +133,28 @@ export function createReconcileOrchestrator(
   // Internal helpers
   // -------------------------------------------------------------------------
 
-  /** Flush a single namespace buffer as a bulk-upsert instruction. */
+  /**
+   * Flush a single namespace buffer as a bulk-upsert instruction, writing only
+   * the pages the rename gate admits right before the insert (see tasks.md,
+   * Implementation Notes 4.2・4.3).
+   */
   async function flushNamespaceBuffer(
     namespace: string,
-    entries: BulkUpsertEntry[],
+    readEntries: BulkUpsertEntry[],
   ): Promise<void> {
+    if (readEntries.length === 0) return;
+    const admissions = await renameGate.admitMany(
+      readEntries.map(({ pageId, pagePath }) => ({
+        id: pageId,
+        path: pagePath,
+      })),
+    );
+    const entries = readEntries.flatMap((entry): BulkUpsertEntry[] => {
+      const admission = admissions.get(entry.pageId);
+      return admission?.kind === 'write'
+        ? [{ ...entry, pagePath: admission.pagePath }]
+        : [];
+    });
     if (entries.length === 0) return;
     await vaultInstruction.create({
       op: 'bulk-upsert',
@@ -159,49 +176,31 @@ export function createReconcileOrchestrator(
     }
   }
 
-  /**
-   * Asks the rename gate once for the whole batch, then buffers only the pages
-   * it admits for writing, at the path it returns. Held and gone pages are not
-   * written (a held page is recorded on its rename, which writes it when done).
-   */
-  async function admitAndBuffer(
-    batch: ReadonlyArray<StreamedPage & { revision: { toString(): string } }>,
+  /** Buffers a read page in each of its namespaces, flushing full buffers. */
+  async function bufferPage(
+    page: StreamedPage & { revision: { toString(): string } },
     namespaceBuffers: Map<string, BulkUpsertEntry[]>,
   ): Promise<void> {
-    if (batch.length === 0) return;
-    const admissions = await renameGate.admitMany(
-      batch.map((page) => ({
-        id: page._id.toString(),
-        path: page.path ?? '',
-      })),
-    );
+    const { current: namespaces } =
+      vaultNamespaceMapper.computePageNamespaces(page);
+    const entry: BulkUpsertEntry = {
+      pageId: page._id.toString(),
+      pagePath: page.path ?? '',
+      revisionId: page.revision.toString(),
+    };
 
-    for (const page of batch) {
-      const pageId = page._id.toString();
-      const admission = admissions.get(pageId);
-      if (admission?.kind !== 'write') continue;
+    for (const ns of namespaces) {
+      let buf = namespaceBuffers.get(ns);
+      if (buf == null) {
+        buf = [];
+        namespaceBuffers.set(ns, buf);
+      }
+      buf.push(entry);
 
-      const { current: namespaces } =
-        vaultNamespaceMapper.computePageNamespaces(page as never);
-      const entry: BulkUpsertEntry = {
-        pageId,
-        pagePath: admission.pagePath,
-        revisionId: page.revision.toString(),
-      };
-
-      for (const ns of namespaces) {
-        let buf = namespaceBuffers.get(ns);
-        if (buf == null) {
-          buf = [];
-          namespaceBuffers.set(ns, buf);
-        }
-        buf.push(entry);
-
-        if (buf.length >= chunkSize) {
-          // biome-ignore lint/performance/noAwaitInLoops: sequential flush preserves instruction order
-          await flushNamespaceBuffer(ns, buf);
-          namespaceBuffers.set(ns, []);
-        }
+      if (buf.length >= chunkSize) {
+        // biome-ignore lint/performance/noAwaitInLoops: sequential flush preserves instruction order
+        await flushNamespaceBuffer(ns, buf);
+        namespaceBuffers.set(ns, []);
       }
     }
   }
@@ -263,9 +262,6 @@ export function createReconcileOrchestrator(
 
     let processedCount = 0;
     const namespaceBuffers = new Map<string, BulkUpsertEntry[]>();
-    let pendingBatch: Array<
-      StreamedPage & { revision: { toString(): string } }
-    > = [];
 
     try {
       // Step 4–6: Stream pages
@@ -302,14 +298,11 @@ export function createReconcileOrchestrator(
           continue;
         }
 
-        pendingBatch.push({ ...page, revision: page.revision });
-        if (pendingBatch.length >= chunkSize) {
-          await admitAndBuffer(pendingBatch, namespaceBuffers);
-          pendingBatch = [];
-        }
+        await bufferPage(
+          { ...page, revision: page.revision },
+          namespaceBuffers,
+        );
       }
-
-      await admitAndBuffer(pendingBatch, namespaceBuffers);
 
       // Step 7: Flush remaining buffers after stream ends
       await flushAllBuffers(namespaceBuffers);
