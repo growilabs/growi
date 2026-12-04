@@ -3,7 +3,7 @@ import type { ViewUpdate } from '@codemirror/view';
 import { EditorView } from 'codemirror';
 
 import type { UseCodeMirrorEditor } from '../../services/index.js';
-import { isInTable } from './insert-new-row-to-table-markdown.js';
+import { isInTable } from './table-line.js';
 
 const markdownTableActivatedClass = 'markdown-table-activated';
 

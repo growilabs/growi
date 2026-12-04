@@ -37,6 +37,7 @@
   "Update": "更新",
   "Update Page": "更新本页",
   "Error": "误差",
+  "Retry": "重试",
   "Warning": "警告",
   "Sign in": "登录",
   "Sign in with External auth": "Sign in with {{signin}}",
@@ -411,6 +412,14 @@
     "comment_management_is_not_allowed": "不允许操作评论。",
     "no_comments": "暂无评论。"
   },
+  "comment_reaction": {
+    "add_reaction": "添加表情回应",
+    "reacted_by": "回应者",
+    "reacted_count": "{{count}} 人回应",
+    "kind_limit_reached": "此评论无法再添加更多种类的表情回应。",
+    "comment_unavailable": "此评论已不可用。",
+    "update_failed": "更新表情回应失败。"
+  },
   "inline_comment": {
     "expand": "展开",
     "collapse": "折叠",
@@ -428,7 +437,9 @@
     "user_not_admin": "仅管理员用户可以删除",
     "single_deletion_empty_pages": "空的页面不能被单一删除",
     "complete_deletion_not_allowed_for_user": "您无权永久删除该页面",
-    "deletion_not_allowed_for_user": "您无权删除该页面"
+    "deletion_not_allowed_for_user": "您无权删除该页面",
+    "grant_not_assignable": "上级页面的公开范围更窄，因此无法以当前的公开范围将页面放在此路径下。",
+    "operation_in_progress": "此页面或相邻页面上的其他操作仍在进行中，请稍后再试。"
   },
   "page_history": {
     "revision_list": "修订清单",
@@ -691,11 +702,14 @@
     "delete_all_selected_page": "删除所有",
     "select_all": "选择所有",
     "delete_selected_pages": "删除选定页面",
+    "selected_count": "已选择 {{selectedCount}} 项",
+    "selected_count_of_loaded": "已选择 {{selectedCount}} 项（已加载 {{loadedCount}} 项）",
     "currently_not_implemented": "这是当前未实现的功能",
     "search_again": "再次搜索",
     "number_of_list_to_display": "显示器的数量",
     "page_number_unit": "例",
     "hit_number_unit": "例",
+    "failed_to_load_more": "加载更多结果失败",
     "filter": "筛选",
     "search_option": "搜索选项",
     "filter_remove": "移除",
@@ -816,6 +830,7 @@
     "successfully_created": "已成功创建用户{{username}。",
     "can_not_activate_maximum_number_of_users": "无法激活超过最大用户数的用户。",
     "failed_to_activate": "无法激活。",
+    "only_invited_user_can_activate": "只有受邀用户才能激活账户。",
     "unable_to_use_this_user": "无法使用此用户。",
     "complete_to_install1": "完成安装GROWI！请以管理员帐户登录。",
     "complete_to_install2": "完成安装GROWI！请先检查此页上的每个设置。",
@@ -860,11 +875,17 @@
     "new_password": "新密码",
     "confirm_new_password": "确认新密码",
     "email_is_required": "电子邮件是必需的",
-    "success_to_send_email": "我发了一封电子邮件",
+    "email_sent_if_account_exists": "如果该邮箱地址对应的账户存在，重置密码的邮件已发送。",
     "feature_is_unavailable": "此功能不可用",
     "incorrect_token_or_expired_url": "令牌不正确或 URL 已过期。 请通过以下链接重新发送密码重置请求",
     "password_and_confirm_password_does_not_match": "密码和确认密码不匹配",
-    "please_enable_mailer_alert": "密码重置功能被禁用，因为电子邮件设置尚未完成。请要求管理员完成电子邮件的设置。"
+    "please_enable_mailer_alert": "密码重置功能被禁用，因为电子邮件设置尚未完成。请要求管理员完成电子邮件的设置。",
+    "email_address": "电子邮件地址",
+    "error_notice_after_send": "发送后，如果系统出现问题，我们将在 {{seconds}} 秒内在此页面通知您。",
+    "check_spam_folder_notice": "如果几分钟后仍未收到邮件，请检查垃圾邮件文件夹，然后重新发送。",
+    "request_failed": "发生错误。请稍后重试。如果问题仍然存在，请联系管理员。",
+    "password_reset_disabled": "密码重置功能已禁用。请通知管理员。",
+    "invalid_input_format": "输入格式无效"
   },
   "maintenance_mode": {
     "maintenance_mode": "维护模式",
@@ -1168,73 +1189,171 @@
       "delete_completely": "完全删除页面"
     },
     "operation_status": {
-      "pending": "等待批准",
-      "applied": "已反映",
-      "failed": "失败",
-      "stale": "未反映（页面已先被更改）",
+      "pending": "等待应用",
+      "applied": "已应用",
+      "failed": "应用失败",
+      "stale": "未应用（页面已先被更改）",
       "skipped": "已跳过",
       "reverted": "已撤销",
       "revert_refused": "无法撤销"
     },
     "proposal_status": {
-      "pending": "等待批准",
-      "applied": "已反映",
-      "partially_applied": "部分已反映",
+      "pending": "等待应用",
+      "applied": "已应用",
+      "partially_applied": "部分已应用",
       "reverted": "已撤销",
       "partially_reverted": "部分已撤销",
-      "not_applied": "未反映",
-      "discarded": "已关闭，未反映其余部分",
+      "not_applied": "未应用",
+      "discarded": "已关闭，未应用其余部分",
       "expired": "已过期",
       "withdrawn": "已撤回"
     },
     "reason": {
-      "page_being_edited": "页面正在编辑中",
+      "page_being_edited": "页面正在协同编辑中",
       "page_operation_in_progress": "页面上有其他操作正在进行",
       "target_unavailable": "找不到目标页面",
       "path_occupied": "该路径已存在页面",
       "grant_not_assignable": "无法设置页面权限",
       "feature_disabled": "功能已关闭",
-      "operation_type_disabled": "此类操作已关闭",
-      "requester_not_allowed": "请求者无权执行此操作",
+      "operation_type_disabled": "此类变更操作已关闭",
+      "requester_not_allowed": "提案者无权执行此变更操作",
       "write_error": "写入更改失败",
       "not_revertible_state": "当前状态无法撤销",
-      "edited_after_apply": "反映后页面又被编辑过",
+      "edited_after_apply": "应用后页面又被编辑过",
       "has_children": "页面含有子页面",
-      "moved_after_apply": "反映后页面又被移动过",
+      "moved_after_apply": "应用后页面又被移动过",
       "original_path_occupied": "原路径已存在页面",
       "not_deletable": "没有删除该页面的权限",
       "apply_failed": "撤销失败",
-      "base_revision_changed": "反映前页面已被更改",
-      "skipped_by_requester": "请求者已跳过",
-      "discarded": "已关闭，未反映其余部分",
+      "base_revision_changed": "应用前页面已被更改",
+      "skipped_by_requester": "提案者已跳过",
+      "discarded": "已关闭，未应用其余部分",
       "expired": "已过期",
       "withdrawn": "已撤回"
     },
     "revert_refusal_reason": {
       "not_revertible_state": "当前状态无法撤销",
       "target_unavailable": "找不到目标页面",
-      "edited_after_apply": "反映后页面又被编辑过",
+      "edited_after_apply": "应用后页面又被编辑过",
       "has_children": "页面含有子页面",
-      "moved_after_apply": "反映后页面又被移动过",
+      "moved_after_apply": "应用后页面又被移动过",
       "original_path_occupied": "原路径已存在页面",
       "not_deletable": "没有删除该页面的权限",
       "page_operation_in_progress": "页面上有其他操作正在进行",
       "apply_failed": "撤销失败"
     },
     "lifecycle": {
-      "open": "等待批准",
+      "open": "进行中",
       "settled": "已完成",
-      "discarded": "已关闭，未反映其余部分",
+      "discarded": "已关闭，未应用其余部分",
       "expired": "已过期",
       "withdrawn": "已撤回"
     },
     "link": {
       "follow_up": "后续",
       "rework": "重新审视",
-      "based_on": "来源"
+      "based_on": "原始"
     },
     "achievement": {
-      "settled_with_percent": "已完成（完成度 {{percent}}%）"
+      "settled_with_percent": "已完成（应用率 {{percent}}%）"
+    },
+    "review_term": {
+      "reviewer": "批准人",
+      "approve": "批准",
+      "reject": "驳回",
+      "abstain": "弃权",
+      "comment": "评论",
+      "purpose": "Proposal 的目的",
+      "decision": "评审"
     }
+  },
+  "change_proposal_viewer": {
+    "entry": {
+      "ai_chat": "AI 聊天",
+      "vault": "Vault",
+      "mcp": "MCP",
+      "revert": "撤销"
+    },
+    "mark": {
+      "change_proposal": "Change Proposal",
+      "revert": "撤销",
+      "tooltip": {
+        "change_proposal": "由 Change Proposal 所做的更改",
+        "revert": "通过撤销 Change Proposal 所做的更改"
+      }
+    },
+    "list": {
+      "title": "Change Proposal",
+      "tab": {
+        "mine": "我的 Change Proposal",
+        "applied": "已应用"
+      },
+      "empty": "没有 Change Proposal",
+      "load_more": "加载更多",
+      "show_more_pages": "显示更多",
+      "no_more": "没有更多了",
+      "error": "无法加载列表"
+    },
+    "detail": {
+      "not_found": "未找到该 Change Proposal",
+      "error": "无法加载 Change Proposal",
+      "requested_by": "提案者",
+      "entry": "来源",
+      "model": "模型",
+      "created_at": "创建时间",
+      "last_applied_at": "最后应用时间",
+      "reverts": "撤销的对象",
+      "operations": "变更操作"
+    },
+    "remaining_operations": {
+      "title": "未应用的变更操作"
+    },
+    "per_page_notifications": {
+      "enabled": "逐页通知：发送",
+      "disabled": "逐页通知：不发送"
+    },
+    "operation": {
+      "page_gone": "该页面已不存在",
+      "revertible": "可以撤销",
+      "reverted_by": "撤销它的 Change Proposal",
+      "show_diff": "显示差异",
+      "hide_diff": "隐藏差异",
+      "diff_unavailable": "无法显示差异",
+      "diff_loading": "正在加载差异"
+    },
+    "revert_all": {
+      "button": "撤销所有可撤销的操作",
+      "confirm_title": "要撤销以下页面吗？",
+      "confirm_description": "将撤销以下页面。",
+      "confirm_submit": "撤销",
+      "error": "撤销失败",
+      "result_title": "撤销结果"
+    },
+    "revert_result": {
+      "in_progress": "处理中",
+      "not_targeted": "未包含在撤销中",
+      "timed_out": "撤销仍在服务器上进行。请稍后重新加载此页面查看结果。"
+    },
+    "revert_request": {
+      "button": "请提案者撤销",
+      "modal_title": "请提案者撤销此 Change Proposal",
+      "message_label": "留言（可选）",
+      "message_too_long": "留言过长",
+      "submit": "发送请求",
+      "result": {
+        "sent": "请求已发送",
+        "not_found": "未找到该 Change Proposal",
+        "too_long": "留言过长",
+        "recently_sent": "刚刚已发送过请求。请稍后再试。",
+        "own_proposal": "无法对自己的 Change Proposal 发送请求",
+        "requester_unavailable": "无法向提案者发送通知",
+        "error": "发送请求失败"
+      }
+    }
+  },
+  "plantuml": {
+    "url-too-long": "图表过大，很可能超出了 PlantUML 服务器的 URL 长度限制。请拆分或简化图表。",
+    "post-unavailable": "PlantUML 服务器可能不支持 POST，或者浏览器无法连接到该服务器。管理员可以通过设置 PLANTUML_HTTP_METHOD=get 切换回 GET 方式。",
+    "render-failed": "无法渲染图表。无法连接到 PlantUML 服务器，或服务器返回了错误。"
   }
 }

@@ -51,7 +51,21 @@ These rules are versioned (v1) and are **immutable after the first release**.
 
 ### `mapPrefix` (directory prefix variant)
 
-`mapPrefix(pagePath)` applies the same segment encoding and reserved-name prefixing but does **not** append `.md` and does **not** add the `__<hash8>` suffix. It is used for rename-prefix and grant-change-prefix instructions where only the directory portion matters.
+`mapPrefix(pagePath)` applies the same segment encoding and reserved-name prefixing but does **not** append `.md` and does **not** add the `__<hash8>` suffix. It is used for rename-prefix instructions where only the directory portion matters.
+
+---
+
+## Cloning requires a Personal Access Token
+
+Every `git clone` / `git fetch` must carry a GROWI Personal Access Token (PAT) whose scopes include `read:features:page` (a broader scope such as `read:features:*` or `write:features:page` also covers it). A request without credentials is answered with `401` and `WWW-Authenticate: Basic realm="GROWI Vault"`, on every site, including sites that allow guest reading. There is no credential-less (guest) clone.
+
+A user issues a PAT in GROWI under **User Settings** (`/me`, opened from **Settings** in the user menu) > **API settings** > **Access token settings**. Pass it as the password of HTTP Basic authentication (the username is ignored):
+
+```bash
+git clone https://<any-username>:<PAT>@<site-url>/vault.git
+```
+
+Each user receives a view containing only the pages that user may read.
 
 ---
 
