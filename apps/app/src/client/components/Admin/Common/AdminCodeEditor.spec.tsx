@@ -1,4 +1,4 @@
-import { render } from '@testing-library/react';
+import { render, waitFor } from '@testing-library/react';
 import { mock } from 'vitest-mock-extended';
 
 import { useNextThemes } from '~/stores-universal/use-next-themes';
@@ -39,7 +39,7 @@ describe('AdminCodeEditor', () => {
         code: '<!-- note -->',
         distinctiveToken: '<!-- note -->',
       },
-    ])('applies $language syntax highlighting to the value', ({
+    ])('applies $language syntax highlighting to the value', async ({
       language,
       code,
       distinctiveToken,
@@ -48,17 +48,23 @@ describe('AdminCodeEditor', () => {
         <AdminCodeEditor language={language} value={code} onChange={vi.fn()} />,
       );
 
-      const content = container.querySelector('.cm-content');
-      // The document text is rendered.
-      expect(content?.textContent).toContain(code);
-      // The correct language extension is wired: it wraps its own characteristic
-      // token in a highlight <span>. A plain textarea, an editor without a
-      // language extension, or one wired to the wrong language would not produce
-      // this token — this is exactly the regression this feature fixes.
-      const tokenTexts = Array.from(
-        content?.querySelectorAll('span') ?? [],
-      ).map((span) => span.textContent);
-      expect(tokenTexts).toContain(distinctiveToken);
+      // CodeMirror applies its syntax-highlighting decorations after mount,
+      // not within the initial render (see CustomizeCssSetting.spec.tsx for
+      // the same `.cm-content` + `waitFor` pattern), so retry rather than
+      // asserting immediately.
+      await waitFor(() => {
+        const content = container.querySelector('.cm-content');
+        // The document text is rendered.
+        expect(content?.textContent).toContain(code);
+        // The correct language extension is wired: it wraps its own characteristic
+        // token in a highlight <span>. A plain textarea, an editor without a
+        // language extension, or one wired to the wrong language would not produce
+        // this token — this is exactly the regression this feature fixes.
+        const tokenTexts = Array.from(
+          content?.querySelectorAll('span') ?? [],
+        ).map((span) => span.textContent);
+        expect(tokenTexts).toContain(distinctiveToken);
+      });
     });
 
     it('renders an empty editor without error when value is empty', () => {
