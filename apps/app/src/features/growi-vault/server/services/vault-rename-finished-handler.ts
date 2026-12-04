@@ -80,12 +80,8 @@ export const createVaultRenameFinishedHandler = (
 export const subscribeToRenameFinished = (
   pageEvent: EventEmitter,
   dispatcher: Pick<VaultDispatcher, 'onPageChanged'>,
-  findChangedPages?: FindChangedPages,
 ): (() => void) => {
-  const handleRenameFinished = createVaultRenameFinishedHandler(
-    dispatcher,
-    findChangedPages,
-  );
+  const handleRenameFinished = createVaultRenameFinishedHandler(dispatcher);
   const onRenameFinished = (event: PageRenameFinishedEvent): void => {
     handleRenameFinished(event).catch((err) => {
       const { fromPath, toPath, changedPageIds } = event;

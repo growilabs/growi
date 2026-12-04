@@ -655,10 +655,7 @@ describe('RenameGate.takeOverStuckChanges and releaseTakenOver', () => {
     });
 
     const { renameIds } = await gate.takeOverStuckChanges();
-    await gate.releaseTakenOver({
-      pageIds: [newPageId(), 'not-an-object-id'],
-      renameIds,
-    });
+    await gate.releaseTakenOver({ pageIds: [newPageId()], renameIds });
     await gate.releaseTakenOver({ pageIds: [pageId], renameIds: [] });
 
     expect(await changedPageIdsOf(opId)).toEqual([pageId]);

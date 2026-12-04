@@ -487,7 +487,7 @@ sequenceDiagram
 **用語**
 - **走っている改名**: `pageoperations` の記録のうち、`actionType: Rename`、`actionStage: Sub`（`renameSubOperation` が配下のページを移しているあいだの記録）、`unprocessableExpiryDate > now - RENAME_STUCK_GRACE_MS` のもの。`renameSubOperation` の処理中は、期限が 5 秒ごとに「今から 10 秒後」へ延長される。`actionStage: Main` の記録は含めない（`actionStage: Main` のあいだはまだ `rename-prefix` が出ないので、旧パスに書いたものは後のフォルダの移動で運ばれる）
 - **止まった改名**: 上の条件のうち、期限だけが外れた `actionStage: Sub` の記録（期限切れが猶予を超えたもの）
-- **改名の範囲**: ページのパスが記録の `fromPath` か `toPath` の配下（`<path>/` で始まる）にあること。ページがすでに移ったかどうかは区別しない。DB には、ページのパスの祖先の一覧を作り、`fromPath` / `toPath` がその中にあるかで問い合わせる（正規表現を使わない）
+- **改名の範囲**: ページのパスが記録の `fromPath` か `toPath` の配下（`<path>/` で始まる）にあること。ページがすでに移ったかどうかは区別しない。走っている改名の一覧を読み、範囲の判定はメモリ上で行う（正規表現の問い合わせを使わない）
 - `RENAME_STUCK_GRACE_MS` は 10 分。起動から再開までより十分に長く、`renameSubOperation` が延長を止めてから「止まった」とみなすまでの時間でもある
 
 **Service Interface**
@@ -527,9 +527,6 @@ interface TakenOverChanges {
   readonly pageIds: ReadonlyArray<string>;
   readonly renameIds: ReadonlyArray<string>;
 }
-
-/** Ancestors of the path, nearest last: '/a/b/c' -> ['/a', '/a/b']. */
-declare function ancestorPathsOf(pagePath: string): string[];
 
 /**
  * The path plus what it reads as on the other side of each rename it is under:

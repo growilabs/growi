@@ -155,33 +155,22 @@ export function createDriftDetector(deps: DriftDetectorDeps): DriftDetector {
     }
   }
 
-  /**
-   * Releases the taken-over ids the tick settled: written, or with nothing to
-   * write. A failure leaves them recorded, so the next tick writes them again,
-   * which is harmless (see growi-vault-resilience design.md, DriftDetector).
-   */
-  async function releaseSettled(
-    takenOver: TakenOverChanges,
-    loadedIds: ReadonlySet<string>,
-    settledIds: ReadonlySet<string>,
+  /** Records a failed tick; the watermark stays put so the next tick retries. */
+  async function failTick(
+    logMessage: string,
+    lastError: string,
+    details: Record<string, unknown>,
   ): Promise<void> {
-    const releasable = takenOver.pageIds.filter(
-      (id) => settledIds.has(id) || !loadedIds.has(id),
+    logger.warn(details, logMessage);
+    await vaultSyncState.updateOne(
+      { _id: 'singleton' },
+      { $set: { driftLastError: lastError } },
     );
-    if (releasable.length === 0) return;
-    try {
-      await renameGate.releaseTakenOver({
-        pageIds: releasable,
-        renameIds: takenOver.renameIds,
-      });
-    } catch (err) {
-      const errMsg = err instanceof Error ? err.message : String(err);
-      logger.warn(
-        { error: errMsg, count: releasable.length },
-        'Drift sweep failed to release pages taken over from stopped renames',
-      );
-    }
+    await emitActivity(ACTION_DRIFT_SWEEP_FAILED, details);
   }
+
+  const errorMessageOf = (err: unknown): string =>
+    err instanceof Error ? err.message : String(err);
 
   async function tick(): Promise<void> {
     // ------------------------------------------------------------------
@@ -211,23 +200,14 @@ export function createDriftDetector(deps: DriftDetectorDeps): DriftDetector {
     try {
       takenOver = await renameGate.takeOverStuckChanges();
     } catch (err) {
-      const errMsg = err instanceof Error ? err.message : String(err);
-      logger.warn({ error: errMsg }, 'Drift sweep take-over failed');
-      await vaultSyncState.updateOne(
-        { _id: 'singleton' },
-        {
-          $set: {
-            driftLastError: `Taking over stopped renames failed: ${errMsg}`,
-          },
-        },
+      const error = errorMessageOf(err);
+      await failTick(
+        'Drift sweep take-over failed',
+        `Taking over stopped renames failed: ${error}`,
+        { error },
       );
-      await emitActivity(ACTION_DRIFT_SWEEP_FAILED, { error: errMsg });
       return;
     }
-    logger.debug(
-      { count: takenOver.pageIds.length },
-      'Drift sweep took over pages held by stopped renames',
-    );
 
     // ------------------------------------------------------------------
     // Step 4: Query pages updated after watermark (fetch maxPagesPerTick+1 to
@@ -249,14 +229,12 @@ export function createDriftDetector(deps: DriftDetectorDeps): DriftDetector {
           ? await pageModel.find({ _id: { $in: unselectedIds } }).lean()
           : [];
     } catch (err) {
-      // Query failure: record error, leave watermark unchanged
-      const errMsg = err instanceof Error ? err.message : String(err);
-      logger.warn({ error: errMsg }, 'Drift sweep query failed');
-      await vaultSyncState.updateOne(
-        { _id: 'singleton' },
-        { $set: { driftLastError: `Drift sweep query failed: ${errMsg}` } },
+      const error = errorMessageOf(err);
+      await failTick(
+        'Drift sweep query failed',
+        `Drift sweep query failed: ${error}`,
+        { error },
       );
-      await emitActivity(ACTION_DRIFT_SWEEP_FAILED, { error: errMsg });
       return;
     }
 
@@ -299,57 +277,40 @@ export function createDriftDetector(deps: DriftDetectorDeps): DriftDetector {
     // ------------------------------------------------------------------
     let detectedCount = 0;
     let repairedCount = 0;
-    // Pages written, or with nothing to write: a taken-over one may be released.
-    const settledIds = new Set<string>();
 
     for (let start = 0; start < sweepPages.length; start += ADMIT_SLICE_SIZE) {
       const slice = sweepPages.slice(start, start + ADMIT_SLICE_SIZE);
-      const candidates = slice
-        .filter((page) => page.revision != null)
-        .map((page) => ({ id: String(page._id), path: page.path }));
 
       let admissions: ReadonlyMap<string, Admission>;
       try {
-        admissions =
-          candidates.length > 0
-            ? // biome-ignore lint/performance/noAwaitInLoops: each slice is decided right before its own writes
-              await renameGate.admitMany(candidates)
-            : new Map();
-      } catch (err) {
-        const errMsg = err instanceof Error ? err.message : String(err);
-        logger.warn({ error: errMsg }, 'Drift sweep rename gate failed');
-        await vaultSyncState.updateOne(
-          { _id: 'singleton' },
-          { $set: { driftLastError: `Rename gate failed: ${errMsg}` } },
+        // biome-ignore lint/performance/noAwaitInLoops: each slice is decided right before its own writes
+        admissions = await renameGate.admitMany(
+          slice
+            .filter((page) => page.revision != null)
+            .map((page) => ({ id: String(page._id), path: page.path })),
         );
-        await emitActivity(ACTION_DRIFT_SWEEP_FAILED, { error: errMsg });
+      } catch (err) {
+        const error = errorMessageOf(err);
+        await failTick(
+          'Drift sweep rename gate failed',
+          `Rename gate failed: ${error}`,
+          { error },
+        );
         return;
       }
 
       for (const page of slice) {
+        const pageId = String(page._id);
         let namespaces: ReadonlyArray<string>;
         try {
-          const result = namespaceMapper.computePageNamespaces(page);
-          namespaces = result.current;
+          namespaces = namespaceMapper.computePageNamespaces(page).current;
         } catch (err) {
-          // Mapper error: record and bail out without updating watermark
-          const errMsg = err instanceof Error ? err.message : String(err);
-          logger.warn(
-            { pageId: String(page._id), error: errMsg },
+          const error = errorMessageOf(err);
+          await failTick(
             'Drift sweep namespace mapper failed',
+            `Namespace mapper failed for page ${pageId}: ${error}`,
+            { pageId, error },
           );
-          await vaultSyncState.updateOne(
-            { _id: 'singleton' },
-            {
-              $set: {
-                driftLastError: `Namespace mapper failed for page ${String(page._id)}: ${errMsg}`,
-              },
-            },
-          );
-          await emitActivity(ACTION_DRIFT_SWEEP_FAILED, {
-            pageId: String(page._id),
-            error: errMsg,
-          });
           return;
         }
 
@@ -358,19 +319,10 @@ export function createDriftDetector(deps: DriftDetectorDeps): DriftDetector {
         // field, so there is nothing valid to send, and there is no content to
         // sync anyway. Mirrors the same guard in bootstrap-runner.ts.
         const revision = page.revision;
-        if (revision == null) {
-          settledIds.add(String(page._id));
-          continue;
-        }
-
         // A held page stays recorded on its rename, which writes it when it
         // finishes, so the watermark may still move past it.
-        const admission = admissions.get(String(page._id));
-        if (admission == null) {
-          continue;
-        }
-        if (admission.kind !== 'write') {
-          settledIds.add(String(page._id));
+        const admission = admissions.get(pageId);
+        if (revision == null || admission?.kind !== 'write') {
           continue;
         }
 
@@ -384,7 +336,7 @@ export function createDriftDetector(deps: DriftDetectorDeps): DriftDetector {
               namespace,
               entries: [
                 {
-                  pageId: String(page._id),
+                  pageId,
                   pagePath: admission.pagePath,
                   revisionId: revision.toString(),
                 },
@@ -393,7 +345,6 @@ export function createDriftDetector(deps: DriftDetectorDeps): DriftDetector {
           });
           repairedCount += 1;
         }
-        settledIds.add(String(page._id));
       }
     }
 
@@ -417,11 +368,19 @@ export function createDriftDetector(deps: DriftDetectorDeps): DriftDetector {
       },
     );
 
-    await releaseSettled(
-      takenOver,
-      new Set(sweepPages.map((page) => String(page._id))),
-      settledIds,
-    );
+    // Reaching here, every taken-over page was written or had nothing to
+    // write (see growi-vault-resilience design.md, DriftDetector). A failed
+    // release leaves them recorded for the next tick, which is harmless.
+    if (takenOver.pageIds.length > 0) {
+      try {
+        await renameGate.releaseTakenOver(takenOver);
+      } catch (err) {
+        logger.warn(
+          { error: errorMessageOf(err), count: takenOver.pageIds.length },
+          'Drift sweep failed to release pages taken over from stopped renames',
+        );
+      }
+    }
 
     // ------------------------------------------------------------------
     // Step 9: Emit audit events

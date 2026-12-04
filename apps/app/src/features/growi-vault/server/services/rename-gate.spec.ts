@@ -1,21 +1,8 @@
 import {
-  ancestorPathsOf,
   isUnderRenameRange,
   pathsAcrossRenames,
   type RenameRange,
 } from './rename-gate';
-
-describe('ancestorPathsOf', () => {
-  it('returns ancestors with the nearest last, excluding the root and the path itself', () => {
-    expect(ancestorPathsOf('/a/b/c')).toEqual(['/a', '/a/b']);
-    expect(ancestorPathsOf('/a/b')).toEqual(['/a']);
-  });
-
-  it('returns an empty list for a top-level page and for the root', () => {
-    expect(ancestorPathsOf('/a')).toEqual([]);
-    expect(ancestorPathsOf('/')).toEqual([]);
-  });
-});
 
 describe('isUnderRenameRange', () => {
   const rename: RenameRange = { fromPath: '/a', toPath: '/b' };

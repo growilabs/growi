@@ -142,7 +142,6 @@ export function createReconcileOrchestrator(
     namespace: string,
     readEntries: BulkUpsertEntry[],
   ): Promise<void> {
-    if (readEntries.length === 0) return;
     const admissions = await renameGate.admitMany(
       readEntries.map(({ pageId, pagePath }) => ({
         id: pageId,

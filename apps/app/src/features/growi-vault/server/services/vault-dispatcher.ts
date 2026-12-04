@@ -1,5 +1,8 @@
-import type { IPage } from '@growi/core';
-import type { Namespace } from '@growi/core/dist/interfaces/vault';
+import type {
+  Namespace,
+  VaultInstructionOp,
+  VaultInstructionPayload,
+} from '@growi/core/dist/interfaces/vault';
 
 import { VaultInstruction } from '~/features/growi-vault/server/models/vault-instruction';
 import loggerFactory from '~/utils/logger';
@@ -189,6 +192,19 @@ const writeWithRetry = async (
   }
 };
 
+const writeInstruction = (
+  op: VaultInstructionOp,
+  payload: VaultInstructionPayload,
+  description: string,
+): Promise<void> =>
+  writeWithRetry(
+    () =>
+      VaultInstruction.create({ op, payload, issuedAt: new Date() }).then(
+        () => undefined,
+      ),
+    description,
+  );
+
 /**
  * Flush all accumulated entries for a namespace as one or more bulk-upsert
  * instructions (chunked at CHUNK_SIZE).
@@ -207,20 +223,16 @@ const flushCoalesceBuffer = async (
   // Write all chunks concurrently — order within a flush does not matter.
   await Promise.all(
     chunks.map((chunk) =>
-      writeWithRetry(
-        () =>
-          VaultInstruction.create({
-            op: 'bulk-upsert',
-            payload: {
-              namespace,
-              entries: chunk.map((e) => ({
-                pageId: e.pageId,
-                pagePath: e.pagePath,
-                revisionId: e.revisionId,
-              })),
-            },
-            issuedAt: new Date(),
-          }).then(() => undefined),
+      writeInstruction(
+        'bulk-upsert',
+        {
+          namespace,
+          entries: chunk.map((e) => ({
+            pageId: e.pageId,
+            pagePath: e.pagePath,
+            revisionId: e.revisionId,
+          })),
+        },
         `bulk-upsert namespace=${namespace} entries=${chunk.length}`,
       ),
     ),
@@ -287,18 +299,14 @@ export const createVaultDispatcher = (
           // Below threshold — write individual upsert instructions concurrently.
           Promise.all(
             currentBuf.entries.map((e) =>
-              writeWithRetry(
-                () =>
-                  VaultInstruction.create({
-                    op: 'upsert',
-                    payload: {
-                      namespace,
-                      pageId: e.pageId,
-                      pagePath: e.pagePath,
-                      revisionId: e.revisionId,
-                    },
-                    issuedAt: new Date(),
-                  }).then(() => undefined),
+              writeInstruction(
+                'upsert',
+                {
+                  namespace,
+                  pageId: e.pageId,
+                  pagePath: e.pagePath,
+                  revisionId: e.revisionId,
+                },
                 `upsert namespace=${namespace} pageId=${e.pageId}`,
               ),
             ),
@@ -373,11 +381,7 @@ export const createVaultDispatcher = (
     }
   };
 
-  /**
-   * Tail of each page's event chain. Events for one page are handled in
-   * arrival order: the gate answers asynchronously, and an earlier event's
-   * upsert must not be enqueued after a later event's remove.
-   */
+  // Per-page event order: see growi-vault-gateway design.md (VaultDispatcher).
   const pageTails = new Map<string, Promise<void>>();
 
   const runInPageOrder = (
@@ -395,11 +399,8 @@ export const createVaultDispatcher = (
     return run;
   };
 
-  /**
-   * Work between a gate answer and the instructions it leads to. A folder
-   * move waits for it, so an upsert decided at the old path is still
-   * retargeted and a remove at the old path is written before the move.
-   */
+  // Gate answers not yet turned into instructions; a folder move waits for
+  // them (see growi-vault-gateway design.md, VaultDispatcher).
   const inFlight = new Set<Promise<void>>();
 
   const trackInFlight = async (work: () => Promise<void>): Promise<void> => {
@@ -474,13 +475,9 @@ export const createVaultDispatcher = (
       dropPendingUpserts(current, pageId);
       await Promise.all(
         current.map((ns) =>
-          writeWithRetry(
-            () =>
-              VaultInstruction.create({
-                op: 'remove',
-                payload: { namespace: ns, pageId, pagePath },
-                issuedAt: new Date(),
-              }).then(() => undefined),
+          writeInstruction(
+            'remove',
+            { namespace: ns, pageId, pagePath },
             `remove namespace=${ns} pageId=${pageId}`,
           ),
         ),
@@ -514,13 +511,9 @@ export const createVaultDispatcher = (
             : [admission.kind === 'write' ? admission.pagePath : pagePath];
         const removes = leftNamespaces.flatMap((ns) =>
           removePaths.map((removePath) =>
-            writeWithRetry(
-              () =>
-                VaultInstruction.create({
-                  op: 'remove',
-                  payload: { namespace: ns, pageId, pagePath: removePath },
-                  issuedAt: new Date(),
-                }).then(() => undefined),
+            writeInstruction(
+              'remove',
+              { namespace: ns, pageId, pagePath: removePath },
               `acl-remove namespace=${ns} pageId=${pageId}`,
             ),
           ),
@@ -533,18 +526,14 @@ export const createVaultDispatcher = (
         const upserts =
           upsertPath != null
             ? current.map((ns) =>
-                writeWithRetry(
-                  () =>
-                    VaultInstruction.create({
-                      op: 'upsert',
-                      payload: {
-                        namespace: ns,
-                        pageId,
-                        pagePath: upsertPath,
-                        revisionId,
-                      },
-                      issuedAt: new Date(),
-                    }).then(() => undefined),
+                writeInstruction(
+                  'upsert',
+                  {
+                    namespace: ns,
+                    pageId,
+                    pagePath: upsertPath,
+                    revisionId,
+                  },
                   `acl-upsert namespace=${ns} pageId=${pageId}`,
                 ),
               )
@@ -573,13 +562,9 @@ export const createVaultDispatcher = (
     dropPendingUpserts(current, pageId);
 
     const removes = current.map((ns) =>
-      writeWithRetry(
-        () =>
-          VaultInstruction.create({
-            op: 'remove',
-            payload: { namespace: ns, pageId, pagePath: oldPath },
-            issuedAt: new Date(),
-          }).then(() => undefined),
+      writeInstruction(
+        'remove',
+        { namespace: ns, pageId, pagePath: oldPath },
         `rename-remove namespace=${ns} pageId=${pageId}`,
       ),
     );
@@ -589,18 +574,14 @@ export const createVaultDispatcher = (
     // The old-path removal still runs so no orphan blob is left behind.
     const upserts = revisionId
       ? current.map((ns) =>
-          writeWithRetry(
-            () =>
-              VaultInstruction.create({
-                op: 'upsert',
-                payload: {
-                  namespace: ns,
-                  pageId,
-                  pagePath: newPath,
-                  revisionId,
-                },
-                issuedAt: new Date(),
-              }).then(() => undefined),
+          writeInstruction(
+            'upsert',
+            {
+              namespace: ns,
+              pageId,
+              pagePath: newPath,
+              revisionId,
+            },
             `rename-upsert namespace=${ns} pageId=${pageId}`,
           ),
         )
@@ -635,17 +616,13 @@ export const createVaultDispatcher = (
       // One rename-prefix instruction per affected namespace, written concurrently.
       await Promise.all(
         event.namespaces.map((ns) =>
-          writeWithRetry(
-            () =>
-              VaultInstruction.create({
-                op: 'rename-prefix',
-                payload: {
-                  namespace: ns,
-                  oldPrefix: event.oldPrefix,
-                  newPrefix: event.newPrefix,
-                },
-                issuedAt: new Date(),
-              }).then(() => undefined),
+          writeInstruction(
+            'rename-prefix',
+            {
+              namespace: ns,
+              oldPrefix: event.oldPrefix,
+              newPrefix: event.newPrefix,
+            },
             `rename-prefix namespace=${ns}`,
           ),
         ),

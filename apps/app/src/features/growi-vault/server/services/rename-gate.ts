@@ -13,14 +13,6 @@ export interface RenameRange {
   readonly toPath: string;
 }
 
-/** Ancestors of the path, nearest last, excluding the root: '/a/b/c' -> ['/a', '/a/b']. */
-export const ancestorPathsOf = (pagePath: string): string[] => {
-  const segments = pagePath.split('/').filter((segment) => segment !== '');
-  return segments
-    .slice(0, -1)
-    .map((_, i) => `/${segments.slice(0, i + 1).join('/')}`);
-};
-
 const isUnderPath = (pagePath: string, rootPath: string): boolean =>
   pagePath.startsWith(`${rootPath}/`);
 
@@ -62,7 +54,7 @@ export type Admission =
   | { readonly kind: 'write'; readonly pagePath: string }
   /** The page is gone from the DB: write nothing. */
   | { readonly kind: 'gone' }
-  /** Held by these running renames; recorded on them. `pagePath` is the path the decision used (the caller-read one for `admitMany`), so it may be stale: writers re-read held pages when the rename ends. */
+  /** Held by these running renames; recorded on them. `pagePath` may be stale (see growi-vault-gateway design.md, RenameGate admitMany). */
   | {
       readonly kind: 'held';
       readonly pagePath: string;
@@ -94,18 +86,6 @@ export interface RenameGate {
   releaseTakenOver(released: TakenOverChanges): Promise<void>;
 }
 
-/** Resolves to null when no page has this id. */
-const readPagePath = async (pageId: string): Promise<string | null> => {
-  if (!isValidObjectId(pageId)) {
-    return null;
-  }
-  const page = await mongoose
-    .model<PageDocument, PageModel>('Page')
-    .findById(pageId, { path: 1 })
-    .lean();
-  return page?.path ?? null;
-};
-
 const stuckThreshold = (): Date => new Date(Date.now() - RENAME_STUCK_GRACE_MS);
 
 const runningRenameFilter = (): FilterQuery<PageOperationDocument> => ({
@@ -120,6 +100,9 @@ const stoppedRenameFilter = (): FilterQuery<PageOperationDocument> => ({
   unprocessableExpiryDate: { $lte: stuckThreshold() },
 });
 
+const toObjectIds = (ids: ReadonlyArray<string>): mongoose.Types.ObjectId[] =>
+  ids.map((id) => new mongoose.Types.ObjectId(id));
+
 /**
  * Records the ids on the rename while it still runs; true when it did.
  * Re-checking the running condition in the update closes the gap with a
@@ -133,75 +116,9 @@ const recordOnRename = async (
 ): Promise<boolean> => {
   const { matchedCount } = await PageOperation.updateOne(
     { _id: renameId, ...runningRenameFilter() },
-    {
-      $addToSet: {
-        changedPageIds: {
-          $each: pageIds.map((id) => new mongoose.Types.ObjectId(id)),
-        },
-      },
-    },
+    { $addToSet: { changedPageIds: { $each: toObjectIds(pageIds) } } },
   );
   return matchedCount > 0;
-};
-
-/** Holds the page on the running renames over this path, or admits it at this path. */
-const decide = async (
-  pageId: string,
-  pagePath: string,
-): Promise<Exclude<Admission, { kind: 'gone' }>> => {
-  const ancestors = ancestorPathsOf(pagePath);
-  if (ancestors.length === 0) {
-    return { kind: 'write', pagePath };
-  }
-
-  const candidates = await PageOperation.find(
-    {
-      ...runningRenameFilter(),
-      $or: [{ fromPath: { $in: ancestors } }, { toPath: { $in: ancestors } }],
-    },
-    { fromPath: 1, toPath: 1 },
-  ).lean();
-
-  const heldBy = await Promise.all(
-    candidates.map(async ({ _id, fromPath, toPath }) => {
-      if (toPath == null) {
-        return null;
-      }
-      return (await recordOnRename(_id, [pageId]))
-        ? { fromPath, toPath }
-        : null;
-    }),
-  );
-  const renames = heldBy.filter(
-    (rename): rename is RenameRange => rename != null,
-  );
-
-  return renames.length > 0
-    ? { kind: 'held', pagePath, renames }
-    : { kind: 'write', pagePath };
-};
-
-// Re-read after a non-held decision: see growi-vault-gateway design.md (RenameGate, admit).
-const MAX_DECISIONS = 3;
-
-const admit = async (pageId: string): Promise<Admission> => {
-  let pagePath = await readPagePath(pageId);
-  for (let decisions = 0; decisions < MAX_DECISIONS; decisions++) {
-    if (pagePath == null) {
-      return { kind: 'gone' };
-    }
-    // biome-ignore lint/performance/noAwaitInLoops: each decision depends on the path re-read after the previous one
-    const admission = await decide(pageId, pagePath);
-    if (admission.kind === 'held') {
-      return admission;
-    }
-    const rereadPath = await readPagePath(pageId);
-    if (rereadPath === pagePath) {
-      return admission;
-    }
-    pagePath = rereadPath;
-  }
-  return pagePath == null ? { kind: 'gone' } : { kind: 'write', pagePath };
 };
 
 /** Holds the pages on the running renames over their paths, as one update per rename. */
@@ -238,6 +155,7 @@ const holdMany = async (
   return heldBy;
 };
 
+/** Reads the current paths of the pages that exist; callers pass valid ids. */
 const readPagePaths = async (
   pageIds: ReadonlyArray<string>,
 ): Promise<Map<string, string>> => {
@@ -246,6 +164,36 @@ const readPagePaths = async (
     .find({ _id: { $in: pageIds } }, { path: 1 })
     .lean();
   return new Map(pages.map((page) => [page._id.toString(), page.path]));
+};
+
+const readPagePath = async (pageId: string): Promise<string | null> =>
+  isValidObjectId(pageId)
+    ? ((await readPagePaths([pageId])).get(pageId) ?? null)
+    : null;
+
+// Re-read after a non-held decision: see growi-vault-gateway design.md (RenameGate, admit).
+const MAX_DECISIONS = 3;
+
+const admit = async (pageId: string): Promise<Admission> => {
+  let pagePath = await readPagePath(pageId);
+  for (let decisions = 0; decisions < MAX_DECISIONS; decisions++) {
+    if (pagePath == null) {
+      return { kind: 'gone' };
+    }
+    // biome-ignore lint/performance/noAwaitInLoops: each decision depends on the path re-read after the previous one
+    const renames = (await holdMany([{ id: pageId, path: pagePath }])).get(
+      pageId,
+    );
+    if (renames != null) {
+      return { kind: 'held', pagePath, renames };
+    }
+    const rereadPath = await readPagePath(pageId);
+    if (rereadPath === pagePath) {
+      return { kind: 'write', pagePath };
+    }
+    pagePath = rereadPath;
+  }
+  return pagePath == null ? { kind: 'gone' } : { kind: 'write', pagePath };
 };
 
 const admitMany = async (
@@ -262,8 +210,7 @@ const admitMany = async (
   const heldBy = await holdMany(candidates);
 
   // As in admit, a path the caller read before a rename finished moving the
-  // page may be stale: re-read the pages not held, and re-decide the ones
-  // that moved one by one (see growi-vault-gateway design.md, RenameGate).
+  // page may be stale (see growi-vault-gateway design.md, RenameGate).
   const notHeld = candidates.filter((page) => !heldBy.has(page.id));
   const currentPaths =
     notHeld.length > 0
@@ -313,26 +260,18 @@ const takeOverStuckChanges = async (): Promise<TakenOverChanges> => {
   };
 };
 
-const toObjectIds = (ids: ReadonlyArray<string>): mongoose.Types.ObjectId[] =>
-  ids
-    .filter((id) => isValidObjectId(id))
-    .map((id) => new mongoose.Types.ObjectId(id));
-
-// Only the renames taken over, and only while still stopped: a rename that
-// resumed since the take-over, or one that stopped after it, keeps its held
-// pages (it may hold changes made after the pages were read).
+// See growi-vault-gateway design.md (RenameGate, takeOverStuckChanges / releaseTakenOver).
 const releaseTakenOver = async ({
   pageIds,
   renameIds,
 }: TakenOverChanges): Promise<void> => {
-  const pageObjectIds = toObjectIds(pageIds);
-  const renameObjectIds = toObjectIds(renameIds);
-  if (pageObjectIds.length === 0 || renameObjectIds.length === 0) {
+  if (pageIds.length === 0 || renameIds.length === 0) {
     return;
   }
+  const pageObjectIds = toObjectIds(pageIds);
   await PageOperation.updateMany(
     {
-      _id: { $in: renameObjectIds },
+      _id: { $in: toObjectIds(renameIds) },
       ...stoppedRenameFilter(),
       changedPageIds: { $in: pageObjectIds },
     },
