@@ -1,7 +1,43 @@
 # Review
 
 Applies to every review: `/code-review`, `/review`, `kiro-review`, `kiro-validate-impl`,
-or a review asked for in plain words.
+or a review asked for in plain words. Where this file and a review skill's own procedure
+differ, this file wins; an explicit request from the user wins over both.
+
+## Who Runs the Review
+
+When the session's main-loop model is a **Sonnet** or **Haiku** tier model, do not review
+in the main context. Dispatch a fresh, read-only subagent on an **Opus** tier model or
+above, passing the model explicitly, and report its findings. This holds even where a
+review skill tells you to run its steps inline, as `/code-review` does.
+
+Give the subagent the review target (the diff or the PR number), the requester's stated
+priorities, and a pointer to this file — not your own conclusions, and not the
+implementer's account of why the change is safe.
+
+On an Opus or Fable tier main loop, review in the main context unless the user asks for
+a subagent. (`/kiro-impl`'s final review has its own rule: `kiro-impl-orchestration.md` §4.)
+
+## Before Judging
+
+- **A pull request**: read its description and its review comments
+  (`gh pr view <n> --comments`, and `gh api repos/{owner}/{repo}/pulls/<n>/comments` for
+  the line comments) before the details of the diff. They hold what the reviewer and the
+  implementer already agreed and the earlier findings whose fixes you should check. A
+  later agreement outranks an earlier comment.
+- **A change that belongs to a spec** under `.kiro/specs/`: read that spec's `design.md` /
+  `research.md` Decisions and its `tasks.md` before raising a shape finding (cohesion,
+  unused code, a seemingly redundant check). A shape the spec chose on purpose is not a
+  finding. If you think the decision itself is wrong, say that about the decision.
+
+## Default Priority
+
+When the requester names no priority, look hardest for **regressions**: existing behavior
+outside what the change intends to alter must still work. Trace the other callers of a
+touched function and the other readers of a changed response, document shape, or config,
+not only the changed lines. A priority the requester states replaces this default. Either
+way it sets where to look hardest; the working order under "Scope and shape before
+defects" below still applies.
 
 ## Design Quality (「筋の良い実装」)
 
