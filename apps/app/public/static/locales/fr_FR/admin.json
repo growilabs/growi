@@ -1505,6 +1505,34 @@
       "none": "Non pris en charge",
       "unverified": "Non vérifié"
     },
+    "pairing": {
+      "heading": "Connexions",
+      "add_button": "Ajouter une connexion",
+      "modal_title": "Ajouter une connexion",
+      "cancel": "Annuler",
+      "submit": "Connecter",
+      "submitting": "Connexion en cours…",
+      "success": "La connexion a été ajoutée.",
+      "generic_failure": "La connexion n'a pas pu être ajoutée. Veuillez réessayer dans un instant.",
+      "registration_code": {
+        "label": "Code d'enregistrement",
+        "placeholder": "Collez le code que vous avez reçu",
+        "hint": "Le code délivré dans le service de discussion. Il ne peut être utilisé qu'une fois et expire au bout d'un moment."
+      },
+      "proxy_uri": {
+        "label": "L'URL du proxy",
+        "hint": "L'URL du proxy, le service qui relaie les échanges entre GROWI et le service de discussion. Demandez à la personne qui l'exploite si vous ne la connaissez pas."
+      },
+      "growi_uri": {
+        "label": "L'URL de ce GROWI",
+        "hint": "L'URL que le proxy utilise pour joindre ce GROWI. Elle doit être accessible depuis le proxy."
+      },
+      "growi_label": {
+        "label": "Nom d'affichage",
+        "placeholder": "Exemple : Wiki de l'équipe",
+        "hint": "Le nom sous lequel ce GROWI apparaît dans le service de discussion."
+      }
+    },
     "pairing_failure": {
       "code_expired": {
         "title": "Le code d'enregistrement a expiré.",

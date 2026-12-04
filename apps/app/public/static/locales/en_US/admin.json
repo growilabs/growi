@@ -1519,6 +1519,34 @@
       "none": "Not supported",
       "unverified": "Not verified"
     },
+    "pairing": {
+      "heading": "Connections",
+      "add_button": "Add connection",
+      "modal_title": "Add connection",
+      "cancel": "Cancel",
+      "submit": "Connect",
+      "submitting": "Connecting…",
+      "success": "The connection was added.",
+      "generic_failure": "The connection could not be added. Please try again in a moment.",
+      "registration_code": {
+        "label": "Registration code",
+        "placeholder": "Paste the code you were given",
+        "hint": "The code issued in the chat service. It can be used only once and expires after a while."
+      },
+      "proxy_uri": {
+        "label": "Proxy URL",
+        "hint": "The URL of the proxy, the service that relays between GROWI and the chat service. Ask the person who runs it if you do not know it."
+      },
+      "growi_uri": {
+        "label": "This GROWI's URL",
+        "hint": "The URL the proxy uses to reach this GROWI. It must be reachable from the proxy."
+      },
+      "growi_label": {
+        "label": "Display name",
+        "placeholder": "Example: Team Wiki",
+        "hint": "The name shown for this GROWI in the chat service."
+      }
+    },
     "pairing_failure": {
       "code_expired": {
         "title": "The registration code has expired.",

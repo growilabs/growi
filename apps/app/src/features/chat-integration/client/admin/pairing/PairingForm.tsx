@@ -1,11 +1,15 @@
-import { type JSX, useCallback, useId, useState } from 'react';
+import { type JSX, useCallback, useState } from 'react';
+import { useTranslation } from 'next-i18next';
 import { ModalBody } from 'reactstrap';
 
 import { apiv3Post } from '~/client/util/apiv3-client';
-import { toastError, toastSuccess } from '~/client/util/toastr';
+import { toastSuccess } from '~/client/util/toastr';
+import { useAppTitle, useSiteUrl } from '~/states/global';
 
-import { describePairingOutcome } from './describe-pairing-outcome';
-import type { PairingOutcome } from './types';
+import { PairingFailureAlert } from './PairingFailureAlert';
+import { PairingField } from './PairingField';
+import type { PairingFailure, PairingOutcome } from './types';
+import { usePairingFailureView } from './use-pairing-failure-view';
 
 interface PairingFormState {
   readonly registrationCode: string;
@@ -14,14 +18,20 @@ interface PairingFormState {
   readonly growiLabel: string;
 }
 
-const EMPTY_PAIRING_FORM: PairingFormState = {
-  registrationCode: '',
-  proxyUri: '',
-  growiUri: '',
-  growiLabel: '',
-};
+/** What to tell the administrator: a known failed outcome, or a failure that produced no outcome (e.g. the request itself failed). */
+type FailureNotice =
+  | { readonly kind: 'outcome'; readonly failure: PairingFailure }
+  | { readonly kind: 'no-outcome' };
 
-/** Pairing form: paste a registration code the proxy issued (task 7.3). Rendered inside `PairingSection`'s modal, so its state is dropped whenever the modal closes. */
+const PROXY_URI_EXAMPLE = 'https://chat-proxy.example.com';
+const GROWI_URI_EXAMPLE = 'https://wiki.example.com';
+const KEY = 'chat_integration.pairing';
+
+/**
+ * Pairing form: paste a registration code the proxy issued. Rendered inside
+ * `PairingSection`'s modal, so its state (including the failure notice) is
+ * dropped whenever the modal closes.
+ */
 export const PairingForm = ({
   encryptionConfigured,
   onPaired,
@@ -31,29 +41,31 @@ export const PairingForm = ({
   onPaired: () => void;
   onCancel: () => void;
 }): JSX.Element => {
-  const [form, setForm] = useState<PairingFormState>(EMPTY_PAIRING_FORM);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const { t } = useTranslation('admin');
+  const siteUrl = useSiteUrl();
+  const appTitle = useAppTitle();
+  const describeFailure = usePairingFailureView();
 
-  // useId() output is safe here (id=/htmlFor= use getElementById, which does
-  // not parse the colons useId() produces as CSS) -- see
-  // apps/app/.claude/rules/ui-pitfalls.md. Only a reactstrap `target` prop
-  // would be unsafe, and none of these fields use one.
-  const registrationCodeId = useId();
-  const proxyUriId = useId();
-  const growiUriId = useId();
-  const growiLabelId = useId();
+  const [form, setForm] = useState<PairingFormState>(() => ({
+    registrationCode: '',
+    proxyUri: '',
+    growiUri: siteUrl ?? '',
+    growiLabel: appTitle,
+  }));
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [notice, setNotice] = useState<FailureNotice | null>(null);
 
   const handleChange = useCallback(
-    (field: keyof PairingFormState) =>
-      (e: React.ChangeEvent<HTMLInputElement>) => {
-        setForm((prev) => ({ ...prev, [field]: e.target.value }));
-      },
+    (field: keyof PairingFormState) => (value: string) => {
+      setForm((prev) => ({ ...prev, [field]: value }));
+    },
     [],
   );
 
   const handleSubmit = useCallback(
     async (e: React.FormEvent) => {
       e.preventDefault();
+      setNotice(null);
       setIsSubmitting(true);
       try {
         const res = await apiv3Post<PairingOutcome>(
@@ -62,75 +74,64 @@ export const PairingForm = ({
         );
         const outcome = res.data;
         if (outcome.status === 'paired') {
-          toastSuccess(describePairingOutcome(outcome));
+          toastSuccess(t(`${KEY}.success`));
           onPaired();
         } else {
-          toastError(describePairingOutcome(outcome));
+          setNotice({ kind: 'outcome', failure: outcome });
         }
-      } catch (err) {
-        toastError(err);
+      } catch {
+        setNotice({ kind: 'no-outcome' });
       } finally {
         setIsSubmitting(false);
       }
     },
-    [form, onPaired],
+    [form, onPaired, t],
   );
+
+  const failureView =
+    notice?.kind === 'outcome' ? describeFailure(notice.failure) : null;
 
   return (
     <form onSubmit={handleSubmit}>
       <ModalBody>
-        <div className="mb-2">
-          <label className="form-label" htmlFor={registrationCodeId}>
-            Registration code
-          </label>
-          <input
-            id={registrationCodeId}
-            type="text"
-            className="form-control"
-            value={form.registrationCode}
-            onChange={handleChange('registrationCode')}
-            required
+        {failureView != null && (
+          <PairingFailureAlert
+            title={failureView.title}
+            steps={failureView.steps}
           />
-        </div>
-        <div className="mb-2">
-          <label className="form-label" htmlFor={proxyUriId}>
-            Proxy URL
-          </label>
-          <input
-            id={proxyUriId}
-            type="text"
-            className="form-control"
-            value={form.proxyUri}
-            onChange={handleChange('proxyUri')}
-            required
-          />
-        </div>
-        <div className="mb-2">
-          <label className="form-label" htmlFor={growiUriId}>
-            This GROWI's URL
-          </label>
-          <input
-            id={growiUriId}
-            type="text"
-            className="form-control"
-            value={form.growiUri}
-            onChange={handleChange('growiUri')}
-            required
-          />
-        </div>
-        <div className="mb-0">
-          <label className="form-label" htmlFor={growiLabelId}>
-            Label to show the chat service
-          </label>
-          <input
-            id={growiLabelId}
-            type="text"
-            className="form-control"
-            value={form.growiLabel}
-            onChange={handleChange('growiLabel')}
-            required
-          />
-        </div>
+        )}
+        {notice?.kind === 'no-outcome' && (
+          <PairingFailureAlert title={t(`${KEY}.generic_failure`)} />
+        )}
+        <PairingField
+          label={t(`${KEY}.registration_code.label`)}
+          hint={t(`${KEY}.registration_code.hint`)}
+          placeholder={t(`${KEY}.registration_code.placeholder`)}
+          value={form.registrationCode}
+          onChange={handleChange('registrationCode')}
+        />
+        <PairingField
+          label={t(`${KEY}.proxy_uri.label`)}
+          hint={t(`${KEY}.proxy_uri.hint`)}
+          placeholder={PROXY_URI_EXAMPLE}
+          value={form.proxyUri}
+          onChange={handleChange('proxyUri')}
+        />
+        <PairingField
+          label={t(`${KEY}.growi_uri.label`)}
+          hint={t(`${KEY}.growi_uri.hint`)}
+          placeholder={GROWI_URI_EXAMPLE}
+          value={form.growiUri}
+          onChange={handleChange('growiUri')}
+        />
+        <PairingField
+          label={t(`${KEY}.growi_label.label`)}
+          hint={t(`${KEY}.growi_label.hint`)}
+          placeholder={t(`${KEY}.growi_label.placeholder`)}
+          value={form.growiLabel}
+          onChange={handleChange('growiLabel')}
+          isLast
+        />
       </ModalBody>
       <div className="modal-footer">
         <button
@@ -139,14 +140,14 @@ export const PairingForm = ({
           onClick={onCancel}
           disabled={isSubmitting}
         >
-          Cancel
+          {t(`${KEY}.cancel`)}
         </button>
         <button
           type="submit"
           className="btn btn-primary"
           disabled={!encryptionConfigured || isSubmitting}
         >
-          {isSubmitting ? 'Pairing…' : 'Pair'}
+          {t(isSubmitting ? `${KEY}.submitting` : `${KEY}.submit`)}
         </button>
       </div>
     </form>

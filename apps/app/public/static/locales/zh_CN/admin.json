@@ -1507,6 +1507,34 @@
       "none": "不支持",
       "unverified": "未验证"
     },
+    "pairing": {
+      "heading": "连接",
+      "add_button": "添加连接",
+      "modal_title": "添加连接",
+      "cancel": "取消",
+      "submit": "连接",
+      "submitting": "正在连接…",
+      "success": "已添加连接。",
+      "generic_failure": "无法添加连接。请稍后重试。",
+      "registration_code": {
+        "label": "注册码",
+        "placeholder": "粘贴您收到的代码",
+        "hint": "在聊天服务中发放的代码。只能使用一次，过一段时间后会失效。"
+      },
+      "proxy_uri": {
+        "label": "代理的 URL",
+        "hint": "在 GROWI 与聊天服务之间转接的服务（代理）的 URL。如果不清楚，请询问运维该服务的人员。"
+      },
+      "growi_uri": {
+        "label": "此 GROWI 的 URL",
+        "hint": "代理用来访问此 GROWI 的 URL。必须能从代理访问。"
+      },
+      "growi_label": {
+        "label": "显示名称",
+        "placeholder": "例如：团队 Wiki",
+        "hint": "在聊天服务中显示的此 GROWI 的名称。"
+      }
+    },
     "pairing_failure": {
       "code_expired": {
         "title": "注册码已过期。",

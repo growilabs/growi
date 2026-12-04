@@ -1508,6 +1508,34 @@
       "none": "非対応",
       "unverified": "未確認"
     },
+    "pairing": {
+      "heading": "接続",
+      "add_button": "接続を追加",
+      "modal_title": "接続を追加",
+      "cancel": "キャンセル",
+      "submit": "接続する",
+      "submitting": "接続しています…",
+      "success": "接続を追加しました。",
+      "generic_failure": "接続を追加できませんでした。しばらくしてから、もう一度試してください。",
+      "registration_code": {
+        "label": "登録コード",
+        "placeholder": "受け取ったコードを貼り付け",
+        "hint": "チャットサービスで発行されたコードです。一度しか使えず、しばらくすると期限が切れます。"
+      },
+      "proxy_uri": {
+        "label": "proxy の URL",
+        "hint": "GROWI とチャットサービスのあいだを取り次ぐサービス（proxy）の URL です。分からないときは、運用している人に確認してください。"
+      },
+      "growi_uri": {
+        "label": "この GROWI の URL",
+        "hint": "proxy がこの GROWI に届くために使う URL です。proxy から到達できる必要があります。"
+      },
+      "growi_label": {
+        "label": "表示名",
+        "placeholder": "例: チームの Wiki",
+        "hint": "チャットサービスで、この GROWI を示す名前です。"
+      }
+    },
     "pairing_failure": {
       "code_expired": {
         "title": "登録コードの有効期限が切れています。",

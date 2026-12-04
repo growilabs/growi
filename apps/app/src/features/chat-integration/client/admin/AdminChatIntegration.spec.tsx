@@ -839,7 +839,7 @@ describe('AdminChatIntegration', () => {
     user: ReturnType<typeof userEvent.setup>,
   ): Promise<void> => {
     const openButton = await screen.findByRole('button', {
-      name: /add connection/i,
+      name: 'chat_integration.pairing.add_button',
     });
     await waitFor(() => {
       expect(openButton).toBeEnabled();
@@ -851,19 +851,21 @@ describe('AdminChatIntegration', () => {
     user: ReturnType<typeof userEvent.setup>,
   ): Promise<void> => {
     await user.type(
-      await screen.findByLabelText(/registration code/i),
+      await screen.findByLabelText(
+        'chat_integration.pairing.registration_code.label',
+      ),
       'the-code',
     );
     await user.type(
-      screen.getByLabelText(/proxy url/i),
+      screen.getByLabelText('chat_integration.pairing.proxy_uri.label'),
       'https://proxy.example.test',
     );
     await user.type(
-      screen.getByLabelText(/this growi's url/i),
+      screen.getByLabelText('chat_integration.pairing.growi_uri.label'),
       'https://growi.example.test',
     );
     await user.type(
-      screen.getByLabelText(/label to show the chat service/i),
+      screen.getByLabelText('chat_integration.pairing.growi_label.label'),
       'My GROWI',
     );
   };
@@ -888,7 +890,9 @@ describe('AdminChatIntegration', () => {
         ([url]) => url === '/chat-integration/admin/relations',
       ).length;
     const readsBefore = relationListReads();
-    await user.click(screen.getByRole('button', { name: /^pair$/i }));
+    await user.click(
+      screen.getByRole('button', { name: 'chat_integration.pairing.submit' }),
+    );
 
     await waitFor(() => {
       expect(relationListReads()).toBeGreaterThan(readsBefore);
@@ -904,13 +908,17 @@ describe('AdminChatIntegration', () => {
       const warning = await screen.findByTestId(
         'grw-chat-integration-encryption-warning',
       );
-      const heading = screen.getByRole('heading', { name: 'Connections' });
+      const heading = screen.getByRole('heading', {
+        name: 'chat_integration.pairing.heading',
+      });
       expect(
         warning.compareDocumentPosition(heading) &
           Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy();
       expect(
-        screen.getByRole('button', { name: /add connection/i }),
+        screen.getByRole('button', {
+          name: 'chat_integration.pairing.add_button',
+        }),
       ).toBeDisabled();
     });
 
@@ -950,7 +958,9 @@ describe('AdminChatIntegration', () => {
     ).toBeInTheDocument();
     await waitFor(() => {
       expect(
-        screen.getByRole('button', { name: /add connection/i }),
+        screen.getByRole('button', {
+          name: 'chat_integration.pairing.add_button',
+        }),
       ).toBeEnabled();
     });
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();

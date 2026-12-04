@@ -1508,6 +1508,34 @@
       "none": "지원 안 함",
       "unverified": "확인되지 않음"
     },
+    "pairing": {
+      "heading": "연결",
+      "add_button": "연결 추가",
+      "modal_title": "연결 추가",
+      "cancel": "취소",
+      "submit": "연결",
+      "submitting": "연결하는 중…",
+      "success": "연결을 추가했습니다.",
+      "generic_failure": "연결을 추가하지 못했습니다. 잠시 후 다시 시도해 주세요.",
+      "registration_code": {
+        "label": "등록 코드",
+        "placeholder": "받은 코드를 붙여넣기",
+        "hint": "채팅 서비스에서 발급된 코드입니다. 한 번만 사용할 수 있으며 일정 시간이 지나면 만료됩니다."
+      },
+      "proxy_uri": {
+        "label": "프록시의 URL",
+        "hint": "GROWI와 채팅 서비스 사이를 중계하는 서비스(프록시)의 URL입니다. 모르면 운영하는 사람에게 확인하세요."
+      },
+      "growi_uri": {
+        "label": "이 GROWI의 URL",
+        "hint": "프록시가 이 GROWI에 접근할 때 사용하는 URL입니다. 프록시에서 접근할 수 있어야 합니다."
+      },
+      "growi_label": {
+        "label": "표시 이름",
+        "placeholder": "예: 팀 Wiki",
+        "hint": "채팅 서비스에서 이 GROWI를 나타내는 이름입니다."
+      }
+    },
     "pairing_failure": {
       "code_expired": {
         "title": "등록 코드의 유효 기간이 만료되었습니다.",
