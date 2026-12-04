@@ -8,6 +8,8 @@ paths:
   - "packages/**/*.tsx"
   - "packages/**/*.js"
   - "packages/**/*.jsx"
+  - "bin/**/*.ts"
+  - "bin/**/*.js"
 ---
 
 # Module Design

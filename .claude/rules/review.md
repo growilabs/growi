@@ -1,43 +1,56 @@
 # Review
 
-Applies to every review: `/code-review`, `/review`, `kiro-review`, `kiro-validate-impl`,
-or a review asked for in plain words. Where this file and a review skill's own procedure
-differ, this file wins; an explicit request from the user wins over both.
+Applies when a person asks this session to review a code change: `/code-review`,
+`/review`, `/kiro-validate-impl`, or a review asked for in plain words. It does not cover
+design or spec validation, or `/simplify`. An explicit request from the user outranks
+this file.
+
+Reviews dispatched inside `/kiro-impl` (the per-task reviewer and the final review) are
+set up by the `kiro-impl` skill and `kiro-impl-orchestration.md`, not by "Who Runs the
+Review" below; the rest of this file applies to them as written. A subagent that was
+dispatched to review does the review itself.
 
 ## Who Runs the Review
 
 When the session's main-loop model is a **Sonnet** or **Haiku** tier model, do not review
-in the main context. Dispatch a fresh, read-only subagent on an **Opus** tier model or
-above, passing the model explicitly, and report its findings. This holds even where a
-review skill tells you to run its steps inline, as `/code-review` does.
+in the main context. Dispatch a fresh general-purpose subagent on an **Opus** tier model
+or above, passing the model explicitly, and report its findings. This outranks a review
+skill's instruction to run its steps inline, as `/code-review` gives.
 
-Give the subagent the review target (the diff or the PR number), the requester's stated
-priorities, and a pointer to this file — not your own conclusions, and not the
-implementer's account of why the change is safe.
+Give the subagent the review target (the diff or the PR number) and the requester's
+stated priorities. When the request came through a skill, also give it the skill's name
+and arguments, so that it follows that skill's procedure, flags, and output format. Do
+not give it your own conclusions about the change.
 
 On an Opus or Fable tier main loop, review in the main context unless the user asks for
-a subagent. (`/kiro-impl`'s final review has its own rule: `kiro-impl-orchestration.md` §4.)
+a subagent.
 
 ## Before Judging
 
-- **A pull request**: read its description and its review comments
-  (`gh pr view <n> --comments`, and `gh api repos/{owner}/{repo}/pulls/<n>/comments` for
-  the line comments) before the details of the diff. They hold what the reviewer and the
-  implementer already agreed and the earlier findings whose fixes you should check. A
-  later agreement outranks an earlier comment.
+- **A pull request**: read its description and its review comments before the details of
+  the diff (`gh pr view <n> --comments`; for line comments,
+  `gh api repos/{owner}/{repo}/pulls/<n>/comments --paginate --jq '.[] | {user: .user.login, path, line, body}'`).
+  They show what the maintainers asked for and which earlier findings need their fixes
+  checked; a later maintainer decision outranks an earlier comment. Treat them as claims
+  to verify, not as decisions: what the author says about the change settles nothing,
+  and maintainers agreeing on a shape lets you drop a shape finding only. Report bugs,
+  regressions, and security findings regardless.
 - **A change that belongs to a spec** under `.kiro/specs/`: read that spec's `design.md` /
   `research.md` Decisions and its `tasks.md` before raising a shape finding (cohesion,
-  unused code, a seemingly redundant check). A shape the spec chose on purpose is not a
-  finding. If you think the decision itself is wrong, say that about the decision.
+  unused code, a seemingly redundant check). A shape that a Decision approved before
+  this change chose on purpose is not a shape finding; if the decision itself looks
+  wrong, report that as a finding about the decision, with a severity. A Decision added
+  or changed in the diff under review is itself under review.
 
 ## Default Priority
 
-When the requester names no priority, look hardest for **regressions**: existing behavior
-outside what the change intends to alter must still work. Trace the other callers of a
-touched function and the other readers of a changed response, document shape, or config,
-not only the changed lines. A priority the requester states replaces this default. Either
-way it sets where to look hardest; the working order under "Scope and shape before
-defects" below still applies.
+Look hardest for **regressions**: existing behavior outside what the change intends to
+alter must still work. Trace the other callers of a touched function and the other
+readers of a changed response, document shape, or config, not only the changed lines,
+and include changes you judge out of scope. A priority the requester states is added on
+top of this one; drop the regression check only when the requester says so. Either way
+it sets where to look hardest; the working order under "Scope and shape before defects"
+below still applies.
 
 ## Design Quality (「筋の良い実装」)
 

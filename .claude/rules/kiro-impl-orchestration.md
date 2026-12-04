@@ -93,17 +93,24 @@ never take effect.
 
 ## 6. Trial: a `/simplify` pass before the final review
 
-After all tasks are implemented and before the §4 final review, run `/simplify` over the
-feature's whole diff. It looks only for reuse, needless complexity, wasted work, and
-symptom-level fixes, and it edits the code. That is why it goes before the final review:
-the review then covers the simplified code, and no separate regression check of the pass
-is needed. Its cleanup agents can run on a Sonnet tier model.
+After all tasks are implemented and before the §4 final review, run `/simplify`. It looks
+only for reuse, needless complexity, wasted work, and symptom-level fixes, and it edits
+the code. Its cleanup agents can run on a Sonnet tier model. Skip the pass only when the
+run changed no source code or the user says to.
 
-- Before applying a finding, check it against the spec's `design.md` / `research.md`
+- **Scope**: only the lines this run's task commits added or changed. Note the commit
+  before the first task and give `/simplify` the range from it. Do not rewrite test files
+  or spec documents, and do not edit outside the tasks' `_Boundary:_`.
+- **Before applying a finding**, check it against the spec's `design.md` / `research.md`
   Decisions, its `tasks.md`, and the existing tests. Skip a finding that contradicts a
-  decided shape or would change specified behavior, and list it as skipped with the reason.
-- After applying, re-run lint and tests for the packages the pass touched, and commit the
-  result separately from the task commits so the final reviewer can see what it changed.
+  decided shape or would change specified behavior. A check or branch that looks
+  redundant may be there because a per-task review asked for it; when you cannot tell
+  why it exists, skip it. List every skipped finding with the reason.
+- **After applying**, re-run lint and tests for the packages the pass touched, and commit
+  the result separately from the task commits.
+- **Hand that commit to the final reviewer** and have it read the pass's diff line by
+  line against the tasks' acceptance criteria and the existing behavior. The final
+  review does not otherwise re-check per-task criteria, so nothing else reads these edits.
 - In the run summary, report the findings fixed, the findings skipped, and the final
   review's verdict.
 
