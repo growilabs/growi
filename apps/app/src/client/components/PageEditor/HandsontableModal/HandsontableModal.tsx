@@ -572,7 +572,7 @@ const HandsontableModalSubstance = (
           ref={(c) => {
             setHotTableContainer(c);
           }}
-          className="hot-table-container px-3"
+          className="hot-table-container mx-3"
         >
           <HotTable
             ref={(c) => {
