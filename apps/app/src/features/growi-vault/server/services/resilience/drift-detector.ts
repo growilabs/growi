@@ -157,8 +157,8 @@ export function createDriftDetector(deps: DriftDetectorDeps): DriftDetector {
 
   /**
    * Releases the taken-over ids the tick settled: written, or with nothing to
-   * write (see growi-vault-resilience design.md, DriftDetector). A failure leaves them recorded, so
-   * the next tick writes them again, which is harmless.
+   * write. A failure leaves them recorded, so the next tick writes them again,
+   * which is harmless (see growi-vault-resilience design.md, DriftDetector).
    */
   async function releaseSettled(
     takenOver: TakenOverChanges,

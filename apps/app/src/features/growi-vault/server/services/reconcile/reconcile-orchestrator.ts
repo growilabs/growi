@@ -178,7 +178,8 @@ export function createReconcileOrchestrator(
 
   /** Buffers a read page in each of its namespaces, flushing full buffers. */
   async function bufferPage(
-    page: StreamedPage & { revision: { toString(): string } },
+    page: StreamedPage,
+    revision: { toString(): string },
     namespaceBuffers: Map<string, BulkUpsertEntry[]>,
   ): Promise<void> {
     const { current: namespaces } =
@@ -186,7 +187,7 @@ export function createReconcileOrchestrator(
     const entry: BulkUpsertEntry = {
       pageId: page._id.toString(),
       pagePath: page.path ?? '',
-      revisionId: page.revision.toString(),
+      revisionId: revision.toString(),
     };
 
     for (const ns of namespaces) {
@@ -298,10 +299,7 @@ export function createReconcileOrchestrator(
           continue;
         }
 
-        await bufferPage(
-          { ...page, revision: page.revision },
-          namespaceBuffers,
-        );
+        await bufferPage(page, page.revision, namespaceBuffers);
       }
 
       // Step 7: Flush remaining buffers after stream ends

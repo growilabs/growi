@@ -1,3 +1,4 @@
+import { isValidObjectId } from '@growi/core/dist/utils/objectid-utils';
 import type { FilterQuery } from 'mongoose';
 import mongoose from 'mongoose';
 
@@ -93,11 +94,9 @@ export interface RenameGate {
   releaseTakenOver(released: TakenOverChanges): Promise<void>;
 }
 
-const OBJECT_ID_PATTERN = /^[0-9a-f]{24}$/i;
-
 /** Resolves to null when no page has this id. */
 const readPagePath = async (pageId: string): Promise<string | null> => {
-  if (!OBJECT_ID_PATTERN.test(pageId)) {
+  if (!isValidObjectId(pageId)) {
     return null;
   }
   const page = await mongoose
@@ -121,6 +120,30 @@ const stoppedRenameFilter = (): FilterQuery<PageOperationDocument> => ({
   unprocessableExpiryDate: { $lte: stuckThreshold() },
 });
 
+/**
+ * Records the ids on the rename while it still runs; true when it did.
+ * Re-checking the running condition in the update closes the gap with a
+ * rename that finished after it was found. matchedCount, not modifiedCount,
+ * tells whether it holds the pages: $addToSet of ids already recorded matches
+ * without modifying.
+ */
+const recordOnRename = async (
+  renameId: mongoose.Types.ObjectId,
+  pageIds: ReadonlyArray<string>,
+): Promise<boolean> => {
+  const { matchedCount } = await PageOperation.updateOne(
+    { _id: renameId, ...runningRenameFilter() },
+    {
+      $addToSet: {
+        changedPageIds: {
+          $each: pageIds.map((id) => new mongoose.Types.ObjectId(id)),
+        },
+      },
+    },
+  );
+  return matchedCount > 0;
+};
+
 /** Holds the page on the running renames over this path, or admits it at this path. */
 const decide = async (
   pageId: string,
@@ -131,30 +154,22 @@ const decide = async (
     return { kind: 'write', pagePath };
   }
 
-  const running = runningRenameFilter();
   const candidates = await PageOperation.find(
     {
-      ...running,
+      ...runningRenameFilter(),
       $or: [{ fromPath: { $in: ancestors } }, { toPath: { $in: ancestors } }],
     },
     { fromPath: 1, toPath: 1 },
   ).lean();
 
-  const pageObjectId = new mongoose.Types.ObjectId(pageId);
-  // Re-checking the running condition in the update closes the gap with a
-  // rename that finished after the find. matchedCount, not modifiedCount,
-  // tells whether it holds the page: $addToSet of an id already recorded
-  // matches without modifying.
   const heldBy = await Promise.all(
     candidates.map(async ({ _id, fromPath, toPath }) => {
       if (toPath == null) {
         return null;
       }
-      const { matchedCount } = await PageOperation.updateOne(
-        { _id, ...running },
-        { $addToSet: { changedPageIds: pageObjectId } },
-      );
-      return matchedCount > 0 ? { fromPath, toPath } : null;
+      return (await recordOnRename(_id, [pageId]))
+        ? { fromPath, toPath }
+        : null;
     }),
   );
   const renames = heldBy.filter(
@@ -187,24 +202,6 @@ const admit = async (pageId: string): Promise<Admission> => {
     pagePath = rereadPath;
   }
   return pagePath == null ? { kind: 'gone' } : { kind: 'write', pagePath };
-};
-
-/** Records the ids on the rename while it still runs; true when it did. */
-const recordOnRename = async (
-  renameId: mongoose.Types.ObjectId,
-  pageIds: ReadonlyArray<string>,
-): Promise<boolean> => {
-  const { matchedCount } = await PageOperation.updateOne(
-    { _id: renameId, ...runningRenameFilter() },
-    {
-      $addToSet: {
-        changedPageIds: {
-          $each: pageIds.map((id) => new mongoose.Types.ObjectId(id)),
-        },
-      },
-    },
-  );
-  return matchedCount > 0;
 };
 
 /** Holds the pages on the running renames over their paths, as one update per rename. */
@@ -256,7 +253,7 @@ const admitMany = async (
 ): Promise<ReadonlyMap<string, Admission>> => {
   const byId = new Map(pages.map((page) => [page.id, page]));
   const candidates = [...byId.values()].filter((page) =>
-    OBJECT_ID_PATTERN.test(page.id),
+    isValidObjectId(page.id),
   );
   if (candidates.length === 0) {
     return new Map([...byId.keys()].map((id) => [id, { kind: 'gone' }]));
@@ -318,7 +315,7 @@ const takeOverStuckChanges = async (): Promise<TakenOverChanges> => {
 
 const toObjectIds = (ids: ReadonlyArray<string>): mongoose.Types.ObjectId[] =>
   ids
-    .filter((id) => OBJECT_ID_PATTERN.test(id))
+    .filter((id) => isValidObjectId(id))
     .map((id) => new mongoose.Types.ObjectId(id));
 
 // Only the renames taken over, and only while still stopped: a rename that

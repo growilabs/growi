@@ -45,28 +45,26 @@ export const createVaultRenameFinishedHandler = (
   return async ({ fromPath, toPath, changedPageIds }) => {
     const pages = await findChangedPages(changedPageIds);
 
-    const results = await Promise.allSettled(
+    const results = await Promise.all(
       pages.map(async (page) => {
         const revisionId = resolveRevisionId(page.revision);
         if (revisionId == null) {
           return false;
         }
-        await dispatcher.onPageChanged({ type: 'update', page, revisionId });
-        return true;
+        try {
+          await dispatcher.onPageChanged({ type: 'update', page, revisionId });
+          return true;
+        } catch (err) {
+          logger.warn(
+            { err, pageId: page._id.toString() },
+            'vault-dispatcher: failed to write a page held during a rename',
+          );
+          return false;
+        }
       }),
     );
 
-    let written = 0;
-    results.forEach((result, i) => {
-      if (result.status === 'rejected') {
-        logger.warn(
-          { err: result.reason, pageId: pages[i]._id.toString() },
-          'vault-dispatcher: failed to write a page held during a rename',
-        );
-      } else if (result.value) {
-        written++;
-      }
-    });
+    const written = results.filter(Boolean).length;
     logger.debug(
       { fromPath, toPath, held: changedPageIds.length, written },
       'vault-dispatcher: wrote the pages held during a rename',
