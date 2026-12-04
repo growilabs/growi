@@ -62,6 +62,10 @@ describe('PageRedirect', () => {
     );
   };
 
+  // Without MONGO_URI no migration runs, so the index is built here, before any test
+  // that depends on fromPath being unique.
+  beforeAll(restoreIndexes);
+
   describe('.removePageRedirectsByToPath (duplicate fromPath)', () => {
     test('shoud remove only the document pointing at the path, not its duplicate', async () => {
       // Same reachable state as the batch static's duplicate case: two documents
@@ -417,6 +421,9 @@ describe('PageRedirect', () => {
           where: { fromPath: '/org/path1' },
         }),
       ).toMatchObject({ toPath: '/original-target' });
+      expect(
+        await prisma.pageredirects.count({ where: { fromPath: '/org/path1' } }),
+      ).toBe(1);
       expect(
         await prisma.pageredirects.findFirst({
           where: { fromPath: '/org/path2' },

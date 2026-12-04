@@ -5,9 +5,8 @@ const logger = loggerFactory('growi:migrate:add-unique-index-to-pageredirects');
 const COLLECTION = 'pageredirects';
 const MONGO_DUPLICATE_KEY_ERROR_CODE = 11000;
 
-// Mongoose's autoIndex built this index on connect until the PageRedirect schema was
-// removed. createIndex is a no-op where it already exists, including Mongoose's copy,
-// which only adds `background: true`.
+// Existing databases already hold this index, built by Mongoose's autoIndex with
+// `background: true`; createIndex is a no-op on it.
 export async function up(db) {
   logger.info('Apply migration');
 

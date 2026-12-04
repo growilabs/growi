@@ -11,8 +11,8 @@ vi.mock('~/utils/logger', () => ({ default: () => mocks.logger }));
 
 describe('add-unique-index-to-pageredirects', () => {
   let migrate: typeof import('./20261204120000-add-unique-index-to-pageredirects');
-  // A database of this test's own: dropping `pageredirects` in the worker's shared
-  // database would leave the files that run after this one without the unique index.
+  // A database of this test's own, empty: the database each test file gets is cloned from
+  // a template that has already run this migration, so it holds the index from the start.
   let db: Db;
 
   const indexesByName = async () => {
