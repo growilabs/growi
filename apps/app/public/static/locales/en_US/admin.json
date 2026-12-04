@@ -1448,6 +1448,46 @@
     "permissions": {
       "creates_pages_notice": "This command can create pages in GROWI. Allow it only in places (channels or DMs) where creating pages is acceptable.",
       "allow_in_direct_message": "Allow use in direct messages (including Slack's AI app screen)"
+    },
+    "status": {
+      "active": "In use",
+      "unpaired": "Disconnected",
+      "connection_lost": "Connection lost"
+    },
+    "health": {
+      "connected": "Connected",
+      "reconnecting": "Reconnecting",
+      "failed": "Connection failed",
+      "not_applicable": "Not applicable"
+    },
+    "platform": {
+      "slack": "Slack",
+      "discord": "Discord",
+      "teams": "Microsoft Teams",
+      "mattermost": "Mattermost"
+    },
+    "capability": {
+      "ephemeral_message": "Ephemeral messages",
+      "direct_message": "Direct messages",
+      "slash_command": "Slash commands",
+      "mention": "Mentions",
+      "modal": "Modals",
+      "interactive_actions": "Interactive buttons",
+      "card": "Cards",
+      "link_preview": "Link previews",
+      "fetch_messages": "Reading message history",
+      "plain_reply": "Plain replies",
+      "agent_answer_in_thread": "Agent answers in threads",
+      "agent_continue_conversation": "Agent continues a conversation",
+      "conversation_summary": "Conversation summaries",
+      "ephemeral_in_unreplied_thread": "Ephemeral replies in unreplied threads",
+      "free_text_agent_in_direct": "Free-text agent in direct messages"
+    },
+    "capability_level": {
+      "full": "Supported",
+      "degraded": "Partially supported",
+      "none": "Not supported",
+      "unverified": "Not verified"
     }
   }
 }

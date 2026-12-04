@@ -1436,6 +1436,46 @@
     "permissions": {
       "creates_pages_notice": "此命令可能会在 GROWI 中创建页面。请仅在允许创建页面的位置（频道或私信）中启用。",
       "allow_in_direct_message": "允许在私信中使用（包括 Slack 的 AI 应用界面）"
+    },
+    "status": {
+      "active": "使用中",
+      "unpaired": "已断开",
+      "connection_lost": "连接已中断"
+    },
+    "health": {
+      "connected": "已连接",
+      "reconnecting": "正在重新连接",
+      "failed": "连接失败",
+      "not_applicable": "不适用"
+    },
+    "platform": {
+      "slack": "Slack",
+      "discord": "Discord",
+      "teams": "Microsoft Teams",
+      "mattermost": "Mattermost"
+    },
+    "capability": {
+      "ephemeral_message": "仅本人可见的消息",
+      "direct_message": "私信",
+      "slash_command": "斜杠命令",
+      "mention": "提及",
+      "modal": "模态窗口",
+      "interactive_actions": "交互按钮",
+      "card": "卡片",
+      "link_preview": "链接预览",
+      "fetch_messages": "读取消息历史",
+      "plain_reply": "普通回复",
+      "agent_answer_in_thread": "在主题串中回答的代理",
+      "agent_continue_conversation": "代理继续对话",
+      "conversation_summary": "对话摘要",
+      "ephemeral_in_unreplied_thread": "在无回复的主题串中发送仅本人可见的回复",
+      "free_text_agent_in_direct": "私信中的自由文本代理"
+    },
+    "capability_level": {
+      "full": "支持",
+      "degraded": "部分支持",
+      "none": "不支持",
+      "unverified": "未验证"
     }
   }
 }

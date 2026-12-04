@@ -1437,6 +1437,46 @@
     "permissions": {
       "creates_pages_notice": "このコマンドは GROWI にページを作成することがあります。ページを作成してよい場所（チャンネルや DM）にだけ許可してください。",
       "allow_in_direct_message": "DM（Slack の AI アプリの画面を含む）で使わせる"
+    },
+    "status": {
+      "active": "使用中",
+      "unpaired": "切断済み",
+      "connection_lost": "接続が切れています"
+    },
+    "health": {
+      "connected": "接続中",
+      "reconnecting": "再接続中",
+      "failed": "接続に失敗",
+      "not_applicable": "該当なし"
+    },
+    "platform": {
+      "slack": "Slack",
+      "discord": "Discord",
+      "teams": "Microsoft Teams",
+      "mattermost": "Mattermost"
+    },
+    "capability": {
+      "ephemeral_message": "本人にだけ見えるメッセージ",
+      "direct_message": "ダイレクトメッセージ",
+      "slash_command": "スラッシュコマンド",
+      "mention": "メンション",
+      "modal": "モーダル",
+      "interactive_actions": "対話ボタン",
+      "card": "カード",
+      "link_preview": "リンクのプレビュー",
+      "fetch_messages": "メッセージ履歴の取得",
+      "plain_reply": "通常の返信",
+      "agent_answer_in_thread": "スレッドでのエージェントの回答",
+      "agent_continue_conversation": "エージェントとの会話の継続",
+      "conversation_summary": "会話の要約",
+      "ephemeral_in_unreplied_thread": "返信のないスレッドでの本人向け返信",
+      "free_text_agent_in_direct": "ダイレクトメッセージでの自由入力のエージェント"
+    },
+    "capability_level": {
+      "full": "対応",
+      "degraded": "一部対応",
+      "none": "非対応",
+      "unverified": "未確認"
     }
   }
 }

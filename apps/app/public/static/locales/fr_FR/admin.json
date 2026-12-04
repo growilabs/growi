@@ -1434,6 +1434,46 @@
     "permissions": {
       "creates_pages_notice": "Cette commande peut créer des pages dans GROWI. Ne l'autorisez que dans les endroits (canaux ou messages privés) où la création de pages est acceptable.",
       "allow_in_direct_message": "Autoriser l'utilisation dans les messages privés (y compris l'écran de l'application IA de Slack)"
+    },
+    "status": {
+      "active": "Utilisée",
+      "unpaired": "Déconnectée",
+      "connection_lost": "Connexion perdue"
+    },
+    "health": {
+      "connected": "Connectée",
+      "reconnecting": "Reconnexion en cours",
+      "failed": "Échec de la connexion",
+      "not_applicable": "Sans objet"
+    },
+    "platform": {
+      "slack": "Slack",
+      "discord": "Discord",
+      "teams": "Microsoft Teams",
+      "mattermost": "Mattermost"
+    },
+    "capability": {
+      "ephemeral_message": "Messages éphémères",
+      "direct_message": "Messages privés",
+      "slash_command": "Commandes slash",
+      "mention": "Mentions",
+      "modal": "Fenêtres modales",
+      "interactive_actions": "Boutons interactifs",
+      "card": "Cartes",
+      "link_preview": "Aperçus de liens",
+      "fetch_messages": "Lecture de l’historique des messages",
+      "plain_reply": "Réponses simples",
+      "agent_answer_in_thread": "Réponses de l’agent dans un fil",
+      "agent_continue_conversation": "Poursuite d’une conversation par l’agent",
+      "conversation_summary": "Résumés de conversation",
+      "ephemeral_in_unreplied_thread": "Réponses éphémères dans un fil sans réponse",
+      "free_text_agent_in_direct": "Agent en saisie libre dans les messages privés"
+    },
+    "capability_level": {
+      "full": "Pris en charge",
+      "degraded": "Partiellement pris en charge",
+      "none": "Non pris en charge",
+      "unverified": "Non vérifié"
     }
   }
 }
