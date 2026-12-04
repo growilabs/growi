@@ -25,7 +25,6 @@ const SCOPE_LABEL_KEYS: Readonly<Record<BackfillScopeKind, string>> = {
   [BackfillScopeKind.SINCE]: 'admin:backlinks_backfill.scope_since',
 };
 
-/** The scope picker and Start. */
 export const BackfillScopeForm = ({
   disabled,
   onStart,

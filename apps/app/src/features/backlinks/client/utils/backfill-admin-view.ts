@@ -20,6 +20,8 @@ export interface BackfillControls {
 export interface BackfillAdminView {
   readonly kind: BackfillAdminViewKind;
   readonly controls: BackfillControls;
+  /** Processed of `runTotal`, with the percent and the skipped pages. */
+  readonly showsProgress: boolean;
 }
 
 // design.md, "Admin settings (what the admin sees)".
@@ -58,10 +60,29 @@ const toKind = (state: BacklinksBackfillState): BackfillAdminViewKind => {
   }
 };
 
+// A completed run keeps `status` and `runTotal` until the next Start, so its 100% bar stays
+// under the coverage line until then. An empty run that left the coverage at `none` has no
+// line to sit under, and its "0 of 0 (100%)" would contradict "not started".
+const showsProgressOf = (
+  state: BacklinksBackfillState,
+  kind: BackfillAdminViewKind,
+): boolean => {
+  if (state.runTotal == null) return false;
+  if (kind === 'running' || kind === 'stopping') return true;
+  return (
+    state.status === 'complete' &&
+    !(kind === 'notStarted' && state.runTotal === 0)
+  );
+};
+
 /** The one state the admin settings show for the job, with the controls it offers. */
 export const toBackfillAdminView = (
   state: BacklinksBackfillState,
 ): BackfillAdminView => {
   const kind = toKind(state);
-  return { kind, controls: CONTROLS[kind] };
+  return {
+    kind,
+    controls: CONTROLS[kind],
+    showsProgress: showsProgressOf(state, kind),
+  };
 };

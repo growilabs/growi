@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useState } from 'react';
 import type { KeyedMutator } from 'swr';
 
 import { apiv3Post } from '~/client/util/apiv3-client';
@@ -25,41 +25,32 @@ export const useBackfillActions = (
 ): BackfillActions => {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const submit = useCallback(
-    async (send: () => Promise<{ data: StateResponse }>) => {
-      setIsSubmitting(true);
-      try {
-        const { state } = (await send()).data;
-        // The answer has no not-included count (only GET counts), and no command changes the
-        // coverage it depends on, so the cached count still holds.
-        await mutate(
-          (current) => (current == null ? current : { ...current, ...state }),
-          { revalidate: false },
-        );
-      } catch (err) {
-        toastError(err);
-      } finally {
-        setIsSubmitting(false);
-      }
-    },
-    [mutate],
-  );
+  // Its callers are plain onClick / onSubmit handlers, so nothing needs a stable identity.
+  const submit = async (send: () => Promise<{ data: StateResponse }>) => {
+    setIsSubmitting(true);
+    try {
+      const { state } = (await send()).data;
+      // The answer has no not-included count (only GET counts), and no command changes the
+      // coverage it depends on, so the cached count still holds.
+      await mutate(
+        (current) => (current == null ? current : { ...current, ...state }),
+        { revalidate: false },
+      );
+    } catch (err) {
+      toastError(err);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
-  const start = useCallback(
-    (request: BacklinksBackfillStartRequest) =>
-      submit(() =>
-        apiv3Post<StateResponse>('/backlinks-backfill/start', request),
-      ),
-    [submit],
-  );
-  const stop = useCallback(
-    () => submit(() => apiv3Post<StateResponse>('/backlinks-backfill/stop')),
-    [submit],
-  );
-  const resume = useCallback(
-    () => submit(() => apiv3Post<StateResponse>('/backlinks-backfill/resume')),
-    [submit],
-  );
+  const start = (request: BacklinksBackfillStartRequest) =>
+    submit(() =>
+      apiv3Post<StateResponse>('/backlinks-backfill/start', request),
+    );
+  const stop = () =>
+    submit(() => apiv3Post<StateResponse>('/backlinks-backfill/stop'));
+  const resume = () =>
+    submit(() => apiv3Post<StateResponse>('/backlinks-backfill/resume'));
 
   return { start, stop, resume, isSubmitting };
 };

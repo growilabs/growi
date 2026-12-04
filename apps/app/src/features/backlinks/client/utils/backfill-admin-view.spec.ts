@@ -117,3 +117,47 @@ describe('toBackfillAdminView', () => {
     expect(view.controls).toEqual(controls);
   });
 });
+
+describe('toBackfillAdminView showsProgress', () => {
+  it.each<[string, BacklinksBackfillState, boolean]>([
+    ['a request not yet claimed', stateOf({ status: 'requested' }), false],
+    [
+      'a running run',
+      stateOf({ status: 'running', runTotal: 100, processed: 10 }),
+      true,
+    ],
+    [
+      'a run stopping',
+      stateOf({ status: 'running', runTotal: 100, stopRequested: true }),
+      true,
+    ],
+    [
+      'a stopped run',
+      stateOf({ status: 'stopped', runTotal: 100, processed: 40 }),
+      false,
+    ],
+    [
+      'a failed run',
+      stateOf({ status: 'failed', runTotal: 100, retryAt: RETRY_AT }),
+      false,
+    ],
+    [
+      'a completed run with partial coverage',
+      stateOf({ ...PARTIAL, status: 'complete', runTotal: 150 }),
+      true,
+    ],
+    [
+      'a completed run that covered every page',
+      stateOf({ status: 'complete', coverage: 'all', runTotal: 150 }),
+      true,
+    ],
+    [
+      'an empty run that left the coverage at none',
+      stateOf({ status: 'complete', runTotal: 0 }),
+      false,
+    ],
+    ['coverage partial, idle', stateOf({ ...PARTIAL }), false],
+  ])('for %s: %s', (_label, state, showsProgress) => {
+    expect(toBackfillAdminView(state).showsProgress).toBe(showsProgress);
+  });
+});

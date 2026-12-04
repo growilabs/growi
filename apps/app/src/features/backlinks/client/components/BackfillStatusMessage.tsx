@@ -7,6 +7,7 @@ import {
   type BacklinksBackfillState,
 } from '../../interfaces/page-link-backfill';
 import type { BackfillAdminViewKind } from '../utils/backfill-admin-view';
+import { toBackfillProgressDisplay } from '../utils/backfill-progress';
 
 type Props = {
   readonly kind: BackfillAdminViewKind;
@@ -27,7 +28,6 @@ const LastError = ({ error }: { error: string | null }): JSX.Element => {
   );
 };
 
-/** The one line (or two, for a failure) that says where the backfill stands. */
 export const BackfillStatusMessage = ({ kind, state }: Props): JSX.Element => {
   const { t } = useTranslation('admin');
 
@@ -66,12 +66,12 @@ export const BackfillStatusMessage = ({ kind, state }: Props): JSX.Element => {
           </>
         );
       case 'stopped': {
-        const total = state.runTotal ?? 0;
+        const { processed, runTotal } = toBackfillProgressDisplay(state);
         return (
           <p>
             {t('admin:backlinks_backfill.stopped', {
-              processed: Math.min(state.processed, total),
-              total,
+              processed,
+              total: runTotal,
             })}
           </p>
         );

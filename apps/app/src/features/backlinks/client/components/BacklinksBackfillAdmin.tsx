@@ -28,17 +28,7 @@ export const BacklinksBackfillAdmin = (): JSX.Element => {
     );
   }
 
-  const { kind, controls } = toBackfillAdminView(state);
-  // A completed run keeps `status` and `runTotal` until the next Start, so its 100% bar stays
-  // under the coverage line on every read until then. An empty run that left the coverage at
-  // `none` has no line to sit under, so a "0 of 0 (100%)" bar would contradict "not started".
-  const isEmptyRunWithoutCoverage =
-    kind === 'notStarted' && state.runTotal === 0;
-  const showsProgress =
-    state.runTotal != null &&
-    (kind === 'running' ||
-      kind === 'stopping' ||
-      (state.status === 'complete' && !isEmptyRunWithoutCoverage));
+  const { kind, controls, showsProgress } = toBackfillAdminView(state);
 
   return (
     <>
