@@ -1624,6 +1624,28 @@
       "save_failed": "The notification destination could not be added. Check the values, then try again.",
       "deleted": "Notification destination deleted.",
       "delete_failed": "The notification destination could not be deleted. Reload the page and try again."
+    },
+    "disconnect": {
+      "title": "Disconnect from “{{name}}”?",
+      "deleted": {
+        "heading": "What will be deleted",
+        "body": "Channel permissions, notification destinations and the signing key. This cannot be undone."
+      },
+      "remain": {
+        "heading": "What will remain",
+        "body": "Users’ account links. They are kept for {{days}} days and are carried over if you reconnect the same workspace."
+      },
+      "notes": {
+        "heading": "Notes",
+        "body": "Disconnecting only takes effect on the GROWI side; the registration on the chat service side remains. To reconnect, first run `unregister` in the chat service."
+      },
+      "cancel": "Cancel",
+      "confirm": "Disconnect",
+      "success": "Disconnected.",
+      "failure": {
+        "generic": "The connection could not be disconnected. Try again in a little while.",
+        "relation_not_found": "This connection could not be found. It may already be disconnected. Reload the page to see the current connections."
+      }
     }
   }
 }

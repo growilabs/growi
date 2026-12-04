@@ -1610,6 +1610,28 @@
       "save_failed": "Impossible d’ajouter la destination de notification. Vérifiez les valeurs, puis réessayez.",
       "deleted": "Destination de notification supprimée.",
       "delete_failed": "Impossible de supprimer la destination de notification. Rechargez la page et réessayez."
+    },
+    "disconnect": {
+      "title": "Déconnecter « {{name}} » ?",
+      "deleted": {
+        "heading": "Ce qui sera supprimé",
+        "body": "Les autorisations de canaux, les destinations de notification et la clé de signature. Cette action est irréversible."
+      },
+      "remain": {
+        "heading": "Ce qui sera conservé",
+        "body": "Les associations de comptes des utilisateurs. Elles sont conservées {{days}} jours et reprises si vous reconnectez le même espace de travail."
+      },
+      "notes": {
+        "heading": "Remarques",
+        "body": "La déconnexion ne s’applique que côté GROWI ; l’enregistrement côté service de discussion subsiste. Pour vous reconnecter, exécutez d’abord `unregister` dans le service de discussion."
+      },
+      "cancel": "Annuler",
+      "confirm": "Déconnecter",
+      "success": "Connexion déconnectée.",
+      "failure": {
+        "generic": "La connexion n’a pas pu être déconnectée. Réessayez dans quelques instants.",
+        "relation_not_found": "Cette connexion est introuvable. Elle a peut-être déjà été déconnectée. Rechargez la page pour voir les connexions actuelles."
+      }
     }
   }
 }

@@ -94,3 +94,7 @@ export const deleteNotificationDestination = async (
     { channelId: destination.channelId, pathPattern: destination.pathPattern },
   );
 };
+
+export const unpairRelationFor = async (relationId: string): Promise<void> => {
+  await apiv3Post(`/chat-integration/admin/relations/${relationId}/unpair`, {});
+};

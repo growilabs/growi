@@ -10,6 +10,7 @@ import {
   deleteNotificationDestination,
   fetchChannelList,
   saveSettingsFor,
+  unpairRelationFor,
 } from './api';
 import type { AdminChannelListView, SaveSettingsOutcome } from './types';
 
@@ -87,6 +88,20 @@ describe('saveSettingsFor', () => {
     expect(apiv3Post).toHaveBeenCalledWith(
       '/chat-integration/admin/relations/rel1/settings',
       { channelPermissions },
+    );
+  });
+});
+
+describe('unpairRelationFor', () => {
+  it('posts an empty body to the relation-scoped unpair route', async () => {
+    vi.mocked(apiv3Post).mockResolvedValueOnce({
+      data: { status: 'unpaired' },
+    } as never);
+
+    await expect(unpairRelationFor('rel1')).resolves.toBeUndefined();
+    expect(apiv3Post).toHaveBeenCalledWith(
+      '/chat-integration/admin/relations/rel1/unpair',
+      {},
     );
   });
 });
