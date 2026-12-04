@@ -1,11 +1,12 @@
 import type React from 'react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Origin } from '@growi/core';
 import { pagePathUtils } from '@growi/core/dist/utils';
 import { useTranslation } from 'next-i18next';
 import { debounce } from 'throttle-debounce';
 
 import { useCreatePage } from '~/client/services/create-page/use-create-page';
+import { exist } from '~/client/services/page-operation';
 import { useToastrOnError } from '~/client/services/use-toastr-on-error';
 
 import PagePathAutoComplete from './PagePathAutoComplete';
@@ -45,18 +46,33 @@ export const PageCreateUnderForm = ({
     checkIsUsersHomepageDebounce(pageNameInput);
   }, [checkIsUsersHomepageDebounce, pageNameInput]);
 
-  const createInputPage = useCallback(
-    () =>
-      create(
-        {
-          ...resolvePageCreateTarget(pageNameInput),
-          wip: true,
-          origin: Origin.View,
-        },
+  useEffect(() => {
+    return () => checkIsUsersHomepageDebounce.cancel();
+  }, [checkIsUsersHomepageDebounce]);
+
+  // A ref, not state, so that a second click in the same tick is also rejected
+  const isSubmittingRef = useRef(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const createInputPage = useCallback(async () => {
+    if (isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
+    setIsSubmitting(true);
+
+    try {
+      const target = await resolvePageCreateTarget(
+        pageNameInput,
+        async (path) => (await exist(path)).isExist,
+      );
+      await create(
+        { ...target, wip: true, origin: Origin.View },
         { onTerminated },
-      ),
-    [create, onTerminated, pageNameInput],
-  );
+      );
+    } finally {
+      isSubmittingRef.current = false;
+      setIsSubmitting(false);
+    }
+  }, [create, onTerminated, pageNameInput]);
 
   const createInputPageWithToastr = useToastrOnError(createInputPage);
 
@@ -104,7 +120,7 @@ export const PageCreateUnderForm = ({
               data-testid="btn-create-page-under-below"
               className="grw-btn-create-page btn btn-outline-primary rounded-pill text-nowrap ms-3"
               onClick={createInputPageWithToastr}
-              disabled={isMatchedWithUserHomepagePath}
+              disabled={isMatchedWithUserHomepagePath || isSubmitting}
             >
               <span className="material-symbols-outlined">description</span>
               {t('Create')}

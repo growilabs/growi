@@ -5,6 +5,7 @@ import { createStore, Provider } from 'jotai';
 import { usePageCreateModalActions } from '~/states/ui/modal/page-create';
 
 const mockCreate = vi.hoisted(() => vi.fn());
+const mockExist = vi.hoisted(() => vi.fn());
 
 vi.mock('next-i18next', () => ({
   useTranslation: () => ({
@@ -17,6 +18,9 @@ vi.mock('react-i18next', () => ({
 }));
 vi.mock('~/client/services/create-page/use-create-page', () => ({
   useCreatePage: () => ({ isCreating: false, create: mockCreate }),
+}));
+vi.mock('~/client/services/page-operation', () => ({
+  exist: mockExist,
 }));
 vi.mock('~/client/services/create-page', () => ({
   useCreateTemplatePage: () => ({ createTemplate: vi.fn() }),
@@ -58,6 +62,13 @@ const getCreateUnderInput = () =>
   screen.getByPlaceholderText('Input page name');
 const clickCreateUnder = () =>
   userEvent.click(screen.getByTestId('btn-create-page-under-below'));
+
+beforeEach(() => {
+  mockCreate.mockResolvedValue(undefined);
+  mockExist.mockImplementation(async (path: string) => ({
+    isExist: path === '/Sandbox',
+  }));
+});
 
 afterEach(() => {
   cleanup();
@@ -111,5 +122,32 @@ describe('PageCreateModal "Create under" form', () => {
       }),
       expect.anything(),
     );
+  });
+
+  it('creates the typed page when the input ends with "/" but the page does not exist yet', async () => {
+    renderClosedModal();
+
+    await userEvent.click(screen.getByText('open-on-sandbox'));
+    await userEvent.type(getCreateUnderInput(), 'new-child/');
+    await clickCreateUnder();
+
+    expect(mockCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        path: '/Sandbox/new-child',
+        parentPath: '/Sandbox',
+      }),
+      expect.anything(),
+    );
+  });
+
+  it('sends only one create request while the previous one is still in progress', async () => {
+    mockCreate.mockReturnValue(new Promise(() => {}));
+    renderClosedModal();
+
+    await userEvent.click(screen.getByText('open-on-sandbox'));
+    await clickCreateUnder();
+    await clickCreateUnder();
+
+    expect(mockCreate).toHaveBeenCalledOnce();
   });
 });
