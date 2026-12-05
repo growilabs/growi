@@ -120,6 +120,8 @@ GROWI Vault の現行 bootstrap 機構は「完了状態の信頼性」を保証
 7. If drift 検出または補修処理中に失敗が発生した場合, the GROWI Vault Resilience Layer shall failure を WARN ログおよび audit log に記録し、次回周期で再試行する
 8. While bootstrapState が `done` 以外, the GROWI Vault Resilience Layer shall drift 検出を行わない（bootstrap 中は drift 概念自体が成立しないため）
 9. The GROWI Vault Resilience Layer shall hard delete（`pages` doc の物理削除）に由来する drift の回収を本要件の責務に含めず、event-driven sync の信頼性（および将来の `growi-vault-ha` spec）に委ねる旨を設計に明記する
+10. When drift 補修で書こうとしたページが走っている改名の範囲に入っている場合, the GROWI Vault Resilience Layer shall そのページを growi-vault-gateway の要件 4.9 と同じく保留し（`bulk-upsert` を書かない）、gateway の要件 4.18 と同じく改名の終了時の反映に任せる。範囲外のページは、そのときの DB にあるパスで書く（gateway の要件 4.15）
+11. When 改名が止まったとみなされた場合（growi-vault-gateway の要件 4.12）, the GROWI Vault Resilience Layer shall 各周期の最初に、その改名のあいだに保留されたページを補修の対象に加えて書き、書けたページと書くものが無いページだけを改名の記録から外す（書き込みに失敗したページは記録に残し、次の周期で書く。gateway の要件 4.23）
 
 ---
 

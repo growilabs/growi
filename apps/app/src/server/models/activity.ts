@@ -7,6 +7,7 @@ import mongoosePaginate from 'mongoose-paginate-v2';
 import type {
   AttachmentSnapshot,
   ChangeProposalReviewSnapshot,
+  CommentReactionSnapshot,
   IActivity,
   ISnapshot,
   SupportedActionType,
@@ -87,15 +88,7 @@ const activitySchema = new Schema<ActivityDocument>(
 );
 // activitySchema.index({ createdAt: 1 }); // Do not create index here because it is created by ActivityService as TTL index
 activitySchema.index({ target: 1, action: 1 });
-activitySchema.index(
-  {
-    user: 1,
-    target: 1,
-    action: 1,
-    createdAt: 1,
-  },
-  { unique: true },
-);
+// The { user, target, action, createdAt } compound index is owned by a migration, not declared here.
 activitySchema.plugin(mongoosePaginate);
 
 activitySchema.post('save', function () {
@@ -243,8 +236,9 @@ export type IActivityUpdateParameters = Omit<
  * casts. Add a new variant here when ISnapshot gains one, or its fields are
  * silently dropped on save.
  */
-type PersistableSnapshotFields = AttachmentSnapshot &
-  ChangeProposalReviewSnapshot;
+type PersistableSnapshotFields = Partial<
+  AttachmentSnapshot & ChangeProposalReviewSnapshot & CommentReactionSnapshot
+>;
 
 /**
  * Converts a plain `ISnapshot` to the Prisma composite update envelope.
@@ -278,6 +272,7 @@ function buildSnapshotUpdateEnvelope(
       pagePath: snap.pagePath,
       pageId: snap.pageId,
       fileSize: snap.fileSize,
+      emoji: snap.emoji,
       reviewChannel: snap.reviewChannel,
     },
   };
@@ -463,6 +458,7 @@ export const extension = Prisma.defineExtension((client) => {
               pagePath: snap?.pagePath,
               pageId: snap?.pageId,
               fileSize: snap?.fileSize,
+              emoji: snap?.emoji,
               reviewChannel: snap?.reviewChannel,
             };
 

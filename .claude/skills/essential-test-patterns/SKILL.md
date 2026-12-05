@@ -70,6 +70,20 @@ describe('MyComponent', () => {
 
 **Available globals**: `describe`, `it`, `test`, `expect`, `beforeEach`, `afterEach`, `beforeAll`, `afterAll`, `vi`
 
+### Adding Vitest to a package that has none
+
+Copy `packages/logger/vitest.config.ts` and the `types` entry of its `tsconfig.json`; the
+root `vitest.workspace.mts` picks up every `packages/*/vitest.config.ts`.
+
+### happy-dom
+
+A `*.spec.ts` file runs in the `node` environment; when one needs a DOM, put
+`// @vitest-environment happy-dom` on its first line. happy-dom's
+`DOMParser` does not parse `text/xml` as XML: it lower-cases tag names and treats a
+self-closing tag as an open one, nesting the following siblings inside it. Do not use it
+to check XML round-trips; use fixtures whose XML content is opaque (for example base64),
+or check in a real browser.
+
 ## Type-Safe Mocking with vitest-mock-extended
 
 ### Basic Usage
@@ -297,6 +311,21 @@ it('should handle errors', async () => {
   await expect(fetchDataWithError()).rejects.toThrow('Error');
 });
 ```
+
+
+### Timeouts built on `AbortSignal.timeout()`
+
+`vi.useFakeTimers()` cannot advance `AbortSignal.timeout()`: Node schedules it through
+the `node:timers` module, which the fake clock does not replace, so the signal never
+aborts however far the clock is advanced. Such a limit can only be tested in real time.
+Spying on `AbortSignal.timeout` instead tests how the code is written, not that the
+limit works (see `essential-test-design`).
+
+### Asserting on a very large value
+
+Pass a small derived value to `expect` (`x?.byteLength`, not a 64 MiB `Buffer`). When
+such an assertion fails, Vitest builds a diff of the value and the worker can run out of
+memory instead of reporting the failure.
 
 ## Advanced Assertions
 
