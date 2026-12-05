@@ -29,8 +29,11 @@ export interface DriftDetector {
    */
   start(): void;
 
-  /** Stop the interval so no further ticks fire. */
-  stop(): void;
+  /**
+   * Stop the interval so no further ticks fire, and wait for a running tick
+   * to finish.
+   */
+  stop(): Promise<void>;
 
   /**
    * Internal: run a single sweep tick.
@@ -131,6 +134,9 @@ export function createDriftDetector(deps: DriftDetectorDeps): DriftDetector {
   } = deps;
 
   let intervalHandle: ReturnType<typeof setInterval> | null = null;
+  // A tick that outlasts the interval makes the next ones skip, so two ticks
+  // never take over the same pages before either releases them.
+  let runningTick: Promise<void> | null = null;
 
   /**
    * Emit an optional audit activity. Failures are swallowed — audit log write
@@ -329,20 +335,30 @@ export function createDriftDetector(deps: DriftDetectorDeps): DriftDetector {
         detectedCount += 1;
 
         for (const namespace of namespaces) {
-          // Emit bulk-upsert instruction — NO remove instructions (v1 scope)
-          await vaultInstruction.create({
-            op: 'bulk-upsert',
-            payload: {
-              namespace,
-              entries: [
-                {
-                  pageId,
-                  pagePath: admission.pagePath,
-                  revisionId: revision.toString(),
-                },
-              ],
-            },
-          });
+          try {
+            // Emit bulk-upsert instruction — NO remove instructions (v1 scope)
+            await vaultInstruction.create({
+              op: 'bulk-upsert',
+              payload: {
+                namespace,
+                entries: [
+                  {
+                    pageId,
+                    pagePath: admission.pagePath,
+                    revisionId: revision.toString(),
+                  },
+                ],
+              },
+            });
+          } catch (err) {
+            const error = errorMessageOf(err);
+            await failTick(
+              'Drift sweep write failed',
+              `Writing the repair for page ${pageId} failed: ${error}`,
+              { pageId, error },
+            );
+            return;
+          }
           repairedCount += 1;
         }
       }
@@ -400,15 +416,26 @@ export function createDriftDetector(deps: DriftDetectorDeps): DriftDetector {
         clearInterval(intervalHandle);
       }
       intervalHandle = setInterval(() => {
-        void tick();
+        if (runningTick != null) return;
+        runningTick = tick()
+          .catch((err) => {
+            logger.warn(
+              { error: errorMessageOf(err) },
+              'Drift sweep tick failed',
+            );
+          })
+          .finally(() => {
+            runningTick = null;
+          });
       }, intervalMs);
     },
 
-    stop() {
+    async stop() {
       if (intervalHandle != null) {
         clearInterval(intervalHandle);
         intervalHandle = null;
       }
+      await runningTick;
     },
 
     _tick: tick,

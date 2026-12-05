@@ -693,7 +693,7 @@ export interface DriftStatus {
 | Requirements | 4.1-4.8, 4.10, 4.11, 5.3, 5.7 |
 
 **Responsibilities & Constraints**
-- 独立 setInterval（`VAULT_DRIFT_DETECTION_INTERVAL_MS`、default 300_000 ＝ 5 分）。
+- 独立 setInterval（`VAULT_DRIFT_DETECTION_INTERVAL_MS`、default 300_000 ＝ 5 分）。前の tick が終わっていなければ、その回は始めずに飛ばす（同じプロセスで 2 つの tick が、止まった改名から同じページを引き取って二度書かないため）。tick の中で拾われなかった失敗は WARN ログに残し、次の回は通常どおり始める。`stop()` は、走っている tick が終わるのを待ってから返る。
 - 各 tick で `bootstrapState !== 'done'` なら早期 return。
 - Sweep: `pages` から `{ updatedAt: { $gt: driftLastWatermark } }` を cursor で読む（**trash filter なし、status filter なし**——§設計前提: Trash の責務分離 に従い apps/app 層は trash 判定をしない）。
 - **上限超過時の挙動（scope-out signal）**: cursor が `VAULT_DRIFT_MAX_PAGES_PER_TICK`（default 10_000）件に到達した場合、それ以上は **drift sweep のスコープを逸脱した状態** と判断し、自動回収を試みない。具体的には:
@@ -716,7 +716,7 @@ export interface DriftStatus {
 - **watermark は保留したページの後ろまで進める**: 保留したページは改名の記録に必ず載るので、改名の終了時か、改名が止まった後の引き取りで書かれる。ずれ検出が後で拾い直す必要は無い
 - **件数は実際に書いたものだけを数える**: `driftDetectedSinceBoot`（admin UI に出す検出件数）は、`bulk-upsert` を書いたページの数を数える。`driftRepairsEmittedSinceBoot`（補修件数）は、書いた `bulk-upsert` の数、つまり書いたページとその namespace の組の数を数える。保留・`gone`・版の無いページはどちらにも数えない
 - **引き取ったページを記録から外す**: tick の最後に、書けたページと、書くものが無いページ（DB に無い、版が無い、新しく走っている改名が保留した）の ID を、読み出した改名の記録の ID とともに `releaseTakenOver()` に渡す。外す先は、その tick に読み出した記録のうち、まだ止まっているものだけである。書き込みに失敗したページは記録に残り、次の tick でもう一度引き取られる。版の無いページは、版が付くときに `updatedAt` が変わるので、後で watermark から拾われる。新しく走っている改名が保留したページは、その改名の終了時に書かれる
-- **失敗の扱い**: `takeOverStuckChanges` か `admitMany` が失敗したら、その tick を失敗として扱い（`driftLastError` に記録、`vault.resilience.drift-sweep-failed` を emit）、watermark は進めない。`releaseTakenOver` の失敗は WARN ログだけを残す。外せなかったページは次の tick でもう一度書かれるが、同じページを二度書いても結果は同じなので害は無い
+- **失敗の扱い**: `takeOverStuckChanges` か `admitMany`、または `bulk-upsert` の書き込みが失敗したら、その tick を失敗として扱い（`driftLastError` に記録、`vault.resilience.drift-sweep-failed` を emit）、watermark は進めない。`releaseTakenOver` の失敗は WARN ログだけを残す。外せなかったページは次の tick でもう一度書かれるが、同じページを二度書いても結果は同じなので害は無い
 
 > **設計の不変条件**: drift detector の責務は「changed page と、止まった改名から引き取ったページについて、RenameGate が書いてよいとしたものだけを、RenameGate が返したパスで `currentNamespaces` に `bulk-upsert` する」のみ。`/trash` 分岐 / status 分岐 / path strip / `remove` 発行は **すべて存在しない**——前 3 者は trash 責務分離の layering により vault-manager 側に閉じ、`remove` は per-page state tracking 不在により v1 では原理的に成立しない。
 

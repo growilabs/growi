@@ -942,7 +942,6 @@ describe('drift sweep in the assembled layer', () => {
       await layer.stop();
     }
 
-    // Overlapping ticks may write it twice, which is harmless.
-    expect(new Set(await upsertedPageIds())).toEqual(new Set([stuckPageId]));
+    expect(await upsertedPageIds()).toEqual([stuckPageId]);
   });
 });
