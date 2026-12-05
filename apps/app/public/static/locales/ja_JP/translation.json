@@ -38,7 +38,6 @@
   "Update": "更新",
   "Update Page": "ページを更新",
   "Error": "エラー",
-  "Retry": "再試行",
   "Warning": "注意",
   "Sign in": "ログイン",
   "Sign in with External auth": "{{signin}} でログイン",
@@ -273,7 +272,6 @@
     "password_is_not_set": "パスワードが設定されていません"
   },
   "share_links": {
-    "Share this page link to public": "外部に共有するリンクを発行する",
     "share_link_list": "共有リンクリスト",
     "share_link_management": "共有リンク管理",
     "delete_all_share_links": "全ての共有リンクを削除します",
@@ -286,7 +284,8 @@
     "Issue": "発行",
     "share_settings": "共有設定",
     "Invalid_Number_of_Date": "有効期限の日数には整数を入力してください",
-    "link_sharing_is_disabled": "リンクのシェアは無効化されています"
+    "link_sharing_is_disabled": "リンクのシェアは無効化されています",
+    "Share this page link to public": "外部に共有するリンクを発行する"
   },
   "API Settings": "API設定",
   "Other Settings": "その他の設定",
@@ -411,14 +410,6 @@
     "delete_comment": "コメントを削除しますか？",
     "comment_management_is_not_allowed": "コメントの操作が許可されていません。",
     "no_comments": "コメントはありません。"
-  },
-  "comment_reaction": {
-    "add_reaction": "リアクションを追加",
-    "reacted_by": "リアクションした人",
-    "reacted_count": "{{count}} 人がリアクション",
-    "kind_limit_reached": "このコメントには、これ以上リアクションの種類を追加できません。",
-    "comment_unavailable": "このコメントは利用できなくなりました。",
-    "update_failed": "リアクションの更新に失敗しました。"
   },
   "inline_comment": {
     "expand": "展開",
@@ -704,14 +695,11 @@
     "delete_all_selected_page": "一括削除",
     "select_all": "全件選択",
     "delete_selected_pages": "選択したページを削除",
-    "selected_count": "{{selectedCount}} 件選択中",
-    "selected_count_of_loaded": "{{selectedCount}} 件選択中（読み込み済み {{loadedCount}} 件）",
     "currently_not_implemented": "現在未実装の機能です",
     "search_again": "再検索",
     "number_of_list_to_display": "表示件数",
     "page_number_unit": "件",
     "hit_number_unit": "件",
-    "failed_to_load_more": "検索結果の追加読み込みに失敗しました",
     "filter": "フィルター",
     "search_option": "検索オプション",
     "filter_remove": "削除",
@@ -728,7 +716,10 @@
       "relationScore": "関連度順",
       "createdAt": "作成日時",
       "updatedAt": "更新日時"
-    }
+    },
+    "selected_count": "{{selectedCount}} 件選択中",
+    "selected_count_of_loaded": "{{selectedCount}} 件選択中（読み込み済み {{loadedCount}} 件）",
+    "failed_to_load_more": "検索結果の追加読み込みに失敗しました"
   },
   "help_dropdown": {
     "show_shortcuts": "ショートカットを表示",
@@ -833,7 +824,6 @@
     "successfully_created": "{{username}} が作成されました。",
     "can_not_activate_maximum_number_of_users": "ユーザーが上限に達したためアクティベートできません。",
     "failed_to_activate": "アクティベートに失敗しました。",
-    "only_invited_user_can_activate": "招待されたユーザーのみアカウントを有効化できます。",
     "unable_to_use_this_user": "利用できないユーザーIDです。",
     "complete_to_install1": "GROWI のインストールが完了しました！管理者アカウントでログインしてください。",
     "complete_to_install2": "GROWI のインストールが完了しました！はじめに、このページで各種設定を確認してください。",
@@ -852,7 +842,8 @@
     "Password field is required": "パスワードの欄は必ず入力してください",
     "Username or E-mail has invalid characters": "ユーザー名または、メールアドレスに無効な文字があります",
     "user_not_found": "ユーザーが見つかりません",
-    "provider_duplicated_username_exception": "<p><strong><span class='material-symbols-outlined me-1'>cancel</span>エラー: DuplicatedUsernameException</strong></p><p class='mb-0'> {{ failedProviderForDuplicatedUsernameException }} 認証は成功しましたが、新しいユーザーを作成できませんでした。詳しくは<a href='https://github.com/growilabs/growi/issues/193'>こちら: #193</a>.</p>"
+    "provider_duplicated_username_exception": "<p><strong><span class='material-symbols-outlined me-1'>cancel</span>エラー: DuplicatedUsernameException</strong></p><p class='mb-0'> {{ failedProviderForDuplicatedUsernameException }} 認証は成功しましたが、新しいユーザーを作成できませんでした。詳しくは<a href='https://github.com/growilabs/growi/issues/193'>こちら: #193</a>.</p>",
+    "only_invited_user_can_activate": "招待されたユーザーのみアカウントを有効化できます。"
   },
   "grid_edit": {
     "create_bootstrap_4_grid": "Bootstrap 4 グリッドを作成",
@@ -878,11 +869,11 @@
     "new_password": "新しいパスワード",
     "confirm_new_password": "新しいパスワードの確認",
     "email_is_required": "メールを入力してください",
-    "email_sent_if_account_exists": "そのメールアドレスのアカウントが存在する場合、パスワードリセット用のメールを送信しました。",
     "feature_is_unavailable": "この機能を利用することはできません。",
     "incorrect_token_or_expired_url": "トークンが正しくないか、URLの有効期限が切れています。 以下のリンクからパスワードリセットリクエストを再送信してください。",
     "password_and_confirm_password_does_not_match": "パスワードと確認パスワードが一致しません",
     "please_enable_mailer_alert": "メール設定が完了していないため、パスワード再設定機能が無効になっています。メール設定を完了させるよう管理者に依頼してください。",
+    "email_sent_if_account_exists": "そのメールアドレスのアカウントが存在する場合、パスワードリセット用のメールを送信しました。",
     "email_address": "メールアドレス",
     "error_notice_after_send": "送信後、システム上で問題が発生した場合は{{seconds}}秒以内にこの画面でお知らせします。",
     "check_spam_folder_notice": "数分たってもメールが届かない場合は、迷惑メールフォルダをご確認のうえ、もう一度送信してください。",
@@ -1304,6 +1295,19 @@
       "decision": "レビュー"
     }
   },
+  "plantuml": {
+    "url-too-long": "図が大きすぎて、PlantUML サーバーの URL 長の上限を超えた可能性が高いです。図を分割するか、簡略化してください。",
+    "post-unavailable": "PlantUML サーバーが POST に対応していないか、ブラウザから接続できない可能性があります。管理者は PLANTUML_HTTP_METHOD=get を設定すると GET 方式に戻せます。",
+    "render-failed": "図を描画できませんでした。PlantUML サーバーに接続できないか、サーバーがエラーを返しました。"
+  },
+  "Retry": "再試行",
+  "comment_reaction": {
+    "add_reaction": "リアクションを追加",
+    "reacted_by": "リアクションした人",
+    "kind_limit_reached": "このコメントには、これ以上リアクションの種類を追加できません。",
+    "comment_unavailable": "このコメントは利用できなくなりました。",
+    "update_failed": "リアクションの更新に失敗しました。"
+  },
   "change_proposal_viewer": {
     "entry": {
       "ai_chat": "AI チャット",
@@ -1387,10 +1391,5 @@
         "error": "依頼を送れませんでした"
       }
     }
-  },
-  "plantuml": {
-    "url-too-long": "図が大きすぎて、PlantUML サーバーの URL 長の上限を超えた可能性が高いです。図を分割するか、簡略化してください。",
-    "post-unavailable": "PlantUML サーバーが POST に対応していないか、ブラウザから接続できない可能性があります。管理者は PLANTUML_HTTP_METHOD=get を設定すると GET 方式に戻せます。",
-    "render-failed": "図を描画できませんでした。PlantUML サーバーに接続できないか、サーバーがエラーを返しました。"
   }
 }
