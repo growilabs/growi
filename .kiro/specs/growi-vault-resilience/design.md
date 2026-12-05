@@ -693,7 +693,7 @@ export interface DriftStatus {
 | Requirements | 4.1-4.8, 4.10, 4.11, 5.3, 5.7 |
 
 **Responsibilities & Constraints**
-- 独立 setInterval（`VAULT_DRIFT_DETECTION_INTERVAL_MS`、default 300_000 ＝ 5 分）。前の tick が終わっていなければ、その回は始めずに飛ばし、WARN ログを残す（同じプロセスで 2 つの tick が、止まった改名から同じページを引き取って二度書かないため。5 分の間隔で飛ぶこと自体が異常なので、ログに残す）。tick の中で拾われなかった失敗は WARN ログと `vault.resilience.drift-sweep-failed` に残し、次の回は通常どおり始める。`stop()` は、走っている tick が終わるのを待ってから返る。
+- 独立 setInterval（`VAULT_DRIFT_DETECTION_INTERVAL_MS`、default 300_000 ＝ 5 分）。前の tick が終わっていなければ、その回は始めずに飛ばし、WARN ログを残す（同じプロセスで 2 つの tick が、止まった改名から同じページを引き取って二度書かないため。5 分の間隔で飛ぶこと自体が異常なので、ログに残す）。tick の中で拾われなかった失敗は WARN ログと `vault.resilience.drift-sweep-failed` に残し、次の回は通常どおり始める。この場合 `driftLastError` は更新しない（ここに届くのは `vault_sync_state` の読み書きの失敗なので、同じコレクションへの書き込みもたいてい失敗する）。`stop()` は、走っている tick が終わるのを待ってから返る。
 - 各 tick で `bootstrapState !== 'done'` なら早期 return。
 - Sweep: `pages` から `{ updatedAt: { $gt: driftLastWatermark } }` を cursor で読む（**trash filter なし、status filter なし**——§設計前提: Trash の責務分離 に従い apps/app 層は trash 判定をしない）。
 - **上限超過時の挙動（scope-out signal）**: cursor が `VAULT_DRIFT_MAX_PAGES_PER_TICK`（default 10_000）件に到達した場合、それ以上は **drift sweep のスコープを逸脱した状態** と判断し、自動回収を試みない。具体的には:

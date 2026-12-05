@@ -882,7 +882,7 @@ describe('DriftDetector', () => {
       await vi.advanceTimersByTimeAsync(1000);
       expect(mockVaultSyncStateFindOne).toHaveBeenCalledTimes(2);
 
-      detector.stop();
+      await detector.stop();
     });
 
     it('stop() prevents further ticks', async () => {
@@ -893,7 +893,7 @@ describe('DriftDetector', () => {
 
       const detector = createDetector({ intervalMs: 1000 });
       detector.start();
-      detector.stop();
+      await detector.stop();
 
       await vi.advanceTimersByTimeAsync(5000);
       expect(mockVaultSyncStateFindOne).not.toHaveBeenCalled();
@@ -913,7 +913,7 @@ describe('DriftDetector', () => {
       // Should be called only once per interval, not twice
       expect(mockVaultSyncStateFindOne).toHaveBeenCalledTimes(1);
 
-      detector.stop();
+      await detector.stop();
     });
 
     /** Holds every state read until the returned release is called. */
