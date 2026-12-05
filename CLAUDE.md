@@ -20,7 +20,7 @@ Kiro-style Spec-Driven Development on an agentic SDLC
 - Use `/kiro-spec-status [feature-name]` to check progress
 
 ## Development Guidelines
-- Markdown content written to spec files (e.g., requirements.md, design.md, tasks.md, research.md, validation reports) is written in the language set in that spec's `spec.json.language`. This setting covers spec documents only; the conversation language follows the Language Policy in AGENTS.md.
+- Markdown content written to spec files (e.g., requirements.md, design.md, tasks.md, research.md, validation reports) is written in the language set in that spec's `spec.json.language`. This setting covers spec documents only; the conversation language follows the Language Policy in AGENTS.md. Section headings, table column headers, and Mermaid identifiers stay in English as the template defines them; prose, custom sub-headings, and diagram message text use the spec's language.
 
 ## Minimal Workflow
 - Phase 0 (optional): `/kiro-steering`, `/kiro-steering-custom`

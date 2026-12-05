@@ -97,6 +97,14 @@ pnpm run openapi:build:generate-operation-ids
 
 Generated specs output to `tmp/openapi-spec-apiv3.json`.
 
+The apiv3 spec has consumers outside this repository: growi-docs runs
+`bin/openapi/generate-spec-apiv3.sh` and publishes the result to docs.growi.org, and
+`@growi/sdk-typescript` generates its client from that spec, naming each function after
+the `operationId`. Changing an `operationId` therefore renames an SDK function, and a
+change here reaches SDK users only after the docs site is redeployed and the SDK is
+regenerated and released. The script ends with `bin/openapi/assert-operation-ids.ts`,
+which fails it when any operation has no `operationId`.
+
 ## Style Pre-build (Vite)
 
 ```bash
@@ -175,6 +183,19 @@ pnpm run launch-dev:ci
 # Start production server for CI
 pnpm run server:ci
 ```
+
+## E2E (Playwright)
+
+To run one spec locally, start `pnpm run dev` first, then from `apps/app` run
+`pnpm playwright test --project=chromium <spec-substring>`. `playwright.config.ts` sets
+`reuseExistingServer: !process.env.CI`, so outside CI it uses the server already on
+:3000 instead of starting `pnpm run server`, which needs a production build. The
+`chromium` project depends on the `setup`, `auth`, and `users` projects; `auth.setup.ts`
+logs in as the admin account (`playwright/utils/login.ts`). Reusing the dev server means
+the run writes to the development database (the `users` setup invites test users).
+
+`page.route()` does not intercept `page.request`. That makes `page.request` useful for
+setting up or reading back server state while a browser request is being blocked.
 
 ## Environment Variables
 
@@ -278,8 +299,32 @@ main().catch(console.error);
 **Step 6 — Stop the server**
 
 ```bash
-kill $(pgrep -f "nodemon|src/server/app.ts") 2>/dev/null
+# PID of the process listening on :3000, then its ancestors (nodemon, pnpm, turbo)
+ss -tlnp 'sport = :3000'
+ps -o pid,ppid,cmd -p <pid>     # repeat with the PPID to walk up to nodemon / turbo
+kill <nodemon-or-turbo-pid>     # stop the parent first, then the listener if it is still there
+ss -tlnp 'sport = :3000'       # confirm nothing listens any more
 ```
+
+Stop the parent you started (`turbo run dev` / nodemon), not only the listener: nodemon
+restarts the server on the next file change, and a leftover server on :3000 makes a later
+smoke look as if it passed. Find processes by the port, as above. A `pgrep -f` /
+`pkill -f` pattern also matches the shell that runs the command, because the pattern is
+part of that shell's command line, so it can kill your own command. Check that the
+listener is the server you started before you kill it.
+
+### Calling apiv3 directly
+
+The apiv3 routers are mounted at `/_api/v3` (`src/server/routes/index.js`), so call
+`http://localhost:3000/_api/v3/...` with curl. To authenticate without a browser, insert
+an `accesstokens` document for a user with `tokenHash` set to the SHA-256 hex digest of
+a random token, plus `expiredAt` and `scopes`, send the raw token as
+`Authorization: Bearer <token>`, and delete the document afterwards. `scopes` must hold
+the expanded form that `extractScopes()` (`src/server/util/scope-utils.ts`) returns for
+the scope the route requires: no wildcards, and a write scope together with its read
+scope. Routes built with
+`loginRequiredFactory(crowi, true)`, such as `GET /_api/v3/page`, also answer
+anonymously for public pages when guest access is allowed.
 
 ### What counts as a passing smoke test
 
@@ -370,6 +415,15 @@ Clean up afterwards: delete the smoke access token, and the `growiplugins` docum
 - **nodemon keeps running after "app crashed"** and restarts on the next file edit, so a
   stale dev server can answer 200 on :3000 and fake a passing smoke. Confirm the port is
   free before starting, and attribute every response to the process you actually launched.
+
+### Many test files fail in a fresh checkout
+
+When `pnpm run test` fails whole files at collection time rather than individual tests,
+gitignored generated files are usually missing:
+
+- `Cannot find module './bulk-export.generated'` → `pnpm run pre:styles-bulk-export`
+- `vault-manager dist not found` (the `app-integration-vault` project) →
+  `turbo run build --filter @growi/vault-manager`
 
 ### Migration Issues
 

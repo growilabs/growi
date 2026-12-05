@@ -69,6 +69,8 @@ export const capturePreviousGrantState = (
   previousGrantedUsers: [...(page.grantedUsers ?? [])],
 });
 
+// 'create' / 'update' come from PageService saves only; Yjs collaborative edits are
+// persisted without emitting them.
 class PageEvent extends EventEmitter {
   crowi: Crowi;
 
