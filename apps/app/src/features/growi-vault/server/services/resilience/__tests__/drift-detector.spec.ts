@@ -956,6 +956,12 @@ describe('DriftDetector', () => {
       detector.start();
 
       await vi.advanceTimersByTimeAsync(2000);
+      expect(mockCreateActivity).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'vault.resilience.drift-sweep-failed',
+          details: { error: 'state read failure' },
+        }),
+      );
       expect(mockVaultSyncStateFindOne).toHaveBeenCalledTimes(2);
 
       await detector.stop();

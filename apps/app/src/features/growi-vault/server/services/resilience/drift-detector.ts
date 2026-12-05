@@ -134,8 +134,7 @@ export function createDriftDetector(deps: DriftDetectorDeps): DriftDetector {
   } = deps;
 
   let intervalHandle: ReturnType<typeof setInterval> | null = null;
-  // A tick that outlasts the interval makes the next ones skip, so two ticks
-  // never take over the same pages before either releases them.
+  // Set while a tick runs; see growi-vault-resilience design.md, DriftDetector.
   let runningTick: Promise<void> | null = null;
 
   /**
@@ -416,13 +415,17 @@ export function createDriftDetector(deps: DriftDetectorDeps): DriftDetector {
         clearInterval(intervalHandle);
       }
       intervalHandle = setInterval(() => {
-        if (runningTick != null) return;
+        if (runningTick != null) {
+          logger.warn(
+            'Drift sweep skipped: the previous tick is still running',
+          );
+          return;
+        }
         runningTick = tick()
-          .catch((err) => {
-            logger.warn(
-              { error: errorMessageOf(err) },
-              'Drift sweep tick failed',
-            );
+          .catch(async (err) => {
+            const error = errorMessageOf(err);
+            logger.warn({ error }, 'Drift sweep tick failed');
+            await emitActivity(ACTION_DRIFT_SWEEP_FAILED, { error });
           })
           .finally(() => {
             runningTick = null;
