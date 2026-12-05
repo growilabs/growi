@@ -378,7 +378,13 @@ umbrella 全体の調査（claude.ai の挙動、MCP の仕様、先行事例）
   2. 新しい feature `features/mcp-server` に分ける。
 - **Selected Approach**: 2（2026-11-27、ユーザー確認済み）。
 - **Rationale**: 名前と中身が一致する。Mastra（AI のエージェント）と MCP サーバーの境界がはっきりし、Mastra を入れ替える・外す場合にも、MCP 側の変更が共有関数の移動だけで済む。
-- **共有関数の置き場所**: `searchPages` と `readPageContent` は、`ai-agentic-search` の spec が持つツールの中身なので、`features/mastra` に残す。`@mastra/*` を読み込まない `shared/` に分け、barrel から公開する。`features/mcp-server` は、この barrel だけを読み込む。drift spec で、MCP のハンドラから `@mastra/` に届かないことを守る。
+- **共有関数の置き場所**: `searchPages` と `readPageContent` は、中立の feature `features/shared-ai-tools` に置く。
+  - 理由 1: 2 つの関数は、Mastra にも AI にも依存しない。
+  - 理由 2: 共有するツールは今後も増える予定である。
+  - 理由 3: 中立の feature に置くと、依存の向き（`features/mastra` → `features/shared-ai-tools` ← `features/mcp-server`）が、drift spec だけでなく置き場所そのもので保たれる。
+  - 置くものの基準: 複数の呼び出し元が使うツールの中身。呼び出し元ごとのツール定義（`createTool`、MCP のツール宣言）は置かない。
+  - 退けた案: `features/mastra` に残し、`@mastra/*` を読み込まない `tools/shared/` に分ける（`ai-agentic-search` の spec が持つツールの中身なので）。共有の関数を使う側の `features/mcp-server` が、AI のエージェントの feature の中のパスを読み込むことになり、置き場所が名前と合わない。
+  - drift spec は、MCP のハンドラから `@mastra/` に届かないことと、`features/shared-ai-tools` から `@mastra/*` と `@modelcontextprotocol/*` に届かないことを守る。
 - **管理画面**: 節は AI 連携ページに置く決定のまま。`pages/admin/ai.page.tsx` が、`features/mcp-server/client/admin` の部品を `dynamic` で読み込む。
 
 #### Decision: 動かない状態のメモリの扱い
@@ -660,7 +666,7 @@ PR のレビューで、`@modelcontextprotocol/server` を直接使う案との�
 **D. AI チャットと suggest-path: 実機では確かめられなかった**
 
 - AI の上書きなしで起動した使い捨ての DB では、AI は有効だが、設定が無い。`GET /_api/v3/mastra/threads`、`GET /_api/v3/mastra/models`、`POST /_api/v3/mastra/message`、`POST /_api/v3/ai-tools/suggest-path` は、すべて 501（`GROWI AI is not configured`）を返した。モデルの設定は DB にあるので、使い捨ての DB には入らない。鍵は取得していないので、モデルの呼び出しは 1 回も行っていない。
-- 代わりに確かめたこと: 親のブランチ（`master` との merge-base）からの `features/mastra` と `features/ai-tools` の差分は、`full-text-search-tool.ts`・`get-page-content-tool.ts` と、そこから取り出した `tools/shared/` の 5 ファイルだけである。`ai-ready-guard` と suggest-path のコードは変わっていない。`pnpm vitest run mastra` は 91 ファイル 1,023 テスト、`pnpm vitest run suggest-path` は 16 ファイル 223 テストが通った。
+- 代わりに確かめたこと: 親のブランチ（`master` との merge-base）からの `features/mastra` と `features/ai-tools` の差分は、`full-text-search-tool.ts`・`get-page-content-tool.ts` と、そこから取り出した 5 ファイル（今は `features/shared-ai-tools/server/` に移してある）だけである。`ai-ready-guard` と suggest-path のコードは変わっていない。`pnpm vitest run mastra` は 91 ファイル 1,023 テスト、`pnpm vitest run suggest-path` は 16 ファイル 223 テストが通った。
 - AI チャットのツールの共有化の前後での同一性は、実機ではなく、これらのテスト（`full-text-search-tool.integ.ts` を含む）で確かめている。
 - 実機での確認は残っている。行うには、DB に AI のプロバイダー（API キーつき）と、許可するモデルを 1 つ以上設定したうえで、検索ツールを使う `POST /_api/v3/mastra/message` と、`POST /_api/v3/ai-tools/suggest-path` を呼ぶ。
 
@@ -779,4 +785,4 @@ PR のレビューで、`@modelcontextprotocol/server` を直接使う案との�
 - 2026-07-28 版の `subscriptions/listen` の扱いが、SDK の実装に依る（`listChanged` を広告しなければ、すぐに完了で閉じる）— SDK を上げるときは、`mcp-request-handler.integ.ts` が崩れを検出する。ツールの一覧を動的にするときは、design.md の Revalidation Triggers に従って、開いたままの接続の扱いを設計する（Decision「ツールの一覧の変更の通知（`listChanged`）を広告しない」）。
 
 ---
-_Updated: 2026-12-03. 管理画面にメモリの説明を出さない決定に合わせて、「動かない状態のメモリの扱い」の Decision を直した。Prior: 2026-12-03. タスク 7.2 の本番ビルドでの確認を記録した。Prior: 2026-12-03. タスク 7.1 の通しの確認を記録した。Prior: 2026-12-03. タスク 6.4 で、ツールの一覧の変更の通知（`listChanged`）を広告しない Decision と、その形での確認を足し、6.2 の記録と Risks を決まった内容に直した。Prior: 2026-12-02. タスク 6.2 の確認（Verification Checkpoints 5、8 のうち手元のクライアントの部分、`subscriptions/listen` の扱い）を記録した。Prior: 2026-11-27. PR のレビューで確かめられた動作を記録した。Prior: 2026-11-27. 認証の成功の結果に `extra` を持たせる Decision を足した。Prior: 2026-11-27. 置き場所を `features/mcp-server` に改める Decision を足した。Prior: 2026-11-27. `@mastra/mcp` と SDK の比較の検証と、SDK を直接使う Decision を足した。Prior: 2026-11-27. マウントする位置の Decision（セッションより前）と検証の結果を足し、それで覆った記述（3.1、3.2、3.8、3.9）に結論を書いた。Prior: 2026-11-27. PR のレビューを受けて、動かない状態のメモリの扱いの Decision と、共有された計測値を足した。Prior: 2026-11-25. PR のレビューを受けて、後の決定で覆った記述（ギャップ分析の 2 と 3）を直し、Decision を 3 つ足した。Prior: 2026-11-25. 設計の調査と判断（Design Discovery）を足した。Prior: 2026-11-25. 置き場所を `features/mastra` にする決定を、設計への申し送りに足した。Prior: 2026-11-25. パスを `/_api/v3/mcp` にする決定を反映した（1.1 を解決済みにし、`CertifyOrigin` の制約を 3.9 に足した）。Prior: 2026-11-24. ギャップ分析を記録。_
+_Updated: 2026-12-03. 共有のツールの置き場所を features/shared-ai-tools に改めた。Prior: 2026-12-03. 管理画面にメモリの説明を出さない決定に合わせて、「動かない状態のメモリの扱い」の Decision を直した。Prior: 2026-12-03. タスク 7.2 の本番ビルドでの確認を記録した。Prior: 2026-12-03. タスク 7.1 の通しの確認を記録した。Prior: 2026-12-03. タスク 6.4 で、ツールの一覧の変更の通知（`listChanged`）を広告しない Decision と、その形での確認を足し、6.2 の記録と Risks を決まった内容に直した。Prior: 2026-12-02. タスク 6.2 の確認（Verification Checkpoints 5、8 のうち手元のクライアントの部分、`subscriptions/listen` の扱い）を記録した。Prior: 2026-11-27. PR のレビューで確かめられた動作を記録した。Prior: 2026-11-27. 認証の成功の結果に `extra` を持たせる Decision を足した。Prior: 2026-11-27. 置き場所を `features/mcp-server` に改める Decision を足した。Prior: 2026-11-27. `@mastra/mcp` と SDK の比較の検証と、SDK を直接使う Decision を足した。Prior: 2026-11-27. マウントする位置の Decision（セッションより前）と検証の結果を足し、それで覆った記述（3.1、3.2、3.8、3.9）に結論を書いた。Prior: 2026-11-27. PR のレビューを受けて、動かない状態のメモリの扱いの Decision と、共有された計測値を足した。Prior: 2026-11-25. PR のレビューを受けて、後の決定で覆った記述（ギャップ分析の 2 と 3）を直し、Decision を 3 つ足した。Prior: 2026-11-25. 設計の調査と判断（Design Discovery）を足した。Prior: 2026-11-25. 置き場所を `features/mastra` にする決定を、設計への申し送りに足した。Prior: 2026-11-25. パスを `/_api/v3/mcp` にする決定を反映した（1.1 を解決済みにし、`CertifyOrigin` の制約を 3.9 に足した）。Prior: 2026-11-24. ギャップ分析を記録。_

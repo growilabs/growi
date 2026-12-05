@@ -7,7 +7,7 @@ import UserGroupRelation from '~/server/models/user-group-relation';
 import type SearchService from '~/server/service/search';
 import loggerFactory from '~/utils/logger';
 
-const logger = loggerFactory('growi:tools:search-pages');
+const logger = loggerFactory('growi:features:shared-ai-tools:search-pages');
 
 export const searchPagesInputSchema = z.object({
   query: z

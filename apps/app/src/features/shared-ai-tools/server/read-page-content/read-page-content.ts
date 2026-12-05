@@ -10,7 +10,9 @@ import { populateDataToShowRevision } from '~/server/models/obsolete-page';
 import type { PageDocument, PageModel } from '~/server/models/page';
 import loggerFactory from '~/utils/logger';
 
-const logger = loggerFactory('growi:tools:read-page-content');
+const logger = loggerFactory(
+  'growi:features:shared-ai-tools:read-page-content',
+);
 
 type OutlineEntry = {
   line: number;

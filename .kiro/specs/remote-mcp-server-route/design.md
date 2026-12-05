@@ -6,7 +6,7 @@
 
 **Users**: 管理者は、AI 連携の管理ページで MCP 連携を切り替える。開発者・検証者は、アクセストークンを MCP クライアントに設定して接続する。この spec は単独ではリリースしない。リリース時の認証は `remote-mcp-server-oauth` が差し替える。
 
-**Impact**: 新しい feature `features/mcp-server` に、MCP のルート・MCP 用のツール定義・管理 API・管理画面の節を置く。`features/mastra` の全文検索ツールとページ本文取得ツールから処理の中身を関数として取り出し、エージェント用のツールと MCP 用のツールが同じ関数を呼ぶ形にする。全リクエストが通る場所への変更は 2 つである: `express-init.js` で、`bodyParser.json` の直後（セッションより前）に MCP のルートをマウントする 1 行と、回数制限の既定の設定への `/_api/v3/mcp` の追加。既存の共通処理（セッション、`CertifyOrigin`、`mongoSanitize` など）の動きは変えない。
+**Impact**: 新しい feature `features/mcp-server` に、MCP のルート・MCP 用のツール定義・管理 API・管理画面の節を置く。`features/mastra` の全文検索ツールとページ本文取得ツールから処理の中身を関数として取り出し、中立の新しい feature `features/shared-ai-tools` に置く。エージェント用のツールと MCP 用のツールが同じ関数を呼ぶ形にする。全リクエストが通る場所への変更は 2 つである: `express-init.js` で、`bodyParser.json` の直後（セッションより前）に MCP のルートをマウントする 1 行と、回数制限の既定の設定への `/_api/v3/mcp` の追加。既存の共通処理（セッション、`CertifyOrigin`、`mongoSanitize` など）の動きは変えない。
 
 ### Goals
 
@@ -31,7 +31,7 @@
 - `/_api/v3/mcp` をマウントする位置（セッションより前）と、その結果ルートが自分で行うことになる処理: メンテナンスモードの判定、IP 単位の回数の計数、送信元（`Origin`）の検査。
 - **認証の差し込み口の型**（`McpAuth`）と、その暫定の中身（アクセストークンでの認証、チャレンジなしの 401）。
 - MCP 用のツール定義（名前・説明・annotation・出力の形）と、ツール呼び出しの Activity の記録。
-- 既存の 2 ツールから取り出した共有関数 `searchPages` と `readPageContent`。
+- 既存の 2 ツールから取り出し、`features/shared-ai-tools` に置いた共有関数 `searchPages` と `readPageContent`。
 - 設定キー `app:mcpEnabled`、管理 API `/_api/v3/mcp-settings`、AI 連携の管理ページの MCP の節。
 - 要求するスコープの宣言（`MCP_REQUIRED_SCOPES`）と、エンドポイントのパスの宣言（`MCP_ENDPOINT_PATH`）。
 - Activity のアクション 3 つと、監査ログのカテゴリ `Mcp`。
@@ -51,7 +51,7 @@
 - `features/rate-limiter` の公開の口（この spec が `consumeUserPoints` を足す）。
 - `crowi.searchService`、`crowi.activityService.createActivity`、`configManager`、`Page` モデル。
 - 依存の向き（`features/mcp-server` の中）: `interfaces` → `server/services` → `server/routes/mcp`・`server/routes/admin-mcp-settings` → `client/admin`（`interfaces` だけを読む）。逆向きの import はしない。`server/services` は Express に依存しない。
-- feature をまたぐ依存: `features/mcp-server` は、`features/mastra` の共有関数（`searchPages`、`readPageContent`）を、同 feature が公開する barrel（`features/mastra/server/services/mastra-modules/tools/shared/index.ts`）からだけ読み込む。`features/mastra` は `features/mcp-server` を読み込まない。
+- feature をまたぐ依存: `features/mcp-server` と `features/mastra` は、共有関数（`searchPages`、`readPageContent`）を、`features/shared-ai-tools` が公開する barrel（`features/shared-ai-tools/server/index.ts`）から読み込む。`features/shared-ai-tools` は、どちらの feature も読み込まない。`features/mastra` と `features/mcp-server` も、互いを読み込まない。
 
 ### Revalidation Triggers
 
@@ -205,22 +205,27 @@ features/mcp-server/                     # 新設。Mastra（@mastra/*）を読�
     ├── McpSettings.tsx                  # MCP の節（スイッチ、URL の表示）
     └── use-mcp-settings.ts              # SWR のフック
 
-features/mastra/server/services/mastra-modules/tools/
-└── shared/                              # 新設。@mastra/* を読み込まない共有関数
-    ├── index.ts                         # searchPages、readPageContent と入力スキーマだけを公開する barrel
-    ├── search-pages.ts                  # 全文検索の中身（入力スキーマを含む）
-    └── read-page-content.ts             # ページ本文取得の中身（入力スキーマを含む）
+features/shared-ai-tools/server/         # 新設。Mastra・MCP SDK・LLM の設定に依存しない共有関数
+├── index.ts                             # searchPages、readPageContent と入力スキーマだけを公開する barrel
+├── search-pages/
+│   ├── index.ts
+│   ├── search-pages.ts                  # 全文検索の中身（入力スキーマを含む）
+│   └── search-pages.spec.ts
+└── read-page-content/
+    ├── index.ts
+    ├── read-page-content.ts             # ページ本文取得の中身（入力スキーマを含む）
+    └── read-page-content.spec.ts
 ```
 
-- **共有関数の置き場所**: 2 つの関数は、既存のエージェント用のツールから取り出したもので、`ai-agentic-search` の spec が持つツールの中身である。`features/mastra` に残し、`@mastra/*` を読み込まない `shared/` に分ける。`features/mcp-server` は、この barrel だけを読み込む。`features/mastra` の他の部分（`createTool` で作ったツール、エージェント）は読み込まない。この約束は drift spec で守る（`mcp-request-handler.ts` から `@mastra/` に届かないこと）。
-- 将来 `features/mastra` を入れ替える・外す場合は、`shared/` を中立の場所へ移す。今は利用者が 2 つの feature だけなので、移さない。
+- **共有関数の置き場所**: 2 つの関数は、既存のエージェント用のツールから取り出したもので、Mastra にも AI にも依存しない。そのため、中立の feature `features/shared-ai-tools` に置く。依存の向きは `features/mastra` → `features/shared-ai-tools` ← `features/mcp-server` になり、置き場所そのものでこの向きが決まる。`features/shared-ai-tools` に置くのは、複数の呼び出し元が使うツールの中身だけである。`features/mcp-server` は、`features/mastra` の `createTool` で作ったツールやエージェントを読み込まない。この約束は drift spec で守る（`mcp-request-handler.ts` から `@mastra/` に届かないこと、`features/shared-ai-tools` から `@mastra/*` と `@modelcontextprotocol/*` に届かないこと）。
+- `get_page_content` の Mastra 側のツールは、barrel ではなく `features/shared-ai-tools/server/read-page-content` の barrel を読み込む（tasks.md の Implementation Notes を参照）。
 
 テストは各ファイルの隣に置く（`*.spec.ts` / `*.integ.ts` / `*.spec.tsx`）。
 
 ### Modified Files
 
-- `features/mastra/server/services/mastra-modules/tools/full-text-search-tool.ts` — 中身を `shared/` の `searchPages` の呼び出しに置き換える。出力は変えない。
-- `features/mastra/server/services/mastra-modules/tools/get-page-content-tool.ts` — 中身を `shared/` の `readPageContent` の呼び出しに置き換える。出力は変えない。
+- `features/mastra/server/services/mastra-modules/tools/full-text-search-tool.ts` — 中身を `features/shared-ai-tools` の `searchPages` の呼び出しに置き換える。出力は変えない。
+- `features/mastra/server/services/mastra-modules/tools/get-page-content-tool.ts` — 中身を `features/shared-ai-tools` の `readPageContent` の呼び出しに置き換える。出力は変えない。
 - `pages/admin/ai.page.tsx` — `AiSettings` の下に、`features/mcp-server/client/admin` の `McpSettings` を並べる。`AiSettings` と同じく `dynamic` で読み込む（pages から feature の client を読み込む既存の書き方に合わせる）。
 - `server/crowi/express-init.js` — `bodyParser.json` の直後、セッションより前に、MCP のルートをマウントする 1 行を足す。既存の行は変えない。
 - `server/routes/apiv3/index.js` — `routerForAdmin` に `/mcp-settings` をマウントする。
@@ -999,7 +1004,7 @@ HTTP の層のエラーと、ツールの結果としてのエラーを分ける
 
 - `features/mcp-server/server/routes/mcp/no-eager-mcp-imports.spec.ts`（新設。`server-boot-imports` のルールの 2 つの起点で歩く）（8.3）:
   - `BOOT_ENTRYPOINTS` と、`features/mcp-server/server/routes/mcp/index.ts`・`.../routes/admin-mcp-settings/index.ts` を起点にして、`@modelcontextprotocol/` への静的な import の連鎖が無いこと。`express-init.js` が MCP のルーターを静的に読み込むので、起動の入口からの連鎖も検査の対象になる。
-  - `features/mcp-server/server/routes/mcp/mcp-request-handler.ts` を起点にして、`@mastra/` への静的な import の連鎖が無いこと。MCP エンドポイントが Mastra を読み込まないこと（`features/mastra` からは `shared/` だけを読むこと）を守る。
+  - `features/mcp-server/server/routes/mcp/mcp-request-handler.ts` を起点にして、`@mastra/` への静的な import の連鎖が無いこと。MCP エンドポイントが Mastra を読み込まないこと（共有関数は `features/shared-ai-tools` だけから読むこと）を守る。あわせて、`features/shared-ai-tools/server/index.ts` を起点にして、`@mastra/` と `@modelcontextprotocol/` への静的な import の連鎖が無いことを守る。
   - 起点のファイルが存在することの検査も足す。コミットの前に、禁止の import をわざと足して、失敗することを確かめる。
 - 既存の `no-eager-ai-imports.spec.ts` は変えない。
 

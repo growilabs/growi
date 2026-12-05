@@ -4,7 +4,7 @@ import {
   type SearchPagesInput,
   searchPages,
   searchPagesInputSchema,
-} from '~/features/mastra/server/services/mastra-modules/tools/shared';
+} from '~/features/shared-ai-tools/server';
 import { SupportedAction } from '~/interfaces/activity';
 
 import type { McpToolDeclaration } from './types';

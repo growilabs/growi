@@ -2,10 +2,13 @@ import type { RequestContext } from '@mastra/core/request-context';
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
 
+import {
+  searchPages,
+  searchPagesInputSchema,
+} from '~/features/shared-ai-tools/server';
 import loggerFactory from '~/utils/logger';
 
 import type { MastraRequestContextShape } from '../types/request-context';
-import { searchPages, searchPagesInputSchema } from './shared';
 
 const logger = loggerFactory('growi:tools:full-text-search-tool');
 

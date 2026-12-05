@@ -2,13 +2,16 @@ import type { RequestContext } from '@mastra/core/request-context';
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
 
-import loggerFactory from '~/utils/logger';
-
-import type { MastraRequestContextShape } from '../types/request-context';
+// Sub-barrel, not the feature barrel: the feature barrel also loads the real
+// user-group model (via search-pages), which breaks this tool's spec that
+// replaces mongoose wholesale.
 import {
   readPageContent,
   readPageContentInputSchema,
-} from './shared/read-page-content';
+} from '~/features/shared-ai-tools/server/read-page-content';
+import loggerFactory from '~/utils/logger';
+
+import type { MastraRequestContextShape } from '../types/request-context';
 
 const logger = loggerFactory('growi:tools:get-page-content-tool');
 

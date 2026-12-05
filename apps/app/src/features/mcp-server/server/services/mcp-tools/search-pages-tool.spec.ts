@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import { z } from 'zod';
 
-import type { SearchPagesInput } from '~/features/mastra/server/services/mastra-modules/tools/shared';
+import type { SearchPagesInput } from '~/features/shared-ai-tools/server';
 import { SupportedAction } from '~/interfaces/activity';
 import { SORT_AXIS, SORT_ORDER } from '~/interfaces/search';
 import type SearchService from '~/server/service/search';
@@ -17,13 +17,10 @@ const mocks = vi.hoisted(() => ({
 }));
 
 // The real barrel loads Mongoose models, so it is replaced wholesale.
-vi.mock(
-  '~/features/mastra/server/services/mastra-modules/tools/shared',
-  () => ({
-    searchPages: mocks.searchPages,
-    searchPagesInputSchema: z.object({ query: z.string().min(1) }),
-  }),
-);
+vi.mock('~/features/shared-ai-tools/server', () => ({
+  searchPages: mocks.searchPages,
+  searchPagesInputSchema: z.object({ query: z.string().min(1) }),
+}));
 
 const user = mock<IUserHasId>({ _id: 'user1' });
 const caller: McpCallerContext = {

@@ -5,7 +5,7 @@ import {
   type ReadPageContentInput,
   readPageContent,
   readPageContentInputSchema,
-} from '~/features/mastra/server/services/mastra-modules/tools/shared';
+} from '~/features/shared-ai-tools/server';
 import { SupportedAction } from '~/interfaces/activity';
 
 import type { McpToolDeclaration } from './types';

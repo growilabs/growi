@@ -28,6 +28,11 @@ const MCP_LIGHT_ROOTS = [
   'features/mcp-server/server/routes/admin-mcp-settings/index.ts',
 ] as const;
 
+// Barrel of the transport-independent tool functions shared by Mastra and MCP.
+const SHARED_AI_TOOLS_ROOTS = [
+  'features/shared-ai-tools/server/index.ts',
+] as const;
+
 const MCP_HEAVY_ROOTS = [
   'features/mcp-server/server/routes/mcp/mcp-request-handler.ts',
 ] as const;
@@ -101,5 +106,24 @@ describe('import boundary between the MCP request handler and Mastra', () => {
 
   it('still finds every MCP request handler root it traces from', () => {
     expectEveryRootExists(MCP_HEAVY_ROOTS, 'MCP_HEAVY_ROOTS');
+  });
+});
+
+describe('import boundary for the shared AI tools feature', () => {
+  it('has no static import chain from features/shared-ai-tools to @mastra/* or @modelcontextprotocol/*', () => {
+    const violations = findViolations(
+      SHARED_AI_TOOLS_ROOTS,
+      /^@(mastra|modelcontextprotocol)\//,
+    );
+
+    expect(
+      violations,
+      `features/shared-ai-tools must stay independent of Mastra and the MCP SDK.\n\n` +
+        `${violations.join('\n\n')}`,
+    ).toEqual([]);
+  });
+
+  it('still finds every shared AI tools root it traces from', () => {
+    expectEveryRootExists(SHARED_AI_TOOLS_ROOTS, 'SHARED_AI_TOOLS_ROOTS');
   });
 });

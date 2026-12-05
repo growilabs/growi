@@ -218,7 +218,7 @@
 
 ## Implementation Notes
 
-- `tools/shared` の barrel を読み込むと、`search-pages.ts` 経由でユーザーグループの Mongoose モデルの実物が読み込まれる。`mongoose` を丸ごと差し替えているテストは、barrel を読み込むと失敗する。そのため `get-page-content-tool.ts` だけは `./shared/read-page-content` を直接読み込んでいる（既存の spec を変えない制約のため）。barrel を読み込む側のテストでは、共有関数のモジュールを差し替える。
+- `features/shared-ai-tools/server` の barrel を読み込むと、`search-pages` 経由でユーザーグループの Mongoose モデルの実物が読み込まれる。`mongoose` を丸ごと差し替えているテストは、barrel を読み込むと失敗する。そのため Mastra 側の `get-page-content-tool.ts` だけは `~/features/shared-ai-tools/server/read-page-content`（サブディレクトリの barrel）を読み込んでいる（既存の spec を変えない制約のため）。barrel を読み込む側のテストでは、共有関数のモジュールを差し替える。
 - `searchPagesInputSchema` / `readPageContentInputSchema` は具体的な zod のオブジェクトで、`SearchPagesInput` / `ReadPageContentInput` は既定値を適用した後の型である。スキーマを通さずに共有関数を呼ばない。
 - SDK（`@modelcontextprotocol/server` 2.4.0）の `registerTool` は、`outputSchema` に `z.discriminatedUnion` をそのまま受け付ける（実物の `McpServer` で確認）。出力される JSON Schema は最上位が `type: object` になり、`structuredContent` はこのスキーマで検証される。`.array().readonly()` も変換できる。
 - SDK の `registerTool` は、`.refine` つきの入力スキーマも受け付ける（実物の `McpServer` で確認）。`refine` の条件は公開される JSON Schema に現れない。`pageId` も `pagePath` も無い `tools/call` は、ツールの中身に届く前に、SDK が `isError: true` の入力エラーとして返す。

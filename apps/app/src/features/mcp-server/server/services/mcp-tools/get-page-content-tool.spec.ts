@@ -6,7 +6,7 @@ import { z } from 'zod';
 import type {
   PageContent,
   ReadPageContentInput,
-} from '~/features/mastra/server/services/mastra-modules/tools/shared';
+} from '~/features/shared-ai-tools/server';
 import { SupportedAction } from '~/interfaces/activity';
 
 import type { McpCallerContext } from '../caller-context';
@@ -18,13 +18,10 @@ const mocks = vi.hoisted(() => ({
 }));
 
 // The real barrel loads Mongoose models, so it is replaced wholesale.
-vi.mock(
-  '~/features/mastra/server/services/mastra-modules/tools/shared',
-  () => ({
-    readPageContent: mocks.readPageContent,
-    readPageContentInputSchema: z.object({ pageId: z.string().optional() }),
-  }),
-);
+vi.mock('~/features/shared-ai-tools/server', () => ({
+  readPageContent: mocks.readPageContent,
+  readPageContentInputSchema: z.object({ pageId: z.string().optional() }),
+}));
 
 const user = mock<IUserHasId>({ _id: 'user1' });
 const caller: McpCallerContext = {

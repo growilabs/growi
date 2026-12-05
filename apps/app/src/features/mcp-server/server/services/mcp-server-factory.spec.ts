@@ -24,15 +24,12 @@ const mocks = vi.hoisted(() => ({
 }));
 
 // The real barrel loads Mongoose models, so it is replaced wholesale.
-vi.mock(
-  '~/features/mastra/server/services/mastra-modules/tools/shared',
-  () => ({
-    searchPages: mocks.searchPages,
-    searchPagesInputSchema: z.object({ query: z.string().min(1) }),
-    readPageContent: mocks.readPageContent,
-    readPageContentInputSchema: z.object({ pageId: z.string().optional() }),
-  }),
-);
+vi.mock('~/features/shared-ai-tools/server', () => ({
+  searchPages: mocks.searchPages,
+  searchPagesInputSchema: z.object({ query: z.string().min(1) }),
+  readPageContent: mocks.readPageContent,
+  readPageContentInputSchema: z.object({ pageId: z.string().optional() }),
+}));
 
 vi.mock('~/utils/logger', () => ({
   default: () => ({
