@@ -38,6 +38,26 @@ The development server **can always be started** in the devcontainer for smoke a
 
 See `apps/app/.claude/skills/app-commands/SKILL.md` → **Smoke Testing** section for the full workflow.
 
+## Git Worktrees Get Their Own Dependencies
+
+In a worktree, including the ones Claude Code creates under `.claude/worktrees/`, run
+`turbo run bootstrap` before you build, test, or lint, the same command the devcontainer
+runs on creation. pnpm links packages from the shared store, so it takes seconds. (It
+runs `pnpm install`: the next section applies.)
+
+Do not make a worktree's `node_modules` a symlink to the main checkout's, by hand or with
+Claude Code's `worktree.symlinkDirectories` setting. Any pnpm command in such a worktree
+then rewrites the main checkout's `node_modules` through the link, and the main dev
+server and the other worktrees lose their packages. That includes `pnpm run ...`,
+`pnpm vitest`, and the integration tests' setup, which runs `pnpm run dev:migrate:up`
+when `MONGO_URI` is set. If `ls -ld node_modules apps/app/node_modules` shows a symlink,
+remove the link (`rm node_modules` removes only the link) and install. If the main
+checkout was already rewritten, run `turbo run bootstrap` there too.
+
+A worktree under `.claude/worktrees/` with no `node_modules` still resolves some
+packages, because Node walks up to the main checkout's `node_modules`. A command that
+passes there proves nothing about the worktree's own lockfile; install first.
+
 ## Do Not Run pnpm Commands Concurrently
 
 Never run `pnpm install` in parallel with any `turbo run` / `pnpm run` /
