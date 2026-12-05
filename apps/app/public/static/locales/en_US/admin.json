@@ -548,6 +548,17 @@
     "azure_api_version_help": "Optional. Leave empty to use the default. Set only when a specific deployment requires a particular API version.",
     "azure_model_deployment_label": "Deployment name"
   },
+  "mcp_settings": {
+    "heading": "MCP Integration",
+    "enabled_label": "Enable MCP integration",
+    "endpoint_url_label": "MCP endpoint URL",
+    "copy_button": "Copy the MCP endpoint URL",
+    "update": "Update",
+    "save_success": "MCP integration setting has been updated",
+    "copied": "Copied the MCP endpoint URL",
+    "copy_failed": "Failed to copy the MCP endpoint URL",
+    "site_url_warning": "'Site URL' is NOT set, so MCP integration does not work until it is set. Set it from the"
+  },
   "change_proposal_settings": {
     "change_proposal_settings": "Change Proposal Settings",
     "description": "Settings for writing to the wiki through Change Proposals, such as changes requested from the AI chat.",
@@ -1121,7 +1132,8 @@
     "Search": "Search",
     "User": "User",
     "Admin": "Admin",
-    "ChangeProposal": "Change Proposal"
+    "ChangeProposal": "Change Proposal",
+    "Mcp": "MCP"
   },
   "audit_log_action": {
     "USER_REGISTRATION_SUCCESS": "User Creation",
@@ -1198,6 +1210,9 @@
     "CHANGE_PROPOSAL_REVIEWER_ADD": "Add Change Proposal reviewer",
     "CHANGE_PROPOSAL_REVIEWER_REMOVE": "Remove Change Proposal reviewer",
     "ADMIN_CHANGE_PROPOSAL_SETTINGS_UPDATE": "Update Change Proposal settings",
+    "MCP_TOOL_SEARCH_PAGES": "MCP Tool: Search Pages",
+    "MCP_TOOL_GET_PAGE_CONTENT": "MCP Tool: Get Page Content",
+    "ADMIN_MCP_SETTING_UPDATE": "Update MCP Settings",
     "ADMIN_SITE_URL_UPDATE": "Update Site URL Settings",
     "ADMIN_MAIL_SMTP_UPDATE": "Update E-mail(SMTP) Settings",
     "ADMIN_MAIL_SES_UPDATE": "Update E-mail(SES) Settings",

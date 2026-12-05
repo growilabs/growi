@@ -548,6 +548,17 @@
     "azure_api_version_help": "可选。留空则使用默认值。仅当特定部署需要特定 API 版本时才设置。",
     "azure_model_deployment_label": "部署名称"
   },
+  "mcp_settings": {
+    "heading": "MCP 集成",
+    "enabled_label": "启用 MCP 集成",
+    "endpoint_url_label": "MCP 端点 URL",
+    "copy_button": "复制 MCP 端点 URL",
+    "update": "更新",
+    "save_success": "MCP 集成设置已更新",
+    "copied": "已复制 MCP 端点 URL",
+    "copy_failed": "复制 MCP 端点 URL 失败",
+    "site_url_warning": "未设置“主页 URL”，在设置之前 MCP 集成无法工作。请通过以下页面设置："
+  },
   "change_proposal_settings": {
     "change_proposal_settings": "Change Proposal 设置",
     "description": "通过 Change Proposal 写入 wiki 的设置，例如来自 AI 聊天的请求。",
@@ -1110,7 +1121,8 @@
     "Search": "搜索",
     "User": "用户",
     "Admin": "管理",
-    "ChangeProposal": "Change Proposal"
+    "ChangeProposal": "Change Proposal",
+    "Mcp": "MCP"
   },
   "audit_log_action": {
     "USER_REGISTRATION_SUCCESS": "用户创建",
@@ -1187,6 +1199,9 @@
     "CHANGE_PROPOSAL_REVIEWER_ADD": "添加 Change Proposal 批准人",
     "CHANGE_PROPOSAL_REVIEWER_REMOVE": "移除 Change Proposal 批准人",
     "ADMIN_CHANGE_PROPOSAL_SETTINGS_UPDATE": "更新 Change Proposal 设置",
+    "MCP_TOOL_SEARCH_PAGES": "MCP 工具：搜索页面",
+    "MCP_TOOL_GET_PAGE_CONTENT": "MCP 工具：获取页面内容",
+    "ADMIN_MCP_SETTING_UPDATE": "更新 MCP 设置",
     "ADMIN_SITE_URL_UPDATE": "更新站点 URL 设置",
     "ADMIN_MAIL_SMTP_UPDATE": "更新电子邮件（SMTP）设置",
     "ADMIN_MAIL_SES_UPDATE": "更新电子邮件（SES）设置",

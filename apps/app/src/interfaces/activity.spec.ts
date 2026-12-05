@@ -26,8 +26,10 @@ import {
   isAttachmentRemoveActivity,
   isAuditlogSuggestionField,
   isChangeProposalReviewActivity,
+  McpActions,
   MODEL_ATTACHMENT,
   SupportedAction,
+  SupportedActionCategory,
   SupportedTargetModel,
 } from './activity';
 
@@ -734,5 +736,41 @@ describe('attachment search settings activity declaration', () => {
       'ADMIN_ATTACHMENT_SEARCH_SETTINGS_UPDATE',
     );
     expect(AdminActions).toContain('ADMIN_ATTACHMENT_SEARCH_SETTINGS_UPDATE');
+  });
+});
+
+describe('MCP activity declarations', () => {
+  const toolActions = ['MCP_TOOL_SEARCH_PAGES', 'MCP_TOOL_GET_PAGE_CONTENT'];
+  const settingAction = 'ADMIN_MCP_SETTING_UPDATE';
+  const allMcpActions = [...toolActions, settingAction];
+
+  it('declares the three actions with their literal values', () => {
+    expect(SupportedAction.ACTION_MCP_TOOL_SEARCH_PAGES).toBe(
+      'MCP_TOOL_SEARCH_PAGES',
+    );
+    expect(SupportedAction.ACTION_MCP_TOOL_GET_PAGE_CONTENT).toBe(
+      'MCP_TOOL_GET_PAGE_CONTENT',
+    );
+    expect(SupportedAction.ACTION_ADMIN_MCP_SETTING_UPDATE).toBe(settingAction);
+    expect(AllSupportedActions).toEqual(expect.arrayContaining(allMcpActions));
+  });
+
+  it('is not part of any action group, so it is opt-in via additional actions', () => {
+    for (const action of allMcpActions) {
+      expect(AllEssentialActions).not.toContain(action);
+      expect(AllSmallGroupActions).not.toContain(action);
+      expect(AllMediumGroupActions).not.toContain(action);
+      expect(AllLargeGroupActions).not.toContain(action);
+    }
+  });
+
+  it('exposes the Mcp category', () => {
+    expect(SupportedActionCategory.MCP).toBe('Mcp');
+  });
+
+  it('classifies the tool actions under Mcp and the setting update under Admin', () => {
+    expect([...McpActions].sort()).toEqual([...toolActions].sort());
+    expect(AdminActions).toContain(settingAction);
+    expect(McpActions).not.toContain(settingAction);
   });
 });

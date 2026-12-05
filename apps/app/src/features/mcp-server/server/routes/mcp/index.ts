@@ -1,0 +1,149 @@
+import express, {
+  type NextFunction,
+  type Request,
+  type Response,
+  type Router,
+} from 'express';
+
+import {
+  consumeIpPoints,
+  consumeUserPoints,
+  type RateLimitTarget,
+} from '~/features/rate-limiter';
+import type Crowi from '~/server/crowi';
+import { generateUnavailableWhenMaintenanceModeMiddlewareForApi } from '~/server/middlewares/unavailable-when-maintenance-mode';
+import { configManager } from '~/server/service/config-manager';
+import loggerFactory from '~/utils/logger';
+
+import { MCP_ENDPOINT_PATH } from '../../../interfaces/mcp-settings';
+import type { McpCallerContext } from '../../services/caller-context';
+import { isMcpAvailable } from '../../services/is-mcp-available';
+import { mcpAuth } from './auth';
+import { isAllowedOrigin } from './is-allowed-origin';
+import { isBatchRequest } from './is-batch-request';
+import { respondJsonRpcError } from './json-rpc-error-response';
+import { getMcpRequestHandler, release } from './lazy-mcp-request-handler';
+
+export { release } from './lazy-mcp-request-handler';
+
+const logger = loggerFactory('growi:features:mcp-server:router');
+
+// The router is prefix-mounted, which also lets trailing slashes, other
+// letter cases and sub-paths in; only the exact path is the endpoint.
+const isEndpointRequest = (req: Request): boolean =>
+  req.originalUrl.split('?', 1)[0] === MCP_ENDPOINT_PATH;
+
+const isWithinLimit = async (
+  consume: () => Promise<void>,
+): Promise<boolean> => {
+  try {
+    await consume();
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+// Runs every check in front of the heavy layer. Returns the caller, or null
+// once a rejection has been written.
+const admit = async (
+  req: Request,
+  res: Response,
+): Promise<McpCallerContext | null> => {
+  const target: RateLimitTarget = {
+    endpoint: MCP_ENDPOINT_PATH,
+    method: req.method,
+  };
+
+  if (!(await isWithinLimit(() => consumeIpPoints(req.ip ?? '', target)))) {
+    logger.warn(
+      { ip: req.ip, reason: 'ip_rate_limited' },
+      'Rejected an MCP request',
+    );
+    respondJsonRpcError(res, 'tooManyRequests');
+    return null;
+  }
+
+  const siteUrl = configManager.getConfig('app:siteUrl') ?? '';
+  if (!isAllowedOrigin(req.headers.origin, siteUrl)) {
+    // The access logger is mounted after this router, so rejections are
+    // logged here (design.md, Monitoring). The Origin is caller-controlled,
+    // hence a structured field rather than part of the message.
+    logger.warn(
+      { ip: req.ip, reason: 'origin_mismatch', origin: req.headers.origin },
+      'Rejected an MCP request',
+    );
+    respondJsonRpcError(res, 'forbidden');
+    return null;
+  }
+
+  const auth = await mcpAuth.authenticate(req);
+  if (!auth.authenticated) {
+    logger.warn({ ip: req.ip, reason: auth.reason }, 'Rejected an MCP request');
+    mcpAuth.respondAuthFailure(req, res, auth.reason);
+    return null;
+  }
+
+  const { user, extra } = auth;
+  if (!(await isWithinLimit(() => consumeUserPoints(user._id, target)))) {
+    logger.warn(
+      { ip: req.ip, reason: 'user_rate_limited', userId: String(user._id) },
+      'Rejected an MCP request',
+    );
+    respondJsonRpcError(res, 'tooManyRequests');
+    return null;
+  }
+
+  if (isBatchRequest(req.body)) {
+    respondJsonRpcError(res, 'invalidRequest');
+    return null;
+  }
+
+  return { user, ip: req.ip, endpoint: MCP_ENDPOINT_PATH, extra };
+};
+
+// Express 4 does not handle a rejected async middleware, so everything after
+// the route match runs inside this try.
+const dispatch = async (
+  crowi: Crowi,
+  req: Request,
+  res: Response,
+): Promise<void> => {
+  try {
+    const caller = await admit(req, res);
+    if (caller == null) {
+      return;
+    }
+    const handler = await getMcpRequestHandler(crowi);
+    await handler.handle(req, res, caller);
+  } catch (err) {
+    logger.error({ err }, 'Failed to serve an MCP request');
+    if (res.headersSent) {
+      res.end();
+      return;
+    }
+    respondJsonRpcError(res, 'internalError');
+  }
+};
+
+export const factory = (crowi: Crowi): Router => {
+  const router = express.Router();
+
+  router.use(generateUnavailableWhenMaintenanceModeMiddlewareForApi(crowi));
+
+  router.use(async (req: Request, res: Response, next: NextFunction) => {
+    if (!isEndpointRequest(req)) {
+      next();
+      return;
+    }
+    if (!isMcpAvailable()) {
+      release();
+      next();
+      return;
+    }
+
+    await dispatch(crowi, req, res);
+  });
+
+  return router;
+};

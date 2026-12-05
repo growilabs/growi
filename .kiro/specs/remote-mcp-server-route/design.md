@@ -6,7 +6,7 @@
 
 **Users**: 管理者は、AI 連携の管理ページで MCP 連携を切り替える。開発者・検証者は、アクセストークンを MCP クライアントに設定して接続する。この spec は単独ではリリースしない。リリース時の認証は `remote-mcp-server-oauth` が差し替える。
 
-**Impact**: 新しい feature `features/mcp-server` に、MCP のルート・MCP 用のツール定義・管理 API・管理画面の節を置く。`features/mastra` の全文検索ツールとページ本文取得ツールから処理の中身を関数として取り出し、エージェント用のツールと MCP 用のツールが同じ関数を呼ぶ形にする。全リクエストが通る場所への変更は 2 つである: `express-init.js` で、`bodyParser.json` の直後（セッションより前）に MCP のルートをマウントする 1 行と、回数制限の既定の設定への `/_api/v3/mcp` の追加。既存の共通処理（セッション、`CertifyOrigin`、`mongoSanitize` など）の動きは変えない。
+**Impact**: 新しい feature `features/mcp-server` に、MCP のルート・MCP 用のツール定義・管理 API・管理画面の節を置く。`features/mastra` の全文検索ツールとページ本文取得ツールから処理の中身を関数として取り出し、中立の新しい feature `features/shared-ai-tools` に置く。エージェント用のツールと MCP 用のツールが同じ関数を呼ぶ形にする。全リクエストが通る場所への変更は 2 つである: `express-init.js` で、`bodyParser.json` の直後（セッションより前）に MCP のルートをマウントする 1 行と、回数制限の既定の設定への `/_api/v3/mcp` の追加。既存の共通処理（セッション、`CertifyOrigin`、`mongoSanitize` など）の動きは変えない。
 
 ### Goals
 
@@ -31,7 +31,7 @@
 - `/_api/v3/mcp` をマウントする位置（セッションより前）と、その結果ルートが自分で行うことになる処理: メンテナンスモードの判定、IP 単位の回数の計数、送信元（`Origin`）の検査。
 - **認証の差し込み口の型**（`McpAuth`）と、その暫定の中身（アクセストークンでの認証、チャレンジなしの 401）。
 - MCP 用のツール定義（名前・説明・annotation・出力の形）と、ツール呼び出しの Activity の記録。
-- 既存の 2 ツールから取り出した共有関数 `searchPages` と `readPageContent`。
+- 既存の 2 ツールから取り出し、`features/shared-ai-tools` に置いた共有関数 `searchPages` と `readPageContent`。
 - 設定キー `app:mcpEnabled`、管理 API `/_api/v3/mcp-settings`、AI 連携の管理ページの MCP の節。
 - 要求するスコープの宣言（`MCP_REQUIRED_SCOPES`）と、エンドポイントのパスの宣言（`MCP_ENDPOINT_PATH`）。
 - Activity のアクション 3 つと、監査ログのカテゴリ `Mcp`。
@@ -51,7 +51,7 @@
 - `features/rate-limiter` の公開の口（この spec が `consumeUserPoints` を足す）。
 - `crowi.searchService`、`crowi.activityService.createActivity`、`configManager`、`Page` モデル。
 - 依存の向き（`features/mcp-server` の中）: `interfaces` → `server/services` → `server/routes/mcp`・`server/routes/admin-mcp-settings` → `client/admin`（`interfaces` だけを読む）。逆向きの import はしない。`server/services` は Express に依存しない。
-- feature をまたぐ依存: `features/mcp-server` は、`features/mastra` の共有関数（`searchPages`、`readPageContent`）を、同 feature が公開する barrel（`features/mastra/server/services/mastra-modules/tools/shared/index.ts`）からだけ読み込む。`features/mastra` は `features/mcp-server` を読み込まない。
+- feature をまたぐ依存: `features/mcp-server` と `features/mastra` は、共有関数（`searchPages`、`readPageContent`）を、`features/shared-ai-tools` が公開する barrel（`features/shared-ai-tools/server/index.ts`）から読み込む。`features/shared-ai-tools` は、どちらの feature も読み込まない。`features/mastra` と `features/mcp-server` も、互いを読み込まない。
 
 ### Revalidation Triggers
 
@@ -67,6 +67,10 @@
 
 - `searchPages` / `readPageContent` の結果の型の変更。エージェント用のツールが、この結果を既存の出力へ写している。
 
+次の変更は、この spec の 3.6 の扱い（GrowiMcpServerFactory の `listChanged: false`）の見直しを要する。
+
+- ツールの一覧が動的になること（利用者ごとのツール、プラグインが足すツール、`change-proposal` umbrella が足すツールを設定で出し入れする、など）や、更新の通知を持つリソース・プロンプトを公開すること。そのときは `listChanged` を広告し直し、開いたままの接続の扱いを設計する: 購読の上限、回数制限（購読を始めるときの 1 回しか数えない）、リバースプロキシの切断時間、複数インスタンスへの通知の配り方（SDK の既定のイベントバスはプロセス内だけ）、無効にしたときに開いている接続を閉じること。
+
 ## Architecture
 
 ### Existing Architecture Analysis
@@ -81,6 +85,7 @@
   5. passport: セッションから、ログイン中の利用者を `req.user` に入れる。
   6. `mongoSanitize`: 本文から、`.` を含むキーと `$` で始まるキーを削除する。
   7. グローバルの回数制限（利用者単位と IP 単位）。
+  8. HTTP のアクセスロガー（pino-http）: `server/crowi/index.ts` の `buildServer` で、`express-init` の後に登録される。
 - **MCP のルートは、1 の直後、2 より前にマウントする。** MCP エンドポイントは、セッションを使わず、Bearer トークンだけで認証する。2〜6 は MCP に不要で、そのうち 3 つは害になる。
   - 2: MCP クライアントは Cookie を保持しないので、リクエストごとにセッションの記録が増える。
   - 4: 別のオリジンの `Origin` を送るクライアントは、Bearer トークンを持っていても拒否される。応答は apiv3 のエラー形式で、JSON-RPC の形式ではない。
@@ -200,22 +205,27 @@ features/mcp-server/                     # 新設。Mastra（@mastra/*）を読�
     ├── McpSettings.tsx                  # MCP の節（スイッチ、URL の表示）
     └── use-mcp-settings.ts              # SWR のフック
 
-features/mastra/server/services/mastra-modules/tools/
-└── shared/                              # 新設。@mastra/* を読み込まない共有関数
-    ├── index.ts                         # searchPages、readPageContent と入力スキーマだけを公開する barrel
-    ├── search-pages.ts                  # 全文検索の中身（入力スキーマを含む）
-    └── read-page-content.ts             # ページ本文取得の中身（入力スキーマを含む）
+features/shared-ai-tools/server/         # 新設。Mastra・MCP SDK・LLM の設定に依存しない共有関数
+├── index.ts                             # searchPages、readPageContent と入力スキーマだけを公開する barrel
+├── search-pages/
+│   ├── index.ts
+│   ├── search-pages.ts                  # 全文検索の中身（入力スキーマを含む）
+│   └── search-pages.spec.ts
+└── read-page-content/
+    ├── index.ts
+    ├── read-page-content.ts             # ページ本文取得の中身（入力スキーマを含む）
+    └── read-page-content.spec.ts
 ```
 
-- **共有関数の置き場所**: 2 つの関数は、既存のエージェント用のツールから取り出したもので、`ai-agentic-search` の spec が持つツールの中身である。`features/mastra` に残し、`@mastra/*` を読み込まない `shared/` に分ける。`features/mcp-server` は、この barrel だけを読み込む。`features/mastra` の他の部分（`createTool` で作ったツール、エージェント）は読み込まない。この約束は drift spec で守る（`mcp-request-handler.ts` から `@mastra/` に届かないこと）。
-- 将来 `features/mastra` を入れ替える・外す場合は、`shared/` を中立の場所へ移す。今は利用者が 2 つの feature だけなので、移さない。
+- **共有関数の置き場所**: 2 つの関数は、既存のエージェント用のツールから取り出したもので、Mastra にも AI にも依存しない。そのため、中立の feature `features/shared-ai-tools` に置く。依存の向きは `features/mastra` → `features/shared-ai-tools` ← `features/mcp-server` になり、置き場所そのものでこの向きが決まる。`features/shared-ai-tools` に置くのは、複数の呼び出し元が使うツールの中身だけである。`features/mcp-server` は、`features/mastra` の `createTool` で作ったツールやエージェントを読み込まない。この約束は drift spec で守る（`mcp-request-handler.ts` から `@mastra/` に届かないこと、`features/shared-ai-tools` から `@mastra/*` と `@modelcontextprotocol/*` に届かないこと）。
+- `get_page_content` の Mastra 側のツールは、barrel ではなく `features/shared-ai-tools/server/read-page-content` の barrel を読み込む（tasks.md の Implementation Notes を参照）。
 
 テストは各ファイルの隣に置く（`*.spec.ts` / `*.integ.ts` / `*.spec.tsx`）。
 
 ### Modified Files
 
-- `features/mastra/server/services/mastra-modules/tools/full-text-search-tool.ts` — 中身を `shared/` の `searchPages` の呼び出しに置き換える。出力は変えない。
-- `features/mastra/server/services/mastra-modules/tools/get-page-content-tool.ts` — 中身を `shared/` の `readPageContent` の呼び出しに置き換える。出力は変えない。
+- `features/mastra/server/services/mastra-modules/tools/full-text-search-tool.ts` — 中身を `features/shared-ai-tools` の `searchPages` の呼び出しに置き換える。出力は変えない。
+- `features/mastra/server/services/mastra-modules/tools/get-page-content-tool.ts` — 中身を `features/shared-ai-tools` の `readPageContent` の呼び出しに置き換える。出力は変えない。
 - `pages/admin/ai.page.tsx` — `AiSettings` の下に、`features/mcp-server/client/admin` の `McpSettings` を並べる。`AiSettings` と同じく `dynamic` で読み込む（pages から feature の client を読み込む既存の書き方に合わせる）。
 - `server/crowi/express-init.js` — `bodyParser.json` の直後、セッションより前に、MCP のルートをマウントする 1 行を足す。既存の行は変えない。
 - `server/routes/apiv3/index.js` — `routerForAdmin` に `/mcp-settings` をマウントする。
@@ -259,6 +269,7 @@ flowchart TD
 - 認証は、利用者単位の回数制限より前に置く。未認証のリクエストは、IP 単位の制限だけが数える。
 - バッチの拒否は、回数制限の後に置く。拒否されるリクエストも 1 回として数える。
 - GET と DELETE は、認証済みなら SDK のハンドラが 405 を返す（3.6）。未認証なら 401 になる。
+- 2026-07-28 版の `subscriptions/listen`（POST）は、ほかのリクエストと同じ流れで SDK のハンドラに届く。GROWI は購読できる通知を広告しないので、SDK は 200 の SSE で、空の購読の確認（`notifications/subscriptions/acknowledged`）と `resultType: "complete"` の結果を書いて、すぐに閉じる（3.6、GrowiMcpServerFactory）。
 - SDK のハンドラ（`toNodeHandler` で包んだもの）は、応答を自分で書いて終える。呼んだ後は、応答を書かず、`next()` も呼ばない。例外が出て、ヘッダーをまだ送っていないときだけ 500 を返す。
 
 ### ツール呼び出しの流れ
@@ -306,16 +317,18 @@ sequenceDiagram
 | 2.6 | 旧形式の API トークンは 401 | AccessTokenAuthenticator | API トークンの経路を持たない | — |
 | 2.7, 2.8 | セッションだけ・ゲストは 401 | McpRouter、AccessTokenAuthenticator | `req.user` を見ない | 処理の流れ |
 | 2.9, 2.10 | リダイレクトしない、理由を区別しない | AuthFailureResponse | 理由によらず固定の 401 | — |
+| 2.12 | 401 の拒否を、IP と理由つきでログに残す | McpRouter | `logger.warn({ ip, reason })`。トークンと `Authorization` は含めない | 処理の流れ |
 | 2.11 | 認証を差し替えても同じ利用者を基準にする | McpAuth、McpCallerContext | `McpAuth` の型 | 両方の流れ |
 | 3.1, 3.2 | 接続確認、ツールの一覧 | GrowiMcpServerFactory、McpToolDeclarations | `McpServer`、`createMcpHandler` | — |
 | 3.3 | 2026-07-28 版と 2025 年の各版 | McpRequestHandler、McpRouter のマウント位置 | `createMcpHandler` の `legacy: 'stateless'`、`mongoSanitize` より前にマウントするので本文が削られない | — |
 | 3.4, 3.5 | 状態に頼らない、複数インスタンス | GrowiMcpServerFactory、McpRouter | プロセス内に利用者ごとの状態を持たない | — |
-| 3.6 | GET / DELETE は非対応 | McpRequestHandler | SDK のハンドラの 405 | 処理の流れ |
+| 3.6 | 通知を待つ接続を開いたままにしない | McpRequestHandler、GrowiMcpServerFactory | GET / DELETE は SDK のハンドラの 405。`listChanged: false` により、2026-07-28 版の `subscriptions/listen` は、確認の通知と完了の結果を書いてすぐに閉じる | 処理の流れ |
 | 3.7, 3.8 | 読み取り専用の表示、説明 | McpToolDeclarations | annotation、description | — |
 | 3.9 | 一覧は設定によらず同じ | McpToolDeclarations | 一覧は静的な宣言 | — |
 | 3.10 | メンテナンス中は 503 | McpRouter | ルーターの先頭に `unavailableWhenMaintenanceModeForApi` を置く | 処理の流れ |
 | 3.11 | バッチは実行せずに拒否 | McpRouter、isBatchRequest | 400 の JSON-RPC エラー | 処理の流れ |
-| 4.1, 4.9 | 閲覧できるページだけ、画面と同じ範囲 | searchPages | `SearchService.searchKeyword` と `formatSearchResult` | ツール呼び出し |
+| 3.12 | 403（`Origin` の不一致）を、IP・理由・`Origin` つきでログに残す | McpRouter | `logger.warn({ ip, reason, origin })` | 処理の流れ |
+| 4.1, 4.9 | 画面の検索と同じページ（閲覧できないページは管理者の設定に従い、抜粋なし） | searchPages | `SearchService.searchKeyword` と `formatSearchResult` | ツール呼び出し |
 | 4.2, 4.3 | ID・パス・抜粋、総件数 | SearchPagesMcpTool | 出力スキーマ | — |
 | 4.4, 4.5 | 件数の上限、並び順 | searchPages | 入力スキーマ | — |
 | 4.6 | 0 件は正常な結果 | searchPages、SearchPagesMcpTool | `kind: 'ok'` で `hits` が空 | — |
@@ -343,22 +356,21 @@ sequenceDiagram
 | 8.4 | 既存 API のトークンの受け付け方を保つ | AccessTokenAuthenticator | `accessTokenParser` を変更しない | — |
 | 8.5, 8.6 | 読み込みの失敗 | McpRouter、LazyMcpRequestHandler | 失敗した Promise を捨てる、500 | 処理の流れ |
 | 8.7 | 動かない状態に変わったら参照を手放す | LazyMcpRequestHandler、McpRouter、AdminMcpSettingsApi | `release()` | — |
-| 8.8 | 再起動まで解放されないことの表示 | McpSettingsSection | スイッチの下の説明文 | — |
 
 ## Components and Interfaces
 
 | Component | Layer | Intent | Req Coverage | Key Dependencies | Contracts |
 |-----------|-------|--------|--------------|------------------|-----------|
-| McpRouter | Route（軽い層） | 処理の流れを組み立てる | 1.2, 1.3, 1.4, 1.8, 1.10, 1.11, 2.7, 2.8, 3.4, 3.5, 3.10, 3.11, 6.1, 6.2, 6.3, 6.7, 7.4, 8.3, 8.5, 8.6, 8.7 | McpAuth (P0)、consumeUserPoints (P0)、McpRequestHandler (P0) | API |
+| McpRouter | Route（軽い層） | 処理の流れを組み立てる | 1.2, 1.3, 1.4, 1.8, 1.10, 1.11, 2.7, 2.8, 2.12, 3.4, 3.5, 3.10, 3.11, 3.12, 6.1, 6.2, 6.3, 6.7, 7.4, 8.3, 8.5, 8.6, 8.7 | McpAuth (P0)、consumeUserPoints (P0)、McpRequestHandler (P0) | API |
 | McpAuth | Route（軽い層） | 認証の差し込み口 | 2.1〜2.11, 8.4 | AccessToken モデル (P0) | Service |
 | McpRequestHandler | Route（重い層） | SDK のハンドラへの受け渡し | 3.3, 3.6 | `@modelcontextprotocol/server`・`node` (P0)、GrowiMcpServerFactory (P0) | Service |
-| GrowiMcpServerFactory | Service | リクエストごとの `McpServer` の組み立て | 3.1, 3.2, 3.4, 3.5 | `@modelcontextprotocol/server` (P0)、registerMcpTools (P0) | Service |
+| GrowiMcpServerFactory | Service | リクエストごとの `McpServer` の組み立て | 3.1, 3.2, 3.4, 3.5, 3.6 | `@modelcontextprotocol/server` (P0)、registerMcpTools (P0) | Service |
 | McpToolDeclarations / registerMcpTools | Service | 公開するツールの宣言と、実行役 | 3.7, 3.8, 3.9, 4.2, 4.3, 4.6, 4.7, 4.8, 5.6, 5.7, 5.8, 5.9, 7.1, 7.2, 7.3 | searchPages (P0)、readPageContent (P0)、ActivityService (P1) | Service |
 | searchPages / readPageContent | Shared core | ツールの中身 | 4.1, 4.4, 4.5, 4.6, 4.7, 4.9, 5.1〜5.7, 8.1, 8.2 | SearchService (P0)、Page モデル (P0) | Service |
 | RateLimiterPoints / RateLimiterConfig | Infra | 利用者単位と IP 単位の計数、既定の設定 | 6.1〜6.6 | `rate-limiter-flexible` (P0) | Service |
 | ActivityActions | Infra | アクションとカテゴリの定義 | 7.2, 7.7, 7.8 | — | State |
 | AdminMcpSettingsApi | Route | 設定の読み書き | 1.2, 1.3, 1.7, 1.8, 1.12, 7.5, 8.7 | configManager (P0) | API |
-| McpSettingsSection | UI | 管理画面の MCP の節 | 1.5, 1.6, 1.9, 1.12, 8.8 | AdminMcpSettingsApi (P0) | State |
+| McpSettingsSection | UI | 管理画面の MCP の節 | 1.5, 1.6, 1.9, 1.12 | AdminMcpSettingsApi (P0) | State |
 | McpConfig | Config | 設定キー | 1.1 | — | State |
 
 ### Route layer
@@ -379,7 +391,7 @@ sequenceDiagram
   - IP 単位の回数の計数: `consumeIpPoints` を呼ぶ（6.4）。
   - 送信元の検査: `isAllowedOrigin` で確かめ、許可しない `Origin` には 403 を返す。
 - `@modelcontextprotocol/*` と `@mastra/*` を静的に読み込まない。重い層（`mcp-request-handler.ts`）の読み込みと保持は、`lazy-mcp-request-handler.ts` に任せる。
-- プロセス内に、利用者や接続ごとの状態を持たない。保持するのは、`lazy-mcp-request-handler.ts` が持つ、読み込んだハンドラの Promise だけである。
+- プロセス内に、利用者や接続ごとの状態を持たない。保持するのは、`lazy-mcp-request-handler.ts` が持つ、読み込んだハンドラの Promise だけである。SDK のハンドラも、`subscriptions/listen` の購読をプロセス内に残さない（GrowiMcpServerFactory の `listChanged: false`）。
 - `isMcpAvailable()` が偽のリクエストを受けたら、素通しする前に `release()` を呼ぶ（8.7）。
 
 **LazyMcpRequestHandler（`lazy-mcp-request-handler.ts`）**
@@ -398,7 +410,7 @@ export const release: () => void;
 - `release()` を呼ぶのは 2 か所である。どちらも、動かない状態になったことを知った時点で呼ぶ（8.7）。
   - 管理 API の PUT のハンドラ: 無効として保存した直後。設定を保存したインスタンスは、ここで手放す。
   - McpRouter: `isMcpAvailable()` が偽のリクエストを受けたとき。他のインスタンスと、サイト URL が消された場合は、ここで手放す。
-- **手放せるものと、手放せないもの**: `release()` で回収の対象になるのは、SDK のハンドラの実体と、ツールの宣言から作ったものである。動的に読み込んだモジュールのコード（`@modelcontextprotocol/*` と、その先の依存）は、Node.js が解放できないので、プロセスを再起動するまで残る。メモリの大半は後者である。そのため、無効にしてもメモリが戻らないことを、管理画面に表示する（8.8）。
+- **手放せるものと、手放せないもの**: `release()` で回収の対象になるのは、SDK のハンドラの実体と、ツールの宣言から作ったものである。動的に読み込んだモジュールのコード（`@modelcontextprotocol/*` と、その先の依存）は、Node.js が解放できないので、プロセスを再起動するまで残る。読み込んだモジュールと、リクエストの処理で増えたメモリは、どちらも再起動まで戻らない（本番ビルドの GROWI では、前者が RSS で約 7 MB、後者が約 60 MB で横ばい。research.md）。この量は小さいので、管理画面には表示しない（research.md の Decision）。
 - 再び動く状態になったら、次の認証済みのリクエストで `getMcpRequestHandler` がハンドラを作り直す。モジュールは読み込み済みなので、追加の読み込みは起きない。
 - このファイルは `@modelcontextprotocol/*` を静的に読み込まない。管理 API からも読み込まれるためである。
 
@@ -417,7 +429,7 @@ export const factory: (crowi: Crowi) => express.Router;
 
 | Method | Endpoint | Request | Response | Errors |
 |--------|----------|---------|----------|--------|
-| POST | `/_api/v3/mcp` | JSON-RPC 2.0 のメッセージ 1 件。`Authorization: Bearer <token>` | MCP の応答（2025 年の各版は SSE、2026-07-28 版は JSON） | 400（バッチ）、401、403（送信元）、429、500、503 |
+| POST | `/_api/v3/mcp` | JSON-RPC 2.0 のメッセージ 1 件。`Authorization: Bearer <token>` | MCP の応答（2025 年の各版は SSE、2026-07-28 版は JSON。2026-07-28 版の `subscriptions/listen` だけは、すぐに閉じる SSE） | 400（バッチ）、401、403（送信元）、429、500、503 |
 | GET / DELETE | `/_api/v3/mcp` | — | — | 401（未認証）、405（認証済み） |
 
 - マウント: `express-init.js` の `bodyParser.json` の直後、セッションの前に、`app.use(MCP_ENDPOINT_PATH, mcpRouteFactory(crowi))` を置く。`express-init.js` は起動時に読み込まれるので、ルーターのファイル（軽い層）は `@modelcontextprotocol/*` を静的に読み込んではならない。drift spec が、起動の入口からの連鎖として検査する。`app.use` は前方一致で、大文字と小文字や末尾のスラッシュも区別しないので、`/_api/v3/mcp/`、`/_api/v3/MCP`、`/_api/v3/mcp/xxx` もルーターに届く。
@@ -446,6 +458,7 @@ export const factory: (crowi: Crowi) => express.Router;
   - `Authorization` ヘッダーの Bearer トークンだけを見る。`X-GROWI-ACCESS-TOKEN`、クエリ、本文は見ない。
   - `AccessToken.findUserIdByToken(token, MCP_REQUIRED_SCOPES)` で検証する。存在しない・期限切れ・スコープ不足は、1 回の検索で区別できないので、どれも `invalid_token` として返す。Bearer が無いときは `missing_token` を返す。`insufficient_scope` は、暫定の認証では返さない。
   - 閲覧専用の利用者のトークンは受け付けない（既存の `accessTokenParser` と同じ扱い）。
+  - 持ち主が有効（ACTIVE）でない利用者のトークンは受け付けない。既存の API では、この判定を parser ではなく後続の `loginRequired` が行っている。同じ関数（`isActiveUser`）を使う。
   - 戻す利用者は `serializeUserSecurely` を通す。
 - 暫定の `respondAuthFailure`（`auth-failure-response.ts`）: 理由によらず、固定の本文の 401 を返す。`WWW-Authenticate` を付けない。リダイレクトしない（2.5、2.9、2.10）。
 - **成功の結果の `extra`**: 認証の中身が、利用者のほかに運びたい情報を入れる入れ物である。暫定の認証は使わない（省略する）。
@@ -479,7 +492,9 @@ export type McpAuthFailureReason =
   | 'invalid_token'
   | 'insufficient_scope';
 
-// 値は unknown。読む側が型ガードで確かめてから使う
+// 値は unknown。読む側が型ガードで確かめてから使う。
+// 定義はサービス層（server/services/caller-context.ts）に置き、ここでは読み込んで使う。
+// McpCallerContext も同じ型を使い、サービス層はルート層を読み込まないためである。
 export type McpAuthExtra = Readonly<Record<string, unknown>>;
 
 export type McpAuthResult =
@@ -689,9 +704,11 @@ export const createGrowiMcpServerFactory: (
 
 - ファクトリは、リクエストごとに次を行う。
   1. `readCallerContext(ctx.authInfo)` で呼び出し元を取り出す。
-  2. `new McpServer({ name: 'GROWI', version }, { instructions })` を作る。
+  2. `new McpServer({ name: 'GROWI', version }, { instructions, capabilities: { tools: { listChanged: false } } })` を作る。
   3. `registerMcpTools(server, MCP_TOOL_DECLARATIONS, caller, deps)` でツールを登録する。
 - `instructions` には、ツールの使い方（「`search_pages` で探してから、`get_page_content` で本文を読む」）を短く書く。`initialize` と `server/discover` の両方の応答に載る（検証で確認）。
+- `listChanged: false` で、ツールの一覧の変更の通知を広告しない。GROWI はツールの一覧を変えないので、送る通知が無い。SDK の既定（`registerTool` が `listChanged ?? true` を広告する）のままだと、SDK は 2026-07-28 版の `subscriptions/listen` を、開いたままの SSE で受け付け、購読をプロセス内に持つ。広告しなければ、購読できる通知が無いので、SDK は確認の通知と完了の結果を書いてすぐに閉じ、購読もタイマーも残さない（3.6）。判断の経緯は research.md の「動き始めたエンドポイントでの確認」にある。
+  - この動作は SDK（`@modelcontextprotocol/server` 2.4.0）の実装に依る。SDK を上げるときは、明示した `false` が `registerTool` の後も残ることと、`subscriptions/listen` がすぐに閉じることを確かめ直す。`mcp-request-handler.integ.ts` が、どちらが崩れても失敗する。
 - サーバーはリクエストごとに作って捨てる。インスタンスをまたいで共有する状態は無い（3.4、3.5）。
 - リソース、プロンプトは登録しない。
 
@@ -881,7 +898,6 @@ export type McpSettingsUpdateRequest = { readonly mcpEnabled: boolean };
   - 保存済みの値が有効のとき: MCP エンドポイントの URL（`useSiteUrl()` の値と `MCP_ENDPOINT_PATH` をつなぐ）と、コピーのボタン（1.5）。
   - サイト URL が未設定のとき: URL の代わりに、サイト URL を設定するまで MCP 連携が動かないことの警告と、アプリ設定ページへのリンク（1.6）。スイッチの有効・無効にかかわらず出す。外部認証の設定画面（OIDC など）が、サイト URL が未設定のときに出す警告と同じ形にする。
   - スイッチと更新のボタンは、サイト URL が未設定でも操作できる（1.12）。
-  - スイッチの下に、「MCP 連携を一度でも使うと、そのための部品がメモリに読み込まれる。無効にしても、GROWI を再起動するまで、そのメモリは解放されない」という説明を常に出す（8.8）。「このプロセスが読み込み済みかどうか」で出し分けることはしない。複数のインスタンスで動いている場合、管理画面に応答した 1 つのインスタンスの状態しか分からず、表示が実態と食い違うためである。
 - 保存に成功したらトーストを出して再取得する。失敗したら、入力を保ったままトーストを出す。
 
 #### McpConfig
@@ -924,7 +940,20 @@ HTTP の層のエラーと、ツールの結果としてのエラーを分ける
 
 ### Monitoring
 
-- ルーターとツールは、拒否と失敗をロガー（`growi:features:mastra:mcp:*`）に残す。トークンの値は残さない。
+- ルーターとツールは、拒否と失敗をロガー（`growi:features:mcp-server:*`）に残す。トークンの値は残さない。
+- MCP ルーターは、アクセスロガーより前にマウントされる。ルーターが応答したリクエスト（成功も、401・403・429・400・503 も）は、HTTP のアクセスログに出ない。そのため、拒否の記録はルーターが自分で書く。
+- ルーターが書くログ（ロガー `growi:features:mcp-server:router`）:
+
+  | 応答 | レベル | 記録する項目 |
+  |---|---|---|
+  | 401（トークンなし、トークンが無効） | warn、1 行 | `ip`、`reason`（`missing_token` または `invalid_token`） |
+  | 403（`Origin` の不一致） | warn、1 行 | `ip`、`reason`（`origin_mismatch`）、`origin` |
+  | 429（IP の上限） | warn、1 行 | `ip`、`reason`（`ip_rate_limited`） |
+  | 429（利用者の上限） | warn、1 行 | `ip`、`reason`（`user_rate_limited`）、`userId` |
+  | 500 | error | 例外 |
+
+  拒否の理由は、応答の本文では区別しない（2.10）。区別はサーバーのログにだけ残る。`reason` は `McpAuth` が返す失敗の理由をそのまま書くので、認証を差し替えても、同じ場所に同じ形で出る。
+- 成功したツール呼び出しは、Activity で追える（7.1）。
 - 例外の詳細は、サーバーのログにだけ残す。
 
 ## Testing Strategy
@@ -945,7 +974,7 @@ HTTP の層のエラーと、ツールの結果としてのエラーを分ける
 
 ### Integration Tests
 
-- **認証の境界**（`access-token-authenticator.integ.ts`、MongoDB を使う）: 有効なトークン、期限切れ、スコープ不足、存在しないトークン、閲覧専用の利用者、`X-GROWI-ACCESS-TOKEN` だけ、クエリだけ、本文だけ、旧形式の API トークン（2.1〜2.6）。
+- **認証の境界**（`access-token-authenticator.integ.ts`、MongoDB を使う）: 有効なトークン、期限切れ、スコープ不足、存在しないトークン、閲覧専用の利用者、有効（ACTIVE）でない利用者、`X-GROWI-ACCESS-TOKEN` だけ、クエリだけ、本文だけ、旧形式の API トークン（2.1〜2.6）。
 - **ルーターの処理の順序**（`routes/mcp/index.integ.ts`、`McpRequestHandler` は差し替える）:
   - `/_api/v3/mcp/`、`/_api/v3/MCP`、`/_api/v3/mcp/xxx` は、有効で正しいトークンがあっても、存在しないパスと同じ応答になり、認証もハンドラも呼ばれない。
   - 無効のとき、存在しないパスと同じ応答になる（1.4）。有効でもサイト URL が未設定なら、同じ応答になる（1.10）。
@@ -966,14 +995,16 @@ HTTP の層のエラーと、ツールの結果としてのエラーを分ける
   - `tools/list` が 2 つのツールを、annotation つきで返す（3.2、3.7）。
   - `initialize` を経ていない `tools/call` に応答する（3.4）。
   - `tools/call` で Activity が 1 件、ツールのアクションで記録される。`tools/list` では記録されない（7.1、7.3）。
-  - GET に 405 を返す（3.6）。
+  - GET と DELETE に 405 を返す（3.6）。
+  - `initialize` と `server/discover` の応答が、`capabilities.tools.listChanged` を `false` で返す（3.6）。
+  - 2026-07-28 版の `subscriptions/listen`（`notifications: { toolsListChanged: true }`）の応答が、短い期限の内に自分で終わる。本文は、空の購読の確認と `resultType: "complete"` の結果の 2 件だけである（3.6）。
 - **管理 API**（`put-mcp-settings.integ.ts`）: 管理者でない利用者は拒否される（1.7）。保存すると `app:mcpEnabled` が変わる。応答がすぐ終わっても、Activity に操作した管理者が残る（`activity-recording` の drift test）。
 
 ### Guard / Drift Specs
 
 - `features/mcp-server/server/routes/mcp/no-eager-mcp-imports.spec.ts`（新設。`server-boot-imports` のルールの 2 つの起点で歩く）（8.3）:
   - `BOOT_ENTRYPOINTS` と、`features/mcp-server/server/routes/mcp/index.ts`・`.../routes/admin-mcp-settings/index.ts` を起点にして、`@modelcontextprotocol/` への静的な import の連鎖が無いこと。`express-init.js` が MCP のルーターを静的に読み込むので、起動の入口からの連鎖も検査の対象になる。
-  - `features/mcp-server/server/routes/mcp/mcp-request-handler.ts` を起点にして、`@mastra/` への静的な import の連鎖が無いこと。MCP エンドポイントが Mastra を読み込まないこと（`features/mastra` からは `shared/` だけを読むこと）を守る。
+  - `features/mcp-server/server/routes/mcp/mcp-request-handler.ts` を起点にして、`@mastra/` への静的な import の連鎖が無いこと。MCP エンドポイントが Mastra を読み込まないこと（共有関数は `features/shared-ai-tools` だけから読むこと）を守る。あわせて、`features/shared-ai-tools/server/index.ts` を起点にして、`@mastra/` と `@modelcontextprotocol/` への静的な import の連鎖が無いことを守る。
   - 起点のファイルが存在することの検査も足す。コミットの前に、禁止の import をわざと足して、失敗することを確かめる。
 - 既存の `no-eager-ai-imports.spec.ts` は変えない。
 
@@ -984,7 +1015,7 @@ HTTP の層のエラーと、ツールの結果としてのエラーを分ける
 
 ## Verification Checkpoints
 
-設計の前提のうち、コードを読んだだけで、動かして確かめていないものがある。実装の最初のタスクで確かめ、結果が違えば設計を直す。
+設計の前提のうち、動かして確かめていないものがある。5〜8 は、動くエンドポイントか本番ビルドが要る。5 と、8 のうち手元のクライアントで分かる部分は、エンドポイントが動いた直後に確かめる。結果が違えば、先へ進まずに設計を直す。
 
 | # | 確かめること | 前提が崩れたとき |
 |---|---|---|
@@ -993,7 +1024,7 @@ HTTP の層のエラーと、ツールの結果としてのエラーを分ける
 | 3 | **確認済み（2026-11-27）**。`req.auth` は `toNodeHandler` を通って、ファクトリの `ctx.authInfo` に届き、`extra` もそのまま読める | — |
 | 4 | **確認済み（2026-11-27）**。SDK は `authInfo` を検証せずに渡すので、`token` に固定の文字列を入れても動く | — |
 | 5 | `compression()` の下で、2025 年の版の SSE の応答が遅れずに届く | `/_api/v3/mcp` を圧縮の対象から外す |
-| 6 | 本番ビルドの GROWI で、MCP の部品を読み込む前後と、リクエストを処理した後のメモリ（RSS とヒープ）。無効に戻して `release()` したあとに、どれだけ戻るか | 数値を research.md に記録する（8.3・8.7・8.8 の根拠）。単独のプロセスでの参考値は research.md にある |
+| 6 | 本番ビルドの GROWI で、MCP の部品を読み込む前後と、リクエストを処理した後のメモリ（RSS とヒープ）。無効に戻して `release()` したあとに、どれだけ戻るか | 数値を research.md に記録する（8.3・8.7 の根拠）。単独のプロセスでの参考値は research.md にある |
 | 7 | ビルド後に、`@modelcontextprotocol/*`、`hono`、`@hono/node-server` が `.next/node_modules/` に現れるか | `dependencies` に置く |
 | 8 | claude.ai が送るプロトコルの版、`Origin` ヘッダーの有無、バッチの有無。特に、ヘッダー（`MCP-Protocol-Version`）と本文（`_meta`）で版が食い違うリクエストを送るか。SDK は、この食い違いを 400（-32020）で拒否する（PR のレビューで確認。SDK の分類の仕様でもある） | `Origin` を送るなら、`isAllowedOrigin` が許可するオリジンに足すかを、バッチを送るなら 3.11 を、利用者と相談する。版が食い違うリクエストを送るなら、claude.ai から接続できない。ルーターでヘッダーを本文に合わせて直してから SDK に渡す、などの対処を、利用者と相談する |
 
@@ -1002,7 +1033,8 @@ HTTP の層のエラーと、ツールの結果としてのエラーを分ける
 - **利用者の特定**: 利用者は Bearer トークンからだけ決まる。セッションと passport より前にマウントするので、ログインセッションは認証に関わらない。この前提を、ルーターの結合テストで固定する。
 - **情報の漏れ**: 401 は拒否の理由を区別しない。ツールは、例外の文面を結果に入れない。ページが存在しないことと、権限が無いことを、同じ出力にする。
 - **`mongoSanitize` を通らないこと**: MCP のリクエストは `mongoSanitize` を通らない。ツールの入力は zod で検証し、スキーマに無いキーは捨てる。MongoDB に渡るのは、文字列の ID とパスだけである。既存のルートは、今までどおり `mongoSanitize` を通る。
-- **トークンの値**: 呼び出し元の情報（`McpCallerContext`）に、トークンを含めない。Activity とログに出る経路が無い。
+- **トークンの値**: 呼び出し元の情報（`McpCallerContext`）に、トークンを含めない。Activity とログに出る経路が無い。拒否のログ（Monitoring）にも、トークンの値と `Authorization` ヘッダーは書かない。書くのは、`ip`、`reason`、`origin`、`userId` の 4 項目だけで、リクエストのヘッダー全体は渡さない。
+- **ログに書く `Origin`**: `Origin` の値は、呼び出し側が自由に決められる入力である。ログのメッセージに文字列として埋め込まず、構造化ログの項目（`origin`）として渡す。pino が JSON の文字列としてエスケープするので、改行や制御文字で、ログの行を偽造することはできない。長さは、Node の HTTP ヘッダーの上限（16 KB）で抑えられるので、切り詰めは行わない。
 - **`Origin`**: `isAllowedOrigin` が、別のオリジンからのブラウザのリクエストを拒否する。MCP エンドポイントは Cookie で認証しないので、ブラウザが利用者の権限を勝手に使う攻撃は成り立たないが、MCP の仕様が求める検証として行う。
 - **csurf を通らないこと**: 同じ理由（Cookie で認証しない）で、問題にならない。
 - **無効のときの露出**: 無効な GROWI と、サイト URL が未設定の GROWI は、MCP の入口があることを応答で示さない。
@@ -1010,7 +1042,7 @@ HTTP の層のエラーと、ツールの結果としてのエラーを分ける
 ## Performance & Scalability
 
 - **動かない状態のメモリ**: MCP の SDK は、動く状態で認証済みのリクエストが最初に届くまで読み込まない。動かない状態で起動した GROWI と、未認証のリクエストしか届かない GROWI では、読み込まれない。
-- **読み込んだあとのメモリ**: 単独のプロセスでの計測では、SDK（`server` と `node`）の読み込みで RSS が 36〜45 MB 増える（`@mastra/mcp` なら 69 MB）。AI チャットで `@mastra/core` を読み込み済みのプロセスでは、2〜4 MB である。リクエストを処理すると、V8 が確保した領域のぶん、RSS がさらに増える。使用中のヒープは増えず、漏れは無い（research.md の計測）。無効に戻しても、この大半は再起動まで戻らない。GROWI の中での値は、Verification Checkpoints 6 で測る。
+- **読み込んだあとのメモリ**: 本番ビルドの GROWI の中では、SDK（`server` と `node`）の読み込みで、RSS が約 7 MB、使用中のヒープが約 6 MB 増える。`zod` などを GROWI がすでに読み込んでいるので、単独のプロセスでの値（RSS 36〜45 MB。`@mastra/mcp` なら 69 MB）より小さい。リクエストを処理すると、RSS がさらに約 60 MB 増える。増えるのは V8 のヒープの外で、最初の 200 件の後は横ばいになる。使用中のヒープは増えず、漏れは無い。MCP 以外のリクエストでも、同じ形で RSS が増える（約 36 MB）。無効に戻しても、これらは再起動まで戻らない（research.md の「本番ビルドでの確認」）。
 - **複数インスタンス**: プロセス内に利用者ごとの状態を持たない。回数は MongoDB で数える。設定の反映は `configManager` に従う。
 - **認証のコスト**: リクエストごとに、トークンのハッシュでの検索が 1 回と、利用者の取得が 1 回かかる。未認証のリクエストは、上限を超えると IP 単位の制限が止めるので、トークンの検索までは進まない。
 - **セッション**: MCP のリクエストは、セッションストアを読み書きしない。

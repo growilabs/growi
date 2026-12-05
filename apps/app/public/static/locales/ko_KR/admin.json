@@ -526,6 +526,17 @@
     "azure_api_version_help": "선택 사항입니다. 비워 두면 기본값이 사용됩니다. 특정 배포가 특정 API 버전을 요구하는 경우에만 설정하세요.",
     "azure_model_deployment_label": "배포 이름"
   },
+  "mcp_settings": {
+    "heading": "MCP 연동",
+    "enabled_label": "MCP 연동 활성화",
+    "endpoint_url_label": "MCP 엔드포인트 URL",
+    "copy_button": "MCP 엔드포인트 URL 복사",
+    "update": "업데이트",
+    "save_success": "MCP 연동 설정을 업데이트했습니다",
+    "copied": "MCP 엔드포인트 URL을 복사했습니다",
+    "copy_failed": "MCP 엔드포인트 URL을 복사하지 못했습니다",
+    "site_url_warning": "'사이트 URL'이 설정되지 않아 설정하기 전까지 MCP 연동이 동작하지 않습니다. 다음 페이지에서 설정하십시오:"
+  },
   "change_proposal_settings": {
     "change_proposal_settings": "Change Proposal 설정",
     "description": "AI 채팅에서 요청한 변경 등, Change Proposal을 통해 위키에 쓰는 기능의 설정입니다.",
@@ -1111,7 +1122,8 @@
     "Search": "검색",
     "User": "사용자",
     "Admin": "관리자",
-    "ChangeProposal": "Change Proposal"
+    "ChangeProposal": "Change Proposal",
+    "Mcp": "MCP"
   },
   "audit_log_action": {
     "USER_REGISTRATION_SUCCESS": "사용자 생성",
@@ -1188,6 +1200,9 @@
     "CHANGE_PROPOSAL_REVIEWER_ADD": "Change Proposal 승인자 추가",
     "CHANGE_PROPOSAL_REVIEWER_REMOVE": "Change Proposal 승인자 삭제",
     "ADMIN_CHANGE_PROPOSAL_SETTINGS_UPDATE": "Change Proposal 설정 업데이트",
+    "MCP_TOOL_SEARCH_PAGES": "MCP 도구: 페이지 검색",
+    "MCP_TOOL_GET_PAGE_CONTENT": "MCP 도구: 페이지 내용 가져오기",
+    "ADMIN_MCP_SETTING_UPDATE": "MCP 설정 업데이트",
     "ADMIN_SITE_URL_UPDATE": "사이트 URL 설정 업데이트",
     "ADMIN_MAIL_SMTP_UPDATE": "이메일(SMTP) 설정 업데이트",
     "ADMIN_MAIL_SES_UPDATE": "이메일(SES) 설정 업데이트",

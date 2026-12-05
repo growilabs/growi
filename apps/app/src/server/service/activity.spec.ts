@@ -513,3 +513,56 @@ describe('ActivityService.getAvailableActions(false) for the audit log screen', 
     );
   });
 });
+
+describe('ActivityService.shoudUpdateActivity for MCP actions', () => {
+  const mcpActions = [
+    SupportedAction.ACTION_MCP_TOOL_SEARCH_PAGES,
+    SupportedAction.ACTION_MCP_TOOL_GET_PAGE_CONTENT,
+    SupportedAction.ACTION_ADMIN_MCP_SETTING_UPDATE,
+  ];
+
+  const serviceWith = (config: Record<string, unknown>) => {
+    const crowi = mock<Crowi>({
+      events: {
+        activity: new EventEmitter() as unknown as Crowi['events']['activity'],
+      },
+      configManager: {
+        getConfig: vi
+          .fn()
+          .mockImplementation((key: string) => config[key] ?? ''),
+      },
+    });
+    return new ActivityService(crowi);
+  };
+
+  it.each([
+    'SMALL',
+    'MEDIUM',
+    'LARGE',
+  ] as const)('does not record MCP actions with default settings (%s group)', (size) => {
+    const service = serviceWith({
+      'app:auditLogEnabled': true,
+      'app:auditLogActionGroupSize': size,
+    });
+    for (const action of mcpActions) {
+      expect(service.shoudUpdateActivity(action)).toBe(false);
+    }
+  });
+
+  it('records an MCP action once it is listed in the additional actions', () => {
+    const service = serviceWith({
+      'app:auditLogEnabled': true,
+      'app:auditLogActionGroupSize': 'SMALL',
+      'app:auditLogAdditionalActions':
+        SupportedAction.ACTION_MCP_TOOL_SEARCH_PAGES,
+    });
+    expect(
+      service.shoudUpdateActivity(SupportedAction.ACTION_MCP_TOOL_SEARCH_PAGES),
+    ).toBe(true);
+    expect(
+      service.shoudUpdateActivity(
+        SupportedAction.ACTION_MCP_TOOL_GET_PAGE_CONTENT,
+      ),
+    ).toBe(false);
+  });
+});
