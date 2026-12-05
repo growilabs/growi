@@ -224,7 +224,7 @@ export function createVaultResilienceLayer(
 
     async stop(): Promise<void> {
       await runner.stop();
-      driftDetector.stop();
+      await driftDetector.stop();
     },
   };
 }
