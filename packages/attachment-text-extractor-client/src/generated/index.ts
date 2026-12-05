@@ -5,9 +5,11 @@
  * Attachment text extraction microservice for GROWI.
  * OpenAPI spec version: 1.1.0
  */
-
-import type { AxiosRequestConfig, AxiosResponse } from 'axios';
-import axios from 'axios';
+import axios from 'axios'
+import type {
+  AxiosRequestConfig,
+  AxiosResponse
+} from 'axios'
 export type PostExtractBody = {
   file: Blob;
   mimeType?: string;
@@ -17,7 +19,7 @@ export type GetReadyz503 = {
   status: 'not_ready';
 };
 
-export type GetReadyz200Dependencies = { [key: string]: 'ok' };
+export type GetReadyz200Dependencies = {[key: string]: 'ok'};
 
 export type GetReadyz200 = {
   dependencies: GetReadyz200Dependencies;
@@ -28,7 +30,8 @@ export type GetHealthz200 = {
   status: 'ok';
 };
 
-export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
+export type ErrorCode = typeof ErrorCode[keyof typeof ErrorCode];
+
 
 // eslint-disable-next-line @typescript-eslint/no-redeclare
 export const ErrorCode = {
@@ -67,31 +70,40 @@ export interface ExtractResponse {
   pages: PageInfo[];
 }
 
-export const getHealthz = <TData = AxiosResponse<GetHealthz200>>(
-  options?: AxiosRequestConfig,
-): Promise<TData> => {
-  return axios.get(`/healthz`, options);
-};
 
-export const getReadyz = <TData = AxiosResponse<GetReadyz200>>(
-  options?: AxiosRequestConfig,
-): Promise<TData> => {
-  return axios.get(`/readyz`, options);
-};
 
-export const postExtract = <TData = AxiosResponse<ExtractResponse>>(
-  postExtractBody: PostExtractBody,
-  options?: AxiosRequestConfig,
-): Promise<TData> => {
-  const formData = new FormData();
-  formData.append('file', postExtractBody.file);
-  if (postExtractBody.mimeType !== undefined) {
-    formData.append('mimeType', postExtractBody.mimeType);
+
+
+  export const getHealthz = <TData = AxiosResponse<GetHealthz200>>(
+     options?: AxiosRequestConfig
+ ): Promise<TData> => {
+    return axios.get(
+      `/healthz`,options
+    );
   }
 
-  return axios.post(`/extract`, formData, options);
-};
+export const getReadyz = <TData = AxiosResponse<GetReadyz200>>(
+     options?: AxiosRequestConfig
+ ): Promise<TData> => {
+    return axios.get(
+      `/readyz`,options
+    );
+  }
 
-export type GetHealthzResult = AxiosResponse<GetHealthz200>;
-export type GetReadyzResult = AxiosResponse<GetReadyz200>;
-export type PostExtractResult = AxiosResponse<ExtractResponse>;
+export const postExtract = <TData = AxiosResponse<ExtractResponse>>(
+    postExtractBody: PostExtractBody, options?: AxiosRequestConfig
+ ): Promise<TData> => {const formData = new FormData();
+formData.append('file', postExtractBody.file)
+if(postExtractBody.mimeType !== undefined) {
+ formData.append('mimeType', postExtractBody.mimeType)
+ }
+
+    return axios.post(
+      `/extract`,
+      formData,options
+    );
+  }
+
+export type GetHealthzResult = AxiosResponse<GetHealthz200>
+export type GetReadyzResult = AxiosResponse<GetReadyz200>
+export type PostExtractResult = AxiosResponse<ExtractResponse>

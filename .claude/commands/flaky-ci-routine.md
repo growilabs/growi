@@ -10,6 +10,15 @@ detection or investigation logic of its own — it only sequences
 `detect-flaky-ci` and `investigate-flaky-test`, each of which is a
 self-contained skill usable on its own.
 
+## Priorities
+
+The aim of this routine is a detection and investigation mechanism that keeps working
+unattended; once it does, the open flaky issues get resolved over repeated runs. So fix an
+individual flaky test only when the fix is cheap. When fixing it would cost much time or
+many tokens, record what you found on the issue, add `flaky/needs-decision`, and move on.
+Improvements to the routine itself are made in a separate session that a person is
+watching, not during an unattended run.
+
 ## Shared constants
 
 Strings that more than one step — and more than one skill — has to spell
