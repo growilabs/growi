@@ -274,7 +274,7 @@ rateLimiter → [maintenanceMode] → accessTokenParser([SCOPE...]) → loginReq
 ```typescript
 // middlewares/vault-pat-auth.ts
 type VaultAuthenticatedReq = Request & {
-  user?: IUserSerializedSecurely<IUserHasId>; // adapter が設定するのは有効な PAT のときだけ（passport がセッションから設定していることもある）
+  user?: IUserSerializedSecurely<IUserHasId>; // adapter を通った後は、有効な PAT の利用者だけが入る（passport がセッションから設定した値は消す）
   vaultScopes?: ReadonlyArray<string>;         // PAT の scopes（要件 2.5）
 };
 
@@ -288,10 +288,10 @@ function createVaultCredentialAdapter(
 - git クライアントは `Authorization: Basic base64(anyuser:TOKEN)` を送る。adapter は password 部のみを PAT として取り出す（username は無視）
 - トークンソース解決は PR #11244 の `extractAccessToken(req)`（`Bearer` > `X-GROWI-ACCESS-TOKEN` > query > body）を再利用し、それが null のとき `Authorization: Basic` の password 部を git ネイティブ fallback として使う。検証は `AccessToken.findUserIdByToken(rawToken, [SCOPE.READ.FEATURES.PAGE])` を共有する
 - 有効な PAT の場合は `req.user = serializeUserSecurely(user)` と `req.vaultScopes` を設定して `next()` を呼ぶ
-- どの経路からも PAT が得られない場合は、`req.user` を設定せずに `next()` を呼ぶ。拒否は後段が行う — adapter は可否を判断しない（passport がセッションから `req.user` を設定していれば、その利用者として後段へ進む）
+- どの経路からも PAT が得られない場合は、`req.user` を空にして `next()` を呼ぶ。拒否は後段が行う — adapter は可否を判断しない。passport がセッション cookie から `req.user` を設定していても、それを消す。Vault の利用者は PAT だけで特定する（要件 2.7、research.md の Decision 19）
 - 401 には 3 つの拒否点があり、どれも `createVaultAuthChallenge` が作る同じ応答を返す（下記「VaultAuthChallenge」）:
   - **資格情報が提示されたが無効/期限切れ/revoke の場合**: credential adapter が即座に fail-closed で 401 を返し `next()` を呼ばない（要件 2.2）。これは adapter 側で行う必要がある — このルートでも express-session / passport がセッション cookie から `req.user` を設定しうるため、無効な PAT を後段へ流すと cookie のユーザーとして認証されてしまう
-  - **PAT が無く、ログイン中のセッションも無い場合**: `loginRequiredFactory(crowi, false, rejectWithChallenge)` の `fallback` が 401 を返す（要件 2.4）
+  - **PAT が無い場合**（ログイン中のセッションがあっても）: `loginRequiredFactory(crowi, false, rejectWithChallenge)` の `fallback` が 401 を返す（要件 2.4、2.7）
   - **ハンドラに入った時点で利用者がいない場合**: ハンドラの `readIdentity(req)` が `null` を返し、ハンドラが 401 を返して終わる。`crowi` を渡さずにルータを組み立てる経路（`loginRequiredFactory` が入らない）でも、利用者を特定できない要求を namespace 計算へ進めないための確認である（要件 2.4 / 3.2）
 - エラーメッセージにページ情報を含めない（要件 2.3）
 
@@ -322,7 +322,7 @@ type VaultActivityRecorder = (params: {
 
 - 応答は `401` + `WWW-Authenticate: Basic realm="GROWI Vault"`、本文なし（要件 2.3）
 - `VAULT_AUTH_FAILURE` を audit log に記録する（要件 10.4）。記録の失敗は warn ログに残し、応答には影響させない
-- 利用箇所は 3 つ: credential adapter（無効な資格情報）、`loginRequired` の `fallback`（PAT もログイン中のセッションも無い）、ハンドラの `readIdentity` が `null` のとき
+- 利用箇所は 3 つ: credential adapter（無効な資格情報）、`loginRequired` の `fallback`（PAT が無い）、ハンドラの `readIdentity` が `null` のとき
 
 ---
 
@@ -821,7 +821,7 @@ interface VaultSettingsService {
 | エラー種別 | HTTP 応答 | 挙動 |
 |-----------|---------|------|
 | 認証失敗 | 401 + `WWW-Authenticate` | ページ情報を含まないメッセージ |
-| 利用者を特定できない要求（PAT もログイン中のセッションも無い） | 401 + `WWW-Authenticate`、本文なし | ゲスト閲覧の設定によらず拒否し PAT を要求（要件 2.4）。namespace の計算も compose-view RPC も行わない。audit log に `VAULT_AUTH_FAILURE` を記録 |
+| 利用者を特定できない要求（PAT が無い。ログイン中のセッションがあっても同じ） | 401 + `WWW-Authenticate`、本文なし | ゲスト閲覧の設定によらず拒否し PAT を要求（要件 2.4、2.7）。namespace の計算も compose-view RPC も行わない。audit log に `VAULT_AUTH_FAILURE` を記録 |
 | 機能無効（`VAULT_ENABLED=false`） | 404 + git エラー文字列 | `info/refs` / `git-upload-pack` に適用。環境変数による永続的な設定状態のため 503 ではなく 404。Retry-After なし |
 | bootstrap 未完了 | 503 + `Retry-After` | bootstrapState が done 以外（一時的な状態） |
 | push 試行 | 403 `read-only repository` | git クライアントに表示 |

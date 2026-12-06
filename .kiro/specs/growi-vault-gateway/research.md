@@ -91,7 +91,7 @@
 
 ### Decision 5: 無効な認証情報の早期拒否は credential adapter に残す
 
-- **Context**: PAT が無く、ログイン中のセッションも無いリクエストの 401 は `loginRequiredFactory(crowi, false, …)` が返す。では、無効な認証情報のリクエストも後段に流して同じ所で拒否できるのか。
+- **Context**: PAT が無いリクエストの 401 は `loginRequiredFactory(crowi, false, …)` が返す。では、無効な認証情報のリクエストも後段に流して同じ所で拒否できるのか。
 - **Alternatives Considered**:
   1. 無効な PAT のときは credential adapter が、その場で 401 を返して終わる（`next()` を呼ばない）
   2. 無効な PAT は `req.user` を設定せずに後段へ流し、`loginRequiredFactory` に拒否させる
@@ -216,6 +216,17 @@
 - **Selected Approach**: `admitMany` を作り、走っている改名の一覧を 1 回だけ読んで範囲の判定をメモリ上で行い、追記は改名ごとに 1 回にまとめる。呼ぶのは、ページを読んだときではなく書き込む直前とする（ずれ検出は 100 ページずつ判定してすぐ書き、手動の再同期は namespace ごとのまとめ書きを挿入する直前に呼ぶ）。
 - **Rationale**: 読んだときに判定すると、書くまでのあいだに改名が始まった場合に、そのページが旧パスで書かれ、改名後のパスと両方が Vault に残る。
 - **Trade-offs**: 手動の再同期は namespace のまとめ書き 1 回ごとに `admitMany` を 1 回呼ぶので、小さな namespace が多いほど呼び出しが増える。ずれ検出・再同期の watermark と処理件数の扱いは、それぞれ growi-vault-resilience / growi-vault-reconcile の design.md にある。判定してから書くまでのあいだ（手動の再同期では 1 回書くあいだ、ずれ検出では最大で 100 ページ分を書くあいだ）に改名が始まると、旧パスにファイルが残る。起きることを承知して残す。この隙間をなくすには、dispatcher が持つ待ち合わせ（判定から instruction を積み終えるまでを、フォルダの移動が待つ仕組み）を RenameGate に移し、ずれ検出と再同期もそれを通す必要がある。その手間は、起きる頻度に見合わない。残ったファイルは Vault の作り直しで消える（roadmap.md の「改名まわりの残りの食い違い」）。
+
+### Decision 19: Vault の利用者は PAT だけで特定し、セッション cookie の利用者は使わない（要件 2.7）
+
+- **Context**: `/vault.git` の route には express-session と passport が先に走るので、PAT が無くても、有効なセッション cookie があれば `req.user` が埋まり、その利用者としてクローンできた。
+- **Alternatives Considered**:
+  1. セッション cookie での clone も認め、design に書いて決まりにする
+  2. PAT が無いときは、credential adapter が `req.user` を空にして後段に流し、`loginRequiredFactory` の `fallback` に 401 を返させる
+  3. PAT が無いときは、credential adapter がその場で 401 を返す
+- **Selected Approach**: 2。
+- **Rationale**: 1 では、PAT を取り消しても、期限が切れても、ログイン中のセッションがあればクローンを続けられる。運用者は Vault へのアクセスを PAT で出し入れできると考えるので、この動きは意外である。監査記録にも、どちらで入ったかは残らない。普通の git はブラウザの cookie を送らないので、cookie でのクローンを使う正当な場面も見当たらない。3 は拒否の判断を adapter に持ち込み、「利用者必須の判断は `loginRequiredFactory` に任せる」という分担（要件 11）を崩す。2 なら adapter は「PAT から利用者を決める」役目だけを持ち、拒否は今までどおり後段が行う。
+- **Trade-offs**: 見られる範囲は PAT でも cookie でも同じで（PAT のスコープは namespace の計算にまだ使っていない）、cookie でのクローンが権限を広げていたわけではない。この判断は、アクセスの出し入れを PAT に一本化するためのものである。
 
 ---
 
