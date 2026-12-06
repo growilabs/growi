@@ -37,7 +37,6 @@
   "Update": "更新",
   "Update Page": "更新本页",
   "Error": "误差",
-  "Retry": "重试",
   "Warning": "警告",
   "Sign in": "登录",
   "Sign in with External auth": "Sign in with {{signin}}",
@@ -273,7 +272,6 @@
     "password_is_not_set": "密码未设置"
   },
   "share_links": {
-    "Share this page link to public": "Share this page link to public",
     "share_link_list": "Share link list",
     "share_link_management": "Share Link Management",
     "delete_all_share_links": "Delete all share links",
@@ -286,7 +284,8 @@
     "Issue": "Issue",
     "share_settings": "Share settings",
     "Invalid_Number_of_Date": "You entered invalid value",
-    "link_sharing_is_disabled": "链接共享已被禁用"
+    "link_sharing_is_disabled": "链接共享已被禁用",
+    "Share this page link to public": "Share this page link to public"
   },
   "API Settings": "API设置",
   "Other Settings": "其他设置",
@@ -411,14 +410,6 @@
     "delete_comment": "Delete comment?",
     "comment_management_is_not_allowed": "不允许操作评论。",
     "no_comments": "暂无评论。"
-  },
-  "comment_reaction": {
-    "add_reaction": "添加表情回应",
-    "reacted_by": "回应者",
-    "reacted_count": "{{count}} 人回应",
-    "kind_limit_reached": "此评论无法再添加更多种类的表情回应。",
-    "comment_unavailable": "此评论已不可用。",
-    "update_failed": "更新表情回应失败。"
   },
   "inline_comment": {
     "expand": "展开",
@@ -702,14 +693,11 @@
     "delete_all_selected_page": "删除所有",
     "select_all": "选择所有",
     "delete_selected_pages": "删除选定页面",
-    "selected_count": "已选择 {{selectedCount}} 项",
-    "selected_count_of_loaded": "已选择 {{selectedCount}} 项（已加载 {{loadedCount}} 项）",
     "currently_not_implemented": "这是当前未实现的功能",
     "search_again": "再次搜索",
     "number_of_list_to_display": "显示器的数量",
     "page_number_unit": "例",
     "hit_number_unit": "例",
-    "failed_to_load_more": "加载更多结果失败",
     "filter": "筛选",
     "search_option": "搜索选项",
     "filter_remove": "移除",
@@ -726,7 +714,10 @@
       "relationScore": "按相关性排序",
       "createdAt": "按创建日期排序",
       "updatedAt": "按更新日期排序"
-    }
+    },
+    "selected_count": "已选择 {{selectedCount}} 项",
+    "selected_count_of_loaded": "已选择 {{selectedCount}} 项（已加载 {{loadedCount}} 项）",
+    "failed_to_load_more": "加载更多结果失败"
   },
   "help_dropdown": {
     "show_shortcuts": "显示快捷键",
@@ -830,7 +821,6 @@
     "successfully_created": "已成功创建用户{{username}。",
     "can_not_activate_maximum_number_of_users": "无法激活超过最大用户数的用户。",
     "failed_to_activate": "无法激活。",
-    "only_invited_user_can_activate": "只有受邀用户才能激活账户。",
     "unable_to_use_this_user": "无法使用此用户。",
     "complete_to_install1": "完成安装GROWI！请以管理员帐户登录。",
     "complete_to_install2": "完成安装GROWI！请先检查此页上的每个设置。",
@@ -849,7 +839,8 @@
     "Password field is required": "密码字段是必需的",
     "Username or E-mail has invalid characters": "用户名或电子邮件有无效的字符",
     "user_not_found": "未找到用户",
-    "provider_duplicated_username_exception": "<p><strong><span class='material-symbols-outlined me-1'>cancel</span>发生了重复用户名异常</strong></p><p class='mb-0'> 你的 {{ failedProviderForDuplicatedUsernameException }} 认证成功了，但不能创建新的用户。参见问题<a href='https://github.com/growilabs/growi/issues/193'>#193</a>.</p>"
+    "provider_duplicated_username_exception": "<p><strong><span class='material-symbols-outlined me-1'>cancel</span>发生了重复用户名异常</strong></p><p class='mb-0'> 你的 {{ failedProviderForDuplicatedUsernameException }} 认证成功了，但不能创建新的用户。参见问题<a href='https://github.com/growilabs/growi/issues/193'>#193</a>.</p>",
+    "only_invited_user_can_activate": "只有受邀用户才能激活账户。"
   },
   "grid_edit": {
     "create_bootstrap_4_grid": "创建Bootstrap 4网格",
@@ -875,11 +866,11 @@
     "new_password": "新密码",
     "confirm_new_password": "确认新密码",
     "email_is_required": "电子邮件是必需的",
-    "email_sent_if_account_exists": "如果该邮箱地址对应的账户存在，重置密码的邮件已发送。",
     "feature_is_unavailable": "此功能不可用",
     "incorrect_token_or_expired_url": "令牌不正确或 URL 已过期。 请通过以下链接重新发送密码重置请求",
     "password_and_confirm_password_does_not_match": "密码和确认密码不匹配",
     "please_enable_mailer_alert": "密码重置功能被禁用，因为电子邮件设置尚未完成。请要求管理员完成电子邮件的设置。",
+    "email_sent_if_account_exists": "如果该邮箱地址对应的账户存在，重置密码的邮件已发送。",
     "email_address": "电子邮件地址",
     "error_notice_after_send": "发送后，如果系统出现问题，我们将在 {{seconds}} 秒内在此页面通知您。",
     "check_spam_folder_notice": "如果几分钟后仍未收到邮件，请检查垃圾邮件文件夹，然后重新发送。",
@@ -1267,6 +1258,19 @@
       "decision": "评审"
     }
   },
+  "plantuml": {
+    "url-too-long": "图表过大，很可能超出了 PlantUML 服务器的 URL 长度限制。请拆分或简化图表。",
+    "post-unavailable": "PlantUML 服务器可能不支持 POST，或者浏览器无法连接到该服务器。管理员可以通过设置 PLANTUML_HTTP_METHOD=get 切换回 GET 方式。",
+    "render-failed": "无法渲染图表。无法连接到 PlantUML 服务器，或服务器返回了错误。"
+  },
+  "Retry": "重试",
+  "comment_reaction": {
+    "add_reaction": "添加表情回应",
+    "reacted_by": "回应者",
+    "kind_limit_reached": "此评论无法再添加更多种类的表情回应。",
+    "comment_unavailable": "此评论已不可用。",
+    "update_failed": "更新表情回应失败。"
+  },
   "change_proposal_viewer": {
     "entry": {
       "ai_chat": "AI 聊天",
@@ -1350,10 +1354,5 @@
         "error": "发送请求失败"
       }
     }
-  },
-  "plantuml": {
-    "url-too-long": "图表过大，很可能超出了 PlantUML 服务器的 URL 长度限制。请拆分或简化图表。",
-    "post-unavailable": "PlantUML 服务器可能不支持 POST，或者浏览器无法连接到该服务器。管理员可以通过设置 PLANTUML_HTTP_METHOD=get 切换回 GET 方式。",
-    "render-failed": "无法渲染图表。无法连接到 PlantUML 服务器，或服务器返回了错误。"
   }
 }
