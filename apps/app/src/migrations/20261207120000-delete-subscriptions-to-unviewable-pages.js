@@ -82,7 +82,7 @@ export async function up() {
     deletedCount += result.deletedCount;
   }
 
-  logger.info('Migration has successfully applied', { deletedCount });
+  logger.info({ deletedCount }, 'Migration has successfully applied');
 }
 
 export async function down() {
