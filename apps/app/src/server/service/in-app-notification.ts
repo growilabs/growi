@@ -35,11 +35,7 @@ import loggerFactory from '~/utils/logger';
 import { prisma } from '~/utils/prisma';
 
 import type Crowi from '../crowi';
-import { filterUsersWhoCanViewPage } from './in-app-notification/filter-page-viewers';
-import {
-  generateSnapshot,
-  isIPage,
-} from './in-app-notification/in-app-notification-utils';
+import { generateSnapshot } from './in-app-notification/in-app-notification-utils';
 import { type PreNotify, preNotifyService } from './pre-notify';
 import { getRoomNameWithId, RoomPrefix } from './socket-io/helper';
 
@@ -417,16 +413,12 @@ export class InAppNotificationService {
 
       await preNotify(props);
 
-      const recipients = isIPage(targetModel, target)
-        ? await filterUsersWhoCanViewPage(
-            activity.target,
-            target,
-            props.notificationTargetUsers ?? [],
-          )
-        : props.notificationTargetUsers;
-
-      await this.upsertByActivity(recipients, activity, snapshot);
-      await this.emitSocketIo(recipients);
+      await this.upsertByActivity(
+        props.notificationTargetUsers,
+        activity,
+        snapshot,
+      );
+      await this.emitSocketIo(props.notificationTargetUsers);
     } else {
       throw Error('no activity to notify');
     }

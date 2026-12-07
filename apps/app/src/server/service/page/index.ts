@@ -2141,8 +2141,7 @@ class PageService implements IPageService {
   ): Promise<number> {
     const pageIdsToDelete = pagesToDelete.map((p) => p._id);
     const Page = mongoose.model<IPage, PageModel>('Page');
-    // The notification names only the trash itself, which every user can see.
-    const trashPage = { path: '/trash', grant: PageGrant.GRANT_PUBLIC };
+    const trashPage = { path: '/trash' };
 
     const parameters = {
       ...activityParameters,
