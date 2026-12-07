@@ -1,9 +1,18 @@
-import type { IPage } from '@growi/core';
-import type { Namespace } from '@growi/core/dist/interfaces/vault';
+import type {
+  Namespace,
+  VaultInstructionOp,
+  VaultInstructionPayload,
+} from '@growi/core/dist/interfaces/vault';
 
 import { VaultInstruction } from '~/features/growi-vault/server/models/vault-instruction';
 import loggerFactory from '~/utils/logger';
 
+import {
+  type Admission,
+  createRenameGate,
+  pathsAcrossRenames,
+  type RenameGate,
+} from './rename-gate';
 import type {
   PageGrantState,
   VaultNamespaceMapper,
@@ -183,6 +192,19 @@ const writeWithRetry = async (
   }
 };
 
+const writeInstruction = (
+  op: VaultInstructionOp,
+  payload: VaultInstructionPayload,
+  description: string,
+): Promise<void> =>
+  writeWithRetry(
+    () =>
+      VaultInstruction.create({ op, payload, issuedAt: new Date() }).then(
+        () => undefined,
+      ),
+    description,
+  );
+
 /**
  * Flush all accumulated entries for a namespace as one or more bulk-upsert
  * instructions (chunked at CHUNK_SIZE).
@@ -201,20 +223,16 @@ const flushCoalesceBuffer = async (
   // Write all chunks concurrently — order within a flush does not matter.
   await Promise.all(
     chunks.map((chunk) =>
-      writeWithRetry(
-        () =>
-          VaultInstruction.create({
-            op: 'bulk-upsert',
-            payload: {
-              namespace,
-              entries: chunk.map((e) => ({
-                pageId: e.pageId,
-                pagePath: e.pagePath,
-                revisionId: e.revisionId,
-              })),
-            },
-            issuedAt: new Date(),
-          }).then(() => undefined),
+      writeInstruction(
+        'bulk-upsert',
+        {
+          namespace,
+          entries: chunk.map((e) => ({
+            pageId: e.pageId,
+            pagePath: e.pagePath,
+            revisionId: e.revisionId,
+          })),
+        },
         `bulk-upsert namespace=${namespace} entries=${chunk.length}`,
       ),
     ),
@@ -228,11 +246,12 @@ const flushCoalesceBuffer = async (
 /**
  * Create a VaultDispatcher bound to the given VaultNamespaceMapper.
  *
- * The mapper is injected so that unit tests can supply a lightweight stub
- * without requiring MongoDB or the real ACL resolution stack.
+ * The mapper and the rename gate are injected so that unit tests can supply
+ * lightweight stubs without requiring MongoDB or the real ACL resolution stack.
  */
 export const createVaultDispatcher = (
   namespaceMapper: VaultNamespaceMapper,
+  gate: RenameGate = createRenameGate(),
 ): VaultDispatcher => {
   /**
    * Per-namespace coalesce state.
@@ -280,18 +299,14 @@ export const createVaultDispatcher = (
           // Below threshold — write individual upsert instructions concurrently.
           Promise.all(
             currentBuf.entries.map((e) =>
-              writeWithRetry(
-                () =>
-                  VaultInstruction.create({
-                    op: 'upsert',
-                    payload: {
-                      namespace,
-                      pageId: e.pageId,
-                      pagePath: e.pagePath,
-                      revisionId: e.revisionId,
-                    },
-                    issuedAt: new Date(),
-                  }).then(() => undefined),
+              writeInstruction(
+                'upsert',
+                {
+                  namespace,
+                  pageId: e.pageId,
+                  pagePath: e.pagePath,
+                  revisionId: e.revisionId,
+                },
                 `upsert namespace=${namespace} pageId=${e.pageId}`,
               ),
             ),
@@ -366,159 +381,231 @@ export const createVaultDispatcher = (
     }
   };
 
-  return {
-    async onPageChanged(event: PageChangedEvent): Promise<void> {
-      const { type, page } = event;
-      const pageId = page._id.toString();
-      const pagePath = page.path;
-      const revisionId = event.revisionId ?? '';
+  // Per-page event order: see growi-vault-gateway design.md (VaultDispatcher).
+  const pageTails = new Map<string, Promise<void>>();
 
-      if (type === 'create' || type === 'update') {
-        // Skip pages that have no revision yet (e.g. auto-generated intermediate
-        // path pages). vault-manager would fail with a MongoDB ObjectId cast error
-        // if we forwarded an empty revisionId.
-        if (!revisionId) {
-          logger.debug(
-            { pageId, pagePath },
-            'vault-dispatcher: skipping upsert for page without revision',
-          );
-          return;
-        }
-        // Compute current namespaces and enqueue an upsert per namespace.
-        const { current } = namespaceMapper.computePageNamespaces(page);
-        for (const ns of current) {
-          enqueueUpsert(ns, { pageId, pagePath, revisionId });
-        }
+  const runInPageOrder = (
+    pageId: string,
+    task: () => Promise<void>,
+  ): Promise<void> => {
+    const run = (pageTails.get(pageId) ?? Promise.resolve()).then(task);
+    const tail = run.catch(() => undefined);
+    pageTails.set(pageId, tail);
+    tail.then(() => {
+      if (pageTails.get(pageId) === tail) {
+        pageTails.delete(pageId);
+      }
+    });
+    return run;
+  };
+
+  // Gate answers not yet turned into instructions; a folder move waits for
+  // them (see growi-vault-gateway design.md, VaultDispatcher).
+  const inFlight = new Set<Promise<void>>();
+
+  const trackInFlight = async (work: () => Promise<void>): Promise<void> => {
+    const running = work();
+    inFlight.add(running);
+    try {
+      await running;
+    } finally {
+      inFlight.delete(running);
+    }
+  };
+
+  /** Falls back to the event's path, so a gate failure never stops a write. */
+  const admitOrFallBack = async (
+    pageId: string,
+    eventPath: string,
+  ): Promise<Admission> => {
+    try {
+      return await gate.admit(pageId);
+    } catch (error) {
+      logger.warn(
+        { error, pageId },
+        'vault-dispatcher: rename gate failed, writing at the event path',
+      );
+      return { kind: 'write', pagePath: eventPath };
+    }
+  };
+
+  /** Upserts the page at the admitted path; writes nothing when not admitted. */
+  const upsertAdmitted = async (
+    page: DispatchedPage,
+    revisionId: string,
+  ): Promise<void> => {
+    const pageId = page._id.toString();
+    // Skip pages that have no revision yet (e.g. auto-generated intermediate
+    // path pages). vault-manager would fail with a MongoDB ObjectId cast error
+    // if we forwarded an empty revisionId.
+    if (!revisionId) {
+      logger.debug(
+        { pageId, pagePath: page.path },
+        'vault-dispatcher: skipping upsert for page without revision',
+      );
+      return;
+    }
+    await trackInFlight(async () => {
+      const admission = await admitOrFallBack(pageId, page.path);
+      if (admission.kind !== 'write') {
         return;
       }
+      const { current } = namespaceMapper.computePageNamespaces(page);
+      for (const ns of current) {
+        enqueueUpsert(ns, { pageId, pagePath: admission.pagePath, revisionId });
+      }
+    });
+  };
 
-      if (type === 'delete') {
-        // Compute current (pre-deletion) namespaces and write a remove per namespace.
-        // Concurrent writes are safe here — remove instructions are independent.
-        const { current } = namespaceMapper.computePageNamespaces(page);
-        dropPendingUpserts(current, pageId);
-        await Promise.all(
-          current.map((ns) =>
-            writeWithRetry(
-              () =>
-                VaultInstruction.create({
-                  op: 'remove',
-                  payload: { namespace: ns, pageId, pagePath },
-                  issuedAt: new Date(),
-                }).then(() => undefined),
-              `remove namespace=${ns} pageId=${pageId}`,
-            ),
+  const handlePageChanged = async (event: PageChangedEvent): Promise<void> => {
+    const { type, page } = event;
+    const pageId = page._id.toString();
+    const pagePath = page.path;
+    const revisionId = event.revisionId ?? '';
+
+    if (type === 'create' || type === 'update') {
+      await upsertAdmitted(page, revisionId);
+      return;
+    }
+
+    if (type === 'delete') {
+      // Compute current (pre-deletion) namespaces and write a remove per namespace.
+      // Concurrent writes are safe here — remove instructions are independent.
+      const { current } = namespaceMapper.computePageNamespaces(page);
+      dropPendingUpserts(current, pageId);
+      await Promise.all(
+        current.map((ns) =>
+          writeInstruction(
+            'remove',
+            { namespace: ns, pageId, pagePath },
+            `remove namespace=${ns} pageId=${pageId}`,
           ),
-        );
+        ),
+      );
+      return;
+    }
+
+    if (type === 'acl-change') {
+      const { current } = namespaceMapper.computePageNamespaces(page);
+      // A namespace the page stays in gets no remove: removes and upserts
+      // are written concurrently, so their order is not guaranteed.
+      const leftNamespaces = (event.previousNamespaces ?? []).filter(
+        (ns) => !current.includes(ns),
+      );
+
+      if (leftNamespaces.length === 0) {
+        await upsertAdmitted(page, revisionId);
         return;
       }
 
-      if (type === 'acl-change') {
-        const { current } = namespaceMapper.computePageNamespaces(page);
-        // A namespace the page stays in gets no remove: removes and upserts
-        // are written concurrently, so their order is not guaranteed.
-        const leftNamespaces = (event.previousNamespaces ?? []).filter(
-          (ns) => !current.includes(ns),
-        );
-
-        if (leftNamespaces.length === 0) {
-          if (revisionId) {
-            for (const ns of current) {
-              enqueueUpsert(ns, { pageId, pagePath, revisionId });
-            }
-          }
-          return;
-        }
-
+      await trackInFlight(async () => {
+        const admission = await admitOrFallBack(pageId, pagePath);
         dropPendingUpserts([...leftNamespaces, ...current], pageId);
 
-        const removes = leftNamespaces.map((ns) =>
-          writeWithRetry(
-            () =>
-              VaultInstruction.create({
-                op: 'remove',
-                payload: { namespace: ns, pageId, pagePath },
-                issuedAt: new Date(),
-              }).then(() => undefined),
-            `acl-remove namespace=${ns} pageId=${pageId}`,
+        // A held page may sit on either side of a rename, so the left
+        // namespaces lose it at every reading of its path (growi-vault-gateway Req 4.20). A page
+        // gone from the DB is still removed where the event saw it.
+        const removePaths =
+          admission.kind === 'held'
+            ? pathsAcrossRenames(admission.pagePath, admission.renames)
+            : [admission.kind === 'write' ? admission.pagePath : pagePath];
+        const removes = leftNamespaces.flatMap((ns) =>
+          removePaths.map((removePath) =>
+            writeInstruction(
+              'remove',
+              { namespace: ns, pageId, pagePath: removePath },
+              `acl-remove namespace=${ns} pageId=${pageId}`,
+            ),
           ),
         );
 
         // A page without a revision (e.g. an auto-generated intermediate
         // path) cannot be upserted: vault-manager rejects an empty revisionId.
-        const upserts = revisionId
-          ? current.map((ns) =>
-              writeWithRetry(
-                () =>
-                  VaultInstruction.create({
-                    op: 'upsert',
-                    payload: { namespace: ns, pageId, pagePath, revisionId },
-                    issuedAt: new Date(),
-                  }).then(() => undefined),
-                `acl-upsert namespace=${ns} pageId=${pageId}`,
-              ),
-            )
-          : [];
+        const upsertPath =
+          admission.kind === 'write' && revisionId ? admission.pagePath : null;
+        const upserts =
+          upsertPath != null
+            ? current.map((ns) =>
+                writeInstruction(
+                  'upsert',
+                  {
+                    namespace: ns,
+                    pageId,
+                    pagePath: upsertPath,
+                    revisionId,
+                  },
+                  `acl-upsert namespace=${ns} pageId=${pageId}`,
+                ),
+              )
+            : [];
 
         await Promise.all([...removes, ...upserts]);
-        return;
-      }
+      });
+      return;
+    }
 
-      logger.warn(
-        { type },
-        'vault-dispatcher: received unknown PageChangedEvent type',
+    logger.warn(
+      { type },
+      'vault-dispatcher: received unknown PageChangedEvent type',
+    );
+  };
+
+  const handlePageRenamed = async (event: PageRenamedEvent): Promise<void> => {
+    const { page, oldPath, newPath } = event;
+    const pageId = page._id.toString();
+    const revisionId = event.revisionId ?? '';
+
+    // Grant is unchanged by a rename, so the page lives in the same
+    // namespaces before and after. Remove the page's blob at the old path
+    // and re-add it at the new path in every namespace it belongs to.
+    const { current } = namespaceMapper.computePageNamespaces(page);
+    dropPendingUpserts(current, pageId);
+
+    const removes = current.map((ns) =>
+      writeInstruction(
+        'remove',
+        { namespace: ns, pageId, pagePath: oldPath },
+        `rename-remove namespace=${ns} pageId=${pageId}`,
+      ),
+    );
+
+    // Skip the upsert when no revision is available (e.g. auto-generated
+    // intermediate pages); vault-manager would fail on an empty revisionId.
+    // The old-path removal still runs so no orphan blob is left behind.
+    const upserts = revisionId
+      ? current.map((ns) =>
+          writeInstruction(
+            'upsert',
+            {
+              namespace: ns,
+              pageId,
+              pagePath: newPath,
+              revisionId,
+            },
+            `rename-upsert namespace=${ns} pageId=${pageId}`,
+          ),
+        )
+      : [];
+
+    await Promise.all([...removes, ...upserts]);
+  };
+
+  return {
+    onPageChanged(event: PageChangedEvent): Promise<void> {
+      return runInPageOrder(event.page._id.toString(), () =>
+        handlePageChanged(event),
       );
     },
 
-    async onPageRenamed(event: PageRenamedEvent): Promise<void> {
-      const { page, oldPath, newPath } = event;
-      const pageId = page._id.toString();
-      const revisionId = event.revisionId ?? '';
-
-      // Grant is unchanged by a rename, so the page lives in the same
-      // namespaces before and after. Remove the page's blob at the old path
-      // and re-add it at the new path in every namespace it belongs to.
-      const { current } = namespaceMapper.computePageNamespaces(page);
-      dropPendingUpserts(current, pageId);
-
-      const removes = current.map((ns) =>
-        writeWithRetry(
-          () =>
-            VaultInstruction.create({
-              op: 'remove',
-              payload: { namespace: ns, pageId, pagePath: oldPath },
-              issuedAt: new Date(),
-            }).then(() => undefined),
-          `rename-remove namespace=${ns} pageId=${pageId}`,
-        ),
+    onPageRenamed(event: PageRenamedEvent): Promise<void> {
+      return runInPageOrder(event.page._id.toString(), () =>
+        handlePageRenamed(event),
       );
-
-      // Skip the upsert when no revision is available (e.g. auto-generated
-      // intermediate pages); vault-manager would fail on an empty revisionId.
-      // The old-path removal still runs so no orphan blob is left behind.
-      const upserts = revisionId
-        ? current.map((ns) =>
-            writeWithRetry(
-              () =>
-                VaultInstruction.create({
-                  op: 'upsert',
-                  payload: {
-                    namespace: ns,
-                    pageId,
-                    pagePath: newPath,
-                    revisionId,
-                  },
-                  issuedAt: new Date(),
-                }).then(() => undefined),
-              `rename-upsert namespace=${ns} pageId=${pageId}`,
-            ),
-          )
-        : [];
-
-      await Promise.all([...removes, ...upserts]);
     },
 
     async onBulkOperation(event: BulkPageOperationEvent): Promise<void> {
+      // Admissions that start later meet the running rename and are held.
+      await Promise.allSettled([...inFlight]);
       if (event.oldPrefix != null && event.newPrefix != null) {
         retargetPendingUpserts(
           event.namespaces,
@@ -529,17 +616,13 @@ export const createVaultDispatcher = (
       // One rename-prefix instruction per affected namespace, written concurrently.
       await Promise.all(
         event.namespaces.map((ns) =>
-          writeWithRetry(
-            () =>
-              VaultInstruction.create({
-                op: 'rename-prefix',
-                payload: {
-                  namespace: ns,
-                  oldPrefix: event.oldPrefix,
-                  newPrefix: event.newPrefix,
-                },
-                issuedAt: new Date(),
-              }).then(() => undefined),
+          writeInstruction(
+            'rename-prefix',
+            {
+              namespace: ns,
+              oldPrefix: event.oldPrefix,
+              newPrefix: event.newPrefix,
+            },
             `rename-prefix namespace=${ns}`,
           ),
         ),

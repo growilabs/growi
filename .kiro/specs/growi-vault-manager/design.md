@@ -1218,7 +1218,7 @@ git binary が pack 生成・delta 圧縮・転送を担当するため、vault-
 
 ## 転送量を絞る手段（要件 5.9–5.11）
 
-clone はビューに含まれる object を全量転送する。`git sparse-checkout` は作業ツリーに書き出すファイルを選ぶだけで転送量は変わらず、shallow clone が省ける履歴も squash（要件 6）で既に短い。残る手段は partial clone の絞り込み指定だけである。
+clone はビューに含まれる object を全量転送する。`git sparse-checkout` は作業ツリーに書き出すファイルを選ぶだけで、転送量は変わらない。shallow clone はビューの過去の commit を省ける。squash（要件 6）が短くするのは namespace の履歴だけで、ビューの履歴は squash しない（既存の clone が `git pull` で早送りできるように、合成のたびに前回のビューの commit を親にする）。省ける量は、その利用者が前に取得してからの変更の量で決まる。ほかに使える手段は partial clone の絞り込み指定である。
 
 git の絞り込み指定のうち、**除外をサーバ側で適用して 1 リクエストで完結するのは `sparse:oid=<blob>` だけ**である。sparse-checkout 形式のパターンを書いた blob を指定する形式で、upload-pack がそのパターンで除外されるファイルの中身を pack に入れない。クライアントは最初の応答で checkout に必要なものを受け取り、以後 object を個別に要求しない。したがって要求は commit 1 件のままで、要件 5.6–5.8 の検査を変更なしで通る（実測: 本文 252 バイト・要求 1 件）。
 

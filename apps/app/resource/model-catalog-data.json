@@ -1,6 +1,6 @@
 {
   "_source": "https://models.dev/api.json (MIT)",
-  "_generatedAt": "2026-11-25T11:21:28.550Z",
+  "_generatedAt": "2026-12-02T13:38:07.715Z",
   "models": {
     "openai": [
       {
@@ -213,16 +213,16 @@
         "id": "gpt-5.6",
         "name": "GPT-5.6",
         "pricing": {
-          "input": 4,
-          "output": 20,
-          "cacheRead": 0.4,
-          "cacheWrite": 5,
+          "input": 5,
+          "output": 30,
+          "cacheRead": 0.5,
+          "cacheWrite": 6.25,
           "tiers": [
             {
-              "input": 8,
-              "output": 30,
-              "cacheRead": 0.8,
-              "cacheWrite": 10,
+              "input": 10,
+              "output": 45,
+              "cacheRead": 1,
+              "cacheWrite": 12.5,
               "inputTokensAbove": 272000
             }
           ]
@@ -251,16 +251,16 @@
         "id": "gpt-5.6-sol",
         "name": "GPT-5.6 Sol",
         "pricing": {
-          "input": 4,
-          "output": 20,
-          "cacheRead": 0.4,
-          "cacheWrite": 5,
+          "input": 5,
+          "output": 30,
+          "cacheRead": 0.5,
+          "cacheWrite": 6.25,
           "tiers": [
             {
-              "input": 8,
-              "output": 30,
-              "cacheRead": 0.8,
-              "cacheWrite": 10,
+              "input": 10,
+              "output": 45,
+              "cacheRead": 1,
+              "cacheWrite": 12.5,
               "inputTokensAbove": 272000
             }
           ]
@@ -299,6 +299,23 @@
               "output": 75,
               "cacheRead": 2,
               "cacheWrite": 25,
+              "inputTokensAbove": 272000
+            }
+          ]
+        }
+      },
+      {
+        "id": "gpt-6-astra-healthcare",
+        "name": "GPT-6 Astra Healthcare",
+        "pricing": {
+          "input": 10,
+          "output": 50,
+          "cacheRead": 1,
+          "tiers": [
+            {
+              "input": 20,
+              "output": 75,
+              "cacheRead": 2,
               "inputTokensAbove": 272000
             }
           ]
@@ -362,6 +379,23 @@
         }
       },
       {
+        "id": "gpt-6.1-sol-healthcare",
+        "name": "GPT-6.1 Sol Healthcare",
+        "pricing": {
+          "input": 2,
+          "output": 10,
+          "cacheRead": 0.1,
+          "tiers": [
+            {
+              "input": 4,
+              "output": 15,
+              "cacheRead": 0.2,
+              "inputTokensAbove": 272000
+            }
+          ]
+        }
+      },
+      {
         "id": "gpt-6.1-terra",
         "name": "GPT-6.1 Terra",
         "pricing": {
@@ -400,8 +434,46 @@
         }
       },
       {
+        "id": "gpt-6.2-astra-healthcare",
+        "name": "GPT-6.2 Astra Healthcare",
+        "pricing": {
+          "input": 8,
+          "output": 40,
+          "cacheRead": 0.4,
+          "cacheWrite": 10,
+          "tiers": [
+            {
+              "input": 16,
+              "output": 60,
+              "cacheRead": 0.8,
+              "cacheWrite": 20,
+              "inputTokensAbove": 272000
+            }
+          ]
+        }
+      },
+      {
         "id": "gpt-6.2-sol",
         "name": "GPT-6.2 Sol",
+        "pricing": {
+          "input": 2,
+          "output": 10,
+          "cacheRead": 0.1,
+          "cacheWrite": 2.5,
+          "tiers": [
+            {
+              "input": 4,
+              "output": 15,
+              "cacheRead": 0.2,
+              "cacheWrite": 5,
+              "inputTokensAbove": 272000
+            }
+          ]
+        }
+      },
+      {
+        "id": "gpt-6.2-sol-healthcare",
+        "name": "GPT-6.2 Sol Healthcare",
         "pricing": {
           "input": 2,
           "output": 10,
@@ -422,16 +494,16 @@
         "id": "gpt-daybreak-blue-latest",
         "name": "Daybreak Blue",
         "pricing": {
-          "input": 4,
-          "output": 20,
-          "cacheRead": 0.4,
-          "cacheWrite": 5,
+          "input": 5,
+          "output": 30,
+          "cacheRead": 0.5,
+          "cacheWrite": 6.25,
           "tiers": [
             {
-              "input": 8,
-              "output": 30,
-              "cacheRead": 0.8,
-              "cacheWrite": 10,
+              "input": 10,
+              "output": 45,
+              "cacheRead": 1,
+              "cacheWrite": 12.5,
               "inputTokensAbove": 272000
             }
           ]
@@ -606,26 +678,6 @@
         }
       },
       {
-        "id": "claude-sonnet-4-5",
-        "name": "Claude Sonnet 4.5 (latest)",
-        "pricing": {
-          "input": 3,
-          "output": 15,
-          "cacheRead": 0.3,
-          "cacheWrite": 3.75
-        }
-      },
-      {
-        "id": "claude-sonnet-4-5-20250929",
-        "name": "Claude Sonnet 4.5",
-        "pricing": {
-          "input": 3,
-          "output": 15,
-          "cacheRead": 0.3,
-          "cacheWrite": 3.75
-        }
-      },
-      {
         "id": "claude-sonnet-4-6",
         "name": "Claude Sonnet 4.6",
         "pricing": {
@@ -713,17 +765,9 @@
         "id": "gemini-2.5-pro",
         "name": "Gemini 2.5 Pro",
         "pricing": {
-          "input": 1.25,
-          "output": 10,
-          "cacheRead": 0.125,
-          "tiers": [
-            {
-              "input": 2.5,
-              "output": 15,
-              "cacheRead": 0.25,
-              "inputTokensAbove": 200000
-            }
-          ]
+          "input": 0.75,
+          "output": 3.75,
+          "cacheRead": 0.075
         }
       },
       {
@@ -843,18 +887,18 @@
         "id": "gemini-4-argon",
         "name": "Gemini 4 Argon",
         "pricing": {
-          "input": 2,
-          "output": 10,
-          "cacheRead": 0.1
+          "input": 4,
+          "output": 20,
+          "cacheRead": 0.2
         }
       },
       {
         "id": "gemini-4-carbon",
         "name": "Gemini 4 Carbon",
         "pricing": {
-          "input": 2,
-          "output": 10,
-          "cacheRead": 0.1
+          "input": 4,
+          "output": 20,
+          "cacheRead": 0.2
         }
       },
       {

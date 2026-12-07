@@ -34,6 +34,7 @@ import type { ReconcileOrchestrator } from '~/features/growi-vault/server/servic
 import { createReconcileOrchestrator } from '~/features/growi-vault/server/services/reconcile/reconcile-orchestrator';
 import { createVaultReconcileService } from '~/features/growi-vault/server/services/reconcile/reconcile-service';
 import { resolveTarget } from '~/features/growi-vault/server/services/reconcile/reconcile-target-resolver';
+import { createRenameGate } from '~/features/growi-vault/server/services/rename-gate';
 import type Crowi from '~/server/crowi';
 import { configManager } from '~/server/service/config-manager';
 import type { S2sMessagingService } from '~/server/service/s2s-messaging/base';
@@ -230,6 +231,7 @@ function buildOrchestrator(opts: {
     vaultInstruction: VaultInstruction,
     vaultNamespaceMapper: makeNamespaceMapper(),
     vaultReconcileLog: VaultReconcileLog,
+    renameGate: createRenameGate(),
     createActivity: opts.createActivity as Parameters<
       typeof createReconcileOrchestrator
     >[0]['createActivity'],

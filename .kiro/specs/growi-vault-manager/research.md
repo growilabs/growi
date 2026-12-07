@@ -55,7 +55,7 @@
 | view ref を 5,000 本にしたときの検査 1 回 | 1 ms（変化なし） |
 | 同条件の `upload-pack --advertise-refs`（既存経路） | 1 ms（変化なし） |
 
-**規模が増えても悪化しない理由**: `merge-base` が読むのは commit だけで、tree も blob も開かない。したがってページ数は無関係。commit chain の長さは squash で有界（既定 1 時間 or 1000 commit、要件 6）。ビューの数（＝利用者数）は ref 名の解決だけに関わり、解決は loose ref のファイルを 1 つ読むだけなので 5,000 本でも変わらない（ref は常に loose で保つ。design.md の VaultMaintenanceScheduler を参照）。長期運用で伸びるのは object の総数だが、commit の解決は pack index の探索 1 回で済む（loose object 蓄積による劣化は既存の gc が受け持つ）。
+**規模が増えても悪化しない理由**: `merge-base` が読むのは commit だけで、tree も blob も開かない。したがってページ数は無関係。ビューの commit chain は squash の対象外で、変化のあった取得のたびに 1 commit 伸び、長さに上限は無い（`.kiro/specs/growi-vault/roadmap.md` の「ビューの履歴が残り続けること」）。実測は 1,001 commit 前の祖先で 2 ms で、それより長い chain は測っていない。ビューの数（＝利用者数）は ref 名の解決だけに関わり、解決は loose ref のファイルを 1 つ読むだけなので 5,000 本でも変わらない（ref は常に loose で保つ。design.md の VaultMaintenanceScheduler を参照）。長期運用で伸びるのは object の総数だが、commit の解決は pack index の探索 1 回で済む（loose object 蓄積による劣化は既存の gc が受け持つ）。
 
 **未計測**: 同時 clone が多数走るときのスループット、GB 規模の object store（計測に用いた pack は 1.85 MiB）。前者は追加コストが POST 1 回あたり直列 1 プロセス（約 2 ms）で、同経路の `upload-pack` 本体（clone 1 回あたり数百 ms）より小さいという推論にとどまる。
 
@@ -74,7 +74,7 @@
 
 **調べた動機**: #11595 の残件。README が案内していた 2 つの手段（`--filter=blob:none` と cone mode の sparse-checkout）がどちらも動かず、長く運用した wiki の clone を小さくする手段が実質存在しなかった。
 
-**方法**: `wiki/` 配下 15,000 ページ ＋ `user/` 配下 5,000 ページを持つビュー（squash 後と同じ親なし commit 1 個）の bare repo を作り、GitProxyController と同じ形（`GIT_NAMESPACE` を設定した `git upload-pack --stateless-rpc`）で起動する最小の HTTP サーバに実際の `git clone` を当てて、サーバが書き出したバイト数・クライアントが送った本文・要求された object の件数を数えた。
+**方法**: `wiki/` 配下 15,000 ページ ＋ `user/` 配下 5,000 ページを持つビュー（親なし commit 1 個で、履歴の無い状態）の bare repo を作り、GitProxyController と同じ形（`GIT_NAMESPACE` を設定した `git upload-pack --stateless-rpc`）で起動する最小の HTTP サーバに実際の `git clone` を当てて、サーバが書き出したバイト数・クライアントが送った本文・要求された object の件数を数えた。
 
 | 手段 | HTTP のやりとり | クライアントが送る本文 | 要求 object 件数 | 転送量 | 削減 |
 |---|---|---|---|---|---|
@@ -188,8 +188,8 @@ T には、過半数に書き込みが確定した時点（`readConcern: majorit
   1. 広告した ID との完全一致 — 実装は最も単純
   2. **ビュー ref からの到達性（ancestry）** — 少し古い commit も許す
 - **Selected Approach**: 案 2
-- **Rationale**: 広告（`GET info/refs`）と本文送信（`POST git-upload-pack`）は別リクエストで、POST 側でも compose-view が走るためその間にビュー ref が動きうる。完全一致だと、この間に更新が入った正当な fetch を壊す。到達性判定なら少し古い commit も通り、squash で親なし commit に切り替わった場合は従来どおり（git 自身も拒否する状態）に一致する
-- **Trade-offs**: 判定に commit chain の走査が入るが、squash により有界（Research Log の実測で最悪 2 ms）
+- **Rationale**: 広告（`GET info/refs`）と本文送信（`POST git-upload-pack`）は別リクエストで、POST 側でも compose-view が走るためその間にビュー ref が動きうる。完全一致だと、この間に更新が入った正当な fetch を壊す。到達性判定なら少し古い commit も通り、Vault の作り直しでビューが親なしの commit から始め直した場合は従来どおり（git 自身も拒否する状態）に一致する
+- **Trade-offs**: 判定に commit chain の走査が入る。ビューの履歴は squash されないので長さに上限は無いが、Research Log の実測では 1,001 commit 前の祖先で 2 ms だった（それより長い chain は未計測）
 
 ### Decision C: 検査の作業量に上限を設ける（重複排除・64 件・直列）
 

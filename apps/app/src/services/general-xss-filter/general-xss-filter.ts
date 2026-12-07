@@ -18,6 +18,8 @@ class GeneralXssFilter extends FilterXSS {
     let currDoc = document;
     let prevDoc = document;
 
+    // Stripping can join the leftover fragments into a new tag (`<scr<script>ipt>`),
+    // so filter again until the output stops changing.
     do {
       count += 1;
       // stop running infinitely
