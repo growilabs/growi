@@ -42,6 +42,7 @@
   "Update": "Update",
   "Update Page": "Update Page",
   "Error": "Error",
+  "Retry": "Retry",
   "Warning": "Warning",
   "Sign in": "Sign in",
   "Sign in with External auth": "Sign in with {{signin}}",
@@ -419,6 +420,15 @@
     "comment_management_is_not_allowed": "Comment management is not allowed.",
     "no_comments": "There are no comments yet."
   },
+  "comment_reaction": {
+    "add_reaction": "Add reaction",
+    "reacted_by": "Reacted by",
+    "reacted_count_one": "{{count}} person reacted",
+    "reacted_count_other": "{{count}} people reacted",
+    "kind_limit_reached": "You can't add any more kinds of reactions to this comment.",
+    "comment_unavailable": "This comment is no longer available.",
+    "update_failed": "Failed to update the reaction."
+  },
   "inline_comment": {
     "start_comment": "Comment",
     "resolved": "Resolved",
@@ -442,7 +452,9 @@
     "user_not_admin": "Only admin user can delete",
     "single_deletion_empty_pages": "Empty pages cannot be single deleted",
     "complete_deletion_not_allowed_for_user": "You are not allowed to delete this page completely",
-    "deletion_not_allowed_for_user": "You are not allowed to delete this page"
+    "deletion_not_allowed_for_user": "You are not allowed to delete this page",
+    "grant_not_assignable": "The page cannot be placed at this path with its current permission, because the parent page is open to fewer users.",
+    "operation_in_progress": "Another operation on this page or a nearby page is still in progress. Please try again later."
   },
   "page_history": {
     "revision_list": "Revision list",
@@ -709,11 +721,14 @@
     "delete_all_selected_page": "Delete All",
     "select_all": "Select all",
     "delete_selected_pages": "Delete selected pages",
+    "selected_count": "{{selectedCount}} selected",
+    "selected_count_of_loaded": "{{selectedCount}} selected ({{loadedCount}} loaded)",
     "currently_not_implemented": "This is not currently implemented",
     "search_again": "Search again",
     "number_of_list_to_display": "Display",
     "page_number_unit": "pages",
     "hit_number_unit": "hit",
+    "failed_to_load_more": "Failed to load more results",
     "filter": "Filters",
     "search_option": "Search Options",
     "filter_remove": "Remove",
@@ -835,6 +850,7 @@
     "successfully_created": "The user {{username}} is successfully created.",
     "can_not_activate_maximum_number_of_users": "Can not activate more than the maximum number of users.",
     "failed_to_activate": "Failed to activate.",
+    "only_invited_user_can_activate": "Only an invited user can activate an account.",
     "unable_to_use_this_user": "Unable to use this user.",
     "complete_to_install1": "Complete to Install GROWI ! Please login as admin account.",
     "complete_to_install2": "Complete to Install GROWI ! Please check each settings on this page first.",
@@ -879,11 +895,17 @@
     "new_password": "New Password",
     "confirm_new_password": "Confirm the new password",
     "email_is_required": "Email is required",
-    "success_to_send_email": "Success to send email",
+    "email_sent_if_account_exists": "If an account with that email address exists, a password reset email has been sent.",
     "feature_is_unavailable": "This feature is unavailable.",
     "incorrect_token_or_expired_url": "The token is incorrect or the URL has expired. Please resend a password reset request via the link below.",
     "password_and_confirm_password_does_not_match": "Password and confirm password does not match",
-    "please_enable_mailer_alert": "The password reset feature is disabled because email setup has not been completed. Please ask administrator to complete the email setup."
+    "please_enable_mailer_alert": "The password reset feature is disabled because email setup has not been completed. Please ask administrator to complete the email setup.",
+    "email_address": "Email address",
+    "error_notice_after_send": "If a system problem occurs after sending, we will notify you on this screen within {{seconds}} seconds.",
+    "check_spam_folder_notice": "If you don't receive an email within a few minutes, please check your spam folder and try sending again.",
+    "request_failed": "An error occurred. Please try again later. If the problem persists, please contact your administrator.",
+    "password_reset_disabled": "Password reset is disabled. Please contact your administrator.",
+    "invalid_input_format": "Invalid input format"
   },
   "maintenance_mode": {
     "maintenance_mode": "Maintenance Mode",
@@ -1221,16 +1243,16 @@
       "delete_completely": "Delete page completely"
     },
     "operation_status": {
-      "pending": "Waiting for approval",
+      "pending": "Waiting to be applied",
       "applied": "Applied",
-      "failed": "Failed",
+      "failed": "Failed to apply",
       "stale": "Not applied (the page had changed)",
       "skipped": "Skipped",
       "reverted": "Reverted",
       "revert_refused": "Could not be reverted"
     },
     "proposal_status": {
-      "pending": "Awaiting approval",
+      "pending": "Waiting to be applied",
       "applied": "Applied",
       "partially_applied": "Partially applied",
       "reverted": "Reverted",
@@ -1241,14 +1263,14 @@
       "withdrawn": "Withdrawn"
     },
     "reason": {
-      "page_being_edited": "The page is being edited",
+      "page_being_edited": "The page is being edited collaboratively",
       "page_operation_in_progress": "Another operation on the page is in progress",
       "target_unavailable": "The target page is not available",
       "path_occupied": "A page already exists at the path",
       "grant_not_assignable": "The page permission cannot be set",
       "feature_disabled": "The feature is turned off",
-      "operation_type_disabled": "This kind of operation is turned off",
-      "requester_not_allowed": "The requester is not allowed to do this",
+      "operation_type_disabled": "This kind of change operation is turned off",
+      "requester_not_allowed": "The proposer is not allowed to do this",
       "write_error": "Failed to write the change",
       "not_revertible_state": "Not in a state that can be reverted",
       "edited_after_apply": "The page was edited after it was applied",
@@ -1258,7 +1280,7 @@
       "not_deletable": "You are not allowed to delete the page",
       "apply_failed": "Reverting failed",
       "base_revision_changed": "The page had changed before it was applied",
-      "skipped_by_requester": "Skipped by the requester",
+      "skipped_by_requester": "Skipped by the proposer",
       "discarded": "Closed without applying the rest",
       "expired": "Expired",
       "withdrawn": "Withdrawn"
@@ -1275,7 +1297,7 @@
       "apply_failed": "Reverting failed"
     },
     "lifecycle": {
-      "open": "Awaiting approval",
+      "open": "Open",
       "settled": "Completed",
       "discarded": "Closed without applying the rest",
       "expired": "Expired",
@@ -1284,10 +1306,103 @@
     "link": {
       "follow_up": "Follow-up",
       "rework": "Rework",
-      "based_on": "Based on"
+      "based_on": "Original"
     },
     "achievement": {
-      "settled_with_percent": "Completed ({{percent}}% achieved)"
+      "settled_with_percent": "Completed ({{percent}}% applied)"
+    },
+    "review_term": {
+      "reviewer": "Reviewer",
+      "approve": "Approve",
+      "reject": "Reject",
+      "abstain": "Abstain",
+      "comment": "Comment",
+      "purpose": "Purpose of the proposal",
+      "decision": "Review"
+    }
+  },
+  "change_proposal_viewer": {
+    "entry": {
+      "ai_chat": "AI chat",
+      "vault": "Vault",
+      "mcp": "MCP",
+      "revert": "Revert"
+    },
+    "mark": {
+      "change_proposal": "Change Proposal",
+      "revert": "Revert",
+      "tooltip": {
+        "change_proposal": "Changed by a Change Proposal",
+        "revert": "Made by reverting a Change Proposal"
+      }
+    },
+    "list": {
+      "title": "Change Proposals",
+      "tab": {
+        "mine": "My Change Proposals",
+        "applied": "Applied"
+      },
+      "empty": "No Change Proposals",
+      "load_more": "Load more",
+      "show_more_pages": "Show more",
+      "no_more": "No more Change Proposals",
+      "error": "Failed to load the list"
+    },
+    "detail": {
+      "not_found": "This Change Proposal was not found",
+      "error": "Failed to load the Change Proposal",
+      "requested_by": "Proposer",
+      "entry": "Source",
+      "model": "Model",
+      "created_at": "Created",
+      "last_applied_at": "Last applied",
+      "reverts": "Reverts",
+      "operations": "Change operations"
+    },
+    "remaining_operations": {
+      "title": "Change operations that were not applied"
+    },
+    "per_page_notifications": {
+      "enabled": "Per-page notifications: sent",
+      "disabled": "Per-page notifications: not sent"
+    },
+    "operation": {
+      "page_gone": "The page no longer exists",
+      "revertible": "Can be reverted",
+      "reverted_by": "Reverted by",
+      "show_diff": "Show diff",
+      "hide_diff": "Hide diff",
+      "diff_unavailable": "The diff cannot be shown",
+      "diff_loading": "Loading the diff"
+    },
+    "revert_all": {
+      "button": "Revert everything that can be reverted",
+      "confirm_title": "Revert these pages?",
+      "confirm_description": "The following pages will be reverted.",
+      "confirm_submit": "Revert",
+      "error": "Failed to revert",
+      "result_title": "Result of the revert"
+    },
+    "revert_result": {
+      "in_progress": "In progress",
+      "not_targeted": "Not included in the revert",
+      "timed_out": "The revert is still running on the server. Reload this page later to see the result."
+    },
+    "revert_request": {
+      "button": "Ask the proposer to revert",
+      "modal_title": "Ask the proposer to revert this Change Proposal",
+      "message_label": "Message (optional)",
+      "message_too_long": "The message is too long",
+      "submit": "Send request",
+      "result": {
+        "sent": "The request was sent",
+        "not_found": "The Change Proposal was not found",
+        "too_long": "The message is too long",
+        "recently_sent": "A request was sent a moment ago. Please try again later.",
+        "own_proposal": "You cannot send a request for your own Change Proposal",
+        "requester_unavailable": "The proposer can no longer receive requests",
+        "error": "Failed to send the request"
+      }
     }
   },
   "plantuml": {

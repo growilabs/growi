@@ -6,6 +6,7 @@
 growi/
 ├── apps/
 │   ├── app/           # Main GROWI application (Next.js + Express + MongoDB)
+│   ├── attachment-text-extractor/ # Attachment text extraction microservice (Hono)
 │   ├── pdf-converter/ # PDF conversion microservice (Ts.ED + Puppeteer)
 │   └── slackbot-proxy/# Slack integration proxy (Ts.ED + TypeORM + MySQL)
 ├── packages/          # Shared libraries
@@ -15,8 +16,7 @@ growi/
 │   └── pluginkit/     # Plugin framework
 └── .claude/
     ├── rules/         # Always loaded into every session
-    ├── skills/        # Load on demand via Skill tool
-    └── agents/        # Specialized subagents
+    └── skills/        # Load on demand via Skill tool
 ```
 
 ## @growi/core — Shared Domain Hub
@@ -85,3 +85,7 @@ pnpm run release-subpackages   # Publishes @growi/core, @growi/pluginkit to npm
 ```
 
 Published packages: `@growi/core`, `@growi/pluginkit`. Internal packages do not need changesets.
+
+The "Release Subpackages" PR (`changeset-release/master`) changes `pnpm-lock.yaml` widely
+by design (`version-subpackages` ends with `pnpm dedupe`), and no CI runs on it. To get
+those bumps tested, first merge a PR from an ordinary branch that only runs `pnpm dedupe`.

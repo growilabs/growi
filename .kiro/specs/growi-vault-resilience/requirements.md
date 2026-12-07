@@ -29,7 +29,7 @@ GROWI Vault の現行 bootstrap 機構は「完了状態の信頼性」を保証
 - Squash / GC 戦略の変更（`growi-vault-manager` Req 6）
 - 既存 change stream watcher（`growi-vault-manager` Req 1）/ `VaultDispatcher`（`growi-vault-gateway` Req 4）の挙動変更
 - PAT 認証 / ACL 評価ロジックの変更
-- 既存 op（upsert / bulk-upsert / remove / rename-prefix / grant-change-prefix）の挙動変更（`reset-all` のみが再定義対象）
+- 既存 op（upsert / bulk-upsert / remove / rename-prefix）の挙動変更（`reset-all` のみが再定義対象）
 - 新規 admin UI 画面の独立構築（既存 `/admin/vault` を拡張する形を採る）
 
 **隣接する期待**:
@@ -80,7 +80,7 @@ GROWI Vault の現行 bootstrap 機構は「完了状態の信頼性」を保証
 2. When VaultBootstrapper が初回 bootstrap（明示的全 wipe を伴う）を実行する場合, the GROWI Vault Resilience Layer shall vault-manager に全 namespace の wipe を意味する instruction を発行し、続いて全ページを bulk-upsert として処理する
 3. When vault-manager が「明示的全 wipe」を意味する instruction を受信した場合, the GROWI Vault Resilience Layer shall 全 namespace ref と `vault_namespace_state` / `vault_user_views` の全 doc を削除する（object pool は削除しない）
 4. When vault-manager が resume 由来の bulk-upsert instruction を受信した場合, the GROWI Vault Resilience Layer shall 既存 namespace ref および `vault_namespace_state` を破壊せず、後続の bulk-upsert を既存 namespace tree に追加する
-5. The GROWI Vault Resilience Layer shall 既存 `reset-all` op を再定義または新規 op で置き換える場合、その op 名と payload を `@growi/core/interfaces/vault` の `VaultInstructionOp` に追加し、既存の他 op（upsert / bulk-upsert / remove / rename-prefix / grant-change-prefix）への副作用を避ける
+5. The GROWI Vault Resilience Layer shall 既存 `reset-all` op を再定義または新規 op で置き換える場合、その op 名と payload を `@growi/core/interfaces/vault` の `VaultInstructionOp` に追加し、既存の他 op（upsert / bulk-upsert / remove / rename-prefix）への副作用を避ける
 6. The GROWI Vault Resilience Layer shall resume と初回 bootstrap の区別は apps/app 側で判定し、vault-manager は受信した instruction の op 種別に従って素朴に動作するという責務境界を維持する
 
 ---
@@ -120,6 +120,8 @@ GROWI Vault の現行 bootstrap 機構は「完了状態の信頼性」を保証
 7. If drift 検出または補修処理中に失敗が発生した場合, the GROWI Vault Resilience Layer shall failure を WARN ログおよび audit log に記録し、次回周期で再試行する
 8. While bootstrapState が `done` 以外, the GROWI Vault Resilience Layer shall drift 検出を行わない（bootstrap 中は drift 概念自体が成立しないため）
 9. The GROWI Vault Resilience Layer shall hard delete（`pages` doc の物理削除）に由来する drift の回収を本要件の責務に含めず、event-driven sync の信頼性（および将来の `growi-vault-ha` spec）に委ねる旨を設計に明記する
+10. When drift 補修で書こうとしたページが走っている改名の範囲に入っている場合, the GROWI Vault Resilience Layer shall そのページを growi-vault-gateway の要件 4.9 と同じく保留し（`bulk-upsert` を書かない）、gateway の要件 4.18 と同じく改名の終了時の反映に任せる。範囲外のページは、そのときの DB にあるパスで書く（gateway の要件 4.15）
+11. When 改名が止まったとみなされた場合（growi-vault-gateway の要件 4.12）, the GROWI Vault Resilience Layer shall 各周期の最初に、その改名のあいだに保留されたページを補修の対象に加えて書き、書けたページと書くものが無いページだけを改名の記録から外す（書き込みに失敗したページは記録に残し、次の周期で書く。gateway の要件 4.23）
 
 ---
 
@@ -149,7 +151,7 @@ GROWI Vault の現行 bootstrap 機構は「完了状態の信頼性」を保証
 1. The GROWI Vault Resilience Layer shall `growi-vault-manager` の冪等性原則（content-addressing + 純関数 path mapper）を破壊しない
 2. The GROWI Vault Resilience Layer shall `growi-vault-manager` の at-least-once 配送保証を破壊しない（新規 op を追加する場合も同じ性質を満たす）
 3. The GROWI Vault Resilience Layer shall `VaultDispatcher` の event-driven incremental sync の挙動を変更しない（前提として依存する）
-4. The GROWI Vault Resilience Layer shall 既存 op（upsert / bulk-upsert / remove / rename-prefix / grant-change-prefix）の挙動を変更しない（`reset-all` のみが再定義対象）
+4. The GROWI Vault Resilience Layer shall 既存 op（upsert / bulk-upsert / remove / rename-prefix）の挙動を変更しない（`reset-all` のみが再定義対象）
 5. The GROWI Vault Resilience Layer shall single-replica 運用を前提とする（マルチレプリカ対応は別 spec の責務）
 6. The GROWI Vault Resilience Layer shall 既存 sub-spec（`growi-vault-gateway` / `growi-vault-manager`）の cleanup 済み reference を再編集せず、本 spec が置き換え設計を提示する形を採る
 

@@ -1,10 +1,11 @@
-import type { ForwardRefRenderFunction, JSX } from 'react';
+import type { ForwardRefRenderFunction, JSX, ReactNode, Ref } from 'react';
 import React, {
   forwardRef,
   memo,
   useCallback,
   useEffect,
   useImperativeHandle,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -25,6 +26,7 @@ import { Input } from 'reactstrap';
 
 import type { ISelectable } from '~/client/interfaces/selectable-all';
 import { bookmark, unbookmark, unlink } from '~/client/services/page-operation';
+import { buildHighlightedPageName } from '~/client/util/align-highlighted-path-segments';
 import { toastError } from '~/client/util/toastr';
 import type { IPageSearchMeta, IPageWithSearchMeta } from '~/interfaces/search';
 import { isIPageSearchMeta } from '~/interfaces/search';
@@ -47,6 +49,15 @@ import { useSWRMUTxPageInfo, useSWRxPageInfo } from '../../../stores/page';
 import type { ForceHideMenuItems } from '../Common/Dropdown/PageItemControl';
 import { PageItemControl } from '../Common/Dropdown/PageItemControl';
 
+/**
+ * Renders the single-line, middle-truncated ancestor path of a row. Injected by
+ * the caller so this shared component does not depend on a feature module.
+ */
+export type TruncatedAncestorPathRenderer = (
+  path: string,
+  highlightedPath?: string | null,
+) => ReactNode;
+
 type Props = {
   page:
     | IPageWithSearchMeta
@@ -56,12 +67,19 @@ type Props = {
   isReadOnlyUser: boolean;
   forceHideMenuItems?: ForceHideMenuItems;
   showPageUpdatedTime?: boolean; // whether to show page's updated time at the top-right corner of item
+  renderTruncatedAncestorPath?: TruncatedAncestorPathRenderer; // opt-in (only /_search passes it): render the ancestor path with this and bundle trailing dates into the page name; other lists keep the full legacy path
   onCheckboxChanged?: (isChecked: boolean, pageId: string) => void;
   onClickItem?: (pageId: string) => void;
   onPageDuplicated?: OnDuplicatedFunction;
   onPageRenamed?: OnRenamedFunction;
   onPageDeleted?: OnDeletedFunction;
   onPagePutBacked?: OnPutBackedFunction;
+  // Optional props for virtualized lists: rows are unmounted while off-screen,
+  // so the checkbox state is restored on mount and the <li> is measured/positioned.
+  isInitiallyChecked?: boolean;
+  listItemRef?: Ref<HTMLLIElement>;
+  listItemIndex?: number;
+  listSize?: number; // -1 when the total count is not yet known (WAI-ARIA)
 };
 
 const PageListItemLSubstance: ForwardRefRenderFunction<ISelectable, Props> = (
@@ -81,7 +99,14 @@ const PageListItemLSubstance: ForwardRefRenderFunction<ISelectable, Props> = (
     onPageRenamed,
     onPageDeleted,
     onPagePutBacked,
+    renderTruncatedAncestorPath,
+    isInitiallyChecked,
+    listItemRef,
+    listItemIndex,
+    listSize,
   } = props;
+
+  const isPathTruncationEnabled = renderTruncatedAncestorPath != null;
 
   const { returnPathForURL } = pathUtils;
 
@@ -130,19 +155,29 @@ const PageListItemLSubstance: ForwardRefRenderFunction<ISelectable, Props> = (
     ? pageMeta.revisionShortBody
     : null;
 
-  const dPagePath: DevidedPagePath = new DevidedPagePath(pageData.path, false);
-  const linkedPagePathFormer = new LinkedPagePath(dPagePath.former);
+  const highlightedPath = elasticSearchResult?.highlightedPath;
 
-  const dPagePathHighlighted: DevidedPagePath = new DevidedPagePath(
-    elasticSearchResult?.highlightedPath || pageData.path,
-    true,
-  );
-  const linkedPagePathHighlightedFormer = new LinkedPagePath(
-    dPagePathHighlighted.former,
-  );
-  const linkedPagePathHighlightedLatter = new LinkedPagePath(
-    dPagePathHighlighted.latter,
-  );
+  // Memoized so PagePathHierarchicalLink (memo) receives stable props.
+  const { pageName, legacyAncestorPath } = useMemo(() => {
+    if (isPathTruncationEnabled) {
+      return {
+        pageName: buildHighlightedPageName(pageData.path, highlightedPath),
+        legacyAncestorPath: null,
+      };
+    }
+    const dPagePath = new DevidedPagePath(pageData.path, false);
+    const dPagePathHighlighted = new DevidedPagePath(
+      highlightedPath || pageData.path,
+      true,
+    );
+    return {
+      pageName: new LinkedPagePath(dPagePathHighlighted.latter).pathName,
+      legacyAncestorPath: {
+        linkedPagePath: new LinkedPagePath(dPagePath.former),
+        linkedPagePathByHtml: new LinkedPagePath(dPagePathHighlighted.former),
+      },
+    };
+  }, [isPathTruncationEnabled, pageData.path, highlightedPath]);
 
   const lastUpdateDate = format(
     new Date(pageData.updatedAt),
@@ -237,7 +272,13 @@ const PageListItemLSubstance: ForwardRefRenderFunction<ISelectable, Props> = (
   const hasBrowsingRights = canRenderESSnippet || canRenderRevisionSnippet;
 
   return (
-    <li key={pageData._id}>
+    <li
+      key={pageData._id}
+      ref={listItemRef}
+      data-index={listItemIndex}
+      aria-posinset={listItemIndex != null ? listItemIndex + 1 : undefined}
+      aria-setsize={listSize}
+    >
       {/* biome-ignore lint/a11y/useSemanticElements: cannot use <button> here because PageItemControl renders a nested <button> (DropdownToggle) */}
       <div
         role="button"
@@ -265,6 +306,7 @@ const PageListItemLSubstance: ForwardRefRenderFunction<ISelectable, Props> = (
                   id={`cbSelect-${pageData._id}`}
                   data-testid="cb-select"
                   innerRef={inputRef}
+                  defaultChecked={isInitiallyChecked}
                   onChange={(e) => {
                     onCheckboxChanged(e.target.checked, pageData._id);
                   }}
@@ -272,13 +314,26 @@ const PageListItemLSubstance: ForwardRefRenderFunction<ISelectable, Props> = (
               </div>
             )}
 
-            <div className="flex-grow-1 px-2 px-md-4">
+            <div
+              className="flex-grow-1 px-2 px-md-4"
+              // Every flex ancestor of the truncated path needs min-width:0 to shrink.
+              style={isPathTruncationEnabled ? { minWidth: 0 } : undefined}
+            >
               <div className="d-flex justify-content-between">
                 {/* page path */}
-                <PagePathHierarchicalLink
-                  linkedPagePath={linkedPagePathFormer}
-                  linkedPagePathByHtml={linkedPagePathHighlightedFormer}
-                />
+                {legacyAncestorPath == null ? (
+                  // Rendered directly in this flex row: the truncated path sizes
+                  // itself to the free width, and a wrapper here would size it
+                  // by its content instead.
+                  renderTruncatedAncestorPath?.(pageData.path, highlightedPath)
+                ) : (
+                  <PagePathHierarchicalLink
+                    linkedPagePath={legacyAncestorPath.linkedPagePath}
+                    linkedPagePathByHtml={
+                      legacyAncestorPath.linkedPagePathByHtml
+                    }
+                  />
+                )}
                 {showPageUpdatedTime && (
                   <span className="page-list-updated-at text-muted">
                     Last update: {lastUpdateDate}
@@ -304,11 +359,11 @@ const PageListItemLSubstance: ForwardRefRenderFunction<ISelectable, Props> = (
                           <span
                             // biome-ignore lint/security/noDangerouslySetInnerHtml: highlight markup is sanitized
                             dangerouslySetInnerHTML={{
-                              __html: linkedPagePathHighlightedLatter.pathName,
+                              __html: pageName,
                             }}
                           />
                         ) : (
-                          linkedPagePathHighlightedLatter.pathName
+                          pageName
                         )}
                       </Link>
                     </span>

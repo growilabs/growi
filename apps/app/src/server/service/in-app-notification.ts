@@ -1,4 +1,10 @@
-import type { HasObjectId, IPage, IPageHasId, IUser } from '@growi/core';
+import type {
+  HasObjectId,
+  IPage,
+  IPageHasId,
+  IUser,
+  IUserHasId,
+} from '@growi/core';
 import { SubscriptionStatusType } from '@growi/core';
 import { subDays } from 'date-fns/subDays';
 import mongoose, { type Types } from 'mongoose';
@@ -20,6 +26,7 @@ import type {
   PageLoader,
 } from '~/server/models/in-app-notification';
 import InAppNotificationSettings from '~/server/models/in-app-notification-settings';
+import type { PageModel } from '~/server/models/page';
 import Subscription from '~/server/models/subscription';
 import loggerFactory from '~/utils/logger';
 import { prisma } from '~/utils/prisma';
@@ -69,6 +76,7 @@ export class InAppNotificationService {
         activity: ActivityDocument,
         target: IUser | IPage | pagebulkexportjobs | auditlogbulkexportjobs,
         preNotify: PreNotify,
+        snapshot?: string,
       ) => {
         try {
           const shouldNotification =
@@ -78,7 +86,12 @@ export class InAppNotificationService {
               activity.action,
             );
           if (shouldNotification) {
-            await this.createInAppNotification(activity, target, preNotify);
+            await this.createInAppNotification(
+              activity,
+              target,
+              preNotify,
+              snapshot,
+            );
           }
         } catch (err) {
           logger.error('Create InAppNotification failed', err);
@@ -122,8 +135,32 @@ export class InAppNotificationService {
     return;
   };
 
+  private findViewablePageTargetIds = async (
+    user: IUserHasId,
+    notifications: readonly HydratedNotification[],
+  ): Promise<ReadonlySet<string>> => {
+    const pageIds = notifications
+      .filter(
+        (n) =>
+          n.targetModel === SupportedTargetModel.MODEL_PAGE && n.target != null,
+      )
+      .map((n) => (n.target as IPageHasId)._id);
+    if (pageIds.length === 0) {
+      return new Set();
+    }
+    const Page = mongoose.model<IPage, PageModel>('Page');
+    const viewablePages = await Page.findByIdsAndViewer(
+      pageIds,
+      user,
+      null,
+      true,
+      true,
+    );
+    return new Set(viewablePages.map((page) => page._id.toString()));
+  };
+
   getLatestNotificationsByUser = async (
-    userId: Types.ObjectId,
+    user: IUserHasId,
     queryOptions: {
       offset: number;
       limit: number;
@@ -133,9 +170,12 @@ export class InAppNotificationService {
     const { limit, offset, status } = queryOptions;
 
     try {
-      return await prisma.inappnotifications.paginateAndIncludeTarget(
+      const result = await prisma.inappnotifications.paginateAndIncludeTarget(
         {
-          where: { userId: String(userId), ...(status != null && { status }) },
+          where: {
+            userId: String(user._id),
+            ...(status != null && { status }),
+          },
           orderBy: { createdAt: 'desc' },
           include: { user: true },
           limit,
@@ -143,6 +183,22 @@ export class InAppNotificationService {
         },
         loadPages,
       );
+      // A loaded page is its current state (path, grant), not the one the
+      // notification was about, so it is returned only to a user who can view it.
+      const viewablePageIds = await this.findViewablePageTargetIds(
+        user,
+        result.docs,
+      );
+      return {
+        ...result,
+        docs: result.docs.map((doc) =>
+          doc.targetModel === SupportedTargetModel.MODEL_PAGE &&
+          doc.target != null &&
+          !viewablePageIds.has(String((doc.target as IPageHasId)._id))
+            ? { ...doc, target: null }
+            : doc,
+        ),
+      };
     } catch (err) {
       logger.error('Error', err);
       throw new Error(err);
@@ -257,6 +313,7 @@ export class InAppNotificationService {
     activity: ActivityDocument,
     target: IUser | IPage | pagebulkexportjobs | auditlogbulkexportjobs,
     preNotify: PreNotify,
+    prebuiltSnapshot?: string,
   ): Promise<void> {
     const shouldNotification =
       activity != null &&
@@ -265,7 +322,8 @@ export class InAppNotificationService {
 
     const targetModel = activity.targetModel;
 
-    const snapshot = await generateSnapshot(targetModel, target);
+    const snapshot =
+      prebuiltSnapshot ?? (await generateSnapshot(targetModel, target));
 
     if (shouldNotification) {
       const props = preNotifyService.generateInitialPreNotifyProps();
