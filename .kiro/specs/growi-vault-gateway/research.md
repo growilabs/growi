@@ -28,7 +28,7 @@
 
 - **Context**: `/vault.git` の route には express-session と passport が先に走る。
 - **Findings**: セッション cookie が付いたリクエストでは、credential adapter（`vault-pat-auth.ts`）に着く前に、passport が `req.user` をセッションの利用者で埋めることがある。
-- **Implications**: 「認証情報なし」と「無効な認証情報」を同じに扱って後段に流すと、無効な PAT に cookie の利用者が重なって通ってしまう。次の Decision 5 の根拠になる。
+- **Implications**: credential adapter が `req.user` に手を付けずに後段へ流すと、PAT が無い要求も無効な PAT の要求も、cookie の利用者として通ってしまう。Decision 5 と Decision 19 の前提になる。
 
 ### 改名中の編集で旧パスにファイルが残る仕組み
 
@@ -96,7 +96,7 @@
   1. 無効な PAT のときは credential adapter が、その場で 401 を返して終わる（`next()` を呼ばない）
   2. 無効な PAT は `req.user` を設定せずに後段へ流し、`loginRequiredFactory` に拒否させる
 - **Selected Approach**: 1。
-- **Rationale**: 2 は、セッション cookie 付きのリクエストで、passport が先に埋めた `req.user`（cookie の利用者）が残ったまま後段に進み、無効な PAT を送ったのに cookie の利用者として通る。PAT の検証が通らなかった時点で、そのリクエストは終わらせる必要がある。
+- **Rationale**: 2 でも、adapter が `req.user` を空にしてから流せば、cookie の利用者は残らない（Decision 19 で PAT が無い要求に行っているのと同じ）。それでも 1 を選ぶのは、提示された資格情報が無効だと分かった時点で要求を終わらせれば、後段にどの middleware が並ぶかに頼らずに断れるからである。`req.user` を空にし忘れる、後段の構成が変わる、といった誤りがあっても、無効な PAT が通ることはない。
 - **Trade-offs**: 拒否の経路が複数（無効な認証情報、`loginRequiredFactory` の代替応答、handler が利用者を見つけられなかった場合）になる。
 
 ### Decision 6: 401 の応答と `VAULT_AUTH_FAILURE` の監査記録は 1 か所で組み立てる

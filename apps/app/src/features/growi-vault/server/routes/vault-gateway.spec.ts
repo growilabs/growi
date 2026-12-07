@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import type Crowi from '~/server/crowi';
+import { UserStatus } from '~/server/models/user/conts';
 
 import { createVaultGatewayRouter } from './vault-gateway';
 
@@ -429,7 +430,7 @@ describe('VaultGatewayRouter', () => {
       // gateway and set req.user from a session cookie.
       app.use((req, _res, next) => {
         Object.assign(req, {
-          user: { _id: 'session-user', status: 2 /* STATUS_ACTIVE */ },
+          user: { _id: 'session-user', status: UserStatus.STATUS_ACTIVE },
         });
         next();
       });

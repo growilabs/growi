@@ -290,7 +290,7 @@ function createVaultCredentialAdapter(
 - 有効な PAT の場合は `req.user = serializeUserSecurely(user)` と `req.vaultScopes` を設定して `next()` を呼ぶ
 - どの経路からも PAT が得られない場合は、`req.user` を空にして `next()` を呼ぶ。拒否は後段が行う — adapter は可否を判断しない。passport がセッション cookie から `req.user` を設定していても、それを消す。Vault の利用者は PAT だけで特定する（要件 2.7、research.md の Decision 19）
 - 401 には 3 つの拒否点があり、どれも `createVaultAuthChallenge` が作る同じ応答を返す（下記「VaultAuthChallenge」）:
-  - **資格情報が提示されたが無効/期限切れ/revoke の場合**: credential adapter が即座に fail-closed で 401 を返し `next()` を呼ばない（要件 2.2）。これは adapter 側で行う必要がある — このルートでも express-session / passport がセッション cookie から `req.user` を設定しうるため、無効な PAT を後段へ流すと cookie のユーザーとして認証されてしまう
+  - **資格情報が提示されたが無効/期限切れ/revoke の場合**: credential adapter が即座に fail-closed で 401 を返し `next()` を呼ばない（要件 2.2）。無効と分かった時点で終わらせるので、後段の構成に頼らずに断れる（research.md の Decision 5）
   - **PAT が無い場合**（ログイン中のセッションがあっても）: `loginRequiredFactory(crowi, false, rejectWithChallenge)` の `fallback` が 401 を返す（要件 2.4、2.7）
   - **ハンドラに入った時点で利用者がいない場合**: ハンドラの `readIdentity(req)` が `null` を返し、ハンドラが 401 を返して終わる。`crowi` を渡さずにルータを組み立てる経路（`loginRequiredFactory` が入らない）でも、利用者を特定できない要求を namespace 計算へ進めないための確認である（要件 2.4 / 3.2）
 - エラーメッセージにページ情報を含めない（要件 2.3）
