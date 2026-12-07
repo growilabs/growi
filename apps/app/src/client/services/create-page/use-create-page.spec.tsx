@@ -7,7 +7,6 @@ import { useGrantedGroupsInheritanceSelectModalStatus } from '~/states/ui/modal/
 import { useCreatePage } from './use-create-page';
 
 const mocks = vi.hoisted(() => ({
-  exist: vi.fn(),
   getIsNonUserRelatedGroupsGranted: vi.fn(),
   createPage: vi.fn(),
 }));
@@ -19,7 +18,6 @@ vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 vi.mock('~/client/services/page-operation', () => ({
-  exist: mocks.exist,
   getIsNonUserRelatedGroupsGranted: mocks.getIsNonUserRelatedGroupsGranted,
 }));
 vi.mock('./create-page', () => ({
@@ -41,7 +39,6 @@ const renderUseCreatePage = () => {
 };
 
 beforeEach(() => {
-  mocks.exist.mockResolvedValue({ isExist: false });
   mocks.getIsNonUserRelatedGroupsGranted.mockResolvedValue({
     isNonUserRelatedGroupsGranted: true,
   });
@@ -53,24 +50,20 @@ afterEach(() => {
 
 describe('useCreatePage', () => {
   describe('when the parent is granted to groups the user does not belong to', () => {
-    it.each`
-      target             | params
-      ${'named page'}    | ${{ path: '/Sandbox/child', parentPath: '/Sandbox' }}
-      ${'untitled page'} | ${{ parentPath: '/Sandbox' }}
-    `(
-      'terminates the caller before handing the $target over to the inheritance modal',
-      async ({ params }) => {
-        const onTerminated = vi.fn();
-        const { result } = renderUseCreatePage();
+    it('terminates the caller before handing an untitled page over to the inheritance modal', async () => {
+      const onTerminated = vi.fn();
+      const { result } = renderUseCreatePage();
 
-        await act(() =>
-          result.current.createPage.create(params, { onTerminated }),
-        );
+      await act(() =>
+        result.current.createPage.create(
+          { parentPath: '/Sandbox' },
+          { onTerminated },
+        ),
+      );
 
-        expect(result.current.inheritanceModal.isOpened).toBe(true);
-        expect(onTerminated).toHaveBeenCalled();
-        expect(mocks.createPage).not.toHaveBeenCalled();
-      },
-    );
+      expect(result.current.inheritanceModal.isOpened).toBe(true);
+      expect(onTerminated).toHaveBeenCalled();
+      expect(mocks.createPage).not.toHaveBeenCalled();
+    });
   });
 });

@@ -1,5 +1,5 @@
 import { StrictMode } from 'react';
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createStore, Provider } from 'jotai';
 
@@ -70,6 +70,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.useRealTimers();
 });
 
 describe('PageCreateModal "Create under" form', () => {
@@ -145,18 +146,20 @@ describe('PageCreateModal "Create under" form', () => {
   });
 
   it('disables Create and shows an error once the input settles on a user homepage path', async () => {
+    // shouldAdvanceTime keeps Testing Library's internal setTimeout(0) waits resolving
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderClosedModal();
 
-    await userEvent.click(screen.getByText('open-on-sandbox'));
-    await userEvent.clear(getCreateUnderInput());
-    await userEvent.type(getCreateUnderInput(), '/user/bob');
+    await user.click(screen.getByText('open-on-sandbox'));
+    await user.clear(getCreateUnderInput());
+    await user.type(getCreateUnderInput(), '/user/bob');
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
 
     expect(
-      await screen.findByText(
-        'Error: Cannot create page under /user page directory.',
-        {},
-        { timeout: 2000 },
-      ),
+      screen.getByText('Error: Cannot create page under /user page directory.'),
     ).toBeInTheDocument();
     expect(screen.getByTestId('btn-create-page-under-below')).toBeDisabled();
   });
