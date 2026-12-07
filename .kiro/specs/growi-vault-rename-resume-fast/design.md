@@ -92,6 +92,7 @@ flowchart LR
 - `apps/app/src/features/growi-vault/server/services/vault-dispatcher.ts` — `PagesRelocatedEvent` 型と `onPagesRelocated` を足す
 - `apps/app/src/features/growi-vault/server/services/vault-dispatcher.spec.ts` — `onPagesRelocated` の単体テスト
 - `apps/app/src/features/growi-vault/server/services/vault-descendants-rename-handler.spec.ts`（新規） — ハンドラの分かれ道の単体テスト
+- `apps/app/src/features/growi-vault/server/services/rename-gate.integ.ts` — 止まった改名を再開した直後から、rename gate が改名を走っているとみなして範囲内の変更を保留することを確かめる結合テストを足す
 - `apps/app/src/features/growi-vault/server/services/vault-descendants-rename-handler.integ.ts` — 入れ子でない再開を本物の PageService で通す結合テストを足す（既存の入れ子の再開のテストは残す）
 - `apps/app/src/features/growi-vault/__tests__/rename-resume.integ.ts`（新規） — 本物の vault-manager で、止まった改名のあいだに旧パスへ書かれた内容が再開の後に新パスへ残ることと、1,000 ページの再開の指示の数を確かめる結合テスト
 - `apps/app/src/server/service/page/page.integ.ts`、`apps/app/src/features/growi-vault/server/index.spec.ts` — 知らせの種類が増えたことに合わせて、必要なら期待値を直す
