@@ -1,5 +1,4 @@
 import type { FC } from 'react';
-import { memo } from 'react';
 import {
   DropdownItem,
   DropdownMenu,
@@ -11,26 +10,15 @@ import { Themes, useNextThemes } from '~/stores-universal/use-next-themes';
 
 import styles from './ColorModeDropdown.module.scss';
 
-type ColorModeOption = {
-  readonly theme: Themes;
-  readonly label: string;
-  readonly iconName: string;
-};
-
 // Labels follow the approved design mock, which shows them in English regardless of locale
-const COLOR_MODE_OPTIONS: readonly ColorModeOption[] = [
+const COLOR_MODE_OPTIONS = [
   { theme: Themes.LIGHT, label: 'Light', iconName: 'light_mode' },
   { theme: Themes.DARK, label: 'Dark', iconName: 'dark_mode' },
   { theme: Themes.SYSTEM, label: 'Auto', iconName: 'contrast' },
-];
+] as const;
 
-export const ColorModeDropdown: FC = memo(() => {
-  const { theme, setTheme, isForcedByGrowiTheme } = useNextThemes();
-
-  // A GROWI theme that supports only one color scheme ignores the selection
-  if (isForcedByGrowiTheme) {
-    return null;
-  }
+export const ColorModeDropdown: FC = () => {
+  const { theme, setTheme } = useNextThemes();
 
   return (
     <UncontrolledDropdown direction="end">
@@ -72,4 +60,4 @@ export const ColorModeDropdown: FC = memo(() => {
       </DropdownMenu>
     </UncontrolledDropdown>
   );
-});
+};

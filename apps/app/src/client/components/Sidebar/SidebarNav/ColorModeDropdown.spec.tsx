@@ -6,12 +6,8 @@ import { NextThemesProvider } from '~/stores-universal/use-next-themes';
 
 import { ColorModeDropdown } from './ColorModeDropdown';
 
-const state = vi.hoisted(() => ({
-  forcedColorScheme: undefined as ColorScheme | undefined,
-}));
-
 vi.mock('~/states/global', () => ({
-  useForcedColorScheme: () => state.forcedColorScheme,
+  useForcedColorScheme: () => undefined,
 }));
 
 const renderDropdown = () =>
@@ -27,7 +23,6 @@ const openMenu = async () => {
 
 describe('ColorModeDropdown', () => {
   beforeEach(() => {
-    state.forcedColorScheme = undefined;
     localStorage.clear();
     document.documentElement.removeAttribute('data-bs-theme');
   });
@@ -84,15 +79,5 @@ describe('ColorModeDropdown', () => {
       'aria-current',
       'true',
     );
-  });
-
-  it('is not shown when the GROWI theme forces a single color scheme', () => {
-    state.forcedColorScheme = ColorScheme.LIGHT;
-
-    renderDropdown();
-
-    expect(
-      screen.queryByRole('button', { name: 'Color mode' }),
-    ).not.toBeInTheDocument();
   });
 });

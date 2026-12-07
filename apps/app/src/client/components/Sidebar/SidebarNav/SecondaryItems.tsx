@@ -4,6 +4,7 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 
 import { useIsAdmin, useIsGuestUser } from '~/states/context';
+import { useForcedColorScheme } from '~/states/global';
 
 import { HelpDropdown } from './HelpDropdown';
 import { SkeletonItem } from './SkeletonItem';
@@ -52,6 +53,8 @@ const SecondaryItem: FC<SecondaryItemProps> = (props: SecondaryItemProps) => {
 export const SecondaryItems: FC = memo(() => {
   const isAdmin = useIsAdmin();
   const isGuestUser = useIsGuestUser();
+  // A GROWI theme that supports only one color scheme ignores the selection
+  const canSwitchColorMode = useForcedColorScheme() == null;
 
   return (
     <div className={styles['grw-secondary-items']}>
@@ -60,7 +63,11 @@ export const SecondaryItems: FC = memo(() => {
         <SecondaryItem label="Admin" iconName="settings" href="/admin" />
       )}
       <SecondaryItem label="Trash" href="/trash" iconName="delete" />
-      {isGuestUser ? <ColorModeDropdown /> : <PersonalDropdown />}
+      {isGuestUser ? (
+        canSwitchColorMode && <ColorModeDropdown />
+      ) : (
+        <PersonalDropdown />
+      )}
     </div>
   );
 });
