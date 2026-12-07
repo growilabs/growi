@@ -17,7 +17,7 @@
   - _Requirements: 1.4, 3.3_
 
 - [ ] 2. Vault 側で、再開の反映の仕方を選ぶ
-- [ ] 2.1 (P) dispatcher に、動いたページの最新の内容を namespace ごとにまとめて書く入口を足す
+- [x] 2.1 (P) dispatcher に、動いたページの最新の内容を namespace ごとにまとめて書く入口を足す
   - ページごとに namespace を求め、namespace ごとに新パスの entries をまとめた書き込みの指示を書く。上限を超えれば分ける
   - 書く前に、そのページの待機中の書き込みを捨てる
   - rename gate を通さない

@@ -121,6 +121,15 @@ export interface PageRenamedEvent {
   readonly revisionId?: string;
 }
 
+/** Pages already renamed in the DB, each with its path after the rename. */
+export interface PagesRelocatedEvent {
+  readonly pages: ReadonlyArray<{
+    readonly page: DispatchedPage;
+    readonly pagePath: string;
+    readonly revisionId: string;
+  }>;
+}
+
 export interface VaultDispatcher {
   /**
    * Handle a single-page lifecycle event.
@@ -137,6 +146,12 @@ export interface VaultDispatcher {
    * rename, so old and new paths live in the same namespace set.
    */
   onPageRenamed(event: PageRenamedEvent): Promise<void>;
+
+  /**
+   * Writes the current content of renamed pages at their new paths, as part
+   * of the rename itself (not held by the rename gate).
+   */
+  onPagesRelocated(event: PagesRelocatedEvent): Promise<void>;
 
   /**
    * Handle a bulk operation affecting many descendant pages.
@@ -590,6 +605,28 @@ export const createVaultDispatcher = (
     await Promise.all([...removes, ...upserts]);
   };
 
+  const handlePagesRelocated = async (
+    event: PagesRelocatedEvent,
+  ): Promise<void> => {
+    const entriesByNamespace = new Map<Namespace, BulkUpsertEntry[]>();
+    for (const { page, pagePath, revisionId } of event.pages) {
+      const pageId = page._id.toString();
+      const { current } = namespaceMapper.computePageNamespaces(page);
+      dropPendingUpserts(current, pageId);
+      for (const ns of current) {
+        const entries = entriesByNamespace.get(ns) ?? [];
+        entries.push({ pageId, pagePath, revisionId });
+        entriesByNamespace.set(ns, entries);
+      }
+    }
+
+    await Promise.all(
+      [...entriesByNamespace].map(([ns, entries]) =>
+        flushCoalesceBuffer(ns, entries),
+      ),
+    );
+  };
+
   return {
     onPageChanged(event: PageChangedEvent): Promise<void> {
       return runInPageOrder(event.page._id.toString(), () =>
@@ -602,6 +639,8 @@ export const createVaultDispatcher = (
         handlePageRenamed(event),
       );
     },
+
+    onPagesRelocated: handlePagesRelocated,
 
     async onBulkOperation(event: BulkPageOperationEvent): Promise<void> {
       // Admissions that start later meet the running rename and are held.

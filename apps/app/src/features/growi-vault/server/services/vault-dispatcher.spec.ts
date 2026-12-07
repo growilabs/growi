@@ -588,6 +588,130 @@ describe('VaultDispatcher', () => {
     });
   });
 
+  describe('onPagesRelocated', () => {
+    const relocated = (id: string, pagePath: string, revisionId = 'rev-1') => ({
+      page: buildPage({ _id: { toString: () => id }, path: pagePath }),
+      pagePath,
+      revisionId,
+    });
+
+    const bulkUpserts = () =>
+      createSpy.mock.calls
+        .map((c) => c[0])
+        .filter((instruction) => instruction.op === 'bulk-upsert');
+
+    it('writes one bulk-upsert per namespace with the pages at their new paths', async () => {
+      const { createVaultDispatcher } = await import('./vault-dispatcher');
+      const mapper = buildMapper({ current: ['public'] });
+      mapper.computePageNamespaces
+        .mockReturnValueOnce({ current: ['public'] })
+        .mockReturnValueOnce({ current: ['public', 'group-g1'] });
+      const dispatcher = createVaultDispatcher(mapper, buildGate());
+
+      await dispatcher.onPagesRelocated({
+        pages: [relocated('p1', '/b/one'), relocated('p2', '/b/two', 'rev-2')],
+      });
+
+      expect(createSpy).toHaveBeenCalledTimes(2);
+      const byNamespace = new Map(
+        bulkUpserts().map((i) => [i.payload.namespace, i.payload.entries]),
+      );
+      expect(byNamespace.get('public')).toEqual([
+        { pageId: 'p1', pagePath: '/b/one', revisionId: 'rev-1' },
+        { pageId: 'p2', pagePath: '/b/two', revisionId: 'rev-2' },
+      ]);
+      expect(byNamespace.get('group-g1')).toEqual([
+        { pageId: 'p2', pagePath: '/b/two', revisionId: 'rev-2' },
+      ]);
+    });
+
+    it('does not consult the rename gate', async () => {
+      const { createVaultDispatcher } = await import('./vault-dispatcher');
+      const gate = buildGate({ kind: 'held', pagePath: '/x', renames: [] });
+      const dispatcher = createVaultDispatcher(
+        buildMapper({ current: ['public'] }),
+        gate,
+      );
+
+      await dispatcher.onPagesRelocated({ pages: [relocated('p1', '/b/one')] });
+
+      expect(gate.admit).not.toHaveBeenCalled();
+      expect(writtenOpsByNamespace(createSpy)).toEqual(['bulk-upsert public']);
+    });
+
+    it('splits more pages than CHUNK_SIZE into several instructions', async () => {
+      const { createVaultDispatcher, CHUNK_SIZE } = await import(
+        './vault-dispatcher'
+      );
+      const dispatcher = createVaultDispatcher(
+        buildMapper({ current: ['public'] }),
+        buildGate(),
+      );
+      const total = CHUNK_SIZE + 1;
+
+      await dispatcher.onPagesRelocated({
+        pages: Array.from({ length: total }, (_, i) =>
+          relocated(`p${i}`, `/b/${i}`),
+        ),
+      });
+
+      const sizes = bulkUpserts().map((i) => i.payload.entries.length);
+      expect(sizes.sort((a, b) => a - b)).toEqual([1, CHUNK_SIZE]);
+    });
+
+    it('does not write a pending upsert at the old path afterwards', async () => {
+      const { createVaultDispatcher } = await import('./vault-dispatcher');
+      const mapper = buildMapper({ current: ['public'] });
+      const dispatcher = createVaultDispatcher(mapper, buildGate());
+      await dispatcher.onPageChanged({
+        type: 'update',
+        page: buildPage({ path: '/a/one' }),
+        revisionId: 'rev-1',
+      });
+
+      await dispatcher.onPagesRelocated({
+        pages: [relocated('page-id-001', '/b/one')],
+      });
+      await vi.runAllTimersAsync();
+
+      expect(writtenOpsByNamespace(createSpy)).toEqual(['bulk-upsert public']);
+      expect(bulkUpserts()[0].payload.entries[0].pagePath).toBe('/b/one');
+    });
+
+    it('keeps the pending upsert of a page that was not relocated', async () => {
+      const { createVaultDispatcher } = await import('./vault-dispatcher');
+      const mapper = buildMapper({ current: ['public'] });
+      const dispatcher = createVaultDispatcher(mapper, buildGate());
+      await dispatcher.onPageChanged({
+        type: 'update',
+        page: buildPage({ path: '/a/one' }),
+        revisionId: 'rev-1',
+      });
+      await dispatcher.onPageChanged({
+        type: 'update',
+        page: buildPage({
+          _id: { toString: () => 'other-page' },
+          path: '/other',
+        }),
+        revisionId: 'rev-2',
+      });
+
+      await dispatcher.onPagesRelocated({
+        pages: [relocated('page-id-001', '/b/one')],
+      });
+      await vi.runAllTimersAsync();
+
+      expect(writtenOpsByNamespace(createSpy).sort()).toEqual([
+        'bulk-upsert public',
+        'upsert public',
+      ]);
+      expect(
+        createSpy.mock.calls.find((c) => c[0].op === 'upsert')?.[0].payload
+          .pagePath,
+      ).toBe('/other');
+    });
+  });
+
   // -------------------------------------------------------------------------
   // Coalesce: 100+ upserts in same namespace → bulk-upsert
   // -------------------------------------------------------------------------
