@@ -39,18 +39,21 @@ test('Successfully create an untitled page under the initial parent path', async
       timeout: 1000,
     });
   }).toPass();
+  const createResponsePromise = page.waitForResponse(
+    (res) =>
+      res.request().method() === 'POST' &&
+      new URL(res.url()).pathname === '/_api/v3/page',
+  );
   // keep the initial value '/Sandbox/' as is
   await page.getByTestId('btn-create-page-under-below').click();
 
-  await expect(page).toHaveURL(/\/[0-9a-f]{24}(#edit)?$/);
-
-  const createdPageId = path.basename(new URL(page.url()).pathname);
-  const res = await page.request.get('/_api/v3/page', {
-    params: { pageId: createdPageId },
-  });
-  expect(res.ok()).toBe(true);
-  const { page: createdPage } = await res.json();
+  const createResponse = await createResponsePromise;
+  expect(createResponse.ok()).toBe(true);
+  const { page: createdPage } = await createResponse.json();
   expect(createdPage.path).toMatch(/^\/Sandbox\/[^/]+$/);
+
+  // The Sandbox page's own URL is already a page id, so wait for this exact one
+  await expect(page).toHaveURL(new RegExp(`/${createdPage._id}(#edit)?$`));
 });
 
 test('Successfully updating a page using a shortcut on a previously created page', async ({
