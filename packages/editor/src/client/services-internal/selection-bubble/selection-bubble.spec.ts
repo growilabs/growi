@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { completionStatus, currentCompletions } from '@codemirror/autocomplete';
 import { defaultKeymap, history } from '@codemirror/commands';
 import {
   EditorSelection,
@@ -6,6 +7,7 @@ import {
   type Extension,
   Prec,
   StateEffect,
+  Transaction,
 } from '@codemirror/state';
 import {
   EditorView,
@@ -13,6 +15,7 @@ import {
   keymap,
   runScopeHandlers,
 } from '@codemirror/view';
+import { getCM } from '@replit/codemirror-vim';
 import type { TFunction } from 'i18next';
 import {
   afterAll,
@@ -25,6 +28,11 @@ import {
 } from 'vitest';
 
 import { generateAddMarkdownSymbolCommand } from '../../services/use-codemirror-editor/utils/editor-shortcuts/generate-add-markdown-symbol-command.js';
+import {
+  buildDefaultExtensionsArg,
+  createSlashCommandExtension,
+} from '../../stores/use-default-extensions.js';
+import { getKeymap } from '../keymaps/index.js';
 import { toggleMarkdownSymbol } from '../markdown-utils/index.js';
 import { selectionBubble } from './selection-bubble.js';
 
@@ -76,11 +84,16 @@ afterEach(() => {
   }
 });
 
+interface SelectionSpec {
+  readonly anchor: number;
+  readonly head: number;
+}
+
 const createView = (
   doc: string,
-  anchor: number,
-  head: number,
+  { anchor, head }: SelectionSpec,
   extensions: Extension[],
+  base: Extension[] = editorBaseExtensions,
 ): EditorView => {
   const parent = document.createElement('div');
   document.body.append(parent);
@@ -89,7 +102,7 @@ const createView = (
     state: EditorState.create({
       doc,
       selection: EditorSelection.single(anchor, head),
-      extensions: [...editorBaseExtensions, ...extensions],
+      extensions: [...base, ...extensions],
     }),
   });
   views.push(view);
@@ -117,10 +130,10 @@ const selectionRange = (view: EditorView): { from: number; to: number } => {
 
 const createFocusedViewWithBubble = async (
   doc: string,
-  anchor: number,
-  head: number,
+  selection: SelectionSpec,
+  base?: Extension[],
 ): Promise<EditorView> => {
-  const view = createView(doc, anchor, head, [selectionBubble(fakeT)]);
+  const view = createView(doc, selection, [selectionBubble(fakeT)], base);
   view.focus();
   await vi.waitFor(() => expect(isBubbleShown(view)).toBe(true));
   return view;
@@ -129,7 +142,10 @@ const createFocusedViewWithBubble = async (
 describe('selectionBubble', () => {
   describe('Escape', () => {
     it('closes the shown bubble and keeps the selection', async () => {
-      const view = await createFocusedViewWithBubble('hello world', 0, 5);
+      const view = await createFocusedViewWithBubble('hello world', {
+        anchor: 0,
+        head: 5,
+      });
 
       expect(press(view, { key: 'Escape' })).toBe(true);
 
@@ -138,7 +154,10 @@ describe('selectionBubble', () => {
     });
 
     it('falls through to the default simplifySelection while the bubble is hidden', async () => {
-      const view = await createFocusedViewWithBubble('hello world', 0, 5);
+      const view = await createFocusedViewWithBubble('hello world', {
+        anchor: 0,
+        head: 5,
+      });
       press(view, { key: 'Escape' });
       expect(isBubbleShown(view)).toBe(false);
 
@@ -149,7 +168,10 @@ describe('selectionBubble', () => {
   });
 
   it('closes the bubble when the editor loses focus', async () => {
-    const view = await createFocusedViewWithBubble('hello world', 0, 5);
+    const view = await createFocusedViewWithBubble('hello world', {
+      anchor: 0,
+      head: 5,
+    });
 
     view.contentDOM.blur();
 
@@ -157,7 +179,10 @@ describe('selectionBubble', () => {
   });
 
   it('keeps the bubble shown after a format is applied from it', async () => {
-    const view = await createFocusedViewWithBubble('hello world', 0, 5);
+    const view = await createFocusedViewWithBubble('hello world', {
+      anchor: 0,
+      head: 5,
+    });
 
     findBoldButton(view)?.click();
 
@@ -167,9 +192,12 @@ describe('selectionBubble', () => {
   });
 
   it('leaves the result of an existing shortcut (Mod-b) unchanged', async () => {
-    const control = createView('hello world', 0, 5, []);
+    const control = createView('hello world', { anchor: 0, head: 5 }, []);
     control.focus();
-    const withBubble = await createFocusedViewWithBubble('hello world', 0, 5);
+    const withBubble = await createFocusedViewWithBubble('hello world', {
+      anchor: 0,
+      head: 5,
+    });
 
     expect(pressModB(control)).toBe(true);
     expect(pressModB(withBubble)).toBe(true);
@@ -181,7 +209,7 @@ describe('selectionBubble', () => {
 
   it('shows the bubble when registered after the editor already has focus', async () => {
     let focusNotified = false;
-    const view = createView('hello world', 0, 5, [
+    const view = createView('hello world', { anchor: 0, head: 5 }, [
       EditorView.updateListener.of((update) => {
         if (update.focusChanged && update.view.hasFocus) {
           focusNotified = true;
@@ -198,5 +226,152 @@ describe('selectionBubble', () => {
     });
 
     await vi.waitFor(() => expect(isBubbleShown(view)).toBe(true));
+  });
+
+  describe('coexistence with emoji / slash autocompletion', () => {
+    const completionBase: Extension[] = buildDefaultExtensionsArg(
+      createSlashCommandExtension(fakeT),
+    );
+
+    const type = (view: EditorView, text: string): void => {
+      const { from, to } = view.state.selection.main;
+      view.dispatch({
+        changes: { from, to, insert: text },
+        selection: { anchor: from + text.length },
+        userEvent: 'input.type',
+      });
+    };
+
+    const completionLabels = (view: EditorView): string[] =>
+      currentCompletions(view.state).map((c) => c.label);
+
+    it('opens the emoji completion when ":" and letters are typed, without the bubble', async () => {
+      const view = createView(
+        '',
+        { anchor: 0, head: 0 },
+        [selectionBubble(fakeT)],
+        completionBase,
+      );
+      view.focus();
+
+      type(view, ':smi');
+
+      await vi.waitFor(() =>
+        expect(completionStatus(view.state)).toBe('active'),
+      );
+      expect(completionLabels(view).some((l) => l.startsWith(':'))).toBe(true);
+      expect(isBubbleShown(view)).toBe(false);
+    });
+
+    it('opens the slash completion when "/" is typed, without the bubble', async () => {
+      const view = createView(
+        '',
+        { anchor: 0, head: 0 },
+        [selectionBubble(fakeT)],
+        completionBase,
+      );
+      view.focus();
+
+      type(view, '/');
+
+      await vi.waitFor(() =>
+        expect(completionStatus(view.state)).toBe('active'),
+      );
+      expect(
+        completionLabels(view).some((l) => l.startsWith('T:slash_command.')),
+      ).toBe(true);
+      expect(isBubbleShown(view)).toBe(false);
+    });
+
+    it('opens the completion when a trigger is typed over a shown bubble, and shows the bubble again for a new selection', async () => {
+      const view = await createFocusedViewWithBubble(
+        'hello world',
+        { anchor: 0, head: 5 },
+        completionBase,
+      );
+
+      type(view, ':smi');
+
+      await vi.waitFor(() =>
+        expect(completionStatus(view.state)).toBe('active'),
+      );
+      expect(isBubbleShown(view)).toBe(false);
+
+      view.dispatch({ selection: { anchor: 0, head: 4 } });
+
+      await vi.waitFor(() => expect(isBubbleShown(view)).toBe(true));
+    });
+  });
+
+  describe('remote edits (a transaction with changes only)', () => {
+    const applyRemoteInsertAtStart = (view: EditorView): void => {
+      view.dispatch({
+        changes: { from: 0, insert: 'x' },
+        annotations: Transaction.remote.of(true),
+      });
+    };
+
+    it('keeps the shown bubble and reuses its DOM element', async () => {
+      const view = await createFocusedViewWithBubble('hello world', {
+        anchor: 0,
+        head: 5,
+      });
+      const bubbleRoot = findBoldButton(view)?.closest('.cm-tooltip');
+      expect(bubbleRoot).not.toBeNull();
+
+      applyRemoteInsertAtStart(view);
+
+      expect(selectionRange(view)).toEqual({ from: 1, to: 6 });
+      expect(findBoldButton(view)?.closest('.cm-tooltip')).toBe(bubbleRoot);
+    });
+
+    it('keeps the bubble hidden after an Escape dismiss', async () => {
+      const view = await createFocusedViewWithBubble('hello world', {
+        anchor: 0,
+        head: 5,
+      });
+      press(view, { key: 'Escape' });
+      expect(isBubbleShown(view)).toBe(false);
+
+      applyRemoteInsertAtStart(view);
+
+      expect(selectionRange(view)).toEqual({ from: 1, to: 6 });
+      expect(isBubbleShown(view)).toBe(false);
+    });
+  });
+
+  describe('with the vim keymap', () => {
+    // vim handles keys in its own keydown DOM handler, which
+    // `runScopeHandlers` would bypass, so real events go to contentDOM.
+    const keydown = (view: EditorView, key: string): void => {
+      view.contentDOM.dispatchEvent(
+        new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
+      );
+    };
+
+    const isVisualMode = (view: EditorView): boolean =>
+      getCM(view)?.state.vim?.visualMode === true;
+
+    it('lets Escape leave visual mode, which empties the selection and closes the bubble', async () => {
+      const { extension, precedence } = await getKeymap('vim');
+      const view = createView('hello world', { anchor: 0, head: 0 }, [
+        precedence(extension),
+        selectionBubble(fakeT),
+      ]);
+      view.focus();
+
+      for (const key of ['v', 'l', 'l']) {
+        keydown(view, key);
+      }
+      expect(isVisualMode(view)).toBe(true);
+      expect(view.state.selection.main.empty).toBe(false);
+      await vi.waitFor(() => expect(isBubbleShown(view)).toBe(true));
+
+      keydown(view, 'Escape');
+
+      expect(isVisualMode(view)).toBe(false);
+      expect(view.state.selection.main.empty).toBe(true);
+      await vi.waitFor(() => expect(isBubbleShown(view)).toBe(false));
+    });
   });
 });
