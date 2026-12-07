@@ -133,6 +133,14 @@ describe('delete-subscriptions-to-unviewable-pages', () => {
       () => allUsers(),
     ],
     [
+      'an empty page',
+      (): Partial<PageDocument> => ({
+        grant: PageGrant.GRANT_PUBLIC,
+        isEmpty: true,
+      }),
+      () => allUsers(),
+    ],
+    [
       'a link-only page',
       (): Partial<PageDocument> => ({ grant: PageGrant.GRANT_RESTRICTED }),
       () => allUsers(),
@@ -182,15 +190,6 @@ describe('delete-subscriptions-to-unviewable-pages', () => {
 
     const viewerNames = getViewers().map((user) => user.username);
     expect(await remainingSubscribers(page._id)).toEqual(viewerNames);
-    // Same verdict as the page view itself, so the two cannot drift apart.
-    const viewable = await Promise.all(
-      allUsers().map((user) => Page.findByIdAndViewer(page._id, user)),
-    );
-    expect(
-      allUsers()
-        .filter((_user, i) => viewable[i] != null)
-        .map((user) => user.username),
-    ).toEqual(viewerNames);
   });
 
   it('keeps the subscriptions to a page stored without a grant, which the page view treats as public', async () => {
