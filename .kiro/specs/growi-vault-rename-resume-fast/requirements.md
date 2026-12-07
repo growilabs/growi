@@ -21,7 +21,6 @@
 - **Adjacent expectations**:
   - GROWI 本体は、起動時に中断した v5 の改名を同じ改名の記録のまま再開し、再開で改名した descendants を batch ごとに知らせる。その知らせから、Vault は「v5 の改名の再開」であることと、旧パスと新パスを読み取れる
   - vault-manager の `rename-prefix` は、移動元のディレクトリが無ければ何もせず、移動先のディレクトリがあれば中身を合わせる。入れ子でない改名では、同じ指示を 2 回当てても結果は変わらない（growi-vault-manager の要件 2.4、2.7）
-- **既知の制約**: 改名が止まったとみなされた後（growi-vault-gateway の要件 4.12）、再開されるまでのあいだに範囲のページが旧パスに書かれ、そのあとで入れ子でない改名が再開された場合、そのページの新パスのファイルには、旧パスに書かれた新しい内容ではなく、中断の前にフォルダごと移った古い内容が残ることがある。そのページが次に更新されると直る。同じ namespace の中のことなので、別の namespace へ内容が漏れることはない。この場合は roadmap.md の「改名まわりの残りの食い違い」に書く
 
 ## Requirements
 
@@ -30,8 +29,9 @@
 
 #### Acceptance Criteria
 1. When 中断した v5 の親ページの改名が再開され、新パスが旧パスの配下になく、旧パスも新パスの配下にない場合, the GROWI Vault Gateway shall 再開で改名された descendants が属する各 namespace に、`op: 'rename-prefix'` instruction を 1 回の再開につき 1 件だけ挿入する（再開で改名される descendants の数と batch の数によらず、namespace の数の件数で収束する）
-2. When 1 の再開が行われる場合, the GROWI Vault Gateway shall 再開で改名された descendants について、ページごとの `op: 'remove'` と `op: 'upsert'` を挿入しない
-3. When 1 の再開が終わった場合, the GROWI Vault Gateway shall 各 namespace の descendants のファイルを、中断が無かった場合と同じく新パスの下に置く（中断の前にその namespace のフォルダがすでに移っていた場合も、ファイルを二重に動かさない）
+2. When 1 の再開が行われる場合, the GROWI Vault Gateway shall 再開で改名された各 descendant（空ページと、版を持たないページを除く）の新パスのファイルを、そのときの最新の版で書き直す（改名が止まったとみなされてから再開されるまでのあいだに、旧パスへ新しい内容が書かれていても、新パスに古い内容を残さない）
+3. When 2 の書き直しを行う場合, the GROWI Vault Gateway shall namespace ごとに複数のページをまとめた指示で書き直し、ページごとの `op: 'remove'` と `op: 'upsert'` を挿入しない
+4. When 1 の再開が終わった場合, the GROWI Vault Gateway shall 各 namespace の descendants のファイルを、中断が無かった場合と同じく新パスの下に置く（中断の前にその namespace のフォルダがすでに移っていた場合も、ファイルを二重に動かさない）
 
 ### Requirement 2: 入れ子の改名の再開は 1 件ずつ反映する
 **Objective:** As a GROWI Vault を使うサイトの管理者, I want 入れ子の改名を再開しても Vault のディレクトリが二重に入れ子にならないこと, so that 再開の後も Vault の配置が GROWI と食い違わない
@@ -45,5 +45,5 @@
 
 #### Acceptance Criteria
 1. The GROWI Vault Gateway shall 中断していない v5 の改名と、v4 互換処理の改名の Vault への反映（growi-vault-gateway の要件 4.4）を変えない
-2. The GROWI Vault Gateway shall 改名の再開で挿入する `op: 'rename-prefix'` instruction と、1 件ずつの移動の instruction を、走っている改名の範囲にあることを理由に保留しない（growi-vault-gateway の要件 4.16 と同じ扱い）
+2. The GROWI Vault Gateway shall 改名の再開で挿入する `op: 'rename-prefix'` instruction、要件 1.2 の書き直しの instruction、1 件ずつの移動の instruction を、走っている改名の範囲にあることを理由に保留しない（growi-vault-gateway の要件 4.16 と同じ扱い）
 3. The GROWI Vault Gateway shall 改名の再開のあいだも、範囲内のページの変更の保留と、改名の終了後の反映（growi-vault-gateway の要件 4.9〜4.24）を変えない

@@ -1,13 +1,13 @@
 {
   "feature_name": "growi-vault-rename-resume-fast",
   "created_at": "2026-12-07T13:00:00.000Z",
-  "updated_at": "2026-12-07T13:30:00.000Z",
+  "updated_at": "2026-12-07T14:00:00.000Z",
   "language": "ja",
   "phase": "requirements-generated",
   "approvals": {
     "requirements": {
       "generated": true,
-      "approved": false
+      "approved": true
     },
     "design": {
       "generated": false,
