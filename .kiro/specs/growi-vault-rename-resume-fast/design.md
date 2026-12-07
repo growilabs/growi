@@ -5,7 +5,7 @@
 この spec は growi-vault-gateway の契約を変える amend spec である。最後のタスクで変更を書き戻し、このディレクトリを消す（`.claude/rules/spec-lifecycle.md`）。書き戻す先は brief.md の「Amend target」の一覧のとおり。
 
 - growi-vault-gateway の requirements.md: 要件 4.8 をその場で書き換える（番号は変えない）。この spec の要件 1.1〜1.4 と 2.1〜2.2 の中身を 4.8 にまとめ、書ききれない条件は 4.25 以降に足す。要件 4.16 の「要件 4.8 の再開での 1 件ずつの移動」を、変更後の 4.8 の指示（`rename-prefix`、最新の内容の書き直し、1 件ずつの移動）に書き換える
-- growi-vault-gateway の research.md: Decision 9 の Selected Approach・Rationale・Trade-offs を、入れ子でない再開はフォルダごとの移動と書き直しにする形に書き換え、この spec の research.md の Design Decisions を移す。Decision 13 の Trade-offs の「再開時の 1 件ずつの移動で回収される見込み」を直す
+- growi-vault-gateway の research.md: Decision 9 の Selected Approach・Rationale・Trade-offs を、入れ子でない再開はフォルダごとの移動と書き直しにする形に書き換え、この spec の research.md の Design Decisions を移す。Decision 13 の Context (a) と Trade-offs を直す（再開の始めに期限を 1 回延ばすので、止まった改名の再開でも、最初の batch から範囲内の変更が保留される。起動から再開までが 10 分を超えたときに旧パスへ書かれたものは、再開のフォルダの移動と書き直しで回収される）
 - growi-vault-gateway の design.md: descendants の改名のハンドラと dispatcher の節
 - growi-vault の roadmap.md: 「中断した改名の再開時の、Vault への反映の遅さ」を、入れ子の改名と v4 互換が遅いまま残ることに書き換える。「改名まわりの残りの食い違い」の、起動から再開までが 10 分を超えた場合の箇条を、書き直しで回収されることに直す
 
@@ -31,6 +31,7 @@
 
 ### This Spec Owns
 - 「v5 の改名の再開」を表す `updateMany` の知らせの種類（`resumed-subtree`）と、それを page service の再開の処理が付けること
+- 改名の再開が descendants を動かし始める前に、改名の記録の期限を 1 回延ばすこと
 - Vault のハンドラが、知らせの種類と入れ子かどうかから、フォルダごとの移動か 1 件ずつの移動かを選ぶこと
 - dispatcher が、動いたページの最新の内容を、改名の処理そのものの指示として、namespace ごとにまとめて書くこと
 
@@ -50,6 +51,7 @@
 - PageService の再開が、すでに新パスにある descendants も知らせに載せるように変わる、または batch の DB 更新の後のページを載せるように変わる
 - rename gate が、改名の処理そのものの指示も保留するように変わる（growi-vault-gateway の要件 4.16）
 - `updateMany` の知らせの第 4 引数を読む購読者が増える
+- `PageOperationService.canOperate` が、残っている改名の記録（期限切れを含む）の旧パス・新パスの配下での作成・改名・削除・複製を断らなくなる（中断から再開までのあいだに、改名と関係のないページが旧パスの配下に現れないことを前提にしている。現れると、再開の `rename-prefix` がそのファイルまで新パスへ運ぶ）
 
 ## Architecture
 
@@ -85,7 +87,7 @@ flowchart LR
 
 ### Modified Files
 - `apps/app/src/server/events/page.ts` — `PageUpdateManyEventExtras` に `{ scope: 'resumed-subtree'; oldPagePathPrefix; newPagePathPrefix; operation }` を足す
-- `apps/app/src/server/service/page/index.ts` — `resumeRenameSubOperation` が `'resumed-subtree'` を渡す。`renameSubOperation` から `renameDescendantsWithStream` に渡る知らせを組み立てる所で、`subtree` と `resumed-subtree` に新しい `operation` を付ける
+- `apps/app/src/server/service/page/index.ts` — `resumeRenameSubOperation` が、`isProcessable()` の確認の後、`renameSubOperation` を呼ぶ前に `PageOperation.extendExpiryDate` で記録の期限を 1 回延ばし、`'resumed-subtree'` を渡す。`renameSubOperation` から `renameDescendantsWithStream` に渡る知らせを組み立てる所で、`subtree` と `resumed-subtree` に新しい `operation` を付ける
 - `apps/app/src/features/growi-vault/server/services/vault-descendants-rename-handler.ts` — 入れ子の判定（`isNestedRename`）と、`resumed-subtree` の分かれ道を足す
 - `apps/app/src/features/growi-vault/server/services/vault-dispatcher.ts` — `PagesRelocatedEvent` 型と `onPagesRelocated` を足す
 - `apps/app/src/features/growi-vault/server/services/vault-dispatcher.spec.ts` — `onPagesRelocated` の単体テスト
@@ -127,7 +129,7 @@ sequenceDiagram
 | 1.1 | 入れ子でない再開で namespace ごとに `rename-prefix` を 1 回 | PageService、RenameHandler、Dispatcher | `resumed-subtree`、`onBulkOperation` | 再開のフロー |
 | 1.2 | 動いたページの新パスを最新の版で書き直す | RenameHandler、Dispatcher | `onPagesRelocated` | 再開のフロー |
 | 1.3 | まとめた指示で書き、ページごとの `remove`・`upsert` を出さない | RenameHandler、Dispatcher | `onPagesRelocated`（`bulk-upsert`） | 再開のフロー |
-| 1.4 | 再開の後の配置を中断が無かった場合と同じにする | RenameHandler | `isNestedRename`、`rename-prefix` の合成 | 再開のフロー |
+| 1.4 | 再開の後の配置を中断が無かった場合と同じにする | PageService、RenameHandler | 再開の始めの期限の延長、`isNestedRename`、`rename-prefix` の合成 | 再開のフロー |
 | 2.1 | 入れ子の再開は 1 件ずつ | RenameHandler | `isNestedRename`、`onPageRenamed` | 再開のフロー（入れ子） |
 | 2.2 | 中断の前に動いた descendants に指示を出さない | PageService、RenameHandler | 再開の知らせに載るページ | 再開のフロー（入れ子） |
 | 3.1 | 中断していない改名と v4 互換を変えない | PageService、RenameHandler | `subtree`、`listed-pages` | — |
@@ -139,7 +141,7 @@ sequenceDiagram
 | Component | Layer | Intent | Req Coverage | Key Dependencies |
 |-----------|-------|--------|--------------|------------------|
 | PageUpdateManyEventExtras | events | 改名の種類を知らせに載せる | 1.1, 3.1 | — |
-| PageService（再開） | service | 再開を `resumed-subtree` で知らせる | 1.1, 2.2, 3.1 | PageUpdateManyEventExtras |
+| PageService（再開） | service | 再開の始めに記録の期限を延ばし、再開を `resumed-subtree` で知らせる | 1.1, 1.4, 2.2, 3.1 | PageUpdateManyEventExtras、PageOperation |
 | VaultDescendantsRenameHandler | growi-vault | 知らせの種類と入れ子かどうかで反映の仕方を選ぶ | 1.1〜1.4, 2.1, 2.2, 3.1 | Dispatcher、namespace mapper |
 | VaultDispatcher（`onPagesRelocated`） | growi-vault | 動いたページの最新の内容を namespace ごとにまとめて書く | 1.2, 1.3, 3.2 | `writeInstruction` |
 
@@ -177,8 +179,9 @@ export type PageUpdateManyEventExtras =
 ### service
 
 #### PageService（再開）
+- `resumeRenameSubOperation` は、`isProcessable()` の確認の後、`renameSubOperation` を呼ぶ前に、`PageOperation.extendExpiryDate(pageOp._id)` で記録の期限を 1 回延ばす。`renameSubOperation` の `autoUpdateExpiryDate` は 5 秒ごとの `setInterval` で、最初の延長は 5 秒後なので、期限切れから 10 分を超えた記録（止まった改名）を再開すると、その 5 秒のあいだ rename gate は改名を止まったとみなし、範囲内の変更を保留しない。旧パスに書かれた `upsert` は、すでに出た `rename-prefix` の後に処理されて旧フォルダを作り直し、入れ子でない再開ではそれを消す指示がどこからも出ない。延ばしておけば、最初の batch から範囲内の変更は保留され、改名の終了後に最新の状態で書かれる。確認の後に延ばすので、再開は拒否されない（gateway の Decision 13 が起動時の延長を退けた理由は、確認の前に延ばすと再開が拒否されることだった）
 - `resumeRenameSubOperation` は `renameSubOperation` に `'resumed-subtree'` を渡す
-- `renameDescendantsWithStream` は、`subtree` と `resumed-subtree` のとき、呼び出し 1 回ごとに新しい `operation` を付けた知らせを、全 batch の `updateMany` に付ける。`listed-pages` には付けない
+- `renameDescendantsWithStream` は、`subtree` と `resumed-subtree` のとき、呼び出し 1 回ごとに新しい `operation` を付けた知らせを、全 batch の `updateMany` に付ける。`listed-pages` には付けない（今は `listed-pages` 以外をすべて `subtree` にしているので、3 通りに分ける）
 - 再開で descendants をたどる処理（すでに新パスにあるページを載せない）は変えない
 
 ### growi-vault
@@ -189,7 +192,7 @@ export type PageUpdateManyEventExtras =
 - `listed-pages` → 今のまま、ページごとに `onPageRenamed`
 - `subtree` → 今のまま、`operation` ごとに初めて現れた namespace へ `onBulkOperation`
 - `resumed-subtree` で `isNestedRename(old, new)` が真 → `listed-pages` と同じくページごとに `onPageRenamed`
-- `resumed-subtree` で入れ子でない → `subtree` と同じ処理で `rename-prefix` を出したあと、batch のページのうち空ページでなく版を持つものを `onPagesRelocated` に渡す。新パスは `convertToNewAffiliationPath` で求める
+- `resumed-subtree` で入れ子でない → `subtree` と同じ処理で `rename-prefix` を出したあと、batch のページのうち空ページでなく版を持つものを `onPagesRelocated` に渡す。新パスは `convertToNewAffiliationPath` で求める。新しく動かす namespace が無い batch（2 つ目以降の batch の多く）でも `onPagesRelocated` は呼ぶ（今の `subtree` の処理は、動かす namespace が無いと早く `return` するので、そのまま使い回さない）
 - 失敗は今のハンドラと同じく WARN ログに残し、ほかのページや batch の処理は止めない
 
 ```typescript
@@ -245,9 +248,10 @@ export interface VaultDispatcher {
   - `listed-pages` と `subtree` は今のまま（要件 3.1）
 - **単体（dispatcher）**: `onPagesRelocated` は、namespace ごとに 1 件の `bulk-upsert` を新パスの entries で書き、rename gate を呼ばない。`CHUNK_SIZE` を超えると分ける（要件 1.3、3.2）
 - **結合（本物の PageService）**: 入れ子でない改名を、記録を作って `resumeRenameSubOperation` で再開すると、`vault_instructions` に namespace ごとの `rename-prefix` が 1 件と、残りのページの新パスの `bulk-upsert` が書かれ、ページごとの `remove`・`upsert` は書かれない。既存の入れ子の再開のテストはそのまま通る（要件 1.1、1.3、2.1、2.2）
+- **結合（本物の PageService と rename gate）**: 期限が 10 分より古い記録（止まった改名）を `resumeRenameSubOperation` で再開すると、再開が始まった直後から rename gate がその改名を走っているとみなし、範囲内のページを保留する（期限を延ばす変更の確認）
 - **結合（本物の vault-manager）**:
   - 中断の前に public のフォルダが動き、止まった改名のあいだに旧パスのページが編集された状態から再開すると、clone の新パスに編集後の内容があり、旧パスのフォルダは無い（要件 1.2、1.4）
-  - 1,000 ページの入れ子でない改名の再開で、指示の数が namespace の数と batch の数に収まる。所要時間は測って PR に書く（要件 1.1）
+  - 入れ子でない改名の再開で、指示の数が namespace の数と batch の数に収まる。CI のテストは 2 batch 分のページ数で指示の数だけを確かめ、テストの時間の上限は延ばさない（`.claude/rules/testing.md` の Timeouts）。1,000 ページでの所要時間は手元で測って PR に書く（要件 1.1）
 
 ## Performance & Scalability
 - 指示の数: 今は「残りの descendants の数 × 2」。変更後は「namespace の数 + namespace ごとの batch の数」（batch は 100 ページ）。1,000 ページの public のフォルダなら 1 + 10 件ほど
