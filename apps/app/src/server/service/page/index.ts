@@ -952,6 +952,11 @@ class PageService implements IPageService {
 
     const { page, fromPath, toPath, options, user } = pageOp;
 
+    // So the rename gate treats a stopped rename as running from its first
+    // batch. Here, not at boot: a record extended before its caller loads it
+    // fails isProcessable() (growi-vault-gateway research.md, Decision 13).
+    await PageOperation.extendExpiryDate(pageOp._id);
+
     this.fixPathsAndDescendantCountOfAncestors(
       page,
       user,

@@ -9,6 +9,7 @@ import {
   PageActionType,
   type PageActionType as PageActionTypeType,
 } from '~/interfaces/page-operation';
+import type Crowi from '~/server/crowi';
 import type { PageDocument, PageModel } from '~/server/models/page';
 import PageOperation from '~/server/models/page-operation';
 
@@ -26,6 +27,7 @@ const TO = `${P}/to`;
 
 const ONE_MINUTE_MS = 60 * 1000;
 
+let crowi: Crowi;
 let Page: PageModel;
 let gate: RenameGate;
 
@@ -86,7 +88,7 @@ const finishRenameOnNextRecord = (pageId: string, opId: Types.ObjectId) => {
 };
 
 beforeAll(async () => {
-  await getInstance();
+  crowi = await getInstance();
   Page = mongoose.model<PageDocument, PageModel>('Page');
   gate = createRenameGate();
 });
@@ -574,5 +576,58 @@ describe('RenameGate.takeOverStuckChanges and releaseTakenOver', () => {
     await gate.releaseTakenOver({ pageIds: [pageId], renameIds: [] });
 
     expect(await changedPageIdsOf(opId)).toEqual([pageId]);
+  });
+});
+
+describe('a stopped rename that is resumed', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('is resumed, and holds a page in its range from its first batch', async () => {
+    const parent = await Page.create({ path: P, parent: null, isEmpty: true });
+    const target = await Page.create({
+      path: TO,
+      parent: parent._id,
+      grant: PageGrant.GRANT_PUBLIC,
+    });
+    const child = await Page.create({
+      path: `${FROM}/child`,
+      parent: target._id,
+      grant: PageGrant.GRANT_PUBLIC,
+    });
+    const pageOp = await PageOperation.create({
+      actionType: PageActionType.Rename,
+      actionStage: PageActionStage.Sub,
+      fromPath: FROM,
+      toPath: TO,
+      page: { ...target.toObject(), path: FROM },
+      user: { _id: new Types.ObjectId() },
+      options: {},
+      unprocessableExpiryDate: new Date(
+        Date.now() - (RENAME_STUCK_GRACE_MS + ONE_MINUTE_MS),
+      ),
+    });
+    // Admit the page while the resume waits on writing its first batch,
+    // before the page moves.
+    let admissionDuringFirstBatch: Admission | undefined;
+    const bulkWrite = Page.bulkWrite.bind(Page);
+    vi.spyOn(Page, 'bulkWrite').mockImplementationOnce(async (...args) => {
+      admissionDuringFirstBatch = await gate.admit(child._id.toString());
+      return bulkWrite(...args);
+    });
+
+    await expect(
+      crowi.pageService.resumeRenameSubOperation(target, pageOp),
+    ).resolves.toBeUndefined();
+    await vi.waitFor(async () => {
+      expect(await PageOperation.exists({ _id: pageOp._id })).toBeNull();
+    });
+
+    expect(admissionDuringFirstBatch).toEqual({
+      kind: 'held',
+      pagePath: `${FROM}/child`,
+      renames: [{ fromPath: FROM, toPath: TO }],
+    });
   });
 });
