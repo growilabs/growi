@@ -119,7 +119,7 @@ Those filters all work the same way: the server sends a pack with the file bodie
 
 ### `--depth=1`
 
-A shallow clone works but saves little: each view's history is squashed to a single parentless commit whenever it exceeds `VAULT_SQUASH_COMMIT_THRESHOLD` commits (default 1000) or `VAULT_SQUASH_AGE_HOURS` (default 1), so there is not much history to omit in the first place. What dominates the transfer is the current snapshot, not the history.
+A shallow clone works and can save transfer. Squashing (`VAULT_SQUASH_COMMIT_THRESHOLD` / `VAULT_SQUASH_AGE_HOURS`) shortens only the internal per-namespace history; the view a user clones is never squashed. It gains one commit each time that user's clone or fetch finds that a namespace it reads has a new commit (a namespace squash counts too), so that an existing clone keeps fast-forwarding on `git pull`. `--depth=1` leaves out those earlier commits and the file versions only they refer to, so how much it saves depends on how much changed between that user's earlier fetches.
 
 ---
 
