@@ -399,7 +399,14 @@ model externalaccounts {
 }
 
 model externalusergrouprelations {
-  id String @id @default(auto()) @map("_id") @db.ObjectId
+  id           String   @id @default(auto()) @map("_id") @db.ObjectId
+  v            Int      @default(0) @map("__v")
+  createdAt    DateTime @default(now())
+  relatedGroup String   @db.ObjectId
+  relatedUser  String   @db.ObjectId
+
+  // The migration 20261207110000-add-related-user-index-to-user-group-relations creates this.
+  @@index([relatedUser], map: "relatedUser_1")
 }
 
 model externalusergroups {
@@ -806,6 +813,9 @@ model usergrouprelations {
   createdAt    DateTime @default(now())
   relatedGroup String   @db.ObjectId
   relatedUser  String   @db.ObjectId
+
+  // The migration 20261207110000-add-related-user-index-to-user-group-relations creates this.
+  @@index([relatedUser], map: "relatedUser_1")
 }
 
 model usergroups {
