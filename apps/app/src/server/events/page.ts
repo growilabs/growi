@@ -37,12 +37,25 @@ export type PageUpdateManyEventExtras =
   | {
       /**
        * Only the pages in this event were renamed: the v4 process skips the
-       * descendants the operating user may not edit.
+       * descendants the operating user may not edit, and a resumed v5 rename
+       * skips the ones the interrupted run already moved.
        */
       readonly scope: 'listed-pages';
       readonly oldPagePathPrefix: string;
       readonly newPagePathPrefix: string;
     };
+
+/**
+ * Argument of the 'renameFinished' event that PageService emits once a v5
+ * rename (including a resumed one) has removed its PageOperation record, when
+ * pages were held on that record while the rename was running.
+ */
+export interface PageRenameFinishedEvent {
+  readonly fromPath: string;
+  readonly toPath: string;
+  /** Pages held while the rename was running. */
+  readonly changedPageIds: ReadonlyArray<string>;
+}
 
 /**
  * Must be called before the update touches the page's grant fields: the arrays
@@ -56,6 +69,8 @@ export const capturePreviousGrantState = (
   previousGrantedUsers: [...(page.grantedUsers ?? [])],
 });
 
+// 'create' / 'update' come from PageService saves only; Yjs collaborative edits are
+// persisted without emitting them.
 class PageEvent extends EventEmitter {
   crowi: Crowi;
 

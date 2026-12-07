@@ -51,7 +51,7 @@ These rules are versioned (v1) and are **immutable after the first release**.
 
 ### `mapPrefix` (directory prefix variant)
 
-`mapPrefix(pagePath)` applies the same segment encoding and reserved-name prefixing but does **not** append `.md` and does **not** add the `__<hash8>` suffix. It is used for rename-prefix and grant-change-prefix instructions where only the directory portion matters.
+`mapPrefix(pagePath)` applies the same segment encoding and reserved-name prefixing but does **not** append `.md` and does **not** add the `__<hash8>` suffix. It is used for rename-prefix instructions where only the directory portion matters.
 
 ---
 
@@ -167,6 +167,12 @@ The image is released through changesets, the same flow `@growi/core` and `@grow
 3. Merging the Release Subpackages PR publishes the image. `.github/workflows/release-vault.yml` watches pushes to `master` that touch `apps/growi-vault-manager/package.json`, publishes when the version is a stable one with no `vault-manager/v<version>` tag yet, and creates that tag afterwards.
 
 Because the gate is "stable version, not tagged yet", a push that edits `package.json` without releasing does nothing, and the same version can never be published twice.
+
+A release can also happen without any change here: `.changeset/config.json` sets `updateInternalDependencies: "patch"`, so a `@growi/core` release (or a changeset that bumps `@growi/logger`) bumps and publishes this image too. To see whether there is anything of its own to release, run `git log vault-manager/v<latest>..origin/master -- apps/growi-vault-manager`. The workflow creates no GitHub Release; check the `vault-manager/v<version>` tag and the `release-vault.yml` runs instead.
+
+### Running the integration tests
+
+Run them with `pnpm --filter @growi/vault-manager test:integ`, which sets `RUN_VAULT_INTEG=true` and limits the run to `src/__tests__`. The setup file (`src/__tests__/setup/integ-server.ts`) boots a vault-manager per worker whenever `RUN_VAULT_INTEG=true`, so setting it on a plain `vitest run` also starts servers under the unit specs and can make them fail. In the devcontainer, pass only `MONGO_URI` (for example `mongodb://mongo:27017/growi-vault-integ?replicaSet=rs0`).
 
 ### Cross-repository impact: `growi-docker-compose`
 

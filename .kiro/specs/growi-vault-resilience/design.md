@@ -25,7 +25,7 @@
 - **hard delete (`pages` doc の物理削除) 由来の drift の自動回収** → 本 spec の責務外。event-driven sync の信頼性に委ね、構造的回収は将来 `growi-vault-ha` 適用後に「change stream 取りこぼしが起きない」前提で実用上解消する想定（要件 4.9）
 - マルチレプリカ対応（writer 単一化、leader election） → `growi-vault-ha`
 - Squash / GC 戦略の変更 → `growi-vault-manager` Req 6 のまま
-- 既存 op（upsert / bulk-upsert / remove / rename-prefix / grant-change-prefix）の挙動変更
+- 既存 op（upsert / bulk-upsert / remove / rename-prefix）の挙動変更
 - 新規 admin UI 画面の独立構築（既存 `/admin/vault` を拡張する形のみ）
 - PAT 認証 / ACL 評価ロジックの変更
 
@@ -66,6 +66,7 @@
 - 既存 `Page` model（read-only、`updatedAt` を watermark として参照）
 - 既存 `configManager.getConfig('app:vaultBootstrapOnStart')`
 - 既存 `VaultNamespaceMapper`（read-only、ページ → namespace 判定）
+- growi-vault-gateway の `RenameGate`（`admitMany` / `takeOverStuckChanges` / `releaseTakenOver`。走っている改名の範囲の判定と保留の記録。中身は `growi-vault-gateway/design.md` の §RenameGate）
 - 既存 `createActivity` audit log API
 - React + reactstrap（admin UI セクション拡張）
 
@@ -75,6 +76,8 @@
 - `VAULT_BOOTSTRAP_ON_START` の型変更（boolean → enum）→ consumer は `index.ts:396` の 1 箇所のみ
 - drift 検出 watermark の追加 → 既存 spec に影響なし
 - `VaultInstructionOp` 型の不変 → 下流の vault-manager / gateway への再検証は不要
+- growi-vault-gateway の RenameGate の判定（「走っている改名」「止まった改名」「改名の範囲」）や、止まったとみなす猶予（`RENAME_STUCK_GRACE_MS`）、`takeOverStuckChanges` / `releaseTakenOver` の約束が変わる → drift detector が書かずに済ませるページと、引き取るページが変わる（§DriftDetector の「改名の範囲にあるページ」）
+- vault-manager が instruction を「諦めた」と記録する条件や扱いを変える場合（`growi-vault-manager` の要件 14・15）→ 初期構築の完了確認（`bootstrap-runner.ts`）は、最後に発行した instruction の `processedAt` が入るのを待つ。その instruction が諦められると `processedAt` は入らないので、5 分の時間切れまで待って「時間内に処理されなかった」（`vault-manager did not process last instruction within timeout`）と報告する
 
 ---
 
@@ -338,6 +341,7 @@ apps/app/src/features/growi-vault/server/services/resilience/
 - **Hard delete (`pages` doc 物理削除) は本 sweep の対象外** — `pages` collection 自体から消えるため `updatedAt > watermark` cursor では構造的に検出不能。これは event-driven sync の信頼性に委ね、将来 `growi-vault-ha` で change stream 取りこぼし耐性を獲得することで実用上解消する想定（要件 4.9 / §Out of Boundary）。
 - 検出範囲は「event-driven sync が拾い損ねた create / update / trash 移動 / restore」を `bulk-upsert` として再送する形。trash 移動と restore は path / status の変化が `updatedAt` を bump させることで cursor に乗る。冪等性により重複しても害なし。
 - `bootstrapState !== 'done'` の間は完全 skip（要件 4.8）。
+- 補修で書くページは、書き込む直前に growi-vault-gateway の RenameGate に通し、走っている改名の範囲にあるページは書かない。止まった改名に保留されたページは、各 tick の最初に引き取って補修の対象に加える（要件 4.10、4.11。§DriftDetector の「改名の範囲にあるページ」）。
 
 ---
 
@@ -375,11 +379,13 @@ apps/app/src/features/growi-vault/server/services/resilience/
 | 4.2 | 既存 `bulk-upsert` op の再利用（trash 特殊処理なし、§設計前提: Trash の責務分離 参照。`remove` は v1 では発行しない） | DriftDetector | 既存 op を直接 `VaultInstruction.create` | 同上 |
 | 4.3 | 冪等性 / at-least-once 維持 | DriftDetector | 既存 op を使うことで自動成立 | — |
 | 4.4 | 周期 / 範囲を env で設定可能 | config-definition | `VAULT_DRIFT_*` | — |
-| 4.5 | drift 活動を admin UI surface（**observability 主目的**） | VaultAdminSettings | resilience-status endpoint | — |
+| 4.5 | drift 活動を admin UI surface（**observability 主目的**。検出件数は `bulk-upsert` を書いたページの数、補修件数は書いた `bulk-upsert`（ページと namespace の組）の数を数える） | VaultAdminSettings, DriftDetector | resilience-status endpoint | — |
 | 4.6 | event-driven sync との重複は冪等性で吸収 | (vault-manager 冪等性) | — | — |
 | 4.7 | drift 失敗 WARN log + 次回再試行 | DriftDetector | try/catch + next tick | Drift 周期 |
 | 4.8 | done 以外では drift 検出しない | DriftDetector | tick 内 early return | 同上 |
 | 4.9 | hard delete drift は本 spec の責務外（`growi-vault-ha` で実用上解消） | (out of scope, §Non-Goals / §Out of Boundary に明記) | — | — |
+| 4.10 | 走っている改名の範囲にあるページは補修で書かず、改名の終了時の反映に任せる | DriftDetector, RenameGate（growi-vault-gateway） | `admitMany` | Drift 周期 |
+| 4.11 | 止まった改名に保留されたページを引き取って書き、書けたものだけを記録から外す | DriftDetector, RenameGate（growi-vault-gateway） | `takeOverStuckChanges` / `releaseTakenOver` | Drift 周期 |
 | 5.1 | completion 信頼性指標表示 | VaultAdminSettings | 拡張済 status API | — |
 | 5.2 | 自動再試行状態表示 | VaultAdminSettings | 同上 | — |
 | 5.3 | drift 活動状態表示 | VaultAdminSettings | 同上 | — |
@@ -684,7 +690,7 @@ export interface DriftStatus {
 | Field | Detail |
 |-------|--------|
 | Intent | done 中の周期 watermark sweep + 補修 instruction 発行 |
-| Requirements | 4.1-4.8, 5.3, 5.7 |
+| Requirements | 4.1-4.8, 4.10, 4.11, 5.3, 5.7 |
 
 **Responsibilities & Constraints**
 - 独立 setInterval（`VAULT_DRIFT_DETECTION_INTERVAL_MS`、default 300_000 ＝ 5 分）。
@@ -701,12 +707,23 @@ export interface DriftStatus {
 - **Hard delete は対象外** — `pages` collection 自体から消えたページは cursor に出現しない（要件 4.9 / §Out of Boundary 参照）。
 - Sweep が上限到達せずに完走した場合のみ watermark を `max(updatedAt)` で更新。失敗時は WARN ログ + audit log emit、watermark は更新しない。
 
-> **設計の不変条件**: drift detector の責務は「changed page について `currentNamespaces` に `bulk-upsert` を emit する」のみ。`/trash` 分岐 / status 分岐 / path strip / `remove` 発行は **すべて存在しない**——前 3 者は trash 責務分離の layering により vault-manager 側に閉じ、`remove` は per-page state tracking 不在により v1 では原理的に成立しない。
+**改名の範囲にあるページ（要件 4.10、4.11）**
+
+配下のあるページの改名が走っているあいだ、その範囲にあるページを補修で書くと、まだ移っていないページが旧パスに書かれ、Vault に旧パスのファイルが残る。そこで補修も dispatcher と同じ入口（growi-vault-gateway の RenameGate）を通す。RenameGate の判定の中身は `growi-vault-gateway/design.md` の §RenameGate、選定の理由は `growi-vault-gateway/research.md` の Decision 10〜18 にある。
+
+- **止まった改名の引き取り**: 各 tick の最初（`bootstrapState` の確認の後）に `takeOverStuckChanges()` を呼び、止まった改名に保留されたページを補修の対象に加える。権限だけの変更は `updatedAt` を変えないので、watermark の問い合わせではこれらのページは見つからない。引き取ったページは `VAULT_DRIFT_MAX_PAGES_PER_TICK` の上限に数えず、watermark の計算にも入れない（watermark は `updatedAt` の問い合わせで選んだページだけで決める）
+- **書き込む直前に判定する**: ページを 100 件ずつ `admitMany` に通し、その結果ですぐ書く。cursor で読んだ時点でまとめて判定すると、書くまでのあいだに改名が始まった場合に旧パスで書かれ、改名後のパスと両方が Vault に残るため。`held`（改名の記録に残った）と `gone`（DB に無い）は書かない。`write` は RenameGate が返したパスで書く
+- **watermark は保留したページの後ろまで進める**: 保留したページは改名の記録に必ず載るので、改名の終了時か、改名が止まった後の引き取りで書かれる。ずれ検出が後で拾い直す必要は無い
+- **件数は実際に書いたものだけを数える**: `driftDetectedSinceBoot`（admin UI に出す検出件数）は、`bulk-upsert` を書いたページの数を数える。`driftRepairsEmittedSinceBoot`（補修件数）は、書いた `bulk-upsert` の数、つまり書いたページとその namespace の組の数を数える。保留・`gone`・版の無いページはどちらにも数えない
+- **引き取ったページを記録から外す**: tick の最後に、書けたページと、書くものが無いページ（DB に無い、版が無い、新しく走っている改名が保留した）の ID を、読み出した改名の記録の ID とともに `releaseTakenOver()` に渡す。外す先は、その tick に読み出した記録のうち、まだ止まっているものだけである。書き込みに失敗したページは記録に残り、次の tick でもう一度引き取られる。版の無いページは、版が付くときに `updatedAt` が変わるので、後で watermark から拾われる。新しく走っている改名が保留したページは、その改名の終了時に書かれる
+- **失敗の扱い**: `takeOverStuckChanges` か `admitMany` が失敗したら、その tick を失敗として扱い（`driftLastError` に記録、`vault.resilience.drift-sweep-failed` を emit）、watermark は進めない。`releaseTakenOver` の失敗は WARN ログだけを残す。外せなかったページは次の tick でもう一度書かれるが、同じページを二度書いても結果は同じなので害は無い
+
+> **設計の不変条件**: drift detector の責務は「changed page と、止まった改名から引き取ったページについて、RenameGate が書いてよいとしたものだけを、RenameGate が返したパスで `currentNamespaces` に `bulk-upsert` する」のみ。`/trash` 分岐 / status 分岐 / path strip / `remove` 発行は **すべて存在しない**——前 3 者は trash 責務分離の layering により vault-manager 側に閉じ、`remove` は per-page state tracking 不在により v1 では原理的に成立しない。
 
 > **設計判断: 上限超過 = 自動回収しない**: drift sweep は「軽い drift の observability + 軽量補修」を担う装置であり、「長期間 sync が止まっていた」「大量 import が走った」等の構造的事象による大量 drift は本装置のスコープ外。範囲超過時は admin に判断を委ねるほうが安全（無理に途中まで補修すると watermark の前進可否で永久欠落 or 永久 redo のいずれかが発生する）。運用者は WARN ログ提示の 2 択（上限引き上げ / full bootstrap）から選ぶ。
 
 **Dependencies**
-- VaultSyncState (P0, Outbound), VaultInstruction (P0, Outbound), Page model (P0, Outbound, read-only), VaultNamespaceMapper (P0, Outbound)
+- VaultSyncState (P0, Outbound), VaultInstruction (P0, Outbound), Page model (P0, Outbound, read-only), VaultNamespaceMapper (P0, Outbound), RenameGate (P0, Outbound。growi-vault-gateway)
 - createActivity (P1, External)
 
 **Contracts**: Batch [x] / Event [x]
@@ -714,7 +731,7 @@ export interface DriftStatus {
 ##### Batch / Job Contract
 - Trigger: `setInterval(tick, intervalMs)` を `initOnStartup` 内で開始。
 - Input / validation: `bootstrapState === 'done'` + `driftLastWatermark` を読む（初回は `bootstrapCompletedAt` を watermark の初期値とする）。
-- Output / destination: `vault_instructions` に `bulk-upsert` を発行（既存 dispatcher を bypass、直接 `VaultInstruction.create`）。`remove` は v1 では発行しない（§Drift Detector v1 のスコープ縮退 参照）。
+- Output / destination: `vault_instructions` に `bulk-upsert` を発行（既存 dispatcher を bypass、直接 `VaultInstruction.create`。書く前に RenameGate を通す）。`remove` は v1 では発行しない（§Drift Detector v1 のスコープ縮退 参照）。
 - Idempotency & recovery: vault-manager 側の冪等性により重複は無害。tick 失敗時は watermark を進めず次回 tick で同範囲を再 sweep。
 
 ##### Event Contract (Audit log)
@@ -835,7 +852,7 @@ export interface DriftStatus {
 | **Stale running** | crash で `running` のまま残った state | heartbeat 検知 → `running → retrying` 遷移、resume として継続 |
 | **Retry exhausted** | max attempts 到達 | `retrying → escalated` 遷移、admin UI で永続表示、audit log emit |
 | **Force misuse** | env=force のまま再起動 | bootstrap は走るが完了時に強警告 banner + audit log emit |
-| **Drift sweep failure** | `pages` cursor 中断、namespace 計算 throw | WARN ログ + audit log emit、watermark 据え置き、次回 tick で再試行（fire-and-forget で握り潰さない）|
+| **Drift sweep failure** | `pages` cursor 中断、namespace 計算 throw、RenameGate の `takeOverStuckChanges` / `admitMany` の失敗 | WARN ログ + audit log emit、watermark 据え置き、次回 tick で再試行（fire-and-forget で握り潰さない）|
 | **Drift sweep out-of-scope** | 1 tick で `VAULT_DRIFT_MAX_PAGES_PER_TICK` 超過 | 自動回収を見送り、WARN ログに 2 択（上限引き上げ / `VAULT_BOOTSTRAP_ON_START=force` で full bootstrap）を提示。`vault.resilience.drift-sweep-out-of-scope` audit event emit。watermark 据え置きで次 tick も同じシグナルを再発信し続け、admin の介入を促す |
 
 ### Monitoring

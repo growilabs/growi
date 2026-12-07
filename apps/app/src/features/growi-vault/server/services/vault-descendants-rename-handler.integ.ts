@@ -4,8 +4,10 @@ import mongoose, { type HydratedDocument, type Model } from 'mongoose';
 
 import { getInstance } from '^/test/setup/crowi';
 
+import { PageActionStage, PageActionType } from '~/interfaces/page-operation';
 import type Crowi from '~/server/crowi';
 import type { PageModel } from '~/server/models/page';
+import type { PageOperationModel } from '~/server/models/page-operation';
 
 import { VaultInstruction } from '../models/vault-instruction';
 import { subscribeToDescendantsRename } from './vault-descendants-rename-handler';
@@ -25,6 +27,7 @@ const PUBLIC_CHILDREN_FILLING_ONE_BATCH = 100;
 describe('PageService descendant rename → vault_instructions', () => {
   let crowi: Crowi;
   let Page: PageModel;
+  let PageOperation: PageOperationModel;
   let User: Model<IUser>;
   let user: HydratedDocument<IUser>;
   let unsubscribe: () => void;
@@ -52,13 +55,13 @@ describe('PageService descendant rename → vault_instructions', () => {
       newPath,
       user,
       {},
-      false,
       new Set(),
     );
 
   beforeAll(async () => {
     crowi = await getInstance();
     Page = mongoose.model('Page') as PageModel;
+    PageOperation = mongoose.model('PageOperation') as PageOperationModel;
     User = mongoose.model('User');
 
     user = await User.create({
@@ -88,9 +91,12 @@ describe('PageService descendant rename → vault_instructions', () => {
 
   afterAll(async () => {
     unsubscribe();
-    await Page.deleteMany({ path: /^\/vault-descendants-rename-seam\// });
+    await Page.deleteMany({ path: /^\/vault-descendants-rename-seam(\/|$)/ });
     await VaultInstruction.deleteMany({
-      'payload.newPrefix': /^\/vault-descendants-rename-seam\//,
+      $or: [
+        { 'payload.newPrefix': /^\/vault-descendants-rename-seam\// },
+        { 'payload.pagePath': /^\/vault-descendants-rename-seam\// },
+      ],
     });
     await User.deleteOne({ _id: user._id });
   });
@@ -134,6 +140,106 @@ describe('PageService descendant rename → vault_instructions', () => {
     }
 
     assert((await Page.exists({ path: `${NEW_PATH}/only-me` })) != null);
+  });
+
+  it('moves the descendants to the same literal path in the page tree and in the rename-prefix when the new path has $ sequences', async () => {
+    const src = '/vault-descendants-rename-seam/dollar';
+    const dst = '/vault-descendants-rename-seam/n$&y$$z';
+    const target = await Page.create({
+      path: src,
+      parent: new mongoose.Types.ObjectId(),
+      grant: PageGrant.GRANT_PUBLIC,
+      creator: user,
+      lastUpdateUser: user,
+    });
+    await Page.create({
+      path: `${src}/child`,
+      parent: target._id,
+      grant: PageGrant.GRANT_PUBLIC,
+      creator: user,
+      lastUpdateUser: user,
+    });
+
+    await renameDescendants(target, dst);
+    await allWritesFinished();
+
+    const [instruction] = await renamePrefixInstructions(dst);
+    expect(instruction.payload.newPrefix).toBe(dst);
+    const moved = await Page.find({
+      path: /^\/vault-descendants-rename-seam\/n/,
+    }).lean();
+    expect(moved.map((p) => p.path)).toEqual([`${dst}/child`]);
+  });
+
+  it('moves only the descendants left behind, one by one, when a rename to under the page is resumed', async () => {
+    const from = '/vault-descendants-rename-seam/resume';
+    const to = `${from}/b`;
+    // the resumed operation updates the counts of the real ancestors
+    const parent = await Page.create({
+      path: '/vault-descendants-rename-seam',
+      parent: null,
+      isEmpty: true,
+    });
+    const target = await Page.create({
+      path: to,
+      parent: parent._id,
+      grant: PageGrant.GRANT_PUBLIC,
+      creator: user,
+      lastUpdateUser: user,
+    });
+    const child = (path: string, isEmpty = false) =>
+      Page.create({
+        path,
+        parent: target._id,
+        grant: PageGrant.GRANT_PUBLIC,
+        creator: user,
+        lastUpdateUser: user,
+        isEmpty,
+        revision: isEmpty ? undefined : new mongoose.Types.ObjectId(),
+      });
+    const moved = await child(`${to}/moved`);
+    const pending = await child(`${from}/pending`);
+    // an empty page that was at the destination path before the rename
+    const emptyAtDestination = await child(to, true);
+    const pageOp = await PageOperation.create({
+      actionType: PageActionType.Rename,
+      actionStage: PageActionStage.Sub,
+      fromPath: from,
+      toPath: to,
+      page: { ...target.toObject(), path: from },
+      user: { _id: user._id },
+      options: {},
+      unprocessableExpiryDate: null,
+    });
+
+    await crowi.pageService.resumeRenameSubOperation(target, pageOp);
+
+    const instructionsFor = (pageId: unknown) =>
+      VaultInstruction.find({ 'payload.pageId': String(pageId) }).lean();
+    await vi.waitFor(
+      async () => {
+        expect(await instructionsFor(pending._id)).toHaveLength(2);
+        expect(await PageOperation.exists({ _id: pageOp._id })).toBeNull();
+      },
+      { timeout: 5000, interval: 50 },
+    );
+    // Give an instruction for another page, if one were written, the time to arrive.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+
+    expect(
+      (await instructionsFor(pending._id))
+        .map(({ op, payload }) => [op, payload.pagePath])
+        .sort(),
+    ).toEqual([
+      ['remove', `${from}/pending`],
+      ['upsert', `${to}/pending`],
+    ]);
+    expect(await instructionsFor(moved._id)).toEqual([]);
+    expect(await instructionsFor(emptyAtDestination._id)).toEqual([]);
+    expect(
+      await VaultInstruction.exists({ op: 'remove', 'payload.pagePath': to }),
+    ).toBeNull();
+    expect(await renamePrefixInstructions(to)).toEqual([]);
   });
 
   it('writes the rename-prefix again when the same subtree is renamed back', async () => {

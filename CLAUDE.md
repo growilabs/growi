@@ -20,7 +20,7 @@ Kiro-style Spec-Driven Development on an agentic SDLC
 - Use `/kiro-spec-status [feature-name]` to check progress
 
 ## Development Guidelines
-- Think in English, generate responses in English. All Markdown content written to project files (e.g., requirements.md, design.md, tasks.md, research.md, validation reports) MUST be written in the target language configured for this specification (see spec.json.language).
+- Markdown content written to spec files (e.g., requirements.md, design.md, tasks.md, research.md, validation reports) is written in the language set in that spec's `spec.json.language`. This setting covers spec documents only; the conversation language follows the Language Policy in AGENTS.md. Section headings, table column headers, and Mermaid identifiers stay in English as the template defines them; prose, custom sub-headings, and diagram message text use the spec's language.
 
 ## Minimal Workflow
 - Phase 0 (optional): `/kiro-steering`, `/kiro-steering-custom`
@@ -50,7 +50,7 @@ Skills are located in `.claude/skills/kiro-*/SKILL.md`
 - `kiro-review` — task-local adversarial review protocol used by reviewer subagents
 - `kiro-debug` — root-cause-first debug protocol used by debugger subagents
 - `kiro-verify-completion` — fresh-evidence gate before success or completion claims
-- **If there is even a 1% chance a skill applies to the current task, invoke it.** Do not skip skills because the task seems simple.
+- Invoke a skill when the task matches its description, even if the task looks simple.
 
 ## Development Rules
 - 3-phase approval workflow: Requirements → Design → Tasks → Implementation
@@ -60,6 +60,6 @@ Skills are located in `.claude/skills/kiro-*/SKILL.md`
 - Follow the user's instructions precisely, and within that scope act autonomously: gather the necessary context and complete the requested work end-to-end in this run, asking questions only when essential information is missing or the instructions are critically ambiguous.
 
 ## Steering Configuration
-- Load entire `.kiro/steering/` as project memory
-- Default files: `product.md`, `tech.md`, `structure.md`
+- `.kiro/steering/` is not loaded automatically. Read the files relevant to the task (the spec generation and validation `kiro-*` skills read them as one of their steps)
+- Default files: `product.md`, `tech.md`, `structure.md`, plus `roadmap.md`
 - Custom files are supported (managed via `/kiro-steering-custom`)

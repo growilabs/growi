@@ -16,6 +16,7 @@ import {
   type VaultReconcileService,
 } from './services/reconcile';
 import { createHistoryStore } from './services/reconcile/reconcile-history-store';
+import { createRenameGate } from './services/rename-gate';
 import { isStaleBootstrapRunner } from './services/resilience';
 import { resolveRevisionId } from './services/resolve-revision-id';
 import { createVaultBootstrapper } from './services/vault-bootstrapper';
@@ -26,6 +27,7 @@ import {
   createVaultPageUpdateHandler,
   readStoredGrantState,
 } from './services/vault-page-update-handler';
+import { subscribeToRenameFinished } from './services/vault-rename-finished-handler';
 import { vaultSettingsService } from './services/vault-settings-service';
 
 export { createVaultAdminRouter } from './routes/vault-admin';
@@ -332,7 +334,7 @@ export const initializeVaultFeature = async (crowi: any): Promise<void> => {
     );
 
     // ------------------------------------------------------------------
-    // Stage 2 (task 21.1-B) — rename / grant-change-prefix propagation
+    // Stage 2 (task 21.1-B) — rename propagation
     // ------------------------------------------------------------------
     //
     // 'rename' (single page): GROWI core was extended to carry
@@ -379,6 +381,7 @@ export const initializeVaultFeature = async (crowi: any): Promise<void> => {
     );
 
     subscribeToDescendantsRename(pageEvent, dispatcher, vaultNamespaceMapper);
+    subscribeToRenameFinished(pageEvent, dispatcher);
 
     // syncDescendantsUpdate fires after a bulk rename completes. The bulk
     // rename reaches the vault via 'updateMany', so this
@@ -604,6 +607,7 @@ export const initializeVaultFeature = async (crowi: any): Promise<void> => {
       vaultInstruction: VaultInstruction,
       vaultNamespaceMapper: vaultNamespaceMapper as never,
       vaultReconcileLog: VaultReconcileLog,
+      renameGate: createRenameGate(),
       chunkSize: configManager.getConfig('app:vaultReconcileChunkSize'),
     }),
     resilienceLayer: reconcileResilienceLayer,
