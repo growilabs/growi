@@ -54,9 +54,10 @@ export const searchPagesMcpTool: McpToolDeclaration<
   name: 'search_pages',
   title: 'Search GROWI pages',
   description: [
-    'Full-text search over the GROWI wiki pages that the access token owner is allowed to view.',
+    "Full-text search over the GROWI wiki. Returns the same pages the access token owner gets from GROWI's own search screen.",
     'Returns up to `limit` hits, each with pageId, pagePath and an optional snippet, plus the total number of matching pages.',
     'Snippets are only excerpts: call `get_page_content` with a hit pageId or pagePath to read the page body.',
+    'Depending on the wiki settings, hits can include restricted pages that the token owner cannot view. Such a hit never has a snippet, and `get_page_content` answers "not_found_or_forbidden" for it.',
     'The result is "search_unavailable" when full-text search is not configured on the instance, and "search_failed" on a temporary failure.',
   ].join('\n'),
   action: SupportedAction.ACTION_MCP_TOOL_SEARCH_PAGES,
