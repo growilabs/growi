@@ -101,6 +101,7 @@ describe('PageService descendant rename → vault_instructions', () => {
       $or: [
         { 'payload.newPrefix': /^\/vault-descendants-rename-seam\// },
         { 'payload.pagePath': /^\/vault-descendants-rename-seam\// },
+        { 'payload.entries.pagePath': /^\/vault-descendants-rename-seam\// },
       ],
     });
     await User.deleteOne({ _id: user._id });
@@ -245,6 +246,106 @@ describe('PageService descendant rename → vault_instructions', () => {
       await VaultInstruction.exists({ op: 'remove', 'payload.pagePath': to }),
     ).toBeNull();
     expect(await renamePrefixInstructions(to)).toEqual([]);
+  });
+
+  it('writes one rename-prefix per namespace and relocates the remaining pages in bulk, not one by one, when a rename to a sibling path is resumed', async () => {
+    const from = '/vault-descendants-rename-seam/resumeFrom';
+    const to = '/vault-descendants-rename-seam/resumeTo';
+    const ancestorPath = '/vault-descendants-rename-seam';
+    // the resumed operation updates the counts of the real ancestors
+    const parent =
+      (await Page.findOne({ path: ancestorPath })) ??
+      (await Page.create({ path: ancestorPath, parent: null, isEmpty: true }));
+    const target = await Page.create({
+      path: to,
+      parent: parent._id,
+      grant: PageGrant.GRANT_PUBLIC,
+      creator: user,
+      lastUpdateUser: user,
+    });
+    const pending = (name: string, grant: PageGrant) =>
+      Page.create({
+        path: `${from}/${name}`,
+        parent: target._id,
+        grant,
+        grantedUsers: grant === PageGrant.GRANT_OWNER ? [user._id] : [],
+        creator: user,
+        lastUpdateUser: user,
+        revision: new mongoose.Types.ObjectId(),
+      });
+    const publicPage = await pending('public-page', PageGrant.GRANT_PUBLIC);
+    const onlyMePage = await pending('only-me-page', PageGrant.GRANT_OWNER);
+    const pageOp = await PageOperation.create({
+      actionType: PageActionType.Rename,
+      actionStage: PageActionStage.Sub,
+      fromPath: from,
+      toPath: to,
+      page: { ...target.toObject(), path: from },
+      user: { _id: user._id },
+      options: {},
+      unprocessableExpiryDate: null,
+    });
+
+    await crowi.pageService.resumeRenameSubOperation(target, pageOp);
+
+    const onlyMeNamespace = `user-${user._id.toString()}-only-me`;
+    const bulkUpsertsUnder = (namespace: string) =>
+      VaultInstruction.find({
+        op: 'bulk-upsert',
+        'payload.namespace': namespace,
+        'payload.entries.pagePath': { $regex: `^${to}/` },
+      }).lean();
+    await vi.waitFor(
+      async () => {
+        expect(await PageOperation.exists({ _id: pageOp._id })).toBeNull();
+        expect(await renamePrefixInstructions(to)).toHaveLength(2);
+        expect(await bulkUpsertsUnder('public')).toHaveLength(1);
+        expect(await bulkUpsertsUnder(onlyMeNamespace)).toHaveLength(1);
+      },
+      { interval: 50 },
+    );
+    await allWritesFinished();
+
+    const renames = await renamePrefixInstructions(to);
+    expect(renames).toHaveLength(2);
+    expect(
+      renames.map(({ payload }) => [
+        payload.namespace,
+        payload.oldPrefix,
+        payload.newPrefix,
+      ]),
+    ).toEqual(
+      expect.arrayContaining([
+        ['public', from, to],
+        [onlyMeNamespace, from, to],
+      ]),
+    );
+
+    const [publicBulk] = await bulkUpsertsUnder('public');
+    expect(publicBulk.payload.entries).toEqual([
+      expect.objectContaining({
+        pageId: String(publicPage._id),
+        pagePath: `${to}/public-page`,
+        revisionId: String(publicPage.revision),
+      }),
+    ]);
+    const [onlyMeBulk] = await bulkUpsertsUnder(onlyMeNamespace);
+    expect(onlyMeBulk.payload.entries).toEqual([
+      expect.objectContaining({
+        pageId: String(onlyMePage._id),
+        pagePath: `${to}/only-me-page`,
+        revisionId: String(onlyMePage.revision),
+      }),
+    ]);
+
+    expect(
+      await VaultInstruction.exists({
+        op: { $in: ['remove', 'upsert'] },
+        'payload.pageId': {
+          $in: [String(publicPage._id), String(onlyMePage._id)],
+        },
+      }),
+    ).toBeNull();
   });
 
   it('writes the rename-prefix again when the same subtree is renamed back', async () => {

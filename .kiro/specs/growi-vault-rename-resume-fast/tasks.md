@@ -38,7 +38,7 @@
   - _Depends: 1.1, 2.1_
 
 - [ ] 3. 実際の改名の再開で、指示と Vault の中身を確かめる
-- [ ] 3.1 本物の page service で、入れ子でない改名の再開が書く指示を確かめる
+- [x] 3.1 本物の page service で、入れ子でない改名の再開が書く指示を確かめる
   - 入れ子でない改名の記録を作り、再開の処理で再開する結合テストを、descendants の改名の結合テストに足す
   - 完了の状態: `vault_instructions` に、namespace ごとの `rename-prefix` が 1 件と、残りのページの新パスの `bulk-upsert` が書かれ、ページごとの `remove`・`upsert` が書かれないことを確かめられる。既存の入れ子の再開のテストがそのまま通る
   - _Requirements: 1.1, 1.3, 2.1, 2.2_
