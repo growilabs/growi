@@ -439,6 +439,9 @@
 - **会話の読み取りが、GROWI の会話の求めの打ち切り（10 秒）より長くなる** — GROWI は「時間を置いて」の答えにするので、誤ったデータにはならない（「会話の読み取り（サービスごとの上限とやり直し）」）
 - **Teams のスレッドの 2 ページ目以降の読み取りの失敗が、名前の付かない失敗になる** — トークンは漏れない。実機での分類は #194404 の一覧で確かめる
 - **proxy の DB に `keep` の権限の行が残る** — proxy の migration は足していない。設定の push は連携ごとに `channel_permission` の行を全部消してから書き直し（`inbound-flow.ts` の `pushSettings`）、行を読むのは宣言されたコマンドの `find(relationId, commandName)` だけなので、残った行は読まれず、次に管理者が設定を保存したときに消える。Gen 2 は未リリースなので、残った行を消す migration は要らない
+- **`@growi/chat` の `dist` が古いまま試験が走る** — `dist` は git 管理外なので、protocol のソースを変えたあとや新しい作業ツリーでは、先に `packages/chat` で `pnpm run build` を流してから proxy の試験を回す
+- **運用の報告にトークンが載る** — `reportOperationalFailure`（`runtime/dependencies.ts`）は渡された例外をそのまま書く（ユーザーの決定）。Slack のアダプタの `WebClient` は `attachOriginalToWebAPIRequestError: false` と、例外を 1 行に要約するロガー（`platform/sdk-logger.ts` の `createSdkLogger`）で、トークン入りの HTTP の要求が例外に付かないようにしてある。新しい処理が例外をこの報告に渡すときは、トークンを含みうるかを確かめる。`SocketModeClient` の `xapp-` トークンは、ログに届く経路が見つからず、対策していない
+- **`encodeLinkUrl` の写しと Slack の時間切れの見え方** — `orchestration/agent-answer-message.ts` の `encodeLinkUrl` は `platform/outbound.ts` のものと同じ規則の写しで、1 か所にはまとめていない（試験で符号化を固定してある）。Slack の API 呼び出しの時間切れ（`platform/adapter-set.ts` の `AbortSignal.timeout`）は、運用者の報告に `A request error occurred: canceled` としか出ない。`platform/slack-conversation.ts` の読み取り用 `WebClient` は、止まっている時間だけを測る `timeout` のままである
 
 ## 既知の問題
 

@@ -212,7 +212,7 @@
     - 本 spec の research.md の決定と Research Log を、関わる spec の research.md へ分けて移す。umbrella には、決定 4 を撤回した理由（brief の Approach）を置く
     - 本 spec の brief.md の「実現性の確認の結果」も、proxy の research.md へ移す
   - [x] 7.3 対象の spec の spec.json の `updated_at` を更新する（`phase` と `approvals` は変えない）
-  - [ ] 7.4 roadmap.md からこの spec の項目を消す
+  - [x] 7.4 roadmap.md からこの spec の項目を消す
     - 「リリース前に直すもの」の順 7 を消す。「リリース判定に入れていないもの」の Change Proposal の項目が指す先を、書き戻した先の文書に直す
   - [ ] 7.5 `.kiro/specs/chat-integration-agent/` を消す
     - 消す前に、steering と roadmap.md からこのディレクトリの中のファイルを名前で指している箇所が無いことを確かめる
