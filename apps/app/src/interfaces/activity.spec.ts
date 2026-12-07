@@ -6,6 +6,7 @@ import type {
   AttachmentRemoveSnapshot,
   AttachmentSnapshot,
   ChangeProposalReviewSnapshot,
+  CommentReactionSnapshot,
   DefaultSnapshot,
   IActivity,
   ISnapshot,
@@ -20,6 +21,7 @@ import {
   AllSupportedTargetModels,
   AttachmentActions,
   ChangeProposalActions,
+  CommentActions,
   isAttachmentAddActivity,
   isAttachmentDownloadActivity,
   isAttachmentReextractActivity,
@@ -548,6 +550,58 @@ describe('ISnapshot union', () => {
   });
 });
 
+describe('comment reaction actions', () => {
+  const reactionActions = [
+    SupportedAction.ACTION_COMMENT_REACTION_ADD,
+    SupportedAction.ACTION_COMMENT_REACTION_REMOVE,
+  ];
+
+  it('defines the two action values', () => {
+    expect(reactionActions).toEqual([
+      'COMMENT_REACTION_ADD',
+      'COMMENT_REACTION_REMOVE',
+    ]);
+  });
+
+  it('records them in the same audit levels as the other comment operations (Medium and Large, not Small)', () => {
+    for (const action of reactionActions) {
+      expect(AllSupportedActions).toContain(action);
+      expect(AllMediumGroupActions).toContain(action);
+      expect(AllLargeGroupActions).toContain(action);
+      expect(AllSmallGroupActions).not.toContain(action);
+    }
+  });
+
+  it('does not make them notification targets', () => {
+    for (const action of reactionActions) {
+      expect(AllEssentialActions).not.toContain(action);
+    }
+  });
+
+  it('lists them under the audit log "comment" category', () => {
+    expect(CommentActions).toEqual(expect.arrayContaining(reactionActions));
+  });
+});
+
+describe('CommentReactionSnapshot', () => {
+  it('carries a required emoji next to the optional username', () => {
+    expectTypeOf<CommentReactionSnapshot['emoji']>().toEqualTypeOf<string>();
+    expectTypeOf<CommentReactionSnapshot['username']>().toEqualTypeOf<
+      string | undefined
+    >();
+  });
+
+  it('is a member of the ISnapshot union', () => {
+    const snapshot: CommentReactionSnapshot = {
+      username: 'alice',
+      emoji: 'thumbsup',
+    };
+    const asUnion: ISnapshot = snapshot;
+
+    expect(asUnion).toBe(snapshot);
+  });
+});
+
 describe('Change Proposal activity declarations', () => {
   const newActions = [
     'CHANGE_PROPOSAL_CREATE',
@@ -579,6 +633,18 @@ describe('Change Proposal activity declarations', () => {
   it('always records APPLY and REVERT regardless of audit log settings', () => {
     expect(AllEssentialActions).toContain('CHANGE_PROPOSAL_APPLY');
     expect(AllEssentialActions).toContain('CHANGE_PROPOSAL_REVERT');
+  });
+
+  it('declares REVERT_REQUEST, always records it, and lists it in the filter groups and the Change Proposal category', () => {
+    expect(SupportedAction.ACTION_CHANGE_PROPOSAL_REVERT_REQUEST).toBe(
+      'CHANGE_PROPOSAL_REVERT_REQUEST',
+    );
+    expect(AllSupportedActions).toContain('CHANGE_PROPOSAL_REVERT_REQUEST');
+    expect(AllEssentialActions).toContain('CHANGE_PROPOSAL_REVERT_REQUEST');
+    expect(AllMediumGroupActions).toContain('CHANGE_PROPOSAL_REVERT_REQUEST');
+    expect(AllLargeGroupActions).toContain('CHANGE_PROPOSAL_REVERT_REQUEST');
+    expect(ChangeProposalActions).toContain('CHANGE_PROPOSAL_REVERT_REQUEST');
+    expect(AdminActions).not.toContain('CHANGE_PROPOSAL_REVERT_REQUEST');
   });
 
   it('also lists APPLY and REVERT in the Medium and Large groups so the audit log filter shows them', () => {
@@ -613,6 +679,7 @@ describe('Change Proposal activity declarations', () => {
       'CHANGE_PROPOSAL_CREATE',
       'CHANGE_PROPOSAL_REJECT',
       'CHANGE_PROPOSAL_REVERT',
+      'CHANGE_PROPOSAL_REVERT_REQUEST',
       'CHANGE_PROPOSAL_REVIEWER_ADD',
       'CHANGE_PROPOSAL_REVIEWER_REMOVE',
     ]);

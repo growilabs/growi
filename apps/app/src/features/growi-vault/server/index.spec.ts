@@ -389,7 +389,7 @@ describe("initializeVaultFeature — 'updateMany' of descendants renamed page by
     expect(dispatcherOnBulkOperation).not.toHaveBeenCalled();
   });
 
-  it('does not subscribe to updateMany when vaultEnabled=false', async () => {
+  it('does not subscribe to updateMany or renameFinished when vaultEnabled=false', async () => {
     (
       vaultSettingsService.getSettings as ReturnType<typeof vi.fn>
     ).mockResolvedValue({
@@ -413,6 +413,7 @@ describe("initializeVaultFeature — 'updateMany' of descendants renamed page by
     await flush();
 
     expect(dispatcherOnPageRenamed).not.toHaveBeenCalled();
+    expect(crowi.events.page.listenerCount('renameFinished')).toBe(0);
   });
 
   it('logs a warning and does not throw when dispatcher.onPageRenamed rejects', async () => {
@@ -439,6 +440,20 @@ describe("initializeVaultFeature — 'updateMany' of descendants renamed page by
       { err: expect.any(Error) },
       'vault-dispatcher: error handling updateMany entry',
     );
+  });
+});
+
+describe("initializeVaultFeature — 'renameFinished'", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    enableVaultSettings();
+  });
+
+  it('listens for the end of renames when the Vault is enabled', async () => {
+    const crowi = makeCrowiStub();
+    await initializeVaultFeature(crowi);
+
+    expect(crowi.events.page.listenerCount('renameFinished')).toBe(1);
   });
 });
 

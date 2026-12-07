@@ -15,6 +15,7 @@
 import type { VaultInstructionModel } from '~/features/growi-vault/server/models/vault-instruction';
 import type { VaultSyncStateModel } from '~/features/growi-vault/server/models/vault-sync-state';
 
+import { createRenameGate } from '../rename-gate';
 import type {
   BootstrapRunnerDeps,
   VaultResilienceLayer,
@@ -175,6 +176,7 @@ export function createVaultResilienceLayer(
     vaultInstruction,
     pageModel,
     namespaceMapper,
+    renameGate: createRenameGate(),
     maxPagesPerTick: driftMaxPagesPerTick,
     intervalMs: driftIntervalMs,
     createActivity,
@@ -222,7 +224,7 @@ export function createVaultResilienceLayer(
 
     async stop(): Promise<void> {
       await runner.stop();
-      driftDetector.stop();
+      await driftDetector.stop();
     },
   };
 }

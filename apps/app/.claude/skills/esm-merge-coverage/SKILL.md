@@ -168,6 +168,20 @@ choice is a readability matter and is **not** linted — follow the natural conv
 Run in order; a clean run is the proof the coverage pass is complete. Do **not** declare done
 on conversion alone — these gates catch what the codemods missed.
 
+Before the gates:
+
+- Build every workspace dependency: `turbo run build --filter "@growi/app^..."`.
+  `build:server` type-checks against the packages' `dist/` types (`@growi/core` and the
+  rest), and `server:ci` imports their `dist/`, so a stale or missing `dist/` after the
+  merge shows up as false type errors or `ERR_MODULE_NOT_FOUND`. Running the package
+  scripts directly does not build dependencies the way `turbo run` does.
+- Give `server:ci` an explicit `MONGO_URI`. It runs with `NODE_ENV=production`, so
+  dotenv-flow reads `.env.production`, which has none.
+- Incoming scripts that call `ts-node` (removed here) become `node bin/<script>.ts`.
+- On a `pnpm-lock.yaml` conflict, take one side, run `pnpm install`, and `git add` the
+  lockfile only after the install, then confirm with `pnpm install --frozen-lockfile`.
+  Adding it before the install stages the unreconciled file.
+
 ```bash
 cd apps/app
 pnpm run lint:no-cjs                 # residual require/module.exports in src/server

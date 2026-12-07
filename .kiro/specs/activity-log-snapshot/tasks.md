@@ -213,6 +213,7 @@
 - 番兵 IP: 新規テストは未使用 IP を選ぶ前に `grep -rn "10\.0\.0\." apps/app/src` で使用済みを確認する（REMOVE 7.x の使用済み一覧参照）。
 - 10.1: ADD の記録は既存の「middleware が UNSETTLED を先に作り emit('update') で更新」経路。1 リクエスト1更新で unique index 衝突なし。`attachment.page`(ObjectId)→`pageId`(string) の読み替えは型で捕まらない（REMOVE で踏んだ罠）。
 - 11.1: DOWNLOAD は createActivity 直接呼びの fire-and-forget。snapshot 構築の `await` を応答前に置かない（design 増分「実行順序（重要）」）。pino は context-first（`logger.warn({ attachmentId, pageId }, 'msg')`）。unique index は target=添付 _id で従来より衝突しにくいが、同一ユーザー・同一添付・同一 ms の二重 DL 衝突は best-effort で握りつぶす。
+- 複合索引についての注（現在の事実）: activities の複合索引 `{ user, target, action, createdAt }` は今は一意でない（`activity-log` の design.md と research.md §11）。5.1・7.2 の「E11000 が出ない」「衝突なし」の確認と、10.1・11.1 の「unique index 衝突」の説明は、索引が一意だったときの前提で、今は当てはまらない。添付ごとに1件・target=添付の `_id` という判断はそのまま有効で、7.2 で添付ごとに activity が作られることの確認も引き続き意味を持つ。
 - 9.1: REMOVE ビルダー／pagePath 解決の共有化は挙動不変の refactor。記録単位・target 設計は変えない。既存 REMOVE のユニット・結合テストが green のままであることを完了条件に含める。
 - 13.3 の学び: e2e 応答テストは ADD/DOWNLOAD/REMOVE の3実経路を1ファイルで駆動し、単一の監査ログ API 呼び出しで突き合わせる（activity-real-add-download-response.integ.ts）。旧 username-only 行のみ手播き（実経路でもう生成されない形のため・7.4 と同じ理由）。番兵 IP 使用済みに 10.0.0.81 を追加。
 - 13.2 の学び: DOWNLOAD integ は実 `downloadRouterFactory` を mount（login-required のみ passthrough stub）。guest ケースは `retrieveAttachmentFromIdParam` が `user != null` ガードで権限チェックを skip する本番相当経路。失敗注入は `createActivity` の `mockRejectedValueOnce`（route 側 try/catch＝11.1 保護層を通す）＋`finally` で `mockRestore`。番兵 IP 使用済みに 10.0.0.80 を追加。

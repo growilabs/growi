@@ -4,6 +4,7 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 
 import { useIsAdmin, useIsGuestUser } from '~/states/context';
+import { useForcedColorScheme } from '~/states/global';
 
 import { HelpDropdown } from './HelpDropdown';
 import { SkeletonItem } from './SkeletonItem';
@@ -12,6 +13,15 @@ import styles from './SecondaryItems.module.scss';
 
 const PersonalDropdown = dynamic(
   () => import('./PersonalDropdown').then((mod) => mod.PersonalDropdown),
+  {
+    ssr: false,
+    loading: () => <SkeletonItem />,
+  },
+);
+
+// Client-only: the selected theme is read from localStorage, so SSR cannot know which item is checked
+const ColorModeDropdown = dynamic(
+  () => import('./ColorModeDropdown').then((mod) => mod.ColorModeDropdown),
   {
     ssr: false,
     loading: () => <SkeletonItem />,
@@ -43,6 +53,8 @@ const SecondaryItem: FC<SecondaryItemProps> = (props: SecondaryItemProps) => {
 export const SecondaryItems: FC = memo(() => {
   const isAdmin = useIsAdmin();
   const isGuestUser = useIsGuestUser();
+  // A GROWI theme that supports only one color scheme ignores the selection
+  const canSwitchColorMode = useForcedColorScheme() == null;
 
   return (
     <div className={styles['grw-secondary-items']}>
@@ -51,7 +63,11 @@ export const SecondaryItems: FC = memo(() => {
         <SecondaryItem label="Admin" iconName="settings" href="/admin" />
       )}
       <SecondaryItem label="Trash" href="/trash" iconName="delete" />
-      {!isGuestUser && <PersonalDropdown />}
+      {isGuestUser ? (
+        canSwitchColorMode && <ColorModeDropdown />
+      ) : (
+        <PersonalDropdown />
+      )}
     </div>
   );
 });

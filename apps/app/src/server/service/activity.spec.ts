@@ -60,6 +60,7 @@ const {
   mockResolveContributor,
   mockEnsureUserHasMigrated,
   mockAddContribution,
+  mockLoggerError,
 } = vi.hoisted(() => ({
   mockCreateByParameters: vi.fn(),
   mockTake: vi.fn(),
@@ -67,6 +68,16 @@ const {
   mockResolveContributor: vi.fn(),
   mockEnsureUserHasMigrated: vi.fn(),
   mockAddContribution: vi.fn(),
+  mockLoggerError: vi.fn(),
+}));
+
+vi.mock('~/utils/logger', () => ({
+  default: () => ({
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: mockLoggerError,
+  }),
 }));
 
 // ---------------------------------------------------------------------------
@@ -233,8 +244,9 @@ describe('ActivityService.createActivity', () => {
     expect(result).toBeNull();
   });
 
-  it('swallows prisma errors and returns null (recording failure must not stop main flow)', async () => {
-    mockCreateByParameters.mockRejectedValueOnce(new Error('DB error'));
+  it('swallows prisma errors, returns null, and logs the action, the endpoint and the original error once', async () => {
+    const cause = new Error('DB error');
+    mockCreateByParameters.mockRejectedValueOnce(cause);
 
     const { crowi } = makeCrowi();
     const service = new ActivityService(crowi);
@@ -247,16 +259,20 @@ describe('ActivityService.createActivity', () => {
       ),
     );
 
-    const params = {
+    const result = await service.createActivity({
       action: SupportedAction.ACTION_PAGE_CREATE,
       ip: '1.2.3.4',
-      endpoint: '/test',
-    };
-    // Must NOT throw — error is swallowed with logger.error, then returns null
-    const result = await service.createActivity(params);
+      endpoint: '/test-endpoint',
+    });
 
     expect(mockCreateByParameters).toHaveBeenCalledTimes(1);
     expect(result).toBeNull();
+    expect(mockLoggerError).toHaveBeenCalledTimes(1);
+    expect(mockLoggerError.mock.calls[0][0]).toMatchObject({
+      action: SupportedAction.ACTION_PAGE_CREATE,
+      endpoint: '/test-endpoint',
+      err: cause,
+    });
   });
 });
 
@@ -377,6 +393,27 @@ describe('ActivityService activityEvent("update") handler', () => {
     await new Promise((resolve) => setTimeout(resolve, 10));
 
     expect(updatedHandler).not.toHaveBeenCalled();
+  });
+
+  it('logs the activity id when settleActivityRecord throws, so the failed record can be traced to its request', async () => {
+    mockTake.mockReturnValue(undefined);
+    mockSettleActivityRecord.mockRejectedValue(new Error('DB error'));
+
+    const { crowi, activityEmitter } = makeCrowi();
+    const service = new ActivityService(crowi);
+    vi.spyOn(service, 'shoudUpdateActivity').mockReturnValue(true);
+
+    const activityId = 'traceable-activity-id';
+    const parameters = { action: SupportedAction.ACTION_PAGE_UPDATE };
+    const target = { _id: 'page-id' };
+
+    activityEmitter.emit('update', activityId, parameters, target);
+
+    await vi.waitFor(() => {
+      expect(mockLoggerError).toHaveBeenCalled();
+    });
+    expect(mockLoggerError).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(mockLoggerError.mock.calls[0])).toContain(activityId);
   });
 
   it('passes the actor id from the taken context as `user` to the notify construction, while the emitted "updated" activity keeps the original settle result (actor-exclusion wiring — Req 2.3)', async () => {
