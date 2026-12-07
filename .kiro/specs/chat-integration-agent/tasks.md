@@ -188,12 +188,14 @@
   - 完了の条件: 3 つの流れの結合試験が通る
   - _Requirements: 5.7, 5.8, 15.1, 15.5, 15.7, 15.14, 15.15, 15.16_
   - _Depends: 3.7_
-- [ ] 6.3 実機で確かめ、能力表と導入ドキュメントを合わせる
-  - Slack: 返事の無いメッセージのスレッドに本人にだけ見えるメッセージが表示されるか、AI アプリの画面が無料のプランで使えるか、処理中の表示が最長 5 分残るか
-  - Teams: 本人にだけ見えるメッセージがスレッドの中に出るか、1 対 1 の会話にアプリを個人の範囲でも入れる必要があるか。結果で Teams の導入ドキュメントの節を書く
-  - 否だった項目は、能力表の段階をそれに合わせる。処理中の表示が途中で消えるなら、実行中に一定の間隔で表示し直す処理をこのタスクで足す
-  - proxy を build し直して再起動してから行う。ユーザーが Slack で試している間は build し直さない
-  - 完了の条件: 確かめた結果が能力表・導入ドキュメント・research.md に反映され、否だった項目の扱いが能力表と試験に表れている
+- [ ] 6.3 実機で確かめられない項目を、未確認として記録し、能力表と導入ドキュメントに表す
+  - 次の項目は、実装の流れの中では実機で確かめない。未確認のまま、Redmine #194404「動作確認」で追跡する
+    - Slack: 返事の無いメッセージのスレッドに本人にだけ見えるメッセージが表示されるか、AI アプリの画面が無料のプランで使えるか、処理中の表示が最長 5 分残るか
+    - Teams: 本人にだけ見えるメッセージがスレッドの中に出るか、1 対 1 の会話にアプリを個人の範囲でも入れる必要があるか
+    - 下の Implementation Notes にある「6.3 へ」「6.3 の実機確認の候補」の申し送りの項目（実行中に GROWI を止めて起動し直したときの見え方、アダプタが投稿の失敗をやり直すか、本物の言語モデルでの挙動など）
+  - 能力表の該当の行は、今の `unverified` のままにする。Teams の導入ドキュメントの、1 対 1 の会話に要る導入の範囲の節には、「未確認」と明記して、分かっていることだけを書く
+  - 処理中の表示を、実行中に一定の間隔で表示し直す処理は、このタスクでは足さない。#194404 の結果で、途中で消えると分かったときに、別の作業として足す
+  - 完了の条件: 上の未確認の項目が、能力表（`unverified`）・導入ドキュメント（「未確認」の明記）・research.md に、未確認として表れており、#194404 に引き継ぐ項目の一覧がある
   - _Requirements: 1.20, 1.22, 15.8, 15.16_
   - _Depends: 3.7, 5.7, 5.8_
 - [x] 6.4 lint・試験・build を通す
@@ -374,3 +376,4 @@
 - 6.4（app の全体試験）: (1) `MONGO_URI=… pnpm exec turbo run test --filter @growi/app`（root）は約 2 分で終わり、801 ファイル中 6 ファイル・33 件が落ちた（`account-link-router`・`account-link-service`・`admin-router`・`save-relation-settings`・`pairing-to-notification-flow`・`relation-settings-store` の spec）。どれも `MongoServerError: Transaction numbers are only allowed on a replica set member or mongos`。turbo.json に環境変数の設定が無く、turbo 2.9 の既定（strict）で `MONGO_URI` が試験に渡らないため（ログに「Cloning template DB」が 1 度も出ない）、トランザクションを使う spec が replica set でない埋め込みの MongoDB で動いた。`relation-settings-store.spec.ts` を `MONGO_URI` を外して単独で回すと同じ理由で落ち、`MONGO_URI` を付けて単独で回すと 6 ファイルとも通る（上の 1 ファイルずつの結果）。このファイルは基点にもある。環境の問題で、今回の変更とは関係が無い。(2) `--env-mode=loose` を付けて回し直すと、試験の前の依存の build で `@growi/core#build` と `@growi/core#dev` が同時に `dist` を書き、`ENOTEMPTY` で止まった（試験は動いていない）。壊れた `packages/core/dist` などは、キャッシュの効いた `pnpm exec turbo run build --filter @growi/app` で元に戻した（23 タスク成功、`packages/core/dist/index.js`・`index.d.ts` があることを確かめた）。(3) `apps/app` で `MONGO_URI=… pnpm run test`（turbo を通さない全体）は約 5.5 分で終わったが、801 ファイル中 223 ファイルが落ちた。大半は `Hook timed out`（66 件）と、共有の mongo の接続切れ（`MongoNetworkError`・`MongoPoolClearedError`）で、並列で全部を流すと共有の mongo が持たない。この環境では app の全体試験を信頼できる形では回せなかった。代わりに、この spec の作業が触った app のファイル（chat-integration の外では `ai-tools/suggest-path`・`mastra/no-eager-ai-imports`・`global-notification`・`user-notification`・`server/crowi`・migration）の隣の試験を 1 ファイルずつ回した。`global-notification/index.spec.ts`・`user-notification/index.spec.ts`・`server/crowi` の spec 3 つは通り、`server/crowi/lsx-wiring.integ.ts` は共有の mongo の接続切れで 2 回落ち、`MONGO_URI` を外した埋め込みの MongoDB では 3 件通った。
 - 6.4（記録だけのもの）: (d) `harness-round-trip.integ` の「delivers one injected chat event」が重い負荷の下で 5 秒の時間切れになる件は、今回の全体試験では起きなかった。近くの e2e は proxy を起動する試験に個別の時間の上限を付けていない（付けているのは実時間で待つ `instance-ownership-e2e` の 2 件だけ）ので、上限は足していない。(f) app の掃除の試験（`agent/sweep-stale-agent-requests.spec.ts`）は固定の DB 名を使うので、今回も 1 ファイルずつ順に回し、同時には走らせていない。(g) タスクの番号を指したまま残っているコメント（この spec を消すタスク 7 で読めなくなるもの。今回は直していない）: `apps/app/src/features/chat-integration/server/agent/handle-agent-command.ts:123` と `handle-agent-command.spec.ts:629`（「tasks.md 5.2 notes」）、`server/command/command-endpoint.ts:2-3`（「task 5.1」「task 5.2」）、`server/command/perform-write-command.ts:41`（「task 5.1's tests」）、`apps/chat-integration-proxy/src/capabilities/platform-capabilities.ts:131・134`（「chat-integration-agent spec」「spec tasks 6.3」）、`src/testing/agent-flow-round-trip.spec.ts:1`（「Task 3.2」）、`agent-inbound-round-trip.integ.ts:1`（「Task 3.5」）、`answer-flow-delivery.integ.ts:1`（「Task 3.4」）。どれもこの spec の作業で足した行。
 - 6.4（気づいたこと）: (1) 直した掃除の試験は、本物の掃除として、共有の DB にある期限切れの `request_nonce` も消す（1 回目に 20 行減った）。直す前の試験も同じ掃除を呼んでいたので、振る舞いは変わっていない。(2) (c) の一覧は DM の欄の決まり（`separate-flag`）で絞っているが、注意書きは `mayCreatePages` で出る。今は両方とも `agent` だけなので一致するが、どちらか一方だけを持つコマンドが増えたら、この試験は直す必要がある。
+- 6.3 の扱い（決定）: 実機での確認は、この spec の実装の流れの中では行わない（レビュアーの返答による）。「6.3 へ」「6.3 の実機確認の候補」と書いた申し送り（2.3、2.6、3.4、5.4、5.7、6.1 など）は、すべて、Redmine #194404「動作確認」に、未確認の項目として引き継ぐ。能力表の `unverified` は、実機で確定するまでの置き場として、そのまま残す。
