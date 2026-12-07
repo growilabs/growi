@@ -770,14 +770,21 @@ describe('DriftDetector', () => {
       ]);
     });
 
-    it('keeps a taken-over page recorded when writing it fails', async () => {
+    it('fails the tick and keeps a taken-over page recorded when writing it fails', async () => {
       takeOver('p-stuck');
-      servePages([], [stuckPage]);
+      servePages([watermarkPage], [stuckPage]);
       mockVaultInstructionCreate.mockRejectedValue(new Error('write failure'));
 
-      await expect(createDetector()._tick()).rejects.toThrow('write failure');
+      await createDetector()._tick();
 
       expect(mockRenameGate.releaseTakenOver).not.toHaveBeenCalled();
+      expect(watermarkUpdates()).toEqual([]);
+      expect(recordedError()).toContain('write failure');
+      expect(mockCreateActivity).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'vault.resilience.drift-sweep-failed',
+        }),
+      );
     });
 
     it('fails the tick without writing or advancing the watermark when the take-over read fails', async () => {
@@ -875,7 +882,7 @@ describe('DriftDetector', () => {
       await vi.advanceTimersByTimeAsync(1000);
       expect(mockVaultSyncStateFindOne).toHaveBeenCalledTimes(2);
 
-      detector.stop();
+      await detector.stop();
     });
 
     it('stop() prevents further ticks', async () => {
@@ -886,7 +893,7 @@ describe('DriftDetector', () => {
 
       const detector = createDetector({ intervalMs: 1000 });
       detector.start();
-      detector.stop();
+      await detector.stop();
 
       await vi.advanceTimersByTimeAsync(5000);
       expect(mockVaultSyncStateFindOne).not.toHaveBeenCalled();
@@ -906,7 +913,77 @@ describe('DriftDetector', () => {
       // Should be called only once per interval, not twice
       expect(mockVaultSyncStateFindOne).toHaveBeenCalledTimes(1);
 
-      detector.stop();
+      await detector.stop();
+    });
+
+    /** Holds every state read until the returned release is called. */
+    function holdStateReads(): () => void {
+      let release = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      mockVaultSyncStateFindOne.mockReturnValue({
+        lean: () =>
+          held.then(() => makeSyncState({ bootstrapState: 'running' })),
+      });
+      return release;
+    }
+
+    it('does not start a tick while the previous one is still running', async () => {
+      const release = holdStateReads();
+      const detector = createDetector({ intervalMs: 1000 });
+      detector.start();
+
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(mockVaultSyncStateFindOne).toHaveBeenCalledTimes(1);
+
+      release();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(mockVaultSyncStateFindOne).toHaveBeenCalledTimes(2);
+
+      await detector.stop();
+    });
+
+    it('keeps ticking after a tick fails', async () => {
+      mockVaultSyncStateFindOne.mockReturnValueOnce({
+        lean: () => Promise.reject(new Error('state read failure')),
+      });
+      mockVaultSyncStateFindOne.mockReturnValue({
+        lean: () =>
+          Promise.resolve(makeSyncState({ bootstrapState: 'running' })),
+      });
+      const detector = createDetector({ intervalMs: 1000 });
+      detector.start();
+
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(mockCreateActivity).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'vault.resilience.drift-sweep-failed',
+          details: { error: 'state read failure' },
+        }),
+      );
+      expect(mockVaultSyncStateFindOne).toHaveBeenCalledTimes(2);
+
+      await detector.stop();
+    });
+
+    it('stop() resolves only after the running tick has finished', async () => {
+      const release = holdStateReads();
+      const detector = createDetector({ intervalMs: 1000 });
+      detector.start();
+      await vi.advanceTimersByTimeAsync(1000);
+
+      let stopped = false;
+      const stopping = detector.stop().then(() => {
+        stopped = true;
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(stopped).toBe(false);
+
+      release();
+      await stopping;
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(mockVaultSyncStateFindOne).toHaveBeenCalledTimes(1);
     });
   });
 
