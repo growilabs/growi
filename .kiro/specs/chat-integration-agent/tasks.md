@@ -188,7 +188,7 @@
   - 完了の条件: 3 つの流れの結合試験が通る
   - _Requirements: 5.7, 5.8, 15.1, 15.5, 15.7, 15.14, 15.15, 15.16_
   - _Depends: 3.7_
-- [ ] 6.3 実機で確かめられない項目を、未確認として記録し、能力表と導入ドキュメントに表す
+- [x] 6.3 実機で確かめられない項目を、未確認として記録し、能力表と導入ドキュメントに表す
   - 次の項目は、実装の流れの中では実機で確かめない。未確認のまま、Redmine #194404「動作確認」で追跡する
     - Slack: 返事の無いメッセージのスレッドに本人にだけ見えるメッセージが表示されるか、AI アプリの画面が無料のプランで使えるか、処理中の表示が最長 5 分残るか
     - Teams: 本人にだけ見えるメッセージがスレッドの中に出るか、1 対 1 の会話にアプリを個人の範囲でも入れる必要があるか
@@ -377,3 +377,4 @@
 - 6.4（記録だけのもの）: (d) `harness-round-trip.integ` の「delivers one injected chat event」が重い負荷の下で 5 秒の時間切れになる件は、今回の全体試験では起きなかった。近くの e2e は proxy を起動する試験に個別の時間の上限を付けていない（付けているのは実時間で待つ `instance-ownership-e2e` の 2 件だけ）ので、上限は足していない。(f) app の掃除の試験（`agent/sweep-stale-agent-requests.spec.ts`）は固定の DB 名を使うので、今回も 1 ファイルずつ順に回し、同時には走らせていない。(g) タスクの番号を指したまま残っているコメント（この spec を消すタスク 7 で読めなくなるもの。今回は直していない）: `apps/app/src/features/chat-integration/server/agent/handle-agent-command.ts:123` と `handle-agent-command.spec.ts:629`（「tasks.md 5.2 notes」）、`server/command/command-endpoint.ts:2-3`（「task 5.1」「task 5.2」）、`server/command/perform-write-command.ts:41`（「task 5.1's tests」）、`apps/chat-integration-proxy/src/capabilities/platform-capabilities.ts:131・134`（「chat-integration-agent spec」「spec tasks 6.3」）、`src/testing/agent-flow-round-trip.spec.ts:1`（「Task 3.2」）、`agent-inbound-round-trip.integ.ts:1`（「Task 3.5」）、`answer-flow-delivery.integ.ts:1`（「Task 3.4」）。どれもこの spec の作業で足した行。
 - 6.4（気づいたこと）: (1) 直した掃除の試験は、本物の掃除として、共有の DB にある期限切れの `request_nonce` も消す（1 回目に 20 行減った）。直す前の試験も同じ掃除を呼んでいたので、振る舞いは変わっていない。(2) (c) の一覧は DM の欄の決まり（`separate-flag`）で絞っているが、注意書きは `mayCreatePages` で出る。今は両方とも `agent` だけなので一致するが、どちらか一方だけを持つコマンドが増えたら、この試験は直す必要がある。
 - 6.3 の扱い（決定）: 実機での確認は、この spec の実装の流れの中では行わない（レビュアーの返答による）。「6.3 へ」「6.3 の実機確認の候補」と書いた申し送り（2.3、2.6、3.4、5.4、5.7、6.1 など）は、すべて、Redmine #194404「動作確認」に、未確認の項目として引き継ぐ。能力表の `unverified` は、実機で確定するまでの置き場として、そのまま残す。
+- 6.3 → **7.2 へ（必須）**: research.md の「実機での確認を #194404 へ引き継ぐ項目（未確認）」の表（27 行）は、Redmine #194404 に渡す一覧であり、この spec の削除（7.5）のあとも残す。7.2 で、proxy の research.md（能力表と導入ドキュメントの持ち主）へ移す。表の 22 行が、「3.5 注 (5)」「5.4 注 (1)〜(5)」のように、この tasks.md の注を番号で引いており、7.5 で tasks.md が消えると、引用の先が無くなる。移すときに、各行の由来を、注の番号ではなく、自己完結の文（何が分かっていて、何が未確認か）に書き直す。表の列数（4 列、エスケープしていない `|` は行ごとに 5 個）を保つ。能力表の `unverified` の行と導入ドキュメントの「未確認」の明記は、そのまま残す。コメントにある「spec tasks 6.3」（`platform-capabilities.ts` の 131・134 行付近）も、spec の削除で宙に浮くので、7.1〜7.2 のあいだに、#194404 への参照に直す（6.4 (g) の注）。

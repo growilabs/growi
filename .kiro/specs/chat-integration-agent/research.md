@@ -260,6 +260,40 @@
 - **既にあるものを使う**: 署名・口の表・`PrivateReplier`・`resolveActor`・`performWriteCommand`・`getOrCreateThread`・`isAiReady` は、そのまま使う。suggest-path は使わない（パスは本人のメモ置き場に決めた）
 - **削ったもの**: 画面を開いたときの依頼の例の表示、利用者が見ているものの通知（`app_context_changed`）、少しずつの書き出し、止めるボタンへの対応、管理者が決める回数の上限。どれも要件に無い
 
+## 実機での確認を #194404 へ引き継ぐ項目（未確認）
+
+この節の項目は、この spec の実装の流れの中では実機で確かめていない（tasks.md 6.3 と、その「6.3 の扱い（決定）」）。すべて未確認のまま、Redmine #194404「動作確認」で追跡する。この節はその引き継ぎの一覧であり、Redmine への記入は別に行う。能力表の `unverified`（`agent-answer-in-thread`・`ephemeral-in-unreplied-thread`・Teams の `conversation-summary`）は、実機で確定するまでの置き場として、そのまま残してある。出典の「N.N 注」は tasks.md の Implementation Notes の該当タスクの注を指す。
+
+| 項目 | 何を確かめるか | 由来 | 確かめないままの今の扱い |
+|---|---|---|---|
+| Slack: 返事の無いメッセージのスレッドへの本人だけのメッセージ | スレッドの外の依頼への本人だけのメッセージが、スレッドの中に表示されるか | タスク 6.3 本文、2.3 注、2.6 注、6.2 注 (2)、brief「実現性の確認の結果」2 | 能力表 `ephemeral-in-unreplied-thread`・`agent-answer-in-thread` の Slack は `unverified`。答えはチャンネルの階層に出す（design の PrivateReplier の節）。結果で表を書き換えるだけで、スレッドに出すようになる |
+| Slack: AI アプリの画面と無料プラン | 無料の workspace で AI アプリの画面が使えるか | タスク 6.3 本文、3.7 注、brief 10 | `setup-slack.md` に「未確認」と明記。能力表 `free-text-agent-in-direct` の Slack は `degraded`（既定で無効） |
+| Slack: 処理中の表示の寿命 | 処理中の表示が答えまでの最長 5 分、消えずに残るか。途中で消えるなら、本人に何が見えるか。答えの投稿で消えるか。DM で、GROWI に断られた・時間切れのときに残ることがあるか | タスク 6.3 本文、3.2 注 (2)、5.7 注、6.2 注 (2)、design「実機での確認」 | `setup-slack.md` に「未確認」と明記。一定の間隔で表示し直す処理は足していない（#194404 の結果で、途中で消えると分かったときに、別の作業として足す。要件 15.16） |
+| Teams: 本人だけのメッセージがスレッドの中に出るか | targeted message がスレッドの中に出るか | タスク 6.3 本文、brief 8 | 能力表 `ephemeral-in-unreplied-thread`・`agent-answer-in-thread` の Teams は `unverified`。`setup-teams.md` 7 章に未確認と記す |
+| Mattermost: 答えのスレッドへの置き方と、返事の無いスレッドへの本人だけのメッセージ | 答えがスレッドの中に出るか、チャンネルの階層・DM に出るか。本人だけのメッセージ（ephemeral）が、返事の無いスレッドの中に表示されるか | 2.6 注（`agent-answer-in-thread`・`ephemeral-in-unreplied-thread` の Slack・Teams・Mattermost の `unverified` は実機で確定する） | 能力表の両行の Mattermost は `unverified`（`platform-capabilities.spec.ts` が固定）。`setup-mattermost.md` はこの 2 点について何も断定していない（本人だけのメッセージの権限の話だけがある） |
+| Teams: 個人の範囲への導入 | 1 対 1 の会話に、アプリを個人の範囲（`personal`）でも入れる必要があるか。要るならマニフェストをどう設定するか | タスク 6.3 本文（要件 1.22）、design「実機での確認」 | `setup-teams.md` 7 章に「未確認」と明記し、分かっていることだけを書く |
+| Slack: マニフェストの必要イベント | マニフェストに要るイベント・`features.agent_view` の書き方。`app_home_opened`・`app_context_changed`・`agent_session_stopped` を Slack が送ってくるか | 3.7 注 | `setup-slack.md` 手順 4 に「未確認」と明記済み |
+| Slack: 配布を有効にしたアプリの扱い | 配布（Manage Distribution）を有効にしたアプリが社内用とみなされ、2025-05-29 の制限の対象外になるか。`conversations.replies` も対象か | 3.7 注 | `setup-slack.md` 手順 5 に「未確認」と明記し、確かめるまで制限を受けるものとして扱うと書いた。能力表 `conversation-summary` の Slack は `degraded` |
+| Slack: スレッドの読み取りの件数 | `limit=1000` を送ったとき、Slack が 15 件に黙って減らすのかエラーで断るのか | 2.5 注 (2) | `truncated` が真になる（会話の全部は読めていない）。返事の文は中立な言い方 |
+| Teams・Mattermost の会話の読み取り | Teams の 1 回の上限 50 件、Graph の 403・404・429 の分類、Mattermost の直近の読み取りで本物のサーバーが返す応答 | 2.5 注 (4) | 能力表 `conversation-summary` の Teams は `unverified`。Graph の権限不足は名前の付かない失敗になりうる（`setup-teams.md` 補足） |
+| Teams: 会話の鍵の長さ | Teams の個人チャットの channelId と発言の id を足した鍵が 256 文字に収まるか | 3.1 注、3.2 注 (5) | 収まらないときは「`agent` は今使えません。」と返す |
+| 投稿の失敗のやり直し | Mattermost・Teams・Discord のアダプタが投稿の失敗を自分でやり直すか。やり直さないなら、一時的な失敗でもすぐ `undeliverable` になる | 3.4 注 | design どおり `undeliverable` を終わりの状態とする |
+| 止まったサーバーへの投稿 | Discord・Mattermost・Teams で、止まったサーバーが相手のとき、1 回の投稿が 2 分の取り直しより長く続くか。Slack が投稿を受け付けた後に応答だけが失われたとき、ephemeral と DM の両方が届くか、届いたのに `undeliverable` と記録されるか | 3.4／6.3 注（投稿の時間の上限）(1)(2) | Slack は 1 回 10 秒で打ち切る。ほかは既定の打ち切りのまま |
+| イベントの再送 | Chat SDK が重複したイベントを除くか。除かないと、依頼のたびに新しい requestId を作るので 2 件目が `busy` で断られうる | 3.2 注 (3) | 既存のコマンドの `envelopeFor` と同じ作り |
+| メンションの通知 | Slack の `markdown_text` に `<!channel>`・`@here` などが含まれたとき、通知が実際に飛ぶか | 3.3 注 (1) | 無害化は無い（platform 層の課題として残してある） |
+| accountId | Discord・Teams・Mattermost のアダプタが、accountId を空にしないか（空だと parser が会話全体を拒む） | 3.5 注 (5) | Slack のアダプタは空にならない（`user \|\| bot_id \|\| "unknown"`）。ほかの 3 つは実機でもコードでも未確認 |
+| AI アプリの画面の知らせの見え方 | 「前の `x` コマンドの入力は取り消しました。」が、AI アプリの画面のスレッドの中・外のどこに見えるか。AI アプリの画面での URL の貼り付け、空の `agent` の聞き返しの文面が画面に合うか | 3.6 注 (3)(4)(5) | 設計どおりの動き（3.6 注の既知の制限） |
+| 本物の言語モデルでの挙動 | `classify`・`summarize` が `toolChoice: 'none'` と構造化出力の組み合わせで、道具を呼ばずに JSON を返すか。4 つのプロバイダがこの組み合わせを受け付けるか。本物の `growiAgent` と本物のモデルの設定で動くか。新しい会話の最初の依頼で題名を作る呼び出しがもう 1 回あること。MongoDB の保存先で、計算した id の会話が作られ 2 回目に読み直されるか。打ち切られた回が会話の記録に残る件 | 5.4 注 (1)〜(5)、5.1 注 (3) | 試験は偽の言語モデルと `InMemoryStore` で通している |
+| 要約の答えのリンクと切り詰めの注記 | 要約の答え `<siteUrl>/<pageId>` のリンクが各サービスで正しく開くか。切り詰めの注記「…（チャットに収まらないため、答えを途中で切りました）」の表示 | 5.6 → 6.2・6.3 注 (2)、5.6 独立したレビュー注（6.2・6.3 へ）(1)(3)、5.6 の注記の置き換えの注 | 注記は日本語に替えた（30,000 単位を超えない） |
+| AI を無効にした後・利用者を停止した後の依頼 | 受け付けた後に AI を無効にした・利用者を停止したとき、「エラーが起きました」の答えが届くか | 5.6 → 6.2・6.3 注 (2)、5.6 独立したレビュー注 (2) | 実機では未確認（tasks.md の注は、実機で確かめる項目として挙げている） |
+| GROWI の再起動 | 実行中に GROWI を止めて起動し直したとき、最長でおよそ 7 分＋定期処理の間隔 5 分＝12 分で「時間切れ」の答えが届くか。その間に同じ人が頼むと「実行中」で断られるか。処理中の表示（最長 5 分）が先に消えたときの見え方 | 5.7 → 6.3 注、5.7 独立したレビュー注（6.3 へ）、6.2 注（5.6・5.7 からの申し送りの扱い） | app の `sweep-stale-agent-requests.spec.ts`・`run-agent-request.spec.ts` で確かめてある |
+| 通しの試験が通っていない範囲 | 偽のチャットサービスが処理中の表示を設定にかかわらず記録すること（`SLACK_AGENT_VIEW` 無効のときに本物の facade が表示を出さないことは 2.4 の試験の担当）。`platform/event-mapping.ts` から先と、会話の読み取りの上限・429。Teams・Discord・Mattermost の 3 つの流れ。GROWI 側の実行（5.x）と proxy をつないだ流れ | 6.2 注 (1)(3)(4)(6) | proxy の通しの試験は Slack だけ。答えは試験が GROWI の代わりに送る |
+| 手がかりのメンションの反応（コードを読んだだけ） | Mattermost の `detectMention`（`(^\|\s)@growi\b`）が `@growi-admin` だけに宛てた投稿でも反応するか。Discord・Teams で手で打った `@bot` で反応するか | 2.2 注 | コードを読んだだけの推測 |
+| Teams: 名前の言及の分かれ方 | Teams が言及を姓と名で別々の `<at>` に分けるか（Microsoft Tech Community の報告。実機では未確認） | research.md の Teams の言及の既知の制限 | 既知の制限として記してある |
+| Teams: 封筒のリアクション | DM が届いたときの封筒のリアクション（`email`）を Teams が受け付けるか | `setup-teams.md` 6 章 | 受け付けなければ、内容を含まない短い知らせが元の会話に出る |
+| 法務・規約（実機ではなく文書の確認） | Slack API の利用規約が、会話の要約を GROWI のページとして残すことを制限するか | brief「実現性の確認の結果」4、Risks & Mitigations | 確認が済むまで、official proxy の導入ドキュメントには会話の要約を載せない |
+| 実機で動かす前の準備（未確認の項目ではない） | 実機で使う GROWI を `pnpm run dev` だけで起動する場合は、先に `pnpm run dev:migrate` を流す（開発用 DB では `20261116150000` が未適用で、`keep` の行が残っていると proxy の設定の取り込みが全体ごと断られる） | 6.1 注（6.3 へ） | — |
+
 ## Risks & Mitigations
 
 - **`agentView` を有効にすると、DM のスレッドの扱いが変わる** — 運用者が選ぶ設定にし、有効・無効の両方で、既存の「DM へ届け直す」「DM での聞き返し」の結合試験を回す
