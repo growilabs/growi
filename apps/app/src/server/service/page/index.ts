@@ -987,9 +987,7 @@ class PageService implements IPageService {
       renamedPage,
       pageOpId,
       activity,
-      // The interrupted run may have moved some descendants already, so the
-      // Vault must move the remaining pages and not the whole directory again.
-      'listed-pages',
+      'resumed-subtree',
     );
     const ancestorsPaths =
       this.crowi.pageOperationService.getAncestorsPathsByFromAndToPath(
@@ -1378,7 +1376,7 @@ class PageService implements IPageService {
     const rename: PageUpdateManyEventExtras =
       descendantsEventScope === 'listed-pages'
         ? { scope: 'listed-pages', ...prefixes }
-        : { scope: 'subtree', ...prefixes, operation: {} };
+        : { scope: descendantsEventScope, ...prefixes, operation: {} };
 
     const renameDescendants = this.renameDescendants.bind(this);
     const pageEvent = this.pageEvent;

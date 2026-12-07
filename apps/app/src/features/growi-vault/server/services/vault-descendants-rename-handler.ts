@@ -29,8 +29,8 @@ export type VaultDescendantsRenameHandler = (
  *
  * A 'subtree' rename moves the old directory in every namespace that holds a
  * descendant, so each namespace gets its rename-prefix exactly once per
- * operation: in the first batch that contains it. A 'listed-pages' rename only
- * relocates the pages in the event, one by one.
+ * operation: in the first batch that contains it. A 'listed-pages' or
+ * 'resumed-subtree' rename only relocates the pages in the event, one by one.
  */
 export const createVaultDescendantsRenameHandler = (
   dispatcher: Pick<VaultDispatcher, 'onPageRenamed' | 'onBulkOperation'>,
@@ -54,7 +54,7 @@ export const createVaultDescendantsRenameHandler = (
     }
     const { oldPagePathPrefix, newPagePathPrefix } = extras;
 
-    if (extras.scope === 'listed-pages') {
+    if (extras.scope === 'listed-pages' || extras.scope === 'resumed-subtree') {
       // An empty page has no file in the Vault, and its old path may now be
       // another page's (the renamed page itself, when renamed onto it).
       const pagesWithFiles = pages.filter((page) => page.isEmpty !== true);
