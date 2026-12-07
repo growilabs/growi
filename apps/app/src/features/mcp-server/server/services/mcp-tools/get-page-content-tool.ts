@@ -12,7 +12,6 @@ import type { McpToolDeclaration } from './types';
 
 const NOT_FOUND_OR_FORBIDDEN_MESSAGE =
   'The page was not found, or you are not permitted to view it.';
-const MISSING_INPUT_MESSAGE = 'Either pageId or pagePath must be provided.';
 
 // Mirrors the shared PageContent. The declaration's type below catches a
 // removed required field or a changed type, but not a dropped optional field.
@@ -54,16 +53,12 @@ const getPageContentMcpOutputSchema = z.discriminatedUnion('result', [
     result: z.literal('not_found_or_forbidden'),
     message: z.string(),
   }),
-  z.object({
-    result: z.literal('missing_input'),
-    message: z.string(),
-  }),
 ]);
 
 export type GetPageContentMcpOutput =
   | { readonly result: 'ok'; readonly page: PageContent }
   | {
-      readonly result: 'not_found_or_forbidden' | 'missing_input';
+      readonly result: 'not_found_or_forbidden';
       readonly message: string;
     };
 
@@ -97,8 +92,9 @@ export const getPageContentMcpTool: McpToolDeclaration<
         return { result: 'ok', page: result.page };
       case 'not_found_or_forbidden':
         return notFoundOrForbiddenOutput;
+      // missing_input cannot occur here: the SDK validates the arguments
+      // against inputSchema before run() and answers an input error itself.
       case 'missing_input':
-        return { result: 'missing_input', message: MISSING_INPUT_MESSAGE };
       case 'failed':
         // Same output as not_found_or_forbidden so that an error cannot be
         // used to tell whether a page exists.

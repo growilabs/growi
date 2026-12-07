@@ -196,21 +196,13 @@ export const readPageContent = async (
         ? (page.updatedAt as Date).toISOString()
         : undefined;
 
-    // zod's .default(200) should fire, but assign explicitly so safeLimit
-    // is statically narrowed to a number for the slice math below.
-    const safeLimit = limit ?? 200;
-    // zod's .positive() already rejects offset <= 0; Math.max stays as a
-    // defensive guard for clarity when offset is omitted (first call).
-    const safeOffset = Math.max(1, offset ?? 1);
+    // offset is omitted on the first call, which starts at the first line.
+    const startLine = offset ?? 1;
 
     // Line-based pagination via a single-pass scan: counts totalLines AND
     // extracts the requested slice without materialising every line as a
     // separate string.
-    const { totalLines, slice, hasMore } = scanBody(
-      body,
-      safeOffset,
-      safeLimit,
-    );
+    const { totalLines, slice, hasMore } = scanBody(body, startLine, limit);
 
     // === Mode selection (outline vs content) ===
     // `offset` omitted  → outline mode  (return the heading list; the agent
@@ -221,7 +213,7 @@ export const readPageContent = async (
     // (totalLines <= limit), the first call also returns the content so the
     // agent can answer in a single round-trip without a follow-up call.
     const isFirstCall = offset == null;
-    const fitsInOnePage = totalLines <= safeLimit;
+    const fitsInOnePage = totalLines <= limit;
     const includeOutline = isFirstCall;
     const includeContent = !isFirstCall || fitsInOnePage;
 
@@ -230,8 +222,8 @@ export const readPageContent = async (
     const contentFields = includeContent
       ? {
           content: slice,
-          offset: safeOffset,
-          limit: safeLimit,
+          offset: startLine,
+          limit,
           hasMore,
         }
       : undefined;

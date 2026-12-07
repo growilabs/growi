@@ -217,6 +217,18 @@ describe('createMcpRequestHandler (real MCP SDK)', () => {
     });
   });
 
+  it('answers an input error to a get_page_content call that has neither pageId nor pagePath', async () => {
+    const res = await postLegacy({
+      id: 7,
+      method: 'tools/call',
+      params: { name: 'get_page_content', arguments: {} },
+    });
+
+    expect(res.status).toBe(200);
+    expect(readJsonRpc(res).result).toMatchObject({ isError: true });
+    expect(createActivity).not.toHaveBeenCalled();
+  });
+
   it('lists the two tools with their read-only annotations', async () => {
     const res = await postLegacy({ id: 4, method: 'tools/list' });
 

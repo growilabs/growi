@@ -124,16 +124,6 @@ describe('getPageContentMcpTool', () => {
       expect(isValid(output)).toBe(true);
     });
 
-    it('returns missing_input as a result, not as an exception', async () => {
-      mocks.readPageContent.mockResolvedValue({ kind: 'missing_input' });
-
-      const output = await getPageContentMcpTool.run(caller, input, deps);
-
-      expect(output.result).toBe('missing_input');
-      expect(output).toHaveProperty('message');
-      expect(isValid(output)).toBe(true);
-    });
-
     it('returns exactly the not_found_or_forbidden output for a failure, so an error cannot reveal page existence', async () => {
       mocks.readPageContent.mockResolvedValue({
         kind: 'not_found_or_forbidden',

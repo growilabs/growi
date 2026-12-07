@@ -337,7 +337,7 @@ sequenceDiagram
 | 5.1, 5.2 | ID またはパスで取得 | readPageContent | `Page.findByIdAndViewer` / `findByPathAndViewer` | ツール呼び出し |
 | 5.3, 5.4, 5.5 | ID・パス・総行数、見出し、行の範囲 | readPageContent | 既存の outline / content の動作 | — |
 | 5.6, 5.9 | 存在しない・権限なしを同じ結果に | readPageContent、GetPageContentMcpTool | `not_found_or_forbidden` の固定の出力 | — |
-| 5.7 | 入力が足りない | readPageContent、GetPageContentMcpTool | `missing_input` | — |
+| 5.7 | 入力が足りない | SDK のハンドラ（`readPageContentInputSchema` での入力の検証） | SDK の入力のエラー（`isError: true`） | — |
 | 5.8 | エラーの詳細を含めない | GetPageContentMcpTool、registerMcpTools | 失敗も `not_found_or_forbidden` の固定の出力 | — |
 | 6.1, 6.2, 6.3 | 利用者ごとに数える、429 | McpRouter、RateLimiterPoints | `consumeUserPoints` | 処理の流れ |
 | 6.4 | 未認証は送信元単位 | McpRouter、RateLimiterPoints、RateLimiterConfig | `consumeIpPoints` | 処理の流れ |
@@ -672,7 +672,7 @@ type SearchPagesMcpOutput =
 type GetPageContentMcpOutput =
   | { readonly result: 'ok'; readonly page: PageContent }
   | {
-      readonly result: 'not_found_or_forbidden' | 'missing_input';
+      readonly result: 'not_found_or_forbidden';
       readonly message: string;
     };
 ```
@@ -680,7 +680,7 @@ type GetPageContentMcpOutput =
 - `message` は、`result` ごとに決まった固定の文言である。例外の文面や内部の値を入れない。
 - `get_page_content` は、共有関数の `failed` を `not_found_or_forbidden` と同じ出力に写す。`fallbackOutput` も同じ出力にする。エラーの有無で、ページが存在するかどうかを推測できない（5.6、5.8、5.9）。
 - `search_pages` は、共有関数の `failed` を `search_failed` に写す。`fallbackOutput` も `search_failed` にする。
-- 入力が `inputSchema` に合わないとき（`pageId` も `pagePath` も無い、など）は、SDK が入力のエラーを返す。スキーマを通り抜けた場合は、共有関数が `missing_input` を返す。どちらの経路でも、入力が足りないことが結果として伝わる（5.7）。
+- 入力が `inputSchema` に合わないとき（`pageId` も `pagePath` も無い、など）は、SDK がツールの中身を呼ぶ前に、入力のエラー（`isError: true` のツールの結果）を返す。要件 5.7 は、これで満たす。MCP の出力には `missing_input` を持たせない。MCP でツールを呼ぶのは SDK だけで、SDK は必ず `inputSchema` を通すので、共有関数の `missing_input` には到達しない。返らない結果を `tools/list` の出力の定義に載せないためである。共有関数の `missing_input` は、AI チャットのツールが使うので残す。型の上で残る `missing_input` は、`failed` と同じ出力に写す。
 
 **Implementation Notes**
 
@@ -937,8 +937,9 @@ HTTP の層のエラーと、ツールの結果としてのエラーを分ける
 | バッチのリクエスト | 400、JSON-RPC の Invalid Request（-32600） | McpRouter |
 | ハンドラの読み込みに失敗、SDK のハンドラの例外 | 500、固定の JSON-RPC エラー | McpRouter |
 
-| プロトコルの不正、未知のメソッド、入力がスキーマに合わない | JSON-RPC エラー | SDK のハンドラ |
-| 検索が使えない、検索に失敗、ページが見つからない・権限がない、入力が足りない | 200 の中のツールの結果（`result` と固定の `message`） | MCP 用のツール |
+| プロトコルの不正、未知のメソッド | JSON-RPC エラー | SDK のハンドラ |
+| 入力がスキーマに合わない（ページの ID もパスも無い、を含む） | 200 の中の、SDK の入力のエラー（`isError: true`） | SDK のハンドラ |
+| 検索が使えない、検索に失敗、ページが見つからない・権限がない | 200 の中のツールの結果（`result` と固定の `message`） | MCP 用のツール |
 
 ### Monitoring
 
