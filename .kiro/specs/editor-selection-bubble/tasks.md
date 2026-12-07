@@ -14,7 +14,7 @@
   - _Requirements: 3.1, 3.2, 3.3, 7.5_
   - _Boundary: selection-bubble mixin, SelectionActionButton.module.scss_
 
-- [ ] 1.2 (P) エディタパッケージに React コンポーネントテストの依存を宣言する
+- [x] 1.2 (P) エディタパッケージに React コンポーネントテストの依存を宣言する
   - エディタパッケージの devDependencies に `@testing-library/react` を追加し、ルートから lockfile を更新する（他の pnpm コマンドと並行して install しない）
   - 観測: エディタパッケージの依存として `@testing-library/react` が宣言され lockfile が更新されている。確認のための一時的なテストファイルは残さない（実際の利用は 3.3・3.5 のテストで確かめる）
   - _Requirements: 1.1_
