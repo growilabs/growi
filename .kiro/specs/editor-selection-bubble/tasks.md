@@ -140,3 +140,5 @@
 
 - 2.2: CodeMirror の tooltip は `getCoords` の `left` だけで水平位置を決め、`right` は「表示範囲外なら隠す」判定に使う。基準矩形の `right` は head の右端のまま残す（ずらすと行頭付近でバブルが誤って隠れる）。
 - 2.3: スタイルモジュールのクラスは `styles['selection-bubble']`（ルート = CM が `cm-tooltip` を付ける要素、Bootstrap `btn-group shadow-sm` と併用）と `styles['selection-bubble-button']`（各ボタン、`btn btn-sm` と併用）。CM は tooltip の `position` をインラインスタイルで設定するため、`btn-group` の `position: relative` とは衝突しない。
+- 3.1: happy-dom 15.7.4 では、フォーカスのある EditorView に選択を dispatch すると `selectionchange` が同期的に発火し「Calls to EditorView.update are not allowed while an update is in progress」で落ちる。選択を伴う EditorView のテストは `// @vitest-environment jsdom` を使い、jsdom に無い `Range.prototype.getClientRects` は `beforeAll`/`afterAll` で差し替え、EditorView は `afterEach` で破棄する（未破棄だと測定フレームが後から走り、スイート全体で不定期にエラーになる）。
+- 3.1: `selectionBubble(t)` は配列を返す。`appendExtensions` は配列の各要素を同じ Compartment で包むため、そのまま渡すと「Duplicate use of compartment」になる。フックからは `appendExtensions([extension])` のように 1 要素で渡す。

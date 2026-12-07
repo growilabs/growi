@@ -3,7 +3,7 @@ import { history, undo } from '@codemirror/commands';
 import { EditorSelection, EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import type { TFunction } from 'i18next';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { createBubbleDom } from './selection-bubble-dom.js';
 import { BUBBLE_OPERATIONS } from './selection-bubble-operations.js';
@@ -12,14 +12,27 @@ import { BUBBLE_OPERATIONS } from './selection-bubble-operations.js';
 // relies on its `(key) => string` shape.
 const fakeT = ((key: string): string => `T:${key}`) as unknown as TFunction;
 
-const createView = (doc: string, anchor: number, head: number): EditorView =>
-  new EditorView({
+const views: EditorView[] = [];
+
+// Destroying views cancels CodeMirror's pending measure frame, which would
+// otherwise run after the test ends and call Range APIs jsdom lacks.
+afterEach(() => {
+  for (const view of views.splice(0)) {
+    view.destroy();
+  }
+});
+
+const createView = (doc: string, anchor: number, head: number): EditorView => {
+  const view = new EditorView({
     state: EditorState.create({
       doc,
       selection: EditorSelection.single(anchor, head),
       extensions: [history()],
     }),
   });
+  views.push(view);
+  return view;
+};
 
 const buttonsOf = (root: HTMLElement): HTMLButtonElement[] =>
   Array.from(root.querySelectorAll('button'));
