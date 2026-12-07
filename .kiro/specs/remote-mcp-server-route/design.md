@@ -388,7 +388,7 @@ sequenceDiagram
 - `req.user` を読まない。利用者は、`McpAuth.authenticate` の戻り値だけから得る。セッションと passport より前にマウントするので、`req.user` はそもそも入らない。ログインセッションの Cookie を送っても、認証には影響しない（2.7）。
 - セッションより前にマウントするので、共通処理が行っていた次の 3 つを、自分で行う。
   - メンテナンスモードの判定: 既存の `unavailableWhenMaintenanceModeForApi` を、ルーターの先頭に置く（3.10）。
-  - IP 単位の回数の計数: `consumeIpPoints` を呼ぶ（6.4）。
+  - IP 単位の回数の計数: `consumeIpPoints` を呼ぶ（6.4）。利用者単位の計数（`consumeUserPoints`）とあわせて、メソッドには固定の値を渡し、どの HTTP メソッドも同じ枠で数える（RateLimiterPoints の節）。
   - 送信元の検査: `isAllowedOrigin` で確かめ、許可しない `Origin` には 403 を返す。
 - `@modelcontextprotocol/*` と `@mastra/*` を静的に読み込まない。重い層（`mcp-request-handler.ts`）の読み込みと保持は、`lazy-mcp-request-handler.ts` に任せる。
 - プロセス内に、利用者や接続ごとの状態を持たない。保持するのは、`lazy-mcp-request-handler.ts` が持つ、読み込んだハンドラの Promise だけである。SDK のハンドラも、`subscriptions/listen` の購読をプロセス内に残さない（GrowiMcpServerFactory の `listChanged: false`）。
@@ -827,7 +827,7 @@ export const consumeIpPoints: (
 ) => Promise<void>;
 ```
 
-- MCP のリクエストは、グローバルの制限を通らない。そのため、同じリクエストを 2 つの場所で数えて、同じ枠を 2 回消費することは無い。計数のキーは、グローバルの制限と同じ形式（利用者または IP・エンドポイント・メソッド）でよい。
+- MCP のリクエストは、グローバルの制限を通らない。そのため、同じリクエストを 2 つの場所で数えて、同じ枠を 2 回消費することは無い。計数のキーは、グローバルの制限と同じ形式（利用者または IP・エンドポイント・メソッド）である。キーにメソッドが入るので、MCP のルーターは、`RateLimitTarget` の `method` に、リクエストのメソッドではなく固定の値 `ALL` を渡す。リクエストのメソッドを渡すと、メソッドごとに別の枠で数えることになり、メソッドを変える（または `X-HTTP-Method-Override` を付ける）だけで、上限がメソッドの数だけ緩む。設定の `method: ALL` は、上限の値をどのメソッドにも当てるだけで、枠を 1 つにまとめる働きは無い。
 
 #### 送信元の検査（isAllowedOrigin）
 

@@ -50,9 +50,11 @@ const admit = async (
   req: Request,
   res: Response,
 ): Promise<McpCallerContext | null> => {
+  // The bucket key includes the method, so a fixed one makes every HTTP
+  // method (and X-HTTP-Method-Override) count against the same limit.
   const target: RateLimitTarget = {
     endpoint: MCP_ENDPOINT_PATH,
-    method: req.method,
+    method: 'ALL',
   };
 
   if (!(await isWithinLimit(() => consumeIpPoints(req.ip ?? '', target)))) {

@@ -470,6 +470,22 @@ describe('MCP router (routes/mcp)', () => {
       expect(otherUser.status).toBe(200);
     });
 
+    it('counts every HTTP method against the same per-user limit', async () => {
+      const { token } = await createUserWithToken();
+      const app = buildApp();
+
+      for (let i = 0; i < MAX_REQUESTS; i++) {
+        // biome-ignore lint/performance/noAwaitInLoops: requests are counted one after another
+        const res = await post(app, { headers: bearer(token) });
+        expect(res.status).toBe(200);
+      }
+      const otherMethod = await request(app)
+        .get(MCP_ENDPOINT_PATH)
+        .set(bearer(token));
+
+      expect(otherMethod.status).toBe(429);
+    });
+
     it('answers 429 once the IP exceeds its limit, before authentication decides', async () => {
       const app = buildApp();
 

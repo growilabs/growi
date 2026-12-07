@@ -254,3 +254,4 @@
 - SDK の 2 つのパッケージは `dependencies` に置く。`.next/node_modules/` には現れないが、Express 側（`dist/`）が実行時に読み込むので、本番の配置（`pnpm deploy --prod`）に含まれる必要がある。
 - 本番ビルドの GROWI では、SDK の読み込みで RSS が約 7 MB 増える。リクエストの処理で RSS が約 60 MB 増え、最初の 200 件の後は横ばいになる（V8 のヒープの外。漏れではない）。
 - 本番ビルドをその場で起動するときは、`MONGO_URI` に加えて `MONGODB_URI`・`MONGOLAB_URI`・`MONGOHQ_URL` も使い捨ての DB に向ける（`getMongoUri` で優先される）。Elasticsearch の `auditlogs` インデックスは名前が固定で、`ELASTICSEARCH_URI` では分けられない。
+- 回数制限の共通の部品（`consumeUserPoints`・`consumeIpPoints`）は、`RateLimitTarget` の `method` ごとに別の枠で数える。設定の `method: ALL` は枠をまとめない。MCP のルーターは、どのメソッドも同じ枠で数えるために、固定の `ALL` を渡す。リクエストのメソッドを渡さない。
