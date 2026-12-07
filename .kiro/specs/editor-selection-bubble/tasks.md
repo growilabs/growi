@@ -122,7 +122,7 @@
 
 - [ ] 4. 検証
 
-- [ ] 4.1 自動チェックを通す
+- [x] 4.1 自動チェックを通す
   - `turbo run lint`・`test`・`build` を `@growi/core-styles`（lint）・`@growi/editor`・`@growi/app` に対して実行する
   - 観測: すべて green
   - _Requirements: 7.1, 7.2, 7.5_
@@ -144,3 +144,4 @@
 - 3.1: happy-dom 15.7.4 では、フォーカスのある EditorView に選択を dispatch すると `selectionchange` が同期的に発火し「Calls to EditorView.update are not allowed while an update is in progress」で落ちる。選択を伴う EditorView のテストは `// @vitest-environment jsdom` を使い、jsdom に無い `Range.prototype.getClientRects` は `beforeAll`/`afterAll` で差し替え、EditorView は `afterEach` で破棄する（未破棄だと測定フレームが後から走り、スイート全体で不定期にエラーになる）。
 - 3.1: `selectionBubble(t)` は配列を返す。`appendExtensions` は配列の各要素を同じ Compartment で包むため、そのまま渡すと「Duplicate use of compartment」になる。フックからは `appendExtensions([extension])` のように 1 要素で渡す。
 - 3.5: エディタのコンポーネントテストを jsdom で描画するときは、`CSS.escape` を `vi.stubGlobal` で補い `afterAll` で `vi.unstubAllGlobals()` する。simplebar-react の `getComputedStyle` 未実装ログと act() 警告は stderr に出るが失敗ではない。
+- 4.1: 7 項目を通しで実行すると、apps/app の lint の `tsgo --noEmit` がシグナルで落ち（status null、並列実行によるメモリ不足とみられる）、apps/app のテストは負荷で 3 件がタイムアウトした（contribution-service / i18n-sync no-runtime-dependency / bulk-export-markdown-renderer。本機能とは無関係）。`pnpm run lint:typecheck` の単独実行と、該当 3 ファイルの単独再実行はいずれも成功。他の 5 項目は通しの実行で成功。
