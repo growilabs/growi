@@ -595,6 +595,18 @@ PR のレビューで、`@modelcontextprotocol/server` を直接使う案との�
 - **Trade-offs**: SDK の実装に依る。SDK を上げるときに崩れ得るが、`mcp-request-handler.integ.ts`（`listChanged` の値と、`subscriptions/listen` が期限の内に終わること）が検出する。
 - **Follow-up**: ツールの一覧を動的にする、または更新の通知を持つリソース・プロンプトを公開するときは、`listChanged` を広告し直し、開いたままの接続の扱いを設計する（design.md の Revalidation Triggers）。
 
+#### Decision: 回数の記録の失敗を、上限の超過と区別しない
+
+- **Context**: PR のレビュー（2026-12-07）で、MCP のルーターが `consumeIpPoints`・`consumeUserPoints` の拒否をすべて「上限の超過」として扱う、と指摘された。回数制限のライブラリ（rate-limiter-flexible）は、上限の超過では `RateLimiterRes` を、記録先（MongoDB）の障害では `Error` を返すので、区別はできる。
+- **Alternatives Considered**:
+  1. MCP のルーターだけ、上限の超過のときだけ 429 にし、それ以外は 500 と error ログにする。
+  2. グローバルの制限と MCP のルーターの両方を、同じように直す。
+  3. 区別しない（既存の実装に合わせる）。
+- **Selected Approach**: 3（ユーザー確認済み）。
+- **Rationale**: 既存のグローバルの制限（`features/rate-limiter/middleware/factory.ts`）は、2022 年の最初の実装から、拒否の理由を見ずに 429 を返している。この spec は回数制限の部品を取り出して MCP から呼べるようにしただけで、失敗の扱いは変えていない。1 は、同じ部品を使う 2 つの場所で、障害のときの応答が分かれる。2 は、全ルートの障害のときの応答が 429 から 500 に変わるので、この spec の範囲を超える。
+- **Trade-offs**: MongoDB への書き込みに失敗したとき、MCP のクライアントには 429 が返り、ログには `ip_rate_limited` または `user_rate_limited` が出る。実際の原因（記録先の障害）は、このログからは分からない。リクエストを誤って通すことは無い。
+- **Follow-up**: 既存の実装が区別しないことに、意図を示す記録は見つからなかった（最初の実装は、ライブラリの基本の例と同じ形で、後の整理で `catch` の引数が消えた）。直すなら、回数制限の側で、グローバルの制限と MCP のルーターをあわせて直す。
+
 ### `listChanged` を広告しない形での確認（2026-12-03、タスク 6.4）
 
 タスク 6.2 と同じ形の開発サーバー（使い捨ての DB と Elasticsearch のインデックス、AI は無効、サイト URL は管理 API で設定）で確かめた。トークンはスコープ `read:features:page`、ページを 2 つ作った。`@modelcontextprotocol/server` 2.4.0、Claude Code 2.1.335。検証用のスクリプトは scratchpad に置き、リポジトリには入れていない。確認の後、DB とインデックスは消した。
@@ -785,4 +797,4 @@ PR のレビューで、`@modelcontextprotocol/server` を直接使う案との�
 - 2026-07-28 版の `subscriptions/listen` の扱いが、SDK の実装に依る（`listChanged` を広告しなければ、すぐに完了で閉じる）— SDK を上げるときは、`mcp-request-handler.integ.ts` が崩れを検出する。ツールの一覧を動的にするときは、design.md の Revalidation Triggers に従って、開いたままの接続の扱いを設計する（Decision「ツールの一覧の変更の通知（`listChanged`）を広告しない」）。
 
 ---
-_Updated: 2026-12-07. タスク 7.1 の B の記録を、要件 4.1 を改めた後の内容に直した。Prior: 2026-12-03. 共有のツールの置き場所を features/shared-ai-tools に改めた。Prior: 2026-12-03. 管理画面にメモリの説明を出さない決定に合わせて、「動かない状態のメモリの扱い」の Decision を直した。Prior: 2026-12-03. タスク 7.2 の本番ビルドでの確認を記録した。Prior: 2026-12-03. タスク 7.1 の通しの確認を記録した。Prior: 2026-12-03. タスク 6.4 で、ツールの一覧の変更の通知（`listChanged`）を広告しない Decision と、その形での確認を足し、6.2 の記録と Risks を決まった内容に直した。Prior: 2026-12-02. タスク 6.2 の確認（Verification Checkpoints 5、8 のうち手元のクライアントの部分、`subscriptions/listen` の扱い）を記録した。Prior: 2026-11-27. PR のレビューで確かめられた動作を記録した。Prior: 2026-11-27. 認証の成功の結果に `extra` を持たせる Decision を足した。Prior: 2026-11-27. 置き場所を `features/mcp-server` に改める Decision を足した。Prior: 2026-11-27. `@mastra/mcp` と SDK の比較の検証と、SDK を直接使う Decision を足した。Prior: 2026-11-27. マウントする位置の Decision（セッションより前）と検証の結果を足し、それで覆った記述（3.1、3.2、3.8、3.9）に結論を書いた。Prior: 2026-11-27. PR のレビューを受けて、動かない状態のメモリの扱いの Decision と、共有された計測値を足した。Prior: 2026-11-25. PR のレビューを受けて、後の決定で覆った記述（ギャップ分析の 2 と 3）を直し、Decision を 3 つ足した。Prior: 2026-11-25. 設計の調査と判断（Design Discovery）を足した。Prior: 2026-11-25. 置き場所を `features/mastra` にする決定を、設計への申し送りに足した。Prior: 2026-11-25. パスを `/_api/v3/mcp` にする決定を反映した（1.1 を解決済みにし、`CertifyOrigin` の制約を 3.9 に足した）。Prior: 2026-11-24. ギャップ分析を記録。_
+_Updated: 2026-12-07. PR のレビューを受けて、回数の記録の失敗を上限の超過と区別しない Decision を足した。Prior: 2026-12-07. タスク 7.1 の B の記録を、要件 4.1 を改めた後の内容に直した。Prior: 2026-12-03. 共有のツールの置き場所を features/shared-ai-tools に改めた。Prior: 2026-12-03. 管理画面にメモリの説明を出さない決定に合わせて、「動かない状態のメモリの扱い」の Decision を直した。Prior: 2026-12-03. タスク 7.2 の本番ビルドでの確認を記録した。Prior: 2026-12-03. タスク 7.1 の通しの確認を記録した。Prior: 2026-12-03. タスク 6.4 で、ツールの一覧の変更の通知（`listChanged`）を広告しない Decision と、その形での確認を足し、6.2 の記録と Risks を決まった内容に直した。Prior: 2026-12-02. タスク 6.2 の確認（Verification Checkpoints 5、8 のうち手元のクライアントの部分、`subscriptions/listen` の扱い）を記録した。Prior: 2026-11-27. PR のレビューで確かめられた動作を記録した。Prior: 2026-11-27. 認証の成功の結果に `extra` を持たせる Decision を足した。Prior: 2026-11-27. 置き場所を `features/mcp-server` に改める Decision を足した。Prior: 2026-11-27. `@mastra/mcp` と SDK の比較の検証と、SDK を直接使う Decision を足した。Prior: 2026-11-27. マウントする位置の Decision（セッションより前）と検証の結果を足し、それで覆った記述（3.1、3.2、3.8、3.9）に結論を書いた。Prior: 2026-11-27. PR のレビューを受けて、動かない状態のメモリの扱いの Decision と、共有された計測値を足した。Prior: 2026-11-25. PR のレビューを受けて、後の決定で覆った記述（ギャップ分析の 2 と 3）を直し、Decision を 3 つ足した。Prior: 2026-11-25. 設計の調査と判断（Design Discovery）を足した。Prior: 2026-11-25. 置き場所を `features/mastra` にする決定を、設計への申し送りに足した。Prior: 2026-11-25. パスを `/_api/v3/mcp` にする決定を反映した（1.1 を解決済みにし、`CertifyOrigin` の制約を 3.9 に足した）。Prior: 2026-11-24. ギャップ分析を記録。_

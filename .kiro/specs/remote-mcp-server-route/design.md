@@ -441,6 +441,7 @@ export const factory: (crowi: Crowi) => express.Router;
 **Implementation Notes**
 
 - Integration: 429 の判定は、既存のグローバルの制限と同じく、`consumeUserPoints` が拒否したら 429 とする。
+- **拒否の理由を区別しないのは、既存の実装に意図して合わせた結果である。** `consumeUserPoints` と `consumeIpPoints` は、上限を超えたときのほか、回数の記録先（MongoDB）への書き込みに失敗したときも拒否する。既存のグローバルの制限（`features/rate-limiter/middleware/factory.ts`）は、この 2 つを区別せず、どちらも 429 にする。MCP のルーターも同じにする。書き込みに失敗したときは、429 を返し、ログには `ip_rate_limited` または `user_rate_limited` が出る。レビューで「書き込みの失敗は 500 にすべき」と指摘されうる点だが、MCP だけを直すと GROWI の中で動作が分かれるので、この spec では直さない。直すときは、グローバルの制限とあわせて、回数制限の側で行う（research.md の Decision「回数の記録の失敗を、上限の超過と区別しない」）。
 - Validation: 処理の順序を、ルーターの結合テストで固定する（Testing Strategy）。
 - Risks: claude.ai が `Origin` ヘッダーを送るかは未確認である（Verification Checkpoints）。送る場合は、`isAllowedOrigin` が許可するオリジンに足す。検査を自分で持つので、対処はこの 1 関数で済む。
 
@@ -932,6 +933,7 @@ HTTP の層のエラーと、ツールの結果としてのエラーを分ける
 | 認証に失敗（理由によらず） | 401、固定の JSON-RPC エラー、`WWW-Authenticate` なし | `mcpAuth.respondAuthFailure` |
 | 利用者単位の上限を超過 | 429、固定の JSON-RPC エラー | McpRouter |
 | IP 単位の上限を超過 | 429、固定の JSON-RPC エラー | McpRouter（`consumeIpPoints`） |
+| 回数の記録（MongoDB への書き込み）に失敗 | 429、固定の JSON-RPC エラー。上限の超過と区別しない（既存のグローバルの制限と同じ動作） | McpRouter |
 | バッチのリクエスト | 400、JSON-RPC の Invalid Request（-32600） | McpRouter |
 | ハンドラの読み込みに失敗、SDK のハンドラの例外 | 500、固定の JSON-RPC エラー | McpRouter |
 

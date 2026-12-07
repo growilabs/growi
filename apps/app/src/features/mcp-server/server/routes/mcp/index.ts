@@ -33,6 +33,9 @@ const logger = loggerFactory('growi:features:mcp-server:router');
 const isEndpointRequest = (req: Request): boolean =>
   req.originalUrl.split('?', 1)[0] === MCP_ENDPOINT_PATH;
 
+// A failed write to the rate-limit store is answered like an exceeded limit,
+// as the global rate limiter does (see research.md's Decision on not
+// telling the two apart).
 const isWithinLimit = async (
   consume: () => Promise<void>,
 ): Promise<boolean> => {
