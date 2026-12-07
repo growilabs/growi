@@ -53,7 +53,7 @@
   - _Depends: 1.2, 2.2_
 
 - [ ] 4. 変更を growi-vault-gateway の spec に書き戻し、この spec を消す
-- [ ] 4.1 gateway の requirements.md と design.md を書き直す
+- [x] 4.1 gateway の requirements.md と design.md を書き直す
   - 要件 4.8 を番号を変えずに書き換え、書ききれない条件は 4.25 以降に足す。要件 4.16 の「要件 4.8 の再開での 1 件ずつの移動」を変更後の指示に合わせる
   - design.md の descendants の改名のハンドラと dispatcher の節、Revalidation Triggers を、改名の再開の扱いがはじめからこうであったように書き直す
   - 完了の状態: gateway の requirements.md と design.md だけを読めば、再開の反映の仕方（入れ子でなければフォルダの移動と書き直し、入れ子なら 1 件ずつ、再開の始めの期限の延長）が分かる

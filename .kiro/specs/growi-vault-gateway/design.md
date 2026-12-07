@@ -39,7 +39,7 @@
 - 書く前の共通の入口（RenameGate）: 「走っている改名」「止まった改名」「改名の範囲」の判定と、範囲内の変更を改名の記録に残して書き込みを見送ること。dispatcher・ずれ検出（growi-vault-resilience）・手動の再同期（growi-vault-reconcile）が同じ入口を通る
 - 権限の変更で外れた namespace からの取り除きを、改名の前後どちらのパスにも出すこと
 - 改名の終了の知らせ（ページのイベント `renameFinished`）を受けて、保留したページを書くこと
-- GROWI 本体の改名の記録（`pageoperations`）に「改名の最中に変更されたページ」（`changedPageIds`）を持たせ、改名の終了時に `renameFinished` を発行し、起動時に再開を待つ改名の期限を「今」にそろえること
+- GROWI 本体の改名の記録（`pageoperations`）に「改名の最中に変更されたページ」（`changedPageIds`）を持たせ、改名の終了時に `renameFinished` を発行し、起動時に再開を待つ改名の期限を「今」にそろえること。中断した v5 の改名の再開を、descendants の改名の知らせ（`updateMany`）で再開として伝え、再開の始めに改名の記録の期限を 1 回延ばすこと
 - 初回有効化 / 災害復旧時の bootstrap 主導（pages cursor stream + seed instructions 発行）
 - vault-manager への compose-view RPC 呼び出し
 - git request body の vault-manager への透過 proxy
@@ -68,8 +68,12 @@
 - dispatcher が instruction を書く時点: 走っている改名の範囲にあるページは、改名が終わるまで書かれない（RenameGate）。dispatcher の書き込みの時点を前提にする仕組みを足すときは、この遅れを考える
 - 改名の記録の期限の延長の仕方（`autoUpdateExpiryDate` の間隔、`TIME_TO_ADD_SEC`）、または `isProcessable()`（記録の期限が過ぎていて、再開してよいかを返す関数）の意味が変わる
 - 改名の記録を消す場所が `renameSubOperation` 以外にも増える、または改名の記録を作らない v5 の改名経路が増える（`renameFinished` が出ず、保留したページが改名の終了時に書かれない）
-- 改名中に止められる操作（`canOperate` の対象）が変わる。とくに作成・削除が改名中に行えるようになる場合（RenameGate は作成・削除を保留の対象にしていない）
+- 改名中に止められる操作（`canOperate` の対象）が変わる。とくに作成・削除が改名中に行えるようになる場合（RenameGate は作成・削除を保留の対象にしていない）。また、残っている改名の記録（期限切れを含む）の旧パス・新パスの配下での作成・改名・削除・複製を断らなくなる場合（入れ子でない改名の再開は、中断から再開までのあいだに、改名と関係のないページが旧パスの配下に現れないことを前提にしている。現れると、再開の `rename-prefix` がそのファイルまで新パスへ運ぶ）
 - 起動から `afterExpressServerReady`（サーバーが要求を受け付け始めた後に、中断した改名を再開する処理）までにかかる時間が、止まったとみなす猶予（`RENAME_STUCK_GRACE_MS`、10 分）に近づく
+- vault-manager の `rename-prefix` が、移動元が無いときに何かをする、または移動先と合わせるときに移動元のファイルを残すように変わる（入れ子でない改名でも、2 回当てた結果が変わり、改名の再開のフォルダの移動が使えなくなる）
+- PageService の改名の再開が、すでに新パスにある descendants も `updateMany` に載せる、またはバッチの DB 更新の後のページを載せるように変わる（再開の 1 件ずつの移動と最新の内容の書き直しは、載ったページの旧パスと版を使う）
+- RenameGate が、改名の処理そのものが出す指示（`rename-prefix`、最新の内容の書き直し、1 件ずつの移動）も保留するように変わる（要件 4.16）
+- `updateMany` の第 4 引数（`PageUpdateManyEventExtras`）を読む購読者が増える（新しい購読者は `subtree`・`resumed-subtree`・`listed-pages` の 3 通りを扱う必要がある）
 
 ---
 
@@ -153,6 +157,7 @@ apps/app/src/features/growi-vault/
 │   ├── services/
 │   │   ├── vault-namespace-mapper.ts  # ACL → namespace 集合 / page → namespace 計算
 │   │   ├── vault-dispatcher.ts        # PageService event 購読 + vault_instructions 書き込み
+│   │   ├── vault-descendants-rename-handler.ts # descendants の改名の知らせ（updateMany）を受け、移動の指示を選ぶ
 │   │   ├── rename-gate.ts             # 書く前の共通の入口（改名の範囲の判定、保留の記録、止まった改名の引き取り）
 │   │   ├── vault-rename-finished-handler.ts # renameFinished を受け、保留したページを書く
 │   │   ├── vault-bootstrapper.ts      # bootstrap 主導（reset-all + pages cursor → seed instructions）
@@ -189,8 +194,8 @@ packages/core/src/interfaces/vault/
 - `packages/core/package.json` — `./dist/interfaces/vault` の export を追加
 - `apps/app/src/server/models/page-operation.ts` — 欄 `changedPageIds`（ObjectId の配列）を追加
 - `apps/app/src/server/service/page-operation.ts` — `init()` で、`actionStage: Sub` の rename の記録のうち期限が過ぎたものの期限を「今」にそろえる
-- `apps/app/src/server/service/page/index.ts` — `renameSubOperation` の最後で、消した記録から `renameFinished` を発行する
-- `apps/app/src/server/events/page.ts` — `renameFinished` の引数の型（`PageRenameFinishedEvent`）を追加
+- `apps/app/src/server/service/page/index.ts` — `renameSubOperation` の最後で、消した記録から `renameFinished` を発行する。`resumeRenameSubOperation` で、再開の始めに記録の期限を 1 回延ばし、descendants の知らせを `resumed-subtree` にする
+- `apps/app/src/server/events/page.ts` — `renameFinished` の引数の型（`PageRenameFinishedEvent`）と、`updateMany` の第 4 引数の型（`PageUpdateManyEventExtras`）の `resumed-subtree` を追加
 
 ---
 
@@ -403,9 +408,23 @@ interface VaultInstructionPayload {
   readonly newPrefix?: string;
 }
 
+/** Pages already renamed in the DB, each with its path after the rename. */
+interface PagesRelocatedEvent {
+  readonly pages: ReadonlyArray<{
+    readonly page: DispatchedPage;
+    readonly pagePath: string;
+    readonly revisionId: string;
+  }>;
+}
+
 interface VaultDispatcher {
   onPageChanged(event: PageChangedEvent): Promise<void>;
   onBulkOperation(event: BulkPageOperationEvent): Promise<void>;
+  /**
+   * Writes the current content of renamed pages at their new paths, as part
+   * of the rename itself (not held by the rename gate).
+   */
+  onPagesRelocated(event: PagesRelocatedEvent): Promise<void>;
 }
 ```
 
@@ -419,6 +438,7 @@ interface VaultDispatcher {
   - `remove` を伴う操作（`delete` / ACL 変更 / 単一ページ rename）は、発行の前に、同じページの coalesce 待ちの `upsert` を対象 namespace のバッファから取り除く（待機中の `upsert` が後から書き込まれて `remove` を打ち消すのを防ぐ）
   - `rename-prefix` を発行する前に、対象 namespace のバッファで coalesce 待ちになっている `upsert` のうち、パスが `<旧 prefix>/` で始まるものを新 prefix のパスに書き換える（待機中の `upsert` が、ディレクトリの移動後に旧パスへファイルを作り直すのを防ぐ）。書き換えの前に、RenameGate の判定を待っている処理（判定から instruction を積み終えるまで）がすべて終わるのを待つ。理由は 2 つある。1 つ目に、旧パスで判定された `upsert` がまだバッファに積まれていないと、書き換えから漏れる。2 つ目に、判定を待っている旧パスへの `remove` が、`rename-prefix` の後に書かれてしまう。待った後に始まる判定は、すでに走っている改名に出会って保留になる
 - 単一ページ rename（`onPageRenamed`）: `current` 配列の各 namespace に `remove`（oldPath）+ `upsert`（newPath）を 1 件ずつ。ページ自身は namespace tree 上で blob（`<name>.md`）として保持されるため、ディレクトリ subtree 移動である `rename-prefix` では再配置できない（`rename-prefix` は `type === 'tree'` のエントリのみ移動する）。remove + upsert で blob を確実に旧パスから削除し新パスに再作成する。grant は rename で不変なので old/new は同一 namespace 集合に属する
+- 動いたページの最新の内容の書き直し（`onPagesRelocated`）: 改名の再開で、DB ではもう新パスにあるページの最新の版を、新パスにまとめて書く（要件 4.8、4.25）。ページごとに `computePageNamespaces(page).current` で namespace を求め、namespace ごとに entries（pageId・新パス・revisionId）を集めて `bulk-upsert` を書く。chunk size 上限を超えれば分ける（coalesce の書き出しと同じ処理を使う）。書く前に、そのページの coalesce 待ちの `upsert` を対象 namespace のバッファから取り除く（旧パスの `upsert` が後から書かれないようにする）。版の無いページは呼び出し側で除く
 
 **走っている改名の範囲にあるページ（要件 4.9〜4.24）**
 
@@ -434,7 +454,7 @@ interface VaultDispatcher {
 - ACL 変更で外れた namespace への `remove` は保留しない。`held` なら `pathsAcrossRenames(pagePath, renames)`（ページのパスと、それを保留した改名それぞれの前後に読み替えたパス）のすべてに出す。`write` なら RenameGate が返したパスに、`gone` ならイベントのパスに出す。いまも属する namespace への `upsert` は、`write` で版があるときだけ書く
 - RenameGate の判定は非同期なので、同じページのイベントはページごとの列で届いた順に処理する（先のイベントの `upsert` が、後のイベントの `remove` より後に積まれないように）
 - `admit` が失敗した（DB の一時的な失敗など）ときは、WARN ログを残し、イベントのパスで `write` として書く。保存は遅らせず、失敗させない（要件 4.17）
-- `delete`、`onPageRenamed`、`onBulkOperation`（改名の処理そのものが出す指示）は RenameGate を通さない（要件 4.16）。作成・削除は改名の範囲では `canOperate` で止まる
+- `delete`、`onPageRenamed`、`onBulkOperation`、`onPagesRelocated`（改名の処理そのものが出す指示）は RenameGate を通さない（要件 4.16）。作成・削除は改名の範囲では `canOperate` で止まる
 
 **coalesce 挙動**
 
@@ -444,7 +464,18 @@ interface VaultDispatcher {
 
 **prefix primitive（親ページのバルク操作）**
 
-- 親ページ rename: 2 経路に分離する。(1) rename されたページ**自身**の blob は `'rename'` イベント購読 → `onPageRenamed`（remove + upsert、上記「単一ページ操作」参照）で再配置する。(2) **descendants** は `pageEvent.emit('updateMany', pages, user, extras)`（`extras` は `PageUpdateManyEventExtras`）を購読して移動する。`scope: 'subtree'`（v5）では、namespace が初めて現れたバッチで、その namespace に `rename-prefix` を 1 件出す（同じ rename の後続バッチでは出さない。rename の区別は `operation` の同一性で行う）。`scope: 'listed-pages'`（v4 と、中断した v5 の rename の再開）では、event のページごとに `onPageRenamed` で remove + upsert する（空ページは Vault にファイルが無いので移さない）。`rename-prefix` は旧パスのディレクトリ（subtree）を移すだけで、ページ自身の blob（`<name>.md`）はディレクトリの外にあるので動かさない。自分の配下への rename（`/a` → `/a/b`）では、(1) で書かれたページ自身の新しい blob（`a/b.md`）が旧ディレクトリの中に入るが、vault-manager はそれを移動せずその位置に残す。そのため両経路を併用しても、旧パスの blob・subtree は残らず、ページ自身の blob が descendants 側へ運ばれることもない
+- 親ページ rename: 2 経路に分離する。(1) rename されたページ**自身**の blob は `'rename'` イベント購読 → `onPageRenamed`（remove + upsert、上記「単一ページ操作」参照）で再配置する。(2) **descendants** は `pageEvent.emit('updateMany', pages, user, extras)`（`extras` は `PageUpdateManyEventExtras`）を購読して移動する。`scope: 'subtree'`（v5）では、namespace が初めて現れたバッチで、その namespace に `rename-prefix` を 1 件出す（同じ rename の後続バッチでは出さない。rename の区別は `operation` の同一性で行う）。`scope: 'listed-pages'`（v4 互換処理）では、event のページごとに `onPageRenamed` で remove + upsert する（空ページは Vault にファイルが無いので移さない）。中断した v5 の rename の再開（`scope: 'resumed-subtree'`）は下の「中断した改名の再開」のとおりに移す。`rename-prefix` は旧パスのディレクトリ（subtree）を移すだけで、ページ自身の blob（`<name>.md`）はディレクトリの外にあるので動かさない。自分の配下への rename（`/a` → `/a/b`）では、(1) で書かれたページ自身の新しい blob（`a/b.md`）が旧ディレクトリの中に入るが、vault-manager はそれを移動せずその位置に残す。そのため両経路を併用しても、旧パスの blob・subtree は残らず、ページ自身の blob が descendants 側へ運ばれることもない
+- 中断した改名の再開（要件 4.8、4.25、4.26）: 購読の処理（`vault-descendants-rename-handler.ts`）は、`scope: 'resumed-subtree'` の知らせを、旧パスと新パスが入れ子かどうかで 2 通りに移す。知らせに載るのは、再開で rename された（中断の前にはまだ動いていなかった）descendants だけで、`operation` は 1 回の再開の全バッチで同じもので、再開ごとに新しく作られる
+  - 入れ子でない改名: `subtree` と同じく、`operation` ごとに namespace が初めて現れたバッチで `rename-prefix` を 1 件出す。加えて、どのバッチでも（新しく動かす namespace が無いバッチでも、`rename-prefix` の書き込みに失敗したバッチでも）、空ページと版の無いページを除いたページを、`convertToNewAffiliationPath` で求めた新パスで `onPagesRelocated` に渡す。`rename-prefix` は移動元のディレクトリが無ければ何もせず、移動先があれば中身を合わせるので、中断の前にその namespace のフォルダがすでに移っていても、もう一度当てて結果は変わらない。合わせるときは移動先のファイルを残すので、改名が止まったとみなされてから再開されるまでのあいだに旧パスへ書かれた新しい内容は、`rename-prefix` だけでは消える。それを新パスに戻すのが `onPagesRelocated` の書き直しである。書き直しと `rename-prefix` はどちらが先に処理されても結果は同じになる（書き直しが先なら、合わせるときに移動先の最新のファイルが残る。後なら上書きする）
+  - 入れ子の改名（新パスが旧パスの配下にある、または旧パスが新パスの配下にある）: `listed-pages` と同じく、ページごとに `onPageRenamed` で remove + upsert する。`rename-prefix` をもう一度当てると、`/a` → `/a/b` ではディレクトリがもう一段入れ子になり、`/a/b` → `/a` では移し終えたファイルがもう一度動いて配置が崩れる（research.md の Decision 9）
+  - 入れ子かどうかは、ページのパスの文字列だけで決める。区切りの `/` を含めて比べるので、`/a` と `/ab` は入れ子ではない。`/` の改名は GROWI が許さないので考えない
+
+```typescript
+/** True when one prefix lies under the other, e.g. /a -> /a/b or /a/b -> /a. */
+const isNestedRename = (oldPrefix: string, newPrefix: string): boolean =>
+  newPrefix.startsWith(`${oldPrefix}/`) || oldPrefix.startsWith(`${newPrefix}/`);
+```
+
 - 親ページ grant 一括変更: 影響を受けた各 page に対して per-page `acl-change` instruction を発行（remove from previous namespaces + upsert to current namespaces）。`pageEvent.emit('descendantsGrantChanged', { affectedPages, user })` を購読する
 
 **実装ノート**
@@ -485,7 +516,7 @@ sequenceDiagram
 ```
 
 **用語**
-- **走っている改名**: `pageoperations` の記録のうち、`actionType: Rename`、`actionStage: Sub`（`renameSubOperation` が配下のページを移しているあいだの記録）、`unprocessableExpiryDate > now - RENAME_STUCK_GRACE_MS` のもの。`renameSubOperation` の処理中は、期限が 5 秒ごとに「今から 10 秒後」へ延長される。`actionStage: Main` の記録は含めない（`actionStage: Main` のあいだはまだ `rename-prefix` が出ないので、旧パスに書いたものは後のフォルダの移動で運ばれる）
+- **走っている改名**: `pageoperations` の記録のうち、`actionType: Rename`、`actionStage: Sub`（`renameSubOperation` が配下のページを移しているあいだの記録）、`unprocessableExpiryDate > now - RENAME_STUCK_GRACE_MS` のもの。`renameSubOperation` の処理中は、期限が 5 秒ごとに「今から 10 秒後」へ延長される。改名の再開では、descendants を移し始める前にも 1 回延ばす（下の「PageService の改名の再開」）。`actionStage: Main` の記録は含めない（`actionStage: Main` のあいだはまだ `rename-prefix` が出ないので、旧パスに書いたものは後のフォルダの移動で運ばれる）
 - **止まった改名**: 上の条件のうち、期限だけが外れた `actionStage: Sub` の記録（期限切れが猶予を超えたもの）
 - **改名の範囲**: ページのパスが記録の `fromPath` か `toPath` の配下（`<path>/` で始まる）にあること。ページがすでに移ったかどうかは区別しない。走っている改名の一覧を読み、範囲の判定はメモリ上で行う（正規表現の問い合わせを使わない）
 - `RENAME_STUCK_GRACE_MS` は 10 分。起動から再開までより十分に長く、`renameSubOperation` が延長を止めてから「止まった」とみなすまでの時間でもある
@@ -585,6 +616,38 @@ declare function pathsAcrossRenames(
 - `actionStage: Main` の記録を消した後、`actionStage: Sub` の rename の記録のうち、期限がすでに過ぎているもの（`unprocessableExpiryDate < now`）だけ、期限を「今」にする。これで、起動から再開までのあいだも、その改名は猶予のうちは「走っている」とみなされる（要件 4.13）。再開が始まれば、期限はまた延長され続ける
 - 「今」より先にはしない。先にすると `resumeRenameSubOperation` の `isProcessable()`（期限が過ぎているか）が偽になり、`afterExpressServerReady()` の再開が拒否される
 - 期限が未来にある記録は変えない。期限は、同じ改名を 2 か所で同時に処理しないための印でもあり、ローリング更新などで別のプロセスがまだ処理している改名の期限を戻すと、新しいプロセスがそれを再開して二重に処理しうる。期限が過ぎた記録は誰も処理していないので、「今」にしても印の意味は変わらない
+
+#### PageService の改名の再開
+- `resumeRenameSubOperation` は、`isProcessable()` の確認の後、`renameSubOperation` を呼ぶ前に、`PageOperation.extendExpiryDate` で記録の期限を 1 回延ばす（要件 4.27）。`renameSubOperation` の期限の自動延長（`autoUpdateExpiryDate`）は 5 秒ごとで、最初の延長は 5 秒後である。期限を延ばさずに、止まった改名を再開すると、その 5 秒のあいだ RenameGate は改名を止まったとみなし、範囲内の変更を旧パスへすぐ書く。その `upsert` がすでに出た `rename-prefix` の後に処理されると旧フォルダが作り直され、入れ子でない改名の再開ではそれを消す指示がどこからも出ない
+- 延ばすのは確認の後である。確認の前に延ばすと `isProcessable()` が偽になり、再開が拒否される（`PageOperationService.init` が期限を「今」より先にしないのと同じ理由）。起動時の再開では `init()` が期限を「今」にそろえているので、この延長で扱いは変わらない
+- `resumeRenameSubOperation` は `renameSubOperation` に `'resumed-subtree'` を渡す。`renameDescendantsWithStream` は、`subtree` と `resumed-subtree` のとき、呼び出し 1 回ごとに新しい `operation` を作り、全バッチの `updateMany` に付ける。v4 互換処理の `listed-pages` には付けない
+- 再開で descendants をたどる処理は、すでに新パスにあるページを `updateMany` に載せない。載せるのは、バッチの DB 更新の前に読んだページ（旧パスと、そのときの `revision` を持つ）である
+
+```typescript
+type PageUpdateManyEventExtras =
+  | {
+      /** Every page on the page tree under oldPagePathPrefix was renamed (v5). */
+      readonly scope: 'subtree';
+      readonly oldPagePathPrefix: string;
+      readonly newPagePathPrefix: string;
+      /** The same object for every batch of one rename, a new one per rename. */
+      readonly operation: object;
+    }
+  | {
+      /** An interrupted v5 rename, resumed: only the descendants not moved yet. */
+      readonly scope: 'resumed-subtree';
+      readonly oldPagePathPrefix: string;
+      readonly newPagePathPrefix: string;
+      /** The same object for every batch of one resume, a new one per resume. */
+      readonly operation: object;
+    }
+  | {
+      /** Only the listed pages were renamed (v4 skips pages the user may not edit). */
+      readonly scope: 'listed-pages';
+      readonly oldPagePathPrefix: string;
+      readonly newPagePathPrefix: string;
+    };
+```
 
 #### PageService Event Contract
 
@@ -875,8 +938,8 @@ PAT = extractAccessToken(req)                       // Bearer > X-GROWI-ACCESS-T
 | 1（git HTTP エンドポイント） | VaultGatewayRouter |
 | 2（PAT 認証 / 利用者を特定できない要求の拒否 / reverse proxy 共存） | VaultPatAuth（credential adapter）、VaultAuthChallenge、認証・認可ミドルウェア構成、VaultGatewayRouter |
 | 3（namespace 計算） | VaultNamespaceMapper |
-| 4.1〜4.8（vault_instructions 書き込み） | VaultDispatcher、VaultInstructionModel |
-| 4.9〜4.17（走っている改名の範囲にあるページの反映を保留する） | RenameGate、VaultDispatcher、PageOperationService.init（4.13） |
+| 4.1〜4.8、4.25、4.26（vault_instructions 書き込み、中断した改名の再開の移動） | VaultDispatcher（descendants の改名の購読の処理を含む）、VaultInstructionModel、PageService の改名の再開（4.8 の知らせ） |
+| 4.9〜4.17、4.27（走っている改名の範囲にあるページの反映を保留する） | RenameGate、VaultDispatcher、PageOperationService.init（4.13）、PageService の改名の再開（4.27） |
 | 4.18〜4.24（改名の終了時に、保留したページを反映する） | RenameFinishedHandler、PageService Event Contract、PageOperation（`changedPageIds`）、VaultDispatcher（4.20）、RenameGate（4.21、4.23 の `takeOverStuckChanges`。ずれ検出側は growi-vault-resilience の DriftDetector） |
 | 5（bootstrap） | VaultBootstrapper、VaultSyncStateModel |
 | 6（vault-manager 通信） | VaultManagerClient |
