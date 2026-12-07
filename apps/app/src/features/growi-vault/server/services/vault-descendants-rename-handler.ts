@@ -35,16 +35,9 @@ const isNestedRename = (oldPrefix: string, newPrefix: string): boolean =>
 
 /**
  * Builds the subscriber for the page 'updateMany' event, which PageService
- * emits for each batch of renamed descendants.
- *
- * - 'subtree': moves the old directory in every namespace that holds a
- *   descendant, once per operation, in the first batch that contains it.
- * - 'resumed-subtree', not nested: moves the directories the same way, then
- *   rewrites every batch's pages at their new paths.
- * - 'listed-pages', and 'resumed-subtree' when nested: relocates the pages in
- *   the event one by one. Moving the folder again on a resume, after the
- *   interrupted run already moved it, would nest the directory one level
- *   deeper for a nested rename.
+ * emits for each batch of renamed descendants. A resumed nested rename is
+ * moved page by page: moving its folder again, after the interrupted run
+ * already moved it, would nest the directory one level deeper.
  */
 export const createVaultDescendantsRenameHandler = (
   dispatcher: DescendantsRenameDispatcher,
@@ -105,14 +98,15 @@ export const createVaultDescendantsRenameHandler = (
         page.path,
       );
 
-    if (
+    // An empty page has no file in the Vault, and its old path may now be
+    // another page's (the renamed page itself, when renamed onto it).
+    const pagesWithFiles = pages.filter((page) => page.isEmpty !== true);
+
+    const movesPageByPage =
       extras.scope === 'listed-pages' ||
       (extras.scope === 'resumed-subtree' &&
-        isNestedRename(oldPagePathPrefix, newPagePathPrefix))
-    ) {
-      // An empty page has no file in the Vault, and its old path may now be
-      // another page's (the renamed page itself, when renamed onto it).
-      const pagesWithFiles = pages.filter((page) => page.isEmpty !== true);
+        isNestedRename(oldPagePathPrefix, newPagePathPrefix));
+    if (movesPageByPage) {
       await Promise.all(
         pagesWithFiles.map((page) =>
           warnOnFailure(
@@ -136,12 +130,11 @@ export const createVaultDescendantsRenameHandler = (
     );
     if (extras.scope !== 'resumed-subtree') return;
 
-    const relocated = pages.flatMap((page) => {
+    const relocated = pagesWithFiles.flatMap((page) => {
       const revisionId = resolveRevisionId(page.revision);
-      if (page.isEmpty === true || !revisionId) {
-        return [];
-      }
-      return [{ page, pagePath: newPathOf(page), revisionId }];
+      return revisionId
+        ? [{ page, pagePath: newPathOf(page), revisionId }]
+        : [];
     });
     if (relocated.length === 0) return;
     await warnOnFailure(dispatcher.onPagesRelocated({ pages: relocated }));
