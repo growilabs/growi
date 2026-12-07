@@ -101,11 +101,12 @@
   - _Boundary: CodeMirrorEditorMain_
   - _Depends: 3.3_
 
-- [ ] 3.5 (P) コメント入力欄のラッパーに、バブルを出すかを決める prop を追加する
+- [x] 3.5 (P) コメント入力欄のラッパーに、バブルを出すかを決める prop を追加する
   - バブルを出すかを決める prop（既定は出さない）を追加し、その値でフックを呼ぶ。この prop は内側のエディタへは渡さない
   - インラインコメントの入力欄・差分画面・読み取り専用エディタ側のコードは変更しない
   - コンポーネントテストで、prop なしでは非空選択でもバブルが出ず、prop ありでは出ることを確かめる（エディタはテストごとに別のキーで取得する）
   - happy-dom で描画できない場合は、3.3 のフックのテストと 3.6 の props 検証の 2 段で代替し、採った方法をこのタスクの詳細に追記する
+  - 採った方法: 代替ではなく本来の方法（実コンポーネントを `@testing-library/react` で描画）。環境は happy-dom ではなく jsdom で、jsdom に無い `Range.prototype.getClientRects` と `CSS.escape`（ツールバーの reactstrap `UncontrolledTooltip` が使用）だけを差し替え、GROWI のコンポーネントはモックしていない
   - 観測: 上記のテスト（または代替）が通り、`turbo run test --filter @growi/editor` が通る
   - _Requirements: 1.1, 1.4_
   - _Boundary: CodeMirrorEditorComment_
@@ -142,3 +143,4 @@
 - 2.3: スタイルモジュールのクラスは `styles['selection-bubble']`（ルート = CM が `cm-tooltip` を付ける要素、Bootstrap `btn-group shadow-sm` と併用）と `styles['selection-bubble-button']`（各ボタン、`btn btn-sm` と併用）。CM は tooltip の `position` をインラインスタイルで設定するため、`btn-group` の `position: relative` とは衝突しない。
 - 3.1: happy-dom 15.7.4 では、フォーカスのある EditorView に選択を dispatch すると `selectionchange` が同期的に発火し「Calls to EditorView.update are not allowed while an update is in progress」で落ちる。選択を伴う EditorView のテストは `// @vitest-environment jsdom` を使い、jsdom に無い `Range.prototype.getClientRects` は `beforeAll`/`afterAll` で差し替え、EditorView は `afterEach` で破棄する（未破棄だと測定フレームが後から走り、スイート全体で不定期にエラーになる）。
 - 3.1: `selectionBubble(t)` は配列を返す。`appendExtensions` は配列の各要素を同じ Compartment で包むため、そのまま渡すと「Duplicate use of compartment」になる。フックからは `appendExtensions([extension])` のように 1 要素で渡す。
+- 3.5: エディタのコンポーネントテストを jsdom で描画するときは、`CSS.escape` を `vi.stubGlobal` で補い `afterAll` で `vi.unstubAllGlobals()` する。simplebar-react の `getComputedStyle` 未実装ログと act() 警告は stderr に出るが失敗ではない。
