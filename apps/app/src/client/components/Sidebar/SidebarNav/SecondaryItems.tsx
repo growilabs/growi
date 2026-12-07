@@ -18,6 +18,15 @@ const PersonalDropdown = dynamic(
   },
 );
 
+// Client-only: the selected theme is read from localStorage, so SSR cannot know which item is checked
+const ColorModeDropdown = dynamic(
+  () => import('./ColorModeDropdown').then((mod) => mod.ColorModeDropdown),
+  {
+    ssr: false,
+    loading: () => <SkeletonItem />,
+  },
+);
+
 type SecondaryItemProps = {
   label: string;
   href: string;
@@ -51,7 +60,7 @@ export const SecondaryItems: FC = memo(() => {
         <SecondaryItem label="Admin" iconName="settings" href="/admin" />
       )}
       <SecondaryItem label="Trash" href="/trash" iconName="delete" />
-      {!isGuestUser && <PersonalDropdown />}
+      {isGuestUser ? <ColorModeDropdown /> : <PersonalDropdown />}
     </div>
   );
 });
