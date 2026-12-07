@@ -6,7 +6,6 @@ import { useTranslation } from 'next-i18next';
 import { debounce } from 'throttle-debounce';
 
 import { useCreatePage } from '~/client/services/create-page/use-create-page';
-import { exist } from '~/client/services/page-operation';
 import { useToastrOnError } from '~/client/services/use-toastr-on-error';
 
 import PagePathAutoComplete from './PagePathAutoComplete';
@@ -58,12 +57,12 @@ export const PageCreateUnderForm = ({
     setIsSubmitting(true);
 
     try {
-      const target = await resolvePageCreateTarget(
-        pageNameInput,
-        async (path) => (await exist(path)).isExist,
-      );
       await create(
-        { ...target, wip: true, origin: Origin.View },
+        {
+          ...resolvePageCreateTarget(pageNameInput),
+          wip: true,
+          origin: Origin.View,
+        },
         { onTerminated },
       );
     } finally {

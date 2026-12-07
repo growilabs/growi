@@ -10,21 +10,14 @@ type PageCreateTarget =
 
 /**
  * Interpret the "Create under" input of PageCreateModal.
- * The root, or an existing page written with a trailing '/', designates the parent of an untitled page;
+ * An empty input or one ending with '/' designates the parent of an untitled page;
  * any other input designates the page to create.
  */
-export const resolvePageCreateTarget = async (
-  input: string,
-  isExistingPage: (path: string) => Promise<boolean>,
-): Promise<PageCreateTarget> => {
+export const resolvePageCreateTarget = (input: string): PageCreateTarget => {
   const trimmed = input.trim();
   const targetPath = normalizePath(trimmed);
 
-  const isParentDesignated =
-    targetPath === '/' ||
-    (trimmed.endsWith('/') && (await isExistingPage(targetPath)));
-
-  return isParentDesignated
+  return trimmed === '' || trimmed.endsWith('/')
     ? { parentPath: targetPath }
     : { path: targetPath, parentPath: getParentPath(targetPath) };
 };

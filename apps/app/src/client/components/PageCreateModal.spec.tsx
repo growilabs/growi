@@ -6,7 +6,6 @@ import { createStore, Provider } from 'jotai';
 import { usePageCreateModalActions } from '~/states/ui/modal/page-create';
 
 const mockCreate = vi.hoisted(() => vi.fn());
-const mockExist = vi.hoisted(() => vi.fn());
 
 vi.mock('next-i18next', () => ({
   useTranslation: () => ({
@@ -19,9 +18,6 @@ vi.mock('react-i18next', () => ({
 }));
 vi.mock('~/client/services/create-page/use-create-page', () => ({
   useCreatePage: () => ({ isCreating: false, create: mockCreate }),
-}));
-vi.mock('~/client/services/page-operation', () => ({
-  exist: mockExist,
 }));
 vi.mock('~/client/services/create-page', () => ({
   useCreateTemplatePage: () => ({ createTemplate: vi.fn() }),
@@ -69,9 +65,6 @@ const clickCreateUnder = () =>
 
 beforeEach(() => {
   mockCreate.mockResolvedValue(undefined);
-  mockExist.mockImplementation(async (path: string) => ({
-    isExist: path === '/Sandbox',
-  }));
 });
 
 afterEach(() => {
@@ -128,20 +121,16 @@ describe('PageCreateModal "Create under" form', () => {
     );
   });
 
-  it('creates the typed page when the input ends with "/" but the page does not exist yet', async () => {
+  it('creates an untitled page under the typed path when the input ends with "/"', async () => {
     renderClosedModal();
 
     await userEvent.click(screen.getByText('open-on-sandbox'));
     await userEvent.type(getCreateUnderInput(), 'new-child/');
     await clickCreateUnder();
 
-    expect(mockCreate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        path: '/Sandbox/new-child',
-        parentPath: '/Sandbox',
-      }),
-      expect.anything(),
-    );
+    const [params] = mockCreate.mock.calls[0];
+    expect(params).toMatchObject({ parentPath: '/Sandbox/new-child' });
+    expect(params).not.toHaveProperty('path');
   });
 
   it('sends only one create request while the previous one is still in progress', async () => {
