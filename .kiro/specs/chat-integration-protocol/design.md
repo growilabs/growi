@@ -1,7 +1,7 @@
 # Technical Design — chat-integration-protocol
 
 > umbrella spec: [chat-integration](../chat-integration/)。要件は umbrella の `requirements.md` が持つ。
-> 本書は要件 ID を参照するだけで、番号を振り直さない。設計判断の根拠（決定 1〜10）は umbrella の `research.md`。
+> 本書は要件 ID を参照するだけで、番号を振り直さない。設計判断の根拠（決定 1〜22）は umbrella の `research.md`。
 
 ## Overview
 

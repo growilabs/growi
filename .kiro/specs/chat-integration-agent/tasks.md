@@ -208,7 +208,7 @@
     - umbrella `chat-integration/requirements.md`: 要件 1・2・11・14 の末尾に追記し、要件 5 を置き換え（5.1〜5.6 は番号を残して廃止と記す）、要件 15 を足す。2.9 の括弧の中を「定期処理は 5 分に 1 回なので、書き留めてからおよそ 15 分以内」に直す。Out of scope の決定 4 を外し、In scope に「GROWI の AI Agent への依頼」を足す
     - `chat-integration-protocol`・`chat-integration-proxy`・`chat-integration-app` の design.md に、本 spec の design.md の該当する節を、それぞれの spec の書き方で取り込む。Revalidation Triggers に、本 spec の「Revalidation Triggers」を足す
     - どの文書にも「以前は〜だった」という経緯を書かず、今の事実だけを書く
-  - [ ] 7.2 設計の理由を対象の spec の research.md へ移す
+  - [x] 7.2 設計の理由を対象の spec の research.md へ移す
     - 本 spec の research.md の決定と Research Log を、関わる spec の research.md へ分けて移す。umbrella には、決定 4 を撤回した理由（brief の Approach）を置く
     - 本 spec の brief.md の「実現性の確認の結果」も、proxy の research.md へ移す
   - [ ] 7.3 対象の spec の spec.json の `updated_at` を更新する（`phase` と `approvals` は変えない）

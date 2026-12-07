@@ -1,7 +1,7 @@
 # Technical Design — chat-integration（umbrella）
 
 > **本書は全体像と分担だけを持つ。** 部品の設計は 3 つの sub-spec にある。
-> 要件は本ディレクトリの `requirements.md`（15 件・受け入れ条件 170 件。うち 5.1〜5.6 の 6 件は廃止）。設計判断の根拠は `research.md`（決定 1〜16）。
+> 要件は本ディレクトリの `requirements.md`（15 件・受け入れ条件 170 件。うち 5.1〜5.6 の 6 件は廃止）。設計判断の根拠は `research.md`（決定 1〜22）。
 > 分割の経緯と方針は `roadmap.md`。
 
 ## Sub-spec の分担

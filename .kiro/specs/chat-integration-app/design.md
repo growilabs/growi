@@ -2,7 +2,7 @@
 
 > umbrella spec: [chat-integration](../chat-integration/)。要件は umbrella の `requirements.md` が持つ。
 > 通信契約・署名・チャンネル権限の判定は [chat-integration-protocol](../chat-integration-protocol/) が持つ。
-> 設計判断の根拠（決定 1〜10）は umbrella の `research.md`。
+> 設計判断の根拠（決定 1〜22）は umbrella の `research.md`。
 
 ## Overview
 

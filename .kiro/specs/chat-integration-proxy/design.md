@@ -2,8 +2,8 @@
 
 > umbrella spec: [chat-integration](../chat-integration/)。要件は umbrella の `requirements.md` が持つ。
 > 通信契約・署名・チャンネル権限の判定は [chat-integration-protocol](../chat-integration-protocol/) が持つ。
-> 4 つの spec に共通する設計判断の根拠（決定 1〜14）は umbrella の `research.md`。本書で「決定 N」とだけ書くものはこちらを指す。
-> proxy に固有の判断（本人宛ての返事の届け方の決定 P1〜P12、Discord の Gateway の開き方の決定 P13、接続の更新の失敗の決定 P14、Enterprise Grid のチャンネル一覧の決定 P15、イベントの installation の決定 P16）の根拠と、未解決の既知の問題は、本ディレクトリの `research.md`。
+> 4 つの spec に共通する設計判断の根拠（決定 1〜22）は umbrella の `research.md`。本書で「決定 N」とだけ書くものはこちらを指す。
+> proxy に固有の判断（本人宛ての返事の届け方の決定 P1〜P12（決定 P8 は廃止）、Discord の Gateway の開き方の決定 P13、接続の更新の失敗の決定 P14、Enterprise Grid のチャンネル一覧の決定 P15、イベントの installation の決定 P16、`agent` の依頼・答え・会話の読み取り・Slack の AI アプリの画面の決定 P17〜P25）の根拠と、未解決の既知の問題は、本ディレクトリの `research.md`。
 
 ## Overview
 
@@ -1251,7 +1251,7 @@ export const privateReplyOriginOf: (invocation: Invocation, installationId: stri
 | Teams | その場（本人だけのメッセージ。24 時間で消える）。失敗したときは DM | DM を開くには、利用者が一度 bot に呼びかけている必要がある |
 | Mattermost | bot にシステム管理者の権限があればその場、無ければ DM | 権限を与えるかを運用者が選ぶ |
 
-既知の問題（DM の先頭の `@誰か` など）は proxy の research.md の「既知の問題」。
+既知の問題（Teams の `email` リアクションが受け付けられるかなど）は proxy の research.md の「既知の問題」。
 
 
 ### CommandFlow.previewLinks — URL の展開の表示
