@@ -8,6 +8,8 @@ import mongoose, { type HydratedDocument, Types } from 'mongoose';
 
 import { getInstance } from '^/test/setup/crowi';
 
+import ExternalUserGroup from '~/features/external-user-group/server/models/external-user-group';
+import ExternalUserGroupRelation from '~/features/external-user-group/server/models/external-user-group-relation';
 import { SupportedTargetModel } from '~/interfaces/activity';
 import type { PageDocument, PageModel } from '~/server/models/page';
 import Subscription from '~/server/models/subscription';
@@ -23,8 +25,12 @@ describe('delete-subscriptions-to-unviewable-pages', () => {
   let Page: PageModel;
   let owner: HydratedDocument<IUserHasId>;
   let member: HydratedDocument<IUserHasId>;
+  let externalMember: HydratedDocument<IUserHasId>;
   let outsider: HydratedDocument<IUserHasId>;
   let userGroupId: Types.ObjectId;
+  let externalGroupId: Types.ObjectId;
+
+  const allUsers = () => [owner, member, externalMember, outsider];
 
   const createUser = (role: string) => {
     const username = `dsup-${role}-${WORKER_ID}`;
@@ -69,8 +75,8 @@ describe('delete-subscriptions-to-unviewable-pages', () => {
   beforeAll(async () => {
     await getInstance();
     Page = mongoose.model<PageDocument, PageModel>('Page');
-    [owner, member, outsider] = await Promise.all(
-      ['owner', 'member', 'outsider'].map(createUser),
+    [owner, member, externalMember, outsider] = await Promise.all(
+      ['owner', 'member', 'external-member', 'outsider'].map(createUser),
     );
     const userGroup = await UserGroup.create({ name: `dsup-g-${WORKER_ID}` });
     userGroupId = userGroup._id;
@@ -78,11 +84,21 @@ describe('delete-subscriptions-to-unviewable-pages', () => {
       relatedGroup: userGroupId,
       relatedUser: member._id,
     });
+    const externalGroup = await ExternalUserGroup.create({
+      name: `dsup-eg-${WORKER_ID}`,
+      externalId: `dsup-eg-${WORKER_ID}`,
+      provider: 'ldap',
+    });
+    externalGroupId = externalGroup._id;
+    await ExternalUserGroupRelation.create({
+      relatedGroup: externalGroupId,
+      relatedUser: externalMember._id,
+    });
   });
 
   afterEach(async () => {
     await Subscription.deleteMany({
-      user: { $in: [owner._id, member._id, outsider._id] },
+      user: { $in: allUsers().map((user) => user._id) },
     });
     await Page.deleteMany({ path: new RegExp(`^${PREFIX}/`) });
   });
@@ -90,39 +106,105 @@ describe('delete-subscriptions-to-unviewable-pages', () => {
   afterAll(async () => {
     await UserGroupRelation.deleteMany({ relatedGroup: userGroupId });
     await UserGroup.deleteOne({ _id: userGroupId });
+    await ExternalUserGroupRelation.deleteMany({
+      relatedGroup: externalGroupId,
+    });
+    await ExternalUserGroup.deleteOne({ _id: externalGroupId });
     await mongoose
       .model('User')
-      .deleteMany({ _id: { $in: [owner._id, member._id, outsider._id] } });
+      .deleteMany({ _id: { $in: allUsers().map((user) => user._id) } });
   });
+
+  const remainingSubscribers = async (
+    pageId: Types.ObjectId,
+  ): Promise<string[]> => {
+    const statuses = await Promise.all(
+      allUsers().map((user) => statusOf(user, pageId)),
+    );
+    return allUsers()
+      .filter((_user, i) => statuses[i] === SubscriptionStatusType.SUBSCRIBE)
+      .map((user) => user.username);
+  };
 
   it.each([
-    ['a public page', { grant: PageGrant.GRANT_PUBLIC }],
-    ['a link-only page', { grant: PageGrant.GRANT_RESTRICTED }],
-  ])('keeps the subscription to %s', async (_label, grant) => {
-    const page = await createPage('viewable', grant);
-    await subscribe(outsider, page._id);
+    [
+      'a public page',
+      (): Partial<PageDocument> => ({ grant: PageGrant.GRANT_PUBLIC }),
+      () => allUsers(),
+    ],
+    [
+      'a link-only page',
+      (): Partial<PageDocument> => ({ grant: PageGrant.GRANT_RESTRICTED }),
+      () => allUsers(),
+    ],
+    [
+      'an owner-only page',
+      (): Partial<PageDocument> => ({
+        grant: PageGrant.GRANT_OWNER,
+        grantedUsers: [owner._id],
+      }),
+      () => [owner],
+    ],
+    [
+      'a page granted to a user group',
+      (): Partial<PageDocument> => ({
+        grant: PageGrant.GRANT_USER_GROUP,
+        grantedGroups: [{ item: userGroupId, type: GroupType.userGroup }],
+      }),
+      () => [member],
+    ],
+    [
+      'a page granted to an external user group',
+      (): Partial<PageDocument> => ({
+        grant: PageGrant.GRANT_USER_GROUP,
+        grantedGroups: [
+          { item: externalGroupId, type: GroupType.externalUserGroup },
+        ],
+      }),
+      () => [externalMember],
+    ],
+    [
+      'a page granted to groups of both types',
+      (): Partial<PageDocument> => ({
+        grant: PageGrant.GRANT_USER_GROUP,
+        grantedGroups: [
+          { item: userGroupId, type: GroupType.userGroup },
+          { item: externalGroupId, type: GroupType.externalUserGroup },
+        ],
+      }),
+      () => [member, externalMember],
+    ],
+  ])('keeps exactly the subscriptions of those who can view %s', async (_label, grant, getViewers) => {
+    const page = await createPage('subscribed-by-all', grant());
+    await Promise.all(allUsers().map((user) => subscribe(user, page._id)));
 
     await up();
 
-    expect(await statusOf(outsider, page._id)).toBe(
-      SubscriptionStatusType.SUBSCRIBE,
+    const viewerNames = getViewers().map((user) => user.username);
+    expect(await remainingSubscribers(page._id)).toEqual(viewerNames);
+    // Same verdict as the page view itself, so the two cannot drift apart.
+    const viewable = await Promise.all(
+      allUsers().map((user) => Page.findByIdAndViewer(page._id, user)),
     );
+    expect(
+      allUsers()
+        .filter((_user, i) => viewable[i] != null)
+        .map((user) => user.username),
+    ).toEqual(viewerNames);
   });
 
-  it('deletes only the subscriptions of those who cannot view a group-only page', async () => {
-    const page = await createPage('group-only', {
-      grant: PageGrant.GRANT_USER_GROUP,
-      grantedGroups: [{ item: userGroupId, type: GroupType.userGroup }],
+  it('keeps the subscriptions to a page stored without a grant, which the page view treats as public', async () => {
+    const { insertedId } = await Page.collection.insertOne({
+      path: `${PREFIX}/legacy-without-grant`,
+      creator: owner._id,
     });
-    await subscribe(member, page._id);
-    await subscribe(outsider, page._id);
+    await subscribe(outsider, insertedId);
 
     await up();
 
-    expect(await statusOf(member, page._id)).toBe(
+    expect(await statusOf(outsider, insertedId)).toBe(
       SubscriptionStatusType.SUBSCRIBE,
     );
-    expect(await statusOf(outsider, page._id)).toBeUndefined();
   });
 
   it('deletes the subscription to a page that does not exist', async () => {
