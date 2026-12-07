@@ -210,7 +210,7 @@ export const CAPABILITY_SUBSTITUTE: Readonly<
     'Tell the user that link previews are unavailable on this service.',
   // 呼びかけ付きの返信にする
   plainReply: 'Reply with the user mentioned in the message.',
-  // research.md の「Slack のチャンネルでの答えの出し方」の決定 2
+  // chat-integration-proxy research.md の決定 P18「Slack のチャンネルでの答えの出し方」の案 2
   'ephemeral-in-unreplied-thread':
     'Post the private answer at the channel level instead of inside the thread.',
 };
