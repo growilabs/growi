@@ -89,6 +89,7 @@
 4a. When ゲスト閲覧が許可されていない設定のもとで利用者を特定できない clone / fetch リクエストを受信した場合, the GROWI Vault Gateway shall 要件 2.4 のとおり応答する
 5. Where PAT がスコープ制限を持つ場合, the GROWI Vault Gateway shall そのスコープを namespace 計算に反映させる
 6. While GROWI が Basic 認証を行う reverse proxy の背後に配置される場合, the GROWI Vault Gateway shall git クライアントが「proxy の Basic 認証資格情報」と「vault の PAT」を同時に提示でき、両者が単一の `Authorization` ヘッダー上で衝突しない認証手段を提供する。具体的には PAT を `X-GROWI-ACCESS-TOKEN` リクエストヘッダーで受理する。proxy が無い通常ケースでは git ネイティブの `Authorization: Basic base64(x:PAT)` も従来どおり受理する
+7. When PAT を含まない clone / fetch リクエストが GROWI のログイン中のセッション（セッション cookie）を伴う場合, the GROWI Vault Gateway shall そのセッションの利用者を使わず、利用者を特定できないリクエストとして要件 2.4 のとおり応答する
 
 ### 要件 3: ACL ベース namespace 計算（VaultNamespaceMapper）
 
