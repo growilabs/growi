@@ -19,21 +19,11 @@ type PageGrantFields = {
   readonly grantedGroups: readonly IGrantedGroup[];
 };
 
-/** The grant the activity event carried; activity events are not type-checked. */
-export type LastKnownPageGrant = {
-  readonly grant?: PageGrant | null;
-  readonly grantedUsers?: readonly Ref<IUser>[];
-  readonly grantedGroups?: readonly IGrantedGroup[];
-};
-
 const idOf = (ref: Ref<unknown>): string => getIdForRef(ref).toString();
 
 const findStoredGrant = async (
-  pageId: Ref<IPage> | null | undefined,
+  pageId: Ref<IPage>,
 ): Promise<PageGrantFields | null> => {
-  if (pageId == null) {
-    return null;
-  }
   const Page = mongoose.model<IPage, PageModel>('Page');
   const page = await Page.findById(getIdForRef(pageId), {
     grant: 1,
@@ -49,16 +39,6 @@ const findStoredGrant = async (
     grantedGroups: page.grantedGroups ?? [],
   };
 };
-
-// A copy without a grant cannot be judged, so it reaches no one.
-const grantOfLastKnown = (page: LastKnownPageGrant): PageGrantFields | null =>
-  page.grant === undefined
-    ? null
-    : {
-        grant: page.grant,
-        grantedUsers: page.grantedUsers ?? [],
-        grantedGroups: page.grantedGroups ?? [],
-      };
 
 const toGrantIds = (page: PageGrantFields): PageGrantIds => ({
   grant: page.grant,
@@ -101,19 +81,15 @@ const findGrantedGroupIdsByUser = async (
   );
 };
 
-/**
- * Judged by the page as stored; only a page that is no longer stored (deleted
- * completely) is judged by the grant the activity event carried.
- */
+/** Nobody can view a page that is not stored (deleted completely). */
 export const filterUsersWhoCanViewPage = async (
-  pageId: Ref<IPage> | null | undefined,
-  lastKnown: LastKnownPageGrant,
+  pageId: Ref<IPage>,
   userIds: readonly Ref<IUser>[],
 ): Promise<Ref<IUser>[]> => {
   if (userIds.length === 0) {
     return [];
   }
-  const grant = (await findStoredGrant(pageId)) ?? grantOfLastKnown(lastKnown);
+  const grant = await findStoredGrant(pageId);
   if (grant == null) {
     return [];
   }
