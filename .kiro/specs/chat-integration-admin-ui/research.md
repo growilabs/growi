@@ -4,7 +4,7 @@
 
 - **Feature**: `chat-integration-admin-ui`
 - **Discovery Scope**: Extension（既存の管理画面の作り直し。light discovery）
-- **調査日**: 2026-11-24。突き合わせ先: `brief.md`・`requirements.md` と、現行コード（`packages/chat`、`apps/app/src/features/chat-integration`、`apps/chat-integration-proxy`）。
+- **調査日**: 2026-11-24。突き合わせ先: `brief.md`・[chat-integration の requirements.md](../chat-integration/requirements.md)（要件 1.23〜1.24、2.15〜2.17、9.14〜9.29、11.9〜11.20、16.1〜16.10）と、現行コード（`packages/chat`、`apps/app/src/features/chat-integration`、`apps/chat-integration-proxy`）。
 - **Key Findings**:
   - 方向性は brief.md の決定と一致し、`@growi/chat` と proxy の契約を変えずに収まる。
   - brief.md の記述と現行コードの食い違いが 2 つある（通知先の配信イベント 0 件、`keep`）。どちらも、要件・design は現行コードに合わせてある。

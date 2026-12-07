@@ -42,6 +42,7 @@
 - 管理画面の通知先を追加する側のチャンネルの選び方（`<select>`）。文言の i18n 化と、配信イベントの検査の表示だけを足す。
 - `chat-integration-agent` が足した `agent` の行と DM の欄の振る舞い。この spec は、その上に載る。
 - 権限（`RelationSettings` の保存の形）と通知先（`ChatNotificationDestination`）の model。`chat-integration-app` が持つ。
+- チャットサービス側の登録の解除（`unregister`）。chat-integration proxy の管理コマンドが受け持つ。GROWI での切断は、これを呼ばない。切断の確認と再接続の案内（9.21・9.27・9.28）は、その前提で書く。
 
 ### Allowed Dependencies
 
@@ -55,6 +56,7 @@
 - `CommandTraits` に、管理画面の行の見せ方を変える新しい欄が増えたとき（今は `writes`・`directMessagePolicy`・`mayCreatePages`）。「既定値」の表示と DM の欄がそれに依存する。
 - `COMMAND_NAMES` に、行の特性が `separate-flag` の読み取り系コマンドが足されたとき（下の「DM だけを許す行」）。
 - `CapabilityReport` の機能の名前、`CapabilityLevel`、`ConnectionHealth` の値が増えたとき。知らない値は生のまま出るので壊れないが、言葉が未登録になる。
+- chat-integration proxy が、GROWI の URL の持ち主を確認できなかった理由を返すようになったとき。9.19 の知らせは、理由が返らず原因を断定できない前提で書いている。
 - 管理画面の API（`GET …/channels`、`DELETE …/notification-destinations`）を、管理画面の外から呼ぶ者が現れたとき。
 - `chat-integration-app` の権限や通知先の model、または設定の保存・ペアリング・切断の処理の契約が変わったとき。
 - 受け持ちを移す順番: `chat-integration-agent` のタスク 7.1 が `chat-integration-app` の design.md の管理画面の項を書き換える。この spec のタスク 7.3（app の design.md から管理画面の節を除く）は、その後に行う（下の「chat-integration-app から移す受け持ち」）。
@@ -65,7 +67,7 @@
 
 | 対象 | 場所 | 変わる内容 |
 |---|---|---|
-| `chat-integration`（umbrella） | `requirements.md`、`spec.json` | 要件 1・2・9・11 の末尾に、requirements.md の番号のまま受け入れ条件を足す。要件 16 を足す。既存の番号は振り直さない。この spec は番号を参照するだけにし、spec.json に `owned_by_umbrella: true` を付ける。umbrella の `sub_specs` にこの spec を足す |
+| `chat-integration`（umbrella） | `requirements.md`、`spec.json` | [chat-integration の requirements.md](../chat-integration/requirements.md) の要件 1・2・9・11 の末尾に、受け入れ条件（1.23〜1.24、2.15〜2.17、9.14〜9.29、11.9〜11.20）を足す。要件 16（16.1〜16.10）を足す。既存の番号は振り直さない。この spec は番号を参照するだけにし、spec.json に `owned_by_umbrella: true` を付ける。umbrella の `sub_specs` にこの spec を足す |
 | `chat-integration-app` | `design.md` の「管理画面と個人設定」の要約、「管理画面の関係の状態」、「触れない部品」、ファイル構成と API の表のうち管理画面の部分 | 管理画面の節を取り除き、この spec への参照に置き換える。Boundary Commitments の Out of Boundary に「`client/admin/` と管理画面の API」を足し、Revalidation Triggers に「権限や通知先の model を変えたら、`chat-integration-admin-ui` も確かめ直す」を足す |
 | roadmap.md | Sub-specs の表、順 8 の行 | Sub-specs の表にこの spec を足し、`chat-integration-app` の行の責務から「管理画面」を外す。順 8 の対象を本 spec の範囲に広げ、完了したときにこの行を消す |
 
@@ -307,6 +309,7 @@ stateDiagram-v2
 | 16.8 | 保存失敗の文言 | use-save-result-message | `ErrorV3` の code で分ける |
 | 16.9 | 5 言語の文言 | admin.json ×5、全部品 | `t('…')` |
 | 16.10 | 識別する値は翻訳しない | PermissionRow, channel-picker-rows | コマンド名・チャンネルの名前と識別子はそのまま |
+| 12.4・12.5 | Gen 1 との併存の表示（内容は変えない） | 文言の hook、全部品 | 文言を表示言語に対応させることだけが及ぶ（16.9） |
 
 ## Components and Interfaces
 

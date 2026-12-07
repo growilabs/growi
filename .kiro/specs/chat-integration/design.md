@@ -1,7 +1,7 @@
 # Technical Design — chat-integration（umbrella）
 
 > **本書は全体像と分担だけを持つ。** 部品の設計は 3 つの sub-spec にある。
-> 要件は本ディレクトリの `requirements.md`（15 件・受け入れ条件 170 件。うち 5.1〜5.6 の 6 件は廃止）。設計判断の根拠は `research.md`（決定 1〜22）。
+> 要件は本ディレクトリの `requirements.md`（16 件・受け入れ条件 213 件。うち 5.1〜5.6 の 6 件は廃止）。設計判断の根拠は `research.md`（決定 1〜22）。
 > 分割の経緯と方針は `roadmap.md`。
 
 ## Sub-spec の分担
@@ -22,21 +22,22 @@
 
 | 要件 | 受け入れ条件 | 主に担当する sub-spec |
 |---|---|---|
-| 1. 複数のチャットサービスへの対応と、サービスごとの機能差 | 1.1–1.22 | `app` / `proxy` |
-| 2. GROWI からチャットへの通知 | 2.1–2.14 | `app` / `proxy` |
+| 1. 複数のチャットサービスへの対応と、サービスごとの機能差 | 1.1–1.24 | `app` / `proxy` / `chat-integration-admin-ui` |
+| 2. GROWI からチャットへの通知 | 2.1–2.17 | `app` / `proxy` / `chat-integration-admin-ui` |
 | 3. 複数の GROWI をまたぐ検索 | 3.1–3.14 | `app` / `protocol` / `proxy` |
 | 4. チャットからのページ作成 | 4.1–4.6 | `app` / `proxy` |
 | 5. チャットの会話を要約してページにする | 5.7–5.18（5.1–5.6 は廃止） | `app` / `protocol` / `proxy` |
 | 6. GROWI の URL の展開 | 6.1–6.14 | `app` / `proxy` |
 | 7. チャットの利用者と GROWI ユーザーの紐付け | 7.1–7.12 | `app` / `protocol` |
 | 8. 1 つの workspace に複数の GROWI が紐づくときの振る舞い | 8.1–8.6 | `proxy` |
-| 9. chat-integration proxy と GROWI の紐付け | 9.1–9.13 | `protocol` / `proxy` / `app` |
+| 9. chat-integration proxy と GROWI の紐付け | 9.1–9.29 | `protocol` / `proxy` / `app` / `chat-integration-admin-ui` |
 | 10. リクエストごとの相手の確認と鍵の入れ替え | 10.1–10.7 | `app` / `protocol` / `proxy` |
-| 11. チャンネル単位のコマンド権限 | 11.1–11.8 | `app` / `protocol` / `proxy` |
+| 11. チャンネル単位のコマンド権限 | 11.1–11.20 | `app` / `protocol` / `proxy` / `chat-integration-admin-ui` |
 | 12. Gen 1 との併存 | 12.1–12.5 | `app` |
 | 13. 閉域ネットワークでの運用 | 13.1–13.5 | `proxy` |
 | 14. ヘルプ | 14.1–14.6 | `app` / `protocol` / `proxy` |
 | 15. GROWI の AI Agent への依頼 | 15.1–15.20 | `app` / `protocol` / `proxy` |
+| 16. 管理画面の使いやすさ | 16.1–16.10 | `chat-integration-admin-ui` |
 > **横断する要件がある。** たとえば要件 2（通知）は app が送出し proxy が投稿する。
 > 上の表は「主に担当する」ものを示すだけで、各 sub-spec の design がどの ID を覆うかはそちらの本文で確かめること。
 

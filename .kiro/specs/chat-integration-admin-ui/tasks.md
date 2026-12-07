@@ -235,13 +235,12 @@
 - [ ] 7. 要件を umbrella へ移し、管理画面の受け持ちを `chat-integration-app` からこの spec へ移す
   - この spec は、umbrella の下に常に置く 4 つ目の sub-spec である（brief.md の「なぜ amend spec ではなく sub-spec にするか」）。書き戻して消すことはしない
 
-- [ ] 7.1 受け持ちを移す前提を確かめる
+- [x] 7.1 受け持ちを移す前提を確かめる
   - `chat-integration-agent` のタスク 7（書き戻し）が済み、`.kiro/specs/chat-integration-agent/` が消えていることを確かめる。済んでいなければ、ここで止め、agent の書き戻しを先に行うよう、ユーザーに知らせる
   - 完了の条件: agent の書き戻しが済んでいることを確かめた
-  - _Blocked: `chat-integration-agent` の書き戻しが未完了（`.kiro/specs/chat-integration-agent/` が残っており、その tasks.md のタスク 6.3「実機で確かめ、能力表と導入ドキュメントを合わせる」とタスク 7「変更を対象の spec へ書き戻し、この spec を消す」が `[ ]` のまま）。7.2〜7.5 は 7.1 に依存するため、agent の書き戻しが済むまで進めない。_
   - _Requirements: 16.9_
 
-- [ ] 7.2 要件を umbrella の requirements.md へ移す
+- [x] 7.2 要件を umbrella の requirements.md へ移す
   - 要件 1・2・9・11 の末尾に、この spec の requirements.md の受け入れ条件を、同じ番号のまま足す。要件 16 を足す。既存の番号は振り直さない
   - 「以前は〜だった」という経緯を書かず、今の事実だけを書く
   - この umbrella では、要件は umbrella が持ち、sub-spec は番号を参照するだけである。この spec の requirements.md を消し、Boundary Context のうち design.md に無いものは design.md の Boundary Commitments へ移す。brief.md・design.md・tasks.md の requirements.md への参照を、umbrella の requirements.md へ直す
@@ -306,3 +305,4 @@
 - **タスク 7 の順番**: 7 は、`chat-integration-agent` のタスク 7（書き戻し）が済んでから行う（7.1）。agent の書き戻しが、7.3 で除く app の design.md の管理画面の項を書き換えるため。
 - **7.3 への引き継ぎ（app の design.md の管理画面の項の位置）**: `chat-integration-agent` の書き戻し（7.1-C）で、app の design.md に、管理画面の記述が入った。7.3 で取り除くのは、次の箇所である（行番号は書き戻し直後のもの。ずれるので、見出しと文で探すこと）。(a) 見出し「管理画面の agent の行（要件 11.6〜11.8）」の節（1214〜1220 行付近）を、節ごと除く。(b) 「触れない部品」（1224 行付近）に挿入された 2 か所: 括弧書き「（チャンネルの権限の節の `agent` の行の注意書きと DM の欄は、上記「管理画面の `agent` の行」のとおり）」と、最後の文の「と、`agent` の行の注意書きと DM の欄」を除く。(c) Modified Files の表の `public/static/locales/*/admin.json` の行（228 行付近）を除く。(d) Requirements Traceability（812〜814 行付近）: 11.6 と 11.7 の行から「、管理画面」だけを除き（`CommandEndpoint` と `settings/` は残す）、11.8 の行は管理画面だけなので、行ごと除く。サーバー側の管理画面向け API の記述は、app に残す: `### agent の権限の保存`（1202 行付近、保存・`toWireChannelPermission`・`save-relation-settings.ts` の検査）。除いた場所には、この spec の design.md の「権限の行」の節への参照を置く。
 - **agent の spec が消えたあとの参照（7.5 の前に直す）**: この spec の requirements.md・brief.md・design.md・research.md・tasks.md に、`chat-integration-agent` への参照がある（7.1 のレビューで一覧を確認した）。agent の spec の削除（agent 側の 7.5）のあと、`/kiro-spec-cleanup`（この spec の 7.5）の前に、書き戻し先（umbrella・protocol・proxy・app）の文書への参照に直す。リンク先は、書き戻した節の見出しで指す。
+- 7.2 → **7.4 へ（必須）**: umbrella の roadmap.md の冒頭（12 行付近）が「要件（15 件・受け入れ条件 170 件。うち 5.1〜5.6 の 6 件は廃止）」のままである。7.2 で umbrella の requirements.md は 16 件・213 件になったので、「要件（16 件・受け入れ条件 213 件。うち 5.1〜5.6 の 6 件は廃止）」に直す。umbrella の design.md の冒頭の「3 つの sub-spec」と、sub-spec の表の app の行の責務の「管理画面」も、7.4 で、この spec を 4 つ目として載せたうえで直す（7.2 では直していない）。

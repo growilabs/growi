@@ -189,6 +189,8 @@ Slack 専用の中継サーバを、**複数のチャットサービスに対応
 20. The chat-integration proxy shall 運用者に示すサービスごとの機能（要件 1.3）として、`agent` の答えが届く場所、続けてやり取りできる場所の有無、会話の要約が使えるか、使える場合に読める範囲が限られるかを示す
 21. The 導入ドキュメント shall Slack の AI アプリの画面を使うために Slack アプリに要る設定と権限を示す
 22. Where Teams で、利用者が bot との 1 対 1 の会話に書き込むために、アプリを個人の範囲にも入れる必要がある, the 導入ドキュメント shall その導入の手順を示す
+23. The GROWI application shall 運用者に示すサービスごとの機能（要件 1.3）を管理画面に示すとき、サービス・機能・対応の程度を、管理者が意味を理解できる言葉で示す
+24. If 管理画面が、知らないサービス・機能・対応の程度の値を受け取った, then the GROWI application shall その値をそのまま示し、その行を欠落させない
 
 ### Requirement 2: GROWI からチャットへの通知
 
@@ -210,6 +212,9 @@ Slack 専用の中継サーバを、**複数のチャットサービスに対応
 12. While 保存時の通知先を選ぶ部品が表示されている, the GROWI application shall 選べるチャンネルの数にかかわらず、保存の操作欄の高さと、ほかの部品の並びを変えない
 13. The GROWI application shall 保存時の通知先を選ぶ部品に、選択中のチャンネルの件数を、選択肢を開かなくても分かる形で示す
 14. When 編集した人が通知先の選択肢を開いた, the GROWI application shall チャンネルを workspace ごとにまとめ、チャンネルの数が多くても選択肢の領域が画面からはみ出さず、中をスクロールして選べるようにする
+15. When 管理者が管理画面で、設定済みの通知先の削除を求めた, the GROWI application shall その通知先を削除する
+16. When 通知先を削除した, the GROWI application shall 以降、その通知先（チャンネルとページのパス条件の組）へは通知を投稿しない
+17. If 通知先の配信イベントが 1 つも選ばれていない, then the GROWI application shall その通知先を保存せず、配信イベントを 1 つ以上選ぶ必要があることを示す
 
 ### Requirement 3: 複数の GROWI をまたぐ検索
 
@@ -349,6 +354,22 @@ Slack 専用の中継サーバを、**複数のチャットサービスに対応
 11. When 管理画面が関係の「接続が切れている」状態を示した, the GROWI application shall 原因を断定せず、チャット側で解除された可能性があることと、GROWI 側の解除（要件 9.7）で片付けられることを示す
 12. If 接続の状態を、proxy に届かない・proxy が失敗を返したなど、署名の拒否以外の理由で取得できなかった, then the GROWI application shall 「接続が切れている」とは示さず、状態を確認できなかったことだけを示す
 13. While 関係が「接続が切れている」状態として示されている, the GROWI application shall その関係を自動では解除せず、管理者が GROWI 側で解除する操作（要件 9.7）を使えるままにする
+14. The GROWI application shall 接続を追加する画面の入力欄に、何を入力するかが分かる例または説明を示す
+15. When 接続を追加する画面が開かれた, the GROWI application shall 「この GROWI の URL」にこの GROWI のサイト URL を、「表示名」にこの GROWI のアプリ名を、管理者が書き換えられる初期値として入れる
+16. If この GROWI のサイト URL が設定されていない, then the GROWI application shall 「この GROWI の URL」を空にし、入力する URL の例を示す
+17. If 接続の追加が失敗した, then the GROWI application shall 失敗したことと、次に取れる操作を、接続を追加する画面を閉じずに、画面の中に、管理者が次に操作するまで示し続ける
+18. If 登録コードの有効期限が切れていた, then the GROWI application shall 有効期限が切れたことと、チャットサービスで新しい登録コードを発行する必要があることを示す
+19. If chat-integration proxy が、GROWI の URL の持ち主であることを確認できなかった, then the GROWI application shall chat-integration proxy から GROWI の URL にアクセスできなかったことと、確認する点（入力した GROWI の URL が proxy から到達できること、GROWI が起動していて HTTPS の証明書が有効であること、閉域ネットワークの場合は proxy の許可リストにこの GROWI のホスト名が登録されていること）を示し、原因は断定しない
+20. If GROWI application が chat-integration proxy に接続できなかった, then the GROWI application shall proxy に接続できなかったことと、確認する点（入力した proxy の URL が正しいこと、proxy が起動していること）を示し、失敗の種類を補足として示す
+21. If 同じ workspace とこの GROWI の接続が、chat-integration proxy 側に既に存在する, then the GROWI application shall この workspace がすでにこの GROWI と接続されていることを示し、接続の一覧を確認するよう案内する。あわせて、一覧に有効な接続が無い場合（GROWI 側だけで切断した場合）は、chat-integration proxy 側の登録が残っているので、チャットサービスで登録を解除（`unregister`）してから、新しい登録コードでもう一度試す必要があることを示す
+22. If chat-integration proxy が返した接続の識別子を、この GROWI が既に持っていた, then the GROWI application shall すでに登録されていることを示し、接続の一覧を確認するよう案内する
+23. If 暗号化キーが設定されていないために接続を追加できない, then the GROWI application shall 暗号化キーが設定されていないことと、画面上部の案内に従う必要があることを示す
+24. While 一覧に示す接続が 1 件もなく、暗号化キーが設定されている, the GROWI application shall 接続がないことと、「接続を追加」から追加できることを、エラーに見えない形で示す
+25. While 一覧に示す接続が 1 件もなく、暗号化キーが設定されていない, the GROWI application shall 接続を追加できない理由が暗号化キーの未設定であることを示し、「接続を追加」へは誘導しない
+26. When 管理者が接続の切断を始めた, the GROWI application shall 対象の接続の名前を示し、ほかの操作をさえぎる確認を求め、管理者が確認するまでは切断しない
+27. The GROWI application shall 接続の切断の確認で、次の 3 点を分けて示す。削除されるもの: チャンネル権限、通知先、署名用の鍵、および元に戻せないこと。残るもの: ユーザーのアカウント連携、その保持期間（要件 9.8）、同じ workspace を再接続すると引き継がれること（要件 9.9）。注意: 切断は GROWI 側だけに反映されること、チャットサービス側の登録は残ること、再接続するには先にチャットサービスで登録を解除する必要があること
+28. While 接続が切断済みである, the GROWI application shall その接続の表示に、再接続の手順（チャットサービスで登録を解除し、新しい登録コードで接続を追加する）を示す
+29. The GROWI application shall 接続の状態（使用中、切断済み、接続が切れている、接続の健全性）を、プロトコル上の値ではなく、管理者が意味を理解できる言葉で示す
 
 ### Requirement 10: リクエストごとの相手の確認と鍵の入れ替え
 
@@ -378,6 +399,18 @@ Slack 専用の中継サーバを、**複数のチャットサービスに対応
 6. The GROWI application shall `agent` の実行を許すチャンネルを、`search`・`create-page` とは別に管理者が設定できるようにする
 7. The GROWI application shall `agent` を DM（Slack の AI アプリの画面を含む）で使わせるかどうかを、チャンネルの設定とは別に管理者が設定できるようにする
 8. The GROWI application shall 管理者が `agent` の許可を設定するときに、`agent` がページを作成しうることを示す
+9. The GROWI application shall コマンドごとに、「既定値」「すべてのチャンネルで使う」「指定したチャンネルのみ」「使わない」の 4 つから選べるようにする
+10. The GROWI application shall 「既定値」の選択肢の表示に、そのコマンドを何も設定しなかったときの挙動を添える。ページを作るなど書き込みを伴うコマンドは「既定値（許可しない）」、それ以外のコマンドは「既定値（すべてのチャンネルで許可）」と表示する
+11. The GROWI application shall 「既定値」の挙動の分類を、コマンドごとの性質から決め、コマンドが増えたときも、そのコマンドの性質に合った表示になるようにする
+12. While コマンドに保存された設定がない, the GROWI application shall そのコマンドを、「既定値」が選ばれた状態で示す
+13. When 管理者が「既定値」を選んで保存した, the GROWI application shall そのコマンドの設定を保存せず、既定の挙動のままにする。ただし、ダイレクトメッセージでの実行をチャンネルとは別に許可できるコマンドで、ダイレクトメッセージでの実行を許可した場合は、その許可と、チャンネルでの挙動を既定の挙動と同じにする設定を保存する
+14. When 管理者が「指定したチャンネルのみ」を選んだ, the GROWI application shall チャンネルの一覧から、絞り込みながらチェックして選ぶ画面を示す
+15. The GROWI application shall チャンネルの選択肢に、チャンネルの名前と識別子を示し、非公開のチャンネルはそれと分かるようにする
+16. The GROWI application shall 選んだチャンネルを、名前ではなく識別子で保存する
+17. If チャンネルの一覧を取得できなかった, then the GROWI application shall 取得できなかったことと理由を示し、選ぶチャンネルの変更を受け付けない。「指定したチャンネルのみ」が選ばれた行には、チャンネルを選べない理由を示す
+18. While チャンネルの一覧を取得できていない, the GROWI application shall 保存済みの指定チャンネルを、保存しても変更せずに残す
+19. If 保存済みの指定チャンネルが、いま取得した一覧にない, then the GROWI application shall そのチャンネルを、一覧にないことが分かる印を付けて示し、管理者が外すまで、保存しても残す
+20. If 「指定したチャンネルのみ」が選ばれていて、チャンネルが 1 つも選ばれていない, then the GROWI application shall 保存せず、チャンネルを 1 つ以上選ぶ必要があることを示す
 
 ### Requirement 12: Gen 1 との併存
 
@@ -442,3 +475,20 @@ Slack 専用の中継サーバを、**複数のチャットサービスに対応
 18. The GROWI application shall チャットからの `agent` のやり取り（会話を要約してページにする依頼を除く）を、紐付いた GROWI ユーザーの AI の会話の記録として残す
 19. The GROWI application shall `agent` の答えを届けるために、インターネットから GROWI application へ届く通信経路を必要としない
 20. While GROWI の AI が使えない状態である, the GROWI application shall `search` と `create-page` を、AI が使える場合と同じように提供する
+
+### Requirement 16: 管理画面の使いやすさ
+
+**Objective:** As a GROWI の管理者, I want 接続・権限・通知先を、画面を何度もスクロールせずに見渡して設定でき、保存の結果が分かること, so that 設定の抜けや誤りに気づきやすく、自分の言語で作業できる
+
+#### Acceptance Criteria
+
+1. While 画面の幅が広い, the GROWI application shall 接続のカードを、1 行に 2 枚並べて示す
+2. The GROWI application shall 接続のカードの、チャンネル権限・通知先・切断の操作を、管理者が開くまで閉じた状態で示す
+3. The GROWI application shall 切断済みの接続を、一覧の最後に示す
+4. While 編集中の設定に、保存済みの内容からの変更がない, the GROWI application shall 保存の操作を押せない状態にする
+5. While 保存していない変更がある, the GROWI application shall 保存していない変更があることを示す
+6. When 設定の保存に成功した, the GROWI application shall 保存できたことを、内部の用語（設定の版、proxy など）を含まない言葉で示す
+7. If 設定の保存はできたが、chat-integration proxy への即時の反映に失敗した, then the GROWI application shall 保存はできていることと、チャットサービス側へはあとで自動で反映されることを、内部の用語を含まない言葉で示す
+8. If 設定の保存に失敗した, then the GROWI application shall 保存できなかったことと、管理者が取れる操作を、内部の用語を含まない言葉で示す
+9. The GROWI application shall 管理画面の文言を、GROWI が持つすべての表示言語（英語・日本語・中国語・フランス語・韓国語）で用意する
+10. The GROWI application shall コマンド名や、チャンネルの名前と識別子のように、利用者が入力・識別する値を、翻訳せずに示す
