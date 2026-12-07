@@ -8,7 +8,6 @@ import { getInstance } from '^/test/setup/crowi';
 
 import { SupportedAction } from '~/interfaces/activity';
 import type Crowi from '~/server/crowi';
-import { InAppNotification } from '~/server/models/in-app-notification';
 import { UserStatus } from '~/server/models/user/conts';
 import { setup as setupInAppNotificationRouter } from '~/server/routes/apiv3/in-app-notification';
 import addCustomFunctionToResponse from '~/server/routes/apiv3/response';
@@ -77,12 +76,12 @@ describe('POST /change-proposals/:id/revert-request', () => {
       .send(body);
 
   const revertRequestsTo = (proposalId: string) =>
-    InAppNotification.find({
-      target: proposalId,
-      action: SupportedAction.ACTION_CHANGE_PROPOSAL_REVERT_REQUEST,
-    })
-      .lean()
-      .exec();
+    prisma.inappnotifications.findMany({
+      where: {
+        target: proposalId,
+        action: SupportedAction.ACTION_CHANGE_PROPOSAL_REVERT_REQUEST,
+      },
+    });
 
   const activitiesAt = (endpoint: string) =>
     prisma.activities.findMany({ where: { ip: TEST_IP, endpoint } });
@@ -213,9 +212,7 @@ describe('POST /change-proposals/:id/revert-request', () => {
     expect(res.body).toEqual({});
     const notifications = await revertRequestsTo(proposal._id);
     expect(notifications).toHaveLength(1);
-    expect(notifications[0].user.toString()).toBe(
-      users.requester._id.toString(),
-    );
+    expect(notifications[0].userId).toBe(users.requester._id.toString());
     const endpoint = endpointOf(proposal._id);
     const [row] = await waitForActivitiesAt(endpoint, 1);
     await sleep(ABSENCE_WAIT_MS);
@@ -269,8 +266,10 @@ describe('POST /change-proposals/:id/revert-request', () => {
     expect(resAtLimit.status).toBe(200);
     expect(resOmitted.status).toBe(200);
     const [notification] = await revertRequestsTo(atLimit._id);
+    assert(notification.snapshot != null);
     expect(JSON.parse(notification.snapshot).message).toBe(message);
     const [omittedNotification] = await revertRequestsTo(omitted._id);
+    assert(omittedNotification.snapshot != null);
     expect(JSON.parse(omittedNotification.snapshot).message).toBe('');
   });
 
@@ -549,14 +548,17 @@ describe('POST /change-proposals/:id/revert-request', () => {
     // Everything the requester receives, minus what differs per proposal or per send.
     const deliveredToRequester = async (proposalId: string) => {
       const notifications = await revertRequestsTo(proposalId);
-      return notifications.map((n) => ({
-        user: n.user.toString(),
-        targetModel: n.targetModel,
-        action: n.action,
-        status: n.status,
-        activityCount: n.activities.length,
-        snapshot: { ...JSON.parse(n.snapshot), proposalId: '' },
-      }));
+      return notifications.map((n) => {
+        assert(n.snapshot != null);
+        return {
+          user: n.userId,
+          targetModel: n.targetModel,
+          action: n.action,
+          status: n.status,
+          activityCount: n.activities.length,
+          snapshot: { ...JSON.parse(n.snapshot), proposalId: '' },
+        };
+      });
     };
 
     type Answer = { readonly status: number; readonly body: unknown };
@@ -580,7 +582,9 @@ describe('POST /change-proposals/:id/revert-request', () => {
         select: { id: true },
       });
       const revertIds = reverts.map((p) => p.id);
-      await InAppNotification.deleteMany({ target: { $in: revertIds } });
+      await prisma.inappnotifications.deleteMany({
+        where: { target: { in: revertIds } },
+      });
       await prisma.changeproposals.deleteMany({
         where: { id: { in: revertIds } },
       });

@@ -26,7 +26,6 @@ import { getInstance } from '^/test/setup/crowi';
 import { SupportedAction } from '~/interfaces/activity';
 import { PageActionType } from '~/interfaces/page-operation';
 import type Crowi from '~/server/crowi';
-import { InAppNotification } from '~/server/models/in-app-notification';
 import type { PageDocument, PageModel } from '~/server/models/page';
 import PageOperation from '~/server/models/page-operation';
 import Subscription from '~/server/models/subscription';
@@ -292,9 +291,8 @@ describe('POST /duplicate with descendants: overlapping operations and recovery'
     await vi.waitFor(
       async () => {
         expect(
-          await InAppNotification.exists({
-            target: copyTopId,
-            action: INTERRUPTED,
+          await prisma.inappnotifications.findFirst({
+            where: { target: copyTopId, action: INTERRUPTED },
           }),
         ).not.toBeNull();
       },
@@ -302,12 +300,11 @@ describe('POST /duplicate with descendants: overlapping operations and recovery'
     );
     // give a wrongly repeated or misdirected notice time to land
     await new Promise((resolve) => setTimeout(resolve, 300));
-    const notifications = await InAppNotification.find({
-      target: copyTopId,
-      action: INTERRUPTED,
-    }).lean();
+    const notifications = await prisma.inappnotifications.findMany({
+      where: { target: copyTopId, action: INTERRUPTED },
+    });
     return {
-      recipients: notifications.map((n) => String(n.user)),
+      recipients: notifications.map((n) => n.userId),
       deliveredActivityCount: notifications.reduce(
         (sum, n) => sum + n.activities.length,
         0,
@@ -334,7 +331,9 @@ describe('POST /duplicate with descendants: overlapping operations and recovery'
     ).map((page) => page._id.toString());
     await PageOperation.deleteMany({});
     await Subscription.deleteMany({ user: { $in: createdUserIds } });
-    await InAppNotification.deleteMany({ user: { $in: createdUserIds } });
+    await prisma.inappnotifications.deleteMany({
+      where: { userId: { in: createdUserIds } },
+    });
     await prisma.activities.deleteMany({
       where: {
         OR: [
@@ -523,7 +522,9 @@ describe('POST /duplicate with descendants: overlapping operations and recovery'
     await expectCopyOnTree(seeded);
     await expectNotifiedOnceToRequesterOnly(copyTopId);
     expect(
-      await InAppNotification.countDocuments({ user: otherUser._id }),
+      await prisma.inappnotifications.count({
+        where: { userId: otherUser._id },
+      }),
     ).toBe(0);
   });
 

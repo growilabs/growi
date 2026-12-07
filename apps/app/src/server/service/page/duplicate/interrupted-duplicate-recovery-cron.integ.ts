@@ -6,7 +6,6 @@ import { getInstance } from '^/test/setup/crowi';
 
 import { PageActionStage, PageActionType } from '~/interfaces/page-operation';
 import type Crowi from '~/server/crowi';
-import { InAppNotification } from '~/server/models/in-app-notification';
 import type { PageDocument, PageModel } from '~/server/models/page';
 import PageOperation from '~/server/models/page-operation';
 import { prisma } from '~/utils/prisma';
@@ -137,13 +136,15 @@ describe('InterruptedDuplicateRecoveryCronService', () => {
   ): Promise<number> => {
     for (let i = 0; i < 100; i++) {
       // biome-ignore lint/performance/noAwaitInLoops: polling
-      const count = await InAppNotification.countDocuments({
-        target: copyTopId,
+      const count = await prisma.inappnotifications.count({
+        where: { target: String(copyTopId) },
       });
       if (count > 0) {
         // give a wrongly duplicated notification time to land
         await new Promise((resolve) => setTimeout(resolve, 300));
-        return InAppNotification.countDocuments({ target: copyTopId });
+        return prisma.inappnotifications.count({
+          where: { target: String(copyTopId) },
+        });
       }
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
@@ -209,7 +210,9 @@ describe('InterruptedDuplicateRecoveryCronService', () => {
 
   afterAll(async () => {
     await PageOperation.deleteMany({ actionType: PageActionType.Duplicate });
-    await InAppNotification.deleteMany({ user: { $in: createdUserIds } });
+    await prisma.inappnotifications.deleteMany({
+      where: { userId: { in: createdUserIds } },
+    });
     await prisma.activities.deleteMany({
       where: { userId: { in: createdUserIds } },
     });

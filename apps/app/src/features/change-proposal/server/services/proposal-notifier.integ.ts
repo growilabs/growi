@@ -645,7 +645,7 @@ describe('ProposalNotifier.notifyApplied', () => {
       const notifications = await notificationsFor(proposal._id);
       return notifications.map((n) => {
         const { proposalId: _ignored, ...rest } = JSON.parse(n.snapshot);
-        return { user: n.user.toString(), action: n.action, snapshot: rest };
+        return { user: n.userId, action: n.action, snapshot: rest };
       });
     };
 
