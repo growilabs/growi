@@ -314,7 +314,7 @@ RRF が原理的にできないのは「別々の文書集合をまたいだ関�
 - **各行にどの GROWI の結果かを表示する。** 交互配置されるので出典表示が必須
 - **権限判定は変わらない。** 各 GROWI がローカルに適用してから返す構造はそのまま
 
-### 決定 4: ページ作成を決まったコマンドのままにするか、自由な文章から作れるようにするか
+### 決定 4: ページ作成を決まったコマンドのままにするか、自由な文章から作れるようにするか → **`create-page` は決まったコマンド、自由な文章の依頼は GROWI の AI Agent が受け持つ**
 
 **注意: これも Gen 1 に既にある。** `slack-command-handler/create-page-service.js` と `note` コマンドが該当する。
 したがって真の問いは「新機能として作るか」ではなく **「固定コマンドのままか、LLM / MCP 経由の自由入力にするか」**。
@@ -328,9 +328,14 @@ GROWI は**スコープ付きアクセストークン**を `X-GROWI-ACCESS-TOKEN
 - 案 2: MCP サーバを GROWI 側に立て、LLM は GROWI 内のエージェントが動かす（= 決定 3 の「そのまま並べる」案、または集約役 GROWI 案と整合）
 - 案 3: プロキシが MCP クライアントになり、LLM もプロキシ側で動かす（= proxy 自身がまとめ役になる案と整合）
 
-**決める材料**: 決定 3 と同じ論点（書き込み権限を誰が持つか）。
-決定 3 が「LLM を使わず proxy が RRF で並べる」に決まったので、**案 1（決まったコマンドを作り直すだけ）が既定**になる。
-自由入力にするかは、Gen 2 の初版を出してから別途判断してよい。
+#### 決定内容
+
+- **`create-page` は案 1 の形にする。** Gen 1 と同じ決まったコマンドを、チャットサービスに依存しない形で作る。LLM は使わない
+- **自由な文章の依頼は `agent` コマンドで受け、GROWI の AI Agent（`features/mastra`）に渡す**（requirements.md の Requirement 15）。
+  LLM は GROWI の中で動き、proxy は LLM を動かさない（案 3 は採らない）。GROWI に MCP サーバは立てない
+- **`agent` が作るページは、会話を要約したページである**（requirements.md の Requirement 5）。
+  AI Agent に書き込みの道具は持たせず、ページの作成は `create-page` と同じ書き込みの処理で、依頼した本人を作成者として行う
+- 依頼は proxy 経由で GROWI に届き、答えは GROWI から proxy へ送るので、`agent` のためにインターネットから GROWI へ届く経路は要らない（Requirement 15.19。決定 7 と整合する）
 
 ### 決定 5: 各チャットサービスの公式アプリ審査を通すか
 
@@ -422,7 +427,7 @@ JWKS には by-reference（`jwks_uri` を相手が取得しに行く）と by-va
 | **mTLS**（[RFC 8705](https://www.rfc-editor.org/rfc/rfc8705.html)） | self-host 運用者の大半はリバースプロキシで TLS 終端しており、クライアント証明書の受け渡し・更新の運用負荷が現実的でない |
 | **OAuth 2.0 Client Credentials + private_key_jwt**（[RFC 7523](https://www.rfc-editor.org/rfc/rfc7523.html)） | **GROWI を Authorization Server にする**必要がある（現状は OIDC の *クライアント* でしかない）。トランスポート信頼のためだけには過大 |
 | **DPoP**（[RFC 9449](https://www.rfc-editor.org/rfc/rfc9449.html)） | OAuth の上に載る仕組みなので、上と同じ AS 要件を継承する |
-| **MCP の認可モデル**（OAuth 2.1 + [RFC 9728](https://www.rfc-editor.org/rfc/rfc9728.html) + DCR + RFC 8707） | これは「ユーザの代理としてアクセスする」ための標準なので **(c) の話**。**(b) と混ぜてはいけない。** 決定 4 で LLM / MCP 経由を選ぶ場合に、(b) の上に載せる形で使う |
+| **MCP の認可モデル**（OAuth 2.1 + [RFC 9728](https://www.rfc-editor.org/rfc/rfc9728.html) + DCR + RFC 8707） | これは「ユーザの代理としてアクセスする」ための標準なので **(c) の話**。**(b) と混ぜてはいけない。** MCP 経由でユーザーの代理としてアクセスする経路を設ける場合に、(b) の上に載せる形で使う |
 
 なお、RFC 7523（署名付き JWT を bearer として提示）だけなら `jose` で完結し、依存の信頼コード面は小さい。
 ただし**メソッド・パス・ボディへの束縛は得られない**ので、RFC 9421 の代替にはならない。

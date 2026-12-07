@@ -1,7 +1,7 @@
 # Technical Design — chat-integration（umbrella）
 
 > **本書は全体像と分担だけを持つ。** 部品の設計は 3 つの sub-spec にある。
-> 要件は本ディレクトリの `requirements.md`（14 件・受け入れ条件 129 件）。設計判断の根拠は `research.md`（決定 1〜10）。
+> 要件は本ディレクトリの `requirements.md`（15 件・受け入れ条件 170 件。うち 5.1〜5.6 の 6 件は廃止）。設計判断の根拠は `research.md`（決定 1〜16）。
 > 分割の経緯と方針は `roadmap.md`。
 
 ## Sub-spec の分担
@@ -9,8 +9,8 @@
 | Sub-spec | 成果物 | 持つもの |
 |---|---|---|
 | [chat-integration-protocol](../chat-integration-protocol/) | `packages/chat` | 通信契約の型、RFC 9421 署名、チャンネル権限の判定、コマンド名の語彙 |
-| [chat-integration-proxy](../chat-integration-proxy/) | `apps/chat-integration-proxy` | 4 サービスとのやり取り、常時接続、関係管理、コマンドの解釈、検索の統合 |
-| [chat-integration-app](../chat-integration-app/) | `apps/app/src/features/chat-integration/` | 通知、コマンドの処理、紐付け、鍵の保持、管理画面 |
+| [chat-integration-proxy](../chat-integration-proxy/) | `apps/chat-integration-proxy` | 4 サービスとのやり取り、常時接続、関係管理、コマンドの解釈、検索の統合、会話の履歴の読み取り、`agent` の答えの配達 |
+| [chat-integration-app](../chat-integration-app/) | `apps/app/src/features/chat-integration/` | 通知、コマンドの処理、`agent` の依頼の実行（GROWI の AI への依頼と、会話を要約したページの作成）、紐付け、鍵の保持、管理画面 |
 
 **依存の向き**: `protocol` ← `proxy` / `app`。protocol は他の 2 つを知らない。proxy と app は互いを知らず、protocol の契約だけで話す。
 
@@ -22,20 +22,21 @@
 
 | 要件 | 受け入れ条件 | 主に担当する sub-spec |
 |---|---|---|
-| 1. 複数のチャットサービスへの対応と、サービスごとの機能差 | 1.1–1.19 | `app` / `proxy` |
+| 1. 複数のチャットサービスへの対応と、サービスごとの機能差 | 1.1–1.22 | `app` / `proxy` |
 | 2. GROWI からチャットへの通知 | 2.1–2.14 | `app` / `proxy` |
 | 3. 複数の GROWI をまたぐ検索 | 3.1–3.14 | `app` / `protocol` / `proxy` |
 | 4. チャットからのページ作成 | 4.1–4.6 | `app` / `proxy` |
-| 5. チャットの会話の取り込み | 5.1–5.6 | `app` / `proxy` |
+| 5. チャットの会話を要約してページにする | 5.7–5.18（5.1–5.6 は廃止） | `app` / `protocol` / `proxy` |
 | 6. GROWI の URL の展開 | 6.1–6.14 | `app` / `proxy` |
 | 7. チャットの利用者と GROWI ユーザーの紐付け | 7.1–7.12 | `app` / `protocol` |
 | 8. 1 つの workspace に複数の GROWI が紐づくときの振る舞い | 8.1–8.6 | `proxy` |
 | 9. chat-integration proxy と GROWI の紐付け | 9.1–9.13 | `protocol` / `proxy` / `app` |
 | 10. リクエストごとの相手の確認と鍵の入れ替え | 10.1–10.7 | `app` / `protocol` / `proxy` |
-| 11. チャンネル単位のコマンド権限 | 11.1–11.5 | `app` / `protocol` / `proxy` |
+| 11. チャンネル単位のコマンド権限 | 11.1–11.8 | `app` / `protocol` / `proxy` |
 | 12. Gen 1 との併存 | 12.1–12.5 | `app` |
 | 13. 閉域ネットワークでの運用 | 13.1–13.5 | `proxy` |
-| 14. ヘルプ | 14.1–14.5 | `app` / `protocol` / `proxy` |
+| 14. ヘルプ | 14.1–14.6 | `app` / `protocol` / `proxy` |
+| 15. GROWI の AI Agent への依頼 | 15.1–15.20 | `app` / `protocol` / `proxy` |
 > **横断する要件がある。** たとえば要件 2（通知）は app が送出し proxy が投稿する。
 > 上の表は「主に担当する」ものを示すだけで、各 sub-spec の design がどの ID を覆うかはそちらの本文で確かめること。
 
@@ -44,13 +45,13 @@
 
 **Purpose**: Slack 専用の中継サーバ（Gen 1、`apps/slackbot-proxy`）を、Slack・Mattermost・Discord・Microsoft Teams の 4 サービスに対応した中継サーバへ作り直す。GROWI を self-host する運用者が、GROWI に合わせてチャットサービスを選び直さずに済むようにする。
 
-**Users**: GROWI をチャットから使うチームメンバー（通知の受信、検索、ページ作成、会話の取り込み）と、GROWI を運用する管理者（連携の設定、チャンネル単位の権限、閉域での構成）。
+**Users**: GROWI をチャットから使うチームメンバー（通知の受信、検索、ページ作成、GROWI の AI Agent への依頼（会話を要約したページの作成を含む））と、GROWI を運用する管理者（連携の設定、チャンネル単位の権限、閉域での構成）。
 
 **Impact**: 新しいアプリ `apps/chat-integration-proxy` と新しいパッケージ `packages/chat`（`@growi/chat`）を作り、GROWI 本体に Gen 2 連携の機能を足す。**Gen 1（`apps/slackbot-proxy` と `packages/slack`）には一切手を入れない。** 両者は GROWI 本体で同時に有効にできる。
 
 ### Goals
 
-- 4 サービスすべてで、通知・検索・ページ作成・会話の取り込み・URL の展開・ヘルプを提供する
+- 4 サービスすべてで、通知・検索・ページ作成・GROWI の AI Agent への依頼・URL の展開・ヘルプを提供する（会話の要約と、投稿されたリンクの通知は、そのサービスが対応している場合。要件 1.20 / 5.15 / 6.5）
 - チャットサービスごとの機能差を、**利用者に見える形で明示するか、代わりの手段で埋める**
 - proxy と GROWI がリクエストごとに相手を確認し、鍵を止めずに入れ替えられるようにする
 - GROWI をインターネットに公開せずに運用できる構成を、手順書つきで提供する
@@ -59,7 +60,6 @@
 
 - Chatwork・Google Chat への対応（要件の Out of scope）
 - 各チャットサービスの公式アプリ審査（ブリーフ 決定 5、別トラック）
-- LLM を使った自由な文章からのページ作成（ブリーフ 決定 4）
 - 検索結果の LLM による並べ替え・要約（ブリーフ 決定 3）
 - Gen 1 の実装の変更・移行ツールの提供
 - **Cloudflare Workers 向けの 2 つ目のビルド** — 技術検証で成立する見込みは立ったが採らない。成果物は Docker image 1 つ（決定 10）
@@ -88,8 +88,9 @@ Gen 1 から引き継ぐ**考え方**と、引き継がない**実装**を分け
 ```mermaid
 graph TB
     subgraph GROWI_N [GROWI N 台]
-        GrowiNotify[notification sender]
+        GrowiNotify[outbox sender]
         GrowiCommand[command endpoint]
+        GrowiAgent[agent runner]
         GrowiLink[account link]
         GrowiKeys[key store]
     end
@@ -122,6 +123,9 @@ graph TB
     Services[Slack and Mattermost and Discord and Teams]
 
     GrowiNotify --> Controller
+    GrowiCommand --> GrowiAgent
+    GrowiAgent --> GrowiNotify
+    GrowiAgent --> Controller
     Controller --> Service
     Service --> Command
     Service --> Relation
@@ -144,6 +148,7 @@ graph TB
     AdapterMattermost --> Services
 
     Contract --> GrowiNotify
+    Contract --> GrowiAgent
     Contract --> GrowiClient
     Signature --> GrowiKeys
     Signature --> GrowiClient
@@ -200,6 +205,8 @@ graph TB
 
 > `linkPreview`（投稿されたリンクを bot に通知する仕組み）は Slack の `link_shared` に相当するものが他の 3 サービスに無い。要件 6.5 はこの場合に「使えないことを運用者に示す」ことを求めており、代わりの手段は用意しない。
 
+> `agent` の答えが届く場所・続けてやり取りできる場所・会話の要約が使えるか（要件 1.20）は、`chat-integration-proxy` の design.md の能力表の「`agent` の 5 行」が持つ。
+
 ---
 
 
@@ -223,8 +230,9 @@ graph TB
 
 閉域構成では proxy が DMZ に立つため、ここを具体的に把握しておく必要がある。
 
-- **紐付いている利用者の名前でページを作れる。** 要件 4.3 により、作成者はその利用者に紐付いた GROWI ユーザーとして記録される
+- **紐付いている利用者の名前でページを作れる。** 要件 4.3 / 5.9 により、作成者はその利用者に紐付いた GROWI ユーザーとして記録される。`agent` では、偽の「会話」を要約させたページも作れる
 - **紐付いている利用者の閲覧権限で検索できる。** 要件 3.6 により、その人が読めるページのパス・タイトル・URL・更新日時が得られる
+- **紐付いている利用者として GROWI の AI に依頼できる。** 要件 15.2 により、その人が閲覧できる内容を材料にした答えが得られる
 - **通知として任意の文面を、紐づく workspace のチャンネルへ投稿できる**
 
 **逆に、できないこと** — GROWI の管理者になること、GROWI の権限判定を回避すること、紐付いていない利用者になりすますこと。
@@ -239,7 +247,7 @@ graph TB
 |---|---|---|
 | 署名の検証（要件 10.1–10.4, 10.6） | GROWI | **ならない**（攻撃者が秘密鍵ごと持っているため） |
 | **チャンネル単位のコマンド権限（要件 11）** | GROWI と proxy の両方 | **どこでも不許可にしてあるコマンドについてだけ、なる** — 下記 |
-| ページの閲覧・作成の権限（要件 3.6 / 4.5） | GROWI | **なる** |
+| ページの閲覧・作成の権限（要件 3.6 / 4.5 / 5.11 / 15.2） | GROWI | **なる** |
 | 契約面の狭さ | — | **なる**（そもそも呼べる操作が限られている） |
 
 **逆向き（1 台の GROWI が侵害された場合）**: 公式に運用する proxy には多数の GROWI が紐づくので、こちらも現実的な筋である。
@@ -255,8 +263,8 @@ GROWI にはそれを裏付ける手立てが無い。署名が示すのは「�
 
 したがって、GROWI 側の判定が侵害時に効くのは次の場合だけである。
 
-- **そのコマンドがどのチャンネルでも許可されていないとき（`'none'`）** — 名乗れるチャンネルが 1 つも無いので本当に止まる。
-  今回決めた既定値（`create-page` / `keep` はどこでも不許可）により、**管理者がまだ 1 つも許可していない組織は守られる**
+- **そのコマンドがどのチャンネルでも許可されていないとき（`'none'`。`agent` はさらに DM でも許可されていないとき）** — 名乗れる場所が 1 つも無いので本当に止まる。
+  既定値（`create-page` / `agent` はどこでも不許可、`agent` は DM でも不許可）により、**管理者がまだ 1 つも許可していない組織は守られる**
 - **1 つでもチャンネルを許可した瞬間、攻撃者はそのチャンネルを名乗るだけで通る。**
   「許可したチャンネルの範囲に被害が収まる」わけではない
 
@@ -267,14 +275,14 @@ GROWI にはそれを裏付ける手立てが無い。署名が示すのは「�
 ### 実際に影響を抑えている 3 つ（要件 10 ではない）
 
 1. **契約面が狭い。** Gen 1 の `POST /g2s/:method` は Slack Web API の任意のメソッドを呼べたため、`tokenGtoP` 1 本が
-   workspace の bot 権限そのものに等しかった。Gen 2 は用途ごとの限定された契約（`CommandRequest` の 5 種と `NotificationRequest`）
-   しか持たず、**任意のプラットフォーム API を呼べる経路を作らない**
+   workspace の bot 権限そのものに等しかった。Gen 2 は用途ごとの限定された契約（`CommandRequest` の 5 種、`NotificationRequest`、`agent` の答えを運ぶ `CommandAnswerRequest`、
+   要約する会話を求める `ConversationRequest` など）しか持たず、**任意のプラットフォーム API を呼べる経路を作らない**
 2. **チャンネル単位のコマンド権限**（要件 11）。ただし**どこでも不許可にしてあるコマンドについてだけ**（上記のとおり、チャンネルを名乗るのは proxy 自身であるため）
-3. **GROWI 側の権限判定**（要件 3.6 / 4.5）。ページの閲覧・作成の可否は GROWI が判定し、proxy の言い分を信用しない
+3. **GROWI 側の権限判定**（要件 3.6 / 4.5 / 5.11 / 15.2）。ページの閲覧・作成の可否と、AI が答えの材料にできる内容は GROWI が判定し、proxy の言い分を信用しない
 
 ### 既定値（要件 11.1 の設定の初期値として決める）
 
-- **書き込みを伴うコマンド（`create-page` / `keep`）の既定は「どのチャンネルでも不許可」。** 管理者が明示的に許可する
+- **書き込みを伴うコマンド（`create-page` / `agent`）の既定は「どのチャンネルでも不許可」。** 管理者が明示的に許可する。`agent` を DM で使わせるかは別の設定で、既定は不許可（要件 11.7）
 - **読み取り（`search` / URL の展開 / `help`）の既定は許可**
 
 ### 初版では作らないもの（将来の選択肢として記録する）

@@ -56,7 +56,7 @@ Slack 専用の中継サーバを、**複数のチャットサービスに対応
 | 1 | **データベースは PostgreSQL。** Chat SDK が必須とする state adapter に公式の `pg` 実装があり、MySQL 実装が無いため。Gen 1 の MySQL + TypeORM 0.2.45 からは離れる |
 | 2 | **Microsoft Teams はサポートする。** 運用者ごとに Azure Bot 登録が要る点は変えられないので、手順をどこまで用意するかだけが残る |
 | 3 | **複数 GROWI にまたがる検索結果は、proxy が Reciprocal Rank Fusion（RRF）で 1 本のリストに統合する。** LLM は使わない。これにより検索結果は整形済みの表示物ではなく**構造化データ**で proxy へ返すことが確定した |
-| 4 | **ページ作成は決まったコマンドのまま作り直す。** 自由な文章からの作成は初版を出したあとで別途判断する |
+| 4 | **`create-page` は決まったコマンドのまま作り直す。** LLM は使わない。自由な文章の依頼からのページ作成は、GROWI の AI Agent への依頼（`agent`。Requirement 15）が受け持ち、会話を要約したページを依頼した本人として作る（Requirement 5） |
 | 6 | **proxy と GROWI がお互いを本物だと確認する方法は RFC 9421 HTTP Message Signatures + Ed25519（非対称鍵）。** 公開鍵は最初の紐付けのときに相手へ登録する。Gen 1 の固定文字列トークン 2 本は使わない |
 | 7 | **接続方向は proxy から GROWI へ**（Gen 1 と同じ）。GROWI 側から常時接続を張る案は採らない。閉域ネットワークは「proxy と GROWI をどちらも閉域に置き、外部からの通信を proxy だけに通す」構成で満たし、これを名前の付いた推奨デプロイ構成として設計・文書化する |
 | 8 | **Gen 1 と Gen 2 は GROWI 本体で同時に有効にできる**（ブリーフの案 1）。利用者は好きなタイミングで乗り換えられる |
@@ -108,7 +108,8 @@ Slack 専用の中継サーバを、**複数のチャットサービスに対応
 
 - **対応するチャットサービスは Slack・Mattermost・Discord・Microsoft Teams の 4 つ**
 - Gen 1 の利用者向け機能の作り直し — 通知（管理者が設定するもの・編集した人が指定するもの）、
-  複数 GROWI をまたぐ検索、ページ作成、チャットの会話の取り込み、GROWI の URL の展開、ヘルプ
+  複数 GROWI をまたぐ検索、ページ作成、GROWI の URL の展開、ヘルプ
+- GROWI の AI Agent への依頼
 - チャットの利用者と GROWI ユーザーの紐付け（1 人の GROWI ユーザーに複数サービスのアカウント）
 - 1 つのチャット workspace に複数の GROWI が紐づくときの振る舞い
 - chat-integration proxy と GROWI application が相手を本物だと確認する仕組み（最初の紐付けと、
@@ -124,10 +125,6 @@ Slack 専用の中継サーバを、**複数のチャットサービスに対応
   持たないため、代わりの手段の設計が他の 4 つと大きく異なる
 - **各チャットサービスの公式アプリ審査**（決定 5）— 審査要件も期間もサービスごとに違い、実装ではなく
   申請の作業。別トラックで扱う
-- **LLM を使った、自由な文章からのページ作成**（決定 4）— 決まったコマンドのまま作り直す。
-  チャット側に LLM が居る場合は、GROWI の MCP サーバとスコープ付きアクセストークン
-  （`access-token-parser` spec、実装済み）で直接ページを作れるため、chat-integration proxy を
-  経由させる理由が無い
 - **複数 GROWI の検索結果を LLM で関連度順に並べ替えること**（決定 3）— 交互に並べる形を既定とする
 - **検索結果の要約** — 本文の取得が必要になり、ある GROWI が他の GROWI を読む手段が要る
 - **Gen 1 の実装の変更** — Gen 1 には手を入れない
@@ -176,6 +173,9 @@ Slack 専用の中継サーバを、**複数のチャットサービスに対応
 17. The chat-integration proxy shall 運用者に示すサービスごとの機能（要件 1.3）として、本人に宛てた返事が依頼が行われた場所に届くか、本人への DM になるかを示す
 18. The 導入ドキュメント shall チャットサービスごとに、本人への DM を送るために bot に必要な権限を示す
 19. Where あるチャットサービスで、本人にだけ見えるメッセージを出すために bot に追加の権限が要る, the 導入ドキュメント shall その権限と、与えない場合は本人に宛てた返事が本人への DM で届くことを示す
+20. The chat-integration proxy shall 運用者に示すサービスごとの機能（要件 1.3）として、`agent` の答えが届く場所、続けてやり取りできる場所の有無、会話の要約が使えるか、使える場合に読める範囲が限られるかを示す
+21. The 導入ドキュメント shall Slack の AI アプリの画面を使うために Slack アプリに要る設定と権限を示す
+22. Where Teams で、利用者が bot との 1 対 1 の会話に書き込むために、アプリを個人の範囲にも入れる必要がある, the 導入ドキュメント shall その導入の手順を示す
 
 ### Requirement 2: GROWI からチャットへの通知
 
@@ -191,8 +191,9 @@ Slack 専用の中継サーバを、**複数のチャットサービスに対応
 6. When 1 つの GROWI に複数のチャットサービスが紐づいている, the GROWI application shall 設定された全ての宛先へ通知を投稿する
 7. While GROWI にチャット連携が 1 つも無い（解除済みで保持期間中のものも無い）, the GROWI application shall 通知の定期処理で、送信待ちの通知と掃除の対象を探す問い合わせを行わず、連携の有無を確かめる問い合わせを 1 プロセスあたり 10 分に 1 回以下に抑える
 8. When ある GROWI のプロセスが通知を書き留めた, the GROWI application shall そのプロセスで次に動く通知の定期処理で、連携が無いと覚えている答えが残っていても、送信待ちの通知を探して送る処理を飛ばさない
-9. If 通知を書き留めたプロセスが、その通知を送る前に止まった, then the GROWI application shall ほかのプロセスで、連携の有無について覚えている答えの期限（10 分）が切れた後に最初に動く通知の定期処理で、送信待ちの通知を探して送る（定期処理は 1 分に 1 回なので、書き留めてからおよそ 11 分以内）
-<!-- 2.10・2.11 は chat-integration-agent 用の空き番号。詰めない -->
+9. If 通知を書き留めたプロセスが、その通知を送る前に止まった, then the GROWI application shall ほかのプロセスで、連携の有無について覚えている答えの期限（10 分）が切れた後に最初に動く通知の定期処理で、送信待ちの通知を探して送る（定期処理は 5 分に 1 回なので、書き留めてからおよそ 15 分以内）
+10. When GROWI application が通知を書き留めた, the GROWI application shall 通知の定期処理を待たずに、その通知を送り始める
+11. The GROWI application shall 通知の定期処理を 5 分に 1 回動かし、送っている途中で止まった通知を、止まってから 10 分以内に取り直して送る
 12. While 保存時の通知先を選ぶ部品が表示されている, the GROWI application shall 選べるチャンネルの数にかかわらず、保存の操作欄の高さと、ほかの部品の並びを変えない
 13. The GROWI application shall 保存時の通知先を選ぶ部品に、選択中のチャンネルの件数を、選択肢を開かなくても分かる形で示す
 14. When 編集した人が通知先の選択肢を開いた, the GROWI application shall チャンネルを workspace ごとにまとめ、チャンネルの数が多くても選択肢の領域が画面からはみ出さず、中をスクロールして選べるようにする
@@ -231,18 +232,30 @@ Slack 専用の中継サーバを、**複数のチャットサービスに対応
 5. If 紐付いた GROWI ユーザーがそのパスへページを作成する権限を持たない, then the GROWI application shall ページを作成せず、権限が足りないことを利用者に示す
 6. If 指定されたパスに既にページが存在する, then the GROWI application shall 既存のページを上書きせず、既にページがあることを利用者に示す
 
-### Requirement 5: チャットの会話の取り込み
+### Requirement 5: チャットの会話を要約してページにする
 
-**Objective:** As a チャットで議論したチームメンバー, I want その会話を原文のまま GROWI のページとして残せること, so that 後から議論の経緯を読み返せる
+**Objective:** As a チャットで議論したチームメンバー, I want その会話の要約を GROWI のページとして残せること, so that 後から議論の結論と経緯を読み返せる
 
 #### Acceptance Criteria
 
-1. Where あるチャットサービスが会話履歴の取得に対応している, the chat-integration proxy shall 利用者が取り込む範囲を指定して会話をページにする手段を提供する
-2. When 利用者が取り込む範囲を確定した, the GROWI application shall その範囲の発言を投稿された順に並べたページを作成する
-3. The 作成されたページ shall 各発言について、投稿者に紐付いた GROWI ユーザーがいる場合はその GROWI ユーザーを、いない場合はチャット上の表示名を記す
-4. If bot がそのチャンネルの会話履歴を取得できない, then the chat-integration proxy shall ページを作成せず、取得できない理由と、取得できるようにするために必要な操作を利用者に示す
-5. If 指定された範囲に発言が 1 件も無い, then the chat-integration proxy shall ページを作成せず、その旨を利用者に示す
-6. Where あるチャットサービスが会話履歴の取得に対応していない, the chat-integration proxy shall そのサービスではこの機能を使えないことを利用者に示す
+1. （廃止）
+2. （廃止）
+3. （廃止）
+4. （廃止）
+5. （廃止）
+6. （廃止）
+7. When GROWI application が、`agent` の依頼を会話を要約してページにする依頼だと判断して、その会話を chat-integration proxy に求めた, the chat-integration proxy shall 依頼がスレッドの中で行われたならそのスレッドの発言を、そうでなければ依頼が行われた場所の直近の発言を読み、GROWI application へ渡す
+8. When GROWI application が、要約する会話を受け取った, the GROWI application shall その会話の要約を本文とするページを、本人の確認を取らずに作成し、作成されたページへのリンクを本人に返す
+9. The 作成されたページ shall 作成者として、依頼した利用者に紐付いた GROWI ユーザーを記録し、作成中（WIP）の状態になる
+10. The GROWI application shall 依頼がページのパスを指定していれば、そのパスに、`create-page` で作る場合と同じ公開範囲でページを作成し、指定していなければ、依頼した本人のメモ置き場（本人のユーザーページの下の `memo`。ユーザーページを無効にする設定（`security:disableUserPages`）が有効なときは `/memo/<ユーザー名>/`）に、GROWI の AI が付けた題名で、本人だけが閲覧できるページとして作成する
+11. If 決まったパスに既にページが存在する、または紐付いた GROWI ユーザーがそのパスへページを作成する権限を持たない, then the GROWI application shall ページを作成せず、その理由を本人に示す
+12. The GROWI application shall 本人への返事に、要約の対象にした会話の範囲（発言の件数と、最初と最後の発言の日時）を示す
+13. If bot がその会話の履歴を取得できない, then the chat-integration proxy shall ページを作成させず、取得できない理由と、取得できるようにするために必要な操作を本人に示す
+14. If 対象の範囲に発言が 1 件も無い, then the chat-integration proxy shall ページを作成させず、その旨を本人に示す
+15. Where あるチャットサービスが会話の履歴の取得に対応していない, the chat-integration proxy shall そのサービスでは会話の要約を使えないことを本人に示す
+16. Where チャットサービスが、会話の履歴を読める件数を制限している, the chat-integration proxy shall 読めた範囲の発言だけを GROWI application へ渡し、範囲が限られたことを本人への返事に示す
+17. If チャットサービスが、会話の履歴を読む頻度の制限によって読み取りを断った, then the chat-integration proxy shall ページを作成させず、時間を置いてやり直す必要があることを本人に示す
+18. The 作成されたページ shall 作成中（WIP）のページの自動削除の対象にならない
 
 ### Requirement 6: GROWI の URL の展開
 
@@ -349,6 +362,9 @@ Slack 専用の中継サーバを、**複数のチャットサービスに対応
 3. If 許可されていないチャンネルからコマンドが実行された, then the chat-integration proxy shall そのコマンドを実行せず、そのチャンネルでは許可されていないことを利用者に示す
 4. When 管理者が権限設定を変更した, the chat-integration proxy shall 次に実行されるコマンドから変更後の設定を適用する
 5. If コマンドの実行後に表示された部品（ボタン・フォームなど）が操作された, then the chat-integration proxy shall そのコマンドと同じ権限設定を適用する
+6. The GROWI application shall `agent` の実行を許すチャンネルを、`search`・`create-page` とは別に管理者が設定できるようにする
+7. The GROWI application shall `agent` を DM（Slack の AI アプリの画面を含む）で使わせるかどうかを、チャンネルの設定とは別に管理者が設定できるようにする
+8. The GROWI application shall 管理者が `agent` の許可を設定するときに、`agent` がページを作成しうることを示す
 
 ### Requirement 12: Gen 1 との併存
 
@@ -385,3 +401,31 @@ Slack 専用の中継サーバを、**複数のチャットサービスに対応
 3. When 複数の GROWI が紐づくチャンネルでヘルプが実行された, the chat-integration proxy shall どの GROWI のヘルプかが分かる形で、GROWI ごとに区別して示す
 4. The chat-integration proxy shall そのチャンネルで許可されていないコマンドを、ヘルプに含めないか、許可されていないことが分かる形で示す
 5. If ある GROWI がヘルプの内容を返さなかった, then the chat-integration proxy shall その GROWI についてヘルプを表示できなかったことを示す
+6. While GROWI の AI が使えない状態である（管理者が有効にしていない、または言語モデルが設定されていない）, the GROWI application shall ヘルプの内容に `agent` を含めない
+
+### Requirement 15: GROWI の AI Agent への依頼
+
+**Objective:** As a チャットで話している人, I want GROWI を開かずに、GROWI の AI に調べものや要約を頼めること, so that 会話の流れを止めずに、GROWI に書かれた知識を使える
+
+#### Acceptance Criteria
+
+1. When 利用者が `agent` コマンドに依頼の文章を添えて実行した, the chat-integration proxy shall その文章を、依頼した利用者を示す情報とともに、対象の GROWI application へ渡す
+2. When GROWI application が `agent` の依頼を受け取った, the GROWI application shall 依頼した利用者に紐付いた GROWI ユーザーとして GROWI の AI Agent に依頼を渡し、そのユーザーが閲覧できる内容だけを答えの材料にする
+3. If 依頼した利用者に対応する GROWI ユーザーが紐付いていない, then the GROWI application shall 依頼を AI Agent に渡さず、紐付けの手順を本人に返す
+4. If GROWI の AI が使えない状態である, then the GROWI application shall 依頼を AI Agent に渡さず、使えない理由を本人に返す
+5. When chat-integration proxy が `agent` の依頼を受け付けた, the chat-integration proxy shall 答えが届くまでの間、依頼を受け付けたことを、答えの内容を含まない形で本人が分かるようにする
+6. When AI Agent の答えができた, the GROWI application shall 依頼を受け付けてからの時間にかかわらず、その答えを chat-integration proxy へ送る
+7. When chat-integration proxy が `agent` の答えを受け取った, the chat-integration proxy shall その答えを要件 1.6〜1.13 に従って、依頼した本人にだけ届ける
+8. Where 依頼がチャンネルで行われ、そのサービスがスレッドの中に本人にだけ見えるメッセージを出せる, the chat-integration proxy shall 答えを、依頼のメッセージのスレッドの中に届ける
+9. Where そのチャットサービスに、bot と続けてやり取りできる場所（Slack の AI アプリの画面、bot との DM）がある, the chat-integration proxy shall チャンネルでの依頼への答えに、その場所で続けられることの案内を添える
+10. If AI Agent が、定められた上限の時間の内に答えを出せなかった、または途中で失敗した, then the GROWI application shall 答えを得られなかったことを、本人に宛てた返事として届ける。ただし、ページを作る依頼で、上限の時間を過ぎる前にページの作成を始めていた場合は、作り終えたのが上限の後でも、ページを作ったことを、リンクつきで答えとして届ける。この例外が効くのは、停止した実行の掃除が答えを書き留めるまで（受け付けから 7 分を過ぎた後の最初の定期処理まで）である。それより後に終わった実行の答えは、掃除の「時間切れ」の答えに先を越され、届かない
+11. If GROWI application が答えを chat-integration proxy へ送れなかった, then the GROWI application shall 定められた回数まで送り直し、それでも送れなかった場合は、送れなかったことを運用者が後から確認できる形で記録する
+12. While ある利用者の `agent` の依頼を GROWI application が処理している, when 同じ利用者が同じ GROWI に新しい `agent` の依頼をした, the GROWI application shall 新しい依頼を受け付けず、前の依頼を処理中であることを本人に返す
+13. The chat-integration proxy shall `agent` を、対象が 1 つの GROWI に定まる操作として扱い、要件 8.2・8.3 に従って対象の GROWI を決める
+14. When 利用者が、bot との DM（Slack の AI アプリの画面を含む）の同じスレッドで続けて依頼した, the GROWI application shall それまでのやり取りを踏まえた 1 本の会話として答える
+15. Where Slack の AI アプリの画面が使える, when 利用者がその画面に文章を送った, the chat-integration proxy shall その文章を、先頭の語がほかのコマンドの名前と同じであっても、`agent` の依頼として扱う
+16. While Slack の AI アプリの画面で `agent` の答えを待っている, the chat-integration proxy shall 処理中であることをその画面に表示する
+17. The chat-integration proxy shall 依頼の文章から bot 自身への呼びかけだけを取り除き、ほかの利用者への言及は、文章の先頭にあるものを含めて、打たれたとおりに GROWI application へ渡す
+18. The GROWI application shall チャットからの `agent` のやり取り（会話を要約してページにする依頼を除く）を、紐付いた GROWI ユーザーの AI の会話の記録として残す
+19. The GROWI application shall `agent` の答えを届けるために、インターネットから GROWI application へ届く通信経路を必要としない
+20. While GROWI の AI が使えない状態である, the GROWI application shall `search` と `create-page` を、AI が使える場合と同じように提供する
