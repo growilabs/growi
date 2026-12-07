@@ -1,4 +1,4 @@
-// Task 3.5's completion criterion against a real PostgreSQL: the fake GROWI
+// The `agent` inbound endpoints' completion criterion against a real PostgreSQL: the fake GROWI
 // calls both endpoints signed, the real `signatureGuard` and the real
 // `AnswerFlow` answer it, and a summary asked for outside a thread in a DM
 // reads that DM's latest messages (Requirements 5.7, 5.14, 15.7).

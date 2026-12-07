@@ -1,4 +1,4 @@
-// Task 3.4's completion criterion against a real PostgreSQL: an answer GROWI
+// The later-answer delivery's completion criterion against a real PostgreSQL: an answer GROWI
 // sends later reaches the place and the person the request's record names,
 // once -- even when the same answer arrives several times at once -- and a
 // delivery left half-done is taken over after two minutes.

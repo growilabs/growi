@@ -128,10 +128,10 @@ export const CAPABILITY_TABLE: Readonly<Record<CapabilityName, CapabilityRow>> =
       teams: 'unverified',
       mattermost: 'unverified',
     },
-    // Rows below are the `agent` command's (chat-integration-agent spec,
-    // design.md 'PlatformFacade に足す操作'). 'unverified' on the first and
-    // fourth means the API call is wired but how a real client renders it has
-    // not been confirmed (spec tasks 6.3).
+    // Rows below are the `agent` command's (chat-integration-proxy design.md
+    // 「PlatformFacade」). 'unverified' on the first and fourth means the API
+    // call is wired but how a real client renders it has not been confirmed
+    // (see chat-integration-proxy research.md「実機での確認を #194404 へ引き継ぐ項目（未確認）」).
     'agent-answer-in-thread': {
       slack: 'unverified',
       discord: 'none',

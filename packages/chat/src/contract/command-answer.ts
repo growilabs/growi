@@ -27,7 +27,7 @@ export type AgentAnswer =
       readonly kind: 'page-created';
       readonly pageUrl: string;
       readonly range: ConversationRange;
-      /** True when older messages remained unread, so the range does not reach the start of the conversation. */
+      /** True when the whole conversation could not be read: the range stops short of its start, or a message-count cap cut the read off. */
       readonly truncated: boolean;
     }
   | {

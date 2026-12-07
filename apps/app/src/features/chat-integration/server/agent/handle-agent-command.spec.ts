@@ -626,7 +626,7 @@ describe('accepting an agent request', () => {
     });
 
     // Which unique index MongoDB reports for a row that breaks both is not
-    // part of its contract (see tasks.md 5.2 notes); the answer must not
+    // part of its contract (chat-integration-app design.md「HandleAgentCommand」); the answer must not
     // depend on it.
     it('is recognised whichever unique index reports the duplicate', async () => {
       await ChatAgentRequest.collection.dropIndexes();

@@ -97,7 +97,7 @@ export const CommandInvocation = {
 
   /**
    * A message typed into Slack's AI app view: the whole text is an `agent`
-   * request, whatever its first word (design.md's DM routing; Requirement
+   * request, whatever its first word (design.md「イベントの振り分け」; Requirement
    * 15.15). Everything else is what `normalize` reads off the same mention,
    * so the answer lands in the same thread and conversation.
    */

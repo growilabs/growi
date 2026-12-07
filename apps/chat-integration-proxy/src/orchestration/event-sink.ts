@@ -165,7 +165,7 @@ export const createEventSink = (deps: EventSinkDeps): PlatformEventSink => {
     settle(event, await collector.resume(event));
 
   /**
-   * design.md's AI app view routing: an answer to the outstanding question
+   * chat-integration-proxy design.md「イベントの振り分け」: an answer to the outstanding question
    * first, and anything else -- whatever its first word -- an `agent`
    * request. Text that answers nothing drops the question (`released`), and
    * an expired one is no longer there to answer.

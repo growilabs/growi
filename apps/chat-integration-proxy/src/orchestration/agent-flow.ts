@@ -37,7 +37,7 @@ export interface AgentFlowDeps {
   readonly now?: () => Date;
 }
 
-// The protocol's bounds on an `agent` request (design.md CommandVocabulary).
+// The protocol's bounds on an `agent` request (chat-integration-protocol design.md「通信契約」/「コマンド名の語彙」).
 // `@growi/chat` keeps its own copies private; `agent-flow.spec.ts` pins these
 // against its parser.
 const AGENT_TEXT_MAX = 8000;
