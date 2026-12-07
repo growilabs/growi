@@ -73,11 +73,16 @@ describe('PageService descendant rename → vault_instructions', () => {
     const dispatcher = createVaultDispatcher(vaultNamespaceMapper);
     const trackedDispatcher: Pick<
       VaultDispatcher,
-      'onPageRenamed' | 'onBulkOperation'
+      'onPageRenamed' | 'onBulkOperation' | 'onPagesRelocated'
     > = {
       onPageRenamed: (event) => dispatcher.onPageRenamed(event),
       onBulkOperation: (event) => {
         const write = dispatcher.onBulkOperation(event);
+        startedWrites.push(write);
+        return write;
+      },
+      onPagesRelocated: (event) => {
+        const write = dispatcher.onPagesRelocated(event);
         startedWrites.push(write);
         return write;
       },
