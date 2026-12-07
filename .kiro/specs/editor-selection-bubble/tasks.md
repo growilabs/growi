@@ -34,7 +34,7 @@
   - _Requirements: 2.1_
   - _Boundary: selection-bubble-anchor_
 
-- [ ] 2.3 (P) バブル用スタイルモジュールを作成する
+- [x] 2.3 (P) バブル用スタイルモジュールを作成する
   - 「Comment」バブルと同じ外形・影のボタングループと、各ボタンへの共有配色 mixin の適用を定義する
   - CodeMirror tooltip 既定の枠線・背景・余白を打ち消す
   - このスタイルモジュールとそのクラスはバブル DOM（2.4）だけが参照し、ファクトリ（3.1）はスタイルに関与しない
@@ -135,3 +135,8 @@
   - 観測: 上記シナリオがすべて再現する
   - _Depends: 4.1_
   - _Requirements: 1.1, 1.4, 2.1, 2.2, 2.3, 2.4, 2.5, 2.7, 3.1, 3.2, 3.3, 4.1, 4.2, 4.5, 5.5, 7.4, 7.5_
+
+## Implementation Notes
+
+- 2.2: CodeMirror の tooltip は `getCoords` の `left` だけで水平位置を決め、`right` は「表示範囲外なら隠す」判定に使う。基準矩形の `right` は head の右端のまま残す（ずらすと行頭付近でバブルが誤って隠れる）。
+- 2.3: スタイルモジュールのクラスは `styles['selection-bubble']`（ルート = CM が `cm-tooltip` を付ける要素、Bootstrap `btn-group shadow-sm` と併用）と `styles['selection-bubble-button']`（各ボタン、`btn btn-sm` と併用）。CM は tooltip の `position` をインラインスタイルで設定するため、`btn-group` の `position: relative` とは衝突しない。
