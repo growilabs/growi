@@ -79,8 +79,10 @@ export const defaultConfig: IApiRateLimitEndpointMap = {
     maxRequests: MAX_REQUESTS_TIER_4,
     usersPerIpProspection: 20,
   },
-  // The per-IP allowance covers many users sharing one client's egress IP
-  // (see the remote-mcp-server-route design.md).
+  // The per-IP allowance covers many users sharing one client's egress IP.
+  // The path is imported, not written out, so that it cannot drift from the
+  // endpoint and silently fall back to the default limit (see the
+  // remote-mcp-server-route design.md).
   [MCP_ENDPOINT_PATH]: {
     method: 'ALL',
     maxRequests: 120,

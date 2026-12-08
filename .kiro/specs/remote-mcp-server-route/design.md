@@ -230,7 +230,7 @@ features/shared-ai-tools/server/         # 新設。Mastra・MCP SDK・LLM の�
 - `server/crowi/express-init.js` — `bodyParser.json` の直後、セッションより前に、MCP のルートをマウントする 1 行を足す。既存の行は変えない。
 - `server/routes/apiv3/index.js` — `routerForAdmin` に `/mcp-settings` をマウントする。
 - `server/service/config-manager/config-definition.ts` — `app:mcpEnabled` を足す。
-- `features/rate-limiter/config/index.ts` — `defaultConfig` に `/_api/v3/mcp` を足す。
+- `features/rate-limiter/config/index.ts` — `defaultConfig` に `/_api/v3/mcp` を足す。パスは文字列で書かず、`features/mcp-server/interfaces/mcp-settings.ts` の `MCP_ENDPOINT_PATH` を読み込む。その結果、`features/mcp-server` が `features/rate-limiter` を読み込み、`features/rate-limiter` が `features/mcp-server` の定数を読み込む形になる。これは意図した形である。パスを 2 か所に書くと、片方だけ変えたときに、MCP が黙って既定の上限で数えられ、設計した上限が効かなくなる。読み込むのは、ほかの何も読み込まない定数と型だけのファイルなので、モジュールの読み込みの循環にはならない。
 - `features/rate-limiter/middleware/` と `features/rate-limiter/index.ts` — 設定の解決を関数に取り出し、`createEndpointLimiter`（`consumeUserPoints` と `consumeIpPoints` を持つ値を返す）を公開する。
 - `interfaces/activity.ts` — アクション 3 つ、カテゴリ `Mcp`、`McpActions` を足す。
 - `client/components/Admin/AuditLog/SelectActionDropdown.tsx` — カテゴリ `Mcp` を足す。
