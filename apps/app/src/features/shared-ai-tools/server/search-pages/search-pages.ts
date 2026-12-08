@@ -96,7 +96,7 @@ export const searchPages = async (
 
   try {
     // Resolve user-group ids the same way as the existing /_search route
-    // (server/routes/search.ts:143-151): SearchService does NOT resolve
+    // (server/routes/search.ts): SearchService does NOT resolve
     // them internally, so GRANT_USER_GROUP pages would be hidden from
     // members otherwise.
     const userGroups = [
@@ -124,8 +124,8 @@ export const searchPages = async (
     // Route the raw ES result through the same formatter the /_api/search
     // route uses (server/routes/search.ts). formatSearchResult applies the
     // canShowSnippet() visibility gate and the body / body.ja / body.en /
-    // comments highlight fallback (server/service/search.ts:602-609), so the
-    // snippet matches the standard search path exactly.
+    // comments highlight fallback, so the snippet matches the standard
+    // search path exactly.
     const formatted = await searchService.formatSearchResult(
       searchResult,
       delegatorName,

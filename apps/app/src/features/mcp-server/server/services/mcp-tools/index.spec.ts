@@ -1,5 +1,3 @@
-import { describe, expect, it } from 'vitest';
-
 import { MCP_TOOL_DECLARATIONS } from '.';
 
 describe('MCP_TOOL_DECLARATIONS', () => {

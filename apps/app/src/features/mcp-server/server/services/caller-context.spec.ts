@@ -15,7 +15,7 @@ const buildCaller = (
 ): McpCallerContext => ({
   user,
   ip: '203.0.113.7',
-  endpoint: '/_api/mcp',
+  endpoint: '/_api/v3/mcp',
   ...overrides,
 });
 
@@ -55,7 +55,7 @@ describe('caller context <-> AuthInfo', () => {
       ...toAuthInfo(buildCaller()),
       extra: { caller },
     });
-    const valid = { user, ip: '203.0.113.7', endpoint: '/_api/mcp' };
+    const valid = { user, ip: '203.0.113.7', endpoint: '/_api/v3/mcp' };
 
     it.each<[string, AuthInfo | undefined]>([
       ['undefined authInfo', undefined],

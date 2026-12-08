@@ -75,12 +75,10 @@ const extractOutline = (body: string): OutlineEntry[] => {
 };
 
 // Single-pass scanner: counts total lines and extracts a 1-indexed line range
-// without allocating one substring per line. Replaces an earlier
-// `body.split(/\r?\n/)` that materialised O(totalLines) line objects + array
-// even when the agent only needed `safeLimit` lines — wasteful for long pages
-// under the outline → drill-down access pattern (PR #11204 review FB).
+// without allocating one substring per line, so a long page costs no more
+// than the lines actually returned.
 //
-// CRLF semantics match the previous `split(/\r?\n/).join('\n')` contract:
+// CRLF semantics are those of `split(/\r?\n/).join('\n')`:
 //  - The \r preceding the closing \n of the last returned line is stripped
 //    (so the slice ends at the line content, not at the CR).
 //  - Internal \r\n sequences within the slice are normalised to \n.
@@ -177,8 +175,8 @@ export const readPageContent = async (
 
     // Grant resolution is fully delegated to Page.findByIdAndViewer /
     // findByPathAndViewer. Both methods auto-resolve the calling user's
-    // user-group memberships internally (see page.ts:704-712), so we do
-    // NOT compute userGroups here. Passing the user alone is sufficient.
+    // user-group memberships internally, so we do NOT compute userGroups
+    // here. Passing the user alone is sufficient.
     const page =
       pageId != null
         ? await Page.findByIdAndViewer(pageId, user)

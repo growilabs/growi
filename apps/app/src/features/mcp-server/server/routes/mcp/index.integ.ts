@@ -600,7 +600,7 @@ describe('MCP router (routes/mcp)', () => {
     });
   });
 
-  describe('when the heavy layer fails', () => {
+  describe('when serving the request throws', () => {
     it('answers 500 when authentication itself rejects', async () => {
       vi.spyOn(mcpAuth, 'authenticate').mockRejectedValue(
         new Error('auth backend down'),

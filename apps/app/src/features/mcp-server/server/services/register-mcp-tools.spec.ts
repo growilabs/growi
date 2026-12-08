@@ -6,7 +6,6 @@ import {
   LATEST_PROTOCOL_VERSION,
   McpServer,
 } from '@modelcontextprotocol/server';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import { z } from 'zod';
 

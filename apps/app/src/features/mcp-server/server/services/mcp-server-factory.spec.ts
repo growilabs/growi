@@ -7,7 +7,6 @@ import {
   LATEST_PROTOCOL_VERSION,
   type McpServerFactory,
 } from '@modelcontextprotocol/server';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import { SupportedAction } from '~/interfaces/activity';

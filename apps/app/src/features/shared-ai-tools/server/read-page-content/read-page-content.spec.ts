@@ -1,5 +1,4 @@
 import type { IUserHasId } from '@growi/core';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import {
@@ -157,26 +156,21 @@ describe('readPageContent', () => {
     });
   });
 
-  describe('not found vs forbidden', () => {
-    it('returns the same value for a missing page and a page the viewer may not see', async () => {
-      // Both cases are indistinguishable at the model layer (null), which is
-      // what keeps the existence of private pages from leaking.
+  describe('no page for the viewer', () => {
+    // The viewer-filtered lookup answers null both for a missing page and for
+    // one the viewer may not see, so one case covers both.
+    it('returns not_found_or_forbidden when the lookup by id finds no page', async () => {
       mocks.findByIdAndViewer.mockResolvedValue(null);
-      const missing = await readPageContent(
+
+      const result = await readPageContent(
         { user },
         parse({ pageId: 'missing' }),
       );
-      mocks.findByIdAndViewer.mockResolvedValue(null);
-      const forbidden = await readPageContent(
-        { user },
-        parse({ pageId: 'forbidden' }),
-      );
 
-      expect(missing).toEqual({ kind: 'not_found_or_forbidden' });
-      expect(forbidden).toEqual(missing);
+      expect(result).toEqual({ kind: 'not_found_or_forbidden' });
     });
 
-    it('returns not_found_or_forbidden when no page matches the path', async () => {
+    it('returns not_found_or_forbidden when the lookup by path finds no page', async () => {
       mocks.findByPathAndViewer.mockResolvedValue(null);
 
       const result = await readPageContent(

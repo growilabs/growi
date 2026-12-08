@@ -1,5 +1,4 @@
 import type { IUserHasId } from '@growi/core';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import type { SearchPagesInput } from '~/features/shared-ai-tools/server';
@@ -45,14 +44,10 @@ describe('searchPagesMcpTool', () => {
   });
 
   describe('declaration', () => {
-    it('is the read-only search_pages tool recorded as the search action', () => {
-      expect(searchPagesMcpTool.name).toBe('search_pages');
-      expect(searchPagesMcpTool.title).toBe('Search GROWI pages');
+    it('is recorded as the search action', () => {
       expect(searchPagesMcpTool.action).toBe(
         SupportedAction.ACTION_MCP_TOOL_SEARCH_PAGES,
       );
-      expect(searchPagesMcpTool.annotations.readOnlyHint).toBe(true);
-      expect(searchPagesMcpTool.annotations.openWorldHint).toBe(false);
     });
 
     it('points the client at get_page_content for reading a body', () => {

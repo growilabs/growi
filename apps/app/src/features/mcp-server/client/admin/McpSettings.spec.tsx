@@ -5,7 +5,6 @@ import { createElement } from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { SWRConfig } from 'swr';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import adminEn from '../../../../../public/static/locales/en_US/admin.json';
 import commonsEn from '../../../../../public/static/locales/en_US/commons.json';

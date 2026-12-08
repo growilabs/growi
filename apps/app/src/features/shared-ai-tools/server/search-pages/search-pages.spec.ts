@@ -1,5 +1,4 @@
 import type { IPageHasId, IUserHasId } from '@growi/core';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type MockProxy, mock } from 'vitest-mock-extended';
 
 import { SearchDelegatorName } from '~/interfaces/named-query';
@@ -83,12 +82,12 @@ describe('searchPages', () => {
 
   it('projects hits to pageId / pagePath / snippet without leaking the body, and takes totalCount from the formatted meta', async () => {
     const searchService = buildSearchService();
-    const withBody = {
+    const withBody = mock<IPageHasId>({
       _id: 'abc',
       path: '/p1',
-      body: 'HIDDEN_BODY',
-    } as unknown as IPageHasId;
-    const withoutSnippet = { _id: 'def', path: '/p2' } as unknown as IPageHasId;
+      revision: { body: 'HIDDEN_BODY' },
+    });
+    const withoutSnippet = mock<IPageHasId>({ _id: 'def', path: '/p2' });
     searchService.formatSearchResult.mockResolvedValue({
       data: [
         {
@@ -122,7 +121,7 @@ describe('searchPages', () => {
 
   it('drops hits whose path is not a string', async () => {
     const searchService = buildSearchService();
-    const raw = { _id: 'x' } as unknown as IPageHasId;
+    const raw = mock<IPageHasId>({ _id: 'x', path: undefined });
     searchService.formatSearchResult.mockResolvedValue({
       data: [{ data: raw, meta: {} }],
       meta: { total: 1, hitsCount: 1 },

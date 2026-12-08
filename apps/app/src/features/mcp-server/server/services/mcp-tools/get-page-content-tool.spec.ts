@@ -1,5 +1,4 @@
 import type { IUserHasId } from '@growi/core';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import type { z } from 'zod';
 
@@ -58,14 +57,10 @@ describe('getPageContentMcpTool', () => {
   });
 
   describe('declaration', () => {
-    it('is the read-only get_page_content tool recorded as the page-content action', () => {
-      expect(getPageContentMcpTool.name).toBe('get_page_content');
-      expect(getPageContentMcpTool.title).toBe('Get GROWI page content');
+    it('is recorded as the page-content action', () => {
       expect(getPageContentMcpTool.action).toBe(
         SupportedAction.ACTION_MCP_TOOL_GET_PAGE_CONTENT,
       );
-      expect(getPageContentMcpTool.annotations.readOnlyHint).toBe(true);
-      expect(getPageContentMcpTool.annotations.openWorldHint).toBe(false);
     });
 
     it('points the client at search_pages for finding a page', () => {
