@@ -1,17 +1,12 @@
 import type { IUserHasId } from '@growi/core';
-import {
-  InMemoryTransport,
-  isJSONRPCResponse,
-  type JSONRPCResponse,
-  LATEST_PROTOCOL_VERSION,
-  McpServer,
-} from '@modelcontextprotocol/server';
+import { McpServer } from '@modelcontextprotocol/server';
 import { mock } from 'vitest-mock-extended';
 import { z } from 'zod';
 
 import { SupportedAction } from '~/interfaces/activity';
 
 import type { McpCallerContext } from './caller-context';
+import { connectInMemoryMcpClient } from './in-memory-mcp-client.test-kit';
 import type {
   AnyMcpToolDeclaration,
   McpToolDeclaration,
@@ -80,55 +75,14 @@ const caller: McpCallerContext = {
   endpoint: '/_api/v3/mcp',
 };
 
-// Drives a real McpServer through the JSON-RPC wire, so the SDK's output
-// validation and error wrapping are part of what is observed.
-const connect = async (
+const connect = (
   declarations: readonly AnyMcpToolDeclaration[],
   callerContext: McpCallerContext | null,
   deps: McpToolDeps,
 ) => {
   const server = new McpServer({ name: 'test', version: '0.0.0' });
   registerMcpTools(server, declarations, callerContext, deps);
-
-  const [clientTransport, serverTransport] =
-    InMemoryTransport.createLinkedPair();
-  const pending = new Map<number, (response: JSONRPCResponse) => void>();
-  clientTransport.onmessage = (message) => {
-    if (isJSONRPCResponse(message) && typeof message.id === 'number') {
-      pending.get(message.id)?.(message);
-    }
-  };
-  await server.connect(serverTransport);
-
-  let nextId = 0;
-  const request = (
-    method: string,
-    params: Record<string, unknown>,
-  ): Promise<JSONRPCResponse> => {
-    nextId += 1;
-    const id = nextId;
-    const response = new Promise<JSONRPCResponse>((resolve) => {
-      pending.set(id, resolve);
-    });
-    void clientTransport.send({ jsonrpc: '2.0', id, method, params });
-    return response;
-  };
-
-  await request('initialize', {
-    protocolVersion: LATEST_PROTOCOL_VERSION,
-    capabilities: {},
-    clientInfo: { name: 'test-client', version: '0.0.0' },
-  });
-  await clientTransport.send({
-    jsonrpc: '2.0',
-    method: 'notifications/initialized',
-  });
-
-  return {
-    callTool: (name: string, args: Record<string, unknown>) =>
-      request('tools/call', { name, arguments: args }),
-    listTools: () => request('tools/list', {}),
-  };
+  return connectInMemoryMcpClient(server);
 };
 
 const toolResult = (output: unknown) => ({

@@ -256,3 +256,4 @@
 - 本番ビルドをその場で起動するときは、`MONGO_URI` に加えて `MONGODB_URI`・`MONGOLAB_URI`・`MONGOHQ_URL` も使い捨ての DB に向ける（`getMongoUri` で優先される）。Elasticsearch の `auditlogs` インデックスは名前が固定で、`ELASTICSEARCH_URI` では分けられない。
 - 回数制限の共通の部品（`consumeUserPoints`・`consumeIpPoints`）は、`RateLimitTarget` の `method` ごとに別の枠で数える。設定の `method: ALL` は枠をまとめない。MCP のルーターは、どのメソッドも同じ枠で数えるために、固定の `ALL` を渡す。リクエストのメソッドを渡さない。
 - 検索のヒットとページの本文の形は、`features/shared-ai-tools` の `searchPageHitSchema` と `pageContentSchema` だけで定義する。ツールの出力スキーマは、この 2 つを埋め込む。共有関数をモックするテストは、barrel を丸ごと差し替えず、`importOriginal` で実物を読み込んで関数だけを差し替える（丸ごと差し替えると、スキーマが無くなる）。
+- 実物の `McpServer` に JSON-RPC を流すテストは、`services/in-memory-mcp-client.test-kit.ts` の `connectInMemoryMcpClient` を使う（initialize の手順を 1 か所に置く）。`*.test-kit.ts` は、サーバーのビルドの対象から外れている。

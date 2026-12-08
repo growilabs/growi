@@ -1,12 +1,5 @@
 import type { IUserHasId } from '@growi/core';
-import {
-  type AuthInfo,
-  InMemoryTransport,
-  isJSONRPCResponse,
-  type JSONRPCResponse,
-  LATEST_PROTOCOL_VERSION,
-  type McpServerFactory,
-} from '@modelcontextprotocol/server';
+import type { AuthInfo } from '@modelcontextprotocol/server';
 import { mock } from 'vitest-mock-extended';
 
 import { SupportedAction } from '~/interfaces/activity';
@@ -14,6 +7,7 @@ import type ActivityService from '~/server/service/activity';
 import type SearchService from '~/server/service/search';
 
 import { type McpCallerContext, toAuthInfo } from './caller-context';
+import { connectInMemoryMcpClient } from './in-memory-mcp-client.test-kit';
 import { createGrowiMcpServerFactory } from './mcp-server-factory';
 
 const mocks = vi.hoisted(() => ({
@@ -62,49 +56,6 @@ const factory = createGrowiMcpServerFactory({
 const buildServer = async (authInfo: AuthInfo | undefined) =>
   factory({ era: 'legacy', authInfo });
 
-const connect = async (server: Awaited<ReturnType<McpServerFactory>>) => {
-  const [clientTransport, serverTransport] =
-    InMemoryTransport.createLinkedPair();
-  const pending = new Map<number, (response: JSONRPCResponse) => void>();
-  clientTransport.onmessage = (message) => {
-    if (isJSONRPCResponse(message) && typeof message.id === 'number') {
-      pending.get(message.id)?.(message);
-    }
-  };
-  await server.connect(serverTransport);
-
-  let nextId = 0;
-  const request = (
-    method: string,
-    params: Record<string, unknown>,
-  ): Promise<JSONRPCResponse> => {
-    nextId += 1;
-    const id = nextId;
-    const response = new Promise<JSONRPCResponse>((resolve) => {
-      pending.set(id, resolve);
-    });
-    void clientTransport.send({ jsonrpc: '2.0', id, method, params });
-    return response;
-  };
-
-  const initialized = await request('initialize', {
-    protocolVersion: LATEST_PROTOCOL_VERSION,
-    capabilities: {},
-    clientInfo: { name: 'test-client', version: '0.0.0' },
-  });
-  await clientTransport.send({
-    jsonrpc: '2.0',
-    method: 'notifications/initialized',
-  });
-
-  return {
-    initialized,
-    listTools: () => request('tools/list', {}),
-    callTool: (name: string, args: Record<string, unknown>) =>
-      request('tools/call', { name, arguments: args }),
-  };
-};
-
 describe('createGrowiMcpServerFactory', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -117,7 +68,9 @@ describe('createGrowiMcpServerFactory', () => {
   });
 
   it('identifies the server as GROWI with the given version and usage instructions', async () => {
-    const client = await connect(await buildServer(toAuthInfo(caller)));
+    const client = await connectInMemoryMcpClient(
+      await buildServer(toAuthInfo(caller)),
+    );
 
     expect(client.initialized).toMatchObject({
       result: {
@@ -131,7 +84,9 @@ describe('createGrowiMcpServerFactory', () => {
   });
 
   it('registers exactly the search_pages and get_page_content tools', async () => {
-    const client = await connect(await buildServer(toAuthInfo(caller)));
+    const client = await connectInMemoryMcpClient(
+      await buildServer(toAuthInfo(caller)),
+    );
 
     const response = await client.listTools();
 
@@ -151,7 +106,9 @@ describe('createGrowiMcpServerFactory', () => {
   });
 
   it('records the caller activity when a tool is called', async () => {
-    const client = await connect(await buildServer(toAuthInfo(caller)));
+    const client = await connectInMemoryMcpClient(
+      await buildServer(toAuthInfo(caller)),
+    );
 
     await client.callTool('search_pages', { query: 'hello' });
 
@@ -170,8 +127,12 @@ describe('createGrowiMcpServerFactory', () => {
       ip: '10.0.0.2',
       endpoint: '/_api/v3/mcp',
     };
-    const clientA = await connect(await buildServer(toAuthInfo(caller)));
-    const clientB = await connect(await buildServer(toAuthInfo(other)));
+    const clientA = await connectInMemoryMcpClient(
+      await buildServer(toAuthInfo(caller)),
+    );
+    const clientB = await connectInMemoryMcpClient(
+      await buildServer(toAuthInfo(other)),
+    );
 
     await clientB.callTool('search_pages', { query: 'hello' });
     await clientA.callTool('search_pages', { query: 'hello' });
@@ -187,7 +148,7 @@ describe('createGrowiMcpServerFactory', () => {
   });
 
   it('returns the fallback output and records nothing when authInfo carries no caller', async () => {
-    const client = await connect(await buildServer(undefined));
+    const client = await connectInMemoryMcpClient(await buildServer(undefined));
 
     const response = await client.callTool('search_pages', { query: 'hello' });
 
