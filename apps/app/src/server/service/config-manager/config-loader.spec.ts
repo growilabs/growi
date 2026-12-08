@@ -153,4 +153,65 @@ describe('ConfigLoader', () => {
       expect(config['ai:providers'].value).toBeNull();
     });
   });
+
+  // These keys default to undefined, so typeof defaultValue cannot tell the
+  // loader how to parse their env strings.
+  describe('loadFromEnv (non-string key whose default is undefined)', () => {
+    const ENV_VARS = [
+      'TRUST_PROXY_BOOL',
+      'TRUST_PROXY_CSV',
+      'TRUST_PROXY_HOPS',
+      'SESSION_MAX_AGE',
+      'GROWI_APP_ID_FOR_GROWI_CLOUD',
+      'MONGO_GRIDFS_TOTAL_LIMIT',
+    ] as const;
+    const originals = new Map(ENV_VARS.map((env) => [env, process.env[env]]));
+
+    const loadWithEnv = (
+      env: Partial<Record<(typeof ENV_VARS)[number], string>>,
+    ) => {
+      for (const name of ENV_VARS) {
+        delete process.env[name];
+      }
+      Object.assign(process.env, env);
+      return configLoader.loadFromEnv();
+    };
+
+    afterEach(() => {
+      for (const env of ENV_VARS) {
+        const original = originals.get(env);
+        if (original === undefined) {
+          delete process.env[env];
+        } else {
+          process.env[env] = original;
+        }
+      }
+    });
+
+    it.each`
+      envVarName                        | envValue           | key                          | expected
+      ${'TRUST_PROXY_BOOL'}             | ${'true'}          | ${'security:trustProxyBool'} | ${true}
+      ${'TRUST_PROXY_BOOL'}             | ${'false'}         | ${'security:trustProxyBool'} | ${false}
+      ${'TRUST_PROXY_HOPS'}             | ${'2'}             | ${'security:trustProxyHops'} | ${2}
+      ${'TRUST_PROXY_CSV'}              | ${'127.0.0.1,::1'} | ${'security:trustProxyCsv'}  | ${'127.0.0.1,::1'}
+      ${'SESSION_MAX_AGE'}              | ${'86400000'}      | ${'security:sessionMaxAge'}  | ${86400000}
+      ${'GROWI_APP_ID_FOR_GROWI_CLOUD'} | ${'123'}           | ${'app:growiAppIdForCloud'}  | ${123}
+      ${'MONGO_GRIDFS_TOTAL_LIMIT'}     | ${'1048576'}       | ${'gridfs:totalLimit'}       | ${1048576}
+    `(
+      'parses $envVarName=$envValue into $expected',
+      async ({ envVarName, envValue, key, expected }) => {
+        const config = await loadWithEnv({ [envVarName]: envValue });
+
+        expect(config[key as ConfigKey].value).toBe(expected);
+      },
+    );
+
+    it('keeps the undefined default when the env var is unset', async () => {
+      const config = await loadWithEnv({});
+
+      expect(config['security:trustProxyBool'].value).toBeUndefined();
+      expect(config['security:trustProxyHops'].value).toBeUndefined();
+      expect(config['security:sessionMaxAge'].value).toBeUndefined();
+    });
+  });
 });

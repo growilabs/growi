@@ -20,7 +20,7 @@ export class ConfigLoader implements IConfigLoader<ConfigKey, ConfigValues> {
         if (envVarValue != null) {
           configValue = this.parseEnvValue(
             envVarValue,
-            typeof metadata.defaultValue,
+            metadata.envVarType ?? typeof metadata.defaultValue,
           ) as ConfigValues[ConfigKey];
         }
       }

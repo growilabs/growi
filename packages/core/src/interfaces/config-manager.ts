@@ -8,19 +8,56 @@ export const ConfigSource = {
 export type ConfigSource = (typeof ConfigSource)[keyof typeof ConfigSource];
 
 /**
+ * How a config loader parses an environment variable string
+ */
+export type ConfigEnvVarType = 'string' | 'number' | 'boolean' | 'object';
+
+type EnvVarTypeOf<T> = [T] extends [boolean]
+  ? 'boolean'
+  : [T] extends [number]
+    ? 'number'
+    : [T] extends [string]
+      ? 'string'
+      : 'object';
+
+/**
  * Metadata for a configuration value
  */
 export interface ConfigDefinition<T> {
   defaultValue: T;
   envVarName?: string;
+  /**
+   * How to parse the value of `envVarName`.
+   * Falls back to `typeof defaultValue` when omitted.
+   */
+  envVarType?: ConfigEnvVarType;
   isSecret?: boolean;
 }
+
+type RequireEnvVarType<T> =
+  | { envVarName?: undefined }
+  | { envVarName: string; envVarType: EnvVarTypeOf<NonNullable<T>> };
+
+// Without envVarType the loader falls back to typeof defaultValue: a null
+// default parses the env var as JSON, which loses a plain string, and an
+// undefined default keeps the raw string, which fits only a string config.
+type EnvVarTypeRequirement<T> = null extends T
+  ? [NonNullable<T>] extends [string]
+    ? RequireEnvVarType<T>
+    : unknown
+  : undefined extends T
+    ? [NonNullable<T>] extends [string]
+      ? unknown
+      : RequireEnvVarType<T>
+    : unknown;
 
 /**
  * Helper function for defining configurations with type safety
  */
 export const defineConfig = <T>(
-  config: ConfigDefinition<T>,
+  config: Omit<ConfigDefinition<T>, 'envVarType'> & {
+    envVarType?: EnvVarTypeOf<NonNullable<T>>;
+  } & EnvVarTypeRequirement<T>,
 ): ConfigDefinition<T> => config;
 
 /**

@@ -571,6 +571,7 @@ export const CONFIG_DEFINITIONS = {
   }),
   'app:growiAppIdForCloud': defineConfig<number | undefined>({
     envVarName: 'GROWI_APP_ID_FOR_GROWI_CLOUD',
+    envVarType: 'number',
     defaultValue: undefined,
   }),
   'app:ogpUri': defineConfig<string | undefined>({
@@ -757,6 +758,7 @@ export const CONFIG_DEFINITIONS = {
   }),
   'security:sessionMaxAge': defineConfig<number | undefined>({
     envVarName: 'SESSION_MAX_AGE',
+    envVarType: 'number',
     defaultValue: undefined,
     isSecret: true,
   }),
@@ -766,6 +768,7 @@ export const CONFIG_DEFINITIONS = {
   }),
   'security:trustProxyBool': defineConfig<boolean | undefined>({
     envVarName: 'TRUST_PROXY_BOOL',
+    envVarType: 'boolean',
     defaultValue: undefined,
     isSecret: true,
   }),
@@ -776,6 +779,7 @@ export const CONFIG_DEFINITIONS = {
   }),
   'security:trustProxyHops': defineConfig<number | undefined>({
     envVarName: 'TRUST_PROXY_HOPS',
+    envVarType: 'number',
     defaultValue: undefined,
     isSecret: true,
   }),
@@ -1162,6 +1166,7 @@ export const CONFIG_DEFINITIONS = {
   // GridFS Settings
   'gridfs:totalLimit': defineConfig<number | undefined>({
     envVarName: 'MONGO_GRIDFS_TOTAL_LIMIT',
+    envVarType: 'number',
     defaultValue: undefined,
   }),
 
@@ -1394,11 +1399,11 @@ export const CONFIG_DEFINITIONS = {
   // `isDefault` flag marking the single global default across all providers.
   //
   // Stored/loaded as JSON: the DB value is the serialized array, and the
-  // AI_ALLOWED_MODELS env var is a JSON string. defaultValue is an array ([]) so
-  // the loader treats env/DB values as JSON (typeof defaultValue === 'object')
-  // and getConfig falls back to [] when unset (= AI not configured).
+  // AI_ALLOWED_MODELS env var is a JSON string (envVarType: 'object').
+  // getConfig falls back to [] when unset (= AI not configured).
   'ai:allowedModels': defineConfig<AllowedModel[] | undefined>({
     envVarName: 'AI_ALLOWED_MODELS',
+    envVarType: 'object',
     defaultValue: [],
   }),
 
