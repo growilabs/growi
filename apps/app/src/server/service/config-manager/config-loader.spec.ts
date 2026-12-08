@@ -154,9 +154,9 @@ describe('ConfigLoader', () => {
     });
   });
 
-  // These keys default to undefined, so typeof defaultValue cannot tell the
-  // loader how to parse their env strings.
-  describe('loadFromEnv (non-string key whose default is undefined)', () => {
+  // These keys default to undefined or null, so typeof defaultValue cannot
+  // tell the loader how to parse their env strings.
+  describe('loadFromEnv (non-string key whose default carries no type)', () => {
     const ENV_VARS = [
       'TRUST_PROXY_BOOL',
       'TRUST_PROXY_CSV',
@@ -164,6 +164,7 @@ describe('ConfigLoader', () => {
       'SESSION_MAX_AGE',
       'GROWI_APP_ID_FOR_GROWI_CLOUD',
       'MONGO_GRIDFS_TOTAL_LIMIT',
+      'CHANGE_PROPOSAL_MAX_PROPOSALS_PER_USER_PER_DAY',
     ] as const;
     const originals = new Map(ENV_VARS.map((env) => [env, process.env[env]]));
 
@@ -189,14 +190,15 @@ describe('ConfigLoader', () => {
     });
 
     it.each`
-      envVarName                        | envValue           | key                          | expected
-      ${'TRUST_PROXY_BOOL'}             | ${'true'}          | ${'security:trustProxyBool'} | ${true}
-      ${'TRUST_PROXY_BOOL'}             | ${'false'}         | ${'security:trustProxyBool'} | ${false}
-      ${'TRUST_PROXY_HOPS'}             | ${'2'}             | ${'security:trustProxyHops'} | ${2}
-      ${'TRUST_PROXY_CSV'}              | ${'127.0.0.1,::1'} | ${'security:trustProxyCsv'}  | ${'127.0.0.1,::1'}
-      ${'SESSION_MAX_AGE'}              | ${'86400000'}      | ${'security:sessionMaxAge'}  | ${86400000}
-      ${'GROWI_APP_ID_FOR_GROWI_CLOUD'} | ${'123'}           | ${'app:growiAppIdForCloud'}  | ${123}
-      ${'MONGO_GRIDFS_TOTAL_LIMIT'}     | ${'1048576'}       | ${'gridfs:totalLimit'}       | ${1048576}
+      envVarName                                          | envValue           | key                                           | expected
+      ${'TRUST_PROXY_BOOL'}                               | ${'true'}          | ${'security:trustProxyBool'}                  | ${true}
+      ${'TRUST_PROXY_BOOL'}                               | ${'false'}         | ${'security:trustProxyBool'}                  | ${false}
+      ${'TRUST_PROXY_HOPS'}                               | ${'2'}             | ${'security:trustProxyHops'}                  | ${2}
+      ${'TRUST_PROXY_CSV'}                                | ${'127.0.0.1,::1'} | ${'security:trustProxyCsv'}                   | ${'127.0.0.1,::1'}
+      ${'SESSION_MAX_AGE'}                                | ${'86400000'}      | ${'security:sessionMaxAge'}                   | ${86400000}
+      ${'GROWI_APP_ID_FOR_GROWI_CLOUD'}                   | ${'123'}           | ${'app:growiAppIdForCloud'}                   | ${123}
+      ${'MONGO_GRIDFS_TOTAL_LIMIT'}                       | ${'1048576'}       | ${'gridfs:totalLimit'}                        | ${1048576}
+      ${'CHANGE_PROPOSAL_MAX_PROPOSALS_PER_USER_PER_DAY'} | ${'20'}            | ${'changeProposal:maxProposalsPerUserPerDay'} | ${20}
     `(
       'parses $envVarName=$envValue into $expected',
       async ({ envVarName, envValue, key, expected }) => {

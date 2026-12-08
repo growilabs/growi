@@ -1719,6 +1719,7 @@ export const CONFIG_DEFINITIONS = {
   }),
   'changeProposal:maxProposalsPerUserPerDay': defineConfig<number | null>({
     envVarName: 'CHANGE_PROPOSAL_MAX_PROPOSALS_PER_USER_PER_DAY',
+    envVarType: 'number',
     defaultValue: null,
   }),
   'changeProposal:pendingExpirationSeconds': defineConfig<number | null>({
