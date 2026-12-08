@@ -33,7 +33,7 @@ const searchPagesMcpOutputSchema = z.discriminatedUnion('result', [
   }),
 ]);
 
-export type SearchPagesMcpOutput = z.infer<typeof searchPagesMcpOutputSchema>;
+type SearchPagesMcpOutput = z.infer<typeof searchPagesMcpOutputSchema>;
 
 const searchFailedOutput: SearchPagesMcpOutput = {
   result: 'search_failed',

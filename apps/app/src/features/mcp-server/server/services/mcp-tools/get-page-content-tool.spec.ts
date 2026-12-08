@@ -1,9 +1,10 @@
 import type { IUserHasId } from '@growi/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
+import type { z } from 'zod';
 
 import type {
-  PageContent,
+  pageContentSchema,
   ReadPageContentInput,
 } from '~/features/shared-ai-tools/server';
 import { SupportedAction } from '~/interfaces/activity';
@@ -33,6 +34,8 @@ const caller: McpCallerContext = {
 const deps = mock<McpToolDeps>();
 
 const input: ReadPageContentInput = { pageId: 'p1', limit: 200 };
+
+type PageContent = z.infer<typeof pageContentSchema>;
 
 const page: PageContent = {
   pageId: 'p1',

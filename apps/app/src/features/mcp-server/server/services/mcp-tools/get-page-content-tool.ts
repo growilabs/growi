@@ -26,9 +26,7 @@ const getPageContentMcpOutputSchema = z.discriminatedUnion('result', [
   }),
 ]);
 
-export type GetPageContentMcpOutput = z.infer<
-  typeof getPageContentMcpOutputSchema
->;
+type GetPageContentMcpOutput = z.infer<typeof getPageContentMcpOutputSchema>;
 
 const notFoundOrForbiddenOutput: GetPageContentMcpOutput = {
   result: 'not_found_or_forbidden',

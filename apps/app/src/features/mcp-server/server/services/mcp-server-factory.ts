@@ -7,7 +7,7 @@ import { readCallerContext } from './caller-context';
 import { MCP_TOOL_DECLARATIONS } from './mcp-tools';
 import { registerMcpTools } from './register-mcp-tools';
 
-export type GrowiMcpServerDeps = {
+type GrowiMcpServerDeps = {
   readonly searchService: SearchService;
   readonly activityService: Pick<ActivityService, 'createActivity'>;
   readonly version: string;

@@ -11,8 +11,7 @@ import type {
 
 const KEY = '/mcp-settings';
 
-export interface UseMcpSettings
-  extends SWRResponse<McpSettingsResponse, Error> {
+interface UseMcpSettings extends SWRResponse<McpSettingsResponse, Error> {
   /** Throws on failure so the caller can toast and keep its draft; revalidates on success. */
   save: (body: McpSettingsUpdateRequest) => Promise<void>;
 }
