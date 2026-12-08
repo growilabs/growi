@@ -622,6 +622,8 @@ export type McpToolDeclaration<TInput, TOutput> = {
   readonly title: string;
   readonly description: string;
   readonly action: SupportedActionType;
+  // 読み取り専用であることを、tools/list でクライアントに伝える（3.7）
+  readonly annotations: ToolAnnotations;
   readonly inputSchema: z.ZodType<TInput>;
   readonly outputSchema: z.ZodType<TOutput>;
   readonly run: (
@@ -683,7 +685,7 @@ type GetPageContentMcpOutput =
 
 - Integration: `recordActivity` の中身は、`createGrowiMcpServerFactory` が `crowi.activityService.createActivity` を包んで渡す。パラメータは `{ ip, endpoint, action, user: user._id, snapshot: { username } }` とする。
 - Validation: 宣言の一覧について、名前が重複しないことと、すべてに `readOnlyHint: true` が付くことを、単体テストで確かめる。
-- Risks: `activities` の一意の索引（`user, target, action, createdAt`）により、同じ利用者が同じミリ秒に同じツールを呼ぶと、2 件目の記録が欠ける。バッチを拒否するので、起きにくい。`createActivity` は失敗を握りつぶすので、ツールの実行は止まらない。
+- Risks: `createActivity` は失敗を握りつぶすので、記録に失敗しても、ツールの実行は止まらない。そのとき、その呼び出しの記録は欠ける。`activities` の索引（`user, target, action, createdAt`）は一意ではないので、同じ利用者が同じミリ秒に同じツールを呼んでも、両方が記録される。
 
 #### GrowiMcpServerFactory
 
@@ -876,8 +878,8 @@ export const isAllowedOrigin: (
 
 | Method | Endpoint | Request | Response | Errors |
 |--------|----------|---------|----------|--------|
-| GET | `/_api/v3/mcp-settings` | — | `McpSettingsResponse` | 401、403 |
-| PUT | `/_api/v3/mcp-settings` | `McpSettingsUpdateRequest` | `McpSettingsResponse` | 400、401、403、500 |
+| GET | `/_api/v3/mcp-settings` | — | `McpSettingsResponse` | 403（未認証）、302（管理者でない利用者。`adminRequired` がトップページへリダイレクトする） |
+| PUT | `/_api/v3/mcp-settings` | `McpSettingsUpdateRequest` | `McpSettingsResponse` | 400、403（未認証）、302（管理者でない利用者）、500 |
 
 ```typescript
 // features/mcp-server/interfaces/mcp-settings.ts
@@ -902,7 +904,7 @@ export type McpSettingsUpdateRequest = { readonly mcpEnabled: boolean };
 - 表示するもの:
   - MCP 連携のスイッチと、更新のボタン。
   - 保存済みの値が有効のとき: MCP エンドポイントの URL（`useSiteUrl()` の値と `MCP_ENDPOINT_PATH` をつなぐ）と、コピーのボタン（1.5）。
-  - サイト URL が未設定のとき: URL の代わりに、サイト URL を設定するまで MCP 連携が動かないことの警告と、アプリ設定ページへのリンク（1.6）。スイッチの有効・無効にかかわらず出す。外部認証の設定画面（OIDC など）が、サイト URL が未設定のときに出す警告と同じ形にする。
+  - サイト URL が未設定のとき: URL の代わりに、サイト URL を設定するまで MCP 連携が動かないことの警告と、アプリ設定ページへのリンク（1.6）。スイッチの有効・無効にかかわらず出す。警告は、この節の専用の文言（`mcp_settings.site_url_warning`）を、warning の色の枠で出す。外部認証の設定画面がサイト URL の未設定で出す警告（`alert.siteUrl_is_not_set`）は、文言が外部認証のコールバック URL を前提にしているので、使わない。
   - スイッチと更新のボタンは、サイト URL が未設定でも操作できる（1.12）。
 - 保存に成功したらトーストを出して再取得する。失敗したら、入力を保ったままトーストを出す。
 
