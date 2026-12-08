@@ -259,7 +259,7 @@
   - _Requirements: 9.24, 11.13, 16.9_
   - _Depends: 7.1_
 
-- [ ] 7.4 umbrella の spec.json と roadmap.md に、この spec を載せる
+- [x] 7.4 umbrella の spec.json と roadmap.md に、この spec を載せる
   - umbrella の spec.json の `sub_specs` にこの spec を足し、`updated_at` を更新する
   - roadmap.md の Sub-specs の表に、この spec の行（成果物: `apps/app/src/features/chat-integration/client/admin/` と管理画面の API、責務: 管理画面）を足す
   - roadmap.md の Sub-specs の表の `chat-integration-app` の行の責務から「管理画面」を外す

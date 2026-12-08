@@ -1,6 +1,6 @@
 # Technical Design — chat-integration（umbrella）
 
-> **本書は全体像と分担だけを持つ。** 部品の設計は 3 つの sub-spec にある。
+> **本書は全体像と分担だけを持つ。** 部品の設計は 4 つの sub-spec にある。
 > 要件は本ディレクトリの `requirements.md`（16 件・受け入れ条件 213 件。うち 5.1〜5.6 の 6 件は廃止）。設計判断の根拠は `research.md`（決定 1〜22）。
 > 分割の経緯と方針は `roadmap.md`。
 
@@ -10,9 +10,10 @@
 |---|---|---|
 | [chat-integration-protocol](../chat-integration-protocol/) | `packages/chat` | 通信契約の型、RFC 9421 署名、チャンネル権限の判定、コマンド名の語彙 |
 | [chat-integration-proxy](../chat-integration-proxy/) | `apps/chat-integration-proxy` | 4 サービスとのやり取り、常時接続、関係管理、コマンドの解釈、検索の統合、会話の履歴の読み取り、`agent` の答えの配達 |
-| [chat-integration-app](../chat-integration-app/) | `apps/app/src/features/chat-integration/` | 通知、コマンドの処理、`agent` の依頼の実行（GROWI の AI への依頼と、会話を要約したページの作成）、紐付け、鍵の保持、管理画面 |
+| [chat-integration-app](../chat-integration-app/) | `apps/app/src/features/chat-integration/` | 通知、コマンドの処理、`agent` の依頼の実行（GROWI の AI への依頼と、会話を要約したページの作成）、紐付け、鍵の保持 |
+| [chat-integration-admin-ui](../chat-integration-admin-ui/) | `apps/app/src/features/chat-integration/client/admin/` と管理画面の API（`server/admin/admin-router.ts` のルート） | 管理画面（接続の追加・一覧・切断、チャンネル権限、通知先の設定） |
 
-**依存の向き**: `protocol` ← `proxy` / `app`。protocol は他の 2 つを知らない。proxy と app は互いを知らず、protocol の契約だけで話す。
+**依存の向き**: `protocol` ← `proxy` / `app`。protocol は他の 2 つを知らない。proxy と app は互いを知らず、protocol の契約だけで話す。`chat-integration-admin-ui` は app の中の管理画面だけを持ち、app の model と、保存・ペアリング・切断の処理を呼ぶ。
 
 **`protocol` を独立させた理由**: 単一 spec の設計で壊れ続けたのが**まさに両側の境界**だった —
 口の向き、鍵の向き、封筒に何を載せるか、識別子の一意性。1882 行に散っていたため 5 巡のレビューでも見落とされた。
