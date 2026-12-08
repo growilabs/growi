@@ -5,11 +5,7 @@ import express, {
   type Router,
 } from 'express';
 
-import {
-  consumeIpPoints,
-  consumeUserPoints,
-  type RateLimitTarget,
-} from '~/features/rate-limiter';
+import { createEndpointLimiter } from '~/features/rate-limiter';
 import type Crowi from '~/server/crowi';
 import { generateUnavailableWhenMaintenanceModeMiddlewareForApi } from '~/server/middlewares/unavailable-when-maintenance-mode';
 import { configManager } from '~/server/service/config-manager';
@@ -55,12 +51,12 @@ const admit = async (
 ): Promise<McpCallerContext | null> => {
   // The bucket key includes the method, so a fixed one makes every HTTP
   // method (and X-HTTP-Method-Override) count against the same limit.
-  const target: RateLimitTarget = {
+  const limiter = createEndpointLimiter({
     endpoint: MCP_ENDPOINT_PATH,
     method: 'ALL',
-  };
+  });
 
-  if (!(await isWithinLimit(() => consumeIpPoints(req.ip ?? '', target)))) {
+  if (!(await isWithinLimit(() => limiter.consumeIpPoints(req.ip ?? '')))) {
     logger.warn(
       { ip: req.ip, reason: 'ip_rate_limited' },
       'Rejected an MCP request',
@@ -90,7 +86,7 @@ const admit = async (
   }
 
   const { user, extra } = auth;
-  if (!(await isWithinLimit(() => consumeUserPoints(user._id, target)))) {
+  if (!(await isWithinLimit(() => limiter.consumeUserPoints(user._id)))) {
     logger.warn(
       { ip: req.ip, reason: 'user_rate_limited', userId: String(user._id) },
       'Rejected an MCP request',

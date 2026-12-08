@@ -14,7 +14,7 @@ const USERS_PER_IP = 2;
 // Issue: https://github.com/animir/node-rate-limiter-flexible/issues/216
 const importSubject = () => import('./consume-endpoint-points');
 
-describe('consumeUserPoints / consumeIpPoints', () => {
+describe('createEndpointLimiter', () => {
   beforeAll(() => {
     vi.stubEnv('API_RATE_LIMIT_MCP_TEST_ENDPOINT', MCP_ENDPOINT_PATH);
     vi.stubEnv('API_RATE_LIMIT_MCP_TEST_METHODS', 'ALL');
@@ -30,40 +30,60 @@ describe('consumeUserPoints / consumeIpPoints', () => {
     'POST',
     'GET',
   ])('rejects a user over the env-configured limit for %s while another user still passes', async (method) => {
-    const { consumeUserPoints } = await importSubject();
-    const target = { endpoint: MCP_ENDPOINT_PATH, method };
+    const { createEndpointLimiter } = await importSubject();
+    const { consumeUserPoints } = createEndpointLimiter({
+      endpoint: MCP_ENDPOINT_PATH,
+      method,
+    });
     const overLimitUserId = faker.database.mongodbObjectId();
     const otherUserId = faker.database.mongodbObjectId();
 
     for (let i = 0; i < MAX_REQUESTS; i++) {
-      await expect(
-        consumeUserPoints(overLimitUserId, target),
-      ).resolves.toBeUndefined();
+      await expect(consumeUserPoints(overLimitUserId)).resolves.toBeUndefined();
     }
 
+    await expect(consumeUserPoints(overLimitUserId)).rejects.toMatchObject({
+      remainingPoints: 0,
+    });
+    await expect(consumeUserPoints(otherUserId)).resolves.toBeUndefined();
+  });
+
+  it('counts differently written paths of one endpoint against the same limit', async () => {
+    const { createEndpointLimiter } = await importSubject();
+    const userId = faker.database.mongodbObjectId();
+    const limiterFor = (endpoint: string) =>
+      createEndpointLimiter({ endpoint, method: 'PUT' });
+
+    for (let i = 0; i < MAX_REQUESTS; i++) {
+      await limiterFor(MCP_ENDPOINT_PATH).consumeUserPoints(userId);
+    }
+
+    expect(limiterFor(`${MCP_ENDPOINT_PATH.toUpperCase()}/`).endpoint).toBe(
+      MCP_ENDPOINT_PATH,
+    );
     await expect(
-      consumeUserPoints(overLimitUserId, target),
+      limiterFor(`${MCP_ENDPOINT_PATH.toUpperCase()}/`).consumeUserPoints(
+        userId,
+      ),
     ).rejects.toMatchObject({ remainingPoints: 0 });
-    await expect(
-      consumeUserPoints(otherUserId, target),
-    ).resolves.toBeUndefined();
   });
 
   it('rejects an IP over maxRequests x usersPerIpProspection while another IP still passes', async () => {
-    const { consumeIpPoints } = await importSubject();
-    const target = { endpoint: MCP_ENDPOINT_PATH, method: 'POST' };
+    const { createEndpointLimiter } = await importSubject();
+    const { consumeIpPoints } = createEndpointLimiter({
+      endpoint: MCP_ENDPOINT_PATH,
+      method: 'POST',
+    });
     const overLimitIp = faker.internet.ipv4();
     const otherIp = faker.internet.ipv6();
 
     for (let i = 0; i < MAX_REQUESTS * USERS_PER_IP; i++) {
-      await expect(
-        consumeIpPoints(overLimitIp, target),
-      ).resolves.toBeUndefined();
+      await expect(consumeIpPoints(overLimitIp)).resolves.toBeUndefined();
     }
 
-    await expect(consumeIpPoints(overLimitIp, target)).rejects.toMatchObject({
+    await expect(consumeIpPoints(overLimitIp)).rejects.toMatchObject({
       remainingPoints: 0,
     });
-    await expect(consumeIpPoints(otherIp, target)).resolves.toBeUndefined();
+    await expect(consumeIpPoints(otherIp)).resolves.toBeUndefined();
   });
 });

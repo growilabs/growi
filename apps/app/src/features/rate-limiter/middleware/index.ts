@@ -1,6 +1,5 @@
 export {
-  consumeIpPoints,
-  consumeUserPoints,
+  createEndpointLimiter,
   type RateLimitTarget,
 } from './consume-endpoint-points';
 export * from './factory';

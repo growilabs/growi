@@ -5,12 +5,7 @@ import type { Handler, Request, Response } from 'express';
 import { rateLimitErrorCode } from '~/interfaces/errors/rate-limit';
 import loggerFactory from '~/utils/logger';
 
-import {
-  consumeIpPoints,
-  consumeUserPoints,
-  type RateLimitTarget,
-} from './consume-endpoint-points';
-import { normalizeEndpointPath } from './endpoint-config';
+import { createEndpointLimiter } from './consume-endpoint-points';
 
 const logger = loggerFactory('growi:middleware:api-rate-limit');
 
@@ -32,13 +27,16 @@ const respondTooManyRequests = (endpoint: string, res: Response): void => {
 
 export const middlewareFactory = (): Handler => {
   return async (req: Request & { user?: IUserHasId }, res, next) => {
-    const endpoint = normalizeEndpointPath(req.path);
-    const target: RateLimitTarget = { endpoint: req.path, method: req.method };
+    const limiter = createEndpointLimiter({
+      endpoint: req.path,
+      method: req.method,
+    });
+    const { endpoint } = limiter;
 
     // check for the current user
     if (req.user != null) {
       try {
-        await consumeUserPoints(req.user._id, target);
+        await limiter.consumeUserPoints(req.user._id);
       } catch {
         logger.error(`${req.user._id}: too many request at ${endpoint}`);
         return respondTooManyRequests(endpoint, res);
@@ -47,7 +45,7 @@ export const middlewareFactory = (): Handler => {
 
     // check for ip
     try {
-      await consumeIpPoints(req.ip ?? '', target);
+      await limiter.consumeIpPoints(req.ip ?? '');
     } catch {
       logger.error(`${req.ip}: too many request at ${endpoint}`);
       return respondTooManyRequests(endpoint, res);

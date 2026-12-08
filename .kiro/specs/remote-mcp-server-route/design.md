@@ -48,7 +48,7 @@
 
 - `@modelcontextprotocol/server` 2.4.x と `@modelcontextprotocol/node` 2.1.x（新規。MCP の公式の TypeScript SDK）。遅延ロードの内側でだけ読み込む。`@mastra/*` は使わない。
 - `AccessToken` モデルと `extractBearerToken`（暫定の認証の中身だけが使う）。
-- `features/rate-limiter` の公開の口（この spec が `consumeUserPoints` を足す）。
+- `features/rate-limiter` の公開の口（この spec が `createEndpointLimiter` を足す。利用者単位の `consumeUserPoints` と IP 単位の `consumeIpPoints` は、その戻り値が持つ）。
 - `crowi.searchService`、`crowi.activityService.createActivity`、`configManager`、`Page` モデル。
 - 依存の向き（`features/mcp-server` の中）: `interfaces` → `server/services` → `server/routes/mcp`・`server/routes/admin-mcp-settings` → `client/admin`（`interfaces` だけを読む）。逆向きの import はしない。`server/services` は Express に依存しない。
 - feature をまたぐ依存: `features/mcp-server` と `features/mastra` は、共有関数（`searchPages`、`readPageContent`）を、`features/shared-ai-tools` が公開する barrel（`features/shared-ai-tools/server/index.ts`）から読み込む。`features/shared-ai-tools` は、どちらの feature も読み込まない。`features/mastra` と `features/mcp-server` も、互いを読み込まない。
@@ -231,7 +231,7 @@ features/shared-ai-tools/server/         # 新設。Mastra・MCP SDK・LLM の�
 - `server/routes/apiv3/index.js` — `routerForAdmin` に `/mcp-settings` をマウントする。
 - `server/service/config-manager/config-definition.ts` — `app:mcpEnabled` を足す。
 - `features/rate-limiter/config/index.ts` — `defaultConfig` に `/_api/v3/mcp` を足す。
-- `features/rate-limiter/middleware/` と `features/rate-limiter/index.ts` — 設定の解決を関数に取り出し、`consumeUserPoints` と `consumeIpPoints` を公開する。
+- `features/rate-limiter/middleware/` と `features/rate-limiter/index.ts` — 設定の解決を関数に取り出し、`createEndpointLimiter`（`consumeUserPoints` と `consumeIpPoints` を持つ値を返す）を公開する。
 - `interfaces/activity.ts` — アクション 3 つ、カテゴリ `Mcp`、`McpActions` を足す。
 - `client/components/Admin/AuditLog/SelectActionDropdown.tsx` — カテゴリ `Mcp` を足す。
 - `public/static/locales/{en_US,ja_JP,zh_CN,ko_KR,fr_FR}/admin.json` — MCP の節の文言、アクションとカテゴリの表示名。
@@ -801,7 +801,7 @@ export const readPageContent: (
 **Responsibilities & Constraints**
 
 - 既存のグローバルの制限は、「利用者 1 人あたり `maxRequests`」「IP 1 つあたり `maxRequests × usersPerIpProspection`」の 2 つを数える。MCP のルートは、セッションより前にマウントするので、グローバルの制限を通らない。2 つとも、ルートから呼べるようにする。IP 単位は認証の前に、利用者単位は認証の後に呼ぶ。
-- エンドポイントの設定の解決（`defaultConfig` と env の合成、完全一致での検索）を、`middleware/factory.ts` から関数として取り出す。グローバルの制限と、`consumeIpPoints`・`consumeUserPoints` が、同じ関数で設定を得る。上限の値と、env での変更の方法は、他のエンドポイントと同じになる。
+- エンドポイントの設定の解決（`defaultConfig` と env の合成、完全一致での検索）を、`middleware/factory.ts` から関数として取り出す。グローバルの制限と MCP のルーターが、同じ `createEndpointLimiter` を通して設定を得る。上限の値と、env での変更の方法は、他のエンドポイントと同じになる。
 - 既定の設定に `/_api/v3/mcp` を足す。
 
   | 項目 | 値 | 意味 |
@@ -818,22 +818,24 @@ export const readPageContent: (
 ```typescript
 // features/rate-limiter/index.ts に足す
 export type RateLimitTarget = {
+  // 受け取ったままのパス。正規化は createEndpointLimiter が 1 回だけ行う
   readonly endpoint: string;
   readonly method: string;
 };
 
-// 上限を超えたときは reject する（既存の consumePoints と同じ）
-export const consumeUserPoints: (
-  userId: string,
-  target: RateLimitTarget,
-) => Promise<void>;
+export type EndpointLimiter = {
+  // 正規化した後のエンドポイント（ログ用）
+  readonly endpoint: string;
+  // 上限を超えたときは reject する（既存の consumePoints と同じ）
+  readonly consumeUserPoints: (userId: string) => Promise<void>;
+  // IP 1 つあたりの上限（maxRequests × usersPerIpProspection）で数える
+  readonly consumeIpPoints: (ip: string) => Promise<void>;
+};
 
-// IP 1 つあたりの上限（maxRequests × usersPerIpProspection）で数える
-export const consumeIpPoints: (
-  ip: string,
-  target: RateLimitTarget,
-) => Promise<void>;
+export const createEndpointLimiter: (target: RateLimitTarget) => EndpointLimiter;
 ```
+
+- **パスの正規化と設定の解決は、リクエスト 1 件につき 1 回にする。** `createEndpointLimiter` が、受け取ったパスを正規化し、設定を解決して、利用者単位と IP 単位の 2 つの計数に同じ結果を使わせる。計数の関数を別々に公開して、それぞれに正規化させる形にはしない。グローバルの制限は全リクエストが通るので、同じ計算を繰り返さない。正規化する前のパスを受け取る形なので、呼び出す側が正規化を忘れて、書き方の違うパスが別の枠で数えられることも無い。
 
 - MCP のリクエストは、グローバルの制限を通らない。そのため、同じリクエストを 2 つの場所で数えて、同じ枠を 2 回消費することは無い。計数のキーは、グローバルの制限と同じ形式（利用者または IP・エンドポイント・メソッド）である。キーにメソッドが入るので、MCP のルーターは、`RateLimitTarget` の `method` に、リクエストのメソッドではなく固定の値 `ALL` を渡す。リクエストのメソッドを渡すと、メソッドごとに別の枠で数えることになり、メソッドを変える（または `X-HTTP-Method-Override` を付ける）だけで、上限がメソッドの数だけ緩む。設定の `method: ALL` は、上限の値をどのメソッドにも当てるだけで、枠を 1 つにまとめる働きは無い。
 
