@@ -5,7 +5,6 @@ import { convertToNewAffiliationPath } from '@growi/core/dist/utils/page-path-ut
 import type { PageUpdateManyEventExtras } from '~/server/events/page';
 import loggerFactory from '~/utils/logger';
 
-import { resolveRevisionId } from './resolve-revision-id';
 import type { DispatchedPage, VaultDispatcher } from './vault-dispatcher';
 import type { VaultNamespaceMapper } from './vault-namespace-mapper';
 
@@ -14,7 +13,6 @@ const logger = loggerFactory(
 );
 
 export type RenamedDescendant = DispatchedPage & {
-  readonly revision?: unknown;
   readonly isEmpty?: boolean;
 };
 
@@ -73,14 +71,26 @@ export const createVaultDescendantsRenameHandler = (
     // does not move the same namespace again.
     for (const ns of namespacesToMove) alreadyMoved.add(ns);
 
-    await warnOnFailure(
-      dispatcher.onBulkOperation({
+    const namespaces = Array.from(namespacesToMove);
+    const notMoved = await dispatcher
+      .onBulkOperation({
         type: 'rename-prefix',
-        namespaces: Array.from(namespacesToMove),
+        namespaces,
         oldPrefix,
         newPrefix,
-      }),
-    );
+      })
+      .catch((err) => {
+        logger.warn(
+          { err },
+          'vault-dispatcher: error handling updateMany entry',
+        );
+        return namespaces;
+      });
+    // A later batch moves them again: only a non-nested move can be applied
+    // twice (growi-vault-gateway research.md, Decision 9).
+    if (!isNestedRename(oldPrefix, newPrefix)) {
+      for (const ns of notMoved) alreadyMoved.delete(ns);
+    }
   };
 
   return async (pages, extras) => {
@@ -114,7 +124,6 @@ export const createVaultDescendantsRenameHandler = (
               page,
               oldPath: page.path,
               newPath: newPathOf(page),
-              revisionId: resolveRevisionId(page.revision),
             }),
           ),
         ),
@@ -130,14 +139,15 @@ export const createVaultDescendantsRenameHandler = (
     );
     if (extras.scope !== 'resumed-subtree') return;
 
-    const relocated = pagesWithFiles.flatMap((page) => {
-      const revisionId = resolveRevisionId(page.revision);
-      return revisionId
-        ? [{ page, pagePath: newPathOf(page), revisionId }]
-        : [];
-    });
-    if (relocated.length === 0) return;
-    await warnOnFailure(dispatcher.onPagesRelocated({ pages: relocated }));
+    if (pagesWithFiles.length === 0) return;
+    await warnOnFailure(
+      dispatcher.onPagesRelocated({
+        pages: pagesWithFiles.map((page) => ({
+          page,
+          pagePath: newPathOf(page),
+        })),
+      }),
+    );
   };
 };
 

@@ -3,6 +3,7 @@ import { type IUser, PageGrant } from '@growi/core';
 import mongoose, { type HydratedDocument, type Model } from 'mongoose';
 
 import { getInstance } from '^/test/setup/crowi';
+import { resumeRenameToTheEnd } from '^/test/setup/resume-rename-to-the-end';
 
 import { PageActionStage, PageActionType } from '~/interfaces/page-operation';
 import type Crowi from '~/server/crowi';
@@ -40,7 +41,7 @@ describe('PageService descendant rename → vault_instructions', () => {
 
   // The subscriber writes without being awaited by PageService, so the test
   // collects the writes it started to know when all of them have finished.
-  const startedWrites: Promise<void>[] = [];
+  const startedWrites: Promise<unknown>[] = [];
   const allWritesFinished = async (): Promise<void> => {
     await Promise.allSettled(startedWrites.splice(0));
   };
@@ -218,7 +219,7 @@ describe('PageService descendant rename → vault_instructions', () => {
       unprocessableExpiryDate: null,
     });
 
-    await crowi.pageService.resumeRenameSubOperation(target, pageOp);
+    await resumeRenameToTheEnd(crowi, target, pageOp);
 
     const instructionsFor = (pageId: unknown) =>
       VaultInstruction.find({ 'payload.pageId': String(pageId) }).lean();
@@ -286,7 +287,7 @@ describe('PageService descendant rename → vault_instructions', () => {
       unprocessableExpiryDate: null,
     });
 
-    await crowi.pageService.resumeRenameSubOperation(target, pageOp);
+    await resumeRenameToTheEnd(crowi, target, pageOp);
 
     const onlyMeNamespace = `user-${user._id.toString()}-only-me`;
     const bulkUpsertsUnder = (namespace: string) =>

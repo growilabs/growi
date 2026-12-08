@@ -12,7 +12,10 @@ import {
 import { type MockProxy, mock } from 'vitest-mock-extended';
 
 import type { Admission, RenameGate } from './rename-gate';
-import type { ReadPageGrantStates } from './vault-dispatcher';
+import type {
+  CurrentPageState,
+  ReadCurrentPageStates,
+} from './vault-dispatcher';
 import type {
   PageGrantState,
   VaultNamespaceMapper,
@@ -59,6 +62,9 @@ const savedPaths = new Map<string, string>();
 /** Page grants as stored in the DB, keyed by page id; buildPage records into it. */
 const savedGrants = new Map<string, PageGrantState>();
 
+/** Page revisions as stored in the DB, keyed by page id; buildPage records into it. */
+const savedRevisions = new Map<string, string>();
+
 /** Build a minimal IPage stub for test cases, saved in the DB at its path. */
 const buildPage = (
   overrides: Partial<IPage & { _id: { toString(): string } }> = {},
@@ -76,6 +82,7 @@ const buildPage = (
     liker: [],
     parent: null,
     descendantCount: 0,
+    revision: 'rev-1',
     isEmpty: false,
     commentCount: 0,
     slackChannels: '',
@@ -91,15 +98,27 @@ const buildPage = (
     grantedGroups: page.grantedGroups,
     grantedUsers: page.grantedUsers,
   });
+  if (page.revision == null) {
+    savedRevisions.delete(page._id.toString());
+  } else {
+    savedRevisions.set(page._id.toString(), page.revision.toString());
+  }
   return page;
 };
 
-/** Reads the grants buildPage saved, as the dispatcher reads them from the DB. */
-const readSavedGrants: ReadPageGrantStates = async (pageIds) =>
+/** Reads the pages buildPage saved, as the dispatcher reads them from the DB. */
+const readSavedPages: ReadCurrentPageStates = async (pageIds) =>
   new Map(
     pageIds.flatMap((id) => {
       const grantState = savedGrants.get(id);
-      return grantState == null ? [] : [[id, grantState] as const];
+      return grantState == null
+        ? []
+        : [
+            [
+              id,
+              { ...grantState, revisionId: savedRevisions.get(id) },
+            ] as const,
+          ];
     }),
   );
 
@@ -158,7 +177,7 @@ const buildDispatcherWithWaitingAdmit = async (
   const firstAdmission = Promise.withResolvers<Admission>();
   gate.admit.mockReturnValueOnce(firstAdmission.promise);
   return {
-    dispatcher: createVaultDispatcher(mapper, gate, readSavedGrants),
+    dispatcher: createVaultDispatcher(mapper, gate, readSavedPages),
     firstAdmission,
   };
 };
@@ -183,6 +202,7 @@ describe('VaultDispatcher', () => {
     vi.clearAllMocks();
     savedPaths.clear();
     savedGrants.clear();
+    savedRevisions.clear();
   });
 
   // -------------------------------------------------------------------------
@@ -503,7 +523,7 @@ describe('VaultDispatcher', () => {
       const dispatcher = createVaultDispatcher(
         mapper,
         buildGate(),
-        readSavedGrants,
+        readSavedPages,
       );
       await bufferUpsertInPublic(dispatcher, mapper);
 
@@ -511,7 +531,6 @@ describe('VaultDispatcher', () => {
         page: buildPage({ path: '/renamed' }),
         oldPath: '/buffered',
         newPath: '/renamed',
-        revisionId: 'rev-1',
       });
       await vi.runAllTimersAsync();
 
@@ -554,16 +573,15 @@ describe('VaultDispatcher', () => {
       const dispatcher = createVaultDispatcher(
         mapper,
         buildGate(),
-        readSavedGrants,
+        readSavedPages,
       );
 
       // page reflects the post-rename state (path === newPath).
-      const page = buildPage({ path: '/test' });
+      const page = buildPage({ path: '/test', revision: 'rev-rename' });
       await dispatcher.onPageRenamed({
         page,
         oldPath: '/Untitled-1',
         newPath: '/test',
-        revisionId: 'rev-rename',
       });
 
       // 1 remove (old path) + 1 upsert (new path) for the single namespace.
@@ -595,14 +613,13 @@ describe('VaultDispatcher', () => {
       const dispatcher = createVaultDispatcher(
         mapper,
         buildGate(),
-        readSavedGrants,
+        readSavedPages,
       );
 
       await dispatcher.onPageRenamed({
         page: buildPage({ path: '/new' }),
         oldPath: '/old',
         newPath: '/new',
-        revisionId: 'rev-x',
       });
 
       // 2 namespaces × (remove + upsert) = 4 instructions.
@@ -623,17 +640,54 @@ describe('VaultDispatcher', () => {
       expect(upserts.every((c) => c[0].payload.pagePath === '/new')).toBe(true);
     });
 
-    it('still removes the old path when revisionId is absent (upsert skipped)', async () => {
+    it('upserts the version the page has when written, not the one the event carries', async () => {
+      const { createVaultDispatcher } = await import('./vault-dispatcher');
+      const dispatcher = createVaultDispatcher(
+        buildMapper({ current: ['public'] }),
+        buildGate(),
+        readSavedPages,
+      );
+      const renamed = buildPage({ path: '/new', revision: 'rev-1' });
+      // Edited after the rename read the page: the newer version is already
+      // waiting in the coalesce window when the rename arrives.
+      await dispatcher.onPageChanged({
+        type: 'update',
+        page: buildPage({ path: '/new', revision: 'rev-2' }),
+        revisionId: 'rev-2',
+      });
+
+      await dispatcher.onPageRenamed({
+        page: renamed,
+        oldPath: '/old',
+        newPath: '/new',
+      });
+      await vi.runAllTimersAsync();
+
+      expect(
+        createSpy.mock.calls
+          .filter((c) => c[0].op === 'upsert')
+          .map((c) => c[0].payload),
+      ).toEqual([
+        {
+          namespace: 'public',
+          pageId: 'page-id-001',
+          pagePath: '/new',
+          revisionId: 'rev-2',
+        },
+      ]);
+    });
+
+    it('still removes the old path when the page has no revision (upsert skipped)', async () => {
       const { createVaultDispatcher } = await import('./vault-dispatcher');
       const mapper = buildMapper({ current: ['public'] });
       const dispatcher = createVaultDispatcher(
         mapper,
         buildGate(),
-        readSavedGrants,
+        readSavedPages,
       );
 
       await dispatcher.onPageRenamed({
-        page: buildPage({ path: '/new' }),
+        page: buildPage({ path: '/new', revision: undefined }),
         oldPath: '/old',
         newPath: '/new',
       });
@@ -649,16 +703,16 @@ describe('VaultDispatcher', () => {
     const relocated = (
       id: string,
       pagePath: string,
-      revisionId = 'rev-1',
+      revision = 'rev-1',
       overrides: Partial<IPage> = {},
     ) => ({
       page: buildPage({
         _id: { toString: () => id },
         path: pagePath,
+        revision,
         ...overrides,
       }),
       pagePath,
-      revisionId,
     });
 
     const bulkUpserts = () =>
@@ -671,7 +725,7 @@ describe('VaultDispatcher', () => {
       const dispatcher = createVaultDispatcher(
         buildGrantMapper(),
         buildGate(),
-        readSavedGrants,
+        readSavedPages,
       );
 
       await dispatcher.onPagesRelocated({
@@ -706,7 +760,7 @@ describe('VaultDispatcher', () => {
       const dispatcher = createVaultDispatcher(
         buildMapper({ current: ['public'] }),
         gate,
-        readSavedGrants,
+        readSavedPages,
       );
 
       await dispatcher.onPagesRelocated({ pages: [relocated('p1', '/b/one')] });
@@ -722,7 +776,7 @@ describe('VaultDispatcher', () => {
       const dispatcher = createVaultDispatcher(
         buildMapper({ current: ['public'] }),
         buildGate(),
-        readSavedGrants,
+        readSavedPages,
       );
       const total = CHUNK_SIZE + 1;
 
@@ -742,7 +796,7 @@ describe('VaultDispatcher', () => {
       const dispatcher = createVaultDispatcher(
         mapper,
         buildGate(),
-        readSavedGrants,
+        readSavedPages,
       );
       await dispatcher.onPageChanged({
         type: 'update',
@@ -759,13 +813,65 @@ describe('VaultDispatcher', () => {
       expect(bulkUpserts()[0].payload.entries[0].pagePath).toBe('/b/one');
     });
 
+    it('writes the version the page has when written, not the one the batch read', async () => {
+      const { createVaultDispatcher } = await import('./vault-dispatcher');
+      const dispatcher = createVaultDispatcher(
+        buildMapper({ current: ['public'] }),
+        buildGate(),
+        readSavedPages,
+      );
+      const readByTheBatch = relocated('page-id-001', '/b/one', 'rev-1');
+      // A newer version, released when the rename finished, is already
+      // waiting in the coalesce window when the rewrite arrives.
+      await dispatcher.onPageChanged({
+        type: 'update',
+        page: buildPage({ path: '/b/one', revision: 'rev-2' }),
+        revisionId: 'rev-2',
+      });
+
+      await dispatcher.onPagesRelocated({ pages: [readByTheBatch] });
+      await vi.runAllTimersAsync();
+
+      expect(createSpy.mock.calls.map((c) => c[0].payload)).toEqual([
+        {
+          namespace: 'public',
+          entries: [
+            { pageId: 'page-id-001', pagePath: '/b/one', revisionId: 'rev-2' },
+          ],
+        },
+      ]);
+    });
+
+    it('does not rewrite a page that has no revision when written, and still rewrites the others', async () => {
+      const { createVaultDispatcher } = await import('./vault-dispatcher');
+      const dispatcher = createVaultDispatcher(
+        buildMapper({ current: ['public'] }),
+        buildGate(),
+        readSavedPages,
+      );
+
+      await dispatcher.onPagesRelocated({
+        pages: [
+          relocated('p1', '/b/one'),
+          relocated('p2', '/b/two', 'rev-2', { revision: undefined }),
+        ],
+      });
+
+      expect(createSpy.mock.calls.map((c) => c[0].payload)).toEqual([
+        {
+          namespace: 'public',
+          entries: [{ pageId: 'p1', pagePath: '/b/one', revisionId: 'rev-1' }],
+        },
+      ]);
+    });
+
     it('keeps the pending upsert of a page that was not relocated', async () => {
       const { createVaultDispatcher } = await import('./vault-dispatcher');
       const mapper = buildMapper({ current: ['public'] });
       const dispatcher = createVaultDispatcher(
         mapper,
         buildGate(),
-        readSavedGrants,
+        readSavedPages,
       );
       await dispatcher.onPageChanged({
         type: 'update',
@@ -979,6 +1085,29 @@ describe('VaultDispatcher', () => {
 
       expect(createSpy).toHaveBeenCalledOnce();
       expect(createSpy.mock.calls[0][0].op).toBe('rename-prefix');
+    });
+
+    it('reports the namespaces whose rename-prefix could not be written, even after the retry', async () => {
+      const { createVaultDispatcher } = await import('./vault-dispatcher');
+      const dispatcher = createVaultDispatcher(
+        buildMapper({ current: [] }),
+        buildGate(),
+      );
+      createSpy.mockImplementation(async (instruction) => {
+        if (instruction.payload.namespace === 'group-eng') {
+          throw new Error('write failed');
+        }
+        return {} as never;
+      });
+
+      const notWritten = await dispatcher.onBulkOperation({
+        type: 'rename-prefix',
+        namespaces: ['public', 'group-eng'],
+        oldPrefix: '/old',
+        newPrefix: '/new',
+      });
+
+      expect(notWritten).toEqual(['group-eng']);
     });
 
     it('writes an upsert still waiting in the coalesce window to the new path', async () => {
@@ -1346,14 +1475,13 @@ describe('VaultDispatcher', () => {
       const dispatcher = createVaultDispatcher(
         buildMapper({ current: ['public'] }),
         buildGate(held),
-        readSavedGrants,
+        readSavedPages,
       );
 
       await dispatcher.onPageRenamed({
         page: buildPage({ path: '/b' }),
         oldPath: '/a',
         newPath: '/b',
-        revisionId: 'rev-1',
       });
       await dispatcher.onBulkOperation({
         type: 'rename-prefix',
@@ -1438,7 +1566,6 @@ describe('VaultDispatcher', () => {
         page: buildPage({ path: '/new' }),
         oldPath: '/old',
         newPath: '/new',
-        revisionId: 'rev-1',
       });
       await vi.advanceTimersByTimeAsync(0);
       firstAdmission.resolve({ kind: 'write', pagePath: '/old' });
@@ -1532,7 +1659,7 @@ describe('VaultDispatcher', () => {
       const dispatcher = createVaultDispatcher(
         buildGrantMapper(),
         buildGate(),
-        readSavedGrants,
+        readSavedPages,
       );
 
       await dispatcher.onPagesRelocated({
@@ -1540,7 +1667,6 @@ describe('VaultDispatcher', () => {
           {
             page: publicPageNowOnlyMe('p1', '/a/one'),
             pagePath: '/b/one',
-            revisionId: 'rev-1',
           },
         ],
       });
@@ -1553,7 +1679,7 @@ describe('VaultDispatcher', () => {
       const dispatcher = createVaultDispatcher(
         buildGrantMapper(),
         buildGate(),
-        readSavedGrants,
+        readSavedPages,
       );
       const kept = buildPage({ _id: { toString: () => 'p1' }, path: '/a/one' });
       const gone = buildPage({ _id: { toString: () => 'p2' }, path: '/a/two' });
@@ -1561,8 +1687,8 @@ describe('VaultDispatcher', () => {
 
       await dispatcher.onPagesRelocated({
         pages: [
-          { page: kept, pagePath: '/b/one', revisionId: 'rev-1' },
-          { page: gone, pagePath: '/b/two', revisionId: 'rev-2' },
+          { page: kept, pagePath: '/b/one' },
+          { page: gone, pagePath: '/b/two' },
         ],
       });
 
@@ -1579,14 +1705,13 @@ describe('VaultDispatcher', () => {
       const dispatcher = createVaultDispatcher(
         buildGrantMapper(),
         buildGate(),
-        readSavedGrants,
+        readSavedPages,
       );
 
       await dispatcher.onPageRenamed({
         page: publicPageNowOnlyMe('p1', '/new'),
         oldPath: '/old',
         newPath: '/new',
-        revisionId: 'rev-1',
       });
 
       expect(writtenTargets(createSpy).sort()).toEqual([
@@ -1601,7 +1726,7 @@ describe('VaultDispatcher', () => {
       const dispatcher = createVaultDispatcher(
         buildGrantMapper(),
         buildGate(),
-        readSavedGrants,
+        readSavedPages,
       );
       const page = buildPage({ path: '/new' });
       savedGrants.clear();
@@ -1610,7 +1735,6 @@ describe('VaultDispatcher', () => {
         page,
         oldPath: '/old',
         newPath: '/new',
-        revisionId: 'rev-1',
       });
 
       expect(writtenTargets(createSpy)).toEqual(['remove public /old']);
@@ -1621,7 +1745,7 @@ describe('VaultDispatcher', () => {
       const dispatcher = createVaultDispatcher(
         buildGrantMapper(),
         buildGate(),
-        vi.fn<ReadPageGrantStates>().mockRejectedValue(new Error('db down')),
+        vi.fn<ReadCurrentPageStates>().mockRejectedValue(new Error('db down')),
       );
 
       await dispatcher.onPagesRelocated({
@@ -1629,7 +1753,6 @@ describe('VaultDispatcher', () => {
           {
             page: buildPage({ _id: { toString: () => 'p1' }, path: '/a/one' }),
             pagePath: '/b/one',
-            revisionId: 'rev-1',
           },
         ],
       });
@@ -1637,7 +1760,6 @@ describe('VaultDispatcher', () => {
         page: buildPage({ _id: { toString: () => 'p2' }, path: '/new' }),
         oldPath: '/old',
         newPath: '/new',
-        revisionId: 'rev-2',
       });
 
       expect(writtenTargets(createSpy)).toEqual(['remove public /old']);
@@ -1647,22 +1769,22 @@ describe('VaultDispatcher', () => {
   describe('a relocation and a grant change for the same page', () => {
     it('writes a grant change that arrives while a relocation reads the page after the relocation', async () => {
       const { createVaultDispatcher } = await import('./vault-dispatcher');
-      const readGrants = vi.fn<ReadPageGrantStates>(readSavedGrants);
+      const readPages = vi.fn<ReadCurrentPageStates>(readSavedPages);
       const relocationRead =
-        Promise.withResolvers<ReadonlyMap<string, PageGrantState>>();
-      readGrants.mockReturnValueOnce(relocationRead.promise);
+        Promise.withResolvers<ReadonlyMap<string, CurrentPageState>>();
+      readPages.mockReturnValueOnce(relocationRead.promise);
       const dispatcher = createVaultDispatcher(
         buildGrantMapper(),
         buildGate(),
-        readGrants,
+        readPages,
       );
       const page = buildPage({ path: '/b/one' });
-      const grantReadByTheRelocation = await readSavedGrants([
+      const grantReadByTheRelocation = await readSavedPages([
         page._id.toString(),
       ]);
 
       const relocation = dispatcher.onPagesRelocated({
-        pages: [{ page, pagePath: '/b/one', revisionId: 'rev-1' }],
+        pages: [{ page, pagePath: '/b/one' }],
       });
       await vi.advanceTimersByTimeAsync(0);
       const aclChange = dispatcher.onPageChanged({
@@ -1686,7 +1808,6 @@ describe('VaultDispatcher', () => {
       const relocation = {
         page: buildPage({ path: '/a/one' }),
         pagePath: '/b/one',
-        revisionId: 'rev-1',
       };
       const { dispatcher, firstAdmission } =
         await buildDispatcherWithWaitingAdmit(buildGrantMapper());
@@ -1712,20 +1833,19 @@ describe('VaultDispatcher', () => {
 
     it('writes batches that share a page in the order they arrived, without holding back other batches', async () => {
       const { createVaultDispatcher } = await import('./vault-dispatcher');
-      const readGrants = vi.fn<ReadPageGrantStates>(readSavedGrants);
+      const readPages = vi.fn<ReadCurrentPageStates>(readSavedPages);
       const firstRead =
-        Promise.withResolvers<ReadonlyMap<string, PageGrantState>>();
-      readGrants.mockReturnValueOnce(firstRead.promise);
+        Promise.withResolvers<ReadonlyMap<string, CurrentPageState>>();
+      readPages.mockReturnValueOnce(firstRead.promise);
       const dispatcher = createVaultDispatcher(
         buildGrantMapper(),
         buildGate(),
-        readGrants,
+        readPages,
       );
       const relocated = (...ids: string[]) => ({
         pages: ids.map((id) => ({
           page: buildPage({ _id: { toString: () => id }, path: `/a/${id}` }),
           pagePath: `/b/${id}`,
-          revisionId: 'rev-1',
         })),
       });
 
@@ -1735,7 +1855,7 @@ describe('VaultDispatcher', () => {
         relocated('p4', 'p4'),
       );
       await vi.advanceTimersByTimeAsync(0);
-      firstRead.resolve(await readSavedGrants(['p1', 'p2']));
+      firstRead.resolve(await readSavedPages(['p1', 'p2']));
       await Promise.all([first, second, listingAPageTwice]);
 
       expect(
@@ -1760,7 +1880,7 @@ describe('VaultDispatcher', () => {
       const dispatcher = createVaultDispatcher(
         mapper,
         buildGate(),
-        readSavedGrants,
+        readSavedPages,
       );
 
       const failing = dispatcher.onPageChanged({

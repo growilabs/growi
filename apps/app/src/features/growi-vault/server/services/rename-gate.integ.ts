@@ -2,6 +2,7 @@ import { PageGrant } from '@growi/core';
 import mongoose, { Types } from 'mongoose';
 
 import { getInstance } from '^/test/setup/crowi';
+import { resumeRenameToTheEnd } from '^/test/setup/resume-rename-to-the-end';
 
 import {
   PageActionStage,
@@ -670,17 +671,49 @@ describe('a stopped rename that is resumed', () => {
       return bulkWrite(...args);
     });
 
-    await expect(
-      crowi.pageService.resumeRenameSubOperation(target, pageOp),
-    ).resolves.toBeUndefined();
-    await vi.waitFor(async () => {
-      expect(await PageOperation.exists({ _id: pageOp._id })).toBeNull();
-    });
+    await resumeRenameToTheEnd(crowi, target, pageOp);
+
+    expect(await PageOperation.exists({ _id: pageOp._id })).toBeNull();
 
     expect(admissionDuringFirstBatch).toEqual({
       kind: 'held',
       pagePath: `${FROM}/child`,
       renames: [{ fromPath: FROM, toPath: TO }],
     });
+  });
+
+  it('is still resumed when its expiry cannot be extended', async () => {
+    const parent = await Page.create({ path: P, parent: null, isEmpty: true });
+    const target = await Page.create({
+      path: TO,
+      parent: parent._id,
+      grant: PageGrant.GRANT_PUBLIC,
+    });
+    const child = await Page.create({
+      path: `${FROM}/child`,
+      parent: target._id,
+      grant: PageGrant.GRANT_PUBLIC,
+    });
+    const pageOp = await PageOperation.create({
+      actionType: PageActionType.Rename,
+      actionStage: PageActionStage.Sub,
+      fromPath: FROM,
+      toPath: TO,
+      page: { ...target.toObject(), path: FROM },
+      user: { _id: new Types.ObjectId() },
+      options: {},
+      unprocessableExpiryDate: new Date(
+        Date.now() - (RENAME_STUCK_GRACE_MS + ONE_MINUTE_MS),
+      ),
+    });
+    vi.spyOn(PageOperation, 'extendExpiryDate').mockRejectedValueOnce(
+      new Error('db down'),
+    );
+
+    await resumeRenameToTheEnd(crowi, target, pageOp);
+
+    expect(await PageOperation.exists({ _id: pageOp._id })).toBeNull();
+
+    expect((await Page.findById(child._id))?.path).toBe(`${TO}/child`);
   });
 });

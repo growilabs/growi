@@ -4,6 +4,7 @@ import mongoose, { type HydratedDocument, type Model } from 'mongoose';
 import type { MockInstance } from 'vitest';
 
 import { getInstance } from '^/test/setup/crowi';
+import { resumeRenameToTheEnd } from '^/test/setup/resume-rename-to-the-end';
 
 import { PageActionStage, PageActionType } from '~/interfaces/page-operation';
 import type Crowi from '~/server/crowi';
@@ -743,10 +744,8 @@ describe('PageService', () => {
         unprocessableExpiryDate: null,
       });
 
-      await crowi.pageService.resumeRenameSubOperation(target, pageOp);
-      await vi.waitFor(async () => {
-        expect(await PageOperation.exists({ _id: pageOp._id })).toBeNull();
-      });
+      await resumeRenameToTheEnd(crowi, target, pageOp);
+      expect(await PageOperation.exists({ _id: pageOp._id })).toBeNull();
 
       const calls = updateManyCalls().filter(({ pages }) =>
         pages.every((page) => page.path.startsWith(`${from}/`)),

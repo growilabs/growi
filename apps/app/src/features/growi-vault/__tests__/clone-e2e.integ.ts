@@ -186,7 +186,6 @@ describe('GROWI Vault — clone E2E contract', () => {
       } as any,
       oldPath,
       newPath,
-      revisionId: revisionId.toString(),
     });
     await waitForInstructionsDrained(30_000);
     // Allow the change-stream handler to finish applying both instructions to
@@ -456,7 +455,6 @@ describe('GROWI Vault — clone E2E contract', () => {
         page: renamedPage,
         oldPath: '/vault-e2e-nest/a',
         newPath: '/vault-e2e-nest/a/b',
-        revisionId: renamedPage.revision.toString(),
       });
       await renameDescendantsInBatches(
         descendants,
