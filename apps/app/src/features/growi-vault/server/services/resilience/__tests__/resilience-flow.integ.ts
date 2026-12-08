@@ -9,13 +9,20 @@
  * Depends on: 5.2, 5.4
  */
 
-import mongoose from 'mongoose';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { PageGrant } from '@growi/core';
+import mongoose, { Types } from 'mongoose';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+
+import { getInstance } from '^/test/setup/crowi';
 
 import { runVaultSyncStateMigration } from '~/features/growi-vault/server/index';
 import { VaultInstruction } from '~/features/growi-vault/server/models/vault-instruction';
 import { VaultSyncState } from '~/features/growi-vault/server/models/vault-sync-state';
+import { RENAME_STUCK_GRACE_MS } from '~/features/growi-vault/server/services/rename-gate';
 import { createVaultResilienceLayer } from '~/features/growi-vault/server/services/resilience/index';
+import { PageActionStage, PageActionType } from '~/interfaces/page-operation';
+import type { PageDocument, PageModel } from '~/server/models/page';
+import PageOperation from '~/server/models/page-operation';
 
 // ---------------------------------------------------------------------------
 // Constants — 14 resilience fields added by migration Step 2
@@ -78,6 +85,7 @@ function makeNamespaceMapper() {
  */
 function makeConfigManager(
   bootstrapOnStart: 'true' | 'false' | 'force' = 'true',
+  overrides: Record<string, number | string> = {},
 ) {
   const config: Record<string, number | string> = {
     'app:vaultBootstrapOnStart': bootstrapOnStart,
@@ -88,6 +96,7 @@ function makeConfigManager(
     'app:vaultBootstrapHeartbeatStaleMs': 120_000,
     'app:vaultDriftDetectionIntervalMs': 300_000,
     'app:vaultDriftMaxPagesPerTick': 100,
+    ...overrides,
   };
 
   return {
@@ -836,5 +845,103 @@ describe('instruction ordering', () => {
     if (bulkIdx >= 0) {
       expect(resetIdx).toBeLessThan(bulkIdx);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Drift sweep: repairs go through the rename gate in the assembled layer
+// ---------------------------------------------------------------------------
+
+describe('drift sweep in the assembled layer', () => {
+  const WORKER_ID = process.env.VITEST_WORKER_ID ?? '1';
+  const P = `/resilience-flow-drift-${WORKER_ID}`;
+  const NAMESPACE = 'public';
+
+  let Page: PageModel;
+
+  beforeAll(async () => {
+    await getInstance();
+    Page = mongoose.model<PageDocument, PageModel>('Page');
+  });
+
+  afterEach(async () => {
+    const prefix = new RegExp(`^${P}(/|$)`);
+    await PageOperation.deleteMany({ fromPath: prefix });
+    await Page.deleteMany({ path: prefix });
+  });
+
+  const createPage = async (path: string): Promise<string> => {
+    const page = await Page.create({
+      path,
+      grant: PageGrant.GRANT_PUBLIC,
+      revision: new Types.ObjectId(),
+    });
+    return page._id.toString();
+  };
+
+  const upsertedPageIds = async (): Promise<string[]> => {
+    const instructions = await VaultInstruction.find({
+      op: 'bulk-upsert',
+      'payload.namespace': NAMESPACE,
+    }).lean();
+    return instructions.flatMap((instruction) =>
+      (instruction.payload.entries ?? []).map((entry) => entry.pageId),
+    );
+  };
+
+  it('writes a page held by a stopped rename and removes it from the rename', async () => {
+    // The watermark is ahead of the page, as after a grant-only change.
+    await VaultSyncState.create({
+      _id: 'singleton',
+      bootstrapState: 'done',
+      driftLastWatermark: new Date(Date.now() + 60 * 60 * 1000),
+    });
+    const stuckPageId = await createPage(`${P}/to/child`);
+    const otherHeldId = new Types.ObjectId();
+    const rename = await PageOperation.create({
+      actionType: PageActionType.Rename,
+      actionStage: PageActionStage.Sub,
+      fromPath: `${P}/from`,
+      toPath: `${P}/to`,
+      page: { _id: new Types.ObjectId(), path: `${P}/from` },
+      user: { _id: new Types.ObjectId() },
+      unprocessableExpiryDate: new Date(
+        Date.now() - RENAME_STUCK_GRACE_MS - 60 * 1000,
+      ),
+      changedPageIds: [new Types.ObjectId(stuckPageId), otherHeldId],
+    });
+
+    const layer = createVaultResilienceLayer({
+      vaultSyncState: VaultSyncState,
+      vaultInstruction: VaultInstruction,
+      pageModel: Page as unknown as Parameters<
+        typeof createVaultResilienceLayer
+      >[0]['pageModel'],
+      namespaceMapper: {
+        computePageNamespaces: () => ({ current: [NAMESPACE] }),
+      },
+      configManager: makeConfigManager('false', {
+        'app:vaultDriftDetectionIntervalMs': 50,
+      }),
+    });
+
+    const recordedIds = async (): Promise<string[] | undefined> => {
+      const recorded = await PageOperation.findById(rename._id).lean();
+      return recorded?.changedPageIds?.map((id) => id.toString());
+    };
+
+    try {
+      await layer.initOnStartup();
+      await vi.waitFor(
+        async () => {
+          expect(await recordedIds()).toEqual([]);
+        },
+        { timeout: 3000, interval: 50 },
+      );
+    } finally {
+      await layer.stop();
+    }
+
+    expect(await upsertedPageIds()).toEqual([stuckPageId]);
   });
 });
