@@ -43,7 +43,7 @@ export type GetPageContentToolOutput = z.infer<typeof outputSchema>;
 export const getPageContentTool = createTool({
   id: 'get-page-content-tool',
   description:
-    "Fetch the Markdown body of a wiki page by pageId or pagePath, respecting viewer permissions. On the first call (offset omitted) returns the page outline plus the first `limit` lines; re-call with `offset` set to an outline entry's `line` to drill into a section. Returns a structured failure on missing input, missing context, or denied / missing page. Use this after full-text-search-tool to read the body of a promising hit.",
+    "Fetch the Markdown body of a wiki page by pageId or pagePath, respecting viewer permissions. On the first call (offset omitted) returns the page outline, plus the content when the whole page fits within `limit` lines; re-call with `offset` set to an outline entry's `line` to read a section. Returns a structured failure on missing input, missing context, or denied / missing page. Use this after full-text-search-tool to read the body of a promising hit.",
   inputSchema: readPageContentInputSchema,
   outputSchema,
 

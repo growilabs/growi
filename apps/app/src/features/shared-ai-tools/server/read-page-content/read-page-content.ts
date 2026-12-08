@@ -140,7 +140,7 @@ export const readPageContentInputSchema = z
       .positive()
       .optional()
       .describe(
-        "1-indexed start line. Omit on the first call to receive the page outline + first `limit` lines. Re-call with offset set to an outline entry's line number to jump to that section.",
+        "1-indexed start line. Omit on the first call to receive the page outline, plus the content when the whole page fits within `limit` lines. Re-call with offset set to an outline entry's line number to read that section.",
       ),
     limit: z
       .number()
