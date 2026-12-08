@@ -90,7 +90,8 @@ GROWI の AI 機能は、今は検索と、読んだページをもとにした�
   - core のエラーの対応表に、Proposal 承認者まわりの誤り（`reviewers-disabled`・`reviewer-not-found` など）が無い。
   - core の要件と tasks の番号の参照を、今の番号で確かめ直す。
   - 承認者を指定する入口が、まだ spec に無い。
-- **承認者向けの画面**: レビュー待ちの一覧、承認・却下・放棄の画面、Proposal 承認者への通知とレビューの結果の通知の表示（snapshot の `kind` が `review-request` と `review-result` の通知）。viewer の spec には入っていない（viewer の要件 9 が扱う通知は、適用・取り消し・取り消しの依頼の 3 種類だけ）。新しい spec にするか viewer の amend spec にするかは未定。デザイナーとの連携が要るので、まだ着手しない。これと ai-agent の承認者を指定する入口が入るまで、`app:changeProposalReviewersEnabled` を有効にしない（Boundary Strategy の「承認者」）。
+- **承認者向けの画面**: レビュー待ちの一覧、承認・却下・放棄の画面、Proposal 承認者への通知とレビューの結果の通知の表示（snapshot の `kind` が `review-request` と `review-result` の通知）。viewer の spec には入っていない（viewer の要件 9 が扱う通知は、適用・取り消し・取り消しの依頼の 3 種類だけ）。新しい spec にするか viewer の amend spec にするかは未定。デザイナーとの連携が要るので、まだ着手しない。
+  - このとき viewer の OQ-V3（Proposal 作成者が詳細ページから承認できるようにするか）も決める。方向は決めてある: 承認・スキップ・破棄の操作を詳細ページに置き、Proposal 作成者も Proposal 承認者も同じ場所で操作できるようにする。今は操作が Proposal 作成元の画面（AI チャット）にしか無いので、通知から詳細ページに来てもその場で承認できず、会話を消したり AI の機能を無効にしたりすると承認できる場所が無くなる。また、Vault や MCP から作った Proposal には承認に使える自前の画面が無い。AI チャットのカードのボタンは、その場ですぐ承認できる近道として残す。これと ai-agent の承認者を指定する入口が入るまで、`app:changeProposalReviewersEnabled` を有効にしない（Boundary Strategy の「承認者」）。
 - **viewer と core の spec の中身のずれを直す**。
   - viewer: Proposal 承認者に `open` (進行中) の Proposal を見せることが、要件に入っていない。`pending` (適用待ち) の Change オペレーションを Proposal 作成者以外に見せない前提の要件（1.3・1.8・2.10・2.12・11.4・13.4）と、design の U5・U6 を確かめ直す。
   - viewer: tasks.md と design.md が、research.md に無い見出し「書き込み機能が有効なときだけ、Recent Changes に一覧へのリンクを出す」を引用している。research.md の今の見出しは「書き込み機能が有効なときだけ、アカウントメニューに一覧へのリンクを出し、印を取得する」。
