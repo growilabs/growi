@@ -249,7 +249,7 @@
   - _Requirements: 1.23, 1.24, 2.15, 2.16, 2.17, 9.14, 9.15, 9.16, 9.17, 9.18, 9.19, 9.20, 9.21, 9.22, 9.23, 9.24, 9.25, 9.26, 9.27, 9.28, 9.29, 11.9, 11.10, 11.11, 11.12, 11.13, 11.14, 11.15, 11.16, 11.17, 11.18, 11.19, 11.20, 16.1, 16.2, 16.3, 16.4, 16.5, 16.6, 16.7, 16.8, 16.9, 16.10_
   - _Depends: 7.1_
 
-- [ ] 7.3 `chat-integration-app` の design.md から管理画面の節を除く
+- [x] 7.3 `chat-integration-app` の design.md から管理画面の節を除く
   - 管理画面の節（「管理画面の関係の状態」「触れない部品」、ファイル構成と API の表のうち管理画面の部分）を取り除き、この spec への参照に置き換える。「管理画面と個人設定」の要約（This Spec Owns）からも管理画面を外し、この spec への参照にする
   - `chat-integration-agent` が書いた、権限の行の 2 つの性質と、DM だけを許す行の説明も、管理画面の節として取り除き、この spec の design.md の「権限の行」の節への参照にする
   - Boundary Commitments の Out of Boundary に「`client/admin/` と管理画面の API（`chat-integration-admin-ui` が持つ）」を足す
@@ -302,6 +302,7 @@
   - **D. 設計書との差（タスク 7 の書き戻しで design.md を直す）**: 3.1 の文言の hook は、設計書の `switch` ではなく、`Map` の thunk で書いた（`lint:i18n` のキー抽出に影響しないことを確認済み）。4.7 の `capability_table.empty` は設計書に無い。
   - **E. 既知の差・判断（確認のみ）**: 「消える日」は UTC の日付で、日本時間と 1 日ずれることがある（設計の「今と同じ」）。関係の取得に失敗したとき、画面は何も出さない（5.1 の判断）。「暗号化キー未設定のため追加できない」文は `pairing_failure.key_encryption_unconfigured.title` の流用（専用キーに分けるかは任意、4.9 の記録）。`lint:typecheck` は、この spec の外のファイルだけで、まれに不安定になる（Implementation Notes の「型検査の不安定さ」）。
   - **F. 6.1 の環境（確認済み）**: サブエージェントが、最初の起動で `turbo run dev` を使い、本物の `growi` の MongoDB と Elasticsearch に対して 1〜2 分動いた（通常の起動処理のみ、意図したデータ変更なし、とのこと。ユーザーは確認済みで、問題なし）。chromium を `~/.cache/ms-playwright` に入れた（リポジトリの外）。
+  - **G. 署名の拒否以外で接続状態の取得に失敗したとき、前に取れた接続状態が並ぶ（7.3 のレビューで発見、要件 9.12 との食い違い）**: `apps/app/src/features/chat-integration/client/admin/connections/ConnectionCard.tsx`（125〜135 行目付近）は、SWR の前の値（`data` の `health`）を `connection-lost` のときだけ隠す。一度取得に成功したあと、取り直しが `rejected` 以外（`unreachable` など）で失敗すると、「接続状態を取得できませんでした。」と前の「接続中」などが並ぶ。umbrella 要件 9.12 は「状態を確認できなかったことだけを示す」。`ConnectionCard.spec.tsx` は前の値が無い場合しか確かめていない。design.md は、表（「前に取れた `health` があれば並ぶ」）と箇条書きで今の振る舞いを書き、Requirements Traceability の 9.12 の行は「とだけ示す」と書いている。直すなら、取得の失敗があるときは `health` を出さないようにし、試験に「成功のあとに `unreachable`」を足し、design.md の表と箇条書きを直す。直さないなら、前の値を並べてよいという 9.12 の読み方を design.md に書く。
 - **タスク 7 の順番**: 7 は、`chat-integration-agent` のタスク 7（書き戻し）が済んでから行う（7.1）。agent の書き戻しが、7.3 で除く app の design.md の管理画面の項を書き換えるため。
 - **7.3 への引き継ぎ（app の design.md の管理画面の項の位置）**: `chat-integration-agent` の書き戻し（7.1-C）で、app の design.md に、管理画面の記述が入った。7.3 で取り除くのは、次の箇所である（行番号は書き戻し直後のもの。ずれるので、見出しと文で探すこと）。(a) 見出し「管理画面の agent の行（要件 11.6〜11.8）」の節（1214〜1220 行付近）を、節ごと除く。(b) 「触れない部品」（1224 行付近）に挿入された 2 か所: 括弧書き「（チャンネルの権限の節の `agent` の行の注意書きと DM の欄は、上記「管理画面の `agent` の行」のとおり）」と、最後の文の「と、`agent` の行の注意書きと DM の欄」を除く。(c) Modified Files の表の `public/static/locales/*/admin.json` の行（228 行付近）を除く。(d) Requirements Traceability（812〜814 行付近）: 11.6 と 11.7 の行から「、管理画面」だけを除き（`CommandEndpoint` と `settings/` は残す）、11.8 の行は管理画面だけなので、行ごと除く。サーバー側の管理画面向け API の記述は、app に残す: `### agent の権限の保存`（1202 行付近、保存・`toWireChannelPermission`・`save-relation-settings.ts` の検査）。除いた場所には、この spec の design.md の「権限の行」の節への参照を置く。
 - **agent の spec が消えたあとの参照（7.5 の前に直す）**: この spec の requirements.md・brief.md・design.md・research.md・tasks.md に、`chat-integration-agent` への参照がある（7.1 のレビューで一覧を確認した）。agent の spec の削除（agent 側の 7.5）のあと、`/kiro-spec-cleanup`（この spec の 7.5）の前に、書き戻し先（umbrella・protocol・proxy・app）の文書への参照に直す。リンク先は、書き戻した節の見出しで指す。

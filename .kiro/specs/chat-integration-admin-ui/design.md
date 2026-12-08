@@ -29,7 +29,9 @@
 
 - 管理画面（`client/admin/`）と、管理画面の API（`server/admin/admin-router.ts` のルート）。`chat-integration-app` から受け持ちを移す（下の「chat-integration-app から移す受け持ち」）。
 - 管理画面の構成: 接続の追加、接続の一覧（並び順、2 列、折りたたみ、空の表示）、切断の確認と再接続の案内、状態と「できること」の表の言葉づかい。
+- 関係のバッジの決め方と「接続が切れている」の表示（9.10〜9.13）。
 - チャンネル権限の編集の仕組み: 4 つの選択肢、「既定値」の表示、チャンネルを選ぶ汎用の部品、一覧が取れないとき・一覧にないときの扱い、変更の検出、保存結果の言葉づかい。
+- コマンドの性質で出し分ける権限の行の欄: ページを作りうるコマンドの注意書き、DM の欄、DM だけを許す行（11.6〜11.8、11.13）。
 - 通知先の削除と、配信イベントが 0 件の検査（管理画面の側）。
 - 管理画面の API の追加 2 つ（チャンネルの一覧、通知先の削除）。
 - `admin.json` の `chat_integration` 以下の文言（5 言語）。
@@ -40,7 +42,7 @@
 - 設定の保存（`saveRelationSettings`）、ペアリング（`submitPairingRequest`）、切断（`unpairRelation`）の処理。呼ぶだけで、変えない。
 - 通知の送出の経路。通知先を消しても、すでに outbox に書き留められた通知（書き留めた時点の宛先の写しを持つ）は、そのまま送られる。
 - 管理画面の通知先を追加する側のチャンネルの選び方（`<select>`）。文言の i18n 化と、配信イベントの検査の表示だけを足す。
-- `chat-integration-agent` が足した `agent` の行と DM の欄の振る舞い。この spec は、その上に載る。
+- 権限の行の DM の許可の保存と検査（`allowedInDirectMessage` を `separate-flag` のコマンドの行にだけ認める）と、チャット側での判定。`chat-integration-app` が持つ（[chat-integration-app の design.md](../chat-integration-app/design.md)「`agent` の権限の保存（要件 11.6・11.7）」）。この spec は、画面がその形で送ることだけを持つ。
 - 権限（`RelationSettings` の保存の形）と通知先（`ChatNotificationDestination`）の model。`chat-integration-app` が持つ。
 - チャットサービス側の登録の解除（`unregister`）。chat-integration proxy の管理コマンドが受け持つ。GROWI での切断は、これを呼ばない。切断の確認と再接続の案内（9.21・9.27・9.28）は、その前提で書く。
 
@@ -271,6 +273,10 @@ stateDiagram-v2
 | 2.15 | 通知先の削除 | NotificationDestinationsSection, admin-router, notification-destinations | `DELETE …/notification-destinations`、`deleteNotificationDestination` |
 | 2.16 | 削除後はその通知先へ投稿しない | notification-destinations | 行の削除。以降のイベントは、宛先を引く時点で行が無い（outbox の既存の行は対象外。後述） |
 | 2.17 | 配信イベント 0 件は保存せず示す | NotificationDestinationsSection（表示）、`parseDestinationInput`（既存の 400） | 追加ボタンの無効化と理由の表示。サーバーの検査は既存のまま |
+| 9.10 | 署名の拒否で「接続が切れている」を示し、active と示さない | relation-connection-state, ConnectionCard, admin-router | `deriveRelationBadge`・`isConnectionRejected`（`ErrorV3` の code `rejected`、502） |
+| 9.11 | 原因を断定せず、GROWI 側の切断で片付けられると示す | ConnectionCard | `chat_integration.connection_lost.detail` |
+| 9.12 | 署名の拒否以外の失敗は「確認できなかった」とだけ示す | relation-connection-state, ConnectionCard | バッジは `active` のまま。`chat_integration.card.connection_status_load_failed` |
+| 9.13 | 自動で解除せず、切断を使えるままにする | ConnectionCard, ConnectionDetails, DisconnectModal | 状態を書き換えない。切断（`unpairRelation`）は proxy を呼ばない |
 | 9.14 | 入力欄に例・説明 | PairingForm | placeholder と補足の文言 |
 | 9.15 | URL と表示名の初期値 | PairingForm | `useSiteUrl()`・`useAppTitle()` から初期値 |
 | 9.16 | サイト URL 未設定なら空と例 | PairingForm | 空の初期値と placeholder `https://wiki.example.com` |
@@ -287,6 +293,9 @@ stateDiagram-v2
 | 9.27 | 確認の 3 点 | DisconnectModal | 削除されるもの／残るもの／注意 |
 | 9.28 | 切断済みの再接続の手順 | ConnectionCard | 切断済みのカードの案内 |
 | 9.29 | 状態の言葉づかい | use-status-labels, ConnectionCard | `useStatusLabels` の `describeRelationBadge` / `describeConnectionHealth` |
+| 11.6 | `agent` を別に設定でき、既定では許可しない | PermissionRow, permission-form | `Object.values(COMMAND_NAMES)` の行。`defaultBehaviorOf`（`writes: true` は `deny`） |
+| 11.7 | DM で使わせるかを別に設定 | PermissionRow, permission-form | `directMessagePolicy === 'separate-flag'` の行の DM の欄、`allowedInDirectMessage`、DM だけを許す行 |
+| 11.8 | ページを作りうることを示す | PermissionRow | `mayCreatePages` の行の `chat_integration.permissions.creates_pages_notice` |
 | 11.9 | 4 つの選択肢 | PermissionRow, permission-form | `ScopeChoice` |
 | 11.10 | 「既定値」に既定の挙動を添える | PermissionRow, permission-form | `defaultBehaviorOf` |
 | 11.11 | 分類をコマンドの性質から決める | permission-form | `COMMAND_TRAITS[c].writes`。コマンド名で分岐しない |
@@ -318,13 +327,13 @@ stateDiagram-v2
 | AdminChatIntegration | UI | 画面の骨組み | 9.24, 9.25 | ConnectionList (P0), PairingSection (P0) | — |
 | PairingSection / PairingForm | UI | 接続の追加 | 9.14〜9.23 | use-pairing-failure-view (P0), `useSiteUrl`・`useAppTitle` (P0) | State |
 | ConnectionList / EmptyConnections | UI | 一覧、並び、空の表示 | 9.24, 9.25, 16.1, 16.3 | sort-relations (P0) | — |
-| ConnectionCard / ConnectionDetails | UI | 接続 1 件の表示と折りたたみ | 9.28, 9.29, 16.2 | use-status-labels (P0) | — |
-| DisconnectModal | UI | 切断の確認 | 9.26, 9.27 | api (P0) | — |
+| ConnectionCard / ConnectionDetails | UI | 接続 1 件の表示と折りたたみ | 9.10〜9.13, 9.28, 9.29, 16.2 | relation-connection-state (P0), use-status-labels (P0) | — |
+| DisconnectModal | UI | 切断の確認 | 9.13, 9.26, 9.27 | api (P0) | — |
 | CapabilityReportTable | UI | 機能表 | 1.23, 1.24 | use-capability-labels (P0) | — |
-| ChannelPermissionsSection / Form / PermissionRow | UI | 権限の編集 | 11.9〜11.20, 16.4〜16.8 | permission-form (P0), ChannelPickerModal (P0) | State |
+| ChannelPermissionsSection / Form / PermissionRow | UI | 権限の編集 | 11.6〜11.20, 16.4〜16.8 | permission-form (P0), ChannelPickerModal (P0) | State |
 | ChannelPickerModal | UI（汎用） | チャンネルの選択 | 11.14, 11.15, 11.19 | channel-picker-rows (P0) | State |
 | NotificationDestinationsSection | UI | 通知先の一覧・追加・削除 | 2.15, 2.17 | api (P0) | API |
-| permission-form ほかの純粋な関数 | Logic | 意味の決定 | 11.10〜11.13, 11.20, 16.3, 16.4 | `@growi/chat` (P0) | Service |
+| permission-form ほかの純粋な関数 | Logic | 意味の決定 | 9.10, 9.12, 11.6, 11.7, 11.10〜11.13, 11.20, 16.3, 16.4 | `@growi/chat` (P0) | Service |
 | 文言の hook（`use-*`） | Logic（i18n） | 値を表示の言葉に | 1.23, 1.24, 9.18〜9.23, 9.29, 11.15, 16.6〜16.8, 16.9 | `next-i18next`（`admin`）(P0) | Service |
 | channel list route / delete route | Server | 管理画面の API | 11.14〜11.19, 2.15, 2.16 | `loadChannelInventory` (P0) | API |
 
@@ -335,7 +344,7 @@ stateDiagram-v2
 | Field | Detail |
 |-------|--------|
 | Intent | 保存済みの設定とフォームと保存の形を相互に変換し、既定の挙動・変更・検査を決める |
-| Requirements | 11.9〜11.13, 11.16, 11.18, 11.20, 16.4 |
+| Requirements | 11.6, 11.7, 11.9〜11.13, 11.16, 11.18, 11.20, 16.4 |
 
 **Responsibilities & Constraints**
 - コマンドの一覧は `Object.values(COMMAND_NAMES)`。分類は `COMMAND_TRAITS` から引き、コマンド名では分岐しない。
@@ -372,7 +381,7 @@ function isFormDirty(saved: PermissionForm, current: PermissionForm): boolean;
 ```
 
 - Preconditions: `saved` は `GET settings` が返した配列。
-- Postconditions: `toFormState` は、行が無いコマンドを `scope: 'default'` にする（11.12）。`normalizeForm` は、`default` のコマンドの行を出力しない（11.13。DM だけを許す行は例外）。`listed` 以外の行に `channelIds` を出さず、`separate-flag` でないコマンドの行に `allowedInDirectMessage` を出さない。`channelIds` は重複を除いて並べ替える。`toChannelPermissions` は、`listed` で `channelIds` が空のコマンドを `errors` に入れて `ok: false` にし、それ以外は `normalizeForm` の結果を返す（11.20）。
+- Postconditions: `toFormState` は、行が無いコマンドを `scope: 'default'` にする（11.12）。DM の欄は、行の `allowedInDirectMessage` が `true` のときだけチェックありと読む（行や欄が無ければチェックなし）。`separate-flag` のコマンドの行には、`allowedInDirectMessage` を `false` のときも必ず載せる。`normalizeForm` は、`default` のコマンドの行を出力しない（11.13。DM だけを許す行は例外）。`listed` 以外の行に `channelIds` を出さず、`separate-flag` でないコマンドの行に `allowedInDirectMessage` を出さない。`channelIds` は重複を除いて並べ替える。`toChannelPermissions` は、`listed` で `channelIds` が空のコマンドを `errors` に入れて `ok: false` にし、それ以外は `normalizeForm` の結果を返す（11.20）。
 - Invariants: `isFormDirty(saved, current)` は、`normalizeForm(saved)` と `normalizeForm(current)` が等しくないこと。「変更あり」は「保存すると送る内容が保存済みと違う」と同じ意味であり、フォームの欄ごとの比べ方の規則は持たない（`listed` から別の選択に変えて戻した、保存の形に出ない欄だけが変わった、などを、欄ごとの例外なしに「変更なし」と扱える）。`listed` で 0 件の行は、保存の形が保存済みと違うので「変更あり」になる（状態遷移図の `Invalid` は `Dirty` の一種）。
 - **DM だけを許す行（11.13 のただし書き）**: DM の許可（`directMessagePolicy === 'separate-flag'`）は行の中にしか置けない。`default` のコマンドで DM を許したときは、行を 1 つ書く。行の `allowedChannels` は、そのコマンドの既定の挙動に等しい値（`deny` → `'none'`、`allow` → `'all'`）にして、チャンネルでの挙動を変えない。今の語彙で `separate-flag` は書き込み系の `agent` だけなので、結果は今と同じ `'none'` になる。保存後に読み込み直すと、その行は「使わない」＋DM の許可として現れる。
 
@@ -494,16 +503,32 @@ function useSaveResultMessage(): {
 #### ConnectionCard / ConnectionDetails / DisconnectModal
 
 - カードの上部（折りたたみの外）: 名前（`label ?? workspaceName`）、サービス名、状態のバッジ（`useStatusLabels` の `describeRelationBadge`）、接続状態の行（同じく `describeConnectionHealth`。接続が切れているときは今の文言を使う）、機能表。
+- **関係のバッジ（9.10〜9.13）**: GROWI の記録（`chat_relations.state`）は `active` / `unpaired` の 2 つだけで、チャット側で関係が解除されたことを GROWI は知らない。使う信号は、proxy が署名の検査で拒否した、という 1 つだけである（この信号を選んだ理由は、[chat-integration-app の research.md](../chat-integration-app/research.md) の Decision 「「接続が切れた」の信号は、新しい通信を足さず、今ある 401 を使う」と、「`ProxyCallFailure` に `rejected`（401）を 1 種類だけ足す」）。`relation-connection-state.ts` の純粋関数 `deriveRelationBadge(state, connectionStatusError)` が、記録の状態と、接続の状態の問い合わせ（`GET …/connection-status`。SWR で 15 秒ごとに取り直す）の失敗から、バッジ（`RelationBadge`）を決める。`isConnectionRejected(error)` は、`apiv3` の失敗（`ErrorV3` の配列）の先頭の code が `rejected` かを見る。どちらもフレームワークに依存しない。
+
+| `relation.state` | 接続の状態の問い合わせ | バッジ | 「接続状態」の行 |
+|---|---|---|---|
+| `unpaired` | 問い合わせない | `unpaired`（灰色、「切断済み」） | 出さない（切断済みのカードの案内を出す。9.28） |
+| `active` | 成功 | `active`（緑、「使用中」） | `describeConnectionHealth(health)` |
+| `active` | 失敗（code `rejected`） | `connection-lost`（赤、「接続が切れています」） | 説明文 `chat_integration.connection_lost.detail`（9.11）。前に取れた `health` は出さない |
+| `active` | 失敗（それ以外） | `active`（緑のまま） | 「接続状態を取得できませんでした。」（赤字。9.12。前に取れた `health` があれば並ぶ） |
+| `active` | まだ読み込み中 | `active`（緑） | 見出しだけ（値は出さない） |
+
+- 「失敗（それ以外）」で緑のバッジを残すのは、GROWI の記録としては関係が `active` であり、切れたと断定できる材料が無いため（9.12）。
+- SWR は、取り直しが失敗しても、前に成功した値（`data`）を返し続ける（`error` と `data` が同時に入る）。`connection-lost` のときは、`ConnectionCard` が `data` の `health` を出さない（出すと「接続中」と「接続が切れています」が並ぶ）。この抑止は `connection-lost` のときだけで、「失敗（それ以外）」で前の値があれば、取得できなかった文と前の `health` が並ぶ。
+- 「接続が切れている」と示しても、自動では解除しない。切断（`DisconnectModal` → `unpairRelation`）は proxy を呼ばず GROWI 側だけで完結するので、接続が切れていても、折りたたみの中から使える（9.13）。
 - 使用中のカードは、「チャンネル権限・通知先・切断」を 1 つの `Collapse` にまとめ、開閉のボタンで開く。**初めて開いたときに初めて描画し、そのあとは閉じても描画したままにする**（編集中の内容を、閉じても失わないため）。初めて開くまで、権限と通知先の取得（proxy へのチャンネル一覧の問い合わせを含む）は走らない。
-- 接続が切れているカード（`connection-lost`）の説明（既存の `chat_integration.connection_lost.detail`）は、今、「下の「Disconnect」を押す」と案内している。切断の操作は折りたたみの中に入るので、この文を、5 言語すべてで、「この接続の設定を開き、「切断」を押すか、もう一度ペアリングする」という案内に直す。切断のボタンの名前は、画面の言語の「切断」にそろえる。自動で開く作りにはしない（開閉の状態を、接続の状態の取得の結果に結び付けないため）。
+- 接続が切れているカード（`connection-lost`）の説明（`chat_integration.connection_lost.detail`）は、切断の操作が折りたたみの中にあるので、「この接続の設定を開き、「切断」を押すか、もう一度ペアリングする」と案内する（5 言語。切断のボタンの名前は、画面の言語の「切断」にそろえる）。自動で開く作りにはしない（開閉の状態を、接続の状態の取得の結果に結び付けないため）。
 - 切断済みのカードは、`Collapse` を持たない。消える日（今と同じ）と、再接続の手順（チャットサービスで `unregister` を実行し、新しい登録コードで接続を追加する）を示す（9.28）。
 - `DisconnectModal`: タイトルは「「{{name}}」との接続を切断しますか?」。本文は 3 つの見出し（削除されるもの／残るもの／注意）に分け、件数は出さない（9.27）。確認の操作が実行中のあいだ、閉じる・取り消しを無効にする。成功したら閉じ、一覧を読み直す。失敗したら、モーダルの中にアラートで示す。
 
 #### ChannelPermissionsSection / Form / PermissionRow
 
+チャンネル権限の節と、コマンドごとの権限の行（`PermissionRow`）。行は `Object.values(COMMAND_NAMES)` の全コマンドについて 1 つずつ並ぶ。
+
 - `ChannelPermissionsSection` が、設定（`GET settings`）とチャンネルの一覧（`GET channels`）を取る。チャンネルの一覧は、`revalidateOnFocus: false` にし、編集中に一覧が変わって「一覧にない」の判定が揺れないようにする。
 - `ChannelPermissionsForm` は `PermissionForm` を持ち、`isFormDirty` で保存ボタンを制御する（押せるのは「変更あり」かつ「保存中でない」）。「保存していない変更があります」を保存ボタンの横に示す（16.5）。保存を押したとき、`toChannelPermissions` が `ok: false` なら、該当の行にエラーを示して、送らない（11.20）。エラーの文は、一覧が取れているときは「チャンネルを 1 つ以上選んでください」、取れていないときは「チャンネルの一覧を取得できないため、チャンネルを選べません。別の選択にするか、時間をおいてやり直してください」（選べない状態で「選んでください」と言わない）。
-- `PermissionRow`: コマンド名（翻訳しない。16.10）、選択肢の `<select>`。「既定値」の項目は、`defaultBehaviorOf` に応じて「既定値（すべてのチャンネルで許可）」または「既定値（許可しない）」。`listed` のとき、選ばれたチャンネルを `useDescribeChannel` で並べ（一覧にない識別子には印を付ける）、「チャンネルを選ぶ」で `ChannelPickerModal` を開く。`mayCreatePages` の注意書きと、DM の欄は、今のまま（`chat-integration-agent` の範囲）。
+- `PermissionRow`: コマンド名（翻訳しない。16.10）、選択肢の `<select>`。「既定値」の項目は、`defaultBehaviorOf` に応じて「既定値（すべてのチャンネルで許可）」または「既定値（許可しない）」。`listed` のとき、選ばれたチャンネルを `useDescribeChannel` で並べ（一覧にない識別子には印を付ける）、「チャンネルを選ぶ」で `ChannelPickerModal` を開く。
+- **コマンドの性質で出す欄**（`COMMAND_TRAITS` から引き、コマンド名では分岐しない）: `mayCreatePages` が真の行に、ページを作りうることの注意書き（`chat_integration.permissions.creates_pages_notice`。11.8）を出す。`directMessagePolicy === 'separate-flag'` の行に、「DM（Slack の AI アプリの画面を含む）で使わせる」のチェックボックス（`chat_integration.permissions.allow_in_direct_message`。フォームの `allowedInDirectMessage`。11.7）を出す。今の語彙では、どちらも `agent` の行だけに出る。`agent` は書き込み系なので「既定値」は「既定値（許可しない）」と表示され、管理者が保存するまで使えない（11.6）。DM の欄の保存の形（DM だけを許す行を含む）は permission-form、サーバーの検査は [chat-integration-app の design.md](../chat-integration-app/design.md)「`agent` の権限の保存（要件 11.6・11.7）」。
 - **一覧が取れないとき**（11.17）: 取れなかったことと理由（`unavailable`）を、セクションの上部に示す。選択肢の `<select>` は、`listed` を含め、すべて選べるままにする（項目を無効にすると、なぜ選べないかを示せないため）。「チャンネルを選ぶ」だけを無効にし、`listed` が選ばれた行の中に、「チャンネルの一覧を取得できないため、チャンネルを選べません。時間をおいて画面を開き直してください」を示す。新しく `listed` にした行は 0 件のままなので、保存は 11.20 の検査で止まり、誤った設定は保存されない。保存済みの指定チャンネルは、フォームが識別子を保つので、別の選択に変えて `listed` に戻しても残り、保存しても変わらない（11.18）。名前が引けないので、識別子だけを示し、「一覧にない」の印は付けない（一覧が無いので、判定できない）。
 - 「設定の版」の表示は消す（16.6）。
 
@@ -546,6 +571,7 @@ type AdminChannelListView =
 ```
 
 - **チャンネルの一覧**: 通知先の画面の取得と同じく、proxy に届かないことを**エラーの状態にしない**。`200` で `unavailable` に理由を入れる（画面は、設定の保存を続けられる）。`loadChannelInventory` を通す（宛先の名前を最新に直す既存の副作用も、そのまま起きる）。
+- **接続の状態**（既存の `GET /chat-integration/admin/relations/:relationId/connection-status`）: proxy から取れなかったときは、失敗の種類（`ProxyClient` の `reason`）を `ErrorV3` の code にして **502** で返す。proxy が署名を受け付けなかった（proxy の 401）ときの code が `rejected` で、画面はこの code でバッジを決める（上の「関係のバッジ」）。**401 のまま返さない**。401 は、この GROWI への要求そのものの認証の失敗を表す。proxy での拒否は、その先（上流）での失敗なので、上流の失敗を表す 502 にし、種類は code で渡す。
 - **通知先の削除**: 識別は `(relationId, channelId, pathPattern)`。`pathPattern` は `/` を含むので、パスではなく query で渡す。`apiv3Delete(path, params)` が query にする。該当の行が無ければ `404`。クライアントは、`404` も「すでに無い」として一覧を読み直す。
 - **2.16 の解釈**: 「以降」は、削除より後に起きるイベントのこと。通知は、ページの保存時に宛先を引いて outbox に書き留める（宛先の写しを持つ）ので、削除の前に書き留められた通知は、そのまま送られる（書き留めてから送るまで、およそ 15 分以内。umbrella 要件 2.9）。outbox の行を書き換えて消す処理は、この spec では足さない。
 - 認可は既存の `loginRequired` と `adminRequired`。既存の管理画面の書き込みと同じく、監査ログ（`Activity`）には記録しない。
@@ -567,6 +593,7 @@ type AdminChannelListView =
 | 切断の失敗 | `DisconnectModal` の中のアラート |
 | 通知先の削除の失敗 | トースト（汎用） |
 | 機能表・接続状態の取得の失敗 | 今のまま（行の中に取得できなかったことを示す。文言は `t()`） |
+| 接続状態の取得が 502 の `rejected`（署名の拒否） | 赤の「接続が切れています」のバッジと説明文。前に取れた接続状態は出さない（「ConnectionCard / ConnectionDetails / DisconnectModal」の「関係のバッジ」） |
 
 サーバーが返す `ErrorV3` の英語のメッセージは、画面に出さない。画面は、`code` から自分の言語の文を引き、知らない `code` は汎用の文にする。
 

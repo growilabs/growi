@@ -207,7 +207,7 @@
 
 ## References
 
-- [chat-integration-app の design.md](../chat-integration-app/design.md) — 「管理画面の関係の状態」「触れない部品」
+- [chat-integration-app の design.md](../chat-integration-app/design.md) — 「管理画面」「`agent` の権限の保存」
 - [chat-integration の requirements.md](../chat-integration/requirements.md) — 要件 1・2・9・11
 - [chat-integration-agent の tasks.md](../chat-integration-agent/tasks.md) — タスク 6.3・7
 - [spec-lifecycle.md](../../../.claude/rules/spec-lifecycle.md) — amend spec の扱い。この spec は amend spec ではなく sub-spec として置くので、書き戻して自分を消す手順は当てはめない（brief.md）

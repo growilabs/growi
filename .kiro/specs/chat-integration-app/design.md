@@ -46,7 +46,8 @@ GROWI 内のイベントを通知として送り、チャットの利用者を G
 - `DestinationRegistry` — 宛先の集合（Gen 1 / Gen 2 を種類で分岐しない。要件 12.2）
 - `ChatAccountLink` — チャット利用者と GROWI ユーザーの紐付け（要件 7）
 - `KeyStore`（GROWI 側の実装）— 自分の鍵と proxy の公開鍵（要件 9.5, 10.5）
-- 管理画面と個人設定（要件 1.3, 11, 12.4, 12.5, 7.7）、保存時の通知先の選択部品（要件 2.2, 2.12–2.14）、アカウントの紐付けの承認画面（要件 7.9–7.12）、関係の「接続が切れている」表示（要件 9.9–9.12）
+- 個人設定（要件 7.7）、保存時の通知先の選択部品（要件 2.2, 2.12–2.14）、アカウントの紐付けの承認画面（要件 7.9–7.12）
+- チャンネルの権限の行の保存と検査（要件 11.6, 11.7。下記「`agent` の権限の保存」）。管理画面と、関係の「接続が切れている」表示（要件 1.3, 9.10–9.13, 11, 12.4, 12.5 の画面の側）は `chat-integration-admin-ui` が持つ（[chat-integration-admin-ui の design.md](../chat-integration-admin-ui/design.md)「This Spec Owns」）
 - **GROWI 側の新しいデータの一覧と、その消し方**
 
 ### Out of Boundary
@@ -56,6 +57,7 @@ GROWI 内のイベントを通知として送り、チャットの利用者を G
 - GROWI の検索の索引・クエリ・スコアリング、既存のページ作成の処理そのもの
   （**返す前の絞り込みと、ページ作成の権限判定・重複の事前確認はこの spec が持つ**）
 - **`features/mastra` の中身**（`growiAgent`、道具、会話の記録、AI が使えるかの判定）。この feature は呼ぶだけである
+- `client/admin/` と管理画面の API（`server/admin/admin-router.ts` のルート。`chat-integration-admin-ui` が持つ）
 
 ### Allowed Dependencies
 
@@ -70,7 +72,7 @@ GROWI 内のイベントを通知として送り、チャットの利用者を G
 
 - `@growi/chat` の契約が変わったとき
 - GROWI 本体の検索・権限判定の呼び出し契約が変わったとき（要件 3.6 / 3.7 が影響を受ける）
-- proxy の署名の検査が、署名を受け付けないとき 401 以外を返すようになったとき（`ProxyCallFailure` の `rejected` の判定を見直す。「管理画面の関係の状態」参照）
+- proxy の署名の検査が、署名を受け付けないとき 401 以外を返すようになったとき（`ProxyCallFailure` の `rejected` の判定を見直す。管理画面の「接続が切れている」表示は、[chat-integration-admin-ui の design.md](../chat-integration-admin-ui/design.md)「ConnectionCard / ConnectionDetails / DisconnectModal」）
 - `chat-integration-proxy` の能力表・通知契約が変わったとき（下記「OAuth install `state` の発行・照合（task 9.0 で決着）」を参照）
 - `@growi/chat` の `CommandResponse`（`link-preview` kind）に「見つからない」を独立に表現するフィールド（例: `notFound: boolean`）が将来追加された場合、`buildLinkPreview` が固定文言を `path` に入れて表現している今のやり方は不要になるため見直すこと（下記「LinkPreviewMapper」参照）
 - `resolvePageFromUrl` の固定リンク判定（`PAGE_ID_PATTERN`。末尾セグメントが24桁16進文字列かどうかで判定している）の意味が変わった場合（例: 別の識別子形式を追加する）、`LinkPreviewMapper` 側のロジックも合わせて確認すること
@@ -83,6 +85,7 @@ GROWI 内のイベントを通知として送り、チャットの利用者を G
 - 書き留めの `kind` が増えたとき、または取り直しの時間（`CLAIM_STALE_AFTER_MS`）・定期処理の間隔・覚えている答えの期限（`PRESENCE_ANSWER_TTL_MS`）を変えたとき。要件 2.9・2.11 の時間の約束を計算し直す（下記「通知を 2 段に分ける」）
 - 実行の上限（`AGENT_RUN_TIMEOUT_MS`）、止まった実行とみなす時間（`STALE_AGENT_REQUEST_AFTER_MS`）、定期処理の間隔のどれかを変えたとき。要件 15.10 の例外（上限の前にページの作成を始めていれば、作り終えたのが上限の後でも `page-created`）が効く時間の幅と、同じ利用者が `busy` で断られる最長の時間が変わる（下記「RunAgentRequest」）
 - `features/mastra` が `RequestContext` の形、`getOrCreateThread` の引数、会話の id の検査、`generate` の打ち切りの振る舞い（例外にせず返す）、ページを読む道具の登録の名前を変えたとき。`agent/growi-ai-runtime.ts` と `agent/growi-ai-gateway.ts`（`agent/opened-pages.ts` を含む）の両方を確かめ直す
+- 権限や通知先の model を変えたら、`chat-integration-admin-ui` も確かめ直す（`settings/models/chat-channel-permission.ts`・`models/chat-notification-destination.ts`）
 
 ### proxy にまたがる制約 — 「黙って何も投稿しない」判定を復活させない
 
@@ -120,7 +123,7 @@ GROWI 内のイベントを通知として送り、チャットの利用者を G
    新しい契約（chat-integration-protocol の管轄）を追加する判断が要る。
 
 この 2 点は `chat-integration-proxy` の実装に手を入れる別タスクであり、この spec の境界
-（`AdminChatIntegration`）の外にあるため、ここでは実装しない。着手する側は、上の「実装済みの
+の外にあるため、ここでは実装しない。着手する側は、上の「実装済みの
 範囲」にある `issueOAuthInstallState` / `verifyOAuthInstallState` をそのまま呼び出せばよく、
 GROWI 側の状態管理を作り直す必要はない。
 
@@ -200,11 +203,12 @@ apps/app/src/features/chat-integration/
 │       ├── chat-processed-request.ts
 │       └── chat-request-nonce.ts
 ├── client/
-│   ├── admin/                         # 要件 1.3, 11, 12.4, 12.5, 9.10–9.13（AdminChatIntegration.tsx。関係の状態の導き方は relation-connection-state.ts）
 │   ├── components/                    # AccountLinkApproval.tsx（要件 7.9–7.12。置き場所は専用ページ）、MyChatAccountLinks.tsx（要件 7.7）
 │   └── notification/                  # ChatIntegrationDestinationSelect.tsx（要件 2.2, 2.12–2.14。保存時の通知先の選択部品）
 └── interfaces/
 ```
+
+> 管理画面（`client/admin/`）と、管理画面の API のルート（`server/admin/admin-router.ts` ほか）のファイルは、[chat-integration-admin-ui の design.md](../chat-integration-admin-ui/design.md)「Directory Structure」にある。設定の保存と検査（`server/admin/save-relation-settings.ts`）は、この spec が持つ（下記「`agent` の権限の保存」）。
 
 ### Modified Files（既存）
 
@@ -226,7 +230,6 @@ apps/app/src/features/chat-integration/
 | `src/migrations/20261116*` | 書き留めの既存の行に `kind: 'notification'` を補い、答えの行の一意の索引を作る（`120000`）。諦めた答えの行の 7 日の期限の索引（`130000`）。`chat_agent_requests` の索引（`140000`）。`chat_channel_permissions` の `commandName: 'keep'` の行を消す（`150000`）。下記「Data Models」 |
 | `features/ai-tools/suggest-path/server/services/memo-area-path.ts` | メモ置き場のパスの決まり `memoAreaPath(user, disableUserPages)` を、suggest-path と要約のページが共有する（suggest-path の振る舞いは同じ） |
 | `features/mastra/server/no-eager-ai-imports.spec.ts` | `CHAT_INTEGRATION_AI_ENTRY_ROOTS` に、AI の部品を静的に読んではいけない chat-integration のファイルを並べる。`agent/` に入口のファイルが増えたら、ここにも並べる |
-| `public/static/locales/*/admin.json` | 管理画面の `agent` の行の注意書きと DM の欄の文言（`chat_integration.permissions.creates_pages_notice`・`allow_in_direct_message`）を 5 言語で持つ |
 | `pages/admin/*.page.tsx`（新規） | 管理画面は feature の外に薄い受け皿が要る（Next.js の Pages Router の決まり） |
 | `components/Admin/Common/AdminNavigation.tsx` | **手作業の追記が 3 か所**（`MenuLabel` の分岐、一覧、スマートフォン用の一覧）。データ駆動になっていないので漏れやすい |
 
@@ -810,9 +813,8 @@ const performWriteCommand: (params: {
 | 2.10 | 書き留めた直後に送り始める | ChatOutbox、OutboxDispatcher | `enqueue`、`requestDrain` |
 | 2.11 | 定期処理は 5 分、取り直しは 10 分以内 | OutboxDispatchCronService、OutboxDispatcher | `CLAIM_STALE_AFTER_MS` |
 | 5.7 | 会話を求める | RunAgentRequest、ProxyClient | `fetchConversation` |
-| 11.6 | `agent` のチャンネルの設定 | CommandEndpoint、管理画面 | `COMMAND_NAMES.agent` |
-| 11.7 | DM の設定を別に持つ | `settings/`、管理画面 | `allowedInDirectMessage` |
-| 11.8 | ページを作りうることを示す | 管理画面 | `mayCreatePages`、文言 |
+| 11.6 | `agent` のチャンネルの設定 | CommandEndpoint | `COMMAND_NAMES.agent` |
+| 11.7 | DM の設定を別に持つ | `settings/` | `allowedInDirectMessage` |
 | 14.6 | AI が使えなければヘルプに出さない | HelpContent | `buildHelpContent({ aiReady })` |
 
 ---
@@ -1177,25 +1179,6 @@ GROWI には同じ形のものが既に 3 つある（`models/password-reset-ord
   ただし行を消す必要は無い — `resolveActor` が状態を見て `user: null` にするので（上記）、
   **紐付けの行は残したままで安全**である。利用者が復帰したときに紐付け直さずに済む
 
-### 管理画面の関係の状態（要件 9.10–9.13）
-
-GROWI の記録（`chat_relations.state`）は `active` / `unpaired` の 2 つだけで、チャット側で関係が解除されたことを GROWI は知らない。知る手段を新しく作らず（proxy → GROWI の通知を足すと `@growi/chat` と proxy の契約が変わる）、今ある信号を使う: 鍵を消した関係からの署名付きの呼び出しを、proxy は署名の検査で拒否して**空の 401** を返す。拒否の理由は返さない。
-
-- `ProxyClient` は署名付きの呼び出しが 401 で答えられたとき `rejected` を返す。管理画面の経路（`connectionStatusHandler`）は `rejected` を `ErrorV3` の code にして **502** で返す。**401 のまま返さない**（クライアントの共通処理が 401 をログイン切れと読むため）
-- `client/admin/relation-connection-state.ts` の純粋関数 `deriveRelationBadge(state, connectionStatusError)` と `isConnectionRejected(error)` が、`state` と接続の状態の問い合わせの失敗から、関係の行のバッジを決める。`apiv3` の失敗（配列の `errors[0].code`）を読む。フレームワークに依存しない
-
-| `relation.state` | 接続の状態の問い合わせ | バッジ | 「Connection」の行 |
-|---|---|---|---|
-| `unpaired` | 問い合わせない | `unpaired`（灰色） | 出さない |
-| `active` | 成功 | `active`（緑） | `connected` などの `health` |
-| `active` | 失敗（`rejected`） | **「接続が切れています」（赤）** | 説明文（要件 9.11）。**古い `health` は出さない** |
-| `active` | 失敗（それ以外） | `active`（緑のまま） | 「Failed to load connection status」（赤字） |
-| `active` | まだ読み込み中 | `active`（緑） | 何も出さない |
-
-- 「失敗（それ以外）」で緑のバッジを残すのは、GROWI の記録としては関係が `active` であり、切れたと断定できる材料が無いため（要件 9.12）
-- **前に成功した値が SWR のキャッシュに残る。** SWR は再取得が失敗しても前の成功値（`data`）を返し続けるので `error` と `data` が同時に入る。`rejected` のときは `data` を出さない（出すと「connected」と「接続が切れています」が並ぶ）
-- 説明文は原因を断定しない。時計のずれや鍵の不一致でも同じ状態になりうるので「チャット側で `unregister` された可能性」と書き、GROWI 側の関係を片付ける「Disconnect」（`UnpairButton`。proxy を呼ばず GROWI 側だけで完結するので、接続が切れていても動く）と、再度ペアリングを試す案内を添える。文言は `admin.json` の `chat_integration.connection_lost.badge` と `.detail`（管理画面は `admin` namespace だけを読み込む）。**自動では解除しない**（要件 9.13）
-
 ### 保存時の通知先の選択部品が保つ契約（要件 2.2）
 
 選択部品の作りを変えても保つ。自由入力の欄が無い（`textbox`・`combobox` が無い）／出力は `relationId`・`platform`・`channelId` だけで `channelName` を含まない／2 つの workspace に同じ `channelId` があっても、選んだ方の `relationId` が出る／紐づく workspace が無ければ何も描かない。検索ボックスは付けない（付けると「選択肢からしか選べない」を崩しうる）。
@@ -1212,17 +1195,12 @@ GROWI の記録（`chat_relations.state`）は `active` / `unpaired` の 2 つ�
 
 `buildHelpContent({ aiReady })`（`content/help-content.ts`）は、項目ごとに `requiresAi` を宣言し、`aiReady` が偽なら `requiresAi` の項目（`agent`）を含めない（要件 14.6）。コマンドの名前では分岐しない。`agent` の使い方の欄は `@GROWI agent [request]`。`aiReady` は `crowi.isAiReady()`（AI が有効で、モデルが設定されている）。
 
-### 管理画面の `agent` の行（要件 11.6〜11.8）
+### 管理画面
 
-- チャンネルの権限の表の行は `Object.values(COMMAND_NAMES)` から作る（`agent` の行が出る。要件 11.6）
-- `mayCreatePages` が真の行（`agent`）に、ページを作りうることの注意書きを出す（要件 11.8）。`directMessagePolicy` が `separate-flag` の行（`agent`）に、「DM（Slack の AI アプリの画面を含む）で使わせる」の欄を出す（要件 11.7）。行の出し分けはコマンドの性質で決め、コマンドの名前では分岐しない
-- 保存では、`separate-flag` の行にだけ `allowedInDirectMessage` を載せ（`false` も明示で送る）、ほかの行には付けない（付けるとサーバーが断る）。保存されていない行は未チェックとして読む
-- チャンネルの設定が「未設定」でも DM をチェックした場合は、DM の許可を置く行が要るので、コマンドの既定の振る舞いの行（書き込みのコマンドは `allowedChannels: 'none'`）を送る。書き込みのコマンドは未設定でもチャンネルでは断られるので、チャンネルでの結果は同じである
-- 文言は `admin.json` の `chat_integration.permissions.creates_pages_notice` と `allow_in_direct_message`（5 言語）。ja の DM の欄は「DM（Slack の AI アプリの画面を含む）で使わせる」
+管理画面（`client/admin/`）と管理画面の API（`server/admin/admin-router.ts` のルート）は `chat-integration-admin-ui` が持つ（[chat-integration-admin-ui の design.md](../chat-integration-admin-ui/design.md)「This Spec Owns」）。この spec は、管理画面が呼ぶ設定の保存（上記「`agent` の権限の保存」）・ペアリング・切断の処理と、権限と通知先の model を持つ。
 
-### 触れない部品
-
-管理画面の「できること」の表（`CapabilityReportTable`）・チャンネルの権限の節（`ChannelPermissionsSection`）・通知の宛先の節（`NotificationDestinationsSection`）・`UnpairButton` は、`RelationRow` の中での並びを含め、roadmap 順 8 が作り直すまで変えない（チャンネルの権限の節の `agent` の行の注意書きと DM の欄は、上記「管理画面の `agent` の行」のとおり）。管理画面の、関係のバッジと「Connection」の行と、`agent` の行の注意書きと DM の欄以外の文言は英語の直書きのまま。
+- 関係のバッジと「接続が切れている」表示（要件 9.10–9.13）: [chat-integration-admin-ui の design.md](../chat-integration-admin-ui/design.md)「ConnectionCard / ConnectionDetails / DisconnectModal」
+- 権限の行（`agent` の行の注意書き、DM の欄、DM だけを許す行。要件 11.6–11.8, 11.13）: [chat-integration-admin-ui の design.md](../chat-integration-admin-ui/design.md)「ChannelPermissionsSection / Form / PermissionRow」と「permission-form」
 
 ---
 
@@ -1533,7 +1511,7 @@ protocol spec が「`keyId` を単独で鍵にすると別の関係のものを�
 > 古い行を消す。**行を消してしまうと、古い `relationId` がどの workspace のものだったか分からなくなり、引き継げない。**
 >
 > **引き継ぎ元が複数あるときは、いちばん新しい解除済みの行から引き継ぐ。**
-> 引き継ぎ元は保持期間の内側にある行に限る（`unpairedAt >= now − 45 日`。掃除の `$lt` の条件と境目が同じ）。
+> 引き継ぎ元は保持期間の内側にある行に限る（`unpairedAt >= now − 45 日`。掃除の `$lt` の条件と境目が同じ。要件 9.9）。
 > 保持期間を過ぎた行は、掃除が消すより前でも引き継ぎ元にならない。
 > 移す途中で `(relationId, platform, accountId)` がぶつかったら**新しいほうを残す**。
 > **解除済みの `chat_relations` の行そのものも 45 日で消す**（`chat_account_links` と揃える）。
