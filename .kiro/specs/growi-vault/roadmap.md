@@ -73,6 +73,14 @@ cleanup 済みの両 sub-spec（gateway / manager）は historical record とし
 - **Brief**: [.kiro/specs/growi-vault-ha/brief.md](../growi-vault-ha/brief.md) — Problem / Current State / Desired Outcome / Approach / Scope / Boundary Candidates / Out of Boundary / Upstream / Existing Spec Touchpoints / Constraints を保持。
 - **Sibling spec への波及方針**: resilience の heartbeat / instanceId primitive は本 spec 内で共通基盤に抽出 (resilience spec 本体は無変更)。reconcile の sub-tree 並行発火は冪等性に委ねるか namespace lease で serialize するかを design 段階で確定 (reconcile spec 本体は無変更、Implementation Notes に 1 行追記の方針)。
 
+### ページ単位の取り除き（構想、spec は未作成）
+
+- **目的**: Vault から古いファイルを取り除くとき、パスではなくページを単位にする。いまの vault-manager はファイルをパスだけで扱い、どのファイルがどのページのものかを知らない。そのため apps/app は、権限の変更・削除・改名のたびに「そのページのファイルが、いまどの namespace のどのパスにありうるか」を、イベントと DB と改名の記録から推し量って `remove` を出している。推し量りが外れると、取り除き損ねや取り除きすぎ（下の「改名まわりの残りの食い違い」の入れ子の改名の箇条）が起き、Vault の作り直しまで残る。
+- **Design direction**: vault-manager が「どのページのファイルが、どの namespace のどのパスにあるか」を記録し、指示を「このページは、この namespace のこのパスにだけあるべき」という形にする。vault-manager が記録を見て、それ以外の場所にあるそのページのファイルを取り除く。記録を apps/app 側に持つ案は採らない（指示の書き込みと記録の更新をずれないように保つ必要があり、実際に何が適用されたかを知っているのは vault-manager だけである）。
+- **得られるもの**: 改名をまたいだパスの読み替えや、取り除きすぎの埋め戻しが要らなくなる。ずれ検出（growi-vault-resilience）と手動の再同期（growi-vault-reconcile）が、書き足すだけでなく、余分なファイルの取り除きまで含めた修復になる。
+- **決めること**: 指示の形（`@growi/core` の公開の型なので changeset とリリースが要る）、既存の Vault の移行（記録が空の状態からどう始めるか）、`growi-vault-ha` との順序（記録の持ち方が多重化と関わる）、ずれ検出と再同期に取り除きをどこまで持たせるか。
+- **状態**: 2026-12-08 に方向だけを決めた。apps/app 側の取り除きの手順をまとめる修正の後に、`/kiro-discovery` にかけるかを決める。
+
 ---
 
 ## 改名まわりの残りの食い違い
@@ -90,7 +98,9 @@ cleanup 済みの両 sub-spec（gateway / manager）は historical record とし
 - vault-manager が諦めた `remove` / `rename-prefix` が残すファイル（growi-vault-manager の要件 14）
 - 改名の途中で、あるバッチの DB への書き込みのあと、Vault への通知を送る前に止まった場合
 - 中断した改名の再開で、まだ動いていないページの `remove` が、すでに動いた別のページのファイルを消した場合（自分の配下への改名で、改名先の下にもとからページがあった場合に限られる）。消えたファイルは、そのページが次に更新されるまで戻らない
-- 改名の処理中に権限を変えたページを、外れた namespace から取り除くとき、改名の前後に読み替えたパスに別のページのファイルがあると、それも消える場合（新しいパスが古いパスの祖先になる改名 `/a/b` → `/a` と、自分の配下への改名 `/a` → `/a/b` に限られる。growi-vault-gateway の research.md の Decision 16）。消えたファイルは、そのページが次に更新されるまで戻らない
+- 改名の処理中か、止まった改名の範囲で権限を変えたページを、外れた namespace から取り除くとき、改名の前後に読み替えたパスに別のページのファイルがあると、それも消える場合（新しいパスが古いパスの祖先になる改名 `/a/b` → `/a` と、自分の配下への改名 `/a` → `/a/b` に限られる。growi-vault-gateway の research.md の Decision 16）。止まった改名では、その記録が残っているあいだ（次の起動か利用者の操作で再開が成功するまで。改名されたページが無い記録は再開されないので、いつまでも）起きうる。消えたファイルは、そのページが次に更新されるまで戻らない
+- 改名の範囲にあるページの権限を変えたとき、その範囲の改名の記録を DB から読めなかった場合。外れた namespace からは DB のパスでしか取り除かないので、改名の反対側のパスにあるファイルが残り、読めてはいけない人に読める（growi-vault-gateway の research.md の Decision 16）
+- 改名の処理がページを書くとき、書き込みの時点の権限を DB から 2 回続けて読めなかった場合。そのページは書かれないので、Vault から消えるか、新パスに古い内容が残る。そのページが次に更新されるか、ずれ検出が拾うか、手動の再同期を行えば戻る（「メタデータを保持」を選んだ改名では、ずれ検出は拾わない）（growi-vault-gateway の research.md の Decision 22）
 - 入れ子の改名（`/a` → `/a/b`、`/a/b` → `/a`）で、GROWI の起動から中断した改名の再開までが 10 分（止まったとみなす猶予）を超え、そのあいだに範囲内のページが旧パスに書かれた場合。再開時の 1 件ずつの移動（旧パスの `remove` と新パスの `upsert`）で回収される見込みだが、確かめていない。入れ子でない改名では、再開のフォルダの移動と最新の内容の書き直しで回収される（page service の知らせを再現して本物の vault-manager に反映させる結合テスト `rename-resume.integ.ts` で確かめた。growi-vault-gateway の research.md の Decision 13）
 - ずれ検出か手動の再同期が、あるページを「書いてよい」と判定してから実際に書くまでのあいだに、そのページを範囲に含む改名が始まった場合。旧パスにファイルが残る。判定は書き込みの直前に行うので、このあいだは短い（手動の再同期では 1 回書くあいだ、ずれ検出では最大で 100 ページ分を書くあいだ。growi-vault-gateway の research.md の Decision 18）
 
