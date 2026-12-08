@@ -579,6 +579,59 @@ describe('RenameGate.takeOverStuckChanges and releaseTakenOver', () => {
   });
 });
 
+describe('RenameGate.renamesCovering', () => {
+  const STOPPED_EXPIRY_MS = -(RENAME_STUCK_GRACE_MS + ONE_MINUTE_MS);
+
+  it('returns the running and the stopped renames whose range the path is in, from either side', async () => {
+    await createRename({ fromPath: FROM, toPath: TO });
+    await createRename({
+      fromPath: `${P}/stopped-from`,
+      toPath: `${FROM}/sub`,
+      expiresInMs: STOPPED_EXPIRY_MS,
+    });
+
+    const renames = await gate.renamesCovering(`${FROM}/sub/x`);
+
+    expect(renames).toHaveLength(2);
+    expect(renames).toEqual(
+      expect.arrayContaining([
+        { fromPath: FROM, toPath: TO },
+        { fromPath: `${P}/stopped-from`, toPath: `${FROM}/sub` },
+      ]),
+    );
+  });
+
+  it('returns a stopped rename for a page at its new path', async () => {
+    await createRename({ expiresInMs: STOPPED_EXPIRY_MS });
+
+    expect(await gate.renamesCovering(`${TO}/x`)).toEqual([
+      { fromPath: FROM, toPath: TO },
+    ]);
+  });
+
+  it.each([
+    ['the renamed page itself', FROM],
+    ['a sibling sharing the prefix', `${FROM}X/x`],
+    ['a page elsewhere', `${P}/elsewhere/x`],
+  ])('returns no rename for %s', async (_, pagePath) => {
+    await createRename({ expiresInMs: STOPPED_EXPIRY_MS });
+
+    expect(await gate.renamesCovering(pagePath)).toEqual([]);
+  });
+
+  it.each([
+    [
+      'a rename still renaming the page itself',
+      { actionStage: PageActionStage.Main },
+    ],
+    ['another kind of operation', { actionType: PageActionType.Duplicate }],
+  ])('returns no rename for %s', async (_, record) => {
+    await createRename(record);
+
+    expect(await gate.renamesCovering(`${FROM}/x`)).toEqual([]);
+  });
+});
+
 describe('a stopped rename that is resumed', () => {
   afterEach(() => {
     vi.restoreAllMocks();

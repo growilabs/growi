@@ -15,6 +15,7 @@ import {
   createRenameGate,
   pathsAcrossRenames,
   type RenameGate,
+  type RenameRange,
 } from './rename-gate';
 import type {
   PageGrantState,
@@ -524,6 +525,21 @@ export const createVaultDispatcher = (
     }
   };
 
+  /** Reads no renames when the gate fails, so the removes are still written. */
+  const renamesCoveringOrNone = async (
+    pagePath: string,
+  ): Promise<ReadonlyArray<RenameRange>> => {
+    try {
+      return await gate.renamesCovering(pagePath);
+    } catch (error) {
+      logger.warn(
+        { error, pagePath },
+        'vault-dispatcher: rename gate failed to read the renames over a page, removing at its path only',
+      );
+      return [];
+    }
+  };
+
   /** Upserts the page at the admitted path; writes nothing when not admitted. */
   const upsertAdmitted = async (
     page: DispatchedPage,
@@ -594,16 +610,23 @@ export const createVaultDispatcher = (
       }
 
       await trackInFlight(async () => {
+        // Read before admitting: a rename that moves the page and finishes in
+        // between is still known, and one starting later holds the page.
+        const coveringRenames = await renamesCoveringOrNone(pagePath);
         const admission = await admitOrFallBack(pageId, pagePath);
         dropPendingUpserts([...leftNamespaces, ...current], pageId);
 
-        // A held page may sit on either side of a rename, so the left
-        // namespaces lose it at every reading of its path (growi-vault-gateway Req 4.20). A page
-        // gone from the DB is still removed where the event saw it.
+        // A page in a rename's range, running or stopped, may sit on either
+        // side of it, so the left namespaces lose it at every reading of its
+        // path (growi-vault-gateway Req 4.20). A page gone from the DB is
+        // still removed where the event saw it.
         const removePaths =
-          admission.kind === 'held'
-            ? pathsAcrossRenames(admission.pagePath, admission.renames)
-            : [admission.kind === 'write' ? admission.pagePath : pagePath];
+          admission.kind === 'gone'
+            ? [pagePath]
+            : pathsAcrossRenames(admission.pagePath, [
+                ...(admission.kind === 'held' ? admission.renames : []),
+                ...coveringRenames,
+              ]);
         const removes = leftNamespaces.flatMap((ns) =>
           removePaths.map((removePath) =>
             writeInstruction(

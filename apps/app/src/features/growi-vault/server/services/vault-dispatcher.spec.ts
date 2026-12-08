@@ -117,13 +117,14 @@ const buildGrantMapper = (): VaultNamespaceMapper => {
   return mapper;
 };
 
-/** A gate that admits every page at its saved path, unless told otherwise. */
+/** A gate that admits every page at its saved path, under no rename, unless told otherwise. */
 const buildGate = (admission?: Admission): MockProxy<RenameGate> => {
   const gate = mock<RenameGate>();
   gate.admit.mockImplementation(
     async (pageId) =>
       admission ?? { kind: 'write', pagePath: savedPaths.get(pageId) ?? '' },
   );
+  gate.renamesCovering.mockResolvedValue([]);
   return gate;
 };
 
@@ -1160,6 +1161,110 @@ describe('VaultDispatcher', () => {
           'remove public /a/x/y',
           'remove public /b/x/y',
           'remove public /c/y',
+        ]);
+      });
+
+      it('removes at both sides of a stopped rename the page is in, and upserts only at the path the gate read', async () => {
+        const { createVaultDispatcher } = await import('./vault-dispatcher');
+        const gate = buildGate({ kind: 'write', pagePath: '/from/x' });
+        gate.renamesCovering.mockResolvedValue([
+          { fromPath: '/from', toPath: '/to' },
+        ]);
+        const dispatcher = createVaultDispatcher(
+          buildMapper({ current: ['group-kept'] }),
+          gate,
+        );
+
+        await dispatcher.onPageChanged({
+          ...aclChange,
+          page: buildPage({ path: '/from/x' }),
+        });
+        await vi.runAllTimersAsync();
+
+        expect(writtenTargets(createSpy).sort()).toEqual([
+          'remove public /from/x',
+          'remove public /to/x',
+          'upsert group-kept /from/x',
+        ]);
+      });
+
+      it('removes at every side of both the holding renames and the stopped ones the page is in', async () => {
+        const { createVaultDispatcher } = await import('./vault-dispatcher');
+        const gate = buildGate({
+          kind: 'held',
+          pagePath: '/a/x/y',
+          renames: [{ fromPath: '/a', toPath: '/b' }],
+        });
+        gate.renamesCovering.mockResolvedValue([
+          { fromPath: '/a/x', toPath: '/c' },
+        ]);
+        const dispatcher = createVaultDispatcher(
+          buildMapper({ current: ['group-kept'] }),
+          gate,
+        );
+
+        await dispatcher.onPageChanged({
+          ...aclChange,
+          page: buildPage({ path: '/a/x/y' }),
+        });
+        await vi.runAllTimersAsync();
+
+        expect(writtenTargets(createSpy).sort()).toEqual([
+          'remove public /a/x/y',
+          'remove public /b/x/y',
+          'remove public /c/y',
+        ]);
+      });
+
+      it('removes at both sides of a rename that moved the page and finished while the gate read it', async () => {
+        const { createVaultDispatcher } = await import('./vault-dispatcher');
+        let renameRecorded = true;
+        const gate = buildGate();
+        gate.renamesCovering.mockImplementation(async () =>
+          renameRecorded ? [{ fromPath: '/from', toPath: '/to' }] : [],
+        );
+        gate.admit.mockImplementation(() => {
+          renameRecorded = false;
+          return Promise.resolve({ kind: 'write', pagePath: '/to/x' });
+        });
+        const dispatcher = createVaultDispatcher(
+          buildMapper({ current: ['group-kept'] }),
+          gate,
+        );
+
+        await dispatcher.onPageChanged({
+          ...aclChange,
+          page: buildPage({ path: '/from/x' }),
+        });
+        await vi.runAllTimersAsync();
+
+        expect(writtenTargets(createSpy).sort()).toEqual([
+          'remove public /from/x',
+          'remove public /to/x',
+          'upsert group-kept /to/x',
+        ]);
+      });
+
+      it('still removes and upserts at the path the gate read when the renames over the page cannot be read', async () => {
+        const { createVaultDispatcher } = await import('./vault-dispatcher');
+        const gate = buildGate({ kind: 'write', pagePath: '/from/x' });
+        gate.renamesCovering.mockRejectedValue(new Error('db down'));
+        const dispatcher = createVaultDispatcher(
+          buildMapper({ current: ['group-kept'] }),
+          gate,
+        );
+
+        await expect(
+          dispatcher.onPageChanged({
+            ...aclChange,
+            page: buildPage({ path: '/from/x' }),
+          }),
+        ).resolves.toBeUndefined();
+        await vi.runAllTimersAsync();
+
+        expect(writtenTargets(createSpy).sort()).toEqual([
+          'remove public /from/x',
+          'upsert group-kept /from/x',
         ]);
       });
 
