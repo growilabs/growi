@@ -9,7 +9,6 @@
   - 方向性は brief.md の決定と一致し、`@growi/chat` と proxy の契約を変えずに収まる。
   - brief.md の記述と現行コードの食い違いが 2 つある（通知先の配信イベント 0 件、`keep`）。どちらも、要件・design は現行コードに合わせてある。
   - 要件 2.16 の「以降」には、outbox に書き留め済みの通知が絡む。解釈を design に明記した。
-  - `chat-integration-agent` の残りのタスク（6.3 と 7）のうち、7.1 が `chat-integration-app` の design.md の管理画面の項を書き換える。この spec のタスク 7.3（app の design.md から管理画面の節を除く）の順番に制約がある。
 
 ## Research Log
 
@@ -26,7 +25,7 @@
 
 ### 現行のコマンドの語彙
 
-- **Findings**: `COMMAND_NAMES` は `search`・`create-page`・`agent`・`link-preview`・`help`。`keep` は `chat-integration-agent` のタスク 6.1 で除かれた。書き込み系は `create-page` と `agent`。`CommandTraits` は `writes`・`targeting`・`directMessagePolicy`・`mayCreatePages` を持つ。`judge()` の既定は、行が無ければ書き込み系を拒否、それ以外を許可。
+- **Findings**: `COMMAND_NAMES` は `search`・`create-page`・`agent`・`link-preview`・`help`。brief.md が挙げる `keep` は、語彙に無い。書き込み系は `create-page` と `agent`。`CommandTraits` は `writes`・`targeting`・`directMessagePolicy`・`mayCreatePages` を持つ。`judge()` の既定は、行が無ければ書き込み系を拒否、それ以外を許可。
 - **Implications**: 「既定値」の表示は `COMMAND_TRAITS[c].writes` から決め、コマンド名で分岐しない。
 
 ### 通知の送出と、通知先の削除（要件 2.16）
@@ -51,9 +50,9 @@
 
 ### i18n の検査
 
-- **Findings**: `pnpm run lint:i18n`（`tools/i18n-audit`）は `i18next-cli status` を使い、未訳と未使用のキーの数を `baseline.json` と比べる。`chat-integration-agent` は新しいキーを 5 言語に同時に足し、基準値を上げていない。
+- **Findings**: `pnpm run lint:i18n`（`tools/i18n-audit`）は `i18next-cli status` を使い、未訳と未使用のキーの数を `baseline.json` と比べる。
 - **Findings（namespace）**: i18next-cli 1.71 は、キーの namespace を「`t()` の `ns` の指定 > `ns:key` の前置き > 同じ関数のスコープの `useTranslation('…')` > `defaultNS`」の順で決める。`apps/app/i18next.config.ts` は `defaultNS` を持たないので、既定は `translation`。scratchpad で `extract` を試した結果、`useTranslation('admin')` を呼ぶ hook が返す関数（closure）の中の `t('…')` は `admin.json` に、`t: TFunction` を引数で受ける関数の中の `t('…')` は `translation.json` に振り分けられた。apps/app の client には、`t` を引数で渡す書き方の前例が無い。管理画面の部品（`useTranslation('admin')` を呼ぶもの 87 ファイル）は、どれも部品の中で `t('…')` を呼ぶ。
-- **Implications**: キーは 5 言語に同時に足す。動的に組み立てたキー（`` t(`prefix.${value}`) ``）は、未使用として数えられるおそれがあるので、既知の値は `switch` の各 `case` に、文字列リテラルの `t()` を書く。例外は、Gen 1 が既に使っている `notification_settings.event_<値>`（既存のキーの再利用）。`t()` は、`useTranslation('admin')` を呼ぶ部品か文言の hook の中にだけ書く（下の決定）。実装のタスクで、`lint:i18n` を実際に回して確かめる。
+- **Implications**: キーは 5 言語に同時に足す。動的に組み立てたキー（`` t(`prefix.${value}`) ``）は、未使用として数えられるおそれがあるので、既知の値ごとに、文字列リテラルの `t()` を 1 つずつ書く。例外は、Gen 1 が既に使っている `notification_settings.event_<値>`（既存のキーの再利用）。`t()` は、`useTranslation('admin')` を呼ぶ部品か文言の hook の中にだけ書く（下の決定）。実装のタスクで、`lint:i18n` を実際に回して確かめる。
 
 ### 画面幅の区切り
 
@@ -64,11 +63,6 @@
 
 - **Findings**: どちらも `~/states/global`。`siteUrl`・`appTitle` は、管理画面の共通の props（`getServerSideAdminCommonProps` → `getServerSideCommonInitialProps`）から atom に載る。管理画面の別の機能が `useSiteUrl` を使っている。
 - **Implications**: 追加の取得は要らない。
-
-### `chat-integration-agent` の残りのタスクとの干渉
-
-- **Findings**: 残りは 6.3（実機の確認と能力表・導入ドキュメントの合わせ）と 7（書き戻し）。7.1 は、`chat-integration-app` の design.md の管理画面の項に、権限の行の 2 つの性質（コマンドの注意書きと DM の欄）と、DM だけを許す行が `allowedChannels: 'none'` で保存されることを書く。6.3 は、実機の確認の結果、能力表の値を合わせる可能性がある。
-- **Implications**: 本 spec のタスク 7 は、agent の 7 が済んでから行う。能力表の値が変わっても、本 spec の画面は、知らない値を生のまま出し、既知の値を言葉に置き換えるだけなので壊れない（言葉が未登録になるだけ）。
 
 ## Architecture Pattern Evaluation
 
@@ -102,7 +96,7 @@
   2. 同じ関数で、引数の型を `TFunction<'admin'>` にする（i18next-cli はこの型を読み、`admin` に振り分ける）
   3. 中で `useTranslation('admin')` を呼び、文を返す関数を返す hook（`useXLabels()`）
 - **Selected Approach**: 3。
-- **Rationale**: 1 は、`lint:i18n` がキーを `translation` として数え、基準値が上がる（上の「i18n の検査」）。2 は動くが、apps/app で前例のない書き方になる。3 は、ほかの管理画面と同じく「`useTranslation('admin')` を呼ぶ場所で `t()` を書く」形に収まる。文言を引く対応は `switch` で `t()` を選ぶだけなので、純粋な関数に出してもテストのしやすさはほとんど変わらない。hook は `renderHook` と、キーをそのまま返す `t` の差し替えで試せる。
+- **Rationale**: 1 は、`lint:i18n` がキーを `translation` として数え、基準値が上がる（上の「i18n の検査」）。2 は動くが、apps/app で前例のない書き方になる。3 は、ほかの管理画面と同じく「`useTranslation('admin')` を呼ぶ場所で `t()` を書く」形に収まる。文言を引く対応は値ごとに `t()` を選ぶだけなので、純粋な関数に出してもテストのしやすさはほとんど変わらない。hook は `renderHook` と、キーをそのまま返す `t` の差し替えで試せる。
 - **Trade-offs**: 文言の対応は React の外から呼べない。今、React の外で使う予定は無い。
 - **Follow-up**: 既定値の分類・フォームの変換・行の組み立て・並び順のように、文言を引かない処理は、純粋な関数のまま置く。
 
@@ -134,11 +128,10 @@
 
 ### Decision: DM だけを許す行は、既定の挙動に等しい `allowedChannels` で書く
 
-- **Context**: `chat-integration-agent` は、`separate-flag` のコマンドの DM の許可を、行の中に置く。要件 11.13 は、「既定値」では行を保存しないとする。
-- **要件との関係**: design レビューで、この例外が承認済みの 11.13 に書かれていないことが分かった。代わりに「『既定値』のあいだは DM の欄を無効にする」（例外そのものを無くす）も検討したが、DM の欄は `chat-integration-agent` の範囲で、この spec が振る舞いを変えるべきでないため採らず、11.13 にただし書きを足した。
+- **Context**: `separate-flag` のコマンドの DM の許可は、行の中に置く（`allowedInDirectMessage`。[chat-integration-app の design.md](../chat-integration-app/design.md)「`agent` の権限の保存（要件 11.6・11.7）」）。要件 11.13 は、「既定値」では行を保存しないとする。
+- **要件との関係**: design レビューで、この例外が承認済みの 11.13 に書かれていないことが分かった。代わりに「『既定値』のあいだは DM の欄を無効にする」（例外そのものを無くす）も検討したが、DM の許可の意味（要件 11.7）と保存の検査は `chat-integration-app` と protocol の範囲で、この spec が振る舞いを変えるべきでないため採らず、11.13 にただし書きを足した。
 - **Selected Approach**: `default` のコマンドで DM を許したときだけ、行を書く。`allowedChannels` は、そのコマンドの既定の挙動（`deny` → `'none'`、`allow` → `'all'`）。
 - **Rationale**: 今の実装は `'none'` を固定で書く。`agent`（書き込み系）では同じ結果。読み取り系に `separate-flag` が足されても、チャンネルでの挙動が変わらない。
-- **Follow-up**: タスク 7.3 で app の design.md から管理画面の節を除くとき、agent の 7.1 が書く「DM だけを許す行は `'none'`」の記述も取り除き、この spec の design.md の説明（既定の挙動に等しい `allowedChannels`）への参照にする。
 
 ### Decision: 変更の検出は、保存の形に正規化した結果どうしで比べる
 
@@ -160,11 +153,11 @@
 - **Rationale**: 無効の `<option>` には、なぜ選べないかを示せない（ツールチップもほぼ出ない）。2 でも、新しく `listed` にした行は 0 件のままで、11.20 の検査で保存が止まるので、誤った設定は保存されない。保存済みの `listed` の行は、別の選択から戻せる。1 にあった「保存済みの選択で項目の有効・無効を変える」分岐も要らない。
 - **Trade-offs**: 保存を押すまで、新しい `listed` の行が保存できないことは、行の中の案内でしか分からない。保存時のエラーの文は、一覧が取れないときは「選べない」理由を示す（「選んでください」と言わない）。
 
-### Decision: ラベルは `switch` の文字列リテラルの `t()`。知らない値は生のまま
+### Decision: ラベルは、既知の値ごとに文字列リテラルの `t()`。知らない値は生のまま
 
 - **Context**: 要件 1.24・9.29 は、知らない値を欠落させず、そのまま示す。i18n の検査は、動的なキーを未使用と数えるおそれがある。
-- **Selected Approach**: 既知の値ごとに `case` を書き、`default` は値を返す。`t` を引数に取る純粋な関数にし、テストでは偽の `t` を渡す。
-- **Trade-offs**: `case` の数だけ書く（機能の名前が 15、程度が 4）。proxy が値を足すたびに `case` を足す。足さなくても壊れない。
+- **Selected Approach**: 既知の値ごとに、文字列リテラルの `t('chat_integration.…')` を 1 つずつ書き、表に無い値は受け取った値を返す。書く場所は、`useTranslation('admin')` を呼ぶ文言の hook の中（上の「文言は、`useTranslation('admin')` を呼ぶ hook で引く」）。値から文への対応の形（`Map` の thunk か `switch` か）は問わない。`lint:i18n` のキーの抽出は、どちらでも文字列リテラルの `t()` を拾う（`Map` の thunk で確認済み）。
+- **Trade-offs**: 値の数だけ書く（機能の名前が 15、程度が 4）。proxy が値を足すたびに対応を足す。足さなくても壊れない。
 
 ### Decision: `already-paired` の `unregister` の手順は、常に出す
 
@@ -191,13 +184,12 @@
 
 ## Synthesis
 
-- **Generalization**: チャンネルを選ぶ部品は、権限という用途とサービスに依存しない平らなデータの部品にした。通知先の追加の側は今の `<select>` のままだが、チャンネルの表示（`describeChannel`）は、同じ関数に揃える。「既知の値は言葉に、知らない値は生のまま」の型は、機能表・状態・サービス名で同じにした。
+- **Generalization**: チャンネルを選ぶ部品は、権限という用途とサービスに依存しない平らなデータの部品にした。通知先の追加の側は今の `<select>` のままだが、チャンネルの表示（`useDescribeChannel`）は、同じ hook に揃える。「既知の値は言葉に、知らない値は生のまま」の型は、機能表・状態・サービス名で同じにした。
 - **Build vs. Adopt**: 折りたたみとモーダルは、reactstrap の既存の部品を使う。チャンネルの選択は、`react-bootstrap-typeahead`（既に依存にある）を検討したが、チームが採らないと決めた。新しい依存は足さない。
 - **Simplification**: 画面の状態を、共有の store に置かない。変更の検出は、保存済みから作ったフォームとの比較だけ。通知先の削除に確認を設けない。outbox の書き換えを足さない。
 
 ## Risks & Mitigations
 
-- **app の design.md の同じ節に触れる**（agent の 7.1 が書き換え、本 spec の 7.3 が取り除く）— 順番を守る。tasks.md のタスク 7.1 に、先に agent の 7 が済んでいることの確認を置く。
 - **i18n の基準値**（未使用・未訳の数が増える）— キーは 5 言語に同時に足し、文字列リテラルの `t()` で書く。実装の途中と最後に `lint:i18n` を回す。
 - **zh_CN・fr_FR・ko_KR の訳の質** — en・ja を正とし、ほかの 3 言語は初稿として足す。母語の確認が望ましい。
 - **2 列のカードで権限の行が崩れる** — 権限の行は、半分の幅でも読める縦積みにする。実装の最後に画面で確かめる。
@@ -209,7 +201,6 @@
 
 - [chat-integration-app の design.md](../chat-integration-app/design.md) — 「管理画面」「`agent` の権限の保存」
 - [chat-integration の requirements.md](../chat-integration/requirements.md) — 要件 1・2・9・11
-- [chat-integration-agent の tasks.md](../chat-integration-agent/tasks.md) — タスク 6.3・7
 - [spec-lifecycle.md](../../../.claude/rules/spec-lifecycle.md) — amend spec の扱い。この spec は amend spec ではなく sub-spec として置くので、書き戻して自分を消す手順は当てはめない（brief.md）
 
 ## 開発サーバーでの画面確認（タスク 6.1）

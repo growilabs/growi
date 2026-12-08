@@ -1,9 +1,10 @@
 {
   "feature_name": "chat-integration-admin-ui",
   "created_at": "2026-11-24T06:47:53.000Z",
-  "updated_at": "2026-12-07T00:00:00.000Z",
+  "updated_at": "2026-12-08T03:43:59.000Z",
   "language": "ja",
-  "phase": "tasks-approved",
+  "phase": "implementation-complete",
+  "cleaned_up_at": "2026-12-08T03:43:59.000Z",
   "umbrella": "chat-integration",
   "approvals": {
     "requirements": {

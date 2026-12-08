@@ -46,7 +46,7 @@ Gen 1 には手を入れず、GROWI 本体で両方を同時に有効にでき�
 | [chat-integration-protocol](../chat-integration-protocol/) | `packages/chat`（`@growi/chat`） | GROWI ⇄ proxy の通信契約、RFC 9421 署名、チャンネル権限の判定（両側が使う純粋関数） | 実装完了（`/kiro-validate-impl` GO） |
 | [chat-integration-proxy](../chat-integration-proxy/) | `apps/chat-integration-proxy` | 4 サービスとのやり取り、関係管理、コマンドの解釈、検索の統合、常時接続 | 実装完了（`/kiro-validate-impl` GO。残タスク12.4「スラッシュコマンドを実際に動かす」のみ意図して未着手・追跡中） |
 | [chat-integration-app](../chat-integration-app/) | `apps/app/src/features/chat-integration/` | 通知の送出、コマンドの処理、利用者の紐付け、鍵の保持 | 実装完了（`/kiro-validate-impl` GO。1回目 NO-GO の是正4件を含む。umbrella 要件6への受け入れ条件6.6〜6.8追加＋固定リンクの非公開・存在確認対策を含む、2026-09-09） |
-| [chat-integration-admin-ui](../chat-integration-admin-ui/) | `apps/app/src/features/chat-integration/client/admin/` と管理画面の API（`server/admin/admin-router.ts` のルート） | 管理画面 | 実装中（タスク 1〜6 の実装が完了し、タスク 7 の整理が残る。`/kiro-validate-impl` は未実施） |
+| [chat-integration-admin-ui](../chat-integration-admin-ui/) | `apps/app/src/features/chat-integration/client/admin/` と管理画面の API（`server/admin/admin-router.ts` のルート） | 管理画面 | 実装中（タスク 1〜7 が完了し、仕様の整理も済んだ。`/kiro-validate-impl` は未実施） |
 
 **依存の向き**: `protocol` ← `proxy` / `app`。protocol は他の 2 つを知らない。
 proxy と app は互いを知らず、protocol の契約だけで話す。

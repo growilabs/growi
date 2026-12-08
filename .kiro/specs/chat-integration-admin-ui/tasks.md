@@ -232,11 +232,11 @@
   - _Requirements: 11.14, 11.16, 16.1, 16.2, 16.9_
   - _Depends: 5.3_
 
-- [ ] 7. 要件を umbrella へ移し、管理画面の受け持ちを `chat-integration-app` からこの spec へ移す
+- [x] 7. 要件を umbrella へ移し、管理画面の受け持ちを `chat-integration-app` からこの spec へ移す
   - この spec は、umbrella の下に常に置く 4 つ目の sub-spec である（brief.md の「なぜ amend spec ではなく sub-spec にするか」）。書き戻して消すことはしない
 
 - [x] 7.1 受け持ちを移す前提を確かめる
-  - `chat-integration-agent` のタスク 7（書き戻し）が済み、`.kiro/specs/chat-integration-agent/` が消えていることを確かめる。済んでいなければ、ここで止め、agent の書き戻しを先に行うよう、ユーザーに知らせる
+  - app の design.md の管理画面の項を書き換える、AI agent（要件 15）の内容の書き戻し（umbrella と protocol・proxy・app の文書へ）が済んでいることを確かめる。済んでいなければ、ここで止め、その書き戻しを先に行うよう、ユーザーに知らせる
   - 完了の条件: agent の書き戻しが済んでいることを確かめた
   - _Requirements: 16.9_
 
@@ -251,7 +251,7 @@
 
 - [x] 7.3 `chat-integration-app` の design.md から管理画面の節を除く
   - 管理画面の節（「管理画面の関係の状態」「触れない部品」、ファイル構成と API の表のうち管理画面の部分）を取り除き、この spec への参照に置き換える。「管理画面と個人設定」の要約（This Spec Owns）からも管理画面を外し、この spec への参照にする
-  - `chat-integration-agent` が書いた、権限の行の 2 つの性質と、DM だけを許す行の説明も、管理画面の節として取り除き、この spec の design.md の「権限の行」の節への参照にする
+  - app の design.md にある、権限の行の 2 つの性質と、DM だけを許す行の説明も、管理画面の節として取り除き、この spec の design.md の「ChannelPermissionsSection / Form / PermissionRow」と「permission-form」の節への参照にする
   - Boundary Commitments の Out of Boundary に「`client/admin/` と管理画面の API（`chat-integration-admin-ui` が持つ）」を足す
   - Revalidation Triggers に「権限や通知先の model を変えたら、`chat-integration-admin-ui` も確かめ直す」を足す
   - 「以前は〜だった」という経緯を書かず、今の事実だけを書く
@@ -269,7 +269,7 @@
   - _Requirements: 16.9_
   - _Depends: 7.2, 7.3_
 
-- [ ] 7.5 `/kiro-spec-cleanup` で、この spec を整理する
+- [x] 7.5 `/kiro-spec-cleanup` で、この spec を整理する
   - 実装の後、`/kiro-spec-cleanup chat-integration-admin-ui` を回し、HOW の細部を削って WHY を残す。research.md の設計の理由は、この spec に残す
   - 完了の条件: `/kiro-spec-cleanup` が済んでいる
   - _Requirements: 16.9_
@@ -277,7 +277,7 @@
 
 ## Implementation Notes
 
-- **試験の回し方**: app の chat-integration の試験は、`MONGO_URI='mongodb://mongo:27017/growi_test_chat?replicaSet=rs0'` を付けて、1 ファイルずつ回す（`chat-integration-agent` の記録と同じ。共有の MongoDB は、全体を並列で回すと接続が切れる）。app の型検査と試験の前に、依存の build（`pnpm turbo run build --filter @growi/app^...`）が要ることがある。
+- **試験の回し方**: app の chat-integration の試験は、`MONGO_URI='mongodb://mongo:27017/growi_test_chat?replicaSet=rs0'` を付けて、1 ファイルずつ回す（共有の MongoDB は、全体を並列で回すと接続が切れる）。app の型検査と試験の前に、依存の build（`pnpm turbo run build --filter @growi/app^...`）が要ることがある。
 - **文言のキーの持ち主**: 文言のキーは、使う部品の作業と同じ作業で、5 言語に同時に足す。同じ 5 つの `admin.json` を触るので、文言を足す作業は、順に行う（`(P)` を付けない）。
 - **既存の試験**: 既存の部品を直接書き換える作業（4.4、4.5）は、その部品の既存の試験の、英語の文言への依存を、同じ作業で直す。新しい部品に置き換える作業は、古い実装が残るあいだ古い試験を通し続け、5.1 で古い試験の項目を移して取り除く。
 - **文言の hook の試験**: 文言の hook の試験は、キーをそのまま返す `t` の差し替えを使う（既存の試験と同じ）。部品を、実際の言葉で試験しない。
@@ -303,7 +303,5 @@
   - **E. 既知の差・判断（確認のみ）**: 「消える日」は UTC の日付で、日本時間と 1 日ずれることがある（設計の「今と同じ」）。関係の取得に失敗したとき、画面は何も出さない（5.1 の判断）。「暗号化キー未設定のため追加できない」文は `pairing_failure.key_encryption_unconfigured.title` の流用（専用キーに分けるかは任意、4.9 の記録）。`lint:typecheck` は、この spec の外のファイルだけで、まれに不安定になる（Implementation Notes の「型検査の不安定さ」）。
   - **F. 6.1 の環境（確認済み）**: サブエージェントが、最初の起動で `turbo run dev` を使い、本物の `growi` の MongoDB と Elasticsearch に対して 1〜2 分動いた（通常の起動処理のみ、意図したデータ変更なし、とのこと。ユーザーは確認済みで、問題なし）。chromium を `~/.cache/ms-playwright` に入れた（リポジトリの外）。
   - **G. 署名の拒否以外で接続状態の取得に失敗したとき、前に取れた接続状態が並ぶ（7.3 のレビューで発見、要件 9.12 との食い違い）**: `apps/app/src/features/chat-integration/client/admin/connections/ConnectionCard.tsx`（125〜135 行目付近）は、SWR の前の値（`data` の `health`）を `connection-lost` のときだけ隠す。一度取得に成功したあと、取り直しが `rejected` 以外（`unreachable` など）で失敗すると、「接続状態を取得できませんでした。」と前の「接続中」などが並ぶ。umbrella 要件 9.12 は「状態を確認できなかったことだけを示す」。`ConnectionCard.spec.tsx` は前の値が無い場合しか確かめていない。design.md は、表（「前に取れた `health` があれば並ぶ」）と箇条書きで今の振る舞いを書き、Requirements Traceability の 9.12 の行は「とだけ示す」と書いている。直すなら、取得の失敗があるときは `health` を出さないようにし、試験に「成功のあとに `unreachable`」を足し、design.md の表と箇条書きを直す。直さないなら、前の値を並べてよいという 9.12 の読み方を design.md に書く。
-- **タスク 7 の順番**: 7 は、`chat-integration-agent` のタスク 7（書き戻し）が済んでから行う（7.1）。agent の書き戻しが、7.3 で除く app の design.md の管理画面の項を書き換えるため。
-- **7.3 への引き継ぎ（app の design.md の管理画面の項の位置）**: `chat-integration-agent` の書き戻し（7.1-C）で、app の design.md に、管理画面の記述が入った。7.3 で取り除くのは、次の箇所である（行番号は書き戻し直後のもの。ずれるので、見出しと文で探すこと）。(a) 見出し「管理画面の agent の行（要件 11.6〜11.8）」の節（1214〜1220 行付近）を、節ごと除く。(b) 「触れない部品」（1224 行付近）に挿入された 2 か所: 括弧書き「（チャンネルの権限の節の `agent` の行の注意書きと DM の欄は、上記「管理画面の `agent` の行」のとおり）」と、最後の文の「と、`agent` の行の注意書きと DM の欄」を除く。(c) Modified Files の表の `public/static/locales/*/admin.json` の行（228 行付近）を除く。(d) Requirements Traceability（812〜814 行付近）: 11.6 と 11.7 の行から「、管理画面」だけを除き（`CommandEndpoint` と `settings/` は残す）、11.8 の行は管理画面だけなので、行ごと除く。サーバー側の管理画面向け API の記述は、app に残す: `### agent の権限の保存`（1202 行付近、保存・`toWireChannelPermission`・`save-relation-settings.ts` の検査）。除いた場所には、この spec の design.md の「権限の行」の節への参照を置く。
-- **agent の spec が消えたあとの参照（7.5 の前に直す）**: この spec の requirements.md・brief.md・design.md・research.md・tasks.md に、`chat-integration-agent` への参照がある（7.1 のレビューで一覧を確認した）。agent の spec の削除（agent 側の 7.5）のあと、`/kiro-spec-cleanup`（この spec の 7.5）の前に、書き戻し先（umbrella・protocol・proxy・app）の文書への参照に直す。リンク先は、書き戻した節の見出しで指す。
+- **7.3 への引き継ぎ（app の design.md の管理画面の項の位置）**: AI agent の内容の書き戻しで、app の design.md に、管理画面の記述が入った。7.3 で取り除くのは、次の箇所である（行番号は書き戻し直後のもの。ずれるので、見出しと文で探すこと）。(a) 見出し「管理画面の agent の行（要件 11.6〜11.8）」の節（1214〜1220 行付近）を、節ごと除く。(b) 「触れない部品」（1224 行付近）に挿入された 2 か所: 括弧書き「（チャンネルの権限の節の `agent` の行の注意書きと DM の欄は、上記「管理画面の `agent` の行」のとおり）」と、最後の文の「と、`agent` の行の注意書きと DM の欄」を除く。(c) Modified Files の表の `public/static/locales/*/admin.json` の行（228 行付近）を除く。(d) Requirements Traceability（812〜814 行付近）: 11.6 と 11.7 の行から「、管理画面」だけを除き（`CommandEndpoint` と `settings/` は残す）、11.8 の行は管理画面だけなので、行ごと除く。サーバー側の管理画面向け API の記述は、app に残す: `### agent の権限の保存`（1202 行付近、保存・`toWireChannelPermission`・`save-relation-settings.ts` の検査）。除いた場所には、この spec の design.md の「ChannelPermissionsSection / Form / PermissionRow」の節への参照を置く。
 - 7.2 → **7.4 へ（必須）**: umbrella の roadmap.md の冒頭（12 行付近）が「要件（15 件・受け入れ条件 170 件。うち 5.1〜5.6 の 6 件は廃止）」のままである。7.2 で umbrella の requirements.md は 16 件・213 件になったので、「要件（16 件・受け入れ条件 213 件。うち 5.1〜5.6 の 6 件は廃止）」に直す。umbrella の design.md の冒頭の「3 つの sub-spec」と、sub-spec の表の app の行の責務の「管理画面」も、7.4 で、この spec を 4 つ目として載せたうえで直す（7.2 では直していない）。
