@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import {
-  type PageContent,
+  pageContentSchema,
   type ReadPageContentInput,
   readPageContent,
   readPageContentInputSchema,
@@ -12,35 +12,6 @@ import type { McpToolDeclaration } from './types';
 
 const NOT_FOUND_OR_FORBIDDEN_MESSAGE =
   'The page was not found, or you are not permitted to view it.';
-
-// Mirrors the shared PageContent. The declaration's type below catches a
-// removed required field or a changed type, but not a dropped optional field.
-const pageContentSchema = z.object({
-  pageId: z.string(),
-  path: z.string(),
-  updatedAt: z.string().optional(),
-  totalLines: z.number().int().nonnegative(),
-  content: z.string().optional(),
-  offset: z.number().int().positive().optional(),
-  limit: z.number().int().positive().optional(),
-  hasMore: z.boolean().optional(),
-  outline: z
-    .array(
-      z.object({
-        line: z.number().int().positive(),
-        level: z.union([
-          z.literal(1),
-          z.literal(2),
-          z.literal(3),
-          z.literal(4),
-          z.literal(5),
-          z.literal(6),
-        ]),
-        heading: z.string(),
-      }),
-    )
-    .optional(),
-});
 
 // A discriminated union of objects: the SDK recognises it as an object root,
 // so structuredContent is not wrapped.
@@ -55,12 +26,9 @@ const getPageContentMcpOutputSchema = z.discriminatedUnion('result', [
   }),
 ]);
 
-export type GetPageContentMcpOutput =
-  | { readonly result: 'ok'; readonly page: PageContent }
-  | {
-      readonly result: 'not_found_or_forbidden';
-      readonly message: string;
-    };
+export type GetPageContentMcpOutput = z.infer<
+  typeof getPageContentMcpOutputSchema
+>;
 
 const notFoundOrForbiddenOutput: GetPageContentMcpOutput = {
   result: 'not_found_or_forbidden',

@@ -6,6 +6,7 @@ import { z } from 'zod';
 // user-group model (via search-pages), which breaks this tool's spec that
 // replaces mongoose wholesale.
 import {
+  pageContentSchema,
   readPageContent,
   readPageContentInputSchema,
 } from '~/features/shared-ai-tools/server/read-page-content';
@@ -22,36 +23,7 @@ type TypedRequestContext = RequestContext<MastraRequestContextShape>;
 const outputSchema = z.discriminatedUnion('result', [
   z.object({
     result: z.literal('ok'),
-    page: z.object({
-      // Stable page id, surfaced so the client can build an in-app permalink
-      // (/{pageId}) for the "sources" UI instead of relying on the model to
-      // emit a (frequently wrong-origin) URL.
-      pageId: z.string(),
-      path: z.string(),
-      // Optional: legacy pages predating the timestamps schema can have
-      // `updatedAt == null` (the rest of the codebase guards this — see
-      // file-uploader-switch.ts / slack-integration.ts / customize.ts).
-      updatedAt: z.string().optional(),
-      totalLines: z.number().int().nonnegative(),
-      // Content fields are present only in "content mode" (offset provided, or
-      // the small-page optimization on the first call). In "outline mode"
-      // (offset omitted on a long page) they are omitted and `outline` carries
-      // the heading list instead.
-      content: z.string().optional(),
-      offset: z.number().int().positive().optional(),
-      limit: z.number().int().positive().optional(),
-      hasMore: z.boolean().optional(),
-      // Outline is present only on the first call (offset omitted).
-      outline: z
-        .array(
-          z.object({
-            line: z.number().int().positive(),
-            level: z.number().int().min(1).max(6),
-            heading: z.string(),
-          }),
-        )
-        .optional(),
-    }),
+    page: pageContentSchema,
   }),
   z.object({
     result: z.enum([

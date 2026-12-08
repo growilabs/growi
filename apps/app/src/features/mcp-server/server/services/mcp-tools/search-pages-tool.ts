@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import {
   type SearchPagesInput,
+  searchPageHitSchema,
   searchPages,
   searchPagesInputSchema,
 } from '~/features/shared-ai-tools/server';
@@ -19,15 +20,7 @@ const SEARCH_FAILED_MESSAGE =
 const searchPagesMcpOutputSchema = z.discriminatedUnion('result', [
   z.object({
     result: z.literal('ok'),
-    hits: z
-      .array(
-        z.object({
-          pageId: z.string(),
-          pagePath: z.string(),
-          snippet: z.string().optional(),
-        }),
-      )
-      .readonly(),
+    hits: z.array(searchPageHitSchema).readonly(),
     totalCount: z.number(),
   }),
   z.object({

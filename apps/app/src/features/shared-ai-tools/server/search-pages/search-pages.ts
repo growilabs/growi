@@ -61,11 +61,15 @@ export const searchPagesInputSchema = z.object({
 
 export type SearchPagesInput = z.infer<typeof searchPagesInputSchema>;
 
-export type SearchPageHit = {
-  readonly pageId: string;
-  readonly pagePath: string;
-  readonly snippet?: string;
-};
+// The single definition of a search hit: the tools that publish an output
+// schema embed this one.
+export const searchPageHitSchema = z.object({
+  pageId: z.string(),
+  pagePath: z.string(),
+  snippet: z.string().optional(),
+});
+
+export type SearchPageHit = z.infer<typeof searchPageHitSchema>;
 
 export type SearchPagesResult =
   | {

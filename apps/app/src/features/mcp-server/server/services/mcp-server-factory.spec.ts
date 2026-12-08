@@ -9,7 +9,6 @@ import {
 } from '@modelcontextprotocol/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
-import { z } from 'zod';
 
 import { SupportedAction } from '~/interfaces/activity';
 import type ActivityService from '~/server/service/activity';
@@ -23,12 +22,13 @@ const mocks = vi.hoisted(() => ({
   readPageContent: vi.fn(),
 }));
 
-// The real barrel loads Mongoose models, so it is replaced wholesale.
-vi.mock('~/features/shared-ai-tools/server', () => ({
+// Only the functions are replaced: the schemas the tools embed stay real.
+vi.mock('~/features/shared-ai-tools/server', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('~/features/shared-ai-tools/server')
+  >()),
   searchPages: mocks.searchPages,
-  searchPagesInputSchema: z.object({ query: z.string().min(1) }),
   readPageContent: mocks.readPageContent,
-  readPageContentInputSchema: z.object({ pageId: z.string().optional() }),
 }));
 
 vi.mock('~/utils/logger', () => ({

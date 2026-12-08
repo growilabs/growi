@@ -218,7 +218,7 @@
 
 ## Implementation Notes
 
-- `features/shared-ai-tools/server` の barrel を読み込むと、`search-pages` 経由でユーザーグループの Mongoose モデルの実物が読み込まれる。`mongoose` を丸ごと差し替えているテストは、barrel を読み込むと失敗する。そのため Mastra 側の `get-page-content-tool.ts` だけは `~/features/shared-ai-tools/server/read-page-content`（サブディレクトリの barrel）を読み込んでいる（既存の spec を変えない制約のため）。barrel を読み込む側のテストでは、共有関数のモジュールを差し替える。
+- `features/shared-ai-tools/server` の barrel を読み込むと、`search-pages` 経由でユーザーグループの Mongoose モデルの実物が読み込まれる。`mongoose` を丸ごと差し替えているテストは、barrel を読み込むと失敗する。そのため Mastra 側の `get-page-content-tool.ts` だけは `~/features/shared-ai-tools/server/read-page-content`（サブディレクトリの barrel）を読み込んでいる（既存の spec を変えない制約のため）。barrel を読み込む側のテストでは、共有関数だけを差し替える（下の、スキーマについての項目）。
 - `searchPagesInputSchema` / `readPageContentInputSchema` は具体的な zod のオブジェクトで、`SearchPagesInput` / `ReadPageContentInput` は既定値を適用した後の型である。スキーマを通さずに共有関数を呼ばない。
 - SDK（`@modelcontextprotocol/server` 2.4.0）の `registerTool` は、`outputSchema` に `z.discriminatedUnion` をそのまま受け付ける（実物の `McpServer` で確認）。出力される JSON Schema は最上位が `type: object` になり、`structuredContent` はこのスキーマで検証される。`.array().readonly()` も変換できる。
 - SDK の `registerTool` は、`.refine` つきの入力スキーマも受け付ける（実物の `McpServer` で確認）。`refine` の条件は公開される JSON Schema に現れない。`pageId` も `pagePath` も無い `tools/call` は、ツールの中身に届く前に、SDK が `isError: true` の入力エラーとして返す。
@@ -255,3 +255,4 @@
 - 本番ビルドの GROWI では、SDK の読み込みで RSS が約 7 MB 増える。リクエストの処理で RSS が約 60 MB 増え、最初の 200 件の後は横ばいになる（V8 のヒープの外。漏れではない）。
 - 本番ビルドをその場で起動するときは、`MONGO_URI` に加えて `MONGODB_URI`・`MONGOLAB_URI`・`MONGOHQ_URL` も使い捨ての DB に向ける（`getMongoUri` で優先される）。Elasticsearch の `auditlogs` インデックスは名前が固定で、`ELASTICSEARCH_URI` では分けられない。
 - 回数制限の共通の部品（`consumeUserPoints`・`consumeIpPoints`）は、`RateLimitTarget` の `method` ごとに別の枠で数える。設定の `method: ALL` は枠をまとめない。MCP のルーターは、どのメソッドも同じ枠で数えるために、固定の `ALL` を渡す。リクエストのメソッドを渡さない。
+- 検索のヒットとページの本文の形は、`features/shared-ai-tools` の `searchPageHitSchema` と `pageContentSchema` だけで定義する。ツールの出力スキーマは、この 2 つを埋め込む。共有関数をモックするテストは、barrel を丸ごと差し替えず、`importOriginal` で実物を読み込んで関数だけを差し替える（丸ごと差し替えると、スキーマが無くなる）。

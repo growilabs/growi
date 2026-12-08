@@ -1,7 +1,6 @@
 import type { IUserHasId } from '@growi/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
-import { z } from 'zod';
 
 import type {
   PageContent,
@@ -17,10 +16,12 @@ const mocks = vi.hoisted(() => ({
   readPageContent: vi.fn(),
 }));
 
-// The real barrel loads Mongoose models, so it is replaced wholesale.
-vi.mock('~/features/shared-ai-tools/server', () => ({
+// Only the functions are replaced: the schemas the tools embed stay real.
+vi.mock('~/features/shared-ai-tools/server', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('~/features/shared-ai-tools/server')
+  >()),
   readPageContent: mocks.readPageContent,
-  readPageContentInputSchema: z.object({ pageId: z.string().optional() }),
 }));
 
 const user = mock<IUserHasId>({ _id: 'user1' });

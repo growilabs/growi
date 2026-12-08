@@ -1,5 +1,6 @@
 export {
   type PageContent,
+  pageContentSchema,
   type ReadPageContentInput,
   type ReadPageContentResult,
   readPageContent,

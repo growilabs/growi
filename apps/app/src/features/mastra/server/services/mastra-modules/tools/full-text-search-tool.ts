@@ -3,6 +3,7 @@ import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
 
 import {
+  searchPageHitSchema,
   searchPages,
   searchPagesInputSchema,
 } from '~/features/shared-ai-tools/server';
@@ -19,13 +20,7 @@ type TypedRequestContext = RequestContext<MastraRequestContextShape>;
 const outputSchema = z.discriminatedUnion('result', [
   z.object({
     result: z.literal('ok'),
-    hits: z.array(
-      z.object({
-        pageId: z.string(),
-        pagePath: z.string(),
-        snippet: z.string().optional(),
-      }),
-    ),
+    hits: z.array(searchPageHitSchema),
     totalCount: z.number().int().nonnegative(),
   }),
   z.object({

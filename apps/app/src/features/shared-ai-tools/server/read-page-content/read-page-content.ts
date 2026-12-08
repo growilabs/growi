@@ -14,11 +14,47 @@ const logger = loggerFactory(
   'growi:features:shared-ai-tools:read-page-content',
 );
 
-type OutlineEntry = {
-  line: number;
-  level: 1 | 2 | 3 | 4 | 5 | 6;
-  heading: string;
-};
+const outlineEntrySchema = z.object({
+  line: z.number().int().positive(),
+  level: z.union([
+    z.literal(1),
+    z.literal(2),
+    z.literal(3),
+    z.literal(4),
+    z.literal(5),
+    z.literal(6),
+  ]),
+  heading: z.string(),
+});
+
+type OutlineEntry = z.infer<typeof outlineEntrySchema>;
+
+// The single definition of a page read result: the tools that publish an
+// output schema embed this one, so a field added here reaches all of them.
+export const pageContentSchema = z.object({
+  // Stable page id, surfaced so the client can build an in-app permalink
+  // (/{pageId}) for the "sources" UI instead of relying on the model to
+  // emit a (frequently wrong-origin) URL.
+  pageId: z.string(),
+  path: z.string(),
+  // Optional: legacy pages predating the timestamps schema can have
+  // `updatedAt == null` (the rest of the codebase guards this — see
+  // file-uploader-switch.ts / slack-integration.ts / customize.ts).
+  updatedAt: z.string().optional(),
+  totalLines: z.number().int().nonnegative(),
+  // Content fields are present only in "content mode" (offset provided, or
+  // the small-page optimization on the first call). In "outline mode"
+  // (offset omitted on a long page) they are omitted and `outline` carries
+  // the heading list instead.
+  content: z.string().optional(),
+  offset: z.number().int().positive().optional(),
+  limit: z.number().int().positive().optional(),
+  hasMore: z.boolean().optional(),
+  // Present only on the first call (offset omitted).
+  outline: z.array(outlineEntrySchema).optional(),
+});
+
+export type PageContent = z.infer<typeof pageContentSchema>;
 
 // Build an outline from the page body by parsing it into a MDAST tree and
 // visiting heading nodes. Handles ATX (`# h`) and Setext (`h\n===` / `h\n---`)
@@ -115,29 +151,6 @@ export const readPageContentInputSchema = z
   });
 
 export type ReadPageContentInput = z.infer<typeof readPageContentInputSchema>;
-
-export type PageContent = {
-  // Stable page id, surfaced so the client can build an in-app permalink
-  // (/{pageId}) for the "sources" UI instead of relying on the model to
-  // emit a (frequently wrong-origin) URL.
-  readonly pageId: string;
-  readonly path: string;
-  // Optional: legacy pages predating the timestamps schema can have
-  // `updatedAt == null` (the rest of the codebase guards this — see
-  // file-uploader-switch.ts / slack-integration.ts / customize.ts).
-  readonly updatedAt?: string;
-  readonly totalLines: number;
-  // Content fields are present only in "content mode" (offset provided, or
-  // the small-page optimization on the first call). In "outline mode"
-  // (offset omitted on a long page) they are omitted and `outline` carries
-  // the heading list instead.
-  readonly content?: string;
-  readonly offset?: number;
-  readonly limit?: number;
-  readonly hasMore?: boolean;
-  // Present only on the first call (offset omitted).
-  readonly outline?: OutlineEntry[];
-};
 
 export type ReadPageContentResult =
   | { readonly kind: 'ok'; readonly page: PageContent }

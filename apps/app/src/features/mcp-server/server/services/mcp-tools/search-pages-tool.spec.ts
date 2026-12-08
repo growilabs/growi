@@ -1,7 +1,6 @@
 import type { IUserHasId } from '@growi/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
-import { z } from 'zod';
 
 import type { SearchPagesInput } from '~/features/shared-ai-tools/server';
 import { SupportedAction } from '~/interfaces/activity';
@@ -16,10 +15,12 @@ const mocks = vi.hoisted(() => ({
   searchPages: vi.fn(),
 }));
 
-// The real barrel loads Mongoose models, so it is replaced wholesale.
-vi.mock('~/features/shared-ai-tools/server', () => ({
+// Only the functions are replaced: the schemas the tools embed stay real.
+vi.mock('~/features/shared-ai-tools/server', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('~/features/shared-ai-tools/server')
+  >()),
   searchPages: mocks.searchPages,
-  searchPagesInputSchema: z.object({ query: z.string().min(1) }),
 }));
 
 const user = mock<IUserHasId>({ _id: 'user1' });

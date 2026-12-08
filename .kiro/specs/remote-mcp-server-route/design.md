@@ -206,7 +206,7 @@ features/mcp-server/                     # 新設。Mastra（@mastra/*）を読�
     └── use-mcp-settings.ts              # SWR のフック
 
 features/shared-ai-tools/server/         # 新設。Mastra・MCP SDK・LLM の設定に依存しない共有関数
-├── index.ts                             # searchPages、readPageContent と入力スキーマだけを公開する barrel
+├── index.ts                             # searchPages、readPageContent と、入力スキーマ、結果の中身のスキーマを公開する barrel
 ├── search-pages/
 │   ├── index.ts
 │   ├── search-pages.ts                  # 全文検索の中身（入力スキーマを含む）
@@ -657,11 +657,7 @@ export const registerMcpTools: (
 type SearchPagesMcpOutput =
   | {
       readonly result: 'ok';
-      readonly hits: readonly {
-        readonly pageId: string;
-        readonly pagePath: string;
-        readonly snippet?: string;
-      }[];
+      readonly hits: readonly SearchPageHit[];
       readonly totalCount: number;
     }
   | {
@@ -677,6 +673,7 @@ type GetPageContentMcpOutput =
     };
 ```
 
+- どちらの型も、zod の出力スキーマから導く（`z.infer`）。手では書かない。`ok` の中身（`hits` の要素、`page`）のスキーマは自分で持たず、共有関数の側の `searchPageHitSchema` と `pageContentSchema` を埋め込む（searchPages / readPageContent の節）。
 - `message` は、`result` ごとに決まった固定の文言である。例外の文面や内部の値を入れない。
 - `get_page_content` は、共有関数の `failed` を `not_found_or_forbidden` と同じ出力に写す。`fallbackOutput` も同じ出力にする。エラーの有無で、ページが存在するかどうかを推測できない（5.6、5.8、5.9）。
 - `search_pages` は、共有関数の `failed` を `search_failed` に写す。`fallbackOutput` も `search_failed` にする。
@@ -728,6 +725,8 @@ export const createGrowiMcpServerFactory: (
 - 例外は、`kind: 'failed'` の値にして返す。文面をどう扱うかは、呼び出す側が決める。
 - 「全文検索が使えない」の判定は、既存のツールと同じ `searchService.isElasticsearchEnabled === false` とする。接続先が落ちている場合は例外になり、`failed` として返る。MCP では、前者が「使えない」、後者が「失敗した」と伝わる。
 - `@mastra/*` を読み込まない。
+- **結果の中身の形は、ここの zod スキーマが唯一の定義である。** 検索のヒットは `searchPageHitSchema`、ページの本文は `pageContentSchema` で定義し、型（`SearchPageHit`、`PageContent`）はスキーマから導く。エージェント用のツールと MCP 用のツールは、出力スキーマの中にこの 2 つを埋め込み、同じ形を自分では書かない。別々に書くと、省略できる項目を足したときに、足し忘れたツールで項目が黙って落ちる（型検査では検出できない）。
+- 共有するのは、結果の中身の形だけである。結果の外側の形（`result` の種類、`reason` と `message`）と、ツールの説明文は、ツールごとに持つ。相手（GROWI の中のエージェントと、外部の MCP クライアント）が違うためである。
 
 **Contracts**: Service [x]
 
@@ -736,6 +735,9 @@ export const createGrowiMcpServerFactory: (
 ```typescript
 // search-pages.ts
 export const searchPagesInputSchema: z.ZodType<SearchPagesInput>;
+
+export const searchPageHitSchema: z.ZodObject<...>; // pageId、pagePath、snippet?
+export type SearchPageHit = z.infer<typeof searchPageHitSchema>;
 
 export type SearchPagesResult =
   | {
@@ -753,6 +755,9 @@ export const searchPages: (
 
 // read-page-content.ts
 export const readPageContentInputSchema: z.ZodType<ReadPageContentInput>;
+
+export const pageContentSchema: z.ZodObject<...>; // pageId、path、updatedAt?、totalLines、content?、offset?、limit?、hasMore?、outline?
+export type PageContent = z.infer<typeof pageContentSchema>;
 
 export type ReadPageContentResult =
   | { readonly kind: 'ok'; readonly page: PageContent }
