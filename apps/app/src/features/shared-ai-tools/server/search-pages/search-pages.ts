@@ -90,7 +90,7 @@ export const searchPages = async (
   // Early return when Elasticsearch is not configured (OSS deployments
   // without ES URI).
   if (searchService.isElasticsearchEnabled === false) {
-    logger.warn('elasticsearch is not configured');
+    logger.debug('elasticsearch is not configured');
     return { kind: 'search_unavailable' };
   }
 

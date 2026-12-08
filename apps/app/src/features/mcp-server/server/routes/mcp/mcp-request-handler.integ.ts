@@ -217,11 +217,14 @@ describe('createMcpRequestHandler (real MCP SDK)', () => {
     });
   });
 
-  it('answers an input error to a get_page_content call that has neither pageId nor pagePath', async () => {
+  it.each([
+    ['has neither pageId nor pagePath', {}],
+    ['has a pageId that is not an ObjectId', { pageId: 'not-an-object-id' }],
+  ])('answers an input error to a get_page_content call that %s', async (_label, args) => {
     const res = await postLegacy({
       id: 7,
       method: 'tools/call',
-      params: { name: 'get_page_content', arguments: {} },
+      params: { name: 'get_page_content', arguments: args },
     });
 
     expect(res.status).toBe(200);

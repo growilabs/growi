@@ -16,6 +16,9 @@ vi.mock('~/utils/logger', () => ({
   }),
 }));
 
+// A well-formed ObjectId: the input schema rejects anything else.
+const PAGE_ID = '507f1f77bcf86cd799439011';
+
 const mocks = vi.hoisted(() => ({
   findByIdAndViewer: vi.fn(),
   findByPathAndViewer: vi.fn(),
@@ -76,15 +79,25 @@ describe('readPageContentInputSchema', () => {
     expect(readPageContentInputSchema.safeParse({}).success).toBe(false);
   });
 
+  it.each([
+    ['a non-hex string', 'not-an-object-id'],
+    ['a page path', '/Sandbox'],
+    ['a 12-character string', 'abcdefghijkl'],
+  ])('rejects a pageId that is %s', (_label, pageId) => {
+    expect(readPageContentInputSchema.safeParse({ pageId }).success).toBe(
+      false,
+    );
+  });
+
   it('rejects limit above 500', () => {
     expect(
-      readPageContentInputSchema.safeParse({ pageId: 'abc', limit: 501 })
+      readPageContentInputSchema.safeParse({ pageId: PAGE_ID, limit: 501 })
         .success,
     ).toBe(false);
   });
 
   it('defaults limit to 200', () => {
-    expect(parse({ pageId: 'abc' }).limit).toBe(200);
+    expect(parse({ pageId: PAGE_ID }).limit).toBe(200);
   });
 });
 
@@ -101,7 +114,10 @@ describe('readPageContent', () => {
       const body = '# H1\nbody text';
       setupPageWithBody(body);
 
-      const result = await readPageContent({ user }, parse({ pageId: 'abc' }));
+      const result = await readPageContent(
+        { user },
+        parse({ pageId: PAGE_ID }),
+      );
 
       expect(result).toEqual({
         kind: 'ok',
@@ -138,17 +154,20 @@ describe('readPageContent', () => {
     it('looks the page up as the given viewer', async () => {
       setupPageWithBody('x');
 
-      await readPageContent({ user }, parse({ pageId: 'abc' }));
+      await readPageContent({ user }, parse({ pageId: PAGE_ID }));
       await readPageContent({ user }, parse({ pagePath: '/p1' }));
 
-      expect(mocks.findByIdAndViewer).toHaveBeenCalledWith('abc', user);
+      expect(mocks.findByIdAndViewer).toHaveBeenCalledWith(PAGE_ID, user);
       expect(mocks.findByPathAndViewer.mock.calls[0][1]).toBe(user);
     });
 
     it('omits updatedAt for legacy pages that have none', async () => {
       setupPageWithBody('x', { updatedAt: undefined });
 
-      const result = await readPageContent({ user }, parse({ pageId: 'abc' }));
+      const result = await readPageContent(
+        { user },
+        parse({ pageId: PAGE_ID }),
+      );
 
       expect(result.kind).toBe('ok');
       if (result.kind !== 'ok') return;
@@ -164,7 +183,7 @@ describe('readPageContent', () => {
 
       const result = await readPageContent(
         { user },
-        parse({ pageId: 'missing' }),
+        parse({ pageId: PAGE_ID }),
       );
 
       expect(result).toEqual({ kind: 'not_found_or_forbidden' });
@@ -201,7 +220,10 @@ describe('readPageContent', () => {
       const cause = new Error('boom');
       mocks.findByIdAndViewer.mockRejectedValue(cause);
 
-      const result = await readPageContent({ user }, parse({ pageId: 'abc' }));
+      const result = await readPageContent(
+        { user },
+        parse({ pageId: PAGE_ID }),
+      );
 
       expect(result).toEqual({ kind: 'failed', cause });
     });
@@ -217,7 +239,7 @@ describe('readPageContent', () => {
 
       const result = await readPageContent(
         { user },
-        parse({ pageId: 'abc', limit: 5 }),
+        parse({ pageId: PAGE_ID, limit: 5 }),
       );
 
       expect(result.kind).toBe('ok');
@@ -234,7 +256,7 @@ describe('readPageContent', () => {
 
       const result = await readPageContent(
         { user },
-        parse({ pageId: 'abc', offset: 3, limit: 2 }),
+        parse({ pageId: PAGE_ID, offset: 3, limit: 2 }),
       );
 
       expect(result.kind).toBe('ok');
@@ -253,7 +275,7 @@ describe('readPageContent', () => {
 
       const result = await readPageContent(
         { user },
-        parse({ pageId: 'abc', offset: 99 }),
+        parse({ pageId: PAGE_ID, offset: 99 }),
       );
 
       expect(result).toMatchObject({
@@ -267,7 +289,7 @@ describe('readPageContent', () => {
 
       const result = await readPageContent(
         { user },
-        parse({ pageId: 'abc', offset: 1, limit: 2 }),
+        parse({ pageId: PAGE_ID, offset: 1, limit: 2 }),
       );
 
       expect(result).toMatchObject({

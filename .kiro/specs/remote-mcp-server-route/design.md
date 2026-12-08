@@ -727,6 +727,7 @@ export const createGrowiMcpServerFactory: (
 - 例外は、`kind: 'failed'` の値にして返す。文面をどう扱うかは、呼び出す側が決める。
 - 「全文検索が使えない」の判定は、既存のツールと同じ `searchService.isElasticsearchEnabled === false` とする。接続先が落ちている場合は例外になり、`failed` として返る。MCP では、前者が「使えない」、後者が「失敗した」と伝わる。
 - `@mastra/*` を読み込まない。
+- **クライアントの入力が原因のことで、warn や error のログを出さない。** ページの ID は、入力スキーマが `@growi/core` の `isValidObjectId` で検証する。形式の合わない値は、ツールの中身に届く前に入力のエラーになり、Mongoose の CastError による error のログは出ない。全文検索の接続先が設定されていないことは、debug で記録する（設定しないのは管理者の選択で、異常ではない）。warn と error は、サーバー側の異常のために残す（research.md の Decision「ページの ID の形式を、入力スキーマで検証する」）。
 - **結果の中身の形は、ここの zod スキーマが唯一の定義である。** 検索のヒットは `searchPageHitSchema`、ページの本文は `pageContentSchema` で定義し、型（`SearchPageHit`、`PageContent`）はスキーマから導く。エージェント用のツールと MCP 用のツールは、出力スキーマの中にこの 2 つを埋め込み、同じ形を自分では書かない。別々に書くと、省略できる項目を足したときに、足し忘れたツールで項目が黙って落ちる（型検査では検出できない）。
 - 共有するのは、結果の中身の形だけである。結果の外側の形（`result` の種類、`reason` と `message`）と、ツールの説明文は、ツールごとに持つ。相手（GROWI の中のエージェントと、外部の MCP クライアント）が違うためである。
 
@@ -976,7 +977,7 @@ HTTP の層のエラーと、ツールの結果としてのエラーを分ける
 
 - `isBatchRequest`: 配列・オブジェクト・`undefined` の判定。
 - `searchPages` / `readPageContent`: 既存のツールのテストが見ている動作（ユーザーグループの解決、抜粋、outline と content の切り替え、行の範囲）を、関数に対して確かめる。例外が `failed` になり、投げられないこと。
-- `fullTextSearchTool` / `getPageContentTool`: 既存の spec を変えずに通す。取り出しの前後で出力が同じであることの検査になる（8.1、8.2）。
+- `fullTextSearchTool` / `getPageContentTool`: 既存の spec の検証の内容を変えずに通す。取り出しの前後で出力が同じであることの検査になる（8.1、8.2）。`getPageContentTool` の spec は、入力に使うページの ID だけを、形式の合う値に置き換えてある（ページの ID の形式を検証するようにしたため。research.md の同じ Decision）。
 - `registerMcpTools`: 呼び出し元が取り出せないとき、`run` が例外を投げたときに、`fallbackOutput` を返し、例外の文面を含めないこと（4.8、5.8）。`recordActivity` が失敗しても `run` を呼ぶこと。`run` より前に `recordActivity` を呼ぶこと。
 - MCP 用のツール: `failed` と `not_found_or_forbidden` が、同じ出力になること（5.6、5.9）。
 - `MCP_TOOL_DECLARATIONS`: 名前が重複しないこと。すべてに `readOnlyHint: true` が付くこと（3.7）。

@@ -1,4 +1,5 @@
 import type { IUserHasId } from '@growi/core';
+import { isValidObjectId } from '@growi/core/dist/utils/objectid-utils';
 import type { Heading } from 'mdast';
 import { fromMarkdown } from 'mdast-util-from-markdown';
 import { toString as mdastToString } from 'mdast-util-to-string';
@@ -125,7 +126,13 @@ const scanBody = (
 
 export const readPageContentInputSchema = z
   .object({
-    pageId: z.string().optional().describe('MongoDB ObjectId of the page'),
+    pageId: z
+      .string()
+      .refine(isValidObjectId, {
+        message: 'pageId must be a MongoDB ObjectId (24 hex characters)',
+      })
+      .optional()
+      .describe('MongoDB ObjectId of the page'),
     pagePath: z.string().optional().describe('Page path starting with "/"'),
     offset: z
       .number()
