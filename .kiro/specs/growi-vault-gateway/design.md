@@ -155,6 +155,7 @@ apps/app/src/features/growi-vault/
 │   │   ├── vault-dispatcher.ts        # PageService event 購読 + vault_instructions 書き込み
 │   │   ├── rename-gate.ts             # 書く前の共通の入口（改名の範囲の判定、保留の記録、止まった改名の引き取り）
 │   │   ├── vault-rename-finished-handler.ts # renameFinished を受け、保留したページを書く
+│   │   ├── vault-delete-completely-and-revert-handler.ts # deleteCompletely と revert を受け、remove / upsert を渡す
 │   │   ├── vault-bootstrapper.ts      # bootstrap 主導（reset-all + pages cursor → seed instructions）
 │   │   ├── vault-manager-client.ts    # vault-manager との HTTP RPC + body proxy
 │   │   └── vault-settings-service.ts  # vaultEnabled, endpoint, secret の取得（全て ConfigSource.env で env のみから読む）
@@ -412,7 +413,10 @@ interface VaultDispatcher {
 **単一ページ操作の挙動**
 
 - `create` / `update`: `current` 配列の各 namespace に `upsert` 1 件ずつ（pagePath・revisionId・pageId を含む）。書く前に RenameGate を通し、pagePath には RenameGate が DB から読んだパスを使う（下の「走っている改名の範囲にあるページ」参照）
+  - ゴミ箱から元に戻す操作の対象のページは、`'revert'` イベント（`pageEvent.emit('revert', page, updatedPage, user)`。第 2 引数が戻した後のページ）を購読し、`update` として渡す（`vault-delete-completely-and-revert-handler.ts`）。戻す操作はページの `updatedAt` を変えないので、growi-vault-resilience のずれ検出では拾えない。このイベントが反映のきっかけになる
 - `delete`: `current` 配列の各 namespace から `remove` 1 件ずつ（pagePath は削除直前の値）
+  - 購読するイベントは 3 つある。ゴミ箱への移動は `'delete'`（第 1 引数が移動前のページ）、完全削除は `'deleteCompletely'`（`vault-delete-completely-and-revert-handler.ts`）、一緒に削除される配下のページは `'syncDescendantsDelete'`（ページごとに `delete` として渡す）
+  - `'deleteCompletely'` は、ゴミ箱を経由しない完全削除とゴミ箱からの完全削除（`deleteCompletely` / `deleteCompletelyV4`）、システムが行う完全削除（`deletePageCompletelyBySystem`。ユーザーの削除に伴うホームページの削除と、期限切れの WIP ページの削除）が、削除前のページを第 1 引数にして発行する。システムによる削除は user を渡さない。空ページでは発行されない（空ページは Vault にファイルが無い）
 - ACL 変更: `previous` 配列の各 namespace に `remove` + `current` 配列の各 namespace に `upsert`（各 namespace ごとに 1 件ずつ）
   - 単一ページ更新での ACL 変更の検出: `PageService.updatePage` / `updatePageV4`（権限だけを変える `updateGrant` もここを通る）は `pageEvent.emit('update', page, user, { previousGrant, previousGrantedGroups, previousGrantedUsers })` の第 3 引数で、更新前の権限状態を渡す。購読側（`vault-page-update-handler.ts`）は更新前の namespace を計算し、`previous` として dispatcher に渡す
   - dispatcher は `previous` のうち `current` に含まれない namespace（ページが抜けた namespace）にだけ `remove` を発行する。ページが引き続き属する namespace には `remove` を発行しない（同じ namespace への `remove` と `upsert` は書き込み順が保証されないため）。抜けた namespace が無ければ通常の `update`（coalesce 対象の `upsert`）として扱う。この規則は親ページ grant 一括変更の経路にも同じく適用される
