@@ -4,7 +4,7 @@
 >
 > **登録先**: 全エディタ共通の既定拡張には入れない。メインのエディタには常に、コメント入力欄のラッパーには新しい prop が有効なときだけ登録し、その prop を渡すのはページ下部のコメント入力欄だけとする（design.md「Boundary Commitments」）。
 
-- [ ] 1. 基盤: 共有スタイルとテスト環境の準備
+- [x] 1. 基盤: 共有スタイルとテスト環境の準備
 
 - [x] 1.1 選択バブルの共通配色を core-styles に切り出し、「Comment」バブルを参照側へ移す
   - core-styles と apps/app の 2 パッケージにまたがる明示的な統合タスクとする
@@ -20,7 +20,7 @@
   - _Requirements: 1.1_
   - _Boundary: packages/editor package.json_
 
-- [ ] 2. コア: 操作データ・配置計算・バブル DOM・表示状態
+- [x] 2. コア: 操作データ・配置計算・バブル DOM・表示状態
 
 - [x] 2.1 (P) バブルメニューの操作集合をデータ宣言する
   - 太字・斜体・取り消し線・インラインコードを、この表示順で、ツールバーと同じアイコン名・同じ `toolbar.*` 操作名キー・書式記号（取り消し線はショートカットと同じ `~~`）とともに宣言する
@@ -64,7 +64,7 @@
   - _Boundary: selection-bubble-tooltip_
   - _Depends: 2.2_
 
-- [ ] 3. 統合: 拡張の合成とエディタへの登録
+- [x] 3. 統合: 拡張の合成とエディタへの登録
 
 - [x] 3.1 バブルメニュー拡張のファクトリを実装する
   - 表示状態を CodeMirror の tooltip 機構へ供給し、上下反転・左右のはみ出し回避・スクロール追従は CodeMirror 標準の挙動に任せる
@@ -120,7 +120,7 @@
   - _Boundary: CommentEditor（apps/app）_
   - _Depends: 3.5_
 
-- [ ] 4. 検証
+- [x] 4. 検証
 
 - [x] 4.1 自動チェックを通す
   - `turbo run lint`・`test`・`build` を `@growi/core-styles`（lint）・`@growi/editor`・`@growi/app` に対して実行する
@@ -128,7 +128,7 @@
   - _Requirements: 7.1, 7.2, 7.5_
   - _Depends: 1.1, 3.2, 3.4, 3.6_
 
-- [ ] 4.2 実アプリでのスモーク
+- [x] 4.2 実アプリでのスモーク
   - 前方向/後方向選択時にバブルがカーソル側の端の上・中央に出ること、エディタ上端付近の行で下側に出ること、左右端付近ではみ出さないこと、スクロールで追従することを確認する
   - 閲覧ページの「Comment」バブルと並べ、ライト/ダークと複数テーマで配色・枠・影・ホバー/押下が一致し、「Comment」バブル自体とツールバーの見た目が変わっていないことを確認する
   - 太字を適用→解除→undo、vim キーマップの visual モードでの Escape、協調編集中の適用が他ユーザーに同期されることを確認する
@@ -145,3 +145,6 @@
 - 3.1: `selectionBubble(t)` は配列を返す。`appendExtensions` は配列の各要素を同じ Compartment で包むため、そのまま渡すと「Duplicate use of compartment」になる。フックからは `appendExtensions([extension])` のように 1 要素で渡す。
 - 3.5: エディタのコンポーネントテストを jsdom で描画するときは、`CSS.escape` を `vi.stubGlobal` で補い `afterAll` で `vi.unstubAllGlobals()` する。simplebar-react の `getComputedStyle` 未実装ログと act() 警告は stderr に出るが失敗ではない。
 - 4.1: 7 項目を通しで実行すると、apps/app の lint の `tsgo --noEmit` がシグナルで落ち（status null、並列実行によるメモリ不足とみられる）、apps/app のテストは負荷で 3 件がタイムアウトした（contribution-service / i18n-sync no-runtime-dependency / bulk-export-markdown-renderer。本機能とは無関係）。`pnpm run lint:typecheck` の単独実行と、該当 3 ファイルの単独再実行はいずれも成功。他の 5 項目は通しの実行で成功。
+- 4.2: 実アプリのスモークは Playwright（Chromium headless shell、必要なライブラリとフォントは .deb から展開）で実施。位置合わせ（間隔 8px・中央寄せ・左右の clamp・スクロール追従）、「Comment」バブルとの見た目（default / hufflepuff × ライト / ダークで 104 項目すべて一致）、書式の適用・解除・undo、vim の visual モードでの Escape、協調編集、バブルを出す / 出さないエディタの区別はすべて再現した。
+- 4.2: 上下の反転は CodeMirror 標準のとおりウィンドウ基準で、メインのエディタは画面上端から離れているため、エディタ上端付近の行でも上側に出る（ウィンドウ上端付近では下側に出る。「Comment」バブルと同じ）。design.md の E2E/UI Tests 1「エディタ上端付近の行では下側に出る」とはこの点が合わないが、要件 2.4 と design.md の要件対応表 2.4・selection-bubble-tooltip（反転は CM 標準の挙動による）のとおりの実装としている。
+- 4.2: ページ下部のコメント入力欄では、フォーム（`.bg-comment`）の `backdrop-filter` により CM の tooltip がエディタ内の絶対配置に切り替わり、エディタ外枠の `overflow: hidden` に切り取られる。1 行目の選択ではバブルがフォームに隠れて押せず、固定表示のサブナビゲーションと重なる位置では隠れる。承認済みの design.md に対処がないため直していない。
