@@ -3,8 +3,11 @@ import type {
   VaultInstructionOp,
   VaultInstructionPayload,
 } from '@growi/core/dist/interfaces/vault';
+import { isValidObjectId } from '@growi/core/dist/utils/objectid-utils';
+import mongoose from 'mongoose';
 
 import { VaultInstruction } from '~/features/growi-vault/server/models/vault-instruction';
+import type { PageDocument, PageModel } from '~/server/models/page';
 import loggerFactory from '~/utils/logger';
 
 import {
@@ -141,15 +144,17 @@ export interface VaultDispatcher {
 
   /**
    * Handle the rename of a single page's own path.
-   * Emits a remove (old path) + upsert (new path) per namespace so the page's
-   * blob is relocated within the namespace tree. Grant is unchanged by a
-   * rename, so old and new paths live in the same namespace set.
+   * Emits a remove (old path) + upsert (new path) so the page's blob is
+   * relocated within the namespace tree. The upsert goes to the namespaces
+   * the page belongs to when it is written; the remove also covers those the
+   * event's page belonged to, in case its grant changed since it was read.
    */
   onPageRenamed(event: PageRenamedEvent): Promise<void>;
 
   /**
-   * Writes the current content of renamed pages at their new paths, as part
-   * of the rename itself (not held by the rename gate).
+   * Writes the current content of renamed pages at their new paths, in the
+   * namespaces they belong to when it is written, as part of the rename
+   * itself (not held by the rename gate).
    */
   onPagesRelocated(event: PagesRelocatedEvent): Promise<void>;
 
@@ -160,6 +165,35 @@ export interface VaultDispatcher {
    */
   onBulkOperation(event: BulkPageOperationEvent): Promise<void>;
 }
+
+// ---------------------------------------------------------------------------
+// Current grant states
+// ---------------------------------------------------------------------------
+
+/** Reads the grant state of the pages that still exist, keyed by page id. */
+export type ReadPageGrantStates = (
+  pageIds: ReadonlyArray<string>,
+) => Promise<ReadonlyMap<string, PageGrantState>>;
+
+export const readPageGrantStates: ReadPageGrantStates = async (pageIds) => {
+  const validIds = pageIds.filter((id) => isValidObjectId(id));
+  if (validIds.length === 0) {
+    return new Map();
+  }
+  const pages = await mongoose
+    .model<PageDocument, PageModel>('Page')
+    .find(
+      { _id: { $in: validIds } },
+      { grant: 1, grantedGroups: 1, grantedUsers: 1 },
+    )
+    .lean();
+  return new Map(
+    pages.map(({ _id, grant, grantedGroups, grantedUsers }) => [
+      _id.toString(),
+      { grant, grantedGroups, grantedUsers },
+    ]),
+  );
+};
 
 // ---------------------------------------------------------------------------
 // Coalesce buffer types (module-internal)
@@ -261,12 +295,14 @@ const flushCoalesceBuffer = async (
 /**
  * Create a VaultDispatcher bound to the given VaultNamespaceMapper.
  *
- * The mapper and the rename gate are injected so that unit tests can supply
- * lightweight stubs without requiring MongoDB or the real ACL resolution stack.
+ * The mapper, the rename gate and the grant reader are injected so that unit
+ * tests can supply lightweight stubs without requiring MongoDB or the real
+ * ACL resolution stack.
  */
 export const createVaultDispatcher = (
   namespaceMapper: VaultNamespaceMapper,
   gate: RenameGate = createRenameGate(),
+  readGrantStates: ReadPageGrantStates = readPageGrantStates,
 ): VaultDispatcher => {
   /**
    * Per-namespace coalesce state.
@@ -399,20 +435,64 @@ export const createVaultDispatcher = (
   // Per-page event order: see growi-vault-gateway design.md (VaultDispatcher).
   const pageTails = new Map<string, Promise<void>>();
 
-  const runInPageOrder = (
-    pageId: string,
+  /**
+   * Runs the task once every earlier task for any of the pages has settled,
+   * and makes later tasks for those pages wait for it. The tails are taken
+   * and replaced synchronously, so a task only waits on tasks queued before
+   * it and no two tasks can wait on each other.
+   */
+  const runInPagesOrder = (
+    pageIds: ReadonlyArray<string>,
     task: () => Promise<void>,
   ): Promise<void> => {
-    const run = (pageTails.get(pageId) ?? Promise.resolve()).then(task);
+    const ids = [...new Set(pageIds)];
+    const run = Promise.all(ids.map((id) => pageTails.get(id))).then(task);
     const tail = run.catch(() => undefined);
-    pageTails.set(pageId, tail);
+    for (const id of ids) {
+      pageTails.set(id, tail);
+    }
     tail.then(() => {
-      if (pageTails.get(pageId) === tail) {
-        pageTails.delete(pageId);
+      for (const id of ids) {
+        if (pageTails.get(id) === tail) {
+          pageTails.delete(id);
+        }
       }
     });
     return run;
   };
+
+  /**
+   * Reads the pages' grant states now. When the read fails twice, the pages
+   * are treated as gone, so no upsert goes to a namespace they may have left.
+   */
+  const readCurrentGrantStates = async (
+    pageIds: ReadonlyArray<string>,
+  ): Promise<ReadonlyMap<string, PageGrantState>> => {
+    try {
+      return await readGrantStates(pageIds);
+    } catch (firstError) {
+      logger.warn(
+        { error: firstError },
+        'vault-dispatcher: failed to read the current grants, retrying…',
+      );
+      try {
+        return await readGrantStates(pageIds);
+      } catch (secondError) {
+        logger.warn(
+          { error: secondError, pageIds },
+          'vault-dispatcher: failed to read the current grants, writing no upsert for these pages',
+        );
+        return new Map();
+      }
+    }
+  };
+
+  const currentNamespacesOf = (
+    grantState: PageGrantState | undefined,
+  ): ReadonlyArray<Namespace> =>
+    grantState == null
+      ? []
+      : namespaceMapper.computePageNamespaces(grantState).current;
 
   // Gate answers not yet turned into instructions; a folder move waits for
   // them (see growi-vault-gateway design.md, VaultDispatcher).
@@ -570,13 +650,18 @@ export const createVaultDispatcher = (
     const pageId = page._id.toString();
     const revisionId = event.revisionId ?? '';
 
-    // Grant is unchanged by a rename, so the page lives in the same
-    // namespaces before and after. Remove the page's blob at the old path
-    // and re-add it at the new path in every namespace it belongs to.
-    const { current } = namespaceMapper.computePageNamespaces(page);
-    dropPendingUpserts(current, pageId);
+    // The event's page can predate a grant change already handled for it,
+    // which removed the page only at the path it had in the DB then (the new
+    // one), so the old-path file can sit in a namespace the page has left.
+    const { current: namespacesWhenRead } =
+      namespaceMapper.computePageNamespaces(page);
+    const current = currentNamespacesOf(
+      (await readCurrentGrantStates([pageId])).get(pageId),
+    );
+    const removeFrom = [...new Set([...namespacesWhenRead, ...current])];
+    dropPendingUpserts(removeFrom, pageId);
 
-    const removes = current.map((ns) =>
+    const removes = removeFrom.map((ns) =>
       writeInstruction(
         'remove',
         { namespace: ns, pageId, pagePath: oldPath },
@@ -608,11 +693,16 @@ export const createVaultDispatcher = (
   const handlePagesRelocated = async (
     event: PagesRelocatedEvent,
   ): Promise<void> => {
+    const grantStates = await readCurrentGrantStates(
+      event.pages.map(({ page }) => page._id.toString()),
+    );
     const entriesByNamespace = new Map<Namespace, BulkUpsertEntry[]>();
     for (const { page, pagePath, revisionId } of event.pages) {
       const pageId = page._id.toString();
-      const { current } = namespaceMapper.computePageNamespaces(page);
-      dropPendingUpserts(current, pageId);
+      const { current: namespacesWhenRead } =
+        namespaceMapper.computePageNamespaces(page);
+      const current = currentNamespacesOf(grantStates.get(pageId));
+      dropPendingUpserts([...namespacesWhenRead, ...current], pageId);
       for (const ns of current) {
         const entries = entriesByNamespace.get(ns) ?? [];
         entries.push({ pageId, pagePath, revisionId });
@@ -629,18 +719,23 @@ export const createVaultDispatcher = (
 
   return {
     onPageChanged(event: PageChangedEvent): Promise<void> {
-      return runInPageOrder(event.page._id.toString(), () =>
+      return runInPagesOrder([event.page._id.toString()], () =>
         handlePageChanged(event),
       );
     },
 
     onPageRenamed(event: PageRenamedEvent): Promise<void> {
-      return runInPageOrder(event.page._id.toString(), () =>
+      return runInPagesOrder([event.page._id.toString()], () =>
         handlePageRenamed(event),
       );
     },
 
-    onPagesRelocated: handlePagesRelocated,
+    onPagesRelocated(event: PagesRelocatedEvent): Promise<void> {
+      return runInPagesOrder(
+        event.pages.map(({ page }) => page._id.toString()),
+        () => handlePagesRelocated(event),
+      );
+    },
 
     async onBulkOperation(event: BulkPageOperationEvent): Promise<void> {
       // Admissions that start later meet the running rename and are held.
