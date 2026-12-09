@@ -813,7 +813,7 @@ export const readPageContent: (
   | `usersPerIpProspection` | 100 | IP 1 つあたり、1 分に 12,000 回 |
 
   claude.ai の通信は、利用者が誰でも Anthropic の送信元アドレスから届く。IP 単位の枠を利用者 100 人ぶんにして、1 人の使いすぎが他の利用者を巻き込まないようにする（6.3）。未認証の大量のリクエストは、IP 単位の枠が止める（6.4）。
-- 運用者は、既存の env で上限を変えられる（6.5）。`API_RATE_LIMIT_<名前>_ENDPOINT=/_api/v3/mcp` と、`_METHODS`、`_MAX_REQUESTS`、`_USERS_PER_IP` を指定する。`_USERS_PER_IP` を省くと IP 単位の枠が正しく計算されないので、3 つとも指定する（既存の仕組みの動作）。
+- 運用者は、既存の env で上限を変えられる（6.5）。`API_RATE_LIMIT_<名前>_ENDPOINT=/_api/v3/mcp` と、`_METHODS`、`_MAX_REQUESTS`、`_USERS_PER_IP` を指定する。`_USERS_PER_IP` を省くと IP 単位の枠が正しく計算されないので、3 つとも指定する（既存の仕組みの動作）。MCP では `_METHODS` の値は使わない。ルーターはメソッドに `ALL` を渡し、`consumePoints` は `ALL` を受け取ると、設定の `_METHODS` に関係なく、そのエンドポイントの上限を当てる。`ALL` は実在する HTTP のメソッドではないので、グローバルの制限の判定は変わらない。
 
 **Contracts**: Service [x]
 

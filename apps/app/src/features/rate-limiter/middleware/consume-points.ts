@@ -15,10 +15,13 @@ export const consumePoints = async (
 
   let maxRequests = DEFAULT_MAX_REQUESTS;
 
-  // use customizedConfig
+  // use customizedConfig. 'ALL' is never a request method: a caller passes it
+  // to count every method in one bucket, so the configured method list does
+  // not apply.
   if (
     customizedConfig != null &&
-    (customizedConfig.method.includes(method) ||
+    (method === 'ALL' ||
+      customizedConfig.method.includes(method) ||
       customizedConfig.method === 'ALL')
   ) {
     maxRequests = customizedConfig.maxRequests;
