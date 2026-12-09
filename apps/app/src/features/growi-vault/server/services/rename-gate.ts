@@ -84,21 +84,27 @@ export interface RenameGate {
   takeOverStuckChanges(): Promise<TakenOverChanges>;
   /** Removes the given pages from the given renames, while still stopped, once they were written. */
   releaseTakenOver(released: TakenOverChanges): Promise<void>;
+  /** The renames, running or stopped, whose range the path is in; records nothing. */
+  renamesCovering(pagePath: string): Promise<ReadonlyArray<RenameRange>>;
   /** The running and stopped renames whose range contains the path, read without recording anything. */
   renamesOver(pagePath: string): Promise<ReadonlyArray<RenameRange>>;
 }
 
 const stuckThreshold = (): Date => new Date(Date.now() - RENAME_STUCK_GRACE_MS);
 
-const runningRenameFilter = (): FilterQuery<PageOperationDocument> => ({
+/** Renames moving descendants, whether running or stopped. */
+const subRenameFilter: FilterQuery<PageOperationDocument> = {
   actionType: PageActionType.Rename,
   actionStage: PageActionStage.Sub,
+};
+
+const runningRenameFilter = (): FilterQuery<PageOperationDocument> => ({
+  ...subRenameFilter,
   unprocessableExpiryDate: { $gt: stuckThreshold() },
 });
 
 const stoppedRenameFilter = (): FilterQuery<PageOperationDocument> => ({
-  actionType: PageActionType.Rename,
-  actionStage: PageActionStage.Sub,
+  ...subRenameFilter,
   unprocessableExpiryDate: { $lte: stuckThreshold() },
 });
 
@@ -281,6 +287,22 @@ const releaseTakenOver = async ({
   );
 };
 
+const renamesCovering = async (
+  pagePath: string,
+): Promise<ReadonlyArray<RenameRange>> => {
+  const renames = await PageOperation.find(subRenameFilter, {
+    fromPath: 1,
+    toPath: 1,
+  }).lean();
+  return renames.flatMap(({ fromPath, toPath }) => {
+    if (toPath == null) {
+      return [];
+    }
+    const rename: RenameRange = { fromPath, toPath };
+    return isUnderRenameRange(pagePath, rename) ? [rename] : [];
+  });
+};
+
 const renamesOver = async (
   pagePath: string,
 ): Promise<ReadonlyArray<RenameRange>> => {
@@ -300,5 +322,6 @@ export const createRenameGate = (): RenameGate => ({
   admitMany,
   takeOverStuckChanges,
   releaseTakenOver,
+  renamesCovering,
   renamesOver,
 });

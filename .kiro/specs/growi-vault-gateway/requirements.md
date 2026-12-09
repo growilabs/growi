@@ -54,8 +54,9 @@
 
 **隣接する期待**:
 - 既存 `pages` / `revisions` / `accesstokens` / `usergrouprelations` モデルはスキーマ変更なしに read-only で利用
-- GROWI 本体は、改名が走っているあいだ `pageoperations` に rename の記録を持ち、`renameSubOperation` が配下のページを移しているあいだ（記録の `actionStage` が `Sub` のあいだ）はその記録の期限を延長し続け、改名が終わると記録を消す。起動時には、配下のページを移している途中で止まっていた改名（`actionStage: Sub` の記録）を同じ記録のまま再開する。本 spec は、この記録に「改名の最中に変更されたページ」の欄を足し、起動時に期限をそろえ、改名の終了をページのイベントで知らせる（要件 4.9〜4.24）
+- GROWI 本体は、改名が走っているあいだ `pageoperations` に rename の記録を持ち、`renameSubOperation` が配下のページを移しているあいだ（記録の `actionStage` が `Sub` のあいだ）はその記録の期限を延長し続け、改名が終わると記録を消す。起動時には、配下のページを移している途中で止まっていた改名（`actionStage: Sub` の記録）を同じ記録のまま再開する。本 spec は、この記録に「改名の最中に変更されたページ」の欄を足し、起動時に期限をそろえ、改名の再開の始めに期限を延ばし、改名の終了をページのイベントで知らせる（要件 4.9〜4.24、4.27）
 - vault-manager は、instruction を `vault_instructions` に挿入された順に処理する
+- vault-manager の `rename-prefix` は、移動元のディレクトリが無ければ何もせず、移動先のディレクトリがあれば中身を合わせる。旧パスと新パスが入れ子でない改名では、同じ指示を 2 回当てても結果は変わらない（growi-vault-manager の要件 2.4、2.7）
 - vault-manager との通信は本 spec の実装後も vault-manager が未起動の場合は 502/503 で graceful に失敗する
 
 ---
@@ -119,7 +120,7 @@
 5. When 親ページの grant が一括変更された場合, the GROWI Vault Gateway shall 影響を受けた各 page に対して per-page `acl-change` instruction を発行する（remove from previous namespaces + upsert to current namespaces）
 6. When 同一 namespace 向けの `upsert` イベントが coalesce window（既定 1 秒）内に 100 件以上発生した場合, the GROWI Vault Gateway shall それらを 1 件の `op: 'bulk-upsert'` instruction にまとめる（chunk size 上限 1000 entries）
 7. When vault_instructions への書き込みが一時的に失敗した場合, the GROWI Vault Gateway shall WARN ログを記録してリトライする（ページ編集レスポンスとは切り離して処理する）
-8. When 中断した親ページの rename が再開された場合, the GROWI Vault Gateway shall `op: 'rename-prefix'` instruction を挿入せず、再開で rename された各 descendant（空ページを除く）について旧パスの `op: 'remove'` と新パスの `op: 'upsert'` を挿入する。中断の前に rename 済みだった descendants には instruction を挿入しない
+8. When 中断した v5 の親ページの改名が再開された場合, the GROWI Vault Gateway shall 再開で改名された descendants を次のとおり移動する: 新パスが旧パスの配下になく、旧パスも新パスの配下にない改名では、再開で改名された descendants が属する各 namespace に `op: 'rename-prefix'` instruction を 1 回の再開につき 1 件だけ挿入し（再開で改名される descendants の数とバッチの数によらず、namespace の数の件数で収束する）、再開で改名された各 descendant（空ページと、版を持たないページを除く）の新パスのファイルを、そのときの最新の版で書き直す（改名が止まったとみなされてから再開されるまでのあいだに旧パスへ新しい内容が書かれていても、新パスに古い内容を残さない）。新パスが旧パスの配下にある、または旧パスが新パスの配下にある改名（入れ子の改名）では、`op: 'rename-prefix'` instruction を挿入せず、再開で改名された各 descendant（空ページを除く）について旧パスの `op: 'remove'` と新パスの `op: 'upsert'` を挿入し、中断の前に改名済みだった descendants には instruction を挿入しない
 9. While Vault が有効で、ページのパスが走っている改名の範囲に入っている間, when そのページが更新された、または権限が変わった場合, the GROWI Vault Gateway shall そのページの Vault への反映を保留する（GROWI での保存は止めない）
 10. The GROWI Vault Gateway shall 改名の旧パスまたは新パスの配下にあるパスを「改名の範囲」とみなし、ページがすでに新パスへ移ったかどうかで扱いを変えない。自分の配下への改名（新パスが旧パスの配下にある改名）にも同じ規則を当てはめる
 11. The GROWI Vault Gateway shall 配下のページを移している改名（`actionStage: Sub` の記録を持つ改名）のうち、止まったとみなされていないものを「走っている改名」とみなす
@@ -127,15 +128,19 @@
 13. When GROWI が起動した場合, the GROWI Vault Gateway shall 再開を待つ改名を、利用者の要求を受け付ける前から走っているものとみなす（起動から再開までのあいだも、範囲内のページの反映を保留する）
 14. When ページのパスがどの走っている改名の範囲にも入っていない場合, the GROWI Vault Gateway shall そのページの反映をすぐ行う
 15. The GROWI Vault Gateway shall 範囲に入るかの判定と Vault への書き込みに、保存のイベントが持つパスではなく、そのときの DB にあるページのパスを使う
-16. The GROWI Vault Gateway shall 改名の処理そのものが出す Vault への指示（要件 4.4 の `rename-prefix`、改名されたページ自身の移動、要件 4.8 の再開での 1 件ずつの移動）を保留しない
+16. The GROWI Vault Gateway shall 改名の処理そのものが出す Vault への指示（要件 4.4 の `rename-prefix`、改名されたページ自身の移動、要件 4.8 の再開での `rename-prefix`・最新の内容の書き直し・1 件ずつの移動）を保留しない
 17. The GROWI Vault Gateway shall 反映を保留するかどうかにかかわらず、GROWI でのページの保存を遅らせたり失敗させたりしない
 18. When 改名が終わった場合, the GROWI Vault Gateway shall 改名中に反映を保留したページを、そのときの DB にあるパスと最新の状態で、ページが属している namespace に反映する
 19. When 改名中に同じページが複数回変更された場合, the GROWI Vault Gateway shall 改名の終了後に、そのときの最新の状態を 1 回反映する（途中の版をそれぞれ反映し直さなくてよい）
-20. When 改名中に権限の変更で、ページがある namespace に属さなくなった場合, the GROWI Vault Gateway shall その namespace からそのページのファイルを、旧パスにあっても新パスにあっても、保留せずに取り除く
+20. When ページのパスが改名の範囲（要件 4.10）に入っているあいだに、権限の変更でそのページがある namespace に属さなくなった場合, the GROWI Vault Gateway shall その namespace からそのページのファイルを、旧パスにあっても新パスにあっても、保留せずに取り除く。改名が走っている場合だけでなく、止まったとみなされた場合（要件 4.12）も同じく両方のパスから取り除く（止まった改名の範囲では反映を保留しないが、Vault のフォルダはすでに移っていることがあるので、ファイルは旧パスと新パスのどちらにもありうる）
 21. If 改名の終了後の反映のとき、ページが DB に無い、または版を持たない場合, the GROWI Vault Gateway shall そのページについて Vault への書き込みを行わない
 22. When 途中で GROWI が再起動し、再開された改名が終わった場合, the GROWI Vault Gateway shall 再起動の前と後のどちらで保留したページも、要件 4.18 と同じく反映する
 23. When 改名が止まったとみなされた場合（要件 4.12）, the GROWI Vault Gateway shall その改名のあいだに反映を保留したページを、growi-vault-resilience の 5 分ごとのずれ検出で反映させる（改名が終わらなかったことを理由に、反映されないまま残さない）
-24. The GROWI Vault Gateway shall 改名の終了後の反映で、改名中に変更されていないページを 1 件ずつ移し直さない（改名の Vault への反映は要件 4.4 のフォルダの移動で行われており、変更されていないページは正しい位置にある）
+24. The GROWI Vault Gateway shall 改名の終了後の反映で、改名中に変更されていないページを 1 件ずつ移し直さない（改名の Vault への反映は要件 4.4 と 4.8 の移動で行われており、変更されていないページは正しい位置にある）
+25. When 要件 4.8 の入れ子でない改名の再開で最新の内容を書き直す場合, the GROWI Vault Gateway shall namespace ごとに複数のページをまとめた指示（`op: 'bulk-upsert'`）で書き直し、ページごとの `op: 'remove'` と `op: 'upsert'` を挿入しない
+26. When 要件 4.8 の入れ子でない改名の再開が終わった場合, the GROWI Vault Gateway shall 各 namespace の descendants のファイルを、中断が無かった場合と同じく新パスの下に置く（中断の前にその namespace のフォルダがすでに移っていた場合も、ファイルを二重に動かさない）
+27. When 止まったとみなされた改名（要件 4.12）が再開された場合, the GROWI Vault Gateway shall 再開が descendants を移し始める前から、その改名を走っているものとみなす（再開の最初のバッチから、範囲内のページの反映を保留する）
+28. The GROWI Vault Gateway shall 改名の処理そのものが書くページ（改名されたページ自身の移動、要件 4.4 の v4 互換処理での 1 件ずつの移動、要件 4.8 の再開での最新の内容の書き直しと 1 件ずつの移動）を、書き込みの時点でそのページの権限が許す namespace にだけ書く。ページを旧パスから新パスへ移すときは、旧パスのファイルを、改名の知らせが持つページの権限で求めた namespace と、書き込みの時点で読み直した権限で求めた namespace の両方から取り除く。書き込みの時点の権限を DB から読めない場合と、ページが DB に無い場合は、そのページをどの namespace にも書かない
 
 ### 要件 5: bootstrap 主導（VaultBootstrapper）
 

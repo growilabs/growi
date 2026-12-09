@@ -352,7 +352,7 @@ export const initializeVaultFeature = async (crowi: any): Promise<void> => {
     pageEvent.on(
       'rename',
       (payload?: {
-        page?: IPage & { _id: { toString(): string }; revision?: unknown };
+        page?: IPage & { _id: { toString(): string } };
         oldPath?: string;
         newPath?: string;
         user?: unknown;
@@ -368,14 +368,11 @@ export const initializeVaultFeature = async (crowi: any): Promise<void> => {
           );
           return;
         }
-        const { page } = payload;
-        const revisionId = resolveRevisionId(page.revision);
         dispatcher
           .onPageRenamed({
-            page,
+            page: payload.page,
             oldPath: payload.oldPath,
             newPath: payload.newPath,
-            revisionId,
           })
           .catch((err) => {
             logger.warn(

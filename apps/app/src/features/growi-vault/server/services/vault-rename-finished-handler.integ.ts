@@ -5,6 +5,7 @@ import { vi } from 'vitest';
 
 import { getInstance } from '^/test/setup/crowi';
 import { renameUpToSubStage } from '^/test/setup/rename-up-to-sub-stage';
+import { resumeRenameToTheEnd } from '^/test/setup/resume-rename-to-the-end';
 
 import { PageActionStage, PageActionType } from '~/interfaces/page-operation';
 import type Crowi from '~/server/crowi';
@@ -307,9 +308,7 @@ describe('Vault writes of pages edited during a running rename', () => {
       String(alreadyMoved._id),
     ]);
 
-    await expect(
-      crowi.pageService.resumeRenameSubOperation(target, record),
-    ).resolves.toBeUndefined();
+    await resumeRenameToTheEnd(crowi, target, record);
 
     await vi.waitFor(
       async () => {
