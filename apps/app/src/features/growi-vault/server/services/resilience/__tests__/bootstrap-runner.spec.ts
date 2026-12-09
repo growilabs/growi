@@ -659,7 +659,7 @@ describe('BootstrapRunner', () => {
   // onRunning callback — synchronous handshake for HTTP 202 responsiveness
   // -------------------------------------------------------------------------
 
-  describe('(i) deciding each chunk right before writing it', () => {
+  describe("(i) deciding each namespace's pages right before writing them", () => {
     const writtenTargets = (create: ReturnType<typeof vi.fn>): string[] =>
       create.mock.calls
         .map(([doc]) => doc)

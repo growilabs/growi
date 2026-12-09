@@ -47,6 +47,35 @@ vi.mock('mongoose', async (importOriginal) => {
 });
 
 // Mock logger to suppress output during tests.
+// The gate reads pages through the mocked mongoose; admit every page at the
+// path it was read at, by the grant a test stores for it (public otherwise).
+const { admittedGrants } = vi.hoisted(() => ({
+  admittedGrants: new Map<string, number>(),
+}));
+
+vi.mock('~/features/growi-vault/server/services/rename-gate', () => ({
+  createRenameGate: () => ({
+    admitMany: vi.fn(async (pages: { id: string; path: string }[]) => {
+      return new Map(
+        pages.map(({ id, path }) => [
+          id,
+          {
+            kind: 'write',
+            pagePath: path,
+            grantState: {
+              grant: admittedGrants.get(id) ?? 1,
+              grantedGroups: [],
+              grantedUsers: [],
+            },
+          },
+        ]),
+      );
+    }),
+    takeOverStuckChanges: vi.fn(async () => ({ pageIds: [], renameIds: [] })),
+    releaseTakenOver: vi.fn(),
+  }),
+}));
+
 vi.mock('~/utils/logger', () => ({
   default: () => ({
     debug: vi.fn(),
@@ -271,6 +300,7 @@ describe('VaultBootstrapper', () => {
 
   afterEach(() => {
     vi.clearAllMocks();
+    admittedGrants.clear();
   });
 
   // -------------------------------------------------------------------------
@@ -376,15 +406,18 @@ describe('VaultBootstrapper', () => {
       });
 
       await setupPageModel([pagePublic, pageGroup]);
+      admittedGrants.set('id-grp', PageGrant.GRANT_USER_GROUP);
 
       const { createVaultBootstrapper } = await import('./vault-bootstrapper');
 
       const mapper = {
         computeAccessibleNamespaces: vi.fn(),
-        computePageNamespaces: vi
-          .fn()
-          .mockReturnValueOnce({ current: ['public'] })
-          .mockReturnValueOnce({ current: ['group-g1'] }),
+        computePageNamespaces: vi.fn((page: Pick<IPage, 'grant'>) => ({
+          current:
+            page.grant === PageGrant.GRANT_USER_GROUP
+              ? ['group-g1']
+              : ['public'],
+        })),
       };
       const bootstrapper = createVaultBootstrapper(mapper);
 
