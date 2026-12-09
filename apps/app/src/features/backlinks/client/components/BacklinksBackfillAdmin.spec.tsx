@@ -270,10 +270,12 @@ describe('BacklinksBackfillAdmin', () => {
 
       const status = await screen.findByTestId('backfill-status');
       expect(status).toHaveTextContent(`${K}.partial`);
-      const [coveredSince, notIncluded] =
-        within(status).getAllByRole('definition');
-      expect(coveredSince).toHaveTextContent('2026-03-01');
-      expect(notIncluded).toHaveTextContent('"pages":321');
+      // Each value is a phrase naming what the label covers, not a bare date or count.
+      const [built, notBuilt] = within(status).getAllByRole('definition');
+      expect(built).toHaveTextContent(`${K}.built_pages`);
+      expect(built).toHaveTextContent('2026-03-01');
+      expect(notBuilt).toHaveTextContent(`${K}.not_built_pages`);
+      expect(notBuilt).toHaveTextContent('"pages":321');
       expect(button(START)).toBeEnabled();
       expect(screen.getByLabelText(`${K}.scope_all`)).toBeInTheDocument();
     });
