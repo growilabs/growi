@@ -970,7 +970,9 @@ HTTP の層のエラーと、ツールの結果としてのエラーを分ける
   | 403（`Origin` の不一致） | warn、1 行 | `ip`、`reason`（`origin_mismatch`）、`origin` |
   | 429（IP の上限） | warn、1 行 | `ip`、`reason`（`ip_rate_limited`） |
   | 429（利用者の上限） | warn、1 行 | `ip`、`reason`（`user_rate_limited`）、`userId` |
-  | 500 | error | 例外 |
+  | 500（ルーターが返すもの。重い層の読み込みの失敗、処理中の例外） | error | 例外 |
+
+  SDK が自分で応答したリクエストのエラー（ロガー `growi:features:mcp-server:mcp-request-handler`）は、warn で記録する。SDK は、内部の不具合（ファクトリの例外など）と、クライアントの誤り（対応していない版、ヘッダーと本文の版の食い違い、415 など）を、同じ経路（`onerror`）で報告し、区別できない。クライアントの誤りで error のログがあふれないように、warn にする。
 
   拒否の理由は、応答の本文では区別しない（2.10）。区別はサーバーのログにだけ残る。`reason` は `McpAuth` が返す失敗の理由をそのまま書くので、認証を差し替えても、同じ場所に同じ形で出る。
 - 成功したツール呼び出しは、Activity で追える（7.1）。
