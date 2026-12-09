@@ -383,6 +383,38 @@ describe('updatePageBody', () => {
       expect((await latestRevisionOf(stalePage._id)).body).toBe('my body');
     });
 
+    it('retries a save that changes the grant after another grant change landed, reporting the grant it replaced', async () => {
+      const stalePage = await createPage();
+      await crowi.pageService.updateGrant(await findPage(stalePage._id), user, {
+        grant: PageGrant.GRANT_OWNER,
+        userRelatedGrantedGroups: [],
+      });
+      await waitForPageOperationsToFinish();
+      const emit = vi.mocked(crowi.pageService.pageEvent.emit);
+      emit.mockClear();
+
+      const result = await updatePageBody(
+        { pageService: crowi.pageService },
+        {
+          mode: 'human',
+          page: stalePage,
+          body: 'my body',
+          user,
+          clientRevisionId: stalePage.revision?.toString(),
+          origin: undefined,
+          options: { grant: PageGrant.GRANT_OWNER },
+        },
+      );
+
+      expect(result.type).toBe('updated');
+      expect((await latestRevisionOf(stalePage._id)).body).toBe('my body');
+      const updateCalls = emit.mock.calls.filter(([name]) => name === 'update');
+      expect(updateCalls).toHaveLength(1);
+      expect(updateCalls[0]?.[3]).toMatchObject({
+        previousGrant: PageGrant.GRANT_OWNER,
+      });
+    });
+
     it('still detects a lost race when the grant is sent without changing whether the page is restricted', async () => {
       const stalePage = await createPage();
       const staleRevisionId = stalePage.revision?.toString();
