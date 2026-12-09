@@ -225,8 +225,11 @@ apps/app/src/features/backlinks/
 │   │       ├── pacing.ts           # backfill config validation, rest with the page-rate floor, checkpoint cadence, lease length
 │   │       ├── link-resolver.ts    # in-memory path->id map + permalink id set (one projection query per run)
 │   │       ├── page.ts             # one page: body read, size cap, extract, resolve, write; bounded retries
-│   │       ├── skipped-pages.ts    # pure: the skipped entries' done rule, the merge at a checkpoint, a run's work set
-│   │       ├── run.ts              # one claimed run: first-claim cutoff/total, paced walk, fenced checkpoints and endings
+│   │       ├── skipped-pages.ts    # pure: the skipped entries' done rule, the first claim's plan, a run's work set
+│   │       ├── walkable-page-revisions.ts # the done rule's one query: entry pages' revisions, BACKFILL_PAGE_CONDITION applied
+│   │       ├── run.ts              # one claimed run: first claim, plan, walk, endings
+│   │       ├── run-plan.ts         # the first claim (cutoff/total, or the skipped run's work set) and the plan read back from the job
+│   │       ├── walk.ts             # the paced walk: per-page treatment, fenced checkpoints with the entry merge
 │   │       ├── cron.ts             # CronService start poll: in-process guard, claim, self-stop, admin progress emitter
 │   │       ├── scope-request.ts    # validates the admin's start request (schema in interfaces/backfill-start-request.ts)
 │   │       ├── admin-commands.ts   # Start / Stop / Resume as results the admin routes map to HTTP
@@ -1227,7 +1230,9 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
     the live listener indexed with no cap. The revision, not `updatedAt`, decides it: a rename
     with `updateMetadata` bumps `updatedAt` and re-indexes nothing, and a revision id does not
     depend on instance clocks agreeing. It is a pure function (`backfill/skipped-pages.ts`) over
-    the entries and one projection query of their pages (`_id`, `revision`, `status`, `isEmpty`).
+    the entries and one projection query of their pages
+    (`backfill/walkable-page-revisions.ts`), which applies `BACKFILL_PAGE_CONDITION` in its filter
+    and reads `_id` and `revision`: a page it does not return is gone, trashed or empty.
     Accepted: a page whose live indexing also failed after that save counts as done too, and waits
     for its next save, as any page the live path fails on already does (research.md).
   - **The scope** is `{ kind: 'skipped', ignoreSizeCap }`, a fourth variant of the start request,

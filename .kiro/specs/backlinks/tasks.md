@@ -830,7 +830,9 @@ Independent of B4/B5.
     every entry is done (pages saved, trashed or deleted after their skip), with no run in between,
     and true while one is not done; the audit rows are recorded as for the other starts
   - _Requirements: 4.12, 4.13_
-  - _Boundary: backlinks-backfill-admin routes, admin-commands, admin-state, panel-state_
+  - _Boundary: backlinks-backfill-admin routes, admin-commands, admin-state, panel-state,
+    PageLinkBackfillJob model (`requestStart`: both refusals in its atomic filter, `coverage` not
+    `all` only for the date kinds and the entries not empty for `skipped`)_
   - _Depends: B3.8_
 
 - [ ] B3.10 Show the not-indexed pages and the run over them in the admin settings and the panel
