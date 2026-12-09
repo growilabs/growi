@@ -134,18 +134,32 @@ describe('McpSettings', () => {
     );
   });
 
-  it('does not show the URL when the saved value is disabled', async () => {
+  it('shows the URL with a copy button and a not-reachable note while the saved value is disabled', async () => {
     mockSaved(false);
+    renderSection();
+
+    expect(
+      await screen.findByDisplayValue('https://wiki.example.com/_api/v3/mcp'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: text('mcp_settings.copy_button') }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(text('mcp_settings.disabled_note')),
+    ).toBeInTheDocument();
+  });
+
+  it('does not show the not-reachable note while the saved value is enabled', async () => {
+    mockSaved(true);
     renderSection();
     await screen.findByRole('switch');
 
-    expect(screen.queryByDisplayValue(/_api\/v3\/mcp/)).not.toBeInTheDocument();
     expect(
-      screen.queryByRole('button', { name: text('mcp_settings.copy_button') }),
+      screen.queryByText(text('mcp_settings.disabled_note')),
     ).not.toBeInTheDocument();
   });
 
-  it('does not show the URL when only the draft is turned on', async () => {
+  it('keeps the not-reachable note until the turned-on draft is saved', async () => {
     const user = userEvent.setup();
     mockSaved(false);
     renderSection();
@@ -153,7 +167,9 @@ describe('McpSettings', () => {
     await user.click(await screen.findByRole('switch'));
 
     expect(screen.getByRole('switch')).toBeChecked();
-    expect(screen.queryByDisplayValue(/_api\/v3\/mcp/)).not.toBeInTheDocument();
+    expect(
+      screen.getByText(text('mcp_settings.disabled_note')),
+    ).toBeInTheDocument();
   });
 
   it.each([
@@ -243,8 +259,12 @@ describe('McpSettings', () => {
     await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith(failure));
     expect(mocks.toastSuccess).not.toHaveBeenCalled();
     expect(screen.getByRole('switch')).toBeChecked();
-    expect(screen.queryByDisplayValue(/_api\/v3\/mcp/)).not.toBeInTheDocument();
+    // The saved value is still disabled, so the note stays.
+    expect(
+      screen.getByText(text('mcp_settings.disabled_note')),
+    ).toBeInTheDocument();
   });
+
   describe('when the setting cannot be loaded', () => {
     it('shows the section with an error instead of rendering nothing', async () => {
       mocks.apiv3Get.mockRejectedValue(new Error('network down'));

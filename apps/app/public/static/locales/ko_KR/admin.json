@@ -531,6 +531,7 @@
     "heading": "MCP 연동",
     "enabled_label": "MCP 연동 활성화",
     "endpoint_url_label": "MCP 엔드포인트 URL",
+    "disabled_note": "MCP 연동이 비활성화되어 있어 아직 이 URL에 연결할 수 없습니다. 활성화하고 업데이트하면 연결을 받습니다.",
     "copy_button": "MCP 엔드포인트 URL 복사",
     "update": "업데이트",
     "save_success": "MCP 연동 설정을 업데이트했습니다",

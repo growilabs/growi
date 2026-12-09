@@ -552,6 +552,7 @@
     "heading": "MCP 連携",
     "enabled_label": "MCP 連携を有効にする",
     "endpoint_url_label": "MCP エンドポイントの URL",
+    "disabled_note": "MCP 連携が無効のため、この URL にはまだ接続できません。有効にして更新すると、接続を受け付けます。",
     "copy_button": "MCP エンドポイントの URL をコピー",
     "update": "更新",
     "save_success": "MCP 連携の設定を更新しました",

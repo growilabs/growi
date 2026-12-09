@@ -553,6 +553,7 @@
     "heading": "MCP Integration",
     "enabled_label": "Enable MCP integration",
     "endpoint_url_label": "MCP endpoint URL",
+    "disabled_note": "MCP integration is disabled, so this URL cannot be connected to yet. Enable it and update to start accepting connections.",
     "copy_button": "Copy the MCP endpoint URL",
     "update": "Update",
     "save_success": "MCP integration setting has been updated",

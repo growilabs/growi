@@ -553,6 +553,7 @@
     "heading": "MCP 集成",
     "enabled_label": "启用 MCP 集成",
     "endpoint_url_label": "MCP 端点 URL",
+    "disabled_note": "MCP 集成已禁用，暂时无法连接此 URL。启用并更新后即可接受连接。",
     "copy_button": "复制 MCP 端点 URL",
     "update": "更新",
     "save_success": "MCP 集成设置已更新",

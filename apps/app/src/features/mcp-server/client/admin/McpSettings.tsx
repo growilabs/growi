@@ -104,7 +104,7 @@ export const McpSettings = (): JSX.Element | null => {
         </Label>
       </FormGroup>
 
-      {data.mcpEnabled && endpointUrl != null && (
+      {endpointUrl != null && (
         <div className="mb-3">
           <Label className="form-label fw-bold mb-1">
             {t('mcp_settings.endpoint_url_label')}
@@ -129,6 +129,12 @@ export const McpSettings = (): JSX.Element | null => {
               </span>
             </Button>
           </div>
+          {/* Follows the saved value: the endpoint answers only once saved. */}
+          {!data.mcpEnabled && (
+            <p className="form-text text-muted mt-1 mb-0">
+              {t('mcp_settings.disabled_note')}
+            </p>
+          )}
         </div>
       )}
 

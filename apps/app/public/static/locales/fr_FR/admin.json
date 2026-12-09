@@ -551,6 +551,7 @@
     "heading": "Intégration MCP",
     "enabled_label": "Activer l'intégration MCP",
     "endpoint_url_label": "URL du point de terminaison MCP",
+    "disabled_note": "L'intégration MCP est désactivée : il n'est pas encore possible de se connecter à cette URL. Activez-la et mettez à jour pour accepter les connexions.",
     "copy_button": "Copier l'URL du point de terminaison MCP",
     "update": "Mettre à jour",
     "save_success": "Le paramètre d'intégration MCP a été mis à jour",
