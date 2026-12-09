@@ -164,6 +164,34 @@ describe('createVaultResilienceLayer (resilience/index.ts barrel)', () => {
       expect(deps.vaultSyncState.findOneAndUpdate).toHaveBeenCalled();
     });
 
+    it('returns once the bootstrap is running, without waiting for it to finish', async () => {
+      const deps = makeDeps();
+      // A page exists, and reading the pages never finishes.
+      const pageModel = makePageModel();
+      pageModel.findOne.mockResolvedValue({
+        _id: { toString: () => 'page-1' },
+      });
+      pageModel.find.mockReturnValue({
+        cursor: () => ({
+          [Symbol.asyncIterator]: () => ({
+            next: () => new Promise<never>(() => {}),
+          }),
+        }),
+      });
+      const layer = createVaultResilienceLayer({ ...deps, pageModel });
+
+      await layer.initOnStartup();
+
+      expect(deps.vaultSyncState.updateOne).toHaveBeenCalledWith(
+        { _id: 'singleton' },
+        expect.objectContaining({
+          $set: expect.objectContaining({ bootstrapState: 'running' }),
+        }),
+        expect.anything(),
+      );
+      await layer.stop();
+    });
+
     it('starts the drift detector interval after bootstrap init', async () => {
       vi.useFakeTimers();
       const deps = makeDeps();

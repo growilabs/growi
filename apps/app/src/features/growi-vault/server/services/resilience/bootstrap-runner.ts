@@ -107,7 +107,7 @@ export interface VaultResilienceLayer {
     triggerSource: TriggerSource;
     onRunning?: () => void;
   }): Promise<void>;
-  initOnStartup(): Promise<void>;
+  initOnStartup(opts?: { onRunning?: () => void }): Promise<void>;
   getStatus(): Promise<ResilienceStatus>;
   abortAutoRetry(): Promise<void>;
   stop(): Promise<void>;
@@ -206,16 +206,8 @@ export interface BootstrapRunnerDeps {
 }
 
 /**
- * How long completeness verification waits without vault-manager making
- * progress — the oldest instruction still waiting stays the same — before it
- * gives up on the last emitted instruction being processed.
- *
- * The wait as a whole is unbounded: a large wiki leaves vault-manager a
- * backlog that takes far longer than this to drain, and that is not a
- * failure. If the timeout elapses, completeness fails and bootstrap
- * transitions to 'failed' so auto-retry can resume. While we wait,
- * bootstrapState is 'verifying' — the gateway already treats anything other
- * than 'done' as 503.
+ * How long completeness verification waits while vault-manager makes no
+ * progress (growi-vault-resilience design.md, Decision 6).
  */
 const VERIFY_TIMEOUT_MS = 5 * 60 * 1000;
 
@@ -683,10 +675,14 @@ export function createBootstrapRunner(
       await namespaceBuffers.flushAll();
 
       // --- Step 8: Transition to verifying
+      // Every page has been read, so a run that fails from here on must read
+      // them all again: no resume point (growi-vault-resilience design.md,
+      // Decision 6).
       await vaultSyncState.updateOne(
         { _id: 'singleton' },
         {
           $set: {
+            bootstrapCursor: null,
             bootstrapState: 'verifying',
             bootstrapCompletenessLastCheckedAt: new Date(),
           },
@@ -867,7 +863,7 @@ export function createBootstrapRunner(
       });
     },
 
-    async initOnStartup(): Promise<void> {
+    async initOnStartup(opts?: { onRunning?: () => void }): Promise<void> {
       const doc = await readSingleton(vaultSyncState);
       if (doc == null) {
         await vaultSyncState.findOneAndUpdate(
@@ -881,7 +877,10 @@ export function createBootstrapRunner(
         );
       }
 
-      await this.bootstrap({ triggerSource: 'env-true' });
+      await this.bootstrap({
+        triggerSource: 'env-true',
+        onRunning: opts?.onRunning,
+      });
     },
 
     async getStatus(): Promise<ResilienceStatus> {

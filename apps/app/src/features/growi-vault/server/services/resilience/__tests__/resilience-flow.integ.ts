@@ -106,6 +106,20 @@ function makeConfigManager(
   >[0]['configManager'];
 }
 
+/** initOnStartup() returns once the bootstrap runs; wait for it to settle. */
+async function waitForBootstrapToSettle(): Promise<void> {
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    // biome-ignore lint/performance/noAwaitInLoops: polls the state until the background bootstrap settles
+    const doc = await VaultSyncState.findOne({ _id: 'singleton' }).lean();
+    const state = doc?.bootstrapState;
+    if (state === 'done' || state === 'failed' || Date.now() >= deadline) {
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Setup
 // ---------------------------------------------------------------------------
@@ -161,8 +175,8 @@ describe('Scenario (a): fresh install', () => {
       configManager: makeConfigManager('true'),
     });
 
-    // initOnStartup with bootstrapOnStart='true' awaits the full bootstrap
     await layer.initOnStartup();
+    await waitForBootstrapToSettle();
     await layer.stop();
 
     const doc = await VaultSyncState.findOne({ _id: 'singleton' }).lean();
@@ -207,6 +221,7 @@ describe('Scenario (a): fresh install', () => {
     });
 
     await layer.initOnStartup();
+    await waitForBootstrapToSettle();
     await layer.stop();
 
     // env-true on a fresh pending singleton does NOT emit reset-all
@@ -247,6 +262,7 @@ describe('Scenario (b): idempotent migration — no E11000 on second call', () =
       configManager: makeConfigManager('true'),
     });
     await layer.initOnStartup();
+    await waitForBootstrapToSettle();
     await layer.stop();
 
     const docBeforeSecondMigration = await VaultSyncState.findOne({

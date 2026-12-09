@@ -45,6 +45,16 @@ const processedOnWrite: BootstrapRunnerDeps['vaultInstruction'] = {
   findOne: VaultInstruction.findOne.bind(VaultInstruction),
 };
 
+/** Stands in for a vault-manager that gives up on every instruction. */
+const abandonedOnWrite: BootstrapRunnerDeps['vaultInstruction'] = {
+  create: ((doc: object) =>
+    VaultInstruction.create({
+      ...doc,
+      abandonedAt: new Date(),
+    })) as BootstrapRunnerDeps['vaultInstruction']['create'],
+  findOne: VaultInstruction.findOne.bind(VaultInstruction),
+};
+
 const writtenPageIds = async (): Promise<string[]> => {
   const instructions = await VaultInstruction.find({ op: 'bulk-upsert' })
     .lean()
@@ -80,16 +90,17 @@ const pagesCollection = (
 
 const runBootstrap = async (
   pageModel: BootstrapRunnerDeps['pageModel'],
+  vaultInstruction: BootstrapRunnerDeps['vaultInstruction'] = processedOnWrite,
 ): Promise<void> => {
   const runner = createBootstrapRunner({
     vaultSyncState: VaultSyncState,
-    vaultInstruction: processedOnWrite,
+    vaultInstruction,
     pageModel,
     namespaceMapper: {
       computePageNamespaces: () => ({ current: ['public'], previous: [] }),
     },
     renameGate: createRenameGate(),
-    retryConfig: { maxAttempts: 0, baseBackoffMs: 0, maxBackoffMs: 0 },
+    retryConfig: { maxAttempts: 3, baseBackoffMs: 0, maxBackoffMs: 0 },
     heartbeatIntervalMs: 60_000,
     heartbeatStaleMs: 120_000,
     getBootstrapOnStartEnv: () => 'true',
@@ -148,5 +159,24 @@ describe('BootstrapRunner against a real pages collection', () => {
     expect(written).toContain(existingId.toString());
     // Left to the incremental sync.
     expect(written).not.toContain(createdId.toString());
+  });
+
+  it('writes every page again when it retries after the check of the read pages failed', async () => {
+    const ids = [futureId(1), futureId(2)];
+    for (const [index, id] of ids.entries()) {
+      // biome-ignore lint/performance/noAwaitInLoops: pages are set up one by one
+      await insertPage(id, `${P}/page-${index}`);
+    }
+    await runBootstrap(pagesCollection(), abandonedOnWrite);
+    expect((await bootstrapResult())?.bootstrapState).toBe('failed');
+    await mongoose.connection.collection('vault_instructions').deleteMany({});
+
+    await runBootstrap(pagesCollection());
+
+    const result = await bootstrapResult();
+    expect(result?.bootstrapState).toBe('done');
+    expect(await writtenPageIds()).toEqual(
+      expect.arrayContaining(ids.map(String)),
+    );
   });
 });

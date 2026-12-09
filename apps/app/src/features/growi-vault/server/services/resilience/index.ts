@@ -14,6 +14,7 @@
 
 import type { VaultInstructionModel } from '~/features/growi-vault/server/models/vault-instruction';
 import type { VaultSyncStateModel } from '~/features/growi-vault/server/models/vault-sync-state';
+import loggerFactory from '~/utils/logger';
 
 import { createRenameGate } from '../rename-gate';
 import type {
@@ -23,6 +24,8 @@ import type {
 import { createBootstrapRunner } from './bootstrap-runner';
 import { createDriftDetector } from './drift-detector';
 import type { RetryConfig } from './retry-policy';
+
+const logger = loggerFactory('growi:features:growi-vault:service:resilience');
 
 // ---------------------------------------------------------------------------
 // Re-export status types and the VaultResilienceLayer interface.
@@ -200,16 +203,33 @@ export function createVaultResilienceLayer(
      *  - Always starts the drift detector regardless of the env value so that
      *    drift sweeps run even when bootstrapOnStart is 'false'.
      *
-     * For 'true': awaits runner.initOnStartup() which ensures the singleton doc
-     * exists, then awaits the full bootstrap stream to completion (blocking).
-     * The drift detector starts after bootstrap finishes.
+     * For 'true': runs runner.initOnStartup(), which ensures the singleton doc
+     * exists and then bootstraps, and returns once the bootstrap is running or
+     * has decided not to run. The bootstrap itself, which can take hours on a
+     * large wiki, continues in the background, as for 'force'.
      * For 'force': fires bootstrap('env-force') as a background task (no await),
      * then immediately starts the drift detector.
      * For 'false' / unknown: only starts the drift detector.
      */
     async initOnStartup(): Promise<void> {
       if (bootstrapOnStart === 'true') {
-        await runner.initOnStartup();
+        await new Promise<void>((resolve, reject) => {
+          let running = false;
+          runner
+            .initOnStartup({
+              onRunning: () => {
+                running = true;
+                resolve();
+              },
+            })
+            .then(resolve, (err) => {
+              if (running) {
+                logger.error({ err }, 'Startup bootstrap threw an error');
+              } else {
+                reject(err);
+              }
+            });
+        });
       } else if (bootstrapOnStart === 'force') {
         // runner.initOnStartup() hardcodes env-true; for force we call bootstrap
         // directly so the trigger resolver sees envValue='force' → forceWipe.

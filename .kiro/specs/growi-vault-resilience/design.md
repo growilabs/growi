@@ -318,7 +318,7 @@ apps/app/src/features/growi-vault/server/services/resilience/
 - **Structural completeness check の定義**: `verifying → done` の判定は **structural な不変条件の充足** で行う。具体的には以下 2 条件の AND を取る:
   1. 全 per-namespace buffer の flush が完了し、`namespaceBuffers` が空である
   2. 最後の bulk-upsert instruction を vault-manager が処理済みである（`processedAt` が入っている）。待つ時間に上限は設けず、vault-manager が先へ進まない（処理を待っている instruction のうち最も古いものが変わらない）まま 5 分たったときだけ失敗とする。ページの多い wiki では、bootstrap が出した instruction を vault-manager が処理し終えるまで 5 分よりずっと長くかかり、それは失敗ではないため（Decision 6）
-- **読む範囲の固定**: stream の開始時に `_id` の最大値を `streamSnapshotMaxId` として記録し、stream は `_id` がその値以下のページだけを `_id` の昇順に読む（開始時にページが 1 件も無ければ読まない）。範囲を問い合わせの条件で固定するので、stream を最後まで読み切れば範囲のページはすべて読んだことになる。以前は「最後に読んだページの `_id` が `streamSnapshotMaxId` と一致する」ことを条件にしていたが、上限も並び順も付けずに読んでいたため、bootstrap 中にページが作られる wiki や、`_id` 順に並んでいない collection では必ず失敗した（Decision 6）
+- **読む範囲の固定**: stream の開始時に `_id` の最大値を `streamSnapshotMaxId` として記録し、stream は `_id` がその値以下のページだけを `_id` の昇順に読む（開始時にページが 1 件も無ければ読まない）。最後まで読み終えて `verifying` に移るときに `bootstrapCursor` を消す。そこから先で失敗した run（完了確認の失敗、待っている最中の再起動）は、全ページを読み直す。cursor を残すと、再開で読む範囲が空になり、出す instruction が 0 件のまま完了確認を通って `done` になるため。bulk-upsert は何度送っても結果が変わらないので、読み直しても害はない。範囲を問い合わせの条件で固定するので、stream を最後まで読み切れば範囲のページはすべて読んだことになる。以前は「最後に読んだページの `_id` が `streamSnapshotMaxId` と一致する」ことを条件にしていたが、上限も並び順も付けずに読んでいたため、bootstrap 中にページが作られる wiki や、`_id` 順に並んでいない collection では必ず失敗した（Decision 6）
 - **件数比較 (`processed` vs `bootstrapTotalEstimated`) は判定条件から外す** — `estimatedDocumentCount()` は collection 全体の概算値であり、filter 後の `processed` と原理的に一致しないため。両者は admin UI の **観測指標** として保持するが、`failed` 判定からは独立。
 - 並行 page 増減への耐性: `streamSnapshotMaxId` を「stream 開始時点のスナップショット」として読む範囲の上限に固定することで、stream 中に追加された新規ページは incremental sync（`VaultDispatcher`）が拾う責務とし、bootstrap では読まない。途中で削除されたページは読めないだけで、完了の判定には影響しない。
 - `retrying` を `running` と区別することで、admin UI が「自動再試行中」と「正常実行中」を見分けられる（要件 3.5）。
@@ -599,7 +599,9 @@ export interface VaultResilienceLayer {
   // 既存 VaultBootstrapper interface を内部で実装するための入口
   bootstrap(opts: { triggerSource: TriggerSource }): Promise<void>;
 
-  // 起動時の自動ディスパッチ（trigger resolver → action 解釈 → 実行）
+  // 起動時の自動ディスパッチ（trigger resolver → action 解釈 → 実行）。
+  // bootstrap が running になるか、走らないと決まった時点で返り、bootstrap は裏で続く
+  // （ページの多い wiki では何時間もかかるので、GROWI の起動を待たせない）
   initOnStartup(): Promise<void>;
 
   // 観測 API
@@ -1021,7 +1023,7 @@ barrel（`resilience/index.ts`。この配下のモジュールを外部へ公�
 
 対象を「`running` / `verifying` かつプロセスが動いていない」に広げ（`verifying` を含める）、`failed` に書き換える。`failed` は運用者と自動再試行のどちらからでも扱える状態である（要件 3.1）。
 
-`bootstrapCursor` はそのまま残す（要件 7.8）。wipe を伴わない bootstrap ではまだ有効な再開位置であり、消せば毎回全件をやり直すことになる。wipe の側の cursor は下記のとおり開始時に消えるので、両方あわせて「古い cursor が残る経路」が閉じる。
+`bootstrapCursor` はそのまま残す（要件 7.8）。wipe を伴わない bootstrap ではまだ有効な再開位置であり、消せば毎回全件をやり直すことになる。`verifying` の run は全ページを読み終えたときに cursor を消しているので、残るのは `running` の run の cursor だけである。wipe の側の cursor は下記のとおり開始時に消えるので、両方あわせて「古い cursor が残る経路」が閉じる。
 
 書き換えるときは WARN ログに状態・heartbeat の時刻・instanceId を残す。運用者が「なぜ状態が変わったのか」を後から追えるようにするため。
 
