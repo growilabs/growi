@@ -1201,7 +1201,7 @@ type AiRecordView = {
 ## Error Handling
 
 ### Error Strategy
-- 道具の中の失敗は、例外ではなく `ProposeChangesToolOutput` の `rejected` で返し、AI が作り直せるようにする。予期しない例外も `rejected`（`code` は返さず `detail` に一般的な文）にして、ログに残す。
+- 道具の中の失敗は、例外ではなく `ProposeChangesToolOutput` の `rejected` で返し、AI が作り直せるようにする。予期しない例外も `rejected`（`code` は `core-unexpected-error`、`detail` に一般的な文）にして、ログに残す。
 - サービスは判別共用体で失敗を返し、route が HTTP の状態と `ErrorV3` の code に置き換えて返す。
 - 読んだページの記録の失敗は、書き込みを止めずに「記録が欠けた」として確認を求める（要件 5.6）。
 

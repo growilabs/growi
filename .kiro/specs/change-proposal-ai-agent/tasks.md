@@ -131,7 +131,7 @@
   - _Requirements: 5.1, 5.2, 12.2_
   - _Boundary: withReadRecording_
   - _Depends: 3.1_
-- [ ] 5.2 (P) 書き込みの道具を作る
+- [x] 5.2 (P) 書き込みの道具を作る
   - 入力の形（要約、Change オペレーションの並び、編集は置き換えの指示だけ、件数の上限 `MAX_OPERATIONS_PER_CALL`（20）。ページごとの通知を決める項目は置かない）を検査し、実行ごとの値を読んで 3.4 に渡す。値が無ければ文脈の誤りを返す。失敗は例外ではなく結果の値で返す
   - 画面が道具の結果を型付きで読めるよう、チャットの道具の型に足す（型だけを import する）
   - 入力の検査、実行ごとの値が無い場合、3.4 の結果をそのまま返すことを単体試験で確かめている
@@ -275,3 +275,4 @@
 - 8.1: 最上位のページは `TOP_PAGE_PHRASES`（5 言語の「トップページ」「ルートページ」にあたる語）か ID のリンクのときだけ指定とする（要件 4.9）。2.3 の「`/` だけの指定」の件はこれで片付いた。5.3 は `WRITE_INSTRUCTIONS` に要件 6.6（確信が持てなければ書き込みの道具を呼ぶ前に尋ねる）を足す。6.1 の `buildBasedOnRequest` は、最上位のページの Change オペレーションだけパスの代わりに `/<pageId>` を入れる。
 - 8.2: 進める求めは `acknowledgedNarrowerReads?: { pageIds }`（無ければ確かめていない。記録が欠けた案だけのときは空の一覧で確かめる）。サーバーは確かめ直しで見つかった狭いページがすべて `pageIds` に入っているときだけ作り、足りなければ 409 `needs_reconfirmation`（一覧つき）を返す。3.5 の「確かめたが真偽値だけ」の件はこれで片付いた。6.4 の HeldDraftCard は、画面に出している一覧の ID をすべて送る。
 - 8.3: 保留中の案と `ResolvedOperation`・`assembleEditBody` の戻り値から `normalizedBase` を除いた。3.3 の 16MB の件はこれで片付いた。差分の表示は `baseRevisionId` で元のリビジョンを取り直す。
+- 5.2: 書き込みの道具は `tools/propose-changes-tool.ts`（5.3 で登録する）。予期しない例外は `rejected` / `core-unexpected-error` で返し、design.md の Error Strategy もそれに合わせた（3.4 の申し送りの食い違いはこれで片付いた）。core の `createProposal` は保存したあとの処理の例外を外に出さないので、作り直しで二重にはならない。
