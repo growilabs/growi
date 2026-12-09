@@ -482,8 +482,9 @@ describe('BootstrapRunner', () => {
 
       await runner.bootstrap({ triggerSource: 'env-force' });
 
-      // The stream query must be unfiltered: a wipe re-seeds from page one.
-      expect(mockPage.find).toHaveBeenCalledWith({});
+      // A wipe re-seeds from page one: no lower bound from the previous cursor.
+      const [query] = mockPage.find.mock.calls[0];
+      expect(query._id).not.toHaveProperty('$gt');
     });
   });
 
@@ -588,23 +589,6 @@ describe('BootstrapRunner', () => {
       expect(state.bootstrapState).toBe('failed');
       expect(state.bootstrapLastError).toBeTruthy();
       expect(typeof state.bootstrapLastError).toBe('string');
-    });
-
-    it('sets failed state when cursor did not reach streamSnapshotMaxId', async () => {
-      // Stream only contains FAKE_ID_A, but findOne (snapshotMaxId) returns FAKE_ID_B
-      const pages = [makePageDoc(FAKE_ID_A, '/page-a')];
-      const { state, mockPage, runner } = createTestRunner(
-        { bootstrapState: 'pending' },
-        pages,
-      );
-
-      // Simulate a page FAKE_ID_B existing at snapshot time but not in the stream
-      mockPage.findOne.mockResolvedValue(makePageDoc(FAKE_ID_B, '/page-b'));
-
-      await runner.bootstrap({ triggerSource: 'env-true' });
-
-      expect(state.bootstrapState).toBe('failed');
-      expect(state.bootstrapLastError).toContain('streamSnapshotMaxId');
     });
 
     it('sets failed state when vault-manager does not process the last instruction within verifyTimeoutMs', async () => {

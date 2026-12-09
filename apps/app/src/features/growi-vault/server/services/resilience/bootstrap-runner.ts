@@ -164,7 +164,11 @@ export interface BootstrapRunnerDeps {
   /** Page Mongoose model. */
   pageModel: {
     estimatedDocumentCount(): Promise<number>;
-    find(query: object): { cursor(): AsyncIterable<StreamedPageDoc> };
+    find(
+      query: object,
+      projection?: object | null,
+      options?: object | null,
+    ): { cursor(): AsyncIterable<StreamedPageDoc> };
     findOne(
       query: object,
       projection?: object | null,
@@ -290,7 +294,7 @@ export function createBootstrapRunner(
   });
 
   // -------------------------------------------------------------------------
-  // Completeness check — 3 conditions must all pass (AND)
+  // Completeness check — both conditions must pass (AND)
   // -------------------------------------------------------------------------
 
   interface CompletenessResult {
@@ -300,18 +304,11 @@ export function createBootstrapRunner(
 
   async function checkCompleteness(opts: {
     lastInstructionId: { toString(): string } | null;
-    finalCursor: { toString(): string } | null;
-    streamSnapshotMaxId: { toString(): string } | null;
     namespaceBuffersEmpty: boolean;
   }): Promise<CompletenessResult> {
-    const {
-      lastInstructionId,
-      finalCursor,
-      streamSnapshotMaxId,
-      namespaceBuffersEmpty,
-    } = opts;
+    const { lastInstructionId, namespaceBuffersEmpty } = opts;
 
-    // Condition (ii): namespace buffers must be fully flushed
+    // Condition 1: namespace buffers must be fully flushed
     if (!namespaceBuffersEmpty) {
       return {
         ok: false,
@@ -320,25 +317,12 @@ export function createBootstrapRunner(
       };
     }
 
-    // Condition (i): cursor must have reached streamSnapshotMaxId
-    if (streamSnapshotMaxId != null) {
-      const snapshotStr = streamSnapshotMaxId.toString();
-      const cursorStr = finalCursor?.toString() ?? null;
-      if (cursorStr !== snapshotStr) {
-        return {
-          ok: false,
-          reason:
-            'Completeness check failed: cursor did not reach streamSnapshotMaxId',
-        };
-      }
-    }
-
     // No instructions emitted → empty DB, treat as OK
     if (lastInstructionId == null) {
       return { ok: true, reason: null };
     }
 
-    // Condition (iii): vault-manager has acknowledged processing of the last
+    // Condition 2: vault-manager has acknowledged processing of the last
     // emitted instruction (processedAt != null). Poll until processed or until
     // the verify timeout elapses — bootstrapState stays 'verifying' the whole
     // time so the gateway keeps returning 503 while we wait.
@@ -620,14 +604,19 @@ export function createBootstrapRunner(
       const resumeCursor = forceWipe ? null : (doc?.bootstrapCursor ?? null);
 
       // No trash/status filter — layering principle: vault-manager's isExcludedFromVault handles exclusion.
-      const query: Record<string, unknown> = {};
-      if (resumeCursor != null) {
-        query._id = { $gt: resumeCursor };
+      // Bounded by the snapshot: a page created during the run is left to the
+      // incremental sync (growi-vault-resilience design.md, Decision 6).
+      const idRange: Record<string, unknown> = {};
+      if (snapshotMaxId != null) {
+        idRange.$lte = snapshotMaxId;
       }
+      if (resumeCursor != null) {
+        idRange.$gt = resumeCursor;
+      }
+      const query = Object.keys(idRange).length > 0 ? { _id: idRange } : {};
 
       let processed = 0;
       let lastInstructionId: { toString(): string } | null = null;
-      let finalCursor: { toString(): string } | null = null;
       // The gate decides each namespace's pages right before they are inserted
       // (see growi-vault-resilience design.md, BootstrapRunner).
       const namespaceBuffers = createAdmittedNamespaceBuffers({
@@ -645,7 +634,8 @@ export function createBootstrapRunner(
         },
       });
 
-      const cursor = pageModel.find(query).cursor();
+      // In _id order, so that bootstrapCursor is a valid resume point.
+      const cursor = pageModel.find(query, null, { sort: { _id: 1 } }).cursor();
 
       for await (const page of cursor) {
         processed += 1;
@@ -662,7 +652,6 @@ export function createBootstrapRunner(
           );
         }
 
-        finalCursor = page._id;
         await vaultSyncState.updateOne(
           { _id: 'singleton' },
           {
@@ -688,12 +677,10 @@ export function createBootstrapRunner(
         },
       );
 
-      // --- Step 9: Completeness check (3 conditions AND)
+      // --- Step 9: Completeness check
       const namespaceBuffersEmpty = namespaceBuffers.isEmpty();
       const completeness = await checkCompleteness({
         lastInstructionId,
-        finalCursor,
-        streamSnapshotMaxId: snapshotMaxId as { toString(): string } | null,
         namespaceBuffersEmpty,
       });
 
