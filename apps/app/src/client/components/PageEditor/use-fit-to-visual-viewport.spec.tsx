@@ -1,0 +1,97 @@
+import { renderHook } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  useFitToVisualViewport,
+  VISUAL_VIEWPORT_HEIGHT_VAR,
+  VISUAL_VIEWPORT_OFFSET_TOP_VAR,
+} from './use-fit-to-visual-viewport';
+
+class FakeVisualViewport extends EventTarget {
+  height = 800;
+  offsetTop = 0;
+  scale = 1;
+
+  change(
+    geometry: Partial<
+      Pick<FakeVisualViewport, 'height' | 'offsetTop' | 'scale'>
+    >,
+  ): void {
+    Object.assign(this, geometry);
+    this.dispatchEvent(new Event('resize'));
+  }
+}
+
+const readVar = (name: string): string =>
+  document.documentElement.style.getPropertyValue(name);
+
+describe('useFitToVisualViewport', () => {
+  let viewport: FakeVisualViewport;
+
+  beforeEach(() => {
+    viewport = new FakeVisualViewport();
+    Object.defineProperty(window, 'visualViewport', {
+      configurable: true,
+      value: viewport,
+    });
+  });
+
+  afterEach(() => {
+    document.documentElement.removeAttribute('style');
+  });
+
+  it('exposes the visual viewport geometry while enabled', () => {
+    renderHook(() => useFitToVisualViewport(true));
+
+    expect(readVar(VISUAL_VIEWPORT_HEIGHT_VAR)).toBe('800px');
+    expect(readVar(VISUAL_VIEWPORT_OFFSET_TOP_VAR)).toBe('0px');
+  });
+
+  it('follows the viewport when the on-screen keyboard opens', () => {
+    renderHook(() => useFitToVisualViewport(true));
+
+    viewport.change({ height: 420, offsetTop: 30 });
+
+    expect(readVar(VISUAL_VIEWPORT_HEIGHT_VAR)).toBe('420px');
+    expect(readVar(VISUAL_VIEWPORT_OFFSET_TOP_VAR)).toBe('30px');
+  });
+
+  it('calls onShrink only when the viewport gets shorter', () => {
+    const onShrink = vi.fn();
+    renderHook(() => useFitToVisualViewport(true, onShrink));
+
+    viewport.change({ height: 420 });
+    viewport.change({ height: 800 });
+
+    expect(onShrink).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back to the CSS default while pinch-zoomed', () => {
+    renderHook(() => useFitToVisualViewport(true));
+
+    viewport.change({ height: 400, scale: 2 });
+
+    expect(readVar(VISUAL_VIEWPORT_HEIGHT_VAR)).toBe('');
+    expect(readVar(VISUAL_VIEWPORT_OFFSET_TOP_VAR)).toBe('');
+  });
+
+  it('sets nothing while disabled', () => {
+    renderHook(() => useFitToVisualViewport(false));
+
+    viewport.change({ height: 420 });
+
+    expect(readVar(VISUAL_VIEWPORT_HEIGHT_VAR)).toBe('');
+  });
+
+  it('clears the variables when disabled again', () => {
+    const { rerender } = renderHook(
+      ({ enabled }) => useFitToVisualViewport(enabled),
+      { initialProps: { enabled: true } },
+    );
+
+    rerender({ enabled: false });
+
+    expect(readVar(VISUAL_VIEWPORT_HEIGHT_VAR)).toBe('');
+    expect(readVar(VISUAL_VIEWPORT_OFFSET_TOP_VAR)).toBe('');
+  });
+});

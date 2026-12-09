@@ -12,8 +12,15 @@
 .layout-root.editing {
   overflow: hidden !important;
 
+  // Fit to the visual viewport so that the bottom toolbars stay above the
+  // on-screen keyboard (the variables are set by useFitToVisualViewport).
+  // 100dvh is the fallback before the variables are set.
   .page-wrapper{
-    height: 100vh;
+    position: relative;
+    top: var(--grw-visual-viewport-offset-top, 0px);
+    height: var(--grw-visual-viewport-height, 100dvh);
+    // GrowiNavbarBottom is hidden while editing, so its space is not needed
+    padding-bottom: 0;
   }
 
   // show
@@ -32,6 +39,7 @@
    *****************/
   .dynamic-layout-root {
     @extend .flex-expand-vh-100;
+    height: var(--grw-visual-viewport-height, 100dvh);
   }
 
 
