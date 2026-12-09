@@ -87,14 +87,26 @@ describe('useFitToVisualViewport', () => {
     expect(onShrink).not.toHaveBeenCalled();
   });
 
-  it('does not call onShrink when a rotation makes the viewport shorter', () => {
+  it('calls onShrink when the screen rotates', () => {
     const onShrink = vi.fn();
     renderHook(() => useFitToVisualViewport(true, onShrink));
 
     viewport.change({ width: 800, height: 400 });
-    viewport.change({ height: 360 });
 
+    expect(onShrink).toHaveBeenCalledTimes(1);
+  });
+
+  it('judges the keyboard against the new orientation after a rotation', () => {
+    const onShrink = vi.fn();
+    renderHook(() => useFitToVisualViewport(true, onShrink));
+    viewport.change({ width: 800, height: 400 });
+    onShrink.mockClear();
+
+    viewport.change({ height: 360 });
     expect(onShrink).not.toHaveBeenCalled();
+
+    viewport.change({ height: 200 });
+    expect(onShrink).toHaveBeenCalledTimes(1);
   });
 
   it('falls back to the CSS default while pinch-zoomed', () => {

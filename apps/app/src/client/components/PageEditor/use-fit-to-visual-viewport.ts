@@ -84,8 +84,11 @@ export const useFitToVisualViewport = (
       style.setProperty(VISUAL_VIEWPORT_OFFSET_TOP_VAR, `${vars.offsetTop}px`);
 
       // A rotation changes the width; heights from the other orientation say
-      // nothing about the keyboard.
+      // nothing about the keyboard. The caret may have left the view, though.
       if (viewport.width !== previousWidth) {
+        if (previousWidth != null) {
+          onShrinkRef.current?.();
+        }
         tallestHeight = undefined;
         previousHeight = undefined;
         previousWidth = viewport.width;
