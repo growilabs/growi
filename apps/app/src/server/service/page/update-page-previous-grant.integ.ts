@@ -21,23 +21,33 @@ const WORKER_ID = process.env.VITEST_WORKER_ID ?? '1';
 const PREFIX = `/update-page-previous-grant-${WORKER_ID}`;
 const USERNAME = `update-page-previous-grant-${WORKER_ID}`;
 const GROUP_NAME = `update-page-previous-grant-group-${WORKER_ID}`;
+const OTHER_GROUP_NAME = `update-page-previous-grant-other-group-${WORKER_ID}`;
 
 type GrantChange =
   | { readonly grant: typeof PageGrant.GRANT_PUBLIC }
   | { readonly grant: typeof PageGrant.GRANT_RESTRICTED }
   | { readonly grant: typeof PageGrant.GRANT_OWNER }
-  | { readonly grant: typeof PageGrant.GRANT_USER_GROUP };
+  | {
+      readonly grant: typeof PageGrant.GRANT_USER_GROUP;
+      readonly group?: 'other';
+    };
 
 describe('PageService.updatePage reports the grant stored right before its save', () => {
   let crowi: Crowi;
   let Page: PageModel;
   let user: HydratedDocument<IUserHasId>;
   let groupId: mongoose.Types.ObjectId;
+  let otherGroupId: mongoose.Types.ObjectId;
   const updateEvents: PageUpdateEventExtras[] = [];
 
   const groupsFor = (change: GrantChange): IGrantedGroup[] =>
     change.grant === PageGrant.GRANT_USER_GROUP
-      ? [{ item: groupId, type: GroupType.userGroup }]
+      ? [
+          {
+            item: change.group === 'other' ? otherGroupId : groupId,
+            type: GroupType.userGroup,
+          },
+        ]
       : [];
 
   const createPage = async (
@@ -128,10 +138,18 @@ describe('PageService.updatePage reports the grant stored right before its save'
       (await UserGroup.findOne({ name: GROUP_NAME })) ??
       (await UserGroup.create({ name: GROUP_NAME }));
     groupId = group._id;
-    await UserGroupRelation.updateOne(
-      { relatedGroup: group._id, relatedUser: user._id },
-      {},
-      { upsert: true },
+    const otherGroup =
+      (await UserGroup.findOne({ name: OTHER_GROUP_NAME })) ??
+      (await UserGroup.create({ name: OTHER_GROUP_NAME }));
+    otherGroupId = otherGroup._id;
+    await Promise.all(
+      [groupId, otherGroupId].map((id) =>
+        UserGroupRelation.updateOne(
+          { relatedGroup: id, relatedUser: user._id },
+          {},
+          { upsert: true },
+        ),
+      ),
     );
   });
 
@@ -146,6 +164,7 @@ describe('PageService.updatePage reports the grant stored right before its save'
   it.each<{
     name: string;
     onTree: boolean;
+    initial?: GrantChange;
     first: GrantChange;
     second: GrantChange;
     save: 'grant-only' | 'with-body';
@@ -172,6 +191,14 @@ describe('PageService.updatePage reports the grant stored right before its save'
       save: 'grant-only',
     },
     {
+      name: 'grant-only, one group to another, then to only-me',
+      onTree: true,
+      initial: { grant: PageGrant.GRANT_USER_GROUP },
+      first: { grant: PageGrant.GRANT_USER_GROUP, group: 'other' },
+      second: { grant: PageGrant.GRANT_OWNER },
+      save: 'grant-only',
+    },
+    {
       name: 'a grant-only change, then a save with a body',
       onTree: true,
       first: { grant: PageGrant.GRANT_OWNER },
@@ -188,6 +215,7 @@ describe('PageService.updatePage reports the grant stored right before its save'
   ])('refuses a grant change loaded before another grant change landed ($name)', async ({
     name,
     onTree,
+    initial,
     first,
     second,
     save,
@@ -196,6 +224,9 @@ describe('PageService.updatePage reports the grant stored right before its save'
       `${PREFIX}/${name.replace(/[^a-z0-9]+/gi, '-')}`,
       onTree,
     );
+    if (initial != null) {
+      await changeGrantOnly(await loadCopy(created._id), initial);
+    }
     const firstCopy = await loadCopy(created._id);
     const secondCopy = await loadCopy(created._id);
 
@@ -211,6 +242,9 @@ describe('PageService.updatePage reports the grant stored right before its save'
 
     const stored = await loadCopy(created._id);
     expect(stored.grant).toBe(first.grant);
+    expect(stored.grantedGroups.map((g) => getIdStringForRef(g.item))).toEqual(
+      groupsFor(first).map((g) => getIdStringForRef(g.item)),
+    );
     expect(stored.revision?.toString()).toBe(afterFirst.revision?.toString());
     expect(updateEvents).toHaveLength(0);
     expect(
@@ -218,6 +252,42 @@ describe('PageService.updatePage reports the grant stored right before its save'
         where: { pageId: created._id.toString(), body: 'next body' },
       }),
     ).toBe(0);
+  });
+
+  it('leaves the page tree as it was when a move off the tree is refused for a changed grant', async () => {
+    const root = await Page.findOne({ path: '/' }).orFail();
+    const path = `${PREFIX}/leaving-tree`;
+    const created = await Page.create({
+      path,
+      grant: PageGrant.GRANT_PUBLIC,
+      creator: user._id,
+      lastUpdateUser: user._id,
+      parent: root._id,
+      descendantCount: 1,
+    });
+    const child = await Page.create({
+      path: `${path}/child`,
+      grant: PageGrant.GRANT_PUBLIC,
+      creator: user._id,
+      lastUpdateUser: user._id,
+      parent: created._id,
+    });
+    const staleCopy = await loadCopy(created._id);
+    await changeGrantOnly(await loadCopy(created._id), {
+      grant: PageGrant.GRANT_RESTRICTED,
+    });
+    const treeAfterFirst = async () => ({
+      pagesAtPath: (await Page.find({ path })).map((p) => p._id.toString()),
+      childParent: (await loadCopy(child._id)).parent?.toString(),
+    });
+    const before = await treeAfterFirst();
+
+    await expect(
+      changeGrantOnly(staleCopy, { grant: PageGrant.GRANT_RESTRICTED }),
+    ).rejects.toBeInstanceOf(PageGrantConflictError);
+
+    expect(await treeAfterFirst()).toEqual(before);
+    expect(before.pagesAtPath).toHaveLength(2);
   });
 
   it('reports the stored grant as the previous one when nothing changed it in between', async () => {

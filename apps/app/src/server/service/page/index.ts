@@ -5105,19 +5105,6 @@ class PageService implements IPageService {
         newPageData.parent = newParent._id;
       }
     } else {
-      if (wasOnTree && isChildrenExist) {
-        // Update children's parent with new parent
-        const newParentForChildren = await Page.createEmptyPage(
-          clonedPageData.path,
-          clonedPageData.parent,
-          clonedPageData.descendantCount,
-        );
-        await Page.updateMany(
-          { parent: clonedPageData._id },
-          { parent: newParentForChildren._id },
-        );
-      }
-
       newPageData.parent = null;
       newPageData.descendantCount = 0;
     }
@@ -5159,6 +5146,22 @@ class PageService implements IPageService {
     }
 
     this.pageEvent.emit('update', savedPage, user, updateEventExtras);
+
+    // Left the tree: an empty page takes over the children. Done only after
+    // the save went through, so a save refused for a changed grant leaves the
+    // tree as it was.
+    if (wasOnTree && !shouldBeOnTree && isChildrenExist) {
+      const newParentForChildren = await Page.createEmptyPage(
+        clonedPageData.path,
+        clonedPageData.parent,
+        clonedPageData.descendantCount,
+      );
+      await Page.updateMany(
+        { parent: clonedPageData._id },
+        { parent: newParentForChildren._id },
+      );
+    }
+
     if (populateError != null) {
       throw populateError;
     }
