@@ -134,19 +134,10 @@ export const proposeChangesTool = createTool({
           operations: inputData.operations.map(toRawOperation),
         },
         {
+          ...changeProposal,
           requester: user,
-          threadId: changeProposal.threadId,
-          runId: changeProposal.runId,
-          userText: changeProposal.userText,
-          enabledOperationTypes: changeProposal.enabledOperationTypes,
           isReadRecordCompleteInRun:
             ctx?.get('readRecording')?.isComplete ?? false,
-          modelLabel: changeProposal.modelLabel,
-          request: changeProposal.request,
-          ...(changeProposal.basedOn == null
-            ? {}
-            : { basedOn: changeProposal.basedOn }),
-          coreService: changeProposal.coreService,
         },
       );
     } catch (err) {

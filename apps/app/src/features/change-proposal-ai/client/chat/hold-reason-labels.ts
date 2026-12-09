@@ -11,21 +11,6 @@ export const HOLD_REASON_LABEL_KEYS = {
 
 // The refusal codes of POST /change-proposal-ai/drafts/:id/confirm (server/routes/respond-with-draft-error.ts)
 // that have their own message. needs_reconfirmation is answered by showing the new list instead.
-type ConfirmErrorCode =
-  | 'notfound'
-  | 'not_held'
-  | 'acknowledgement_required'
-  | 'invalid_selection'
-  | 'input_rejected'
-  | 'feature_disabled'
-  | 'daily_limit_reached'
-  | 'target_unavailable'
-  | 'base_revision_changed'
-  | 'user_not_allowed'
-  | 'based_on_unavailable'
-  | 'based_on_operation_not_eligible'
-  | 'core_unexpected_error';
-
 const CONFIRM_ERROR_LABEL_KEYS = {
   notfound: 'change_proposal_chat.confirm_error.notfound',
   not_held: 'change_proposal_chat.confirm_error.not_held',
@@ -45,7 +30,9 @@ const CONFIRM_ERROR_LABEL_KEYS = {
     'change_proposal_chat.confirm_error.based_on_operation_not_eligible',
   core_unexpected_error:
     'change_proposal_chat.confirm_error.core_unexpected_error',
-} as const satisfies Record<ConfirmErrorCode, string>;
+} as const;
+
+type ConfirmErrorCode = keyof typeof CONFIRM_ERROR_LABEL_KEYS;
 
 const isKnownConfirmError = (code: string): code is ConfirmErrorCode =>
   Object.hasOwn(CONFIRM_ERROR_LABEL_KEYS, code);

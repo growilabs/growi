@@ -8,6 +8,12 @@ import type { DraftError } from '../services/held-draft-service';
 // Missing, hidden and not-the-requester all share this body (rules/page-write-action-403-404.md).
 export const notFound = (): ErrorV3 => new ErrorV3('Not found', 'notfound');
 
+const UNEXPECTED_CORE_ERROR_RESPONSE = {
+  status: 500,
+  code: 'core_unexpected_error',
+  message: 'Unexpected change proposal error',
+} as const;
+
 // design.md「core の誤りの対応表」; the satisfies clause fails the type check when core
 // adds a ServiceError with no answer here.
 const CORE_ERROR_RESPONSES = {
@@ -51,26 +57,10 @@ const CORE_ERROR_RESPONSES = {
     code: 'based_on_operation_not_eligible',
     message: 'The original change proposal has changed',
   },
-  'not-found': {
-    status: 500,
-    code: 'core_unexpected_error',
-    message: 'Unexpected change proposal error',
-  },
-  'not-open': {
-    status: 500,
-    code: 'core_unexpected_error',
-    message: 'Unexpected change proposal error',
-  },
-  'reviewers-disabled': {
-    status: 500,
-    code: 'core_unexpected_error',
-    message: 'Unexpected change proposal error',
-  },
-  'reviewer-not-found': {
-    status: 500,
-    code: 'core_unexpected_error',
-    message: 'Unexpected change proposal error',
-  },
+  'not-found': UNEXPECTED_CORE_ERROR_RESPONSE,
+  'not-open': UNEXPECTED_CORE_ERROR_RESPONSE,
+  'reviewers-disabled': UNEXPECTED_CORE_ERROR_RESPONSE,
+  'reviewer-not-found': UNEXPECTED_CORE_ERROR_RESPONSE,
 } as const satisfies Record<
   ServiceError['code'],
   { status: number; code: string; message: string }

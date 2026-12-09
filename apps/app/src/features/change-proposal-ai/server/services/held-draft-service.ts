@@ -17,9 +17,9 @@ import { CONFIRM_LEASE_MS } from '../models/change-proposal-ai-record';
 import type {
   ChangeProposalAiRecordDocument,
   DraftOperation,
-  ResolvedOperation,
 } from '../models/types';
 import { findNarrowerReadsPerTarget } from './audience-facts';
+import { readBackProposal } from './core-service';
 import { toCoreInput } from './propose-changes';
 
 const logger = loggerFactory(
@@ -245,21 +245,11 @@ export const createHeldDraftService = (deps: {
     if (!selected.some((op) => op.isAiSuggestion)) {
       return [];
     }
-    const view = await coreService
-      .getForViewer(proposalId, viewer)
-      .catch((err) => {
-        logger.error(`Failed to read back proposal ${proposalId}`, err);
-        return null;
-      });
-    if (view == null || !view.ok) {
-      if (view != null) {
-        logger.error(
-          `Failed to read back proposal ${proposalId}: ${view.error.code}`,
-        );
-      }
+    const view = await readBackProposal(coreService, proposalId, viewer);
+    if (view == null) {
       return [];
     }
-    return view.value.operations.flatMap((op) =>
+    return view.operations.flatMap((op) =>
       op.index != null && selected[op.index]?.isAiSuggestion ? [op.key] : [],
     );
   };
@@ -274,9 +264,8 @@ export const createHeldDraftService = (deps: {
   }): Promise<DraftResult<ConfirmDraftResult>> => {
     const { draft, selected, viewer, request, meta } = args;
     const requesterId = viewer._id.toString();
-    const targets: readonly ResolvedOperation[] = selected;
     const narrowerPerOperation = await findNarrowerReadsPerTarget({
-      targets,
+      targets: selected,
       // Only the page ids are compared; the reads are the snapshot the draft was built from
       reads: draft.readPages.map((page) => ({ ...page, via: 'content' })),
       requesterId,

@@ -22,6 +22,7 @@ import {
 } from '../domain';
 import type { ReadPage, ResolvedOperation } from '../models/types';
 import { findNarrowerReadsPerTarget } from './audience-facts';
+import { readBackProposal } from './core-service';
 import { loadLedger } from './read-ledger';
 import { type ResolveRejection, resolveOperations } from './resolve-operations';
 
@@ -223,22 +224,16 @@ const createViaCore = async (
     );
   }
 
-  const view = await ctx.coreService
-    .getForViewer(proposalId, ctx.requester)
-    .catch((err) => {
-      logger.error(`Failed to read back proposal ${proposalId}`, err);
-      return null;
-    });
-  if (view == null || !view.ok) {
-    if (view != null) {
-      logger.error(
-        `Failed to read back proposal ${proposalId}: ${view.error.code}`,
-      );
-    }
+  const view = await readBackProposal(
+    ctx.coreService,
+    proposalId,
+    ctx.requester,
+  );
+  if (view == null) {
     return { result: 'proposed', proposalId, operations: [] };
   }
 
-  const operations = [...view.value.operations]
+  const operations = [...view.operations]
     .sort((a, b) => (a.index ?? 0) - (b.index ?? 0))
     .flatMap((op) => {
       const source = op.index == null ? undefined : resolved[op.index];

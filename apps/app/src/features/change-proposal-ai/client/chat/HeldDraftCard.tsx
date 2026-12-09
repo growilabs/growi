@@ -143,6 +143,8 @@ export const HeldDraftCard = ({
       </div>
     );
   }
+  // A proposing draft whose lease expired can be confirmed again; while the lease is live
+  // the server answers not_held and the card refetches.
   if (
     draft == null ||
     (draft.state !== 'held' && draft.state !== 'proposing')
@@ -158,9 +160,6 @@ export const HeldDraftCard = ({
   const shownList = reconfirmList ?? draft.narrowerReadPages;
   const isAcknowledgementRequired =
     shownList.length > 0 || draft.reasons.includes('read-record-incomplete');
-  // A proposing draft whose lease expired can be confirmed again; while the lease is live
-  // the server answers not_held and the card refetches.
-  const isBusy = isMutating;
 
   const toggle = (key: string) => {
     const next = new Set(selected);
@@ -222,7 +221,7 @@ export const HeldDraftCard = ({
   };
 
   const canProceed =
-    !isBusy &&
+    !isMutating &&
     selected.size > 0 &&
     (!isAcknowledgementRequired || isAcknowledged);
 
@@ -237,7 +236,7 @@ export const HeldDraftCard = ({
           className="form-check-input flex-shrink-0"
           aria-label={operation.page?.path ?? operation.path ?? operation.key}
           checked={selected.has(operation.key)}
-          disabled={isBusy}
+          disabled={isMutating}
           onChange={() => toggle(operation.key)}
         />
         <div className="d-flex flex-column gap-1 flex-grow-1">
@@ -257,7 +256,7 @@ export const HeldDraftCard = ({
               draftId={draft.id}
               operation={operation}
               value={placements.get(operation.key)}
-              disabled={isBusy}
+              disabled={isMutating}
               onChange={(parentPath) =>
                 setPlacements(
                   new Map(placements).set(operation.key, parentPath),
@@ -271,7 +270,7 @@ export const HeldDraftCard = ({
               <button
                 type="button"
                 className="btn btn-sm btn-outline-neutral-secondary text-body"
-                disabled={isBusy}
+                disabled={isMutating}
                 onClick={() => removeAndProceed(operation.key)}
               >
                 {t('change_proposal_chat.held.remove_and_proceed')}
@@ -279,7 +278,7 @@ export const HeldDraftCard = ({
               <button
                 type="button"
                 className="btn btn-sm btn-outline-neutral-secondary text-body"
-                disabled={isBusy}
+                disabled={isMutating}
                 onClick={cancelDraft}
               >
                 {t('change_proposal_chat.held.ask_ai_again')}
@@ -330,7 +329,7 @@ export const HeldDraftCard = ({
                 type="checkbox"
                 className="form-check-input"
                 checked={isAcknowledged}
-                disabled={isBusy}
+                disabled={isMutating}
                 onChange={() => setIsAcknowledged((prev) => !prev)}
               />
               <label className="form-check-label" htmlFor={acknowledgeId}>
@@ -354,7 +353,7 @@ export const HeldDraftCard = ({
           <button
             type="button"
             className="btn btn-sm btn-outline-neutral-secondary text-body"
-            disabled={isBusy}
+            disabled={isMutating}
             onClick={cancelDraft}
           >
             {t('change_proposal_chat.held.cancel')}

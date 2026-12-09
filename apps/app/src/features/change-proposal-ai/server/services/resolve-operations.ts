@@ -16,6 +16,7 @@ import {
   type GroupRejection,
   groupOperations,
   type PageRef,
+  pageRefKey,
   type RawOperation,
 } from '../domain';
 import type { ResolvedOperation } from '../models/types';
@@ -76,9 +77,6 @@ const reject = (rejection: ResolveRejection): ResolveOperationsResult => ({
   ok: false,
   rejection,
 });
-
-const pageRefKey = (ref: PageRef): string =>
-  'pageId' in ref ? `id:${ref.pageId}` : `path:${ref.path}`;
 
 const findViewablePage = async (
   ref: PageRef,

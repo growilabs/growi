@@ -54,13 +54,13 @@ export const outcomesOfRevert = (
 
 // The refusal codes core's write routes answer with (change-proposal/server/routes/write-access.ts).
 // Listed in i18next.config.ts extract.preservePatterns.
-type CoreActionErrorCode = 'notfound' | 'not_open' | 'user_not_allowed';
-
 const ACTION_ERROR_LABEL_KEYS = {
   notfound: 'change_proposal_chat.action_error.notfound',
   not_open: 'change_proposal_chat.action_error.not_open',
   user_not_allowed: 'change_proposal_chat.action_error.user_not_allowed',
-} as const satisfies Record<CoreActionErrorCode, string>;
+} as const;
+
+type CoreActionErrorCode = keyof typeof ACTION_ERROR_LABEL_KEYS;
 
 const isKnownActionError = (code: string): code is CoreActionErrorCode =>
   Object.hasOwn(ACTION_ERROR_LABEL_KEYS, code);

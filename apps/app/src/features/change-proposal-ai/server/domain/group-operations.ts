@@ -32,7 +32,7 @@ export type GroupOperationsResult =
     }
   | { readonly ok: false; readonly rejection: GroupRejection };
 
-const pageRefKey = (ref: PageRef): string =>
+export const pageRefKey = (ref: PageRef): string =>
   'pageId' in ref ? `id:${ref.pageId}` : `path:${ref.path}`;
 
 // Merges edits that share the same PageRef key; resolved-id duplicates are merged again after lookup.
