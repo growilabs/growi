@@ -158,7 +158,7 @@
   - _Depends: 3.1, 3.6_
 
 - [ ] 6. チャット画面
-- [ ] 6.1 (P) 画面の純関数とデータの取得の hook を作る
+- [x] 6.1 (P) 画面の純関数とデータの取得の hook を作る
   - Change Proposal の Change オペレーションをページごとの行にまとめる処理と、後続・見直しの依頼の文とオリジナル（`proposalBase`）を作る処理（`buildBasedOnRequest`。対象のページのパスの前後に空白が入る。オリジナルの Change オペレーションは上限の数まで。「AI で作り直す」は `stale` (見送り) の Change オペレーション 1 つの後続として作る）を作る
   - 依頼を送る hook（`useSendBasedOnRequest`）を作る。チャット画面の中では表示している会話に、呼び出しごとの `body` にオリジナルを入れて送る
   - core の利用者の REST の API（読む API と書く API）を呼ぶ取得と承認・スキップ・破棄・取り消し・ページごとの通知設定の変更の hook、保留中の案の取得・進める・やめる、置き場所の候補（suggest-path の API）の取得の hook を作る。AI の記録の取得の hook は、6.6 の部品も使うので `client/record` に置き、その barrel から export する。操作のあとで取り直す
@@ -278,3 +278,4 @@
 - 5.2: 書き込みの道具は `tools/propose-changes-tool.ts`（5.3 で登録する）。予期しない例外は `rejected` / `core-unexpected-error` で返し、design.md の Error Strategy もそれに合わせた（3.4 の申し送りの食い違いはこれで片付いた）。core の `createProposal` は保存したあとの処理の例外を外に出さないので、作り直しで二重にはならない。
 - 5.3: 指示文は `agents/growi-agent-instructions.ts`（`BASE_INSTRUCTIONS` は今の文そのまま）。growiAgent の `instructions` と `tools` は request context から決める関数にした。growiAgent が change-proposal-ai の server の barrel を読み込むので、growiAgent を読み込む単体試験はその barrel を mock する（post-message の試験で前例あり）。5.4 も同じ。
 - 5.4: トークンの種類は、無ければ `none`、`User.findUserByApiToken` で見つかれば `legacy`、それ以外はすべて `scoped`（分からないトークンは許さない側に倒す）。proposalBase の `proposalId` と `relation` は `.isString().bail()` で配列を断る。組み込みの準備は `routes/post-message-change-proposal.ts` の `prepareChangeProposalRun`。
+- 6.1: 画面の hook と純関数は `client/chat/`、AI の記録の hook は `client/record/`（barrel から export）、chat と record が共に使う誤りの変換と「求めて取り直す」処理は `client/shared/`。`buildBasedOnRequest` は `client/chat/build-based-on-request.ts`（6.7 で使うときに export の場所を決める）。チャットの Change Proposal の SWR の key は viewer と分けてある。

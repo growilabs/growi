@@ -222,6 +222,10 @@ apps/app/src/features/change-proposal-ai/
     │   ├── index.ts                        # Barrel: AiRecordSection, useAiRecord (lazily imported by the viewer table)
     │   ├── AiRecordSection.tsx              # Requester-only section on the viewer detail page; props { proposalId }
     │   └── use-ai-record.ts                 # SWR for AI record GET
+    ├── shared/
+    │   ├── index.ts                        # Barrel for chat and record (not exported outside the feature's client)
+    │   ├── api-errors.ts                    # ActionResult, apiv3 error helpers (notfound, first error)
+    │   └── use-request-runner.ts            # Runs an action: in-flight flag, result union, refetch afterwards
     └── actions/
         ├── index.ts                        # Barrel: ProposalFollowUpAction, OperationReworkAction (lazily imported by the viewer action table)
         ├── ProposalFollowUpAction.tsx       # "後続 Change Proposal を作る"; props ProposalActionSlotProps (viewer)
