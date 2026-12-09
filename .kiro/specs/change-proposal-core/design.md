@@ -506,9 +506,9 @@ function updateChangeProposalSettings(input: ChangeProposalSettingsUpdate): Prom
 
 **Responsibilities & Constraints**
 - `isUpdatable` の判定の中身は変えない。確認を省くかどうかは今のまま `isUpdatable` で決める。
-- 書き込みは、ページを読んだ時点の `page.revision`（人の保存）または元のリビジョン（適用）を `expectedRevisionId` として `pageService.updatePage` に渡す。`Page.pushRevision` はそれを条件に `findOneAndUpdate` で書き、一致しなければ作ったリビジョンを消して `RevisionConflictError` を投げる。
-- 人の保存で `RevisionConflictError` になったときは、ページを読み直して `isUpdatable` をもう一度通す。通れば定数 `HUMAN_SAVE_MAX_ATTEMPTS`（3）まで書き直す。通らなければ今と同じ 409 `conflict` の結果を返す。
-- 適用では書き直さない。一致しなければ結果を `conflict` として返し、呼び出し側が `stale` (見送り) にする。
+- 書き込みは、ページを読んだ時点の `page.revision`（人の保存）または元のリビジョン（適用）を `expectedRevisionId` として `pageService.updatePage` に渡す。`Page.pushRevision` はそれを条件にページを保存し、一致しなければ作ったリビジョンを消して `RevisionConflictError` を投げる。保存が閲覧範囲（`grant`・`grantedGroups`・`grantedUsers`）を書き換えるときは、読んだ時点の閲覧範囲が DB に残っていることも条件にし、一致しなければ同じく作ったリビジョンを消して `PageGrantConflictError` を投げる（理由は growi-vault-gateway の research.md の Decision 24）。
+- 人の保存で `RevisionConflictError` か `PageGrantConflictError` になったときは、ページを読み直して `isUpdatable` をもう一度通す。通れば定数 `HUMAN_SAVE_MAX_ATTEMPTS`（3）まで書き直す。通らなければ今と同じ 409 `conflict` の結果を返す。
+- 適用では書き直さない。どちらの条件でも、一致しなければ結果を `conflict` として返し、呼び出し側が `stale` (見送り) にする。
 - 通知・activity・共同編集の文書の置き換えは、この処理の中では行わない。人の保存のあとの処理は `human-save-effects.ts` に移し、route が今と同じ時点で呼ぶ。
 
 **Dependencies**
