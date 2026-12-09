@@ -1,4 +1,5 @@
 import type { RequestContext } from '@mastra/core/request-context';
+import type { ValidationError } from '@mastra/core/tools';
 
 import type { ReadEntry } from '~/features/change-proposal-ai/server';
 import { recordReads } from '~/features/change-proposal-ai/server';
@@ -43,6 +44,14 @@ type ReadToolExecute = (
 
 type GrowiReadTool = { execute?: ReadToolExecute };
 
+// The output the tool's execute resolves to on success (Mastra's execute
+// type also admits a ValidationError and void; tool outputs are objects).
+type ToolOutputOf<TTool extends GrowiReadTool> = TTool extends {
+  execute?: (...args: never) => Promise<infer TOut>;
+}
+  ? Exclude<Extract<TOut, object>, ValidationError>
+  : never;
+
 const isOkOutput = (output: unknown): boolean =>
   typeof output === 'object' &&
   output != null &&
@@ -53,9 +62,9 @@ const isOkOutput = (output: unknown): boolean =>
  * result exposed. The tool's id, description, schemas and output stay as they
  * were; recording never throws and never changes the returned value.
  */
-export const withReadRecording = <TTool extends GrowiReadTool, TOut>(
+export const withReadRecording = <TTool extends GrowiReadTool>(
   tool: TTool,
-  extract: ReadExtractor<TOut>,
+  extract: ReadExtractor<ToolOutputOf<TTool>>,
 ): TTool => {
   const original = tool.execute;
   if (original == null) {
@@ -78,7 +87,7 @@ export const withReadRecording = <TTool extends GrowiReadTool, TOut>(
     }
 
     try {
-      const entries = extract(output as TOut);
+      const entries = extract(output as ToolOutputOf<TTool>);
       if (entries.length > 0) {
         const { ok } = await recordReads(recording.threadId, entries);
         if (!ok) {

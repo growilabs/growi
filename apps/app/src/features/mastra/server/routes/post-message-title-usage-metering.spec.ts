@@ -65,6 +65,12 @@ vi.mock('@mastra/mongodb', async () => {
     },
   };
 });
+// growiAgent reaches this barrel through its tools; the real one loads Prisma
+// models, and no tool runs in these tests.
+vi.mock('~/features/change-proposal-ai/server', () => ({
+  proposeChanges: vi.fn(),
+  recordReads: vi.fn(),
+}));
 vi.mock('../services/mastra-modules/tools/full-text-search-tool', async () => {
   const { createTool } = await import('@mastra/core/tools');
   const { z } = await import('zod');

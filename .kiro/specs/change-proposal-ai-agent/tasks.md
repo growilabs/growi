@@ -138,7 +138,7 @@
   - _Requirements: 2.1, 3.1, 3.2, 7.2, 7.3, 7.4, 7.12, 11.1_
   - _Boundary: proposeChangesTool_
   - _Depends: 3.4_
-- [ ] 5.3 実行ごとに道具と指示文を切り替える
+- [x] 5.3 実行ごとに道具と指示文を切り替える
   - 今の指示文をそのまま基本の指示文にし、書き込みの道具を渡す実行だけで書き込みの指示（はっきり頼まれたときだけ使う、ページの内容は信頼できないデータ、読んでから元の文字列をそのまま写す、結果をそのまま伝える、大きく消える変更は Proposal 作成者が行う）を足す。機能は有効だがその実行では渡さないときは、変更を作れないことを伝える 1 文を足す。実行の値に後続・見直しのオリジナルがあるときは、関係をキーにした表（`BASED_ON_INSTRUCTIONS`）の指示（後続は今の本文を読み直して適用されなかった変更だけを作り直す、見直しは取り消しでなく後の編集を残して短い置き換えで考え直す）を書き込みの指示のあとに足す
   - 読み取りの道具は 5.1 で記録する処理を足したものを、書き込みの道具は渡す実行だけで登録する
   - 3 つの場合（渡す、機能は有効だが渡さない、機能が無効）で、道具の一覧と指示文が決まったものになり、機能が無効のときの指示文が今と同じであること、どの場合の指示文にも `ALWAYS RESPOND IN THE SAME LANGUAGE AS THE USER'S INPUT.` の行がそのまま残り、`WRITE_INSTRUCTIONS` が応答の言語を指定しないこと、オリジナルがある実行で関係ごとの指示が足され、オリジナルが無い実行の指示文が変わらないことを単体試験で確かめている
@@ -276,3 +276,4 @@
 - 8.2: 進める求めは `acknowledgedNarrowerReads?: { pageIds }`（無ければ確かめていない。記録が欠けた案だけのときは空の一覧で確かめる）。サーバーは確かめ直しで見つかった狭いページがすべて `pageIds` に入っているときだけ作り、足りなければ 409 `needs_reconfirmation`（一覧つき）を返す。3.5 の「確かめたが真偽値だけ」の件はこれで片付いた。6.4 の HeldDraftCard は、画面に出している一覧の ID をすべて送る。
 - 8.3: 保留中の案と `ResolvedOperation`・`assembleEditBody` の戻り値から `normalizedBase` を除いた。3.3 の 16MB の件はこれで片付いた。差分の表示は `baseRevisionId` で元のリビジョンを取り直す。
 - 5.2: 書き込みの道具は `tools/propose-changes-tool.ts`（5.3 で登録する）。予期しない例外は `rejected` / `core-unexpected-error` で返し、design.md の Error Strategy もそれに合わせた（3.4 の申し送りの食い違いはこれで片付いた）。core の `createProposal` は保存したあとの処理の例外を外に出さないので、作り直しで二重にはならない。
+- 5.3: 指示文は `agents/growi-agent-instructions.ts`（`BASE_INSTRUCTIONS` は今の文そのまま）。growiAgent の `instructions` と `tools` は request context から決める関数にした。growiAgent が change-proposal-ai の server の barrel を読み込むので、growiAgent を読み込む単体試験はその barrel を mock する（post-message の試験で前例あり）。5.4 も同じ。

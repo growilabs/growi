@@ -1,12 +1,13 @@
 import { RequestContext } from '@mastra/core/request-context';
 import { createTool } from '@mastra/core/tools';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { z } from 'zod';
 
 import type { MastraRequestContextShape } from '../types/request-context';
 import {
   extractContentReads,
   extractSearchReads,
+  type ReadExtractor,
   withReadRecording,
 } from './with-read-recording';
 
@@ -152,6 +153,16 @@ describe('extractSearchReads', () => {
 
   it('returns nothing for a failed result', () => {
     expect(extractSearchReads({ result: 'error', reason: 'x' })).toEqual([]);
+  });
+});
+
+describe('withReadRecording extractor type', () => {
+  // Compile-time only: the type check fails if the extractor is not tied to
+  // the wrapped tool's output.
+  it('takes an extractor of the wrapped tool output', () => {
+    expectTypeOf(withReadRecording<ReturnType<typeof makeTool>>)
+      .parameter(1)
+      .toEqualTypeOf<ReadExtractor<{ result: string }>>();
   });
 });
 
