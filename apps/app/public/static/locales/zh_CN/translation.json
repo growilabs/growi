@@ -1417,6 +1417,10 @@
       "label": "发送逐页通知",
       "help": "适用于此后应用的更改。汇总通知始终会发送。",
       "update_failed": "无法更改通知设置。"
+    },
+    "operation": {
+      "show_body": "显示正文",
+      "hide_body": "隐藏正文"
     }
   },
   "plantuml": {

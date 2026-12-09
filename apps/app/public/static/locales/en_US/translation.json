@@ -1471,6 +1471,10 @@
       "label": "Send per-page notifications",
       "help": "Used for the changes applied from now on. The combined notification is always sent.",
       "update_failed": "Could not change the notification setting."
+    },
+    "operation": {
+      "show_body": "Show body",
+      "hide_body": "Hide body"
     }
   },
   "plantuml": {

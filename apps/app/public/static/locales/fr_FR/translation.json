@@ -1419,6 +1419,10 @@
       "label": "Envoyer des notifications par page",
       "help": "S'applique aux modifications appliquées à partir de maintenant. La notification groupée est toujours envoyée.",
       "update_failed": "Impossible de modifier le paramètre de notification."
+    },
+    "operation": {
+      "show_body": "Afficher le contenu",
+      "hide_body": "Masquer le contenu"
     }
   },
   "plantuml": {
