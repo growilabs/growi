@@ -554,7 +554,8 @@ export const initializeVaultFeature = async (crowi: any): Promise<void> => {
   );
 
   // initOnStartup() handles trigger resolution and drift detector startup.
-  // For env=true: blocks until the full bootstrap stream completes, then starts drift detector.
+  // For env=true: returns once every page has been read; waiting for
+  // vault-manager to apply them continues in the background.
   // For env=force / env=false: returns promptly (bootstrap is background or skipped).
   await bootstrapper.initOnStartup();
 

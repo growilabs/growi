@@ -184,7 +184,7 @@ GROWI Vault の現行 bootstrap 機構は「完了状態の信頼性」を保証
 7. While `running` / `verifying` の bootstrap が実際に動いている（`bootstrapHeartbeatAt` が上記の時間内に更新されている）場合, the GROWI Vault Resilience Layer shall admin UI の再構築ボタンを従来どおり押せないままにする
 8. When 起動時の正規化が `failed` を書き込む場合, the GROWI Vault Resilience Layer shall `bootstrapCursor` をそのまま残す（wipe を伴わない bootstrap では、まだ有効な再開位置である。wipe の側は基準 9 で開始時に消す）
 9. When VaultBootstrapper が全 wipe を伴う bootstrap を開始する場合, the GROWI Vault Resilience Layer shall 状態を `running` に変える更新と同じ更新で、DB に保存された `bootstrapCursor` を null にする（メモリ上の変数だけで cursor を無視する作りでは、最初のページを処理する前に落ちたときに前回の cursor が残ってしまい、要件 2 が解消したはずの「cursor より前のページが永久に取り込まれない」状態が再発する）
-10. When 全 wipe を伴う bootstrap が最初のページを処理する前に落ちた場合, the GROWI Vault Resilience Layer shall 次の resume が全ページを先頭から処理する（completeness check は cursor が snapshotMaxId に届いたかだけを見るため、一部のページしか処理していない bootstrap でも `done` に到達しうる。その道筋を塞ぐ）
+10. When 全 wipe を伴う bootstrap が最初のページを処理する前に落ちた場合, the GROWI Vault Resilience Layer shall 次の resume が全ページを先頭から処理する（completeness check は処理したページの範囲を見ないため、一部のページしか処理していない bootstrap でも `done` に到達しうる。その道筋を塞ぐ）
 
 ---
 
