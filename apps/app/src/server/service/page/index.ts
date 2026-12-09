@@ -56,7 +56,9 @@ import {
   type PageDocument,
   type PageModel,
   PageQueryBuilder,
+  type PageSaveConditions,
   pushRevision,
+  savePageIfUnchanged,
 } from '~/server/models/page';
 import type { IPageRedirect } from '~/server/models/page-redirect';
 import type { UserGroupDocument } from '~/server/models/user-group';
@@ -74,6 +76,7 @@ import { prisma } from '~/utils/prisma';
 import {
   capturePreviousGrantState,
   type PageRenameFinishedEvent,
+  type PageUpdateEventExtras,
   type PageUpdateManyEventExtras,
 } from '../../events/page';
 import type { ObjectIdLike } from '../../interfaces/mongoose-utils';
@@ -130,6 +133,20 @@ const {
 } = pagePathUtils;
 
 const { addTrailingSlash } = pathUtils;
+
+// The grant captured for the 'update' event becomes a condition of a save
+// that writes any grant field (growi-vault-gateway research.md, Decision 24).
+const expectedGrantForSave = (
+  page: HydratedDocument<PageDocument>,
+  extras: PageUpdateEventExtras,
+): PageSaveConditions['expectedGrant'] =>
+  page.isModified(['grant', 'grantedGroups', 'grantedUsers'])
+    ? {
+        grant: extras.previousGrant,
+        grantedGroups: extras.previousGrantedGroups,
+        grantedUsers: extras.previousGrantedUsers,
+      }
+    : undefined;
 
 class PageService implements IPageService {
   crowi: Crowi;
@@ -5087,25 +5104,13 @@ class PageService implements IPageService {
         newPageData.parent = newParent._id;
       }
     } else {
-      if (wasOnTree && isChildrenExist) {
-        // Update children's parent with new parent
-        const newParentForChildren = await Page.createEmptyPage(
-          clonedPageData.path,
-          clonedPageData.parent,
-          clonedPageData.descendantCount,
-        );
-        await Page.updateMany(
-          { parent: clonedPageData._id },
-          { parent: newParentForChildren._id },
-        );
-      }
-
       newPageData.parent = null;
       newPageData.descendantCount = 0;
     }
 
     const updateEventExtras = capturePreviousGrantState(newPageData);
     newPageData.applyScope(user, grant, grantUserGroupIds);
+    const expectedGrant = expectedGrantForSave(newPageData, updateEventExtras);
 
     // Update body
     const isBodyPresent = body != null;
@@ -5126,6 +5131,7 @@ class PageService implements IPageService {
       );
       savedPage = await pushRevision(savedPage, newRevision, user, {
         expectedRevisionId: options.expectedRevisionId,
+        expectedGrant,
       });
       // The update is already stored, so 'update' is still emitted below if
       // populating fails; otherwise search and Vault would keep the old grant.
@@ -5135,10 +5141,26 @@ class PageService implements IPageService {
         populateError = err;
       }
     } else {
-      savedPage = await savedPage.save();
+      savedPage = await savePageIfUnchanged(savedPage, { expectedGrant });
     }
 
     this.pageEvent.emit('update', savedPage, user, updateEventExtras);
+
+    // Left the tree: an empty page takes over the children. Done only after
+    // the save went through, so a save refused for a changed grant leaves the
+    // tree as it was.
+    if (wasOnTree && !shouldBeOnTree && isChildrenExist) {
+      const newParentForChildren = await Page.createEmptyPage(
+        clonedPageData.path,
+        clonedPageData.parent,
+        clonedPageData.descendantCount,
+      );
+      await Page.updateMany(
+        { parent: clonedPageData._id },
+        { parent: newParentForChildren._id },
+      );
+    }
+
     if (populateError != null) {
       throw populateError;
     }
@@ -5226,6 +5248,7 @@ class PageService implements IPageService {
     );
     const updateEventExtras = capturePreviousGrantState(pageData);
     pageData.applyScope(user, grant, grantUserGroupIds);
+    const expectedGrant = expectedGrantForSave(pageData, updateEventExtras);
 
     // Update revision
     const isBodyPresent = body != null;
@@ -5245,6 +5268,7 @@ class PageService implements IPageService {
       );
       savedPage = await pushRevision(savedPage, newRevision, user, {
         expectedRevisionId: options.expectedRevisionId,
+        expectedGrant,
       });
       // Same as updatePage: 'update' is still emitted below if populating fails.
       try {
@@ -5253,7 +5277,7 @@ class PageService implements IPageService {
         populateError = err;
       }
     } else {
-      savedPage = await savedPage.save();
+      savedPage = await savePageIfUnchanged(savedPage, { expectedGrant });
     }
 
     this.pageEvent.emit('update', savedPage, user, updateEventExtras);

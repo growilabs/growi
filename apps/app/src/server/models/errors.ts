@@ -34,3 +34,13 @@ export class RevisionConflictError extends ExtensibleCustomError {
     this.expectedRevisionId = expectedRevisionId;
   }
 }
+
+// The page's grant moved away from the one the writer read before changing it.
+export class PageGrantConflictError extends ExtensibleCustomError {
+  pageId: string;
+
+  constructor(pageId: string) {
+    super(`The grant of page '${pageId}' changed while it was being updated`);
+    this.pageId = pageId;
+  }
+}
