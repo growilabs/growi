@@ -164,7 +164,11 @@ export interface BootstrapRunnerDeps {
   /** Page Mongoose model. */
   pageModel: {
     estimatedDocumentCount(): Promise<number>;
-    find(query: object): { cursor(): AsyncIterable<StreamedPageDoc> };
+    find(
+      query: object,
+      projection?: object | null,
+      options?: object | null,
+    ): { cursor(): AsyncIterable<StreamedPageDoc> };
     findOne(
       query: object,
       projection?: object | null,
@@ -202,19 +206,16 @@ export interface BootstrapRunnerDeps {
 }
 
 /**
- * Max time to wait during completeness verification for vault-manager to
- * mark the last emitted instruction as processed (processedAt != null).
+ * How long completeness verification waits without vault-manager making
+ * progress — the oldest instruction still waiting stays the same — before it
+ * gives up on the last emitted instruction being processed.
  *
- * If the timeout elapses, completeness fails and bootstrap transitions to
- * 'failed' so auto-retry can resume. While we wait, bootstrapState is
- * 'verifying' — the gateway already treats anything other than 'done' as
- * 503, so wipe / bootstrap kill-switch semantics hold for the full duration
- * vault-manager is still catching up.
- *
- * 5 minutes is comfortable headroom for vault-manager to drain instructions
- * for typical workspaces. Hardcoded rather than exposed as a config — if a
- * deployment genuinely needs to extend this, the right answer is usually to
- * fix vault-manager throughput, not to raise the timeout.
+ * The wait as a whole is unbounded: a large wiki leaves vault-manager a
+ * backlog that takes far longer than this to drain, and that is not a
+ * failure. If the timeout elapses, completeness fails and bootstrap
+ * transitions to 'failed' so auto-retry can resume. While we wait,
+ * bootstrapState is 'verifying' — the gateway already treats anything other
+ * than 'done' as 503.
  */
 const VERIFY_TIMEOUT_MS = 5 * 60 * 1000;
 
@@ -290,7 +291,7 @@ export function createBootstrapRunner(
   });
 
   // -------------------------------------------------------------------------
-  // Completeness check — 3 conditions must all pass (AND)
+  // Completeness check — both conditions must pass (AND)
   // -------------------------------------------------------------------------
 
   interface CompletenessResult {
@@ -300,18 +301,11 @@ export function createBootstrapRunner(
 
   async function checkCompleteness(opts: {
     lastInstructionId: { toString(): string } | null;
-    finalCursor: { toString(): string } | null;
-    streamSnapshotMaxId: { toString(): string } | null;
     namespaceBuffersEmpty: boolean;
   }): Promise<CompletenessResult> {
-    const {
-      lastInstructionId,
-      finalCursor,
-      streamSnapshotMaxId,
-      namespaceBuffersEmpty,
-    } = opts;
+    const { lastInstructionId, namespaceBuffersEmpty } = opts;
 
-    // Condition (ii): namespace buffers must be fully flushed
+    // Condition 1: namespace buffers must be fully flushed
     if (!namespaceBuffersEmpty) {
       return {
         ok: false,
@@ -320,34 +314,16 @@ export function createBootstrapRunner(
       };
     }
 
-    // Condition (i): cursor must have reached streamSnapshotMaxId
-    if (streamSnapshotMaxId != null) {
-      const snapshotStr = streamSnapshotMaxId.toString();
-      const cursorStr = finalCursor?.toString() ?? null;
-      if (cursorStr !== snapshotStr) {
-        return {
-          ok: false,
-          reason:
-            'Completeness check failed: cursor did not reach streamSnapshotMaxId',
-        };
-      }
-    }
-
     // No instructions emitted → empty DB, treat as OK
     if (lastInstructionId == null) {
       return { ok: true, reason: null };
     }
 
-    // Condition (iii): vault-manager has acknowledged processing of the last
-    // emitted instruction (processedAt != null). Poll until processed or until
-    // the verify timeout elapses — bootstrapState stays 'verifying' the whole
-    // time so the gateway keeps returning 503 while we wait.
-    //
-    // We poll rather than block on a change stream because the runner is
-    // intentionally lightweight; vault-manager normally processes within a few
-    // hundred ms but the timeout (default 5 min) tolerates slow or stuck
-    // processors and lets auto-retry handle persistent failures.
-    const deadline = Date.now() + verifyTimeoutMs;
+    // Condition 2: vault-manager has acknowledged processing of the last
+    // emitted instruction (processedAt != null). Poll until processed, or
+    // until vault-manager makes no progress for verifyTimeoutMs.
+    let oldestWaiting: string | null = null;
+    let deadline = Date.now() + verifyTimeoutMs;
     while (true) {
       const committed = await vaultInstruction.findOne({
         _id: lastInstructionId,
@@ -361,11 +337,30 @@ export function createBootstrapRunner(
       if (committed.processedAt != null) {
         return { ok: true, reason: null };
       }
+      if (committed.abandonedAt != null) {
+        return {
+          ok: false,
+          reason:
+            'Completeness check failed: vault-manager abandoned the last instruction',
+        };
+      }
+      // vault-manager applies instructions one at a time, roughly in this order.
+      // issuedAt alone keeps the { processedAt, issuedAt } index usable.
+      const oldest = await vaultInstruction.findOne(
+        { processedAt: null, abandonedAt: null },
+        { _id: 1 },
+        { sort: { issuedAt: 1 } },
+      );
+      const nowWaiting = oldest?._id.toString() ?? null;
+      if (nowWaiting !== oldestWaiting) {
+        oldestWaiting = nowWaiting;
+        deadline = Date.now() + verifyTimeoutMs;
+      }
       if (Date.now() >= deadline) {
         return {
           ok: false,
           reason:
-            'Completeness check failed: vault-manager did not process last instruction within timeout',
+            'Completeness check failed: vault-manager processed no instruction within timeout',
         };
       }
       await new Promise((resolve) =>
@@ -619,15 +614,8 @@ export function createBootstrapRunner(
       const doc = await readSingleton(vaultSyncState);
       const resumeCursor = forceWipe ? null : (doc?.bootstrapCursor ?? null);
 
-      // No trash/status filter — layering principle: vault-manager's isExcludedFromVault handles exclusion.
-      const query: Record<string, unknown> = {};
-      if (resumeCursor != null) {
-        query._id = { $gt: resumeCursor };
-      }
-
       let processed = 0;
       let lastInstructionId: { toString(): string } | null = null;
-      let finalCursor: { toString(): string } | null = null;
       // The gate decides each namespace's pages right before they are inserted
       // (see growi-vault-resilience design.md, BootstrapRunner).
       const namespaceBuffers = createAdmittedNamespaceBuffers({
@@ -645,9 +633,27 @@ export function createBootstrapRunner(
         },
       });
 
-      const cursor = pageModel.find(query).cursor();
+      // Only the pages up to the snapshot: a page created during the run is left
+      // to the incremental sync (growi-vault-resilience design.md, Decision 6).
+      // In _id order, so that bootstrapCursor is a valid resume point. No
+      // trash/status filter: vault-manager's isExcludedFromVault excludes them.
+      const pages =
+        snapshotMaxId == null
+          ? []
+          : pageModel
+              .find(
+                {
+                  _id: {
+                    $lte: snapshotMaxId,
+                    ...(resumeCursor != null && { $gt: resumeCursor }),
+                  },
+                },
+                null,
+                { sort: { _id: 1 } },
+              )
+              .cursor();
 
-      for await (const page of cursor) {
+      for await (const page of pages) {
         processed += 1;
 
         // Skip pages without revision (intermediate path pages)
@@ -662,7 +668,6 @@ export function createBootstrapRunner(
           );
         }
 
-        finalCursor = page._id;
         await vaultSyncState.updateOne(
           { _id: 'singleton' },
           {
@@ -688,12 +693,10 @@ export function createBootstrapRunner(
         },
       );
 
-      // --- Step 9: Completeness check (3 conditions AND)
+      // --- Step 9: Completeness check
       const namespaceBuffersEmpty = namespaceBuffers.isEmpty();
       const completeness = await checkCompleteness({
         lastInstructionId,
-        finalCursor,
-        streamSnapshotMaxId: snapshotMaxId as { toString(): string } | null,
         namespaceBuffersEmpty,
       });
 

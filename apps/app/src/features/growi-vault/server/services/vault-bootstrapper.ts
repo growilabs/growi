@@ -126,7 +126,11 @@ export const createVaultBootstrapper = (
     // pageModel is lazily resolved per start() call via a proxy-style wrapper
     pageModel: {
       estimatedDocumentCount: () => getPageModel().estimatedDocumentCount(),
-      find: (query: object) => getPageModel().find(query as never),
+      find: (
+        query: object,
+        projection?: object | null,
+        options?: object | null,
+      ) => getPageModel().find(query as never, projection, options),
       findOne: (
         query: object,
         projection?: object | null,
