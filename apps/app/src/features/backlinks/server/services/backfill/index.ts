@@ -13,4 +13,5 @@ export {
   PageLinkBackfillCron,
 } from './cron';
 export { resolveBackfillPacing } from './pacing';
+export { readBacklinksIndexState } from './panel-state';
 export { parseBackfillStartRequest } from './scope-request';
