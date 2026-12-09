@@ -239,7 +239,7 @@
 - Playwright の Chromium は、`PLAYWRIGHT_HOST_PLATFORM_OVERRIDE=ubuntu24.04-arm64` を付ければ開発コンテナで動く（導入済み）。
 - 管理 API の応答の本文は、包みのない `{ "mcpEnabled": boolean }` である。
 - HTTP ロガー（pino-http）は `crowi/index.ts` の `buildServer` で `setupExpressInit` の後に登録される。ルーターが応答するリクエストはアクセスログに出ない。401 と 403 は、ルーターが warn で 1 行ずつ記録する（`ip`、`reason`、403 では `origin`。要件 2.12、3.12）。成功したリクエストはアクセスログに出ないままである。ロガーを MCP ルートの直前へ移す案は、`growi-logger` の仕様の変更になる。pino-http の既定のシリアライザはリクエストのヘッダーをログに含めるので、移す前に `Authorization` の伏せ字が要る（本番形式のログでは未確認）。
-- マウントを `mongoSanitize()` の後に置くと、`params._meta` のドット入りキーが消える（`_meta: {}`）。セッションの後に置くと `Set-Cookie` が付く。どちらも `routes/mcp/index.integ.ts` の `as mounted by express-init` が検出する。
+- マウントを `mongoSanitize()` の後に置くと、`params._meta` のドット入りキーが消える（`_meta: {}`）。セッションの後に置くと `Set-Cookie` が付く。どちらも `routes/mcp/index.exclusive.integ.ts` の `as mounted by express-init` が検出する。
 - グローバルのレート制限（`server/routes/index.js`）はマウントより後にある。ルーターが応答したリクエストは通らないので、二重には数えられない。素通りしたリクエストは、グローバルの側で 1 回だけ数えられる。
 - 無効時（またはサイト URL 未設定時）の `/_api/v3/mcp` は、存在しないパスと同じ応答になる。未認証の POST は 404 の HTML、GET は `/login` への 302 である。
 - アクセストークンは `POST /_api/v3/personal-setting/access-token` で作る。`expiredAt` が必須である。

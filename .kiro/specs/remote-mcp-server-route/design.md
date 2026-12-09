@@ -997,7 +997,7 @@ HTTP の層のエラーと、ツールの結果としてのエラーを分ける
 ### Integration Tests
 
 - **認証の境界**（`access-token-authenticator.integ.ts`、MongoDB を使う）: 有効なトークン、期限切れ、スコープ不足、存在しないトークン、閲覧専用の利用者、有効（ACTIVE）でない利用者、`X-GROWI-ACCESS-TOKEN` だけ、クエリだけ、本文だけ、旧形式の API トークン（2.1〜2.6）。
-- **ルーターの処理の順序**（`routes/mcp/index.integ.ts`、`McpRequestHandler` は差し替える）:
+- **ルーターの処理の順序**（`routes/mcp/index.exclusive.integ.ts`、`McpRequestHandler` は差し替える。テストのリクエストはすべて同じ IP から届くので、各テストの前に回数の記録（`rlflx`）を丸ごと消す。そのため、専用のデータベースで動く `*.exclusive.integ.ts` にする）:
   - `/_api/v3/mcp/`、`/_api/v3/MCP`、`/_api/v3/mcp/xxx` は、有効で正しいトークンがあっても、存在しないパスと同じ応答になり、認証もハンドラも呼ばれない。
   - 無効のとき、存在しないパスと同じ応答になる（1.4）。有効でもサイト URL が未設定なら、同じ応答になる（1.10）。
   - ログインセッションの Cookie を送っても、Bearer が無ければ 401 になる（2.7）。401 に `WWW-Authenticate` と `Location` が無い（2.9）。
