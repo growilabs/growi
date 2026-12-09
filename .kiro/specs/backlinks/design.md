@@ -1206,9 +1206,12 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
 - **Skipped pages and the run over them (4.11–4.15).** A page a run skips stays inside the
   coverage boundary, so no date scope reaches it again. The job document therefore records it, and
   a separate scope walks the recorded pages.
-  - **Record.** `skippedPageEntries: { pageId, reason, skippedAt }[]`, where `reason` is `over_cap`
-    (the body is over the cap) or `failed` (every attempt failed). One entry per page: a later
-    skip of the same page replaces it.
+  - **Record.** `skippedPageEntries: { pageId, revisionId, reason, skippedAt }[]`, where
+    `revisionId` is the page's revision when it was skipped and `reason` is `over_cap` (the body
+    is over the cap) or `failed` (every attempt failed). One entry per page: a later skip of the
+    same page replaces it. A job document written before this field existed has no array; a
+    missing array reads as empty everywhere, and the checkpoint's merge treats it so (in an
+    update pipeline, `$filter` over a missing field yields null, so the merge starts from `[]`).
   - **Only the running loop writes the entries**, in the same fenced write as the checkpoint and
     the endings: it adds the pages skipped since the last checkpoint and removes the entries of
     the pages it indexed or found done (below), merged by `pageId` in one update. Start, Stop and
@@ -1219,12 +1222,14 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
     far above any expected count; no cap is added.
   - **Done rule, applied wherever the entries are read** (the admin GET's count and the first
     claim of a run over skipped pages): an entry is done when its page no longer exists, no longer
-    matches `BACKFILL_PAGE_CONDITION` (trashed or empty), or has `updatedAt > skippedAt`. The last
-    case is a page saved after it was skipped, which the live listener indexed with no cap. It is
-    a pure function (`backfill/skipped-pages.ts`) over the entries and one projection query of
-    their pages (`_id`, `updatedAt`, `status`, `isEmpty`). Accepted: a page whose live indexing
-    also failed after that save counts as done too, and waits for its next save, as any page the
-    live path fails on already does (research.md).
+    matches `BACKFILL_PAGE_CONDITION` (trashed or empty), or has a `revision` other than the
+    entry's `revisionId`. The last case is a page whose body was saved after it was skipped, which
+    the live listener indexed with no cap. The revision, not `updatedAt`, decides it: a rename
+    with `updateMetadata` bumps `updatedAt` and re-indexes nothing, and a revision id does not
+    depend on instance clocks agreeing. It is a pure function (`backfill/skipped-pages.ts`) over
+    the entries and one projection query of their pages (`_id`, `revision`, `status`, `isEmpty`).
+    Accepted: a page whose live indexing also failed after that save counts as done too, and waits
+    for its next save, as any page the live path fails on already does (research.md).
   - **The scope** is `{ kind: 'skipped', ignoreSizeCap }`, a fourth variant of the start request,
     stored in `requestedScope` and kept by Resume. `ignoreSizeCap` exists only on this variant, so
     no date scope can ask to ignore the cap.
@@ -1239,7 +1244,7 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
     stay recorded.
   - **Walk.** The usual keyset batches over the work set's ids, in `_id` order after the marker,
     with the usual pacing, checkpoints, claim and lease, Stop, Resume and retries. Per page, an
-    entry found done (the page was saved since the first claim) is removed without parsing. With
+    entry found done (its body was saved since the first claim) is removed without parsing. With
     `ignoreSizeCap` the run indexes `over_cap` pages with no cap; each can stall the thread for its
     whole parse (about 3.5–4.2 ms/KiB for table-dense bodies, so about 2.2–2.7 s at 640 KiB), and
     the limit of 100 bounds how many such stalls one run makes, not how long each is.
@@ -1256,7 +1261,9 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
   `skippedPages` is shown as its own count, never folded into the percent, so a finished run never
   reads as unfinished. Whenever an entry is recorded and not done: the number of pages not
   indexed, and of those the `over_cap` ones (which decides whether the opt-in is offered), counted
-  by the done rule when the state is read, only while `skippedPageEntries` is not empty. After a partial run: the number of
+  by the done rule when the state is read, only while `skippedPageEntries` is not empty. Like the
+  not-included count, only GET computes them; Start, Stop and Resume answer without them, and the
+  admin settings keep the last counts read until the next GET. After a partial run: the number of
   pages not included, which is the count of pages with `updatedAt < coveredSince`, so the line can
   say "about N older pages are not included". It is **computed when the state is read, not
   stored**, because pages are created and edited all the time and a stored figure would go stale.

@@ -674,8 +674,11 @@
     over skipped pages is allowed at `all`.
   - `failed` entries are retried in every such run; `over_cap` entries only with the opt-in, at most
     100 per run, oldest first.
-  - An entry is done when its page is gone, no longer walkable, or saved after it was skipped,
-    decided when the entries are read.
+  - An entry is done when its page is gone, no longer walkable, or its body was saved after it
+    was skipped (its revision changed), decided when the entries are read. PR #12461's option B
+    said `updatedAt > skippedAt`; the revision replaced it because a rename with
+    `updateMetadata` bumps `updatedAt` without re-indexing the page, and because a revision id does
+    not depend on instance clocks.
   - The same lifecycle as other runs, with the work set fixed at the first claim.
 - **Alternatives rejected**:
   - **An "ignore the cap" flag on the date scopes.** It would allow `all` pages with no cap, each
