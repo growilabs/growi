@@ -353,7 +353,7 @@ sequenceDiagram
 | 7.5 | 設定変更の記録 | AdminMcpSettingsApi | `addActivity` と `activityEvent.emit` | — |
 | 7.6 | トークンの値を記録しない | McpCallerContext | 呼び出し元の情報にトークンを含めない | — |
 | 7.7 | 種類を指定して絞り込める | ActivityActions、SelectActionDropdown | カテゴリ `Mcp` と `Admin` | — |
-| 7.8 | 既定の設定では記録しない | ActivityActions | どのグループにも入れない | — |
+| 7.8 | 既定の設定では記録しない。Large のグループでは、設定変更だけを記録する | ActivityActions | ツール呼び出しの 2 つは、どのグループにも入れない。設定変更は `LargeActionGroup` に入れる | — |
 | 8.1, 8.2 | AI チャットと suggest-path の結果を保つ | 既存の 2 ツール、searchPages、readPageContent | 既存の出力への写し | — |
 | 8.3 | 動かない状態で起動したプロセスは読み込まない | McpRouter、LazyMcpRequestHandler、drift spec | 動的な `import()` は、動く状態で認証済みのリクエストが届いたときだけ | 処理の流れ |
 | 8.4 | 既存 API のトークンの受け付け方を保つ | AccessTokenAuthenticator | `accessTokenParser` を変更しない | — |
@@ -871,7 +871,8 @@ export const isAllowedOrigin: (
 
 - ツールごとにアクションを分ける。アクションがツールの名前を表し、画面での検索（`SEARCH_PAGE`）やページ閲覧（`PAGE_VIEW`）と区別できる（7.1、7.2）。
 - 監査ログのカテゴリは、アクション名の接頭辞で決まる。`MCP_` に合うカテゴリが無いので、`SupportedActionCategory.MCP` と `McpActions` を足し、`SelectActionDropdown` に並べる（7.7）。
-- どのグループ（Essential / Small / Medium / Large）にも入れない。監査ログが有効で、管理者が追加の設定（`app:auditLogAdditionalActions`）でアクションを記録対象にしたときだけ残る（7.8）。
+- ツール呼び出しの 2 つは、どのグループ（Essential / Small / Medium / Large）にも入れない。監査ログが有効で、管理者が追加の設定（`app:auditLogAdditionalActions`）でアクションを記録対象にしたときだけ残る（7.8）。
+- 設定変更（`ADMIN_MCP_SETTING_UPDATE`）は、`LargeActionGroup` に入れる。ほかの管理の設定変更（`ADMIN_AI_SETTING_UPDATE` など）と同じ扱いで、監査ログの記録対象のグループを Large にしたときに残る。既定のグループは Small なので、既定の設定では残らない（7.8）。
 
 ### Admin
 

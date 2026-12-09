@@ -575,8 +575,7 @@ describe('ActivityService.shoudUpdateActivity for MCP actions', () => {
   it.each([
     'SMALL',
     'MEDIUM',
-    'LARGE',
-  ] as const)('does not record MCP actions with default settings (%s group)', (size) => {
+  ] as const)('does not record MCP actions in the %s group', (size) => {
     const service = serviceWith({
       'app:auditLogEnabled': true,
       'app:auditLogActionGroupSize': size,
@@ -584,6 +583,27 @@ describe('ActivityService.shoudUpdateActivity for MCP actions', () => {
     for (const action of mcpActions) {
       expect(service.shoudUpdateActivity(action)).toBe(false);
     }
+  });
+
+  it('records the MCP setting update, but not the tool calls, in the LARGE group', () => {
+    const service = serviceWith({
+      'app:auditLogEnabled': true,
+      'app:auditLogActionGroupSize': 'LARGE',
+    });
+
+    expect(
+      service.shoudUpdateActivity(
+        SupportedAction.ACTION_ADMIN_MCP_SETTING_UPDATE,
+      ),
+    ).toBe(true);
+    expect(
+      service.shoudUpdateActivity(SupportedAction.ACTION_MCP_TOOL_SEARCH_PAGES),
+    ).toBe(false);
+    expect(
+      service.shoudUpdateActivity(
+        SupportedAction.ACTION_MCP_TOOL_GET_PAGE_CONTENT,
+      ),
+    ).toBe(false);
   });
 
   it('records an MCP action once it is listed in the additional actions', () => {

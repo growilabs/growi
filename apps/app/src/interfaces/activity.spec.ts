@@ -822,13 +822,20 @@ describe('MCP activity declarations', () => {
     expect(AllSupportedActions).toEqual(expect.arrayContaining(allMcpActions));
   });
 
-  it('is not part of any action group, so it is opt-in via additional actions', () => {
-    for (const action of allMcpActions) {
+  it('keeps the tool actions out of every action group, so they are opt-in via additional actions', () => {
+    for (const action of toolActions) {
       expect(AllEssentialActions).not.toContain(action);
       expect(AllSmallGroupActions).not.toContain(action);
       expect(AllMediumGroupActions).not.toContain(action);
       expect(AllLargeGroupActions).not.toContain(action);
     }
+  });
+
+  it('puts the setting update in the large group only', () => {
+    expect(AllLargeGroupActions).toContain(settingAction);
+    expect(AllEssentialActions).not.toContain(settingAction);
+    expect(AllSmallGroupActions).not.toContain(settingAction);
+    expect(AllMediumGroupActions).not.toContain(settingAction);
   });
 
   it('exposes the Mcp category', () => {
