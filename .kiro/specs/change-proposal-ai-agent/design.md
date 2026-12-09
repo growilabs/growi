@@ -491,7 +491,7 @@ function normalizeLineEndings(text: string): string; // CRLF and lone CR -> LF
 function assembleEditBody(
   baseBody: string,
   edits: readonly StringEdit[],
-): { readonly ok: true; readonly body: string; readonly normalizedBase: string } | { readonly ok: false; readonly rejection: AssembleRejection };
+): { readonly ok: true; readonly body: string } | { readonly ok: false; readonly rejection: AssembleRejection };
 
 // group-operations.ts — operations as the AI sent them, before page lookup
 type RawOperation =
@@ -686,7 +686,7 @@ function findNarrowerReadsPerTarget(args: {
 ##### Service Interface
 ```typescript
 type ResolvedOperation =
-  | { readonly type: 'edit'; readonly page: { readonly id: string; readonly path: string }; readonly baseRevisionId: string; readonly normalizedBase: string; readonly body: string }
+  | { readonly type: 'edit'; readonly page: { readonly id: string; readonly path: string }; readonly baseRevisionId: string; readonly body: string }
   | { readonly type: 'create'; readonly path: string; readonly body: string }
   | { readonly type: 'move'; readonly page: { readonly id: string; readonly path: string }; readonly toPath: string };
 type ResolveRejection =
@@ -1056,7 +1056,6 @@ type ChangeproposalairecordsOperations {
   narrowerReadPageIds String[]                               @db.ObjectId
   page                ChangeproposalairecordsOperationsPage?
   baseRevisionId      String?                                @db.ObjectId
-  normalizedBase      String?
   body                String?
   path                String?
   toPath              String?

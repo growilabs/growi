@@ -236,7 +236,6 @@ export const resolveOperations = async (input: {
       type: 'edit',
       page: { id: slot.page.id, path: slot.page.path },
       baseRevisionId: revisionId,
-      normalizedBase: assembled.normalizedBase,
       body: assembled.body,
     });
   }

@@ -121,7 +121,6 @@ describe('change-proposal-ai routes', () => {
       type: 'edit',
       page: { id: page._id.toString(), path: page.path },
       baseRevisionId: getIdStringForRef(page.revision),
-      normalizedBase: 'base body',
       body: `new body of ${label}`,
       isAiSuggestion: true,
       narrowerReadPageIds: [],

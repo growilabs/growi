@@ -82,7 +82,6 @@ describe('AudienceFacts', () => {
     type: 'edit',
     page: { id, path: `${PREFIX}/edit` },
     baseRevisionId: newObjectId(),
-    normalizedBase: '',
     body: 'body',
   });
   const moveOf = (id: string): ResolvedOperation => ({

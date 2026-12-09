@@ -14,7 +14,6 @@ describe('assembleEditBody', () => {
     expect(result).toEqual({
       ok: true,
       body: '# Title\nfoo\nbaz\n',
-      normalizedBase: '# Title\nfoo\nbar\n',
     });
   });
 

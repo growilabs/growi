@@ -241,7 +241,7 @@
   - 結合試験で、一覧に無いページが新しく見つかったときに作られないこと（同じ求めを 2 回続けて送っても、2 回目が新しい一覧を確かめていなければ作られないこと）、一覧がそろっていれば作られることを確かめている
   - _Requirements: 5.8, 7.6_
   - _Boundary: HeldDraftService, ChangeProposalAi Routes, interfaces/held-draft.ts, design.md_
-- [ ] 8.3 保留中の案に元の本文を保存しない
+- [x] 8.3 保留中の案に元の本文を保存しない
   - 保留中の案の編集の Change オペレーションから `normalizedBase` を除く（保存したあとどこからも読まれず、衝突は core が元のリビジョンの ID で見つけるため）。schema・model の型・変換・組み立ての結果の受け渡しを合わせて直し、design.md の該当の行を直す
   - 既存の結合試験を通し、保留中の案の文書に元の本文が無いことを確かめている
   - _Requirements: 7.4_
@@ -274,3 +274,4 @@
 - 5.1（5.3 への申し送り）: `withReadRecording<TTool, TOut>` の `TOut` は道具の出力の型と結び付いていない（design.md の `ReadExtractor<ToolOutputOf<TTool>>` と違う）。5.3 で包むときに `ToolOutputOf<TTool>` を作って結び付ける。
 - 8.1: 最上位のページは `TOP_PAGE_PHRASES`（5 言語の「トップページ」「ルートページ」にあたる語）か ID のリンクのときだけ指定とする（要件 4.9）。2.3 の「`/` だけの指定」の件はこれで片付いた。5.3 は `WRITE_INSTRUCTIONS` に要件 6.6（確信が持てなければ書き込みの道具を呼ぶ前に尋ねる）を足す。6.1 の `buildBasedOnRequest` は、最上位のページの Change オペレーションだけパスの代わりに `/<pageId>` を入れる。
 - 8.2: 進める求めは `acknowledgedNarrowerReads?: { pageIds }`（無ければ確かめていない。記録が欠けた案だけのときは空の一覧で確かめる）。サーバーは確かめ直しで見つかった狭いページがすべて `pageIds` に入っているときだけ作り、足りなければ 409 `needs_reconfirmation`（一覧つき）を返す。3.5 の「確かめたが真偽値だけ」の件はこれで片付いた。6.4 の HeldDraftCard は、画面に出している一覧の ID をすべて送る。
+- 8.3: 保留中の案と `ResolvedOperation`・`assembleEditBody` の戻り値から `normalizedBase` を除いた。3.3 の 16MB の件はこれで片付いた。差分の表示は `baseRevisionId` で元のリビジョンを取り直す。

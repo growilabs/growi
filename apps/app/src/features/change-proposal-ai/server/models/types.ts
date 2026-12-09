@@ -7,7 +7,6 @@ export type ResolvedOperation =
       readonly type: 'edit';
       readonly page: { readonly id: string; readonly path: string };
       readonly baseRevisionId: string;
-      readonly normalizedBase: string;
       readonly body: string;
     }
   | { readonly type: 'create'; readonly path: string; readonly body: string }

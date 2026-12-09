@@ -14,11 +14,7 @@ export type AssembleRejection =
   | { readonly code: 'empty-result' };
 
 export type AssembleEditBodyResult =
-  | {
-      readonly ok: true;
-      readonly body: string;
-      readonly normalizedBase: string;
-    }
+  | { readonly ok: true; readonly body: string }
   | { readonly ok: false; readonly rejection: AssembleRejection };
 
 // CRLF and lone CR -> LF
@@ -64,5 +60,5 @@ export const assembleEditBody = (
     };
   }
 
-  return { ok: true, body, normalizedBase };
+  return { ok: true, body };
 };

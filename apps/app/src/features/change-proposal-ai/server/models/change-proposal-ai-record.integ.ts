@@ -33,7 +33,6 @@ const editOp = (isAiSuggestion = false): NewDraftOperation => ({
   type: 'edit',
   page: { id: PAGE_ID, path: '/ai-integ/a' },
   baseRevisionId: REVISION_ID,
-  normalizedBase: 'old\n',
   body: 'new\n',
   isAiSuggestion,
   narrowerReadPageIds: [],
@@ -127,7 +126,6 @@ describe('ChangeProposalAiRecord model (Prisma extension)', () => {
         type: 'edit',
         page: { id: PAGE_ID, path: '/ai-integ/a' },
         baseRevisionId: REVISION_ID,
-        normalizedBase: 'old\n',
         body: 'new\n',
       });
       expect(found?.expiresAt?.getTime()).toBe(
@@ -136,6 +134,20 @@ describe('ChangeProposalAiRecord model (Prisma extension)', () => {
       expect(found?.readPages).toStrictEqual([
         { pageId: PAGE_ID, path: '/ai-integ/a' },
       ]);
+    });
+
+    it('does not store the base text of an edit in the held draft document', async () => {
+      const created = await prisma.changeproposalairecords.createRecord(
+        heldInput(),
+        new Date(),
+      );
+
+      const raw = await rawRecord(created._id);
+
+      expect(raw?.operations).toHaveLength(2);
+      for (const op of raw?.operations ?? []) {
+        expect(op).not.toHaveProperty('normalizedBase');
+      }
     });
 
     it('does not return a held draft to another user', async () => {

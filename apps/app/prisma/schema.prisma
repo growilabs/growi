@@ -119,7 +119,6 @@ type ChangeproposalairecordsOperations {
   narrowerReadPageIds String[]                               @db.ObjectId
   page                ChangeproposalairecordsOperationsPage?
   baseRevisionId      String?                                @db.ObjectId
-  normalizedBase      String?
   body                String?
   path                String?
   toPath              String?

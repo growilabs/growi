@@ -42,7 +42,6 @@ const toResolvedOperation = (
         type,
         page: { id: page.id, path: page.path },
         baseRevisionId: required(row.baseRevisionId, 'baseRevisionId', type),
-        normalizedBase: required(row.normalizedBase, 'normalizedBase', type),
         body: required(row.body, 'body', type),
       };
     }
@@ -92,7 +91,6 @@ export const toOperationRow = (
         ...common,
         page: { id: op.page.id, path: op.page.path },
         baseRevisionId: op.baseRevisionId,
-        normalizedBase: op.normalizedBase,
         body: op.body,
       };
     case 'create':

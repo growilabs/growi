@@ -14,7 +14,6 @@ const emptyRow: ChangeproposalairecordsOperations = {
   narrowerReadPageIds: [],
   page: null,
   baseRevisionId: null,
-  normalizedBase: null,
   body: null,
   path: null,
   toPath: null,
@@ -30,7 +29,6 @@ describe('toDraftOperation', () => {
       narrowerReadPageIds: [NARROWER_PAGE_ID],
       page: { id: PAGE_ID, path: '/a' },
       baseRevisionId: REVISION_ID,
-      normalizedBase: 'old\n',
       body: 'new\n',
     });
 
@@ -41,21 +39,8 @@ describe('toDraftOperation', () => {
       narrowerReadPageIds: [NARROWER_PAGE_ID],
       page: { id: PAGE_ID, path: '/a' },
       baseRevisionId: REVISION_ID,
-      normalizedBase: 'old\n',
       body: 'new\n',
     });
-  });
-
-  it('keeps an empty normalized base of an edit (an empty page is a valid base)', () => {
-    const draft = toDraftOperation({
-      ...emptyRow,
-      page: { id: PAGE_ID, path: '/a' },
-      baseRevisionId: REVISION_ID,
-      normalizedBase: '',
-      body: 'new\n',
-    });
-
-    expect(draft).toMatchObject({ type: 'edit', normalizedBase: '' });
   });
 
   it('turns a create row into a create operation with only its path and body', () => {
@@ -102,7 +87,6 @@ describe('toDraftOperation', () => {
       {
         type: 'edit',
         baseRevisionId: REVISION_ID,
-        normalizedBase: '',
         body: 'b',
       },
     ],
@@ -111,16 +95,6 @@ describe('toDraftOperation', () => {
       {
         type: 'edit',
         page: { id: PAGE_ID, path: '/a' },
-        normalizedBase: '',
-        body: 'b',
-      },
-    ],
-    [
-      'edit without normalizedBase',
-      {
-        type: 'edit',
-        page: { id: PAGE_ID, path: '/a' },
-        baseRevisionId: REVISION_ID,
         body: 'b',
       },
     ],
@@ -130,7 +104,6 @@ describe('toDraftOperation', () => {
         type: 'edit',
         page: { id: PAGE_ID, path: '/a' },
         baseRevisionId: REVISION_ID,
-        normalizedBase: '',
       },
     ],
     ['create without path', { type: 'create', body: 'b' }],
@@ -167,7 +140,6 @@ describe('toOperationRow', () => {
       narrowerReadPageIds: [NARROWER_PAGE_ID],
       page: { id: PAGE_ID, path: '/a' },
       baseRevisionId: REVISION_ID,
-      normalizedBase: '',
       body: 'new',
     },
     {
