@@ -97,6 +97,13 @@ describe('readPageContentInputSchema', () => {
     );
   });
 
+  it('rejects a pagePath longer than 1,000 characters', () => {
+    expect(
+      readPageContentInputSchema.safeParse({ pagePath: `/${'a'.repeat(1000)}` })
+        .success,
+    ).toBe(false);
+  });
+
   it('rejects limit above 500', () => {
     expect(
       readPageContentInputSchema.safeParse({ pageId: PAGE_ID, limit: 501 })
@@ -354,6 +361,96 @@ describe('readPageContent', () => {
         kind: 'ok',
         page: { content: 'a\nb', hasMore: true },
       });
+    });
+  });
+
+  describe('content size cap (50,000 characters)', () => {
+    // 100 lines of 1,000 characters: 500 lines by count, far over the cap.
+    const line = 'x'.repeat(1000);
+    const longBody = Array.from({ length: 100 }, () => line).join('\n');
+
+    it('cuts at a line boundary, reports the lines returned as limit, and sets hasMore', async () => {
+      setupPageWithBody(longBody);
+
+      const result = await readPageContent(
+        { user },
+        parse({ pageId: PAGE_ID, offset: 1, limit: 100 }),
+      );
+
+      if (result.kind !== 'ok') {
+        expect.unreachable('expected an ok result');
+      }
+      const { content, limit, hasMore, truncated } = result.page;
+      // 49 lines of 1,000 characters plus 48 newlines is 49,048 characters; a
+      // 50th line would pass the cap.
+      expect(content?.length).toBe(49_048);
+      expect(content?.split('\n')).toHaveLength(49);
+      expect(limit).toBe(49);
+      expect(hasMore).toBe(true);
+      expect(truncated).toBeUndefined();
+    });
+
+    it('lets the caller read on from offset + limit without skipping a line', async () => {
+      const numbered = Array.from(
+        { length: 100 },
+        (_, i) => `${String(i + 1).padStart(3, '0')}${'x'.repeat(997)}`,
+      ).join('\n');
+      setupPageWithBody(numbered);
+
+      const first = await readPageContent(
+        { user },
+        parse({ pageId: PAGE_ID, offset: 1, limit: 100 }),
+      );
+      if (first.kind !== 'ok') {
+        expect.unreachable('expected an ok result');
+      }
+      const next = await readPageContent(
+        { user },
+        parse({
+          pageId: PAGE_ID,
+          offset: (first.page.offset ?? 0) + (first.page.limit ?? 0),
+          limit: 100,
+        }),
+      );
+
+      if (next.kind !== 'ok') {
+        expect.unreachable('expected an ok result');
+      }
+      expect(next.page.content?.startsWith('050')).toBe(true);
+    });
+
+    it('cuts a single line longer than the cap and marks it truncated', async () => {
+      setupPageWithBody(`${'y'.repeat(60_000)}\nsecond`);
+
+      const result = await readPageContent(
+        { user },
+        parse({ pageId: PAGE_ID, offset: 1, limit: 10 }),
+      );
+
+      expect(result).toMatchObject({
+        kind: 'ok',
+        page: { limit: 1, hasMore: true, truncated: true },
+      });
+      if (result.kind === 'ok') {
+        expect(result.page.content?.length).toBe(50_000);
+      }
+    });
+
+    it('leaves a range within the cap unchanged', async () => {
+      setupPageWithBody('a\nb\nc');
+
+      const result = await readPageContent(
+        { user },
+        parse({ pageId: PAGE_ID, offset: 1, limit: 2 }),
+      );
+
+      expect(result).toMatchObject({
+        kind: 'ok',
+        page: { content: 'a\nb', limit: 2, hasMore: true },
+      });
+      if (result.kind === 'ok') {
+        expect(result.page.truncated).toBeUndefined();
+      }
     });
   });
 });

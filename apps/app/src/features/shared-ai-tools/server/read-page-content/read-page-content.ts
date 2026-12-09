@@ -54,8 +54,14 @@ export const pageContentSchema = z.object({
   // the heading list instead.
   content: z.string().optional(),
   offset: z.number().int().positive().optional(),
+  // The number of lines the content covers: the requested limit, or fewer
+  // when the content was cut at the size cap, so that offset + limit is
+  // always where to read on.
   limit: z.number().int().positive().optional(),
   hasMore: z.boolean().optional(),
+  // Present (true) only when the last returned line was itself longer than
+  // the size cap and is cut mid-line.
+  truncated: z.boolean().optional(),
   // Present only on the first call (offset omitted).
   outline: z.array(outlineEntrySchema).optional(),
 });
@@ -129,6 +135,30 @@ const scanBody = (
   return { totalLines, slice, hasMore: sliceTo < totalLines };
 };
 
+// A line count alone does not bound the response: one line can be megabytes.
+const MAX_CONTENT_CHARS = 50_000;
+const MAX_PAGE_PATH_CHARS = 1000;
+
+// Cuts a line range to the size cap, at a line boundary where there is one.
+const capContent = (
+  slice: string,
+): { content: string; lines: number | null; truncated: boolean } => {
+  if (slice.length <= MAX_CONTENT_CHARS) {
+    return { content: slice, lines: null, truncated: false };
+  }
+  const cutAt = slice.lastIndexOf('\n', MAX_CONTENT_CHARS);
+  if (cutAt === -1) {
+    // The first line alone passes the cap.
+    return {
+      content: slice.slice(0, MAX_CONTENT_CHARS),
+      lines: 1,
+      truncated: true,
+    };
+  }
+  const content = slice.slice(0, cutAt);
+  return { content, lines: content.split('\n').length, truncated: false };
+};
+
 export const readPageContentInputSchema = z
   .object({
     pageId: z
@@ -138,7 +168,11 @@ export const readPageContentInputSchema = z
       })
       .optional()
       .describe('MongoDB ObjectId of the page'),
-    pagePath: z.string().optional().describe('Page path starting with "/"'),
+    pagePath: z
+      .string()
+      .max(MAX_PAGE_PATH_CHARS)
+      .optional()
+      .describe('Page path starting with "/"'),
     offset: z
       .number()
       .int()
@@ -154,7 +188,9 @@ export const readPageContentInputSchema = z
       .max(500)
       .optional()
       .default(200)
-      .describe('Maximum lines to return (default 200, max 500).'),
+      .describe(
+        'Maximum lines to return (default 200, max 500). The content is also capped at 50,000 characters per call: when it is cut, `limit` in the result is the number of lines actually returned and `hasMore` is true, so read on from `offset` + `limit`.',
+      ),
   })
   .refine((input) => input.pageId != null || input.pagePath != null, {
     message: 'Either pageId or pagePath must be provided',
@@ -251,12 +287,15 @@ export const readPageContent = async (
 
     const outline = includeOutline ? extractOutline(body) : undefined;
 
+    const capped = capContent(slice);
     const contentFields = includeContent
       ? {
-          content: slice,
+          content: capped.content,
           offset: startLine,
-          limit,
-          hasMore,
+          limit: capped.lines ?? limit,
+          // A cut always leaves lines (or the rest of a line) unread.
+          hasMore: hasMore || capped.lines != null,
+          ...(capped.truncated ? { truncated: true } : {}),
         }
       : undefined;
 

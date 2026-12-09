@@ -56,6 +56,14 @@ const buildSearchService = (
 
 const defaultInput = searchPagesInputSchema.parse({ query: 'hello' });
 
+describe('searchPagesInputSchema', () => {
+  it('rejects a query longer than 500 characters', () => {
+    expect(
+      searchPagesInputSchema.safeParse({ query: 'a'.repeat(501) }).success,
+    ).toBe(false);
+  });
+});
+
 describe('searchPages', () => {
   beforeEach(() => {
     vi.clearAllMocks();

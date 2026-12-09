@@ -9,10 +9,13 @@ import loggerFactory from '~/utils/logger';
 
 const logger = loggerFactory('growi:features:shared-ai-tools:search-pages');
 
+const MAX_QUERY_CHARS = 500;
+
 export const searchPagesInputSchema = z.object({
   query: z
     .string()
     .min(1)
+    .max(MAX_QUERY_CHARS)
     .describe(
       [
         'Search query for the GROWI wiki full-text index.',

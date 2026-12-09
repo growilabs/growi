@@ -41,7 +41,7 @@
 - 認可サーバーが発行するトークンの検証、401 への認可サーバーの案内の追加、well-known（`remote-mcp-server-oauth`）。
 - アクセストークンの発行・失効・一覧、`accessTokenParser` の約束。この spec は `accessTokenParser` を変更しない。MCP エンドポイント（`/_api/v3/mcp`）の認証では使わない。管理 API（`/_api/v3/mcp-settings`）は、他の管理 API と同じく `accessTokenParser` を使う。
 - 全文検索とページ閲覧の権限判定そのもの（`SearchService`、`Page.findByIdAndViewer` / `findByPathAndViewer`）。
-- エージェント用のツール（`fullTextSearchTool`、`getPageContentTool`、`limitedSearchTool`）の入出力の約束。取り出しの前後で変えない。例外は、`getPageContentTool` の次の 3 点である（要件 8.1 の (a) と (b)。research.md の Decision）。入力の `pageId` は ObjectId の形式を検証する。`security:disableUserPages` が有効のとき、ユーザーページは `not_found_or_forbidden` になる。LLM に渡る説明文（ツールの description と、入力の `offset` の説明）のうち、`offset` を省いたときに返る内容の誤りを直した。出力の形は変えていない。
+- エージェント用のツール（`fullTextSearchTool`、`getPageContentTool`、`limitedSearchTool`）の入出力の約束。取り出しの前後で変えない。例外は、次のとおりである（要件 8.1 の (a)〜(c)。research.md の Decision）。入力の長さに上限を設けた（`query` は 500 文字、`pagePath` は 1,000 文字）。`getPageContentTool` が 1 回に返す本文は 50,000 文字までで、切ったときは、`limit` が実際に返した行数になり、`hasMore` が `true` になる。1 行だけで上限を超える行は途中で切り、`truncated: true` を付ける（出力に足した、省略できる項目）。そのほかは、`getPageContentTool` の次の 3 点である。入力の `pageId` は ObjectId の形式を検証する。`security:disableUserPages` が有効のとき、ユーザーページは `not_found_or_forbidden` になる。LLM に渡る説明文（ツールの description と、入力の `offset` の説明）のうち、`offset` を省いたときに返る内容の誤りを直した。出力の形は変えていない。
 - 監査ログの記録対象を決める仕組み（グループ、追加・除外の設定）。
 
 ### Allowed Dependencies
@@ -731,6 +731,7 @@ export const createGrowiMcpServerFactory: (
 - 例外は、`kind: 'failed'` の値にして返す。文面をどう扱うかは、呼び出す側が決める。
 - 「全文検索が使えない」の判定は、既存のツールと同じ `searchService.isElasticsearchEnabled === false` とする。接続先が落ちている場合は例外になり、`failed` として返る。MCP では、前者が「使えない」、後者が「失敗した」と伝わる。
 - `@mastra/*` を読み込まない。
+- **1 回の応答の大きさを、行数だけでなく文字数でも抑える。** `readPageContent` が返す `content` は 50,000 文字までとする。求められた行の範囲がこれを超えるときは、収まる最後の行の区切りで切り、`hasMore` を `true` に、`limit` を実際に返した行数にする。呼び出す側は、`offset` + `limit` から続きを読めば、行を飛ばさない。1 行だけで上限を超える行は、行の途中で切り、`truncated: true` を付ける（その行の残りは読めない）。入力の `query` は 500 文字、`pagePath` は 1,000 文字までとする。これまでは行数の上限（500 行）しか無く、1 行の長さに上限が無かった。外部のクライアントが、利用者あたり毎分 120 回まで呼べるようになるので、上限を設ける。`offset` を省いた呼び出しで見出しの一覧を作るための、ページ全体の解析は変えていない（research.md の Decision「1 回に返す本文の大きさを、文字数でも抑える」）。
 - **クライアントの入力が原因のことで、warn や error のログを出さない。** ページの ID は、入力スキーマが `@growi/core` の `isValidObjectId` で検証する。形式の合わない値は、ツールの中身に届く前に入力のエラーになり、Mongoose の CastError による error のログは出ない。全文検索の接続先が設定されていないことは、debug で記録する（設定しないのは管理者の選択で、異常ではない）。warn と error は、サーバー側の異常のために残す（research.md の Decision「ページの ID の形式を、入力スキーマで検証する」）。
 - **結果の中身の形は、ここの zod スキーマが唯一の定義である。** 検索のヒットは `searchPageHitSchema`、ページの本文は `pageContentSchema` で定義し、型（`SearchPageHit`、`PageContent`）はスキーマから導く。エージェント用のツールと MCP 用のツールは、出力スキーマの中にこの 2 つを埋め込み、同じ形を自分では書かない。別々に書くと、省略できる項目を足したときに、足し忘れたツールで項目が黙って落ちる（型検査では検出できない）。
 - 共有するのは、結果の中身の形だけである。結果の外側の形（`result` の種類、`reason` と `message`）と、ツールの説明文は、ツールごとに持つ。相手（GROWI の中のエージェントと、外部の MCP クライアント）が違うためである。
@@ -763,7 +764,7 @@ export const searchPages: (
 // read-page-content.ts
 export const readPageContentInputSchema: z.ZodType<ReadPageContentInput>;
 
-export const pageContentSchema: z.ZodObject<...>; // pageId、path、updatedAt?、totalLines、content?、offset?、limit?、hasMore?、outline?
+export const pageContentSchema: z.ZodObject<...>; // pageId、path、updatedAt?、totalLines、content?、offset?、limit?、hasMore?、truncated?、outline?
 export type PageContent = z.infer<typeof pageContentSchema>;
 
 export type ReadPageContentResult =
