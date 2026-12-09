@@ -555,6 +555,8 @@
     "save_success": "Le paramètre d'intégration MCP a été mis à jour",
     "copied": "URL du point de terminaison MCP copiée",
     "copy_failed": "Échec de la copie de l'URL du point de terminaison MCP",
+    "load_failed": "Échec du chargement du paramètre de l'intégration MCP.",
+    "retry": "Réessayer",
     "site_url_warning": "'URL du site' n'est pas renseigné : l'intégration MCP ne fonctionne pas tant qu'il ne l'est pas. Remplir depuis"
   },
   "change_proposal_settings": {

@@ -557,6 +557,8 @@
     "save_success": "MCP integration setting has been updated",
     "copied": "Copied the MCP endpoint URL",
     "copy_failed": "Failed to copy the MCP endpoint URL",
+    "load_failed": "Failed to load the MCP integration setting.",
+    "retry": "Retry",
     "site_url_warning": "'Site URL' is NOT set, so MCP integration does not work until it is set. Set it from the"
   },
   "change_proposal_settings": {

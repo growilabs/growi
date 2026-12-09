@@ -557,6 +557,8 @@
     "save_success": "MCP 集成设置已更新",
     "copied": "已复制 MCP 端点 URL",
     "copy_failed": "复制 MCP 端点 URL 失败",
+    "load_failed": "加载 MCP 集成设置失败。",
+    "retry": "重试",
     "site_url_warning": "未设置“主页 URL”，在设置之前 MCP 集成无法工作。请通过以下页面设置："
   },
   "change_proposal_settings": {

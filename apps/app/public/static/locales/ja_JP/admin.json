@@ -556,6 +556,8 @@
     "save_success": "MCP 連携の設定を更新しました",
     "copied": "MCP エンドポイントの URL をコピーしました",
     "copy_failed": "MCP エンドポイントの URL をコピーできませんでした",
+    "load_failed": "MCP 連携の設定を読み込めませんでした。",
+    "retry": "再試行",
     "site_url_warning": "「サイト URL」が設定されていないため、設定するまで MCP 連携は動きません。次のページから設定してください:"
   },
   "change_proposal_settings": {

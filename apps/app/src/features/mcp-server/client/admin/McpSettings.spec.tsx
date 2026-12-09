@@ -245,4 +245,36 @@ describe('McpSettings', () => {
     expect(screen.getByRole('switch')).toBeChecked();
     expect(screen.queryByDisplayValue(/_api\/v3\/mcp/)).not.toBeInTheDocument();
   });
+  describe('when the setting cannot be loaded', () => {
+    it('shows the section with an error instead of rendering nothing', async () => {
+      mocks.apiv3Get.mockRejectedValue(new Error('network down'));
+
+      renderSection();
+
+      expect(
+        await screen.findByText(text('mcp_settings.load_failed')),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole('heading', { name: text('mcp_settings.heading') }),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+    });
+
+    it('loads the setting again when retry is pressed', async () => {
+      mocks.apiv3Get.mockRejectedValueOnce(new Error('network down'));
+      mocks.apiv3Get.mockResolvedValue({ data: { mcpEnabled: true } });
+      renderSection();
+
+      await userEvent.click(
+        await screen.findByRole('button', {
+          name: text('mcp_settings.retry'),
+        }),
+      );
+
+      expect(await screen.findByRole('switch')).toBeChecked();
+      expect(
+        screen.queryByText(text('mcp_settings.load_failed')),
+      ).not.toBeInTheDocument();
+    });
+  });
 });

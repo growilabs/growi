@@ -535,6 +535,8 @@
     "save_success": "MCP 연동 설정을 업데이트했습니다",
     "copied": "MCP 엔드포인트 URL을 복사했습니다",
     "copy_failed": "MCP 엔드포인트 URL을 복사하지 못했습니다",
+    "load_failed": "MCP 연동 설정을 불러오지 못했습니다.",
+    "retry": "다시 시도",
     "site_url_warning": "'사이트 URL'이 설정되지 않아 설정하기 전까지 MCP 연동이 동작하지 않습니다. 다음 페이지에서 설정하십시오:"
   },
   "change_proposal_settings": {

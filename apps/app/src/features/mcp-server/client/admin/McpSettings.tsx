@@ -16,7 +16,7 @@ import { useMcpSettings } from './use-mcp-settings';
 export const McpSettings = (): JSX.Element | null => {
   const { t } = useTranslation('admin');
   const siteUrl = useSiteUrl();
-  const { data, save } = useMcpSettings();
+  const { data, error, mutate, save } = useMcpSettings();
   const switchId = useId();
 
   // `null` means "no edit yet": the switch follows the saved value.
@@ -24,7 +24,21 @@ export const McpSettings = (): JSX.Element | null => {
   const [isSaving, setIsSaving] = useState(false);
 
   if (data == null) {
-    return null;
+    // Still loading: render nothing rather than an empty frame.
+    if (error == null) {
+      return null;
+    }
+    return (
+      <section data-testid="mcp-settings" className="mt-5">
+        <h2 className="fs-4 fw-bold mb-3">{t('mcp_settings.heading')}</h2>
+        <Alert color="danger" className="mb-3">
+          {t('mcp_settings.load_failed')}
+        </Alert>
+        <Button color="secondary" outline onClick={() => mutate()}>
+          {t('mcp_settings.retry')}
+        </Button>
+      </section>
+    );
   }
 
   const isSiteUrlSet = siteUrl != null && siteUrl !== '';
