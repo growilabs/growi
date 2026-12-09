@@ -476,7 +476,7 @@ interface VaultDispatcher {
 - RenameGate の判定と権限の読み直しは非同期なので、`onPageChanged`・`onPageRenamed`・`onPagesRelocated` は、ページごとの列で、同じページのイベントを届いた順に処理する（先のイベントの `upsert` が、後のイベントの `remove` より後に積まれないように）。複数のページを扱う `onPagesRelocated` のバッチは、そのページのどれかについて先に届いた処理がすべて終わるのを待ってから始まり、それらのページについて後に届いた処理はバッチが終わるのを待つ。失敗した処理は後の処理を止めない（理由は research.md の Decision 17）
 - `admit` が失敗した（DB の一時的な失敗など）ときは、WARN ログを残し、イベントのパスで `write` として書く。保存は遅らせず、失敗させない（要件 4.17）
 - `onPageRenamed`、`onBulkOperation`、`onPagesRelocated`（改名の処理そのものが出す指示）は RenameGate を通さない（要件 4.16）
-- `delete` は保留しない（ページはもう DB に無いので、改名の終了時に書くものが無い）。`admit` も通さない。ただし、システムが行う完全削除（`deletePageCompletelyBySystem`）と、それと一緒に削除される配下のページは `canOperate` を通らないので、走っている改名・止まった改名の範囲でも削除される。改名はフォルダを先に動かすので、DB でまだ動いていないページのファイルが新パスの側にあることがある。そこで、ACL 変更と同じく RenameGate の `renamesCovering(pagePath)` で削除直前のパスを範囲に含む改名を読み、`pathsAcrossRenames(pagePath, renames)` が返すパスのすべてに `remove` を出す。範囲外なら削除直前のパス 1 件だけになる。`renamesCovering` が失敗したときは、ACL 変更と同じく WARN ログを残し、改名が無いものとして削除直前のパスにだけ出す。読み取りから `remove` を積み終えるまでは、RenameGate の判定を待っている処理と同じく扱い、フォルダの移動（`rename-prefix`）はそれを待つ
+- `delete` は保留しない（ページはもう DB に無いので、改名の終了時に書くものが無い）。`admit` も通さない。ただし、システムが行う完全削除（`deletePageCompletelyBySystem`）と、それと一緒に削除される配下のページは `canOperate` を通らないので、走っている改名・止まった改名の範囲でも削除される。改名はフォルダを先に動かすので、DB でまだ動いていないページのファイルが新パスの側にあることがある。そこで、ACL 変更と同じく RenameGate の `renamesCovering(pagePath)` で削除直前のパスを範囲に含む改名を読み、`pathsAcrossRenames(pagePath, renames)` が返すパスのすべてに `remove` を出す（入れ子の改名での取り除きすぎの扱いは research.md の Decision 16）。範囲外なら削除直前のパス 1 件だけになる。`renamesCovering` が失敗したときは、ACL 変更と同じく WARN ログを残し、改名が無いものとして削除直前のパスにだけ出す。読み取りから `remove` を積み終えるまでは、RenameGate の判定を待っている処理と同じく扱い、フォルダの移動（`rename-prefix`）はそれを待つ
 
 **coalesce 挙動**
 
