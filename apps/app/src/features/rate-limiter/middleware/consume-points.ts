@@ -32,14 +32,10 @@ export const resolveMaxRequests = (
 
 export const consumePoints = async (
   method: string,
-  key: string | null,
+  key: string,
   customizedConfig?: IApiRateLimitConfig,
   maxRequestsMultiplier?: number,
-): Promise<RateLimiterRes | undefined> => {
-  if (key == null) {
-    return;
-  }
-
+): Promise<RateLimiterRes> => {
   const maxRequests = resolveMaxRequests(
     method,
     customizedConfig,
