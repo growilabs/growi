@@ -43,9 +43,10 @@ const isWithinLimit = async (
   }
 };
 
-// Runs every check in front of the heavy layer. Returns the caller, or null
-// once a rejection has been written.
-const admit = async (
+// Runs every check in front of the heavy layer (rate limits, Origin,
+// authentication, batch). Returns the caller, or null once a rejection has
+// been written.
+const resolveCallerOrReject = async (
   req: Request,
   res: Response,
 ): Promise<McpCallerContext | null> => {
@@ -126,7 +127,7 @@ const serveEndpointRequest = async (
     return;
   }
 
-  const caller = await admit(req, res);
+  const caller = await resolveCallerOrReject(req, res);
   if (caller == null) {
     return;
   }
