@@ -37,7 +37,7 @@
   - CR と LF の組のページに LF の指示を適用できること、割合と最低の長さの境目、空になる場合を単体試験で確かめている
   - _Requirements: 2.2, 2.7, 2.8_
   - _Boundary: Domain Pure Functions（assemble-edit-body）_
-- [ ] 2.2 (P) 1 回の呼び出しの中の Change オペレーションのまとめと組み合わせの検査を作る
+- [x] 2.2 (P) 1 回の呼び出しの中の Change オペレーションのまとめと組み合わせの検査を作る
   - 同じページへの編集の置き換えの指示を書かれた順につなげて 1 つにする。作るページへの編集、移動 2 つ以上、空の本文の新規作成、同じパスの新規作成の重なり、Change オペレーションが空の場合を断る
   - 1.2 で作った仮のファイルの中身を書く。barrel は書き換えない
   - まとめる順と、断る場合のそれぞれを単体試験で確かめている
@@ -235,3 +235,4 @@
 - 1.3: 記録の model の型（`ResolvedOperation`・`DraftOperation` など）は `server/models/types.ts` にある。3.3 以降はここから import し、同じ型を作り直さない。
 - 1.4: `change_proposal_chat.*` に 48 キーを足した。6.x の部品は新しいキーを作らず、これを使う（足りなければ 5 言語で足す）。ボタン `approve`・`approve_all`・`approve_again`・`skip`・`discard_rest`・`revert`・`revert_all`・`recreate_with_ai`・`follow_up.button`・`rework.button`・`rework.approval_note`、`ai_suggestion`・`ai_suggestion_note`、`held.{title,proceed,cancel,remove_and_proceed,ask_ai_again,reconfirm_notice}`、`narrower_read.{description,acknowledge}`、`new_conversation_note`、`placement.{title,description,loading,none}`、`action_failed`、`hold_reason.*`（`HoldReason` の値のハイフンをアンダースコアにしたキー）、`request.{follow_up,rework}`、`confirm_error.*`（13 個）、`per_page_notifications.{label,help,update_failed}`。AiRecordSection の文言は 6.6 で足す。
 - 2.1: 大きく消える判定は research.md の Decision どおり「元が 400 文字以上で、結果が半分未満なら断る」（ちょうど半分は受け付ける）。requirements.md 2.8 の「割合以上短くなる場合」と言い方が 1 文字分食い違うので、ユーザーに確かめる。
+- 2.2: `groupOperations` の成功の結果は `sourceIndexes`（まとめた Change オペレーションごとに、それを作った AI の Change オペレーションのうち最初の番号）を持つ。3.3 の `resolveOperations` と 3.4 は、これを引き継いで断る理由や core の `index` を AI の並びの番号に直す（3.3 で受け取り方を決める）。

@@ -507,7 +507,7 @@ type GroupRejection =
   | { readonly code: 'duplicate-create-path'; readonly operationIndex: number };
 // Merges edits that share the same PageRef key; resolved-id duplicates are merged again after lookup.
 function groupOperations(ops: readonly RawOperation[]):
-  { readonly ok: true; readonly operations: readonly RawOperation[] } | { readonly ok: false; readonly rejection: GroupRejection };
+  { readonly ok: true; readonly operations: readonly RawOperation[]; readonly sourceIndexes: readonly number[] /* input index of the first AI operation behind each grouped operation */ } | { readonly ok: false; readonly rejection: GroupRejection };
 
 // user-specified-targets.ts
 type UserText = readonly string[]; // text parts of user-role messages only
