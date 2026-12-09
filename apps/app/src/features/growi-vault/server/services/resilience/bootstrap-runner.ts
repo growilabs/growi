@@ -12,6 +12,12 @@ import type { VaultInstructionModel } from '~/features/growi-vault/server/models
 import type { VaultSyncStateModel } from '~/features/growi-vault/server/models/vault-sync-state';
 import loggerFactory from '~/utils/logger';
 
+import { createAdmittedNamespaceBuffers } from '../admitted-namespace-buffers';
+import type { RenameGate } from '../rename-gate';
+import type {
+  PageGrantState,
+  VaultNamespaceMapper,
+} from '../vault-namespace-mapper';
 import { createBootstrapHeartbeat } from './bootstrap-heartbeat';
 import type { BootstrapState, TriggerSource } from './bootstrap-state-machine';
 import { transition } from './bootstrap-state-machine';
@@ -111,7 +117,7 @@ export interface VaultResilienceLayer {
 // Internal page document type used in streaming
 // ---------------------------------------------------------------------------
 
-interface StreamedPageDoc {
+interface StreamedPageDoc extends PageGrantState {
   _id: { toString(): string };
   path: string | null | undefined;
   revision: { toString(): string } | null | undefined;
@@ -166,11 +172,9 @@ export interface BootstrapRunnerDeps {
     ): Promise<StreamedPageDoc | null>;
   };
   /** Namespace mapper for ACL-based routing. */
-  namespaceMapper: {
-    computePageNamespaces(page: StreamedPageDoc): {
-      current: readonly string[];
-    };
-  };
+  namespaceMapper: Pick<VaultNamespaceMapper, 'computePageNamespaces'>;
+  /** Decides whether each read page may be written now, at which path and by which grant. */
+  renameGate: Pick<RenameGate, 'admitMany'>;
   /** Retry configuration. */
   retryConfig: RetryConfig;
   /** Heartbeat refresh interval in ms. */
@@ -242,36 +246,6 @@ async function readSingleton(
   return doc as (SyncStateFields & { _id: string }) | null;
 }
 
-interface BulkUpsertEntry {
-  pageId: string;
-  pagePath: string;
-  revisionId: string;
-}
-
-/** Flush accumulated namespace buffers as bulk-upsert instructions. */
-async function flushBuffers(
-  buffers: Map<string, BulkUpsertEntry[]>,
-  vaultInstruction: BootstrapRunnerDeps['vaultInstruction'],
-): Promise<{ lastInstructionId: { toString(): string } | null }> {
-  let lastId: { toString(): string } | null = null;
-  const flushEntries = [...buffers.entries()].filter(
-    ([, entries]) => entries.length > 0,
-  );
-
-  for (const [namespace, entries] of flushEntries) {
-    // Sequential flush preserves ordering of instructions
-    // biome-ignore lint/performance/noAwaitInLoops: sequential flush preserves instruction order
-    const doc = await vaultInstruction.create({
-      op: 'bulk-upsert',
-      payload: { namespace, entries },
-      issuedAt: new Date(),
-    });
-    lastId = (doc as { _id: { toString(): string } })._id;
-    buffers.set(namespace, []);
-  }
-  return { lastInstructionId: lastId };
-}
-
 /** Map TriggerSource to BootstrapEnvValue for the resolver. */
 function triggerSourceToEnvValue(src: TriggerSource): BootstrapEnvValue {
   if (src === 'env-force') return 'force';
@@ -292,6 +266,7 @@ export function createBootstrapRunner(
     vaultInstruction,
     pageModel,
     namespaceMapper,
+    renameGate,
     retryConfig,
     heartbeatIntervalMs,
     heartbeatStaleMs,
@@ -647,11 +622,24 @@ export function createBootstrapRunner(
         query._id = { $gt: resumeCursor };
       }
 
-      const CHUNK_SIZE = 1000;
-      const namespaceBuffers = new Map<string, BulkUpsertEntry[]>();
       let processed = 0;
       let lastInstructionId: { toString(): string } | null = null;
       let finalCursor: { toString(): string } | null = null;
+      // The gate decides each namespace's pages right before they are inserted
+      // (see growi-vault-resilience design.md, BootstrapRunner).
+      const namespaceBuffers = createAdmittedNamespaceBuffers({
+        renameGate,
+        namespaceMapper,
+        chunkSize: 1000,
+        insert: async (namespace, entries) => {
+          const doc = await vaultInstruction.create({
+            op: 'bulk-upsert',
+            payload: { namespace, entries: [...entries] },
+            issuedAt: new Date(),
+          });
+          lastInstructionId = (doc as { _id: { toString(): string } })._id;
+        },
+      });
 
       const cursor = pageModel.find(query).cursor();
 
@@ -659,46 +647,15 @@ export function createBootstrapRunner(
         processed += 1;
 
         // Skip pages without revision (intermediate path pages)
-        if (page.revision == null) {
-          finalCursor = page._id;
-          await vaultSyncState.updateOne(
-            { _id: 'singleton' },
+        if (page.revision != null) {
+          await namespaceBuffers.add(
             {
-              $set: {
-                bootstrapCursor: page._id,
-                bootstrapProcessed: processed,
-              },
+              pageId: page._id.toString(),
+              pagePath: page.path ?? '',
+              revisionId: page.revision.toString(),
             },
+            page,
           );
-          continue;
-        }
-
-        const { current: namespaces } =
-          namespaceMapper.computePageNamespaces(page);
-
-        for (const ns of namespaces) {
-          if (!namespaceBuffers.has(ns)) {
-            namespaceBuffers.set(ns, []);
-          }
-          const buf = namespaceBuffers.get(ns) ?? [];
-          buf.push({
-            pageId: page._id.toString(),
-            pagePath: page.path ?? '',
-            revisionId: page.revision.toString(),
-          });
-          namespaceBuffers.set(ns, buf);
-
-          if (buf.length >= CHUNK_SIZE) {
-            // biome-ignore lint/performance/noAwaitInLoops: sequential flush preserves instruction order
-            const docCreated = await vaultInstruction.create({
-              op: 'bulk-upsert',
-              payload: { namespace: ns, entries: buf },
-              issuedAt: new Date(),
-            });
-            lastInstructionId = (docCreated as { _id: { toString(): string } })
-              ._id;
-            namespaceBuffers.set(ns, []);
-          }
         }
 
         finalCursor = page._id;
@@ -714,13 +671,7 @@ export function createBootstrapRunner(
       }
 
       // --- Step 7: Flush remaining buffers
-      const { lastInstructionId: flushedId } = await flushBuffers(
-        namespaceBuffers,
-        vaultInstruction,
-      );
-      if (flushedId != null) {
-        lastInstructionId = flushedId;
-      }
+      await namespaceBuffers.flushAll();
 
       // --- Step 8: Transition to verifying
       await vaultSyncState.updateOne(
@@ -734,9 +685,7 @@ export function createBootstrapRunner(
       );
 
       // --- Step 9: Completeness check (3 conditions AND)
-      const namespaceBuffersEmpty = [...namespaceBuffers.values()].every(
-        (buf) => buf.length === 0,
-      );
+      const namespaceBuffersEmpty = namespaceBuffers.isEmpty();
       const completeness = await checkCompleteness({
         lastInstructionId,
         finalCursor,

@@ -92,6 +92,7 @@ describe('createAdmittedNamespaceBuffers', () => {
       { namespace: 'user-u1-only-me', pageIds: ['mine-1', 'mine-2'] },
       { namespace: 'user-u1-only-me', pageIds: ['moved'] },
     ]);
+    expect(buffers.isEmpty()).toBe(true);
   });
 
   it('writes a namespace that pages moved into fills up, in chunks', async () => {

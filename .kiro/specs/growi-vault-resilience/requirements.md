@@ -82,6 +82,7 @@ GROWI Vault の現行 bootstrap 機構は「完了状態の信頼性」を保証
 4. When vault-manager が resume 由来の bulk-upsert instruction を受信した場合, the GROWI Vault Resilience Layer shall 既存 namespace ref および `vault_namespace_state` を破壊せず、後続の bulk-upsert を既存 namespace tree に追加する
 5. The GROWI Vault Resilience Layer shall 既存 `reset-all` op を再定義または新規 op で置き換える場合、その op 名と payload を `@growi/core/interfaces/vault` の `VaultInstructionOp` に追加し、既存の他 op（upsert / bulk-upsert / remove / rename-prefix）への副作用を避ける
 6. The GROWI Vault Resilience Layer shall resume と初回 bootstrap の区別は apps/app 側で判定し、vault-manager は受信した instruction の op 種別に従って素朴に動作するという責務境界を維持する
+7. When bootstrap がページを書く場合, the GROWI Vault Resilience Layer shall 書く直前に growi-vault-gateway の RenameGate に通し、RenameGate がパスと同じ読み取りで得た DB のパスと権限で書く。走っている改名の範囲にあるページは書かずに改名の終了時の反映に任せ（gateway の要件 4.9、4.18）、DB に無いページは書かない（cursor で読んでから書くまでのあいだに権限が狭まったページを外れた namespace に、ゴミ箱へ移したページを古いパスに書かない。gateway の要件 4.29）
 
 ---
 
