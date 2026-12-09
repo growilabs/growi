@@ -169,7 +169,14 @@
                 },
                 "patterns": [
                   {
-                    "group": ["@codemirror/*", "@uiw/react-codemirror"],
+                    "group": [
+                      "@codemirror/*",
+                      "codemirror",
+                      "@uiw/react-codemirror",
+                      "@uiw/codemirror-*",
+                      "@replit/codemirror-*",
+                      "y-codemirror.next"
+                    ],
                     "message": "Use CodeMirror through @growi/editor (packages/editor) instead of importing it in apps/app."
                   }
                 ]
@@ -181,8 +188,7 @@
     },
     {
       "includes": [
-        "apps/app/src/features/mastra/client/components/PageMentionInput/**",
-        "apps/app/src/features/mastra/client/components/ChatSidebar/ChatSidebar.spec.tsx"
+        "apps/app/src/features/mastra/client/components/PageMentionInput/**"
       ],
       "linter": {
         "rules": {
@@ -236,7 +242,14 @@
                     "message": "Importing from src/migrations/ in server code is forbidden. Migrations run independently via the migrate-mongo CLI; server code must not depend on a one-shot migration module."
                   },
                   {
-                    "group": ["@codemirror/*", "@uiw/react-codemirror"],
+                    "group": [
+                      "@codemirror/*",
+                      "codemirror",
+                      "@uiw/react-codemirror",
+                      "@uiw/codemirror-*",
+                      "@replit/codemirror-*",
+                      "y-codemirror.next"
+                    ],
                     "message": "Use CodeMirror through @growi/editor (packages/editor) instead of importing it in apps/app."
                   }
                 ]

@@ -28,7 +28,9 @@ describe('createFloatingAutocompleteSettings', () => {
     parent.remove();
   });
 
-  const openPopup = async (withSettings: boolean): Promise<HTMLElement> => {
+  type Popup = { readonly insideEditor: boolean; readonly zIndex: string };
+
+  const openPopup = async (withSettings: boolean): Promise<Popup> => {
     const view = new EditorView({
       parent,
       state: EditorState.create({
@@ -47,17 +49,24 @@ describe('createFloatingAutocompleteSettings', () => {
     if (popup == null) {
       throw new Error('autocompletion popup not rendered');
     }
-    expect(view.dom.contains(popup)).toBe(!withSettings);
+    const result = {
+      insideEditor: view.dom.contains(popup),
+      zIndex: getComputedStyle(popup).zIndex,
+    };
     view.destroy();
-    return popup;
+    return result;
   };
 
   it('renders the popup outside the editor, so the editor cannot clip it', async () => {
-    await openPopup(true);
+    expect((await openPopup(true)).insideEditor).toBe(false);
+  });
+
+  it('raises the popup to Bootstrap tooltip level, above a popover or modal', async () => {
+    expect((await openPopup(true)).zIndex).toBe('1080');
   });
 
   // Negative control: without the settings the popup stays inside the editor.
   it('leaves the popup inside the editor without the settings', async () => {
-    await openPopup(false);
+    expect((await openPopup(false)).insideEditor).toBe(true);
   });
 });
