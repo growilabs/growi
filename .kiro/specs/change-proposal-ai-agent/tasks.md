@@ -125,7 +125,7 @@
   - _Requirements: 10.6_
 
 - [ ] 5. GROWI AI Agent への組み込み
-- [ ] 5.1 (P) 読み取りの道具に、読んだページを記録する処理を足す
+- [x] 5.1 (P) 読み取りの道具に、読んだページを記録する処理を足す
   - 検索の結果のページと、読み取ったページを取り出す処理を作り、書き込み機能が有効な実行で、道具の結果が成功のときだけ記録する。記録に失敗したら、その実行の「記録が欠けた」を残す。道具の id・説明・入力と出力の形・登録名は変えない
   - 記録する処理を足した道具の出力が、足す前と同じであること、記録に失敗しても出力が変わらないことを単体試験で確かめ、参照したページの一覧の既存の試験を変更せずに通している
   - _Requirements: 5.1, 5.2, 12.2_
@@ -251,3 +251,4 @@
 - 3.5（ユーザーに確かめる）: 「確かめた」は真偽値だけで、どの一覧を確かめたかを持たない。2 度押しなどで、新しく見つかった一覧を Proposal 作成者が見ないまま作られうる。`returnToHeld` と `completeConfirm` は作業の期限をどの求めが持つかを確かめない（core が 2 分以上かかったときの限界）。
 - 4.1: REST の API は `/_api/v3/change-proposal-ai`（drafts/:id、drafts/:id/confirm、drafts/:id/cancel、records/:proposalId）。読む API は、形の崩れた ID も同じ 404 にするため入力の検査を置かない。`access.ts` の書く API の middleware の並びと `requestTrigger` は core の `routes/write-access.ts` の写し（core の barrel が export していないため）。
 - 4.1（6.5 への申し送り）: 4.1 の時点で `lint:i18n` の使われていないキーが 1677 で baseline 1558 を超える。1.4 の 48 キーだけでは超過の 119 を説明しきれないので、6.5 で base の時点の数と比べて原因を確かめる。
+- 5.1（5.3 への申し送り）: `withReadRecording<TTool, TOut>` の `TOut` は道具の出力の型と結び付いていない（design.md の `ReadExtractor<ToolOutputOf<TTool>>` と違う）。5.3 で包むときに `ToolOutputOf<TTool>` を作って結び付ける。
