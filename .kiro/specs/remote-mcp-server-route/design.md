@@ -218,7 +218,6 @@ features/shared-ai-tools/server/         # 新設。Mastra・MCP SDK・LLM の�
 ```
 
 - **共有関数の置き場所**: 2 つの関数は、既存のエージェント用のツールから取り出したもので、Mastra にも AI にも依存しない。そのため、中立の feature `features/shared-ai-tools` に置く。依存の向きは `features/mastra` → `features/shared-ai-tools` ← `features/mcp-server` になり、置き場所そのものでこの向きが決まる。`features/shared-ai-tools` に置くのは、複数の呼び出し元が使うツールの中身だけである。`features/mcp-server` は、`features/mastra` の `createTool` で作ったツールやエージェントを読み込まない。この約束は drift spec で守る（`mcp-request-handler.ts` から `@mastra/` に届かないこと、`features/shared-ai-tools` から `@mastra/*` と `@modelcontextprotocol/*` に届かないこと）。
-- `get_page_content` の Mastra 側のツールは、barrel ではなく `features/shared-ai-tools/server/read-page-content` の barrel を読み込む（tasks.md の Implementation Notes を参照）。
 
 テストは各ファイルの隣に置く（`*.spec.ts` / `*.integ.ts` / `*.spec.tsx`）。
 

@@ -41,6 +41,14 @@ vi.mock('mongoose', () => ({
   },
 }));
 
+// The shared-ai-tools barrel also loads search-pages, whose user-group models
+// need the real mongoose. This spec does not search, so they are stubbed.
+vi.mock('~/server/models/user-group-relation', () => ({ default: {} }));
+vi.mock(
+  '~/features/external-user-group/server/models/external-user-group-relation',
+  () => ({ default: {} }),
+);
+
 // readPageContent reads security:disableUserPages; user pages stay enabled here.
 vi.mock('~/server/service/config-manager', () => ({
   configManager: { getConfig: () => undefined },

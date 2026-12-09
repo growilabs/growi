@@ -2,14 +2,11 @@ import type { RequestContext } from '@mastra/core/request-context';
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
 
-// Sub-barrel, not the feature barrel: the feature barrel also loads the real
-// user-group model (via search-pages), which breaks this tool's spec that
-// replaces mongoose wholesale.
 import {
   pageContentSchema,
   readPageContent,
   readPageContentInputSchema,
-} from '~/features/shared-ai-tools/server/read-page-content';
+} from '~/features/shared-ai-tools/server';
 import loggerFactory from '~/utils/logger';
 
 import type { MastraRequestContextShape } from '../types/request-context';
