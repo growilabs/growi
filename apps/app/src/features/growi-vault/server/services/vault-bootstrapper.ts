@@ -133,10 +133,7 @@ export const createVaultBootstrapper = (
         options?: object | null,
       ) => getPageModel().findOne(query as never, projection, options),
     },
-    namespaceMapper: {
-      computePageNamespaces: (page) =>
-        namespaceMapper.computePageNamespaces(page as never),
-    },
+    namespaceMapper,
     configManager,
   });
 

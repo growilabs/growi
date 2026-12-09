@@ -76,7 +76,7 @@
 - `VAULT_BOOTSTRAP_ON_START` の型変更（boolean → enum）→ consumer は `index.ts:396` の 1 箇所のみ
 - drift 検出 watermark の追加 → 既存 spec に影響なし
 - `VaultInstructionOp` 型の不変 → 下流の vault-manager / gateway への再検証は不要
-- growi-vault-gateway の RenameGate の判定（「走っている改名」「止まった改名」「改名の範囲」）や、止まったとみなす猶予（`RENAME_STUCK_GRACE_MS`）、`takeOverStuckChanges` / `releaseTakenOver` の約束が変わる → drift detector が書かずに済ませるページと、引き取るページが変わる（§DriftDetector の「改名の範囲にあるページ」）
+- growi-vault-gateway の RenameGate の判定（「走っている改名」「止まった改名」「改名の範囲」）や、止まったとみなす猶予（`RENAME_STUCK_GRACE_MS`）、`takeOverStuckChanges` / `releaseTakenOver` の約束が変わる → drift detector が書かずに済ませるページと、引き取るページが変わる（§DriftDetector の「改名の範囲にあるページ」）。bootstrap も `admitMany` を通すので、書かずに済ませるページが同じく変わる（§BootstrapRunner の「ページの書き込み」）
 - vault-manager が instruction を「諦めた」と記録する条件や扱いを変える場合（`growi-vault-manager` の要件 14・15）→ 初期構築の完了確認（`bootstrap-runner.ts`）は、最後に発行した instruction の `processedAt` が入るのを待つ。その instruction が諦められると `processedAt` は入らないので、5 分の時間切れまで待って「時間内に処理されなかった」（`vault-manager did not process last instruction within timeout`）と報告する
 
 ---
@@ -396,6 +396,7 @@ apps/app/src/features/growi-vault/server/services/resilience/
 | 5.7 | `vault.resilience.*` audit log | BootstrapRunner, DriftDetector | `createActivity` + `ACTION_VAULT_RESILIENCE_*` (in interfaces/activity.ts) | — |
 | 5.8 | 新規 admin UI 画面を作らない | VaultAdminSettings | 既存ファイル拡張のみ | — |
 | 6.1-6.6 | 既存契約維持 | (アーキテクチャ全体決定) | 新規 op / dispatcher 変更なし | — |
+| 8.1 | 書く直前に RenameGate に通し、読んだパスと権限で書く | BootstrapRunner, RenameGate（growi-vault-gateway） | `admitMany` | Bootstrap 状態遷移 |
 
 ---
 
@@ -409,7 +410,7 @@ apps/app/src/features/growi-vault/server/services/resilience/
 | BootstrapTriggerResolver | Pure logic | env + 現状から起動アクションを決定 | 1.3-1.6, 1.13, 3.4 | configManager (P0) | Service |
 | BootstrapHeartbeat | Persistence I/O | instance ID + heartbeat の書き込み / 異常検知 | 1.9, 3.3 | VaultSyncState (P0) | Service, State |
 | RetryPolicy | Pure logic | exponential backoff 計算 | 3.1, 3.2, 3.5 | (なし) | Service |
-| BootstrapRunner | Orchestrator | state-machine + heartbeat + retry の I/O 駆動 | 1.1-1.13, 2.1-2.6, 3.1, 3.5-3.7 | VaultSyncState (P0), VaultInstruction (P0), Page (P0), VaultNamespaceMapper (P0), createActivity (P1) | Service, Event |
+| BootstrapRunner | Orchestrator | state-machine + heartbeat + retry の I/O 駆動 | 1.1-1.13, 2.1-2.6, 3.1, 3.5-3.7, 8.1 | VaultSyncState (P0), VaultInstruction (P0), Page (P0), VaultNamespaceMapper (P0), RenameGate (P0), createActivity (P1) | Service, Event |
 | DriftDetector | Scheduler | watermark sweep + 補修 instruction 発行 | 4.1-4.8, 4.10-4.12 | VaultSyncState (P0), VaultInstruction (P0), Page (P0), VaultNamespaceMapper (P0), RenameGate (P0), createActivity (P1) | Batch, Event |
 | VaultBootstrapper (facade) | Adapter | 既存公開 interface 維持 | (全体) | resilience layer (P0) | Service |
 | VaultAdminSettings (拡張) | UI | resilience 状態の surface + 操作 UI | 5.1-5.8 | resilience-status endpoint (P0) | State |
@@ -576,16 +577,18 @@ export interface BootstrapHeartbeat {
 | Field | Detail |
 |-------|--------|
 | Intent | state machine / heartbeat / retry / I/O を統合する唯一の orchestrator |
-| Requirements | 1.1, 1.2, 1.7, 1.8, 1.10, 1.12, 2.1, 2.2, 2.4, 3.1, 3.5, 3.6, 3.7 |
+| Requirements | 1.1, 1.2, 1.7, 1.8, 1.10, 1.12, 2.1, 2.2, 2.4, 3.1, 3.5, 3.6, 3.7, 8.1 |
 
 **Responsibilities & Constraints**
 - 単一責任: BootstrapStateMachine と BootstrapTriggerResolver と RetryPolicy の決定を実 I/O に変換する。
 - 永続化: 状態遷移を `vault_sync_state` に反映。bulk-upsert / reset-all instruction を `vault_instructions` に書き込む。
 - 観測: 全状態遷移を audit log（`vault.resilience.*`）に emit。
+- ページの書き込み（要件 8.1）: cursor で読んだページを、読んだときの権限で求めた namespace ごとに 1,000 件まで積み、namespace の buffer が 1,000 件に達したとき（と stream 完了後）に書く。書く直前に buffer のページを RenameGate の `admitMany` に通し、`write` のページのうち、RenameGate がパスと同じ読み取りで得た権限（`grantState`）から求めた namespace に、書いている namespace が入っているページだけを、RenameGate が返したパスで `bulk-upsert` に含める。その権限の namespace に、ページがまだ積まれていない namespace が入っていれば、そちらの buffer にも積む（stream 完了後は、すべての buffer が空になるまで書く）。`held` と `gone` のページは書かない（`held` は改名の記録に残り、改名の終了時に書かれる）。読んでから書くまでのあいだに権限が狭まると外れた namespace に、ゴミ箱へ移すと古いパスに書くためで、ずれ検出は bootstrap の完了より後に更新されたページしか見ず、取り除きもしないので、あとから直らない。buffer の扱いは growi-vault-reconcile の ReconcileOrchestrator と同じ部品（`admitted-namespace-buffers.ts`）を使う。完了の判定（最後に書いた instruction の `processedAt`）は、この部品が最後に挿入した instruction を使う。`admitMany` が失敗したら、bootstrap の失敗として扱う（既存の例外の扱いに乗せる）
 
 **Dependencies**
 - BootstrapStateMachine (P0, Outbound), BootstrapTriggerResolver (P0, Outbound), BootstrapHeartbeat (P0, Outbound), RetryPolicy (P0, Outbound)
 - VaultSyncState (P0, Outbound), VaultInstruction (P0, Outbound), Page model (P0, Outbound), VaultNamespaceMapper (P0, Outbound)
+- growi-vault-gateway の `RenameGate`（`admitMany` のみ）(P0, Outbound)
 - createActivity (P1, External)
 
 **Contracts**: Service [x] / Event [x]

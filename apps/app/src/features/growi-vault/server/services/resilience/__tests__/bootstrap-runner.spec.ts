@@ -5,8 +5,12 @@
  * All external I/O is mocked via dependency injection — no real MongoDB.
  */
 
+import { PageGrant } from '@growi/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { type MockProxy, mock } from 'vitest-mock-extended';
 
+import type { Admission, RenameGate } from '../../rename-gate';
+import type { PageGrantState } from '../../vault-namespace-mapper';
 import type { VaultResilienceLayer } from '../bootstrap-runner';
 import { createBootstrapRunner } from '../bootstrap-runner';
 
@@ -136,9 +140,16 @@ interface RunnerSetup {
     findOne: ReturnType<typeof vi.fn>;
   };
   mockNamespaceMapper: { computePageNamespaces: ReturnType<typeof vi.fn> };
+  mockRenameGate: MockProxy<RenameGate>;
   mockCreateActivity: ReturnType<typeof vi.fn>;
   runner: VaultResilienceLayer;
 }
+
+const publicGrant: PageGrantState = {
+  grant: PageGrant.GRANT_PUBLIC,
+  grantedGroups: [],
+  grantedUsers: [],
+};
 
 function createTestRunner(
   initialState: Partial<MockState> = {},
@@ -229,11 +240,25 @@ function createTestRunner(
 
   const mockCreateActivity = vi.fn().mockResolvedValue(undefined);
 
+  // By default every page is admitted at the path it was read at.
+  const mockRenameGate = mock<RenameGate>();
+  mockRenameGate.admitMany.mockImplementation((candidates) =>
+    Promise.resolve(
+      new Map<string, Admission>(
+        candidates.map(({ id, path }) => [
+          id,
+          { kind: 'write', pagePath: path, grantState: publicGrant },
+        ]),
+      ),
+    ),
+  );
+
   const runner = createBootstrapRunner({
     vaultSyncState: mockVaultSyncState as any,
     vaultInstruction: mockVaultInstruction as any,
     pageModel: mockPage as any,
     namespaceMapper: mockNamespaceMapper,
+    renameGate: mockRenameGate,
     retryConfig: { maxAttempts: 3, baseBackoffMs: 100, maxBackoffMs: 1000 },
     heartbeatIntervalMs: 60_000,
     heartbeatStaleMs: 120_000,
@@ -252,6 +277,7 @@ function createTestRunner(
     mockVaultInstruction,
     mockPage,
     mockNamespaceMapper,
+    mockRenameGate,
     mockCreateActivity,
     runner,
   };
@@ -626,6 +652,106 @@ describe('BootstrapRunner', () => {
 
       expect(callCount).toBeGreaterThanOrEqual(3);
       expect(state.bootstrapState).toBe('done');
+    });
+  });
+
+  describe("(i) deciding each namespace's pages right before writing them", () => {
+    const writtenTargets = (create: ReturnType<typeof vi.fn>): string[] =>
+      create.mock.calls
+        .map(([doc]) => doc)
+        .filter((doc) => doc.op === 'bulk-upsert')
+        .flatMap((doc) =>
+          doc.payload.entries.map(
+            (entry: { pageId: string; pagePath: string }) =>
+              `${doc.payload.namespace} ${entry.pageId} ${entry.pagePath}`,
+          ),
+        );
+
+    it('writes at the path and into the namespaces of the grant the gate read, not those read by the stream', async () => {
+      const onlyMe: PageGrantState = {
+        grant: PageGrant.GRANT_OWNER,
+        grantedGroups: [],
+        grantedUsers: ['u1'],
+      };
+      const {
+        state,
+        mockVaultInstruction,
+        mockNamespaceMapper,
+        mockRenameGate,
+        runner,
+      } = createTestRunner({ bootstrapState: 'pending' }, [
+        { ...makePageDoc(FAKE_ID_A, '/page-a'), grant: PageGrant.GRANT_PUBLIC },
+      ]);
+      mockNamespaceMapper.computePageNamespaces.mockImplementation(
+        (page: PageGrantState) => ({
+          current:
+            page.grant === PageGrant.GRANT_OWNER
+              ? ['user-u1-only-me']
+              : ['public'],
+        }),
+      );
+      mockRenameGate.admitMany.mockResolvedValue(
+        new Map<string, Admission>([
+          [
+            FAKE_ID_A.toString(),
+            { kind: 'write', pagePath: '/trash/page-a', grantState: onlyMe },
+          ],
+        ]),
+      );
+
+      await runner.bootstrap({ triggerSource: 'env-true' });
+
+      expect(writtenTargets(mockVaultInstruction.create)).toEqual([
+        `user-u1-only-me ${FAKE_ID_A.toString()} /trash/page-a`,
+      ]);
+      // Completed after the instruction written for the moved page was processed.
+      const [written] = mockVaultInstruction.create.mock.results;
+      const writtenDoc = await written?.value;
+      expect(mockVaultInstruction.findOne).toHaveBeenLastCalledWith({
+        _id: writtenDoc._id,
+      });
+      expect(state.bootstrapState).toBe('done');
+    });
+
+    it('writes neither held nor gone pages, and still completes', async () => {
+      const { state, mockVaultInstruction, mockRenameGate, runner } =
+        createTestRunner({ bootstrapState: 'pending' }, [
+          makePageDoc(FAKE_ID_A, '/a/held'),
+          makePageDoc(FAKE_ID_B, '/gone'),
+        ]);
+      mockRenameGate.admitMany.mockResolvedValue(
+        new Map<string, Admission>([
+          [
+            FAKE_ID_A.toString(),
+            {
+              kind: 'held',
+              pagePath: '/a/held',
+              grantState: publicGrant,
+              renames: [{ fromPath: '/a', toPath: '/b' }],
+            },
+          ],
+          [FAKE_ID_B.toString(), { kind: 'gone' }],
+        ]),
+      );
+
+      await runner.bootstrap({ triggerSource: 'env-true' });
+
+      expect(writtenTargets(mockVaultInstruction.create)).toEqual([]);
+      expect(state.bootstrapState).toBe('done');
+    });
+
+    it('fails the bootstrap, writing no page, when the gate fails', async () => {
+      const { state, mockVaultInstruction, mockRenameGate, runner } =
+        createTestRunner({ bootstrapState: 'pending' }, [
+          makePageDoc(FAKE_ID_A, '/page-a'),
+        ]);
+      mockRenameGate.admitMany.mockRejectedValue(new Error('gate down'));
+
+      await runner.bootstrap({ triggerSource: 'env-true' });
+
+      expect(writtenTargets(mockVaultInstruction.create)).toEqual([]);
+      expect(state.bootstrapState).toBe('failed');
+      expect(state.bootstrapLastError).toBe('gate down');
     });
   });
 

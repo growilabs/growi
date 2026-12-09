@@ -153,11 +153,15 @@ export function createVaultResilienceLayer(
   // Step 2: Assemble sub-modules
   // -------------------------------------------------------------------------
 
+  // One gate for the bootstrap and the drift sweep: it keeps no state of its own.
+  const renameGate = createRenameGate();
+
   const runnerDeps: BootstrapRunnerDeps = {
     vaultSyncState,
     vaultInstruction,
     pageModel,
     namespaceMapper,
+    renameGate,
     retryConfig,
     heartbeatIntervalMs,
     heartbeatStaleMs,
@@ -176,7 +180,7 @@ export function createVaultResilienceLayer(
     vaultInstruction,
     pageModel,
     namespaceMapper,
-    renameGate: createRenameGate(),
+    renameGate,
     maxPagesPerTick: driftMaxPagesPerTick,
     intervalMs: driftIntervalMs,
     createActivity,

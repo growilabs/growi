@@ -3,6 +3,7 @@ import type { VaultSyncStateModel } from '~/features/growi-vault/server/models/v
 import loggerFactory from '~/utils/logger';
 
 import type { Admission, RenameGate, TakenOverChanges } from '../rename-gate';
+import type { VaultNamespaceMapper } from '../vault-namespace-mapper';
 
 const logger = loggerFactory('growi:vault:drift-detector');
 
@@ -61,9 +62,7 @@ export type DriftDetectorDeps = {
   pageModel: any;
 
   /** Namespace mapper — pure query, no side effects. */
-  namespaceMapper: {
-    computePageNamespaces(page: unknown): { current: ReadonlyArray<string> };
-  };
+  namespaceMapper: Pick<VaultNamespaceMapper, 'computePageNamespaces'>;
 
   /** Decides whether each repaired page may be written now, and at which path. */
   renameGate: Pick<

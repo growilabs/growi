@@ -27,7 +27,7 @@ export interface AdmittedNamespaceBuffersDeps {
 }
 
 /**
- * Per-namespace buffers of the pages a sweep reads (the reconcile).
+ * Per-namespace buffers of the pages a sweep reads (the reconcile, the bootstrap).
  * A namespace's pages are written as one instruction per chunk, so each
  * namespace gets one commit per chunk however its pages are spread. Which
  * pages are written, at which path and into which namespaces is decided by
@@ -40,6 +40,8 @@ export interface AdmittedNamespaceBuffers {
   add(page: BufferedPage, readGrant: PageGrantState): Promise<void>;
   /** Writes every buffered page, including those a grant change moved to another namespace. */
   flushAll(): Promise<void>;
+  /** True when no page is left to write. */
+  isEmpty(): boolean;
 }
 
 interface BufferedEntry {
@@ -137,6 +139,10 @@ export const createAdmittedNamespaceBuffers = ({
         // biome-ignore lint/performance/noAwaitInLoops: sequential inserts preserve instruction order
         await flush(next.value);
       }
+    },
+
+    isEmpty() {
+      return buffers.size === 0;
     },
   };
 };
