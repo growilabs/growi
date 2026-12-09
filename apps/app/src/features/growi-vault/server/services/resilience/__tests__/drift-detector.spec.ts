@@ -202,8 +202,18 @@ describe('DriftDetector', () => {
           Promise.resolve(makeSyncState({ driftLastWatermark: watermark })),
       });
       mockPageFind.mockReturnValue(makePageCursor([page1, page2]));
-      mockComputePageNamespaces.mockImplementation((page) => ({
-        current: page.path === '/foo' ? ['public'] : ['public', 'group-abc'],
+      admitAllExcept({
+        p2: {
+          kind: 'write',
+          pagePath: page2.path,
+          grantState: { ...grantState, grant: PageGrant.GRANT_USER_GROUP },
+        },
+      });
+      mockComputePageNamespaces.mockImplementation((page: PageGrantState) => ({
+        current:
+          page.grant === PageGrant.GRANT_USER_GROUP
+            ? ['public', 'group-abc']
+            : ['public'],
       }));
 
       const detector = createDetector();
@@ -574,9 +584,8 @@ describe('DriftDetector', () => {
             ? ['user-u1-only-me']
             : ['public'],
       }));
-      mockPageFind.mockReturnValue(
-        makePageCursor([{ ...freePage, grant: PageGrant.GRANT_PUBLIC }]),
-      );
+      const sweptAsPublic = { ...freePage, grant: PageGrant.GRANT_PUBLIC };
+      mockPageFind.mockReturnValue(makePageCursor([sweptAsPublic]));
       admitAllExcept({
         'p-free': {
           kind: 'write',

@@ -197,10 +197,14 @@ describe('ReconcileOrchestrator', () => {
       expect(deps.limitFn).toHaveBeenCalledWith(6); // plannedPageCount + 1
     });
 
-    it('calls computePageNamespaces for each page', () => {
-      expect(
-        deps.vaultNamespaceMapper.computePageNamespaces,
-      ).toHaveBeenCalledTimes(3);
+    it('writes every page', () => {
+      const writtenPageIds = (
+        deps.vaultInstruction.create as ReturnType<typeof vi.fn>
+      ).mock.calls.flatMap(
+        (c: [{ payload: { entries: { pageId: string }[] } }]) =>
+          c[0].payload.entries.map((e) => e.pageId),
+      );
+      expect(writtenPageIds).toEqual(['p1', 'p2', 'p3']);
     });
 
     it('creates bulk-upsert instructions at end of stream', () => {

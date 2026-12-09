@@ -8,9 +8,9 @@
  *      flight (see the test for why this is asserted relatively rather than as a
  *      wall-clock budget)
  *   2. Instruction count bounded — each page produces exactly 1 instruction when
- *      it has a unique namespace (the makeNamespaceMapper stub gives each page its
- *      own namespace, so no mid-stream chunk flush occurs; all buffers flush at
- *      end-of-stream → N instructions for N pages)
+ *      it has a unique namespace (each page is only-me to a user of its own, so
+ *      no mid-stream chunk flush occurs; all buffers flush at end-of-stream →
+ *      N instructions for N pages)
  *   3. Idempotency — vault_instructions are additive across runs (content-addressing
  *      dedup is the vault-manager's responsibility, not the orchestrator's)
  *   4. RSS test SKIPPED — unreliable in an in-memory MongoDB environment because
@@ -35,6 +35,7 @@ import { createReconcileOrchestrator } from '~/features/growi-vault/server/servi
 import { createVaultReconcileService } from '~/features/growi-vault/server/services/reconcile/reconcile-service';
 import { resolveTarget } from '~/features/growi-vault/server/services/reconcile/reconcile-target-resolver';
 import { createRenameGate } from '~/features/growi-vault/server/services/rename-gate';
+import { createVaultNamespaceMapper } from '~/features/growi-vault/server/services/vault-namespace-mapper';
 import type Crowi from '~/server/crowi';
 import { configManager } from '~/server/service/config-manager';
 import type { S2sMessagingService } from '~/server/service/s2s-messaging/base';
@@ -59,15 +60,6 @@ function makeCrowiMock(): Crowi {
 // ---------------------------------------------------------------------------
 // Stub helpers
 // ---------------------------------------------------------------------------
-
-/** Each page maps to exactly one unique namespace based on its _id. */
-function makeNamespaceMapper() {
-  return {
-    computePageNamespaces: (page: { _id: { toString(): string } }) => ({
-      current: [`test_ns_${page._id.toString()}`],
-    }),
-  };
-}
 
 function makeConfigManager(
   opts: {
@@ -229,7 +221,7 @@ function buildOrchestrator(opts: {
   return createReconcileOrchestrator({
     pageModel: Page,
     vaultInstruction: VaultInstruction,
-    vaultNamespaceMapper: makeNamespaceMapper(),
+    vaultNamespaceMapper: createVaultNamespaceMapper(),
     vaultReconcileLog: VaultReconcileLog,
     renameGate: createRenameGate(),
     createActivity: opts.createActivity as Parameters<
@@ -367,23 +359,27 @@ describe('Accept gate', () => {
 
 describe('Instruction count bounded', () => {
   it('vault_instructions count equals N when each page has a unique namespace', async () => {
-    // With makeNamespaceMapper, each page has exactly 1 unique namespace.
-    // Because each namespace is distinct, each buffer holds only 1 entry and
-    // never triggers a mid-stream flush (chunkSize=10 is never reached).
-    // All buffers flush at end-of-stream → 1 instruction per page = N total.
+    // Each page is only-me to a user of its own, so each has exactly 1 unique
+    // namespace. Because each namespace is distinct, each buffer holds only 1
+    // entry and never triggers a mid-stream flush (chunkSize=10 is never
+    // reached). All buffers flush at end-of-stream → 1 instruction per page.
     const N = 25;
+    const onlyMeToOwnUser = () => ({
+      grant: 4,
+      grantedUsers: [new mongoose.Types.ObjectId()],
+    });
 
     await Page.insertMany([
       {
         path: '/overhead-count',
         descendantCount: N - 1,
-        grant: 1,
+        ...onlyMeToOwnUser(),
         revision: new mongoose.Types.ObjectId(),
       },
       ...Array.from({ length: N - 1 }, (_, i) => ({
         path: `/overhead-count/c${i}`,
         descendantCount: 0,
-        grant: 1,
+        ...onlyMeToOwnUser(),
         revision: new mongoose.Types.ObjectId(),
       })),
     ]);
