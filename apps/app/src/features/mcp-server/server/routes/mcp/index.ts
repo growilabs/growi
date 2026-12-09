@@ -57,24 +57,27 @@ const resolveCallerOrReject = async (
     method: 'ALL',
   });
 
-  const ip = req.ip ?? '';
-  // Only requests rejected before a user is known count against the IP limit
-  // (see research.md's Decision on what the per-IP limit counts). Here it is
-  // only read, so it still stops a flood before the token lookup.
-  // A failed read of the store is answered like a reached limit, as a failed
-  // count is (see research.md's Decision on not telling the two apart).
-  const isIpLimitReached = await limiter.isIpLimitReached(ip).catch(() => true);
-  if (isIpLimitReached) {
+  // The IP limit is counted and enforced only on requests rejected before a
+  // user is known, so that nobody can use it up to lock out the valid tokens
+  // of the same IP (see research.md's Decision on what the per-IP limit
+  // counts). Returns true once the 429 has been written.
+  const rejectIfIpLimitExceeded = async (): Promise<boolean> => {
+    if (await isWithinLimit(() => limiter.consumeIpPoints(req.ip ?? ''))) {
+      return false;
+    }
     logger.warn(
       { ip: req.ip, reason: 'ip_rate_limited' },
       'Rejected an MCP request',
     );
     respondJsonRpcError(res, 'tooManyRequests');
-    return null;
-  }
+    return true;
+  };
 
   const siteUrl = configManager.getConfig('app:siteUrl') ?? '';
   if (!isAllowedOrigin(req.headers.origin, siteUrl)) {
+    if (await rejectIfIpLimitExceeded()) {
+      return null;
+    }
     // The access logger is mounted after this router, so rejections are
     // logged here (design.md, Monitoring). The Origin is caller-controlled,
     // hence a structured field rather than part of the message.
@@ -82,15 +85,16 @@ const resolveCallerOrReject = async (
       { ip: req.ip, reason: 'origin_mismatch', origin: req.headers.origin },
       'Rejected an MCP request',
     );
-    await isWithinLimit(() => limiter.consumeIpPoints(ip));
     respondJsonRpcError(res, 'forbidden');
     return null;
   }
 
   const auth = await mcpAuth.authenticate(req);
   if (!auth.authenticated) {
+    if (await rejectIfIpLimitExceeded()) {
+      return null;
+    }
     logger.warn({ ip: req.ip, reason: auth.reason }, 'Rejected an MCP request');
-    await isWithinLimit(() => limiter.consumeIpPoints(ip));
     mcpAuth.respondAuthFailure(req, res, auth.reason);
     return null;
   }

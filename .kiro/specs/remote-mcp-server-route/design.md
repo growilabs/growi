@@ -249,12 +249,14 @@ flowchart TD
     Exact -->|no| Fall
     Exact -->|yes| Enabled{isMcpAvailable}
     Enabled -->|no| Fall[Fall through as unknown path]
-    Enabled -->|yes| IpLimit{isIpLimitReached}
-    IpLimit -->|reached| R429
-    IpLimit -->|no| OriginQ{isAllowedOrigin}
-    OriginQ -->|no| R403[consumeIpPoints and 403]
+    Enabled -->|yes| OriginQ{isAllowedOrigin}
+    OriginQ -->|no| IpLimitA{consumeIpPoints}
+    IpLimitA -->|exceeded| R429
+    IpLimitA -->|ok| R403[403]
     OriginQ -->|yes| AuthQ{authenticate}
-    AuthQ -->|not authenticated| R401[consumeIpPoints and respondAuthFailure]
+    AuthQ -->|not authenticated| IpLimitB{consumeIpPoints}
+    IpLimitB -->|exceeded| R429
+    IpLimitB -->|ok| R401[respondAuthFailure]
     AuthQ -->|authenticated| Limit{consumeUserPoints}
     Limit -->|exceeded| R429[429]
     Limit -->|ok| Batch{Body is array}
@@ -264,7 +266,7 @@ flowchart TD
     Load -->|ok| Dispatch[SDK handler with caller context]
 ```
 
-- **IP 単位の枠で数えるのは、利用者が分からないまま拒否したリクエスト（送信元の検査と認証での拒否）だけである（6.4）。** 動く状態かどうかの判定の直後では、IP 単位の枠を使い切っているかを読むだけで、数えない。使い切っていれば 429 を返し、トークンの検索に進まない。認証できたリクエストは、利用者単位の枠だけで数える。claude.ai の利用者は全員が同じ送信元アドレスから届くので、認証できたリクエストを IP 単位で数えると、1 人が上限を超えて送り続けたときや、利用者の合計が枠を超えたときに、他の利用者まで 429 になる（6.3）。動かない状態やパスが違うリクエストは素通しするので、通常の経路のグローバルの制限が数える（research.md の Decision「IP 単位の枠は、利用者が分からないリクエストだけを数える」）。
+- **IP 単位の枠は、利用者が分からないまま拒否するリクエスト（送信元の検査と認証での拒否）だけで数え、そこでだけ上限を当てる（6.4）。** 拒否するときに枠を数え、上限を超えていれば 403 や 401 の代わりに 429 を返す。認証できたリクエストは、IP 単位の枠を数えず、枠が尽きていても通る（利用者単位の枠だけがかかる）。理由は 2 つある。claude.ai の利用者は全員が同じ送信元アドレスから届くので、認証できたリクエストを IP 単位で数えると、1 人の使いすぎや利用者の合計で、他の利用者まで 429 になる（6.3）。また、認証の前に IP 単位の枠で止めると、トークンを持たない者が枠を使い切るだけで、同じ送信元アドレスの有効なトークンを止められる。動かない状態やパスが違うリクエストは素通しするので、通常の経路のグローバルの制限が数える（research.md の Decision「IP 単位の枠は、利用者が分からないリクエストだけを数える」）。
 - 認証は、利用者単位の回数制限より前に置く。未認証のリクエストは、IP 単位の制限だけが数える。
 - バッチの拒否は、回数制限の後に置く。拒否されるリクエストも 1 回として数える。
 - GET と DELETE は、認証済みなら SDK のハンドラが 405 を返す（3.6）。未認証なら 401 になる。
@@ -387,7 +389,7 @@ sequenceDiagram
 - `req.user` を読まない。利用者は、`McpAuth.authenticate` の戻り値だけから得る。セッションと passport より前にマウントするので、`req.user` はそもそも入らない。ログインセッションの Cookie を送っても、認証には影響しない（2.7）。
 - セッションより前にマウントするので、共通処理が行っていた次の 3 つを、自分で行う。
   - メンテナンスモードの判定: 既存の `unavailableWhenMaintenanceModeForApi` を、ルーターの先頭に置く（3.10）。
-  - IP 単位の回数の計数: 認証の前に `isIpLimitReached` で枠を使い切っているかを読み、送信元の検査か認証で拒否したときに `consumeIpPoints` で数える（6.4）。利用者単位の計数（`consumeUserPoints`）とあわせて、メソッドには固定の値を渡し、どの HTTP メソッドも同じ枠で数える（RateLimiterPoints の節）。
+  - IP 単位の回数の計数: 送信元の検査か認証で拒否するときに `consumeIpPoints` で数え、上限を超えていれば 429 を返す（6.4）。利用者単位の計数（`consumeUserPoints`）とあわせて、メソッドには固定の値を渡し、どの HTTP メソッドも同じ枠で数える（RateLimiterPoints の節）。
   - 送信元の検査: `isAllowedOrigin` で確かめ、許可しない `Origin` には 403 を返す。
 - `@modelcontextprotocol/*` と `@mastra/*` を静的に読み込まない。重い層（`mcp-request-handler.ts`）の読み込みと保持は、`lazy-mcp-request-handler.ts` に任せる。
 - プロセス内に、利用者や接続ごとの状態を持たない。保持するのは、`lazy-mcp-request-handler.ts` が持つ、読み込んだハンドラの Promise だけである。SDK のハンドラも、`subscriptions/listen` の購読をプロセス内に残さない（GrowiMcpServerFactory の `listChanged: false`）。
@@ -416,7 +418,7 @@ export const release: () => void;
 **Dependencies**
 
 - Inbound: `server/crowi/express-init.js` — マウント (P0)
-- Outbound: `mcpAuth` — 認証 (P0)、`isIpLimitReached`・`consumeIpPoints`・`consumeUserPoints` — 回数の計数 (P0)、`isAllowedOrigin` — 送信元の検査 (P0)、`mcp-request-handler` — 受け渡し (P0)、`isMcpAvailable` — 動く状態かどうかの判定 (P0)
+- Outbound: `mcpAuth` — 認証 (P0)、`consumeIpPoints`・`consumeUserPoints` — 回数の計数 (P0)、`isAllowedOrigin` — 送信元の検査 (P0)、`mcp-request-handler` — 受け渡し (P0)、`isMcpAvailable` — 動く状態かどうかの判定 (P0)
 
 **Contracts**: API [x]
 
@@ -801,7 +803,7 @@ export const readPageContent: (
 
 **Responsibilities & Constraints**
 
-- 既存のグローバルの制限は、「利用者 1 人あたり `maxRequests`」「IP 1 つあたり `maxRequests × usersPerIpProspection`」の 2 つを数える。MCP のルートは、セッションより前にマウントするので、グローバルの制限を通らない。2 つとも、ルートから呼べるようにする。MCP のルーターは、IP 単位の枠を認証の前に読み、利用者が分からないまま拒否したときに数える。利用者単位は認証の後に数える。グローバルの制限は、今までどおり利用者単位の後に IP 単位を数える。
+- 既存のグローバルの制限は、「利用者 1 人あたり `maxRequests`」「IP 1 つあたり `maxRequests × usersPerIpProspection`」の 2 つを数える。MCP のルートは、セッションより前にマウントするので、グローバルの制限を通らない。2 つとも、ルートから呼べるようにする。MCP のルーターは、利用者が分からないまま拒否するときにだけ、IP 単位の枠を数える。利用者単位は認証の後に数える。グローバルの制限は、今までどおり利用者単位の後に IP 単位を数える。
 - エンドポイントの設定の解決（`defaultConfig` と env の合成、完全一致での検索）を、`middleware/factory.ts` から関数として取り出す。グローバルの制限と MCP のルーターが、同じ `createEndpointLimiter` を通して設定を得る。上限の値と、env での変更の方法は、他のエンドポイントと同じになる。
 - 既定の設定に `/_api/v3/mcp` を足す。
 
@@ -831,8 +833,6 @@ export type EndpointLimiter = {
   readonly consumeUserPoints: (userId: string) => Promise<void>;
   // IP 1 つあたりの上限（maxRequests × usersPerIpProspection）で数える
   readonly consumeIpPoints: (ip: string) => Promise<void>;
-  // IP 1 つあたりの上限を使い切っているか。数えない
-  readonly isIpLimitReached: (ip: string) => Promise<boolean>;
 };
 
 export const createEndpointLimiter: (target: RateLimitTarget) => EndpointLimiter;
@@ -945,7 +945,7 @@ HTTP の層のエラーと、ツールの結果としてのエラーを分ける
 | 送信元の検査に失敗 | 403、固定の JSON-RPC エラー | McpRouter（`isAllowedOrigin`） |
 | 認証に失敗（理由によらず） | 401、固定の JSON-RPC エラー、`WWW-Authenticate` なし | `mcpAuth.respondAuthFailure` |
 | 利用者単位の上限を超過 | 429、固定の JSON-RPC エラー | McpRouter |
-| IP 単位の上限を超過 | 429、固定の JSON-RPC エラー | McpRouter（`isIpLimitReached`） |
+| 利用者が分からないまま拒否するリクエストが、IP 単位の上限を超過 | 429、固定の JSON-RPC エラー（403 や 401 の代わり） | McpRouter（`consumeIpPoints`） |
 | 回数の記録（MongoDB への書き込み）に失敗 | 429、固定の JSON-RPC エラー。上限の超過と区別しない（既存のグローバルの制限と同じ動作） | McpRouter |
 | バッチのリクエスト | 400、JSON-RPC の Invalid Request（-32600） | McpRouter |
 | 本文が JSON として壊れている | 400、GROWI の通常のエラーの形（JSON-RPC のエラーではない）。MCP ルーターに届く前に応答するので、認証・回数制限・有効かどうかの判定を通らない | グローバルの `bodyParser.json` と GROWI のエラー処理 |
@@ -1002,7 +1002,8 @@ HTTP の層のエラーと、ツールの結果としてのエラーを分ける
   - ログインセッションの Cookie を送っても、Bearer が無ければ 401 になる（2.7）。401 に `WWW-Authenticate` と `Location` が無い（2.9）。
   - 401 の応答が、失敗の理由（`missing_token`、`invalid_token`）によらず同じである（2.10）。
   - 利用者単位の上限を超えると 429 になり、別の利用者は通る（6.2、6.3）。
-  - IP 単位の上限を超えると 429 になり、認証に進まない（6.4）。送信元の検査で拒否したリクエストも、IP 単位で数える。
+  - 認証に失敗するリクエストと、送信元の検査で拒否するリクエストは、IP 単位の上限を超えると 429 になる（6.4）。
+  - 未認証のリクエストや別オリジンのリクエストが IP 単位の枠を使い切った後も、有効なトークンのリクエストは通る。
   - 1 人が利用者単位の上限を超えて、IP 単位の枠を超える数を送り続けても、同じ IP の他の利用者は通る。認証できたリクエストを合計で IP 単位の枠より多く送っても、429 にならない（6.3）。
   - 別のオリジンの `Origin` を付けたリクエストは、正しいトークンがあっても 403 になる。
   - 応答に `Set-Cookie` が無く、セッションの記録が増えない。
@@ -1066,5 +1067,5 @@ HTTP の層のエラーと、ツールの結果としてのエラーを分ける
 - **動かない状態のメモリ**: MCP の SDK は、動く状態で認証済みのリクエストが最初に届くまで読み込まない。動かない状態で起動した GROWI と、未認証のリクエストしか届かない GROWI では、読み込まれない。
 - **読み込んだあとのメモリ**: 本番ビルドの GROWI の中では、SDK（`server` と `node`）の読み込みで、RSS が約 7 MB、使用中のヒープが約 6 MB 増える。`zod` などを GROWI がすでに読み込んでいるので、単独のプロセスでの値（RSS 36〜45 MB。`@mastra/mcp` なら 69 MB）より小さい。リクエストを処理すると、RSS がさらに約 60 MB 増える。増えるのは V8 のヒープの外で、最初の 200 件の後は横ばいになる。使用中のヒープは増えず、漏れは無い。MCP 以外のリクエストでも、同じ形で RSS が増える（約 36 MB）。無効に戻しても、これらは再起動まで戻らない（research.md の「本番ビルドでの確認」）。
 - **複数インスタンス**: プロセス内に利用者ごとの状態を持たない。回数は MongoDB で数える。設定の反映は `configManager` に従う。
-- **認証のコスト**: リクエストごとに、トークンのハッシュでの検索が 1 回と、利用者の取得が 1 回かかる。未認証のリクエストは、上限を超えると IP 単位の制限が止めるので、トークンの検索までは進まない。利用者単位の上限を超えた利用者のリクエストは、IP 単位で数えないので、トークンの検索まで進む（グローバルの制限で、ログインした利用者のリクエストが上限を超えても毎回セッションを読むのと同じ）。
+- **認証のコスト**: リクエストごとに、トークンのハッシュでの検索が 1 回と、利用者の取得が 1 回かかる。トークンの検索は、IP 単位の枠が尽きた後も、リクエストごとに走る（認証の前では止めない。止めると、有効なトークンも止まるため）。検索は、トークンのハッシュの索引を使う 1 件の検索である。送信元の検査で拒否するリクエストは、検索まで進まない。グローバルの制限で、ログインした利用者のリクエストが上限を超えても毎回セッションを読むのと、同じ水準である。
 - **セッション**: MCP のリクエストは、セッションストアを読み書きしない。

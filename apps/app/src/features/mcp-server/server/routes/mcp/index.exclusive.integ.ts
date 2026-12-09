@@ -533,7 +533,25 @@ describe('MCP router (routes/mcp)', () => {
       expect(otherMethod.status).toBe(429);
     });
 
-    it('answers 429 once the IP exceeds its limit, before authentication decides', async () => {
+    it.each([
+      ['unauthenticated requests', {}],
+      ['cross-origin requests', { origin: 'https://evil.example.com' }],
+    ])('keeps serving a valid token after %s used up the IP limit', async (_label, headers) => {
+      const { token } = await createUserWithToken();
+      const app = buildApp();
+
+      for (let i = 0; i < MAX_REQUESTS * USERS_PER_IP + 1; i++) {
+        // biome-ignore lint/performance/noAwaitInLoops: requests are counted one after another
+        await post(app, { headers });
+      }
+      const rejected = await post(app, { headers });
+      const authenticated = await post(app, { headers: bearer(token) });
+
+      expect(rejected.status).toBe(429);
+      expect(authenticated.status).toBe(200);
+    });
+
+    it('answers 429 to unauthenticated requests once the IP exceeds its limit', async () => {
       const app = buildApp();
 
       for (let i = 0; i < MAX_REQUESTS * USERS_PER_IP; i++) {
