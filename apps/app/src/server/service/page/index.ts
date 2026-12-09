@@ -56,7 +56,9 @@ import {
   type PageDocument,
   type PageModel,
   PageQueryBuilder,
+  type PageSaveConditions,
   pushRevision,
+  savePageIfUnchanged,
 } from '~/server/models/page';
 import type { IPageRedirect } from '~/server/models/page-redirect';
 import type { UserGroupDocument } from '~/server/models/user-group';
@@ -74,6 +76,7 @@ import { prisma } from '~/utils/prisma';
 import {
   capturePreviousGrantState,
   type PageRenameFinishedEvent,
+  type PageUpdateEventExtras,
   type PageUpdateManyEventExtras,
 } from '../../events/page';
 import type { ObjectIdLike } from '../../interfaces/mongoose-utils';
@@ -130,6 +133,21 @@ const {
 } = pagePathUtils;
 
 const { addTrailingSlash } = pathUtils;
+
+// A save that writes any grant field does so only while the stored grant is
+// still the one captured for the 'update' event, so the event names the grant
+// the save actually replaced.
+const expectedGrantForSave = (
+  page: HydratedDocument<PageDocument>,
+  extras: PageUpdateEventExtras,
+): PageSaveConditions['expectedGrant'] =>
+  page.isModified(['grant', 'grantedGroups', 'grantedUsers'])
+    ? {
+        grant: extras.previousGrant,
+        grantedGroups: extras.previousGrantedGroups,
+        grantedUsers: extras.previousGrantedUsers,
+      }
+    : undefined;
 
 class PageService implements IPageService {
   crowi: Crowi;
@@ -5106,6 +5124,7 @@ class PageService implements IPageService {
 
     const updateEventExtras = capturePreviousGrantState(newPageData);
     newPageData.applyScope(user, grant, grantUserGroupIds);
+    const expectedGrant = expectedGrantForSave(newPageData, updateEventExtras);
 
     // Update body
     const isBodyPresent = body != null;
@@ -5126,6 +5145,7 @@ class PageService implements IPageService {
       );
       savedPage = await pushRevision(savedPage, newRevision, user, {
         expectedRevisionId: options.expectedRevisionId,
+        expectedGrant,
       });
       // The update is already stored, so 'update' is still emitted below if
       // populating fails; otherwise search and Vault would keep the old grant.
@@ -5135,7 +5155,7 @@ class PageService implements IPageService {
         populateError = err;
       }
     } else {
-      savedPage = await savedPage.save();
+      savedPage = await savePageIfUnchanged(savedPage, { expectedGrant });
     }
 
     this.pageEvent.emit('update', savedPage, user, updateEventExtras);
@@ -5226,6 +5246,7 @@ class PageService implements IPageService {
     );
     const updateEventExtras = capturePreviousGrantState(pageData);
     pageData.applyScope(user, grant, grantUserGroupIds);
+    const expectedGrant = expectedGrantForSave(pageData, updateEventExtras);
 
     // Update revision
     const isBodyPresent = body != null;
@@ -5245,6 +5266,7 @@ class PageService implements IPageService {
       );
       savedPage = await pushRevision(savedPage, newRevision, user, {
         expectedRevisionId: options.expectedRevisionId,
+        expectedGrant,
       });
       // Same as updatePage: 'update' is still emitted below if populating fails.
       try {
@@ -5253,7 +5275,7 @@ class PageService implements IPageService {
         populateError = err;
       }
     } else {
-      savedPage = await savedPage.save();
+      savedPage = await savePageIfUnchanged(savedPage, { expectedGrant });
     }
 
     this.pageEvent.emit('update', savedPage, user, updateEventExtras);

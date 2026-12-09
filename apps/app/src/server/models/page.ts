@@ -1,4 +1,9 @@
-import { GroupType, type HasObjectId, type IPage } from '@growi/core';
+import {
+  GroupType,
+  getIdStringForRef,
+  type HasObjectId,
+  type IPage,
+} from '@growi/core';
 import type {
   IPagePopulatedToShowRevision,
   IUserHasId,
@@ -31,7 +36,7 @@ import loggerFactory from '../../utils/logger';
 import type Crowi from '../crowi';
 import { collectAncestorPaths } from '../util/collect-ancestor-paths';
 import { getOrCreateModel } from '../util/mongoose-utils';
-import { RevisionConflictError } from './errors';
+import { PageGrantConflictError, RevisionConflictError } from './errors';
 import {
   extractToAncestorsPaths,
   getPageSchema,
@@ -1081,6 +1086,103 @@ schema.statics.findParentByPath = async function (
 /*
  * Utils from obsolete-page.js
  */
+type PageGrantFields = Pick<IPage, 'grant' | 'grantedGroups' | 'grantedUsers'>;
+
+/** What must still hold in the stored page for a conditional save to write. */
+export interface PageSaveConditions {
+  /** The latest revision the writer read. */
+  readonly expectedRevisionId?: ObjectIdLike;
+  /** The grant the writer read before changing it. */
+  readonly expectedGrant?: PageGrantFields;
+}
+
+// The grant arrays are compared by size and ids, because each stored
+// grantedGroups entry carries an _id of its own. `$where` is applied as-is,
+// so the ids need the stored type (ObjectId).
+const sameGrantFilter = (grant: PageGrantFields): AnyObject => {
+  const userIds = (grant.grantedUsers ?? []).map(
+    (user) => new Types.ObjectId(getIdStringForRef(user)),
+  );
+  const groupIds = (grant.grantedGroups ?? []).map(
+    (group) => new Types.ObjectId(getIdStringForRef(group.item)),
+  );
+  return {
+    grant: grant.grant,
+    ...(userIds.length === 0
+      ? { 'grantedUsers.0': { $exists: false } }
+      : { grantedUsers: { $size: userIds.length, $all: userIds } }),
+    ...(groupIds.length === 0
+      ? { 'grantedGroups.0': { $exists: false } }
+      : {
+          grantedGroups: { $size: groupIds.length },
+          'grantedGroups.item': { $all: groupIds },
+        }),
+  };
+};
+
+const saveConditionsFilter = ({
+  expectedRevisionId,
+  expectedGrant,
+}: PageSaveConditions): AnyObject => ({
+  ...(expectedRevisionId == null
+    ? {}
+    : { revision: new Types.ObjectId(expectedRevisionId.toString()) }),
+  ...(expectedGrant == null ? {} : sameGrantFilter(expectedGrant)),
+});
+
+// Tells a save that matched nothing because a condition no longer holds
+// apart from one that failed for another reason.
+async function throwIfConditionBroken(
+  pageData: HydratedDocument<PageDocument>,
+  { expectedRevisionId, expectedGrant }: PageSaveConditions,
+): Promise<void> {
+  const Page = pageData.$model<Model<PageDocument>>('Page');
+  const pageId = pageData._id.toString();
+  if (
+    expectedRevisionId != null &&
+    (await Page.exists({
+      _id: pageData._id,
+      ...saveConditionsFilter({ expectedRevisionId }),
+    })) == null
+  ) {
+    throw new RevisionConflictError(pageId, expectedRevisionId.toString());
+  }
+  if (
+    expectedGrant != null &&
+    (await Page.exists({
+      _id: pageData._id,
+      ...saveConditionsFilter({ expectedGrant }),
+    })) == null
+  ) {
+    throw new PageGrantConflictError(pageId);
+  }
+}
+
+/**
+ * Saves the page's pending field changes only while the stored page still
+ * meets the conditions. Throws RevisionConflictError or
+ * PageGrantConflictError, writing nothing, when one no longer holds.
+ */
+export async function savePageIfUnchanged(
+  pageData: HydratedDocument<PageDocument>,
+  conditions: PageSaveConditions = {},
+): Promise<HydratedDocument<PageDocument>> {
+  pageData.$where = saveConditionsFilter(conditions);
+  try {
+    return await pageData.save();
+  } catch (err) {
+    if (
+      err instanceof MongooseError.DocumentNotFoundError ||
+      err instanceof MongooseError.VersionError
+    ) {
+      await throwIfConditionBroken(pageData, conditions);
+    }
+    throw err;
+  } finally {
+    pageData.$where = {};
+  }
+}
+
 /**
  * Resolves with the stored page; its `revision` is the new revision's id,
  * left unpopulated.
@@ -1089,7 +1191,7 @@ export async function pushRevision(
   pageData: HydratedDocument<PageDocument>,
   newRevisionData,
   user,
-  options?: { readonly expectedRevisionId?: ObjectIdLike },
+  conditions?: PageSaveConditions,
 ): Promise<HydratedDocument<PageDocument>> {
   const newRevision = await prisma.revisions.create({ data: newRevisionData });
 
@@ -1098,48 +1200,19 @@ export async function pushRevision(
   pageData.lastUpdateUser = user?._id ?? user;
   pageData.updatedAt = new Date();
 
-  // `$where` is applied as-is, so it needs the stored type (ObjectId).
   // One save writes the revision together with any pending field changes
-  // (grant, wip, ...), and matches nothing when another save got there first.
-  const expectedRevisionId = options?.expectedRevisionId;
-  if (expectedRevisionId != null) {
-    pageData.$where = {
-      revision: new Types.ObjectId(expectedRevisionId.toString()),
-    };
-  }
-
+  // (grant, wip, ...).
   try {
-    return await pageData.save();
+    return await savePageIfUnchanged(pageData, conditions);
   } catch (err) {
     if (
-      expectedRevisionId != null &&
-      (err instanceof MongooseError.DocumentNotFoundError ||
-        err instanceof MongooseError.VersionError) &&
-      !(await pageStillAtRevision(pageData, expectedRevisionId))
+      err instanceof RevisionConflictError ||
+      err instanceof PageGrantConflictError
     ) {
       await prisma.revisions.delete({ where: { id: newRevision.id } });
-      throw new RevisionConflictError(
-        pageData._id.toString(),
-        expectedRevisionId.toString(),
-      );
     }
     throw err;
-  } finally {
-    pageData.$where = {};
   }
-}
-
-// True while the page still points at the expected revision, i.e. a failed
-// save was not caused by another save having moved the page forward.
-async function pageStillAtRevision(
-  pageData: HydratedDocument<PageDocument>,
-  expectedRevisionId: ObjectIdLike,
-): Promise<boolean> {
-  const Page = pageData.$model<Model<PageDocument>>('Page');
-  return (
-    (await Page.exists({ _id: pageData._id, revision: expectedRevisionId })) !=
-    null
-  );
 }
 
 /**

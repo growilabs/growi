@@ -5,7 +5,10 @@ import mongoose from 'mongoose';
 
 import type { revisions } from '~/generated/prisma/client';
 import type { IOptionsForUpdate } from '~/interfaces/page';
-import { RevisionConflictError } from '~/server/models/errors';
+import {
+  PageGrantConflictError,
+  RevisionConflictError,
+} from '~/server/models/errors';
 import type { PageDocument, PageModel } from '~/server/models/page';
 import type { IPageService } from '~/server/service/page/page-service';
 import { isRevisionOfPage } from '~/server/util/is-revision-of-page';
@@ -113,6 +116,10 @@ const rereadPage = async (
   return reread;
 };
 
+// The page moved on, in its revision or its grant, after this save read it.
+const isLostRace = (err: unknown): boolean =>
+  err instanceof RevisionConflictError || err instanceof PageGrantConflictError;
+
 // updatePage saves the tree move (parent, placeholder swap) before the conditional
 // revision write, and a retry from the re-read page would skip the rest of that
 // move. Such saves keep the unconditional write they always had.
@@ -159,7 +166,7 @@ const updateAsHuman = async (
       );
       return { type: 'updated', page: updatedPage, previousRevision };
     } catch (err) {
-      if (!isConditional || !(err instanceof RevisionConflictError)) {
+      if (!isConditional || !isLostRace(err)) {
         throw err;
       }
       // Continue from a fresh read: the lost attempt's in-memory page is stale.
@@ -197,7 +204,7 @@ const updateAsProposal = async (
     );
     return { type: 'updated', page: updatedPage, previousRevision };
   } catch (err) {
-    if (!(err instanceof RevisionConflictError)) {
+    if (!isLostRace(err)) {
       throw err;
     }
     const Page = mongoose.model<PageDocument, PageModel>('Page');
