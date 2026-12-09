@@ -85,7 +85,7 @@
   - 存在しないページと閲覧できないページで同じ「見つからない」になること、元のリビジョンが最新のリビジョンになること、ID とパスで同じページを指した編集がまとまることを結合試験で確かめている
   - _Requirements: 1.2, 2.1, 2.2, 2.6, 2.10, 3.1, 3.2, 3.6_
   - _Depends: 2.1, 2.2_
-- [ ] 3.4 道具から呼ばれる、作るか保留にするかのサービスを作る
+- [x] 3.4 道具から呼ばれる、作るか保留にするかのサービスを作る
   - 1 回の実行の案の数を確かめ、対象の組み立て → 指定の判断 → 閲覧範囲の判断（3.2）→ 作るか保留にするかの判断、の順に行う。作るときは、実行の値で受け取った core のサービス（`ctx.coreService`）の `createProposal` に Proposal 作成元 `ai-chat` (AI チャット) とモデル名を付けて渡し（`trigger` は渡さない）、ページごとの通知設定は渡さない（core の初期値の「出す」で保存される）。Proposal 承認者と Proposal の目的（`reviewers`・`purpose`）も渡さない。作れたら同じサービスの `getForViewer`（Proposal 作成者として）で Change オペレーションの `key` と状態を読んで道具の出力を作り（読めなければ空の Change オペレーションの一覧で `proposed` を返し、ログに書く）、AI の記録を保存する。保留のときは Change オペレーション・理由・一覧つきの記録を保存する。実行の値に後続・見直しのオリジナル（`basedOn`）があれば、core に渡す作成の求めと保留の記録の両方に同じ値を付ける
   - core の `ServiceError` のすべての値を、design の「core の誤りの対応表」の道具の結果の値にして返す。作成では返らない `not-found`・`not-open` と、`reviewers` を渡さないので返らない `reviewers-disabled`・`reviewer-not-found` は、予期しない誤り（`core-unexpected-error`）にする。core の誤りの `index` は、AI が送った並びの番号に直す。AI の提案があれば、会話・案・ページの ID だけをログに書く。閲覧範囲が狭いページの名前と ID は、道具の結果にもログにも入れない
   - 指定されたページの編集で Change Proposal ができること、AI の提案・閲覧範囲が狭いページ・記録が欠けている場合に core が呼ばれず保留になること、保留の結果に狭いページの名前が入らないこと、1 回の実行の上限、道具の出力の Change オペレーションに core の `key` が入ること、core の `ServiceError` のすべての値に対応する結果の値と、直した `operationIndex` を結合試験で確かめている。オリジナルを持つ実行で、すぐ作る案と保留の記録の両方にオリジナルが付くこと、core がオリジナルを断ったときに対応表の結果になり何も保存されないこと、作った Change Proposal のページごとの通知設定が「出す」であること、管理者が core の Change オペレーション数の上限を道具の上限（20）より小さくしたときに `core-input-rejected`（`too-many-operations`）が返ることも確かめている
@@ -245,3 +245,5 @@
 - 3.3: `resolveOperations`（`server/services/resolve-operations.ts`）は AI が送った並びをそのまま受け取り、中で `groupOperations` の検査と、ページ ID ごとのまとめを 1 回だけ行う。3.4 は `groupOperations` を先に呼ばず、生の並びを渡し、core の `index` は成功の結果の `sourceIndexes[index]` で AI の番号に直す（design.md の 295 行目と 703 行目もこの順に直した）。`groupOperations` のまとめる処理は使われなくなったので、§6 の simplify で検査だけに減らせる。
 - 3.3（5.2 への申し送り）: `pageId` と `path` が文字列であることは道具の zod の schema だけが保証する。5.2 で `z.string()` にする。
 - 3.3（ユーザーに確かめる）: 本文の合計の上限は本文だけを数えるが、保留中の案は `normalizedBase` も保存するので、1 文書が MongoDB の 16MB を超えうる。
+- 3.4: Mastra は 1 段の中の道具呼び出しを並列に動かすので、`proposeChanges` は同じ `runId` の呼び出しをプロセスの中で 1 つずつ順に動かす（1 回の実行の上限を守るため）。モデルの表示名の切り詰めは 5.4 だけが行う。
+- 3.4（5.2 への申し送り）: `proposeChanges` は予期しない例外（`countByRun`・`loadLedger`・`resolveOperations`・保留の記録の保存の失敗）をそのまま投げる。5.2 の道具が捕まえて結果の値にする。design.md の Error Strategy の「code は返さず」と、`ProposeChangesToolOutput` の `code` が必須であることが食い違うので、5.2 でどちらに合わせるかを決める。
