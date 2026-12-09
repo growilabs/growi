@@ -423,6 +423,43 @@ describe('VaultDispatcher', () => {
       ]);
     });
 
+    it('also removes from the namespaces of the grant stored now, when it changed after the deletion read the page', async () => {
+      const { createVaultDispatcher } = await import('./vault-dispatcher');
+      const eventPage = buildPage({
+        path: '/trash/x',
+        grant: PageGrant.GRANT_OWNER,
+      });
+      // A grant change saved after the deletion read the page
+      savedGrants.set(eventPage._id.toString(), publicGrant);
+      const dispatcher = createVaultDispatcher(
+        buildGrantMapper(),
+        buildGate(),
+        readSavedPages,
+      );
+
+      await dispatcher.onPageChanged({ type: 'delete', page: eventPage });
+
+      expect(writtenTargets(createSpy).sort()).toEqual([
+        'remove only-me /trash/x',
+        'remove public /trash/x',
+      ]);
+    });
+
+    it('removes from the namespaces of the event grant when the page is no longer in the DB', async () => {
+      const { createVaultDispatcher } = await import('./vault-dispatcher');
+      const eventPage = buildPage({ path: '/x', grant: PageGrant.GRANT_OWNER });
+      savedGrants.delete(eventPage._id.toString());
+      const dispatcher = createVaultDispatcher(
+        buildGrantMapper(),
+        buildGate(),
+        readSavedPages,
+      );
+
+      await dispatcher.onPageChanged({ type: 'delete', page: eventPage });
+
+      expect(writtenTargets(createSpy)).toEqual(['remove only-me /x']);
+    });
+
     it('still removes at the event path when the rename lookup fails', async () => {
       const { createVaultDispatcher } = await import('./vault-dispatcher');
       const gate = buildGate();

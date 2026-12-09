@@ -386,6 +386,7 @@ apps/app/src/features/growi-vault/server/services/resilience/
 | 4.9 | hard delete drift は本 spec の責務外（`growi-vault-ha` で実用上解消） | (out of scope, §Non-Goals / §Out of Boundary に明記) | — | — |
 | 4.10 | 走っている改名の範囲にあるページは補修で書かず、改名の終了時の反映に任せる | DriftDetector, RenameGate（growi-vault-gateway） | `admitMany` | Drift 周期 |
 | 4.11 | 止まった改名に保留されたページを引き取って書き、書けたものだけを記録から外す | DriftDetector, RenameGate（growi-vault-gateway） | `takeOverStuckChanges` / `releaseTakenOver` | Drift 周期 |
+| 4.12 | 補修で書く namespace は RenameGate がパスと一緒に読んだ権限で決める | DriftDetector, RenameGate（growi-vault-gateway） | `admitMany` | Drift 周期 |
 | 5.1 | completion 信頼性指標表示 | VaultAdminSettings | 拡張済 status API | — |
 | 5.2 | 自動再試行状態表示 | VaultAdminSettings | 同上 | — |
 | 5.3 | drift 活動状態表示 | VaultAdminSettings | 同上 | — |
@@ -712,7 +713,7 @@ export interface DriftStatus {
 配下のあるページの改名が走っているあいだ、その範囲にあるページを補修で書くと、まだ移っていないページが旧パスに書かれ、Vault に旧パスのファイルが残る。そこで補修も dispatcher と同じ入口（growi-vault-gateway の RenameGate）を通す。RenameGate の判定の中身は `growi-vault-gateway/design.md` の §RenameGate、選定の理由は `growi-vault-gateway/research.md` の Decision 10〜18 にある。
 
 - **止まった改名の引き取り**: 各 tick の最初（`bootstrapState` の確認の後）に `takeOverStuckChanges()` を呼び、止まった改名に保留されたページを補修の対象に加える。権限だけの変更は `updatedAt` を変えないので、watermark の問い合わせではこれらのページは見つからない。引き取ったページは `VAULT_DRIFT_MAX_PAGES_PER_TICK` の上限に数えず、watermark の計算にも入れない（watermark は `updatedAt` の問い合わせで選んだページだけで決める）
-- **書き込む直前に判定する**: ページを 100 件ずつ `admitMany` に通し、その結果ですぐ書く。cursor で読んだ時点でまとめて判定すると、書くまでのあいだに改名が始まった場合に旧パスで書かれ、改名後のパスと両方が Vault に残るため。`held`（改名の記録に残った）と `gone`（DB に無い）は書かない。`write` は RenameGate が返したパスで書く
+- **書き込む直前に判定する**: ページを 100 件ずつ `admitMany` に通し、その結果ですぐ書く。cursor で読んだ時点でまとめて判定すると、書くまでのあいだに改名が始まった場合に旧パスで書かれ、改名後のパスと両方が Vault に残るため。`held`（改名の記録に残った）と `gone`（DB に無い）は書かない。`write` は RenameGate が返したパスで、RenameGate がパスと同じ読み取りで得た権限（`grantState`）から求めた namespace に書く（要件 4.12）。sweep で読んだページの権限は使わない（読んでから書くまでのあいだに権限が狭まると、外れた namespace に書くため）
 - **watermark は保留したページの後ろまで進める**: 保留したページは改名の記録に必ず載るので、改名の終了時か、改名が止まった後の引き取りで書かれる。ずれ検出が後で拾い直す必要は無い
 - **件数は実際に書いたものだけを数える**: `driftDetectedSinceBoot`（admin UI に出す検出件数）は、`bulk-upsert` を書いたページの数を数える。`driftRepairsEmittedSinceBoot`（補修件数）は、書いた `bulk-upsert` の数、つまり書いたページとその namespace の組の数を数える。保留・`gone`・版の無いページはどちらにも数えない
 - **引き取ったページを記録から外す**: tick の最後に、書けたページと、書くものが無いページ（DB に無い、版が無い、新しく走っている改名が保留した）の ID を、読み出した改名の記録の ID とともに `releaseTakenOver()` に渡す。外す先は、その tick に読み出した記録のうち、まだ止まっているものだけである。書き込みに失敗したページは記録に残り、次の tick でもう一度引き取られる。版の無いページは、版が付くときに `updatedAt` が変わるので、後で watermark から拾われる。新しく走っている改名が保留したページは、その改名の終了時に書かれる

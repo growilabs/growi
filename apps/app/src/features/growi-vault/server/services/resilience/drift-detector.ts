@@ -306,18 +306,6 @@ export function createDriftDetector(deps: DriftDetectorDeps): DriftDetector {
 
       for (const page of slice) {
         const pageId = String(page._id);
-        let namespaces: ReadonlyArray<string>;
-        try {
-          namespaces = namespaceMapper.computePageNamespaces(page).current;
-        } catch (err) {
-          const error = errorMessageOf(err);
-          await failTick(
-            'Drift sweep namespace mapper failed',
-            `Namespace mapper failed for page ${pageId}: ${error}`,
-            { pageId, error },
-          );
-          return;
-        }
 
         // Skip pages without a revision (e.g. auto-generated intermediate path
         // pages) — VaultInstruction.payload.entries[].revisionId is a required
@@ -329,6 +317,24 @@ export function createDriftDetector(deps: DriftDetectorDeps): DriftDetector {
         const admission = admissions.get(pageId);
         if (revision == null || admission?.kind !== 'write') {
           continue;
+        }
+
+        // The grant the gate read with the path, not the one swept above: a
+        // grant change in between must not be written back (Req 4.29 of
+        // growi-vault-gateway).
+        let namespaces: ReadonlyArray<string>;
+        try {
+          namespaces = namespaceMapper.computePageNamespaces(
+            admission.grantState,
+          ).current;
+        } catch (err) {
+          const error = errorMessageOf(err);
+          await failTick(
+            'Drift sweep namespace mapper failed',
+            `Namespace mapper failed for page ${pageId}: ${error}`,
+            { pageId, error },
+          );
+          return;
         }
 
         detectedCount += 1;

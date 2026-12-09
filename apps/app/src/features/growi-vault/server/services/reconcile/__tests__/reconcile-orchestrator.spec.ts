@@ -764,16 +764,26 @@ describe('ReconcileOrchestrator', () => {
       // /a/x is in both namespaces. The big one fills a chunk with it first;
       // the small one holds only /a/x, so it is inserted at the end of the
       // run, after a rename of /a starts during the first insert.
+      const groupGrant: PageGrantState = {
+        grant: PageGrant.GRANT_USER_GROUP,
+        grantedGroups: [],
+        grantedUsers: [],
+      };
+      const grantOf = (path: string): PageGrantState =>
+        path.startsWith('/a/') ? groupGrant : grantState;
       const pages = [
-        buildMockPage('ax', '/a/x'),
-        buildMockPage('b1', '/b1'),
-        buildMockPage('b2', '/b2'),
-        buildMockPage('b3', '/b3'),
+        { ...buildMockPage('ax', '/a/x'), ...grantOf('/a/x') },
+        { ...buildMockPage('b1', '/b1'), ...grantState },
+        { ...buildMockPage('b2', '/b2'), ...grantState },
+        { ...buildMockPage('b3', '/b3'), ...grantState },
       ];
       const deps = buildDeps(pages, { chunkSize: 2 });
       deps.vaultNamespaceMapper.computePageNamespaces.mockImplementation(
-        (page: { path: string }) => ({
-          current: page.path.startsWith('/a/') ? ['big', 'small'] : ['big'],
+        (page: PageGrantState) => ({
+          current:
+            page.grant === PageGrant.GRANT_USER_GROUP
+              ? ['big', 'small']
+              : ['big'],
         }),
       );
       let renameRunning = false;
@@ -790,10 +800,10 @@ describe('ReconcileOrchestrator', () => {
                 ? {
                     kind: 'held',
                     pagePath: path,
-                    grantState,
+                    grantState: grantOf(path),
                     renames: [{ fromPath: '/a', toPath: '/z' }],
                   }
-                : { kind: 'write', pagePath: path, grantState },
+                : { kind: 'write', pagePath: path, grantState: grantOf(path) },
             ]),
           ),
         ),
@@ -816,6 +826,43 @@ describe('ReconcileOrchestrator', () => {
           ),
       );
       expect(written).toEqual(['big:ax', 'big:b1', 'big:b2', 'big:b3']);
+    });
+
+    it('writes into the namespaces of the grant the gate read, not the grant read by the cursor', async () => {
+      const onlyMe: PageGrantState = {
+        grant: PageGrant.GRANT_OWNER,
+        grantedGroups: [],
+        grantedUsers: ['u1'],
+      };
+      const deps = buildDeps(
+        [{ ...buildMockPage('p1', '/p1'), ...grantState }],
+        {
+          chunkSize: 10,
+        },
+      );
+      deps.vaultNamespaceMapper.computePageNamespaces.mockImplementation(
+        (page: PageGrantState) => ({
+          current:
+            page.grant === PageGrant.GRANT_OWNER
+              ? ['user-u1-only-me']
+              : ['public'],
+        }),
+      );
+      deps.renameGate.admitMany.mockResolvedValue(
+        new Map<string, Admission>([
+          ['p1', { kind: 'write', pagePath: '/p1', grantState: onlyMe }],
+        ]),
+      );
+
+      await buildOrchestrator(deps).run({ ...BASE_OPTS });
+
+      expect(
+        (
+          deps.vaultInstruction.create as ReturnType<typeof vi.fn>
+        ).mock.calls.map(
+          (c: [{ payload: { namespace: string } }]) => c[0].payload.namespace,
+        ),
+      ).toEqual(['user-u1-only-me']);
     });
 
     it('marks the run failed when the gate fails', async () => {

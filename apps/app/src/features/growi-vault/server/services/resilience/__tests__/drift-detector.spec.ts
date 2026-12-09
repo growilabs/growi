@@ -562,6 +562,38 @@ describe('DriftDetector', () => {
       ]);
     });
 
+    it('writes into the namespaces of the grant the gate read, not the grant read by the sweep', async () => {
+      const onlyMe: PageGrantState = {
+        grant: PageGrant.GRANT_OWNER,
+        grantedGroups: [],
+        grantedUsers: ['u1'],
+      };
+      mockComputePageNamespaces.mockImplementation((page: PageGrantState) => ({
+        current:
+          page.grant === PageGrant.GRANT_OWNER
+            ? ['user-u1-only-me']
+            : ['public'],
+      }));
+      mockPageFind.mockReturnValue(
+        makePageCursor([{ ...freePage, grant: PageGrant.GRANT_PUBLIC }]),
+      );
+      admitAllExcept({
+        'p-free': {
+          kind: 'write',
+          pagePath: freePage.path,
+          grantState: onlyMe,
+        },
+      });
+
+      await createDetector()._tick();
+
+      expect(
+        mockVaultInstructionCreate.mock.calls.map(
+          ([doc]) => doc.payload.namespace,
+        ),
+      ).toEqual(['user-u1-only-me']);
+    });
+
     it('fails the tick without writing or advancing the watermark when the gate fails', async () => {
       mockPageFind.mockReturnValue(makePageCursor([heldPage, freePage]));
       mockRenameGate.admitMany.mockRejectedValue(new Error('gate failure'));
