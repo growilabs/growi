@@ -227,6 +227,9 @@ const VERIFY_TIMEOUT_MS = 5 * 60 * 1000;
  */
 const VERIFY_POLL_INTERVAL_MS = 500;
 
+/** Max pages a namespace buffers before it is written, and per bulk-upsert instruction. */
+const BULK_UPSERT_CHUNK_SIZE = 1000;
+
 interface ActivityData {
   action: string;
   user: null;
@@ -630,14 +633,15 @@ export function createBootstrapRunner(
       const namespaceBuffers = createAdmittedNamespaceBuffers({
         renameGate,
         namespaceMapper,
-        chunkSize: 1000,
+        chunkSize: BULK_UPSERT_CHUNK_SIZE,
         insert: async (namespace, entries) => {
-          const doc = await vaultInstruction.create({
+          const instruction = await vaultInstruction.create({
             op: 'bulk-upsert',
             payload: { namespace, entries: [...entries] },
             issuedAt: new Date(),
           });
-          lastInstructionId = (doc as { _id: { toString(): string } })._id;
+          lastInstructionId = (instruction as { _id: { toString(): string } })
+            ._id;
         },
       });
 

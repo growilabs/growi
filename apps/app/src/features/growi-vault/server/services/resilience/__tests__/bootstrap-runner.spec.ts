@@ -655,10 +655,6 @@ describe('BootstrapRunner', () => {
     });
   });
 
-  // -------------------------------------------------------------------------
-  // onRunning callback — synchronous handshake for HTTP 202 responsiveness
-  // -------------------------------------------------------------------------
-
   describe("(i) deciding each namespace's pages right before writing them", () => {
     const writtenTargets = (create: ReturnType<typeof vi.fn>): string[] =>
       create.mock.calls
@@ -743,7 +739,25 @@ describe('BootstrapRunner', () => {
       expect(writtenTargets(mockVaultInstruction.create)).toEqual([]);
       expect(state.bootstrapState).toBe('done');
     });
+
+    it('fails the bootstrap, writing no page, when the gate fails', async () => {
+      const { state, mockVaultInstruction, mockRenameGate, runner } =
+        createTestRunner({ bootstrapState: 'pending' }, [
+          makePageDoc(FAKE_ID_A, '/page-a'),
+        ]);
+      mockRenameGate.admitMany.mockRejectedValue(new Error('gate down'));
+
+      await runner.bootstrap({ triggerSource: 'env-true' });
+
+      expect(writtenTargets(mockVaultInstruction.create)).toEqual([]);
+      expect(state.bootstrapState).toBe('failed');
+      expect(state.bootstrapLastError).toBe('gate down');
+    });
   });
+
+  // -------------------------------------------------------------------------
+  // onRunning callback — synchronous handshake for HTTP 202 responsiveness
+  // -------------------------------------------------------------------------
 
   describe('onRunning callback', () => {
     it('fires after state has been committed to running', async () => {
