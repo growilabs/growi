@@ -591,7 +591,7 @@ describe('BootstrapRunner', () => {
       expect(typeof state.bootstrapLastError).toBe('string');
     });
 
-    it('sets failed state when vault-manager does not process the last instruction within verifyTimeoutMs', async () => {
+    it('sets failed state when vault-manager processes no instruction within verifyTimeoutMs', async () => {
       // Simulate vault-manager not having processed the last instruction
       // (processedAt remains null). The completeness check should poll until
       // the timeout elapses, then fail.
@@ -609,8 +609,53 @@ describe('BootstrapRunner', () => {
 
       expect(state.bootstrapState).toBe('failed');
       expect(state.bootstrapLastError).toContain(
-        'vault-manager did not process',
+        'vault-manager processed no instruction',
       );
+    });
+
+    it('keeps waiting past verifyTimeoutMs while vault-manager keeps processing the instructions before the last', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] });
+      try {
+        const pages = [makePageDoc(FAKE_ID_A, '/page-a')];
+        const { state, mockVaultInstruction, runner } = createTestRunner(
+          { bootstrapState: 'pending' },
+          pages,
+        );
+        // vault-manager works through a long backlog: the oldest waiting
+        // instruction changes on every poll, and the last one is processed
+        // only after three times the verify timeout (1s in createTestRunner).
+        const processedAt = Date.now() + 3_000;
+        let oldestWaiting = 0;
+        mockVaultInstruction.findOne.mockImplementation(
+          (query: { _id?: unknown }) => {
+            if (query._id != null) {
+              return Promise.resolve({
+                _id: query._id,
+                processedAt: Date.now() >= processedAt ? new Date() : null,
+              });
+            }
+            oldestWaiting += 1;
+            return Promise.resolve({ _id: `backlog-${oldestWaiting}` });
+          },
+        );
+
+        let settled = false;
+        const bootstrapping = runner
+          .bootstrap({ triggerSource: 'env-true' })
+          .finally(() => {
+            settled = true;
+          });
+        while (!settled) {
+          // biome-ignore lint/performance/noAwaitInLoops: advances the fake clock one poll at a time
+          await vi.advanceTimersByTimeAsync(500);
+        }
+        await bootstrapping;
+
+        expect(state.bootstrapLastError ?? null).toBeNull();
+        expect(state.bootstrapState).toBe('done');
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('waits for vault-manager processedAt before transitioning to done', async () => {

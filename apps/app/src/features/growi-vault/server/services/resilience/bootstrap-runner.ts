@@ -206,19 +206,16 @@ export interface BootstrapRunnerDeps {
 }
 
 /**
- * Max time to wait during completeness verification for vault-manager to
- * mark the last emitted instruction as processed (processedAt != null).
+ * How long completeness verification waits without vault-manager making
+ * progress — the oldest instruction still waiting stays the same — before it
+ * gives up on the last emitted instruction being processed.
  *
- * If the timeout elapses, completeness fails and bootstrap transitions to
- * 'failed' so auto-retry can resume. While we wait, bootstrapState is
- * 'verifying' — the gateway already treats anything other than 'done' as
- * 503, so wipe / bootstrap kill-switch semantics hold for the full duration
- * vault-manager is still catching up.
- *
- * 5 minutes is comfortable headroom for vault-manager to drain instructions
- * for typical workspaces. Hardcoded rather than exposed as a config — if a
- * deployment genuinely needs to extend this, the right answer is usually to
- * fix vault-manager throughput, not to raise the timeout.
+ * The wait as a whole is unbounded: a large wiki leaves vault-manager a
+ * backlog that takes far longer than this to drain, and that is not a
+ * failure. If the timeout elapses, completeness fails and bootstrap
+ * transitions to 'failed' so auto-retry can resume. While we wait,
+ * bootstrapState is 'verifying' — the gateway already treats anything other
+ * than 'done' as 503.
  */
 const VERIFY_TIMEOUT_MS = 5 * 60 * 1000;
 
@@ -323,15 +320,10 @@ export function createBootstrapRunner(
     }
 
     // Condition 2: vault-manager has acknowledged processing of the last
-    // emitted instruction (processedAt != null). Poll until processed or until
-    // the verify timeout elapses — bootstrapState stays 'verifying' the whole
-    // time so the gateway keeps returning 503 while we wait.
-    //
-    // We poll rather than block on a change stream because the runner is
-    // intentionally lightweight; vault-manager normally processes within a few
-    // hundred ms but the timeout (default 5 min) tolerates slow or stuck
-    // processors and lets auto-retry handle persistent failures.
-    const deadline = Date.now() + verifyTimeoutMs;
+    // emitted instruction (processedAt != null). Poll until processed, or
+    // until vault-manager makes no progress for verifyTimeoutMs.
+    let oldestWaiting: string | null = null;
+    let deadline = Date.now() + verifyTimeoutMs;
     while (true) {
       const committed = await vaultInstruction.findOne({
         _id: lastInstructionId,
@@ -345,11 +337,22 @@ export function createBootstrapRunner(
       if (committed.processedAt != null) {
         return { ok: true, reason: null };
       }
+      // vault-manager applies instructions one at a time in this order.
+      const oldest = await vaultInstruction.findOne(
+        { processedAt: null, abandonedAt: null },
+        { _id: 1 },
+        { sort: { issuedAt: 1, _id: 1 } },
+      );
+      const nowWaiting = oldest?._id.toString() ?? null;
+      if (nowWaiting !== oldestWaiting) {
+        oldestWaiting = nowWaiting;
+        deadline = Date.now() + verifyTimeoutMs;
+      }
       if (Date.now() >= deadline) {
         return {
           ok: false,
           reason:
-            'Completeness check failed: vault-manager did not process last instruction within timeout',
+            'Completeness check failed: vault-manager processed no instruction within timeout',
         };
       }
       await new Promise((resolve) =>

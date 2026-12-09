@@ -77,7 +77,7 @@
 - drift 検出 watermark の追加 → 既存 spec に影響なし
 - `VaultInstructionOp` 型の不変 → 下流の vault-manager / gateway への再検証は不要
 - growi-vault-gateway の RenameGate の判定（「走っている改名」「止まった改名」「改名の範囲」）や、止まったとみなす猶予（`RENAME_STUCK_GRACE_MS`）、`takeOverStuckChanges` / `releaseTakenOver` の約束が変わる → drift detector が書かずに済ませるページと、引き取るページが変わる（§DriftDetector の「改名の範囲にあるページ」）。bootstrap も `admitMany` を通すので、書かずに済ませるページが同じく変わる（§BootstrapRunner の「ページの書き込み」）
-- vault-manager が instruction を「諦めた」と記録する条件や扱いを変える場合（`growi-vault-manager` の要件 14・15）→ 初期構築の完了確認（`bootstrap-runner.ts`）は、最後に発行した instruction の `processedAt` が入るのを待つ。その instruction が諦められると `processedAt` は入らないので、5 分の時間切れまで待って「時間内に処理されなかった」（`vault-manager did not process last instruction within timeout`）と報告する
+- vault-manager が instruction を「諦めた」と記録する条件や扱いを変える場合（`growi-vault-manager` の要件 14・15）→ 初期構築の完了確認（`bootstrap-runner.ts`）は、最後に発行した instruction の `processedAt` が入るのを待つ。その instruction が諦められると `processedAt` は入らないので、vault-manager が先へ進まないまま 5 分たつまで待って「時間内に処理が進まなかった」（`vault-manager processed no instruction within timeout`）と報告する
 
 ---
 
@@ -317,7 +317,7 @@ apps/app/src/features/growi-vault/server/services/resilience/
 - `verifying` を独立状態とすることで「page stream 完了 ≠ done」を構造的に担保する（要件 1.1）。
 - **Structural completeness check の定義**: `verifying → done` の判定は **structural な不変条件の充足** で行う。具体的には以下 2 条件の AND を取る:
   1. 全 per-namespace buffer の flush が完了し、`namespaceBuffers` が空である
-  2. 最後の bulk-upsert instruction を vault-manager が処理済みである（`processedAt` が入っている）
+  2. 最後の bulk-upsert instruction を vault-manager が処理済みである（`processedAt` が入っている）。待つ時間に上限は設けず、vault-manager が先へ進まない（処理を待っている instruction のうち最も古いものが変わらない）まま 5 分たったときだけ失敗とする。ページの多い wiki では、bootstrap が出した instruction を vault-manager が処理し終えるまで 5 分よりずっと長くかかり、それは失敗ではないため（Decision 6）
 - **読む範囲の固定**: stream の開始時に `_id` の最大値を `streamSnapshotMaxId` として記録し、stream は `_id` がその値以下のページだけを `_id` の昇順に読む（開始時にページが 1 件も無ければ読まない）。範囲を問い合わせの条件で固定するので、stream を最後まで読み切れば範囲のページはすべて読んだことになる。以前は「最後に読んだページの `_id` が `streamSnapshotMaxId` と一致する」ことを条件にしていたが、上限も並び順も付けずに読んでいたため、bootstrap 中にページが作られる wiki や、`_id` 順に並んでいない collection では必ず失敗した（Decision 6）
 - **件数比較 (`processed` vs `bootstrapTotalEstimated`) は判定条件から外す** — `estimatedDocumentCount()` は collection 全体の概算値であり、filter 後の `processed` と原理的に一致しないため。両者は admin UI の **観測指標** として保持するが、`failed` 判定からは独立。
 - 並行 page 増減への耐性: `streamSnapshotMaxId` を「stream 開始時点のスナップショット」として読む範囲の上限に固定することで、stream 中に追加された新規ページは incremental sync（`VaultDispatcher`）が拾う責務とし、bootstrap では読まない。途中で削除されたページは読めないだけで、完了の判定には影響しない。
@@ -852,7 +852,7 @@ export interface DriftStatus {
 |----------|----|------|
 | **Transient I/O** | MongoDB 一時断、`vault_instructions` write 失敗 | runner: try/catch → `failed` 遷移 → 次回起動で retry。drift: try/catch → next tick まで watermark 据え置き |
 | **Logical violation** | 不正な state 遷移、env 不明値 | state machine が `Result.error` を返す → audit log warn、起動は skip |
-| **Completeness failure** | Structural check の 2 条件 AND が不成立 (buffer 未 flush / 最終 instruction が時間内に未処理のいずれか) | `verifying → failed` 遷移、`bootstrapLastError` に失敗条件名を記録、自動再試行へ |
+| **Completeness failure** | Structural check の 2 条件 AND が不成立 (buffer 未 flush / vault-manager が 5 分進まないまま最終 instruction が未処理のいずれか) | `verifying → failed` 遷移、`bootstrapLastError` に失敗条件名を記録、自動再試行へ |
 | **Stale running** | crash で `running` のまま残った state | heartbeat 検知 → `running → retrying` 遷移、resume として継続 |
 | **Retry exhausted** | max attempts 到達 | `retrying → escalated` 遷移、admin UI で永続表示、audit log emit |
 | **Force misuse** | env=force のまま再起動 | bootstrap は走るが完了時に強警告 banner + audit log emit |
@@ -934,7 +934,8 @@ export interface DriftStatus {
 6. **completeness 判定 = 件数比較ではなく structural check の 2 条件 AND**
    - 却下: `processed === bootstrapTotalEstimated` の件数比較（`estimatedDocumentCount()` は概算 + 並行更新で原理的に一致しない）
    - 採用理由: (i) `namespaceBuffers` 空 + (ii) 最終 bulk-upsert instruction が処理済み、の AND。並行 page 増減は incremental sync の責務として bootstrap 完了判定と分離
-   - 2026-12 の改訂: 当初は「cursor が `streamSnapshotMaxId` に到達した」も条件にしていた。しかし stream に上限も並び順も無く、最後に読んだ `_id` との完全一致で比べていたため、ページが作られ続ける wiki や `_id` 順に並んでいない collection では必ず失敗した（inner wiki のドッグフーディングで発覚）。stream を `_id ≤ streamSnapshotMaxId` の範囲に絞り `_id` の昇順で読む形に変え、読む範囲を問い合わせの条件で保証するようにして、この条件は取り除いた。昇順で読むことで、`bootstrapCursor` からの再開（`_id > bootstrapCursor`）も正しい続きになる。範囲の条件があれば MongoDB は `_id` の index を順にたどるので、sort が無くても結果は昇順になることが多いが、MongoDB はそれを約束しないので sort で保証する（この違いはテストでは確かめられない）
+   - 2026-12 の改訂: 当初は「cursor が `streamSnapshotMaxId` に到達した」も条件にしていた。しかし stream に上限も並び順も無く、最後に読んだ `_id` との完全一致で比べていたため、ページが作られ続ける wiki や `_id` 順に並んでいない collection では必ず失敗した（長く使われている大きな wiki で試して発覚）。stream を `_id ≤ streamSnapshotMaxId` の範囲に絞り `_id` の昇順で読む形に変え、読む範囲を問い合わせの条件で保証するようにして、この条件は取り除いた。昇順で読むことで、`bootstrapCursor` からの再開（`_id > bootstrapCursor`）も正しい続きになる。範囲の条件があれば MongoDB は `_id` の index を順にたどるので、sort が無くても結果は昇順になることが多いが、MongoDB はそれを約束しないので sort で保証する（この違いはテストでは確かめられない）
+   - 同じ改訂で、最終 instruction の処理を待つ時間を「全体で 5 分」から「vault-manager が進まないまま 5 分」に変えた。全体で 5 分では、ページの多い wiki では vault-manager が bootstrap の instruction を処理しきれず、必ず時間切れになっていた。進んでいるかは、処理を待っている（`processedAt` も `abandonedAt` も無い）instruction のうち、vault-manager が次に処理する最も古いものが変わったかで見る
 
 7. **`abortAutoRetry` = 永続化スケジュール打ち切りのみ、in-flight には影響しない（採用方針 A）**
    - 却下: AbortController で in-flight を中断（half-written 状態のリスク、伝搬コスト）
