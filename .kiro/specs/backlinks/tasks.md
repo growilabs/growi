@@ -782,7 +782,7 @@ Independent of B4/B5.
   - _Boundary: BacklinksBackfillAdmin, BacklinksPanel_
   - _Depends: B3.6, B1.11_
 
-- [ ] B3.8 Record skipped pages and run over them
+- [x] B3.8 Record skipped pages and run over them
   - Add `skippedPageEntries` (`{ pageId, revisionId, reason: 'over_cap' | 'failed', skippedAt }[]`),
     `skippedRunStartedAt` and `skippedRunOverCapUntil` to the job model and schema, and an empty
     array to the boot upsert. A job document without the array (written before it existed) reads
