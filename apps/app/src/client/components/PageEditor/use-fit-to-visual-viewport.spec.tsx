@@ -30,13 +30,11 @@ describe('useFitToVisualViewport', () => {
 
   beforeEach(() => {
     viewport = new FakeVisualViewport();
-    Object.defineProperty(window, 'visualViewport', {
-      configurable: true,
-      value: viewport,
-    });
+    vi.stubGlobal('visualViewport', viewport);
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     document.documentElement.removeAttribute('style');
   });
 
@@ -56,14 +54,23 @@ describe('useFitToVisualViewport', () => {
     expect(readVar(VISUAL_VIEWPORT_OFFSET_TOP_VAR)).toBe('30px');
   });
 
-  it('calls onShrink only when the viewport gets shorter', () => {
+  it('calls onShrink when the keyboard opens', () => {
     const onShrink = vi.fn();
     renderHook(() => useFitToVisualViewport(true, onShrink));
 
     viewport.change({ height: 420 });
-    viewport.change({ height: 800 });
 
     expect(onShrink).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not call onShrink when the keyboard closes or a small bar appears', () => {
+    const onShrink = vi.fn();
+    renderHook(() => useFitToVisualViewport(true, onShrink));
+
+    viewport.change({ height: 760 });
+    viewport.change({ height: 800 });
+
+    expect(onShrink).not.toHaveBeenCalled();
   });
 
   it('falls back to the CSS default while pinch-zoomed', () => {

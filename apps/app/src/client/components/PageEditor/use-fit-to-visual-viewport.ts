@@ -4,6 +4,10 @@ export const VISUAL_VIEWPORT_HEIGHT_VAR = '--grw-visual-viewport-height';
 export const VISUAL_VIEWPORT_OFFSET_TOP_VAR =
   '--grw-visual-viewport-offset-top';
 
+// Smaller shrinks (an address bar or an IME suggestion bar appearing) are not
+// treated as the keyboard opening.
+const KEYBOARD_MIN_HEIGHT = 150;
+
 type VisualViewportGeometry = Pick<
   VisualViewport,
   'height' | 'offsetTop' | 'scale'
@@ -39,7 +43,7 @@ const clearVars = (style: CSSStyleDeclaration): void => {
  * on-screen keyboard) as CSS variables on <html>, so the editing layout can
  * keep its bottom toolbars above the keyboard.
  *
- * @param onShrink called after the visual viewport got shorter (e.g. the keyboard opened)
+ * @param onShrink called when the visual viewport shrinks enough to mean the keyboard opened
  */
 export const useFitToVisualViewport = (
   enabled: boolean,
@@ -74,7 +78,10 @@ export const useFitToVisualViewport = (
       style.setProperty(VISUAL_VIEWPORT_HEIGHT_VAR, `${vars.height}px`);
       style.setProperty(VISUAL_VIEWPORT_OFFSET_TOP_VAR, `${vars.offsetTop}px`);
 
-      if (lastHeight != null && vars.height < lastHeight) {
+      if (
+        lastHeight != null &&
+        lastHeight - vars.height >= KEYBOARD_MIN_HEIGHT
+      ) {
         onShrinkRef.current?.();
       }
       lastHeight = vars.height;
