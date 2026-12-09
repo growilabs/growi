@@ -553,7 +553,7 @@
     "description": "Settings for writing to the wiki through Change Proposals, such as changes requested from the AI chat.",
     "env_only_mode_notice": "Change Proposal settings are fixed by environment variables and cannot be edited here.",
     "is_enabled": "Enable Change Proposals",
-    "is_enabled_desc": "When turned off, all open Change Proposals are withdrawn.",
+    "is_enabled_desc": "When turned off, open Change Proposals are withdrawn. Change Proposals that revert other Change Proposals are not withdrawn.",
     "enabled_operation_types": "Allowed change operations",
     "operation_type_edit": "Edit pages",
     "operation_type_create": "Create pages",
