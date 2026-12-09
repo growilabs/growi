@@ -30,7 +30,7 @@ umbrella 全体の調査（claude.ai の挙動、MCP の仕様、先行事例）
 
 - `legacy: 'stateless'` のとき、2025 年系のリクエストは JSON-RPC の配列（最大 100 件）を受け付ける。2026-07-28 版は配列を受け付けない。
 - 要件 6 は回数を「リクエスト」で数える。配列を使うと、1 リクエストで 100 回のツール呼び出しができる。
-- **決定（2026-11-25）**: 配列のリクエストを拒否する（要件の確定済みの判断 7、要件 3.11・6.7）。回数はリクエストで数えたままでよい。`MCPServer` には配列を拒否するオプションが無いので、`startHTTP` に渡す前に、ルートで本文が配列かどうかを見て拒否する。claude.ai が配列を送るかは未確認で、実機で確かめる。
+- **決定（2026-11-25）**: 配列のリクエストを拒否する（要件の確定済みの判断 7、要件 3.11・6.7）。回数はリクエストで数えたままでよい。`MCPServer` には配列を拒否するオプションが無いので、`startHTTP` に渡す前に、ルートで本文が配列かどうかを見て拒否する。claude.ai は配列を送らない（タスク 7.3。コネクタの追加のときとチャットのときの両方で確認。「claude.ai からの接続の確認」）。
 
 #### 1.4 全文検索が「使えない」の判定が 2 種類ある
 
@@ -509,12 +509,12 @@ PR のレビューで、`@modelcontextprotocol/server` を直接使う案との�
 |---|---|---|
 | `_meta` の `io.modelcontextprotocol/protocolVersion` と `clientCapabilities` が無い 2026-07-28 版のリクエスト | 400 で拒否される | Verification Checkpoints 1（`mongoSanitize` より前にマウントするので、削られない） |
 | `legacy: 'stateless'` で、`initialize` を経ていない `tools/call` | 応答する | Verification Checkpoints 2（SDK でも確認） |
-| ヘッダーが 2025-11-25、本文が 2026-07-28 と食い違うリクエスト | 400（-32020）で拒否される | Verification Checkpoints 8。claude.ai が実際に送るかは未確認 |
+| ヘッダーが 2025-11-25、本文が 2026-07-28 と食い違うリクエスト | 400（-32020）で拒否される | Verification Checkpoints 8。claude.ai は送らない（タスク 7.3。コネクタの追加のときとチャットのときの 12 件で確認） |
 | GET | 405 | 要件 3.6 |
 | `initialize` を含む配列 | 400 | 要件 3.11（GROWI は配列を、SDK に渡す前に拒否する） |
 | `instructions` | `server/discover` と `initialize` の両方の応答に載る | GrowiMcpServerFactory |
 
-- 版が食い違うリクエストについては、コネクタの追加時の確認が 2025-11-25 で来て、ツールの呼び出しが 2026-07-28 で来るという第三者の報告と、ヘッダーと本文で版が食い違うリクエストが来たという報告がある（umbrella の research.md の C）。claude.ai がこれを送っていれば、SDK が拒否するので接続できない。実機での確認を、実装の早い段階で行う。
+- 版が食い違うリクエストについては、コネクタの追加時の確認が 2025-11-25 で来て、ツールの呼び出しが 2026-07-28 で来るという第三者の報告と、ヘッダーと本文で版が食い違うリクエストが来たという報告がある（umbrella の research.md の C）。claude.ai がこれを送っていれば、SDK が拒否するので接続できない。タスク 7.3 で確かめた。コネクタの追加のときの `initialize` は 2025-11-25 で、それ以外は 2026-07-28 で届く（1 つ目の報告のとおり）。ヘッダーと本文の版は、どのリクエストでも一致していて、2 つ目の報告は再現しなかった（「claude.ai からの接続の確認」）。
 
 ### PR のレビューで共有された計測（2026-11-27、yuki-takei）
 
@@ -571,7 +571,7 @@ PR のレビューで、`@modelcontextprotocol/server` を直接使う案との�
 | リクエストの順 | `server/discover` → `subscriptions/listen` → `tools/list` → `tools/call` × 2（`listChanged: true` を広告していたとき） |
 
 - 2025 年の版のクライアント（MCP Inspector など）は開発コンテナに無く、新たに入れていないので、試していない。2025 年の版は、上の表の手書きのリクエストでだけ確かめた。
-- claude.ai が送るものは、タスク 7.3 で確かめる。
+- claude.ai が送るものは、タスク 7.3 で確かめた（「claude.ai からの接続の確認」）。
 
 **前提と違った点: SDK の既定のままでは、2026-07-28 版の `subscriptions/listen` を、開いたままの SSE で受け付ける**
 
@@ -822,12 +822,66 @@ PR のレビューで、`@modelcontextprotocol/server` を直接使う案との�
 
 サーバーを止め、ポートが空いたことを確かめた。使い捨ての DB 2 つと Elasticsearch のインデックス 2 つ（と別名）を消し、残っていないことを確かめた。ビルドの出力（`.next`、`dist`）は残した。
 
+### claude.ai からの接続の確認（2026-12-09、タスク 7.3）
+
+**Verification Checkpoints 8 の claude.ai の部分: 成り立つ。コネクタの追加のときと、チャットのときの両方で、版の食い違い・`Origin`・バッチは、どれも見つからなかった。追加のときの確認は 2025-11-25 版で、それ以外は 2026-07-28 版で届く**
+
+利用者が、開発サーバー（`turbo run dev`、`growi` の DB）を ngrok で HTTPS に公開し、claude.ai（Web 版、Free プラン、モデルは Sonnet 5.5）にカスタムコネクタとして登録して確かめた。登録は、サーバーの URL とリクエストヘッダー（`Authorization: Bearer <トークン>`）で行った。claude.ai の設定の画面の操作と、ツールの使用の承認は、利用者が行った。
+
+確認は 2 回に分けて行った。
+
+1. **登録済みのコネクタでのチャット**: 記録を始めてから、新しいチャットで 2 つのツールを呼んだ（3 件）。
+2. **コネクタの登録のし直しと、その後のチャット**: 記録を始めてから、利用者がコネクタを削除して登録し直し、そのあと新しいチャットで 2 つのツールを呼んだ（9 件）。
+
+GROWI が受け取ったリクエストは、開発サーバーの Node のインスペクタ（`--inspect`）から、HTTP サーバーの `request` イベントに一時的なリスナーを足して記録した（コードは変えていない。確認の後に外した）。記録したのは、決まったヘッダーの値、ヘッダーの名前の一覧、`Authorization` の方式（`Bearer` かどうか）、応答のステータスと種類、解析済みの本文のうちメソッド名・ツール名・版・`_meta` のキー・`clientInfo.name`（`initialize` の 2 件で `Anthropic`）だけである。`Authorization` と Cookie の値、ツールの引数は記録していない。
+
+**2 回目に受け取った 9 件（時刻は UTC）**
+
+| # | 時刻 | 場面 | メソッド | 版（ヘッダー / 本文） | `Authorization` | `User-Agent` | 応答 |
+|---|---|---|---|---|---|---|---|
+| 1 | 10:17:59 | URL とトークンを入力した後、追加ボタンを押す前 | `initialize` | 2025-11-25 / 2025-11-25 | 無し | `python-httpx/0.28.1` | 401 |
+| 2 | 10:21:00 | 追加ボタンを押した直後 | `initialize` | 2025-11-25 / 2025-11-25 | `Bearer` | `python-httpx/0.28.1` | 200（SSE） |
+| 3 | 10:21:00 | 同上 | `server/discover` | 2026-07-28 / 2026-07-28 | `Bearer` | `Claude-User` | 200 |
+| 4 | 10:21:01 | 同上 | `tools/list` | 2026-07-28 / 2026-07-28 | `Bearer` | `Claude-User` | 200 |
+| 5 | 10:21:02 | 同上 | `server/discover` | 2026-07-28 / 2026-07-28 | `Bearer` | `Claude-User` | 200 |
+| 6 | 10:21:03 | 同上 | `tools/list` | 2026-07-28 / 2026-07-28 | `Bearer` | `Claude-User` | 200 |
+| 7 | 10:22:21 | チャット | `server/discover` | 2026-07-28 / 2026-07-28 | `Bearer` | `Claude-User` | 200 |
+| 8 | 10:22:21 | チャット | `tools/call`（`search_pages`） | 2026-07-28 / 2026-07-28 | `Bearer` | `Claude-User` | 200 |
+| 9 | 10:23:04 | チャット | `tools/call`（`get_page_content`） | 2026-07-28 / 2026-07-28 | `Bearer` | `Claude-User` | 200 |
+
+「本文の版」は、`initialize` では `params.protocolVersion`、それ以外では `params._meta` の `io.modelcontextprotocol/protocolVersion` である。1 回目のチャットの 3 件は、7〜9 と同じ内容だった（`server/discover`、`search_pages`、`get_page_content`。すべて 2026-07-28、200）。
+
+| 確かめたこと | 結果 |
+|---|---|
+| プロトコルの版 | コネクタの追加のときの `initialize`（1、2）は 2025-11-25。それ以外（`server/discover`、`tools/list`、`tools/call`）は 2026-07-28。claude.ai は 2 つの版を使い分ける |
+| ヘッダーと本文の版 | 12 件すべてで一致した。食い違いは無い |
+| `Origin` | 12 件すべてで送らない（ヘッダーの名前の一覧に無い）。`isAllowedOrigin` は「`Origin` が無い」で許可する |
+| バッチ | 12 件すべてで送らない（本文は 1 件のオブジェクト） |
+| 接続確認 | `initialize`（2025-11-25）にも、`server/discover`（2026-07-28）にも、200 で応答した |
+| ツールの一覧 | `tools/list` は、コネクタの追加のときに 2 回届き、200 で応答した。チャットの中では届かなかった |
+| 2 つのツールの呼び出し | 2 回のチャットの両方で、どちらも HTTP 200。結果の中身は記録していない。結果の正しさは、2 回目のチャットの画面の表示と DB で確かめた（下） |
+| `Authorization` | トークン付きのリクエストは `Bearer` で届き、認証を通った（記録したのは方式だけで、値は記録していない） |
+| `Mcp-Method`・`Mcp-Name` | 2026-07-28 版のリクエストには、すべて `Mcp-Method` が付く。`tools/call` の `Mcp-Name` は `params.name` と一致する。2025-11-25 版の `initialize` には、どちらも付かない |
+| `Accept`・`Accept-Encoding` | `Accept` は、すべて `application/json, text/event-stream`。`Accept-Encoding` は、`python-httpx` のリクエストが `gzip, deflate`、`Claude-User` のリクエストが `identity` |
+| 応答の種類 | 2025-11-25 版の `initialize` の 200 は `text/event-stream`、2026-07-28 版は `application/json` |
+| `_meta` のキー | 2026-07-28 版は `io.modelcontextprotocol/clientCapabilities`、`io.modelcontextprotocol/clientInfo`、`io.modelcontextprotocol/protocolVersion`。`tools/call` には `com.anthropic/session` も付く。SDK に拒否されない |
+| そのほかのヘッダー | `x-forwarded-for`・`x-forwarded-host`・`x-forwarded-proto` が、すべてに付く。`x-anthropic-client` は、`Claude-User` のリクエストの一部に付く。Cookie は、どれにも無い |
+
+- **第三者の報告との関係**: 「コネクタの追加時の確認が 2025-11-25 で来て、ツールの呼び出しが 2026-07-28 で来る」という報告（「PR のレビューで確かめられた動作」の節）は、この確認で裏づけられた。「ヘッダーと本文で版が食い違うリクエストが来た」という報告は、再現しなかった。claude.ai は、コネクタの追加のときに 2025-11-25 版を、それ以外で 2026-07-28 版を使うので、2 つの版の両方に応答する設計（要件 3.3）が、そのまま使われている。2025-11-25 版に応答しなかった場合に、追加が失敗するかどうかは、確かめていない。
+- **トークン無しの `initialize`（1）**: 追加ボタンを押す前に、`Authorization` の無い `initialize` が 1 件届き、GROWI は 401 を返した。そのあと、追加ボタンを押すと、トークン付きの `initialize`（2）が届いて 200 になった。1 が何のためのリクエストかは、記録からは分からない。`remote-mcp-server-oauth` で 401 に `WWW-Authenticate` を付けると、この 1 への応答が変わるので、そのときの claude.ai の動きを確かめる必要がある。
+- 2025-11-25 版の `initialize`（2）の後に、`notifications/initialized` は届かなかった。GROWI はリクエストをまたぐ状態を持たないので、影響は無い。
+- ツールの結果は正しかった。2 回目のチャットで、検索（「Sandbox」）は 6 件を返し、`get_page_content` は `/Sandbox` について、1 行目が「# GROWI の砂場へようこそ！」、全 177 行と答えた。DB の `/Sandbox` の最新のリビジョンを直接読んで、1 行目と行数が一致することを確かめた。承認の表示に出たツールの表示名（「Search GROWI pages」「Get GROWI page content」）は、GROWI の宣言の `title` と一致していた。
+- 推測（記録から直接確かめたことではない）: `Claude-User` と `python-httpx` のどちらのリクエストも、利用者のブラウザからではなく、Anthropic のサーバーから届いていると見られる（`Origin` と Cookie が無いことから）。`x-forwarded-*` の 3 つは、ngrok が付けたものと見られる。claude.ai がチャットの中で `tools/list` を送らないのは、追加のときに得た一覧を claude.ai の側で持っているためと見られる。`server/discover` と `tools/list` が追加のときに 2 回ずつ届いた理由は、分からない。
+- **コネクタの設定の画面は、こちらでは見ていない。** claude.ai の設定とプラグインの画面は、ブラウザの操作の道具では見られないためである。「サインインなし」を選んだかどうかは、利用者の操作による。リクエストヘッダーの機能が使えることは、`Authorization` が `Bearer` で届いたことから分かる。
+- 版の食い違い・`Origin`・バッチのどれも見つからなかったので、実装の変更と、対処の相談は要らない。`isAllowedOrigin` が許可するオリジンに claude.ai を足す必要も無い。
+- 確認の対象は、Free プランの Web 版の claude.ai での、コネクタの登録 1 回と、チャット 2 回である。ほかのクライアント（デスクトップ版、モバイル版）は、試していない。
+
 ### Risks & Mitigations
 
-- claude.ai が送るプロトコルの版・`Origin`・バッチの有無が未確認 — 実装の最初と、実機での確認で確かめる（design.md の Verification Checkpoints 8）。
+- claude.ai が送るプロトコルの版・`Origin`・バッチの有無 — タスク 7.3 で確かめた（コネクタの追加のときの `initialize` は 2025-11-25、それ以外は 2026-07-28。ヘッダーと本文の版は一致する。`Origin` とバッチは送らない）。claude.ai の側の変更で変わりうるので、接続できなくなったときは、まずルーターの warn（`origin_mismatch`）と、SDK の warn（版の食い違い）を見る。
 - `@mastra/mcp` 2.8.0 の動作のうち、コードを読んだだけのものがある — Verification Checkpoints 1〜5 を、実装の最初のタスクにする。
 - 既存ツールからの取り出しで、AI チャットの結果が変わる — 既存の spec を変えずに通すことを、取り出しのタスクの完了条件にする。
 - 2026-07-28 版の `subscriptions/listen` の扱いが、SDK の実装に依る（`listChanged` を広告しなければ、すぐに完了で閉じる）— SDK を上げるときは、`mcp-request-handler.spec.ts` が崩れを検出する。ツールの一覧を動的にするときは、design.md の Revalidation Triggers に従って、開いたままの接続の扱いを設計する（Decision「ツールの一覧の変更の通知（`listChanged`）を広告しない」）。
 
 ---
-_Updated: 2026-12-09. PR のレビューを受けて、IP 単位の枠で数えるリクエストの Decision を足した。Prior: 2026-12-09. PR のレビューを受けて、ユーザーページを無効にする設定に従う Decision を足した。Prior: 2026-12-08. PR のレビューを受けて、ページの ID の形式を入力スキーマで検証する Decision を足した。Prior: 2026-12-08. PR のレビューを受けて、`activities` の索引についての記述を現状に合わせた。Prior: 2026-12-07. PR のレビューを受けて、回数の記録の失敗を上限の超過と区別しない Decision を足した。Prior: 2026-12-07. タスク 7.1 の B の記録を、要件 4.1 を改めた後の内容に直した。Prior: 2026-12-03. 共有のツールの置き場所を features/shared-ai-tools に改めた。Prior: 2026-12-03. 管理画面にメモリの説明を出さない決定に合わせて、「動かない状態のメモリの扱い」の Decision を直した。Prior: 2026-12-03. タスク 7.2 の本番ビルドでの確認を記録した。Prior: 2026-12-03. タスク 7.1 の通しの確認を記録した。Prior: 2026-12-03. タスク 6.4 で、ツールの一覧の変更の通知（`listChanged`）を広告しない Decision と、その形での確認を足し、6.2 の記録と Risks を決まった内容に直した。Prior: 2026-12-02. タスク 6.2 の確認（Verification Checkpoints 5、8 のうち手元のクライアントの部分、`subscriptions/listen` の扱い）を記録した。Prior: 2026-11-27. PR のレビューで確かめられた動作を記録した。Prior: 2026-11-27. 認証の成功の結果に `extra` を持たせる Decision を足した。Prior: 2026-11-27. 置き場所を `features/mcp-server` に改める Decision を足した。Prior: 2026-11-27. `@mastra/mcp` と SDK の比較の検証と、SDK を直接使う Decision を足した。Prior: 2026-11-27. マウントする位置の Decision（セッションより前）と検証の結果を足し、それで覆った記述（3.1、3.2、3.8、3.9）に結論を書いた。Prior: 2026-11-27. PR のレビューを受けて、動かない状態のメモリの扱いの Decision と、共有された計測値を足した。Prior: 2026-11-25. PR のレビューを受けて、後の決定で覆った記述（ギャップ分析の 2 と 3）を直し、Decision を 3 つ足した。Prior: 2026-11-25. 設計の調査と判断（Design Discovery）を足した。Prior: 2026-11-25. 置き場所を `features/mastra` にする決定を、設計への申し送りに足した。Prior: 2026-11-25. パスを `/_api/v3/mcp` にする決定を反映した（1.1 を解決済みにし、`CertifyOrigin` の制約を 3.9 に足した）。Prior: 2026-11-24. ギャップ分析を記録。_
+_Updated: 2026-12-09. タスク 7.3 の claude.ai からの接続の確認を記録した。Prior: 2026-12-09. PR のレビューを受けて、IP 単位の枠で数えるリクエストの Decision を足した。Prior: 2026-12-09. PR のレビューを受けて、ユーザーページを無効にする設定に従う Decision を足した。Prior: 2026-12-08. PR のレビューを受けて、ページの ID の形式を入力スキーマで検証する Decision を足した。Prior: 2026-12-08. PR のレビューを受けて、`activities` の索引についての記述を現状に合わせた。Prior: 2026-12-07. PR のレビューを受けて、回数の記録の失敗を上限の超過と区別しない Decision を足した。Prior: 2026-12-07. タスク 7.1 の B の記録を、要件 4.1 を改めた後の内容に直した。Prior: 2026-12-03. 共有のツールの置き場所を features/shared-ai-tools に改めた。Prior: 2026-12-03. 管理画面にメモリの説明を出さない決定に合わせて、「動かない状態のメモリの扱い」の Decision を直した。Prior: 2026-12-03. タスク 7.2 の本番ビルドでの確認を記録した。Prior: 2026-12-03. タスク 7.1 の通しの確認を記録した。Prior: 2026-12-03. タスク 6.4 で、ツールの一覧の変更の通知（`listChanged`）を広告しない Decision と、その形での確認を足し、6.2 の記録と Risks を決まった内容に直した。Prior: 2026-12-02. タスク 6.2 の確認（Verification Checkpoints 5、8 のうち手元のクライアントの部分、`subscriptions/listen` の扱い）を記録した。Prior: 2026-11-27. PR のレビューで確かめられた動作を記録した。Prior: 2026-11-27. 認証の成功の結果に `extra` を持たせる Decision を足した。Prior: 2026-11-27. 置き場所を `features/mcp-server` に改める Decision を足した。Prior: 2026-11-27. `@mastra/mcp` と SDK の比較の検証と、SDK を直接使う Decision を足した。Prior: 2026-11-27. マウントする位置の Decision（セッションより前）と検証の結果を足し、それで覆った記述（3.1、3.2、3.8、3.9）に結論を書いた。Prior: 2026-11-27. PR のレビューを受けて、動かない状態のメモリの扱いの Decision と、共有された計測値を足した。Prior: 2026-11-25. PR のレビューを受けて、後の決定で覆った記述（ギャップ分析の 2 と 3）を直し、Decision を 3 つ足した。Prior: 2026-11-25. 設計の調査と判断（Design Discovery）を足した。Prior: 2026-11-25. 置き場所を `features/mastra` にする決定を、設計への申し送りに足した。Prior: 2026-11-25. パスを `/_api/v3/mcp` にする決定を反映した（1.1 を解決済みにし、`CertifyOrigin` の制約を 3.9 に足した）。Prior: 2026-11-24. ギャップ分析を記録。_

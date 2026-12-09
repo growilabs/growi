@@ -442,7 +442,7 @@ export const factory: (crowi: Crowi) => express.Router;
 - Integration: 429 の判定は、既存のグローバルの制限と同じく、`consumeUserPoints` が拒否したら 429 とする。
 - **拒否の理由を区別しないのは、既存の実装に意図して合わせた結果である。** `consumeUserPoints` と `consumeIpPoints` は、上限を超えたときのほか、回数の記録先（MongoDB）への書き込みに失敗したときも拒否する。既存のグローバルの制限（`features/rate-limiter/middleware/factory.ts`）は、この 2 つを区別せず、どちらも 429 にする。MCP のルーターも同じにする。書き込みに失敗したときは、429 を返し、ログには `ip_rate_limited` または `user_rate_limited` が出る。レビューで「書き込みの失敗は 500 にすべき」と指摘されうる点だが、MCP だけを直すと GROWI の中で動作が分かれるので、この spec では直さない。直すときは、グローバルの制限とあわせて、回数制限の側で行う（research.md の Decision「回数の記録の失敗を、上限の超過と区別しない」）。
 - Validation: 処理の順序を、ルーターの結合テストで固定する（Testing Strategy）。
-- Risks: claude.ai が `Origin` ヘッダーを送るかは未確認である（Verification Checkpoints）。送る場合は、`isAllowedOrigin` が許可するオリジンに足す。検査を自分で持つので、対処はこの 1 関数で済む。
+- Risks: claude.ai は `Origin` ヘッダーを送らない（タスク 7.3 で、コネクタの追加のときとチャットのときの両方で確認。research.md の「claude.ai からの接続の確認」）。将来送るようになった場合は、`isAllowedOrigin` が許可するオリジンに足す。検査を自分で持つので、対処はこの 1 関数で済む。
 
 #### McpAuth（認証の差し込み口）
 
@@ -1033,7 +1033,7 @@ HTTP の層のエラーと、ツールの結果としてのエラーを分ける
 ### 実機での確認
 
 - 開発環境を HTTPS で公開し、Claude Code または MCP Inspector に `Authorization: Bearer` を設定して接続する。接続確認、ツールの一覧、2 つのツールの呼び出しを確かめる。
-- claude.ai のカスタムコネクタ（「サインインなし」とリクエストヘッダー。ベータで、一部の組織に限られる）で接続できる場合は、同じ確認を行う。
+- claude.ai のカスタムコネクタ（「サインインなし」とリクエストヘッダー。設計の時点ではベータで、一部の組織に限られるとされていた。2026-12-09 の確認では、Free プランの Web 版で使えた）で接続できる場合は、同じ確認を行う。
 
 ## Verification Checkpoints
 
@@ -1048,7 +1048,7 @@ HTTP の層のエラーと、ツールの結果としてのエラーを分ける
 | 5 | `compression()` の下で、2025 年の版の SSE の応答が遅れずに届く | `/_api/v3/mcp` を圧縮の対象から外す |
 | 6 | 本番ビルドの GROWI で、MCP の部品を読み込む前後と、リクエストを処理した後のメモリ（RSS とヒープ）。無効に戻して `release()` したあとに、どれだけ戻るか | 数値を research.md に記録する（8.3・8.7 の根拠）。単独のプロセスでの参考値は research.md にある |
 | 7 | ビルド後に、`@modelcontextprotocol/*`、`hono`、`@hono/node-server` が `.next/node_modules/` に現れるか | `dependencies` に置く |
-| 8 | claude.ai が送るプロトコルの版、`Origin` ヘッダーの有無、バッチの有無。特に、ヘッダー（`MCP-Protocol-Version`）と本文（`_meta`）で版が食い違うリクエストを送るか。SDK は、この食い違いを 400（-32020）で拒否する（PR のレビューで確認。SDK の分類の仕様でもある） | `Origin` を送るなら、`isAllowedOrigin` が許可するオリジンに足すかを、バッチを送るなら 3.11 を、利用者と相談する。版が食い違うリクエストを送るなら、claude.ai から接続できない。ルーターでヘッダーを本文に合わせて直してから SDK に渡す、などの対処を、利用者と相談する |
+| 8 | **確認済み（2026-12-09、タスク 7.3）**。コネクタの追加のときの `initialize` は 2025-11-25 版で、それ以外（`server/discover`、`tools/list`、`tools/call`）は 2026-07-28 版で届く。ヘッダーと本文の版は、どのリクエストでも一致する。`Origin` とバッチは送らない（research.md の「claude.ai からの接続の確認」）。確かめた内容: claude.ai が送るプロトコルの版、`Origin` ヘッダーの有無、バッチの有無。特に、ヘッダー（`MCP-Protocol-Version`）と本文（`_meta`）で版が食い違うリクエストを送るか。SDK は、この食い違いを 400（-32020）で拒否する（PR のレビューで確認。SDK の分類の仕様でもある） | `Origin` を送るなら、`isAllowedOrigin` が許可するオリジンに足すかを、バッチを送るなら 3.11 を、利用者と相談する。版が食い違うリクエストを送るなら、claude.ai から接続できない。ルーターでヘッダーを本文に合わせて直してから SDK に渡す、などの対処を、利用者と相談する |
 
 ## Security Considerations
 
