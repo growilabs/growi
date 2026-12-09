@@ -67,7 +67,7 @@
   - _Boundary: WriteCapability_
 
 - [ ] 3. サーバーのサービス
-- [ ] 3.1 (P) 読んだページの記録のサービスを作る
+- [x] 3.1 (P) 読んだページの記録のサービスを作る
   - 1.3 の拡張の関数を使い、会話ごとの記録を始め（すでにあれば何もしない）、ページを重ねずに足し、上限を超えたら「欠けている」にする。足すときは、読んだ文書の `v` を条件にした更新が失敗したら、読み直して決まった回数までやり直す。記録が無く、会話がこの実行より前に作られていたときは、最初から「欠けている」で作る。記録がすでにある会話を「欠けている」にする処理（書き込み機能が無効の間の実行で使う）と、会話を消したときに記録を消す処理を作る
   - 足すのに失敗したとき（やり直しの回数を超えたときを含む）は失敗を返し、例外を投げない
   - 重ねずに足すこと、上限、前からある会話、すでにある記録を「欠けている」にすること、消すことを結合試験で確かめている
@@ -240,3 +240,4 @@
 - 2.4: `isReadPageNarrower` は子孫のグループを足し直さない。3.2 が `applicableGroupIds` に自分自身と子孫のグループを入れて渡す。
 - 2.5: `decideProposalRoute` の `hold` が返す `narrowerReadPageIds` はサーバーの中だけで使う。3.4 は道具の出力にもログにも入れない（要件 5.9）。
 - 2.6（5.4 への申し送り）: 既存の `AccessToken.validateTokenScopes`（`server/models/access-token.ts`）は、async の `findUserIdByToken` を await せずに `!= null` で比べるので常に真を返す。5.4 はこれを使わず、`await AccessToken.findUserIdByToken(token, [SCOPE.WRITE.FEATURES.PAGE]) != null` で scope を確かめる。middleware はどちらのトークンで通ったかを req に残さないので、`none` / `legacy` / `scoped` は 5.4 の handler で見分ける。ゲストの除外は post-message の `loginRequiredStrictly` が担う。
+- 3.1（5.4・5.5 への申し送り）: `startLedger` は `threadCreatedAt < runStartedAt` のとき「欠けている」で作るので、5.4 は `runStartedAt` を handler の入口（`getOrCreateThread` より前）で取る。`loadLedger` は記録が無い会話を「欠けている」で返す。`startLedger`・`markIncompleteIfExists`・`deleteLedger` は DB の誤りを投げるので、5.4 は捕まえて `readRecording.isComplete` を偽にしてチャットを止めず、5.5 は捕まえてログに残し削除の応答を変えない。
