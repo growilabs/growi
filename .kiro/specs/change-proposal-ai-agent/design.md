@@ -216,20 +216,21 @@ apps/app/src/features/change-proposal-ai/
     │   ├── use-held-draft.ts                # SWR for draft GET + confirm/cancel mutations
     │   ├── use-placement-candidates.ts      # suggest-path API for create placement
     │   ├── group-operations-by-page.ts      # Pure: rows per page and their operation keys
-    │   ├── build-based-on-request.ts        # Pure: follow-up / rework request -> { text with page paths, proposalBase }
-    │   └── use-send-based-on-request.ts     # Sends the request in the open chat, or opens the chat (openChatAndSend) from outside
+    │   └── use-send-based-on-request.ts     # Sends the request in the open chat
     ├── record/
     │   ├── index.ts                        # Barrel: AiRecordSection, useAiRecord (lazily imported by the viewer table)
     │   ├── AiRecordSection.tsx              # Requester-only section on the viewer detail page; props { proposalId }
     │   └── use-ai-record.ts                 # SWR for AI record GET
     ├── shared/
-    │   ├── index.ts                        # Barrel for chat and record (not exported outside the feature's client)
+    │   ├── index.ts                        # Barrel for chat, record and actions (not exported outside the feature's client)
     │   ├── api-errors.ts                    # ActionResult, apiv3 error helpers (notfound, first error)
+    │   ├── build-based-on-request.ts        # Pure: follow-up / rework request -> { text with page paths, proposalBase }
     │   └── use-request-runner.ts            # Runs an action: in-flight flag, result union, refetch afterwards
     └── actions/
         ├── index.ts                        # Barrel: ProposalFollowUpAction, OperationReworkAction (lazily imported by the viewer action table)
         ├── ProposalFollowUpAction.tsx       # "後続 Change Proposal を作る"; props ProposalActionSlotProps (viewer)
-        └── OperationReworkAction.tsx        # "AI に見直してもらう" per operation; props OperationActionSlotProps (viewer)
+        ├── OperationReworkAction.tsx        # "AI に見直してもらう" per operation; props OperationActionSlotProps (viewer)
+        └── use-send-from-detail-page.ts     # Builds the request and opens the AI record's conversation (or a new one) via openChatAndSend
 
 apps/app/src/features/mastra/server/services/mastra-modules/
 ├── tools/

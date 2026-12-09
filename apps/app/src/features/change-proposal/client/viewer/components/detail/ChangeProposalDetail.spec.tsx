@@ -1,10 +1,13 @@
 // @vitest-environment happy-dom
 
 import type { ComponentType, JSX } from 'react';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { format } from 'date-fns/format';
+import { getDefaultStore } from 'jotai';
 import type { SWRResponse } from 'swr';
+
+import { aiEnabledAtom } from '~/states/server-configurations';
 
 import type {
   ChangeProposalView,
@@ -21,6 +24,7 @@ import { revertOperations } from '../../stores/proposal-actions';
 import { useRevertProgress } from '../../stores/use-revert-progress';
 import type { ChangeProposalFetchResult } from '../../stores/use-swrx-change-proposal';
 import { useSWRxChangeProposal } from '../../stores/use-swrx-change-proposal';
+import { REQUESTER_ACTION_SLOTS } from '../requester-action-slots';
 import type { RequesterOnlySectionProps } from '../requester-only-sections';
 import { ChangeProposalDetail } from './ChangeProposalDetail';
 
@@ -572,5 +576,50 @@ describe('ChangeProposalDetail AI record section registration', () => {
     render(<ChangeProposalDetail proposalId="proposal-1" />);
 
     expect(await screen.findByText('AI summary text')).toBeTruthy();
+  });
+});
+
+describe('ChangeProposalDetail AI follow-up and rework actions', () => {
+  const FOLLOW_UP = 'change_proposal_chat.follow_up.button';
+  const REWORK = 'change_proposal_chat.rework.button';
+
+  const proposalWithRemaining = (isRequester: boolean): ChangeProposalView =>
+    createProposal({
+      isRequester,
+      status: 'partially-applied',
+      operations: [
+        createOperation('op-a'),
+        { ...createOperation('op-b'), status: 'stale' },
+      ],
+    });
+
+  beforeEach(() => {
+    vi.mocked(useSWRxChangeProposal).mockReset();
+    getDefaultStore().set(aiEnabledAtom, true);
+  });
+
+  afterEach(() => {
+    getDefaultStore().set(aiEnabledAtom, false);
+  });
+
+  it('offers the requester a follow-up and a rework of the applied operation', async () => {
+    mockFound(proposalWithRemaining(true));
+    render(<ChangeProposalDetail proposalId="proposal-1" />);
+
+    expect(await screen.findByRole('button', { name: FOLLOW_UP })).toBeTruthy();
+    expect(await screen.findAllByRole('button', { name: REWORK })).toHaveLength(
+      1,
+    );
+  });
+
+  it('offers neither to a non-requester', async () => {
+    mockFound(proposalWithRemaining(false));
+    render(<ChangeProposalDetail proposalId="proposal-1" />);
+
+    await REQUESTER_ACTION_SLOTS['ai-chat']?.proposal?.();
+    await REQUESTER_ACTION_SLOTS['ai-chat']?.operation?.();
+    await act(async () => {});
+    expect(screen.queryByRole('button', { name: FOLLOW_UP })).toBeNull();
+    expect(screen.queryByRole('button', { name: REWORK })).toBeNull();
   });
 });

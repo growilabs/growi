@@ -198,7 +198,7 @@
   - _Requirements: 10.5, 10.6, 10.7, 12.1_
   - _Boundary: AiRecordSection, requester-only-sections_
   - _Depends: 6.1, 4.1（と `change-proposal-viewer` の tasks.md 5.6・5.7）_
-- [ ] 6.7 viewer の詳細ページで後続・見直しを頼むボタンを作り、viewer の表に登録する
+- [x] 6.7 viewer の詳細ページで後続・見直しを頼むボタンを作り、viewer の表に登録する
   - チャット画面の状態の module に、チャット画面を開いて依頼を 1 回送る `openChatAndSend` と、送るのを待っている依頼を持つ atom を足す。チャット画面の部品は、開いた会話がその依頼の会話で、保存されたメッセージを読み終えたら、呼び出しごとの `body` にオリジナルを入れて 1 回だけ送り、依頼を消す。`openChat` の動きは変えない
   - `client/actions` に `ProposalFollowUpAction`（props は viewer の `ProposalActionSlotProps`）と `OperationReworkAction`（props は viewer の `OperationActionSlotProps`）を作る。前者は core の `selectRemainingOperations` が 1 つ以上を返すとき、後者は Change オペレーションの状態が core の `BASED_ON_ELIGIBLE_STATUSES.rework` に入るときだけボタンを出す。押すと 6.1 の処理で依頼を作り、AI の記録の会話を `openChatAndSend` で開いて送る。会話が削除されているときと AI の記録が 404 のときは新しい会話で送る。AI の機能が無効ならボタンを出さない
   - viewer の `features/change-proposal/client/viewer/components/requester-action-slots.ts` の `'ai-chat'` の行に、2 つの部品を `import()` で読み込む関数を足す。表の形と、場所を出す条件は変えない
@@ -278,8 +278,9 @@
 - 5.2: 書き込みの道具は `tools/propose-changes-tool.ts`（5.3 で登録する）。予期しない例外は `rejected` / `core-unexpected-error` で返し、design.md の Error Strategy もそれに合わせた（3.4 の申し送りの食い違いはこれで片付いた）。core の `createProposal` は保存したあとの処理の例外を外に出さないので、作り直しで二重にはならない。
 - 5.3: 指示文は `agents/growi-agent-instructions.ts`（`BASE_INSTRUCTIONS` は今の文そのまま）。growiAgent の `instructions` と `tools` は request context から決める関数にした。growiAgent が change-proposal-ai の server の barrel を読み込むので、growiAgent を読み込む単体試験はその barrel を mock する（post-message の試験で前例あり）。5.4 も同じ。
 - 5.4: トークンの種類は、無ければ `none`、`User.findUserByApiToken` で見つかれば `legacy`、それ以外はすべて `scoped`（分からないトークンは許さない側に倒す）。proposalBase の `proposalId` と `relation` は `.isString().bail()` で配列を断る。組み込みの準備は `routes/post-message-change-proposal.ts` の `prepareChangeProposalRun`。
-- 6.1: 画面の hook と純関数は `client/chat/`、AI の記録の hook は `client/record/`（barrel から export）、chat と record が共に使う誤りの変換と「求めて取り直す」処理は `client/shared/`。`buildBasedOnRequest` は `client/chat/build-based-on-request.ts`（6.7 で使うときに export の場所を決める）。チャットの Change Proposal の SWR の key は viewer と分けてある。
+- 6.1: 画面の hook と純関数は `client/chat/`、AI の記録の hook は `client/record/`（barrel から export）、chat と record が共に使う誤りの変換と「求めて取り直す」処理は `client/shared/`。`buildBasedOnRequest` は `client/shared/build-based-on-request.ts`（6.7 で `client/shared/` へ移した）。チャットの Change Proposal の SWR の key は viewer と分けてある。
 - 6.2: `OperationRow`（`client/chat/`）は core の OperationView と保留中の案の Change オペレーションの両方を受け取る。差分の文言は viewer の `change_proposal_viewer.operation.*` を使い、チャットに足したのは新規作成の本文の `show_body`・`hide_body` だけ。`OperationDiff` の差分表示は viewer の `UnifiedDiffView` とほぼ同じ写しで、scss が無いのでファイルの見出しと枠が viewer とずれる。core の `client/shared/` へ移して共有するのが望ましい（§6 の simplify か後続で扱う）。
 - 6.3: `ProposalCard`（`client/chat/`、props は `{ proposalId, sendMessage }`）。core の書く API が断る code（`notfound`・`not_open`・`user_not_allowed`）は `client/chat/operation-outcomes.ts` の表で `change_proposal_chat.action_error.*` に引く。`requestFromAi`（後続・見直しの依頼の送信）の失敗は受け止めていないので、6.5 でチャットが送信の誤りを出すかを確かめる。
 - 6.4: `HeldDraftCard`（props は `{ draftId, sendMessage }`）。画面に出す一覧と送る `pageIds` は同じ値から作る。`proposing` の案もボタンを押せる（作業の期限内ならサーバーが 409 `not_held` を返す）。やめた案と見つからない案は `confirm_error.not_held` を 1 行出す。「やめて AI に頼み直す」はやめるだけで、メッセージは送らない。
 - 6.5: ChatSidebar には分岐 1 つに加えて、応答中かどうかの判定 `isBusy` と、応答中は送らない送信関数 `sendWhenIdle` を足した（design の「分岐を 1 つ足すだけ」から数行はみ出す。カードのボタンが応答中に送ると 2 つの応答が混ざるため）。カードには `sendWhenIdle` を渡す。`lint:i18n` の使われていないキーは 1527（base の時点と同じ、baseline 1558）。4.1 のときの超過は、文字列を関数で返していたキーを検査が見つけられなかったためで、今は解消した。
+- 6.7: `buildBasedOnRequest` は `client/shared/build-based-on-request.ts` に移し、`client/shared` の barrel から export した（`client/actions` が chat の barrel を通さずに使うため。viewer の遅れて読み込む chunk にチャットのカードを入れない）。ChatSidebar は、残された依頼が開いた会話に当たり、応答中でないときに保存済みのメッセージを `mutate()` で 1 回取り直し、それが終わってから 1 回だけ送る（swr はキャッシュに `isValidating:false` を残すので、その値には頼らない）。AI の記録の取得が 404 以外で失敗したときはボタンを押せない（新しい会話には送らない）。

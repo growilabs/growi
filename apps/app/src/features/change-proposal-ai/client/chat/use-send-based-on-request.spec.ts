@@ -2,7 +2,7 @@
 
 import { act, renderHook } from '@testing-library/react';
 
-import type { BasedOnRequest } from './build-based-on-request';
+import type { BasedOnRequest } from '../shared';
 import {
   type SendChatMessage,
   useSendBasedOnRequest,

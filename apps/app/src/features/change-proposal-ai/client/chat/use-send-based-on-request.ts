@@ -2,7 +2,7 @@ import { useCallback } from 'react';
 
 import type { BasedOn } from '~/features/change-proposal/interfaces';
 
-import type { BasedOnRequest } from './build-based-on-request';
+import type { BasedOnRequest } from '../shared';
 
 // The part of the chat's sendMessage this feature uses, typed here because the
 // feature does not import the AI SDK (design.md Allowed Dependencies).

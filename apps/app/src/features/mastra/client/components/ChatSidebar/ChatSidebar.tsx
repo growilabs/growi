@@ -58,6 +58,7 @@ import {
 import {
   useChatSidebarActions,
   useChatSidebarStatus,
+  usePendingChatRequest,
 } from '../../status/chat-sidebar';
 import { useSWRxMessages } from '../../stores/message';
 import { useSWRxChatModels } from '../../stores/models';
@@ -108,7 +109,8 @@ export const ChatSidebar = (): JSX.Element => {
   // server (the server creates the thread on first use).
   const [chatThreadId] = useState<string>(() => threadId ?? uuid());
 
-  const { data: savedMessages } = useSWRxMessages(threadId);
+  const { data: savedMessages, mutate: mutateSavedMessages } =
+    useSWRxMessages(threadId);
   const swrInfiniteThreads = useSWRINFxRecentThreads();
   const { data: threadPages, mutate: mutateRecentThreads } = swrInfiniteThreads;
 
@@ -241,6 +243,57 @@ export const ChatSidebar = (): JSX.Element => {
       isBusy ? Promise.resolve() : sendMessage(message, options),
     [isBusy, sendMessage],
   );
+
+  // Send the request openChatAndSend left for this open, once, when the chat is
+  // idle. For an existing thread, first fetch its saved messages afresh: SWR may
+  // hand cached ones on the first render, and a later revalidation would make
+  // setMessages replace the sent message. The setMessages effect above is
+  // declared first, so it applies the fresh messages before this one sends.
+  const { pendingRequest, clearPendingRequest } = usePendingChatRequest();
+  const isRequestForThisOpen =
+    pendingRequest != null &&
+    pendingRequest.openSeq === openSeq &&
+    pendingRequest.threadId === threadId;
+  const refreshedOpenSeqRef = useRef<number | null>(null);
+  const [freshOpenSeq, setFreshOpenSeq] = useState<number | null>(null);
+  useEffect(() => {
+    if (
+      !isRequestForThisOpen ||
+      threadId == null ||
+      isBusy ||
+      refreshedOpenSeqRef.current === openSeq
+    ) {
+      return;
+    }
+    refreshedOpenSeqRef.current = openSeq;
+    // A failed fetch still ends the wait: the request is sent rather than lost.
+    const markFresh = () => setFreshOpenSeq(openSeq);
+    mutateSavedMessages().then(markFresh, markFresh);
+  }, [isRequestForThisOpen, threadId, isBusy, openSeq, mutateSavedMessages]);
+
+  const isRequestThreadFresh = threadId == null || freshOpenSeq === openSeq;
+  const sentOpenSeqRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (
+      pendingRequest == null ||
+      !isRequestForThisOpen ||
+      !isRequestThreadFresh ||
+      isBusy ||
+      sentOpenSeqRef.current === pendingRequest.openSeq
+    ) {
+      return;
+    }
+    sentOpenSeqRef.current = pendingRequest.openSeq;
+    clearPendingRequest();
+    sendMessage({ text: pendingRequest.text }, { body: pendingRequest.body });
+  }, [
+    pendingRequest,
+    isRequestForThisOpen,
+    isRequestThreadFresh,
+    isBusy,
+    clearPendingRequest,
+    sendMessage,
+  ]);
 
   const handleSubmit = (message: PromptInputMessage) => {
     // Keep the composed text when nothing is sent.

@@ -13,7 +13,10 @@ import type {
   IPageWithSearchMeta,
 } from '~/interfaces/search';
 
-import type { ChatSidebarStatus } from '../../status/chat-sidebar';
+import type {
+  ChatSidebarStatus,
+  PendingChatRequest,
+} from '../../status/chat-sidebar';
 import { ChatSidebar } from './ChatSidebar';
 
 // --- sendMessage spy (the send-flow boundary we assert against) ------------
@@ -22,13 +25,18 @@ const sendMessage = vi.fn();
 // Controllable chat status / error so a test can put the assistant in a busy
 // state or simulate a server error. regenerate/clearError are shared spies so
 // the error-recovery wiring can be asserted.
-const { chatState, regenerate, clearError } = vi.hoisted(() => {
+const { chatState, regenerate, clearError, setMessages } = vi.hoisted(() => {
   const chatState: {
     messages: CustomUIMessage[];
     status: ChatStatus | undefined;
     error: Error | undefined;
   } = { messages: [], status: undefined, error: undefined };
-  return { chatState, regenerate: vi.fn(), clearError: vi.fn() };
+  return {
+    chatState,
+    regenerate: vi.fn(),
+    clearError: vi.fn(),
+    setMessages: vi.fn(),
+  };
 });
 
 // @ai-sdk/react useChat: a controllable object exposing the sendMessage spy.
@@ -38,7 +46,7 @@ vi.mock('@ai-sdk/react', () => ({
     sendMessage,
     status: chatState.status,
     regenerate,
-    setMessages: vi.fn(),
+    setMessages,
     error: chatState.error,
     clearError,
   }),
@@ -53,14 +61,34 @@ const { sidebarStatus } = vi.hoisted(() => {
   };
   return { sidebarStatus };
 });
+// The request openChatAndSend leaves; clearing it really empties the slot so a
+// rerender proves the request is sent only once.
+const { pendingState } = vi.hoisted(() => ({
+  pendingState: { current: null as PendingChatRequest | null },
+}));
 vi.mock('../../status/chat-sidebar', () => ({
   useChatSidebarStatus: (): ChatSidebarStatus => sidebarStatus.current,
   useChatSidebarActions: () => ({ close: vi.fn() }),
+  usePendingChatRequest: () => ({
+    pendingRequest: pendingState.current,
+    clearPendingRequest: () => {
+      pendingState.current = null;
+    },
+  }),
 }));
 
-// Mastra SWR stores ChatSidebar imports.
+// Mastra SWR stores ChatSidebar imports. The saved messages are controllable so a
+// test can hold them in the loading state.
+const { savedMessagesState } = vi.hoisted(() => ({
+  savedMessagesState: {
+    current: {
+      data: undefined as unknown[] | null | undefined,
+      mutate: vi.fn<() => Promise<unknown>>(),
+    },
+  },
+}));
 vi.mock('../../stores/message', () => ({
-  useSWRxMessages: () => ({ data: undefined }),
+  useSWRxMessages: () => savedMessagesState.current,
 }));
 vi.mock('../../stores/thread', () => ({
   useSWRINFxRecentThreads: () => ({ mutate: vi.fn() }),
@@ -300,6 +328,12 @@ const submitViaEvent = async (container: HTMLElement): Promise<void> => {
 
 beforeEach(() => {
   sidebarStatus.current = { isOpened: true, openSeq: 0 };
+  pendingState.current = null;
+  savedMessagesState.current = {
+    data: undefined,
+    mutate: vi.fn<() => Promise<unknown>>().mockResolvedValue(undefined),
+  };
+  setMessages.mockClear();
   sendMessage.mockClear();
   regenerate.mockClear();
   clearError.mockClear();
@@ -834,5 +868,149 @@ describe('ChatSidebar — write-tool results (change-proposal-ai-agent 6.5)', ()
     render(<ChatSidebar />);
 
     expect(screen.queryByTestId('propose-changes-tool-part')).toBeNull();
+  });
+});
+
+describe('ChatSidebar — request left by openChatAndSend (change-proposal-ai-agent 6.7)', () => {
+  const proposalBase = {
+    proposalId: 'p1',
+    relation: 'follow-up',
+    operationKeys: ['k1'],
+  } as const;
+
+  const leaveRequest = (threadId: string | undefined, openSeq: number) => {
+    pendingState.current = {
+      text: 'Please redo the changes. Pages: /a',
+      body: { proposalBase },
+      threadId,
+      openSeq,
+    };
+  };
+
+  const flush = () => act(async () => {});
+
+  it('sends the request once, with the original, only after the cached messages are fetched afresh and applied', async () => {
+    const cached = [{ id: 'm1' }];
+    const fresh = [{ id: 'm1' }, { id: 'm2' }];
+    let resolveFetch: (value: unknown) => void = () => {};
+    const mutate = vi.fn<() => Promise<unknown>>().mockReturnValue(
+      new Promise((resolve) => {
+        resolveFetch = resolve;
+      }),
+    );
+    savedMessagesState.current = { data: cached, mutate };
+    sidebarStatus.current = {
+      isOpened: true,
+      threadId: 'thread-1',
+      openSeq: 3,
+    };
+    leaveRequest('thread-1', 3);
+    const { rerender } = render(<ChatSidebar />);
+    await flush();
+
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(mutate).toHaveBeenCalledOnce();
+
+    savedMessagesState.current = { data: fresh, mutate };
+    resolveFetch(fresh);
+    await flush();
+    rerender(<ChatSidebar />);
+    await flush();
+
+    expect(sendMessage).toHaveBeenCalledExactlyOnceWith(
+      { text: 'Please redo the changes. Pages: /a' },
+      { body: { proposalBase } },
+    );
+    expect(setMessages).toHaveBeenLastCalledWith(fresh);
+    expect(setMessages.mock.invocationCallOrder.at(-1)).toBeLessThan(
+      sendMessage.mock.invocationCallOrder[0],
+    );
+    expect(mutate).toHaveBeenCalledOnce();
+  });
+
+  it('still sends the request when fetching the saved messages fails', async () => {
+    savedMessagesState.current = {
+      data: undefined,
+      mutate: vi
+        .fn<() => Promise<unknown>>()
+        .mockRejectedValue(new Error('down')),
+    };
+    sidebarStatus.current = {
+      isOpened: true,
+      threadId: 'thread-1',
+      openSeq: 4,
+    };
+    leaveRequest('thread-1', 4);
+    render(<ChatSidebar />);
+    await flush();
+
+    expect(sendMessage).toHaveBeenCalledOnce();
+  });
+
+  it('sends the request in a new chat right away, as it has no saved messages', () => {
+    sidebarStatus.current = { isOpened: true, openSeq: 4 };
+    leaveRequest(undefined, 4);
+    render(<ChatSidebar />);
+
+    expect(sendMessage).toHaveBeenCalledExactlyOnceWith(
+      { text: 'Please redo the changes. Pages: /a' },
+      { body: { proposalBase } },
+    );
+  });
+
+  it('does not send the request when another thread is open', async () => {
+    sidebarStatus.current = {
+      isOpened: true,
+      threadId: 'thread-2',
+      openSeq: 5,
+    };
+    leaveRequest('thread-1', 5);
+    render(<ChatSidebar />);
+    await flush();
+
+    expect(sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('does not send the request into a chat opened after the request was left', async () => {
+    sidebarStatus.current = { isOpened: true, openSeq: 7 };
+    leaveRequest(undefined, 6);
+    render(<ChatSidebar />);
+    await flush();
+
+    expect(sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('holds the request while the assistant is responding and sends it once idle', async () => {
+    let resolveFetch: (value: unknown) => void = () => {};
+    const mutate = vi.fn<() => Promise<unknown>>().mockReturnValue(
+      new Promise((resolve) => {
+        resolveFetch = resolve;
+      }),
+    );
+    savedMessagesState.current = { data: [], mutate };
+    sidebarStatus.current = {
+      isOpened: true,
+      threadId: 'thread-1',
+      openSeq: 8,
+    };
+    chatState.status = 'streaming';
+    leaveRequest('thread-1', 8);
+    const { rerender } = render(<ChatSidebar />);
+    await flush();
+
+    expect(mutate).not.toHaveBeenCalled();
+    expect(sendMessage).not.toHaveBeenCalled();
+
+    chatState.status = 'ready';
+    rerender(<ChatSidebar />);
+    await flush();
+
+    expect(mutate).toHaveBeenCalledOnce();
+    expect(sendMessage).not.toHaveBeenCalled();
+
+    resolveFetch([]);
+    await flush();
+
+    expect(sendMessage).toHaveBeenCalledOnce();
   });
 });

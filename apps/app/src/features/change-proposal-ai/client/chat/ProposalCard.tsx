@@ -23,8 +23,7 @@ import {
 } from '~/features/change-proposal/interfaces';
 
 import { useAiRecord } from '../record';
-import type { ActionResult } from '../shared';
-import { buildBasedOnRequest } from './build-based-on-request';
+import { type ActionResult, buildBasedOnRequest } from '../shared';
 import { groupOperationsByPage } from './group-operations-by-page';
 import { OperationRow } from './OperationRow';
 import {
