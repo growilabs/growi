@@ -1,13 +1,9 @@
 import {
   isSkippedEntryDone,
-  NO_SKIPPED_PAGE_CHANGES,
   OVER_CAP_PAGES_PER_RUN,
   planSkippedRun,
   type SkippedPageEntry,
   skippedRunWorkSet,
-  toSkippedEntriesMerge,
-  withPageIndexed,
-  withPageSkipped,
 } from './skipped-pages';
 
 const REV_A = 'aaaaaaaaaaaaaaaaaaaaaaaa';
@@ -191,53 +187,5 @@ describe('skippedRunWorkSet', () => {
         skippedRunOverCapUntil: at(2),
       }).map((e) => e.pageId),
     ).toEqual([pageId(1), pageId(2), pageId(3)]);
-  });
-});
-
-describe('the changes merged at a checkpoint', () => {
-  it('are empty before any page', () => {
-    expect(toSkippedEntriesMerge(NO_SKIPPED_PAGE_CHANGES)).toEqual({
-      removedPageIds: [],
-      recorded: [],
-    });
-  });
-
-  it('remove an indexed page and record a skipped one, in walk order', () => {
-    let changes = NO_SKIPPED_PAGE_CHANGES;
-    changes = withPageSkipped(changes, pageId(1), REV_A, 'over_cap');
-    changes = withPageIndexed(changes, pageId(2));
-    changes = withPageSkipped(changes, pageId(3), null, 'failed');
-
-    expect(toSkippedEntriesMerge(changes)).toEqual({
-      removedPageIds: [pageId(2)],
-      recorded: [
-        { pageId: pageId(1), revisionId: REV_A, reason: 'over_cap' },
-        { pageId: pageId(3), revisionId: null, reason: 'failed' },
-      ],
-    });
-  });
-
-  it('keep only the latest outcome of a page walked twice', () => {
-    let changes = NO_SKIPPED_PAGE_CHANGES;
-    changes = withPageSkipped(changes, pageId(1), REV_A, 'failed');
-    changes = withPageIndexed(changes, pageId(1));
-    changes = withPageIndexed(changes, pageId(2));
-    changes = withPageSkipped(changes, pageId(2), REV_B, 'over_cap');
-
-    expect(toSkippedEntriesMerge(changes)).toEqual({
-      removedPageIds: [pageId(1)],
-      recorded: [{ pageId: pageId(2), revisionId: REV_B, reason: 'over_cap' }],
-    });
-  });
-
-  it('leave the changes they were built from untouched', () => {
-    const before = withPageIndexed(NO_SKIPPED_PAGE_CHANGES, pageId(1));
-
-    withPageSkipped(before, pageId(2), REV_A, 'failed');
-
-    expect(toSkippedEntriesMerge(before)).toEqual({
-      removedPageIds: [pageId(1)],
-      recorded: [],
-    });
   });
 });

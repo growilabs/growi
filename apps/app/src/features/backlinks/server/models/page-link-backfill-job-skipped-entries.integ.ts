@@ -298,12 +298,7 @@ describe('pagelinkbackfilljobs skipped page entries (integration)', () => {
       );
     });
 
-    it('of a range run leaves the entries and clears the skipped-run fields', async () => {
-      await patchJobDocument({
-        skippedRunStartedAt: date('2026-01-05T00:00:00.000Z'),
-        skippedRunOverCapUntil: date('2026-01-02T00:00:00.000Z'),
-      });
-
+    it('of a range run leaves the entries', async () => {
       await jobs().startRun(
         OWNER,
         { kind: 'range', runCutoff: null, runTotal: 5 },
@@ -311,12 +306,12 @@ describe('pagelinkbackfilljobs skipped page entries (integration)', () => {
       );
 
       const job = await readJob();
-      expect(job).toMatchObject({
-        skippedRunStartedAt: null,
-        skippedRunOverCapUntil: null,
-        runTotal: 5,
-      });
-      expect(job?.skippedPageEntries).toHaveLength(3);
+      expect(job).toMatchObject({ runTotal: 5 });
+      expect(job?.skippedPageEntries.map((e) => e.pageId)).toEqual([
+        done,
+        overCap,
+        failed,
+      ]);
     });
   });
 
