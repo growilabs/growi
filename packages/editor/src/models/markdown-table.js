@@ -8,6 +8,30 @@ const tableAlignmentLineRE = /^[-:|][-:|\s]*$/;
 const tableAlignmentLineNegRE = /^[^-:]*$/; // it is need to check to ignore empty row which is matched above RE
 const linePartOfTableRE = /^\|[^\r\n]*|[^\r\n]*\|$|([^|\r\n]+\|[^|\r\n]*)+/; // own idea
 
+const parseTableRow = (line) => {
+  const cells = [];
+  let start = 0;
+
+  // Consume escape pairs before testing whether a pipe is a separator.
+  for (const match of line.matchAll(/\\.|[|]/g)) {
+    if (match[0] === '|') {
+      cells.push(line.slice(start, match.index).trim());
+      start = match.index + 1;
+    }
+  }
+
+  cells.push(line.slice(start).trim());
+
+  if (cells.length > 1 && cells[0] === '') {
+    cells.shift();
+  }
+  if (cells.length > 1 && cells.at(-1) === '') {
+    cells.pop();
+  }
+
+  return cells;
+};
+
 const defaultOptions = { stringLength: stringWidth };
 
 /**
@@ -137,12 +161,7 @@ export class MarkdownTable {
           return rule != null ? rule.align : '';
         });
       } else if (linePartOfTableRE.test(line)) {
-        // parse line whether header or body
-        let lineText = '';
-        lineText = line.replace(/\s*\|\s*/g, '|');
-        lineText = lineText.replace(/^\||\|$/g, ''); // strip off pipe charactor which is placed head of line and last of line.
-        const row = lineText.split(/\|/);
-        contents.push(row);
+        contents.push(parseTableRow(line));
       }
     }
     return new MarkdownTable(contents, { align: aligns });
