@@ -8,7 +8,7 @@
   - utils の barrel から関数と型を export し、公開している package なので changeset を足す
   - 規則のそれぞれ（順に適用する、すべて置き換える、手がかりの数と長さ）を単体試験で確かめ、`@growi/core` を作り直して apps/app から関数と型を import できる
   - _Requirements: 2.2, 2.3, 2.4, 2.5_
-- [ ] 1.2 core の前提を確かめ、本機能の型と、各ファイルの仮の形を用意する
+- [x] 1.2 core の前提を確かめ、本機能の型と、各ファイルの仮の形を用意する
   - core の server の barrel から、core のサービスを作る `createChangeProposalService` と型（`ChangeProposalService`・`CreateProposalRequest`・`CreateProposalResult`・`ServiceError`）、設定を読む関数（`readChangeProposalSettings`）、モデルの表示名の上限（`MODEL_LABEL_MAX_CODE_POINTS`）が、`interfaces` から本文の合計の上限（`MAX_TOTAL_BODY_BYTES`）と `ApplyResult` / `RevertResult` / `RequesterProposalState`（ページごとの通知の `perPageNotifications` を含む）の型が import できることを確かめる。本 spec が使う `createProposal` と `getForViewer` は、このサービスの関数である。できなければ、core の公開しているものが design の Allowed Dependencies と食い違っているので、ここで止めて報告する（core のファイルは書き換えない）
   - 道具の入力と出力の形、断る理由の値、保留の理由の値、保留中の案と AI の記録の画面向けの形、進める求めの形を、画面とサーバーが共有する型として宣言する
   - design の Domain の 6 つのファイルと、書き込みの道具を渡すかを決めるファイルと、core のサービスの実体を得るファイル（`server/services/core-service.ts`）を、関数の形だけを持ち中身は「未実装」の例外を投げる仮のファイルとして作る。純関数の barrel と、機能の server の barrel を作り、後のタスクで作る関数（`createCoreServiceGetter` を含む）の export の行も先に書く（後のタスクが同じ barrel を同時に書き換えないようにするため。中身はグループ 2〜4 で書く）
