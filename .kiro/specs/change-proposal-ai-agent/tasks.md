@@ -23,7 +23,7 @@
   - 実際の MongoDB に対する結合試験（`.integ.ts`）で、migration を実行したあとで索引の名前と指定があること、期限を持たない記録は TTL 索引で消えず期限を持つ記録だけが対象になること（索引の定義で確かめ、TTL の削除は待たない）、`proposalId` を持たない記録が 2 つ以上あっても保存でき同じ `proposalId` の 2 つ目が断られること、後続・見直しのオリジナル（`basedOn`）を持つ記録が保存して読めること、同じ記録に対して保留中の案を `proposing` にする更新を 10 個以上同時に呼ぶことを 20 回以上くり返し毎回成功が 1 つだけであること、条件付きの更新のあとで更新日時が新しくなること、読んだページを同じ会話に 10 個以上同時に足しても重ならず上限を超えないことを確かめている
   - _Requirements: 5.1, 7.4, 7.7, 7.8, 10.1, 10.4, 13.6_
   - _Boundary: ReadLedger Model, AiRecord Model, schema.prisma, utils/prisma.ts_
-- [ ] 1.4 (P) チャット画面の文言を 5 言語で足す
+- [x] 1.4 (P) チャット画面の文言を 5 言語で足す
   - 6.1〜6.5 と 6.7 の部品が使う、チャット画面に固有の `change_proposal_chat.*` のキー（ボタン、AI の提案の印、閲覧範囲の確認の説明、新しい会話を始めると記録が空から始まることの説明、保留の理由、進めるときの誤り、作り直しの文、design の「本 spec が足すチャット画面の文言（後続・見直し）」の表のキー。ページごとの通知の切り替えの 3 つのキーを含む）を、5 言語すべての同じキーに足す。破棄のボタンの言葉は「残りを適用せずに閉じる」にする。Change オペレーションの種類・状態・理由・戻せない理由の言葉は core の `change_proposal.*` を使うので足さない。baseline は引き上げない
   - 保留の理由と進めるときの誤りの code、後続・見直しの依頼の文は表から引くので、そのキーを `i18next.config.ts` の `extract.preservePatterns` に 1 つずつ書く
   - 5 言語すべてに同じキーがあることの検査（`new-key-locale-coverage.spec.ts`）が通っている。未使用のキーの検査（`lint:i18n`）は、部品がキーを使い始める 6.5 の完了時に通す
@@ -233,3 +233,4 @@
 - 1.2: `HoldReason` と `MAX_PROPOSAL_BASE_KEYS` は `interfaces/` に置いた。3.7 では core-service.ts に `createChangeProposalService` の値の import を足し直す。
 - 1.3（3.5 への申し送り）: 保留中の案の `aiSuggestedOperationKeys` には、保存のときに振った保留中の案の `key`（UUID）が入る。道具がすぐ作った記録には core の `key` が入るので、`completeConfirm` で core の `key` に置き換えるかを 3.5 で決める。`acknowledgedNarrowerReadPageIds` は常に `[]` で、design の進める求めは真偽値だけなので、使うか schema から消すかも 3.5 で決める。`beginConfirm` は `expiresAt` を消さないので、保留の期限の直前に進めると作っている途中で TTL に消されうる（最大 2 分の幅）。3.5 で扱いを決める。
 - 1.3: 記録の model の型（`ResolvedOperation`・`DraftOperation` など）は `server/models/types.ts` にある。3.3 以降はここから import し、同じ型を作り直さない。
+- 1.4: `change_proposal_chat.*` に 48 キーを足した。6.x の部品は新しいキーを作らず、これを使う（足りなければ 5 言語で足す）。ボタン `approve`・`approve_all`・`approve_again`・`skip`・`discard_rest`・`revert`・`revert_all`・`recreate_with_ai`・`follow_up.button`・`rework.button`・`rework.approval_note`、`ai_suggestion`・`ai_suggestion_note`、`held.{title,proceed,cancel,remove_and_proceed,ask_ai_again,reconfirm_notice}`、`narrower_read.{description,acknowledge}`、`new_conversation_note`、`placement.{title,description,loading,none}`、`action_failed`、`hold_reason.*`（`HoldReason` の値のハイフンをアンダースコアにしたキー）、`request.{follow_up,rework}`、`confirm_error.*`（13 個）、`per_page_notifications.{label,help,update_failed}`。AiRecordSection の文言は 6.6 で足す。

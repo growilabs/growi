@@ -1331,6 +1331,74 @@
       }
     }
   },
+  "change_proposal_chat": {
+    "approve": "승인",
+    "approve_all": "모두 적용",
+    "approve_again": "다시 승인",
+    "skip": "건너뛰기",
+    "discard_rest": "나머지를 적용하지 않고 닫기",
+    "revert": "되돌리기",
+    "revert_all": "모두 되돌리기",
+    "recreate_with_ai": "AI로 다시 만들기",
+    "follow_up": {
+      "button": "후속 Change Proposal 만들기"
+    },
+    "rework": {
+      "button": "AI에게 재검토 요청",
+      "approval_note": "재검토는 승인될 때까지 적용되지 않습니다."
+    },
+    "ai_suggestion": "AI 제안",
+    "ai_suggestion_note": "AI가 스스로 고른 대상입니다. 선택하지 않으면 포함되지 않습니다.",
+    "held": {
+      "title": "확인 대기 중인 제안",
+      "proceed": "Change Proposal 만들기",
+      "cancel": "취소",
+      "remove_and_proceed": "이 변경 작업을 제외하고 계속",
+      "ask_ai_again": "취소하고 AI에게 다시 요청",
+      "reconfirm_notice": "페이지 목록이 바뀌었습니다. 새 목록을 확인한 뒤 다시 확인해 주세요."
+    },
+    "narrower_read": {
+      "description": "AI가 읽은 아래 페이지는 변경하려는 페이지보다 볼 수 있는 사람이 더 적습니다. 변경 내용에 이 페이지의 내용이 포함되어 있을 수 있습니다. 목록을 확인한 뒤 계속해 주세요.",
+      "acknowledge": "이 목록을 확인했습니다"
+    },
+    "new_conversation_note": "새 대화를 시작하면 AI가 읽은 페이지의 기록이 비어 있는 상태에서 시작됩니다.",
+    "placement": {
+      "title": "페이지를 만들 위치",
+      "description": "이 페이지는 지정한 페이지 아래에 있지 않습니다. 만들 위치를 선택해 주세요.",
+      "loading": "후보를 찾는 중…",
+      "none": "후보를 찾지 못했습니다."
+    },
+    "action_failed": "작업을 완료하지 못했습니다. 화면을 최신 상태로 갱신했습니다.",
+    "hold_reason": {
+      "ai_suggested_target": "지정하지 않은 페이지에 대한 변경이 포함되어 있습니다.",
+      "narrower_read": "AI가 변경하려는 페이지보다 볼 수 있는 사람이 더 적은 페이지를 읽었습니다.",
+      "read_record_incomplete": "AI가 읽은 페이지를 완전히 확인하지 못해, 볼 수 있는 사람이 더 적은 페이지로 취급합니다."
+    },
+    "request": {
+      "follow_up": "Change Proposal {{shortId}}에서 적용되지 않은 변경을, 현재 페이지 본문을 다시 읽은 뒤 다시 만들어 주세요. 대상 페이지: {{paths}}",
+      "rework": "Change Proposal {{shortId}}에서 적용된 변경을, 이후에 추가된 편집을 유지한 채 재검토해 주세요. 대상 페이지: {{paths}}"
+    },
+    "confirm_error": {
+      "notfound": "확인 대기 중인 이 제안을 찾을 수 없습니다.",
+      "not_held": "이 제안은 더 이상 확인 대기 상태가 아닙니다.",
+      "acknowledgement_required": "계속하기 전에 페이지 목록을 확인했음을 체크해 주세요.",
+      "invalid_selection": "선택이 올바르지 않습니다. 변경 작업을 하나 이상 선택해 주세요.",
+      "input_rejected": "내용이 거부되어 Change Proposal을 만들 수 없습니다.",
+      "feature_disabled": "Change Proposal 기능이 비활성화되어 있습니다.",
+      "daily_limit_reached": "오늘 만들 수 있는 Change Proposal 수의 상한에 도달했습니다.",
+      "target_unavailable": "대상 페이지를 찾을 수 없습니다.",
+      "base_revision_changed": "적용하기 전에 페이지가 변경되었습니다.",
+      "user_not_allowed": "이 Change Proposal을 만들 권한이 없습니다.",
+      "based_on_unavailable": "원본 Change Proposal의 상태가 바뀌어 계속할 수 없습니다. 원본 Change Proposal을 다시 열어 주세요.",
+      "based_on_operation_not_eligible": "원본 Change Proposal의 상태가 바뀌어 계속할 수 없습니다. 원본 Change Proposal을 다시 열어 주세요.",
+      "core_unexpected_error": "예기치 않은 오류가 발생했습니다."
+    },
+    "per_page_notifications": {
+      "label": "페이지별 알림 보내기",
+      "help": "지금부터 적용하는 변경에 적용됩니다. 묶음 알림은 이 설정과 관계없이 항상 보냅니다.",
+      "update_failed": "알림 설정을 변경하지 못했습니다."
+    }
+  },
   "plantuml": {
     "url-too-long": "다이어그램이 너무 커서 PlantUML 서버의 URL 길이 제한을 초과했을 가능성이 높습니다. 다이어그램을 나누거나 단순화하세요.",
     "post-unavailable": "PlantUML 서버가 POST를 지원하지 않거나 브라우저에서 서버에 연결할 수 없을 수 있습니다. 관리자는 PLANTUML_HTTP_METHOD=get을 설정하여 GET 방식으로 되돌릴 수 있습니다.",

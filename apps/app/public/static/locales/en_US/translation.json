@@ -1405,6 +1405,74 @@
       }
     }
   },
+  "change_proposal_chat": {
+    "approve": "Approve",
+    "approve_all": "Apply all",
+    "approve_again": "Approve again",
+    "skip": "Skip",
+    "discard_rest": "Close without applying the rest",
+    "revert": "Revert",
+    "revert_all": "Revert all",
+    "recreate_with_ai": "Recreate with AI",
+    "follow_up": {
+      "button": "Create a follow-up Change Proposal"
+    },
+    "rework": {
+      "button": "Ask AI to rework",
+      "approval_note": "A rework is not applied until it is approved."
+    },
+    "ai_suggestion": "AI suggestion",
+    "ai_suggestion_note": "The AI chose this target on its own. It is not included unless you select it.",
+    "held": {
+      "title": "Waiting for your confirmation",
+      "proceed": "Create the Change Proposal",
+      "cancel": "Cancel",
+      "remove_and_proceed": "Leave out this change operation and continue",
+      "ask_ai_again": "Cancel and ask the AI again",
+      "reconfirm_notice": "The list of pages changed. Review the new list and confirm again."
+    },
+    "narrower_read": {
+      "description": "The AI read the pages below, which have a narrower audience than the pages it wants to change. Their content may be included in the change. Check the list before you continue.",
+      "acknowledge": "I have checked this list"
+    },
+    "new_conversation_note": "If you start a new conversation, the record of pages the AI has read starts empty.",
+    "placement": {
+      "title": "Where to create the page",
+      "description": "This page is not under a page you specified. Choose where to create it.",
+      "loading": "Looking for candidates...",
+      "none": "No candidates were found."
+    },
+    "action_failed": "The operation could not be completed. The display has been refreshed.",
+    "hold_reason": {
+      "ai_suggested_target": "This includes changes to pages you did not specify.",
+      "narrower_read": "The AI read pages with a narrower audience than the pages it wants to change.",
+      "read_record_incomplete": "The pages the AI read could not be fully confirmed, so they are treated as having a narrower audience."
+    },
+    "request": {
+      "follow_up": "Please redo the changes from Change Proposal {{shortId}} that were not applied, after re-reading the current page content. Pages: {{paths}}",
+      "rework": "Please rework the changes applied by Change Proposal {{shortId}}, keeping the edits made afterwards. Pages: {{paths}}"
+    },
+    "confirm_error": {
+      "notfound": "This pending proposal could not be found.",
+      "not_held": "This proposal is no longer waiting for confirmation.",
+      "acknowledgement_required": "Confirm that you have checked the list of pages before you continue.",
+      "invalid_selection": "The selection is not valid. Select at least one change operation.",
+      "input_rejected": "The Change Proposal could not be created because its content was rejected.",
+      "feature_disabled": "Change Proposal is turned off.",
+      "daily_limit_reached": "You have reached today's limit for creating Change Proposals.",
+      "target_unavailable": "The target page is not available.",
+      "base_revision_changed": "The page had changed before it was applied.",
+      "user_not_allowed": "You are not allowed to create this Change Proposal.",
+      "based_on_unavailable": "The original Change Proposal has changed, so this cannot continue. Open the original Change Proposal again.",
+      "based_on_operation_not_eligible": "The original Change Proposal has changed, so this cannot continue. Open the original Change Proposal again.",
+      "core_unexpected_error": "An unexpected error occurred."
+    },
+    "per_page_notifications": {
+      "label": "Send per-page notifications",
+      "help": "Used for the changes applied from now on. The combined notification is always sent.",
+      "update_failed": "Could not change the notification setting."
+    }
+  },
   "plantuml": {
     "url-too-long": "The diagram is too large and probably exceeds the URL length limit of the PlantUML server. Split or simplify the diagram.",
     "post-unavailable": "The PlantUML server may not support POST, or the browser cannot reach it. The administrator can switch back to GET by setting PLANTUML_HTTP_METHOD=get.",

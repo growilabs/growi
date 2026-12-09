@@ -162,6 +162,28 @@ export default defineConfig({
       'change_proposal_viewer.revert_request.result.own_proposal',
       'change_proposal_viewer.revert_request.result.requester_unavailable',
       'change_proposal_viewer.revert_request.result.error',
+      // Keys are looked up at runtime from the tables in features/change-proposal-ai/client/chat/domain/hold-reason-labels.ts
+      // (hold reasons, confirm error codes) and the based-on request builder.
+      // Enumerated, not `change_proposal_chat.hold_reason.*` and so on: the
+      // same prefix family also has static `t()` call sites.
+      'change_proposal_chat.hold_reason.ai_suggested_target',
+      'change_proposal_chat.hold_reason.narrower_read',
+      'change_proposal_chat.hold_reason.read_record_incomplete',
+      'change_proposal_chat.confirm_error.notfound',
+      'change_proposal_chat.confirm_error.not_held',
+      'change_proposal_chat.confirm_error.acknowledgement_required',
+      'change_proposal_chat.confirm_error.invalid_selection',
+      'change_proposal_chat.confirm_error.input_rejected',
+      'change_proposal_chat.confirm_error.feature_disabled',
+      'change_proposal_chat.confirm_error.daily_limit_reached',
+      'change_proposal_chat.confirm_error.target_unavailable',
+      'change_proposal_chat.confirm_error.base_revision_changed',
+      'change_proposal_chat.confirm_error.user_not_allowed',
+      'change_proposal_chat.confirm_error.based_on_unavailable',
+      'change_proposal_chat.confirm_error.based_on_operation_not_eligible',
+      'change_proposal_chat.confirm_error.core_unexpected_error',
+      'change_proposal_chat.request.follow_up',
+      'change_proposal_chat.request.rework',
     ],
 
     primaryLanguage: 'en_US',

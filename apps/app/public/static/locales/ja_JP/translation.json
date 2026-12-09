@@ -1388,6 +1388,74 @@
       }
     }
   },
+  "change_proposal_chat": {
+    "approve": "承認",
+    "approve_all": "すべて適用",
+    "approve_again": "もう一度承認",
+    "skip": "スキップ",
+    "discard_rest": "残りを適用せずに閉じる",
+    "revert": "取り消す",
+    "revert_all": "すべて取り消す",
+    "recreate_with_ai": "AI で作り直す",
+    "follow_up": {
+      "button": "後続 Change Proposal を作る"
+    },
+    "rework": {
+      "button": "AI に見直してもらう",
+      "approval_note": "見直しは、承認されるまで適用されません。"
+    },
+    "ai_suggestion": "AI の提案",
+    "ai_suggestion_note": "AI が自分で選んだ対象です。選ばない限り、含まれません。",
+    "held": {
+      "title": "確認待ちの案",
+      "proceed": "Change Proposal を作る",
+      "cancel": "やめる",
+      "remove_and_proceed": "この Change オペレーションを外して進める",
+      "ask_ai_again": "やめて AI に頼み直す",
+      "reconfirm_notice": "ページの一覧が変わりました。新しい一覧を確かめて、もう一度確認してください。"
+    },
+    "narrower_read": {
+      "description": "AI が読んだ次のページは、変更しようとしているページより閲覧できる人が限られています。変更の内容にこれらのページの内容が含まれているかもしれません。一覧を確かめてから進めてください。",
+      "acknowledge": "この一覧を確かめた"
+    },
+    "new_conversation_note": "新しい会話を始めると、AI が読んだページの記録は空から始まります。",
+    "placement": {
+      "title": "ページを作る場所",
+      "description": "このページは、指定されたページの下にありません。作る場所を選んでください。",
+      "loading": "候補を探しています…",
+      "none": "候補が見つかりませんでした。"
+    },
+    "action_failed": "操作を完了できませんでした。表示を最新の状態にしました。",
+    "hold_reason": {
+      "ai_suggested_target": "指定されていないページへの変更が含まれています。",
+      "narrower_read": "AI が、変更しようとしているページより閲覧できる人が限られたページを読んでいます。",
+      "read_record_incomplete": "AI が読んだページを確かめきれなかったため、閲覧できる人が限られたページとして扱っています。"
+    },
+    "request": {
+      "follow_up": "Change Proposal {{shortId}} で適用されなかった変更を、今のページの本文を読み直してから作り直してください。対象のページ: {{paths}}",
+      "rework": "Change Proposal {{shortId}} で適用した変更を、その後に加えられた編集を残したまま見直してください。対象のページ: {{paths}}"
+    },
+    "confirm_error": {
+      "notfound": "この確認待ちの案が見つかりません。",
+      "not_held": "この案は、もう確認待ちではありません。",
+      "acknowledgement_required": "進める前に、ページの一覧を確かめたことを確認してください。",
+      "invalid_selection": "選択が正しくありません。Change オペレーションを 1 つ以上選んでください。",
+      "input_rejected": "内容が受け付けられず、Change Proposal を作れませんでした。",
+      "feature_disabled": "Change Proposal の機能が無効になっています。",
+      "daily_limit_reached": "今日 Change Proposal を作れる数の上限に達しました。",
+      "target_unavailable": "対象のページが見つかりません。",
+      "base_revision_changed": "適用の前にページが変わっていました。",
+      "user_not_allowed": "この Change Proposal を作る権限がありません。",
+      "based_on_unavailable": "オリジナルの Change Proposal の状態が変わったため、続けられません。オリジナルの Change Proposal を開き直してください。",
+      "based_on_operation_not_eligible": "オリジナルの Change Proposal の状態が変わったため、続けられません。オリジナルの Change Proposal を開き直してください。",
+      "core_unexpected_error": "予期しない誤りが起きました。"
+    },
+    "per_page_notifications": {
+      "label": "ページごとの通知を出す",
+      "help": "これから適用する変更に使われます。まとめた通知は、この切り替えにかかわらず送られます。",
+      "update_failed": "通知設定を変えられませんでした。"
+    }
+  },
   "plantuml": {
     "url-too-long": "図が大きすぎて、PlantUML サーバーの URL 長の上限を超えた可能性が高いです。図を分割するか、簡略化してください。",
     "post-unavailable": "PlantUML サーバーが POST に対応していないか、ブラウザから接続できない可能性があります。管理者は PLANTUML_HTTP_METHOD=get を設定すると GET 方式に戻せます。",

@@ -1353,6 +1353,74 @@
       }
     }
   },
+  "change_proposal_chat": {
+    "approve": "Approuver",
+    "approve_all": "Tout appliquer",
+    "approve_again": "Approuver à nouveau",
+    "skip": "Ignorer",
+    "discard_rest": "Fermer sans appliquer le reste",
+    "revert": "Annuler",
+    "revert_all": "Tout annuler",
+    "recreate_with_ai": "Recréer avec l'IA",
+    "follow_up": {
+      "button": "Créer un Change Proposal de suite"
+    },
+    "rework": {
+      "button": "Demander une révision à l'IA",
+      "approval_note": "Une révision n'est appliquée qu'après avoir été approuvée."
+    },
+    "ai_suggestion": "Suggestion de l'IA",
+    "ai_suggestion_note": "L'IA a choisi cette cible de sa propre initiative. Elle n'est incluse que si vous la sélectionnez.",
+    "held": {
+      "title": "En attente de votre confirmation",
+      "proceed": "Créer le Change Proposal",
+      "cancel": "Annuler",
+      "remove_and_proceed": "Exclure cette opération de modification et continuer",
+      "ask_ai_again": "Annuler et redemander à l'IA",
+      "reconfirm_notice": "La liste des pages a changé. Vérifiez la nouvelle liste et confirmez à nouveau."
+    },
+    "narrower_read": {
+      "description": "L'IA a lu les pages ci-dessous, dont l'audience est plus restreinte que celle des pages qu'elle veut modifier. Leur contenu peut figurer dans la modification. Vérifiez la liste avant de continuer.",
+      "acknowledge": "J'ai vérifié cette liste"
+    },
+    "new_conversation_note": "Si vous démarrez une nouvelle conversation, l'enregistrement des pages lues par l'IA repart de zéro.",
+    "placement": {
+      "title": "Où créer la page",
+      "description": "Cette page ne se trouve pas sous une page que vous avez indiquée. Choisissez où la créer.",
+      "loading": "Recherche de candidats…",
+      "none": "Aucun candidat n'a été trouvé."
+    },
+    "action_failed": "L'opération n'a pas pu être terminée. L'affichage a été actualisé.",
+    "hold_reason": {
+      "ai_suggested_target": "Cette proposition inclut des modifications de pages que vous n'avez pas indiquées.",
+      "narrower_read": "L'IA a lu des pages dont l'audience est plus restreinte que celle des pages qu'elle veut modifier.",
+      "read_record_incomplete": "Les pages lues par l'IA n'ont pas pu être entièrement vérifiées ; elles sont donc traitées comme ayant une audience plus restreinte."
+    },
+    "request": {
+      "follow_up": "Veuillez refaire les modifications du Change Proposal {{shortId}} qui n'ont pas été appliquées, après avoir relu le contenu actuel des pages. Pages : {{paths}}",
+      "rework": "Veuillez réviser les modifications appliquées par le Change Proposal {{shortId}}, en conservant les modifications faites ensuite. Pages : {{paths}}"
+    },
+    "confirm_error": {
+      "notfound": "Cette proposition en attente est introuvable.",
+      "not_held": "Cette proposition n'est plus en attente de confirmation.",
+      "acknowledgement_required": "Confirmez que vous avez vérifié la liste des pages avant de continuer.",
+      "invalid_selection": "La sélection n'est pas valide. Sélectionnez au moins une opération de modification.",
+      "input_rejected": "Le contenu a été rejeté ; le Change Proposal n'a pas pu être créé.",
+      "feature_disabled": "La fonction Change Proposal est désactivée.",
+      "daily_limit_reached": "Vous avez atteint la limite quotidienne de création de Change Proposals.",
+      "target_unavailable": "La page cible n'est pas disponible.",
+      "base_revision_changed": "La page avait changé avant l'application.",
+      "user_not_allowed": "Vous n'êtes pas autorisé à créer ce Change Proposal.",
+      "based_on_unavailable": "Le Change Proposal d'origine a changé ; impossible de continuer. Rouvrez le Change Proposal d'origine.",
+      "based_on_operation_not_eligible": "Le Change Proposal d'origine a changé ; impossible de continuer. Rouvrez le Change Proposal d'origine.",
+      "core_unexpected_error": "Une erreur inattendue s'est produite."
+    },
+    "per_page_notifications": {
+      "label": "Envoyer des notifications par page",
+      "help": "S'applique aux modifications appliquées à partir de maintenant. La notification groupée est toujours envoyée.",
+      "update_failed": "Impossible de modifier le paramètre de notification."
+    }
+  },
   "plantuml": {
     "url-too-long": "Le diagramme est trop volumineux et dépasse probablement la longueur d'URL maximale du serveur PlantUML. Divisez ou simplifiez le diagramme.",
     "post-unavailable": "Le serveur PlantUML ne prend peut-être pas en charge POST, ou le navigateur ne parvient pas à le joindre. L'administrateur peut revenir à GET en définissant PLANTUML_HTTP_METHOD=get.",
