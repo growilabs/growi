@@ -8,12 +8,23 @@ const tableAlignmentLineRE = /^[-:|][-:|\s]*$/;
 const tableAlignmentLineNegRE = /^[^-:]*$/; // it is need to check to ignore empty row which is matched above RE
 const linePartOfTableRE = /^\|[^\r\n]*|[^\r\n]*\|$|([^|\r\n]+\|[^|\r\n]*)+/; // own idea
 
+// GFM only pairs a backslash with a pipe or another backslash inside table cells
+const tableCellTokenRE = /\\[\\|]|\|/g;
+
+const unescapeCell = (cell) =>
+  cell.replace(tableCellTokenRE, (token) => (token === '\\|' ? '|' : token));
+
+const escapeCell = (cell) =>
+  typeof cell === 'string'
+    ? cell.replace(tableCellTokenRE, (token) => (token === '|' ? '\\|' : token))
+    : cell;
+
 const parseTableRow = (line) => {
   const cells = [];
   let start = 0;
 
   // Consume escape pairs before testing whether a pipe is a separator.
-  for (const match of line.matchAll(/\\.|[|]/g)) {
+  for (const match of line.matchAll(tableCellTokenRE)) {
     if (match[0] === '|') {
       cells.push(line.slice(start, match.index).trim());
       start = match.index + 1;
@@ -47,7 +58,8 @@ export class MarkdownTable {
   }
 
   toString() {
-    return markdownTable(this.table, this.options);
+    const escapedTable = this.table.map((row) => row.map(escapeCell));
+    return markdownTable(escapedTable, this.options);
   }
 
   /**
@@ -151,17 +163,15 @@ export class MarkdownTable {
           { align: 'l', regex: /^:-+$/ },
           { align: 'r', regex: /^-+:$/ },
         ];
-        let lineText = '';
-        lineText = line.replace(/^\||\|$/g, ''); // strip off pipe charactor which is placed head of line and last of line.
-        lineText = lineText.replace(/\s*/g, '');
-        aligns = lineText.split(/\|/).map((col) => {
+        aligns = parseTableRow(line).map((cell) => {
+          const col = cell.replace(/\s*/g, '');
           const rule = alignRuleRE.find((rule) => {
             return col.match(rule.regex);
           });
           return rule != null ? rule.align : '';
         });
       } else if (linePartOfTableRE.test(line)) {
-        contents.push(parseTableRow(line));
+        contents.push(parseTableRow(line).map(unescapeCell));
       }
     }
     return new MarkdownTable(contents, { align: aligns });
