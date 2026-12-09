@@ -106,6 +106,43 @@ type ChangeproposalsApplyLease {
   expiresAt DateTime
 }
 
+type ChangeproposalairecordsOperationsPage {
+  id   String @db.ObjectId
+  path String
+}
+
+// One shape for edit / create / move; toDraftOperation maps it onto the DraftOperation union
+type ChangeproposalairecordsOperations {
+  key                 String
+  type                String
+  isAiSuggestion      Boolean
+  narrowerReadPageIds String[]                               @db.ObjectId
+  page                ChangeproposalairecordsOperationsPage?
+  baseRevisionId      String?                                @db.ObjectId
+  normalizedBase      String?
+  body                String?
+  path                String?
+  toPath              String?
+}
+
+type ChangeproposalairecordsBasedOn {
+  proposalId    String   @db.ObjectId
+  relation      String
+  operationKeys String[]
+}
+
+type ChangeproposalairecordsReadPages {
+  pageId String @db.ObjectId
+  path   String
+}
+
+type AichatreadledgersEntries {
+  pageId      String   @db.ObjectId
+  path        String
+  via         String
+  firstReadAt DateTime
+}
+
 type AuditlogbulkexportjobsFilters {
   users    String[]  @default([]) @db.ObjectId
   actions  String[]  @default([])
@@ -166,6 +203,17 @@ model activities {
   @@index([snapshot.username], map: "snapshot.username_1")
   @@index([target, action], map: "target_1_action_1")
   @@index([createdAt], map: "createdAt_1")
+}
+
+model aichatreadledgers {
+  id           String                     @id @default(auto()) @map("_id") @db.ObjectId
+  v            Int                        @default(0) @map("__v")
+  threadId     String                     @unique(map: "threadId_1")
+  requester    String                     @db.ObjectId
+  isIncomplete Boolean                    @default(false)
+  entries      AichatreadledgersEntries[]
+  createdAt    DateTime                   @default(now())
+  updatedAt    DateTime                   @updatedAt
 }
 
 model aiusagelogs {
@@ -282,6 +330,38 @@ model auditlog_es_sync_status {
   id                String  @id @default(auto()) @map("_id") @db.ObjectId
   key               String  @unique
   hasUnsyncedEvents Boolean @default(false)
+}
+
+model changeproposalairecords {
+  id                              String                              @id @default(auto()) @map("_id") @db.ObjectId
+  v                               Int                                 @default(0) @map("__v")
+  requester                       String                              @db.ObjectId
+  threadId                        String
+  threadDeletedAt                 DateTime?
+  runId                           String
+  state                           String
+  proposalId                      String?                             @db.ObjectId
+  summary                         String
+  modelLabel                      String
+  holdReasons                     String[]
+  operations                      ChangeproposalairecordsOperations[]
+  acknowledgedNarrowerReadPageIds String[]                            @db.ObjectId
+  readPages                       ChangeproposalairecordsReadPages[]
+  aiSuggestedOperationKeys        String[]
+  basedOn                         ChangeproposalairecordsBasedOn?
+  confirmLeaseUntil               DateTime?
+  expiresAt                       DateTime?
+  createdAt                       DateTime                            @default(now())
+  updatedAt                       DateTime                            @updatedAt
+
+  // Unique + partial ({ proposalId: { $type: 'objectId' } }) in the migration
+  // 20261209120000-add-change-proposal-ai-indexes. Not @unique: `prisma db push`
+  // would build a plain unique index on which every record without proposalId collides.
+  @@index([proposalId], map: "proposalId_1")
+  @@index([runId], map: "runId_1")
+  @@index([threadId], map: "threadId_1")
+  // TTL (expireAfterSeconds: 0) in the same migration; Prisma cannot express that.
+  @@index([expiresAt], map: "expiresAt_1")
 }
 
 model changeproposals {

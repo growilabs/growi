@@ -15,7 +15,7 @@
   - AI の実行ごとの値の型（request context）に、`writeCapability`・`changeProposal`・`readRecording` の 3 つの任意の項目を足す。`changeProposal`（`ChangeProposalRunContext`）は、core のサービスの実体 `coreService`（core の `ChangeProposalService`。省略できない）と、任意の `basedOn`（core の `BasedOn`）を持つ。断る理由の値に `based-on-unavailable` と `based-on-operation-not-eligible` を含め、チャットの API の入力のオリジナルの Change オペレーションの上限（`MAX_PROPOSAL_BASE_KEYS`、100）を宣言する
   - 型の検査が通り、仮のファイルの関数がすべて 2 つの barrel から import できる
   - _Requirements: 2.1, 3.1, 3.2, 7.2, 7.4_
-- [ ] 1.3 (P) 保留中の案・AI の記録と、読んだページの記録の model を作る
+- [x] 1.3 (P) 保留中の案・AI の記録と、読んだページの記録の model を作る
   - `schema.prisma` に、design の Physical Data Model の `changeproposalairecords` と `aichatreadledgers` の model と composite type を足し、Prisma の client を生成し直す。索引は、migration と同じ項目と名前の `@@index` で書き、TTL 索引と、`proposalId` を持つ文書だけを対象にする一意の索引には注記を付ける（`proposalId` には `@unique` を書かない）
   - migrate-mongo の migration に、索引（記録の ID の一意の索引で `proposalId` に ObjectId の値がある文書だけを対象にするもの、実行の ID、会話の ID、期限の TTL 索引、会話ごとの一意の索引）を `createIndex` で作る処理を置く。Mongoose の schema とモデルは作らない
   - 同じファイルに Prisma の拡張を作り、design の ReadLedger Model / AiRecord Model の表の関数を、表のとおりの条件付きの `updateMany` と件数の確認で書く。`_id` と `__v` の互換の項目も宣言する。Prisma の行を `DraftOperation` の union に変える純関数 `toDraftOperation` を作る。2 つの拡張を `utils/prisma.ts` の `createPrisma()` に登録する。2 つのファイルは AI の SDK を import しない
@@ -226,3 +226,10 @@
   - 足りなければ、段数の上限の定数を見直すか、Open Questions に残す
   - _Requirements: 11.2_
   - _Depends: 5.4_
+
+## Implementation Notes
+
+- 1.2: 機能の server の barrel（`features/change-proposal-ai/server/index.ts`）は、後のタスクの関数（read-ledger・propose-changes・ai-record-service・`createChangeProposalAiRouter`）をすでに export している。後のタスクは仮のファイルの中身を書き、barrel は書き換えない。会話の後始末（5.5）は `deleteLedger` と `markThreadDeleted` を直接呼ぶ。HeldDraftService は router の内側だけで使うので barrel に入れない。
+- 1.2: `HoldReason` と `MAX_PROPOSAL_BASE_KEYS` は `interfaces/` に置いた。3.7 では core-service.ts に `createChangeProposalService` の値の import を足し直す。
+- 1.3（3.5 への申し送り）: 保留中の案の `aiSuggestedOperationKeys` には、保存のときに振った保留中の案の `key`（UUID）が入る。道具がすぐ作った記録には core の `key` が入るので、`completeConfirm` で core の `key` に置き換えるかを 3.5 で決める。`acknowledgedNarrowerReadPageIds` は常に `[]` で、design の進める求めは真偽値だけなので、使うか schema から消すかも 3.5 で決める。`beginConfirm` は `expiresAt` を消さないので、保留の期限の直前に進めると作っている途中で TTL に消されうる（最大 2 分の幅）。3.5 で扱いを決める。
+- 1.3: 記録の model の型（`ResolvedOperation`・`DraftOperation` など）は `server/models/types.ts` にある。3.3 以降はここから import し、同じ型を作り直さない。
