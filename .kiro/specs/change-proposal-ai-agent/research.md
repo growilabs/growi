@@ -4,7 +4,7 @@
 - **Feature**: `change-proposal-ai-agent`
 - **Discovery Scope**: Extension（既存の GROWI AI Agent に書き込みの道具を足し、兄弟の spec `change-proposal-core` のサービスと API を使う）
 - **Key Findings**:
-  - core の作成のサービスは、作成の直後に管理者の自動適用の方針で Change オペレーションを適用する。作成のときに「この Change オペレーションは自動で適用しない」と指定する手段は無い。そのため、Proposal 作成者の確認が要る案（AI の提案・閲覧範囲が狭いページを読んだ案）は、core に渡す前に本 spec の中で止める必要がある。
+  - core の作成のサービスは、作成の直後に管理者の自動適用の方針で Change オペレーションを適用する。作成のときに「この Change オペレーションは自動で適用しない」と指定する手段は無い。core が作成の直後に自動適用しない Proposal（`rework` (見直し) Proposal と、Proposal 作成者以外の Proposal 承認者を指定した Proposal。core の要件 13.4・15.11）もあるが、core は `pending` (適用待ち) の Change オペレーションの変更後の本文を Proposal 承認者にも返し（core の要件 19.2）、`follow-up` (後続) Proposal と `rework` (見直し) Proposal はオリジナルの Proposal の Proposal 承認者を引き継ぐ（core の要件 22.4）。そのため、Proposal 作成者の確認が要る案（AI の提案・閲覧範囲が狭いページを読んだ案）は、core に渡す前に本 spec の中で止める必要がある。
   - チャットの入力欄は、@メンションを「パスの文字列」として本文に入れるだけで、サーバーにはメンションかどうかの区別が届かない。ただし、メンションを確定すると前は空白か行頭、後ろには空白が 1 つ入る。前後を空白か句読点で区切られたパスだけを「ユーザーが指定したページ」とすれば、メンションは必ず当てはまり、文中にたまたま含まれる部分の文字列は当てはまらない。
   - 読み取りの道具の `getPageContentTool` は、返す本文の CR と LF の組を LF に直している。AI はその本文から置き換える元の文字列を写すので、元の本文をそのまま使うと CR と LF の組を含むページでは一致しない。
 
@@ -64,9 +64,10 @@ umbrella の判断（決定 1〜6）とコード上の事実は [../change-propo
 - **Implications**: 使わない（Design Decisions を参照）。
 
 ### core の契約で本 spec が使うもの
-- `ChangeProposalService.createProposal({ requester, entry: 'ai-chat', modelLabel, operations, request, trigger? })` は、作成の直後に自動適用の方針で適用し、`{ proposalId, apply }` を返す。`trigger`（`ApplyTrigger`）を渡すと、作成と自動適用の activity をその activity に記録する。渡さなければ `background` として記録する。失敗は `ServiceError`（`not-found`・`not-open`・`input-rejected`・`feature-disabled`・`daily-limit-reached`・`target-unavailable`・`base-revision-mismatch`・`user-not-allowed`）で返す。`not-found` と `not-open` は承認などの誤りで、作成では返らない。`target-unavailable` と `base-revision-mismatch` の `index` は、core に渡した並びの番号である。
+- `createProposal` と `getForViewer` は、core の server の barrel が export する `createChangeProposalService(crowi)` が返すサービスの関数である（barrel に関数そのものは無い）。core の router は、最初の要求のときに `service ??= createChangeProposalService(crowi)` で実体を作り、すべての route で使う。管理者向けの router と保守用の cron も、それぞれ自分の実体を作る。サービスは実体ごとの状態を持たず、適用の lease は DB にあるので、実体が複数あってもよい。本 spec も同じ形で実体を作り、道具の処理と保留中の案の処理に引数で渡す。
+- `createProposal(input: CreateProposalRequest)` の入力は `requester`・`entry`・`operations` と、省略できる `modelLabel`（`MODEL_LABEL_MAX_CODE_POINTS`、100 code point まで）・`purpose`・`reviewers`・`request`（`ip` と `endpoint`）・`trigger`（`ApplyTrigger`）・`basedOn`・`perPageNotifications`。作成の直後に自動適用の方針で適用し、`{ proposalId, apply }` を返す（`apply` は自動適用するものが無ければ `null`）。`trigger` に `{ kind: 'request', activityId }` を渡すと、作成をその activity に `CHANGE_PROPOSAL_CREATE` として記録する。渡さなければ `background` として記録する。作成の直後の自動適用は、どちらの場合も core が `background` の別の activity として記録する。失敗は `ServiceError`（`not-found`・`not-open`・`input-rejected`・`feature-disabled`・`daily-limit-reached`・`target-unavailable`・`base-revision-mismatch`・`user-not-allowed`・`reviewers-disabled`・`reviewer-not-found`・`based-on-unavailable`・`based-on-operation-not-eligible`）で返す。`not-found` と `not-open` は承認などの誤りで、作成では返らない。`reviewers-disabled` と `reviewer-not-found` は `reviewers` を渡したときだけ返り、本 spec は渡さないので返らない。`target-unavailable` と `base-revision-mismatch` の `index` は、core に渡した並びの番号である。
 - 承認・スキップ・破棄・取り消し・取得は REST（`/_api/v3/change-proposals/...`）。Change オペレーションの指定は、どの API でも `key`（作成のときに振る乱数の ID）。承認の結果 `ApplyResult` と取り消しの結果 `RevertResult`（`revertProposalId?` と、`key` ごとの `outcome`: `reverted`・`revert-refused` と理由・`skipped` と理由 `page-being-edited`）も、Change オペレーションを `key` で指す。Proposal 作成者への `OperationView` には `index`・`baseRevisionId`・`proposedBody`・`revertability` が入る。
-- 機能の server の barrel が export するのは、作成・承認・取得の関数と、設定を読む関数 `readChangeProposalSettings`（core の tasks.md 5.1・5.2・6.1）。`interfaces` は `MAX_TOTAL_BODY_BYTES` を export する。
+- 機能の server の barrel が export するのは、サービスを作る `createChangeProposalService` と型（`ChangeProposalService`・`CreateProposalRequest`・`CreateProposalResult`・`ServiceError` など）、設定を読む関数 `readChangeProposalSettings`、`MODEL_LABEL_MAX_CODE_POINTS`、router を作る関数。`interfaces` は `MAX_TOTAL_BODY_BYTES` を export する。
 - Change オペレーションの種類・状態・理由・戻せない理由の言葉の表（翻訳のキーは `translation` の `change_proposal.*`）と、`RevisionDiff` から切り出した diff2html の設定と見た目は、core の `features/change-proposal/client/shared/` にある。viewer と本 spec の画面は、どちらもこれを使う。
 - 適用で作ったリビジョンには、core が `proposalId` と `proposalOperationKey` を付ける（`Page` には項目を足さない）。本 spec はこの印を読まない。
 - viewer は、詳細ページに Proposal 作成者向けの場所を用意する。Proposal 作成元ごとに部品を読み込む関数を並べた表（`requester-only-sections.ts`、部品の props は `{ proposalId: string }`）で、表に行があり、見る人が Proposal 作成者のときだけ出す。表は、`'ai-chat'` の行が無い状態で作られる（viewer の tasks.md 5.6）。
@@ -82,7 +83,7 @@ umbrella の判断（決定 1〜6）とコード上の事実は [../change-propo
 ## Design Decisions
 
 ### Decision: 確認が要る案は、core に渡す前に保留にする
-- **Context**: 要件 4.6・5.7・7.4–7.8。core の作成は、作成の直後に自動適用の方針で適用する。
+- **Context**: 要件 4.6・5.7・7.4–7.8。core の作成は、作成の直後に自動適用の方針で適用する。core が作成の直後に自動適用しない Proposal（`rework` (見直し) Proposal と、Proposal 作成者以外の Proposal 承認者を指定した Proposal。core の要件 13.4・15.11）もあるが、core は `pending` (適用待ち) の Change オペレーションの変更後の本文を Proposal 承認者にも返す（core の要件 19.2）。`follow-up` (後続) Proposal と `rework` (見直し) Proposal はオリジナルの Proposal の Proposal 承認者を引き継ぐ（core の要件 22.4）ので、この場合も core に渡す前に止める必要がある。
 - **Alternatives Considered**: 上の表の A・B・C。
 - **Selected Approach**: B。書き込みの道具は、確認が要らない案だけを core に作らせる。確認が要る案は、変更後の本文まで組み立てた形で保留中の案として保存し、チャット画面から Proposal 作成者が「進める」を押したときに、本 spec の REST の API が core に作らせる。
 - **Rationale**: 確認は、AI が書く文字ではなく、Proposal 作成者だけが押せる画面のボタンから来る必要がある。保留中の案はサーバーが持つので、ボタンから届く値は「どの Change オペレーションを含めるか」と「置き場所」だけで、本文や対象を画面から書き換えられない。

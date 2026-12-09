@@ -66,7 +66,7 @@ GROWI の AI 機能は、今は検索と、読んだページをもとにした�
   - 表示用の共通部品: 操作の種類・状態・理由の文言の表と、差分表示の設定は core が `features/change-proposal/client/shared/` に持ち、ai-agent と viewer はそれを使う。値を決めているのが core だから。
   - 本人にだけ見せる部分: viewer が詳細ページに入口ごとの置き場所（本人向けの内容と、本人向けの操作の 2 つ）を用意し、ai-agent が AI の要約と会話を出す部品と、後続・見直しを頼むボタンの部品をそこに登録する。ai-agent のこの 2 つのタスクだけが viewer に依存する。
   - ページごとの通知の指定: 出すかの判断（管理者の設定と Change Proposal ごとの指定の両方が有効なときだけ）と、指定を変える API は core が持つ。指定を切り替える画面は承認と同じ入口の画面（AI チャットでは ai-agent のチャット画面）が持ち、viewer は詳細ページに指定の値を表示するだけにする（research.md の決定 8）。
-  - 承認者: 承認者の保存・判定・承認と却下・放棄の記録・通知・API は core が持つ（core の要件 15–22）。承認の画面と承認待ちの一覧は viewer、承認者を指定する入口は ai-agent が足す。**公開の順序**: viewer の承認の画面と承認待ちの一覧、ai-agent の承認者の指定の入口が入るまで、core の設定キー `app:changeProposalReviewersEnabled`（初期値は無効）を有効にしない。無効の間、core は承認者の指定と追加を受け付けないので、通知を受け取っても操作できない状態が生まれない。
+  - 承認者: 承認者の保存・判定・承認と却下・放棄の記録・通知・API は core が持つ（core の要件 15–22）。承認の画面とレビュー待ちの一覧は、受け持つ spec がまだ決まっていない（下の「残っている作業」）。承認者を指定する入口は ai-agent が足す。**公開の順序**: viewer の承認の画面と承認待ちの一覧、ai-agent の承認者の指定の入口が入るまで、core の設定キー `app:changeProposalReviewersEnabled`（初期値は無効）を有効にしない。無効の間、core は承認者の指定と追加を受け付けないので、通知を受け取っても操作できない状態が生まれない。
   - 完了・達成度・後続と見直しのつながり（`basedOn`）: 段階の移り変わり、達成度の数え方、つながりの保存と検査、見る人ごとの絞り込みは core が持つ。後続・見直しの中身と、それを頼むボタンは入口（ai-agent）が持つ。viewer は core が返したものを表示するだけにする（research.md の決定 7）。
 - **Cross-spec touchpoints**（複数の spec が触るもの）:
   - `@growi/core` の変更: core がリビジョンの型に項目を足し、ai-agent が置き換えを当てる純関数 `applyStringEdits` を足す。どちらも changeset が要る。
@@ -78,6 +78,20 @@ GROWI の AI 機能は、今は検索と、読んだページをもとにした�
 - [x] change-proposal-core -- Change Proposal のデータ・状態・サーバー側の反映と取り消し・管理者の設定・通知のまとめ。Dependencies: none
 - [x] change-proposal-ai-agent -- GROWI AI Agent から Change Proposal を作る道具、書き込みの守り、チャット画面での承認。Dependencies: change-proposal-core（詳細ページへの部品の登録の 2 タスクだけ change-proposal-viewer にも依存）
 - [x] change-proposal-viewer -- 反映済みの Change Proposal の詳細ページ、ページ履歴と Recent Changes の印、画面からの取り消し。Dependencies: change-proposal-core
+
+## 残っている作業
+
+いまの状態: core と viewer は実装が終わって master に入っている。ai-agent は spec を今の core に合わせ直して要件・設計・タスクを承認し直したが、実装はまだ始まっていない。
+
+- **承認者向けの画面**: レビュー待ちの一覧、承認・却下・放棄の画面、Proposal 承認者への通知とレビューの結果の通知の表示（snapshot の `kind` が `review-request` と `review-result` の通知）。viewer の spec には入っていない（viewer の要件 9 が扱う通知は、適用・取り消し・取り消しの依頼の 3 種類だけ）。新しい spec にするか viewer の amend spec にするかは未定。デザイナーとの連携が要るので、まだ着手しない。
+  - このとき viewer の OQ-V3（Proposal 作成者が詳細ページから承認できるようにするか）も決める。方向は決めてある: 承認・スキップ・破棄の操作を詳細ページに置き、Proposal 作成者も Proposal 承認者も同じ場所で操作できるようにする。今は操作が Proposal 作成元の画面（AI チャット）にしか無いので、通知から詳細ページに来てもその場で承認できず、会話を消したり AI の機能を無効にしたりすると承認できる場所が無くなる。また、Vault や MCP から作った Proposal には承認に使える自前の画面が無い。AI チャットのカードのボタンは、その場ですぐ承認できる近道として残す。これと ai-agent の承認者を指定する入口が入るまで、`app:changeProposalReviewersEnabled` を有効にしない（Boundary Strategy の「承認者」）。
+- **viewer と core の spec の中身のずれを直す**。
+  - viewer: Proposal 承認者に `open` (進行中) の Proposal を見せることが、要件に入っていない。`pending` (適用待ち) の Change オペレーションを Proposal 作成者以外に見せない前提の要件（1.3・1.8・2.10・2.12・11.4・13.4）と、design の U5・U6 を確かめ直す。
+  - viewer: tasks.md と design.md が、research.md に無い見出し「書き込み機能が有効なときだけ、Recent Changes に一覧へのリンクを出す」を引用している。research.md の今の見出しは「書き込み機能が有効なときだけ、アカウントメニューに一覧へのリンクを出し、印を取得する」。
+  - viewer: 一覧へのリンクの置き場所が、tasks.md（Recent Changes の見出し）と、要件 6.7・research.md（アカウントメニュー）で食い違っている。
+  - viewer: ページがもう無い `move` (移動) の Change オペレーションのパスを、要件は移動元と移動先としているが、core の要件 9.17 は移動先だけを返す。
+  - core: 要件 8.5 と管理画面の説明文は、無効にすると「進行中の Change Proposal はすべて取り下げ」としているが、コードは作成元が `revert` (取り消し) の Proposal を取り下げの対象から外している。
+  - core と umbrella: core の brief・tasks と、このファイルの上の節に、古い言い方（反映・本人・承認待ちなど）が残っている。
 
 ## Future (brief はまだ作らない)
 
