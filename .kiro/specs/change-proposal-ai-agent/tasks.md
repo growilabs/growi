@@ -103,7 +103,7 @@
   - Proposal 作成者以外と記録が無い場合で同じ結果になること、今閲覧できないページが出ないこと、会話を消したあとも記録が残り印が付くことを結合試験で確かめている
   - _Requirements: 10.2, 10.3, 10.4, 10.5_
   - _Boundary: AiRecordService_
-- [ ] 3.7 core のサービスの実体を得る関数を作る
+- [x] 3.7 core のサービスの実体を得る関数を作る
   - `server/services/core-service.ts` の `createCoreServiceGetter(crowi)` は、core のサービスを返す関数を返す。core の router と同じ形で、返した関数が最初に呼ばれたときに `createChangeProposalService(crowi)` で実体を作り、以後は同じ実体を返す。post-message の handler の factory（5.4）と本 spec の router の factory（4.1）が、それぞれ 1 回呼んで 1 つの実体を持つ
   - 1.2 で作った仮のファイルの中身を書く。barrel は書き換えない（export の行は 1.2 で書いてある）
   - 返した関数を呼ぶまで core のサービスが作られないこと、1 つの getter を 2 回呼ぶと core のサービスは 1 回だけ作られ、同じ実体が返ることを単体試験で確かめている
