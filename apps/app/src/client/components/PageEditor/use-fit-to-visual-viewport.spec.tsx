@@ -63,6 +63,19 @@ describe('useFitToVisualViewport', () => {
     expect(onShrink).toHaveBeenCalledTimes(1);
   });
 
+  it('calls onShrink at the end of a keyboard opening over several resizes', () => {
+    const onShrink = vi.fn();
+    renderHook(() => useFitToVisualViewport(true, onShrink));
+
+    viewport.change({ height: 700 });
+    viewport.change({ height: 600 });
+    viewport.change({ height: 500 });
+    onShrink.mockClear();
+    viewport.change({ height: 400 });
+
+    expect(onShrink).toHaveBeenCalledTimes(1);
+  });
+
   it('does not call onShrink when the keyboard closes or a small bar appears', () => {
     const onShrink = vi.fn();
     renderHook(() => useFitToVisualViewport(true, onShrink));

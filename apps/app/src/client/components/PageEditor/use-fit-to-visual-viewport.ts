@@ -43,7 +43,7 @@ const clearVars = (style: CSSStyleDeclaration): void => {
  * on-screen keyboard) as CSS variables on <html>, so the editing layout can
  * keep its bottom toolbars above the keyboard.
  *
- * @param onShrink called when the visual viewport shrinks enough to mean the keyboard opened
+ * @param onShrink called on each shrink while the visual viewport is short enough to mean the keyboard is open
  */
 export const useFitToVisualViewport = (
   enabled: boolean,
@@ -59,13 +59,17 @@ export const useFitToVisualViewport = (
     }
 
     const { style } = document.documentElement;
-    let lastHeight: number | undefined;
+    // The keyboard may open over several resize events, so judge each shrink
+    // against the tallest height seen rather than against the previous event.
+    let tallestHeight: number | undefined;
+    let previousHeight: number | undefined;
 
     const update = () => {
       const vars = toVisualViewportVars(viewport);
       if (vars == null) {
         clearVars(style);
-        lastHeight = undefined;
+        tallestHeight = undefined;
+        previousHeight = undefined;
         return;
       }
 
@@ -78,13 +82,16 @@ export const useFitToVisualViewport = (
       style.setProperty(VISUAL_VIEWPORT_HEIGHT_VAR, `${vars.height}px`);
       style.setProperty(VISUAL_VIEWPORT_OFFSET_TOP_VAR, `${vars.offsetTop}px`);
 
-      if (
-        lastHeight != null &&
-        lastHeight - vars.height >= KEYBOARD_MIN_HEIGHT
-      ) {
+      const isShrinking =
+        previousHeight != null && vars.height < previousHeight;
+      const isKeyboardOpen =
+        tallestHeight != null &&
+        tallestHeight - vars.height >= KEYBOARD_MIN_HEIGHT;
+      if (isShrinking && isKeyboardOpen) {
         onShrinkRef.current?.();
       }
-      lastHeight = vars.height;
+      previousHeight = vars.height;
+      tallestHeight = Math.max(tallestHeight ?? 0, vars.height);
     };
 
     update();
