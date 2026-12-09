@@ -470,6 +470,53 @@ describe('MCP router (routes/mcp)', () => {
       expect(otherUser.status).toBe(200);
     });
 
+    it('keeps serving the other users of an IP while one user keeps sending past the per-user limit', async () => {
+      const limited = await createUserWithToken();
+      const other = await createUserWithToken();
+      const app = buildApp();
+
+      // More requests than the whole IP allowance, all from one user.
+      for (let i = 0; i < MAX_REQUESTS * USERS_PER_IP + 1; i++) {
+        // biome-ignore lint/performance/noAwaitInLoops: requests are counted one after another
+        await post(app, { headers: bearer(limited.token) });
+      }
+      const otherUser = await post(app, { headers: bearer(other.token) });
+
+      expect(otherUser.status).toBe(200);
+    });
+
+    it('does not count authenticated requests against the IP limit', async () => {
+      const users = await Promise.all(
+        Array.from({ length: USERS_PER_IP + 1 }, () => createUserWithToken()),
+      );
+      const app = buildApp();
+
+      // Every user stays within the per-user limit, but together they send
+      // more than the IP allowance.
+      for (const { token } of users) {
+        for (let i = 0; i < MAX_REQUESTS; i++) {
+          // biome-ignore lint/performance/noAwaitInLoops: requests are counted one after another
+          const res = await post(app, { headers: bearer(token) });
+          expect(res.status).toBe(200);
+        }
+      }
+    });
+
+    it('counts cross-origin rejections against the IP limit', async () => {
+      const app = buildApp();
+
+      for (let i = 0; i < MAX_REQUESTS * USERS_PER_IP; i++) {
+        // biome-ignore lint/performance/noAwaitInLoops: requests are counted one after another
+        const res = await post(app, {
+          headers: { origin: 'https://evil.example.com' },
+        });
+        expect(res.status).toBe(403);
+      }
+      const overLimit = await post(app);
+
+      expect(overLimit.status).toBe(429);
+    });
+
     it('counts every HTTP method against the same per-user limit', async () => {
       const { token } = await createUserWithToken();
       const app = buildApp();

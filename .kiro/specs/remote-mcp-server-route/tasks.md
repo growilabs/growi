@@ -260,3 +260,4 @@
 - 回数制限は、リクエスト 1 件につき `createEndpointLimiter` を 1 回呼び、その戻り値で利用者単位と IP 単位を数える。パスの正規化と設定の解決が 1 回で済む。`endpoint` には、正規化する前のパスを渡す（正規化済みの値を渡すと、`%XX` の復元が 2 重にかかる）。
 - `readPageContentInputSchema` は、`pageId` が ObjectId の形式であることを検証する。テストで入力に使うページの ID は、形式の合う値にする（`'abc'` のような値は、スキーマが拒否する）。
 - `readPageContent` は `configManager` から `security:disableUserPages` を読む。共有関数を読み込む単体テストは、`~/server/service/config-manager` を差し替える（読み込み前の設定は例外を投げ、`failed` になる）。
+- MCP のルーターは、IP 単位の枠を認証の前に `isIpLimitReached` で読むだけにし、送信元の検査と認証で拒否したときに `consumeIpPoints` で数える。認証できたリクエストは IP 単位で数えない。

@@ -56,7 +56,14 @@ const admit = async (
     method: 'ALL',
   });
 
-  if (!(await isWithinLimit(() => limiter.consumeIpPoints(req.ip ?? '')))) {
+  const ip = req.ip ?? '';
+  // Only requests rejected before a user is known count against the IP limit
+  // (see research.md's Decision on what the per-IP limit counts). Here it is
+  // only read, so it still stops a flood before the token lookup.
+  // A failed read of the store is answered like a reached limit, as a failed
+  // count is (see research.md's Decision on not telling the two apart).
+  const isIpLimitReached = await limiter.isIpLimitReached(ip).catch(() => true);
+  if (isIpLimitReached) {
     logger.warn(
       { ip: req.ip, reason: 'ip_rate_limited' },
       'Rejected an MCP request',
@@ -74,6 +81,7 @@ const admit = async (
       { ip: req.ip, reason: 'origin_mismatch', origin: req.headers.origin },
       'Rejected an MCP request',
     );
+    await isWithinLimit(() => limiter.consumeIpPoints(ip));
     respondJsonRpcError(res, 'forbidden');
     return null;
   }
@@ -81,6 +89,7 @@ const admit = async (
   const auth = await mcpAuth.authenticate(req);
   if (!auth.authenticated) {
     logger.warn({ ip: req.ip, reason: auth.reason }, 'Rejected an MCP request');
+    await isWithinLimit(() => limiter.consumeIpPoints(ip));
     mcpAuth.respondAuthFailure(req, res, auth.reason);
     return null;
   }

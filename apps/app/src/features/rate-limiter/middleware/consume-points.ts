@@ -3,16 +3,11 @@ import type { RateLimiterRes } from 'rate-limiter-flexible';
 import { DEFAULT_MAX_REQUESTS, type IApiRateLimitConfig } from '../config';
 import { rateLimiterFactory } from './rate-limiter-factory';
 
-export const consumePoints = async (
+export const resolveMaxRequests = (
   method: string,
-  key: string | null,
   customizedConfig?: IApiRateLimitConfig,
   maxRequestsMultiplier?: number,
-): Promise<RateLimiterRes | undefined> => {
-  if (key == null) {
-    return;
-  }
-
+): number => {
   let maxRequests = DEFAULT_MAX_REQUESTS;
 
   // use customizedConfig. 'ALL' is never a request method: a caller passes it
@@ -31,6 +26,25 @@ export const consumePoints = async (
   if (maxRequestsMultiplier != null) {
     maxRequests *= maxRequestsMultiplier;
   }
+
+  return maxRequests;
+};
+
+export const consumePoints = async (
+  method: string,
+  key: string | null,
+  customizedConfig?: IApiRateLimitConfig,
+  maxRequestsMultiplier?: number,
+): Promise<RateLimiterRes | undefined> => {
+  if (key == null) {
+    return;
+  }
+
+  const maxRequests = resolveMaxRequests(
+    method,
+    customizedConfig,
+    maxRequestsMultiplier,
+  );
 
   const rateLimiter = rateLimiterFactory.getOrCreateRateLimiter(
     key,

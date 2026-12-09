@@ -86,4 +86,19 @@ describe('createEndpointLimiter', () => {
     });
     await expect(consumeIpPoints(otherIp)).resolves.toBeUndefined();
   });
+  it('reports the IP limit as reached only once it is used up, without counting the check', async () => {
+    const { createEndpointLimiter } = await importSubject();
+    const { consumeIpPoints, isIpLimitReached } = createEndpointLimiter({
+      endpoint: MCP_ENDPOINT_PATH,
+      method: 'ALL',
+    });
+    const ip = faker.internet.ipv4();
+
+    for (let i = 0; i < MAX_REQUESTS * USERS_PER_IP; i++) {
+      await expect(isIpLimitReached(ip)).resolves.toBe(false);
+      await consumeIpPoints(ip);
+    }
+
+    await expect(isIpLimitReached(ip)).resolves.toBe(true);
+  });
 });

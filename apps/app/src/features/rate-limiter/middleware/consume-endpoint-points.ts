@@ -1,11 +1,12 @@
 import md5 from 'md5';
 
 import { DEFAULT_USERS_PER_IP_PROSPECTION } from '../config';
-import { consumePoints } from './consume-points';
+import { consumePoints, resolveMaxRequests } from './consume-points';
 import {
   normalizeEndpointPath,
   resolveEndpointConfig,
 } from './endpoint-config';
+import { rateLimiterFactory } from './rate-limiter-factory';
 
 export type RateLimitTarget = {
   // The request path as received: normalization happens here, once.
@@ -26,6 +27,10 @@ export type EndpointLimiter = {
    * (`maxRequests` x `usersPerIpProspection`). Rejects when the limit is exceeded.
    */
   readonly consumeIpPoints: (ip: string) => Promise<void>;
+  /**
+   * Whether the IP has used up its per-IP limit, without counting this call.
+   */
+  readonly isIpLimitReached: (ip: string) => Promise<boolean>;
 };
 
 /**
@@ -39,6 +44,8 @@ export const createEndpointLimiter = (
   const config = resolveEndpointConfig(endpoint);
   const keyOf = (subject: string): string =>
     md5(`${subject}_${endpoint}_${target.method}`);
+  const ipMultiplier =
+    config?.usersPerIpProspection ?? DEFAULT_USERS_PER_IP_PROSPECTION;
 
   return {
     endpoint,
@@ -46,12 +53,19 @@ export const createEndpointLimiter = (
       await consumePoints(target.method, keyOf(userId), config);
     },
     consumeIpPoints: async (ip) => {
-      await consumePoints(
+      await consumePoints(target.method, keyOf(ip), config, ipMultiplier);
+    },
+    isIpLimitReached: async (ip) => {
+      const key = keyOf(ip);
+      const maxRequests = resolveMaxRequests(
         target.method,
-        keyOf(ip),
         config,
-        config?.usersPerIpProspection ?? DEFAULT_USERS_PER_IP_PROSPECTION,
+        ipMultiplier,
       );
+      const res = await rateLimiterFactory
+        .getOrCreateRateLimiter(key, maxRequests)
+        .get(key);
+      return res != null && res.consumedPoints >= maxRequests;
     },
   };
 };
