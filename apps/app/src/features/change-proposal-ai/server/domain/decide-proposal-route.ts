@@ -14,5 +14,27 @@ export const decideProposalRoute = (input: {
   readonly narrowerReadPageIdsPerOperation: readonly (readonly string[])[];
   readonly isReadRecordComplete: boolean;
 }): ProposalRoute => {
-  throw new Error('not implemented: decideProposalRoute');
+  const aiSuggestedIndices = input.classifications.flatMap((c, index) =>
+    c.isAiSuggestion ? [index] : [],
+  );
+  const narrowerReadPageIds = [
+    ...new Set(input.narrowerReadPageIdsPerOperation.flat()),
+  ];
+
+  // Order follows the HoldReason declaration order
+  const reasons: HoldReason[] = [];
+  if (aiSuggestedIndices.length > 0) {
+    reasons.push('ai-suggested-target');
+  }
+  if (narrowerReadPageIds.length > 0) {
+    reasons.push('narrower-read');
+  }
+  if (!input.isReadRecordComplete) {
+    reasons.push('read-record-incomplete');
+  }
+
+  if (reasons.length === 0) {
+    return { route: 'create' };
+  }
+  return { route: 'hold', reasons, aiSuggestedIndices, narrowerReadPageIds };
 };
