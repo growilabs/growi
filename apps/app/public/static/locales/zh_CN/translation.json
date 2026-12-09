@@ -1389,6 +1389,12 @@
       "none": "未找到候选位置。"
     },
     "action_failed": "无法完成该操作。已刷新显示。",
+    "action_error": {
+      "notfound": "找不到此 Change Proposal。",
+      "not_open": "此 Change Proposal 已不再处于进行中。",
+      "user_not_allowed": "您没有更改此 Change Proposal 的权限。"
+    },
+    "apply_in_progress": "仍在应用中。稍后重新打开此对话即可查看结果。",
     "hold_reason": {
       "ai_suggested_target": "其中包含对您未指定页面的更改。",
       "narrower_read": "AI 读取了可查看范围比其要更改的页面更窄的页面。",

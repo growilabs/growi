@@ -1426,6 +1426,12 @@
       "none": "候補が見つかりませんでした。"
     },
     "action_failed": "操作を完了できませんでした。表示を最新の状態にしました。",
+    "action_error": {
+      "notfound": "この Change Proposal が見つかりません。",
+      "not_open": "この Change Proposal は、もう進行中ではありません。",
+      "user_not_allowed": "この Change Proposal を変更する権限がありません。"
+    },
+    "apply_in_progress": "適用はまだ途中です。結果は、あとでこの会話を開き直すと確かめられます。",
     "hold_reason": {
       "ai_suggested_target": "指定されていないページへの変更が含まれています。",
       "narrower_read": "AI が、変更しようとしているページより閲覧できる人が限られたページを読んでいます。",

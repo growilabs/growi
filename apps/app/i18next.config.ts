@@ -184,6 +184,10 @@ export default defineConfig({
       'change_proposal_chat.confirm_error.core_unexpected_error',
       'change_proposal_chat.request.follow_up',
       'change_proposal_chat.request.rework',
+      // features/change-proposal-ai/client/chat/operation-outcomes.ts (core write refusal codes)
+      'change_proposal_chat.action_error.notfound',
+      'change_proposal_chat.action_error.not_open',
+      'change_proposal_chat.action_error.user_not_allowed',
     ],
 
     primaryLanguage: 'en_US',

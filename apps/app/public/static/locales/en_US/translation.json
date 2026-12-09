@@ -1443,6 +1443,12 @@
       "none": "No candidates were found."
     },
     "action_failed": "The operation could not be completed. The display has been refreshed.",
+    "action_error": {
+      "notfound": "This Change Proposal could not be found.",
+      "not_open": "This Change Proposal is no longer open.",
+      "user_not_allowed": "You are not allowed to change this Change Proposal."
+    },
+    "apply_in_progress": "Applying is still in progress. Open this conversation again later to see the result.",
     "hold_reason": {
       "ai_suggested_target": "This includes changes to pages you did not specify.",
       "narrower_read": "The AI read pages with a narrower audience than the pages it wants to change.",

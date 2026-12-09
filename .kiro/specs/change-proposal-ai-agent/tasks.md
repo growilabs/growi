@@ -173,7 +173,7 @@
   - _Requirements: 8.2, 8.3_
   - _Boundary: Operation Display_
   - _Depends: 1.4、core 1.6（`client/shared/` を作るタスク）_
-- [ ] 6.3 Change Proposal を表す表示を作る
+- [x] 6.3 Change Proposal を表す表示を作る
   - 今の状態を取って出し、ページごとの承認・スキップ、全体の「すべて適用」・破棄・取り消しを出す。取り消しのボタンは戻せる Change オペレーションにだけ出し、戻せない Change オペレーションには理由を出す。`pending` (適用待ち) に戻った Change オペレーションには理由と「もう一度承認」を出す。`stale` (見送り) の Change オペレーションに「AI で作り直す」を出し、6.1 の処理で `stale` (見送り) の Change オペレーション 1 つの後続の依頼として会話に送る。完了した案では「完了」と適用率（core の表と割合の関数）を出し、承認・スキップ・破棄を出さない。破棄のボタンは「残りを適用せずに閉じる」とし、`stale` (見送り) の Change オペレーションを見送りとして（誤りの見た目にせず）出す。core が返したつながり（後続・見直し・オリジナル）を詳細ページへのリンクで出す。適用されなかった Change オペレーション（core の `selectRemainingOperations`）があれば「後続 Change Proposal を作る」を、`applied` (適用済み)・`revert-refused` (取り消し不可) の Change オペレーションに「AI に見直してもらう」（`revert-refused` (取り消し不可) の Change オペレーションでは理由の隣）を出し、6.1 の処理で送る。`rework` (見直し) Proposal では、承認されるまで適用されないことを出す。求めの間はボタンを押せなくし、断られたら理由を出して表示を合わせる。AI の要約を出す
   - core が Proposal 作成者に返した `requesterState.perPageNotifications` で、管理者の設定が有効かつライフサイクルが `open` (進行中) のときだけ、ページごとの通知設定の切り替えを今の値と説明文つきで出す。切り替えると 6.1 の hook で core に変更を求め、求めの間は同じ案のほかのボタンも押せなくし、応答のあとで取り直す。断られたら理由を出す
   - 承認の応答（`ApplyResult`）と取り消しの応答（`RevertResult`）は、各要素の `key` と同じ Change オペレーションを含むページの行を探し、その行に出す。取り消しの結果は `outcome` ごとに、`reverted` (取り消し済み)・`revert-refused` (取り消し不可) の理由・`skipped` (スキップ) の理由（`page-being-edited`）を出す
@@ -280,3 +280,4 @@
 - 5.4: トークンの種類は、無ければ `none`、`User.findUserByApiToken` で見つかれば `legacy`、それ以外はすべて `scoped`（分からないトークンは許さない側に倒す）。proposalBase の `proposalId` と `relation` は `.isString().bail()` で配列を断る。組み込みの準備は `routes/post-message-change-proposal.ts` の `prepareChangeProposalRun`。
 - 6.1: 画面の hook と純関数は `client/chat/`、AI の記録の hook は `client/record/`（barrel から export）、chat と record が共に使う誤りの変換と「求めて取り直す」処理は `client/shared/`。`buildBasedOnRequest` は `client/chat/build-based-on-request.ts`（6.7 で使うときに export の場所を決める）。チャットの Change Proposal の SWR の key は viewer と分けてある。
 - 6.2: `OperationRow`（`client/chat/`）は core の OperationView と保留中の案の Change オペレーションの両方を受け取る。差分の文言は viewer の `change_proposal_viewer.operation.*` を使い、チャットに足したのは新規作成の本文の `show_body`・`hide_body` だけ。`OperationDiff` の差分表示は viewer の `UnifiedDiffView` とほぼ同じ写しで、scss が無いのでファイルの見出しと枠が viewer とずれる。core の `client/shared/` へ移して共有するのが望ましい（§6 の simplify か後続で扱う）。
+- 6.3: `ProposalCard`（`client/chat/`、props は `{ proposalId, sendMessage }`）。core の書く API が断る code（`notfound`・`not_open`・`user_not_allowed`）は `client/chat/operation-outcomes.ts` の表で `change_proposal_chat.action_error.*` に引く。`requestFromAi`（後続・見直しの依頼の送信）の失敗は受け止めていないので、6.5 でチャットが送信の誤りを出すかを確かめる。

@@ -1391,6 +1391,12 @@
       "none": "Aucun candidat n'a été trouvé."
     },
     "action_failed": "L'opération n'a pas pu être terminée. L'affichage a été actualisé.",
+    "action_error": {
+      "notfound": "Ce Change Proposal est introuvable.",
+      "not_open": "Ce Change Proposal n'est plus en cours.",
+      "user_not_allowed": "Vous n'êtes pas autorisé à modifier ce Change Proposal."
+    },
+    "apply_in_progress": "L'application est toujours en cours. Rouvrez cette conversation plus tard pour voir le résultat.",
     "hold_reason": {
       "ai_suggested_target": "Cette proposition inclut des modifications de pages que vous n'avez pas indiquées.",
       "narrower_read": "L'IA a lu des pages dont l'audience est plus restreinte que celle des pages qu'elle veut modifier.",
