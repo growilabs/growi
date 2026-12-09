@@ -73,7 +73,7 @@
   - 重ねずに足すこと、上限、前からある会話、すでにある記録を「欠けている」にすること、消すことを結合試験で確かめている
   - _Requirements: 5.1, 5.6_
   - _Boundary: ReadLedger_
-- [ ] 3.2 (P) 閲覧範囲の事実を読み、書き込み先ごとに狭いページを探すサービスを作る
+- [x] 3.2 (P) 閲覧範囲の事実を読み、書き込み先ごとに狭いページを探すサービスを作る
   - ページの閲覧範囲・許されたユーザー・グループを 1 回の問い合わせで読み、グループには子孫のグループを足す。新規作成では、いちばん近い祖先の閲覧範囲を読む。無いページは「確かめられない」にする
   - 書き込み先ごとに、読んだページのうち閲覧範囲が狭いものを 2.4 で探す処理を、3.4 と 3.5 の両方が使える形で作る
   - 公開・リンクを知る人だけ・本人だけ・グループ（子孫のグループを含む）・無いページの事実と、書き込み先ごとの結果を結合試験で確かめている
@@ -241,3 +241,4 @@
 - 2.5: `decideProposalRoute` の `hold` が返す `narrowerReadPageIds` はサーバーの中だけで使う。3.4 は道具の出力にもログにも入れない（要件 5.9）。
 - 2.6（5.4 への申し送り）: 既存の `AccessToken.validateTokenScopes`（`server/models/access-token.ts`）は、async の `findUserIdByToken` を await せずに `!= null` で比べるので常に真を返す。5.4 はこれを使わず、`await AccessToken.findUserIdByToken(token, [SCOPE.WRITE.FEATURES.PAGE]) != null` で scope を確かめる。middleware はどちらのトークンで通ったかを req に残さないので、`none` / `legacy` / `scoped` は 5.4 の handler で見分ける。ゲストの除外は post-message の `loginRequiredStrictly` が担う。
 - 3.1（5.4・5.5 への申し送り）: `startLedger` は `threadCreatedAt < runStartedAt` のとき「欠けている」で作るので、5.4 は `runStartedAt` を handler の入口（`getOrCreateThread` より前）で取る。`loadLedger` は記録が無い会話を「欠けている」で返す。`startLedger`・`markIncompleteIfExists`・`deleteLedger` は DB の誤りを投げるので、5.4 は捕まえて `readRecording.isComplete` を偽にしてチャットを止めず、5.5 は捕まえてログに残し削除の応答を変えない。
+- 3.2: 閲覧範囲のサービスは `server/services/audience-facts.ts`（barrel には入れない）。3.4 と 3.5 はファイルから直接 `findNarrowerReadsPerTarget` を import する。返す ID を道具の結果やログに入れないのは呼び出し側の責任。
