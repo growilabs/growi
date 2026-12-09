@@ -10,12 +10,21 @@
  * All external dependencies are mocked. No real MongoDB connection is required.
  */
 
+import { PageGrant } from '@growi/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import type { Admission, RenameGate } from '../../rename-gate';
+import type { PageGrantState } from '../../vault-namespace-mapper';
 import type { ReconcileOrchestrator } from '../reconcile-orchestrator';
 import { createReconcileOrchestrator } from '../reconcile-orchestrator';
+
+/** The grant the gate reads with the path; these callers do not use it. */
+const grantState: PageGrantState = {
+  grant: PageGrant.GRANT_PUBLIC,
+  grantedGroups: [],
+  grantedUsers: [],
+};
 
 // ---------------------------------------------------------------------------
 // Cursor mock helper
@@ -99,7 +108,7 @@ function buildDeps(
       new Map<string, Admission>(
         candidates.map(({ id, path }) => [
           id,
-          { kind: 'write', pagePath: path },
+          { kind: 'write', pagePath: path, grantState },
         ]),
       ),
     ),
@@ -708,12 +717,13 @@ describe('ReconcileOrchestrator', () => {
       const deps = buildDeps(pages, { chunkSize: 10 });
       deps.renameGate.admitMany.mockResolvedValue(
         new Map<string, Admission>([
-          ['free', { kind: 'write', pagePath: '/free' }],
+          ['free', { kind: 'write', pagePath: '/free', grantState }],
           [
             'held',
             {
               kind: 'held',
               pagePath: '/a/held',
+              grantState,
               renames: [{ fromPath: '/a', toPath: '/b' }],
             },
           ],
@@ -739,7 +749,7 @@ describe('ReconcileOrchestrator', () => {
       });
       deps.renameGate.admitMany.mockResolvedValue(
         new Map<string, Admission>([
-          ['p1', { kind: 'write', pagePath: '/fresh' }],
+          ['p1', { kind: 'write', pagePath: '/fresh', grantState }],
         ]),
       );
 
@@ -780,9 +790,10 @@ describe('ReconcileOrchestrator', () => {
                 ? {
                     kind: 'held',
                     pagePath: path,
+                    grantState,
                     renames: [{ fromPath: '/a', toPath: '/z' }],
                   }
-                : { kind: 'write', pagePath: path },
+                : { kind: 'write', pagePath: path, grantState },
             ]),
           ),
         ),

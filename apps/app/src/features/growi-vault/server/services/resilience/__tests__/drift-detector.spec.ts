@@ -1,7 +1,9 @@
+import { PageGrant } from '@growi/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import type { Admission, RenameGate } from '../../rename-gate';
+import type { PageGrantState } from '../../vault-namespace-mapper';
 import { createDriftDetector } from '../drift-detector';
 
 // ---------------------------------------------------------------------------
@@ -34,6 +36,13 @@ const mockNamespaceMapper = {
 
 const mockCreateActivity = vi.fn();
 
+/** The grant the gate reads with the path; these callers do not use it. */
+const grantState: PageGrantState = {
+  grant: PageGrant.GRANT_PUBLIC,
+  grantedGroups: [],
+  grantedUsers: [],
+};
+
 const mockRenameGate = mock<RenameGate>();
 
 /** Admits every page at the path it was read with, except the given overrides. */
@@ -43,7 +52,7 @@ function admitAllExcept(overrides: Record<string, Admission> = {}) {
       new Map(
         pages.map(({ id, path }): [string, Admission] => [
           id,
-          overrides[id] ?? { kind: 'write', pagePath: path },
+          overrides[id] ?? { kind: 'write', pagePath: path, grantState },
         ]),
       ),
     ),
@@ -527,6 +536,7 @@ describe('DriftDetector', () => {
         'p-held': {
           kind: 'held',
           pagePath: heldPage.path,
+          grantState,
           renames: [{ fromPath: '/from', toPath: '/to' }],
         },
       });
@@ -542,7 +552,7 @@ describe('DriftDetector', () => {
     it('writes at the path the gate returns, not the path read by the sweep', async () => {
       mockPageFind.mockReturnValue(makePageCursor([freePage]));
       admitAllExcept({
-        'p-free': { kind: 'write', pagePath: '/moved/other' },
+        'p-free': { kind: 'write', pagePath: '/moved/other', grantState },
       });
 
       await createDetector()._tick();
@@ -592,9 +602,10 @@ describe('DriftDetector', () => {
                   ? {
                       kind: 'held',
                       pagePath: path,
+                      grantState,
                       renames: [{ fromPath: '/from', toPath: '/to' }],
                     }
-                  : { kind: 'write', pagePath: path },
+                  : { kind: 'write', pagePath: path, grantState },
               ]),
             ),
           ),
@@ -627,7 +638,7 @@ describe('DriftDetector', () => {
                 new Map(
                   pages.map(({ id, path }): [string, Admission] => [
                     id,
-                    { kind: 'write', pagePath: path },
+                    { kind: 'write', pagePath: path, grantState },
                   ]),
                 ),
               ),
@@ -753,6 +764,7 @@ describe('DriftDetector', () => {
         'p-held': {
           kind: 'held',
           pagePath: '/from/child',
+          grantState,
           renames: [{ fromPath: '/from', toPath: '/to' }],
         },
       });
