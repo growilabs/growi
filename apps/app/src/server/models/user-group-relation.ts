@@ -367,6 +367,12 @@ schema.statics.findGroupsWithDescendantsByGroupAndUser = async function (
 ): Promise<UserGroupDocument[]> {
   const descendantGroups = [group];
 
+  // `this` is the relation model (UserGroupRelation or ExternalUserGroupRelation),
+  // so the groups' collection comes from what `relatedGroup` refers to.
+  const groupModelName = this.schema.path('relatedGroup').options.ref;
+  const groupCollectionName =
+    mongoose.model(groupModelName).collection.collectionName;
+
   const incrementGroupsRecursively = async (groups, user) => {
     const groupIds = groups.map((g) => g._id);
 
@@ -378,7 +384,7 @@ schema.statics.findGroupsWithDescendantsByGroupAndUser = async function (
       },
       {
         $lookup: {
-          from: this.collection.collectionName,
+          from: groupCollectionName,
           localField: 'relatedGroup',
           foreignField: '_id',
           as: 'relatedGroup',
