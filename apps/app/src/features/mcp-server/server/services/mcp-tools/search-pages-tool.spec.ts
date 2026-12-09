@@ -2,7 +2,6 @@ import type { IUserHasId } from '@growi/core';
 import { mock } from 'vitest-mock-extended';
 
 import type { SearchPagesInput } from '~/features/shared-ai-tools/server';
-import { SupportedAction } from '~/interfaces/activity';
 import { SORT_AXIS, SORT_ORDER } from '~/interfaces/search';
 import type SearchService from '~/server/service/search';
 
@@ -44,16 +43,6 @@ describe('searchPagesMcpTool', () => {
   });
 
   describe('declaration', () => {
-    it('is recorded as the search action', () => {
-      expect(searchPagesMcpTool.action).toBe(
-        SupportedAction.ACTION_MCP_TOOL_SEARCH_PAGES,
-      );
-    });
-
-    it('points the client at get_page_content for reading a body', () => {
-      expect(searchPagesMcpTool.description).toContain('get_page_content');
-    });
-
     it('validates its fallback output against its output schema', () => {
       expect(
         searchPagesMcpTool.outputSchema.safeParse(

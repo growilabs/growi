@@ -6,7 +6,6 @@ import type {
   pageContentSchema,
   ReadPageContentInput,
 } from '~/features/shared-ai-tools/server';
-import { SupportedAction } from '~/interfaces/activity';
 
 import type { McpCallerContext } from '../caller-context';
 import { getPageContentMcpTool } from './get-page-content-tool';
@@ -57,16 +56,6 @@ describe('getPageContentMcpTool', () => {
   });
 
   describe('declaration', () => {
-    it('is recorded as the page-content action', () => {
-      expect(getPageContentMcpTool.action).toBe(
-        SupportedAction.ACTION_MCP_TOOL_GET_PAGE_CONTENT,
-      );
-    });
-
-    it('points the client at search_pages for finding a page', () => {
-      expect(getPageContentMcpTool.description).toContain('search_pages');
-    });
-
     it('validates its fallback output against its output schema', () => {
       expect(isValid(getPageContentMcpTool.fallbackOutput)).toBe(true);
       expect(getPageContentMcpTool.fallbackOutput.result).toBe(

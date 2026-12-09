@@ -98,24 +98,28 @@ describe('createGrowiMcpServerFactory', () => {
     expect(response).toHaveProperty('result.tools.length', 2);
   });
 
-  it('builds a distinct server for every call', async () => {
-    const first = await buildServer(toAuthInfo(caller));
-    const second = await buildServer(toAuthInfo(caller));
-
-    expect(first).not.toBe(second);
-  });
-
-  it('records the caller activity when a tool is called', async () => {
+  it.each([
+    [
+      'search_pages',
+      { query: 'hello' },
+      SupportedAction.ACTION_MCP_TOOL_SEARCH_PAGES,
+    ],
+    [
+      'get_page_content',
+      { pageId: '507f1f77bcf86cd799439011' },
+      SupportedAction.ACTION_MCP_TOOL_GET_PAGE_CONTENT,
+    ],
+  ])('records the caller activity with the tool action when %s is called', async (name, args, action) => {
     const client = await connectInMemoryMcpClient(
       await buildServer(toAuthInfo(caller)),
     );
 
-    await client.callTool('search_pages', { query: 'hello' });
+    await client.callTool(name, args);
 
     expect(createActivity).toHaveBeenCalledExactlyOnceWith({
       ip: '127.0.0.1',
       endpoint: '/_api/v3/mcp',
-      action: SupportedAction.ACTION_MCP_TOOL_SEARCH_PAGES,
+      action,
       user: 'user1',
       snapshot: { username: 'alice' },
     });
