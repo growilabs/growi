@@ -176,7 +176,7 @@ const updateAsHuman = async (
       if (attempt >= HUMAN_SAVE_MAX_ATTEMPTS) {
         logger.warn(
           { pageId: page._id, attempts: attempt },
-          'Gave up saving a page after repeated revision conflicts',
+          'Gave up saving a page after repeated revision or grant conflicts',
         );
         return { type: 'conflict', latestRevisionId: revisionIdOf(page) };
       }

@@ -115,7 +115,7 @@ describe('PageService.updatePage reports the grant stored right before its save'
     vi.spyOn(crowi.pageService.pageEvent, 'emit').mockImplementation(
       (name, ...args) => {
         if (name === 'update') {
-          updateEvents.push(args[2] as PageUpdateEventExtras);
+          updateEvents.push(args[2]);
         }
         return true;
       },
@@ -309,6 +309,22 @@ describe('PageService.updatePage reports the grant stored right before its save'
         getIdStringForRef(g.item),
       ),
     ).toEqual([groupId.toString()]);
+  });
+
+  it('changes the grant of a page stored without a grant field', async () => {
+    const created = await createPage(`${PREFIX}/no-grant-field`, false);
+    await Page.collection.updateOne(
+      { _id: created._id },
+      { $unset: { grant: '' } },
+    );
+
+    await changeGrantOnly(await loadCopy(created._id), {
+      grant: PageGrant.GRANT_OWNER,
+    });
+
+    expect((await loadCopy(created._id)).grant).toBe(PageGrant.GRANT_OWNER);
+    expect(updateEvents).toHaveLength(1);
+    expect(updateEvents[0]?.previousGrant).toBe(PageGrant.GRANT_PUBLIC);
   });
 
   it('saves a body without a grant change even after another grant change landed', async () => {

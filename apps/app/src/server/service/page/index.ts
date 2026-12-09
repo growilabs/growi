@@ -134,9 +134,8 @@ const {
 
 const { addTrailingSlash } = pathUtils;
 
-// A save that writes any grant field does so only while the stored grant is
-// still the one captured for the 'update' event, so the event names the grant
-// the save actually replaced.
+// The grant captured for the 'update' event becomes a condition of a save
+// that writes any grant field (growi-vault-gateway research.md, Decision 24).
 const expectedGrantForSave = (
   page: HydratedDocument<PageDocument>,
   extras: PageUpdateEventExtras,

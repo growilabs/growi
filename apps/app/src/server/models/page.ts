@@ -1098,7 +1098,8 @@ export interface PageSaveConditions {
 
 // The grant arrays are compared by size and ids, because each stored
 // grantedGroups entry carries an _id of its own. `$where` is applied as-is,
-// so the ids need the stored type (ObjectId).
+// so the ids need the stored type (ObjectId). A page stored without a grant
+// is loaded as public (the schema default), so the two compare as equal.
 const sameGrantFilter = (grant: PageGrantFields): AnyObject => {
   const userIds = (grant.grantedUsers ?? []).map(
     (user) => new Types.ObjectId(getIdStringForRef(user)),
@@ -1107,7 +1108,10 @@ const sameGrantFilter = (grant: PageGrantFields): AnyObject => {
     (group) => new Types.ObjectId(getIdStringForRef(group.item)),
   );
   return {
-    grant: grant.grant,
+    grant:
+      grant.grant == null || grant.grant === GRANT_PUBLIC
+        ? { $in: [GRANT_PUBLIC, null] }
+        : grant.grant,
     ...(userIds.length === 0
       ? { 'grantedUsers.0': { $exists: false } }
       : { grantedUsers: { $size: userIds.length, $all: userIds } }),
