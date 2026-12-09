@@ -4,6 +4,7 @@ import type { Prisma } from '~/generated/prisma/client';
 import { prisma } from '~/utils/prisma';
 
 import type { BackfillScope } from '../../interfaces/backfill-start-request';
+import { NO_SKIPPED_ENTRY_CHANGES } from './page-link-backfill-job';
 import { throwOnWriteErrors } from './throw-on-write-errors';
 
 const COLLECTION = 'pagelinkbackfilljobs';
@@ -68,6 +69,9 @@ describe('pagelinkbackfilljobs (integration)', () => {
         progressMarker: null,
         processed: 0,
         skippedPages: 0,
+        skippedPageEntries: [],
+        skippedRunStartedAt: null,
+        skippedRunOverCapUntil: null,
         completedAt: null,
         lastError: null,
         claimedBy: null,
@@ -93,6 +97,9 @@ describe('pagelinkbackfilljobs (integration)', () => {
           'progressMarker',
           'processed',
           'skippedPages',
+          'skippedPageEntries',
+          'skippedRunStartedAt',
+          'skippedRunOverCapUntil',
           'completedAt',
           'lastError',
           'failedAttempts',
@@ -467,19 +474,27 @@ describe('pagelinkbackfilljobs (integration)', () => {
       startRun: (owner: string) =>
         prisma.pagelinkbackfilljobs.startRun(
           owner,
-          { runCutoff: null, runTotal: 10 },
+          { kind: 'range', runCutoff: null, runTotal: 10 },
           { leaseMs: LEASE_MS },
         ),
       checkpoint: (owner: string) =>
-        prisma.pagelinkbackfilljobs.checkpoint(owner, progress, {
-          leaseMs: LEASE_MS,
-        }),
+        prisma.pagelinkbackfilljobs.checkpoint(
+          owner,
+          progress,
+          NO_SKIPPED_ENTRY_CHANGES,
+          {
+            leaseMs: LEASE_MS,
+          },
+        ),
       finishStopped: (owner: string) =>
         prisma.pagelinkbackfilljobs.finishStopped(owner, progress),
       finishComplete: (owner: string) =>
-        prisma.pagelinkbackfilljobs.finishComplete(owner, progress, {
-          coverage: 'all',
-        }),
+        prisma.pagelinkbackfilljobs.finishComplete(
+          owner,
+          progress,
+          NO_SKIPPED_ENTRY_CHANGES,
+          { kind: 'range', coverage: 'all' },
+        ),
       finishFailed: (owner: string) =>
         prisma.pagelinkbackfilljobs.finishFailed(owner, 'boom', {
           retryDelaysMs: RETRY_DELAYS_MS,
@@ -553,7 +568,7 @@ describe('pagelinkbackfilljobs (integration)', () => {
 
       await prisma.pagelinkbackfilljobs.startRun(
         OWNER,
-        { runCutoff, runTotal: 42 },
+        { kind: 'range', runCutoff, runTotal: 42 },
         { leaseMs: LEASE_MS },
       );
 
@@ -571,9 +586,14 @@ describe('pagelinkbackfilljobs (integration)', () => {
     it('checkpoint saves the progress and pushes the lease out', async () => {
       await expireLease();
 
-      await prisma.pagelinkbackfilljobs.checkpoint(OWNER, progress, {
-        leaseMs: LEASE_MS,
-      });
+      await prisma.pagelinkbackfilljobs.checkpoint(
+        OWNER,
+        progress,
+        NO_SKIPPED_ENTRY_CHANGES,
+        {
+          leaseMs: LEASE_MS,
+        },
+      );
 
       const job = await readJob();
       expect(job).toMatchObject({
@@ -601,6 +621,7 @@ describe('pagelinkbackfilljobs (integration)', () => {
       const reply = await prisma.pagelinkbackfilljobs.checkpoint(
         OWNER,
         progress,
+        NO_SKIPPED_ENTRY_CHANGES,
         { leaseMs: LEASE_MS },
       );
 
@@ -633,10 +654,12 @@ describe('pagelinkbackfilljobs (integration)', () => {
       const coveredSince = new Date('2026-02-01T00:00:00Z');
       const before = Date.now();
 
-      await prisma.pagelinkbackfilljobs.finishComplete(OWNER, progress, {
-        coverage: 'partial',
-        coveredSince,
-      });
+      await prisma.pagelinkbackfilljobs.finishComplete(
+        OWNER,
+        progress,
+        NO_SKIPPED_ENTRY_CHANGES,
+        { kind: 'range', coverage: 'partial', coveredSince },
+      );
 
       const job = await readJob();
       expect(job).toMatchObject({
@@ -676,9 +699,14 @@ describe('pagelinkbackfilljobs (integration)', () => {
 
     it('finishFailed records the error verbatim, keeps the last checkpoint, and schedules the first retry', async () => {
       const lastError = '$exists is not a field path';
-      await prisma.pagelinkbackfilljobs.checkpoint(OWNER, progress, {
-        leaseMs: LEASE_MS,
-      });
+      await prisma.pagelinkbackfilljobs.checkpoint(
+        OWNER,
+        progress,
+        NO_SKIPPED_ENTRY_CHANGES,
+        {
+          leaseMs: LEASE_MS,
+        },
+      );
       const before = Date.now();
 
       await prisma.pagelinkbackfilljobs.finishFailed(OWNER, lastError, {
@@ -721,9 +749,14 @@ describe('pagelinkbackfilljobs (integration)', () => {
       });
       await patchJobDocument({ retryAt: { $date: '2000-01-01T00:00:00Z' } });
       await prisma.pagelinkbackfilljobs.tryClaim(OWNER, { leaseMs: LEASE_MS });
-      await prisma.pagelinkbackfilljobs.checkpoint(OWNER, progress, {
-        leaseMs: LEASE_MS,
-      });
+      await prisma.pagelinkbackfilljobs.checkpoint(
+        OWNER,
+        progress,
+        NO_SKIPPED_ENTRY_CHANGES,
+        {
+          leaseMs: LEASE_MS,
+        },
+      );
       const before = Date.now();
 
       await prisma.pagelinkbackfilljobs.finishFailed(OWNER, 'later fault', {
@@ -757,9 +790,12 @@ describe('pagelinkbackfilljobs (integration)', () => {
       [
         'finishComplete',
         () =>
-          prisma.pagelinkbackfilljobs.finishComplete(OWNER, progress, {
-            coverage: 'all',
-          }),
+          prisma.pagelinkbackfilljobs.finishComplete(
+            OWNER,
+            progress,
+            NO_SKIPPED_ENTRY_CHANGES,
+            { kind: 'range', coverage: 'all' },
+          ),
       ],
     ])('%s clears the failures in a row', async (_name, settle) => {
       await prisma.pagelinkbackfilljobs.finishFailed(OWNER, 'boom', {
@@ -796,12 +832,17 @@ describe('pagelinkbackfilljobs (integration)', () => {
       Number.NaN,
     ])('rejects leaseMs=%s for the lease-renewing writes', async (leaseMs) => {
       await expect(
-        prisma.pagelinkbackfilljobs.checkpoint(OWNER, progress, { leaseMs }),
+        prisma.pagelinkbackfilljobs.checkpoint(
+          OWNER,
+          progress,
+          NO_SKIPPED_ENTRY_CHANGES,
+          { leaseMs },
+        ),
       ).rejects.toThrow(/leaseMs/);
       await expect(
         prisma.pagelinkbackfilljobs.startRun(
           OWNER,
-          { runCutoff: null, runTotal: 1 },
+          { kind: 'range', runCutoff: null, runTotal: 1 },
           { leaseMs },
         ),
       ).rejects.toThrow(/leaseMs/);
@@ -957,6 +998,7 @@ describe('pagelinkbackfilljobs (integration)', () => {
           jobs().checkpoint(
             'owner-dead',
             { progressMarker: null, processed: 99, skippedPages: 0 },
+            NO_SKIPPED_ENTRY_CHANGES,
             LEASE,
           ),
         ).resolves.toBeNull();
@@ -1100,6 +1142,7 @@ describe('pagelinkbackfilljobs (integration)', () => {
           jobs().checkpoint(
             'owner-live',
             { progressMarker: null, processed: 21, skippedPages: 3 },
+            NO_SKIPPED_ENTRY_CHANGES,
             LEASE,
           ),
         ).resolves.toEqual({ stopRequested: true });
@@ -1125,6 +1168,7 @@ describe('pagelinkbackfilljobs (integration)', () => {
           jobs().checkpoint(
             'owner-dead',
             { progressMarker: null, processed: 99, skippedPages: 0 },
+            NO_SKIPPED_ENTRY_CHANGES,
             LEASE,
           ),
         ).resolves.toBeNull();

@@ -119,9 +119,13 @@ export const patchJob = async (set: Prisma.InputJsonObject): Promise<void> => {
 export type Scope =
   | { kind: 'all' }
   | { kind: 'since'; since: Date }
-  | { kind: 'maxPages'; maxPages: number };
+  | { kind: 'maxPages'; maxPages: number }
+  | { kind: 'skipped'; ignoreSizeCap: boolean };
 
-/** What the start endpoint writes for a new run: the request, with the run fields reset. */
+/**
+ * What the start endpoint writes for a new run: the request, with the run fields reset. Written
+ * directly, so a run over skipped pages can be requested at any coverage.
+ */
 export const requestRun = (scope: Scope): Promise<void> =>
   patchJob({
     status: 'requested',
@@ -130,10 +134,13 @@ export const requestRun = (scope: Scope): Promise<void> =>
       maxPages: scope.kind === 'maxPages' ? scope.maxPages : null,
       since:
         scope.kind === 'since' ? { $date: scope.since.toISOString() } : null,
+      ignoreSizeCap: scope.kind === 'skipped' ? scope.ignoreSizeCap : null,
     },
     requestedAt: { $date: new Date().toISOString() },
     runCutoff: null,
     runTotal: null,
+    skippedRunStartedAt: null,
+    skippedRunOverCapUntil: null,
     progressMarker: null,
     processed: 0,
     skippedPages: 0,
@@ -142,6 +149,42 @@ export const requestRun = (scope: Scope): Promise<void> =>
   });
 
 export const readJob = () => prisma.pagelinkbackfilljobs.findFirst({});
+
+/** The page's current revision id, as an entry records it. */
+export const revisionOf = async (
+  pageId: Types.ObjectId,
+): Promise<string | null> => {
+  const page = await pageModel()
+    .findById(pageId)
+    .select({ revision: 1 })
+    .lean<{ revision?: Types.ObjectId | null }>();
+  return page?.revision?.toString() ?? null;
+};
+
+export interface EntryFact {
+  readonly pageId: string;
+  readonly revisionId: string | null;
+  readonly reason: string;
+}
+
+/** The skipped page entries without their timestamps, in page id order. */
+export const readEntryFacts = async (): Promise<EntryFact[]> =>
+  ((await readJob())?.skippedPageEntries ?? [])
+    .map(({ pageId, revisionId, reason }) => ({ pageId, revisionId, reason }))
+    .sort((a, b) => (a.pageId < b.pageId ? -1 : 1));
+
+/** Store skipped page entries as a run would have recorded them. */
+export const storeEntries = (
+  entries: readonly (EntryFact & { readonly skippedAt: Date })[],
+): Promise<void> =>
+  patchJob({
+    skippedPageEntries: entries.map((entry) => ({
+      pageId: { $oid: entry.pageId },
+      revisionId: entry.revisionId != null ? { $oid: entry.revisionId } : null,
+      reason: entry.reason,
+      skippedAt: { $date: entry.skippedAt.toISOString() },
+    })),
+  });
 
 export const readRows = () =>
   prisma.pagelinks.findMany({
