@@ -2,6 +2,7 @@ import { PageGrant } from '@growi/core';
 import mongoose, { Types } from 'mongoose';
 
 import { getInstance } from '^/test/setup/crowi';
+import { resumeRenameToTheEnd } from '^/test/setup/resume-rename-to-the-end';
 
 import {
   PageActionStage,
@@ -9,6 +10,7 @@ import {
   PageActionType,
   type PageActionType as PageActionTypeType,
 } from '~/interfaces/page-operation';
+import type Crowi from '~/server/crowi';
 import type { PageDocument, PageModel } from '~/server/models/page';
 import PageOperation from '~/server/models/page-operation';
 
@@ -26,6 +28,7 @@ const TO = `${P}/to`;
 
 const ONE_MINUTE_MS = 60 * 1000;
 
+let crowi: Crowi;
 let Page: PageModel;
 let gate: RenameGate;
 
@@ -86,7 +89,7 @@ const finishRenameOnNextRecord = (pageId: string, opId: Types.ObjectId) => {
 };
 
 beforeAll(async () => {
-  await getInstance();
+  crowi = await getInstance();
   Page = mongoose.model<PageDocument, PageModel>('Page');
   gate = createRenameGate();
 });
@@ -574,5 +577,143 @@ describe('RenameGate.takeOverStuckChanges and releaseTakenOver', () => {
     await gate.releaseTakenOver({ pageIds: [pageId], renameIds: [] });
 
     expect(await changedPageIdsOf(opId)).toEqual([pageId]);
+  });
+});
+
+describe('RenameGate.renamesCovering', () => {
+  const STOPPED_EXPIRY_MS = -(RENAME_STUCK_GRACE_MS + ONE_MINUTE_MS);
+
+  it('returns the running and the stopped renames whose range the path is in, from either side', async () => {
+    await createRename({ fromPath: FROM, toPath: TO });
+    await createRename({
+      fromPath: `${P}/stopped-from`,
+      toPath: `${FROM}/sub`,
+      expiresInMs: STOPPED_EXPIRY_MS,
+    });
+
+    const renames = await gate.renamesCovering(`${FROM}/sub/x`);
+
+    expect(renames).toHaveLength(2);
+    expect(renames).toEqual(
+      expect.arrayContaining([
+        { fromPath: FROM, toPath: TO },
+        { fromPath: `${P}/stopped-from`, toPath: `${FROM}/sub` },
+      ]),
+    );
+  });
+
+  it('returns a stopped rename for a page at its new path', async () => {
+    await createRename({ expiresInMs: STOPPED_EXPIRY_MS });
+
+    expect(await gate.renamesCovering(`${TO}/x`)).toEqual([
+      { fromPath: FROM, toPath: TO },
+    ]);
+  });
+
+  it.each([
+    ['the renamed page itself', FROM],
+    ['a sibling sharing the prefix', `${FROM}X/x`],
+    ['a page elsewhere', `${P}/elsewhere/x`],
+  ])('returns no rename for %s', async (_, pagePath) => {
+    await createRename({ expiresInMs: STOPPED_EXPIRY_MS });
+
+    expect(await gate.renamesCovering(pagePath)).toEqual([]);
+  });
+
+  it.each([
+    [
+      'a rename still renaming the page itself',
+      { actionStage: PageActionStage.Main },
+    ],
+    ['another kind of operation', { actionType: PageActionType.Duplicate }],
+  ])('returns no rename for %s', async (_, record) => {
+    await createRename(record);
+
+    expect(await gate.renamesCovering(`${FROM}/x`)).toEqual([]);
+  });
+});
+
+describe('a stopped rename that is resumed', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('is resumed, and holds a page in its range from its first batch', async () => {
+    const parent = await Page.create({ path: P, parent: null, isEmpty: true });
+    const target = await Page.create({
+      path: TO,
+      parent: parent._id,
+      grant: PageGrant.GRANT_PUBLIC,
+    });
+    const child = await Page.create({
+      path: `${FROM}/child`,
+      parent: target._id,
+      grant: PageGrant.GRANT_PUBLIC,
+    });
+    const pageOp = await PageOperation.create({
+      actionType: PageActionType.Rename,
+      actionStage: PageActionStage.Sub,
+      fromPath: FROM,
+      toPath: TO,
+      page: { ...target.toObject(), path: FROM },
+      user: { _id: new Types.ObjectId() },
+      options: {},
+      unprocessableExpiryDate: new Date(
+        Date.now() - (RENAME_STUCK_GRACE_MS + ONE_MINUTE_MS),
+      ),
+    });
+    // Admit the page while the resume waits on writing its first batch,
+    // before the page moves.
+    let admissionDuringFirstBatch: Admission | undefined;
+    const bulkWrite = Page.bulkWrite.bind(Page);
+    vi.spyOn(Page, 'bulkWrite').mockImplementationOnce(async (...args) => {
+      admissionDuringFirstBatch = await gate.admit(child._id.toString());
+      return bulkWrite(...args);
+    });
+
+    await resumeRenameToTheEnd(crowi, target, pageOp);
+
+    expect(await PageOperation.exists({ _id: pageOp._id })).toBeNull();
+
+    expect(admissionDuringFirstBatch).toEqual({
+      kind: 'held',
+      pagePath: `${FROM}/child`,
+      renames: [{ fromPath: FROM, toPath: TO }],
+    });
+  });
+
+  it('is still resumed when its expiry cannot be extended', async () => {
+    const parent = await Page.create({ path: P, parent: null, isEmpty: true });
+    const target = await Page.create({
+      path: TO,
+      parent: parent._id,
+      grant: PageGrant.GRANT_PUBLIC,
+    });
+    const child = await Page.create({
+      path: `${FROM}/child`,
+      parent: target._id,
+      grant: PageGrant.GRANT_PUBLIC,
+    });
+    const pageOp = await PageOperation.create({
+      actionType: PageActionType.Rename,
+      actionStage: PageActionStage.Sub,
+      fromPath: FROM,
+      toPath: TO,
+      page: { ...target.toObject(), path: FROM },
+      user: { _id: new Types.ObjectId() },
+      options: {},
+      unprocessableExpiryDate: new Date(
+        Date.now() - (RENAME_STUCK_GRACE_MS + ONE_MINUTE_MS),
+      ),
+    });
+    vi.spyOn(PageOperation, 'extendExpiryDate').mockRejectedValueOnce(
+      new Error('db down'),
+    );
+
+    await resumeRenameToTheEnd(crowi, target, pageOp);
+
+    expect(await PageOperation.exists({ _id: pageOp._id })).toBeNull();
+
+    expect((await Page.findById(child._id))?.path).toBe(`${TO}/child`);
   });
 });

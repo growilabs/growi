@@ -60,7 +60,7 @@ const {
   readStoredGrantState: vi.fn(),
   dispatcherOnPageChanged: vi.fn().mockResolvedValue(undefined),
   dispatcherOnPageRenamed: vi.fn().mockResolvedValue(undefined),
-  dispatcherOnBulkOperation: vi.fn().mockResolvedValue(undefined),
+  dispatcherOnBulkOperation: vi.fn().mockResolvedValue([]),
   namespaceMapperComputePageNamespaces: vi.fn((_page?: unknown) => ({
     current: ['public'] as ReadonlyArray<string>,
     previous: undefined as ReadonlyArray<string> | undefined,
@@ -295,61 +295,12 @@ describe("initializeVaultFeature — 'updateMany' of descendants renamed page by
       page: pages[0],
       oldPath: '/a/x',
       newPath: '/c/x',
-      revisionId: 'r1',
     });
     expect(dispatcherOnPageRenamed).toHaveBeenCalledWith({
       page: pages[1],
       oldPath: '/a/y/z',
       newPath: '/c/y/z',
-      revisionId: 'r2',
     });
-  });
-
-  it('hands a page without revision over with an undefined revisionId', async () => {
-    const crowi = makeCrowiStub();
-    await initializeVaultFeature(crowi);
-
-    const pages = [{ _id: { toString: () => 'p1' }, path: '/a/empty' }];
-
-    crowi.events.page.emit(
-      'updateMany',
-      pages,
-      { _id: 'u1' },
-      listedPagesRename,
-    );
-    await flush();
-
-    expect(dispatcherOnPageRenamed).toHaveBeenCalledWith({
-      page: pages[0],
-      oldPath: '/a/empty',
-      newPath: '/c/empty',
-      revisionId: undefined,
-    });
-  });
-
-  it('resolves revision when populated as an ObjectId-like object', async () => {
-    const crowi = makeCrowiStub();
-    await initializeVaultFeature(crowi);
-
-    const pages = [
-      {
-        _id: { toString: () => 'p1' },
-        path: '/a/x',
-        revision: { _id: { toString: () => 'rev-from-populated' } },
-      },
-    ];
-
-    crowi.events.page.emit(
-      'updateMany',
-      pages,
-      { _id: 'u1' },
-      listedPagesRename,
-    );
-    await flush();
-
-    expect(dispatcherOnPageRenamed).toHaveBeenCalledWith(
-      expect.objectContaining({ revisionId: 'rev-from-populated' }),
-    );
   });
 
   it('does nothing when the payload is not an array (defensive)', async () => {
@@ -472,7 +423,7 @@ describe('initializeVaultFeature — Stage 2 subscriptions (task 21.1-B)', () =>
   // -------------------------------------------------------------------------
 
   describe("'rename' event", () => {
-    it('dispatches onPageRenamed with the page, old/new path and resolved revisionId', async () => {
+    it('dispatches onPageRenamed with the page and old/new path', async () => {
       const crowi = makeCrowiStub();
       await initializeVaultFeature(crowi);
 
@@ -497,28 +448,6 @@ describe('initializeVaultFeature — Stage 2 subscriptions (task 21.1-B)', () =>
         page,
         oldPath: '/old/path',
         newPath: '/new/path',
-        revisionId: 'rev-9',
-      });
-    });
-
-    it('resolves revisionId as undefined when the page has no revision', async () => {
-      const crowi = makeCrowiStub();
-      await initializeVaultFeature(crowi);
-
-      const page = { _id: { toString: () => 'p1' }, path: '/new/path' };
-      crowi.events.page.emit('rename', {
-        page,
-        oldPath: '/old/path',
-        newPath: '/new/path',
-        user: { _id: 'u1' },
-      });
-      await flush();
-
-      expect(dispatcherOnPageRenamed).toHaveBeenCalledWith({
-        page,
-        oldPath: '/old/path',
-        newPath: '/new/path',
-        revisionId: undefined,
       });
     });
 
