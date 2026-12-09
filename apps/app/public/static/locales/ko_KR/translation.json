@@ -1407,6 +1407,13 @@
     "operation": {
       "show_body": "본문 보기",
       "hide_body": "본문 숨기기"
+    },
+    "record": {
+      "heading": "AI 기록",
+      "open_conversation": "대화 열기",
+      "conversation_deleted": "대화가 삭제되었습니다",
+      "read_pages": "AI가 읽은 페이지",
+      "load_failed": "AI 기록을 불러오지 못했습니다."
     }
   },
   "plantuml": {

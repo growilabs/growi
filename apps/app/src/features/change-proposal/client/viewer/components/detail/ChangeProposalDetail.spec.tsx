@@ -50,6 +50,22 @@ vi.mock('../../stores/use-revert-progress', () => ({
   useRevertProgress: vi.fn(),
 }));
 
+vi.mock('~/features/change-proposal-ai/client/record/use-ai-record', () => ({
+  useAiRecord: () => ({
+    data: {
+      type: 'found',
+      record: {
+        proposalId: 'proposal-1',
+        summary: 'AI summary text',
+        modelLabel: 'Model X',
+        thread: { id: 't1', isDeleted: true },
+        readPages: [],
+        createdAt: '2026-12-01T00:00:00.000Z',
+      },
+    },
+  }),
+}));
+
 const requesterOnlyMocks = vi.hoisted(() => {
   const sections: Record<string, unknown> = {};
   return { loader: vi.fn(), sections };
@@ -535,5 +551,26 @@ describe('ChangeProposalDetail requester-only area', () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(screen.queryByTestId('requester-only-placeholder')).toBeNull();
     expect(requesterOnlyMocks.loader).not.toHaveBeenCalled();
+  });
+});
+
+describe('ChangeProposalDetail AI record section registration', () => {
+  beforeEach(async () => {
+    vi.mocked(useSWRxChangeProposal).mockReset();
+    for (const key of Object.keys(requesterOnlyMocks.sections)) {
+      delete requesterOnlyMocks.sections[key];
+    }
+    const actual = await vi.importActual<
+      typeof import('../requester-only-sections')
+    >('../requester-only-sections');
+    requesterOnlyMocks.sections['ai-chat'] =
+      actual.REQUESTER_ONLY_SECTIONS['ai-chat'];
+  });
+
+  it('shows the AI record to the requester', async () => {
+    mockFound(createProposal({ isRequester: true }));
+    render(<ChangeProposalDetail proposalId="proposal-1" />);
+
+    expect(await screen.findByText('AI summary text')).toBeTruthy();
   });
 });

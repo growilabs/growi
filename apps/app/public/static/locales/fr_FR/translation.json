@@ -1429,6 +1429,13 @@
     "operation": {
       "show_body": "Afficher le contenu",
       "hide_body": "Masquer le contenu"
+    },
+    "record": {
+      "heading": "Enregistrement de l'IA",
+      "open_conversation": "Ouvrir la conversation",
+      "conversation_deleted": "La conversation a été supprimée",
+      "read_pages": "Pages lues par l'IA",
+      "load_failed": "Impossible de charger l'enregistrement de l'IA."
     }
   },
   "plantuml": {

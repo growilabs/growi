@@ -1481,6 +1481,13 @@
     "operation": {
       "show_body": "Show body",
       "hide_body": "Hide body"
+    },
+    "record": {
+      "heading": "AI record",
+      "open_conversation": "Open the conversation",
+      "conversation_deleted": "The conversation has been deleted",
+      "read_pages": "Pages the AI read",
+      "load_failed": "Could not load the AI record."
     }
   },
   "plantuml": {

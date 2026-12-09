@@ -1427,6 +1427,13 @@
     "operation": {
       "show_body": "显示正文",
       "hide_body": "隐藏正文"
+    },
+    "record": {
+      "heading": "AI 记录",
+      "open_conversation": "打开对话",
+      "conversation_deleted": "对话已被删除",
+      "read_pages": "AI 阅读过的页面",
+      "load_failed": "无法加载 AI 记录。"
     }
   },
   "plantuml": {

@@ -190,7 +190,7 @@
   - 過去の会話を開き直したときに案を表す表示が今の状態で出ること、知らない形の結果で何も出ないこと、参照したページの一覧の表示が変わらないことを部品の試験で確かめ、未使用のキーの検査（`lint:i18n`）が baseline を引き上げずに通っている
   - _Requirements: 8.1, 8.5, 12.1, 12.2, 12.3_
   - _Depends: 5.2, 6.3, 6.4_
-- [ ] 6.6 viewer の詳細ページで AI の記録を見せる部品を作り、viewer の表に登録する
+- [x] 6.6 viewer の詳細ページで AI の記録を見せる部品を作り、viewer の表に登録する
   - `AiRecordSection`（props は `{ proposalId }` だけ）を `client/record` に作り、6.1 の AI の記録の hook で要約・モデル名・今も閲覧できる読んだページ（リンクつき）を出す。会話が削除されていれば印を出し、そうでなければ「会話を開く」でチャット画面にその会話を開く。AI の機能が無効なときは「会話を開く」を出さない。API が 404 なら何も出さない
   - viewer の `features/change-proposal/client/viewer/components/requester-only-sections.ts` の `'ai-chat'` の行に、`client/record` を `import()` で読み込む関数を足す。表の形と、場所を出す条件は変えない
   - この部品の文言（見出し、会話を開く、会話が削除された、読んだページ）を `change_proposal_chat.*` として 5 言語すべてに足す。baseline は引き上げない

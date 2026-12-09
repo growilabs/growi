@@ -1464,6 +1464,13 @@
     "operation": {
       "show_body": "本文を表示",
       "hide_body": "本文を隠す"
+    },
+    "record": {
+      "heading": "AI の記録",
+      "open_conversation": "会話を開く",
+      "conversation_deleted": "会話は削除されました",
+      "read_pages": "AI が読んだページ",
+      "load_failed": "AI の記録を読み込めませんでした。"
     }
   },
   "plantuml": {
