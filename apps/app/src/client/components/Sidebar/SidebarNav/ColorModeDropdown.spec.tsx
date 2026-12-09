@@ -7,9 +7,11 @@ import { NextThemesProvider } from '~/stores-universal/use-next-themes';
 import { ColorModeDropdown } from './ColorModeDropdown';
 
 vi.mock('next-i18next', () => ({
-  useTranslation: () => ({
+  useTranslation: (ns: string) => ({
     t: (key: string) =>
-      key === 'personal_dropdown.color_mode' ? 'Color mode' : key,
+      ns === 'commons' && key === 'personal_dropdown.color_mode'
+        ? 'Color mode'
+        : key,
   }),
 }));
 
@@ -34,12 +36,10 @@ const selectMode = async (label: string) => {
 };
 
 const expectSelected = (label: string) => {
-  for (const name of ['Light', 'Dark', 'Auto']) {
-    expect(screen.getByRole('option', { name })).toHaveAttribute(
-      'aria-selected',
-      String(name === label),
-    );
-  }
+  const selected = screen
+    .getAllByRole('option')
+    .filter((option) => option.getAttribute('aria-selected') === 'true');
+  expect(selected).toEqual([screen.getByRole('option', { name: label })]);
 };
 
 const expectAppliedScheme = async (expected: ColorScheme) => {
@@ -97,13 +97,44 @@ describe('ColorModeDropdown', () => {
     // reactstrap reads the legacy `which` code, which user-event does not set
     pressKey(toggle, 'Enter', 13);
     await waitFor(() => {
-      expect(screen.getByRole('option', { name: 'Light' })).toHaveFocus();
+      expect(screen.getByRole('option', { name: 'Auto' })).toHaveFocus();
     });
-    pressKey(screen.getByRole('option', { name: 'Light' }), 'ArrowDown', 40);
+    pressKey(screen.getByRole('option', { name: 'Auto' }), 'ArrowUp', 38);
     expect(screen.getByRole('option', { name: 'Dark' })).toHaveFocus();
     pressKey(screen.getByRole('option', { name: 'Dark' }), 'Enter', 13);
 
     await expectAppliedScheme(ColorScheme.DARK);
+    expect(toggle).toHaveFocus();
+  });
+
+  it('moves focus to the selected option when opened with the keyboard', async () => {
+    renderDropdown();
+    await selectMode('Dark');
+    await expectAppliedScheme(ColorScheme.DARK);
+    const toggle = screen.getByRole('button', { name: 'Color mode' });
+    toggle.focus();
+
+    pressKey(toggle, 'Enter', 13);
+
+    await waitFor(() => {
+      expect(screen.getByRole('option', { name: 'Dark' })).toHaveFocus();
+    });
+  });
+
+  it('closes with Escape and returns focus to the button', async () => {
+    renderDropdown();
+    const toggle = screen.getByRole('button', { name: 'Color mode' });
+    pressKey(toggle, 'Enter', 13);
+    await waitFor(() => {
+      expect(screen.getByRole('option', { name: 'Auto' })).toHaveFocus();
+    });
+
+    pressKey(screen.getByRole('option', { name: 'Auto' }), 'Escape', 27);
+
+    await waitFor(() => {
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    });
+    expect(toggle).toHaveFocus();
   });
 
   it('keeps the selection across a reload', async () => {

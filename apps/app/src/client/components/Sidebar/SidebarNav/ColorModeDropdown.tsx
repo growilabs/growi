@@ -1,4 +1,4 @@
-import type { FC } from 'react';
+import type { FC, FocusEvent } from 'react';
 import { useTranslation } from 'next-i18next';
 import {
   DropdownItem,
@@ -17,6 +17,18 @@ const COLOR_MODE_OPTIONS = [
   { theme: Themes.DARK, label: 'Dark', iconName: 'dark_mode' },
   { theme: Themes.SYSTEM, label: 'Auto', iconName: 'contrast' },
 ] as const;
+
+// reactstrap always focuses the first item on open; a listbox should land on the selected option
+const focusSelectedOptionOnEnter = (e: FocusEvent<HTMLElement>): void => {
+  const menu = e.currentTarget;
+  if (e.relatedTarget instanceof Node && menu.contains(e.relatedTarget)) {
+    return;
+  }
+  const selected = menu.querySelector<HTMLElement>('[aria-selected="true"]');
+  if (selected != null && selected !== e.target) {
+    selected.focus();
+  }
+};
 
 export const ColorModeDropdown: FC = () => {
   const { t } = useTranslation('commons');
@@ -40,6 +52,7 @@ export const ColorModeDropdown: FC = () => {
         container="body"
         className={styles['color-mode-dropdown-menu']}
         aria-label={menuLabel}
+        onFocus={focusSelectedOptionOnEnter}
       >
         {COLOR_MODE_OPTIONS.map(({ theme: optionTheme, label, iconName }) => {
           const isActive = optionTheme === theme;
