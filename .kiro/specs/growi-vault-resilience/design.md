@@ -77,7 +77,7 @@
 - drift 検出 watermark の追加 → 既存 spec に影響なし
 - `VaultInstructionOp` 型の不変 → 下流の vault-manager / gateway への再検証は不要
 - growi-vault-gateway の RenameGate の判定（「走っている改名」「止まった改名」「改名の範囲」）や、止まったとみなす猶予（`RENAME_STUCK_GRACE_MS`）、`takeOverStuckChanges` / `releaseTakenOver` の約束が変わる → drift detector が書かずに済ませるページと、引き取るページが変わる（§DriftDetector の「改名の範囲にあるページ」）。bootstrap も `admitMany` を通すので、書かずに済ませるページが同じく変わる（§BootstrapRunner の「ページの書き込み」）
-- vault-manager が instruction を「諦めた」と記録する条件や扱いを変える場合（`growi-vault-manager` の要件 14・15）→ 初期構築の完了確認（`bootstrap-runner.ts`）は、最後に発行した instruction の `processedAt` が入るのを待つ。その instruction が諦められると `processedAt` は入らないので、vault-manager が先へ進まないまま 5 分たつまで待って「時間内に処理が進まなかった」（`vault-manager processed no instruction within timeout`）と報告する
+- vault-manager が instruction を「諦めた」と記録する条件や扱いを変える場合（`growi-vault-manager` の要件 14・15）→ 初期構築の完了確認（`bootstrap-runner.ts`）は、最後に発行した instruction の `processedAt` が入るのを待つ。その instruction が諦められると（`abandonedAt` が入ると）`processedAt` はもう入らないので、待たずにすぐ失敗とし、「最後の instruction が諦められた」（`vault-manager abandoned the last instruction`）と記録する。待つ時間は vault-manager が先へ進んでいるあいだ延びるので、諦めたことを見ないと、後から出る instruction が処理され続ける wiki では待ちが終わらない
 
 ---
 
@@ -852,7 +852,7 @@ export interface DriftStatus {
 |----------|----|------|
 | **Transient I/O** | MongoDB 一時断、`vault_instructions` write 失敗 | runner: try/catch → `failed` 遷移 → 次回起動で retry。drift: try/catch → next tick まで watermark 据え置き |
 | **Logical violation** | 不正な state 遷移、env 不明値 | state machine が `Result.error` を返す → audit log warn、起動は skip |
-| **Completeness failure** | Structural check の 2 条件 AND が不成立 (buffer 未 flush / vault-manager が 5 分進まないまま最終 instruction が未処理のいずれか) | `verifying → failed` 遷移、`bootstrapLastError` に失敗条件名を記録、自動再試行へ |
+| **Completeness failure** | Structural check の 2 条件 AND が不成立 (buffer 未 flush / vault-manager が 5 分進まないまま最終 instruction が未処理 / 最終 instruction が諦められた、のいずれか) | `verifying → failed` 遷移、`bootstrapLastError` に失敗条件名を記録、自動再試行へ |
 | **Stale running** | crash で `running` のまま残った state | heartbeat 検知 → `running → retrying` 遷移、resume として継続 |
 | **Retry exhausted** | max attempts 到達 | `retrying → escalated` 遷移、admin UI で永続表示、audit log emit |
 | **Force misuse** | env=force のまま再起動 | bootstrap は走るが完了時に強警告 banner + audit log emit |
@@ -935,7 +935,7 @@ export interface DriftStatus {
    - 却下: `processed === bootstrapTotalEstimated` の件数比較（`estimatedDocumentCount()` は概算 + 並行更新で原理的に一致しない）
    - 採用理由: (i) `namespaceBuffers` 空 + (ii) 最終 bulk-upsert instruction が処理済み、の AND。並行 page 増減は incremental sync の責務として bootstrap 完了判定と分離
    - 2026-12 の改訂: 当初は「cursor が `streamSnapshotMaxId` に到達した」も条件にしていた。しかし stream に上限も並び順も無く、最後に読んだ `_id` との完全一致で比べていたため、ページが作られ続ける wiki や `_id` 順に並んでいない collection では必ず失敗した（長く使われている大きな wiki で試して発覚）。stream を `_id ≤ streamSnapshotMaxId` の範囲に絞り `_id` の昇順で読む形に変え、読む範囲を問い合わせの条件で保証するようにして、この条件は取り除いた。昇順で読むことで、`bootstrapCursor` からの再開（`_id > bootstrapCursor`）も正しい続きになる。範囲の条件があれば MongoDB は `_id` の index を順にたどるので、sort が無くても結果は昇順になることが多いが、MongoDB はそれを約束しないので sort で保証する（この違いはテストでは確かめられない）
-   - 同じ改訂で、最終 instruction の処理を待つ時間を「全体で 5 分」から「vault-manager が進まないまま 5 分」に変えた。全体で 5 分では、ページの多い wiki では vault-manager が bootstrap の instruction を処理しきれず、必ず時間切れになっていた。進んでいるかは、処理を待っている（`processedAt` も `abandonedAt` も無い）instruction のうち、vault-manager が次に処理する最も古いものが変わったかで見る
+   - 同じ改訂で、最終 instruction の処理を待つ時間を「全体で 5 分」から「vault-manager が進まないまま 5 分」に変えた。全体で 5 分では、ページの多い wiki では vault-manager が bootstrap の instruction を処理しきれず、必ず時間切れになっていた。進んでいるかは、処理を待っている（`processedAt` も `abandonedAt` も無い）instruction のうち、`issuedAt` の最も古いもの（vault-manager はおおむねこの順に処理する）が変わったかで見る。最後の instruction が諦められたときは、待たずに失敗とする
 
 7. **`abortAutoRetry` = 永続化スケジュール打ち切りのみ、in-flight には影響しない（採用方針 A）**
    - 却下: AbortController で in-flight を中断（half-written 状態のリスク、伝搬コスト）

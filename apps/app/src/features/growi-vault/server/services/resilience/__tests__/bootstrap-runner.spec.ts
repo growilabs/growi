@@ -658,6 +658,35 @@ describe('BootstrapRunner', () => {
       }
     });
 
+    it('fails without waiting when vault-manager abandoned the last instruction, even while it keeps processing others', async () => {
+      const pages = [makePageDoc(FAKE_ID_A, '/page-a')];
+      const { state, mockVaultInstruction, runner } = createTestRunner(
+        { bootstrapState: 'pending' },
+        pages,
+      );
+      let oldestWaiting = 0;
+      mockVaultInstruction.findOne.mockImplementation(
+        (query: { _id?: unknown }) => {
+          if (query._id != null) {
+            return Promise.resolve({
+              _id: query._id,
+              processedAt: null,
+              abandonedAt: new Date(),
+            });
+          }
+          oldestWaiting += 1;
+          return Promise.resolve({ _id: `later-${oldestWaiting}` });
+        },
+      );
+
+      await runner.bootstrap({ triggerSource: 'env-true' });
+
+      expect(state.bootstrapState).toBe('failed');
+      expect(state.bootstrapLastError).toContain(
+        'vault-manager abandoned the last instruction',
+      );
+    });
+
     it('waits for vault-manager processedAt before transitioning to done', async () => {
       // Simulate vault-manager processing on the 3rd poll iteration. Until
       // then findOne returns processedAt=null and bootstrapState should NOT be

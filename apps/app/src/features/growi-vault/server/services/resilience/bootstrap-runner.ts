@@ -337,11 +337,19 @@ export function createBootstrapRunner(
       if (committed.processedAt != null) {
         return { ok: true, reason: null };
       }
-      // vault-manager applies instructions one at a time in this order.
+      if (committed.abandonedAt != null) {
+        return {
+          ok: false,
+          reason:
+            'Completeness check failed: vault-manager abandoned the last instruction',
+        };
+      }
+      // vault-manager applies instructions one at a time, roughly in this order.
+      // issuedAt alone keeps the { processedAt, issuedAt } index usable.
       const oldest = await vaultInstruction.findOne(
         { processedAt: null, abandonedAt: null },
         { _id: 1 },
-        { sort: { issuedAt: 1, _id: 1 } },
+        { sort: { issuedAt: 1 } },
       );
       const nowWaiting = oldest?._id.toString() ?? null;
       if (nowWaiting !== oldestWaiting) {
