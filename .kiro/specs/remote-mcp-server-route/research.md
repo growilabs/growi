@@ -592,7 +592,7 @@ PR のレビューで、`@modelcontextprotocol/server` を直接使う案との�
   4. `createMcpHandler` に `maxSubscriptions: 0` を渡す。すべての `subscriptions/listen` が、HTTP 200 の中の -32603（`Subscription limit reached`）で拒否される。コードとメッセージが実態と合わず、拒否のたびに `onerror` が呼ばれて warn のログが出る。
 - **Selected Approach**: 3。
 - **Rationale**: 広告と動きが一致する。広告しなければ購読できる通知が無いので、SDK（`honoredSubset`）は空の購読の確認と `resultType: "complete"` の結果を書いて、すぐに閉じる。購読もタイマーもプロセス内に残らず、クライアントが何を送っても変わらない。明示した `false` は、`registerTool` の後も残る（`listChanged ?? true`）。コードは、ファクトリの 1 か所で済む。応答はエラーではなく成功なので、要件 3.6 は「接続を開いたままにしない」という書き方にした。
-- **Trade-offs**: SDK の実装に依る。SDK を上げるときに崩れ得るが、`mcp-request-handler.integ.ts`（`listChanged` の値と、`subscriptions/listen` が期限の内に終わること）が検出する。
+- **Trade-offs**: SDK の実装に依る。SDK を上げるときに崩れ得るが、`mcp-request-handler.spec.ts`（`listChanged` の値と、`subscriptions/listen` が期限の内に終わること）が検出する。
 - **Follow-up**: ツールの一覧を動的にする、または更新の通知を持つリソース・プロンプトを公開するときは、`listChanged` を広告し直し、開いたままの接続の扱いを設計する（design.md の Revalidation Triggers）。
 
 #### Decision: 回数の記録の失敗を、上限の超過と区別しない
@@ -805,7 +805,7 @@ PR のレビューで、`@modelcontextprotocol/server` を直接使う案との�
 - claude.ai が送るプロトコルの版・`Origin`・バッチの有無が未確認 — 実装の最初と、実機での確認で確かめる（design.md の Verification Checkpoints 8）。
 - `@mastra/mcp` 2.8.0 の動作のうち、コードを読んだだけのものがある — Verification Checkpoints 1〜5 を、実装の最初のタスクにする。
 - 既存ツールからの取り出しで、AI チャットの結果が変わる — 既存の spec を変えずに通すことを、取り出しのタスクの完了条件にする。
-- 2026-07-28 版の `subscriptions/listen` の扱いが、SDK の実装に依る（`listChanged` を広告しなければ、すぐに完了で閉じる）— SDK を上げるときは、`mcp-request-handler.integ.ts` が崩れを検出する。ツールの一覧を動的にするときは、design.md の Revalidation Triggers に従って、開いたままの接続の扱いを設計する（Decision「ツールの一覧の変更の通知（`listChanged`）を広告しない」）。
+- 2026-07-28 版の `subscriptions/listen` の扱いが、SDK の実装に依る（`listChanged` を広告しなければ、すぐに完了で閉じる）— SDK を上げるときは、`mcp-request-handler.spec.ts` が崩れを検出する。ツールの一覧を動的にするときは、design.md の Revalidation Triggers に従って、開いたままの接続の扱いを設計する（Decision「ツールの一覧の変更の通知（`listChanged`）を広告しない」）。
 
 ---
 _Updated: 2026-12-08. PR のレビューを受けて、ページの ID の形式を入力スキーマで検証する Decision を足した。Prior: 2026-12-08. PR のレビューを受けて、`activities` の索引についての記述を現状に合わせた。Prior: 2026-12-07. PR のレビューを受けて、回数の記録の失敗を上限の超過と区別しない Decision を足した。Prior: 2026-12-07. タスク 7.1 の B の記録を、要件 4.1 を改めた後の内容に直した。Prior: 2026-12-03. 共有のツールの置き場所を features/shared-ai-tools に改めた。Prior: 2026-12-03. 管理画面にメモリの説明を出さない決定に合わせて、「動かない状態のメモリの扱い」の Decision を直した。Prior: 2026-12-03. タスク 7.2 の本番ビルドでの確認を記録した。Prior: 2026-12-03. タスク 7.1 の通しの確認を記録した。Prior: 2026-12-03. タスク 6.4 で、ツールの一覧の変更の通知（`listChanged`）を広告しない Decision と、その形での確認を足し、6.2 の記録と Risks を決まった内容に直した。Prior: 2026-12-02. タスク 6.2 の確認（Verification Checkpoints 5、8 のうち手元のクライアントの部分、`subscriptions/listen` の扱い）を記録した。Prior: 2026-11-27. PR のレビューで確かめられた動作を記録した。Prior: 2026-11-27. 認証の成功の結果に `extra` を持たせる Decision を足した。Prior: 2026-11-27. 置き場所を `features/mcp-server` に改める Decision を足した。Prior: 2026-11-27. `@mastra/mcp` と SDK の比較の検証と、SDK を直接使う Decision を足した。Prior: 2026-11-27. マウントする位置の Decision（セッションより前）と検証の結果を足し、それで覆った記述（3.1、3.2、3.8、3.9）に結論を書いた。Prior: 2026-11-27. PR のレビューを受けて、動かない状態のメモリの扱いの Decision と、共有された計測値を足した。Prior: 2026-11-25. PR のレビューを受けて、後の決定で覆った記述（ギャップ分析の 2 と 3）を直し、Decision を 3 つ足した。Prior: 2026-11-25. 設計の調査と判断（Design Discovery）を足した。Prior: 2026-11-25. 置き場所を `features/mastra` にする決定を、設計への申し送りに足した。Prior: 2026-11-25. パスを `/_api/v3/mcp` にする決定を反映した（1.1 を解決済みにし、`CertifyOrigin` の制約を 3.9 に足した）。Prior: 2026-11-24. ギャップ分析を記録。_

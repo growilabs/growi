@@ -708,7 +708,7 @@ export const createGrowiMcpServerFactory: (
   3. `registerMcpTools(server, MCP_TOOL_DECLARATIONS, caller, deps)` でツールを登録する。
 - `instructions` には、ツールの使い方（「`search_pages` で探してから、`get_page_content` で本文を読む」）を短く書く。`initialize` と `server/discover` の両方の応答に載る（検証で確認）。
 - `listChanged: false` で、ツールの一覧の変更の通知を広告しない。GROWI はツールの一覧を変えないので、送る通知が無い。SDK の既定（`registerTool` が `listChanged ?? true` を広告する）のままだと、SDK は 2026-07-28 版の `subscriptions/listen` を、開いたままの SSE で受け付け、購読をプロセス内に持つ。広告しなければ、購読できる通知が無いので、SDK は確認の通知と完了の結果を書いてすぐに閉じ、購読もタイマーも残さない（3.6）。判断の経緯は research.md の「動き始めたエンドポイントでの確認」にある。
-  - この動作は SDK（`@modelcontextprotocol/server` 2.4.0）の実装に依る。SDK を上げるときは、明示した `false` が `registerTool` の後も残ることと、`subscriptions/listen` がすぐに閉じることを確かめ直す。`mcp-request-handler.integ.ts` が、どちらが崩れても失敗する。
+  - この動作は SDK（`@modelcontextprotocol/server` 2.4.0）の実装に依る。SDK を上げるときは、明示した `false` が `registerTool` の後も残ることと、`subscriptions/listen` がすぐに閉じることを確かめ直す。`mcp-request-handler.spec.ts` が、どちらが崩れても失敗する。
 - サーバーはリクエストごとに作って捨てる。インスタンスをまたいで共有する状態は無い（3.4、3.5）。
 - リソース、プロンプトは登録しない。
 
@@ -1007,7 +1007,7 @@ HTTP の層のエラーと、ツールの結果としてのエラーを分ける
   - ハンドラの読み込みに失敗すると 500 になり、次のリクエストで読み込みをやり直す（8.5）。
   - 動く状態から動かない状態に変えたあとのリクエストで、保持していたハンドラが手放される。再び動く状態にすると、ハンドラが作り直される（8.7）。
   - 動かない状態のあいだは、認証済みのリクエストが届いても、ハンドラの読み込みが起きない（8.3）。
-- **SDK を通した結合**（`mcp-request-handler.integ.ts`、実物の `@modelcontextprotocol/server` を使う）:
+- **SDK を通した結合**（`mcp-request-handler.spec.ts`、実物の `@modelcontextprotocol/server` を使う。全文検索と Activity のサービスは差し替えるので、MongoDB を使わない。この repo の `*.integ.ts` は MongoDB を使うテストのための枠なので、`*.spec.ts` にする）:
   - `initialize`（2025 年の版）と `server/discover`（2026-07-28 版）に応答する（3.1、3.3）。
   - `tools/list` が 2 つのツールを、annotation つきで返す（3.2、3.7）。
   - `initialize` を経ていない `tools/call` に応答する（3.4）。
