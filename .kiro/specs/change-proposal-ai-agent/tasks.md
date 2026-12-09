@@ -3,7 +3,7 @@
 > 前提: `change-proposal-core` の server の barrel が、core のサービスを作る `createChangeProposalService` と、設定を読む `readChangeProposalSettings`、モデルの表示名の上限 `MODEL_LABEL_MAX_CODE_POINTS` を export し、`interfaces` が本文の合計の上限 `MAX_TOTAL_BODY_BYTES`（core の tasks.md 1.1）を export していること。本 spec が使うのは、core のサービスの作成の `createProposal`（core の tasks.md 5.1。任意の `trigger` を受け取る）と取得の `getForViewer`（同 6.1）である。利用者の REST の API（同 6.3 の読む API と 6.4 の書く API）、画面向けの共通の部品 `features/change-proposal/client/shared/`（core の tasks.md 1.6。言葉の表と diff2html の設定を作るタスク）ができていること。タスク 6.6 は、viewer の Proposal 作成者向けの部品の表（`change-proposal-viewer` の tasks.md 5.6）と、それを詳細ページに置く作業（同 5.7）ができていることも前提にする。後続・見直しのタスク（3.4・3.5・5.4 の `basedOn` の部分、6.3 のボタン、6.7）は、core のサービスの `createProposal` が `basedOn` を受け取ること（core の tasks.md 5.1）と、core の画面向けの共通の部品のライフサイクル・つながり・適用率の表と純関数（core 1.6）を前提にする。6.7 は、viewer の Proposal 作成者向けの操作の表とその場所（`change-proposal-viewer` の tasks.md 5.11）ができていることも前提にする。6.1 と 6.3 のページごとの通知の切り替えの部分は、core の取得が Proposal 作成者に返す `requesterState.perPageNotifications`（core の tasks.md 6.1）と、ページごとの通知設定を変える REST の API（同 6.4）を前提にする。
 
 - [ ] 1. 土台
-- [ ] 1.1 置き換えの指示を適用する純関数を `@growi/core` に足す
+- [x] 1.1 置き換えの指示を適用する純関数を `@growi/core` に足す
   - 前から順に適用し、空の元の文字列・見つからない・複数見つかってすべて置き換える指定が無い場合を、例外ではなく結果の型で返す。複数のときは最初の 3 か所の行・列・前後 120 文字までを返す
   - utils の barrel から関数と型を export し、公開している package なので changeset を足す
   - 規則のそれぞれ（順に適用する、すべて置き換える、手がかりの数と長さ）を単体試験で確かめ、`@growi/core` を作り直して apps/app から関数と型を import できる
