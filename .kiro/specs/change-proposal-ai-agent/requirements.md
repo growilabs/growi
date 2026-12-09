@@ -128,6 +128,7 @@ GROWI AI Agent は、検索と読み取りの結果をもとに答えること�
 6. When 書き込みの道具が受け取った Change オペレーションに AI の提案が含まれる場合, the AI Proposal Feature shall その案を Change Proposal にせず保留中の案にし、AI の提案である Change オペレーションに、チャット画面で「AI の提案」と分かる印を付ける。
 7. While 保留中の案を Proposal 作成者が確かめている間, the AI Proposal Feature shall AI の提案である Change オペレーションを、Proposal 作成者が選ばない限り Change Proposal に含めない。
 8. When AI の提案である Change オペレーションを受け付けた場合, the AI Proposal Feature shall ユーザーが頼んだ対象と AI が触れようとした対象が違ったことを、ページの本文を含めずに記録する。
+9. The AI Proposal Feature shall 最上位のページを、ユーザーが書いたメッセージに「トップページ」「ルートページ」にあたるはっきりした言葉（5 言語それぞれのもの）か最上位のページの ID のリンクが現れるときだけ、ユーザーが指定したページとし、`/` という文字だけからは指定したことにしない。
 
 ### Requirement 5: AI が読んだページの記録と閲覧範囲の確認
 
@@ -154,6 +155,7 @@ GROWI AI Agent は、検索と読み取りの結果をもとに答えること�
 3. While 書き込みの道具を渡す実行の間, the AI Proposal Feature shall 編集の前に対象の節を読み取り、読み取った本文から置き換える元の文字列をそのまま写し、できるだけ短い置き換えの指示で出すよう、AI に指示する。
 4. When 書き込みの道具が結果を返した場合, the AI Proposal Feature shall AI が、作った案が適用されたのか、`pending` (適用待ち) なのか、保留中なのか、断られたのかを、道具の結果どおりにユーザーへ伝えるよう指示する。
 5. Where 書き込み機能が管理者によって無効にされている場合, the AI Proposal Feature shall AI への指示を、書き込みの道具を足す前と同じにする。
+6. While 書き込みの道具を渡す実行の間, the AI Proposal Feature shall 最上位のページを書き換える対象と判断するのはユーザーのメッセージに 4.9 のはっきりした言葉があるときだけにし、書き換えるページや新しく作るページのパスに確信が持てないときは、書き込みの道具を呼ぶ前にユーザーに尋ねるよう、AI に指示する。
 
 ### Requirement 7: Change Proposal の作成と保留中の案
 

@@ -1,6 +1,7 @@
 import {
   isSpecifiedPage,
   isSpecifiedPlacement,
+  TOP_PAGE_PHRASES,
 } from './user-specified-targets';
 
 const pageId = '0123456789abcdef01234567';
@@ -68,6 +69,60 @@ describe('isSpecifiedPage', () => {
   });
 });
 
+describe('isSpecifiedPage for the top page', () => {
+  const topPage = page('/');
+
+  it.each([
+    ['a bare slash between spaces', 'please fix / and tell me'],
+    ['a bare slash in brackets', '「/」を直して'],
+    ['a bare slash as the whole message', '/'],
+    ['a mention of the top page', 'fix @/ please'],
+  ])('does not match %s', (_, text) => {
+    expect(isSpecifiedPage(topPage, [text])).toBe(false);
+  });
+
+  it.each(
+    Object.entries(TOP_PAGE_PHRASES).flatMap(([locale, phrases]) =>
+      phrases.map((phrase) => [locale, phrase]),
+    ),
+  )('matches the %s phrase "%s" delimited by spaces', (_, phrase) => {
+    expect(isSpecifiedPage(topPage, [`fix the ${phrase} please`])).toBe(true);
+  });
+
+  it.each([
+    ['ja_JP', 'トップページを直して'],
+    ['ja_JP', '「ルートページ」を直して'],
+    ['en_US', 'Fix the Top Page, please'],
+    ['en_US', 'update the ROOT PAGE.'],
+    ['fr_FR', 'Modifie la Page Racine.'],
+    ['zh_CN', '修改「根页面」'],
+    ['ko_KR', '루트 페이지 수정해 주세요'],
+  ])('matches a %s phrase in a natural sentence: %s', (_, text) => {
+    expect(isSpecifiedPage(topPage, [text])).toBe(true);
+  });
+
+  it.each([
+    ['a Latin phrase inside a longer word', 'fix the desktop page please'],
+    ['a Latin phrase followed by more letters', 'fix the top pages please'],
+    ['a katakana phrase preceded by katakana', 'デスクトップページを直して'],
+    ['a katakana phrase followed by katakana', 'トップページャーを直して'],
+    ['a katakana phrase followed by a kanji', 'トップページ用の画像'],
+    ['a Han phrase followed by a Han character', '修改根页面们'],
+    ['a Hangul phrase followed by a particle', '루트 페이지를 수정해'],
+    ['a word for upper-level pages in general', '顶级页面 /team'],
+  ])('does not match %s', (_, text) => {
+    expect(isSpecifiedPage(topPage, [text])).toBe(false);
+  });
+
+  it('matches the page-ID link of the top page', () => {
+    expect(isSpecifiedPage(topPage, [`fix /${pageId} please`])).toBe(true);
+  });
+
+  it('does not treat a top-page phrase as specifying another page', () => {
+    expect(isSpecifiedPage(page('/a'), ['トップページを直して'])).toBe(false);
+  });
+});
+
 describe('isSpecifiedPlacement', () => {
   it('matches the path itself', () => {
     expect(isSpecifiedPlacement('/a/new', ['create /a/new please'])).toBe(true);
@@ -80,6 +135,19 @@ describe('isSpecifiedPlacement', () => {
 
   it('does not count the top page as a parent', () => {
     expect(isSpecifiedPlacement('/x', ['put it under / please'])).toBe(false);
+  });
+
+  it('does not count the top page as a parent even when named by a phrase', () => {
+    expect(isSpecifiedPlacement('/x', ['トップページの下に作って'])).toBe(
+      false,
+    );
+    expect(isSpecifiedPlacement('/x', ['put it under the top page'])).toBe(
+      false,
+    );
+  });
+
+  it('does not match the top page itself from a bare slash', () => {
+    expect(isSpecifiedPlacement('/', ['move it to / please'])).toBe(false);
   });
 
   it('does not match a sibling whose path shares a prefix', () => {
