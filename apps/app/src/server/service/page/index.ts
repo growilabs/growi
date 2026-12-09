@@ -952,6 +952,20 @@ class PageService implements IPageService {
 
     const { page, fromPath, toPath, options, user } = pageOp;
 
+    // So the rename gate treats a stopped rename as running from its first
+    // batch. Here, not at boot: a record extended before its caller loads it
+    // fails isProcessable() (growi-vault-gateway research.md, Decision 13).
+    // A failure must not stop the resume, nor the boot loop resuming the rest.
+    try {
+      await PageOperation.extendExpiryDate(pageOp._id);
+    } catch (err) {
+      logger.warn(
+        'Failed to extend the expiry of a resumed rename; resuming it anyway',
+        err,
+      );
+    }
+
+    // Not awaited: callers return before the descendants move.
     this.fixPathsAndDescendantCountOfAncestors(
       page,
       user,
@@ -961,7 +975,9 @@ class PageService implements IPageService {
       fromPath,
       toPath,
       activity,
-    );
+    ).catch((err) => {
+      logger.error('Failed to finish a resumed rename', err);
+    });
   }
 
   /**
@@ -987,9 +1003,7 @@ class PageService implements IPageService {
       renamedPage,
       pageOpId,
       activity,
-      // The interrupted run may have moved some descendants already, so the
-      // Vault must move the remaining pages and not the whole directory again.
-      'listed-pages',
+      'resumed-subtree',
     );
     const ancestorsPaths =
       this.crowi.pageOperationService.getAncestorsPathsByFromAndToPath(
@@ -1378,7 +1392,7 @@ class PageService implements IPageService {
     const rename: PageUpdateManyEventExtras =
       descendantsEventScope === 'listed-pages'
         ? { scope: 'listed-pages', ...prefixes }
-        : { scope: 'subtree', ...prefixes, operation: {} };
+        : { scope: descendantsEventScope, ...prefixes, operation: {} };
 
     const renameDescendants = this.renameDescendants.bind(this);
     const pageEvent = this.pageEvent;
