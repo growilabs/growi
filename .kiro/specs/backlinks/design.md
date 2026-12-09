@@ -231,7 +231,7 @@ apps/app/src/features/backlinks/
 │   │       ├── scope-request.ts    # validates the admin's start request (schema in interfaces/backfill-start-request.ts)
 │   │       ├── admin-commands.ts   # Start / Stop / Resume as results the admin routes map to HTTP
 │   │       ├── admin-state.ts      # the state the admin sees: the job document mapped, plus the not-included count GET adds
-│   │       └── panel-state.ts      # the backlinks panel's coverage summary: one job read, no counts, no boot upsert
+│   │       └── panel-state.ts      # the backlinks panel's coverage summary: one job read (plus an existence check of the skipped pages while any is recorded), no counts, no boot upsert
 │   └── routes/
 │       ├── backlinks.ts                # apiv3 route factory (GET) — getBacklinksHandlerFactory
 │       └── backlinks-backfill-admin.ts # (B3) apiv3 admin routes: GET state, POST start (scope), POST stop, POST resume
@@ -417,7 +417,7 @@ other upsert.
 | 4.9 | Admin can stop a run and continue it | `stopRequested` checked at each checkpoint; `stopped` status keeps the marker; resume re-requests the stored run | Backfill flow |
 | 4.10 | Processed / total while running; pages not included after a partial run | `runTotal` stored at the first claim; the uncovered count computed when the state is read, for a partial coverage only | Backfill flow |
 | 4.11 | Skipped pages recorded until indexed, saved or gone | `skippedPageEntries` on the job document, merged at each checkpoint; the done rule applied when the entries are read | Backfill flow |
-| 4.12 | Not-indexed count; the panel does not claim completeness | admin GET counts the entries not yet done; `indexState.hasSkippedPages` drives the panel notice | Backfill flow |
+| 4.12 | Not-indexed count; the panel does not claim completeness | admin GET counts the entries not yet done; the panel's `indexState.hasSkippedPages` applies the same done rule | Backfill flow |
 | 4.13 | A run over skipped pages only, at any coverage | the `skipped` scope; the start endpoint accepts it at `all` | Backfill flow |
 | 4.14 | Opt-in: index over-limit pages too, at most 100 per run | `ignoreSizeCap` on the `skipped` scope; the over-limit cutoff fixed at the first claim | Backfill flow |
 | 4.15 | Failed pages retried in every run over skipped pages | the work set takes every `failed` entry | Backfill flow |
@@ -1220,8 +1220,8 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
     only writer, so there is no concurrent writer to lose an update to. The boot upsert inserts
     an empty array. An entry is about 60 bytes, so the 16 MiB document holds about 250k of them,
     far above any expected count; no cap is added.
-  - **Done rule, applied wherever the entries are read** (the admin GET's count and the first
-    claim of a run over skipped pages): an entry is done when its page no longer exists, no longer
+  - **Done rule, applied wherever the entries are read** (the admin GET's count, the panel's
+    `hasSkippedPages`, and the first claim of a run over skipped pages): an entry is done when its page no longer exists, no longer
     matches `BACKFILL_PAGE_CONDITION` (trashed or empty), or has a `revision` other than the
     entry's `revisionId`. The last case is a page whose body was saved after it was skipped, which
     the live listener indexed with no cap. The revision, not `updatedAt`, decides it: a rename
@@ -1445,11 +1445,21 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
   which is admin-only: one read of the job document with no page counts and no boot upsert, and
   `null` when that read fails (the panel then shows no notice). A date-scope run is never
   outstanding at coverage `all`, so "coverage is not `all`" covers those. `hasSkippedPages` is
-  whether `skippedPageEntries` is non-empty; while it is, the panel says some pages may not be
-  included (4.12). It does not apply the done rule, because that needs a page query on every
-  backlinks read, so the notice can stay after every entry is done until the next run over skipped
-  pages removes them; the admin's count is exact. A run over skipped pages can be outstanding at
-  `all`; the entries it works on keep `hasSkippedPages` true meanwhile.
+  whether any recorded entry is not done, by the same done rule as the admin's count; while it is
+  true, the panel says some pages may not be included, with no count (4.12). The number is for the
+  whole wiki and a reader can neither act on it nor tell whether this page is affected; the count
+  is the admin's.
+  - The rule must be the panel's too. With only "the array is non-empty", done entries would keep
+    the notice up after every skipped page was saved, while the admin settings, which apply the
+    rule, show nothing left and so offer no run that would remove them: the notice would stay
+    with nothing the admin can do.
+  - Cost: nothing while the array is empty, which is every wiki that never skipped a page. Otherwise
+    one existence query over the recorded ids (`findOne` on `_id: { $in }` matching an entry's
+    revision and `BACKFILL_PAGE_CONDITION`), which stops at its first match: indexed `_id`
+    lookups, usually tens. If it fails, `hasSkippedPages` reads true, the safe direction.
+  - Done entries stay in the array, unseen, until the next run over skipped pages drops them.
+  - A run over skipped pages can be outstanding at `all`; the entries it works on keep
+    `hasSkippedPages` true meanwhile.
 
 ## Data Models
 

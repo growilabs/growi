@@ -706,10 +706,13 @@
     entries on each resume or retry, so one run could walk more than 100, and a page that failed
     again inside the run would be retried again. Fixing the work set at the first claim keeps both
     bounds and reuses the marker.
-- **Open, for the reviewer**:
-  - The panel shows its notice whenever an entry is recorded, without the done rule (that needs a
-    page query on every backlinks read), so it can stay after every entry is done until the next
-    run over skipped pages. The admin's count is exact.
+- **The panel applies the done rule too.** A plain "entries are non-empty" check was considered,
+  to keep the panel's read free of page queries. It fails: once every skipped page has been saved,
+  the admin settings (which apply the rule) show nothing left and offer no run, so nothing removes
+  the entries and the panel's notice stays forever. The rule costs one existence query, only while
+  entries are recorded. Having the admin GET remove done entries was also rejected: the notice
+  would clear only when an admin opens the settings, and the array would get a second writer. The
+  panel shows no count: it is a wiki-wide number a reader cannot act on.
 
 ### Decision: recognize permalink (`/{id}`) and same-wiki absolute-URL link targets
 
