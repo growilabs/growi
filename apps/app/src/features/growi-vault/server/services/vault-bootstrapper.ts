@@ -28,6 +28,8 @@ import {
 } from './resilience/index';
 import type { VaultNamespaceMapper } from './vault-namespace-mapper';
 
+export { BootstrapAlreadyRunningError } from './resilience/index';
+
 export type { ResilienceStatus };
 
 const logger = loggerFactory(

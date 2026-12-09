@@ -107,10 +107,24 @@ export interface VaultResilienceLayer {
     triggerSource: TriggerSource;
     onRunning?: () => void;
   }): Promise<void>;
-  initOnStartup(opts?: { onRunning?: () => void }): Promise<void>;
+  initOnStartup(): Promise<void>;
   getStatus(): Promise<ResilienceStatus>;
   abortAutoRetry(): Promise<void>;
   stop(): Promise<void>;
+}
+
+/** Thrown when a bootstrap is asked to start while this process is running one. */
+export class BootstrapAlreadyRunningError extends Error {
+  constructor() {
+    super('A bootstrap is already running in this process');
+    this.name = 'BootstrapAlreadyRunningError';
+  }
+}
+
+/** What the resilience barrel needs from the runner beyond the public layer. */
+export interface BootstrapRunner extends VaultResilienceLayer {
+  /** `onStreamed` fires once every page has been read and the run is verifying. */
+  initOnStartup(opts?: { onStreamed?: () => void }): Promise<void>;
 }
 
 // ---------------------------------------------------------------------------
@@ -256,7 +270,7 @@ function triggerSourceToEnvValue(src: TriggerSource): BootstrapEnvValue {
 
 export function createBootstrapRunner(
   deps: BootstrapRunnerDeps,
-): VaultResilienceLayer {
+): BootstrapRunner {
   const {
     vaultSyncState,
     vaultInstruction,
@@ -371,6 +385,7 @@ export function createBootstrapRunner(
     isStaleResume: boolean;
     currentRetryAttempts: number;
     onRunning?: () => void;
+    onStreamed?: () => void;
   }): Promise<void> {
     const {
       triggerSource,
@@ -378,6 +393,7 @@ export function createBootstrapRunner(
       isStaleResume,
       currentRetryAttempts,
       onRunning,
+      onStreamed,
     } = opts;
 
     // --- Step 1: Acquire heartbeat instance ID
@@ -688,6 +704,7 @@ export function createBootstrapRunner(
           },
         },
       );
+      onStreamed?.();
 
       // --- Step 9: Completeness check
       const namespaceBuffersEmpty = namespaceBuffers.isEmpty();
@@ -767,103 +784,124 @@ export function createBootstrapRunner(
   // Public interface
   // -------------------------------------------------------------------------
 
+  async function resolveAndRun(opts: {
+    triggerSource: TriggerSource;
+    onRunning?: () => void;
+    onStreamed?: () => void;
+  }): Promise<void> {
+    const { triggerSource, onRunning, onStreamed } = opts;
+
+    // Read current persisted state
+    const doc = await readSingleton(vaultSyncState);
+    const currentState: BootstrapState = doc?.bootstrapState ?? 'pending';
+    const retryAttempts: number = doc?.bootstrapRetryAttempts ?? 0;
+    const retryAborted: boolean = doc?.bootstrapRetryAborted ?? false;
+
+    // Detect stale running
+    const isStale = await heartbeat.detectStaleRunning();
+
+    // Determine env value from trigger source
+    const envValue = triggerSourceToEnvValue(triggerSource);
+
+    // retryAllowed: retry budget not exhausted and not manually aborted
+    const retryAllowed =
+      !retryAborted && retryAttempts < retryConfig.maxAttempts;
+
+    // Resolve the action
+    const action = resolveAction(envValue, currentState, retryAllowed, isStale);
+
+    logger.info(
+      { action: action.kind, currentState, triggerSource },
+      'Bootstrap trigger resolved',
+    );
+
+    if (action.kind === 'skip') {
+      // When retry budget is exhausted (not operator-aborted), escalate from failed/retrying.
+      // retryAllowed=false covers both aborted and exhausted cases; disambiguate here.
+      const isRetryBudgetExhausted =
+        !retryAborted && !decideRetry(retryConfig, retryAttempts).shouldRetry;
+      if (
+        isRetryBudgetExhausted &&
+        (currentState === 'failed' || currentState === 'retrying')
+      ) {
+        // failed → retrying is required before retryExhausted is a valid transition
+        let stateBeforeEscalate: BootstrapState = currentState;
+        if (currentState === 'failed') {
+          const toRetrying = transition(currentState, {
+            type: 'retryScheduled',
+            attemptNo: retryAttempts,
+          });
+          if (!toRetrying.ok) {
+            logger.warn(
+              { reason: toRetrying.reason },
+              'Escalation: retryScheduled rejected',
+            );
+            return;
+          }
+          stateBeforeEscalate = toRetrying.next;
+        }
+        const toEscalated = transition(stateBeforeEscalate, {
+          type: 'retryExhausted',
+        });
+        if (toEscalated.ok) {
+          await vaultSyncState.updateOne(
+            { _id: 'singleton' },
+            { $set: { bootstrapState: toEscalated.next } },
+          );
+          logger.warn(
+            { retryAttempts },
+            'Bootstrap retry budget exhausted — escalating',
+          );
+          await createActivity?.({
+            action: ACTION_RETRY_ESCALATED,
+            user: null,
+            ip: '127.0.0.1',
+            data: { retryAttempts },
+          });
+        }
+      }
+      return;
+    }
+
+    const forceWipe = action.kind === 'forceWipe';
+    const isStaleResume = action.kind === 'resumeFromCursor' && isStale;
+
+    await executeBootstrap({
+      triggerSource: action.triggerSource as TriggerSource,
+      forceWipe,
+      isStaleResume,
+      currentRetryAttempts: retryAttempts,
+      onRunning,
+      onStreamed,
+    });
+  }
+
+  // One run at a time in this process: a second one would share the heartbeat
+  // and race the first one's final state write.
+  let inFlight = false;
+  async function runExclusively(
+    opts: Parameters<typeof resolveAndRun>[0],
+  ): Promise<void> {
+    if (inFlight) {
+      throw new BootstrapAlreadyRunningError();
+    }
+    inFlight = true;
+    try {
+      await resolveAndRun(opts);
+    } finally {
+      inFlight = false;
+    }
+  }
+
   return {
     async bootstrap(opts: {
       triggerSource: TriggerSource;
       onRunning?: () => void;
     }): Promise<void> {
-      const { triggerSource, onRunning } = opts;
-
-      // Read current persisted state
-      const doc = await readSingleton(vaultSyncState);
-      const currentState: BootstrapState = doc?.bootstrapState ?? 'pending';
-      const retryAttempts: number = doc?.bootstrapRetryAttempts ?? 0;
-      const retryAborted: boolean = doc?.bootstrapRetryAborted ?? false;
-
-      // Detect stale running
-      const isStale = await heartbeat.detectStaleRunning();
-
-      // Determine env value from trigger source
-      const envValue = triggerSourceToEnvValue(triggerSource);
-
-      // retryAllowed: retry budget not exhausted and not manually aborted
-      const retryAllowed =
-        !retryAborted && retryAttempts < retryConfig.maxAttempts;
-
-      // Resolve the action
-      const action = resolveAction(
-        envValue,
-        currentState,
-        retryAllowed,
-        isStale,
-      );
-
-      logger.info(
-        { action: action.kind, currentState, triggerSource },
-        'Bootstrap trigger resolved',
-      );
-
-      if (action.kind === 'skip') {
-        // When retry budget is exhausted (not operator-aborted), escalate from failed/retrying.
-        // retryAllowed=false covers both aborted and exhausted cases; disambiguate here.
-        const isRetryBudgetExhausted =
-          !retryAborted && !decideRetry(retryConfig, retryAttempts).shouldRetry;
-        if (
-          isRetryBudgetExhausted &&
-          (currentState === 'failed' || currentState === 'retrying')
-        ) {
-          // failed → retrying is required before retryExhausted is a valid transition
-          let stateBeforeEscalate: BootstrapState = currentState;
-          if (currentState === 'failed') {
-            const toRetrying = transition(currentState, {
-              type: 'retryScheduled',
-              attemptNo: retryAttempts,
-            });
-            if (!toRetrying.ok) {
-              logger.warn(
-                { reason: toRetrying.reason },
-                'Escalation: retryScheduled rejected',
-              );
-              return;
-            }
-            stateBeforeEscalate = toRetrying.next;
-          }
-          const toEscalated = transition(stateBeforeEscalate, {
-            type: 'retryExhausted',
-          });
-          if (toEscalated.ok) {
-            await vaultSyncState.updateOne(
-              { _id: 'singleton' },
-              { $set: { bootstrapState: toEscalated.next } },
-            );
-            logger.warn(
-              { retryAttempts },
-              'Bootstrap retry budget exhausted — escalating',
-            );
-            await createActivity?.({
-              action: ACTION_RETRY_ESCALATED,
-              user: null,
-              ip: '127.0.0.1',
-              data: { retryAttempts },
-            });
-          }
-        }
-        return;
-      }
-
-      const forceWipe = action.kind === 'forceWipe';
-      const isStaleResume = action.kind === 'resumeFromCursor' && isStale;
-
-      await executeBootstrap({
-        triggerSource: action.triggerSource as TriggerSource,
-        forceWipe,
-        isStaleResume,
-        currentRetryAttempts: retryAttempts,
-        onRunning,
-      });
+      await runExclusively(opts);
     },
 
-    async initOnStartup(opts?: { onRunning?: () => void }): Promise<void> {
+    async initOnStartup(opts?: { onStreamed?: () => void }): Promise<void> {
       const doc = await readSingleton(vaultSyncState);
       if (doc == null) {
         await vaultSyncState.findOneAndUpdate(
@@ -877,9 +915,9 @@ export function createBootstrapRunner(
         );
       }
 
-      await this.bootstrap({
+      await runExclusively({
         triggerSource: 'env-true',
-        onRunning: opts?.onRunning,
+        onStreamed: opts?.onStreamed,
       });
     },
 

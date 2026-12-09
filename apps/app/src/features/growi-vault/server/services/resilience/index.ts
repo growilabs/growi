@@ -39,6 +39,7 @@ export type {
   RetryStatus,
   VaultResilienceLayer,
 } from './bootstrap-runner';
+export { BootstrapAlreadyRunningError } from './bootstrap-runner';
 /**
  * The runner-liveness rule is part of the public surface because the startup
  * normalization (features/growi-vault/server/index.ts) has to apply the *same*
@@ -204,9 +205,11 @@ export function createVaultResilienceLayer(
      *    drift sweeps run even when bootstrapOnStart is 'false'.
      *
      * For 'true': runs runner.initOnStartup(), which ensures the singleton doc
-     * exists and then bootstraps, and returns once the bootstrap is running or
-     * has decided not to run. The bootstrap itself, which can take hours on a
-     * large wiki, continues in the background, as for 'force'.
+     * exists and then bootstraps, and returns once every page has been read
+     * (or the bootstrap has ended or decided not to run). Waiting for
+     * vault-manager to apply what was read, which can take hours on a large
+     * wiki, continues in the background (growi-vault-resilience design.md,
+     * BootstrapRunner).
      * For 'force': fires bootstrap('env-force') as a background task (no await),
      * then immediately starts the drift detector.
      * For 'false' / unknown: only starts the drift detector.
@@ -214,16 +217,16 @@ export function createVaultResilienceLayer(
     async initOnStartup(): Promise<void> {
       if (bootstrapOnStart === 'true') {
         await new Promise<void>((resolve, reject) => {
-          let running = false;
+          let streamed = false;
           runner
             .initOnStartup({
-              onRunning: () => {
-                running = true;
+              onStreamed: () => {
+                streamed = true;
                 resolve();
               },
             })
             .then(resolve, (err) => {
-              if (running) {
+              if (streamed) {
                 logger.error({ err }, 'Startup bootstrap threw an error');
               } else {
                 reject(err);

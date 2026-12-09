@@ -12,7 +12,10 @@ import { type MockProxy, mock } from 'vitest-mock-extended';
 import type { Admission, RenameGate } from '../../rename-gate';
 import type { PageGrantState } from '../../vault-namespace-mapper';
 import type { VaultResilienceLayer } from '../bootstrap-runner';
-import { createBootstrapRunner } from '../bootstrap-runner';
+import {
+  BootstrapAlreadyRunningError,
+  createBootstrapRunner,
+} from '../bootstrap-runner';
 
 // ---------------------------------------------------------------------------
 // Helpers — mock factory
@@ -816,6 +819,37 @@ describe('BootstrapRunner', () => {
   // -------------------------------------------------------------------------
   // onRunning callback — synchronous handshake for HTTP 202 responsiveness
   // -------------------------------------------------------------------------
+
+  describe('one run at a time', () => {
+    it('refuses to start a second run while one is in progress, and leaves the first one running', async () => {
+      const pages = [makePageDoc(FAKE_ID_A, '/page-a')];
+      const { state, mockPage, runner } = createTestRunner(
+        { bootstrapState: 'pending' },
+        pages,
+      );
+      // Reading the pages never finishes, so the first run stays in progress.
+      mockPage.find.mockReturnValue({
+        cursor: () => ({
+          [Symbol.asyncIterator]: () => ({
+            next: () => new Promise<never>(() => {}),
+          }),
+        }),
+      });
+      let running!: () => void;
+      const firstRunning = new Promise<void>((resolve) => {
+        running = resolve;
+      });
+      void runner.bootstrap({ triggerSource: 'env-true', onRunning: running });
+      await firstRunning;
+
+      await expect(
+        runner.bootstrap({ triggerSource: 'admin-force-wipe' }),
+      ).rejects.toBeInstanceOf(BootstrapAlreadyRunningError);
+      expect(state.bootstrapState).toBe('running');
+      expect(state.bootstrapLastTriggerSource).toBe('env-true');
+      await runner.stop();
+    });
+  });
 
   describe('onRunning callback', () => {
     it('fires after state has been committed to running', async () => {
