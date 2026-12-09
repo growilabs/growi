@@ -60,8 +60,8 @@ export type DispatchedPage = PageGrantState & {
  *   - 'update' — page body or metadata updated (ACL unchanged)
  *   - 'delete' — page deleted; pagePath contains the pre-deletion path
  *   - 'acl-change' — page saved together with its previous namespaces; the
- *     page is removed from those it left, and handled like 'update' when it
- *     left none
+ *     page is removed from those it left by the grant the rename gate reads,
+ *     and handled like 'update' when it left none
  */
 export type PageChangedEventType =
   | 'create'
@@ -72,7 +72,11 @@ export type PageChangedEventType =
 export interface PageChangedEvent {
   /** Type of change that occurred. */
   readonly type: PageChangedEventType;
-  /** The page object reflecting the current (post-change) state. */
+  /**
+   * The page as the event saw it. A delete or a grant change removes it at
+   * this path; create, update and acl-change write at the path and by the
+   * grant the rename gate reads, and use these only when the gate fails.
+   */
   readonly page: DispatchedPage;
   /** Revision ID of the current revision (undefined for delete events). */
   readonly revisionId?: string;
@@ -535,7 +539,7 @@ export const createVaultDispatcher = (
     } catch (error) {
       logger.warn(
         { error, pageId },
-        'vault-dispatcher: rename gate failed, writing at the event path',
+        'vault-dispatcher: rename gate failed, writing at the event path by the event grant',
       );
       const { path, grant, grantedGroups, grantedUsers } = page;
       return {

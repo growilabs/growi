@@ -81,7 +81,7 @@ export interface TakenOverChanges {
 }
 
 export interface RenameGate {
-  /** Reads the page's current path and either admits it or holds it. */
+  /** Reads the page's current path and grant, and either admits it or holds it. */
   admit(pageId: string): Promise<Admission>;
   /** Admits pages read from the DB in one batch (drift sweep, reconcile). */
   admitMany(
