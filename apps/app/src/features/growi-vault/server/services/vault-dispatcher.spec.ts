@@ -144,7 +144,6 @@ const buildGate = (admission?: Admission): MockProxy<RenameGate> => {
       admission ?? { kind: 'write', pagePath: savedPaths.get(pageId) ?? '' },
   );
   gate.renamesCovering.mockResolvedValue([]);
-  gate.renamesOver.mockResolvedValue([]);
   return gate;
 };
 
@@ -386,7 +385,9 @@ describe('VaultDispatcher', () => {
     it('removes at the path on every side of the renames over it, which move the folder before the pages', async () => {
       const { createVaultDispatcher } = await import('./vault-dispatcher');
       const gate = buildGate();
-      gate.renamesOver.mockResolvedValue([{ fromPath: '/a', toPath: '/b' }]);
+      gate.renamesCovering.mockResolvedValue([
+        { fromPath: '/a', toPath: '/b' },
+      ]);
       const dispatcher = createVaultDispatcher(
         buildMapper({ current: ['public'] }),
         gate,
@@ -406,7 +407,7 @@ describe('VaultDispatcher', () => {
     it('still removes at the event path when the rename lookup fails', async () => {
       const { createVaultDispatcher } = await import('./vault-dispatcher');
       const gate = buildGate();
-      gate.renamesOver.mockRejectedValue(new Error('db down'));
+      gate.renamesCovering.mockRejectedValue(new Error('db down'));
       const dispatcher = createVaultDispatcher(
         buildMapper({ current: ['public'] }),
         gate,
@@ -1683,7 +1684,7 @@ describe('VaultDispatcher', () => {
       const { createVaultDispatcher } = await import('./vault-dispatcher');
       const gate = buildGate();
       const lookup = Promise.withResolvers<[]>();
-      gate.renamesOver.mockReturnValueOnce(lookup.promise);
+      gate.renamesCovering.mockReturnValueOnce(lookup.promise);
       const dispatcher = createVaultDispatcher(
         buildMapper({ current: ['public'] }),
         gate,

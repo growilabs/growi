@@ -610,6 +610,14 @@ describe('RenameGate.renamesCovering', () => {
     ]);
   });
 
+  it('records nothing on the rename it returns', async () => {
+    const opId = await createRename();
+
+    await gate.renamesCovering(`${FROM}/x`);
+
+    expect(await changedPageIdsOf(opId)).toEqual([]);
+  });
+
   it.each([
     ['the renamed page itself', FROM],
     ['a sibling sharing the prefix', `${FROM}X/x`],
@@ -630,40 +638,6 @@ describe('RenameGate.renamesCovering', () => {
     await createRename(record);
 
     expect(await gate.renamesCovering(`${FROM}/x`)).toEqual([]);
-  });
-});
-
-describe('RenameGate.renamesOver', () => {
-  it('returns the running and the stopped renames over the path, on either side, and records nothing', async () => {
-    const runningId = await createRename();
-    await createRename({
-      fromPath: `${P}/stopped`,
-      toPath: `${FROM}/moved`,
-      expiresInMs: -(RENAME_STUCK_GRACE_MS + ONE_MINUTE_MS),
-    });
-    await createRename({ fromPath: `${P}/other`, toPath: `${P}/other-to` });
-    await createRename({
-      fromPath: FROM,
-      toPath: `${P}/main-to`,
-      actionStage: PageActionStage.Main,
-    });
-
-    const renames = await gate.renamesOver(`${FROM}/moved/child`);
-
-    expect(
-      [...renames].sort((a, b) => a.fromPath.localeCompare(b.fromPath)),
-    ).toEqual([
-      { fromPath: FROM, toPath: TO },
-      { fromPath: `${P}/stopped`, toPath: `${FROM}/moved` },
-    ]);
-    expect(await changedPageIdsOf(runningId)).toEqual([]);
-  });
-
-  it('returns nothing for the renamed page itself or a path outside every range', async () => {
-    await createRename();
-
-    expect(await gate.renamesOver(FROM)).toEqual([]);
-    expect(await gate.renamesOver(`${P}/fromage`)).toEqual([]);
   });
 });
 

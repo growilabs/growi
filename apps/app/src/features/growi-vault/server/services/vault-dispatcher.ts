@@ -543,27 +543,6 @@ export const createVaultDispatcher = (
     }
   };
 
-  /**
-   * A deleted page may sit on either side of a rename that has not finished,
-   * since the rename moves the folder before the pages (see
-   * growi-vault-gateway design.md, VaultDispatcher). Falls back to the
-   * event's path, so a failed lookup never stops the remove.
-   */
-  const removePathsAcrossRenames = async (
-    pageId: string,
-    eventPath: string,
-  ): Promise<string[]> => {
-    try {
-      return pathsAcrossRenames(eventPath, await gate.renamesOver(eventPath));
-    } catch (error) {
-      logger.warn(
-        { error, pageId },
-        'vault-dispatcher: rename lookup failed, removing at the event path',
-      );
-      return [eventPath];
-    }
-  };
-
   /** Reads no renames when the gate fails, so the removes are still written. */
   const renamesCoveringOrNone = async (
     pagePath: string,
@@ -624,7 +603,12 @@ export const createVaultDispatcher = (
       const { current } = namespaceMapper.computePageNamespaces(page);
       dropPendingUpserts(current, pageId);
       await trackInFlight(async () => {
-        const removePaths = await removePathsAcrossRenames(pageId, pagePath);
+        // A system deletion is not stopped by a rename, so the page may sit
+        // on either side of one (see growi-vault-gateway design.md, VaultDispatcher).
+        const removePaths = pathsAcrossRenames(
+          pagePath,
+          await renamesCoveringOrNone(pagePath),
+        );
         await Promise.all(
           current.flatMap((ns) =>
             removePaths.map((removePath) =>
