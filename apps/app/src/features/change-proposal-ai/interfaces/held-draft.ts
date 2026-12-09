@@ -29,7 +29,7 @@ export type HeldDraftView = {
     readonly pageId: string;
     readonly path: string;
   }[];
-  readonly expiresAt: string;
+  readonly expiresAt?: string; // absent once proposed
 };
 
 export type ConfirmDraftRequest = {

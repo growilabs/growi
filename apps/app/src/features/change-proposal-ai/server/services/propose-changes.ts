@@ -51,7 +51,7 @@ type Rejected = Extract<ProposeChangesToolOutput, { result: 'rejected' }>;
 const pathOf = (op: ResolvedOperation): string =>
   op.type === 'create' ? op.path : op.page.path;
 
-const toCoreInput = (op: ResolvedOperation): CreatableOperationInput => {
+export const toCoreInput = (op: ResolvedOperation): CreatableOperationInput => {
   switch (op.type) {
     case 'edit':
       return {

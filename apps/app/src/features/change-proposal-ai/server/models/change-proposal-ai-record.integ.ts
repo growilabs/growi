@@ -377,6 +377,7 @@ describe('ChangeProposalAiRecord model (Prisma extension)', () => {
         await prisma.changeproposalairecords.completeConfirm(
           draft._id,
           proposalId,
+          ['core-key'],
         ),
       ).toBe(false);
       await prisma.changeproposalairecords.beginConfirm(
@@ -389,6 +390,7 @@ describe('ChangeProposalAiRecord model (Prisma extension)', () => {
         await prisma.changeproposalairecords.completeConfirm(
           draft._id,
           proposalId,
+          ['core-key'],
         ),
       ).toBe(true);
 
@@ -398,6 +400,7 @@ describe('ChangeProposalAiRecord model (Prisma extension)', () => {
       expect(raw).not.toHaveProperty('expiresAt');
       expect(raw).not.toHaveProperty('confirmLeaseUntil');
       expect(raw?.operations).toStrictEqual([]);
+      expect(raw?.aiSuggestedOperationKeys).toStrictEqual(['core-key']);
       expect(
         (await prisma.changeproposalairecords.findProposedRecord(proposalId))
           ?._id,

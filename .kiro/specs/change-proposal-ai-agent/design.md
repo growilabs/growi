@@ -355,9 +355,9 @@ stateDiagram-v2
 - `held` と `cancelled` の記録は `expiresAt` を持ち、TTL 索引で消える。`proposed` の記録は `expiresAt` を持たず、消えない（要件 10.4）。
 
 ### 保留中の案を進める流れ
-1. Proposal 作成者でなければ 404（要件 7.9）。状態が `held` でも、期限（`confirmLeaseUntil`）の過ぎた `proposing` でもなければ 409（要件 7.7）。`expiresAt` が過ぎた `held` も、TTL 索引が消すのを待たずに 409 にする（TTL 索引は約 60 秒ごとにしか消さないため。要件 7.8）。
+1. Proposal 作成者でなければ 404（要件 7.9）。状態が `held` でも、期限（`confirmLeaseUntil`）の過ぎた `proposing` でもなければ 409（要件 7.7）。`expiresAt` が過ぎた `held` も、TTL 索引が消すのを待たずに 409 にする（TTL 索引は約 60 秒ごとにしか消さないため。要件 7.8）。`held` でも作業の期限が過ぎた `proposing` でも、`expiresAt` まで `CONFIRM_LEASE_MS` 以内（または過ぎている）なら 409 にする（作っている途中で TTL 索引に消されないため。サービスの側で確かめる）。
 2. Proposal 作成者が選んだ Change オペレーションの `key` だけを残す。新規作成で置き場所を選び直したものは、選んだ親のパスと、AI が付けたページの名前（パスの最後の部分）からパスを作る。
-3. 残した Change オペレーションの書き込み先で、閲覧範囲の確認をもう一度行う（要件 7.6）。保留にしたときに Proposal 作成者へ示した一覧に無いページが見つかれば、作らずに新しい一覧を保存して 409 `needs_reconfirmation` を返す。閲覧範囲が狭いページがあるのに、Proposal 作成者が「確かめた」を付けていなければ 400 `acknowledgement_required` を返す。
+3. `beginConfirm` で `proposing`（期限つき）にしてから、残した Change オペレーションの書き込み先で、閲覧範囲の確認をもう一度行う（要件 7.6）。`needs_reconfirmation` と `acknowledgement_required` を返すときは、状態を `held` に戻す。保留にしたときに Proposal 作成者へ示した一覧に無いページが見つかれば、作らずに新しい一覧を保存して 409 `needs_reconfirmation` を返す。閲覧範囲が狭いページがある、または保留の理由に `read-record-incomplete` がある（要件 5.6）のに、Proposal 作成者が「確かめた」を付けていなければ 400 `acknowledgement_required` を返す。
 4. core の `createProposal` で作る（要件 7.5）。保留中の案が `basedOn` を持てば、そのまま渡す（要件 13.6）。`trigger` には、この route の `addActivity` が作った activity を `{ kind: 'request', activityId: res.locals.activity._id }` として渡す。core は作成（`CHANGE_PROPOSAL_CREATE`）だけを、この activity に記録する。作成の直後の自動適用は、core が `background` の別の activity として記録する（そのとき core は、要求の `ip` と `endpoint` を引き継ぐ）。断られたら状態を `held` に戻し、`ServiceError` を「core の誤りの対応表」のとおりに返す。core の誤りが持つ `index`（core に渡した並びの番号）は、その Change オペレーションの `key` に置き換えて返す。作れたら状態を `proposed` にし、`proposalId` を記録し、`expiresAt` を消す。
 
 ## Requirements Traceability
@@ -588,9 +588,9 @@ function decideProposalRoute(input: {
 | `findDraftForRequester(id, requesterId)` | 保留中の案の取得 | `findFirst`（`id` と `requester`） | — |
 | `findProposedRecord(proposalId)` | AI の記録の取得 | `findFirst`（`proposalId` と `state: 'proposed'`） | — |
 | `saveNarrowerReads(id, requesterId, operations)` | 進める前の確かめ直しで、新しい一覧を保存する | where: `id`・`requester`・`state: 'held'`。data: `operations: { set: … }`（要素ごとの `narrowerReadPageIds` を新しくした配列） | 読み直して 404 か 409 を返す |
-| `beginConfirm(id, requesterId, now)` | `held` → `proposing` | where: `id`・`requester`、かつ「`state: 'held'` で `expiresAt > now`」または「`state: 'proposing'` で `confirmLeaseUntil < now`」。data: `state: 'proposing'`、`confirmLeaseUntil: now + CONFIRM_LEASE_MS` | 読み直して 404（無い、Proposal 作成者でない）か 409 `not_held` を返す |
-| `returnToHeld(id)` | core が断った | where: `id`・`state: 'proposing'`。data: `state: 'held'`、`confirmLeaseUntil: { unset: true }` | ログに残す（期限が切れて、別の要求が進め直している） |
-| `completeConfirm(id, proposalId)` | `proposing` → `proposed` | where: `id`・`state: 'proposing'`。data: `state: 'proposed'`、`proposalId`、`expiresAt: { unset: true }`、`operations: { set: [] }`、`confirmLeaseUntil: { unset: true }` | ログに残す（同上） |
+| `beginConfirm(id, requesterId, now)` | `held` → `proposing` | where: `id`・`requester`、かつ「`state: 'held'` で `expiresAt > now`」または「`state: 'proposing'` で `confirmLeaseUntil < now`」。data: `state: 'proposing'`、`confirmLeaseUntil: now + CONFIRM_LEASE_MS` | 読み直して 404（無い、Proposal 作成者でない）か 409 `not_held` を返す。`expiresAt` まで `CONFIRM_LEASE_MS` 以内の案は、呼ぶ前にサービスが 409 `not_held` で断る |
+| `returnToHeld(id)` | core が断った・確かめ直しで止めた・途中で例外が起きた | where: `id`・`state: 'proposing'`。data: `state: 'held'`、`confirmLeaseUntil: { unset: true }` | ログに残す（期限が切れて、別の要求が進め直している） |
+| `completeConfirm(id, proposalId, aiSuggestedOperationKeys)` | `proposing` → `proposed` | where: `id`・`state: 'proposing'`。data: `state: 'proposed'`、`proposalId`、`expiresAt: { unset: true }`、`operations: { set: [] }`、`aiSuggestedOperationKeys: { set: … }`（選んだ AI の提案にあたる、作られた Change Proposal の core の `key`。`getForViewer` の `index` で対応を取り、読み直しに失敗したら `[]` にしてログに残す）、`confirmLeaseUntil: { unset: true }` | ログに残す（同上） |
 | `cancelHeld(id, requesterId, now)` | `held` → `cancelled` | where: `id`・`requester`・`state: 'held'`・`expiresAt > now`。data: `state: 'cancelled'`、`expiresAt: now + CANCELLED_TTL_SECONDS` | 読み直して 404 か 409 `not_held` を返す |
 | `markThreadDeleted(threadId, at)` | 会話を消したとき | `updateMany`（`threadId`）。data: `threadDeletedAt: at` | — |
 | `startLedger(…)` | 読んだページの記録を始める | `create`。`P2002`（`threadId` の一意の索引の違反）が返ったら、すでに始まっているとみなす | — |
@@ -928,7 +928,7 @@ function resolveGrowiAgentTools(ctx: RequestContext<MastraRequestContextShape>):
   - 承認の応答（`{ result: ApplyResult }`）: `type` が `done` なら、`results` の各要素について、`key` が同じ Change オペレーションを含むページの行に、状態と理由を出す。`in-progress` なら、適用の途中であることを出し、取り直す。
   - 取り消しの応答（`{ result: RevertResult }`）: `operations` の各要素を、`key` が同じ Change オペレーションを含むページの行に出す。`outcome` が `reverted` なら取り消し済み、`revert-refused` なら `reason`（`RevertRefusalReason`）、`skipped` なら理由 `page-being-edited` を出す（要件 9.4）。`revertProposalId` は表示に使わない。
   - Proposal 承認者向けの出し分けは持たない。チャットの画面は会話を持つ Proposal 作成者だけが見るので、`ProposalCard` が core から受け取るのは、いつも Proposal 作成者に返す内容である。Proposal 承認者の承認・却下・放棄の記録は出さない（Out of Boundary）。
-- `HeldDraftCard`: `useHeldDraft(draftId)` で取る。AI の提案である Change オペレーションは「AI の提案」の印を付け、最初は選ばれていない（要件 4.6・4.7）。閲覧範囲が狭いページの一覧を出し、一覧があるときは「確かめた」のチェックを付けないと進められない（要件 5.7・5.8）。ユーザーが指定していない場所への新規作成には、`usePlacementCandidates`（`POST /_api/v3/ai-tools/suggest-path`、本文を渡す）で取った候補を出し、選べるようにする（要件 3.7）。`needs_reconfirmation` が返ったら、新しい一覧で出し直す。core が断ったとき（「core の誤りの対応表」の値）は理由を出す。`target_unavailable` と `base_revision_changed` では、返った `key` の Change オペレーションに理由を出し、その Change オペレーションを外して進めるか、やめて AI に頼み直すかを Proposal 作成者が選べるようにする。`based_on_unavailable` と `based_on_operation_not_eligible` では、オリジナルの Proposal の状態が変わったことを出す（Change オペレーションの `key` は付かない）。
+- `HeldDraftCard`: `useHeldDraft(draftId)` で取る。AI の提案である Change オペレーションは「AI の提案」の印を付け、最初は選ばれていない（要件 4.6・4.7）。閲覧範囲が狭いページの一覧を出し、一覧があるとき、または保留の理由に `read-record-incomplete` があるときは、「確かめた」のチェックを付けないと進められない（要件 5.7・5.8）。ユーザーが指定していない場所への新規作成には、`usePlacementCandidates`（`POST /_api/v3/ai-tools/suggest-path`、本文を渡す）で取った候補を出し、選べるようにする（要件 3.7）。`needs_reconfirmation` が返ったら、新しい一覧で出し直す。core が断ったとき（「core の誤りの対応表」の値）は理由を出す。`target_unavailable` と `base_revision_changed` では、返った `key` の Change オペレーションに理由を出し、その Change オペレーションを外して進めるか、やめて AI に頼み直すかを Proposal 作成者が選べるようにする。`based_on_unavailable` と `based_on_operation_not_eligible` では、オリジナルの Proposal の状態が変わったことを出す（Change オペレーションの `key` は付かない）。
 - `OperationRow` と `OperationDiff`: 編集は、core の `baseRevisionId` で `GET /_api/v3/revisions/:id?pageId=` の本文を取り、LF にそろえてから `proposedBody` と比べた差分を出す。新規作成は本文を、移動は移動元と移動先を出す（要件 8.2）。差分の部品は、開いたときに遅れて読み込む。差分は `diff` で作り、diff2html の設定は core の `client/shared/diff2html-options.ts` から取り、CSS は core の `client/shared/` の vendor-styles（`diff2html.vendor-styles.prebuilt`）を読み込む。本 spec では diff2html の vendor-styles を別に作らない。
 - 文言:
   - Change オペレーションの種類・状態・理由・戻せない理由の言葉は、core の `client/shared/` の表から `change_proposal.*` のキーを引く。本 spec は同じ言葉の表やキーを持たない。
@@ -1002,7 +1002,6 @@ type ChangeProposalAiRecordDocument = {
   readonly modelLabel: string;                // max MODEL_LABEL_MAX_CODE_POINTS (core server barrel, 100 code points)
   readonly holdReasons?: readonly HoldReason[];
   readonly operations?: readonly DraftOperation[];       // held only
-  readonly acknowledgedNarrowerReadPageIds?: readonly string[];
   readonly readPages: readonly { readonly pageId: string; readonly path: string }[];
   readonly aiSuggestedOperationKeys: readonly string[];
   readonly basedOn?: BasedOn;                 // follow-up / rework request of the run; passed to createProposal on confirm
@@ -1084,7 +1083,6 @@ model changeproposalairecords {
   modelLabel                      String
   holdReasons                     String[]
   operations                      ChangeproposalairecordsOperations[]
-  acknowledgedNarrowerReadPageIds String[]                            @db.ObjectId
   readPages                       ChangeproposalairecordsReadPages[]
   aiSuggestedOperationKeys        String[]
   basedOn                         ChangeproposalairecordsBasedOn?
@@ -1177,7 +1175,7 @@ type HeldDraftView = {
     readonly proposedBody?: string;           // edit/create
   }[];
   readonly narrowerReadPages: readonly { readonly pageId: string; readonly path: string }[];
-  readonly expiresAt: string;
+  readonly expiresAt?: string; // absent once proposed
 };
 type ConfirmDraftRequest = {
   readonly includeOperationKeys: readonly string[];

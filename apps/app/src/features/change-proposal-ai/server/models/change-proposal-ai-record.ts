@@ -64,7 +64,6 @@ const toRecordDocument = (
     toMember(HOLD_REASONS, r, 'hold reason'),
   ),
   operations: row.operations.map(toDraftOperation),
-  acknowledgedNarrowerReadPageIds: [...row.acknowledgedNarrowerReadPageIds],
   readPages: row.readPages.map((p) => ({ pageId: p.pageId, path: p.path })),
   aiSuggestedOperationKeys: [...row.aiSuggestedOperationKeys],
   ...(row.basedOn == null
@@ -144,7 +143,6 @@ export const extension = Prisma.defineExtension((client) => {
             summary: input.summary,
             modelLabel: input.modelLabel,
             readPages: input.readPages.map((p) => ({ ...p })),
-            acknowledgedNarrowerReadPageIds: [],
             ...(input.basedOn == null
               ? {}
               : {
@@ -298,9 +296,11 @@ export const extension = Prisma.defineExtension((client) => {
           return written;
         },
 
+        // aiSuggestedOperationKeys: keys of the created proposal's operations, replacing the draft keys
         async completeConfirm(
           id: string,
           proposalId: string,
+          aiSuggestedOperationKeys: readonly string[],
         ): Promise<boolean> {
           if (!isValidObjectId(id) || !isValidObjectId(proposalId)) {
             return false;
@@ -317,6 +317,9 @@ export const extension = Prisma.defineExtension((client) => {
                 proposalId,
                 expiresAt: { unset: true },
                 operations: { set: [] },
+                aiSuggestedOperationKeys: {
+                  set: [...aiSuggestedOperationKeys],
+                },
                 confirmLeaseUntil: { unset: true },
               },
             }),

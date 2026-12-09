@@ -333,26 +333,25 @@ model auditlog_es_sync_status {
 }
 
 model changeproposalairecords {
-  id                              String                              @id @default(auto()) @map("_id") @db.ObjectId
-  v                               Int                                 @default(0) @map("__v")
-  requester                       String                              @db.ObjectId
-  threadId                        String
-  threadDeletedAt                 DateTime?
-  runId                           String
-  state                           String
-  proposalId                      String?                             @db.ObjectId
-  summary                         String
-  modelLabel                      String
-  holdReasons                     String[]
-  operations                      ChangeproposalairecordsOperations[]
-  acknowledgedNarrowerReadPageIds String[]                            @db.ObjectId
-  readPages                       ChangeproposalairecordsReadPages[]
-  aiSuggestedOperationKeys        String[]
-  basedOn                         ChangeproposalairecordsBasedOn?
-  confirmLeaseUntil               DateTime?
-  expiresAt                       DateTime?
-  createdAt                       DateTime                            @default(now())
-  updatedAt                       DateTime                            @updatedAt
+  id                       String                              @id @default(auto()) @map("_id") @db.ObjectId
+  v                        Int                                 @default(0) @map("__v")
+  requester                String                              @db.ObjectId
+  threadId                 String
+  threadDeletedAt          DateTime?
+  runId                    String
+  state                    String
+  proposalId               String?                             @db.ObjectId
+  summary                  String
+  modelLabel               String
+  holdReasons              String[]
+  operations               ChangeproposalairecordsOperations[]
+  readPages                ChangeproposalairecordsReadPages[]
+  aiSuggestedOperationKeys String[]
+  basedOn                  ChangeproposalairecordsBasedOn?
+  confirmLeaseUntil        DateTime?
+  expiresAt                DateTime?
+  createdAt                DateTime                            @default(now())
+  updatedAt                DateTime                            @updatedAt
 
   // Unique + partial ({ proposalId: { $type: 'objectId' } }) in the migration
   // 20261209120000-add-change-proposal-ai-indexes. Not @unique: `prisma db push`

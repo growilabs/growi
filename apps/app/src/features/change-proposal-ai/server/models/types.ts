@@ -43,7 +43,6 @@ export type ChangeProposalAiRecordDocument = {
   readonly modelLabel: string;
   readonly holdReasons?: readonly HoldReason[];
   readonly operations?: readonly DraftOperation[];
-  readonly acknowledgedNarrowerReadPageIds?: readonly string[];
   readonly readPages: readonly ReadPage[];
   readonly aiSuggestedOperationKeys: readonly string[];
   readonly basedOn?: BasedOn;
