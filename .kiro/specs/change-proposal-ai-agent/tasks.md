@@ -227,6 +227,26 @@
   - _Requirements: 11.2_
   - _Depends: 5.4_
 
+- [ ] 8. 実装中に決めた見直し（2026-12-09 にユーザーが決めた）
+- [ ] 8.1 最上位のページは、はっきりした言葉かページの ID のリンクで書かれたときだけ指定とみなす
+  - `/` という文字だけでは最上位のページを指定したことにしない。5 言語それぞれの「トップページ」「ルートページ」にあたる言葉の一覧を 1 つの定数で持ち、ユーザーの文にその言葉が前後を区切られて現れたとき、または最上位のページの ID のリンクがあるときだけ、最上位のページを指定とみなす。最上位のページを置き場所の親として数えない決まり（要件 4.5）は変えない
+  - 書き込みの指示（`WRITE_INSTRUCTIONS`）に、最上位のページと判断するのは上のはっきりした言葉があるときだけにすること、書き換える対象や新しく作るページのパスに確信が持てないときは書き込みの道具を呼ぶ前にユーザーに尋ねることを足す（指示を足すのは 5.3 で、ここでは design の文を直す）
+  - requirements.md の要件 4 と 6 の末尾に受け入れ基準を足し（番号は付け直さない）、design.md の区切りの規則と `WRITE_INSTRUCTIONS` の説明を直す
+  - 単体試験で、`/` だけでは最上位のページが指定にならないこと、5 言語の言葉のそれぞれで指定になること、言葉が別の語の一部のときは当てはまらないこと、ID のリンクでは指定になることを確かめている
+  - _Requirements: 4.1, 4.2, 4.5_
+  - _Boundary: Domain Pure Functions（user-specified-targets）, requirements.md, design.md_
+- [ ] 8.2 保留中の案を進める求めに、画面に出した閲覧範囲が狭いページの ID の一覧を入れる
+  - 進める求めは、確かめた閲覧範囲が狭いページの ID の一覧を持つ。サーバーは、確かめ直しで見つかった閲覧範囲が狭いページがすべてその一覧に入っているときだけ作り、入っていないページがあれば作らずに新しい一覧を返す。記録が欠けて保留になった案は、これまでどおり「確かめた」の明示を要る
+  - design.md の `ConfirmDraftRequest` と進める流れ、REST の API の検査を合わせて直す
+  - 結合試験で、一覧に無いページが新しく見つかったときに作られないこと（同じ求めを 2 回続けて送っても、2 回目が新しい一覧を確かめていなければ作られないこと）、一覧がそろっていれば作られることを確かめている
+  - _Requirements: 5.8, 7.6_
+  - _Boundary: HeldDraftService, ChangeProposalAi Routes, interfaces/held-draft.ts, design.md_
+- [ ] 8.3 保留中の案に元の本文を保存しない
+  - 保留中の案の編集の Change オペレーションから `normalizedBase` を除く（保存したあとどこからも読まれず、衝突は core が元のリビジョンの ID で見つけるため）。schema・model の型・変換・組み立ての結果の受け渡しを合わせて直し、design.md の該当の行を直す
+  - 既存の結合試験を通し、保留中の案の文書に元の本文が無いことを確かめている
+  - _Requirements: 7.4_
+  - _Boundary: AiRecord Model, schema.prisma, ResolveOperations, design.md_
+
 ## Implementation Notes
 
 - 1.2: 機能の server の barrel（`features/change-proposal-ai/server/index.ts`）は、後のタスクの関数（read-ledger・propose-changes・ai-record-service・`createChangeProposalAiRouter`）をすでに export している。後のタスクは仮のファイルの中身を書き、barrel は書き換えない。会話の後始末（5.5）は `deleteLedger` と `markThreadDeleted` を直接呼ぶ。HeldDraftService は router の内側だけで使うので barrel に入れない。
