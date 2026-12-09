@@ -233,17 +233,15 @@ describe('GROWI Vault — clone E2E contract', () => {
       body: '# grant change target\nsentinel:grant-change\n',
       pageId,
     });
-    await db()
-      .collection('pages')
-      .insertOne({
-        _id: pageId,
-        path,
-        grant: PageGrant.GRANT_OWNER,
-        grantedGroups: [],
-        grantedUsers: [grantedUserId],
-        status: 'published',
-        revision: revisionId,
-      });
+    await db().collection('pages').insertOne({
+      _id: pageId,
+      path,
+      grant: PageGrant.GRANT_PUBLIC,
+      grantedGroups: [],
+      grantedUsers: [],
+      status: 'published',
+      revision: revisionId,
+    });
 
     const onlyMeGrantState = {
       grant: PageGrant.GRANT_OWNER,
@@ -255,7 +253,7 @@ describe('GROWI Vault — clone E2E contract', () => {
     const handlePageUpdate = createVaultPageUpdateHandler(
       dispatcher,
       vaultNamespaceMapper,
-      // The page is never stored; the grant-changing update reads this back.
+      // The grant-changing update reads back the grant stored below.
       async () => onlyMeGrantState,
     );
     const pageWith = (
@@ -292,6 +290,9 @@ describe('GROWI Vault — clone E2E contract', () => {
 
     await expectCloneEventually(VAULT_E2E_CONFIG.admin.pat, 'has the file');
 
+    await db()
+      .collection('pages')
+      .updateOne({ _id: pageId }, { $set: onlyMeGrantState });
     await handlePageUpdate(pageWith(onlyMeGrantState), {
       previousGrant: PageGrant.GRANT_PUBLIC,
       previousGrantedGroups: [],
