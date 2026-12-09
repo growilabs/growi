@@ -29,6 +29,7 @@
 - 書き込みの道具の中から suggest-path を呼ぶこと（候補は画面から取る）
 - 外部の `@growi/mcp-server` の書き換え
 - Change オペレーションの種類・状態・理由の言葉の表と、diff2html の設定と見た目を本 spec で持つこと（core の `client/shared/` を使う）
+- Proposal 承認者と Proposal の目的を指定する入口、チャットの画面での Proposal 承認者の承認・却下・放棄の記録の表示、チャットが使えなくなった後の承認の場所（Out of Boundary を参照）
 
 ## Boundary Commitments
 
@@ -57,23 +58,25 @@
 - チャットの入力欄の部品（`PageMentionInput`）
 - suggest-path の API と、その中の AI
 - 閲覧できるかの判定の規則。既存の `Page.findByIdAndViewer` / `findByPathAndViewer` / `findByIdsAndViewer` と、子孫のグループの足し方（`findGroupsWithDescendantsById`）を使う
+- Proposal 承認者と Proposal の目的を指定する入口と、チャットの画面に Proposal 承認者の承認・却下・放棄の記録を出すこと。承認者向けの画面（レビュー待ちの一覧、承認・却下・放棄の画面）と一緒に足す（umbrella の roadmap.md の「残っている作業」）。それまで本 spec は、core に Proposal 承認者も Proposal の目的も渡さない
+- 会話を削除した後や、AI の機能を無効にした後に、Proposal 作成元が `ai-chat` (AI チャット) の `open` (進行中) の Proposal を承認する場所（viewer に今後作る承認の画面）。それまでは、そうした Proposal は core の期限（初期値 30 日）で期限切れになるのを待つ
 
 ### Allowed Dependencies
-- `change-proposal-core` の公開されたもの: 機能の server の barrel（`createProposal`・取得のサービスの `getForViewer`・`readChangeProposalSettings`）、`features/change-proposal/interfaces`（型・決まった値・`MAX_TOTAL_BODY_BYTES`、`api.ts` の `ChangeProposalView` / `OperationView` / `ApplyResult` / `RevertResult`、後続・見直しの `BasedOn` / `BasedOnRelation` / `BASED_ON_ELIGIBLE_STATUSES`、`RequesterProposalState`、`ProposalLinkView`）、画面向けの共通の部品 `features/change-proposal/client/shared/`（Change オペレーションの種類・状態・理由・戻せない理由・Proposal のライフサイクル・つながりの言葉の表と適用率の文言、`toAchievementPercent`・`selectRemainingOperations`・`formatProposalShortId`、diff2html の設定と見た目）、REST の API（`/_api/v3/change-proposals/...`、画面から）
+- `change-proposal-core` の公開されたもの: 機能の server の barrel（core のサービスを作る `createChangeProposalService` と、その型 `ChangeProposalService`・`CreateProposalRequest`・`CreateProposalResult`・`ServiceError`、`readChangeProposalSettings`、`MODEL_LABEL_MAX_CODE_POINTS`。本 spec が使うのは、そのサービスの `createProposal` と `getForViewer` の 2 つの関数）、`features/change-proposal/interfaces`（型・決まった値・`MAX_TOTAL_BODY_BYTES`、`api.ts` の `ChangeProposalView` / `OperationView` / `ApplyResult` / `RevertResult`、後続・見直しの `BasedOn` / `BasedOnRelation` / `BASED_ON_ELIGIBLE_STATUSES`、`RequesterProposalState`、`ProposalLinkView`）、画面向けの共通の部品 `features/change-proposal/client/shared/`（Change オペレーションの種類・状態・理由・戻せない理由・Proposal のライフサイクル・つながりの言葉の表と適用率の文言、`toAchievementPercent`・`selectRemainingOperations`・`formatProposalShortId`、diff2html の設定と見た目）、REST の API（`/_api/v3/change-proposals/...`、画面から）
 - `change-proposal-viewer` の `features/change-proposal/client/viewer/components/requester-only-sections.ts`（Proposal 作成元ごとの Proposal 作成者向けの部品の表。`'ai-chat'` の行を足すだけ）と `requester-action-slots.ts`（Proposal 作成元ごとの Proposal 作成者向けの操作の部品の表。`'ai-chat'` の行を足すだけ）
 - `apps/app/src/server/models/`（`Page`・`Revision`・`AccessToken`・`UserGroup`）と `features/external-user-group` の `ExternalUserGroup`
 - `apps/app/prisma/schema.prisma` と `apps/app/src/utils/prisma.ts`（`createPrisma()` に本 spec の 2 つの拡張を登録する）
 - `@growi/core` の型と純関数（`pagePathUtils` など）。本 spec で `applyStringEdits` を足す
 - `features/mastra/` の Agent・memory・request context・model の表示名の処理（AI の SDK を使う部分だけが使う）
 - 画面: `@ai-sdk/react` の `useChat` の部品、SWR、`diff`、`diff2html`、既存の `apiv3Get` / `apiv3Post`、チャット画面を開く既存の処理（`features/mastra/client/status/chat-sidebar.tsx` の `openChat`）
-- 依存の向き: `@growi/core` → `features/change-proposal-ai/interfaces` → `features/change-proposal-ai/server/domain`（純関数）→ `server/models` → `server/services` → `server/routes`。`features/mastra/server` → `features/change-proposal-ai/server/services`（逆は無い）。画面では、viewer の表（`features/change-proposal`）が `features/change-proposal-ai/client/record` の `AiRecordSection` を、`'ai-chat'` の行から `import()` で遅れて読み込む。同じく `requester-action-slots.ts` の `'ai-chat'` の行が `features/change-proposal-ai/client/actions` の 2 つの部品を `import()` で遅れて読み込む。この 2 つが `features/change-proposal` から本機能へ向かう依存のすべてで、どちらも静的な import ではない。`features/change-proposal-ai` は `@mastra/*`・`ai`・`@ai-sdk/*` を import しない。`utils/prisma.ts` は `features/change-proposal-ai/server/models/` の 2 つのファイルを直接 import する（起動時に読み込まれるので、この 2 つのファイルは Prisma・logger のほかに import を持たない）。画面の部品が `features/mastra` から読むのは、`features/mastra/interfaces` の型（`import type`）と、`AiRecordSection` と `client/actions` の部品が使う `features/mastra/client/status/chat-sidebar.tsx` の `openChat` / `openChatAndSend`（React と jotai だけを import する module）だけである
+- 依存の向き: `@growi/core` → `features/change-proposal-ai/interfaces` → `features/change-proposal-ai/server/domain`（純関数）→ `server/models` → `server/services` → `server/routes`。`features/mastra/server` → `features/change-proposal-ai/server/services`（逆は無い）。`features/mastra` は、core のサービスを本 spec の server の barrel（`createCoreServiceGetter`）を通して得る。core の設定を読む `readChangeProposalSettings` と `MODEL_LABEL_MAX_CODE_POINTS` は、core の server の barrel から直接使う。画面では、viewer の表（`features/change-proposal`）が `features/change-proposal-ai/client/record` の `AiRecordSection` を、`'ai-chat'` の行から `import()` で遅れて読み込む。同じく `requester-action-slots.ts` の `'ai-chat'` の行が `features/change-proposal-ai/client/actions` の 2 つの部品を `import()` で遅れて読み込む。この 2 つが `features/change-proposal` から本機能へ向かう依存のすべてで、どちらも静的な import ではない。`features/change-proposal-ai` は `@mastra/*`・`ai`・`@ai-sdk/*` を import しない。`utils/prisma.ts` は `features/change-proposal-ai/server/models/` の 2 つのファイルを直接 import する（起動時に読み込まれるので、この 2 つのファイルは Prisma・logger のほかに import を持たない）。画面の部品が `features/mastra` から読むのは、`features/mastra/interfaces` の型（`import type`）と、`AiRecordSection` と `client/actions` の部品が使う `features/mastra/client/status/chat-sidebar.tsx` の `openChat` / `openChatAndSend`（React と jotai だけを import する module）だけである
 
 ### Revalidation Triggers
 次の変更をしたときは、結合を確かめ直す。
 - `proposeChangesTool` の出力の形（`ProposeChangesToolOutput`）。チャット画面の表示が読み、会話の記録（memory）にも残るので、古い形の出力も表示できるようにする
 - AI の記録の API の応答の形（`AiRecordView`）と、Proposal 作成者だけに返す扱い。`change-proposal-viewer` の詳細ページが使う
-- core の `createProposal` の入力と結果の形（任意の `trigger: ApplyTrigger` を含む）、`ServiceError` の値（「core の誤りの対応表」がすべての値を扱う）、`OperationView` / `ChangeProposalView` の形、`ApplyResult` / `RevertResult` の形（Change オペレーションを `key` で指す）、Change オペレーションの状態と理由の値、承認の単位
-- core が barrel から export するもの（`createProposal`・`getForViewer`・`readChangeProposalSettings`）と、`interfaces` の `MAX_TOTAL_BODY_BYTES`
+- core のサービスの `createProposal` の入力と結果の形（任意の `trigger: ApplyTrigger` を含む）と `getForViewer` の形、`ServiceError` の値（「core の誤りの対応表」がすべての値を扱う）、`OperationView` / `ChangeProposalView` の形、`ApplyResult` / `RevertResult` の形（Change オペレーションを `key` で指す）、Change オペレーションの状態と理由の値、承認の単位
+- core が barrel から export するもの（`createChangeProposalService(crowi)` の形、`readChangeProposalSettings`、`MODEL_LABEL_MAX_CODE_POINTS`）と、`interfaces` の `MAX_TOTAL_BODY_BYTES`
 - core の `client/shared/` の言葉の表と diff2html の設定の形、詳細ページの URL を作る `buildProposalHref`。チャット画面の表示が使う
 - viewer の `requester-only-sections.ts` の部品の props（`{ proposalId: string }`）と、Proposal 作成者にだけ場所を出す条件。`AiRecordSection` はこの形に合わせている
 - ユーザーが指定したページの決め方（区切りの規則）と、閲覧範囲の比べ方の規則
@@ -85,13 +88,12 @@
 - viewer の `requester-action-slots.ts` の部品の props（`ProposalActionSlotProps = { proposal: ChangeProposalView }`、`OperationActionSlotProps = { proposal: ChangeProposalView; operation: OperationView }`）と、場所を出す条件（Proposal 作成者だけ）。`ProposalFollowUpAction` と `OperationReworkAction` はこの形に合わせている
 - チャットの API の入力の `proposalBase` の形と上限（`MAX_PROPOSAL_BASE_KEYS`）、チャットの送信の部品（transport の `prepareSendMessagesRequest`）が呼び出しごとの `body` を残すこと
 - Prisma の版を上げたとき（条件付きの更新を 1 回の処理として扱えることを、保留中の案を同時に 2 回進める結合試験と、読んだページの記録を同時に足す結合試験で確かめ直す。research.md の「2 つの新しいコレクションは Prisma で読み書きし、索引は migration で作る」）
-- core の Proposal 承認者の機能（core の要件 15–22）。次の core の契約は、本 spec がこれまで前提にしてきた形と違うので、Proposal 承認者を指定する入口を作るとき（または core との結合を確かめ直すとき）に確かめ直す:
-  - `createProposal` の入力に、省略できる `purpose` と `reviewers` がある。`follow-up` (後続) Proposal・`rework` (見直し) Proposal で `reviewers` を省くと、オリジナルの Proposal の Proposal 承認者を引き継ぐ。Proposal 作成者以外の Proposal 承認者がいる Change Proposal は、自動適用の方針にかかわらず作成の直後に適用されない
-  - `createProposal` が返す誤りに、`reviewers-disabled`・`reviewer-not-found` と、`input-rejected` の `too-many-reviewers`・`purpose-too-long`・`invalid-reviewer` がある。「core の誤りの対応表」はすべての値を扱う前提なので、この 5 つを表に入れる
-  - 承認の入口は core の `approve(proposalId, actor, operationKeys?)`（`actor` は利用者・経路・`ApplyTrigger`）で、Proposal 作成者と Proposal 承認者に共通である。承認の応答（`ApplyResult`）の `in-progress` に、省略できる `results`（見える Change オペレーションの読み直した状態）がある（既存の読み手にとっては追加の項目）。Proposal 作成者が提出後に閲覧できなくなったページの Change オペレーションは、承認の対象にならず、`failed` (適用失敗) ではなく `pending` (適用待ち) のまま残る
-  - core は `pending` (適用待ち) の Change オペレーションを Proposal 承認者にも返す。本 spec の承認・スキップ・破棄の画面は Proposal 作成者だけを前提にしているので、Proposal 承認者向けに出し分けるかは別に判断する
+- core の Proposal 承認者の機能（core の要件 15–22）。本 spec は Proposal 承認者も Proposal の目的も core に渡さない（Out of Boundary）。その入口を承認者向けの画面と一緒に足すとき（または core との結合を確かめ直すとき）に、次の core の契約を確かめ直す:
+  - `createProposal` の入力に、省略できる `purpose` と `reviewers` がある。`follow-up` (後続) Proposal・`rework` (見直し) Proposal で `reviewers` を省くと、オリジナルの Proposal の Proposal 承認者を引き継ぐ（core の要件 22.4）。Proposal 作成者以外の Proposal 承認者がいる Change Proposal は、自動適用の方針にかかわらず作成の直後に適用されない（core の要件 15.11）。core は `pending` (適用待ち) の Change オペレーションの変更後の本文を Proposal 承認者にも返す（core の要件 19.2）。この引き継ぎと本文の返し方が、Proposal 作成者の確認が要る案を core に渡す前に止める理由の一部である（research.md の「確認が要る案は、core に渡す前に保留にする」）
+  - `createProposal` が返す誤りのうち、`reviewers-disabled`・`reviewer-not-found` と、`input-rejected` の理由の `too-many-reviewers`・`purpose-too-long`・`invalid-reviewer` は、`reviewers` か `purpose` を渡したときだけ返る。本 spec は渡さないので、「core の誤りの対応表」は前の 2 つを予期しない誤りとして扱う。入口を足すときは、断られた理由を Proposal 作成者に伝える行に変える
+  - 承認の入口は core の `approve(proposalId, actor, operationKeys?)`（`actor` は利用者・経路・`ApplyTrigger`）で、Proposal 作成者と Proposal 承認者に共通である。承認の応答（`ApplyResult`）の `in-progress` に、省略できる `results`（見える Change オペレーションの読み直した状態）がある。Proposal 作成者が提出後に閲覧できなくなったページの Change オペレーションは、承認の対象にならず、`failed` (適用失敗) ではなく `pending` (適用待ち) のまま残る
   - activity に新しい 5 つの action（承認・却下・放棄・Proposal 承認者の追加・削除）があり、その snapshot は経路の項目 `reviewChannel`（AI の道具からは `'ai-tool'`）を持つ。通知に新しい種類（snapshot の `kind` が `review-request`・`review-result`）があり、その action はきっかけになった activity のものである（本 spec は通知の action を読まない）
-  - core は、設定キー `app:changeProposalReviewersEnabled`（初期値は無効）が有効になるまで、Proposal 承認者の指定と追加を受け付けない。本 spec の Proposal 承認者の指定の入口が入ったあとで有効にする
+  - core は、設定キー `app:changeProposalReviewersEnabled`（初期値は無効）が有効になるまで、Proposal 承認者の指定と追加を受け付けない。有効にするのは、承認者向けの画面と本 spec の Proposal 承認者の指定の入口が入ったあとにする
 
 ## Architecture
 
@@ -171,7 +173,7 @@ apps/app/src/features/change-proposal-ai/
 │   ├── held-draft.ts               # HeldDraftView, ConfirmDraftRequest/Result, HoldReason
 │   └── ai-record.ts                # AiRecordView
 ├── server/
-│   ├── index.ts                    # Barrel: proposeChanges, readLedger API, route factory, thread cleanup
+│   ├── index.ts                    # Barrel: proposeChanges, createCoreServiceGetter, readLedger API, route factory, thread cleanup
 │   ├── no-eager-ai-imports.spec.ts # Drift: no @mastra / ai / @ai-sdk reachable from this feature or boot entrypoints
 │   ├── domain/                     # Pure functions only, each with a co-located *.spec.ts
 │   │   ├── index.ts
@@ -187,6 +189,7 @@ apps/app/src/features/change-proposal-ai/
 │   │   ├── to-draft-operation.ts           # Pure: Prisma composite row -> DraftOperation union
 │   │   └── to-draft-operation.spec.ts
 │   ├── services/
+│   │   ├── core-service.ts                 # createCoreServiceGetter: lazily builds one core ChangeProposalService per caller (same form as core's router)
 │   │   ├── write-capability.ts             # whether to offer the write tool for this run
 │   │   ├── read-ledger.ts                  # record reads, load ledger state, delete on thread removal
 │   │   ├── audience-facts.ts               # load grant facts; narrower reads per write target (shared by propose and confirm)
@@ -236,8 +239,8 @@ apps/app/src/features/mastra/server/services/mastra-modules/
 - `packages/core/src/utils/index.ts` — `string-edits` を export する
 - `.changeset/*.md` — `@growi/core` に関数を足す changeset（minor）
 - `apps/app/src/features/mastra/server/services/mastra-modules/agents/growi-agent.ts` — `instructions` と `tools` を request context から決める関数にする。読み取りの道具を `withReadRecording` を通して登録する。登録名（`fullTextSearchTool` / `getPageContentTool`）は変えない
-- `apps/app/src/features/mastra/server/services/mastra-modules/types/request-context.ts` — 任意の `writeCapability?: WriteCapability`（常に入れる）、`changeProposal?: ChangeProposalRunContext`（書き込みの道具を渡す実行だけで入れる。後続・見直しの依頼の実行では `basedOn` を含む）、`readRecording?: ReadRecordingContext`（書き込み機能が有効なときだけ入れる）を足す
-- `apps/app/src/features/mastra/server/routes/post-message.ts` — `WriteCapability` の判断、読んだページの記録の準備、request context の値の追加（入力の `proposalBase` を `changeProposal.basedOn` に入れる）、段数の上限の切り替え
+- `apps/app/src/features/mastra/server/services/mastra-modules/types/request-context.ts` — 任意の `writeCapability?: WriteCapability`（常に入れる）、`changeProposal?: ChangeProposalRunContext`（書き込みの道具を渡す実行だけで入れる。core のサービスの実体 `coreService` を含み、後続・見直しの依頼の実行では `basedOn` も含む）、`readRecording?: ReadRecordingContext`（書き込み機能が有効なときだけ入れる）を足す
+- `apps/app/src/features/mastra/server/routes/post-message.ts` — handler の factory で `createCoreServiceGetter(crowi)` を呼ぶこと、`WriteCapability` の判断、読んだページの記録の準備、request context の値の追加（入力の `proposalBase` を `changeProposal.basedOn` に入れる）、段数の上限の切り替え
 - `apps/app/src/features/mastra/server/routes/post-message-validator.ts` — 任意の `proposalBase` の検査（`proposalId` は ObjectId の形、`relation` は `follow-up` か `rework`、`operationKeys` は 1 個から `MAX_PROPOSAL_BASE_KEYS` 個までの文字列の配列）を足す。無いときの検査は今と同じ
 - `apps/app/src/features/mastra/client/status/chat-sidebar.tsx` — チャット画面を開いて依頼を 1 回送る `openChatAndSend(threadId | undefined, request: { text: string; body: { proposalBase: BasedOn } })` と、送るのを待っている依頼を持つ atom を足す。`openChat` の動きは変えない
 - `apps/app/src/features/mastra/server/routes/delete-thread.ts` — 会話を消したあとで、読んだページの記録を消し、AI の記録に会話が消えたことを付ける
@@ -290,7 +293,7 @@ sequenceDiagram
 ```
 
 - `proposeChanges` の中の順序: 入力の形の検査 → 同じページの編集をまとめる（`groupOperations`）→ 対象のページを Proposal 作成者の権限で取り、本文を組み立てる（`resolveOperations`）→ 指定されたページか（`classifyWriteTargets`）→ 閲覧範囲（`compareAudience`）→ 作るか保留か（`decideProposalRoute`）。組み立てで断られた場合は、何も保存しない。
-- 作れたら、core の取得のサービス（`getForViewer`、Proposal 作成者として）で Change オペレーションの一覧を読み、道具の出力の Change オペレーション（`key`・種類・パス・状態）を作る。`createProposal` が返す `apply`（`ApplyResult`）は Change オペレーションを `key` で指すので、それだけでは AI が送った Change オペレーションのどれに当たるかが分からない。取得の結果の `index`（Proposal 作成者にだけ返る、core に渡した並びの番号）で、渡した Change オペレーションと結び付ける。
+- 作れたら、core のサービスの `getForViewer`（Proposal 作成者として）で Change オペレーションの一覧を読み、道具の出力の Change オペレーション（`key`・種類・パス・状態）を作る。`createProposal` が返す `apply`（`ApplyResult`）は Change オペレーションを `key` で指すので、それだけでは AI が送った Change オペレーションのどれに当たるかが分からない。取得の結果の `index`（Proposal 作成者にだけ返る、core に渡した並びの番号）で、渡した Change オペレーションと結び付ける。
 - 作成のあとの `getForViewer` が失敗しても、Change Proposal はできていて、自動適用もされているかもしれない。そのため `rejected` にはせず、`proposalId` と空の `operations` の `proposed` を返し、失敗をログに書く。画面の案を表す表示は core から今の状態を取り直すので、正しい状態を出せる。
 - 書き込みの道具からの作成では `trigger` を渡さない。チャットの API は `addActivity` を通らないので、core が `background` として作成の activity を記録する。
 - 1 回の実行で作った案の数は、AI の記録を実行の ID（`runId`）で数える。上限（`MAX_PROPOSALS_PER_RUN`、3）に達していれば断る（要件 7.11）。
@@ -405,7 +408,7 @@ stateDiagram-v2
 | 13.5 | core がオリジナルを断ったとき | ProposeChanges、HeldDraftService | 「core の誤りの対応表」 | 後続・見直しの依頼の流れ |
 | 13.6 | 保留中の案にもオリジナルを付ける | ProposeChanges、HeldDraftService、AiRecord Model | `ChangeProposalAiRecordDocument.basedOn` | 保留中の案を進める流れ |
 | 14.1, 14.2 | 「AI に見直してもらう」を出す条件と依頼 | ProposalCard、buildBasedOnRequest | core の `BASED_ON_ELIGIBLE_STATUSES.rework` | 後続・見直しの依頼の流れ |
-| 14.4 | 見直しは承認のボタンで適用する | ProposalCard | core の `rework` (見直し) Proposal を自動適用しない扱い | — |
+| 14.4 | 見直しは承認されるまで適用されないと示し、承認のボタンを出す | ProposalCard | core の `rework` (見直し) Proposal を自動適用しない扱い | — |
 | 15.1–15.4 | viewer の詳細ページのボタン | ProposalFollowUpAction、OperationReworkAction、viewer の requester-action-slots、openChatAndSend | `ProposalActionSlotProps`、`OperationActionSlotProps` | 後続・見直しの依頼の流れ |
 
 ## Components and Interfaces
@@ -707,9 +710,10 @@ function resolveOperations(input: {
 | Requirements | 4.6, 4.8, 5.7, 7.1–7.4, 7.11, 7.12, 10.1 |
 
 **Responsibilities & Constraints**
+- core のサービスは、引数で受け取る（`ctx.coreService`）。実体は、本 spec の server の barrel が export する `createCoreServiceGetter(crowi)`（`server/services/core-service.ts`）が返す関数から得る。この関数は、core の router（`features/change-proposal/server/routes/index.ts`）と同じく、最初に呼ばれたときに `service ??= createChangeProposalService(crowi)` で実体を作り、以後は同じ実体を返す。post-message の handler の factory と本 spec の router の factory が、それぞれ `createCoreServiceGetter(crowi)` を 1 回呼んで 1 つの実体を持つ。core も router・管理者向けの router・保守用の cron でそれぞれ実体を作っている。core のサービスは実体ごとの状態を持たず、適用の lease は DB にあるので、実体が複数あってもよい
 - 1 回の実行の案の数（`runId` を持つ AI の記録の数）が `MAX_PROPOSALS_PER_RUN`（3）に達していれば `too-many-proposals-in-run` で断る。
 - `resolveOperations` → `classifyWriteTargets` → 書き込み先ごとに `isReadPageNarrower` → `decideProposalRoute`。
-- `create` なら core の `createProposal({ requester, entry: 'ai-chat', modelLabel, operations, request, basedOn })` を呼ぶ（`trigger` は渡さない。`basedOn` は実行の値にあるときだけ。`perPageNotifications` は渡さないので、core が「出す」で保存する。要件 7.12）。作れたら `getForViewer` で Change オペレーションの `key` と状態を読み、`proposed` の AI の記録を保存する。`hold` なら `held` の AI の記録（Change オペレーションと理由と一覧つき。実行の値に `basedOn` があればそれも）を保存する（要件 13.6）。
+- `create` なら、実行の値で受け取った core のサービス（`ctx.coreService`）の `coreService.createProposal({ requester, entry: 'ai-chat', modelLabel, operations, request, basedOn })` を呼ぶ（`trigger` は渡さない。`basedOn` は実行の値にあるときだけ。`perPageNotifications` は渡さないので、core が「出す」で保存する。要件 7.12。`purpose` と `reviewers` は渡さない（Out of Boundary））。作れたら `coreService.getForViewer(proposalId, requester)` で Change オペレーションの `key` と状態を読み、`proposed` の AI の記録を保存する。`hold` なら `held` の AI の記録（Change オペレーションと理由と一覧つき。実行の値に `basedOn` があればそれも）を保存する（要件 13.6）。
 - AI の提案である Change オペレーションがあれば、`logger.warn` に会話の ID・案の ID・ページの ID だけを書く（本文は書かない。要件 4.8）。
 - AI の記録の `readPages` には、その時点の読んだページの記録（ページ ID と読んだ時点のパス）をそのまま入れる。
 
@@ -727,6 +731,7 @@ type ProposeChangesContext = {
   readonly modelLabel: string;
   readonly request: { readonly ip?: string; readonly endpoint?: string };
   readonly basedOn?: BasedOn;                  // from the post-message input proposalBase, never from the tool input
+  readonly coreService: ChangeProposalService; // core service instance handed over by post-message (createCoreServiceGetter)
 };
 function proposeChanges(input: { readonly operations: readonly RawOperation[]; readonly summary: string }, ctx: ProposeChangesContext): Promise<ProposeChangesToolOutput>;
 ```
@@ -746,10 +751,12 @@ function proposeChanges(input: { readonly operations: readonly RawOperation[]; r
 | `based-on-operation-not-eligible` | `based-on-operation-not-eligible` | 409 `based_on_operation_not_eligible` |
 | `not-found` | `core-unexpected-error` | 500 `core_unexpected_error` |
 | `not-open` | `core-unexpected-error` | 500 `core_unexpected_error` |
+| `reviewers-disabled` | `core-unexpected-error` | 500 `core_unexpected_error` |
+| `reviewer-not-found` | `core-unexpected-error` | 500 `core_unexpected_error` |
 
 - core の誤りが持つ `index` は、core に渡した並び（同じページの編集をまとめたあとの並び、進めるときは Proposal 作成者が選んだ Change オペレーションだけの並び）の番号で、AI が送った並びの番号ではない。書き込みの道具は、まとめたときに残した対応（core に渡した Change オペレーション → それを作った AI の Change オペレーションのうち最初のもの）で `operationIndex` に直す。進める API は、その Change オペレーションの `key` に直す。
 - `based-on-unavailable` と `based-on-operation-not-eligible` は、後続・見直しの依頼の実行で作る案（`basedOn` を付けた案）でだけ返る。オリジナルの Change オペレーションの `key` はオリジナルの Proposal のものなので、AI の Change オペレーションの番号にも保留中の案の Change オペレーションの `key` にも直さず、`detail` にも入れない。画面は、オリジナルの Proposal の状態が変わったこと（すでに後続が適用された、取り消されたなど）を伝え、オリジナルの Proposal を開き直すよう示す。
-- `not-found` と `not-open` は、承認・スキップ・破棄・取り消しのときの誤りで、作成では返らない値である。返ったときは予期しない誤りとして、案の ID と会話の ID だけをログに書く。
+- `not-found` と `not-open` は、承認・スキップ・破棄・取り消しのときの誤りで、作成では返らない値である。`reviewers-disabled` と `reviewer-not-found` は、作成のときに `reviewers` を渡したときだけ返る値で、本 spec は `reviewers` を渡さないので返らない（`follow-up` (後続) Proposal・`rework` (見直し) Proposal が引き継ぐ Proposal 承認者には、この 2 つの検査は行われない）。どれも返ったときは予期しない誤りとして、案の ID と会話の ID だけをログに書く。
 
 #### HeldDraftService
 
@@ -776,6 +783,7 @@ interface HeldDraftService {
   cancelDraft(draftId: string, viewer: IUserHasId): Promise<{ readonly ok: true } | { readonly ok: false; readonly error: DraftError }>;
 }
 ```
+- core のサービスは、本 spec の router の factory が `createCoreServiceGetter(crowi)` で得た実体を受け取り、その `createProposal` を呼ぶ（`ProposeChanges` と同じ作り方）。
 - 置き場所を選び直した新規作成は、`isSpecifiedPlacement` を通さず、Proposal 作成者が選んだ置き場所として扱う（画面のボタンから来た値のため）。パスの形の検査は core が行う。
 - 閲覧範囲の確認は、`ProposeChanges` と同じ関数で行う。
 - `meta.trigger` は route が作った `{ kind: 'request', activityId }` で、そのまま `createProposal` に渡す。`perPageNotifications` は渡さない（core が「出す」で保存する。Proposal 作成者は作られたあとの `ProposalCard` で、`pending` (適用待ち) の Change オペレーションについて切り替えられる。要件 7.12・9.12）。
@@ -814,7 +822,7 @@ function markThreadDeleted(threadId: string, deletedAt: Date): Promise<void>;
 | Method | Endpoint | Request | Response | Errors |
 |--------|----------|---------|----------|--------|
 | GET | `/change-proposal-ai/drafts/:id` | — | `{ draft: HeldDraftView }` | 404 `notfound` |
-| POST | `/change-proposal-ai/drafts/:id/confirm` | `ConfirmDraftRequest` | `{ result: ConfirmDraftResult }` | 404 `notfound`、409 `not_held`・`needs_reconfirmation`（新しい一覧つき）、400 `acknowledgement_required`・`invalid_selection`。core が断ったときは「core の誤りの対応表」のとおり（400 `input_rejected`・`feature_disabled`・`daily_limit_reached`、409 `target_unavailable`・`base_revision_changed`、403 `user_not_allowed`、500 `core_unexpected_error`） |
+| POST | `/change-proposal-ai/drafts/:id/confirm` | `ConfirmDraftRequest` | `{ result: ConfirmDraftResult }` | 404 `notfound`、409 `not_held`・`needs_reconfirmation`（新しい一覧つき）、400 `acknowledgement_required`・`invalid_selection`。core が断ったときは「core の誤りの対応表」のとおり（400 `input_rejected`・`feature_disabled`・`daily_limit_reached`、409 `target_unavailable`・`base_revision_changed`・`based_on_unavailable`・`based_on_operation_not_eligible`、403 `user_not_allowed`、500 `core_unexpected_error`） |
 | POST | `/change-proposal-ai/drafts/:id/cancel` | — | `{}` | 404、409 `not_held` |
 | GET | `/change-proposal-ai/records/:proposalId` | — | `{ record: AiRecordView }` | 404 `notfound` |
 
@@ -893,7 +901,7 @@ function resolveGrowiAgentTools(ctx: RequestContext<MastraRequestContextShape>):
   - 道具の結果（`proposed` の状態・`held`・`rejected`）をそのまま伝え、適用していないものを適用したと言わない。`shrinks-too-much` ではエディタで Proposal 作成者が行うよう伝える（要件 2.9・6.4）
 - `BASED_ON_INSTRUCTIONS` に書くこと（英語、短い文。関係をキーにした表で持ち、指示文を組み立てる関数は関係で分岐しない）:
   - `follow-up`: この実行は、前の案で適用されなかった変更の作り直しである。対象のページを `getPageContent` で今の本文から読み直し、前の置き換えの指示をそのまま使わない。ユーザーのメッセージにあるページの変更だけを作る（要件 13.3）
-  - `rework`: この実行は、適用済みの変更の見直しであり、取り消しではない。対象のページを今の本文から読み直し、その後に人が加えた編集を残す。前の本文へ丸ごと戻す置き換えを出さず、目的に要る部分だけを短い置き換えで出す。結果は Proposal 作成者が差分を確かめて承認するまで適用されないことを伝える（要件 14.3・14.4）
+  - `rework`: この実行は、適用済みの変更の見直しであり、取り消しではない。対象のページを今の本文から読み直し、その後に人が加えた編集を残す。前の本文へ丸ごと戻す置き換えを出さず、目的に要る部分だけを短い置き換えで出す。結果は承認されるまで適用されないことを伝える（要件 14.3・14.4）
   - どちらも、オリジナルの Proposal の ID やオリジナルの Change オペレーションを道具の入力に書く必要が無いこと（サーバーが付ける）
 - `NO_WRITE_NOTICE`（1 文）: 書き込み機能は有効だが、その実行では書き込みの道具を渡さない（読み取り専用ユーザー、scope の無いトークン）とき、変更を頼まれたら「変更を作れないので、自分で編集する必要がある」と伝えるよう指示する。`BASE_INSTRUCTIONS` の末尾に足す（要件 1.5）。
 - 書き込み機能そのものが無効のときは、`BASE_INSTRUCTIONS` だけにする（要件 6.5・12.3）。
@@ -907,17 +915,18 @@ function resolveGrowiAgentTools(ctx: RequestContext<MastraRequestContextShape>):
   1. `decideWriteCapability`（要件 1.1–1.3）
   2. 書き込み機能が有効なときだけ `startLedger`（会話の作成日時とこの実行の開始日時を渡す）を呼び、request context に `readRecording: { threadId, isComplete: true }` を入れる。無効なときは、読んだページの記録を作らず、書き込みもしない。ただし、その会話の記録がすでにあれば `markIncompleteIfExists` で「欠けている」にする（有効 → 無効 → 有効と切り替えたときに、無効の間の読み取りを見落とさないため）
   3. request context に `writeCapability` を入れる
-  4. 書き込みの道具を渡すときだけ `changeProposal`（`ChangeProposalRunContext`: `threadId`・`runId`（新しい UUID）・`userText`（送られてきたメッセージのうち role が `user` の text の部品だけ）・`enabledOperationTypes`・`modelLabel`（今のモデルの表示名、100 文字まで）・`request`（`ip` と `endpoint`）・`basedOn`（入力に `proposalBase` があるときだけ））を入れる。書き込みの道具を渡さない実行では `proposalBase` を使わない（AI は `NO_WRITE_NOTICE` のとおり、変更を作れないことを伝える）
+  4. 書き込みの道具を渡すときだけ `changeProposal`（`ChangeProposalRunContext`: `threadId`・`runId`（新しい UUID）・`userText`（送られてきたメッセージのうち role が `user` の text の部品だけ）・`enabledOperationTypes`・`modelLabel`（今のモデルの表示名。core の server の barrel が export する `MODEL_LABEL_MAX_CODE_POINTS`（100。code point の数で数える）を超えるときは、その長さで切り詰めてから渡す。core は超えた表示名を受け取ると Proposal 全体を `input-rejected` で断るため）・`request`（`ip` と `endpoint`）・`basedOn`（入力に `proposalBase` があるときだけ）・`coreService`（handler の factory が `createCoreServiceGetter(crowi)` で得た core のサービスの実体））を入れる。書き込みの道具を渡さない実行では `proposalBase` を使わない（AI は `NO_WRITE_NOTICE` のとおり、変更を作れないことを伝える）
   5. `maxSteps` を、書き込みの道具を渡すときは `MAX_STEPS_WITH_PROPOSAL_TOOL`（20）、それ以外は今の 10 にする（要件 11.2・11.3）
 
 ### Client
 
 #### Chat Cards（summary only）
 - `ProposeChangesToolPart`: 部品の状態が `output-available` のときだけ表示する。出力が `proposed` なら `ProposalCard`、`held` なら `HeldDraftCard`、`rejected` と `context_error` なら何も出さない（AI が応答で説明する）。出力の形が知らないものなら何も出さない（会話の記録に古い形が残っても壊れない）。
-- `ProposalCard`: `useChangeProposal(proposalId)` で core の `GET /change-proposals/:id` を取り、`useAiRecord(proposalId)`（`client/record` の barrel から）で要約を取る（要件 8.4・8.7）。core が Proposal 作成者に返す `requesterState` の Proposal のライフサイクルが `settled` (完了) なら、見出しに「完了」と適用率（core の `ACHIEVEMENT_LABEL_KEY` と `toAchievementPercent`。適用率が無いときと割合が null のときは「完了」だけ）を出し、承認・スキップ・破棄のボタンを出さない（要件 8.8・9.11）。Change オペレーションの `linkedProposals` は行に「後続: #ID」「見直し: #ID」、Change Proposal の `basedOn` は見出しに「オリジナル: #ID」として、viewer の詳細ページへのリンクで出す。リンク先の URL は core の `client/shared/` の `buildProposalHref` で作り、URL を直接書かない。言葉は core の `PROPOSAL_LINK_LABEL_KEYS`、短い ID は `formatProposalShortId`（要件 8.9）。`groupOperationsByPage` でページごとの行にし、行ごとに「承認」「スキップ」、全体に「すべて適用」「残りを適用せずに閉じる」（破棄。要件 9.10）「すべて取り消す」を出す。`stale` (見送り) の Change オペレーションは core の表示名（見送り）で出し、誤りの色や印を付けない（要件 9.10）。core の `selectRemainingOperations` が 1 つ以上を返すとき、全体に「後続 Change Proposal を作る」を出す（要件 13.1）。状態が `BASED_ON_ELIGIBLE_STATUSES.rework` に入る Change オペレーションの行に「AI に見直してもらう」を出し、取り消しを断られた Change オペレーションでは断られた理由の隣に置く（要件 14.1）。取り消しのボタンは `revertability.revertible` が真の Change オペレーションにだけ出し、偽なら理由を出す（要件 9.5）。状態が `stale` の Change オペレーションに「AI で作り直す」を出し、その Change オペレーション 1 つをオリジナルにした後続の依頼を `buildBasedOnRequest` で作って `useSendBasedOnRequest` で送る（要件 9.7）。後続・見直しのボタンも同じ 2 つを使う（「後続・見直しの依頼の流れ」。要件 13.2・14.2）。`rework` (見直し) Proposal（`basedOn.relation` が `rework`）では、承認するまで適用されないことの説明を出す（要件 14.4）。理由が `page-being-edited` などで `pending` (適用待ち) に戻った Change オペレーションには、理由と「もう一度承認」を出す（要件 9.6）。操作の求めの間は、同じ案のボタンを押せなくする（要件 9.9）。結果は core の応答で表示を更新し、そのあと取り直す（要件 9.8）。
+- `ProposalCard`: `useChangeProposal(proposalId)` で core の `GET /change-proposals/:id` を取り、`useAiRecord(proposalId)`（`client/record` の barrel から）で要約を取る（要件 8.4・8.7）。core が Proposal 作成者に返す `requesterState` の Proposal のライフサイクルが `settled` (完了) なら、見出しに「完了」と適用率（core の `ACHIEVEMENT_LABEL_KEY` と `toAchievementPercent`。適用率が無いときと割合が null のときは「完了」だけ）を出し、承認・スキップ・破棄のボタンを出さない（要件 8.8・9.11）。Change オペレーションの `linkedProposals` は行に「後続: #ID」「見直し: #ID」、Change Proposal の `basedOn` は見出しに「オリジナル: #ID」として、viewer の詳細ページへのリンクで出す。リンク先の URL は core の `client/shared/` の `buildProposalHref` で作り、URL を直接書かない。言葉は core の `PROPOSAL_LINK_LABEL_KEYS`、短い ID は `formatProposalShortId`（要件 8.9）。`groupOperationsByPage` でページごとの行にし、行ごとに「承認」「スキップ」、全体に「すべて適用」「残りを適用せずに閉じる」（破棄。要件 9.10）「すべて取り消す」を出す。`stale` (見送り) の Change オペレーションは core の表示名（見送り）で出し、誤りの色や印を付けない（要件 9.10）。core の `selectRemainingOperations` が 1 つ以上を返すとき、全体に「後続 Change Proposal を作る」を出す（要件 13.1）。状態が `BASED_ON_ELIGIBLE_STATUSES.rework` に入る Change オペレーションの行に「AI に見直してもらう」を出し、取り消しを断られた Change オペレーションでは断られた理由の隣に置く（要件 14.1）。取り消しのボタンは `revertability.revertible` が真の Change オペレーションにだけ出し、偽なら理由を出す（要件 9.5）。状態が `stale` の Change オペレーションに「AI で作り直す」を出し、その Change オペレーション 1 つをオリジナルにした後続の依頼を `buildBasedOnRequest` で作って `useSendBasedOnRequest` で送る（要件 9.7）。後続・見直しのボタンも同じ 2 つを使う（「後続・見直しの依頼の流れ」。要件 13.2・14.2）。`rework` (見直し) Proposal（`basedOn.relation` が `rework`）では、承認されるまで適用されないことの説明を出す（要件 14.4）。理由が `page-being-edited` などで `pending` (適用待ち) に戻った Change オペレーションには、理由と「もう一度承認」を出す（要件 9.6）。操作の求めの間は、同じ案のボタンを押せなくする（要件 9.9）。結果は core の応答で表示を更新し、そのあと取り直す（要件 9.8）。
   - ページごとの通知設定: core が Proposal 作成者に返す `requesterState.perPageNotifications.isEnabledBySettings` が真で、Proposal のライフサイクル（`lifecycle`）が `open` (進行中) のときだけ、見出しの近くに切り替えを出す。今の値は `requesterState.perPageNotifications.value` から出す。切り替えると `useChangeProposal` の変更の関数で core の `PUT /change-proposals/:id/per-page-notifications` を呼び、求めの間は同じ案のほかのボタンも押せなくし（要件 9.9）、応答のあとで取り直す。404 と 409 は、ほかの操作と同じく理由を出して表示を取り直す。説明文で、これから適用する Change オペレーションにだけ使われ、まとめた通知はいつも送られることを示す（要件 9.12・9.13）。管理者の設定はブラウザから直接読めないので、この応答の値だけで出すかを決める。作成の直後の自動適用ですべての Change オペレーションが適用され、Proposal のライフサイクルが `open` (進行中) でなくなった案には出さない。
   - 承認の応答（`{ result: ApplyResult }`）: `type` が `done` なら、`results` の各要素について、`key` が同じ Change オペレーションを含むページの行に、状態と理由を出す。`in-progress` なら、適用の途中であることを出し、取り直す。
   - 取り消しの応答（`{ result: RevertResult }`）: `operations` の各要素を、`key` が同じ Change オペレーションを含むページの行に出す。`outcome` が `reverted` なら取り消し済み、`revert-refused` なら `reason`（`RevertRefusalReason`）、`skipped` なら理由 `page-being-edited` を出す（要件 9.4）。`revertProposalId` は表示に使わない。
+  - Proposal 承認者向けの出し分けは持たない。チャットの画面は会話を持つ Proposal 作成者だけが見るので、`ProposalCard` が core から受け取るのは、いつも Proposal 作成者に返す内容である。Proposal 承認者の承認・却下・放棄の記録は出さない（Out of Boundary）。
 - `HeldDraftCard`: `useHeldDraft(draftId)` で取る。AI の提案である Change オペレーションは「AI の提案」の印を付け、最初は選ばれていない（要件 4.6・4.7）。閲覧範囲が狭いページの一覧を出し、一覧があるときは「確かめた」のチェックを付けないと進められない（要件 5.7・5.8）。ユーザーが指定していない場所への新規作成には、`usePlacementCandidates`（`POST /_api/v3/ai-tools/suggest-path`、本文を渡す）で取った候補を出し、選べるようにする（要件 3.7）。`needs_reconfirmation` が返ったら、新しい一覧で出し直す。core が断ったとき（「core の誤りの対応表」の値）は理由を出す。`target_unavailable` と `base_revision_changed` では、返った `key` の Change オペレーションに理由を出し、その Change オペレーションを外して進めるか、やめて AI に頼み直すかを Proposal 作成者が選べるようにする。`based_on_unavailable` と `based_on_operation_not_eligible` では、オリジナルの Proposal の状態が変わったことを出す（Change オペレーションの `key` は付かない）。
 - `OperationRow` と `OperationDiff`: 編集は、core の `baseRevisionId` で `GET /_api/v3/revisions/:id?pageId=` の本文を取り、LF にそろえてから `proposedBody` と比べた差分を出す。新規作成は本文を、移動は移動元と移動先を出す（要件 8.2）。差分の部品は、開いたときに遅れて読み込む。差分は `diff` で作り、diff2html の設定は core の `client/shared/diff2html-options.ts` から取り、CSS は core の `client/shared/` の vendor-styles（`diff2html.vendor-styles.prebuilt`）を読み込む。本 spec では diff2html の vendor-styles を別に作らない。
 - 文言:
@@ -948,7 +957,7 @@ function resolveGrowiAgentTools(ctx: RequestContext<MastraRequestContextShape>):
 | `change_proposal_chat.discard_rest` | Close without applying the rest | 残りを適用せずに閉じる | 关闭，不应用其余部分 | Fermer sans appliquer le reste | 나머지를 적용하지 않고 닫기 |
 | `change_proposal_chat.follow_up.button` | Create a follow-up Change Proposal | 後続 Change Proposal を作る | 创建后续 Change Proposal | Créer un Change Proposal de suite | 후속 Change Proposal 만들기 |
 | `change_proposal_chat.rework.button` | Ask AI to rework | AI に見直してもらう | 请 AI 重新审视 | Demander une révision à l'IA | AI에게 재검토 요청 |
-| `change_proposal_chat.rework.approval_note` | A rework is applied only after you review the diff and approve it. | 見直しは、差分を確かめて承認するまで適用されません。 | 重新审视的内容在您确认差异并批准之前不会被应用。 | Une révision n'est appliquée qu'après vérification des différences et approbation. | 재검토는 차이를 확인하고 승인할 때까지 적용되지 않습니다. |
+| `change_proposal_chat.rework.approval_note` | A rework is not applied until it is approved. | 見直しは、承認されるまで適用されません。 | 重新审视的内容在获得批准之前不会被应用。 | Une révision n'est appliquée qu'après avoir été approuvée. | 재검토는 승인될 때까지 적용되지 않습니다. |
 | `change_proposal_chat.request.follow_up` | Please redo the changes from Change Proposal {{shortId}} that were not applied, after re-reading the current page content. Pages: {{paths}} | Change Proposal {{shortId}} で適用されなかった変更を、今のページの本文を読み直してから作り直してください。対象のページ: {{paths}} | 请重新阅读当前页面内容后，重新生成 Change Proposal {{shortId}} 中未应用的更改。目标页面: {{paths}} | Veuillez refaire les modifications du Change Proposal {{shortId}} qui n'ont pas été appliquées, après avoir relu le contenu actuel des pages. Pages : {{paths}} | Change Proposal {{shortId}}에서 적용되지 않은 변경을, 현재 페이지 본문을 다시 읽은 뒤 다시 만들어 주세요. 대상 페이지: {{paths}} |
 | `change_proposal_chat.request.rework` | Please rework the changes applied by Change Proposal {{shortId}}, keeping the edits made afterwards. Pages: {{paths}} | Change Proposal {{shortId}} で適用した変更を、その後に加えられた編集を残したまま見直してください。対象のページ: {{paths}} | 请在保留之后所做编辑的前提下，重新审视 Change Proposal {{shortId}} 已应用的更改。目标页面: {{paths}} | Veuillez réviser les modifications appliquées par le Change Proposal {{shortId}}, en conservant les modifications faites ensuite. Pages : {{paths}} | Change Proposal {{shortId}}에서 적용된 변경을, 이후에 추가된 편집을 유지한 채 재검토해 주세요. 대상 페이지: {{paths}} |
 | `change_proposal_chat.confirm_error.based_on_unavailable` | The original Change Proposal has changed, so this cannot continue. Open the original Change Proposal again. | オリジナルの Change Proposal の状態が変わったため、続けられません。オリジナルの Change Proposal を開き直してください。 | 原 Change Proposal 的状态已更改，无法继续。请重新打开原 Change Proposal。 | Le Change Proposal d'origine a changé ; impossible de continuer. Rouvrez le Change Proposal d'origine. | 원본 Change Proposal의 상태가 바뀌어 계속할 수 없습니다. 원본 Change Proposal을 다시 열어 주세요. |
@@ -989,7 +998,7 @@ type ChangeProposalAiRecordDocument = {
   readonly state: AiRecordState;
   readonly proposalId?: string;               // set when proposed
   readonly summary: string;                   // max 500 chars
-  readonly modelLabel: string;                // max 100 chars
+  readonly modelLabel: string;                // max MODEL_LABEL_MAX_CODE_POINTS (core server barrel, 100 code points)
   readonly holdReasons?: readonly HoldReason[];
   readonly operations?: readonly DraftOperation[];       // held only
   readonly acknowledgedNarrowerReadPageIds?: readonly string[];
@@ -1259,7 +1268,7 @@ type AiRecordView = {
 
 | ID | 内容 | 影響 | 本 spec での扱い |
 |---|---|---|---|
-| U-1（core で解決済み） | 書き込みの道具を渡すかの判断（要件 1.1・1.2）と、保留中の案の大きさの確認には、core の設定を読む関数と本文の合計の上限が要る | core の server の barrel が `readChangeProposalSettings` を、`interfaces` が `MAX_TOTAL_BODY_BYTES` を export する（core の tasks.md 5.1）。本 spec は設定のキーを直接読まない | 本 spec はこの 2 つを使う。タスク 1.2 で import できることを確かめる |
+| U-1（core で解決済み） | 書き込みの道具を渡すかの判断（要件 1.1・1.2）と、保留中の案の大きさの確認には、core の設定を読む関数と本文の合計の上限が要る | core の server の barrel が `readChangeProposalSettings` を（core の tasks.md 5.1）、`interfaces` が `MAX_TOTAL_BODY_BYTES` を（宣言は core の tasks.md 1.1。`interfaces/change-proposal.ts`）export する。本 spec は設定のキーを直接読まない | 本 spec はこの 2 つを使う。タスク 1.2 で import できることを確かめる |
 | U-2 | `createProposal` には、作成の直後の自動適用から特定の Change オペレーションを外す指定が無い | Proposal 作成者の確認が要る Change オペレーションを、core に渡したあとで止められない | 確認が要る案は、core に渡す前に本 spec が保留にする（research.md の判断）。core の変更は求めない |
 | U-4（core で解決済み） | 後続・見直しをオリジナルの Proposal に結び付けて保存し、Proposal 作成者自身の Change Proposal であることとオリジナルの Change オペレーションの状態を確かめ、`rework` (見直し) Proposal を自動適用しない仕組みが要る | core の `createProposal` が任意の `basedOn` を受け取り、`based-on-unavailable` / `based-on-operation-not-eligible` を返す。`rework` (見直し) Proposal は方針にかかわらず、すべての Change オペレーションが `pending` (適用待ち) のままになる（core の要件 13） | 本 spec は `basedOn` を渡すだけで、自分では検査しない |
 | U-3 | `pending` (適用待ち) の編集の Change オペレーションについて、`OperationView` は「元のリビジョンがすでに最新でない」ことを示さない | 画面は、承認を試みて `stale` (見送り) になるまで、古くなったことを示せない | `stale` (見送り) になった Change オペレーションにだけ「AI で作り直す」を出す。core の変更は求めない |
@@ -1269,7 +1278,7 @@ type AiRecordView = {
 | ID | 論点 | 本 design での扱い |
 |---|---|---|
 | OQ-1 | 内容が大きく消える判定の値（割合 0.5、最低 400 文字）が使い方に合うか | 定数で持つ。管理者の設定にはしない。使われ方を見て見直す |
-| OQ-2 | 保留中の案の期限（7 日）と、core の `open` (進行中) の Proposal の期限（core の OQ-1、未決）をそろえるか | 本 spec の定数として 7 日にする。core の期限が決まったら見直す |
+| OQ-2（決定） | 保留中の案の期限（7 日）と、core の `open` (進行中) の Proposal の期限をそろえるか | そろえない。core の期限は 30 日に決まった（設定キー `changeProposal:pendingExpirationSeconds` の初期値。core の OQ-1）。保留中の案の期限は、本 spec の定数の 7 日のままにする |
 | OQ-3 | 検索の結果だけで閲覧範囲の確認が出て、確認が多すぎないか | brief のとおり検索の結果も記録する。使われ方を見て見直す |
 | OQ-4 | 1 回の実行の案の数の上限（3）と段数の上限（20）が足りるか | 定数で持つ。実際のモデルでの段数を確かめて research.md に記録する |
 
