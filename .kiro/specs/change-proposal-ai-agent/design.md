@@ -292,7 +292,7 @@ sequenceDiagram
     Ui->>Ui: render card from tool output and fetch live state
 ```
 
-- `proposeChanges` の中の順序: 入力の形の検査 → 同じページの編集をまとめる（`groupOperations`）→ 対象のページを Proposal 作成者の権限で取り、本文を組み立てる（`resolveOperations`）→ 指定されたページか（`classifyWriteTargets`）→ 閲覧範囲（`compareAudience`）→ 作るか保留か（`decideProposalRoute`）。組み立てで断られた場合は、何も保存しない。
+- `proposeChanges` の中の順序: 入力の形の検査 → 組み合わせの検査と、対象のページを Proposal 作成者の権限で取って同じページの編集をまとめ、本文を組み立てる（`resolveOperations`。AI が送った並びをそのまま受け取り、中で `groupOperations` の検査を行う）→ 指定されたページか（`classifyWriteTargets`）→ 閲覧範囲（`compareAudience`）→ 作るか保留か（`decideProposalRoute`）。組み立てで断られた場合は、何も保存しない。
 - 作れたら、core のサービスの `getForViewer`（Proposal 作成者として）で Change オペレーションの一覧を読み、道具の出力の Change オペレーション（`key`・種類・パス・状態）を作る。`createProposal` が返す `apply`（`ApplyResult`）は Change オペレーションを `key` で指すので、それだけでは AI が送った Change オペレーションのどれに当たるかが分からない。取得の結果の `index`（Proposal 作成者にだけ返る、core に渡した並びの番号）で、渡した Change オペレーションと結び付ける。
 - 作成のあとの `getForViewer` が失敗しても、Change Proposal はできていて、自動適用もされているかもしれない。そのため `rejected` にはせず、`proposalId` と空の `operations` の `proposed` を返し、失敗をログに書く。画面の案を表す表示は core から今の状態を取り直すので、正しい状態を出せる。
 - 書き込みの道具からの作成では `trigger` を渡さない。チャットの API は `addActivity` を通らないので、core が `background` として作成の activity を記録する。
@@ -698,9 +698,9 @@ function resolveOperations(input: {
   readonly operations: readonly RawOperation[];
   readonly requester: IUserHasId;
   readonly enabledOperationTypes: ReadonlySet<CreatableOperationType>;
-}): Promise<{ readonly ok: true; readonly operations: readonly ResolvedOperation[] } | { readonly ok: false; readonly rejection: ResolveRejection }>;
+}): Promise<{ readonly ok: true; readonly operations: readonly ResolvedOperation[]; readonly sourceIndexes: readonly number[] } | { readonly ok: false; readonly rejection: ResolveRejection }>; // takes the AI's operations as sent and groups them inside (groupOperations, then again by resolved page id); sourceIndexes[i] and every operationIndex are indexes in the AI's list
 ```
-- 編集: `findByIdAndViewer` / `findByPathAndViewer`（`getPageContentTool` と同じ判定）で取り、最新のリビジョンの本文に `assembleEditBody` を適用する。ID で取ったあとに同じページの編集が複数になれば、ここでもう一度まとめる。
+- 編集: `findByIdAndViewer` / `findByPathAndViewer`（`getPageContentTool` と同じ判定）で取り、最新のリビジョンの本文に `assembleEditBody` を適用する。同じページの編集は、取ったページの ID ごとに、ここで 1 回だけ書かれた順にまとめる（ID とパスで同じページを指した編集も含む）。
 - 本文の合計が `MAX_TOTAL_BODY_BYTES`（core の `interfaces` が export する）を超えれば `body-too-large`。保留中の案が MongoDB の 1 文書の上限を超えないようにするため、core に渡す前にも確かめる。
 
 #### ProposeChanges

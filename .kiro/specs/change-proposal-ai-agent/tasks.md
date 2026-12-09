@@ -80,7 +80,7 @@
   - _Requirements: 5.3, 5.4, 5.5, 5.6_
   - _Boundary: AudienceFacts_
   - _Depends: 2.4_
-- [ ] 3.3 Change オペレーションの対象を取り、本文を組み立てるサービスを作る
+- [x] 3.3 Change オペレーションの対象を取り、本文を組み立てるサービスを作る
   - 対象を Proposal 作成者の権限で取り（ID とパスの両方）、編集は最新のリビジョンの本文に 2.1 を適用し、ID で取ったあとに同じページになった編集をもう一度まとめる。無効な Change オペレーションの種類と、本文の合計の上限を超える案を断る
   - 存在しないページと閲覧できないページで同じ「見つからない」になること、元のリビジョンが最新のリビジョンになること、ID とパスで同じページを指した編集がまとまることを結合試験で確かめている
   - _Requirements: 1.2, 2.1, 2.2, 2.6, 2.10, 3.1, 3.2, 3.6_
@@ -242,3 +242,6 @@
 - 2.6（5.4 への申し送り）: 既存の `AccessToken.validateTokenScopes`（`server/models/access-token.ts`）は、async の `findUserIdByToken` を await せずに `!= null` で比べるので常に真を返す。5.4 はこれを使わず、`await AccessToken.findUserIdByToken(token, [SCOPE.WRITE.FEATURES.PAGE]) != null` で scope を確かめる。middleware はどちらのトークンで通ったかを req に残さないので、`none` / `legacy` / `scoped` は 5.4 の handler で見分ける。ゲストの除外は post-message の `loginRequiredStrictly` が担う。
 - 3.1（5.4・5.5 への申し送り）: `startLedger` は `threadCreatedAt < runStartedAt` のとき「欠けている」で作るので、5.4 は `runStartedAt` を handler の入口（`getOrCreateThread` より前）で取る。`loadLedger` は記録が無い会話を「欠けている」で返す。`startLedger`・`markIncompleteIfExists`・`deleteLedger` は DB の誤りを投げるので、5.4 は捕まえて `readRecording.isComplete` を偽にしてチャットを止めず、5.5 は捕まえてログに残し削除の応答を変えない。
 - 3.2: 閲覧範囲のサービスは `server/services/audience-facts.ts`（barrel には入れない）。3.4 と 3.5 はファイルから直接 `findNarrowerReadsPerTarget` を import する。返す ID を道具の結果やログに入れないのは呼び出し側の責任。
+- 3.3: `resolveOperations`（`server/services/resolve-operations.ts`）は AI が送った並びをそのまま受け取り、中で `groupOperations` の検査と、ページ ID ごとのまとめを 1 回だけ行う。3.4 は `groupOperations` を先に呼ばず、生の並びを渡し、core の `index` は成功の結果の `sourceIndexes[index]` で AI の番号に直す（design.md の 295 行目と 703 行目もこの順に直した）。`groupOperations` のまとめる処理は使われなくなったので、§6 の simplify で検査だけに減らせる。
+- 3.3（5.2 への申し送り）: `pageId` と `path` が文字列であることは道具の zod の schema だけが保証する。5.2 で `z.string()` にする。
+- 3.3（ユーザーに確かめる）: 本文の合計の上限は本文だけを数えるが、保留中の案は `normalizedBase` も保存するので、1 文書が MongoDB の 16MB を超えうる。
