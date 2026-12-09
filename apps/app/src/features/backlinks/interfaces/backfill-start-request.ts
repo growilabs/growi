@@ -19,6 +19,11 @@ export const backfillStartRequestSchema = z.discriminatedUnion('kind', [
     kind: z.literal(BackfillScopeKind.SINCE),
     since: z.iso.datetime({ offset: true }).transform((iso) => new Date(iso)),
   }),
+  // Only this kind carries `ignoreSizeCap`, so no date scope can ask to ignore the cap.
+  z.strictObject({
+    kind: z.literal(BackfillScopeKind.SKIPPED),
+    ignoreSizeCap: z.boolean(),
+  }),
 ]);
 
 /**

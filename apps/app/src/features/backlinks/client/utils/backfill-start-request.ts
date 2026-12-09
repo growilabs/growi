@@ -1,9 +1,15 @@
 import type { BacklinksBackfillStartRequest } from '../../interfaces/backfill-start-request';
 import { BackfillScopeKind } from '../../interfaces/page-link-backfill';
 
+/** The scopes the picker offers: the date ones. */
+export type BackfillDateScopeKind = Exclude<
+  BackfillScopeKind,
+  typeof BackfillScopeKind.SKIPPED
+>;
+
 /** The scope picker's raw input. */
 export interface BackfillScopeForm {
-  readonly kind: BackfillScopeKind;
+  readonly kind: BackfillDateScopeKind;
   readonly maxPages: string;
   /** `yyyy-MM-dd`, as a date input gives it. */
   readonly since: string;

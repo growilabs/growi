@@ -3,6 +3,7 @@ import type { Prisma, PrismaClient } from '~/generated/prisma/client';
 import type { BackfillScope } from '../../interfaces/backfill-start-request';
 import {
   BackfillRequestType,
+  type BackfillSkipReason,
   BacklinksBackfillJobStatus as JobStatus,
 } from '../../interfaces/page-link-backfill';
 import {
@@ -31,15 +32,59 @@ export interface BackfillProgress {
   readonly skippedPages: number;
 }
 
-export interface BackfillRunStart {
+/** A page skipped since the last write, as the next fenced write records it. */
+export interface SkippedPageRecord {
+  readonly pageId: string;
+  /** The page's revision when it was skipped. */
+  readonly revisionId: string | null;
+  readonly reason: BackfillSkipReason;
+}
+
+/**
+ * The changes to `skippedPageEntries` since the last write, merged by `pageId`: an entry is
+ * removed for each removed page, and added or replaced for each recorded one.
+ */
+export interface SkippedEntriesMerge {
+  readonly removedPageIds: readonly string[];
+  readonly recorded: readonly SkippedPageRecord[];
+}
+
+export const NO_SKIPPED_ENTRY_CHANGES: SkippedEntriesMerge = {
+  removedPageIds: [],
+  recorded: [],
+};
+
+/** The first claim of a run over a date range. */
+export interface BackfillRangeRunStart {
+  readonly kind: 'range';
   /** The `updatedAt` lower bound the scope resolved to; null for all pages. */
   readonly runCutoff: Date | null;
   readonly runTotal: number;
 }
 
+/** The first claim of a run over skipped pages: no cutoff, its work set fixed instead. */
+export interface BackfillSkippedRunStart {
+  readonly kind: 'skipped';
+  readonly runTotal: number;
+  /** Entries found done, dropped in the same write. */
+  readonly donePageIds: readonly string[];
+  /** The newest `over_cap` entry's `skippedAt` the run takes; null for none. */
+  readonly overCapUntil: Date | null;
+}
+
+export type BackfillRunStart = BackfillRangeRunStart | BackfillSkippedRunStart;
+
 export type BackfillCoverageRecord =
   | { readonly coverage: 'partial'; readonly coveredSince: Date }
   | { readonly coverage: 'all' };
+
+/**
+ * How a completed run settles coverage. A run over skipped pages leaves `coverage`,
+ * `coveredSince` and `completedAt` as they are.
+ */
+export type BackfillCompletion =
+  | ({ readonly kind: 'range' } & BackfillCoverageRecord)
+  | { readonly kind: 'skipped' };
 
 /** The checkpoint's view of the admin-owned fields, from the document it just wrote. */
 export interface BackfillCheckpointReply {
@@ -93,6 +138,64 @@ const IS_RUNNING_WITH_LIVE_LEASE = {
 const IS_FAILED_WITH_RETRY_DUE = {
   $and: [{ $eq: ['$status', JobStatus.FAILED] }, { $gt: ['$retryAt', null] }],
 };
+
+const ENTRIES = { $ifNull: ['$skippedPageEntries', []] };
+
+// The next `skippedAt`: the database clock, but always after every recorded entry and after the
+// run's start, so entries never tie (taking "the 100 oldest" is exact) and an entry recorded by
+// a run over skipped pages always sorts after that run's `skippedRunStartedAt`.
+const nextSkippedAt = (offsetMs: number | string) => ({
+  $add: [
+    {
+      $max: [
+        '$$NOW',
+        { $add: [{ $max: '$skippedPageEntries.skippedAt' }, 1] },
+        { $add: ['$skippedRunStartedAt', 1] },
+      ],
+    },
+    offsetMs,
+  ],
+});
+
+const withoutEntriesOf = (pageIds: readonly string[]) => ({
+  $filter: {
+    input: ENTRIES,
+    cond: {
+      $not: [{ $in: ['$$this.pageId', { $literal: pageIds.map(toOid) }] }],
+    },
+  },
+});
+
+/**
+ * `skippedPageEntries` after a merge, for a pipeline `$set`; a document without the array merges
+ * as if it were empty. Recorded entries get increasing `skippedAt`s in their walk order.
+ */
+const mergedEntries = ({ removedPageIds, recorded }: SkippedEntriesMerge) => ({
+  $concatArrays: [
+    withoutEntriesOf([
+      ...removedPageIds,
+      ...recorded.map((record) => record.pageId),
+    ]),
+    {
+      $map: {
+        input: {
+          $literal: recorded.map((record, i) => ({
+            pageId: toOid(record.pageId),
+            revisionId: toOid(record.revisionId),
+            reason: record.reason,
+            i,
+          })),
+        },
+        in: {
+          pageId: '$$this.pageId',
+          revisionId: '$$this.revisionId',
+          reason: '$$this.reason',
+          skippedAt: nextSkippedAt('$$this.i'),
+        },
+      },
+    },
+  ],
+});
 
 const progressFields = (progress: BackfillProgress) => ({
   progressMarker: toOid(progress.progressMarker),
@@ -188,6 +291,9 @@ export const createPageLinkBackfillJobModel = (
                 progressMarker: null,
                 processed: 0,
                 skippedPages: 0,
+                skippedPageEntries: [],
+                skippedRunStartedAt: null,
+                skippedRunOverCapUntil: null,
                 completedAt: null,
                 lastError: null,
                 ...noFailureFields,
@@ -204,7 +310,7 @@ export const createPageLinkBackfillJobModel = (
 
     /**
      * The admin's start: write the request and clear the previous run, so the loop's first claim
-     * treats it as a new run over its own range. Refused while a run is active (`requested`,
+     * treats it as a new run over its own range. The skipped page entries stay. Refused while a run is active (`requested`,
      * `running` under a live lease, or `failed` with a retry due) and once coverage is `all`; a
      * dead owner's later fenced writes are refused too, since the job is no longer `running`.
      *
@@ -230,6 +336,8 @@ export const createPageLinkBackfillJobModel = (
             stopRequested: false,
             runCutoff: null,
             runTotal: null,
+            skippedRunStartedAt: null,
+            skippedRunOverCapUntil: null,
             requestType: BackfillRequestType.START,
             ...progressFields({
               progressMarker: null,
@@ -431,8 +539,9 @@ export const createPageLinkBackfillJobModel = (
     },
 
     /**
-     * The first claim of a run: store the cutoff and total resolved from the scope, reset the
-     * progress fields and renew the lease.
+     * The first claim of a run: store what the run walks, reset the progress fields and renew
+     * the lease. A range run stores its cutoff and total; a run over skipped pages drops the done
+     * entries and fixes its work set (`skippedRunStartedAt` now, and the over-cap bound).
      *
      * Like every write below, fenced in the filter itself on `owner` holding a `running` job, so
      * an owner that lost its claim cannot write; a refusal is returned, not thrown.
@@ -442,13 +551,26 @@ export const createPageLinkBackfillJobModel = (
      */
     async startRun(
       owner: string,
-      { runCutoff, runTotal }: BackfillRunStart,
+      start: BackfillRunStart,
       { leaseMs }: BackfillClaimOptions,
     ): Promise<boolean> {
       assertValidLeaseMs(leaseMs);
+      const runFields =
+        start.kind === 'range'
+          ? {
+              runCutoff: toDate(start.runCutoff),
+              skippedRunStartedAt: null,
+              skippedRunOverCapUntil: null,
+            }
+          : {
+              runCutoff: null,
+              skippedPageEntries: withoutEntriesOf(start.donePageIds),
+              skippedRunStartedAt: nextSkippedAt(0),
+              skippedRunOverCapUntil: toDate(start.overCapUntil),
+            };
       const value = await fencedWrite(owner, 'startRun', {
-        runCutoff: toDate(runCutoff),
-        runTotal,
+        ...runFields,
+        runTotal: start.runTotal,
         ...progressFields({
           progressMarker: null,
           processed: 0,
@@ -460,8 +582,8 @@ export const createPageLinkBackfillJobModel = (
     },
 
     /**
-     * Save the progress and renew the lease. Saved progress ends a run of failures, so the
-     * failure count restarts here.
+     * Save the progress and the skipped page entry changes, and renew the lease. Saved progress
+     * ends a run of failures, so the failure count restarts here.
      *
      * @throws when `leaseMs` is not a positive finite number, or the write is not confirmed
      * @returns the admin-owned flags of the written document, or null when `owner` no longer
@@ -470,11 +592,13 @@ export const createPageLinkBackfillJobModel = (
     async checkpoint(
       owner: string,
       progress: BackfillProgress,
+      entries: SkippedEntriesMerge,
       { leaseMs }: BackfillClaimOptions,
     ): Promise<BackfillCheckpointReply | null> {
       assertValidLeaseMs(leaseMs);
       const value = await fencedWrite(owner, 'checkpoint', {
         ...progressFields(progress),
+        skippedPageEntries: mergedEntries(entries),
         failedAttempts: 0,
         leaseExpiresAt: { $add: ['$$NOW', leaseMs] },
       });
@@ -482,7 +606,10 @@ export const createPageLinkBackfillJobModel = (
       return { stopRequested: value.stopRequested === true };
     },
 
-    /** End the run on the admin's Stop, keeping the progress so Resume continues from it. */
+    /**
+     * End the run on the admin's Stop, keeping the progress so Resume continues from it. The loop
+     * stops only at a checkpoint, which has just saved the skipped page entry changes.
+     */
     async finishStopped(
       owner: string,
       progress: BackfillProgress,
@@ -495,21 +622,34 @@ export const createPageLinkBackfillJobModel = (
       return value != null;
     },
 
-    /** End the run with its walk exhausted, recording the coverage it reached. */
+    /**
+     * End the run with its walk exhausted, recording the coverage a range run reached; a run
+     * over skipped pages leaves the coverage and completion time alone.
+     */
     async finishComplete(
       owner: string,
       progress: BackfillProgress,
-      record: BackfillCoverageRecord,
+      entries: SkippedEntriesMerge,
+      completion: BackfillCompletion,
     ): Promise<boolean> {
+      const coverageFields =
+        completion.kind === 'range'
+          ? {
+              coverage: completion.coverage,
+              coveredSince: toDate(
+                completion.coverage === 'partial'
+                  ? completion.coveredSince
+                  : null,
+              ),
+              completedAt: '$$NOW',
+            }
+          : {};
       const value = await fencedWrite(owner, 'finishComplete', {
         ...progressFields(progress),
+        skippedPageEntries: mergedEntries(entries),
         ...settledEndingFields,
         status: JobStatus.COMPLETE,
-        coverage: record.coverage,
-        coveredSince: toDate(
-          record.coverage === 'partial' ? record.coveredSince : null,
-        ),
-        completedAt: '$$NOW',
+        ...coverageFields,
         lastError: null,
       });
       return value != null;
@@ -519,8 +659,8 @@ export const createPageLinkBackfillJobModel = (
      * End the run on an error, count the failure, and schedule the retry: `retryAt` is the
      * delay for this many failures in a row from now, or null once they pass the cap or while a
      * Stop is pending, which leaves the job for the admin. The retry resumes from the marker
-     * saved at the last checkpoint; the in-memory progress is not written, so pages skipped since
-     * then are redone.
+     * saved at the last checkpoint; the in-memory progress and skipped page entry changes are not
+     * written, so the pages walked since then are redone and recorded then.
      *
      * @throws when a retry delay is not a positive finite number, or the write is not confirmed
      */

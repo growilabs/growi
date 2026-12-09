@@ -3,6 +3,7 @@ import type { Types } from 'mongoose';
 import loggerFactory from '~/utils/logger';
 import { prisma } from '~/utils/prisma';
 
+import { BackfillSkipReason } from '../../../interfaces/page-link-backfill';
 import { extractInternalLinkPaths } from '../extract-internal-link-paths';
 import { syncOutboundLinks } from '../page-link-sync';
 import type { BackfillLinkResolver } from './link-resolver';
@@ -27,12 +28,17 @@ export interface BackfillPageContext {
   readonly sleep: (ms: number) => Promise<void>;
 }
 
-export interface BackfillPageResult {
-  /** `skipped`: over the body-size cap, or every attempt failed. Logged either way. */
-  readonly outcome: 'indexed' | 'skipped';
+/** A skipped page is logged either way. */
+export type BackfillPageOutcome =
+  | { readonly outcome: 'indexed' }
+  | { readonly outcome: 'skipped'; readonly reason: BackfillSkipReason };
+
+export type BackfillPageResult = BackfillPageOutcome & {
   /** Time spent in attempts, excluding the backoffs between them: the pacing charge. */
   readonly workMs: number;
-}
+};
+
+const INDEXED: BackfillPageOutcome = { outcome: 'indexed' };
 
 const readBody = async (
   revisionId: Types.ObjectId | null | undefined,
@@ -48,7 +54,7 @@ const readBody = async (
 const indexPage = async (
   page: BackfillPageRow,
   ctx: BackfillPageContext,
-): Promise<BackfillPageResult['outcome']> => {
+): Promise<BackfillPageOutcome> => {
   const body = await readBody(page.revision);
 
   // Checked before parsing: a parse cannot be interrupted, so only this bounds the stall.
@@ -58,7 +64,7 @@ const indexPage = async (
       { pageId: page._id, bodyBytes, maxBodyBytes: ctx.maxBodyBytes },
       'backlinks backfill skipped a page whose body is over the size cap; its links are indexed on its next save',
     );
-    return 'skipped';
+    return { outcome: 'skipped', reason: BackfillSkipReason.OVER_CAP };
   }
 
   const paths = await extractInternalLinkPaths(body, page.path, ctx.siteUrl);
@@ -68,7 +74,7 @@ const indexPage = async (
     toPage: ctx.resolve(toPath),
   }));
   await syncOutboundLinks(page._id, rows);
-  return 'indexed';
+  return INDEXED;
 };
 
 /**
@@ -85,7 +91,7 @@ export const backfillPage = async (
     try {
       // biome-ignore lint/performance/noAwaitInLoops: attempts are sequential by definition
       const outcome = await indexPage(page, ctx);
-      return { outcome, workMs: workMs + (ctx.now() - startedAt) };
+      return { ...outcome, workMs: workMs + (ctx.now() - startedAt) };
     } catch (err) {
       workMs += ctx.now() - startedAt;
       logger.error(
@@ -97,7 +103,11 @@ export const backfillPage = async (
           { pageId: page._id, attempts: attempt },
           'backlinks backfill giving up on this page; its links are indexed on its next save',
         );
-        return { outcome: 'skipped', workMs };
+        return {
+          outcome: 'skipped',
+          reason: BackfillSkipReason.FAILED,
+          workMs,
+        };
       }
       await ctx.sleep(BACKFILL_PAGE_RETRY_BACKOFF_MS);
     }

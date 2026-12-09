@@ -593,9 +593,23 @@ model pagebulkexportpagesnapshots {
 // or the pages edited since `since`. Exactly one of the two optional fields is set for the
 // latter two kinds.
 type PagelinkbackfilljobsRequestedScope {
-  kind     String
-  maxPages Int?
-  since    DateTime?
+  kind          String
+  maxPages      Int?
+  since         DateTime?
+  // Set only on the `skipped` kind: whether the run also indexes `over_cap` pages
+  ignoreSizeCap Boolean?
+}
+
+// A page a run skipped, kept across runs until a run indexes it or finds it done
+// (design.md, "Skipped pages and the run over them").
+type PagelinkbackfilljobsSkippedPageEntries {
+  pageId     String   @db.ObjectId
+  // The page's revision when it was skipped; a different one now means its body was saved since
+  revisionId String?  @db.ObjectId
+  // One of BackfillSkipReason (features/backlinks/interfaces/page-link-backfill.ts)
+  reason     String
+  // Database clock, unique and increasing across the entries, so "the N oldest" has no ties
+  skippedAt  DateTime
 }
 
 model pagelinkbackfilljobs {
@@ -604,37 +618,43 @@ model pagelinkbackfilljobs {
   // (`requestedScope`, `requestedAt`, `requestType`, `stopRequested`) and `status`, and
   // otherwise only reset job-written fields (design.md, "The job document is both the control
   // and the status surface"); the job writes everything else.
-  id             String                              @id @default(auto()) @map("_id") @db.ObjectId
+  id                     String                                   @id @default(auto()) @map("_id") @db.ObjectId
   // One of BacklinksBackfillJobStatus (features/backlinks/interfaces/page-link-backfill.ts)
-  status         String                              @default("idle")
-  requestedScope PagelinkbackfilljobsRequestedScope?
-  requestedAt    DateTime?
+  status                 String                                   @default("idle")
+  requestedScope         PagelinkbackfilljobsRequestedScope?
+  requestedAt            DateTime?
   // One of BackfillRequestType (features/backlinks/interfaces/page-link-backfill.ts): which admin
   // action wrote the pending request, so Stop knows where to send it back. Only read while
   // `status` is `requested`.
-  requestType    String?
-  stopRequested  Boolean                             @default(false)
+  requestType            String?
+  stopRequested          Boolean                                  @default(false)
   // Fixed at the run's first claim so they do not float across restarts.
-  runCutoff      DateTime?
-  runTotal       Int?
+  runCutoff              DateTime?
+  runTotal               Int?
   // none / partial / all. `coveredSince` is the `updatedAt` boundary every page at or after
   // which has been backfilled; it moves only when a run completes.
-  coverage       String                              @default("none")
-  coveredSince   DateTime?
+  coverage               String                                   @default("none")
+  coveredSince           DateTime?
   // The last `_id` processed in the current run; reset when a run starts.
-  progressMarker String?                             @db.ObjectId
-  processed      Int                                 @default(0)
+  progressMarker         String?                                  @db.ObjectId
+  processed              Int                                      @default(0)
   // Pages of the current run skipped rather than indexed (body over the size cap, or every
   // write attempt failed); each is also logged, so the gap is visible rather than silent.
-  skippedPages   Int                                 @default(0)
-  completedAt    DateTime?
-  lastError      String?
+  skippedPages           Int                                      @default(0)
+  // Written only by the running loop; Start, Stop and Resume leave it alone. A document written
+  // before the field existed has none, which reads as empty.
+  skippedPageEntries     PagelinkbackfilljobsSkippedPageEntries[]
+  // The work set of a run over skipped pages, fixed at its first claim; cleared by Start.
+  skippedRunStartedAt    DateTime?
+  skippedRunOverCapUntil DateTime?
+  completedAt            DateTime?
+  lastError              String?
   // Failures in a row with no checkpoint between them, and when the poll may retry the failed
   // run; null once the retries are used up (design.md, "Failed run").
-  failedAttempts Int                                 @default(0)
-  retryAt        DateTime?
-  claimedBy      String?
-  leaseExpiresAt DateTime?
+  failedAttempts         Int                                      @default(0)
+  retryAt                DateTime?
+  claimedBy              String?
+  leaseExpiresAt         DateTime?
 }
 
 model pagelinks {
