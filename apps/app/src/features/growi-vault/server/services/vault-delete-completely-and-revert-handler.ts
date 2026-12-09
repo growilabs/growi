@@ -13,10 +13,9 @@ const logger = loggerFactory(
 type EmittedPage = DispatchedPage & { readonly revision?: IPage['revision'] };
 
 /**
- * Subscribes the Vault to complete deletions of a page, with or without the
- * trash in between. The page is emitted as it was before the deletion; a
- * deletion by the system emits no user. Descendants deleted along with it
- * arrive through 'syncDescendantsDelete' instead.
+ * Subscribes the Vault to complete deletions of a page, emitted with the page
+ * as it was before the deletion (see growi-vault-gateway design.md, single-page
+ * operations).
  *
  * @returns a function that removes the subscription.
  */
@@ -39,8 +38,8 @@ export const subscribeToDeleteCompletely = (
 };
 
 /**
- * Subscribes the Vault to pages put back from the trash. Putting a page back
- * leaves its updatedAt as it was, so the drift sweep never picks it up.
+ * Subscribes the Vault to pages put back from the trash (see
+ * growi-vault-gateway design.md, single-page operations).
  *
  * @returns a function that removes the subscription.
  */

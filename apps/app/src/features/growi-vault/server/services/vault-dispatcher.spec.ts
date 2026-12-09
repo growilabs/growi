@@ -81,13 +81,14 @@ const buildPage = (
   return page;
 };
 
-/** A gate that admits every page at its saved path, unless told otherwise. */
+/** A gate that admits every page at its saved path and finds no rename, unless told otherwise. */
 const buildGate = (admission?: Admission): MockProxy<RenameGate> => {
   const gate = mock<RenameGate>();
   gate.admit.mockImplementation(
     async (pageId) =>
       admission ?? { kind: 'write', pagePath: savedPaths.get(pageId) ?? '' },
   );
+  gate.renamesOver.mockResolvedValue([]);
   return gate;
 };
 
@@ -319,6 +320,45 @@ describe('VaultDispatcher', () => {
       expect(createSpy).toHaveBeenCalledTimes(2);
       const ops = createSpy.mock.calls.map((c) => c[0].op);
       expect(ops).toEqual(['remove', 'remove']);
+    });
+
+    it('removes at the path on every side of the renames over it, which move the folder before the pages', async () => {
+      const { createVaultDispatcher } = await import('./vault-dispatcher');
+      const gate = buildGate();
+      gate.renamesOver.mockResolvedValue([{ fromPath: '/a', toPath: '/b' }]);
+      const dispatcher = createVaultDispatcher(
+        buildMapper({ current: ['public'] }),
+        gate,
+      );
+
+      await dispatcher.onPageChanged({
+        type: 'delete',
+        page: buildPage({ path: '/a/x' }),
+      });
+
+      expect(writtenTargets(createSpy).sort()).toEqual([
+        'remove public /a/x',
+        'remove public /b/x',
+      ]);
+    });
+
+    it('still removes at the event path when the rename lookup fails', async () => {
+      const { createVaultDispatcher } = await import('./vault-dispatcher');
+      const gate = buildGate();
+      gate.renamesOver.mockRejectedValue(new Error('db down'));
+      const dispatcher = createVaultDispatcher(
+        buildMapper({ current: ['public'] }),
+        gate,
+      );
+
+      await expect(
+        dispatcher.onPageChanged({
+          type: 'delete',
+          page: buildPage({ path: '/a/x' }),
+        }),
+      ).resolves.toBeUndefined();
+
+      expect(writtenTargets(createSpy)).toEqual(['remove public /a/x']);
     });
   });
 
@@ -1196,6 +1236,37 @@ describe('VaultDispatcher', () => {
       expect(written.indexOf('remove public /a/x')).toBeLessThan(
         written.indexOf('rename-prefix public /a->/b'),
       );
+    });
+
+    it('removes a deleted page before the folder moves', async () => {
+      const { createVaultDispatcher } = await import('./vault-dispatcher');
+      const gate = buildGate();
+      const lookup = Promise.withResolvers<[]>();
+      gate.renamesOver.mockReturnValueOnce(lookup.promise);
+      const dispatcher = createVaultDispatcher(
+        buildMapper({ current: ['public'] }),
+        gate,
+      );
+
+      const deletion = dispatcher.onPageChanged({
+        type: 'delete',
+        page: buildPage({ path: '/a/x' }),
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      const folderMove = dispatcher.onBulkOperation({
+        type: 'rename-prefix',
+        namespaces: ['public'],
+        oldPrefix: '/a',
+        newPrefix: '/b',
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      lookup.resolve([]);
+      await Promise.all([deletion, folderMove]);
+
+      expect(writtenTargets(createSpy)).toEqual([
+        'remove public /a/x',
+        'rename-prefix public /a->/b',
+      ]);
     });
   });
 });

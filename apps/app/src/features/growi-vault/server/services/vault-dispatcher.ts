@@ -429,6 +429,27 @@ export const createVaultDispatcher = (
     }
   };
 
+  /**
+   * A deleted page may sit on either side of a rename that has not finished,
+   * since the rename moves the folder before the pages (see
+   * growi-vault-gateway design.md, VaultDispatcher). Falls back to the
+   * event's path, so a failed lookup never stops the remove.
+   */
+  const removePathsAcrossRenames = async (
+    pageId: string,
+    eventPath: string,
+  ): Promise<string[]> => {
+    try {
+      return pathsAcrossRenames(eventPath, await gate.renamesOver(eventPath));
+    } catch (error) {
+      logger.warn(
+        { error, pageId },
+        'vault-dispatcher: rename lookup failed, removing at the event path',
+      );
+      return [eventPath];
+    }
+  };
+
   /** Upserts the page at the admitted path; writes nothing when not admitted. */
   const upsertAdmitted = async (
     page: DispatchedPage,
@@ -473,15 +494,20 @@ export const createVaultDispatcher = (
       // Concurrent writes are safe here — remove instructions are independent.
       const { current } = namespaceMapper.computePageNamespaces(page);
       dropPendingUpserts(current, pageId);
-      await Promise.all(
-        current.map((ns) =>
-          writeInstruction(
-            'remove',
-            { namespace: ns, pageId, pagePath },
-            `remove namespace=${ns} pageId=${pageId}`,
+      await trackInFlight(async () => {
+        const removePaths = await removePathsAcrossRenames(pageId, pagePath);
+        await Promise.all(
+          current.flatMap((ns) =>
+            removePaths.map((removePath) =>
+              writeInstruction(
+                'remove',
+                { namespace: ns, pageId, pagePath: removePath },
+                `remove namespace=${ns} pageId=${pageId}`,
+              ),
+            ),
           ),
-        ),
-      );
+        );
+      });
       return;
     }
 

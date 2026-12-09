@@ -438,7 +438,8 @@ interface VaultDispatcher {
 - ACL 変更で外れた namespace への `remove` は保留しない。`held` なら `pathsAcrossRenames(pagePath, renames)`（ページのパスと、それを保留した改名それぞれの前後に読み替えたパス）のすべてに出す。`write` なら RenameGate が返したパスに、`gone` ならイベントのパスに出す。いまも属する namespace への `upsert` は、`write` で版があるときだけ書く
 - RenameGate の判定は非同期なので、同じページのイベントはページごとの列で届いた順に処理する（先のイベントの `upsert` が、後のイベントの `remove` より後に積まれないように）
 - `admit` が失敗した（DB の一時的な失敗など）ときは、WARN ログを残し、イベントのパスで `write` として書く。保存は遅らせず、失敗させない（要件 4.17）
-- `delete`、`onPageRenamed`、`onBulkOperation`（改名の処理そのものが出す指示）は RenameGate を通さない（要件 4.16）。作成・削除は改名の範囲では `canOperate` で止まる
+- `onPageRenamed`、`onBulkOperation`（改名の処理そのものが出す指示）は RenameGate を通さない（要件 4.16）。作成は改名の範囲では `canOperate` で止まる
+- `delete` は保留しない（ページはもう無いので、改名の終了時に書くものが無い）。ただし、システムが行う完全削除（`deletePageCompletelyBySystem`）と、それに伴う配下の削除は `canOperate` を通らないので、走っている改名・止まった改名の範囲でも起きる。改名はフォルダを先に動かすので、まだ動いていないページのファイルは新しい側にある。そこで `remove` は、RenameGate の `renamesOver(pagePath)`（そのパスを範囲に含む、走っている改名と止まった改名。記録には何も残さない）で読んだ改名について、`pathsAcrossRenames(pagePath, renames)` のすべてに出す。範囲外なら削除直前のパス 1 件だけになる。問い合わせが失敗したときは、WARN ログを残し、削除直前のパスに出す。`remove` を積み終えるまでは RenameGate の判定を待っている処理と同じく扱い、フォルダの移動（`rename-prefix`）はそれを待つ
 
 **coalesce 挙動**
 
@@ -525,6 +526,8 @@ interface RenameGate {
   takeOverStuckChanges(): Promise<TakenOverChanges>;
   /** Removes the given pages from the given renames, while still stopped, once they were written. */
   releaseTakenOver(released: TakenOverChanges): Promise<void>;
+  /** The running and stopped renames whose range contains the path, read without recording anything. */
+  renamesOver(pagePath: string): Promise<ReadonlyArray<RenameRange>>;
 }
 
 interface TakenOverChanges {

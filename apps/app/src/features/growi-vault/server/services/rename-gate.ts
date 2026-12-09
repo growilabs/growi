@@ -84,6 +84,8 @@ export interface RenameGate {
   takeOverStuckChanges(): Promise<TakenOverChanges>;
   /** Removes the given pages from the given renames, while still stopped, once they were written. */
   releaseTakenOver(released: TakenOverChanges): Promise<void>;
+  /** The running and stopped renames whose range contains the path, read without recording anything. */
+  renamesOver(pagePath: string): Promise<ReadonlyArray<RenameRange>>;
 }
 
 const stuckThreshold = (): Date => new Date(Date.now() - RENAME_STUCK_GRACE_MS);
@@ -279,9 +281,24 @@ const releaseTakenOver = async ({
   );
 };
 
+const renamesOver = async (
+  pagePath: string,
+): Promise<ReadonlyArray<RenameRange>> => {
+  const renames = await PageOperation.find(
+    { $or: [runningRenameFilter(), stoppedRenameFilter()] },
+    { fromPath: 1, toPath: 1 },
+  ).lean();
+  return renames.flatMap(({ fromPath, toPath }) =>
+    toPath != null && isUnderRenameRange(pagePath, { fromPath, toPath })
+      ? [{ fromPath, toPath }]
+      : [],
+  );
+};
+
 export const createRenameGate = (): RenameGate => ({
   admit,
   admitMany,
   takeOverStuckChanges,
   releaseTakenOver,
+  renamesOver,
 });

@@ -4,8 +4,11 @@ import mongoose, { type HydratedDocument, Types } from 'mongoose';
 
 import { getInstance } from '^/test/setup/crowi';
 
+import { PageActionStage, PageActionType } from '~/interfaces/page-operation';
 import type Crowi from '~/server/crowi';
 import type { PageDocument, PageModel } from '~/server/models/page';
+import PageOperation from '~/server/models/page-operation';
+import { deletePageCompletelyBySystem } from '~/server/service/page/delete-page-completely-by-system';
 import { prisma } from '~/utils/prisma';
 
 import { VaultInstruction } from '../models/vault-instruction';
@@ -30,6 +33,9 @@ describe('Vault instructions written for a complete deletion and a revert from t
   let Page: PageModel;
   let user: HydratedDocument<IUserHasId>;
   let isV5CompatibleBefore: boolean;
+  // The root page is shared with every other file using this database, and
+  // deleting the pages created under it lowers its descendantCount.
+  let rootDescendantCount: number | undefined;
   const unsubscribes: Array<() => void> = [];
 
   const createPublicLeafPage = async (
@@ -58,6 +64,7 @@ describe('Vault instructions written for a complete deletion and a revert from t
     if ((await Page.findOne({ path: '/' })) == null) {
       await Page.create({ path: '/', grant: PageGrant.GRANT_PUBLIC });
     }
+    rootDescendantCount = (await Page.findOne({ path: '/' }))?.descendantCount;
     user = await crowi.models.User.create({
       name: USERNAME,
       username: USERNAME,
@@ -81,6 +88,13 @@ describe('Vault instructions written for a complete deletion and a revert from t
       'payload.pagePath': { $regex: `^(/trash)?${BASE}-` },
     });
     await Page.deleteMany({ _id: { $in: pageIds } });
+    await PageOperation.deleteMany({ fromPath: { $regex: `^${BASE}-` } });
+    if (rootDescendantCount != null) {
+      await Page.updateOne(
+        { path: '/' },
+        { $set: { descendantCount: rootDescendantCount } },
+      );
+    }
     await prisma.pageredirects.deleteMany({
       where: { fromPath: { startsWith: BASE } },
     });
@@ -112,6 +126,30 @@ describe('Vault instructions written for a complete deletion and a revert from t
           pageId: String(page._id),
           pagePath: page.path,
         }),
+      ]);
+    });
+  });
+
+  it('removes a page deleted by the system under a rename that has not finished at both of its paths', async () => {
+    // The rename has moved the folder in the Vault but not yet this page in the DB.
+    await PageOperation.create({
+      actionType: PageActionType.Rename,
+      actionStage: PageActionStage.Sub,
+      fromPath: `${BASE}-renamed`,
+      toPath: `${BASE}-renamed-to`,
+      page: { _id: new Types.ObjectId(), path: `${BASE}-renamed` },
+      user: { _id: user._id },
+      unprocessableExpiryDate: new Date(Date.now() + 10 * 1000),
+    });
+    const page = await createPublicLeafPage('renamed/expired-wip');
+
+    await deletePageCompletelyBySystem(page, crowi.pageService);
+
+    await vi.waitFor(async () => {
+      const removes = await instructionsOf(page, 'remove');
+      expect(removes.map((doc) => doc.payload.pagePath).sort()).toEqual([
+        `${BASE}-renamed-to/expired-wip`,
+        `${BASE}-renamed/expired-wip`,
       ]);
     });
   });
