@@ -47,6 +47,7 @@
 ## Risks & Mitigations
 - 初期値で有効になると、全員の Recent Changes・ページ履歴の表示で印の問い合わせが増える — 問い合わせはリビジョンを id で引くだけで軽い。使わない環境は無効にできる。
 - マージの順番を誤ると、Proposal を作る手段がないまま有効になる — マージは change-proposal-ai-agent の PR のあとと決め、tasks と PR 本文に書く。
+- 初期値が無効であることを前提にした判断の理由が、ai-agent の research.md（記録する期間）と viewer の research.md（印の問い合わせ）に残る — 振る舞いは変えず、理由の文を書き直す。ai-agent の記録は、AI チャットを使う wiki ではすべて、AI がページを読むたびに書き込みが起きるようになる。
 
 ## References
 - `.kiro/specs/change-proposal-core/requirements.md` 要件 8.1・8.5・8.7

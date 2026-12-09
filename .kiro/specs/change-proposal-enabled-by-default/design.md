@@ -43,8 +43,11 @@ Change Proposal の書き込み機能を、初期値で有効にする。設定�
 - config-manager の設定の定義（`config-definition.ts`）を変える。ほかのモジュールのコードは変えない。
 
 ### Revalidation Triggers
-- なし。設定 API の形も、無効のときの振る舞いも変わらないので、viewer・ai-agent・SDK・mcp-server を確かめ直す必要はない。
-- マージの順番だけは守る: change-proposal-ai-agent の PR が `dev/8.1.x` に入ったあとにマージする。
+- 設定 API の形も、無効のときの振る舞いも変わらないので、コードの約束として確かめ直しが要る下流（SDK・mcp-server を含む）はない。
+- ただし、初期値が無効であることを前提に書かれた判断の理由が 2 つある。振る舞いは変えず、理由の文を初期値が有効である前提に書き直す（タスク 3）。
+  - change-proposal-ai-agent の research.md「記録する期間」: 書き込み機能が有効なときだけ記録する。初期値が有効になると、AI チャットを使う wiki ではすべて、AI がページを読むたびに記録の書き込みが起きる。
+  - change-proposal-viewer の research.md（要件 6.7・10.6 の印の問い合わせ）: 初期値が有効になると、ログイン済みのユーザーがページを表示するたびの問い合わせが、すべての wiki で起きる。
+- マージの順番を守る: change-proposal-ai-agent の PR が `dev/8.1.x` に入ったあとにマージする。
 
 ## Architecture
 
