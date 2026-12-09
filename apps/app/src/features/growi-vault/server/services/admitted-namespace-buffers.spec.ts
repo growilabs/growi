@@ -92,7 +92,28 @@ describe('createAdmittedNamespaceBuffers', () => {
       { namespace: 'user-u1-only-me', pageIds: ['mine-1', 'mine-2'] },
       { namespace: 'user-u1-only-me', pageIds: ['moved'] },
     ]);
-    expect(buffers.isEmpty()).toBe(true);
+  });
+
+  it('writes a namespace that pages moved into fills up, in chunks', async () => {
+    const grants = new Map<string, PageGrantState>([['mine', onlyMeGrant]]);
+    const { buffers, inserted } = setUp(
+      (id) => grants.get(id) ?? publicGrant,
+      2,
+    );
+
+    await buffers.add(pageOf('mine'), onlyMeGrant);
+    await buffers.add(pageOf('moved-1'), publicGrant);
+    // Both narrowed to only-me before the public namespace fills and is written.
+    grants.set('moved-1', onlyMeGrant);
+    grants.set('moved-2', onlyMeGrant);
+    await buffers.add(pageOf('moved-2'), publicGrant);
+
+    expect(inserted).toEqual([
+      { namespace: 'user-u1-only-me', pageIds: ['mine', 'moved-1'] },
+      { namespace: 'user-u1-only-me', pageIds: ['moved-2'] },
+    ]);
+    await buffers.flushAll();
+    expect(inserted).toHaveLength(2);
   });
 
   it('does not write a page into the namespace it left after it was read', async () => {

@@ -86,7 +86,7 @@ GROWI Vault の運用者（admin）および一般ユーザーは、MongoDB の 
 6. When trash 配下のページが reconcile target に含まれている場合, the GROWI Vault Reconcile Service shall apps/app 層で trash 状態を判定せず、vault-manager 側の `isExcludedFromVault` filter による exclusion semantics に委ねる（`growi-vault-resilience` で確立した layering 原則を維持）
 7. When reconcile で書こうとしたページが走っている改名の範囲に入っている場合, the GROWI Vault Reconcile Service shall そのページを growi-vault-gateway の要件 4.9 と同じく保留し（`bulk-upsert` に含めない）、gateway の要件 4.18 と同じく改名の終了時の反映に任せる。範囲外のページは、そのときの DB にあるパスで書く（gateway の要件 4.15）
 8. The GROWI Vault Reconcile Service shall 改名の範囲にあったために保留したページも、その reconcile で処理したページとして数える
-9. The GROWI Vault Reconcile Service shall ページを書く namespace を、cursor で読んだときのページの権限ではなく、要件 3.7 の判定がパスと同じ読み取りで得た DB の権限で決める（growi-vault-gateway の要件 4.29。読んでから書くまでのあいだに権限が狭まったページを、外れた namespace に書かない）
+9. The GROWI Vault Reconcile Service shall ページを書く namespace を、cursor で読んだときのページの権限ではなく、要件 3.7 の判定がパスと同じ読み取りで得た DB の権限で決める（growi-vault-gateway の要件 4.29。cursor で読んだ後、RenameGate が読むより前に保存された権限の変更を、古い権限で書き戻さない）
 
 ---
 

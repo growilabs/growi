@@ -505,7 +505,7 @@ export const createVaultDispatcher = (
       } catch (secondError) {
         logger.warn(
           { error: secondError, pageIds },
-          'vault-dispatcher: failed to read the current pages, writing no upsert for these pages',
+          'vault-dispatcher: failed to read the current pages, treating them as gone',
         );
         return new Map();
       }
