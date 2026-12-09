@@ -2,7 +2,7 @@
 
 > 前提: `change-proposal-core` の server の barrel が、core のサービスを作る `createChangeProposalService` と、設定を読む `readChangeProposalSettings`、モデルの表示名の上限 `MODEL_LABEL_MAX_CODE_POINTS` を export し、`interfaces` が本文の合計の上限 `MAX_TOTAL_BODY_BYTES`（core の tasks.md 1.1）を export していること。本 spec が使うのは、core のサービスの作成の `createProposal`（core の tasks.md 5.1。任意の `trigger` を受け取る）と取得の `getForViewer`（同 6.1）である。利用者の REST の API（同 6.3 の読む API と 6.4 の書く API）、画面向けの共通の部品 `features/change-proposal/client/shared/`（core の tasks.md 1.6。言葉の表と diff2html の設定を作るタスク）ができていること。タスク 6.6 は、viewer の Proposal 作成者向けの部品の表（`change-proposal-viewer` の tasks.md 5.6）と、それを詳細ページに置く作業（同 5.7）ができていることも前提にする。後続・見直しのタスク（3.4・3.5・5.4 の `basedOn` の部分、6.3 のボタン、6.7）は、core のサービスの `createProposal` が `basedOn` を受け取ること（core の tasks.md 5.1）と、core の画面向けの共通の部品のライフサイクル・つながり・適用率の表と純関数（core 1.6）を前提にする。6.7 は、viewer の Proposal 作成者向けの操作の表とその場所（`change-proposal-viewer` の tasks.md 5.11）ができていることも前提にする。6.1 と 6.3 のページごとの通知の切り替えの部分は、core の取得が Proposal 作成者に返す `requesterState.perPageNotifications`（core の tasks.md 6.1）と、ページごとの通知設定を変える REST の API（同 6.4）を前提にする。
 
-- [ ] 1. 土台
+- [x] 1. 土台
 - [x] 1.1 置き換えの指示を適用する純関数を `@growi/core` に足す
   - 前から順に適用し、空の元の文字列・見つからない・複数見つかってすべて置き換える指定が無い場合を、例外ではなく結果の型で返す。複数のときは最初の 3 か所の行・列・前後 120 文字までを返す
   - utils の barrel から関数と型を export し、公開している package なので changeset を足す
@@ -30,7 +30,7 @@
   - _Requirements: 9.10, 9.12, 12.1_
   - _Boundary: translation.json, i18next.config.ts_
 
-- [ ] 2. 判断の純関数
+- [x] 2. 判断の純関数
 - [x] 2.1 (P) 編集の本文の組み立てと、内容が大きく消える判定を作る
   - 元の本文と置き換えの指示の改行を LF にそろえてから 1.1 の関数で適用し、割合（半分）と最低の長さ（400 文字）で大きく消える編集を断り、空になる編集は長さにかかわらず断る
   - 1.2 で作った仮のファイルの中身を書く。barrel は書き換えない
@@ -66,7 +66,7 @@
   - _Requirements: 1.1, 1.2, 1.3_
   - _Boundary: WriteCapability_
 
-- [ ] 3. サーバーのサービス
+- [x] 3. サーバーのサービス
 - [x] 3.1 (P) 読んだページの記録のサービスを作る
   - 1.3 の拡張の関数を使い、会話ごとの記録を始め（すでにあれば何もしない）、ページを重ねずに足し、上限を超えたら「欠けている」にする。足すときは、読んだ文書の `v` を条件にした更新が失敗したら、読み直して決まった回数までやり直す。記録が無く、会話がこの実行より前に作られていたときは、最初から「欠けている」で作る。記録がすでにある会話を「欠けている」にする処理（書き込み機能が無効の間の実行で使う）と、会話を消したときに記録を消す処理を作る
   - 足すのに失敗したとき（やり直しの回数を超えたときを含む）は失敗を返し、例外を投げない
@@ -110,7 +110,7 @@
   - _Requirements: 7.1, 7.5_
   - _Boundary: CoreService_
 
-- [ ] 4. REST の API
+- [x] 4. REST の API
 - [x] 4.1 保留中の案と AI の記録の REST の API を作り、起動時に登録する
   - 取得・進める・やめる・AI の記録の取得の 4 つを、決まった middleware の順で作る。書く API は読み取り専用ユーザーを受け付けない。見えない・存在しない・Proposal 作成者でない、を同じ 404 にする。AI の機能の有効・無効にかかわらず動く
   - 進める route は、`addActivity` が作った activity を `{ kind: 'request', activityId: res.locals.activity._id }` として 3.5 に渡し、自分では activity を記録しない。core の `ServiceError` のすべての値を、design の「core の誤りの対応表」の HTTP の状態と code で返す（オリジナルを断られたときの 409 `based_on_unavailable` / `based_on_operation_not_eligible` と、`not-found`・`not-open`・`reviewers-disabled`・`reviewer-not-found` を予期しない誤りとして返す 500 `core_unexpected_error` を含む）
@@ -124,7 +124,7 @@
   - 試験が通り、試しにこの機能から AI の SDK を import すると失敗することを確かめている
   - _Requirements: 10.6_
 
-- [ ] 5. GROWI AI Agent への組み込み
+- [x] 5. GROWI AI Agent への組み込み
 - [x] 5.1 (P) 読み取りの道具に、読んだページを記録する処理を足す
   - 検索の結果のページと、読み取ったページを取り出す処理を作り、書き込み機能が有効な実行で、道具の結果が成功のときだけ記録する。記録に失敗したら、その実行の「記録が欠けた」を残す。道具の id・説明・入力と出力の形・登録名は変えない
   - 記録する処理を足した道具の出力が、足す前と同じであること、記録に失敗しても出力が変わらないことを単体試験で確かめ、参照したページの一覧の既存の試験を変更せずに通している
@@ -157,7 +157,7 @@
   - _Boundary: delete-thread_
   - _Depends: 3.1, 3.6_
 
-- [ ] 6. チャット画面
+- [x] 6. チャット画面
 - [x] 6.1 (P) 画面の純関数とデータの取得の hook を作る
   - Change Proposal の Change オペレーションをページごとの行にまとめる処理と、後続・見直しの依頼の文とオリジナル（`proposalBase`）を作る処理（`buildBasedOnRequest`。対象のページのパスの前後に空白が入る。オリジナルの Change オペレーションは上限の数まで。「AI で作り直す」は `stale` (見送り) の Change オペレーション 1 つの後続として作る）を作る
   - 依頼を送る hook（`useSendBasedOnRequest`）を作る。チャット画面の中では表示している会話に、呼び出しごとの `body` にオリジナルを入れて送る
@@ -227,7 +227,7 @@
   - _Requirements: 11.2_
   - _Depends: 5.4_
 
-- [ ] 8. 実装中に決めた見直し（2026-12-09 にユーザーが決めた）
+- [x] 8. 実装中に決めた見直し（2026-12-09 にユーザーが決めた）
 - [x] 8.1 最上位のページは、はっきりした言葉かページの ID のリンクで書かれたときだけ指定とみなす
   - `/` という文字だけでは最上位のページを指定したことにしない。5 言語それぞれの「トップページ」「ルートページ」にあたる言葉の一覧を 1 つの定数で持ち、ユーザーの文にその言葉が前後を区切られて現れたとき、または最上位のページの ID のリンクがあるときだけ、最上位のページを指定とみなす。最上位のページを置き場所の親として数えない決まり（要件 4.5）は変えない
   - 書き込みの指示（`WRITE_INSTRUCTIONS`）に、最上位のページと判断するのは上のはっきりした言葉があるときだけにすること、書き換える対象や新しく作るページのパスに確信が持てないときは書き込みの道具を呼ぶ前にユーザーに尋ねることを足す（指示を足すのは 5.3 で、ここでは design の文を直す）
