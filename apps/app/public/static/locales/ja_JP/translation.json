@@ -412,6 +412,14 @@
     "comment_management_is_not_allowed": "コメントの操作が許可されていません。",
     "no_comments": "コメントはありません。"
   },
+  "comment_reaction": {
+    "add_reaction": "リアクションを追加",
+    "reacted_by": "リアクションした人",
+    "reacted_count": "{{count}} 人がリアクション",
+    "kind_limit_reached": "このコメントには、これ以上リアクションの種類を追加できません。",
+    "comment_unavailable": "このコメントは利用できなくなりました。",
+    "update_failed": "リアクションの更新に失敗しました。"
+  },
   "inline_comment": {
     "expand": "展開",
     "collapse": "折りたたみ",
@@ -825,6 +833,7 @@
     "successfully_created": "{{username}} が作成されました。",
     "can_not_activate_maximum_number_of_users": "ユーザーが上限に達したためアクティベートできません。",
     "failed_to_activate": "アクティベートに失敗しました。",
+    "only_invited_user_can_activate": "招待されたユーザーのみアカウントを有効化できます。",
     "unable_to_use_this_user": "利用できないユーザーIDです。",
     "complete_to_install1": "GROWI のインストールが完了しました！管理者アカウントでログインしてください。",
     "complete_to_install2": "GROWI のインストールが完了しました！はじめに、このページで各種設定を確認してください。",
@@ -869,11 +878,17 @@
     "new_password": "新しいパスワード",
     "confirm_new_password": "新しいパスワードの確認",
     "email_is_required": "メールを入力してください",
-    "success_to_send_email": "メールを送信しました",
+    "email_sent_if_account_exists": "そのメールアドレスのアカウントが存在する場合、パスワードリセット用のメールを送信しました。",
     "feature_is_unavailable": "この機能を利用することはできません。",
     "incorrect_token_or_expired_url": "トークンが正しくないか、URLの有効期限が切れています。 以下のリンクからパスワードリセットリクエストを再送信してください。",
     "password_and_confirm_password_does_not_match": "パスワードと確認パスワードが一致しません",
-    "please_enable_mailer_alert": "メール設定が完了していないため、パスワード再設定機能が無効になっています。メール設定を完了させるよう管理者に依頼してください。"
+    "please_enable_mailer_alert": "メール設定が完了していないため、パスワード再設定機能が無効になっています。メール設定を完了させるよう管理者に依頼してください。",
+    "email_address": "メールアドレス",
+    "error_notice_after_send": "送信後、システム上で問題が発生した場合は{{seconds}}秒以内にこの画面でお知らせします。",
+    "check_spam_folder_notice": "数分たってもメールが届かない場合は、迷惑メールフォルダをご確認のうえ、もう一度送信してください。",
+    "request_failed": "エラーが発生しました。時間をおいて再度お試しください。それでも解決しない場合は管理者にお問い合わせください。",
+    "password_reset_disabled": "パスワードリセット機能が無効です。管理者にお知らせください。",
+    "invalid_input_format": "入力形式が無効です"
   },
   "maintenance_mode": {
     "maintenance_mode": "メンテナンスモード",
@@ -1211,82 +1226,166 @@
       "delete_completely": "ページの完全削除"
     },
     "operation_status": {
-      "pending": "承認待ち",
-      "applied": "反映済み",
-      "failed": "失敗",
+      "pending": "適用待ち",
+      "applied": "適用済み",
+      "failed": "適用失敗",
       "stale": "見送り（ページが先に変わっていた）",
       "skipped": "スキップ",
       "reverted": "取り消し済み",
-      "revert_refused": "取り消せなかった"
+      "revert_refused": "取り消し不可"
     },
     "proposal_status": {
-      "pending": "承認待ち",
-      "applied": "反映済み",
-      "partially_applied": "一部を反映",
+      "pending": "適用待ち",
+      "applied": "適用済み",
+      "partially_applied": "一部を適用",
       "reverted": "取り消し済み",
       "partially_reverted": "一部を取り消し",
-      "not_applied": "反映されなかった",
-      "discarded": "残りを反映せずに閉じた",
+      "not_applied": "適用されなかった",
+      "discarded": "残りを適用せずに閉じた",
       "expired": "期限切れ",
       "withdrawn": "取り下げ"
     },
     "reason": {
-      "page_being_edited": "ページが編集中",
+      "page_being_edited": "ページが共同編集中",
       "page_operation_in_progress": "ページに対する別の操作が実行中",
       "target_unavailable": "対象のページが見つからない",
       "path_occupied": "そのパスにはすでにページがある",
       "grant_not_assignable": "ページの公開範囲を設定できない",
       "feature_disabled": "機能が無効になっている",
-      "operation_type_disabled": "この種類の操作が無効になっている",
-      "requester_not_allowed": "依頼した人にこの操作の権限がない",
+      "operation_type_disabled": "この種類の Change オペレーションが無効になっている",
+      "requester_not_allowed": "Proposal 作成者にこの Change オペレーションの権限がない",
       "write_error": "変更の書き込みに失敗した",
       "not_revertible_state": "取り消せる状態ではない",
-      "edited_after_apply": "反映のあとにページが編集された",
+      "edited_after_apply": "適用のあとにページが編集された",
       "has_children": "ページに子ページがある",
-      "moved_after_apply": "反映のあとにページが移動された",
+      "moved_after_apply": "適用のあとにページが移動された",
       "original_path_occupied": "元のパスにはすでにページがある",
       "not_deletable": "ページを削除する権限がない",
       "apply_failed": "取り消しに失敗した",
-      "base_revision_changed": "反映の前にページが変わっていた",
-      "skipped_by_requester": "依頼した人がスキップした",
-      "discarded": "残りを反映せずに閉じた",
+      "base_revision_changed": "適用の前にページが変わっていた",
+      "skipped_by_requester": "Proposal 作成者がスキップした",
+      "discarded": "残りを適用せずに閉じた",
       "expired": "期限切れ",
       "withdrawn": "取り下げ"
     },
     "revert_refusal_reason": {
       "not_revertible_state": "取り消せる状態ではない",
       "target_unavailable": "対象のページが見つからない",
-      "edited_after_apply": "反映のあとにページが編集された",
+      "edited_after_apply": "適用のあとにページが編集された",
       "has_children": "ページに子ページがある",
-      "moved_after_apply": "反映のあとにページが移動された",
+      "moved_after_apply": "適用のあとにページが移動された",
       "original_path_occupied": "元のパスにはすでにページがある",
       "not_deletable": "ページを削除する権限がない",
       "page_operation_in_progress": "ページに対する別の操作が実行中",
       "apply_failed": "取り消しに失敗した"
     },
     "lifecycle": {
-      "open": "承認待ち",
+      "open": "進行中",
       "settled": "完了",
-      "discarded": "残りを反映せずに閉じた",
+      "discarded": "残りを適用せずに閉じた",
       "expired": "期限切れ",
       "withdrawn": "取り下げ"
     },
     "link": {
       "follow_up": "後続",
       "rework": "見直し",
-      "based_on": "元"
+      "based_on": "オリジナル"
     },
     "achievement": {
-      "settled_with_percent": "完了（達成度 {{percent}}%）"
+      "settled_with_percent": "完了（適用率 {{percent}}%）"
     },
     "review_term": {
-      "reviewer": "承認者",
+      "reviewer": "Proposal 承認者",
       "approve": "承認",
       "reject": "却下",
       "abstain": "放棄",
       "comment": "コメント",
-      "purpose": "変更の目的",
-      "decision": "判断"
+      "purpose": "Proposal の目的",
+      "decision": "レビュー"
+    }
+  },
+  "change_proposal_viewer": {
+    "entry": {
+      "ai_chat": "AI チャット",
+      "vault": "Vault",
+      "mcp": "MCP",
+      "revert": "取り消し"
+    },
+    "mark": {
+      "change_proposal": "Change Proposal",
+      "revert": "取り消し",
+      "tooltip": {
+        "change_proposal": "Change Proposal による変更",
+        "revert": "Change Proposal を取り消した変更"
+      }
+    },
+    "list": {
+      "title": "Change Proposal",
+      "tab": {
+        "mine": "自分の Change Proposal",
+        "applied": "適用済み"
+      },
+      "empty": "Change Proposal はありません",
+      "load_more": "さらに読み込む",
+      "show_more_pages": "さらに表示",
+      "no_more": "これ以上ありません",
+      "error": "一覧を読み込めませんでした"
+    },
+    "detail": {
+      "not_found": "Change Proposal が見つかりません",
+      "error": "Change Proposal を読み込めませんでした",
+      "requested_by": "Proposal 作成者",
+      "entry": "Proposal 作成元",
+      "model": "モデル",
+      "created_at": "作成日時",
+      "last_applied_at": "最後に適用した日時",
+      "reverts": "取り消し対象 Proposal",
+      "operations": "Change オペレーション"
+    },
+    "remaining_operations": {
+      "title": "適用されなかった Change オペレーション"
+    },
+    "per_page_notifications": {
+      "enabled": "ページごとの通知: 出す",
+      "disabled": "ページごとの通知: 出さない"
+    },
+    "operation": {
+      "page_gone": "ページはもうありません",
+      "revertible": "戻せます",
+      "reverted_by": "取り消した Change Proposal",
+      "show_diff": "差分を表示",
+      "hide_diff": "差分を閉じる",
+      "diff_unavailable": "差分を表示できません",
+      "diff_loading": "差分を読み込んでいます"
+    },
+    "revert_all": {
+      "button": "戻せるものを全部戻す",
+      "confirm_title": "次のページを元に戻しますか？",
+      "confirm_description": "次のページを取り消します。",
+      "confirm_submit": "取り消す",
+      "error": "取り消しに失敗しました",
+      "result_title": "取り消しの結果"
+    },
+    "revert_result": {
+      "in_progress": "処理中",
+      "not_targeted": "取り消しの対象になりませんでした",
+      "timed_out": "取り消しはサーバーで続いています。しばらくしてからこのページを再読み込みすると、結果が分かります。"
+    },
+    "revert_request": {
+      "button": "Proposal 作成者に取り消しを依頼",
+      "modal_title": "この Change Proposal の取り消しを Proposal 作成者に依頼",
+      "message_label": "一言（任意）",
+      "message_too_long": "一言が長すぎます",
+      "submit": "依頼を送る",
+      "result": {
+        "sent": "依頼を送りました",
+        "not_found": "Change Proposal が見つかりません",
+        "too_long": "一言が長すぎます",
+        "recently_sent": "少し前に依頼を送りました。しばらくしてからもう一度お試しください。",
+        "own_proposal": "自分の Change Proposal には取り消しを依頼できません",
+        "requester_unavailable": "Proposal 作成者には通知を送れません",
+        "error": "依頼を送れませんでした"
+      }
     }
   },
   "plantuml": {

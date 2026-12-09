@@ -1,24 +1,8 @@
 {
   "_source": "https://models.dev/api.json (MIT)",
-  "_generatedAt": "2026-11-17T08:39:49.939Z",
+  "_generatedAt": "2026-12-02T13:38:07.715Z",
   "models": {
     "openai": [
-      {
-        "id": "gpt-4",
-        "name": "GPT-4",
-        "pricing": {
-          "input": 30,
-          "output": 60
-        }
-      },
-      {
-        "id": "gpt-4-turbo",
-        "name": "GPT-4 Turbo",
-        "pricing": {
-          "input": 10,
-          "output": 30
-        }
-      },
       {
         "id": "gpt-4.1",
         "name": "GPT-4.1",
@@ -38,29 +22,12 @@
         }
       },
       {
-        "id": "gpt-4.1-nano",
-        "name": "GPT-4.1 nano",
-        "pricing": {
-          "input": 0.1,
-          "output": 0.4,
-          "cacheRead": 0.025
-        }
-      },
-      {
         "id": "gpt-4o",
         "name": "GPT-4o",
         "pricing": {
           "input": 2.5,
           "output": 10,
           "cacheRead": 1.25
-        }
-      },
-      {
-        "id": "gpt-4o-2024-05-13",
-        "name": "GPT-4o (2024-05-13)",
-        "pricing": {
-          "input": 5,
-          "output": 15
         }
       },
       {
@@ -161,15 +128,6 @@
         }
       },
       {
-        "id": "gpt-5.3-codex-spark",
-        "name": "GPT-5.3 Codex Spark",
-        "pricing": {
-          "input": 1.75,
-          "output": 14,
-          "cacheRead": 0.175
-        }
-      },
-      {
         "id": "gpt-5.4",
         "name": "GPT-5.4",
         "pricing": {
@@ -255,16 +213,16 @@
         "id": "gpt-5.6",
         "name": "GPT-5.6",
         "pricing": {
-          "input": 4,
-          "output": 20,
-          "cacheRead": 0.4,
-          "cacheWrite": 5,
+          "input": 5,
+          "output": 30,
+          "cacheRead": 0.5,
+          "cacheWrite": 6.25,
           "tiers": [
             {
-              "input": 8,
-              "output": 30,
-              "cacheRead": 0.8,
-              "cacheWrite": 10,
+              "input": 10,
+              "output": 45,
+              "cacheRead": 1,
+              "cacheWrite": 12.5,
               "inputTokensAbove": 272000
             }
           ]
@@ -293,16 +251,16 @@
         "id": "gpt-5.6-sol",
         "name": "GPT-5.6 Sol",
         "pricing": {
-          "input": 4,
-          "output": 20,
-          "cacheRead": 0.4,
-          "cacheWrite": 5,
+          "input": 5,
+          "output": 30,
+          "cacheRead": 0.5,
+          "cacheWrite": 6.25,
           "tiers": [
             {
-              "input": 8,
-              "output": 30,
-              "cacheRead": 0.8,
-              "cacheWrite": 10,
+              "input": 10,
+              "output": 45,
+              "cacheRead": 1,
+              "cacheWrite": 12.5,
               "inputTokensAbove": 272000
             }
           ]
@@ -341,6 +299,23 @@
               "output": 75,
               "cacheRead": 2,
               "cacheWrite": 25,
+              "inputTokensAbove": 272000
+            }
+          ]
+        }
+      },
+      {
+        "id": "gpt-6-astra-healthcare",
+        "name": "GPT-6 Astra Healthcare",
+        "pricing": {
+          "input": 10,
+          "output": 50,
+          "cacheRead": 1,
+          "tiers": [
+            {
+              "input": 20,
+              "output": 75,
+              "cacheRead": 2,
               "inputTokensAbove": 272000
             }
           ]
@@ -404,6 +379,23 @@
         }
       },
       {
+        "id": "gpt-6.1-sol-healthcare",
+        "name": "GPT-6.1 Sol Healthcare",
+        "pricing": {
+          "input": 2,
+          "output": 10,
+          "cacheRead": 0.1,
+          "tiers": [
+            {
+              "input": 4,
+              "output": 15,
+              "cacheRead": 0.2,
+              "inputTokensAbove": 272000
+            }
+          ]
+        }
+      },
+      {
         "id": "gpt-6.1-terra",
         "name": "GPT-6.1 Terra",
         "pricing": {
@@ -423,19 +415,95 @@
         }
       },
       {
+        "id": "gpt-6.2-astra",
+        "name": "GPT-6.2 Astra",
+        "pricing": {
+          "input": 8,
+          "output": 40,
+          "cacheRead": 0.4,
+          "cacheWrite": 10,
+          "tiers": [
+            {
+              "input": 16,
+              "output": 60,
+              "cacheRead": 0.8,
+              "cacheWrite": 20,
+              "inputTokensAbove": 272000
+            }
+          ]
+        }
+      },
+      {
+        "id": "gpt-6.2-astra-healthcare",
+        "name": "GPT-6.2 Astra Healthcare",
+        "pricing": {
+          "input": 8,
+          "output": 40,
+          "cacheRead": 0.4,
+          "cacheWrite": 10,
+          "tiers": [
+            {
+              "input": 16,
+              "output": 60,
+              "cacheRead": 0.8,
+              "cacheWrite": 20,
+              "inputTokensAbove": 272000
+            }
+          ]
+        }
+      },
+      {
+        "id": "gpt-6.2-sol",
+        "name": "GPT-6.2 Sol",
+        "pricing": {
+          "input": 2,
+          "output": 10,
+          "cacheRead": 0.1,
+          "cacheWrite": 2.5,
+          "tiers": [
+            {
+              "input": 4,
+              "output": 15,
+              "cacheRead": 0.2,
+              "cacheWrite": 5,
+              "inputTokensAbove": 272000
+            }
+          ]
+        }
+      },
+      {
+        "id": "gpt-6.2-sol-healthcare",
+        "name": "GPT-6.2 Sol Healthcare",
+        "pricing": {
+          "input": 2,
+          "output": 10,
+          "cacheRead": 0.1,
+          "cacheWrite": 2.5,
+          "tiers": [
+            {
+              "input": 4,
+              "output": 15,
+              "cacheRead": 0.2,
+              "cacheWrite": 5,
+              "inputTokensAbove": 272000
+            }
+          ]
+        }
+      },
+      {
         "id": "gpt-daybreak-blue-latest",
         "name": "Daybreak Blue",
         "pricing": {
-          "input": 4,
-          "output": 20,
-          "cacheRead": 0.4,
-          "cacheWrite": 5,
+          "input": 5,
+          "output": 30,
+          "cacheRead": 0.5,
+          "cacheWrite": 6.25,
           "tiers": [
             {
-              "input": 8,
-              "output": 30,
-              "cacheRead": 0.8,
-              "cacheWrite": 10,
+              "input": 10,
+              "output": 45,
+              "cacheRead": 1,
+              "cacheWrite": 12.5,
               "inputTokensAbove": 272000
             }
           ]
@@ -452,32 +520,6 @@
         }
       },
       {
-        "id": "gpt-realtime-2.1",
-        "name": "GPT-Realtime-2.1",
-        "pricing": {
-          "input": 4,
-          "output": 24,
-          "cacheRead": 0.4
-        }
-      },
-      {
-        "id": "o1",
-        "name": "o1",
-        "pricing": {
-          "input": 15,
-          "output": 60,
-          "cacheRead": 7.5
-        }
-      },
-      {
-        "id": "o1-pro",
-        "name": "o1-pro",
-        "pricing": {
-          "input": 150,
-          "output": 600
-        }
-      },
-      {
         "id": "o3",
         "name": "o3",
         "pricing": {
@@ -487,29 +529,11 @@
         }
       },
       {
-        "id": "o3-mini",
-        "name": "o3-mini",
-        "pricing": {
-          "input": 1.1,
-          "output": 4.4,
-          "cacheRead": 0.55
-        }
-      },
-      {
         "id": "o3-pro",
         "name": "o3-pro",
         "pricing": {
           "input": 20,
           "output": 80
-        }
-      },
-      {
-        "id": "o4-mini",
-        "name": "o4-mini",
-        "pricing": {
-          "input": 1.1,
-          "output": 4.4,
-          "cacheRead": 0.275
         }
       }
     ],
@@ -654,26 +678,6 @@
         }
       },
       {
-        "id": "claude-sonnet-4-5",
-        "name": "Claude Sonnet 4.5 (latest)",
-        "pricing": {
-          "input": 3,
-          "output": 15,
-          "cacheRead": 0.3,
-          "cacheWrite": 3.75
-        }
-      },
-      {
-        "id": "claude-sonnet-4-5-20250929",
-        "name": "Claude Sonnet 4.5",
-        "pricing": {
-          "input": 3,
-          "output": 15,
-          "cacheRead": 0.3,
-          "cacheWrite": 3.75
-        }
-      },
-      {
         "id": "claude-sonnet-4-6",
         "name": "Claude Sonnet 4.6",
         "pricing": {
@@ -740,14 +744,6 @@
         }
       },
       {
-        "id": "gemini-2.5-computer-use-preview-10-2025",
-        "name": "Gemini 2.5 Computer Use Preview 10-2025",
-        "pricing": {
-          "input": 1.25,
-          "output": 10
-        }
-      },
-      {
         "id": "gemini-2.5-flash",
         "name": "Gemini 2.5 Flash",
         "pricing": {
@@ -769,17 +765,9 @@
         "id": "gemini-2.5-pro",
         "name": "Gemini 2.5 Pro",
         "pricing": {
-          "input": 1.25,
-          "output": 10,
-          "cacheRead": 0.125,
-          "tiers": [
-            {
-              "input": 2.5,
-              "output": 15,
-              "cacheRead": 0.25,
-              "inputTokensAbove": 200000
-            }
-          ]
+          "input": 0.75,
+          "output": 3.75,
+          "cacheRead": 0.075
         }
       },
       {
@@ -806,15 +794,6 @@
         "pricing": {
           "input": 0.25,
           "output": 1.5
-        }
-      },
-      {
-        "id": "gemini-3.1-flash-lite-preview",
-        "name": "Gemini 3.1 Flash Lite Preview",
-        "pricing": {
-          "input": 0.25,
-          "output": 1.5,
-          "cacheRead": 0.025
         }
       },
       {
@@ -908,18 +887,18 @@
         "id": "gemini-4-argon",
         "name": "Gemini 4 Argon",
         "pricing": {
-          "input": 2,
-          "output": 10,
-          "cacheRead": 0.1
+          "input": 4,
+          "output": 20,
+          "cacheRead": 0.2
         }
       },
       {
         "id": "gemini-4-carbon",
         "name": "Gemini 4 Carbon",
         "pricing": {
-          "input": 2,
-          "output": 10,
-          "cacheRead": 0.1
+          "input": 4,
+          "output": 20,
+          "cacheRead": 0.2
         }
       },
       {
@@ -929,6 +908,15 @@
           "input": 1.5,
           "output": 7.5,
           "cacheRead": 0.075
+        }
+      },
+      {
+        "id": "gemini-4-neon",
+        "name": "Gemini 4 Neon",
+        "pricing": {
+          "input": 3,
+          "output": 15,
+          "cacheRead": 0.15
         }
       },
       {

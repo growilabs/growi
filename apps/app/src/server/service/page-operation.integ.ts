@@ -61,24 +61,31 @@ describe('PageOperationService at server startup', () => {
     await PageOperation.deleteMany({ fromPath: /^\/page-op-startup/ });
   });
 
-  it('removes operation records left by an interrupted operation, so the paths can be operated on again', async () => {
+  it('removes operation records of the other interrupted operations but keeps a duplicate, which the recovery cron takes over', async () => {
     await createRecord(
       PageActionType.Duplicate,
       PageActionStage.Main,
       '/page-op-startup/duplicate',
       '/page-op-startup/duplicate2',
     );
-    await createRecord(
+    const discardedTypes = [
+      PageActionType.Create,
+      PageActionType.Update,
       PageActionType.Delete,
-      PageActionStage.Main,
-      '/page-op-startup/delete',
-      '/trash/page-op-startup/delete',
-    );
-    await createRecord(
+      PageActionType.DeleteCompletely,
+      PageActionType.Revert,
+      PageActionType.NormalizeParent,
       PageActionType.Rename,
-      PageActionStage.Main,
-      '/page-op-startup/rename-main',
-      '/page-op-startup/rename-main2',
+    ];
+    await Promise.all(
+      discardedTypes.map((actionType) =>
+        createRecord(
+          actionType,
+          PageActionStage.Main,
+          `/page-op-startup/${actionType}`,
+          `/page-op-startup/${actionType}-moved`,
+        ),
+      ),
     );
     expect(
       await crowi.pageOperationService.canOperate(
@@ -93,15 +100,21 @@ describe('PageOperationService at server startup', () => {
     expect(
       await remainingActionTypes([
         '/page-op-startup/duplicate',
-        '/page-op-startup/delete',
-        '/page-op-startup/rename-main',
+        ...discardedTypes.map((t) => `/page-op-startup/${t}`),
       ]),
-    ).toEqual([]);
+    ).toEqual([`${PageActionType.Duplicate}/${PageActionStage.Main}`]);
     expect(
       await crowi.pageOperationService.canOperate(
         true,
         '/page-op-startup/duplicate',
         '/page-op-startup/duplicate-moved',
+      ),
+    ).toBe(false);
+    expect(
+      await crowi.pageOperationService.canOperate(
+        true,
+        `/page-op-startup/${PageActionType.Delete}`,
+        `/page-op-startup/${PageActionType.Delete}-moved`,
       ),
     ).toBe(true);
   });
@@ -119,5 +132,76 @@ describe('PageOperationService at server startup', () => {
     expect(await remainingActionTypes(['/page-op-startup/rename-sub'])).toEqual(
       [`${PageActionType.Rename}/${PageActionStage.Sub}`],
     );
+  });
+
+  describe('a rename stopped by the restart', () => {
+    const HOUR_MS = 60 * 60 * 1000;
+
+    const createSubRecord = (
+      actionType: PageActionType,
+      fromPath: string,
+      unprocessableExpiryDate: Date,
+    ) =>
+      PageOperation.create({
+        actionType,
+        actionStage: PageActionStage.Sub,
+        fromPath,
+        toPath: `${fromPath}-moved`,
+        page,
+        user: { _id: user._id },
+        options: {},
+        unprocessableExpiryDate,
+      });
+
+    const expiryOf = async (fromPath: string): Promise<number | undefined> =>
+      (
+        await PageOperation.findOne({ fromPath })
+      )?.unprocessableExpiryDate?.getTime();
+
+    it('brings the expiry of an expired rename back to now', async () => {
+      await createSubRecord(
+        PageActionType.Rename,
+        '/page-op-startup/rename-stopped',
+        new Date(Date.now() - HOUR_MS),
+      );
+
+      const before = Date.now();
+      await crowi.setupPageService();
+      const after = Date.now();
+
+      const expiry = await expiryOf('/page-op-startup/rename-stopped');
+      expect(expiry).toBeGreaterThanOrEqual(before);
+      expect(expiry).toBeLessThanOrEqual(after);
+    });
+
+    it('leaves a rename whose expiry is still ahead untouched, as another process is running it', async () => {
+      const ahead = new Date(Date.now() + HOUR_MS);
+      await createSubRecord(
+        PageActionType.Rename,
+        '/page-op-startup/rename-running',
+        ahead,
+      );
+
+      await crowi.setupPageService();
+
+      expect(await expiryOf('/page-op-startup/rename-running')).toBe(
+        ahead.getTime(),
+      );
+    });
+
+    it('leaves an expired second-stage record of another operation untouched', async () => {
+      const expired = new Date(Date.now() - HOUR_MS);
+      await createSubRecord(
+        PageActionType.Duplicate,
+        '/page-op-startup/duplicate-sub',
+        expired,
+      );
+
+      await crowi.setupPageService();
+
+      expect(await expiryOf('/page-op-startup/duplicate-sub')).toBe(
+        expired.getTime(),
+      );
+    });
   });
 });

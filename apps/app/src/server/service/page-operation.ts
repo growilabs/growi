@@ -22,15 +22,8 @@ const { isEitherOfPathAreaOverlap, isPathAreaOverlap, isTrashPage } =
   pagePathUtils;
 const AUTO_UPDATE_INTERVAL_SEC = 5;
 
-const {
-  Create,
-  Update,
-  Duplicate,
-  Delete,
-  DeleteCompletely,
-  Revert,
-  NormalizeParent,
-} = PageActionType;
+const { Create, Update, Delete, DeleteCompletely, Revert, NormalizeParent } =
+  PageActionType;
 
 export interface IPageOperationService {
   init(): Promise<void>;
@@ -57,10 +50,10 @@ class PageOperationService implements IPageOperationService {
 
   async init(): Promise<void> {
     // cleanup PageOperation documents except ones with { actionType: Rename, actionStage: Sub }
+    // and Duplicate ones, which the interrupted-duplicate recovery cron takes over
     const types = [
       Create,
       Update,
-      Duplicate,
       Delete,
       DeleteCompletely,
       Revert,
@@ -71,6 +64,18 @@ class PageOperationService implements IPageOperationService {
       actionType: PageActionType.Rename,
       actionStage: PageActionStage.Main,
     });
+
+    // Must stay "now", never later, and must skip unexpired records:
+    // see growi-vault-gateway design.md (PageOperationService.init)
+    const now = new Date();
+    await PageOperation.updateMany(
+      {
+        actionType: PageActionType.Rename,
+        actionStage: PageActionStage.Sub,
+        unprocessableExpiryDate: { $lt: now },
+      },
+      { $set: { unprocessableExpiryDate: now } },
+    );
   }
 
   /**

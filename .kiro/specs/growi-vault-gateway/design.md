@@ -32,10 +32,14 @@
 
 - `GET/POST /vault.git/...` を唯一の対外エンドポイントとして提供する
 - 認証・認可は apps/app 標準 middleware 構成を共有する（要件 11）。git 固有の差異のみを 2 つの seam に局所化する: (a) `Authorization: Basic base64(x:PAT)` から PAT を抽出し標準トークン解決へ橋渡しする credential adapter、(b) 認証失敗時に `/login` リダイレクトではなく git 互換の `401 + WWW-Authenticate: Basic` を返す `loginRequired` の `fallback`
-- ゲスト/匿名アクセスの可否は `aclService.isGuestAllowedToRead()`（= `loginRequiredFactory(crowi, true)` の判定）に委譲する。許可されない場合（デフォルト `restrictGuestMode='Deny'` / `wikiMode='private'`）は匿名 clone を 401 で拒否する（要件 2.4a）
+- ユーザー必須化は `loginRequiredFactory(crowi, false)` に委譲する。利用者を特定できない clone / fetch は、ゲスト閲覧の設定（`restrictGuestMode` / `wikiMode`）によらず 401 で拒否する（要件 2.4）
 - ユーザーがアクセス可能な namespace 集合の決定（GROWI ACL 評価）
 - ページの所属 namespace の決定（grant / grantedGroups / grantedUsers から）
 - ページ変更イベントの購読 → vault_instructions コレクション書き込み
+- 書く前の共通の入口（RenameGate）: 「走っている改名」「止まった改名」「改名の範囲」の判定と、範囲内の変更を改名の記録に残して書き込みを見送ること。dispatcher・ずれ検出（growi-vault-resilience）・手動の再同期（growi-vault-reconcile）が同じ入口を通る
+- 権限の変更で外れた namespace からの取り除きを、改名の前後どちらのパスにも出すこと
+- 改名の終了の知らせ（ページのイベント `renameFinished`）を受けて、保留したページを書くこと
+- GROWI 本体の改名の記録（`pageoperations`）に「改名の最中に変更されたページ」（`changedPageIds`）を持たせ、改名の終了時に `renameFinished` を発行し、起動時に再開を待つ改名の期限を「今」にそろえること
 - 初回有効化 / 災害復旧時の bootstrap 主導（pages cursor stream + seed instructions 発行）
 - vault-manager への compose-view RPC 呼び出し
 - git request body の vault-manager への透過 proxy
@@ -47,20 +51,25 @@
 - 既存 `Page` / `Revision` Mongoose モデル（read-only）
 - `access-token-parser` ミドルウェア（標準トークン解決）
 - `extractAccessToken` / `X_GROWI_ACCESS_TOKEN_HEADER_NAME`（PR #11244。token-source 単一情報源、`X-GROWI-ACCESS-TOKEN` 対応。master → dev/8.0.x → feat/growi-vault 経由で到達）
-- `loginRequiredFactory(crowi, isGuestAllowed, fallback)` ミドルウェア（ゲスト判定 + ユーザー必須化、第3引数で git 用 fallback を差し替え）
-- `aclService.isGuestAllowedToRead()`（ゲスト読み取り可否の単一情報源）
+- `loginRequiredFactory(crowi, isGuestAllowed=false, fallback)` ミドルウェア（ユーザー必須化、第3引数で git 用 fallback を差し替え）
 - `page-grant.ts` の `isUserGrantedPageAccess`、`generateGrantCondition`
 - `UserGroupRelation` / `ExternalUserGroupRelation` の group resolution
 - 既存 audit log インフラ
 - `@growi/core` の DTO 型
+- GROWI 本体の `PageOperation` モデル（rename の記録の読み取り、`changedPageIds` への追記と取り出し、期限の更新）、`PageOperationService.init`、ページのイベント（`crowi.events.page`）
 
 ### 再検証トリガー
 
 - GROWI Page モデルの grant / grantedGroups スキーマ変更
-- access-token-parser / `loginRequiredFactory` / `aclService` のインターフェース変更
-- `security:restrictGuestMode` / `security:wikiMode` の仕様変更（ゲスト判定への影響）
+- access-token-parser / `loginRequiredFactory` のインターフェース変更
+- 利用者を特定できない clone / fetch を許可する変更（vault のビューは 1 人の利用者に 1 本だけ対応する前提に立っており、複数の相手が共有するビューの履歴の持ち方を先に決める必要がある。research.md の「漏れの経路」参照）
 - `@growi/core` の Vault DTO 型の breaking change
 - ページパスエンコーディング規則の変更
+- dispatcher が instruction を書く時点: 走っている改名の範囲にあるページは、改名が終わるまで書かれない（RenameGate）。dispatcher の書き込みの時点を前提にする仕組みを足すときは、この遅れを考える
+- 改名の記録の期限の延長の仕方（`autoUpdateExpiryDate` の間隔、`TIME_TO_ADD_SEC`）、または `isProcessable()`（記録の期限が過ぎていて、再開してよいかを返す関数）の意味が変わる
+- 改名の記録を消す場所が `renameSubOperation` 以外にも増える、または改名の記録を作らない v5 の改名経路が増える（`renameFinished` が出ず、保留したページが改名の終了時に書かれない）
+- 改名中に止められる操作（`canOperate` の対象）が変わる。とくに作成・削除が改名中に行えるようになる場合（RenameGate は作成・削除を保留の対象にしていない）
+- 起動から `afterExpressServerReady`（サーバーが要求を受け付け始めた後に、中断した改名を再開する処理）までにかかる時間が、止まったとみなす猶予（`RENAME_STUCK_GRACE_MS`、10 分）に近づく
 
 ---
 
@@ -79,6 +88,8 @@ graph TB
         VAuth[VaultPatAuth middleware]
         VMap[VaultNamespaceMapper]
         VDisp[VaultDispatcher]
+        VRGate[RenameGate]
+        VRFin[RenameFinishedHandler]
         VBoot[VaultBootstrapper]
         VClient[VaultManagerClient]
         VSettings[VaultSettingsService]
@@ -96,6 +107,7 @@ graph TB
         AT[accesstokens]
         UGR[user-group-relations]
         Inst[vault_instructions]
+        PageOps[pageoperations]
         SyncState[vault_sync_state bootstrap* fields]
         Settings[configs app:vault*]
     end
@@ -110,6 +122,10 @@ graph TB
     VClient -->|POST /internal/compose-view| Compose
     VClient -->|GET|POST /internal/git/...| GitProxy
     VDisp -->|on PageService event| Inst
+    VDisp -->|書く前に判定| VRGate
+    VRGate -->|範囲内なら changedPageIds に追記| PageOps
+    VRGate --> Pages
+    VRFin -->|on renameFinished| VDisp
     VBoot -->|reset-all + bulk-upsert| Inst
     VBoot --> Pages
     VBoot --> SyncState
@@ -137,11 +153,16 @@ apps/app/src/features/growi-vault/
 │   ├── services/
 │   │   ├── vault-namespace-mapper.ts  # ACL → namespace 集合 / page → namespace 計算
 │   │   ├── vault-dispatcher.ts        # PageService event 購読 + vault_instructions 書き込み
+│   │   ├── rename-gate.ts             # 書く前の共通の入口（改名の範囲の判定、保留の記録、止まった改名の引き取り）
+│   │   ├── vault-rename-finished-handler.ts # renameFinished を受け、保留したページを書く
 │   │   ├── vault-bootstrapper.ts      # bootstrap 主導（reset-all + pages cursor → seed instructions）
 │   │   ├── vault-manager-client.ts    # vault-manager との HTTP RPC + body proxy
 │   │   └── vault-settings-service.ts  # vaultEnabled, endpoint, secret の取得（全て ConfigSource.env で env のみから読む）
 │   ├── middlewares/
-│   │   └── vault-pat-auth.ts          # access-token-parser を vault scope で composition
+│   │   ├── vault-pat-auth.ts          # access-token-parser を vault scope で composition
+│   │   └── vault-auth-challenge.ts    # 利用者を特定できない要求への 401 応答 + VAULT_AUTH_FAILURE 記録
+│   ├── interfaces/
+│   │   └── vault-activity-recorder.ts # audit log 記録コールバックの型（VaultActivityRecorder）
 │   ├── models/
 │   │   ├── vault-instruction.ts       # 書き込み用 Mongoose model（owned: apps/app）
 │   │   └── vault-sync-state.ts        # bootstrap 進捗 owned by apps/app（bootstrap* fields）
@@ -166,6 +187,10 @@ packages/core/src/interfaces/vault/
 - `apps/app/src/server/models/config-definition.ts` — `app:vaultEnabled`・`app:vaultManagerEndpoint`・`app:vaultManagerInternalSecret` を追加
 - `apps/app/src/server/routes/index.ts`（または app 起動箇所）— `VaultGatewayRouter` を登録
 - `packages/core/package.json` — `./dist/interfaces/vault` の export を追加
+- `apps/app/src/server/models/page-operation.ts` — 欄 `changedPageIds`（ObjectId の配列）を追加
+- `apps/app/src/server/service/page-operation.ts` — `init()` で、`actionStage: Sub` の rename の記録のうち期限が過ぎたものの期限を「今」にそろえる
+- `apps/app/src/server/service/page/index.ts` — `renameSubOperation` の最後で、消した記録から `renameFinished` を発行する
+- `apps/app/src/server/events/page.ts` — `renameFinished` の引数の型（`PageRenameFinishedEvent`）を追加
 
 ---
 
@@ -189,10 +214,10 @@ packages/core/src/interfaces/vault/
 
 **責務と制約**
 - `VAULT_ENABLED` 環境変数が false の場合、`info/refs` および `git-upload-pack` に対して 404 を返す（環境変数による永続的な設定状態であり「一時的に処理できない」を意味する 503 ではない。Retry-After も付与しない）
-- `bootstrapState !== 'done'` の場合、全 clone / fetch に `503 + Retry-After`（bootstrap は一時的な状態であり 503 が適切）
+- `bootstrapState !== 'done'` の場合、利用者を特定できた clone / fetch に `503 + Retry-After`（bootstrap は一時的な状態であり 503 が適切）
 - `git-receive-pack` への全リクエストに 403 `read-only repository`
 - 成功・失敗とも既存 audit log にイベントを記録する
-- 認証・認可は標準 middleware チェーンに委譲する（下記「認証・認可ミドルウェア構成」参照）。匿名は `aclService.isGuestAllowedToRead()` が許可する場合のみ通す（要件 2.4a）
+- 認証・認可は標準 middleware チェーンに委譲する（下記「認証・認可ミドルウェア構成」参照）。利用者を特定できない要求は、ゲスト閲覧の設定によらず 401 で拒否する（要件 2.4）
 - apps/app は git wire format を解釈せず、HTTP body を vault-manager にパイプし stdout をクライアントにパイプするだけ
 
 ---
@@ -202,7 +227,7 @@ packages/core/src/interfaces/vault/
 | フィールド | 詳細 |
 |-----------|------|
 | Intent | `/vault.git/*` を apps/app 標準の middleware チェーンに乗せ、認可ロジックの並行実装を排除する |
-| 要件カバレッジ | 11, 2.4a, 10.3 |
+| 要件カバレッジ | 11, 2.4, 10.3, 10.4 |
 
 **標準チェーンとの対応**
 
@@ -212,15 +237,19 @@ canonical な apiv3 ルート（例: `apiv3/pages`）は次の合成を使う:
 rateLimiter → [maintenanceMode] → accessTokenParser([SCOPE...]) → loginRequired(crowi, true) → [excludeReadOnlyUser] → handler
 ```
 
-`/vault.git/*` も同じ並びを共有し、git 固有の差異だけを 2 つの seam に局所化する:
+`/vault.git/*` も同じ並びを共有し（`loginRequired` の第 2 引数は `false`）、git 固有の差異だけを 2 つの seam に局所化する:
+
+```
+[maintenanceMode] → credentialAdapter (seam #1) → loginRequiredFactory(crowi, false, rejectWithChallenge) → handler
+```
 
 | チェーン要素 | vault gateway での扱い |
 |---|---|
 | rateLimiter | 既存をそのまま適用（mount は rate limiter の後段。要件 10.3） |
 | maintenanceMode | 標準 middleware を適用（停止時は gateway も一貫して unavailable を返す） |
 | トークン解決 | `extractAccessToken`（PR #11244）と同一 precedence を共有（`Bearer` > `X-GROWI-ACCESS-TOKEN` > query > body）。git 用に Basic password の fallback を 1 段足すだけ（seam #1 = VaultPatAuth）。下記「reverse proxy の Basic 認証共存」参照 |
-| ゲスト / ユーザー必須化 | `loginRequiredFactory(crowi, isGuestAllowed=true, gitFallback)` を再利用。`isGuestAllowedToRead()` がゲスト可否の単一情報源 |
-| 認証失敗時の応答 | seam #2: `gitFallback` が `/login` リダイレクトの代わりに `401 + WWW-Authenticate: Basic`（git 互換）を返す |
+| ユーザー必須化 | `loginRequiredFactory(crowi, isGuestAllowed=false, rejectWithChallenge)` を再利用。ゲストは通さず、ゲスト閲覧の設定（`isGuestAllowedToRead()`）は参照しない（意図的逸脱・下記） |
+| 認証失敗時の応答 | seam #2: `createVaultAuthChallenge(createActivity)` が作る応答（`rejectWithChallenge`）を `loginRequired` の `fallback` に渡し、`/login` リダイレクトの代わりに `401 + WWW-Authenticate: Basic`（git 互換）を返す（下記「VaultAuthChallenge」参照） |
 | readOnly ユーザー | clone は read 操作のため `excludeReadOnlyUser` は適用しない（意図的逸脱・下記） |
 | CSRF / `certifyOrigin` | git クライアントは origin/CSRF を持たないため適用しない（意図的逸脱・下記） |
 
@@ -228,6 +257,8 @@ rateLimiter → [maintenanceMode] → accessTokenParser([SCOPE...]) → loginReq
 
 - **CSRF / `certifyOrigin` 非適用**: git smart HTTP はブラウザ same-origin の枠外。`info/refs`(GET) と `git-upload-pack`(POST) はいずれも GROWI のデータを変更しない read 系であり、認可は PAT で担保される。
 - **`excludeReadOnlyUser` 非適用**: vault clone は読み取り専用のため read-only ユーザーにも許可する。標準 `accessTokenParser` は readOnly ユーザーを一律弾く（`access-token.ts`）が、それは write 系 API 向けの制約であり read-only clone には過剰。この判断は design 上の明示決定として記録する。
+- **ゲスト非許可（`isGuestAllowed=false`）**: 読み取り系の apiv3 ルートはゲスト閲覧の設定に従ってゲストを通すが、vault gateway はゲスト閲覧の設定によらず利用者の特定を必須にする。vault のビューは 1 人の利用者に 1 本だけ対応させ、利用者を特定しないビューを作らないためである（理由は research.md の「漏れの経路」と Decision 1 参照）。
+- **ハンドラ内の利用者確認**: 本番のチェーンでは `loginRequired` が先に拒否するので到達しない。`crowi` なしで組み立てる経路と型を狭めるためだけにあり、独自の認可判定は持たない。
 
 > これにより `vault-admin` / `vault-page` ルータ（既に `loginRequiredFactory(crowi)` を使用）と gateway の middleware 方針が feature 内で一貫する。
 
@@ -237,30 +268,61 @@ rateLimiter → [maintenanceMode] → accessTokenParser([SCOPE...]) → loginReq
 
 | フィールド | 詳細 |
 |-----------|------|
-| Intent | git 固有の認証トランスポートを標準 middleware 構成へ橋渡しする credential adapter（seam #1）。Basic password を PAT として解釈し、標準トークン解決でユーザーを解決する。認可判定（ゲスト可否・ユーザー必須化）は `loginRequired` / `aclService` に委譲し、自前で再実装しない（要件 11） |
+| Intent | git 固有の認証トランスポートを標準 middleware 構成へ橋渡しする credential adapter（seam #1）。Basic password を PAT として解釈し、標準トークン解決でユーザーを解決する。認可判定（ユーザー必須化）は `loginRequired` に委譲し、自前で再実装しない（要件 11） |
 | 要件カバレッジ | 2, 11 |
 
 ```typescript
-type VaultAuthResult = {
-  readonly userId: string;
-  readonly scopes: ReadonlyArray<string>;
-} | null; // null = 匿名（public のみアクセス可）
+// middlewares/vault-pat-auth.ts
+type VaultAuthenticatedReq = Request & {
+  user?: IUserSerializedSecurely<IUserHasId>; // adapter を通った後は、有効な PAT の利用者だけが入る（passport がセッションから設定した値は消す）
+  vaultScopes?: ReadonlyArray<string>;         // PAT の scopes（要件 2.5）
+};
 
-interface VaultPatAuth {
-  authenticate(req: Request): Promise<VaultAuthResult>;
-}
+// Express middleware を返す。audit は 401 時の VAULT_AUTH_FAILURE 記録に使う
+function createVaultCredentialAdapter(
+  audit?: VaultActivityRecorder,
+): (req: VaultAuthenticatedReq, res: Response, next: NextFunction) => Promise<void>;
 ```
 
 **実装ノート**
 - git クライアントは `Authorization: Basic base64(anyuser:TOKEN)` を送る。adapter は password 部のみを PAT として取り出す（username は無視）
 - トークンソース解決は PR #11244 の `extractAccessToken(req)`（`Bearer` > `X-GROWI-ACCESS-TOKEN` > query > body）を再利用し、それが null のとき `Authorization: Basic` の password 部を git ネイティブ fallback として使う。検証は `AccessToken.findUserIdByToken(rawToken, [SCOPE.READ.FEATURES.PAGE])` を共有する
-- `Authorization` ヘッダーが存在しない場合は `null`（匿名候補）を返す。匿名の最終可否は後段の guest gate（`aclService.isGuestAllowedToRead()`）が決める — adapter は可否を判断しない
-- 401 には 2 つの拒否点がある。いずれも `WWW-Authenticate: Basic realm="GROWI Vault"` を含む 401 を返す（`/login` リダイレクトを git 用に置換）:
-  - **資格情報が提示されたが無効/期限切れ/revoke の場合**: credential adapter が即座に fail-closed で 401 を返し `next()` を呼ばない（要件 2.2）。これは adapter 側で行う必要がある — `loginRequired` の `fallback` に委ねると、guest 許可設定下では「無効な資格情報」が `req.user` 未設定の匿名候補と区別できず public へ降格してしまうため
-  - **資格情報が無く（匿名候補）かつ guest 拒否設定の場合**: `loginRequiredFactory(crowi, true, gitFallback)` の `gitFallback` が 401 を返す（要件 2.4a）
+- 有効な PAT の場合は `req.user = serializeUserSecurely(user)` と `req.vaultScopes` を設定して `next()` を呼ぶ
+- どの経路からも PAT が得られない場合は、`req.user` を空にして `next()` を呼ぶ。拒否は後段が行う — adapter は可否を判断しない。passport がセッション cookie から `req.user` を設定していても、それを消す。Vault の利用者は PAT だけで特定する（要件 2.7、research.md の Decision 19）
+- 401 には 3 つの拒否点があり、どれも `createVaultAuthChallenge` が作る同じ応答を返す（下記「VaultAuthChallenge」）:
+  - **資格情報が提示されたが無効/期限切れ/revoke の場合**: credential adapter が即座に fail-closed で 401 を返し `next()` を呼ばない（要件 2.2）。無効と分かった時点で終わらせるので、後段の構成に頼らずに断れる（research.md の Decision 5）
+  - **PAT が無い場合**（ログイン中のセッションがあっても）: `loginRequiredFactory(crowi, false, rejectWithChallenge)` の `fallback` が 401 を返す（要件 2.4、2.7）
+  - **ハンドラに入った時点で利用者がいない場合**: ハンドラの `readIdentity(req)` が `null` を返し、ハンドラが 401 を返して終わる。`crowi` を渡さずにルータを組み立てる経路（`loginRequiredFactory` が入らない）でも、利用者を特定できない要求を namespace 計算へ進めないための確認である（要件 2.4 / 3.2）
 - エラーメッセージにページ情報を含めない（要件 2.3）
 
-> 設計移行ノート: 旧実装は adapter 内で「ヘッダ無し → 即 `['public']` 許可」を独自に決めていたため、`restrictGuestMode='Deny'` でも匿名 clone が通る ACL すり抜けがあった（要件 2.4a で是正）。可否判定を `aclService` に一本化し、adapter は transport 変換のみを担う。
+---
+
+### VaultAuthChallenge
+
+| フィールド | 詳細 |
+|-----------|------|
+| Intent | 利用者を特定できなかった `/vault.git` 要求への応答と、その audit log 記録を 1 か所で作る |
+| 要件カバレッジ | 2.2, 2.3, 2.4, 10.1, 10.4 |
+
+```typescript
+// middlewares/vault-auth-challenge.ts
+function createVaultAuthChallenge(
+  recordActivity: VaultActivityRecorder | undefined,
+): (req: Request, res: Response) => void;
+
+// interfaces/vault-activity-recorder.ts（activityService.createActivity の部分集合）
+type VaultActivityRecorder = (params: {
+  ip: string | undefined;
+  endpoint: string;
+  action: string;
+  user: string | undefined;
+  snapshot: { username?: string };
+}) => Promise<void>;
+```
+
+- 応答は `401` + `WWW-Authenticate: Basic realm="GROWI Vault"`、本文なし（要件 2.3）
+- `VAULT_AUTH_FAILURE` を audit log に記録する（要件 10.4）。記録の失敗は warn ログに残し、応答には影響させない
+- 利用箇所は 3 つ: credential adapter（無効な資格情報）、`loginRequired` の `fallback`（PAT が無い）、ハンドラの `readIdentity` が `null` のとき
 
 ---
 
@@ -276,7 +338,11 @@ type Namespace = string; // 'public' | `group-${string}` | `user-${string}-only-
 
 interface VaultNamespaceMapper {
   // clone/pull 時: ユーザーがアクセスできる namespace 全集合
-  computeAccessibleNamespaces(userId: string | null): Promise<ReadonlyArray<Namespace>>;
+  // scopes は PAT の scopes（要件 2.5）
+  computeAccessibleNamespaces(
+    userId: string,
+    scopes?: ReadonlyArray<string>,
+  ): Promise<ReadonlyArray<Namespace>>;
 
   // page edit 時: ページが属する namespace（ACL 変更時は前後 namespace を返す）
   // 1 ページが複数の grantedGroups を持つ場合、current に複数の namespace が返る
@@ -297,7 +363,7 @@ interface VaultNamespaceMapper {
 
 **accessible namespaces 計算**
 - 認証済みユーザー: `['public', 'restricted-link', 'group-<g1>', ..., 'user-<uid>-only-me']`
-- 匿名: `['public']`（要件 3.2）。ただしこの匿名分岐は guest gate を通過した場合のみ到達する（`isGuestAllowedToRead()=false` の匿名は gateway 層で 401 済み・要件 2.4a）
+- 計算は特定された利用者に対してだけ行う（要件 3.2）。利用者を特定できない要求は、gateway が計算の前に 401 で拒否する（要件 2.4）
 
 **実装ノート**
 - 既存 `generateGrantCondition` / `isUserGrantedPageAccess` を再利用
@@ -318,7 +384,6 @@ type VaultInstructionOp =
   | 'bulk-upsert'
   | 'remove'
   | 'rename-prefix'
-  | 'grant-change-prefix'
   | 'reset-all';
 
 interface VaultBulkUpsertEntry {
@@ -336,7 +401,6 @@ interface VaultInstructionPayload {
   readonly entries?: ReadonlyArray<VaultBulkUpsertEntry>;
   readonly oldPrefix?: string;
   readonly newPrefix?: string;
-  readonly fromNamespace?: Namespace;
 }
 
 interface VaultDispatcher {
@@ -347,30 +411,195 @@ interface VaultDispatcher {
 
 **単一ページ操作の挙動**
 
-- `create` / `update`: `current` 配列の各 namespace に `upsert` 1 件ずつ（pagePath・revisionId・pageId を含む）
+- `create` / `update`: `current` 配列の各 namespace に `upsert` 1 件ずつ（pagePath・revisionId・pageId を含む）。書く前に RenameGate を通し、pagePath には RenameGate が DB から読んだパスを使う（下の「走っている改名の範囲にあるページ」参照）
 - `delete`: `current` 配列の各 namespace から `remove` 1 件ずつ（pagePath は削除直前の値）
 - ACL 変更: `previous` 配列の各 namespace に `remove` + `current` 配列の各 namespace に `upsert`（各 namespace ごとに 1 件ずつ）
   - 単一ページ更新での ACL 変更の検出: `PageService.updatePage` / `updatePageV4`（権限だけを変える `updateGrant` もここを通る）は `pageEvent.emit('update', page, user, { previousGrant, previousGrantedGroups, previousGrantedUsers })` の第 3 引数で、更新前の権限状態を渡す。購読側（`vault-page-update-handler.ts`）は更新前の namespace を計算し、`previous` として dispatcher に渡す
   - dispatcher は `previous` のうち `current` に含まれない namespace（ページが抜けた namespace）にだけ `remove` を発行する。ページが引き続き属する namespace には `remove` を発行しない（同じ namespace への `remove` と `upsert` は書き込み順が保証されないため）。抜けた namespace が無ければ通常の `update`（coalesce 対象の `upsert`）として扱う。この規則は親ページ grant 一括変更の経路にも同じく適用される
   - `remove` を伴う操作（`delete` / ACL 変更 / 単一ページ rename）は、発行の前に、同じページの coalesce 待ちの `upsert` を対象 namespace のバッファから取り除く（待機中の `upsert` が後から書き込まれて `remove` を打ち消すのを防ぐ）
+  - `rename-prefix` を発行する前に、対象 namespace のバッファで coalesce 待ちになっている `upsert` のうち、パスが `<旧 prefix>/` で始まるものを新 prefix のパスに書き換える（待機中の `upsert` が、ディレクトリの移動後に旧パスへファイルを作り直すのを防ぐ）。書き換えの前に、RenameGate の判定を待っている処理（判定から instruction を積み終えるまで）がすべて終わるのを待つ。理由は 2 つある。1 つ目に、旧パスで判定された `upsert` がまだバッファに積まれていないと、書き換えから漏れる。2 つ目に、判定を待っている旧パスへの `remove` が、`rename-prefix` の後に書かれてしまう。待った後に始まる判定は、すでに走っている改名に出会って保留になる
 - 単一ページ rename（`onPageRenamed`）: `current` 配列の各 namespace に `remove`（oldPath）+ `upsert`（newPath）を 1 件ずつ。ページ自身は namespace tree 上で blob（`<name>.md`）として保持されるため、ディレクトリ subtree 移動である `rename-prefix` では再配置できない（`rename-prefix` は `type === 'tree'` のエントリのみ移動する）。remove + upsert で blob を確実に旧パスから削除し新パスに再作成する。grant は rename で不変なので old/new は同一 namespace 集合に属する
+
+**走っている改名の範囲にあるページ（要件 4.9〜4.24）**
+
+`createVaultDispatcher(namespaceMapper, gate)` は第 2 引数で RenameGate を受け取る（既定は `rename-gate.ts` の本物の実装。単体テストでは差し替える）。
+
+配下のあるページの改名が走っているあいだ、DB では「もう移ったページ」と「まだ移っていないページ」が混ざっている。Vault のフォルダは `rename-prefix` で先に移っているので、まだ移っていないページをそのときの DB のパスで書くと、旧パスにファイルが残る。そこで、範囲内のページの反映は改名が終わるまで書かず、終わった後に DB の状態で書く。判断は改名の記録と DB のページだけで行い、「どのページが移ったか」を推し量る状態は持たない（理由は research.md の Decision 10〜18）。
+
+- `create` / `update` / ACL 変更は、書く前に RenameGate の `admit(pageId)` を通す。結果は 3 通り:
+  - `write`: 範囲外。RenameGate が返した DB のパスで書く（イベントの `page.path` は使わない。保存のイベントは要求の最初に読んだ文書を持つので、そのあいだに改名が進んでいると古い）
+  - `held`: 走っている改名の範囲内。改名の記録に pageId が残ったので、`upsert` は書かない。改名の終了時に RenameFinishedHandler が書く
+  - `gone`: ページが DB に無い。`upsert` は書かない
+- `create` は、改名の範囲では `canOperate` で止まるので保留にはならない。RenameGate を通すのは DB のパスを使うためである
+- ACL 変更で外れた namespace への `remove` は保留しない。`held` なら `pathsAcrossRenames(pagePath, renames)`（ページのパスと、それを保留した改名それぞれの前後に読み替えたパス）のすべてに出す。`write` なら RenameGate が返したパスに、`gone` ならイベントのパスに出す。いまも属する namespace への `upsert` は、`write` で版があるときだけ書く
+- RenameGate の判定は非同期なので、同じページのイベントはページごとの列で届いた順に処理する（先のイベントの `upsert` が、後のイベントの `remove` より後に積まれないように）
+- `admit` が失敗した（DB の一時的な失敗など）ときは、WARN ログを残し、イベントのパスで `write` として書く。保存は遅らせず、失敗させない（要件 4.17）
+- `delete`、`onPageRenamed`、`onBulkOperation`（改名の処理そのものが出す指示）は RenameGate を通さない（要件 4.16）。作成・削除は改名の範囲では `canOperate` で止まる
 
 **coalesce 挙動**
 
 - 同一 namespace 向けの `upsert` が coalesce window（既定 1 秒）内に 100 件以上発生した場合、dispatcher は 1 件の `bulk-upsert` にまとめる
-- coalesce 対象は `create` / `update` のみ（`remove` / `rename-prefix` / `grant-change-prefix` は混在させない）
+- coalesce 対象は `create` / `update` のみ（`remove` / `rename-prefix` は混在させない）
 - chunk size 上限はデフォルト 1000 entries / instruction
 
 **prefix primitive（親ページのバルク操作）**
 
-- 親ページ rename: 2 経路に分離する。(1) rename されたページ**自身**の blob は `'rename'` イベント購読 → `onPageRenamed`（remove + upsert、上記「単一ページ操作」参照）で再配置する。(2) **descendants** の subtree は `pageEvent.emit('updateMany', pages, user, { oldPagePathPrefix, newPagePathPrefix })` 購読 → 影響を受ける各 namespace に `rename-prefix` 1 件（descendants 数 N によらず namespace 数 M 件）で移動する。`rename-prefix` は subtree（`type === 'tree'`）専用であり、ページ自身の blob には作用しないため、両経路の併用で旧パスの blob・subtree がともに残らないことを保証する
+- 親ページ rename: 2 経路に分離する。(1) rename されたページ**自身**の blob は `'rename'` イベント購読 → `onPageRenamed`（remove + upsert、上記「単一ページ操作」参照）で再配置する。(2) **descendants** は `pageEvent.emit('updateMany', pages, user, extras)`（`extras` は `PageUpdateManyEventExtras`）を購読して移動する。`scope: 'subtree'`（v5）では、namespace が初めて現れたバッチで、その namespace に `rename-prefix` を 1 件出す（同じ rename の後続バッチでは出さない。rename の区別は `operation` の同一性で行う）。`scope: 'listed-pages'`（v4 と、中断した v5 の rename の再開）では、event のページごとに `onPageRenamed` で remove + upsert する（空ページは Vault にファイルが無いので移さない）。`rename-prefix` は旧パスのディレクトリ（subtree）を移すだけで、ページ自身の blob（`<name>.md`）はディレクトリの外にあるので動かさない。自分の配下への rename（`/a` → `/a/b`）では、(1) で書かれたページ自身の新しい blob（`a/b.md`）が旧ディレクトリの中に入るが、vault-manager はそれを移動せずその位置に残す。そのため両経路を併用しても、旧パスの blob・subtree は残らず、ページ自身の blob が descendants 側へ運ばれることもない
 - 親ページ grant 一括変更: 影響を受けた各 page に対して per-page `acl-change` instruction を発行（remove from previous namespaces + upsert to current namespaces）。`pageEvent.emit('descendantsGrantChanged', { affectedPages, user })` を購読する
-- 当初設計で想定した `grant-change-prefix` op は subtree 単位の prefix scope を持たないため、現状は使用していない（将来の vault-manager 設計改修で再評価）
 
 **実装ノート**
 - 既存 GROWI `PageEvent`（`apps/app/src/server/events/page.ts`）に subscribe
-- `syncDescendants` 完了 event 等の境界 event を購読し、descendants 処理途中での per-page event を受信しないようにする
+- descendants の移動は最初のバッチで発行する。rename 処理中に descendant が編集されても、上の「走っている改名の範囲にあるページ」により、改名が終わってから新しいパスで書かれる。ページツリーに載っていない（未変換の）ページが同じ namespace の旧 prefix の下にあると、DB では rename されないまま、ファイルだけが移動する。新パスの古い内容や欠けたファイルは targeted reconcile で直せる（reconcile は `bulk-upsert` しか発行しない）。旧パスに残ったファイルは再構築で消す
 - 書き込み失敗時は WARN ログ + リトライ（ページ編集 response とは切り離す）
+
+---
+
+### RenameGate
+
+| フィールド | 詳細 |
+|-----------|------|
+| Intent | 改名の記録と DB のページだけを情報源に、ページを今書いてよいかを決め、保留なら改名の記録に残す。dispatcher・ずれ検出・手動の再同期・改名の終了時の書き込みが、書く前に通る共通の入口 |
+| 要件カバレッジ | 4.9〜4.15, 4.20, 4.21, 4.23 |
+
+```mermaid
+sequenceDiagram
+    participant PS as PageService
+    participant PO as pageoperations
+    participant G as RenameGate
+    participant D as dispatcher / drift / reconcile
+    participant F as RenameFinishedHandler
+    participant VI as vault_instructions
+
+    PS->>PO: actionStage: Sub に進む（期限を延長し続ける）
+    D->>G: 書く前に pageId を渡す
+    G->>PO: DB のパスを読み、範囲内の走っている改名に pageId を追記
+    PO-->>G: 追記できた
+    G-->>D: held（upsert は書かない）
+    Note over D: 外れた namespace の remove は前後のパスに書く
+    PS->>PO: 記録を消す（中身を受け取る）
+    PS->>F: renameFinished（changedPageIds）
+    F->>G: 各 pageId（dispatcher 経由）
+    G->>PO: 追記を試みる → 0 件
+    G-->>F: write（DB のパス）
+    F->>VI: upsert（いまのパスと版）
+```
+
+**用語**
+- **走っている改名**: `pageoperations` の記録のうち、`actionType: Rename`、`actionStage: Sub`（`renameSubOperation` が配下のページを移しているあいだの記録）、`unprocessableExpiryDate > now - RENAME_STUCK_GRACE_MS` のもの。`renameSubOperation` の処理中は、期限が 5 秒ごとに「今から 10 秒後」へ延長される。`actionStage: Main` の記録は含めない（`actionStage: Main` のあいだはまだ `rename-prefix` が出ないので、旧パスに書いたものは後のフォルダの移動で運ばれる）
+- **止まった改名**: 上の条件のうち、期限だけが外れた `actionStage: Sub` の記録（期限切れが猶予を超えたもの）
+- **改名の範囲**: ページのパスが記録の `fromPath` か `toPath` の配下（`<path>/` で始まる）にあること。ページがすでに移ったかどうかは区別しない。走っている改名の一覧を読み、範囲の判定はメモリ上で行う（正規表現の問い合わせを使わない）
+- `RENAME_STUCK_GRACE_MS` は 10 分。起動から再開までより十分に長く、`renameSubOperation` が延長を止めてから「止まった」とみなすまでの時間でもある
+
+**Service Interface**
+
+```typescript
+interface RenameRange {
+  readonly fromPath: string;
+  readonly toPath: string;
+}
+
+type Admission =
+  /** Not in any running rename's range: write at this path read from the DB. */
+  | { readonly kind: 'write'; readonly pagePath: string }
+  /** The page is gone from the DB: write nothing. */
+  | { readonly kind: 'gone' }
+  /** Held by these running renames; recorded on them. */
+  | {
+      readonly kind: 'held';
+      readonly pagePath: string;
+      readonly renames: ReadonlyArray<RenameRange>;
+    };
+
+interface RenameGate {
+  /** Reads the page's current path and either admits it or holds it. */
+  admit(pageId: string): Promise<Admission>;
+  /** Admits pages read from the DB in one batch (drift sweep, reconcile). */
+  admitMany(
+    pages: ReadonlyArray<{ readonly id: string; readonly path: string }>,
+  ): Promise<ReadonlyMap<string, Admission>>;
+  /** Returns the held page ids of the renames that stopped, leaving them recorded. */
+  takeOverStuckChanges(): Promise<TakenOverChanges>;
+  /** Removes the given pages from the given renames, while still stopped, once they were written. */
+  releaseTakenOver(released: TakenOverChanges): Promise<void>;
+}
+
+interface TakenOverChanges {
+  readonly pageIds: ReadonlyArray<string>;
+  readonly renameIds: ReadonlyArray<string>;
+}
+
+/**
+ * The path plus what it reads as on the other side of each rename it is under:
+ * '/a/x' under '/a' -> '/b' gives ['/a/x', '/b/x'].
+ */
+declare function pathsAcrossRenames(
+  pagePath: string,
+  renames: ReadonlyArray<RenameRange>,
+): string[];
+```
+
+**admit**
+- ページの `path` を DB から読む。無ければ `gone`
+- そのパスを範囲に含む走っている改名を探し、記録ごとに、その `_id` と走っている条件をあわせた `updateOne` で `$addToSet: { changedPageIds }` を行う。条件に合った記録が 1 つでもあれば `held`（同じ ID がすでにあっても条件に合えば保留とみなす）。確認と記録が 1 回の更新なので、そのあいだに改名が終わる隙間が無い（終わっていれば 0 件で、ふつうに書く）
+- 保留にならなかったときは、返す前にパスを DB から読み直す。最初に読んだパスは、改名がまだ移していなかった古いパスかもしれないからである。変わっていれば新しいパスで判定をやり直す（判定は最大 3 回）。保留にならなかったと分かった後に読んだパスは、改名の前か後の正しいパスである（改名の記録は、すべての配下を DB で移し終えてから消える）
+
+**admitMany**（ずれ検出と手動の再同期が使う）
+- 呼び出し側が DB から読んだページ（ID とパス）の一覧を受け取る。走っている改名の一覧を 1 回だけ読み、範囲の判定はメモリ上で行い、追記は改名ごとに `$addToSet: { $each }` を 1 回にまとめる
+- 保留にならなかったページはパスを DB から読み直し、DB に無ければ `gone`、パスが変わっていたページだけ `admit` で 1 件ずつ判定し直す（`admit` と同じ理由）
+- `held` の `pagePath` は判定に使ったパス（呼び出し側が読んだ値）で、古いことがある。保留したページは改名の終了時に DB から読み直して書くので、この値で書くことは無い
+- 呼び出し側は、ページを読んだときではなく、書き込む直前に呼ぶ（判定から書き込みまでのあいだに改名が始まると、旧パスで書かれ、改名後のパスと両方が Vault に残るため）
+
+**takeOverStuckChanges / releaseTakenOver**（ずれ検出が使う。要件 4.23）
+- `takeOverStuckChanges` は止まった記録の `changedPageIds` と、その記録の ID を返す。記録からはまだ外さない
+- 書き手が書き終えた後に、書けたページと書くものが無いページの ID を `releaseTakenOver` に渡す。外す先は、そのとき読み出した記録のうち、まだ止まっているものだけである（`$pullAll`）。読み出した後に再開された記録や、読み出した後に止まった記録の保留は外さない（読み出した後の変更を保留しているかもしれず、再開された改名は終わったときに自分の保留を書く）
+- 先に外さないのは、書き込みに失敗したときに保留が失われないようにするため（権限だけの変更は更新日時を変えないので、ずれ検出の watermark からも見つからない）。同じページを二度書いても結果は同じなので、重なっても害は無い
+
+**その他**
+- 状態を持たない
+- 保留した件数、改名の終了時に書いた件数、ずれ検出が引き取った件数を debug ログに残す
+
+---
+
+### RenameFinishedHandler
+
+| フィールド | 詳細 |
+|-----------|------|
+| Intent | 改名の終了の知らせ（`renameFinished`）を受け、改名中に保留したページを DB から読み直して書く |
+| 要件カバレッジ | 4.18, 4.19, 4.21, 4.22, 4.24 |
+
+- 購読するイベント: `renameFinished`（`vault-rename-finished-handler.ts` の `subscribeToRenameFinished`。Vault の機能の初期化で購読する）
+- `changedPageIds` のページを DB から読み、版のあるものを `dispatcher.onPageChanged({ type: 'update', page, revisionId })` に渡す。dispatcher は RenameGate を通すが、改名の記録が消えた後のこの時点では `write` になり、DB のパスで書く。DB に無いページと版の無いページは書かない
+- 同じページを改名中に何度変更しても、記録には 1 件だけ残るので、最新の版を 1 回書く（`$addToSet`）
+- 保留していないページは扱わない（フォルダの移動で正しい位置にある）
+- 1 ページの処理に失敗しても WARN を残して残りを続ける。書いた件数を debug ログに残す
+
+---
+
+### GROWI 本体の変更（改名の記録と、改名の始まり・終わり）
+
+#### PageOperation
+- `changedPageIds: ObjectId[]` — 改名の最中に RenameGate が保留したページ。改名以外の操作では使わない。欄の無い既存の文書は空として扱う（migration は不要）
+- 記録の寿命が改名の寿命と同じなので、片付けが要らない。再開される改名は同じ文書を使い続けるので、再起動の前に保留したページも残る（要件 4.22）
+
+#### PageOperationService.init
+- `actionStage: Main` の記録を消した後、`actionStage: Sub` の rename の記録のうち、期限がすでに過ぎているもの（`unprocessableExpiryDate < now`）だけ、期限を「今」にする。これで、起動から再開までのあいだも、その改名は猶予のうちは「走っている」とみなされる（要件 4.13）。再開が始まれば、期限はまた延長され続ける
+- 「今」より先にはしない。先にすると `resumeRenameSubOperation` の `isProcessable()`（期限が過ぎているか）が偽になり、`afterExpressServerReady()` の再開が拒否される
+- 期限が未来にある記録は変えない。期限は、同じ改名を 2 か所で同時に処理しないための印でもあり、ローリング更新などで別のプロセスがまだ処理している改名の期限を戻すと、新しいプロセスがそれを再開して二重に処理しうる。期限が過ぎた記録は誰も処理していないので、「今」にしても印の意味は変わらない
+
+#### PageService Event Contract
+
+```typescript
+interface PageRenameFinishedEvent {
+  readonly fromPath: string;
+  readonly toPath: string;
+  /** Pages held while the rename was running. */
+  readonly changedPageIds: ReadonlyArray<string>;
+}
+```
+
+- `renameSubOperation` の最後で `PageOperation.findByIdAndDelete(pageOpId)` の戻り値を受け取り、null でなく `changedPageIds` が空でなければ、`pageEvent.emit('renameFinished', event)` を発行する。再開された改名も同じ `renameSubOperation` を通るので、同じく発行される（要件 4.22）
+- 発行は記録を消した**後**に行う。消す前だと、受け手の書き込みが RenameGate で「走っている」と判定され、保留に戻る
+- 改名はすでに終わっているので、受け手の例外で改名を失敗させない（エラーログだけ残す）
 
 ---
 
@@ -412,7 +641,7 @@ interface VaultBootstrapper {
 
 既存の `forceWipe` 経路（`VAULT_BOOTSTRAP_ON_START=force` で発火するのと同じパス）を共有する。
 
-> kill switch 中はもちろん `bootstrapState !== 'done'` のため、すべての clone / fetch リクエストは 503 + Retry-After で応答される。これにより repository が空 / 不完全な状態でユーザに不整合なデータが見えることはない。
+> kill switch 中はもちろん `bootstrapState !== 'done'` のため、利用者を特定できた clone / fetch リクエストはすべて 503 + Retry-After で応答される。これにより repository が空 / 不完全な状態でユーザに不整合なデータが見えることはない。
 
 **Bootstrap SLA**
 
@@ -432,12 +661,12 @@ interface VaultBootstrapper {
 
 ```typescript
 interface ComposeViewRequest {
-  readonly userId: string | null;
+  readonly userId: string;
   readonly namespaces: ReadonlyArray<Namespace>;
 }
 
 interface ComposeViewResponse {
-  readonly viewRef: string;  // 'user-<uid>-view' または 'anonymous-view'
+  readonly viewRef: string;  // 'user-<uid>-view'
   readonly commitOid: string;
 }
 
@@ -519,7 +748,7 @@ interface VaultSettingsService {
 ```
 {
   _id: ObjectId,
-  op: 'upsert' | 'bulk-upsert' | 'remove' | 'rename-prefix' | 'grant-change-prefix' | 'reset-all',
+  op: 'upsert' | 'bulk-upsert' | 'remove' | 'rename-prefix' | 'reset-all',
   payload: {
     namespace: string,
     pageId: ObjectId | null,
@@ -531,11 +760,11 @@ interface VaultSettingsService {
       revisionId: ObjectId
     }> | null,                    // bulk-upsert: 1 chunk に同 namespace の N entries（上限 1000）
     oldPrefix: string | null,
-    newPrefix: string | null,
-    fromNamespace: string | null
+    newPrefix: string | null
   },
   issuedAt: Date,
   processedAt: Date | null,
+  abandonedAt: Date | null,     // vault-manager が諦めた時刻。apps/app は書かない（既定値 null）
   attempts: number,
   lastError: string | null
 }
@@ -568,6 +797,11 @@ interface VaultSettingsService {
 
 > VaultGatewayRouter は `bootstrapState` を read して gating 判定に使う。`bootstrap*` フィールドは apps/app の VaultBootstrapper が write し、`resumeToken` 等は vault-manager が write する。両者の write は disjoint なフィールド集合であるため write 競合は発生しない。
 
+### pageoperations.changedPageIds（GROWI 本体のコレクションへの欄の追加）
+
+- `changedPageIds: ObjectId[]` — 改名の最中に RenameGate が保留したページ（§PageOperation 参照）。既存の文書には無いが、読み取り側は空として扱う
+- 索引は足さない。RenameGate の問い合わせは `actionType` / `actionStage` / `fromPath` / `toPath` / `unprocessableExpiryDate` で行い、文書は通常 0〜数件である
+
 ### Configuration（configs コレクションへの追加）
 
 | key | type | 設定方法 | 用途 |
@@ -587,7 +821,7 @@ interface VaultSettingsService {
 | エラー種別 | HTTP 応答 | 挙動 |
 |-----------|---------|------|
 | 認証失敗 | 401 + `WWW-Authenticate` | ページ情報を含まないメッセージ |
-| 匿名アクセス（ゲスト拒否設定） | 401 + `WWW-Authenticate` | `aclService.isGuestAllowedToRead()=false` のとき匿名 clone を拒否し PAT を要求（要件 2.4a）。public すら応答しない |
+| 利用者を特定できない要求（PAT が無い。ログイン中のセッションがあっても同じ） | 401 + `WWW-Authenticate`、本文なし | ゲスト閲覧の設定によらず拒否し PAT を要求（要件 2.4、2.7）。namespace の計算も compose-view RPC も行わない。audit log に `VAULT_AUTH_FAILURE` を記録 |
 | 機能無効（`VAULT_ENABLED=false`） | 404 + git エラー文字列 | `info/refs` / `git-upload-pack` に適用。環境変数による永続的な設定状態のため 503 ではなく 404。Retry-After なし |
 | bootstrap 未完了 | 503 + `Retry-After` | bootstrapState が done 以外（一時的な状態） |
 | push 試行 | 403 `read-only repository` | git クライアントに表示 |
@@ -596,6 +830,11 @@ interface VaultSettingsService {
 | upload-pack proxy 失敗 | 502 | 同上 |
 | vault-manager 全体不到達 | 503 | apps/app は warning ログ |
 | vault_instructions 書き込み失敗 | — | WARN ログ + リトライ（ページ編集 response とは切り離す） |
+| RenameGate の判定の失敗（dispatcher） | — | WARN ログを残し、イベントのパスで書く。保存は成功させる（要件 4.17） |
+| RenameGate の判定・引き取りの失敗（ずれ検出・手動の再同期） | — | その回を失敗として扱う（growi-vault-resilience / growi-vault-reconcile の既存のエラー処理に乗せる） |
+| `renameFinished` の処理の失敗 | — | ページごとに WARN ログを残し、残りのページを続ける |
+
+本番のチェーン（`crowi` を渡して組み立てた場合）では、利用者を特定できない要求には、機能無効の 404・bootstrap 未完了の 503 より先に 401 を返す（`loginRequired` がハンドラより前に動くため）。
 
 ---
 
@@ -607,7 +846,7 @@ interface VaultSettingsService {
 - **認証失敗レスポンス**: エラーメッセージにページリスト・存在情報を含めない（要件 2.3）
 - **既存 audit log への統合**: 認証失敗（auth-failure）も記録しブルートフォース検出を可能にする
 - **レート制限**: 既存 GROWI の rate limiting を `/vault.git/*` にも適用する
-- **ゲストモード準拠**: 匿名アクセスは `aclService.isGuestAllowedToRead()` が true の場合のみ許可。デフォルト（`restrictGuestMode='Deny'`）や private wiki では匿名 clone を 401 で拒否し、GROWI 本体の閲覧ポリシーと一致させる（要件 2.4a / 11）
+- **利用者を特定できない clone の拒否**: ゲスト閲覧の設定によらず、利用者を特定できない clone / fetch は 401 で拒否する。拒否は `loginRequired` の `fallback` とハンドラの `readIdentity` の確認の 2 か所で行い、型の上でも namespace 計算と compose-view RPC は `userId: string` しか受け取らない（要件 2.4 / 3.2 / 11）
 
 ### reverse proxy の Basic 認証共存（確定 — 要件 2.6）
 
@@ -634,13 +873,15 @@ PAT = extractAccessToken(req)                       // Bearer > X-GROWI-ACCESS-T
 | 要件 | コンポーネント |
 |------|--------------|
 | 1（git HTTP エンドポイント） | VaultGatewayRouter |
-| 2（PAT 認証 / ゲスト gate / reverse proxy 共存） | VaultPatAuth（credential adapter）、認証・認可ミドルウェア構成、VaultGatewayRouter |
-| 3（namespace 計算） | VaultNamespaceMapper（匿名分岐はゲスト許可時のみ到達） |
-| 4（vault_instructions 書き込み） | VaultDispatcher、VaultInstructionModel |
+| 2（PAT 認証 / 利用者を特定できない要求の拒否 / reverse proxy 共存） | VaultPatAuth（credential adapter）、VaultAuthChallenge、認証・認可ミドルウェア構成、VaultGatewayRouter |
+| 3（namespace 計算） | VaultNamespaceMapper |
+| 4.1〜4.8（vault_instructions 書き込み） | VaultDispatcher、VaultInstructionModel |
+| 4.9〜4.17（走っている改名の範囲にあるページの反映を保留する） | RenameGate、VaultDispatcher、PageOperationService.init（4.13） |
+| 4.18〜4.24（改名の終了時に、保留したページを反映する） | RenameFinishedHandler、PageService Event Contract、PageOperation（`changedPageIds`）、VaultDispatcher（4.20）、RenameGate（4.21、4.23 の `takeOverStuckChanges`。ずれ検出側は growi-vault-resilience の DriftDetector） |
 | 5（bootstrap） | VaultBootstrapper、VaultSyncStateModel |
 | 6（vault-manager 通信） | VaultManagerClient |
 | 7（設定管理） | VaultSettingsService |
 | 8（admin UI） | VaultAdminSettings、vault-admin.ts |
 | 9（共通 DTO） | @growi/core interfaces/vault/ |
-| 10（エラーハンドリング / セキュリティ） | VaultGatewayRouter、VaultPatAuth |
+| 10（エラーハンドリング / セキュリティ） | VaultGatewayRouter、VaultPatAuth、VaultAuthChallenge |
 | 11（標準 middleware 構成との整合） | 認証・認可ミドルウェア構成、VaultPatAuth、VaultNamespaceMapper |
