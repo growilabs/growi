@@ -33,6 +33,17 @@ export const registerMcpTools = (
           return toToolResult(declaration.fallbackOutput);
         }
 
+        // The only default trace of a call: the access logger does not see
+        // this route, and the Activity is opt-in. Never the input or token.
+        logger.info(
+          {
+            userId: String(caller.user._id),
+            tool: declaration.name,
+            ip: caller.ip,
+          },
+          'Called an MCP tool',
+        );
+
         try {
           await deps.recordActivity(caller, declaration.action);
         } catch (err) {

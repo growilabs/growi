@@ -16,6 +16,7 @@ import { registerMcpTools } from './register-mcp-tools';
 
 const mocks = vi.hoisted(() => ({
   loggerError: vi.fn(),
+  loggerInfo: vi.fn(),
 }));
 
 vi.mock('~/utils/logger', () => ({
@@ -23,7 +24,7 @@ vi.mock('~/utils/logger', () => ({
     warn: vi.fn(),
     error: mocks.loggerError,
     debug: vi.fn(),
-    info: vi.fn(),
+    info: mocks.loggerInfo,
   }),
 }));
 
@@ -124,6 +125,24 @@ describe('registerMcpTools', () => {
       await client.callTool('echo', { text: 'hello' });
 
       expect(run).toHaveBeenCalledWith(caller, { text: 'hello' }, deps);
+    });
+
+    it('logs who called which tool from where, without the input', async () => {
+      const client = await connect(
+        [createEchoDeclaration(async () => ({ result: 'ok', echoed: 'x' }))],
+        caller,
+        deps,
+      );
+
+      await client.callTool('echo', { text: 'secret-query' });
+
+      expect(mocks.loggerInfo).toHaveBeenCalledExactlyOnceWith(
+        { userId: 'user1', tool: 'echo', ip: '127.0.0.1' },
+        expect.any(String),
+      );
+      expect(JSON.stringify(mocks.loggerInfo.mock.calls)).not.toContain(
+        'secret-query',
+      );
     });
 
     it("records the declaration's activity before running it", async () => {
