@@ -1,12 +1,12 @@
 {
   "feature_name": "change-proposal-enabled-by-default",
   "created_at": "2026-12-09T11:17:16Z",
-  "updated_at": "2026-12-09T11:17:16Z",
+  "updated_at": "2026-12-09T11:28:22Z",
   "language": "ja",
-  "phase": "initialized",
+  "phase": "requirements-generated",
   "approvals": {
     "requirements": {
-      "generated": false,
+      "generated": true,
       "approved": false
     },
     "design": {

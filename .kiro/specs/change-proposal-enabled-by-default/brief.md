@@ -1,26 +1,24 @@
 # Brief: change-proposal-enabled-by-default
 
 ## Problem
-Change Proposal を v8.1.0 の標準機能にしたいが、今は「管理者が有効にする。初期値は無効」という約束で、DB に残った管理画面の値が環境変数より優先される。また、提案を作る入口が AI チャットだけなので、AI 機能が無効の環境では使えない画面の入口が見えてしまう。
+Change Proposal を v8.1.0 の標準機能にしたいが、今は「管理者が有効・無効を設定でき、初期値は無効」という約束で、管理者が有効にしない限り使えない。
 
 ## Approach
-- `app:changeProposalEnabled` を、初期値は有効、環境変数でだけ無効にできる設定にする（DB を見ない）。管理画面の有効・無効のスイッチをなくす。
-- AI 機能が無効の環境では、一覧へのリンクと履歴の印を隠し、関連モジュールを起動時に読み込まない。
+- 書き込み機能（`app:changeProposalEnabled`）の初期値を有効にする。
+- Change Proposal を使わない管理者のために、管理画面と環境変数で無効にする手段は今のまま残す。保存済みの値は尊重する。
+- 表示は AI 機能の有効・無効と結びつけない（将来 AI チャット以外の入口から Proposal を作る予定があるため）。
 
 ## Amend target
 - **change-proposal-core**
-  - 要件 8.1（書き込み機能の有効・無効を管理者が設定でき、初期値は無効）→ 初期値は有効。管理者は管理画面で切り替えられず、環境変数でだけ無効にできる。
-  - 要件 8.5・8.7 と関連する取り下げの動き（管理者が無効にしたときに進行中の Proposal を取り下げる）→ 無効にする手段が環境変数だけになるので、取り下げのきっかけは「環境変数で無効にして起動したとき」に変わる。
-  - 設定の読み方（DB → 環境変数 → 初期値）のうち、このキーだけ DB を見ない。管理者の設定画面と設定 API（GET/PUT）から有効・無効の項目がなくなる。OpenAPI が変わるので、SDK と mcp-server に影響する。
-- **change-proposal-viewer**
-  - アカウントメニューの一覧へのリンクと、Recent Changes・ページ履歴の印 → AI 機能が無効のときは出さない。
+  - 要件 8.1（書き込み機能の有効・無効を管理者が設定でき、初期値は無効）→ 初期値を有効にする。管理者が設定できることは変えない。
+  - 設定の読み方（管理画面で保存した値 → 環境変数 → 初期値）と、無効にしたときの取り下げ（要件 8.5・8.7）は変えない。設定 API の形も変えない。
 
-Revalidation Triggers: change-proposal-core の設定 API の形が変わるので、それを読む下流（viewer、ai-agent、SDK と mcp-server）は確かめ直しが要る。
+Revalidation Triggers: なし。設定 API の形も、無効のときの振る舞いも変えないので、下流の spec（viewer、ai-agent）と SDK・mcp-server を確かめ直す必要はない。
 
 ## Scope
-- In: 上の設定の読み方と初期値、管理画面と設定 API、AI が無効のときの表示と起動時の読み込み、関連するテスト・文言・OpenAPI。
-- Out: AI agent そのものの実装（change-proposal-ai-agent）、承認者の機能、DB に残った値を消す migration（あとで片付けとして行う）。
+- In: 書き込み機能の初期値と、それが既存の環境・管理画面にどう見えるか。表示を AI 機能と結びつけないこと。
+- Out: Proposal を作る入口（AI チャットは change-proposal-ai-agent、REST・MCP は将来の別の spec）、Change オペレーションの種類ごとの有効・無効と承認者の機能の初期値、取り下げの振る舞い。
 
 ## Constraints
 - マージ先は `dev/8.1.x`。change-proposal-ai-agent の PR が入ったあとにマージする。
-- 最後のタスクで core・viewer の spec に書き戻し、この spec を削除する。
+- 最後のタスクで core の spec に書き戻し、この spec を削除する。
