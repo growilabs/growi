@@ -1,4 +1,3 @@
-import type { IUser } from '@growi/core/dist/interfaces';
 import {
   serializeUserSecurely,
   toLegacyAttachmentShape,
@@ -282,7 +281,7 @@ export const extension = Prisma.defineExtension((client) => {
           for (const user of targetUsers) {
             targets.set(
               `${SupportedTargetModel.MODEL_USER}:${user.id}`,
-              serializeUserSecurely(toLegacyUserShape(user) as IUser),
+              serializeUserSecurely(toLegacyUserShape(user)),
             );
           }
           const jobs: Array<

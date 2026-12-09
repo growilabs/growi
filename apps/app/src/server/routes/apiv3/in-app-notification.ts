@@ -1,4 +1,3 @@
-import type { IUser } from '@growi/core/dist/interfaces';
 import { SCOPE } from '@growi/core/dist/interfaces';
 import {
   serializeUserSecurely,
@@ -195,14 +194,14 @@ export const setup = (crowi: Crowi): Router => {
               return self.findIndex(({ id }) => id === activityUser.id) === i;
             })
             .map((activityUser) =>
-              serializeUserSecurely(toLegacyUserShape(activityUser) as IUser),
+              serializeUserSecurely(toLegacyUserShape(activityUser)),
             );
 
           return {
             ...doc,
             user:
               docUser != null
-                ? serializeUserSecurely(toLegacyUserShape(docUser) as IUser)
+                ? serializeUserSecurely(toLegacyUserShape(docUser))
                 : null,
             actionUsers,
           };
