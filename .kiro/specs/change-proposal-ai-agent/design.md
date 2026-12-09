@@ -357,7 +357,7 @@ stateDiagram-v2
 ### 保留中の案を進める流れ
 1. Proposal 作成者でなければ 404（要件 7.9）。状態が `held` でも、期限（`confirmLeaseUntil`）の過ぎた `proposing` でもなければ 409（要件 7.7）。`expiresAt` が過ぎた `held` も、TTL 索引が消すのを待たずに 409 にする（TTL 索引は約 60 秒ごとにしか消さないため。要件 7.8）。`held` でも作業の期限が過ぎた `proposing` でも、`expiresAt` まで `CONFIRM_LEASE_MS` 以内（または過ぎている）なら 409 にする（作っている途中で TTL 索引に消されないため。サービスの側で確かめる）。
 2. Proposal 作成者が選んだ Change オペレーションの `key` だけを残す。新規作成で置き場所を選び直したものは、選んだ親のパスと、AI が付けたページの名前（パスの最後の部分）からパスを作る。
-3. `beginConfirm` で `proposing`（期限つき）にしてから、残した Change オペレーションの書き込み先で、閲覧範囲の確認をもう一度行う（要件 7.6）。`needs_reconfirmation` と `acknowledgement_required` を返すときは、状態を `held` に戻す。保留にしたときに Proposal 作成者へ示した一覧に無いページが見つかれば、作らずに新しい一覧を保存して 409 `needs_reconfirmation` を返す。閲覧範囲が狭いページがある、または保留の理由に `read-record-incomplete` がある（要件 5.6）のに、Proposal 作成者が「確かめた」を付けていなければ 400 `acknowledgement_required` を返す。
+3. `beginConfirm` で `proposing`（期限つき）にしてから、残した Change オペレーションの書き込み先で、閲覧範囲の確認をもう一度行う（要件 7.6）。`needs_reconfirmation` と `acknowledgement_required` を返すときは、状態を `held` に戻す。見つかった閲覧範囲が狭いページのうち、進める求めの `acknowledgedNarrowerReads.pageIds`（Proposal 作成者が画面で確かめた一覧の ID）に無いものが 1 つでもあれば、作らずに新しい一覧を保存して 409 `needs_reconfirmation` を返す。比べる相手は保存した一覧ではなく求めが持つ一覧なので、2 度押しで同じ求めが続けて届いても、1 回目が新しく見つけたページを確かめていない 2 回目は作らない。保留の理由に `read-record-incomplete` がある（要件 5.6）のに、求めが `acknowledgedNarrowerReads` を持たなければ 400 `acknowledgement_required` を返す（読んだページが分からないので、一覧の ID は空でよい）。
 4. core の `createProposal` で作る（要件 7.5）。保留中の案が `basedOn` を持てば、そのまま渡す（要件 13.6）。`trigger` には、この route の `addActivity` が作った activity を `{ kind: 'request', activityId: res.locals.activity._id }` として渡す。core は作成（`CHANGE_PROPOSAL_CREATE`）だけを、この activity に記録する。作成の直後の自動適用は、core が `background` の別の activity として記録する（そのとき core は、要求の `ip` と `endpoint` を引き継ぐ）。断られたら状態を `held` に戻し、`ServiceError` を「core の誤りの対応表」のとおりに返す。core の誤りが持つ `index`（core に渡した並びの番号）は、その Change オペレーションの `key` に置き換えて返す。作れたら状態を `proposed` にし、`proposalId` を記録し、`expiresAt` を消す。
 
 ## Requirements Traceability
@@ -774,7 +774,7 @@ function proposeChanges(input: { readonly operations: readonly RawOperation[]; r
 type DraftError =
   | { readonly code: 'not-found' }                     // missing, not requester — one shape
   | { readonly code: 'not-held' }
-  | { readonly code: 'acknowledgement-required' }
+  | { readonly code: 'acknowledgement-required' }     // held for an incomplete read record, not acknowledged
   | { readonly code: 'needs-reconfirmation'; readonly narrowerReadPages: readonly { readonly pageId: string; readonly path: string }[] }
   | { readonly code: 'invalid-selection' }             // unknown key, placement on a non-create op, empty selection
   | { readonly code: 'core-rejected'; readonly error: ServiceError; readonly operationKey?: string }; // index in error mapped to the draft op key
@@ -824,11 +824,12 @@ function markThreadDeleted(threadId: string, deletedAt: Date): Promise<void>;
 | Method | Endpoint | Request | Response | Errors |
 |--------|----------|---------|----------|--------|
 | GET | `/change-proposal-ai/drafts/:id` | — | `{ draft: HeldDraftView }` | 404 `notfound` |
-| POST | `/change-proposal-ai/drafts/:id/confirm` | `ConfirmDraftRequest` | `{ result: ConfirmDraftResult }` | 404 `notfound`、409 `not_held`・`needs_reconfirmation`（新しい一覧つき）、400 `acknowledgement_required`・`invalid_selection`。core が断ったときは「core の誤りの対応表」のとおり（400 `input_rejected`・`feature_disabled`・`daily_limit_reached`、409 `target_unavailable`・`base_revision_changed`・`based_on_unavailable`・`based_on_operation_not_eligible`、403 `user_not_allowed`、500 `core_unexpected_error`） |
+| POST | `/change-proposal-ai/drafts/:id/confirm` | `ConfirmDraftRequest` | `{ result: ConfirmDraftResult }` | 404 `notfound`、409 `not_held`・`needs_reconfirmation`（新しい一覧つき）、400 `validation_failed`・`acknowledgement_required`（記録が欠けて保留になった案だけ）・`invalid_selection`。core が断ったときは「core の誤りの対応表」のとおり（400 `input_rejected`・`feature_disabled`・`daily_limit_reached`、409 `target_unavailable`・`base_revision_changed`・`based_on_unavailable`・`based_on_operation_not_eligible`、403 `user_not_allowed`、500 `core_unexpected_error`） |
 | POST | `/change-proposal-ai/drafts/:id/cancel` | — | `{}` | 404、409 `not_held` |
 | GET | `/change-proposal-ai/records/:proposalId` | — | `{ record: AiRecordView }` | 404 `notfound` |
 
 - 見えない・存在しない・Proposal 作成者でない、はすべて同じ 404 `notfound` にする（`page-write-action-403-404.md`、要件 7.9・10.3）。
+- 進める API の入力の検査: `includeOperationKeys` は文字列の配列（100 個まで）、`placements` は任意で `{ operationKey, parentPath }` の配列（100 個まで）、`acknowledgedNarrowerReads` は任意のオブジェクトで、`pageIds` は ObjectId の形の文字列の配列（会話の読んだページの記録の上限 `MAX_LEDGER_ENTRIES` 個まで）。どの葉もまず文字列であることを確かめ、`{ $ne: null }` のようなオブジェクトを通さない。handler は宣言した項目だけを写してサービスに渡す。
 - OpenAPI の JSDoc を各 route に書く。
 
 ### Mastra（AI の SDK を使う部分）
@@ -930,7 +931,7 @@ function resolveGrowiAgentTools(ctx: RequestContext<MastraRequestContextShape>):
   - 承認の応答（`{ result: ApplyResult }`）: `type` が `done` なら、`results` の各要素について、`key` が同じ Change オペレーションを含むページの行に、状態と理由を出す。`in-progress` なら、適用の途中であることを出し、取り直す。
   - 取り消しの応答（`{ result: RevertResult }`）: `operations` の各要素を、`key` が同じ Change オペレーションを含むページの行に出す。`outcome` が `reverted` なら取り消し済み、`revert-refused` なら `reason`（`RevertRefusalReason`）、`skipped` なら理由 `page-being-edited` を出す（要件 9.4）。`revertProposalId` は表示に使わない。
   - Proposal 承認者向けの出し分けは持たない。チャットの画面は会話を持つ Proposal 作成者だけが見るので、`ProposalCard` が core から受け取るのは、いつも Proposal 作成者に返す内容である。Proposal 承認者の承認・却下・放棄の記録は出さない（Out of Boundary）。
-- `HeldDraftCard`: `useHeldDraft(draftId)` で取る。AI の提案である Change オペレーションは「AI の提案」の印を付け、最初は選ばれていない（要件 4.6・4.7）。閲覧範囲が狭いページの一覧を出し、一覧があるとき、または保留の理由に `read-record-incomplete` があるときは、「確かめた」のチェックを付けないと進められない（要件 5.7・5.8）。ユーザーが指定していない場所への新規作成には、`usePlacementCandidates`（`POST /_api/v3/ai-tools/suggest-path`、本文を渡す）で取った候補を出し、選べるようにする（要件 3.7）。`needs_reconfirmation` が返ったら、新しい一覧で出し直す。core が断ったとき（「core の誤りの対応表」の値）は理由を出す。`target_unavailable` と `base_revision_changed` では、返った `key` の Change オペレーションに理由を出し、その Change オペレーションを外して進めるか、やめて AI に頼み直すかを Proposal 作成者が選べるようにする。`based_on_unavailable` と `based_on_operation_not_eligible` では、オリジナルの Proposal の状態が変わったことを出す（Change オペレーションの `key` は付かない）。
+- `HeldDraftCard`: `useHeldDraft(draftId)` で取る。AI の提案である Change オペレーションは「AI の提案」の印を付け、最初は選ばれていない（要件 4.6・4.7）。閲覧範囲が狭いページの一覧を出し、一覧があるとき、または保留の理由に `read-record-incomplete` があるときは、「確かめた」のチェックを付けないと進められない（要件 5.7・5.8）。チェックを付けて進めるときは、そのとき出している一覧のページの ID を `acknowledgedNarrowerReads.pageIds` に入れて送る。ユーザーが指定していない場所への新規作成には、`usePlacementCandidates`（`POST /_api/v3/ai-tools/suggest-path`、本文を渡す）で取った候補を出し、選べるようにする（要件 3.7）。`needs_reconfirmation` が返ったら、新しい一覧で出し直す。core が断ったとき（「core の誤りの対応表」の値）は理由を出す。`target_unavailable` と `base_revision_changed` では、返った `key` の Change オペレーションに理由を出し、その Change オペレーションを外して進めるか、やめて AI に頼み直すかを Proposal 作成者が選べるようにする。`based_on_unavailable` と `based_on_operation_not_eligible` では、オリジナルの Proposal の状態が変わったことを出す（Change オペレーションの `key` は付かない）。
 - `OperationRow` と `OperationDiff`: 編集は、core の `baseRevisionId` で `GET /_api/v3/revisions/:id?pageId=` の本文を取り、LF にそろえてから `proposedBody` と比べた差分を出す。新規作成は本文を、移動は移動元と移動先を出す（要件 8.2）。差分の部品は、開いたときに遅れて読み込む。差分は `diff` で作り、diff2html の設定は core の `client/shared/diff2html-options.ts` から取り、CSS は core の `client/shared/` の vendor-styles（`diff2html.vendor-styles.prebuilt`）を読み込む。本 spec では diff2html の vendor-styles を別に作らない。
 - 文言:
   - Change オペレーションの種類・状態・理由・戻せない理由の言葉は、core の `client/shared/` の表から `change_proposal.*` のキーを引く。本 spec は同じ言葉の表やキーを持たない。
@@ -1182,7 +1183,9 @@ type HeldDraftView = {
 type ConfirmDraftRequest = {
   readonly includeOperationKeys: readonly string[];
   readonly placements?: readonly { readonly operationKey: string; readonly parentPath: string }[];
-  readonly acknowledgedNarrowerReads: boolean;
+  // absent: not acknowledged; pageIds: the narrower pages on screen when the proposer
+  // acknowledged (empty for a draft held only for an incomplete read record)
+  readonly acknowledgedNarrowerReads?: { readonly pageIds: readonly string[] };
 };
 type ConfirmDraftResult = { readonly proposalId: string };
 type AiRecordView = {
@@ -1256,9 +1259,9 @@ type AiRecordView = {
 ## Security Considerations
 - 書き込み先は、ユーザーが書いたメッセージの文字だけから決める。AI の文と道具の結果は使わない。それ以外の対象は、Proposal 作成者が画面のボタンで選ぶまで Change Proposal にしない。
 - 閲覧範囲の確認では、確かめられないものは「狭い」とする。読んだページの閲覧範囲の事実は判断だけに使い、AI にも画面にも返さない。閲覧範囲が狭いページの名前は Proposal 作成者の画面にだけ出し、AI の出力・ログ・他のユーザーへの画面や通知に含めない。
-- 保留中の案を進める API が受け取るのは、Change オペレーションの `key` の選択・置き場所・「確かめた」だけで、本文や対象は受け取らない。
+- 保留中の案を進める API が受け取るのは、Change オペレーションの `key` の選択・置き場所・確かめた一覧のページの ID だけで、本文や対象は受け取らない。確かめた一覧の ID は、確かめ直しで見つかったページと比べるだけに使い、作る Change Proposal にも記録にも入れない。
 - 保留中の案と AI の記録は、Proposal 作成者以外には存在が分からない応答にする。
-- 保留中の案を進める REST の API は、最後に core が Proposal 作成元 `ai-chat` (AI チャット) で Change Proposal を作る。core が REST での作成を作らなかった理由（呼び出し側が Proposal 作成元を名乗れてしまう）とは矛盾しない。この API が受け取るのは、サーバーがすでに持っている Change オペレーションの `key` の選択・置き場所・「確かめた」だけで、Change オペレーションの中身も Proposal 作成元も呼び出し側からは渡せないためである。
+- 保留中の案を進める REST の API は、最後に core が Proposal 作成元 `ai-chat` (AI チャット) で Change Proposal を作る。core が REST での作成を作らなかった理由（呼び出し側が Proposal 作成元を名乗れてしまう）とは矛盾しない。この API が受け取るのは、サーバーがすでに持っている Change オペレーションの `key` の選択・置き場所・確かめた一覧のページの ID だけで、Change オペレーションの中身も Proposal 作成元も呼び出し側からは渡せないためである。
 - 書き込みの道具は、core の作成のサービスだけを呼び、ページとリビジョンに直接書き込まない。権限は core が適用のたびに確かめ直す。
 - 後続・見直しのオリジナルは、Proposal 作成者のボタンから来たチャットの API の入力（`proposalBase`）だけで決め、AI の道具の入力では受け取らない。ページの本文に書かれた指示で、AI が他の Change Proposal をオリジナルとして指すことはできない。入力の値はブラウザから来るので信用せず、オリジナルの Proposal が Proposal 作成者自身の Change Proposal であることと、オリジナルの Change オペレーションの状態は core が確かめる（要件 13.4）。
 - 見直しの依頼の文に入れるのは、Proposal 作成者に見えているオリジナルの Change オペレーションのページのパスだけである。オリジナルの Proposal は Proposal 作成者自身のものなので、Proposal 作成者に見えないパスは入らない。

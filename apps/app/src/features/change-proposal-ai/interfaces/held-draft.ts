@@ -38,7 +38,12 @@ export type ConfirmDraftRequest = {
     readonly operationKey: string;
     readonly parentPath: string;
   }[];
-  readonly acknowledgedNarrowerReads: boolean;
+  // Absent: the proposer has not acknowledged. Present: they acknowledged the list on
+  // screen, whose page ids are given (empty for a draft held only because its read
+  // record is incomplete).
+  readonly acknowledgedNarrowerReads?: {
+    readonly pageIds: readonly string[];
+  };
 };
 
 export type ConfirmDraftResult = { readonly proposalId: string };

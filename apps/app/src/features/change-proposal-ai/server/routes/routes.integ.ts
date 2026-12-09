@@ -24,6 +24,7 @@ import { configManager } from '~/server/service/config-manager';
 import { prisma } from '~/utils/prisma';
 
 import type { HoldReason } from '../../interfaces';
+import { MAX_LEDGER_ENTRIES } from '../models/chat-read-ledger';
 import type {
   ChangeProposalAiRecordDocument,
   NewDraftOperation,
@@ -153,9 +154,14 @@ describe('change-proposal-ai routes', () => {
     return { draft, key };
   };
 
-  const confirmBody = (keys: readonly string[], acknowledged = false) => ({
+  const confirmBody = (
+    keys: readonly string[],
+    acknowledgedPageIds?: readonly string[],
+  ) => ({
     includeOperationKeys: keys,
-    acknowledgedNarrowerReads: acknowledged,
+    ...(acknowledgedPageIds == null
+      ? {}
+      : { acknowledgedNarrowerReads: { pageIds: acknowledgedPageIds } }),
   });
 
   const reloadDraft = (id: string) =>
@@ -503,19 +509,32 @@ describe('change-proposal-ai routes', () => {
       asUser(users.requester);
       const before = await countProposalsOfRequester();
 
-      const res = await post(
-        draftUrl(draft._id, 'confirm'),
-        confirmBody([key], true),
-      );
+      // Sent twice, as a double submit would: neither acknowledges the page found
+      for (const _ of [0, 1]) {
+        // biome-ignore lint/performance/noAwaitInLoops: the second request must follow the first
+        const res = await post(
+          draftUrl(draft._id, 'confirm'),
+          confirmBody([key], []),
+        );
 
-      expect(res.status).toBe(409);
-      expect(res.body.errors[0]).toMatchObject({
-        code: 'needs_reconfirmation',
-        args: {
-          narrowerReadPages: [{ pageId: read._id.toString(), path: read.path }],
-        },
-      });
+        expect(res.status).toBe(409);
+        expect(res.body.errors[0]).toMatchObject({
+          code: 'needs_reconfirmation',
+          args: {
+            narrowerReadPages: [
+              { pageId: read._id.toString(), path: read.path },
+            ],
+          },
+        });
+      }
       expect(await countProposalsOfRequester()).toBe(before);
+
+      const acknowledged = await post(
+        draftUrl(draft._id, 'confirm'),
+        confirmBody([key], [read._id.toString()]),
+      );
+      expect(acknowledged.status).toBe(200);
+      expect(await countProposalsOfRequester()).toBe(before + 1);
     });
 
     it.each([
@@ -545,10 +564,43 @@ describe('change-proposal-ai routes', () => {
         () => ({ ...confirmBody([]), includeOperationKeys: [{ $ne: null }] }),
       ],
       [
-        'a string acknowledgement',
+        'a boolean acknowledgement',
         (key: string) => ({
           ...confirmBody([key]),
-          acknowledgedNarrowerReads: 'true',
+          acknowledgedNarrowerReads: true,
+        }),
+      ],
+      [
+        'acknowledged page ids that are not an array',
+        (key: string) => ({
+          ...confirmBody([key]),
+          acknowledgedNarrowerReads: { pageIds: newObjectId() },
+        }),
+      ],
+      [
+        'an acknowledgement without page ids',
+        (key: string) => ({
+          ...confirmBody([key]),
+          acknowledgedNarrowerReads: {},
+        }),
+      ],
+      [
+        'a malformed acknowledged page id',
+        (key: string) => confirmBody([key], ['not-an-object-id']),
+      ],
+      [
+        'more acknowledged page ids than a read record holds',
+        (key: string) =>
+          confirmBody(
+            [key],
+            Array.from({ length: MAX_LEDGER_ENTRIES + 1 }, newObjectId),
+          ),
+      ],
+      [
+        'an acknowledged page id that is an object',
+        (key: string) => ({
+          ...confirmBody([key]),
+          acknowledgedNarrowerReads: { pageIds: [{ $ne: null }] },
         }),
       ],
       [

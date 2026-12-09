@@ -282,9 +282,10 @@ export const createHeldDraftService = (deps: {
       requesterId,
     });
     const fresh = new Set(narrowerPerOperation.flat());
-    const shown = shownNarrowerIds(draft.operations ?? []);
+    // Against the request's list, not the stored one (design.md「保留中の案を進める流れ」)
+    const acknowledged = new Set(request.acknowledgedNarrowerReads?.pageIds);
 
-    if ([...fresh].some((id) => !shown.has(id))) {
+    if ([...fresh].some((id) => !acknowledged.has(id))) {
       const freshByKey = new Map(
         selected.map((op, i) => [op.key, narrowerPerOperation[i]]),
       );
@@ -310,10 +311,10 @@ export const createHeldDraftService = (deps: {
       });
     }
     // Reads that were not recorded count as narrower (requirement 5.6)
-    const needsAcknowledgement =
-      fresh.size > 0 ||
-      (draft.holdReasons ?? []).includes('read-record-incomplete');
-    if (needsAcknowledgement && !request.acknowledgedNarrowerReads) {
+    if (
+      request.acknowledgedNarrowerReads == null &&
+      (draft.holdReasons ?? []).includes('read-record-incomplete')
+    ) {
       await prisma.changeproposalairecords.returnToHeld(draft._id);
       return fail({ code: 'acknowledgement-required' });
     }

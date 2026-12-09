@@ -149,8 +149,13 @@ describe('HeldDraftService', () => {
     overrides: Partial<ConfirmDraftRequest> = {},
   ): ConfirmDraftRequest => ({
     includeOperationKeys: keys,
-    acknowledgedNarrowerReads: false,
     ...overrides,
+  });
+
+  const acknowledging = (
+    pageIds: readonly string[],
+  ): Pick<ConfirmDraftRequest, 'acknowledgedNarrowerReads'> => ({
+    acknowledgedNarrowerReads: { pageIds },
   });
 
   const reloadDraft = (id: string) =>
@@ -472,11 +477,11 @@ describe('HeldDraftService', () => {
         const result = await service.confirmDraft(
           draft._id,
           users.requester,
-          select([key], { acknowledgedNarrowerReads: true }),
+          select([key], acknowledging([])),
           metaFor(),
         );
 
-        expect(result).toEqual({
+        const needsReconfirmation = {
           ok: false,
           error: {
             code: 'needs-reconfirmation',
@@ -484,7 +489,8 @@ describe('HeldDraftService', () => {
               { pageId: read._id.toString(), path: read.path },
             ],
           },
-        });
+        };
+        expect(result).toEqual(needsReconfirmation);
         expect(await countProposalsOfRequester()).toBe(before);
         const saved = await reloadDraft(draft._id);
         expect(saved?.state).toBe('held');
@@ -493,14 +499,25 @@ describe('HeldDraftService', () => {
           read._id.toString(),
         ]);
 
-        // The requester has now seen the new list
-        const retried = await service.confirmDraft(
+        // A second submit of the same request has not acknowledged the new list
+        const resent = await service.confirmDraft(
           draft._id,
           users.requester,
-          select([key], { acknowledgedNarrowerReads: true }),
+          select([key], acknowledging([])),
           metaFor(),
         );
-        expect(retried.ok).toBe(true);
+        expect(resent).toEqual(needsReconfirmation);
+        expect(await countProposalsOfRequester()).toBe(before);
+        expect((await reloadDraft(draft._id))?.state).toBe('held');
+
+        const acknowledged = await service.confirmDraft(
+          draft._id,
+          users.requester,
+          select([key], acknowledging([read._id.toString()])),
+          metaFor(),
+        );
+        expect(acknowledged.ok).toBe(true);
+        expect(await countProposalsOfRequester()).toBe(before + 1);
       });
 
       it('re-checks a create against the audience of the parent the requester chose', async () => {
@@ -522,7 +539,7 @@ describe('HeldDraftService', () => {
           users.requester,
           select([key], {
             placements: [{ operationKey: key, parentPath: PREFIX }],
-            acknowledgedNarrowerReads: true,
+            ...acknowledging([]),
           }),
           metaFor(),
         );
@@ -536,7 +553,7 @@ describe('HeldDraftService', () => {
         });
       });
 
-      it('refuses without the acknowledgement while the shown list is still narrower, leaving the draft held', async () => {
+      it('returns the shown list again when the request does not acknowledge all of it, leaving the draft held', async () => {
         const narrower = await ownerOnlyPage('ack-secret', users.requester);
         const draft = await holdDraft(
           [
@@ -548,17 +565,27 @@ describe('HeldDraftService', () => {
         );
         const before = await countProposalsOfRequester();
 
-        const result = await service.confirmDraft(
-          draft._id,
-          users.requester,
-          select(keysOf(draft)),
-          metaFor(),
-        );
-
-        expect(result).toEqual({
+        const needsReconfirmation = {
           ok: false,
-          error: { code: 'acknowledgement-required' },
-        });
+          error: {
+            code: 'needs-reconfirmation',
+            narrowerReadPages: [{ pageId: narrower.id, path: narrower.path }],
+          },
+        };
+        for (const request of [
+          select(keysOf(draft)),
+          select(keysOf(draft), acknowledging([])),
+        ]) {
+          expect(
+            // biome-ignore lint/performance/noAwaitInLoops: each request must see the draft back to held
+            await service.confirmDraft(
+              draft._id,
+              users.requester,
+              request,
+              metaFor(),
+            ),
+          ).toEqual(needsReconfirmation);
+        }
         expect(await countProposalsOfRequester()).toBe(before);
         const after = await reloadDraft(draft._id);
         expect(after?.state).toBe('held');
@@ -567,7 +594,7 @@ describe('HeldDraftService', () => {
         const acknowledged = await service.confirmDraft(
           draft._id,
           users.requester,
-          select(keysOf(draft), { acknowledgedNarrowerReads: true }),
+          select(keysOf(draft), acknowledging([narrower.id])),
           metaFor(),
         );
         expect(acknowledged.ok).toBe(true);
@@ -599,7 +626,7 @@ describe('HeldDraftService', () => {
       const acknowledged = await service.confirmDraft(
         draft._id,
         users.requester,
-        select(keysOf(draft), { acknowledgedNarrowerReads: true }),
+        select(keysOf(draft), acknowledging([])),
         metaFor(),
       );
       expect(acknowledged.ok).toBe(true);

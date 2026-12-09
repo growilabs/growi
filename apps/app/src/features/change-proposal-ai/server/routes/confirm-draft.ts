@@ -9,6 +9,7 @@ import type { ApiV3Response } from '~/server/routes/apiv3/interfaces/apiv3-respo
 import loggerFactory from '~/utils/logger';
 
 import type { ConfirmDraftRequest } from '../../interfaces';
+import { MAX_LEDGER_ENTRIES } from '../models/chat-read-ledger';
 import {
   type AuthenticatedRequest,
   type GetHeldDraftService,
@@ -29,7 +30,7 @@ const MAX_PARENT_PATH_LENGTH = 1000;
 type ConfirmDraftBody = {
   includeOperationKeys: string[];
   placements?: { operationKey: string; parentPath: string }[];
-  acknowledgedNarrowerReads: boolean;
+  acknowledgedNarrowerReads?: { pageIds: string[] };
 };
 
 // isString() runs first on every leaf so objects such as { $ne: null } never pass.
@@ -63,10 +64,25 @@ const validator = [
     .bail()
     .isLength({ min: 1, max: MAX_PARENT_PATH_LENGTH })
     .withMessage('placements must name a parent path'),
-  // isBoolean() would also take "true" and 1.
   body('acknowledgedNarrowerReads')
-    .custom((value) => typeof value === 'boolean')
-    .withMessage('acknowledgedNarrowerReads must be a boolean'),
+    .optional()
+    .custom(
+      (value) =>
+        typeof value === 'object' && value != null && !Array.isArray(value),
+    )
+    .withMessage('acknowledgedNarrowerReads must be an object'),
+  // A draft names at most the pages its read record holds.
+  body('acknowledgedNarrowerReads.pageIds')
+    .if(body('acknowledgedNarrowerReads').exists())
+    .isArray({ max: MAX_LEDGER_ENTRIES })
+    .withMessage(
+      'acknowledgedNarrowerReads.pageIds must be an array of page ids',
+    ),
+  body('acknowledgedNarrowerReads.pageIds.*')
+    .isString()
+    .bail()
+    .isMongoId()
+    .withMessage('acknowledgedNarrowerReads.pageIds must hold page ids'),
 ];
 
 // Copies only the declared fields so nothing else from the body reaches the service.
@@ -80,7 +96,13 @@ const toConfirmRequest = (input: ConfirmDraftBody): ConfirmDraftRequest => ({
           parentPath,
         })),
       }),
-  acknowledgedNarrowerReads: input.acknowledgedNarrowerReads,
+  ...(input.acknowledgedNarrowerReads == null
+    ? {}
+    : {
+        acknowledgedNarrowerReads: {
+          pageIds: [...input.acknowledgedNarrowerReads.pageIds],
+        },
+      }),
 });
 
 /**
@@ -93,8 +115,9 @@ const toConfirmRequest = (input: ConfirmDraftBody): ConfirmDraftRequest => ({
  *        description: >
  *          Creates a change proposal (entry ai-chat) from the chosen operations of the
  *          caller's held draft, with creates optionally moved under a chosen parent. The
- *          audience of the pages the AI read is checked again first; newly found narrower
- *          pages are returned instead of creating. Only the requester may confirm; anyone
+ *          audience of the pages the AI read is checked again first; when it finds a
+ *          narrower page that acknowledgedNarrowerReads.pageIds does not name, the new
+ *          list is saved and returned instead of creating. Only the requester may confirm; anyone
  *          else gets the same 404 as a missing id. Works whether or not GROWI AI is
  *          enabled. Requires the `write:features:page` scope.
  *        parameters:
@@ -109,7 +132,7 @@ const toConfirmRequest = (input: ConfirmDraftBody): ConfirmDraftRequest => ({
  *            application/json:
  *              schema:
  *                type: object
- *                required: [includeOperationKeys, acknowledgedNarrowerReads]
+ *                required: [includeOperationKeys]
  *                properties:
  *                  includeOperationKeys:
  *                    type: array
@@ -128,7 +151,18 @@ const toConfirmRequest = (input: ConfirmDraftBody): ConfirmDraftRequest => ({
  *                        parentPath:
  *                          type: string
  *                  acknowledgedNarrowerReads:
- *                    type: boolean
+ *                    type: object
+ *                    description: >
+ *                      Present only when the requester acknowledged the narrower reads on
+ *                      screen; pageIds are the ids of the pages listed there (empty when
+ *                      none were listed)
+ *                    required: [pageIds]
+ *                    properties:
+ *                      pageIds:
+ *                        type: array
+ *                        maxItems: 2000
+ *                        items:
+ *                          type: string
  *        responses:
  *          200:
  *            description: The created change proposal
@@ -144,8 +178,9 @@ const toConfirmRequest = (input: ConfirmDraftBody): ConfirmDraftRequest => ({
  *                          type: string
  *          400:
  *            description: >
- *              Invalid request body (code validation_failed), a read-only user, the
- *              narrower reads not acknowledged (acknowledgement_required), an invalid
+ *              Invalid request body (code validation_failed), a read-only user, a draft
+ *              held for an incomplete read record without the acknowledgement
+ *              (acknowledgement_required), an invalid
  *              selection (invalid_selection), or core refused the creation
  *              (input_rejected with args.detail, feature_disabled, daily_limit_reached
  *              with args.max)
@@ -155,8 +190,9 @@ const toConfirmRequest = (input: ConfirmDraftBody): ConfirmDraftRequest => ({
  *            description: Not found (code notfound)
  *          409:
  *            description: >
- *              The draft is no longer held (not_held), new narrower reads were found
- *              (needs_reconfirmation with args.narrowerReadPages), a target page is not
+ *              The draft is no longer held (not_held), narrower reads the request did not
+ *              acknowledge were found (needs_reconfirmation with args.narrowerReadPages),
+ *              a target page is not
  *              available or changed (target_unavailable, base_revision_changed, with
  *              args.operationKey), or the original change proposal changed
  *              (based_on_unavailable, based_on_operation_not_eligible)
