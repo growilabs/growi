@@ -30,13 +30,3 @@
     @content;
   }
 }
-
-/**
- * Like at-editing(), but only while the on-screen keyboard is open
- * (ON_SCREEN_KEYBOARD_ATTR set by useFitToVisualViewport).
- */
-@mixin at-editing-with-keyboard() {
-  @at-root :global(:root[data-grw-on-screen-keyboard] .layout-root.editing) #{&} {
-    @content;
-  }
-}

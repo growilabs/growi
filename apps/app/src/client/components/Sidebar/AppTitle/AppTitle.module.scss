@@ -53,14 +53,6 @@
 }
 
 
-// Give the editor the room while the on-screen keyboard is open
-@include mixins.at-editing-with-keyboard() {
-  .on-subnavigation {
-    display: none !important;
-  }
-}
-
-
 // == App title truncation
 .on-subnavigation {
   // set width for truncation

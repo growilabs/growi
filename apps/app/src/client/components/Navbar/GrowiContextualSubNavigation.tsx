@@ -77,7 +77,6 @@ import PageEditorModeManagerStyles from './PageEditorModeManager.module.scss';
 
 const moduleClass = styles['grw-contextual-sub-navigation'];
 const minHeightSubNavigation = styles['grw-min-height-sub-navigation'];
-const appTitleBandClass = styles['app-title-band'];
 
 const PageEditorModeManager = dynamic(
   () =>
@@ -475,9 +474,7 @@ const GrowiContextualSubNavigation = (
   return (
     <>
       {/* for App Title for mobile */}
-      <GroundGlassBar
-        className={`py-4 d-block d-md-none d-print-none border-bottom ${appTitleBandClass}`}
-      />
+      <GroundGlassBar className="py-4 d-block d-md-none d-print-none d-keyboard-none border-bottom" />
 
       {/* for Sub Navigation */}
       <GroundGlassBar

@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react';
 export const VISUAL_VIEWPORT_HEIGHT_VAR = '--grw-visual-viewport-height';
 export const VISUAL_VIEWPORT_OFFSET_TOP_VAR =
   '--grw-visual-viewport-offset-top';
-// Set on <html> while the keyboard is open; styled by the at-editing-with-keyboard mixin
+// Set on <html> while the keyboard is open; styled in styles/_editor.scss
 export const ON_SCREEN_KEYBOARD_ATTR = 'data-grw-on-screen-keyboard';
 
 // Smaller shrinks (an address bar or an IME suggestion bar appearing) are not
@@ -72,8 +72,8 @@ export const useFitToVisualViewport = (
     const update = () => {
       const vars = toVisualViewportVars(viewport);
       if (vars == null) {
+        // Keep tallestHeight: the keyboard may still be open after zooming back
         clearRoot(root);
-        tallestHeight = undefined;
         previousHeight = undefined;
         return;
       }

@@ -73,6 +73,18 @@ describe('useFitToVisualViewport', () => {
     expect(root.hasAttribute(ON_SCREEN_KEYBOARD_ATTR)).toBe(false);
   });
 
+  it('marks <html> again after zooming back with the keyboard still open', () => {
+    const root = document.documentElement;
+    renderHook(() => useFitToVisualViewport(true));
+    viewport.change({ height: 420 });
+
+    viewport.change({ height: 300, scale: 2 });
+    expect(root.hasAttribute(ON_SCREEN_KEYBOARD_ATTR)).toBe(false);
+
+    viewport.change({ height: 420, scale: 1 });
+    expect(root.hasAttribute(ON_SCREEN_KEYBOARD_ATTR)).toBe(true);
+  });
+
   it('calls onShrink when the keyboard opens', () => {
     const onShrink = vi.fn();
     renderHook(() => useFitToVisualViewport(true, onShrink));

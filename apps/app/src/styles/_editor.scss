@@ -25,6 +25,17 @@
     padding-bottom: 0;
   }
 
+  // hide while the on-screen keyboard is open (the attribute is set by useFitToVisualViewport)
+  @at-root :root[data-grw-on-screen-keyboard] & {
+    .d-keyboard-none {
+      display: none !important;
+    }
+
+    .invisible-keyboard {
+      visibility: hidden !important;
+    }
+  }
+
   // show
   .d-edit-block {
     display: block !important;
