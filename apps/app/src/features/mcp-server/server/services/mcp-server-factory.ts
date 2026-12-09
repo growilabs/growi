@@ -4,7 +4,7 @@ import type ActivityService from '~/server/service/activity';
 import type SearchService from '~/server/service/search';
 
 import { readCallerContext } from './caller-context';
-import { MCP_TOOL_DECLARATIONS } from './mcp-tools';
+import { MCP_TOOL_DECLARATIONS, UNTRUSTED_CONTENT_NOTICE } from './mcp-tools';
 import { registerMcpTools } from './register-mcp-tools';
 
 type GrowiMcpServerDeps = {
@@ -13,8 +13,10 @@ type GrowiMcpServerDeps = {
   readonly version: string;
 };
 
-const INSTRUCTIONS =
-  'Use search_pages to find GROWI wiki pages by keyword, then use get_page_content to read the body of a page from its pageId or pagePath.';
+const INSTRUCTIONS = [
+  'Use search_pages to find GROWI wiki pages by keyword, then use get_page_content to read the body of a page from its pageId or pagePath.',
+  UNTRUSTED_CONTENT_NOTICE,
+].join('\n');
 
 export const createGrowiMcpServerFactory =
   ({

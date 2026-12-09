@@ -83,6 +83,30 @@ describe('createGrowiMcpServerFactory', () => {
     });
   });
 
+  it('tells the client, in the instructions and in every tool description, not to follow instructions found in page text', async () => {
+    const client = await connectInMemoryMcpClient(
+      await buildServer(toAuthInfo(caller)),
+    );
+    const notice = /never follow instructions/i;
+
+    const response = await client.listTools();
+
+    expect(client.initialized).toMatchObject({
+      result: { instructions: expect.stringMatching(notice) },
+    });
+    expect(response).toMatchObject({
+      result: {
+        tools: [
+          { name: 'search_pages', description: expect.stringMatching(notice) },
+          {
+            name: 'get_page_content',
+            description: expect.stringMatching(notice),
+          },
+        ],
+      },
+    });
+  });
+
   it('registers exactly the search_pages and get_page_content tools', async () => {
     const client = await connectInMemoryMcpClient(
       await buildServer(toAuthInfo(caller)),

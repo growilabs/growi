@@ -9,6 +9,7 @@ import {
 import { SupportedAction } from '~/interfaces/activity';
 
 import type { McpToolDeclaration } from './types';
+import { UNTRUSTED_CONTENT_NOTICE } from './untrusted-content-notice';
 
 const SEARCH_UNAVAILABLE_MESSAGE =
   'Full-text search is not available on this GROWI instance.';
@@ -52,6 +53,7 @@ export const searchPagesMcpTool: McpToolDeclaration<
     'Snippets are only excerpts: call `get_page_content` with a hit pageId or pagePath to read the page body.',
     'Depending on the wiki settings, hits can include restricted pages that the token owner cannot view. Such a hit never has a snippet, and `get_page_content` answers "not_found_or_forbidden" for it.',
     'The result is "search_unavailable" when full-text search is not configured on the instance, and "search_failed" on a temporary failure.',
+    UNTRUSTED_CONTENT_NOTICE,
   ].join('\n'),
   action: SupportedAction.ACTION_MCP_TOOL_SEARCH_PAGES,
   annotations: { readOnlyHint: true, openWorldHint: false },

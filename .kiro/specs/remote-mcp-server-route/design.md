@@ -710,6 +710,7 @@ export const createGrowiMcpServerFactory: (
   2. `new McpServer({ name: 'GROWI', version }, { instructions, capabilities: { tools: { listChanged: false } } })` を作る。
   3. `registerMcpTools(server, MCP_TOOL_DECLARATIONS, caller, deps)` でツールを登録する。
 - `instructions` には、ツールの使い方（「`search_pages` で探してから、`get_page_content` で本文を読む」）を短く書く。`initialize` と `server/discover` の両方の応答に載る（検証で確認）。
+- **ページの本文と検索の抜粋は、wiki の利用者が書いた文章で、クライアントの LLM にそのまま渡る。** その中の指示に従わないよう求める注意書き（`mcp-tools/untrusted-content-notice.ts` の `UNTRUSTED_CONTENT_NOTICE`。1 つの定数）を、`instructions` と、2 つのツールの description の末尾に入れる。`instructions` を LLM に渡すかどうかはクライアントに任されているので、ほぼ必ず渡る description にも入れる。ツールの結果の形（`content` の text と `structuredContent`）は変えない。軽減策であって、防ぎきるものではない（research.md の Decision「利用者が書いた文章を、指示として扱わせないための注意書き」）。
 - `listChanged: false` で、ツールの一覧の変更の通知を広告しない。GROWI はツールの一覧を変えないので、送る通知が無い。SDK の既定（`registerTool` が `listChanged ?? true` を広告する）のままだと、SDK は 2026-07-28 版の `subscriptions/listen` を、開いたままの SSE で受け付け、購読をプロセス内に持つ。広告しなければ、購読できる通知が無いので、SDK は確認の通知と完了の結果を書いてすぐに閉じ、購読もタイマーも残さない（3.6）。判断の経緯は research.md の「動き始めたエンドポイントでの確認」にある。
   - この動作は SDK（`@modelcontextprotocol/server` 2.4.0）の実装に依る。SDK を上げるときは、明示した `false` が `registerTool` の後も残ることと、`subscriptions/listen` がすぐに閉じることを確かめ直す。`mcp-request-handler.spec.ts` が、どちらが崩れても失敗する。
 - サーバーはリクエストごとに作って捨てる。インスタンスをまたいで共有する状態は無い（3.4、3.5）。

@@ -9,6 +9,7 @@ import {
 import { SupportedAction } from '~/interfaces/activity';
 
 import type { McpToolDeclaration } from './types';
+import { UNTRUSTED_CONTENT_NOTICE } from './untrusted-content-notice';
 
 const NOT_FOUND_OR_FORBIDDEN_MESSAGE =
   'The page was not found, or you are not permitted to view it.';
@@ -45,6 +46,7 @@ export const getPageContentMcpTool: McpToolDeclaration<
     'When `offset` is omitted, the result holds the heading outline (each entry has a line number) and, if the whole page fits within `limit` lines, the content as well.',
     'To read a section, call again with `offset` set to a heading line number from the outline; the result then holds up to `limit` lines (default 200, max 500) starting there, and `hasMore` tells whether more lines follow.',
     'The result is "not_found_or_forbidden" when the page does not exist, is not viewable, or could not be read; the two cases are deliberately indistinguishable.',
+    UNTRUSTED_CONTENT_NOTICE,
   ].join('\n'),
   action: SupportedAction.ACTION_MCP_TOOL_GET_PAGE_CONTENT,
   annotations: { readOnlyHint: true, openWorldHint: false },

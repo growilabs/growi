@@ -7,6 +7,7 @@ export type {
   McpToolDeclaration,
   McpToolDeps,
 } from './types';
+export { UNTRUSTED_CONTENT_NOTICE } from './untrusted-content-notice';
 
 export const MCP_TOOL_DECLARATIONS: readonly AnyMcpToolDeclaration[] = [
   searchPagesMcpTool,
