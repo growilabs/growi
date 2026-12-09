@@ -117,9 +117,8 @@ export const resolveOperations = async (input: {
 }): Promise<ResolveOperationsResult> => {
   const { operations, requester, enabledOperationTypes } = input;
 
-  // Grouping here only validates; edits are grouped again below by the resolved page id
-  const grouped = groupOperations(operations);
-  if (!grouped.ok) return grouped;
+  const combination = groupOperations(operations);
+  if (!combination.ok) return combination;
 
   const disabledIndex = operations.findIndex(
     (op) => !enabledOperationTypes.has(op.type),

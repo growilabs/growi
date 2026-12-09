@@ -410,6 +410,32 @@ describe('proposeChanges', () => {
       });
       expect(core.createProposal).not.toHaveBeenCalled();
     });
+    it('holds as read-record-incomplete on a later run after an earlier run failed to record its reads', async () => {
+      const page = await kit.createPage('incomplete-earlier-run');
+      const threadId = await startThread();
+      // The earlier run's append is refused by the store (a page id that is not an ObjectId)
+      expect(
+        await recordReads(threadId, [
+          { pageId: 'not-an-object-id', path: '/x', via: 'content' },
+        ]),
+      ).toStrictEqual({ ok: false });
+      const core = mock<ChangeProposalService>();
+
+      const output = await proposeChanges(
+        { operations: [editOf(page._id.toString())], summary: 's' },
+        contextFor(threadId, {
+          userText: mentioning(page.path),
+          isReadRecordCompleteInRun: true,
+          coreService: core,
+        }),
+      );
+
+      expect(output).toMatchObject({
+        result: 'held',
+        reasons: ['read-record-incomplete'],
+      });
+      expect(core.createProposal).not.toHaveBeenCalled();
+    });
   });
 
   describe('follow-up and rework runs', () => {

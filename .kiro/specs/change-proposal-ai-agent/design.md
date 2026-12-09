@@ -142,7 +142,7 @@ graph TB
 
 **Architecture Integration**:
 - 採用する形: 確認が要らない案は書き込みの道具がすぐ core に作らせ、確認が要る案は本 spec の保留中の案にして、Proposal 作成者が画面から進めたときに REST の API が core に作らせる（research.md の案 B）。どちらの場合も同じ判断（`decideProposalRoute`）と同じ組み立ての処理を通る。
-- 機能の境界: 判断（本文の組み立て、まとめ方、指定されたページか、閲覧範囲が狭いか、作るか保留にするか）はすべて純関数にする。DB を読むのはサービスだけで、純関数にはその結果を渡す。
+- 機能の境界: 判断（本文の組み立て、1 回の呼び出しの組み合わせの検査、指定されたページか、閲覧範囲が狭いか、作るか保留にするか）はすべて純関数にする。DB を読むのはサービスだけで、純関数にはその結果を渡す。
 - 変えずに従う既存の決まり: REST の middleware の順（`activity-recording.md`）、見えないものには存在しないものと同じ 404 を返すこと（`page-write-action-403-404.md`）、起動時に AI の SDK を読み込まない（`server-boot-imports.md`）、読み書きは Prisma の拡張、索引の作成は migration（`model.md`）。
 - 新しい部品の理由: 保留中の案は、会話を開き直した後や別の日にも進められる必要があるので、サーバーに保存する。
 - 後続・見直しのオリジナル（どの Change Proposal のどの Change オペレーションか）は、Proposal 作成者がボタンで選んだ値だけから決める。値はメッセージの文とは別に、チャットの API の入力の `proposalBase` で送り、その実行の値（`changeProposal.basedOn`）として書き込みの道具の処理に渡す。AI の道具の入力にはオリジナルの Proposal を受け取る項目を作らない（要件 13.4。research.md の「後続・見直しのオリジナルは、チャットの API の入力で受け取る」）。
@@ -334,7 +334,7 @@ sequenceDiagram
     end
 ```
 
-- 依頼の文は `buildBasedOnRequest` が作る。オリジナルの Change オペレーションの対象のページのパスを、前後に空白を入れて並べる（`isSpecifiedPage` で「ユーザーが指定したページ」になるようにする。要件 4.1 の決め方は変えない）。ただし対象が最上位のページの Change オペレーションだけは、パス（`/`）の代わりにページの ID のリンク（`/<pageId>`）を入れる（`/` だけでは指定にならないため。要件 4.9。編集・移動・完全削除の Change オペレーションは `pageId` を持つ）。文は Proposal 作成者の言語の翻訳（`change_proposal_chat.request.follow_up` / `rework`）にパスの一覧とオリジナルの Proposal の短い ID（core の `formatProposalShortId`）を入れて作る。
+- 依頼の文は `buildBasedOnRequest` が作る。オリジナルの Change オペレーションの対象のページのパスを、前後に空白を入れて並べる（`isSpecifiedPage` で「ユーザーが指定したページ」になるようにする。要件 4.1 の決め方は変えない）。ただし対象が最上位のページの Change オペレーションだけは、パス（`/`）の代わりにページの ID のリンク（`/<pageId>`）を入れる（`/` だけでは指定にならないため。要件 4.9。編集・移動・完全削除の Change オペレーションは `pageId` を持つ）。パスに空白や区切りの文字（`isSpecifiedPage` が区切りとして扱う括弧・句読点など。末尾の半角の `.` `,` `:` `!` `?` も含む）を含むページも同じく ID のリンクにする（区切られたパスの一部が、別のページを指定したことにならないようにするため）。ページの ID を持たない作成先と移動先のパスは、そうした文字を含んでもそのまま入れる。文は Proposal 作成者の言語の翻訳（`change_proposal_chat.request.follow_up` / `rework`）にパスの一覧とオリジナルの Proposal の短い ID（core の `formatProposalShortId`）を入れて作る。
 - 後続のオリジナルの Change オペレーションは、core の `selectRemainingOperations` が返す Change オペレーション（適用されなかった Change オペレーション）である。「AI で作り直す」は、押した `stale` (見送り) の Change オペレーション 1 つだけをオリジナルの Change オペレーションにした後続の依頼である（要件 9.7）。見直しのオリジナルの Change オペレーションは、押した Change オペレーション 1 つである（状態が `BASED_ON_ELIGIBLE_STATUSES.rework` に入る Change オペレーションだけにボタンを出す）。オリジナルの Change オペレーションが `MAX_PROPOSAL_BASE_KEYS`（100）を超えるときは、並び順で最初の 100 個だけを送る。
 - チャット画面の中のボタンは、表示している会話に `sendMessage({ text }, { body: { proposalBase } })` で送る。transport の `prepareSendMessagesRequest` は呼び出しごとの `body` を残して送る（`chat-sidebar-helpers.ts`）。
 - viewer の詳細ページのボタンは、AI の記録の会話（`useAiRecord`）を `openChatAndSend` で開いて送る。会話が削除されている場合と、AI の記録が無い（404）場合は、`threadId` を渡さずに新しい会話で送る（要件 15.2）。
@@ -374,7 +374,7 @@ stateDiagram-v2
 | 1.6 | 渡さない道具 | growiAgent | `resolveGrowiAgentTools` | — |
 | 2.1 | 置き換えの指示だけを受け付ける | proposeChangesTool | 入力の zod schema | — |
 | 2.2–2.5, 2.7 | 組み立て、見つからない、複数、すべて置き換え、改行 | StringEdits、assembleEditBody | `applyStringEdits`、`assembleEditBody` | — |
-| 2.6 | 同じページの編集をまとめる | groupOperations | `groupOperations` | — |
+| 2.6 | 同じページの編集をまとめる | ResolveOperations | `resolveOperations` | — |
 | 2.8, 2.9 | 内容が大きく消える | assembleEditBody、Agent Instructions | `ShrinkRejection` | — |
 | 2.10, 3.6 | 見つからない・閲覧できない対象 | ResolveOperations | `ResolveRejection` | — |
 | 3.1, 3.2 | 新規作成と移動の入力 | proposeChangesTool | 入力の zod schema | — |
@@ -421,7 +421,7 @@ stateDiagram-v2
 | Component | Domain/Layer | Intent | Req Coverage | Key Dependencies | Contracts |
 |-----------|--------------|--------|--------------|------------------|-----------|
 | StringEdits | `@growi/core` | 置き換えの指示を前から順に適用する | 2.2–2.5 | なし | Service |
-| Domain Pure Functions | domain | 本文の組み立て、Change オペレーションのまとめ方、指定されたページか、閲覧範囲が狭いか、作るか保留にするか、の判断 | 2.2–2.8, 3.3–3.5, 4.1–4.7, 4.9, 5.3–5.7, 7.6 | StringEdits (P0) | Service |
+| Domain Pure Functions | domain | 本文の組み立て、1 回の呼び出しの Change オペレーションの組み合わせの検査、指定されたページか、閲覧範囲が狭いか、作るか保留にするか、の判断 | 2.2–2.8, 3.3–3.5, 4.1–4.7, 4.9, 5.3–5.7, 7.6 | StringEdits (P0) | Service |
 | ReadLedger Model / AiRecord Model | data | 2 つの新しいコレクションの読み書き（Prisma の拡張） | 5.1, 7.4, 7.8, 10.1, 10.4, 13.6 | Prisma (P0) | Service, State |
 | WriteCapability | services | 書き込みの道具を渡すか | 1.1–1.3, 12.3 | core settings (P0)、AccessToken (P1) | Service |
 | ReadLedger | services | 読んだページの記録と読み出し | 5.1, 5.2, 5.6 | ReadLedger Model (P0) | Service |
@@ -510,9 +510,9 @@ type GroupRejection =
   | { readonly code: 'edit-of-created-page'; readonly operationIndex: number }
   | { readonly code: 'empty-create-body'; readonly operationIndex: number }
   | { readonly code: 'duplicate-create-path'; readonly operationIndex: number };
-// Merges edits that share the same PageRef key; resolved-id duplicates are merged again after lookup.
+// Only checks the combination of one call; edits of one page are merged by resolveOperations, by resolved page id.
 function groupOperations(ops: readonly RawOperation[]):
-  { readonly ok: true; readonly operations: readonly RawOperation[]; readonly sourceIndexes: readonly number[] /* input index of the first AI operation behind each grouped operation */ } | { readonly ok: false; readonly rejection: GroupRejection };
+  { readonly ok: true } | { readonly ok: false; readonly rejection: GroupRejection };
 
 // user-specified-targets.ts
 type UserText = readonly string[]; // text parts of user-role messages only
@@ -654,7 +654,8 @@ function markIncompleteIfExists(threadId: string): Promise<void>;
 function deleteLedger(threadId: string): Promise<void>;
 ```
 - `startLedger`: 記録が無く、会話がこの実行より前に作られていたときは、記録を始める前のやり取りがあったとして `isIncomplete: true` で作る（要件 5.6）。
-- `recordReads` が失敗したときは `{ ok: false }` を返し、呼び出し側（`withReadRecording`）がその実行の request context に「記録が欠けた」を残す。
+- `recordReads` は、記録の追加が失敗したとき（決まった回数やり直しても書けない、または DB の誤り）、その会話の記録そのものを `markIncompleteIfExists` で「欠けている」にしてから `{ ok: false }` を返す。こうすると、同じ会話のあとの実行も記録が欠けていることを知り、保留にする（要件 5.6）。「欠けている」にするのも失敗したときは、ID だけをログに残し、投げずに `{ ok: false }` を返す。呼び出し側（`withReadRecording`）は、加えてその実行の request context にも「記録が欠けた」を残す。
+- 同じ会話への記録の追加は、プロセスの中で 1 つずつ順に行う（`proposeChanges` の実行ごとの順番待ちと同じ作り）。1 段の中で読み取りの道具が並列に動いても、追加どうしが競ってやり直しを使い切ることはない。1 つの会話の実行は 1 つのプロセスが受け持つことを前提にし、プロセスをまたいだ同時の追加は、`v` を条件にした更新のやり直しで扱う。
 
 #### AudienceFacts
 
@@ -704,7 +705,7 @@ function resolveOperations(input: {
   readonly operations: readonly RawOperation[];
   readonly requester: IUserHasId;
   readonly enabledOperationTypes: ReadonlySet<CreatableOperationType>;
-}): Promise<{ readonly ok: true; readonly operations: readonly ResolvedOperation[]; readonly sourceIndexes: readonly number[] } | { readonly ok: false; readonly rejection: ResolveRejection }>; // takes the AI's operations as sent and groups them inside (groupOperations, then again by resolved page id); sourceIndexes[i] and every operationIndex are indexes in the AI's list
+}): Promise<{ readonly ok: true; readonly operations: readonly ResolvedOperation[]; readonly sourceIndexes: readonly number[] } | { readonly ok: false; readonly rejection: ResolveRejection }>; // takes the AI's operations as sent, checks them with groupOperations, and merges edits by resolved page id; sourceIndexes[i] and every operationIndex are indexes in the AI's list
 ```
 - 編集: `findByIdAndViewer` / `findByPathAndViewer`（`getPageContentTool` と同じ判定）で取り、最新のリビジョンの本文に `assembleEditBody` を適用する。同じページの編集は、取ったページの ID ごとに、ここで 1 回だけ書かれた順にまとめる（ID とパスで同じページを指した編集も含む）。
 - 本文の合計が `MAX_TOTAL_BODY_BYTES`（core の `interfaces` が export する）を超えれば `body-too-large`。保留中の案が MongoDB の 1 文書の上限を超えないようにするため、core に渡す前にも確かめる。
@@ -882,7 +883,7 @@ function withReadRecording<TTool extends GrowiReadTool>(tool: TTool, extract: Re
 const extractSearchReads: ReadExtractor<FullTextSearchToolOutput>;   // ok hits -> via 'search'
 const extractContentReads: ReadExtractor<GetPageContentToolOutput>;  // ok page -> via 'content'
 ```
-- request context に `readRecording` が無い実行（書き込み機能が無効）では何もしない。結果の `result` が `ok` のときだけ記録する。記録に失敗しても結果は変えず、request context の `readRecording.isComplete` を偽にする。
+- request context に `readRecording` が無い実行（書き込み機能が無効）では何もしない。結果の `result` が `ok` のときだけ記録する。記録に失敗しても結果は変えず、request context の `readRecording.isComplete` を偽にする（会話の記録そのものは `recordReads` が「欠けている」にする）。
 - 道具の `id`・`description`・入力と出力の schema は元のまま。登録名も変えないので、画面の参照したページの一覧はそのまま動く（要件 12.2）。
 
 #### Agent Instructions と growiAgent
@@ -1230,13 +1231,13 @@ type AiRecordView = {
 ### Unit Tests（純関数）
 - `applyStringEdits`: 前から順、空の元の文字列、見つからない、複数で `replaceAll` 無し、`replaceAll`、手がかりの数と長さ（要件 2.2–2.5）。
 - `assembleEditBody`: 割合と最低の長さの境目、空になる、改行をそろえる（要件 2.7・2.8）。
-- `groupOperations`: 同じページの編集をまとめる順、作成したページへの編集、移動 2 つ、空の本文（要件 2.6・3.3–3.5）。
+- `groupOperations`: 作成したページへの編集、移動 2 つ、空の本文、同じパスへの 2 つの作成（要件 3.3–3.5）。同じページの編集をまとめる順（要件 2.6）は `resolveOperations` の結合試験で確かめる。
 - `isSpecifiedPage` / `isSpecifiedPlacement`: メンションの形（前が空白、後ろが空白）、助詞が続く形は当てはまらない、`/a` と `/ab`、末尾の `/`、ページの ID のリンク、`/` を親として数えない、AI の文は対象外（呼び出し側で user の text だけを渡すことは `post-message` の試験で確かめる）（要件 4.1–4.5）。最上位のページは `/` だけでは指定にならず、5 言語の言葉のそれぞれと ID のリンクでは指定になり、言葉が別の語の一部のときは当てはまらない（要件 4.9）。
 - `isReadPageNarrower`: 規則 1〜7 と、どれにも当たらない場合（要件 5.3–5.6）。
 - `decideProposalRoute`: 理由の組み合わせ（要件 4.6・5.7）。
 - `decideWriteCapability`: 4 つの条件と、昔の API トークン（要件 1.1–1.3）。
 - `toDraftOperation`: 編集・新規作成・移動のそれぞれで、Prisma の行から `DraftOperation` の正しい種類になること。種類に必要な項目が欠けた行で例外になること（要件 7.4）。
-- 画面の純関数: `groupOperationsByPage`（同じページの Change オペレーションの key をまとめる）、`buildBasedOnRequest`（後続と見直しのそれぞれで、パスの前後に空白が入り、すべての対象のページが `isSpecifiedPage` で当てはまる文になること（最上位のページはページの ID のリンクで当てはまること）。`proposalBase` の関係とオリジナルの Change オペレーションの `key` が渡したとおりで、100 個を超えるオリジナルの Change オペレーションは最初の 100 個になること）（要件 9.1・9.7・13.2・14.2）。
+- 画面の純関数: `groupOperationsByPage`（同じページの Change オペレーションの key をまとめる）、`buildBasedOnRequest`（後続と見直しのそれぞれで、パスの前後に空白が入り、すべての対象のページが `isSpecifiedPage` で当てはまる文になること（最上位のページと、パスに空白や区切りの文字を含むページはページの ID のリンクで当てはまり、区切られたパスの一部が別のページに当てはまらないこと）。`proposalBase` の関係とオリジナルの Change オペレーションの `key` が渡したとおりで、100 個を超えるオリジナルの Change オペレーションは最初の 100 個になること）（要件 9.1・9.7・13.2・14.2）。
 - 指示文: `changeProposal.basedOn` の関係ごとに `BASED_ON_INSTRUCTIONS` の文が `WRITE_INSTRUCTIONS` のあとに足され、`basedOn` が無い実行の指示文は今と同じであること（要件 13.3・14.3）。
 
 ### Integration Tests
@@ -1294,4 +1295,4 @@ type AiRecordView = {
 - 長い会話では、一度読んだ非公開のページのために確認が続く。確認の画面に、新しい会話を始めると記録が空から始まることを書く。
 - チャット画面の部品は、`ChatSidebar.tsx`（500 行）に分岐を 1 つ足すだけにし、案を表す表示は別のファイルに置く。
 - 保留中の案を同時に 2 回進めても 1 つしか作らないことは、Prisma のクエリエンジンが条件付きの更新を transaction の中で行い、衝突したらやり直す作りに頼る。Prisma の文書に書かれた約束ではないので、結合試験で確かめ、Prisma の版を上げたときに確かめ直す（Revalidation Triggers）。成り立たないと分かった関数だけを `$runCommandRaw` に置き換える。
-- 1 回の実行の中で読み取りの道具が同時に動くと、読んだページの記録の追加が同時に起きて、やり直しが起きる。決まった回数を超えると「記録が欠けた」になり、Proposal 作成者の確認が 1 回増える（確かめられないときは確認を求める、という決まりのとおりの結果になる）。
+- 1 回の実行の中で読み取りの道具が同時に動いても、同じ会話への記録の追加はプロセスの中で 1 つずつ順に行うので、追加どうしは競わない。複数のプロセスが同じ会話に同時に追加したときだけやり直しが起き、決まった回数を超えると、会話の記録が「欠けている」になり、Proposal 作成者の確認が 1 回増える（確かめられないときは確認を求める、という決まりのとおりの結果になる）。

@@ -145,6 +145,45 @@ describe('ReadLedger service', () => {
       expect(ledger.isComplete).toBe(false);
     });
 
+    it('lands every page when many reads of one thread are recorded at once', async () => {
+      const threadId = newThread();
+      await startNewThread(threadId);
+      const shared = entry();
+      const batches = Array.from({ length: 10 }, () => [shared, entry()]);
+
+      const results = await Promise.all(
+        batches.map((reads) => recordReads(threadId, reads)),
+      );
+
+      expect(results).toStrictEqual(batches.map(() => ({ ok: true })));
+      const ledger = await loadLedger(threadId);
+      const expectedIds = [
+        ...new Set(batches.flat().map((read) => read.pageId)),
+      ].sort();
+      expect(ledger.entries.map((read) => read.pageId).sort()).toStrictEqual(
+        expectedIds,
+      );
+      expect(ledger.isComplete).toBe(true);
+    });
+
+    it('marks the ledger incomplete, keeping its pages, when the store refuses an append', async () => {
+      const threadId = newThread();
+      await startNewThread(threadId);
+      const kept = entry();
+      await recordReads(threadId, [kept]);
+
+      // The store rejects a page id that is not an ObjectId
+      expect(
+        await recordReads(threadId, [entry(), entry('not-an-object-id')]),
+      ).toStrictEqual({ ok: false });
+
+      // A later run of the thread starts from this ledger
+      expect(await loadLedger(threadId)).toStrictEqual({
+        entries: [kept],
+        isComplete: false,
+      });
+    });
+
     it('returns a failure when the thread has no ledger', async () => {
       expect(await recordReads(newThread(), [entry()])).toStrictEqual({
         ok: false,

@@ -137,6 +137,30 @@ describe('buildBasedOnRequest', () => {
     expect(text).not.toMatch(/\s\/(\s|$)/);
   });
 
+  it.each([
+    { path: '/x /secret/page', inner: '/secret/page' },
+    { path: '/x(/secret/page', inner: '/secret/page' },
+    { path: '/team/secret)memo', inner: '/team/secret' },
+    { path: '/team/secret」メモ', inner: '/team/secret' },
+    { path: '/team/secret.', inner: '/team/secret' },
+  ])('names $path by its id link, so no part of the path names $inner', ({
+    path: splitPath,
+    inner,
+  }) => {
+    const splitPage = { id: '6650000000000000000000ee', path: splitPath };
+    const innerPage = { id: '6650000000000000000000ff', path: inner };
+
+    const { text } = buildBasedOnRequest({
+      proposalId: PROPOSAL_ID,
+      relation: 'follow-up',
+      operations: [editOf('k1', splitPage)],
+      translate: translatorFor('en_US'),
+    });
+
+    expect(isSpecifiedPage(splitPage, [text])).toBe(true);
+    expect(isSpecifiedPage(innerPage, [text])).toBe(false);
+  });
+
   it('names a page once even when several operations target it', () => {
     const { text } = buildBasedOnRequest({
       proposalId: PROPOSAL_ID,

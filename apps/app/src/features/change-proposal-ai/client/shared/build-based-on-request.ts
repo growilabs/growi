@@ -29,9 +29,22 @@ export type TranslateBasedOnRequest = (
   },
 ) => string;
 
+// The characters isSpecifiedPage treats as mention boundaries (copied from
+// server/domain/user-specified-targets.ts; keep the two in sync), and the ASCII
+// punctuation that is a boundary before whitespace, which matters only at the end.
+const BOUNDARY_INSIDE_PATH = /[\s@(（「『"')）」』、。！？：]/u;
+const BOUNDARY_AT_PATH_END = /[.,:!?]$/u;
+
 // A bare `/` never specifies the top page, its id link does (requirements.md 4.9).
+// A path holding a boundary character could also name another page through part of
+// it, so it is named by its id link too. Create targets and move destinations have
+// no id and keep their path as is.
 const pageMention = (page: { readonly id: string; readonly path: string }) =>
-  isTopPage(page.path) ? `/${page.id}` : page.path;
+  isTopPage(page.path) ||
+  BOUNDARY_INSIDE_PATH.test(page.path) ||
+  BOUNDARY_AT_PATH_END.test(page.path)
+    ? `/${page.id}`
+    : page.path;
 
 // Names what the server's classifyWriteTargets checks for each type: the page, and
 // for a move also its destination.
