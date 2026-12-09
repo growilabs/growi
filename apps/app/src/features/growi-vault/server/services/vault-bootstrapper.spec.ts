@@ -12,6 +12,10 @@ import {
 } from 'vitest';
 
 import type { VaultSyncStateDocument } from '~/features/growi-vault/server/models/vault-sync-state';
+import type {
+  Admission,
+  RenameGate,
+} from '~/features/growi-vault/server/services/rename-gate';
 
 // ---------------------------------------------------------------------------
 // Mocks — declared before any module imports so that vi.mock() hoisting works.
@@ -46,36 +50,39 @@ vi.mock('mongoose', async (importOriginal) => {
   };
 });
 
-// Mock logger to suppress output during tests.
 // The gate reads pages through the mocked mongoose; admit every page at the
 // path it was read at, by the grant a test stores for it (public otherwise).
 const { admittedGrants } = vi.hoisted(() => ({
-  admittedGrants: new Map<string, number>(),
+  admittedGrants: new Map<string, PageGrant>(),
 }));
 
-vi.mock('~/features/growi-vault/server/services/rename-gate', () => ({
-  createRenameGate: () => ({
-    admitMany: vi.fn(async (pages: { id: string; path: string }[]) => {
-      return new Map(
+vi.mock('~/features/growi-vault/server/services/rename-gate', async () => {
+  const { mock } = await import('vitest-mock-extended');
+  const { PageGrant: Grant } = await import('@growi/core');
+  const gate = mock<RenameGate>();
+  gate.admitMany.mockImplementation((pages) =>
+    Promise.resolve(
+      new Map<string, Admission>(
         pages.map(({ id, path }) => [
           id,
           {
             kind: 'write',
             pagePath: path,
             grantState: {
-              grant: admittedGrants.get(id) ?? 1,
+              grant: admittedGrants.get(id) ?? Grant.GRANT_PUBLIC,
               grantedGroups: [],
               grantedUsers: [],
             },
           },
         ]),
-      );
-    }),
-    takeOverStuckChanges: vi.fn(async () => ({ pageIds: [], renameIds: [] })),
-    releaseTakenOver: vi.fn(),
-  }),
-}));
+      ),
+    ),
+  );
+  gate.takeOverStuckChanges.mockResolvedValue({ pageIds: [], renameIds: [] });
+  return { createRenameGate: () => gate };
+});
 
+// Mock logger to suppress output during tests.
 vi.mock('~/utils/logger', () => ({
   default: () => ({
     debug: vi.fn(),

@@ -678,6 +678,7 @@ describe('BootstrapRunner', () => {
         grantedUsers: ['u1'],
       };
       const {
+        state,
         mockVaultInstruction,
         mockNamespaceMapper,
         mockRenameGate,
@@ -707,6 +708,13 @@ describe('BootstrapRunner', () => {
       expect(writtenTargets(mockVaultInstruction.create)).toEqual([
         `user-u1-only-me ${FAKE_ID_A.toString()} /trash/page-a`,
       ]);
+      // Completed after the instruction written for the moved page was processed.
+      const [written] = mockVaultInstruction.create.mock.results;
+      const writtenDoc = await written?.value;
+      expect(mockVaultInstruction.findOne).toHaveBeenLastCalledWith({
+        _id: writtenDoc._id,
+      });
+      expect(state.bootstrapState).toBe('done');
     });
 
     it('writes neither held nor gone pages, and still completes', async () => {
