@@ -202,8 +202,18 @@ describe('DriftDetector', () => {
           Promise.resolve(makeSyncState({ driftLastWatermark: watermark })),
       });
       mockPageFind.mockReturnValue(makePageCursor([page1, page2]));
-      mockComputePageNamespaces.mockImplementation((page) => ({
-        current: page.path === '/foo' ? ['public'] : ['public', 'group-abc'],
+      admitAllExcept({
+        p2: {
+          kind: 'write',
+          pagePath: page2.path,
+          grantState: { ...grantState, grant: PageGrant.GRANT_USER_GROUP },
+        },
+      });
+      mockComputePageNamespaces.mockImplementation((page: PageGrantState) => ({
+        current:
+          page.grant === PageGrant.GRANT_USER_GROUP
+            ? ['public', 'group-abc']
+            : ['public'],
       }));
 
       const detector = createDetector();
@@ -280,6 +290,26 @@ describe('DriftDetector', () => {
       const [, update] = mockVaultSyncStateUpdateOne.mock.calls[0];
       expect(update.$set.driftDetectedSinceBoot).toBe(6); // 5 + 1
       expect(update.$set.driftRepairsEmittedSinceBoot).toBe(4); // 3 + 1
+    });
+
+    it('does not count a page whose grant gives no namespace', async () => {
+      mockVaultSyncStateFindOne.mockReturnValue({
+        lean: () =>
+          Promise.resolve(
+            makeSyncState({
+              driftDetectedSinceBoot: 5,
+              driftRepairsEmittedSinceBoot: 3,
+            }),
+          ),
+      });
+      mockPageFind.mockReturnValue(makePageCursor([makePage({ _id: 'p1' })]));
+      mockComputePageNamespaces.mockReturnValue({ current: [] });
+
+      await createDetector()._tick();
+
+      const [, update] = mockVaultSyncStateUpdateOne.mock.calls[0];
+      expect(update.$set.driftDetectedSinceBoot).toBe(5);
+      expect(update.$set.driftRepairsEmittedSinceBoot).toBe(3);
     });
   });
 
@@ -560,6 +590,37 @@ describe('DriftDetector', () => {
       expect(writtenEntries().map((entry) => entry.pagePath)).toEqual([
         '/moved/other',
       ]);
+    });
+
+    it('writes into the namespaces of the grant the gate read, not the grant read by the sweep', async () => {
+      const onlyMe: PageGrantState = {
+        grant: PageGrant.GRANT_OWNER,
+        grantedGroups: [],
+        grantedUsers: ['u1'],
+      };
+      mockComputePageNamespaces.mockImplementation((page: PageGrantState) => ({
+        current:
+          page.grant === PageGrant.GRANT_OWNER
+            ? ['user-u1-only-me']
+            : ['public'],
+      }));
+      const sweptAsPublic = { ...freePage, grant: PageGrant.GRANT_PUBLIC };
+      mockPageFind.mockReturnValue(makePageCursor([sweptAsPublic]));
+      admitAllExcept({
+        'p-free': {
+          kind: 'write',
+          pagePath: freePage.path,
+          grantState: onlyMe,
+        },
+      });
+
+      await createDetector()._tick();
+
+      expect(
+        mockVaultInstructionCreate.mock.calls.map(
+          ([doc]) => doc.payload.namespace,
+        ),
+      ).toEqual(['user-u1-only-me']);
     });
 
     it('fails the tick without writing or advancing the watermark when the gate fails', async () => {

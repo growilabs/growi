@@ -437,7 +437,7 @@ interface VaultDispatcher {
 
 - `create` / `update`: `current` 配列の各 namespace に `upsert` 1 件ずつ（pagePath・revisionId・pageId を含む）。書く前に RenameGate を通し、pagePath には RenameGate が DB から読んだパスを使う。`current` も、イベントのページの権限ではなく、RenameGate がパスと一緒に読んだ権限（`grantState`）で求める（要件 4.29。下の「走っている改名の範囲にあるページ」参照）
   - ゴミ箱から元に戻す操作の対象のページは、`'revert'` イベント（`pageEvent.emit('revert', page, updatedPage, user)`。第 2 引数が戻した後のページ）を購読し、`update` として渡す（`vault-delete-completely-and-revert-handler.ts`）。戻す操作はページの `updatedAt` を変えないので、growi-vault-resilience のずれ検出では拾えない。このイベントが反映のきっかけになる
-- `delete`: `current` 配列の各 namespace から `remove` 1 件ずつ（pagePath は削除直前の値）。改名の範囲にあるページは、そのパスを改名の前後に読み替えたパスにも出す（下の「走っている改名の範囲にあるページ」参照）
+- `delete`: イベントのページの権限で求めた namespace と、処理の時点で DB から読んだ権限（`ReadCurrentPageStates`）で求めた namespace の和の各 namespace から `remove` 1 件ずつ（pagePath は削除直前の値。要件 4.2）。ゴミ箱への移動ではページが DB に残るので、削除の要求がページを読んだ後に保存された権限の変更も、取り除く先に入る。完全削除ではページが DB に無いので、イベントの権限だけになる。DB の読み取りが 2 回失敗したときも、イベントの権限だけで取り除く。改名の範囲にあるページは、そのパスを改名の前後に読み替えたパスにも出す（下の「走っている改名の範囲にあるページ」参照）
   - 購読するイベントは 3 つある。ゴミ箱への移動は `'delete'`（第 1 引数が移動前のページ）、完全削除は `'deleteCompletely'`（`vault-delete-completely-and-revert-handler.ts`）、一緒に削除される配下のページは `'syncDescendantsDelete'`（ページごとに `delete` として渡す）
   - `'deleteCompletely'` は、ゴミ箱を経由しない完全削除とゴミ箱からの完全削除（`deleteCompletely` / `deleteCompletelyV4`）、システムが行う完全削除（`deletePageCompletelyBySystem`。ユーザーの削除に伴うホームページの削除と、期限切れの WIP ページの削除）が、削除前のページを第 1 引数にして発行する。システムによる削除は user を渡さない。空ページでは発行されない（空ページは Vault にファイルが無い）
 - ACL 変更: `previous` 配列の各 namespace に `remove` + `current` 配列の各 namespace に `upsert`（各 namespace ごとに 1 件ずつ）
@@ -477,7 +477,7 @@ interface VaultDispatcher {
 - RenameGate の判定と権限の読み直しは非同期なので、`onPageChanged`・`onPageRenamed`・`onPagesRelocated` は、ページごとの列で、同じページのイベントを届いた順に処理する（先のイベントの `upsert` が、後のイベントの `remove` より後に積まれないように）。複数のページを扱う `onPagesRelocated` のバッチは、そのページのどれかについて先に届いた処理がすべて終わるのを待ってから始まり、それらのページについて後に届いた処理はバッチが終わるのを待つ。失敗した処理は後の処理を止めない（理由は research.md の Decision 17）
 - `admit` が失敗した（DB の一時的な失敗など）ときは、WARN ログを残し、イベントのパスと権限で `write` として書く。保存は遅らせず、失敗させない（要件 4.17、4.29）
 - `onPageRenamed`、`onBulkOperation`、`onPagesRelocated`（改名の処理そのものが出す指示）は RenameGate を通さない（要件 4.16）
-- `delete` は保留しない（ページはもう DB に無いので、改名の終了時に書くものが無い）。`admit` も通さない。ただし、システムが行う完全削除（`deletePageCompletelyBySystem`）と、それと一緒に削除される配下のページは `canOperate` を通らないので、走っている改名・止まった改名の範囲でも削除される。改名はフォルダを先に動かすので、DB でまだ動いていないページのファイルが新パスの側にあることがある。そこで、ACL 変更と同じく RenameGate の `renamesInProgress()` で改名を読み、`pathsAcrossRenames(pagePath, renames)` が返すパス（削除直前のパスと、それを範囲に含む改名の前後に読み替えたパス）のすべてに `remove` を出す（入れ子の改名での取り除きすぎの扱いは research.md の Decision 16）。範囲外なら削除直前のパス 1 件だけになる。`renamesInProgress` が失敗したときは、ACL 変更と同じく WARN ログを残し、改名が無いものとして削除直前のパスにだけ出す。読み取りから `remove` を積み終えるまでは、RenameGate の判定を待っている処理と同じく扱い、フォルダの移動（`rename-prefix`）はそれを待つ
+- `delete` は保留しない（ページは DB に無いか、ゴミ箱にある。ゴミ箱のページは Vault に置かないので、どちらでも改名の終了時に書くものが無い）。`admit` も通さない。ただし、システムが行う完全削除（`deletePageCompletelyBySystem`）と、それと一緒に削除される配下のページは `canOperate` を通らないので、走っている改名・止まった改名の範囲でも削除される。改名はフォルダを先に動かすので、DB でまだ動いていないページのファイルが新パスの側にあることがある。そこで、ACL 変更と同じく RenameGate の `renamesInProgress()` で改名を読み、`pathsAcrossRenames(pagePath, renames)` が返すパス（削除直前のパスと、それを範囲に含む改名の前後に読み替えたパス）のすべてに `remove` を出す（入れ子の改名での取り除きすぎの扱いは research.md の Decision 16）。範囲外なら削除直前のパス 1 件だけになる。`renamesInProgress` が失敗したときは、ACL 変更と同じく WARN ログを残し、改名が無いものとして削除直前のパスにだけ出す。読み取りから `remove` を積み終えるまでは、RenameGate の判定を待っている処理と同じく扱い、フォルダの移動（`rename-prefix`）はそれを待つ
 
 **coalesce 挙動**
 

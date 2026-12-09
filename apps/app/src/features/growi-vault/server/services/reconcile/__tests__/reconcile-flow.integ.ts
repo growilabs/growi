@@ -30,6 +30,7 @@ import { createReconcileOrchestrator } from '~/features/growi-vault/server/servi
 import { createVaultReconcileService } from '~/features/growi-vault/server/services/reconcile/reconcile-service';
 import { resolveTarget } from '~/features/growi-vault/server/services/reconcile/reconcile-target-resolver';
 import { createRenameGate } from '~/features/growi-vault/server/services/rename-gate';
+import { createVaultNamespaceMapper } from '~/features/growi-vault/server/services/vault-namespace-mapper';
 import { PageActionStage, PageActionType } from '~/interfaces/page-operation';
 import type Crowi from '~/server/crowi';
 import PageOperation from '~/server/models/page-operation';
@@ -56,15 +57,6 @@ function makeCrowiMock(): Crowi {
 // ---------------------------------------------------------------------------
 // Stub helpers
 // ---------------------------------------------------------------------------
-
-/** Namespace mapper: each page → one unique namespace based on its _id. */
-function makeNamespaceMapper() {
-  return {
-    computePageNamespaces: (page: { _id: { toString(): string } }) => ({
-      current: [`test_ns_${page._id.toString()}`],
-    }),
-  };
-}
 
 function makeConfigManager(
   opts: {
@@ -246,7 +238,7 @@ function buildService(opts: {
   const orchestrator = createReconcileOrchestrator({
     pageModel: Page,
     vaultInstruction: VaultInstruction,
-    vaultNamespaceMapper: makeNamespaceMapper(),
+    vaultNamespaceMapper: createVaultNamespaceMapper(),
     vaultReconcileLog: VaultReconcileLog,
     renameGate: createRenameGate(),
     createActivity: opts.createActivity as Parameters<

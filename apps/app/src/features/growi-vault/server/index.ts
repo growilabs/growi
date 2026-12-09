@@ -608,7 +608,7 @@ export const initializeVaultFeature = async (crowi: any): Promise<void> => {
     ).createReconcileOrchestrator({
       pageModel: pageModel as never,
       vaultInstruction: VaultInstruction,
-      vaultNamespaceMapper: vaultNamespaceMapper as never,
+      vaultNamespaceMapper,
       vaultReconcileLog: VaultReconcileLog,
       renameGate: createRenameGate(),
       chunkSize: configManager.getConfig('app:vaultReconcileChunkSize'),

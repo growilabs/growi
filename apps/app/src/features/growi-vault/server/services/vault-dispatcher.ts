@@ -505,7 +505,7 @@ export const createVaultDispatcher = (
       } catch (secondError) {
         logger.warn(
           { error: secondError, pageIds },
-          'vault-dispatcher: failed to read the current pages, writing no upsert for these pages',
+          'vault-dispatcher: failed to read the current pages, treating them as gone',
         );
         return new Map();
       }
@@ -620,11 +620,21 @@ export const createVaultDispatcher = (
     }
 
     if (type === 'delete') {
-      // Compute current (pre-deletion) namespaces and write a remove per namespace.
+      // Remove from the namespaces of the grant the deletion read, and of the
+      // grant stored now (a trashed page stays in the DB): a grant changed
+      // after the deletion read the page is only in the latter.
       // Concurrent writes are safe here — remove instructions are independent.
-      const { current } = namespaceMapper.computePageNamespaces(page);
-      dropPendingUpserts(current, pageId);
+      const eventNamespaces =
+        namespaceMapper.computePageNamespaces(page).current;
+      dropPendingUpserts(eventNamespaces, pageId);
       await trackInFlight(async () => {
+        const storedNamespaces = currentNamespacesOf(
+          (await readStatesNow([pageId])).get(pageId),
+        );
+        dropPendingUpserts(storedNamespaces, pageId);
+        const namespaces = [
+          ...new Set([...eventNamespaces, ...storedNamespaces]),
+        ];
         // A system deletion is not stopped by a rename, so the page may sit
         // on either side of one (see growi-vault-gateway design.md, VaultDispatcher).
         const removePaths = pathsAcrossRenames(
@@ -632,7 +642,7 @@ export const createVaultDispatcher = (
           await renamesInProgressOrNone(pageId),
         );
         await Promise.all(
-          current.flatMap((ns) =>
+          namespaces.flatMap((ns) =>
             removePaths.map((removePath) =>
               writeInstruction(
                 'remove',
