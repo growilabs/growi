@@ -63,6 +63,7 @@ export const useFitToVisualViewport = (
     // against the tallest height seen rather than against the previous event.
     let tallestHeight: number | undefined;
     let previousHeight: number | undefined;
+    let previousWidth: number | undefined;
 
     const update = () => {
       const vars = toVisualViewportVars(viewport);
@@ -81,6 +82,14 @@ export const useFitToVisualViewport = (
 
       style.setProperty(VISUAL_VIEWPORT_HEIGHT_VAR, `${vars.height}px`);
       style.setProperty(VISUAL_VIEWPORT_OFFSET_TOP_VAR, `${vars.offsetTop}px`);
+
+      // A rotation changes the width; heights from the other orientation say
+      // nothing about the keyboard.
+      if (viewport.width !== previousWidth) {
+        tallestHeight = undefined;
+        previousHeight = undefined;
+        previousWidth = viewport.width;
+      }
 
       const isShrinking =
         previousHeight != null && vars.height < previousHeight;

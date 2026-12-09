@@ -8,13 +8,14 @@ import {
 } from './use-fit-to-visual-viewport';
 
 class FakeVisualViewport extends EventTarget {
+  width = 400;
   height = 800;
   offsetTop = 0;
   scale = 1;
 
   change(
     geometry: Partial<
-      Pick<FakeVisualViewport, 'height' | 'offsetTop' | 'scale'>
+      Pick<FakeVisualViewport, 'width' | 'height' | 'offsetTop' | 'scale'>
     >,
   ): void {
     Object.assign(this, geometry);
@@ -82,6 +83,16 @@ describe('useFitToVisualViewport', () => {
 
     viewport.change({ height: 760 });
     viewport.change({ height: 800 });
+
+    expect(onShrink).not.toHaveBeenCalled();
+  });
+
+  it('does not call onShrink when a rotation makes the viewport shorter', () => {
+    const onShrink = vi.fn();
+    renderHook(() => useFitToVisualViewport(true, onShrink));
+
+    viewport.change({ width: 800, height: 400 });
+    viewport.change({ height: 360 });
 
     expect(onShrink).not.toHaveBeenCalled();
   });
