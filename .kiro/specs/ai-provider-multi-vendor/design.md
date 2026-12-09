@@ -454,7 +454,7 @@ Config コレクションは key-value(値 JSON)のため**スキーマ変更な
 - **管理 PUT(400)**: 検証失敗(2.4, 2.5, 3.2, providerOptions 不正)は該当箇所を特定できるメッセージで拒否。env-only 違反(5.2)は「接続設定は環境変数でのみ変更可能」の明示エラー。エラーメッセージ・ログに API キー値を含めない(1.9)。
 - **チャット経路**: AI 未設定(有効モデル 0)は ai-ready-guard の 501(6.3、既存)。有効集合外の modelKey は例外にせず実効既定へ丸め + warn(4.6 — ユーザー操作を止めない)。resolver の構成不備 throw はキャッシュされず、修正が次リクエストから効く(現行原則)。
 - **部分縮退(6.1)**: enabled ∧ 構成不備は選択肢から除外し、`(provider, reason)` dedup 付き warn。アプリ本体は常に継続(6.3)。
-- **JSON として読めない env 値**: JSON env(`AI_PROVIDERS` / `AI_PROVIDER_API_KEYS` / `AI_ALLOWED_MODELS`)が JSON として読めない場合は、config-loader が他の env 設定と同じ規則で扱う。厳格モード(`CHECK_CONFIGURATION_VALUE_STRICTLY`、既定 true)では起動を止め、不正な env var 名と理由を列挙したエラーを出す。厳格モードを切った場合は既定値(未設定)に置き換え、同じ内容を warn で出す。どちらも値そのものは出力しない。AI 設定だけを例外にしない(設定の誤りを起動時に一律で止める規則を、設定ごとに変えないため)。
+- **JSON として読めない env 値**: JSON env(`AI_PROVIDERS` / `AI_PROVIDER_API_KEYS` / `AI_ALLOWED_MODELS`)が JSON として読めない場合は、config-loader が他の env 設定と同じ規則で扱う。厳格モード(`CHECK_CONFIGURATION_VALUE_STRICTLY`、既定 true)では起動を止め、不正な env var 名と理由を列挙したエラーを出す。厳格モードを切った場合は厳格なパースを入れる前と同じ読み方をし(JSON として読めない値は null、つまり未設定)、同じ内容を warn で出す。どちらも値そのものは出力しない。AI 設定だけを例外にしない(設定の誤りを起動時に一律で止める規則を、設定ごとに変えないため)。
 - **不正な設定値(malformed config)の観測性**: JSON env が JSON としては読めるが期待形状でない場合や、DB 値が期待形状でない場合、アクセサは「未設定」として fail-soft しつつ `(config key, 理由)` の warn を dedup 付きで出力する — ログゼロでの AI 機能無効化(fail-silent)を排除する(R5.1 の env-only 運用で特に重要)。warn には値そのもの(特に `ai:providerApiKeys`)を含めず、config key 名と理由のみ。dedup のリセットは 6.1 の不備ログと同一契約(設定保存 / s2s 更新時)。
 - **観測性**: ログはプロバイダ名・reason・モデルキーのみ(秘匿値なし)。
 

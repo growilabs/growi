@@ -205,14 +205,14 @@ describe('ConfigLoader', () => {
       });
 
       it('parses valid values into their declared types', async () => {
-        vi.stubEnv('ELASTICSEARCH_REQUEST_TIMEOUT', '0.5');
+        vi.stubEnv('ELASTICSEARCH_REQUEST_TIMEOUT', '15000');
         vi.stubEnv('SESSION_MAX_AGE', '3600');
         vi.stubEnv('TRUST_PROXY_BOOL', 'false');
         vi.stubEnv('CHANGE_PROPOSAL_MAX_PROPOSALS_PER_USER_PER_DAY', '10');
 
         const config = await configLoader.loadFromEnv();
 
-        expect(config['app:elasticsearchRequestTimeout'].value).toBe(0.5);
+        expect(config['app:elasticsearchRequestTimeout'].value).toBe(15000);
         expect(config['security:sessionMaxAge'].value).toBe(3600);
         expect(config['security:trustProxyBool'].value).toBe(false);
         expect(config['changeProposal:maxProposalsPerUserPerDay'].value).toBe(
@@ -220,14 +220,25 @@ describe('ConfigLoader', () => {
         );
       });
 
-      it('treats an empty value of a non-string config as unset', async () => {
-        vi.stubEnv('ELASTICSEARCH_REQUEST_TIMEOUT', '');
+      // Before strict parsing, '' read as false or NaN; taking the default
+      // instead would silently flip e.g. LOCAL_STRATEGY_ENABLED to true.
+      it('throws on an empty value of a non-string config', async () => {
+        vi.stubEnv('LOCAL_STRATEGY_ENABLED', '');
         vi.stubEnv('SESSION_MAX_AGE', '');
 
-        const config = await configLoader.loadFromEnv();
+        const error = await configLoader.loadFromEnv().catch((e) => e);
 
-        expect(config['app:elasticsearchRequestTimeout'].value).toBe(8000);
-        expect(config['security:sessionMaxAge'].value).toBeUndefined();
+        expect(error).toBeInstanceOf(Error);
+        expect(error.message).toContain('LOCAL_STRATEGY_ENABLED');
+        expect(error.message).toContain('SESSION_MAX_AGE');
+      });
+
+      it('throws on a decimal for a number config', async () => {
+        vi.stubEnv('ELASTICSEARCH_VERSION', '8.11');
+
+        await expect(configLoader.loadFromEnv()).rejects.toThrow(
+          'ELASTICSEARCH_VERSION',
+        );
       });
     });
 
@@ -236,15 +247,18 @@ describe('ConfigLoader', () => {
         vi.stubEnv('CHECK_CONFIGURATION_VALUE_STRICTLY', 'false');
       });
 
-      it('uses the default value for an invalid env var', async () => {
-        // Inputs a lenient parser would accept (12abc -> 12, yes -> false)
+      it('reads an invalid env var the way it was read before strict parsing', async () => {
         vi.stubEnv('ELASTICSEARCH_REQUEST_TIMEOUT', '12abc');
+        vi.stubEnv('ELASTICSEARCH_VERSION', '8.11');
         vi.stubEnv('CHANGE_PROPOSAL_IS_MOVE_ENABLED', 'yes');
+        vi.stubEnv('LOCAL_STRATEGY_ENABLED', '');
 
         const config = await configLoader.loadFromEnv();
 
-        expect(config['app:elasticsearchRequestTimeout'].value).toBe(8000);
-        expect(config['changeProposal:isMoveEnabled'].value).toBe(true);
+        expect(config['app:elasticsearchRequestTimeout'].value).toBe(12);
+        expect(config['app:elasticsearchVersion'].value).toBe(8);
+        expect(config['changeProposal:isMoveEnabled'].value).toBe(false);
+        expect(config['security:passport-local:isEnabled'].value).toBe(false);
       });
 
       it('warns with the invalid env var name, without its value', async () => {

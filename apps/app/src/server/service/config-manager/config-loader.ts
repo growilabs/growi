@@ -4,7 +4,7 @@ import loggerFactory from '~/utils/logger';
 
 import type { ConfigKey, ConfigValues } from './config-definition';
 import { CONFIG_DEFINITIONS } from './config-definition';
-import { parseEnvValue } from './parse-env-value';
+import { parseEnvValue, parseEnvValueAsBefore } from './parse-env-value';
 import { resolveEnvVarType } from './resolve-env-var-type';
 
 const logger = loggerFactory('growi:service:ConfigLoader');
@@ -38,7 +38,7 @@ const formatInvalidEnvVars = (invalidEnvVars: InvalidEnvVar[]): string =>
     ...invalidEnvVars.map(
       ({ envVarName, reason }) => `  - ${envVarName}: ${reason}`,
     ),
-    `Fix the value(s), or set ${STRICT_MODE_ENV_VAR_NAME}=false to fall back to the default values.`,
+    `Fix the value(s), or set ${STRICT_MODE_ENV_VAR_NAME}=false to read them as versions before strict parsing did.`,
   ].join('\n');
 
 export class ConfigLoader implements IConfigLoader<ConfigKey, ConfigValues> {
@@ -55,15 +55,17 @@ export class ConfigLoader implements IConfigLoader<ConfigKey, ConfigValues> {
         // Resolved even when the env var is unset, so a wrong definition fails every boot
         const envVarType = resolveEnvVarType(key, metadata);
         const envVarValue = process.env[envVarName];
-        // An empty value cannot be a valid number/boolean/JSON, so it means "unset"
-        const isEmptyNonString = envVarValue === '' && envVarType !== 'string';
 
-        if (envVarValue != null && !isEmptyNonString) {
+        if (envVarValue != null) {
           const result = parseEnvValue(envVarValue, envVarType);
           if (result.ok) {
             configValue = result.value;
           } else {
             invalidEnvVars.push({ envVarName, reason: result.reason });
+            configValue = parseEnvValueAsBefore(
+              envVarValue,
+              metadata.defaultValue,
+            );
           }
         }
       }
@@ -79,7 +81,9 @@ export class ConfigLoader implements IConfigLoader<ConfigKey, ConfigValues> {
       if (strict) {
         throw new Error(message);
       }
-      logger.warn(`${message}\nUsing the default values instead.`);
+      logger.warn(
+        `${message}\nReading them as versions before strict parsing did instead.`,
+      );
     }
 
     logger.debug({ envConfig }, 'loadFromEnv');

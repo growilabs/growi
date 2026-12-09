@@ -1,13 +1,12 @@
-import { parseEnvValue } from './parse-env-value';
+import { parseEnvValue, parseEnvValueAsBefore } from './parse-env-value';
 
 describe('parseEnvValue', () => {
   describe('number', () => {
     it.each([
       ['4', 4],
       ['0', 0],
-      ['0.5', 0.5],
       ['2592000', 2592000],
-    ])('accepts the plain decimal %s', (input, expected) => {
+    ])('accepts the non-negative integer %s', (input, expected) => {
       expect(parseEnvValue(input, 'number')).toEqual({
         ok: true,
         value: expected,
@@ -17,6 +16,8 @@ describe('parseEnvValue', () => {
     it.each([
       '0x1F',
       '1e3',
+      '0.5',
+      '8.11',
       '12abc',
       ' 12',
       '12 ',
@@ -80,4 +81,25 @@ describe('parseEnvValue', () => {
       });
     });
   });
+});
+
+// Non-strict mode reads a rejected value the way the loader did before strict
+// parsing existed, so turning strict mode off never changes an effective value.
+describe('parseEnvValueAsBefore', () => {
+  it.each`
+    input        | defaultValue | expected
+    ${'12abc'}   | ${8000}      | ${12}
+    ${'8.11'}    | ${8}         | ${8}
+    ${''}        | ${8000}      | ${Number.NaN}
+    ${'yes'}     | ${true}      | ${false}
+    ${''}        | ${true}      | ${false}
+    ${'{broken'} | ${null}      | ${null}
+    ${''}        | ${null}      | ${null}
+    ${'yes'}     | ${undefined} | ${'yes'}
+  `(
+    'reads $input with a default of $defaultValue as $expected',
+    ({ input, defaultValue, expected }) => {
+      expect(parseEnvValueAsBefore(input, defaultValue)).toEqual(expected);
+    },
+  );
 });
