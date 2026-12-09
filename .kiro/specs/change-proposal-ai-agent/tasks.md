@@ -180,7 +180,7 @@
   - 状態ごとの表示とボタン、求めの間のボタン、断られたときの表示、承認と取り消しの結果が `key` で正しい行に出ること、作り直しの依頼がオリジナルつきで送られること、完了と適用率の表示と完了した案でボタンが出ないこと、つながりのリンク（リンク先は core の `buildProposalHref` で作った URL であること）、後続と見直しのボタンを出す条件と送るオリジナル、ページごとの通知の切り替えを出す条件（管理者の設定が無効のときとライフサイクルが `open` (進行中) でないときは出さない）・切り替えたときに新しい値で 1 回求めること・その間ほかのボタンを押せないことを部品の試験で確かめている
   - _Requirements: 8.1, 8.3, 8.4, 8.7, 8.8, 8.9, 9.1, 9.2, 9.3, 9.4, 9.5, 9.6, 9.7, 9.8, 9.9, 9.10, 9.11, 9.12, 9.13, 13.1, 13.2, 14.1, 14.2, 14.4_
   - _Depends: 6.1, 6.2、core 1.6（`buildProposalHref`）_
-- [ ] 6.4 保留中の案を表す表示を作る
+- [x] 6.4 保留中の案を表す表示を作る
   - AI の提案の印（最初は選ばれていない）、閲覧範囲が狭いページの一覧と「確かめた」のチェック（一覧があるときは付けないと進めない）、新しい会話を始めると記録が空から始まることの説明、指定されていない場所への新規作成の置き場所の候補、進める・やめるのボタンを出す。確かめ直しで新しい一覧が返ったら出し直す。core が断ったときは理由を出し、`target_unavailable` と `base_revision_changed` では返った `key` の Change オペレーションに理由を出す。オリジナルを断られたとき（`based_on_unavailable` / `based_on_operation_not_eligible`）は、オリジナルの Proposal の状態が変わったことを出す。進めたあとは Change Proposal を表す表示に切り替える
   - AI の提案が最初は選ばれていないこと、「確かめた」が要ること、置き場所の候補を選べること、出し直し、進めたあとの切り替えを部品の試験で確かめている
   - _Requirements: 3.7, 4.6, 4.7, 5.7, 5.8, 8.1, 8.6, 8.7, 13.5_
@@ -281,3 +281,4 @@
 - 6.1: 画面の hook と純関数は `client/chat/`、AI の記録の hook は `client/record/`（barrel から export）、chat と record が共に使う誤りの変換と「求めて取り直す」処理は `client/shared/`。`buildBasedOnRequest` は `client/chat/build-based-on-request.ts`（6.7 で使うときに export の場所を決める）。チャットの Change Proposal の SWR の key は viewer と分けてある。
 - 6.2: `OperationRow`（`client/chat/`）は core の OperationView と保留中の案の Change オペレーションの両方を受け取る。差分の文言は viewer の `change_proposal_viewer.operation.*` を使い、チャットに足したのは新規作成の本文の `show_body`・`hide_body` だけ。`OperationDiff` の差分表示は viewer の `UnifiedDiffView` とほぼ同じ写しで、scss が無いのでファイルの見出しと枠が viewer とずれる。core の `client/shared/` へ移して共有するのが望ましい（§6 の simplify か後続で扱う）。
 - 6.3: `ProposalCard`（`client/chat/`、props は `{ proposalId, sendMessage }`）。core の書く API が断る code（`notfound`・`not_open`・`user_not_allowed`）は `client/chat/operation-outcomes.ts` の表で `change_proposal_chat.action_error.*` に引く。`requestFromAi`（後続・見直しの依頼の送信）の失敗は受け止めていないので、6.5 でチャットが送信の誤りを出すかを確かめる。
+- 6.4: `HeldDraftCard`（props は `{ draftId, sendMessage }`）。画面に出す一覧と送る `pageIds` は同じ値から作る。`proposing` の案もボタンを押せる（作業の期限内ならサーバーが 409 `not_held` を返す）。やめた案と見つからない案は `confirm_error.not_held` を 1 行出す。「やめて AI に頼み直す」はやめるだけで、メッセージは送らない。

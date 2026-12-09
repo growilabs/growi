@@ -162,7 +162,7 @@ export default defineConfig({
       'change_proposal_viewer.revert_request.result.own_proposal',
       'change_proposal_viewer.revert_request.result.requester_unavailable',
       'change_proposal_viewer.revert_request.result.error',
-      // Keys are looked up at runtime from the tables in features/change-proposal-ai/client/chat/domain/hold-reason-labels.ts
+      // Keys are looked up at runtime from the tables in features/change-proposal-ai/client/chat/hold-reason-labels.ts
       // (hold reasons, confirm error codes) and the based-on request builder.
       // Enumerated, not `change_proposal_chat.hold_reason.*` and so on: the
       // same prefix family also has static `t()` call sites.
