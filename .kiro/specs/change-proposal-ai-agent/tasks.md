@@ -206,7 +206,7 @@
   - _Requirements: 15.1, 15.2, 15.3, 15.4_
   - _Boundary: Requester Actions, chat-sidebar status, ChatSidebar, requester-action-slots_
   - _Depends: 6.1, 6.6（と `change-proposal-viewer` の tasks.md 5.11）_
-- [ ] 6.8 管理メニューに Change Proposal の設定の項目を足す
+- [x] 6.8 管理メニューに Change Proposal の設定の項目を足す
   - core が作った設定画面（`/admin/change-proposal`）への項目を、`apps/app/src/components/Admin/Common/AdminNavigation.tsx` の 3 か所に足す。`MenuLabel` の分岐（アイコンと文言）、`getListGroupItemOrDropdownItemList` の中の `MenuLink`（広い画面の一覧と狭い画面のドロップダウンの両方がこれを使う）、狭い画面のドロップダウンのボタンに今の画面を出す `isActiveMenu` の行である。`MenuLink` は、見出し（`admin_navigation.section_*`）の無い最初のまとまり（アプリの設定・セキュリティ・Markdown・カスタマイズ・プラグイン・AI の設定）の、AI の設定のあとに置く。見出しのキーは足さない。core は、Change Proposal を作る入口が無いうちは項目を出していない（`change-proposal-core` の design の Admin Settings Screen）。文言は既存のキー `admin:change_proposal_settings.change_proposal_settings` を使う
   - 管理メニューの部品の試験（`AdminNavigation.spec.tsx`）で、設定画面へのリンクが出ることを確かめている
   - _Requirements: `change-proposal-core` の 8.6_
