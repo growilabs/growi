@@ -318,7 +318,7 @@ apps/app/src/features/growi-vault/server/services/resilience/
 - **Structural completeness check の定義**: `verifying → done` の判定は **structural な不変条件の充足** で行う。具体的には以下 2 条件の AND を取る:
   1. 全 per-namespace buffer の flush が完了し、`namespaceBuffers` が空である
   2. 最後の bulk-upsert instruction を vault-manager が処理済みである（`processedAt` が入っている）
-- **読む範囲の固定**: stream の開始時に `_id` の最大値を `streamSnapshotMaxId` として記録し、stream は `_id` がその値以下のページだけを `_id` の昇順に読む。範囲を問い合わせの条件で固定するので、stream を最後まで読み切れば範囲のページはすべて読んだことになる。以前は「最後に読んだページの `_id` が `streamSnapshotMaxId` と一致する」ことを条件にしていたが、上限も並び順も付けずに読んでいたため、bootstrap 中にページが作られる wiki や、`_id` 順に並んでいない collection では必ず失敗した（Decision 6）
+- **読む範囲の固定**: stream の開始時に `_id` の最大値を `streamSnapshotMaxId` として記録し、stream は `_id` がその値以下のページだけを `_id` の昇順に読む（開始時にページが 1 件も無ければ読まない）。範囲を問い合わせの条件で固定するので、stream を最後まで読み切れば範囲のページはすべて読んだことになる。以前は「最後に読んだページの `_id` が `streamSnapshotMaxId` と一致する」ことを条件にしていたが、上限も並び順も付けずに読んでいたため、bootstrap 中にページが作られる wiki や、`_id` 順に並んでいない collection では必ず失敗した（Decision 6）
 - **件数比較 (`processed` vs `bootstrapTotalEstimated`) は判定条件から外す** — `estimatedDocumentCount()` は collection 全体の概算値であり、filter 後の `processed` と原理的に一致しないため。両者は admin UI の **観測指標** として保持するが、`failed` 判定からは独立。
 - 並行 page 増減への耐性: `streamSnapshotMaxId` を「stream 開始時点のスナップショット」として読む範囲の上限に固定することで、stream 中に追加された新規ページは incremental sync（`VaultDispatcher`）が拾う責務とし、bootstrap では読まない。途中で削除されたページは読めないだけで、完了の判定には影響しない。
 - `retrying` を `running` と区別することで、admin UI が「自動再試行中」と「正常実行中」を見分けられる（要件 3.5）。
@@ -801,7 +801,7 @@ export interface DriftStatus {
 | `bootstrapRetryAborted` | `boolean` | admin による abort 状態 |
 | `bootstrapCompletenessLastCheckedAt` | `Date \| null` | 直近 completeness check 時刻 |
 | `bootstrapCompletenessLastResult` | `'ok' \| 'failed' \| null` | 直近 structural completeness check 結果 |
-| `bootstrapStreamSnapshotMaxId` | `ObjectId \| null` | Bootstrap stream 開始時点で記録した `pages._id` の最大値（stream が読む範囲の上限に使用） |
+| `bootstrapStreamSnapshotMaxId` | `ObjectId \| null` | Bootstrap stream 開始時点の `pages._id` の最大値。記録するだけで、stream の範囲の上限にはその回に取った値を使う（再開のたびに取り直す） |
 | `driftLastWatermark` | `Date \| null` | 直近 drift sweep の watermark（`max(pages.updatedAt)`）|
 | `driftLastSweepAt` | `Date \| null` | 直近 drift tick 完了時刻 |
 | `driftDetectedSinceBoot` | `number` | プロセス起動以降の検出件数累積（再起動で 0 リセット）|
@@ -934,7 +934,7 @@ export interface DriftStatus {
 6. **completeness 判定 = 件数比較ではなく structural check の 2 条件 AND**
    - 却下: `processed === bootstrapTotalEstimated` の件数比較（`estimatedDocumentCount()` は概算 + 並行更新で原理的に一致しない）
    - 採用理由: (i) `namespaceBuffers` 空 + (ii) 最終 bulk-upsert instruction が処理済み、の AND。並行 page 増減は incremental sync の責務として bootstrap 完了判定と分離
-   - 2026-12 の改訂: 当初は「cursor が `streamSnapshotMaxId` に到達した」も条件にしていた。しかし stream に上限も並び順も無く、最後に読んだ `_id` との完全一致で比べていたため、ページが作られ続ける wiki や `_id` 順に並んでいない collection では必ず失敗した（inner wiki のドッグフーディングで発覚）。stream を `_id ≤ streamSnapshotMaxId` の範囲に絞り `_id` の昇順で読む形に変え、読む範囲を問い合わせの条件で保証するようにして、この条件は取り除いた。昇順で読むことで、`bootstrapCursor` からの再開（`_id > bootstrapCursor`）も正しい続きになる
+   - 2026-12 の改訂: 当初は「cursor が `streamSnapshotMaxId` に到達した」も条件にしていた。しかし stream に上限も並び順も無く、最後に読んだ `_id` との完全一致で比べていたため、ページが作られ続ける wiki や `_id` 順に並んでいない collection では必ず失敗した（inner wiki のドッグフーディングで発覚）。stream を `_id ≤ streamSnapshotMaxId` の範囲に絞り `_id` の昇順で読む形に変え、読む範囲を問い合わせの条件で保証するようにして、この条件は取り除いた。昇順で読むことで、`bootstrapCursor` からの再開（`_id > bootstrapCursor`）も正しい続きになる。範囲の条件があれば MongoDB は `_id` の index を順にたどるので、sort が無くても結果は昇順になることが多いが、MongoDB はそれを約束しないので sort で保証する（この違いはテストでは確かめられない）
 
 7. **`abortAutoRetry` = 永続化スケジュール打ち切りのみ、in-flight には影響しない（採用方針 A）**
    - 却下: AbortController で in-flight を中断（half-written 状態のリスク、伝搬コスト）

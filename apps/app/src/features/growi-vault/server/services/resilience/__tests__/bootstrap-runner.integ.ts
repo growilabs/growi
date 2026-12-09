@@ -133,15 +133,20 @@ describe('BootstrapRunner against a real pages collection', () => {
     const existingId = futureId(1);
     await insertPage(existingId, `${P}/existing`);
 
+    const createdId = futureId(2);
+
     await runBootstrap(
       pagesCollection(() =>
-        insertPage(futureId(2), `${P}/created-during-bootstrap`),
+        insertPage(createdId, `${P}/created-during-bootstrap`),
       ),
     );
 
     const result = await bootstrapResult();
     expect(result?.bootstrapLastError ?? null).toBeNull();
     expect(result?.bootstrapState).toBe('done');
-    expect(await writtenPageIds()).toContain(existingId.toString());
+    const written = await writtenPageIds();
+    expect(written).toContain(existingId.toString());
+    // Left to the incremental sync.
+    expect(written).not.toContain(createdId.toString());
   });
 });

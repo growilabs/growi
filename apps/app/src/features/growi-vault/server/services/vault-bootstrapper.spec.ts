@@ -275,7 +275,9 @@ const setupPageModel = async (
 ) => {
   const mongoose = await getMongoose();
   const cursorObj = opts.cursor ?? buildCursor(pages);
-  const findOneMock = opts.findOneSpy ?? vi.fn().mockResolvedValue(null);
+  // The snapshot of the highest _id: the last page, as the stream is in _id order.
+  const findOneMock =
+    opts.findOneSpy ?? vi.fn().mockResolvedValue(pages.at(-1) ?? null);
   vi.mocked(mongoose.model).mockReturnValue({
     estimatedDocumentCount: vi.fn().mockResolvedValue(pages.length),
     find: vi.fn().mockReturnValue({
@@ -569,11 +571,11 @@ describe('VaultBootstrapper', () => {
 
       const mongoose = await getMongoose();
       vi.mocked(mongoose.model).mockReturnValue({
-        estimatedDocumentCount: vi.fn().mockResolvedValue(0),
+        estimatedDocumentCount: vi.fn().mockResolvedValue(1),
         find: vi
           .fn()
           .mockReturnValue({ cursor: vi.fn().mockReturnValue(throwingCursor) }),
-        findOne: vi.fn().mockResolvedValue(null),
+        findOne: vi.fn().mockResolvedValue(buildPage()),
       } as never);
 
       const VaultSyncState = await getVaultSyncState();
@@ -608,7 +610,7 @@ describe('VaultBootstrapper', () => {
   // -------------------------------------------------------------------------
 
   describe('resume from bootstrapCursor', () => {
-    it('does NOT apply _id filter when bootstrapCursor is null', async () => {
+    it('does NOT apply a lower _id bound when bootstrapCursor is null', async () => {
       await setupSyncState('pending', null);
 
       const pages = [buildPage()];
@@ -619,7 +621,7 @@ describe('VaultBootstrapper', () => {
       vi.mocked(mongoose.model).mockReturnValue({
         estimatedDocumentCount: vi.fn().mockResolvedValue(1),
         find: findMock,
-        findOne: vi.fn().mockResolvedValue(null),
+        findOne: vi.fn().mockResolvedValue(pages[0]),
       } as never);
 
       const { createVaultBootstrapper } = await import('./vault-bootstrapper');
@@ -630,9 +632,8 @@ describe('VaultBootstrapper', () => {
         triggerSource: 'admin-force-wipe',
       });
 
-      // The find() call must NOT include an _id filter
       const query = findMock.mock.calls[0][0];
-      expect(query).not.toHaveProperty('_id');
+      expect(query._id).not.toHaveProperty('$gt');
     });
   });
 

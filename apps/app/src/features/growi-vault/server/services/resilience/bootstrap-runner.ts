@@ -603,18 +603,6 @@ export function createBootstrapRunner(
       const doc = await readSingleton(vaultSyncState);
       const resumeCursor = forceWipe ? null : (doc?.bootstrapCursor ?? null);
 
-      // No trash/status filter — layering principle: vault-manager's isExcludedFromVault handles exclusion.
-      // Bounded by the snapshot: a page created during the run is left to the
-      // incremental sync (growi-vault-resilience design.md, Decision 6).
-      const idRange: Record<string, unknown> = {};
-      if (snapshotMaxId != null) {
-        idRange.$lte = snapshotMaxId;
-      }
-      if (resumeCursor != null) {
-        idRange.$gt = resumeCursor;
-      }
-      const query = Object.keys(idRange).length > 0 ? { _id: idRange } : {};
-
       let processed = 0;
       let lastInstructionId: { toString(): string } | null = null;
       // The gate decides each namespace's pages right before they are inserted
@@ -634,10 +622,27 @@ export function createBootstrapRunner(
         },
       });
 
-      // In _id order, so that bootstrapCursor is a valid resume point.
-      const cursor = pageModel.find(query, null, { sort: { _id: 1 } }).cursor();
+      // Only the pages up to the snapshot: a page created during the run is left
+      // to the incremental sync (growi-vault-resilience design.md, Decision 6).
+      // In _id order, so that bootstrapCursor is a valid resume point. No
+      // trash/status filter: vault-manager's isExcludedFromVault excludes them.
+      const pages =
+        snapshotMaxId == null
+          ? []
+          : pageModel
+              .find(
+                {
+                  _id: {
+                    $lte: snapshotMaxId,
+                    ...(resumeCursor != null && { $gt: resumeCursor }),
+                  },
+                },
+                null,
+                { sort: { _id: 1 } },
+              )
+              .cursor();
 
-      for await (const page of cursor) {
+      for await (const page of pages) {
         processed += 1;
 
         // Skip pages without revision (intermediate path pages)
