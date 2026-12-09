@@ -26,5 +26,21 @@ export const decideWriteCapability = (input: {
   readonly user: Pick<IUserHasId, 'readOnly'>;
   readonly accessToken: WriteCapabilityAccessToken;
 }): WriteCapability => {
-  throw new Error('not implemented: decideWriteCapability');
+  const { settings, user, accessToken } = input;
+
+  if (!settings.isEnabled || settings.enabledOperationTypes.size === 0) {
+    return { offered: false, reason: 'feature-disabled' };
+  }
+
+  // Legacy API tokens are not scope-restricted, as in other routes.
+  const lacksPageWriteScope =
+    accessToken.kind === 'scoped' && !accessToken.hasPageWriteScope;
+  if (user.readOnly === true || lacksPageWriteScope) {
+    return { offered: false, reason: 'not-allowed-for-this-run' };
+  }
+
+  return {
+    offered: true,
+    enabledOperationTypes: settings.enabledOperationTypes,
+  };
 };

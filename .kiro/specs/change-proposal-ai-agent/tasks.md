@@ -59,7 +59,7 @@
   - 理由の組み合わせを単体試験で確かめている
   - _Requirements: 4.6, 5.7_
   - _Boundary: Domain Pure Functions（decide-proposal-route）_
-- [ ] 2.6 (P) 書き込みの道具を渡すかの判断を作る
+- [x] 2.6 (P) 書き込みの道具を渡すかの判断を作る
   - 書き込み機能・Change オペレーションの種類・読み取り専用ユーザー・トークンの scope から、渡すか、渡さないか（機能が無効か、その実行では許されないか）を決める。昔の API トークンは制限しない
   - 1.2 で作った仮のファイルの中身を書く
   - 渡すかの条件のそれぞれと、渡さない理由の 2 つを単体試験で確かめている
@@ -239,3 +239,4 @@
 - 2.3: レビューの指摘で、半角の `.` `,` `:` `!` `?` は、すぐ後ろが末尾か空白のときだけ後ろの区切りにした（design.md の区切りの規則も直した）。前後を区切られた `/` だけで最上位のページの編集が「指定」になる点は design が禁じていないので残し、ユーザーに確かめる。
 - 2.4: `isReadPageNarrower` は子孫のグループを足し直さない。3.2 が `applicableGroupIds` に自分自身と子孫のグループを入れて渡す。
 - 2.5: `decideProposalRoute` の `hold` が返す `narrowerReadPageIds` はサーバーの中だけで使う。3.4 は道具の出力にもログにも入れない（要件 5.9）。
+- 2.6（5.4 への申し送り）: 既存の `AccessToken.validateTokenScopes`（`server/models/access-token.ts`）は、async の `findUserIdByToken` を await せずに `!= null` で比べるので常に真を返す。5.4 はこれを使わず、`await AccessToken.findUserIdByToken(token, [SCOPE.WRITE.FEATURES.PAGE]) != null` で scope を確かめる。middleware はどちらのトークンで通ったかを req に残さないので、`none` / `legacy` / `scoped` は 5.4 の handler で見分ける。ゲストの除外は post-message の `loginRequiredStrictly` が担う。
