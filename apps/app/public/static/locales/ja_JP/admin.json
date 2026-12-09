@@ -490,6 +490,7 @@
   },
   "ai_settings": {
     "ai_settings": "AI 設定",
+    "agent_section_title": "GROWI AI Agent",
     "ai_enabled_label": "AI 機能を有効にする",
     "providers_section_title": "プロバイダー",
     "provider_enabled_label": "このプロバイダーを有効にする",

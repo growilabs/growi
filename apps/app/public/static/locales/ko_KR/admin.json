@@ -469,6 +469,7 @@
   },
   "ai_settings": {
     "ai_settings": "AI 설정",
+    "agent_section_title": "GROWI AI Agent",
     "ai_enabled_label": "AI 기능 사용",
     "providers_section_title": "공급자",
     "provider_enabled_label": "이 공급자 사용",

@@ -30,7 +30,9 @@ export const McpSettings = (): JSX.Element | null => {
     }
     return (
       <section className="mt-5">
-        <h2 className="fs-4 fw-bold mb-3">{t('mcp_settings.heading')}</h2>
+        <h2 className="fs-3 fw-bold border-bottom pb-2 mb-3">
+          {t('mcp_settings.heading')}
+        </h2>
         <Alert color="danger" className="mb-3">
           {t('mcp_settings.load_failed')}
         </Alert>
@@ -76,7 +78,9 @@ export const McpSettings = (): JSX.Element | null => {
 
   return (
     <section className="mt-5">
-      <h2 className="fs-4 fw-bold mb-3">{t('mcp_settings.heading')}</h2>
+      <h2 className="fs-3 fw-bold border-bottom pb-2 mb-3">
+        {t('mcp_settings.heading')}
+      </h2>
 
       {!isSiteUrlSet && (
         <Alert color="warning" className="mb-3">

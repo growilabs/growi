@@ -489,6 +489,7 @@
   },
   "ai_settings": {
     "ai_settings": "Paramètres IA",
+    "agent_section_title": "GROWI AI Agent",
     "ai_enabled_label": "Activer les fonctionnalités IA",
     "providers_section_title": "Fournisseurs",
     "provider_enabled_label": "Activer ce fournisseur",
