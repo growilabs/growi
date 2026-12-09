@@ -144,7 +144,7 @@
   - 3 つの場合（渡す、機能は有効だが渡さない、機能が無効）で、道具の一覧と指示文が決まったものになり、機能が無効のときの指示文が今と同じであること、どの場合の指示文にも `ALWAYS RESPOND IN THE SAME LANGUAGE AS THE USER'S INPUT.` の行がそのまま残り、`WRITE_INSTRUCTIONS` が応答の言語を指定しないこと、オリジナルがある実行で関係ごとの指示が足され、オリジナルが無い実行の指示文が変わらないことを単体試験で確かめている
   - _Requirements: 1.4, 1.5, 1.6, 2.9, 6.1, 6.2, 6.3, 6.4, 6.5, 13.3, 14.3_
   - _Depends: 5.1, 5.2_
-- [ ] 5.4 チャットの API に組み込む
+- [x] 5.4 チャットの API に組み込む
   - 書き込みの道具を渡すかを 2.6 で決め（トークンで呼ばれたときはページの書き込みの scope を確かめる）、書き込み機能が有効なときだけ読んだページの記録を始める（無効なときは、記録がすでにある会話だけを「欠けている」にする）。実行ごとの値（ユーザーの文はユーザーが書いたメッセージの文字だけ、実行の ID、モデルの表示名、要求の情報、core のサービスの実体）を入れ、段数の上限を渡すときは 20、それ以外は 10 にする。middleware は変えず、入力には任意の後続・見直しのオリジナル（`proposalBase`）だけを足して形を検査し（ObjectId の形、関係の値、オリジナルの Change オペレーションの数は 1 から上限まで）、書き込みの道具を渡す実行の値に入れる
   - モデルの表示名は、core の `MODEL_LABEL_MAX_CODE_POINTS`（100。code point の数で数える）を超えるときは、その長さで切り詰めてから実行の値に入れる（core は超えた表示名を受け取ると Proposal 全体を断るため）。core のサービスの実体は、handler の factory で、本 spec の server の barrel の `createCoreServiceGetter(crowi)`（3.7）を 1 回呼んで得る
   - 書き込み機能が無効なときは記録が作られず、読み取りで書き込みが起きないこと、読み取り専用ユーザー・機能が無効・scope の無いトークンで書き込みの道具が渡らないこと、AI とユーザーのメッセージが混ざってもユーザーの文だけが渡ること、段数の上限の値、オリジナルの形が正しくないと 400 になり、オリジナルが無いときは今と同じに動き、オリジナルがあるときは実行の値に入ること、100 code point を超えるモデルの表示名（2 つの UTF-16 の単位で表す文字を含む）がちょうど 100 code point に切り詰められて実行の値に入ること、書き込みの道具を渡す実行の値に core のサービスの実体が入ることを結合試験で確かめている
@@ -277,3 +277,4 @@
 - 8.3: 保留中の案と `ResolvedOperation`・`assembleEditBody` の戻り値から `normalizedBase` を除いた。3.3 の 16MB の件はこれで片付いた。差分の表示は `baseRevisionId` で元のリビジョンを取り直す。
 - 5.2: 書き込みの道具は `tools/propose-changes-tool.ts`（5.3 で登録する）。予期しない例外は `rejected` / `core-unexpected-error` で返し、design.md の Error Strategy もそれに合わせた（3.4 の申し送りの食い違いはこれで片付いた）。core の `createProposal` は保存したあとの処理の例外を外に出さないので、作り直しで二重にはならない。
 - 5.3: 指示文は `agents/growi-agent-instructions.ts`（`BASE_INSTRUCTIONS` は今の文そのまま）。growiAgent の `instructions` と `tools` は request context から決める関数にした。growiAgent が change-proposal-ai の server の barrel を読み込むので、growiAgent を読み込む単体試験はその barrel を mock する（post-message の試験で前例あり）。5.4 も同じ。
+- 5.4: トークンの種類は、無ければ `none`、`User.findUserByApiToken` で見つかれば `legacy`、それ以外はすべて `scoped`（分からないトークンは許さない側に倒す）。proposalBase の `proposalId` と `relation` は `.isString().bail()` で配列を断る。組み込みの準備は `routes/post-message-change-proposal.ts` の `prepareChangeProposalRun`。

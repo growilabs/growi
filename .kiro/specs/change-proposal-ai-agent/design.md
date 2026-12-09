@@ -627,7 +627,7 @@ function decideWriteCapability(input: {
 }): WriteCapability; // pure
 ```
 - 書き込み機能が無効、または有効な Change オペレーションの種類が 1 つも無いなら `offered: false`（`feature-disabled`）。読み取り専用ユーザー、または scope のあるアクセストークンにページの書き込みの scope が無いなら `offered: false`（`not-allowed-for-this-run`）。指示文の切り替え（`NO_WRITE_NOTICE` を足すか）に理由を使う。
-- `post-message.ts` が、`readChangeProposalSettings()`（core の server の barrel が export する）と、アクセストークンがあれば `AccessToken.validateTokenScopes(token, [SCOPE.WRITE.FEATURES.PAGE])` の結果を渡す。昔の API トークン（`acceptLegacy`）は、他の route と同じく制限しない。
+- `post-message.ts` は、`readChangeProposalSettings()` の結果と、アクセストークンの種類を渡す。トークンが無ければ `none`、`User.findUserByApiToken` で見つかる昔の API トークンなら `legacy`（他の route と同じく制限しない）、それ以外のトークンは `scoped` とし、`hasPageWriteScope` は `await AccessToken.findUserIdByToken(token, [SCOPE.WRITE.FEATURES.PAGE]) != null` で決める（`validateTokenScopes` は await しないので使わない）。
 
 #### ReadLedger
 
