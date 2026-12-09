@@ -79,10 +79,18 @@ describe('createVaultPageUpdateHandler', () => {
     );
 
     const mapper = createVaultNamespaceMapper();
-    // No rename is running or stopped: the page is written where it is.
+    // No rename is running or stopped: the page is written where it is, by
+    // the grant the gate reads with its path.
     const gate = mock<RenameGate>({
-      admit: async () => ({ kind: 'write', pagePath: '/handler-spec/page' }),
-      renamesCovering: async () => [],
+      admit: async () =>
+        storedGrantState == null
+          ? { kind: 'gone' }
+          : {
+              kind: 'write',
+              pagePath: '/handler-spec/page',
+              grantState: storedGrantState,
+            },
+      renamesInProgress: async () => [],
     });
     handle = createVaultPageUpdateHandler(
       createVaultDispatcher(mapper, gate),
@@ -229,6 +237,7 @@ describe('createVaultPageUpdateHandler', () => {
 
   it('only upserts when the event carries no previous grant state', async () => {
     const page = buildPage({ grant: PageGrant.GRANT_PUBLIC });
+    storedGrantState = page;
 
     await handleAndFlush(page, undefined);
 

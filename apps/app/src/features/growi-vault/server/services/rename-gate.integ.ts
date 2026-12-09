@@ -20,6 +20,7 @@ import {
   RENAME_STUCK_GRACE_MS,
   type RenameGate,
 } from './rename-gate';
+import type { PageGrantState } from './vault-namespace-mapper';
 
 const WORKER_ID = process.env.VITEST_WORKER_ID ?? '1';
 const P = `/rename-gate-integ-${WORKER_ID}`;
@@ -35,6 +36,32 @@ let gate: RenameGate;
 const createPage = async (path: string): Promise<string> => {
   const page = await Page.create({ path, grant: PageGrant.GRANT_PUBLIC });
   return page._id.toString();
+};
+
+/** The grant createPage saves. */
+const publicGrantState: PageGrantState = {
+  grant: PageGrant.GRANT_PUBLIC,
+  grantedGroups: [],
+  grantedUsers: [],
+};
+
+const ownerOnlyGrantState = (): PageGrantState => ({
+  grant: PageGrant.GRANT_OWNER,
+  grantedGroups: [],
+  grantedUsers: [new Types.ObjectId()],
+});
+
+const storedGrantStateOf = async (pageId: string): Promise<PageGrantState> => {
+  const page = await Page.findById(pageId, {
+    grant: 1,
+    grantedGroups: 1,
+    grantedUsers: 1,
+  }).lean();
+  if (page == null) {
+    throw new Error(`page ${pageId} is not in the DB`);
+  }
+  const { grant, grantedGroups, grantedUsers } = page;
+  return { grant, grantedGroups, grantedUsers };
 };
 
 const createRename = async ({
@@ -72,14 +99,21 @@ const changedPageIdsOf = async (opId: Types.ObjectId): Promise<string[]> => {
 
 // Finishes the rename (moves the page, then drops the record) right before
 // the gate tries to record the page on it.
-const finishRenameOnNextRecord = (pageId: string, opId: Types.ObjectId) => {
+const finishRenameOnNextRecord = (
+  pageId: string,
+  opId: Types.ObjectId,
+  alsoSaved: Partial<PageGrantState> = {},
+) => {
   const originalUpdateOne = PageOperation.updateOne.bind(PageOperation);
   vi.spyOn(PageOperation, 'updateOne').mockImplementationOnce(
     (...args: Parameters<typeof PageOperation.updateOne>) => {
       const query = originalUpdateOne(...args);
       const exec = query.exec.bind(query);
       query.exec = async () => {
-        await Page.updateOne({ _id: pageId }, { path: `${TO}/child` });
+        await Page.updateOne(
+          { _id: pageId },
+          { path: `${TO}/child`, ...alsoSaved },
+        );
         await PageOperation.deleteOne({ _id: opId });
         return exec();
       };
@@ -114,6 +148,7 @@ describe('RenameGate.admit', () => {
       expect(admission).toEqual({
         kind: 'held',
         pagePath,
+        grantState: publicGrantState,
         renames: [{ fromPath: FROM, toPath: TO }],
       });
       expect(await changedPageIdsOf(opId)).toEqual([pageId]);
@@ -181,7 +216,11 @@ describe('RenameGate.admit', () => {
 
       const admission = await gate.admit(pageId);
 
-      expect(admission).toEqual({ kind: 'write', pagePath: `${FROM}/child` });
+      expect(admission).toEqual({
+        kind: 'write',
+        pagePath: `${FROM}/child`,
+        grantState: publicGrantState,
+      });
       expect(await changedPageIdsOf(opId)).toEqual([]);
     });
 
@@ -194,14 +233,17 @@ describe('RenameGate.admit', () => {
       expect(await gate.admit(rootId)).toEqual({
         kind: 'write',
         pagePath: FROM,
+        grantState: publicGrantState,
       });
       expect(await gate.admit(prefixSiblingId)).toEqual({
         kind: 'write',
         pagePath: `${FROM}-x/child`,
+        grantState: publicGrantState,
       });
       expect(await gate.admit(unrelatedId)).toEqual({
         kind: 'write',
         pagePath: `${P}/other/child`,
+        grantState: publicGrantState,
       });
       expect(await changedPageIdsOf(opId)).toEqual([]);
     });
@@ -218,7 +260,51 @@ describe('RenameGate.admit', () => {
 
       const admission = await gate.admit(pageId);
 
-      expect(admission).toEqual({ kind: 'write', pagePath: `${TO}/child` });
+      expect(admission).toEqual({
+        kind: 'write',
+        pagePath: `${TO}/child`,
+        grantState: publicGrantState,
+      });
+    });
+  });
+
+  describe('the grant returned with the path', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it.each([
+      ['held', `${FROM}/child`],
+      ['written', `${P}/other/child`],
+    ])('is the grant the page has in the DB when it is %s', async (kind, pagePath) => {
+      const pageId = await createPage(pagePath);
+      await Page.updateOne({ _id: pageId }, ownerOnlyGrantState());
+      await createRename();
+
+      const admission = await gate.admit(pageId);
+
+      expect(admission.kind).toBe(kind === 'held' ? 'held' : 'write');
+      expect(admission.kind !== 'gone' && admission.grantState).toEqual(
+        await storedGrantStateOf(pageId),
+      );
+    });
+
+    it('is read together with the path the page moved to', async () => {
+      const pageId = await createPage(`${FROM}/child`);
+      const grantSavedWithTheMove = ownerOnlyGrantState();
+      finishRenameOnNextRecord(
+        pageId,
+        await createRename(),
+        grantSavedWithTheMove,
+      );
+
+      const admission = await gate.admit(pageId);
+
+      expect(admission).toEqual({
+        kind: 'write',
+        pagePath: `${TO}/child`,
+        grantState: grantSavedWithTheMove,
+      });
     });
   });
 
@@ -306,6 +392,7 @@ describe('RenameGate.admitMany', () => {
     expect(batch.get(stuckRangeId)).toEqual({
       kind: 'write',
       pagePath: `${P}/stuck/child`,
+      grantState: publicGrantState,
     });
   });
 
@@ -341,7 +428,31 @@ describe('RenameGate.admitMany', () => {
     expect(batch.get(unrelatedId)).toEqual({
       kind: 'write',
       pagePath: `${P}/unrelated/child`,
+      grantState: publicGrantState,
     });
+  });
+
+  it('returns the grant each page has in the DB, held or written', async () => {
+    const heldId = await createPage(`${FROM}/child`);
+    const writtenId = await createPage(`${P}/other/child`);
+    await Page.updateMany(
+      { _id: { $in: [heldId, writtenId] } },
+      ownerOnlyGrantState(),
+    );
+    await createRename();
+
+    const batch = await gate.admitMany(await readPages([heldId, writtenId]));
+
+    for (const id of [heldId, writtenId]) {
+      const admission = batch.get(id);
+      // biome-ignore lint/performance/noAwaitInLoops: two pages, read one by one for the expectation
+      const stored = await storedGrantStateOf(id);
+      expect(admission?.kind !== 'gone' && admission?.grantState).toEqual(
+        stored,
+      );
+    }
+    expect(batch.get(heldId)?.kind).toBe('held');
+    expect(batch.get(writtenId)?.kind).toBe('write');
   });
 
   it('records a page listed twice, or admitted twice, only once', async () => {
@@ -371,6 +482,7 @@ describe('RenameGate.admitMany', () => {
       expect(admissions.get(pageId)).toEqual({
         kind: 'write',
         pagePath: `${TO}/child`,
+        grantState: publicGrantState,
       });
     });
 
@@ -384,6 +496,7 @@ describe('RenameGate.admitMany', () => {
       expect(admissions.get(pageId)).toEqual({
         kind: 'write',
         pagePath: `${TO}/child`,
+        grantState: publicGrantState,
       });
     });
 
@@ -398,6 +511,7 @@ describe('RenameGate.admitMany', () => {
       expect(admissions.get(pageId)).toEqual({
         kind: 'held',
         pagePath: `${FROM}/child`,
+        grantState: publicGrantState,
         renames: [{ fromPath: FROM, toPath: TO }],
       });
       expect(await changedPageIdsOf(opId)).toEqual([pageId]);
@@ -580,52 +694,31 @@ describe('RenameGate.takeOverStuckChanges and releaseTakenOver', () => {
   });
 });
 
-describe('RenameGate.renamesCovering', () => {
+describe('RenameGate.renamesInProgress', () => {
   const STOPPED_EXPIRY_MS = -(RENAME_STUCK_GRACE_MS + ONE_MINUTE_MS);
 
-  it('returns the running and the stopped renames whose range the path is in, from either side', async () => {
+  it('returns the running and the stopped renames moving descendants', async () => {
     await createRename({ fromPath: FROM, toPath: TO });
     await createRename({
       fromPath: `${P}/stopped-from`,
-      toPath: `${FROM}/sub`,
+      toPath: `${P}/stopped-to`,
       expiresInMs: STOPPED_EXPIRY_MS,
     });
 
-    const renames = await gate.renamesCovering(`${FROM}/sub/x`);
-
-    expect(renames).toHaveLength(2);
-    expect(renames).toEqual(
+    expect(await gate.renamesInProgress()).toEqual(
       expect.arrayContaining([
         { fromPath: FROM, toPath: TO },
-        { fromPath: `${P}/stopped-from`, toPath: `${FROM}/sub` },
+        { fromPath: `${P}/stopped-from`, toPath: `${P}/stopped-to` },
       ]),
     );
-  });
-
-  it('returns a stopped rename for a page at its new path', async () => {
-    await createRename({ expiresInMs: STOPPED_EXPIRY_MS });
-
-    expect(await gate.renamesCovering(`${TO}/x`)).toEqual([
-      { fromPath: FROM, toPath: TO },
-    ]);
   });
 
   it('records nothing on the rename it returns', async () => {
     const opId = await createRename();
 
-    await gate.renamesCovering(`${FROM}/x`);
+    await gate.renamesInProgress();
 
     expect(await changedPageIdsOf(opId)).toEqual([]);
-  });
-
-  it.each([
-    ['the renamed page itself', FROM],
-    ['a sibling sharing the prefix', `${FROM}X/x`],
-    ['a page elsewhere', `${P}/elsewhere/x`],
-  ])('returns no rename for %s', async (_, pagePath) => {
-    await createRename({ expiresInMs: STOPPED_EXPIRY_MS });
-
-    expect(await gate.renamesCovering(pagePath)).toEqual([]);
   });
 
   it.each([
@@ -634,10 +727,13 @@ describe('RenameGate.renamesCovering', () => {
       { actionStage: PageActionStage.Main },
     ],
     ['another kind of operation', { actionType: PageActionType.Duplicate }],
-  ])('returns no rename for %s', async (_, record) => {
+  ])('does not return %s', async (_, record) => {
     await createRename(record);
 
-    expect(await gate.renamesCovering(`${FROM}/x`)).toEqual([]);
+    expect(await gate.renamesInProgress()).not.toContainEqual({
+      fromPath: FROM,
+      toPath: TO,
+    });
   });
 });
 
@@ -686,6 +782,7 @@ describe('a stopped rename that is resumed', () => {
     expect(admissionDuringFirstBatch).toEqual({
       kind: 'held',
       pagePath: `${FROM}/child`,
+      grantState: publicGrantState,
       renames: [{ fromPath: FROM, toPath: TO }],
     });
   });

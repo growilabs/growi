@@ -122,6 +122,18 @@ const readSavedPages: ReadCurrentPageStates = async (pageIds) =>
     }),
   );
 
+const publicGrant: PageGrantState = {
+  grant: PageGrant.GRANT_PUBLIC,
+  grantedGroups: [],
+  grantedUsers: [],
+};
+
+const ownerGrant: PageGrantState = {
+  grant: PageGrant.GRANT_OWNER,
+  grantedGroups: [],
+  grantedUsers: [],
+};
+
 /** A mapper whose namespaces follow the grant it is given. */
 const buildGrantMapper = (): VaultNamespaceMapper => {
   const namespacesByGrant = new Map<number, string[]>([
@@ -136,14 +148,21 @@ const buildGrantMapper = (): VaultNamespaceMapper => {
   return mapper;
 };
 
+/** Admits the page at its saved path, by its saved grant, as the gate reads them from the DB. */
+const admitAsSaved = (pageId: string): Admission => {
+  const grantState = savedGrants.get(pageId);
+  return grantState == null
+    ? { kind: 'gone' }
+    : { kind: 'write', pagePath: savedPaths.get(pageId) ?? '', grantState };
+};
+
 /** A gate that admits every page at its saved path, under no rename, unless told otherwise. */
 const buildGate = (admission?: Admission): MockProxy<RenameGate> => {
   const gate = mock<RenameGate>();
   gate.admit.mockImplementation(
-    async (pageId) =>
-      admission ?? { kind: 'write', pagePath: savedPaths.get(pageId) ?? '' },
+    async (pageId) => admission ?? admitAsSaved(pageId),
   );
-  gate.renamesCovering.mockResolvedValue([]);
+  gate.renamesInProgress.mockResolvedValue([]);
   return gate;
 };
 
@@ -385,7 +404,7 @@ describe('VaultDispatcher', () => {
     it('removes at the path on every side of the renames over it, which move the folder before the pages', async () => {
       const { createVaultDispatcher } = await import('./vault-dispatcher');
       const gate = buildGate();
-      gate.renamesCovering.mockResolvedValue([
+      gate.renamesInProgress.mockResolvedValue([
         { fromPath: '/a', toPath: '/b' },
       ]);
       const dispatcher = createVaultDispatcher(
@@ -407,7 +426,7 @@ describe('VaultDispatcher', () => {
     it('still removes at the event path when the rename lookup fails', async () => {
       const { createVaultDispatcher } = await import('./vault-dispatcher');
       const gate = buildGate();
-      gate.renamesCovering.mockRejectedValue(new Error('db down'));
+      gate.renamesInProgress.mockRejectedValue(new Error('db down'));
       const dispatcher = createVaultDispatcher(
         buildMapper({ current: ['public'] }),
         gate,
@@ -797,7 +816,12 @@ describe('VaultDispatcher', () => {
 
     it('does not consult the rename gate', async () => {
       const { createVaultDispatcher } = await import('./vault-dispatcher');
-      const gate = buildGate({ kind: 'held', pagePath: '/x', renames: [] });
+      const gate = buildGate({
+        kind: 'held',
+        pagePath: '/x',
+        grantState: publicGrant,
+        renames: [],
+      });
       const dispatcher = createVaultDispatcher(
         buildMapper({ current: ['public'] }),
         gate,
@@ -1235,6 +1259,7 @@ describe('VaultDispatcher', () => {
     const held: Admission = {
       kind: 'held',
       pagePath: '/a/x',
+      grantState: publicGrant,
       renames: [{ fromPath: '/a', toPath: '/b' }],
     };
 
@@ -1243,7 +1268,11 @@ describe('VaultDispatcher', () => {
         const { createVaultDispatcher } = await import('./vault-dispatcher');
         const dispatcher = createVaultDispatcher(
           buildMapper({ current: ['public'] }),
-          buildGate({ kind: 'write', pagePath: '/db/path' }),
+          buildGate({
+            kind: 'write',
+            pagePath: '/db/path',
+            grantState: publicGrant,
+          }),
         );
 
         await dispatcher.onPageChanged({
@@ -1288,11 +1317,15 @@ describe('VaultDispatcher', () => {
         previousNamespaces: ['public', 'group-kept'],
       } as const;
 
-      it('removes and upserts at the path the gate read from the DB when written', async () => {
+      it('removes at the event path and at the path the gate read from the DB, and upserts at the latter', async () => {
         const { createVaultDispatcher } = await import('./vault-dispatcher');
         const dispatcher = createVaultDispatcher(
           buildMapper({ current: ['group-kept'] }),
-          buildGate({ kind: 'write', pagePath: '/db/path' }),
+          buildGate({
+            kind: 'write',
+            pagePath: '/db/path',
+            grantState: publicGrant,
+          }),
         );
 
         await dispatcher.onPageChanged({
@@ -1301,8 +1334,9 @@ describe('VaultDispatcher', () => {
         });
         await vi.runAllTimersAsync();
 
-        expect(writtenTargets(createSpy)).toEqual([
+        expect(writtenTargets(createSpy).sort()).toEqual([
           'remove public /db/path',
+          'remove public /event/path',
           'upsert group-kept /db/path',
         ]);
       });
@@ -1314,6 +1348,7 @@ describe('VaultDispatcher', () => {
           buildGate({
             kind: 'held',
             pagePath: '/a/x/y',
+            grantState: publicGrant,
             renames: [
               { fromPath: '/a', toPath: '/b' },
               { fromPath: '/a/x', toPath: '/c' },
@@ -1336,8 +1371,12 @@ describe('VaultDispatcher', () => {
 
       it('removes at both sides of a stopped rename the page is in, and upserts only at the path the gate read', async () => {
         const { createVaultDispatcher } = await import('./vault-dispatcher');
-        const gate = buildGate({ kind: 'write', pagePath: '/from/x' });
-        gate.renamesCovering.mockResolvedValue([
+        const gate = buildGate({
+          kind: 'write',
+          pagePath: '/from/x',
+          grantState: publicGrant,
+        });
+        gate.renamesInProgress.mockResolvedValue([
           { fromPath: '/from', toPath: '/to' },
         ]);
         const dispatcher = createVaultDispatcher(
@@ -1363,9 +1402,10 @@ describe('VaultDispatcher', () => {
         const gate = buildGate({
           kind: 'held',
           pagePath: '/a/x/y',
+          grantState: publicGrant,
           renames: [{ fromPath: '/a', toPath: '/b' }],
         });
-        gate.renamesCovering.mockResolvedValue([
+        gate.renamesInProgress.mockResolvedValue([
           { fromPath: '/a/x', toPath: '/c' },
         ]);
         const dispatcher = createVaultDispatcher(
@@ -1390,12 +1430,16 @@ describe('VaultDispatcher', () => {
         const { createVaultDispatcher } = await import('./vault-dispatcher');
         let renameRecorded = true;
         const gate = buildGate();
-        gate.renamesCovering.mockImplementation(async () =>
+        gate.renamesInProgress.mockImplementation(async () =>
           renameRecorded ? [{ fromPath: '/from', toPath: '/to' }] : [],
         );
         gate.admit.mockImplementation(() => {
           renameRecorded = false;
-          return Promise.resolve({ kind: 'write', pagePath: '/to/x' });
+          return Promise.resolve({
+            kind: 'write',
+            pagePath: '/to/x',
+            grantState: publicGrant,
+          });
         });
         const dispatcher = createVaultDispatcher(
           buildMapper({ current: ['group-kept'] }),
@@ -1417,8 +1461,12 @@ describe('VaultDispatcher', () => {
 
       it('still removes and upserts at the path the gate read when the renames over the page cannot be read', async () => {
         const { createVaultDispatcher } = await import('./vault-dispatcher');
-        const gate = buildGate({ kind: 'write', pagePath: '/from/x' });
-        gate.renamesCovering.mockRejectedValue(new Error('db down'));
+        const gate = buildGate({
+          kind: 'write',
+          pagePath: '/from/x',
+          grantState: publicGrant,
+        });
+        gate.renamesInProgress.mockRejectedValue(new Error('db down'));
         const dispatcher = createVaultDispatcher(
           buildMapper({ current: ['group-kept'] }),
           gate,
@@ -1438,7 +1486,7 @@ describe('VaultDispatcher', () => {
         ]);
       });
 
-      it('still removes at the event path when the page is gone from the DB', async () => {
+      it('removes a page gone from the DB from every previous namespace at the event path', async () => {
         const { createVaultDispatcher } = await import('./vault-dispatcher');
         const dispatcher = createVaultDispatcher(
           buildMapper({ current: ['group-kept'] }),
@@ -1451,7 +1499,8 @@ describe('VaultDispatcher', () => {
         });
         await vi.runAllTimersAsync();
 
-        expect(writtenTargets(createSpy)).toEqual([
+        expect(writtenTargets(createSpy).sort()).toEqual([
+          'remove group-kept /event/path',
           'remove public /event/path',
         ]);
       });
@@ -1558,7 +1607,11 @@ describe('VaultDispatcher', () => {
         previousNamespaces: ['public'],
       });
       await vi.advanceTimersByTimeAsync(0);
-      firstAdmission.resolve({ kind: 'write', pagePath: '/p' });
+      firstAdmission.resolve({
+        kind: 'write',
+        pagePath: '/p',
+        grantState: publicGrant,
+      });
       await Promise.all([update, aclChange]);
       await vi.runAllTimersAsync();
 
@@ -1585,7 +1638,11 @@ describe('VaultDispatcher', () => {
       });
       await vi.advanceTimersByTimeAsync(0);
       // A page moved to the trash is still in the DB, at its trash path.
-      firstAdmission.resolve({ kind: 'write', pagePath: '/trash/p' });
+      firstAdmission.resolve({
+        kind: 'write',
+        pagePath: '/trash/p',
+        grantState: publicGrant,
+      });
       await Promise.all([update, deletion]);
       await vi.runAllTimersAsync();
 
@@ -1609,13 +1666,171 @@ describe('VaultDispatcher', () => {
         newPath: '/new',
       });
       await vi.advanceTimersByTimeAsync(0);
-      firstAdmission.resolve({ kind: 'write', pagePath: '/old' });
+      firstAdmission.resolve({
+        kind: 'write',
+        pagePath: '/old',
+        grantState: publicGrant,
+      });
       await Promise.all([update, rename]);
       await vi.runAllTimersAsync();
 
       expect(
         writtenTargets(createSpy).filter((t) => t.startsWith('upsert')),
       ).toEqual(['upsert public /new']);
+    });
+  });
+
+  describe('an event whose page carries a grant older than the one in the DB', () => {
+    it.each([
+      ['an update', { type: 'update' } as const],
+      [
+        'a save that left no namespace by its own grant',
+        { type: 'acl-change', previousNamespaces: ['public'] } as const,
+      ],
+    ])('does not write %s back into a namespace a grant change removed the page from', async (_, event) => {
+      const { createVaultDispatcher } = await import('./vault-dispatcher');
+      const dispatcher = createVaultDispatcher(buildGrantMapper(), buildGate());
+      const stalePage = buildPage({ path: '/p', ...publicGrant });
+      const narrowedPage = buildPage({ path: '/p', ...ownerGrant });
+
+      await dispatcher.onPageChanged({
+        type: 'acl-change',
+        page: narrowedPage,
+        revisionId: 'rev-2',
+        previousNamespaces: ['public'],
+      });
+      await dispatcher.onPageChanged({
+        ...event,
+        page: stalePage,
+        revisionId: 'rev-1',
+      });
+      await vi.runAllTimersAsync();
+
+      expect(
+        writtenTargets(createSpy).filter((t) => t.startsWith('upsert')),
+      ).toEqual(['upsert only-me /p', 'upsert only-me /p']);
+    });
+
+    it('leaves the page only in the namespaces of its final grant when two grant changes are handled in the reverse order of their saves', async () => {
+      const { createVaultDispatcher } = await import('./vault-dispatcher');
+      const dispatcher = createVaultDispatcher(buildGrantMapper(), buildGate());
+      const firstSave = buildPage({ path: '/p', ...publicGrant });
+      const secondSave = buildPage({ path: '/p', ...ownerGrant });
+
+      await dispatcher.onPageChanged({
+        type: 'acl-change',
+        page: secondSave,
+        revisionId: 'rev-2',
+        previousNamespaces: ['public'],
+      });
+      await dispatcher.onPageChanged({
+        type: 'acl-change',
+        page: firstSave,
+        revisionId: 'rev-1',
+        previousNamespaces: ['only-me'],
+      });
+      await vi.runAllTimersAsync();
+
+      expect(writtenTargets(createSpy)).toEqual([
+        'remove public /p',
+        'upsert only-me /p',
+        'upsert only-me /p',
+      ]);
+    });
+
+    it('writes an update at the path and by the grant the gate read, not those the event carried', async () => {
+      const { createVaultDispatcher } = await import('./vault-dispatcher');
+      const dispatcher = createVaultDispatcher(
+        buildGrantMapper(),
+        buildGate({ kind: 'write', pagePath: '/b/x', grantState: ownerGrant }),
+      );
+
+      await dispatcher.onPageChanged({
+        type: 'update',
+        page: buildPage({ path: '/a/x', ...publicGrant }),
+        revisionId: 'rev-1',
+      });
+      await vi.runAllTimersAsync();
+
+      expect(writtenTargets(createSpy)).toEqual(['upsert only-me /b/x']);
+    });
+  });
+
+  describe('a grant change handled after the page moved', () => {
+    const aclChange = {
+      type: 'acl-change',
+      revisionId: 'rev-1',
+      previousNamespaces: ['public'],
+    } as const;
+
+    it.each([
+      ['renamed', '/new/x'],
+      ['moved to the trash', '/trash/old/x'],
+    ])('removes the page also at the path it had when its grant changed, after it was %s', async (_, pathNow) => {
+      const { createVaultDispatcher } = await import('./vault-dispatcher');
+      const dispatcher = createVaultDispatcher(
+        buildGrantMapper(),
+        buildGate({ kind: 'write', pagePath: pathNow, grantState: ownerGrant }),
+      );
+
+      await dispatcher.onPageChanged({
+        ...aclChange,
+        page: buildPage({ path: '/old/x', ...ownerGrant }),
+      });
+      await vi.runAllTimersAsync();
+
+      expect(writtenTargets(createSpy).sort()).toEqual(
+        [
+          'remove public /old/x',
+          `remove public ${pathNow}`,
+          `upsert only-me ${pathNow}`,
+        ].sort(),
+      );
+    });
+
+    it('removes at both sides of a stopped rename that covers only the path the page has now', async () => {
+      const { createVaultDispatcher } = await import('./vault-dispatcher');
+      const stopped = { fromPath: '/a', toPath: '/b' };
+      const gate = buildGate({
+        kind: 'write',
+        pagePath: '/a/x',
+        grantState: ownerGrant,
+      });
+      gate.renamesInProgress.mockResolvedValue([stopped]);
+      const dispatcher = createVaultDispatcher(buildGrantMapper(), gate);
+
+      await dispatcher.onPageChanged({
+        ...aclChange,
+        page: buildPage({ path: '/x', ...ownerGrant }),
+      });
+      await vi.runAllTimersAsync();
+
+      expect(writtenTargets(createSpy).sort()).toEqual([
+        'remove public /a/x',
+        'remove public /b/x',
+        'remove public /x',
+        'upsert only-me /a/x',
+      ]);
+    });
+
+    it('removes a page gone from the DB at both sides of the rename over the path it had', async () => {
+      const { createVaultDispatcher } = await import('./vault-dispatcher');
+      const gate = buildGate({ kind: 'gone' });
+      gate.renamesInProgress.mockResolvedValue([
+        { fromPath: '/a', toPath: '/b' },
+      ]);
+      const dispatcher = createVaultDispatcher(buildGrantMapper(), gate);
+
+      await dispatcher.onPageChanged({
+        ...aclChange,
+        page: buildPage({ path: '/a/x', ...ownerGrant }),
+      });
+      await vi.runAllTimersAsync();
+
+      expect(writtenTargets(createSpy).sort()).toEqual([
+        'remove public /a/x',
+        'remove public /b/x',
+      ]);
     });
   });
 
@@ -1639,7 +1854,11 @@ describe('VaultDispatcher', () => {
         newPrefix: '/b',
       });
       await vi.advanceTimersByTimeAsync(0);
-      firstAdmission.resolve({ kind: 'write', pagePath: '/a/x' });
+      firstAdmission.resolve({
+        kind: 'write',
+        pagePath: '/a/x',
+        grantState: publicGrant,
+      });
       await Promise.all([update, folderMove]);
       await vi.runAllTimersAsync();
 
@@ -1669,7 +1888,11 @@ describe('VaultDispatcher', () => {
         newPrefix: '/b',
       });
       await vi.advanceTimersByTimeAsync(0);
-      firstAdmission.resolve({ kind: 'write', pagePath: '/a/x' });
+      firstAdmission.resolve({
+        kind: 'write',
+        pagePath: '/a/x',
+        grantState: publicGrant,
+      });
       await Promise.all([aclChange, folderMove]);
       await vi.runAllTimersAsync();
 
@@ -1684,7 +1907,7 @@ describe('VaultDispatcher', () => {
       const { createVaultDispatcher } = await import('./vault-dispatcher');
       const gate = buildGate();
       const lookup = Promise.withResolvers<[]>();
-      gate.renamesCovering.mockReturnValueOnce(lookup.promise);
+      gate.renamesInProgress.mockReturnValueOnce(lookup.promise);
       const dispatcher = createVaultDispatcher(
         buildMapper({ current: ['public'] }),
         gate,
@@ -1893,7 +2116,11 @@ describe('VaultDispatcher', () => {
       await vi.advanceTimersByTimeAsync(0);
       const relocated = dispatcher.onPagesRelocated({ pages: [relocation] });
       await vi.advanceTimersByTimeAsync(0);
-      firstAdmission.resolve({ kind: 'write', pagePath: '/b/one' });
+      firstAdmission.resolve({
+        kind: 'write',
+        pagePath: '/b/one',
+        grantState: ownerGrant,
+      });
       await Promise.all([aclChange, relocated]);
 
       expect(writtenOpsByNamespace(createSpy)).toEqual([

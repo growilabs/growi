@@ -60,8 +60,8 @@ export type DispatchedPage = PageGrantState & {
  *   - 'update' — page body or metadata updated (ACL unchanged)
  *   - 'delete' — page deleted; pagePath contains the pre-deletion path
  *   - 'acl-change' — page saved together with its previous namespaces; the
- *     page is removed from those it left, and handled like 'update' when it
- *     left none
+ *     page is removed from those it left by the grant the rename gate reads,
+ *     and handled like 'update' when it left none
  */
 export type PageChangedEventType =
   | 'create'
@@ -72,7 +72,11 @@ export type PageChangedEventType =
 export interface PageChangedEvent {
   /** Type of change that occurred. */
   readonly type: PageChangedEventType;
-  /** The page object reflecting the current (post-change) state. */
+  /**
+   * The page as the event saw it. A delete or a grant change removes it at
+   * this path; create, update and acl-change write at the path and by the
+   * grant the rename gate reads, and use these only when the gate fails.
+   */
   readonly page: DispatchedPage;
   /** Revision ID of the current revision (undefined for delete events). */
   readonly revisionId?: string;
@@ -527,34 +531,59 @@ export const createVaultDispatcher = (
     }
   };
 
-  /** Falls back to the event's path, so a gate failure never stops a write. */
-  const admitOrFallBack = async (
-    pageId: string,
-    eventPath: string,
-  ): Promise<Admission> => {
+  /** Falls back to the event's path and grant, so a gate failure never stops a write. */
+  const admitOrFallBack = async (page: DispatchedPage): Promise<Admission> => {
+    const pageId = page._id.toString();
     try {
       return await gate.admit(pageId);
     } catch (error) {
       logger.warn(
         { error, pageId },
-        'vault-dispatcher: rename gate failed, writing at the event path',
+        'vault-dispatcher: rename gate failed, writing at the event path by the event grant',
       );
-      return { kind: 'write', pagePath: eventPath };
+      const { path, grant, grantedGroups, grantedUsers } = page;
+      return {
+        kind: 'write',
+        pagePath: path,
+        grantState: { grant, grantedGroups, grantedUsers },
+      };
     }
   };
 
   /** Reads no renames when the gate fails, so the removes are still written. */
-  const renamesCoveringOrNone = async (
-    pagePath: string,
+  const renamesInProgressOrNone = async (
+    pageId: string,
   ): Promise<ReadonlyArray<RenameRange>> => {
     try {
-      return await gate.renamesCovering(pagePath);
+      return await gate.renamesInProgress();
     } catch (error) {
       logger.warn(
-        { error, pagePath },
-        'vault-dispatcher: rename gate failed to read the renames over a page, removing at its path only',
+        { error, pageId },
+        'vault-dispatcher: rename gate failed to read the renames, removing at the page paths only',
       );
       return [];
+    }
+  };
+
+  /** The namespaces the page belongs to by the grant the gate read; none when it is gone. */
+  const admittedNamespacesOf = (
+    admission: Admission,
+  ): ReadonlyArray<Namespace> =>
+    admission.kind === 'gone'
+      ? []
+      : namespaceMapper.computePageNamespaces(admission.grantState).current;
+
+  /** Enqueues the upserts of a written admission; writes nothing otherwise. */
+  const enqueueAdmitted = (
+    pageId: string,
+    admission: Admission,
+    revisionId: string,
+  ): void => {
+    if (admission.kind !== 'write') {
+      return;
+    }
+    for (const ns of admittedNamespacesOf(admission)) {
+      enqueueUpsert(ns, { pageId, pagePath: admission.pagePath, revisionId });
     }
   };
 
@@ -575,14 +604,7 @@ export const createVaultDispatcher = (
       return;
     }
     await trackInFlight(async () => {
-      const admission = await admitOrFallBack(pageId, page.path);
-      if (admission.kind !== 'write') {
-        return;
-      }
-      const { current } = namespaceMapper.computePageNamespaces(page);
-      for (const ns of current) {
-        enqueueUpsert(ns, { pageId, pagePath: admission.pagePath, revisionId });
-      }
+      enqueueAdmitted(pageId, await admitOrFallBack(page), revisionId);
     });
   };
 
@@ -607,7 +629,7 @@ export const createVaultDispatcher = (
         // on either side of one (see growi-vault-gateway design.md, VaultDispatcher).
         const removePaths = pathsAcrossRenames(
           pagePath,
-          await renamesCoveringOrNone(pagePath),
+          await renamesInProgressOrNone(pageId),
         );
         await Promise.all(
           current.flatMap((ns) =>
@@ -625,36 +647,44 @@ export const createVaultDispatcher = (
     }
 
     if (type === 'acl-change') {
-      const { current } = namespaceMapper.computePageNamespaces(page);
-      // A namespace the page stays in gets no remove: removes and upserts
-      // are written concurrently, so their order is not guaranteed.
-      const leftNamespaces = (event.previousNamespaces ?? []).filter(
-        (ns) => !current.includes(ns),
-      );
-
-      if (leftNamespaces.length === 0) {
-        await upsertAdmitted(page, revisionId);
-        return;
-      }
-
       await trackInFlight(async () => {
         // Read before admitting: a rename that moves the page and finishes in
         // between is still known, and one starting later holds the page.
-        const coveringRenames = await renamesCoveringOrNone(pagePath);
-        const admission = await admitOrFallBack(pageId, pagePath);
+        const renamesBeforeAdmit = await renamesInProgressOrNone(pageId);
+        const admission = await admitOrFallBack(page);
+        // The event's grant may be older than a grant change already
+        // handled for the page (growi-vault-gateway Req 4.29). A namespace
+        // the page stays in gets no remove: removes and upserts are written
+        // concurrently, so their order is not guaranteed.
+        const current = admittedNamespacesOf(admission);
+        const leftNamespaces = (event.previousNamespaces ?? []).filter(
+          (ns) => !current.includes(ns),
+        );
+
+        if (leftNamespaces.length === 0) {
+          if (revisionId) {
+            enqueueAdmitted(pageId, admission, revisionId);
+          }
+          return;
+        }
+
         dropPendingUpserts([...leftNamespaces, ...current], pageId);
 
-        // A page in a rename's range, running or stopped, may sit on either
-        // side of it, so the left namespaces lose it at every reading of its
-        // path (growi-vault-gateway Req 4.20). A page gone from the DB is
-        // still removed where the event saw it.
-        const removePaths =
-          admission.kind === 'gone'
-            ? [pagePath]
-            : pathsAcrossRenames(admission.pagePath, [
-                ...(admission.kind === 'held' ? admission.renames : []),
-                ...coveringRenames,
-              ]);
+        // The file may still be where the page was when its grant changed, or
+        // already where it is now, on either side of a rename, running or
+        // stopped (growi-vault-gateway Req 4.20).
+        const renames = [
+          ...(admission.kind === 'held' ? admission.renames : []),
+          ...renamesBeforeAdmit,
+        ];
+        const removePaths = [
+          ...new Set([
+            ...pathsAcrossRenames(pagePath, renames),
+            ...(admission.kind === 'gone'
+              ? []
+              : pathsAcrossRenames(admission.pagePath, renames)),
+          ]),
+        ];
         const removes = leftNamespaces.flatMap((ns) =>
           removePaths.map((removePath) =>
             writeInstruction(
