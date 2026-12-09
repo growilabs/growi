@@ -111,7 +111,7 @@
   - _Boundary: CoreService_
 
 - [ ] 4. REST の API
-- [ ] 4.1 保留中の案と AI の記録の REST の API を作り、起動時に登録する
+- [x] 4.1 保留中の案と AI の記録の REST の API を作り、起動時に登録する
   - 取得・進める・やめる・AI の記録の取得の 4 つを、決まった middleware の順で作る。書く API は読み取り専用ユーザーを受け付けない。見えない・存在しない・Proposal 作成者でない、を同じ 404 にする。AI の機能の有効・無効にかかわらず動く
   - 進める route は、`addActivity` が作った activity を `{ kind: 'request', activityId: res.locals.activity._id }` として 3.5 に渡し、自分では activity を記録しない。core の `ServiceError` のすべての値を、design の「core の誤りの対応表」の HTTP の状態と code で返す（オリジナルを断られたときの 409 `based_on_unavailable` / `based_on_operation_not_eligible` と、`not-found`・`not-open`・`reviewers-disabled`・`reviewer-not-found` を予期しない誤りとして返す 500 `core_unexpected_error` を含む）
   - router の factory は 3.7 の `createCoreServiceGetter(crowi)` を 1 回呼び、得た core のサービスを 3.5 に渡す
@@ -249,3 +249,5 @@
 - 3.4（5.2 への申し送り）: `proposeChanges` は予期しない例外（`countByRun`・`loadLedger`・`resolveOperations`・保留の記録の保存の失敗）をそのまま投げる。5.2 の道具が捕まえて結果の値にする。design.md の Error Strategy の「code は返さず」と、`ProposeChangesToolOutput` の `code` が必須であることが食い違うので、5.2 でどちらに合わせるかを決める。
 - 3.5: 保留中の案のサービスは `server/services/held-draft-service.ts` の `createHeldDraftService({ coreService })`（router の内側だけで使う）。1.3 の申し送りは次のように決めた。進めて作ったあとの `aiSuggestedOperationKeys` は core の `key` に置き換える。`acknowledgedNarrowerReadPageIds` は使わないので消した。保留の期限まで `CONFIRM_LEASE_MS` 以内の案は断る。作業の期限を先に取ってから確かめ直し、止めるときは held に戻す。記録が欠けて保留になった案も「確かめた」が要る（要件 5.6・5.8）。4.1 は `DraftError` の `core-rejected` を HTTP の状態と code に直す。
 - 3.5（ユーザーに確かめる）: 「確かめた」は真偽値だけで、どの一覧を確かめたかを持たない。2 度押しなどで、新しく見つかった一覧を Proposal 作成者が見ないまま作られうる。`returnToHeld` と `completeConfirm` は作業の期限をどの求めが持つかを確かめない（core が 2 分以上かかったときの限界）。
+- 4.1: REST の API は `/_api/v3/change-proposal-ai`（drafts/:id、drafts/:id/confirm、drafts/:id/cancel、records/:proposalId）。読む API は、形の崩れた ID も同じ 404 にするため入力の検査を置かない。`access.ts` の書く API の middleware の並びと `requestTrigger` は core の `routes/write-access.ts` の写し（core の barrel が export していないため）。
+- 4.1（6.5 への申し送り）: 4.1 の時点で `lint:i18n` の使われていないキーが 1677 で baseline 1558 を超える。1.4 の 48 キーだけでは超過の 119 を説明しきれないので、6.5 で base の時点の数と比べて原因を確かめる。

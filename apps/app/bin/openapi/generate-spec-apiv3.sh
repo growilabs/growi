@@ -36,6 +36,7 @@ swagger-jsdoc \
   "${APP_PATH}/src/features/inline-comment/server/routes/*.ts" \
   "${APP_PATH}/src/features/change-proposal/server/routes/*.ts" \
   "${APP_PATH}/src/features/change-proposal/server/routes/admin/*.ts" \
+  "${APP_PATH}/src/features/change-proposal-ai/server/routes/*.ts" \
   "${APP_PATH}/src/server/routes/apiv3/**/*.{js,ts}" \
   "${APP_PATH}/src/server/routes/login.js" \
   "${APP_PATH}/src/server/models/openapi/**/*.{js,ts}"
