@@ -6,6 +6,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { ChatStatus } from 'ai';
 import { mock } from 'vitest-mock-extended';
 
+import type { CustomUIMessage } from '~/features/mastra/interfaces/chat-message';
 import type { ChatModelsResponse } from '~/features/mastra/interfaces/chat-models-response';
 import type {
   IFormattedSearchResult,
@@ -23,16 +24,17 @@ const sendMessage = vi.fn();
 // the error-recovery wiring can be asserted.
 const { chatState, regenerate, clearError } = vi.hoisted(() => {
   const chatState: {
+    messages: CustomUIMessage[];
     status: ChatStatus | undefined;
     error: Error | undefined;
-  } = { status: undefined, error: undefined };
+  } = { messages: [], status: undefined, error: undefined };
   return { chatState, regenerate: vi.fn(), clearError: vi.fn() };
 });
 
 // @ai-sdk/react useChat: a controllable object exposing the sendMessage spy.
 vi.mock('@ai-sdk/react', () => ({
   useChat: () => ({
-    messages: [],
+    messages: chatState.messages,
     sendMessage,
     status: chatState.status,
     regenerate,
@@ -199,6 +201,30 @@ const setSearchResult = (
   };
 };
 
+// The card fetches its own state from the API; the wiring under test here is
+// which part reaches it and which send function it gets.
+const { toolPartProps } = vi.hoisted(() => ({
+  toolPartProps: [] as Array<{
+    part: { state: string; output?: unknown };
+    sendMessage: (
+      message: { readonly text: string },
+      options?: { readonly body?: object },
+    ) => Promise<void>;
+  }>,
+}));
+vi.mock('~/features/change-proposal-ai/client/chat', () => ({
+  ProposeChangesToolPart: (props: {
+    part: { state: string; output?: unknown };
+    sendMessage: (
+      message: { readonly text: string },
+      options?: { readonly body?: object },
+    ) => Promise<void>;
+  }) => {
+    toolPartProps.push(props);
+    return <div data-testid="propose-changes-tool-part" />;
+  },
+}));
+
 // i18n: return the key itself so the placeholder assertion is deterministic.
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
@@ -280,6 +306,7 @@ beforeEach(() => {
   scheduleToPut.mockClear();
   createMastraChatTransport.mockClear();
   searchState.current = { data: undefined, isLoading: false };
+  chatState.messages = [];
   chatState.status = undefined;
   chatState.error = undefined;
   // Default: models resolved across TWO providers (openai + anthropic), with a
@@ -687,5 +714,125 @@ describe('ChatSidebar — empty input is not submittable', () => {
     await submitViaEvent(container);
 
     expect(sendMessage).not.toHaveBeenCalled();
+  });
+});
+
+describe('ChatSidebar — write-tool results (change-proposal-ai-agent 6.5)', () => {
+  const proposeOutput = {
+    result: 'proposed',
+    proposalId: '0123456789abcdef01234567',
+    operations: [
+      { key: 'k1', type: 'edit', path: '/Docs/Beta', status: 'pending' },
+    ],
+  } as const;
+
+  // A conversation reopened from memory: the saved messages carry the tool
+  // results as output-available parts.
+  const reopenedConversation = (): CustomUIMessage[] => [
+    {
+      id: 'm-user',
+      role: 'user',
+      parts: [{ type: 'text', text: 'Fix the typo in /Docs/Beta' }],
+    },
+    {
+      id: 'm-assistant',
+      role: 'assistant',
+      parts: [
+        {
+          type: 'tool-getPageContentTool',
+          toolCallId: 'call-read',
+          state: 'output-available',
+          input: {},
+          output: {
+            result: 'ok',
+            page: { pageId: 'p2', path: '/Docs/Beta', totalLines: 3 },
+          },
+        },
+        {
+          type: 'tool-proposeChangesTool',
+          toolCallId: 'call-write',
+          state: 'output-available',
+          input: {},
+          output: proposeOutput,
+        },
+        { type: 'text', text: 'I proposed the change.' },
+      ],
+    },
+  ];
+
+  beforeEach(() => {
+    toolPartProps.length = 0;
+  });
+
+  const followUp = {
+    body: {
+      proposalBase: {
+        proposalId: proposeOutput.proposalId,
+        relation: 'follow-up',
+        operationKeys: ['k1'],
+      },
+    },
+  };
+
+  it('renders the write-tool part with its output', () => {
+    chatState.messages = reopenedConversation();
+
+    render(<ChatSidebar />);
+
+    expect(screen.getAllByTestId('propose-changes-tool-part')).toHaveLength(1);
+    const props = toolPartProps.at(-1);
+    expect(props?.part.state).toBe('output-available');
+    expect(props?.part.output).toEqual(proposeOutput);
+  });
+
+  it.each<[string, ChatStatus | undefined]>([
+    ['ready', 'ready'],
+    ['not started', undefined],
+  ])('lets the card send a request when the chat is %s', async (_label, status) => {
+    chatState.status = status;
+    chatState.messages = reopenedConversation();
+    render(<ChatSidebar />);
+
+    await toolPartProps.at(-1)?.sendMessage({ text: 'Follow up' }, followUp);
+
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    expect(sendMessage).toHaveBeenCalledWith({ text: 'Follow up' }, followUp);
+  });
+
+  it.each<ChatStatus>([
+    'submitted',
+    'streaming',
+  ])('does not let the card send a request while the chat is %s', async (status) => {
+    chatState.status = status;
+    chatState.messages = reopenedConversation();
+    render(<ChatSidebar />);
+
+    await toolPartProps.at(-1)?.sendMessage({ text: 'Follow up' }, followUp);
+
+    expect(sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('keeps the referenced-pages list to the pages the assistant read', () => {
+    chatState.messages = reopenedConversation();
+
+    render(<ChatSidebar />);
+
+    // One sources block, listing only the page read via getPageContent.
+    expect(screen.getAllByText('ai_sidebar.sources')).toHaveLength(1);
+    expect(screen.getByText('I proposed the change.')).toBeTruthy();
+  });
+
+  it('renders no card for a conversation without write-tool results', () => {
+    chatState.messages = [
+      {
+        id: 'm-assistant',
+        role: 'assistant',
+        parts: [{ type: 'text', text: 'Hello' }],
+      },
+    ];
+
+    render(<ChatSidebar />);
+
+    expect(screen.queryByTestId('propose-changes-tool-part')).toBeNull();
   });
 });

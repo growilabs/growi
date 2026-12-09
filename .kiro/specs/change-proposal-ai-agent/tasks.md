@@ -185,7 +185,7 @@
   - AI の提案が最初は選ばれていないこと、「確かめた」が要ること、置き場所の候補を選べること、出し直し、進めたあとの切り替えを部品の試験で確かめている
   - _Requirements: 3.7, 4.6, 4.7, 5.7, 5.8, 8.1, 8.6, 8.7, 13.5_
   - _Depends: 6.1, 6.2_
-- [ ] 6.5 チャット画面に組み込む
+- [x] 6.5 チャット画面に組み込む
   - 道具の結果の部品から、作った案なら 6.3、保留なら 6.4 を出し、断った結果と知らない形の結果では何も出さない。チャット画面の部品の分岐を 1 つ足し、作り直しのために送信の関数を渡す
   - 過去の会話を開き直したときに案を表す表示が今の状態で出ること、知らない形の結果で何も出ないこと、参照したページの一覧の表示が変わらないことを部品の試験で確かめ、未使用のキーの検査（`lint:i18n`）が baseline を引き上げずに通っている
   - _Requirements: 8.1, 8.5, 12.1, 12.2, 12.3_
@@ -282,3 +282,4 @@
 - 6.2: `OperationRow`（`client/chat/`）は core の OperationView と保留中の案の Change オペレーションの両方を受け取る。差分の文言は viewer の `change_proposal_viewer.operation.*` を使い、チャットに足したのは新規作成の本文の `show_body`・`hide_body` だけ。`OperationDiff` の差分表示は viewer の `UnifiedDiffView` とほぼ同じ写しで、scss が無いのでファイルの見出しと枠が viewer とずれる。core の `client/shared/` へ移して共有するのが望ましい（§6 の simplify か後続で扱う）。
 - 6.3: `ProposalCard`（`client/chat/`、props は `{ proposalId, sendMessage }`）。core の書く API が断る code（`notfound`・`not_open`・`user_not_allowed`）は `client/chat/operation-outcomes.ts` の表で `change_proposal_chat.action_error.*` に引く。`requestFromAi`（後続・見直しの依頼の送信）の失敗は受け止めていないので、6.5 でチャットが送信の誤りを出すかを確かめる。
 - 6.4: `HeldDraftCard`（props は `{ draftId, sendMessage }`）。画面に出す一覧と送る `pageIds` は同じ値から作る。`proposing` の案もボタンを押せる（作業の期限内ならサーバーが 409 `not_held` を返す）。やめた案と見つからない案は `confirm_error.not_held` を 1 行出す。「やめて AI に頼み直す」はやめるだけで、メッセージは送らない。
+- 6.5: ChatSidebar には分岐 1 つに加えて、応答中かどうかの判定 `isBusy` と、応答中は送らない送信関数 `sendWhenIdle` を足した（design の「分岐を 1 つ足すだけ」から数行はみ出す。カードのボタンが応答中に送ると 2 つの応答が混ざるため）。カードには `sendWhenIdle` を渡す。`lint:i18n` の使われていないキーは 1527（base の時点と同じ、baseline 1558）。4.1 のときの超過は、文字列を関数で返していたキーを検査が見つけられなかったためで、今は解消した。

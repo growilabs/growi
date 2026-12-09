@@ -43,6 +43,7 @@ import {
 } from '~/components/ai-elements/reasoning';
 import { Response } from '~/components/ai-elements/response';
 import { Button } from '~/components/ui/button';
+import { ProposeChangesToolPart } from '~/features/change-proposal-ai/client/chat';
 import {
   PageMentionInput,
   type PageMentionInputHandle,
@@ -226,12 +227,24 @@ export const ChatSidebar = (): JSX.Element => {
     setMessages(savedMessages);
   }, [savedMessages, setMessages]);
 
+  // The input stays editable while the assistant responds so the user can
+  // compose the next message, but starting a new request is suppressed until
+  // the current one settles: the chat runs one request at a time. This guards
+  // the submit button, the keymap's Enter→requestSubmit path (#5) and the
+  // requests the change-proposal cards send.
+  const isBusy = status === 'submitted' || status === 'streaming';
+  const sendWhenIdle = useCallback(
+    (
+      message: { readonly text: string },
+      options?: { readonly body?: object },
+    ): Promise<void> =>
+      isBusy ? Promise.resolve() : sendMessage(message, options),
+    [isBusy, sendMessage],
+  );
+
   const handleSubmit = (message: PromptInputMessage) => {
-    // The input stays editable while the assistant responds so the user can
-    // compose the next message, but starting a new request is suppressed until
-    // the current one settles. This guards both the submit button and the
-    // keymap's Enter→requestSubmit path against double-sending while busy (#5).
-    if (status === 'submitted' || status === 'streaming') {
+    // Keep the composed text when nothing is sent.
+    if (isBusy) {
       return;
     }
     // Nothing to send for an empty (or whitespace-only) message.
@@ -327,6 +340,14 @@ export const ChatSidebar = (): JSX.Element => {
                             <ReasoningTrigger />
                             <ReasoningContent>{part.text}</ReasoningContent>
                           </Reasoning>
+                        );
+                      case 'tool-proposeChangesTool':
+                        return (
+                          <ProposeChangesToolPart
+                            key={part.toolCallId}
+                            part={part}
+                            sendMessage={sendWhenIdle}
+                          />
                         );
                       default:
                         return null;

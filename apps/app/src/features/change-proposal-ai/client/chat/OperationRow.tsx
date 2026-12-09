@@ -60,16 +60,6 @@ export const OperationRow = ({ operation }: Props): JSX.Element => {
   };
 
   const hasDetail = type === 'edit' || type === 'create';
-  const toggleLabelKey = (): string => {
-    if (type === 'create') {
-      return isOpen
-        ? 'change_proposal_chat.operation.hide_body'
-        : 'change_proposal_chat.operation.show_body';
-    }
-    return isOpen
-      ? 'change_proposal_viewer.operation.hide_diff'
-      : 'change_proposal_viewer.operation.show_diff';
-  };
 
   return (
     <div className="d-flex flex-column gap-1">
@@ -97,7 +87,15 @@ export const OperationRow = ({ operation }: Props): JSX.Element => {
             aria-expanded={isOpen}
             onClick={() => setIsOpen((prev) => !prev)}
           >
-            {t(toggleLabelKey())}
+            {t(
+              type === 'create'
+                ? isOpen
+                  ? 'change_proposal_chat.operation.hide_body'
+                  : 'change_proposal_chat.operation.show_body'
+                : isOpen
+                  ? 'change_proposal_viewer.operation.hide_diff'
+                  : 'change_proposal_viewer.operation.show_diff',
+            )}
           </button>
           {isOpen && <OperationDiff operation={operation} />}
         </div>
