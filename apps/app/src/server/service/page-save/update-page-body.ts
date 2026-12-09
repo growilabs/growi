@@ -120,10 +120,11 @@ const rereadPage = async (
 const isLostRace = (err: unknown): boolean =>
   err instanceof RevisionConflictError || err instanceof PageGrantConflictError;
 
-// updatePage saves part of the tree move (parent, ancestors) before the
+// A save moving a page onto the tree writes its ancestors before the
 // conditional revision write, and a retry from the re-read page would skip the
-// rest of that move. Such saves are not conditional on the revision and are not
-// retried; a grant changed since the read still refuses them.
+// rest of that move. Saves moving off the tree are treated the same way. Such
+// saves are not conditional on the revision and are not retried; a grant
+// changed since the read still refuses them.
 const movesBetweenTreeAndRestricted = (
   page: HydratedDocument<PageDocument>,
   options: UpdatePageBodyHumanOptions,
