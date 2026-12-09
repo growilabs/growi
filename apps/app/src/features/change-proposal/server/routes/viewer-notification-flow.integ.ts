@@ -6,7 +6,6 @@ import { getInstance } from '^/test/setup/crowi';
 
 import { SupportedAction } from '~/interfaces/activity';
 import type Crowi from '~/server/crowi';
-import { InAppNotification } from '~/server/models/in-app-notification';
 import { setup as setupInAppNotificationRouter } from '~/server/routes/apiv3/in-app-notification';
 import addCustomFunctionToResponse from '~/server/routes/apiv3/response';
 import { configManager } from '~/server/service/config-manager';
@@ -152,7 +151,9 @@ describe('change proposal notifications through the notification list API', () =
       select: { id: true },
     });
     const ids = proposals.map((p) => p.id);
-    await InAppNotification.deleteMany({ target: { $in: ids } });
+    await prisma.inappnotifications.deleteMany({
+      where: { target: { in: ids } },
+    });
     await prisma.activities.deleteMany({ where: { target: { in: ids } } });
     await prisma.changeproposals.deleteMany({ where: { id: { in: ids } } });
     await configManager.updateConfigs(
