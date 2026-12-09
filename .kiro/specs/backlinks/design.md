@@ -225,6 +225,7 @@ apps/app/src/features/backlinks/
 │   │       ├── pacing.ts           # backfill config validation, rest with the page-rate floor, checkpoint cadence, lease length
 │   │       ├── link-resolver.ts    # in-memory path->id map + permalink id set (one projection query per run)
 │   │       ├── page.ts             # one page: body read, size cap, extract, resolve, write; bounded retries
+│   │       ├── skipped-pages.ts    # pure: the skipped entries' done rule, the merge at a checkpoint, a run's work set
 │   │       ├── run.ts              # one claimed run: first-claim cutoff/total, paced walk, fenced checkpoints and endings
 │   │       ├── cron.ts             # CronService start poll: in-process guard, claim, self-stop, admin progress emitter
 │   │       ├── scope-request.ts    # validates the admin's start request (schema in interfaces/backfill-start-request.ts)
@@ -271,6 +272,9 @@ apps/app/src/features/backlinks/
   `PageLinkService.startBackfillPoll()`, which schedules the backfill poll only while a run is
   outstanding.
 - `apps/app/src/server/routes/apiv3/index.js` — register the backlinks route.
+- `apps/app/prisma/schema.prisma` — **(B3)** the `pagelinkbackfilljobs` model and its stored
+  `requestedScope` type; the run over skipped pages adds `skippedPageEntries`,
+  `skippedRunStartedAt`, `skippedRunOverCapUntil` and the scope's `ignoreSizeCap`.
 - `apps/app/src/interfaces/activity.ts` — **(B3)** the backfill's three admin audit actions
   (`ADMIN_BACKLINKS_BACKFILL_START` / `_STOP` / `_RESUME`, large action group), with their labels
   in every locale's `admin.json`.
@@ -409,9 +413,14 @@ other upsert.
 | 4.5 | Admin starts it from the admin settings and picks the scope | admin start endpoint (`adminRequired`) writes `requestedScope`; `BacklinksBackfillAdmin` scope picker | Backfill flow |
 | 4.6 | Progress shown while running; no second run | admin Socket.IO progress; start endpoint rejects while a run is active (status check); the atomic claim keeps one loop running | Backfill flow |
 | 4.7 | Partial coverage shown; wider re-run possible | `coverage` / `coveredSince` on the job; a run walks only the uncovered gap | Backfill flow |
-| 4.8 | Full coverage stated; no start offered | `coverage: all` -> status line only; start endpoint rejects | Backfill flow |
+| 4.8 | Full coverage stated; no start offered | `coverage: all` with no skipped page recorded -> status line only; start endpoint rejects a date scope at `all` | Backfill flow |
 | 4.9 | Admin can stop a run and continue it | `stopRequested` checked at each checkpoint; `stopped` status keeps the marker; resume re-requests the stored run | Backfill flow |
 | 4.10 | Processed / total while running; pages not included after a partial run | `runTotal` stored at the first claim; the uncovered count computed when the state is read, for a partial coverage only | Backfill flow |
+| 4.11 | Skipped pages recorded until indexed, saved or gone | `skippedPageEntries` on the job document, merged at each checkpoint; the done rule applied when the entries are read | Backfill flow |
+| 4.12 | Not-indexed count; the panel does not claim completeness | admin GET counts the entries not yet done; `indexState.hasSkippedPages` drives the panel notice | Backfill flow |
+| 4.13 | A run over skipped pages only, at any coverage | the `skipped` scope; the start endpoint accepts it at `all` | Backfill flow |
+| 4.14 | Opt-in: index over-limit pages too, at most 100 per run | `ignoreSizeCap` on the `skipped` scope; the over-limit cutoff fixed at the first claim | Backfill flow |
+| 4.15 | Failed pages retried in every run over skipped pages | the work set takes every `failed` entry | Backfill flow |
 | 5.1 | Links survive rename/move | resolveToPageIds redirect-following + `_id`-stable cache | Reconcile notes |
 | 5.2 | Descendants re-associated | same (each descendant keeps `_id`) | Reconcile notes |
 | 5.3 | Unresolvable move → broken | absent from the resolveToPageIds map → `toPage: null` → broken state | Read flow |
@@ -903,7 +912,7 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
 | Field | Detail |
 |-------|--------|
 | Intent | Online, administrator-started backfill of `PageLink` rows for pre-existing pages | 
-| Requirements | 4.1, 4.2, 4.3, 4.4, 4.6, 4.7, 4.9 |
+| Requirements | 4.1, 4.2, 4.3, 4.4, 4.6, 4.7, 4.9, 4.11, 4.13, 4.14, 4.15 |
 
 **Responsibilities & Constraints**
 - Runs as a **self-paced loop**, not a chunk per cron tick. The `CronService` (node-cron) poll only
@@ -980,16 +989,18 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
     - **The cost: a byte cap also skips long text.** Bytes are a proxy for parse time, and text
       costs about 3× less per KiB than table-dense bodies through the page cycle (about 1.1
       against 3.5–4.2 ms/KiB). So 160 KiB also skips text pages that would stall for only
-      0.2–0.3 s, and those pages lose their outbound links until their next save (4.2).
+      0.2–0.3 s, and those pages lose their outbound links until their next save or a run over
+        skipped pages with the opt-in (4.14).
       - In B3.4's assumed body mix, that is the 1% "huge" class (about 195 KiB of text).
       - The real share is unknown: no real page-size data was available.
       - Each run counts its skipped pages and logs each one with its size, so the first real runs
         show the share. An operator can raise the cap.
       - If the share is meaningful, the follow-up is a cost estimate made before parsing from the
         body's table content, which skips only pages predicted to stall.
-  - **A skipped page** is logged (page id, size, cap) and counted in the job document's
-    `skippedPages`, so the gap is visible rather than silent. Its rows stay as they are, and it
-    is indexed on its next save.
+  - **A skipped page** is logged (page id, size, cap), counted in the run's `skippedPages`, and
+    recorded as an `over_cap` entry in `skippedPageEntries`, so the gap is visible rather than
+    silent and can be indexed later (see "Skipped pages and the run over them"). Its rows stay as
+    they are until then, or until its next save.
   - **Not shared with the live listener.** The save-time listener parses a body because a user
     just saved it, one page per save, the same exposure the page's own rendering already has;
     skipping there would silently drop the links of a page someone is actively editing. The
@@ -1014,8 +1025,9 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
     lease"). A lower configured duty lengthens the lease with the rest.
 - **Failing page**: an error on a page (body read, parse or write) is retried in place up to 5
   attempts with a 5 s backoff, the live drain's `MAX_UPSERT_ATTEMPTS` shape, enough to ride out a
-  replica-set failover. Then the page is logged, counted in `skippedPages`, and the walk moves on,
-  so a page that keeps failing cannot stall it; it is indexed on its next save. If the database is
+  replica-set failover. Then the page is logged, counted in `skippedPages`, recorded as a `failed`
+  entry in `skippedPageEntries`, and the walk moves on, so a page that keeps failing cannot stall
+  it; a later run over skipped pages retries it, and so does its next save. If the database is
   down rather than the page bad, the next checkpoint write fails too, the run ends `failed`, and
   the pages skipped since the last saved marker are redone on retry (see "Failed run" below for
   when a retry happens). **Known gap:** a page that
@@ -1110,7 +1122,8 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
     key, plus one read when it does not win the claim.
 - Input: keyset batches of 100 pages (`Page.find({ ...range filter, _id: { $gt: marker } })
   .sort({ _id: 1 }).limit(100)`), restricted to the run's `updatedAt` range and starting after the
-  progress marker; body via the page's revision. Batches are re-queried rather than read from one
+  progress marker; body via the page's revision. A run over skipped pages uses its work set's ids
+  (`_id: { $in }`) in place of the `updatedAt` range, with the same marker and order. Batches are re-queried rather than read from one
   long-lived cursor, because the rests between pages could outlast the server's idle cursor
   timeout; resuming after the marker then needs nothing extra. The loop walks each batch page by
   page and rests after each page; there is no per-tick chunk.
@@ -1154,7 +1167,8 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
   poll runs in its own process and asks for one claim right away (see the Trigger); it does not
   wait for the run. The claim is atomic, the same path as resume after a crash or a lapsed lease.
   The endpoint rejects a request while a run is active (`requested`, `running` with a live lease,
-  or `failed` with a retry due) and when coverage is already `all`, and validates the scope (N a
+  or `failed` with a retry due), a date scope when coverage is already `all`, and a `skipped`
+  scope when no entry is recorded, and validates the scope (N a
   positive integer, the date not in the future). If the job document is missing, the endpoints
   recreate it through the boot upsert before reading or writing (see "If the document goes
   missing").
@@ -1168,7 +1182,8 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
   run has no lower bound and ends with coverage `all`.
 - **First claim of a run.** The loop treats a claimed job whose `runTotal` is null as a new run:
   it resolves the cutoff, counts `runTotal`, and in one fenced write stores both and resets the
-  marker, `processed` and `skippedPages`. A job with `runTotal` set is a resume (after Resume, a
+  marker, `processed` and `skippedPages`. A run over skipped pages resolves no cutoff; it fixes
+  its work set instead (see "Skipped pages and the run over them"). A job with `runTotal` set is a resume (after Resume, a
   crash, a lapsed lease or a failure) and continues from the marker. So a new start (B3.6) must
   clear `runCutoff`, `runTotal`, the marker and the counts along with writing the request;
   Resume keeps them.
@@ -1188,6 +1203,48 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
   the active run is, resets at the start of each run, and means nothing once the run ends.
   Coverage says what is finished and persists between runs. The marker is an `_id` position and cannot
   define an `updatedAt` range, so it cannot stand in for coverage.
+- **Skipped pages and the run over them (4.11–4.15).** A page a run skips stays inside the
+  coverage boundary, so no date scope reaches it again. The job document therefore records it, and
+  a separate scope walks the recorded pages.
+  - **Record.** `skippedPageEntries: { pageId, reason, skippedAt }[]`, where `reason` is `over_cap`
+    (the body is over the cap) or `failed` (every attempt failed). One entry per page: a later
+    skip of the same page replaces it.
+  - **Only the running loop writes the entries**, in the same fenced write as the checkpoint and
+    the endings: it adds the pages skipped since the last checkpoint and removes the entries of
+    the pages it indexed or found done (below), merged by `pageId` in one update. Start, Stop and
+    Resume never touch the entries, so they survive every later run (unlike `skippedPages`, which
+    a new run resets), and the save and delete paths are not changed. One run at a time is the
+    only writer, so there is no concurrent writer to lose an update to. The boot upsert inserts
+    an empty array. An entry is about 60 bytes, so the 16 MiB document holds about 250k of them,
+    far above any expected count; no cap is added.
+  - **Done rule, applied wherever the entries are read** (the admin GET's count and the first
+    claim of a run over skipped pages): an entry is done when its page no longer exists, no longer
+    matches `BACKFILL_PAGE_CONDITION` (trashed or empty), or has `updatedAt > skippedAt`. The last
+    case is a page saved after it was skipped, which the live listener indexed with no cap. It is
+    a pure function (`backfill/skipped-pages.ts`) over the entries and one projection query of
+    their pages (`_id`, `updatedAt`, `status`, `isEmpty`). Accepted: a page whose live indexing
+    also failed after that save counts as done too, and waits for its next save, as any page the
+    live path fails on already does (research.md).
+  - **The scope** is `{ kind: 'skipped', ignoreSizeCap }`, a fourth variant of the start request,
+    stored in `requestedScope` and kept by Resume. `ignoreSizeCap` exists only on this variant, so
+    no date scope can ask to ignore the cap.
+  - **Work set, fixed at the first claim** like `runCutoff`, so a resume or retry walks the same
+    pages: the first claim drops the done entries, then stores `skippedRunStartedAt` (the claim
+    time) and, when `ignoreSizeCap` is set, `skippedRunOverCapUntil` (the `skippedAt` of the 100th
+    oldest `over_cap` entry, or of the newest when there are fewer). The work set is every
+    `failed` entry with `skippedAt < skippedRunStartedAt`, plus, with `ignoreSizeCap`, the
+    `over_cap` entries with `skippedAt <= skippedRunOverCapUntil`; `runTotal` is its size. A page
+    the run skips again gets a new `skippedAt`, so it leaves the work set and a resume does not
+    retry it a second time. Without `ignoreSizeCap` the `over_cap` entries are not in the set and
+    stay recorded.
+  - **Walk.** The usual keyset batches over the work set's ids, in `_id` order after the marker,
+    with the usual pacing, checkpoints, claim and lease, Stop, Resume and retries. Per page, an
+    entry found done (the page was saved since the first claim) is removed without parsing. With
+    `ignoreSizeCap` the run indexes `over_cap` pages with no cap; each can stall the thread for its
+    whole parse (about 3.5–4.2 ms/KiB for table-dense bodies, so about 2.2–2.7 s at 640 KiB), and
+    the limit of 100 bounds how many such stalls one run makes, not how long each is.
+  - **Endings.** A run over skipped pages never changes `coverage`, `coveredSince` or
+    `completedAt`; `coverageAfterRun` does not apply to it.
 - **Counts shown to the admin.** While a run is active: processed pages
   of `runTotal`, the number of pages in the run's range, counted once at the first claim and stored
   on the job document so it does not move under the progress bar. The walk applies the range filter
@@ -1196,8 +1253,10 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
   out of the range is not walked). The display absorbs both rather than the walk: the percent is
   `floor(processed / runTotal × 100)` capped at 99 (0 while `runTotal` is 0) until the status is
   `complete`, and 100 only then; the count reads `min(processed, runTotal)` of `runTotal`; and
-  `skippedPages` is shown as its own count ("N pages skipped; indexed on their next save"), never
-  folded into the percent, so a finished run never reads as unfinished. After a partial run: the number of
+  `skippedPages` is shown as its own count, never folded into the percent, so a finished run never
+  reads as unfinished. Whenever an entry is recorded and not done: the number of pages not
+  indexed, and of those the `over_cap` ones (which decides whether the opt-in is offered), counted
+  by the done rule when the state is read, only while `skippedPageEntries` is not empty. After a partial run: the number of
   pages not included, which is the count of pages with `updatedAt < coveredSince`, so the line can
   say "about N older pages are not included". It is **computed when the state is read, not
   stored**, because pages are created and edited all the time and a stored figure would go stale.
@@ -1226,12 +1285,13 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
   | `failed`, no retry due | the last error; it is not retried | Resume, or a new scope + Start |
   | `stopped` | where it stopped (processed of `runTotal`) | Resume, or a new scope + Start |
   | `coverage: partial`, idle | "Backlinks are built only for the newer pages", then `<coveredSince>` and "about N" older pages not included, each on its own labelled line | scope picker + Start |
-  | `coverage: all` | "Backlinks are indexed for all pages (completed `<completedAt>`)" | none |
+  | `coverage: all`, no entry not done | "Backlinks are indexed for all pages (completed `<completedAt>`)" | none |
+  | any rest state above with entries not done | its line as above, except at `coverage: all`, where the "all pages" line is replaced by "completed `<completedAt>`" without claiming every page; plus "N pages are not indexed" | its controls as above (none at `all`), plus Start for skipped pages, with the opt-in "also index pages over the size limit (at most 100 per run)" offered only while an `over_cap` entry is not done, and its help text that the server may pause for a few seconds per large page, best run at a quiet time |
 
   The line stays after completion instead of hiding the whole section, so an admin who comes back can
   tell "finished" from "feature missing". The server enforces the same rules (the start endpoint
-  rejects while a run is active or when coverage is `all`); hiding the control is a convenience, not
-  the check.
+  rejects while a run is active, a date scope when coverage is `all`, and a `skipped` scope when
+  no entry is recorded); hiding the control is a convenience, not the check.
 - **Stop and resume.** Stop is an admin-owned `stopRequested` flag on the job document.
   - A request not yet claimed (`requested`) is cancelled, with coverage unchanged. A new run's
     request (`requestType` `start`) is cleared and the document returns to rest. A resumed run's request
@@ -1324,9 +1384,11 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
   (`$setOnInsert`: idle, `coverage: none`); the admin endpoints write the request (`requestedScope`,
   `requestedAt`, `requestType`, `stopRequested`) and `status`; the job writes everything else (`runCutoff`,
   `coverage`, `coveredSince`, progress marker, `processed`, `skippedPages`, `runTotal`,
+  `skippedPageEntries`, `skippedRunStartedAt`, `skippedRunOverCapUntil`,
   claim/lease, `completedAt`, `lastError`, `failedAttempts`, `retryAt`). Besides the request, the
   endpoints only ever reset job-written fields: Start clears the previous run (`runCutoff`,
-  `runTotal`, the marker and counts, `lastError`, the retry fields) and releases any claim; Resume
+  `runTotal`, the skipped-run fields, the marker and counts, `lastError`, the retry fields, but
+  never `skippedPageEntries`) and releases any claim; Resume
   resets the retry fields and clears `lastError`; Stop releases an expired or retry-waiting run's
   claim and retry fields. It is a document and not a config key because completion
   is state the job writes, not a setting an operator edits, and a copy in config could disagree
@@ -1371,10 +1433,16 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
 - The backlinks panel shows an "index still building / partial" state whenever coverage is not `all`
   or a run is active, so a gated or in-progress backfill is a visible gap and not a silent one; for
   a partial index it says that pages not edited since `coveredSince` are not included (4.4). The
-  coverage summary rides on `GET /page/backlinks` as `indexState: { coverage, coveredSince } | null`,
-  not on the admin endpoint, which is admin-only: one read of the job document with no page counts
-  and no boot upsert, and `null` when that read fails (the panel then shows no notice). No run is
-  ever outstanding at coverage `all`, so "coverage is not `all`" is the whole condition.
+  coverage summary rides on `GET /page/backlinks` as
+  `indexState: { coverage, coveredSince, hasSkippedPages } | null`, not on the admin endpoint,
+  which is admin-only: one read of the job document with no page counts and no boot upsert, and
+  `null` when that read fails (the panel then shows no notice). A date-scope run is never
+  outstanding at coverage `all`, so "coverage is not `all`" covers those. `hasSkippedPages` is
+  whether `skippedPageEntries` is non-empty; while it is, the panel says some pages may not be
+  included (4.12). It does not apply the done rule, because that needs a page query on every
+  backlinks read, so the notice can stay after every entry is done until the next run over skipped
+  pages removes them; the admin's count is exact. A run over skipped pages can be outstanding at
+  `all`; the entries it works on keep `hasSkippedPages` true meanwhile.
 
 ## Data Models
 

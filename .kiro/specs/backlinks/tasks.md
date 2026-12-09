@@ -782,6 +782,66 @@ Independent of B4/B5.
   - _Boundary: BacklinksBackfillAdmin, BacklinksPanel_
   - _Depends: B3.6, B1.11_
 
+- [ ] B3.8 Record skipped pages and run over them
+  - Add `skippedPageEntries` (`{ pageId, reason: 'over_cap' | 'failed', skippedAt }[]`),
+    `skippedRunStartedAt` and `skippedRunOverCapUntil` to the job model and schema, and an empty
+    array to the boot upsert. Start, Stop and Resume leave the entries alone; Start clears the
+    two skipped-run fields with the rest of the previous run
+  - In `backfill/page.ts`, return why a page was skipped. In the run, collect the skipped and
+    indexed page ids between checkpoints and merge them into the entries by `pageId` in the
+    checkpoint's and the endings' fenced write (add or replace a skipped page's entry, remove an
+    indexed page's), for every scope
+  - Add `backfill/skipped-pages.ts` (pure): the done rule (page gone, not matching
+    `BACKFILL_PAGE_CONDITION`, or `updatedAt > skippedAt`), the checkpoint merge, and the work set
+    from the entries and the two fields
+  - Add the `{ kind: 'skipped', ignoreSizeCap }` scope to the start request schema and the stored
+    scope. At the first claim of such a run, drop the done entries, fix `skippedRunStartedAt`,
+    `skippedRunOverCapUntil` (with `ignoreSizeCap`) and `runTotal`, and walk the work set's ids in
+    `_id` order after the marker, with no cap for `over_cap` pages when `ignoreSizeCap` is set.
+    Remove an entry found done during the walk without parsing. Leave `coverage`, `coveredSince`
+    and `completedAt` unchanged at its endings
+  - Done when: a run that skips pages leaves an entry per page with the right reason, and the
+    entries survive a new Start, Stop and Resume; a run over skipped pages indexes every `failed`
+    entry's page and removes the entry; without `ignoreSizeCap` the `over_cap` entries stay and
+    their bodies are not parsed; with it, at most the 100 oldest `over_cap` pages are indexed, and
+    with more than 100 a second run takes the rest; a page saved, trashed or deleted after its skip
+    is dropped without parsing; a page that fails again keeps its entry with a new `skippedAt` and is
+    not retried again by a resume of the same run; a stopped, crashed or failed run over skipped
+    pages resumes over the same work set and leaves the same entries as an uninterrupted one;
+    coverage is unchanged by such a run; the pure functions are table-tested
+  - _Requirements: 4.11, 4.13, 4.14, 4.15_
+  - _Boundary: PageLinkBackfillJob model, backfill run / page / skipped-pages_
+  - _Depends: B3.7_
+
+- [ ] B3.9 Accept the run over skipped pages in the admin endpoints and the panel state
+  - POST start accepts the `skipped` scope: refused while a run is active and when no entry is
+    recorded (a new refusal, apart from `already_complete`), accepted at any coverage; a date scope
+    is still refused at `all`. GET adds the number of pages not indexed and of `over_cap` ones,
+    counted by the done rule while the entries are not empty. The panel's `indexState` adds
+    `hasSkippedPages` (the entries are not empty; no page query)
+  - Done when: a `skipped` start is accepted at `coverage: all` with entries recorded and refused
+    with none or while a run is active; a date-scope start at `all` is still refused; GET's counts
+    exclude done entries; `indexState.hasSkippedPages` follows the entries; the audit rows are
+    recorded as for the other starts
+  - _Requirements: 4.12, 4.13_
+  - _Boundary: backlinks-backfill-admin routes, admin-commands, admin-state, panel-state_
+  - _Depends: B3.8_
+
+- [ ] B3.10 Show the not-indexed pages and the run over them in the admin settings and the panel
+  - Add the "N pages are not indexed" line to every rest state with entries not done, and at
+    `coverage: all` replace the "all pages" line so it no longer claims every page. Add Start for
+    skipped pages, and the opt-in "also index pages over the size limit (at most 100 per run)" only
+    while an `over_cap` entry is not done, with its help text: the server may pause for a few
+    seconds per large page, best run at a quiet time. Make the panel's notice say some pages may
+    not be included while `hasSkippedPages` is true. Update the `skipped` progress string, which says
+    skipped pages are indexed on their next save, and add the new strings, in every locale
+  - Done when component tests render the not-indexed line and the control in each rest state, the
+    opt-in only with `over_cap` entries, the start body for both opt-in values, no "all pages" claim
+    at `all` with entries, and the panel notice with `hasSkippedPages`
+  - _Requirements: 4.8, 4.12, 4.13, 4.14_
+  - _Boundary: BacklinksBackfillAdmin, BacklinksPanel_
+  - _Depends: B3.9_
+
 ---
 
 ## Story B4 — Link integrity across rename / move

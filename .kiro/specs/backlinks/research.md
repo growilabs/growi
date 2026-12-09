@@ -655,6 +655,59 @@
     latency backoff);
   - users report slowness during backfills (then off-thread parsing).
 
+### Decision: record skipped pages and let the admin run over them (B3.8–B3.10)
+
+- **Context**:
+  - Review of B3.4 (lowering the cap to 160 KiB) found that a skipped page was lost. Only a
+    per-run count (`skippedPages`, reset at the next Start) and a log line recorded it.
+  - Coverage still reached `all`, so the admin settings and the panel called the index complete.
+  - No later run reached the page: it sits inside the coverage boundary, and Start is refused at
+    `all`, so raising the cap and re-running did not help either. Only its next save indexed it.
+  - The reviewer asked that full coverage not be claimed while pages were skipped, that both kinds
+    of skipped page (over the cap, every attempt failed) can be indexed later, that they be kept
+    as page ids on the job document across Starts, and that an admin can opt in to ignoring the cap
+    for a small run. The options below were settled in PR #12461 (decisions D1–D8).
+- **Decision** (design.md, "Skipped pages and the run over them"):
+  - Entries `{ pageId, reason, skippedAt }` on the job document, written only by the running loop.
+  - A fourth scope, `{ kind: 'skipped', ignoreSizeCap }`, whose work set is the recorded pages.
+  - Coverage keeps its meaning (a date boundary). The not-indexed count sits beside it, and the run
+    over skipped pages is allowed at `all`.
+  - `failed` entries are retried in every such run; `over_cap` entries only with the opt-in, at most
+    100 per run, oldest first.
+  - An entry is done when its page is gone, no longer walkable, or saved after it was skipped,
+    decided when the entries are read.
+  - The same lifecycle as other runs, with the work set fixed at the first claim.
+- **Alternatives rejected**:
+  - **An "ignore the cap" flag on the date scopes.** It would allow `all` pages with no cap, each
+    page free to stall for seconds, which the small-run limit exists to prevent. On the `skipped`
+    scope alone the request cannot be built.
+  - **Coverage held short of `all` while an entry remains.** Coverage is a date boundary the
+    date scopes walk from; a page left over inside it is a different fact, and mixing the two
+    would make a date-scope Start walk the whole covered range again to reach a few pages.
+  - **Ids only, every skip treated the same.** The run could not tell the kinds apart: without the
+    opt-in it would read every over-cap body again only to skip it again, and the 100 limit would
+    have to count failed pages, so a few failures could block the opt-in.
+  - **Removing ids only in the run over skipped pages.** A page saved meanwhile is indexed by the
+    live path but keeps its id: the count stays high, an `over_cap` id may never leave if the
+    admin never opts in, and an opted-in run re-parses an already indexed large body.
+  - **Removing the id on the save path** (a filtered `$pull` at the end of each drain). It follows
+    the reviewer's "an id leaves once its page is indexed" exactly, but costs about one extra
+    database call per save, for as long as the feature exists, on every wiki, to cover a rare
+    case. An in-memory "no entries" flag cannot skip it: the backfill poll stops once no run is
+    outstanding, and with several instances a run on one adds entries the others never see.
+    Rejected for the read-time done rule, which costs nothing on saves. Its one difference: a page
+    whose live indexing also failed after that save counts as done, and waits for its next save,
+    as any page the live path fails on already does. The same holds for deleted pages, which the
+    done rule drops instead of the delete path, keeping the loop the only writer.
+  - **No marker, a resume taking "whatever is left".** It would recompute the 100 oldest over-cap
+    entries on each resume or retry, so one run could walk more than 100, and a page that failed
+    again inside the run would be retried again. Fixing the work set at the first claim keeps both
+    bounds and reuses the marker.
+- **Open, for the reviewer**:
+  - The panel shows its notice whenever an entry is recorded, without the done rule (that needs a
+    page query on every backlinks read), so it can stay after every entry is done until the next
+    run over skipped pages. The admin's count is exact.
+
 ### Decision: recognize permalink (`/{id}`) and same-wiki absolute-URL link targets
 
 - **Context**: Requirements 1.9–1.11 and 5.4 (added after the first design pass) extend recognition

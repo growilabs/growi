@@ -26,7 +26,8 @@ it, and keeps that information accurate and performant as the wiki changes.
 - Backlink relationships kept in sync as pages are created, edited, and deleted,
   so backlinks are fast and accurate at scale.
 - A process, started by an administrator, to backfill backlinks for pre-existing pages (all of
-  them, the newest N, or those edited after a given date).
+  them, the newest N, or those edited after a given date), and to index later the pages
+  it had to skip.
 - Link integrity when a page is renamed/moved: inbound links must follow the new
   path or be clearly flagged, not silently break.
 - Broken-link handling when a linked page is deleted (shown as broken, not
@@ -125,9 +126,14 @@ order of delivery is tracked separately in the implementation backlog.
 5. The Backlinks feature shall let an administrator, and only an administrator, start the process from the administration settings and choose its scope: all pages, the newest N pages, or the pages edited after a given date.
 6. While the process is running, the administration settings shall show its progress and shall not allow another run to be started.
 7. Where an earlier run covered only part of the pages, the administration settings shall show which pages are covered and shall let an administrator run the process again over a wider scope.
-8. When backlinks have been built for all pages, the administration settings shall say so and shall not offer to start the process again.
+8. When backlinks have been built for all pages and no skipped page is recorded (4.11), the administration settings shall say so and shall not offer to start the process again; while a skipped page is recorded, they shall offer only the run over skipped pages (4.13).
 9. While the process is running, the administration settings shall let an administrator stop it, and shall let an administrator continue a stopped run from where it stopped.
 10. The administration settings shall show how many pages a running or stopped run has processed out of how many are in its range, and, where coverage is partial, approximately how many pages are not yet included.
+11. When a run skips a page, because its body is over the size limit or because every attempt to index it failed, the Backlinks feature shall record the page and the reason, and shall keep the record across later runs until the page has been indexed, has been saved after it was skipped, or no longer exists.
+12. While a skipped page is recorded, the administration settings shall show how many pages are not indexed, and the backlinks panel shall not present the index as complete.
+13. While a skipped page is recorded and no run is active, the administration settings shall let an administrator start a run over the recorded pages only, whatever the coverage.
+14. Where an administrator opts in, a run over skipped pages shall also index the pages skipped for their size, ignoring the size limit, for at most 100 of them per run, oldest skip first; the administration settings shall say that the server may pause for a few seconds per large page while such a run works.
+15. A run over skipped pages shall retry the pages skipped because indexing failed whether or not the administrator opts in to ignoring the size limit.
 
 ### Requirement 5: Link integrity when a page is renamed or moved
 **Objective:** As an editor, I want links to a page to survive its rename or move, so that references are not silently broken.
