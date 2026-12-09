@@ -1,4 +1,4 @@
-import { InAppNotification } from '~/server/models/in-app-notification';
+import { prisma } from '~/utils/prisma';
 
 import type {
   ReviewRequestNotificationSnapshot,
@@ -9,7 +9,8 @@ type ReviewNotificationKind =
   | ReviewRequestNotificationSnapshot['kind']
   | ReviewResultNotificationSnapshot['kind'];
 
-const kindOf = (snapshot: string): unknown => {
+const kindOf = (snapshot: string | null): unknown => {
+  assert(snapshot != null);
   const parsed: unknown = JSON.parse(snapshot);
   return parsed != null && typeof parsed === 'object' && 'kind' in parsed
     ? parsed.kind
@@ -22,6 +23,9 @@ export const findReviewNotifications = async (
   kind: ReviewNotificationKind,
   where: { readonly target: string; readonly user?: string },
 ) =>
-  (await InAppNotification.find(where).sort({ _id: 1 }).lean().exec()).filter(
-    (n) => kindOf(n.snapshot) === kind,
-  );
+  (
+    await prisma.inappnotifications.findMany({
+      where: { target: where.target, userId: where.user },
+      orderBy: { id: 'asc' },
+    })
+  ).filter((n) => kindOf(n.snapshot) === kind);
