@@ -65,7 +65,7 @@ GROWI 本体に MCP サーバーを組み込み、claude.ai（web 版 Claude）�
 
 ## Specs (dependency order)
 
-- [ ] remote-mcp-server-route -- `POST /_api/v3/mcp` のマウント、既存 2 ツールの公開、有効化フラグ、回数制限、Activity 記録。この spec だけではリリースしない。Dependencies: none
+- [ ] remote-mcp-server-route -- `POST /_api/v3/mcp` のマウント、既存 2 ツールの公開、有効化フラグ、回数制限、Activity 記録。この spec だけではリリースしない。実装は完了し、PR #12415（統合ブランチ `feat/remote-mcp-server` 向け）でレビュー中。マージしたら、この項目を完了にする。Dependencies: none
 - [ ] remote-mcp-server-oauth -- OAuth 2.1 認可サーバー（well-known、authorize と同意画面、token、CIMD、連携中のアプリの一覧と失効）と `/_api/v3/mcp` の 401 チャレンジ。`remote-mcp-server-route` と合わせてリリースする。Dependencies: remote-mcp-server-route
 
 ## Future (brief はまだ作らない)

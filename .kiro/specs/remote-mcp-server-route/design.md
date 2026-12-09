@@ -41,7 +41,7 @@
 - 認可サーバーが発行するトークンの検証、401 への認可サーバーの案内の追加、well-known（`remote-mcp-server-oauth`）。
 - アクセストークンの発行・失効・一覧、`accessTokenParser` の約束。この spec は `accessTokenParser` を変更しない。MCP エンドポイント（`/_api/v3/mcp`）の認証では使わない。管理 API（`/_api/v3/mcp-settings`）は、他の管理 API と同じく `accessTokenParser` を使う。
 - 全文検索とページ閲覧の権限判定そのもの（`SearchService`、`Page.findByIdAndViewer` / `findByPathAndViewer`）。
-- エージェント用のツール（`fullTextSearchTool`、`getPageContentTool`、`limitedSearchTool`）の入出力の約束。取り出しの前後で変えない。
+- エージェント用のツール（`fullTextSearchTool`、`getPageContentTool`、`limitedSearchTool`）の入出力の約束。取り出しの前後で変えない。例外は、`getPageContentTool` の次の 3 点である（要件 8.1 の (a) と (b)。research.md の Decision）。入力の `pageId` は ObjectId の形式を検証する。`security:disableUserPages` が有効のとき、ユーザーページは `not_found_or_forbidden` になる。LLM に渡る説明文（ツールの description と、入力の `offset` の説明）のうち、`offset` を省いたときに返る内容の誤りを直した。出力の形は変えていない。
 - 監査ログの記録対象を決める仕組み（グループ、追加・除外の設定）。
 
 ### Allowed Dependencies
@@ -63,9 +63,10 @@
 - `isMcpAvailable` の条件の変更（有効で、かつサイト URL が設定済み）。認可サーバーのエンドポイントも、同じ関数で応答するかどうかを決める。
 - ルートの処理の順序の変更（認証より前に利用者単位の処理を置く、など）。
 
-次の変更は、`ai-agentic-search` と `change-proposal-ai-agent` の再確認を要する。
+次の変更は、`ai-agentic-search`、`suggest-path`、`change-proposal-ai-agent` の再確認を要する。
 
 - `searchPages` / `readPageContent` の結果の型の変更。エージェント用のツールが、この結果を既存の出力へ写している。
+- `searchPagesInputSchema` / `readPageContentInputSchema` の変更（入力の検証、項目の説明文）と、`readPageContent` がページを返す条件の変更。エージェント用のツールの入力のスキーマと閲覧の範囲が、そのまま変わる。suggest-path は `getPageContentTool` を使う。
 
 次の変更は、この spec の 3.6 の扱い（GrowiMcpServerFactory の `listChanged: false`）の見直しを要する。
 
@@ -225,12 +226,13 @@ features/shared-ai-tools/server/         # 新設。Mastra・MCP SDK・LLM の�
 
 - `features/mastra/server/services/mastra-modules/tools/full-text-search-tool.ts` — 中身を `features/shared-ai-tools` の `searchPages` の呼び出しに置き換える。出力は変えない。
 - `features/mastra/server/services/mastra-modules/tools/get-page-content-tool.ts` — 中身を `features/shared-ai-tools` の `readPageContent` の呼び出しに置き換える。出力は変えない。
+- `features/mastra/client/admin/AiSettings.tsx`、`AllowedModelsField.tsx`、`AzureOpenaiSettings.tsx` と、5 言語の `admin.json`（`ai_settings.agent_section_title`）— AI の設定の先頭に見出し「GROWI AI Agent」を足し、その下の見出しの段を 1 つずつ下げる（文字の大きさは変えない）。AI の設定の画面は `ai-provider-multi-vendor` の持ち物だが、同じページに MCP のセクションを並べた結果、2 つのセクションの区切りが要るので、この spec で変える。変えるのは見出しだけで、設定の項目と動作は変えない。
 - `pages/admin/ai.page.tsx` — `AiSettings` の下に、`features/mcp-server/client/admin` の `McpSettings` を並べる。`AiSettings` と同じく `dynamic` で読み込む（pages から feature の client を読み込む既存の書き方に合わせる）。
 - `server/crowi/express-init.js` — `bodyParser.json` の直後、セッションより前に、MCP のルートをマウントする 1 行を足す。既存の行は変えない。
 - `server/routes/apiv3/index.js` — `routerForAdmin` に `/mcp-settings` をマウントする。
 - `server/service/config-manager/config-definition.ts` — `app:mcpEnabled` を足す。
 - `features/rate-limiter/config/index.ts` — `defaultConfig` に `/_api/v3/mcp` を足す。パスは文字列で書かず、`features/mcp-server/interfaces/mcp-settings.ts` の `MCP_ENDPOINT_PATH` を読み込む。その結果、`features/mcp-server` が `features/rate-limiter` を読み込み、`features/rate-limiter` が `features/mcp-server` の定数を読み込む形になる。これは意図した形である。パスを 2 か所に書くと、片方だけ変えたときに、MCP が黙って既定の上限で数えられ、設計した上限が効かなくなる。読み込むのは、ほかの何も読み込まない定数と型だけのファイルなので、モジュールの読み込みの循環にはならない。
-- `features/rate-limiter/middleware/` と `features/rate-limiter/index.ts` — 設定の解決を関数に取り出し、`createEndpointLimiter`（`consumeUserPoints` と `consumeIpPoints` を持つ値を返す）を公開する。
+- `features/rate-limiter/middleware/` — 設定の解決を `endpoint-config.ts` に、計数を `consume-endpoint-points.ts` に取り出し、`middleware/index.ts` から `createEndpointLimiter`（`consumeUserPoints` と `consumeIpPoints` を持つ値を返す）を公開する。`features/rate-limiter/index.ts` は、`middleware` を丸ごと再公開しているので、変えない。
 - `interfaces/activity.ts` — アクション 3 つ、カテゴリ `Mcp`、`McpActions` を足す。
 - `client/components/Admin/AuditLog/SelectActionDropdown.tsx` — カテゴリ `Mcp` を足す。
 - `public/static/locales/{en_US,ja_JP,zh_CN,ko_KR,fr_FR}/admin.json` — MCP の節の文言、アクションとカテゴリの表示名。
@@ -819,7 +821,7 @@ export const readPageContent: (
 **Contracts**: Service [x]
 
 ```typescript
-// features/rate-limiter/index.ts に足す
+// features/rate-limiter（middleware/index.ts）から公開する。EndpointLimiter は戻り値の型で、名前では公開しない
 export type RateLimitTarget = {
   // 受け取ったままのパス。正規化は createEndpointLimiter が 1 回だけ行う
   readonly endpoint: string;
@@ -905,6 +907,7 @@ export type McpSettingsUpdateRequest = { readonly mcpEnabled: boolean };
 
 #### McpSettingsSection
 
+- 「AI 連携」のページは、「GROWI AI Agent」（AI の設定）と「MCP 連携」の 2 つのセクションからなる。2 つの見出しは、同じ大きさ（`fs-3`）と下線にして、並んだセクションであることが見て分かるようにする。管理画面のほかのページの見出し（`admin-setting-header`）は、ページのタイトルと同じ大きさで表示されるので使わない。
 - `pages/admin/ai.page.tsx` が、`AiSettings` の下に `McpSettings` を並べる。`McpSettings` は `AiSettings` のフォームに属さず、自分の SWR のフック（`use-mcp-settings.ts`）と保存のボタンを持つ。AI の設定が未読み込み・未設定・env だけで設定する方式のどれであっても、操作できる（1.9）。
 - 表示するもの:
   - MCP 連携のスイッチと、更新のボタン。
