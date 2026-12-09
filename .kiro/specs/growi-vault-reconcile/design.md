@@ -734,7 +734,7 @@ export function createReconcileOrchestrator(deps: {
 - **呼び出しの回数**: `admitMany` は namespace のまとめ書き 1 回ごとに 1 回呼ぶ。1 件ずつの判定（`admit`）より DB の往復はずっと少ないが、ページが小さな namespace に散らばっているほど呼び出しが増える
 - `admitMany` が失敗したら、その reconcile を失敗として扱う（既存の例外の扱いに乗せる）
 
-**Design invariants**: chunkSize は config（default 100、drift detector と同等以下）。空 namespace 配列を返す page は skip。namespace バッファは namespace 単位で独立し chunk flush でクリアされるため memory は有界。
+**Design invariants**: chunkSize は config（default 100、drift detector と同等以下）。1 未満の値と数値として読めない値は 1 として扱う（`admitted-namespace-buffers.ts`。環境変数の設定を誤っても、書き込みの繰り返しが終わる）。空 namespace 配列を返す page は skip。namespace バッファは namespace 単位で独立し chunk flush でクリアされるため memory は有界。
 
 ---
 

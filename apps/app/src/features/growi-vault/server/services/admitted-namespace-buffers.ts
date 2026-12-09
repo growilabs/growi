@@ -14,7 +14,10 @@ export interface BufferedPage {
 export interface AdmittedNamespaceBuffersDeps {
   readonly renameGate: Pick<RenameGate, 'admitMany'>;
   readonly namespaceMapper: Pick<VaultNamespaceMapper, 'computePageNamespaces'>;
-  /** Max pages a namespace buffers before it is written, and per instruction. */
+  /**
+   * Max pages a namespace buffers before it is written, and per instruction.
+   * A value that is not a number of at least 1 is treated as 1.
+   */
   readonly chunkSize: number;
   /** Inserts one bulk-upsert instruction. */
   readonly insert: (
@@ -48,9 +51,12 @@ interface BufferedEntry {
 export const createAdmittedNamespaceBuffers = ({
   renameGate,
   namespaceMapper,
-  chunkSize,
+  chunkSize: requestedChunkSize,
   insert,
 }: AdmittedNamespaceBuffersDeps): AdmittedNamespaceBuffers => {
+  // The size can come from an environment variable. Below 1 (or NaN), the
+  // chunk loop in flush would never advance, or would write empty instructions.
+  const chunkSize = Math.max(1, Math.floor(requestedChunkSize) || 1);
   const buffers = new Map<string, Map<string, BufferedEntry>>();
 
   /** Buffers the entry in the namespace and returns how many pages it holds. */

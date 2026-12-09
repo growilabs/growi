@@ -144,4 +144,30 @@ describe('createAdmittedNamespaceBuffers', () => {
       { namespace: 'user-u1-only-me', pageIds: ['mine-1', 'mine-2'] },
     ]);
   });
+
+  it.each([
+    0,
+    -1,
+    Number.NaN,
+  ])('writes each page once when the chunk size is %s', async (chunkSize) => {
+    const inserted: string[][] = [];
+    const buffers = createAdmittedNamespaceBuffers({
+      renameGate: gateReading(() => publicGrant),
+      namespaceMapper: grantMapper(),
+      chunkSize,
+      insert: async (_namespace, entries) => {
+        // Fails here, instead of never returning, if the chunk loop stops advancing.
+        if (inserted.length >= 2) {
+          throw new Error('inserted more instructions than there are pages');
+        }
+        inserted.push(entries.map((entry) => entry.pageId));
+      },
+    });
+
+    await buffers.add(pageOf('p1'), publicGrant);
+    await buffers.add(pageOf('p2'), publicGrant);
+    await buffers.flushAll();
+
+    expect(inserted).toEqual([['p1'], ['p2']]);
+  });
 });

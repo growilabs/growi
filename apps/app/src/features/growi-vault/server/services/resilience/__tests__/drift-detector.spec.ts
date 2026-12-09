@@ -291,6 +291,26 @@ describe('DriftDetector', () => {
       expect(update.$set.driftDetectedSinceBoot).toBe(6); // 5 + 1
       expect(update.$set.driftRepairsEmittedSinceBoot).toBe(4); // 3 + 1
     });
+
+    it('does not count a page whose grant gives no namespace', async () => {
+      mockVaultSyncStateFindOne.mockReturnValue({
+        lean: () =>
+          Promise.resolve(
+            makeSyncState({
+              driftDetectedSinceBoot: 5,
+              driftRepairsEmittedSinceBoot: 3,
+            }),
+          ),
+      });
+      mockPageFind.mockReturnValue(makePageCursor([makePage({ _id: 'p1' })]));
+      mockComputePageNamespaces.mockReturnValue({ current: [] });
+
+      await createDetector()._tick();
+
+      const [, update] = mockVaultSyncStateUpdateOne.mock.calls[0];
+      expect(update.$set.driftDetectedSinceBoot).toBe(5);
+      expect(update.$set.driftRepairsEmittedSinceBoot).toBe(3);
+    });
   });
 
   // -------------------------------------------------------------------------

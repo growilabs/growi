@@ -337,7 +337,11 @@ export function createDriftDetector(deps: DriftDetectorDeps): DriftDetector {
           return;
         }
 
-        detectedCount += 1;
+        // Only pages that are written count (see growi-vault-resilience
+        // design.md, DriftDetector).
+        if (namespaces.length > 0) {
+          detectedCount += 1;
+        }
 
         for (const namespace of namespaces) {
           try {

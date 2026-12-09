@@ -614,6 +614,34 @@ describe('VaultDispatcher', () => {
       expect(writtenOpsByNamespace(createSpy)).toEqual(['remove public']);
     });
 
+    it('is not written after the page was deleted, in a namespace only the grant stored now puts it in', async () => {
+      const { createVaultDispatcher } = await import('./vault-dispatcher');
+      const dispatcher = createVaultDispatcher(
+        buildGrantMapper(),
+        buildGate(),
+        readSavedPages,
+      );
+      // Saved as public, so the update waits in the public namespace.
+      const page = buildPage({ path: '/buffered', ...publicGrant });
+      await dispatcher.onPageChanged({
+        type: 'update',
+        page,
+        revisionId: 'rev-1',
+      });
+
+      // The deletion read the page while it was still only-me.
+      await dispatcher.onPageChanged({
+        type: 'delete',
+        page: { ...page, ...ownerGrant },
+      });
+      await vi.runAllTimersAsync();
+
+      expect(writtenTargets(createSpy).sort()).toEqual([
+        'remove only-me /buffered',
+        'remove public /buffered',
+      ]);
+    });
+
     it('is not written at the old path after the page was renamed', async () => {
       const { createVaultDispatcher } = await import('./vault-dispatcher');
       const mapper = buildMapper({ current: ['public'] });
