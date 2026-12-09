@@ -31,7 +31,7 @@
   - _Boundary: translation.json, i18next.config.ts_
 
 - [ ] 2. 判断の純関数
-- [ ] 2.1 (P) 編集の本文の組み立てと、内容が大きく消える判定を作る
+- [x] 2.1 (P) 編集の本文の組み立てと、内容が大きく消える判定を作る
   - 元の本文と置き換えの指示の改行を LF にそろえてから 1.1 の関数で適用し、割合（半分）と最低の長さ（400 文字）で大きく消える編集を断り、空になる編集は長さにかかわらず断る
   - 1.2 で作った仮のファイルの中身を書く。barrel は書き換えない
   - CR と LF の組のページに LF の指示を適用できること、割合と最低の長さの境目、空になる場合を単体試験で確かめている
@@ -234,3 +234,4 @@
 - 1.3（3.5 への申し送り）: 保留中の案の `aiSuggestedOperationKeys` には、保存のときに振った保留中の案の `key`（UUID）が入る。道具がすぐ作った記録には core の `key` が入るので、`completeConfirm` で core の `key` に置き換えるかを 3.5 で決める。`acknowledgedNarrowerReadPageIds` は常に `[]` で、design の進める求めは真偽値だけなので、使うか schema から消すかも 3.5 で決める。`beginConfirm` は `expiresAt` を消さないので、保留の期限の直前に進めると作っている途中で TTL に消されうる（最大 2 分の幅）。3.5 で扱いを決める。
 - 1.3: 記録の model の型（`ResolvedOperation`・`DraftOperation` など）は `server/models/types.ts` にある。3.3 以降はここから import し、同じ型を作り直さない。
 - 1.4: `change_proposal_chat.*` に 48 キーを足した。6.x の部品は新しいキーを作らず、これを使う（足りなければ 5 言語で足す）。ボタン `approve`・`approve_all`・`approve_again`・`skip`・`discard_rest`・`revert`・`revert_all`・`recreate_with_ai`・`follow_up.button`・`rework.button`・`rework.approval_note`、`ai_suggestion`・`ai_suggestion_note`、`held.{title,proceed,cancel,remove_and_proceed,ask_ai_again,reconfirm_notice}`、`narrower_read.{description,acknowledge}`、`new_conversation_note`、`placement.{title,description,loading,none}`、`action_failed`、`hold_reason.*`（`HoldReason` の値のハイフンをアンダースコアにしたキー）、`request.{follow_up,rework}`、`confirm_error.*`（13 個）、`per_page_notifications.{label,help,update_failed}`。AiRecordSection の文言は 6.6 で足す。
+- 2.1: 大きく消える判定は research.md の Decision どおり「元が 400 文字以上で、結果が半分未満なら断る」（ちょうど半分は受け付ける）。requirements.md 2.8 の「割合以上短くなる場合」と言い方が 1 文字分食い違うので、ユーザーに確かめる。
