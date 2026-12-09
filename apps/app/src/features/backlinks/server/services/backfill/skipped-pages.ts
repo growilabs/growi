@@ -1,8 +1,4 @@
 import { BackfillSkipReason } from '../../../interfaces/page-link-backfill';
-import type {
-  SkippedEntriesMerge,
-  SkippedPageRecord,
-} from '../../models/page-link-backfill-job';
 
 // The rules over `skippedPageEntries` (design.md, "Skipped pages and the run over them"). Ids are
 // hex strings throughout, so a Set or Map lookup compares values, not ObjectId references.
@@ -110,47 +106,3 @@ export const skippedRunWorkSet = (
         isWithinOverCapBound(entry, skippedRunOverCapUntil),
     )
     .sort(byPageId);
-
-/** The outcome of each page walked since the last checkpoint, by page id. */
-export type SkippedPageChanges = ReadonlyMap<string, SkippedPageRecord | null>;
-
-export const NO_SKIPPED_PAGE_CHANGES: SkippedPageChanges = new Map();
-
-const withChange = (
-  changes: SkippedPageChanges,
-  pageId: string,
-  change: SkippedPageRecord | null,
-): SkippedPageChanges => {
-  const next = new Map(changes);
-  // Re-inserted, so a later outcome also takes the later place in walk order.
-  next.delete(pageId);
-  next.set(pageId, change);
-  return next;
-};
-
-/** A page indexed, or found done, removes its entry. */
-export const withPageIndexed = (
-  changes: SkippedPageChanges,
-  pageId: string,
-): SkippedPageChanges => withChange(changes, pageId, null);
-
-/** A page skipped adds its entry, or replaces the one it has. */
-export const withPageSkipped = (
-  changes: SkippedPageChanges,
-  pageId: string,
-  revisionId: string | null,
-  reason: BackfillSkipReason,
-): SkippedPageChanges =>
-  withChange(changes, pageId, { pageId, revisionId, reason });
-
-export const toSkippedEntriesMerge = (
-  changes: SkippedPageChanges,
-): SkippedEntriesMerge => {
-  const all = [...changes];
-  return {
-    removedPageIds: all
-      .filter(([, record]) => record == null)
-      .map(([pageId]) => pageId),
-    recorded: all.flatMap(([, record]) => (record != null ? [record] : [])),
-  };
-};

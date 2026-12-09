@@ -27,8 +27,8 @@ import {
   planSkippedRun,
   type SkippedPageEntry,
   skippedRunWorkSet,
-  type WalkablePageRevisions,
 } from './skipped-pages';
+import { findWalkablePageRevisions } from './walkable-page-revisions';
 
 /** Pages fetched per keyset query; only `_id`, `path` and `revision` are read. */
 const WALK_BATCH_SIZE = 100;
@@ -54,9 +54,6 @@ type DateScope = Exclude<BackfillScope, { kind: 'skipped' }>;
 
 const getPageModel = () => mongoose.model<PageDocument, PageModel>('Page');
 
-const hex = (id: { toString(): string } | null | undefined): string | null =>
-  id != null ? id.toString() : null;
-
 /** The scope's `updatedAt` lower bound; null when the scope reaches the oldest page. */
 const resolveRunCutoff = async (scope: DateScope): Promise<Date | null> => {
   switch (scope.kind) {
@@ -77,20 +74,6 @@ const resolveRunCutoff = async (scope: DateScope): Promise<Date | null> => {
   }
 };
 
-/** The current revision of each given page the walk would scan, by page id. */
-const findWalkableRevisions = async (
-  pageIds: readonly string[],
-): Promise<WalkablePageRevisions> => {
-  if (pageIds.length === 0) return new Map();
-  const pages = await getPageModel()
-    .find({ ...BACKFILL_PAGE_CONDITION, _id: { $in: pageIds } })
-    .select({ _id: 1, revision: 1 })
-    .lean<Pick<BackfillPageRow, '_id' | 'revision'>[]>();
-  return new Map(
-    pages.map((page) => [page._id.toString(), hex(page.revision)]),
-  );
-};
-
 /**
  * The first claim of a run, written in one fenced write. A date scope resolves to its cutoff and
  * counts the pages in range; a run over skipped pages drops the done entries and fixes its work
@@ -107,7 +90,7 @@ export const beginRun = async (
   const jobs = prisma.pagelinkbackfilljobs;
   if (scope.kind === BackfillScopeKind.SKIPPED) {
     const entries = job.skippedPageEntries;
-    const walkable = await findWalkableRevisions(
+    const walkable = await findWalkablePageRevisions(
       entries.map((entry) => entry.pageId),
     );
     const plan = planSkippedRun(entries, walkable, scope.ignoreSizeCap);
@@ -205,14 +188,18 @@ const skippedRunPlan = (
     fetchBatch: workSetBatches(workSet.map((entry) => entry.pageId)),
     treat: (page) => {
       const entry = entryOf.get(page._id.toString());
-      if (entry != null && isSkippedEntryDone(entry, hex(page.revision))) {
+      // Every page the walk fetches comes from the work set's ids.
+      if (entry == null) {
+        throw new Error(`page ${page._id} is not in the work set`);
+      }
+      if (isSkippedEntryDone(entry, page.revision?.toString() ?? null)) {
         return { kind: 'done' };
       }
       // An `over_cap` entry is in the work set only when the run ignores the cap.
       return {
         kind: 'index',
         maxBodyBytes:
-          entry?.reason === BackfillSkipReason.OVER_CAP
+          entry.reason === BackfillSkipReason.OVER_CAP
             ? Number.POSITIVE_INFINITY
             : maxBodyBytes,
       };

@@ -310,9 +310,10 @@ export const createPageLinkBackfillJobModel = (
 
     /**
      * The admin's start: write the request and clear the previous run, so the loop's first claim
-     * treats it as a new run over its own range. The skipped page entries stay. Refused while a run is active (`requested`,
-     * `running` under a live lease, or `failed` with a retry due) and once coverage is `all`; a
-     * dead owner's later fenced writes are refused too, since the job is no longer `running`.
+     * treats it as a new run over its own range; the skipped page entries stay. Refused while a
+     * run is active (`requested`, `running` under a live lease, or `failed` with a retry due) and
+     * once coverage is `all`; a dead owner's later fenced writes are refused too, since the job
+     * is no longer `running`.
      *
      * @returns the document as written, or null when the request was refused
      */
@@ -557,11 +558,7 @@ export const createPageLinkBackfillJobModel = (
       assertValidLeaseMs(leaseMs);
       const runFields =
         start.kind === 'range'
-          ? {
-              runCutoff: toDate(start.runCutoff),
-              skippedRunStartedAt: null,
-              skippedRunOverCapUntil: null,
-            }
+          ? { runCutoff: toDate(start.runCutoff) }
           : {
               runCutoff: null,
               skippedPageEntries: withoutEntriesOf(start.donePageIds),

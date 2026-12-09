@@ -6,6 +6,7 @@ import {
   type BackfillProgress,
   NO_SKIPPED_ENTRY_CHANGES,
   type SkippedEntriesMerge,
+  type SkippedPageRecord,
 } from '../../models/page-link-backfill-job';
 import { loadBackfillLinkResolver } from './link-resolver';
 import {
@@ -20,13 +21,6 @@ import {
   backfillPage,
 } from './page';
 import type { RunPlan } from './run-plan';
-import {
-  NO_SKIPPED_PAGE_CHANGES,
-  type SkippedPageChanges,
-  toSkippedEntriesMerge,
-  withPageIndexed,
-  withPageSkipped,
-} from './skipped-pages';
 
 export interface BackfillWalkDeps {
   readonly pacing: BackfillPacing;
@@ -48,9 +42,26 @@ export interface WalkResult {
 
 interface PageStep {
   readonly outcome: 'indexed' | 'skipped';
-  readonly changes: SkippedPageChanges;
+  readonly entries: SkippedEntriesMerge;
   readonly workMs: number;
 }
+
+// The walk visits each page once between checkpoints, so a page is never in both lists.
+const withEntryRemoved = (
+  entries: SkippedEntriesMerge,
+  pageId: string,
+): SkippedEntriesMerge => ({
+  ...entries,
+  removedPageIds: [...entries.removedPageIds, pageId],
+});
+
+const withEntryRecorded = (
+  entries: SkippedEntriesMerge,
+  record: SkippedPageRecord,
+): SkippedEntriesMerge => ({
+  ...entries,
+  recorded: [...entries.recorded, record],
+});
 
 const advance = (
   progress: BackfillProgress,
@@ -66,14 +77,14 @@ const walkPage = async (
   page: BackfillPageRow,
   plan: Pick<RunPlan, 'treat'>,
   ctx: BackfillPageContext,
-  changes: SkippedPageChanges,
+  entries: SkippedEntriesMerge,
 ): Promise<PageStep> => {
   const pageId = page._id.toString();
   const treatment = plan.treat(page);
   if (treatment.kind === 'done') {
     return {
       outcome: 'indexed',
-      changes: withPageIndexed(changes, pageId),
+      entries: withEntryRemoved(entries, pageId),
       workMs: 0,
     };
   }
@@ -84,17 +95,16 @@ const walkPage = async (
   return result.outcome === 'indexed'
     ? {
         outcome: 'indexed',
-        changes: withPageIndexed(changes, pageId),
+        entries: withEntryRemoved(entries, pageId),
         workMs: result.workMs,
       }
     : {
         outcome: 'skipped',
-        changes: withPageSkipped(
-          changes,
+        entries: withEntryRecorded(entries, {
           pageId,
-          page.revision?.toString() ?? null,
-          result.reason,
-        ),
+          revisionId: page.revision?.toString() ?? null,
+          reason: result.reason,
+        }),
         workMs: result.workMs,
       };
 };
@@ -115,14 +125,20 @@ export const walk = async (
   let lastCheckpointAt = deps.now();
   let pagesSinceCheckpoint = 0;
   let progress = plan.progress;
-  let changes = NO_SKIPPED_PAGE_CHANGES;
+  let entries = NO_SKIPPED_ENTRY_CHANGES;
 
-  const ctx: BackfillPageContext = {
-    resolve: await loadBackfillLinkResolver(),
-    siteUrl: deps.getSiteUrl(),
-    maxBodyBytes: deps.pacing.maxBodyKiB * 1024,
-    now: deps.now,
-    sleep: deps.sleep,
+  // Built at the first page: the resolver reads every page's path, which a run with nothing to
+  // walk (a covered scope, an empty work set) should not pay for.
+  let ctx: BackfillPageContext | undefined;
+  const pageContext = async (): Promise<BackfillPageContext> => {
+    ctx ??= {
+      resolve: await loadBackfillLinkResolver(),
+      siteUrl: deps.getSiteUrl(),
+      maxBodyBytes: deps.pacing.maxBodyKiB * 1024,
+      now: deps.now,
+      sleep: deps.sleep,
+    };
+    return ctx;
   };
 
   for (;;) {
@@ -131,30 +147,24 @@ export const walk = async (
     // biome-ignore lint/performance/noAwaitInLoops: the walk is sequential and paced by design
     const batch = await plan.fetchBatch(progress.progressMarker);
     if (batch.length === 0) {
-      return {
-        end: 'exhausted',
-        progress,
-        entries: toSkippedEntriesMerge(changes),
-      };
+      return { end: 'exhausted', progress, entries };
     }
+    const pageCtx = await pageContext();
 
     for (const page of batch) {
       // biome-ignore lint/performance/noAwaitInLoops: one page at a time is the throttle
-      const step = await walkPage(page, plan, ctx, changes);
+      const step = await walkPage(page, plan, pageCtx, entries);
       progress = advance(progress, page._id, step.outcome);
-      changes = step.changes;
+      entries = step.entries;
       pagesSinceCheckpoint += 1;
 
       if (
         pagesSinceCheckpoint >= BACKFILL_CHECKPOINT_EVERY_PAGES ||
         deps.now() - lastCheckpointAt >= BACKFILL_CHECKPOINT_INTERVAL_MS
       ) {
-        const reply = await jobs.checkpoint(
-          owner,
-          progress,
-          toSkippedEntriesMerge(changes),
-          { leaseMs: deps.leaseMs },
-        );
+        const reply = await jobs.checkpoint(owner, progress, entries, {
+          leaseMs: deps.leaseMs,
+        });
         if (reply == null) {
           return {
             end: 'refused',
@@ -162,7 +172,7 @@ export const walk = async (
             entries: NO_SKIPPED_ENTRY_CHANGES,
           };
         }
-        changes = NO_SKIPPED_PAGE_CHANGES;
+        entries = NO_SKIPPED_ENTRY_CHANGES;
         onCheckpoint(progress);
         if (reply.stopRequested) {
           const stopped = await jobs.finishStopped(owner, progress);
