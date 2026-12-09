@@ -829,6 +829,76 @@ describe('initializeVaultFeature — Stage 2 subscriptions (task 21.1-B)', () =>
       expect(dispatcherOnPageChanged).not.toHaveBeenCalled();
     });
   });
+
+  // -------------------------------------------------------------------------
+  // 'deleteCompletely' — complete deletion without going through the trash
+  // -------------------------------------------------------------------------
+
+  describe("'deleteCompletely' event", () => {
+    it('dispatches a delete of the page as it was before the deletion', async () => {
+      const crowi = makeCrowiStub();
+      await initializeVaultFeature(crowi);
+
+      const page = { _id: { toString: () => 'p1' }, path: '/secret' };
+
+      crowi.events.page.emit('deleteCompletely', page, { _id: 'u1' });
+      await flush();
+
+      expect(dispatcherOnPageChanged).toHaveBeenCalledWith({
+        type: 'delete',
+        page,
+      });
+    });
+
+    it('dispatches a delete for a deletion by the system, which passes no user', async () => {
+      const crowi = makeCrowiStub();
+      await initializeVaultFeature(crowi);
+
+      const page = { _id: { toString: () => 'p1' }, path: '/user/gone' };
+
+      crowi.events.page.emit('deleteCompletely', page);
+      await flush();
+
+      expect(dispatcherOnPageChanged).toHaveBeenCalledWith({
+        type: 'delete',
+        page,
+      });
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // 'revert' — page put back from the trash
+  // -------------------------------------------------------------------------
+
+  describe("'revert' event", () => {
+    it('dispatches an update of the page put back, with its revision', async () => {
+      const crowi = makeCrowiStub();
+      await initializeVaultFeature(crowi);
+
+      const revision = new Types.ObjectId();
+      const trashed = new DescendantPageModel({
+        path: '/trash/a',
+        revision,
+        grant: 1,
+      });
+      const reverted = new DescendantPageModel({
+        _id: trashed._id,
+        path: '/a',
+        revision,
+        grant: 1,
+      });
+
+      crowi.events.page.emit('revert', trashed, reverted, { _id: 'u1' });
+      await flush();
+
+      expect(dispatcherOnPageChanged).toHaveBeenCalledTimes(1);
+      expect(dispatcherOnPageChanged).toHaveBeenCalledWith({
+        type: 'update',
+        page: reverted,
+        revisionId: revision.toString(),
+      });
+    });
+  });
 });
 
 // ---------------------------------------------------------------------------

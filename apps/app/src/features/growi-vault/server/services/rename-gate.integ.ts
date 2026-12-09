@@ -610,6 +610,14 @@ describe('RenameGate.renamesCovering', () => {
     ]);
   });
 
+  it('records nothing on the rename it returns', async () => {
+    const opId = await createRename();
+
+    await gate.renamesCovering(`${FROM}/x`);
+
+    expect(await changedPageIdsOf(opId)).toEqual([]);
+  });
+
   it.each([
     ['the renamed page itself', FROM],
     ['a sibling sharing the prefix', `${FROM}X/x`],
