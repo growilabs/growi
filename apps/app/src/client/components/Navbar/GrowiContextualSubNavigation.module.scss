@@ -15,3 +15,10 @@
     backdrop-filter: unset;
   }
 }
+
+// The band that makes room for the app title on mobile; see AppTitle.module.scss
+@include mixins.at-editing-with-keyboard() {
+  .app-title-band {
+    display: none !important;
+  }
+}

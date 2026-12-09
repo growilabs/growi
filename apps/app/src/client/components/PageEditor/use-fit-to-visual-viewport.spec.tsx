@@ -2,6 +2,7 @@ import { renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  ON_SCREEN_KEYBOARD_ATTR,
   useFitToVisualViewport,
   VISUAL_VIEWPORT_HEIGHT_VAR,
   VISUAL_VIEWPORT_OFFSET_TOP_VAR,
@@ -37,6 +38,7 @@ describe('useFitToVisualViewport', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     document.documentElement.removeAttribute('style');
+    document.documentElement.removeAttribute(ON_SCREEN_KEYBOARD_ATTR);
   });
 
   it('exposes the visual viewport geometry while enabled', () => {
@@ -53,6 +55,22 @@ describe('useFitToVisualViewport', () => {
 
     expect(readVar(VISUAL_VIEWPORT_HEIGHT_VAR)).toBe('420px');
     expect(readVar(VISUAL_VIEWPORT_OFFSET_TOP_VAR)).toBe('30px');
+  });
+
+  it('marks <html> only while the keyboard is open', () => {
+    const root = document.documentElement;
+    const { unmount } = renderHook(() => useFitToVisualViewport(true));
+    expect(root.hasAttribute(ON_SCREEN_KEYBOARD_ATTR)).toBe(false);
+
+    viewport.change({ height: 420 });
+    expect(root.hasAttribute(ON_SCREEN_KEYBOARD_ATTR)).toBe(true);
+
+    viewport.change({ height: 800 });
+    expect(root.hasAttribute(ON_SCREEN_KEYBOARD_ATTR)).toBe(false);
+
+    viewport.change({ height: 420 });
+    unmount();
+    expect(root.hasAttribute(ON_SCREEN_KEYBOARD_ATTR)).toBe(false);
   });
 
   it('calls onShrink when the keyboard opens', () => {

@@ -3,6 +3,8 @@ import { useEffect, useRef } from 'react';
 export const VISUAL_VIEWPORT_HEIGHT_VAR = '--grw-visual-viewport-height';
 export const VISUAL_VIEWPORT_OFFSET_TOP_VAR =
   '--grw-visual-viewport-offset-top';
+// Set on <html> while the keyboard is open; styled by the at-editing-with-keyboard mixin
+export const ON_SCREEN_KEYBOARD_ATTR = 'data-grw-on-screen-keyboard';
 
 // Smaller shrinks (an address bar or an IME suggestion bar appearing) are not
 // treated as the keyboard opening.
@@ -33,15 +35,17 @@ export const toVisualViewportVars = (
   return { height: viewport.height, offsetTop: viewport.offsetTop };
 };
 
-const clearVars = (style: CSSStyleDeclaration): void => {
-  style.removeProperty(VISUAL_VIEWPORT_HEIGHT_VAR);
-  style.removeProperty(VISUAL_VIEWPORT_OFFSET_TOP_VAR);
+const clearRoot = (root: HTMLElement): void => {
+  root.style.removeProperty(VISUAL_VIEWPORT_HEIGHT_VAR);
+  root.style.removeProperty(VISUAL_VIEWPORT_OFFSET_TOP_VAR);
+  root.removeAttribute(ON_SCREEN_KEYBOARD_ATTR);
 };
 
 /**
  * While enabled, exposes the visual viewport (the area not covered by the
  * on-screen keyboard) as CSS variables on <html>, so the editing layout can
- * keep its bottom toolbars above the keyboard.
+ * keep its bottom toolbars above the keyboard, and marks <html> with
+ * ON_SCREEN_KEYBOARD_ATTR while the keyboard is open.
  *
  * @param onShrink called on each shrink while the visual viewport is short enough to mean the keyboard is open
  */
@@ -58,7 +62,7 @@ export const useFitToVisualViewport = (
       return;
     }
 
-    const { style } = document.documentElement;
+    const root = document.documentElement;
     // The keyboard may open over several resize events, so judge each shrink
     // against the tallest height seen rather than against the previous event.
     let tallestHeight: number | undefined;
@@ -68,7 +72,7 @@ export const useFitToVisualViewport = (
     const update = () => {
       const vars = toVisualViewportVars(viewport);
       if (vars == null) {
-        clearVars(style);
+        clearRoot(root);
         tallestHeight = undefined;
         previousHeight = undefined;
         return;
@@ -80,8 +84,11 @@ export const useFitToVisualViewport = (
         window.scrollTo(0, 0);
       }
 
-      style.setProperty(VISUAL_VIEWPORT_HEIGHT_VAR, `${vars.height}px`);
-      style.setProperty(VISUAL_VIEWPORT_OFFSET_TOP_VAR, `${vars.offsetTop}px`);
+      root.style.setProperty(VISUAL_VIEWPORT_HEIGHT_VAR, `${vars.height}px`);
+      root.style.setProperty(
+        VISUAL_VIEWPORT_OFFSET_TOP_VAR,
+        `${vars.offsetTop}px`,
+      );
 
       // A rotation changes the width; heights from the other orientation say
       // nothing about the keyboard. The caret may have left the view, though.
@@ -99,6 +106,7 @@ export const useFitToVisualViewport = (
       const isKeyboardOpen =
         tallestHeight != null &&
         tallestHeight - vars.height >= KEYBOARD_MIN_HEIGHT;
+      root.toggleAttribute(ON_SCREEN_KEYBOARD_ATTR, isKeyboardOpen);
       if (isShrinking && isKeyboardOpen) {
         onShrinkRef.current?.();
       }
@@ -113,7 +121,7 @@ export const useFitToVisualViewport = (
     return () => {
       viewport.removeEventListener('resize', update);
       viewport.removeEventListener('scroll', update);
-      clearVars(style);
+      clearRoot(root);
     };
   }, [enabled]);
 };
