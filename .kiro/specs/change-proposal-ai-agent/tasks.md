@@ -119,7 +119,7 @@
   - 4 つの API の応答と誤りの code（core の `ServiceError` のすべての値を含み、オリジナルを断られたときの 409 `based_on_unavailable` / `based_on_operation_not_eligible` も含む）、読み取り専用ユーザーの拒否、AI の機能を無効にしても AI の記録が取れること、進めて作れたときに `CHANGE_PROPOSAL_CREATE` がこの route の activity に操作者つきで記録され、記録の済んでいない activity が残らないこと、作成の直後に自動適用が行われたときは core が書く `CHANGE_PROPOSAL_APPLY` の行が別に 1 つ増えることを結合試験で確かめている
   - _Requirements: 7.5, 7.6, 7.7, 7.9, 7.10, 10.2, 10.3, 10.6, 13.5_
   - _Depends: 3.5, 3.6, 3.7_
-- [ ] 4.2 起動時に AI の SDK を読み込まないことを確かめる試験を足す
+- [x] 4.2 起動時に AI の SDK を読み込まないことを確かめる試験を足す
   - この機能の server の入口と、起動時の入口の一覧の両方からたどって、`@mastra/*`・`ai`・`@ai-sdk/*` に届かないことを確かめる試験を、共有のたどる仕組みで書く
   - 試験が通り、試しにこの機能から AI の SDK を import すると失敗することを確かめている
   - _Requirements: 10.6_
