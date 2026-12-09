@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   findByIdAndViewer: vi.fn(),
   findByPathAndViewer: vi.fn(),
   populateDataToShowRevision: vi.fn(),
+  disableUserPages: false,
 }));
 
 vi.mock('mongoose', () => ({
@@ -36,6 +37,13 @@ vi.mock('mongoose', () => ({
       }
       throw new Error(`unexpected model requested in spec: ${name}`);
     },
+  },
+}));
+
+vi.mock('~/server/service/config-manager', () => ({
+  configManager: {
+    getConfig: (key: string) =>
+      key === 'security:disableUserPages' ? mocks.disableUserPages : undefined,
   },
 }));
 
@@ -198,6 +206,56 @@ describe('readPageContent', () => {
       );
 
       expect(result).toEqual({ kind: 'not_found_or_forbidden' });
+    });
+  });
+
+  describe('user pages', () => {
+    afterEach(() => {
+      mocks.disableUserPages = false;
+    });
+
+    it.each([
+      ['a user page', '/user/alice'],
+      ['a page under a user page', '/user/alice/memo'],
+      ['the users top page', '/user'],
+    ])('returns not_found_or_forbidden for %s while user pages are disabled', async (_label, path) => {
+      mocks.disableUserPages = true;
+      setupPageWithBody('secret body', { path });
+
+      const byPath = await readPageContent({ user }, parse({ pagePath: path }));
+      const byId = await readPageContent({ user }, parse({ pageId: PAGE_ID }));
+
+      expect(byPath).toEqual({ kind: 'not_found_or_forbidden' });
+      expect(byId).toEqual({ kind: 'not_found_or_forbidden' });
+    });
+
+    it('returns a user page while user pages are enabled', async () => {
+      setupPageWithBody('body', { path: '/user/alice' });
+
+      const result = await readPageContent(
+        { user },
+        parse({ pagePath: '/user/alice' }),
+      );
+
+      expect(result).toMatchObject({
+        kind: 'ok',
+        page: { path: '/user/alice' },
+      });
+    });
+
+    it('returns other pages while user pages are disabled', async () => {
+      mocks.disableUserPages = true;
+      setupPageWithBody('body', { path: '/userguide' });
+
+      const result = await readPageContent(
+        { user },
+        parse({ pagePath: '/userguide' }),
+      );
+
+      expect(result).toMatchObject({
+        kind: 'ok',
+        page: { path: '/userguide' },
+      });
     });
   });
 

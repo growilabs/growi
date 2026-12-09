@@ -41,6 +41,11 @@ vi.mock('mongoose', () => ({
   },
 }));
 
+// readPageContent reads security:disableUserPages; user pages stay enabled here.
+vi.mock('~/server/service/config-manager', () => ({
+  configManager: { getConfig: () => undefined },
+}));
+
 vi.mock('~/server/models/obsolete-page', () => ({
   populateDataToShowRevision: mocks.populateDataToShowRevision,
 }));

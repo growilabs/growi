@@ -1,5 +1,9 @@
 import type { IUserHasId } from '@growi/core';
 import { isValidObjectId } from '@growi/core/dist/utils/objectid-utils';
+import {
+  isUserPage,
+  isUsersTopPage,
+} from '@growi/core/dist/utils/page-path-utils';
 import type { Heading } from 'mdast';
 import { fromMarkdown } from 'mdast-util-from-markdown';
 import { toString as mdastToString } from 'mdast-util-to-string';
@@ -9,6 +13,7 @@ import { z } from 'zod';
 
 import { populateDataToShowRevision } from '~/server/models/obsolete-page';
 import type { PageDocument, PageModel } from '~/server/models/page';
+import { configManager } from '~/server/service/config-manager';
 import loggerFactory from '~/utils/logger';
 
 const logger = loggerFactory(
@@ -192,6 +197,15 @@ export const readPageContent = async (
           await Page.findByPathAndViewer(pagePath as string, user, null, true);
 
     if (page == null) {
+      return { kind: 'not_found_or_forbidden' };
+    }
+
+    // The viewer lookup does not apply this setting; the page API and search
+    // do, so the same pages stay hidden here.
+    if (
+      configManager.getConfig('security:disableUserPages') &&
+      (isUserPage(page.path) || isUsersTopPage(page.path))
+    ) {
       return { kind: 'not_found_or_forbidden' };
     }
 

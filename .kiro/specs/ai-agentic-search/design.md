@@ -148,7 +148,7 @@ Key 決定:
 
 tool は既存 `fileSearchTool` と同じ配置規約（`services/mastra-modules/tools/` に 1 ファイル 1 export、`zod` で入出力、co-located `.spec.ts` / `.integ.ts`）に従い、`fullTextSearchTool` と `getPageContentTool` をそれぞれ 1 ファイルとして新設した。
 
-`fullTextSearchTool` と `getPageContentTool` は、requestContext から依存を取り出して共有関数を呼び、結果を tool の出力へ写すだけの薄い層である。検索の中身は `features/shared-ai-tools/server/search-pages/search-pages.ts`、ページ本文取得の中身は `features/shared-ai-tools/server/read-page-content/read-page-content.ts` にあり、公開の口は barrel `features/shared-ai-tools/server/index.ts` である。共有関数は `@mastra/*` を読み込まない。出力スキーマのうち、検索のヒットとページの本文の形は、同じ barrel が公開する `searchPageHitSchema` と `pageContentSchema` を埋め込む。ページ本文取得の入力スキーマは、`pageId` が ObjectId の形式であることを検証する。形式の合わない値は、tool の中身に届く前に入力のエラーになる。
+`fullTextSearchTool` と `getPageContentTool` は、requestContext から依存を取り出して共有関数を呼び、結果を tool の出力へ写すだけの薄い層である。検索の中身は `features/shared-ai-tools/server/search-pages/search-pages.ts`、ページ本文取得の中身は `features/shared-ai-tools/server/read-page-content/read-page-content.ts` にあり、公開の口は barrel `features/shared-ai-tools/server/index.ts` である。共有関数は `@mastra/*` を読み込まない。出力スキーマのうち、検索のヒットとページの本文の形は、同じ barrel が公開する `searchPageHitSchema` と `pageContentSchema` を埋め込む。ページ本文取得の入力スキーマは、`pageId` が ObjectId の形式であることを検証する。形式の合わない値は、tool の中身に届く前に入力のエラーになる。`security:disableUserPages` が有効のときは、ユーザーページを `not_found_or_forbidden` として返す（ページの API と同じ判定）。
 
 `RequestContext` の key 契約（`MastraRequestContextShape`）は `services/mastra-modules/types/` に単一情報源として切り出し、post-message handler と両 tool の 3 箇所が同じ型を import する構造にした。これにより、将来 tool や key を追加する際は 1 ファイルの型変更が全参照箇所に型エラーとして伝播する。
 

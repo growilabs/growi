@@ -724,6 +724,7 @@ export const createGrowiMcpServerFactory: (
 **Responsibilities & Constraints**
 
 - 処理の内容は、既存の `execute` の中身をそのまま移す。閲覧権限の判定（ユーザーグループの解決、`formatSearchResult`、`findByIdAndViewer` / `findByPathAndViewer`）は変えない。
+- `readPageContent` は、管理者の設定「ユーザーページを無効にする」（`security:disableUserPages`）が有効のとき、ユーザーページ（`/user` と、その下のページ）を `not_found_or_forbidden` にする。`findByIdAndViewer` / `findByPathAndViewer` はこの設定を見ないので、ページの API（`respond-with-single-page.ts`）と同じ判定（`isUserPage` / `isUsersTopPage`）を、ページを取得した後に行う。全文検索は、`SearchService` がこの設定でユーザーページを除くので、`searchPages` は何もしない（research.md の Decision「ユーザーページを無効にする設定に従う」）。
 - 例外は、`kind: 'failed'` の値にして返す。文面をどう扱うかは、呼び出す側が決める。
 - 「全文検索が使えない」の判定は、既存のツールと同じ `searchService.isElasticsearchEnabled === false` とする。接続先が落ちている場合は例外になり、`failed` として返る。MCP では、前者が「使えない」、後者が「失敗した」と伝わる。
 - `@mastra/*` を読み込まない。
