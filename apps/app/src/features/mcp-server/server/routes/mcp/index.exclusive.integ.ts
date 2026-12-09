@@ -660,6 +660,17 @@ describe('MCP router (routes/mcp)', () => {
       expect(createMcpRequestHandlerMock).not.toHaveBeenCalled();
     });
 
+    it('answers 500 instead of leaving the request open when the availability check throws', async () => {
+      vi.spyOn(configManager, 'getConfig').mockImplementation(() => {
+        throw new Error('config not loaded');
+      });
+
+      const res = await post(buildApp()).timeout(2000);
+
+      expect(res.status).toBe(500);
+      expect(res.body).toMatchObject({ error: { code: -32603 }, id: null });
+    });
+
     it('answers 500 when loading fails and loads again on the next request', async () => {
       createMcpRequestHandlerMock.mockImplementationOnce(() => {
         throw new Error('load failed');

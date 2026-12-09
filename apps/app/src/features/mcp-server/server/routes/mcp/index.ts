@@ -112,28 +112,26 @@ const admit = async (
   return { user, ip: req.ip, endpoint: MCP_ENDPOINT_PATH, extra };
 };
 
-// Express 4 does not handle a rejected async middleware, so everything after
-// the route match runs inside this try.
-const dispatch = async (
+// The processing order in front of the heavy layer (design.md, System Flows).
+// An unavailable endpoint falls through as an unknown path.
+const serveEndpointRequest = async (
   crowi: Crowi,
   req: Request,
   res: Response,
+  next: NextFunction,
 ): Promise<void> => {
-  try {
-    const caller = await admit(req, res);
-    if (caller == null) {
-      return;
-    }
-    const handler = await getMcpRequestHandler(crowi);
-    await handler.handle(req, res, caller);
-  } catch (err) {
-    logger.error({ err }, 'Failed to serve an MCP request');
-    if (res.headersSent) {
-      res.end();
-      return;
-    }
-    respondJsonRpcError(res, 'internalError');
+  if (!isMcpAvailable()) {
+    release();
+    next();
+    return;
   }
+
+  const caller = await admit(req, res);
+  if (caller == null) {
+    return;
+  }
+  const handler = await getMcpRequestHandler(crowi);
+  await handler.handle(req, res, caller);
 };
 
 export const factory = (crowi: Crowi): Router => {
@@ -146,13 +144,19 @@ export const factory = (crowi: Crowi): Router => {
       next();
       return;
     }
-    if (!isMcpAvailable()) {
-      release();
-      next();
-      return;
-    }
 
-    await dispatch(crowi, req, res);
+    // Express 4 does not handle a rejected async middleware, so everything
+    // after the route match runs inside this try.
+    try {
+      await serveEndpointRequest(crowi, req, res, next);
+    } catch (err) {
+      logger.error({ err }, 'Failed to serve an MCP request');
+      if (res.headersSent) {
+        res.end();
+        return;
+      }
+      respondJsonRpcError(res, 'internalError');
+    }
   });
 
   return router;
