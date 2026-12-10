@@ -8,7 +8,6 @@ import { getInstance } from '^/test/setup/crowi';
 import { Prisma } from '~/generated/prisma/client';
 import { SupportedAction } from '~/interfaces/activity';
 import type Crowi from '~/server/crowi';
-import { InAppNotification } from '~/server/models/in-app-notification';
 import { UserStatus } from '~/server/models/user/conts';
 import UserGroup from '~/server/models/user-group';
 import UserGroupRelation from '~/server/models/user-group-relation';
@@ -116,7 +115,7 @@ describe('ChangeProposalService: adding and removing reviewers', () => {
   // Who received a review request for the proposal, by user id.
   const requestedUserIds = async (proposalId: string) =>
     (await findReviewNotifications('review-request', { target: proposalId }))
-      .map((n) => n.user.toString())
+      .map((n) => n.userId)
       .sort();
 
   const activitiesOf = (proposalId: string) =>
@@ -231,7 +230,9 @@ describe('ChangeProposalService: adding and removing reviewers', () => {
 
   afterAll(async () => {
     const extraIds = Object.values(extra).map((u) => u._id);
-    await InAppNotification.deleteMany({ user: { $in: extraIds } });
+    await prisma.inappnotifications.deleteMany({
+      where: { userId: { in: extraIds } },
+    });
     await UserGroupRelation.deleteMany({ relatedGroup: groupId });
     await UserGroup.deleteMany({ _id: groupId });
     await mongoose.model('User').deleteMany({ _id: { $in: extraIds } });
