@@ -29,7 +29,7 @@
 ### This Spec Owns
 - 詳細ページ（`/me/change-proposals/{id}`）と一覧（`/me/change-proposals`）の画面
 - ページ履歴・Recent Changes・作者の表示に付ける印の部品と、印を取得する SWR の hook
-- 詳細ページの差分の表示（`POST /revisions/diff` で取った差分を、core の画面の共通の部品にある diff2html の設定と見た目で表示する部品）
+- 詳細ページの差分の表示（`POST /revisions/diff` で取った差分を、core の `client/shared/diff/` の `UnifiedDiffView` で表示する部品）
 - 「戻せるものを全部戻す」の画面の流れ（確認・送信・結果の表示・関係する表示の更新）
 - 頼む通知: 送る API（`POST /_api/v3/change-proposals/:id/revert-request`）、そのサービス、snapshot の形、新しい action `CHANGE_PROPOSAL_REVERT_REQUEST`
 - `targetModel` が `ChangeProposal` のアプリ内通知の画面での表示（適用・取り消し・頼む通知の 3 つの action）
@@ -59,9 +59,8 @@
 - `change-proposal-core` の型（`features/change-proposal/interfaces/`）: `ChangeProposalView`、`OperationView`、`ChangeProposalSummaryView`、`RevisionMarkView`、`RevertResult`（`interfaces/api.ts`）、`OperationStatus`、`OperationReason`、`RevertRefusalReason`、`ProposalEntry`、`ProposalStatus`、`ChangeProposalNotificationSnapshot`、`RequesterProposalState`、`ProposalLinkView`、`BasedOn`、`CreatableEntry`。`ApplyResult` は使わない（viewer は承認の操作を持たない）
 - `change-proposal-core` のサービス: 頼む通知の API の中だけで、1 件の取得 `getForViewer` を使う。`getForViewer` は server の barrel が export する関数ではなく、core のサービス（`createChangeProposalService` が作る `ChangeProposalService`）の関数である。core の router（`server/routes/index.ts`）はサービスを最初の要求で 1 つだけ作り、それを返す `getService`（型 `GetChangeProposalService`、`server/routes/read-access.ts`）を各 route の handler を作る関数に渡す。頼む通知の route も同じ `getService` を受け取り、サービスに渡す
 - 画面の共通の値は、core の関数を呼ばずに、SSR で `crowi.configManager` から設定キー `app:changeProposalEnabled` を読む（core の design の Settings。理由は research.md の「書き込み機能が有効なときだけ、アカウントメニューに一覧へのリンクを出し、印を取得する」）
-- `change-proposal-core` の画面の共通の部品（`features/change-proposal/client/shared/` の barrel）: Change オペレーションの種類・Change オペレーションの状態・全体の状態・理由・戻せない理由の言葉の表（`label-keys.ts`）、Proposal のライフサイクル・つながりの関係の言葉の表と適用率の文言（`PROPOSAL_LIFECYCLE_LABEL_KEYS`・`PROPOSAL_LINK_LABEL_KEYS`・`ACHIEVEMENT_LABEL_KEY`）、`toAchievementPercent`・`selectRemainingOperations`・`formatProposalShortId`・`buildProposalHref`、diff2html の設定（`diff2html-options.ts` の `buildDiff2HtmlOptions` / `useDiff2HtmlColorScheme`）
+- `change-proposal-core` の画面の共通の部品（`features/change-proposal/client/shared/` の barrel）: Change オペレーションの種類・Change オペレーションの状態・全体の状態・理由・戻せない理由の言葉の表（`label-keys.ts`）、Proposal のライフサイクル・つながりの関係の言葉の表と適用率の文言（`PROPOSAL_LIFECYCLE_LABEL_KEYS`・`PROPOSAL_LINK_LABEL_KEYS`・`ACHIEVEMENT_LABEL_KEY`）、`toAchievementPercent`・`selectRemainingOperations`・`formatProposalShortId`・`buildProposalHref`
 - 差分の文字列を表示する部品 `UnifiedDiffView`: `client/shared/diff/` の barrel から import する（`client/shared/` の barrel には無い）
-- diff2html のあらかじめ用意した CSS: barrel からは export されていない。読み込むだけの import `import '~/features/change-proposal/client/shared/diff2html.vendor-styles.prebuilt'` で読む（ページ履歴の `client/components/PageHistory/RevisionDiff.tsx` と同じ書き方）
 - `revision-diff` の `POST /_api/v3/revisions/diff` と、その DTO の型
 - 既存の部品と仕組み: `ModelNotification`、`useModelNotification`、`AuthorInfo`、`Revision`、`PageRevisionTable`、`RecentChangesSubstance`、`useSWRxPageInfo`、`useIsGuestUser` / `useIsReadOnlyUser` / `useShareLinkId`（共有リンクで見ているかの判定。`useIsSharedUser` は本番で値が設定されないので使わない）、`InAppNotification` のモデル、`inAppNotificationService.emitSocketIo`、`activityEvent`、`Activity` のモデル、`User` のモデル
 - diff2html と `diff`（既存の依存）。新しい外部ライブラリは足さない

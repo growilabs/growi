@@ -173,6 +173,7 @@
   - _Requirements: 8.2, 8.3_
   - _Boundary: Operation Display_
   - _Depends: 1.4、core 1.6（`client/shared/` を作るタスク）_
+  - （あとの変更）差分の表示は、core の `client/shared/diff/` の `UnifiedDiffView` を使う形に変えた。diff2html の設定と CSS は、その部品が読み込む
 - [x] 6.3 Change Proposal を表す表示を作る
   - 今の状態を取って出し、ページごとの承認・スキップ、全体の「すべて適用」・破棄・取り消しを出す。取り消しのボタンは戻せる Change オペレーションにだけ出し、戻せない Change オペレーションには理由を出す。`pending` (適用待ち) に戻った Change オペレーションには理由と「もう一度承認」を出す。`stale` (見送り) の Change オペレーションに「AI で作り直す」を出し、6.1 の処理で `stale` (見送り) の Change オペレーション 1 つの後続の依頼として会話に送る。完了した案では「完了」と適用率（core の表と割合の関数）を出し、承認・スキップ・破棄を出さない。破棄のボタンは「残りを適用せずに閉じる」とし、`stale` (見送り) の Change オペレーションを見送りとして（誤りの見た目にせず）出す。core が返したつながり（後続・見直し・オリジナル）を詳細ページへのリンクで出す。適用されなかった Change オペレーション（core の `selectRemainingOperations`）があれば「後続 Change Proposal を作る」を、`applied` (適用済み)・`revert-refused` (取り消し不可) の Change オペレーションに「AI に見直してもらう」（`revert-refused` (取り消し不可) の Change オペレーションでは理由の隣）を出し、6.1 の処理で送る。`rework` (見直し) Proposal では、承認されるまで適用されないことを出す。求めの間はボタンを押せなくし、断られたら理由を出して表示を合わせる。AI の要約を出す
   - core が Proposal 作成者に返した `requesterState.perPageNotifications` で、管理者の設定が有効かつライフサイクルが `open` (進行中) のときだけ、ページごとの通知設定の切り替えを今の値と説明文つきで出す。切り替えると 6.1 の hook で core に変更を求め、求めの間は同じ案のほかのボタンも押せなくし、応答のあとで取り直す。断られたら理由を出す
