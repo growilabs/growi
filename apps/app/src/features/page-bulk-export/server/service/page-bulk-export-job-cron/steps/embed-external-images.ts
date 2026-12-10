@@ -3,9 +3,23 @@ import path from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
-import type { FetchImageResult, FetchRejectReason } from '../../external-image';
-import { toExternalAssetFileName } from './bulk-export-assets';
+import loggerFactory from '~/utils/logger';
+
+import {
+  type AddressPolicy,
+  type ExternalImageSettings,
+  type FetchImageResult,
+  type FetchRejectReason,
+  fetchImage,
+  isHostAllowed,
+  type LookupAll,
+} from '../../external-image';
+import { ASSETS_DIRNAME, toExternalAssetFileName } from './bulk-export-assets';
 import { toRelativeHref } from './to-relative-href';
+
+const logger = loggerFactory(
+  'growi:features:page-bulk-export:embed-external-images',
+);
 
 /**
  * Every tag in the bulk-export renderer's output, reading each `"…"` as one
@@ -267,4 +281,200 @@ export async function saveExternalImage(
     return failed(err, host);
   }
   return { ok: true, filePath, bytes: limiter.bytes() };
+}
+
+export type ExternalImageEmbedder = {
+  /** Returns `htmlString` with fetched images' `src` rewritten to relative asset paths. */
+  embed(htmlString: string, fileOutputPath: string): Promise<string>;
+};
+
+/**
+ * `ext-<hash>`, the part of an external asset's name that depends on the URL
+ * only (the extension comes from the response). Derived through
+ * `toExternalAssetFileName` so that the naming rule stays in one place.
+ */
+const assetStemOf = (href: string): string =>
+  path.parse(toExternalAssetFileName(href, 'image/png') ?? '').name;
+
+/** Attachment assets are named by their 24-char id and never start with this. */
+const EXTERNAL_ASSET_PREFIX = 'ext-';
+
+type SavedAssets = {
+  readonly filePathByStem: ReadonlyMap<string, string>;
+  readonly totalBytes: number;
+};
+
+/**
+ * External assets an earlier run of the same job left in `assetsDir`, so that
+ * a resumed job neither fetches them again nor starts its limits from zero.
+ * Unfinished `.part` files are deleted.
+ */
+async function collectSavedAssets(assetsDir: string): Promise<SavedAssets> {
+  const filePathByStem = new Map<string, string>();
+  let totalBytes = 0;
+  let entries: fs.Dirent[];
+  try {
+    entries = await fs.promises.readdir(assetsDir, { withFileTypes: true });
+  } catch (err) {
+    if (err instanceof Error && 'code' in err && err.code === 'ENOENT') {
+      return { filePathByStem, totalBytes };
+    }
+    throw err;
+  }
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.startsWith(EXTERNAL_ASSET_PREFIX)) {
+      continue;
+    }
+    const filePath = path.join(assetsDir, entry.name);
+    if (entry.name.endsWith('.part')) {
+      // biome-ignore lint/performance/noAwaitInLoops: a handful of leftovers at most
+      await fs.promises.rm(filePath, { force: true });
+      continue;
+    }
+    const { size } = await fs.promises.stat(filePath);
+    totalBytes += size;
+    filePathByStem.set(path.parse(entry.name).name, filePath);
+  }
+  return { filePathByStem, totalBytes };
+}
+
+/**
+ * The parts of a caught error that are safe to log: messages are left out,
+ * since an error raised under the HTTP stack may quote the request URL.
+ */
+const describeCause = (cause: unknown): Record<string, unknown> | undefined =>
+  cause instanceof Error
+    ? { name: cause.name, code: 'code' in cause ? cause.code : undefined }
+    : undefined;
+
+/**
+ * Embedder for one run of one export job. It keeps, for that run only, the
+ * outcome for each URL and the job's image count and total size, so that no
+ * URL is fetched twice and the limits hold across pages.
+ */
+export async function createExternalImageEmbedder({
+  outputDir,
+  settings,
+  fetchDeps,
+  signal,
+}: {
+  readonly outputDir: string;
+  readonly settings: ExternalImageSettings;
+  readonly fetchDeps: {
+    readonly lookup: LookupAll;
+    readonly isAllowedAddress: AddressPolicy;
+  };
+  readonly signal: AbortSignal;
+}): Promise<ExternalImageEmbedder> {
+  const assetsDir = path.join(outputDir, ASSETS_DIRNAME);
+  const saved = await collectSavedAssets(assetsDir);
+
+  /** asset file path, or `undefined` for a fetch that saved nothing */
+  const outcomeByHref = new Map<string, string | undefined>();
+  let attempts = saved.filePathByStem.size;
+  let totalBytes = saved.totalBytes;
+  let limitReached: 'limit_count' | 'limit_total' | undefined;
+
+  const fetchExternalImage: FetchExternalImage = (url, fetchSignal) =>
+    fetchImage(url, {
+      allowedHosts: settings.allowedHosts,
+      lookup: fetchDeps.lookup,
+      isAllowedAddress: fetchDeps.isAllowedAddress,
+      signal: fetchSignal,
+    });
+
+  const warnSkipped = (
+    reason: SkipReason,
+    host: string,
+    cause?: unknown,
+  ): void => {
+    logger.warn(
+      { reason, host, cause: describeCause(cause) },
+      'Skipped an external image for bulk export',
+    );
+  };
+
+  /** Stops all later fetches in this job; logged once, as it happens once. */
+  const reachLimit = (
+    reason: 'limit_count' | 'limit_total',
+    host: string,
+  ): void => {
+    limitReached = reason;
+    logger.warn(
+      { reason, host },
+      'Stopped fetching external images for this bulk export job: a job limit was reached',
+    );
+  };
+
+  const resolve = async (url: URL): Promise<string | undefined> => {
+    // Checked before the memo and never recorded in it, so that the memo
+    // holds fetched or saved URLs only and stays bounded by the job limits
+    if (!isHostAllowed(url.hostname, settings.allowedHosts)) {
+      warnSkipped('not_allowed', url.hostname);
+      return undefined;
+    }
+    if (outcomeByHref.has(url.href)) {
+      return outcomeByHref.get(url.href);
+    }
+    const savedPath = saved.filePathByStem.get(assetStemOf(url.href));
+    if (savedPath != null) {
+      outcomeByHref.set(url.href, savedPath);
+      return savedPath;
+    }
+    // Limits stop fetching only: what is already saved is still embedded
+    if (limitReached != null) {
+      return undefined;
+    }
+    if (attempts >= settings.maxImagesPerJob) {
+      reachLimit('limit_count', url.hostname);
+      return undefined;
+    }
+    const remainingTotalBytes = settings.maxTotalBytesPerJob - totalBytes;
+    if (remainingTotalBytes <= 0) {
+      reachLimit('limit_total', url.hostname);
+      return undefined;
+    }
+
+    attempts += 1;
+    const result = await saveExternalImage(url, {
+      assetsDir,
+      maxBytes: settings.maxBytesPerImage,
+      remainingTotalBytes,
+      timeoutMs: settings.timeoutMsPerImage,
+      jobSignal: signal,
+      fetchImage: fetchExternalImage,
+    });
+    if (!result.ok) {
+      if (result.reason === 'limit_total') {
+        reachLimit(result.reason, result.host);
+      } else {
+        warnSkipped(result.reason, result.host, result.cause);
+      }
+      outcomeByHref.set(url.href, undefined);
+      return undefined;
+    }
+    totalBytes += result.bytes;
+    outcomeByHref.set(url.href, result.filePath);
+    return result.filePath;
+  };
+
+  return {
+    async embed(htmlString, fileOutputPath) {
+      const assetPathByHref = new Map<string, string>();
+      // One image at a time, so that memory and connections stay flat
+      for (const url of findExternalImageUrls(htmlString)) {
+        signal.throwIfAborted();
+        // biome-ignore lint/performance/noAwaitInLoops: fetches are deliberately sequential (see above)
+        const assetPath = await resolve(url);
+        if (assetPath != null) {
+          assetPathByHref.set(url.href, assetPath);
+        }
+      }
+      return rewriteExternalImageSrcs(
+        htmlString,
+        assetPathByHref,
+        fileOutputPath,
+      );
+    },
+  };
 }

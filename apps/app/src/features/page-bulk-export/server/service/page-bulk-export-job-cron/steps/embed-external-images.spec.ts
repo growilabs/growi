@@ -3,16 +3,45 @@ import os from 'node:os';
 import path from 'node:path';
 import { PassThrough, Readable } from 'node:stream';
 
-import type { FetchRejectReason } from '../../external-image';
+import {
+  type AllowedHostEntry,
+  type ExternalImageSettings,
+  type FetchImageResult,
+  type FetchRejectReason,
+  fetchImage,
+  type LookupAll,
+  parseAllowedHostEntry,
+} from '../../external-image';
 import { createBulkExportMarkdownRenderer } from '../markdown';
 import { ASSETS_DIRNAME, toExternalAssetFileName } from './bulk-export-assets';
 import {
+  createExternalImageEmbedder,
   type FetchExternalImage,
   findExternalImageUrls,
   rewriteExternalImageSrcs,
   type SaveExternalImageOptions,
   saveExternalImage,
 } from './embed-external-images';
+
+const { embedderWarn } = vi.hoisted(() => ({ embedderWarn: vi.fn() }));
+
+vi.mock('~/utils/logger', () => ({
+  default: (namespace: string) => ({
+    trace: vi.fn(),
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn:
+      namespace === 'growi:features:page-bulk-export:embed-external-images'
+        ? embedderWarn
+        : vi.fn(),
+    error: vi.fn(),
+  }),
+}));
+
+vi.mock('../../external-image', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../external-image')>()),
+  fetchImage: vi.fn(),
+}));
 
 const hrefsOf = (html: string): string[] =>
   findExternalImageUrls(html).map((url) => url.href);
@@ -617,6 +646,495 @@ describe('saveExternalImage', () => {
         cause: expect.any(Error),
       });
       expect(await filesLeft()).toEqual([fileName]);
+    });
+  });
+});
+
+describe('createExternalImageEmbedder', () => {
+  const ALLOWED_HOST = 'images.example.com';
+  const OTHER_HOST = 'tracker.example.net';
+  const urlOf = (name: string, host = ALLOWED_HOST): string =>
+    `https://${host}/${name}.png?token=secret-${name}`;
+  const imgOf = (url: string): string => `<img src="${url}" alt="">`;
+
+  const lookup: LookupAll = async () => [];
+  const isAllowedAddress = (): boolean => true;
+
+  const parseEntry = (text: string): AllowedHostEntry => {
+    const result = parseAllowedHostEntry(text);
+    if (!result.ok) throw new Error(`invalid entry ${text}`);
+    return result.entry;
+  };
+
+  const SETTINGS: ExternalImageSettings = {
+    allowedHosts: [parseEntry(ALLOWED_HOST)],
+    allowPrivateAddresses: false,
+    maxBytesPerImage: 1024,
+    maxTotalBytesPerJob: 1024 * 1024,
+    maxImagesPerJob: 100,
+    timeoutMsPerImage: 10_000,
+  };
+
+  let outputDir: string;
+  let assetsDir: string;
+  /** per-URL fetch outcome; every other URL answers a 4-byte PNG */
+  let failureByHref: Map<string, FetchImageResult>;
+  let bodySizeByHref: Map<string, number>;
+
+  beforeEach(async () => {
+    outputDir = await fs.promises.mkdtemp(
+      path.join(os.tmpdir(), 'embed-external-images-embedder-spec-'),
+    );
+    assetsDir = path.join(outputDir, ASSETS_DIRNAME);
+    failureByHref = new Map();
+    bodySizeByHref = new Map();
+    embedderWarn.mockReset();
+    vi.mocked(fetchImage).mockReset();
+    vi.mocked(fetchImage).mockImplementation((url) => {
+      const failure = failureByHref.get(url.href);
+      if (failure != null) return Promise.resolve(failure);
+      const size = bodySizeByHref.get(url.href) ?? 4;
+      return Promise.resolve({
+        ok: true,
+        contentType: 'image/png',
+        body: Readable.from([Buffer.alloc(size, 0x61)]),
+        host: url.hostname,
+      });
+    });
+  });
+
+  afterEach(async () => {
+    await fs.promises.rm(outputDir, { recursive: true, force: true });
+  });
+
+  const create = (
+    overrides: Partial<ExternalImageSettings> = {},
+    signal = new AbortController().signal,
+  ) =>
+    createExternalImageEmbedder({
+      outputDir,
+      settings: { ...SETTINGS, ...overrides },
+      fetchDeps: { lookup, isAllowedAddress },
+      signal,
+    });
+
+  const pagePath = (name: string): string =>
+    path.join(outputDir, 'pages', `${name}.html`);
+
+  const assetNameOf = (url: string): string =>
+    toExternalAssetFileName(new URL(url).href, 'image/png') ?? '';
+
+  /** The `src` an embedded image gets in a page at `pagePath('…')`. */
+  const embeddedSrcOf = (url: string): string =>
+    `../${ASSETS_DIRNAME}/${assetNameOf(url)}`;
+
+  const fetchedHrefs = (): string[] =>
+    vi.mocked(fetchImage).mock.calls.map(([url]) => url.href);
+
+  const warnings = (): unknown[] =>
+    embedderWarn.mock.calls.map(([fields]) => fields);
+
+  const limitWarnings = (): unknown[] =>
+    warnings().filter(
+      (fields) =>
+        typeof fields === 'object' &&
+        fields != null &&
+        'reason' in fields &&
+        (fields.reason === 'limit_count' || fields.reason === 'limit_total'),
+    );
+
+  it('saves allowed images into the assets dir and points src at them', async () => {
+    const a = urlOf('a');
+    const b = urlOf('b');
+    const embedder = await create();
+
+    const html = await embedder.embed(
+      `<p>${imgOf(a)}${imgOf(b)}</p>`,
+      pagePath('p1'),
+    );
+
+    expect(html).toBe(
+      `<p>${imgOf(embeddedSrcOf(a))}${imgOf(embeddedSrcOf(b))}</p>`,
+    );
+    expect((await fs.promises.readdir(assetsDir)).sort()).toEqual(
+      [assetNameOf(a), assetNameOf(b)].sort(),
+    );
+    expect(fetchImage).toHaveBeenCalledWith(
+      new URL(a),
+      expect.objectContaining({
+        allowedHosts: SETTINGS.allowedHosts,
+        lookup,
+        isAllowedAddress,
+      }),
+    );
+    expect(warnings()).toEqual([]);
+  });
+
+  it('never fetches a URL whose host is not allowed, and logs its host only', async () => {
+    const allowed = urlOf('a');
+    const notAllowed = urlOf('b', OTHER_HOST);
+    const embedder = await create();
+
+    const html = await embedder.embed(
+      `${imgOf(notAllowed)}${imgOf(allowed)}`,
+      pagePath('p1'),
+    );
+
+    expect(fetchedHrefs()).toEqual([new URL(allowed).href]);
+    expect(html).toBe(`${imgOf(notAllowed)}${imgOf(embeddedSrcOf(allowed))}`);
+    expect(warnings()).toEqual([
+      expect.objectContaining({ reason: 'not_allowed', host: OTHER_HOST }),
+    ]);
+    expect(JSON.stringify(embedderWarn.mock.calls)).not.toContain('secret-');
+  });
+
+  it('never fetches a URL that is not allowed, on any page', async () => {
+    const notAllowed = urlOf('a', OTHER_HOST);
+    const embedder = await create();
+
+    const first = await embedder.embed(imgOf(notAllowed), pagePath('p1'));
+    const second = await embedder.embed(imgOf(notAllowed), pagePath('p2'));
+
+    expect(fetchedHrefs()).toEqual([]);
+    expect(first).toBe(imgOf(notAllowed));
+    expect(second).toBe(imgOf(notAllowed));
+    expect(warnings()).toEqual([
+      expect.objectContaining({ reason: 'not_allowed', host: OTHER_HOST }),
+      expect.objectContaining({ reason: 'not_allowed', host: OTHER_HOST }),
+    ]);
+  });
+
+  it('fetches each URL once per job, across pages', async () => {
+    const a = urlOf('a');
+    const embedder = await create();
+
+    const first = await embedder.embed(imgOf(a), pagePath('p1'));
+    const second = await embedder.embed(
+      `${imgOf(a)}${imgOf(a)}`,
+      path.join(outputDir, 'pages', 'deeper', 'p2.html'),
+    );
+
+    expect(fetchedHrefs()).toEqual([new URL(a).href]);
+    expect(first).toBe(imgOf(embeddedSrcOf(a)));
+    expect(second).toBe(
+      imgOf(`../${embeddedSrcOf(a)}`) + imgOf(`../${embeddedSrcOf(a)}`),
+    );
+  });
+
+  it('does not retry a URL that failed, and logs it once', async () => {
+    const failing = urlOf('failing');
+    failureByHref.set(new URL(failing).href, {
+      ok: false,
+      reason: 'http_status',
+      host: ALLOWED_HOST,
+    });
+    const embedder = await create();
+
+    const first = await embedder.embed(imgOf(failing), pagePath('p1'));
+    const second = await embedder.embed(imgOf(failing), pagePath('p2'));
+
+    expect(fetchedHrefs()).toEqual([new URL(failing).href]);
+    expect(first).toBe(imgOf(failing));
+    expect(second).toBe(imgOf(failing));
+    expect(warnings()).toEqual([
+      expect.objectContaining({ reason: 'http_status', host: ALLOWED_HOST }),
+    ]);
+  });
+
+  it('drops only the image that fails, embedding the others on the page', async () => {
+    const a = urlOf('a');
+    const failing = urlOf('failing');
+    const c = urlOf('c');
+    failureByHref.set(new URL(failing).href, {
+      ok: false,
+      reason: 'network_error',
+      host: 'redirected.example.org',
+    });
+    const embedder = await create();
+
+    const html = await embedder.embed(
+      `${imgOf(a)}${imgOf(failing)}${imgOf(c)}`,
+      pagePath('p1'),
+    );
+
+    expect(html).toBe(
+      `${imgOf(embeddedSrcOf(a))}${imgOf(failing)}${imgOf(embeddedSrcOf(c))}`,
+    );
+    expect(warnings()).toEqual([
+      expect.objectContaining({
+        reason: 'network_error',
+        host: 'redirected.example.org',
+      }),
+    ]);
+    expect(JSON.stringify(embedderWarn.mock.calls)).not.toContain('secret-');
+  });
+
+  it('logs only the name and code of the error behind a failure, never its message', async () => {
+    const a = urlOf('a');
+    vi.mocked(fetchImage).mockImplementationOnce((url) =>
+      Promise.resolve({
+        ok: true,
+        contentType: 'image/png',
+        body: new Readable({
+          read() {
+            this.destroy(
+              Object.assign(
+                new Error(`connection reset while reading ${url}`),
+                { code: 'ECONNRESET' },
+              ),
+            );
+          },
+        }),
+        host: url.hostname,
+      }),
+    );
+    const embedder = await create();
+
+    const html = await embedder.embed(imgOf(a), pagePath('p1'));
+
+    expect(html).toBe(imgOf(a));
+    expect(warnings()).toEqual([
+      {
+        reason: 'network_error',
+        host: ALLOWED_HOST,
+        cause: { name: 'Error', code: 'ECONNRESET' },
+      },
+    ]);
+  });
+
+  describe('count limit', () => {
+    it('stops fetching once the count limit is reached, warning once per job', async () => {
+      const urls = ['a', 'b', 'c', 'd'].map((name) => urlOf(name));
+      const embedder = await create({ maxImagesPerJob: 2 });
+
+      const first = await embedder.embed(
+        urls.slice(0, 3).map(imgOf).join(''),
+        pagePath('p1'),
+      );
+      const second = await embedder.embed(imgOf(urls[3]), pagePath('p2'));
+
+      expect(fetchedHrefs()).toEqual(
+        urls.slice(0, 2).map((url) => new URL(url).href),
+      );
+      expect(first).toBe(
+        imgOf(embeddedSrcOf(urls[0])) +
+          imgOf(embeddedSrcOf(urls[1])) +
+          imgOf(urls[2]),
+      );
+      expect(second).toBe(imgOf(urls[3]));
+      expect(limitWarnings()).toEqual([
+        expect.objectContaining({ reason: 'limit_count' }),
+      ]);
+    });
+
+    it('counts a failed fetch as an attempt', async () => {
+      const failing = urlOf('failing');
+      const b = urlOf('b');
+      failureByHref.set(new URL(failing).href, {
+        ok: false,
+        reason: 'dns_failed',
+        host: ALLOWED_HOST,
+      });
+      const embedder = await create({ maxImagesPerJob: 1 });
+
+      await embedder.embed(`${imgOf(failing)}${imgOf(b)}`, pagePath('p1'));
+
+      expect(fetchedHrefs()).toEqual([new URL(failing).href]);
+    });
+
+    it('does not count a URL that is not allowed', async () => {
+      const notAllowed = urlOf('a', OTHER_HOST);
+      const b = urlOf('b');
+      const embedder = await create({ maxImagesPerJob: 1 });
+
+      const html = await embedder.embed(
+        `${imgOf(notAllowed)}${imgOf(b)}`,
+        pagePath('p1'),
+      );
+
+      expect(html).toBe(`${imgOf(notAllowed)}${imgOf(embeddedSrcOf(b))}`);
+    });
+
+    it('still embeds an already-saved URL after the limit is reached', async () => {
+      const a = urlOf('a');
+      const b = urlOf('b');
+      const embedder = await create({ maxImagesPerJob: 1 });
+
+      await embedder.embed(`${imgOf(a)}${imgOf(b)}`, pagePath('p1'));
+      const second = await embedder.embed(imgOf(a), pagePath('p2'));
+
+      expect(second).toBe(imgOf(embeddedSrcOf(a)));
+    });
+  });
+
+  describe('total limit', () => {
+    it('stops fetching once an image does not fit in the remaining total, warning once per job', async () => {
+      const urls = ['a', 'b', 'c', 'd'].map((name) => urlOf(name));
+      for (const url of urls) bodySizeByHref.set(new URL(url).href, 6);
+      const embedder = await create({ maxTotalBytesPerJob: 10 });
+
+      const first = await embedder.embed(
+        urls.slice(0, 3).map(imgOf).join(''),
+        pagePath('p1'),
+      );
+      const second = await embedder.embed(imgOf(urls[3]), pagePath('p2'));
+
+      // b is fetched but does not fit in the 4 bytes left
+      expect(fetchedHrefs()).toEqual(
+        urls.slice(0, 2).map((url) => new URL(url).href),
+      );
+      expect(first).toBe(
+        imgOf(embeddedSrcOf(urls[0])) + imgOf(urls[1]) + imgOf(urls[2]),
+      );
+      expect(second).toBe(imgOf(urls[3]));
+      expect(await fs.promises.readdir(assetsDir)).toEqual([
+        assetNameOf(urls[0]),
+      ]);
+      expect(limitWarnings()).toEqual([
+        expect.objectContaining({ reason: 'limit_total' }),
+      ]);
+    });
+
+    it('stops fetching once the saved images fill the total exactly', async () => {
+      const urls = ['a', 'b', 'c'].map((name) => urlOf(name));
+      for (const url of urls) bodySizeByHref.set(new URL(url).href, 6);
+      const embedder = await create({ maxTotalBytesPerJob: 12 });
+
+      await embedder.embed(urls.map(imgOf).join(''), pagePath('p1'));
+
+      expect(fetchedHrefs()).toEqual(
+        urls.slice(0, 2).map((url) => new URL(url).href),
+      );
+      expect(limitWarnings()).toEqual([
+        expect.objectContaining({ reason: 'limit_total' }),
+      ]);
+    });
+  });
+
+  describe('resuming a job', () => {
+    const ATTACHMENT_ASSET = '0123456789abcdef01234567.png';
+
+    /** Leftovers of an earlier run of the same job. */
+    const givenEarlierRun = async (
+      files: Readonly<Record<string, number>>,
+    ): Promise<void> => {
+      await fs.promises.mkdir(assetsDir, { recursive: true });
+      await Promise.all(
+        Object.entries(files).map(([name, size]) =>
+          fs.promises.writeFile(
+            path.join(assetsDir, name),
+            Buffer.alloc(size, 0x61),
+          ),
+        ),
+      );
+    };
+
+    it('reuses images saved earlier and counts them toward the count limit', async () => {
+      const saved = urlOf('saved');
+      const otherSaved = urlOf('other-saved');
+      const b = urlOf('b');
+      const c = urlOf('c');
+      const partFile = `${toExternalAssetFileName(new URL(b).href, 'image/gif')}.part`;
+      await givenEarlierRun({
+        [assetNameOf(saved)]: 5,
+        [assetNameOf(otherSaved)]: 5,
+        [partFile]: 3,
+        [ATTACHMENT_ASSET]: 5,
+      });
+      const embedder = await create({ maxImagesPerJob: 3 });
+
+      const html = await embedder.embed(
+        `${imgOf(saved)}${imgOf(b)}${imgOf(c)}`,
+        pagePath('p1'),
+      );
+
+      expect(fetchedHrefs()).toEqual([new URL(b).href]);
+      expect(html).toBe(
+        imgOf(embeddedSrcOf(saved)) + imgOf(embeddedSrcOf(b)) + imgOf(c),
+      );
+      expect(await fs.promises.readdir(assetsDir)).not.toContain(partFile);
+      expect(limitWarnings()).toEqual([
+        expect.objectContaining({ reason: 'limit_count' }),
+      ]);
+    });
+
+    it('counts the sizes of images saved earlier, and only those, toward the total limit', async () => {
+      const b = urlOf('b');
+      const c = urlOf('c');
+      bodySizeByHref.set(new URL(c).href, 6);
+      await givenEarlierRun({
+        [assetNameOf(urlOf('x'))]: 6,
+        [assetNameOf(urlOf('y'))]: 6,
+        [ATTACHMENT_ASSET]: 100,
+      });
+      const embedder = await create({ maxTotalBytesPerJob: 20 });
+
+      const html = await embedder.embed(
+        `${imgOf(b)}${imgOf(c)}`,
+        pagePath('p1'),
+      );
+
+      // 8 bytes are left: b (4) fits, c (6) does not
+      expect(fetchedHrefs()).toEqual([new URL(b).href, new URL(c).href]);
+      expect(html).toBe(`${imgOf(embeddedSrcOf(b))}${imgOf(c)}`);
+      expect(limitWarnings()).toEqual([
+        expect.objectContaining({ reason: 'limit_total' }),
+      ]);
+    });
+
+    it('reuses an image saved earlier whatever its extension', async () => {
+      const saved = urlOf('saved');
+      const svgName =
+        toExternalAssetFileName(new URL(saved).href, 'image/svg+xml') ?? '';
+      await givenEarlierRun({ [svgName]: 5 });
+      const embedder = await create();
+
+      const html = await embedder.embed(imgOf(saved), pagePath('p1'));
+
+      expect(fetchedHrefs()).toEqual([]);
+      expect(html).toBe(imgOf(`../${ASSETS_DIRNAME}/${svgName}`));
+    });
+
+    it('does not reuse an image saved earlier once its host is no longer allowed', async () => {
+      const saved = urlOf('saved', OTHER_HOST);
+      await givenEarlierRun({ [assetNameOf(saved)]: 5 });
+      const embedder = await create();
+
+      const html = await embedder.embed(imgOf(saved), pagePath('p1'));
+
+      expect(html).toBe(imgOf(saved));
+    });
+  });
+
+  describe('job cancellation', () => {
+    it('rejects with the abort reason when the job is already aborted', async () => {
+      const controller = new AbortController();
+      const reason = new Error('job cleaned up');
+      const embedder = await create({}, controller.signal);
+      controller.abort(reason);
+
+      await expect(
+        embedder.embed(imgOf(urlOf('a')), pagePath('p1')),
+      ).rejects.toBe(reason);
+      expect(fetchedHrefs()).toEqual([]);
+    });
+
+    it('rejects with the abort reason when the job is aborted during a fetch', async () => {
+      const controller = new AbortController();
+      const reason = new Error('job cleaned up');
+      vi.mocked(fetchImage).mockImplementationOnce((_url, { signal }) => {
+        controller.abort(reason);
+        return Promise.reject(signal.reason);
+      });
+      const embedder = await create({}, controller.signal);
+
+      await expect(
+        embedder.embed(
+          `${imgOf(urlOf('a'))}${imgOf(urlOf('b'))}`,
+          pagePath('p1'),
+        ),
+      ).rejects.toBe(reason);
+      expect(fetchedHrefs()).toEqual([new URL(urlOf('a')).href]);
     });
   });
 });
