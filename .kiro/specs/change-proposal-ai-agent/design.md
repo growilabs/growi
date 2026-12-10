@@ -365,7 +365,7 @@ stateDiagram-v2
 
 ### ChangeProposalAi Routes
 
-すべて `/_api/v3/change-proposal-ai` の下。AI の機能を無効にしたあとも AI の記録を取得できるよう、`aiReadyGuard` は通さない（要件 10.6）。middleware の並びは core の server の barrel の `readAccessChain` / `writeAccessChain` をそのまま使う（core の route と同じ並び）。読む API は `accessTokenParser([SCOPE.READ.FEATURES.PAGE], { acceptLegacy: true })` → `loginRequiredStrictly` → 入力の検査 → `apiV3FormValidator` → handler。書く API は `accessTokenParser([SCOPE.WRITE.FEATURES.PAGE], { acceptLegacy: true })` → `loginRequiredStrictly` → `excludeReadOnlyUser` → `addActivity` → 入力の検査 → `apiV3FormValidator` → handler（`activity-recording.md` の順）。
+すべて `/_api/v3/change-proposal-ai` の下。AI の機能を無効にしたあとも AI の記録を取得できるよう、`aiReadyGuard` は通さない（要件 10.6）。middleware の並びは core の server の barrel の `readAccessChain` / `writeAccessChain` をそのまま使う（core の route と同じ並び）。読む API は `accessTokenParser([SCOPE.READ.FEATURES.PAGE], { acceptLegacy: true })` → `loginRequiredStrictly` → handler（形の崩れた ID も同じ 404 にするため、入力の検査を置かない）。書く API は `accessTokenParser([SCOPE.WRITE.FEATURES.PAGE], { acceptLegacy: true })` → `loginRequiredStrictly` → `excludeReadOnlyUser` → `addActivity` → 入力の検査 → `apiV3FormValidator` → handler（`activity-recording.md` の順）。
 
 | Method | Endpoint | Request | Response | Errors |
 |--------|----------|---------|----------|--------|
