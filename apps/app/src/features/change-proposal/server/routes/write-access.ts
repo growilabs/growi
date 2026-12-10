@@ -50,10 +50,9 @@ export const operationKeysValidator = (
 };
 
 /**
- * The service records its action on this request's activity: CHANGE_PROPOSAL_CREATE
- * when the request created a proposal, CHANGE_PROPOSAL_APPROVE when it approved something, and CHANGE_PROPOSAL_REVERT
- * when a revert applied something. Otherwise the activity stays unsettled and the
- * finalizer drops it.
+ * The service records the action the request performed on this request's activity.
+ * When the request performed none, the activity stays unsettled and the finalizer
+ * drops it.
  */
 export const requestTrigger = (res: ApiV3Response): ApplyTrigger => {
   const activityId: unknown = res.locals.activity?._id;
