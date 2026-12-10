@@ -11,7 +11,10 @@ import type {
   ResilienceStatus,
   VaultBootstrapper,
 } from '../services/vault-bootstrapper';
-import { vaultBootstrapperFactory } from '../services/vault-bootstrapper';
+import {
+  BootstrapAlreadyRunningError,
+  vaultBootstrapperFactory,
+} from '../services/vault-bootstrapper';
 import type { VaultManagerClient } from '../services/vault-manager-client';
 import { vaultManagerClient as defaultManagerClient } from '../services/vault-manager-client';
 import { vaultNamespaceMapper } from '../services/vault-namespace-mapper';
@@ -241,7 +244,7 @@ export const createVaultAdminRouter = (
     // respond — failures from there propagate to bootstrapState='failed',
     // which the admin UI observes via /vault/status.
     let resolveRunning: () => void;
-    let rejectEarly: (err: Error) => void;
+    let rejectEarly: (err: unknown) => void;
     const runningSignal = new Promise<void>((resolve, reject) => {
       resolveRunning = resolve;
       rejectEarly = reject;
@@ -269,7 +272,13 @@ export const createVaultAdminRouter = (
 
     try {
       await runningSignal;
-    } catch {
+    } catch (err) {
+      if (err instanceof BootstrapAlreadyRunningError) {
+        return res.status(409).json({
+          ok: false,
+          error: 'Cannot wipe: a bootstrap is already running',
+        });
+      }
       // The wipe rejected before state='running' was committed. The error
       // itself was already logged via the wipePromise.catch handler above.
       return res

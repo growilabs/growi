@@ -12,8 +12,13 @@ vi.mock('../services/vault-namespace-mapper', () => ({
   vaultNamespaceMapper: {},
 }));
 
-vi.mock('../services/vault-bootstrapper', () => ({
+vi.mock('../services/vault-bootstrapper', async () => ({
   vaultBootstrapperFactory: vi.fn(() => mockBootstrapper),
+  BootstrapAlreadyRunningError: (
+    await vi.importActual<
+      typeof import('../services/resilience/bootstrap-runner')
+    >('../services/resilience/bootstrap-runner')
+  ).BootstrapAlreadyRunningError,
 }));
 
 vi.mock('../services/vault-settings-service', () => ({
@@ -367,6 +372,21 @@ describe('VaultAdminRouter', () => {
       const res = await request(app).post('/_api/admin/vault/wipe');
 
       expect(res.status).toBe(500);
+      expect(res.body.ok).toBe(false);
+    });
+
+    it('returns 409 when a bootstrap is already running', async () => {
+      const { BootstrapAlreadyRunningError } = await import(
+        '../services/vault-bootstrapper'
+      );
+      mockBootstrapper.wipeAndRebootstrap.mockImplementation(() =>
+        Promise.reject(new BootstrapAlreadyRunningError()),
+      );
+
+      const app = buildApp();
+      const res = await request(app).post('/_api/admin/vault/wipe');
+
+      expect(res.status).toBe(409);
       expect(res.body.ok).toBe(false);
     });
   });
