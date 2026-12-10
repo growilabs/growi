@@ -444,7 +444,7 @@ export const factory: (crowi: Crowi) => express.Router;
 **Implementation Notes**
 
 - Integration: 429 の判定は、既存のグローバルの制限と同じく、`consumeUserPoints` が拒否したら 429 とする。
-- **拒否の理由を区別しないのは、既存の実装に意図して合わせた結果である。** `consumeUserPoints` と `consumeIpPoints` は、上限を超えたときのほか、回数の記録先（MongoDB）への書き込みに失敗したときも拒否する。既存のグローバルの制限（`features/rate-limiter/middleware/factory.ts`）は、この 2 つを区別せず、どちらも 429 にする。MCP のルーターも同じにする。書き込みに失敗したときは、429 を返し、ログには `ip_rate_limited` または `user_rate_limited` が出る。レビューで「書き込みの失敗は 500 にすべき」と指摘されうる点だが、MCP だけを直すと GROWI の中で動作が分かれるので、この spec では直さない。直すときは、グローバルの制限とあわせて、回数制限の側で行う（research.md の Decision「回数の記録の失敗を、上限の超過と区別しない」）。
+- **拒否の理由を区別しないのは、既存の実装に意図して合わせた結果である。** `consumeUserPoints` と `consumeIpPoints` は、上限を超えたときのほか、回数の記録先（MongoDB）への書き込みに失敗したときも拒否する。既存のグローバルの制限（`features/rate-limiter/middleware/factory.ts`）は、この 2 つを区別せず、どちらも 429 にする。MCP のルーターも同じにする。書き込みに失敗したときは、429 を返し、ログには `ip_rate_limited` または `user_rate_limited` が出る。レビューで「書き込みの失敗は 500 にすべき」と指摘されうる点だが、MCP だけを直すと GROWI の中で動作が分かれるので、この spec では直さない。直すときは、グローバルの制限とあわせて、回数制限の側で行う（Redmine の 197402）（research.md の Decision「回数の記録の失敗を、上限の超過と区別しない」）。
 - Validation: 処理の順序を、ルーターの結合テストで固定する（Testing Strategy）。
 - Risks: claude.ai は `Origin` ヘッダーを送らない（タスク 7.3 で、コネクタの追加のときとチャットのときの両方で確認。research.md の「claude.ai からの接続の確認」）。将来送るようになった場合は、`isAllowedOrigin` が許可するオリジンに足す。検査を自分で持つので、対処はこの 1 関数で済む。
 
