@@ -18,6 +18,9 @@ vi.mock('~/utils/logger', () => ({
 
 // The tool resolves the Page model via `mongoose.model('Page')`. Hoist mock fns
 // so they are available inside the `vi.mock('mongoose', ...)` factory.
+// A well-formed ObjectId: the input schema rejects anything else.
+const PAGE_ID = '507f1f77bcf86cd799439011';
+
 const mocks = vi.hoisted(() => ({
   findByIdAndViewer: vi.fn(),
   findByPathAndViewer: vi.fn(),
@@ -36,6 +39,19 @@ vi.mock('mongoose', () => ({
       throw new Error(`unexpected model requested in spec: ${name}`);
     },
   },
+}));
+
+// The shared-ai-tools barrel also loads search-pages, whose user-group models
+// need the real mongoose. This spec does not search, so they are stubbed.
+vi.mock('~/server/models/user-group-relation', () => ({ default: {} }));
+vi.mock(
+  '~/features/external-user-group/server/models/external-user-group-relation',
+  () => ({ default: {} }),
+);
+
+// readPageContent reads security:disableUserPages; user pages stay enabled here.
+vi.mock('~/server/service/config-manager', () => ({
+  configManager: { getConfig: () => undefined },
 }));
 
 vi.mock('~/server/models/obsolete-page', () => ({
@@ -211,7 +227,7 @@ describe('getPageContentTool', () => {
       // zod's `.max(500)` should reject before the execute body runs.
       // This mirrors the empty-query test in full-text-search-tool.spec.ts.
       const result = await invokeExecute(
-        { pageId: 'abc', limit: 501 },
+        { pageId: PAGE_ID, limit: 501 },
         requestContext,
       );
 
@@ -231,7 +247,7 @@ describe('getPageContentTool', () => {
       const requestContext = buildRequestContext();
       // Intentionally do NOT set 'user'.
 
-      const result = await invokeExecute({ pageId: 'abc' }, requestContext);
+      const result = await invokeExecute({ pageId: PAGE_ID }, requestContext);
 
       expect(isValidationFailure(result)).toBe(false);
       if (isValidationFailure(result)) return;
@@ -253,7 +269,7 @@ describe('getPageContentTool', () => {
       requestContext.set('user', mockUser);
       mocks.findByIdAndViewer.mockResolvedValue(null);
 
-      const result = await invokeExecute({ pageId: 'abc' }, requestContext);
+      const result = await invokeExecute({ pageId: PAGE_ID }, requestContext);
 
       expect(isValidationFailure(result)).toBe(false);
       if (isValidationFailure(result)) return;
@@ -301,7 +317,7 @@ describe('getPageContentTool', () => {
       const body = '# H1\nbody text';
       setupPageWithBody(body);
 
-      const result = await invokeExecute({ pageId: 'abc' }, requestContext);
+      const result = await invokeExecute({ pageId: PAGE_ID }, requestContext);
 
       expect(isValidationFailure(result)).toBe(false);
       if (isValidationFailure(result)) return;
@@ -375,7 +391,7 @@ describe('getPageContentTool', () => {
         },
       );
 
-      const result = await invokeExecute({ pageId: 'abc' }, requestContext);
+      const result = await invokeExecute({ pageId: PAGE_ID }, requestContext);
 
       expect(isValidationFailure(result)).toBe(false);
       if (isValidationFailure(result)) return;
@@ -397,7 +413,7 @@ describe('getPageContentTool', () => {
       requestContext.set('user', mockUser);
       mocks.findByIdAndViewer.mockResolvedValue(null);
 
-      await invokeExecute({ pageId: 'abc' }, requestContext);
+      await invokeExecute({ pageId: PAGE_ID }, requestContext);
 
       expect(mocks.findByIdAndViewer).toHaveBeenCalledTimes(1);
       // Strict reference equality — the tool must NOT clone, rebuild from
@@ -427,10 +443,10 @@ describe('getPageContentTool', () => {
 
       // Must NOT throw — the agent loop must keep running on Mongoose errors.
       await expect(
-        invokeExecute({ pageId: 'abc' }, requestContext),
+        invokeExecute({ pageId: PAGE_ID }, requestContext),
       ).resolves.toMatchObject({ result: 'not_found_or_forbidden' });
 
-      const result = await invokeExecute({ pageId: 'abc' }, requestContext);
+      const result = await invokeExecute({ pageId: PAGE_ID }, requestContext);
       expect(isValidationFailure(result)).toBe(false);
       if (isValidationFailure(result)) return;
       expect(result.result).toBe('not_found_or_forbidden');
@@ -458,7 +474,7 @@ describe('getPageContentTool', () => {
       setupPageWithBody(body);
 
       const result = await invokeExecute(
-        { pageId: 'abc', offset: 5, limit: 200 },
+        { pageId: PAGE_ID, offset: 5, limit: 200 },
         requestContext,
       );
 
@@ -481,7 +497,7 @@ describe('getPageContentTool', () => {
       setupPageWithBody(body);
 
       const result = await invokeExecute(
-        { pageId: 'abc', offset: 101, limit: 100 },
+        { pageId: PAGE_ID, offset: 101, limit: 100 },
         requestContext,
       );
 
@@ -506,7 +522,7 @@ describe('getPageContentTool', () => {
       setupPageWithBody(body);
 
       const result = await invokeExecute(
-        { pageId: 'abc', offset: 100, limit: 200 },
+        { pageId: PAGE_ID, offset: 100, limit: 200 },
         requestContext,
       );
 
@@ -536,7 +552,7 @@ describe('getPageContentTool', () => {
       requestContext.set('user', buildMockUser());
       setupPageWithBody(body);
 
-      const result = await invokeExecute({ pageId: 'abc' }, requestContext);
+      const result = await invokeExecute({ pageId: PAGE_ID }, requestContext);
 
       expect(isValidationFailure(result)).toBe(false);
       if (isValidationFailure(result)) return;
@@ -562,7 +578,7 @@ describe('getPageContentTool', () => {
       requestContext.set('user', buildMockUser());
       setupPageWithBody(body);
 
-      const result = await invokeExecute({ pageId: 'abc' }, requestContext);
+      const result = await invokeExecute({ pageId: PAGE_ID }, requestContext);
 
       expect(isValidationFailure(result)).toBe(false);
       if (isValidationFailure(result)) return;
@@ -589,7 +605,7 @@ describe('getPageContentTool', () => {
       setupPageWithBody(body);
 
       const result = await invokeExecute(
-        { pageId: 'abc', offset: 1 },
+        { pageId: PAGE_ID, offset: 1 },
         requestContext,
       );
 
@@ -608,7 +624,7 @@ describe('getPageContentTool', () => {
       setupPageWithBody(body);
 
       const result = await invokeExecute(
-        { pageId: 'abc', offset: 2 },
+        { pageId: PAGE_ID, offset: 2 },
         requestContext,
       );
 
@@ -642,7 +658,7 @@ describe('getPageContentTool', () => {
       requestContext.set('user', buildMockUser());
       setupPageWithBody(body);
 
-      const result = await invokeExecute({ pageId: 'abc' }, requestContext);
+      const result = await invokeExecute({ pageId: PAGE_ID }, requestContext);
 
       expect(isValidationFailure(result)).toBe(false);
       if (isValidationFailure(result)) return;
@@ -658,7 +674,7 @@ describe('getPageContentTool', () => {
       requestContext.set('user', buildMockUser());
       setupPageWithBody(body);
 
-      const result = await invokeExecute({ pageId: 'abc' }, requestContext);
+      const result = await invokeExecute({ pageId: PAGE_ID }, requestContext);
 
       expect(isValidationFailure(result)).toBe(false);
       if (isValidationFailure(result)) return;
@@ -677,7 +693,7 @@ describe('getPageContentTool', () => {
       requestContext.set('user', buildMockUser());
       setupPageWithBody(body);
 
-      const result = await invokeExecute({ pageId: 'abc' }, requestContext);
+      const result = await invokeExecute({ pageId: PAGE_ID }, requestContext);
 
       expect(isValidationFailure(result)).toBe(false);
       if (isValidationFailure(result)) return;
@@ -694,7 +710,7 @@ describe('getPageContentTool', () => {
       requestContext.set('user', buildMockUser());
       setupPageWithBody(body);
 
-      const result = await invokeExecute({ pageId: 'abc' }, requestContext);
+      const result = await invokeExecute({ pageId: PAGE_ID }, requestContext);
 
       expect(isValidationFailure(result)).toBe(false);
       if (isValidationFailure(result)) return;
@@ -715,7 +731,7 @@ describe('getPageContentTool', () => {
       setupPageWithBody(body);
 
       const result = await invokeExecute(
-        { pageId: 'abc', offset: 2, limit: 2 },
+        { pageId: PAGE_ID, offset: 2, limit: 2 },
         requestContext,
       );
 

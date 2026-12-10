@@ -550,3 +550,76 @@ describe('ActivityService.getAvailableActions(false) for the audit log screen', 
     );
   });
 });
+
+describe('ActivityService.shoudUpdateActivity for MCP actions', () => {
+  const mcpActions = [
+    SupportedAction.ACTION_MCP_TOOL_SEARCH_PAGES,
+    SupportedAction.ACTION_MCP_TOOL_GET_PAGE_CONTENT,
+    SupportedAction.ACTION_ADMIN_MCP_SETTING_UPDATE,
+  ];
+
+  const serviceWith = (config: Record<string, unknown>) => {
+    const crowi = mock<Crowi>({
+      events: {
+        activity: new EventEmitter() as unknown as Crowi['events']['activity'],
+      },
+      configManager: {
+        getConfig: vi
+          .fn()
+          .mockImplementation((key: string) => config[key] ?? ''),
+      },
+    });
+    return new ActivityService(crowi);
+  };
+
+  it.each([
+    'SMALL',
+    'MEDIUM',
+  ] as const)('does not record MCP actions in the %s group', (size) => {
+    const service = serviceWith({
+      'app:auditLogEnabled': true,
+      'app:auditLogActionGroupSize': size,
+    });
+    for (const action of mcpActions) {
+      expect(service.shoudUpdateActivity(action)).toBe(false);
+    }
+  });
+
+  it('records the MCP setting update, but not the tool calls, in the LARGE group', () => {
+    const service = serviceWith({
+      'app:auditLogEnabled': true,
+      'app:auditLogActionGroupSize': 'LARGE',
+    });
+
+    expect(
+      service.shoudUpdateActivity(
+        SupportedAction.ACTION_ADMIN_MCP_SETTING_UPDATE,
+      ),
+    ).toBe(true);
+    expect(
+      service.shoudUpdateActivity(SupportedAction.ACTION_MCP_TOOL_SEARCH_PAGES),
+    ).toBe(false);
+    expect(
+      service.shoudUpdateActivity(
+        SupportedAction.ACTION_MCP_TOOL_GET_PAGE_CONTENT,
+      ),
+    ).toBe(false);
+  });
+
+  it('records an MCP action once it is listed in the additional actions', () => {
+    const service = serviceWith({
+      'app:auditLogEnabled': true,
+      'app:auditLogActionGroupSize': 'SMALL',
+      'app:auditLogAdditionalActions':
+        SupportedAction.ACTION_MCP_TOOL_SEARCH_PAGES,
+    });
+    expect(
+      service.shoudUpdateActivity(SupportedAction.ACTION_MCP_TOOL_SEARCH_PAGES),
+    ).toBe(true);
+    expect(
+      service.shoudUpdateActivity(
+        SupportedAction.ACTION_MCP_TOOL_GET_PAGE_CONTENT,
+      ),
+    ).toBe(false);
+  });
+});

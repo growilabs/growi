@@ -490,6 +490,7 @@
   },
   "ai_settings": {
     "ai_settings": "AI 設定",
+    "agent_section_title": "GROWI AI Agent",
     "ai_enabled_label": "AI 機能を有効にする",
     "providers_section_title": "プロバイダー",
     "provider_enabled_label": "このプロバイダーを有効にする",
@@ -546,6 +547,20 @@
     "azure_base_url_help": "ソブリンクラウド（例: Azure Government）、API Management ゲートウェイ、プロキシ経由の場合に、リソース名の代わりに使用します。両方設定した場合はこちらが優先されます。",
     "azure_api_version_help": "任意。空欄の場合はデフォルトが使用されます。特定のデプロイメントが特定の API バージョンを要求する場合のみ設定してください。",
     "azure_model_deployment_label": "デプロイメント名"
+  },
+  "mcp_settings": {
+    "heading": "MCP 連携",
+    "enabled_label": "MCP 連携を有効にする",
+    "endpoint_url_label": "MCP エンドポイントの URL",
+    "disabled_note": "MCP 連携が無効のため、この URL にはまだ接続できません。有効にして更新すると、接続を受け付けます。",
+    "copy_button": "MCP エンドポイントの URL をコピー",
+    "update": "更新",
+    "save_success": "MCP 連携の設定を更新しました",
+    "copied": "MCP エンドポイントの URL をコピーしました",
+    "copy_failed": "MCP エンドポイントの URL をコピーできませんでした",
+    "load_failed": "MCP 連携の設定を読み込めませんでした。",
+    "retry": "再試行",
+    "site_url_warning": "「サイト URL」が設定されていないため、設定するまで MCP 連携は動きません。次のページから設定してください:"
   },
   "change_proposal_settings": {
     "change_proposal_settings": "Change Proposal 設定",
@@ -1110,7 +1125,8 @@
     "Search": "検索",
     "User": "ユーザー",
     "Admin": "管理者ユーザー",
-    "ChangeProposal": "Change Proposal"
+    "ChangeProposal": "Change Proposal",
+    "Mcp": "MCP"
   },
   "audit_log_action": {
     "USER_REGISTRATION_SUCCESS": "ユーザー作成",
@@ -1190,6 +1206,9 @@
     "CHANGE_PROPOSAL_REVIEWER_ADD": "Proposal 承認者の追加",
     "CHANGE_PROPOSAL_REVIEWER_REMOVE": "Proposal 承認者の削除",
     "ADMIN_CHANGE_PROPOSAL_SETTINGS_UPDATE": "Change Proposal 設定の更新",
+    "MCP_TOOL_SEARCH_PAGES": "MCPツール: ページ検索",
+    "MCP_TOOL_GET_PAGE_CONTENT": "MCPツール: ページ内容の取得",
+    "ADMIN_MCP_SETTING_UPDATE": "MCP設定の更新",
     "ADMIN_SITE_URL_UPDATE": "サイトURL設定の更新",
     "ADMIN_MAIL_SMTP_UPDATE": "メール設定（SMTP）の更新",
     "ADMIN_MAIL_SES_UPDATE": "メール設定（SES）の更新",

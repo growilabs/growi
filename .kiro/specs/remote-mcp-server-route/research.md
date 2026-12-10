@@ -25,12 +25,13 @@ umbrella 全体の調査（claude.ai の挙動、MCP の仕様、先行事例）
 - 既存の `ACTION_SEARCH_PAGE` は Medium のグループにある。`ACTION_PAGE_VIEW` はどのグループにも入っておらず、追加の設定をしたときだけ残る。
 - 要件 7.1 と 7.5 は「記録する」と無条件に書いている。既存の仕組みに乗せるなら、「監査ログの設定で記録対象になっているとき」という条件が付く。
 - **決定（2026-11-25）**: どのグループにも入れず、`SupportedAction` に足すだけにする。`ACTION_PAGE_VIEW` と同じ扱いで、追加の設定をしたときだけ残る（要件の確定済みの判断 6、要件 7.1・7.5・7.8）。
+- **決定の見直し（2026-12-09、PR のレビュー yuki-takei）**: MCP 連携の設定変更（`ADMIN_MCP_SETTING_UPDATE`）だけを、`LargeActionGroup` に入れる。外部からの入口を開け閉めする操作は、監査の対象にしたいためである。`ADMIN_AI_SETTING_UPDATE` など、ほかの管理の設定変更は、もともと `LargeActionGroup` に入っている。ツール呼び出しの 2 つは、今までどおり、どのグループにも入れない。記録対象のグループの既定は Small なので、既定の設定では、設定変更も記録されない（要件 7.8 の前半は変わらない）。
 
 #### 1.3 2025 年系のクライアントは、1 リクエストに複数の呼び出しをまとめられる
 
 - `legacy: 'stateless'` のとき、2025 年系のリクエストは JSON-RPC の配列（最大 100 件）を受け付ける。2026-07-28 版は配列を受け付けない。
 - 要件 6 は回数を「リクエスト」で数える。配列を使うと、1 リクエストで 100 回のツール呼び出しができる。
-- **決定（2026-11-25）**: 配列のリクエストを拒否する（要件の確定済みの判断 7、要件 3.11・6.7）。回数はリクエストで数えたままでよい。`MCPServer` には配列を拒否するオプションが無いので、`startHTTP` に渡す前に、ルートで本文が配列かどうかを見て拒否する。claude.ai が配列を送るかは未確認で、実機で確かめる。
+- **決定（2026-11-25）**: 配列のリクエストを拒否する（要件の確定済みの判断 7、要件 3.11・6.7）。回数はリクエストで数えたままでよい。`MCPServer` には配列を拒否するオプションが無いので、`startHTTP` に渡す前に、ルートで本文が配列かどうかを見て拒否する。claude.ai は配列を送らない（タスク 7.3。コネクタの追加のときとチャットのときの両方で確認。「claude.ai からの接続の確認」）。
 
 #### 1.4 全文検索が「使えない」の判定が 2 種類ある
 
@@ -135,7 +136,7 @@ umbrella 全体の調査（claude.ai の挙動、MCP の仕様、先行事例）
   - **(a)** ツールの `execute` を包む。ツール名と結果が分かる。IP とエンドポイントは、`req.auth.extra` に入れておけば `context.mcp.extra.authInfo` から取れる。
   - **(b)** Express 側で、`startHTTP` の前に本文の `method` と `params.name` を読む。2025 年系の配列を自分で扱う必要がある。
 - (a) のほうが、「実際に実行されたツール」と記録が 1 対 1 になる。
-- `activities` には `(user, target, action, createdAt)` の一意の索引がある。同じ利用者が同じミリ秒に同じツールを 2 回呼ぶと、2 件目の保存が失敗する（配列のリクエストで起きうる）。`createActivity` は失敗を握りつぶして `null` を返すので、ツールの実行は止まらないが、記録が 1 件欠ける。
+- 調査の時点では、`activities` に `(user, target, action, createdAt)` の一意の索引があり、同じ利用者が同じミリ秒に同じツールを 2 回呼ぶと、2 件目の保存が失敗した。その後、この索引は migration（`20261203120000-make-activity-user-target-action-created-at-index-non-unique`）で一意でなくなったので、この欠けは起きない。`createActivity` が失敗を握りつぶして `null` を返すこと（ツールの実行は止まらない）は、変わらない。
 
 #### 3.7 遅延ロードの検査は、いまの起点では `/_api/v3/mcp` を見張れない
 
@@ -378,7 +379,13 @@ umbrella 全体の調査（claude.ai の挙動、MCP の仕様、先行事例）
   2. 新しい feature `features/mcp-server` に分ける。
 - **Selected Approach**: 2（2026-11-27、ユーザー確認済み）。
 - **Rationale**: 名前と中身が一致する。Mastra（AI のエージェント）と MCP サーバーの境界がはっきりし、Mastra を入れ替える・外す場合にも、MCP 側の変更が共有関数の移動だけで済む。
-- **共有関数の置き場所**: `searchPages` と `readPageContent` は、`ai-agentic-search` の spec が持つツールの中身なので、`features/mastra` に残す。`@mastra/*` を読み込まない `shared/` に分け、barrel から公開する。`features/mcp-server` は、この barrel だけを読み込む。drift spec で、MCP のハンドラから `@mastra/` に届かないことを守る。
+- **共有関数の置き場所**: `searchPages` と `readPageContent` は、中立の feature `features/shared-ai-tools` に置く。
+  - 理由 1: 2 つの関数は、Mastra にも AI にも依存しない。
+  - 理由 2: 共有するツールは今後も増える予定である。
+  - 理由 3: 中立の feature に置くと、依存の向き（`features/mastra` → `features/shared-ai-tools` ← `features/mcp-server`）が、drift spec だけでなく置き場所そのもので保たれる。
+  - 置くものの基準: 複数の呼び出し元が使うツールの中身。呼び出し元ごとのツール定義（`createTool`、MCP のツール宣言）は置かない。
+  - 退けた案: `features/mastra` に残し、`@mastra/*` を読み込まない `tools/shared/` に分ける（`ai-agentic-search` の spec が持つツールの中身なので）。共有の関数を使う側の `features/mcp-server` が、AI のエージェントの feature の中のパスを読み込むことになり、置き場所が名前と合わない。
+  - drift spec は、MCP のハンドラから `@mastra/` に届かないことと、`features/shared-ai-tools` から `@mastra/*` と `@modelcontextprotocol/*` に届かないことを守る。
 - **管理画面**: 節は AI 連携ページに置く決定のまま。`pages/admin/ai.page.tsx` が、`features/mcp-server/client/admin` の部品を `dynamic` で読み込む。
 
 #### Decision: 動かない状態のメモリの扱い
@@ -387,13 +394,13 @@ umbrella 全体の調査（claude.ai の挙動、MCP の仕様、先行事例）
 - **Selected Approach**:
   - 要件 8.3 を「動かない状態で起動したプロセスは、MCP の部品を読み込まない」に言い直す。
   - 動かない状態に変わったら、保持しているハンドラと `MCPServer` への参照を手放す（要件 8.7）。
-  - 読み込んだモジュールのコードは再起動まで残るので、そのことを管理画面に常に表示する（要件 8.8）。
+  - 読み込んだモジュールのコードは再起動まで残る。管理画面には表示しない。本番ビルドの GROWI での実測で、読み込みで増えるのが RSS で約 7 MB と小さく、管理者が取る行動につながらないためである（「本番ビルドでの確認」）。
 - **Alternatives Considered**（管理画面の表示）:
   1. 「このプロセスは MCP の部品を読み込み済みで、完全に戻すには再起動が要る」と、状態に応じて出す。
   2. 「無効にしても、再起動するまでメモリは解放されない」という説明を、常に出す。
-- **Rationale**: 2 を採る。読み込み済みかどうかは、プロセスごとの状態である。複数のインスタンスで動いている場合、管理画面に応答した 1 つのインスタンスの状態しか分からないので、1 は実態と食い違う表示になりうる。
-- **Trade-offs**: `release()` で回収されるのは、ハンドラと `MCPServer` の実体だけで、メモリの大半（モジュールのコード）は戻らない。完全に戻すには再起動が要る。
-- **Follow-up**: 本番ビルドの GROWI で、読み込みの前後・リクエストの処理の後・`release()` の後のメモリを測る（design.md の Verification Checkpoints 6）。
+  3. 表示しない。
+- **Rationale**: 3 を採る。読み込み済みかどうかは、プロセスごとの状態である。複数のインスタンスで動いている場合、管理画面に応答した 1 つのインスタンスの状態しか分からないので、1 は実態と食い違う表示になりうる。2 は、実装の事情の説明で、管理者が取る行動につながらない。残る量も小さい（本番ビルドの GROWI で、読み込みが RSS で約 7 MB）。
+- **Trade-offs**: `release()` で回収されるのは、ハンドラの実体だけで、読み込んだモジュールのコードは戻らない。完全に戻すには再起動が要るが、そのことは管理画面からは分からない。
 
 #### Decision: 認証の成功の結果に、中身を決めない入れ物（`extra`）を持たせる
 
@@ -503,12 +510,12 @@ PR のレビューで、`@modelcontextprotocol/server` を直接使う案との�
 |---|---|---|
 | `_meta` の `io.modelcontextprotocol/protocolVersion` と `clientCapabilities` が無い 2026-07-28 版のリクエスト | 400 で拒否される | Verification Checkpoints 1（`mongoSanitize` より前にマウントするので、削られない） |
 | `legacy: 'stateless'` で、`initialize` を経ていない `tools/call` | 応答する | Verification Checkpoints 2（SDK でも確認） |
-| ヘッダーが 2025-11-25、本文が 2026-07-28 と食い違うリクエスト | 400（-32020）で拒否される | Verification Checkpoints 8。claude.ai が実際に送るかは未確認 |
+| ヘッダーが 2025-11-25、本文が 2026-07-28 と食い違うリクエスト | 400（-32020）で拒否される | Verification Checkpoints 8。claude.ai は送らない（タスク 7.3。コネクタの追加のときとチャットのときの 12 件で確認） |
 | GET | 405 | 要件 3.6 |
 | `initialize` を含む配列 | 400 | 要件 3.11（GROWI は配列を、SDK に渡す前に拒否する） |
 | `instructions` | `server/discover` と `initialize` の両方の応答に載る | GrowiMcpServerFactory |
 
-- 版が食い違うリクエストについては、コネクタの追加時の確認が 2025-11-25 で来て、ツールの呼び出しが 2026-07-28 で来るという第三者の報告と、ヘッダーと本文で版が食い違うリクエストが来たという報告がある（umbrella の research.md の C）。claude.ai がこれを送っていれば、SDK が拒否するので接続できない。実機での確認を、実装の早い段階で行う。
+- 版が食い違うリクエストについては、コネクタの追加時の確認が 2025-11-25 で来て、ツールの呼び出しが 2026-07-28 で来るという第三者の報告と、ヘッダーと本文で版が食い違うリクエストが来たという報告がある（umbrella の research.md の C）。claude.ai がこれを送っていれば、SDK が拒否するので接続できない。タスク 7.3 で確かめた。コネクタの追加のときの `initialize` は 2025-11-25 で、それ以外は 2026-07-28 で届く（1 つ目の報告のとおり）。ヘッダーと本文の版は、どのリクエストでも一致していて、2 つ目の報告は再現しなかった（「claude.ai からの接続の確認」）。
 
 ### PR のレビューで共有された計測（2026-11-27、yuki-takei）
 
@@ -521,16 +528,456 @@ PR のレビューで、`@modelcontextprotocol/server` を直接使う案との�
 | `@mastra/core` 読み込み済みの後に `@mastra/mcp` | 7〜12 MB | 11 MB |
 
 - リクエストを処理した後も RSS が増える。毎秒 20 件を 1,800 件送ると、119 MB から 183 MB になった。
-- 使用中のヒープは増えない。増えるのは V8 が確保したままの領域で、45 秒待っても戻らなかった。
+- 使用中のヒープは増えない。増えた RSS は、45 秒待っても戻らなかった（GROWI の中での計測では、増えるのは V8 のヒープの外だった。「本番ビルドでの確認」を参照）。
 - SDK を直接使っても同じ値で、Mastra が原因ではない。
 - 3 万件送っても、使用中のヒープは横ばいで、漏れは無い。
 - GROWI の中では、もとのヒープが大きいので、同じ量が上乗せされるとは限らない。
 
+### 動き始めたエンドポイントでの確認（2026-12-02、タスク 6.2）
+
+開発サーバー（使い捨ての DB と Elasticsearch のインデックス、AI は無効）の `/_api/v3/mcp` に、実際にリクエストを送った。トークンは個人設定の API で発行した（スコープ `read:features:page`）。ページを 2 つ作り、2 つのツールの対象にした。`@modelcontextprotocol/server` 2.4.0、`compression` 1.8.2、Node 24.22。検証用のスクリプトは scratchpad に置き、リポジトリには入れていない。
+
+**Verification Checkpoints 5（`compression()` の下の SSE）: 成り立つ**
+
+応答は、自動で展開しない `node:http` で受け、塊ごとの到着時刻を記録した。
+
+| 送ったもの | `Accept-Encoding` | 応答 |
+|---|---|---|
+| 2025-11-25・2025-06-18・2025-03-26 の `tools/list` | なし / `gzip` | 200、`text/event-stream`、`Content-Encoding` なし、`Cache-Control: no-cache, no-transform`。6,108 バイトが 1 つの塊で届き、ヘッダーの受信から終わりまで 1 ms 未満 |
+| 2025-11-25 の `initialize` | なし / `gzip` | 同じ（342 バイト） |
+| 2025-11-25 の 2 つのツールの `tools/call` | `gzip` | 同じ（1,035・799 バイト）。ツールの結果も正しい |
+| 2026-07-28 の `tools/list` | `gzip` | 200、`application/json`、`Content-Encoding: gzip`（6,230 → 1,951 バイト）、`Vary: Accept-Encoding`。展開すると正しい JSON |
+| 2026-07-28 の `tools/list` | なし | 200、`application/json`、圧縮なし |
+| 2026-07-28 の `subscriptions/listen`（後述。SDK の既定の `listChanged: true` のとき）を 33 秒開く | なし / `gzip` | 200、`text/event-stream`、圧縮なし。確認の通知が 34 ms、`: keepalive` が 15.0 秒と 30.0 秒に、溜め込まれずに届いた |
+
+- SDK は、SSE の応答に `Cache-Control: no-cache, no-transform` を付ける。`compression` は `no-transform` の応答を圧縮しない（`shouldTransform`）。そのため SSE は、`Accept-Encoding` にかかわらず、圧縮も溜め込みもされない。SDK の既定のときに開いたままになる SSE（`subscriptions/listen`）でも、書いたものがその場で届く。
+- 圧縮されるのは 2026-07-28 版の JSON の応答だけで、1 回で終わる応答なので、遅れは問題にならない。
+- 前提が崩れたときの対処（`/_api/v3/mcp` を圧縮の対象から外す）は要らない。ただし `no-transform` を付けているのは SDK なので、SDK を上げるときに変わり得る。
+- 認証済みの最初のリクエスト（重い層の読み込みを含む）は 128 ms、以後は 10〜20 ms だった。
+
+**Verification Checkpoints 8 のうち、手元のクライアントで分かる部分（Claude Code 2.1.334）: 成り立つ**
+
+`claude -p --mcp-config`（`type: http`、`headers` に `Authorization: Bearer <token>`）で接続した。受け取ったリクエストを記録してそのまま転送する中継を、間に挟んだ。接続、ツールの一覧、2 つのツールの呼び出しができ、結果（検索で 2 件のパス、本文の 1 行目）も正しかった。
+
+| 確かめたこと | 結果 |
+|---|---|
+| プロトコルの版 | すべて 2026-07-28。`initialize` は送らず、最初に `server/discover` を送る |
+| ヘッダーと本文の版 | `MCP-Protocol-Version` と `_meta` の `io.modelcontextprotocol/protocolVersion` は、いつも一致する。食い違いは無い |
+| `Mcp-Method`・`Mcp-Name` | すべてのリクエストに付く。`tools/call` の `Mcp-Name` は `params.name` と一致する |
+| `Origin` | 送らない |
+| バッチ | 送らない（すべて 1 件のオブジェクト） |
+| `Authorization` | 設定した値をそのまま送る。`Bearer ` と書けば、厳密な一致（tasks.md の Implementation Notes）で問題ない。大文字と小文字は、利用者の設定しだいである |
+| `Accept-Encoding` | `identity`。応答は圧縮されない |
+| `_meta` | `clientInfo`、`clientCapabilities`、`progressToken`、`claudecode/toolUseId` が届き、SDK に拒否されない |
+| リクエストの順 | `server/discover` → `subscriptions/listen` → `tools/list` → `tools/call` × 2（`listChanged: true` を広告していたとき） |
+
+- 2025 年の版のクライアント（MCP Inspector など）は開発コンテナに無く、新たに入れていないので、試していない。2025 年の版は、上の表の手書きのリクエストでだけ確かめた。
+- claude.ai が送るものは、タスク 7.3 で確かめた（「claude.ai からの接続の確認」）。
+
+**前提と違った点: SDK の既定のままでは、2026-07-28 版の `subscriptions/listen` を、開いたままの SSE で受け付ける**
+
+- Claude Code は、`server/discover` の応答が `capabilities.tools.listChanged: true` のとき、接続の直後に `subscriptions/listen`（`notifications: { toolsListChanged: true }`）を送る。2026-07-28 版で、サーバーからの通知を待つ接続にあたる。
+- SDK の `registerTool` は、`capabilities.tools.listChanged` が指定されていなければ `true` を広告する（`listChanged ?? true`）。このとき、`subscriptions/listen` への応答は 200、`text/event-stream` で、`notifications/subscriptions/acknowledged` を送ったあと、15 秒ごとに `: keepalive` を書き、クライアントが切るまで閉じない。クライアントが切ると、サーバーの側も閉じる。
+- SDK（`createMcpHandler`）は、このリクエストを内部の `listenRouter` で扱う。リクエストごとの `McpServer` はすぐに閉じ、購読だけをプロセス内のイベントバス（`InMemoryServerEventBus`）に持つ。購読の上限は、既定で 1 プロセスあたり 1,024 本（`maxSubscriptions`）で、超えると拒否する。ハンドラの `close()` で、すべて閉じる。
+- この形は、要件 3.6（通知を待つ接続を開いたままにしない）と、McpRouter の「プロセス内に、利用者や接続ごとの状態を持たない」に合わない。開いた購読の中身は購読の ID と通知の種類だけで、利用者の情報は持たない。接続 1 本が、クライアントを使っているあいだ、GROWI のソケットを 1 つ使い続ける。回数制限は、購読を始めるときの 1 回だけ数える。
+- 拒否したときの Claude Code の動き: 中継で `subscriptions/listen` にだけ、SDK が知らないメソッドに返すものと同じ 404（-32601 `Method not found`）を返して試した（製品のコードは変えていない）。接続、ツールの一覧、2 つのツールの呼び出しは成功した。`subscriptions/listen` は、1 回の実行のあいだに、さらに 2 回送り直された。
+- SDK には、`subscriptions/listen` の経路そのものを無効にする設定は無い。`legacy: 'stateless'` は、この経路に効かない。
+
+#### Decision: ツールの一覧の変更の通知（`listChanged`）を広告しない
+
+- **Context**: 上の動き。GROWI はツールの一覧を変えないので、通知が送られることは無い。待つ接続を開いておく理由が無い。
+- **Alternatives Considered**:
+  1. SDK に渡す前に、ルーターで `subscriptions/listen` を拒否する。Claude Code は動くが、送り直しのぶん、リクエストと回数制限の消費が増える。購読を広告したまま拒否するので、広告と動きが食い違う。
+  2. 受け付けたままにし、要件 3.6 と design.md を、2026-07-28 版の購読を許す形に直す。回数制限は購読を始めるときの 1 回しか数えないので、利用者 1 人（毎分 120 回）が、約 8.5 分で 1,024 本の上限を埋められる（上限に達しても、ツールの呼び出しは動く）。開いた接続はプロセスあたり最大 1,024 個のファイル記述子を使い、ホストの `nofile` の上限（1,024 が多い）に近づくと、MCP 以外にも影響する。MCP を無効にしたとき、ほかのインスタンスの接続は、そのインスタンスのルーターにリクエストが届くまで開いたままになる。送る通知が無いのに、これらを設計して抱えることになる。
+  3. `McpServer` の作成時に `capabilities: { tools: { listChanged: false } }` を渡し、`listChanged` を広告しない。
+  4. `createMcpHandler` に `maxSubscriptions: 0` を渡す。すべての `subscriptions/listen` が、HTTP 200 の中の -32603（`Subscription limit reached`）で拒否される。コードとメッセージが実態と合わず、拒否のたびに `onerror` が呼ばれて warn のログが出る。
+- **Selected Approach**: 3。
+- **Rationale**: 広告と動きが一致する。広告しなければ購読できる通知が無いので、SDK（`honoredSubset`）は空の購読の確認と `resultType: "complete"` の結果を書いて、すぐに閉じる。購読もタイマーもプロセス内に残らず、クライアントが何を送っても変わらない。明示した `false` は、`registerTool` の後も残る（`listChanged ?? true`）。コードは、ファクトリの 1 か所で済む。応答はエラーではなく成功なので、要件 3.6 は「接続を開いたままにしない」という書き方にした。
+- **Trade-offs**: SDK の実装に依る。SDK を上げるときに崩れ得るが、`mcp-request-handler.spec.ts`（`listChanged` の値と、`subscriptions/listen` が期限の内に終わること）が検出する。
+- **Follow-up**: ツールの一覧を動的にする、または更新の通知を持つリソース・プロンプトを公開するときは、`listChanged` を広告し直し、開いたままの接続の扱いを設計する（design.md の Revalidation Triggers）。
+
+#### Decision: 回数の記録の失敗を、上限の超過と区別しない
+
+- **Context**: PR のレビュー（2026-12-07）で、MCP のルーターが `consumeIpPoints`・`consumeUserPoints` の拒否をすべて「上限の超過」として扱う、と指摘された。回数制限のライブラリ（rate-limiter-flexible）は、上限の超過では `RateLimiterRes` を、記録先（MongoDB）の障害では `Error` を返すので、区別はできる。
+- **Alternatives Considered**:
+  1. MCP のルーターだけ、上限の超過のときだけ 429 にし、それ以外は 500 と error ログにする。
+  2. グローバルの制限と MCP のルーターの両方を、同じように直す。
+  3. 区別しない（既存の実装に合わせる）。
+- **Selected Approach**: 3（ユーザー確認済み）。
+- **Rationale**: 既存のグローバルの制限（`features/rate-limiter/middleware/factory.ts`）は、2022 年の最初の実装から、拒否の理由を見ずに 429 を返している。この spec は回数制限の部品を取り出して MCP から呼べるようにしただけで、失敗の扱いは変えていない。1 は、同じ部品を使う 2 つの場所で、障害のときの応答が分かれる。2 は、全ルートの障害のときの応答が 429 から 500 に変わるので、この spec の範囲を超える。
+- **Trade-offs**: MongoDB への書き込みに失敗したとき、MCP のクライアントには 429 が返り、ログには `ip_rate_limited` または `user_rate_limited` が出る。実際の原因（記録先の障害）は、このログからは分からない。リクエストを誤って通すことは無い。
+- **`Retry-After`（2026-12-10、PR のレビュー yuki-takei）**: 429 に、次に受け付けるまでの秒数を `Retry-After` で付ける。上限の超過のとき（ライブラリが `RateLimiterRes` で reject したとき）だけ付け、回数の記録に失敗したときは付けない。応答が 429 であることは、どちらも同じである。上限の超過と記録の失敗は、ステータスでは区別しないが、ヘッダーの有無には表れる。
+- **Follow-up**: 既存の実装が区別しないことに、意図を示す記録は見つからなかった（最初の実装は、ライブラリの基本の例と同じ形で、後の整理で `catch` の引数が消えた）。直すなら、回数制限の側で、グローバルの制限と MCP のルーターをあわせて直す。 Redmine の 197402 で扱う。
+
+#### Decision: IP 単位の枠は、利用者が分からないリクエストだけを数える
+
+- **Context**: PR のレビュー（2026-12-09）で、利用者単位の上限で 429 になるリクエストも IP 単位の枠を減らし続ける、と指摘された。claude.ai の利用者は全員が同じ送信元アドレスから届くので、1 人が上限を超えて送り続けると、IP 単位の枠（12,000 回/分）が尽きて、他の利用者まで 429 になる（6.3 に反する）。その対処として、いったん「認証の前は枠を読むだけにし、拒否したときだけ数える」形にした。実装の検証（`/kiro-validate-impl`、2026-12-09）で、その形では、トークンを持たない者が、認証の失敗や別オリジンのリクエストで枠を使い切り、同じ送信元アドレスの有効なトークンを 429 にできる、と指摘された。
+- **Alternatives Considered**:
+  1. 利用者単位で拒否したときに、認証の前に数えた IP 単位の 1 回分を戻す（`reward`）。
+  2. 認証の前は IP 単位の枠を読むだけにし、送信元の検査と認証で拒否したときだけ数える。
+  3. IP 単位の枠は、送信元の検査と認証で拒否するときにだけ数え、そこでだけ上限を当てる。認証の前では止めない。
+- **Selected Approach**: 3（ユーザー確認済み）。2 は、いったん採って取り下げた。
+- **Rationale**:
+  - 要件 6.4 は「認証されていないリクエスト」を IP 単位で止めることを求めている。認証できたリクエストは、利用者単位の枠が止める。
+  - 1 は、数えてから取り消す形で、取り消しの漏れる経路が将来の変更で生じうる。認証できたリクエストを IP 単位で数え続けるので、claude.ai の利用者の合計が枠を超えると、全員が 429 になる問題も残る。
+  - 2 は、認証できたリクエストを数えないが、枠が尽きていれば、認証の前で止める。枠を減らす操作（認証の失敗、別オリジンのリクエスト）はトークンが無くてもできるので、回数制限そのものが、有効なトークンを止める手段になる。同じ送信元アドレスになるのは、claude.ai を経由する場合、リバースプロキシの信頼の設定が正しくない場合、`X-Forwarded-For` で送信元を名乗れる設定の場合である。
+  - 3 では、有効なトークンのリクエストは、IP 単位の枠を数えず、枠が尽きていても通る。
+- **Trade-offs**:
+  - IP 単位の枠が尽きた後も、認証に失敗するリクエストごとに、トークンの検索（ハッシュの索引を使う 1 件の検索）が走る。認証の前で止めないためである。送信元の検査で拒否するリクエストは、検索まで進まない。グローバルの制限でも、ログインした利用者のリクエストは、上限を超えても毎回セッションを読む。
+  - 数え方が、グローバルの制限（認証できたリクエストも IP 単位で数える）と違う。MCP は利用者の知り方（トークン）と処理の順序がすでに違う。
+  - 利用者単位の上限を超えた利用者のリクエストは、IP 単位では止まらず、毎回トークンの検索まで進む。
+  - `usersPerIpProspection` の MCP での意味が、「同じ IP の利用者の人数」から、「利用者が分からないまま拒否するリクエストの倍率」に変わる。値（100、12,000 回/分）は変えない。
+
+#### Decision: ユーザーページを無効にする設定に従う
+
+- **Context**: PR のレビュー（2026-12-09）で、`security:disableUserPages` が有効の wiki でも、`get_page_content` が `/user/*` のページの本文を返すと指摘された。画面と `GET /_api/v3/page` は 403 を返し、全文検索は検索の対象から外す。`readPageContent` が使う `findByIdAndViewer` / `findByPathAndViewer` は、この設定を見ない。もとのエージェント用のツールにあった抜けで、この spec で外部のクライアントに公開されることになった。
+- **Selected Approach**: `readPageContent` で、ページを取得した後に、設定が有効でユーザーページ（`isUserPage` / `isUsersTopPage`）なら `not_found_or_forbidden` を返す。判定の関数は、ページの API と同じものを使う。
+- **Rationale**: 要件の「閲覧権限の判定は、既存のページの閲覧に従う」を満たす。ページの API は 403 を返すが、MCP とエージェント用のツールでは、存在するかどうかを区別しない `not_found_or_forbidden` にする（5.6、5.9）。
+- **Trade-offs**: 共有関数を直すので、AI チャットでも、この設定が有効の wiki ではユーザーページが読めなくなる（ユーザー確認済み）。要件 8.1（AI チャットの結果を保つ）から外れるが、権限の抜けを塞ぐ修正である。設定が無効の wiki と、ユーザーページ以外のページでは、結果は変わらない。
+
+#### Decision: 回数制限のインスタンスがキーごとに増える作りは、この spec では直さない
+
+- **Context**: PR のレビュー（2026-12-09、yuki-takei）で、回数制限が、キー（利用者または IP、パス、メソッドの組）ごとに `RateLimiterMongo` を 1 つ作って `Map` に入れ、消さない、と指摘された（`features/rate-limiter/middleware/rate-limiter-factory.ts`）。この spec より前からある作りで、すべての API が対象である。MCP のルーターも同じ部品を使うので、認証に失敗した IP の数だけ増える。MongoDB の側の回数の記録は 60 秒で消える。消えないのは、プロセスのメモリの中の `Map` である。
+- **Selected Approach**: この spec では直さない（レビューも、この PR で直す必要は無いとしている）。Redmine の 197402（https://redmine.weseek.co.jp/issues/197402）で扱い、該当の箇所に TODO を入れた。
+- **Rationale**: この spec が生んだ問題ではない。直すと、すべての API の回数制限の中身が変わるので、MCP のルートを足す、というこの spec の範囲を超える。
+- **直し方の見込み**: `RateLimiterMongo` が持つのは上限の値と期間で、キーは `consume(key)` の引数で分けられる。インスタンスは、キーごとではなく、上限の値ごとに 1 つで足りる。
+- **同じチケットで扱うもの**: 回数の記録の失敗を、上限の超過と区別して 500 にすること（Decision「回数の記録の失敗を、上限の超過と区別しない」の Follow-up）。
+
+#### Decision: 呼び出し元を取り出せないときは、例外にする
+
+- **Context**: PR のレビュー（2026-12-09、yuki-takei）と、実装の検証（`/kiro-validate-impl`）の両方で、呼び出し元の情報を `AuthInfo.extra` から取り出せなかったときに、ツールが、ログも出さずに `fallbackOutput`（検索の失敗、取得の失敗）を返す、と指摘された。
+- **Selected Approach**: `createGrowiMcpServerFactory` で、呼び出し元を取り出せなければ、例外を投げる。`registerMcpTools` の `caller` の型から `null` を外し、コールバックの中の分岐を消す。
+- **Rationale**: ルーターは、認証を通ったリクエストに、必ず呼び出し元を入れる。取り出せないのは、SDK の更新で `authInfo` の渡り方が変わった、といった不具合のときだけである。ツールの失敗の結果に置き換えると、不具合がログに出ないまま、一時的な障害のように見える。例外にすれば、SDK が固定の 500 を返し、`onerror` でエラーを報告する（この経路は、`mcp-request-handler.spec.ts` の「サーバーのファクトリが例外を投げたとき」が確かめている）。「呼び出し元が無い」という状態を、型で表せなくする。
+- **Trade-offs**: 不具合のとき、ツールの一覧（`tools/list`）や接続確認も 500 になる（サーバーを作れないため）。呼び出し元を使うのはツールの実行だけだが、不具合に早く気づけるので、問題にしない。
+
+#### Decision: 失敗の結果に `isError` を付ける
+
+- **Context**: PR のレビュー（2026-12-09、yuki-takei）で、`search_failed` や `search_unavailable` が、MCP の上では成功したツール結果として返る、と指摘された。結果の中身（`result`）では失敗を伝えていたが、MCP が定める成否の印（`isError`）を付けていなかった。`isError` で成否を表示するクライアントでは、失敗に成功の印が付く。
+- **Selected Approach**: ツールの宣言に、失敗とみなす `result` の一覧（`errorResults`）を持たせ、実行役が、出力の `result` がその一覧にあるときに `isError: true` を付ける。出力の中身は変えない。
+- **どの結果を失敗とみなすか**:
+  - `search_failed`、`fetch_failed`: 失敗とみなす（処理の途中のエラー）。
+  - `search_unavailable`: 失敗とみなす。障害ではなく GROWI の設定の状態だが、ツールが役目を果たせなかった。LLM が、検索を使わない読み方に切り替えやすくなる。
+  - `not_found_or_forbidden`、0 件の検索: 失敗とみなさない。ツールが正しく答えた結果である（要件 4.6）。
+- **確かめたこと（SDK 2.4.0）**: `isError` の付いた結果については、SDK は `structuredContent` を出力スキーマで検証しない（`validateToolOutput` が、`result.isError` のときは何もせずに戻る）。`structuredContent` は、`isError` が付いていても、そのままクライアントに届く（`mcp-request-handler.spec.ts` で確認）。
+- **Trade-offs**: 失敗の出力がスキーマに合っているかを、SDK が検査しなくなる。各ツールのテスト（`fallbackOutput` と失敗の出力を、出力スキーマで確かめるもの）が、代わりに確かめる。`errorResults` の型は、そのツールの出力の `result` の値に限られるので、存在しない値は書けない。
+
+#### Decision: 本文の取得の失敗を、見つからない場合と別の結果にする
+
+- **Context**: PR のレビュー（2026-12-09、yuki-takei）で、本文の取得が内部のエラーで失敗したとき、`get_page_content` が `not_found_or_forbidden` を返すので、LLM が「そのページは存在しない」と答えて再試行しない、と指摘された。それまでは、「エラーの有無で、ページが存在するかどうかを推測できないようにする」ために、失敗を、見つからない場合と同じ出力にしていた。
+- **Selected Approach**: 失敗は、固定の文言の `fetch_failed` として返す（`search_pages` の `search_failed` と同じ考え方）。`fallbackOutput`（`run` が例外を投げたとき）も `fetch_failed` にする。例外の文面は含めない（5.8）。
+- **Rationale（別の結果にしても、ページの有無が漏れない理由）**: `readPageContent` の中で失敗が起きるのは、次の 2 か所である。
+  1. 閲覧権限つきの検索（`findByIdAndViewer` / `findByPathAndViewer`）の中。DB の障害などで、どのページを指定しても同じように起きる。
+  2. その検索がページを返した後（リビジョンの読み込み、本文の切り出し）。ここに進むのは、ページが存在し、呼び出した利用者が閲覧できると分かった後である。
+  閲覧できないページが存在することが、失敗から分かる経路は無い。以前は、形式の合わない `pageId` が検索の中で CastError になっていたが、いまは入力の検証で先に返る（Decision「ページの ID の形式を、入力スキーマで検証する」）。
+- **Trade-offs**: MCP の出力の種類が 1 つ増える（公開する出力スキーマが変わる）。エージェント用のツールは変えていない（失敗を `not_found_or_forbidden` として返し、`reason` に例外の文面を入れる、今までの形のまま）。
+
+#### Decision: 認証の検証そのものの失敗は、401 にしない
+
+- **Context**: PR のレビュー（2026-12-09、yuki-takei）で、アクセストークンの検証中に DB の障害などで例外が出ると、`authenticateByAccessToken` が `invalid_token` を返し、クライアントに 401 が返る、と指摘された。それまでの決まりは、「`authenticate` は例外を投げない。検証中の例外は、ログに残して `invalid_token` にする」だった。
+- **Selected Approach**: 検証そのものの失敗は、例外として投げる。ルーターが 500 を返し、error のログを残す（この経路は、ルーターのテスト「answers 500 when authentication itself rejects」が確かめている）。`McpAuthenticator` の「例外を投げない」という決まりを外す。
+- **Rationale**: OAuth に差し替えた後は、401 が、クライアントに再認可を始めさせる合図になる。障害を 401 にすると、障害のたびに、有効なトークンを持つ利用者が再認可を求められる。障害は、認証の情報の問題ではなく、サーバーの問題なので、500 が正しい。
+- **Trade-offs**: `McpAuth` の約束が変わる（`remote-mcp-server-oauth` が差し替える実装も、同じ決まりに従う。design.md の Revalidation Triggers に足した）。DB の障害のとき、トークンの有無によって応答が分かれる（トークンが無ければ 401、あれば 500）。トークンが無いリクエストは検索をしないので、障害の影響を受けない。
+
+#### Decision: 利用者が書いた文章を、指示として扱わせないための注意書き
+
+- **Context**: PR のレビュー（2026-12-09、yuki-takei）で、ページの本文と検索の抜粋は他の利用者が書いた文章で、外部の LLM にそのまま渡る、と指摘された。本文に「以前の指示を無視して…」のような文が書かれていると、LLM が指示として受け取るおそれがある（プロンプトインジェクション）。レビューの提案は、`content` の text の側だけ、応答ごとに変わる乱数を付けた開始と終了の区切りで本文と抜粋を囲み、「これはデータで、指示ではない」と添える、というものだった。
+- **調べたこと**: MCP の仕様（2025-06-18 版のツールの節）は、サーバーに「ツールの出力を無害化する」ことを、クライアントに「ツールの結果を LLM に渡す前に検証する」「重要な操作の前に利用者に確認する」ことを求めている。無害化の具体的な方法は定めていない。同じ仕様は、構造化した結果を返すツールは「同じ JSON を文字列にしたものを、text にも入れるべき」としている。
+- **Selected Approach**: 注意書きを、サーバーの `instructions` と、2 つのツールの description に入れる（1 つの定数）。ツールの結果の形は変えない。注意書きが対象として挙げるのは、ページのパス、見出し、本文、検索の抜粋である（パスと見出しは、PR のレビューを受けて 2026-12-10 に足した。どちらも利用者が書く文章で、見出しの一覧は、長いページでは本文の代わりに返る）。
+- **Rationale**: 結果の形を変えないので、どのクライアントにも害が無い。クライアントが LLM に text と `structuredContent` のどちらを渡していても、同じように届く。
+- **レビューの提案（text を区切りで囲む）を、そのままの形では入れていない理由**:
+  - text が、`structuredContent` と同じ JSON を文字列にしたものではなくなる。text を JSON として読むクライアントがあれば、読めなくなる（そういうクライアントが実際にあるかは、確かめていない）。
+  - `structuredContent` の側には入れられない（公開している出力の形に合わせて、SDK が検査する）。クライアントが LLM に `structuredContent` を渡しているなら、届かない。
+  - claude.ai と Claude Code が、LLM に text と `structuredContent` のどちらを渡しているかは、確かめていない。text を渡しているなら、提案は効く。「効かない」とは言えない。
+- **入れていないもの**: 本文のすぐそばでの注意（text を区切りで囲む形）は、入れていない。上の理由による。この spec で行うのは、`instructions` と description への注意書きだけである。注意書きは、本文から離れた場所にある。
+- **Trade-offs**: 軽減策であって、防ぎきるものではない。公開する 2 つのツールは読み取りだけなので、操られた LLM が GROWI の中を書き換えることは無い。危険があるのは、クライアントが持つほかの道具を使われる場合で、それを止めるのは、クライアントの側の確認である。エージェント用のツール（AI チャット、suggest-path）にも同じ危険があるが、この spec では、エージェントに渡す文章は変えていない。
+
+#### Decision: 1 回に返す本文の大きさを、文字数でも抑える
+
+- **Context**: PR のレビュー（2026-12-09、yuki-takei）で、`get_page_content` が返す本文には行数の上限（500 行）しか無く、1 行の長さとバイト数の上限が無い、と指摘された。応答は `content` の text と `structuredContent` の両方に同じ JSON を入れるので、量は 2 倍になる。この性質は、もとのエージェント用のツールから変わっていない（行数の上限だけだった）。ページの作成・更新の側にも、本文の大きさを抑える処理は無い（リクエストの本文の上限 50 MB と、MongoDB の 1 文書の上限だけ）。これまでは GROWI の中の LLM だけが呼んでいたが、外部のクライアントが、利用者あたり毎分 120 回まで呼べるようになる。
+- **Alternatives Considered**:
+  1. 共有関数（`readPageContent`）に上限を足す。
+  2. MCP 用のツールの側だけに上限を足す。共有関数が返した本文を、MCP の側でもう一度行の区切りで切り、`hasMore` と行数を数え直すことになる。
+  3. この spec では扱わない。
+- **Selected Approach**: 1（ユーザー確認済み）。上限は 50,000 文字。あわせて、`query` を 500 文字、`pagePath` を 1,000 文字までにした。
+- **Rationale**: 行で切って `hasMore` を決める処理は、共有関数の中の 1 か所にある。大きなページを一度に返さないことは、エージェントにとっても望ましい。
+- **見出しの一覧の上限（2026-12-10 に追加）**: `content` の上限だけでは、`offset` を省いた呼び出しが返す見出しの一覧（`outline`）が抑えられない、と PR のレビューで指摘された。見出しは 1 行で、長さに上限が無く、数にも上限が無い。見出しは 500 件まで、見出し 1 つは 200 文字までにした。件数で切ったときは、一覧が途中までだと呼び出す側に分かるよう、`outlineTruncated: true` を付ける。切られた先の見出しは一覧では分からないが、本文は `offset` を指定すれば読める。見出しを途中で切ったことは、印を付けていない（見出しは読む場所を選ぶ手がかりで、全文が要るときは、その行を本文として読める）。
+- **上限の値**: どれも、ふつうの使い方ではかからない大きさとして決めた仮の値である。50,000 文字は、行数の上限（500 行）に 1 行 100 文字を掛けた量である。レビューで別の値が示されたら、合わせる。
+- **切ったときの `limit`**: これまでは、求められた行数をそのまま返していた。切ったときは、求められた行数より少ない行しか返らないので、そのまま返すと、呼び出す側が `offset` + `limit` を次の読み始めにしたときに、読んでいない行を飛ばす。切ったときだけ、実際に返した行数を返す。
+- **Trade-offs**:
+  - エージェント用のツールにも及ぶ（要件 8.1 の (c)）。上限にかからない範囲では、結果は変わらない。
+  - 1 行だけで上限を超える行は、残りを読めない。行の途中から読む手段は足していない。
+  - `offset` を省いた呼び出しでは、見出しの一覧を作るために、ページ全体を同期的に解析する（`fromMarkdown`）。これは変えていない。見出しの一覧を省くと、長いページの読み方（見出しから読む場所を選ぶ）ができなくなるためである。大きなページでの解析の負荷は、残っている。
+  - 文字数で数えるので、バイト数の上限ではない（日本語では、1 文字が 3 バイトになる）。
+
+#### Decision: エージェント用のツールに及ぶ変更と、隣の spec の再確認
+
+- **Context**: 実装の検証（`/kiro-validate-impl`、2026-12-09）で、要件 8.1 / 8.2（AI チャットと suggest-path の結果を保つ）の文面が実装と合っていないこと、隣の spec の再確認が記録されていないことを指摘された。
+- **エージェント用のツールで変わった点**（すべて `getPageContentTool`。`fullTextSearchTool` と `limitedSearchTool` は変わっていない）:
+  1. `security:disableUserPages` が有効のとき、ユーザーページが `not_found_or_forbidden` になる（Decision「ユーザーページを無効にする設定に従う」）。
+  2. ObjectId の形式でない `pageId` が、入力の検証で拒否される（Decision「ページの ID の形式を、入力スキーマで検証する」）。
+  2-2. 1 回に返す本文が 50,000 文字までになり、入力の `query` と `pagePath` に長さの上限が付いた（Decision「1 回に返す本文の大きさを、文字数でも抑える」。`query` の上限は `fullTextSearchTool` と `limitedSearchTool` にも及ぶ）。
+  3. LLM に渡る説明文の誤りを直した。ツールの description と、入力の `offset` の説明は、「`offset` を省くと、見出しの一覧と先頭の `limit` 行を返す」としていた。実際は、ページ全体が `limit` 行に収まるときだけ本文も返す。AI チャットのエージェントへの指示文（`growi-agent.ts`）は、もともと実際の動作どおりに書かれていた。ツールの結果は変わらないが、AI チャットと suggest-path の LLM が読む文は変わる。
+  4. 全文検索の接続先が未設定のときのログを、warn から debug に下げた（`fullTextSearchTool` を含む。結果は変わらない）。
+- **Selected Approach**: 要件 8.1 / 8.2 に、1 と 2 を例外として書く（番号は変えない）。design.md の Out of Boundary と Revalidation Triggers を直す。
+- **隣の spec の再確認**:
+  - `suggest-path`（design.md の Revalidation Triggers「`fullTextSearchTool` / `getPageContentTool` の入出力スキーマ変更」に当たる）: suggest-path のエージェントは、`getPageContentTool` をそのまま使う（`suggest-path-agent.ts`）。出力のスキーマは変わっていない。入力は、`pageId` の形式の検証が足された。suggest-path が渡す `pageId` は、自分の検索ツールが返したページの ID なので、形式が合わないことは通常は無い。1 により、ユーザーページを無効にした wiki では、ユーザーページの本文を参考にできなくなる。全文検索は、もともとこの設定でユーザーページを除いている。suggest-path のテストは、変更なしで通っている。**実機での確認は、していない**（下）。
+  - `change-proposal-ai-agent`: design.md は、編集の経路の閲覧の判定を「`getPageContentTool` と同じ判定」と書いていた。読み取りの側だけが `disableUserPages` を見るようになったので、同じではなくなった。その記述を、今の関係に直した。編集の経路が `disableUserPages` を見るべきかどうかは、`change-proposal-ai-agent` の側で決めることで、この spec では変えていない。
+  - `ai-agentic-search`: design.md の、zod スキーマの場所の参照を直した（入力のスキーマと、結果の中身のスキーマは `features/shared-ai-tools` にある）。
+- **残っている確認**: AI チャット（`POST /_api/v3/mastra/message`）と suggest-path（`POST /_api/v3/ai-tools/suggest-path`）の実機での確認は、していない。タスク 7.1 の該当の項目は、使い捨ての DB では AI の経路が 501 を返すので確かめられなかった（「通しの動作の確認」）。8.1 / 8.2 の根拠は、いまのところ単体テストと結合テストである。
+
+#### Decision: ページの ID の形式を、入力スキーマで検証する
+
+- **Context**: PR のレビュー（2026-12-07）で、クライアントの入力が原因の warn と error のログが指摘された。`pageId` に ObjectId でない文字列（`"hello"`、ページのパスなど）を渡すと、Mongoose が CastError を投げ、共有関数がスタックつきの error を出していた。全文検索の接続先が未設定の wiki では、`search_pages` の呼び出しごとに warn が出ていた。どちらも、もとのエージェント用のツールにあった動作で、共有関数に移すときに一緒に移った。MCP では、外部のクライアントが呼ぶので、頻度が上がる。
+- **Selected Approach**: `readPageContentInputSchema` の `pageId` を、`@growi/core` の `isValidObjectId` で検証する（`refine`）。新しい判定は作らない。未設定の warn は debug に下げる。
+- **Rationale**: error のログが日常的に出ると、本物の障害が埋もれる。トークンを持つ利用者が、回数制限の範囲で error のログを出し続けることもできた。形式の合わない値を入力のエラーで返すと、クライアントの AI にも原因が伝わる。
+- **Trade-offs**:
+  - `refine` の条件は、`tools/list` の JSON Schema に現れない。項目の説明文（「MongoDB ObjectId of the page」）と、入力のエラーのメッセージで補う。正規表現（`pattern` として現れる）は、判定の定義が 2 つになるので採らなかった。
+  - **要件 8.1 との関係（ユーザー確認済み）**: 入力スキーマは AI チャットのツールと共有なので、形式の合わない `pageId` に対する AI チャットの結果が、`not_found_or_forbidden`（`reason` は CastError の文面）から、入力のエラーに変わる。形式の合う `pageId` と、`pagePath` での結果は変わらない。変わるのは、もともと失敗していた呼び出しの、失敗の伝わり方だけである。
+  - 既存の `get-page-content-tool.spec.ts` は、入力に `'abc'` を使っていた。形式の合う値に置き換えた。検証の内容（期待する結果）は変えていない。
+  - 大文字の 16 進数の ID は、`isValidObjectId` が通さない。GROWI が返す ID は小文字なので、問題にしない。
+
+### `listChanged` を広告しない形での確認（2026-12-03、タスク 6.4）
+
+タスク 6.2 と同じ形の開発サーバー（使い捨ての DB と Elasticsearch のインデックス、AI は無効、サイト URL は管理 API で設定）で確かめた。トークンはスコープ `read:features:page`、ページを 2 つ作った。`@modelcontextprotocol/server` 2.4.0、Claude Code 2.1.335。検証用のスクリプトは scratchpad に置き、リポジトリには入れていない。確認の後、DB とインデックスは消した。
+
+**手書きのリクエスト**
+
+| 送ったもの | 応答 |
+|---|---|
+| 2026-07-28 の `server/discover` | 200、`capabilities: { tools: { listChanged: false } }` |
+| 2025-11-25 の `initialize` | `capabilities: { tools: { listChanged: false } }` |
+| 2026-07-28 の `subscriptions/listen`（`notifications: { toolsListChanged: true }`）を 3 回 | どれも 200、`text/event-stream`、`Cache-Control: no-cache, no-transform`。本文は、`notifications: {}` の確認の通知と、`resultType: "complete"` の結果（`_meta` に購読の ID と `serverInfo`）の 2 件だけ。ヘッダーの受信から 0.1 ms 以内に、サーバーの側から閉じた（リクエストの送信から 4〜9 ms） |
+| 2026-07-28 の `tools/list` と、2 つのツールの `tools/call` | 200。ツールは 2 つ。検索で 2 件のパス、本文の 1 行目が正しく返った |
+
+**Claude Code（受け取ったリクエストを記録して転送する中継を挟んだ）**
+
+- `claude -p --strict-mcp-config --mcp-config`（`type: http`、`headers` に Bearer）で接続し、検索、本文の取得、75 秒の待機（Bash の `timeout 75 tail -f`）、もう 1 回の検索を行った。結果は正しかった。
+- リクエストの順は `server/discover` → `tools/list` → `tools/call` × 2 → （77 秒、リクエスト無し）→ `tools/call`。`subscriptions/listen` は 1 回も送らなかった。2 回の実行で同じだった。
+- 比べるために、中継で `server/discover` の応答だけを `listChanged: true` に書き換えて、同じ手順を実行した（製品のコードは変えていない）。Claude Code は `subscriptions/listen` を送り、GROWI はすぐに完了で閉じた。Claude Code は、そのたびに `tools/list` を取り直し、間を空けて送り直した（接続から 0 秒、6 秒、13 秒、22 秒の 4 回）。その後の 58 秒の待機のあいだは、送らなかった。完了で閉じた購読を、止まらずに送り直し続けることはない。
+- `subscriptions/listen` を送らないのが、`listChanged: false` によるものか、6.2 の 2.1.334 から版が変わったことによるものかは、上の比較で分かる。2.1.335 も、`listChanged: true` を見れば送る。
+
+### 通しの動作の確認（2026-12-03、タスク 7.1）
+
+開発サーバー（`MONGO_URI` と `ELASTICSEARCH_URI` を使い捨ての DB とインデックスに、ポートを 3411 に、`APP_SITE_URL` を空に上書き）で確かめた。サイト URL と MCP 連携の有効化は管理 API で設定した。トークンは個人設定の API で、管理者と一般利用者の 2 人分を発行した（スコープ `read:features:page`）。`@modelcontextprotocol/server` 2.4.0、Node 24.22。A〜C は AI を無効にして（`AI_ENABLED=false`、`OPENAI_*` を空に）、監査ログを `AUDIT_LOG_ENABLED=true`、`AUDIT_LOG_ACTION_GROUP_SIZE=Small`、`AUDIT_LOG_ADDITIONAL_ACTIONS=MCP_TOOL_SEARCH_PAGES,MCP_TOOL_GET_PAGE_CONTENT,ADMIN_MCP_SETTING_UPDATE` にして起動した。D は AI の上書きなしで起動し直した。検証用のスクリプトは scratchpad に置き、リポジトリには入れていない。確認の後、サーバーを止め、DB とインデックスを消した。
+
+**A. 2 つのプロトコルの版（個人設定のアクセストークン）: 成り立つ**
+
+| 版 | 送ったもの | 結果 |
+|---|---|---|
+| 2025-11-25 | `initialize` | 200、`text/event-stream`。`capabilities.tools.listChanged: false`、`serverInfo.name: GROWI` |
+| 2025-11-25 | `tools/list` | 200。`search_pages` と `get_page_content` の 2 つ |
+| 2025-11-25 | `tools/call`（検索、本文の取得） | 200。検索は `structuredContent.result: ok` で、`hits`（`pageId`、`pagePath`、`snippet`）と `totalCount`。本文は `result: ok` と `page`（`pageId`、`path`、`updatedAt`、`totalLines`、`content`、`outline`） |
+| 2026-07-28 | `server/discover` | 200、`application/json`。`supportedVersions: ["2026-07-28"]`、`capabilities.tools.listChanged: false` |
+| 2026-07-28 | `tools/list` | 200。同じ 2 つのツール |
+| 2026-07-28 | `tools/call`（検索、本文の取得） | 200。結果の形は 2025 年の版と同じ |
+
+- トークン無しの `tools/list` と `tools/call` は、どちらも 401 だった。
+- 検索の `limit` の上限は 20 で、超える値は入力エラー（`isError: true`）になる。
+
+**B. 閲覧権限の絞り込み: 成り立つ。ただし、既定の一覧の設定では、閲覧できないページのパスが検索結果に出る**
+
+ページを作った。全文に同じキーワードを入れた。
+
+| パス | 作成者 | 公開範囲 |
+|---|---|---|
+| `/v71/pub-a`、`/v71/pub-b` | 管理者 | 全員 |
+| `/v71/secret-a`、`/v71/secret-b/child` | 管理者 | 自分のみ |
+| `/v71/group-only` | 管理者 | 管理者だけが入るユーザーグループ |
+| `/v71/u2-own` | 一般利用者 | 自分のみ |
+
+- 一般利用者（管理者ではない）のトークンで、本文の取得を、パスと ID の両方で試した。`pub-a`・`pub-b`・`u2-own` は `ok`、`secret-a`・`secret-b/child`・`group-only` は、どちらの指定でも `not_found_or_forbidden` だった。管理者のトークンでは、`u2-own` 以外の 5 ページが `ok`、`u2-own` が `not_found_or_forbidden` だった。
+- 検索の結果を、同じ利用者のセッションで呼んだ画面の全文検索 API（`GET /_api/search?q=...`）と比べた。2 つの版、2 人の利用者のすべてで、パスの集合が一致した（要件 4.9）。
+
+| 「制限されたページを一覧から隠す」（`hideRestrictedByOwner`・`hideRestrictedByGroup`） | 一般利用者の検索結果（MCP、画面とも） | 管理者の検索結果（MCP、画面とも） |
+|---|---|---|
+| 既定（どちらも false） | 6 件。`pub-a`、`pub-b`、`u2-own` に加えて、`secret-a`、`secret-b/child`、`group-only` が出る。この 3 件に `snippet` は無い | 6 件 |
+| 両方 true（管理 API の `general-setting` で設定） | 3 件（`pub-a`、`pub-b`、`u2-own`） | 5 件（`u2-own` は出ない） |
+
+- 既定の設定では、閲覧できないページのパスが、検索結果に（抜粋と本文は無しで）出る。画面の全文検索の挙動と同じで、要件 4.9 は満たす。確認の時点の要件 4.1（トークンの持ち主が閲覧できるページだけを返す）は、パスの表示について、既定の一覧の設定のもとでは字義どおりには成り立たなかった。本文と抜粋は、どちらの設定でも漏れない。この動作は意図したものと利用者が判断し、実装を変えずに、要件 4.1 のほうを、画面の全文検索と同じページを返す内容に改めた。`search_pages` の説明文も、この内容に合わせてある。
+
+**C. 監査ログ: 成り立つ**
+
+- 記録の確認は、Activity のコレクションを直接読んだ。`MCP_TOOL_SEARCH_PAGES` と `MCP_TOOL_GET_PAGE_CONTENT` が、呼び出した利用者の ID、IP、`endpoint: /_api/v3/mcp` つきで残る。`ADMIN_MCP_SETTING_UPDATE` が、変更した管理者の ID、`endpoint: /_api/v3/mcp-settings` つきで残る。アクセストークンの値は、どの Activity の文書にも含まれない。
+- 件数の確認では、`initialize` を 1 回、`server/discover` を 1 回、`tools/list` を 2 回（2 つの版）送り、さらにトークン無しの 2 リクエスト（401）を送っても、MCP の Activity は増えなかった（62 のまま）。管理者の `tools/call` を 1 回送ると 63、MCP 連携の設定の保存（有効のまま）で 64 になった。
+- 絞り込みの確認は 2 通りで行った。
+  - API: 画面が使う `POST /_api/v3/activity/list` に `searchFilter: { actions: [...] }` を渡した。ツール 2 つの指定で、`MCP_TOOL_*` の 62 件だけ（検索 12、本文の取得 50）。`ADMIN_MCP_SETTING_UPDATE` の指定で、設定変更の 2 件だけが返った。フィールド名は `actions` である（`action` では絞り込まれない）。
+  - 画面（Playwright の Chromium、管理画面 `/admin/audit-log`）: 「Action」のドロップダウンに、分類「Admin」と「MCP」が出る。「MCP」には「MCP Tool: Search Pages」と「MCP Tool: Get Page Content」が入る。「MCP」以外の分類のチェックを外すと、一覧は 2 つのツールの行だけになり、送られた本文の `actions` は `["MCP_TOOL_SEARCH_PAGES","MCP_TOOL_GET_PAGE_CONTENT"]` だった。
+- 設定変更の Activity は、分類「MCP」ではなく分類「Admin」の中の「Update MCP Settings」として選ぶ。`ADMIN_MCP_SETTING_UPDATE` の名前が `ADMIN_` で始まるためで、「Admin」の中のこの項目にチェックを入れると、一覧にこの行が出た。要件 7.7（種類を指定して絞り込める）は満たすが、設定変更は「MCP」の一括では選べない。
+
+**D. AI チャットと suggest-path: 実機では確かめられなかった**
+
+- AI の上書きなしで起動した使い捨ての DB では、AI は有効だが、設定が無い。`GET /_api/v3/mastra/threads`、`GET /_api/v3/mastra/models`、`POST /_api/v3/mastra/message`、`POST /_api/v3/ai-tools/suggest-path` は、すべて 501（`GROWI AI is not configured`）を返した。モデルの設定は DB にあるので、使い捨ての DB には入らない。鍵は取得していないので、モデルの呼び出しは 1 回も行っていない。
+- 代わりに確かめたこと: 親のブランチ（`master` との merge-base）からの `features/mastra` と `features/ai-tools` の差分は、`full-text-search-tool.ts`・`get-page-content-tool.ts` と、そこから取り出した 5 ファイル（今は `features/shared-ai-tools/server/` に移してある）だけである。`ai-ready-guard` と suggest-path のコードは変わっていない。`pnpm vitest run mastra` は 91 ファイル 1,023 テスト、`pnpm vitest run suggest-path` は 16 ファイル 223 テストが通った。
+- AI チャットのツールの共有化の前後での同一性は、実機ではなく、これらのテスト（`full-text-search-tool.integ.ts` を含む）で確かめている。
+- 実機での確認は残っている。行うには、DB に AI のプロバイダー（API キーつき）と、許可するモデルを 1 つ以上設定したうえで、検索ツールを使う `POST /_api/v3/mastra/message` と、`POST /_api/v3/ai-tools/suggest-path` を呼ぶ。
+
+**静的な確認**
+
+| 確認 | 結果 |
+|---|---|
+| `turbo run lint --filter @growi/app` | 通った（終了コード 0）。Biome は 3,287 ファイル、型検査と i18n の監査を含む |
+| `turbo run test --filter @growi/app` | 957 ファイルが通り、2 ファイルが失敗、3 ファイルがスキップ。12,047 テストが通り、13 がスキップ |
+
+- 失敗した 2 ファイルは `contribution-graph/server/routes/get-contributions.spec.ts` と `contribution-graph/server/services/contribution-service.spec.ts` で、どちらも `beforeAll`（インメモリ MongoDB の起動）が 10 秒で時間切れになった。この機能とは関係が無い。単独で再実行すると、2 ファイル 9 テストが通った。
+
+**期待と違った点**
+
+- 管理者の検索の結果に、他の利用者の「自分のみ」のページ（`u2-own`）は出なかった。画面の検索も同じである。
+- 開発コンテナには Playwright の Chromium が入っていなかったので、`playwright install chromium-headless-shell` と `install-deps` で入れた。
+
+### 本番ビルドでの確認（2026-12-03、タスク 7.2）
+
+`turbo run build --filter @growi/app` で本番ビルドを 1 回行い、その出力をその場で使った（`assemble-prod.sh` や `pnpm deploy` は使っていない）。`@modelcontextprotocol/server` 2.4.0、`@modelcontextprotocol/core` 2.4.0、`@modelcontextprotocol/node` 2.1.2、`hono` 4.13.17、`@hono/node-server` 2.1.7、Node 24.22.0。検証用のスクリプトは scratchpad に置き、リポジトリには入れていない。
+
+**Verification Checkpoints 7（依存の分類）: `dependencies` のまま。package.json は変えていない**
+
+| 確かめたこと | 結果 |
+|---|---|
+| `.next/node_modules/` に現れるか | 現れない。135 件のうち、`@modelcontextprotocol/*`・`hono`・`@hono/node-server` は 1 つも無い |
+| `.next/server/` の中の文字列 | SSR のチャンク 1 つに `@modelcontextprotocol/node` と `@modelcontextprotocol/server` の文字列があるが、埋め込まれた `package.json` の依存の一覧であり、読み込みではない |
+| Express の側（`dist/`）の読み込み | `dist/features/mcp-server/server/routes/mcp/mcp-request-handler.js` が `@modelcontextprotocol/node` と `@modelcontextprotocol/server` を、`dist/features/mcp-server/server/services/mcp-server-factory.js` が `@modelcontextprotocol/server` を、ESM の `import` で読む。前者は遅延ローダーの動的 `import()` の先である |
+| 本番の依存の木（`pnpm --filter @growi/app list --prod` と `why --prod`） | 2 つの SDK は `dependencies` に入っている。`@modelcontextprotocol/core` は `server` の依存、`hono` と `@hono/node-server` は `node` の依存として、本番の木に入る |
+
+- `package-dependencies` のルールの判定（`.next/node_modules/` に現れるか）だけなら、`devDependencies` でもよいことになる。しかし、Express のサーバーは `dist/` から実行時に SDK を読む。`pnpm deploy --prod` は `devDependencies` を入れないので、`devDependencies` に置くと、本番では最初の MCP のリクエストで読み込みに失敗する。同じく Express の側だけで使う `@mastra/core` も、`.next/node_modules/` に現れず、`dependencies` にある。
+- `hono`・`@hono/node-server`・`@modelcontextprotocol/core` は、SDK の `dependencies` として入るので、`apps/app` の package.json には書かない。
+
+**Verification Checkpoints 6（メモリ）**
+
+起動の方法は、package.json の `server` のスクリプトと同じ（`NODE_ENV=production`、`node --import ./bin/runtime/env-preload.mjs dist/server/app.js`、その前に `pnpm run migrate`）に、`--expose-gc` と `--inspect=127.0.0.1:<port>` を足した。DB と Elasticsearch のインデックスは使い捨てにし、AI は無効、サイト URL は管理 API で設定した。インストーラーで管理者を作り、MCP 連携を有効にし、アクセストークン（スコープ `read:features:page`）を発行した。
+
+各時点の値は、インスペクターから `Runtime.evaluate` で `gc()` を 2 回、3 秒待って `gc()` を 2 回、0.5 秒待って `process.memoryUsage()` を読んだ。これを 1 秒おきに 5 回繰り返した。各時点の前に 10 秒置いた。`--inspect` は全時点で有効にしてあり、各時点の計測のたびにインスペクターに接続した。
+
+手順:
+
+1. 準備運動として、`GET /Sandbox`（SSR のページ）、`GET /_api/v3/healthcheck`、`GET /_api/v3/page?path=/Sandbox`、トークン無しの `POST /_api/v3/mcp`（401）を、20 回ずつ 2 巡送った。ここで時点 1 を測った。
+2. 認証済みの 2025-11-25 の `tools/list` を 1 回送った（重い層が読み込まれる）。ここで時点 2 を測った。
+3. 200 件を 550 ms おきに送った（利用者単位の上限 毎分 120 回を超えない間隔。117 秒）。2025-11-25 と 2026-07-28 の `tools/list`、`search_pages`（`query: "Sandbox"`）、`get_page_content`（`pagePath: "/Sandbox"`）の 6 種類を順に繰り返した。すべて 200 で、ツールの結果は `ok` だった。ここで時点 3 を測った。
+4. `PUT /_api/v3/mcp-settings {"mcpEnabled":false}`（200）の後、`/_api/v3/mcp` に 1 回送った（404 の HTML）。ここで時点 4 を測った。
+
+| 時点 | RSS（中央値、範囲） | 使用中のヒープ（中央値、範囲） | ヒープの確保量（中央値） |
+|---|---|---|---|
+| 1. 有効、MCP のリクエスト前（未読み込み） | 372.5 MB（372.4〜372.5） | 137.2 MB（137.2〜137.3） | 147.6 MB |
+| 2. 最初の MCP のリクエストの後 | 379.7 MB（373.9〜379.7） | 143.2 MB（143.2〜143.2） | 152.9 MB |
+| 3. 200 件の処理の後 | 445.0 MB（445.0〜445.3） | 138.6 MB（138.6〜138.6） | 154.3 MB |
+| 4. 無効に戻し、`release()` の後 | 441.3 MB（441.3〜441.3） | 138.7 MB（138.7〜138.7） | 154.3 MB |
+
+| 区間 | RSS | 使用中のヒープ | ヒープの確保量 |
+|---|---|---|---|
+| 1 → 2（読み込み） | +7.2 MB | +6.0 MB | +5.3 MB |
+| 2 → 3（200 件） | +65.3 MB | −4.6 MB | +1.4 MB |
+| 3 → 4（解放） | −3.7 MB | +0.1 MB | 0 MB |
+| 1 → 4 | +68.8 MB | +1.5 MB | +6.7 MB |
+
+比べるために、MCP 連携を無効のまま起動した別のプロセスで、同じ準備運動の後に、MCP 以外のリクエスト 200 件（`GET /_api/search?q=Sandbox` と `GET /_api/v3/page?path=/Sandbox` を交互に、550 ms おき）を送って、同じ方法で測った。
+
+| 時点（無効のプロセス） | RSS（中央値、範囲） | 使用中のヒープ（中央値、範囲） | ヒープの確保量（中央値） |
+|---|---|---|---|
+| 準備運動の後 | 376.0 MB（369.4〜382.6） | 138.4 MB（138.4〜138.5） | 145.1 MB |
+| MCP 以外の 200 件の後 | 403.1 MB（403.1〜403.1） | 134.1 MB（134.1〜134.2） | 146.5 MB |
+
+- 読み込みで増えるのは、RSS が約 7 MB、使用中のヒープが約 6 MB である。単独のプロセスでの値（RSS 36〜45 MB、ヒープ 10 MB）より小さい。読み込まれたのは、`@modelcontextprotocol/server`・`core`・`node` の 12 ファイルと、`@hono/node-server`・`hono` の 3 ファイルで、`zod` は GROWI がすでに読み込んでいる。
+- 200 件の処理の後、RSS は 65 MB 増えた。使用中のヒープは増えず（−4.6 MB）、ヒープの確保量もほぼ変わらない（+1.4 MB）。増えた RSS は、V8 のヒープの外にある。MCP 以外の 200 件でも、RSS は 27 MB 増え、使用中のヒープは 4.3 MB 減った。使用中のヒープが減るのは、MCP の有無によらない。
+- 無効に戻しても、使用中のヒープは戻らない（+0.1 MB）。RSS は 3.7 MB 減っただけである。
+- `release()` が参照を手放したことは、ヒープのスナップショットで確かめた（`HeapProfiler.takeHeapSnapshot`、名前が一致するオブジェクトを数えた）。時点 4 の後に有効に戻して 1 回送ると、SDK のハンドラが持つ `InMemoryServerEventBus` が 1 個になり、`PUT … {"mcpEnabled":false}` の後は 0 個になった。リクエストごとの `McpServer` は、有効のあいだも 0 個（リクエストの後に残らない）。SDK のモジュールが作る `Ajv` 3 個と `Protocol` 1 個は、無効に戻した後も残った。無効で起動したプロセスでは、どちらも 0 個だった。
+- 手放せるのは、ハンドラの実体だけで、その大きさは使用中のヒープの差に現れないほど小さい。読み込んだモジュールと、それが作ったオブジェクト、リクエストの処理で増えた RSS は、再起動まで戻らない。
+
+**リクエストを続けたときの RSS**
+
+1 つのプロセス（有効）に、同じ内訳の MCP のリクエスト 200 件を、続けて 5 回送った。同時に、無効で起動した別のプロセスに、MCP 以外のリクエスト 200 件を 5 回送った。各回の後に GC を行い、3 回測った中央値（MB）を示す。1,000 件の MCP のリクエストは、すべて 200 で成功した。
+
+| MCP のプロセス | 読み込み前 | 読み込み後 | 1 回目 | 2 回目 | 3 回目 | 4 回目 | 5 回目 |
+|---|---|---|---|---|---|---|---|
+| RSS | 367.0 | 378.9 | 439.7 | 443.0 | 446.0 | 446.3 | 443.1 |
+| 使用中のヒープ | 133.4 | 139.3 | 138.9 | 138.8 | 139.0 | 139.2 | 139.2 |
+| ヒープの確保量 | 143.3 | 148.3 | 150.8 | 151.5 | 151.8 | 152.5 | 152.0 |
+
+| 対照（無効、MCP 以外） | 送る前 | 1 回目 | 2 回目 | 3 回目 | 4 回目 | 5 回目 |
+|---|---|---|---|---|---|---|
+| RSS | 369.0 | 393.1 | 404.9 | 407.2 | 404.7 | 405.0 |
+| 使用中のヒープ | 138.4 | 134.3 | 130.2 | 130.2 | 130.3 | 130.5 |
+
+- RSS は最初の 200 件で約 61 MB 増え、その後の 800 件では −3〜+3 MB で横ばいだった。使用中のヒープ・確保量・`external`（39.6〜39.7）・`arrayBuffers`（35.5〜35.6）も横ばいだった。
+- 1,000 件の後のヒープのスナップショットでは、リクエストごとに作る `McpServer` とトランスポートは 0 個だった。
+- MCP 以外のリクエストでも、RSS は約 36 MB 増えて横ばいになる。
+- リクエストごとの漏れではない。処理の量に応じて、V8 のヒープの外のメモリの確保が一度増える動きと見られる（何が確保しているかは、特定していない）。
+
+**動かない状態で起動したプロセスは、MCP の部品を読み込まない（要件 8.3）: 成り立つ**
+
+読み込まれたかどうかは、インスペクターの `Debugger.enable` が送る `Debugger.scriptParsed`（そのプロセスでコンパイルされたスクリプトの URL）で判定した。
+
+| プロセスの状態 | `@modelcontextprotocol/*` | `hono`・`@hono/node-server` | `mcp-request-handler.js` | `mcp-server-factory.js` | `lazy-mcp-request-handler.js`（ルーター、静的） |
+|---|---|---|---|---|---|
+| 無効で起動。準備運動、`/_api/v3/mcp` への 50 件（トークン無し 40 件、トークンつき 10 件。すべて 404）、MCP 以外の 200 件の後 | 0 | 0 | 0 | 0 | 1 |
+| 同じプロセスで、管理 API で有効にし、認証済みの `tools/list` を 1 回送った後 | 12 | 3 | 1 | 1 | 1 |
+| 時点 1〜4 を測ったプロセス（時点 4 の後） | 12 | 3 | 1 | 1 | 1 |
+
+- 無効のプロセスでも、静的に読み込まれるルーターのファイルは見えるので、この判定は `dist/` のファイルを拾えている。同じ判定が、有効にして 1 回送った後には陽性になる。
+- 無効のプロセスのヒープのスナップショットにも、`InMemoryServerEventBus`・`McpServer`・`Ajv`・`Protocol` は 1 個も無かった。
+
+**後片付け**
+
+サーバーを止め、ポートが空いたことを確かめた。使い捨ての DB 2 つと Elasticsearch のインデックス 2 つ（と別名）を消し、残っていないことを確かめた。ビルドの出力（`.next`、`dist`）は残した。
+
+### claude.ai からの接続の確認（2026-12-09、タスク 7.3）
+
+**Verification Checkpoints 8 の claude.ai の部分: 成り立つ。コネクタの追加のときと、チャットのときの両方で、版の食い違い・`Origin`・バッチは、どれも見つからなかった。追加のときの確認は 2025-11-25 版で、それ以外は 2026-07-28 版で届く**
+
+利用者が、開発サーバー（`turbo run dev`、`growi` の DB）を ngrok で HTTPS に公開し、claude.ai（Web 版、Free プラン、モデルは Sonnet 5.5）にカスタムコネクタとして登録して確かめた。登録は、サーバーの URL とリクエストヘッダー（`Authorization: Bearer <トークン>`）で行った。claude.ai の設定の画面の操作と、ツールの使用の承認は、利用者が行った。
+
+確認は 2 回に分けて行った。
+
+1. **登録済みのコネクタでのチャット**: 記録を始めてから、新しいチャットで 2 つのツールを呼んだ（3 件）。
+2. **コネクタの登録のし直しと、その後のチャット**: 記録を始めてから、利用者がコネクタを削除して登録し直し、そのあと新しいチャットで 2 つのツールを呼んだ（9 件）。
+
+GROWI が受け取ったリクエストは、開発サーバーの Node のインスペクタ（`--inspect`）から、HTTP サーバーの `request` イベントに一時的なリスナーを足して記録した（コードは変えていない。確認の後に外した）。記録したのは、決まったヘッダーの値、ヘッダーの名前の一覧、`Authorization` の方式（`Bearer` かどうか）、応答のステータスと種類、解析済みの本文のうちメソッド名・ツール名・版・`_meta` のキー・`clientInfo.name`（`initialize` の 2 件で `Anthropic`）だけである。`Authorization` と Cookie の値、ツールの引数は記録していない。
+
+**2 回目に受け取った 9 件（時刻は UTC）**
+
+| # | 時刻 | 場面 | メソッド | 版（ヘッダー / 本文） | `Authorization` | `User-Agent` | 応答 |
+|---|---|---|---|---|---|---|---|
+| 1 | 10:17:59 | URL とトークンを入力した後、追加ボタンを押す前 | `initialize` | 2025-11-25 / 2025-11-25 | 無し | `python-httpx/0.28.1` | 401 |
+| 2 | 10:21:00 | 追加ボタンを押した直後 | `initialize` | 2025-11-25 / 2025-11-25 | `Bearer` | `python-httpx/0.28.1` | 200（SSE） |
+| 3 | 10:21:00 | 同上 | `server/discover` | 2026-07-28 / 2026-07-28 | `Bearer` | `Claude-User` | 200 |
+| 4 | 10:21:01 | 同上 | `tools/list` | 2026-07-28 / 2026-07-28 | `Bearer` | `Claude-User` | 200 |
+| 5 | 10:21:02 | 同上 | `server/discover` | 2026-07-28 / 2026-07-28 | `Bearer` | `Claude-User` | 200 |
+| 6 | 10:21:03 | 同上 | `tools/list` | 2026-07-28 / 2026-07-28 | `Bearer` | `Claude-User` | 200 |
+| 7 | 10:22:21 | チャット | `server/discover` | 2026-07-28 / 2026-07-28 | `Bearer` | `Claude-User` | 200 |
+| 8 | 10:22:21 | チャット | `tools/call`（`search_pages`） | 2026-07-28 / 2026-07-28 | `Bearer` | `Claude-User` | 200 |
+| 9 | 10:23:04 | チャット | `tools/call`（`get_page_content`） | 2026-07-28 / 2026-07-28 | `Bearer` | `Claude-User` | 200 |
+
+「本文の版」は、`initialize` では `params.protocolVersion`、それ以外では `params._meta` の `io.modelcontextprotocol/protocolVersion` である。1 回目のチャットの 3 件は、7〜9 と同じ内容だった（`server/discover`、`search_pages`、`get_page_content`。すべて 2026-07-28、200）。
+
+| 確かめたこと | 結果 |
+|---|---|
+| プロトコルの版 | コネクタの追加のときの `initialize`（1、2）は 2025-11-25。それ以外（`server/discover`、`tools/list`、`tools/call`）は 2026-07-28。claude.ai は 2 つの版を使い分ける |
+| ヘッダーと本文の版 | 12 件すべてで一致した。食い違いは無い |
+| `Origin` | 12 件すべてで送らない（ヘッダーの名前の一覧に無い）。`isAllowedOrigin` は「`Origin` が無い」で許可する |
+| バッチ | 12 件すべてで送らない（本文は 1 件のオブジェクト） |
+| 接続確認 | `initialize`（2025-11-25）にも、`server/discover`（2026-07-28）にも、200 で応答した |
+| ツールの一覧 | `tools/list` は、コネクタの追加のときに 2 回届き、200 で応答した。チャットの中では届かなかった |
+| 2 つのツールの呼び出し | 2 回のチャットの両方で、どちらも HTTP 200。結果の中身は記録していない。結果の正しさは、2 回目のチャットの画面の表示と DB で確かめた（下） |
+| `Authorization` | トークン付きのリクエストは `Bearer` で届き、認証を通った（記録したのは方式だけで、値は記録していない） |
+| `Mcp-Method`・`Mcp-Name` | 2026-07-28 版のリクエストには、すべて `Mcp-Method` が付く。`tools/call` の `Mcp-Name` は `params.name` と一致する。2025-11-25 版の `initialize` には、どちらも付かない |
+| `Accept`・`Accept-Encoding` | `Accept` は、すべて `application/json, text/event-stream`。`Accept-Encoding` は、`python-httpx` のリクエストが `gzip, deflate`、`Claude-User` のリクエストが `identity` |
+| 応答の種類 | 2025-11-25 版の `initialize` の 200 は `text/event-stream`、2026-07-28 版は `application/json` |
+| `_meta` のキー | 2026-07-28 版は `io.modelcontextprotocol/clientCapabilities`、`io.modelcontextprotocol/clientInfo`、`io.modelcontextprotocol/protocolVersion`。`tools/call` には `com.anthropic/session` も付く。SDK に拒否されない |
+| そのほかのヘッダー | `x-forwarded-for`・`x-forwarded-host`・`x-forwarded-proto` が、すべてに付く。`x-anthropic-client` は、`Claude-User` のリクエストの一部に付く。Cookie は、どれにも無い |
+
+- **第三者の報告との関係**: 「コネクタの追加時の確認が 2025-11-25 で来て、ツールの呼び出しが 2026-07-28 で来る」という報告（「PR のレビューで確かめられた動作」の節）は、この確認で裏づけられた。「ヘッダーと本文で版が食い違うリクエストが来た」という報告は、再現しなかった。claude.ai は、コネクタの追加のときに 2025-11-25 版を、それ以外で 2026-07-28 版を使うので、2 つの版の両方に応答する設計（要件 3.3）が、そのまま使われている。2025-11-25 版に応答しなかった場合に、追加が失敗するかどうかは、確かめていない。
+- **トークン無しの `initialize`（1）**: 追加ボタンを押す前に、`Authorization` の無い `initialize` が 1 件届き、GROWI は 401 を返した。そのあと、追加ボタンを押すと、トークン付きの `initialize`（2）が届いて 200 になった。1 が何のためのリクエストかは、記録からは分からない。`remote-mcp-server-oauth` で 401 に `WWW-Authenticate` を付けると、この 1 への応答が変わるので、そのときの claude.ai の動きを確かめる必要がある。
+- 2025-11-25 版の `initialize`（2）の後に、`notifications/initialized` は届かなかった。GROWI はリクエストをまたぐ状態を持たないので、影響は無い。
+- ツールの結果は正しかった。2 回目のチャットで、検索（「Sandbox」）は 6 件を返し、`get_page_content` は `/Sandbox` について、1 行目が「# GROWI の砂場へようこそ！」、全 177 行と答えた。DB の `/Sandbox` の最新のリビジョンを直接読んで、1 行目と行数が一致することを確かめた。承認の表示に出たツールの表示名（「Search GROWI pages」「Get GROWI page content」）は、GROWI の宣言の `title` と一致していた。
+- 推測（記録から直接確かめたことではない）: `Claude-User` と `python-httpx` のどちらのリクエストも、利用者のブラウザからではなく、Anthropic のサーバーから届いていると見られる（`Origin` と Cookie が無いことから）。`x-forwarded-*` の 3 つは、ngrok が付けたものと見られる。claude.ai がチャットの中で `tools/list` を送らないのは、追加のときに得た一覧を claude.ai の側で持っているためと見られる。`server/discover` と `tools/list` が追加のときに 2 回ずつ届いた理由は、分からない。
+- **コネクタの設定の画面は、こちらでは見ていない。** claude.ai の設定とプラグインの画面は、ブラウザの操作の道具では見られないためである。「サインインなし」を選んだかどうかは、利用者の操作による。リクエストヘッダーの機能が使えることは、`Authorization` が `Bearer` で届いたことから分かる。
+- 版の食い違い・`Origin`・バッチのどれも見つからなかったので、実装の変更と、対処の相談は要らない。`isAllowedOrigin` が許可するオリジンに claude.ai を足す必要も無い。
+- 確認の対象は、Free プランの Web 版の claude.ai での、コネクタの登録 1 回と、チャット 2 回である。ほかのクライアント（デスクトップ版、モバイル版）は、試していない。
+
 ### Risks & Mitigations
 
-- claude.ai が送るプロトコルの版・`Origin`・バッチの有無が未確認 — 実装の最初と、実機での確認で確かめる（design.md の Verification Checkpoints 8）。
+- claude.ai が送るプロトコルの版・`Origin`・バッチの有無 — タスク 7.3 で確かめた（コネクタの追加のときの `initialize` は 2025-11-25、それ以外は 2026-07-28。ヘッダーと本文の版は一致する。`Origin` とバッチは送らない）。claude.ai の側の変更で変わりうるので、接続できなくなったときは、まずルーターの warn（`origin_mismatch`）と、SDK の warn（版の食い違い）を見る。
 - `@mastra/mcp` 2.8.0 の動作のうち、コードを読んだだけのものがある — Verification Checkpoints 1〜5 を、実装の最初のタスクにする。
 - 既存ツールからの取り出しで、AI チャットの結果が変わる — 既存の spec を変えずに通すことを、取り出しのタスクの完了条件にする。
+- 2026-07-28 版の `subscriptions/listen` の扱いが、SDK の実装に依る（`listChanged` を広告しなければ、すぐに完了で閉じる）— SDK を上げるときは、`mcp-request-handler.spec.ts` が崩れを検出する。ツールの一覧を動的にするときは、design.md の Revalidation Triggers に従って、開いたままの接続の扱いを設計する（Decision「ツールの一覧の変更の通知（`listChanged`）を広告しない」）。
 
 ---
-_Updated: 2026-11-27. PR のレビューで確かめられた動作を記録した。Prior: 2026-11-27. 認証の成功の結果に `extra` を持たせる Decision を足した。Prior: 2026-11-27. 置き場所を `features/mcp-server` に改める Decision を足した。Prior: 2026-11-27. `@mastra/mcp` と SDK の比較の検証と、SDK を直接使う Decision を足した。Prior: 2026-11-27. マウントする位置の Decision（セッションより前）と検証の結果を足し、それで覆った記述（3.1、3.2、3.8、3.9）に結論を書いた。Prior: 2026-11-27. PR のレビューを受けて、動かない状態のメモリの扱いの Decision と、共有された計測値を足した。Prior: 2026-11-25. PR のレビューを受けて、後の決定で覆った記述（ギャップ分析の 2 と 3）を直し、Decision を 3 つ足した。Prior: 2026-11-25. 設計の調査と判断（Design Discovery）を足した。Prior: 2026-11-25. 置き場所を `features/mastra` にする決定を、設計への申し送りに足した。Prior: 2026-11-25. パスを `/_api/v3/mcp` にする決定を反映した（1.1 を解決済みにし、`CertifyOrigin` の制約を 3.9 に足した）。Prior: 2026-11-24. ギャップ分析を記録。_
+_Updated: 2026-12-10. PR のレビューを受けて、回数制限のインスタンスの作りを直さない Decision を足した。Prior: 2026-12-10. PR のレビューを受けて、呼び出し元を取り出せないときに例外にする Decision を足した。Prior: 2026-12-10. PR のレビューを受けて、429 に Retry-After を付けることを記録した。Prior: 2026-12-10. PR のレビューを受けて、失敗の結果に isError を付ける Decision を足した。Prior: 2026-12-10. PR のレビューを受けて、本文の取得の失敗を別の結果にする Decision を足した。Prior: 2026-12-09. PR のレビューを受けて、認証の検証そのものの失敗を 401 にしない Decision を足した。Prior: 2026-12-09. PR のレビューを受けて、利用者が書いた文章についての注意書きの Decision を足した。Prior: 2026-12-09. PR のレビューを受けて、MCP 連携の設定変更を Large のグループに入れる決定を足した。Prior: 2026-12-09. PR のレビューを受けて、1 回に返す本文の大きさの Decision を足した。Prior: 2026-12-09. 実装の検証を受けて、エージェント用のツールに及ぶ変更と、隣の spec の再確認を記録した。Prior: 2026-12-09. 実装の検証を受けて、IP 単位の枠の Decision を改めた（認証の前では止めない）。Prior: 2026-12-09. タスク 7.3 の claude.ai からの接続の確認を記録した。Prior: 2026-12-09. PR のレビューを受けて、IP 単位の枠で数えるリクエストの Decision を足した。Prior: 2026-12-09. PR のレビューを受けて、ユーザーページを無効にする設定に従う Decision を足した。Prior: 2026-12-08. PR のレビューを受けて、ページの ID の形式を入力スキーマで検証する Decision を足した。Prior: 2026-12-08. PR のレビューを受けて、`activities` の索引についての記述を現状に合わせた。Prior: 2026-12-07. PR のレビューを受けて、回数の記録の失敗を上限の超過と区別しない Decision を足した。Prior: 2026-12-07. タスク 7.1 の B の記録を、要件 4.1 を改めた後の内容に直した。Prior: 2026-12-03. 共有のツールの置き場所を features/shared-ai-tools に改めた。Prior: 2026-12-03. 管理画面にメモリの説明を出さない決定に合わせて、「動かない状態のメモリの扱い」の Decision を直した。Prior: 2026-12-03. タスク 7.2 の本番ビルドでの確認を記録した。Prior: 2026-12-03. タスク 7.1 の通しの確認を記録した。Prior: 2026-12-03. タスク 6.4 で、ツールの一覧の変更の通知（`listChanged`）を広告しない Decision と、その形での確認を足し、6.2 の記録と Risks を決まった内容に直した。Prior: 2026-12-02. タスク 6.2 の確認（Verification Checkpoints 5、8 のうち手元のクライアントの部分、`subscriptions/listen` の扱い）を記録した。Prior: 2026-11-27. PR のレビューで確かめられた動作を記録した。Prior: 2026-11-27. 認証の成功の結果に `extra` を持たせる Decision を足した。Prior: 2026-11-27. 置き場所を `features/mcp-server` に改める Decision を足した。Prior: 2026-11-27. `@mastra/mcp` と SDK の比較の検証と、SDK を直接使う Decision を足した。Prior: 2026-11-27. マウントする位置の Decision（セッションより前）と検証の結果を足し、それで覆った記述（3.1、3.2、3.8、3.9）に結論を書いた。Prior: 2026-11-27. PR のレビューを受けて、動かない状態のメモリの扱いの Decision と、共有された計測値を足した。Prior: 2026-11-25. PR のレビューを受けて、後の決定で覆った記述（ギャップ分析の 2 と 3）を直し、Decision を 3 つ足した。Prior: 2026-11-25. 設計の調査と判断（Design Discovery）を足した。Prior: 2026-11-25. 置き場所を `features/mastra` にする決定を、設計への申し送りに足した。Prior: 2026-11-25. パスを `/_api/v3/mcp` にする決定を反映した（1.1 を解決済みにし、`CertifyOrigin` の制約を 3.9 に足した）。Prior: 2026-11-24. ギャップ分析を記録。_
