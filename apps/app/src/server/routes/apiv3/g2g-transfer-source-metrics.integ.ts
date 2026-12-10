@@ -23,6 +23,7 @@ import type UserEvent from '~/server/events/user';
 import type AppService from '~/server/service/app';
 import { configManager } from '~/server/service/config-manager';
 import instanciateExportService from '~/server/service/export';
+import { ExportAlreadyRunningError } from '~/server/service/export-already-running-error';
 import {
   type G2GTransferPusherService,
   G2GTransferReceiverService,
@@ -160,6 +161,19 @@ describe('push route POST /transfer records the source-side outcome', () => {
     } finally {
       process.off('unhandledRejection', unhandled);
     }
+  });
+
+  test('records nothing when the transfer is refused because a data archive export is running', async () => {
+    vi.mocked(pusherService.startTransfer).mockRejectedValue(
+      new ExportAlreadyRunningError(),
+    );
+
+    const response = await postTransfer();
+    await flushPromises();
+    await flushPromises();
+
+    expect(response.status).toBe(200);
+    expect(recordG2GTransfer).not.toHaveBeenCalled();
   });
 
   test('responds before the transfer settles and records only once it does', async () => {

@@ -7,6 +7,7 @@ import { mock } from 'vitest-mock-extended';
 
 import { recordArchiveOperation } from '~/features/opentelemetry/server';
 import type Crowi from '~/server/crowi';
+import { ExportAlreadyRunningError } from '~/server/service/export-already-running-error';
 import type { ZipFileStat } from '~/server/service/interfaces/export';
 
 import { setup } from './export';
@@ -34,14 +35,15 @@ vi.mock('~/server/middlewares/add-activity', () => ({
       next();
     },
 }));
-const { exportMock, loggerErrorMock } = vi.hoisted(() => ({
+const { exportMock, loggerErrorMock, loggerWarnMock } = vi.hoisted(() => ({
   exportMock: vi.fn(),
   loggerErrorMock: vi.fn(),
+  loggerWarnMock: vi.fn(),
 }));
 vi.mock('~/utils/logger', () => ({
   default: () => ({
     error: loggerErrorMock,
-    warn: vi.fn(),
+    warn: loggerWarnMock,
     info: vi.fn(),
     debug: vi.fn(),
   }),
@@ -116,7 +118,7 @@ describe('POST /export — archive create metrics', () => {
   });
 
   it('records create/failure once when the export rejects, and still responds 200', async () => {
-    const failure = new Error('There is an exporting process running.');
+    const failure = new Error('Failed to write the zip file');
     exportMock.mockRejectedValue(failure);
 
     const res = await request(app)
@@ -130,6 +132,25 @@ describe('POST /export — archive create metrics', () => {
       expect.objectContaining({ err: failure }),
       expect.any(String),
     );
+  });
+
+  it('does not record a request refused because another export is running', async () => {
+    const refusal = new ExportAlreadyRunningError();
+    exportMock.mockRejectedValue(refusal);
+
+    const res = await request(app)
+      .post('/export')
+      .send({ collections: ['pages'] });
+
+    expect(res.status).toBe(200);
+    // The refusal is logged once its handler has run; only then is "not recorded" final.
+    await vi.waitFor(() =>
+      expect(loggerWarnMock).toHaveBeenCalledWith(
+        expect.objectContaining({ err: refusal }),
+        expect.any(String),
+      ),
+    );
+    expect(recordMock).not.toHaveBeenCalled();
   });
 
   it('responds before the export finishes and records only after it settles', async () => {
