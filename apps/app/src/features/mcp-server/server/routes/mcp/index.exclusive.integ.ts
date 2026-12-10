@@ -3,6 +3,7 @@ import { faker } from '@faker-js/faker';
 import type { IUserHasId } from '@growi/core';
 import express from 'express';
 import mongoose, { type Types } from 'mongoose';
+import { RateLimiterMongo } from 'rate-limiter-flexible';
 import request from 'supertest';
 import { mock } from 'vitest-mock-extended';
 
@@ -468,6 +469,43 @@ describe('MCP router (routes/mcp)', () => {
       expect(overLimit.status).toBe(429);
       expect(overLimit.body).toMatchObject({ jsonrpc: '2.0', id: null });
       expect(otherUser.status).toBe(200);
+    });
+
+    it('tells how long to wait in Retry-After when a limit is exceeded', async () => {
+      const { token } = await createUserWithToken();
+      const app = buildApp();
+
+      for (let i = 0; i < MAX_REQUESTS; i++) {
+        // biome-ignore lint/performance/noAwaitInLoops: requests are counted one after another
+        await post(app, { headers: bearer(token) });
+      }
+      const overUserLimit = await post(app, { headers: bearer(token) });
+      for (let i = 0; i < MAX_REQUESTS * USERS_PER_IP; i++) {
+        // biome-ignore lint/performance/noAwaitInLoops: requests are counted one after another
+        await post(app);
+      }
+      const overIpLimit = await post(app);
+
+      for (const res of [overUserLimit, overIpLimit]) {
+        expect(res.status).toBe(429);
+        const seconds = Number(res.headers['retry-after']);
+        // The window is 60 seconds long.
+        expect(Number.isInteger(seconds)).toBe(true);
+        expect(seconds).toBeGreaterThanOrEqual(1);
+        expect(seconds).toBeLessThanOrEqual(60);
+      }
+    });
+
+    it('answers 429 without Retry-After when the count itself cannot be stored', async () => {
+      const { token } = await createUserWithToken();
+      vi.spyOn(RateLimiterMongo.prototype, 'consume').mockRejectedValue(
+        new Error('store down'),
+      );
+
+      const res = await post(buildApp(), { headers: bearer(token) });
+
+      expect(res.status).toBe(429);
+      expect(res.headers['retry-after']).toBeUndefined();
     });
 
     it('keeps serving the other users of an IP while one user keeps sending past the per-user limit', async () => {

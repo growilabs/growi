@@ -843,7 +843,13 @@ export type EndpointLimiter = {
 };
 
 export const createEndpointLimiter: (target: RateLimitTarget) => EndpointLimiter;
+
+// consumeUserPoints / consumeIpPoints が reject した値から、次に受け付けるまでの秒数を得る。
+// 上限の超過でない（回数を記録できなかった）ときは undefined
+export const getRetryAfterSeconds: (rejection: unknown) => number | undefined;
 ```
+
+- **429 には、`Retry-After` を付ける。** 回数制限のライブラリは、上限を超えたときに、次に受け付けるまでの時間（`msBeforeNext`）を返す。MCP のルーターは、これを秒に切り上げて `Retry-After` に入れる。クライアントが、待つ時間を知って、無駄に送り直さずに済む。ライブラリの値の形を MCP のルーターに持ち込まないよう、取り出しは `getRetryAfterSeconds` が行う。回数の記録そのものに失敗したときは、待つ時間が無いので、ヘッダーを付けない。グローバルの制限の 429 は、変えていない。
 
 - **パスの正規化と設定の解決は、リクエスト 1 件につき 1 回にする。** `createEndpointLimiter` が、受け取ったパスを正規化し、設定を解決して、利用者単位と IP 単位の 2 つの計数に同じ結果を使わせる。計数の関数を別々に公開して、それぞれに正規化させる形にはしない。グローバルの制限は全リクエストが通るので、同じ計算を繰り返さない。正規化する前のパスを受け取る形なので、呼び出す側が正規化を忘れて、書き方の違うパスが別の枠で数えられることも無い。
 
@@ -953,9 +959,9 @@ HTTP の層のエラーと、ツールの結果としてのエラーを分ける
 | MCP 連携が無効 | 存在しないパスと同じ | McpRouter（素通し） |
 | 送信元の検査に失敗 | 403、固定の JSON-RPC エラー | McpRouter（`isAllowedOrigin`） |
 | 認証に失敗（理由によらず） | 401、固定の JSON-RPC エラー、`WWW-Authenticate` なし | `mcpAuth.respondAuthFailure` |
-| 利用者単位の上限を超過 | 429、固定の JSON-RPC エラー | McpRouter |
-| 利用者が分からないまま拒否するリクエストが、IP 単位の上限を超過 | 429、固定の JSON-RPC エラー（403 や 401 の代わり） | McpRouter（`consumeIpPoints`） |
-| 回数の記録（MongoDB への書き込み）に失敗 | 429、固定の JSON-RPC エラー。上限の超過と区別しない（既存のグローバルの制限と同じ動作） | McpRouter |
+| 利用者単位の上限を超過 | 429、固定の JSON-RPC エラー。`Retry-After`（秒）を付ける | McpRouter |
+| 利用者が分からないまま拒否するリクエストが、IP 単位の上限を超過 | 429、固定の JSON-RPC エラー（403 や 401 の代わり）。`Retry-After`（秒）を付ける | McpRouter（`consumeIpPoints`） |
+| 回数の記録（MongoDB への書き込み）に失敗 | 429、固定の JSON-RPC エラー。上限の超過と区別しない（既存のグローバルの制限と同じ動作）。待つ時間が分からないので、`Retry-After` は付けない | McpRouter |
 | バッチのリクエスト | 400、JSON-RPC の Invalid Request（-32600） | McpRouter |
 | 本文が JSON として壊れている | 400、GROWI の通常のエラーの形（JSON-RPC のエラーではない）。MCP ルーターに届く前に応答するので、認証・回数制限・有効かどうかの判定を通らない | グローバルの `bodyParser.json` と GROWI のエラー処理 |
 | ハンドラの読み込みに失敗、SDK のハンドラの例外 | 500、固定の JSON-RPC エラー | McpRouter |

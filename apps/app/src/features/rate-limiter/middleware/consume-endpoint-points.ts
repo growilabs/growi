@@ -1,4 +1,5 @@
 import md5 from 'md5';
+import { RateLimiterRes } from 'rate-limiter-flexible';
 
 import { DEFAULT_USERS_PER_IP_PROSPECTION } from '../config';
 import { consumePoints } from './consume-points';
@@ -27,6 +28,16 @@ export type EndpointLimiter = {
    */
   readonly consumeIpPoints: (ip: string) => Promise<void>;
 };
+
+/**
+ * How long to wait before the next request is accepted, from what
+ * `consumeUserPoints` / `consumeIpPoints` rejected with. Undefined when the
+ * rejection is not an exceeded limit (the count could not be stored).
+ */
+export const getRetryAfterSeconds = (rejection: unknown): number | undefined =>
+  rejection instanceof RateLimiterRes
+    ? Math.max(1, Math.ceil(rejection.msBeforeNext / 1000))
+    : undefined;
 
 /**
  * Resolves the endpoint's bucket and limits once, for the per-user and the

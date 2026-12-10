@@ -5,7 +5,10 @@ import express, {
   type Router,
 } from 'express';
 
-import { createEndpointLimiter } from '~/features/rate-limiter';
+import {
+  createEndpointLimiter,
+  getRetryAfterSeconds,
+} from '~/features/rate-limiter';
 import type Crowi from '~/server/crowi';
 import { generateUnavailableWhenMaintenanceModeMiddlewareForApi } from '~/server/middlewares/unavailable-when-maintenance-mode';
 import { configManager } from '~/server/service/config-manager';
@@ -33,12 +36,19 @@ const isEndpointRequest = (req: Request): boolean =>
 // as the global rate limiter does (see research.md's Decision on not
 // telling the two apart).
 const isWithinLimit = async (
+  res: Response,
   consume: () => Promise<void>,
 ): Promise<boolean> => {
   try {
     await consume();
     return true;
-  } catch {
+  } catch (rejection) {
+    // Set here so that every 429 written for this rejection carries it. Absent
+    // when the count could not be stored: there is no wait to report.
+    const retryAfterSeconds = getRetryAfterSeconds(rejection);
+    if (retryAfterSeconds != null) {
+      res.setHeader('Retry-After', retryAfterSeconds);
+    }
     return false;
   }
 };
@@ -62,7 +72,7 @@ const resolveCallerOrReject = async (
   // of the same IP (see research.md's Decision on what the per-IP limit
   // counts). Returns true once the 429 has been written.
   const rejectIfIpLimitExceeded = async (): Promise<boolean> => {
-    if (await isWithinLimit(() => limiter.consumeIpPoints(req.ip ?? ''))) {
+    if (await isWithinLimit(res, () => limiter.consumeIpPoints(req.ip ?? ''))) {
       return false;
     }
     logger.warn(
@@ -100,7 +110,7 @@ const resolveCallerOrReject = async (
   }
 
   const { user, extra } = auth;
-  if (!(await isWithinLimit(() => limiter.consumeUserPoints(user._id)))) {
+  if (!(await isWithinLimit(res, () => limiter.consumeUserPoints(user._id)))) {
     logger.warn(
       { ip: req.ip, reason: 'user_rate_limited', userId: String(user._id) },
       'Rejected an MCP request',
