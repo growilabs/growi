@@ -32,7 +32,7 @@ GROWI Vault は、wiki のページを権限ごとの namespace に分けて置�
   - この spec を入れたバージョンに上げたあと、作り直すまで Vault を止めること
 - **Out of scope**:
   - vault-manager を複数動かすこと（`growi-vault-ha` が扱う）
-  - 利用者ごとのビューの合成、clone の配信、PAT 認証、利用者が読める namespace の判定
+  - 利用者ごとのビューの合成、clone の配信、PAT 認証、利用者が読める namespace の規則の変更
   - ページのパスからファイルのパスを決める規則の変更（今の規則を変えない）
   - 作り直さずに既存の Vault を新しい作りへ移す処理
   - GROWI 本体のページ保存の不具合（GitHub issue #12494 の「Vault の外の不具合」）
