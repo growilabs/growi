@@ -158,11 +158,50 @@ async function removeEntryFromTree(
   return VaultRepoStorage.writeTree(updated);
 }
 
+/** A directory being rebuilt: its entries, and the subdirectories that change. */
+interface DirectoryUpdate {
+  readonly entries: Map<string, TreeEntry>;
+  readonly changedDirs: Map<string, DirectoryUpdate>;
+}
+
+function directoryUpdate(entries: ReadonlyArray<TreeEntry>): DirectoryUpdate {
+  return {
+    entries: new Map(entries.map((e) => [e.path, e])),
+    changedDirs: new Map(),
+  };
+}
+
 /**
- * Applies a batch of (filePath, blobOid) pairs to a tree in a single
- * bottom-up rebuild.  Each entry is applied sequentially to accumulate
- * the mutations; the caller is responsible for computing blobs in
- * parallel beforehand.
+ * Starts rebuilding the directory `entry` names. Like upsertEntryInTree, a
+ * file of the same name gives way to a new, empty directory.
+ */
+async function openDirectory(
+  entry: TreeEntry | undefined,
+): Promise<DirectoryUpdate> {
+  return directoryUpdate(
+    entry?.type === 'tree' ? await VaultRepoStorage.readTree(entry.oid) : [],
+  );
+}
+
+/**
+ * Writes the changed subdirectories bottom-up, then the directory itself, one
+ * tree at a time: each write holds compression buffers outside the V8 heap
+ * (research.md, Decision Y).
+ */
+async function writeDirectoryUpdate(dir: DirectoryUpdate): Promise<string> {
+  for (const [name, child] of dir.changedDirs) {
+    // biome-ignore lint/performance/noAwaitInLoops: one tree write at a time bounds off-heap memory
+    const oid = await writeDirectoryUpdate(child);
+    dir.entries.set(name, { mode: '040000', path: name, oid, type: 'tree' });
+  }
+  return VaultRepoStorage.writeTree([...dir.entries.values()]);
+}
+
+/**
+ * Upserts a batch of (filePath, blobOid) pairs and returns the new root tree.
+ * Each changed directory is read and written once, whatever the number of
+ * files in it; the result equals upserting the files one by one, in order
+ * (see research.md, Decision Y).
  *
  * @param rootEntries - Starting root tree entries (may be empty for a new namespace).
  * @param patches     - List of (filePath, blobOid) to upsert.
@@ -172,21 +211,32 @@ async function applyPatchesToTree(
   rootEntries: ReadonlyArray<TreeEntry>,
   patches: ReadonlyArray<{ filePath: string; blobOid: string }>,
 ): Promise<string> {
-  let currentEntries: ReadonlyArray<TreeEntry> = rootEntries;
+  const root = directoryUpdate(rootEntries);
 
   for (const { filePath, blobOid } of patches) {
     const segments = filePath.split('/');
-    // biome-ignore lint/performance/noAwaitInLoops: tree updates are intentionally sequential — each depends on the previous result
-    const newTreeOid = await upsertEntryInTree(
-      currentEntries,
-      segments,
-      blobOid,
-    );
-    currentEntries = await VaultRepoStorage.readTree(newTreeOid);
+    const fileName = segments[segments.length - 1];
+    let dir = root;
+    for (const name of segments.slice(0, -1)) {
+      let child = dir.changedDirs.get(name);
+      if (child == null) {
+        // biome-ignore lint/performance/noAwaitInLoops: each level must be read before descending into it
+        child = await openDirectory(dir.entries.get(name));
+        dir.changedDirs.set(name, child);
+      }
+      dir = child;
+    }
+    // A later file replaces a directory of the same name, as a later upsert would.
+    dir.changedDirs.delete(fileName);
+    dir.entries.set(fileName, {
+      mode: '100644',
+      path: fileName,
+      oid: blobOid,
+      type: 'blob',
+    });
   }
 
-  // If patches is empty, write an empty tree so we always return an OID.
-  return VaultRepoStorage.writeTree([...currentEntries]);
+  return writeDirectoryUpdate(root);
 }
 
 // ---------------------------------------------------------------------------
@@ -428,41 +478,6 @@ async function commitAndUpdateRef(
 }
 
 // ---------------------------------------------------------------------------
-// Simple concurrency limiter (avoids external dependencies)
-// ---------------------------------------------------------------------------
-
-/**
- * Runs `tasks` with at most `concurrency` promises in-flight at a time.
- * Returns results in the same order as the input array.
- *
- * @param tasks       - Array of async factory functions.
- * @param concurrency - Maximum parallel in-flight tasks.
- */
-async function withConcurrency<T>(
-  tasks: ReadonlyArray<() => Promise<T>>,
-  concurrency: number,
-): Promise<T[]> {
-  const results: T[] = new Array(tasks.length);
-  let index = 0;
-
-  async function worker(): Promise<void> {
-    while (true) {
-      const i = index++;
-      if (i >= tasks.length) break;
-      // biome-ignore lint/performance/noAwaitInLoops: worker intentionally processes tasks sequentially within its own concurrency slot
-      results[i] = await tasks[i]();
-    }
-  }
-
-  const workers = Array.from(
-    { length: Math.min(concurrency, tasks.length) },
-    () => worker(),
-  );
-  await Promise.all(workers);
-  return results;
-}
-
-// ---------------------------------------------------------------------------
 // Op implementations
 // ---------------------------------------------------------------------------
 
@@ -550,6 +565,54 @@ async function applyRemove(instruction: VaultInstructionDoc): Promise<void> {
 }
 
 /**
+ * Writes the body of each revision found as a blob while the revisions are
+ * still being read, so only the bodies being written are held in memory
+ * (see research.md, Decision Z).
+ *
+ * @returns revisionId → blob OID, for the revisions that were found.
+ */
+async function writeRevisionBlobs(
+  revisionIds: ReadonlyArray<string>,
+): Promise<Map<string, string>> {
+  const blobOids = new Map<string, string>();
+  const inFlight = new Set<Promise<void>>();
+  let failure: { readonly error: unknown } | undefined;
+
+  const { query } = RevisionModel.bodyQueryByIds(revisionIds);
+  try {
+    for await (const doc of query.cursor()) {
+      // A write never rejects: its failure is kept and rethrown below, so a
+      // write still in flight cannot reject with nobody listening.
+      const write = (async () => {
+        try {
+          // A document without a body field is written as an empty file.
+          const blobOid = await VaultRepoStorage.writeBlob(
+            Buffer.from(doc.body ?? ''),
+          );
+          blobOids.set(String(doc._id), blobOid);
+        } catch (error) {
+          failure ??= { error };
+        }
+      })();
+      inFlight.add(write);
+      write.finally(() => inFlight.delete(write));
+      if (inFlight.size >= BULK_CONCURRENCY) {
+        await Promise.race(inFlight);
+      }
+      if (failure != null) {
+        break; // leaving the loop closes the cursor
+      }
+    }
+  } finally {
+    await Promise.all(inFlight);
+  }
+  if (failure != null) {
+    throw failure.error;
+  }
+  return blobOids;
+}
+
+/**
  * Handles op === 'bulk-upsert': write N page blobs in parallel then rebuild
  * the namespace tree in a single commit.
  */
@@ -573,26 +636,25 @@ async function applyBulkUpsert(
     return;
   }
 
-  // Fetch all revision bodies in one query using cursor streaming.
-  const revisionIds = filteredEntries.map((e) => e.revisionId);
-  const revisionMap = new Map<string, string>(); // revisionId → body
-
-  const { query } = RevisionModel.bodyQueryByIds(revisionIds);
-  const cursor = query.cursor();
-  for await (const rawDoc of cursor) {
-    // Mongoose document cursor yields typed documents; cast for safe field access.
-    const doc = rawDoc as { _id: unknown; body: string };
-    revisionMap.set(String(doc._id), doc.body);
-  }
+  const blobOids = await writeRevisionBlobs(
+    filteredEntries.map((e) => e.revisionId),
+  );
 
   // Presence in the map decides, not the body: an empty body is a real revision.
   // An id that bodyQueryByIds rejected as invalid can never be in the map.
-  const writableEntries = filteredEntries.filter((e) =>
-    revisionMap.has(e.revisionId),
-  );
-  const missingRevisionIds = filteredEntries
-    .filter((e) => !revisionMap.has(e.revisionId))
-    .map((e) => e.revisionId);
+  // In entry order, not the order revisions arrived in: a later entry wins.
+  const writableEntries: typeof filteredEntries = [];
+  const patches: { filePath: string; blobOid: string }[] = [];
+  const missingRevisionIds: string[] = [];
+  for (const entry of filteredEntries) {
+    const blobOid = blobOids.get(entry.revisionId);
+    if (blobOid == null) {
+      missingRevisionIds.push(entry.revisionId);
+    } else {
+      writableEntries.push(entry);
+      patches.push({ filePath: VaultPathMapper.map(entry.pagePath), blobOid });
+    }
+  }
   if (missingRevisionIds.length > 0) {
     logger.warn(
       {
@@ -607,19 +669,6 @@ async function applyBulkUpsert(
     // No revision found — no commit, no vault_namespace_state update.
     return;
   }
-
-  // Compute (filePath, blobOid) in parallel with concurrency 16.
-  const tasks: Array<() => Promise<{ filePath: string; blobOid: string }>> =
-    writableEntries.map((entry) => async () => {
-      const filePath = VaultPathMapper.map(entry.pagePath);
-      const body = revisionMap.get(entry.revisionId) ?? '';
-      const bodyBuffer = Buffer.from(body);
-      const blobOid = await VaultBlobHasher.hashBlob(bodyBuffer);
-      await VaultRepoStorage.writeBlob(bodyBuffer);
-      return { filePath, blobOid };
-    });
-
-  const patches = await withConcurrency(tasks, BULK_CONCURRENCY);
 
   // Rebuild the namespace tree once with all patches.
   const rootEntries = await readRootTree(namespace);

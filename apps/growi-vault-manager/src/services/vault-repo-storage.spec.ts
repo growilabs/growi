@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import git from 'isomorphic-git';
 import {
   afterAll,
   beforeAll,
@@ -92,6 +93,7 @@ beforeAll(async () => {
 });
 
 afterAll(() => {
+  storage.releaseObjectReader();
   fs.rmSync(path.dirname(repoPath), { recursive: true, force: true });
   vi.unstubAllEnvs();
 });
@@ -105,6 +107,123 @@ beforeEach(() => {
       force: true,
     });
   }
+});
+
+/** PIDs of the `git cat-file` processes reading this test's repository. */
+function catFilePids(): number[] {
+  return fs
+    .readdirSync('/proc')
+    .filter((entry) => /^\d+$/.test(entry))
+    .filter((entry) => {
+      try {
+        const args = fs
+          .readFileSync(`/proc/${entry}/cmdline`, 'utf8')
+          .split('\0');
+        return args.includes(repoPath) && args.includes('cat-file');
+      } catch {
+        return false;
+      }
+    })
+    .map(Number);
+}
+
+describe('readTree', () => {
+  /** What isomorphic-git's readTree, which readTree replaced, returns. */
+  async function readWithIsomorphicGit(oid: string): Promise<unknown> {
+    const { tree } = await git.readTree({ fs, gitdir: repoPath, oid });
+    return tree.filter((e) => e.type === 'blob' || e.type === 'tree');
+  }
+
+  let rootOid: string;
+  let commitOid: string;
+
+  beforeAll(async () => {
+    const blob = await storage.writeBlob(Buffer.from('body'));
+    const sub = await storage.writeTree([
+      { mode: '100644', path: 'child.md', oid: blob, type: 'blob' },
+    ]);
+    rootOid = await storage.writeTree([
+      { mode: '100644', path: 'a.md', oid: blob, type: 'blob' },
+      { mode: '040000', path: 'a', oid: sub, type: 'tree' },
+      { mode: '100644', path: 'B.md', oid: blob, type: 'blob' },
+      { mode: '100644', path: 'ページ.md', oid: blob, type: 'blob' },
+    ]);
+    commitOid = await storage.writeCommit({
+      tree: rootOid,
+      parents: [],
+      message: 'readTree',
+      author: BOT,
+      committer: BOT,
+    });
+  });
+
+  it('returns what isomorphic-git returned, for a loose tree and for a commit', async () => {
+    const expected = await readWithIsomorphicGit(rootOid);
+
+    expect(await storage.readTree(rootOid)).toEqual(expected);
+    expect(await storage.readTree(commitOid)).toEqual(expected);
+  });
+
+  it('returns the same entries once gc has moved the objects into a pack', async () => {
+    const expected = await readWithIsomorphicGit(rootOid);
+    runGit('update-ref', 'refs/vault/read-tree-test', commitOid);
+    runProductionGc();
+    expect(fs.existsSync(looseObjectPath(rootOid))).toBe(false);
+
+    expect(await storage.readTree(rootOid)).toEqual(expected);
+  });
+
+  it('peels an annotated tag to its tree', async () => {
+    const tagOid = execFileSync('git', ['--git-dir', repoPath, 'mktag'], {
+      encoding: 'utf8',
+      input: [
+        `object ${commitOid}`,
+        'type commit',
+        'tag v1',
+        'tagger bot <bot@example.com> 1700000000 +0000',
+        '',
+        'a tag',
+        '',
+      ].join('\n'),
+    }).trim();
+
+    expect(await storage.readTree(tagOid)).toEqual(
+      await readWithIsomorphicGit(rootOid),
+    );
+  });
+
+  it('reads the empty tree, even when the repository does not store it', async () => {
+    expect(
+      await storage.readTree('4b825dc642cb6eb9a060e54bf8d69288fbee4904'),
+    ).toEqual([]);
+  });
+
+  it('rejects an oid that is not in the repository', async () => {
+    await expect(storage.readTree('0'.repeat(40))).rejects.toThrow(
+      /Could not find/,
+    );
+  });
+
+  it('rejects a blob', async () => {
+    const blob = await storage.writeBlob(Buffer.from('not a tree'));
+
+    await expect(storage.readTree(blob)).rejects.toThrow();
+  });
+
+  it('after releaseObjectReader(), reads with a new git that sees the repository as it is now', async () => {
+    await storage.readTree(rootOid);
+    const before = catFilePids();
+    expect(before).toHaveLength(1);
+
+    storage.releaseObjectReader();
+    await storage.readTree(rootOid);
+
+    // The released git exits; it would otherwise keep replaced packs mapped.
+    await vi.waitFor(() => {
+      expect(catFilePids()).not.toContain(before[0]);
+    });
+    expect(catFilePids()).toHaveLength(1);
+  });
 });
 
 describe('a repository with packed-refs', () => {
