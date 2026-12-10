@@ -1644,7 +1644,7 @@
     },
     "card": {
       "connection_status": "接続状態",
-      "connection_status_load_failed": "接続状態を取得できませんでした。",
+      "connection_status_load_failed": "取得できませんでした。",
       "capabilities": "できること",
       "capabilities_load_failed": "この情報を取得できませんでした。",
       "settings_toggle": "この接続の設定",

@@ -1641,7 +1641,7 @@
     },
     "card": {
       "connection_status": "État de la connexion",
-      "connection_status_load_failed": "Impossible de récupérer l'état de la connexion.",
+      "connection_status_load_failed": "Impossible de la récupérer.",
       "capabilities": "Fonctionnalités disponibles",
       "capabilities_load_failed": "Impossible de récupérer ces informations.",
       "settings_toggle": "Paramètres de cette connexion",

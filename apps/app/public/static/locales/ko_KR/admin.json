@@ -1644,7 +1644,7 @@
     },
     "card": {
       "connection_status": "연결 상태",
-      "connection_status_load_failed": "연결 상태를 가져오지 못했습니다.",
+      "connection_status_load_failed": "가져오지 못했습니다.",
       "capabilities": "사용 가능한 기능",
       "capabilities_load_failed": "이 정보를 가져오지 못했습니다.",
       "settings_toggle": "이 연결의 설정",
