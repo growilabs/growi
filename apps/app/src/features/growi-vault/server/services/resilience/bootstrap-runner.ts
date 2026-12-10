@@ -594,30 +594,30 @@ export function createBootstrapRunner(
       data: { triggerSource, forceWipe },
     });
 
-    // --- Step 3: Estimate total pages
-    const totalEstimated = await pageModel.estimatedDocumentCount();
-    await vaultSyncState.updateOne(
-      { _id: 'singleton' },
-      { $set: { bootstrapTotalEstimated: totalEstimated } },
-    );
-
-    // --- Step 4: Record snapshot max ID for completeness check
-    // Find the page with the highest _id at snapshot time (no trash filter — layering principle).
-    const snapshotMaxPage = await pageModel.findOne({}, null, {
-      sort: { _id: -1 },
-    });
-    const snapshotMaxId = snapshotMaxPage?._id ?? null;
-    if (snapshotMaxId != null) {
+    try {
+      // --- Step 3: Estimate total pages
+      const totalEstimated = await pageModel.estimatedDocumentCount();
       await vaultSyncState.updateOne(
         { _id: 'singleton' },
-        { $set: { bootstrapStreamSnapshotMaxId: snapshotMaxId } },
+        { $set: { bootstrapTotalEstimated: totalEstimated } },
       );
-    }
 
-    // --- Step 5: Start heartbeat refresh
-    heartbeat.refresh();
+      // --- Step 4: Record snapshot max ID for completeness check
+      // Find the page with the highest _id at snapshot time (no trash filter — layering principle).
+      const snapshotMaxPage = await pageModel.findOne({}, null, {
+        sort: { _id: -1 },
+      });
+      const snapshotMaxId = snapshotMaxPage?._id ?? null;
+      if (snapshotMaxId != null) {
+        await vaultSyncState.updateOne(
+          { _id: 'singleton' },
+          { $set: { bootstrapStreamSnapshotMaxId: snapshotMaxId } },
+        );
+      }
 
-    try {
+      // --- Step 5: Start heartbeat refresh
+      heartbeat.refresh();
+
       // --- Step 6: Stream pages and accumulate per-namespace buffers
       const doc = await readSingleton(vaultSyncState);
       const resumeCursor = forceWipe ? null : (doc?.bootstrapCursor ?? null);
