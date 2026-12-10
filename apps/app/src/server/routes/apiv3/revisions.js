@@ -6,6 +6,7 @@ import { param, query } from 'express-validator';
 
 import { accessTokenParser } from '~/server/middlewares/access-token-parser';
 import loginRequiredFactory from '~/server/middlewares/login-required';
+import { isDisabledUserPagePath } from '~/server/service/page/is-disabled-user-page-path';
 import {
   getAppliedAtForRevisionFilter,
   normalizeLatestRevisionIfBroken,
@@ -65,6 +66,16 @@ export const setup = (crowi) => {
   const loginRequired = loginRequiredFactory(crowi, true);
 
   const { Page, User } = crowi.models;
+
+  // A share link stands in for view permission, but not for the
+  // disableUserPages setting (the page API refuses user pages either way).
+  const isRefusedPage = async (pageId, user, isSharedPage) => {
+    if (!isSharedPage && !(await Page.isAccessiblePageByViewer(pageId, user))) {
+      return true;
+    }
+    const page = await Page.findOne({ _id: pageId }).select('path').lean();
+    return page != null && isDisabledUserPagePath(page.path);
+  };
 
   const validator = {
     retrieveRevisions: [
@@ -143,11 +154,7 @@ export const setup = (crowi) => {
       const { isSharedPage } = req;
       const offset = req.query.offset || 0;
 
-      // check whether accessible
-      if (
-        !isSharedPage &&
-        !(await Page.isAccessiblePageByViewer(pageId, req.user))
-      ) {
+      if (await isRefusedPage(pageId, req.user, isSharedPage)) {
         return res.apiv3Err(
           new ErrorV3(
             'Current user is not accessible to this page.',
@@ -253,11 +260,7 @@ export const setup = (crowi) => {
       const pageId = req.query.pageId;
       const { isSharedPage } = req;
 
-      // check whether accessible
-      if (
-        !isSharedPage &&
-        !(await Page.isAccessiblePageByViewer(pageId, req.user))
-      ) {
+      if (await isRefusedPage(pageId, req.user, isSharedPage)) {
         return res.apiv3Err(
           new ErrorV3(
             'Current user is not accessible to this page.',

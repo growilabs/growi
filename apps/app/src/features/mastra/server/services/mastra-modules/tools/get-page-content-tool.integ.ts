@@ -5,6 +5,7 @@ import mongoose, { type Model } from 'mongoose';
 import { getInstance } from '^/test/setup/crowi';
 
 import type { PageDocument, PageModel } from '~/server/models/page';
+import { configManager } from '~/server/service/config-manager';
 import { prisma } from '~/utils/prisma';
 
 import type { MastraRequestContextShape } from '../types/request-context';
@@ -697,6 +698,137 @@ describe('getPageContentTool (integration)', () => {
         { line: longPageHeadingLines[1], level: 2, heading: 'Section B' },
         { line: longPageHeadingLines[2], level: 3, heading: 'Section C' },
       ]);
+    });
+  });
+
+  describe('security:disableUserPages', () => {
+    const pagePathUserPage = `/user/get-page-content-integ-${WORKER_ID}/memo`;
+    const bodyUserPage = `User page body for ${WORKER_ID}`;
+    const bodyUsersTop = `Users top page body for ${WORKER_ID}`;
+
+    let userPageId: string;
+    let usersTopPageId: string;
+    let usersTopCreatedHere = false;
+
+    const setUserPagesDisabled = (value: boolean) =>
+      configManager.updateConfigs({ 'security:disableUserPages': value });
+
+    const createPublicPageWithBody = async (path: string, body: string) => {
+      const page = await Page.create({
+        path,
+        grant: Page.GRANT_PUBLIC,
+        creator: userA._id,
+        lastUpdateUser: userA._id,
+      });
+      const revision = await prisma.revisions.create({
+        data: {
+          pageId: page._id.toString(),
+          body,
+          format: 'markdown',
+          authorId: userA._id,
+        },
+      });
+      page.revision = revision._id;
+      await page.save();
+      return String(page._id);
+    };
+
+    beforeAll(async () => {
+      await Page.deleteMany({ path: pagePathUserPage });
+      userPageId = await createPublicPageWithBody(
+        pagePathUserPage,
+        bodyUserPage,
+      );
+
+      // `/user` may already exist in this worker's database; reuse it then.
+      const usersTop = await Page.findOne({ path: '/user' });
+      if (usersTop != null) {
+        usersTopPageId = String(usersTop._id);
+      } else {
+        usersTopPageId = await createPublicPageWithBody('/user', bodyUsersTop);
+        usersTopCreatedHere = true;
+      }
+    });
+
+    afterEach(async () => {
+      await configManager.updateConfigs(
+        { 'security:disableUserPages': undefined },
+        { removeIfUndefined: true },
+      );
+    });
+
+    afterAll(async () => {
+      const ownPageIds = usersTopCreatedHere
+        ? [userPageId, usersTopPageId]
+        : [userPageId];
+      await prisma.revisions.deleteMany({
+        where: { pageId: { in: ownPageIds } },
+      });
+      await Page.deleteMany({ _id: { $in: ownPageIds } });
+    });
+
+    it('returns not_found_or_forbidden for a page under /user while the setting is on (pageId and pagePath)', async () => {
+      await setUserPagesDisabled(true);
+
+      const byId = await invokeExecute(
+        { pageId: userPageId },
+        buildRequestContext(userA),
+      );
+      const byPath = await invokeExecute(
+        { pagePath: pagePathUserPage },
+        buildRequestContext(userA),
+      );
+
+      for (const result of [byId, byPath]) {
+        assertFailure(result);
+        expect(result.result).toBe('not_found_or_forbidden');
+        expect(JSON.stringify(result)).not.toContain(bodyUserPage);
+      }
+    });
+
+    it('returns not_found_or_forbidden for /user itself while the setting is on', async () => {
+      await setUserPagesDisabled(true);
+
+      const result = await invokeExecute(
+        { pageId: usersTopPageId },
+        buildRequestContext(userA),
+      );
+
+      assertFailure(result);
+      expect(result.result).toBe('not_found_or_forbidden');
+    });
+
+    it('answers a hidden user page exactly as it answers a missing page', async () => {
+      await setUserPagesDisabled(true);
+
+      const hidden = await invokeExecute(
+        { pageId: userPageId },
+        buildRequestContext(userA),
+      );
+      const missing = await invokeExecute(
+        { pageId: new mongoose.Types.ObjectId().toString() },
+        buildRequestContext(userA),
+      );
+
+      expect(hidden).toEqual(missing);
+    });
+
+    it('still returns user pages and /user while the setting is off', async () => {
+      await setUserPagesDisabled(false);
+
+      const userPage = await invokeExecute(
+        { pageId: userPageId },
+        buildRequestContext(userA),
+      );
+      const usersTop = await invokeExecute(
+        { pageId: usersTopPageId },
+        buildRequestContext(userA),
+      );
+
+      assertOk(userPage);
+      expect(userPage.page.content).toBe(bodyUserPage);
+      assertOk(usersTop);
+      expect(usersTop.page.path).toBe('/user');
     });
   });
 });

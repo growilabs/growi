@@ -141,7 +141,7 @@ graph TB
 
 Key 決定:
 - tool 層は agent / HTTP 層を逆参照しない（依存方向は片方向）
-- `GetPageContentTool` は `Page.findByIdAndViewer` のみを呼ぶ adapter であり、grant の自前判定をしない
+- `GetPageContentTool` は `Page.findByIdAndViewer` のみを呼ぶ adapter であり、grant の自前判定をしない。例外として、管理者の設定「ユーザーページを無効にする」（`security:disableUserPages`）だけは tool の側で見る（後述「GetPageContentTool」）
 - `RequestContext` 経由で渡る `user: IUserHasId` は HTTP 層の信頼境界を通過済み（認証ミドルウェア後）。tool 側で `User.findById` 等の再解決は不要
 
 ## File Structure Plan
@@ -194,7 +194,7 @@ sequenceDiagram
     ChatSidebar-->>User: rendered Markdown
 ```
 
-主な決定: agent のループ判断はモデル任せ（明示の Workflow を組まない）。`GetPageContentTool` は `RequestContext` から `user: IUserHasId` を取り出してそのまま `findByIdAndViewer(id, user)` に渡す（`_id` 抽出や `User.findById` 再解決は不要）。grant 条件は Mongo 側クエリで AND されるため、tool 層で追加フィルタは掛けない。
+主な決定: agent のループ判断はモデル任せ（明示の Workflow を組まない）。`GetPageContentTool` は `RequestContext` から `user: IUserHasId` を取り出してそのまま `findByIdAndViewer(id, user)` に渡す（`_id` 抽出や `User.findById` 再解決は不要）。grant 条件は Mongo 側クエリで AND されるため、tool 層で grant の追加フィルタは掛けない（`security:disableUserPages` の判定だけは取得後に tool が行う）。
 
 ### GetPageContentTool のモード選択（outline / content）
 
@@ -211,7 +211,9 @@ flowchart TD
     ById --> Result{page found?}
     ByPath --> Result
     Result -- null --> NotFound[return result not_found_or_forbidden]
-    Result -- found --> Populate[populateDataToShowRevision]
+    Result -- found --> UserPages{user pages disabled and page is a user page?}
+    UserPages -- Yes --> NotFound
+    UserPages -- No --> Populate[populateDataToShowRevision]
     Populate --> Split[scan body for totalLines and requested slice]
     Split --> Mode{offset omitted? first call}
     Mode -- yes outline mode --> ExtractOutline[extract outline via mdast fromMarkdown visit heading]
@@ -306,6 +308,7 @@ post-message handler が `set` し、各 Mastra tool の execute が `get` す�
 - 応答モードは `offset` の有無だけで切り替える（上記「GetPageContentTool のモード選択」参照）。長いページ（`totalLines > limit`）の初回呼び出しは `outline` のみ返し、`content` は返さない（1 回の呼び出しで LLM のコンテキストを消費し尽くさないため）。ページ全体が 1 ページに収まる場合（小ページ最適化）は初回呼び出しで `outline` + `content` の両方を返す
 - `content` を返す場合は「取得した範囲の Markdown 本文を改変せず結合したもの」であることを保証する（要約・除去なし）
 - execute からは例外を throw しない。存在しない場合と閲覧不可の場合は `not_found_or_forbidden` として統合する（既存メソッドが両者を `null` 一本で表現するため区別できない。区別しないことで「非公開ページの存在」自体が回答経由で漏れることも防げる）
+- 管理者の設定「ユーザーページを無効にする」（`security:disableUserPages`）が有効のときは、ユーザーページ（`/user` と、その下のページ）も、存在しないページと同じ `not_found_or_forbidden`（理由の文言も同じ）にする。`findByIdAndViewer` / `findByPathAndViewer` はこの設定を見ないので、ページを取得した後に `isDisabledUserPagePath`（`server/service/page/is-disabled-user-page-path.ts`。ページの書き込みの判定と同じ関数）で確かめる。画面とページの API が見せないページの本文を、AI の回答を通して見せないためである
 
 **入出力契約（概要）**: 入力は `pageId` / `pagePath`（少なくとも一方が必須、zod `refine` で表現）、`offset`（1-indexed、省略可）、`limit`（最大 500、デフォルト 200）。出力は discriminated union（`result: 'ok' | 'not_found_or_forbidden' | 'missing_input' | 'context_error'`）。`'ok'` の `page` は `path` / `updatedAt?` / `totalLines` を常に含み、`content` / `offset` / `limit` / `hasMore` はモードに応じて省略される。`outline`（`{ line, level, heading }[]`）は初回呼び出し時のみ付与される。正確な zod スキーマは `tools/get-page-content-tool.ts` を参照。
 
