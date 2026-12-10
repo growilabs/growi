@@ -2,7 +2,7 @@
 
 > 本 spec は `bulk-export-pdf-rendering`（実装完了）の約束を変える **amend spec** である。
 > 最後のタスクで変更を `bulk-export-pdf-rendering` に書き戻し、この spec を削除する
-> （`.claude/rules/spec-lifecycle.md`）。対象リリースは v8.1.0。
+> （`.claude/rules/spec-lifecycle.md`）。対象リリースは v8.0 系（v8.0.15 を想定）。
 
 ## Amend target
 
@@ -182,8 +182,11 @@ pdf-converter は変えず、#12504 の防御はそのまま残す。
 - 管理画面の文言は 5 言語すべてを訳す（i18n の baseline を緩めない）。
 - CJS のサーバーで動くこと（新しい ESM 専用パッケージを足す場合は `dynamicImport` か、依存の分類と
   本番での確認が要る。tech.md）。コードコメントは英語、Biome、テストは隣に置く。
-- マージ先は `dev/8.1.x`。ただし #12504 とその spec の変更は master にしかないため、作業ブランチを
-  作る前に master を `dev/8.1.x` へマージする必要がある（push はユーザーの許可を取ってから）。
+- マージ先は master（v8.0 系）。#12504 とその spec の変更も master にあるので、作業ブランチは master から
+  作る。`dev/8.1.x` には、通常の master のマージで届く（一括エクスポート・管理画面のアプリ設定・
+  pdf-converter は、`dev/8.1.x` 側で分岐後に変更されていない）。
+- パッチ版に入れるので、既定で無効であることを守り、実装後に `/security-review` を必ず通す
+  （外向きに取得する処理を新しく足すため）。
 
 ## Open Questions（要件の段階でユーザーに決めてもらう）
 
