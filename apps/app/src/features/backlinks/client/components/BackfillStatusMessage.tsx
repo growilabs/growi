@@ -83,18 +83,20 @@ export const BackfillStatusMessage = ({ kind, state }: Props): JSX.Element => {
             <dl className="mb-0">
               <div className="d-flex gap-2">
                 <dt className="fw-normal">
-                  {t('admin:backlinks_backfill.covered_since')}
+                  {t('admin:backlinks_backfill.built')}
                 </dt>
                 <dd className="fw-bold mb-1">
-                  {formatDate(state.coveredSince)}
+                  {t('admin:backlinks_backfill.built_pages', {
+                    coveredSince: formatDate(state.coveredSince),
+                  })}
                 </dd>
               </div>
               <div className="d-flex gap-2">
                 <dt className="fw-normal">
-                  {t('admin:backlinks_backfill.not_included')}
+                  {t('admin:backlinks_backfill.not_built')}
                 </dt>
                 <dd className="fw-bold mb-1">
-                  {t('admin:backlinks_backfill.not_included_pages', {
+                  {t('admin:backlinks_backfill.not_built_pages', {
                     pages: state.notIncludedCount,
                   })}
                 </dd>
