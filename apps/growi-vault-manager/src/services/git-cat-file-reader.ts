@@ -53,6 +53,11 @@ interface Session {
   /** Reads in the order they were written to the child's stdin. */
   readonly queue: PendingRead[];
   buffer: Buffer;
+  /** Chunks not yet joined to `buffer`; joined once `need` bytes are there. */
+  pending: Buffer[];
+  pendingLength: number;
+  /** Bytes `buffer` must hold before the head read can progress (0: any). */
+  need: number;
   stderr: string;
   ended: boolean;
 }
@@ -70,15 +75,22 @@ export function createGitCatFileReader(gitDir: string): GitCatFileReader {
       child,
       queue: [],
       buffer: Buffer.alloc(0),
+      pending: [],
+      pendingLength: 0,
+      need: 0,
       stderr: '',
       ended: false,
     };
 
+    // A large answer arrives in many chunks; joining them once, when it is
+    // complete, keeps the copying linear in its size.
     child.stdout.on('data', (chunk: Buffer) => {
-      session.buffer =
-        session.buffer.length === 0
-          ? chunk
-          : Buffer.concat([session.buffer, chunk]);
+      session.pending.push(chunk);
+      session.pendingLength += chunk.length;
+      if (session.buffer.length + session.pendingLength < session.need) return;
+      session.buffer = Buffer.concat([session.buffer, ...session.pending]);
+      session.pending = [];
+      session.pendingLength = 0;
       drain(session);
     });
     child.stderr.on('data', (chunk: Buffer) => {
@@ -111,7 +123,10 @@ export function createGitCatFileReader(gitDir: string): GitCatFileReader {
       const head = session.queue[0];
       if (session.ended || head == null) return;
       const newline = session.buffer.indexOf(0x0a);
-      if (newline === -1) return;
+      if (newline === -1) {
+        session.need = 0;
+        return;
+      }
 
       const header = session.buffer.toString('latin1', 0, newline);
       const [oid, type, size] = header.split(' ');
@@ -139,7 +154,11 @@ export function createGitCatFileReader(gitDir: string): GitCatFileReader {
       const start = newline + 1;
       const end = start + Number(size);
       // The content is followed by one LF.
-      if (session.buffer.length < end + 1) return;
+      if (session.buffer.length < end + 1) {
+        session.need = end + 1;
+        return;
+      }
+      session.need = 0;
       // Copied so the result does not pin the (possibly larger) read buffer.
       const content = Buffer.from(session.buffer.subarray(start, end));
       session.buffer = session.buffer.subarray(end + 1);

@@ -576,7 +576,7 @@ async function writeRevisionBlobs(
 ): Promise<Map<string, string>> {
   const blobOids = new Map<string, string>();
   const inFlight = new Set<Promise<void>>();
-  const writeErrors: unknown[] = [];
+  let failure: { readonly error: unknown } | undefined;
 
   const { query } = RevisionModel.bodyQueryByIds(revisionIds);
   try {
@@ -586,28 +586,28 @@ async function writeRevisionBlobs(
       const write = (async () => {
         try {
           // A document without a body field is written as an empty file.
-          const bodyBuffer = Buffer.from(doc.body ?? '');
-          const blobOid = await VaultBlobHasher.hashBlob(bodyBuffer);
-          await VaultRepoStorage.writeBlob(bodyBuffer);
+          const blobOid = await VaultRepoStorage.writeBlob(
+            Buffer.from(doc.body ?? ''),
+          );
           blobOids.set(String(doc._id), blobOid);
         } catch (error) {
-          writeErrors.push(error);
+          failure ??= { error };
         }
       })();
       inFlight.add(write);
-      write.then(() => inFlight.delete(write));
+      write.finally(() => inFlight.delete(write));
       if (inFlight.size >= BULK_CONCURRENCY) {
         await Promise.race(inFlight);
       }
-      if (writeErrors.length > 0) {
+      if (failure != null) {
         break; // leaving the loop closes the cursor
       }
     }
   } finally {
     await Promise.all(inFlight);
   }
-  if (writeErrors.length > 0) {
-    throw writeErrors[0];
+  if (failure != null) {
+    throw failure.error;
   }
   return blobOids;
 }
@@ -642,12 +642,19 @@ async function applyBulkUpsert(
 
   // Presence in the map decides, not the body: an empty body is a real revision.
   // An id that bodyQueryByIds rejected as invalid can never be in the map.
-  const writableEntries = filteredEntries.filter((e) =>
-    blobOids.has(e.revisionId),
-  );
-  const missingRevisionIds = filteredEntries
-    .filter((e) => !blobOids.has(e.revisionId))
-    .map((e) => e.revisionId);
+  // In entry order, not the order revisions arrived in: a later entry wins.
+  const writableEntries: typeof filteredEntries = [];
+  const patches: { filePath: string; blobOid: string }[] = [];
+  const missingRevisionIds: string[] = [];
+  for (const entry of filteredEntries) {
+    const blobOid = blobOids.get(entry.revisionId);
+    if (blobOid == null) {
+      missingRevisionIds.push(entry.revisionId);
+    } else {
+      writableEntries.push(entry);
+      patches.push({ filePath: VaultPathMapper.map(entry.pagePath), blobOid });
+    }
+  }
   if (missingRevisionIds.length > 0) {
     logger.warn(
       {
@@ -662,14 +669,6 @@ async function applyBulkUpsert(
     // No revision found — no commit, no vault_namespace_state update.
     return;
   }
-
-  // In entry order, not the order revisions arrived in: a later entry wins.
-  const patches = writableEntries.flatMap((entry) => {
-    const blobOid = blobOids.get(entry.revisionId);
-    return blobOid == null
-      ? []
-      : [{ filePath: VaultPathMapper.map(entry.pagePath), blobOid }];
-  });
 
   // Rebuild the namespace tree once with all patches.
   const rootEntries = await readRootTree(namespace);
