@@ -1,9 +1,9 @@
 {
   "feature_name": "growi-vault-page-placement",
   "created_at": "2026-12-10T13:51:02.000Z",
-  "updated_at": "2026-12-10T16:34:29.603Z",
+  "updated_at": "2026-12-10T18:54:50.567Z",
   "language": "ja",
-  "phase": "design-generated",
+  "phase": "tasks-generated",
   "approvals": {
     "requirements": {
       "generated": true,
@@ -11,11 +11,11 @@
     },
     "design": {
       "generated": true,
-      "approved": false
+      "approved": true
     },
     "tasks": {
-      "generated": false,
-      "approved": false
+      "generated": true,
+      "approved": true
     }
   },
   "ready_for_implementation": false

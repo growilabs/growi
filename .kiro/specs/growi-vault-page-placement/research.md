@@ -115,7 +115,7 @@
 
 ## Design Decisions（page-placement）
 
-### Decision P1: 全件の突合は、vault-manager の処理の列に「突合の続き」を差し込んで進める
+### Decision P1: 全件の突合は、vault-manager の処理の列に「突合の続き」を差し込んで進める（下の Decision Updates で改めた）
 - **Context**: 全件の突合（要件 6）は、10 万ページ規模では長くかかる。そのあいだもほかのページの変更を反映する（要件 6.4）。
 - **Alternatives Considered**:
   1. vault-manager が続きの指示を `vault_instructions` に書き足す
@@ -126,7 +126,7 @@
 - **Trade-offs**: 突合の区切りのあいだに、ほかの指示が割り込む。突合の 1 区切りが、ほかの指示を区切りの時間だけ待たせる。
 - **Follow-up**: 1 区切りの時間を 10 万ページで測り、区切りの大きさを決める。
 
-### Decision P2: 配置先の一覧はページ ID を鍵にし、「先に足す → git を書く → 確定する」で更新する
+### Decision P2: 配置先の一覧はページ ID を鍵にし、「先に足す → git を書く → 確定する」で更新する（下の Decision Updates で改めた）
 - **Context**: 要件 2.6・2.8。ページがどの配置先にあるかを、途中で止まっても取りこぼさずに把握する。
 - **Selected Approach**: `vault_page_placements` に 1 ページ 1 文書（`_id` はページ ID）を置き、確定した配置先の集まり（namespace、ファイルのパス、リビジョンの ID、blob の ID）と、書きかけの配置先の集まりを持つ。反映の前に書きかけの側へ新しい配置先を足し、namespace ごとに commit し、最後に確定の側を新しい集まりに置き換えて書きかけを空にする。書きかけが残った文書は、次の反映で確定の側と合わせて取り除きの対象にする。
 - **Rationale**: 書きかけを先に残せば、git に書いたのに一覧に無いファイルが生まれない。`NamespaceStateNotRecordedError` と同じ考え方。
@@ -143,12 +143,12 @@
 - **Selected Approach**: 改名はバッチごとの知らせ（ページ ID の一覧）で、ページごとに反映する。配置先の一覧に blob の ID を持ち、リビジョンが変わっていないページは本文を読み直さずに木の付け替えだけを行う。木の書き込み（`applyPatchesToTree`）を取り除きにも広げ、1 回の反映で変わるディレクトリを 1 度だけ書く。
 - **Trade-offs**: 反映の時間がページ数に比例する。要件では数値を約束しない（要件の判断）。1 万ページの改名の時間は、実装の最初に測る。
 
-### Decision P5: 失敗の扱いは「成功するまで再試行」と「ページの側の理由は配置先なし」に分ける
+### Decision P5: 失敗の扱いは「成功するまで再試行」と「ページの側の理由は配置先なし」に分ける（下の Decision Updates で改めた）
 - **Context**: 要件 5。
 - **Selected Approach**: `place-pages` と `reconcile` の指示、突合の区切りは、成功するまで再試行する（取り除きを諦めない）。リビジョンが見つからないなど、ページの側の理由で置けないページは、配置先なしとして反映する。再試行が続いているあいだ、vault-manager は今の再試行の状態（指示の種類、回数、最後の失敗、始まった時刻）を `vault_sync_state` の vault-manager の欄に書き、管理画面と `/health` で見えるようにする。
 - **Trade-offs**: git やディスクの障害が続くと、列全体が止まる。止まっていることは見える。
 
-### Decision P6: 配置先の一覧の形式のバージョンで、作り直すまで Vault を止める
+### Decision P6: 配置先の一覧の形式のバージョンで、作り直すまで Vault を止める（下の Decision Updates で改めた）
 - **Context**: 要件 9。
 - **Selected Approach**: `@growi/core` に形式のバージョンの定数を置く。vault-manager は起動時に、自分が扱う形式のバージョンを `vault_sync_state` に書く。`reset-all` を反映し終えたら、Vault の中身の形式のバージョンを書く。Vault の中身の形式が自分の形式と違うあいだ、vault-manager は `place-pages` と `reconcile` を何もせず処理済みにし（作り直しの全件の突合で反映されるため）、ビューの合成を断る。apps/app は、2 つのバージョンが自分の形式と一致し、bootstrap が終わっているときだけ clone を受け付け、そうでなければ管理画面に「作り直しが必要」または「バージョンの不一致」を出す。
 - **Rationale**: 運用の約束ではなく作りで止める。古い vault-manager はバージョンを書かないので、不一致として扱える。

@@ -167,6 +167,7 @@ apps/growi-vault-manager/src/
 ├── services/
 │   ├── placement/
 │   │   ├── index.ts                # barrel（placePages、placeLoadedPages、resolvePlacement、readableNamespaces）
+│   │   ├── types.ts                # 配置先、配置先の一覧の文書、ファイルの書き換えの型（規則・計画・木の書き込みで共有）
 │   │   ├── placement-rule.ts       # 新規（apps/app の vault-namespace-mapper から移す）: ページの DB の記録 → 整合する配置先
 │   │   ├── reader-namespaces.ts    # 新規（同上から移す）: 読む人の情報 → 読める namespace
 │   │   ├── placement-plan.ts       # 新規: 配置先の一覧と整合する配置先の差 → namespace ごとの書き換え（純粋な関数）
@@ -191,6 +192,7 @@ apps/app/src/features/growi-vault/server/
 │   ├── vault-instruction-writer.ts # 新規（vault-dispatcher の writeWithRetry / writeInstruction とテストを移す）
 │   ├── vault-readiness.ts          # 新規: bootstrap と中身の形式から clone の可否と理由を決める（純粋な関数）
 │   ├── reader-identity.ts          # 新規（vault-namespace-mapper の resolveGroupIds を移す）: 利用者の所属グループの ID
+│   ├── vault-bootstrapper.ts       # 変更: namespace の対応づけを受け取らない facade にする
 │   ├── resilience/
 │   │   ├── bootstrap-runner.ts     # 変更: ページを読まず、rebuild を出して突合の記録を待つ
 │   │   └── full-reconcile-scheduler.ts # 新規（drift-detector.ts を置き換える）: 間隔ごとに全体の reconcile を出す
@@ -200,6 +202,7 @@ apps/app/src/features/growi-vault/server/
 │       └── reconcile-history-store.ts # 変更: 状態と件数を突合の記録から読む
 ├── models/
 │   ├── vault-instruction.ts        # 変更: 指示の種類と payload のスキーマ
+│   ├── vault-reconcile-run.ts      # 新規: vault-manager が書く突合の記録を読むだけのモデル
 │   ├── vault-reconcile-log.ts      # 変更: 受け付けの記録（誰が、どこを、断った理由、runId）だけを持つ
 │   └── vault-sync-state.ts         # 変更: bootstrap の突合の ID を足し、再開位置・completeness・drift の欄を消す
 ├── routes/
@@ -213,6 +216,10 @@ apps/app/src/features/growi-vault/client/
 └── components/ReconcileTriggerModal.tsx # 変更: 受け付けの応答の件数を使わない
 ```
 
+### Modified Files（テストの準備）
+- `apps/app/test/setup/vault-e2e/index.ts` — E2E の準備処理を、知らせと vault-manager の新しい作りで組み立て直す。
+- `apps/growi-vault-manager/src/__tests__/setup/instruction-integ-helpers.ts` — 結合テストの補助を新しい指示に合わせる。
+
 ### Modified Files（GROWI 本体）
 - `apps/app/src/server/events/page.ts` — `pagesWrittenInBulk` を足す。`PageUpdateManyEventExtras`、`PageRenameFinishedEvent`、`descendantsGrantChanged` の型を消す。`PageUpdateEventExtras` と `capturePreviousGrantState` は残す。
 - `apps/app/src/server/service/page/index.ts` — `updateChildPagesGrant` は `descendantsGrantChanged` の代わりに `pagesWrittenInBulk({ pageIds })` を出す。`handlePrivatePagesForGroupsToDelete` の「公開にする」「別グループへ移す」のあとに `pagesWrittenInBulk({ pageIds })` を出す。`revertDeletedDescendants` のあとに `pagesWrittenInBulk({ subtreePath })` を出す。`renameFinished` の発行、`PageUpdateManyEventExtras` の受け渡し、`changedPageIds` の読み取りを消す。
@@ -222,8 +229,11 @@ apps/app/src/features/growi-vault/client/
 - `apps/app/src/server/service/config-manager/config-definition.ts` — `app:vaultFullReconcileIntervalMs` を足し、drift の 3 つの設定を消す。
 - `apps/app/public/static/locales/*/translation.json`（5 言語） — 作り直しの要否、バージョンの不一致、再試行、全件の突合の表示の文言。
 
+### 移行のあいだの進め方
+- 新しい指示の種類、ビューの合成の新しい受け渡し、page service の新しいイベントは、古いものと並べて足す。両側が新しいものだけを使うようになったら、古いもの（古い指示の種類と payload の型、namespace の一覧の受け渡し、`descendantsGrantChanged` など）をまとめて消す。各段階で両方のアプリのビルドとテストが通るようにするため。
+
 ### Removed Files
-- apps/app: `services/rename-gate.ts`、`services/vault-dispatcher.ts`、`services/vault-descendants-rename-handler.ts`、`services/vault-rename-finished-handler.ts`、`services/vault-page-update-handler.ts`、`services/vault-delete-completely-and-revert-handler.ts`、`services/admitted-namespace-buffers.ts`、`services/vault-namespace-mapper.ts`、`services/reconcile/reconcile-orchestrator.ts`、`services/reconcile/reconcile-acl-evaluator.ts`、`services/reconcile/reconcile-concurrency-controller.ts`、`services/resilience/drift-detector.ts`、および各々のテスト（移すものを除く）。
+- apps/app: `services/rename-gate.ts`、`services/vault-dispatcher.ts`、`services/vault-descendants-rename-handler.ts`、`services/vault-rename-finished-handler.ts`、`services/vault-page-update-handler.ts`、`services/vault-delete-completely-and-revert-handler.ts`、`services/admitted-namespace-buffers.ts`、`services/vault-namespace-mapper.ts`、`services/reconcile/reconcile-orchestrator.ts`、`services/reconcile/reconcile-acl-evaluator.ts`、`services/reconcile/reconcile-concurrency-controller.ts`、`services/resilience/drift-detector.ts`、`services/resolve-revision-id.ts`（古い作りだけが使う場合）、および各々のテスト（移すものを除く）。古い作りを確かめていた結合テスト（`growi-vault/__tests__/` の改名と権限の変更の競合、止まった改名、改名の再開、古い clone の E2E）は、新しい作りで同じ利用者の観点を確かめるテストに置き換える。
 - vault-manager: `vault-namespace-builder.ts` の `applyUpsert`・`applyRemove`・`applyBulkUpsert`・`applyRenamePrefix` とフォルダの移動の部品（`mergeTrees` など）、`vault-blob-hasher.ts`、および各々のテスト。
 
 ## System Flows
