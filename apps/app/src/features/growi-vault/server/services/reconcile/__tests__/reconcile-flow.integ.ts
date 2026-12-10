@@ -13,17 +13,19 @@
  *   (f) bootstrapState !== 'done' → rejected
  *   (g) stale descendantCount + limit-exceeded failure
  *   (h) pages under a running rename are not written but are counted
+ *   (i) a page the user cannot reconcile answers like a missing page
  *
  * Requirements: 2.6, 4.4, 5.5, 6.1, 6.2, 6.7, 6.9, 6.11
  */
 
 import { EventEmitter } from 'node:events';
 import mongoose from 'mongoose';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import { VaultInstruction } from '~/features/growi-vault/server/models/vault-instruction';
 import { VaultReconcileLog } from '~/features/growi-vault/server/models/vault-reconcile-log';
+import { createAclEvaluator } from '~/features/growi-vault/server/services/reconcile/reconcile-acl-evaluator';
 import { createConcurrencyController } from '~/features/growi-vault/server/services/reconcile/reconcile-concurrency-controller';
 import { createHistoryStore } from '~/features/growi-vault/server/services/reconcile/reconcile-history-store';
 import { createReconcileOrchestrator } from '~/features/growi-vault/server/services/reconcile/reconcile-orchestrator';
@@ -35,6 +37,7 @@ import { PageActionStage, PageActionType } from '~/interfaces/page-operation';
 import type Crowi from '~/server/crowi';
 import PageOperation from '~/server/models/page-operation';
 import { configManager } from '~/server/service/config-manager';
+import type { IPageGrantService } from '~/server/service/page-grant';
 import type { S2sMessagingService } from '~/server/service/s2s-messaging/base';
 
 // ---------------------------------------------------------------------------
@@ -96,11 +99,15 @@ function makePassthroughAclEvaluator() {
   };
 }
 
-/** AclEvaluator stub that restricts results to only pages at the given path. */
-function makeRestrictingAclEvaluator(restrictedPath: string) {
+/** AclEvaluator stub that hides one page of the target from the user. */
+function makeRestrictingAclEvaluator(excludedPath: string) {
   return {
-    buildEligibleQuery: async () => ({
-      eligibleQuery: { path: restrictedPath },
+    buildEligibleQuery: async ({
+      baseQuery,
+    }: {
+      baseQuery: Record<string, unknown>;
+    }) => ({
+      eligibleQuery: { $and: [baseQuery, { path: { $ne: excludedPath } }] },
     }),
   };
 }
@@ -344,12 +351,6 @@ describe('Scenario (b): user sub-tree + partial ACL exclusion → partial-acl-fi
         grant: 1,
         revision: new mongoose.Types.ObjectId(),
       },
-      {
-        path: '/reconcile-b-only',
-        descendantCount: 0,
-        grant: 1,
-        revision: new mongoose.Types.ObjectId(),
-      },
     ]);
 
     const auditEvents: string[] = [];
@@ -357,11 +358,11 @@ describe('Scenario (b): user sub-tree + partial ACL exclusion → partial-acl-fi
       auditEvents.push(data.action);
     };
 
-    // ACL evaluator restricts eligible pages to only /reconcile-b-only (1 page).
-    // plannedPageCount = 1 + 2 = 3 → processedCount(1) < plannedPageCount(3)
+    // ACL evaluator hides /reconcile-b/c2 from the user.
+    // plannedPageCount = 1 + 2 = 3 → processedCount(2) < plannedPageCount(3)
     // → partial-acl-filtered audit should be emitted.
     const { service } = buildService({
-      aclEvaluator: makeRestrictingAclEvaluator('/reconcile-b-only'),
+      aclEvaluator: makeRestrictingAclEvaluator('/reconcile-b/c2'),
       createActivity,
     });
 
@@ -730,5 +731,90 @@ describe('Scenario (h): pages under a running rename are not written but are cou
     expect(
       (recorded?.changedPageIds ?? []).map((id) => id.toString()),
     ).toContain(heldPage._id.toString());
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Scenario (i): a general user cannot tell a page they cannot reconcile from a
+// missing one
+// ---------------------------------------------------------------------------
+
+describe('Scenario (i): user targets a page they cannot reconcile → same answer as a missing page', () => {
+  function buildServiceWithRealAcl() {
+    return buildService({
+      aclEvaluator: createAclEvaluator({
+        pageModel: Page,
+        pageGrantService: mock<Pick<IPageGrantService, 'getUserRelatedGroups'>>(
+          {
+            getUserRelatedGroups: vi.fn().mockResolvedValue([]),
+          },
+        ),
+      }),
+      configManager: makeConfigManager({ maxUser: 10 }),
+    });
+  }
+
+  it("rejects another user's only-me page exactly like a missing path and records nothing", async () => {
+    const otherUserId = new mongoose.Types.ObjectId();
+    await Page.insertMany([
+      {
+        path: '/reconcile-i-private',
+        descendantCount: 9999,
+        grant: 4,
+        grantedUsers: [otherUserId],
+        revision: new mongoose.Types.ObjectId(),
+      },
+    ]);
+    const { service } = buildServiceWithRealAcl();
+    const triggeredBy = {
+      userId: new mongoose.Types.ObjectId().toString(),
+      isAdmin: false,
+    };
+
+    const hidden = await service.submit({
+      targetType: 'sub-tree',
+      targetPath: '/reconcile-i-private',
+      triggeredBy,
+    });
+    const missing = await service.submit({
+      targetType: 'sub-tree',
+      targetPath: '/reconcile-i-missing',
+      triggeredBy,
+    });
+
+    expect(hidden).toEqual({ status: 'rejected', reason: 'invalid-target' });
+    expect(hidden).toEqual(missing);
+    expect(
+      await VaultReconcileLog.countDocuments({
+        targetPath: { $in: ['/reconcile-i-private', '/reconcile-i-missing'] },
+      }),
+    ).toBe(0);
+  });
+
+  it("accepts the user's own only-me page", async () => {
+    const userId = new mongoose.Types.ObjectId();
+    await Page.insertMany([
+      {
+        path: '/reconcile-i-own',
+        descendantCount: 0,
+        grant: 4,
+        grantedUsers: [userId],
+        revision: new mongoose.Types.ObjectId(),
+      },
+    ]);
+    const { service } = buildServiceWithRealAcl();
+
+    const result = await service.submit({
+      targetType: 'page',
+      targetPath: '/reconcile-i-own',
+      triggeredBy: { userId: userId.toString(), isAdmin: false },
+    });
+
+    expect(result.status).toBe('accepted');
+    const { reconcileId } = result as {
+      status: 'accepted';
+      reconcileId: string;
+    };
+    await waitForReconcileStatus(reconcileId, ['completed']);
   });
 });

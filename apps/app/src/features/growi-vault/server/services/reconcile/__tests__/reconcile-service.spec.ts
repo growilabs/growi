@@ -266,14 +266,18 @@ describe('VaultReconcileService.submit', () => {
       expect(result).toEqual({ status: 'rejected', reason: 'invalid-target' });
     });
 
-    it('queries findOne with the required projection fields', async () => {
+    it('looks up the target only among the pages the user may reconcile, with the required projection fields', async () => {
       const deps = makeDeps();
+      const eligibleQuery = { grant: 1 };
+      (
+        deps.aclEvaluator.buildEligibleQuery as ReturnType<typeof vi.fn>
+      ).mockResolvedValue({ eligibleQuery });
 
       const service = createVaultReconcileService(deps);
       await service.submit(defaultRequest);
 
       expect(pageModelFindOne(deps)).toHaveBeenCalledWith(
-        { path: '/test' },
+        { $and: [eligibleQuery, { path: '/test' }] },
         expect.objectContaining({ descendantCount: 1 }),
       );
     });
