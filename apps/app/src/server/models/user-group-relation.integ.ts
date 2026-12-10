@@ -75,5 +75,42 @@ describe('UserGroupRelation model', () => {
         rootId.toString(),
       ]);
     });
+
+    it('returns each group once when a relation is stored twice', async () => {
+      await UserGroupRelation.create({
+        relatedGroup: memberChildId,
+        relatedUser: userId,
+      });
+      const root = await UserGroup.findById(rootId);
+      assert(root != null);
+
+      const groups =
+        await UserGroupRelation.findGroupsWithDescendantsByGroupAndUser(root, {
+          _id: userId,
+        });
+
+      expect(groups.map((g) => g._id.toString())).toStrictEqual([
+        rootId.toString(),
+        memberChildId.toString(),
+        memberGrandChildId.toString(),
+      ]);
+    });
+
+    it('stops when the parent relationships form a cycle', async () => {
+      await UserGroup.updateOne({ _id: rootId }, { parent: memberChildId });
+      const root = await UserGroup.findById(rootId);
+      assert(root != null);
+
+      const groups =
+        await UserGroupRelation.findGroupsWithDescendantsByGroupAndUser(root, {
+          _id: userId,
+        });
+
+      expect(groups.map((g) => g._id.toString())).toStrictEqual([
+        rootId.toString(),
+        memberChildId.toString(),
+        memberGrandChildId.toString(),
+      ]);
+    });
   });
 });

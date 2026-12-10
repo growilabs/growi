@@ -987,11 +987,16 @@ class PageGrantService implements IPageGrantService {
         )
       ).flat();
 
+      // A group and its descendant can both be granted, so their results overlap
+      const uniqueById = <T extends { _id?: ObjectIdLike }>(
+        groups: T[],
+      ): T[] => [...new Map(groups.map((g) => [String(g._id), g])).values()];
+
       const applicableGroups = [
-        ...applicableUserGroups.map((group) => {
+        ...uniqueById(applicableUserGroups).map((group) => {
           return { type: GroupType.userGroup, item: group };
         }),
-        ...applicableExternalUserGroups.map((group) => {
+        ...uniqueById(applicableExternalUserGroups).map((group) => {
           return { type: GroupType.externalUserGroup, item: group };
         }),
       ];
