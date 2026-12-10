@@ -36,7 +36,7 @@
   - ai-agent の PR がその spec を整理・削除していたら、その時点の置き場所を直す。spec ごと消えていれば、ai-agent の分は不要
   - 完了の状態: 2 つの research.md に、書き込み機能の初期値が無効であることを前提にした文が残っていない
   - _Requirements: 1.1, 1.4_
-- [ ] 3.3 判断の理由を core の research.md に移し、spec の情報を更新する
+- [x] 3.3 判断の理由を core の research.md に移し、spec の情報を更新する
   - この spec の research.md の判断（初期値だけを変え読み方は変えない、AI 機能と結びつけない）を core の research.md に移す
   - core の spec.json の updated_at を更新する（phase と approvals は変えない）。roadmap.md にこの spec の行があれば消す
   - 完了の状態: core の research.md に 2 つの判断がある

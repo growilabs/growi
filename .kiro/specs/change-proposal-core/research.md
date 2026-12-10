@@ -447,6 +447,22 @@ umbrella の判断（決定 1〜6）とコード上の事実は [../change-propo
   - Proposal 承認者の追加: 例外のまま返す（route では 500）。例外の前に保存された Proposal 承認者には、追加の activity も通知も出ない（足された人はレビュー待ちの一覧で見つけられる）。1 回の求めの中で最大 20 回、順に書くだけなので、めったに起きない。
 - **Follow-up**: Proposal 承認者の追加で通知の漏れを無くすなら、サービスの層で 1 件ずつモデルを呼んで足した人を積み、例外のときに通知と activity を出してから投げ直す形にできる。
 
+### Decision: 書き込み機能は初期値で有効にし、値の読み方は変えない
+- **Context**: Change Proposal を標準の機能にしつつ、使わない管理者が管理画面で無効にできるようにする。書き込み機能の値 `app:changeProposalEnabled` は、設定の共通の決め方（管理画面で保存した値 → 環境変数 → 初期値）で決まる。管理画面は、有効・無効を変えたときにだけその値を送る（`change-proposal-settings-form-values.ts` の差分の組み立て）。ほかの設定を保存しただけでは無効が DB に残らないので、「無効が保存されている環境」は、管理者が無効を選んだ環境に限られる。
+- **Alternatives Considered**:
+  1. このキーだけ DB を見ずに環境変数と初期値で決める — 管理画面で無効にできなくなる。
+  2. 更新時に migration で値を書き換える — 管理者が保存した値を上書きしてしまう。
+  3. 初期値だけを `true` にする（採用）
+- **Selected Approach**: `config-definition.ts` の `app:changeProposalEnabled` の初期値を `true` にする。値を読む側（サーバーは Change Proposal の機能の中と、画面へ渡す共通の値だけ）は変えない。
+- **Rationale**: 共通の決め方のまま、保存も環境変数もない環境だけが有効になる。管理者が保存した値と環境変数は、そのまま優先される。人の保存・作成・移動の流れはこの値を読まないので、無効のとき人の操作に影響しない（要件 8）という性質も、値に依存しないまま保たれる。保守用の定期処理も書き込み機能の値にかかわらず起動しているので、初期値のために全環境で新しく動き出す処理はない。
+- **Trade-offs**: 無効を保存した環境は、初期値が有効でもそのまま無効になる。有効のときは、全員の Recent Changes・ページ履歴の表示で、リビジョンの印の問い合わせが増える。問い合わせはリビジョンを id で引くだけで軽く、使わない環境は無効にできる。
+
+### Decision: 書き込み機能の値を AI 機能の設定と結びつけない
+- **Context**: Proposal を作る入口は、今は AI チャットだけだが、将来は MCP や Vault からも作れるようにする予定がある（roadmap の `change-proposal-mcp`）。Change Proposal の表示（アカウントメニューのリンク、Recent Changes・ページ履歴の印）は、書き込み機能の値だけを見ていて、AI 機能の設定を見る箇所はない。
+- **Selected Approach**: 表示と操作は、書き込み機能の値だけで決める。AI 機能の設定は見ない。
+- **Rationale**: 入口が AI チャットだけではなくなるので、AI 機能の設定で Change Proposal の表示を決めると、ほかの入口から作った Proposal が見えなくなる。
+- **Trade-offs**: AI 機能が無効で、ほかの入口もまだない環境では、一覧は空のまま表示される。使わない管理者は書き込み機能を無効にできる。
+
 ## References
 - `apps/app/.claude/skills/learned/page-save-origin-semantics/SKILL.md` — `origin` と上書き防止の確認の関係
 - `apps/app/.claude/rules/activity-recording.md` — activity の記録の順序
