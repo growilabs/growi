@@ -8,6 +8,7 @@
  */
 
 import type { VaultInstructionDoc } from '@growi/core/dist/interfaces/vault';
+import { VAULT_PLACEMENT_FORMAT_VERSION } from '@growi/core/dist/interfaces/vault';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // ---------------------------------------------------------------------------
@@ -67,6 +68,18 @@ vi.mock('../models/vault-user-view.js', () => ({
   },
 }));
 
+vi.mock('../models/vault-page-placement.js', () => ({
+  VaultPagePlacementModel: {
+    deleteAll: vi.fn(),
+  },
+}));
+
+vi.mock('../models/vault-sync-state.js', () => ({
+  VaultSyncStateModel: {
+    setContentFormatVersion: vi.fn(),
+  },
+}));
+
 const { mockLoggerWarn } = vi.hoisted(() => ({
   mockLoggerWarn: vi.fn(),
 }));
@@ -87,9 +100,11 @@ vi.mock('@growi/logger', () => ({
 import { RevisionModel } from '../models/revision.js';
 import { VaultInstructionModel } from '../models/vault-instruction.js';
 import { VaultNamespaceStateModel } from '../models/vault-namespace-state.js';
+import { VaultPagePlacementModel } from '../models/vault-page-placement.js';
+import { VaultSyncStateModel } from '../models/vault-sync-state.js';
 import { VaultUserViewModel } from '../models/vault-user-view.js';
 import * as VaultBlobHasher from './vault-blob-hasher.js';
-import { applyInstruction } from './vault-namespace-builder.js';
+import { applyInstruction, wipeVault } from './vault-namespace-builder.js';
 import { withNamespaceLock } from './vault-namespace-lock.js';
 import * as VaultPathMapper from './vault-path-mapper.js';
 import type { CommitOptions, TreeEntry } from './vault-repo-storage.js';
@@ -172,6 +187,10 @@ beforeEach(() => {
 
   // Default: VaultUserViewModel.deleteAll resolves.
   asMock(VaultUserViewModel.deleteAll).mockResolvedValue(undefined);
+  asMock(VaultPagePlacementModel.deleteAll).mockResolvedValue(undefined);
+  asMock(VaultSyncStateModel.setContentFormatVersion).mockResolvedValue(
+    undefined,
+  );
 });
 
 // ---------------------------------------------------------------------------
@@ -868,6 +887,19 @@ describe('op: reset-all', () => {
     expect(VaultRepoStorage.writeCommit).not.toHaveBeenCalled();
   });
 
+  it('forgets every placement, but does not record the content format', async () => {
+    asMock(VaultNamespaceStateModel.find).mockReturnValue({
+      lean: () => Promise.resolve([{ namespace: 'public' }]),
+    });
+    asMock(VaultNamespaceStateModel.deleteAll).mockResolvedValue(undefined);
+
+    await applyInstruction(makeInstruction({ op: 'reset-all', payload: {} }));
+
+    expect(VaultPagePlacementModel.deleteAll).toHaveBeenCalled();
+    // The bulk-upserts of the old bootstrap that follows record no placement.
+    expect(VaultSyncStateModel.setContentFormatVersion).not.toHaveBeenCalled();
+  });
+
   it('succeeds with no namespaces (empty state)', async () => {
     asMock(VaultNamespaceStateModel.find).mockReturnValue({
       lean: () => Promise.resolve([]),
@@ -907,6 +939,10 @@ describe('op: reset-all', () => {
       ],
       ['clearing the views', () => asMock(VaultUserViewModel.deleteAll)],
       [
+        'clearing the placements',
+        () => asMock(VaultPagePlacementModel.deleteAll),
+      ],
+      [
         'superseding the pending instructions',
         () => asMock(VaultInstructionModel.supersedeUnprocessedBefore),
       ],
@@ -918,6 +954,83 @@ describe('op: reset-all', () => {
       ).rejects.toThrow(failure);
 
       expect(VaultRepoStorage.dropPackedNamespaceRefs).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe('wipeVault', () => {
+  beforeEach(() => {
+    asMock(VaultNamespaceStateModel.find).mockReturnValue({
+      lean: () => Promise.resolve([{ namespace: 'public' }]),
+    });
+    asMock(VaultNamespaceStateModel.deleteAll).mockResolvedValue(undefined);
+  });
+
+  it('wipes like reset-all, but leaves pending instructions alone', async () => {
+    await wipeVault();
+
+    expect(VaultRepoStorage.deleteAllNamespaceRefs).toHaveBeenCalled();
+    expect(VaultNamespaceStateModel.deleteAll).toHaveBeenCalled();
+    expect(VaultUserViewModel.deleteAll).toHaveBeenCalled();
+    expect(VaultPagePlacementModel.deleteAll).toHaveBeenCalled();
+    expect(VaultRepoStorage.dropPackedNamespaceRefs).toHaveBeenCalled();
+    expect(VaultSyncStateModel.setContentFormatVersion).toHaveBeenCalledWith(
+      VAULT_PLACEMENT_FORMAT_VERSION,
+    );
+    expect(
+      VaultInstructionModel.supersedeUnprocessedBefore,
+    ).not.toHaveBeenCalled();
+  });
+
+  it('records the content format after the last step of the wipe', async () => {
+    await wipeVault();
+
+    const [versionWrittenAt] = asMock(
+      VaultSyncStateModel.setContentFormatVersion,
+    ).mock.invocationCallOrder;
+    const [packedDroppedAt] = asMock(VaultRepoStorage.dropPackedNamespaceRefs)
+      .mock.invocationCallOrder;
+    expect(versionWrittenAt).toBeGreaterThan(packedDroppedAt);
+  });
+
+  describe('when a step of the wipe fails', () => {
+    const failure = new Error('wipe step failed');
+
+    it.each([
+      [
+        'deleting the namespace refs',
+        () => asMock(VaultRepoStorage.deleteAllNamespaceRefs),
+      ],
+      [
+        'clearing the namespace state',
+        () => asMock(VaultNamespaceStateModel.deleteAll),
+      ],
+      ['clearing the views', () => asMock(VaultUserViewModel.deleteAll)],
+      [
+        'clearing the placements',
+        () => asMock(VaultPagePlacementModel.deleteAll),
+      ],
+    ])('leaves packed-refs in place and records no content format when %s fails', async (_step, failingStep) => {
+      failingStep().mockRejectedValue(failure);
+
+      await expect(wipeVault()).rejects.toThrow(failure);
+
+      expect(VaultRepoStorage.dropPackedNamespaceRefs).not.toHaveBeenCalled();
+      expect(
+        VaultSyncStateModel.setContentFormatVersion,
+      ).not.toHaveBeenCalled();
+    });
+
+    it('records no content format when dropping packed-refs fails', async () => {
+      asMock(VaultRepoStorage.dropPackedNamespaceRefs).mockRejectedValue(
+        failure,
+      );
+
+      await expect(wipeVault()).rejects.toThrow(failure);
+
+      expect(
+        VaultSyncStateModel.setContentFormatVersion,
+      ).not.toHaveBeenCalled();
     });
   });
 });
@@ -1149,6 +1262,23 @@ describe('namespace lock', () => {
 
     holder.release();
     await Promise.all([holder.held, applying]);
+    expect(VaultRepoStorage.deleteAllNamespaceRefs).toHaveBeenCalledTimes(1);
+  });
+
+  it('wipeVault waits while any known namespace is held', async () => {
+    asMock(VaultNamespaceStateModel.find).mockReturnValue({
+      lean: () =>
+        Promise.resolve([{ namespace: 'public' }, { namespace: 'group-g1' }]),
+    });
+    asMock(VaultNamespaceStateModel.deleteAll).mockResolvedValue(undefined);
+    const holder = holdNamespaces(['group-g1']);
+
+    const wiping = wipeVault();
+    await flush();
+    expect(VaultRepoStorage.deleteAllNamespaceRefs).not.toHaveBeenCalled();
+
+    holder.release();
+    await Promise.all([holder.held, wiping]);
     expect(VaultRepoStorage.deleteAllNamespaceRefs).toHaveBeenCalledTimes(1);
   });
 });
