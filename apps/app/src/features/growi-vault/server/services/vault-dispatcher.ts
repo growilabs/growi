@@ -1,6 +1,6 @@
 import type {
+  LegacyVaultInstructionOp,
   Namespace,
-  VaultInstructionOp,
   VaultInstructionPayload,
 } from '@growi/core/dist/interfaces/vault';
 import { isValidObjectId } from '@growi/core/dist/utils/objectid-utils';
@@ -266,7 +266,7 @@ const writeWithRetry = async (
 };
 
 const writeInstruction = (
-  op: VaultInstructionOp,
+  op: LegacyVaultInstructionOp,
   payload: VaultInstructionPayload,
   description: string,
 ): Promise<boolean> =>

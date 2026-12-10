@@ -1,6 +1,6 @@
 import type {
+  LegacyVaultInstructionOp,
   VaultInstructionDoc,
-  VaultInstructionOp,
   VaultInstructionPayload,
 } from '@growi/core/dist/interfaces/vault';
 import mongoose, { type Document, type Model, Schema } from 'mongoose';
@@ -124,7 +124,7 @@ const vaultInstructionSchema = new Schema<
         'remove',
         'rename-prefix',
         'reset-all',
-      ] satisfies VaultInstructionOp[],
+      ] satisfies LegacyVaultInstructionOp[],
     },
     payload: { type: payloadSchema, required: true },
     issuedAt: { type: Date, required: true },

@@ -1,4 +1,4 @@
-import type { VaultInstructionOp } from '@growi/core/dist/interfaces/vault';
+import type { LegacyVaultInstructionOp } from '@growi/core/dist/interfaces/vault';
 
 import type { RetrySchedule } from './retry-with-backoff.js';
 
@@ -8,7 +8,7 @@ export type FailurePolicy =
 
 // Typed as Record so that adding an op to the shared contract fails compilation until a policy is chosen.
 export const FAILURE_POLICY_BY_OP: Readonly<
-  Record<VaultInstructionOp, FailurePolicy>
+  Record<LegacyVaultInstructionOp, FailurePolicy>
 > = {
   upsert: { kind: 'give-up-after-retries' },
   'bulk-upsert': { kind: 'give-up-after-retries' },
@@ -21,13 +21,13 @@ export const FAILURE_POLICY_BY_OP: Readonly<
 export function failurePolicyFor(
   op: string,
 ):
-  | { readonly op: VaultInstructionOp; readonly policy: FailurePolicy }
+  | { readonly op: LegacyVaultInstructionOp; readonly policy: FailurePolicy }
   | undefined {
   // hasOwn: a bare lookup would match prototype keys such as 'constructor'.
   if (!Object.hasOwn(FAILURE_POLICY_BY_OP, op)) {
     return undefined;
   }
-  const knownOp = op as VaultInstructionOp;
+  const knownOp = op as LegacyVaultInstructionOp;
   return { op: knownOp, policy: FAILURE_POLICY_BY_OP[knownOp] };
 }
 

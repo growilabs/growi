@@ -13,8 +13,8 @@
  */
 
 import type {
-  ComposeViewRequest,
   ComposeViewResponse,
+  LegacyComposeViewRequest,
 } from '@growi/core/dist/interfaces/vault';
 import { BodyParams, UseBefore } from '@tsed/common';
 import { Controller } from '@tsed/di';
@@ -45,7 +45,7 @@ export class ComposeViewController {
   @Returns(401)
   @Returns(500)
   async composeView(
-    @BodyParams() body: ComposeViewRequest,
+    @BodyParams() body: LegacyComposeViewRequest,
   ): Promise<ComposeViewResponse> {
     const { userId } = body;
     if (typeof userId !== 'string' || userId === '') {

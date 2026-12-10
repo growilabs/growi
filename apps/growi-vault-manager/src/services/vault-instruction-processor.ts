@@ -1,6 +1,6 @@
 import type {
+  LegacyVaultInstructionOp,
   VaultInstructionDoc,
-  VaultInstructionOp,
 } from '@growi/core/dist/interfaces/vault';
 import { loggerFactory } from '@growi/logger';
 
@@ -94,7 +94,7 @@ async function loadPendingInstruction(
 
 function toInstruction(
   doc: IVaultInstructionDocument,
-  op: VaultInstructionOp,
+  op: LegacyVaultInstructionOp,
 ): VaultInstructionDoc {
   return {
     // Mongoose stores _id as an ObjectId; the shared contract declares a string.
