@@ -58,8 +58,8 @@ cleanup 済みの両 sub-spec（gateway / manager）は historical record とし
 
 - [x] growi-vault-resilience -- resilient bootstrap state machine + 軽量 drift 検出（system-triggered correctness）。Dependencies: none（cleanup 済みの両 sub-spec を前提として依存）。Status: 2026-05-21 `/kiro-validate-impl` GO（全 14 タスク完了、resilience-flow integ 含む 338 tests pass、要件 50/50 COVERED）
 - [x] growi-vault-reconcile -- user-triggered targeted reconcile（admin + 一般ユーザー、ACL-scoped、PageTree / GrowiContextualSubNavigation / admin UI 統合）。既存 `growi-vault-gateway` の PAT/ACL interface を依存として再利用し、`vault_instructions` 経路に相乗りする独立 spec。Dependencies: growi-vault-resilience（instruction 経路 / 冪等性契約 / state machine の前提を共有）。Status: 2026-05-22 `/kiro-validate-impl` GO + `/kiro-spec-cleanup` 完了（全 22 leaf タスク完了、vitest 247 pass + Playwright E2E 4 pass on chromium、要件 7/7 COVERED、phase=implementation-complete）
-- [ ] growi-vault-page-placement -- vault-manager がページの置き場所の記録を持ち、指示を適用する時点の DB からページを読んで置き直す（ページ単位の取り除き）。Dependencies: growi-vault-manager / growi-vault-gateway / growi-vault-resilience / growi-vault-reconcile（それぞれの約束の一部を引き継いで残る sub-spec になる）。bootstrap が途中のページを落とさないこと（GitHub issue #12494 の bootstrap の項目）を、この spec を出す前に直す。Status: 2026-12-09 brief drafted（`.kiro/specs/growi-vault-page-placement/brief.md`）
-- [ ] growi-vault-ha -- vault-manager の冗長化（Competing Consumers + per-namespace lease）と change stream 取りこぼしの構造的排除。Dependencies: growi-vault-resilience（heartbeat / instanceId primitive を共有）、growi-vault-reconcile（multi-replica 環境での reconcile lease / claim を ha scope に含めるか要検討）、growi-vault-page-placement（置き場所の記録をページ単位の排他の単位として使う。namespace ごとの排他だけでは、複数の namespace にまたがる置き直しの古い書き込みを防げない）。Status: 2026-05-22 brief drafted（`.kiro/specs/growi-vault-ha/brief.md`）、requirements 以降は未着手
+- [ ] growi-vault-page-placement -- vault-manager がページごとの配置先（namespace とパスの組）の一覧を持ち、指示を適用する時点の DB からページを読んで配置を反映する（ページ単位の取り除き）。Dependencies: growi-vault-manager / growi-vault-gateway / growi-vault-resilience / growi-vault-reconcile（それぞれの約束の一部を引き継いで残る sub-spec になる）。bootstrap が途中のページを落とさないこと（GitHub issue #12494 の bootstrap の項目）を、この spec を出す前に直す。Status: 2026-12-09 brief drafted（`.kiro/specs/growi-vault-page-placement/brief.md`）
+- [ ] growi-vault-ha -- vault-manager の冗長化（Competing Consumers + per-namespace lease）と change stream 取りこぼしの構造的排除。Dependencies: growi-vault-resilience（heartbeat / instanceId primitive を共有）、growi-vault-reconcile（multi-replica 環境での reconcile lease / claim を ha scope に含めるか要検討）、growi-vault-page-placement（配置先の一覧をページ単位の排他の単位として使う。namespace ごとの排他だけでは、複数の namespace にまたがる配置の反映の古い書き込みを防げない）。Status: 2026-05-22 brief drafted（`.kiro/specs/growi-vault-ha/brief.md`）、requirements 以降は未着手
 
 ---
 
@@ -77,7 +77,7 @@ cleanup 済みの両 sub-spec（gateway / manager）は historical record とし
 ### growi-vault-page-placement（ページ単位の取り除き）
 
 - **目的**: Vault から古いファイルを取り除くとき、パスではなくページを単位にする。いまの vault-manager はファイルをパスだけで扱い、どのファイルがどのページのものかを知らない。そのため apps/app は、権限の変更・削除・改名のたびに「そのページのファイルが、いまどの namespace のどのパスにありうるか」を推し量って `remove` を出しており、推し量りが外れると取り除き損ねや取り除きすぎが Vault の作り直しまで残る（一覧は GitHub issue #12494）。
-- **Design direction**: vault-manager がページの置き場所の記録を持ち、指示を適用する時点の DB からページを読んで置き直す。apps/app の指示は「これらのページが変わった」という知らせだけにし、フォルダの移動（`rename-prefix`）は残さない。記録と `pages` の全件の突き合わせを vault-manager に持たせ、bootstrap・ずれ検出・手動の再同期をその上に載せる。
+- **Design direction**: vault-manager がページごとの配置先の一覧を持ち、指示を適用する時点の DB からページを読んで配置を反映する。apps/app の指示は「これらのページが変わった」という知らせだけにし、フォルダの移動（`rename-prefix`）は残さない。配置先の一覧と `pages` の全件の突合を vault-manager に持たせ、bootstrap・ずれ検出・手動の再同期をその上に載せる。
 - **決まったこと**: 新しいバージョンに上げたあと、管理者が作り直すまで Vault を動かさない（記録を埋める移行の処理は持たない）。`growi-vault-ha` はこの spec の後。
 - **Brief**: [.kiro/specs/growi-vault-page-placement/brief.md](../growi-vault-page-placement/brief.md) — 退けた案、未決の点、既存の spec のどの約束を引き継ぐかを保持。
 
