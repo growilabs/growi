@@ -1,7 +1,3 @@
-/**
- * Contract of inappnotificationsettings.upsertSubscribeRules: one settings
- * document per user, created on first call and overwritten afterwards.
- */
 import { ObjectId } from 'mongodb';
 
 import { prisma } from '~/utils/prisma';

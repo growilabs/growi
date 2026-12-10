@@ -139,7 +139,9 @@ export const setup = (crowi) => {
     ],
     inAppNotificationSettings: [
       body('subscribeRules').isArray(),
-      body('subscribeRules.*.name').isIn(Object.values(subscribeRuleNames)),
+      body('subscribeRules.*.name')
+        .isString()
+        .isIn(Object.values(subscribeRuleNames)),
       body('subscribeRules.*.isEnabled').optional().isBoolean({ strict: true }),
     ],
   };
@@ -885,10 +887,6 @@ export const setup = (crowi) => {
     apiV3FormValidator,
     async (req, res) => {
       const subscribeRules = req.body.subscribeRules;
-
-      if (subscribeRules == null) {
-        return res.apiv3Err('no-rules-found');
-      }
 
       try {
         const response =
