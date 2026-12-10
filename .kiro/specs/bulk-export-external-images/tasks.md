@@ -114,7 +114,7 @@
   - メモリ使用量がページ数や画像の大きさに比例して増えないことを数値で示せ、測った値をもとに上限の既定値を据え置くか見直すかが決まっている
   - _Requirements: 4.1, 4.5, 5.6_
 
-- [ ] 5.2 セキュリティレビューを通す
+- [x] 5.2 セキュリティレビューを通す
   - `/security-review` を実行し、出た指摘を直す（外向きの取得と管理画面の設定を足すため）
   - pdf-converter に変更がなく、その取得の制限のテストが通ることを確かめる
   - 重大な指摘が残っていない状態になっている
@@ -168,3 +168,4 @@
 - 3.3 → simplify: `assetStemOf`（ダミーの種類 `'image/png'` で名前を作って拡張子を落とす）と `EXTERNAL_ASSET_PREFIX` が名前の規則を書き直している。`bulk-export-assets.ts` に `ext-<hash>` を返す関数を置いて置き換える。
 - 4.2: GET と PUT の応答の許可の一覧は、文字列の配列でなければ `[]` を返す（`readAllowedHostsForResponse`）。不正な項目の 400 は `invalid_external_image_allowed_hosts`（メッセージに項目を並べる）、項目数・長さ・型の 400 は検査ミドルウェアの `validation_failed` の配列。4.3 は `errors[].message` をすべてトーストで示し、固定中は `externalImageAllowedHosts` を送らない。
 - 4.2 → simplify: ルートの `toAllowedHostText` が項目の文字列表記を書き直している。表記を返す関数を `allowed-hosts.ts` に置いて置き換える。
+- 5.2: `/security-review`（f7f9985842..HEAD）で報告基準に届く指摘はなかった。pdf-converter に変更はなく、`request-policy.spec.ts`（21 件）が通る。参考: 既定値では 1 ジョブ最大 2,000 枚 × 30 秒（約 16.7 時間）かかりうる。
