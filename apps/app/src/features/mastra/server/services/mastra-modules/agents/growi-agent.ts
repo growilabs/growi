@@ -6,22 +6,46 @@ import { meterModelForRequest } from '../../usage-metering';
 import { memory } from '../memory';
 import { fullTextSearchTool } from '../tools/full-text-search-tool';
 import { getPageContentTool } from '../tools/get-page-content-tool';
+import { proposeChangesTool } from '../tools/propose-changes-tool';
+import {
+  extractContentReads,
+  extractSearchReads,
+  withReadRecording,
+} from '../tools/with-read-recording';
 import type { MastraRequestContextShape } from '../types/request-context';
+import {
+  buildGrowiAgentInstructions,
+  resolveGrowiAgentRunMode,
+} from './growi-agent-instructions';
+
+// Registration keys stay the same: the chat UI reads tool parts by them.
+const readTools = {
+  fullTextSearchTool: withReadRecording(fullTextSearchTool, extractSearchReads),
+  getPageContentTool: withReadRecording(
+    getPageContentTool,
+    extractContentReads,
+  ),
+};
+
+const writeTools = { ...readTools, proposeChangesTool };
+
+export type GrowiAgentTools = typeof readTools | typeof writeTools;
+
+export const resolveGrowiAgentTools = (
+  ctx: RequestContext<MastraRequestContextShape>,
+): GrowiAgentTools =>
+  resolveGrowiAgentRunMode(ctx) === 'offered' ? writeTools : readTools;
 
 export const growiAgent = new Agent({
   id: 'growiAgent',
   name: 'GROWI Agent',
-  instructions: `You are an AI assistant that helps users search and understand content in their GROWI wiki.
-
-  # CRITICAL INSTRUCTION
-  - ALWAYS RESPOND IN THE SAME LANGUAGE AS THE USER'S INPUT.
-  - Respond in Markdown. Do NOT wrap your response in JSON or code fences unless the user is asking for code.
-  - When a question relates to the user's wiki content, first call the fullTextSearch tool to gather candidate pages. To read a candidate page, call getPageContent WITHOUT \`offset\` first: this returns the page outline (a heading list with line numbers). For a short page the body is small enough that \`content\` is returned in this same first call; for a long page only the \`outline\` comes back. In that case pick the heading whose section likely answers the question and call getPageContent again with \`offset\` set to that heading's \`line\` to fetch that section's \`content\`. Use \`hasMore\` to decide whether to page further with a larger \`offset\`. Do NOT fetch a whole large page at once — pages may exceed thousands of lines, so navigate via the outline.
-  - Do NOT output URLs or Markdown links to wiki pages in your answer, and never invent a site URL or domain. The UI automatically lists the pages you opened (via getPageContent) as separate "sources" the user can navigate from. You may refer to a page by its title or path in prose, but never render it as a link.
-  - The fullTextSearch query supports plain natural-language tokens combined with: "phrase", -term, -"phrase", prefix:/path, -prefix:/path, tag:foo, -tag:foo (all AND-combined). Use these operators only when the user intent maps to a subtree, tag, or exclusion.
-  - When the user explicitly asks for newest or oldest pages (e.g. "recently updated", "what's new", "oldest meeting notes"), set the fullTextSearch sort parameter to updatedAt or createdAt with an appropriate order (desc / asc); otherwise leave sort at the default (relationScore) so relevance ranking is preserved.
-  - Keep answers concise and well-structured with headings and lists where helpful.
-  `,
+  // Instructions and tools depend on whether this run offers the write tool;
+  // the parameters are typed like `model` below for the same reason.
+  instructions: ({
+    requestContext,
+  }: {
+    requestContext: RequestContext<MastraRequestContextShape>;
+  }) => buildGrowiAgentInstructions(requestContext),
 
   // Resolve the model per request (DynamicArgument<MastraModelConfig>): the
   // function runs at use time, not at import time, so constructing the agent
@@ -54,9 +78,10 @@ export const growiAgent = new Agent({
       'chat',
       await resolveMastraModel(requestContext.get('modelKey')),
     ),
-  tools: {
-    fullTextSearchTool,
-    getPageContentTool,
-  },
+  tools: ({
+    requestContext,
+  }: {
+    requestContext: RequestContext<MastraRequestContextShape>;
+  }) => resolveGrowiAgentTools(requestContext),
   memory,
 });

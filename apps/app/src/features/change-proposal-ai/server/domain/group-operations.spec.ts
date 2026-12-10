@@ -1,0 +1,90 @@
+import type { RawOperation } from './group-operations';
+import { groupOperations } from './group-operations';
+
+const edit = (
+  target: { pageId: string } | { path: string },
+  ...pairs: [string, string][]
+): RawOperation => ({
+  type: 'edit',
+  target,
+  edits: pairs.map(([oldString, newString]) => ({ oldString, newString })),
+});
+
+describe('groupOperations', () => {
+  it('accepts edits, one move and creates to different paths, including several edits of one page', () => {
+    expect(
+      groupOperations([
+        edit({ path: '/a' }, ['1', '2']),
+        edit({ pageId: 'abc' }, ['3', '4']),
+        edit({ path: '/a' }, ['5', '6']),
+        { type: 'move', target: { path: '/b' }, toPath: '/c' },
+        { type: 'create', path: '/new', body: 'x' },
+        { type: 'create', path: '/other', body: 'y' },
+      ]),
+    ).toEqual({ ok: true });
+  });
+
+  it('refuses an empty operation list', () => {
+    expect(groupOperations([])).toEqual({
+      ok: false,
+      rejection: { code: 'empty-operations' },
+    });
+  });
+
+  it('refuses two or more move operations', () => {
+    expect(
+      groupOperations([
+        { type: 'move', target: { path: '/a' }, toPath: '/b' },
+        { type: 'move', target: { path: '/c' }, toPath: '/d' },
+      ]),
+    ).toEqual({ ok: false, rejection: { code: 'multiple-move-operations' } });
+  });
+
+  it('refuses an edit to a page that is created in the same call, reporting the edit index', () => {
+    expect(
+      groupOperations([
+        { type: 'create', path: '/new', body: 'x' },
+        edit({ path: '/new' }, ['1', '2']),
+      ]),
+    ).toEqual({
+      ok: false,
+      rejection: { code: 'edit-of-created-page', operationIndex: 1 },
+    });
+  });
+
+  it('refuses an edit to a created page even when the edit is written before the create', () => {
+    expect(
+      groupOperations([
+        edit({ path: '/new' }, ['1', '2']),
+        { type: 'create', path: '/new', body: 'x' },
+      ]),
+    ).toEqual({
+      ok: false,
+      rejection: { code: 'edit-of-created-page', operationIndex: 0 },
+    });
+  });
+
+  it('refuses a create with an empty body, reporting its index', () => {
+    expect(
+      groupOperations([
+        edit({ path: '/a' }, ['1', '2']),
+        { type: 'create', path: '/new', body: '' },
+      ]),
+    ).toEqual({
+      ok: false,
+      rejection: { code: 'empty-create-body', operationIndex: 1 },
+    });
+  });
+
+  it('refuses two creates to the same path, reporting the index of the second', () => {
+    expect(
+      groupOperations([
+        { type: 'create', path: '/new', body: 'a' },
+        { type: 'create', path: '/new', body: 'b' },
+      ]),
+    ).toEqual({
+      ok: false,
+      rejection: { code: 'duplicate-create-path', operationIndex: 1 },
+    });
+  });
+});

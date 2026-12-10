@@ -5,9 +5,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import type { UsageMeter } from '~/features/ai-usage/server';
+import type { ChangeProposalService } from '~/features/change-proposal/server';
 
 import type { LanguageModelV3 } from '../../usage-metering/from-language-model-usage';
+import { fullTextSearchTool } from '../tools/full-text-search-tool';
+import { getPageContentTool } from '../tools/get-page-content-tool';
+import { proposeChangesTool } from '../tools/propose-changes-tool';
 import type { MastraRequestContextShape } from '../types/request-context';
+import {
+  BASE_INSTRUCTIONS,
+  NO_WRITE_NOTICE,
+  WRITE_INSTRUCTIONS,
+} from './growi-agent-instructions';
 
 // Mock heavy collaborators that the agent module pulls in transitively.
 //
@@ -38,12 +47,21 @@ vi.mock('@mastra/core/agent', () => {
       this.name = config.name ?? config.id ?? 'stub-agent';
       this.__config = config;
     }
-    // Mirror the public surface used by callers.
-    getInstructions(): unknown {
-      return this.__config.instructions;
+    // Mirror the public surface used by callers. Like the real Agent, a
+    // dynamic (function) field is resolved with the given request context,
+    // or with an empty one when none is passed.
+    private resolve(field: unknown, options?: { requestContext?: unknown }) {
+      return typeof field === 'function'
+        ? field({
+            requestContext: options?.requestContext ?? new RequestContext(),
+          })
+        : field;
     }
-    listTools(): Record<string, unknown> {
-      return this.__config.tools;
+    getInstructions(options?: { requestContext?: unknown }): unknown {
+      return this.resolve(this.__config.instructions, options);
+    }
+    listTools(options?: { requestContext?: unknown }): unknown {
+      return this.resolve(this.__config.tools, options);
     }
     // Test-only accessor: expose the raw constructor config so the spec can
     // read the `model` dynamic function that growi-agent.ts supplied.
@@ -66,6 +84,12 @@ vi.mock('~/utils/logger', () => ({
 
 // The real barrel also loads the public route and Prisma models.
 vi.mock('~/features/ai-usage/server', () => ({ recordAiUsage: vi.fn() }));
+
+// The real barrel also loads Prisma models and the core service.
+vi.mock('~/features/change-proposal-ai/server', () => ({
+  proposeChanges: vi.fn(),
+  recordReads: vi.fn(),
+}));
 
 // Replace memory with an inert stub so we don't spin up MongoDBStore.
 vi.mock('../memory', () => ({
@@ -367,6 +391,102 @@ describe('growiAgent', () => {
       });
 
       expect(uncommentedFileSearchLines).toHaveLength(0);
+    });
+  });
+
+  describe('per-run tools and instructions (requirements 1.4, 1.5, 1.6, 6.5)', () => {
+    const offeredContext = () => {
+      const ctx = new RequestContext<MastraRequestContextShape>();
+      ctx.set('writeCapability', {
+        offered: true,
+        enabledOperationTypes: new Set(['edit']),
+      });
+      ctx.set('changeProposal', {
+        threadId: 'thread-1',
+        runId: 'run-1',
+        userText: ['edit /a'],
+        enabledOperationTypes: new Set(['edit']),
+        modelLabel: 'model',
+        request: {},
+        coreService: mock<ChangeProposalService>(),
+      });
+      return ctx;
+    };
+    const notOfferedContext = () => {
+      const ctx = new RequestContext<MastraRequestContextShape>();
+      ctx.set('writeCapability', {
+        offered: false,
+        reason: 'not-allowed-for-this-run',
+      });
+      return ctx;
+    };
+    const disabledContext = () => {
+      const ctx = new RequestContext<MastraRequestContextShape>();
+      ctx.set('writeCapability', {
+        offered: false,
+        reason: 'feature-disabled',
+      });
+      return ctx;
+    };
+
+    // Agent accepts an untyped RequestContext; the contexts above are built
+    // typed so their values stay checked against the shared shape.
+    const forAgent = (typed: RequestContext<MastraRequestContextShape>) => {
+      const requestContext = new RequestContext();
+      typed.forEach((value, key) => {
+        requestContext.set(key, value);
+      });
+      return { requestContext };
+    };
+    const toolsFor = async (
+      typed: RequestContext<MastraRequestContextShape>,
+    ): Promise<Record<string, { id?: unknown }>> =>
+      growiAgent.listTools(forAgent(typed));
+    const instructionsFor = (
+      typed: RequestContext<MastraRequestContextShape>,
+    ) => growiAgent.getInstructions(forAgent(typed));
+
+    it('registers the write tool alongside the read tools when it is offered', async () => {
+      const ctx = offeredContext();
+      const tools = await toolsFor(ctx);
+
+      expect(Object.keys(tools).sort()).toEqual([
+        'fullTextSearchTool',
+        'getPageContentTool',
+        'proposeChangesTool',
+      ]);
+      expect(tools.proposeChangesTool?.id).toBe(proposeChangesTool.id);
+      expect(await instructionsFor(ctx)).toBe(
+        BASE_INSTRUCTIONS + WRITE_INSTRUCTIONS,
+      );
+    });
+
+    it('registers only the read tools and adds the notice when the feature is enabled but the tool is not offered', async () => {
+      const ctx = notOfferedContext();
+
+      expect(Object.keys(await toolsFor(ctx)).sort()).toEqual([
+        'fullTextSearchTool',
+        'getPageContentTool',
+      ]);
+      expect(await instructionsFor(ctx)).toBe(
+        BASE_INSTRUCTIONS + NO_WRITE_NOTICE,
+      );
+    });
+
+    it.each([
+      ['disabled', disabledContext],
+      ['unset', () => new RequestContext<MastraRequestContextShape>()],
+    ])("keeps today's tools and instructions when the write capability is %s", async (_label, makeContext) => {
+      const ctx = makeContext();
+      const tools = await toolsFor(ctx);
+
+      expect(Object.keys(tools).sort()).toEqual([
+        'fullTextSearchTool',
+        'getPageContentTool',
+      ]);
+      expect(tools.fullTextSearchTool?.id).toBe(fullTextSearchTool.id);
+      expect(tools.getPageContentTool?.id).toBe(getPageContentTool.id);
+      expect(await instructionsFor(ctx)).toBe(BASE_INSTRUCTIONS);
     });
   });
 });

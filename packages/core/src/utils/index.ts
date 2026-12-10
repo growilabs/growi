@@ -12,5 +12,6 @@ export * as objectIdUtils from './objectid-utils.js';
 export * as pagePathUtils from './page-path-utils/index.js';
 export * as pageUtils from './page-utils.js';
 export * as pathUtils from './path-utils.js';
+export * from './string-edits.js';
 // export utils with namespace
 export * as templateChecker from './template-checker.js';

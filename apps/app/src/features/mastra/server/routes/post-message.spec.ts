@@ -1,6 +1,7 @@
 import type { Request } from 'express';
 import { validationResult } from 'express-validator';
 
+import { MAX_PROPOSAL_BASE_KEYS } from '~/features/change-proposal-ai/interfaces';
 import { MAX_MODEL_KEY_LENGTH } from '~/features/mastra/interfaces/model-key';
 
 import { buildPostMessageValidator } from './post-message-validator';
@@ -132,6 +133,79 @@ describe('buildPostMessageValidator', () => {
 
       expect(hasErrors).toBe(true);
       expect(failedFields).toContain('messages');
+    });
+  });
+
+  describe('proposalBase (Req 13.2, 13.4, 14.2)', () => {
+    const VALID_BASE = {
+      proposalId: '507f1f77bcf86cd799439011',
+      relation: 'follow-up',
+      operationKeys: ['key-1'],
+    };
+
+    const failedFieldsFor = async (proposalBase: unknown) => {
+      const { failedFields } = await runValidators({
+        messages: VALID_MESSAGES,
+        proposalBase,
+      });
+      return failedFields;
+    };
+
+    it('accepts a request without proposalBase', async () => {
+      const { hasErrors } = await runValidators({ messages: VALID_MESSAGES });
+      expect(hasErrors).toBe(false);
+    });
+
+    it.each([
+      ['follow-up', VALID_BASE],
+      ['rework', { ...VALID_BASE, relation: 'rework' }],
+      [
+        'the maximum number of operation keys',
+        {
+          ...VALID_BASE,
+          operationKeys: Array.from(
+            { length: MAX_PROPOSAL_BASE_KEYS },
+            (_, i) => `key-${i}`,
+          ),
+        },
+      ],
+    ])('accepts a well-formed proposalBase (%s)', async (_label, base) => {
+      expect(await failedFieldsFor(base)).toEqual([]);
+    });
+
+    it.each([
+      ['a non-object', 'not-an-object'],
+      ['null', null],
+      ['an array', [VALID_BASE]],
+      ['a non-ObjectId proposalId', { ...VALID_BASE, proposalId: 'abc' }],
+      ['a missing proposalId', { ...VALID_BASE, proposalId: undefined }],
+      [
+        'an array proposalId',
+        { ...VALID_BASE, proposalId: [VALID_BASE.proposalId, { $ne: null }] },
+      ],
+      ['an unknown relation', { ...VALID_BASE, relation: 'revert' }],
+      ['a missing relation', { ...VALID_BASE, relation: undefined }],
+      ['an array relation', { ...VALID_BASE, relation: ['rework', 'evil'] }],
+      ['no operation keys', { ...VALID_BASE, operationKeys: [] }],
+      ['a missing operationKeys', { ...VALID_BASE, operationKeys: undefined }],
+      ['a non-array operationKeys', { ...VALID_BASE, operationKeys: 'key-1' }],
+      [
+        'more operation keys than the maximum',
+        {
+          ...VALID_BASE,
+          operationKeys: Array.from(
+            { length: MAX_PROPOSAL_BASE_KEYS + 1 },
+            (_, i) => `key-${i}`,
+          ),
+        },
+      ],
+      ['a non-string operation key', { ...VALID_BASE, operationKeys: [1] }],
+    ])('rejects proposalBase with %s', async (_label, base) => {
+      const failedFields = await failedFieldsFor(base);
+      expect(failedFields.length).toBeGreaterThan(0);
+      expect(failedFields.every((f) => f.startsWith('proposalBase'))).toBe(
+        true,
+      );
     });
   });
 
