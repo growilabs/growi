@@ -206,3 +206,8 @@
   - 完了の状態: 引き継いだ約束が各 spec の本文に残っておらず、この spec と各 spec の Revalidation Triggers が互いを指している
   - _Depends: 7.1_
   - _Requirements: 10.1_
+
+## Implementation Notes
+- 1.2: `widen` は `pagePath` を新しく作るときだけ書き、既存の文書では「最後に置いたときのパス」を `narrow` まで残す（改名で narrow の前に止まっても、古いパスの配下の突合で見つかるようにするため）。
+- 1.2: `grant` が無い `pages` の文書は、既定値を当てずに `PageRecord.grant` が undefined のまま渡る。前の作りも lean で読んでどこにも置いていなかったので、規則（2.1）は「知らない権限」として配置先なしにし、テストに含める。
+- 1.2: vault-manager の DB を使うテストは `src/__tests__/*.integ.ts` に置く（`test:integ` はそこしか回さない）。指示の文書の TS の型（`IVaultInstructionDocument.op`）は古い op のままで、3.2 で広げる。
