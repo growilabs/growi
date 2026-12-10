@@ -13,7 +13,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { isUnsafeName } from './git-tree-object.js';
+import { isUnsafeName } from './git-entry-name.js';
 import { isExcludedFromVault, map, mapPrefix } from './vault-path-mapper.js';
 
 // ---------------------------------------------------------------------------
@@ -280,7 +280,7 @@ describe('map / mapPrefix — names the tree reader refuses', () => {
     '.GIT',
     '.git.',
     '.git ',
-    '.g‌it',
+    '.g\u200cit',
     'git~1',
     '.git~2',
     '.',
