@@ -287,8 +287,8 @@ sequenceDiagram
   もの（`*.com`。Node の照合が当てないので、保存できても当たらない項目を作らない）、ホスト名として成り立たないもの。
 - 照合は `tls.checkServerIdentity(hostname, { subject: {}, subjectaltname })` で行い、戻り値が `undefined` なら当たり。
   ワイルドカードとホスト名は `DNS:<値>`、IP は `IP Address:<値>` を渡す。
-- 照合の挙動（1 段だけ当たる、自身に当たらない、大文字小文字を区別しない、`xn--` のラベルにワイルドカードが
-  当たらない）を spec のテストで固定する。
+- 照合の挙動（1 段だけ当たる、自身に当たらない、大文字小文字を区別しない、`xn--` のラベルにもワイルドカードが
+  当たる）を spec のテストで固定する。
 
 **Contracts**: Service [x]
 
@@ -544,7 +544,7 @@ export function createExternalImageEmbedder(params: {
 - 固定中は `textarea` を無効にし、既存の `admin:app_setting.fixed_by_env_var` の文言で環境変数名を示し、
   `externalImageAllowedHosts` を送らない（1.3）。
 - 説明に、照合の規則（`*.example.com` は 1 段のサブドメインだけに当たり、`example.com` 自身には当たらない。
-  国際化ドメイン名のサブドメインはワイルドカードでは許せない）、公開アドレスだけに取得すること、外向きの通信に
+  国際化ドメイン名のサブドメインにも当たる）、公開アドレスだけに取得すること、外向きの通信に
   プロキシが必須の環境では取得できないことを書く（2.4）。
 - 400 の応答のメッセージ（不正な項目）を `toastError` で示す（1.5）。
 
@@ -581,7 +581,7 @@ export function createExternalImageEmbedder(params: {
 ### Unit Tests
 - `allowed-hosts.spec.ts`: 3 種類の項目の解析と、`*.com`・`f*.example.com`・スキームやポート付き・空の拒否（1.4、1.5）。
   照合の挙動の固定: 完全一致と大文字小文字（2.1）、`a.example.com` に当たる（2.2）、`example.com` と `a.b.example.com`
-  に当たらない（2.3、2.4）、国際化ドメイン名の完全一致と、`xn--` のラベルにワイルドカードが当たらないこと（2.5）、
+  に当たらない（2.3、2.4）、国際化ドメイン名の完全一致と、`xn--` のラベルにもワイルドカードが当たること（2.5）、
   IP の表記の違いの吸収。
 - `address-policy.spec.ts`: 公開・プライベート・常に拒否の分類。`fd00:ec2::254` と `100.100.100.200` が
   プライベートを許しても拒否されること（3.7）。`::ffff:127.0.0.1`、`::127.0.0.1`、`64:ff9b::7f00:1`、`2002::/16`
