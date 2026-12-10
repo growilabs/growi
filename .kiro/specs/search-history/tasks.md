@@ -120,7 +120,7 @@
   - _Requirements: 8.1, 8.3, 8.6, 8.7_
   - _Boundary: useSWRxSearchHistories_
   - _Depends: 4.1_
-- [ ] 7.2 (P) 履歴セクションのコンポーネント（表示と選択）
+- [x] 7.2 (P) 履歴セクションのコンポーネント（表示と選択）
   - 先に失敗するテストを書く: 履歴を見出しの下に新しい順で描画し、各項目が検索の実行の項目としてマウスでもキーボードでも選べる、空配列では何も描画しない
   - 完了状態: コンポーネントのテストが green
   - _Requirements: 8.1, 8.5, 8.8, 9.1_
@@ -184,3 +184,7 @@
   - `@growi/app` の lint・テスト・build を通し、開発サーバで削除した履歴がモーダルを開き直しても出ないことを確かめる
   - 完了状態: lint・テスト・build が green で、削除の結果を開発サーバで確認済み
   - _Requirements: 10.5_
+
+## Implementation Notes
+- 7.1: `useSWRxSearchHistories` は全件をキャッシュに持ち、10 件への切り詰めは SearchModal（8.1）で `SEARCH_HISTORY_DISPLAY_LIMIT` を使って行う。`isEnabled`（`currentUser != null && isSearchHistoryEnabled`）も SearchModal が決める
+- 7.1: 戻り値は現在 `SWRResponse`。10.3 で `remove` を足すときに design の `SWRResponseWithUtils` に切り替える
