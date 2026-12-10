@@ -71,3 +71,128 @@
 - **Research Needed**: `@growi/core` のバージョンの上げ方。mcp-server と SDK がこの型を見ているか。
 - **Research Needed**: vault-manager が `pages` を primary から読むこと（`MONGO_URI` に `readPreference` が付いた環境）。
 - **Research Needed**: Prisma への移行で `pages` のコレクションや欄の名前が変わるか。今の `apps/app/prisma/schema.prisma` の `model pages` は同じコレクションを `@map` で元の名前のまま読んでいる。
+
+---
+
+## Design Discovery（2026-12-10）
+
+### Summary
+- **Feature**: growi-vault-page-placement
+- **Discovery Scope**: Extension（既存の Vault の作りを大きく変える。外部の新しい依存は無い）
+- **Key Findings**:
+  - vault-manager は指示を全体で 1 列に 1 件ずつ処理し、ref を進めるときに比べて入れ替える仕組み（compare-and-swap）を持たない（`vault-instruction-watcher.ts` 152〜155 行のコメント）。配置の反映も、この 1 列の中で行えば、同じページを 2 つの処理が同時に書くことは起きない。
+  - vault-manager が `vault_instructions` に書き込む前例は無く、モデルのコメントが「書くのは apps/app」と決めている（`models/vault-instruction.ts` 32 行）。全件の突合を少しずつ進めるために vault-manager が指示を書き足す形は、この取り決めを崩す。
+  - #12510 後の `applyPatchesToTree` は、変わるディレクトリごとに 1 回だけ木を書くが、足すことと置き換えることしかできない。取り除きは `removeEntryFromTree` で 1 パスずつ根から書き直す。
+  - 配下ごとの復元（`revertDeletedDescendants`）と配下ごとの複製（`copy-descendant-batch.ts` の `insertMany`）は、配下のページごとのイベントを出さない。出るのは `syncDescendantsUpdate` 1 件で、載るのは配下の起点のページ（v4 の複製では `{ path }` だけ）。
+  - グループ削除の「公開にする」「別グループへ移す」は、書き換えの前に `Page.find` で対象のページを読み込んでいる（`service/page/index.ts` 2926〜2929 行）。ページ ID はその場で手に入る。イベントは出ていない。
+  - インポートと g2g の転送は、`import.ts` の `doImport` で `pages` に直接書き込み、ページのイベントを出さない。どちらも `doImport` を通る。
+  - `PageUpdateEventExtras` の変更前の権限は、#12480 以降、保存の条件（`expectedGrantForSave` → `savePageIfUnchanged`）にも使われており、Vault だけのものではない。`PageOperation.changedPageIds`、`renameFinished` イベント、`PageUpdateManyEventExtras` を読むのは Vault だけ。
+  - vault-manager の squash は木の ID をそのまま使うので、ファイルの blob の ID は squash で変わらない。配置先の一覧に blob の ID を持っても、squash で古くならない。
+  - `@growi/core/dist/interfaces/vault` を使うのは apps/app の growi-vault と vault-manager だけで、SDK や mcp-server は使っていない。
+  - Elasticsearch の検索も page service のイベントを購読しているので、イベントを出す場所そのものは消せない。
+
+### Research Log
+
+#### vault-manager の処理の列と排他
+- **Context**: 配置の反映と全件の突合を、どこで、どの順で走らせるか。
+- **Sources Consulted**: `apps/growi-vault-manager/src/services/vault-instruction-watcher.ts`、`vault-instruction-processor.ts`、`vault-namespace-lock.ts`、`vault-maintenance-scheduler.ts`
+- **Findings**: 指示は 1 本の promise の列で 1 件ずつ処理される。namespace ごとの排他（`withNamespaceLock`）は、主に squash と gc との競合を避けるためにあり、再入できない。squash は木の ID を変えずに root commit を作り直す。`retry-until-success` の指示は、成功するまで列全体を止める。
+- **Implications**: 配置の反映は、同じページについて「読んでから書くまで」が他の配置の反映と重ならないことが前提になる。全件の突合も同じ列で、ほかの指示と交互に少しずつ進める。
+
+#### ページの変更のイベント
+- **Context**: 要件 3 の操作を、どのイベントで知るか。
+- **Sources Consulted**: `apps/app/src/server/service/page/index.ts`、`server/events/page.ts`、`service/page/duplicate/`、`service/user-group.ts`、`service/import/import.ts`、`features/growi-vault/server/index.ts`
+- **Findings**: 1 ページの操作（作成、更新、削除、完全削除、復元、改名、権限の変更）と、配下の改名（`updateMany`、バッチごと）、配下の削除（`syncDescendantsDelete`）、配下の権限の変更（`descendantsGrantChanged`）は、ページ ID を載せたイベントがある。配下ごとの復元と複製は `syncDescendantsUpdate`（起点のページだけ）。グループ削除の書き換えとインポートはイベントが無い。
+- **Implications**: 知らせは「ページ ID の一覧」と「配下の範囲（パス）」の 2 形が要る。グループ削除とインポートには、page service と import service に知らせの元になるイベントを足す。
+
+### Architecture Pattern Evaluation
+
+| Option | Description | Strengths | Risks / Limitations | Notes |
+|--------|-------------|-----------|---------------------|-------|
+| 案 1: 適用する時点の DB を vault-manager が読む | 知らせはページ ID だけ。vault-manager が `pages` を読み、配置先の一覧と比べて反映する | 順番・隙間・古い知らせが作りとして効かなくなる。apps/app の推し量りが消える | vault-manager が `pages` の形を知る。大きな改名がページ数に比例する | 採用（brief.md） |
+| 案 2: apps/app が配置先を計算し時刻の印を付ける | 指示に DB を読んだ時刻を付け、古い指示を捨てる | vault-manager が GROWI の知識を持たない | 計算と印が apps/app に残る。完全削除が別扱い | 不採用 |
+| 案 3: ページ ID での取り除きだけ足す | `remove` と `upsert` をページ ID で広げる | 変更が小さい | 古い `upsert` が正しいファイルを消す筋が生まれる | 不採用 |
+
+## Design Decisions（page-placement）
+
+### Decision P1: 全件の突合は、vault-manager の処理の列に「突合の続き」を差し込んで進める
+- **Context**: 全件の突合（要件 6）は、10 万ページ規模では長くかかる。そのあいだもほかのページの変更を反映する（要件 6.4）。
+- **Alternatives Considered**:
+  1. vault-manager が続きの指示を `vault_instructions` に書き足す
+  2. 突合を別のループで走らせ、namespace ごとの排他だけで守る
+  3. 突合の進み具合を vault-manager の持つ集まりに保存し、同じ 1 本の処理の列に、vault-manager の中だけの「続き」を差し込む
+- **Selected Approach**: 3。`reconcile` の指示は「突合を始める」だけを意味し、vault-manager は突合の記録（`vault_reconcile_runs`）を作って最初の区切りを列に積む。1 区切り（既定 500 ページ）を反映したら、次の区切りを列の最後に積む。起動時には、終わっていない突合を記録から列に積み直す。
+- **Rationale**: 1 は「指示を書くのは apps/app」という取り決めを崩す。2 は、同じページを 2 つの処理が別の時点の DB で読んで書けるので、古い判定で書く問題が戻る（namespace ごとの排他は、複数の namespace にまたがる配置の反映を守れない）。3 は、すべての配置の反映が 1 列に並ぶ今の前提を保ったまま、ほかの指示と交互に進められ、進み具合は記録に残るので再起動に強い。
+- **Trade-offs**: 突合の区切りのあいだに、ほかの指示が割り込む。突合の 1 区切りが、ほかの指示を区切りの時間だけ待たせる。
+- **Follow-up**: 1 区切りの時間を 10 万ページで測り、区切りの大きさを決める。
+
+### Decision P2: 配置先の一覧はページ ID を鍵にし、「先に足す → git を書く → 確定する」で更新する
+- **Context**: 要件 2.6・2.8。ページがどの配置先にあるかを、途中で止まっても取りこぼさずに把握する。
+- **Selected Approach**: `vault_page_placements` に 1 ページ 1 文書（`_id` はページ ID）を置き、確定した配置先の集まり（namespace、ファイルのパス、リビジョンの ID、blob の ID）と、書きかけの配置先の集まりを持つ。反映の前に書きかけの側へ新しい配置先を足し、namespace ごとに commit し、最後に確定の側を新しい集まりに置き換えて書きかけを空にする。書きかけが残った文書は、次の反映で確定の側と合わせて取り除きの対象にする。
+- **Rationale**: 書きかけを先に残せば、git に書いたのに一覧に無いファイルが生まれない。`NamespaceStateNotRecordedError` と同じ考え方。
+- **Trade-offs**: 1 回の反映で、一覧への書き込みが 2 回になる。
+
+### Decision P3: 同じ配置先を複数のページが主張するときは、いちばん古いページ（ID が最小）の中身を置く
+- **Context**: 要件 4。`pages.path` に一意の制約は無く、パスの変換で `_` を付ける規則（Windows の予約名、`.git`）でも重なる。
+- **Selected Approach**: 配置先から主張しているページを一覧で引き、ページ ID（ObjectId）が最小のページの中身を置く。主張するページが 0 になったときだけファイルを取り除く。
+- **Rationale**: 主張するページの集まりだけで決まり、反映の順番によらない（要件 4.4）。ページ ID は変わらないので、選ばれるページが揺れない。
+- **Trade-offs**: 「新しく作ったほう」を選びたい場面とは合わない。重なること自体がまれなので、決まった規則であることを優先した。
+
+### Decision P4: フォルダの移動（`rename-prefix`）を消し、大きな改名もページごとの配置の反映にする
+- **Context**: brief の決定。フォルダの移動は「DB で動いたページ」ではなく「git でそのフォルダの下にあるもの全部」を動かす。
+- **Selected Approach**: 改名はバッチごとの知らせ（ページ ID の一覧）で、ページごとに反映する。配置先の一覧に blob の ID を持ち、リビジョンが変わっていないページは本文を読み直さずに木の付け替えだけを行う。木の書き込み（`applyPatchesToTree`）を取り除きにも広げ、1 回の反映で変わるディレクトリを 1 度だけ書く。
+- **Trade-offs**: 反映の時間がページ数に比例する。要件では数値を約束しない（要件の判断）。1 万ページの改名の時間は、実装の最初に測る。
+
+### Decision P5: 失敗の扱いは「成功するまで再試行」と「ページの側の理由は配置先なし」に分ける
+- **Context**: 要件 5。
+- **Selected Approach**: `place-pages` と `reconcile` の指示、突合の区切りは、成功するまで再試行する（取り除きを諦めない）。リビジョンが見つからないなど、ページの側の理由で置けないページは、配置先なしとして反映する。再試行が続いているあいだ、vault-manager は今の再試行の状態（指示の種類、回数、最後の失敗、始まった時刻）を `vault_sync_state` の vault-manager の欄に書き、管理画面と `/health` で見えるようにする。
+- **Trade-offs**: git やディスクの障害が続くと、列全体が止まる。止まっていることは見える。
+
+### Decision P6: 配置先の一覧の形式のバージョンで、作り直すまで Vault を止める
+- **Context**: 要件 9。
+- **Selected Approach**: `@growi/core` に形式のバージョンの定数を置く。vault-manager は起動時に、自分が扱う形式のバージョンを `vault_sync_state` に書く。`reset-all` を反映し終えたら、Vault の中身の形式のバージョンを書く。Vault の中身の形式が自分の形式と違うあいだ、vault-manager は `place-pages` と `reconcile` を何もせず処理済みにし（作り直しの全件の突合で反映されるため）、ビューの合成を断る。apps/app は、2 つのバージョンが自分の形式と一致し、bootstrap が終わっているときだけ clone を受け付け、そうでなければ管理画面に「作り直しが必要」または「バージョンの不一致」を出す。
+- **Rationale**: 運用の約束ではなく作りで止める。古い vault-manager はバージョンを書かないので、不一致として扱える。
+
+### Decision P7: namespace は vault-manager の中だけの概念にし、ビューの合成は読む人の情報を受け取る
+- **Context**: brief の決定。
+- **Selected Approach**: ビューの合成の受け渡しを `{ userId, groupIds }` に変え、vault-manager が読める namespace を求める。グループの所属を引くのは apps/app のまま。
+- **Rationale**: apps/app から namespace の名前の付け方が消える。vault-manager は namespace の文字列を外から受け取らなくなる（今は検証していない）。
+
+### Decision P8: apps/app の知らせは薄くし、まとめ書きのタイマーを持たない
+- **Selected Approach**: イベント 1 件につき知らせを 1 件書く。ページ ID の多いイベント（配下の改名のバッチなど）は 1,000 件ずつに分ける。書き込みは 1 回だけやり直し、失敗はログに残して全件の突合に任せる。
+- **Rationale**: 知らせの順番に意味が無いので、まとめ書きのタイマーで順番を守る理由が消えた。vault-manager 側で 1 件ずつの commit が多すぎると分かったら、待っている知らせを合わせて読む形を後で足す。
+
+### Decision P9: 配下ごとの復元と複製は「配下の範囲」の知らせにする
+- **Selected Approach**: 配下ごとの復元と複製のあとに、page service が新しいイベント `descendantsWrittenInBulk(rootPath)` を出し、Vault は起点のページのパスの配下を対象にした `reconcile`（範囲は配下、上限なし、起動元は system）を出す。
+- **Rationale**: 配下のページごとのイベントを足すより、範囲の突合の方が変更が小さい。既存の `syncDescendantsUpdate` は配下の改名・削除・権限の変更のあとにも出るので、これを使うと大きな改名を 2 回反映することになる。v4 の複製は起点の ID を持たないので、パスを運ぶ。
+
+### Decision P10: グループ削除の書き換えとインポートには、page service と import service に知らせの元を足す
+- **Selected Approach**: `handlePrivatePagesForGroupsToDelete` の「公開にする」「別グループへ移す」のあとに、書き換えたページ（読み込み済みの配列）の ID を載せたイベントを出す。インポートは `doImport` で `pages` を取り込んだあとにイベントを出し、Vault は全件の突合を求める。
+- **Rationale**: どちらも ID が手元にあるか、全体が変わるかなので、知らせの元を 1 か所ずつ足せば足りる。
+
+### Decision P11: 更新日時によるずれ検出をやめ、定期の全件の突合に置き換える
+- **Selected Approach**: `drift-detector.ts` を、設定の間隔（既定 1 日）で `reconcile`（範囲は全体）を出すだけのものに置き換える。
+- **Rationale**: 全件の突合は、更新日時で拾えないずれ（権限だけの変更、完全削除、改名）も直す。2 つの仕組みを並べる理由が無い。知らせの失敗から直るまでの時間は間隔に依存するが、要件で時間を約束しないと決めた。
+
+### Decision P12: bootstrap は `reset-all` と全体の `reconcile` にし、待つのは突合の記録
+- **Selected Approach**: bootstrap の runner は、`reset-all` と `reconcile`（範囲は全体）を出し、突合の ID を `vault_sync_state` に保存して、突合の記録が終わるのを待つ。apps/app はページを読まない。
+- **Rationale**: ページを読み進める再開位置、途中の指示の諦め、再起動での読み直し（GitHub issue #12494 の bootstrap の項目のうち 4 件）が、作りとして無くなる。状態の管理（`running` のまま残る、`stop()` が止めない、ローリング更新で待ちのまま止まる）は、この spec の後も残る。
+
+### Decision P13: Vault のためだけに GROWI 本体に足したものを消し、権限の衝突の防止は残す
+- **Selected Approach**: `PageOperation.changedPageIds`、`renameFinished` イベント、`PageUpdateManyEventExtras` を消す。`PageUpdateEventExtras` の変更前の権限は、保存の条件として使われているので残し、Vault の購読だけを外す。
+- **Rationale**: 推し量りの仕組みのためだけにあったものを残すと、読み手を誤らせる。
+
+### Decision P14: 一般の利用者の再同期は、起点の確認だけ権限で行い、反映は権限によらない
+- **Selected Approach**: 起点のページは、#12512 と同じく再同期できるページの判定で探す（読めない起点は存在しない起点と同じ応答）。反映（vault-manager の突合）は、範囲の中のページと、範囲の中に配置先があるページの両方を、権限によらず対象にする。一般の利用者への応答から `descendantCount` を外す。
+- **Rationale**: 要件 8.2・8.6。反映は DB の記録に合わせるだけなので、起動した人が読める範囲は広がらない。
+
+## Synthesis Outcomes
+- **Generalization**: 作り直し、定期の全件の突合、手動の再同期、配下ごとの復元・複製、インポートは、どれも「範囲を決めて、その範囲のページと、その範囲に配置先があるページの配置を反映する」ことの変形なので、1 つの突合（範囲は全体か配下）で扱う。ページの変更の知らせは、ページ ID の一覧の配置の反映で扱う。
+- **Build vs. Adopt**: 新しいライブラリは使わない。木の読み書きは #12510 の部品（`git cat-file` での読み取り、isomorphic-git での書き込み）をそのまま使う。
+- **Simplification**: apps/app のまとめ書きのタイマー、rename gate、パスの読み替え、ページの保留と引き継ぎ、namespace の和からの取り除き、フォルダの移動、更新日時によるずれ検出を作らない（消す）。再同期の orchestrator（apps/app でページを読んで書く）も消し、突合の指示を出すだけにする。
+
+## Risks & Mitigations
+- 大きな改名の反映が遅い — 実装の最初に 1 万ページで測り、遅ければ木の書き込みをまとめる。
+- 全件の突合が長く、区切りのあいだにも列を待たせる — 区切りの大きさを設定にし、10 万ページで測る。
+- `retry-until-success` が列全体を止める — 再試行の状態を管理画面と `/health` に出す。
+- 形式のバージョンの判定を誤ると、作り直したのに clone できない — 結合テストで、古いバージョンの Vault からの作り直しの流れを通す。
