@@ -87,5 +87,7 @@ pnpm run release-subpackages   # Publishes @growi/core, @growi/pluginkit to npm
 Published packages: `@growi/core`, `@growi/pluginkit`. Internal packages do not need changesets.
 
 The "Release Subpackages" PR (`changeset-release/master`) changes `pnpm-lock.yaml` widely
-by design (`version-subpackages` ends with `pnpm dedupe`), and no CI runs on it. To get
-those bumps tested, first merge a PR from an ordinary branch that only runs `pnpm dedupe`.
+by design (`version-subpackages` ends with `pnpm update "@growi/*" -r && pnpm dedupe`),
+and no CI runs on it. To get those bumps tested, first merge a PR from an ordinary branch
+that runs those same two commands and nothing else. `pnpm dedupe` alone does not
+reproduce the bumps; they come from the `pnpm update` step.
