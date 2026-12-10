@@ -468,9 +468,10 @@ export function toExternalAssetFileName(url: string, contentType: string): strin
   文字参照（数値参照と `&amp;` `&quot;` `&lt;` `&gt;` `&apos;`）を戻してから URL として解析する。
   `http:` / `https:` 以外と解析できない値は対象外（2.7）。
 - 許可の一覧に当たらない URL は取得せず、理由 `not_allowed` をログに残す。
-- ジョブ内の状態: URL ごとの結果（保存先のパス、または取り込まない）、取得を試みた枚数、保存した合計の大きさ。
-  同じ URL は 2 回目以降、記録した結果を使う（4.2）。生成時に `_bulk-export-assets/` の `ext-*` のファイルの数と
-  大きさを数えて状態の初期値にする（ジョブの再開で上限を数え直さないため）。
+- ジョブ内の状態: 取得を試みた URL ごとの結果（保存先のパス、または取得を試みて取り込めなかった）、取得を試みた
+  枚数、保存した合計の大きさ。同じ URL は 2 回目以降、記録した結果を使う（4.2）。許可の一覧に当たらない URL は
+  取得しないので記録しない（記録すると表がページ数に比例して増える。5.6）。生成時に `_bulk-export-assets/` の
+  `ext-*` のファイル（`.part` を除く）の数と大きさを数えて状態の初期値にする（ジョブの再開で上限を数え直さないため）。
 - 枚数が上限に達していれば、以降は取得しない（5.5）。1 枚の取得の `signal` は
   `AbortSignal.any([jobSignal, AbortSignal.timeout(timeoutMsPerImage)])`（5.4、4.7）。
 - 応答の種類から `toExternalAssetFileName` で名前を決め、決まらなければ本文を捨てて `unsupported_type` とする（4.3）。
