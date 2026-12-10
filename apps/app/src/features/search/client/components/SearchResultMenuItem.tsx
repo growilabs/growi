@@ -5,6 +5,7 @@ import { useDebounce } from 'usehooks-ts';
 import { useSWRxSearch } from '~/stores/search';
 
 import type { GetItemProps } from '../interfaces/downshift';
+import { getSearchMethodMenuItemCount } from '../utils/search-menu-index';
 import { SearchMenuItem } from './SearchMenuItem';
 import { SearchResultPagePath } from './SearchResultPagePath';
 
@@ -28,14 +29,11 @@ export const SearchResultMenuItem = (props: Props): JSX.Element => {
 
   /**
    *  SearchMenu is a combination of a list of SearchMethodMenuItem and SearchResultMenuItem (this component).
-   *  If no keywords are entered into SearchForm, SearchMethodMenuItem returns a single item. Conversely, when keywords are entered, three items are returned.
-   *  For these reasons, the starting index of SearchResultMemuItem changes depending on the presence or absence of the searchKeyword.
+   *  The starting index of SearchResultMenuItem follows the number of SearchMethodMenuItem entries, which depends on the searchKeyword.
    */
   const getFiexdIndex = useCallback(
-    (index: number) => {
-      return (isEmptyKeyword ? 1 : 3) + index;
-    },
-    [isEmptyKeyword],
+    (index: number) => getSearchMethodMenuItemCount(searchKeyword) + index,
+    [searchKeyword],
   );
 
   if (isLoading) {
