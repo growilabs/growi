@@ -17,6 +17,10 @@
  *
  * Privilege drop uses Node's native `process.setuid/setgid` — no external
  * binary (gosu/setpriv) is required in the runtime image.
+ *
+ * The app's heap limit follows apps/app/docker/docker-entrypoint.ts:
+ * V8_MAX_HEAP_SIZE, else a share of the container's memory limit, else V8's
+ * default.
  */
 
 import { spawn } from 'node:child_process';
@@ -33,6 +37,18 @@ const NODE_GID = 1000;
  * the directory prepared here has to be exactly the one the app writes into.
  */
 const DEFAULT_REPO_PATH = '/data/vault-repo.git';
+
+const CGROUP_V2_LIMIT_PATH = '/sys/fs/cgroup/memory.max';
+const CGROUP_V1_LIMIT_PATH = '/sys/fs/cgroup/memory/memory.limit_in_bytes';
+// cgroup v1 reports "no limit" as a huge number.
+const CGROUP_V1_UNLIMITED_THRESHOLD = 64 * 1024 * 1024 * 1024;
+
+/**
+ * Smaller than apps/app's 0.6: the git children (cat-file, upload-pack, gc)
+ * share the container's limit, and buffers outside the V8 heap do too. See
+ * growi-vault-manager research.md, Decision AA, for the measurements.
+ */
+const HEAP_RATIO = 0.25;
 
 /**
  * Resolve the bare-repo directory from VAULT_REPO_PATH, mirroring the app's own
@@ -94,10 +110,63 @@ export function dropPrivileges(): void {
 }
 
 /**
+ * The container's memory limit in bytes, or undefined when there is none or
+ * it cannot be read.
+ */
+export function readCgroupMemoryLimit(
+  readFile: (filePath: string) => string = (filePath) =>
+    fs.readFileSync(filePath, 'utf8'),
+): number | undefined {
+  const read = (filePath: string): number | undefined => {
+    try {
+      const value = Number.parseInt(readFile(filePath).trim(), 10);
+      return Number.isNaN(value) ? undefined : value;
+    } catch {
+      return undefined;
+    }
+  };
+  const v2 = read(CGROUP_V2_LIMIT_PATH);
+  if (v2 != null) {
+    return v2;
+  }
+  const v1 = read(CGROUP_V1_LIMIT_PATH);
+  return v1 != null && v1 < CGROUP_V1_UNLIMITED_THRESHOLD ? v1 : undefined;
+}
+
+/**
+ * The V8 heap limit (MB) for the app: V8_MAX_HEAP_SIZE, else HEAP_RATIO of
+ * the container's memory limit, else undefined (V8's default).
+ */
+export function resolveMaxHeapSizeMb(
+  env: NodeJS.ProcessEnv,
+  memoryLimitBytes: number | undefined,
+): number | undefined {
+  const envValue = env.V8_MAX_HEAP_SIZE;
+  if (envValue != null && envValue !== '') {
+    const parsed = Number.parseInt(envValue, 10);
+    if (!Number.isNaN(parsed)) {
+      return parsed;
+    }
+    // biome-ignore lint/suspicious/noConsole: runs before the application logger exists
+    console.error(
+      `[entrypoint] V8_MAX_HEAP_SIZE="${envValue}" is not a valid number, ignoring`,
+    );
+  }
+  if (memoryLimitBytes == null) {
+    return undefined;
+  }
+  return Math.floor((memoryLimitBytes / 1024 / 1024) * HEAP_RATIO);
+}
+
+export function buildNodeFlags(maxHeapSizeMb: number | undefined): string[] {
+  return maxHeapSizeMb != null ? [`--max-heap-size=${maxHeapSizeMb}`] : [];
+}
+
+/**
  * Spawn the application process and forward signals (PID 1 responsibility).
  */
-function spawnApp(): void {
-  const child = spawn(process.execPath, ['dist/index.js'], {
+function spawnApp(nodeFlags: string[]): void {
+  const child = spawn(process.execPath, [...nodeFlags, 'dist/index.js'], {
     stdio: 'inherit',
     env: { ...process.env, NODE_ENV: 'production' },
   });
@@ -115,8 +184,13 @@ function spawnApp(): void {
 function main(): void {
   try {
     ensureRepoDir(resolveRepoPath());
+    const nodeFlags = buildNodeFlags(
+      resolveMaxHeapSizeMb(process.env, readCgroupMemoryLimit()),
+    );
+    // biome-ignore lint/suspicious/noConsole: runs before the application logger exists
+    console.log(`[entrypoint] Node.js flags: ${nodeFlags.join(' ')}`);
     dropPrivileges();
-    spawnApp();
+    spawnApp(nodeFlags);
   } catch (err) {
     // biome-ignore lint/suspicious/noConsole: the entrypoint is a standalone root bootstrap that runs before the application logger exists
     console.error('[entrypoint] Fatal error:', err);
