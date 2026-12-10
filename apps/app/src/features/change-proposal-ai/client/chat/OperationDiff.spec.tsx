@@ -55,8 +55,7 @@ describe('OperationDiff', () => {
     expect(lines).toContain('-old line');
     expect(lines).toContain('+new line');
     // An unchanged line must not show as changed because of CRLF.
-    expect(lines).not.toContain('-same');
-    expect(lines).not.toContain('+same');
+    expect(lines).toContain(' same');
   });
 
   it('says the diff is unavailable when the base revision cannot be fetched', async () => {
