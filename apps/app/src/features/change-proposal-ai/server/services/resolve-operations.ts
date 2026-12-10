@@ -8,6 +8,7 @@ import {
   MAX_TOTAL_BODY_BYTES,
 } from '~/features/change-proposal/interfaces';
 import type { PageDocument, PageModel } from '~/server/models/page';
+import { findUserPageWriteRefusal } from '~/server/service/page/user-page-write-guard';
 import { prisma } from '~/utils/prisma';
 
 import {
@@ -23,7 +24,7 @@ import type { ResolvedOperation } from '../models/types';
 
 export type ResolveRejection =
   | GroupRejection
-  // a missing page and a page the requester cannot view share this one shape
+  // a missing page, a page the requester cannot view and a disabled user page share this one shape
   | { readonly code: 'target-unavailable'; readonly operationIndex: number }
   | {
       readonly code: 'operation-type-disabled';
@@ -92,6 +93,10 @@ const findViewablePage = async (
     page = await Page.findByPathAndViewer(ref.path, requester, null, true);
   }
   if (page == null) return null;
+  // A user page disabled by the admin is unavailable here too (design.md ResolveOperations)
+  if ((await findUserPageWriteRefusal({ existingPath: page.path })) != null) {
+    return null;
+  }
   return {
     id: page._id.toString(),
     path: page.path,

@@ -321,7 +321,9 @@ stateDiagram-v2
 - グループは `UserGroup` / `ExternalUserGroup` の `findGroupsWithDescendantsById` で子孫を足した `applicableGroupIds` を作る（`page-grant.ts` と同じ足し方）。新規作成では、いちばん近い祖先の閲覧範囲を読む。無いページは `unknown` にする。
 
 ### ResolveOperations
-- 対象は `findByIdAndViewer` / `findByPathAndViewer`（`getPageContentTool` と同じ判定）で取る。存在しないページと閲覧できないページは、同じ `target-unavailable` にする（要件 2.10・3.6）。
+- 対象は `findByIdAndViewer` / `findByPathAndViewer` で取る。存在しないページと閲覧できないページは、同じ `target-unavailable` にする（要件 2.10・3.6）。
+- 管理者の設定「ユーザーページを無効にする」（`security:disableUserPages`）が有効のときは、ユーザーページ（`/user` と、その下のページ）も閲覧できないページとして扱い、`target-unavailable` にする。`findByIdAndViewer` / `findByPathAndViewer` はこの設定を見ないので、ページを取ったあとに、core と同じ `findUserPageWriteRefusal` に `existingPath` だけを渡して確かめる。画面とページの API が見せないページの本文を、編集の失敗の結果や保留中の案の差分を通して AI や Proposal 作成者に見せないためである。
+- `/user` の下への新規作成と、`/user` の下への移動先は、ここでは確かめない。既存の本文に触れないので中身は漏れず、core が案を作るときに同じ規則で断る（保留中の案は、進めるときに断られる）。
 - 同じページの編集は、取ったページの ID ごとに、ここで 1 回だけ書かれた順にまとめる。ID とパスで同じページを指した編集も 1 つになる。
 - 本文の合計が core の `MAX_TOTAL_BODY_BYTES` を超えれば `body-too-large` で断る。保留中の案が MongoDB の 1 文書の上限を超えないよう、core に渡す前にも確かめる。
 

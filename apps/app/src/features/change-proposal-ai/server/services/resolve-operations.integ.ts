@@ -10,6 +10,7 @@ import {
 } from '~/features/change-proposal/interfaces';
 import type { PageDocument, PageModel } from '~/server/models/page';
 import { UserStatus } from '~/server/models/user/conts';
+import { configManager } from '~/server/service/config-manager';
 import { prisma } from '~/utils/prisma';
 
 import type { RawOperation } from '../domain';
@@ -42,14 +43,13 @@ describe('resolveOperations', () => {
   };
 
   // The last body becomes the page's latest revision.
-  const seedPage = async (
+  const seedPageAt = async (
+    path: string,
     bodies: readonly string[],
     grant: { grant: number; grantedUsers?: readonly string[] } = {
       grant: PageGrant.GRANT_PUBLIC,
     },
   ): Promise<SeededPage> => {
-    seq += 1;
-    const path = `${PREFIX}/page-${seq}`;
     const page = await Page.create({ path, ...grant });
     const pageId = page._id.toString();
     const revisionIds: string[] = [];
@@ -62,6 +62,14 @@ describe('resolveOperations', () => {
     }
     await Page.updateOne({ _id: page._id }, { revision: revisionIds.at(-1) });
     return { id: pageId, path, revisionIds };
+  };
+
+  const seedPage = (
+    bodies: readonly string[],
+    grant?: { grant: number; grantedUsers?: readonly string[] },
+  ): Promise<SeededPage> => {
+    seq += 1;
+    return seedPageAt(`${PREFIX}/page-${seq}`, bodies, grant);
   };
 
   const resolve = (
@@ -255,6 +263,84 @@ describe('resolveOperations', () => {
       for (const result of results) {
         expect(result).toEqual(notFoundAt(1));
       }
+    });
+  });
+
+  describe('user pages disabled by the admin', () => {
+    const USER_HOME = `/user/${USERNAMES.other}`;
+    let userPage: SeededPage;
+    let userTop: SeededPage | null = null;
+
+    const setUserPagesDisabled = (value: boolean) =>
+      configManager.updateConfigs({ 'security:disableUserPages': value });
+
+    const create: RawOperation = {
+      type: 'create',
+      path: `${PREFIX}/user-pages-new`,
+      body: 'b',
+    };
+
+    beforeAll(async () => {
+      userPage = await seedPageAt(`${USER_HOME}/memo`, ['private memo\n']);
+      if ((await Page.exists({ path: '/user' })) == null) {
+        userTop = await seedPageAt('/user', ['user top\n']);
+      }
+    });
+
+    afterEach(async () => {
+      await configManager.updateConfigs(
+        { 'security:disableUserPages': undefined },
+        { removeIfUndefined: true },
+      );
+    });
+
+    afterAll(async () => {
+      const seeded = [userPage, ...(userTop == null ? [] : [userTop])];
+      await prisma.revisions.deleteMany({
+        where: { pageId: { in: seeded.map((p) => p.id) } },
+      });
+      await Page.deleteMany({ _id: { $in: seeded.map((p) => p.id) } });
+    });
+
+    it('treats a user page and /user as unavailable, before any edit is tried on their body', async () => {
+      await setUserPagesDisabled(true);
+
+      const results = [
+        // the search text does not match, so only an unresolved page gives target-unavailable
+        await resolve([create, edit({ pageId: userPage.id }, 'absent', 'x')]),
+        await resolve([create, edit({ path: userPage.path }, 'absent', 'x')]),
+        await resolve([
+          create,
+          { type: 'move', target: { path: userPage.path }, toPath: '/x' },
+        ]),
+        await resolve([create, edit({ path: '/user' }, 'absent', 'x')]),
+      ];
+
+      for (const result of results) {
+        expect(result).toEqual({
+          ok: false,
+          rejection: { code: 'target-unavailable', operationIndex: 1 },
+        });
+      }
+    });
+
+    it('resolves a user page while user pages are enabled', async () => {
+      await setUserPagesDisabled(false);
+
+      const result = await resolve([
+        edit({ path: userPage.path }, 'private', 'shared'),
+      ]);
+
+      expect(result).toMatchObject({
+        ok: true,
+        operations: [
+          {
+            type: 'edit',
+            page: { id: userPage.id, path: userPage.path },
+            body: 'shared memo\n',
+          },
+        ],
+      });
     });
   });
 
