@@ -438,9 +438,9 @@ T には、過半数に書き込みが確定した時点（`readConcern: majorit
 ### Decision Y: `bulk-upsert` の tree はディレクトリごとに 1 回だけ書く
 
 - **Context**: 1 件ずつ root から tree を書き直す方式は、ページの数だけ途中の tree を書き、どこからも参照されない object を増やしていた。
-- **Selected Approach**: 変わるディレクトリをメモリ上に組み立て、下から順に 1 回ずつ書く。entry は instruction の順に反映する。同じ名前のファイルとディレクトリがあれば、後の entry の方が残る（`/x` が `x.md`、`/x.md/y` がディレクトリ `x.md` を作るので起こりうる）。
+- **Selected Approach**: 変わるディレクトリをメモリ上に組み立て、下から順に 1 回ずつ、同時には 1 つだけ書く。entry は instruction の順に反映する。同じ名前のファイルとディレクトリがあれば、後の entry の方が残る（`/x` が `x.md`、`/x.md/y` がディレクトリ `x.md` を作るので起こりうる）。
 - **Rationale**: 結果の tree が 1 件ずつ反映した場合と同じであることを、git の index で同じ変更を加えた結果と比べるテストで固定した。書く tree が減るので、速くなり、gc の間隔も延びる。
-- **Trade-offs**: 1 件の instruction の間、変わるディレクトリの項目をメモリに持つ（1,000 ページで高々その数のディレクトリ分）。
+- **Trade-offs**: 1 件の instruction の間、変わるディレクトリの項目をメモリに持つ（1,000 ページで高々その数のディレクトリ分）。tree の書き込みを並べて走らせないのは、isomorphic-git が書き込みごとに圧縮用の領域を V8 の heap の外に取るため。同時に書く数に比例して増え（1 件あたり約 0.28MB、1,000 件同時で RSS 344MB）、`--max-heap-size` では抑えられない。1 件ずつなら 2,000 件書いても 146MB だった。
 
 ### Decision Z: `bulk-upsert` は revision の本文を読みながら blob に書く
 
@@ -458,7 +458,7 @@ T には、過半数に書き込みが確定した時点（`readConcern: majorit
   3. 上限を付けず、圧縮を pako に替える — 約 60MB 減るが 1.5 倍遅く、ブラウザ向けの API を消して isomorphic-git の分岐を変える回避策になる。
 - **Selected Approach**: 案 2。順番は apps/app に合わせ、`V8_MAX_HEAP_SIZE` が数値でなければ、エラーを出して cgroup の値に進む。圧縮は CompressionStream のまま。
 - **Rationale**: 128〜256MB のどれでも heap の大きさはほぼ同じで、小さい方が gc の子プロセスに余裕を残せる。
-- **Trade-offs**: 上限なしより 1 件あたり約 1.5 倍遅い。heap の上限が 96MB を下回ると、大きな初期構築の途中で V8 が heap 不足で異常終了する（実測で 64MB は異常終了、96MB は完走）。25% が 96MB を下回るのはメモリ上限が 384Mi 未満の container で、そのような container は heap を広げても 20,000 ページの初期構築に足りない（Node.js だけで約 290MB 使う）。下限を設けて隠すことはせず、README に 512Mi 以上を前提と書き、小さい container では `V8_MAX_HEAP_SIZE` で上書きしてもらう。512Mi の上限の中で、gc を含めて OOMKilled にならないかは確かめていない（Research Log）。
+- **Trade-offs**: 上限なしより 1 件あたり約 1.5 倍遅い。heap の上限が 96MB を下回ると、大きな初期構築の途中で V8 が heap 不足で異常終了する（実測で 64MB は異常終了、96MB は完走）。25% が 96MB を下回るのはメモリ上限が 384Mi 未満の container で、そのような container は heap を広げても 20,000 ページの初期構築に足りない（Node.js だけで約 290MB 使う）。下限を設けて隠すことはせず、README に 512Mi 以上を前提と書き、小さい container では `V8_MAX_HEAP_SIZE` で上書きしてもらう。96MB を下回るときは entrypoint が警告を 1 行出し、OOMKilled の代わりに出る V8 の異常終了の原因を追えるようにする。512Mi の上限の中で、gc を含めて OOMKilled にならないかは確かめていない（Research Log）。
 
 ---
 

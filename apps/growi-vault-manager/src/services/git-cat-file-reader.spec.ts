@@ -173,6 +173,34 @@ describe('when git exits', () => {
   });
 });
 
+describe('when git answers with something other than the object asked for', () => {
+  const realPath = process.env.PATH;
+  afterEach(() => {
+    process.env.PATH = realPath;
+  });
+
+  // A stand-in for git whose every answer has the given header line.
+  function answerEveryReadWith(header: string): void {
+    const binDir = fs.mkdtempSync(path.join(repoDir, 'fake-git-'));
+    fs.writeFileSync(
+      path.join(binDir, 'git'),
+      `#!/bin/sh\nwhile read oid; do printf '%s\\nhello\\n' '${header}'; done\n`,
+      { mode: 0o755 },
+    );
+    process.env.PATH = `${binDir}${path.delimiter}${realPath}`;
+  }
+
+  it.each([
+    ['another object id', `${'0'.repeat(40)} tree 5`],
+    ['a size that is not a number', 'OID tree five'],
+  ])('fails the read instead of returning it, when the header has %s', async (_, header) => {
+    reader = createGitCatFileReader(gitDir);
+    answerEveryReadWith(header.replace('OID', treeOid));
+
+    await expect(reader.read(treeOid)).rejects.toThrow(/cat-file/);
+  });
+});
+
 describe('release()', () => {
   it('lets the current git answer the reads already sent, then exit', async () => {
     reader = createGitCatFileReader(gitDir);

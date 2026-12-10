@@ -185,6 +185,20 @@ describe('resolveMaxHeapSizeMb', () => {
   it("leaves V8's default when there is neither", () => {
     expect(resolveMaxHeapSizeMb({}, undefined)).toBeUndefined();
   });
+
+  it('warns, and keeps the value, when the container limit gives a heap too small for a large bootstrap', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    expect(resolveMaxHeapSizeMb({}, 256 * MiB)).toBe(64);
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining('V8_MAX_HEAP_SIZE'),
+    );
+    warnSpy.mockClear();
+
+    expect(resolveMaxHeapSizeMb({}, 512 * MiB)).toBe(128);
+    expect(warnSpy).not.toHaveBeenCalled();
+    warnSpy.mockRestore();
+  });
 });
 
 describe('readCgroupMemoryLimit', () => {

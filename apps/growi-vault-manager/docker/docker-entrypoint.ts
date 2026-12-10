@@ -50,6 +50,9 @@ const CGROUP_V1_UNLIMITED_THRESHOLD = 64 * 1024 * 1024 * 1024;
  */
 const HEAP_RATIO = 0.25;
 
+/** Below this heap (MB), a large bootstrap runs out of heap (Decision AA). */
+const MIN_HEAP_FOR_BOOTSTRAP_MB = 96;
+
 /**
  * Resolve the bare-repo directory from VAULT_REPO_PATH, mirroring the app's own
  * resolution (env overrides the shared-volume default).
@@ -155,7 +158,14 @@ export function resolveMaxHeapSizeMb(
   if (memoryLimitBytes == null) {
     return undefined;
   }
-  return Math.floor((memoryLimitBytes / 1024 / 1024) * HEAP_RATIO);
+  const heapMb = Math.floor((memoryLimitBytes / 1024 / 1024) * HEAP_RATIO);
+  if (heapMb < MIN_HEAP_FOR_BOOTSTRAP_MB) {
+    // biome-ignore lint/suspicious/noConsole: runs before the application logger exists
+    console.warn(
+      `[entrypoint] The container memory limit leaves a ${heapMb}MB heap, too small for a large bootstrap; give the container 512Mi or more, or set V8_MAX_HEAP_SIZE`,
+    );
+  }
+  return heapMb;
 }
 
 export function buildNodeFlags(maxHeapSizeMb: number | undefined): string[] {

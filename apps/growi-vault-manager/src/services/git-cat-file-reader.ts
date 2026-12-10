@@ -109,13 +109,26 @@ export function createGitCatFileReader(gitDir: string): GitCatFileReader {
   function drain(session: Session): void {
     for (;;) {
       const head = session.queue[0];
-      if (head == null) return;
+      if (session.ended || head == null) return;
       const newline = session.buffer.indexOf(0x0a);
       if (newline === -1) return;
 
-      const [, type, size] = session.buffer
-        .toString('latin1', 0, newline)
-        .split(' ');
+      const header = session.buffer.toString('latin1', 0, newline);
+      const [oid, type, size] = header.split(' ');
+      // Out of step with the reads sent: no later answer can be trusted.
+      if (
+        oid !== head.oid ||
+        (type !== 'missing' && !/^\d+$/.test(size ?? ''))
+      ) {
+        endSession(
+          session,
+          new Error(
+            `git cat-file answered ${JSON.stringify(header)} for ${head.oid}`,
+          ),
+        );
+        session.child.kill();
+        return;
+      }
       if (type === 'missing') {
         session.buffer = session.buffer.subarray(newline + 1);
         session.queue.shift();

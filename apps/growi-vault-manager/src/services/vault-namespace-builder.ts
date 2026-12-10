@@ -183,15 +183,15 @@ async function openDirectory(
   );
 }
 
-/** Writes the changed subdirectories bottom-up, then the directory itself. */
+/**
+ * Writes the changed subdirectories bottom-up, then the directory itself, one
+ * tree at a time: each write holds compression buffers outside the V8 heap
+ * (research.md, Decision Y).
+ */
 async function writeDirectoryUpdate(dir: DirectoryUpdate): Promise<string> {
-  const childOids = await Promise.all(
-    [...dir.changedDirs].map(
-      async ([name, child]) =>
-        [name, await writeDirectoryUpdate(child)] as const,
-    ),
-  );
-  for (const [name, oid] of childOids) {
+  for (const [name, child] of dir.changedDirs) {
+    // biome-ignore lint/performance/noAwaitInLoops: one tree write at a time bounds off-heap memory
+    const oid = await writeDirectoryUpdate(child);
     dir.entries.set(name, { mode: '040000', path: name, oid, type: 'tree' });
   }
   return VaultRepoStorage.writeTree([...dir.entries.values()]);

@@ -44,6 +44,26 @@ vi.mock('../models/vault-user-view.js', () => ({
   VaultUserViewModel: { deleteAll: vi.fn() },
 }));
 
+// Each tree write holds compression buffers outside the V8 heap, so how many
+// run at once bounds the memory of one bulk-upsert.
+const treeWrites = vi.hoisted(() => ({ inFlight: 0, max: 0 }));
+vi.mock('./vault-repo-storage.js', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('./vault-repo-storage.js')>();
+  return {
+    ...actual,
+    writeTree: async (...args: Parameters<typeof actual.writeTree>) => {
+      treeWrites.inFlight += 1;
+      treeWrites.max = Math.max(treeWrites.max, treeWrites.inFlight);
+      try {
+        return await actual.writeTree(...args);
+      } finally {
+        treeWrites.inFlight -= 1;
+      }
+    },
+  };
+});
+
 import { RevisionModel } from '../models/revision.js';
 import { VaultNamespaceStateModel } from '../models/vault-namespace-state.js';
 
@@ -274,6 +294,20 @@ describe('bulk-upsert builds the same tree as applying each file in turn', () =>
         { filePath: 'x.md/child.md', body: 'child' },
       ]),
     );
+  });
+
+  it('writes one tree at a time, however many directories change', async () => {
+    treeWrites.max = 0;
+
+    await bulkUpsert(
+      'tree-concurrency',
+      Array.from({ length: 50 }, (_, i) => ({
+        pagePath: `/user/u${i}/page`,
+        body: `body ${i}`,
+      })),
+    );
+
+    expect(treeWrites.max).toBe(1);
   });
 
   it('writes each changed directory once, not once per file', async () => {
