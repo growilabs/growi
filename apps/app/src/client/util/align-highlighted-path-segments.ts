@@ -65,6 +65,19 @@ const decodeCharacterReference = ([, decimal, hex, name]: RegExpExecArray):
   return codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : undefined;
 };
 
+/** The character reference at `index` decoded, with its length in the markup. */
+const readCharacterReference = (
+  markup: string,
+  index: number,
+): { readonly decoded: string; readonly length: number } | undefined => {
+  const reference = matchAt(CHARACTER_REFERENCE_PATTERN, markup, index);
+  const decoded =
+    reference != null ? decodeCharacterReference(reference) : undefined;
+  return reference != null && decoded != null
+    ? { decoded, length: reference[0].length }
+    : undefined;
+};
+
 // Every way the markup at `markupIndex` can be read against the text. The
 // sanitized markup alone is ambiguous -- `&lt;` is an escaped "<" or a literal
 // "&lt;" the sanitizer left as is, `<em>` is a highlight or part of the page
@@ -85,17 +98,11 @@ const nextReadings = (
     });
   }
 
-  const reference = matchAt(CHARACTER_REFERENCE_PATTERN, markup, markupIndex);
-  const decoded =
-    reference != null ? decodeCharacterReference(reference) : undefined;
-  if (
-    reference != null &&
-    decoded != null &&
-    text.startsWith(decoded, textIndex)
-  ) {
+  const reference = readCharacterReference(markup, markupIndex);
+  if (reference != null && text.startsWith(reference.decoded, textIndex)) {
     readings.push({
-      markupIndex: markupIndex + reference[0].length,
-      textIndex: textIndex + decoded.length,
+      markupIndex: markupIndex + reference.length,
+      textIndex: textIndex + reference.decoded.length,
       marks,
       openMark,
     });
@@ -157,14 +164,13 @@ const findMarks = (
 // Built from the plain text, so what is shown never depends on how the server
 // escaped it; only the highlight's own opening tag is taken from the markup.
 const toHighlightedHtml = (text: string, marks: readonly Mark[]): string => {
-  const { html, end } = marks.reduce(
-    (acc, mark) => ({
-      html: `${acc.html}${escapeHtml(text.slice(acc.end, mark.start))}${mark.openTag}${escapeHtml(text.slice(mark.start, mark.end))}${MARK_CLOSE_TAG}`,
-      end: mark.end,
-    }),
-    { html: '', end: 0 },
-  );
-  return `${html}${escapeHtml(text.slice(end))}`;
+  let html = '';
+  let cursor = 0;
+  for (const { openTag, start, end } of marks) {
+    html += `${escapeHtml(text.slice(cursor, start))}${openTag}${escapeHtml(text.slice(start, end))}${MARK_CLOSE_TAG}`;
+    cursor = end;
+  }
+  return `${html}${escapeHtml(text.slice(cursor))}`;
 };
 
 /**
@@ -182,14 +188,9 @@ export const alignHighlightedPathSegments = (
   highlightedPath?: string | null,
 ): readonly (string | undefined)[] => {
   const plainSegments = toSegments(normalizePath(path), '/');
-  if (!highlightedPath) {
-    return plainSegments.map(() => undefined);
-  }
-
-  const highlightedSegments = toSegments(
-    highlightedPath,
-    SEPARATOR_OUTSIDE_TAG_PATTERN,
-  );
+  const highlightedSegments = highlightedPath
+    ? toSegments(highlightedPath, SEPARATOR_OUTSIDE_TAG_PATTERN)
+    : [];
   if (plainSegments.length !== highlightedSegments.length) {
     return plainSegments.map(() => undefined);
   }

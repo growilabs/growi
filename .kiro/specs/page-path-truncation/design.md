@@ -158,7 +158,7 @@ apps/app/src/
 │   ├── format-truncated-page-path.spec.ts  # 変更: 段階ごとの形を追加検証
 │   ├── build-ancestor-path-nodes.ts        # 変更: collapseLevel を受け取り formatTruncatedPagePath に渡す。href は祖先の接頭辞から組む
 │   ├── build-ancestor-path-nodes.spec.ts   # 変更: 畳んだ段階でもリンク・ハイライトが正しい祖先に対応することを検証
-│   ├── align-highlighted-path-segments.ts  # 変更: HTML として埋め込むフォールバックのページ名をエスケープ
+│   ├── align-highlighted-path-segments.ts  # 変更: サーバーの markup からハイライト位置だけを読み取り、埋め込む HTML はプレーンなセグメントから組み立てる
 │   └── align-highlighted-path-segments.spec.ts
 └── features/search/client/
     ├── hooks/
