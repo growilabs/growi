@@ -416,7 +416,7 @@ describe('config-definition multi-provider ai keys', () => {
 
 describe('config-definition change-proposal keys', () => {
   const cases = [
-    ['app:changeProposalEnabled', 'CHANGE_PROPOSAL_ENABLED', false],
+    ['app:changeProposalEnabled', 'CHANGE_PROPOSAL_ENABLED', true],
     [
       'app:changeProposalReviewersEnabled',
       'CHANGE_PROPOSAL_REVIEWERS_ENABLED',

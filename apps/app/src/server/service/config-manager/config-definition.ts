@@ -1753,7 +1753,7 @@ export const CONFIG_DEFINITIONS = {
   // default here and would bring the operation cap back.
   'app:changeProposalEnabled': defineConfig<boolean>({
     envVarName: 'CHANGE_PROPOSAL_ENABLED',
-    defaultValue: false,
+    defaultValue: true,
   }),
   'app:changeProposalReviewersEnabled': defineConfig<boolean>({
     envVarName: 'CHANGE_PROPOSAL_REVIEWERS_ENABLED',

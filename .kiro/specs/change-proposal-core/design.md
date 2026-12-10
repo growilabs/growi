@@ -1113,7 +1113,7 @@ type ReviewRecord = {
 
 | キー | 型 | 初期値 | 環境変数 | 画面 |
 |---|---|---|---|---|
-| `app:changeProposalEnabled` | boolean | `false` | `CHANGE_PROPOSAL_ENABLED` | あり |
+| `app:changeProposalEnabled` | boolean | `true` | `CHANGE_PROPOSAL_ENABLED` | あり |
 | `changeProposal:isEditEnabled` | boolean | `true` | `CHANGE_PROPOSAL_IS_EDIT_ENABLED` | あり |
 | `changeProposal:isCreateEnabled` | boolean | `true` | `CHANGE_PROPOSAL_IS_CREATE_ENABLED` | あり |
 | `changeProposal:isMoveEnabled` | boolean | `true` | `CHANGE_PROPOSAL_IS_MOVE_ENABLED` | あり |
@@ -1129,7 +1129,7 @@ type ReviewRecord = {
 - Change オペレーションの数の上限の初期値は 50 である。管理者は数を変えられ、空にすると確かめない。1 日の件数の上限の初期値は `null`（値が無い）で、これは「上限なし」を意図した初期値である。管理者が数を入れたときだけ確かめる（要件 8.10）。
 - Proposal が `open` (進行中) のままでいられる期限の初期値は 30 日（`2592000` 秒）である（OQ-1 で決定）。作成のときに `createdAt` にこの秒数を足して `expiresAt` に入れ、保守用の cron はこの `expiresAt` を見て期限切れにする。値が 0 以下・数字以外のときは `null`（期限なし）と読み、期限切れにしない。この設定は画面に出していないので、期限をなくすには環境変数に `0` を入れる。
 - 管理者の通知設定の初期値は `false` である。初期の状態では、適用でページごとの通知を出さない（要件 8.9）。
-- Change オペレーションの種類ごとの有効化の初期値は有効にする。全体の書き込み機能が初期値で無効なので、管理者が有効にしたときに 3 つとも使える状態から始まる。
+- Change オペレーションの種類ごとの有効化の初期値は有効にする。全体の書き込み機能の初期値も有効なので、何も設定していない環境でも 3 つとも使える。
 
 ### Data Contracts & Integration
 
