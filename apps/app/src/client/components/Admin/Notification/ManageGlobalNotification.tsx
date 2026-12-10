@@ -172,8 +172,10 @@ const ManageGlobalNotification = (props: Props): JSX.Element => {
             />
           </div>
 
-          <h3>{t('notification_settings.notify_to')}</h3>
-          <div>
+          <fieldset>
+            <legend className="h3">
+              {t('notification_settings.notify_to')}
+            </legend>
             <div className="form-check">
               <input
                 className="form-check-input"
@@ -186,11 +188,11 @@ const ManageGlobalNotification = (props: Props): JSX.Element => {
                   setNotifyType(NotifyType.Email);
                 }}
               />
-              <label className="form-label form-check-label" htmlFor="mail">
-                <p className="fw-bold">Email</p>
+              <label className="form-check-label fw-bold" htmlFor="mail">
+                Email
               </label>
             </div>
-            <div className="form-check ms-2">
+            <div className="form-check">
               <input
                 className="form-check-input"
                 type="radio"
@@ -202,11 +204,11 @@ const ManageGlobalNotification = (props: Props): JSX.Element => {
                   setNotifyType(NotifyType.SLACK);
                 }}
               />
-              <label className="form-label form-check-label" htmlFor="slack">
-                <p className="fw-bold">Slack</p>
+              <label className="form-check-label fw-bold" htmlFor="slack">
+                Slack
               </label>
             </div>
-          </div>
+          </fieldset>
 
           {notifyType === NotifyType.Email ? (
             <>
