@@ -99,7 +99,7 @@ export const NotificationDestinationsSection = ({
   );
 
   return (
-    <div className="mt-3">
+    <div className="mt-3 pt-3 border-top">
       <span className="fw-bold">
         {t('chat_integration.notification_destinations.title')}
       </span>
