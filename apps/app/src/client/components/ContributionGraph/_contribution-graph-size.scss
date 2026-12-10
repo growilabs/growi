@@ -1,0 +1,6 @@
+// Shared with the loading placeholder on the user page, so the page body does not
+// move down when the client-only graph appears
+$heading-line-height: 21px;
+$heading-margin-bottom: 8px;
+$box-min-height: 194px;
+$min-height: $heading-line-height + $heading-margin-bottom + $box-min-height;
