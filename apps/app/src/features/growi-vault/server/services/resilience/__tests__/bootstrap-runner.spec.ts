@@ -571,6 +571,35 @@ describe('BootstrapRunner', () => {
     });
   });
 
+  describe('bootstrap preparation failures', () => {
+    it.each([
+      { triggerSource: 'env-force', read: 'estimatedDocumentCount' },
+      { triggerSource: 'admin-force-wipe', read: 'findOne' },
+    ] as const)('records a failed $read during $triggerSource', async ({
+      triggerSource,
+      read,
+    }) => {
+      const { state, mockPage, mockCreateActivity, runner } =
+        createTestRunner();
+      const error = new Error('Page metadata temporarily unavailable');
+      mockPage[read].mockRejectedValueOnce(error);
+      const onRunning = vi.fn();
+
+      await runner.bootstrap({ triggerSource, onRunning });
+
+      expect(onRunning).toHaveBeenCalledOnce();
+      expect(state.bootstrapState).toBe('failed');
+      expect(state.bootstrapLastError).toBe(error.message);
+      expect(mockPage.find).not.toHaveBeenCalled();
+      expect(mockCreateActivity).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'vault.resilience.bootstrap-failed',
+          data: { error: error.message },
+        }),
+      );
+    });
+  });
+
   // -------------------------------------------------------------------------
   // (f) completeness check fail → failed + bootstrapLastError set
   // -------------------------------------------------------------------------
