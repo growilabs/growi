@@ -248,7 +248,7 @@
     "micromark-extension-wiki-link": "^0.0.4",
     "migrate-mongo": "^11.0.0",
     "mkdirp": "^1.0.3",
-    "mongodb": "^4.17.2",
+    "mongodb": "^7.8.0",
     "mongoose": "^6.13.14",
     "mongoose-gridfs": "^1.3.0",
     "mongoose-paginate-v2": "^1.3.9",
