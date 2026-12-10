@@ -13,6 +13,8 @@ import { UNTRUSTED_CONTENT_NOTICE } from './untrusted-content-notice';
 
 const NOT_FOUND_OR_FORBIDDEN_MESSAGE =
   'The page was not found, or you are not permitted to view it.';
+const FETCH_FAILED_MESSAGE =
+  'The page could not be read because of a temporary failure. Try again later.';
 
 // A discriminated union of objects: the SDK recognises it as an object root,
 // so structuredContent is not wrapped.
@@ -25,6 +27,10 @@ const getPageContentMcpOutputSchema = z.discriminatedUnion('result', [
     result: z.literal('not_found_or_forbidden'),
     message: z.string(),
   }),
+  z.object({
+    result: z.literal('fetch_failed'),
+    message: z.string(),
+  }),
 ]);
 
 type GetPageContentMcpOutput = z.infer<typeof getPageContentMcpOutputSchema>;
@@ -32,6 +38,15 @@ type GetPageContentMcpOutput = z.infer<typeof getPageContentMcpOutputSchema>;
 const notFoundOrForbiddenOutput: GetPageContentMcpOutput = {
   result: 'not_found_or_forbidden',
   message: NOT_FOUND_OR_FORBIDDEN_MESSAGE,
+};
+
+// A failure tells nothing about a page the caller may not view: it happens
+// either in the viewer-filtered lookup, whatever page was asked for, or after
+// that lookup has found a page the caller may view (see research.md's
+// Decision on reporting a failed read).
+const fetchFailedOutput: GetPageContentMcpOutput = {
+  result: 'fetch_failed',
+  message: FETCH_FAILED_MESSAGE,
 };
 
 export const getPageContentMcpTool: McpToolDeclaration<
@@ -45,7 +60,7 @@ export const getPageContentMcpTool: McpToolDeclaration<
     'Use `search_pages` first to find the pageId or pagePath of a promising page.',
     'When `offset` is omitted, the result holds the heading outline (each entry has a line number) and, if the whole page fits within `limit` lines, the content as well.',
     'To read a section, call again with `offset` set to a heading line number from the outline; the result then holds up to `limit` lines (default 200, max 500) starting there, and `hasMore` tells whether more lines follow.',
-    'The result is "not_found_or_forbidden" when the page does not exist, is not viewable, or could not be read; the two cases are deliberately indistinguishable.',
+    'The result is "not_found_or_forbidden" when the page does not exist or is not viewable; the two cases are deliberately indistinguishable. It is "fetch_failed" on a temporary failure, which is worth retrying later.',
     UNTRUSTED_CONTENT_NOTICE,
   ].join('\n'),
   action: SupportedAction.ACTION_MCP_TOOL_GET_PAGE_CONTENT,
@@ -64,10 +79,8 @@ export const getPageContentMcpTool: McpToolDeclaration<
       // against inputSchema before run() and answers an input error itself.
       case 'missing_input':
       case 'failed':
-        // Same output as not_found_or_forbidden so that an error cannot be
-        // used to tell whether a page exists.
-        return notFoundOrForbiddenOutput;
+        return fetchFailedOutput;
     }
   },
-  fallbackOutput: notFoundOrForbiddenOutput,
+  fallbackOutput: fetchFailedOutput,
 };

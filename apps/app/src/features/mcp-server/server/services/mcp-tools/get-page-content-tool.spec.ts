@@ -58,9 +58,7 @@ describe('getPageContentMcpTool', () => {
   describe('declaration', () => {
     it('validates its fallback output against its output schema', () => {
       expect(isValid(getPageContentMcpTool.fallbackOutput)).toBe(true);
-      expect(getPageContentMcpTool.fallbackOutput.result).toBe(
-        'not_found_or_forbidden',
-      );
+      expect(getPageContentMcpTool.fallbackOutput.result).toBe('fetch_failed');
     });
   });
 
@@ -112,19 +110,15 @@ describe('getPageContentMcpTool', () => {
       expect(isValid(output)).toBe(true);
     });
 
-    it('returns exactly the not_found_or_forbidden output for a failure, so an error cannot reveal page existence', async () => {
-      mocks.readPageContent.mockResolvedValue({
-        kind: 'not_found_or_forbidden',
-      });
-      const notFound = await getPageContentMcpTool.run(caller, input, deps);
-
+    it('reports a failure as fetch_failed, apart from a missing or forbidden page', async () => {
       mocks.readPageContent.mockResolvedValue({
         kind: 'failed',
         cause: new Error('mongodb://secret-host:27017 exploded'),
       });
+
       const failed = await getPageContentMcpTool.run(caller, input, deps);
 
-      expect(failed).toEqual(notFound);
+      expect(failed.result).toBe('fetch_failed');
       expect(failed).toEqual(getPageContentMcpTool.fallbackOutput);
       expect(isValid(failed)).toBe(true);
     });

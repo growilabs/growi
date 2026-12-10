@@ -339,9 +339,9 @@ sequenceDiagram
 | 4.8 | 失敗の詳細を含めない | SearchPagesMcpTool、registerMcpTools | 固定の文言 | ツール呼び出し |
 | 5.1, 5.2 | ID またはパスで取得 | readPageContent | `Page.findByIdAndViewer` / `findByPathAndViewer` | ツール呼び出し |
 | 5.3, 5.4, 5.5 | ID・パス・総行数、見出し、行の範囲 | readPageContent | 既存の outline / content の動作 | — |
-| 5.6, 5.9 | 存在しない・権限なしを同じ結果に | readPageContent、GetPageContentMcpTool | `not_found_or_forbidden` の固定の出力 | — |
+| 5.6, 5.9 | 存在しない・権限なしを同じ結果に。エラーの結果から、ページの有無を推測できない | readPageContent、GetPageContentMcpTool | `not_found_or_forbidden` の固定の出力。失敗（`fetch_failed`）は、閲覧できないページの有無に依らない | — |
 | 5.7 | 入力が足りない | SDK のハンドラ（`readPageContentInputSchema` での入力の検証） | SDK の入力のエラー（`isError: true`） | — |
-| 5.8 | エラーの詳細を含めない | GetPageContentMcpTool、registerMcpTools | 失敗も `not_found_or_forbidden` の固定の出力 | — |
+| 5.8 | エラーの詳細を含めない | GetPageContentMcpTool、registerMcpTools | 失敗は `fetch_failed` の固定の出力 | — |
 | 6.1, 6.2, 6.3 | 利用者ごとに数える、429 | McpRouter、RateLimiterPoints | `consumeUserPoints` | 処理の流れ |
 | 6.4 | 未認証は送信元単位 | McpRouter、RateLimiterPoints、RateLimiterConfig | `consumeIpPoints` | 処理の流れ |
 | 6.5 | 上限の変更 | RateLimiterConfig | `API_RATE_LIMIT_*` の env | — |
@@ -673,16 +673,16 @@ type SearchPagesMcpOutput =
 type GetPageContentMcpOutput =
   | { readonly result: 'ok'; readonly page: PageContent }
   | {
-      readonly result: 'not_found_or_forbidden';
+      readonly result: 'not_found_or_forbidden' | 'fetch_failed';
       readonly message: string;
     };
 ```
 
 - どちらの型も、zod の出力スキーマから導く（`z.infer`）。手では書かない。`ok` の中身（`hits` の要素、`page`）のスキーマは自分で持たず、共有関数の側の `searchPageHitSchema` と `pageContentSchema` を埋め込む（searchPages / readPageContent の節）。
 - `message` は、`result` ごとに決まった固定の文言である。例外の文面や内部の値を入れない。
-- `get_page_content` は、共有関数の `failed` を `not_found_or_forbidden` と同じ出力に写す。`fallbackOutput` も同じ出力にする。エラーの有無で、ページが存在するかどうかを推測できない（5.6、5.8、5.9）。
+- `get_page_content` は、共有関数の `failed` を、固定の文言の `fetch_failed` に写す。`fallbackOutput` も `fetch_failed` にする（5.8）。`not_found_or_forbidden` とは別の結果にするので、クライアントの LLM は、一時的な障害で読めなかったことが分かり、後で試し直せる。別の結果にしても、閲覧できないページが存在するかどうかは推測できない（5.9）。失敗が起きるのは、閲覧権限つきの検索の中（どのページを指定しても同じように起きる）か、その検索がページを返した後（呼び出した利用者が閲覧できるページ）だけである。形式の合わない `pageId` は、入力の検証で先に返る（research.md の Decision「本文の取得の失敗を、見つからない場合と別の結果にする」）。
 - `search_pages` は、共有関数の `failed` を `search_failed` に写す。`fallbackOutput` も `search_failed` にする。
-- 入力が `inputSchema` に合わないとき（`pageId` も `pagePath` も無い、など）は、SDK がツールの中身を呼ぶ前に、入力のエラー（`isError: true` のツールの結果）を返す。要件 5.7 は、これで満たす。MCP の出力には `missing_input` を持たせない。MCP でツールを呼ぶのは SDK だけで、SDK は必ず `inputSchema` を通すので、共有関数の `missing_input` には到達しない。返らない結果を `tools/list` の出力の定義に載せないためである。共有関数の `missing_input` は、AI チャットのツールが使うので残す。型の上で残る `missing_input` は、`failed` と同じ出力に写す。
+- 入力が `inputSchema` に合わないとき（`pageId` も `pagePath` も無い、など）は、SDK がツールの中身を呼ぶ前に、入力のエラー（`isError: true` のツールの結果）を返す。要件 5.7 は、これで満たす。MCP の出力には `missing_input` を持たせない。MCP でツールを呼ぶのは SDK だけで、SDK は必ず `inputSchema` を通すので、共有関数の `missing_input` には到達しない。返らない結果を `tools/list` の出力の定義に載せないためである。共有関数の `missing_input` は、AI チャットのツールが使うので残す。型の上で残る `missing_input` は、`failed` と同じ出力（`fetch_failed`）に写す。
 
 **Implementation Notes**
 
@@ -994,7 +994,7 @@ HTTP の層のエラーと、ツールの結果としてのエラーを分ける
 - `searchPages` / `readPageContent`: 既存のツールのテストが見ている動作（ユーザーグループの解決、抜粋、outline と content の切り替え、行の範囲）を、関数に対して確かめる。例外が `failed` になり、投げられないこと。
 - `fullTextSearchTool` / `getPageContentTool`: 既存の spec の検証の内容を変えずに通す。取り出しの前後で出力が同じであることの検査になる（8.1、8.2）。`getPageContentTool` の spec は、入力に使うページの ID だけを、形式の合う値に置き換えてある（ページの ID の形式を検証するようにしたため。research.md の同じ Decision）。
 - `registerMcpTools`: 呼び出し元が取り出せないとき、`run` が例外を投げたときに、`fallbackOutput` を返し、例外の文面を含めないこと（4.8、5.8）。`recordActivity` が失敗しても `run` を呼ぶこと。`run` より前に `recordActivity` を呼ぶこと。
-- MCP 用のツール: `failed` と `not_found_or_forbidden` が、同じ出力になること（5.6、5.9）。
+- MCP 用のツール: `failed` が、固定の文言の `fetch_failed` になり、例外の文面を含まないこと（5.8）。
 - `MCP_TOOL_DECLARATIONS`: 名前が重複しないこと。すべてに `readOnlyHint: true` が付くこと（3.7）。
 - `isAllowedOrigin`: `Origin` なし、サイト URL と同じオリジン、別のオリジン。
 - `McpSettings`: 有効・無効のどちらでも URL とコピーのボタンが出る、保存済みの値が無効のあいだは注意書きが出て、保存するまで消えない、サイト URL が未設定のときは有効・無効のどちらでも警告が出てスイッチは操作できる（1.5、1.6、1.12）。
