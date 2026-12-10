@@ -98,7 +98,7 @@ GROWI AI Agent は、検索と読み取りの結果をもとに答えること�
 5. Where 置き換えの指示に、すべての出現を置き換える指定がある場合, the AI Proposal Feature shall 元の文字列のすべての出現を置き換える。
 6. When 1 回の書き込みの道具の呼び出しの中に、同じページへの編集が複数ある場合, the AI Proposal Feature shall それらの置き換えの指示を書かれた順につなげて 1 つの編集の Change オペレーションにまとめる。
 7. The AI Proposal Feature shall 改行の書き方（CR と LF の組か LF だけか）の違いで、置き換える元の文字列が見つからなくならないようにする。
-8. If 組み立てた本文が、元の本文より決めた割合以上短くなる場合、または空になる場合, then the AI Proposal Feature shall その案を作らず、内容が大きく消えるため受け付けないことを AI に返す。
+8. If 組み立てた本文が、元の本文の決めた割合未満の長さになる場合、または空になる場合, then the AI Proposal Feature shall その案を作らず、内容が大きく消えるため受け付けないことを AI に返す。
 9. If 内容が大きく消えるために編集が受け付けられなかった場合, then the AI Proposal Feature shall AI が、その変更はエディタで Proposal 作成者が行う必要があることを応答で伝える。
 10. If 編集の対象のページが存在しない場合、または Proposal 作成者が閲覧できない場合, then the AI Proposal Feature shall どちらの場合も同じ「対象のページが見つからない」結果を AI に返す。
 
