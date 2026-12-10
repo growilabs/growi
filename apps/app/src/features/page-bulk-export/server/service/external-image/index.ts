@@ -9,7 +9,6 @@ export {
 export type { ExternalImageSettings } from './external-image-settings';
 export { readExternalImageSettings } from './external-image-settings';
 export type {
-  FetchImageOptions,
   FetchImageResult,
   FetchRejectReason,
   LookupAll,
