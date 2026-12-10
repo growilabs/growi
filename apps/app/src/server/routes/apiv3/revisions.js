@@ -69,6 +69,8 @@ export const setup = (crowi) => {
 
   // A share link stands in for view permission, but not for the
   // disableUserPages setting (the page API refuses user pages either way).
+  // isAccessiblePageByViewer already refuses pages under /user; the path check
+  // adds /user itself and the share-link case, which it does not cover.
   const isRefusedPage = async (pageId, user, isSharedPage) => {
     if (!isSharedPage && !(await Page.isAccessiblePageByViewer(pageId, user))) {
       return true;
