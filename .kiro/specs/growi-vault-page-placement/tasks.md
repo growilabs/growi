@@ -29,7 +29,7 @@
   - _Requirements: 6.5, 7.4, 9.1_
 
 - [ ] 2. vault-manager の配置の反映
-- [ ] 2.1 (P) 配置先の規則と、読む人が読める namespace の規則を vault-manager に移す
+- [x] 2.1 (P) 配置先の規則と、読む人が読める namespace の規則を vault-manager に移す
   - apps/app の権限から namespace を決める処理と、読める namespace を並べる処理を、本体とテストごと vault-manager に写す（書き直さない。apps/app の側はタスク 6.1 まで残す）
   - ページの DB の記録から、整合する配置先の集まり（または配置先なし）を求める。DB に無い・ゴミ箱・空・リビジョン無し・知らない権限のページは配置先なし
   - 読む人の情報（ObjectId の形だけを受け付ける）から読める namespace を求める

@@ -2,7 +2,8 @@
 export interface PageRecord {
   readonly _id: string;
   readonly path: string;
-  readonly grant: number;
+  /** undefined when the pages document lacks the field; treated as an unknown grant. */
+  readonly grant: number | undefined;
   readonly grantedUserIds: readonly string[];
   readonly grantedGroupIds: readonly string[];
   readonly revisionId: string | null;
