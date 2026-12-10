@@ -1,3 +1,4 @@
+import type { ProposeChangesToolOutput } from '~/features/change-proposal-ai/interfaces';
 import type { FullTextSearchToolOutput } from '~/features/mastra/server/services/mastra-modules/tools/full-text-search-tool';
 import type { GetPageContentToolOutput } from '~/features/mastra/server/services/mastra-modules/tools/get-page-content-tool';
 
@@ -19,4 +20,5 @@ import type { GetPageContentToolOutput } from '~/features/mastra/server/services
 export type GrowiChatTools = {
   getPageContentTool: { input: unknown; output: GetPageContentToolOutput };
   fullTextSearchTool: { input: unknown; output: FullTextSearchToolOutput };
+  proposeChangesTool: { input: unknown; output: ProposeChangesToolOutput };
 };
