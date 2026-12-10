@@ -209,6 +209,7 @@ describe('GET /revisions — user pages while security:disableUserPages is on', 
   let usersTopPageId: string;
   let usersTopRevisionId: string;
   let usersTopCreatedHere = false;
+  let usersTopOriginal: { isEmpty: boolean; grant: number } | undefined;
   let userPageShareLinkId: string;
   let usersTopShareLinkId: string;
 
@@ -265,10 +266,19 @@ describe('GET /revisions — user pages while security:disableUserPages is on', 
     });
     userPageId = String(page._id);
 
-    // `/user` may already exist in this worker's database; reuse it then.
+    // `/user` may already exist in this worker's database, often as an empty
+    // parent another file left behind. Reuse it, made readable until afterAll.
     const existingTop = await Page.findOne({ path: '/user' });
     if (existingTop != null) {
       usersTopPageId = String(existingTop._id);
+      usersTopOriginal = {
+        isEmpty: existingTop.isEmpty,
+        grant: existingTop.grant,
+      };
+      await Page.updateOne(
+        { _id: existingTop._id },
+        { $set: { isEmpty: false, grant: PageGrant.GRANT_PUBLIC } },
+      );
     } else {
       const top = await Page.create({
         path: '/user',
@@ -329,6 +339,12 @@ describe('GET /revisions — user pages while security:disableUserPages is on', 
       ? [userPageId, usersTopPageId]
       : [userPageId];
     await crowi.models.Page.deleteMany({ _id: { $in: ownPageIds } });
+    if (usersTopOriginal != null) {
+      await crowi.models.Page.updateOne(
+        { _id: usersTopPageId },
+        { $set: usersTopOriginal },
+      );
+    }
     await crowi.models.User.deleteMany({ _id: viewer._id });
   }, 30_000);
 

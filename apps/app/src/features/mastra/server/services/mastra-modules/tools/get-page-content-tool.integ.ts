@@ -709,6 +709,7 @@ describe('getPageContentTool (integration)', () => {
     let userPageId: string;
     let usersTopPageId: string;
     let usersTopCreatedHere = false;
+    let usersTopOriginal: { isEmpty: boolean; grant: number } | undefined;
 
     const setUserPagesDisabled = (value: boolean) =>
       configManager.updateConfigs({ 'security:disableUserPages': value });
@@ -740,10 +741,16 @@ describe('getPageContentTool (integration)', () => {
         bodyUserPage,
       );
 
-      // `/user` may already exist in this worker's database; reuse it then.
+      // `/user` may already exist in this worker's database, often as an empty
+      // parent another file left behind. Reuse it, made readable until afterAll.
       const usersTop = await Page.findOne({ path: '/user' });
       if (usersTop != null) {
         usersTopPageId = String(usersTop._id);
+        usersTopOriginal = { isEmpty: usersTop.isEmpty, grant: usersTop.grant };
+        await Page.updateOne(
+          { _id: usersTop._id },
+          { $set: { isEmpty: false, grant: Page.GRANT_PUBLIC } },
+        );
       } else {
         usersTopPageId = await createPublicPageWithBody('/user', bodyUsersTop);
         usersTopCreatedHere = true;
@@ -765,6 +772,12 @@ describe('getPageContentTool (integration)', () => {
         where: { pageId: { in: ownPageIds } },
       });
       await Page.deleteMany({ _id: { $in: ownPageIds } });
+      if (usersTopOriginal != null) {
+        await Page.updateOne(
+          { _id: usersTopPageId },
+          { $set: usersTopOriginal },
+        );
+      }
     });
 
     it('returns not_found_or_forbidden for a page under /user while the setting is on (pageId and pagePath)', async () => {
