@@ -2,12 +2,13 @@ import assert from 'node:assert';
 import { ErrorV3 } from '@growi/core/dist/models';
 import type { RequestHandler } from 'express';
 
+import { readAccessChain } from '~/features/change-proposal/server';
 import type Crowi from '~/server/crowi';
 import type { ApiV3Response } from '~/server/routes/apiv3/interfaces/apiv3-response';
 import loggerFactory from '~/utils/logger';
 
 import { getAiRecordForRequester } from '../services/ai-record-service';
-import { type AuthenticatedRequest, readAccessChain } from './access';
+import type { AuthenticatedRequest } from './access';
 import { notFound } from './respond-with-draft-error';
 
 const logger = loggerFactory(
