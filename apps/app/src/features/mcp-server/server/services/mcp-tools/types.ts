@@ -14,7 +14,10 @@ export type McpToolDeps = {
   ) => Promise<void>;
 };
 
-export type McpToolDeclaration<TInput, TOutput> = {
+export type McpToolDeclaration<
+  TInput,
+  TOutput extends { readonly result: string },
+> = {
   readonly name: string;
   readonly title: string;
   readonly description: string;
@@ -27,6 +30,9 @@ export type McpToolDeclaration<TInput, TOutput> = {
     input: TInput,
     deps: McpToolDeps,
   ) => Promise<TOutput>;
+  // The `result` values that mean the tool did not do its job. Such an output
+  // is returned with isError, which is how MCP reports a failed execution.
+  readonly errorResults: readonly TOutput['result'][];
   // Returned when run throws or the caller cannot be read.
   readonly fallbackOutput: TOutput;
 };

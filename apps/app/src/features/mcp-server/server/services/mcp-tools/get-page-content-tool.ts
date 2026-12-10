@@ -67,6 +67,7 @@ export const getPageContentMcpTool: McpToolDeclaration<
   annotations: { readOnlyHint: true, openWorldHint: false },
   inputSchema: readPageContentInputSchema,
   outputSchema: getPageContentMcpOutputSchema,
+  errorResults: ['fetch_failed'],
   run: async (caller, input) => {
     const result = await readPageContent({ user: caller.user }, input);
 

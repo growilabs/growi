@@ -59,6 +59,7 @@ export const searchPagesMcpTool: McpToolDeclaration<
   annotations: { readOnlyHint: true, openWorldHint: false },
   inputSchema: searchPagesInputSchema,
   outputSchema: searchPagesMcpOutputSchema,
+  errorResults: ['search_unavailable', 'search_failed'],
   run: async (caller, input, deps) => {
     const result = await searchPages(
       { user: caller.user, searchService: deps.searchService },

@@ -214,6 +214,7 @@ describe('createMcpRequestHandler (real MCP SDK)', () => {
     expect(message.id).toBe(3);
     expect(message.result).toMatchObject({
       structuredContent: { result: 'search_unavailable' },
+      isError: true,
     });
   });
 

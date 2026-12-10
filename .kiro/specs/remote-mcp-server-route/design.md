@@ -634,6 +634,8 @@ export type McpToolDeclaration<TInput, TOutput> = {
     input: TInput,
     deps: McpToolDeps,
   ) => Promise<TOutput>;
+  // ツールが役目を果たせなかったことを表す result の値。この値の出力には isError を付ける
+  readonly errorResults: readonly TOutput['result'][];
   // run が例外を投げたとき、または呼び出し元を取り出せないときに返す、固定の出力
   readonly fallbackOutput: TOutput;
 };
@@ -680,6 +682,7 @@ type GetPageContentMcpOutput =
 
 - どちらの型も、zod の出力スキーマから導く（`z.infer`）。手では書かない。`ok` の中身（`hits` の要素、`page`）のスキーマは自分で持たず、共有関数の側の `searchPageHitSchema` と `pageContentSchema` を埋め込む（searchPages / readPageContent の節）。
 - `message` は、`result` ごとに決まった固定の文言である。例外の文面や内部の値を入れない。
+- **ツールが役目を果たせなかった結果には、`isError: true` を付ける。** MCP は、ツールの実行の失敗を `isError` で伝えると定めている。付けないと、`isError` で成否を扱うクライアントで、失敗が成功として扱われる。どの `result` が失敗かは、ツールの宣言の `errorResults` が持ち、実行役（`registerMcpTools`）は、その一覧だけを見る。`search_pages` は `search_unavailable` と `search_failed`、`get_page_content` は `fetch_failed` である。`not_found_or_forbidden` と、0 件の検索は、ツールが正しく答えた結果なので、失敗にしない（4.6）。`isError` を付けても、出力の中身（`result` と `message`）は変えない。SDK は、`isError` の付いた結果については、`structuredContent` を出力スキーマで検証しない。失敗の出力がスキーマに合うことは、各ツールのテストが確かめる（research.md の Decision「失敗の結果に `isError` を付ける」）。
 - `get_page_content` は、共有関数の `failed` を、固定の文言の `fetch_failed` に写す。`fallbackOutput` も `fetch_failed` にする（5.8）。`not_found_or_forbidden` とは別の結果にするので、クライアントの LLM は、一時的な障害で読めなかったことが分かり、後で試し直せる。別の結果にしても、閲覧できないページが存在するかどうかは推測できない（5.9）。失敗が起きるのは、閲覧権限つきの検索の中（どのページを指定しても同じように起きる）か、その検索がページを返した後（呼び出した利用者が閲覧できるページ）だけである。形式の合わない `pageId` は、入力の検証で先に返る（research.md の Decision「本文の取得の失敗を、見つからない場合と別の結果にする」）。
 - `search_pages` は、共有関数の `failed` を `search_failed` に写す。`fallbackOutput` も `search_failed` にする。
 - 入力が `inputSchema` に合わないとき（`pageId` も `pagePath` も無い、など）は、SDK がツールの中身を呼ぶ前に、入力のエラー（`isError: true` のツールの結果）を返す。要件 5.7 は、これで満たす。MCP の出力には `missing_input` を持たせない。MCP でツールを呼ぶのは SDK だけで、SDK は必ず `inputSchema` を通すので、共有関数の `missing_input` には到達しない。返らない結果を `tools/list` の出力の定義に載せないためである。共有関数の `missing_input` は、AI チャットのツールが使うので残す。型の上で残る `missing_input` は、`failed` と同じ出力（`fetch_failed`）に写す。
@@ -959,7 +962,8 @@ HTTP の層のエラーと、ツールの結果としてのエラーを分ける
 
 | プロトコルの不正、未知のメソッド | JSON-RPC エラー | SDK のハンドラ |
 | 入力がスキーマに合わない（ページの ID もパスも無い、を含む） | 200 の中の、SDK の入力のエラー（`isError: true`） | SDK のハンドラ |
-| 検索が使えない、検索に失敗、ページが見つからない・権限がない | 200 の中のツールの結果（`result` と固定の `message`） | MCP 用のツール |
+| 検索が使えない、検索に失敗、本文の取得に失敗 | 200 の中のツールの結果（`result` と固定の `message`）。`isError: true` を付ける | MCP 用のツール |
+| ページが見つからない・権限がない、検索が 0 件 | 200 の中のツールの結果。正常な結果なので、`isError` は付けない | MCP 用のツール |
 
 - **本文が JSON として壊れているリクエストは、意図して、JSON-RPC のエラー（-32700）にしない。** 本文の解析は、MCP ルーターより前の、全リクエスト共通の `bodyParser.json` が行う。解析に失敗したリクエストは MCP ルーターを通らず、GROWI のエラー処理が 400 を返す。MCP の仕様（Streamable HTTP）が求めるのは HTTP のエラーのステータスで、本文を JSON-RPC のエラーにすることは任意なので、仕様には反しない。JSON-RPC のエラーにするには、MCP のパスで解析のエラーを受け取る処理が要る。その処理は認証と回数制限より前に応答するので、「認証されていないリクエストには 401 を返す」という処理の順序が崩れる。正しく作られたクライアントは壊れた JSON を送らないので、この形のままにする。GROWI のほかの API も、壊れた JSON には、認証より前に同じ 400 を返す。
 

@@ -7,9 +7,13 @@ import type { AnyMcpToolDeclaration, McpToolDeps } from './mcp-tools';
 
 const logger = loggerFactory('growi:features:mcp-server:register-mcp-tools');
 
-const toToolResult = (output: Record<string, unknown>): CallToolResult => ({
+const toToolResult = (
+  output: { readonly result: string },
+  errorResults: readonly string[],
+): CallToolResult => ({
   content: [{ type: 'text', text: JSON.stringify(output) }],
   structuredContent: output,
+  ...(errorResults.includes(output.result) ? { isError: true } : {}),
 });
 
 export const registerMcpTools = (
@@ -30,7 +34,10 @@ export const registerMcpTools = (
       },
       async (input) => {
         if (caller == null) {
-          return toToolResult(declaration.fallbackOutput);
+          return toToolResult(
+            declaration.fallbackOutput,
+            declaration.errorResults,
+          );
         }
 
         // The only default trace of a call: the access logger does not see
@@ -51,11 +58,17 @@ export const registerMcpTools = (
         }
 
         try {
-          return toToolResult(await declaration.run(caller, input, deps));
+          return toToolResult(
+            await declaration.run(caller, input, deps),
+            declaration.errorResults,
+          );
         } catch (err) {
           // The SDK would otherwise put err.message into the tool result.
           logger.error(err);
-          return toToolResult(declaration.fallbackOutput);
+          return toToolResult(
+            declaration.fallbackOutput,
+            declaration.errorResults,
+          );
         }
       },
     );

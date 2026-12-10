@@ -52,6 +52,7 @@ const createEchoDeclaration = (
   inputSchema: echoInputSchema,
   outputSchema: echoOutputSchema,
   run,
+  errorResults: ['failed'],
   fallbackOutput: echoFallbackOutput,
 });
 
@@ -67,6 +68,7 @@ const pingDeclaration: McpToolDeclaration<
   inputSchema: z.object({}),
   outputSchema: z.object({ result: z.literal('pong') }),
   run: async () => ({ result: 'pong' }),
+  errorResults: [],
   fallbackOutput: { result: 'pong' },
 };
 
@@ -180,6 +182,33 @@ describe('registerMcpTools', () => {
       expect(response).toMatchObject({
         result: toolResult({ result: 'ok', echoed: 'hello' }),
       });
+    });
+
+    it('marks a result the declaration lists as an error with isError, keeping the output', async () => {
+      const failed: EchoOutput = { result: 'failed', message: 'no luck' };
+      const client = await connect(
+        [createEchoDeclaration(async () => failed)],
+        caller,
+        deps,
+      );
+
+      const response = await client.callTool('echo', { text: 'hello' });
+
+      expect(response).toMatchObject({
+        result: { ...toolResult(failed), isError: true },
+      });
+    });
+
+    it('marks the fallback output as an error when run throws', async () => {
+      const client = await connect(
+        [createEchoDeclaration(() => Promise.reject(new Error('boom')))],
+        caller,
+        deps,
+      );
+
+      const response = await client.callTool('echo', { text: 'hello' });
+
+      expect(response).toHaveProperty('result.isError', true);
     });
 
     it('returns the fallback output without the exception message when run throws', async () => {
