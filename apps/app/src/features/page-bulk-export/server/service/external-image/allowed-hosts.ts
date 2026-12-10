@@ -71,19 +71,23 @@ export function parseAllowedHostEntry(
   return { ok: true, entry: { kind: 'host', host } };
 }
 
-const toSubjectAltName = (entry: AllowedHostEntry): string => {
+/** The normalized text of an entry, as stored in the app setting. */
+export const formatAllowedHostEntry = (entry: AllowedHostEntry): string => {
   switch (entry.kind) {
     case 'host':
-      return `DNS:${entry.host}`;
+      return entry.host;
     case 'wildcard':
-      return `DNS:${entry.pattern}`;
+      return entry.pattern;
     case 'ip':
-      return `IP Address:${entry.address}`;
+      return entry.address;
   }
 };
 
+const toSubjectAltName = (entry: AllowedHostEntry): string =>
+  `${entry.kind === 'ip' ? 'IP Address' : 'DNS'}:${formatAllowedHostEntry(entry)}`;
+
 // URL#hostname wraps IPv6 in brackets; Node only matches the bare address.
-const unbracketIPv6 = (hostname: string): string => {
+export const unbracketIPv6 = (hostname: string): string => {
   if (hostname.startsWith('[') && hostname.endsWith(']')) {
     const inner = hostname.slice(1, -1);
     if (isIPv6(inner)) return inner;

@@ -24,6 +24,16 @@ export const IMAGE_EXTENSIONS: Readonly<Record<string, string>> = {
   'image/svg+xml': '.svg',
 };
 
+/** Attachment assets are named by their 24-char id and never start with this. */
+export const EXTERNAL_ASSET_PREFIX = 'ext-';
+
+/**
+ * `ext-<hash>`, the part of an external asset's name that depends on the URL
+ * only (the extension comes from the response).
+ */
+export const toExternalAssetStem = (url: string): string =>
+  `${EXTERNAL_ASSET_PREFIX}${createHash('sha256').update(url).digest('hex').slice(0, 32)}`;
+
 /**
  * Name of the local copy of an external image, or `undefined` when its content
  * type is not in `IMAGE_EXTENSIONS`. The name never contains URL text or
@@ -40,6 +50,5 @@ export function toExternalAssetFileName(
   if (!Object.hasOwn(IMAGE_EXTENSIONS, mediaType)) {
     return undefined;
   }
-  const hash = createHash('sha256').update(url).digest('hex').slice(0, 32);
-  return `ext-${hash}${IMAGE_EXTENSIONS[mediaType]}`;
+  return `${toExternalAssetStem(url)}${IMAGE_EXTENSIONS[mediaType]}`;
 }

@@ -5,7 +5,11 @@ import { isIP, type LookupFunction } from 'node:net';
 import type { Readable } from 'node:stream';
 
 import type { AddressPolicy } from './address-policy';
-import { type AllowedHostEntry, isHostAllowed } from './allowed-hosts';
+import {
+  type AllowedHostEntry,
+  isHostAllowed,
+  unbracketIPv6,
+} from './allowed-hosts';
 
 export type ResolvedAddress = {
   readonly address: string;
@@ -71,11 +75,6 @@ export const lookupAll: LookupAll = async (hostname) => {
     family: family === 6 ? 6 : 4,
   }));
 };
-
-const unbracket = (hostname: string): string =>
-  hostname.startsWith('[') && hostname.endsWith(']')
-    ? hostname.slice(1, -1)
-    : hostname;
 
 const isAllowedUrl = (
   url: URL,
@@ -216,7 +215,7 @@ export async function fetchImage(
       return failed('not_allowed_url');
     }
 
-    const connectHost = unbracket(host);
+    const connectHost = unbracketIPv6(host);
     // biome-ignore lint/performance/noAwaitInLoops: each redirect hop depends on the previous response
     const vetted = await vetAddresses(connectHost, options);
     if (!vetted.ok) return failed(vetted.reason);

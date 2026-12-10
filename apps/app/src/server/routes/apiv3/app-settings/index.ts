@@ -10,7 +10,7 @@ import { body } from 'express-validator';
 import nextI18nConfig from '^/config/next-i18next.config.mjs';
 
 import {
-  type AllowedHostEntry,
+  formatAllowedHostEntry,
   parseAllowedHostEntry,
 } from '~/features/page-bulk-export/server/service/external-image';
 import { SupportedAction } from '~/interfaces/activity';
@@ -41,19 +41,6 @@ const router = express.Router();
 const MAX_EXTERNAL_IMAGE_ALLOWED_HOSTS = 500;
 const MAX_EXTERNAL_IMAGE_ALLOWED_HOST_LENGTH = 255;
 
-// The parsed entry is already normalized; its text is what gets stored
-// (see design.md, AppSettingsRoute).
-const toAllowedHostText = (entry: AllowedHostEntry): string => {
-  switch (entry.kind) {
-    case 'host':
-      return entry.host;
-    case 'wildcard':
-      return entry.pattern;
-    case 'ip':
-      return entry.address;
-  }
-};
-
 type NormalizeAllowedHostsResult =
   | { readonly ok: true; readonly hosts: string[] }
   | { readonly ok: false; readonly invalidEntries: string[] };
@@ -66,7 +53,7 @@ const normalizeAllowedHosts = (
   for (const item of items) {
     const result = parseAllowedHostEntry(item);
     if (result.ok) {
-      hosts.push(toAllowedHostText(result.entry));
+      hosts.push(formatAllowedHostEntry(result.entry));
     } else {
       invalidEntries.push(item);
     }

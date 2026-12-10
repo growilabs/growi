@@ -14,7 +14,12 @@ import {
   isHostAllowed,
   type LookupAll,
 } from '../../external-image';
-import { ASSETS_DIRNAME, toExternalAssetFileName } from './bulk-export-assets';
+import {
+  ASSETS_DIRNAME,
+  EXTERNAL_ASSET_PREFIX,
+  toExternalAssetFileName,
+  toExternalAssetStem,
+} from './bulk-export-assets';
 import { toRelativeHref } from './to-relative-href';
 
 const logger = loggerFactory(
@@ -288,17 +293,6 @@ export type ExternalImageEmbedder = {
   embed(htmlString: string, fileOutputPath: string): Promise<string>;
 };
 
-/**
- * `ext-<hash>`, the part of an external asset's name that depends on the URL
- * only (the extension comes from the response). Derived through
- * `toExternalAssetFileName` so that the naming rule stays in one place.
- */
-const assetStemOf = (href: string): string =>
-  path.parse(toExternalAssetFileName(href, 'image/png') ?? '').name;
-
-/** Attachment assets are named by their 24-char id and never start with this. */
-const EXTERNAL_ASSET_PREFIX = 'ext-';
-
 type SavedAssets = {
   readonly filePathByStem: ReadonlyMap<string, string>;
   readonly totalBytes: number;
@@ -373,7 +367,7 @@ export async function createExternalImageEmbedder({
   const outcomeByHref = new Map<string, string | undefined>();
   let attempts = saved.filePathByStem.size;
   let totalBytes = saved.totalBytes;
-  let limitReached: 'limit_count' | 'limit_total' | undefined;
+  let limitReached = false;
 
   const fetchExternalImage: FetchExternalImage = (url, fetchSignal) =>
     fetchImage(url, {
@@ -399,7 +393,7 @@ export async function createExternalImageEmbedder({
     reason: 'limit_count' | 'limit_total',
     host: string,
   ): void => {
-    limitReached = reason;
+    limitReached = true;
     logger.warn(
       { reason, host },
       'Stopped fetching external images for this bulk export job: a job limit was reached',
@@ -416,13 +410,13 @@ export async function createExternalImageEmbedder({
     if (outcomeByHref.has(url.href)) {
       return outcomeByHref.get(url.href);
     }
-    const savedPath = saved.filePathByStem.get(assetStemOf(url.href));
+    const savedPath = saved.filePathByStem.get(toExternalAssetStem(url.href));
     if (savedPath != null) {
       outcomeByHref.set(url.href, savedPath);
       return savedPath;
     }
     // Limits stop fetching only: what is already saved is still embedded
-    if (limitReached != null) {
+    if (limitReached) {
       return undefined;
     }
     if (attempts >= settings.maxImagesPerJob) {

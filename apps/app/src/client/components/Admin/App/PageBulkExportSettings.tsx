@@ -9,6 +9,9 @@ import { useSWRxAppSettings } from '~/stores/admin/app-settings';
 import AdminUpdateButtonRow from '../Common/AdminUpdateButtonRow';
 import { ConfirmModal } from './ConfirmModal';
 
+const toAllowedHostsText = (hosts: string[] | undefined): string =>
+  (hosts ?? []).join('\n');
+
 const PageBulkExportSettings = (): JSX.Element => {
   const { t } = useTranslation(['admin', 'commons']);
 
@@ -23,7 +26,7 @@ const PageBulkExportSettings = (): JSX.Element => {
   ] = useState(data?.bulkExportDownloadExpirationSeconds);
 
   const [allowedHostsText, setAllowedHostsText] = useState(
-    (data?.bulkExportExternalImageAllowedHosts ?? []).join('\n'),
+    toAllowedHostsText(data?.bulkExportExternalImageAllowedHosts),
   );
   const isAllowedHostsFixedByEnvVar =
     data?.useOnlyEnvVarsForBulkExportExternalImageAllowedHosts === true;
@@ -89,7 +92,7 @@ const PageBulkExportSettings = (): JSX.Element => {
       data?.bulkExportDownloadExpirationSeconds,
     );
     setAllowedHostsText(
-      (data?.bulkExportExternalImageAllowedHosts ?? []).join('\n'),
+      toAllowedHostsText(data?.bulkExportExternalImageAllowedHosts),
     );
   }, [data]);
 
