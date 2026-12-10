@@ -21,9 +21,9 @@ import { ConnectionDetails } from './ConnectionDetails';
 import { DisconnectModal } from './DisconnectModal';
 
 const BADGE_CLASS: Readonly<Record<RelationBadge, string>> = {
-  active: 'bg-success',
-  unpaired: 'bg-secondary',
-  'connection-lost': 'bg-danger',
+  active: 'text-bg-success',
+  unpaired: 'text-bg-secondary',
+  'connection-lost': 'text-bg-danger',
 };
 
 const describeRemovalDate = (unpairedAt: string): string =>
