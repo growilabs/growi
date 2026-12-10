@@ -4,7 +4,7 @@
 
 `apps/growi-vault-manager` は GROWI Vault の内部実行エンジンである。`apps/app`（gateway 側）が `vault_instructions` MongoDB コレクションに書き込む指示を change stream 経由で受信し、共有ファイルシステム上の git bare repository を namespace 単位で維持する。per-user の view ref 合成・`git upload-pack` によるクローン配信・周期的な squash と gc を担い、GROWI のドメイン知識（ACL 評価・PAT 認証・グループ解決）を一切持たない実行エンジンに純化される。
 
-Ts.ED v7.x ベースのマイクロサービスとして、`apps/pdf-converter` のデプロイスケルトン（独立コンテナ・共有 volume・Dockerfile）を継承する。bare repo の object I/O は isomorphic-git v1.37.x で実装し、pack 生成・delta 圧縮・wire protocol は OS の git binary v2.30+ に委譲する。
+Ts.ED v7.x ベースのマイクロサービスとして、`apps/pdf-converter` のデプロイスケルトン（独立コンテナ・共有 volume・Dockerfile）を継承する。bare repo への object の書き込みは isomorphic-git v1.38.x で実装し、tree の読み取り・pack 生成・delta 圧縮・wire protocol は OS の git binary v2.30+ に委譲する。
 
 ### Goals
 

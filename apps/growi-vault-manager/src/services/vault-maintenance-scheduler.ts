@@ -206,7 +206,7 @@ function runGitGc(repoPath: string): Promise<void> {
 }
 
 /**
- * Reads the tree OID from a commit OID via isomorphic-git readCommit.
+ * Reads the tree OID from a commit OID.
  * Uses the VaultRepoStorage.readTree peeling behaviour — readTree accepts
  * a commit OID and peels to the root tree.  We need the tree OID itself,
  * so we read the tree then write it back to obtain its OID.

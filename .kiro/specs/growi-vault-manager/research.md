@@ -173,6 +173,8 @@ T には、過半数に書き込みが確定した時点（`readConcern: majorit
 | 試作: 上に加え、tree の書き込みをまとめ、本文を読みながら書く | 415MB | 84MB | 0.56 秒 |
 | 試作: 上に加え、heap の上限 120MB 相当、圧縮を pako に変更 | 205MB | 84MB | 1.55 秒 |
 | 本実装、heap の上限なし | 516MB | 7MB | 0.50 秒 |
+| 本実装、`--max-heap-size=64` | 305MB | 7MB | 9 件目で V8 が heap 不足で異常終了（SIGABRT） |
+| 本実装、`--max-heap-size=96` | 307MB | 7MB | 0.76 秒 |
 | 本実装、`--max-heap-size=128` | 284MB | 7MB | 0.75 秒 |
 | 本実装、`--max-heap-size=192` | 320MB | 7MB | 0.71 秒 |
 | 本実装、`--max-heap-size=256` | 330MB | 7MB | 0.68 秒 |
@@ -186,7 +188,8 @@ T には、過半数に書き込みが確定した時点（`readConcern: majorit
 - 1,000 件の本文を mongoose の document のまま Map に持つのをやめ、lean な cursor から読みながら書くと、RSS が約 95MB 減った。
 - heap に上限を付けないと、V8 は heap を 190MB 前後まで広げる。`--max-heap-size` を付けると、128〜256MB のどれでも heap は 65MB 前後に収まり、RSS は 280〜330MB になった。処理時間は 1.4〜1.5 倍になる。上限を付けた場合、heap の大きさは上限の値にはほとんど左右されなかった（若い世代の大きさが上限から決まるため、と考えている。確かめてはいない）。
 - 圧縮を CompressionStream から pako に替えると（`CompressionStream` を消して isomorphic-git に pako を使わせると）約 60MB 減るが、heap の上限なしでも 1 件あたり 1.5 倍遅くなった（2.3 秒 → 3.6 秒、tree の読み取りの修正前の条件）。
-- 処理中に gc を走らせると、gc の子プロセスは合計 144MB まで使い、プロセス全体の最大は 459MB だった。512Mi の上限の中で収まるかは、実際に上限を掛けて確かめていない（この devcontainer では cgroup を作れなかった）。
+- GC の後の生きている heap は、待機中で約 30MB、初期構築の処理中で約 50MB だった。`--max-heap-size=64` では処理の途中で V8 が heap 不足で異常終了し、96 では最後まで処理できた。
+- 処理中に gc を走らせると、gc の子プロセスは合計 144MB まで使い、プロセス全体の最大は 459MB だった。ただしこの計測では gc が 1 回途中で失敗しており（下記）、完走した gc の値ではない。試作の計測（tree の読み取りの修正前、gc を処理中に走らせた条件）では、gc の子プロセスは 220MB まで使った。Node.js の 284MB と足すと約 504MB で、512Mi の上限に対して余裕はほとんどない。512Mi の上限の中で収まるかは、実際に上限を掛けて確かめていない（この devcontainer では cgroup を作れなかった）。
 - 処理中の gc が 1 回、「object file … is empty」で失敗した。isomorphic-git が loose object を書いている途中のファイルを gc が読んだと考えている。この変更の前からある挙動で、次の gc で回復した。
 
 ### 下流の spec が「失敗した instruction は流し直される」に頼っているか
@@ -455,7 +458,7 @@ T には、過半数に書き込みが確定した時点（`readConcern: majorit
   3. 上限を付けず、圧縮を pako に替える — 約 60MB 減るが 1.5 倍遅く、ブラウザ向けの API を消して isomorphic-git の分岐を変える回避策になる。
 - **Selected Approach**: 案 2。順番は apps/app に合わせ、`V8_MAX_HEAP_SIZE` が数値でなければ、エラーを出して cgroup の値に進む。圧縮は CompressionStream のまま。
 - **Rationale**: 128〜256MB のどれでも heap の大きさはほぼ同じで、小さい方が gc の子プロセスに余裕を残せる。
-- **Trade-offs**: 上限なしより 1 件あたり約 1.5 倍遅い。512Mi の上限の中で、gc を含めて OOMKilled にならないかは確かめていない（Research Log）。
+- **Trade-offs**: 上限なしより 1 件あたり約 1.5 倍遅い。heap の上限が 96MB を下回ると、大きな初期構築の途中で V8 が heap 不足で異常終了する（実測で 64MB は異常終了、96MB は完走）。25% が 96MB を下回るのはメモリ上限が 384Mi 未満の container で、そのような container は heap を広げても 20,000 ページの初期構築に足りない（Node.js だけで約 290MB 使う）。下限を設けて隠すことはせず、README に 512Mi 以上を前提と書き、小さい container では `V8_MAX_HEAP_SIZE` で上書きしてもらう。512Mi の上限の中で、gc を含めて OOMKilled にならないかは確かめていない（Research Log）。
 
 ---
 
