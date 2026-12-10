@@ -7468,8 +7468,8 @@ packages:
   abstract-logging@2.0.1:
     resolution: {integrity: sha512-2BjRTZxTPvheOvGbBslFSYOUkr+SjPtOnrLP33f+VIWLzezQpZcqVg7ja3L4dBXmzzgwT+a029jRx5PCi3JuiA==}
 
-  accepts@1.3.8:
-    resolution: {integrity: sha512-PYAthTa2m2VKxuvSD3DPC/Gy+U+sOA1LAuT8mkmRuvw+NACSaeXEQ+NHcVF7rONl6qcaxV3Uuemwawk+7+SJLw==}
+  accepts@1.3.9:
+    resolution: {integrity: sha512-rE953YTErUDjIGLSJLf0OXT8AsdAFY8mI6ghNtJxWLNz5LqNYWCIJ8QfIZlDQI+QtmVUOGB59UrxMVdZ1Kni9Q==}
     engines: {node: '>= 0.6'}
 
   acorn-jsx@5.3.2:
@@ -10356,6 +10356,7 @@ packages:
   glob@13.0.6:
     resolution: {integrity: sha512-Wjlyrolmm8uDpm/ogGyXZXb1Z+Ca2B8NbJwqBVg0axK9GbBeoS7yGV6vjXnYdGm6X53iehEuxxbyiKp8QmN4Vw==}
     engines: {node: 18 || 20 || >=22}
+    deprecated: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
 
   glob@7.1.6:
     resolution: {integrity: sha512-LwaxwyZ72Lk7vZINtNNrywX0ZuLyStrdDtabefZKAY5ZGJhVtgdznluResxNmPitE0SAO+O26sWTHeKSI2wMBA==}
@@ -11261,8 +11262,8 @@ packages:
   jose@4.15.7:
     resolution: {integrity: sha512-L7ioP+JAuZe8v+T5+zVI9Tx8LtU8BL7NxkyDFVMv+Qr3JW0jSoYDedLtodaXwfqMpeCyx4WXFNyu9tJt4WvC1A==}
 
-  jose@6.2.19:
-    resolution: {integrity: sha512-NnThKzdK4dJTUQOBoMB0bF3Xmw4EtbFTo4xzeLaoBwcuOdBVDQcKB3/86DUTWjVMXkZOdaqZVo2OU6DllhS+9Q==}
+  jose@6.3.1:
+    resolution: {integrity: sha512-mk93iX+xGxYGLrE4ClUZQ7ejfBIr6BO8ZZJ0/sFHlMAA1lJJRkVTN1eOOf+OWHvX6d0yEAixxyPOE7P6oZhOEg==}
 
   jotai-devtools@0.11.0:
     resolution: {integrity: sha512-UVjjG7EHG/oIm1CKN46xwIbQDLW4Wkpq6pm0mjcIWATvs/W9r52U5l2FW36d9QWIRash+ccJ7RXgiz1JLPGmpA==}
@@ -11403,7 +11404,6 @@ packages:
     resolution: {integrity: sha512-Quz3MvAwHxVYNXsOByL7xI5EB2WYOeFswqaHIA3qOK3isRWTxiplBEocmmru6XmxDB2L7jDNYtYA4FyimoAFEw==}
     engines: {node: '>=8.17.0'}
     hasBin: true
-    bundledDependencies: []
 
   jsonfile@3.0.1:
     resolution: {integrity: sha512-oBko6ZHlubVB5mRFkur5vgYR1UyqX+S6Y/oCfLhqNdcc2fYFlDpIoNc7AfKS1KOGcnNAkvsr0grLck9ANM815w==}
@@ -12705,12 +12705,8 @@ packages:
     engines: {node: '>= 4.4.x'}
     hasBin: true
 
-  negotiator@0.6.3:
-    resolution: {integrity: sha512-+EUsqGPLsM+j/zdChZjsnX51g4XrHFOIXwfnCVPGlQk/k5giakcKsuxCObBRu6DSm9opw/O6slWbJdghQM4bBg==}
-    engines: {node: '>= 0.6'}
-
-  negotiator@0.6.4:
-    resolution: {integrity: sha512-myRT3DiWPHqho5PrJaIRyaMv2kgYf0mUVgBNOYMuCH5Ki1yEiQaf/ZJuQ62nvpc44wL5WDbTX7yGJi1Neevw8w==}
+  negotiator@0.6.5:
+    resolution: {integrity: sha512-vW9jHoEh5h9LhFq1ty5UHkTKj41A4KXFxNhGt9NjLgftg+90zM0JztED16gRa9p+b/8R36ACwBTomlsQVgXnFQ==}
     engines: {node: '>= 0.6'}
 
   neo-async@2.6.2:
@@ -15576,8 +15572,8 @@ packages:
   typpy@2.3.11:
     resolution: {integrity: sha512-Jh/fykZSaxeKO0ceMAs6agki9T5TNA9kiIR6fzKbvafKpIw8UlNlHhzuqKyi5lfJJ5VojJOx9tooIbyy7vHV/g==}
 
-  ua-parser-js@1.0.41:
-    resolution: {integrity: sha512-LbBDqdIC5s8iROCUjMbW1f5dJQTEFB1+KO9ogbvlb3nm9n4YHa5p4KTvFPWvh2Hs8gZMBuiB1/8+pdfe/tDPug==}
+  ua-parser-js@1.0.42:
+    resolution: {integrity: sha512-aJEnHmvqbgJ9BB5LNNApWxdALWqKVLqCJI5hYeDTO63gGhcHbS9dPcn77WoaFE6vkXTX/5P21yuM/G39p3r4Pg==}
     hasBin: true
 
   uberproto@1.2.0:
@@ -15628,12 +15624,12 @@ packages:
   undici-types@7.24.6:
     resolution: {integrity: sha512-WRNW+sJgj5OBN4/0JpHFqtqzhpbnV0GuB+OozA9gCL7a993SmU+1JBZCzLNxYsbMfIeDL+lTsphD5jN5N+n0zg==}
 
-  undici@6.29.1:
-    resolution: {integrity: sha512-EvRlUt/QqAEvXdQeRMYUfwOQsfzpDztykrG2owGEE/rBOBoYv9uF39ZzsNDh4lTFHhTr2XOZjKkYgueD12ZmGA==}
+  undici@6.29.2:
+    resolution: {integrity: sha512-C+UmjyhIX6k9Mtr3VtxoPU6FmxV44MSEX/y/TSJG67OkAAYdrCUyBf9V9WGGejinKm/x3vj9CYCTmF5NV0cq2w==}
     engines: {node: '>=18.17'}
 
-  undici@7.30.2:
-    resolution: {integrity: sha512-mLyPQnHwUxaM/rideoK/+KL8DaAJLRl4aBCfmX444aCSLnIaomqPLtNRe2jdCYcsk5wZzXrDIQC8ZeYNRAYyIA==}
+  undici@7.30.5:
+    resolution: {integrity: sha512-i3Q7zyqV+qOwVSWUtILr0mXTQt0oUevFobbyCKiQ2MZKgYufbel4+RtdTcfvFt89g0kIaLkTzuYsNZNrUNnwHA==}
     engines: {node: '>=20.18.1'}
 
   unicorn-magic@0.1.0:
@@ -16532,7 +16528,7 @@ snapshots:
 
   '@a2a-js/sdk@1.0.1(@grpc/grpc-js@1.14.3)(express@4.21.0)':
     dependencies:
-      jose: 6.2.19
+      jose: 6.3.1
       uuid: 11.1.0
     optionalDependencies:
       '@grpc/grpc-js': 1.14.3
@@ -16591,7 +16587,7 @@ snapshots:
       '@ai-sdk/provider': 3.0.19
       '@standard-schema/spec': 1.1.0
       eventsource-parser: 3.1.1
-      undici: 6.29.1
+      undici: 6.29.2
       zod: 4.6.6
 
   '@ai-sdk/provider-utils@5.0.62(zod@4.6.6)':
@@ -16600,7 +16596,7 @@ snapshots:
       '@standard-schema/spec': 1.1.0
       '@workflow/serde': 4.1.0
       eventsource-parser: 3.1.1
-      undici: 7.30.2
+      undici: 7.30.5
       zod: 4.6.6
 
   '@ai-sdk/provider@2.0.5':
@@ -18507,7 +18503,7 @@ snapshots:
       ms: 2.1.3
       secure-json-parse: 3.0.2
       tslib: 2.8.1
-      undici: 6.29.1
+      undici: 6.29.2
     transitivePeerDependencies:
       - supports-color
 
@@ -18520,7 +18516,7 @@ snapshots:
       ms: 2.1.3
       secure-json-parse: 4.0.0
       tslib: 2.8.1
-      undici: 7.30.2
+      undici: 7.30.5
     transitivePeerDependencies:
       - supports-color
 
@@ -22529,7 +22525,7 @@ snapshots:
       '@tsed/platform-views': 8.5.0(@tsed/core@8.5.0)(@tsed/di@8.5.0(@tsed/core@8.5.0)(@tsed/hooks@8.5.0)(@tsed/logger@7.0.2)(@tsed/schema@8.5.0(@tsed/core@8.5.0)(@tsed/hooks@8.5.0)(@tsed/openspec@8.5.0)))(@tsed/engines@8.5.0)(@tsed/exceptions@8.5.0(@tsed/core@8.5.0))(@tsed/schema@8.5.0(@tsed/core@8.5.0)(@tsed/hooks@8.5.0)(@tsed/openspec@8.5.0))
       '@tsed/schema': 8.5.0(@tsed/core@8.5.0)(@tsed/hooks@8.5.0)(@tsed/openspec@8.5.0)
       '@types/json-schema': 7.0.15
-      accepts: 1.3.8
+      accepts: 1.3.9
       tslib: 2.7.0
       uuid: 10.0.0
     transitivePeerDependencies:
@@ -23431,10 +23427,10 @@ snapshots:
 
   abstract-logging@2.0.1: {}
 
-  accepts@1.3.8:
+  accepts@1.3.9:
     dependencies:
       mime-types: 2.1.35
-      negotiator: 0.6.3
+      negotiator: 0.6.5
 
   acorn-jsx@5.3.2(acorn@8.16.0):
     dependencies:
@@ -24031,7 +24027,7 @@ snapshots:
       serve-static: 1.13.2
       server-destroy: 1.0.1
       socket.io: 4.8.4
-      ua-parser-js: 1.0.41
+      ua-parser-js: 1.0.42
       yargs: 17.7.3
     transitivePeerDependencies:
       - bufferutil
@@ -24633,7 +24629,7 @@ snapshots:
       compressible: 2.0.18
       debug: 2.6.9
       destroy: 1.2.0
-      negotiator: 0.6.4
+      negotiator: 0.6.5
       on-headers: 1.1.0
       safe-buffer: 5.2.1
       vary: 1.1.2
@@ -25555,7 +25551,7 @@ snapshots:
       '@types/cors': 2.8.19
       '@types/node': 24.19.4
       '@types/ws': 8.18.2
-      accepts: 1.3.8
+      accepts: 1.3.9
       cookie: 0.7.2
       cors: 2.8.6
       debug: 4.4.3(supports-color@10.0.0)
@@ -25921,7 +25917,7 @@ snapshots:
 
   express@4.21.0:
     dependencies:
-      accepts: 1.3.8
+      accepts: 1.3.9
       array-flatten: 1.1.1
       body-parser: 1.20.3
       content-disposition: 0.5.4
@@ -27441,7 +27437,7 @@ snapshots:
 
   jose@4.15.7: {}
 
-  jose@6.2.19: {}
+  jose@6.3.1: {}
 
   jotai-devtools@0.11.0(@types/react@18.3.3)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)(redux@4.2.1):
     dependencies:
@@ -28149,7 +28145,7 @@ snapshots:
       minipass-fetch: 2.1.2
       minipass-flush: 1.0.5
       minipass-pipeline: 1.2.4
-      negotiator: 0.6.4
+      negotiator: 0.6.5
       promise-retry: 2.0.1
       socks-proxy-agent: 7.0.0
       ssri: 9.0.1
@@ -28167,7 +28163,7 @@ snapshots:
       minipass-fetch: 3.0.5
       minipass-flush: 1.0.5
       minipass-pipeline: 1.2.4
-      negotiator: 0.6.4
+      negotiator: 0.6.5
       proc-log: 4.2.0
       promise-retry: 2.0.1
       ssri: 10.0.6
@@ -29147,9 +29143,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  negotiator@0.6.3: {}
-
-  negotiator@0.6.4: {}
+  negotiator@0.6.5: {}
 
   neo-async@2.6.2: {}
 
@@ -31223,7 +31217,7 @@ snapshots:
 
   serve-index@1.9.1:
     dependencies:
-      accepts: 1.3.8
+      accepts: 1.3.9
       batch: 0.6.1
       debug: 2.6.9
       escape-html: 1.0.3
@@ -31521,7 +31515,7 @@ snapshots:
 
   socket.io@4.8.4:
     dependencies:
-      accepts: 1.3.8
+      accepts: 1.3.9
       cors: 2.8.6
       debug: 4.4.3(supports-color@10.0.0)
       engine.io: 6.6.11
@@ -32573,7 +32567,7 @@ snapshots:
     dependencies:
       function.name: 1.0.12
 
-  ua-parser-js@1.0.41: {}
+  ua-parser-js@1.0.42: {}
 
   uberproto@1.2.0: {}
 
@@ -32628,9 +32622,9 @@ snapshots:
 
   undici-types@7.24.6: {}
 
-  undici@6.29.1: {}
+  undici@6.29.2: {}
 
-  undici@7.30.2: {}
+  undici@7.30.5: {}
 
   unicorn-magic@0.1.0: {}
 
