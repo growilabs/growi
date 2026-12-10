@@ -151,12 +151,18 @@ export const ConnectionCard = ({
 
           <button
             type="button"
-            className="btn btn-outline-secondary btn-sm align-self-start"
+            className="btn btn-link btn-sm text-secondary text-decoration-none d-inline-flex align-items-center align-self-start px-0"
             aria-expanded={isDetailsOpen}
             aria-controls={detailsId}
             onClick={toggleDetails}
           >
             {t('chat_integration.card.settings_toggle')}
+            <span
+              className="material-symbols-outlined fs-5 ms-1"
+              aria-hidden="true"
+            >
+              {isDetailsOpen ? 'expand_less' : 'expand_more'}
+            </span>
           </button>
           <Collapse isOpen={isDetailsOpen} id={detailsId}>
             {hasOpenedDetails && (

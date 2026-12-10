@@ -160,6 +160,7 @@ describe('ConnectionCard', () => {
 
     await screen.findByText('chat_integration.health.connected');
     expect(toggleButton().getAttribute('aria-expanded')).toBe('false');
+    expect(toggleButton().textContent).toContain('expand_more');
     expect(screen.queryByText(PERMISSIONS_TITLE)).toBeNull();
     expect(screen.queryByText(DESTINATIONS_TITLE)).toBeNull();
     expect(screen.queryByRole('button', { name: DISCONNECT })).toBeNull();
@@ -170,6 +171,7 @@ describe('ConnectionCard', () => {
     await userEvent.click(toggleButton());
 
     expect(toggleButton().getAttribute('aria-expanded')).toBe('true');
+    expect(toggleButton().textContent).toContain('expand_less');
     expect(screen.getByText(PERMISSIONS_TITLE)).toBeTruthy();
     expect(screen.getByText(DESTINATIONS_TITLE)).toBeTruthy();
     await waitFor(() => {
