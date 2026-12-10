@@ -810,11 +810,9 @@ describe('Scenario (i): user targets a page they cannot reconcile → same answe
       triggeredBy: { userId: userId.toString(), isAdmin: false },
     });
 
-    expect(result.status).toBe('accepted');
-    const { reconcileId } = result as {
-      status: 'accepted';
-      reconcileId: string;
-    };
-    await waitForReconcileStatus(reconcileId, ['completed']);
+    if (result.status !== 'accepted') {
+      throw new Error(`expected accepted, got ${result.status}`);
+    }
+    await waitForReconcileStatus(result.reconcileId, ['completed']);
   });
 });
