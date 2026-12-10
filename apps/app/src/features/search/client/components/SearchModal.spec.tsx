@@ -127,6 +127,15 @@ const getMenuItem = (text: string): HTMLElement => {
   return li;
 };
 
+// A page result renders its path split into parts, so find its row by the full-path title.
+const getPageResultItem = (path: string): HTMLElement => {
+  const li = screen.getByTitle(path).closest('li');
+  if (li == null) {
+    throw new Error(`page result not found: ${path}`);
+  }
+  return li;
+};
+
 describe('SearchModal search history recording', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -283,7 +292,7 @@ describe('SearchModal search history recording', () => {
       const { status } = renderOpenedModal();
 
       typeKeyword('hello');
-      fireEvent.click(getMenuItem('/page-result'));
+      fireEvent.click(getPageResultItem('/page-result'));
 
       expect(mocks.routerPush).toHaveBeenCalledWith('page-id-1');
       await waitFor(() => expect(status().isOpened).toBe(false));
