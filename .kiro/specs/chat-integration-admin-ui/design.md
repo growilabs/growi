@@ -258,7 +258,7 @@ stateDiagram-v2
 | `unpaired` | 問い合わせない | `unpaired`（灰色、「切断済み」） | 出さない（切断済みのカードの案内を出す。9.28） |
 | `active` | 成功 | `active`（緑、「使用中」） | `describeConnectionHealth(health)` |
 | `active` | 失敗（code `rejected`） | `connection-lost`（赤、「接続が切れています」） | 説明文 `chat_integration.connection_lost.detail`（9.11）。前に取れた `health` は出さない |
-| `active` | 失敗（それ以外） | `active`（緑のまま） | 「接続状態を取得できませんでした。」（赤字。9.12。前に取れた `health` があれば並ぶ） |
+| `active` | 失敗（それ以外） | `active`（緑のまま） | 「接続状態を取得できませんでした。」（赤字。9.12。前に取れた `health` は出さない） |
 | `active` | まだ読み込み中 | `active`（緑） | 見出しだけ（値は出さない） |
 
 - 「失敗（それ以外）」で緑のバッジを残すのは、GROWI の記録としては関係が `active` であり、切れたと断定できる材料が無いため（9.12）。

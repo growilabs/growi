@@ -284,6 +284,38 @@ describe('ConnectionCard', () => {
     ).toBeNull();
   });
 
+  it('drops the last good health once a later check fails for another reason', async () => {
+    mocks.fetchConnectionStatus
+      .mockResolvedValueOnce(CONNECTED)
+      .mockRejectedValue([new ErrorV3('unreachable', 'unreachable')]);
+    render(
+      <SWRConfig
+        value={{
+          provider: () => new Map(),
+          dedupingInterval: 0,
+          focusThrottleInterval: 0,
+          shouldRetryOnError: false,
+        }}
+      >
+        <ConnectionCard relation={ACTIVE} onDisconnected={vi.fn()} />
+      </SWRConfig>,
+    );
+    expect(
+      await screen.findByTestId('grw-chat-integration-connection-health'),
+    ).toHaveTextContent('chat_integration.health.connected');
+
+    fireEvent.focus(window);
+
+    expect(
+      await screen.findByText(
+        'chat_integration.card.connection_status_load_failed',
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.queryByTestId('grw-chat-integration-connection-health'),
+    ).toBeNull();
+  });
+
   it('keeps the active state and says the status could not be read when the check fails for another reason', async () => {
     mocks.fetchConnectionStatus.mockRejectedValue([
       new ErrorV3('unreachable', 'unreachable'),

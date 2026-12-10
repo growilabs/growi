@@ -134,8 +134,8 @@ export const ConnectionCard = ({
                 {t('chat_integration.card.connection_status_load_failed')}
               </span>
             )}
-            {/* SWR keeps the last good value after a failed refresh; a rejected signature must not show it. */}
-            {connectionStatus != null && !isConnectionLost && (
+            {/* SWR keeps the last good value after a failed refresh; it must not sit next to the failure sentence (9.12). */}
+            {connectionStatus != null && connectionStatusError == null && (
               <span
                 className={
                   connectionStatus.health === 'connected'
