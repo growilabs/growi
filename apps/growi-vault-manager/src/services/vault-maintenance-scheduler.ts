@@ -371,7 +371,13 @@ export function createVaultMaintenanceScheduler(): VaultMaintenanceScheduler {
 
     const looseObjectCountBefore =
       knownLooseCountBefore ?? (await getLooseObjectCount(repoPath));
-    await runGitGc(repoPath);
+    try {
+      await runGitGc(repoPath);
+    } finally {
+      // The reader's git keeps the packs gc replaced mapped until it exits;
+      // a gc that failed partway may already have replaced some.
+      VaultRepoStorage.releaseObjectReader();
+    }
     const looseObjectCountAfter = await getLooseObjectCount(repoPath);
 
     const elapsedMs = Date.now() - startMs;
