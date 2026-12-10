@@ -538,7 +538,9 @@ export function readableNamespaces(reader: VaultReader): readonly string[];
 **Responsibilities & Constraints**
 - 対象のページごとに、取り除く配置先（一覧にあり、整合する配置先に無いもの）と、置く配置先（整合する配置先）を求める。
 - 同じ配置先を主張するページの集まりから、置く中身を選ぶ（ページ ID が最小のページ）。主張するページが残るあいだは取り除かない。
-- 変わらない配置先（同じ blob、同じ持ち主）は書き換えに含めない（要件 6.6）。
+- 変わらない配置先（同じ持ち主、同じリビジョン、null でない同じ blob）は書き換えに含めない（要件 6.6）。
+- 内容の分からない主張（一覧の `blobOid` が null のほかのページ）は、持ち主にならず、ファイルを残す側にも数えない（research.md の P20）。
+- ファイルとフォルダの名前が重なるときは、フォルダが勝つ。ファイル `T` は、同じ namespace で `T/` の下に主張が 1 つも無いときだけ置く。`T/` の下の主張には、`blobOid` が null のものも数え、同じ計画で外れるページは数えない（research.md の P21）。
 
 ```typescript
 export interface PlacementRecord {
@@ -559,6 +561,8 @@ export interface PlanInput {
   readonly records: ReadonlyMap<string, PlacementRecord>; // pageId -> current record
   /** Other pages claiming any target this plan touches, with blobs freshly written from their revisions. */
   readonly otherClaimants: readonly PlacementRecord[];
+  /** Other pages' records with a target under `T/` for some file target T this plan may write (folder-wins rule). */
+  readonly folderClaimants: readonly PlacementRecord[];
 }
 
 export type FileChange =
@@ -584,7 +588,7 @@ export function pickOwner(claimantPageIds: readonly string[]): string;
 - 集まり `vault_page_placements`。1 ページ 1 文書（`_id` はページ ID の文字列）。`pagePath`（最後に置いたときのページのパス）、`revisionId` と `blobOid`（置いた本文のリビジョンとその blob）、`targets`（`PlacementTarget[]`）、`updatedAt` を持つ。
 - 索引: `{ 'targets.namespace': 1, 'targets.filePath': 1 }`（配置先から主張しているページを引く）、`{ pagePath: 1 }`（配下の範囲の突合で前方一致に使う）。
 - 静的メソッド（どれも 1 回の呼び出しで複数のページをまとめて読み書きする）: `findByPageIds(ids)`、`findClaimants(targets)`、`findAfter(scope, afterId, limit)`、`widen(entries: Map<pageId, { pagePath, targets }>)`（今の配置先に新しい配置先を足す。`bulkWrite`）、`narrow(entries: Map<pageId, { pagePath, revisionId, blobOid, targets }>)`（新しい配置先だけにする。配置先が無いページの文書は消す。`bulkWrite`）、`deleteAll()`（作り直し）。
-- Persistence & consistency: 「広げる → git に書く → 狭める」の順にする。広げたまま止まった文書は、次の反映で古い配置先も取り除きの対象になる。
+- Persistence & consistency: 「広げる → git に書く → 狭める」の順にする。広げたまま止まった文書は、次の反映で古い配置先も取り除きの対象になる。`widen` は既にある文書の `blobOid` を null にする（足す配置先が空でも）。`blobOid` が null でないことは、「最後の反映が narrow まで終わり、配置先の git にその blob がある」ことを約束する（research.md の P19）。
 
 #### ReconcileRunStore（`models/vault-reconcile-run.ts`）
 - 集まり `vault_reconcile_runs`。`_id` は runId。`scope`、`isRebuild`、`maxPages`、`status`、`afterId`、`wiped`（作り直しで消す手順を終えたか）、`placedPageCount`、`startedAt`、`completedAt`、`failure` を持つ。書くのは vault-manager だけ。
@@ -608,8 +612,8 @@ export function pickOwner(claimantPageIds: readonly string[]): string;
 - 1 回の呼び出しで次を行う。
   1. ページの DB の記録と配置先の一覧を読む（`placePages` の場合。突合は読み込み済みのものを渡す）。
   2. `resolvePlacement` でページごとの整合する配置先を求める。
-  3. いまのリビジョンが一覧の `revisionId` と違うページだけ、本文を `$in` で 1 回に読み、blob を書く。本文が見つからないページは配置先なしにする（要件 5.2）。
-  4. 主張しているほかのページを引く。その中身は一覧の `blobOid` を信用せず、`revisionId` から本文を読んで blob を書き直してから計画に渡す（どの木からも参照されていない blob は gc の `--prune` で消えうるため。重なりはまれなので負担は小さい）。そのうえで `planPlacement` で namespace ごとの書き換えを決める。
+  3. いまのリビジョンが一覧の `revisionId` と違うか、一覧の `blobOid` が null のページだけ、本文を `$in` で 1 回に読み、blob を書く。本文が見つからないページは配置先なしにする（要件 5.2）。
+  4. 望む配置先の祖先のパスに配置先を持つページ（ファイルとフォルダの名前の重なり）を、同じ呼び出しで置き直すページに加える。主張しているほかのページと、望むファイルの配置先ごとに `T/` の下に配置先を持つほかのページを引く。その中身は一覧の `blobOid` を信用せず、`revisionId` から本文を読んで blob を書き直してから計画に渡す（どの木からも参照されていない blob は gc の `--prune` で消えうるため。重なりはまれなので負担は小さい）。そのうえで `planPlacement` で namespace ごとの書き換えを決める。
   5. 一覧を広げ、触れる namespace の排他を取って namespace ごとに 1 commit で書き、一覧を狭める。
 - 1 回に扱うページは `VAULT_PLACEMENT_BATCH_SIZE` 件まで。
 
@@ -858,7 +862,8 @@ erDiagram
 - 配置の反映の途中（一覧を広げて git に書いたあと、狭める前）で止めてから再開しても、ファイルが残らない（2.8）。
 - 全件の突合が、DB に無いページのファイルを取り除き、ほかの指示と交互に進み、再起動のあとに drain で拾われて記録から続ける（6.2–6.4、7.4）。
 - 形式のバージョンが古い Vault では反映せず合成を断り、rebuild で使えるようになる（9.1、9.5）。
-- 同じ配置先の重なりに加えて、ファイルとフォルダの名前の重なり（`/A` の `A.md` と、`/A.md/B` のフォルダ `A.md/`）で、木と一覧が一致し続ける（4.1–4.3。今の `applyPatchesToTree` は後から来たほうで黙って置き換えるので、扱いを決めて確かめる）。
+- 同じ配置先の重なりに加えて、ファイルとフォルダの名前の重なり（`/A` の `A.md` と、`/A.md/B` のフォルダ `A.md/`）で、どちらの順に反映してもフォルダが勝ち、木と一覧が一致し続け、フォルダが空になったあとの反映か全件の突合で `/A` が置かれる（4.1–4.3、research.md の P21）。
+- 広げたあと狭める前に止まってから再試行する（同じリビジョンの改名、権限で配置先が増える、ゴミ箱に入れて取り除いたあと DB で復元する）と、新しい配置先にファイルがある（2.2、2.8、research.md の P19）。
 - 毎回失敗する指示があっても、ほかの指示と作り直しが進む（5.1、7.1）。作り直しのあとも手動の再同期を受け付ける（8.4）。
 - 大きな改名（1 万ページ）の反映の時間と、作り直しの commit の数を測る（Decision P4 の計測。結果を research.md に残す）。
 
