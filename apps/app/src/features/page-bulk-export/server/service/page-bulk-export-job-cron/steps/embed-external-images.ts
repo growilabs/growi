@@ -1,3 +1,10 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+
+import type { FetchImageResult, FetchRejectReason } from '../../external-image';
+import { toExternalAssetFileName } from './bulk-export-assets';
 import { toRelativeHref } from './to-relative-href';
 
 /**
@@ -124,4 +131,140 @@ export function rewriteExternalImageSrcs(
     const newValue = toRelativeHref(fileOutputPath, assetPath);
     return `${tag.slice(0, src.start)}${newValue}${tag.slice(src.end)}`;
   });
+}
+
+export type SkipReason =
+  | 'not_allowed'
+  | 'limit_count'
+  | 'limit_total'
+  | 'too_large'
+  | 'timeout'
+  | 'unsupported_type'
+  | FetchRejectReason;
+
+/** `fetchImage` with everything but the URL and the signal bound by the caller. */
+export type FetchExternalImage = (
+  url: URL,
+  signal: AbortSignal,
+) => Promise<FetchImageResult>;
+
+export type SaveExternalImageOptions = {
+  readonly assetsDir: string;
+  readonly maxBytes: number;
+  /** what is left of the job's total size limit */
+  readonly remainingTotalBytes: number;
+  readonly timeoutMs: number;
+  /** aborts when the export job is cleaned up */
+  readonly jobSignal: AbortSignal;
+  readonly fetchImage: FetchExternalImage;
+};
+
+export type SaveExternalImageResult =
+  | { readonly ok: true; readonly filePath: string; readonly bytes: number }
+  | {
+      readonly ok: false;
+      readonly reason: SkipReason;
+      readonly host: string;
+      /** the error behind a `network_error` this function caught, for the log */
+      readonly cause?: unknown;
+    };
+
+class SizeLimitExceededError extends Error {}
+
+/** Passes chunks through until more than `limit` bytes have gone by. */
+function createByteLimiter(limit: number): {
+  readonly stream: Transform;
+  readonly bytes: () => number;
+} {
+  let received = 0;
+  const stream = new Transform({
+    transform(chunk: Buffer, _encoding, callback) {
+      received += chunk.length;
+      if (received > limit) {
+        callback(new SizeLimitExceededError());
+        return;
+      }
+      callback(null, chunk);
+    },
+  });
+  return { stream, bytes: () => received };
+}
+
+/**
+ * Fetch `url` and save it in `assetsDir` under `toExternalAssetFileName`,
+ * streaming the body to disk. Any failure drops this image only, except a job
+ * abort, which rejects with `jobSignal.reason`. Nothing but the finished file
+ * is left behind.
+ */
+export async function saveExternalImage(
+  url: URL,
+  {
+    assetsDir,
+    maxBytes,
+    remainingTotalBytes,
+    timeoutMs,
+    jobSignal,
+    fetchImage,
+  }: SaveExternalImageOptions,
+): Promise<SaveExternalImageResult> {
+  jobSignal.throwIfAborted();
+  const signal = AbortSignal.any([jobSignal, AbortSignal.timeout(timeoutMs)]);
+  const skipped = (
+    reason: SkipReason,
+    host: string,
+  ): SaveExternalImageResult => ({ ok: false, reason, host });
+  /** The result for a caught `err`, once a job abort has been ruled out. */
+  const failed = (err: unknown, host: string): SaveExternalImageResult => {
+    if (signal.aborted) return skipped('timeout', host);
+    if (err instanceof SizeLimitExceededError) {
+      // When the remaining total is the tighter bound, the image may well fit
+      // the per-image limit: the total is what ran out
+      return skipped(
+        maxBytes <= remainingTotalBytes ? 'too_large' : 'limit_total',
+        host,
+      );
+    }
+    // SkipReason has no value for a disk error, which also lands here: the
+    // cause tells them apart
+    return { ok: false, reason: 'network_error', host, cause: err };
+  };
+
+  let fetched: FetchImageResult;
+  try {
+    // Before the fetch: no await may come between the body's arrival and the
+    // pipeline, or an error the body emits meanwhile has no listener
+    await fs.promises.mkdir(assetsDir, { recursive: true });
+    signal.throwIfAborted();
+    fetched = await fetchImage(url, signal);
+  } catch (err) {
+    if (jobSignal.aborted) throw jobSignal.reason;
+    return failed(err, url.hostname);
+  }
+  if (!fetched.ok) {
+    return skipped(fetched.reason, fetched.host);
+  }
+
+  const { body, host } = fetched;
+  const fileName = toExternalAssetFileName(url.href, fetched.contentType);
+  if (fileName == null) {
+    body.destroy();
+    return skipped('unsupported_type', host);
+  }
+
+  const filePath = path.join(assetsDir, fileName);
+  const partPath = `${filePath}.part`;
+  const limiter = createByteLimiter(Math.min(maxBytes, remainingTotalBytes));
+  try {
+    await pipeline(body, limiter.stream, fs.createWriteStream(partPath), {
+      signal,
+    });
+    await fs.promises.rename(partPath, filePath);
+  } catch (err) {
+    body.destroy();
+    // A failed cleanup must not replace the outcome: only a job abort rejects
+    await fs.promises.rm(partPath, { force: true }).catch(() => {});
+    if (jobSignal.aborted) throw jobSignal.reason;
+    return failed(err, host);
+  }
+  return { ok: true, filePath, bytes: limiter.bytes() };
 }
