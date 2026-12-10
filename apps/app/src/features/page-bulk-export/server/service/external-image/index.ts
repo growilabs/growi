@@ -2,6 +2,8 @@ export type { AddressPolicy } from './address-policy';
 export { createAddressPolicy } from './address-policy';
 export type { AllowedHostEntry } from './allowed-hosts';
 export { isHostAllowed, parseAllowedHostEntry } from './allowed-hosts';
+export type { ExternalImageSettings } from './external-image-settings';
+export { readExternalImageSettings } from './external-image-settings';
 export type {
   FetchImageOptions,
   FetchImageResult,
