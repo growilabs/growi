@@ -71,7 +71,7 @@ interface AuthorizedRequest extends Request {
 
 /** How a received transfer ended, already answered to the source. */
 type ReceiveOutcome =
-  // Refused on its content before anything was imported; not counted as a transfer.
+  // Refused on its request fields before anything was imported; not counted as a transfer.
   | { readonly kind: 'refused' }
   | { readonly kind: 'failed' }
   | {
@@ -529,7 +529,7 @@ export const setup = (crowi: Crowi): Router => {
         ),
         500,
       );
-      return { kind: 'failed' };
+      return { kind: 'refused' };
     }
 
     /*

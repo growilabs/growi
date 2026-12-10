@@ -229,7 +229,7 @@ describe('receive route POST / records the destination-side outcome', () => {
     expect(recordG2GTransfer.mock.calls).toEqual([['destination', 'failure']]);
   });
 
-  test('records one failure when the request body cannot be parsed, and answers with the same error', async () => {
+  test('records nothing when the request body cannot be parsed, and answers with the same error', async () => {
     const importCollections = vi.spyOn(receiverService, 'importCollections');
 
     const response = await postArchive('not json');
@@ -237,8 +237,8 @@ describe('receive route POST / records the destination-side outcome', () => {
     expect(response.status).toBe(500);
     expect(response.body.errors[0].code).toBe(G2G_PARSE_FAILED_ERROR_CODE);
     expect(importCollections).not.toHaveBeenCalled();
-    await recorded();
-    expect(recordG2GTransfer.mock.calls).toEqual([['destination', 'failure']]);
+    await requestSettled();
+    expect(recordG2GTransfer).not.toHaveBeenCalled();
   });
 
   test('records one failure when the import throws, and answers with the same error', async () => {
