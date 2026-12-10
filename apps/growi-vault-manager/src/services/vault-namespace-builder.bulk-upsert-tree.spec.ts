@@ -96,11 +96,17 @@ interface Page {
 
 /** Makes the revision query yield the given documents, one at a time. */
 function stubRevisionCursor(
-  docs: () => AsyncGenerator<{ _id: string; body: string }>,
+  docs: () => Iterable<{ _id: string; body: string }>,
 ): void {
   vi.mocked(RevisionModel.bodyQueryByIds).mockReturnValue({
-    query: { cursor: () => ({ [Symbol.asyncIterator]: docs }) },
-  } as unknown as ReturnType<typeof RevisionModel.bodyQueryByIds>);
+    query: {
+      cursor: () => ({
+        [Symbol.asyncIterator]: async function* () {
+          yield* docs();
+        },
+      }),
+    },
+  });
 }
 
 let instructionSeq = 0;
@@ -114,7 +120,7 @@ async function bulkUpsert(
     _id: `rev-${instructionSeq}-${i}`,
     body: page.body,
   }));
-  stubRevisionCursor(async function* () {
+  stubRevisionCursor(function* () {
     yield* docs;
   });
   instructionSeq += 1;
@@ -285,5 +291,155 @@ describe('bulk-upsert builds the same tree as applying each file in turn', () =>
     // The root, "dir" and "dir/sub": the only trees the result is made of.
     expect(added).toHaveLength(3);
     expect(added).toContain(result);
+  });
+});
+
+describe('bulk-upsert reads revision bodies as a stream', () => {
+  const NAMESPACE = 'streaming';
+
+  function hasObject(oid: string): boolean {
+    try {
+      runGit(['cat-file', '-e', oid]);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function blobOidOf(body: string): string {
+    return runGit(['hash-object', '--stdin'], { input: body });
+  }
+
+  function instructionFor(
+    entries: ReadonlyArray<{ pagePath: string; revisionId: string }>,
+  ): VaultInstructionDoc {
+    instructionSeq += 1;
+    return {
+      _id: `inst-${instructionSeq}`,
+      op: 'bulk-upsert',
+      issuedAt: new Date('2024-01-01T00:00:00Z'),
+      processedAt: null,
+      attempts: 0,
+      lastError: null,
+      abandonedAt: null,
+      payload: {
+        namespace: NAMESPACE,
+        entries: entries.map((e, i) => ({ pageId: `page-${i}`, ...e })),
+      },
+    };
+  }
+
+  it('writes the bodies already read before it asks for the last one', async () => {
+    const bodies = Array.from({ length: 60 }, (_, i) => `streamed ${i}`);
+    let writtenBeforeLast = 0;
+    stubRevisionCursor(function* () {
+      for (const [i, body] of bodies.entries()) {
+        if (i === bodies.length - 1) {
+          writtenBeforeLast = bodies
+            .slice(0, -1)
+            .filter((b) => hasObject(blobOidOf(b))).length;
+        }
+        yield { _id: `stream-${i}`, body };
+      }
+    });
+
+    await applyInstruction(
+      instructionFor(
+        bodies.map((_, i) => ({
+          pagePath: `/s/${i}`,
+          revisionId: `stream-${i}`,
+        })),
+      ),
+    );
+
+    // At most 16 writes are in flight at a time.
+    expect(writtenBeforeLast).toBeGreaterThanOrEqual(bodies.length - 1 - 16);
+  });
+
+  it('places each page by its entry, whatever order the revisions arrive in', async () => {
+    stubRevisionCursor(function* () {
+      yield { _id: 'order-2', body: 'second' };
+      yield { _id: 'order-1', body: 'first' };
+    });
+    const start = rootTreeOf(NAMESPACE);
+
+    await applyInstruction(
+      instructionFor([
+        { pagePath: '/order/same', revisionId: 'order-1' },
+        { pagePath: '/order/same', revisionId: 'order-2' },
+        { pagePath: '/order/other', revisionId: 'order-1' },
+      ]),
+    );
+
+    expect(rootTreeOf(NAMESPACE)).toBe(
+      treeByGitIndex(start, [
+        { filePath: 'order/same.md', body: 'second' },
+        { filePath: 'order/other.md', body: 'first' },
+      ]),
+    );
+  });
+
+  it('writes an empty file for a revision document without a body', async () => {
+    stubRevisionCursor(function* () {
+      yield { _id: 'no-body' } as { _id: string; body: string };
+    });
+    const start = rootTreeOf(NAMESPACE);
+
+    await applyInstruction(
+      instructionFor([{ pagePath: '/no-body', revisionId: 'no-body' }]),
+    );
+
+    expect(rootTreeOf(NAMESPACE)).toBe(
+      treeByGitIndex(start, [{ filePath: 'no-body.md', body: '' }]),
+    );
+  });
+
+  it('fails without a commit when reading the revisions fails partway', async () => {
+    stubRevisionCursor(function* () {
+      yield { _id: 'before-failure', body: 'read before the failure' };
+      throw new Error('cursor failed');
+    });
+    const start = rootTreeOf(NAMESPACE);
+
+    await expect(
+      applyInstruction(
+        instructionFor([
+          { pagePath: '/cursor/a', revisionId: 'before-failure' },
+          { pagePath: '/cursor/b', revisionId: 'after-failure' },
+        ]),
+      ),
+    ).rejects.toThrow('cursor failed');
+
+    expect(rootTreeOf(NAMESPACE)).toBe(start);
+  });
+
+  it('fails without a commit, and stops reading, when a body cannot be written', async () => {
+    const objectsDir = path.join(repoPath, 'objects');
+    let yielded = 0;
+    stubRevisionCursor(function* () {
+      for (let i = 0; i < 100; i++) {
+        yielded += 1;
+        yield { _id: `unwritable-${i}`, body: `never stored ${i}` };
+      }
+    });
+    const start = rootTreeOf(NAMESPACE);
+    fs.chmodSync(objectsDir, 0o555);
+    try {
+      await expect(
+        applyInstruction(
+          instructionFor(
+            Array.from({ length: 100 }, (_, i) => ({
+              pagePath: `/unwritable/${i}`,
+              revisionId: `unwritable-${i}`,
+            })),
+          ),
+        ),
+      ).rejects.toThrow();
+    } finally {
+      fs.chmodSync(objectsDir, 0o755);
+    }
+
+    expect(rootTreeOf(NAMESPACE)).toBe(start);
+    expect(yielded).toBeLessThan(100);
   });
 });

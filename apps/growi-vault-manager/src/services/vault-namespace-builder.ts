@@ -478,41 +478,6 @@ async function commitAndUpdateRef(
 }
 
 // ---------------------------------------------------------------------------
-// Simple concurrency limiter (avoids external dependencies)
-// ---------------------------------------------------------------------------
-
-/**
- * Runs `tasks` with at most `concurrency` promises in-flight at a time.
- * Returns results in the same order as the input array.
- *
- * @param tasks       - Array of async factory functions.
- * @param concurrency - Maximum parallel in-flight tasks.
- */
-async function withConcurrency<T>(
-  tasks: ReadonlyArray<() => Promise<T>>,
-  concurrency: number,
-): Promise<T[]> {
-  const results: T[] = new Array(tasks.length);
-  let index = 0;
-
-  async function worker(): Promise<void> {
-    while (true) {
-      const i = index++;
-      if (i >= tasks.length) break;
-      // biome-ignore lint/performance/noAwaitInLoops: worker intentionally processes tasks sequentially within its own concurrency slot
-      results[i] = await tasks[i]();
-    }
-  }
-
-  const workers = Array.from(
-    { length: Math.min(concurrency, tasks.length) },
-    () => worker(),
-  );
-  await Promise.all(workers);
-  return results;
-}
-
-// ---------------------------------------------------------------------------
 // Op implementations
 // ---------------------------------------------------------------------------
 
@@ -600,6 +565,54 @@ async function applyRemove(instruction: VaultInstructionDoc): Promise<void> {
 }
 
 /**
+ * Writes the body of each revision found as a blob while the revisions are
+ * still being read, so only the bodies being written are held in memory
+ * (see research.md, Decision Z).
+ *
+ * @returns revisionId → blob OID, for the revisions that were found.
+ */
+async function writeRevisionBlobs(
+  revisionIds: ReadonlyArray<string>,
+): Promise<Map<string, string>> {
+  const blobOids = new Map<string, string>();
+  const inFlight = new Set<Promise<void>>();
+  const writeErrors: unknown[] = [];
+
+  const { query } = RevisionModel.bodyQueryByIds(revisionIds);
+  try {
+    for await (const doc of query.cursor()) {
+      // A write never rejects: its failure is kept and rethrown below, so a
+      // write still in flight cannot reject with nobody listening.
+      const write = (async () => {
+        try {
+          // A document without a body field is written as an empty file.
+          const bodyBuffer = Buffer.from(doc.body ?? '');
+          const blobOid = await VaultBlobHasher.hashBlob(bodyBuffer);
+          await VaultRepoStorage.writeBlob(bodyBuffer);
+          blobOids.set(String(doc._id), blobOid);
+        } catch (error) {
+          writeErrors.push(error);
+        }
+      })();
+      inFlight.add(write);
+      write.then(() => inFlight.delete(write));
+      if (inFlight.size >= BULK_CONCURRENCY) {
+        await Promise.race(inFlight);
+      }
+      if (writeErrors.length > 0) {
+        break; // leaving the loop closes the cursor
+      }
+    }
+  } finally {
+    await Promise.all(inFlight);
+  }
+  if (writeErrors.length > 0) {
+    throw writeErrors[0];
+  }
+  return blobOids;
+}
+
+/**
  * Handles op === 'bulk-upsert': write N page blobs in parallel then rebuild
  * the namespace tree in a single commit.
  */
@@ -623,25 +636,17 @@ async function applyBulkUpsert(
     return;
   }
 
-  // Fetch all revision bodies in one query using cursor streaming.
-  const revisionIds = filteredEntries.map((e) => e.revisionId);
-  const revisionMap = new Map<string, string>(); // revisionId → body
-
-  const { query } = RevisionModel.bodyQueryByIds(revisionIds);
-  const cursor = query.cursor();
-  for await (const rawDoc of cursor) {
-    // Mongoose document cursor yields typed documents; cast for safe field access.
-    const doc = rawDoc as { _id: unknown; body: string };
-    revisionMap.set(String(doc._id), doc.body);
-  }
+  const blobOids = await writeRevisionBlobs(
+    filteredEntries.map((e) => e.revisionId),
+  );
 
   // Presence in the map decides, not the body: an empty body is a real revision.
   // An id that bodyQueryByIds rejected as invalid can never be in the map.
   const writableEntries = filteredEntries.filter((e) =>
-    revisionMap.has(e.revisionId),
+    blobOids.has(e.revisionId),
   );
   const missingRevisionIds = filteredEntries
-    .filter((e) => !revisionMap.has(e.revisionId))
+    .filter((e) => !blobOids.has(e.revisionId))
     .map((e) => e.revisionId);
   if (missingRevisionIds.length > 0) {
     logger.warn(
@@ -658,18 +663,13 @@ async function applyBulkUpsert(
     return;
   }
 
-  // Compute (filePath, blobOid) in parallel with concurrency 16.
-  const tasks: Array<() => Promise<{ filePath: string; blobOid: string }>> =
-    writableEntries.map((entry) => async () => {
-      const filePath = VaultPathMapper.map(entry.pagePath);
-      const body = revisionMap.get(entry.revisionId) ?? '';
-      const bodyBuffer = Buffer.from(body);
-      const blobOid = await VaultBlobHasher.hashBlob(bodyBuffer);
-      await VaultRepoStorage.writeBlob(bodyBuffer);
-      return { filePath, blobOid };
-    });
-
-  const patches = await withConcurrency(tasks, BULK_CONCURRENCY);
+  // In entry order, not the order revisions arrived in: a later entry wins.
+  const patches = writableEntries.flatMap((entry) => {
+    const blobOid = blobOids.get(entry.revisionId);
+    return blobOid == null
+      ? []
+      : [{ filePath: VaultPathMapper.map(entry.pagePath), blobOid }];
+  });
 
   // Rebuild the namespace tree once with all patches.
   const rootEntries = await readRootTree(namespace);
