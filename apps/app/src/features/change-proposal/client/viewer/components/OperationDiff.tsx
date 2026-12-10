@@ -2,9 +2,9 @@ import { type JSX, useState } from 'react';
 import { useTranslation } from 'next-i18next';
 
 import type { OperationView } from '../../../interfaces';
+import { UnifiedDiffView } from '../../shared/diff';
 import { useSWRxOperationDiff } from '../stores/use-swrx-operation-diff';
 import { SymbolIcon } from './SymbolIcon';
-import { UnifiedDiffView } from './UnifiedDiffView';
 
 import styles from './OperationDiff.module.scss';
 

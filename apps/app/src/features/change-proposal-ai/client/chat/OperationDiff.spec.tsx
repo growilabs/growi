@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { SWRConfig } from 'swr';
 
 import { OperationDiff } from './OperationDiff';
@@ -11,12 +11,10 @@ vi.mock('next-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 vi.mock('~/client/util/apiv3-client', () => ({ apiv3Get: mocks.apiv3Get }));
-vi.mock('~/stores-universal/use-next-themes', () => ({
-  Themes: { DARK: 'dark', LIGHT: 'light' },
-  useNextThemes: () => ({ theme: undefined }),
-}));
-vi.mock('~/stores/admin/customize', () => ({
-  useSWRxGrowiThemeSetting: () => ({ data: undefined }),
+vi.mock('~/features/change-proposal/client/shared/diff', () => ({
+  UnifiedDiffView: ({ unifiedDiff }: { unifiedDiff: string }) => (
+    <pre data-testid="unified-diff">{unifiedDiff}</pre>
+  ),
 }));
 
 const renderDiff = (
@@ -38,7 +36,7 @@ describe('OperationDiff', () => {
       data: { revision: { body: 'same\r\nold line\r\n' } },
     });
 
-    const { container } = renderDiff({
+    renderDiff({
       key: 'op-1',
       type: 'edit',
       page: { id: 'page-1', path: '/p' },
@@ -49,19 +47,15 @@ describe('OperationDiff', () => {
     expect(
       screen.getByText('change_proposal_viewer.operation.diff_loading'),
     ).toBeTruthy();
-    await waitFor(() => expect(container.textContent).toContain('new line'));
+    const diff = await screen.findByTestId('unified-diff');
     expect(mocks.apiv3Get).toHaveBeenCalledWith('/revisions/rev-1', {
       pageId: 'page-1',
     });
+    const lines = (diff.textContent ?? '').split('\n');
+    expect(lines).toContain('-old line');
+    expect(lines).toContain('+new line');
     // An unchanged line must not show as changed because of CRLF.
-    const textOf = (selector: string) =>
-      Array.from(container.querySelectorAll(selector))
-        .map((el) => el.textContent)
-        .join(' ');
-    expect(textOf('.d2h-del')).toContain('old line');
-    expect(textOf('.d2h-ins')).toContain('new line');
-    expect(textOf('.d2h-del')).not.toContain('same');
-    expect(textOf('.d2h-ins')).not.toContain('same');
+    expect(lines).toContain(' same');
   });
 
   it('says the diff is unavailable when the base revision cannot be fetched', async () => {

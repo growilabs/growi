@@ -21,6 +21,7 @@ export type ChangeProposalAiRouterDeps = {
 /**
  * Router mounted at /_api/v3/change-proposal-ai. The held-draft service and the core
  * service under it are built on the first request, as core's router does.
+ * No aiReadyGuard: the routes work whether or not the AI feature is on (requirement 10.6).
  */
 export const createChangeProposalAiRouter = (
   crowi: Crowi,

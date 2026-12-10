@@ -80,22 +80,22 @@
 - 会話を削除した後や、AI の機能を無効にした後に、Proposal 作成元が `ai-chat` (AI チャット) の `open` (進行中) の Proposal を承認する場所（viewer に今後作る承認の画面）。それまでは、そうした Proposal は core の期限（初期値 30 日）で期限切れになるのを待つ
 
 ### Allowed Dependencies
-- `change-proposal-core` の公開されたもの: 機能の server の barrel（core のサービスを作る `createChangeProposalService` と、その型 `ChangeProposalService`・`CreateProposalRequest`・`CreateProposalResult`・`ServiceError`、`readChangeProposalSettings`、`MODEL_LABEL_MAX_CODE_POINTS`。本 spec が使うのは、そのサービスの `createProposal` と `getForViewer` の 2 つの関数）、`features/change-proposal/interfaces`（型・決まった値・`MAX_TOTAL_BODY_BYTES`、`api.ts` の `ChangeProposalView` / `OperationView` / `ApplyResult` / `RevertResult`、後続・見直しの `BasedOn` / `BasedOnRelation` / `BASED_ON_ELIGIBLE_STATUSES`、`RequesterProposalState`、`ProposalLinkView`）、画面向けの共通の部品 `features/change-proposal/client/shared/`（Change オペレーションの種類・状態・理由・戻せない理由・Proposal のライフサイクル・つながりの言葉の表と適用率の文言、`toAchievementPercent`・`selectRemainingOperations`・`formatProposalShortId`、diff2html の設定と見た目）、REST の API（`/_api/v3/change-proposals/...`、画面から）
+- `change-proposal-core` の公開されたもの: 機能の server の barrel（core のサービスを作る `createChangeProposalService` と、その型 `ChangeProposalService`・`CreateProposalRequest`・`CreateProposalResult`・`ServiceError`、`readChangeProposalSettings`、`MODEL_LABEL_MAX_CODE_POINTS`、route の middleware の並び `readAccessChain` / `writeAccessChain` と `requestTrigger`。本 spec が使うのは、そのサービスの `createProposal` と `getForViewer` の 2 つの関数）、`features/change-proposal/interfaces`（型・決まった値・`MAX_TOTAL_BODY_BYTES`、`api.ts` の `ChangeProposalView` / `OperationView` / `ApplyResult` / `RevertResult`、後続・見直しの `BasedOn` / `BasedOnRelation` / `BASED_ON_ELIGIBLE_STATUSES`、`RequesterProposalState`、`ProposalLinkView`）、画面向けの共通の部品 `features/change-proposal/client/shared/`（Change オペレーションの種類・状態・理由・戻せない理由・Proposal のライフサイクル・つながりの言葉の表と適用率の文言、`toAchievementPercent`・`selectRemainingOperations`・`formatProposalShortId`）、差分の文字列を表示する部品 `UnifiedDiffView`（`features/change-proposal/client/shared/diff/` の barrel）、REST の API（`/_api/v3/change-proposals/...`、画面から）
 - `change-proposal-viewer` の `features/change-proposal/client/viewer/components/requester-only-sections.ts`（Proposal 作成元ごとの Proposal 作成者向けの部品の表。`'ai-chat'` の行を足すだけ）と `requester-action-slots.ts`（Proposal 作成元ごとの Proposal 作成者向けの操作の部品の表。`'ai-chat'` の行を足すだけ）
 - `apps/app/src/server/models/`（`Page`・`Revision`・`AccessToken`・`UserGroup`）と `features/external-user-group` の `ExternalUserGroup`
 - `apps/app/prisma/schema.prisma` と `apps/app/src/utils/prisma.ts`（`createPrisma()` に本 spec の 2 つの拡張を登録する）
 - `@growi/core` の型と純関数（`pagePathUtils` など）。本 spec で `applyStringEdits` を足す
 - `features/mastra/` の Agent・memory・request context・model の表示名の処理（AI の SDK を使う部分だけが使う）
-- 画面: `@ai-sdk/react` の `useChat` の部品、SWR、`diff`、`diff2html`、既存の `apiv3Get` / `apiv3Post`、チャット画面を開く既存の処理（`features/mastra/client/status/chat-sidebar.tsx` の `openChat`）
-- 依存の向き: `@growi/core` → `features/change-proposal-ai/interfaces` → `features/change-proposal-ai/server/domain`（純関数）→ `server/models` → `server/services` → `server/routes`。`features/mastra/server` → `features/change-proposal-ai/server/services`（逆は無い）。`features/mastra` は、core のサービスを本 spec の server の barrel（`createCoreServiceGetter`）を通して得る。core の設定を読む `readChangeProposalSettings` と `MODEL_LABEL_MAX_CODE_POINTS` は、core の server の barrel から直接使う。画面では、viewer の表（`features/change-proposal`）が `features/change-proposal-ai/client/record` の `AiRecordSection` を、`'ai-chat'` の行から `import()` で遅れて読み込む。同じく `requester-action-slots.ts` の `'ai-chat'` の行が `features/change-proposal-ai/client/actions` の 2 つの部品を `import()` で遅れて読み込む。この 2 つが `features/change-proposal` から本機能へ向かう依存のすべてで、どちらも静的な import ではない。`features/change-proposal-ai` は `@mastra/*`・`ai`・`@ai-sdk/*` を import しない。`utils/prisma.ts` は `features/change-proposal-ai/server/models/` の 2 つのファイルを直接 import する（起動時に読み込まれるので、この 2 つのファイルは Prisma・logger のほかに import を持たない）。画面の部品が `features/mastra` から読むのは、`features/mastra/interfaces` の型（`import type`）と、`AiRecordSection` と `client/actions` の部品が使う `features/mastra/client/status/chat-sidebar.tsx` の `openChat` / `openChatAndSend`（React と jotai だけを import する module）だけである
+- 画面: `@ai-sdk/react` の `useChat` の部品、SWR、`diff`、既存の `apiv3Get` / `apiv3Post`、チャット画面を開く既存の処理（`features/mastra/client/status/chat-sidebar.tsx` の `openChat`）
+- 依存の向き: `@growi/core` → `features/change-proposal-ai/interfaces` → `features/change-proposal-ai/server/domain`（純関数）→ `server/models` → `server/services` → `server/routes`。`features/mastra/server` → `features/change-proposal-ai/server/services`（逆は無い）。`features/mastra` は、core のサービスを本 spec の server の barrel（`createCoreServiceGetter`）を通して得る。core の設定を読む `readChangeProposalSettings` と `MODEL_LABEL_MAX_CODE_POINTS` は、core の server の barrel から直接使う。本 spec の route の middleware の並び（`readAccessChain`・`writeAccessChain`）と、`addActivity` が作った activity を core に渡す `requestTrigger` も、core の server の barrel から使い、本 spec では持たない。画面では、viewer の表（`features/change-proposal`）が `features/change-proposal-ai/client/record` の `AiRecordSection` を、`'ai-chat'` の行から `import()` で遅れて読み込む。同じく `requester-action-slots.ts` の `'ai-chat'` の行が `features/change-proposal-ai/client/actions` の 2 つの部品を `import()` で遅れて読み込む。この 2 つが `features/change-proposal` から本機能へ向かう依存のすべてで、どちらも静的な import ではない。`features/change-proposal-ai` は `@mastra/*`・`ai`・`@ai-sdk/*` を import しない。`utils/prisma.ts` は `features/change-proposal-ai/server/models/` の 2 つのファイルを直接 import する（起動時に読み込まれるので、この 2 つのファイルは Prisma・logger のほかに import を持たない）。画面の部品が `features/mastra` から読むのは、`features/mastra/interfaces` の型（`import type`）と、`AiRecordSection` と `client/actions` の部品が使う `features/mastra/client/status/chat-sidebar.tsx` の `openChat` / `openChatAndSend`（React と jotai だけを import する module）だけである
 
 ### Revalidation Triggers
 次の変更をしたときは、結合を確かめ直す。
 - `proposeChangesTool` の出力の形（`ProposeChangesToolOutput`）。チャット画面の表示が読み、会話の記録（memory）にも残るので、古い形の出力も表示できるようにする
 - AI の記録の API の応答の形（`AiRecordView`）と、Proposal 作成者だけに返す扱い。`change-proposal-viewer` の詳細ページが使う
 - core のサービスの `createProposal` の入力と結果の形（任意の `trigger: ApplyTrigger` を含む）と `getForViewer` の形、`ServiceError` の値（「core の誤りの対応表」がすべての値を扱う）、`OperationView` / `ChangeProposalView` の形、`ApplyResult` / `RevertResult` の形（Change オペレーションを `key` で指す）、Change オペレーションの状態と理由の値、承認の単位
-- core が barrel から export するもの（`createChangeProposalService(crowi)` の形、`readChangeProposalSettings`、`MODEL_LABEL_MAX_CODE_POINTS`）と、`interfaces` の `MAX_TOTAL_BODY_BYTES`
-- core の `client/shared/` の言葉の表と diff2html の設定の形、詳細ページの URL を作る `buildProposalHref`。チャット画面の表示が使う
+- core が barrel から export するもの（`createChangeProposalService(crowi)` の形、`readChangeProposalSettings`、`MODEL_LABEL_MAX_CODE_POINTS`、route の middleware の並び `readAccessChain` / `writeAccessChain` と `requestTrigger`）と、`interfaces` の `MAX_TOTAL_BODY_BYTES`
+- core の `client/shared/` の言葉の表、詳細ページの URL を作る `buildProposalHref`、`client/shared/diff/` の `UnifiedDiffView` の props（`{ unifiedDiff: string }`）と見た目。チャット画面の表示が使う
 - viewer の `requester-only-sections.ts` の部品の props（`{ proposalId: string }`）と、Proposal 作成者にだけ場所を出す条件。`AiRecordSection` はこの形に合わせている
 - ユーザーが指定したページの決め方（区切りの規則）と、閲覧範囲の比べ方の規則
 - 読み取りの道具の出力の形（読んだページを記録する処理がページ ID を取り出すため）
@@ -112,7 +112,6 @@
   - 承認の入口は core の `approve(proposalId, actor, operationKeys?)`（`actor` は利用者・経路・`ApplyTrigger`）で、Proposal 作成者と Proposal 承認者に共通である。承認の応答（`ApplyResult`）の `in-progress` に、省略できる `results`（見える Change オペレーションの読み直した状態）がある。Proposal 作成者が提出後に閲覧できなくなったページの Change オペレーションは、承認の対象にならず、`failed` (適用失敗) ではなく `pending` (適用待ち) のまま残る
   - activity に新しい 5 つの action（承認・却下・放棄・Proposal 承認者の追加・削除）があり、その snapshot は経路の項目 `reviewChannel`（AI の道具からは `'ai-tool'`）を持つ。通知に新しい種類（snapshot の `kind` が `review-request`・`review-result`）があり、その action はきっかけになった activity のものである（本 spec は通知の action を読まない）
   - core は、設定キー `app:changeProposalReviewersEnabled`（初期値は無効）が有効になるまで、Proposal 承認者の指定と追加を受け付けない。有効にするのは、承認者向けの画面と本 spec の Proposal 承認者の指定の入口が入ったあとにする
-- core の `routes/write-access.ts`（書く API の middleware の並びと `requestTrigger`）。本 spec の `server/routes/access.ts` はその写しなので、core 側を変えたら合わせる
 
 ## Architecture
 
@@ -281,6 +280,7 @@ stateDiagram-v2
 - 前: 行頭、空白、`@`、開きの句読点（`(`・`（`・`「`・`『`・`"`・`'`）
 - 後ろ: 末尾、空白、閉じと文の句読点（`)`・`）`・`」`・`』`・`"`・`'`・`、`・`。`・`！`・`？`・`：`）。半角の `.`・`,`・`:`・`!`・`?` は、そのすぐ後ろが末尾か空白のときだけ区切りとする（`/docs/v1.2` や `/a.md` が `/docs/v1` や `/a` を指定したことにならないようにするため）
 - パスの末尾の `/` は付けても付けなくても同じに扱う。ページの ID のリンク（`/` とページの ID）も同じ規則で探す。
+- 区切りの文字の表（前の文字・後ろの文字・半角の文の句読点の 3 つ）は `interfaces/mention-delimiters.ts` に 1 つだけ置く。サーバーの `isSpecifiedPage` / `isSpecifiedPlacement` と、画面で依頼の文を作る `buildBasedOnRequest`（区切りの文字を含むパスをページの ID のリンクに置き換える）が、どちらもこの表を使う。
 - 最上位のページ（要件 4.9）: `/` という文字だけでは指定にしない。`TOP_PAGE_PHRASES`（言語ごとの「トップページ」「ルートページ」にあたる言葉の表。en_US `top page`・`root page`、ja_JP `トップページ`・`ルートページ`、zh_CN `根页面`、fr_FR `page racine`、ko_KR `톱 페이지`・`탑 페이지`・`루트 페이지`）の言葉が上と同じ区切りの規則で現れるとき、または最上位のページの ID のリンクがあるときだけ指定とする。ユーザーの文には言語の情報が無いので、すべての言語の言葉を探す。英字の言葉は大文字と小文字を区別しない。カタカナで終わる言葉は、すぐ後ろがひらがな（「トップページを」の助詞）でも区切りとする。漢字とハングルの言葉は、後ろの文字が別の語の一部かを見分けられないので、パスと同じ区切りだけを認める（「루트 페이지를」は当てはまらず、保留になる）。GROWI がユーザーのホームページにも使う言葉（`首页`・`page d'accueil`・`home page`）、`root`・`ルート` だけの言葉、上の階層のページ一般を指しうる言葉（`top-level page`・`顶级页面`・`顶层页面`・`최상위 페이지` など）は入れない。
 - 新規作成と移動先: そのパスそのものが現れるか、`/` 以外の祖先のパスで、指定されたページ（現れたパス）があるときに真。`/` は親として数えない（要件 4.5）。最上位のページの言葉が現れても、親としては数えない。
 - 受け入れた限界: 空白を含むパスのページ（`/My Page`）があると、文の中のそのパスの前の部分（`/My`）も指定に当てはまってしまう。サーバーにはメンションがどこで終わるかが届かないためである。
@@ -365,7 +365,7 @@ stateDiagram-v2
 
 ### ChangeProposalAi Routes
 
-すべて `/_api/v3/change-proposal-ai` の下。AI の機能を無効にしたあとも AI の記録を取得できるよう、`aiReadyGuard` は通さない（要件 10.6）。読む API は `accessTokenParser([SCOPE.READ.FEATURES.PAGE], { acceptLegacy: true })` → `loginRequiredStrictly` → 入力の検査 → `apiV3FormValidator` → handler。書く API は `accessTokenParser([SCOPE.WRITE.FEATURES.PAGE], { acceptLegacy: true })` → `loginRequiredStrictly` → `excludeReadOnlyUser` → `addActivity` → 入力の検査 → `apiV3FormValidator` → handler（`activity-recording.md` の順）。
+すべて `/_api/v3/change-proposal-ai` の下。AI の機能を無効にしたあとも AI の記録を取得できるよう、`aiReadyGuard` は通さない（要件 10.6）。middleware の並びは core の server の barrel の `readAccessChain` / `writeAccessChain` をそのまま使う（core の route と同じ並び）。読む API は `accessTokenParser([SCOPE.READ.FEATURES.PAGE], { acceptLegacy: true })` → `loginRequiredStrictly` → handler（形の崩れた ID も同じ 404 にするため、入力の検査を置かない）。書く API は `accessTokenParser([SCOPE.WRITE.FEATURES.PAGE], { acceptLegacy: true })` → `loginRequiredStrictly` → `excludeReadOnlyUser` → `addActivity` → 入力の検査 → `apiV3FormValidator` → handler（`activity-recording.md` の順）。
 
 | Method | Endpoint | Request | Response | Errors |
 |--------|----------|---------|----------|--------|
@@ -419,7 +419,7 @@ stateDiagram-v2
 - Proposal 承認者向けの出し分けは持たない。チャットの画面は会話を持つ Proposal 作成者だけが見るためである（Out of Boundary）。
 - 保留中の案のカードは、画面に出している閲覧範囲が狭いページの一覧の ID を、そのまま `acknowledgedNarrowerReads.pageIds` として送る。
 - カードのボタンから送る依頼（作り直し・後続・見直し）は、AI が応答している間は送らない。2 つの応答が混ざるためである。
-- 差分は、core の `baseRevisionId` で元のリビジョンを取り直し、LF にそろえてから比べる（保留中の案は元の本文を保存しない）。diff2html の設定と CSS は core の `client/shared/` のものを使う。
+- 差分は、core の `baseRevisionId` で元のリビジョンを取り直し、LF にそろえてから比べる（保留中の案は元の本文を保存しない）。差分は `diff` の `createPatch` で文字列にし、core の `client/shared/diff/` の `UnifiedDiffView` で表示する（viewer の詳細ページと同じ見た目になる）。
 
 **AiRecordSection**（viewer の詳細ページで AI の記録を見せる部品）
 - AI の記録の API が 404 を返したときは何も出さない。作成のあとで AI の記録の保存に失敗した Change Proposal もあるためである。
@@ -513,5 +513,3 @@ stateDiagram-v2
 - 保留中の案を同時に 2 回進めても 1 つしか作らないことは、Prisma のクエリエンジンが条件付きの更新を transaction の中で行い、衝突したらやり直す作りに頼る。Prisma の文書に書かれた約束ではないので、結合試験で確かめ、Prisma の版を上げたときに確かめ直す（Revalidation Triggers）。結合試験では同じ記録に 10 個以上を同時に呼ぶことを 20 回以上くり返す。2 つだけを同時に呼ぶと、片方が読む前にもう片方が書き終わることが多く、条件と書き込みが分かれた作りでも通ってしまうためである。成り立たないと分かった関数だけを `$runCommandRaw` に置き換える。
 - 複数のプロセスが同じ会話に同時に記録を足したときだけ、記録の追加のやり直しが起きる。決まった回数を超えると会話の記録が「欠けている」になり、Proposal 作成者の確認が 1 回増える（確かめられないときは確認を求める、という決まりのとおりの結果になる）。
 - 保留中の案を進めるときの作業の期限（`CONFIRM_LEASE_MS`、2 分）は、どの求めが持っているかを、状態を戻す処理と完了の処理で確かめない。core の作成が 2 分を超えたときだけ、別の求めが進め直して Change Proposal が 2 つできうる。core の作成は 1 つの Proposal の保存で、ふつうは 2 分に届かないので、この限界は受け入れる。
-- チャット画面の差分の表示（`client/chat/OperationDiff.tsx`）は、viewer の `UnifiedDiffView` とほぼ同じ写しで、scss を持たないので、見出しと枠の見た目が viewer とずれる。core の `client/shared/` に移して共有するのが望ましい。
-- 書く API の middleware の並びと `requestTrigger`（`server/routes/access.ts`）は、core の `routes/write-access.ts` の写しである（core の barrel が export していないため）。core 側を変えたら合わせる（Revalidation Triggers）。

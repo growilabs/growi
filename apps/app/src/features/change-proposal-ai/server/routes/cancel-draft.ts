@@ -2,15 +2,12 @@ import assert from 'node:assert';
 import { ErrorV3 } from '@growi/core/dist/models';
 import type { RequestHandler } from 'express';
 
+import { writeAccessChain } from '~/features/change-proposal/server';
 import type Crowi from '~/server/crowi';
 import type { ApiV3Response } from '~/server/routes/apiv3/interfaces/apiv3-response';
 import loggerFactory from '~/utils/logger';
 
-import {
-  type AuthenticatedRequest,
-  type GetHeldDraftService,
-  writeAccessChain,
-} from './access';
+import type { AuthenticatedRequest, GetHeldDraftService } from './access';
 import { respondWithDraftError } from './respond-with-draft-error';
 
 const logger = loggerFactory(
