@@ -30,7 +30,7 @@
   - 変更の経緯は本文に書かない
   - 完了の状態: core の requirements.md と design.md で、書き込み機能の初期値に触れる箇所がすべて有効になっている
   - _Requirements: 1.1, 3.2_
-- [ ] 3.2 初期値が無効であることを前提にした、ほかの spec の判断の理由を書き直す
+- [x] 3.2 初期値が無効であることを前提にした、ほかの spec の判断の理由を書き直す
   - change-proposal-ai-agent の research.md の「記録する期間」と、change-proposal-viewer の research.md の印の問い合わせの判断を、初期値が有効である前提の文に直す。振る舞いは変えない
   - ai-agent の spec は、ai-agent の PR が `dev/8.1.x` に入ったあとに、このブランチを `dev/8.1.x` に合わせてから直す
   - ai-agent の PR がその spec を整理・削除していたら、その時点の置き場所を直す。spec ごと消えていれば、ai-agent の分は不要
