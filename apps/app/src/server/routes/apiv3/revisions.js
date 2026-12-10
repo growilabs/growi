@@ -6,6 +6,7 @@ import { param, query } from 'express-validator';
 
 import { accessTokenParser } from '~/server/middlewares/access-token-parser';
 import loginRequiredFactory from '~/server/middlewares/login-required';
+import { isDisabledUserPagePath } from '~/server/service/page/is-disabled-user-page-path';
 import {
   getAppliedAtForRevisionFilter,
   normalizeLatestRevisionIfBroken,
@@ -65,6 +66,18 @@ export const setup = (crowi) => {
   const loginRequired = loginRequiredFactory(crowi, true);
 
   const { Page, User } = crowi.models;
+
+  // A share link stands in for view permission, but not for the
+  // disableUserPages setting (the page API refuses user pages either way).
+  // isAccessiblePageByViewer already refuses pages under /user; the path check
+  // adds /user itself and the share-link case, which it does not cover.
+  const isRefusedPage = async (pageId, user, isSharedPage) => {
+    if (!isSharedPage && !(await Page.isAccessiblePageByViewer(pageId, user))) {
+      return true;
+    }
+    const page = await Page.findOne({ _id: pageId }).select('path').lean();
+    return page != null && isDisabledUserPagePath(page.path);
+  };
 
   const validator = {
     retrieveRevisions: [
@@ -143,28 +156,24 @@ export const setup = (crowi) => {
       const { isSharedPage } = req;
       const offset = req.query.offset || 0;
 
-      // check whether accessible
-      if (
-        !isSharedPage &&
-        !(await Page.isAccessiblePageByViewer(pageId, req.user))
-      ) {
-        return res.apiv3Err(
-          new ErrorV3(
-            'Current user is not accessible to this page.',
-            'forbidden-page',
-          ),
-          403,
-        );
-      }
-
-      // Normalize the latest revision which was borken by the migration script '20211227060705-revision-path-to-page-id-schema-migration--fixed-7549.js' provided by v6.1.0 - v7.0.15
       try {
-        await normalizeLatestRevisionIfBroken(pageId);
-      } catch (err) {
-        logger.error('Error occurred in normalizing the latest revision');
-      }
+        if (await isRefusedPage(pageId, req.user, isSharedPage)) {
+          return res.apiv3Err(
+            new ErrorV3(
+              'Current user is not accessible to this page.',
+              'forbidden-page',
+            ),
+            403,
+          );
+        }
 
-      try {
+        // Normalize the latest revision which was borken by the migration script '20211227060705-revision-path-to-page-id-schema-migration--fixed-7549.js' provided by v6.1.0 - v7.0.15
+        try {
+          await normalizeLatestRevisionIfBroken(pageId);
+        } catch (err) {
+          logger.error('Error occurred in normalizing the latest revision');
+        }
+
         const page = await Page.findOne({ _id: pageId });
 
         const appliedAt = await getAppliedAtForRevisionFilter();
@@ -253,21 +262,17 @@ export const setup = (crowi) => {
       const pageId = req.query.pageId;
       const { isSharedPage } = req;
 
-      // check whether accessible
-      if (
-        !isSharedPage &&
-        !(await Page.isAccessiblePageByViewer(pageId, req.user))
-      ) {
-        return res.apiv3Err(
-          new ErrorV3(
-            'Current user is not accessible to this page.',
-            'forbidden-page',
-          ),
-          403,
-        );
-      }
-
       try {
+        if (await isRefusedPage(pageId, req.user, isSharedPage)) {
+          return res.apiv3Err(
+            new ErrorV3(
+              'Current user is not accessible to this page.',
+              'forbidden-page',
+            ),
+            403,
+          );
+        }
+
         const revision = await prisma.revisions.findUnique({
           where: { id: revisionId },
           include: { author: true },
