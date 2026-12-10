@@ -123,7 +123,7 @@ graph TB
 ### vault-manager(`growi-vault-manager`)の責務
 
 - 共有 filesystem 上の bare repository の維持(object pool + namespace refs)
-- `vault_instructions` の change stream 購読 → 6 op(upsert / bulk-upsert / remove / rename-prefix / grant-change-prefix / reset-all)の冪等実行
+- `vault_instructions` の change stream 購読 → 5 op(upsert / bulk-upsert / remove / rename-prefix / reset-all)の冪等実行
 - `revisions` コレクションからの **body フィールドのみ ID 指定 lookup**(`pages` は直接 read しない)
 - per-user view ref の合成(指定 namespace 集合の tree merge + sourceVersions cache)
 - `git upload-pack` の spawn と stdin/stdout の HTTP body へのパイプ
@@ -162,8 +162,8 @@ graph TB
 ### 1. `vault_instructions` コレクション(durable outbox)
 
 - **Owner(write)**: `growi-vault-gateway` の `VaultDispatcher` / `VaultBootstrapper` が `op` / `payload` / `issuedAt` を insert
-- **Owner(processedAt 更新)**: `growi-vault-manager` の `VaultInstructionWatcher` が `processedAt` / `attempts` / `lastError` を update
-- **op 種別(6 種)**: `upsert` / `bulk-upsert` / `remove` / `rename-prefix` / `grant-change-prefix` / `reset-all`
+- **Owner(processedAt 更新)**: `growi-vault-manager` の `VaultInstructionWatcher` が `processedAt` / `abandonedAt` / `attempts` / `lastError` を update
+- **op 種別(5 種)**: `upsert` / `bulk-upsert` / `remove` / `rename-prefix` / `reset-all`
 - **TTL**: `processedAt` に対して `expireAfterSeconds: 86400`(処理済み doc の自動削除)
 - **at-least-once 配送**: change stream + 起動時 drain で取りこぼしを回避。冪等性は manager 側の op 実装が保証
 

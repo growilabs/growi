@@ -1,0 +1,13 @@
+// The row's width must not depend on its content: useFittingCollapseLevel only
+// re-checks when the row's width changes, so a row that narrows with its
+// collapsed content would never widen again. As a flex item, `flex: 1 1 0`
+// takes the free space whatever the content length; as a block it already
+// fills its parent. Callers therefore place the row directly in their layout,
+// without a wrapper of their own.
+.row {
+  flex: 1 1 0;
+}
+
+.separator {
+  padding: 0 0.15rem;
+}

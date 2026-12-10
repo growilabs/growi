@@ -4,10 +4,13 @@ import mongoose, { type HydratedDocument, type Model } from 'mongoose';
 import type { MockInstance } from 'vitest';
 
 import { getInstance } from '^/test/setup/crowi';
+import { resumeRenameToTheEnd } from '^/test/setup/resume-rename-to-the-end';
 
+import { PageActionStage, PageActionType } from '~/interfaces/page-operation';
 import type Crowi from '~/server/crowi';
 import type { PageUpdateManyEventExtras } from '~/server/events/page';
 import type { PageDocument, PageModel } from '~/server/models/page';
+import type { PageOperationModel } from '~/server/models/page-operation';
 import UserGroup from '~/server/models/user-group';
 import UserGroupRelation from '~/server/models/user-group-relation';
 import { generalXssFilter } from '~/services/general-xss-filter';
@@ -59,6 +62,7 @@ let childForRevert: PageDocument | null;
 describe('PageService', () => {
   let crowi: Crowi;
   let Page: PageModel;
+  let PageOperation: PageOperationModel;
   let User: Model<IUser>;
   let generalXssFilterProcessSpy: MockInstance;
 
@@ -68,6 +72,7 @@ describe('PageService', () => {
 
     User = mongoose.model('User');
     Page = mongoose.model('Page') as PageModel;
+    PageOperation = mongoose.model('PageOperation') as PageOperationModel;
 
     // Create test users if they don't exist
     const existingUser1 = await User.findOne({ username: 'someone1' });
@@ -643,12 +648,11 @@ describe('PageService', () => {
       const target = await Page.findOne({ path: '/v4RenameTarget' });
       assert(target != null);
 
-      await (crowi.pageService as any).renameDescendantsWithStream(
+      await (crowi.pageService as any).renameDescendantsWithStreamV4(
         target,
         '/v4Renamed',
         testUser1,
         {},
-        true,
       );
 
       const calls = updateManyCalls();
@@ -691,7 +695,6 @@ describe('PageService', () => {
         '/v5Renamed',
         testUser1,
         {},
-        false,
         new Set(),
       );
 
@@ -709,6 +712,58 @@ describe('PageService', () => {
         }
       }
     });
+
+    it('tags every batch of a resumed v5 rename with the same operation', async () => {
+      const from = '/v5ResumeTarget';
+      const to = '/v5Resumed';
+      const target = await Page.create({
+        path: to,
+        parent: rootPage._id,
+        grant: Page.GRANT_PUBLIC,
+        creator: testUser1,
+        lastUpdateUser: testUser1,
+      });
+      // More children than one batch (BULK_REINDEX_SIZE = 100) holds.
+      await Page.insertMany(
+        Array.from({ length: 101 }, (_, i) => ({
+          path: `${from}/child${i}`,
+          parent: target._id,
+          grant: Page.GRANT_PUBLIC,
+          creator: testUser1,
+          lastUpdateUser: testUser1,
+        })),
+      );
+      const pageOp = await PageOperation.create({
+        actionType: PageActionType.Rename,
+        actionStage: PageActionStage.Sub,
+        fromPath: from,
+        toPath: to,
+        page: { ...target.toObject(), path: from },
+        user: { _id: testUser1._id },
+        options: {},
+        unprocessableExpiryDate: null,
+      });
+
+      await resumeRenameToTheEnd(crowi, target, pageOp);
+      expect(await PageOperation.exists({ _id: pageOp._id })).toBeNull();
+
+      const calls = updateManyCalls().filter(({ pages }) =>
+        pages.every((page) => page.path.startsWith(`${from}/`)),
+      );
+      expect(calls).toHaveLength(2);
+      for (const { extras } of calls) {
+        expect(extras).toEqual({
+          scope: 'resumed-subtree',
+          oldPagePathPrefix: from,
+          newPagePathPrefix: to,
+          operation: expect.any(Object),
+        });
+      }
+      const operations = calls.map(
+        ({ extras }) => (extras as { operation: object }).operation,
+      );
+      expect(operations[0]).toBe(operations[1]);
+    });
   });
 
   describe('rename page', () => {
@@ -725,7 +780,7 @@ describe('PageService', () => {
         .spyOn(crowi.pageService.pageEvent, 'emit')
         .mockImplementation(() => true);
       renameDescendantsWithStreamSpy = vi
-        .spyOn(crowi.pageService as any, 'renameDescendantsWithStream')
+        .spyOn(crowi.pageService as any, 'renameDescendantsWithStreamV4')
         .mockImplementation(() => Promise.resolve());
     });
 
@@ -851,7 +906,7 @@ describe('PageService', () => {
         newPagePathPrefix: '/renamed1',
       };
 
-      await (crowi.pageService as any).renameDescendants(
+      await (crowi.pageService as any).renameDescendantsV4(
         [childForRename1],
         testUser2,
         {},
@@ -880,7 +935,7 @@ describe('PageService', () => {
         newPagePathPrefix: '/renamed2',
       };
 
-      await (crowi.pageService as any).renameDescendants(
+      await (crowi.pageService as any).renameDescendantsV4(
         [childForRename2],
         testUser2,
         { updateMetadata: true },
@@ -909,7 +964,7 @@ describe('PageService', () => {
         newPagePathPrefix: '/renamed3',
       };
 
-      await (crowi.pageService as any).renameDescendants(
+      await (crowi.pageService as any).renameDescendantsV4(
         [childForRename3],
         testUser2,
         { createRedirectPage: true },

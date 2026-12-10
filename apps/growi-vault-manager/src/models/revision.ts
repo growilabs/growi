@@ -25,11 +25,9 @@ export interface IRevisionDocument
 /**
  * Result of bodyQueryByIds.
  * query: the Mongoose query filtered to valid ObjectId IDs only.
- * skippedIds: IDs that were excluded because they failed ObjectId validation.
  */
 export interface BodyQueryResult {
   readonly query: ReturnType<IRevisionModel['find']>;
-  readonly skippedIds: ReadonlyArray<string>;
 }
 
 export interface IRevisionModel extends Model<IRevisionDocument> {
@@ -41,11 +39,10 @@ export interface IRevisionModel extends Model<IRevisionDocument> {
   findBodyById(id: string): Promise<IRevisionLean | null>;
 
   /**
-   * Returns a { query, skippedIds } result for { _id, body } over the given id list.
+   * Returns a { query } result for { _id, body } over the given id list.
    * Only IDs that pass mongoose.Types.ObjectId.isValid() are included in the query.
-   * skippedIds contains any IDs that were filtered out due to invalid format.
    * Enables memory-efficient streaming during bulk-upsert instruction processing.
-   * Usage: const { query, skippedIds } = RevisionModel.bodyQueryByIds(ids);
+   * Usage: const { query } = RevisionModel.bodyQueryByIds(ids);
    *        const cursor = query.cursor();
    *        for await (const doc of cursor) { ... }
    */
@@ -87,19 +84,9 @@ revisionSchema.statics.bodyQueryByIds = function (
   this: IRevisionModel,
   ids: ReadonlyArray<string>,
 ): BodyQueryResult {
-  const validIds: string[] = [];
-  const skippedIds: string[] = [];
-
-  for (const id of ids) {
-    if (mongoose.Types.ObjectId.isValid(id)) {
-      validIds.push(id);
-    } else {
-      skippedIds.push(id);
-    }
-  }
-
+  const validIds = ids.filter((id) => mongoose.Types.ObjectId.isValid(id));
   const query = this.find({ _id: { $in: validIds } }, { body: 1 });
-  return { query, skippedIds };
+  return { query };
 };
 
 // ---- Model export ----

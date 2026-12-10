@@ -2,7 +2,7 @@ import type { IUser } from '@growi/core';
 import type { NextFunction, Request, Response } from 'express';
 import express from 'express';
 import type { HydratedDocument, Model } from 'mongoose';
-import mongoose, { Types } from 'mongoose';
+import mongoose, { type Types } from 'mongoose';
 import request from 'supertest';
 
 import { getInstance } from '^/test/setup/crowi';
@@ -469,8 +469,6 @@ describe('GET /usernames', () => {
     createdUserIds.push(admin._id);
     const activity = await Activity.create({
       action: SupportedAction.ACTION_USER_LOGIN_WITH_LOCAL,
-      // Avoids collisions on the {user, target, action, createdAt} unique index.
-      target: new Types.ObjectId(),
       snapshot: { username: 'ghost-user' },
     });
     createdActivityIds.push(activity._id);
@@ -505,8 +503,6 @@ describe('GET /usernames', () => {
     createdUserIds.push(regular._id);
     const activity = await Activity.create({
       action: SupportedAction.ACTION_USER_LOGIN_WITH_LOCAL,
-      // Avoids collisions on the {user, target, action, createdAt} unique index.
-      target: new Types.ObjectId(),
       snapshot: { username: 'ghost-user' },
     });
     createdActivityIds.push(activity._id);
@@ -537,8 +533,6 @@ describe('GET /usernames', () => {
     createdUserIds.push(admin._id);
     const activity = await Activity.create({
       action: SupportedAction.ACTION_USER_LOGIN_WITH_LOCAL,
-      // Avoids collisions on the {user, target, action, createdAt} unique index.
-      target: new Types.ObjectId(),
       snapshot: { username: 'somejohnson' },
     });
     createdActivityIds.push(activity._id);

@@ -1,8 +1,8 @@
 # Testing Rules
 
-## Package Manager (CRITICAL)
+## Package Manager
 
-**NEVER use `npx` to run tests. ALWAYS use `pnpm`.**
+Run tests with `pnpm`, not `npx`.
 
 ```bash
 # ❌ WRONG
@@ -35,10 +35,43 @@ pnpm vitest run yjs.integ --repeat=10
 turbo run test --filter @growi/app
 ```
 
-## Essential Test Skills (MANDATORY)
+## Timeouts
 
-Whenever you **write** a test OR **review** a change that adds/modifies tests, you
-MUST consult both skills first — they are not optional background reading:
+When a test fails by timing out, do not fix it by raising the limit (the test's own
+timeout, `testTimeout` / `hookTimeout`, or a longer `waitFor`). First find what takes the
+time, then make the test do less: drop operations that are not needed to observe the
+behavior, share setup, or wait on the actual condition instead of a fixed delay. That
+neighboring tests already use a longer limit is not a reason.
+
+If a longer limit is really needed, say what takes how long and ask the user before
+changing it. When a subagent reports that it extended a timeout or added waiting, do not
+accept the change until it has explained what is slow and what could be removed; say so
+in the brief you give an implementer.
+
+## Tests That Fail Only When Run in Parallel
+
+Tests run in parallel to keep CI short. When a test fails only under parallel execution,
+do not fix it by turning parallelism off (`--no-file-parallelism`, `fileParallelism: false`,
+`describe.sequential`, or moving the file to a serial project). That hides what the tests
+share and gives the CI time back.
+
+Isolate what they share instead, per worker:
+
+- **Database**: give each worker its own database name, as `apps/app/test/setup/mongo/`
+  does with `VITEST_WORKER_ID`. A test that must empty whole collections gets a database
+  namespace of its own (`*.exclusive.integ.ts` in `apps/app/vitest.workspace.mts`), not a
+  serial run.
+- **A server under test**: start it in-process from the test setup, with its own port and
+  data directory per worker, and stop it in `afterAll`. Do not spawn and kill an OS
+  process from the tests, and do not add server start/stop steps to the CI workflow.
+
+If serial execution is really needed, say why isolation is not possible and ask the user
+before changing it.
+
+## Essential Test Skills
+
+Whenever you write a test or review a change that adds or modifies tests, consult
+both skills first:
 
 | Skill | Apply it to |
 |-------|-------------|

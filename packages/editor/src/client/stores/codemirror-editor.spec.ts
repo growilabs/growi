@@ -33,6 +33,7 @@ const buildEditor = (
     insertMarkdownElements: vi.fn(),
     insertPrefix: vi.fn(),
     foldDrawio: vi.fn(),
+    revealCaret: vi.fn(),
     ...overrides,
   }) as unknown as UseCodeMirrorEditor;
 

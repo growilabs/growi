@@ -8,9 +8,40 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type {
+  Admission,
+  RenameGate,
+} from '~/features/growi-vault/server/services/rename-gate';
+
 // ---------------------------------------------------------------------------
 // Imports from the barrel — this is the public API under test
 // ---------------------------------------------------------------------------
+// Every page is admitted at the path it was read at.
+vi.mock('~/features/growi-vault/server/services/rename-gate', async () => {
+  const { mock } = await import('vitest-mock-extended');
+  const { PageGrant } = await import('@growi/core');
+  const gate = mock<RenameGate>();
+  gate.admitMany.mockImplementation((pages) =>
+    Promise.resolve(
+      new Map<string, Admission>(
+        pages.map(({ id, path }) => [
+          id,
+          {
+            kind: 'write',
+            pagePath: path,
+            grantState: {
+              grant: PageGrant.GRANT_PUBLIC,
+              grantedGroups: [],
+              grantedUsers: [],
+            },
+          },
+        ]),
+      ),
+    ),
+  );
+  return { createRenameGate: () => gate };
+});
+
 import {
   type BootstrapStatus,
   createVaultResilienceLayer,
@@ -162,6 +193,69 @@ describe('createVaultResilienceLayer (resilience/index.ts barrel)', () => {
       await layer.initOnStartup();
 
       expect(deps.vaultSyncState.findOneAndUpdate).toHaveBeenCalled();
+    });
+
+    it('returns once every page has been read, without waiting for vault-manager to apply them', async () => {
+      const deps = makeDeps();
+      const page = {
+        _id: { toString: () => 'page-1' },
+        path: '/page-1',
+        revision: { toString: () => 'revision-1' },
+        grant: 1,
+        grantedGroups: [],
+        grantedUsers: [],
+      };
+      const pageModel = makePageModel();
+      pageModel.findOne.mockResolvedValue(page);
+      pageModel.find.mockReturnValue({
+        cursor: () => [page],
+      });
+      const namespaceMapper = makeNamespaceMapper();
+      namespaceMapper.computePageNamespaces.mockReturnValue({
+        current: ['public'],
+      });
+      // vault-manager has not applied the instruction until the test says so.
+      let applied = false;
+      const vaultInstruction = makeVaultInstruction();
+      vaultInstruction.findOne.mockImplementation(() =>
+        Promise.resolve({
+          _id: { toString: () => 'fake-id' },
+          processedAt: applied ? new Date() : null,
+        }),
+      );
+      const layer = createVaultResilienceLayer({
+        ...deps,
+        pageModel,
+        namespaceMapper,
+        vaultInstruction,
+      });
+
+      await layer.initOnStartup();
+
+      expect(deps.vaultSyncState.updateOne).toHaveBeenCalledWith(
+        { _id: 'singleton' },
+        expect.objectContaining({
+          $set: expect.objectContaining({ bootstrapState: 'verifying' }),
+        }),
+      );
+      expect(deps.vaultSyncState.updateOne).not.toHaveBeenCalledWith(
+        { _id: 'singleton' },
+        expect.objectContaining({
+          $set: expect.objectContaining({ bootstrapState: 'done' }),
+        }),
+      );
+
+      // Let the background wait finish before the test ends.
+      applied = true;
+      await vi.waitFor(() =>
+        expect(deps.vaultSyncState.updateOne).toHaveBeenCalledWith(
+          { _id: 'singleton' },
+          expect.objectContaining({
+            $set: expect.objectContaining({ bootstrapState: 'done' }),
+          }),
+        ),
+      );
+      await layer.stop();
     });
 
     it('starts the drift detector interval after bootstrap init', async () => {
