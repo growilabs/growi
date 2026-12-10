@@ -21,6 +21,14 @@ export type BootstrapState =
   | 'retrying'
   | 'escalated';
 
+/** An instruction that keeps failing in vault-manager and is being retried. */
+export interface VaultApplyRetry {
+  op: string;
+  attempts: number;
+  since: Date;
+  lastError: string;
+}
+
 /**
  * Plain interface for the vault_sync_state singleton document.
  *
@@ -119,6 +127,12 @@ export interface IVaultSyncState {
    */
   bootstrapStreamSnapshotMaxId: mongoose.Types.ObjectId | null;
 
+  /**
+   * The vault_reconcile_runs id of the reconcile run that this bootstrap waits
+   * on. Null until a bootstrap has started its run.
+   */
+  bootstrapRunId?: string | null;
+
   // -------------------------------------------------------------------------
   // apps/app owned fields (DriftSweeper writes these — requirement 5.3)
   // -------------------------------------------------------------------------
@@ -173,6 +187,19 @@ export interface IVaultSyncState {
    * apps/app MUST NOT write this field.
    */
   watcherInstanceId: string | null;
+
+  /**
+   * Format version of the vault content, written by vault-manager when a
+   * rebuild has wiped it. Absent on a vault never rebuilt with the placement
+   * list. apps/app MUST NOT write this field.
+   */
+  contentFormatVersion?: number | null;
+
+  /**
+   * The instruction vault-manager is retrying, or null when none is.
+   * apps/app MUST NOT write this field.
+   */
+  applyRetry?: VaultApplyRetry | null;
 }
 
 export interface VaultSyncStateDocument extends IVaultSyncState, Document {
@@ -239,6 +266,8 @@ const vaultSyncStateSchema = new Schema<
       default: null,
     },
 
+    bootstrapRunId: { type: String, default: null },
+
     // apps/app owned fields — drift sweeper (requirement 5.3)
     driftLastWatermark: { type: Date, default: null },
     driftLastSweepAt: { type: Date, default: null },
@@ -250,6 +279,20 @@ const vaultSyncStateSchema = new Schema<
     resumeToken: { type: Schema.Types.Mixed, default: null },
     lastProcessedAt: { type: Date, default: null },
     watcherInstanceId: { type: String, default: null },
+    // No defaults: apps/app never writes these, so an upsert must not add them.
+    contentFormatVersion: { type: Number },
+    applyRetry: {
+      type: new Schema(
+        {
+          op: { type: String, required: true },
+          attempts: { type: Number, required: true },
+          since: { type: Date, required: true },
+          lastError: { type: String, required: true },
+        },
+        { _id: false },
+      ),
+      default: undefined,
+    },
   },
   {
     collection: 'vault_sync_state',

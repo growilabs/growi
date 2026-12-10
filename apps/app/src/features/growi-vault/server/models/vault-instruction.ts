@@ -1,7 +1,11 @@
-import type {
-  LegacyVaultInstructionOp,
-  VaultInstructionDoc,
-  VaultInstructionPayload,
+import {
+  LEGACY_VAULT_INSTRUCTION_OPS,
+  type LegacyVaultInstructionOp,
+  VAULT_INSTRUCTION_OPS,
+  type VaultInstructionDoc,
+  type VaultInstructionOp,
+  type VaultInstructionPayload,
+  type VaultReconcileScope,
 } from '@growi/core/dist/interfaces/vault';
 import type { Document, Model } from 'mongoose';
 import mongoose, { Schema } from 'mongoose';
@@ -20,9 +24,11 @@ const { ObjectId } = mongoose.Schema.Types;
  * @growi/core uses string for cross-package portability (serialised form).
  */
 export interface VaultInstructionDocument
-  extends Omit<VaultInstructionDoc, '_id'>,
+  extends Omit<VaultInstructionDoc, '_id' | 'op' | 'payload'>,
     Document {
   _id: mongoose.Types.ObjectId;
+  op: LegacyVaultInstructionOp | VaultInstructionOp;
+  payload: StoredPayload;
 }
 
 export interface VaultInstructionModel
@@ -41,11 +47,32 @@ const bulkUpsertEntrySchema = new Schema(
   { _id: false },
 );
 
+const reconcileScopeSchema = new Schema<VaultReconcileScope>(
+  {
+    kind: {
+      type: String,
+      enum: ['all', 'subtree', 'page'] satisfies VaultReconcileScope['kind'][],
+      required: true,
+    },
+    pagePath: { type: String },
+  },
+  { _id: false },
+);
+
+/** The fields of every payload shape, legacy and placement, in one document. */
+type StoredPayload = VaultInstructionPayload & {
+  pageIds?: string[];
+  runId?: string;
+  scope?: VaultReconcileScope;
+  /** null for system runs. */
+  maxPages?: number | null;
+};
+
 /**
  * Sub-schema for the payload embedded in each vault instruction.
  * All fields are optional — the applicable subset depends on the op type.
  */
-const payloadSchema = new Schema<VaultInstructionPayload>(
+const payloadSchema = new Schema<StoredPayload>(
   {
     /** Target namespace; undefined when op === 'reset-all'. */
     namespace: { type: String },
@@ -61,6 +88,11 @@ const payloadSchema = new Schema<VaultInstructionPayload>(
     oldPrefix: { type: String },
     /** New path prefix for rename-prefix instructions. */
     newPrefix: { type: String },
+    // Placement ops; no defaults, so a payload carries only what was written.
+    pageIds: { type: [String], default: undefined },
+    runId: { type: String },
+    scope: { type: reconcileScopeSchema, default: undefined },
+    maxPages: { type: Number },
   },
   { _id: false },
 );
@@ -81,13 +113,7 @@ const vaultInstructionSchema = new Schema<
   {
     op: {
       type: String,
-      enum: [
-        'upsert',
-        'bulk-upsert',
-        'remove',
-        'rename-prefix',
-        'reset-all',
-      ] satisfies LegacyVaultInstructionOp[],
+      enum: [...LEGACY_VAULT_INSTRUCTION_OPS, ...VAULT_INSTRUCTION_OPS],
       required: true,
     },
     payload: { type: payloadSchema, required: true },

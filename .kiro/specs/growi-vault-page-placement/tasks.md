@@ -21,7 +21,7 @@
   - 完了の状態: 本物の MongoDB を使うモデルのテストで、広げる → 狭める、主張しているページの検索、範囲での読み出し、primary からの読み取りが確かめられ、既存の結合テストも通る
   - _Requirements: 2.6, 2.8, 4.1, 6.5_
 
-- [ ] 1.3 apps/app の側のデータの置き場を用意する
+- [x] 1.3 apps/app の側のデータの置き場を用意する
   - vault-manager が書く突合の記録を読むだけのモデルを足す
   - 同期の状態に、bootstrap の突合の ID と、vault-manager が書く中身の形式のバージョン・再試行の状態を読む欄を足す
   - apps/app の側の指示のスキーマの種類の一覧に、新しい 3 種類を足す（古い種類も受け付けたまま）
@@ -211,3 +211,5 @@
 - 1.2: `widen` は `pagePath` を新しく作るときだけ書き、既存の文書では「最後に置いたときのパス」を `narrow` まで残す（改名で narrow の前に止まっても、古いパスの配下の突合で見つかるようにするため）。
 - 1.2: `grant` が無い `pages` の文書は、既定値を当てずに `PageRecord.grant` が undefined のまま渡る。前の作りも lean で読んでどこにも置いていなかったので、規則（2.1）は「知らない権限」として配置先なしにし、テストに含める。
 - 1.2: vault-manager の DB を使うテストは `src/__tests__/*.integ.ts` に置く（`test:integ` はそこしか回さない）。指示の文書の TS の型（`IVaultInstructionDocument.op`）は古い op のままで、3.2 で広げる。
+- 1.3: apps/app の突合の記録のモデルに「走っている」だけを引くメソッドは置かない。同時数を数える側（5.4）は `findByRunIds` の結果を `status === 'running'` で絞る。
+- 1.3: `VaultApplyRetry` の型と、突合の記録を view に直す変換が両アプリに別々にある。3.2・3.3 で `/health` に `applyRetry` を出すときに、形を `@growi/core` へ寄せる。
