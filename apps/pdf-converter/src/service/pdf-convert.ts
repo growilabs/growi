@@ -276,7 +276,8 @@ class PdfConvertService implements OnInit {
   private async convertHtmlToPdf(pageInfo: PageInfo): Promise<Buffer> {
     const executeConvert = async (retries: number): Promise<Buffer> => {
       try {
-        return this.puppeteerCluster?.execute(pageInfo);
+        // await here so that a rejection is caught and retried below
+        return await this.puppeteerCluster?.execute(pageInfo);
       } catch (err) {
         if (retries > 0) {
           this.logger.error(
