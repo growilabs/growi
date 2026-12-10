@@ -1,5 +1,16 @@
 # @growi/vault-manager
 
+## 1.2.0
+
+### Minor Changes
+
+- [#12510](https://github.com/growilabs/growi/pull/12510) [`b300354`](https://github.com/growilabs/growi/commit/b3003549268b1f7a2f23a9afd16ecb0fbed13aca) Thanks [@yuki-takei](https://github.com/yuki-takei)! - vault-manager no longer runs out of memory or slows to minutes per instruction while it applies a large bootstrap. Trees are read through a long-lived `git cat-file --batch` process instead of loading whole pack files into memory, each bulk-upsert writes every changed directory once and one at a time, and revision bodies are streamed. The V8 heap is now limited to 25% of the container's memory limit unless `V8_MAX_HEAP_SIZE` (MB) is set; give the container 512Mi or more.
+
+### Patch Changes
+
+- Updated dependencies [[`378b0bc`](https://github.com/growilabs/growi/commit/378b0bcc8fab3d243fd7416d505bdacc50309af8)]:
+  - @growi/core@3.4.2
+
 ## 1.1.10
 
 ### Patch Changes
