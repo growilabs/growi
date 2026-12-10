@@ -1430,7 +1430,7 @@
   },
   "chat_integration": {
     "connection_lost": {
-      "detail": "proxy 不再接受此 GROWI。聊天一侧可能已解除配对（例如执行了 `unregister`），因此通知和命令无法使用。时钟偏差或密钥不一致也可能导致相同状态。要在 GROWI 一侧清理此连接，请打开“此连接的设置”并点击“断开”，也可以重新尝试配对。"
+      "detail": "proxy 不再接受此 GROWI。聊天一侧可能已解除配对（例如执行了 <code>unregister</code>），因此通知和命令无法使用。时钟偏差或密钥不一致也可能导致相同状态。要在 GROWI 一侧清理此连接，请打开“此连接的设置”并点击“断开”，也可以重新尝试配对。"
     },
     "permissions": {
       "creates_pages_notice": "此命令可能会在 GROWI 中创建页面。请仅在允许创建页面的位置（频道或私信）中启用。",
@@ -1560,7 +1560,7 @@
       "already_paired": {
         "title": "此聊天服务的工作区已与此 GROWI 连接。",
         "step_check_list": "请查看连接列表。",
-        "step_unregister": "如果列表中没有有效的连接，则代理端仍保留着注册信息。请在聊天服务中执行 `unregister`，然后使用新的注册码重试。"
+        "step_unregister": "如果列表中没有有效的连接，则代理端仍保留着注册信息。请在聊天服务中执行 <code>unregister</code>，然后使用新的注册码重试。"
       },
       "relation_already_known": {
         "title": "此连接已经注册。",
@@ -1630,7 +1630,7 @@
       },
       "notes": {
         "heading": "注意",
-        "body": "断开仅在 GROWI 一侧生效，聊天服务一侧的注册信息仍会保留。如需重新连接，请先在聊天服务中执行 `unregister`。"
+        "body": "断开仅在 GROWI 一侧生效，聊天服务一侧的注册信息仍会保留。如需重新连接，请先在聊天服务中执行 <code>unregister</code>。"
       },
       "cancel": "取消",
       "confirm": "断开",
@@ -1647,7 +1647,7 @@
       "capabilities_load_failed": "无法获取可用功能。",
       "settings_toggle": "此连接的设置",
       "removal_date": "将于 {{date}} 自动删除（断开后 {{days}} 天）。",
-      "reconnect_steps": "如需重新连接，请先在聊天服务中执行 `unregister`，然后使用新的注册码添加连接。"
+      "reconnect_steps": "如需重新连接，请先在聊天服务中执行 <code>unregister</code>，然后使用新的注册码添加连接。"
     },
     "connections": {
       "empty": "暂无连接。您可以通过“添加连接”与聊天服务集成。"
@@ -1655,9 +1655,9 @@
     "encryption_warning": {
       "title": "无法使用聊天集成",
       "description": "GROWI 会对用于签名聊天集成请求的私钥进行加密保存。在配置加密密钥之前，无法添加连接，之前添加的连接的私钥也无法使用。",
-      "reason_unset": "未设置 {{name}}。请将其设置为经 base64 编码的 32 字节随机值。",
-      "reason_invalid_key": "已设置 {{name}}，但它不是有效的密钥。它必须是经 base64 编码的 32 字节随机值。",
-      "reason_invalid_generation": "已设置 {{name}}，但它不是大于或等于 1 的整数。",
+      "reason_unset": "未设置 <code>{{name}}</code>。请将其设置为经 base64 编码的 32 字节随机值。",
+      "reason_invalid_key": "已设置 <code>{{name}}</code>，但它不是有效的密钥。它必须是经 base64 编码的 32 字节随机值。",
+      "reason_invalid_generation": "已设置 <code>{{name}}</code>，但它不是大于或等于 1 的整数。",
       "generate_hint": "可以使用以下命令生成：",
       "restart": "更改环境变量后，请重新启动 GROWI。"
     }

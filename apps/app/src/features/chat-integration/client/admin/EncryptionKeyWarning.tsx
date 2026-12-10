@@ -1,6 +1,7 @@
 import type { JSX } from 'react';
 import { useTranslation } from 'next-i18next';
 
+import { InlineMarkupText } from './InlineMarkupText';
 import type { EncryptionStatus } from './types';
 
 const ENCRYPTION_KEY_ENV_NAME = 'CHAT_INTEGRATION_KEY_ENCRYPTION_KEY';
@@ -57,7 +58,9 @@ export const EncryptionKeyWarning = ({
       <p className="mb-2">
         {t('chat_integration.encryption_warning.description')}
       </p>
-      <p className="mb-2">{describeProblem()}</p>
+      <p className="mb-2">
+        <InlineMarkupText text={describeProblem()} />
+      </p>
       {needsNewKey && (
         <p className="mb-2">
           {t('chat_integration.encryption_warning.generate_hint')}{' '}

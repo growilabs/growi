@@ -9,6 +9,7 @@ import {
   UNPAIRED_RETENTION_MS,
 } from '../../../unpaired-retention';
 import { fetchCapabilitiesFor, fetchConnectionStatusFor } from '../api';
+import { InlineMarkupText } from '../InlineMarkupText';
 import {
   deriveRelationBadge,
   type RelationBadge,
@@ -107,7 +108,11 @@ export const ConnectionCard = ({
               })}
             </p>
           )}
-          <p className="mb-0">{t('chat_integration.card.reconnect_steps')}</p>
+          <p className="mb-0">
+            <InlineMarkupText
+              text={t('chat_integration.card.reconnect_steps')}
+            />
+          </p>
         </>
       )}
 
@@ -119,7 +124,9 @@ export const ConnectionCard = ({
             </span>
             {isConnectionLost && (
               <span className="text-danger">
-                {t('chat_integration.connection_lost.detail')}
+                <InlineMarkupText
+                  text={t('chat_integration.connection_lost.detail')}
+                />
               </span>
             )}
             {connectionStatusError != null && !isConnectionLost && (

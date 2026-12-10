@@ -1428,7 +1428,7 @@
   },
   "chat_integration": {
     "connection_lost": {
-      "detail": "Le proxy n'accepte plus ce GROWI. L'association a peut-être été supprimée côté chat (par exemple avec `unregister`) : les notifications et les commandes sont alors indisponibles. Un décalage d'horloge ou une clé différente peut produire le même état. Pour nettoyer cette connexion côté GROWI, ouvrez « Paramètres de cette connexion » et cliquez sur « Déconnecter », ou essayez de refaire l'association."
+      "detail": "Le proxy n'accepte plus ce GROWI. L'association a peut-être été supprimée côté chat (par exemple avec <code>unregister</code>) : les notifications et les commandes sont alors indisponibles. Un décalage d'horloge ou une clé différente peut produire le même état. Pour nettoyer cette connexion côté GROWI, ouvrez « Paramètres de cette connexion » et cliquez sur « Déconnecter », ou essayez de refaire l'association."
     },
     "permissions": {
       "creates_pages_notice": "Cette commande peut créer des pages dans GROWI. Ne l'autorisez que dans les endroits (canaux ou messages privés) où la création de pages est acceptable.",
@@ -1558,7 +1558,7 @@
       "already_paired": {
         "title": "Cet espace de travail du service de discussion est déjà connecté à ce GROWI.",
         "step_check_list": "Consultez la liste des connexions.",
-        "step_unregister": "S'il n'y a aucune connexion active dans la liste, un enregistrement subsiste côté proxy. Exécutez `unregister` dans le service de discussion, puis réessayez avec un nouveau code d'enregistrement."
+        "step_unregister": "S'il n'y a aucune connexion active dans la liste, un enregistrement subsiste côté proxy. Exécutez <code>unregister</code> dans le service de discussion, puis réessayez avec un nouveau code d'enregistrement."
       },
       "relation_already_known": {
         "title": "Cette connexion est déjà enregistrée.",
@@ -1628,7 +1628,7 @@
       },
       "notes": {
         "heading": "Remarques",
-        "body": "La déconnexion ne s’applique que côté GROWI ; l’enregistrement côté service de discussion subsiste. Pour vous reconnecter, exécutez d’abord `unregister` dans le service de discussion."
+        "body": "La déconnexion ne s’applique que côté GROWI ; l’enregistrement côté service de discussion subsiste. Pour vous reconnecter, exécutez d’abord <code>unregister</code> dans le service de discussion."
       },
       "cancel": "Annuler",
       "confirm": "Déconnecter",
@@ -1645,7 +1645,7 @@
       "capabilities_load_failed": "Impossible de récupérer les fonctionnalités disponibles.",
       "settings_toggle": "Paramètres de cette connexion",
       "removal_date": "Supprimée automatiquement le {{date}} ({{days}} jours après la déconnexion).",
-      "reconnect_steps": "Pour vous reconnecter, exécutez `unregister` dans le service de discussion, puis ajoutez une connexion avec un nouveau code d'enregistrement."
+      "reconnect_steps": "Pour vous reconnecter, exécutez <code>unregister</code> dans le service de discussion, puis ajoutez une connexion avec un nouveau code d'enregistrement."
     },
     "connections": {
       "empty": "Il n'y a aucune connexion. Vous pouvez vous intégrer à un service de discussion depuis « Ajouter une connexion »."
@@ -1653,9 +1653,9 @@
     "encryption_warning": {
       "title": "L'intégration de chat n'est pas disponible",
       "description": "GROWI chiffre les clés privées avec lesquelles il signe les requêtes de l'intégration de chat. Tant que la clé de chiffrement n'est pas configurée, aucune connexion ne peut être ajoutée et les clés privées des connexions ajoutées précédemment ne peuvent pas non plus être utilisées.",
-      "reason_unset": "La variable {{name}} n'est pas définie. Définissez-la sur 32 octets aléatoires encodés en base64.",
-      "reason_invalid_key": "La variable {{name}} est définie, mais sa valeur n'est pas une clé valide. Cette valeur doit contenir 32 octets aléatoires encodés en base64.",
-      "reason_invalid_generation": "La variable {{name}} est définie, mais sa valeur n'est pas un nombre entier supérieur ou égal à 1.",
+      "reason_unset": "La variable <code>{{name}}</code> n'est pas définie. Définissez-la sur 32 octets aléatoires encodés en base64.",
+      "reason_invalid_key": "La variable <code>{{name}}</code> est définie, mais sa valeur n'est pas une clé valide. Cette valeur doit contenir 32 octets aléatoires encodés en base64.",
+      "reason_invalid_generation": "La variable <code>{{name}}</code> est définie, mais sa valeur n'est pas un nombre entier supérieur ou égal à 1.",
       "generate_hint": "Vous pouvez en générer une avec :",
       "restart": "Redémarrez GROWI après avoir modifié l'environnement."
     }

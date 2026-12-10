@@ -7,6 +7,7 @@ import { toastSuccess } from '~/client/util/toastr';
 
 import { UNPAIRED_RETENTION_DAYS } from '../../../unpaired-retention';
 import { unpairRelationFor } from '../api';
+import { InlineMarkupText } from '../InlineMarkupText';
 
 const KEY = 'chat_integration.disconnect';
 
@@ -88,7 +89,9 @@ export const DisconnectModal = ({
         <h3 className="h6 fw-bold">{t(`${KEY}.remain.heading`)}</h3>
         <p>{t(`${KEY}.remain.body`, { days: UNPAIRED_RETENTION_DAYS })}</p>
         <h3 className="h6 fw-bold">{t(`${KEY}.notes.heading`)}</h3>
-        <p className="mb-0">{t(`${KEY}.notes.body`)}</p>
+        <p className="mb-0">
+          <InlineMarkupText text={t(`${KEY}.notes.body`)} />
+        </p>
       </ModalBody>
       <ModalFooter>
         <button

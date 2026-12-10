@@ -1431,7 +1431,7 @@
   },
   "chat_integration": {
     "connection_lost": {
-      "detail": "proxy가 더 이상 이 GROWI를 받아들이지 않습니다. 채팅 쪽에서 연결이 해제되었을 수 있으며(예: `unregister`), 알림과 명령을 사용할 수 없습니다. 시계 차이나 키 불일치로도 같은 상태가 될 수 있습니다. GROWI 쪽에서 이 연결을 정리하려면 \"이 연결의 설정\"을 열고 \"연결 해제\"를 누르거나, 다시 페어링을 시도하세요."
+      "detail": "proxy가 더 이상 이 GROWI를 받아들이지 않습니다. 채팅 쪽에서 연결이 해제되었을 수 있으며(예: <code>unregister</code>), 알림과 명령을 사용할 수 없습니다. 시계 차이나 키 불일치로도 같은 상태가 될 수 있습니다. GROWI 쪽에서 이 연결을 정리하려면 \"이 연결의 설정\"을 열고 \"연결 해제\"를 누르거나, 다시 페어링을 시도하세요."
     },
     "permissions": {
       "creates_pages_notice": "이 명령은 GROWI에 페이지를 만들 수 있습니다. 페이지 생성을 허용해도 되는 곳(채널 또는 DM)에서만 허용하세요.",
@@ -1561,7 +1561,7 @@
       "already_paired": {
         "title": "이 채팅 서비스의 워크스페이스는 이미 이 GROWI와 연결되어 있습니다.",
         "step_check_list": "연결 목록을 확인하세요.",
-        "step_unregister": "목록에 유효한 연결이 없다면 프록시 쪽 등록이 남아 있는 것입니다. 채팅 서비스에서 `unregister`를 실행한 뒤 새 등록 코드로 다시 시도하세요."
+        "step_unregister": "목록에 유효한 연결이 없다면 프록시 쪽 등록이 남아 있는 것입니다. 채팅 서비스에서 <code>unregister</code>를 실행한 뒤 새 등록 코드로 다시 시도하세요."
       },
       "relation_already_known": {
         "title": "이 연결은 이미 등록되어 있습니다.",
@@ -1631,7 +1631,7 @@
       },
       "notes": {
         "heading": "참고",
-        "body": "연결 해제는 GROWI 쪽에만 반영되며, 채팅 서비스 쪽 등록은 남아 있습니다. 다시 연결하려면 먼저 채팅 서비스에서 `unregister`를 실행하세요."
+        "body": "연결 해제는 GROWI 쪽에만 반영되며, 채팅 서비스 쪽 등록은 남아 있습니다. 다시 연결하려면 먼저 채팅 서비스에서 <code>unregister</code>를 실행하세요."
       },
       "cancel": "취소",
       "confirm": "연결 해제",
@@ -1648,7 +1648,7 @@
       "capabilities_load_failed": "사용 가능한 기능을 가져오지 못했습니다.",
       "settings_toggle": "이 연결의 설정",
       "removal_date": "{{date}}에 자동으로 삭제됩니다(연결 해제 후 {{days}}일).",
-      "reconnect_steps": "다시 연결하려면 채팅 서비스에서 `unregister`를 실행한 뒤, 새 등록 코드로 연결을 추가하세요."
+      "reconnect_steps": "다시 연결하려면 채팅 서비스에서 <code>unregister</code>를 실행한 뒤, 새 등록 코드로 연결을 추가하세요."
     },
     "connections": {
       "empty": "연결이 없습니다. '연결 추가'에서 채팅 서비스와 연동할 수 있습니다."
@@ -1656,9 +1656,9 @@
     "encryption_warning": {
       "title": "채팅 연동을 사용할 수 없습니다",
       "description": "GROWI는 채팅 연동 요청에 서명하는 개인 키를 암호화하여 저장합니다. 암호화 키를 설정하기 전까지는 연결을 추가할 수 없으며, 이전에 추가한 연결의 개인 키도 사용할 수 없습니다.",
-      "reason_unset": "{{name}}이(가) 설정되지 않았습니다. base64로 인코딩한 32바이트 임의 값을 설정하세요.",
-      "reason_invalid_key": "{{name}}이(가) 설정되어 있지만 유효한 키가 아닙니다. base64로 인코딩한 32바이트 임의 값이어야 합니다.",
-      "reason_invalid_generation": "{{name}}이(가) 설정되어 있지만 1 이상의 정수가 아닙니다.",
+      "reason_unset": "<code>{{name}}</code>이(가) 설정되지 않았습니다. base64로 인코딩한 32바이트 임의 값을 설정하세요.",
+      "reason_invalid_key": "<code>{{name}}</code>이(가) 설정되어 있지만 유효한 키가 아닙니다. base64로 인코딩한 32바이트 임의 값이어야 합니다.",
+      "reason_invalid_generation": "<code>{{name}}</code>이(가) 설정되어 있지만 1 이상의 정수가 아닙니다.",
       "generate_hint": "다음 명령으로 생성할 수 있습니다:",
       "restart": "환경 변수를 변경한 후 GROWI를 다시 시작하세요."
     }

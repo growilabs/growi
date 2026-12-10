@@ -1442,7 +1442,7 @@
   },
   "chat_integration": {
     "connection_lost": {
-      "detail": "The proxy no longer accepts this GROWI. The pairing may have been removed on the chat side (for example with `unregister`), so notifications and commands are unavailable. A clock difference or a key mismatch can cause the same state. To clean up this connection on the GROWI side, open \"Connection settings\" and press \"Disconnect\", or try pairing again."
+      "detail": "The proxy no longer accepts this GROWI. The pairing may have been removed on the chat side (for example with <code>unregister</code>), so notifications and commands are unavailable. A clock difference or a key mismatch can cause the same state. To clean up this connection on the GROWI side, open \"Connection settings\" and press \"Disconnect\", or try pairing again."
     },
     "permissions": {
       "creates_pages_notice": "This command can create pages in GROWI. Allow it only in places (channels or DMs) where creating pages is acceptable.",
@@ -1572,7 +1572,7 @@
       "already_paired": {
         "title": "This chat service workspace is already connected to this GROWI.",
         "step_check_list": "Check the list of connections.",
-        "step_unregister": "If there is no active connection in the list, a registration remains on the proxy side. Run `unregister` in the chat service, then try again with a new registration code."
+        "step_unregister": "If there is no active connection in the list, a registration remains on the proxy side. Run <code>unregister</code> in the chat service, then try again with a new registration code."
       },
       "relation_already_known": {
         "title": "This connection is already registered.",
@@ -1642,7 +1642,7 @@
       },
       "notes": {
         "heading": "Notes",
-        "body": "Disconnecting only takes effect on the GROWI side; the registration on the chat service side remains. To reconnect, first run `unregister` in the chat service."
+        "body": "Disconnecting only takes effect on the GROWI side; the registration on the chat service side remains. To reconnect, first run <code>unregister</code> in the chat service."
       },
       "cancel": "Cancel",
       "confirm": "Disconnect",
@@ -1659,7 +1659,7 @@
       "capabilities_load_failed": "What this service can do could not be loaded.",
       "settings_toggle": "Connection settings",
       "removal_date": "Removed automatically on {{date}} ({{days}} days after disconnection).",
-      "reconnect_steps": "To reconnect, run `unregister` in the chat service, then add a connection with a new registration code."
+      "reconnect_steps": "To reconnect, run <code>unregister</code> in the chat service, then add a connection with a new registration code."
     },
     "connections": {
       "empty": "There are no connections. You can integrate with a chat service from \"Add connection\"."
@@ -1667,9 +1667,9 @@
     "encryption_warning": {
       "title": "Chat integration is not available",
       "description": "GROWI encrypts the private keys it signs chat integration requests with. Until the encryption key is configured, no connection can be added, and the private keys of connections added earlier cannot be used either.",
-      "reason_unset": "{{name}} is not set. Set it to 32 random bytes, base64-encoded.",
-      "reason_invalid_key": "{{name}} is set, but it is not a valid key. It must be 32 random bytes, base64-encoded.",
-      "reason_invalid_generation": "{{name}} is set, but it is not a whole number of 1 or more.",
+      "reason_unset": "<code>{{name}}</code> is not set. Set it to 32 random bytes, base64-encoded.",
+      "reason_invalid_key": "<code>{{name}}</code> is set, but it is not a valid key. It must be 32 random bytes, base64-encoded.",
+      "reason_invalid_generation": "<code>{{name}}</code> is set, but it is not a whole number of 1 or more.",
       "generate_hint": "Generate one with:",
       "restart": "Restart GROWI after changing the environment."
     }

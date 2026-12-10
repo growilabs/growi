@@ -1,5 +1,7 @@
 import type { JSX } from 'react';
 
+import { InlineMarkupText } from '../InlineMarkupText';
+
 /** Failure notice shown inside the add-connection modal: a heading and, when there is something to try, ordered steps. */
 export const PairingFailureAlert = ({
   title,
@@ -13,7 +15,9 @@ export const PairingFailureAlert = ({
     {steps.length > 0 && (
       <ol className="mb-0 ps-3">
         {steps.map((step) => (
-          <li key={step}>{step}</li>
+          <li key={step}>
+            <InlineMarkupText text={step} />
+          </li>
         ))}
       </ol>
     )}
