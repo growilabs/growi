@@ -87,8 +87,8 @@ export const ConnectionCard = ({
       data-testid="grw-chat-integration-relation-row"
     >
       <div className="d-flex justify-content-between align-items-center mb-2">
-        <div>
-          <strong>{name}</strong>
+        <div className="d-flex align-items-baseline">
+          <strong className="fs-5">{name}</strong>
           <span className="text-muted ms-2">
             {describePlatform(relation.platform)}
           </span>
