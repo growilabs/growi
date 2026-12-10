@@ -82,17 +82,25 @@ type OpenArgs = {
   keywordOnInit?: string;
   onSearchOverride?: (keyword: string) => void;
   isSearchScopeChildrenAsDefault?: boolean;
+  swrCache?: Map<unknown, unknown>;
 };
 
 const renderOpenedModal = ({
   keywordOnInit,
   onSearchOverride,
   isSearchScopeChildrenAsDefault = false,
+  swrCache,
 }: OpenArgs = {}) => {
   const store = createStore();
   store.set(isSearchScopeChildrenAsDefaultAtom, isSearchScopeChildrenAsDefault);
   const wrapper = ({ children }: { children: React.ReactNode }) => (
-    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+    <SWRConfig
+      value={{
+        provider: () => swrCache ?? new Map(),
+        dedupingInterval: 0,
+        shouldRetryOnError: false,
+      }}
+    >
       <Provider store={store}>{children}</Provider>
     </SWRConfig>
   );
@@ -108,7 +116,10 @@ const renderOpenedModal = ({
 
   render(<SearchModal />, { wrapper });
 
-  return { status: () => result.current.status };
+  return {
+    status: () => result.current.status,
+    actions: () => result.current.actions,
+  };
 };
 
 const recordedKeywords = (): unknown[] =>
@@ -122,8 +133,7 @@ const buildHistory = (id: string, keyword: string): ISearchHistory => ({
 
 const HISTORY_SECTION_TITLE = 'search_history.title';
 
-const optionTexts = (): (string | null)[] =>
-  screen.getAllByRole('option').map((option) => option.textContent);
+const getOptions = (): HTMLElement[] => screen.getAllByRole('option');
 
 // Let the history fetch settle (resolve, reject, or stay pending) before asserting absence
 const flushHistoryFetch = async (): Promise<void> => {
@@ -385,14 +395,16 @@ describe('SearchModal search history recording', () => {
 
       await screen.findByText(HISTORY_SECTION_TITLE);
 
-      const options = optionTexts();
-      expect(options).toHaveLength(11);
-      expect(options[0]).toContain(
-        'search_method_menu_item.only_children_of_this_tree',
-      );
-      expect(options.slice(1)).toEqual(
-        Array.from({ length: 10 }, (_, i) => `historykeyword-${i}`),
-      );
+      const [methodItem, ...historyRows] = getOptions();
+      expect(historyRows).toHaveLength(10);
+      expect(
+        within(methodItem).getByText(
+          'search_method_menu_item.only_children_of_this_tree',
+        ),
+      ).toBeTruthy();
+      historyRows.forEach((row, i) => {
+        expect(within(row).getByText(`keyword-${i}`)).toBeTruthy();
+      });
     });
 
     it('hides the histories once something is typed, leaving the existing items as before', async () => {
@@ -455,7 +467,28 @@ describe('SearchModal search history recording', () => {
       await flushHistoryFetch();
 
       expect(screen.queryByText(HISTORY_SECTION_TITLE)).toBeNull();
-      expect(optionTexts()).toHaveLength(1);
+      expect(getOptions()).toHaveLength(1);
+    });
+
+    it('does not show a previously fetched list when the refetch on the next opening fails', async () => {
+      const swrCache = new Map<unknown, unknown>();
+      mocks.getSearchHistories.mockResolvedValueOnce([
+        buildHistory('h1', 'previous'),
+      ]);
+      const { actions } = renderOpenedModal({ swrCache });
+      await screen.findByText(HISTORY_SECTION_TITLE);
+
+      act(() => actions().close());
+      await waitFor(() => expect(screen.queryByRole('option')).toBeNull());
+
+      mocks.getSearchHistories.mockRejectedValue(new Error('failed'));
+      act(() => actions().open());
+      await flushHistoryFetch();
+
+      expect(mocks.getSearchHistories).toHaveBeenCalledTimes(2);
+      expect(screen.queryByText(HISTORY_SECTION_TITLE)).toBeNull();
+      expect(screen.queryByText('previous')).toBeNull();
+      expect(getOptions()).toHaveLength(1);
     });
 
     it.each([
@@ -494,6 +527,25 @@ describe('SearchModal search history recording', () => {
       expect(mocks.routerPush).toHaveBeenCalledWith(
         `/_search?q=${encodeURIComponent('prefix:/foo/bar ')}`,
       );
+    });
+  });
+
+  describe('keyboard navigation with a typed keyword', () => {
+    it('keeps the page results after the three search method items, without the history section', async () => {
+      mocks.getSearchHistories.mockResolvedValue([
+        buildHistory('h1', 'previous'),
+      ]);
+      renderOpenedModal();
+      await screen.findByText('previous');
+
+      typeKeyword('hello');
+      await userEvent.type(
+        getInput(),
+        '{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{Enter}',
+      );
+
+      expect(screen.queryByText(HISTORY_SECTION_TITLE)).toBeNull();
+      expect(mocks.routerPush).toHaveBeenCalledWith('page-id-1');
     });
   });
 

@@ -51,11 +51,11 @@ const SearchModalSubstance = (props: Props): JSX.Element => {
   const router = useRouter();
 
   // Mounted only while the modal is open, so each opening refetches the latest histories
-  const { data: searchHistories } = useSWRxSearchHistories(
-    isSearchHistoryEnabled,
-  );
+  const { data: searchHistories, error: searchHistoriesError } =
+    useSWRxSearchHistories(isSearchHistoryEnabled);
+  // SWR keeps the previous data when a revalidation fails, so the error must be checked too
   const visibleSearchHistories =
-    searchInput.trim().length === 0
+    searchInput.trim().length === 0 && searchHistoriesError == null
       ? (searchHistories ?? []).slice(0, SEARCH_HISTORY_DISPLAY_LIMIT)
       : [];
 
