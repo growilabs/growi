@@ -599,10 +599,11 @@ export const readCallerContext: (
 
 - `MCP_TOOL_DECLARATIONS` が、公開するツールの唯一の一覧である。ツールを足すときは、宣言を 1 つ足す。実行役は変えない。
 - `registerMcpTools(server, declarations, caller, deps)` が、宣言ごとに `server.registerTool(name, { title, description, inputSchema, outputSchema, annotations }, callback)` を呼ぶ。コールバックは次の手順で動く。
-  1. `caller` が `null`（呼び出し元を取り出せなかった）なら、宣言の `fallbackOutput` を返す。
+  1. 呼び出しを info のログに残す（利用者の ID、ツールの名前、IP）。
   2. `deps.recordActivity(caller, declaration.action)` を待つ。失敗しても続ける。
   3. `declaration.run(caller, input, deps)` を呼ぶ。例外が出たら、ログに残して `fallbackOutput` を返す。
-  4. 出力を、`structuredContent` と、その JSON の文字列を入れた `content`（テキスト）の両方で返す。
+  4. 出力を、`structuredContent` と、その JSON の文字列を入れた `content`（テキスト）の両方で返す。出力の `result` が宣言の `errorResults` にあれば、`isError: true` を付ける。
+- `caller` は、必ずある（型に `null` を持たない）。呼び出し元を取り出せなかった場合は、ここに来る前に、GrowiMcpServerFactory が例外を投げる。
 - ツールの名前は、`registerTool` の第 1 引数で決まる。宣言の `name` を渡す。
 - SDK は、ツールのコールバックが例外を投げると、`err.message` をそのまま結果に入れる（検証で確認）。手順 3 の封じ込めは、これを防ぐために要る。
 - 一覧は静的な宣言なので、GROWI の全文検索の設定によって変わらない（3.9）。
@@ -636,14 +637,14 @@ export type McpToolDeclaration<TInput, TOutput> = {
   ) => Promise<TOutput>;
   // ツールが役目を果たせなかったことを表す result の値。この値の出力には isError を付ける
   readonly errorResults: readonly TOutput['result'][];
-  // run が例外を投げたとき、または呼び出し元を取り出せないときに返す、固定の出力
+  // run が例外を投げたときに返す、固定の出力
   readonly fallbackOutput: TOutput;
 };
 
 export const registerMcpTools: (
   server: McpServer,
   declarations: readonly AnyMcpToolDeclaration[],
-  caller: McpCallerContext | null,
+  caller: McpCallerContext,
   deps: McpToolDeps,
 ) => void;
 ```
@@ -709,7 +710,7 @@ export const createGrowiMcpServerFactory: (
 ```
 
 - ファクトリは、リクエストごとに次を行う。
-  1. `readCallerContext(ctx.authInfo)` で呼び出し元を取り出す。
+  1. `readCallerContext(ctx.authInfo)` で呼び出し元を取り出す。取り出せなければ、例外を投げる。ルーターは必ず呼び出し元を入れるので、取り出せないのは、SDK の更新で `authInfo` の渡り方が変わった、といった不具合のときだけである。例外にすると、SDK が固定の 500 を返し、エラーを報告する（ログに残る）。ツールの失敗の結果に置き換えると、不具合がログに出ないまま、すべてのツール呼び出しの失敗として現れる。
   2. `new McpServer({ name: 'GROWI', version }, { instructions, capabilities: { tools: { listChanged: false } } })` を作る。
   3. `registerMcpTools(server, MCP_TOOL_DECLARATIONS, caller, deps)` でツールを登録する。
 - `instructions` には、ツールの使い方（「`search_pages` で探してから、`get_page_content` で本文を読む」）を短く書く。`initialize` と `server/discover` の両方の応答に載る（検証で確認）。
@@ -1003,7 +1004,8 @@ HTTP の層のエラーと、ツールの結果としてのエラーを分ける
 - `isBatchRequest`: 配列・オブジェクト・`undefined` の判定。
 - `searchPages` / `readPageContent`: 既存のツールのテストが見ている動作（ユーザーグループの解決、抜粋、outline と content の切り替え、行の範囲）を、関数に対して確かめる。例外が `failed` になり、投げられないこと。
 - `fullTextSearchTool` / `getPageContentTool`: 既存の spec の検証の内容を変えずに通す。取り出しの前後で出力が同じであることの検査になる（8.1、8.2）。`getPageContentTool` の spec は、入力に使うページの ID だけを、形式の合う値に置き換えてある（ページの ID の形式を検証するようにしたため。research.md の同じ Decision）。
-- `registerMcpTools`: 呼び出し元が取り出せないとき、`run` が例外を投げたときに、`fallbackOutput` を返し、例外の文面を含めないこと（4.8、5.8）。`recordActivity` が失敗しても `run` を呼ぶこと。`run` より前に `recordActivity` を呼ぶこと。
+- `registerMcpTools`: `run` が例外を投げたときに、`fallbackOutput` を返し、例外の文面を含めないこと（4.8、5.8）。宣言の `errorResults` にある結果に、`isError` を付けること。呼び出しを、入力を含めずに info のログに残すこと。
+- `createGrowiMcpServerFactory`: 呼び出し元を取り出せないとき、サーバーを作らずに例外を投げること。`recordActivity` が失敗しても `run` を呼ぶこと。`run` より前に `recordActivity` を呼ぶこと。
 - MCP 用のツール: `failed` が、固定の文言の `fetch_failed` になり、例外の文面を含まないこと（5.8）。
 - `MCP_TOOL_DECLARATIONS`: 名前が重複しないこと。すべてに `readOnlyHint: true` が付くこと（3.7）。
 - `isAllowedOrigin`: `Origin` なし、サイト URL と同じオリジン、別のオリジン。

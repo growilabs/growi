@@ -26,6 +26,12 @@ export const createGrowiMcpServerFactory =
   }: GrowiMcpServerDeps): McpServerFactory =>
   (ctx) => {
     const caller = readCallerContext(ctx.authInfo);
+    if (caller == null) {
+      // The router always attaches a caller, so this is a defect (for
+      // example, an SDK update that carries authInfo differently). Throwing
+      // makes the SDK answer its fixed 500 and report the error.
+      throw new Error('The MCP request carries no caller context');
+    }
     const server = new McpServer(
       { name: 'GROWI', version },
       {

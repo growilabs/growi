@@ -33,7 +33,7 @@ export type McpToolDeclaration<
   // The `result` values that mean the tool did not do its job. Such an output
   // is returned with isError, which is how MCP reports a failed execution.
   readonly errorResults: readonly TOutput['result'][];
-  // Returned when run throws or the caller cannot be read.
+  // Returned when run throws.
   readonly fallbackOutput: TOutput;
 };
 

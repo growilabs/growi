@@ -175,15 +175,8 @@ describe('createGrowiMcpServerFactory', () => {
     );
   });
 
-  it('returns the fallback output and records nothing when authInfo carries no caller', async () => {
-    const client = await connectInMemoryMcpClient(await buildServer(undefined));
-
-    const response = await client.callTool('search_pages', { query: 'hello' });
-
-    expect(response).toMatchObject({
-      result: { structuredContent: { result: 'search_failed' } },
-    });
+  it('refuses to build a server when authInfo carries no caller', async () => {
+    await expect(buildServer(undefined)).rejects.toThrow(/caller/i);
     expect(createActivity).not.toHaveBeenCalled();
-    expect(mocks.searchPages).not.toHaveBeenCalled();
   });
 });

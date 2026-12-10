@@ -80,7 +80,7 @@ const caller: McpCallerContext = {
 
 const connect = (
   declarations: readonly AnyMcpToolDeclaration[],
-  callerContext: McpCallerContext | null,
+  callerContext: McpCallerContext,
   deps: McpToolDeps,
 ) => {
   const server = new McpServer({ name: 'test', version: '0.0.0' });
@@ -225,19 +225,6 @@ describe('registerMcpTools', () => {
       });
       expect(JSON.stringify(response)).not.toContain(secret);
       expect(mocks.loggerError).toHaveBeenCalled();
-    });
-
-    it('returns the fallback output and neither records nor runs when there is no caller', async () => {
-      const run = vi.fn<McpToolDeclaration<EchoInput, EchoOutput>['run']>();
-      const client = await connect([createEchoDeclaration(run)], null, deps);
-
-      const response = await client.callTool('echo', { text: 'hello' });
-
-      expect(response).toMatchObject({
-        result: toolResult(echoFallbackOutput),
-      });
-      expect(recordActivity).not.toHaveBeenCalled();
-      expect(run).not.toHaveBeenCalled();
     });
 
     it("dispatches to the called declaration's own run and action", async () => {

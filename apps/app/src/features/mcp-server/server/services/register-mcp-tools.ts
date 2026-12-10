@@ -19,7 +19,7 @@ const toToolResult = (
 export const registerMcpTools = (
   server: McpServer,
   declarations: readonly AnyMcpToolDeclaration[],
-  caller: McpCallerContext | null,
+  caller: McpCallerContext,
   deps: McpToolDeps,
 ): void => {
   for (const declaration of declarations) {
@@ -33,13 +33,6 @@ export const registerMcpTools = (
         annotations: declaration.annotations,
       },
       async (input) => {
-        if (caller == null) {
-          return toToolResult(
-            declaration.fallbackOutput,
-            declaration.errorResults,
-          );
-        }
-
         // The only default trace of a call: the access logger does not see
         // this route, and the Activity is opt-in. Never the input or token.
         logger.info(
