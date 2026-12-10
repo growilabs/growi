@@ -28,6 +28,7 @@ import type UserEvent from '~/server/events/user';
 import {
   G2G_MONGO_COLLECTION_IMPORT_FAILURE_ERROR_CODE,
   G2G_PARSE_FAILED_ERROR_CODE,
+  G2G_PROTECTED_COLLECTION_ERROR_CODE,
 } from '~/server/models/vo/g2g-transfer-error';
 import type AppService from '~/server/service/app';
 import { configManager } from '~/server/service/config-manager';
@@ -117,6 +118,16 @@ describe('receive route POST / records the destination-side outcome', () => {
   // received archive has been deleted, so the answer can arrive first.
   const recorded = () =>
     vi.waitFor(() => expect(recordG2GTransfer).toHaveBeenCalled());
+
+  // The route records right after deleting the received archive, so once no uploaded
+  // archive is left in the import directory a recording, if any, has been made.
+  const requestSettled = async (): Promise<void> => {
+    await vi.waitFor(async () => {
+      const files = await fs.readdir(path.join(tmpDir, 'imports'));
+      expect(files.filter((file) => file.endsWith('.zip'))).toEqual([]);
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+  };
 
   beforeAll(async () => {
     tmpDir = await fs.mkdtemp(
@@ -243,6 +254,22 @@ describe('receive route POST / records the destination-side outcome', () => {
     );
     await recorded();
     expect(recordG2GTransfer.mock.calls).toEqual([['destination', 'failure']]);
+  });
+
+  test('records nothing when the request names a collection that must not be transferred', async () => {
+    const importCollections = vi.spyOn(receiverService, 'importCollections');
+
+    const response = await postArchive(
+      JSON.stringify(['users', 'transferkeys']),
+    );
+
+    expect(response.status).toBe(400);
+    expect(response.body.errors[0].code).toBe(
+      G2G_PROTECTED_COLLECTION_ERROR_CODE,
+    );
+    expect(importCollections).not.toHaveBeenCalled();
+    await requestSettled();
+    expect(recordG2GTransfer).not.toHaveBeenCalled();
   });
 
   test('records nothing when the transfer key is rejected', async () => {

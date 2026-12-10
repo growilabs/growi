@@ -598,12 +598,12 @@ OTLP では累積値（start time 付き）として送られるため、受信�
 
 | 操作 | 記録位置 | `success` | `failure` | 記録しない |
 |------|----------|-----------|-----------|------------|
-| アーカイブ作成 | `server/routes/apiv3/export.js` POST `/`：await しない `exportService.export()` の Promise に `.then(onFulfilled, onRejected)` | resolve かつ `ZipFileStat` が非 null | resolve(null)、reject（実行中の重複要求による reject を含む。reject はハンドラで `logger.error`） | バリデーションで弾かれた要求 |
+| アーカイブ作成 | `server/routes/apiv3/export.js` POST `/`：await しない `exportService.export()` の Promise に `.then(onFulfilled, onRejected)` | resolve かつ `ZipFileStat` が非 null | resolve(null)、`ExportAlreadyRunningError` 以外の reject（ハンドラで `logger.error`） | バリデーションで弾かれた要求、エクスポート実行中に重ねて送られた要求（`ExportAlreadyRunningError` で reject。ハンドラで `logger.warn`） |
 | ダウンロード | `server/routes/admin.js` `actions.export.download`：`exportService.getFile()` 成功直後 | 常に `success` | — | パス不正（422）、`getFile()` の失敗 |
 | アップロード | `server/routes/apiv3/import.ts` POST `/upload` | `importService.validate()` 通過 | `growiBridgeService.parseZipFile()` の失敗、`validate()` の失敗（バージョン不一致） | ファイル未添付（400） |
 | インポート | `server/routes/apiv3/import.ts` POST `/`：応答後のバックグラウンド処理の `finally` で 1 回だけ | `executeImport()` が `'success'` を返した | 結果変数の初期値 `'failure'` のまま終わる経路（`executeImport()` 前に `onErrorForImport` を emit して return）、`executeImport()` が `'failure'` を返した（部分失敗・例外） | 応答前に 4xx/5xx を返した要求 |
-| お引越し送信側 | `server/routes/apiv3/g2g-transfer.ts` POST `/transfer`：await しない `startTransfer()` の Promise に `.then(onFulfilled, onRejected)` | `G2GTransferResult.importIncomplete === false` | `importIncomplete === true`、reject（添付ファイル転送の失敗を含む） | `startTransfer()` 呼び出し前の確認（接続確認・転送可否判定）で返した要求 |
-| お引越し受信側 | `server/routes/apiv3/g2g-transfer.ts` POST `/`（receive）：`finally` で 1 回だけ | `receiveTransferData()` が取り込み結果を返し、`isTransferImportIncomplete()` が `false` | `receiveTransferData()` が `null` を返した（エラー応答）、取り込み不完全、予期しない例外 | `validateTransferKey` / `requireImportJob` で弾かれた要求 |
+| お引越し送信側 | `server/routes/apiv3/g2g-transfer.ts` POST `/transfer`：await しない `startTransfer()` の Promise に `.then(onFulfilled, onRejected)` | `G2GTransferResult.importIncomplete === false` | `importIncomplete === true`、`ExportAlreadyRunningError` 以外の reject（添付ファイル転送の失敗を含む） | `startTransfer()` 呼び出し前の確認（接続確認・転送可否判定）で返した要求、データアーカイブのエクスポート実行中で `ExportAlreadyRunningError` により reject された転送 |
+| お引越し受信側 | `server/routes/apiv3/g2g-transfer.ts` POST `/`（receive）：`finally` で 1 回だけ | `receiveTransferData()` が `{ kind: 'imported' }` を返し、`isTransferImportIncomplete()` が `false` | `{ kind: 'failed' }` を返した（エラー応答）、取り込み不完全、予期しない例外 | `validateTransferKey` / `requireImportJob` で弾かれた要求、`{ kind: 'refused' }` を返した要求（転送不可のコレクションを含む・取り込み方法に置き換えと追記が混在・取り込み設定が不正、のいずれかで取り込み前に 400 を返した） |
 
 - 受付前の拒否は全操作で数えない（research.md「Decision: 受付前に拒否された要求は数えない（全操作共通）」参照）。
 - サービス層（`ExportService` / `ImportService` / `G2GTransferReceiverService.importCollections()`）では記録しない。お引越しはこれらを再利用するため、そこで数えるとデータアーカイブの回数に二重計上される（research.md「Decision: 計測はサービス層ではなく、操作の入口を知る層で行う」参照）。

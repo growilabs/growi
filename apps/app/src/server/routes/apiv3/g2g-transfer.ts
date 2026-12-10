@@ -10,10 +10,7 @@ import mongoose from 'mongoose';
 import multer from 'multer';
 import path from 'pathe';
 
-import {
-  type OperationResult,
-  recordG2GTransfer,
-} from '~/features/opentelemetry/server';
+import { recordG2GTransfer } from '~/features/opentelemetry/server';
 import { isCoherentOptionsMap } from '~/models/admin/g2g-transfer-preset';
 import type { GrowiArchiveImportOption } from '~/models/admin/growi-archive-import-option';
 import { accessTokenParser } from '~/server/middlewares/access-token-parser';
@@ -36,6 +33,7 @@ import {
 } from '~/server/models/vo/g2g-transfer-error';
 import { configManager } from '~/server/service/config-manager';
 import { exportService } from '~/server/service/export';
+import { ExportAlreadyRunningError } from '~/server/service/export-already-running-error';
 import type {
   IDataGROWIInfo,
   ImportCollectionsResult,
@@ -70,6 +68,26 @@ import type { ApiV3Response } from './interfaces/apiv3-response';
 interface AuthorizedRequest extends Request {
   user?: any;
 }
+
+/** How a received transfer ended, already answered to the source. */
+type ReceiveOutcome =
+  // Refused on its content before anything was imported; not counted as a transfer.
+  | { readonly kind: 'refused' }
+  | { readonly kind: 'failed' }
+  | {
+      readonly kind: 'imported';
+      readonly importResult: ImportCollectionsResult;
+    };
+
+const recordReceiveOutcome = (outcome: ReceiveOutcome): void => {
+  if (outcome.kind === 'refused') {
+    return;
+  }
+  const succeeded =
+    outcome.kind === 'imported' &&
+    !isTransferImportIncomplete(outcome.importResult);
+  recordG2GTransfer('destination', succeeded ? 'success' : 'failure');
+};
 
 const logger = loggerFactory('growi:routes:apiv3:transfer');
 
@@ -483,7 +501,7 @@ export const setup = (crowi: Crowi): Router => {
   const receiveTransferData = async (
     req: Request & { file: any },
     res: ApiV3Response,
-  ): Promise<ImportCollectionsResult | null> => {
+  ): Promise<ReceiveOutcome> => {
     const { file } = req;
     const {
       collections: strCollections,
@@ -511,7 +529,7 @@ export const setup = (crowi: Crowi): Router => {
         ),
         500,
       );
-      return null;
+      return { kind: 'failed' };
     }
 
     /*
@@ -537,7 +555,7 @@ export const setup = (crowi: Crowi): Router => {
         ),
         400,
       );
-      return null;
+      return { kind: 'refused' };
     }
 
     /*
@@ -565,7 +583,7 @@ export const setup = (crowi: Crowi): Router => {
         ),
         400,
       );
-      return null;
+      return { kind: 'refused' };
     }
 
     /*
@@ -593,7 +611,7 @@ export const setup = (crowi: Crowi): Router => {
         ),
         500,
       );
-      return null;
+      return { kind: 'failed' };
     }
 
     /*
@@ -610,7 +628,7 @@ export const setup = (crowi: Crowi): Router => {
         ),
         500,
       );
-      return null;
+      return { kind: 'failed' };
     }
 
     /*
@@ -631,7 +649,7 @@ export const setup = (crowi: Crowi): Router => {
           G2G_IMPORT_SETTINGS_INVALID_ERROR_CODE,
         ),
       );
-      return null;
+      return { kind: 'refused' };
     }
 
     /*
@@ -664,7 +682,7 @@ export const setup = (crowi: Crowi): Router => {
         ),
         500,
       );
-      return null;
+      return { kind: 'failed' };
     }
 
     if (hasConflicts(conflictReport)) {
@@ -695,7 +713,7 @@ export const setup = (crowi: Crowi): Router => {
         ),
         409,
       );
-      return null;
+      return { kind: 'failed' };
     }
 
     let importResult: ImportCollectionsResult;
@@ -714,7 +732,7 @@ export const setup = (crowi: Crowi): Router => {
         ),
         500,
       );
-      return null;
+      return { kind: 'failed' };
     }
 
     // The response body is the only way anything that happened over here reaches the
@@ -735,7 +753,7 @@ export const setup = (crowi: Crowi): Router => {
       postProcessFailures: importResult.postProcessFailures,
       maintenanceModeReleased: importResult.maintenanceModeReleased,
     });
-    return importResult;
+    return { kind: 'imported', importResult };
   };
 
   /**
@@ -837,12 +855,10 @@ export const setup = (crowi: Crowi): Router => {
       // it.
       const importJob = takeImportJob(req);
 
-      let transferResult: OperationResult = 'failure';
+      // Stays 'failed' when receiveTransferData throws.
+      let outcome: ReceiveOutcome = { kind: 'failed' };
       try {
-        const importResult = await receiveTransferData(req, res);
-        if (importResult != null && !isTransferImportIncomplete(importResult)) {
-          transferResult = 'success';
-        }
+        outcome = await receiveTransferData(req, res);
       } finally {
         // Both run whether the transfer succeeded or failed: a failed one leaves just as
         // much on disk, and the retry it invites would pile another copy on top. The
@@ -850,7 +866,7 @@ export const setup = (crowi: Crowi): Router => {
         // shared directory.
         await deleteReceivedArchive(importService.baseDir, req.file);
         importJob?.release();
-        recordG2GTransfer('destination', transferResult);
+        recordReceiveOutcome(outcome);
       }
     },
   );
@@ -1384,7 +1400,11 @@ export const setup = (crowi: Crowi): Router => {
               importIncomplete ? 'failure' : 'success',
             ),
           (err) => {
-            recordG2GTransfer('source', 'failure');
+            // A data archive export running at the same time stops the transfer before
+            // anything is sent; not counted as a transfer.
+            if (!(err instanceof ExportAlreadyRunningError)) {
+              recordG2GTransfer('source', 'failure');
+            }
             logger.error({ err }, 'G2G transfer failed');
           },
         );
