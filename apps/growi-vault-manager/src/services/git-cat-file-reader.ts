@@ -88,7 +88,10 @@ export function createGitCatFileReader(gitDir: string): GitCatFileReader {
       session.pending.push(chunk);
       session.pendingLength += chunk.length;
       if (session.buffer.length + session.pendingLength < session.need) return;
-      session.buffer = Buffer.concat([session.buffer, ...session.pending]);
+      session.buffer =
+        session.buffer.length === 0 && session.pending.length === 1
+          ? chunk
+          : Buffer.concat([session.buffer, ...session.pending]);
       session.pending = [];
       session.pendingLength = 0;
       drain(session);
@@ -156,6 +159,8 @@ export function createGitCatFileReader(gitDir: string): GitCatFileReader {
       // The content is followed by one LF.
       if (session.buffer.length < end + 1) {
         session.need = end + 1;
+        // Only this answer's start remains: do not pin the joined buffer.
+        session.buffer = Buffer.from(session.buffer);
         return;
       }
       session.need = 0;
