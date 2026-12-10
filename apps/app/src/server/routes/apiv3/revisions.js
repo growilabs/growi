@@ -156,24 +156,24 @@ export const setup = (crowi) => {
       const { isSharedPage } = req;
       const offset = req.query.offset || 0;
 
-      if (await isRefusedPage(pageId, req.user, isSharedPage)) {
-        return res.apiv3Err(
-          new ErrorV3(
-            'Current user is not accessible to this page.',
-            'forbidden-page',
-          ),
-          403,
-        );
-      }
-
-      // Normalize the latest revision which was borken by the migration script '20211227060705-revision-path-to-page-id-schema-migration--fixed-7549.js' provided by v6.1.0 - v7.0.15
       try {
-        await normalizeLatestRevisionIfBroken(pageId);
-      } catch (err) {
-        logger.error('Error occurred in normalizing the latest revision');
-      }
+        if (await isRefusedPage(pageId, req.user, isSharedPage)) {
+          return res.apiv3Err(
+            new ErrorV3(
+              'Current user is not accessible to this page.',
+              'forbidden-page',
+            ),
+            403,
+          );
+        }
 
-      try {
+        // Normalize the latest revision which was borken by the migration script '20211227060705-revision-path-to-page-id-schema-migration--fixed-7549.js' provided by v6.1.0 - v7.0.15
+        try {
+          await normalizeLatestRevisionIfBroken(pageId);
+        } catch (err) {
+          logger.error('Error occurred in normalizing the latest revision');
+        }
+
         const page = await Page.findOne({ _id: pageId });
 
         const appliedAt = await getAppliedAtForRevisionFilter();
@@ -262,17 +262,17 @@ export const setup = (crowi) => {
       const pageId = req.query.pageId;
       const { isSharedPage } = req;
 
-      if (await isRefusedPage(pageId, req.user, isSharedPage)) {
-        return res.apiv3Err(
-          new ErrorV3(
-            'Current user is not accessible to this page.',
-            'forbidden-page',
-          ),
-          403,
-        );
-      }
-
       try {
+        if (await isRefusedPage(pageId, req.user, isSharedPage)) {
+          return res.apiv3Err(
+            new ErrorV3(
+              'Current user is not accessible to this page.',
+              'forbidden-page',
+            ),
+            403,
+          );
+        }
+
         const revision = await prisma.revisions.findUnique({
           where: { id: revisionId },
           include: { author: true },
