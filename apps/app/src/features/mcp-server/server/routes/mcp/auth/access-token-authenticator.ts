@@ -8,14 +8,9 @@ import { extractBearerToken } from '~/server/middlewares/access-token-parser/ext
 import { isReadOnlyUser } from '~/server/middlewares/exclude-read-only-user';
 import { isActiveUser } from '~/server/middlewares/login-required';
 import { AccessToken } from '~/server/models/access-token';
-import loggerFactory from '~/utils/logger';
 
 import { MCP_REQUIRED_SCOPES } from '../../../services/required-scopes';
 import type { McpAuthenticator, McpAuthResult } from './types';
-
-const logger = loggerFactory(
-  'growi:features:mcp-server:access-token-authenticator',
-);
 
 const MISSING_TOKEN: McpAuthResult = {
   authenticated: false,
@@ -50,26 +45,23 @@ const findUsableOwner = async (token: string): Promise<IUserHasId | null> => {
 };
 
 // Authenticates by a personal access token, for verification only (see
-// research.md Decision「認証は `accessTokenParser` を使わず、独立した関数にする」).
+// research.md's Decision on not using accessTokenParser).
 export const authenticateByAccessToken: McpAuthenticator = async (req) => {
   const token = extractBearerToken(req.headers.authorization);
   if (token == null) {
     return MISSING_TOKEN;
   }
 
-  try {
-    const owner = await findUsableOwner(token);
-    if (owner == null) {
-      return INVALID_TOKEN;
-    }
-    return {
-      authenticated: true,
-      // Same serialized shape accessTokenParser puts on req.user, which every
-      // IUserHasId-typed downstream service already receives.
-      user: serializeUserSecurely(owner) as IUserHasId,
-    };
-  } catch (err) {
-    logger.error({ err }, 'Failed to verify a Bearer access token');
+  // A failed lookup rejects: reporting it as an invalid token would answer
+  // 401, which tells an OAuth client to authorize again.
+  const owner = await findUsableOwner(token);
+  if (owner == null) {
     return INVALID_TOKEN;
   }
+  return {
+    authenticated: true,
+    // Same serialized shape accessTokenParser puts on req.user, which every
+    // IUserHasId-typed downstream service already receives.
+    user: serializeUserSecurely(owner) as IUserHasId,
+  };
 };

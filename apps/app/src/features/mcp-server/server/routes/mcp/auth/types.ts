@@ -20,7 +20,9 @@ export type McpAuthResult =
     }
   | { readonly authenticated: false; readonly reason: McpAuthFailureReason };
 
-// Never rejects: a failure during verification resolves to a failed result.
+// Resolves to a failed result only when the credentials are missing or not
+// acceptable. A failure of the verification itself (a store error) rejects,
+// and the router answers 500: a 401 would ask the client to authorize again.
 export type McpAuthenticator = (req: Request) => Promise<McpAuthResult>;
 
 export type McpAuthFailureResponder = (

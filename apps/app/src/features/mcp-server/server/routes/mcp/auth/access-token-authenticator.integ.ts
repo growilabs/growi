@@ -30,6 +30,7 @@ const authenticateSent = async (
   sent: SentRequest = {},
 ): Promise<McpAuthResult> => {
   let captured: McpAuthResult | undefined;
+  let thrown: unknown;
   const app = express();
   app.use(express.json());
   app.post('/mcp', async (req, res) => {
@@ -37,7 +38,11 @@ const authenticateSent = async (
       sent.presetUser == null
         ? req
         : Object.assign(req, { user: sent.presetUser });
-    captured = await authenticateByAccessToken(authReq).catch(() => undefined);
+    try {
+      captured = await authenticateByAccessToken(authReq);
+    } catch (err) {
+      thrown = err;
+    }
     res.end();
   });
 
@@ -48,7 +53,8 @@ const authenticateSent = async (
     .send(sent.body ?? {});
 
   if (captured == null) {
-    expect.unreachable('the authenticator threw instead of resolving');
+    // Rethrown so that a case can assert the rejection itself.
+    throw thrown;
   }
   return captured;
 };
@@ -180,17 +186,19 @@ describe('authenticateByAccessToken', () => {
 
       expect(result).toEqual({ authenticated: false, reason: 'invalid_token' });
     });
+  });
 
-    it('returns invalid_token instead of throwing when verification fails', async () => {
+  describe('when verification itself fails', () => {
+    it('rejects instead of reporting the token as invalid', async () => {
       const owner = await createUser();
       const token = await issueToken(owner._id);
       vi.spyOn(AccessToken, 'findUserIdByToken').mockRejectedValue(
         new Error('connection lost'),
       );
 
-      const result = await authenticateSent({ headers: bearer(token) });
-
-      expect(result).toEqual({ authenticated: false, reason: 'invalid_token' });
+      await expect(
+        authenticateSent({ headers: bearer(token) }),
+      ).rejects.toThrow('connection lost');
     });
   });
 

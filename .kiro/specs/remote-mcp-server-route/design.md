@@ -57,7 +57,7 @@
 
 次の変更は、`remote-mcp-server-oauth` の再確認を要する。
 
-- `McpAuth` の型（`authenticate` の戻り値、`McpAuthFailureReason` の種類、`respondAuthFailure` の引数）の変更。成功の結果の `extra` に入れるキーを足すこと・変えることは、型の変更ではないので、ここに当たらない。
+- `McpAuth` の型（`authenticate` の戻り値、`McpAuthFailureReason` の種類、`respondAuthFailure` の引数）と、`authenticate` が例外を投げる条件（検証そのものの失敗は、失敗の結果にせずに投げる）の変更。成功の結果の `extra` に入れるキーを足すこと・変えることは、型の変更ではないので、ここに当たらない。
 - `MCP_ENDPOINT_PATH` または `MCP_REQUIRED_SCOPES` の値の変更。認可サーバーのメタデータ・同意画面・トークンの宛先が同じ値を使う。
 - `app:mcpEnabled` の意味の変更（「MCP 連携全体」を 1 つで切り替える前提）。
 - `isMcpAvailable` の条件の変更（有効で、かつサイト URL が設定済み）。認可サーバーのエンドポイントも、同じ関数で応答するかどうかを決める。
@@ -529,7 +529,7 @@ export const mcpAuth: McpAuth;
 
 - Preconditions: なし。`req.user` の有無に依存しない。
 - Postconditions: `authenticated: true` のとき、`user` は有効な利用者である。`extra` は省略できる。`authenticated: false` は、失敗の理由を 3 種類のどれかで運ぶ。存在しないトークンと期限切れのトークンは、同じ `invalid_token` であり、区別しない（2.10）。
-- Invariants: `authenticate` は例外を投げない。検証中の例外は、ログに残して `invalid_token` の失敗にする。
+- Invariants: `authenticate` が失敗の結果（`authenticated: false`）を返すのは、認証の情報が無いか、受け付けられないときだけである。検証そのものの失敗（トークンの検索での DB の障害など）は、失敗の結果にせず、例外として投げる。ルーターは、これを 500 として返し、error のログを残す。401 にすると、OAuth に差し替えた後は、401 がクライアントに再認可を始めさせる合図になるので、障害のたびに、有効なトークンを持つ利用者が再認可を求められる（research.md の Decision「認証の検証そのものの失敗は、401 にしない」）。
 
 #### McpRequestHandler
 
