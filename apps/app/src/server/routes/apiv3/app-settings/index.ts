@@ -1,7 +1,7 @@
 import { ConfigSource, SCOPE } from '@growi/core/dist/interfaces';
 import { ErrorV3 } from '@growi/core/dist/models';
 import * as pathUtils from '@growi/core/dist/utils/path-utils';
-import type { Router } from 'express';
+import type { RequestHandler, Router } from 'express';
 import express from 'express';
 import { body } from 'express-validator';
 
@@ -9,6 +9,10 @@ import { body } from 'express-validator';
 // a property of it, not a named export. Use a default import and read `.i18n`.
 import nextI18nConfig from '^/config/next-i18next.config.mjs';
 
+import {
+  type AllowedHostEntry,
+  parseAllowedHostEntry,
+} from '~/features/page-bulk-export/server/service/external-image';
 import { SupportedAction } from '~/interfaces/activity';
 import type { CrowiRequest } from '~/interfaces/crowi-request';
 import type Crowi from '~/server/crowi';
@@ -33,6 +37,79 @@ const logger = loggerFactory('growi:routes:apiv3:app-settings');
 const { i18n } = nextI18nConfig;
 
 const router = express.Router();
+
+const MAX_EXTERNAL_IMAGE_ALLOWED_HOSTS = 500;
+const MAX_EXTERNAL_IMAGE_ALLOWED_HOST_LENGTH = 255;
+
+// The parsed entry is already normalized; its text is what gets stored
+// (see design.md, AppSettingsRoute).
+const toAllowedHostText = (entry: AllowedHostEntry): string => {
+  switch (entry.kind) {
+    case 'host':
+      return entry.host;
+    case 'wildcard':
+      return entry.pattern;
+    case 'ip':
+      return entry.address;
+  }
+};
+
+type NormalizeAllowedHostsResult =
+  | { readonly ok: true; readonly hosts: string[] }
+  | { readonly ok: false; readonly invalidEntries: string[] };
+
+const normalizeAllowedHosts = (
+  items: readonly string[],
+): NormalizeAllowedHostsResult => {
+  const hosts: string[] = [];
+  const invalidEntries: string[] = [];
+  for (const item of items) {
+    const result = parseAllowedHostEntry(item);
+    if (result.ok) {
+      hosts.push(toAllowedHostText(result.entry));
+    } else {
+      invalidEntries.push(item);
+    }
+  }
+  return invalidEntries.length > 0
+    ? { ok: false, invalidEntries }
+    : { ok: true, hosts };
+};
+
+// A malformed env value loads as null, and a hand-edited value may not be a
+// string array; answer those as empty, as the export job does.
+const readAllowedHostsForResponse = (): string[] => {
+  const value: unknown = configManager.getConfig(
+    'app:bulkExportExternalImageAllowedHosts',
+  );
+  return Array.isArray(value) && value.every((v) => typeof v === 'string')
+    ? value
+    : [];
+};
+
+// Runs after addActivity and before the validators, so the refused attempt is
+// audited and no part of the body is checked or saved.
+const refuseAllowedHostsWhilePinnedByEnvVars: RequestHandler = (
+  req,
+  res: ApiV3Response,
+  next,
+) => {
+  if (
+    req.body.externalImageAllowedHosts !== undefined &&
+    configManager.getConfig(
+      'env:useOnlyEnvVars:app:bulkExportExternalImageAllowedHosts',
+    )
+  ) {
+    return res.apiv3Err(
+      new ErrorV3(
+        'The external image allowed hosts are pinned by environment variables and cannot be changed here',
+        'config_locked_by_env_vars',
+      ),
+      409,
+    );
+  }
+  return next();
+};
 
 /**
  * @swagger
@@ -146,6 +223,15 @@ const router = express.Router();
  *            type: string
  *          useOnlyEnvVarForFileUploadType:
  *            type: boolean
+ *          bulkExportExternalImageAllowedHosts:
+ *            type: array
+ *            description: hosts whose external images are embedded in PDF bulk exports
+ *            items:
+ *              type: string
+ *            example: ['images.example.com', '*.cdn.example.net']
+ *          useOnlyEnvVarsForBulkExportExternalImageAllowedHosts:
+ *            type: boolean
+ *            example: false
  *      AppSettingPutParams:
  *        description: AppSettingPutParams
  *        type: object
@@ -389,6 +475,12 @@ export const setup = (crowi: Crowi): Router => {
     pageBulkExportSettings: [
       body('isBulkExportPagesEnabled').isBoolean(),
       body('bulkExportDownloadExpirationSeconds').isInt(),
+      body('externalImageAllowedHosts')
+        .optional()
+        .isArray({ max: MAX_EXTERNAL_IMAGE_ALLOWED_HOSTS }),
+      body('externalImageAllowedHosts.*')
+        .isString()
+        .isLength({ max: MAX_EXTERNAL_IMAGE_ALLOWED_HOST_LENGTH }),
     ],
     maintenanceMode: [body('flag').isBoolean()],
   };
@@ -553,6 +645,11 @@ export const setup = (crowi: Crowi): Router => {
         bulkExportDownloadExpirationSeconds: configManager.getConfig(
           'app:bulkExportDownloadExpirationSeconds',
         ),
+        bulkExportExternalImageAllowedHosts: readAllowedHostsForResponse(),
+        useOnlyEnvVarsForBulkExportExternalImageAllowedHosts:
+          configManager.getConfig(
+            'env:useOnlyEnvVars:app:bulkExportExternalImageAllowedHosts',
+          ),
       };
       return res.apiv3({ appSettingsParams });
     },
@@ -1058,17 +1155,34 @@ export const setup = (crowi: Crowi): Router => {
     loginRequiredStrictly,
     adminRequired,
     addActivity,
+    refuseAllowedHostsWhilePinnedByEnvVars,
     validator.pageBulkExportSettings,
     apiV3FormValidator,
     async (req, res) => {
-      const requestParams = {
+      const requestParams: Parameters<typeof configManager.updateConfigs>[0] = {
         'app:isBulkExportPagesEnabled': req.body.isBulkExportPagesEnabled,
         'app:bulkExportDownloadExpirationSeconds':
           req.body.bulkExportDownloadExpirationSeconds,
       };
 
       try {
-        await configManager.updateConfigs(requestParams, { skipPubsub: true });
+        const { externalImageAllowedHosts } = req.body;
+        if (externalImageAllowedHosts !== undefined) {
+          const normalized = normalizeAllowedHosts(externalImageAllowedHosts);
+          if (!normalized.ok) {
+            return res.apiv3Err(
+              new ErrorV3(
+                `Invalid entries in the external image allowed hosts: ${normalized.invalidEntries.join(', ')}`,
+                'invalid_external_image_allowed_hosts',
+              ),
+              400,
+            );
+          }
+          requestParams['app:bulkExportExternalImageAllowedHosts'] =
+            normalized.hosts;
+        }
+
+        await configManager.updateConfigs(requestParams);
         const responseParams = {
           isBulkExportPagesEnabled: configManager.getConfig(
             'app:isBulkExportPagesEnabled',
@@ -1076,6 +1190,7 @@ export const setup = (crowi: Crowi): Router => {
           bulkExportDownloadExpirationSeconds: configManager.getConfig(
             'app:bulkExportDownloadExpirationSeconds',
           ),
+          externalImageAllowedHosts: readAllowedHostsForResponse(),
         };
 
         const parameters = {
