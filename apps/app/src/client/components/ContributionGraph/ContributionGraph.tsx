@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'next-i18next';
 
 import { useSWRxContributions } from '~/stores/use-contributions';
@@ -15,6 +15,7 @@ export const ContributionGraph = ({ userId }: { userId: string }) => {
   const { t } = useTranslation();
   const [isClient, setIsClient] = useState(false);
   const { data } = useSWRxContributions(userId);
+  const scrollerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setIsClient(true);
@@ -37,6 +38,14 @@ export const ContributionGraph = ({ userId }: { userId: string }) => {
     return contributions.reduce((sum, cont) => sum + cont.count, 0);
   }, [contributions]);
 
+  // On narrow screens the graph scrolls inside its box; start from the most recent weeks
+  useEffect(() => {
+    const scroller = scrollerRef.current;
+    if (scroller != null && contributions.length > 0) {
+      scroller.scrollLeft = scroller.scrollWidth;
+    }
+  }, [contributions]);
+
   if (isClient && isMigrationInProgress) {
     return (
       <div className={styles['contribution-box']}>
@@ -49,39 +58,41 @@ export const ContributionGraph = ({ userId }: { userId: string }) => {
 
   return (
     <div className={styles['contribution-box']}>
-      <div className={styles['month-labels']} style={{ marginLeft: '32px' }}>
-        {monthLabels.map((label) => (
-          <span
-            key={`${label.month}-${label.index}`}
-            style={{ gridColumnStart: label.index + 1 }}
-          >
-            {label.month}
-          </span>
-        ))}
-      </div>
-
-      <div className={styles['graph-and-days']}>
-        <div className={styles['day-labels']}>
-          <span>Sun</span>
-          <span>Mon</span>
-          <span>Tue</span>
-          <span>Wed</span>
-          <span>Thu</span>
-          <span>Fri</span>
-          <span>Sat</span>
+      <div ref={scrollerRef} className={styles['graph-scroller']}>
+        <div className={styles['month-labels']} style={{ marginLeft: '32px' }}>
+          {monthLabels.map((label) => (
+            <span
+              key={`${label.month}-${label.index}`}
+              style={{ gridColumnStart: label.index + 1 }}
+            >
+              {label.month}
+            </span>
+          ))}
         </div>
 
-        <div className={styles['graph-grid']}>
-          {contributions.map((day) => {
-            const levelClass = getColorLevel(day.count);
-            return (
-              <div
-                key={day.date}
-                className={`${styles['graph-square']} ${styles[levelClass]}`}
-                data-tooltip={`${day.count} contributions on ${day.date}`}
-              />
-            );
-          })}
+        <div className={styles['graph-and-days']}>
+          <div className={styles['day-labels']}>
+            <span>Sun</span>
+            <span>Mon</span>
+            <span>Tue</span>
+            <span>Wed</span>
+            <span>Thu</span>
+            <span>Fri</span>
+            <span>Sat</span>
+          </div>
+
+          <div className={styles['graph-grid']}>
+            {contributions.map((day) => {
+              const levelClass = getColorLevel(day.count);
+              return (
+                <div
+                  key={day.date}
+                  className={`${styles['graph-square']} ${styles[levelClass]}`}
+                  data-tooltip={`${day.count} contributions on ${day.date}`}
+                />
+              );
+            })}
+          </div>
         </div>
       </div>
 

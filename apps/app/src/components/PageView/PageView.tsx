@@ -104,6 +104,13 @@ const InlineCommentBodyInteraction = dynamic(
     ).then((mod) => mod.InlineCommentBodyInteraction),
   { ssr: false },
 );
+const ContributionGraph = dynamic(
+  () =>
+    import('~/client/components/ContributionGraph/ContributionGraph').then(
+      (mod) => mod.ContributionGraph,
+    ),
+  { ssr: false },
+);
 const UsersHomepageFooter = dynamic(
   () =>
     import('~/client/components/UsersHomepageFooter').then(
@@ -492,7 +499,15 @@ const PageViewComponent = (props: Props): JSX.Element => {
       {specialContents == null && (
         <>
           {isUsersHomepagePath && page?.creator != null && (
-            <UserInfo author={page.creator} />
+            <>
+              <UserInfo author={page.creator} />
+              <section
+                className="d-edit-none mb-5"
+                aria-label={t('user_home_page.contribution_graph')}
+              >
+                <ContributionGraph userId={page.creator._id} />
+              </section>
+            </>
           )}
           <div id={contentContainerId} className="flex-expand-vert">
             {contents}

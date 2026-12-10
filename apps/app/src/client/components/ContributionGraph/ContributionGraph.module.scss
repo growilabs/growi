@@ -28,14 +28,21 @@
   }
 
   // Component layout
-  display: inline-block;
+  width: fit-content;
+  max-width: 100%;
   padding: 16px;
   color: var(--cb-text);
   background-color: var(--cb-bg);
   border: 1px solid var(--cb-border);
   border-radius: 6px;
-  transform: scale(0.9);
-  transform-origin: top left;
+
+  // Scrolls horizontally inside the box instead of widening the page on narrow screens.
+  // The extra top padding keeps the hover tooltip of the first row from being clipped.
+  .graph-scroller {
+    padding-top: 12px;
+    margin-top: -12px;
+    overflow-x: auto;
+  }
 
   .graph-and-days {
     display: flex;
