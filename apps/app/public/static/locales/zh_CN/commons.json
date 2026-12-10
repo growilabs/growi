@@ -67,6 +67,9 @@
     "only_children_of_this_tree": "当前分支以下内容",
     "exact_mutch": "完全匹配"
   },
+  "search_history": {
+    "title": "搜索历史"
+  },
   "share_links": {
     "Share Link": "Share Link",
     "Page Path": "Page Path",

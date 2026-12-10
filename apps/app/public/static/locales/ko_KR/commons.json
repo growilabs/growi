@@ -68,6 +68,9 @@
     "only_children_of_this_tree": "이 트리의 하위 항목만",
     "exact_mutch": "정확히 일치"
   },
+  "search_history": {
+    "title": "검색 기록"
+  },
   "share_links": {
     "Share Link": "공유 링크",
     "Page Path": "페이지 경로",
