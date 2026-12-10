@@ -3,12 +3,8 @@ import type * as HastUtilSanitize from 'hast-util-sanitize';
 import type { PipelineOutput } from './plugin-set';
 
 /**
- * Tags of the web renderer's allowlist that an output drops.
- *
- * The html output is opened by pdf-converter as a local file, where an
- * embedding element resolves what it references from the converter's position
- * (see request-policy.ts in apps/pdf-converter), and it shows nothing useful
- * in a PDF.
+ * Tags of the web renderer's allowlist that an output drops, contents
+ * included (see bulk-export-pdf-rendering design.md, Security Considerations).
  */
 const EXCLUDED_TAGS: Record<PipelineOutput, readonly string[]> = {
   html: ['iframe', 'video'],
@@ -34,8 +30,8 @@ export async function buildSanitizeSchema(
   return {
     ...defaultSchema,
     tagNames: tagNames.filter((tagName) => !excluded.has(tagName)),
-    attributes: Object.fromEntries(
-      Object.entries(attributes ?? {}).filter(([tag]) => !excluded.has(tag)),
-    ),
+    attributes,
+    // a disallowed tag is otherwise unwrapped, leaving its contents as text
+    strip: [...(defaultSchema.strip ?? []), ...excluded],
   };
 }

@@ -283,9 +283,12 @@ describe('BulkExportMarkdownRenderer', () => {
 
   describe('embedding elements (Requirement 4.4)', () => {
     it.each([
-      ['iframe', '<iframe src="../../secret.txt"></iframe>'],
-      ['video', '<video src="http://internal.example/clip.mp4"></video>'],
-    ])('drops <%s> although the web allowlist permits it', async (tag, md) => {
+      ['iframe', '<iframe src="../../secret.txt">fallback</iframe>'],
+      [
+        'video',
+        '<video src="http://internal.example/clip.mp4">fallback</video>',
+      ],
+    ])('drops <%s> and its contents although the web allowlist permits it', async (tag, md) => {
       const html = await renderer.renderToHtml(
         `before\n\n${md}\n\nafter`,
         CSS_HREF,
@@ -293,6 +296,7 @@ describe('BulkExportMarkdownRenderer', () => {
       expect(html).not.toContain(`<${tag}`);
       expect(html).not.toContain('secret.txt');
       expect(html).not.toContain('internal.example');
+      expect(html).not.toContain('fallback');
       expect(html).toContain('before');
       expect(html).toContain('after');
     });
