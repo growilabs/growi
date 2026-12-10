@@ -614,21 +614,31 @@ async function removeSubtreeFromTree(
  * research.md).
  */
 export class NamespaceStateNotRecordedError extends Error {
+  /** The namespaces whose ref moved without their state being recorded. */
+  readonly namespaces: readonly string[];
+
   /**
-   * Records the commit the namespace ref points to when called. Must not be
-   * called while holding this namespace's lock: the lock is not reentrant.
+   * Records the commit each namespace ref points to when called. Must not be
+   * called while holding these namespaces' lock: the lock is not reentrant.
    */
   readonly completeRecording: () => Promise<void>;
 
-  constructor(namespace: string, cause: unknown) {
+  constructor(namespaces: string | readonly string[], cause: unknown) {
+    const list = typeof namespaces === 'string' ? [namespaces] : namespaces;
     const reason = cause instanceof Error ? cause.message : String(cause);
     super(
-      `vault_namespace_state for ${namespace} was not recorded after its ref moved: ${reason}`,
+      `vault_namespace_state for ${list.join(', ')} was not recorded after its ref moved: ${reason}`,
       { cause },
     );
     this.name = 'NamespaceStateNotRecordedError';
+    this.namespaces = list;
     this.completeRecording = () =>
-      withNamespaceLock([namespace], () => recordCurrentRef(namespace));
+      withNamespaceLock(list, async () => {
+        for (const namespace of list) {
+          // biome-ignore lint/performance/noAwaitInLoops: one state write per namespace, as each commit made one
+          await recordCurrentRef(namespace);
+        }
+      });
   }
 }
 
@@ -777,7 +787,7 @@ async function applyRemove(instruction: VaultInstructionDoc): Promise<void> {
  *
  * @returns revisionId → blob OID, for the revisions that were found.
  */
-async function writeRevisionBlobs(
+export async function writeRevisionBlobs(
   revisionIds: ReadonlyArray<string>,
 ): Promise<Map<string, string>> {
   const blobOids = new Map<string, string>();

@@ -305,6 +305,44 @@ async function place(
       });
     });
 
+    describe('findUnderFolders', () => {
+      it('finds the pages with a file at any depth under one of the paths as a folder, in its namespace only', async () => {
+        const [a, b, c, d, e] = ascendingPageIds(5);
+        const gid = pageId();
+        await place(a, '/A.md/B', [pub('A.md/B.md')]);
+        await place(b, '/A.md/x/y', [pub('A.md/x/y.md')]);
+        // The path itself, as a file, is not under it.
+        await place(c, '/A', [pub('A.md')]);
+        // The same folder in another namespace, and a sibling sharing the prefix.
+        await place(d, '/A.md/C', [group(gid, 'A.md/C.md')]);
+        await place(e, '/A.mdx/D', [pub('A.mdx/D.md')]);
+
+        const claimants = await VaultPagePlacementModel.findUnderFolders([
+          pub('A.md'),
+        ]);
+
+        expect(claimants.map((r) => r.pageId).sort()).toEqual([a, b]);
+      });
+
+      it('matches regex metacharacters in the path literally', async () => {
+        const [a, b] = ascendingPageIds(2);
+        await place(a, '/a.md/x', [pub('a.md/x.md')]);
+        await place(b, '/aXmd/x', [pub('aXmd/x.md')]);
+
+        const claimants = await VaultPagePlacementModel.findUnderFolders([
+          pub('a.md'),
+        ]);
+
+        expect(claimants.map((r) => r.pageId)).toEqual([a]);
+      });
+
+      it('returns nothing for no paths', async () => {
+        await place(pageId(), '/A.md/B', [pub('A.md/B.md')]);
+
+        expect(await VaultPagePlacementModel.findUnderFolders([])).toEqual([]);
+      });
+    });
+
     describe('findAfter', () => {
       async function seedPaths(paths: readonly string[]): Promise<string[]> {
         const ids = ascendingPageIds(paths.length);

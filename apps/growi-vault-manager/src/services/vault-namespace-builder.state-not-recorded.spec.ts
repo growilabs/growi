@@ -330,6 +330,25 @@ describe('a state write that fails after the ref has moved', () => {
     expect(stateWrites.slice(writesBefore)).toEqual([]);
   });
 
+  it('completeRecording records every namespace the error names', async () => {
+    const first = 'ns-several-a';
+    const second = 'ns-several-b';
+    await applyInstruction(upsert(first, '/seed'));
+    await applyInstruction(upsert(second, '/seed'));
+    await applyWithStateWriteFailing(upsert(first, '/new-page'));
+    await applyWithStateWriteFailing(upsert(second, '/new-page'));
+    const error = new NamespaceStateNotRecordedError(
+      [first, second],
+      new Error('state store unavailable'),
+    );
+
+    await error.completeRecording();
+
+    expect(error.namespaces).toEqual([first, second]);
+    expect(recordedState.get(first)).toBe(await headOf(first));
+    expect(recordedState.get(second)).toBe(await headOf(second));
+  });
+
   it('completeRecording rejects while the state write keeps failing and succeeds on a later call', async () => {
     const ns = 'ns-retry';
     await applyInstruction(upsert(ns, '/seed'));

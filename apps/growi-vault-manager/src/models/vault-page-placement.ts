@@ -1,4 +1,5 @@
 import type { VaultReconcileScope } from '@growi/core/dist/interfaces/vault';
+import { escapeStringForMongoRegex } from '@growi/core/dist/utils';
 import mongoose, { type Model, Schema } from 'mongoose';
 
 import type {
@@ -37,6 +38,14 @@ export interface IVaultPagePlacementModel extends Model<IVaultPagePlacement> {
   /** Reads every page recorded at any of `targets`. */
   findClaimants(
     targets: readonly PlacementTarget[],
+  ): Promise<PlacementRecord[]>;
+
+  /**
+   * Reads every page recorded at a file under any of `folders`, at any depth,
+   * taking each target's file path as a folder in its namespace.
+   */
+  findUnderFolders(
+    folders: readonly PlacementTarget[],
   ): Promise<PlacementRecord[]>;
 
   /** Reads up to `limit` records in `scope` (by the path when last placed) after `afterId`, in page id order. */
@@ -149,6 +158,36 @@ vaultPagePlacementSchema.statics.findClaimants = async function (
   const docs = await this.find({
     $or: [...filePathsByNamespace].map(([namespace, filePaths]) => ({
       targets: { $elemMatch: { namespace, filePath: { $in: [...filePaths] } } },
+    })),
+  })
+    .lean<IVaultPagePlacement[]>()
+    .exec();
+  return docs.map(toRecord);
+};
+
+vaultPagePlacementSchema.statics.findUnderFolders = async function (
+  this: IVaultPagePlacementModel,
+  folders: readonly PlacementTarget[],
+): Promise<PlacementRecord[]> {
+  const unique = new Map(
+    folders.map((folder) => [
+      `${folder.namespace}\0${folder.filePath}`,
+      folder,
+    ]),
+  );
+  if (unique.size === 0) {
+    return [];
+  }
+  const docs = await this.find({
+    $or: [...unique.values()].map(({ namespace, filePath }) => ({
+      targets: {
+        $elemMatch: {
+          namespace,
+          filePath: {
+            $regex: new RegExp(`^${escapeStringForMongoRegex(filePath)}/`),
+          },
+        },
+      },
     })),
   })
     .lean<IVaultPagePlacement[]>()
