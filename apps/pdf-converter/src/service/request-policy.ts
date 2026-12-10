@@ -3,14 +3,11 @@ import { fileURLToPath } from 'node:url';
 
 /**
  * Whether the converter may fetch `url` while rendering a job whose files live
- * under `allowedRoot`.
+ * under `allowedRoot`: only that job's own files and inline data: URIs.
  *
- * Page HTML is authored by wiki users, so anything it references is untrusted:
- * only this job's own files and inline data: URIs are fetched.
- *
- * `allowedRoot` is compared as written, without resolving symlinks, because the
- * browser requests the path as written too. Pass the same directory path the
- * job's HTML file paths were built from.
+ * `allowedRoot` is compared as written, so pass the same directory path the
+ * job's HTML file paths were built from (see bulk-export-pdf-rendering
+ * design.md, Security Considerations).
  */
 export function isAllowedRequest(url: string, allowedRoot: string): boolean {
   if (url.startsWith('data:')) return true;
@@ -25,7 +22,9 @@ export function isAllowedRequest(url: string, allowedRoot: string): boolean {
   }
 
   const relative = path.relative(allowedRoot, target);
-  return (
-    relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative)
-  );
+  const isOutside =
+    relative === '..' ||
+    relative.startsWith(`..${path.sep}`) ||
+    path.isAbsolute(relative);
+  return relative !== '' && !isOutside;
 }

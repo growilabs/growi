@@ -15,6 +15,10 @@ describe('isAllowedRequest', () => {
         'a path with spaces and non-ASCII characters',
         pathToFileURL(`${JOB_DIR}/日本語 ページ.html`).href,
       ],
+      [
+        'a file whose name starts with two dots',
+        `file://${JOB_DIR}/..foo.html`,
+      ],
       ['a file URL with a query', `file://${JOB_DIR}/_bulk-export.css?v=1`],
       ['an inline data: URI', 'data:font/woff2;base64,AAAA'],
     ])('%s', (_label, url) => {

@@ -37,7 +37,8 @@ src/
 │   ├── pdf.spec.ts       # Controller tests
 │   └── terminus.ts       # Shutdown hooks (closes the Puppeteer cluster)
 ├── service/
-│   └── pdf-convert.ts    # Job tracking and Puppeteer PDF conversion
+│   ├── pdf-convert.ts    # Job tracking and Puppeteer PDF conversion
+│   └── request-policy.ts # Which URLs a page being converted may fetch
 └── bin/
     └── index.ts          # CLI commands (swagger generation)
 ```

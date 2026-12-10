@@ -306,15 +306,17 @@ class PdfConvertService implements OnInit {
     await this.puppeteerCluster.task(async ({ page, data }) => {
       const { htmlFilePath, allowedRoot } = data;
 
-      // The page is opened as a local file, so whatever it references would
-      // resolve on this server's filesystem and network. Sanitizing the HTML
-      // does not prevent that (a relative URL is a valid attribute value), so
-      // every request the page makes is checked here.
+      // Page HTML is untrusted even though sanitized (see
+      // bulk-export-pdf-rendering research.md Decisions), so every request the
+      // page makes is checked.
+      // Blocked URLs are counted, not logged: they are page content (possibly
+      // tokenized URLs from a private page) and a page can hold any number.
+      let blockedRequestCount = 0;
       await page.setRequestInterception(true);
       page.on('request', (request) => {
         const isAllowed = isAllowedRequest(request.url(), allowedRoot);
         if (!isAllowed) {
-          this.logger.warn('Blocked request from exported HTML', request.url());
+          blockedRequestCount += 1;
         }
         (isAllowed ? request.continue() : request.abort()).catch((err) => {
           this.logger.error('Failed to resolve intercepted request', err);
@@ -345,6 +347,11 @@ class PdfConvertService implements OnInit {
         printBackground: true,
         format: 'A4',
       });
+      if (blockedRequestCount > 0) {
+        this.logger.warn(
+          `Blocked ${blockedRequestCount} request(s) from exported HTML: ${htmlFilePath}`,
+        );
+      }
       return pdfResult;
     });
   }
