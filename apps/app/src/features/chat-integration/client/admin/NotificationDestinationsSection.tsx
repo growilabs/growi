@@ -156,10 +156,19 @@ export const NotificationDestinationsSection = ({
                 </span>
                 <button
                   type="button"
-                  className="btn btn-sm btn-outline-danger flex-shrink-0"
+                  className="btn btn-link btn-sm text-secondary flex-shrink-0 p-0"
+                  aria-label={t(
+                    'chat_integration.notification_destinations.delete',
+                  )}
+                  title={t('chat_integration.notification_destinations.delete')}
                   onClick={() => handleDelete(destination)}
                 >
-                  {t('chat_integration.notification_destinations.delete')}
+                  <span
+                    className="material-symbols-outlined fs-5"
+                    aria-hidden="true"
+                  >
+                    delete
+                  </span>
                 </button>
               </div>
               <dl className="small mb-0 mt-1">
