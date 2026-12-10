@@ -569,7 +569,13 @@ export type FileChange =
   | { readonly kind: 'write'; readonly filePath: string; readonly blobOid: string }
   | { readonly kind: 'delete'; readonly filePath: string };
 
-export function planPlacement(input: PlanInput): ReadonlyMap<string, readonly FileChange[]>; // namespace -> changes
+export interface PlacementPlanResult {
+  readonly changes: ReadonlyMap<string, readonly FileChange[]>; // namespace -> changes
+  /** Per page in `desired` (empty for `none`): its desired targets minus file targets lost to a folder; what narrow records. */
+  readonly placedTargets: ReadonlyMap<string, readonly PlacementTarget[]>;
+}
+
+export function planPlacement(input: PlanInput): PlacementPlanResult;
 export function pickOwner(claimantPageIds: readonly string[]): string;
 ```
 - Invariants: 同じ `PlanInput` には同じ結果を返す。空の結果なら git を書かない。
@@ -614,7 +620,7 @@ export function pickOwner(claimantPageIds: readonly string[]): string;
   2. `resolvePlacement` でページごとの整合する配置先を求める。
   3. いまのリビジョンが一覧の `revisionId` と違うか、一覧の `blobOid` が null のページだけ、本文を `$in` で 1 回に読み、blob を書く。本文が見つからないページは配置先なしにする（要件 5.2）。
   4. 望む配置先の祖先のパスに配置先を持つページ（ファイルとフォルダの名前の重なり）を、同じ呼び出しで置き直すページに加える。主張しているほかのページと、望むファイルの配置先ごとに `T/` の下に配置先を持つほかのページを引く。その中身は一覧の `blobOid` を信用せず、`revisionId` から本文を読んで blob を書き直してから計画に渡す（どの木からも参照されていない blob は gc の `--prune` で消えうるため。重なりはまれなので負担は小さい）。そのうえで `planPlacement` で namespace ごとの書き換えを決める。
-  5. 一覧を広げ、触れる namespace の排他を取って namespace ごとに 1 commit で書き、一覧を狭める。
+  5. 一覧を広げ、触れる namespace の排他を取って namespace ごとに 1 commit で書き、一覧を計画の `placedTargets`（フォルダに負けた配置先を除いたもの）に狭める。
 - 1 回に扱うページは `VAULT_PLACEMENT_BATCH_SIZE` 件まで。
 
 **Dependencies**

@@ -88,7 +88,7 @@ async function place(
         });
       });
 
-      it('keeps the current targets and adds the new ones, keeping the placed body and path', async () => {
+      it('keeps the current targets and adds the new ones, keeping the revision and path but forgetting the blob', async () => {
         const id = pageId();
         const gid = pageId();
         await place(id, '/a', [pub('a.md')]);
@@ -106,7 +106,7 @@ async function place(
           pageId: id,
           pagePath: '/a',
           revisionId: 'rev-1',
-          blobOid: 'blob-1',
+          blobOid: null,
           targets: [group(gid, 'b.md'), pub('a.md'), pub('b.md')].sort(
             byTarget,
           ),
@@ -122,6 +122,46 @@ async function place(
         );
 
         expect((await recordOf(id))?.targets).toEqual([pub('a.md')]);
+      });
+
+      // A non-null blob promises the last placement was narrowed (research.md P19), even when
+      // the widen adds no target.
+      it('forgets the blob of an existing record even when there is nothing to add', async () => {
+        const id = pageId();
+        await place(id, '/a', [pub('a.md')]);
+
+        await VaultPagePlacementModel.widen(
+          new Map([[id, { pagePath: '/b', targets: [] }]]),
+        );
+
+        expect(await recordOf(id)).toEqual({
+          pageId: id,
+          pagePath: '/a',
+          revisionId: 'rev-1',
+          blobOid: null,
+          targets: [pub('a.md')],
+        });
+      });
+
+      it('forgets the blobs of several pages in one call, adding targets only where given', async () => {
+        const [a, b, c] = ascendingPageIds(3);
+        await place(a, '/a', [pub('a.md')]);
+        await place(b, '/b', [pub('b.md')]);
+
+        await VaultPagePlacementModel.widen(
+          new Map([
+            [a, { pagePath: '/a', targets: [pub('a2.md')] }],
+            [b, { pagePath: '/b', targets: [] }],
+            [c, { pagePath: '/c', targets: [] }],
+          ]),
+        );
+
+        const records = await VaultPagePlacementModel.findByPageIds([a, b, c]);
+        expect([...records.keys()].sort()).toEqual([a, b]);
+        expect(records.get(a)?.blobOid).toBeNull();
+        expect(records.get(a)?.targets).toHaveLength(2);
+        expect(records.get(b)?.blobOid).toBeNull();
+        expect(records.get(b)?.targets).toEqual([pub('b.md')]);
       });
 
       it('creates no record for a page with nothing to add', async () => {
@@ -142,6 +182,19 @@ async function place(
     });
 
     describe('narrow', () => {
+      it('records the blob again after a widen forgot it', async () => {
+        const id = pageId();
+        await place(id, '/a', [pub('a.md')]);
+        await VaultPagePlacementModel.widen(
+          new Map([[id, { pagePath: '/a', targets: [] }]]),
+        );
+        expect((await recordOf(id))?.blobOid).toBeNull();
+
+        await place(id, '/a', [pub('a.md')]);
+
+        expect((await recordOf(id))?.blobOid).toBe('blob-1');
+      });
+
       it('sets exactly the given targets and placed body after a widen', async () => {
         const id = pageId();
         await place(id, '/a', [pub('a.md')]);

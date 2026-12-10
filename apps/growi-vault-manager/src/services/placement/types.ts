@@ -47,6 +47,20 @@ export interface PlanInput {
   readonly records: ReadonlyMap<string, PlacementRecord>; // pageId -> current record
   /** Other pages claiming any target this plan touches, with blobs freshly written from their revisions. */
   readonly otherClaimants: readonly PlacementRecord[];
+  /** Other pages' records with a target under `T/` for some file target T this plan may write (folder-wins rule). */
+  readonly folderClaimants: readonly PlacementRecord[];
+}
+
+export interface PlacementPlanResult {
+  /** namespace -> file changes; a namespace with no change is absent. */
+  readonly changes: ReadonlyMap<string, readonly FileChange[]>;
+  /**
+   * pageId -> the targets the page holds once the changes are applied, for every page in
+   * `desired`, sorted by namespace and file path: its desired targets except file targets
+   * lost to a folder (research.md P21). A page with no placement gets an empty list. A shared
+   * target counts for every claimant, as its file is there with the owner's content.
+   */
+  readonly placedTargets: ReadonlyMap<string, readonly PlacementTarget[]>;
 }
 
 export type FileChange =

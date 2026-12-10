@@ -1,4 +1,10 @@
-import type { FileChange, PlacementTarget, PlanInput } from './types.js';
+import type {
+  FileChange,
+  PlacementPlanResult,
+  PlacementRecord,
+  PlacementTarget,
+  PlanInput,
+} from './types.js';
 
 /** A page's claim on a target, with the content it would put there. */
 interface Claim {
@@ -16,6 +22,8 @@ interface PlaceableClaim extends Claim {
 interface TargetClaims {
   readonly current: Claim[];
   readonly next: PlaceableClaim[];
+  /** Some record lists the target, whatever its content, so its file may be in git. */
+  recorded: boolean;
 }
 
 /**
@@ -43,13 +51,56 @@ const isSameContent = (a: Claim, b: Claim): boolean =>
   a.blobOid != null &&
   a.blobOid === b.blobOid;
 
+const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
 const sortByKey = <V>(map: ReadonlyMap<string, V>): [string, V][] =>
-  [...map].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  [...map].sort(([a], [b]) => compare(a, b));
+
+const byNamespaceAndFilePath = (
+  a: PlacementTarget,
+  b: PlacementTarget,
+): number =>
+  compare(a.namespace, b.namespace) || compare(a.filePath, b.filePath);
+
+/**
+ * The directories, per namespace, that hold a claimed file at any depth once this plan is
+ * applied: the desired targets of the pages in the plan, and every recorded target of the
+ * other pages, whatever their content (research.md P21). Counting claims of unknown content
+ * errs toward keeping a file out, never toward a file/folder conflict in the tree.
+ */
+const claimedDirectories = (
+  input: PlanInput,
+  others: readonly PlacementRecord[],
+): ReadonlyMap<string, ReadonlySet<string>> => {
+  const directories = new Map<string, Set<string>>();
+  const add = ({ namespace, filePath }: PlacementTarget): void => {
+    const inNamespace = directories.get(namespace) ?? new Set<string>();
+    directories.set(namespace, inNamespace);
+    const segments = filePath.split('/');
+    for (let depth = 1; depth < segments.length; depth++) {
+      inNamespace.add(segments.slice(0, depth).join('/'));
+    }
+  };
+  for (const desired of input.desired.values()) {
+    if (desired.kind === 'placed') {
+      desired.targets.forEach(add);
+    }
+  }
+  for (const other of others) {
+    other.targets.forEach(add);
+  }
+  return directories;
+};
 
 const decideChange = (
   filePath: string,
-  { current, next }: TargetClaims,
+  { current, next, recorded }: TargetClaims,
+  isDirectory: boolean,
 ): FileChange | null => {
+  // The folder wins: a file recorded here leaves git before the folder is written.
+  if (isDirectory) {
+    return recorded ? { kind: 'delete', filePath } : null;
+  }
   if (next.length === 0) {
     return { kind: 'delete', filePath };
   }
@@ -62,18 +113,22 @@ const decideChange = (
 
 /**
  * Decides the file changes, per namespace, that bring every target touched by the desired
- * pages to its new owner's content. A target touched is one the desired pages are placed at
- * or are recorded at; every recorded target is a removal candidate. Targets whose owner and
- * content stay the same are left out, and so are namespaces with no change.
+ * pages to its new owner's content, and the targets each desired page holds afterwards. A
+ * target touched is one the desired pages are placed at or are recorded at; every recorded
+ * target is a removal candidate. A file target is not placed while a claim stands under it
+ * as a folder. Targets whose owner and content stay the same are left out of the changes,
+ * and so are namespaces with no change.
  */
-export const planPlacement = (
-  input: PlanInput,
-): ReadonlyMap<string, readonly FileChange[]> => {
+export const planPlacement = (input: PlanInput): PlacementPlanResult => {
   const touched = new Map<string, Map<string, TargetClaims>>();
   const claimsAt = ({ namespace, filePath }: PlacementTarget): TargetClaims => {
     const byFilePath = touched.get(namespace) ?? new Map();
     touched.set(namespace, byFilePath);
-    const claims = byFilePath.get(filePath) ?? { current: [], next: [] };
+    const claims = byFilePath.get(filePath) ?? {
+      current: [],
+      next: [],
+      recorded: false,
+    };
     byFilePath.set(filePath, claims);
     return claims;
   };
@@ -82,7 +137,9 @@ export const planPlacement = (
     const record = input.records.get(pageId);
     if (record != null) {
       for (const target of record.targets) {
-        claimsAt(target).current.push(record);
+        const claims = claimsAt(target);
+        claims.current.push(record);
+        claims.recorded = true;
       }
     }
     if (desired.kind === 'placed') {
@@ -96,34 +153,59 @@ export const planPlacement = (
     }
   }
 
+  // Pages in the plan count only by their desired placement; each other page counts once.
   const seen = new Set(input.desired.keys());
-  for (const other of input.otherClaimants) {
-    if (seen.has(other.pageId)) {
-      continue;
-    }
-    seen.add(other.pageId);
-    const { pageId, revisionId, blobOid } = other;
-    // A claimant whose content is unknown (inserted by widen and not yet written, or with no
-    // body) neither owns a target nor keeps its file; its own placement rewrites it.
-    if (blobOid == null) {
-      continue;
-    }
-    const claim: PlaceableClaim = { pageId, revisionId, blobOid };
-    for (const target of other.targets) {
-      const claims = touched.get(target.namespace)?.get(target.filePath);
-      claims?.current.push(claim);
-      claims?.next.push(claim);
+  const others: PlacementRecord[] = [];
+  for (const other of [...input.otherClaimants, ...input.folderClaimants]) {
+    if (!seen.has(other.pageId)) {
+      seen.add(other.pageId);
+      others.push(other);
     }
   }
 
-  const result = new Map<string, readonly FileChange[]>();
-  for (const [namespace, byFilePath] of sortByKey(touched)) {
-    const changes = sortByKey(byFilePath)
-      .map(([filePath, claims]) => decideChange(filePath, claims))
-      .filter((change) => change != null);
-    if (changes.length > 0) {
-      result.set(namespace, changes);
+  for (const { pageId, revisionId, blobOid, targets } of others) {
+    for (const target of targets) {
+      const claims = touched.get(target.namespace)?.get(target.filePath);
+      if (claims == null) {
+        continue;
+      }
+      claims.recorded = true;
+      // A claimant whose content is unknown (inserted by widen and not yet written, or with
+      // no body) neither owns a target nor keeps its file; its own placement rewrites it.
+      if (blobOid != null) {
+        const claim: PlaceableClaim = { pageId, revisionId, blobOid };
+        claims.current.push(claim);
+        claims.next.push(claim);
+      }
     }
   }
-  return result;
+
+  const directories = claimedDirectories(input, others);
+  const isLostToFolder = ({ namespace, filePath }: PlacementTarget): boolean =>
+    directories.get(namespace)?.has(filePath) ?? false;
+
+  const changes = new Map<string, readonly FileChange[]>();
+  for (const [namespace, byFilePath] of sortByKey(touched)) {
+    const changesHere = sortByKey(byFilePath)
+      .map(([filePath, claims]) =>
+        decideChange(filePath, claims, isLostToFolder({ namespace, filePath })),
+      )
+      .filter((change) => change != null);
+    if (changesHere.length > 0) {
+      changes.set(namespace, changesHere);
+    }
+  }
+
+  const placedTargets = new Map(
+    sortByKey(input.desired).map(([pageId, desired]) => [
+      pageId,
+      desired.kind === 'placed'
+        ? desired.targets
+            .filter((target) => !isLostToFolder(target))
+            .sort(byNamespaceAndFilePath)
+        : [],
+    ]),
+  );
+
+  return { changes, placedTargets };
 };

@@ -49,18 +49,25 @@ const buildInput = ({
   desired,
   records = [],
   otherClaimants = [],
+  folderClaimants = [],
 }: {
   desired: ReadonlyArray<readonly [string, DesiredPlacement]>;
   records?: readonly PlacementRecord[];
   otherClaimants?: readonly PlacementRecord[];
+  folderClaimants?: readonly PlacementRecord[];
 }): PlanInput => ({
   desired: new Map(desired),
   records: new Map(records.map((r) => [r.pageId, r])),
   otherClaimants,
+  folderClaimants,
 });
 
 // Entries in iteration order, so the order of namespaces and changes is part of the comparison.
-const plan = (input: PlanInput) => [...planPlacement(input).entries()];
+const plan = (input: PlanInput) => [...planPlacement(input).changes.entries()];
+
+const placedTargets = (input: PlanInput) => [
+  ...planPlacement(input).placedTargets.entries(),
+];
 
 describe('pickOwner', () => {
   it('picks the smallest page id whatever the order of the claimants', () => {
@@ -207,13 +214,13 @@ describe('planPlacement: unchanged pages', () => {
       records: [record(P1, 'r1', 'b1', targets)],
     });
 
-    expect(planPlacement(input).size).toBe(0);
+    expect(planPlacement(input).changes.size).toBe(0);
   });
 
   it('returns no change for a page with no record and no placement', () => {
     const input = buildInput({ desired: [[P1, NONE]] });
 
-    expect(planPlacement(input).size).toBe(0);
+    expect(planPlacement(input).changes.size).toBe(0);
   });
 
   it('leaves out the namespaces of an unchanged page while changing another page', () => {
@@ -267,7 +274,7 @@ describe('planPlacement: several pages claiming one target', () => {
       otherClaimants: [record(P1, 'r1', 'b1', [shared])],
     });
 
-    expect(planPlacement(input).size).toBe(0);
+    expect(planPlacement(input).changes.size).toBe(0);
   });
 
   it('places the next owner when the owning page leaves and another still claims the target', () => {
@@ -289,7 +296,7 @@ describe('planPlacement: several pages claiming one target', () => {
       otherClaimants: [record(P1, 'r1', 'b1', [shared])],
     });
 
-    expect(planPlacement(input).size).toBe(0);
+    expect(planPlacement(input).changes.size).toBe(0);
   });
 
   it('removes the file when the last claiming page leaves', () => {
@@ -336,7 +343,7 @@ describe('planPlacement: several pages claiming one target', () => {
       ],
     });
 
-    expect(planPlacement(input).size).toBe(0);
+    expect(planPlacement(input).changes.size).toBe(0);
   });
 
   it('removes the file when the only claimant left has unknown content', () => {
@@ -424,6 +431,311 @@ describe('planPlacement: order of the input', () => {
           otherClaimants: [...others].reverse(),
         }),
       ),
+    ).toEqual(expected);
+  });
+});
+
+// A file target T and a folder `T/` cannot both be in a git tree; the folder wins (research.md P21).
+describe('planPlacement: a file and a folder of the same name', () => {
+  const file = target('public', 'A.md');
+  const underFile = target('public', 'A.md/B.md');
+
+  it('removes the file and writes the folder when a page arrives under the file', () => {
+    const input = buildInput({
+      desired: [
+        [P1, placed('r1', 'b1', [file])],
+        [P2, placed('r2', 'b2', [underFile])],
+      ],
+      records: [record(P1, 'r1', 'b1', [file])],
+    });
+
+    expect(plan(input)).toEqual([
+      [
+        'public',
+        [
+          { kind: 'delete', filePath: 'A.md' },
+          { kind: 'write', filePath: 'A.md/B.md', blobOid: 'b2' },
+        ],
+      ],
+    ]);
+  });
+
+  it('does not write the file when another page already holds the folder', () => {
+    const input = buildInput({
+      desired: [[P1, placed('r1', 'b1', [file])]],
+      folderClaimants: [record(P2, 'r2', 'b2', [underFile])],
+    });
+
+    expect(planPlacement(input).changes.size).toBe(0);
+  });
+
+  it('removes the file it had recorded when another page holds the folder', () => {
+    const input = buildInput({
+      desired: [[P1, placed('r1', 'b1', [file])]],
+      records: [record(P1, null, null, [file])],
+      folderClaimants: [record(P2, 'r2', 'b2', [underFile])],
+    });
+
+    expect(plan(input)).toEqual([
+      ['public', [{ kind: 'delete', filePath: 'A.md' }]],
+    ]);
+  });
+
+  it('removes the file that a claimant with unknown content recorded when the folder wins', () => {
+    const input = buildInput({
+      desired: [[P2, placed('r2', 'b2', [file])]],
+      otherClaimants: [record(P1, null, null, [file])],
+      folderClaimants: [record(P3, 'r3', 'b3', [underFile])],
+    });
+
+    expect(plan(input)).toEqual([
+      ['public', [{ kind: 'delete', filePath: 'A.md' }]],
+    ]);
+  });
+
+  it('writes the file when the only page under the folder leaves in the same plan', () => {
+    const input = buildInput({
+      desired: [
+        [P1, placed('r1', 'b1', [file])],
+        [P2, NONE],
+      ],
+      records: [record(P2, 'r2', 'b2', [underFile])],
+    });
+
+    expect(plan(input)).toEqual([
+      [
+        'public',
+        [
+          { kind: 'write', filePath: 'A.md', blobOid: 'b1' },
+          { kind: 'delete', filePath: 'A.md/B.md' },
+        ],
+      ],
+    ]);
+  });
+
+  it('writes the file when the only page under the folder moves away in the same plan, even if it is listed as a folder claimant', () => {
+    const input = buildInput({
+      desired: [
+        [P1, placed('r1', 'b1', [file])],
+        [P2, placed('r2', 'b2', [target('public', 'C.md')])],
+      ],
+      records: [record(P2, 'r2', 'b2', [underFile])],
+      folderClaimants: [record(P2, 'r2', 'b2', [underFile])],
+    });
+
+    expect(plan(input)).toEqual([
+      [
+        'public',
+        [
+          { kind: 'write', filePath: 'A.md', blobOid: 'b1' },
+          { kind: 'delete', filePath: 'A.md/B.md' },
+          { kind: 'write', filePath: 'C.md', blobOid: 'b2' },
+        ],
+      ],
+    ]);
+  });
+
+  it('still lets the folder win when its only claimant has unknown content', () => {
+    const input = buildInput({
+      desired: [[P1, placed('r1', 'b1', [file])]],
+      folderClaimants: [record(P2, null, null, [underFile])],
+    });
+
+    expect(planPlacement(input).changes.size).toBe(0);
+  });
+
+  it('lets a folder win over the file whatever the depth of the claim under it', () => {
+    const input = buildInput({
+      desired: [[P1, placed('r1', 'b1', [file])]],
+      folderClaimants: [
+        record(P2, 'r2', 'b2', [target('public', 'A.md/x/y.md')]),
+      ],
+    });
+
+    expect(planPlacement(input).changes.size).toBe(0);
+  });
+
+  it('writes the file next to folders whose names only start with the file name', () => {
+    const input = buildInput({
+      desired: [[P1, placed('r1', 'b1', [file])]],
+      folderClaimants: [
+        record(P2, 'r2', 'b2', [target('public', 'A.md.bak/x.md')]),
+        record(P3, 'r3', 'b3', [target('public', 'A.mdx/y.md')]),
+      ],
+    });
+
+    expect(plan(input)).toEqual([
+      ['public', [{ kind: 'write', filePath: 'A.md', blobOid: 'b1' }]],
+    ]);
+  });
+
+  it('writes the file when the folder of that name is in another namespace', () => {
+    const input = buildInput({
+      desired: [[P1, placed('r1', 'b1', [file])]],
+      folderClaimants: [
+        record(P2, 'r2', 'b2', [target('group-g1', 'A.md/B.md')]),
+      ],
+    });
+
+    expect(plan(input)).toEqual([
+      ['public', [{ kind: 'write', filePath: 'A.md', blobOid: 'b1' }]],
+    ]);
+  });
+
+  it('lets the deepest file win over each file on the way to it', () => {
+    const input = buildInput({
+      desired: [
+        [P1, placed('r1', 'b1', [file])],
+        [P2, placed('r2', 'b2', [underFile])],
+        [P3, placed('r3', 'b3', [target('public', 'A.md/B.md/C.md')])],
+      ],
+    });
+
+    expect(plan(input)).toEqual([
+      [
+        'public',
+        [{ kind: 'write', filePath: 'A.md/B.md/C.md', blobOid: 'b3' }],
+      ],
+    ]);
+  });
+
+  it('returns no change for a file kept out by a folder that stays', () => {
+    const input = buildInput({
+      desired: [
+        [P1, placed('r1', 'b1', [file])],
+        [P2, placed('r2', 'b2', [underFile])],
+      ],
+      records: [record(P2, 'r2', 'b2', [underFile])],
+    });
+
+    expect(planPlacement(input).changes.size).toBe(0);
+  });
+
+  it('returns the same changes for any order of pages and claimants', () => {
+    const pages = [
+      [P1, placed('r1', 'b1', [file, target('public', 'D.md')])],
+      [P2, NONE],
+      [P3, placed('r3', 'b3', [target('public', 'D.md/e.md')])],
+    ] as const;
+    const records = [
+      record(P1, 'r1', 'b1', [file]),
+      record(P2, 'r2', 'b2', [target('public', 'D.md/f.md')]),
+    ];
+    const folders = [
+      record('00000000000000000000000b', null, null, [underFile]),
+      record('00000000000000000000000c', 'r5', 'b5', [
+        target('public', 'A.md/z.md'),
+      ]),
+    ];
+
+    const expected = plan(
+      buildInput({ desired: [...pages], records, folderClaimants: folders }),
+    );
+
+    expect(expected).toEqual([
+      [
+        'public',
+        [
+          { kind: 'delete', filePath: 'A.md' },
+          { kind: 'write', filePath: 'D.md/e.md', blobOid: 'b3' },
+          { kind: 'delete', filePath: 'D.md/f.md' },
+        ],
+      ],
+    ]);
+    expect(
+      plan(
+        buildInput({
+          desired: [...pages].reverse(),
+          records: [...records].reverse(),
+          folderClaimants: [...folders].reverse(),
+        }),
+      ),
+    ).toEqual(expected);
+  });
+});
+
+describe('planPlacement: the targets each page is placed at', () => {
+  it('lists every desired target of a placed page, sorted by namespace and file path, whatever their order', () => {
+    const input = buildInput({
+      desired: [
+        [
+          P1,
+          placed('r1', 'b1', [
+            target('public', 'b.md'),
+            target('group-g1', 'z.md'),
+            target('public', 'a.md'),
+          ]),
+        ],
+      ],
+    });
+
+    expect(placedTargets(input)).toEqual([
+      [
+        P1,
+        [
+          target('group-g1', 'z.md'),
+          target('public', 'a.md'),
+          target('public', 'b.md'),
+        ],
+      ],
+    ]);
+  });
+
+  it("leaves out a file target lost to a folder and keeps the page's other targets", () => {
+    const input = buildInput({
+      desired: [
+        [
+          P1,
+          placed('r1', 'b1', [
+            target('public', 'A.md'),
+            target('group-g1', 'A.md'),
+          ]),
+        ],
+      ],
+      folderClaimants: [
+        record(P2, 'r2', 'b2', [target('public', 'A.md/B.md')]),
+      ],
+    });
+
+    expect(placedTargets(input)).toEqual([[P1, [target('group-g1', 'A.md')]]]);
+  });
+
+  it('keeps a shared target for a page that does not own it, since the file is there', () => {
+    const shared = target('public', 'a.md');
+    const input = buildInput({
+      desired: [[P2, placed('r2', 'b2', [shared])]],
+      otherClaimants: [record(P1, 'r1', 'b1', [shared])],
+    });
+
+    expect(placedTargets(input)).toEqual([[P2, [shared]]]);
+  });
+
+  it('gives a page with no placement an empty list', () => {
+    const input = buildInput({
+      desired: [[P1, NONE]],
+      records: [record(P1, 'r1', 'b1', [target('public', 'a.md')])],
+    });
+
+    expect(placedTargets(input)).toEqual([[P1, []]]);
+  });
+
+  it('lists the pages in page id order for any order of the input', () => {
+    const pages = [
+      [P3, placed('r3', 'b3', [target('public', 'A.md/B.md')])],
+      [P1, placed('r1', 'b1', [target('public', 'A.md')])],
+      [P2, NONE],
+    ] as const;
+
+    const expected = [
+      [P1, []],
+      [P2, []],
+      [P3, [target('public', 'A.md/B.md')]],
+    ];
+    expect(placedTargets(buildInput({ desired: [...pages] }))).toEqual(
+      expected,
+    );
+    expect(
+      placedTargets(buildInput({ desired: [...pages].reverse() })),
     ).toEqual(expected);
   });
 });

@@ -46,7 +46,10 @@ export interface IVaultPagePlacementModel extends Model<IVaultPagePlacement> {
     limit: number,
   ): Promise<PlacementRecord[]>;
 
-  /** Adds targets to each page's record, keeping the ones it has. */
+  /**
+   * Adds targets to each page's record, keeping the ones it has, and forgets
+   * each existing record's blob. A page with nothing to add gets no new record.
+   */
   widen(entries: ReadonlyMap<string, PlacementWidening>): Promise<void>;
 
   /** Replaces each page's record, deleting the ones left with no targets. */
@@ -178,22 +181,30 @@ vaultPagePlacementSchema.statics.widen = async function (
   const updatedAt = new Date();
   const operations: BulkWriteOperation[] = [];
   for (const [pageId, { pagePath, targets }] of entries) {
-    if (targets.length === 0) {
-      continue;
-    }
-    operations.push({
-      updateOne: {
-        filter: { _id: pageId },
-        update: {
-          $addToSet: { targets: { $each: targets.map(toTarget) } },
-          $set: { updatedAt },
-          // The path stays the one last placed, so a reconcile of the old
-          // subtree still finds a page whose placement stopped half way.
-          $setOnInsert: { pagePath, revisionId: null, blobOid: null },
-        },
-        upsert: true,
-      },
-    });
+    // A non-null blob promises the last placement was narrowed (research.md P19),
+    // so it is forgotten even when nothing is added.
+    operations.push(
+      targets.length === 0
+        ? {
+            updateOne: {
+              filter: { _id: pageId },
+              update: { $set: { blobOid: null, updatedAt } },
+            },
+          }
+        : {
+            updateOne: {
+              filter: { _id: pageId },
+              update: {
+                $addToSet: { targets: { $each: targets.map(toTarget) } },
+                $set: { blobOid: null, updatedAt },
+                // The path stays the one last placed, so a reconcile of the old
+                // subtree still finds a page whose placement stopped half way.
+                $setOnInsert: { pagePath, revisionId: null },
+              },
+              upsert: true,
+            },
+          },
+    );
   }
   if (operations.length > 0) {
     await this.bulkWrite(operations, { ordered: false });
