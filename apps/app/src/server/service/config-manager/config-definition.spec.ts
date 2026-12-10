@@ -504,3 +504,62 @@ describe('config-definition interrupted duplicate recovery key', () => {
     expect(definition.defaultValue).toBe('*/10 * * * *');
   });
 });
+
+describe('config-definition bulk export external image keys', () => {
+  const cases = [
+    [
+      'app:bulkExportExternalImageAllowedHosts',
+      'BULK_EXPORT_EXTERNAL_IMAGE_ALLOWED_HOSTS',
+      [],
+    ],
+    [
+      'env:useOnlyEnvVars:app:bulkExportExternalImageAllowedHosts',
+      'BULK_EXPORT_EXTERNAL_IMAGE_ALLOWED_HOSTS_USES_ONLY_ENV_VARS',
+      false,
+    ],
+    [
+      'app:bulkExportExternalImageAllowPrivateAddresses',
+      'BULK_EXPORT_EXTERNAL_IMAGE_ALLOW_PRIVATE_ADDRESSES',
+      false,
+    ],
+    [
+      'app:bulkExportExternalImageMaxBytes',
+      'BULK_EXPORT_EXTERNAL_IMAGE_MAX_BYTES',
+      10 * 1024 * 1024,
+    ],
+    [
+      'app:bulkExportExternalImageMaxTotalBytes',
+      'BULK_EXPORT_EXTERNAL_IMAGE_MAX_TOTAL_BYTES',
+      1024 * 1024 * 1024,
+    ],
+    [
+      'app:bulkExportExternalImageMaxCount',
+      'BULK_EXPORT_EXTERNAL_IMAGE_MAX_COUNT',
+      2000,
+    ],
+    [
+      'app:bulkExportExternalImageTimeoutMs',
+      'BULK_EXPORT_EXTERNAL_IMAGE_TIMEOUT_MS',
+      30000,
+    ],
+  ] as const;
+
+  it.each(
+    cases,
+  )('declares %s with its env var and default', (key, envVarName, defaultValue) => {
+    expect(CONFIG_KEYS).toContain(key);
+    expect(CONFIG_DEFINITIONS[key].envVarName).toBe(envVarName);
+    expect(CONFIG_DEFINITIONS[key].defaultValue).toEqual(defaultValue);
+  });
+
+  it('fixes only the allowed hosts list under its own control key', () => {
+    const group = ENV_ONLY_GROUPS.find(
+      (g) =>
+        g.controlKey ===
+        'env:useOnlyEnvVars:app:bulkExportExternalImageAllowedHosts',
+    );
+    expect(group?.targetKeys).toEqual([
+      'app:bulkExportExternalImageAllowedHosts',
+    ]);
+  });
+});
