@@ -25,9 +25,15 @@ export const ConnectionDetails = ({
         {/* Same key as the confirmation's button, so connection_lost.detail can quote one word. */}
         <button
           type="button"
-          className="btn btn-outline-danger btn-sm"
+          className="btn btn-outline-danger btn-sm d-inline-flex align-items-center"
           onClick={onDisconnectRequested}
         >
+          <span
+            className="material-symbols-outlined fs-5 me-1"
+            aria-hidden="true"
+          >
+            link_off
+          </span>
           {t('chat_integration.disconnect.confirm')}
         </button>
       </div>
