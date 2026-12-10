@@ -302,26 +302,30 @@ describe('resolveOperations', () => {
       await Page.deleteMany({ _id: { $in: seeded.map((p) => p.id) } });
     });
 
-    it('treats a user page and /user as unavailable, before any edit is tried on their body', async () => {
+    // The search text does not match, so only an unresolved page gives target-unavailable
+    it.each<[string, () => RawOperation]>([
+      [
+        'an edit of a user page by id',
+        () => edit({ pageId: userPage.id }, 'absent', 'x'),
+      ],
+      [
+        'an edit of a user page by path',
+        () => edit({ path: userPage.path }, 'absent', 'x'),
+      ],
+      [
+        'a move of a user page',
+        () => ({ type: 'move', target: { path: userPage.path }, toPath: '/x' }),
+      ],
+      ['an edit of /user', () => edit({ path: '/user' }, 'absent', 'x')],
+    ])('treats %s as unavailable, before any edit is tried on its body', async (_, operation) => {
       await setUserPagesDisabled(true);
 
-      const results = [
-        // the search text does not match, so only an unresolved page gives target-unavailable
-        await resolve([create, edit({ pageId: userPage.id }, 'absent', 'x')]),
-        await resolve([create, edit({ path: userPage.path }, 'absent', 'x')]),
-        await resolve([
-          create,
-          { type: 'move', target: { path: userPage.path }, toPath: '/x' },
-        ]),
-        await resolve([create, edit({ path: '/user' }, 'absent', 'x')]),
-      ];
+      const result = await resolve([create, operation()]);
 
-      for (const result of results) {
-        expect(result).toEqual({
-          ok: false,
-          rejection: { code: 'target-unavailable', operationIndex: 1 },
-        });
-      }
+      expect(result).toEqual({
+        ok: false,
+        rejection: { code: 'target-unavailable', operationIndex: 1 },
+      });
     });
 
     it('resolves a user page while user pages are enabled', async () => {
