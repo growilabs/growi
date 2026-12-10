@@ -1,5 +1,4 @@
 import { type JSX, useCallback, useState } from 'react';
-import { isErrorV3 } from '@growi/core/dist/models';
 import { useTranslation } from 'next-i18next';
 import { Modal, ModalBody, ModalFooter, ModalHeader } from 'reactstrap';
 
@@ -7,15 +6,10 @@ import { toastSuccess } from '~/client/util/toastr';
 
 import { UNPAIRED_RETENTION_DAYS } from '../../../unpaired-retention';
 import { unpairRelationFor } from '../api';
+import { firstErrorCode } from '../first-error-code';
 import { InlineMarkupText } from '../InlineMarkupText';
 
 const KEY = 'chat_integration.disconnect';
-
-/** The code of the first `ErrorV3` an `apiv3` call threw, if any. */
-const firstErrorCode = (errors: unknown): string | undefined => {
-  const first: unknown = Array.isArray(errors) ? errors[0] : undefined;
-  return isErrorV3(first) ? first.code : undefined;
-};
 
 export interface DisconnectModalProps {
   readonly isOpen: boolean;

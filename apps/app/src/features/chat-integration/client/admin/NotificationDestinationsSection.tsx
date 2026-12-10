@@ -8,7 +8,6 @@
 // `server/admin/notification-destinations.ts`).
 
 import { type JSX, useCallback, useId, useState } from 'react';
-import { isErrorV3 } from '@growi/core/dist/models';
 import { useTranslation } from 'next-i18next';
 import { Collapse } from 'reactstrap';
 import useSWR from 'swr';
@@ -18,6 +17,7 @@ import { toastError, toastSuccess } from '~/client/util/toastr';
 
 import { deleteNotificationDestination } from './api';
 import type { PickerChannel } from './channel-picker';
+import { firstErrorCode } from './first-error-code';
 import { NotificationDestinationAddForm } from './NotificationDestinationAddForm';
 import { destinationsEndpointFor } from './notification-destinations-endpoint';
 import { useDescribeChannelListUnavailable } from './permissions/use-describe-channel-list-unavailable';
@@ -44,11 +44,6 @@ interface NotificationDestinationsView {
 
 // The server answers 404 with this code when the row is already gone.
 const DESTINATION_NOT_FOUND = 'destination-not-found';
-
-const isNotFound = (errors: unknown): boolean => {
-  const first: unknown = Array.isArray(errors) ? errors[0] : undefined;
-  return isErrorV3(first) && first.code === DESTINATION_NOT_FOUND;
-};
 
 const fetchDestinationsFor = (
   relationId: string,
@@ -90,7 +85,7 @@ export const NotificationDestinationsSection = ({
           pathPattern: destination.pathPattern,
         });
       } catch (err) {
-        if (!isNotFound(err)) {
+        if (firstErrorCode(err) !== DESTINATION_NOT_FOUND) {
           toastError(
             t('chat_integration.notification_destinations.delete_failed'),
           );

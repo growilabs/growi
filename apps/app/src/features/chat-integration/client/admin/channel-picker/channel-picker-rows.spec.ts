@@ -33,16 +33,6 @@ describe('buildPickerRows', () => {
     expect(listedIds(rows)).toEqual(['C001', 'C002', 'C003']);
   });
 
-  it('marks only the selected channels as checked', () => {
-    const rows = buildPickerRows(CHANNELS, [toNativeChannelId('C002')], '');
-
-    expect(rows.map((r) => r.kind === 'listed' && r.checked)).toEqual([
-      false,
-      true,
-      false,
-    ]);
-  });
-
   it('filters by channel name, ignoring case', () => {
     const rows = buildPickerRows(CHANNELS, [], 'GENERAL');
 

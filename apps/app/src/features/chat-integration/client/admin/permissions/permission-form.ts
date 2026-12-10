@@ -29,7 +29,8 @@ export type ConvertResult =
   | { readonly ok: true; readonly channelPermissions: ChannelPermissions }
   | { readonly ok: false; readonly errors: readonly FormValidationError[] };
 
-const ALL_COMMAND_NAMES: readonly CommandName[] = Object.values(COMMAND_NAMES);
+export const ALL_COMMAND_NAMES: readonly CommandName[] =
+  Object.values(COMMAND_NAMES);
 
 /** The `allowedChannels` value that behaves exactly like having no row. */
 const ALLOWED_CHANNELS_OF_DEFAULT: Readonly<

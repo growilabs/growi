@@ -5,11 +5,7 @@ export interface PickerChannel {
 }
 
 export type PickerRow =
-  | {
-      readonly kind: 'listed';
-      readonly channel: PickerChannel;
-      readonly checked: boolean;
-    }
+  | { readonly kind: 'listed'; readonly channel: PickerChannel }
   | { readonly kind: 'missing'; readonly channelId: string };
 
 const matchesFilter = (channel: PickerChannel, needle: string): boolean =>
@@ -35,11 +31,7 @@ export const buildPickerRows = (
 
   const listedRows: readonly PickerRow[] = channels
     .filter((channel) => matchesFilter(channel, needle))
-    .map((channel) => ({
-      kind: 'listed',
-      channel,
-      checked: selected.has(channel.channelId),
-    }));
+    .map((channel) => ({ kind: 'listed', channel }));
 
   return [...missingRows, ...listedRows];
 };

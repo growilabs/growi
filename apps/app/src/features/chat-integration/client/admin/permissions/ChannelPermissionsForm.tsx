@@ -1,33 +1,22 @@
 import { type JSX, useCallback, useMemo, useState } from 'react';
-import {
-  COMMAND_NAMES,
-  type CommandName,
-  type RelationSettings,
-} from '@growi/chat';
-import { isErrorV3 } from '@growi/core/dist/models';
+import type { CommandName, RelationSettings } from '@growi/chat';
 import { useTranslation } from 'next-i18next';
 
 import { toastError, toastSuccess, toastWarning } from '~/client/util/toastr';
 
 import { saveSettingsFor } from '../api';
+import { firstErrorCode } from '../first-error-code';
 import type { AdminChannelListView, SaveSettingsOutcome } from '../types';
 import { useSaveResultMessage } from '../use-save-result-message';
 import { PermissionRow } from './PermissionRow';
 import {
+  ALL_COMMAND_NAMES,
   type CommandFormState,
   isFormDirty,
   type PermissionForm,
   toChannelPermissions,
   toFormState,
 } from './permission-form';
-
-const ALL_COMMAND_NAMES: readonly CommandName[] = Object.values(COMMAND_NAMES);
-
-/** The code of the first `ErrorV3` an `apiv3` call threw, if any. */
-const firstErrorCode = (errors: unknown): string | undefined => {
-  const first: unknown = Array.isArray(errors) ? errors[0] : undefined;
-  return isErrorV3(first) ? first.code : undefined;
-};
 
 export interface ChannelPermissionsFormProps {
   readonly relationId: string;
