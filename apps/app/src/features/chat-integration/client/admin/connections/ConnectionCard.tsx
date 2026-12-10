@@ -139,8 +139,8 @@ export const ConnectionCard = ({
               <span
                 className={
                   connectionStatus.health === 'connected'
-                    ? 'text-success'
-                    : undefined
+                    ? 'fw-bold text-success'
+                    : 'fw-bold'
                 }
                 data-testid="grw-chat-integration-connection-health"
               >
