@@ -91,3 +91,6 @@ by design (`version-subpackages` ends with `pnpm update "@growi/*" -r && pnpm de
 and no CI runs on it. To get those bumps tested, first merge a PR from an ordinary branch
 that runs those same two commands and nothing else. `pnpm dedupe` alone does not
 reproduce the bumps; they come from the `pnpm update` step.
+The Release Subpackages PR is regenerated on every push to master and resolves its
+dependencies again, so before merging it, check that its `pnpm-lock.yaml` diff is empty;
+if it is not, run the two commands on an ordinary branch again.
