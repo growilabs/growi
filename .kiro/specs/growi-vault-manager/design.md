@@ -56,7 +56,7 @@ Ts.ED v7.x ベースのマイクロサービスとして、`apps/pdf-converter` 
 - `vault_instructions` コレクション（change stream 購読 + processedAt 書き込み）
 - `revisions` コレクション（read-only。body フィールドのみ ID 指定 lookup。pages コレクションは直接 read しない）
 - `vault_namespace_state` / `vault_user_views` / `vault_sync_state` コレクション（所有）
-- isomorphic-git v1.37.x（blob / tree / commit 書き込み・hash 計算のみ）
+- isomorphic-git v1.38.x（blob / tree / commit 書き込み・hash 計算のみ）
 - git binary v2.30+（`git upload-pack` 実行のため container image に同梱）
 - 共有 filesystem（local / NFS / Filestore — POSIX semantics + atomic rename + 真の file locking 前提）
 - `@growi/core` の DTO 型・interface 型（`packages/core/src/interfaces/vault/`）
@@ -764,7 +764,7 @@ view は compose のたびに namespace 群から全エントリを作り直す�
 interface VaultRepoStorage {
   init(): Promise<void>;   // 起動時に bare repo が存在しなければ git init --bare（冪等）
 
-  // git object I/O（isomorphic-git の薄いラッパ）
+  // git object I/O（書き込みは isomorphic-git、tree の読み取りは git cat-file --batch）
   writeBlob(content: Buffer): Promise<string>;   // returns OID
   writeTree(entries: ReadonlyArray<TreeEntry>): Promise<string>;
   writeCommit(opts: CommitOptions): Promise<string>;
@@ -1194,6 +1194,11 @@ git binary が pack 生成・delta 圧縮・転送を担当するため、vault-
 
 gc 中は `git gc` の子プロセス（pack-objects など）も同じ上限の中でメモリを使う。
 
+運用の前提と、確かめていない点:
+
+- container のメモリ上限は 512Mi 以上を前提にする。上限が 384Mi 未満だと、25% が 96MB を下回り、大きな初期構築の途中で V8 が heap 不足で異常終了する（その場合は `V8_MAX_HEAP_SIZE` で指定する）。
+- 512Mi の上限の中で、gc の最中も含めて収まるかは未決。20,000 ページの実測では Node.js 284MB に gc の子プロセスが最大 220MB 加わり、合計は約 504MB で、余裕はほとんどない。実際に上限を掛けた container で gc を走らせた初期構築を流せば決着する。
+
 ### ストレージ要件
 
 | 環境 | 採用 fs | 不採用 |
@@ -1300,6 +1305,6 @@ git の絞り込み指定のうち、**除外をサーバ側で適用して 1 �
 
 - [git namespaces](https://git-scm.com/docs/gitnamespaces) — `GIT_NAMESPACE` 環境変数の仕様。読み取りのアクセス制御には使えないことも明記されている（[research.md](./research.md) の「`GIT_NAMESPACE` は読み取りの隔離にならない」参照）
 - [git smart HTTP protocol](https://git-scm.com/docs/http-protocol) — upload-pack wire format
-- [isomorphic-git GitHub](https://github.com/isomorphic-git/isomorphic-git) — v1.37.x API リファレンス
+- [isomorphic-git GitHub](https://github.com/isomorphic-git/isomorphic-git) — v1.38.x API リファレンス
 - [MongoDB change streams](https://www.mongodb.com/docs/manual/changeStreams/) — resume token の挙動
 - `.kiro/specs/growi-vault/research.md` — アーキテクチャ選定の詳細な根拠（isomorphic-git vs git binary の評価、namespace モデルの選定等）
