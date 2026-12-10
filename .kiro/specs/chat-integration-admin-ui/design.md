@@ -48,6 +48,7 @@
 - チャンネル権限の編集の仕組み: 4 つの選択肢、「既定値」の表示、チャンネルを選ぶ汎用の部品、一覧が取れないとき・一覧にないときの扱い、変更の検出、保存結果の言葉づかい。
 - コマンドの性質で出し分ける権限の行の欄: ページを作りうるコマンドの注意書き、DM の欄、DM だけを許す行（11.6〜11.8、11.13）。
 - 通知先の削除と、配信イベントが 0 件の検査（管理画面の側）。
+- 通知先の節の見た目: 追加のフォームの折りたたみと欄の並び、通知先のカードの表示。
 - 管理画面の API の追加 2 つ（チャンネルの一覧、通知先の削除）。
 - `admin.json` の `chat_integration` 以下の文言（5 言語）。
 
@@ -56,7 +57,7 @@
 - `@growi/chat` の型・コマンドの語彙・特性（`COMMAND_TRAITS`）と、proxy の API。読むだけで、変えない。
 - 設定の保存（`saveRelationSettings`）、ペアリング（`submitPairingRequest`）、切断（`unpairRelation`）の処理。呼ぶだけで、変えない。
 - 通知の送出の経路。通知先を消しても、すでに outbox に書き留められた通知（書き留めた時点の宛先の写しを持つ）は、そのまま送られる。
-- 管理画面の通知先を追加する側のチャンネルの選び方（`<select>`）。文言の i18n 化と、配信イベントの検査の表示だけを足す。
+- 管理画面の通知先を追加する側のチャンネルの選び方（`<select>`）。選び方は変えない（フォームの見た目、文言、配信イベントの検査の表示は、この spec が持つ）。
 - 権限の行の DM の許可の保存と検査（`allowedInDirectMessage` を `separate-flag` のコマンドの行にだけ認める）と、チャット側での判定。`chat-integration-app` が持つ（[chat-integration-app の design.md](../chat-integration-app/design.md)「`agent` の権限の保存（要件 11.6・11.7）」）。この spec は、画面がその形で送ることだけを持つ。
 - 権限（`RelationSettings` の保存の形）と通知先（`ChatNotificationDestination`）の model。`chat-integration-app` が持つ。
 - チャットサービス側の登録の解除（`unregister`）。chat-integration proxy の管理コマンドが受け持つ。GROWI での切断は、これを呼ばない。切断の確認と再接続の案内（9.21・9.27・9.28）は、その前提で書く。
@@ -85,20 +86,10 @@
 graph TB
     subgraph Client
         Shell[AdminChatIntegration]
-        PairingSection
-        PairingForm
-        ConnectionList
-        ConnectionCard
-        ConnectionDetails
-        CapabilityReportTable
-        PermissionsSection[ChannelPermissionsSection]
-        PermissionsForm[ChannelPermissionsForm]
-        ChannelPicker[ChannelPickerModal]
-        Destinations[NotificationDestinationsSection]
-        DisconnectModal
+        Components[Section and card components]
         PureLogic[Pure modules]
         LabelHooks[Label hooks]
-        Api[api.ts]
+        Http[api.ts and apiv3-client]
     end
     subgraph Server
         Router[admin-router]
@@ -106,39 +97,23 @@ graph TB
         DestinationsStore[notification-destinations]
         Inventory[channel-inventory]
     end
-    Shell --> PairingSection
-    PairingSection --> PairingForm
-    Shell --> ConnectionList
-    ConnectionList --> ConnectionCard
-    ConnectionCard --> CapabilityReportTable
-    ConnectionCard --> ConnectionDetails
-    ConnectionCard --> DisconnectModal
-    ConnectionDetails --> PermissionsSection
-    ConnectionDetails --> Destinations
-    PermissionsSection --> PermissionsForm
-    PermissionsForm --> ChannelPicker
-    PermissionsForm --> PureLogic
-    ConnectionCard --> PureLogic
-    ConnectionCard --> LabelHooks
-    CapabilityReportTable --> LabelHooks
-    PermissionsForm --> LabelHooks
-    ChannelPicker --> LabelHooks
-    Destinations --> LabelHooks
-    PairingForm --> LabelHooks
-    Shell --> Api
-    PermissionsSection --> Api
-    Destinations --> Api
-    Api --> Router
+    Shell --> Components
+    Components --> PureLogic
+    Components --> LabelHooks
+    Components --> Http
+    Http --> Router
     Router --> ChannelsView
     Router --> DestinationsStore
     ChannelsView --> Inventory
     DestinationsStore --> Inventory
 ```
 
+図は層と依存の向きだけを示す。部品どうしのつながりは、ファイルの木と import を読むこと。
+
 **Architecture Integration**:
 
 - **Selected pattern**: 既存の「素の hook と SWR の部品」を保ち、肥大した 1 ファイルを責務ごとの小さなファイルに割る。ロジックは純粋な関数に出し、部品は薄く保つ（`coding-style.md`）。
-- **Domain/feature boundaries**: 部品は「何を見せるか」、純粋な関数は「何を意味するか（既定値の分類、フォームから保存の形への変換、変更の検出、行の組み立て、並び順）」、文言の hook は「値をどの言葉で示すか」を持つ。文言は、ほかの管理画面と同じく `useTranslation('admin')` を呼ぶ場所（部品か文言の hook）でだけ引く。HTTP は `api.ts` だけ。
+- **Domain/feature boundaries**: 部品は「何を見せるか」、純粋な関数は「何を意味するか（既定値の分類、フォームから保存の形への変換、変更の検出、行の組み立て、並び順）」、文言の hook は「値をどの言葉で示すか」を持つ。文言は、ほかの管理画面と同じく `useTranslation('admin')` を呼ぶ場所（部品か文言の hook）でだけ引く。
 - **Existing patterns preserved**: `data-testid` の名前、`ErrorV3` の code による分岐、反応の遅れを「保存は成功」と扱うこと、機能表を「proxy が決めた値を欠落させず出す」こと。
 - **New components rationale**: チャンネルを選ぶ部品はサービスに依存しない汎用の部品として切り出す（Slack・Discord・Teams・Mattermost で共通）。ほかの新しい部品は、既存の 1 ファイルを割った結果である。
 - **Steering compliance**: named export、`import type`、バレルは `index.ts` のみ、コメントは英語で「なぜ」だけ。
@@ -258,11 +233,11 @@ stateDiagram-v2
 | `unpaired` | 問い合わせない | `unpaired`（灰色、「切断済み」） | 出さない（切断済みのカードの案内を出す。9.28） |
 | `active` | 成功 | `active`（緑、「使用中」） | `describeConnectionHealth(health)` |
 | `active` | 失敗（code `rejected`） | `connection-lost`（赤、「接続が切れています」） | 説明文 `chat_integration.connection_lost.detail`（9.11）。前に取れた `health` は出さない |
-| `active` | 失敗（それ以外） | `active`（緑のまま） | 「接続状態を取得できませんでした。」（赤字。9.12。前に取れた `health` は出さない） |
+| `active` | 失敗（それ以外） | `active`（緑のまま） | 取得できなかったことの文 `chat_integration.card.connection_status_load_failed`（赤字。9.12。前に取れた `health` は出さない） |
 | `active` | まだ読み込み中 | `active`（緑） | 見出しだけ（値は出さない） |
 
 - 「失敗（それ以外）」で緑のバッジを残すのは、GROWI の記録としては関係が `active` であり、切れたと断定できる材料が無いため（9.12）。
-- SWR は、取り直しが失敗しても、前に成功した値（`data`）を返し続ける（`error` と `data` が同時に入る）。`connection-lost` のときは、`ConnectionCard` が `data` の `health` を出さない（出すと「接続中」と「接続が切れています」が並ぶ）。この抑止は `connection-lost` のときだけで、「失敗（それ以外）」で前の値があれば、取得できなかった文と前の `health` が並ぶ。
+- SWR は、取り直しが失敗しても、前に成功した値（`data`）を返し続ける（`error` と `data` が同時に入る）。`ConnectionCard` は、問い合わせが失敗しているあいだ、理由を問わず `data` の `health` を出さない（出すと、「接続中」が、「接続が切れています」や取得できなかった文と並ぶ。9.11・9.12）。
 - 「接続が切れている」と示しても、自動では解除しない。切断（`DisconnectModal` → `unpairRelation`）は proxy を呼ばず GROWI 側だけで完結するので、接続が切れていても、折りたたみの中から使える（9.13）。
 - 使用中のカードは、「チャンネル権限・通知先・切断」を 1 つの `Collapse` にまとめ、開閉のボタンで開く。**初めて開いたときに初めて描画し、そのあとは閉じても描画したままにする**（編集中の内容を、閉じても失わないため）。初めて開くまで、権限と通知先の取得（proxy へのチャンネル一覧の問い合わせを含む）は走らない。
 - 接続が切れているカード（`connection-lost`）の説明（`chat_integration.connection_lost.detail`）は、切断の操作が折りたたみの中にあるので、「この接続の設定を開き、「切断」を押すか、もう一度ペアリングする」と案内する（5 言語。切断のボタンの名前は、画面の言語の「切断」にそろえる）。自動で開く作りにはしない（開閉の状態を、接続の状態の取得の結果に結び付けないため）。
@@ -288,7 +263,7 @@ stateDiagram-v2
 
 #### NotificationDestinationsSection
 
-- 追加の側の見た目と選び方（`<select>`）は変えない。文言を `t()` にし、配信イベントの名前は、Gen 1 の通知設定の画面が使う既存のキー（`notification_settings.event_<値>`）を使う。
+- 追加のチャンネルの選び方（`<select>`）は変えない。追加のフォームは開閉のボタンの下に折りたたみ、通知先は表ではなくカードを縦に並べて示す。文言を `t()` にし、配信イベントの名前は、Gen 1 の通知設定の画面が使う既存のキー（`notification_settings.event_<値>`）を使う。
 - 追加ボタンは、チャンネルが未選択か、配信イベントが 0 件のとき押せない。0 件のあいだ、「配信イベントを 1 つ以上選んでください」を示す（2.17）。サーバーの検査（既存の 400）はそのまま残る。
 - 各行に「削除」を置く。押すと `DELETE` を呼び、成功したら一覧を読み直し、通知を出す。確認のモーダルは設けない（誤って足しても、足し直せば元に戻る。切断と違い、消えるのが 1 行だけである）。
 
