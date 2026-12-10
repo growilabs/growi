@@ -50,7 +50,7 @@
 - Proposal 作成者だけに出す内容の中身と、それを返す API。`'ai-chat'` の行に登録する `AiRecordSection`（`change-proposal-ai-agent`）
 - Proposal 作成者向けの操作の中身（`follow-up` (後続) Proposal・`rework` (見直し) Proposal を頼むボタンと、その依頼の送り方）。`'ai-chat'` の行に登録する `ProposalFollowUpAction` / `OperationReworkAction`（`change-proposal-ai-agent`）。Proposal 作成元が Vault・MCP のときの、Proposal 作成者向けの操作（将来の spec）
 - Proposal のライフサイクル・適用率・つながりを決めることと、Proposal 作成者以外に返すかどうかの判断（core の `ProposalQueryService`）。適用されなかった Change オペレーションの決め方（core の `selectRemainingOperations`）
-- core の画面の共通の部品（`apps/app/src/features/change-proposal/client/shared/`）: Change オペレーションの種類・Change オペレーションの状態・全体の状態・理由・戻せない理由の言葉の表、その翻訳のキー（`translation` の `change_proposal.*`）と 5 言語の翻訳、それらのキーの `preservePatterns`、`RevisionDiff` から切り出した diff2html の設定と見た目（`diff2html-options.ts`）
+- core の画面の共通の部品（`apps/app/src/features/change-proposal/client/shared/`）: Change オペレーションの種類・Change オペレーションの状態・全体の状態・理由・戻せない理由の言葉の表、その翻訳のキー（`translation` の `change_proposal.*`）と 5 言語の翻訳、それらのキーの `preservePatterns`、`RevisionDiff` から切り出した diff2html の設定と見た目（`diff2html-options.ts`）、差分の文字列を表示する部品 `UnifiedDiffView`（`client/shared/diff/`）
 - Recent Changes とページ履歴の取得の処理とページ送り（変えない）
 - `RevisionDiff` の表示の中身（core が diff2html の設定を切り出す。viewer は手を入れない）
 
@@ -60,6 +60,7 @@
 - `change-proposal-core` のサービス: 頼む通知の API の中だけで、1 件の取得 `getForViewer` を使う。`getForViewer` は server の barrel が export する関数ではなく、core のサービス（`createChangeProposalService` が作る `ChangeProposalService`）の関数である。core の router（`server/routes/index.ts`）はサービスを最初の要求で 1 つだけ作り、それを返す `getService`（型 `GetChangeProposalService`、`server/routes/read-access.ts`）を各 route の handler を作る関数に渡す。頼む通知の route も同じ `getService` を受け取り、サービスに渡す
 - 画面の共通の値は、core の関数を呼ばずに、SSR で `crowi.configManager` から設定キー `app:changeProposalEnabled` を読む（core の design の Settings。理由は research.md の「書き込み機能が有効なときだけ、アカウントメニューに一覧へのリンクを出し、印を取得する」）
 - `change-proposal-core` の画面の共通の部品（`features/change-proposal/client/shared/` の barrel）: Change オペレーションの種類・Change オペレーションの状態・全体の状態・理由・戻せない理由の言葉の表（`label-keys.ts`）、Proposal のライフサイクル・つながりの関係の言葉の表と適用率の文言（`PROPOSAL_LIFECYCLE_LABEL_KEYS`・`PROPOSAL_LINK_LABEL_KEYS`・`ACHIEVEMENT_LABEL_KEY`）、`toAchievementPercent`・`selectRemainingOperations`・`formatProposalShortId`・`buildProposalHref`、diff2html の設定（`diff2html-options.ts` の `buildDiff2HtmlOptions` / `useDiff2HtmlColorScheme`）
+- 差分の文字列を表示する部品 `UnifiedDiffView`: `client/shared/diff/` の barrel から import する（`client/shared/` の barrel には無い）
 - diff2html のあらかじめ用意した CSS: barrel からは export されていない。読み込むだけの import `import '~/features/change-proposal/client/shared/diff2html.vendor-styles.prebuilt'` で読む（ページ履歴の `client/components/PageHistory/RevisionDiff.tsx` と同じ書き方）
 - `revision-diff` の `POST /_api/v3/revisions/diff` と、その DTO の型
 - 既存の部品と仕組み: `ModelNotification`、`useModelNotification`、`AuthorInfo`、`Revision`、`PageRevisionTable`、`RecentChangesSubstance`、`useSWRxPageInfo`、`useIsGuestUser` / `useIsReadOnlyUser` / `useShareLinkId`（共有リンクで見ているかの判定。`useIsSharedUser` は本番で値が設定されないので使わない）、`InAppNotification` のモデル、`inAppNotificationService.emitSocketIo`、`activityEvent`、`Activity` のモデル、`User` のモデル
@@ -203,7 +204,6 @@ apps/app/src/features/change-proposal/
         └── components/
             ├── ProposalMarkBadge.tsx                 # Mark + link, shared by all existing screens
             ├── CurrentRevisionProposalMark.tsx       # Mark for the latest revision of the current page
-            ├── UnifiedDiffView.tsx                   # Renders a unified diff string with core's client/shared diff2html options and styles
             ├── RequesterOnlySection.tsx              # Loads the entry's requester-only component, requester only
             ├── requester-only-sections.ts            # Declared table: entry -> lazy component ({ proposalId }); 'ai-chat' row added by change-proposal-ai-agent
             ├── RequesterActionSlot.tsx               # Loads the entry's proposal-level / operation-level action component, requester only
@@ -230,7 +230,7 @@ apps/app/src/pages/me/change-proposals/
 └── [id].page.tsx                         # Detail page (/me/change-proposals/{id})
 ```
 
-`apps/app/src/features/change-proposal/client/shared/`（言葉の表、`change_proposal.*` の翻訳のキー、`diff2html-options.ts`）は core が作る。viewer はそこから import するだけで、ファイルを足さない。
+`apps/app/src/features/change-proposal/client/shared/`（言葉の表、`change_proposal.*` の翻訳のキー、`diff2html-options.ts`、`diff/` の `UnifiedDiffView`）は core が持つ。viewer はそこから import するだけで、ファイルを足さない。`UnifiedDiffView` は、viewer の詳細ページと ai-agent のチャット画面が同じ見た目で使うので、viewer ではなく core の `client/shared/diff/` に置く。
 
 ### Modified Files
 - `apps/app/src/client/components/PageHistory/PageRevisionTable.tsx` — 読み込んだリビジョンの ID で印の hook を呼び、行ごとに印を `Revision` に渡す
@@ -341,7 +341,7 @@ sequenceDiagram
 | 1.7, 1.8 | Proposal 作成者向けの内容 | RequesterOnlySection、requester-only-sections | `REQUESTER_ONLY_SECTIONS` | — |
 | 1.9 | ログインを求める | detail page、`/me/*` の `loginRequiredStrictly` | — | — |
 | 2.1, 2.4, 2.5 | 種類・パス・移動の 2 つのパス、接尾辞を出さない | OperationItem、core の `client/shared/` の種類と状態の表 | `OperationView`（`page.path`・`path`・`fromPath`・`toPath`） | — |
-| 2.2, 2.3, 2.11 | 差分、空との差分、取れないとき | OperationDiff、UnifiedDiffView（core の `diff2html-options.ts`）、useSWRxOperationDiff | `toDiffPair`（ページの ID は `op.page?.id`）、`OperationDiffResult` | — |
+| 2.2, 2.3, 2.11 | 差分、空との差分、取れないとき | OperationDiff、core の `client/shared/diff/` の UnifiedDiffView、useSWRxOperationDiff | `toDiffPair`（ページの ID は `op.page?.id`）、`OperationDiffResult` | — |
 | 2.6 | 理由の言葉 | OperationItem、core の `client/shared/` の理由の表 | `OperationView.reason` | — |
 | 2.7, 2.8 | 戻せるかの表示（core が返したときだけ）、判定しない | OperationItem、core の `client/shared/` の戻せない理由の表 | `OperationView.revertability`（無ければ何も出さない） | — |
 | 2.9 | 取り消した Change Proposal へのリンク | OperationItem | `buildProposalHref` | — |
@@ -732,8 +732,8 @@ function sendRevertRequest(args: {
 - **ページ履歴**: `PageRevisionTable` は、読み込んだリビジョンの ID を印の hook に渡し（全件を読んだときも hook が 100 件ずつに分ける）、`Revision` に `proposalMark` を渡す。`Revision` は「最新」の印の隣に `ProposalMarkBadge` を出す。差分のない行の簡単な表示にも同じように出す。
 - **作者の表示**: `AuthorInfo` に任意の `badge` を足し、`PageContentFooter` と `PageSideContents` は最後に更新した人の `AuthorInfo` にだけ `CurrentRevisionProposalMark` を渡す。
 - **通知**: `useModelNotification` の `??` の並びの最後に `useChangeProposalModelNotification` を足す。既読にする動きと未読の件数は既存のまま（要件 9.7）。
-- **差分の設定**: `UnifiedDiffView` は、core が `RevisionDiff.tsx` から `client/shared/diff2html-options.ts` に切り出した diff2html の設定（`buildDiff2HtmlOptions` / `useDiff2HtmlColorScheme`。barrel から import する）を使う。あらかじめ用意した CSS は barrel から export されていないので、`RevisionDiff.tsx` と同じく、読み込むだけの import `import '~/features/change-proposal/client/shared/diff2html.vendor-styles.prebuilt'` で読む。viewer は `RevisionDiff.tsx` に手を入れない。
-- **差分の見た目の調整**: ページ履歴の差分の見た目は、この 2 つだけでは決まらない。`.d2h-wrapper` に `position: relative` を当てる指定と、表を `table-layout: fixed` にする指定は、core の `client/shared/` ではなく `client/components/PageHistory/RevisionDiff.module.scss` に残っている（その CSS module の class の中だけに効く）。「ページ履歴の差分と同じ見た目」（要件 2.2・2.3）にするため、`UnifiedDiffView` も自分の CSS module に同じ指定を持つ。core の `client/shared/` に移して 2 か所から使う形にはしない（`RevisionDiff.module.scss` は core が持つ部品ではなく、移すとページ履歴の画面に手を入れることになるため）。
+- **差分の設定**: `UnifiedDiffView`（core の `client/shared/diff/`）は、core が `RevisionDiff.tsx` から `client/shared/diff2html-options.ts` に切り出した diff2html の設定（`buildDiff2HtmlOptions` / `useDiff2HtmlColorScheme`。barrel から import する）を使う。あらかじめ用意した CSS は barrel から export されていないので、`RevisionDiff.tsx` と同じく、読み込むだけの import `import '~/features/change-proposal/client/shared/diff2html.vendor-styles.prebuilt'` で読む。viewer は `RevisionDiff.tsx` に手を入れない。
+- **差分の見た目の調整**: ページ履歴の差分の見た目は、この 2 つだけでは決まらない。`.d2h-wrapper` に `position: relative` を当てる指定と、表を `table-layout: fixed` にする指定は、core の `client/shared/` ではなく `client/components/PageHistory/RevisionDiff.module.scss` に残っている（その CSS module の class の中だけに効く）。「ページ履歴の差分と同じ見た目」（要件 2.2・2.3）にするため、`UnifiedDiffView` も自分の CSS module に同じ指定を持つ。この 2 つの指定を core の `client/shared/` に移して `RevisionDiff` と共有する形にはしない（`RevisionDiff.module.scss` は core が持つ部品ではなく、移すとページ履歴の画面に手を入れることになるため）。
 
 ## Data Models
 

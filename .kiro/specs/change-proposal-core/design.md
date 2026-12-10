@@ -64,7 +64,7 @@ requirements.md の受け入れ条件は、この基準で削らない。受け�
 - 人の保存と適用が共通に使う、ページごとの通知の処理（`server/service/page-save/page-notifications.ts`。グローバル通知の送信と、編集の `PAGE_UPDATE` の activity の記録）
 - 管理者の設定キー、設定の API、設定画面
 - Proposal の取得・一覧・承認・スキップ・破棄・取り消し・リビジョンの印の取得の REST API と、その応答の形
-- 兄弟の spec の画面で共通に使う client の部品（`features/change-proposal/client/shared/`）: Change オペレーションの種類・Change オペレーションの状態・全体の状態・理由・戻せない理由・Proposal のライフサイクル・つながりの関係・Proposal 承認者の機能の言葉（Proposal 承認者・承認・却下・放棄・コメント・Proposal の目的・レビュー）の表示名の表と適用率の文言、`translation` の名前空間の `change_proposal.*` の翻訳キー（5 言語）、`i18next.config.ts` の `preservePatterns`、適用率の割合と残りの Change オペレーションを決める純関数、diff2html の設定と CSS、詳細ページの URL を作る `buildProposalHref`。ページ履歴の差分（`RevisionDiff`）もこれを使う
+- 兄弟の spec の画面で共通に使う client の部品（`features/change-proposal/client/shared/`）: Change オペレーションの種類・Change オペレーションの状態・全体の状態・理由・戻せない理由・Proposal のライフサイクル・つながりの関係・Proposal 承認者の機能の言葉（Proposal 承認者・承認・却下・放棄・コメント・Proposal の目的・レビュー）の表示名の表と適用率の文言、`translation` の名前空間の `change_proposal.*` の翻訳キー（5 言語）、`i18next.config.ts` の `preservePatterns`、適用率の割合と残りの Change オペレーションを決める純関数、diff2html の設定と CSS、詳細ページの URL を作る `buildProposalHref`。ページ履歴の差分（`RevisionDiff`）もこれを使う。差分の文字列を表示する部品 `UnifiedDiffView` は、`client/shared/diff/` に置き、その barrel から export する（viewer の詳細ページと ai-agent のチャット画面が使う）
 - Proposal 承認者の保存（`reviewers`）と、Proposal 承認者かどうか・Proposal を取得するユーザーの役割・承認権限チェック・見えるライフサイクルの判定
 - 承認・却下・放棄・Proposal 承認者の追加と削除のサーバー側の処理と API、レビュー待ちの一覧（`GET /review-queue`）。承認の記録（Change オペレーションの項目）と、却下と放棄の記録（`reviews`）。却下と放棄は、Change オペレーションの状態・承認・Proposal のライフサイクル・適用率を変えない
 - Proposal 承認者への通知（`review-request`）と、Proposal 作成者へのレビューの結果の通知（`review-result`）の snapshot の契約と作成。レビューと Proposal 承認者の追加・削除の activity の 5 つの action と、activity の snapshot の項目 `reviewChannel`
@@ -923,6 +923,7 @@ interface ProposalQueryService {
 - `change_proposal.` で始まるキーは、この表からだけ引く。画面ごとの文言は、兄弟の spec がそれぞれ `change_proposal_viewer.*` と `change_proposal_chat.*` に置く。
 - diff2html の設定は `RevisionDiff.tsx` から移し、`RevisionDiff` も同じ関数を使う。設定の値（`outputFormat: 'side-by-side'`、`drawFileList: false`）と、色の決め方（GROWI のテーマの明暗、テーマが両方に対応するときは利用者の明暗の設定、どちらも無ければ `AUTO`）は今のまま変えない（要件 11.3）。
 - diff2html の CSS は `diff2html.vendor-styles.ts` を入口にし、画面は prebuild で作られる `diff2html.vendor-styles.prebuilt` を読み込む（`vendor-styles-components` の決まり）。
+- `UnifiedDiffView`（差分の文字列を diff2html で表示する部品と、その CSS module）は、viewer の詳細ページと ai-agent のチャット画面が同じ見た目で使う。`client/shared/` の barrel（`index.ts`）には入れず、`client/shared/diff/` の barrel から export する。`client/shared/` の barrel は画面が最初に読み込む部品からも import されるので、そこに入れると diff2html とその CSS がそれらの部品と一緒に読み込まれるためである。
 - 状態 `stale` の表示名は、ページが先に変わっていたために見送ったことを表す言葉にし、対応が要る誤りとしては表さない。全体の状態 `discarded` とライフサイクル `discarded` の表示名は、残りの Change オペレーションを適用せずに閉じたことを表す言葉にする（要件 11.5。5 言語の文言は `translation.json` にある）。
 - 適用率の文言は、`ACHIEVEMENT_LABEL_KEY` に `percent`（`toAchievementPercent` の値）を渡して作る。`toAchievementPercent` が null（分母が 0）のときと、`achievement` が無い（取り消しの Proposal）ときは、ライフサイクル `settled` の表示名だけを出す。この文言は Proposal 作成者にだけ返る値から作るので、件数を画面に出さない決まり（viewer）には当たらない。
 - 残りの Change オペレーション（`selectRemainingOperations`）は、状態が `BASED_ON_ELIGIBLE_STATUSES['follow-up']` に入り、理由が `skipped-by-requester` でない Change オペレーションである。適用率の分母に入って分子に入らない Change オペレーションのうち、まだ承認できる `pending` (適用待ち) を除いたものに当たる。viewer の、適用されなかった Change オペレーションの一覧と、ai-agent で `follow-up` (後続) Proposal を作るときの対象が、どちらもこの関数を使う。

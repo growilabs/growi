@@ -80,7 +80,7 @@
 - 会話を削除した後や、AI の機能を無効にした後に、Proposal 作成元が `ai-chat` (AI チャット) の `open` (進行中) の Proposal を承認する場所（viewer に今後作る承認の画面）。それまでは、そうした Proposal は core の期限（初期値 30 日）で期限切れになるのを待つ
 
 ### Allowed Dependencies
-- `change-proposal-core` の公開されたもの: 機能の server の barrel（core のサービスを作る `createChangeProposalService` と、その型 `ChangeProposalService`・`CreateProposalRequest`・`CreateProposalResult`・`ServiceError`、`readChangeProposalSettings`、`MODEL_LABEL_MAX_CODE_POINTS`、route の middleware の並び `readAccessChain` / `writeAccessChain` と `requestTrigger`。本 spec が使うのは、そのサービスの `createProposal` と `getForViewer` の 2 つの関数）、`features/change-proposal/interfaces`（型・決まった値・`MAX_TOTAL_BODY_BYTES`、`api.ts` の `ChangeProposalView` / `OperationView` / `ApplyResult` / `RevertResult`、後続・見直しの `BasedOn` / `BasedOnRelation` / `BASED_ON_ELIGIBLE_STATUSES`、`RequesterProposalState`、`ProposalLinkView`）、画面向けの共通の部品 `features/change-proposal/client/shared/`（Change オペレーションの種類・状態・理由・戻せない理由・Proposal のライフサイクル・つながりの言葉の表と適用率の文言、`toAchievementPercent`・`selectRemainingOperations`・`formatProposalShortId`、diff2html の設定と見た目）、REST の API（`/_api/v3/change-proposals/...`、画面から）
+- `change-proposal-core` の公開されたもの: 機能の server の barrel（core のサービスを作る `createChangeProposalService` と、その型 `ChangeProposalService`・`CreateProposalRequest`・`CreateProposalResult`・`ServiceError`、`readChangeProposalSettings`、`MODEL_LABEL_MAX_CODE_POINTS`、route の middleware の並び `readAccessChain` / `writeAccessChain` と `requestTrigger`。本 spec が使うのは、そのサービスの `createProposal` と `getForViewer` の 2 つの関数）、`features/change-proposal/interfaces`（型・決まった値・`MAX_TOTAL_BODY_BYTES`、`api.ts` の `ChangeProposalView` / `OperationView` / `ApplyResult` / `RevertResult`、後続・見直しの `BasedOn` / `BasedOnRelation` / `BASED_ON_ELIGIBLE_STATUSES`、`RequesterProposalState`、`ProposalLinkView`）、画面向けの共通の部品 `features/change-proposal/client/shared/`（Change オペレーションの種類・状態・理由・戻せない理由・Proposal のライフサイクル・つながりの言葉の表と適用率の文言、`toAchievementPercent`・`selectRemainingOperations`・`formatProposalShortId`、diff2html の設定と見た目）、差分の文字列を表示する部品 `UnifiedDiffView`（`features/change-proposal/client/shared/diff/` の barrel）、REST の API（`/_api/v3/change-proposals/...`、画面から）
 - `change-proposal-viewer` の `features/change-proposal/client/viewer/components/requester-only-sections.ts`（Proposal 作成元ごとの Proposal 作成者向けの部品の表。`'ai-chat'` の行を足すだけ）と `requester-action-slots.ts`（Proposal 作成元ごとの Proposal 作成者向けの操作の部品の表。`'ai-chat'` の行を足すだけ）
 - `apps/app/src/server/models/`（`Page`・`Revision`・`AccessToken`・`UserGroup`）と `features/external-user-group` の `ExternalUserGroup`
 - `apps/app/prisma/schema.prisma` と `apps/app/src/utils/prisma.ts`（`createPrisma()` に本 spec の 2 つの拡張を登録する）
@@ -95,7 +95,7 @@
 - AI の記録の API の応答の形（`AiRecordView`）と、Proposal 作成者だけに返す扱い。`change-proposal-viewer` の詳細ページが使う
 - core のサービスの `createProposal` の入力と結果の形（任意の `trigger: ApplyTrigger` を含む）と `getForViewer` の形、`ServiceError` の値（「core の誤りの対応表」がすべての値を扱う）、`OperationView` / `ChangeProposalView` の形、`ApplyResult` / `RevertResult` の形（Change オペレーションを `key` で指す）、Change オペレーションの状態と理由の値、承認の単位
 - core が barrel から export するもの（`createChangeProposalService(crowi)` の形、`readChangeProposalSettings`、`MODEL_LABEL_MAX_CODE_POINTS`、route の middleware の並び `readAccessChain` / `writeAccessChain` と `requestTrigger`）と、`interfaces` の `MAX_TOTAL_BODY_BYTES`
-- core の `client/shared/` の言葉の表と diff2html の設定の形、詳細ページの URL を作る `buildProposalHref`。チャット画面の表示が使う
+- core の `client/shared/` の言葉の表と diff2html の設定の形、詳細ページの URL を作る `buildProposalHref`、`client/shared/diff/` の `UnifiedDiffView` の props（`{ unifiedDiff: string }`）と見た目。チャット画面の表示が使う
 - viewer の `requester-only-sections.ts` の部品の props（`{ proposalId: string }`）と、Proposal 作成者にだけ場所を出す条件。`AiRecordSection` はこの形に合わせている
 - ユーザーが指定したページの決め方（区切りの規則）と、閲覧範囲の比べ方の規則
 - 読み取りの道具の出力の形（読んだページを記録する処理がページ ID を取り出すため）
@@ -419,7 +419,7 @@ stateDiagram-v2
 - Proposal 承認者向けの出し分けは持たない。チャットの画面は会話を持つ Proposal 作成者だけが見るためである（Out of Boundary）。
 - 保留中の案のカードは、画面に出している閲覧範囲が狭いページの一覧の ID を、そのまま `acknowledgedNarrowerReads.pageIds` として送る。
 - カードのボタンから送る依頼（作り直し・後続・見直し）は、AI が応答している間は送らない。2 つの応答が混ざるためである。
-- 差分は、core の `baseRevisionId` で元のリビジョンを取り直し、LF にそろえてから比べる（保留中の案は元の本文を保存しない）。diff2html の設定と CSS は core の `client/shared/` のものを使う。
+- 差分は、core の `baseRevisionId` で元のリビジョンを取り直し、LF にそろえてから比べる（保留中の案は元の本文を保存しない）。差分は `diff` の `createPatch` で文字列にし、core の `client/shared/diff/` の `UnifiedDiffView` で表示する（viewer の詳細ページと同じ見た目になる）。
 
 **AiRecordSection**（viewer の詳細ページで AI の記録を見せる部品）
 - AI の記録の API が 404 を返したときは何も出さない。作成のあとで AI の記録の保存に失敗した Change Proposal もあるためである。
@@ -513,4 +513,3 @@ stateDiagram-v2
 - 保留中の案を同時に 2 回進めても 1 つしか作らないことは、Prisma のクエリエンジンが条件付きの更新を transaction の中で行い、衝突したらやり直す作りに頼る。Prisma の文書に書かれた約束ではないので、結合試験で確かめ、Prisma の版を上げたときに確かめ直す（Revalidation Triggers）。結合試験では同じ記録に 10 個以上を同時に呼ぶことを 20 回以上くり返す。2 つだけを同時に呼ぶと、片方が読む前にもう片方が書き終わることが多く、条件と書き込みが分かれた作りでも通ってしまうためである。成り立たないと分かった関数だけを `$runCommandRaw` に置き換える。
 - 複数のプロセスが同じ会話に同時に記録を足したときだけ、記録の追加のやり直しが起きる。決まった回数を超えると会話の記録が「欠けている」になり、Proposal 作成者の確認が 1 回増える（確かめられないときは確認を求める、という決まりのとおりの結果になる）。
 - 保留中の案を進めるときの作業の期限（`CONFIRM_LEASE_MS`、2 分）は、どの求めが持っているかを、状態を戻す処理と完了の処理で確かめない。core の作成が 2 分を超えたときだけ、別の求めが進め直して Change Proposal が 2 つできうる。core の作成は 1 つの Proposal の保存で、ふつうは 2 分に届かないので、この限界は受け入れる。
-- チャット画面の差分の表示（`client/chat/OperationDiff.tsx`）は、viewer の `UnifiedDiffView` とほぼ同じ写しで、scss を持たないので、見出しと枠の見た目が viewer とずれる。core の `client/shared/` に移して共有するのが望ましい。

@@ -1,18 +1,12 @@
 import { type JSX, useMemo } from 'react';
 import { createPatch } from 'diff';
-import { html } from 'diff2html';
 import { useTranslation } from 'next-i18next';
 import useSWRImmutable from 'swr/immutable';
 
 import { apiv3Get } from '~/client/util/apiv3-client';
-import {
-  buildDiff2HtmlOptions,
-  useDiff2HtmlColorScheme,
-} from '~/features/change-proposal/client/shared';
+import { UnifiedDiffView } from '~/features/change-proposal/client/shared/diff';
 import type { OperationType } from '~/features/change-proposal/interfaces';
 import loggerFactory from '~/utils/logger';
-
-import '~/features/change-proposal/client/shared/diff2html.vendor-styles.prebuilt';
 
 const logger = loggerFactory(
   'growi:feature:change-proposal-ai:client:operation-diff',
@@ -63,23 +57,15 @@ const DiffView = ({
   readonly proposed: string;
   readonly label: string;
 }): JSX.Element => {
-  const colorScheme = useDiff2HtmlColorScheme();
-  const diffHtml = useMemo(
-    () => ({
-      __html: html(
-        createPatch(label, base, proposed),
-        buildDiff2HtmlOptions(colorScheme),
-      ),
-    }),
-    [base, proposed, label, colorScheme],
+  const unifiedDiff = useMemo(
+    () => createPatch(label, base, proposed),
+    [base, proposed, label],
   );
 
   return (
-    <div
-      className="mt-2"
-      // biome-ignore lint/security/noDangerouslySetInnerHtml: diff2html escapes the diff content
-      dangerouslySetInnerHTML={diffHtml}
-    />
+    <div className="mt-2">
+      <UnifiedDiffView unifiedDiff={unifiedDiff} />
+    </div>
   );
 };
 
