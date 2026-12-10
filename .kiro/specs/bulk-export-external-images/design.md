@@ -36,8 +36,16 @@ PDF 用の HTML を作る段階で外部画像を取得し、添付画像と同�
 | requirements.md の受け入れ基準 | 追加 | 本 spec の要件 1〜6 を、既存の番号を振り直さずに Requirement 7 以降として末尾に足す |
 | design.md Security Considerations「正常系の描画はこの 2 種で足りる」の段落 | 変わる | 許可した外部画像も `_bulk-export-assets/` に取り込むこと、取得時の守り（本 spec の Security Considerations）を加える |
 | design.md Modified Files / Components and Interfaces / Requirements Traceability | 変わる | 本 spec の部品と対応表を加える |
-| design.md Revalidation Triggers | 1 件追加 | 「`_bulk-export-assets/` の資産の名前と種類の規則（添付画像と外部画像で共有）を変えるとき」 |
-| research.md | 追加 | 本 spec の research.md の Design Decisions を移す |
+| design.md Revalidation Triggers | 4 件追加 | 本 spec の Revalidation Triggers の 4 件（資産の名前と種類の規則、`isAllowedRequest` の許可の範囲、Markdown→HTML の出力の形、`isCloudMetadataAddress` の一覧） |
+| research.md の「外部 URL の画像も遮断する。外部画像が必要になった時点で、許可先を設定として足す」の Decision | 変わる | 許可したホストの外部画像は GROWI 本体が取り込む、に書き換える |
+| research.md | 追加 | 本 spec の research.md の Design Decisions と Architecture Pattern Evaluation、brief.md の採らなかった案と理由を移す |
+
+**関連する spec**: `attachment-search-indexing`
+
+| 対象の記述 | 変わるか | 書き戻すときの扱い |
+|---|---|---|
+| design.md のファイル構成「`validate-extractor-uri.ts` … メタデータ宛先の判定」 | 変わる | 判定が `~/server/util/cloud-metadata-address.ts` にあり、`validate-extractor-uri.ts` はそれを使う、に直す |
+| design.md Revalidation Triggers | 1 件追加 | 「`isCloudMetadataAddress` の一覧を変えるとき（一括エクスポートの外部画像の取り込みと共有）」 |
 
 ## Boundary Commitments
 
@@ -62,8 +70,9 @@ PDF 用の HTML を作る段階で外部画像を取得し、添付画像と同�
 - 既存の一括エクスポートのジョブ処理（`export-pages-to-fs-async.ts`、`toRelativeHref`）
 - 設定の仕組み（`configManager`、`ConfigSource`、`ENV_ONLY_GROUPS`）、管理画面のアプリ設定（`useSWRxAppSettings`、`apiv3Put`）
 - 新しい npm の依存は足さない
-- 依存の向き: `allowed-hosts` / `address-policy`（純粋な関数）→ `safe-image-fetch` → `external-image-settings` →
-  `embed-external-images` → `export-pages-to-fs-async`。逆向きの import をしない
+- 依存の向き: `allowed-hosts` / `address-policy`（純粋な関数）→ `safe-image-fetch`、`allowed-hosts` →
+  `external-image-settings`、`safe-image-fetch` と `external-image-settings` の型 → `embed-external-images` →
+  `export-pages-to-fs-async`。逆向きの import をしない
 
 ### Revalidation Triggers
 - `_bulk-export-assets/` の資産の名前・拡張子の規則（`bulk-export-assets.ts`）を変えるとき。pdf-converter が `*.html`
@@ -175,8 +184,6 @@ apps/app/src/server/util/
 - `apps/app/src/interfaces/res/admin/app-settings.ts` — GET の応答の型に 2 項目を足す。
 - `apps/app/src/client/components/Admin/App/PageBulkExportSettings.tsx` — 許可の一覧の入力欄と説明を足す。
 - `apps/app/public/static/locales/{en_US,ja_JP,fr_FR,ko_KR,zh_CN}/admin.json` — 入力欄の見出しと説明の文言。
-- `.kiro/specs/bulk-export-external-images/brief.md` — Constraints の「CJS のサーバー」の行を、apps/app が
-  native ESM で動く現状に合わせて直す（文書のみ）。
 
 ## System Flows
 
