@@ -58,7 +58,8 @@
   ホスト名も名前解決しない）。管理者が設定する抽出サーバーの URI 用であり、ページを書く人が
   決める URL の検査にはそのままでは使えない。`isCloudMetadataAddress` などの部品は再利用できる。
 - 一括エクスポートの設定は `config-definition.ts` の `app:*`（例: `app:isBulkExportPagesEnabled` と
-  `env:useOnlyEnvVars:app:isBulkExportPagesEnabled`）にあり、管理画面の「アプリ設定」で切り替えている。
+  `env:useOnlyEnvVars:app:isBulkExportPagesEnabled`）にあり、管理画面の「アプリ設定」の一括エクスポートの節
+  （`apps/app/src/client/components/Admin/App/PageBulkExportSettings.tsx`）で切り替えている。
 
 ## Desired Outcome
 
@@ -84,7 +85,8 @@ pdf-converter は変えず、#12504 の防御はそのまま残す。
 - 名前を引いた**すべての**アドレスを確かめ、ループバック・プライベート・リンクローカル・クラウドの
   メタデータなどの宛先を拒否する。IPv4 を埋め込んだ IPv6 や、10 進・16 進の IP 表記も拒否する。
 - 確かめた IP アドレスにだけ接続する（確かめたあとで名前の向き先を変える DNS rebinding 対策）。
-- 転送（リダイレクト）は自動で追わず、1 段ずつ許可の一覧と IP を確かめ直す。
+- 転送（リダイレクト）は自動で追わず、1 段ずつ転送先の IP を確かめ直す（公開アドレスだけの守りは
+  どの段にも当てる）。転送先に許可の一覧も当てるかは Open Questions 1 で決める。
 
 **採らなかった案と理由**
 
@@ -103,11 +105,13 @@ pdf-converter は変えず、#12504 の防御はそのまま残す。
 
 - **In**:
   - 許可の一覧（ホスト名、`*.example.com` のようなドメインのワイルドカードを含む）の設定項目。
-    管理画面（アプリ設定の一括エクスポートの設定の近く）と環境変数の両方から設定できる。
+    管理画面（アプリ設定の一括エクスポートの節 `PageBulkExportSettings.tsx` に入力欄を足す）と
+    環境変数の両方から設定できる。
     既存の `app:*` と `env:useOnlyEnvVars:*` の組み合わせに合わせる。
   - PDF 用 HTML の `<img src="http(s)://…">` のうち、許可したホストのものを取得し、
     `_bulk-export-assets/` に保存して `src` を書き換える処理。
-  - 取得時の守り: 公開アドレスだけに接続する、確かめた IP にだけ接続する、転送を 1 段ずつ確かめ直す。
+  - 取得時の守り: 公開アドレスだけに接続する、確かめた IP にだけ接続する、転送先の IP を 1 段ずつ
+    確かめ直す。
   - 負荷の上限: 1 枚の大きさ、1 ジョブの合計の大きさ、1 ジョブの外部画像の数、1 枚のタイムアウト。
     同じ URL は 1 ジョブで 1 回だけ取得する。
   - 取得しなかった・失敗した画像の扱い（PDF でどう見せるか）とログ。
@@ -158,7 +162,7 @@ pdf-converter は変えず、#12504 の防御はそのまま残す。
 ## Existing Spec Touchpoints
 
 - **Extends**: `bulk-export-pdf-rendering`（amend。上の Amend target を参照）。
-- **Adjacent**: `attachment-search-text-extractor`（`validate-extractor-uri.ts` の持ち主。部品を
+- **Adjacent**: `attachment-search-indexing`（`validate-extractor-uri.ts` を設計に持つ spec。部品を
   再利用する場合も、その検査の振る舞いは変えない）。
 
 ## Constraints
