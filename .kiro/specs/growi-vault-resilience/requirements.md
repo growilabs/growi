@@ -106,12 +106,13 @@ GROWI Vault の現行 bootstrap 機構は「完了状態の信頼性」を保証
 **目的**: 運用担当者として、bootstrap 完了後も MongoDB の `pages` と vault tree の乖離（drift）が system が想定通り動いていることの **監視装置** として周期的に観測されてほしい。検出された drift は既存 instruction 経路で軽量に自動補修し、頻発する場合は根本原因（インフラ / event-driven sync / コード bug）の調査トリガーとなる。
 
 **Note on scope**: 本要件は「event-driven sync の取りこぼしを永久に残さない」ことの **完全な保証** は目指さない。change stream の長時間取りこぼし耐性および hard delete drift の構造的回収は、vault-manager の HA 化（roadmap の `growi-vault-ha` future spec）で扱う責務とする。本要件で扱う drift は以下に限定する:
-- soft state 変化（編集 / trash 移動 / trash からの restore）に伴う update drift — `pages.updatedAt` の watermark sweep で拾える範囲
-- `pages` collection の hard delete（`deleteCompletely`）由来の drift は **本要件のスコープ外**（`growi-vault-ha` 適用後、event-driven sync が確実性を持つことで実用上解消する想定）
+- `pages.updatedAt` を進める変更（作成・編集など）に伴う update drift — `pages.updatedAt` の watermark sweep で拾える範囲
+- trash 移動と trash からの restore は `pages.updatedAt` を変えないので、watermark sweep には乗らない。trash 移動は `'delete'` イベント、restore の操作の対象のページは `'revert'` イベントによる event-driven sync で反映する
+- `pages` collection の hard delete（完全削除）由来の drift は **本要件のスコープ外**。完全削除は `'deleteCompletely'` イベント（一緒に削除される配下のページは `'syncDescendantsDelete'` イベント）による event-driven sync で反映する（取りこぼしの構造的な回収は `growi-vault-ha` 適用後に実用上解消する想定）
 
 #### 受け入れ基準
 
-1. While bootstrapState が `done`, the GROWI Vault Resilience Layer shall `pages.updatedAt` を watermark として活用する軽量 sweep で update / trash 遷移 / restore 由来の drift を周期的に検出する（O(N) 全件 scan を伴わない）
+1. While bootstrapState が `done`, the GROWI Vault Resilience Layer shall `pages.updatedAt` を watermark として活用する軽量 sweep で、`pages.updatedAt` を進める変更（作成・編集など）由来の drift を周期的に検出する（O(N) 全件 scan を伴わない。`pages.updatedAt` を変えない trash 移動と restore は対象にしない）
 2. When drift が検出された場合, the GROWI Vault Resilience Layer shall 既存の bulk-upsert / remove instruction 経路を再利用して補修 instruction を `vault_instructions` に発行する（新規 dispatch 経路 / 新規 op を作らない）
 3. When 補修 instruction が発行された場合, the GROWI Vault Resilience Layer shall vault-manager の冪等性原則および at-least-once 配送保証を破らない
 4. The GROWI Vault Resilience Layer shall drift 検出の周期および対象範囲を env var で設定可能にし、デフォルト値で本番運用に耐える overhead に収める

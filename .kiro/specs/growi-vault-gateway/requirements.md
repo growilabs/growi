@@ -113,8 +113,8 @@
 
 #### 受入条件
 
-1. When ページが作成または更新された場合, the GROWI Vault Gateway shall 対応する namespace に `op: 'upsert'` instruction を vault_instructions に挿入する（pageId・pagePath・revisionId・issuedAt を含む）
-2. When ページが削除された場合, the GROWI Vault Gateway shall 対応する namespace に `op: 'remove'` instruction を vault_instructions に挿入する（pagePath は削除直前の値）
+1. When ページが作成または更新された場合、またはゴミ箱から元に戻す操作の対象のページが戻された場合, the GROWI Vault Gateway shall 対応する namespace に `op: 'upsert'` instruction を vault_instructions に挿入する（pageId・pagePath・revisionId・issuedAt を含む。戻されたページは戻した後のパスで書く）
+2. When ページが削除された場合, the GROWI Vault Gateway shall 対応する namespace に `op: 'remove'` instruction を vault_instructions に挿入する（pagePath は削除直前の値）。ゴミ箱への移動だけでなく、ゴミ箱を経由しない完全削除、ゴミ箱からの完全削除、システムが行う完全削除（ユーザーの削除に伴うホームページの削除、期限切れの WIP ページの削除）も同じく扱う。削除したページのパスが改名の範囲（要件 4.10）に入っている場合は、改名が走っていても止まったとみなされていても（要件 4.12）、改名の前後に読み替えた両方のパスから取り除く（Vault のフォルダはすでに新パスへ移っていることがあるため）
 3. When 単一ページの ACL が変更された場合, the GROWI Vault Gateway shall 旧 namespace に `op: 'remove'` + 新 namespace に `op: 'upsert'` の 2 件を vault_instructions に挿入する
 4. When 親ページが rename された場合, the GROWI Vault Gateway shall descendants を次のとおり移動する: v5 ページツリーでは、影響を受ける各 namespace に `op: 'rename-prefix'` instruction を 1 回の rename 操作につき 1 件だけ挿入する（descendants 数・バッチ数に依らず namespace 数 M 件で収束する）。v4 互換処理（操作ユーザーが編集できる descendants だけを rename する）では、rename された各ページについて旧パスの `op: 'remove'` と新パスの `op: 'upsert'` を挿入する
 5. When 親ページの grant が一括変更された場合, the GROWI Vault Gateway shall 影響を受けた各 page に対して per-page `acl-change` instruction を発行する（remove from previous namespaces + upsert to current namespaces）

@@ -552,7 +552,7 @@
     "description": "AI チャットからの依頼など、Change Proposal を通した wiki への書き込みの設定です。",
     "env_only_mode_notice": "Change Proposal の設定は環境変数で固定されているため、この画面からは編集できません。",
     "is_enabled": "Change Proposal を有効にする",
-    "is_enabled_desc": "無効にすると、進行中の Change Proposal はすべて取り下げられます。",
+    "is_enabled_desc": "無効にすると、進行中の Change Proposal は取り下げられます。ただし、取り消しの Change Proposal は取り下げられません。",
     "enabled_operation_types": "許可する Change オペレーション",
     "operation_type_edit": "ページの編集",
     "operation_type_create": "ページの新規作成",

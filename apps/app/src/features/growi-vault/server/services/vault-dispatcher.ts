@@ -602,15 +602,25 @@ export const createVaultDispatcher = (
       // Concurrent writes are safe here — remove instructions are independent.
       const { current } = namespaceMapper.computePageNamespaces(page);
       dropPendingUpserts(current, pageId);
-      await Promise.all(
-        current.map((ns) =>
-          writeInstruction(
-            'remove',
-            { namespace: ns, pageId, pagePath },
-            `remove namespace=${ns} pageId=${pageId}`,
+      await trackInFlight(async () => {
+        // A system deletion is not stopped by a rename, so the page may sit
+        // on either side of one (see growi-vault-gateway design.md, VaultDispatcher).
+        const removePaths = pathsAcrossRenames(
+          pagePath,
+          await renamesCoveringOrNone(pagePath),
+        );
+        await Promise.all(
+          current.flatMap((ns) =>
+            removePaths.map((removePath) =>
+              writeInstruction(
+                'remove',
+                { namespace: ns, pageId, pagePath: removePath },
+                `remove namespace=${ns} pageId=${pageId}`,
+              ),
+            ),
           ),
-        ),
-      );
+        );
+      });
       return;
     }
 
