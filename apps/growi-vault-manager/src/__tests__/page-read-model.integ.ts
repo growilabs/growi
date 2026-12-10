@@ -7,6 +7,7 @@
  * This test suite is enabled only when RUN_VAULT_INTEG=true is set.
  */
 
+import { PageGrant } from '@growi/core';
 import mongoose from 'mongoose';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -22,6 +23,7 @@ type RawPage = {
   grantedGroups?: { item: mongoose.Types.ObjectId; type: string }[];
   revision?: mongoose.Types.ObjectId;
   isEmpty?: boolean | null;
+  parent?: mongoose.Types.ObjectId | null;
 };
 
 /** Ids in ascending order, so `_id` order equals insertion order in a test. */
@@ -43,6 +45,7 @@ async function seedPaths(paths: readonly string[]): Promise<string[]> {
       revision: new ObjectId(),
       isEmpty: false,
       status: 'published',
+      parent: new ObjectId(),
       descendantCount: 0,
     })),
   );
@@ -246,6 +249,68 @@ function readPreferenceMode(preference: unknown): unknown {
       });
     });
 
+    describe('countNonEmptyInScope', () => {
+      it('counts the root and the pages under a subtree, leaving out empty pages', async () => {
+        await seedPaths(['/A', '/A/x/y', '/AB', '/B']);
+        await seed({ path: '/A/x', isEmpty: true, parent: new ObjectId() });
+        await seed({ path: '/A/v4', isEmpty: null, parent: new ObjectId() });
+
+        expect(
+          await PageModel.countNonEmptyInScope(
+            { kind: 'subtree', pagePath: '/A' },
+            100,
+          ),
+        ).toBe(3);
+      });
+
+      it('counts the page at the exact path for scope page, and every page for scope all', async () => {
+        await seedPaths(['/A', '/A/x', '/B']);
+        await seed({ path: '/C', isEmpty: true, parent: new ObjectId() });
+
+        expect(
+          await PageModel.countNonEmptyInScope(
+            { kind: 'page', pagePath: '/A' },
+            100,
+          ),
+        ).toBe(1);
+        expect(await PageModel.countNonEmptyInScope({ kind: 'all' }, 100)).toBe(
+          3,
+        );
+      });
+
+      it('leaves out pages outside the page tree, which descendantCount does not reach', async () => {
+        await seedPaths(['/A', '/A/x']);
+        await seed({
+          path: '/A/link',
+          grant: PageGrant.GRANT_RESTRICTED,
+          revision: new ObjectId(),
+          isEmpty: false,
+          parent: null,
+        });
+        await seed({
+          path: '/A/unmigrated',
+          grant: PageGrant.GRANT_PUBLIC,
+          revision: new ObjectId(),
+          isEmpty: false,
+        });
+
+        expect(
+          await PageModel.countNonEmptyInScope(
+            { kind: 'subtree', pagePath: '/A' },
+            100,
+          ),
+        ).toBe(2);
+      });
+
+      it('stops counting at limit', async () => {
+        await seedPaths(['/1', '/2', '/3', '/4']);
+
+        expect(await PageModel.countNonEmptyInScope({ kind: 'all' }, 2)).toBe(
+          2,
+        );
+      });
+    });
+
     it('issues every query with the primary read preference', async () => {
       const id = (await seedPaths(['/a']))[0];
       const modes: unknown[] = [];
@@ -265,8 +330,12 @@ function readPreferenceMode(preference: unknown): unknown {
         id,
         10,
       );
+      await PageModel.countNonEmptyInScope(
+        { kind: 'subtree', pagePath: '/a' },
+        10,
+      );
 
-      expect(modes).toHaveLength(3);
+      expect(modes).toHaveLength(4);
       expect(new Set(modes)).toEqual(new Set(['primary']));
     });
   },

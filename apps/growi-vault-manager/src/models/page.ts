@@ -21,6 +21,7 @@ interface IPageLean {
   readonly grantedGroups?: ReadonlyArray<{ readonly item: ObjectId }>;
   readonly revision?: ObjectId | null;
   readonly isEmpty?: boolean | null;
+  readonly parent?: ObjectId | null;
 }
 
 export interface IPageDocument extends Omit<IPageLean, '_id'>, Document {}
@@ -35,6 +36,16 @@ export interface IPageModel extends Model<IPageDocument> {
     afterId: string | null,
     limit: number,
   ): Promise<PageRecord[]>;
+
+  /**
+   * Counts the non-empty pages of the page tree (`parent` set) in `scope`, as apps/app's
+   * descendantCount does, stopping at `limit`. A root out of the tree is not counted, where
+   * apps/app adds it as 1, so the count is never above apps/app's.
+   */
+  countNonEmptyInScope(
+    scope: VaultReconcileScope,
+    limit: number,
+  ): Promise<number>;
 }
 
 // ---- Schema ----
@@ -54,6 +65,9 @@ const pageSchema = new Schema<IPageDocument, IPageModel>(
     },
     revision: { type: Schema.Types.ObjectId },
     isEmpty: { type: Boolean },
+    // Read only to count pages in the page tree; with strict schemas mongoose drops a
+    // query condition on an undeclared path.
+    parent: { type: Schema.Types.ObjectId },
   },
   {
     collection: 'pages',
@@ -129,6 +143,23 @@ pageSchema.statics.findRecordsAfter = async function (
     .lean<IPageLean[]>()
     .exec();
   return pages.map(toPageRecord);
+};
+
+pageSchema.statics.countNonEmptyInScope = function (
+  this: IPageModel,
+  scope: VaultReconcileScope,
+  limit: number,
+): Promise<number> {
+  return this.countDocuments(
+    {
+      ...scopePathFilter('path', scope),
+      isEmpty: { $ne: true },
+      parent: { $ne: null },
+    },
+    { limit },
+  )
+    .read(READ_PREFERENCE)
+    .exec();
 };
 
 // ---- Model export ----

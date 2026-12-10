@@ -34,15 +34,21 @@ import {
   NamespaceStateNotRecordedError,
 } from '../services/vault-namespace-builder.js';
 import { withNamespaceLock } from '../services/vault-namespace-lock.js';
-import {
-  getRepoPath,
-  readRef,
-  writeBlob,
-} from '../services/vault-repo-storage.js';
+import { getRepoPath, readRef } from '../services/vault-repo-storage.js';
 import {
   readFileAtHead,
   revisionFixtures,
 } from './setup/instruction-integ-helpers.js';
+import {
+  expectTreeMatchesList,
+  filesIn,
+  grantedGroups,
+  groups,
+  headRef,
+  ns,
+  plantUnrecordedFile,
+  recordedFilesIn,
+} from './setup/placement-integ-helpers.js';
 
 const { ObjectId } = mongoose.Types;
 
@@ -52,22 +58,12 @@ const body = (label: string): string => `${BODY_PREFIX}${label}`;
 
 const seededPageIds: string[] = [];
 
-/** Fresh group ids, so each test writes namespaces no other test reads. */
-function groups(count: number): string[] {
-  return Array.from({ length: count }, () => new ObjectId().toHexString());
-}
-
-const ns = (gid: string): string => `group-${gid}`;
-
 /** Page ids in ascending order: the first is the older page. */
 function ascendingIds(count: number): mongoose.Types.ObjectId[] {
   return Array.from({ length: count }, () => new ObjectId()).sort((a, b) =>
     a.toHexString().localeCompare(b.toHexString()),
   );
 }
-
-const grantedGroups = (gids: readonly string[]) =>
-  gids.map((gid) => ({ item: new ObjectId(gid), type: 'UserGroup' }));
 
 interface SeedOptions {
   readonly _id?: mongoose.Types.ObjectId;
@@ -115,38 +111,6 @@ const deletePage = async (id: string): Promise<void> => {
   await PageModel.collection.deleteOne({ _id: new ObjectId(id) });
 };
 
-const headRef = (namespace: string): string =>
-  `refs/namespaces/${namespace}/refs/heads/main`;
-
-/** Every file in the namespace's tree, sorted. */
-async function filesIn(namespace: string): Promise<string[]> {
-  const head = await readRef(headRef(namespace));
-  if (head == null) {
-    return [];
-  }
-  const out = execFileSync(
-    'git',
-    ['--git-dir', getRepoPath(), 'ls-tree', '-r', '--name-only', head],
-    { encoding: 'utf8' },
-  ).trim();
-  return out === '' ? [] : out.split('\n').sort();
-}
-
-/** Every file path the placement list records in the namespace, sorted. */
-async function recordedFilesIn(namespace: string): Promise<string[]> {
-  const docs = await VaultPagePlacementModel.find({
-    'targets.namespace': namespace,
-  })
-    .lean()
-    .exec();
-  const filePaths = docs.flatMap((doc) =>
-    doc.targets
-      .filter((target) => target.namespace === namespace)
-      .map((target) => target.filePath),
-  );
-  return [...new Set(filePaths)].sort();
-}
-
 /** The blob of every file in the namespace's tree. */
 async function blobsIn(namespace: string): Promise<string[]> {
   const head = await readRef(headRef(namespace));
@@ -177,21 +141,6 @@ function pruneLooseObject(oid: string): void {
   fs.rmSync(path.join(getRepoPath(), 'objects', oid.slice(0, 2), oid.slice(2)));
 }
 
-/** Commits a file the placement list does not know of. */
-async function plantUnrecordedFile(
-  namespace: string,
-  filePath: string,
-): Promise<void> {
-  const blobOid = await writeBlob(Buffer.from('unrecorded'));
-  await withNamespaceLock([namespace], () =>
-    applyNamespaceChanges(
-      namespace,
-      [{ kind: 'write', filePath, blobOid }],
-      'plant',
-    ),
-  );
-}
-
 async function removeUnrecordedFile(
   namespace: string,
   filePath: string,
@@ -215,21 +164,6 @@ async function expectStateMatchesRef(
   for (const { namespace, recorded, head } of actual) {
     expect(head, namespace).not.toBeNull();
     expect(recorded, namespace).toBe(head);
-  }
-}
-
-async function expectTreeMatchesList(
-  ...namespaces: readonly string[]
-): Promise<void> {
-  const actual = await Promise.all(
-    namespaces.map(async (namespace) => ({
-      namespace,
-      files: await filesIn(namespace),
-      recorded: await recordedFilesIn(namespace),
-    })),
-  );
-  for (const { namespace, files, recorded } of actual) {
-    expect(files, namespace).toEqual(recorded);
   }
 }
 
