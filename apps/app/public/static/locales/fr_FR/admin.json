@@ -1597,7 +1597,6 @@
       "overlap_stale": "Les noms des canaux n’ont pas pu être actualisés depuis le service de discussion ; la vérification des doublons ci-dessus peut donc être obsolète. Un canal qui reçoit les deux notifications peut en être absent.",
       "none_yet": "Aucune destination n’a encore été ajoutée.",
       "table": {
-        "channel": "Canal",
         "channel_id": "ID du canal",
         "path": "Chemin de la page",
         "events": "Événements"

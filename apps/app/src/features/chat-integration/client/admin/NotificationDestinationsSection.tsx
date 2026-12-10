@@ -143,49 +143,46 @@ export const NotificationDestinationsSection = ({
       )}
 
       {data != null && data.destinations.length > 0 && (
-        <table className="table table-sm table-bordered">
-          <thead>
-            <tr>
-              <th>
-                {t('chat_integration.notification_destinations.table.channel')}
-              </th>
-              <th>
-                {t(
-                  'chat_integration.notification_destinations.table.channel_id',
-                )}
-              </th>
-              <th>
-                {t('chat_integration.notification_destinations.table.path')}
-              </th>
-              <th>
-                {t('chat_integration.notification_destinations.table.events')}
-              </th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {data.destinations.map((destination) => (
-              <tr
-                key={`${destination.channelId}-${destination.pathPattern}`}
-                data-testid="grw-chat-integration-destination-row"
-              >
-                <td>{destination.channelName}</td>
-                <td>{destination.channelId}</td>
-                <td>{destination.pathPattern}</td>
-                <td>{destination.triggerEvents.join(', ')}</td>
-                <td>
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-outline-danger"
-                    onClick={() => handleDelete(destination)}
-                  >
-                    {t('chat_integration.notification_destinations.delete')}
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <ul className="list-unstyled mb-2">
+          {data.destinations.map((destination) => (
+            <li
+              key={`${destination.channelId}-${destination.pathPattern}`}
+              className="border rounded p-2 mt-2"
+              data-testid="grw-chat-integration-destination-row"
+            >
+              <div className="d-flex justify-content-between align-items-start gap-2">
+                <span className="fw-bold text-break">
+                  {destination.channelName}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline-danger flex-shrink-0"
+                  onClick={() => handleDelete(destination)}
+                >
+                  {t('chat_integration.notification_destinations.delete')}
+                </button>
+              </div>
+              <dl className="small mb-0 mt-1">
+                <dt className="text-muted fw-normal">
+                  {t(
+                    'chat_integration.notification_destinations.table.channel_id',
+                  )}
+                </dt>
+                <dd className="mb-1 text-break">{destination.channelId}</dd>
+                <dt className="text-muted fw-normal">
+                  {t('chat_integration.notification_destinations.table.path')}
+                </dt>
+                <dd className="mb-1 text-break">{destination.pathPattern}</dd>
+                <dt className="text-muted fw-normal">
+                  {t('chat_integration.notification_destinations.table.events')}
+                </dt>
+                <dd className="mb-0 text-break">
+                  {destination.triggerEvents.join(', ')}
+                </dd>
+              </dl>
+            </li>
+          ))}
+        </ul>
       )}
 
       {data?.channelsUnavailable != null && (

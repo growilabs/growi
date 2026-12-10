@@ -1611,7 +1611,6 @@
       "overlap_stale": "The channel names could not be refreshed from the chat service, so the double-posting check above may be out of date. A channel that receives both notifications may be missing from it.",
       "none_yet": "No destination has been added yet.",
       "table": {
-        "channel": "Channel",
         "channel_id": "Channel ID",
         "path": "Page path",
         "events": "Events"
