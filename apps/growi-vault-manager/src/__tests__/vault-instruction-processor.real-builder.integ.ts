@@ -105,5 +105,24 @@ async function headOf(namespace: string): Promise<string> {
         { cleanup: deleteOwnRevisions },
       );
     });
+
+    it('keeps the namespace readable after writing a page under a directory named .git', async () => {
+      await withServerStopped(
+        async () => {
+          const namespace = `ns-dotgit-${new mongoose.Types.ObjectId().toHexString()}`;
+
+          expect(await upsertPage(namespace, '/.git/hooks')).toBe('processed');
+          expect(await upsertPage(namespace, '/after')).toBe('processed');
+
+          expect(await readFileAtHead(namespace, '_.git/hooks.md')).toBe(
+            `${REVISION_BODY_PREFIX}/.git/hooks`,
+          );
+          expect(await readFileAtHead(namespace, 'after.md')).toBe(
+            `${REVISION_BODY_PREFIX}/after`,
+          );
+        },
+        { cleanup: deleteOwnRevisions },
+      );
+    });
   },
 );

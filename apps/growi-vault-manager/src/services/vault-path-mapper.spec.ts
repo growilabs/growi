@@ -8,10 +8,12 @@
  *  - No uppercase suffix (case-insensitive fs collision avoidance is handled by tree normalisation)
  *  - Orphan page relocation to _orphaned/
  *  - mapPrefix behaviour
+ *  - Names the tree reader refuses are prefixed with '_'
  */
 
 import { describe, expect, it } from 'vitest';
 
+import { isUnsafeName } from './git-tree-object.js';
 import { isExcludedFromVault, map, mapPrefix } from './vault-path-mapper.js';
 
 // ---------------------------------------------------------------------------
@@ -267,5 +269,54 @@ describe('mapPrefix', () => {
     const result = mapPrefix('/hello/world');
     expect(result.endsWith('.md')).toBe(false);
     expect(result).toBe('hello/world');
+  });
+});
+
+describe('map / mapPrefix — names the tree reader refuses', () => {
+  // Each of these, used as a directory name, would make the whole namespace
+  // unreadable once written into a tree.
+  const refusedDirectoryNames = [
+    '.git',
+    '.GIT',
+    '.git.',
+    '.git ',
+    '.g‌it',
+    'git~1',
+    '.git~2',
+    '.',
+    '..',
+  ];
+
+  it.each(
+    refusedDirectoryNames,
+  )('produces only readable entry names for a page under %j', (name) => {
+    const pagePath = `/docs/${name}/hooks`;
+
+    const entries = [
+      ...map(pagePath).split('/'),
+      ...mapPrefix(pagePath).split('/'),
+    ];
+
+    expect(entries.filter(isUnsafeName)).toEqual([]);
+  });
+
+  it('prefixes a refused directory name with an underscore', () => {
+    expect(map('/.git/hooks')).toBe('_.git/hooks.md');
+    expect(map('/docs/.GIT/x')).toBe('docs/_.GIT/x.md');
+    expect(mapPrefix('/docs/git~1')).toBe('docs/_git~1');
+  });
+
+  it('places a page under the same directory that mapPrefix returns for its parent', () => {
+    expect(map('/docs/.git/hooks')).toBe(`${mapPrefix('/docs/.git')}/hooks.md`);
+  });
+
+  it('keeps the file of a page named .git where it was, since a .md name is readable', () => {
+    expect(map('/.git')).toBe('.git.md');
+    expect(map('/docs/git~1')).toBe('docs/git~1.md');
+  });
+
+  it('leaves ordinary dot-prefixed directory names unchanged', () => {
+    expect(map('/.github/workflows')).toBe('.github/workflows.md');
+    expect(map('/a/.gitignore/b')).toBe('a/.gitignore/b.md');
   });
 });

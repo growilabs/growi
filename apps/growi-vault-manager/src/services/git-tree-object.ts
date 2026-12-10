@@ -34,7 +34,7 @@ export class UnsafeTreeEntryNameError extends Error {
  * reads a tree, which mirror git's verify_path(): separators, "." and "..",
  * and ".git" including its NTFS / HFS+ aliases.
  */
-function isUnsafeName(name: string): boolean {
+export function isUnsafeName(name: string): boolean {
   const hfsClean = name.replace(
     /[\u200C-\u200F\u202A-\u202E\u206A-\u206F\uFEFF]/g,
     '',
