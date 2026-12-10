@@ -88,19 +88,19 @@ export const DisconnectModal = ({
         <p>{t(`${KEY}.deleted.body`)}</p>
         <h3 className="h6 fw-bold">{t(`${KEY}.remain.heading`)}</h3>
         <p>{t(`${KEY}.remain.body`, { days: UNPAIRED_RETENTION_DAYS })}</p>
-        <div className="alert alert-danger d-flex mb-0">
-          <span
-            className="material-symbols-outlined fs-4 me-2"
-            aria-hidden="true"
-          >
-            warning
-          </span>
-          <div>
-            <h3 className="h6 fw-bold">{t(`${KEY}.notes.heading`)}</h3>
-            <p className="mb-0">
-              <InlineMarkupText text={t(`${KEY}.notes.body`)} />
-            </p>
+        <div className="alert alert-danger mb-0">
+          <div className="d-flex align-items-center mb-1">
+            <span
+              className="material-symbols-outlined fs-4 me-2"
+              aria-hidden="true"
+            >
+              warning
+            </span>
+            <h3 className="h6 fw-bold mb-0">{t(`${KEY}.notes.heading`)}</h3>
           </div>
+          <p className="mb-0">
+            <InlineMarkupText text={t(`${KEY}.notes.body`)} />
+          </p>
         </div>
       </ModalBody>
       <ModalFooter>
