@@ -8,6 +8,7 @@ import {
   createChangeProposalAdminRouter,
   createChangeProposalRouter,
 } from '~/features/change-proposal/server';
+import { createChangeProposalAiRouter } from '~/features/change-proposal-ai/server';
 import { getCommentRouteHandlersFactory } from '~/features/comment/server/routes/get';
 import { listCommentsRouteHandlersFactory } from '~/features/comment/server/routes/list';
 import { updateCommentReactionRouteHandlersFactory } from '~/features/comment-reaction/server/routes/update';
@@ -288,6 +289,7 @@ export const setup = (crowi, app) => {
   }
 
   router.use('/change-proposals', createChangeProposalRouter(crowi));
+  router.use('/change-proposal-ai', createChangeProposalAiRouter(crowi));
 
   router.use('/page-listing', pageListing(crowi));
 

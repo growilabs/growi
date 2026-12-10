@@ -20,6 +20,10 @@ import { createRenameGate } from './services/rename-gate';
 import { isStaleBootstrapRunner } from './services/resilience';
 import { resolveRevisionId } from './services/resolve-revision-id';
 import { createVaultBootstrapper } from './services/vault-bootstrapper';
+import {
+  subscribeToDeleteCompletely,
+  subscribeToRevert,
+} from './services/vault-delete-completely-and-revert-handler';
 import { subscribeToDescendantsRename } from './services/vault-descendants-rename-handler';
 import { createVaultDispatcher } from './services/vault-dispatcher';
 import { vaultNamespaceMapper } from './services/vault-namespace-mapper';
@@ -255,8 +259,8 @@ export const runVaultSyncStateMigration = async (opts?: {
  *
  * This function:
  *  1. Reads the vaultEnabled flag and, if enabled, subscribes VaultDispatcher
- *     to PageService events (create / update / delete / syncDescendantsUpdate /
- *     syncDescendantsDelete).
+ *     to PageService events (create / update / delete / deleteCompletely /
+ *     revert / syncDescendantsUpdate / syncDescendantsDelete).
  *  2. Creates a VaultBootstrapper instance and, when the environment variable
  *     VAULT_BOOTSTRAP_ON_START=true is set, starts a bootstrap run immediately.
  *
@@ -332,6 +336,8 @@ export const initializeVaultFeature = async (crowi: any): Promise<void> => {
         });
       },
     );
+    subscribeToDeleteCompletely(pageEvent, dispatcher);
+    subscribeToRevert(pageEvent, dispatcher);
 
     // ------------------------------------------------------------------
     // Stage 2 (task 21.1-B) — rename propagation
@@ -346,7 +352,7 @@ export const initializeVaultFeature = async (crowi: any): Promise<void> => {
     pageEvent.on(
       'rename',
       (payload?: {
-        page?: IPage & { _id: { toString(): string }; revision?: unknown };
+        page?: IPage & { _id: { toString(): string } };
         oldPath?: string;
         newPath?: string;
         user?: unknown;
@@ -362,14 +368,11 @@ export const initializeVaultFeature = async (crowi: any): Promise<void> => {
           );
           return;
         }
-        const { page } = payload;
-        const revisionId = resolveRevisionId(page.revision);
         dispatcher
           .onPageRenamed({
-            page,
+            page: payload.page,
             oldPath: payload.oldPath,
             newPath: payload.newPath,
-            revisionId,
           })
           .catch((err) => {
             logger.warn(

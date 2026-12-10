@@ -201,6 +201,30 @@ describe('change-proposal admin settings routes', () => {
       } satisfies ChangeProposalSettingsView);
     });
 
+    it('reports the write feature as enabled when nothing has been saved for it', async () => {
+      await configManager.updateConfigs(
+        { 'app:changeProposalEnabled': undefined },
+        { removeIfUndefined: true },
+      );
+      asUser(admin);
+
+      const res = await get();
+
+      expect(res.status).toBe(200);
+      expect(res.body.settings.isEnabled).toBe(true);
+    });
+
+    it('keeps reporting the write feature as disabled after an admin saved it as disabled', async () => {
+      asUser(admin);
+
+      const saved = await put({ isEnabled: false });
+      const res = await get();
+
+      expect(saved.status).toBe(200);
+      expect(res.status).toBe(200);
+      expect(res.body.settings.isEnabled).toBe(false);
+    });
+
     it('tells the admin when the values are fixed by environment variables', async () => {
       fixSettingsByEnvVars();
       asUser(admin);

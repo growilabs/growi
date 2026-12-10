@@ -6,6 +6,7 @@ import {
   VaultInstruction,
   type VaultInstructionDocument,
 } from '../models/vault-instruction';
+import type { RenameGate } from './rename-gate';
 import { COALESCE_WINDOW_MS, createVaultDispatcher } from './vault-dispatcher';
 import {
   createVaultNamespaceMapper,
@@ -78,8 +79,13 @@ describe('createVaultPageUpdateHandler', () => {
     );
 
     const mapper = createVaultNamespaceMapper();
+    // No rename is running or stopped: the page is written where it is.
+    const gate = mock<RenameGate>({
+      admit: async () => ({ kind: 'write', pagePath: '/handler-spec/page' }),
+      renamesCovering: async () => [],
+    });
     handle = createVaultPageUpdateHandler(
-      createVaultDispatcher(mapper),
+      createVaultDispatcher(mapper, gate),
       mapper,
       async () => storedGrantState,
     );

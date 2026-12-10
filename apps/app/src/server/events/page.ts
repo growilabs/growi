@@ -36,9 +36,19 @@ export type PageUpdateManyEventExtras =
     }
   | {
       /**
+       * A v5 rename that was interrupted and is now resumed: the pages in
+       * this event are the descendants the interrupted run had not moved yet.
+       */
+      readonly scope: 'resumed-subtree';
+      readonly oldPagePathPrefix: string;
+      readonly newPagePathPrefix: string;
+      /** The same object for every batch of one resume, a new one per resume. */
+      readonly operation: object;
+    }
+  | {
+      /**
        * Only the pages in this event were renamed: the v4 process skips the
-       * descendants the operating user may not edit, and a resumed v5 rename
-       * skips the ones the interrupted run already moved.
+       * descendants the operating user may not edit.
        */
       readonly scope: 'listed-pages';
       readonly oldPagePathPrefix: string;

@@ -1,12 +1,9 @@
 import type { IUser } from '@growi/core';
-import {
-  isUserPage,
-  isUsersTopPage,
-} from '@growi/core/dist/utils/page-path-utils';
+import { isUserPage } from '@growi/core/dist/utils/page-path-utils';
 import type { Model } from 'mongoose';
 import mongoose from 'mongoose';
 
-import { configManager } from '~/server/service/config-manager';
+import { isDisabledUserPagePath } from './is-disabled-user-page-path';
 
 export type UserPageWriteRefusal =
   | 'user-pages-disabled'
@@ -15,10 +12,6 @@ export type UserPageWriteRefusal =
 type UserModelWithHomeLookup = Model<IUser> & {
   isExistUserByUserPagePath(path: string): Promise<boolean>;
 };
-
-const isDisabledUserPagePath = (path: string): boolean =>
-  configManager.getConfig('security:disableUserPages') &&
-  (isUsersTopPage(path) || isUserPage(path));
 
 /**
  * The user-page rules the human page routes apply before a write:

@@ -15,7 +15,7 @@ vi.mock('../stores/use-swrx-operation-diff', () => ({
   useSWRxOperationDiff: mocks.useSWRxOperationDiff,
 }));
 
-vi.mock('./UnifiedDiffView', () => ({
+vi.mock('../../shared/diff', () => ({
   UnifiedDiffView: ({ unifiedDiff }: { unifiedDiff: string }) => (
     <pre data-testid="unified-diff">{unifiedDiff}</pre>
   ),

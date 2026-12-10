@@ -112,6 +112,22 @@ vi.mock('ai', async (importOriginal) => {
 
 // The validator chain needs express-validator's runtime; the handler is
 // invoked directly, so the chain is irrelevant here.
+// The change proposal wiring (token kind, ledger, run context) has its own
+// spec; here every run is one with the write feature disabled.
+vi.mock('./post-message-change-proposal', () => ({
+  prepareChangeProposalRun: () =>
+    Promise.resolve({
+      writeCapability: { offered: false, reason: 'feature-disabled' },
+      maxSteps: 10,
+    }),
+}));
+// growiAgent reaches this barrel through its tools; the real one loads Prisma
+// models, and no tool runs in these tests.
+vi.mock('~/features/change-proposal-ai/server', () => ({
+  createCoreServiceGetter: () => vi.fn(),
+  proposeChanges: vi.fn(),
+  recordReads: vi.fn(),
+}));
 vi.mock('./post-message-validator', () => ({
   buildPostMessageValidator: () => [],
 }));

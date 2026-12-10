@@ -1,6 +1,8 @@
 import { extension as AiUsageLogExtension } from '~/features/ai-usage/server/models/ai-usage-log';
 import { extension as AuditLogBulkExportJobExtension } from '~/features/audit-log-bulk-export/server/models/audit-log-bulk-export-job';
 import { extension as ChangeProposalExtension } from '~/features/change-proposal/server/models/change-proposal';
+import { extension as ChangeProposalAiRecordExtension } from '~/features/change-proposal-ai/server/models/change-proposal-ai-record';
+import { extension as ChatReadLedgerExtension } from '~/features/change-proposal-ai/server/models/chat-read-ledger';
 import { extension as CommentExtension } from '~/features/comment/server';
 import { CommentReactionExtension } from '~/features/comment-reaction/server/models';
 import { extension as MastraRefreshedModelCatalogExtension } from '~/features/mastra/server/models/refreshed-model-catalog';
@@ -228,6 +230,8 @@ export const createPrisma = (datasourceUrl?: string) =>
     .$extends(BookmarkExtension)
     .$extends(BookmarkFolderExtension)
     .$extends(ChangeProposalExtension)
+    .$extends(ChangeProposalAiRecordExtension)
+    .$extends(ChatReadLedgerExtension)
     .$extends(CommentExtension)
     .$extends(CommentReactionExtension)
     .$extends(ExternalAccountExtension)

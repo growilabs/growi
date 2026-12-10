@@ -321,11 +321,11 @@ Change オペレーションの状態とは別に、Proposal 全体が動いて�
 **Objective:** 管理者として、AI などからの書き込みを許すかどうか、どの種類の Change オペレーションを許すか、どこまで自動で適用するか、どれだけの量を許すかを決めたい。wiki 全体に対する書き込みの量と範囲を管理するため。
 
 #### Acceptance Criteria
-1. The Change Proposal System shall 書き込み機能の有効・無効を管理者が設定できるようにし、初期値を無効にする。
+1. The Change Proposal System shall 書き込み機能の有効・無効を管理者が設定できるようにし、初期値を有効にする。
 2. The Change Proposal System shall `edit` (編集)・`create` (新規作成)・`move` (移動) のそれぞれの種類について、Change オペレーションの有効・無効を管理者が設定できるようにする。
 3. The Change Proposal System shall 自動適用の方針として「しない」「自分が作ったページだけ」「すべて」のいずれかを管理者が設定できるようにし、初期値を「しない」にする。
 4. The Change Proposal System shall 1 件の Proposal あたりの Change オペレーション数の上限と、Proposal 作成者ごとの 1 日あたりの Proposal の件数の上限を、管理者が設定できるようにする。
-5. When 管理者が書き込み機能を無効にした場合, the Change Proposal System shall `open` (進行中) の Proposal をすべて取り下げ、その `pending` (適用待ち) の Change オペレーションを `skipped` (スキップ) にする。
+5. When 管理者が書き込み機能を無効にした場合, the Change Proposal System shall `open` (進行中) の Proposal を、Proposal 作成元が `revert` (取り消し) のものを除いてすべて取り下げ、その `pending` (適用待ち) の Change オペレーションを `skipped` (スキップ) にする。Proposal 作成元が `revert` (取り消し) の Proposal は、取り消しを書き込み機能の有効化にかかわらず受け付ける（5.13）ので、取り下げない。
 6. The Change Proposal System shall これらの設定を、管理者の設定画面から確かめ、変更できるようにする。
 7. The Change Proposal System shall 管理者の設定画面の文言と、監査ログに表示する新しい activity の名前を、GROWI が対応する 5 言語（英語・日本語・中国語・フランス語・韓国語）すべてで表示する。
 8. If 管理者でないユーザーが設定の変更を求めた場合, then the Change Proposal System shall 変更しない。

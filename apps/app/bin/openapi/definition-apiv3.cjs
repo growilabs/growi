@@ -79,6 +79,7 @@ module.exports = {
         'Bookmarks',
         'BookmarkFolders',
         'ChangeProposals',
+        'ChangeProposalAi',
         'Comments',
         'Page',
         'Pages',
