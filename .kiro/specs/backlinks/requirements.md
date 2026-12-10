@@ -8,37 +8,6 @@ page's importance, and **editors** who need to see what references a page before
 they change, rename, or delete it. Administrators are also affected, since they
 own large, aging wikis where reference integrity degrades over time.
 
-### Current situation
-GROWI renders the **outgoing** links contained in a page's body, but provides no
-way to see **incoming** links — there is no "what links here" view. As a result,
-related pages drift out of mutual awareness, and editors rename or delete pages
-without visibility into what links to them, silently breaking references.
-
-### What should change
-Add a **"Backlinks"** feature that shows, on each page, which other pages link to
-it, and keeps that information accurate and performant as the wiki changes.
-
----
-
-### Scope (delivered incrementally)
-- A backlinks panel on a page listing pages that link to it, filtered by the
-  viewer's read permissions (page grants).
-- Backlink relationships kept in sync as pages are created, edited, and deleted,
-  so backlinks are fast and accurate at scale.
-- A process, started by an administrator, to backfill backlinks for pre-existing pages (all of
-  them, the newest N, or those edited after a given date).
-- Link integrity when a page is renamed/moved: inbound links must follow the new
-  path or be clearly flagged, not silently break.
-- Broken-link handling when a linked page is deleted (shown as broken, not
-  silently dropped), including trash/soft-delete vs. permanent delete.
-- Support for standard Markdown links, GROWI wiki-links, raw HTML anchors, page
-  permalinks (links that identify a page by its ID), and absolute URLs that point
-  back to this wiki.
-
-### Out of scope
-- A wiki-wide health/analytics dashboard (future feature).
-- Any outbound automation / webhooks.
-
 ## Introduction
 
 This feature adds **Backlinks** to GROWI: on any page, a list of the other pages
@@ -95,6 +64,11 @@ order of delivery is tracked separately in the implementation backlog.
 10. When a link is an absolute URL whose host matches the host of this wiki's configured site URL (scheme and port are not compared), the Backlinks feature shall treat it as an internal link to the page identified by the URL's path component (query and fragment excluded).
 11. When this wiki's site URL (`app:siteUrl`) is not configured, the Backlinks feature shall not treat any absolute URL as an internal link, because absolute URLs cannot be distinguished from external ones without a configured site host to compare against.
 
+**Not covered by automated tests:** recognition is only as current as the shared renderer plugins
+the extractor reuses — a link form the client renderer gains outside them goes unindexed, and no
+test fails. Absolute URLs are recognized only for the configured `app:siteUrl` host, not for
+alternate hostnames users may link with.
+
 ### Requirement 2: Permission-aware backlinks
 **Objective:** As a reader, I want backlinks limited to pages I am allowed to see, so that the feature never reveals restricted content.
 
@@ -104,6 +78,11 @@ order of delivery is tracked separately in the implementation backlog.
 3. The Backlinks feature shall not reveal the title, path, or existence of any page the current user is not permitted to read.
 4. When a linking page's grant changes so that it becomes readable or unreadable for a user, the Backlinks feature shall reflect that change in what the user sees.
 
+**Not covered by automated tests:** the tests prove that reads route through the shared grant
+filter, not that the grant model itself is right. A future visibility setting that sits outside
+`addViewerCondition` (as `security:disableUserPages` does; that one is applied here explicitly)
+would leak through backlinks until it is added here too.
+
 ### Requirement 3: Backlinks stay accurate and performant as pages change
 **Objective:** As a reader on a large wiki, I want backlinks to stay correct and load quickly as pages change, so that the feature is reliable at scale.
 
@@ -112,7 +91,14 @@ order of delivery is tracked separately in the implementation backlog.
 2. When a page is updated to add or remove a link, the Backlinks feature shall reflect that change in the affected pages' backlinks.
 3. When a page is deleted, the Backlinks feature shall no longer present that page as an active source of backlinks.
 4. The Backlinks feature shall retrieve and display a page's backlinks in interactive time (under approximately one second) on wikis containing at least 100,000 pages.
-5. While multiple pages are being saved within a short period, the Backlinks feature shall bound the impact of link extraction on server responsiveness — coalescing repeated saves of the same page into a single extraction run, and pacing extraction across concurrent saves — so that a burst of saves does not block live requests. (Extraction remains eventually consistent: the index may trail the save by the pacing window.)
+5. While multiple pages are being saved within a short period, the Backlinks feature shall bound the impact of link extraction on server responsiveness — coalescing repeated saves of the same page into a single extraction run, and pacing extraction across concurrent saves — so that a burst of saves does not block live requests. (Extraction remains eventually consistent: the index trails a save by the coalescing window plus the paced extraction of the pages queued ahead of it, which after a large subtree operation can be much longer than one window.)
+
+**Not covered by automated tests:** 3.4 is checked only by the opt-in read benchmark on synthetic
+data, not in CI. For 3.5, a subtree drain (a rename near the root) queues ahead of unrelated saves,
+so the lag can far exceed the pacing window, and the live path's drain time is unmeasured. An
+upsert that is given up after its retries, dropped by a restart, or stuck behind a wedged drain
+leaves the page's rows stale until its next save; the backfill cannot reach such a page once its
+range is covered.
 
 ### Requirement 4: Complete backlinks for pre-existing pages
 **Objective:** As an administrator, I want backlinks to cover content that existed before the feature was enabled, so that backlinks are complete rather than only reflecting recent edits.
@@ -129,6 +115,13 @@ order of delivery is tracked separately in the implementation backlog.
 9. While the process is running, the administration settings shall let an administrator stop it, and shall let an administrator continue a stopped run from where it stopped.
 10. The administration settings shall show how many pages a running or stopped run has processed out of how many are in its range, and, where coverage is partial, approximately how many pages are not yet included.
 
+**Not covered by automated tests:** backfilled links do not follow redirects, so a link to a
+renamed path reads broken until the next save. Pages over the 160 KiB body cap are skipped (and
+counted). A page created during a run is missing from that run's path map, so links to it read
+broken until the linking page is saved again. The load on a shared cluster was measured only on a
+single-node replica set. After a scale-in, if no other instance is polling, the job stays `running`
+until an instance restarts or the administrator stops it.
+
 ### Requirement 5: Link integrity when a page is renamed or moved
 **Objective:** As an editor, I want links to a page to survive its rename or move, so that references are not silently broken.
 
@@ -138,6 +131,11 @@ order of delivery is tracked separately in the implementation backlog.
 3. If a reference cannot be automatically re-associated after a move, then the Backlinks feature shall surface it as a broken reference rather than silently discarding it.
 4. Where a link identifies its target by page ID (permalink), the Backlinks feature shall maintain the association across the target's rename or move with no re-association step, because the page ID is stable across path changes.
 
+**Not covered by automated tests:** a non-recursive v4 rename emits no subtree event, so the
+renamed page's relative links stay stale until it is edited. Redirect chains deeper than
+`REDIRECT_CHAIN_MAX_DEPTH` read broken at save time. On a v4 install a page can coexist with a
+redirect at its own path; the link then resolves through the redirect, as page view does.
+
 ### Requirement 6: Broken-link handling on deletion
 **Objective:** As an editor, I want links to deleted pages surfaced as broken, so that I can find and fix them rather than have them silently disappear.
 
@@ -146,3 +144,7 @@ order of delivery is tracked separately in the implementation backlog.
 2. When a page is permanently deleted, the Backlinks feature shall mark references pointing to it as broken.
 3. If a trashed page is restored, then the Backlinks feature shall return references that pointed to it to a normal (non-broken) state.
 4. When an editor views a page that links to a trashed or permanently deleted page, the Backlinks feature shall indicate that the link target is trashed or deleted.
+
+**Not covered by automated tests:** a link whose target is an empty page (reachable only through a
+permalink naming its id) is never reported as trashed or broken. A delete reconcile that fails
+every retry leaves orphan rows that nothing removes; they are filtered at read time.
