@@ -293,7 +293,6 @@ stateDiagram-v2
     [*] --> RebuildRequired: stored content format differs
     RebuildRequired --> Rebuilding: rebuild wipe step done
     Rebuilding --> Ready: rebuild run done
-    Rebuilding --> RebuildRequired: rebuild run failed
     Ready --> RebuildRequired: format version raised
 ```
 
@@ -535,19 +534,20 @@ export function readableNamespaces(reader: VaultReader): readonly string[];
 export interface PlacementRecord {
   readonly pageId: string;
   readonly pagePath: string; // the page path when last placed
-  readonly blobOid: string | null; // content of the page when last placed
+  readonly revisionId: string | null; // revision whose body was placed
+  readonly blobOid: string | null; // blob of that body
   readonly targets: readonly PlacementTarget[];
 }
 
 /** Desired state of one page, with its content already written as a blob. */
 export type DesiredPlacement =
-  | { readonly kind: 'placed'; readonly pagePath: string; readonly blobOid: string; readonly targets: readonly PlacementTarget[] }
+  | { readonly kind: 'placed'; readonly pagePath: string; readonly revisionId: string; readonly blobOid: string; readonly targets: readonly PlacementTarget[] }
   | { readonly kind: 'none' };
 
 export interface PlanInput {
   readonly desired: ReadonlyMap<string, DesiredPlacement>; // pageId -> desired
   readonly records: ReadonlyMap<string, PlacementRecord>; // pageId -> current record
-  /** Records of other pages claiming any target this plan touches. */
+  /** Other pages claiming any target this plan touches, with blobs freshly written from their revisions. */
   readonly otherClaimants: readonly PlacementRecord[];
 }
 
@@ -571,15 +571,15 @@ export function pickOwner(claimantPageIds: readonly string[]): string;
 
 **Contracts**: State [x]
 
-- 集まり `vault_page_placements`。1 ページ 1 文書（`_id` はページ ID の文字列）。`pagePath`（最後に置いたときのページのパス）、`blobOid`、`targets`（`PlacementTarget[]`）、`updatedAt` を持つ。
+- 集まり `vault_page_placements`。1 ページ 1 文書（`_id` はページ ID の文字列）。`pagePath`（最後に置いたときのページのパス）、`revisionId` と `blobOid`（置いた本文のリビジョンとその blob）、`targets`（`PlacementTarget[]`）、`updatedAt` を持つ。
 - 索引: `{ 'targets.namespace': 1, 'targets.filePath': 1 }`（配置先から主張しているページを引く）、`{ pagePath: 1 }`（配下の範囲の突合で前方一致に使う）。
-- 静的メソッド（どれも 1 回の呼び出しで複数のページをまとめて読み書きする）: `findByPageIds(ids)`、`findClaimants(targets)`、`findAfter(scope, afterId, limit)`、`widen(entries: Map<pageId, { pagePath, targets }>)`（今の配置先に新しい配置先を足す。`bulkWrite`）、`narrow(entries: Map<pageId, { pagePath, blobOid, targets }>)`（新しい配置先だけにする。配置先が無いページの文書は消す。`bulkWrite`）、`deleteAll()`（作り直し）。
+- 静的メソッド（どれも 1 回の呼び出しで複数のページをまとめて読み書きする）: `findByPageIds(ids)`、`findClaimants(targets)`、`findAfter(scope, afterId, limit)`、`widen(entries: Map<pageId, { pagePath, targets }>)`（今の配置先に新しい配置先を足す。`bulkWrite`）、`narrow(entries: Map<pageId, { pagePath, revisionId, blobOid, targets }>)`（新しい配置先だけにする。配置先が無いページの文書は消す。`bulkWrite`）、`deleteAll()`（作り直し）。
 - Persistence & consistency: 「広げる → git に書く → 狭める」の順にする。広げたまま止まった文書は、次の反映で古い配置先も取り除きの対象になる。
 
 #### ReconcileRunStore（`models/vault-reconcile-run.ts`）
 - 集まり `vault_reconcile_runs`。`_id` は runId。`scope`、`isRebuild`、`maxPages`、`status`、`afterId`、`wiped`（作り直しで消す手順を終えたか）、`placedPageCount`、`startedAt`、`completedAt`、`failure` を持つ。書くのは vault-manager だけ。
 - 索引: `{ isRebuild: 1, 'scope.kind': 1, startedAt: -1 }`（管理画面の「最後の全件の突合」の読み取り）。終わった記録は 30 日で消す（TTL、`completedAt`）。
-- 静的メソッド: `startOrLoad(runId, scope, isRebuild, maxPages)`（同じ runId がすでにあれば読む）、`advance(runId, afterId, placedDelta)`、`markWiped(runId)`、`finish(runId, state)`、`deleteFinished()`（作り直しの消す手順。走っている作り直しの記録は残す）。
+- 静的メソッド: `startOrLoad(runId, scope, isRebuild, maxPages)`（同じ runId がすでにあれば読む）、`advance(runId, afterId, placedDelta)`、`markWiped(runId)`、`finish(runId, state)`。終わった記録は TTL で消え、作り直しでは消さない（過去の再同期の結果は作り直しのあとも事実として正しい）。
 
 #### vault_sync_state（vault-manager の欄）
 - `contentFormatVersion`: 作り直しの消す手順を終えたときに書く、Vault の中身の形式のバージョン。
@@ -598,8 +598,8 @@ export function pickOwner(claimantPageIds: readonly string[]): string;
 - 1 回の呼び出しで次を行う。
   1. ページの DB の記録と配置先の一覧を読む（`placePages` の場合。突合は読み込み済みのものを渡す）。
   2. `resolvePlacement` でページごとの整合する配置先を求める。
-  3. リビジョンが一覧の `blobOid` を作ったときから変わったページだけ、本文を `$in` で 1 回に読み、blob を書く。本文が見つからないページは配置先なしにする（要件 5.2）。
-  4. 主張しているほかのページを引き、`planPlacement` で namespace ごとの書き換えを決める。
+  3. いまのリビジョンが一覧の `revisionId` と違うページだけ、本文を `$in` で 1 回に読み、blob を書く。本文が見つからないページは配置先なしにする（要件 5.2）。
+  4. 主張しているほかのページを引く。その中身は一覧の `blobOid` を信用せず、`revisionId` から本文を読んで blob を書き直してから計画に渡す（どの木からも参照されていない blob は gc の `--prune` で消えうるため。重なりはまれなので負担は小さい）。そのうえで `planPlacement` で namespace ごとの書き換えを決める。
   5. 一覧を広げ、触れる namespace の排他を取って namespace ごとに 1 commit で書き、一覧を狭める。
 - 1 回に扱うページは `VAULT_PLACEMENT_BATCH_SIZE` 件まで。
 
@@ -630,7 +630,7 @@ export function placeLoadedPages(
 
 #### NamespaceTreeWriter（`vault-namespace-builder.ts` を絞ったもの）
 - 1 つの namespace に、書く・取り除くの書き換えをまとめて当て、変わるディレクトリを 1 度だけ書いて 1 commit で ref を進める（#12510 の `applyPatchesToTree` を取り除きにも広げる）。取り除いて空になったディレクトリは消す。
-- 作り直しの消す手順は今の `reset-all` の手順に、配置先の一覧の削除、終わった突合の記録の削除、`contentFormatVersion` の書き込みを足したもの。
+- 作り直しの消す手順は今の `reset-all` の手順に、配置先の一覧の削除と `contentFormatVersion` の書き込みを足したもの。突合の記録は消さない。
 
 ```typescript
 export function applyNamespaceChanges(
@@ -675,7 +675,8 @@ export function loadFormatState(): Promise<void>; // on startup and after the re
 ### vault-manager の入口
 
 #### InstructionProcessor / InstructionWatcher（変更）
-- 失敗の方針: `place-pages`、`reconcile`、`rebuild` は `retry-until-success`。古い指示の種類（`upsert` など）は知らない種類として諦める（今の扱い）。
+- 失敗の方針: `place-pages`、`reconcile`、`rebuild` は諦めない。ただし、失敗した指示を列の先頭で再試行し続けず、待ってから同じ指示を列の最後へ積み直す（突合の続きと同じ仕組み）。配置の反映は順番によらず何度やっても同じ結果なので、先頭で待つ理由が無い。これで、毎回失敗する指示が 1 件あっても、ほかの指示と作り直しは進む。ref が進んだあとに状態の記録だけが失敗したとき（`NamespaceStateNotRecordedError`）は、DB を書くだけなので、今までどおりその場で再試行する。古い指示の種類（`upsert` など）は知らない種類として諦める（今の扱い）。
+- 作り直しの優先: `rebuild` を処理するとき、それより前に出た未処理の指示を、今の `supersedeUnprocessedBefore` で処理済みにする（作り直しが全ページを反映し直すので要らない）。毎回失敗する指示があっても、作り直しで必ず抜け出せる。
 - 形式の判定: `rebuild-required` のあいだ、`place-pages` は何もせずに処理済みにする。`reconcile` は突合の記録を `failed`（`rebuild-required`）にして処理済みにする（待っている側が止まったままにならない）。`rebuild` は反映する。
 - 突合と作り直し: 1 回の処理で `runReconcileStep` / `runRebuildStep` を 1 回呼ぶ。`continue` なら処理済みにせず、同じ指示 ID を列の最後に積み直す。`finished` なら処理済みにする。再起動したら、起動時の drain が未処理の指示として拾う（`abandonLegacyFailures` は attempts を書かない新しい指示には当たらない）。
 - 再試行の状態: `applyRetry` を 1 回目と 20 回ごとに書き、成功したら `null` に戻す（要件 5.3）。
@@ -750,7 +751,8 @@ export function writeInstruction(instruction: VaultInstruction): Promise<boolean
 #### ReconcileService / ReconcileTarget / ReconcileHistoryStore（変更）
 - 起点の確認: `reconcile-target.ts` の `findReconcilableTarget(targetPath, user, isAdmin)` が、#12512 と同じ判定（一般の利用者は再同期できるページだけ）で起点のページを 1 件探す。`reconcile-acl-evaluator.ts` の汎用の入口は要らなくなるので置き換える。
 - 受け付けたら `reconcile`（範囲は配下か 1 ページ、`maxPages` は上限）を書き、`vault_reconcile_log` に受け付けの記録（誰が、どこを、runId）を書く。orchestrator は消す。
-- 同時数の制限: 受け付けの時点で、その利用者の分と全体の分について、受け付けた記録のうち突合が終わっていないもの（runId の記録が無いか `running`）の数を DB から数えて上限と比べる。in-memory の枠（`reconcile-concurrency-controller.ts`）は消す。apps/app を再起動しても、複数台で動かしても、数え方が変わらない。
+- 同時数の制限: 受け付けの時点で、その利用者の分と全体の分について、受け付けた記録のうち終わっていないものの数を DB から数えて上限と比べる。終わっていないとは、runId の突合の記録が `running` であるか、runId の `reconcile` の指示が `vault_instructions` でまだ処理待ち（処理済みでも諦めでもない）であること。どちらでもない受け付けの記録は終わったものとして数える。
+- 指示の書き込みが失敗した（`writeInstruction` が `false` を返した）ときは、受け付けの記録を書かずに断る。in-memory の枠（`reconcile-concurrency-controller.ts`）は消す。apps/app を再起動しても、複数台で動かしても、数え方が変わらない。
 - 履歴: 受け付けの記録に、runId の突合の記録（状態、件数、時刻、失敗の理由）を合わせて返す。
 - 一般の利用者への受け付け・断りの応答から `descendantCount` を外す（要件 8.6）。管理者の応答と履歴には残す。
 
@@ -820,7 +822,7 @@ erDiagram
 ## Error Handling
 
 ### Error Strategy
-- 一時的な障害（git、ディスク、DB）: vault-manager は成功するまで再試行し、再試行の状態を見せる（要件 5.1、5.3）。
+- 一時的な障害（git、ディスク、DB）と、ページのせいではないが毎回失敗する場合: vault-manager は諦めず、待ってから同じ指示を列の最後へ積み直し、再試行の状態を見せる（要件 5.1、5.3）。ほかの指示は止めない。毎回失敗し続けるときは、管理者が作り直すと、それより前の指示は処理済みになって抜け出せる。
 - ページの側の理由（リビジョンが無い、権限が知らない種類）: 配置先なしとして反映する（要件 1.4、5.2）。
 - 知らせの書き込みの失敗: 1 回だけやり直してログに残す。定期の全件の突合で直る（要件 5.4）。
 - 形式の不一致: vault-manager は反映せず合成を断り、apps/app は clone を断って管理画面に理由を出す（要件 9）。
@@ -846,6 +848,8 @@ erDiagram
 - 配置の反映の途中（一覧を広げて git に書いたあと、狭める前）で止めてから再開しても、ファイルが残らない（2.8）。
 - 全件の突合が、DB に無いページのファイルを取り除き、ほかの指示と交互に進み、再起動のあとに drain で拾われて記録から続ける（6.2–6.4、7.4）。
 - 形式のバージョンが古い Vault では反映せず合成を断り、rebuild で使えるようになる（9.1、9.5）。
+- 同じ配置先の重なりに加えて、ファイルとフォルダの名前の重なり（`/A` の `A.md` と、`/A.md/B` のフォルダ `A.md/`）で、木と一覧が一致し続ける（4.1–4.3。今の `applyPatchesToTree` は後から来たほうで黙って置き換えるので、扱いを決めて確かめる）。
+- 毎回失敗する指示があっても、ほかの指示と作り直しが進む（5.1、7.1）。作り直しのあとも手動の再同期を受け付ける（8.4）。
 - 大きな改名（1 万ページ）の反映の時間と、作り直しの commit の数を測る（Decision P4 の計測。結果を research.md に残す）。
 
 ### Integration Tests（apps/app）
