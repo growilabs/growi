@@ -8,7 +8,7 @@ import type { Heading } from 'mdast';
 import { fromMarkdown } from 'mdast-util-from-markdown';
 import { toString as mdastToString } from 'mdast-util-to-string';
 import mongoose from 'mongoose';
-import { visit } from 'unist-util-visit';
+import { EXIT, visit } from 'unist-util-visit';
 import { z } from 'zod';
 
 import { populateDataToShowRevision } from '~/server/models/obsolete-page';
@@ -64,6 +64,9 @@ export const pageContentSchema = z.object({
   truncated: z.boolean().optional(),
   // Present only on the first call (offset omitted).
   outline: z.array(outlineEntrySchema).optional(),
+  // Present (true) only when the page has more headings than the outline
+  // holds.
+  outlineTruncated: z.boolean().optional(),
 });
 
 export type PageContent = z.infer<typeof pageContentSchema>;
@@ -71,19 +74,32 @@ export type PageContent = z.infer<typeof pageContentSchema>;
 // Build an outline from the page body by parsing it into a MDAST tree and
 // visiting heading nodes. Handles ATX (`# h`) and Setext (`h\n===` / `h\n---`)
 // headings; code blocks / HTML blocks are correctly excluded by the parser.
-const extractOutline = (body: string): OutlineEntry[] => {
+//
+// The size cap on the content does not cover the outline, so it has its own:
+// a heading is one line of any length, and a page can hold any number of them.
+const MAX_OUTLINE_ENTRIES = 500;
+const MAX_HEADING_CHARS = 200;
+
+const extractOutline = (
+  body: string,
+): { entries: OutlineEntry[]; truncated: boolean } => {
   const tree = fromMarkdown(body);
   const entries: OutlineEntry[] = [];
+  let truncated = false;
   visit(tree, 'heading', (node: Heading) => {
     // node.position is normally present for parsed input; guard defensively.
     if (node.position == null) return;
+    if (entries.length >= MAX_OUTLINE_ENTRIES) {
+      truncated = true;
+      return EXIT;
+    }
     entries.push({
       line: node.position.start.line,
       level: node.depth,
-      heading: mdastToString(node),
+      heading: mdastToString(node).slice(0, MAX_HEADING_CHARS),
     });
   });
-  return entries;
+  return { entries, truncated };
 };
 
 // Single-pass scanner: counts total lines and extracts a 1-indexed line range
@@ -307,7 +323,8 @@ export const readPageContent = async (
         ...(updatedAt != null ? { updatedAt } : {}),
         totalLines,
         ...(contentFields ?? {}),
-        ...(outline != null ? { outline } : {}),
+        ...(outline != null ? { outline: outline.entries } : {}),
+        ...(outline?.truncated ? { outlineTruncated: true } : {}),
       },
     };
   } catch (cause) {

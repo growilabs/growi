@@ -58,7 +58,7 @@ export const getPageContentMcpTool: McpToolDeclaration<
   description: [
     'Read the Markdown body of a GROWI wiki page, identified by `pageId` or `pagePath`, if the access token owner is allowed to view it.',
     'Use `search_pages` first to find the pageId or pagePath of a promising page.',
-    'When `offset` is omitted, the result holds the heading outline (each entry has a line number) and, if the whole page fits within `limit` lines, the content as well.',
+    'When `offset` is omitted, the result holds the heading outline (each entry has a line number; at most 500 entries, and `outlineTruncated` is true when the page has more) and, if the whole page fits within `limit` lines, the content as well.',
     'To read a section, call again with `offset` set to a heading line number from the outline; the result then holds up to `limit` lines (default 200, max 500) starting there, and `hasMore` tells whether more lines follow.',
     'The result is "not_found_or_forbidden" when the page does not exist or is not viewable; the two cases are deliberately indistinguishable. It is "fetch_failed" on a temporary failure, which is worth retrying later.',
     UNTRUSTED_CONTENT_NOTICE,

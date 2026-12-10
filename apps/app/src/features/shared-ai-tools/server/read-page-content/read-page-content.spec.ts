@@ -364,6 +364,64 @@ describe('readPageContent', () => {
     });
   });
 
+  describe('outline size cap (500 entries, 200 characters per heading)', () => {
+    it('cuts a heading longer than the cap', async () => {
+      setupPageWithBody(`# ${'h'.repeat(1000)}\nbody`);
+
+      const result = await readPageContent(
+        { user },
+        parse({ pageId: PAGE_ID }),
+      );
+
+      if (result.kind !== 'ok') {
+        expect.unreachable('expected an ok result');
+      }
+      expect(result.page.outline).toEqual([
+        { line: 1, level: 1, heading: 'h'.repeat(200) },
+      ]);
+      expect(result.page.outlineTruncated).toBeUndefined();
+    });
+
+    it('keeps the first 500 headings and marks the outline truncated', async () => {
+      setupPageWithBody(
+        Array.from({ length: 501 }, (_, i) => `# heading ${i + 1}`).join('\n'),
+      );
+
+      const result = await readPageContent(
+        { user },
+        parse({ pageId: PAGE_ID }),
+      );
+
+      if (result.kind !== 'ok') {
+        expect.unreachable('expected an ok result');
+      }
+      expect(result.page.outline).toHaveLength(500);
+      expect(result.page.outline?.at(-1)).toEqual({
+        line: 500,
+        level: 1,
+        heading: 'heading 500',
+      });
+      expect(result.page.outlineTruncated).toBe(true);
+    });
+
+    it('does not mark an outline of exactly 500 headings', async () => {
+      setupPageWithBody(
+        Array.from({ length: 500 }, (_, i) => `# heading ${i + 1}`).join('\n'),
+      );
+
+      const result = await readPageContent(
+        { user },
+        parse({ pageId: PAGE_ID }),
+      );
+
+      if (result.kind !== 'ok') {
+        expect.unreachable('expected an ok result');
+      }
+      expect(result.page.outline).toHaveLength(500);
+      expect(result.page.outlineTruncated).toBeUndefined();
+    });
+  });
+
   describe('content size cap (50,000 characters)', () => {
     // 100 lines of 1,000 characters: 500 lines by count, far over the cap.
     const line = 'x'.repeat(1000);
