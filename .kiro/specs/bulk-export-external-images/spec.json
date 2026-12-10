@@ -1,12 +1,12 @@
 {
   "feature_name": "bulk-export-external-images",
   "created_at": "2026-12-10T19:45:38Z",
-  "updated_at": "2026-12-10T19:45:38Z",
+  "updated_at": "2026-12-10T20:10:00Z",
   "language": "ja",
-  "phase": "initialized",
+  "phase": "requirements-generated",
   "approvals": {
     "requirements": {
-      "generated": false,
+      "generated": true,
       "approved": false
     },
     "design": {
