@@ -107,55 +107,41 @@ export const NotificationDestinationAddForm = ({
       onSubmit={handleSubmit}
       data-testid="grw-chat-integration-destination-form"
     >
-      <div className="row align-items-end g-2">
-        <div className="col-5">
-          <label className="form-label mb-0" htmlFor={channelSelectId}>
-            {t('chat_integration.notification_destinations.form.channel')}
-          </label>
-          <select
-            id={channelSelectId}
-            className="form-select"
-            value={channelId}
-            onChange={(e) => setChannelId(e.target.value)}
-            required
-          >
-            <option value="">
-              {t(
-                'chat_integration.notification_destinations.form.select_channel',
-              )}
+      <div className="mb-2">
+        <label className="form-label mb-1" htmlFor={channelSelectId}>
+          {t('chat_integration.notification_destinations.form.channel')}
+        </label>
+        <select
+          id={channelSelectId}
+          className="form-select"
+          value={channelId}
+          onChange={(e) => setChannelId(e.target.value)}
+          required
+        >
+          <option value="">
+            {t(
+              'chat_integration.notification_destinations.form.select_channel',
+            )}
+          </option>
+          {channels.map((channel) => (
+            <option key={channel.channelId} value={channel.channelId}>
+              {describeChannel(channel)}
             </option>
-            {channels.map((channel) => (
-              <option key={channel.channelId} value={channel.channelId}>
-                {describeChannel(channel)}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="col-4">
-          <label className="form-label mb-0" htmlFor={pathPatternId}>
-            {t('chat_integration.notification_destinations.form.path')}
-          </label>
-          <input
-            id={pathPatternId}
-            type="text"
-            className="form-control"
-            value={pathPattern}
-            onChange={(e) => setPathPattern(e.target.value)}
-            required
-          />
-        </div>
-        <div className="col-3">
-          <button
-            type="submit"
-            className="btn btn-primary"
-            disabled={isSaving || channelId === '' || hasNoEvents}
-            aria-describedby={hasNoEvents ? noEventsId : undefined}
-          >
-            {isSaving
-              ? t('chat_integration.notification_destinations.form.adding')
-              : t('chat_integration.notification_destinations.add')}
-          </button>
-        </div>
+          ))}
+        </select>
+      </div>
+      <div className="mb-2">
+        <label className="form-label mb-1" htmlFor={pathPatternId}>
+          {t('chat_integration.notification_destinations.form.path')}
+        </label>
+        <input
+          id={pathPatternId}
+          type="text"
+          className="form-control"
+          value={pathPattern}
+          onChange={(e) => setPathPattern(e.target.value)}
+          required
+        />
       </div>
       <div className="mt-2">
         {EVENT_OPTIONS.map((event) => (
@@ -181,6 +167,18 @@ export const NotificationDestinationAddForm = ({
           {t('chat_integration.notification_destinations.form.no_events')}
         </p>
       )}
+      <div className="mt-3">
+        <button
+          type="submit"
+          className="btn btn-primary"
+          disabled={isSaving || channelId === '' || hasNoEvents}
+          aria-describedby={hasNoEvents ? noEventsId : undefined}
+        >
+          {isSaving
+            ? t('chat_integration.notification_destinations.form.adding')
+            : t('chat_integration.notification_destinations.add')}
+        </button>
+      </div>
     </form>
   );
 };
