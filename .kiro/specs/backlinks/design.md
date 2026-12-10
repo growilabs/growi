@@ -78,13 +78,13 @@ schema to build them on connect, and deploy never runs `prisma db push`).
 ### Allowed Dependencies
 
 - `@growi/core` utilities (`@growi/core/dist/utils`): `normalizePath`, `isCreatablePage`,
-  `isPermalink`, `removeHeadingSlash`.
+  `isPermalink`, `removeHeadingSlash`, `isTopPage`.
 - Configuration: `crowi.configManager.getConfig('app:siteUrl')` — read-only, used solely to
   recognize absolute URLs that point back to this wiki (may be `undefined`).
 - Renderer plugins: `pukiwiki-like-linker`, `relative-links`,
   `relative-links-by-pukiwiki-like-linker`, and `generateCommonOptions`'s plugin set.
 - Mongoose models: `Page` (`isAccessiblePageByViewer`, `PageQueryBuilder.addViewerCondition` /
-  `addConditionToExcludeTrashed`); Prisma extensions: `revisions` (latest body), `pageredirects`.
+  `addConditionToExcludeTrashed` / `addConditionToListWithDescendants`); Prisma extensions: `revisions` (latest body), `pageredirects`.
 - `crowi.events.page` (subscribe only), apiv3 middleware (`accessTokenParser`, `loginRequired`, `adminRequired`),
   `getModelSafely`, `CronService` (node-cron base) and the
   admin Socket.IO channel for backfill progress (mirroring the page-bulk-export job).
@@ -222,6 +222,7 @@ apps/app/src/features/backlinks/
 │   │   ├── find-backlinks.ts           # read query: backlink sources filtered by viewer grant
 │   │   ├── find-forward-link-health.ts # read query: a page's trashed/broken outbound targets, viewer-filtered
 │   │   ├── page-link-service.ts        # thin Crowi adapter: subscribes to crowi.events.page, owns config access, delegates
+│   │   ├── list-subtree-page-ids.ts    # ids of the non-deleted, non-empty pages at and under a path, streamed (syncDescendantsUpdate)
 │   │   ├── duty-cycle-rest.ts          # pure: rest owed after measured work at a duty (shared by the drain and the backfill)
 │   │   └── backfill/               # (B3) the backfill; index.ts re-exports what PageLinkService and the routes use
 │   │       ├── range.ts            # pure: the walk's page filter; scope cutoff + coverage -> the run's updatedAt range; coverage after a run
