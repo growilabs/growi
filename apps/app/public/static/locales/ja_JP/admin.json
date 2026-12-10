@@ -1431,12 +1431,237 @@
   },
   "chat_integration": {
     "connection_lost": {
-      "badge": "接続が切れています",
-      "detail": "proxy がこの GROWI を受け付けなくなりました。チャット側で関係が解除された（`unregister` など）可能性があり、通知とコマンドは使えません。時計のずれや鍵の不一致でも同じ状態になることがあります。GROWI 側の関係を片付けるには、下の「Disconnect」を押してください。もう一度ペアリングを試すこともできます。"
+      "detail": "proxy がこの GROWI を受け付けなくなりました。チャット側で関係が解除された（<code>unregister</code> など）可能性があり、通知とコマンドは使えません。時計のずれや鍵の不一致でも同じ状態になることがあります。GROWI 側でこの接続を片付けるには、「この接続の設定」を開き、「切断する」を押してください。もう一度ペアリングすることもできます。"
     },
     "permissions": {
       "creates_pages_notice": "このコマンドは GROWI にページを作成することがあります。ページを作成してよい場所（チャンネルや DM）にだけ許可してください。",
-      "allow_in_direct_message": "DM（Slack の AI アプリの画面を含む）で使わせる"
+      "allow_in_direct_message": "DM（Slack の AI アプリの画面を含む）で使わせる",
+      "scope": {
+        "default_allow": "既定値（すべてのチャンネルで許可）",
+        "default_deny": "既定値（許可しない）",
+        "all": "すべてのチャンネル",
+        "listed": "指定したチャンネルのみ",
+        "none": "許可しない"
+      },
+      "choose_channels": "チャンネルを選ぶ",
+      "picker_title": "{{command}} を許可するチャンネル",
+      "list_unavailable_hint": "チャンネルの一覧を取得できないため、チャンネルを選べません。時間をおいて画面を開き直してください。",
+      "title": "チャンネル権限",
+      "save": "保存",
+      "unsaved_changes": "保存していない変更があります。",
+      "load_failed": "チャンネル権限を読み込めませんでした。ページを読み込み直して、もう一度お試しください。",
+      "error": {
+        "no_channel_selected": "チャンネルを 1 つ以上選んでください。",
+        "list_unavailable": "チャンネルの一覧を取得できないため、チャンネルを選べません。別の選択にするか、時間をおいてやり直してください。"
+      },
+      "list_unavailable": {
+        "title": "チャンネルの一覧を取得できませんでした。",
+        "reason": {
+          "unknown_relation": "この接続が見つかりませんでした。すでに切断されている可能性があります。",
+          "no_signing_key": "この接続は、今は使えない状態です。もう一度接続し直してください。",
+          "unreachable": "proxy から応答がありませんでした。proxy が起動していることを確認し、もう一度試してください。",
+          "rejected": "proxy がこの GROWI のリクエストを受け付けませんでした。チャット側で登録が削除された、時計のずれや鍵の不一致がある、などの可能性があります。これらを確認するか、接続し直してください。",
+          "http_error": "proxy がエラーを返しました。proxy の状態を確認し、もう一度試してください。",
+          "malformed_response": "proxy から予期しない応答がありました。proxy が最新で正常に動作していることを確認し、もう一度試してください。",
+          "generic": "予期しないエラーが発生しました。時間をおいてやり直してください。"
+        }
+      }
+    },
+    "status": {
+      "active": "使用中",
+      "unpaired": "切断済み",
+      "connection_lost": "接続が切れています"
+    },
+    "health": {
+      "connected": "接続中",
+      "reconnecting": "再接続中",
+      "failed": "接続に失敗",
+      "not_applicable": "該当なし"
+    },
+    "platform": {
+      "slack": "Slack",
+      "discord": "Discord",
+      "teams": "Microsoft Teams",
+      "mattermost": "Mattermost"
+    },
+    "capability": {
+      "ephemeral_message": "本人にだけ見えるメッセージ",
+      "direct_message": "ダイレクトメッセージ",
+      "slash_command": "スラッシュコマンド",
+      "mention": "メンション",
+      "modal": "モーダル",
+      "interactive_actions": "対話ボタン",
+      "card": "カード",
+      "link_preview": "リンクのプレビュー",
+      "fetch_messages": "メッセージ履歴の取得",
+      "plain_reply": "通常の返信",
+      "agent_answer_in_thread": "スレッドでのエージェントの回答",
+      "agent_continue_conversation": "エージェントとの会話の継続",
+      "conversation_summary": "会話の要約",
+      "ephemeral_in_unreplied_thread": "返信のないスレッドでの本人向け返信",
+      "free_text_agent_in_direct": "ダイレクトメッセージでの自由入力のエージェント"
+    },
+    "capability_level": {
+      "full": "対応",
+      "degraded": "一部対応",
+      "none": "非対応",
+      "unverified": "未確認"
+    },
+    "capability_table": {
+      "platform": "サービス",
+      "capability": "機能",
+      "level": "対応の程度",
+      "alternative": "代わりの方法",
+      "empty": "「できること」の情報がありません。"
+    },
+    "pairing": {
+      "heading": "接続",
+      "add_button": "接続を追加",
+      "modal_title": "接続を追加",
+      "cancel": "キャンセル",
+      "submit": "接続する",
+      "submitting": "接続しています…",
+      "success": "接続を追加しました。",
+      "generic_failure": "接続を追加できませんでした。しばらくしてから、もう一度試してください。",
+      "registration_code": {
+        "label": "登録コード",
+        "placeholder": "受け取ったコードを貼り付け",
+        "hint": "チャットサービスで発行されたコードです。一度しか使えず、しばらくすると期限が切れます。"
+      },
+      "proxy_uri": {
+        "label": "proxy の URL",
+        "hint": "GROWI とチャットサービスのあいだを取り次ぐサービス（proxy）の URL です。分からないときは、運用している人に確認してください。"
+      },
+      "growi_uri": {
+        "label": "この GROWI の URL",
+        "hint": "proxy がこの GROWI に届くために使う URL です。proxy から到達できる必要があります。"
+      },
+      "growi_label": {
+        "label": "表示名",
+        "placeholder": "例: チームの Wiki",
+        "hint": "チャットサービスで、この GROWI を示す名前です。"
+      }
+    },
+    "pairing_failure": {
+      "code_expired": {
+        "title": "登録コードの有効期限が切れています。",
+        "step_reissue": "チャットサービスで新しいコードを発行してください。"
+      },
+      "ownership_unverified": {
+        "title": "接続を確認できませんでした。proxy から、この GROWI の URL にアクセスできませんでした。",
+        "step_reachable_url": "「この GROWI の URL」が、proxy から到達できる URL になっていることを確認してください。",
+        "step_running_and_certificate": "GROWI が起動していて、HTTPS の証明書が有効であることを確認してください。",
+        "step_allow_list": "社内ネットワークの場合、proxy の許可リストに、この GROWI のホスト名が登録されていることを確認してください。"
+      },
+      "call_failed": {
+        "title": "proxy に接続できませんでした。（詳細: {{reason}}）",
+        "step_check_url": "「proxy の URL」が正しいことを確認してください。",
+        "step_check_running": "proxy が起動していることを確認してください。"
+      },
+      "already_paired": {
+        "title": "このチャットサービスのワークスペースは、すでにこの GROWI と接続されています。",
+        "step_check_list": "接続の一覧を確認してください。",
+        "step_unregister": "一覧に有効な接続が無い場合は、proxy 側の登録が残っています。チャットサービスで <code>unregister</code> を実行してから、新しい登録コードでもう一度試してください。"
+      },
+      "relation_already_known": {
+        "title": "この接続はすでに登録されています。",
+        "step_check_list": "接続の一覧を確認してください。"
+      },
+      "key_encryption_unconfigured": {
+        "title": "暗号化キーが設定されていないため、接続を追加できません。",
+        "step_follow_notice": "画面上部の案内に従ってください。"
+      }
+    },
+    "save_result": {
+      "saved": "設定を保存しました。",
+      "saved_not_yet_reflected": "設定は保存しましたが、チャットサービスにはまだ反映されていません。しばらくすると自動で反映されます。",
+      "failure": {
+        "save_conflict": "ほかの人が同時にこの設定を保存したため、保存されませんでした。ページを読み込み直して、もう一度保存してください。",
+        "invalid_settings": "入力に不正な内容があるため、保存できませんでした。入力内容を確認して、もう一度保存してください。",
+        "relation_not_found": "この接続が見つかりませんでした。すでに切断されている可能性があります。ページを読み込み直して、現在の接続を確認してください。",
+        "generic": "設定を保存できませんでした。ページを読み込み直して、もう一度保存してください。"
+      }
+    },
+    "channel": {
+      "private_mark": "- 非公開",
+      "not_in_list_mark": "一覧にない"
+    },
+    "channel_picker": {
+      "filter_label": "チャンネルを絞り込む",
+      "selected_count_one": "{{count}} 件のチャンネルを選択中",
+      "selected_count_other": "{{count}} 件のチャンネルを選択中",
+      "confirm": "決定",
+      "cancel": "キャンセル"
+    },
+    "notification_destinations": {
+      "title": "通知先:",
+      "load_failed": "通知先を読み込めませんでした。ページを再読み込みして、もう一度お試しください。",
+      "overlap_warning": "次のチャンネルは、既存の Slack 通知の送信先でもあるため、ページのイベントが 2 回投稿されます: {{channels}}。チャンネルは名前で照合するため、別のワークスペースの同名のチャンネルもここに表示されることがあります。",
+      "overlap_stale": "チャット サービスからチャンネル名を更新できなかったため、上の二重投稿の確認は古い可能性があります。両方の通知を受け取るチャンネルが表示されていないことがあります。",
+      "none_yet": "通知先はまだ追加されていません。",
+      "table": {
+        "channel_id": "チャンネル ID",
+        "path": "ページのパス",
+        "events": "イベント"
+      },
+      "channels_unavailable": "現在、通知先を追加できません。{{reason}}",
+      "form": {
+        "channel": "チャンネル",
+        "path": "ページのパス",
+        "select_channel": "チャンネルを選択…",
+        "adding": "追加中…",
+        "no_events": "配信イベントを 1 つ以上選んでください。"
+      },
+      "add": "通知先を追加",
+      "add_toggle": "通知先を追加する",
+      "delete": "削除",
+      "saved": "通知先を追加しました。",
+      "save_failed": "通知先を追加できませんでした。入力内容を確認して、もう一度お試しください。",
+      "deleted": "通知先を削除しました。",
+      "delete_failed": "通知先を削除できませんでした。ページを再読み込みして、もう一度お試しください。"
+    },
+    "disconnect": {
+      "title": "「{{name}}」との接続を切断しますか?",
+      "deleted": {
+        "heading": "削除されるもの",
+        "body": "チャンネル権限、通知先、署名用の鍵。元に戻せません。"
+      },
+      "remain": {
+        "heading": "残るもの",
+        "body": "ユーザーのアカウント連携。{{days}} 日間保持され、同じワークスペースを再接続すると引き継がれます。"
+      },
+      "notes": {
+        "heading": "注意",
+        "body": "切断は GROWI 側だけに反映され、チャットサービス側の登録は残ります。再接続するには、先にチャットサービスで <code>unregister</code> を実行してください。"
+      },
+      "cancel": "キャンセル",
+      "confirm": "切断する",
+      "success": "接続を切断しました。",
+      "failure": {
+        "generic": "接続を切断できませんでした。しばらくしてから、もう一度試してください。",
+        "relation_not_found": "この接続が見つかりませんでした。すでに切断されている可能性があります。ページを読み込み直して、現在の接続を確認してください。"
+      }
+    },
+    "card": {
+      "connection_status": "接続状態",
+      "connection_status_load_failed": "取得できませんでした。",
+      "capabilities": "できること",
+      "capabilities_load_failed": "この情報を取得できませんでした。",
+      "settings_toggle": "この接続の設定",
+      "removal_date": "{{date}} に自動で削除されます（切断から {{days}} 日後）。",
+      "reconnect_steps": "再接続するには、チャットサービスで <code>unregister</code> を実行してから、新しい登録コードで接続を追加してください。"
+    },
+    "connections": {
+      "empty": "接続がありません。「接続を追加」から、チャットサービスと連携できます。"
+    },
+    "encryption_warning": {
+      "title": "チャット連携を使えません",
+      "description": "GROWI は、チャット連携の要求に署名する秘密鍵を暗号化して保存します。暗号化キーを設定するまで、接続を追加できず、これまでに追加した接続の秘密鍵も使えません。",
+      "reason_unset": "<code>{{name}}</code> が設定されていません。32 バイトのランダムな値を base64 でエンコードして設定してください。",
+      "reason_invalid_key": "<code>{{name}}</code> は設定されていますが、有効なキーではありません。32 バイトのランダムな値を base64 でエンコードしたものである必要があります。",
+      "reason_invalid_generation": "<code>{{name}}</code> は設定されていますが、1 以上の整数ではありません。",
+      "generate_hint": "次のコマンドで生成できます:",
+      "restart": "環境変数を変更したら、GROWI を再起動してください。"
     }
   }
 }

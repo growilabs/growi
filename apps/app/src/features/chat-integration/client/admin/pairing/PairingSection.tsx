@@ -1,4 +1,5 @@
 import { type JSX, useCallback, useState } from 'react';
+import { useTranslation } from 'next-i18next';
 import { Modal, ModalHeader } from 'reactstrap';
 
 import { PairingForm } from './PairingForm';
@@ -16,6 +17,7 @@ export const PairingSection = ({
   encryptionConfigured: boolean;
   onPaired: () => void;
 }): JSX.Element => {
+  const { t } = useTranslation('admin');
   const [isOpen, setIsOpen] = useState(false);
 
   const handleOpen = useCallback(() => setIsOpen(true), []);
@@ -28,19 +30,23 @@ export const PairingSection = ({
   return (
     <div className="mb-3" data-testid="grw-chat-integration-pairing-section">
       <div className="d-flex justify-content-between align-items-center">
-        <h2 className="admin-setting-header mb-0">Connections</h2>
+        <h2 className="admin-setting-header mb-0">
+          {t('chat_integration.pairing.heading')}
+        </h2>
         <button
           type="button"
           className="btn btn-primary"
           onClick={handleOpen}
           disabled={!encryptionConfigured}
         >
-          Add connection
+          {t('chat_integration.pairing.add_button')}
         </button>
       </div>
 
       <Modal isOpen={isOpen} toggle={handleClose}>
-        <ModalHeader toggle={handleClose}>Add connection</ModalHeader>
+        <ModalHeader toggle={handleClose}>
+          {t('chat_integration.pairing.modal_title')}
+        </ModalHeader>
         <PairingForm
           encryptionConfigured={encryptionConfigured}
           onPaired={handlePaired}

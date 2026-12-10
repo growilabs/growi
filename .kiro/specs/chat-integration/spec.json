@@ -1,14 +1,15 @@
 {
   "feature_name": "chat-integration",
   "created_at": "2026-08-25T00:00:00.000Z",
-  "updated_at": "2026-11-09T00:00:00.000Z",
+  "updated_at": "2026-12-08T00:00:00.000Z",
   "language": "ja",
   "phase": "umbrella-active",
   "kind": "umbrella",
   "sub_specs": [
     "chat-integration-protocol",
     "chat-integration-proxy",
-    "chat-integration-app"
+    "chat-integration-app",
+    "chat-integration-admin-ui"
   ],
   "approvals": {
     "requirements": {

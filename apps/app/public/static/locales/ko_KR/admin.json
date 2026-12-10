@@ -1431,12 +1431,237 @@
   },
   "chat_integration": {
     "connection_lost": {
-      "badge": "연결이 끊어졌습니다",
-      "detail": "proxy가 더 이상 이 GROWI를 받아들이지 않습니다. 채팅 쪽에서 연결이 해제되었을 수 있으며(예: `unregister`), 알림과 명령을 사용할 수 없습니다. 시계 차이나 키 불일치로도 같은 상태가 될 수 있습니다. GROWI 쪽 관계를 정리하려면 아래의 \"Disconnect\"를 누르거나, 다시 페어링을 시도하세요."
+      "detail": "proxy가 더 이상 이 GROWI를 받아들이지 않습니다. 채팅 쪽에서 연결이 해제되었을 수 있으며(예: <code>unregister</code>), 알림과 명령을 사용할 수 없습니다. 시계 차이나 키 불일치로도 같은 상태가 될 수 있습니다. GROWI 쪽에서 이 연결을 정리하려면 \"이 연결의 설정\"을 열고 \"연결 해제\"를 누르거나, 다시 페어링을 시도하세요."
     },
     "permissions": {
       "creates_pages_notice": "이 명령은 GROWI에 페이지를 만들 수 있습니다. 페이지 생성을 허용해도 되는 곳(채널 또는 DM)에서만 허용하세요.",
-      "allow_in_direct_message": "다이렉트 메시지(Slack의 AI 앱 화면 포함)에서 사용 허용"
+      "allow_in_direct_message": "다이렉트 메시지(Slack의 AI 앱 화면 포함)에서 사용 허용",
+      "scope": {
+        "default_allow": "기본값 (모든 채널에서 허용)",
+        "default_deny": "기본값 (허용하지 않음)",
+        "all": "모든 채널",
+        "listed": "지정한 채널만",
+        "none": "허용하지 않음"
+      },
+      "choose_channels": "채널 선택",
+      "picker_title": "{{command}} 허용 채널",
+      "list_unavailable_hint": "채널 목록을 가져올 수 없어 채널을 선택할 수 없습니다. 잠시 후 이 화면을 다시 열어 주세요.",
+      "title": "채널 권한",
+      "save": "저장",
+      "unsaved_changes": "저장하지 않은 변경 사항이 있습니다.",
+      "load_failed": "채널 권한을 불러올 수 없습니다. 페이지를 다시 불러온 후 다시 시도하세요.",
+      "error": {
+        "no_channel_selected": "채널을 하나 이상 선택하세요.",
+        "list_unavailable": "채널 목록을 가져올 수 없어 채널을 선택할 수 없습니다. 다른 항목을 선택하거나 잠시 후 다시 시도하세요."
+      },
+      "list_unavailable": {
+        "title": "채널 목록을 가져올 수 없습니다.",
+        "reason": {
+          "unknown_relation": "이 연결을 찾을 수 없습니다. 이미 연결이 해제되었을 수 있습니다.",
+          "no_signing_key": "이 연결은 지금 사용할 수 없습니다. 다시 연결해 주세요.",
+          "unreachable": "프록시가 응답하지 않았습니다. 프록시가 실행 중인지 확인한 뒤 다시 시도하세요.",
+          "rejected": "프록시가 이 GROWI의 요청을 받아들이지 않았습니다. 채팅 쪽에서 등록이 삭제되었거나, 시계 차이나 키 불일치가 원인일 수 있습니다. 이를 확인하거나 다시 연결하세요.",
+          "http_error": "프록시가 오류를 반환했습니다. 프록시의 상태를 확인한 뒤 다시 시도하세요.",
+          "malformed_response": "프록시에서 예상치 못한 응답을 받았습니다. 프록시가 최신 상태이고 정상 동작하는지 확인한 뒤 다시 시도하세요.",
+          "generic": "예기치 않은 오류가 발생했습니다. 잠시 후 다시 시도하세요."
+        }
+      }
+    },
+    "status": {
+      "active": "사용 중",
+      "unpaired": "연결 해제됨",
+      "connection_lost": "연결이 끊어짐"
+    },
+    "health": {
+      "connected": "연결됨",
+      "reconnecting": "다시 연결 중",
+      "failed": "연결 실패",
+      "not_applicable": "해당 없음"
+    },
+    "platform": {
+      "slack": "Slack",
+      "discord": "Discord",
+      "teams": "Microsoft Teams",
+      "mattermost": "Mattermost"
+    },
+    "capability": {
+      "ephemeral_message": "본인에게만 보이는 메시지",
+      "direct_message": "다이렉트 메시지",
+      "slash_command": "슬래시 명령어",
+      "mention": "멘션",
+      "modal": "모달",
+      "interactive_actions": "상호작용 버튼",
+      "card": "카드",
+      "link_preview": "링크 미리보기",
+      "fetch_messages": "메시지 기록 읽기",
+      "plain_reply": "일반 답장",
+      "agent_answer_in_thread": "스레드에서 에이전트 답변",
+      "agent_continue_conversation": "에이전트의 대화 이어가기",
+      "conversation_summary": "대화 요약",
+      "ephemeral_in_unreplied_thread": "답글이 없는 스레드에서 본인에게만 보이는 답장",
+      "free_text_agent_in_direct": "다이렉트 메시지에서 자유 입력 에이전트"
+    },
+    "capability_level": {
+      "full": "지원",
+      "degraded": "부분 지원",
+      "none": "지원 안 함",
+      "unverified": "확인되지 않음"
+    },
+    "capability_table": {
+      "platform": "서비스",
+      "capability": "기능",
+      "level": "지원 수준",
+      "alternative": "대체 방법",
+      "empty": "표시할 기능 정보가 없습니다."
+    },
+    "pairing": {
+      "heading": "연결",
+      "add_button": "연결 추가",
+      "modal_title": "연결 추가",
+      "cancel": "취소",
+      "submit": "연결",
+      "submitting": "연결하는 중…",
+      "success": "연결을 추가했습니다.",
+      "generic_failure": "연결을 추가하지 못했습니다. 잠시 후 다시 시도해 주세요.",
+      "registration_code": {
+        "label": "등록 코드",
+        "placeholder": "받은 코드를 붙여넣기",
+        "hint": "채팅 서비스에서 발급된 코드입니다. 한 번만 사용할 수 있으며 일정 시간이 지나면 만료됩니다."
+      },
+      "proxy_uri": {
+        "label": "프록시의 URL",
+        "hint": "GROWI와 채팅 서비스 사이를 중계하는 서비스(프록시)의 URL입니다. 모르면 운영하는 사람에게 확인하세요."
+      },
+      "growi_uri": {
+        "label": "이 GROWI의 URL",
+        "hint": "프록시가 이 GROWI에 접근할 때 사용하는 URL입니다. 프록시에서 접근할 수 있어야 합니다."
+      },
+      "growi_label": {
+        "label": "표시 이름",
+        "placeholder": "예: 팀 Wiki",
+        "hint": "채팅 서비스에서 이 GROWI를 나타내는 이름입니다."
+      }
+    },
+    "pairing_failure": {
+      "code_expired": {
+        "title": "등록 코드의 유효 기간이 만료되었습니다.",
+        "step_reissue": "채팅 서비스에서 새 코드를 발급하세요."
+      },
+      "ownership_unverified": {
+        "title": "연결을 확인하지 못했습니다. 프록시가 이 GROWI의 URL에 접근하지 못했습니다.",
+        "step_reachable_url": "'이 GROWI의 URL'이 프록시에서 접근할 수 있는 URL인지 확인하세요.",
+        "step_running_and_certificate": "GROWI가 실행 중이고 HTTPS 인증서가 유효한지 확인하세요.",
+        "step_allow_list": "사내 네트워크인 경우, 프록시의 허용 목록에 이 GROWI의 호스트 이름이 등록되어 있는지 확인하세요."
+      },
+      "call_failed": {
+        "title": "프록시에 연결하지 못했습니다. (상세: {{reason}})",
+        "step_check_url": "'프록시의 URL'이 올바른지 확인하세요.",
+        "step_check_running": "프록시가 실행 중인지 확인하세요."
+      },
+      "already_paired": {
+        "title": "이 채팅 서비스의 워크스페이스는 이미 이 GROWI와 연결되어 있습니다.",
+        "step_check_list": "연결 목록을 확인하세요.",
+        "step_unregister": "목록에 유효한 연결이 없다면 프록시 쪽 등록이 남아 있는 것입니다. 채팅 서비스에서 <code>unregister</code>를 실행한 뒤 새 등록 코드로 다시 시도하세요."
+      },
+      "relation_already_known": {
+        "title": "이 연결은 이미 등록되어 있습니다.",
+        "step_check_list": "연결 목록을 확인하세요."
+      },
+      "key_encryption_unconfigured": {
+        "title": "암호화 키가 설정되어 있지 않아 연결을 추가할 수 없습니다.",
+        "step_follow_notice": "화면 상단의 안내를 따르세요."
+      }
+    },
+    "save_result": {
+      "saved": "설정을 저장했습니다.",
+      "saved_not_yet_reflected": "설정은 저장했지만 아직 채팅 서비스에 반영되지 않았습니다. 잠시 후 자동으로 반영됩니다.",
+      "failure": {
+        "save_conflict": "다른 사람이 동시에 이 설정을 저장하여 저장되지 않았습니다. 페이지를 다시 불러온 후 다시 시도하세요.",
+        "invalid_settings": "입력에 올바르지 않은 내용이 있어 저장할 수 없습니다. 입력 내용을 확인한 후 다시 시도하세요.",
+        "relation_not_found": "이 연결을 찾을 수 없습니다. 이미 연결이 해제되었을 수 있습니다. 페이지를 다시 불러와 현재 연결을 확인하세요.",
+        "generic": "설정을 저장할 수 없습니다. 페이지를 다시 불러온 후 다시 시도하세요."
+      }
+    },
+    "channel": {
+      "private_mark": "- 비공개",
+      "not_in_list_mark": "목록에 없음"
+    },
+    "channel_picker": {
+      "filter_label": "채널 필터",
+      "selected_count_one": "{{count}}개 채널 선택됨",
+      "selected_count_other": "{{count}}개 채널 선택됨",
+      "confirm": "확인",
+      "cancel": "취소"
+    },
+    "notification_destinations": {
+      "title": "알림 대상:",
+      "load_failed": "알림 대상을 불러오지 못했습니다. 페이지를 새로고침한 후 다시 시도하세요.",
+      "overlap_warning": "다음 채널은 기존 Slack 알림의 대상이기도 하여 페이지 이벤트가 두 번 게시됩니다: {{channels}}. 채널은 이름으로 대조하므로 다른 워크스페이스의 같은 이름 채널도 여기에 표시될 수 있습니다.",
+      "overlap_stale": "채팅 서비스에서 채널 이름을 새로 가져오지 못해 위의 중복 게시 확인이 최신이 아닐 수 있습니다. 두 알림을 모두 받는 채널이 표시되지 않을 수 있습니다.",
+      "none_yet": "아직 추가된 알림 대상이 없습니다.",
+      "table": {
+        "channel_id": "채널 ID",
+        "path": "페이지 경로",
+        "events": "이벤트"
+      },
+      "channels_unavailable": "지금은 알림 대상을 추가할 수 없습니다. {{reason}}",
+      "form": {
+        "channel": "채널",
+        "path": "페이지 경로",
+        "select_channel": "채널 선택…",
+        "adding": "추가 중…",
+        "no_events": "전달 이벤트를 하나 이상 선택하세요."
+      },
+      "add": "알림 대상 추가",
+      "add_toggle": "알림 대상 추가하기",
+      "delete": "삭제",
+      "saved": "알림 대상을 추가했습니다.",
+      "save_failed": "알림 대상을 추가하지 못했습니다. 입력값을 확인한 후 다시 시도하세요.",
+      "deleted": "알림 대상을 삭제했습니다.",
+      "delete_failed": "알림 대상을 삭제하지 못했습니다. 페이지를 새로고침한 후 다시 시도하세요."
+    },
+    "disconnect": {
+      "title": "“{{name}}” 연결을 해제하시겠습니까?",
+      "deleted": {
+        "heading": "삭제되는 항목",
+        "body": "채널 권한, 알림 대상, 서명용 키. 되돌릴 수 없습니다."
+      },
+      "remain": {
+        "heading": "남는 항목",
+        "body": "사용자의 계정 연동. {{days}}일 동안 보관되며, 같은 워크스페이스를 다시 연결하면 이어받습니다."
+      },
+      "notes": {
+        "heading": "참고",
+        "body": "연결 해제는 GROWI 쪽에만 반영되며, 채팅 서비스 쪽 등록은 남아 있습니다. 다시 연결하려면 먼저 채팅 서비스에서 <code>unregister</code>를 실행하세요."
+      },
+      "cancel": "취소",
+      "confirm": "연결 해제",
+      "success": "연결을 해제했습니다.",
+      "failure": {
+        "generic": "연결을 해제하지 못했습니다. 잠시 후 다시 시도하세요.",
+        "relation_not_found": "이 연결을 찾을 수 없습니다. 이미 연결이 해제되었을 수 있습니다. 페이지를 다시 불러와 현재 연결을 확인하세요."
+      }
+    },
+    "card": {
+      "connection_status": "연결 상태",
+      "connection_status_load_failed": "가져오지 못했습니다.",
+      "capabilities": "사용 가능한 기능",
+      "capabilities_load_failed": "이 정보를 가져오지 못했습니다.",
+      "settings_toggle": "이 연결의 설정",
+      "removal_date": "{{date}}에 자동으로 삭제됩니다(연결 해제 후 {{days}}일).",
+      "reconnect_steps": "다시 연결하려면 채팅 서비스에서 <code>unregister</code>를 실행한 뒤, 새 등록 코드로 연결을 추가하세요."
+    },
+    "connections": {
+      "empty": "연결이 없습니다. '연결 추가'에서 채팅 서비스와 연동할 수 있습니다."
+    },
+    "encryption_warning": {
+      "title": "채팅 연동을 사용할 수 없습니다",
+      "description": "GROWI는 채팅 연동 요청에 서명하는 개인 키를 암호화하여 저장합니다. 암호화 키를 설정하기 전까지는 연결을 추가할 수 없으며, 이전에 추가한 연결의 개인 키도 사용할 수 없습니다.",
+      "reason_unset": "<code>{{name}}</code>이(가) 설정되지 않았습니다. base64로 인코딩한 32바이트 임의 값을 설정하세요.",
+      "reason_invalid_key": "<code>{{name}}</code>이(가) 설정되어 있지만 유효한 키가 아닙니다. base64로 인코딩한 32바이트 임의 값이어야 합니다.",
+      "reason_invalid_generation": "<code>{{name}}</code>이(가) 설정되어 있지만 1 이상의 정수가 아닙니다.",
+      "generate_hint": "다음 명령으로 생성할 수 있습니다:",
+      "restart": "환경 변수를 변경한 후 GROWI를 다시 시작하세요."
     }
   }
 }

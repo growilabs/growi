@@ -1,7 +1,7 @@
 # Technical Design — chat-integration-protocol
 
 > umbrella spec: [chat-integration](../chat-integration/)。要件は umbrella の `requirements.md` が持つ。
-> 本書は要件 ID を参照するだけで、番号を振り直さない。設計判断の根拠（決定 1〜10）は umbrella の `research.md`。
+> 本書は要件 ID を参照するだけで、番号を振り直さない。設計判断の根拠（決定 1〜22）は umbrella の `research.md`。
 
 ## Overview
 
@@ -30,6 +30,7 @@
 ### This Spec Owns
 
 - **通信契約の型** — `CommandRequest` / `CommandResponse` / `NotificationRequest` / `NotificationResult` /
+  `CommandAnswerRequest` / `CommandAnswerResult`（`agent` の答え）/ `ConversationRequest` / `ConversationResult`（要約する会話）/
   ペアリングと鍵の型 / 設定と能力の型
 - **RFC 9421 署名の生成と検証** — 署名対象の宣言、署名対象文字列の組み立て、`Content-Digest`
 - **チャンネル権限の判定** — 純粋関数。proxy と GROWI の両方が同じものを使う
@@ -63,9 +64,11 @@
 - 署名の対象に含めるものが変わったとき（**片側だけ変えると全リクエストが通らなくなる**）
 - **`op` が増減したとき、または口のパスが変わったとき**（署名から宛先を外した今、`op` が唯一の縛りである）
 - 鍵の識別子の一意性の範囲が変わったとき
-- チャンネル権限の判定の意味が変わったとき
-- コマンド名の語彙が増減したとき
+- チャンネル権限の判定の意味が変わったとき（DM の扱いを決める `directMessagePolicy` を含む）
+- コマンド名の語彙が増減したとき、またはコマンドの性質（`COMMAND_TRAITS`）の欄が増減したとき
 - 設定の版の持ち方が変わったとき（**片側が時刻・片側が連番だと、新しい設定が黙って捨てられる**）
+- `CommandRequest`（`agent`）・`CommandResponse`・`ChannelRef`・`RelationSettings` の形、または `command-answer`・`conversation` の本文の形が変わったとき —
+  proxy の答えの届け方・会話の読み取りと、GROWI の `agent` の処理の両方に効く
 
 **見に行く先は sub-spec だけではない。** 上のいずれかが変わったら、次も必ず開く。
 
@@ -88,7 +91,9 @@ packages/chat/
 │   ├── contract/
 │   │   ├── index.ts
 │   │   ├── common.ts              # ChatAccountRef / ChannelRef / MessageRef / PlatformName
-│   │   ├── command.ts             # CommandRequest / CommandResponse（要件 3・4・5・6・14）
+│   │   ├── command.ts             # CommandRequest / CommandResponse（要件 3・4・6・14・15）
+│   │   ├── command-answer.ts      # CommandAnswerRequest / CommandAnswerResult / AgentAnswer（要件 5・15）
+│   │   ├── conversation.ts        # ConversationRequest / ConversationResult / ConversationRange（要件 5）
 │   │   ├── notification.ts        # NotificationRequest / NotificationResult（要件 2）
 │   │   ├── account-link.ts        # 紐付けの開始と完了（要件 7）
 │   │   ├── pairing.ts             # ペアリングと鍵（要件 9・10.5）
@@ -101,6 +106,9 @@ packages/chat/
 │   │   ├── index.ts
 │   │   ├── shape.ts               # 手書きの形の確認に使う最小の道具（下記）
 │   │   ├── parse-command.ts       # parseCommandRequest / parseCommandResponse
+│   │   ├── parse-command-answer.ts # parseCommandAnswerRequest / parseCommandAnswerResult
+│   │   ├── parse-conversation.ts  # parseConversationRequest / parseConversationResult
+│   │   ├── conversation-fields.ts # 2 つの口が共有する ConversationRange と ConversationFailure の検査
 │   │   ├── parse-notification.ts  # parseNotificationRequest / parseNotificationResult
 │   │   ├── parse-pairing.ts       # parsePairingSubmission / parseOwnershipChallenge / parseChallengeResponse
 │   │   ├── parse-keys.ts          # parseKeyRegistration / parseKeyRevocation
@@ -150,17 +158,19 @@ steering の `structure.md` が禁じているサーバ専用コードの混入�
 
 | Component | File | Intent | Req Coverage |
 |---|---|---|---|
-| `CommonTypes` | `contract/common.ts` | 層をまたぐ基本型 | 3.9, 5.3, 7.8 |
-| `CommandContract` | `contract/command.ts` | コマンドの往復 | 3.6–3.9, 4.2–4.6, 5.2, 5.3, 6.2, 6.3, 14.2 |
+| `CommonTypes` | `contract/common.ts` | 層をまたぐ基本型 | 3.9, 5.7, 7.8, 11.7 |
+| `CommandContract` | `contract/command.ts` | コマンドの往復 | 3.6–3.9, 4.2–4.6, 6.2, 6.3, 14.2, 15.1, 15.4, 15.5, 15.12, 15.17 |
+| `CommandAnswerContract` | `contract/command-answer.ts` | `agent` の答えを GROWI から proxy へ送る口 | 5.8, 5.11, 5.12, 5.16, 15.6, 15.7, 15.10, 15.19 |
+| `ConversationContract` | `contract/conversation.ts` | 要約する会話を GROWI が proxy に求める口 | 5.7, 5.13–5.17, 15.19 |
 | `NotificationContract` | `contract/notification.ts` | 通知の往復と結果 | 2.1–2.6, 12.3 |
 | `AccountLinkContract` | `contract/account-link.ts` | 紐付けの開始と完了 | 7.1–7.7 |
 | `PairingContract` | `contract/pairing.ts` | ペアリングと鍵 | 9.1–9.7, 10.5 |
-| `SettingsContract` | `contract/settings.ts` | 設定・能力の一覧・接続の状態を運ぶ | 1.3, 1.4, 11.1, 11.2, 11.4 |
+| `SettingsContract` | `contract/settings.ts` | 設定・能力の一覧・接続の状態を運ぶ | 1.3, 1.4, 11.1, 11.2, 11.4, 11.7 |
 | `UriGuard` | `url-guard/growi-uri-guard.ts` | 申告された URL の条件判定（純粋関数） | 9.2 |
-| `CommandNames` | `commands/command-names.ts` | コマンド名の語彙と性質 | 11.1, 11.2, 14.1 |
-| `OpNames` | `endpoints/op-names.ts` | 口の一覧（`op` ↔ パス ↔ 向き） | 10.1 |
+| `CommandNames` | `commands/command-names.ts` | コマンド名の語彙と性質 | 11.1, 11.2, 11.6–11.8, 14.1, 15.13 |
+| `OpNames` | `endpoints/op-names.ts` | 口の一覧（`op` ↔ パス ↔ 向き） | 10.1, 15.19 |
 | `ShapeParsers` | `parse/` | 本文の形の確認。**両側が同じ関数を使う** | 10.1 |
-| `ChannelPermission` | `permission/channel-permission.ts` | チャンネル権限の判定 | 11.1–11.5, 14.4 |
+| `ChannelPermission` | `permission/channel-permission.ts` | チャンネル権限の判定 | 11.1–11.5, 11.7, 14.4 |
 | `MessageSignature` | `signature/` | 署名の生成と検証 | 9.6, 10.1–10.7 |
 
 ---
@@ -174,7 +184,7 @@ export type PlatformName = 'slack' | 'discord' | 'teams' | 'mattermost';
 export interface ChatAccountRef {
   readonly platform: PlatformName;
   readonly accountId: string;
-  /** 紐付いていない発言者の表示に使う（要件 5.3） */
+  /** 表示に使う。要約する会話の発言者の名前もこれで運ぶ（要件 5.7） */
   readonly displayName: string;
 }
 
@@ -193,6 +203,8 @@ export interface ChannelRef {
   /** 空文字もありうる（チャットのイベントがチャンネル名を運ばないことがある）。表示にしか使わない */
   readonly channelName: string;
   readonly isPrivate: boolean;
+  /** bot との DM か。省略は「DM ではない」と読む（要件 11.7。判定は下の ChannelPermission） */
+  readonly isDirectMessage?: boolean;
 }
 
 export interface MessageRef {
@@ -220,7 +232,7 @@ export interface MessageRef {
 export const COMMAND_NAMES = {
   search: 'search',
   createPage: 'create-page',
-  keep: 'keep',
+  agent: 'agent',
   linkPreview: 'link-preview',
   help: 'help',
 } as const;
@@ -238,22 +250,33 @@ export type CommandTargeting =
   | 'broadcast'     // 許可している全 GROWI へ配る（要件 8.4）
   | 'url-matched';  // 宛先は URL の一致で決まる。利用者に選ばせない（要件 6.4）
 
+/** DM で実行されたときの判定のしかた（要件 11.7） */
+export type DirectMessagePolicy =
+  | 'follows-all-channels'  // DM は `allowedChannels: 'all'` のときだけ許す（チャンネルの 1 つとして扱う）
+  | 'separate-flag';        // DM はチャンネルの設定にかかわらず `allowedInDirectMessage` だけで決まる
+
 export interface CommandTraits {
   readonly writes: boolean;        // 既定で不許可にする対象（要件 11.1・Security）
   readonly targeting: CommandTargeting;
+  readonly directMessagePolicy: DirectMessagePolicy;
+  readonly mayCreatePages: boolean; // 名前から分かる以上にページを作りうる。管理画面がその行に注意書きを出す（要件 11.8）
 }
 
 export const COMMAND_TRAITS: Readonly<Record<CommandName, CommandTraits>> = {
-  [COMMAND_NAMES.search]:      { writes: false, targeting: 'broadcast' },
-  [COMMAND_NAMES.help]:        { writes: false, targeting: 'broadcast' },
-  [COMMAND_NAMES.createPage]:  { writes: true,  targeting: 'single' },
-  [COMMAND_NAMES.keep]:        { writes: true,  targeting: 'single' },
-  [COMMAND_NAMES.linkPreview]: { writes: false, targeting: 'url-matched' },
+  [COMMAND_NAMES.search]:      { writes: false, targeting: 'broadcast',   directMessagePolicy: 'follows-all-channels', mayCreatePages: false },
+  [COMMAND_NAMES.help]:        { writes: false, targeting: 'broadcast',   directMessagePolicy: 'follows-all-channels', mayCreatePages: false },
+  [COMMAND_NAMES.createPage]:  { writes: true,  targeting: 'single',      directMessagePolicy: 'follows-all-channels', mayCreatePages: false },
+  [COMMAND_NAMES.agent]:       { writes: true,  targeting: 'single',      directMessagePolicy: 'separate-flag',        mayCreatePages: true },
+  [COMMAND_NAMES.linkPreview]: { writes: false, targeting: 'url-matched', directMessagePolicy: 'follows-all-channels', mayCreatePages: false },
 };
 
 export const isWriteCommand = (name: CommandName): boolean => COMMAND_TRAITS[name].writes;
 export const targetingOf = (name: CommandName): CommandTargeting => COMMAND_TRAITS[name].targeting;
 ```
+
+**`agent` は `writes: true` である。** 要約のページを作りうるので、設定の行が無い関係では断られ、管理者が許すまで使えない（要件 11.6）。
+対象は 1 つの GROWI に定まる（要件 15.13）。DM での可否はチャンネルの設定と別の欄で決める（要件 11.7。下の ChannelPermission）。
+管理画面は、注意書きを `mayCreatePages` で、DM の欄を `directMessagePolicy` で出し分け、コマンドの名前では分岐しない。
 
 ---
 
@@ -562,6 +585,12 @@ GROWI 側が `/_api/v3/` の下に生やし proxy 側がルート直下に生や
 | `capabilities` | GROWI → proxy | `{proxyUri}/chat-integration/capabilities` | `OpOnlyRequest` | 1.3 |
 | `connection-status` | GROWI → proxy | `{proxyUri}/chat-integration/connection-status` | `OpOnlyRequest` | 1.4 |
 | `channels` | GROWI → proxy | `{proxyUri}/chat-integration/channels` | `OpOnlyRequest` | 2.2, 11.1 |
+| `command-answer` | GROWI → proxy | `{proxyUri}/chat-integration/command-answer` | `CommandAnswerRequest` | 5.8, 5.12, 15.6, 15.7, 15.19 |
+| `conversation` | GROWI → proxy | `{proxyUri}/chat-integration/conversation` | `ConversationRequest` | 5.7, 5.13–5.17 |
+
+**`agent` の答えと会話の求めは、どちらも GROWI から proxy への向きである。** GROWI は答えができた時点で
+`command-answer` を送り、要約に会話が要る時点で `conversation` を求める。proxy から GROWI へ答えを取りに行く口は無いので、
+答えを届けるためにインターネットから GROWI へ届く経路を要さない（要件 15.19）。
 
 **鍵の追加と失効は両向きに流れる。** proxy も GROWI も自分の鍵を入れ替えるので、
 どちらも相手へ「この公開鍵を追加してほしい」と送る。**`op` の名前で向きを分ける**
@@ -948,6 +977,8 @@ export interface RelationSettings {
   readonly channelPermissions: ReadonlyArray<{
     readonly commandName: CommandName;
     readonly allowedChannels: ReadonlyArray<string> | 'all' | 'none';
+    /** `directMessagePolicy` が `'separate-flag'` のコマンドだけが読む。省略は「DM では許さない」（要件 11.7） */
+    readonly allowedInDirectMessage?: boolean;
   }>;
 }
 
@@ -991,9 +1022,14 @@ export const filterBroadcastTargets: (
 2 を書かずに済ませると、**唯一の存在理由が「両側で同じ結果になること」である関数が、
 正当なデータに対して答えを 1 つに決められない**状態になる。
 
+**DM での判定**（要件 11.7）— 行があり、`channel.isDirectMessage` が真で、そのコマンドの `directMessagePolicy` が
+`'separate-flag'` なら、`allowedChannels` を見ずに **`allowedInDirectMessage === true` のときだけ許す**
+（`'all'` でも欄が偽か省略なら `not-permitted-in-channel`）。それ以外のコマンドの DM は、ほかのチャンネルと同じ決まりで判定し、
+`'all'`（管理画面の「すべてのチャンネル」）なら DM も許す。**判定はコマンドの名前で分岐しない。** 性質の表だけを見る。
+
 **複数の GROWI が紐づくチャンネルでの合成**: **全体で許す・許さないを決めず、GROWI ごとに絞る。**
 - 全 GROWI 対象（`search` / `help`）: 許可している GROWI にだけ配る。**配らなかった GROWI は利用者に示す**（要件 11.3）
-- 対象が 1 つに定まる（`create-page` / `keep`）: 許可している GROWI だけを選択肢に並べる（要件 8.2）
+- 対象が 1 つに定まる（`create-page` / `agent`）: 許可している GROWI だけを選択肢に並べる（要件 8.2）
 - 1 つも無ければ実行せず、理由を示す。**`no-settings` と `not-permitted-in-channel` は文面を分ける** —
   前者は「まだ設定されていません（管理者に設定を依頼してください）」、後者は「このチャンネルでは使えません」。
   要件 11.3 が理由を示すことを求めているので、1 つに丸めない
@@ -1010,7 +1046,8 @@ export const filterBroadcastTargets: (
 > **受け取った本文は必ず形を確かめる。** 署名の検証が示すのは「経路上で書き換えられていない」ことだけで、
 > **「契約どおりの形をしている」ことは示さない**。正しく署名された壊れた本文はそのまま処理へ届く。
 > 契約の型ごとに検査する関数を本パッケージが提供し、**両側がそれを使う**（同じ受け入れ条件を持つことが本パッケージの前提そのもの）。
-> 知らない `kind` は `unknown-kind` として断る。`keyword` と `path` と `body` の長さ、`limit` の上限もここで決める。
+> 知らない `kind` は `unknown-kind` として断る。`keyword` と `path` と `body` の長さ、`limit` の上限、
+> `agent` の `text`（8000 文字）と `conversationKey`（256 文字）の長さもここで決める。
 >
 > **`RequestEnvelope` を継ぐ本体の検査関数は、`relationId` と `op` を必ず確かめて残す。**
 > 落とすと、その後の `acceptEnvelope` が空回りするか全リクエストを断るかのどちらかになる。
@@ -1025,6 +1062,8 @@ export const filterBroadcastTargets: (
 > export const parseKeyRegistration:     (raw: unknown) => KeyRegistrationRequest | { readonly error: 'malformed' };
 > export const parseKeyRevocation:       (raw: unknown) => KeyRevocationRequest   | { readonly error: 'malformed' };
 > export const parseAccountLinkStart:    (raw: unknown) => AccountLinkStartRequest| { readonly error: 'malformed' };
+> export const parseCommandAnswerRequest: (raw: unknown) => CommandAnswerRequest  | { readonly error: 'malformed' };
+> export const parseConversationRequest: (raw: unknown) => ConversationRequest    | { readonly error: 'malformed' };
 > /** 読み取りだけの 3 つの口（`capabilities` / `connection-status` / `channels`）と `settings-pull` の本体 */
 > export const parseOpEnvelope:          (raw: unknown) => OpOnlyRequest          | { readonly error: 'malformed' };
 > /** 署名の付かない 2 つの入口。`RequestEnvelope` を継がない（鍵も `relationId` もまだ無い） */
@@ -1039,6 +1078,8 @@ export const filterBroadcastTargets: (
 > export const parseCapabilityReport:     (raw: unknown) => CapabilityReport       | { readonly error: 'malformed' };
 > export const parseChannelInventory:     (raw: unknown) => ChannelInventory       | { readonly error: 'malformed' };
 > export const parseConnectionStatusView: (raw: unknown) => ConnectionStatusView   | { readonly error: 'malformed' };
+> export const parseCommandAnswerResult:  (raw: unknown) => CommandAnswerResult    | { readonly error: 'malformed' };
+> export const parseConversationResult:   (raw: unknown) => ConversationResult     | { readonly error: 'malformed' };
 > ```
 >
 > **受け取るものは、要求も応答も、使う前に必ず検査関数を通す。** 一部だけにする基準は立てない。
@@ -1072,18 +1113,22 @@ export interface CommandEnvelope extends RequestEnvelope {
 export type CommandRequest = CommandEnvelope & (
   | { readonly kind: typeof COMMAND_NAMES.search;      readonly keyword: string; readonly limit: number }
   | { readonly kind: typeof COMMAND_NAMES.createPage;  readonly path: string; readonly body: string }
-  | { readonly kind: typeof COMMAND_NAMES.keep;        readonly path: string; readonly messages: ReadonlyArray<KeepMessage> }
+  /** `text` は bot 自身への呼びかけだけを外した依頼の文章（要件 15.17）。`conversationKey` は GROWI にとって中身の無い文字列 */
+  | { readonly kind: typeof COMMAND_NAMES.agent;       readonly text: string; readonly conversationKey: string }
   | { readonly kind: typeof COMMAND_NAMES.linkPreview; readonly pageUrl: string }
   | { readonly kind: typeof COMMAND_NAMES.help }
 );
+```
 
-/** 要件 5.2 / 5.3。発言者はチャット上の識別子のまま渡し、GROWI 側が解決する */
-export interface KeepMessage {
-  readonly postedAt: string;
-  readonly author: ChatAccountRef;
-  readonly markdown: string;
-}
+**`agent` の依頼の決まり**（要件 15.1・15.14）:
 
+- `text` は最大 8000 文字、`conversationKey` は最大 256 文字。超えた依頼は `parseCommandRequest` が断る
+- `conversationKey` は proxy が `<platform>:<channelId>:<答えを置くスレッドの根元、無ければ依頼のメッセージの id>` の形で作る。
+  チャット側の id だけからできており、GROWI はこれを解釈せず、AI の会話の id を計算する入力にだけ使う。
+  同じスレッドの続きの依頼は同じ鍵を持つので、1 本の会話になる
+- GROWI は 10 秒の内に `accepted`（または `account-link-required`・`error`）を返し、答えは後から `command-answer` の口で送る（要件 15.5・15.6）
+
+```typescript
 /** 要件 3.9: 整形済みの表示物ではなく構造化データ */
 export interface SearchResultItem {
   readonly rank: number;
@@ -1098,19 +1143,27 @@ export interface SearchResultItem {
  *  — 片方だけ定数にすると、文字列を手で書いた側が黙って綴りを間違える */
 export const RESPONSE_KINDS = {
   search: 'search', created: 'created', linkPreview: 'link-preview',
-  help: 'help', accountLinkRequired: 'account-link-required', error: 'error',
+  help: 'help', accountLinkRequired: 'account-link-required', accepted: 'accepted', error: 'error',
 } as const;
 export type ResponseKind = (typeof RESPONSE_KINDS)[keyof typeof RESPONSE_KINDS];
 
 export type CommandResponse =
   | { readonly kind: typeof RESPONSE_KINDS.search; readonly items: ReadonlyArray<SearchResultItem>; readonly appliedAs: 'linked-user' | 'anonymous' }
-  /** `create-page` と `keep` の両方がこれを返す */
-  | { readonly kind: typeof RESPONSE_KINDS.created; readonly pageUrl: string; readonly importedMessageCount?: number }
+  /** `create-page` がこれを返す */
+  | { readonly kind: typeof RESPONSE_KINDS.created; readonly pageUrl: string }
   | { readonly kind: typeof RESPONSE_KINDS.linkPreview; readonly path: string; readonly restricted: boolean; readonly excerpt?: string; readonly updatedAt?: string; readonly commentCount?: number }
   | { readonly kind: typeof RESPONSE_KINDS.help; readonly commands: ReadonlyArray<{ name: CommandName; usage: string; description: string }> }
   | { readonly kind: typeof RESPONSE_KINDS.accountLinkRequired; readonly growiLabel: string; readonly linkUrl: string }
-  | { readonly kind: typeof RESPONSE_KINDS.error; readonly code: 'forbidden' | 'path-conflict' | 'invalid' | 'not-permitted-in-channel' | 'no-settings' | 'unknown-kind'; readonly message: string };
+  /** `agent` を受け付けた。答えの中身は運ばず、後から `command-answer` で届く（要件 15.5） */
+  | { readonly kind: typeof RESPONSE_KINDS.accepted }
+  | { readonly kind: typeof RESPONSE_KINDS.error;
+      readonly code: 'forbidden' | 'path-conflict' | 'invalid' | 'not-permitted-in-channel' | 'no-settings' | 'unknown-kind'
+        | 'ai-unavailable'   // 要件 15.4: GROWI の AI が使えない
+        | 'busy';            // 要件 15.12: 同じ利用者の前の `agent` の依頼を処理中
+      readonly message: string };
 ```
+
+`parseCommandResponse` は知らない欄を黙って落とす（`created` に余分な欄が付いて届いても、`pageUrl` だけを残す）。
 
 **`link-preview` の応答の中身の決まり**（型の形には表れないが、proxy と GROWI の両方が寄りかかっている。要件 6）:
 
@@ -1167,6 +1220,78 @@ export interface NotificationResult {
 }
 ```
 
+### `agent` の答えの契約（`command-answer`。要件 5・15）
+
+| Method | Endpoint | Request | Response | Errors |
+|---|---|---|---|---|
+| POST | `{proxyUri}/chat-integration/command-answer` | `CommandAnswerRequest` | `CommandAnswerResult` | 400（本文の形が違う）、401（署名） |
+
+```typescript
+export interface CommandAnswerRequest extends RequestEnvelope {
+  readonly op: typeof OP_NAMES.commandAnswer;
+  /** 元の `agent` の依頼の `requestId` */
+  readonly requestId: string;
+  readonly answer: AgentAnswer;
+}
+
+export type AgentAnswer =
+  | { readonly kind: 'text'; readonly markdown: string; readonly sources: ReadonlyArray<AnswerSource> }
+  /** `truncated` は「会話の全部は読めていない」。範囲が会話の始まりまで届いていないことも、件数の上限で途中までしか読めていないことも含む（要件 5.16） */
+  | { readonly kind: 'page-created'; readonly pageUrl: string; readonly range: ConversationRange; readonly truncated: boolean }
+  | { readonly kind: 'failed'; readonly reason: AgentFailureReason; readonly conversationFailure?: ConversationFailure };
+
+export interface AnswerSource { readonly title: string; readonly url: string }
+export type AgentFailureReason = 'timeout' | 'agent-error' | 'path-conflict' | 'forbidden' | 'conversation-unavailable';
+
+export interface CommandAnswerResult {
+  readonly status: 'delivered' | 'undeliverable' | 'unknown-request' | 'in-progress';
+}
+```
+
+- **上限**: `text` の `markdown` は 1〜30,000 文字（空は断る）、`sources` は 20 件、出典の `title` は 500 文字、`url` と `pageUrl` は 2,000 文字、
+  `relationId` と `requestId` は 128 文字。**1 つでも超えた答えは、全体を断る。** 長い答えは GROWI が書き留める前に切り詰める
+- **宛先を運ばない。** 答えを誰に・どこへ届けるかは、proxy が依頼を受け付けたときに自分で覚えた記録だけで決まる（要件 15.7）。
+  GROWI が指定できるのは `requestId` だけである
+- **冪等性**: 同じ `requestId` の 2 回目以降は、proxy が 1 回目の結果をそのまま返し、届け直さない
+- **終わりの状態と送り直し**: `delivered`・`undeliverable`・`unknown-request` は、どれも終わりの状態である。
+  GROWI が送り直すのは、`in-progress`（proxy が別の配達の途中）と、HTTP の失敗・打ち切りのときである（要件 15.11）
+- `failed` の `conversationFailure` は、`conversation-unavailable` のときに proxy から受け取った失敗をそのまま、または GROWI が 0 件と数えたときの `empty` を載せる。
+  載せないときは、理由を特定しない「会話を読めなかった」として扱う
+
+### 会話の求めの契約（`conversation`。要件 5.7・5.13〜5.17）
+
+| Method | Endpoint | Request | Response | Errors |
+|---|---|---|---|---|
+| POST | `{proxyUri}/chat-integration/conversation` | `ConversationRequest` | `ConversationResult` | 400、401 |
+
+```typescript
+export interface ConversationRequest extends RequestEnvelope {
+  readonly op: typeof OP_NAMES.conversation;
+  /** 元の `agent` の依頼の `requestId` */
+  readonly requestId: string;
+}
+
+export interface ConversationMessage { readonly postedAt: string; readonly author: ChatAccountRef; readonly markdown: string }
+export interface ConversationRange { readonly messageCount: number; readonly firstPostedAt: string; readonly lastPostedAt: string }
+
+export type ConversationResult =
+  /** `truncated` の意味は `AgentAnswer` の `page-created` と同じ（会話の全部は読めていない） */
+  | { readonly ok: true; readonly messages: ReadonlyArray<ConversationMessage>; readonly range: ConversationRange; readonly truncated: boolean }
+  | { readonly ok: false; readonly failure: ConversationFailure };
+
+export interface ConversationFailure {
+  readonly reason: 'not-in-channel' | 'not-permitted' | 'unsupported' | 'rate-limited' | 'empty' | 'unknown-request';
+  /** 読めるようにするための操作。proxy が作る */
+  readonly remedy: string | null;
+}
+```
+
+- **GROWI は、どの会話かを指定しない。** proxy が、依頼の記録から場所とスレッドを引く。GROWI が任意のチャンネルの会話を読めないようにするためである
+- **上限**: `messages` は 200 件、1 件の `markdown` は 20,000 文字（**空を許す**。画像やファイルだけの発言は本文が空になる）、
+  日時（`postedAt`・`firstPostedAt`・`lastPostedAt`。ISO-8601）は 64 文字、`messageCount` は 200、`remedy` は 500 文字
+- **検査関数は件数の整合を確かめない。** `messages` が空の成功も、`range.messageCount` と `messages.length` が食い違う成功も通す。
+  proxy は 0 件なら失敗の `empty` を返し、`range` を渡す `messages` から作る。GROWI は受け取った件数を信用せず `messages` から数え直し、0 件なら要約しない
+
 ### 紐付けの契約（要件 7）
 
 ```typescript
@@ -1221,10 +1346,17 @@ export type AccountLinkStartResponse =
 11. **公開鍵の検査** — `kty` / `crv` が違う鍵、**秘密の成分を含む鍵**が登録を拒まれること（10.6）
 12. `encodeKeyId` / `decodeKeyId` の往復。`:` を含む入力が `null` になること
 13. `parseCommandRequest` — 知らない `kind`、欠けた項目、長すぎる値が断られること
-14. **検査関数が `relationId` と `op` を残すこと**（`RequestEnvelope` を継ぐ 6 つ＋`parseOpEnvelope` を回す）。
+14. **検査関数が `relationId` と `op` を残すこと**（`RequestEnvelope` を継ぐ 8 つ＋`parseOpEnvelope` を回す）。
     `OP_NAMES` に無い `op`、**その口に許されない `op`** が `malformed` になること（10.1）
 15. **`acceptEnvelope`** — `op` 違い・`relationId` 違いの本体が `malformed` になること。
     署名から特定した関係と本体が一致するときだけ通ること（10.1・10.7）
+16. **`judge` の DM** — DM で、`separate-flag` のコマンド（`agent`）は `allowedInDirectMessage` だけで決まり、
+    `'all'` でも欄が偽か省略なら断られること。`follows-all-channels` のコマンドは `'all'` なら DM でも許されること。
+    `isDirectMessage` の無い `ChannelRef` が DM でないものとして判定されること（11.7）
+17. `parseCommandRequest` / `parseCommandResponse` の `agent` — 依頼と `accepted`・`ai-unavailable`・`busy` が往復し、
+    `text` 8000 文字・`conversationKey` 256 文字を超えた依頼が断られること。語彙に無い `kind` が `unknown-kind` になること（15.1・15.4・15.12・15.13）
+18. `parseCommandAnswerRequest` / `parseCommandAnswerResult` — 3 種類の答えと 4 種類の結果が往復し、空の本文と上限を超えた本文・出典の件数が断られること（5.8・5.12・15.6・15.7）
+19. `parseConversationRequest` / `parseConversationResult` — 成功と 6 種類の失敗が往復し、本文が空の発言が通ること（5.7・5.13〜5.17）
 
 > **14 と 15 は、この設計で最も落としやすい試験である。** `op` の突き合わせは
 > **忘れても間違えても正常系はそのまま動く** — 効かなくなるのは攻撃されたときだけなので、
@@ -1243,7 +1375,7 @@ export type AccountLinkStartResponse =
    返った署名を `Signature` ヘッダとして使っても**通らないこと**（9.6, 10.1, 10.7）。
    この設計の要になった判断なので試験で固定する
 7. **別の口への流用が通らないこと** — ある口へ宛てた署名付きリクエストを、
-   署名もヘッダもそのままに**別の口へ投げると `malformed` になること**。**12 の口すべてを回す**（10.1・10.7）。
+   署名もヘッダもそのままに**別の口へ投げると `malformed` になること**。**`OP_NAMES` の 14 の口すべてを回す**（10.1・10.7）。
    6 と並んで、この設計の要になった判断である
 8. **同じ `relationId` を返す `PairingResult`** — 既にその `relationId` の関係を持つ GROWI が
    2 台目の proxy と申し込んだとき、ペアリングが成立せず管理者に知らされること（9.5・10.6）

@@ -1,4 +1,4 @@
-// Task 3.2's completion criterion, against the fake GROWI over a real socket:
+// The `agent` request intake's completion criterion, against the fake GROWI over a real socket:
 // for each way GROWI can answer an `agent` request -- accepted, an account
 // link required, a refusal -- and for no answer in time, whether the request's
 // record is kept and what the requester is told.

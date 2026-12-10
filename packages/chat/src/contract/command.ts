@@ -54,7 +54,7 @@ export type CommandRequest = CommandEnvelope &
         readonly kind: typeof COMMAND_NAMES.agent;
         /** The request with only the mention of the bot itself removed (Requirement 15.17). */
         readonly text: string;
-        /** Opaque to GROWI (design.md CommandVocabulary). */
+        /** Opaque to GROWI (design.md「コマンド名の語彙」). */
         readonly conversationKey: string;
       }
     | {

@@ -52,12 +52,14 @@ import {
 import { fetchCapabilities, fetchConnectionStatus } from '../proxy-client';
 import { readRelationSettings } from '../settings/relation-settings-store';
 import { listRelationsForAdmin } from './admin-service';
+import { buildAdminChannelListView } from './channel-list-view';
 import {
   type Gen1NotificationSettingSource,
   readGen1SlackChannelNames,
 } from './gen1-slack-channel-names';
 import {
   buildNotificationDestinationsView,
+  deleteNotificationDestination,
   saveNotificationDestination,
 } from './notification-destinations';
 import { saveRelationSettings } from './save-relation-settings';
@@ -353,6 +355,48 @@ const saveNotificationDestinationHandler: ChatAdminHandler = async (
   res.apiv3(outcome);
 };
 
+/**
+ * `DELETE /relations/:relationId/notification-destinations` -- removes one
+ * destination, identified by `channelId` and `pathPattern` in the QUERY (a
+ * path pattern contains `/`, so it cannot be a path segment).
+ *
+ * `400` for a missing or non-string value, `404` when this relation has no
+ * such row.
+ */
+const deleteNotificationDestinationHandler: ChatAdminHandler = async (
+  req,
+  res,
+) => {
+  const { relationId } = req.params;
+  const outcome = await deleteNotificationDestination(relationId, req.query);
+
+  if (outcome.status === 'invalid-destination') {
+    res.apiv3Err(new ErrorV3(outcome.detail, 'invalid-destination'), 400);
+    return;
+  }
+  if (outcome.status === 'destination-not-found') {
+    res.apiv3Err(
+      new ErrorV3(
+        'No such notification destination for this relation',
+        'destination-not-found',
+      ),
+      404,
+    );
+    return;
+  }
+  res.apiv3(outcome);
+};
+
+/**
+ * `GET /relations/:relationId/channels` -- the relation's channel list on its
+ * own. A proxy that cannot be reached is answered `200` with the reason in
+ * `unavailable`, never an error status (see `channel-list-view.ts`).
+ */
+const listChannelsHandler: ChatAdminHandler = async (req, res) => {
+  const { relationId } = req.params;
+  res.apiv3(await buildAdminChannelListView(relationId));
+};
+
 interface PairingRequestBody {
   readonly registrationCode?: unknown;
   readonly proxyUri?: unknown;
@@ -479,6 +523,7 @@ export const createAdminRouter = (crowi: Crowi): Router => {
     '/relations/:relationId/settings',
     asHandler(saveSettingsHandler),
   );
+  router.get('/relations/:relationId/channels', asHandler(listChannelsHandler));
   router.get(
     '/relations/:relationId/notification-destinations',
     asHandler(listNotificationDestinationsHandler(crowi)),
@@ -486,6 +531,10 @@ export const createAdminRouter = (crowi: Crowi): Router => {
   router.post(
     '/relations/:relationId/notification-destinations',
     asHandler(saveNotificationDestinationHandler),
+  );
+  router.delete(
+    '/relations/:relationId/notification-destinations',
+    asHandler(deleteNotificationDestinationHandler),
   );
   router.post('/pairing', asHandler(submitPairingHandler));
   router.post(

@@ -1428,12 +1428,237 @@
   },
   "chat_integration": {
     "connection_lost": {
-      "badge": "Connexion perdue",
-      "detail": "Le proxy n'accepte plus ce GROWI. L'association a peut-être été supprimée côté chat (par exemple avec `unregister`) : les notifications et les commandes sont alors indisponibles. Un décalage d'horloge ou une clé différente peut produire le même état. Pour nettoyer cette relation côté GROWI, cliquez sur « Disconnect » ci-dessous, ou essayez de refaire l'association."
+      "detail": "Le proxy n'accepte plus ce GROWI. L'association a peut-être été supprimée côté chat (par exemple avec <code>unregister</code>) : les notifications et les commandes sont alors indisponibles. Un décalage d'horloge ou une clé différente peut produire le même état. Pour nettoyer cette connexion côté GROWI, ouvrez « Paramètres de cette connexion » et cliquez sur « Déconnecter », ou essayez de refaire l'association."
     },
     "permissions": {
       "creates_pages_notice": "Cette commande peut créer des pages dans GROWI. Ne l'autorisez que dans les endroits (canaux ou messages privés) où la création de pages est acceptable.",
-      "allow_in_direct_message": "Autoriser l'utilisation dans les messages privés (y compris l'écran de l'application IA de Slack)"
+      "allow_in_direct_message": "Autoriser l'utilisation dans les messages privés (y compris l'écran de l'application IA de Slack)",
+      "scope": {
+        "default_allow": "Par défaut (autorisé dans tous les canaux)",
+        "default_deny": "Par défaut (non autorisé)",
+        "all": "Tous les canaux",
+        "listed": "Canaux sélectionnés uniquement",
+        "none": "Non autorisé"
+      },
+      "choose_channels": "Choisir des canaux",
+      "picker_title": "Canaux pour {{command}}",
+      "list_unavailable_hint": "Impossible de choisir des canaux, car la liste des canaux n'a pas pu être récupérée. Rouvrez cet écran plus tard.",
+      "title": "Autorisations des canaux",
+      "save": "Enregistrer",
+      "unsaved_changes": "Vous avez des modifications non enregistrées.",
+      "load_failed": "Les autorisations des canaux n'ont pas pu être chargées. Rechargez la page, puis réessayez.",
+      "error": {
+        "no_channel_selected": "Choisissez au moins un canal.",
+        "list_unavailable": "Impossible de choisir des canaux, car la liste des canaux n'a pas pu être récupérée. Choisissez une autre option ou réessayez plus tard."
+      },
+      "list_unavailable": {
+        "title": "La liste des canaux n'a pas pu être récupérée.",
+        "reason": {
+          "unknown_relation": "Cette connexion est introuvable. Elle a peut-être été déconnectée.",
+          "no_signing_key": "Cette connexion ne peut pas être utilisée pour le moment. Reconnectez-la.",
+          "unreachable": "Le proxy n'a pas répondu. Vérifiez que le proxy est démarré, puis réessayez.",
+          "rejected": "Le proxy n'a pas accepté la requête de ce GROWI. L'enregistrement a peut-être été supprimé côté chat, ou la cause peut être un décalage d'horloge ou une clé différente. Vérifiez ces points, ou reconnectez-vous.",
+          "http_error": "Le proxy a renvoyé une erreur. Vérifiez l'état du proxy, puis réessayez.",
+          "malformed_response": "Le proxy a renvoyé une réponse inattendue. Vérifiez que le proxy est à jour et fonctionne correctement, puis réessayez.",
+          "generic": "Une erreur inattendue s'est produite. Réessayez plus tard."
+        }
+      }
+    },
+    "status": {
+      "active": "Utilisée",
+      "unpaired": "Déconnectée",
+      "connection_lost": "Connexion perdue"
+    },
+    "health": {
+      "connected": "Connectée",
+      "reconnecting": "Reconnexion en cours",
+      "failed": "Échec de la connexion",
+      "not_applicable": "Sans objet"
+    },
+    "platform": {
+      "slack": "Slack",
+      "discord": "Discord",
+      "teams": "Microsoft Teams",
+      "mattermost": "Mattermost"
+    },
+    "capability": {
+      "ephemeral_message": "Messages éphémères",
+      "direct_message": "Messages privés",
+      "slash_command": "Commandes slash",
+      "mention": "Mentions",
+      "modal": "Fenêtres modales",
+      "interactive_actions": "Boutons interactifs",
+      "card": "Cartes",
+      "link_preview": "Aperçus de liens",
+      "fetch_messages": "Lecture de l’historique des messages",
+      "plain_reply": "Réponses simples",
+      "agent_answer_in_thread": "Réponses de l’agent dans un fil",
+      "agent_continue_conversation": "Poursuite d’une conversation par l’agent",
+      "conversation_summary": "Résumés de conversation",
+      "ephemeral_in_unreplied_thread": "Réponses éphémères dans un fil sans réponse",
+      "free_text_agent_in_direct": "Agent en saisie libre dans les messages privés"
+    },
+    "capability_level": {
+      "full": "Pris en charge",
+      "degraded": "Partiellement pris en charge",
+      "none": "Non pris en charge",
+      "unverified": "Non vérifié"
+    },
+    "capability_table": {
+      "platform": "Service",
+      "capability": "Fonctionnalité",
+      "level": "Niveau de prise en charge",
+      "alternative": "Alternative",
+      "empty": "Aucune information sur les fonctionnalités n'est disponible."
+    },
+    "pairing": {
+      "heading": "Connexions",
+      "add_button": "Ajouter une connexion",
+      "modal_title": "Ajouter une connexion",
+      "cancel": "Annuler",
+      "submit": "Connecter",
+      "submitting": "Connexion en cours…",
+      "success": "La connexion a été ajoutée.",
+      "generic_failure": "La connexion n'a pas pu être ajoutée. Veuillez réessayer dans un instant.",
+      "registration_code": {
+        "label": "Code d'enregistrement",
+        "placeholder": "Collez le code que vous avez reçu",
+        "hint": "Le code délivré dans le service de discussion. Il ne peut être utilisé qu'une fois et expire au bout d'un moment."
+      },
+      "proxy_uri": {
+        "label": "L'URL du proxy",
+        "hint": "L'URL du proxy, le service qui relaie les échanges entre GROWI et le service de discussion. Demandez à la personne qui l'exploite si vous ne la connaissez pas."
+      },
+      "growi_uri": {
+        "label": "L'URL de ce GROWI",
+        "hint": "L'URL que le proxy utilise pour joindre ce GROWI. Elle doit être accessible depuis le proxy."
+      },
+      "growi_label": {
+        "label": "Nom d'affichage",
+        "placeholder": "Exemple : Wiki de l'équipe",
+        "hint": "Le nom sous lequel ce GROWI apparaît dans le service de discussion."
+      }
+    },
+    "pairing_failure": {
+      "code_expired": {
+        "title": "Le code d'enregistrement a expiré.",
+        "step_reissue": "Générez un nouveau code dans le service de discussion."
+      },
+      "ownership_unverified": {
+        "title": "La connexion n'a pas pu être vérifiée. Le proxy n'a pas pu accéder à l'URL de ce GROWI.",
+        "step_reachable_url": "Vérifiez que « L'URL de ce GROWI » est une URL accessible depuis le proxy.",
+        "step_running_and_certificate": "Vérifiez que GROWI est démarré et que son certificat HTTPS est valide.",
+        "step_allow_list": "Sur un réseau d'entreprise, vérifiez que le nom d'hôte de ce GROWI figure dans la liste d'autorisation du proxy."
+      },
+      "call_failed": {
+        "title": "Impossible de joindre le proxy. (Détails : {{reason}})",
+        "step_check_url": "Vérifiez que « L'URL du proxy » est correcte.",
+        "step_check_running": "Vérifiez que le proxy est démarré."
+      },
+      "already_paired": {
+        "title": "Cet espace de travail du service de discussion est déjà connecté à ce GROWI.",
+        "step_check_list": "Consultez la liste des connexions.",
+        "step_unregister": "S'il n'y a aucune connexion active dans la liste, un enregistrement subsiste côté proxy. Exécutez <code>unregister</code> dans le service de discussion, puis réessayez avec un nouveau code d'enregistrement."
+      },
+      "relation_already_known": {
+        "title": "Cette connexion est déjà enregistrée.",
+        "step_check_list": "Consultez la liste des connexions."
+      },
+      "key_encryption_unconfigured": {
+        "title": "La clé de chiffrement n'est pas configurée : impossible d'ajouter une connexion.",
+        "step_follow_notice": "Suivez l'avis affiché en haut de l'écran."
+      }
+    },
+    "save_result": {
+      "saved": "Les paramètres ont été enregistrés.",
+      "saved_not_yet_reflected": "Les paramètres ont été enregistrés, mais ils ne sont pas encore appliqués au service de discussion. Ils le seront automatiquement après un court délai.",
+      "failure": {
+        "save_conflict": "Une autre personne a enregistré ces paramètres en même temps, donc rien n'a été enregistré. Rechargez la page, puis réessayez.",
+        "invalid_settings": "Les paramètres n'ont pas pu être enregistrés, car certaines valeurs saisies ne sont pas valides. Vérifiez-les, puis réessayez.",
+        "relation_not_found": "Cette connexion est introuvable. Elle a peut-être été déconnectée. Rechargez la page pour voir les connexions actuelles.",
+        "generic": "Les paramètres n'ont pas pu être enregistrés. Rechargez la page, puis réessayez."
+      }
+    },
+    "channel": {
+      "private_mark": "- privé",
+      "not_in_list_mark": "Absent de la liste"
+    },
+    "channel_picker": {
+      "filter_label": "Filtrer les canaux",
+      "selected_count_one": "{{count}} canal sélectionné",
+      "selected_count_other": "{{count}} canaux sélectionnés",
+      "confirm": "Valider",
+      "cancel": "Annuler"
+    },
+    "notification_destinations": {
+      "title": "Destinations de notification :",
+      "load_failed": "Impossible de charger les destinations de notification. Rechargez la page et réessayez.",
+      "overlap_warning": "Ces canaux reçoivent aussi la notification Slack existante ; un événement de page y est donc publié deux fois : {{channels}}. Les canaux sont associés par leur nom ; un canal du même nom dans un autre espace de travail est donc aussi listé ici.",
+      "overlap_stale": "Les noms des canaux n’ont pas pu être actualisés depuis le service de discussion ; la vérification des doublons ci-dessus peut donc être obsolète. Un canal qui reçoit les deux notifications peut en être absent.",
+      "none_yet": "Aucune destination n’a encore été ajoutée.",
+      "table": {
+        "channel_id": "ID du canal",
+        "path": "Chemin de la page",
+        "events": "Événements"
+      },
+      "channels_unavailable": "Impossible d’ajouter une destination pour le moment. {{reason}}",
+      "form": {
+        "channel": "Canal",
+        "path": "Chemin de la page",
+        "select_channel": "Sélectionner un canal…",
+        "adding": "Ajout…",
+        "no_events": "Choisissez au moins un événement de diffusion."
+      },
+      "add": "Ajouter une destination",
+      "add_toggle": "Ajouter une nouvelle destination",
+      "delete": "Supprimer",
+      "saved": "Destination de notification ajoutée.",
+      "save_failed": "Impossible d’ajouter la destination de notification. Vérifiez les valeurs, puis réessayez.",
+      "deleted": "Destination de notification supprimée.",
+      "delete_failed": "Impossible de supprimer la destination de notification. Rechargez la page et réessayez."
+    },
+    "disconnect": {
+      "title": "Déconnecter « {{name}} » ?",
+      "deleted": {
+        "heading": "Ce qui sera supprimé",
+        "body": "Les autorisations de canaux, les destinations de notification et la clé de signature. Cette action est irréversible."
+      },
+      "remain": {
+        "heading": "Ce qui sera conservé",
+        "body": "Les associations de comptes des utilisateurs. Elles sont conservées {{days}} jours et reprises si vous reconnectez le même espace de travail."
+      },
+      "notes": {
+        "heading": "Remarques",
+        "body": "La déconnexion ne s’applique que côté GROWI ; l’enregistrement côté service de discussion subsiste. Pour vous reconnecter, exécutez d’abord <code>unregister</code> dans le service de discussion."
+      },
+      "cancel": "Annuler",
+      "confirm": "Déconnecter",
+      "success": "Connexion déconnectée.",
+      "failure": {
+        "generic": "La connexion n’a pas pu être déconnectée. Réessayez dans quelques instants.",
+        "relation_not_found": "Cette connexion est introuvable. Elle a peut-être déjà été déconnectée. Rechargez la page pour voir les connexions actuelles."
+      }
+    },
+    "card": {
+      "connection_status": "État de la connexion",
+      "connection_status_load_failed": "Impossible de la récupérer.",
+      "capabilities": "Fonctionnalités disponibles",
+      "capabilities_load_failed": "Impossible de récupérer ces informations.",
+      "settings_toggle": "Paramètres de cette connexion",
+      "removal_date": "Supprimée automatiquement le {{date}} ({{days}} jours après la déconnexion).",
+      "reconnect_steps": "Pour vous reconnecter, exécutez <code>unregister</code> dans le service de discussion, puis ajoutez une connexion avec un nouveau code d'enregistrement."
+    },
+    "connections": {
+      "empty": "Il n'y a aucune connexion. Vous pouvez vous intégrer à un service de discussion depuis « Ajouter une connexion »."
+    },
+    "encryption_warning": {
+      "title": "L'intégration de chat n'est pas disponible",
+      "description": "GROWI chiffre les clés privées avec lesquelles il signe les requêtes de l'intégration de chat. Tant que la clé de chiffrement n'est pas configurée, aucune connexion ne peut être ajoutée et les clés privées des connexions ajoutées précédemment ne peuvent pas non plus être utilisées.",
+      "reason_unset": "La variable <code>{{name}}</code> n'est pas définie. Définissez-la sur 32 octets aléatoires encodés en base64.",
+      "reason_invalid_key": "La variable <code>{{name}}</code> est définie, mais sa valeur n'est pas une clé valide. Cette valeur doit contenir 32 octets aléatoires encodés en base64.",
+      "reason_invalid_generation": "La variable <code>{{name}}</code> est définie, mais sa valeur n'est pas un nombre entier supérieur ou égal à 1.",
+      "generate_hint": "Vous pouvez en générer une avec :",
+      "restart": "Redémarrez GROWI après avoir modifié l'environnement."
     }
   }
 }

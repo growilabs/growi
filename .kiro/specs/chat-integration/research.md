@@ -13,6 +13,7 @@
 3. **未決 7-a は解決。Discord に外部からの穴は要らない。** 常駐プロセスなら Gateway だけで slash command もボタンも受けられる。閉域構成で穴が要るのは **Teams だけ**。
 4. **未決 6-a は解決。** 暗号は **`node:crypto`** に任せる（決定 7）。**WebCrypto の Ed25519 `verify` は Node v24.17.0 でも workerd でも使えない**ことを実測した（研究ログ 8・9）ため `crypto.subtle` は使わない。`@noble/ed25519` / `jose` / `http-message-signatures` はいずれも不要。
 5. **Cloudflare Workers は技術的には成立したが、採用しない**（研究ログ 9・決定 10）。成果物は **Docker image 1 つ**とし、official proxy も custom proxy も同じものを動かす。理由は費用ではなく、Workers では Discord の mention と Mattermost が使えず、2 つ目のビルドを保守し続けることになるため。
+6. **自由な文章の依頼は、GROWI の AI Agent に `agent` コマンドで渡す**（2026-11-10 に調べた。研究ログ 11・12、決定 17〜22）。GROWI の AI Agent は利用者を `RequestContext` で受け取り、会話の id を外から指定できるので、紐付けた本人として呼べる。AI の答えは 10 秒に収まらないのが普通なので、受け付けてからあとで届ける。通知の書き留めと送り直しの仕組みは、答えをあとから送る処理にそのまま使え、違うのは「1 件を送る」部分だけである。proxy はイベントを受けた時点でスレッドの根元を捨てていたので、根元を platform 層から通す必要がある（proxy の research.md）。
 
 ---
 
@@ -236,6 +237,29 @@ createSlackAdapter({
   `@noble/ed25519` は純粋な JavaScript 実装、`node:crypto` は OpenSSL を呼ぶ。実行環境の両立が要らなくなった以上、標準ライブラリを使わない理由が無い。決定 7 を `node:crypto` に戻した。
 
 ---
+
+### 11. `agent` を足す前の、コマンドと通知の経路（2026-11-10）
+
+- **Context**: `agent` の依頼を受け付け、AI の答えをあとから届けるために、今の経路のどこを使い、どこが足りないかを調べた（コードは `feat/slackbot-proxy-gen2` の `778c0d0b0a`）。proxy と app のそれぞれの調査は、proxy の research.md「`agent`: コマンドの流れと、スレッドの根元」と、app の research.md の「Research Log — `agent` の実行と、答えをあとから送る仕組み」にある。
+- **Findings**:
+  - コマンドは、proxy が解釈して GROWI へ署名つきで送り、GROWI が 10 秒以内に応答する一往復である。GROWI があとからコマンドの答えを送る口は無い。GROWI から proxy への口は、通知・設定の送信・鍵の登録などで、すべて同じ署名を使う
+  - proxy の `PrivateReplier` は、`origin.installationId` があれば、イベントの処理の外でも投稿できる。足りないのは、あとまで残る宛先と、スレッドの根元である
+  - app の通知は「書き留める → 定期処理が取って送る → 失敗したら間隔を空けて送り直す」の 2 段である。送り手（`drain`）は、誰から何度呼ばれても安全に作られている
+  - GROWI の AI Agent（`features/mastra` の `growiAgent`）の道具は読み取りの 2 つだけで、どちらも依頼した利用者の閲覧権限で動く。管理者が AI を有効にし言語モデルを設定して初めて使える。サーバ側から呼ぶ公開の関数は無く、suggest-path の `agent.generate` が前例である。時間の上限は無く、最大 10 手まで回る
+- **Implications**: 決定 18（受け付けてからあとで届ける。書き留めを種類つきに広げる）
+
+### 12. protocol: コマンドの語彙と、GROWI から proxy への口（2026-11-10）
+
+- **Sources Consulted**: `packages/chat/src/commands/command-names.ts`、`contract/command.ts`、`contract/notification.ts`、`contract/settings.ts`、`contract/common.ts`、`endpoints/op-names.ts`、`permission/channel-permission.ts`、`signature/*`
+- **Findings**（調べた時点のコード）:
+  - コマンドは `COMMAND_NAMES` と `COMMAND_TRAITS: Record<CommandName, CommandTraits>`（`writes`・`targeting`）で宣言する。性質の無いコマンドはコンパイルできない
+  - 応答の種類（`RESPONSE_KINDS`）に「受け付けた。答えはあとで送る」が無い。エラーの符号に「AI が使えない」「前の依頼を処理中」が無い
+  - 口は `OP_NAMES` と `OP_ENDPOINTS`（向き・パス・本文の型）の表で宣言する。proxy の受け口の表（`INBOUND_OP_BY_PATH`）と GROWI の `pathForOp` は、この表から導かれる。向きが `growi-to-proxy` の行を足せば、署名の検査と経路は追加の配線なしで働く
+  - 署名は `@method`・`content-type`・`content-digest` に掛かり、本文の `op` が口を縛る（`acceptEnvelope`。決定 11）。再送の検査は nonce と `requestId` の 2 段
+  - 権限の判定は純粋関数 `judge(settings, commandName, channel)`。設定の行が無いと、書き込みを伴うコマンドは `no-settings` で断られる
+  - `ChannelRef` に「DM である」ことを表す欄が無い。`allowedChannels` が `'all'` なら DM も通る（proxy の research.md の決定 P16）。一覧で絞った設定では、DM は決して一致しない
+  - GROWI が受け取る利用者の情報は `ChatAccountRef { platform; accountId; displayName }` だけ。スレッドを表す欄は、コマンドの依頼に無い
+- **Implications**: 口は 2 つ足す（答えを送る口、会話を求める口）。どちらも通知と同じ向き・同じ署名（決定 21）。DM の権限には、`ChannelRef` と設定の両方に欄が要る（決定 22）
 
 ## Architecture Pattern Evaluation
 
@@ -498,9 +522,104 @@ createSlackAdapter({
   GROWI.cloud のように多くの GROWI が 1 つのデータベースを共有する環境では、使っていない GROWI の分もテナントの数に比例してかかり続ける
 - **Selected Approach**: 「連携があるか」（`chat_relations` に状態を問わず行が 1 つでもあるか）をプロセスの中に 10 分覚え、無ければ問い合わせない。
   通知を書き留めたプロセスは自分の答えを「ある」にして、次の回で送る。解除済みの連携の掃除は別の定期処理にし、1 日 1 回、ランダムに待ってから行う（要件 2.7〜2.9・9.8）
-- **Rationale**: 覚える時間を長くするほど問い合わせは減るが、書き留めたプロセスが止まったときに、ほかのプロセスが送り始めるまでの時間（要件 2.9）が延びる。10 分なら問い合わせはおよそ 20 分の 1 になり、その時間はおよそ 11 分に収まる
-- **Follow-up**: 通知の定期処理の間隔は 1 分のまま。間隔を延ばすのは、書き込んだ直後に送る経路と一緒に `chat-integration-agent` で行い、要件 2.10・2.11 はそのために空けてある。
-  理由の詳細と採らなかった案は [chat-integration-app の research.md](../chat-integration-app/research.md)、設計は [chat-integration-app の design.md](../chat-integration-app/design.md)「通知を 2 段に分ける」
+- **Rationale**: 覚える時間を長くするほど問い合わせは減るが、書き留めたプロセスが止まったときに、ほかのプロセスが送り始めるまでの時間（要件 2.9）が延びる。10 分なら、連携の無いプロセスの問い合わせは 10〜15 分に 1 回（1 日 144 回以下）になり、その時間は、定期処理が 5 分に 1 回の今、およそ 15 分（覚える時間 10 分 + 間隔 5 分）に収まる
+- **Follow-up**: 通知の定期処理は、書き込んだ直後に送る経路（要件 2.10）と一緒に 5 分に 1 回にした（要件 2.11）。最初の送信は直後の経路が担い、定期処理は送り直しと止まった送信の取り直しだけを担う。
+  理由の詳細と採らなかった案は [chat-integration-app の research.md](../chat-integration-app/research.md)（Decision「通知の定期処理の間隔は、直後に送る経路と一緒に延ばす」）、設計は [chat-integration-app の design.md](../chat-integration-app/design.md)「通知を 2 段に分ける」
+
+### 決定 17: 自由な文章の依頼は GROWI の AI Agent が `agent` コマンドで受け持ち、コマンドは `search`・`create-page`・`agent` の 3 つにする（brief.md・requirements.md の決定 4）
+
+- **Context**: brief.md と requirements.md の決定 4（ページ作成を決まったコマンドのままにするか、自由な文章から作れるようにするか）。本書の決定 4（コマンドの起動を mention に寄せる）とは別の決定である。
+  チャットで話している人が、GROWI を開かずに「〜について書かれたページを探して要点を教えて」「このチャンネルの議論を要約してページにして」と頼みたい。決まった形の検索・作成だけでは、要約や、調べながら答える依頼には応えられない。
+  一方で「チャット側に LLM が居るなら、GROWI の MCP サーバで直接作れるので、proxy を経由させる理由が無い」という考えがあった。
+- **Alternatives Considered**:
+  1. 自由な文章の依頼は、チャット側の AI（GROWI の MCP サーバを使う）だけに任せ、proxy は決まったコマンドだけを扱う
+  2. proxy が MCP クライアントになり、LLM も proxy 側で動かす（brief.md の決定 4 の案 3）
+  3. チャット内の AI bot に `@GROWI create-page` などのコマンドを打たせ、MCP の代わりに使う
+  4. コマンドを `agent` の 1 つにまとめる
+  5. **`search`・`create-page` は AI を使わない決まったコマンドのまま残し、自由な文章の依頼を `agent` で受けて、GROWI の中の AI Agent（`features/mastra`）に渡す**
+- **Selected Approach**: 5。
+  - LLM は GROWI の中で動き、proxy は LLM を動かさない。GROWI に MCP サーバは立てない
+  - 依頼は proxy 経由で GROWI に届き、答えは GROWI から proxy へ送る（決定 18）。`agent` のためにインターネットから GROWI へ届く経路は要らない（要件 15.19。brief.md の決定 7 と整合する）
+  - 会話を原文のまま取り込む `keep`（要件 5.1〜5.6）は `agent` に吸収する。proxy が会話を読み、GROWI の AI が要約して、作成中（WIP）のページにする（要件 5.7〜5.18。決定 19）
+  - GROWI の AI Agent に書き込みの道具は足さない。要約は AI に作らせ（`agent.generate` の形）、ページの作成は `create-page` と同じ書き込みの処理（`performWriteCommand`）で、依頼した本人を作成者として行う。`search`・`create-page` と `agent` で、GROWI の処理を 2 通り持たない
+  - 答えは本人にだけ見せる。共有したいときは、本人がページの URL を貼り、要件 6 の規則に任せる
+- **Rationale**:
+  - **brief.md・requirements.md の決定 4 で、自由な文章の依頼を範囲外にしない理由**: 1 の考えは、チャット側の AI を使う場合には今も正しく、その経路は本筋として残す（特定の AI 製品には寄せない）。ただし次の 2 つは、チャット側の AI では満たせない
+    - GROWI がインターネットから届かない閉域の構成で、GROWI の AI を使うこと。依頼は proxy 経由で GROWI に届き、AI の処理は GROWI の中で行う
+    - 紐付け（要件 7）をそのまま使い、頼んだ本人を履歴と監査記録に残すこと
+  - 2 は採らない（brief.md の決定 4 の決定内容。LLM は GROWI の中で動かす）
+  - 3 は採らない。書き込みが bot の名義になる。本人にだけ見えるメッセージは bot に届かない。応答も、AI が読む前提の書式になっていない
+  - 4 は採らない。GROWI の AI は任意の機能なので、AI を使わない GROWI でコマンドが 1 つも無くなる。複数の GROWI をまとめて検索できるのは proxy だけ（各 GROWI の AI は自分の wiki しか見えない）。読み取りと書き込みのコマンドが分かれていないと、チャンネル単位の権限で「検索は許すが書き込みは許さない」を表せない。`search` は、Slack の時間制限の内に安く同じ結果を返せる
+  - チャンネル単位の権限（要件 11）は残す。`agent` は書き込みもしうるので、管理者がチャンネルごとに使わせるかを決められる必要がある（決定 22）。通知（要件 2）、URL の展開（要件 6）、proxy と GROWI の紐付け（要件 9・10）は、AI では代わりにならないので今のまま残す
+- **Trade-offs**: AI を使わない GROWI では、会話の取り込み（要約のページ）ができない。AI の答えは 10 秒に収まらないのが普通なので、答えをあとから送る仕組みが要る（決定 18）
+- **Follow-up**: 既にあるページの編集を AI に任せる依頼が必要になったら、GROWI の AI Agent に書き込みの道具を足す spec を `features/mastra` 側に別に起こす（決定 20）
+
+### 決定 18: `agent` の答えは、受け付けてからあとで届け、通知と同じ書き留めで送る
+
+- **Context**: 研究ログ 11。コマンドは 10 秒以内の一往復で、AI Agent の答えはこれに収まらないのが普通である。
+- **Alternatives Considered**:
+  1. 10 秒の内に答えるまで待つ
+  2. GROWI が答えを途中経過ごとに proxy へ流す（少しずつの書き出し）
+  3. **GROWI は 10 秒の内に `accepted` を返し、AI の実行は応答の後で行う。答えができたら、書き留めてから新しい口で proxy へ送る**
+- **Selected Approach**: 3。境界の分け方は「宛先は proxy が持ち、会話の id は GROWI が計算する。互いの持ち物を相手に渡さない」。保つものは、署名、口の表、proxy の層の順、`PrivateReplier` の届け方の順、`performWriteCommand` の書き込みの経路。足すものは次の 3 つ。
+  - proxy の `pending_agent_request` — 宛先を GROWI に預けないため（proxy の research.md の決定 P19）
+  - app の `chat_agent_requests` — 二重の実行と、止まった実行を扱うため（app の research.md の Decision「依頼の行は、計算の前に一意の索引つきで書く」）
+  - 種類つきの書き留め — 通知と答えの送り方を 1 つにするため。通知を書き留めた直後に送る経路（要件 2.10）も、この同じ仕組みで作る（app の research.md の Decision「答えは、通知の書き留めを種類つきに広げて送る」）
+- **Rationale**: 1 は、AI の答えの長さに上限が無いので成り立たない。2 は、GROWI から proxy へ途中経過を流す仕組みが要る。答えを送る口は通知と同じ向き・同じ署名なので、閉域の構成でも新しい通信経路は要らない（要件 15.19）。書き留めてから送るので、送れなかった答えやプロセスが止まった答えも失われない
+- **Trade-offs**: proxy と app にそれぞれ表が 1 つ増え、答えの到着は依頼の数秒〜数分後になる。受け付けたことは、依頼へのリアクション（Slack の AI アプリの画面では処理中の表示）で示す（要件 15.5・15.16）
+
+### 決定 19: 会話を要約する依頼は GROWI の AI が見分け、要るときだけ proxy に会話を求める
+
+- **Context**: `keep` を `agent` に吸収する（決定 17）と、依頼の文章のうちどれが「会話を要約してページにする」依頼かを、誰かが見分ける必要がある。
+- **Alternatives Considered**:
+  1. **GROWI の AI が判断し、要るときだけ会話を求める** — GROWI が依頼文を AI に読ませて種類を決め、要約のときだけ proxy に会話を求める。自由な文章で頼め、ふつうの質問では会話を読まない。口が 1 つ増え、AI の呼び出しが 1 回増える
+  2. 決まった言葉で頼む — `agent summarize` のように、proxy が言葉で見分ける。単純で速いが、自由な文章で頼めない
+  3. いつも会話を添える — チャンネルやスレッドからの依頼に、毎回会話を添える。口は増えないが、質問のたびに履歴を読み（共用の Slack アプリでは 1 分に 1 回の制限に掛かる）、関係ない会話が GROWI に渡る
+- **Selected Approach**: 1（2026-11-10 にユーザーが決定）。proxy は、GROWI に求められたときだけ、依頼のスレッド（スレッドの外の依頼ならその場所の直近）を読む（要件 5.7）
+- **Rationale**: 自由な文章で頼めることが `agent` の目的である。会話は要るときだけ読むので、履歴の読み取りの制限にも掛かりにくく、関係の無い会話を GROWI に渡さない
+- **Trade-offs**: 種類の判断の AI の呼び出しが 1 回増える（app の research.md の Decision「依頼の種類の判断と要約には、会話の記録を使わない」）。会話を求める口が 1 つ増える（決定 21）
+
+### 決定 20: `agent` が受け持たないこと
+
+- **Context**: `agent` は GROWI の AI Agent を「使う側」として呼ぶ。何を作らず、何を周りに期待するかを、理由とともに決めておく。
+- **Selected Approach と理由**:
+  - **GROWI の AI Agent そのもの**（道具、指示文、言語モデルの選び方、利用量の記録の区分）は変えない — 使う側に徹する。`ai-agentic-search`・`ai-chat-page-mention` など `features/mastra` の spec の持ち物である
+  - **AI Agent に書き込みの道具を足すこと**（既にあるページの編集を AI に任せる依頼）はしない — ページの作成は `create-page` と同じ処理で本人を作成者として行えば足りる（決定 17）。必要になったら `features/mastra` 側の spec として別に起こす
+  - **答えの少しずつの書き出し**はしない — GROWI から proxy へ途中経過を流す仕組みが要る。Slack では、書き出しはチャンネルのスレッドでは使えず、アダプタは 1 つの workspace で使えないと分かると全 workspace で止める（proxy の research.md の「実現性の確認の結果」9）。できあがった答えをまとめて届ける
+  - **GROWI の AI を有効にする設定と、言語モデルの設定**は既存の管理画面のまま。AI が使えない GROWI では、ヘルプに `agent` を出さず、打たれたら使えない理由を返す（要件 14.6・15.4）
+  - **要約したページを作る前に本人の確認を取ること、変更の提案（Change Proposal）として出すこと**はしない — 初版は確認を取らず、作成中（WIP）のページとして作る（要件 5.8・5.9）。PR #12222 の Change Proposal が完成した後に、提案として出す形にするか、管理画面で選べるようにするかを改めて判断する（2026-11-10 にユーザーが決定。roadmap.md に記録してある）
+  - **スラッシュコマンドからの `agent`** は受けない — 依頼の発言の id も返信の根元も無く、会話の鍵が作れないので、「`agent` は今使えません。」と返す（能力表の `slashCommand` は全サービス `none`）
+  - **Discord の DM からの依頼**は受けない — Discord の DM はどの workspace にも属さず、対象の GROWI が決まらない（proxy の research.md の決定 P16）。Discord で `agent` の答えが本人への DM に届くこと（要件 1.8）は含む
+  - **管理者が決める利用回数の上限**は作らない — 同じ人の依頼を同時に 1 件までにすること（要件 15.12）だけを行う
+  - **Slack の AI アプリの画面の付属の機能**（画面を開いたときの依頼の例の表示、利用者が見ているものの通知 `app_context_changed`、止めるボタン `agent_session_stopped` への対応）は扱わない — どれも要件に無い。利用者が見ているものは、いつもチャンネルとは限らず、空のこともある（proxy の research.md の「実現性の確認の結果」7）
+- **周りに期待すること**:
+  - GROWI の AI Agent は、依頼した利用者の閲覧権限で読める内容だけを使う（既存の道具がそう動く）
+  - 本人に宛てた返事の届け方は、要件 1.6〜1.13 の仕組み（proxy の `PrivateReplier`）を使う。`agent` は、その上に「依頼の処理が終わった後で届けること」を足す
+  - proxy はチャットのアカウントと GROWI ユーザーの対応表を持たない（要件 7.8）。続きの会話の対応づけも、この制約の中で行う（app の research.md の Decision「チャットのスレッドと AI の会話の対応は、id を計算して決める」）
+  - `agent` によるページの作成も、GROWI application の監査ログに、ほかの操作と同じように記録される
+  - チャットサービスの会話の履歴の制限（サービスや配布の形によって、読める件数や頻度が限られる）は解消しない。限られたときの振る舞いだけを定める（要件 5.16・5.17）
+- **まだ確かめていないこと**: Slack の API の利用規約が会話の要約の保存を制限するか（下の Risks & Mitigations）、Slack で返事の無いメッセージのスレッドに本人にだけ見えるメッセージが表示されるか、Teams で本人にだけ見えるメッセージがスレッドの中に出るか・1 対 1 の会話にアプリを個人の範囲でも入れる必要があるか、Slack の AI アプリの画面が無料のプランで使えるか。要件の内容は変えずに、proxy の research.md の「実機での確認を #194404 へ引き継ぐ項目（未確認）」で追う
+
+### 決定 21: GROWI から proxy への口を 2 つ足す（答えを送る口、会話を求める口）。向きと署名は通知と同じにする
+
+- **Context**: 研究ログ 12。GROWI から proxy への口は通知などだけで、コマンドの答えをあとから送る口も、会話を求める口も無い。
+- **Selected Approach**:
+  - 口の表（`OP_ENDPOINTS`）に、向きが `growi-to-proxy` の行を 2 つ足す: 答えを送る口（`command-answer`）と、会話を求める口（`conversation`）。どちらも本文は元の依頼の番号（`requestId`）で依頼を指し、宛先や読む場所は proxy が自分の記録から引く（proxy の research.md の決定 P19）
+  - `agent` の依頼・応答・答えの長さに、protocol が上限を持つ（依頼の文章 8000 文字、会話の鍵 256 文字、答えの本文 30,000 文字、出典 20 件など）。送る側が、送る前に自分で上限に収める。proxy は GROWI へ送る前に依頼の長さを確かめ、本人に「依頼が長すぎる」と返す。GROWI は書き留める前に答えを切り詰める
+  - 会話の成功の結果は、`messages` が空のときや、`range.messageCount` と `messages` の件数が食い違うときも parser を通す。受け取る GROWI は件数を信用せず `messages` から数え直し、0 件なら要約しない。proxy は 0 件なら失敗の `empty` を返す
+  - `ConversationResult.truncated` は「会話の全部は読めていない」を表す（「古い発言が残っている」より広い）。Slack の 1000 件を超えるスレッドや、Marketplace の外の Slack アプリの 1 回 15 件の制限でも真になるため（proxy の research.md の「会話の読み取り（サービスごとの上限とやり直し）」）。返事の文は範囲の最初と最後の日時を添えた中立な言い方にする（「古い発言は含まれていません」と書かない）
+- **Rationale**: 向きが `growi-to-proxy` の行を足せば、署名の検査と経路は追加の配線なしで働く（研究ログ 12）。通知と同じ向き・同じ署名なので、閉域の構成でも新しい通信経路は要らない。上限を超える本文は受け取り側の parser が全体を拒むので、送る側が収めないと、利用者には「GROWI に届きませんでした」としか見えなかったり、答えが 400 で断られ続けて送り直しの末に諦められたりする
+- **Trade-offs**: proxy と GROWI の両方に、口の受け口と呼び出しが 1 つずつ増える。proxy の受け口の数を数える既存の試験にも影響する
+
+### 決定 22: DM の権限は、`agent` だけ別の欄で決める
+
+- **Context**: 要件 11.7 は、`agent` を DM で使わせるかを、チャンネルの設定とは別に決められることを求める。proxy の決定 P16 は、「すべてのチャンネル」に DM を含める。
+- **Alternatives Considered**:
+  1. 「すべてのチャンネル」なら DM も可、に加えて「DM も許す」欄を足す（欄は、一覧で絞った設定に DM を足すためだけに働く）
+  2. コマンドの性質に「DM の扱い」を足し、`agent` は DM を別の欄だけで決める。ほかのコマンドは決定 P16 のまま
+- **Selected Approach**: 2。`CommandTraits.directMessagePolicy: 'follows-all-channels' | 'separate-flag'`。`ChannelRef` に `isDirectMessage`、権限の設定に `allowedInDirectMessage` を、どちらも省略できる欄として足す（省略は「DM ではない」「許さない」と読む）。判定（`judge`）は「DM で、専用の欄で判定するコマンドなら、その欄が真のときだけ許す」。管理画面の注意書きも、コマンドの性質 `mayCreatePages`（ページを作りうる。今は `agent` だけ）で出す
+- **Rationale**: 1 では「チャンネルは全部許すが、DM では使わせない」を表せない。Slack の AI アプリの画面は中身が DM なので、これを切れる必要がある。性質として宣言すれば、判定の関数も管理画面もコマンドの名前で分岐せずに済む
+- **Trade-offs**: `ChannelRef` と設定に欄が増える。Gen 2 はまだリリースしていないので、古い proxy との互換は考えない。チャンネルの設定が「未設定」でも DM だけを許すときは、DM の許可を置く行が要るので `allowedChannels: 'none'` の行として保存する（書き込みのコマンドは未設定でもチャンネルでは断られるので、チャンネル側の結果は変わらない）。GROWI は、`directMessagePolicy` が `separate-flag` でないコマンドの行に `allowedInDirectMessage` が付いていたら、保存を断る（黙って捨てない）
 
 ## Risks & Mitigations
 
@@ -515,6 +634,9 @@ createSlackAdapter({
 | proxy が侵害されたとき閉域内の GROWI への足がかりになる | GROWI 側でも毎リクエストを検証する（要件 10）。導入ドキュメントに影響範囲を明記（要件 13.5） |
 | PostgreSQL への接続経路が Prisma と `state-pg` の 2 系統になる | 双方の接続上限を明示的に設定し、合計が PostgreSQL の上限を超えないことを起動時に検査する |
 | official proxy が常駐コストを持つ（アイドル時もインスタンスが要る） | Socket Mode / Gateway / Mattermost の WebSocket を張る以上そもそも常駐が要るので、これは Workers を捨てたことによる損失ではない。インスタンス数は installation の数に比例し、登録された GROWI の数には比例しない |
+| **Slack API の利用規約が、会話の要約を GROWI のページとして残すことを制限しうる**（未確認・法務の確認が要る。proxy の research.md の「実現性の確認の結果」4） | 確認が済むまで、official proxy の導入ドキュメントには会話の要約を載せない |
+| Marketplace の外で配布する Slack アプリは、会話の履歴の読み取りが 1 分に 1 回・1 回 15 件に限られる（同 3） | GROWI が運営する 1 つのアプリ（official proxy）では、チャンネルの議論の要約は事実上できない。能力表の `conversation-summary` の Slack を `degraded` にし、範囲が限られたことを答えに書く（要件 5.16）。運用者が自分で Slack アプリを作る custom proxy なら影響は無い。Marketplace への掲載は brief.md・requirements.md の決定 5（公式アプリ審査）の範囲で、Gen 2 の技術スコープの外 |
+| 更新の直後は、`agent` がどこでも断られる | 管理者が許すまで使わせない仕様どおりの動き（書き込みを伴うコマンドは、権限の行が無ければ `no-settings`）。導入ドキュメントに書く |
 
 ---
 
@@ -526,3 +648,5 @@ createSlackAdapter({
 - [RFC 8941 Structured Field Values](https://www.rfc-editor.org/rfc/rfc8941.html) — 署名パラメータの正準化
 - [Service tags for Azure Bot](https://techcommunity.microsoft.com/blog/iis-support-blog/service-tags-for-azure-bot-simplifying-ip-management/4369246) — Teams の接続元を絞るための IP レンジ
 - `.kiro/specs/chat-integration/brief.md` — discovery 段階の調査と、確定済みの決定 1〜8
+- [chat-integration-proxy の research.md](../chat-integration-proxy/research.md) — `agent` の実現性の確認の結果（2026-10-26。Slack・Mattermost・Teams の公式文書の出典つき）、proxy の決定 P17〜P25、「実機での確認を #194404 へ引き継ぐ項目（未確認）」
+- [chat-integration-app の research.md](../chat-integration-app/research.md) — インストール済みの Mastra の `generate` の結果と打ち切り、`agent` の実行と答えの書き留めの決定

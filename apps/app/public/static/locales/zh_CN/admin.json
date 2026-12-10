@@ -1430,12 +1430,237 @@
   },
   "chat_integration": {
     "connection_lost": {
-      "badge": "连接已断开",
-      "detail": "proxy 不再接受此 GROWI。聊天一侧可能已解除配对（例如执行了 `unregister`），因此通知和命令无法使用。时钟偏差或密钥不一致也可能导致相同状态。要在 GROWI 一侧清理此关系，请点击下方的“Disconnect”，也可以重新尝试配对。"
+      "detail": "proxy 不再接受此 GROWI。聊天一侧可能已解除配对（例如执行了 <code>unregister</code>），因此通知和命令无法使用。时钟偏差或密钥不一致也可能导致相同状态。要在 GROWI 一侧清理此连接，请打开“此连接的设置”并点击“断开”，也可以重新尝试配对。"
     },
     "permissions": {
       "creates_pages_notice": "此命令可能会在 GROWI 中创建页面。请仅在允许创建页面的位置（频道或私信）中启用。",
-      "allow_in_direct_message": "允许在私信中使用（包括 Slack 的 AI 应用界面）"
+      "allow_in_direct_message": "允许在私信中使用（包括 Slack 的 AI 应用界面）",
+      "scope": {
+        "default_allow": "默认（在所有频道中允许）",
+        "default_deny": "默认（不允许）",
+        "all": "所有频道",
+        "listed": "仅限所选频道",
+        "none": "不允许"
+      },
+      "choose_channels": "选择频道",
+      "picker_title": "{{command}} 的允许频道",
+      "list_unavailable_hint": "由于无法获取频道列表，因此无法选择频道。请稍后重新打开此页面。",
+      "title": "频道权限",
+      "save": "保存",
+      "unsaved_changes": "有尚未保存的更改。",
+      "load_failed": "无法加载频道权限。请重新加载页面后再试一次。",
+      "error": {
+        "no_channel_selected": "请至少选择一个频道。",
+        "list_unavailable": "由于无法获取频道列表，因此无法选择频道。请选择其他选项，或稍后再试。"
+      },
+      "list_unavailable": {
+        "title": "无法获取频道列表。",
+        "reason": {
+          "unknown_relation": "找不到此连接，可能已被断开。",
+          "no_signing_key": "此连接当前无法使用。请重新连接。",
+          "unreachable": "代理没有响应。请确认代理正在运行，然后重试。",
+          "rejected": "代理没有接受此 GROWI 的请求。可能是聊天一侧的注册已被删除，也可能是时钟偏差或密钥不一致所致。请检查这些情况，或重新连接。",
+          "http_error": "代理返回了错误。请检查代理的状态，然后重试。",
+          "malformed_response": "代理返回了意外的响应。请确认代理已是最新版本且运行正常，然后重试。",
+          "generic": "发生了意外错误。请稍后再试。"
+        }
+      }
+    },
+    "status": {
+      "active": "使用中",
+      "unpaired": "已断开",
+      "connection_lost": "连接已中断"
+    },
+    "health": {
+      "connected": "已连接",
+      "reconnecting": "正在重新连接",
+      "failed": "连接失败",
+      "not_applicable": "不适用"
+    },
+    "platform": {
+      "slack": "Slack",
+      "discord": "Discord",
+      "teams": "Microsoft Teams",
+      "mattermost": "Mattermost"
+    },
+    "capability": {
+      "ephemeral_message": "仅本人可见的消息",
+      "direct_message": "私信",
+      "slash_command": "斜杠命令",
+      "mention": "提及",
+      "modal": "模态窗口",
+      "interactive_actions": "交互按钮",
+      "card": "卡片",
+      "link_preview": "链接预览",
+      "fetch_messages": "读取消息历史",
+      "plain_reply": "普通回复",
+      "agent_answer_in_thread": "在主题串中回答的代理",
+      "agent_continue_conversation": "代理继续对话",
+      "conversation_summary": "对话摘要",
+      "ephemeral_in_unreplied_thread": "在无回复的主题串中发送仅本人可见的回复",
+      "free_text_agent_in_direct": "私信中的自由文本代理"
+    },
+    "capability_level": {
+      "full": "支持",
+      "degraded": "部分支持",
+      "none": "不支持",
+      "unverified": "未验证"
+    },
+    "capability_table": {
+      "platform": "服务",
+      "capability": "功能",
+      "level": "支持程度",
+      "alternative": "替代方式",
+      "empty": "没有可显示的功能信息。"
+    },
+    "pairing": {
+      "heading": "连接",
+      "add_button": "添加连接",
+      "modal_title": "添加连接",
+      "cancel": "取消",
+      "submit": "连接",
+      "submitting": "正在连接…",
+      "success": "已添加连接。",
+      "generic_failure": "无法添加连接。请稍后重试。",
+      "registration_code": {
+        "label": "注册码",
+        "placeholder": "粘贴您收到的代码",
+        "hint": "在聊天服务中发放的代码。只能使用一次，过一段时间后会失效。"
+      },
+      "proxy_uri": {
+        "label": "代理的 URL",
+        "hint": "在 GROWI 与聊天服务之间转接的服务（代理）的 URL。如果不清楚，请询问运维该服务的人员。"
+      },
+      "growi_uri": {
+        "label": "此 GROWI 的 URL",
+        "hint": "代理用来访问此 GROWI 的 URL。必须能从代理访问。"
+      },
+      "growi_label": {
+        "label": "显示名称",
+        "placeholder": "例如：团队 Wiki",
+        "hint": "在聊天服务中显示的此 GROWI 的名称。"
+      }
+    },
+    "pairing_failure": {
+      "code_expired": {
+        "title": "注册码已过期。",
+        "step_reissue": "请在聊天服务中重新生成新的代码。"
+      },
+      "ownership_unverified": {
+        "title": "无法确认连接。代理无法访问此 GROWI 的 URL。",
+        "step_reachable_url": "请确认“此 GROWI 的 URL”是代理可以访问的 URL。",
+        "step_running_and_certificate": "请确认 GROWI 正在运行，且 HTTPS 证书有效。",
+        "step_allow_list": "如果是公司内部网络，请确认代理的允许列表中已登记此 GROWI 的主机名。"
+      },
+      "call_failed": {
+        "title": "无法连接到代理。（详细信息：{{reason}}）",
+        "step_check_url": "请确认“代理的 URL”正确无误。",
+        "step_check_running": "请确认代理正在运行。"
+      },
+      "already_paired": {
+        "title": "此聊天服务的工作区已与此 GROWI 连接。",
+        "step_check_list": "请查看连接列表。",
+        "step_unregister": "如果列表中没有有效的连接，则代理端仍保留着注册信息。请在聊天服务中执行 <code>unregister</code>，然后使用新的注册码重试。"
+      },
+      "relation_already_known": {
+        "title": "此连接已经注册。",
+        "step_check_list": "请查看连接列表。"
+      },
+      "key_encryption_unconfigured": {
+        "title": "未配置加密密钥，因此无法添加连接。",
+        "step_follow_notice": "请按照画面顶部的提示操作。"
+      }
+    },
+    "save_result": {
+      "saved": "设置已保存。",
+      "saved_not_yet_reflected": "设置已保存，但尚未应用到聊天服务。稍后将自动应用。",
+      "failure": {
+        "save_conflict": "其他人同时保存了这些设置，因此未能保存。请重新加载页面后再试一次。",
+        "invalid_settings": "由于输入内容无效，无法保存设置。请检查输入内容后再试一次。",
+        "relation_not_found": "找不到此连接，可能已被断开。请重新加载页面以查看当前的连接。",
+        "generic": "无法保存设置。请重新加载页面后再试一次。"
+      }
+    },
+    "channel": {
+      "private_mark": "- 私有",
+      "not_in_list_mark": "不在列表中"
+    },
+    "channel_picker": {
+      "filter_label": "筛选频道",
+      "selected_count_one": "已选择 {{count}} 个频道",
+      "selected_count_other": "已选择 {{count}} 个频道",
+      "confirm": "确定",
+      "cancel": "取消"
+    },
+    "notification_destinations": {
+      "title": "通知目标:",
+      "load_failed": "无法加载通知目标。请重新加载页面后重试。",
+      "overlap_warning": "以下频道同时也是现有 Slack 通知的目标，因此页面事件会向它们发送两次: {{channels}}。频道按名称匹配，因此其他工作区中的同名频道也会在此列出。",
+      "overlap_stale": "无法从聊天服务刷新频道名称，因此上方的重复发送检查可能已过期。同时接收两种通知的频道可能未被列出。",
+      "none_yet": "尚未添加任何通知目标。",
+      "table": {
+        "channel_id": "频道 ID",
+        "path": "页面路径",
+        "events": "事件"
+      },
+      "channels_unavailable": "目前无法添加通知目标。{{reason}}",
+      "form": {
+        "channel": "频道",
+        "path": "页面路径",
+        "select_channel": "选择频道…",
+        "adding": "正在添加…",
+        "no_events": "请选择一个或多个发送事件。"
+      },
+      "add": "添加通知目标",
+      "add_toggle": "新增通知目标",
+      "delete": "删除",
+      "saved": "已添加通知目标。",
+      "save_failed": "无法添加通知目标。请检查输入内容后重试。",
+      "deleted": "已删除通知目标。",
+      "delete_failed": "无法删除通知目标。请重新加载页面后重试。"
+    },
+    "disconnect": {
+      "title": "要断开与“{{name}}”的连接吗？",
+      "deleted": {
+        "heading": "将被删除的内容",
+        "body": "频道权限、通知目标和签名密钥。此操作无法撤销。"
+      },
+      "remain": {
+        "heading": "将保留的内容",
+        "body": "用户的账号关联。将保留 {{days}} 天，重新连接同一工作区时会被沿用。"
+      },
+      "notes": {
+        "heading": "注意",
+        "body": "断开仅在 GROWI 一侧生效，聊天服务一侧的注册信息仍会保留。如需重新连接，请先在聊天服务中执行 <code>unregister</code>。"
+      },
+      "cancel": "取消",
+      "confirm": "断开",
+      "success": "已断开连接。",
+      "failure": {
+        "generic": "无法断开连接。请稍后再试。",
+        "relation_not_found": "找不到此连接，可能已被断开。请重新加载页面以查看当前的连接。"
+      }
+    },
+    "card": {
+      "connection_status": "连接状态",
+      "connection_status_load_failed": "无法获取。",
+      "capabilities": "可用功能",
+      "capabilities_load_failed": "无法获取此信息。",
+      "settings_toggle": "此连接的设置",
+      "removal_date": "将于 {{date}} 自动删除（断开后 {{days}} 天）。",
+      "reconnect_steps": "如需重新连接，请先在聊天服务中执行 <code>unregister</code>，然后使用新的注册码添加连接。"
+    },
+    "connections": {
+      "empty": "暂无连接。您可以通过“添加连接”与聊天服务集成。"
+    },
+    "encryption_warning": {
+      "title": "无法使用聊天集成",
+      "description": "GROWI 会对用于签名聊天集成请求的私钥进行加密保存。在配置加密密钥之前，无法添加连接，之前添加的连接的私钥也无法使用。",
+      "reason_unset": "未设置 <code>{{name}}</code>。请将其设置为经 base64 编码的 32 字节随机值。",
+      "reason_invalid_key": "已设置 <code>{{name}}</code>，但它不是有效的密钥。它必须是经 base64 编码的 32 字节随机值。",
+      "reason_invalid_generation": "已设置 <code>{{name}}</code>，但它不是大于或等于 1 的整数。",
+      "generate_hint": "可以使用以下命令生成：",
+      "restart": "更改环境变量后，请重新启动 GROWI。"
     }
   }
 }

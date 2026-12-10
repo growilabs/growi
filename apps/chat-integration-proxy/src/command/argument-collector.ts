@@ -77,7 +77,7 @@ export interface ResumeOptions {
   /**
    * For a place where a typed message that answers nothing outstanding starts
    * a new request instead -- Slack's AI app view, which offers no other way
-   * out of a question (design.md's DM routing). The outstanding question is
+   * out of a question (design.md「イベントの振り分け」). The outstanding question is
    * dropped rather than asked again.
    */
   readonly releaseUnanswered?: boolean;

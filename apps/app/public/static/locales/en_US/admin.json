@@ -1442,12 +1442,237 @@
   },
   "chat_integration": {
     "connection_lost": {
-      "badge": "Connection lost",
-      "detail": "The proxy no longer accepts this GROWI. The pairing may have been removed on the chat side (for example with `unregister`), so notifications and commands are unavailable. A clock difference or a key mismatch can cause the same state. To clean up this relation on the GROWI side, press \"Disconnect\" below, or try pairing again."
+      "detail": "The proxy no longer accepts this GROWI. The pairing may have been removed on the chat side (for example with <code>unregister</code>), so notifications and commands are unavailable. A clock difference or a key mismatch can cause the same state. To clean up this connection on the GROWI side, open \"Connection settings\" and press \"Disconnect\", or try pairing again."
     },
     "permissions": {
       "creates_pages_notice": "This command can create pages in GROWI. Allow it only in places (channels or DMs) where creating pages is acceptable.",
-      "allow_in_direct_message": "Allow use in direct messages (including Slack's AI app screen)"
+      "allow_in_direct_message": "Allow use in direct messages (including Slack's AI app screen)",
+      "scope": {
+        "default_allow": "Default (allowed in all channels)",
+        "default_deny": "Default (not allowed)",
+        "all": "All channels",
+        "listed": "Selected channels only",
+        "none": "Not allowed"
+      },
+      "choose_channels": "Choose channels",
+      "picker_title": "Channels for {{command}}",
+      "list_unavailable_hint": "Channels cannot be chosen because the channel list could not be retrieved. Reload this screen later and try again.",
+      "title": "Channel permissions",
+      "save": "Save",
+      "unsaved_changes": "You have unsaved changes.",
+      "load_failed": "The channel permissions could not be loaded. Reload the page and try again.",
+      "error": {
+        "no_channel_selected": "Choose at least one channel.",
+        "list_unavailable": "Channels cannot be chosen because the channel list could not be retrieved. Choose another option, or try again later."
+      },
+      "list_unavailable": {
+        "title": "The channel list could not be retrieved.",
+        "reason": {
+          "unknown_relation": "This connection could not be found. It may have been disconnected.",
+          "no_signing_key": "This connection cannot be used right now. Try connecting it again.",
+          "unreachable": "The proxy did not respond. Check that the proxy is running, then try again.",
+          "rejected": "The proxy did not accept this GROWI's request. The registration may have been removed on the chat side, or a clock difference or key mismatch may be the cause. Check these, or connect again.",
+          "http_error": "The proxy returned an error. Check the proxy's status, then try again.",
+          "malformed_response": "The proxy returned an unexpected response. Check that the proxy is up to date and working, then try again.",
+          "generic": "An unexpected error occurred. Try again later."
+        }
+      }
+    },
+    "status": {
+      "active": "In use",
+      "unpaired": "Disconnected",
+      "connection_lost": "Connection lost"
+    },
+    "health": {
+      "connected": "Connected",
+      "reconnecting": "Reconnecting",
+      "failed": "Connection failed",
+      "not_applicable": "Not applicable"
+    },
+    "platform": {
+      "slack": "Slack",
+      "discord": "Discord",
+      "teams": "Microsoft Teams",
+      "mattermost": "Mattermost"
+    },
+    "capability": {
+      "ephemeral_message": "Ephemeral messages",
+      "direct_message": "Direct messages",
+      "slash_command": "Slash commands",
+      "mention": "Mentions",
+      "modal": "Modals",
+      "interactive_actions": "Interactive buttons",
+      "card": "Cards",
+      "link_preview": "Link previews",
+      "fetch_messages": "Reading message history",
+      "plain_reply": "Plain replies",
+      "agent_answer_in_thread": "Agent answers in threads",
+      "agent_continue_conversation": "Agent continues a conversation",
+      "conversation_summary": "Conversation summaries",
+      "ephemeral_in_unreplied_thread": "Ephemeral replies in unreplied threads",
+      "free_text_agent_in_direct": "Free-text agent in direct messages"
+    },
+    "capability_level": {
+      "full": "Supported",
+      "degraded": "Partially supported",
+      "none": "Not supported",
+      "unverified": "Not verified"
+    },
+    "capability_table": {
+      "platform": "Service",
+      "capability": "Capability",
+      "level": "Support level",
+      "alternative": "Alternative",
+      "empty": "No capability information is available."
+    },
+    "pairing": {
+      "heading": "Connections",
+      "add_button": "Add connection",
+      "modal_title": "Add connection",
+      "cancel": "Cancel",
+      "submit": "Connect",
+      "submitting": "Connecting…",
+      "success": "The connection was added.",
+      "generic_failure": "The connection could not be added. Please try again in a moment.",
+      "registration_code": {
+        "label": "Registration code",
+        "placeholder": "Paste the code you were given",
+        "hint": "The code issued in the chat service. It can be used only once and expires after a while."
+      },
+      "proxy_uri": {
+        "label": "Proxy URL",
+        "hint": "The URL of the proxy, the service that relays between GROWI and the chat service. Ask the person who runs it if you do not know it."
+      },
+      "growi_uri": {
+        "label": "This GROWI's URL",
+        "hint": "The URL the proxy uses to reach this GROWI. It must be reachable from the proxy."
+      },
+      "growi_label": {
+        "label": "Display name",
+        "placeholder": "Example: Team Wiki",
+        "hint": "The name shown for this GROWI in the chat service."
+      }
+    },
+    "pairing_failure": {
+      "code_expired": {
+        "title": "The registration code has expired.",
+        "step_reissue": "Issue a new code in the chat service."
+      },
+      "ownership_unverified": {
+        "title": "The connection could not be verified. The proxy could not reach this GROWI's URL.",
+        "step_reachable_url": "Check that \"This GROWI's URL\" is a URL the proxy can reach.",
+        "step_running_and_certificate": "Check that GROWI is running and its HTTPS certificate is valid.",
+        "step_allow_list": "On a company network, check that this GROWI's host name is registered in the proxy's allow-list."
+      },
+      "call_failed": {
+        "title": "Could not reach the proxy. (Details: {{reason}})",
+        "step_check_url": "Check that the \"Proxy URL\" is correct.",
+        "step_check_running": "Check that the proxy is running."
+      },
+      "already_paired": {
+        "title": "This chat service workspace is already connected to this GROWI.",
+        "step_check_list": "Check the list of connections.",
+        "step_unregister": "If there is no active connection in the list, a registration remains on the proxy side. Run <code>unregister</code> in the chat service, then try again with a new registration code."
+      },
+      "relation_already_known": {
+        "title": "This connection is already registered.",
+        "step_check_list": "Check the list of connections."
+      },
+      "key_encryption_unconfigured": {
+        "title": "The encryption key is not configured, so a connection cannot be added.",
+        "step_follow_notice": "Follow the notice at the top of the screen."
+      }
+    },
+    "save_result": {
+      "saved": "Settings saved.",
+      "saved_not_yet_reflected": "Settings saved, but they have not been applied to the chat service yet. They will be applied automatically after a short delay.",
+      "failure": {
+        "save_conflict": "Someone else saved these settings at the same time, so nothing was saved. Reload the page and try again.",
+        "invalid_settings": "The settings could not be saved because some input is invalid. Check the values, then try again.",
+        "relation_not_found": "This connection could not be found. It may have been disconnected. Reload the page to see the current connections.",
+        "generic": "The settings could not be saved. Reload the page and try again."
+      }
+    },
+    "channel": {
+      "private_mark": "- private",
+      "not_in_list_mark": "Not in list"
+    },
+    "channel_picker": {
+      "filter_label": "Filter channels",
+      "selected_count_one": "{{count}} channel selected",
+      "selected_count_other": "{{count}} channels selected",
+      "confirm": "Apply",
+      "cancel": "Cancel"
+    },
+    "notification_destinations": {
+      "title": "Notification destinations:",
+      "load_failed": "The notification destinations could not be loaded. Reload the page and try again.",
+      "overlap_warning": "These channels also receive the existing Slack notification, so a page event is posted to them twice: {{channels}}. Channels are matched by name, so a channel with the same name in another workspace is listed here too.",
+      "overlap_stale": "The channel names could not be refreshed from the chat service, so the double-posting check above may be out of date. A channel that receives both notifications may be missing from it.",
+      "none_yet": "No destination has been added yet.",
+      "table": {
+        "channel_id": "Channel ID",
+        "path": "Page path",
+        "events": "Events"
+      },
+      "channels_unavailable": "Destinations cannot be added right now. {{reason}}",
+      "form": {
+        "channel": "Channel",
+        "path": "Page path",
+        "select_channel": "Select a channel…",
+        "adding": "Adding…",
+        "no_events": "Choose one or more delivery events."
+      },
+      "add": "Add destination",
+      "add_toggle": "Add a destination",
+      "delete": "Delete",
+      "saved": "Notification destination added.",
+      "save_failed": "The notification destination could not be added. Check the values, then try again.",
+      "deleted": "Notification destination deleted.",
+      "delete_failed": "The notification destination could not be deleted. Reload the page and try again."
+    },
+    "disconnect": {
+      "title": "Disconnect from “{{name}}”?",
+      "deleted": {
+        "heading": "What will be deleted",
+        "body": "Channel permissions, notification destinations and the signing key. This cannot be undone."
+      },
+      "remain": {
+        "heading": "What will remain",
+        "body": "Users’ account links. They are kept for {{days}} days and are carried over if you reconnect the same workspace."
+      },
+      "notes": {
+        "heading": "Notes",
+        "body": "Disconnecting only takes effect on the GROWI side; the registration on the chat service side remains. To reconnect, first run <code>unregister</code> in the chat service."
+      },
+      "cancel": "Cancel",
+      "confirm": "Disconnect",
+      "success": "Disconnected.",
+      "failure": {
+        "generic": "The connection could not be disconnected. Try again in a little while.",
+        "relation_not_found": "This connection could not be found. It may already be disconnected. Reload the page to see the current connections."
+      }
+    },
+    "card": {
+      "connection_status": "Connection",
+      "connection_status_load_failed": "Unavailable.",
+      "capabilities": "What this service can do",
+      "capabilities_load_failed": "This information could not be loaded.",
+      "settings_toggle": "Connection settings",
+      "removal_date": "Removed automatically on {{date}} ({{days}} days after disconnection).",
+      "reconnect_steps": "To reconnect, run <code>unregister</code> in the chat service, then add a connection with a new registration code."
+    },
+    "connections": {
+      "empty": "There are no connections. You can integrate with a chat service from \"Add connection\"."
+    },
+    "encryption_warning": {
+      "title": "Chat integration is not available",
+      "description": "GROWI encrypts the private keys it signs chat integration requests with. Until the encryption key is configured, no connection can be added, and the private keys of connections added earlier cannot be used either.",
+      "reason_unset": "<code>{{name}}</code> is not set. Set it to 32 random bytes, base64-encoded.",
+      "reason_invalid_key": "<code>{{name}}</code> is set, but it is not a valid key. It must be 32 random bytes, base64-encoded.",
+      "reason_invalid_generation": "<code>{{name}}</code> is set, but it is not a whole number of 1 or more.",
+      "generate_hint": "Generate one with:",
+      "restart": "Restart GROWI after changing the environment."
     }
   }
 }
