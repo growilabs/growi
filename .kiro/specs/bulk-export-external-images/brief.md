@@ -180,8 +180,9 @@ pdf-converter は変えず、#12504 の防御はそのまま残す。
 - **「公開アドレスだけ」の守りを外す手段は、作るとしても環境変数だけにする**
   （管理画面からは外せない）。作るかどうかは要件の段階で決める。
 - 管理画面の文言は 5 言語すべてを訳す（i18n の baseline を緩めない）。
-- CJS のサーバーで動くこと（新しい ESM 専用パッケージを足す場合は `dynamicImport` か、依存の分類と
-  本番での確認が要る。tech.md）。コードコメントは英語、Biome、テストは隣に置く。
+- apps/app のサーバーは native ESM で動く（`apps/app/.claude/rules/esm-authoring.md`）。新しい npm の依存は
+  なるべく足さず、足すなら依存の分類と本番での確認が要る（`package-dependencies.md`）。コードコメントは英語、
+  Biome、テストは隣に置く。
 - マージ先は master（v8.0 系）。#12504 とその spec の変更も master にあるので、作業ブランチは master から
   作る。`dev/8.1.x` には、通常の master のマージで届く（一括エクスポート・管理画面のアプリ設定・
   pdf-converter は、`dev/8.1.x` 側で分岐後に変更されていない）。
