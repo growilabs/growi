@@ -366,6 +366,8 @@ schema.statics.findGroupsWithDescendantsByGroupAndUser = async function (
   user,
 ): Promise<UserGroupDocument[]> {
   const descendantGroups = [group];
+  // Guards against cyclic parents (external sync, direct DB edits) and duplicate relations
+  const foundGroupIds = new Set([String(group._id)]);
 
   // `this` is the relation model (UserGroupRelation or ExternalUserGroupRelation),
   // so the groups' collection comes from what `relatedGroup` refers to.
@@ -402,7 +404,14 @@ schema.statics.findGroupsWithDescendantsByGroupAndUser = async function (
       },
     ]);
 
-    const nextGroups = populatedRelations.map((d) => d.relatedGroup);
+    const nextGroups: UserGroupDocument[] = [];
+    for (const { relatedGroup } of populatedRelations) {
+      const id = String(relatedGroup._id);
+      if (!foundGroupIds.has(id)) {
+        foundGroupIds.add(id);
+        nextGroups.push(relatedGroup);
+      }
+    }
 
     // End
     const shouldEnd = nextGroups.length === 0;

@@ -223,6 +223,10 @@ describe('ExternalUserGroupRelation model', () => {
           provider: 'testProvider',
         },
       ]);
+    });
+
+    // beforeEach, because the file-level afterEach deletes every relation
+    beforeEach(async () => {
       await ExternalUserGroupRelation.createRelations(
         [rootId, memberChildId, memberGrandChildId, otherRootId],
         user1,
