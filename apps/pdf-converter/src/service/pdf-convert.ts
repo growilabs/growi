@@ -9,8 +9,12 @@ import { Logger } from '@tsed/logger';
 import type { PuppeteerNodeLaunchOptions } from 'puppeteer';
 import { Cluster } from 'puppeteer-cluster';
 
+import { isAllowedRequest } from './request-policy';
+
 interface PageInfo {
   htmlFilePath: string;
+  /** the job's HTML directory; the page may load files only from under it */
+  allowedRoot: string;
 }
 
 export const JobStatusSharedWithGrowi = {
@@ -36,7 +40,7 @@ interface JobInfo {
 
 @Service()
 class PdfConvertService implements OnInit {
-  private puppeteerCluster: Cluster | undefined;
+  private puppeteerCluster: Cluster<PageInfo> | undefined;
 
   private convertRetryLimit = 5;
 
@@ -214,7 +218,7 @@ class PdfConvertService implements OnInit {
         // The HTML is rendered by navigating Puppeteer to the file directly
         // (see initPuppeteerCluster), so the file content is not read here —
         // navigation resolves the page's relative <link> to the shared CSS.
-        this.push({ htmlFilePath });
+        this.push({ htmlFilePath, allowedRoot: jobHtmlDir } satisfies PageInfo);
 
         index += 1;
       },
@@ -248,7 +252,7 @@ class PdfConvertService implements OnInit {
         const fileOutputParentPath = this.getParentPath(fileOutputPath);
 
         try {
-          const pdfBody = await this.convertHtmlToPdf(pageInfo.htmlFilePath);
+          const pdfBody = await this.convertHtmlToPdf(pageInfo);
           await fs.promises.mkdir(fileOutputParentPath, { recursive: true });
           await fs.promises.writeFile(fileOutputPath, pdfBody);
 
@@ -266,13 +270,13 @@ class PdfConvertService implements OnInit {
 
   /**
    * Convert html to pdf. Retry up to convertRetryLimit if failed.
-   * @param htmlFilePath absolute path of the html file to convert to pdf
+   * @param pageInfo the html file to convert to pdf
    * @returns converted pdf
    */
-  private async convertHtmlToPdf(htmlFilePath: string): Promise<Buffer> {
+  private async convertHtmlToPdf(pageInfo: PageInfo): Promise<Buffer> {
     const executeConvert = async (retries: number): Promise<Buffer> => {
       try {
-        return this.puppeteerCluster?.execute(htmlFilePath);
+        return this.puppeteerCluster?.execute(pageInfo);
       } catch (err) {
         if (retries > 0) {
           this.logger.error(
@@ -299,12 +303,28 @@ class PdfConvertService implements OnInit {
     const config = this.getPuppeteerClusterConfig();
     this.puppeteerCluster = await Cluster.launch(config);
 
-    await this.puppeteerCluster.task(async ({ page, data: htmlFilePath }) => {
+    await this.puppeteerCluster.task(async ({ page, data }) => {
+      const { htmlFilePath, allowedRoot } = data;
+
+      // The page is opened as a local file, so whatever it references would
+      // resolve on this server's filesystem and network. Sanitizing the HTML
+      // does not prevent that (a relative URL is a valid attribute value), so
+      // every request the page makes is checked here.
+      await page.setRequestInterception(true);
+      page.on('request', (request) => {
+        const isAllowed = isAllowedRequest(request.url(), allowedRoot);
+        if (!isAllowed) {
+          this.logger.warn('Blocked request from exported HTML', request.url());
+        }
+        (isAllowed ? request.continue() : request.abort()).catch((err) => {
+          this.logger.error('Failed to resolve intercepted request', err);
+        });
+      });
+
       // Navigate to the file (not setContent) so the page's relative
       // <link rel="stylesheet" href="…/_bulk-export.css"> resolves against the
       // file's location on disk. waitUntil 'load' ensures the stylesheet has
-      // loaded before the PDF is rendered. The HTML is already sanitized by the
-      // bulk-export renderer, so loading it as a local file is safe.
+      // loaded before the PDF is rendered.
       // pathToFileURL handles spaces/Unicode in page paths correctly.
       await page.goto(pathToFileURL(htmlFilePath).href, { waitUntil: 'load' });
       await page.addStyleTag({
