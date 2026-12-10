@@ -130,7 +130,10 @@
 - **Selected Approach**: (3). `toPage` is only ever `null` when no page and no redirect chain
   resolves `toPath`. A soft-deleted (trashed) page keeps its `_id`, so inbound `toPage` stays
   valid and the read path reports `trashed` from the target's status; restore needs no write.
-  Only **permanent** delete nulls inbound `toPage` → `broken`.
+  Only **permanent** delete nulls inbound `toPage` → `broken`. A link to the old path that is
+  (re)extracted after the trash also reads `trashed`, not `broken`: a soft delete leaves a
+  `PageRedirect` from the old path to the `/trash/...` path, so resolution follows it to the
+  trashed page.
 - **Rationale**: GROWI keeps `_id` across rename and trash; deriving state from the live target
   is the minimal model that satisfies requirements 5 and 6 with the fewest write-time hooks.
 - **Trade-offs**: Read path must fetch target pages' status (one extra indexed lookup); in
