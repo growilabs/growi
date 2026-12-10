@@ -136,7 +136,14 @@ export const ConnectionCard = ({
             )}
             {/* SWR keeps the last good value after a failed refresh; a rejected signature must not show it. */}
             {connectionStatus != null && !isConnectionLost && (
-              <span data-testid="grw-chat-integration-connection-health">
+              <span
+                className={
+                  connectionStatus.health === 'connected'
+                    ? 'text-success'
+                    : undefined
+                }
+                data-testid="grw-chat-integration-connection-health"
+              >
                 {describeConnectionHealth(connectionStatus.health)}
               </span>
             )}

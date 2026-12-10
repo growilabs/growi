@@ -141,8 +141,8 @@ describe('ConnectionCard', () => {
     expect(screen.getByText('chat_integration.status.active')).toBeTruthy();
     expect(screen.getByText('chat_integration.card.capabilities')).toBeTruthy();
     expect(
-      await screen.findByText('chat_integration.health.connected'),
-    ).toBeTruthy();
+      (await screen.findByText('chat_integration.health.connected')).classList,
+    ).toContain('text-success');
     expect(
       await screen.findByText('chat_integration.capability.slash_command'),
     ).toBeTruthy();
