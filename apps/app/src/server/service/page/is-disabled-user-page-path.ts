@@ -7,8 +7,7 @@ import { configManager } from '~/server/service/config-manager';
 
 /**
  * Whether `path` is `/user` or a page below it while the admin setting
- * `security:disableUserPages` hides user pages. Shared by the read paths and
- * the write guard so they hide the same set of pages.
+ * `security:disableUserPages` hides user pages.
  */
 export const isDisabledUserPagePath = (path: string): boolean =>
   configManager.getConfig('security:disableUserPages') &&
