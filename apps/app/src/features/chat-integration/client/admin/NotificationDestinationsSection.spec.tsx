@@ -125,6 +125,32 @@ describe('NotificationDestinationsSection', () => {
   });
 
   describe('adding a destination', () => {
+    it('keeps the add form folded behind a toggle until it is opened, and folds it again after an add', async () => {
+      mocks.apiv3Post.mockResolvedValue({});
+      const user = userEvent.setup();
+      renderSection();
+      const toggle = await screen.findByRole('button', {
+        name: `${KEY}.add_toggle`,
+      });
+      expect(toggle.getAttribute('aria-expanded')).toBe('false');
+
+      await user.click(toggle);
+      expect(toggle.getAttribute('aria-expanded')).toBe('true');
+
+      await user.selectOptions(
+        screen.getByLabelText(`${KEY}.form.channel`, { selector: 'select' }),
+        'C0001',
+      );
+      await user.click(
+        screen.getByLabelText('notification_settings.event_pageCreate'),
+      );
+      await user.click(addButton());
+
+      await waitFor(() => {
+        expect(toggle.getAttribute('aria-expanded')).toBe('false');
+      });
+    });
+
     it('keeps Add disabled while no channel is selected, even with events chosen', async () => {
       const user = userEvent.setup();
       renderSection();

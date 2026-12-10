@@ -1624,6 +1624,7 @@
         "no_events": "Choose one or more delivery events."
       },
       "add": "Add destination",
+      "add_toggle": "Add a destination",
       "delete": "Delete",
       "saved": "Notification destination added.",
       "save_failed": "The notification destination could not be added. Check the values, then try again.",

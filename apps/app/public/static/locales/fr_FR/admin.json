@@ -1610,6 +1610,7 @@
         "no_events": "Choisissez au moins un événement de diffusion."
       },
       "add": "Ajouter une destination",
+      "add_toggle": "Ajouter une nouvelle destination",
       "delete": "Supprimer",
       "saved": "Destination de notification ajoutée.",
       "save_failed": "Impossible d’ajouter la destination de notification. Vérifiez les valeurs, puis réessayez.",

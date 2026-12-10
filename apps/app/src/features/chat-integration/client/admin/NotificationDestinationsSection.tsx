@@ -7,9 +7,10 @@
 // names from the very fetch that answers this call (see
 // `server/admin/notification-destinations.ts`).
 
-import { type JSX, useCallback } from 'react';
+import { type JSX, useCallback, useId, useState } from 'react';
 import { isErrorV3 } from '@growi/core/dist/models';
 import { useTranslation } from 'next-i18next';
+import { Collapse } from 'reactstrap';
 import useSWR from 'swr';
 
 import { apiv3Get } from '~/client/util/apiv3-client';
@@ -72,7 +73,12 @@ export const NotificationDestinationsSection = ({
     fetchDestinationsFor(relationId),
   );
 
-  const reload = useCallback(() => {
+  const addFormId = useId();
+  const [isAddOpen, setIsAddOpen] = useState(false);
+  const toggleAdd = useCallback(() => setIsAddOpen((open) => !open), []);
+
+  const handleAdded = useCallback(() => {
+    setIsAddOpen(false);
     mutate();
   }, [mutate]);
 
@@ -147,7 +153,7 @@ export const NotificationDestinationsSection = ({
           {data.destinations.map((destination) => (
             <li
               key={`${destination.channelId}-${destination.pathPattern}`}
-              className="border rounded p-2 mt-2"
+              className="border rounded bg-body-tertiary p-2 mt-2"
               data-testid="grw-chat-integration-destination-row"
             >
               <div className="d-flex justify-content-between align-items-start gap-2">
@@ -206,11 +212,32 @@ export const NotificationDestinationsSection = ({
       )}
 
       {data != null && data.channelsUnavailable == null && (
-        <NotificationDestinationAddForm
-          relationId={relationId}
-          channels={data.channels}
-          onAdded={reload}
-        />
+        <>
+          <button
+            type="button"
+            className="btn btn-outline-secondary btn-sm d-inline-flex align-items-center"
+            aria-expanded={isAddOpen}
+            aria-controls={addFormId}
+            onClick={toggleAdd}
+          >
+            <span
+              className="material-symbols-outlined fs-5 me-1"
+              aria-hidden="true"
+            >
+              add
+            </span>
+            {t('chat_integration.notification_destinations.add_toggle')}
+          </button>
+          <Collapse isOpen={isAddOpen} id={addFormId}>
+            <div className="border rounded p-3 mt-2">
+              <NotificationDestinationAddForm
+                relationId={relationId}
+                channels={data.channels}
+                onAdded={handleAdded}
+              />
+            </div>
+          </Collapse>
+        </>
       )}
     </div>
   );
