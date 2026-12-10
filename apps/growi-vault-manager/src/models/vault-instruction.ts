@@ -1,7 +1,10 @@
-import type {
-  LegacyVaultInstructionOp,
-  VaultInstructionDoc,
-  VaultInstructionPayload,
+import {
+  LEGACY_VAULT_INSTRUCTION_OPS,
+  VAULT_INSTRUCTION_OPS,
+  type VaultInstruction,
+  type VaultInstructionDoc,
+  type VaultInstructionPayload,
+  type VaultReconcileScope,
 } from '@growi/core/dist/interfaces/vault';
 import mongoose, { type Document, type Model, Schema } from 'mongoose';
 
@@ -55,8 +58,31 @@ const bulkUpsertEntrySchema = new Schema(
 
 // ---- Payload sub-schema ----
 
-const payloadSchema = new Schema<VaultInstructionPayload>(
+const reconcileScopeSchema = new Schema<VaultReconcileScope>(
   {
+    kind: {
+      type: String,
+      enum: ['all', 'subtree', 'page'] satisfies VaultReconcileScope['kind'][],
+      required: true,
+    },
+    pagePath: { type: String },
+  },
+  { _id: false },
+);
+
+/** The fields of every payload shape, legacy and placement, in one document. */
+type StoredPayload = VaultInstructionPayload &
+  Partial<
+    Pick<
+      Extract<VaultInstruction, { op: 'place-pages' }>['payload'] &
+        Extract<VaultInstruction, { op: 'reconcile' }>['payload'],
+      'pageIds' | 'runId' | 'scope' | 'maxPages'
+    >
+  >;
+
+const payloadSchema = new Schema<StoredPayload>(
+  {
+    // legacy ops
     namespace: { type: String },
     pageId: { type: String },
     pagePath: { type: String },
@@ -64,6 +90,11 @@ const payloadSchema = new Schema<VaultInstructionPayload>(
     entries: { type: [bulkUpsertEntrySchema] },
     oldPrefix: { type: String },
     newPrefix: { type: String },
+    // placement ops; no defaults, so a payload carries only what was written
+    pageIds: { type: [String], default: undefined },
+    runId: { type: String },
+    scope: { type: reconcileScopeSchema, default: undefined },
+    maxPages: { type: Number },
   },
   { _id: false },
 );
@@ -118,13 +149,7 @@ const vaultInstructionSchema = new Schema<
     op: {
       type: String,
       required: true,
-      enum: [
-        'upsert',
-        'bulk-upsert',
-        'remove',
-        'rename-prefix',
-        'reset-all',
-      ] satisfies LegacyVaultInstructionOp[],
+      enum: [...LEGACY_VAULT_INSTRUCTION_OPS, ...VAULT_INSTRUCTION_OPS],
     },
     payload: { type: payloadSchema, required: true },
     issuedAt: { type: Date, required: true },

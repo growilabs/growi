@@ -1,3 +1,4 @@
+import type { VaultInstructionOp } from '@growi/core/dist/interfaces/vault';
 import mongoose, { type Document, type Model, Schema } from 'mongoose';
 
 // ResumeToken is an opaque object from the MongoDB driver.
@@ -13,10 +14,19 @@ type ResumeToken = InstanceType<typeof mongoose.mongo.Binary> | object;
  */
 export type BootstrapState = 'pending' | 'running' | 'done' | 'failed';
 
+/** An instruction that keeps failing and is being retried. */
+export interface VaultApplyRetry {
+  readonly op: VaultInstructionOp;
+  readonly attempts: number;
+  readonly since: Date;
+  readonly lastError: string;
+}
+
 /**
  * The singleton document stored in vault_sync_state.
  * Fields are partitioned by write owner to enforce boundary discipline:
- *   - vault-manager owns: resumeToken, lastProcessedAt, watcherInstanceId
+ *   - vault-manager owns: resumeToken, lastProcessedAt, watcherInstanceId,
+ *                         contentFormatVersion, applyRetry
  *   - apps/app owns:      all bootstrap* fields (read-only from vault-manager)
  */
 export interface IVaultSyncState {
@@ -41,6 +51,15 @@ export interface IVaultSyncState {
    * observability for debugging accidental multi-start scenarios).
    */
   readonly watcherInstanceId: string | null;
+
+  /**
+   * Format version of the vault content, written when a rebuild has wiped it.
+   * Absent on a vault that has never been rebuilt with the placement list.
+   */
+  readonly contentFormatVersion?: number | null;
+
+  /** The instruction being retried, or null when none is. */
+  readonly applyRetry?: VaultApplyRetry | null;
 
   // ---- apps/app owned fields (read-only for vault-manager) ----
 
@@ -88,8 +107,14 @@ export interface IVaultSyncStateModel extends Model<IVaultSyncStateDocument> {
    */
   setWatcherInstanceId(instanceId: string): Promise<void>;
 
+  setContentFormatVersion(version: number): Promise<void>;
+
+  /** Records the instruction being retried, or clears it with null. */
+  setApplyRetry(retry: VaultApplyRetry | null): Promise<void>;
+
   /**
-   * Atomically updates all three vault-manager owned fields in one round-trip.
+   * Atomically updates the watcher fields (resumeToken, lastProcessedAt,
+   * watcherInstanceId) in one round-trip.
    * Creates the singleton document if it does not exist.
    */
   updateWatcherFields(fields: {
@@ -113,6 +138,19 @@ const vaultSyncStateSchema = new Schema<
     resumeToken: { type: Schema.Types.Mixed, default: null },
     lastProcessedAt: { type: Date, default: null },
     watcherInstanceId: { type: String, default: null },
+    contentFormatVersion: { type: Number, default: null },
+    applyRetry: {
+      type: new Schema(
+        {
+          op: { type: String, required: true },
+          attempts: { type: Number, required: true },
+          since: { type: Date, required: true },
+          lastError: { type: String, required: true },
+        },
+        { _id: false },
+      ),
+      default: null,
+    },
 
     // apps/app owned fields — vault-manager declares them for read access only
     bootstrapState: {
@@ -182,6 +220,28 @@ vaultSyncStateSchema.statics.setWatcherInstanceId = async function (
   );
 };
 
+vaultSyncStateSchema.statics.setContentFormatVersion = async function (
+  this: IVaultSyncStateModel,
+  version: number,
+): Promise<void> {
+  await this.updateOne(
+    { _id: 'singleton' },
+    { $set: { contentFormatVersion: version } },
+    { upsert: true },
+  );
+};
+
+vaultSyncStateSchema.statics.setApplyRetry = async function (
+  this: IVaultSyncStateModel,
+  retry: VaultApplyRetry | null,
+): Promise<void> {
+  await this.updateOne(
+    { _id: 'singleton' },
+    { $set: { applyRetry: retry } },
+    { upsert: true },
+  );
+};
+
 vaultSyncStateSchema.statics.updateWatcherFields = async function (
   this: IVaultSyncStateModel,
   fields: {
@@ -214,7 +274,8 @@ vaultSyncStateSchema.statics.updateWatcherFields = async function (
 
 /**
  * Mongoose model for the vault_sync_state collection (singleton document).
- * vault-manager writes: resumeToken, lastProcessedAt, watcherInstanceId.
+ * vault-manager writes: resumeToken, lastProcessedAt, watcherInstanceId,
+ * contentFormatVersion, applyRetry.
  * apps/app writes: all bootstrap* fields.
  * Both sides may read everything.
  */
