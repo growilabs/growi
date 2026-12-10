@@ -392,7 +392,7 @@ umbrella の判断（決定 1〜6）とコード上の事実は [../change-propo
 ### Decision: Proposal 承認者の機能は、Proposal 承認者を保存する 2 か所だけで切り替える
 - **Context**: 公開の順序（requirements の Adjacent expectations）。core はすでに出荷されているので、書き込み機能を有効にした環境では、承認の画面が無いまま Proposal 承認者の追加などの route が使えてしまう。
 - **Alternatives Considered**:
-  1. 新しい切り替えを作らず、書き込み機能の初期値が無効であることと、spec の順序で守る。上の理由で守れない。
+  1. 新しい切り替えを作らず、spec の順序だけで守る。書き込み機能は初期値で有効なので、承認の画面より先に Proposal 承認者の追加などの route が使えてしまい、守れない。
   2. 切り替えが無効の間、Proposal 承認者の機能（指定、追加・削除、却下・放棄、一覧、通知）をすべて止める。サービスの 4 か所の確認と、純関数への引数が要る。
   3. Proposal 承認者を保存する 2 か所（作成で Proposal 承認者を渡すとき、Proposal 承認者の追加）だけで確かめる（採用。人が決めた）。
 - **Selected Approach**: 3。設定キー `app:changeProposalReviewersEnabled`（初期値は無効、環境変数 `CHANGE_PROPOSAL_REVIEWERS_ENABLED`、管理者の設定画面には出さない）。無効のとき、Proposal 作成者以外を含む Proposal 承認者の保存を `reviewers-disabled` で断る。
