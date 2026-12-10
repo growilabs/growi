@@ -1656,7 +1656,7 @@
       "connection_status": "Connection",
       "connection_status_load_failed": "The connection status could not be loaded.",
       "capabilities": "What this service can do",
-      "capabilities_load_failed": "What this service can do could not be loaded.",
+      "capabilities_load_failed": "This information could not be loaded.",
       "settings_toggle": "Connection settings",
       "removal_date": "Removed automatically on {{date}} ({{days}} days after disconnection).",
       "reconnect_steps": "To reconnect, run <code>unregister</code> in the chat service, then add a connection with a new registration code."

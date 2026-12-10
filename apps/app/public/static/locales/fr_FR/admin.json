@@ -1642,7 +1642,7 @@
       "connection_status": "État de la connexion",
       "connection_status_load_failed": "Impossible de récupérer l'état de la connexion.",
       "capabilities": "Fonctionnalités disponibles",
-      "capabilities_load_failed": "Impossible de récupérer les fonctionnalités disponibles.",
+      "capabilities_load_failed": "Impossible de récupérer ces informations.",
       "settings_toggle": "Paramètres de cette connexion",
       "removal_date": "Supprimée automatiquement le {{date}} ({{days}} jours après la déconnexion).",
       "reconnect_steps": "Pour vous reconnecter, exécutez <code>unregister</code> dans le service de discussion, puis ajoutez une connexion avec un nouveau code d'enregistrement."

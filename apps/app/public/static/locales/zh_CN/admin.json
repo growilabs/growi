@@ -1644,7 +1644,7 @@
       "connection_status": "连接状态",
       "connection_status_load_failed": "无法获取连接状态。",
       "capabilities": "可用功能",
-      "capabilities_load_failed": "无法获取可用功能。",
+      "capabilities_load_failed": "无法获取此信息。",
       "settings_toggle": "此连接的设置",
       "removal_date": "将于 {{date}} 自动删除（断开后 {{days}} 天）。",
       "reconnect_steps": "如需重新连接，请先在聊天服务中执行 <code>unregister</code>，然后使用新的注册码添加连接。"
