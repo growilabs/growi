@@ -132,7 +132,7 @@ export const PermissionRow = ({
           {commandName}
         </label>
       </div>
-      <div className="col-4">
+      <div className="col-9">
         <select
           id={selectId}
           className="form-select"
@@ -146,26 +146,24 @@ export const PermissionRow = ({
           ))}
         </select>
       </div>
-      <div className="col-5">
-        {state.scope === 'listed' && (
-          <>
-            <button
-              type="button"
-              className="btn btn-outline-secondary btn-sm"
-              disabled={isListUnavailable}
-              aria-describedby={isListUnavailable ? hintId : undefined}
-              onClick={() => setIsPickerOpen(true)}
-            >
-              {t('chat_integration.permissions.choose_channels')}
-            </button>
-            {isListUnavailable && (
-              <div id={hintId} className="text-danger small mt-1">
-                {t('chat_integration.permissions.list_unavailable_hint')}
-              </div>
-            )}
-          </>
-        )}
-      </div>
+      {state.scope === 'listed' && (
+        <div className="col-9 offset-3 mt-1">
+          <button
+            type="button"
+            className="btn btn-outline-secondary btn-sm"
+            disabled={isListUnavailable}
+            aria-describedby={isListUnavailable ? hintId : undefined}
+            onClick={() => setIsPickerOpen(true)}
+          >
+            {t('chat_integration.permissions.choose_channels')}
+          </button>
+          {isListUnavailable && (
+            <div id={hintId} className="text-danger small mt-1">
+              {t('chat_integration.permissions.list_unavailable_hint')}
+            </div>
+          )}
+        </div>
+      )}
       {state.scope === 'listed' && state.channelIds.length > 0 && (
         <div className="col-12 mt-1 ps-4">
           <ul className="list-unstyled small mb-0">
