@@ -23,14 +23,23 @@ const hasBalancedEmTags = (html: string): boolean => {
   return depth === 0;
 };
 
+// FilterXSS escapes "<" and ">" in the text it keeps (and nothing else), so the
+// highlighted text must be compared with the plain segment escaped the same way
+const escapeLikeServerSanitizer = (text: string): string =>
+  text.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
 const isHighlightOf = (plainSegment: string, highlighted: string): boolean =>
   hasBalancedEmTags(highlighted) &&
-  highlighted.replace(EM_TAG_PATTERN, '') === plainSegment;
+  highlighted.replace(EM_TAG_PATTERN, '') ===
+    escapeLikeServerSanitizer(plainSegment);
+
+const hasEmTag = (html: string): boolean => html.match(EM_TAG_PATTERN) != null;
 
 /**
  * Pair every segment of `path` (root-first) with its highlighted markup from
- * `highlightedPath`. An entry is `undefined` when that segment's markup cannot
- * be trusted to show the same text -- callers render it as plain text.
+ * `highlightedPath`. A segment without a highlight is its plain text. An entry
+ * is `undefined` when that segment's markup cannot be trusted to show the same
+ * text -- callers render it as plain text.
  *
  * Segments are split on `/` outside tags and each pairing is verified by
  * text, so an `<em>` never shifts the correspondence (unlike re-running
@@ -55,7 +64,12 @@ export const alignHighlightedPathSegments = (
 
   return plainSegments.map((plainSegment, index) => {
     const highlighted = highlightedSegments[index];
-    return isHighlightOf(plainSegment, highlighted) ? highlighted : undefined;
+    if (!isHighlightOf(plainSegment, highlighted)) {
+      return undefined;
+    }
+    // A segment without a highlight is returned as its plain text, which
+    // callers render as text instead of the server-escaped markup
+    return hasEmTag(highlighted) ? highlighted : plainSegment;
   });
 };
 

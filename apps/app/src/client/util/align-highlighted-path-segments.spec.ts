@@ -64,6 +64,18 @@ describe('alignHighlightedPathSegments', () => {
     ]);
   });
 
+  it('keeps the highlight of a segment containing "<" or ">", which the server escapes', () => {
+    expect(
+      alignHighlightedPathSegments('/foo/A<B>', `/foo/${em('A')}&lt;B&gt;`),
+    ).toEqual(['foo', `${em('A')}&lt;B&gt;`]);
+  });
+
+  it('returns the plain text of a segment that contains "<" or ">" but no highlight', () => {
+    expect(
+      alignHighlightedPathSegments('/A<B>/c', `/A&lt;B&gt;/${em('c')}`),
+    ).toEqual(['A<B>', em('c')]);
+  });
+
   it('returns no segments for the root path', () => {
     expect(alignHighlightedPathSegments('/', '/')).toEqual([]);
   });
@@ -134,6 +146,12 @@ describe('buildHighlightedPageName', () => {
         buildHighlightedPageName(`/A/B/Q&A "it's"`, `/A/${em('B/Q')}&A`),
       ).toBe('Q&amp;A &quot;it&#39;s&quot;');
     });
+  });
+
+  it('keeps the highlight of a page name containing "<" or ">"', () => {
+    expect(
+      buildHighlightedPageName('/foo/A<B>', `/foo/${em('A')}&lt;B&gt;`),
+    ).toBe(`${em('A')}&lt;B&gt;`);
   });
 
   it('does not escape the plain page name when no highlight is given (rendered as text)', () => {
