@@ -3,6 +3,7 @@ import { Schema } from 'mongoose';
 
 import type { ObjectIdLike } from '~/server/interfaces/mongoose-utils';
 import UserGroupRelation from '~/server/models/user-group-relation';
+import { prisma } from '~/utils/prisma';
 
 import { getOrCreateModel } from '../../../../server/util/mongoose-utils';
 import type { IExternalUserGroupRelation } from '../../interfaces/external-user-group';
@@ -68,8 +69,34 @@ schema.statics.findAllRelation = UserGroupRelation.findAllRelation;
 schema.statics.removeAllInvalidRelations =
   UserGroupRelation.removeAllInvalidRelations;
 
-schema.statics.findGroupsWithDescendantsByGroupAndUser =
-  UserGroupRelation.findGroupsWithDescendantsByGroupAndUser;
+// Not shared with UserGroupRelation: external groups are Prisma rows (string ids, `parentId`)
+schema.statics.findGroupsWithDescendantsByGroupAndUser = async function (
+  group: ExternalUserGroupRow,
+  user,
+): Promise<ExternalUserGroupRow[]> {
+  const relatedGroupIds = await this.findAllUserGroupIdsRelatedToUser(user);
+  const memberGroups = await prisma.externalusergroups.findMany({
+    where: { id: { in: relatedGroupIds.map(String) } },
+  });
+
+  // Each group is taken out once, which also stops on cyclic parents
+  const remaining = new Map(memberGroups.map((g) => [g.id, g]));
+  remaining.delete(group.id);
+
+  const result = [group];
+  let parentIds = new Set([group.id]);
+  while (parentIds.size > 0) {
+    const children = [...remaining.values()].filter(
+      (g) => g.parentId != null && parentIds.has(g.parentId),
+    );
+    for (const child of children) {
+      remaining.delete(child.id);
+    }
+    result.push(...children);
+    parentIds = new Set(children.map((g) => g.id));
+  }
+  return result;
+};
 
 schema.statics.countByGroupIdsAndUser =
   UserGroupRelation.countByGroupIdsAndUser;

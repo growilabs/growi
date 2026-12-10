@@ -191,41 +191,43 @@ describe('ExternalUserGroupRelation model', () => {
     const otherRootId = new mongoose.Types.ObjectId();
 
     beforeAll(async () => {
-      await ExternalUserGroup.insertMany([
-        {
-          _id: rootId,
-          name: 'desc root',
-          externalId: 'descRoot',
-          provider: 'testProvider',
-        },
-        {
-          _id: memberChildId,
-          name: 'desc member child',
-          externalId: 'descMemberChild',
-          provider: 'testProvider',
-          parent: rootId,
-        },
-        {
-          _id: nonMemberChildId,
-          name: 'desc non-member child',
-          externalId: 'descNonMemberChild',
-          provider: 'testProvider',
-          parent: rootId,
-        },
-        {
-          _id: memberGrandChildId,
-          name: 'desc member grand child',
-          externalId: 'descMemberGrandChild',
-          provider: 'testProvider',
-          parent: memberChildId,
-        },
-        {
-          _id: otherRootId,
-          name: 'desc other root',
-          externalId: 'descOtherRoot',
-          provider: 'testProvider',
-        },
-      ]);
+      await prisma.externalusergroups.createMany({
+        data: [
+          {
+            id: rootId.toString(),
+            name: 'desc root',
+            externalId: 'descRoot',
+            provider: 'testProvider',
+          },
+          {
+            id: memberChildId.toString(),
+            name: 'desc member child',
+            externalId: 'descMemberChild',
+            provider: 'testProvider',
+            parentId: rootId.toString(),
+          },
+          {
+            id: nonMemberChildId.toString(),
+            name: 'desc non-member child',
+            externalId: 'descNonMemberChild',
+            provider: 'testProvider',
+            parentId: rootId.toString(),
+          },
+          {
+            id: memberGrandChildId.toString(),
+            name: 'desc member grand child',
+            externalId: 'descMemberGrandChild',
+            provider: 'testProvider',
+            parentId: memberChildId.toString(),
+          },
+          {
+            id: otherRootId.toString(),
+            name: 'desc other root',
+            externalId: 'descOtherRoot',
+            provider: 'testProvider',
+          },
+        ],
+      });
     });
 
     // beforeEach, because the file-level afterEach deletes every relation
@@ -237,22 +239,29 @@ describe('ExternalUserGroupRelation model', () => {
     });
 
     afterAll(async () => {
-      await ExternalUserGroup.deleteMany({
-        _id: {
-          $in: [
+      const where = {
+        id: {
+          in: [
             rootId,
             memberChildId,
             nonMemberChildId,
             memberGrandChildId,
             otherRootId,
-          ],
+          ].map(String),
         },
+      };
+      // Prisma refuses to delete a group that is still referenced as a parent
+      await prisma.externalusergroups.updateMany({
+        where,
+        data: { parentId: null },
       });
+      await prisma.externalusergroups.deleteMany({ where });
     });
 
     it('returns the group and the descendants that the user belongs to', async () => {
-      const root = await ExternalUserGroup.findById(rootId);
-      assert(root != null);
+      const root = await prisma.externalusergroups.findUniqueOrThrow({
+        where: { id: rootId.toString() },
+      });
 
       const groups =
         await ExternalUserGroupRelation.findGroupsWithDescendantsByGroupAndUser(
@@ -268,8 +277,9 @@ describe('ExternalUserGroupRelation model', () => {
     });
 
     it('returns only the group when the user belongs to none of its descendants', async () => {
-      const root = await ExternalUserGroup.findById(rootId);
-      assert(root != null);
+      const root = await prisma.externalusergroups.findUniqueOrThrow({
+        where: { id: rootId.toString() },
+      });
 
       const groups =
         await ExternalUserGroupRelation.findGroupsWithDescendantsByGroupAndUser(
