@@ -198,6 +198,8 @@ describe('when git answers with something other than the object asked for', () =
     answerEveryReadWith(header.replace('OID', treeOid));
 
     await expect(reader.read(treeOid)).rejects.toThrow(/cat-file/);
+    // A git out of step is stopped, not left holding its packs.
+    await waitUntil(() => catFilePids(gitDir).length === 0);
   });
 });
 

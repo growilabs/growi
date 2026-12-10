@@ -801,7 +801,7 @@ interface CommitOptions {
 }
 ```
 
-**`readTree`**: isomorphic-git ではなく、repo ごとに 1 本、長く動かす `git -c core.deltaBaseCacheLimit=8m -c core.packedGitLimit=32m -c core.packedGitWindowSize=4m cat-file --batch` で読む（research.md の Decision X）。子プロセスは最初の読み取りで起動する。要求は送った順に答えが返るので、待ち行列も送った順に処理する。出力の見出し行（`<oid> <type> <size>` または `<oid> missing`）と tree の形式（mode、名前、20 バイトの object ID）は自前で解析する。返す項目は isomorphic-git の `readTree` と同じにする：mode の `40000` は `040000` と読み、名前の文字列順に並べ、isomorphic-git が拒否する名前（`.`、`..`、`.git` とその NTFS・HFS+ での別名、`/` や `\` を含む名前）を含む tree は例外にする。`missing` は「無い」という答えなので、やり直さない。子プロセスが終了したら、答えを待っていた要求を新しい子プロセスで 1 回だけやり直し、それでも失敗したらその要求を失敗させる。
+**`readTree`**: isomorphic-git ではなく、repo ごとに 1 本、長く動かす `git -c core.deltaBaseCacheLimit=8m -c core.packedGitLimit=32m -c core.packedGitWindowSize=4m cat-file --batch` で読む（research.md の Decision X）。子プロセスは最初の読み取りで起動する。要求は送った順に答えが返るので、待ち行列も送った順に処理する。出力の見出し行（`<oid> <type> <size>` または `<oid> missing`）と tree の形式（mode、名前、20 バイトの object ID）は自前で解析する。返す項目は isomorphic-git の `readTree` と同じにする：mode の `40000` は `040000` と読み、名前の文字列順に並べ、isomorphic-git が拒否する名前（`.`、`..`、`.git` とその NTFS・HFS+ での別名、`/` や `\` を含む名前）を含む tree は例外にする。`missing` は「無い」という答えなので、やり直さない。子プロセスが終了したら、答えを待っていた要求を新しい子プロセスで 1 回だけやり直し、それでも失敗したらその要求を失敗させる。見出し行の object ID が待ち行列の先頭の要求と違う、または size が数字でないときは、答えと要求の対応がずれていて後の答えも信用できないので、その子プロセスを止め、同じく 1 回だけやり直す（ずれたまま読むと、別の object の中身や空の tree を返し、namespace の中身を黙って消しうる）。
 
 **`releaseObjectReader`**: 今の子プロセスの標準入力を閉じる。子プロセスは送られた要求に答えてから終了し、次の読み取りは新しい子プロセスが受ける。VaultMaintenanceScheduler は gc の後（gc が失敗した場合も）に呼ぶ。動き続ける子プロセスは、gc が置き換えた古い pack を mmap したまま持ち続けるため。vault-manager の停止時にも呼ぶ。
 

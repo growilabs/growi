@@ -432,7 +432,7 @@ T には、過半数に書き込みが確定した時点（`readConcern: majorit
   2. instruction ごとに `cache` を作り直す — 1 件の処理中は pack 全体を持ち、1 件ごとに読み直す。
   3. 読み取りのたびに `git cat-file` を起動する — 1 件の instruction で数千回プロセスを起動する。
   4. 長く動かす `git cat-file --batch` を 1 本使う。
-- **Selected Approach**: 案 4。repo ごとに 1 本、最初の読み取りで起動し、cache の上限を小さくする `-c` を付ける。子プロセスが終了したら、答えを待っていた要求を新しい子プロセスで 1 回だけやり直す。gc の後と停止時に入れ替える。tree の形式は自前で解析し、isomorphic-git と同じ名前の検査・並び順・mode の表記にする。書き込みは isomorphic-git のまま。
+- **Selected Approach**: 案 4。repo ごとに 1 本、最初の読み取りで起動し、cache の上限を小さくする `-c` を付ける。子プロセスが終了したら、答えを待っていた要求を新しい子プロセスで 1 回だけやり直す。答えの見出し行が要求と食い違ったときも、その子プロセスを止めて同じくやり直す。gc の後と停止時に入れ替える。tree の形式は自前で解析し、isomorphic-git と同じ名前の検査・並び順・mode の表記にする。書き込みは isomorphic-git のまま。
 - **Rationale**: pack の読み取りと delta の展開を git に任せると、Node.js 側には読んだ tree だけが載る。git はすでに upload-pack・gc・`update-ref` のために container に入っている。
 - **Trade-offs**: 子プロセスの管理（終了の検知、やり直し、gc の後の入れ替え）を自前で持つ。isomorphic-git が木を読むときの検査を写しているので、isomorphic-git の検査が変わったら追従が要る（design.md の Revalidation Triggers）。
 
