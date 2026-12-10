@@ -18,7 +18,7 @@ umbrella の判断（決定 1〜6）とコード上の事実は [../change-propo
   - `@mastra/core` 1.41.0 の `Agent` は、`instructions` と `tools` も、request context を受け取る関数で渡せる（`dist/agent/types.d.ts` の `DynamicArgument`）。実行ごとに、書き込みの道具を渡すかどうかを変えられる。
   - チャットの API（`server/routes/post-message.ts`）の middleware は `accessTokenParser([SCOPE.WRITE.FEATURES.AI])` → `loginRequiredStrictly` → 入力の検査。`growiAgent.stream(messages, { requestContext, maxSteps: 10, memory })` を呼ぶ。request context には `user`・`searchService`・`modelKey` を入れている（`types/request-context.ts`）。
   - memory は `lastMessages: 30`。前の実行で読んだページの本文は、次の実行でも AI の文脈に残る。
-  - 画面（`client/components/ChatSidebar/ChatSidebar.tsx`、500 行）は `useChat` を使い、メッセージの部品のうち `text` と `reasoning` を表示し、道具の結果は `page-sources.ts` が読んで「参照したページ」として出す。道具の結果は `tool-<登録名>` の部品として型が付く（`interfaces/chat-tools.ts` の `GrowiChatTools`）。過去の会話を開き直したときも、道具の結果の部品は同じ形で戻る。
+  - 画面（`client/components/ChatSidebar/ChatSidebar.tsx`）は `useChat` を使い、メッセージの部品のうち `text` と `reasoning` を表示し、道具の結果は `page-sources.ts` が読んで「参照したページ」として出す。道具の結果は `tool-<登録名>` の部品として型が付く（`interfaces/chat-tools.ts` の `GrowiChatTools`）。過去の会話を開き直したときも、道具の結果の部品は同じ形で戻る。
   - 画面は、会話の全部のメッセージ（ユーザー・AI・道具の結果）を毎回サーバーへ送る（`DefaultChatTransport` の既定）。
 - **Implications**: 書き込みの道具と指示文は、request context の値で切り替える。ユーザーが指定したページは、送られてきたメッセージのうちユーザーが書いたものの文字だけから決める。AI が読んだページは、実行ごとではなく会話ごとに記録する。
 
@@ -56,8 +56,8 @@ umbrella の判断（決定 1〜6）とコード上の事実は [../change-propo
 - **Implications**: 比べる判断は本 spec の純関数として作る。子孫のグループの足し方だけは、`page-grant.ts` と同じく `UserGroup` / `ExternalUserGroup` の `findGroupsWithDescendantsById` を使う。収まることを確かめられないときは「狭い」とする。
 
 ### アクセストークンの scope の確かめ方
-- **Findings**: `AccessToken.findUserIdByToken(token, scopes)` は `scopes: { $all: … }` で、渡したすべての scope を要求する。`AccessToken.validateTokenScopes(token, requiredScopes)` もある。`accessTokenParser` は読み取り専用ユーザーのトークンを受け付けない。
-- **Implications**: チャットの API の middleware の scope は変えない（読み取りだけのチャットを壊さないため）。アクセストークンで呼ばれたときは、handler の中で `validateTokenScopes` によりページの書き込みの scope を確かめ、無ければ書き込みの道具を渡さない。
+- **Findings**: `AccessToken.findUserIdByToken(token, scopes)` は `scopes: { $all: … }` で、渡したすべての scope を要求する。`AccessToken.validateTokenScopes(token, requiredScopes)` もあるが、async の `findUserIdByToken` を await せずに `!= null` と比べるので、常に真を返す。`accessTokenParser` は読み取り専用ユーザーのトークンを受け付けず、どちらのトークンで通したかを req に残さない。
+- **Implications**: チャットの API の middleware の scope は変えない（読み取りだけのチャットを壊さないため）。アクセストークンで呼ばれたときは、handler の中で `await AccessToken.findUserIdByToken(token, [SCOPE.WRITE.FEATURES.PAGE]) != null` によりページの書き込みの scope を確かめ、無ければ書き込みの道具を渡さない。`validateTokenScopes` は使わない。昔の API トークン（`User.findUserByApiToken` で見つかるもの）は他の route と同じく制限せず、どちらとも見分けられないトークンは scope のあるトークンとして扱い、許さない側に倒す。
 
 ### Mastra の `requireApproval`
 - **Findings**: `@mastra/core` 1.41.0 の道具は `requireApproval`（真偽値か、入力から決める関数）を持てる（`dist/tools/types.d.ts:488`）。承認を待つ間、実行は止まり、画面から承認か拒否を送って実行を再開する仕組みが要る。今のチャット画面と `post-message.ts` には、止まった実行を再開する経路が無い。
@@ -96,7 +96,7 @@ umbrella の判断（決定 1〜6）とコード上の事実は [../change-propo
 - **Trade-offs**: 入力欄からメンションの一覧を別に送る案は、`ai-chat-page-mention` の部品の出力を変える必要があり、打ったパスには使えないので採らない。
 
 ### Decision: 最上位のページは、はっきりした言葉かページの ID のリンクでだけ指定とする
-- **Context**: 要件 4.9・6.6。2026-12-09 にユーザーが決めた。`/` は短く、文の中で区切り記号や別の意味で現れやすいので、前後を区切られた `/` だけで最上位のページの編集が「指定」になり、確認なしで Change Proposal が作られうる。
+- **Context**: 要件 4.9・6.6。`/` は短く、文の中で区切り記号や別の意味で現れやすいので、前後を区切られた `/` だけで最上位のページの編集が「指定」になり、確認なしで Change Proposal が作られうる。
 - **Selected Approach**: `/` という文字だけでは指定にしない。言語ごとの「トップページ」「ルートページ」にあたる言葉の表（`TOP_PAGE_PHRASES`）の言葉が前後を区切られて現れるとき、または最上位のページの ID のリンクがあるときだけ指定とする。書き込みの指示でも、最上位のページの判断をその言葉に限り、対象やパスに確信が持てないときは書き込みの道具を呼ぶ前にユーザーに尋ねさせる。
 - **Rationale**: 対象があいまいなまま案が作られることは受け入れられない。あいまいなときは保留にして Proposal 作成者に確かめてもらう。言葉が当てはまらずに保留になるのは 1 回の確認で済むが、ゆるく当てはめて作られた案は確認を経ない。そのため、言葉の表と区切りは、当てはまり損ねる側に倒す（ホームページにも使う言葉や `root` だけの言葉を入れず、漢字とハングルの言葉はパスと同じ区切りだけを認める）。
 - **Trade-offs**: 「루트 페이지를 수정해」のように助詞が直接続く韓国語・中国語の文や、表に無い言い方では、最上位のページの編集が保留になる。最上位のページへのメンション（`/`）も保留になる。逆に、ある階層の入り口のページの意味でその言葉を使った文（「the top page of /team」「/team トップページ」）は当てはまってしまう。この限界は、対象に確信が持てないときは書き込みの道具を呼ぶ前に尋ねるという指示（要件 6.6）で補う。
@@ -112,6 +112,7 @@ umbrella の判断（決定 1〜6）とコード上の事実は [../change-propo
 - **Context**: brief は「Proposal 作成者が確かめれば進められるかは設計で決める」とした。
 - **Selected Approach**: 進められる。保留中の案に、内容が含まれうるページの名前を並べ、Proposal 作成者が「確かめた」ことを明示して進めたときだけ作る。進めるときにもう一度確かめ、新しく見つかったページがあれば作らずに一覧を出し直す。
 - **Rationale**: 止めるだけにすると、Proposal 作成者は同じ内容を手で書き写すことになり、確認の機会が無くなる。読んだページを閲覧できるのは Proposal 作成者なので、Proposal 作成者に一覧を見せても新しく漏れるものは無い。
+- **確かめた一覧の持ち方**: 進める求めは、Proposal 作成者が画面で確かめた閲覧範囲が狭いページの ID の一覧を持つ。確かめ直しで見つかったページがすべてその一覧に入っているときだけ作る。「確かめた」を真偽値だけで持つと、2 度押しなどで、新しく見つかった一覧を Proposal 作成者が見ないまま作られうるためである。
 - **Trade-offs**: Proposal 作成者が一覧を読まずに進めることは防げない。
 
 ### Decision: 同じページへの編集は 1 つの Change オペレーションにまとめる
@@ -177,7 +178,7 @@ umbrella の判断（決定 1〜6）とコード上の事実は [../change-propo
   - `schema.prisma` に `changeproposalairecords` と `aichatreadledgers` の model を足し、読み書きはすべて各 model のファイルの Prisma の拡張の関数を通す。拡張は `utils/prisma.ts` の `createPrisma()` に登録する。
   - 索引は、migrate-mongo の migration が `createIndex` で作る（core と同じ形）。この 2 つのコレクションを名前で `populate` する処理は無いので、Mongoose の schema とモデルは作らない。Mongoose の schema だけが索引を宣言すると、その schema を取り除いたときに索引が作られなくなるので、`.claude/rules/model.md` に従って migration で作る。`proposalId` の一意の索引は、疎な索引（項目がある文書だけを対象にする索引）ではなく、`partialFilterExpression: { proposalId: { $type: 'objectId' } }` の索引にする。疎な索引は値が null の文書を対象に含めるので、null が書かれた記録が 2 つあると重複とみなされるためである。`schema.prisma` には `@unique` ではなく `@@index` を、注記つきで書く（事実 3）。
   - 状態の変化はすべて、今の状態を where に入れた `updateMany` と件数の確認で行う。前の設計が `findOneAndUpdate` に頼っていた `held` → `proposing` も同じ形になる。
-  - 読んだページの記録の追加は、読んだ文書の `v`（`__v`）を条件にした `updateMany` で行う（読んだときから誰も書いていなければ書く）。重ねない判断と上限の判断は、読んだ文書をもとにアプリの中で行う。条件に合わなければ読み直して決まった回数までやり直し、それでも書けなければ失敗を返す。失敗したときは、その会話の記録そのものを「欠けている」にする（条件の無い更新なので競合に負けない）。こうしないと、同じ会話の次の実行が記録をそろったものとして扱い、閲覧範囲の確認をすり抜ける（最終レビューで再現した）。
+  - 読んだページの記録の追加は、読んだ文書の `v`（`__v`）を条件にした `updateMany` で行う（読んだときから誰も書いていなければ書く）。重ねない判断と上限の判断は、読んだ文書をもとにアプリの中で行う。条件に合わなければ読み直して決まった回数までやり直し、それでも書けなければ失敗を返す。失敗したときは、その会話の記録そのものを「欠けている」にする（条件の無い更新なので競合に負けない）。こうしないと、同じ会話の次の実行が記録をそろったものとして扱い、閲覧範囲の確認をすり抜ける。
   - 記録の開始は `create` で行い、`P2002` が返ったら、すでに始まっているとみなす（事実 2）。
 - **Rationale**: 生の MongoDB のコマンド（`$runCommandRaw`）を使わずに、前の設計の「同じページを二度入れない」「上限を超えない」「同時に 2 回進めても 1 つだけ作る」を保てる。読んだページの記録の追加は、配列の長さを条件にできない（事実 1）ので、配列の中身ではなく文書の `v` を条件にする。`utils/prisma.ts` はすべての Prisma の更新で `v` を 1 増やすので、`v` は「最後に読んでから誰かが書いたか」の印として使える。
 - **Trade-offs**:
@@ -205,6 +206,14 @@ umbrella の判断（決定 1〜6）とコード上の事実は [../change-propo
 - **Selected Approach**: `features/mastra/client/status/chat-sidebar.tsx` に、チャット画面を開いて依頼を 1 回送る `openChatAndSend` と、送るのを待っている依頼の atom を足す。`ChatSidebar.tsx` が、開いた会話の保存されたメッセージを読み終えてから 1 回だけ送る。会話は AI の記録の会話を使い、削除されているときと AI の記録が無いときは新しい会話にする。
 - **Rationale**: 元の会話には、AI が前に出した置き換えの指示と、Proposal 作成者とのやり取りが残っているので、作り直しの手がかりになる。新しい会話でも、依頼の文に対象のページのパスとオリジナルの Proposal の短い ID を入れ、AI は今の本文を読み直すので、作り直せる。
 - **Trade-offs**: viewer は Proposal 作成元ごとの操作の部品の表（`requester-action-slots.ts`）を持ち、本 spec が `'ai-chat'` の行に部品を登録する。viewer は Proposal 作成元で分岐しない。
+
+## Post-Implementation Discoveries
+
+実装して初めて分かった事実のうち、コードを読んでもすぐには分からず、この spec の判断に効いたものだけを書く。
+
+- **Mastra は、1 段の中の道具の呼び出しを並べて動かす。** AI が 1 段で書き込みの道具を 2 回呼ぶと、2 つの呼び出しが同時に走る。そのため「1 回の実行の案の数を数えてから保存する」間に別の呼び出しが入り、上限（`MAX_PROPOSALS_PER_RUN`）を守れない。読み取りの道具も同じく並べて動くので、同じ会話の記録の追加が競い、やり直しの回数を使い切りうる。`proposeChanges` は同じ `runId` の呼び出しを、読んだページの記録の追加は同じ会話の追加を、プロセスの中で 1 つずつ順に動かす。
+- **swr（2.x。`apps/app/package.json` は ^2.3.2）は、キャッシュに `isValidating: false` を残す。** viewer の詳細ページから開いた会話で、「保存されたメッセージを読み終えた」を `isValidating` で判断すると、読み込む前に依頼を送ってしまう。チャット画面は、残された依頼が開いた会話に当たるときに `mutate()` で 1 回取り直し、それが終わってから 1 回だけ送る。
+- **express-validator v6 の `isMongoId` と `isIn` は、配列の値では最初の要素しか確かめない。** そのため、チャットの API の `proposalBase.proposalId` と `relation` は `.isString().bail()` で配列を先に断り、保留中の案を進める API の入力も、どの葉もまず文字列であることを確かめる。この spec に限らない落とし穴なので、apps/app のルール（`apps/app/.claude/rules/`）に移す候補である。
 
 ## Synthesis
 

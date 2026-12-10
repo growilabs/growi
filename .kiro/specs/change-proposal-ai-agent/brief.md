@@ -1,5 +1,7 @@
 # Brief: change-proposal-ai-agent
 
+> この文書は discovery（最初の調べ）の時点の記録である。今の要件と設計は requirements.md と design.md が正しく、食い違うところはそちらに従う。
+
 **Parent**: umbrella spec `change-proposal`（[roadmap.md](../change-proposal/roadmap.md)、判断の理由とコード上の事実は [research.md](../change-proposal/research.md)）
 
 ## Problem
