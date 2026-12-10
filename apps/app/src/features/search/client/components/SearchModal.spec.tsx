@@ -11,8 +11,10 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createStore, Provider } from 'jotai';
+import { SWRConfig } from 'swr';
 import { mock } from 'vitest-mock-extended';
 
+import type { ISearchHistory } from '~/features/search/interfaces/search-history';
 import { isSearchScopeChildrenAsDefaultAtom } from '~/states/server-configurations';
 
 import {
@@ -22,6 +24,7 @@ import {
 
 const mocks = vi.hoisted(() => ({
   postSearchHistory: vi.fn(),
+  getSearchHistories: vi.fn(),
   routerPush: vi.fn(),
   routerPathname: { value: '/[[...path]]' },
   setSearchKeyword: vi.fn(),
@@ -39,6 +42,7 @@ vi.mock('next/router', () => ({
 }));
 vi.mock('../services/search-history-api', () => ({
   postSearchHistory: mocks.postSearchHistory,
+  getSearchHistories: mocks.getSearchHistories,
 }));
 vi.mock('~/states/global', async (importOriginal) => ({
   ...(await importOriginal<typeof import('~/states/global')>()),
@@ -88,7 +92,9 @@ const renderOpenedModal = ({
   const store = createStore();
   store.set(isSearchScopeChildrenAsDefaultAtom, isSearchScopeChildrenAsDefault);
   const wrapper = ({ children }: { children: React.ReactNode }) => (
-    <Provider store={store}>{children}</Provider>
+    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+      <Provider store={store}>{children}</Provider>
+    </SWRConfig>
   );
 
   const { result } = renderHook(
@@ -107,6 +113,24 @@ const renderOpenedModal = ({
 
 const recordedKeywords = (): unknown[] =>
   mocks.postSearchHistory.mock.calls.map(([keyword]) => keyword);
+
+const buildHistory = (id: string, keyword: string): ISearchHistory => ({
+  _id: id,
+  keyword,
+  lastSearchedAt: new Date('2026-01-01T00:00:00Z'),
+});
+
+const HISTORY_SECTION_TITLE = 'search_history.title';
+
+const optionTexts = (): (string | null)[] =>
+  screen.getAllByRole('option').map((option) => option.textContent);
+
+// Let the history fetch settle (resolve, reject, or stay pending) before asserting absence
+const flushHistoryFetch = async (): Promise<void> => {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+};
 
 const getInput = (): HTMLInputElement =>
   screen.getByPlaceholderText('Search...');
@@ -147,6 +171,7 @@ describe('SearchModal search history recording', () => {
       lastSearchedAt: new Date(),
     });
     mocks.routerPush.mockResolvedValue(true);
+    mocks.getSearchHistories.mockResolvedValue([]);
   });
 
   describe('Enter', () => {
@@ -346,6 +371,179 @@ describe('SearchModal search history recording', () => {
 
       expect(recordedKeywords()).toEqual(['hello']);
       expect(mocks.routerPush).toHaveBeenCalledWith('/_search?q=hello');
+    });
+  });
+
+  describe('search history section', () => {
+    it('shows up to 10 histories below the search method item for an empty input', async () => {
+      mocks.getSearchHistories.mockResolvedValue(
+        Array.from({ length: 11 }, (_, i) =>
+          buildHistory(`h${i}`, `keyword-${i}`),
+        ),
+      );
+      renderOpenedModal();
+
+      await screen.findByText(HISTORY_SECTION_TITLE);
+
+      const options = optionTexts();
+      expect(options).toHaveLength(11);
+      expect(options[0]).toContain(
+        'search_method_menu_item.only_children_of_this_tree',
+      );
+      expect(options.slice(1)).toEqual(
+        Array.from({ length: 10 }, (_, i) => `historykeyword-${i}`),
+      );
+    });
+
+    it('hides the histories once something is typed, leaving the existing items as before', async () => {
+      mocks.getSearchHistories.mockResolvedValue([
+        buildHistory('h1', 'previous'),
+      ]);
+      renderOpenedModal();
+      await screen.findByText('previous');
+
+      typeKeyword('hello');
+
+      expect(screen.queryByText(HISTORY_SECTION_TITLE)).toBeNull();
+      expect(screen.queryByText('previous')).toBeNull();
+      expect(
+        within(screen.getByTestId('search-all-menu-item')).getByRole('option'),
+      ).toBeTruthy();
+    });
+
+    it.each([
+      {
+        name: 'the fetch fails',
+        setup: () => {
+          mocks.getSearchHistories.mockRejectedValue(new Error('failed'));
+        },
+      },
+      {
+        name: 'the fetch is still loading',
+        setup: () => {
+          mocks.getSearchHistories.mockReturnValue(new Promise(() => {}));
+        },
+      },
+      {
+        name: 'there are no histories',
+        setup: () => {
+          mocks.getSearchHistories.mockResolvedValue([]);
+        },
+      },
+      {
+        name: 'the user is a guest',
+        setup: () => {
+          mocks.currentUser.value = undefined;
+          mocks.getSearchHistories.mockResolvedValue([
+            buildHistory('h1', 'previous'),
+          ]);
+        },
+      },
+      {
+        name: 'the modal is opened on /_private-legacy-pages',
+        setup: () => {
+          mocks.routerPathname.value = '/_private-legacy-pages';
+          mocks.getSearchHistories.mockResolvedValue([
+            buildHistory('h1', 'previous'),
+          ]);
+        },
+      },
+    ])('does not show the history section when $name', async ({ setup }) => {
+      setup();
+      renderOpenedModal();
+
+      await flushHistoryFetch();
+
+      expect(screen.queryByText(HISTORY_SECTION_TITLE)).toBeNull();
+      expect(optionTexts()).toHaveLength(1);
+    });
+
+    it.each([
+      {
+        name: 'the user is a guest',
+        setup: () => {
+          mocks.currentUser.value = undefined;
+        },
+      },
+      {
+        name: 'the modal is opened on /_private-legacy-pages',
+        setup: () => {
+          mocks.routerPathname.value = '/_private-legacy-pages';
+        },
+      },
+    ])('does not request the histories when $name', async ({ setup }) => {
+      setup();
+      renderOpenedModal();
+
+      await flushHistoryFetch();
+
+      expect(mocks.getSearchHistories).not.toHaveBeenCalled();
+    });
+
+    it('keeps the search method item usable when the fetch fails', async () => {
+      mocks.getSearchHistories.mockRejectedValue(new Error('failed'));
+      renderOpenedModal();
+      await flushHistoryFetch();
+
+      fireEvent.click(
+        within(screen.getByTestId('search-prefix-menu-item')).getByRole(
+          'option',
+        ),
+      );
+
+      expect(mocks.routerPush).toHaveBeenCalledWith(
+        `/_search?q=${encodeURIComponent('prefix:/foo/bar ')}`,
+      );
+    });
+  });
+
+  describe('selecting a history', () => {
+    beforeEach(() => {
+      mocks.getSearchHistories.mockResolvedValue([
+        buildHistory('h1', '"exact phrase"'),
+        buildHistory('h2', 'other'),
+      ]);
+    });
+
+    it('searches like Enter, scoped to the current page tree by the children-scope default, and records the stored keyword', async () => {
+      const { status } = renderOpenedModal({
+        isSearchScopeChildrenAsDefault: true,
+      });
+
+      await screen.findByText('"exact phrase"');
+      fireEvent.click(getMenuItem('"exact phrase"'));
+
+      expect(recordedKeywords()).toEqual(['"exact phrase"']);
+      expect(mocks.setSearchKeyword).toHaveBeenCalledWith(
+        'prefix:/foo/bar "exact phrase"',
+      );
+      expect(status().isOpened).toBe(false);
+    });
+
+    it('is selectable with the keyboard right after the search method item', async () => {
+      const { status } = renderOpenedModal();
+      await screen.findByText('"exact phrase"');
+
+      await userEvent.type(getInput(), '{ArrowDown}{ArrowDown}{Enter}');
+
+      expect(recordedKeywords()).toEqual(['"exact phrase"']);
+      expect(mocks.setSearchKeyword).toHaveBeenCalledWith('"exact phrase"');
+      expect(mocks.routerPush).not.toHaveBeenCalled();
+      expect(status().isOpened).toBe(false);
+    });
+
+    it('hands the keyword to the search override when opened from /_search', async () => {
+      mocks.routerPathname.value = '/_search';
+      const onSearchOverride = vi.fn();
+      const { status } = renderOpenedModal({ onSearchOverride });
+
+      await screen.findByText('other');
+      fireEvent.click(getMenuItem('other'));
+
+      expect(recordedKeywords()).toEqual(['other']);
+      expect(onSearchOverride).toHaveBeenCalledWith('other');
+      expect(mocks.setSearchKeyword).not.toHaveBeenCalled();
+      expect(status().isOpened).toBe(false);
     });
   });
 });
