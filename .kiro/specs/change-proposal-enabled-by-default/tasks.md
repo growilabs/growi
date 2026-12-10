@@ -49,3 +49,4 @@
 ## Implementation Notes
 - 新しい worktree では、テストの前に `turbo run build --filter='@growi/app^...'` と apps/app の `pnpm run pre:styles-components`・`pnpm run pre:styles-bulk-export` が要る（生成物が git 管理外のため、無いと結合テストや `UnifiedDiffView.spec.tsx` が読み込めない）。
 - タスク 2: Change Proposal の結合テスト一式（152 ファイル）と、人の保存の通知・Recent Changes・ページ履歴・印の取得のテストは、初期値の変更後もそのまま通った。初期値の無効を暗に前提にしたテストはなかった。AI 機能の設定（`app:aiEnabled`・`isAiReady()`）を読む箇所は、Change Proposal の機能・表示の部品・route の登録のどこにもなかった。
+- タスク 3.2: viewer の research.md は直した。ai-agent の research.md は、PR #12505 が `dev/8.1.x` に入ってから直す（それまで 3.2 は未完了のまま）。
