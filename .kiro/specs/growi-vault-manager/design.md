@@ -67,7 +67,9 @@ Ts.ED v7.x ベースのマイクロサービスとして、`apps/pdf-converter` 
 - `vault_instructions` スキーマの変更（op 種別追加・payload 構造変更）
 - `compose-view` RPC contract の変更（エンドポイント・リクエスト/レスポンス形式）
 - isomorphic-git のメジャーバージョンアップ
-- git binary が container image から外れる事態
+- git binary が container image から外れる事態（木の読み取りも `git cat-file --batch` に依存する）
+- isomorphic-git を上げて、木を読むときの項目名の検査や並び順が変わる場合（`git-tree-object.ts` は 1.38.8 の検査と並び順を写している）
+- container のメモリ上限の既定値や、vault-manager が起動する git の子プロセスを変える場合（heap の上限を上限の 25% にした前提が変わる。research.md の Decision AA）
 - GROWI Revision モデルの `body` フィールド形式変更
 - ページパスエンコーディング規則の変更（既存 clone 履歴との互換破壊）
 - view ref の命名規則（`user-<uid>-view`）を変更する場合（起動時の片付けが消す `anonymous-view` という名前が、利用者の view と衝突しないことを確かめ直す）
@@ -170,7 +172,8 @@ graph TB
 | レイヤー | 選択 / バージョン | 役割 | 備考 |
 |---------|----------------|------|------|
 | HTTP Server | Ts.ED v7.x | DI + lifecycle + HTTP server | pdf-converter と同スタック |
-| Git object I/O | isomorphic-git v1.37.x | blob/tree/commit 書き込み・hash 計算 | pure JS、ネイティブ依存なし |
+| Git object I/O | isomorphic-git v1.38.x | blob/tree/commit 書き込み・hash 計算 | pure JS、ネイティブ依存なし |
+| Git object 読み取り | git binary（`cat-file --batch`） | tree の読み取り | pack 全体を JS のメモリに載せない（research.md の Decision X） |
 | Git protocol | git binary v2.30+ | upload-pack 実行・pack 生成 | container image に `apk add git` |
 | Storage（dev） | local filesystem | bind mount | docker-compose で共有 volume |
 | Storage（Cloud） | Filestore（GCP managed NFS）必須 | bare repo 物理配置 | POSIX semantics + atomic rename 必須 |
@@ -190,7 +193,7 @@ apps/growi-vault-manager/
 ├── docker/
 │   ├── Dockerfile                            # build: node:24-bookworm / release: dhi.io dev (git binary)
 │   ├── Dockerfile.dockerignore               # build-context trimming
-│   └── docker-entrypoint.ts                  # root prepares /data repo, then drops to node (uid 1000)
+│   └── docker-entrypoint.ts                  # root prepares /data repo, sets the heap limit, then drops to node (uid 1000)
 ├── src/
 │   ├── server.ts                             # Ts.ED bootstrap + DI container
 │   ├── controllers/
@@ -206,6 +209,8 @@ apps/growi-vault-manager/
 │   │   ├── vault-namespace-builder.ts       # instruction → blob/tree/commit + ref 更新
 │   │   ├── vault-view-composer.ts           # 複数 namespace tree merge → user view ref
 │   │   ├── vault-repo-storage.ts            # bare repo 物理操作の抽象（git object I/O）
+│   │   ├── git-cat-file-reader.ts           # 長く動かす `git cat-file --batch` 1 本で object を読む
+│   │   ├── git-tree-object.ts               # tree object の解析（項目名の検査と並び順は isomorphic-git と同じ）
 │   │   ├── vault-path-mapper.ts             # ページパス → base filePath（エンコード・orphan、suffix なし）
 │   │   ├── vault-tree-normalizer.ts         # merged tree の compose-time 正規化（大小衝突 suffix）
 │   │   ├── vault-blob-hasher.ts             # isomorphic-git hashObject
@@ -679,7 +684,7 @@ class NamespaceStateNotRecordedError extends Error {
 
 - **upsert / remove**: `VaultPathMapper.map` で filePath を求め、blob write（content-addressed・既存 OID は no-op）→ tree を root まで再計算 → commit → `updateRef` → `vault_namespace_state.upsert({ version++ })`
 - **upsert の revision が見つからない場合**: 例外を投げる。instruction は失敗として扱われ、方針に従って再試行され、使い切れば諦められる
-- **bulk-upsert**: revisions を `$in` 1 クエリで取得し、blob hash/write を並列（concurrency 16）化。全 entry を 1 度の tree rebuild・1 commit・1 ref update に集約する（N entries でも state は 1 step）。revision を取得したあと、entry を「revision が見つかった」「見つからなかった」に分ける。判定は本文の中身ではなく revision の有無で行うので、本文が空の文字列である revision は「見つかった」に入り、空のファイルとして書かれる。見つからなかった entry は tree の変更に含めない（ファイルを書かず、既存のファイルにも手を加えない）。見つからなかった entry が 1 件以上あれば、warn を 1 回出す（`{ instructionId, missingCount, missingRevisionIds }`、メッセージは `bulk-upsert: skipped entries whose revision was not found`）。見つかった entry が 0 件なら、commit を作らずに戻る（`/trash/` だけの instruction と同じ扱い。ref も `vault_namespace_state` も変えない）。commit message の件数（`N entries`、`entryCount`）は、実際に書いた entry の件数である。理由は research.md の Decision V
+- **bulk-upsert**: revisions を `$in` 1 クエリの lean な cursor で 50 件ずつ読み、読みながら本文を blob に書く（同時に書くのは 16 件まで）。手元に残すのは revision ID と blob の ID の対応だけで、本文はまとめて持たない（research.md の Decision Z）。blob の書き込みが失敗したら、cursor の読み取りをやめ、書き込み中のものを待ってから instruction を失敗させる（commit は作らない）。全 entry を 1 度の tree rebuild・1 commit・1 ref update に集約する（N entries でも state は 1 step）。tree は、変わるディレクトリごとに 1 回だけ読み、1 回だけ書く。結果の tree は entry を 1 件ずつ順に反映した場合と同じで、同じファイルを 2 回書く entry があれば後の方が残る（research.md の Decision Y）。entry は instruction の順に反映し、revision が届いた順には従わない。revision を取得したあと、entry を「revision が見つかった」「見つからなかった」に分ける。判定は本文の中身ではなく revision の有無で行うので、本文が空の文字列である revision は「見つかった」に入り、空のファイルとして書かれる。見つからなかった entry は tree の変更に含めない（ファイルを書かず、既存のファイルにも手を加えない）。見つからなかった entry が 1 件以上あれば、warn を 1 回出す（`{ instructionId, missingCount, missingRevisionIds }`、メッセージは `bulk-upsert: skipped entries whose revision was not found`）。見つかった entry が 0 件なら、commit を作らずに戻る（`/trash/` だけの instruction と同じ扱い。ref も `vault_namespace_state` も変えない）。commit message の件数（`N entries`、`entryCount`）は、実際に書いた entry の件数である。理由は research.md の Decision V
 - **rename-prefix**: `oldFilePrefix` の subtree を抽出し、`newFilePrefix` へ移す。移動先ディレクトリが既にあれば再帰的に合成し、同名の項目は移動先の側を残す（research.md Decision I）。自分の配下への rename では、`newPrefix` に対応するページ自身のファイルを移動せずその位置に残す。blob は再書き込み不要（content-addressing で OID 不変）
 - **reset-all**: `payload.namespace` は **undefined**（特定 namespace を対象としない全体操作）。`refs/namespaces/` の下を丸ごと消し、`vault_namespace_state` / `vault_user_views` を wipe するが、**object pool は保持**し後続 upsert で content-addressing により再利用する。消す対象を `vault_namespace_state` の記録から決めないのは、`updateRef` と state の記録の間で失敗した namespace の ref が残り、再構築後の書き込みがその古い tree の上に積まれて、削除済みのページが残るため。view の ref と HEAD も同じく消える（`vault_user_views` も消すので、次の合成で作り直される）。`refs/vault/sparse-filters/` は `refs/namespaces/` の外にあるので残る。ロックは `vault_namespace_state` にある namespace を押さえる（`reset-all` と重なりうる書き込みは squash だけで、squash は state の記録をもとにロックするため）
 
@@ -763,7 +768,8 @@ interface VaultRepoStorage {
   writeBlob(content: Buffer): Promise<string>;   // returns OID
   writeTree(entries: ReadonlyArray<TreeEntry>): Promise<string>;
   writeCommit(opts: CommitOptions): Promise<string>;
-  readTree(oid: string): Promise<ReadonlyArray<TreeEntry>>;
+  readTree(oid: string): Promise<ReadonlyArray<TreeEntry>>;   // commit・注釈付き tag は tree までたどる
+  releaseObjectReader(): void;   // 読み取り用の git を入れ替える（gc の後と停止時）
 
   // ref 操作（POSIX atomic rename ベース）
   updateRef(refPath: string, newOid: string): Promise<void>;
@@ -794,6 +800,10 @@ interface CommitOptions {
   readonly committer: { readonly name: string; readonly email: string; readonly timestamp: number };
 }
 ```
+
+**`readTree`**: isomorphic-git ではなく、repo ごとに 1 本、長く動かす `git -c core.deltaBaseCacheLimit=8m -c core.packedGitLimit=32m -c core.packedGitWindowSize=4m cat-file --batch` で読む（research.md の Decision X）。子プロセスは最初の読み取りで起動する。要求は送った順に答えが返るので、待ち行列も送った順に処理する。出力の見出し行（`<oid> <type> <size>` または `<oid> missing`）と tree の形式（mode、名前、20 バイトの object ID）は自前で解析する。返す項目は isomorphic-git の `readTree` と同じにする：mode の `40000` は `040000` と読み、名前の文字列順に並べ、isomorphic-git が拒否する名前（`.`、`..`、`.git` とその NTFS・HFS+ での別名、`/` や `\` を含む名前）を含む tree は例外にする。`missing` は「無い」という答えなので、やり直さない。子プロセスが終了したら、答えを待っていた要求を新しい子プロセスで 1 回だけやり直し、それでも失敗したらその要求を失敗させる。
+
+**`releaseObjectReader`**: 今の子プロセスの標準入力を閉じる。子プロセスは送られた要求に答えてから終了し、次の読み取りは新しい子プロセスが受ける。VaultMaintenanceScheduler は gc の後（gc が失敗した場合も）に呼ぶ。動き続ける子プロセスは、gc が置き換えた古い pack を mmap したまま持ち続けるため。vault-manager の停止時にも呼ぶ。
 
 **`deleteNamespace`**: `git --git-dir <repo> update-ref -d refs/namespaces/<ns>/refs/heads/main` で ref を消し、その後で `refs/namespaces/<ns>/` のディレクトリ（HEAD ファイルを含む）を消す。ref が loose ファイルにある場合も `packed-refs` の中にある場合も消え、`packed-refs` の中のほかの ref は変えない。ほかの namespace と `refs/vault/sparse-filters/` には触れない。対象が無ければ何もしない。`readRef` を使わないので、`packed-refs` がある repo でも動く。ref を git で消す理由は research.md の Decision H を参照。
 
@@ -912,11 +922,11 @@ interface MaintenanceStatus {
 | ジョブ | トリガ | 動作 |
 |--------|--------|------|
 | **Squash** | commit 数 > N（デフォルト 1000）**または** 経過時間 > T（デフォルト 1h）。5 分間隔チェック。ただし前回の squash（または最初の commit）の後に書き込みがなければ何もしない | 現 tree OID を取得 → `parents: []` の新 commit → `updateRef` → `vault_namespace_state.version` を 1 に戻す |
-| **GC** | 24h ごと **または** loose object 数 > L（デフォルト 50,000） | `git -c gc.packRefs=false gc --prune=2.weeks.ago` を spawn |
+| **GC** | 24h ごと **または** loose object 数 > L（デフォルト 50,000） | `git -c gc.packRefs=false gc --prune=2.weeks.ago` を spawn し、終わったら（失敗しても）`VaultRepoStorage.releaseObjectReader()` を呼ぶ |
 
 **ref は常に loose ファイルで保つ**: `VaultRepoStorage` の `readRef` / `updateRef` は ref ファイルを直接読み書きし、`packed-refs` を見ない。gc が ref を `packed-refs` にまとめると namespace の HEAD が「無い」と読まれ、次の instruction がその 1 ページだけの root commit で namespace を置き換えてしまう。そのため gc は `gc.packRefs=false` で実行する。それでも `packed-refs` がある場合（過去の gc や手作業の gc）は、ref を戻さずに再構築を求める。`init()` は再構築を促す error ログを出し、`readRef` は例外を投げる（instruction・view の合成・squash が失敗する）。`packed-refs` があるかどうかを確かめられないとき（ファイルが無いことを示す ENOENT 以外のエラー。NFS の一時的な I/O エラーなど）も、同じく読ませずにそのエラーを投げる。squash は名前空間ごとに失敗させず、tick の最初に `packed-refs` の有無を確かめて、squash の確認全体を 1 回だけ失敗させる（error ログは tick ごとに 1 件。名前空間の数だけログが出るのを避ける）。gc の確認はそのまま続ける。view の合成は、合成済みの view をそのまま返せる場合（ref を読まない場合）でも同じ例外を投げる。合成済みの view が、すでに 1 ページに置き換わった名前空間から作られている可能性があるため。loose ファイルがある ref も読ませないのは、過去の gc の後の書き込みで、その名前空間がそのページ 1 件に置き換わっている可能性があるため。`packed-refs` の ref を起動時に loose へ戻さないのは、再構築（`reset-all`）で消したはずの namespace ref も `packed-refs` に残ることがあり、ref だけでは生きている ref と区別できないため。再構築の `reset-all` は `packed-refs` の namespace ref を消し（sparse filter の ref などそれ以外は loose ファイルとして残す）、DB から作り直す。`packed-refs` を消すのは `reset-all` の最後にする。loose ファイルの ref・state・view の記録の削除や、未処理 instruction の処理済み化が途中で失敗したときに、`packed-refs` が残って ref が読めないままになるようにするため（先に消すと、1 ページに置き換わった loose ファイルの ref が読める状態で残る）。再構築より前に出されて未処理のまま残った instruction は、`reset-all` が処理済みにする（`supersedeUnprocessedBefore`。諦めた instruction は条件から外れるので、`abandonedAt` のまま変えず、`processedAt` も入れない）。残すと、再構築の後の起動時に古い instruction が再実行され、ページが古い版に戻ったり、削除・権限変更が取り消されたりする
 
-**書き込みのない namespace は squash し直さない**: squash は、ロックの中で HEAD を読み、`vault_namespace_state` の `version` が 1 で、かつ `commitOid` が HEAD と同じなら何もしない。経過時間の条件は `updatedAt` で判定するので、書き込みのない namespace は毎回この条件に当たる。そのたびに squash すると、tree は同じなのに commit OID だけが変わり、その namespace を含む view がすべて作り直される。`version` が 1 になるのは最初の commit と squash の直後だけで、どちらも親なし commit なので、この 2 つが成り立てば履歴は commit 1 つである。HEAD の commit を git から読んで親の有無を確かめる方法は採らない。何もしないと判定した namespace は `updatedAt` が変わらず 5 分ごとに判定し直すことになり、commit が pack に入っていると、isomorphic-git はそのたびに pack ファイル全体を読むため。`commitOid` も比べるのは、state の記録が ref とずれている場合（`updateRef` の後で state の更新に失敗した場合）に squash して、ずれを直すため
+**書き込みのない namespace は squash し直さない**: squash は、ロックの中で HEAD を読み、`vault_namespace_state` の `version` が 1 で、かつ `commitOid` が HEAD と同じなら何もしない。経過時間の条件は `updatedAt` で判定するので、書き込みのない namespace は毎回この条件に当たる。そのたびに squash すると、tree は同じなのに commit OID だけが変わり、その namespace を含む view がすべて作り直される。`version` が 1 になるのは最初の commit と squash の直後だけで、どちらも親なし commit なので、この 2 つが成り立てば履歴は commit 1 つである。HEAD の commit を git から読んで親の有無を確かめる方法は採らない。何もしないと判定した namespace は `updatedAt` が変わらず 5 分ごとに判定し直すことになり、そのたびに git から commit を読むことになるため。`commitOid` も比べるのは、state の記録が ref とずれている場合（`updateRef` の後で state の更新に失敗した場合）に squash して、ずれを直すため
 
 **再利用する object は更新時刻を新しくする**: `writeBlob` / `writeTree` / `writeCommit` は、書き込みの後でその loose object の更新時刻を現在時刻にする。isomorphic-git は同じ object の loose ファイルがすでにあると書き込みを省き、更新時刻も変えない。そのままだと、2 週間より古く、どの ref からもたどれない object を書き込みが再利用した後、ref がそれを指す前に `gc --prune=2.weeks.ago` が走ると、その object が消される（bulk-upsert は blob をすべて書き終えてから tree と commit を作るので、この間隔は長くなりうる）。git 自身も既存の object を再利用するときに更新時刻を新しくしている。更新時刻を変えようとした時点で loose ファイルが無ければ（prune が直前に消した場合）、もう一度書き込む。pack の中にしかない object は、isomorphic-git が loose ファイルを新しく書くので、追加の処理は要らない（実測は research.md の「gc と object の再利用」）
 
@@ -1171,6 +1181,18 @@ git binary が pack 生成・delta 圧縮・転送を担当するため、vault-
 | vault-manager Node.js プロセス（per request） | < 50MB |
 | git upload-pack 子プロセス（per request） | 10–50MB |
 | pack ファイルサイズ（10K ページ、delta 圧縮後） | 推定 30–50MB |
+
+### instruction 処理時のメモリ
+
+初期構築では 1,000 ページの `bulk-upsert` が続けて届く。vault-manager の Node.js プロセスのメモリを決めるのは次の 3 つで、それぞれ上で述べた形にしてある（実測は research.md の「pack からの読み取りとメモリ」）。
+
+| 観点 | 形 |
+|------|-----|
+| tree の読み取り | `git cat-file --batch` に任せ、pack を JS のメモリに載せない。子プロセス自身も cache の上限を小さくして起動する |
+| revision の本文 | cursor から読みながら blob に書き、まとめて持たない |
+| V8 の heap | entrypoint が `--max-heap-size` を渡す。`V8_MAX_HEAP_SIZE`（MB）があればその値、無ければ container のメモリ上限の 25%、どちらも無ければ Node.js の既定値（research.md の Decision AA） |
+
+gc 中は `git gc` の子プロセス（pack-objects など）も同じ上限の中でメモリを使う。
 
 ### ストレージ要件
 
