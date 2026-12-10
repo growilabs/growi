@@ -707,7 +707,7 @@ Independent of B4/B5.
     counts, the share of pages the 160 KiB cap skips and the duration for a given wiki remain
     estimates.
 
-- [ ] B3.5 Index the descendants of a recursive duplicate
+- [x] B3.5 Index the descendants of a recursive duplicate
   - Gap found in review of B2.2. A recursive duplicate bulk-inserts the copied descendants
     (`copyDescendantBatch` → `Page.insertMany` in
     `server/service/page/duplicate/copy-descendant-batch.ts`, shared by the v5 and v4 flows) and
