@@ -1,5 +1,6 @@
 import type {
   ISearchHistory,
+  ListSearchHistoriesResponseBody,
   RecordSearchHistoryRequestBody,
   RecordSearchHistoryResponseBody,
 } from '~/features/search/interfaces/search-history';
@@ -36,4 +37,12 @@ export const postSearchHistory = async (
     requestConfig,
   );
   return data.searchHistory;
+};
+
+export const getSearchHistories = async (): Promise<ISearchHistory[]> => {
+  const { data } = await axios.get<ListSearchHistoriesResponseBody>(
+    SEARCH_HISTORY_API_PATH,
+    requestConfig,
+  );
+  return data.searchHistories;
 };
