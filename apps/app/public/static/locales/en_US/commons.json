@@ -68,6 +68,9 @@
     "only_children_of_this_tree": "Only children of this tree",
     "exact_mutch": "Exact match"
   },
+  "search_history": {
+    "title": "Search history"
+  },
   "share_links": {
     "Share Link": "Share Link",
     "Page Path": "Page Path",

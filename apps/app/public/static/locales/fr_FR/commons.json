@@ -68,6 +68,9 @@
     "only_children_of_this_tree": "Enfants de cet arbre",
     "exact_mutch": "Correspondance exacte"
   },
+  "search_history": {
+    "title": "Historique de recherche"
+  },
   "share_links": {
     "Share Link": "Liens de partage",
     "Page Path": "Chemin de la page",

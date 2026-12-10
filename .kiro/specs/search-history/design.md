@@ -502,13 +502,13 @@ export type DownshiftItem = NavigateItem | SearchItem;
 | Requirements | 1.1–1.9, 2.3, 2.8, 5.4, 6.1, 8.2, 8.4, 9.2, 9.3, 9.4, 10.3, 10.4, 10.6 |
 
 **Responsibilities & Constraints**
-- 履歴の有効・無効: `isSearchHistoryEnabled = !SEARCH_HISTORY_DISABLED_PATHNAMES.includes(router.pathname)`。`SEARCH_HISTORY_DISABLED_PATHNAMES` は `['/_private-legacy-pages']` で、`SearchModal.tsx` に置く（1.8, 8.7）。モーダルを開く経路（`SearchControl`、ショートカットキー `/`、ナビゲーションの検索欄など）には依存しないため、モーダルの状態（`states/modal/search.ts`）や `open()` の引数は変えない。入口が増えても判定が漏れない。
-- `recordSearch(keyword: string): void` — `currentUser != null && isSearchHistoryEnabled` で、かつ `toSearchHistoryKeyword(keyword) != null` のときだけ、`recordSearchHistory(normalized)` を呼ぶ。待たない。外側の `SearchModal` で 1 つだけ `useCallback` で作り、`searchHandler` から直接呼ぶ。`SearchModalSubstance`（`onSelect` を持つ側）には `onRecordSearch` prop として渡し、記録の判定が 2 か所に複製されないようにする。
+- 履歴の有効・無効: `isSearchHistoryEnabled = currentUser != null && !SEARCH_HISTORY_DISABLED_PATHNAMES.includes(router.pathname)`。記録と一覧の取得・表示はこの 1 つの値で判定し、ゲストと履歴を使わないページの判定が食い違わないようにする（5.4, 8.6）。`SEARCH_HISTORY_DISABLED_PATHNAMES` は `['/_private-legacy-pages']` で、`SearchModal.tsx` に置く（1.8, 8.7）。モーダルを開く経路（`SearchControl`、ショートカットキー `/`、ナビゲーションの検索欄など）には依存しないため、モーダルの状態（`states/modal/search.ts`）や `open()` の引数は変えない。入口が増えても判定が漏れない。
+- `recordSearch(keyword: string): void` — `isSearchHistoryEnabled` で、かつ `toSearchHistoryKeyword(keyword) != null` のときだけ、`recordSearchHistory(normalized)` を呼ぶ。待たない。外側の `SearchModal` で 1 つだけ `useCallback` で作り、`searchHandler` から直接呼ぶ。`SearchModalSubstance`（`onSelect` を持つ側）には `onRecordSearch` prop として渡し、記録の判定が 2 か所に複製されないようにする。
 - `searchHandler(keyword)` — 先頭で `recordSearch(keyword)` を呼んでから、既存の処理（`onSearchOverride` の呼び出し、または `prefix:` を付けて `setSearchKeyword`）を行う。
 - `onSelect(item)`:
   - `type === 'search'` → `onSearch(item.keyword)`（= `searchHandler`）を呼び、モーダルを閉じる（9.2〜9.4）。
   - `type === 'navigate'` → `historyKeyword` があれば `recordSearch(historyKeyword)` を呼び、`router.push(url)` の後でモーダルを閉じる（既存どおり）。
-- 履歴セクション: `searchInput.trim() === ''` のときだけ、`SearchMethodMenuItem` と `SearchResultMenuItem` の間に `SearchHistoryMenuItems` を置き、`startIndex = getSearchMethodMenuItemCount('')`（= 1）を渡す（8.2, 8.4）。空入力のときは `SearchResultMenuItem` が何も描画しないので、既存項目の index は変わらない。
+- 履歴セクション: `searchInput.trim() === ''` のときだけ、`SearchMethodMenuItem` と `SearchResultMenuItem` の間に `SearchHistoryMenuItems` を置き、`startIndex = getSearchMethodMenuItemCount(searchInput)`（空入力では 1）を渡す（8.2, 8.4）。空入力のときは `SearchResultMenuItem` が何も描画しないので、既存項目の index は変わらない。
 - `handleDelete(history)`: 削除ボタンと Delete キーの両方が使う、ただ 1 つの削除処理。`remove(history._id)` を呼び、同時に `nextHighlightedIndexAfterDelete(...)` の結果を Downshift の `setHighlightedIndex` に渡す（キーボードでハイライト中にボタンで消した場合も、ハイライトが範囲外に残らない）。`remove` の reject は `toastError(t('search_history.delete_failed'))` で知らせる（10.6）。モーダルは閉じない（10.4）。
 - Delete キー: `SearchForm` に `onKeyDown` を渡す。`e.key === 'Delete'` で、`resolveHighlightedHistory(highlightedIndex, startIndex, visibleHistories)` が項目を返すときだけ、`e.nativeEvent.preventDownshiftDefault = true` と `e.preventDefault()` を実行し、`handleDelete` を呼ぶ（10.3）。
 
@@ -554,7 +554,7 @@ export const useSWRxSearchHistories: (
   isEnabled: boolean,
 ) => SWRResponseWithUtils<SearchHistoriesUtils, ISearchHistory[], Error>;
 ```
-- キーは `isEnabled ? '/search-history' : null`。`isEnabled = currentUser != null && isSearchHistoryEnabled`（`SearchModal` が表示中のページから決めた値、8.6, 8.7）。
+- キーは `isEnabled ? '/search-history' : null`。`isEnabled` は `SearchModal` の `isSearchHistoryEnabled`（ログインの有無と表示中のページから決めた値、8.6, 8.7）。
 - fetcher は `search-history-api` の `getSearchHistories()` を使い、keyword が Date に変換されない経路で一覧を受け取る。
 - `SearchModalSubstance` はモーダルを開くたびにマウントされる。SWR のオプションに `revalidateOnMount: true` を明示し、グローバルの SWR 設定に左右されずに、開いた時点の最新を取得する（8.3）。
 - `remove(id)` は `mutate(deleteFn, { optimisticData: (current) => (current ?? []).filter((h) => h._id !== id), rollbackOnError: true, populateCache: false, revalidate: false })` を使う（10.5, 10.6）。`optimisticData` は関数の形にし、呼び出し時点のキャッシュを基準にする（続けて削除したときに、前の削除が巻き戻らないように）。
@@ -597,7 +597,7 @@ type Props = {
   onDelete: (history: ISearchHistory) => void;
 };
 ```
-- `histories` が空なら何も描画しない（8.5, 8.8, 10.7）。`SearchModal` は、取得に失敗したとき（`error`）や読み込み中は空配列を渡す。
+- `histories` が空なら何も描画しない（8.5, 8.8, 10.7）。`SearchModal` は、取得に失敗したとき（`error`）や、まだ一度も取得していない読み込み中（`data` が未取得）は空配列を渡す。前回のキャッシュがあるときは、再検証の完了を待たずにそれを表示する（記録の応答で先頭は更新済み、8.3）。
 - 各項目は `SearchMenuItem` に `{ type: 'search', keyword }` を渡して描画する（9.1）。アイコンは `history`（Material Symbols）にする。
 - 削除ボタン: `type="button"`、`tabIndex={-1}`、`aria-label={t('search_history.delete_aria_label', { keyword })}`。`onMouseDown` で `preventDefault`（入力欄のフォーカスを保つ）、`onClick` で `stopPropagation` してから `onDelete(history)` を呼ぶ。これにより、Downshift の項目選択は起きない（10.1, 10.2, 10.4）。
 - セクションの見出しは `t('search_history.title')`。

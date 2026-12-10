@@ -67,6 +67,9 @@
     "only_children_of_this_tree": "この階層下の子ページのみ",
     "exact_mutch": "キーワードに完全一致した文字を含むページのみ"
   },
+  "search_history": {
+    "title": "検索履歴"
+  },
   "share_links": {
     "Share Link": "共有用リンク",
     "Page Path": "ページパス",

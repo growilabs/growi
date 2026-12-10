@@ -19,8 +19,14 @@ import {
   useSearchModalActions,
   useSearchModalStatus,
 } from '../states/modal/search';
+import {
+  SEARCH_HISTORY_DISPLAY_LIMIT,
+  useSWRxSearchHistories,
+} from '../stores/search-history';
+import { getSearchMethodMenuItemCount } from '../utils/search-menu-index';
 import { SearchForm } from './SearchForm';
 import { SearchHelp } from './SearchHelp';
+import { SearchHistoryMenuItems } from './SearchHistoryMenuItems';
 import { SearchMethodMenuItem } from './SearchMethodMenuItem';
 import { SearchResultMenuItem } from './SearchResultMenuItem';
 
@@ -30,18 +36,31 @@ const SEARCH_HISTORY_DISABLED_PATHNAMES: readonly string[] = [
 ];
 
 type Props = {
+  isSearchHistoryEnabled: boolean;
   onSearch: (keyword: string) => void;
   onRecordSearch: (keyword: string) => void;
 };
 
 const SearchModalSubstance = (props: Props): JSX.Element => {
-  const { onSearch, onRecordSearch } = props;
-
-  const [searchInput, setSearchInput] = useState('');
+  const { isSearchHistoryEnabled, onSearch, onRecordSearch } = props;
 
   const searchModalData = useSearchModalStatus();
+
+  // Start from the given keyword so the first render does not briefly show the history section
+  const [searchInput, setSearchInput] = useState(
+    searchModalData?.searchKeyword ?? '',
+  );
   const { close: closeSearchModal } = useSearchModalActions();
   const router = useRouter();
+
+  // Mounted only while the modal is open, so each opening refetches the latest histories
+  const { data: searchHistories, error: searchHistoriesError } =
+    useSWRxSearchHistories(isSearchHistoryEnabled);
+  // SWR keeps the previous data when a revalidation fails, so the error must be checked too
+  const visibleSearchHistories =
+    searchInput.trim().length === 0 && searchHistoriesError == null
+      ? (searchHistories ?? []).slice(0, SEARCH_HISTORY_DISPLAY_LIMIT)
+      : [];
 
   const changeSearchTextHandler = useCallback((searchText: string) => {
     setSearchInput(searchText);
@@ -49,7 +68,9 @@ const SearchModalSubstance = (props: Props): JSX.Element => {
 
   const selectSearchMenuItemHandler = useCallback(
     async (selectedItem: DownshiftItem) => {
-      if (selectedItem.type !== 'navigate') {
+      if (selectedItem.type === 'search') {
+        onSearch(selectedItem.keyword);
+        closeSearchModal();
         return;
       }
       if (selectedItem.historyKeyword != null) {
@@ -58,7 +79,7 @@ const SearchModalSubstance = (props: Props): JSX.Element => {
       await router.push(selectedItem.url);
       closeSearchModal();
     },
-    [closeSearchModal, onRecordSearch, router],
+    [closeSearchModal, onRecordSearch, onSearch, router],
   );
 
   const submitHandler = useCallback(() => {
@@ -139,6 +160,12 @@ const SearchModalSubstance = (props: Props): JSX.Element => {
                 searchKeyword={searchInput}
                 getItemProps={getItemProps}
               />
+              <SearchHistoryMenuItems
+                histories={visibleSearchHistories}
+                startIndex={getSearchMethodMenuItemCount(searchInput)}
+                activeIndex={highlightedIndex}
+                getItemProps={getItemProps}
+              />
               <SearchResultMenuItem
                 activeIndex={highlightedIndex}
                 searchKeyword={searchInput}
@@ -165,13 +192,13 @@ const SearchModal = (): JSX.Element => {
   const currentPagePath = useCurrentPagePath();
   const currentUser = useCurrentUser();
   const router = useRouter();
-  const isSearchHistoryEnabled = !SEARCH_HISTORY_DISABLED_PATHNAMES.includes(
-    router.pathname,
-  );
+  const isSearchHistoryEnabled =
+    currentUser != null &&
+    !SEARCH_HISTORY_DISABLED_PATHNAMES.includes(router.pathname);
 
   const recordSearch = useCallback(
     (keyword: string) => {
-      if (currentUser == null || !isSearchHistoryEnabled) {
+      if (!isSearchHistoryEnabled) {
         return;
       }
       const historyKeyword = toSearchHistoryKeyword(keyword);
@@ -180,7 +207,7 @@ const SearchModal = (): JSX.Element => {
       }
       recordSearchHistory(historyKeyword);
     },
-    [currentUser, isSearchHistoryEnabled],
+    [isSearchHistoryEnabled],
   );
 
   const searchHandler = useCallback(
@@ -221,6 +248,7 @@ const SearchModal = (): JSX.Element => {
     >
       {isOpened && (
         <SearchModalSubstance
+          isSearchHistoryEnabled={isSearchHistoryEnabled}
           onSearch={searchHandler}
           onRecordSearch={recordSearch}
         />
