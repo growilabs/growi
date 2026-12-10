@@ -158,11 +158,50 @@ async function removeEntryFromTree(
   return VaultRepoStorage.writeTree(updated);
 }
 
+/** A directory being rebuilt: its entries, and the subdirectories that change. */
+interface DirectoryUpdate {
+  readonly entries: Map<string, TreeEntry>;
+  readonly changedDirs: Map<string, DirectoryUpdate>;
+}
+
+function directoryUpdate(entries: ReadonlyArray<TreeEntry>): DirectoryUpdate {
+  return {
+    entries: new Map(entries.map((e) => [e.path, e])),
+    changedDirs: new Map(),
+  };
+}
+
 /**
- * Applies a batch of (filePath, blobOid) pairs to a tree in a single
- * bottom-up rebuild.  Each entry is applied sequentially to accumulate
- * the mutations; the caller is responsible for computing blobs in
- * parallel beforehand.
+ * Starts rebuilding the directory `entry` names. Like upsertEntryInTree, a
+ * file of the same name gives way to a new, empty directory.
+ */
+async function openDirectory(
+  entry: TreeEntry | undefined,
+): Promise<DirectoryUpdate> {
+  return directoryUpdate(
+    entry?.type === 'tree' ? await VaultRepoStorage.readTree(entry.oid) : [],
+  );
+}
+
+/** Writes the changed subdirectories bottom-up, then the directory itself. */
+async function writeDirectoryUpdate(dir: DirectoryUpdate): Promise<string> {
+  const childOids = await Promise.all(
+    [...dir.changedDirs].map(
+      async ([name, child]) =>
+        [name, await writeDirectoryUpdate(child)] as const,
+    ),
+  );
+  for (const [name, oid] of childOids) {
+    dir.entries.set(name, { mode: '040000', path: name, oid, type: 'tree' });
+  }
+  return VaultRepoStorage.writeTree([...dir.entries.values()]);
+}
+
+/**
+ * Upserts a batch of (filePath, blobOid) pairs and returns the new root tree.
+ * Each changed directory is read and written once, whatever the number of
+ * files in it; the result equals upserting the files one by one, in order
+ * (see research.md, Decision Y).
  *
  * @param rootEntries - Starting root tree entries (may be empty for a new namespace).
  * @param patches     - List of (filePath, blobOid) to upsert.
@@ -172,21 +211,32 @@ async function applyPatchesToTree(
   rootEntries: ReadonlyArray<TreeEntry>,
   patches: ReadonlyArray<{ filePath: string; blobOid: string }>,
 ): Promise<string> {
-  let currentEntries: ReadonlyArray<TreeEntry> = rootEntries;
+  const root = directoryUpdate(rootEntries);
 
   for (const { filePath, blobOid } of patches) {
     const segments = filePath.split('/');
-    // biome-ignore lint/performance/noAwaitInLoops: tree updates are intentionally sequential — each depends on the previous result
-    const newTreeOid = await upsertEntryInTree(
-      currentEntries,
-      segments,
-      blobOid,
-    );
-    currentEntries = await VaultRepoStorage.readTree(newTreeOid);
+    const fileName = segments[segments.length - 1];
+    let dir = root;
+    for (const name of segments.slice(0, -1)) {
+      let child = dir.changedDirs.get(name);
+      if (child == null) {
+        // biome-ignore lint/performance/noAwaitInLoops: each level must be read before descending into it
+        child = await openDirectory(dir.entries.get(name));
+        dir.changedDirs.set(name, child);
+      }
+      dir = child;
+    }
+    // A later file replaces a directory of the same name, as a later upsert would.
+    dir.changedDirs.delete(fileName);
+    dir.entries.set(fileName, {
+      mode: '100644',
+      path: fileName,
+      oid: blobOid,
+      type: 'blob',
+    });
   }
 
-  // If patches is empty, write an empty tree so we always return an OID.
-  return VaultRepoStorage.writeTree([...currentEntries]);
+  return writeDirectoryUpdate(root);
 }
 
 // ---------------------------------------------------------------------------
