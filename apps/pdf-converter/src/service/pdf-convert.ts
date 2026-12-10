@@ -324,36 +324,41 @@ class PdfConvertService implements OnInit {
         });
       });
 
-      // Navigate to the file (not setContent) so the page's relative
-      // <link rel="stylesheet" href="…/_bulk-export.css"> resolves against the
-      // file's location on disk. waitUntil 'load' ensures the stylesheet has
-      // loaded before the PDF is rendered.
-      // pathToFileURL handles spaces/Unicode in page paths correctly.
-      await page.goto(pathToFileURL(htmlFilePath).href, { waitUntil: 'load' });
-      await page.addStyleTag({
-        content: `
+      try {
+        // Navigate to the file (not setContent) so the page's relative
+        // <link rel="stylesheet" href="…/_bulk-export.css"> resolves against the
+        // file's location on disk. waitUntil 'load' ensures the stylesheet has
+        // loaded before the PDF is rendered.
+        // pathToFileURL handles spaces/Unicode in page paths correctly.
+        await page.goto(pathToFileURL(htmlFilePath).href, {
+          waitUntil: 'load',
+        });
+        await page.addStyleTag({
+          content: `
           body {
             font-family: 'Lato', 'IPAGothic', 'Noto Sans CJK';
           }
         `,
-      });
-      await page.emulateMediaType('screen');
-      const pdfResult = await page.pdf({
-        margin: {
-          top: '100px',
-          right: '50px',
-          bottom: '100px',
-          left: '50px',
-        },
-        printBackground: true,
-        format: 'A4',
-      });
-      if (blockedRequestCount > 0) {
-        this.logger.warn(
-          `Blocked ${blockedRequestCount} request(s) from exported HTML: ${htmlFilePath}`,
-        );
+        });
+        await page.emulateMediaType('screen');
+        return await page.pdf({
+          margin: {
+            top: '100px',
+            right: '50px',
+            bottom: '100px',
+            left: '50px',
+          },
+          printBackground: true,
+          format: 'A4',
+        });
+      } finally {
+        // in finally: a failed conversion is when the count is needed most
+        if (blockedRequestCount > 0) {
+          this.logger.warn(
+            `Blocked ${blockedRequestCount} request(s) from exported HTML: ${htmlFilePath}`,
+          );
+        }
       }
-      return pdfResult;
     });
   }
 
