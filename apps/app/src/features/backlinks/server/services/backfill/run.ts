@@ -6,6 +6,7 @@ import { prisma } from '~/utils/prisma';
 
 import type { BackfillScope } from '../../../interfaces/backfill-start-request';
 import {
+  BACKFILL_RETRY_DELAYS_MS,
   BackfillScopeKind,
   type BacklinksBackfillProgressData,
 } from '../../../interfaces/page-link-backfill';
@@ -15,7 +16,6 @@ import { loadBackfillLinkResolver } from './link-resolver';
 import {
   BACKFILL_CHECKPOINT_EVERY_PAGES,
   BACKFILL_CHECKPOINT_INTERVAL_MS,
-  BACKFILL_RETRY_DELAYS_MS,
   type BackfillPacing,
   restAfterBackfillPageMs,
 } from './pacing';
