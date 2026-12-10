@@ -44,9 +44,12 @@ type Props = {
 const SearchModalSubstance = (props: Props): JSX.Element => {
   const { isSearchHistoryEnabled, onSearch, onRecordSearch } = props;
 
-  const [searchInput, setSearchInput] = useState('');
-
   const searchModalData = useSearchModalStatus();
+
+  // Start from the given keyword so the first render does not briefly show the history section
+  const [searchInput, setSearchInput] = useState(
+    searchModalData?.searchKeyword ?? '',
+  );
   const { close: closeSearchModal } = useSearchModalActions();
   const router = useRouter();
 
@@ -159,7 +162,7 @@ const SearchModalSubstance = (props: Props): JSX.Element => {
               />
               <SearchHistoryMenuItems
                 histories={visibleSearchHistories}
-                startIndex={getSearchMethodMenuItemCount('')}
+                startIndex={getSearchMethodMenuItemCount(searchInput)}
                 activeIndex={highlightedIndex}
                 getItemProps={getItemProps}
               />

@@ -186,5 +186,5 @@
   - _Requirements: 10.5_
 
 ## Implementation Notes
-- 7.1: `useSWRxSearchHistories` は全件をキャッシュに持ち、10 件への切り詰めは SearchModal（8.1）で `SEARCH_HISTORY_DISPLAY_LIMIT` を使って行う。`isEnabled`（`currentUser != null && isSearchHistoryEnabled`）も SearchModal が決める
+- 7.1: `useSWRxSearchHistories` は全件をキャッシュに持ち、10 件への切り詰めは SearchModal（8.1）で `SEARCH_HISTORY_DISPLAY_LIMIT` を使って行う。`isEnabled` には SearchModal の `isSearchHistoryEnabled`（ログインの有無と表示中のページから決めた値）を渡す
 - 7.1: 戻り値は現在 `SWRResponse`。10.3 で `remove` を足すときに design の `SWRResponseWithUtils` に切り替える

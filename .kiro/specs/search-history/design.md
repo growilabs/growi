@@ -508,7 +508,7 @@ export type DownshiftItem = NavigateItem | SearchItem;
 - `onSelect(item)`:
   - `type === 'search'` → `onSearch(item.keyword)`（= `searchHandler`）を呼び、モーダルを閉じる（9.2〜9.4）。
   - `type === 'navigate'` → `historyKeyword` があれば `recordSearch(historyKeyword)` を呼び、`router.push(url)` の後でモーダルを閉じる（既存どおり）。
-- 履歴セクション: `searchInput.trim() === ''` のときだけ、`SearchMethodMenuItem` と `SearchResultMenuItem` の間に `SearchHistoryMenuItems` を置き、`startIndex = getSearchMethodMenuItemCount('')`（= 1）を渡す（8.2, 8.4）。空入力のときは `SearchResultMenuItem` が何も描画しないので、既存項目の index は変わらない。
+- 履歴セクション: `searchInput.trim() === ''` のときだけ、`SearchMethodMenuItem` と `SearchResultMenuItem` の間に `SearchHistoryMenuItems` を置き、`startIndex = getSearchMethodMenuItemCount(searchInput)`（空入力では 1）を渡す（8.2, 8.4）。空入力のときは `SearchResultMenuItem` が何も描画しないので、既存項目の index は変わらない。
 - `handleDelete(history)`: 削除ボタンと Delete キーの両方が使う、ただ 1 つの削除処理。`remove(history._id)` を呼び、同時に `nextHighlightedIndexAfterDelete(...)` の結果を Downshift の `setHighlightedIndex` に渡す（キーボードでハイライト中にボタンで消した場合も、ハイライトが範囲外に残らない）。`remove` の reject は `toastError(t('search_history.delete_failed'))` で知らせる（10.6）。モーダルは閉じない（10.4）。
 - Delete キー: `SearchForm` に `onKeyDown` を渡す。`e.key === 'Delete'` で、`resolveHighlightedHistory(highlightedIndex, startIndex, visibleHistories)` が項目を返すときだけ、`e.nativeEvent.preventDownshiftDefault = true` と `e.preventDefault()` を実行し、`handleDelete` を呼ぶ（10.3）。
 
@@ -597,7 +597,7 @@ type Props = {
   onDelete: (history: ISearchHistory) => void;
 };
 ```
-- `histories` が空なら何も描画しない（8.5, 8.8, 10.7）。`SearchModal` は、取得に失敗したとき（`error`）や読み込み中は空配列を渡す。
+- `histories` が空なら何も描画しない（8.5, 8.8, 10.7）。`SearchModal` は、取得に失敗したとき（`error`）や、まだ一度も取得していない読み込み中（`data` が未取得）は空配列を渡す。前回のキャッシュがあるときは、再検証の完了を待たずにそれを表示する（記録の応答で先頭は更新済み、8.3）。
 - 各項目は `SearchMenuItem` に `{ type: 'search', keyword }` を渡して描画する（9.1）。アイコンは `history`（Material Symbols）にする。
 - 削除ボタン: `type="button"`、`tabIndex={-1}`、`aria-label={t('search_history.delete_aria_label', { keyword })}`。`onMouseDown` で `preventDefault`（入力欄のフォーカスを保つ）、`onClick` で `stopPropagation` してから `onDelete(history)` を呼ぶ。これにより、Downshift の項目選択は起きない（10.1, 10.2, 10.4）。
 - セクションの見出しは `t('search_history.title')`。
