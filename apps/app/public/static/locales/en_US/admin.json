@@ -1655,7 +1655,7 @@
     },
     "card": {
       "connection_status": "Connection",
-      "connection_status_load_failed": "Could not be loaded.",
+      "connection_status_load_failed": "Unavailable.",
       "capabilities": "What this service can do",
       "capabilities_load_failed": "This information could not be loaded.",
       "settings_toggle": "Connection settings",
