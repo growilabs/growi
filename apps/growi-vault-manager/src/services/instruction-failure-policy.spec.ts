@@ -4,6 +4,7 @@ import {
   BOUNDED_RETRY_SCHEDULE,
   FAILURE_POLICY_BY_OP,
   failurePolicyFor,
+  requeueDelayMs,
   scheduleFor,
   shouldReportRetry,
   UNBOUNDED_RETRY_SCHEDULE,
@@ -30,6 +31,17 @@ describe('failurePolicyFor', () => {
   });
 
   it.each([
+    'place-pages',
+    'reconcile',
+    'rebuild',
+  ])('requeues until success for %s', (op) => {
+    expect(failurePolicyFor(op)).toEqual({
+      op,
+      policy: { kind: 'requeue-until-success' },
+    });
+  });
+
+  it.each([
     'grant-change-prefix',
     'some-unknown-op',
     '',
@@ -41,9 +53,12 @@ describe('failurePolicyFor', () => {
     expect(failurePolicyFor(op)).toBeUndefined();
   });
 
-  it('covers exactly the five known ops', () => {
+  it('covers exactly the five legacy ops and the three placement ops', () => {
     expect(Object.keys(FAILURE_POLICY_BY_OP).sort()).toEqual([
       'bulk-upsert',
+      'place-pages',
+      'rebuild',
+      'reconcile',
       'remove',
       'rename-prefix',
       'reset-all',
@@ -74,6 +89,22 @@ describe('retry schedules', () => {
     expect(scheduleFor({ kind: 'retry-until-success' })).toBe(
       UNBOUNDED_RETRY_SCHEDULE,
     );
+    expect(scheduleFor({ kind: 'requeue-until-success' })).toBe(
+      UNBOUNDED_RETRY_SCHEDULE,
+    );
+  });
+});
+
+describe('requeueDelayMs', () => {
+  it.each([
+    [1, 1_000],
+    [2, 2_000],
+    [5, 15_000],
+    [6, 30_000],
+    [7, 30_000],
+    [100, 30_000],
+  ])('waits after failure %i for %i ms', (failures, expected) => {
+    expect(requeueDelayMs(failures)).toBe(expected);
   });
 });
 

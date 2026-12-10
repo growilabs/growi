@@ -5,7 +5,8 @@
  * hands them, one at a time and in the order they were issued, to
  * processInstruction. Retrying, abandoning and recording an instruction's
  * outcome belong to the processor; this module owns the connection, the
- * startup drain, the order, and reconnecting after the stream breaks.
+ * startup drain, the order, putting a requeued instruction back at the tail,
+ * and reconnecting after the stream breaks.
  */
 
 import { loggerFactory } from '@growi/logger';
@@ -21,6 +22,10 @@ import {
   shouldReportRetry,
   UNBOUNDED_RETRY_SCHEDULE,
 } from './instruction-failure-policy.js';
+import {
+  createInstructionRetries,
+  type InstructionRetries,
+} from './instruction-retry-state.js';
 import { retryWithBackoff, sleepUnlessAborted } from './retry-with-backoff.js';
 import {
   type InstructionOutcome,
@@ -45,7 +50,7 @@ type InsertEvent = {
   readonly documentKey?: { readonly _id?: unknown };
 };
 
-type DrainCounts = { processed: number; abandoned: number };
+type DrainCounts = { processed: number; abandoned: number; requeued: number };
 
 /** What connect() found pending on a freshly opened connection. */
 type PendingDrain = {
@@ -150,6 +155,10 @@ export function createVaultInstructionWatcher(
   let controller = new AbortController();
   const sleep = options.sleep ?? sleepUnlessAborted;
   let pipeline: Promise<void> = Promise.resolve();
+  let retries: InstructionRetries = createInstructionRetries();
+  // Requeued instructions waiting to run again. A drain or a delivery of one
+  // of them is skipped, so a reconnect cannot add a second copy to the queue.
+  let requeued = new Set<string>();
 
   // One instruction at a time is required for correctness, not just order:
   // commitAndUpdateRef reads the parent and moves the ref without a
@@ -166,15 +175,51 @@ export function createVaultInstructionWatcher(
     if (controller.signal.aborted) {
       return 'aborted';
     }
+    if (requeued.has(instructionId)) {
+      return 'skipped';
+    }
     const outcome = await processInstruction(instructionId, {
       signal: controller.signal,
       sleep,
+      retries,
     });
     if (outcome === 'aborted') {
       // Nothing after an aborted instruction may run before it does.
       controller.abort();
+    } else if (typeof outcome === 'object') {
+      requeue(instructionId, outcome.delayMs);
     }
     return outcome;
+  }
+
+  /**
+   * Puts the instruction back at the tail of the queue after `delayMs`, without
+   * holding the queue meanwhile (research.md P5). Bound to this run's signal:
+   * after stop() nothing is put back, and the next start() drains it.
+   */
+  function requeue(instructionId: string, delayMs: number): void {
+    const { signal } = controller;
+    const queue = (): void => {
+      if (signal.aborted) {
+        return;
+      }
+      enqueue(async () => {
+        requeued.delete(instructionId);
+        await runInstruction(instructionId);
+      }, 'vault-instruction-watcher: requeued instruction processing error');
+    };
+    requeued.add(instructionId);
+    if (delayMs === 0) {
+      queue();
+      return;
+    }
+    sleep(delayMs, signal).then(queue, (err: unknown) => {
+      logger.error(
+        { instructionId, err: errorMessage(err) },
+        'vault-instruction-watcher: waiting to requeue an instruction failed',
+      );
+      queue();
+    });
   }
 
   /** Returns false once an instruction was aborted. */
@@ -188,7 +233,9 @@ export function createVaultInstructionWatcher(
       if (outcome === 'aborted') {
         return false;
       }
-      if (outcome !== 'skipped') {
+      if (typeof outcome === 'object') {
+        counts.requeued += 1;
+      } else if (outcome !== 'skipped') {
         counts[outcome] += 1;
       }
     }
@@ -227,7 +274,7 @@ export function createVaultInstructionWatcher(
   /** Never rejects; start() does not wait for it (design.md, VaultInstructionWatcher). */
   async function processPending(pending: PendingDrain): Promise<void> {
     const { connection } = pending;
-    const counts: DrainCounts = { processed: 0, abandoned: 0 };
+    const counts: DrainCounts = { processed: 0, abandoned: 0, requeued: 0 };
     try {
       const completed =
         (await processInOrder(pending.instructionIds, counts)) &&
@@ -401,6 +448,8 @@ export function createVaultInstructionWatcher(
     async start(): Promise<void> {
       controller = new AbortController();
       fruitlessInARow = 0;
+      retries = createInstructionRetries();
+      requeued = new Set();
       const establishing = establish();
       // start() reports a failure to establish; stop() must not report it again.
       pipeline = establishing.then(processPending, () => undefined);

@@ -3,6 +3,8 @@ import mongoose from 'mongoose';
 
 import { checkMongoConnection } from './preflight.js';
 import { Server } from './server.js';
+import { clearReportedRetry } from './services/instruction-retry-state.js';
+import { loadFormatState } from './services/vault-format-gate.js';
 import {
   createVaultInstructionWatcher,
   type VaultInstructionWatcherOptions,
@@ -57,6 +59,10 @@ export async function startServer(
   // first clone can name one, and re-anchored on every boot so a gc between
   // boots cannot leave a published object name unresolvable.
   await installSparseFilters(PUBLISHED_SPARSE_FILTERS);
+
+  // The format judgment gates the placement instructions, so it is read before the drain applies any.
+  await loadFormatState();
+  await clearReportedRetry();
 
   const watcher = createVaultInstructionWatcher(options.watcher);
   await watcher.start();

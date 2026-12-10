@@ -1,6 +1,7 @@
 import {
   VAULT_PLACEMENT_BATCH_SIZE,
   type VaultInstruction,
+  type VaultReconcileRunFailure,
   type VaultReconcileScope,
 } from '@growi/core/dist/interfaces/vault';
 
@@ -29,10 +30,31 @@ type ReconcilePayload = Extract<
 >['payload'];
 type RebuildPayload = Extract<VaultInstruction, { op: 'rebuild' }>['payload'];
 
+/** An instruction that drives a run. */
+export type RunInstruction = Extract<
+  VaultInstruction,
+  { op: 'reconcile' | 'rebuild' }
+>;
+
 const CONTINUE: StepResult = { kind: 'continue' };
 const FINISHED: StepResult = { kind: 'finished' };
 
 const ALL: VaultReconcileScope = { kind: 'all' };
+
+/** Creates the instruction's run, or reads it as it is when it already exists. */
+function startOrLoadRun(
+  instruction: RunInstruction,
+): Promise<VaultReconcileRunRecord> {
+  const { runId } = instruction.payload;
+  return instruction.op === 'reconcile'
+    ? VaultReconcileRunModel.startOrLoad(
+        runId,
+        instruction.payload.scope,
+        false,
+        instruction.payload.maxPages,
+      )
+    : VaultReconcileRunModel.startOrLoad(runId, ALL, true, null);
+}
 
 /**
  * Whether more pages than `maxPages` are in scope, counting the non-empty pages in the page
@@ -141,12 +163,7 @@ async function placeNextChunk(
 export async function runReconcileStep(
   payload: ReconcilePayload,
 ): Promise<StepResult> {
-  const run = await VaultReconcileRunModel.startOrLoad(
-    payload.runId,
-    payload.scope,
-    false,
-    payload.maxPages,
-  );
+  const run = await startOrLoadRun({ op: 'reconcile', payload });
   if (run.status !== 'running') {
     return FINISHED;
   }
@@ -173,12 +190,7 @@ export async function runReconcileStep(
 export async function runRebuildStep(
   payload: RebuildPayload,
 ): Promise<StepResult> {
-  const run = await VaultReconcileRunModel.startOrLoad(
-    payload.runId,
-    ALL,
-    true,
-    null,
-  );
+  const run = await startOrLoadRun({ op: 'rebuild', payload });
   if (run.status !== 'running') {
     return FINISHED;
   }
@@ -189,4 +201,26 @@ export async function runRebuildStep(
     await VaultReconcileRunModel.markWiped(run.runId);
   }
   return placeNextChunk(run);
+}
+
+/**
+ * Ends a run as failed, so whoever waits for it stops waiting; a run that has
+ * ended keeps its outcome. Given its instruction, creates the run first when
+ * it never started. Given only a run id, as for an instruction whose payload
+ * cannot be read, ends a running run but creates none: a run is not recorded
+ * without the scope it covers.
+ */
+export async function failRun(
+  target: RunInstruction | { readonly runId: string },
+  failure: VaultReconcileRunFailure,
+): Promise<void> {
+  if ('op' in target) {
+    await startOrLoadRun(target);
+  }
+  const runId = 'op' in target ? target.payload.runId : target.runId;
+  await VaultReconcileRunModel.finish(runId, {
+    status: 'failed',
+    completedAt: new Date(),
+    failure,
+  });
 }

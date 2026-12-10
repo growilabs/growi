@@ -1,4 +1,6 @@
 export {
+  failRun,
+  type RunInstruction,
   runRebuildStep,
   runReconcileStep,
   type StepResult,

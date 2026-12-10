@@ -1,8 +1,11 @@
 import {
   LEGACY_VAULT_INSTRUCTION_OPS,
+  type LegacyVaultInstructionOp,
   VAULT_INSTRUCTION_OPS,
+  VAULT_PLACEMENT_BATCH_SIZE,
   type VaultInstruction,
   type VaultInstructionDoc,
+  type VaultInstructionOp,
   type VaultInstructionPayload,
   type VaultReconcileScope,
 } from '@growi/core/dist/interfaces/vault';
@@ -30,15 +33,37 @@ export type WatchInsertsStart =
 
 // ---- Mongoose document interface ----
 
+/** A legacy instruction, applied by VaultNamespaceBuilder until task 6.3 removes it. */
+export type LegacyStoredInstruction = Pick<
+  VaultInstructionDoc,
+  'op' | 'payload'
+>;
+
+/** An instruction as the processor routes it: the op decides the payload's shape. */
+export type StoredInstruction = LegacyStoredInstruction | VaultInstruction;
+
+const PLACEMENT_OPS: ReadonlySet<string> = new Set(VAULT_INSTRUCTION_OPS);
+
+/** True for the ops of the placement contract, false for the legacy ones. */
+export function isPlacementInstruction(
+  instruction: StoredInstruction,
+): instruction is VaultInstruction {
+  return PLACEMENT_OPS.has(instruction.op);
+}
+
 /**
- * Extends VaultInstructionDoc with Mongoose Document methods.
+ * A stored instruction document with Mongoose Document methods. The op and
+ * payload are kept flat here, as one document holds every payload shape; read
+ * them through `toStoredInstruction`, which checks the payload against the op.
  * vault-manager owns only processedAt / abandonedAt / attempts / lastError writes.
  * apps/app is the write owner for all other fields.
  */
 export interface IVaultInstructionDocument
   // Omit _id from VaultInstructionDoc so Mongoose Document's _id takes precedence
-  extends Omit<VaultInstructionDoc, '_id'>,
+  extends Omit<VaultInstructionDoc, '_id' | 'op' | 'payload'>,
     Document {
+  readonly op: LegacyVaultInstructionOp | VaultInstructionOp;
+  readonly payload: StoredPayload;
   /** Mark this instruction as successfully processed. */
   markProcessed(): Promise<void>;
   /** Mark this instruction as abandoned in a single update. */
@@ -71,7 +96,7 @@ const reconcileScopeSchema = new Schema<VaultReconcileScope>(
 );
 
 /** The fields of every payload shape, legacy and placement, in one document. */
-type StoredPayload = VaultInstructionPayload &
+export type StoredPayload = VaultInstructionPayload &
   Partial<
     Pick<
       Extract<VaultInstruction, { op: 'place-pages' }>['payload'] &
@@ -98,6 +123,71 @@ const payloadSchema = new Schema<StoredPayload>(
   },
   { _id: false },
 );
+
+// ---- Reading the payload of a placement op ----
+
+function isGrowiPagePath(value: unknown): value is string {
+  return typeof value === 'string' && value.startsWith('/');
+}
+
+function toScope(
+  scope: StoredPayload['scope'],
+): VaultReconcileScope | undefined {
+  switch (scope?.kind) {
+    case 'all':
+      return { kind: 'all' };
+    case 'subtree':
+    case 'page':
+      return isGrowiPagePath(scope.pagePath)
+        ? { kind: scope.kind, pagePath: scope.pagePath }
+        : undefined;
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * Narrows a stored document to the instruction its op names, as plain values
+ * (no Mongoose arrays or subdocuments). Returns undefined for a placement op
+ * whose payload lacks what the op needs: such an instruction can never be
+ * applied. A legacy payload is passed through as before.
+ */
+export function toStoredInstruction(
+  op: LegacyVaultInstructionOp | VaultInstructionOp,
+  payload: StoredPayload,
+): StoredInstruction | undefined {
+  switch (op) {
+    case 'place-pages': {
+      const pageIds = payload.pageIds;
+      if (
+        pageIds == null ||
+        pageIds.length > VAULT_PLACEMENT_BATCH_SIZE ||
+        !pageIds.every((id) => typeof id === 'string')
+      ) {
+        return undefined;
+      }
+      return { op, payload: { pageIds: [...pageIds] } };
+    }
+    case 'reconcile': {
+      const scope = toScope(payload.scope);
+      const maxPages = payload.maxPages ?? null;
+      if (
+        typeof payload.runId !== 'string' ||
+        scope == null ||
+        (maxPages != null && !Number.isInteger(maxPages))
+      ) {
+        return undefined;
+      }
+      return { op, payload: { runId: payload.runId, scope, maxPages } };
+    }
+    case 'rebuild':
+      return typeof payload.runId === 'string'
+        ? { op, payload: { runId: payload.runId } }
+        : undefined;
+    default:
+      return { op, payload };
+  }
+}
 
 // ---- Model interface ----
 
@@ -137,6 +227,15 @@ export interface IVaultInstructionModel
    * `issuedAt` as processed, so a startup drain never replays it.
    */
   supersedeUnprocessedBefore(issuedAt: Date): Promise<void>;
+
+  /**
+   * The still-unprocessed, non-abandoned instructions of the given ops issued
+   * before `issuedAt`: those supersedeUnprocessedBefore would mark processed.
+   */
+  findUnprocessedBefore(
+    issuedAt: Date,
+    ops: readonly VaultInstructionOp[],
+  ): Promise<IVaultInstructionDocument[]>;
 }
 
 // ---- Main schema ----
@@ -300,6 +399,19 @@ vaultInstructionSchema.statics.supersedeUnprocessedBefore = async function (
     { processedAt: null, abandonedAt: null, issuedAt: { $lt: issuedAt } },
     { $set: { processedAt: new Date() } },
   );
+};
+
+vaultInstructionSchema.statics.findUnprocessedBefore = function (
+  this: IVaultInstructionModel,
+  issuedAt: Date,
+  ops: readonly VaultInstructionOp[],
+): Promise<IVaultInstructionDocument[]> {
+  return this.find({
+    op: { $in: ops },
+    processedAt: null,
+    abandonedAt: null,
+    issuedAt: { $lt: issuedAt },
+  }).exec();
 };
 
 // ---- Model export ----
