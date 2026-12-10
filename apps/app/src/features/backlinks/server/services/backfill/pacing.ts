@@ -1,8 +1,8 @@
 import { MAX_CHARGED_WORK_MS, restMsFor } from '../duty-cycle-rest';
 import { percentOrDefault, positiveIntOrDefault } from '../pacing-config';
 
-// Checkpoint cadence, attempt budget and lease margin are provisional values; design.md
-// (PageLinkBackfillCron) records the reasoning and the inequality the lease must satisfy.
+// design.md (PageLinkBackfillCron) records the reasoning for the checkpoint cadence, attempt budget
+// and lease margin, and the inequality the lease must satisfy.
 
 /** Save the marker and renew the lease after this many pages ... */
 export const BACKFILL_CHECKPOINT_EVERY_PAGES = 100;
@@ -12,16 +12,6 @@ export const BACKFILL_CHECKPOINT_INTERVAL_MS = 10_000;
 /** Mirrors the live drain's attempt budget: enough to ride out a replica-set failover. */
 export const MAX_BACKFILL_PAGE_ATTEMPTS = 5;
 export const BACKFILL_PAGE_RETRY_BACKOFF_MS = 5000;
-
-/**
- * The wait before the poll retries a failed run, by the number of failures in a row; after one
- * more failure the job is left for the admin (design.md, "Failed run").
- */
-export const BACKFILL_RETRY_DELAYS_MS: readonly number[] = [
-  5 * 60_000,
-  15 * 60_000,
-  30 * 60_000,
-];
 
 /** Covers the page cycles of one page's attempts and the checkpoint write's own latency. */
 const LEASE_MARGIN_MS = 15_000;

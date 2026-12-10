@@ -191,20 +191,24 @@ graph TB
 
 ### Directory Structure
 
-Tests are co-located (`*.spec.ts` / `*.integ.ts`) and omitted below. Files marked **(B3)** are the
-backfill, which is not yet built.
+Tests are co-located (`*.spec.ts` / `*.integ.ts`) and omitted below. Files marked **(B3)** belong to the
+backfill.
 
 ```
 apps/app/src/features/backlinks/
 ├── interfaces/
 │   ├── page-link.ts              # IPageLink only
-│   └── backlink.ts               # read DTOs: IBacklink, IBacklinkResponse, ILinkTarget, LinkTargetState
+│   ├── backlink.ts               # read DTOs: IBacklink, IBacklinkResponse, ILinkTarget, LinkTargetState, IBacklinksIndexState
+│   ├── page-link-backfill.ts     # (B3) scope kinds, job status, progress payload, admin state DTOs, failed-run retry schedule
+│   └── backfill-start-request.ts # (B3) zod schema of the admin's start request (shared by route and client)
 ├── server/
 │   ├── models/
 │   │   ├── page-link.ts          # Prisma extension (Prisma.defineExtension) — the pagelinks model methods
 │   │   ├── page-link-indexes.ts  # index declaration + ensurePageLinkIndexes (integ harness; production uses the migration)
 │   │   ├── throw-on-write-errors.ts    # $runCommandRaw replies carry writeErrors/writeConcernError inside ok:1 — throw on both
-│   │   └── page-link-backfill-job.ts   # (B3) model for the backfill progress marker + atomic claim (multi-instance)
+│   │   ├── page-link-backfill-job.ts   # (B3) model for the backfill progress marker + atomic claim (multi-instance)
+│   │   ├── parse-backfill-job-row.ts   # (B3) parses a raw job document returned by a write into the admin-state row
+│   │   └── stored-backfill-scope.ts    # (B3) BackfillScope <-> the flat stored `requestedScope`, exhaustive over the kinds
 │   ├── services/
 │   │   ├── extract-internal-link-paths.ts  # pure: (markdown, pagePath, siteUrl?) => Promise<string[]> (resolved, deduped)
 │   │   ├── target-page-resolution.ts   # toPaths -> Map<toPath, toPage id> (permalink by id | path lookup + redirect) — live path only
@@ -219,28 +223,41 @@ apps/app/src/features/backlinks/
 │   │   ├── find-forward-link-health.ts # read query: a page's trashed/broken outbound targets, viewer-filtered
 │   │   ├── page-link-service.ts        # thin Crowi adapter: subscribes to crowi.events.page, owns config access, delegates
 │   │   ├── duty-cycle-rest.ts          # pure: rest owed after measured work at a duty (shared by the drain and the backfill)
-│   │   └── backfill/               # (B3) the backfill; index.ts re-exports what PageLinkService and the admin routes use
+│   │   └── backfill/               # (B3) the backfill; index.ts re-exports what PageLinkService and the routes use
 │   │       ├── range.ts            # pure: the walk's page filter; scope cutoff + coverage -> the run's updatedAt range; coverage after a run
-│   │       ├── pacing.ts           # backfill config validation, rest with the page-rate floor, checkpoint cadence, lease length, failed-run retry schedule
+│   │       ├── pacing.ts           # backfill config validation, rest with the page-rate floor, checkpoint cadence, lease length
 │   │       ├── link-resolver.ts    # in-memory path->id map + permalink id set (one projection query per run)
 │   │       ├── page.ts             # one page: body read, size cap, extract, resolve, write; bounded retries
 │   │       ├── run.ts              # one claimed run: first-claim cutoff/total, paced walk, fenced checkpoints and endings
 │   │       ├── cron.ts             # CronService start poll: in-process guard, claim, self-stop, admin progress emitter
 │   │       ├── scope-request.ts    # validates the admin's start request (schema in interfaces/backfill-start-request.ts)
 │   │       ├── admin-commands.ts   # Start / Stop / Resume as results the admin routes map to HTTP
-│   │       └── admin-state.ts      # the state the admin sees: the job document mapped, plus the page counts GET adds
+│   │       ├── admin-state.ts      # the state the admin sees: the job document mapped, plus the not-included count GET adds
+│   │       └── panel-state.ts      # the backlinks panel's coverage summary: one job read, no counts, no boot upsert
 │   └── routes/
 │       ├── backlinks.ts                # apiv3 route factory (GET) — getBacklinksHandlerFactory
 │       └── backlinks-backfill-admin.ts # (B3) apiv3 admin routes: GET state, POST start (scope), POST stop, POST resume
 └── client/
     ├── stores/
     │   ├── backlinks.ts                # SWR hook — useSWRxBacklinks
-    │   └── backlinks-backfill.ts       # (B3) SWR hook for the admin settings section
+    │   └── backlinks-backfill.ts       # (B3) SWR hook for the admin state; polls while a run is requested, running, or failed with a retry due
+    ├── hooks/
+    │   ├── use-backfill-progress-socket.ts  # (B3) admin-socket progress -> state cache; revalidate when a run ends
+    │   └── use-backfill-actions.ts     # (B3) POST start / stop / resume, refusals toasted
+    ├── utils/
+    │   ├── backfill-admin-view.ts      # (B3) pure: state -> which row of the admin-settings table, and its controls
+    │   ├── backfill-progress.ts        # (B3) pure: the counts shown to the admin (percent capped until complete)
+    │   ├── backfill-start-request.ts   # (B3) pure: scope picker input -> start body
+    │   └── backlinks-index-notice.ts   # (B3) pure: the panel's coverage summary -> which notice, if any
     └── components/
-        ├── BacklinksPanel.tsx          # incoming list + empty state + link-status-unavailable notice
+        ├── BacklinksPanel.tsx          # incoming list + empty state + link-status-unavailable notice + index notice
+        ├── BacklinksIndexNotice.tsx    # (B3) the panel's "index still building / partial" notice
         ├── LinkTargetsSection.tsx      # "outgoing links needing attention" section (forward-health rows)
         ├── BacklinkListItem.tsx        # one row (path label linking to /{pageId}, + target-state badge for forward-health rows)
-        └── BacklinksBackfillAdmin.tsx  # (B3) admin settings section: scope picker, progress, coverage line
+        ├── BacklinksBackfillAdmin.tsx  # (B3) admin settings section: composes the parts below
+        ├── BackfillStatusMessage.tsx   # (B3) the state line (not started, error and retry, stopped, coverage)
+        ├── BackfillProgress.tsx        # (B3) processed of runTotal, percent, skipped pages
+        └── BackfillScopeForm.tsx       # (B3) scope picker + Start
 
 # Migration: apps/app/src/migrations/20260901064500-add-indexes-to-pagelinks.js provisions
 # the three pagelinks indexes. Required because pagelinks is a prisma-only collection — no
@@ -275,6 +292,11 @@ apps/app/src/features/backlinks/
   parameter (`maxDepth`), not baked into the pipeline: `$graphLookup` is memory-bound at 100MB with
   no disk spill, so the save path passes `REDIRECT_CHAIN_MAX_DEPTH`, while page view passes nothing — a cap there would
   answer an old URL with a not-found once the chain outgrows it.
+- `apps/app/src/client/components/Admin/App/AppSettingsPageContents.tsx` — **(B3)** mount
+  `BacklinksBackfillAdmin` as a section of the App settings page, after the page bulk export
+  section: a one-off data job beside the other ones there, with no new admin route or menu entry.
+  Its strings are in every locale's `admin.json` (`backlinks_backfill.*`); the panel's notice
+  strings are in `translation.json` (`backlinks.index_*`).
 - `apps/app/src/client/components/PageAccessoriesModal/PageAccessoriesModal.tsx` (+ the
   modal-contents map in `apps/app/src/states/ui/modal/page-accessories.ts`) — add the **Backlinks**
   tab mapping to `BacklinksPanel`.
@@ -929,21 +951,57 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
 - **Bounded continuous blocking = one page.** The loop never holds the thread longer than one
   page's parse, plus its writes' synchronous part. The test is event-loop delay (max / p99), not
   duty cycle.
+- **Accepted cost to live requests (B3.4).** While the backfill runs, a request served by the
+  instance running it waits for the synchronous part (the parse) of the page cycle in progress,
+  if one is; the cycle's database awaits do not hold the thread.
+  - At 25% duty about a quarter of arrivals land in a cycle. The wait is a few milliseconds for a
+    typical page, about 50 ms for a 30 KB page, about 220 ms for a 200 KB text page, and up to the
+    cap's stall (about 0.76 s at 160 KiB) for a table-dense page near the cap.
+  - Measured over a 45k-page run, with the 256 KiB cap:
+    - the median of a page read and of `findBacklinks` did not rise (it fell slightly, which points
+      at a baseline measured without warm-up);
+    - p95 rose from 7 to 32 ms for a page read and from 39 to 55 ms for `findBacklinks`;
+    - p99 rose from 9 to 153 ms and from 50 to 186 ms;
+    - the slowest read took about 1 s.
+  - The p99 depends on how much of the run time near-cap pages take: a 10k-page run with the same
+    20 such pages reached about 0.5 s (that run was also the heap-capped one).
+  - Requests served by other instances are unaffected, and the backfill runs only after an admin
+    starts it.
+  - This is accepted rather than bounded by a latency target. A relative target such as "p99 at
+    most 2× the baseline" is unreachable at any duty that finishes in hours: with a 9 ms baseline,
+    under 1% of reads may wait over 9 ms, and the 45k run's cycles put that share at up to about 14% at
+    25% duty. About 2% duty would meet it, which takes about 14 h for 45k pages.
+  - The controls are when the admin starts it (quiet hours), the duty (fewer waits, longer run) and
+    the cap (a shorter worst wait). Off-thread parsing is the fix that removes the cost; it stays
+    deferred.
 - **Single-page overshoot — bounded by a body-size cap, checked before parsing.** The per-page
   rest cannot interrupt a parse, so one large body stalls the thread for its whole parse time
   (measured on the B2.2 pipeline: ~88 ms at 32.6 KiB, ~1.1 s at 333 KiB — a single stall, however
   low the configured duty). The rest that follows a large page is harmless; the stall is the
   problem, and only a check made **before parsing** bounds it. Parse time is linear in size
   (≈1.5 ms/KiB for text, ≈2.5 ms/KiB for table-dense bodies, ≈0.4 ms/KiB for code and draw.io
-  blocks; see research.md), so a size cap is that check. The linearity depends on
+  blocks; see research.md), so a size cap is that check. Measured through the whole page cycle,
+  table-dense bodies near the cap cost 3.5–4.2 ms/KiB (B3.4). The linearity depends on
   `micromark-extension-gfm-table` ≥ 2.1.2, pinned by a workspace override; earlier versions are
   quadratic in table cells and a size cap would not bound them.
   - **The cap** is `backlinks:backfillMaxBodyKiB` (env `BACKLINKS_BACKFILL_MAX_BODY_KIB`),
-    **provisionally 256 KiB, to be confirmed by B3.4's performance run** (which must include
-    table-heavy bodies). Reasoning: it bounds a single stall at about 0.4 s for text and 0.65 s
-    for tables — under the 1 s points (~700 / ~400 KiB) with room for a slower host — while very
-    few wiki pages reach it. The size is measured in UTF-8 bytes of the stored body, so a body in
-    a multi-byte script reaches the cap at fewer characters, which errs toward the shorter stall.
+    **default 160 KiB**. B3.4 measured the longest stall of table-dense bodies just under each cap:
+    0.99–1.29 s at 256 KiB (six runs), 0.96 s at 192 KiB and 0.76 s at 160 KiB.
+    - The longest stall runs 1.2–1.4× a page's mean cycle, and varies about ±13% between runs.
+    - 160 KiB keeps a single stall under 1 s, about 25% below it on the measuring machine. Allowing
+      for that run-to-run spread leaves roughly 10–15% for a slower host.
+    - The size is measured in UTF-8 bytes of the stored body, so a body in a multi-byte script
+      reaches the cap at fewer characters, which errs toward the shorter stall.
+    - **The cost: a byte cap also skips long text.** Bytes are a proxy for parse time, and text
+      costs about 3× less per KiB than table-dense bodies through the page cycle (about 1.1
+      against 3.5–4.2 ms/KiB). So 160 KiB also skips text pages that would stall for only
+      0.2–0.3 s, and those pages lose their outbound links until their next save (4.2).
+      - In B3.4's assumed body mix, that is the 1% "huge" class (about 195 KiB of text).
+      - The real share is unknown: no real page-size data was available.
+      - Each run counts its skipped pages and logs each one with its size, so the first real runs
+        show the share. An operator can raise the cap.
+      - If the share is meaningful, the follow-up is a cost estimate made before parsing from the
+        body's table content, which skips only pages predicted to stall.
   - **A skipped page** is logged (page id, size, cap) and counted in the job document's
     `skippedPages`, so the gap is visible rather than silent. Its rows stay as they are, and it
     is indexed on its next save.
@@ -953,8 +1011,8 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
     backfill instead walks every large page of the wiki unattended in one run, which is where a
     cap pays. The live listener therefore keeps parsing every body.
   - Off-thread parsing is the alternative and stays deferred.
-- **Checkpoint cadence and lease** (`backfill/pacing.ts`; provisional, to be confirmed by B3.4's
-  performance run): the progress marker, the processed and skipped counts, and the lease renewal
+- **Checkpoint cadence and lease** (`backfill/pacing.ts`; confirmed by B3.4, where the longest
+  checkpoint gap was 12.2 s against the 60 s lease): the progress marker, the processed and skipped counts, and the lease renewal
   are saved every **100 pages or 10 s, whichever comes first**, checked between pages. 10 s keeps
   a Stop prompt (it takes effect at the next checkpoint) and redoes at most ~10 s of pages after a
   crash; 100 pages bounds the redo when pages are fast. The marker is advanced in memory only
@@ -1034,6 +1092,13 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
   included (the live permalink lookup does not filter them either): present → that id; absent →
   `null` (broken). The id is the target, so the path map is not consulted for permalinks. Rows are
   written through `syncOutboundLinks`, which drops self-links, as the live path does.
+  - **Memory is negligible (B3.4).** The resolver retains about 18 MiB at 45k pages (about
+    430 B/page with 31-character paths, heap plus external) and loads in about 150 ms. Longer real
+    paths and empty or trashed pages scale it linearly. The process heap peaked at 1.1 GiB during an
+    uncapped run, but that was uncollected garbage from parsing large bodies. Under the heap a 1 GiB
+    container gets (`--max-heap-size=614`), the heap levelled at about 375 MiB, with no
+    out-of-memory error, and the page cycles stayed within about 5% of the uncapped run's. Only a
+  10k-page run was made under the cap. So the in-memory resolution stays.
 
 **Contracts**: Batch [x] / State [x]
 
@@ -1068,12 +1133,14 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
   map (or, for a permalink path, via the id-existence set) → that page's upserts. **`pagelinks` is a
   Prisma-only collection with no mongoose model, so there is no `Model.bulkWrite`**: a page's write
   is a `replaceOutboundLinks` call (through `syncOutboundLinks`), one per page.
-- **Batched I/O: not implemented; deferred to B3.4's DB-side numbers.** Each page costs its own
-  body read and its own writes. Grouping the body reads of a batch into one query and the
-  page-link writes into one bulk command would cut commands and round trips, which is most of
-  the cost for tiny pages, but not the documents read or written nor the oplog volume; whether
-  that is worth the extra shape is judged from B3.4's database-side measurements. If adopted, it
-  combines with the per-page rest (group the I/O, still rest after each page's parse).
+- **Batched I/O: not adopted (B3.4).** Each page costs its own body read and its own writes, about
+  3 commands per page, so the page-rate floor bounds an app at about 60 commands/s. A 45k-page run
+  averaged 35. Grouping the reads and writes would cut commands and round trips, but not the
+  documents read or written, nor the oplog volume (about 2.4 KB/page). The floor already bounds
+  the command rate, so the extra shape buys nothing a limit does not already give. Revisit if the
+  shared cluster's command rate, rather than its document or oplog volume, becomes the constraint.
+  If adopted, batching combines with the per-page rest: group the I/O, and still rest after each
+  page's parse.
 - Idempotency: unique `{fromPage,toPath}` + upsert; safe to re-run and to resume mid-run (4.3).
 - Progress/observability: emit `{ status, processed, runTotal, skippedPages }` as
   `SocketEventName.BacklinksBackfillProgress` over the existing admin Socket.IO channel (as the
@@ -1110,7 +1177,8 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
   (a date; none for all pages) and is stored on the job document, so it does not float across
   restarts. `since` is that date; `maxPages` is the `updatedAt` of the Nth newest page, read from the
   `updatedAt` index. Pages can tie on `updatedAt`, so a `maxPages` run covers N pages or slightly
-  more. N counts from the newest page of the whole wiki, not from the edge of an earlier run.
+  more. N counts from the newest page of the whole wiki, not from the edge of an earlier run; the
+  admin form says so under the field, since "the next N" is the natural reading.
   When the wiki has fewer than N pages of the kind the walk scans, the scope is every page: the
   run has no lower bound and ends with coverage `all`.
 - **First claim of a run.** The loop treats a claimed job whose `runTotal` is null as a new run:
@@ -1166,13 +1234,13 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
 
   | Job document | Shown | Controls |
   |---|---|---|
-  | `coverage: none`, idle | "Backlinks have not been built for existing pages" (with the page count) | scope picker + Start |
+  | `coverage: none`, idle | "Backlinks have not been built for existing pages" | scope picker + Start |
   | `requested` / `running` | processed of `runTotal` pages (count and percent, capped as in "Counts shown to the admin"), over the admin Socket.IO channel | Stop; Start disabled |
   | `running` with `stopRequested` | "Stopping…" | none |
   | `failed`, retry due (`retryAt` set) | the last error, and when it retries (`retryAt`, retry `failedAttempts` of 3) | Stop, or Resume to retry now; Start disabled |
   | `failed`, no retry due | the last error; it is not retried | Resume, or a new scope + Start |
   | `stopped` | where it stopped (processed of `runTotal`) | Resume, or a new scope + Start |
-  | `coverage: partial`, idle | "Backlinks cover pages edited since `<coveredSince>`; about N older pages are not included" | scope picker + Start |
+  | `coverage: partial`, idle | "Some pages do not have backlinks yet", then a "Built" line ("Pages edited since `<coveredSince>`") and a "Not built" line ("About N pages edited before then"): each label names its row, and the row says what the date or count means | scope picker + Start |
   | `coverage: all` | "Backlinks are indexed for all pages (completed `<completedAt>`)" | none |
 
   The line stays after completion instead of hiding the whole section, so an admin who comes back can
@@ -1192,8 +1260,9 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
     `stopped` directly, since no loop will see the flag.
   - A `failed` job with a retry due holds no claim, so Stop sets `stopped` directly and clears
     `retryAt` and `failedAttempts`; the marker stays, so Resume continues from it.
-  - Only a claim from `requested` clears a stale `stopRequested`, so a Stop clicked as a run finishes
-    cannot stop the next one at once. A take-over of a `running` job keeps the flag, so a live Stop
+  - A stale `stopRequested` never reaches the next run: the `stopped` and `complete` endings clear
+    it, and so do the start and resume requests and a claim from `requested`, so a Stop clicked as
+    a run finishes cannot stop the next one at once. A take-over of a `running` job keeps the flag, so a live Stop
     still takes effect at the next owner's checkpoint. A run that fails while a Stop is pending is
     not retried (the `failed` ending leaves `retryAt` null), so the Stop holds; that ending keeps the
     flag, and only the `stopped` and `complete` endings, which settle the run, clear it.
@@ -1216,14 +1285,32 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
   share a MongoDB, and a duty cycle bounds one app's busy share, not the total: many customer admins
   starting a full backfill at about the same time would load the shared cluster at (apps × duty).
   The start control is shown on cloud exactly as on-prem, with no cloud-specific scope bound, start
-  window or infra-driven start. The load is bounded by each app's own limits (below) and, if B3.4
-  shows they are not enough, by the latency-backoff fallback. Nothing in the job depends on this
-  choice: the request and the scope live in the same document either way.
-- **Fallback if the fixed limits are not enough: latency backoff in the app.** The loop already
-  times each page's database round trips; when they rise above a baseline it lengthens its rest,
-  and shortens it again as they recover. It uses only the tenant's own connection, so it needs
-  no new permissions and no infra work. It is a weaker signal than replication lag (which needs
-  admin access) and is added only if B3.4's measurements call for it.
+  window or infra-driven start. The load is bounded by each app's own limits (below). Nothing in
+  the job depends on this choice: the request and the scope live in the same document either way.
+  - **Per-app load, measured by B3.4.** An app runs at most about 60 commands/s (about 35 on
+    typical pages) and writes about 2.4 KB of oplog per page (about 30 KB/s), for about 1.5 min
+    per 1,000 pages. That is about 4–5 min for most wikis (under 3k pages), about 30 min at 20k
+    and about 65 min at 45k.
+  - **Overlap on the shared cluster (estimate).** N backfills running at once cost about N × those
+    rates. Average concurrency is `apps × average duration ÷ window`.
+    - The assumptions are 295 active apps and an average run of about 10 min, since most wikis are
+      under 3k pages and a few are 8k–45k.
+    - If every admin started within one day, that averages about 2 at once; within one week, about
+      0.3. Random clumping puts the peak above the average, and nothing caps N.
+    - For scale, 5 overlapping runs cost at most about 300 commands/s and 150 KB/s of oplog.
+    - The cluster's headroom was not measured. Replication delay was not measured either, because
+      the devcontainer's replica set is a single node.
+- **Latency backoff in the app: not added (B3.4).** The fixed limits suffice per app, and a slower
+  database never raises an app's demand.
+  - The charged time is the whole page cycle, database round trips included. The batch read and
+    the checkpoint writes are not charged.
+  - Below a 12.5 ms cycle the floor holds the interval at 50 ms whatever the database's speed, so
+    the rate stays at 20 pages/s. That is the regime of small pages, which sits at the 60
+    commands/s ceiling.
+  - Above 12.5 ms the duty takes over, and slower round trips lengthen the rest in proportion: 3×
+    the cycle at 25% duty.
+  - A separate latency signal would add a backoff only in the floor regime. Revisit only with
+    evidence of cluster-wide pressure while many backfills overlap.
 - **Per-app load bound.** The duty cycle alone does not bound DB access, because the rest was set
   from parse time only and the body read and page-link writes were not counted. Three limits apply
   to a page cycle:
@@ -1232,15 +1319,19 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
     charge stays.
   - **A floor on the interval between pages**, `backlinks:backfillMaxPagesPerSecond`, bounds the
     per-app DB operation rate directly, whatever the parse time (a 1.3 ms page would otherwise be
-    processed 100+ times a second). **Provisional default 20 pages/s, to be confirmed by B3.4's
-    performance run** (env `BACKLINKS_BACKFILL_MAX_PAGES_PER_SECOND`, a positive integer). A page
-    costs about three commands (body read, upsert, prune), so this bounds one app at about 60
-    commands/s on a shared cluster, while a 3k-page wiki still finishes in under 3 minutes and the
-    largest known (45k pages) in under 40.
+    processed 100+ times a second). **Default 20 pages/s** (env
+    `BACKLINKS_BACKFILL_MAX_PAGES_PER_SECOND`, a positive integer), confirmed by B3.4.
+    - A page costs about three commands (body read, upsert, prune): 3.06/page measured. This bounds
+      one app at about 60 commands/s on a shared cluster.
+    - On typical pages the duty binds before the floor: 11.5 pages/s, 65 min for 45k pages
+      (measured with the 256 KiB cap; at 160 KiB the same mix skips its 1% huge class and takes
+      about 58 min). On tiny pages the floor binds: 16.7 pages/s.
+    - A faster run costs other bounds. A higher floor raises the database rate. A higher duty
+      raises the live-request tail: at full speed, page-read p99 rose to 0.9 s.
   - **The duty** (below), unchanged.
-  - **Batched I/O**: not implemented; see the Batch / Job Contract (deferred to B3.4).
+  - **Batched I/O**: not adopted; see the Batch / Job Contract.
 - **Duty**: the loop runs at `backlinks:backfillDutyCyclePercent` (env
-  `BACKLINKS_BACKFILL_DUTY_CYCLE_PERCENT`, default 25), operator-tunable so cloud can change it
+  `BACKLINKS_BACKFILL_DUTY_CYCLE_PERCENT`, default 25, kept by B3.4), operator-tunable so cloud can change it
   without a release. It is separate from `backlinks:dutyCyclePercent`, which paces the live
   listener's queue. The three backfill values are validated like the live queue's (an unusable
   value falls back, with a warning, to its default).
@@ -1279,7 +1370,8 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
   - Accepted: a fault that strikes just after every checkpoint never reaches the cap. Each retry
     still saves progress, so the run moves toward its end rather than retrying forever, though
     each retry rebuilds the path map.
-  - The schedule is a list of delays in `backfill/pacing.ts` (`BACKFILL_RETRY_DELAYS_MS`), whose
+  - The schedule is a list of delays, `BACKFILL_RETRY_DELAYS_MS` in
+    `interfaces/page-link-backfill.ts` (shared because the admin settings show the cap), whose
     length is the cap. The failure write takes it as a parameter and picks the delay on the
     database, from the stored count in the same write, so the count and the retry time cannot
     disagree.
@@ -1293,8 +1385,11 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
   document missing stops the poll, as at rest. The rows in `pagelinks` stay valid either way.
 - The backlinks panel shows an "index still building / partial" state whenever coverage is not `all`
   or a run is active, so a gated or in-progress backfill is a visible gap and not a silent one; for
-  a partial index it says that pages not edited since `coveredSince` are not included (4.4). Whether
-  the coverage summary rides on the backlinks response or on its own hook is a B3 choice.
+  a partial index it says that pages not edited since `coveredSince` are not included (4.4). The
+  coverage summary rides on `GET /page/backlinks` as `indexState: { coverage, coveredSince } | null`,
+  not on the admin endpoint, which is admin-only: one read of the job document with no page counts
+  and no boot upsert, and `null` when that read fails (the panel then shows no notice). No run is
+  ever outstanding at coverage `all`, so "coverage is not `all`" is the whole condition.
 
 ## Data Models
 
@@ -1524,9 +1619,9 @@ interface IBacklinkResponse {
 - **Backfill** is the only bulk-CPU operation. It runs online but on the single JS thread, so its
   per-page rest (duty cycle) and its bounded continuous block (one page) bound latency impact on live
   traffic; the in-memory `{path→_id}` map keeps link resolution CPU-bound, not round-trip-bound.
-  Measured ~5 ms/page; full-speed ~10 min/100k pages, ~50 min/500k, scaled by duty cycle and page
-  size. Body reads remain one DB read per page (batching is deferred to B3.4; see Batched I/O in
-  the Batch / Job Contract).
+  Measured by B3.4 on an assumed mix averaging 7.9 KB: a page cycle averages 20 ms (median 13 ms),
+  so a run takes about 1.5 min per 1,000 pages at the defaults and about 0.35–0.4 min at full speed.
+  Body reads remain one DB read per page (see Batched I/O in the Batch / Job Contract).
 
 ## Migration Strategy
 
@@ -1568,10 +1663,11 @@ graph TB
 
 - **No boot downtime**: the index migration on the empty `pagelinks` collection is effectively instant. The
   wiki is online throughout the backfill; pre-existing backlinks fill in progressively.
-- **Estimated backfill wall-clock** (≈5 ms/page CPU; in-memory resolution): ~10 min/100k pages at
-  full speed, scaled up by the inverse duty cycle (e.g. ~40 min/100k at 25% duty) and by average
-  page size. These figures charge parse time only; charging the whole page cycle and the page-rate
-  floor make the run longer, and B3.4 re-measures it. For the known customer sizes (largest 45k
-  pages, most under 3k) this was minutes, not hours; see `research.md` for the benchmark, the scale table and the unmeasured caveats.
+- **Backfill wall-clock (measured by B3.4, default pacing)**:
+  - about 1.5 min per 1,000 pages, so 65 min for 45k pages, the largest known wiki, and about
+    4–5 min for most wikis (under 3k pages);
+  - measured on an assumed body mix with a local database, so real cloud runs are slower.
+
+  See `research.md` ("Decision: backfill pacing defaults and per-app limits after the performance run (B3.4)") and tasks.md (B3.4, Result) for the run and its caveats.
 - Rollback: stop the job and drop the `PageLink` collection (indexes go with it). Recovery from a
   crash = resume from the progress marker; idempotent upserts make partial progress safe.
