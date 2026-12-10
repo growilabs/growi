@@ -14,7 +14,7 @@
   - 完了の状態: 2 つのテストが通る。1.1 の初期値の変更を戻すと、1 つ目のテストが落ちる
   - _Requirements: 1.1, 1.2, 2.2, 3.1_
 
-- [ ] 2. 初期値の変更で、既存の振る舞いが変わらないことを確かめる
+- [x] 2. 初期値の変更で、既存の振る舞いが変わらないことを確かめる
   - Change Proposal の結合テスト一式、人の保存の通知の結合テスト、Recent Changes・ページ履歴・印の取得の画面側のテストを回す
   - 無効にしたときの取り下げ、管理画面から無効にする操作、環境変数で決まる値が、既存のテストのまま通ることを確かめる
   - 表示（アカウントメニューのリンク、Recent Changes、ページ履歴、印の取得、画面に渡す共通の値）と、core・viewer の route が AI 機能の設定を読んでいないことを、コードの検索で確かめる（AI 機能を無効にした状態で表示と操作を回す既存のテストはないため）
@@ -45,3 +45,7 @@
   - .kiro/specs/change-proposal-enabled-by-default/ を削除する
   - 完了の状態: ディレクトリが無く、ほかの spec や steering からこの spec への参照が残っていない
   - _Requirements: 1.1_
+
+## Implementation Notes
+- 新しい worktree では、テストの前に `turbo run build --filter='@growi/app^...'` と apps/app の `pnpm run pre:styles-components`・`pnpm run pre:styles-bulk-export` が要る（生成物が git 管理外のため、無いと結合テストや `UnifiedDiffView.spec.tsx` が読み込めない）。
+- タスク 2: Change Proposal の結合テスト一式（152 ファイル）と、人の保存の通知・Recent Changes・ページ履歴・印の取得のテストは、初期値の変更後もそのまま通った。初期値の無効を暗に前提にしたテストはなかった。AI 機能の設定（`app:aiEnabled`・`isAiReady()`）を読む箇所は、Change Proposal の機能・表示の部品・route の登録のどこにもなかった。
