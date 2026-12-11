@@ -18,6 +18,7 @@
 - 添付ヒットを親ページ単位に集約して返す。閲覧者に見えない添付が、応答の中身にも並びにも影響しないようにする
 - 機能無効時に既存検索 API の挙動を機能導入前と完全一致させる
 - 抽出サービス到達不可時も apps/app 本体は継続動作
+- API 利用者 (AI エージェント、MCP サーバなど) が、公開の OpenAPI 文書とそれから生成する SDK を通して添付検索を使える
 
 ### Non-Goals
 
@@ -266,11 +267,14 @@ packages/attachment-text-extractor-client/
 ### Modified Files
 
 - [apps/app/src/server/crowi/index.ts](apps/app/src/server/crowi/index.ts) — `initAttachmentFullTextSearch(this)` を searchService / attachmentService 初期化後に追加
-- [apps/app/src/server/routes/search.ts](apps/app/src/server/routes/search.ts) — 既存のキーワード検索 API (`GET /_api/search`、apiv1) に optional な `facet` クエリを追加。`facet` 省略時と `facet=pages` は従来の `searchKeyword()` → `formatSearchResult()` をそのまま通す。`facet=attachments` で機能有効時は `searchService.searchByFacet()` を呼び、結果を既存の `IFormattedSearchResult` の形 (各 item の `meta` に optional の `attachmentHits`、応答の meta に `facet` / `primaryResultIncomplete`) に詰めて返す (`IFacetedSearchResult`)
+- [apps/app/src/server/routes/search.ts](apps/app/src/server/routes/search.ts) — 既存のキーワード検索 API (`GET /_api/search`、apiv1) に optional な `facet` クエリを追加。`facet` 省略時と `facet=pages` は従来の `searchKeyword()` → `formatSearchResult()` をそのまま通す。`facet=attachments` で機能有効時は `searchService.searchByFacet()` を呼び、結果を既存の `IFormattedSearchResult` の形 (各 item の `meta` に optional の `attachmentHits`、応答の meta に `facet` / `primaryResultIncomplete`) に詰めて返す (`IFacetedSearchResult`)。OpenAPI の応答の定義にも、この形を書く (Req 10.2)
 - [apps/app/src/server/service/search.ts](apps/app/src/server/service/search.ts) — `facet=attachments` の検索と、検索結果のページへの添付ヒットの取得を `AttachmentSearchResultAggregator` として追加し、入口として `searchByFacet()` と `resolveAttachmentSecondary()` を置く (クエリ解析・delegator 解決・`resolveFilterData()` を 1 回だけ行って `AttachmentSearchInput` を組み立てる)。`canShowSnippet()` は `can-show-snippet.ts` の規則を呼ぶだけにする (ページ検索の抜粋と添付ヒットで同じ規則)。`registerUpdateEvent()` への権限変更リスナ追加は **不要** (Option D は query-time 方式のため)
 - `apps/app/src/server/service/search-delegator/elasticsearch-client-delegator/es8-client-delegator.ts` / `es9-client-delegator.ts` — 添付 index の操作に要る ES client の呼び出しを追加。添付の拡張は同じ ES client を受け取って使う
 - `apps/app/src/server/service/search-delegator/elasticsearch.ts` — ページ検索のクエリを 1 か所で組み立て、`search()` と、ページ id に絞った `searchWithinPages()` (facet=attachments の抜粋) が共有する
 - [apps/app/src/server/service/config-manager/config-definition.ts](apps/app/src/server/service/config-manager/config-definition.ts) — `app:attachmentFullTextSearch:*` 4 キー追加 (`extractorUri` / **`extractorToken` (`isSecret: true`。API からは write-only)** / `timeoutMs` / `maxFileSizeBytes`)。各キーの env var 名: `GROWI_ATTACHMENT_EXTRACTOR_URI` / `GROWI_ATTACHMENT_EXTRACTOR_SERVICE_TOKEN` / `GROWI_ATTACHMENT_EXTRACTOR_TIMEOUT_MS` / `GROWI_ATTACHMENT_EXTRACTOR_MAX_FILE_SIZE_BYTES`。`enabled` / `maxConcurrency` の Config キーは無い (前者は算出値、後者は抽出サービス側の env var 専用)。加えて `ENV_ONLY_GROUPS` に `env:useOnlyEnvVars:app:attachmentFullTextSearch` エントリを追加し、control env var `ATTACHMENT_EXTRACTOR_USES_ONLY_ENV_VARS_FOR_SOME_OPTIONS=true` で 4 キー全てを env-only 強制できるようにする (マルチテナント向け詳細は下記「ENV_ONLY_GROUPS エントリ」参照)
+- `apps/app/bin/openapi/generate-spec-apiv3.sh` — 公開する apiv3 の OpenAPI 文書の読み込み対象に `src/features/search-attachments/server/routes/apiv3/search-attachments.ts` を足す (Req 10.1)
+- `apps/app/bin/openapi/definition-apiv3.cjs` — `x-tagGroups` の `User API` に `Search` タグを足す。足さないと、描画した API 文書 (Redoc) に `GET /search/attachments` が出ない (Req 10.1)
+- `apps/app/src/server/models/openapi/attachment-hit.ts` (新規) — OpenAPI の部品 `AttachmentHit` / `SnippetSegment`。apiv1 と apiv3 の文書が共に読むフォルダに置き、両方から参照する (Req 10.1, 10.2)
 - [apps/app/src/interfaces/search.ts](apps/app/src/interfaces/search.ts) — `IPageSearchMeta.attachmentHits?: IAttachmentHit[]` (optional) と、facet 付き検索の応答型 `IFacetedSearchResult` / `SearchFacet` を追加
 - `apps/app/src/server/service/search/can-show-snippet.ts` (新規) — 本文の抜粋の表示規則 (`canShowSnippetForGrant` / `canShowSnippetOfPage`)
 - `apps/app/src/server/service/search/page-search-item.ts` (新規) — ページ検索の項目のページ文書と抜粋の組み立て (`toSearchedPageDocument` / `toElasticSearchResult`)。`formatSearchResult` と facet=attachments が共有する
@@ -592,6 +596,8 @@ Key decisions:
 | 9.6 | 添付ヒットの取得の失敗はエラーで返す | `resolveSecondary` は失敗と 500ms 超過で例外を投げ、ルートは 500 を返す | AttachmentSearchResultAggregator.resolveSecondary | Flow 2.1 |
 | 9.7 | 添付だけの検索の項目にページ文書と、ページも一致したときの抜粋を入れる | `GET /_api/search` の `facet=attachments` の処理 (`findPageListByIds`、`ElasticsearchDelegator.searchWithinPages`) | `IFacetedSearchResult` | Flow 2.2 |
 | 9.8 | 抜粋を入れる項目にブックマーク数も入れる | `GET /_api/search` の `facet=attachments` の処理 (`searchWithinPages` の hit の `_source.bookmark_count`) | `IFacetedSearchResult` | Flow 2.2 |
+| 10.1 | 添付ヒットの取得を公開の apiv3 OpenAPI に載せる | `search-attachments.ts` の OpenAPI の記述、`generate-spec-apiv3.sh` の読み込み対象、部品 `AttachmentHit` / `SnippetSegment` | 「公開する OpenAPI 文書」 | — |
+| 10.2 | 添付だけの検索の応答の形を apiv1 OpenAPI に書く | `routes/search.ts` の OpenAPI の記述、部品 `AttachmentHit` / `SnippetSegment` | 「公開する OpenAPI 文書」 | — |
 
 ## Components and Interfaces
 
@@ -609,7 +615,7 @@ Key decisions:
 | ExtractionFailureLogService | Server | 失敗の Mongo 永続化 + 集計 | 3.4, 8.1, 8.3, 8.4 | Prisma モデル `extractionfailurelogs` (P0) | Service |
 | AttachmentSearchResultAggregator | Server | facet=attachments の検索と、検索結果のページへの添付ヒット。添付ヒットは見てよいページのものだけ、検索演算子の振り分け | 3.3, 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 4.7, 9.1, 9.3, 9.5, 9.6 | searchAccessiblePages (P0), query builder 2 つ (P0), 既存 Page 検索 (P0) | Service |
 | apiv3: attachment-reextract | Server | `POST /attachments/:id/reextract` | 7.1–7.7 | AttachmentSearchIndexer (P0), reextract-gate (P0) | API |
-| apiv3: search-attachments | Server | `GET /search/attachments` (検索結果のページへの添付ヒット) | 4.1, 9.1, 9.3, 9.5, 9.6 | AttachmentSearchResultAggregator (P0) | API |
+| apiv3: search-attachments | Server | `GET /search/attachments` (検索結果のページへの添付ヒット) | 4.1, 9.1, 9.3, 9.5, 9.6, 10.1 | AttachmentSearchResultAggregator (P0) | API |
 | apiv3: attachment-search-admin | Server | failures / config 取得更新 | 5.1, 5.2, 5.3, 5.6, 5.7, 5.8, 8.4 | ConfigManager (P0), FailureLogService (P0) | API |
 | apiv3: search indices extended | Server | `includeAttachments` フラグ受理、作り直しを裏で起動して即応答 | 6.1, 6.5, 6.6 | AttachmentReindexBatch (P0) | API |
 | Response type (`IPageSearchMeta` / `IFacetedSearchResult`) | Interface | optional `meta.attachmentHits[]` 追加、facet 付き検索の応答 | 9.3, 9.4 | 既存 interfaces/search.ts (P0) | Contract |
@@ -1185,6 +1191,13 @@ async function computeRequiresReindex(): Promise<boolean> {
 - `reextract`: `accessTokenParser([SCOPE.WRITE.FEATURES.ATTACHMENT])` → `loginRequiredStrictly` → `excludeReadOnlyUser` → `requireSearchAttachmentsEnabled` → `addActivity` → id の検証。その後 handler の中で admin OR ページを閲覧できる利用者かを判定 (Flow 4)
 - admin 系 (`/admin/attachment-search/*`): `accessTokenParser([SCOPE.READ または WRITE.ADMIN.FULL_TEXT_SEARCH])` → `loginRequiredStrictly` → `adminRequired`。機能の有効・無効の gate は付けない (機能を有効にするための API なので)。`PUT /config` は `adminRequired` の後に `addActivity` を通し、成功したら監査ログの記録を `ADMIN_ATTACHMENT_SEARCH_SETTINGS_UPDATE` に確定する (記録に持たせるのは action だけで、設定値もトークンも含めない)。拒否・失敗は `UNSETTLED` のまま
 - 監査ログの action のグループ: `ADMIN_ATTACHMENT_SEARCH_SETTINGS_UPDATE` は Large (管理者の操作)、`ATTACHMENT_REEXTRACT` は Medium (一般の利用者の操作。添付の追加・削除と同じ並び)。表示名は 5 言語すべてに用意してある (research.md 10.9)
+
+#### 公開する OpenAPI 文書
+
+- `GET /_api/v3/search/attachments` は、公開する apiv3 の OpenAPI 文書に載せる (Req 10.1)。要求の引数 (`q`、`pageIds`)、応答 `{ enrichments }`、API 一覧の表 (「apiv3 エンドポイント群」の表) にあるエラー (状態とエラーコード) を書く。operationId は既存の生成の仕組み (`bin/openapi/generate-operation-ids`) に任せる
+- `GET /_api/search` の OpenAPI の応答の定義に、`facet=attachments` のときの形を書く (Req 10.2)。各項目は、ページ検索でも添付だけの検索でも `{ data: ページ文書, meta }` (`IPageWithSearchMeta`) の形なので、1 つの定義で書く。項目の `meta` には `bookmarkCount`・`elasticSearchResult` (`snippet`・`highlightedPath`)・`attachmentHits` を含める。応答全体の `meta` は、ページ検索の形と、`facet`・`hitsCount`・`primaryResultIncomplete` を持つ添付だけの検索の形の 2 通りを書く
+- 添付ヒットと本文の抜粋の部品 (`IAttachmentHit` と `ISnippetSegment` に当たる `AttachmentHit` / `SnippetSegment`) は、`src/server/models/openapi/` に 1 か所だけ書く。apiv1 と apiv3 の文書の生成は、どちらもこのフォルダを読む
+- 同じフォルダにある管理用の API (`attachment-search-admin.ts`) と再抽出の API (`attachment-reextract.ts`) は載せない (research.md 14.6)
 
 ### Response Type Extension
 

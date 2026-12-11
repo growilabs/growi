@@ -426,3 +426,13 @@
   - 結合テスト (`attachment-search-admin.integ.ts`) で、本物の応答の形 (`errors[0].code`) で 409 とコードが返ることと、監査ログが `ACTION_UNSETTLED` の 1 件だけで `ADMIN_ATTACHMENT_SEARCH_SETTINGS_UPDATE` が無いことを固定する
   - _Requirements: 5.8_
   - _Boundary: features/search-attachments/server/routes/apiv3/attachment-search-admin.ts (と `.spec.ts`、`.integ.ts`)_
+
+## 14. API 利用者 (AI など) のための追加
+
+- [x] 14.1 添付検索の API を、公開の OpenAPI 文書に載せる
+  - `GET /_api/v3/search/attachments` に OpenAPI の記述を書き、`bin/openapi/generate-spec-apiv3.sh` の読み込み対象に `search-attachments.ts` を足す。要求の引数 (`q`、`pageIds`)、応答 `{ enrichments }`、エラーの状態とエラーコードを、route の実際の動きに合わせて書く
+  - `GET /_api/search` の OpenAPI の応答の定義に、`facet=attachments` のときの形 (各項目の `meta.attachmentHits`、応答の `meta` の `facet`・`hitsCount`・`primaryResultIncomplete`) を書く
+  - 添付ヒットと抜粋の部品 `AttachmentHit` / `SnippetSegment` を `src/server/models/openapi/attachment-hit.ts` に書き、両方の文書から参照する。項目は `IAttachmentHit` / `ISnippetSegment` (`features/search-attachments/interfaces/attachment-search.ts`) と同じにする
+  - 生成した apiv1 と apiv3 の文書を、`lint:openapi:apiv1` / `lint:openapi:apiv3` と同じ検査 (`oas-validate`) に通す。生成した apiv3 の文書に `/search/attachments` が operationId 付きで入ること、部品の項目名が型と食い違わないことをテストで固定する
+  - _Requirements: 10.1, 10.2_
+  - _Boundary: features/search-attachments/server/routes/apiv3/search-attachments.ts, server/routes/search.ts (OpenAPI の記述だけ), server/models/openapi/attachment-hit.ts (新規), bin/openapi/generate-spec-apiv3.sh, bin/openapi/definition-apiv3.cjs (タグの分類 `x-tagGroups` だけ), それらのテスト_
