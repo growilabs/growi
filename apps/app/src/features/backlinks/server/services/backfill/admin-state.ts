@@ -5,7 +5,6 @@ import { prisma } from '~/utils/prisma';
 
 import {
   type BackfillNotIndexedCounts,
-  type BacklinksBackfillCounts,
   type BacklinksBackfillJobState,
   BacklinksBackfillJobStatus,
   type BacklinksBackfillState,
@@ -65,7 +64,7 @@ export const toBacklinksBackfillJobState = (
  */
 export const toBacklinksBackfillState = (
   job: BackfillJobRow,
-  counts: BacklinksBackfillCounts,
+  counts: Pick<BacklinksBackfillState, 'notIncludedCount' | 'notIndexed'>,
 ): BacklinksBackfillState => ({
   ...toBacklinksBackfillJobState(job),
   ...counts,

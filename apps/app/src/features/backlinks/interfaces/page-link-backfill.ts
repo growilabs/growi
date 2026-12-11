@@ -91,8 +91,11 @@ export interface BackfillNotIndexedCounts {
   readonly overCapCount: number;
 }
 
-/** The page counts, which only GET computes (design.md, "Counts shown to the admin"). */
-export interface BacklinksBackfillCounts {
+/**
+ * The job state with the page counts, which only GET computes (design.md, "Counts shown to the
+ * admin").
+ */
+export interface BacklinksBackfillState extends BacklinksBackfillJobState {
   /**
    * Pages the walk scans that a partial coverage does not include yet, counted on read; null
    * unless coverage is `partial`.
@@ -104,8 +107,3 @@ export interface BacklinksBackfillCounts {
    */
   readonly notIndexed: BackfillNotIndexedCounts | null;
 }
-
-/** The job state with the page counts, as GET returns it. */
-export interface BacklinksBackfillState
-  extends BacklinksBackfillJobState,
-    BacklinksBackfillCounts {}
