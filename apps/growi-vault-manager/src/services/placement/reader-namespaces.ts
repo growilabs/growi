@@ -8,14 +8,15 @@ import {
   RESTRICTED_LINK_NAMESPACE,
 } from './namespace-names.js';
 
-// isValidObjectId accepts lowercase 24-hex only: ids are compared as strings against
-// namespaces built from ObjectId.toString(), which is always lowercase.
-
 export type ParsedVaultReader =
   | { readonly ok: true; readonly reader: VaultReader }
   | { readonly ok: false; readonly reason: string };
 
-/** Accept a reader only when the user id and every group id have the ObjectId shape. */
+/**
+ * Accept a reader only when the user id and every group id have the ObjectId shape.
+ * isValidObjectId accepts lowercase 24-hex only: ids are compared as strings against
+ * namespaces built from ObjectId.toString(), which is always lowercase.
+ */
 export const parseVaultReader = (raw: unknown): ParsedVaultReader => {
   if (typeof raw !== 'object' || raw === null) {
     return { ok: false, reason: 'reader must be an object' };
