@@ -1,12 +1,10 @@
 import type React from 'react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Origin } from '@growi/core';
 import { pagePathUtils, pathUtils } from '@growi/core/dist/utils';
-import { normalizePath } from '@growi/core/dist/utils/path-utils';
 import { format } from 'date-fns/format';
 import { useAtomValue } from 'jotai';
 import { useTranslation } from 'next-i18next';
-import path from 'path';
 import {
   DropdownItem,
   DropdownMenu,
@@ -16,7 +14,6 @@ import {
   ModalHeader,
   UncontrolledButtonDropdown,
 } from 'reactstrap';
-import { debounce } from 'throttle-debounce';
 
 import { useCreateTemplatePage } from '~/client/services/create-page';
 import { useCreatePage } from '~/client/services/create-page/use-create-page';
@@ -30,7 +27,7 @@ import {
 } from '~/states/ui/modal/page-create';
 import { getLocale } from '~/utils/locale-utils';
 
-import PagePathAutoComplete from './PagePathAutoComplete';
+import { PageCreateUnderForm } from './PageCreateUnderForm';
 
 import styles from './PageCreateModal.module.scss';
 
@@ -78,22 +75,7 @@ const PageCreateModal: React.FC = () => {
   const templateHelpUrl = `${documentationUrl}/${docsLang}/guide/features/template.html`;
 
   const [todayInput, setTodayInput] = useState('');
-  const [pageNameInput, setPageNameInput] = useState(pageNameInputInitialValue);
   const [template, setTemplate] = useState(null);
-  const [isMatchedWithUserHomepagePath, setIsMatchedWithUserHomepagePath] =
-    useState(false);
-
-  const checkIsUsersHomepageDebounce = useMemo(() => {
-    return debounce(1000, (input: string) => {
-      setIsMatchedWithUserHomepagePath(isUsersHomepage(input));
-    });
-  }, []);
-
-  useEffect(() => {
-    if (isOpened) {
-      checkIsUsersHomepageDebounce(pageNameInput);
-    }
-  }, [isOpened, checkIsUsersHomepageDebounce, pageNameInput]);
 
   const transitBySubmitEvent = useCallback((e, transitHandler) => {
     // prevent page transition by submit
@@ -134,24 +116,6 @@ const PageCreateModal: React.FC = () => {
   }, [closeCreateModal, create, todayInput, todaysParentPath]);
 
   /**
-   * access input page
-   */
-  const createInputPage = useCallback(async () => {
-    const targetPath = normalizePath(pageNameInput);
-    const parentPath = path.dirname(targetPath);
-
-    return create(
-      {
-        path: targetPath,
-        parentPath,
-        wip: true,
-        origin: Origin.View,
-      },
-      { onTerminated: closeCreateModal },
-    );
-  }, [closeCreateModal, create, pageNameInput]);
-
-  /**
    * access template page
    */
   const createTemplatePage = useCallback(async () => {
@@ -162,7 +126,6 @@ const PageCreateModal: React.FC = () => {
   }, [closeCreateModal, createTemplate, template]);
 
   const createTodaysMemoWithToastr = useToastrOnError(createTodayPage);
-  const createInputPageWithToastr = useToastrOnError(createInputPage);
   const createTemplateWithToastr = useToastrOnError(createTemplatePage);
 
   const renderCreateTodayForm = useMemo(() => {
@@ -228,69 +191,13 @@ const PageCreateModal: React.FC = () => {
       return <></>;
     }
     return (
-      <div className="row" data-testid="row-create-page-under-below">
-        <fieldset className="col-12 mb-4">
-          <h3 className="pb-2">{t('Create under')}</h3>
-
-          <div className="d-sm-flex align-items-center justify-items-between">
-            <div className="flex-fill">
-              {isReachable ? (
-                <PagePathAutoComplete
-                  initializedPath={pageNameInputInitialValue}
-                  addTrailingSlash
-                  onSubmit={createInputPageWithToastr}
-                  onInputChange={(value) => setPageNameInput(value)}
-                  autoFocus
-                />
-              ) : (
-                <form
-                  onSubmit={(e) => {
-                    transitBySubmitEvent(e, createInputPageWithToastr);
-                  }}
-                >
-                  <input
-                    type="text"
-                    value={pageNameInput}
-                    className="form-control flex-fill"
-                    placeholder={t('Input page name')}
-                    onChange={(e) => setPageNameInput(e.target.value)}
-                    required
-                  />
-                </form>
-              )}
-            </div>
-
-            <div className="d-flex justify-content-end mt-1 mt-sm-0">
-              <button
-                type="button"
-                data-testid="btn-create-page-under-below"
-                className="grw-btn-create-page btn btn-outline-primary rounded-pill text-nowrap ms-3"
-                onClick={createInputPageWithToastr}
-                disabled={isMatchedWithUserHomepagePath}
-              >
-                <span className="material-symbols-outlined">description</span>
-                {t('Create')}
-              </button>
-            </div>
-          </div>
-          {isMatchedWithUserHomepagePath && (
-            <p className="text-danger mt-2">
-              Error: Cannot create page under /user page directory.
-            </p>
-          )}
-        </fieldset>
-      </div>
+      <PageCreateUnderForm
+        initialPath={pageNameInputInitialValue}
+        isSearchServiceReachable={isReachable}
+        onTerminated={closeCreateModal}
+      />
     );
-  }, [
-    isOpened,
-    isReachable,
-    pageNameInputInitialValue,
-    createInputPageWithToastr,
-    pageNameInput,
-    isMatchedWithUserHomepagePath,
-    t,
-    transitBySubmitEvent,
-  ]);
+  }, [isOpened, pageNameInputInitialValue, isReachable, closeCreateModal]);
 
   const renderTemplatePageForm = useMemo(() => {
     if (!isOpened) {

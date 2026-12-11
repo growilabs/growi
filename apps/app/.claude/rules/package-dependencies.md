@@ -16,7 +16,7 @@ ls apps/app/.next/node_modules/ | grep <package-name>
 ```
 
 - **Found** → `dependencies`
-- **Not found** → `devDependencies` (if runtime code) or `devDependencies` (if build/test only)
+- **Not found** → `devDependencies`
 
 **Step 2 — If unsure, check the import site:**
 
@@ -53,22 +53,12 @@ These were successfully removed from production artifact by eliminating their SS
 |---|---|
 | `fslightbox-react` | Replaced static import with `import()` inside `useEffect` in `LightBox.tsx` |
 | `socket.io-client` | Replaced static import with `await import()` inside `useEffect` in `admin/states/socket-io.ts` |
-| `@emoji-mart/data` | Replaced runtime import with bundled static JSON (`emoji-native-lookup.json`) |
+| `@emoji-mart/data` | Replaced the runtime import with the small generated module from `@growi/emoji-mart-data` |
 
 ## Verifying the Production Artifact
 
-### Level 1 — Externalisation check (30–60 s, local, incremental)
-
-Just want to know if a package gets externalised by Turbopack?
-
-```bash
-turbo run build --filter @growi/app
-ls apps/app/.next/node_modules/ | grep <package-name>
-# Found → dependencies required
-# Not found → devDependencies is safe
-```
-
-Turbopack build is incremental via cache, so subsequent runs after the first are fast.
+For a quick local check, run Step 1 above (the Turbopack build is incremental, so
+repeat runs are fast).
 
 ### Level 2 — CI (`reusable-app-prod.yml`, authoritative)
 

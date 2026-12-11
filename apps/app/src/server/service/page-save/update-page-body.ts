@@ -5,7 +5,10 @@ import mongoose from 'mongoose';
 
 import type { revisions } from '~/generated/prisma/client';
 import type { IOptionsForUpdate } from '~/interfaces/page';
-import { RevisionConflictError } from '~/server/models/errors';
+import {
+  PageGrantConflictError,
+  RevisionConflictError,
+} from '~/server/models/errors';
 import type { PageDocument, PageModel } from '~/server/models/page';
 import type { IPageService } from '~/server/service/page/page-service';
 import { isRevisionOfPage } from '~/server/util/is-revision-of-page';
@@ -113,9 +116,15 @@ const rereadPage = async (
   return reread;
 };
 
-// updatePage saves the tree move (parent, placeholder swap) before the conditional
-// revision write, and a retry from the re-read page would skip the rest of that
-// move. Such saves keep the unconditional write they always had.
+// The page moved on, in its revision or its grant, after this save read it.
+const isLostRace = (err: unknown): boolean =>
+  err instanceof RevisionConflictError || err instanceof PageGrantConflictError;
+
+// A save moving a page onto the tree writes its ancestors before the
+// conditional revision write, and a retry from the re-read page would skip the
+// rest of that move. Saves moving off the tree are treated the same way. Such
+// saves are not conditional on the revision and are not retried; a grant
+// changed since the read still refuses them.
 const movesBetweenTreeAndRestricted = (
   page: HydratedDocument<PageDocument>,
   options: UpdatePageBodyHumanOptions,
@@ -159,7 +168,7 @@ const updateAsHuman = async (
       );
       return { type: 'updated', page: updatedPage, previousRevision };
     } catch (err) {
-      if (!isConditional || !(err instanceof RevisionConflictError)) {
+      if (!isConditional || !isLostRace(err)) {
         throw err;
       }
       // Continue from a fresh read: the lost attempt's in-memory page is stale.
@@ -167,7 +176,7 @@ const updateAsHuman = async (
       if (attempt >= HUMAN_SAVE_MAX_ATTEMPTS) {
         logger.warn(
           { pageId: page._id, attempts: attempt },
-          'Gave up saving a page after repeated revision conflicts',
+          'Gave up saving a page after repeated revision or grant conflicts',
         );
         return { type: 'conflict', latestRevisionId: revisionIdOf(page) };
       }
@@ -197,7 +206,7 @@ const updateAsProposal = async (
     );
     return { type: 'updated', page: updatedPage, previousRevision };
   } catch (err) {
-    if (!(err instanceof RevisionConflictError)) {
+    if (!isLostRace(err)) {
       throw err;
     }
     const Page = mongoose.model<PageDocument, PageModel>('Page');

@@ -37,6 +37,7 @@ type ActivitiesSnapshot {
   pagePath      String?
   pageId        String? @db.ObjectId
   fileSize      Int?
+  emoji         String?
   // ui | api | ai-tool; written only by change-proposal review activities
   reviewChannel String?
 }
@@ -160,7 +161,7 @@ model activities {
 
   user users? @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
-  @@unique([userId, target, action, createdAt], map: "user_1_target_1_action_1_createdAt_1")
+  @@index([userId, target, action, createdAt], map: "user_1_target_1_action_1_createdAt_1")
   @@index([userId], map: "user_1")
   @@index([snapshot.username], map: "snapshot.username_1")
   @@index([target, action], map: "target_1_action_1")
@@ -355,6 +356,22 @@ model comments {
   @@index([pageId, isInline])
 }
 
+// No Prisma relations to comments / pages / users on purpose (see the
+// comment-reactions design.md "削除経路の拡張"). The indexes are created by the
+// migration script; the declarations here only provide types and findUnique.
+model commentreactions {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  v         Int      @default(0) @map("__v")
+  commentId String   @map("comment") @db.ObjectId
+  pageId    String   @map("page") @db.ObjectId
+  userId    String   @map("user") @db.ObjectId
+  emoji     String
+  createdAt DateTime @default(now())
+
+  @@unique([commentId, userId, emoji], map: "comment_1_user_1_emoji_1")
+  @@index([pageId], map: "page_1")
+}
+
 model configs {
   id        String   @id @default(auto()) @map("_id") @db.ObjectId
   v         Int?     @default(0) @map("__v")
@@ -382,7 +399,14 @@ model externalaccounts {
 }
 
 model externalusergrouprelations {
-  id String @id @default(auto()) @map("_id") @db.ObjectId
+  id           String   @id @default(auto()) @map("_id") @db.ObjectId
+  v            Int      @default(0) @map("__v")
+  createdAt    DateTime @default(now())
+  relatedGroup String   @db.ObjectId
+  relatedUser  String   @db.ObjectId
+
+  // The migration 20261207110000-add-related-user-index-to-user-group-relations creates this.
+  @@index([relatedUser], map: "relatedUser_1")
 }
 
 model externalusergroups {
@@ -436,19 +460,32 @@ model growiplugins {
 
 model inappnotifications {
   id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  v           Int      @default(0) @map("__v")
   action      String
-  activities  String[]
+  // A scalar list, not a relation: a Prisma many-to-many on MongoDB needs a
+  // matching id list on `activities` too, which no writer would maintain.
+  // Activities are also removed by a TTL index outside Prisma,
+  // so ids that point at deleted activities are expected.
+  activities  String[] @db.ObjectId
   createdAt   DateTime @default(now())
-  snapshot    String
-  status      String
-  target      String   @db.ObjectId
+  // optional: targets without a snapshot (User, AuditLogBulkExportJob) have null
+  // or no field (legacy documents)
+  snapshot    String?
+  status      String   @default("UNOPENED")
+  // polymorphic: the collection `target` points at is selected by `targetModel`.
+  // optional: notifications of activities without a single target (e.g. empty
+  // trash) are stored with a null target.
+  target      String?  @db.ObjectId
   targetModel String
-  user        String   @db.ObjectId
+  userId      String   @map("user") @db.ObjectId
 
-  @@index([user], map: "user_1")
+  // optional: the list route already tolerates a since-removed user
+  user users? @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([userId], map: "user_1")
   @@index([status], map: "status_1")
   @@index([createdAt], map: "createdAt_1")
-  @@index([user, target, action, createdAt], map: "user_1_target_1_action_1_createdAt_1")
+  @@index([userId, target, action, createdAt], map: "user_1_target_1_action_1_createdAt_1")
 }
 
 model inappnotificationsettings {
@@ -789,6 +826,9 @@ model usergrouprelations {
   createdAt    DateTime @default(now())
   relatedGroup String   @db.ObjectId
   relatedUser  String   @db.ObjectId
+
+  // The migration 20261207110000-add-related-user-index-to-user-group-relations creates this.
+  @@index([relatedUser], map: "relatedUser_1")
 }
 
 model usergroups {
@@ -851,6 +891,7 @@ model users {
   bookmarkfolders        bookmarkfolders[]
   pagebulkexportjobs     pagebulkexportjobs[]
   auditlogbulkexportjobs auditlogbulkexportjobs[]
+  inappnotifications     inappnotifications[]
 
   @@index([name], map: "name_1")
   @@index([status], map: "status_1")
