@@ -20,6 +20,8 @@ export interface IBacklinksIndexState {
   coverage: 'none' | 'partial' | 'all';
   // ISO 8601; set exactly when coverage is 'partial'
   coveredSince: string | null;
+  // Whether a page a backfill run skipped is still not indexed; true when that could not be read
+  hasSkippedPages: boolean;
 }
 
 export interface ILinkTarget {

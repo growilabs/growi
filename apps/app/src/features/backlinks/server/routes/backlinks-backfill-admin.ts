@@ -99,6 +99,20 @@ const conflict = (res: ApiV3Response, message: string, code: string) =>
  *               description: >
  *                 Pages a partial coverage does not include yet; null unless coverage is
  *                 partial
+ *             notIndexed:
+ *               type: object
+ *               nullable: true
+ *               description: >
+ *                 Pages a run skipped that are still not indexed (not saved, trashed, emptied
+ *                 or deleted since); null while no skipped page is recorded
+ *               required: [count, overCapCount]
+ *               properties:
+ *                 count:
+ *                   type: integer
+ *                 overCapCount:
+ *                   type: integer
+ *                   description: >
+ *                     Of count, the pages skipped because their body is over the size limit
  */
 
 /**
@@ -115,7 +129,8 @@ const conflict = (res: ApiV3Response, message: string, code: string) =>
  *        description: >
  *          Admin only. Requires the `read:admin:app` scope. Where coverage is partial,
  *          `notIncludedCount` is counted on every read over the pages the backfill scans
- *          (neither trashed nor empty), so it is approximate.
+ *          (neither trashed nor empty), so it is approximate. While skipped pages are
+ *          recorded, `notIndexed` is counted on every read too.
  *        responses:
  *          200:
  *            description: The job state
@@ -147,7 +162,9 @@ const conflict = (res: ApiV3Response, message: string, code: string) =>
  *          Admin only. Requires the `write:admin:app` scope. Writes the request, clears the
  *          previous run's progress, and claims it in this process at once; the run continues
  *          after the response. Refused while a run is active (requested, running, or failed
- *          with a retry due), and once every page is covered.
+ *          with a retry due); a date scope (all, maxPages, since) once every page is
+ *          covered, and a run over the skipped pages (skipped) while none is recorded, at
+ *          any coverage.
  *        requestBody:
  *          required: true
  *          content:
@@ -184,6 +201,18 @@ const conflict = (res: ApiV3Response, message: string, code: string) =>
  *                        type: string
  *                        format: date-time
  *                        description: Pages edited at or after this time; not in the future
+ *                  - type: object
+ *                    additionalProperties: false
+ *                    required: [kind, ignoreSizeCap]
+ *                    properties:
+ *                      kind:
+ *                        type: string
+ *                        enum: [skipped]
+ *                      ignoreSizeCap:
+ *                        type: boolean
+ *                        description: >
+ *                          Also index the pages skipped for their size, ignoring the size
+ *                          limit, at most 100 per run, oldest skip first
  *        responses:
  *          200:
  *            description: >
@@ -201,8 +230,9 @@ const conflict = (res: ApiV3Response, message: string, code: string) =>
  *          409:
  *            description: >
  *              A run is already requested, running or waiting to retry (code
- *              backfill_run_active), or every page is already covered (code
- *              backfill_already_complete)
+ *              backfill_run_active), every page is already covered for a date scope (code
+ *              backfill_already_complete), or no skipped page is recorded for a run over
+ *              them (code backfill_no_skipped_pages)
  *          302:
  *            description: The caller is logged in but not an admin (redirected to /)
  *          403:
@@ -337,6 +367,12 @@ export const createBacklinksBackfillAdminRouter = (crowi: Crowi): Router => {
             res,
             'Backlinks are already indexed for all pages',
             'backfill_already_complete',
+          );
+        case 'no_skipped_pages':
+          return conflict(
+            res,
+            'No page skipped by a backlinks backfill run is recorded',
+            'backfill_no_skipped_pages',
           );
         case 'run_active':
           return conflict(
