@@ -572,6 +572,82 @@ describe('BootstrapRunner', () => {
   });
 
   describe('bootstrap preparation failures', () => {
+    it.each(['env-true', 'admin-force-wipe'] as const)(
+      'records a failed bootstrap-started activity during %s',
+      async (triggerSource) => {
+        const { state, mockPage, mockCreateActivity, runner } =
+          createTestRunner();
+        const error = new Error('Bootstrap start activity could not be saved');
+        mockCreateActivity.mockImplementation(async ({ action }) => {
+          if (action === 'vault.resilience.bootstrap-started') throw error;
+        });
+        const onRunning = vi.fn();
+
+        const rejection = await runner
+          .bootstrap({ triggerSource, onRunning })
+          .then(() => undefined, (cause: unknown) => cause);
+
+        expect(state.bootstrapState).toBe('failed');
+        expect(state.bootstrapLastError).toBe(error.message);
+        expect(onRunning).toHaveBeenCalledOnce();
+        expect(rejection).toBeUndefined();
+        expect(mockPage.estimatedDocumentCount).not.toHaveBeenCalled();
+        expect(mockCreateActivity).toHaveBeenCalledWith(
+          expect.objectContaining({
+            action: 'vault.resilience.bootstrap-failed',
+            data: { error: error.message },
+          }),
+        );
+      },
+    );
+
+    it.each([
+      { triggerSource: 'env-force', write: 'reset-all' },
+      { triggerSource: 'env-force', write: 'force-warning-active' },
+      { triggerSource: 'admin-force-wipe', write: 'reset-all' },
+      { triggerSource: 'admin-force-wipe', write: 'force-warning-active' },
+    ] as const)(
+      'records a failed $write before acknowledging $triggerSource',
+      async ({ triggerSource, write }) => {
+        const {
+          state,
+          mockVaultInstruction,
+          mockPage,
+          mockCreateActivity,
+          runner,
+        } = createTestRunner();
+        const error = new Error(`Failed to save ${write}`);
+        if (write === 'reset-all') {
+          mockVaultInstruction.create.mockRejectedValueOnce(error);
+        } else {
+          mockCreateActivity.mockImplementation(async ({ action }) => {
+            if (action === 'vault.resilience.force-warning-active') throw error;
+          });
+        }
+        const onRunning = vi.fn();
+
+        const rejection = await runner
+          .bootstrap({ triggerSource, onRunning })
+          .then(() => undefined, (cause: unknown) => cause);
+
+        expect(state.bootstrapState).toBe('failed');
+        expect(state.bootstrapLastError).toBe(error.message);
+        expect(rejection).toBe(error);
+        expect(onRunning).not.toHaveBeenCalled();
+        expect(mockPage.estimatedDocumentCount).not.toHaveBeenCalled();
+        expect(mockVaultInstruction.create).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ op: 'reset-all' }),
+        );
+        expect(mockCreateActivity).toHaveBeenCalledWith(
+          expect.objectContaining({
+            action: 'vault.resilience.bootstrap-failed',
+            data: { error: error.message },
+          }),
+        );
+      },
+    );
+
+
     it.each([
       { triggerSource: 'env-force', read: 'estimatedDocumentCount' },
       { triggerSource: 'admin-force-wipe', read: 'findOne' },

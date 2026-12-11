@@ -399,12 +399,12 @@ export function createBootstrapRunner(
     // --- Step 1: Acquire heartbeat instance ID
     await heartbeat.acquireInstance();
 
+    let emitResetAll = false;
+
     // --- Step 2: Transition state → running (multi-step for resume paths)
     {
       const current = await readSingleton(vaultSyncState);
       const currentState: BootstrapState = current?.bootstrapState ?? 'pending';
-
-      let emitResetAll = false;
 
       if (forceWipe) {
         // forceOverride: single transition from ANY state → running
@@ -563,7 +563,10 @@ export function createBootstrapRunner(
           { upsert: true },
         );
       }
+    }
 
+    let reachedRunningHandshake = false;
+    try {
       if (emitResetAll) {
         await vaultInstruction.create({
           op: 'reset-all',
@@ -576,25 +579,24 @@ export function createBootstrapRunner(
           ip: '127.0.0.1',
         });
       }
-    }
 
-    // Signal the synchronous handshake point. State is now 'running' in the
-    // DB, the reset-all instruction (if applicable) has been queued for
-    // vault-manager, and the audit trail has captured the destructive intent.
-    // Callers awaiting `onRunning` (typically an HTTP route returning 202)
-    // can now respond — subsequent work continues in the background but the
-    // gateway already returns 503 for any client clone, so no inconsistent
-    // state is observable.
-    onRunning?.();
+      // Signal the synchronous handshake point. State is now 'running' in the
+      // DB, the reset-all instruction (if applicable) has been queued for
+      // vault-manager, and the audit trail has captured the destructive intent.
+      // Callers awaiting `onRunning` (typically an HTTP route returning 202)
+      // can now respond — subsequent work continues in the background but the
+      // gateway already returns 503 for any client clone, so no inconsistent
+      // state is observable.
+      onRunning?.();
+      reachedRunningHandshake = true;
 
-    await createActivity?.({
-      action: ACTION_BOOTSTRAP_STARTED,
-      user: null,
-      ip: '127.0.0.1',
-      data: { triggerSource, forceWipe },
-    });
+      await createActivity?.({
+        action: ACTION_BOOTSTRAP_STARTED,
+        user: null,
+        ip: '127.0.0.1',
+        data: { triggerSource, forceWipe },
+      });
 
-    try {
       // --- Step 3: Estimate total pages
       const totalEstimated = await pageModel.estimatedDocumentCount();
       await vaultSyncState.updateOne(
@@ -775,6 +777,9 @@ export function createBootstrapRunner(
         ip: '127.0.0.1',
         data: { error: errorMessage },
       });
+
+      // Preserve the caller's rejection before startup is acknowledged.
+      if (!reachedRunningHandshake) throw error;
     } finally {
       heartbeat.stop();
     }
