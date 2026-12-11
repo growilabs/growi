@@ -1221,8 +1221,9 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
     Resume never touch the entries, so they survive every later run (unlike `skippedPages`, which
     a new run resets), and the save and delete paths are not changed. One run at a time is the
     only writer, so there is no concurrent writer to lose an update to. The boot upsert inserts
-    an empty array. An entry is about 60 bytes, so the 16 MiB document holds about 250k of them,
-    far above any expected count; no cap is added.
+    an empty array. An entry is about 97 bytes of BSON (its field names, two ObjectIds, the reason
+    and a date, with the array index key), so the 16 MiB document holds about 170k of them, far
+    above any expected count at the default cap; no cap is added.
   - **Done rule, applied wherever the entries are read** (the admin GET's count, the panel's
     `hasSkippedPages`, and the first claim of a run over skipped pages): an entry is done when its page no longer exists, no longer
     matches `BACKFILL_PAGE_CONDITION` (trashed or empty), or has a `revision` other than the
