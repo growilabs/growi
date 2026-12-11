@@ -19,7 +19,7 @@ export type BacklinksIndexCoverage = Pick<
 >;
 
 /** The panel's coverage summary of the job; a missing document reads as not built (design.md). */
-export const toBacklinksIndexState = (
+export const toBacklinksIndexCoverage = (
   job: BacklinksIndexJobRow | null,
 ): BacklinksIndexCoverage => {
   if (job == null) {
@@ -58,7 +58,7 @@ export const readBacklinksIndexState =
       select: { coverage: true, coveredSince: true, skippedPageEntries: true },
     });
     return {
-      ...toBacklinksIndexState(job),
+      ...toBacklinksIndexCoverage(job),
       hasSkippedPages: await readHasSkippedPages(job?.skippedPageEntries ?? []),
     };
   };

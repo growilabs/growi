@@ -1,14 +1,14 @@
 import {
   type BacklinksIndexCoverage,
   type BacklinksIndexJobRow,
-  toBacklinksIndexState,
+  toBacklinksIndexCoverage,
 } from './panel-state';
 
 const COVERED_SINCE = new Date('2026-03-01T12:00:00.000Z');
 
-describe('toBacklinksIndexState', () => {
+describe('toBacklinksIndexCoverage', () => {
   it('reads a missing job document as not built', () => {
-    expect(toBacklinksIndexState(null)).toEqual({
+    expect(toBacklinksIndexCoverage(null)).toEqual({
       coverage: 'none',
       coveredSince: null,
     });
@@ -36,6 +36,6 @@ describe('toBacklinksIndexState', () => {
       { coverage: 'all', coveredSince: null },
     ],
   ])('summarizes a job %s', (_label, row, expected) => {
-    expect(toBacklinksIndexState(row)).toEqual(expected);
+    expect(toBacklinksIndexCoverage(row)).toEqual(expected);
   });
 });
