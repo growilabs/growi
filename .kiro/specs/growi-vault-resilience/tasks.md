@@ -79,7 +79,7 @@
   - _Boundary: bootstrap-heartbeat_
 
 - [x] 4.2 (P) BootstrapRunner の I/O orchestrator
-  - WHY: 唯一の I/O orchestrator。completeness は 3 条件 AND（cursor が snapshotMaxId 到達 / buffer 空 / 最終 instruction commit 済み）で判定。`abortAutoRetry` は永続化スケジュール打ち切りのみで in-flight には影響しない（採用方針 A）。resume / retry では reset-all を emit しない
+  - WHY: 唯一の I/O orchestrator。completeness は 2 条件 AND（buffer 空 / 最終 instruction 処理済み）で判定し、読む範囲は stream の条件（`_id ≤ snapshotMaxId`、`_id` の昇順）で固定する。`abortAutoRetry` は永続化スケジュール打ち切りのみで in-flight には影響しない（採用方針 A）。resume / retry では reset-all を emit しない
   - _Depends: 3.1, 3.2, 3.3, 4.1_
   - _Requirements: 1.1, 1.2, 1.7, 1.8, 1.10, 1.12, 2.1, 2.2, 2.4, 2.5, 2.6, 3.1, 3.5, 3.6, 3.7, 5.4, 5.7_
   - _Boundary: bootstrap-runner_

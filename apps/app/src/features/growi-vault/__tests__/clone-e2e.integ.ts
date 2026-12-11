@@ -15,12 +15,9 @@
  *  - Filenames the implementation never produces (e.g. 'root.md')
  */
 
-import { execFile } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
 import { type IPage, PageGrant } from '@growi/core';
 import mongoose from 'mongoose';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -43,63 +40,12 @@ import { vaultNamespaceMapper } from '../server/services/vault-namespace-mapper'
 import { createVaultPageUpdateHandler } from '../server/services/vault-page-update-handler';
 import { subscribeToRenameFinished } from '../server/services/vault-rename-finished-handler';
 import { VAULT_E2E_CONFIG, VAULT_E2E_PAGES } from './fixture-contract';
-
-const execFileAsync = promisify(execFile);
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-const vaultRepoUrl = (): string => `${VAULT_E2E_CONFIG.baseUrl}/vault.git`;
-
-/** Clone with the PAT as URL credentials; git sends them after the gateway's 401 challenge. */
-async function cloneAuthenticated(pat: string): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), 'growi-vault-clone-'));
-  const url = new URL(vaultRepoUrl());
-  url.username = 'x';
-  url.password = pat;
-  await execFileAsync('git', ['clone', url.toString(), dir], {
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
-  });
-  return dir;
-}
-
-async function listFiles(repoDir: string): Promise<string[]> {
-  const { stdout } = await execFileAsync('git', ['-C', repoDir, 'ls-files']);
-  return stdout.trim().split('\n').filter(Boolean);
-}
-
-function db(): import('mongodb').Db {
-  const conn = mongoose.connection.db;
-  if (conn == null) {
-    throw new Error(
-      'mongoose connection not established. The vault E2E setup must run before these tests.',
-    );
-  }
-  return conn;
-}
-
-/**
- * Wait until vault-manager has drained the outbox (no unprocessed
- * vault_instructions remain). The apps/app dispatcher only WRITES the
- * instructions; vault-manager applies them asynchronously via its change
- * stream, so the cloned tree only reflects them after the outbox is empty.
- */
-async function waitForInstructionsDrained(timeoutMs: number): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  let pending = -1;
-  while (Date.now() < deadline) {
-    // biome-ignore lint/performance/noAwaitInLoops: poll-and-back-off pattern
-    pending = await db()
-      .collection('vault_instructions')
-      .countDocuments({ processedAt: null });
-    if (pending === 0) return;
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  throw new Error(
-    `vault-manager did not drain vault_instructions within ${timeoutMs}ms (${pending} still pending)`,
-  );
-}
+import {
+  cloneAuthenticated,
+  db,
+  listFiles,
+  waitForInstructionsDrained,
+} from './vault-e2e-helpers';
 
 // ---------------------------------------------------------------------------
 // Test suite
@@ -240,7 +186,6 @@ describe('GROWI Vault — clone E2E contract', () => {
       } as any,
       oldPath,
       newPath,
-      revisionId: revisionId.toString(),
     });
     await waitForInstructionsDrained(30_000);
     // Allow the change-stream handler to finish applying both instructions to
@@ -288,17 +233,15 @@ describe('GROWI Vault — clone E2E contract', () => {
       body: '# grant change target\nsentinel:grant-change\n',
       pageId,
     });
-    await db()
-      .collection('pages')
-      .insertOne({
-        _id: pageId,
-        path,
-        grant: PageGrant.GRANT_OWNER,
-        grantedGroups: [],
-        grantedUsers: [grantedUserId],
-        status: 'published',
-        revision: revisionId,
-      });
+    await db().collection('pages').insertOne({
+      _id: pageId,
+      path,
+      grant: PageGrant.GRANT_PUBLIC,
+      grantedGroups: [],
+      grantedUsers: [],
+      status: 'published',
+      revision: revisionId,
+    });
 
     const onlyMeGrantState = {
       grant: PageGrant.GRANT_OWNER,
@@ -310,7 +253,7 @@ describe('GROWI Vault — clone E2E contract', () => {
     const handlePageUpdate = createVaultPageUpdateHandler(
       dispatcher,
       vaultNamespaceMapper,
-      // The page is never stored; the grant-changing update reads this back.
+      // The grant-changing update reads back the grant stored below.
       async () => onlyMeGrantState,
     );
     const pageWith = (
@@ -347,6 +290,9 @@ describe('GROWI Vault — clone E2E contract', () => {
 
     await expectCloneEventually(VAULT_E2E_CONFIG.admin.pat, 'has the file');
 
+    await db()
+      .collection('pages')
+      .updateOne({ _id: pageId }, { $set: onlyMeGrantState });
     await handlePageUpdate(pageWith(onlyMeGrantState), {
       previousGrant: PageGrant.GRANT_PUBLIC,
       previousGrantedGroups: [],
@@ -510,7 +456,6 @@ describe('GROWI Vault — clone E2E contract', () => {
         page: renamedPage,
         oldPath: '/vault-e2e-nest/a',
         newPath: '/vault-e2e-nest/a/b',
-        revisionId: renamedPage.revision.toString(),
       });
       await renameDescendantsInBatches(
         descendants,

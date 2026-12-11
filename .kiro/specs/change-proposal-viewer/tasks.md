@@ -28,8 +28,8 @@
   - 監査ログの絞り込みの一覧に新しい action が出ること、activity の既存のテストが通ることを確かめている
   - _Requirements: 4.10, 10.4_
 - [x] 1.3 書き込み機能が有効かどうかを、画面の共通の値として渡す
-  - `getServerSideCommonInitialProps` の中で、`crowi` から取った `configManager` で `getConfig('app:changeProposalEnabled')` を読み、全画面で読む共通の props に足し、atom に入れる。同じ関数が `app:siteUrl` などを読む形と、`aiEnabled` を `crowi.isAiReady()` で読む形にそろえる。core の server の barrel の `readChangeProposalSettings()` は import しない（SSR の側で直接 import した `configManager` は設定を読み込んでいない別の実体になるため。research.md の「書き込み機能が有効なときだけ、Recent Changes に一覧へのリンクを出す」）
-  - 共通の props の既存のテストに、`crowi` の設定が真のときと偽のときの値を足し、どちらも通っている。開発用のサーバーで、管理者の設定で書き込み機能を有効にしたあと、Recent Changes に一覧へのリンクが出ることを確かめている（SSR で読んだ値が実際の設定と一致することの確認）
+  - `getServerSideCommonInitialProps` の中で、`crowi` から取った `configManager` で `getConfig('app:changeProposalEnabled')` を読み、全画面で読む共通の props に足し、atom に入れる。同じ関数が `app:siteUrl` などを読む形と、`aiEnabled` を `crowi.isAiReady()` で読む形にそろえる。core の server の barrel の `readChangeProposalSettings()` は import しない（SSR の側で直接 import した `configManager` は設定を読み込んでいない別の実体になるため。research.md の「書き込み機能が有効なときだけ、アカウントメニューに一覧へのリンクを出し、印を取得する」）
+  - 共通の props の既存のテストに、`crowi` の設定が真のときと偽のときの値を足し、どちらも通っている。開発用のサーバーで、管理者の設定で書き込み機能を有効にしたあと、アカウントメニューに一覧へのリンクが出ることを確かめている（SSR で読んだ値が実際の設定と一致することの確認）
   - _Requirements: 6.7_
 - [x] 1.4 本 spec の画面と通知の翻訳のキーを、5 言語すべてに足す
   - 本 spec の画面だけで使う文言（詳細ページ、一覧、印、Proposal 作成元の言葉、取り消しと頼む通知の画面、design の「適用されなかった Change オペレーション」の見出しと、ページごとの通知設定の表示の 2 つのキー、design の取り消しの結果が決まるまでの表示の 3 つのキー（処理中・対象にならなかった・再読み込みを促す文言）と「ページはもうありません」のキー）を `translation.json` の `change_proposal_viewer.*` に足す。Change オペレーションの種類・Change オペレーションの状態・全体の状態・理由・戻せない理由の言葉は core の `change_proposal.*` を使い、同じ意味のキーを足さない
@@ -212,12 +212,12 @@
   - _Depends: 5.8, 5.11_
 
 - [x] 6. 既存の画面への組み込み
-- [x] 6.1 (P) Recent Changes に印と一覧へのリンクを足す
+- [x] 6.1 (P) Recent Changes に印を、アカウントメニューに一覧へのリンクを足す
   - 一覧を読んだ 1 回分（20 件）ごとに、その行の今のリビジョンの ID を印の hook に渡す。ゲストのときは渡さない。行のタイトルの横（WIP の印の隣）に印を出す
-  - 見出しに、書き込み機能が有効なときだけ一覧へのリンクを出す。一覧の取得の hook、並び順、続きの読み込みは変えない
-  - 部品のテストで、印の API の応答を遅らせた場合と失敗させた場合にも行がすべて表示されること、応答のあとで該当する行にだけ印が出ること、1 回分ごとに問い合わせが 1 回だけ出て続きを読んでも前の分を取り直さないこと、書き込み機能が無効なときにリンクが出ないことを確かめている
+  - アカウントメニュー（`PersonalDropdown`）に、書き込み機能が有効なときだけ一覧へのリンクを出す。Recent Changes の一覧の取得の hook、並び順、続きの読み込みは変えない
+  - 部品のテストで、印の API の応答を遅らせた場合と失敗させた場合にも行がすべて表示されること、応答のあとで該当する行にだけ印が出ること、1 回分ごとに問い合わせが 1 回だけ出て続きを読んでも前の分を取り直さないことを確かめている。アカウントメニューの部品のテストで、書き込み機能が有効なときだけリンクが出ることを確かめている
   - _Requirements: 6.1, 6.2, 6.3, 6.4, 6.5, 6.6, 6.7, 10.2_
-  - _Boundary: RecentChangesSubstance_
+  - _Boundary: RecentChangesSubstance, PersonalDropdown_
   - _Depends: 1.3, 5.1_
 - [x] 6.2 (P) ページ履歴に印を足す
   - 読み込んだリビジョンの ID を印の hook に渡し、行ごとに印を渡す。作者の名前の横（「最新」の印の隣）と、差分の無い行の簡単な表示に印を出す

@@ -1,7 +1,9 @@
+import { PageGrant } from '@growi/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import type { Admission, RenameGate } from '../../rename-gate';
+import type { PageGrantState } from '../../vault-namespace-mapper';
 import { createDriftDetector } from '../drift-detector';
 
 // ---------------------------------------------------------------------------
@@ -34,6 +36,13 @@ const mockNamespaceMapper = {
 
 const mockCreateActivity = vi.fn();
 
+/** The grant the gate reads with the path; these callers do not use it. */
+const grantState: PageGrantState = {
+  grant: PageGrant.GRANT_PUBLIC,
+  grantedGroups: [],
+  grantedUsers: [],
+};
+
 const mockRenameGate = mock<RenameGate>();
 
 /** Admits every page at the path it was read with, except the given overrides. */
@@ -43,7 +52,7 @@ function admitAllExcept(overrides: Record<string, Admission> = {}) {
       new Map(
         pages.map(({ id, path }): [string, Admission] => [
           id,
-          overrides[id] ?? { kind: 'write', pagePath: path },
+          overrides[id] ?? { kind: 'write', pagePath: path, grantState },
         ]),
       ),
     ),
@@ -193,8 +202,18 @@ describe('DriftDetector', () => {
           Promise.resolve(makeSyncState({ driftLastWatermark: watermark })),
       });
       mockPageFind.mockReturnValue(makePageCursor([page1, page2]));
-      mockComputePageNamespaces.mockImplementation((page) => ({
-        current: page.path === '/foo' ? ['public'] : ['public', 'group-abc'],
+      admitAllExcept({
+        p2: {
+          kind: 'write',
+          pagePath: page2.path,
+          grantState: { ...grantState, grant: PageGrant.GRANT_USER_GROUP },
+        },
+      });
+      mockComputePageNamespaces.mockImplementation((page: PageGrantState) => ({
+        current:
+          page.grant === PageGrant.GRANT_USER_GROUP
+            ? ['public', 'group-abc']
+            : ['public'],
       }));
 
       const detector = createDetector();
@@ -271,6 +290,26 @@ describe('DriftDetector', () => {
       const [, update] = mockVaultSyncStateUpdateOne.mock.calls[0];
       expect(update.$set.driftDetectedSinceBoot).toBe(6); // 5 + 1
       expect(update.$set.driftRepairsEmittedSinceBoot).toBe(4); // 3 + 1
+    });
+
+    it('does not count a page whose grant gives no namespace', async () => {
+      mockVaultSyncStateFindOne.mockReturnValue({
+        lean: () =>
+          Promise.resolve(
+            makeSyncState({
+              driftDetectedSinceBoot: 5,
+              driftRepairsEmittedSinceBoot: 3,
+            }),
+          ),
+      });
+      mockPageFind.mockReturnValue(makePageCursor([makePage({ _id: 'p1' })]));
+      mockComputePageNamespaces.mockReturnValue({ current: [] });
+
+      await createDetector()._tick();
+
+      const [, update] = mockVaultSyncStateUpdateOne.mock.calls[0];
+      expect(update.$set.driftDetectedSinceBoot).toBe(5);
+      expect(update.$set.driftRepairsEmittedSinceBoot).toBe(3);
     });
   });
 
@@ -527,6 +566,7 @@ describe('DriftDetector', () => {
         'p-held': {
           kind: 'held',
           pagePath: heldPage.path,
+          grantState,
           renames: [{ fromPath: '/from', toPath: '/to' }],
         },
       });
@@ -542,7 +582,7 @@ describe('DriftDetector', () => {
     it('writes at the path the gate returns, not the path read by the sweep', async () => {
       mockPageFind.mockReturnValue(makePageCursor([freePage]));
       admitAllExcept({
-        'p-free': { kind: 'write', pagePath: '/moved/other' },
+        'p-free': { kind: 'write', pagePath: '/moved/other', grantState },
       });
 
       await createDetector()._tick();
@@ -550,6 +590,37 @@ describe('DriftDetector', () => {
       expect(writtenEntries().map((entry) => entry.pagePath)).toEqual([
         '/moved/other',
       ]);
+    });
+
+    it('writes into the namespaces of the grant the gate read, not the grant read by the sweep', async () => {
+      const onlyMe: PageGrantState = {
+        grant: PageGrant.GRANT_OWNER,
+        grantedGroups: [],
+        grantedUsers: ['u1'],
+      };
+      mockComputePageNamespaces.mockImplementation((page: PageGrantState) => ({
+        current:
+          page.grant === PageGrant.GRANT_OWNER
+            ? ['user-u1-only-me']
+            : ['public'],
+      }));
+      const sweptAsPublic = { ...freePage, grant: PageGrant.GRANT_PUBLIC };
+      mockPageFind.mockReturnValue(makePageCursor([sweptAsPublic]));
+      admitAllExcept({
+        'p-free': {
+          kind: 'write',
+          pagePath: freePage.path,
+          grantState: onlyMe,
+        },
+      });
+
+      await createDetector()._tick();
+
+      expect(
+        mockVaultInstructionCreate.mock.calls.map(
+          ([doc]) => doc.payload.namespace,
+        ),
+      ).toEqual(['user-u1-only-me']);
     });
 
     it('fails the tick without writing or advancing the watermark when the gate fails', async () => {
@@ -592,9 +663,10 @@ describe('DriftDetector', () => {
                   ? {
                       kind: 'held',
                       pagePath: path,
+                      grantState,
                       renames: [{ fromPath: '/from', toPath: '/to' }],
                     }
-                  : { kind: 'write', pagePath: path },
+                  : { kind: 'write', pagePath: path, grantState },
               ]),
             ),
           ),
@@ -627,7 +699,7 @@ describe('DriftDetector', () => {
                 new Map(
                   pages.map(({ id, path }): [string, Admission] => [
                     id,
-                    { kind: 'write', pagePath: path },
+                    { kind: 'write', pagePath: path, grantState },
                   ]),
                 ),
               ),
@@ -753,6 +825,7 @@ describe('DriftDetector', () => {
         'p-held': {
           kind: 'held',
           pagePath: '/from/child',
+          grantState,
           renames: [{ fromPath: '/from', toPath: '/to' }],
         },
       });

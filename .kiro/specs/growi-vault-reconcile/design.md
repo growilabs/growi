@@ -279,7 +279,7 @@ flowchart TB
 - cursor stream pattern は resilience の bootstrap-runner / drift-detector と同 pattern（page-by-page、namespace バッファ、chunk flush）。
 - chunk size は `VAULT_RECONCILE_CHUNK_SIZE`（default 100）で env 制御。
 - trash 判定は行わない（apps/app trash-agnostic、vault-manager 側 `isExcludedFromVault` filter に委譲）。
-- namespace ごとのまとめ書きを挿入する直前に、growi-vault-gateway の RenameGate に通し、走っている改名の範囲にあるページは書かない（要件 3.7、3.8。§ReconcileOrchestrator の「改名の範囲にあるページ」）。
+- namespace ごとのまとめ書きを挿入する直前に、growi-vault-gateway の RenameGate に通し、走っている改名の範囲にあるページは書かない。書く namespace は RenameGate が読んだ権限で決める（要件 3.7、3.8、3.9。§ReconcileOrchestrator の「改名の範囲にあるページ」）。
 - 失敗時は orchestrator が catch し、`vault_reconcile_log.lastError` に記録、audit log に `failed` event を emit、concurrency slot を release。orchestrator は他の reconcile を巻き込まずに自身のみ失敗する。
 
 ---
@@ -307,6 +307,7 @@ flowchart TB
 | 3.6 | trash 判定は vault-manager 側 filter に委譲 | ReconcileOrchestrator（trash-agnostic） | (内部) | orchestrator フロー |
 | 3.7 | 走っている改名の範囲にあるページは書かず、改名の終了時の反映に任せる | ReconcileOrchestrator, RenameGate（growi-vault-gateway） | `admitMany` | orchestrator フロー |
 | 3.8 | 保留したページも処理件数に数える | ReconcileOrchestrator | (内部) | orchestrator フロー |
+| 3.9 | 書く namespace は RenameGate がパスと一緒に読んだ権限で決める | ReconcileOrchestrator, RenameGate（growi-vault-gateway） | `admitMany` | orchestrator フロー |
 | 4.1 | drift detector と並行発行 → 最終状態一意収束 | (vault-manager 冪等性に依存) | — | — |
 | 4.2 | reconcile の自動 abort なし | ReconcileService / Orchestrator | lifecycle contract | — |
 | 4.3 | resilience の bootstrapState 遷移に介入しない | (Out of Boundary 明示) | — | — |
@@ -652,7 +653,7 @@ export function createConcurrencyController(config: {
 | Field | Detail |
 |-------|--------|
 | Intent | accept された reconcile を async に処理する worker。eligibleQuery を `pageModel.find().limit(plannedPageCount + 1).lean().cursor()` で stream し、`computePageNamespaces` で namespace 計算、namespace ごとの buffer に積み、`chunkSize` 到達時または stream 終了時に `bulk-upsert` instruction を `vault_instructions` に発行する。`plannedPageCount + 1` 件目を見たら `limit-exceeded` 失敗としてハードキャップを適用する。完了時 / 失敗時に `vault_reconcile_log` を更新し、audit event を emit する。concurrency slot 制御は `ConcurrencyController.tryRunInBackground` 側に閉じているため、本 component は枠の獲得 / 解放を直接扱わない。 |
-| Requirements | 3.1, 3.2, 3.6, 3.7, 3.8, 5.4, 5.5, 6.10, 6.11 |
+| Requirements | 3.1, 3.2, 3.6, 3.7, 3.8, 3.9, 5.4, 5.5, 6.10, 6.11 |
 
 **Service Interface**
 
@@ -685,6 +686,7 @@ export function createReconcileOrchestrator(deps: {
 - `pageModel.find(eligibleQuery).limit(plannedPageCount + 1).lean().cursor()` で stream（`.lean()` 必須、`+1` ハードキャップで `descendantCount` stale 由来の暴走を有界化）
 - 各 page を `VaultNamespaceMapper.computePageNamespaces` で namespace 配列に展開、namespace ごとの buffer に積み、buffer ≥ `chunkSize` で `vault_instructions` に `bulk-upsert` instruction を発行、stream 完了後に残バッファ flush
 - buffer を flush するたびに、挿入の直前に RenameGate の `admitMany` を通し、`write` のページだけを RenameGate が返したパスで `bulk-upsert` に含める（下の「改名の範囲にあるページ」）
+- flush で含めるのは、RenameGate がパスと同じ読み取りで得た権限（`grantState`）から求めた namespace に、flush している namespace が入っているページだけ。その namespace に、ページがまだ積まれていない namespace が入っていれば、そのページをそちらの buffer にも積む（すでに flush した namespace でも積み直し、stream 完了後の flush ですべての buffer が空になるまで書く）。cursor で読んだときの権限は、最初に積む buffer を決めるのにだけ使う（読んでから書くまでのあいだに権限が狭まると、外れた namespace に書くため。要件 3.9）。積み直しはページと namespace の組ごとに 1 回なので、終わる。積み直しが要るのは、イベントを出さずに権限を書き換える経路（ユーザーグループの削除で、ページを別のグループへ移すときなど）があり、そのとき新しい namespace に書くのは積み直しだけになるため。buffer の扱いは bootstrap と同じ部品（`admitted-namespace-buffers.ts`）にまとめる
 - `plannedPageCount + 1` 件目を見たら stream 停止、`status: 'failed', lastError: 'limit-exceeded'` で audit `failed` emit（要件 6.11、defense-in-depth）
 - 非 admin かつ `processedCount < plannedPageCount` のとき `vault.reconcile.partial-acl-filtered` audit を emit（ACL filter 由来か空 namespace page か mid-flight 削除かを区別できない ambiguous heuristic）
 - 例外時は `status: 'failed'`、自身のみ失敗（他の reconcile を巻き込まない）
@@ -732,7 +734,7 @@ export function createReconcileOrchestrator(deps: {
 - **呼び出しの回数**: `admitMany` は namespace のまとめ書き 1 回ごとに 1 回呼ぶ。1 件ずつの判定（`admit`）より DB の往復はずっと少ないが、ページが小さな namespace に散らばっているほど呼び出しが増える
 - `admitMany` が失敗したら、その reconcile を失敗として扱う（既存の例外の扱いに乗せる）
 
-**Design invariants**: chunkSize は config（default 100、drift detector と同等以下）。空 namespace 配列を返す page は skip。namespace バッファは namespace 単位で独立し chunk flush でクリアされるため memory は有界。
+**Design invariants**: chunkSize は config（default 100、drift detector と同等以下）。1 未満の値と数値として読めない値は 1 として扱う（`admitted-namespace-buffers.ts`。環境変数の設定を誤っても、書き込みの繰り返しが終わる）。空 namespace 配列を返す page は skip。namespace バッファは namespace 単位で独立し chunk flush でクリアされるため memory は有界。
 
 ---
 

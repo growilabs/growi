@@ -568,7 +568,7 @@
     "description": "通过 Change Proposal 写入 wiki 的设置，例如来自 AI 聊天的请求。",
     "env_only_mode_notice": "Change Proposal 设置由环境变量固定，无法在此处编辑。",
     "is_enabled": "启用 Change Proposal",
-    "is_enabled_desc": "关闭后，所有进行中的 Change Proposal 都会被撤回。",
+    "is_enabled_desc": "关闭后，进行中的 Change Proposal 会被撤回。用于撤销其他 Change Proposal 的 Change Proposal 不会被撤回。",
     "enabled_operation_types": "允许的变更操作",
     "operation_type_edit": "编辑页面",
     "operation_type_create": "新建页面",

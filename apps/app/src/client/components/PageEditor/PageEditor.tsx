@@ -75,6 +75,7 @@ import { EditorNavbar } from './EditorNavbar';
 import { EditorNavbarBottom } from './EditorNavbarBottom';
 import Preview from './Preview';
 import { useScrollSync } from './ScrollSyncHelper';
+import { useFitToVisualViewport } from './use-fit-to-visual-viewport';
 
 import '../GrowiEditor.vendor-styles.prebuilt';
 
@@ -387,6 +388,12 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
       codeMirrorEditor?.focus();
     }
   }, [codeMirrorEditor, editorMode, isUntitledPage]);
+
+  // Keep the caret visible when the on-screen keyboard shrinks the editor
+  useFitToVisualViewport(
+    props.visibility === true,
+    codeMirrorEditor?.revealCaret,
+  );
 
   // Detect indent size from contents (only when users are allowed to change it)
   useEffect(() => {

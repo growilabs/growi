@@ -566,7 +566,7 @@
     "description": "Paramètres de l'écriture dans le wiki via les Change Proposals, comme les modifications demandées depuis le chat IA.",
     "env_only_mode_notice": "Les paramètres des Change Proposals sont fixés par des variables d'environnement et ne peuvent pas être modifiés ici.",
     "is_enabled": "Activer les Change Proposals",
-    "is_enabled_desc": "Une fois désactivé, tous les Change Proposals ouverts sont retirés.",
+    "is_enabled_desc": "Une fois désactivé, les Change Proposals ouverts sont retirés. Les Change Proposals qui annulent d'autres Change Proposals ne sont pas retirés.",
     "enabled_operation_types": "Opérations de modification autorisées",
     "operation_type_edit": "Modifier des pages",
     "operation_type_create": "Créer des pages",

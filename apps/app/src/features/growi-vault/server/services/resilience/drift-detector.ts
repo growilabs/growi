@@ -3,6 +3,7 @@ import type { VaultSyncStateModel } from '~/features/growi-vault/server/models/v
 import loggerFactory from '~/utils/logger';
 
 import type { Admission, RenameGate, TakenOverChanges } from '../rename-gate';
+import type { VaultNamespaceMapper } from '../vault-namespace-mapper';
 
 const logger = loggerFactory('growi:vault:drift-detector');
 
@@ -61,9 +62,7 @@ export type DriftDetectorDeps = {
   pageModel: any;
 
   /** Namespace mapper — pure query, no side effects. */
-  namespaceMapper: {
-    computePageNamespaces(page: unknown): { current: ReadonlyArray<string> };
-  };
+  namespaceMapper: Pick<VaultNamespaceMapper, 'computePageNamespaces'>;
 
   /** Decides whether each repaired page may be written now, and at which path. */
   renameGate: Pick<
@@ -306,18 +305,6 @@ export function createDriftDetector(deps: DriftDetectorDeps): DriftDetector {
 
       for (const page of slice) {
         const pageId = String(page._id);
-        let namespaces: ReadonlyArray<string>;
-        try {
-          namespaces = namespaceMapper.computePageNamespaces(page).current;
-        } catch (err) {
-          const error = errorMessageOf(err);
-          await failTick(
-            'Drift sweep namespace mapper failed',
-            `Namespace mapper failed for page ${pageId}: ${error}`,
-            { pageId, error },
-          );
-          return;
-        }
 
         // Skip pages without a revision (e.g. auto-generated intermediate path
         // pages) — VaultInstruction.payload.entries[].revisionId is a required
@@ -331,7 +318,29 @@ export function createDriftDetector(deps: DriftDetectorDeps): DriftDetector {
           continue;
         }
 
-        detectedCount += 1;
+        // The grant the gate read with the path, not the one swept above: a
+        // grant change in between must not be written back (Req 4.29 of
+        // growi-vault-gateway).
+        let namespaces: ReadonlyArray<string>;
+        try {
+          namespaces = namespaceMapper.computePageNamespaces(
+            admission.grantState,
+          ).current;
+        } catch (err) {
+          const error = errorMessageOf(err);
+          await failTick(
+            'Drift sweep namespace mapper failed',
+            `Namespace mapper failed for page ${pageId}: ${error}`,
+            { pageId, error },
+          );
+          return;
+        }
+
+        // Only pages that are written count (see growi-vault-resilience
+        // design.md, DriftDetector).
+        if (namespaces.length > 0) {
+          detectedCount += 1;
+        }
 
         for (const namespace of namespaces) {
           try {

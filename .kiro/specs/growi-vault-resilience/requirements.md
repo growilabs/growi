@@ -106,12 +106,13 @@ GROWI Vault の現行 bootstrap 機構は「完了状態の信頼性」を保証
 **目的**: 運用担当者として、bootstrap 完了後も MongoDB の `pages` と vault tree の乖離（drift）が system が想定通り動いていることの **監視装置** として周期的に観測されてほしい。検出された drift は既存 instruction 経路で軽量に自動補修し、頻発する場合は根本原因（インフラ / event-driven sync / コード bug）の調査トリガーとなる。
 
 **Note on scope**: 本要件は「event-driven sync の取りこぼしを永久に残さない」ことの **完全な保証** は目指さない。change stream の長時間取りこぼし耐性および hard delete drift の構造的回収は、vault-manager の HA 化（roadmap の `growi-vault-ha` future spec）で扱う責務とする。本要件で扱う drift は以下に限定する:
-- soft state 変化（編集 / trash 移動 / trash からの restore）に伴う update drift — `pages.updatedAt` の watermark sweep で拾える範囲
-- `pages` collection の hard delete（`deleteCompletely`）由来の drift は **本要件のスコープ外**（`growi-vault-ha` 適用後、event-driven sync が確実性を持つことで実用上解消する想定）
+- `pages.updatedAt` を進める変更（作成・編集など）に伴う update drift — `pages.updatedAt` の watermark sweep で拾える範囲
+- trash 移動と trash からの restore は `pages.updatedAt` を変えないので、watermark sweep には乗らない。trash 移動は `'delete'` イベント、restore の操作の対象のページは `'revert'` イベントによる event-driven sync で反映する
+- `pages` collection の hard delete（完全削除）由来の drift は **本要件のスコープ外**。完全削除は `'deleteCompletely'` イベント（一緒に削除される配下のページは `'syncDescendantsDelete'` イベント）による event-driven sync で反映する（取りこぼしの構造的な回収は `growi-vault-ha` 適用後に実用上解消する想定）
 
 #### 受け入れ基準
 
-1. While bootstrapState が `done`, the GROWI Vault Resilience Layer shall `pages.updatedAt` を watermark として活用する軽量 sweep で update / trash 遷移 / restore 由来の drift を周期的に検出する（O(N) 全件 scan を伴わない）
+1. While bootstrapState が `done`, the GROWI Vault Resilience Layer shall `pages.updatedAt` を watermark として活用する軽量 sweep で、`pages.updatedAt` を進める変更（作成・編集など）由来の drift を周期的に検出する（O(N) 全件 scan を伴わない。`pages.updatedAt` を変えない trash 移動と restore は対象にしない）
 2. When drift が検出された場合, the GROWI Vault Resilience Layer shall 既存の bulk-upsert / remove instruction 経路を再利用して補修 instruction を `vault_instructions` に発行する（新規 dispatch 経路 / 新規 op を作らない）
 3. When 補修 instruction が発行された場合, the GROWI Vault Resilience Layer shall vault-manager の冪等性原則および at-least-once 配送保証を破らない
 4. The GROWI Vault Resilience Layer shall drift 検出の周期および対象範囲を env var で設定可能にし、デフォルト値で本番運用に耐える overhead に収める
@@ -122,6 +123,7 @@ GROWI Vault の現行 bootstrap 機構は「完了状態の信頼性」を保証
 9. The GROWI Vault Resilience Layer shall hard delete（`pages` doc の物理削除）に由来する drift の回収を本要件の責務に含めず、event-driven sync の信頼性（および将来の `growi-vault-ha` spec）に委ねる旨を設計に明記する
 10. When drift 補修で書こうとしたページが走っている改名の範囲に入っている場合, the GROWI Vault Resilience Layer shall そのページを growi-vault-gateway の要件 4.9 と同じく保留し（`bulk-upsert` を書かない）、gateway の要件 4.18 と同じく改名の終了時の反映に任せる。範囲外のページは、そのときの DB にあるパスで書く（gateway の要件 4.15）
 11. When 改名が止まったとみなされた場合（growi-vault-gateway の要件 4.12）, the GROWI Vault Resilience Layer shall 各周期の最初に、その改名のあいだに保留されたページを補修の対象に加えて書き、書けたページと書くものが無いページだけを改名の記録から外す（書き込みに失敗したページは記録に残し、次の周期で書く。gateway の要件 4.23）
+12. The GROWI Vault Resilience Layer shall drift 補修でページを書く namespace を、sweep で読んだときのページの権限ではなく、要件 4.10 の判定がパスと同じ読み取りで得た DB の権限で決める（growi-vault-gateway の要件 4.29。sweep で読んだ後、RenameGate が読むより前に保存された権限の変更を、古い権限で書き戻さない）
 
 ---
 
@@ -182,4 +184,14 @@ GROWI Vault の現行 bootstrap 機構は「完了状態の信頼性」を保証
 7. While `running` / `verifying` の bootstrap が実際に動いている（`bootstrapHeartbeatAt` が上記の時間内に更新されている）場合, the GROWI Vault Resilience Layer shall admin UI の再構築ボタンを従来どおり押せないままにする
 8. When 起動時の正規化が `failed` を書き込む場合, the GROWI Vault Resilience Layer shall `bootstrapCursor` をそのまま残す（wipe を伴わない bootstrap では、まだ有効な再開位置である。wipe の側は基準 9 で開始時に消す）
 9. When VaultBootstrapper が全 wipe を伴う bootstrap を開始する場合, the GROWI Vault Resilience Layer shall 状態を `running` に変える更新と同じ更新で、DB に保存された `bootstrapCursor` を null にする（メモリ上の変数だけで cursor を無視する作りでは、最初のページを処理する前に落ちたときに前回の cursor が残ってしまい、要件 2 が解消したはずの「cursor より前のページが永久に取り込まれない」状態が再発する）
-10. When 全 wipe を伴う bootstrap が最初のページを処理する前に落ちた場合, the GROWI Vault Resilience Layer shall 次の resume が全ページを先頭から処理する（completeness check は cursor が snapshotMaxId に届いたかだけを見るため、一部のページしか処理していない bootstrap でも `done` に到達しうる。その道筋を塞ぐ）
+10. When 全 wipe を伴う bootstrap が最初のページを処理する前に落ちた場合, the GROWI Vault Resilience Layer shall 次の resume が全ページを先頭から処理する（completeness check は処理したページの範囲を見ないため、一部のページしか処理していない bootstrap でも `done` に到達しうる。その道筋を塞ぐ）
+
+---
+
+### 要件 8: bootstrap が書くパスと権限
+
+**目的**: 運用担当者として、bootstrap の最中にページの権限を絞ったり、ページをゴミ箱へ移したりしても、そのページを読めてはいけない利用者に bootstrap が読ませないようにしてほしい。
+
+#### 受け入れ基準
+
+1. When bootstrap がページを書く場合, the GROWI Vault Resilience Layer shall 書く直前に growi-vault-gateway の RenameGate に通し、RenameGate がパスと同じ読み取りで得た DB のパスと権限で書く。走っている改名の範囲にあるページは書かずに改名の終了時の反映に任せ（gateway の要件 4.9、4.18）、DB に無いページは書かない（cursor で読んでから書くまでのあいだに権限が狭まったページを外れた namespace に、ゴミ箱へ移したページを古いパスに書かない。gateway の要件 4.29）

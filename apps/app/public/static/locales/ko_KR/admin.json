@@ -546,7 +546,7 @@
     "description": "AI 채팅에서 요청한 변경 등, Change Proposal을 통해 위키에 쓰는 기능의 설정입니다.",
     "env_only_mode_notice": "Change Proposal 설정은 환경 변수로 고정되어 있어 여기에서 편집할 수 없습니다.",
     "is_enabled": "Change Proposal 사용",
-    "is_enabled_desc": "끄면 진행 중인 Change Proposal이 모두 철회됩니다.",
+    "is_enabled_desc": "끄면 진행 중인 Change Proposal이 철회됩니다. 다른 Change Proposal을 되돌리는 Change Proposal은 철회되지 않습니다.",
     "enabled_operation_types": "허용할 변경 작업",
     "operation_type_edit": "페이지 편집",
     "operation_type_create": "페이지 새로 만들기",

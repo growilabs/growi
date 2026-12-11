@@ -13,8 +13,12 @@ set -euo pipefail
 MONGODB_VERSION="${1:?usage: start-mongodb-replica-set.sh <mongodb-version>}"
 CONTAINER_NAME=mongodb
 
+# The image sets HOME=/data/db, so mongosh would write its state files there
+# while the entrypoint is still chown-ing /data/db. A file mongosh removes
+# between the entrypoint's `find` and `chown` makes chown fail, and the
+# entrypoint (set -e) exits before mongod starts.
 run_mongosh() {
-  docker exec "$CONTAINER_NAME" mongosh --quiet --eval "$1"
+  docker exec --env HOME=/tmp "$CONTAINER_NAME" mongosh --quiet --eval "$1"
 }
 
 # Retries a mongosh check once a second; fails after the given number of tries.
