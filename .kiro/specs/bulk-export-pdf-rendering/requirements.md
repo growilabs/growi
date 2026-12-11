@@ -166,7 +166,7 @@
 
 #### Acceptance Criteria
 1. When PDF 形式の一括エクスポートで、本文の画像の参照先が許可された外部 URL である, the Bulk Export Service shall その画像を取得し、生成される PDF に描画されるようにする。
-2. The Bulk Export Service shall 同じ URL の画像を、1 つのジョブの中では一度だけ取得する。
+2. The Bulk Export Service shall 同じ URL の画像を、ジョブの 1 回の実行の中では一度だけ取得する（中断したジョブを再開したときは取得し直す）。
 3. The Bulk Export Service shall 添付画像と同じ種類の画像（PNG、JPEG、GIF、WebP、AVIF、BMP、SVG）だけを取り込み、応答がそれ以外の種類であれば取り込まない。
 4. If 画像が許可されていない、取得に失敗した、または Requirement 11 の上限に当たった, then the Bulk Export Service shall その画像だけを取り込まず、ページとジョブの処理は続ける。
 5. When 画像を取り込まなかった, the Bulk Export Service shall その画像を、pdf-converter が取得を拒否した画像（読み込めなかった画像）として PDF に表示する。
@@ -179,11 +179,11 @@
 **Objective:** As a 運用者, I want 外部画像の取り込みにかかる時間・ディスク・通信量に上限があること, so that 大量のページや大きな画像を含むジョブでもサーバーの資源を使い切らない
 
 #### Acceptance Criteria
-1. The Bulk Export Service shall 1 枚の大きさ、1 ジョブで取り込む合計の大きさ、1 ジョブで取り込む外部画像の枚数、1 枚の取得の待ち時間に上限を設け、既定値をそれぞれ 10MB、1GB、2,000 枚、30 秒とする。
+1. The Bulk Export Service shall 1 枚の大きさ、ジョブの 1 回の実行で取り込む合計の大きさ、ジョブの 1 回の実行で取り込む外部画像の枚数、1 枚の取得の待ち時間に上限を設け、既定値をそれぞれ 10MB、1GB、2,000 枚、30 秒とする。
 2. The Bulk Export Service shall Requirement 11.1 の上限を、環境変数で変更できるようにする。
 3. If 1 枚の画像の大きさが上限を超える, then the Bulk Export Service shall 応答が事前に示した大きさにかかわらず、実際に受け取った量で上限を判定し、その画像を取り込まず、受け取り途中のデータを残さない。
 4. If 1 枚の取得が待ち時間の上限を超える, then the Bulk Export Service shall その画像の取得を打ち切り、取り込まない。
-5. When 1 ジョブの合計の大きさまたは枚数が上限に達した, the Bulk Export Service shall そのジョブではそれ以降の外部画像を取得せず、ジョブの処理は続ける。
+5. When ジョブの 1 回の実行で合計の大きさまたは枚数が上限に達した, the Bulk Export Service shall その実行ではそれ以降の外部画像を取得せず、ジョブの処理は続ける。
 6. The Bulk Export Service shall 外部画像の取り込みによって、ジョブのメモリ使用量がページ数や画像の大きさに比例して増えないようにする。
 
 ### Requirement 12: 既存の挙動の維持

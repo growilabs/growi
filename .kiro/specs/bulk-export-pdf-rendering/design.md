@@ -786,10 +786,6 @@ export function readExternalImageSettings(): ExternalImageSettings;
 export const ASSETS_DIRNAME = '_bulk-export-assets';
 /** png, jpeg, gif, webp, avif, bmp, svg+xml */
 export const IMAGE_EXTENSIONS: Readonly<Record<string, string>>;
-/** Attachment assets are named by their 24-char id and never start with this. */
-export const EXTERNAL_ASSET_PREFIX = 'ext-';
-/** `ext-<hash>`: the part of an external asset's name that depends on the URL only. */
-export function toExternalAssetStem(url: string): string;
 /** `undefined` when `contentType` is not one of the accepted image types. */
 export function toExternalAssetFileName(url: string, contentType: string): string | undefined;
 ```
@@ -820,8 +816,10 @@ export function toExternalAssetFileName(url: string, contentType: string): strin
   - 許可の一覧に当たらない URL は取得せず、`not_allowed` をログに出す。記録しない（記録すると表がページ数に比例して
     増える。11.6）。枚数にも数えない。
   - 同じ URL は 2 回目以降、記録した結果を使う（10.2）。失敗も記録し、取得し直さない。
-  - 生成時に `_bulk-export-assets/` の `ext-*` のファイルを数え、数と大きさを状態の初期値にし、`ext-<hash>` で
-    取得済みの資産として使う（ジョブの再開で上限を数え直さず、取得もし直さない）。残っていた `.part` は消す。
+  - 状態は空から始め、`_bulk-export-assets/` に残っているファイルは読まない。再開したジョブは、ページが参照する画像を
+    取得し直し、枚数と合計の大きさを 0 から数える（research.md の「ジョブの再開では外部画像の状態を引き継がない」
+    Decision）。止まった実行が残した `.part` は `.html` ではないのでページとして変換されず、ジョブの後片付けで
+    ディレクトリごと消える。
   - 枚数の上限は取得を試みた回数で数える（失敗も 1 回）。枚数の上限に達したか、残りの合計が 0 以下になったか、
     `limit_total` を受けたら、そのジョブでは以降を取得しない（11.5。research.md の「1 枚が残りの合計に収まらなければ」Decision）。この
     警告はジョブごとに 1 回だけ出す。保存済みの URL は上限のあとも埋め込む。
@@ -853,10 +851,11 @@ export function createExternalImageEmbedder(params: {
   readonly settings: ExternalImageSettings;
   readonly fetchDeps: { readonly lookup: LookupAll; readonly isAllowedAddress: AddressPolicy };
   readonly signal: AbortSignal;
-}): Promise<ExternalImageEmbedder>;
+}): ExternalImageEmbedder;
 ```
 - Trigger: PDF 形式のジョブで、ページの HTML を書き出す直前に呼ぶ。
-- Idempotency: 同じ URL は同じファイル名の本体（`ext-<hash>`）になる。既にあるファイルは取得し直さない。
+- Idempotency: 同じ URL は同じファイル名の本体（`ext-<hash>`）になる。再開したジョブが取得し直すと、同じ名前の
+  ファイルを上書きする。
 
 ### step / export-pages-to-fs-async（外部画像の部分）
 - pdf 形式のときだけ、ジョブの初めに `readExternalImageSettings()` を読み、`allowedHosts` が空でなければ
@@ -958,8 +957,7 @@ export function createExternalImageEmbedder(params: {
   受け付け、`text/html` や `application/octet-stream` を受け付けないこと（10.3）。失敗した画像の `src` が変わらず、
   ほかの画像は取り込まれること（10.4、10.5）。1 枚の上限を `Content-Length` によらず実際の量で判定し、`.part` が
   残らないこと（11.3）。枚数と合計の上限で以降を取得せず、警告が 1 回だけであること（11.5）。中断で例外が投げ直される
-  こと（10.7）。ログに例外の `name` と `code` だけが出ること（10.6）。既存の `ext-*` のファイルが再開時の数え始めに
-  入ること。
+  こと（10.7）。ログに例外の `name` と `code` だけが出ること（10.6）。
 - `PageBulkExportSettings.spec.tsx`: 固定中に入力欄が無効になり、保存で一覧を送らないこと（7.3）。
 
 ### Integration Tests

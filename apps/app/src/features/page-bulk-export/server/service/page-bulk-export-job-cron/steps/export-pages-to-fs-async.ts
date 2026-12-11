@@ -81,15 +81,15 @@ async function* streamPageSnapshots(
  * The job's external image embedder, or `undefined` while the allowed list is
  * empty so that such a job fetches nothing (Requirement 12.1).
  */
-async function createJobExternalImageEmbedder(
+function createJobExternalImageEmbedder(
   outputDir: string,
   signal: AbortSignal,
-): Promise<ExternalImageEmbedder | undefined> {
+): ExternalImageEmbedder | undefined {
   const settings = readExternalImageSettings();
   if (settings.allowedHosts.length === 0) {
     return undefined;
   }
-  return await createExternalImageEmbedder({
+  return createExternalImageEmbedder({
     outputDir,
     settings,
     fetchDeps: {
@@ -159,7 +159,7 @@ export async function getPageWritable(
   }
   // md jobs write Markdown as-is, so they never fetch external images.
   const externalImageEmbedder = isHtmlPath
-    ? await createJobExternalImageEmbedder(outputDir, abortController.signal)
+    ? createJobExternalImageEmbedder(outputDir, abortController.signal)
     : undefined;
 
   const exportPage = async (page: PageSnapshot): Promise<void> => {

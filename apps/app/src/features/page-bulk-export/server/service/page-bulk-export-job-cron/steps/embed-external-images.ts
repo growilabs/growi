@@ -14,12 +14,7 @@ import {
   isHostAllowed,
   type LookupAll,
 } from '../../external-image';
-import {
-  ASSETS_DIRNAME,
-  EXTERNAL_ASSET_PREFIX,
-  toExternalAssetFileName,
-  toExternalAssetStem,
-} from './bulk-export-assets';
+import { ASSETS_DIRNAME, toExternalAssetFileName } from './bulk-export-assets';
 import { toRelativeHref } from './to-relative-href';
 
 const logger = loggerFactory(
@@ -299,45 +294,6 @@ export type ExternalImageEmbedder = {
   embed(htmlString: string, fileOutputPath: string): Promise<string>;
 };
 
-type SavedAssets = {
-  readonly pathByStem: Map<string, string>;
-  readonly totalBytes: number;
-};
-
-/**
- * External assets an earlier run of the same job left in `assetsDir`, so that
- * a resumed job neither fetches them again nor starts its limits from zero.
- * Unfinished `.part` files are deleted.
- */
-async function collectSavedAssets(assetsDir: string): Promise<SavedAssets> {
-  const pathByStem = new Map<string, string>();
-  let totalBytes = 0;
-  let entries: fs.Dirent[];
-  try {
-    entries = await fs.promises.readdir(assetsDir, { withFileTypes: true });
-  } catch (err) {
-    if (err instanceof Error && 'code' in err && err.code === 'ENOENT') {
-      return { pathByStem, totalBytes };
-    }
-    throw err;
-  }
-  for (const entry of entries) {
-    if (!entry.isFile() || !entry.name.startsWith(EXTERNAL_ASSET_PREFIX)) {
-      continue;
-    }
-    const filePath = path.join(assetsDir, entry.name);
-    if (entry.name.endsWith('.part')) {
-      // biome-ignore lint/performance/noAwaitInLoops: a handful of leftovers at most
-      await fs.promises.rm(filePath, { force: true });
-      continue;
-    }
-    const { size } = await fs.promises.stat(filePath);
-    totalBytes += size;
-    pathByStem.set(path.parse(entry.name).name, filePath);
-  }
-  return { pathByStem, totalBytes };
-}
-
 /**
  * The parts of a caught error that are safe to log: messages are left out,
  * since an error raised under the HTTP stack may quote the request URL.
@@ -351,7 +307,7 @@ const describeCause = (cause: unknown): Record<string, unknown> | undefined =>
  * Embedder for one run of one export job: no URL is fetched twice, and the
  * limits hold across pages.
  */
-export async function createExternalImageEmbedder({
+export function createExternalImageEmbedder({
   outputDir,
   settings,
   fetchDeps,
@@ -364,13 +320,12 @@ export async function createExternalImageEmbedder({
     readonly isAllowedAddress: AddressPolicy;
   };
   readonly signal: AbortSignal;
-}): Promise<ExternalImageEmbedder> {
+}): ExternalImageEmbedder {
   const assetsDir = path.join(outputDir, ASSETS_DIRNAME);
-  const { pathByStem, totalBytes: savedTotalBytes } =
-    await collectSavedAssets(assetsDir);
+  const savedPathByHref = new Map<string, string>();
   const failedHrefs = new Set<string>();
-  let attempts = pathByStem.size;
-  let totalBytes = savedTotalBytes;
+  let attempts = 0;
+  let totalBytes = 0;
   let limitReached = false;
 
   const fetchExternalImage: FetchExternalImage = (url, fetchSignal) =>
@@ -413,8 +368,7 @@ export async function createExternalImageEmbedder({
     if (failedHrefs.has(url.href)) {
       return undefined;
     }
-    const stem = toExternalAssetStem(url.href);
-    const savedPath = pathByStem.get(stem);
+    const savedPath = savedPathByHref.get(url.href);
     if (savedPath != null) {
       return savedPath;
     }
@@ -451,7 +405,7 @@ export async function createExternalImageEmbedder({
       return undefined;
     }
     totalBytes += result.bytes;
-    pathByStem.set(stem, result.filePath);
+    savedPathByHref.set(url.href, result.filePath);
     return result.filePath;
   };
 
