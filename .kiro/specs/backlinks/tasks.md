@@ -840,7 +840,7 @@ Independent of B4/B5.
     `coverage: all` replace the "all pages" line so it no longer claims every page. Add Start for
     skipped pages, and the opt-in "also index pages over the size limit (at most 100 per run)" only
     while an `over_cap` entry is not done, with its help text: the server may pause for a few
-    seconds per large page, best run at a quiet time. Make the panel's notice say some pages may
+    seconds per large page, and may restart where its memory is small; best run at a quiet time. Make the panel's notice say some pages may
     not be included while `hasSkippedPages` is true. Update the `skipped` progress string, which says
     skipped pages are indexed on their next save, and add the new strings, in every locale
   - Keep the last not-indexed counts read across Start, Stop and Resume answers, as the
@@ -852,6 +852,20 @@ Independent of B4/B5.
   - _Requirements: 4.8, 4.12, 4.13, 4.14_
   - _Boundary: BacklinksBackfillAdmin, BacklinksPanel_
   - _Depends: B3.9_
+
+- [x] B3.11 Parse each `over_cap` page of an opted-in run at most once
+  - In the run over skipped pages with `ignoreSizeCap`, give an `over_cap` page its own treatment:
+    one attempt, a checkpoint right before its parse that records its entry again (a new
+    `skippedAt`, so it leaves the work set), and another right after it. A plain checkpoint before
+    the recording write acts on a pending Stop
+  - Done when: a run taken over after the process stopped during such a parse completes without
+    parsing that page again and leaves its entry as `over_cap`; such a page whose one attempt fails
+    is parsed once and recorded as `failed`; a Stop pending when such a page is reached stops the
+    run before its parse, and the resume parses it; a run interrupted after such a page still
+    leaves the same entries as an uninterrupted one
+  - _Requirements: 4.14_
+  - _Boundary: backfill walk / page / run-plan_
+  - _Depends: B3.8_
 
 ---
 

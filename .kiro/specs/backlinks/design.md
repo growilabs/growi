@@ -1036,7 +1036,9 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
   when a retry happens). **Known gap:** a page that
   crashes the process, or stalls the thread past the lease, is retried by every owner that takes
   the job over, with no cross-instance detection of "no progress"; the cap above makes the stall
-  case unlikely, and the crash case is not handled.
+  case unlikely, and the crash case is not handled. The exception is a page the run over skipped
+  pages parses with no cap: its entry is recorded again right before its parse, so an owner that
+  takes the job over skips it (see "Skipped pages and the run over them").
 - **No overlapping loops.** node-cron 3.0.3 does not await the tick callback and has no no-overlap
   option, so an idle tick that falls due while the loop is running would start a second loop on
   the same progress marker. An **in-process `isRunning` flag**, set when the loop starts and reset
@@ -1221,8 +1223,9 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
     Resume never touch the entries, so they survive every later run (unlike `skippedPages`, which
     a new run resets), and the save and delete paths are not changed. One run at a time is the
     only writer, so there is no concurrent writer to lose an update to. The boot upsert inserts
-    an empty array. An entry is about 60 bytes, so the 16 MiB document holds about 250k of them,
-    far above any expected count; no cap is added.
+    an empty array. An entry is about 97 bytes of BSON (its field names, two ObjectIds, the reason
+    and a date, with the array index key), so the 16 MiB document holds about 170k of them, far
+    above any expected count at the default cap; no cap is added.
   - **Done rule, applied wherever the entries are read** (the admin GET's count, the panel's
     `hasSkippedPages`, and the first claim of a run over skipped pages): an entry is done when its page no longer exists, no longer
     matches `BACKFILL_PAGE_CONDITION` (trashed or empty), or has a `revision` other than the
@@ -1250,9 +1253,20 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
   - **Walk.** The usual keyset batches over the work set's ids, in `_id` order after the marker,
     with the usual pacing, checkpoints, claim and lease, Stop, Resume and retries. Per page, an
     entry found done (its body was saved since the first claim) is removed without parsing. With
-    `ignoreSizeCap` the run indexes `over_cap` pages with no cap; each can stall the thread for its
+    `ignoreSizeCap` the run indexes `over_cap` pages with no cap. Each can stall the thread for its
     whole parse (about 3.5–4.2 ms/KiB for table-dense bodies, so about 2.2–2.7 s at 640 KiB), and
-    the limit of 100 bounds how many such stalls one run makes, not how long each is.
+    its heap peaks at about 0.6–0.7 MB per KiB of a table-dense body, so on a small heap the parse
+    can take the process down (research.md). The limit of 100 bounds how many such parses one run
+    makes, not how long or how large each is. So each such page is tried once, and the walk writes
+    a checkpoint right before its parse that records its entry again: the new `skippedAt` takes it
+    out of the work set, so an owner that takes the run over after a crash skips the page instead
+    of parsing it again, and the page stays recorded as `over_cap`. A checkpoint right after the
+    parse saves its outcome, so an interruption later in the walk does not leave an indexed page
+    recorded. Before the write that records the page, a plain checkpoint acts on a pending Stop,
+    one left from before a takeover included, so a Stop never waits for an uncapped parse, and the
+    resume still walks the page. A failed checkpoint after the parse, or a parse that outlasts the
+    lease, leaves an indexed page recorded as `over_cap`, to be parsed again by a later opted-in
+    run. The page a crash happened on is counted in neither `processed` nor `skippedPages`.
   - **Endings.** A run over skipped pages never changes `coverage`, `coveredSince` or
     `completedAt`; `coverageAfterRun` does not apply to it.
 - **Counts shown to the admin.** While a run is active: processed pages
@@ -1298,7 +1312,7 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
   | `stopped` | where it stopped (processed of `runTotal`) | Resume, or a new scope + Start |
   | `coverage: partial`, idle | "Some pages do not have backlinks yet", then a "Built" line ("Pages edited since `<coveredSince>`") and a "Not built" line ("About N pages edited before then"): each label names its row, and the row says what the date or count means | scope picker + Start |
   | `coverage: all`, no entry not done | "Backlinks are indexed for all pages (completed `<completedAt>`)" | none |
-  | any rest state above with entries not done | its line as above, except at `coverage: all`, where the "all pages" line is replaced by "completed `<completedAt>`" without claiming every page; plus "N pages are not indexed" | its controls as above (none at `all`), plus Start for skipped pages, with the opt-in "also index pages over the size limit (at most 100 per run)" offered only while an `over_cap` entry is not done, and its help text that the server may pause for a few seconds per large page, best run at a quiet time |
+  | any rest state above with entries not done | its line as above, except at `coverage: all`, where the "all pages" line is replaced by "completed `<completedAt>`" without claiming every page; plus "N pages are not indexed" | its controls as above (none at `all`), plus Start for skipped pages, with the opt-in "also index pages over the size limit (at most 100 per run)" offered only while an `over_cap` entry is not done, and its help text that the server may pause for a few seconds per large page, and may restart where its memory is small, best run at a quiet time |
 
   The line stays after completion instead of hiding the whole section, so an admin who comes back can
   tell "finished" from "feature missing". The server enforces the same rules (the start endpoint

@@ -714,6 +714,47 @@
   would clear only when an admin opens the settings, and the array would get a second writer. The
   panel shows no count: it is a wiki-wide number a reader cannot act on.
 
+### Decision: an uncapped parse is tried once per run, recorded before it starts (B3.11)
+
+- **Context**: review of B3.8 measured the heap an uncapped parse needs. `extractInternalLinkPaths`
+  on table-dense bodies (`buildCapBody`, shape `many`), as the smallest `--max-heap-size` the
+  parse completes under, minus the ~31 MB a 4 KiB body needs (Node 24, one run each):
+
+  | body | heap | parse time, no heap limit |
+  |---|---|---|
+  | 160 KiB | ~96 MB | 0.6 s |
+  | 640 KiB | ~430 MB | 2.3 s |
+  | 1 MiB | ~730 MB | 3.5 s |
+  | 2 MiB | ~1.5 GB | 7.8 s |
+  | 5 MiB | ~3.2 GB | 26 s |
+  | 10 MiB | over 4 GB | – |
+
+  - About 0.6–0.7 MB per KiB, almost all of it micromark's event list for the GFM table
+    construct, alive only during the parse. At 640 KiB the same body needs 464 MB with the table
+    extension and 71 MB without it, a prose body 35 MB, and the finished tree is ~13 MB. So the
+    heap follows the number of table tokens, not the byte count.
+  - Upstream: micromark/micromark#271 (finished tokenizers kept alive until the tree is built;
+    its patch is reported to raise the largest table that parses under a fixed heap by ~1.4×) and
+    #243 (peak memory in `EditMap.consume`) are open, with no maintainer response.
+  - With no cap, an opted-in run can take a small-heap process down on one page. Before this
+    decision the poll then took the run over, resumed from the last checkpoint and parsed the same
+    page again: a crash is not a failure, so nothing stopped the loop but an admin's Stop.
+- **Decision** (design.md, "Skipped pages and the run over them", Walk): such a page is tried once.
+  A checkpoint right before its parse records its entry again, so its new `skippedAt` takes it out
+  of the work set and an owner that takes over skips it. A checkpoint right after the parse saves
+  its outcome. One crash per such page per run remains possible, and the admin's help text says
+  the server may restart where its memory is small. The one attempt covers the body read and the
+  row writes too, so a transient database error records such a page `failed`; the next run
+  records it `over_cap` again without parsing it.
+- **Alternatives considered**:
+  - **Drop the opt-in.** Its premise was a bounded total stall; memory, not time, is what a single
+    page can exceed. Kept for now: with the loop closed, the cost is at most one restart per page
+    per run, and the admin chooses to take it.
+  - **A byte ceiling on the uncapped parse.** The heap follows table tokens, not bytes, and the
+    headroom depends on the deployment, so no single byte value is both safe and useful.
+  - **Parsing off the main thread** (a worker with `resourceLimits`) would bound both the stall and
+    the memory; it stays deferred with the rest of off-thread parsing (B3.4).
+
 ### Decision: recognize permalink (`/{id}`) and same-wiki absolute-URL link targets
 
 - **Context**: Requirements 1.9–1.11 and 5.4 (added after the first design pass) extend recognition

@@ -2,6 +2,7 @@ import type { Types } from 'mongoose';
 
 import { prisma } from '~/utils/prisma';
 
+import { BackfillSkipReason } from '../../../interfaces/page-link-backfill';
 import {
   type BackfillProgress,
   NO_SKIPPED_ENTRY_CHANGES,
@@ -13,6 +14,7 @@ import {
   BACKFILL_CHECKPOINT_EVERY_PAGES,
   BACKFILL_CHECKPOINT_INTERVAL_MS,
   type BackfillPacing,
+  MAX_BACKFILL_PAGE_ATTEMPTS,
   restAfterBackfillPageMs,
 } from './pacing';
 import {
@@ -20,7 +22,7 @@ import {
   type BackfillPageRow,
   backfillPage,
 } from './page';
-import type { RunPlan } from './run-plan';
+import type { PageTreatment, RunPlan } from './run-plan';
 
 export interface BackfillWalkDeps {
   readonly pacing: BackfillPacing;
@@ -63,6 +65,23 @@ const withEntryRecorded = (
   recorded: [...entries.recorded, record],
 });
 
+const recordOf = (
+  page: BackfillPageRow,
+  reason: BackfillSkipReason,
+): SkippedPageRecord => ({
+  pageId: page._id.toString(),
+  revisionId: page.revision?.toString() ?? null,
+  reason,
+});
+
+const contextFor = (
+  ctx: BackfillPageContext,
+  treatment: Exclude<PageTreatment, { kind: 'done' }>,
+): BackfillPageContext =>
+  treatment.kind === 'index-uncapped'
+    ? { ...ctx, maxBodyBytes: Number.POSITIVE_INFINITY, maxAttempts: 1 }
+    : { ...ctx, maxBodyBytes: treatment.maxBodyBytes };
+
 const advance = (
   progress: BackfillProgress,
   pageId: Types.ObjectId,
@@ -75,12 +94,11 @@ const advance = (
 
 const walkPage = async (
   page: BackfillPageRow,
-  plan: Pick<RunPlan, 'treat'>,
+  treatment: PageTreatment,
   ctx: BackfillPageContext,
   entries: SkippedEntriesMerge,
 ): Promise<PageStep> => {
   const pageId = page._id.toString();
-  const treatment = plan.treat(page);
   if (treatment.kind === 'done') {
     return {
       outcome: 'indexed',
@@ -88,10 +106,7 @@ const walkPage = async (
       workMs: 0,
     };
   }
-  const result = await backfillPage(page, {
-    ...ctx,
-    maxBodyBytes: treatment.maxBodyBytes,
-  });
+  const result = await backfillPage(page, contextFor(ctx, treatment));
   return result.outcome === 'indexed'
     ? {
         outcome: 'indexed',
@@ -100,11 +115,7 @@ const walkPage = async (
       }
     : {
         outcome: 'skipped',
-        entries: withEntryRecorded(entries, {
-          pageId,
-          revisionId: page.revision?.toString() ?? null,
-          reason: result.reason,
-        }),
+        entries: withEntryRecorded(entries, recordOf(page, result.reason)),
         workMs: result.workMs,
       };
 };
@@ -135,10 +146,34 @@ export const walk = async (
       resolve: await loadBackfillLinkResolver(),
       siteUrl: deps.getSiteUrl(),
       maxBodyBytes: deps.pacing.maxBodyKiB * 1024,
+      maxAttempts: MAX_BACKFILL_PAGE_ATTEMPTS,
       now: deps.now,
       sleep: deps.sleep,
     };
     return ctx;
+  };
+
+  /** Saves the progress and the entry changes; returns how the walk ends, or null to go on. */
+  const checkpoint = async (): Promise<WalkResult | null> => {
+    const reply = await jobs.checkpoint(owner, progress, entries, {
+      leaseMs: deps.leaseMs,
+    });
+    if (reply == null) {
+      return { end: 'refused', progress, entries: NO_SKIPPED_ENTRY_CHANGES };
+    }
+    entries = NO_SKIPPED_ENTRY_CHANGES;
+    onCheckpoint(progress);
+    if (reply.stopRequested) {
+      const stopped = await jobs.finishStopped(owner, progress);
+      return {
+        end: stopped ? 'stopped' : 'refused',
+        progress,
+        entries: NO_SKIPPED_ENTRY_CHANGES,
+      };
+    }
+    lastCheckpointAt = deps.now();
+    pagesSinceCheckpoint = 0;
+    return null;
   };
 
   for (;;) {
@@ -152,38 +187,44 @@ export const walk = async (
     const pageCtx = await pageContext();
 
     for (const page of batch) {
-      // biome-ignore lint/performance/noAwaitInLoops: one page at a time is the throttle
-      const step = await walkPage(page, plan, pageCtx, entries);
-      progress = advance(progress, page._id, step.outcome);
-      entries = step.entries;
-      pagesSinceCheckpoint += 1;
-
-      if (
-        pagesSinceCheckpoint >= BACKFILL_CHECKPOINT_EVERY_PAGES ||
-        deps.now() - lastCheckpointAt >= BACKFILL_CHECKPOINT_INTERVAL_MS
-      ) {
-        const reply = await jobs.checkpoint(owner, progress, entries, {
-          leaseMs: deps.leaseMs,
-        });
-        if (reply == null) {
+      const treatment = plan.treat(page);
+      if (treatment.kind === 'index-uncapped') {
+        // A pending Stop is acted on first, then the page is recorded again, so a run that takes
+        // over after a crash in this parse skips it (design.md, "Skipped pages and the run over
+        // them").
+        // biome-ignore lint/performance/noAwaitInLoops: one page at a time is the throttle
+        const ended = await checkpoint();
+        if (ended != null) return ended;
+        const recorded = await jobs.checkpoint(
+          owner,
+          progress,
+          withEntryRecorded(
+            NO_SKIPPED_ENTRY_CHANGES,
+            recordOf(page, BackfillSkipReason.OVER_CAP),
+          ),
+          { leaseMs: deps.leaseMs },
+        );
+        if (recorded == null) {
           return {
             end: 'refused',
             progress,
             entries: NO_SKIPPED_ENTRY_CHANGES,
           };
         }
-        entries = NO_SKIPPED_ENTRY_CHANGES;
-        onCheckpoint(progress);
-        if (reply.stopRequested) {
-          const stopped = await jobs.finishStopped(owner, progress);
-          return {
-            end: stopped ? 'stopped' : 'refused',
-            progress,
-            entries: NO_SKIPPED_ENTRY_CHANGES,
-          };
-        }
-        lastCheckpointAt = deps.now();
-        pagesSinceCheckpoint = 0;
+      }
+      const step = await walkPage(page, treatment, pageCtx, entries);
+      progress = advance(progress, page._id, step.outcome);
+      entries = step.entries;
+      pagesSinceCheckpoint += 1;
+
+      if (
+        // Saved at once, or the entry recorded before the parse would outlive its indexing.
+        treatment.kind === 'index-uncapped' ||
+        pagesSinceCheckpoint >= BACKFILL_CHECKPOINT_EVERY_PAGES ||
+        deps.now() - lastCheckpointAt >= BACKFILL_CHECKPOINT_INTERVAL_MS
+      ) {
+        const ended = await checkpoint();
+        if (ended != null) return ended;
       }
 
       await deps.sleep(restAfterBackfillPageMs(step.workMs, deps.pacing));
