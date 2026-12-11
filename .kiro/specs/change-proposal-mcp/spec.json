@@ -1,12 +1,12 @@
 {
   "feature_name": "change-proposal-mcp",
   "created_at": "2026-12-11T10:13:27.000Z",
-  "updated_at": "2026-12-11T10:13:27.000Z",
+  "updated_at": "2026-12-11T10:30:19.000Z",
   "language": "ja",
-  "phase": "initialized",
+  "phase": "requirements-generated",
   "approvals": {
     "requirements": {
-      "generated": false,
+      "generated": true,
       "approved": false
     },
     "design": {
