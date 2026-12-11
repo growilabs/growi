@@ -109,7 +109,7 @@ graph TB
 ```
 
 **Architecture Integration**:
-- Selected pattern: 中心の関数に条件を足す（Option A）を、段階に分けて入れる（Option C）。中心が `null` を返せば、各入口は今ある「見つからないか閲覧不可」の答えをそのまま返す。
+- Selected pattern: 中心の関数に条件を足す（Option A）。中心が `null` を返せば、各入口は今ある「見つからないか閲覧不可」の答えをそのまま返す。
 - Domain/feature boundaries: 定義は 1 つのモジュールが持ち、model・service・middleware はそれを読むだけ。
 - Existing patterns preserved: 除外条件 `addConditionToListByNotMatchPathAndChildren`、model から設定を読む `getConfigManager()`、`findUserPageWriteRefusal`、`tools/lint/` の CJS の検査と隣の spec。
 - New components rationale: lint の検査 1 本だけ。ほかは既存のファイルの変更。
@@ -139,7 +139,7 @@ apps/app/
 
 ### Modified Files
 
-**段階 1: 中心と、中心を通らない読み取り**
+**中心と、中心を通らない読み取り**
 - `apps/app/src/server/service/page/is-disabled-user-page-path.ts` — `areUserPagesDisabled()` と `USER_PAGES_ROOT` を足す。`isDisabledUserPagePath` はこの 2 つから作る。
 - `apps/app/src/server/models/page.ts` — `addViewerCondition` の最後で、設定が有効なら `addConditionToListByNotMatchPathAndChildren(USER_PAGES_ROOT)` を足す。`findByIdAndViewer`、`countByIdAndViewer` を `addViewerCondition` 経由に付け替える。
 - `apps/app/src/server/models/obsolete-page.js` — `addConditionToFilteringByViewerForList` と `isAccessiblePageByViewer` を `addViewerCondition` 経由に付け替え、`isAccessiblePageByViewer` の取得後の判定を消す。`findManageableListWithDescendants` の GRANT_RESTRICTED のページを足す処理を、無効なユーザーページでは行わない。
@@ -153,14 +153,14 @@ apps/app/
 - `packages/remark-attachment-refs/src/server/routes/refs.ts` — `/refs` で `addConditionToFilteringByViewerForList` の完了を待ってから `builder.query` を使う。
 - `apps/app/src/server/models/page.integ.ts`（または同じ場所の新しい `*.integ.ts`）— 契約のテスト。
 
-**段階 2: 新しいパスへの書き込みと、重複した判定の削除**
+**新しいパスへの書き込みと、重複した判定の削除**
 - `apps/app/src/server/service/page/user-page-write-guard.ts` — 説明のコメントを、呼び出し元の今の形に合わせる。
 - `apps/app/src/server/routes/apiv3/page/create-page.ts` — 設定と持ち主の判定を `findUserPageWriteRefusal({ newPath })` に置き換える。
 - `apps/app/src/server/routes/apiv3/pages/index.js` — 改名の移動先と、複製の移動先・持ち主を `findUserPageWriteRefusal({ newPath })` に置き換える。複製元の判定と、`/recent`・`/list` の `disableUserPages` オプションを消す。
 - `apps/app/src/server/service/slack-command-handler/create-page-service.js` — 作る前に `findUserPageWriteRefusal({ newPath })` で確かめる。
 - 消すだけのファイル: `apps/app/src/server/routes/apiv3/revisions.js`、`apiv3/page/index.ts`、`apiv3/page/respond-with-single-page.ts`（とその spec）、`apiv3/page/get-page-by-share-link.ts`、`apiv3/page/update-page.ts`、`apiv3/page-listing.ts`、`apiv3/bookmarks.ts`、`apiv3/bookmark-folder.ts`、`pages/[[...path]]/page-data-props.ts`、`features/mastra/.../get-page-content-tool.ts`、Change Proposal の existingPath だけの判定（`operation-handlers/edit.ts`、`move.ts` の移動元、`change-proposal-ai/.../resolve-operations.ts`）、`models/page.ts` と `obsolete-page.js` の `option.disableUserPages` の分岐、`service/page/index.ts` の `getExcludedPathsBySystem`（呼び出し元が無い）。
 
-**段階 3: lint**
+**lint**
 - `apps/app/package.json` — `lint:viewer-condition` を足す。
 
 **最後: spec の記述**
@@ -379,7 +379,7 @@ export const findUserPageWriteRefusal: (paths: {
 
 #### RefsAwaitFix
 
-- `packages/remark-attachment-refs/src/server/routes/refs.ts` の `/refs` は、`Page.addConditionToFilteringByViewerForList(builder, user, false)` を await してから `builder.query` を読む。今はログイン中の利用者について、公開範囲の条件が付かないまま検索している（設定と関係なく公開範囲が漏れる既存の不具合）。この修正は小さく、ほかに依存しないので、段階 1 より先に単独の修正として出してよい。
+- `packages/remark-attachment-refs/src/server/routes/refs.ts` の `/refs` は、`Page.addConditionToFilteringByViewerForList(builder, user, false)` を await してから `builder.query` を読む。今はログイン中の利用者について、公開範囲の条件が付かないまま検索している（設定と関係なく公開範囲が漏れる既存の不具合）。この修正は小さく、ほかに依存しない。
 
 ### tooling
 
@@ -394,7 +394,7 @@ export const findUserPageWriteRefusal: (paths: {
 - Trigger: `pnpm run lint`（`lint:viewer-condition`）。CI の `ci-app-lint` で動く。
 - 対象: `apps/app/src` の `*.ts`、`*.tsx`、`*.js`（テストを除く）。
 - 検出: 識別子 `generateGrantCondition`、`addConditionToFilteringByViewer`、`addConditionToFilteringByViewerToEdit` を、識別子として完全一致で探す（`addConditionToFilteringByViewerForList` を誤って拾わない）。コメントと文字列は除く。
-- 許可リスト（ファイル単位、検査の中の定数）: `server/models/page.ts`、`server/models/obsolete-page.js`、`server/service/page-grant.ts`、`server/service/page/index.ts`、`server/service/page/duplicate/run-descendant-duplication-v4.ts`、`server/service/activity/build-listable-page-filter.ts`、`features/growi-vault/server/services/reconcile-acl-evaluator.ts`、`migrations/20261207120000-delete-subscriptions-to-unviewable-pages.js`。
+- 許可リスト（ファイル単位、検査の中の定数）: `server/models/page.ts`、`server/models/obsolete-page.js`、`server/service/page-grant.ts`、`server/service/page/index.ts`、`server/service/page/duplicate/run-descendant-duplication-v4.ts`、`server/service/activity/build-listable-page-filter.ts`、`features/growi-vault/server/services/reconcile/reconcile-acl-evaluator.ts`、`migrations/20261207120000-delete-subscriptions-to-unviewable-pages.js`。
 - 出力: `file:line [viewer-condition] <識別子> is the grant-only filter; use addViewerCondition or a *AndViewer finder, or add the file to the allow list with a reason`、exit 1。
 - 形: `route-top-level-guard.cjs` と同じく、`collectViolations(source, filename)` を export し、隣の spec で違反する例と許可する例を試す。
 
@@ -454,16 +454,17 @@ export const findUserPageWriteRefusal: (paths: {
 
 - 認可の変更なので、実装後に `/security-review` を行う。
 - 答えは閲覧できないページと同じにし、設定の状態やページの存在を新しく漏らさない。ページの画面が「閲覧不可」と「見つからない」を区別する点は、`page-write-action-403-404.md` が決めた例外のまま残る。
-- `RefsAwaitFix` は設定と関係のない既存の公開範囲の漏れであり、段階 1 を待たずに直してよい。
+- `RefsAwaitFix` は設定と関係のない既存の公開範囲の漏れである。
 
 ## Migration Strategy
 
-段階に分けて出す。各段階は単独でマージでき、間の状態でも害は無い（同じ判定が二重になるだけ）。
+1 つの PR で出す（ユーザーの決定）。PR の中では、コミットを次の順に積む。途中のコミットでも害は無い（同じ判定が二重になるだけ）。
 
-1. 段階 1（PR 1）: 定義、ViewerScope、SharedLinkGate、SharedPageProps、AdminShareLinkList、ActivityListFilter、SubscriptionMigrationFix、RefsAwaitFix（先に別の PR にしてもよい）、契約のテストとルートのテスト。
-2. 段階 2（PR 2）: NewPathWriteGuard と RedundantCheckRemoval。ローカルのブランチ `refactor/disable-user-pages-checks` の作業（create-page を `findUserPageWriteRefusal` に寄せた変更など）を、ここで使えるか確かめる。
-3. 段階 3（PR 3）: ViewerConditionGuard。
-4. 最後: Amend target の記述を直す（段階 2 と同じ PR でもよい）。
+1. 定義、ViewerScope、SubscriptionMigrationFix、RefsAwaitFix と契約のテスト。
+2. SharedLinkGate、SharedPageProps、AdminShareLinkList、ActivityListFilter、NewPathWriteGuard。
+3. RedundantCheckRemoval。ローカルのブランチ `refactor/disable-user-pages-checks` の作業（create-page を `findUserPageWriteRefusal` に寄せた変更など）を、ここで使えるか確かめる。
+4. ViewerConditionGuard。
+5. ルートの integ テストと、Amend target の記述。
 
 ## Amend target
 
