@@ -1,16 +1,59 @@
 # Changelog
 
-## [Unreleased](https://github.com/growilabs/compare/v8.0.13...HEAD)
+## [Unreleased](https://github.com/growilabs/compare/v8.0.14...HEAD)
 
 *Please do not manually update this file. We've automated the process.*
+
+## [v8.0.14](https://github.com/growilabs/compare/v8.0.13...v8.0.14) - 2026-12-11
+
+### 💎 Features
+
+* feat: Support emoji reactions on page comments (#12295) @miya
+* feat: Shorten long page paths in the search modal and search results with a middle ellipsis (#11616) @mariko-h
+* feat(sidebar): let guest users switch Light/Dark/Auto color mode (#12444) @toru-i-blip
+* feat(change-proposal-viewer): Add the viewer screens for change proposals (#12247) @yuki-takei
+
+### 🚀 Improvement
+
+* imprv(user-group): Index group relations by relatedUser (#12456) @yuki-takei
+* imprv(editor): Use CodeMirror only through @growi/editor in apps/app (#12468) @yuki-takei
+
+### 🐛 Bug Fixes
+
+* fix: Docker image build fails on dangling .next/node_modules symlinks (next, next-i18next, react-dnd) (#12533) @yuki-takei
+* fix(bulk-export): A page's HTML can pull the PDF converter's local files and internal HTTP responses into the exported PDF (#12504) @miya
+* fix: AccessToken.validateTokenScopes always returned true (#12519) @yuki-takei
+* fix: Refuse subscribing to pages the user cannot view and delete such existing subscriptions (#12335) @miya
+* fix(vault): a logged-in session cookie can clone the vault without a PAT (#12446) @yuki-takei
+* fix(vault): a completely deleted page stays readable in the Vault, and a page restored from the trash does not appear (#12464) @yuki-takei
+* fix(vault): a page can stay readable in a namespace when two grant changes to it overlap (#12480) @yuki-takei
+* fix(vault): the drift sweep, the reconcile and a deletion can leave a page readable in a namespace its grant no longer allows (#12481) @yuki-takei
+* fix(vault): the bootstrap can write a page into a namespace its grant no longer allows (#12482) @yuki-takei
+* fix(vault): a page can stay readable in a namespace it left when its permission changes around other operations (#12476) @yuki-takei
+* fix(vault): Stop leaving files at the old path when pages are edited during a rename (#12429) @yuki-takei
+* fix(vault): Bootstrap never completes on a live or large wiki (#12491) @yuki-takei
+* fix(vault): resuming an interrupted rename floods the Vault with per-page instructions (#12458) @yuki-takei
+* fix(vault-manager): Out of memory and minutes per instruction while applying a large bootstrap (#12510) @yuki-takei
+* fix(editor): a long table line without a pipe can freeze the table editor (#12492) @yuki-takei
+* fix(editor): Keep the toolbar and save button above the on-screen keyboard and give the editor more room on phones (#12465) @yuki-takei
+* fix(editor): preserve escaped pipes in Markdown table cells (#12463) @uniqueopensources
+* fix(page-create-modal): "Create under" opens the parent page's editor instead of creating a page under it (#12377) @DisplayDesign
+* fix(user-page): align the footer and move the contribution graph under the user info (#12507) @yuki-takei
+
+### 🧰 Maintenance
+
+* support: in app notification model (#12254) @mizozobu
+* ci(deps): bump mongoose from 6.13.12 to 6.13.14 (#12441) @[dependabot\[bot\]](https://github.com/apps/dependabot)
+* support: loosen the type parameter of serializeUserSecurely in @growi/core (#12307) @mizozobu
+* ci: MongoDB intermittently exits before accepting connections, and the Release Subpackages lockfile bumps go untested (#12522) @yuki-takei
 
 ## [v8.0.13](https://github.com/growilabs/compare/v8.0.12...v8.0.13) - 2026-12-02
 
 ### 💎 Features
 
-> [!NOTE]
-The attachment full-text search (#12330, #12348, #12349) continues the foundation of a feature planned for the next minor release. It is disabled by default: it stays inactive unless both the attachment-text-extractor URI and token are configured, and no UI is included yet. There is no need to deploy attachment-text-extractor in this version.
-
+> \[!NOTE\]
+> The attachment full-text search (#12330, #12348, #12349) continues the foundation of a feature planned for the next minor release. It is disabled by default: it stays inactive unless both the attachment-text-extractor URI and token are configured, and no UI is included yet. There is no need to deploy attachment-text-extractor in this version.
+>
 * feat(inline-comment): create an inline comment from a part of the page markdown, without computing the anchor client-side (#12362) @yuki-takei
 * feat(attachment-search): return page documents and snippets in facet=attachments items, and report env-pinned settings (#12330) @yuki-takei
 * feat(attachment-search-indexing): put the bookmark count into facet=attachments items that carry a snippet (#12348) @yuki-takei
@@ -43,17 +86,17 @@ The attachment full-text search (#12330, #12348, #12349) continues the foundatio
 
 ### 🧰 Maintenance
 
-* ci(deps): Bump ws from 8.22.2 to 8.23.0 (#12395) @[dependabot[bot]](https://github.com/apps/dependabot)
-* ci(deps): Bump isomorphic-git from 1.38.6 to 1.38.8 (#12373) @[dependabot[bot]](https://github.com/apps/dependabot)
+* ci(deps): Bump ws from 8.22.2 to 8.23.0 (#12395) @[dependabot\[bot\]](https://github.com/apps/dependabot)
+* ci(deps): Bump isomorphic-git from 1.38.6 to 1.38.8 (#12373) @[dependabot\[bot\]](https://github.com/apps/dependabot)
 * chore(app): Add contributor (#12368) @miya
 
 ## [v8.0.12](https://github.com/growilabs/compare/v8.0.11...v8.0.12) - 2026-11-25
 
 ### 💎 Features
 
-> [!NOTE]
-The attachment full-text search (#12197, with the attachment-text-extractor changes in #12304) and the change proposal review (#12288) land the foundation of features planned for the next minor release. They are explicitly disabled in this version and cannot be used yet. The attachment-text-extractor service itself runs when started, but GROWI does not call its API in this version, so there is no need to deploy it.
-
+> \[!NOTE\]
+> The attachment full-text search (#12197, with the attachment-text-extractor changes in #12304) and the change proposal review (#12288) land the foundation of features planned for the next minor release. They are explicitly disabled in this version and cannot be used yet. The attachment-text-extractor service itself runs when started, but GROWI does not call its API in this version, so there is no need to deploy it.
+>
 * feat(attachment-search): full-text search for attachments (specs, extractor service, partial app implementation) (#12197) @yuki-takei
 * feat(attachment-search): Add the caller app ID to the log, a /metrics endpoint and limit fixes to attachment-text-extractor 1.1.0 (#12304) @yuki-takei
 * feat(change-proposal): Let reviewers approve, reject and abstain on change proposals (#12288) @yuki-takei
@@ -76,7 +119,7 @@ The attachment full-text search (#12197, with the attachment-text-extractor chan
 
 * support: Read the tag of a published version from the remote in the release workflows (#12314) @yuki-takei
 * support(flaky-ci): attribute flaky Playwright tests from the end-of-run list instead of annotations (#12275) @yuki-takei
-* ci(deps): Bump next from 16.4.1 to 16.4.6 (#12272) @[dependabot[bot]](https://github.com/apps/dependabot)
+* ci(deps): Bump next from 16.4.1 to 16.4.6 (#12272) @[dependabot\[bot\]](https://github.com/apps/dependabot)
 * ci: Publish the attachment-text-extractor image to Docker Hub (#12291) @yuki-takei
 * docs(change-proposal-core): Reword the core spec with self-explanatory terms (#12292) @yuki-takei
 
@@ -103,9 +146,9 @@ The attachment full-text search (#12197, with the attachment-text-extractor chan
 * test(e2e): await page template modal expectations (#12229) @katesaikishore
 * ci: Integration tests intermittently time out when the CI runner's disk is slow (#12258) @yuki-takei
 * chore(deps): Bump @mastra/core to 1.80.0 (#12217) @Appleple47
-* ci(deps): Bump mongoose from 6.13.9 to 6.13.12 (#12231) @[dependabot[bot]](https://github.com/apps/dependabot)
-* ci(deps): Bump isomorphic-git from 1.38.4 to 1.38.6 (#12224) @[dependabot[bot]](https://github.com/apps/dependabot)
-* ci(deps): Bump next from 16.4.1 to 16.4.5 (#12259) @[dependabot[bot]](https://github.com/apps/dependabot)
+* ci(deps): Bump mongoose from 6.13.9 to 6.13.12 (#12231) @[dependabot\[bot\]](https://github.com/apps/dependabot)
+* ci(deps): Bump isomorphic-git from 1.38.4 to 1.38.6 (#12224) @[dependabot\[bot\]](https://github.com/apps/dependabot)
+* ci(deps): Bump next from 16.4.1 to 16.4.5 (#12259) @[dependabot\[bot\]](https://github.com/apps/dependabot)
 
 ## [v8.0.10](https://github.com/growilabs/compare/v8.0.9...v8.0.10) - 2026-11-09
 
@@ -156,11 +199,11 @@ The attachment full-text search (#12197, with the attachment-text-extractor chan
 * support: prisma page bulk export job model  (#12096) @mizozobu
 * support: page bulk export page snapshot model (#12170) @mizozobu
 * chore(deps): bump @playwright/test to 1.64.1 for Ubuntu 26.04 support (#12129) @yuki-takei
-* ci(deps): Bump qs from 6.13.0 to 6.17.0 (#12164) @[dependabot[bot]](https://github.com/apps/dependabot)
-* ci(deps): Bump body-parser from 1.20.6 to 1.20.9 (#12130) @[dependabot[bot]](https://github.com/apps/dependabot)
-* ci(deps): Bump zod from 4.4.3 to 4.6.6 (#12135) @[dependabot[bot]](https://github.com/apps/dependabot)
-* ci(deps-dev): Bump vite from 6.4.3 to 6.4.4 (#12109) @[dependabot[bot]](https://github.com/apps/dependabot)
-* ci(deps-dev): Bump vite from 6.4.4 to 6.4.5 (#12190) @[dependabot[bot]](https://github.com/apps/dependabot)
+* ci(deps): Bump qs from 6.13.0 to 6.17.0 (#12164) @[dependabot\[bot\]](https://github.com/apps/dependabot)
+* ci(deps): Bump body-parser from 1.20.6 to 1.20.9 (#12130) @[dependabot\[bot\]](https://github.com/apps/dependabot)
+* ci(deps): Bump zod from 4.4.3 to 4.6.6 (#12135) @[dependabot\[bot\]](https://github.com/apps/dependabot)
+* ci(deps-dev): Bump vite from 6.4.3 to 6.4.4 (#12109) @[dependabot\[bot\]](https://github.com/apps/dependabot)
+* ci(deps-dev): Bump vite from 6.4.4 to 6.4.5 (#12190) @[dependabot\[bot\]](https://github.com/apps/dependabot)
 
 ## [v8.0.8](https://github.com/growilabs/compare/v8.0.7...v8.0.8) - 2026-10-22
 
@@ -188,7 +231,7 @@ The attachment full-text search (#12197, with the attachment-text-extractor chan
 
 * fix(test): deliver selectionchange asynchronously in component tests (#12088) @yuki-takei
 * chore(test): Bump local MongoMemoryServer binary to 8.0.13 (#12078) @yuki-takei
-* ci(deps): Bump next from 16.3.3 to 16.4.1 (#12069) @[dependabot[bot]](https://github.com/apps/dependabot)
+* ci(deps): Bump next from 16.3.3 to 16.4.1 (#12069) @[dependabot\[bot\]](https://github.com/apps/dependabot)
 * ci: pass GLIBC_TUNABLES rseq=1 to MongoDB for the Linux 7.0 runner kernel (#12091) @yuki-takei
 
 ## [v8.0.7](https://github.com/growilabs/compare/v8.0.6...v8.0.7) - 2026-10-07
@@ -207,9 +250,9 @@ The attachment full-text search (#12197, with the attachment-text-extractor chan
 
 * support(ci): push slackbot-proxy release image to Artifact Registry (#12033) @yuki-takei
 * ci(slackbot-proxy): use Workload Identity Federation for Google Cloud auth (#12039) @yuki-takei
-* ci(deps): Bump @opentelemetry/instrumentation-mongoose from 0.63.0 to 0.67.0 (#12038) @[dependabot[bot]](https://github.com/apps/dependabot)
-* ci(deps): Bump compression from 1.7.4 to 1.8.2 (#12037) @[dependabot[bot]](https://github.com/apps/dependabot)
-* ci(deps): Bump katex from 0.16.47 to 0.18.2 (#12036) @[dependabot[bot]](https://github.com/apps/dependabot)
+* ci(deps): Bump @opentelemetry/instrumentation-mongoose from 0.63.0 to 0.67.0 (#12038) @[dependabot\[bot\]](https://github.com/apps/dependabot)
+* ci(deps): Bump compression from 1.7.4 to 1.8.2 (#12037) @[dependabot\[bot\]](https://github.com/apps/dependabot)
+* ci(deps): Bump katex from 0.16.47 to 0.18.2 (#12036) @[dependabot\[bot\]](https://github.com/apps/dependabot)
 
 ## [v8.0.6](https://github.com/growilabs/compare/v8.0.5...v8.0.6) - 2026-10-05
 
@@ -234,12 +277,12 @@ The attachment full-text search (#12197, with the attachment-text-extractor chan
 
 ### 🧰 Maintenance
 
-* chore(i18n): apply translation-only updates from POEditor (#11943) @[growi-i18n-pr-publisher[bot]](https://github.com/apps/growi-i18n-pr-publisher)
-* chore(i18n): review structural updates from POEditor (#11935) @[growi-i18n-pr-publisher[bot]](https://github.com/apps/growi-i18n-pr-publisher)
+* chore(i18n): apply translation-only updates from POEditor (#11943) @[growi-i18n-pr-publisher\[bot\]](https://github.com/apps/growi-i18n-pr-publisher)
+* chore(i18n): review structural updates from POEditor (#11935) @[growi-i18n-pr-publisher\[bot\]](https://github.com/apps/growi-i18n-pr-publisher)
 * support(i18n): Mint i18n sync tokens from two GitHub Apps at runtime, no stored PATs (#11920) @yuki-takei
-* ci(deps): bump next from 16.2.6 to 16.3.3 (#11888) @[dependabot[bot]](https://github.com/apps/dependabot)
-* ci(deps): bump js-yaml from 4.3.1 to 4.3.2 (#11887) @[dependabot[bot]](https://github.com/apps/dependabot)
-* ci(deps): bump qs from 6.15.2 to 6.16.0 (#11854) @[dependabot[bot]](https://github.com/apps/dependabot)
+* ci(deps): bump next from 16.2.6 to 16.3.3 (#11888) @[dependabot\[bot\]](https://github.com/apps/dependabot)
+* ci(deps): bump js-yaml from 4.3.1 to 4.3.2 (#11887) @[dependabot\[bot\]](https://github.com/apps/dependabot)
+* ci(deps): bump qs from 6.15.2 to 6.16.0 (#11854) @[dependabot\[bot\]](https://github.com/apps/dependabot)
 
 ## [v8.0.4](https://github.com/growilabs/compare/v8.0.3...v8.0.4) - 2026-09-14
 
@@ -340,9 +383,9 @@ The attachment full-text search (#12197, with the attachment-text-extractor chan
 
 ### 🧰 Maintenance
 
-* ci(deps-dev): bump vite from 6.4.2 to 6.4.3 (#11533) @[dependabot[bot]](https://github.com/apps/dependabot)
-* ci(deps): bump mermaid from 11.15.0 to 11.16.1 (#11662) @[dependabot[bot]](https://github.com/apps/dependabot)
-* ci(deps): bump js-yaml from 4.2.0 to 4.3.1 (#11663) @[dependabot[bot]](https://github.com/apps/dependabot)
+* ci(deps-dev): bump vite from 6.4.2 to 6.4.3 (#11533) @[dependabot\[bot\]](https://github.com/apps/dependabot)
+* ci(deps): bump mermaid from 11.15.0 to 11.16.1 (#11662) @[dependabot\[bot\]](https://github.com/apps/dependabot)
+* ci(deps): bump js-yaml from 4.2.0 to 4.3.1 (#11663) @[dependabot\[bot\]](https://github.com/apps/dependabot)
 * chore(app): remove orphaned openai:serviceType / openai:apiKey config keys (#11652) @yuki-takei
 * support(contributors): Add Allan Wirth as a contributor (#11647) @yuki-takei
 
@@ -381,7 +424,7 @@ The attachment full-text search (#12197, with the attachment-text-extractor chan
 * support: Opt-in jemalloc allocator (JEMALLOC_ENABLED) to release glibc's retained native memory (#11411) @yuki-takei
 * support: Migrate to ESM (#11309) @yuki-takei
 * support: Reduce memory consumption for the GROWI server (#11208) @yuki-takei
-* ci(deps): bump body-parser from 1.20.3 to 1.20.6 (#11504) @[dependabot[bot]](https://github.com/apps/dependabot)
+* ci(deps): bump body-parser from 1.20.3 to 1.20.6 (#11504) @[dependabot\[bot\]](https://github.com/apps/dependabot)
 
 ## [v7.5.7](https://github.com/growilabs/compare/v7.5.6...v7.5.7) - 2026-07-21
 
@@ -429,10 +472,10 @@ The attachment full-text search (#12197, with the attachment-text-extractor chan
 
 ### 🧰 Maintenance
 
-* ci(deps): bump js-yaml from 4.1.1 to 4.2.0 (#11311) @[dependabot[bot]](https://github.com/apps/dependabot)
+* ci(deps): bump js-yaml from 4.1.1 to 4.2.0 (#11311) @[dependabot\[bot\]](https://github.com/apps/dependabot)
 * chore(deps): dedupe pnpm-lock.yaml to CI-gate release dependency churn (#11343) @yuki-takei
-* ci(deps-dev): bump vitest from 3.2.4 to 3.2.6 (#11279) @[dependabot[bot]](https://github.com/apps/dependabot)
-* ci(deps): bump form-data from 4.0.5 to 4.0.6 (#11335) @[dependabot[bot]](https://github.com/apps/dependabot)
+* ci(deps-dev): bump vitest from 3.2.4 to 3.2.6 (#11279) @[dependabot\[bot\]](https://github.com/apps/dependabot)
+* ci(deps): bump form-data from 4.0.5 to 4.0.6 (#11335) @[dependabot\[bot\]](https://github.com/apps/dependabot)
 
 ## [v7.5.5](https://github.com/growilabs/compare/v7.5.4...v7.5.5) - 2026-06-10
 
@@ -456,11 +499,11 @@ The attachment full-text search (#12197, with the attachment-text-extractor chan
 ### 🧰 Maintenance
 
 * support: Verify initial pages are created with content after installation (#11234) @Ryosei-Fukushima
-* ci(deps): bump mermaid from 11.10.0 to 11.15.0 (#11121) @[dependabot[bot]](https://github.com/apps/dependabot)
-* ci(deps): bump axios from 1.15.0 to 1.16.0 (#11260) @[dependabot[bot]](https://github.com/apps/dependabot)
-* ci(deps): bump qs from 6.14.2 to 6.15.2 (#11209) @[dependabot[bot]](https://github.com/apps/dependabot)
-* ci(deps-dev): bump turbo from 2.1.3 to 2.9.14 (#11202) @[dependabot[bot]](https://github.com/apps/dependabot)
-* ci(deps): bump js-cookie from 3.0.5 to 3.0.7 (#11205) @[dependabot[bot]](https://github.com/apps/dependabot)
+* ci(deps): bump mermaid from 11.10.0 to 11.15.0 (#11121) @[dependabot\[bot\]](https://github.com/apps/dependabot)
+* ci(deps): bump axios from 1.15.0 to 1.16.0 (#11260) @[dependabot\[bot\]](https://github.com/apps/dependabot)
+* ci(deps): bump qs from 6.14.2 to 6.15.2 (#11209) @[dependabot\[bot\]](https://github.com/apps/dependabot)
+* ci(deps-dev): bump turbo from 2.1.3 to 2.9.14 (#11202) @[dependabot\[bot\]](https://github.com/apps/dependabot)
+* ci(deps): bump js-cookie from 3.0.5 to 3.0.7 (#11205) @[dependabot\[bot\]](https://github.com/apps/dependabot)
 
 ## [v7.5.4](https://github.com/growilabs/compare/v7.5.3...v7.5.4) - 2026-05-27
 
@@ -497,12 +540,12 @@ The attachment full-text search (#12197, with the attachment-text-extractor chan
 ### 🧰 Maintenance
 
 * support: switch pnpm install to corepack & devcontainer node:2 (#11157) @yuki-takei
-* ci(deps): bump next from 16.2.3 to 16.2.6 (#11117) @[dependabot[bot]](https://github.com/apps/dependabot)
-* ci(deps): bump @opentelemetry/auto-instrumentations-node from 0.60.1 to 0.75.0 (#11112) @[dependabot[bot]](https://github.com/apps/dependabot)
-* ci(deps): bump @opentelemetry/sdk-node from 0.202.0 to 0.217.0 (#11114) @[dependabot[bot]](https://github.com/apps/dependabot)
+* ci(deps): bump next from 16.2.3 to 16.2.6 (#11117) @[dependabot\[bot\]](https://github.com/apps/dependabot)
+* ci(deps): bump @opentelemetry/auto-instrumentations-node from 0.60.1 to 0.75.0 (#11112) @[dependabot\[bot\]](https://github.com/apps/dependabot)
+* ci(deps): bump @opentelemetry/sdk-node from 0.202.0 to 0.217.0 (#11114) @[dependabot\[bot\]](https://github.com/apps/dependabot)
 * support: Figma plugin (#11069) @satof3
-* ci(deps): bump next from 16.2.1 to 16.2.3 (#10995) @[dependabot[bot]](https://github.com/apps/dependabot)
-* ci(deps): bump mongoose from 6.13.8 to 6.13.9 (#11083) @[dependabot[bot]](https://github.com/apps/dependabot)
+* ci(deps): bump next from 16.2.1 to 16.2.3 (#10995) @[dependabot\[bot\]](https://github.com/apps/dependabot)
+* ci(deps): bump mongoose from 6.13.8 to 6.13.9 (#11083) @[dependabot\[bot\]](https://github.com/apps/dependabot)
 * support: Add vulnerability hunters (#11071) @hikaru-n-cpu
 * support: Fix ES security settings for CI (#11048) @yuki-takei
 
@@ -588,7 +631,7 @@ The attachment full-text search (#12197, with the attachment-text-extractor chan
 * support: Upgrade Next.js to v16 (#10831) @yuki-takei
 * support(yjs): Migrate collaborative editing transport from y-socket.io to y-websocket (#10889) @yuki-takei
 * support: Upgrade vite v6, vitest v3, and related packages (#10945) @yuki-takei
-* ci(deps-dev): bump vite from 6.4.1 to 6.4.2 (#10960) @[dependabot[bot]](https://github.com/apps/dependabot)
+* ci(deps-dev): bump vite from 6.4.1 to 6.4.2 (#10960) @[dependabot\[bot\]](https://github.com/apps/dependabot)
 * support: Upgrade version-pinned packages and replace escape-string-regexp with RegExp.escape() (#10920) @yuki-takei
 * support: Migrate to Turbopack (#10838) @yuki-takei
 * support: Modernize Dockerfile (#10809) @yuki-takei
@@ -635,18 +678,18 @@ The attachment full-text search (#12197, with the attachment-text-extractor chan
 * fix: Allow viewing shared pages regardless of page permissions (#10762) @ryotaro-nagahara
 * fix: Bulk export fails due to S3 upload minimal version (#10782) @ryotaro-nagahara
 * fix: Block revisions API from returning info about user pages when user pages are disabled (#10751) @arvid-e
-* fix: OpenAPI spec mismatch for GET /page endpoint response format (#10787) @[copilot-swe-agent[bot]](https://github.com/apps/copilot-swe-agent)
+* fix: OpenAPI spec mismatch for GET /page endpoint response format (#10787) @[copilot-swe-agent\[bot\]](https://github.com/apps/copilot-swe-agent)
 
 ### 🧰 Maintenance
 
 * support: Extract `/page/info` endpoint handler into a dedicated module (#10795) @yuki-takei
-* ci(deps): bump qs from 6.14.1 to 6.14.2 (#10785) @[dependabot[bot]](https://github.com/apps/dependabot)
+* ci(deps): bump qs from 6.14.1 to 6.14.2 (#10785) @[dependabot\[bot\]](https://github.com/apps/dependabot)
 
 ## [v7.4.4](https://github.com/growilabs/compare/v7.4.3...v7.4.4) - 2026-01-30
 
 ### 🐛 Bug Fixes
 
-* fix: Search navigation (#10749) @[copilot-swe-agent[bot]](https://github.com/apps/copilot-swe-agent)
+* fix: Search navigation (#10749) @[copilot-swe-agent\[bot\]](https://github.com/apps/copilot-swe-agent)
 * fix: User pages are displayed in page list when 'Disable user pages' is on (#10752) @miya
 * fix: Disable logo update button when no file is selected (#10587) @hikaru-n-cpu
 
@@ -678,7 +721,7 @@ The attachment full-text search (#12197, with the attachment-text-extractor chan
 ### 🧰 Maintenance
 
 * support: Upgrade headless-tree (#10733) @miya
-* support: Integrate Lefthook for pre-commit Biome formatting (#10694) @[copilot-swe-agent[bot]](https://github.com/apps/copilot-swe-agent)
+* support: Integrate Lefthook for pre-commit Biome formatting (#10694) @[copilot-swe-agent\[bot\]](https://github.com/apps/copilot-swe-agent)
 * support: Stop pushing docker image to weseek repository (#10681) @miya
 * support: Migrate the rest of files to Biome from Eslint (#10683) @yuki-takei
 
@@ -699,17 +742,17 @@ The attachment full-text search (#12197, with the attachment-text-extractor chan
 
 * support: Update dependencies (#10685) @miya
 * support: Update dependencies (#10682) @miya
-* ci(mergify): upgrade configuration to current format (#10673) @[mergify[bot]](https://github.com/apps/mergify)
+* ci(mergify): upgrade configuration to current format (#10673) @[mergify\[bot\]](https://github.com/apps/mergify)
 * support: Configure biome for some client components inside app 8 (#10668) @arafubeatbox
 * support: Configure biome for some client components inside app 7 (#10667) @arafubeatbox
 * support: Configure biome for some client components in app 6 (#10636) @arafubeatbox
 * support: Configure biome for some client components in app 4 (#10634) @arafubeatbox
 * support: Configure biome for some client components in app 3 (#10633) @arafubeatbox
-* ci(deps): bump qs from 6.13.0 to 6.14.1 (#10669) @[dependabot[bot]](https://github.com/apps/dependabot)
+* ci(deps): bump qs from 6.13.0 to 6.14.1 (#10669) @[dependabot\[bot\]](https://github.com/apps/dependabot)
 * support: Configure biome for some client components in app 5 (#10635) @arafubeatbox
 * support: Configure biome for some client components in app 2 (#10632) @arafubeatbox
 * support: Configure biome for some client components in app 1 (#10631) @arafubeatbox
-* ci(deps): bump next from 14.2.33 to 14.2.35 (#10597) @[dependabot[bot]](https://github.com/apps/dependabot)
+* ci(deps): bump next from 14.2.33 to 14.2.35 (#10597) @[dependabot\[bot\]](https://github.com/apps/dependabot)
 
 ## [v7.4.1](https://github.com/growilabs/compare/v7.4.0...v7.4.1) - 2025-12-26
 
@@ -750,7 +793,7 @@ The attachment full-text search (#12197, with the attachment-text-extractor chan
 * support: Configure biome for app client models/interfaces (#10599) @arafubeatbox
 * support: Configure biome for app server services 4 (#10583) @arafubeatbox
 * support: Configure biome for app server services 3 (#10578) @arafubeatbox
-* ci(mergify): upgrade configuration to current format (#10372) @[mergify[bot]](https://github.com/apps/mergify)
+* ci(mergify): upgrade configuration to current format (#10372) @[mergify\[bot\]](https://github.com/apps/mergify)
 * support: Configure biome for app server services 2 (#10575) @arafubeatbox
 * support: Configure biome for some app server services (#10574) @arafubeatbox
 * support: Configure biome for apiv3 js files (#10537) @arafubeatbox
@@ -779,7 +822,7 @@ The attachment full-text search (#12197, with the attachment-text-extractor chan
 
 ### 🧰 Maintenance
 
-* ci(deps): bump validator from 13.15.20 to 13.15.22 (#10560) @[dependabot[bot]](https://github.com/apps/dependabot)
+* ci(deps): bump validator from 13.15.20 to 13.15.22 (#10560) @[dependabot\[bot\]](https://github.com/apps/dependabot)
 
 ## [v7.3.7](https://github.com/growilabs/compare/v7.3.6...v7.3.7) - 2025-11-25
 
@@ -799,7 +842,7 @@ The attachment full-text search (#12197, with the attachment-text-extractor chan
 
 ### 🧰 Maintenance
 
-* ci(deps): bump js-yaml from 4.1.0 to 4.1.1 (#10511) @[dependabot[bot]](https://github.com/apps/dependabot)
+* ci(deps): bump js-yaml from 4.1.0 to 4.1.1 (#10511) @[dependabot\[bot\]](https://github.com/apps/dependabot)
 * support: Configure biome for app routes excluding apiv3 (#10496) @arafubeatbox
 
 ## [v7.3.5](https://github.com/growilabs/compare/v7.3.4...v7.3.5) - 2025-11-10
@@ -826,14 +869,14 @@ The attachment full-text search (#12197, with the attachment-text-extractor chan
 ### 🐛 Bug Fixes
 
 * fix: Enable profile picture uploads for read only users (#10454) @miya
-* fix: CodeQL security issues: insecure randomness and unvalidated redirect (#10431) @[copilot-swe-agent[bot]](https://github.com/apps/copilot-swe-agent)
+* fix: CodeQL security issues: insecure randomness and unvalidated redirect (#10431) @[copilot-swe-agent\[bot\]](https://github.com/apps/copilot-swe-agent)
 * fix: CSRF protection by origin comparison (#10345) @yusa-bot
 
 ### 🧰 Maintenance
 
 * support: Clean CSRF token storing hook (#10452) @yuki-takei
-* ci(deps): bump validator from 13.12.0 to 13.15.20 (#10445) @[dependabot[bot]](https://github.com/apps/dependabot)
-* ci(deps-dev): bump vite from 5.4.20 to 5.4.21 (#10432) @[dependabot[bot]](https://github.com/apps/dependabot)
+* ci(deps): bump validator from 13.12.0 to 13.15.20 (#10445) @[dependabot\[bot\]](https://github.com/apps/dependabot)
+* ci(deps-dev): bump vite from 5.4.20 to 5.4.21 (#10432) @[dependabot\[bot\]](https://github.com/apps/dependabot)
 * support: Configure biome for OpenAI feature client dir (#10422) @arafubeatbox
 * support: Configure biome for small dirs in app/src/server (#10417) @arafubeatbox
 * support: Configure biome for OpenAI feature exluding client dir (#10377) @arafubeatbox
@@ -891,8 +934,8 @@ The attachment full-text search (#12197, with the attachment-text-extractor chan
 ### 🧰 Maintenance
 
 * support: Revert Node.js runtime version to v18/20 for memory consumption
-* ci(deps-dev): bump vite from 5.4.19 to 5.4.20 (#10294) @[dependabot[bot]](https://github.com/apps/dependabot)
-* ci(deps): bump next from 14.2.30 to 14.2.32 (#10312) @[dependabot[bot]](https://github.com/apps/dependabot)
+* ci(deps-dev): bump vite from 5.4.19 to 5.4.20 (#10294) @[dependabot\[bot\]](https://github.com/apps/dependabot)
+* ci(deps): bump next from 14.2.30 to 14.2.32 (#10312) @[dependabot\[bot\]](https://github.com/apps/dependabot)
 
 ## [v7.3.0](https://github.com/growilabs/compare/v7.2.10...v7.3.0) - 2025-09-11
 
@@ -937,10 +980,10 @@ The attachment full-text search (#12197, with the attachment-text-extractor chan
 * support: Configure biome for slackbot-proxy services (#10206) @arafubeatbox
 * support: Configure biome for slackbot-proxy (excluding services) (#10126) @arafubeatbox
 * support: Configure biome for pdf-converter (#10125) @arafubeatbox
-* ci(deps): bump form-data from 4.0.0 to 4.0.4 (#10177) @[dependabot[bot]](https://github.com/apps/dependabot)
-* ci(deps): bump myrotvorets/info-from-package-json-action from 2.0.1 to 2.0.2 (#9823) @[dependabot[bot]](https://github.com/apps/dependabot)
-* ci(deps): bump docker/metadata-action from 4 to 5 (#9821) @[dependabot[bot]](https://github.com/apps/dependabot)
-* ci(deps): bump peter-evans/dockerhub-description from 3 to 4 (#9822) @[dependabot[bot]](https://github.com/apps/dependabot)
+* ci(deps): bump form-data from 4.0.0 to 4.0.4 (#10177) @[dependabot\[bot\]](https://github.com/apps/dependabot)
+* ci(deps): bump myrotvorets/info-from-package-json-action from 2.0.1 to 2.0.2 (#9823) @[dependabot\[bot\]](https://github.com/apps/dependabot)
+* ci(deps): bump docker/metadata-action from 4 to 5 (#9821) @[dependabot\[bot\]](https://github.com/apps/dependabot)
+* ci(deps): bump peter-evans/dockerhub-description from 3 to 4 (#9822) @[dependabot\[bot\]](https://github.com/apps/dependabot)
 
 ## [v7.2.10](https://github.com/weseek/growi/compare/v7.2.9...v7.2.10) - 2025-08-20
 
@@ -996,7 +1039,7 @@ The attachment full-text search (#12197, with the attachment-text-extractor chan
 * support: Configure biome for pluginkit package (#10071) @arafubeatbox
 * support: Configure biome for remark-attachment-refs package (#10054) @arafubeatbox
 * support: Configure biome for presentation package (#10067) @arafubeatbox
-* ci(deps): bump next from 14.2.26 to 14.2.30 (#10068) @[dependabot[bot]](https://github.com/apps/dependabot)
+* ci(deps): bump next from 14.2.26 to 14.2.30 (#10068) @[dependabot\[bot\]](https://github.com/apps/dependabot)
 
 ## [v7.2.7](https://github.com/growilabs/growi/compare/v7.2.6...v7.2.7) - 2025-06-11
 
@@ -1063,7 +1106,7 @@ The attachment full-text search (#12197, with the attachment-text-extractor chan
 
 ### 🧰 Maintenance
 
-* ci(deps-dev): bump vite from 5.4.17 to 5.4.19 (#9911) @[dependabot[bot]](https://github.com/apps/dependabot)
+* ci(deps-dev): bump vite from 5.4.17 to 5.4.19 (#9911) @[dependabot\[bot\]](https://github.com/apps/dependabot)
 * support: Prevent SSRF for slack integration (#9952) @yuki-takei
 * support: Remark lsx package biome migration (#9948) @arafubeatbox
 * support: UI package biome migration (#9945) @arafubeatbox
@@ -1141,15 +1184,15 @@ The attachment full-text search (#12197, with the attachment-text-extractor chan
 
 ### 🧰 Maintenance
 
-* ci(deps): bump next from 14.2.22 to 14.2.25 (#9761) @[dependabot[bot]](https://github.com/apps/dependabot)
-* ci(deps-dev): bump vite from 5.4.16 to 5.4.17 (#9837) @[dependabot[bot]](https://github.com/apps/dependabot)
-* ci(deps-dev): bump vite from 5.4.15 to 5.4.16 (#9830) @[dependabot[bot]](https://github.com/apps/dependabot)
+* ci(deps): bump next from 14.2.22 to 14.2.25 (#9761) @[dependabot\[bot\]](https://github.com/apps/dependabot)
+* ci(deps-dev): bump vite from 5.4.16 to 5.4.17 (#9837) @[dependabot\[bot\]](https://github.com/apps/dependabot)
+* ci(deps-dev): bump vite from 5.4.15 to 5.4.16 (#9830) @[dependabot\[bot\]](https://github.com/apps/dependabot)
 * support: Upgrade Next.js (#9825) @yuki-takei
 * support: Upgrade SWR (#9814) @yuki-takei
-* ci(deps-dev): bump vite from 5.4.14 to 5.4.15 (#9781) @[dependabot[bot]](https://github.com/apps/dependabot)
-* ci(deps): bump dependabot/fetch-metadata from 1 to 2 (#9636) @[dependabot[bot]](https://github.com/apps/dependabot)
-* ci(deps): bump docker/build-push-action from 4 to 6 (#9638) @[dependabot[bot]](https://github.com/apps/dependabot)
-* ci(deps): bump release-drafter/release-drafter from 5 to 6 (#9637) @[dependabot[bot]](https://github.com/apps/dependabot)
+* ci(deps-dev): bump vite from 5.4.14 to 5.4.15 (#9781) @[dependabot\[bot\]](https://github.com/apps/dependabot)
+* ci(deps): bump dependabot/fetch-metadata from 1 to 2 (#9636) @[dependabot\[bot\]](https://github.com/apps/dependabot)
+* ci(deps): bump docker/build-push-action from 4 to 6 (#9638) @[dependabot\[bot\]](https://github.com/apps/dependabot)
+* ci(deps): bump release-drafter/release-drafter from 5 to 6 (#9637) @[dependabot\[bot\]](https://github.com/apps/dependabot)
 
 ## [v7.2.0](https://github.com/growilabs/growi/compare/v7.1.9...v7.2.0) - 2025-03-11
 
@@ -3143,7 +3186,7 @@ See the upgrading guide for v6.1.x. => [English](https://docs.growi.org/en/admin
 ### 🐛 Bug Fixes
 
 - fix: Get attachment list api without "page" parameter returns 500 response (#5726) @miya
-- fix: New user notification email is also sent TO: deleted_at_<epoch_time>@deleted (#5735) @yuki-takei
+- fix: New user notification email is also sent TO: deleted_at_\<epoch_time>@deleted (#5735) @yuki-takei
 - fix: Too many footstamps icons are shown by lsx output (#5727) @yuki-takei
 
 ## [v5.0.2](https://github.com/growilabs/growi/compare/v5.0.1...v5.0.2) - 2022-04-15
@@ -4836,7 +4879,7 @@ Upgrading Guide: [https://docs.growi.org/en/admin-guide/upgrading/34x.html](http
 
 ## v3.1.7
 
-- Fix: Update hidden input 'pageForm[grant]' when save with `Ctrl-S`
+- Fix: Update hidden input 'pageForm\[grant\]' when save with `Ctrl-S`
 - Fix: Show alert message when conflict
 - Fix: `BLOCKDIAG_URI` environment variable doesn't work
 - Fix: Paste in markdown list doesn't work correctly
@@ -5301,7 +5344,7 @@ Upgrading Guide: [https://docs.growi.org/en/admin-guide/upgrading/34x.html](http
 ## v1.1.5
 
 - Fix: crowi-plus Enhanced Layout
-- Support: Merge official Crowi v1.6.1 master branch [573144b]
+- Support: Merge official Crowi v1.6.1 master branch \[573144b\]
 
 ## v1.1.4
 
