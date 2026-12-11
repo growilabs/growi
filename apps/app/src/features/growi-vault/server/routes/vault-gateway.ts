@@ -1,4 +1,5 @@
 import { pipeline } from 'node:stream/promises';
+import { VAULT_PLACEMENT_FORMAT_VERSION } from '@growi/core/dist/interfaces/vault';
 import type { Request, RequestHandler, Response, Router } from 'express';
 import express from 'express';
 
@@ -14,8 +15,10 @@ import {
   type VaultAuthenticatedReq,
 } from '../middlewares/vault-pat-auth';
 import { VaultSyncState } from '../models/vault-sync-state';
+import { resolveGroupIds } from '../services/reader-identity';
 import { vaultManagerClient } from '../services/vault-manager-client';
-import { vaultNamespaceMapper } from '../services/vault-namespace-mapper';
+import { VaultManagerHttpError } from '../services/vault-manager-http-error';
+import { decideReadiness } from '../services/vault-readiness';
 import { vaultSettingsService } from '../services/vault-settings-service';
 
 const logger = loggerFactory('growi:features:growi-vault:routes:vault-gateway');
@@ -56,8 +59,14 @@ export interface VaultGatewayRouterDeps {
 // Internal helpers
 // ============================================================================
 
+const REBUILD_REQUIRED_MESSAGE =
+  'GROWI Vault content must be rebuilt before it can be cloned. Please ask your administrator to rebuild it from the Admin UI (/admin/vault).';
+
+const VERSION_MISMATCH_MESSAGE =
+  'GROWI Vault is running an incompatible vault-manager version. Please ask your administrator to update the vault-manager service.';
+
 /**
- * Check that vaultEnabled=true and bootstrapState==='done'.
+ * Check that vaultEnabled=true, the content format is current, and bootstrapState==='done'.
  * Returns true when the gateway should proceed, false when a 404/503 was already sent.
  */
 async function assertGatewayReady(
@@ -78,10 +87,22 @@ async function assertGatewayReady(
     return false;
   }
 
-  // Bootstrap state check (req 1.5)
+  // Content format version + bootstrap state (req 1.5, 7.2, 9.1)
   const syncState = await VaultSyncState.findById('singleton').lean();
-  const bootstrapState = syncState?.bootstrapState ?? 'pending';
-  if (bootstrapState !== 'done') {
+  const readiness = decideReadiness({
+    bootstrapState: syncState?.bootstrapState ?? null,
+    contentFormatVersion: syncState?.contentFormatVersion,
+  });
+  if (readiness.kind === 'rebuild-required') {
+    logger.warn(
+      { path: req.originalUrl },
+      'Vault gateway rejected: content format version is not current. Responding 503. Rebuild from /admin/vault.',
+    );
+    res.status(503).send(REBUILD_REQUIRED_MESSAGE);
+    return false;
+  }
+  if (readiness.kind === 'bootstrap-not-done') {
+    const bootstrapState = readiness.state;
     // Only 'running' gets Retry-After since 'pending' and 'failed' won't change without admin action
     if (bootstrapState === 'running') {
       res.set('Retry-After', '60');
@@ -113,21 +134,79 @@ async function assertGatewayReady(
  * Read the authenticated identity off the request.
  *
  * The credential adapter (seam #1) populated `req.user` with a securely
- * serialized user (when a valid PAT was presented) and stashed the PAT scopes
- * on `req.vaultScopes`. Returns null when no user is present, which happens on
+ * serialized user (when a valid PAT was presented). The reader sent to
+ * vault-manager comes from this identity only (req 10.1). Returns null when no user is present, which happens on
  * the crowi-less path where `loginRequiredFactory` does not run.
  */
-function readIdentity(req: Request): {
-  userId: string;
-  scopes: ReadonlyArray<string> | undefined;
-} | null {
+function readIdentity(req: Request): { userId: string } | null {
   const authedReq = req as VaultAuthenticatedReq;
   const rawUser = authedReq.user as
     | { _id?: { toString(): string } }
     | undefined;
   const userId = rawUser?._id?.toString();
   if (userId == null) return null;
-  return { userId, scopes: authedReq.vaultScopes };
+  return { userId };
+}
+
+/**
+ * vault-manager answers that mean "this vault-manager and this app do not
+ * agree on the format": 409 from the version check, and 400 because the
+ * gateway only sends well-formed readers, so a manager that rejects the
+ * request shape is an old one.
+ */
+const isVersionMismatch = (err: VaultManagerHttpError): boolean =>
+  err.status === 409 || err.status === 400;
+
+type ComposeOutcome =
+  | { readonly ok: true; readonly viewRef: string }
+  | { readonly ok: false };
+
+/**
+ * Compose the per-user view for the authenticated reader and, on failure,
+ * write the response (503 for version problems, a rebuild, or an unreachable
+ * vault-manager; 502 for other upstream errors; 500 when group lookup fails).
+ */
+async function composeViewOrRespond(
+  userId: string,
+  res: Response,
+  context: string,
+): Promise<ComposeOutcome> {
+  let groupIds: string[];
+  try {
+    groupIds = await resolveGroupIds(userId);
+  } catch (err) {
+    logger.error({ err }, 'Failed to resolve reader group ids');
+    res.status(500).send('Internal Server Error');
+    return { ok: false };
+  }
+
+  try {
+    const composed = await vaultManagerClient.composeView({
+      reader: { userId, groupIds },
+      expectedFormatVersion: VAULT_PLACEMENT_FORMAT_VERSION,
+    });
+    return { ok: true, viewRef: composed.viewRef };
+  } catch (err) {
+    logger.warn({ err }, `compose-view RPC failed (${context})`);
+    if (err instanceof VaultManagerHttpError) {
+      if (isVersionMismatch(err)) {
+        res.status(503).send(VERSION_MISMATCH_MESSAGE);
+        return { ok: false };
+      }
+      if (err.status === 503) {
+        res.status(503).send(REBUILD_REQUIRED_MESSAGE);
+        return { ok: false };
+      }
+    }
+    // Distinguish connection errors (503) from RPC errors (502)
+    const isConnectionError =
+      err instanceof Error &&
+      (err.message.includes('ECONNREFUSED') ||
+        err.message.includes('ENOTFOUND') ||
+        err.message.includes('fetch failed'));
+    res.status(isConnectionError ? 503 : 502).send('Upstream error');
+    return { ok: false };
+  }
 }
 
 // ============================================================================
@@ -220,40 +299,13 @@ export const createVaultGatewayRouter = (
         rejectWithChallenge(req, res);
         return;
       }
-      const { userId, scopes } = identity;
+      const { userId } = identity;
 
-      // Compute accessible namespaces (req 3, req 2.5)
-      let namespaces: ReadonlyArray<string>;
-      try {
-        namespaces = await vaultNamespaceMapper.computeAccessibleNamespaces(
-          userId,
-          scopes,
-        );
-      } catch (err) {
-        logger.error({ err }, 'Failed to compute accessible namespaces');
-        res.status(500).send('Internal Server Error');
-        return;
-      }
-
-      // Compose per-user view in vault-manager (req 6.1)
-      let viewRef: string;
-      try {
-        const composed = await vaultManagerClient.composeView({
-          userId,
-          namespaces,
-        });
-        viewRef = composed.viewRef;
-      } catch (err) {
-        logger.warn({ err }, 'compose-view RPC failed');
-        // Distinguish connection errors (503) from RPC errors (502)
-        const isConnectionError =
-          err instanceof Error &&
-          (err.message.includes('ECONNREFUSED') ||
-            err.message.includes('ENOTFOUND') ||
-            err.message.includes('fetch failed'));
-        res.status(isConnectionError ? 503 : 502).send('Upstream error');
-        return;
-      }
+      // Resolve the reader's groups and compose the per-user view in
+      // vault-manager (req 6.1, 10.1)
+      const composed = await composeViewOrRespond(userId, res, 'info/refs');
+      if (!composed.ok) return;
+      const { viewRef } = composed;
 
       // Audit log: clone-prepare (req 1.6)
       createActivity?.({
@@ -327,39 +379,17 @@ export const createVaultGatewayRouter = (
         rejectWithChallenge(req, res);
         return;
       }
-      const { userId, scopes } = identity;
+      const { userId } = identity;
 
-      // Compute accessible namespaces (req 3, req 2.5)
-      let namespaces: ReadonlyArray<string>;
-      try {
-        namespaces = await vaultNamespaceMapper.computeAccessibleNamespaces(
-          userId,
-          scopes,
-        );
-      } catch (err) {
-        logger.error({ err }, 'Failed to compute accessible namespaces');
-        res.status(500).send('Internal Server Error');
-        return;
-      }
-
-      // Compose per-user view in vault-manager (req 6.1)
-      let viewRef: string;
-      try {
-        const composed = await vaultManagerClient.composeView({
-          userId,
-          namespaces,
-        });
-        viewRef = composed.viewRef;
-      } catch (err) {
-        logger.warn({ err }, 'compose-view RPC failed (git-upload-pack)');
-        const isConnectionError =
-          err instanceof Error &&
-          (err.message.includes('ECONNREFUSED') ||
-            err.message.includes('ENOTFOUND') ||
-            err.message.includes('fetch failed'));
-        res.status(isConnectionError ? 503 : 502).send('Upstream error');
-        return;
-      }
+      // Resolve the reader's groups and compose the per-user view in
+      // vault-manager (req 6.1, 10.1)
+      const composed = await composeViewOrRespond(
+        userId,
+        res,
+        'git-upload-pack',
+      );
+      if (!composed.ok) return;
+      const { viewRef } = composed;
 
       // Proxy the pack upload to vault-manager (req 6.2)
       let proxyResult: Awaited<

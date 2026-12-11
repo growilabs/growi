@@ -30,6 +30,7 @@
 import crypto from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { VAULT_PLACEMENT_FORMAT_VERSION } from '@growi/core/dist/interfaces/vault';
 import express from 'express';
 import mongoose from 'mongoose';
 import { afterAll, beforeAll } from 'vitest';
@@ -147,6 +148,18 @@ async function provisionVaultE2eFixture(): Promise<void> {
   await mongoose.connection.dropDatabase();
 
   const internalSecret = crypto.randomBytes(32).toString('hex');
+  // The legacy bootstrap path does not record the content format version, and
+  // vault-manager reads it only at startup, so seed it before spawning one.
+  await mongoose.connection.db
+    .collection<{ _id: string; contentFormatVersion?: number }>(
+      'vault_sync_state',
+    )
+    .updateOne(
+      { _id: 'singleton' },
+      { $set: { contentFormatVersion: VAULT_PLACEMENT_FORMAT_VERSION } },
+      { upsert: true },
+    );
+
   const vm = await spawnVaultManager({ mongoUri, internalSecret });
 
   // `app:vaultManagerEndpoint` / `app:vaultManagerInternalSecret` are read

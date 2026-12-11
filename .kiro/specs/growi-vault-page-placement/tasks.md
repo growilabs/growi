@@ -135,7 +135,7 @@
   - _Requirements: 3.1, 3.2, 3.3, 3.4, 3.5, 3.7, 9.3_
 
 - [ ] 5. apps/app の突合・作り直し・受け付け・画面
-- [ ] 5.1 clone の受け付けを、形式のバージョンと読む人の情報に切り替える
+- [x] 5.1 clone の受け付けを、形式のバージョンと読む人の情報に切り替える
   - bootstrap の状態と中身の形式のバージョンから、clone を受け付けるかと理由を決める
   - 所属グループの ID を引く処理を独立させ、読む人の情報と期待する形式のバージョンでビューの合成を求める。合成の 409 と古い vault-manager の失敗は、バージョンの不一致の 503 として返す
   - 完了の状態: gateway のテストで、bootstrap が終わっていない・作り直しが要る・バージョンが合わないのそれぞれで 503 と理由ごとの文言を返し、揃っていれば clone できる
@@ -232,3 +232,5 @@
 - 3.4: フォルダの下の主張を引く問い合わせが遅いのは、`escapeStringForMongoRegex` が `-` を `\x2d` に変えるため（research.md の Measurements）。core の直しは別の PR（#12531）にした。#12531 が master に入ったら、この branch に master を取り込み、10 万ページの作り直しと改名の計測をやり直して research.md に足す。
 - 4.1: `writeInstruction` はログの出力が例外を投げると reject しうる（dispatcher から写したまま）。結果を待たずに呼ぶ側（4.3 の notifier など）は、`void writeInstruction(...).catch(...)` のように受けて、未処理の reject を出さない（要件 3.7）。
 - 4.3: page service の配下の改名（`renameDescendants` と v4）は、`bulkWrite` が 11000 以外で失敗すると `updateMany` を出さずに投げるので、失敗の前に書き換えたページは知らせが届かず、定期の全件の突合まで反映されない（削除の側は `finally` で出している）。この spec の範囲の外の既存の動きとして残す。
+- 5.1: gateway は bootstrap の状態のうち `running` だけに「作り直し中」の文言と Retry-After を出し、`verifying` などは汎用の「not ready」になる。5.2 で作り直しの完了を待つ状態（`verifying`）でも、要件 7.2 のとおり作り直し中であることを伝える文言にする。E2E の準備処理（`test/setup/vault-e2e/index.ts`）が中身の形式のバージョンを先に書いているのは 7.1 までの間に合わせで、5.2・6.1・7.1 で作り直しの流れに置き換えて消す。
+- 5.1: growi-vault-gateway の要件 2.5（PAT の scope を namespace の計算に反映する）は、前も今も何もしておらず、新しい `VaultReader` に scope を載せる場所も無い。`middlewares/vault-pat-auth.ts` のコメント（28 行目付近、98〜100 行目付近）が事実と合わなくなった。タスク 8 で growi-vault-gateway から約束を移すときに、この要件の扱いも決める。

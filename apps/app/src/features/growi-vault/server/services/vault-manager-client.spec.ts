@@ -120,8 +120,8 @@ describe('VaultManagerClient', () => {
       );
 
       const result = await client.composeView({
-        userId: 'user-abc',
-        namespaces: ['public', 'group-eng'],
+        reader: { userId: 'user-abc', groupIds: ['eng'] },
+        expectedFormatVersion: 1,
       });
 
       expect(result).toEqual(expectedResponse);
@@ -138,8 +138,8 @@ describe('VaultManagerClient', () => {
       );
 
       await client.composeView({
-        userId: 'user-abc',
-        namespaces: ['public'],
+        reader: { userId: 'user-abc', groupIds: [] },
+        expectedFormatVersion: 1,
       });
 
       expect(mockFetch).toHaveBeenCalledOnce();
@@ -158,8 +158,8 @@ describe('VaultManagerClient', () => {
 
       // Body must contain the serialized request.
       expect(JSON.parse(calledOpts.body as string)).toEqual({
-        userId: 'user-abc',
-        namespaces: ['public'],
+        reader: { userId: 'user-abc', groupIds: [] },
+        expectedFormatVersion: 1,
       });
     });
 
@@ -173,7 +173,10 @@ describe('VaultManagerClient', () => {
       );
 
       await expect(
-        client.composeView({ userId: 'u1', namespaces: [] }),
+        client.composeView({
+          reader: { userId: 'u1', groupIds: [] },
+          expectedFormatVersion: 1,
+        }),
       ).rejects.toThrow(/vault-manager POST \/internal\/compose-view failed/);
     });
 
@@ -187,8 +190,24 @@ describe('VaultManagerClient', () => {
       );
 
       await expect(
-        client.composeView({ userId: 'u2', namespaces: ['public'] }),
+        client.composeView({
+          reader: { userId: 'u2', groupIds: [] },
+          expectedFormatVersion: 1,
+        }),
       ).rejects.toThrow(/HTTP 400/);
+    });
+
+    it('rejects with the HTTP status and body so callers can map them', async () => {
+      mockFetch.mockResolvedValueOnce(
+        makeFetchResponse({ status: 409, ok: false, text: 'version mismatch' }),
+      );
+
+      await expect(
+        client.composeView({
+          reader: { userId: 'u3', groupIds: [] },
+          expectedFormatVersion: 1,
+        }),
+      ).rejects.toMatchObject({ status: 409, body: 'version mismatch' });
     });
   });
 
@@ -471,7 +490,10 @@ describe('VaultManagerClient', () => {
         makeFetchResponse({ json: { viewRef: 'v', commitOid: 'abc' } }),
       );
 
-      await client.composeView({ userId: 'user-abc', namespaces: [] });
+      await client.composeView({
+        reader: { userId: 'user-abc', groupIds: [] },
+        expectedFormatVersion: 1,
+      });
 
       const [calledUrl] = mockFetch.mock.calls[0] as [string];
       expect(calledUrl).toContain(customEndpoint);

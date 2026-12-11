@@ -1,0 +1,57 @@
+import { VAULT_PLACEMENT_FORMAT_VERSION } from '@growi/core/dist/interfaces/vault';
+import { describe, expect, it } from 'vitest';
+
+import { decideReadiness } from './vault-readiness';
+
+describe('decideReadiness', () => {
+  it('is ready when bootstrap is done and the content format is current', () => {
+    expect(
+      decideReadiness({
+        bootstrapState: 'done',
+        contentFormatVersion: VAULT_PLACEMENT_FORMAT_VERSION,
+      }),
+    ).toEqual({ kind: 'ready' });
+  });
+
+  it.each([
+    'pending',
+    'running',
+    'failed',
+  ])('reports bootstrap-not-done with the state when bootstrap is %s', (state) => {
+    expect(
+      decideReadiness({
+        bootstrapState: state,
+        contentFormatVersion: VAULT_PLACEMENT_FORMAT_VERSION,
+      }),
+    ).toEqual({ kind: 'bootstrap-not-done', state });
+  });
+
+  it('treats a missing bootstrap state as pending', () => {
+    expect(
+      decideReadiness({
+        bootstrapState: null,
+        contentFormatVersion: VAULT_PLACEMENT_FORMAT_VERSION,
+      }),
+    ).toEqual({ kind: 'bootstrap-not-done', state: 'pending' });
+  });
+
+  it.each([
+    ['null', null],
+    ['undefined', undefined],
+    ['an older version', VAULT_PLACEMENT_FORMAT_VERSION - 1],
+    ['a newer version', VAULT_PLACEMENT_FORMAT_VERSION + 1],
+  ])('requires a rebuild when the content format version is %s', (_, v) => {
+    expect(
+      decideReadiness({ bootstrapState: 'done', contentFormatVersion: v }),
+    ).toEqual({ kind: 'rebuild-required' });
+  });
+
+  it('puts rebuild-required ahead of an unfinished bootstrap', () => {
+    expect(
+      decideReadiness({
+        bootstrapState: 'running',
+        contentFormatVersion: null,
+      }),
+    ).toEqual({ kind: 'rebuild-required' });
+  });
+});

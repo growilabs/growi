@@ -1,10 +1,11 @@
 import { Readable } from 'node:stream';
 import type {
+  ComposeViewRequest,
   ComposeViewResponse,
-  LegacyComposeViewRequest,
   StorageStatsResponse,
 } from '@growi/core/dist/interfaces/vault';
 
+import { VaultManagerHttpError } from './vault-manager-http-error';
 import { vaultSettingsService } from './vault-settings-service';
 
 // Timeout for all vault-manager requests: 10 minutes in milliseconds.
@@ -21,7 +22,7 @@ export interface VaultManagerClient {
    * Compose a per-user view by calling POST /internal/compose-view on vault-manager.
    * Returns the view ref and the commit OID that identifies the synthesised tree.
    */
-  composeView(req: LegacyComposeViewRequest): Promise<ComposeViewResponse>;
+  composeView(req: ComposeViewRequest): Promise<ComposeViewResponse>;
 
   /**
    * Proxy a git smart-HTTP request to vault-manager.
@@ -73,8 +74,10 @@ async function assertOk(res: Response, context: string): Promise<void> {
     } catch {
       // Ignore errors when reading the error body.
     }
-    throw new Error(
+    throw new VaultManagerHttpError(
       `vault-manager ${context} failed: HTTP ${res.status} ${res.statusText}${body ? ` — ${body}` : ''}`,
+      res.status,
+      body,
     );
   }
 }
@@ -84,9 +87,7 @@ async function assertOk(res: Response, context: string): Promise<void> {
 // ---------------------------------------------------------------------------
 
 class VaultManagerClientImpl implements VaultManagerClient {
-  async composeView(
-    req: LegacyComposeViewRequest,
-  ): Promise<ComposeViewResponse> {
+  async composeView(req: ComposeViewRequest): Promise<ComposeViewResponse> {
     const { managerEndpoint, managerInternalSecret } =
       await vaultSettingsService.getSettings();
 
