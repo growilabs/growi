@@ -207,6 +207,40 @@ describe('selectionBubble', () => {
     expect(selectionRange(withBubble)).toEqual(selectionRange(control));
   });
 
+  describe('focus changes followed by back-to-back dispatches', () => {
+    const dispatchTwice = (view: EditorView): void => {
+      view.dispatch({ effects: StateEffect.appendConfig.of([]) });
+      view.dispatch({ effects: StateEffect.appendConfig.of([]) });
+    };
+
+    it('shows the bubble for a new selection after focus returns', async () => {
+      const view = await createFocusedViewWithBubble('hello world', {
+        anchor: 0,
+        head: 5,
+      });
+      view.contentDOM.blur();
+      await vi.waitFor(() => expect(isBubbleShown(view)).toBe(false));
+
+      view.focus();
+      dispatchTwice(view);
+      view.dispatch({ selection: { anchor: 6, head: 11 } });
+
+      await vi.waitFor(() => expect(isBubbleShown(view)).toBe(true));
+    });
+
+    it('closes the shown bubble after focus is lost', async () => {
+      const view = await createFocusedViewWithBubble('hello world', {
+        anchor: 0,
+        head: 5,
+      });
+
+      view.contentDOM.blur();
+      dispatchTwice(view);
+
+      await vi.waitFor(() => expect(isBubbleShown(view)).toBe(false));
+    });
+  });
+
   it('shows the bubble when registered after the editor already has focus', async () => {
     let focusNotified = false;
     const view = createView('hello world', { anchor: 0, head: 5 }, [

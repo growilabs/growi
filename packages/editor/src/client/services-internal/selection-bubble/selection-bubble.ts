@@ -1,7 +1,6 @@
 import type { Extension, StateField } from '@codemirror/state';
 import {
   type Command,
-  EditorView,
   keymap,
   showTooltip,
   ViewPlugin,
@@ -27,23 +26,54 @@ const createDismissCommand =
     return true;
   };
 
-// A plugin is constructed inside a view update, where dispatching is not
-// allowed, so the initial focus is reported from a microtask (see design.md
-// selection-bubble（factory）).
-const focusInitializer = ViewPlugin.define((view) => {
-  let destroyed = false;
-  queueMicrotask(() => {
-    if (destroyed) {
-      return;
-    }
-    view.dispatch({ effects: bubbleFocusEffect.of(view.hasFocus) });
-  });
-  return {
-    destroy: () => {
-      destroyed = true;
+// Reconciles `focused` with the real focus instead of relying on
+// focusChangeEffect (see research.md's focus-sync Decision). Construction and
+// update run inside a view update, where dispatching is not allowed, hence the
+// microtask.
+const createFocusSync = (field: StateField<BubbleState>): Extension =>
+  ViewPlugin.define(
+    (view) => {
+      let destroyed = false;
+      let scheduled = false;
+
+      const isOutOfSync = (): boolean =>
+        view.state.field(field).focused !== view.hasFocus;
+
+      const schedule = (): void => {
+        if (scheduled || !isOutOfSync()) {
+          return;
+        }
+        scheduled = true;
+        queueMicrotask(() => {
+          scheduled = false;
+          if (destroyed || !isOutOfSync()) {
+            return;
+          }
+          view.dispatch({ effects: bubbleFocusEffect.of(view.hasFocus) });
+        });
+      };
+
+      schedule();
+
+      return {
+        schedule,
+        update: schedule,
+        destroy: () => {
+          destroyed = true;
+        },
+      };
     },
-  };
-});
+    {
+      eventObservers: {
+        focus() {
+          this.schedule();
+        },
+        blur() {
+          this.schedule();
+        },
+      },
+    },
+  );
 
 export const selectionBubble = (t: TFunction): Extension => {
   const field = createSelectionBubbleField((view) =>
@@ -54,9 +84,6 @@ export const selectionBubble = (t: TFunction): Extension => {
     field,
     showTooltip.compute([field], (state) => state.field(field).tooltip),
     keymap.of([{ key: 'Escape', run: createDismissCommand(field) }]),
-    EditorView.focusChangeEffect.of((_, focusing) =>
-      bubbleFocusEffect.of(focusing),
-    ),
-    focusInitializer,
+    createFocusSync(field),
   ];
 };
