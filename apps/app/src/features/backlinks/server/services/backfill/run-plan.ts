@@ -37,7 +37,13 @@ const WALK_BATCH_SIZE = 100;
 export type PageTreatment =
   /** Its entry is done: remove it without parsing. */
   | { readonly kind: 'done' }
-  | { readonly kind: 'index'; readonly maxBodyBytes: number };
+  | { readonly kind: 'index'; readonly maxBodyBytes: number }
+  /**
+   * An `over_cap` page the opt-in indexes with no cap. Its parse can take the process down, so it
+   * is tried once, with its entry recorded again before the parse (design.md, "Skipped pages and
+   * the run over them").
+   */
+  | { readonly kind: 'index-uncapped' };
 
 /** What a run walks and how it ends, fixed at its first claim. */
 export interface RunPlan {
@@ -196,13 +202,9 @@ const skippedRunPlan = (
         return { kind: 'done' };
       }
       // An `over_cap` entry is in the work set only when the run ignores the cap.
-      return {
-        kind: 'index',
-        maxBodyBytes:
-          entry.reason === BackfillSkipReason.OVER_CAP
-            ? Number.POSITIVE_INFINITY
-            : maxBodyBytes,
-      };
+      return entry.reason === BackfillSkipReason.OVER_CAP
+        ? { kind: 'index-uncapped' }
+        : { kind: 'index', maxBodyBytes };
     },
     completion: { kind: 'skipped' },
   };

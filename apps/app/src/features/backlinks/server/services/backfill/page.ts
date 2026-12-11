@@ -7,10 +7,7 @@ import { BackfillSkipReason } from '../../../interfaces/page-link-backfill';
 import { extractInternalLinkPaths } from '../extract-internal-link-paths';
 import { syncOutboundLinks } from '../page-link-sync';
 import type { BackfillLinkResolver } from './link-resolver';
-import {
-  BACKFILL_PAGE_RETRY_BACKOFF_MS,
-  MAX_BACKFILL_PAGE_ATTEMPTS,
-} from './pacing';
+import { BACKFILL_PAGE_RETRY_BACKOFF_MS } from './pacing';
 
 const logger = loggerFactory('growi:features:backlinks:backfill:page');
 
@@ -24,6 +21,8 @@ export interface BackfillPageContext {
   readonly resolve: BackfillLinkResolver;
   readonly siteUrl: string | undefined;
   readonly maxBodyBytes: number;
+  /** Attempts before the page is skipped as `failed`. */
+  readonly maxAttempts: number;
   readonly now: () => number;
   readonly sleep: (ms: number) => Promise<void>;
 }
@@ -78,8 +77,8 @@ const indexPage = async (
 };
 
 /**
- * Index one page, retrying a failure in place up to `MAX_BACKFILL_PAGE_ATTEMPTS`, then skip it so
- * a page that keeps failing cannot stall the walk.
+ * Index one page, retrying a failure in place up to `maxAttempts`, then skip it so a page that
+ * keeps failing cannot stall the walk.
  */
 export const backfillPage = async (
   page: BackfillPageRow,
@@ -98,7 +97,7 @@ export const backfillPage = async (
         { err, pageId: page._id, attempt },
         'backlinks backfill failed on a page',
       );
-      if (attempt >= MAX_BACKFILL_PAGE_ATTEMPTS) {
+      if (attempt >= ctx.maxAttempts) {
         logger.error(
           { pageId: page._id, attempts: attempt },
           'backlinks backfill giving up on this page; its links are indexed on its next save',
