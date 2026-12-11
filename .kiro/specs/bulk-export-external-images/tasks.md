@@ -169,3 +169,4 @@
 - 4.2: GET と PUT の応答の許可の一覧は、文字列の配列でなければ `[]` を返す（`readAllowedHostsForResponse`）。不正な項目の 400 は `invalid_external_image_allowed_hosts`（メッセージに項目を並べる）、項目数・長さ・型の 400 は検査ミドルウェアの `validation_failed` の配列。4.3 は `errors[].message` をすべてトーストで示し、固定中は `externalImageAllowedHosts` を送らない。
 - 4.2 → simplify: ルートの `toAllowedHostText` が項目の文字列表記を書き直している。表記を返す関数を `allowed-hosts.ts` に置いて置き換える。
 - 5.2: `/security-review`（f7f9985842..HEAD）で報告基準に届く指摘はなかった。pdf-converter に変更はなく、`request-policy.spec.ts`（21 件）が通る。参考: 既定値では 1 ジョブ最大 2,000 枚 × 30 秒（約 16.7 時間）かかりうる。
+- 5.1（実測、開発モード、測定の材料は /tmp/bei51/）: 許可した 7 種類が PDF に描画され、許可しない画像は許可の一覧が空のときと画素単位で同じ見え方だった。5,000 ページ・外部画像 2,000 枚（5KB〜2MB、計 637MB）で、全体 614 秒、app の最大 RSS 671MB（一覧が空のとき 649MB）、強制 GC 後の heapUsed は規模によらず 119〜121MB。画像を 5 倍にしても app のメモリは増えない。PDF の大きさは参照の回数に比例し（資産 637MB → PDF 2.0GB、tar.gz 2.08GB）、pdf-converter のメモリは画素数に応じて増える。1 枚 10MB と 2,000 枚は据え置く根拠がある。1 ジョブ合計 1GB と 1 枚 30 秒は未決（30 秒の上限は実測で一度も働いていない）。
