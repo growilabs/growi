@@ -34,6 +34,16 @@ overrides:
   # is safe and keeps the dev build hash unchanged.
   # See apps/app/.claude/rules/package-dependencies.md.
   '@babel/core': 7.29.7
+  # Dedupe the @types/node 24.x line to a single patch, for the same reason as @babel/core
+  # above. @types/node is an optional peer of next / react-dnd, so its resolved version is
+  # baked into their virtual-store dir names. The full install had drifted to two copies
+  # (24.19.4 direct in the root + 24.19.5 via transitive consumers such as @inquirer/*),
+  # so next / next-i18next / react-dnd resolved against 24.19.5, while `pnpm deploy --prod`
+  # re-resolved them against 24.19.4 -> differently-hashed .pnpm dirs and dangling
+  # .next/node_modules symlinks (check-next-symlinks.sh failure, v8.0.14 image build).
+  # Only the ^24 range is pinned; the 20.x / 18.x / 12.x copies are intentionally untouched.
+  # See apps/app/.claude/rules/package-dependencies.md.
+  '@types/node@^24': 24.19.5
   # Dedupe the CodeMirror/Lezer parser stack to a single copy each. CodeMirror and
   # Lezer require exactly ONE instance of these packages at runtime: a syntax tree
   # (Tree/TreeNode/TreeCursor from @lezer/common) built by one copy is traversed with
