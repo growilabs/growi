@@ -16,8 +16,9 @@
   - The page lifecycle exposes a ready-made **event bus** (`crowi.events.page`, a Node
     `EventEmitter`). The search service already subscribes to it the way the backlinks index
     will, so no edits to `PageService` are needed.
-  - Permission filtering is solved: `Page.findByIdsAndViewer(ids, user, groups)` applies the
-    same grant `$or` condition (`generateGrantCondition`) used everywhere else.
+  - Permission filtering is solved: the shared viewer filter (`PageQueryBuilder.addViewerCondition`)
+    applies the same grant `$or` condition (`generateGrantCondition`) used everywhere else, including
+    by `Page.findByIdsAndViewer`.
 
 ## Research Log
 
@@ -27,13 +28,13 @@
   anchors that target internal pages, while excluding external URLs, in-page anchors, and
   links inside code. We must extract these server-side at save time and during backfill.
 - **Sources Consulted**:
-  - `apps/app/src/services/renderer/rehype-plugins/relative-links.ts:1-65`
-  - `apps/app/src/services/renderer/rehype-plugins/relative-links-by-pukiwiki-like-linker.ts:1-30`
-  - `apps/app/src/services/renderer/remark-plugins/pukiwiki-like-linker.ts:1-88`
-  - `apps/app/src/services/renderer/renderer.tsx:111-181` (`generateCommonOptions`)
-  - `packages/core/src/utils/path-utils.ts:113-122` (`normalizePath`)
-  - `packages/core/src/utils/page-path-utils/index.ts:119-121` (`isCreatablePage`)
-  - `apps/app/src/components/ReactMarkdownComponents/NextLink.tsx:26-35`
+  - `apps/app/src/services/renderer/rehype-plugins/relative-links.ts`
+  - `apps/app/src/services/renderer/rehype-plugins/relative-links-by-pukiwiki-like-linker.ts`
+  - `apps/app/src/services/renderer/remark-plugins/pukiwiki-like-linker.ts`
+  - `apps/app/src/services/renderer/renderer.tsx` (`generateCommonOptions`)
+  - `packages/core/src/utils/path-utils.ts` (`normalizePath`)
+  - `packages/core/src/utils/page-path-utils/index.ts` (`isCreatablePage`)
+  - `apps/app/src/components/ReactMarkdownComponents/NextLink.tsx`
 - **Findings**:
   - `relativeLinks({ pagePath })` walks `selectAll('a[href]')` over the **HAST** (after
     `rehype-raw` has materialized raw HTML), resolving relative hrefs against `pagePath`.
@@ -55,8 +56,8 @@
   The design subscribes to the event bus rather than editing `PageService`.
 - **Sources Consulted**:
   - `apps/app/src/server/events/page.ts` (PageEvent extends EventEmitter)
-  - `apps/app/src/server/crowi/index.ts:248-255` (`this.events.page = new PageEvent(this)`)
-  - `apps/app/src/server/service/search.ts:172-239` (existing subscriber precedent)
+  - `apps/app/src/server/crowi/index.ts` (`this.events.page = new PageEvent(this)`)
+  - `apps/app/src/server/service/search.ts` (existing subscriber precedent)
   - `apps/app/src/server/service/page/index.ts` (emit sites)
 - **Findings — confirmed event payloads**:
   | Event | Payload |
@@ -66,25 +67,29 @@
   | `delete` (soft / trash) | `(targetPage, deletedPage, user)` |
   | `deleteCompletely` | `(page, user)` |
   | `syncDescendantsDelete` | `(pages[], user)` — fires in **both** soft and complete descendant flows |
-  | `rename` | `()` — no payload, and the main-page rename does not even emit |
+  | `syncDescendantsUpdate` | `(page, user)` — the subtree's top page; the v4 duplicate passes a bare `{ path }`. Fires after a recursive duplicate, rename, delete or revert of a subtree |
+  | `rename` | `({ page, oldPath, newPath, user })` |
 - **Implications**:
   - A new `PageLinkService` subscribes in `crowi` setup exactly like `search.ts`.
   - `syncDescendantsDelete` cannot tell soft from complete delete from its payload. This drove
     the **reconcile-by-current-DB-state** decision below.
-  - Rename emits nothing usable and needs nothing (see redirect decision).
+  - Inbound links need no write on rename (see redirect decision). The renamed pages' own
+    relative links do: they resolve against the page's path, so a rename re-extracts the renamed
+    page and its subtree through `syncDescendantsUpdate` (every v5 rename; on v4, only a recursive
+    one — see the subtree-events decision).
 
 ### Permission filtering — reuse the canonical grant condition
 
 - **Context**: Requirement 2 forbids leaking pages a viewer cannot read.
-- **Sources Consulted**: `apps/app/src/server/models/page.ts:526-571` (`addViewerCondition`,
-  `addConditionToFilteringByViewer`), `:808-825` (`findByIdsAndViewer`), `:1288-1325`
-  (`generateGrantCondition`).
+- **Sources Consulted**: `apps/app/src/server/models/page.ts` (`addViewerCondition`,
+  `addConditionToFilteringByViewer`, `findByIdsAndViewer`, `generateGrantCondition`).
 - **Findings**: `findByIdsAndViewer(pageIds, user, userGroups?, includeEmpty?, includeAnyoneWithTheLink?)`
-  takes a set of ids and returns only the readable ones, auto-fetching the user's groups. It is
-  the exact primitive the backlinks read path needs.
-- **Implications**: Backlinks resolve `fromPage` ids → `findByIdsAndViewer` → readable pages.
-  Because the filter runs **per request**, grant changes are reflected with no index writes
-  (requirement 2.4).
+  takes a set of ids and returns only the readable ones, but it applies only the grant condition —
+  trashed pages are not excluded — and hydrates whole documents.
+- **Implications**: the read path builds the same query itself: `PageQueryBuilder` over the
+  `fromPage` ids → `addViewerCondition` (the grant logic `findByIdsAndViewer` runs internally) →
+  `addConditionToExcludeTrashed` → `_id path` only. Because the filter runs **per request**, grant
+  changes are reflected with no index writes (requirement 2.4).
 
 ### UI/API conventions
 
@@ -93,7 +98,8 @@
   - apiv3 routes are factory functions `(crowi) => [ ...middleware, handler ]`, registered in
     `routes/apiv3/index.js`; auth via `accessTokenParser([...scopes])` + `loginRequired`;
     user on `req.user`; responses via `res.apiv3(...)` / `res.apiv3Err(...)`.
-  - SWR hooks live in `apps/app/src/stores/`, pattern `useSWRImmutable(key, () => apiv3Get(...))`.
+  - SWR hooks wrap `apiv3Get`; the backlinks hook is plain `useSWR`, not `useSWRImmutable`, so a
+    grant change is picked up when the panel is reopened (design.md, Client).
   - `PageAccessoriesModal` has a tab map (`PageAccessoriesModalContents`); a new tab plugs in.
   - `PageListItemS` / `PagePathLabel` already render a page's title+path for reuse.
 - **Implications**: No new framework patterns; the feature follows established route/hook/panel
@@ -105,7 +111,7 @@
 |--------|-------------|-----------|---------------------|-------|
 | Server-side index via event listener (**chosen**) | Extract links at save, persist `PageLink` edges, react via `crowi.events.page` | Single trust boundary; backfillable; covers every write path; no `PageService` edits | Index lags HTTP response by the async listener window (same as search) | Mirrors `search.ts` precedent |
 | Client-side reporting | Browser reports rendered links | Reuses client render | Only runs on view; no backfill; server must re-validate anyway | Rejected |
-| Synchronous in-line write inside `PageService` | Write index inside the save transaction | Str+ always current | Couples to `PageService`; raises save latency | Rejected |
+| Synchronous in-line write inside `PageService` | Write index inside the save transaction | Always current | Couples to `PageService`; raises save latency | Rejected |
 | Derived target-state (no broken/trashed flags stored) (**chosen**) | Store only `toPage` id cache; derive normal/trashed/broken at read from target page status | `_id`-stable cache survives rename & restore with **no** write-time work | Read path must join target status | Resolves the trashed-vs-broken question |
 
 ## Design Decisions
@@ -113,10 +119,9 @@
 ### Decision: `toPage` is an `_id` cache; link target state is **derived**, not stored
 
 - **Context**: Requirements 6.1–6.3 require distinguishing *trashed (recoverable)* from
-  *broken (permanently gone)* targets and returning to *normal* on restore. An earlier draft
-  originally proposed nulling inbound `toPage` on soft-delete and deleting `fromPage` rows.
+  *broken (permanently gone)* targets and returning to *normal* on restore.
 - **Alternatives Considered**:
-  1. Null `toPage` on soft-delete (the earlier draft) — collapses "trashed" into "broken", and
+  1. Null `toPage` on soft-delete and delete the page's `fromPage` rows — collapses "trashed" into "broken", and
      makes restore require re-resolution + a restore event.
   2. Store an explicit `state` enum column, mutated on every lifecycle event — more writes,
      more event coupling, more drift surface.
@@ -125,13 +130,16 @@
 - **Selected Approach**: (3). `toPage` is only ever `null` when no page and no redirect chain
   resolves `toPath`. A soft-deleted (trashed) page keeps its `_id`, so inbound `toPage` stays
   valid and the read path reports `trashed` from the target's status; restore needs no write.
-  Only **permanent** delete nulls inbound `toPage` → `broken`.
+  Only **permanent** delete nulls inbound `toPage` → `broken`. A link to the old path that is
+  (re)extracted after the trash also reads `trashed`, not `broken`: a soft delete leaves a
+  `PageRedirect` from the old path to the `/trash/...` path, so resolution follows it to the
+  trashed page.
 - **Rationale**: GROWI keeps `_id` across rename and trash; deriving state from the live target
   is the minimal model that satisfies requirements 5 and 6 with the fewest write-time hooks.
 - **Trade-offs**: Read path must fetch target pages' status (one extra indexed lookup); in
   exchange, rename/move/restore need **zero** index writes.
-- **Follow-up**: Confirm `findByIdsAndViewer` does not silently include trashed pages on the
-  source side; add an explicit non-trashed filter for backlink *sources*.
+- **Consequence**: the shared viewer filter does not exclude trashed pages, so the backlink-source
+  query adds an explicit non-trashed condition.
 
 ### Decision: delete-family handlers **reconcile by current DB state**, not by event semantics
 
@@ -145,7 +153,7 @@
   re-run. Listeners run after the operation, so the DB reflects the final state.
 - **Trade-offs**: One existence check per affected page; avoids brittle event-type branching.
 
-### Decision: coalesce live extraction through an in-process dirty-set drained on a paced tick
+### Decision: coalesce live extraction through an in-process dirty-set drained under a duty cycle
 
 - **Context**: Requirement 3.5. Extraction is CPU-bound (~120–140 ms per 60 KB body) and runs on
   the single JS thread. Without control, a burst of saves runs full-body parses back-to-back and
@@ -157,28 +165,35 @@
   - Under Yjs, co-editors share a **single** server-side document; continuous edits persist to the
     `yjs_writings` collection (not a Page revision) and do **not** emit `update`. So N users editing
     one large doc produce **one** `update` event per explicit save, not N concurrent extractions.
+- **Why coalescing matters to MongoDB as well**: every save runs `replaceOutboundLinks`, an upsert
+  of one row per link plus a delete-prune, each maintaining every `pagelinks` index and writing
+  oplog. N rapid saves of one page would be N replaces of which N−1 are immediately obsolete, and
+  concurrent replaces contend for write tickets with the latency-sensitive backlinks read (the
+  `distinct` on `{toPage}`); coalescing cuts that to one replace reflecting the final link set.
 - **Selected Approach**: `create`/`update` handlers enqueue `pageId` into an in-memory `Set` instead
-  of extracting inline; a drain re-reads each queued page's latest body at drain time and runs the existing upsert handler, resting between pages in proportion to measured extraction cost.
-  - Same-page saves coalesce for free (the `Set` dedupes); the duty-cycle rest after each page paces parses
-    for the many-distinct-pages case, yielding the loop between them.
+  of extracting inline; after the coalescing window (`drainIntervalMs`) a drain re-reads each queued
+  page's latest body and runs the upsert handler, until the queue is empty. After each page it rests
+  `charged × (100 − duty) / duty`, where `charged` is the measured extraction time.
+  - Same-page saves coalesce for free (the `Set` dedupes); the duty-cycle rest paces parses for the
+    many-distinct-pages case, yielding the loop between them.
   - A `delete`-family event removes the id from the set and routes to `reconcileDeletedPages`, so a
     stale upsert cannot re-create rows for a deleted page.
 - **Rationale**: The upsert is idempotent last-writer-wins, so intermediate saves carry no
   information and collapsing them loses nothing. Pacing (not parallelism) is the right lever for
-  CPU-bound work on one thread. Reuses the backfill's duty-cycle intuition.
-- **Superseded in part (review of B2.2)**: the coalescing dirty-set stands, but the *bounded ids per
-  tick* half was replaced by a duty cycle: a drain runs until the queue is empty and rests
-  `charged*(100-duty)/duty` after each page, where `charged` is the measured extraction time;
-  `drainIntervalMs` is only the coalescing window before a drain starts. Measuring the real cost
-  showed it spans ~700x across bodies (1.6 ms at 0.2 KiB, 8.4 ms at 3.2 KiB, 88 ms at 32.6 KiB,
-  1116 ms at 333 KiB), so a page-denominated budget was simultaneously a ~2.5% duty cycle for
-  typical pages and a licence for ~3.3 s of blocking for three large ones. See design.md B2.2.
-- **Trade-offs**: Index trails the save by by the coalescing window plus the paced drain of the pages queued ahead — consistent with the
-  already-async listener. The set is best-effort/in-memory: a restart drops pending work (self-heals
-  on next edit or backfill), and coalescing is per-instance in multi-container deployments (safe
-  because idempotent, but less dedup). A durable queue / off-thread parsing stays deferred.
+  CPU-bound work on one thread.
+- **Alternative rejected — a bounded number of ids per tick.** Extraction cost spans ~700x across
+  bodies (1.6 ms at 0.2 KiB, 8.4 ms at 3.2 KiB, 88 ms at 32.6 KiB, 1116 ms at 333 KiB), so a
+  page-denominated budget is at once a ~2.5% duty cycle for typical pages and a licence for ~3.3 s
+  of blocking for three large ones. design.md, § Live drain: coalescing and pacing, states the
+  resulting rules.
+- **Trade-offs**: The index trails the save by the coalescing window plus the paced drain of the
+  pages queued ahead — consistent with the already-async listener. The set is best-effort and
+  in-memory: a restart drops pending work, and that page stays stale until its next save (a
+  just-saved page usually sits inside the covered range, so the backfill reaches it only while
+  coverage is `none`). Coalescing is per-instance in multi-container deployments (safe because idempotent, but
+  less dedup). A durable queue / off-thread parsing stays deferred.
 
-### Decision: resolve `toPage` through `PageRedirect`; rename needs no write-time work
+### Decision: resolve `toPage` through `PageRedirect`; inbound links need no write-time work on rename
 
 - **Context**: Requirement 5 (links survive rename/move, including descendants).
 - **Selected Approach**: Resolution order — `PageRedirect.retrievePageRedirectEndpointsBatch(allPaths, REDIRECT_CHAIN_MAX_DEPTH)`
@@ -188,45 +203,89 @@
   via the redirect chain.
 - **Rationale**: Matches what a user clicking the stale link actually experiences; keeps
   `toPath` faithful to the body. `$graphLookup` handles double renames (A→B→C) in one query.
-- **Redirect before live page, for every path (revised after B4.1 review)**: page view's
-  `resolvePathAndCheckIdentical` follows a redirect without ever checking for a live page at the
-  requested path, so resolving the live page first would answer differently from a click whenever a
-  path both holds a page and kept a redirect. Two ways to reach that state, one of them ordinary:
-  - the **v5 path** deletes the redirect on create, but from a sub-operation that is not awaited and
-    swallows its own failure, so a single transient failure leaves it forever (being fixed
-    separately in #11683 by deleting it inside `create`, before the page is written);
-  - the **v4 path** (`createV4`, taken whenever `app:isV5Compatible` is false) never touches
-    `PageRedirect` at all, so on a not-yet-migrated install the coexistence is the *normal* outcome,
-    not a failure case. Precedence cannot be treated as a defense against a rare failure.
+- **Redirect before live page, for every path**: page view's `resolvePathAndCheckIdentical`
+  follows a redirect without ever checking for a live page at the requested path, so resolving the
+  live page first would answer differently from a click whenever a path both holds a page and kept
+  a redirect. On a not-yet-migrated install that state is the *normal* outcome, not a failure case:
+  the v4 path (`createV4`, taken whenever `app:isV5Compatible` is false) never touches
+  `PageRedirect`. The v5 `create` deletes the path's redirect before writing the page (and refuses
+  to create when that fails), but data written before it did so can still hold both. Precedence
+  cannot be treated as a defense against a rare failure.
 
   **Cost of the agreement, accepted deliberately**: the redirect aggregation cannot be limited to the
-  paths that missed — a live hit no longer settles the answer — so it runs on every save (three
+  paths that missed — a live hit does not settle the answer — so it runs on every save (three
   concurrent queries instead of two, plus the endpoint query only for endpoints the path query did
-  not already answer). This gives up the "two queries when everything resolves" property that B4.1
-  review called out as a strength; agreeing with a click was judged worth more than the query. Do
-  **not** restore live-page-first as an optimization: it reintroduces the disagreement, and #11683
-  does not remove the need (the v4 path above stays as it is).
-- **Batched on the model, not per link (revised at B4.1)**: a page commonly carries several paths
-  that resolve to nothing — renamed targets, but also the ordinary habit of linking to
-  not-yet-created pages — and every save re-resolves all of them. Matching with
-  `$in` keeps that at one aggregation regardless of how many paths a page carries. The batch lives as a
-  `PageRedirect` static (`retrievePageRedirectEndpointsBatch`) and the pre-existing singular
-  `retrievePageRedirectEndpoints` — which page view uses for its "redirected from" banner — is
-  re-implemented as a lookup over it. Rejected alternative: a backlinks-local batch resolver,
-  which was implemented first and duplicated the `$match` + `$graphLookup` + deepest-hop logic;
-  two copies can drift (a `maxDepth` cap, a collection rename) so that page view and the link
-  index disagree about where a chain ends, which is exactly the invariant this feature relies on.
-- **Trade-offs**: Redirect records accumulate (`removePageRedirectsByToPath` is unused) — a
-  data-hygiene caveat, not a correctness one. The save path caps its walk at `REDIRECT_CHAIN_MAX_DEPTH`, since
-  `$graphLookup` is memory-bound at 100MB and cannot spill to disk, so an unbounded walk fails the
-  whole aggregation rather than degrading. **The cap is an argument, not a property of the static**:
-  it was first written into the shared pipeline, which silently made page view answer a URL whose
-  chain is longer than the cap with a not-found (an intermediate hop holds no live page). Page view
-  therefore calls the static with no cap, and only the save path passes one.
-  (`removePageRedirectsByToPath` walks the graph the other way and is also uncapped; it runs on
-  delete, not on save.) **Breadth is chunked**: `fromPaths` are split into batches of `FROM_PATHS_CHUNK_SIZE` (100,
-  `page-redirect.ts`), so no single aggregation sends a `$in` of unbounded size into a stage that
-  cannot spill to disk (B4.5).
+  not already answer). Agreeing with a click is worth more than the query. Do **not** restore
+  live-page-first as an optimization: it reintroduces the disagreement, and the v4 path keeps it
+  necessary.
+- **Batched on the model, not per link**: a page commonly carries several paths that resolve to
+  nothing — renamed targets, but also the ordinary habit of linking to not-yet-created pages — and
+  every save re-resolves all of them. Matching with `$in` keeps that at one aggregation regardless
+  of how many paths a page carries. The batch lives as a `PageRedirect` static
+  (`retrievePageRedirectEndpointsBatch`) and the singular `retrievePageRedirectEndpoints` — which
+  page view uses for its "redirected from" banner — is a lookup over it. Rejected alternative: a
+  backlinks-local batch resolver, which duplicates the `$match` + `$graphLookup` + deepest-hop
+  logic; two copies can drift (a `maxDepth` cap, a collection rename) so that page view and the
+  link index disagree about where a chain ends, which is exactly the invariant this feature relies
+  on.
+- **Trade-offs**: Redirect records accumulate: nothing prunes them automatically, and
+  `removePageRedirectsByToPath` runs only from the page unlink route — a data-hygiene caveat, not a
+  correctness one. The save path caps its walk at `REDIRECT_CHAIN_MAX_DEPTH`, since `$graphLookup`
+  is memory-bound at 100MB and cannot spill to disk, so an unbounded walk fails the whole
+  aggregation rather than degrading. **The cap is an argument, not a property of the static**: a cap
+  inside the shared pipeline would make page view answer a URL whose chain is longer than the cap
+  with a not-found (an intermediate hop holds no live page). Page view therefore calls the static
+  with no cap, and only the save path passes one. (`removePageRedirectsByToPath` walks the graph
+  the other way and is also uncapped; it runs on unlink, not on save.) **Breadth is chunked**:
+  `fromPaths` are split into batches of `FROM_PATHS_CHUNK_SIZE` (100), so no single aggregation
+  sends a `$in` of unbounded size into a stage that cannot spill to disk.
+
+### Decision: re-extract a subtree on `syncDescendantsUpdate`, with no body-size cap
+
+- **Context**: A recursive duplicate copies its descendants with one `insertMany` per batch and
+  fires no per-page event, so the copies get no outbound rows and existing links to their paths
+  stay broken. The duplicated **root** is already covered: a root with a body goes through
+  `PageService.create`, which emits `create`; an empty root is made by `createEmptyPage`, which
+  emits nothing but has no body to extract. A rename moves pages without a `create`/`update` either,
+  and relative links resolve against the page's own path, so a moved page's stored `toPath`s keep
+  the old location. Both fire `syncDescendantsUpdate` once the descendants are written, with the
+  subtree's top page at its new path (the v4 duplicate sends only `{ path }`). Every v5 rename emits
+  it, even of a page with no children; a v4 rename only when recursive. Search already re-indexes
+  the subtree from it.
+- **Alternatives**:
+  1. Subscribe to `syncDescendantsUpdate` and queue every page in the subtree (**chosen**).
+  2. Accept the gap. Rejected: the backfill cannot repair it. Copies get `updatedAt = now`, and a
+     run walks only pages older than the coverage boundary (nothing once coverage is `all`), so
+     the copies would stay out of backlinks until each was edited, with nothing to show why.
+  3. A dedicated "descendants duplicated" event, so only a duplicate pays. Not needed: it changes
+     `PageService` and loses the rename fix, and the other emitters' cost is acceptable (below).
+  4. Subscribe to `duplicate`. It does not help: it carries the *source* page and fires before the
+     descendants are copied.
+- **Selected Approach**: list the non-deleted, non-empty pages at and under `payload.path` (ids
+  only, streamed) and enqueue each on the live upsert queue. Skip the top page (`/`), which the
+  descendants condition leaves unfiltered.
+- **Cost by emitter** (the payload does not say which operation sent it):
+  - duplicate: the work the fix exists for.
+  - rename: re-extracts the renamed page and its subtree, which fixes their relative links — not
+    wasted.
+  - delete: the subtree has already moved to `/trash`, so nothing non-deleted is found and
+    nothing is queued.
+  - revert: re-extracts the restored subtree; mostly redundant, as the rows survived the trash.
+  - "overwrite scopes of all descendants" (`applyScopesToDescendantsWithStream`, on create or
+    update): wasted, since a grant change needs no index write (2.4). Accepted as a rare, explicit
+    user action.
+- **No body-size cap, unlike the backfill (160 KiB)**: the live queue rests after every page in
+  proportion to its extraction time (`restMsFor`; 4× the work at the default 20% duty), so stalls
+  never run back to back. The worst stall during a subtree drain is one extraction of its largest
+  page — the same stall a normal save of that page already causes, since the live path has no cap.
+  A cap would add no protection and would leave the skipped pages stale with no visible sign.
+- **Trade-offs**: a rename near the root queues its whole subtree; the drain takes as long as the
+  pacing allows, and saves of other pages wait behind it in the same queue. Neither drain time nor
+  commands per page has been measured for the live path (the performance harness measures only
+  the backfill).
+  The queue is in memory, so a restart mid-drain loses the remaining ids, as for any live event.
+  A non-recursive v4 rename emits nothing, so that page's relative links stay stale until it is
+  edited; accepted, since v4 is the legacy, pre-migration path.
 
 ### Decision: requirement 6.4 implies a **forward-link health** read over the same index
 
@@ -244,27 +303,27 @@
 - **Generalization**: Backlinks (reverse) and forward-link health (forward) are the same
   directed-edge query in two directions — modeled once as `PageLink`.
 - **Build vs. Adopt**: Adopt the existing remark/rehype link plugins, `normalizePath`,
-  `isCreatablePage`, `findByIdsAndViewer`, `PageRedirect`, the event bus, migrate-mongo (indexes
+  `isCreatablePage`, the shared viewer filter (`addViewerCondition`), `PageRedirect`, the event bus, migrate-mongo (indexes
   only), and `CronService` + the page-bulk-export job pattern (backfill). Build only: the
   `PageLink` model, a pure `extractInternalLinkPaths` collector, the resolution helper, the listener
   service, the backfill cron + its job/claim model, one apiv3 route, one SWR hook, and the panel
   components.
 - **Simplification**: No queue/worker in v1 (event listener is the seam); no stored state enum;
-  no rename hooks (target state needs no write); `revert` (restore) is subscribed only to re-extract the restored page's own outbound links; no second Markdown parser.
+  no rename hook for target state (it needs no write); one `syncDescendantsUpdate` subscription
+  re-extracts the pages a subtree operation wrote in bulk; `revert` (restore) is subscribed only to re-extract the restored page's own outbound links; no second Markdown parser.
 
 ### Decision: backfill is an online `CronService` job, not a boot-time migrate-mongo migration
 
-- **Context**: Requirement 4 (backfill pre-existing pages). The initial draft put the whole
-  backfill in a migrate-mongo migration. Investigation showed two problems for large-plan
-  customers (instances with very many pages).
+- **Context**: Requirement 4 (backfill pre-existing pages). The obvious shape, a migrate-mongo data
+  migration, has two problems for wikis with very many pages.
 - **Finding 1 — migrate-mongo blocks boot.** GROWI runs migrations synchronously in the Docker
-  entrypoint (`runMigration` at `docker-entrypoint.ts:218-235`, called at `:300`, `execFileSync`) *before* `spawnApp`, and via the
-  `preserver` npm hook (`package.json:17`). A data migration ⇒ the wiki is **offline for the full
-  backfill duration**.
+  entrypoint (`runMigration` in `docker-entrypoint.ts`, `execFileSync`) *before* `spawnApp`, and via
+  the `preserver` npm hook. A data migration ⇒ the wiki is **offline for the full backfill
+  duration**.
 - **Finding 2 — per-link resolution is the real cost.** Resolving one link at a time is
   `findByPath` (+ redirect `$graphLookup`) × millions of links ⇒ potentially hours. (This drove
-  both the backfill's in-memory map and, later, batching the resolver itself — see the redirect
-  decision above.)
+  both the backfill's in-memory map and batching the live resolver — see the redirect decision
+  above.)
 - **Finding 3 — process model.** GROWI is a **single Node process**, no `worker_threads`, no job
   queue, no distributed lock; horizontal scaling = multiple containers on one MongoDB. The
   closest precedent for a heavy background job is the **page-bulk-export job** (extends
@@ -274,29 +333,30 @@
   1. migrate-mongo creates **only the indexes** (fast, safe to block on at boot).
   2. The heavy backfill is an **online job** started by a `CronService` poll and run as a
      self-paced loop: after each page it rests in proportion to the work (the duty cycle over
-     measured extraction time is the throttle), resumable via a progress-marker document (last
-     `_id`, saved at checkpoints after the pages' writes), run-once + multi-instance-safe via an
-     **atomic Mongo claim** (`findOneAndUpdate`) with a lease renewed at checkpoints for crash
-     recovery, an in-process overlap flag, progress over the admin Socket.IO channel.
+     measured time is the throttle), resumable via a progress-marker document (last `_id`, saved at
+     checkpoints after the pages' writes), run-once + multi-instance-safe via an **atomic Mongo
+     claim** (`findOneAndUpdate`) with a lease renewed at checkpoints for crash recovery, an
+     in-process overlap flag, progress over the admin Socket.IO channel.
   3. Resolution during backfill uses an **in-memory `{path → _id}` map** built from one projection
-     query (hash lookups, not per-link DB round-trips); redirect-following skipped (stragglers
-     self-heal on next edit/read).
-- **Benchmark anchor** (measured locally on the unified parse pipeline, proxy for extraction):
-  ~0.9 ms (0.5 KB) / ~4 ms (3 KB) / ~17 ms (15 KB) / ~87 ms (60 KB) per page; +30–60% for the
-  full plugin chain. Central estimate ~5 ms/page. Full-speed totals (also = blocking-downtime if
-  it ran at boot): ~1 min/10k, ~10 min/100k, ~50 min/500k, ~1.7 h/1M. Online throttled =
-  full-speed ÷ duty cycle (e.g. 25% ⇒ ×4); ×~4 again if pages average ~15 KB.
-- **Parse cost is linear in body size** (measured locally through the real
-  `extractInternalLinkPaths` on synthetic bodies, median of 3 after warm-up, one machine; the
-  benchmark script is not kept). Per KiB: text ≈1.5 ms, table-dense bodies ≈2.5 ms (many 10×4,
-  50×6 or 300-row tables, or one giant table), log/code blocks ≈0.4 ms, a draw.io block ≈0.2 ms
-  (stored inline as a ```` ```drawio ```` fence and parsed as a single `code` node; attachments add
-  only a short reference), a mixed page ≈0.9 ms. Reaching ~100 / 250 / 500 / 1000 ms takes about
-  70 / 190 / 350 / 700 KiB of text (≈13k / 35k / 64k / 129k words) and about 45 / 105 / 210 /
-  400 KiB of tables (≈600 / 1,500 / 2,800 / 5,000 rows; the 1 s point is extrapolated from 864 ms
-  at 336 KiB). Reference pages: a typical 600-word page
-  5 ms, a 7,000-word document 48 ms, a 1,000-row table 217 ms, a runbook with a table and code
-  33 ms. The 87 ms per 60 KB anchor above agrees with the text rate.
+     query (hash lookups, not per-link DB round-trips). Redirect-following is skipped: a backfilled
+     link to a renamed path reads broken until the linking page, or the target, is saved again.
+  4. It reuses the page-bulk-export job's `CronService` base and marker→resume skeleton, but reads
+     pages in keyset batches (`_id > marker`, 100 at a time) rather than through `createBatchStream`
+     over one long-lived cursor, because the rests between pages could outlast the server's idle
+     cursor timeout. The new code is extraction/resolution, the in-memory map, the write sink
+     (`syncOutboundLinks`, one `replaceOutboundLinks` per page), and an atomic claim (stronger than
+     the bulk-export watchdog race).
+- **Parse cost is linear in body size** (measured through the real `extractInternalLinkPaths` on
+  synthetic bodies, median of 3 after warm-up, one machine; the benchmark script is not kept). Per
+  KiB: text ≈1.5 ms, table-dense bodies ≈2.5 ms (many 10×4, 50×6 or 300-row tables, or one giant
+  table), log/code blocks ≈0.4 ms, a draw.io block ≈0.2 ms (stored inline as a ```` ```drawio ````
+  fence and parsed as a single `code` node; attachments add only a short reference), a mixed page
+  ≈0.9 ms. Reaching ~100 / 250 / 500 / 1000 ms takes about 70 / 190 / 350 / 700 KiB of text (≈13k /
+  35k / 64k / 129k words) and about 45 / 105 / 210 / 400 KiB of tables (≈600 / 1,500 / 2,800 /
+  5,000 rows; the 1 s point is extrapolated from 864 ms at 336 KiB). Reference pages: a typical
+  600-word page 5 ms, a 7,000-word document 48 ms, a 1,000-row table 217 ms, a runbook with a table
+  and code 33 ms, a 60 KB text body about 87 ms. Through the whole page cycle (reads and writes
+  included) table-dense bodies near the cap cost more: see the performance-run decision below.
 - **Parser pin — `micromark-extension-gfm-table` ≥ 2.1.2**: up to 2.1.1 the GFM parse is quadratic
   in table cells (400 ten-row tables, 202 KiB: 10.7 s against 232 ms with plain remark-parse; one
   1,000-row table 1.6 s; 800 ten-row tables 44 s). `EditMap.add` scanned the whole edit list on
@@ -307,13 +367,10 @@
   about 2.5× faster than 2.1.2 on table-dense bodies (0.55 s against 1.4 s at 422 KiB) and the same
   links on a 1,200-link fixture, but it differs from the renderer where GFM splits cells
   (`[a | b](/x)`, `|` in a link destination) and gives up a single source of link forms.
-- **Scale assumption (customer data)**: largest wiki 45k pages, most under 3k, a few at 8k–20k.
-  Estimated at 25% duty, charging parse time only (unmeasured; the page-cycle charge and the
-  page-rate floor lengthen it): ~1.5 min for 3k pages, 4–8 min for 8k–20k, ~18 min for 45k
-  (~70 min if pages average 15 KB). This covers only the customers we can see; self-hosted
-  installs may be larger, which is why the job stays online and throttled rather than assuming
-  small wikis. B3.4 measured the whole page cycle with the floor: about 1.5 min per 1,000 pages at
-  the defaults, so 65 min for 45k pages (see the B3.4 decision below).
+- **Scale assumption (customer data)**: the largest known wiki has 45k pages, most are under 3k,
+  and a few sit at 8k–20k. Self-hosted installs may be larger, which is why the job stays online and
+  throttled rather than assuming small wikis. The measured duration is in the performance-run
+  decision below.
 - **Scheduler facts that shape the throttle** (node-cron 3.0.3 source): the callback is not
   awaited and there is no no-overlap option, so ticks can overlap on a slow write; a tick due
   while the previous is running is dropped (`recoverMissedExecutions: false`) and the next starts
@@ -333,49 +390,46 @@
   source of link forms or a drift test against the extractor, and a deliberately broad regex.
 - **Other options ruled out**: *lazy per target* — not exact (relative links, wiki-links,
   renames) and depends on Elasticsearch; *lazy on view of the source page* — cannot work, rows live
-  under the source page; *lazy start (first backlinks panel open)* — cheap and can be added later
-  without changing the job; *admin trigger* — already deferred above.
-- **Open questions (settled in B3.2, with the cap and the cadence confirmed by B3.4; see design.md, PageLinkBackfillCron)**: write ordering between the live listener and the backfill on
-  the same page (can a stale backfill read overwrite fresher rows?); the checkpoint cadence and
-  lease length; the policy for a page whose write keeps failing; whether to cap the body size
-  parsed, since the per-page rest cannot interrupt a parse and so cannot bound one large page (~1.1 s at
-  333 KiB on the B2.2 pipeline; about 400 KiB of table-dense text reaches 1 s on the current one).
-  Parse time is linear in size, so a size cap bounds the stall. Options considered: skip-and-record
-  (a gap that is visible but still missing until the page's next save), truncate (loses the links
-  after the cutoff, silently — rejected), parse off-thread (the real fix, deferred with
+  under the source page; *lazy start (first backlinks panel open)* — cheap and could be added later
+  without changing the job.
+- **Body-size bound.** The per-page rest cannot interrupt a parse, so it cannot bound one large page
+  (~1.1 s at 333 KiB on the live drain's pipeline; about 400 KiB of table-dense text reaches 1 s).
+  Parse time is linear in size, so a size cap bounds the stall. Options: skip-and-record (chosen: a
+  gap that is visible, though still missing until the page's next save); truncate (loses the links
+  after the cutoff, silently — rejected); parse off-thread (the real fix, deferred with
   `worker_threads`). A table-aware guard (count of table-row lines) and skipping pages that contain
-  tables were considered unnecessary once the parser pin removed the quadratic cost, and skipping
-  them would silently lose link-bearing tables.
-- **Pacing shape (resolved): rest proportional to work, per page** (PR #12066 review notes).
-  Three shapes were compared. *A — cron tick with a time budget (about 250 ms) and a yield*:
-  follows the `CronService` / page-bulk-export pattern and a tick is a natural checkpoint, but it
-  needs two knobs, hits node-cron's 1 s floor and dropped ticks (so an overlap guard), delivers one
-  burst per second, and is a second pacing design next to the live drain. *B — sleep proportional
-  to work per slice (about 50 ms of work, then a multiple of it)*: exact duty and evenly spaced
-  short bursts, but a slice accumulator and a second knob, stalls up to the slice length on small
-  pages, and custom loop code. *C — sleep proportional to work per page, as the live drain does*:
-  chosen. One setting (the duty), the longest stall is one page, the rest calculation is shared with
-  the drain after a small refactor, and it is the same design as B2.2. Costs: about one timer per
-  page (negligible here; the 1 ms timer floor makes the duty slightly under target on tiny pages),
-  the drain's handler cannot be reused as is because the backfill needs its own step over the
-  in-memory path→id map, and a separate checkpoint cadence is needed. None of A, B or C bounds one
-  large page; the body-size cap does. Long rests after a large page are harmless.
+  tables are unnecessary once the parser pin removed the quadratic cost, and skipping them would
+  silently lose link-bearing tables. The cap value is set in the performance-run decision below.
+- **Pacing shape: rest proportional to work, per page.** Three shapes were compared. *A — cron tick
+  with a time budget (about 250 ms) and a yield*: follows the `CronService` / page-bulk-export
+  pattern and a tick is a natural checkpoint, but it needs two knobs, hits node-cron's 1 s floor and
+  dropped ticks (so an overlap guard), delivers one burst per second, and is a second pacing design
+  next to the live drain. *B — sleep proportional to work per slice (about 50 ms of work, then a
+  multiple of it)*: exact duty and evenly spaced short bursts, but a slice accumulator and a second
+  knob, stalls up to the slice length on small pages, and custom loop code. *C — sleep proportional
+  to work per page, as the live drain does*: chosen. One setting (the duty), the longest stall is one
+  page, the rest calculation is shared with the drain, and it is the same design as the drain.
+  Costs: about one timer per page (negligible here; the 1 ms timer floor makes the duty slightly
+  under target on tiny pages), the drain's handler cannot be reused as is because the backfill needs
+  its own step over the in-memory path→id map, and a separate checkpoint cadence is needed. None of
+  A, B or C bounds one large page; the body-size cap does. Long rests after a large page are
+  harmless.
 - **Trade-offs**: backlinks are incomplete for pre-existing pages until the job finishes
-  (acceptable per 4.2 — completeness only required *after* completion; new edits index instantly).
-  In-process means the parse still shares the one JS thread; the duty cycle bounds but cannot
-  remove that contention — only `worker_threads` could, which GROWI lacks (deferred).
-- **Delivery decision**: throttled (one pass at 25% duty); started by an administrator from the admin settings with a scope (all pages, the newest N, or
-  pages edited after a date), the same on-prem and on GROWI.cloud, bounded on cloud
-  by the per-app limits only (see the last bullet of this decision). The mechanism and settings are in design.md's
-  Delivery decision; the reasoning behind them is here:
-  - *Admin-started, no start env variables (decided 2026-10-28)*: an upgrade has never run a heavy
-    job and admins do not expect one, so nothing starts on its own. The earlier on-prem design
-    opted in with an env flag, which left an admin who never set it with no backfill and gave the
-    admin no say in scope; a start control with a scope fixes both, so the auto-start flag, the
-    start window and the scope-limit env values are dropped.
+  (acceptable per 4.2 — completeness only required *after* completion; new edits index through the
+  live listener). In-process means the parse still shares the one JS thread; the duty cycle bounds
+  but cannot remove that contention — only `worker_threads` could, which GROWI lacks (deferred).
+- **Delivery decision**: throttled (one pass at 25% duty); started by an administrator from the
+  admin settings with a scope (all pages, the newest N, or pages edited after a date), the same
+  on-prem and on GROWI.cloud, bounded on cloud by the per-app limits only. The mechanism and
+  settings are in design.md's Delivery decision; the reasoning behind them is here:
+  - *Admin-started, no start env variables*: an upgrade has never run a heavy job and admins do not
+    expect one, so nothing starts on its own. Alternative rejected: an on-prem opt-in env flag,
+    which leaves an admin who never sets it with no backfill and gives the admin no say in scope; a
+    start control with a scope fixes both, so there is no auto-start flag, start window or
+    scope-limit env value.
   - *Coverage recorded as a cutoff (`coverage` + `coveredSince`)*: every scope is an `updatedAt`
     boundary (`maxPages` is the boundary at the Nth newest page), so "what is done" is one date,
-    and "all pages done" is a run with no lower bound that reaches the end of its cursor, with no
+    and "all pages done" is a run with no lower bound that reaches the end of its walk, with no
     need to detect the oldest page. A second run then walks only the gap. A run moves `coveredSince`
     only on completion: the walk is in `_id` order, so a stopped run has no clean cutoff, and the
     progress marker (an `_id` position that resets each run) cannot define an `updatedAt` range. A
@@ -385,11 +439,11 @@
     it directly, and a copy in config could disagree with it. If the document goes missing, the boot
     upsert recreates it as "not started", and a rerun is harmless because the upsert is idempotent;
     reconstructing "complete" from `pagelinks` is not possible (a page without links has no rows).
-  - *The start poll runs only while a run is outstanding (decided 2026-11-24, PR #12278 review)*:
-    scheduling the poll whenever coverage is not `all` meant every app polled the job document once
-    a minute from the upgrade on, including apps whose admin never starts a backfill, and kept
-    polling after a run reached `all` until the next restart. On GROWI.cloud every app shares one
-    MongoDB, so that is a `findAndModify` a minute per app, indefinitely.
+  - *The start poll runs only while a run is outstanding.* Alternative rejected: scheduling the poll
+    whenever coverage is not `all`. Every app would then poll the job document once a minute from
+    the upgrade on, including apps whose admin never starts a backfill, and keep polling after a run
+    reached `all` until the next restart; on GROWI.cloud every app shares one MongoDB, so that is a
+    `findAndModify` a minute per app, indefinitely.
     - *Removing the poll was considered*, with runs started only by the admin endpoints and at boot.
       It was rejected because nothing then takes over a run whose owner dies after the other
       instances have booted. During a rolling deploy the new pod boots while the old one still
@@ -402,34 +456,29 @@
       process and claim at once; a tick that wins nothing stops the poll unless a run is still
       outstanding. An app that never starts a backfill, or has finished it, sends nothing. The cost
       is one primary-key `findAndModify` a minute per polling instance while a run is outstanding,
-      small next to the run's own per-page writes.
-    - *An earlier decision is reversed*: the poll was not to stop itself once a run reached `all`,
-      because Start would then have to restart it. Since the endpoints now start the poll anyway,
-      that reason no longer holds.
+      small next to the run's own per-page writes. The poll may stop itself once a run ends because
+      the endpoints start it again on Start or Resume.
     - *Accepted gap*: only an instance whose poll is running takes a run over. If the owner
       disappears without a restart (scale-in) and no other instance has a poll, the job stays
       `running` until some instance restarts, or until the admin uses Stop (which sets `stopped`
       directly on an expired lease) and Resume. A `requested` job is left the same way if the
-      instance that received the Start disappears before its claim. The common cases, a rolling deploy or a restart,
-      are covered, because the new process boots with the run outstanding.
-  - *A failed run is retried three times with a growing delay, then left for the admin (decided
-    2026-11-25, PR #12278 review)*: a failed run used to be claimed again by the next tick, every
-    minute with no cap. A run that fails the same way each time would then retry forever, and each
-    retry rebuilds the in-memory path map for every page. Now the failure schedules a retry at
-    5, 15 then 30 minutes, and after the fourth failure in a row the job stays `failed` until the
-    admin resumes it. Three retries over about 50 minutes ride out a failover or a short outage; a
-    fault that outlasts that is one the admin should see.
+      instance that received the Start disappears before its claim. The common cases, a rolling
+      deploy or a restart, are covered, because the new process boots with the run outstanding.
+  - *A failed run is retried three times with a growing delay, then left for the admin.*
+    Alternative rejected: claiming a failed run again on the next tick, every minute with no cap — a
+    run that fails the same way each time would retry forever, and each retry rebuilds the in-memory
+    path map for every page. The failure schedules a retry at 5, 15 then 30 minutes, and after the
+    fourth failure in a row the job stays `failed` until the admin resumes it. Three retries over
+    about 50 minutes ride out a failover or a short outage; a fault that outlasts that is one the
+    admin should see.
     - *The count and the retry time live on the job document, not in the process*
-      (`failedAttempts`, `retryAt` on the database clock). The review first asked for the retry
-      inside the failing process, but that was written for the design without a poll, where only
-      that process could retry. With the poll kept, storing the schedule on the document means the
-      poll does the retry, so any polling instance takes it over when the failing one dies while
-      waiting. With an in-process timer, that case would leave the job `failed` until the admin
-      resumed it; the review had accepted that, since the admin sees `failed` with Resume. Storing
-      it also keeps the cap across restarts (an in-process count would give each restart a fresh
-      round), lets the admin settings tell "retrying at T" from "retries used up", and needs no
-      timer to clear at shutdown. The cost is two fields and a poll that keeps ticking during the
-      wait.
+      (`failedAttempts`, `retryAt` on the database clock). Alternative rejected: a retry timer inside
+      the failing process. With the poll kept, storing the schedule on the document means the poll
+      does the retry, so any polling instance takes it over when the failing one dies while waiting;
+      an in-process timer would leave the job `failed` until the admin resumed it. Storing it also
+      keeps the cap across restarts (an in-process count would give each restart a fresh round),
+      lets the admin settings tell "retrying at T" from "retries used up", and needs no timer to
+      clear at shutdown. The cost is two fields and a poll that keeps ticking during the wait.
     - *The cap counts failures in a row with no progress between them*: the first checkpoint after
       a claim resets the count. Counting per run would end a run that failed twice early, then
       progressed for hours, at its first late failure, though the late fault is unrelated to the
@@ -439,28 +488,28 @@
       not, but every retry then saves progress, so the run still ends.
     - *A run that fails while a Stop is pending is not retried*: the retry would only claim the job
       to stop at its first checkpoint, after rebuilding the path map.
-  - *A job document missing at runtime is recreated by the admin endpoints (decided 2026-11-25)*:
-    nothing in GROWI deletes it and GROWI-to-GROWI transfers exclude it, so it disappears only by an
-    operator's hand (or a restore into a running server). The endpoints run the boot upsert before
-    reading or writing, so the state reads "not started", as after a restart. An earlier decision
-    reported it as missing and asked for a restart instead, because a recreated document's request
-    was claimed only if a poll had been scheduled at boot; the endpoints now start the poll
-    themselves, so that no longer applies.
-  - *Start, stop and resume are audited (decided 2026-11-25)*: a full backfill loads the database
-    for hours, on GROWI.cloud a shared one, so who started or stopped it and when is what an admin
-    or support looks up afterwards. The repo already audits the comparable admin-started jobs
+  - *A job document missing at runtime is recreated by the admin endpoints*: nothing in GROWI
+    deletes it and GROWI-to-GROWI transfers exclude it, so it disappears only by an operator's hand
+    (or a restore into a running server). The endpoints run the boot upsert before reading or
+    writing, so the state reads "not started", as after a restart. Alternative rejected: reporting
+    it as missing and asking for a restart. Not needed, because the endpoints start the poll
+    themselves, so a recreated document's request is claimed whether or not a poll was scheduled at
+    boot.
+  - *Start, stop and resume are audited*: a full backfill loads the database for hours, on
+    GROWI.cloud a shared one, so who started or stopped it and when is what an admin or support
+    looks up afterwards. The repo already audits the comparable admin-started jobs
     (`ADMIN_SEARCH_INDICES_REBUILD`, `ADMIN_PAGE_TREE_REPAIR`), and its activity-recording rule
     expects non-GET apiv3 routes to record. The scope is left out of the row, as the rebuild
     records no detail either.
-  - *Stop and resume are part of the design (decided 2026-10-28)*: now that admins start the job, a
-    long run on a large wiki needs a way to be interrupted that is not a restart. It is cheap because
-    resume is the crash-recovery path the design already has (marker saved only after a page's rows
-    are written, idempotent upsert, so at most one checkpoint interval is redone). Its edges are
-    recorded in design.md: a stale flag cleared at claim, cancel of an unclaimed request, the
-    claim released on stop, and a stop on a run with an expired lease. A stop changes no coverage.
-  - *Counts are computed on read, except the run total (decided 2026-10-28)*: the admin sees processed
-    of `runTotal` while a run is active and "about N older pages are not included" after a partial
-    run. `runTotal` is counted once at the first claim so the progress bar does not move; the
+  - *Stop and resume are part of the design*: with admins starting the job, a long run on a large
+    wiki needs a way to be interrupted that is not a restart. It is cheap because resume is the
+    crash-recovery path (marker saved only after a page's rows are written, idempotent upsert, so at
+    most one checkpoint interval is redone). Its edges are recorded in design.md: a stale flag
+    cleared at claim, cancel of an unclaimed request, the claim released on stop, and a stop on a
+    run with an expired lease. A stop changes no coverage.
+  - *Counts are computed on read, except the run total*: the admin sees processed of `runTotal`
+    while a run is active and "about N older pages are not included" after a partial run.
+    `runTotal` is counted once at the first claim so the progress bar does not move; the
     not-included count is computed when the state is read because a stored figure would go stale as
     pages are created and edited. The `updatedAt` index serves the count. The numbers are worded as
     approximate. The walk's page filter is defined once so a page the backfill skips cannot be
@@ -469,114 +518,68 @@
     line ("indexed for all pages, completed <date>") remains, so an admin who comes back can tell
     finished from missing. The server rejects the start independently of the UI.
   - *Unconditional auto-start was rejected for cloud*: apps share one MongoDB, a duty cycle bounds
-    per-instance load only, so a fleet starting together has no aggregate cap.
-  - *One pass at one duty, no recent-first phases (decided 2026-10-29)*: an earlier design walked
-    recent pages (edited within a year) at 25% duty, then older pages at 10%, with a stored
-    `recentCutoff` so the two sets did not shift across restarts. The phases only ordered the work;
-    scope and coverage already bound it. An administrator who wants recent pages first runs a recent
-    scope first and then a wider one, and the second run walks only the gap (`coveredSince`). Dropping
-    the phases removes `phase`, `recentCutoff` and the second counter, the marker reset between
-    phases and the second `updatedAt` filter. A lower duty for old pages only stretches the same
-    work over more time: it lowers the peak per app but not the total load, and it lengthens the
-    window in which apps overlap. The duty protects the app's own event loop, and one value does that.
-  - *Cloud candidate (1), not adopted: a uniform start window*. The constraint from the infra
-    review is that GROWI.cloud infra must not do repeated work: one-time setup at release (the same
-    env values everywhere) is fine, starting a few apps at a time and checking load between batches
-    is not. A start flag in the job document needed exactly that repeated work, so it was dropped.
-    Instead every app gets the same `BACKLINKS_BACKFILL_START_WINDOW_HOURS` and derives its own
-    offset from a hash of its app id, anchored to its own first boot of this version (stored, so a
-    restart does not move it). With about 295 active apps, average concurrency is
-    `apps × average duration ÷ window`: ~2 for a 30-minute average over 72 h, ~8 for 2 h, ~0.9 and
-    ~3.5 over 7 days; random clumping puts the peak above that average. This **spreads starts but
-    does not cap concurrency**, and it says nothing about how long each app runs, so the window is
-    sized from the measured duration (B3.4). A shared lease would give a real cap, but it needs shared
-    state across tenants or a service infra would build, so it is not planned.
-  - *Per-app load is not bounded by the duty alone*: the rest was set from parse time only, so the
-    body read and the writes were free. By the reviewer's estimate (not measured), a 5 ms page at
-    25% duty rests ~15 ms (~40 pages/s per app) and a 1.3 ms note runs 100+ pages/s, so lowering
-    the duty barely lowers the database load for small pages. Hence the charge covers the whole
-    page cycle, a page-rate floor bounds the operation rate directly, and B3.4 measured the
-    database side (operations/s, writes, oplog; replication delay could not be measured on a
-    single-node replica set) that the event-loop and live-request numbers do not show (see the
-    B3.4 decision below).
-  - *Cloud candidate (2), not adopted: a bounded scope set by infra*: bounding the backfill (for example the last
-    year, or the last 10,000 pages) cuts the total work and the
-    overlap window, which are the main levers on shared-DB load. As an env value infra sets in the
-    shared config, never unlimited, it would also mean a full backfill is not available on cloud. The
-    cost is that stable, rarely edited pages that link to others are skipped until someone edits
-    them or a wider run covers them; it is for Yuki and infra to accept. With the admin choosing the
-    scope, this would only apply if the control were bounded on cloud.
-  - *Precedent — v8 `revisions` index pre-creation* (internal wiki page, Redmine 186296): to avoid
-    all apps building `{ author: 1, createdAt: -1 }` at once through `autoIndex` at v8 boot, infra
-    pre-created it per app from an `operation-mongo` pod with the admin credential (databases named
-    `growi-app-{GrowiAppId}`), over the active apps (`GrowiApp.status = 'UP'`, 295 on 2026-07-02),
-    largest plans first. A script takes a comma-separated batch of ids, processes them one at a
-    time, aborts on the first failure, and never chains batches; a person checks Grafana (shared
-    MongoDB I/O, CPU, memory) between batches. Batch size starts near 5 and grows to 10 and 20;
-    the plan was about 50 apps a day, but the run recorded on the page covered every plan group on
-    2026-07-07 (batches of 5 to 10), and a 30-app sample (20 random, 10 of the largest or slowest)
-    all had the index afterwards. That pace does not predict the backfill's: a `createIndex` took
-    seconds to about two minutes per app (the largest, 14 GB of revisions, 109 s), while the
-    backfill runs for much longer under its duty cycle: B3.4 measured about 1.5 min per 1,000
-    pages at the defaults, 65 min for the largest known wiki.
-    The precedent supports the facts it records (database naming, active-app count, the plan
-    groups) but not the control: a person watching Grafana between batches is the repeated manual
-    work the backfill must avoid, and `createIndex` (one call, database-side only) is not a
-    safety argument for a job that parses markdown in the app and may issue tens of thousands to
-    hundreds of thousands of reads and writes (estimated) over minutes to hours.
-  - *Considered, not adopted for a cloud-side start*: a start flag in the job document set by infra
-    (manual wave control); an env var per app or per wave (per-app values to maintain, a restart per
-    wave); relying on the release cadence as the wave (concurrent backfills would be
-    `5 × (duration ÷ 20 min)` and nothing bounds the duration); fixed 1-hour slots by app index
-    (fleet-sized total time, and a slow backfill overlaps the next slot); tying waves to staged
-    releases; a scheduled absolute start time; a control-plane permission endpoint or a shared lease
-    (the only options with a real concurrency cap, but infra would have to build them or tenants
-    would share state, which is more infra work than the one-time setup allows; revisit only if
-    the per-app limits prove not enough in practice; B3.4 found them sufficient per app).
+    per-instance load only, so a fleet starting together has no aggregate cap. Auto-starting on
+    update is rejected for the same reason: the release updates a few apps at a time, so concurrent
+    backfills would scale with the run duration, and nothing bounds that.
+  - *One pass at one duty, no recent-first phases.* Alternative rejected: walking recent pages
+    (edited within a year) at 25% duty, then older pages at 10%, with a stored `recentCutoff` so the
+    two sets do not shift across restarts. The phases only order the work; scope and coverage
+    already bound it. An administrator who wants recent pages first runs a recent scope first and
+    then a wider one, and the second run walks only the gap (`coveredSince`). A lower duty for old
+    pages only stretches the same work over more time: it lowers the peak per app but not the total
+    load, and it lengthens the window in which apps overlap. The duty protects the app's own event
+    loop, and one value does that.
+  - *Per-app load is not bounded by the duty alone*: if the rest were set from parse time only, the
+    body read and the writes would be free. By estimate, a 5 ms page at 25% duty would rest ~15 ms
+    (~40 pages/s per app) and a 1.3 ms note would run 100+ pages/s, so lowering the duty barely
+    lowers the database load for small pages. Hence the charge covers the whole page cycle, a
+    page-rate floor bounds the operation rate directly, and the performance run measured the
+    database side (operations/s, writes, oplog) that the event-loop and live-request numbers do not
+    show (see the performance-run decision below).
+  - *GROWI.cloud: the same control as on-prem, bounded by the per-app limits (candidate 3, chosen).*
+    Showing the control on cloud lets customers start backfills at arbitrary times, outside any
+    start window, and many customer admins starting full backfills together load the shared cluster
+    at (apps × duty). Candidate 3 relies on the per-app limits (the whole-page-cycle charge, the
+    page-rate floor and the duty), which the performance run found sufficient, so no latency
+    backoff was added. It needs no infra work and does not limit what a customer can do. The
+    rejected candidates:
+    - *(1) A uniform start window*: every app gets the same window and derives its own start offset
+      from a hash of its app id, anchored to its first boot of this version. Rejected: it spreads
+      starts but does not cap concurrency, and says nothing about how long each app runs.
+    - *(2) A scope bounded by infra config* (for example the last year, or the last 10,000 pages):
+      cuts total work and the overlap window, but means a full backfill is not available on cloud,
+      and stable, rarely edited pages that link to others are skipped until someone edits them.
+    - *A start flag in the job document set by infra, or per-app / per-wave env values*: manual wave
+      control is repeated infra work per release, which GROWI.cloud operations must not take on;
+      per-app values must be maintained and need a restart per wave.
+    - *Fixed time slots by app index, waves tied to staged releases, or a scheduled absolute start
+      time*: fleet-sized total time, and a slow backfill overlaps the next slot.
+    - *A control-plane permission endpoint or a shared lease*: the only options with a real
+      concurrency cap, but infra would have to build them or tenants would share state. Revisit
+      only if the per-app limits prove not enough in practice.
+    - *Precedent*: a past fleet-wide index pre-creation was run by hand in small batches with load
+      checks between them. That is the repeated manual work the backfill must avoid, and a
+      `createIndex` (seconds to minutes, database-side only) is no safety argument for a job that
+      parses markdown in the app for minutes to hours.
   - *Also considered, not adopted*: lazy backfill on page view (cannot work for backlinks, which
-    come from other pages' bodies); an infra-run external
-    script that parses pages (the parse needs the app's extractor). A latency backoff (backing
-    off when the page's own database round trips slow down) was the planned fallback; B3.4 found
-    the fixed limits sufficient and did not add it (design.md). A candidate to add later: reading
-    bodies with `secondaryPreferred` (backfill tolerates stale reads, not verified against the
-    cluster).
-  - *Infra answers (2026-10-21)*: the GROWI.cloud release job updates at most 5 apps every 20
-    minutes (15 an hour, 360 a day); restarting an app is not treated as an outage, though strictly
-    it is one; querying a tenant database directly depends on the operation, and infra wants to be
-    consulted before it is run. Consequences: (1) auto-starting on update was rejected —
-    concurrent backfills would be `5 × (backfill duration ÷ 20 min)`, and nothing bounds the
-    duration. (2) The release goes out at the normal cadence (about 295 active apps finish in
-    under a day), so under candidate (1) each app's own first boot, not a release timestamp, would
-    have anchored its start window. (3) The design no longer needs infra to write to tenant databases.
-  - *GROWI.cloud policy: candidate (3), the same control as on-prem (reviewer feedback)*: the admin
-    control is usable on cloud, which reverses the earlier rejection of an admin button on cloud
-    (customers can start backfills at arbitrary times, outside any start window). The shared-DB
-    concern behind that rejection still stands: many customer admins starting full backfills
-    together load the shared cluster at (apps × duty). Of the candidates, (1) hide the control on
-    cloud and keep an infra-driven start, and (2) show it with a scope bounded by infra config, both
-    need infra work or limit what a customer can do; (3) show it unbounded and rely on the per-app
-    limits was chosen because it needs neither. The per-app limits are the whole-page-cycle charge,
-    the page-rate floor and the duty. B3.4 measured them and found they suffice, so no latency
-    backoff was added (see "Decision: backfill pacing defaults and per-app limits after the
-    performance run (B3.4)").
-  Implementation reuses the page-bulk-export scaffolding:
-  `CronService` base, `createBatchStream`, the cursor→resume(progress marker)→`pipeline` skeleton, and
-  the watchdog start/stop logic; the new code is link extraction/resolution, the in-memory `{path→_id}`
-  map, the write sink (Prisma raw/upsert; mechanism decided in B3), and an atomic claim (stronger than the bulk-export watchdog race).
+    come from other pages' bodies); an infra-run external script that parses pages (the parse needs
+    the app's extractor); a latency backoff (the performance run found the fixed limits sufficient;
+    see the performance-run decision). A candidate to add later: reading bodies with
+    `secondaryPreferred` (backfill tolerates stale reads, not verified against the cluster).
 
-### Decision: backfill pacing defaults and per-app limits after the performance run (B3.4)
+### Decision: backfill pacing defaults and per-app limits after the performance run
 
 - **Context**:
-  - The backfill's cap, page-rate floor, checkpoint cadence and lease were provisional until
-    B3.4.
-  - So were two other choices: batching the I/O, and adding a latency backoff.
+  - The backfill's cap, page-rate floor, checkpoint cadence and lease, and two further choices —
+    batching the I/O and adding a latency backoff — were settled by one performance run.
   - The success numbers were agreed before the run (all at 45k pages and the defaults):
     - duration under 40 min;
     - no single stall over 1 s at the cap, and event-loop p99 under 50 ms;
     - about 60 commands/s per app at 20 pages/s;
     - live-read p99 at most 2× the no-job baseline;
     - resolver growth under 50 MiB.
-  - The run itself, its harness and every figure are in tasks.md (B3.4, Result).
+  - The measurements are below; how to reproduce them is in design.md, "Test approach and manual
+    verification".
 - **Findings that drove the decisions**:
   - **The 40-minute figure was arithmetic, not a requirement.**
     - It came from the floor alone: 45k ÷ 20 pages/s = 37.5 min.
@@ -586,11 +589,9 @@
       bounds. A floor of 25–30 raises the per-app database ceiling to 77–92 commands/s. Duty at or
       near 100% raises the live tail: page-read p99 was 0.9 s at full speed. The 40–50% duty
       points were not measured for live reads.
-    - The earlier estimate of ~18 min for 45k (this file, "Scale assumption") charged parse time
-      only, as it said.
   - **Table-dense bodies cost more per KiB through the whole page cycle than parse alone.**
     - Near the cap they cost 3.5–4.2 ms/KiB, against 2.5 ms/KiB parse-only. So 256 KiB stalls for
-      1.0–1.3 s, not the 0.65 s design.md expected.
+      1.0–1.3 s, not the 0.65 s a parse-only estimate gives.
     - The longest stall runs 1.2–1.4× the mean cycle.
     - A maximum taken from 10 samples moves by about ±13% between runs: six runs at 256 KiB gave
       0.99–1.29 s.
@@ -602,38 +603,52 @@
     - The p99 depends on the share of run time spent on the 20 near-cap pages. That share was
       0.47% at 45k pages and 2.05% at 10k pages, where the p99 reached about 0.5 s. The 10k run
       was also the heap-capped one.
-  - **The heap peak was garbage.**
-    - Uncapped, the job's window peaked at 1.1 GiB of heap.
-    - Under a 1 GiB container's heap (`--max-heap-size=614`, as the entrypoint derives it), the heap
-      levelled at about 375 MiB, with no out-of-memory error, and the page cycles stayed within
-      about 5% of the uncapped run's (one 10k run).
+  - **The resolver's memory is small, and the heap peak was garbage.**
+    - The resolver retains about 18 MiB at 45k pages (about 430 B/page with 31-character paths, heap
+      plus external) and loads in about 150 ms. Longer real paths and empty or trashed pages scale
+      it linearly.
+    - Uncapped, the job's window peaked at 1.1 GiB of heap: uncollected garbage from parsing large
+      bodies. Under a 1 GiB container's heap (`--max-heap-size=614`, as the entrypoint derives it),
+      the heap levelled at about 375 MiB, with no out-of-memory error, and the page cycles stayed
+      within about 5% of the uncapped run's (one 10k run).
   - **Database load per app.**
     - 3.06 commands/page, so 61/s at the floor. The 45k run averaged 35/s.
-    - About 2.4 KB of oplog per page.
+    - About 2.4 KB of oplog per page (about 30 KB/s), about 1.5 min per 1,000 pages: about 4–5 min
+      for most wikis (under 3k pages), about 30 min at 20k and about 65 min at 45k.
     - Replication delay was not measured: the devcontainer's replica set is a single node.
+  - **Overlap on the shared cluster (estimate).** N backfills running at once cost about N × those
+    rates. Average concurrency is `apps × average duration ÷ window`, with an average run of about
+    10 min (most wikis under 3k pages, a few 8k–45k). Random clumping puts the peak above the
+    average, and nothing caps N. For scale, 5 overlapping runs cost at most about 300 commands/s and 150 KB/s of
+    oplog. The cluster's headroom was not measured.
 - **Decisions**:
-  - **Cap 256 → 160 KiB.**
+  - **Cap 160 KiB** rather than 256 KiB.
     - The longest stall drops to about 0.76 s. That is about 25% below 1 s on the measuring machine,
       and roughly 10–15% for a slower host once the ±13% run-to-run spread is allowed for.
     - 192 KiB passed at 0.96 s with no room. 128 KiB gains little more (0.71 s).
-    - **Its cost, found in review:** a byte cap is a proxy for parse time and also skips long text.
-      Text costs about 3× less per KiB than table-dense bodies through the page cycle (about 1.1
-      against 3.5–4.2 ms/KiB), so a 195 KiB text page would stall for only about 0.22 s, yet it is
-      skipped. In the assumed mix that is the 1% "huge" class.
+    - **Its cost:** a byte cap is a proxy for parse time and also skips long text. Text costs about
+      3× less per KiB than table-dense bodies through the page cycle (about 1.1 against 3.5–4.2
+      ms/KiB), so a 195 KiB text page would stall for only about 0.22 s, yet it is skipped. In the
+      assumed mix that is the 1% "huge" class.
     - No real page-size data was available, so the real share is unknown. Each run counts its
       skipped pages and logs each with its size, so the first real runs show it, and the cap is
       tunable.
-  - **Duty 25% and floor 20 pages/s are kept.** The duration figure becomes the measured one:
-    about 1.5 min per 1,000 pages, 65 min for 45k (with the 256 KiB cap; about 58 min at 160 KiB on
-    the same mix). Every faster setting spends a bound that held.
+  - **Duty 25% and floor 20 pages/s are kept.** The duration figure is the measured one: about 1.5
+    min per 1,000 pages, 65 min for 45k (with the 256 KiB cap; about 58 min at 160 KiB on the same
+    mix). Every faster setting spends a bound that held.
   - **The live-request cost is accepted and documented** (design.md, "Accepted cost to live
     requests"), not bounded by a new target picked after the result. Off-thread parsing remains the
     fix that removes it, and it stays deferred.
   - **Batched I/O is not adopted.** The floor already bounds the command rate. Batching would not cut
     the documents or oplog written.
-  - **No latency backoff.** A slower database never raises an app's demand. Below a 12.5 ms cycle
-    the floor holds the rate at 20 pages/s. Above it, the page-cycle charge, which includes database
-    round trips, lengthens the rest in proportion.
+  - **No latency backoff.** The fixed limits suffice per app, and a slower database never raises an
+    app's demand. The charged time is the whole page cycle, database round trips included (the
+    batch read and the checkpoint writes are not charged). Below a 12.5 ms cycle the floor holds the
+    interval at 50 ms whatever the database's speed, so the rate stays at 20 pages/s — the regime of
+    small pages, which sits at the 60 commands/s ceiling. Above 12.5 ms the duty takes over, and
+    slower round trips lengthen the rest in proportion: 3× the cycle at 25% duty. A separate latency
+    signal would add a backoff only in the floor regime. Revisit only with evidence of cluster-wide
+    pressure while many backfills overlap.
   - **In-memory resolution stays.** It retained 18 MiB at 45k pages.
   - **Checkpoint cadence and lease confirmed.** The longest checkpoint gap was 12.2 s, against a
     60 s lease.
@@ -655,21 +670,105 @@
     latency backoff);
   - users report slowness during backfills (then off-thread parsing).
 
+#### Measurements
+
+**How it measures.** It drives the real `PageLinkBackfillCron` (claim → paced loop) on the real
+clock, with production's pacing resolution. Pages and revisions are seeded with `insertMany`.
+- Each dataset places 26 table-dense bodies: 20 just under the cap, and 6 at 1×, 2× and 4× over it.
+- The body mix is assumed, not tenant data. *typical* is 60% 1 KB, 25% 5 KB, 10% 30 KB, 4%
+  table-heavy 20 KB and 1% 200 KB, averaging 7.9 KB. *tiny* is 120 B with one link.
+- Live traffic is an open-loop probe at 10 reads/s, free of coordinated omission. It alternates a
+  guest page read (page plus body) with `findBacklinks` on a hub with 2,000 inbound links.
+- Environment: i7-12650H (16 threads), Node v24.15.0, MongoDB 8.2.9, single-node `rs0`,
+  `micromark-extension-gfm-table` 2.1.2.
+
+| Criterion (agreed before the run) | Measured, 45k typical pages with a 256 KiB cap | Verdict |
+|---|---|---|
+| Duration: 45k pages under 40 min | **65.3 min** (11.5 pages/s, achieved duty 23.4%) | ❌, figure replaced |
+| Event loop: no single stall over 1 s at the cap, table bodies included | **1,020 ms** at 256 KiB; **755 ms** at 160 KiB in the sweep below, and 758 ms on the confirmation run at the new default | ❌ at 256, ✅ at 160 |
+| Event loop: p99 under 50 ms | 4.8 ms at 1 ms resolution / 43.3 ms at Node's default 10 ms | ✅ |
+| Database: about 60 cmd/s or less per app at 20 pages/s | 3.06 cmd/page, so **61 cmd/s at the floor**. The run itself averaged 34.6 and peaked at 47.4 (10 s windows); the tiny run peaked at 59.3 | ✅, at the bound |
+| Live reads: p99 at most 2× the no-job baseline | page read **153 ms** vs 8.5 ms; `findBacklinks` **186 ms** vs 50 ms; p50 did not rise | ❌, accepted |
+| Memory: resolver growth at 45k pages under 50 MiB | **18.3 MiB** retained (heap + external, 426 B/page; load 146 ms) | ✅ |
+
+Over the 45k run, p95 rose from 7 to 32 ms for a page read and from 39 to 55 ms for
+`findBacklinks`; the slowest read took about 1 s. The baseline median sat slightly above the job
+window's, which points at a baseline measured without warm-up.
+
+**Other runs:**
+- **tiny, 10k pages, defaults, no reads:** 10.0 min, 16.7 pages/s, 2.91 cmd/page.
+- **typical, 5k pages, full speed (100%, no floor):** 2.1 min at 40.3 pages/s. Page-read p99 was
+  883 ms and the event-loop p99 197 ms at 10 ms resolution. This is the cost of a raised duty.
+
+**Writes for 45k pages:**
+- 404,801 rows, 43.3 MiB of data and 29.6 MiB of indexes.
+- Oplog for the job's collections: 104.4 MiB, about 2.4 KB/page.
+- Replication delay was **not measured**, because `rs0` is a single node; oplog growth stands in
+  for it.
+- The longest checkpoint gap was 12.2 s, against the 60 s lease.
+
+**Cap sweep** (tiny, 300 pages, defaults, no reads):
+
+| Cap | Longest stall | Mean cycle of a near-cap page (giant table / many tables) |
+|---|---|---|
+| 256 KiB | 1,290 ms | 1,076 / 989 ms |
+| 224 KiB | 1,049 ms | 881 / 798 ms |
+| 192 KiB | 960 ms | 716 / 691 ms |
+| **160 KiB (default)** | **755 ms** (758 ms on the confirmation run at the new default) | 606 / 567 ms |
+| 128 KiB | 709 ms | 524 / 472 ms |
+
+- The page cycle is linear in size, at 3.5–4.2 ms/KiB for table-dense bodies.
+- The longest stall is 1.2–1.4× the mean.
+- The maximum of 10 samples varies by about ±13% between runs: six runs at 256 KiB gave
+  990–1,290 ms.
+- The near-cap pages are sized from the cap, but the mix's other pages are not. At 160 KiB the
+  typical mix's 1% "huge" class (200 KB of text, about 0.22 s per page) is also over the cap and
+  skipped, so the harness counts every page over the cap, not only the near-cap set.
+
+**Heap cap** (`--max-heap-size=614`, the heap production's entrypoint gives a 1 GiB container):
+
+| Run | Heap peak | RSS peak | Page cycle | Notes |
+|---|---|---|---|---|
+| typical 3k, full speed | 376 MiB (143 without the job) | 685 MiB (350) | 22.2 ms | |
+| typical 10k, defaults | 374 MiB (150) | 689 MiB (411) | 22.4 ms | 15.9 min |
+| Uncapped 45k run, for comparison | 1,103 MiB | 1,473 MiB | 20.3 ms | |
+
+Under the cap the heap levels off, nothing runs out of memory, and per-profile page cycles stay
+within about 5% of the uncapped runs. A 512 MiB container was not measured.
+
+The 10k run's live-read p99 (445 / 527 ms) was higher than the 45k run's, because the 20 near-cap
+pages take about 2.05% of a 10k run's time against 0.47% of a 45k run's, so the p99 falls inside
+their stalls. That run was also heap-capped, which is a confound. During a backfill, a wiki's
+live-read p99 therefore depends on how many pages it has near the cap.
+
+**Caveats:**
+- Local mongod round trips are close to zero and the WiredTiger cache is warm, so cloud runs will
+  be slower.
+- The live reads skip HTTP/Express, so a real page view has more chances to wait than the probe.
+- The baseline p99 rests on about 600 samples per kind, with no warm-up.
+- The event-loop p99 is sample-weighted: one sample per stall against hundreds per idle second.
+  The 10 ms-resolution values include the 10 ms interval itself (the idle p50 reads 10.1 ms).
+- The resolver loads every page document, empty and trashed ones included. The seed has neither,
+  and its paths average 31 characters.
+- **Open input:** real page sizes, which were not available. Until real runs report their skipped
+  counts, the share of pages the 160 KiB cap skips and the duration for a given wiki remain
+  estimates.
+
 ### Decision: recognize permalink (`/{id}`) and same-wiki absolute-URL link targets
 
-- **Context**: Requirements 1.9–1.11 and 5.4 (added after the first design pass) extend recognition
+- **Context**: Requirements 1.9–1.11 and 5.4 extend recognition
   to links written as page **permalinks** (`/{pageId}`) and to **absolute URLs** whose host is
   this wiki. Requirement 1.3 redefines "external" as *different-host* absolute URLs, and 1.6 extends
   self-link exclusion to a page's own permalink.
 - **Sources Consulted**:
-  - `packages/core/src/utils/page-path-utils/index.ts:21-24` (`isPermalink` = `isValidObjectId(path.substring(1))`),
-    `:101-121` (`restrictedPatternsToCreate` / `isCreatablePage`)
-  - `packages/core/src/utils/path-utils.ts:85-97` (`removeHeadingSlash`)
-  - `packages/core/src/utils/objectid-utils.ts:3-16` (`isValidObjectId`)
-  - `apps/app/src/components/ReactMarkdownComponents/NextLink.tsx:15-24` (`isExternalLink`:
+  - `packages/core/src/utils/page-path-utils/index.ts` (`isPermalink` = `isValidObjectId(path.substring(1))`,
+    `restrictedPatternsToCreate` / `isCreatablePage`)
+  - `packages/core/src/utils/path-utils.ts` (`removeHeadingSlash`)
+  - `packages/core/src/utils/objectid-utils.ts` (`isValidObjectId`)
+  - `apps/app/src/components/ReactMarkdownComponents/NextLink.tsx` (`isExternalLink`:
     `new URL(siteUrl ?? 'https://example.com')`, compares `baseUrl.host !== hrefUrl.host`, uses
-    `hrefUrl.pathname`), `:48` (`useSiteUrl()`)
-  - `apps/app/src/services/renderer/rehype-plugins/relative-links.ts:35-65` (skips `isAbsolute(href)`
+    `hrefUrl.pathname`; `useSiteUrl()`)
+  - `apps/app/src/services/renderer/rehype-plugins/relative-links.ts` (skips `isAbsolute(href)`
     and anchor links; resolves relative hrefs against `pagePath`)
   - `apps/app/src/server/service/config-manager/config-definition.ts` (`app:siteUrl`, env `APP_SITE_URL`,
     default `undefined`)
@@ -678,11 +777,11 @@
     patterns), so a resolved permalink path survives the extraction gate and needs no special keep-rule.
   - `relativeLinks` **leaves absolute `http(s)://` URLs untouched**, so the extraction collector must
     classify absolute hrefs itself (host vs. `app:siteUrl`), mirroring `NextLink.isExternalLink`.
-  - **AC 9 caveat surfaced during design**: the renderer resolves relative links against the linking
-    page's *directory*, and `isPermalink` matches only an exact `/{id}` path — so `./{pageId}` is a
-    permalink only from a top-level page. AC 9 was reworded to key recognition off the **resolved
-    absolute path** rather than promising the `./{pageId}` syntax. (Requirements clarification, not
-    a design workaround.)
+  - The renderer resolves relative links against the linking page's *directory*, and
+    `isPermalink` matches only an exact `/{id}` path — so `./{pageId}` is a permalink only from a
+    top-level page. Requirement 1.9 therefore keys recognition off the **resolved absolute path**
+    rather than promising the `./{pageId}` syntax (a requirements clarification, not a design
+    workaround).
 - **Selected Approach**:
   - `resolveToPageIds`: permalink branch first — inputs where `isPermalink(toPath)` are resolved by
     `_id` in their own query; no path lookup or redirect-following. Such rows are `_id`-stable
@@ -712,27 +811,53 @@
   whose path has malformed escapes throws on decode and is dropped.
 - **Rationale**: stored page paths are decoded, so non-ASCII paths only match when decoded first.
 
+### Decision: no `{toPage, fromPage}` compound index
+
+- **Context**: `findBacklinkSources`' `distinct` runs `FETCH <- IXSCAN`, not a covered
+  `DISTINCT_SCAN`, because its key (`fromPage`) is not in the index it rides (`{toPage}`) — so Mongo
+  opens each matching row to read one field. A `{toPage, fromPage}` compound makes the query
+  covered.
+- **Measurement** (205k rows; `measurements/b21-index-cost.mjs` reproduces it — it uses its own
+  database, runs every measurement A/B/A′ to separate an effect from drift on a shared box, and
+  reads storage with no writes in between, since growth of the existing indexes would otherwise be
+  attributed to the new one):
+
+  | | 2 indexes | + `{toPage, fromPage}` | |
+  |---|---|---|---|
+  | storage | — | **+3.2 MiB** (~16 B/row; ~150 MiB at 10M rows) | modest |
+  | per-save write (10 links) | 6.05 ms | **6.04 ms** | no measurable cost |
+  | `distinct`, 1 row per source→target | 7.3 ms | **10.1 ms** | **44% worse** |
+  | `distinct`, 3 rows per source→target | 13.3 ms | **9.0 ms** | 39% better |
+
+- **Selected Approach**: not added — because it makes the common case slower, not because it costs
+  too much. `DISTINCT_SCAN`'s advantage is skipping duplicate keys; when each source links a target
+  once, every `fromPage` under a `toPage` is already unique, so there is nothing to skip and the
+  wider index is pure overhead. It pays only when a source links the same target several ways (path
+  + permalink + anchor all resolving to one page).
+- **Revisit when** real wikis turn out to average ≥2 rows per source→target pair; measure that
+  first, with the script above. A `{toPage, fromPage}` index also cannot serve `toPath` alone, so it
+  could not replace `toPath_1`.
+
 ## Risks & Mitigations
 
 - **Index lag after save** (listener is async, not awaited) — Mitigation: acceptable for v1
   and identical to search indexing; document the window. Durable queue / off-thread parsing deferred
   (the in-process coalescing drain below is not that).
 - **Write-side CPU burst** (many saves close together parse full bodies back-to-back on the single
-  JS thread) — Mitigation: coalesce via an in-process `Set<pageId>`, drained on a paced tick; same-page
+  JS thread) — Mitigation: coalesce via an in-process `Set<pageId>`, drained under a duty cycle; same-page
   saves collapse, distinct-page parses are spread over time. Naturally low-pressure given no autosave
-  and one-event-per-shared-Yjs-doc. See the coalescing decision above (requirement 3.5), including
-  the note on how the drain came to be paced by duty cycle rather than by a page budget.
-- **`findByIdsAndViewer` may include trashed pages on the source side** — Mitigation: add an
-  explicit non-trashed status filter to the backlink-source query; verify during implementation.
+  and one-event-per-shared-Yjs-doc. See the coalescing decision above (requirement 3.5).
+- **Trashed source pages** — the shared viewer filter does not exclude them. Mitigation: an explicit
+  non-trashed condition on the backlink-source query.
 - **Backfill on very large wikis** — Mitigation: online throttled `CronService` job (not a
-  boot-blocking migration); in-memory `{path→_id}` resolution; cursor + `createBatchStream` +
+  boot-blocking migration); in-memory `{path→_id}` resolution; keyset batches +
   idempotent raw-command upserts (`pagelinks` is Prisma-only, no `Model.bulkWrite`; see design.md); resumable
   progress marker; atomic Mongo claim with a renewed lease for multi-instance and crash recovery. See the
   backfill decision above.
 - **Backfill CPU contention with live traffic** (single JS thread) — Mitigation: a rest
   proportional to the work after every page (duty cycle), so a stall is at most one page;
   conservative default; admin-tunable. The remaining tail on the instance running the job is
-  measured and accepted (B3.4 decision below). Full elimination needs
+  measured and accepted (performance-run decision above). Full elimination needs
   `worker_threads` (deferred, no infra).
 - **Redirect record accumulation** — Mitigation: none required for correctness (`$graphLookup`
   handles depth); note for future cleanup.
@@ -742,16 +867,16 @@
 ## References
 
 - `apps/app/src/server/models/page-tag-relation.ts` — model precedent (schema/index/statics)
-- `apps/app/src/server/service/search.ts:172-239` — event-subscriber precedent
-- `apps/app/src/server/models/page.ts:526-571,808-825,1288-1325` — viewer/grant filtering
-- `apps/app/src/services/renderer/renderer.tsx:111-181` — shared remark/rehype pipeline
+- `apps/app/src/server/service/search.ts` — event-subscriber precedent
+- `apps/app/src/server/models/page.ts` — viewer/grant filtering
+- `apps/app/src/services/renderer/renderer.tsx` — shared remark/rehype pipeline
 - `apps/app/src/server/models/page-redirect.ts` — `retrievePageRedirectEndpointsBatch` ($graphLookup),
   with `retrievePageRedirectEndpoints` as a single-path lookup over it
-- `apps/app/src/pages/[[...path]]/page-data-props.ts:68` — the singular static's caller (page-view
+- `apps/app/src/pages/[[...path]]/page-data-props.ts` — the singular static's caller (page-view
   redirect banner); the resolution order there is what the link index must agree with
 - migrate-mongo refs: `20220131001218-convert-redirect-to-pages-to-page-redirect-documents.js`,
   `20211227060705-revision-path-to-page-id-schema-migration--fixed-8998.js`
-- `apps/app/docker/docker-entrypoint.ts:218-235` (`runMigration`, called at `:300`) — migrations run synchronously at boot (blocking)
+- `apps/app/docker/docker-entrypoint.ts` (`runMigration`) — migrations run synchronously at boot (blocking)
 - `apps/app/src/server/service/cron.ts` — `CronService` base (node-cron) for background jobs
 - `apps/app/src/server/service/page/index.ts` — `updatePage` emits `create`/`update` (explicit save only)
 - `apps/app/src/client/components/PageEditor/PageEditor.tsx` — save triggers (Save/Ctrl-S); no autosave
@@ -759,5 +884,5 @@
   `yjs_writings`, not a Page revision (collaborative typing does not emit `update`)
 - `apps/app/src/features/page-bulk-export/server/service/page-bulk-export-job-cron/` — background
   job precedent (CronService + progress marker + in-progress check)
-- `apps/app/src/server/service/search-delegator/elasticsearch.ts:602-643` — streaming bulk job
+- `apps/app/src/server/service/search-delegator/elasticsearch.ts` — streaming bulk job
   with admin Socket.IO progress + GC-per-batch

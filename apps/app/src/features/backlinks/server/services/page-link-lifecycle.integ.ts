@@ -45,13 +45,14 @@ beforeAll(async () => {
  * all: a path-based backlink stays valid across the target's own rename and across a
  * descendant move (the target's path changes because an ancestor moved), and a
  * permalink-based backlink stays valid the same way. Each spec drives a real
- * crowi.pageService.renamePage() call — not a hand-written path update — specifically so
- * the 'rename' event PageLinkService does NOT subscribe to (B1.12) actually fires; a
- * hand-written update would leave that wiring completely unexercised. The `pagelinks` row
- * is then asserted byte-for-byte unchanged (including its own `id`), which catches a
- * rename-triggered write that lands a different value (proven by mutation testing during
- * review). It cannot distinguish "no write happened" from "a write landed the same
- * value" — the same limitation design.md already accepts for repointInboundLinks, for
+ * crowi.pageService.renamePage() call — not a hand-written path update — so the events a
+ * rename really emits fire: 'rename', which PageLinkService does not subscribe to (B1.12),
+ * and 'syncDescendantsUpdate', which re-extracts the renamed subtree (B3.5). The source
+ * sits outside that subtree, so its `pagelinks` row is asserted byte-for-byte unchanged
+ * (including its own `id`), which catches a rename-triggered write that lands a different
+ * value. It cannot distinguish "no write happened" from "a write landed the same value"
+ * (the subtree drain's reResolveByToPath rewrites a path-based row with the same
+ * toPageId) — the same limitation design.md already accepts for repointInboundLinks, for
  * the same reason: asserting against the write mechanism instead would spy on it.
  */
 describe('Backlinks B1 slice (lifecycle integration)', () => {
@@ -98,11 +99,10 @@ describe('Backlinks B1 slice (lifecycle integration)', () => {
       parent: options.parent ?? rootPage._id,
     });
 
-  // Attach a body via a fresh revision, then emit the lifecycle event exactly as
-  // PageService does. The handler reads the body from the latest revision, so the
-  // revision reference is left unpopulated (an ObjectId) on purpose.
-  const emitUpsert = async (
-    event: 'create' | 'update',
+  // Attach a body via a fresh revision without emitting anything. The handler reads the
+  // body from the latest revision, so the revision reference is left unpopulated (an
+  // ObjectId) on purpose.
+  const seedBody = async (
     page: HydratedDocument<PageDocument>,
     body: string,
   ): Promise<void> => {
@@ -119,6 +119,15 @@ describe('Backlinks B1 slice (lifecycle integration)', () => {
     // before emitting, so an in-memory-only assignment would leave the drain
     // extracting from the previous revision.
     await Page.updateOne({ _id: page._id }, { revision: revisionId });
+  };
+
+  // Attach a body, then emit the lifecycle event exactly as PageService does.
+  const emitUpsert = async (
+    event: 'create' | 'update',
+    page: HydratedDocument<PageDocument>,
+    body: string,
+  ): Promise<void> => {
+    await seedBody(page, body);
     crowi.events.page.emit(event, page);
   };
 
@@ -425,9 +434,14 @@ describe('Backlinks B1 slice (lifecycle integration)', () => {
   // B4.4 — none of the three specs below re-save the source, unlike the rename spec
   // above, and none of them hand-write the target's `path` field: they drive a *real*
   // crowi.pageService.renamePage() call. A hand-written path update emits no page event
-  // at all, so it could never exercise (or catch a regression in) the actual wiring —
-  // PageLinkService only subscribes to 'create'/'update' (B1.12); the point of these
-  // specs is that 'rename' and descendant-move traffic is invisible to it by construction.
+  // at all, so it could never exercise (or catch a regression in) the actual wiring. A
+  // rename re-extracts only the renamed subtree (B3.5); the point of these specs is that
+  // the source, outside it, keeps its row.
+  //
+  // Each renamed page carries a link to a witness page, seeded without an event, so it
+  // has no rows until that re-extraction runs. Waiting for them is what tells the spec
+  // the drain has run: asserting "unchanged" any earlier would pass before the drain
+  // touched anything, and the drain would then write after the spec's cleanup.
   const renameActivityParams = {
     ip: '::ffff:127.0.0.1',
     endpoint: '/_api/v3/pages/rename',
@@ -456,9 +470,11 @@ describe('Backlinks B1 slice (lifecycle integration)', () => {
     );
   };
 
-  it('keeps a path-based backlink valid across a target rename, with no index write (5.1)', async () => {
+  it("keeps a path-based backlink valid across a target rename, leaving the source's row unchanged (5.1)", async () => {
     const target = await createPage('/direct-rename-target');
     const source = await createPage('/direct-rename-source');
+    const witness = await createPage('/direct-rename-witness');
+    await seedBody(target, `[w](${witness.path})`);
 
     await emitUpsert('create', source, `[to target](${target.path})`);
     await waitForOutboundCount(source._id, 1);
@@ -466,6 +482,7 @@ describe('Backlinks B1 slice (lifecycle integration)', () => {
 
     const newTargetPath = `${PREFIX}/direct-rename-target-moved`;
     await renameAndSettle(target, newTargetPath, { createRedirectPage: true });
+    await waitForOutboundCount(target._id, 1);
 
     // Guard the guard: renamePage awaits its own subject's path update (it only defers
     // descendants), so no polling is needed here — but without this the two assertions
@@ -476,7 +493,7 @@ describe('Backlinks B1 slice (lifecycle integration)', () => {
       newTargetPath,
     );
 
-    // The row was never touched: same id, same cached toPageId.
+    // Same id, same cached toPageId.
     expect(await outboundRow(source._id)).toEqual(before);
 
     expect(await readBacklinks(target._id, viewer)).toEqual([
@@ -484,12 +501,15 @@ describe('Backlinks B1 slice (lifecycle integration)', () => {
     ]);
   });
 
-  it('keeps a path-based backlink valid across a descendant move, with no index write (5.1, 5.2)', async () => {
+  it("keeps a path-based backlink valid across a descendant move, leaving the source's row unchanged (5.1, 5.2)", async () => {
     const ancestor = await createPage('/desc-move-ancestor');
     const target = await createPage('/desc-move-ancestor/target', {
       parent: ancestor._id,
     });
     const source = await createPage('/desc-move-source');
+    const witness = await createPage('/desc-move-witness');
+    await seedBody(ancestor, `[w](${witness.path})`);
+    await seedBody(target, `[w](${witness.path})`);
 
     await emitUpsert('create', source, `[to target](${target.path})`);
     await waitForOutboundCount(source._id, 1);
@@ -513,8 +533,10 @@ describe('Backlinks B1 slice (lifecycle integration)', () => {
       },
       { timeout: 15000, interval: 100 },
     );
+    await waitForOutboundCount(ancestor._id, 1);
+    await waitForOutboundCount(target._id, 1);
 
-    // The row was never touched: same id, same cached toPageId.
+    // Same id, same cached toPageId.
     expect(await outboundRow(source._id)).toEqual(before);
 
     expect(await readBacklinks(target._id, viewer)).toEqual([
@@ -522,9 +544,11 @@ describe('Backlinks B1 slice (lifecycle integration)', () => {
     ]);
   });
 
-  it('keeps a permalink-based backlink valid across a target rename/move, with no index write (5.4)', async () => {
+  it("keeps a permalink-based backlink valid across a target rename/move, leaving the source's row unchanged (5.4)", async () => {
     const target = await createPage('/permalink-rename-target');
     const source = await createPage('/permalink-rename-source');
+    const witness = await createPage('/permalink-rename-witness');
+    await seedBody(target, `[w](${witness.path})`);
 
     // Link by permalink (/{id}), not by path — the case 5.4 calls out as immune by
     // construction, since toPath already encodes the immutable _id.
@@ -539,6 +563,7 @@ describe('Backlinks B1 slice (lifecycle integration)', () => {
 
     const newTargetPath = `${PREFIX}/permalink-rename-target-moved`;
     await renameAndSettle(target, newTargetPath, { createRedirectPage: true });
+    await waitForOutboundCount(target._id, 1);
 
     // Guard the guard — see the direct-rename spec above: a no-op rename would satisfy
     // both assertions below without the target ever having moved.
@@ -546,8 +571,8 @@ describe('Backlinks B1 slice (lifecycle integration)', () => {
       newTargetPath,
     );
 
-    // The row was never touched: the permalink toPath never named a path to begin
-    // with, so there is nothing for the rename to invalidate.
+    // Unchanged: the permalink toPath never named a path to begin with, so there is
+    // nothing for the rename to invalidate.
     expect(await outboundRow(source._id)).toEqual(before);
 
     expect(await readBacklinks(target._id, viewer)).toEqual([

@@ -18,16 +18,22 @@ const mocks = vi.hoisted(() => ({
   // workspace's `clearMocks` is mockClear (calls only); a switch to mockReset would drop it and
   // make `handlePagesDelete` return undefined instead of a promise.
   handlePagesDelete: vi.fn().mockResolvedValue(undefined),
+  forEachSubtreePageId: vi.fn(),
+  loggerInfo: vi.fn(),
   loggerError: vi.fn(),
 }));
 vi.mock('./page-link-service-handlers', () => ({
   handlePageUpsertById: mocks.handlePageUpsertById,
   handlePagesDelete: mocks.handlePagesDelete,
 }));
+// The listing's filters have their own coverage (list-subtree-page-ids.integ.ts).
+vi.mock('./list-subtree-page-ids', () => ({
+  forEachSubtreePageId: mocks.forEachSubtreePageId,
+}));
 vi.mock('~/utils/logger', () => ({
   default: () => ({
     debug: vi.fn(),
-    info: vi.fn(),
+    info: mocks.loggerInfo,
     warn: vi.fn(),
     error: mocks.loggerError,
   }),
@@ -319,5 +325,97 @@ describe('PageLinkService (live extraction queue)', () => {
         expect(upsertedIds()).toEqual([kept.toString()]);
       },
     );
+  });
+
+  /*
+   * B3.5 — a subtree written in bulk (recursive duplicate, rename, ...) emits one
+   * `syncDescendantsUpdate` instead of a per-page event; every page the listing finds at and under
+   * the payload's path is queued like a save.
+   */
+  describe('syncDescendantsUpdate', () => {
+    const user = mock<IUserHasId>();
+
+    // A once-implementation the test never consumed (the top page is never listed) would
+    // otherwise leak into the next test: the workspace's clearMocks keeps implementations.
+    afterEach(() => {
+      mocks.forEachSubtreePageId.mockReset();
+    });
+
+    /** Stands in for the DB: the listing yields these ids for this path, and nothing for any other. */
+    const listOnce = (path: string, pageIds: Types.ObjectId[]): void => {
+      mocks.forEachSubtreePageId.mockImplementationOnce(
+        async (listedPath: string, onPageId: (pageId: string) => void) => {
+          // Like the real cursor, the first id arrives after a round-trip.
+          await Promise.resolve();
+          if (listedPath !== path) return;
+          for (const pageId of pageIds) onPageId(pageId.toString());
+        },
+      );
+    };
+
+    it.each([
+      {
+        // v5 duplicate and rename: the subtree's top page document.
+        shape: 'a page document',
+        payload: (path: string) => mock<PageDocument>({ path }),
+      },
+      {
+        // v4 duplicate: no _id at all.
+        shape: 'a bare { path }',
+        payload: (path: string) => ({ path }),
+      },
+    ])('queues every page listed under the path of $shape', async ({
+      payload,
+    }) => {
+      const subtree = Array.from({ length: 3 }, () => new Types.ObjectId());
+      listOnce('/moved', subtree);
+
+      pageEvent.emit('syncDescendantsUpdate', payload('/moved'), user);
+      await vi.advanceTimersByTimeAsync(DRAIN_INTERVAL_MS);
+
+      expect(upsertedIds().sort()).toEqual(
+        subtree.map((pageId) => pageId.toString()).sort(),
+      );
+    });
+
+    it('skips the top page and logs it, queueing nothing', async () => {
+      listOnce('/', [new Types.ObjectId()]);
+
+      pageEvent.emit('syncDescendantsUpdate', { path: '/' }, user);
+      await vi.advanceTimersByTimeAsync(DRAIN_INTERVAL_MS);
+
+      expect(mocks.handlePageUpsertById).not.toHaveBeenCalled();
+      expect(mocks.loggerInfo).toHaveBeenCalledWith(
+        expect.objectContaining({ path: '/' }),
+        expect.any(String),
+      );
+    });
+
+    it('logs a failed listing, still drains what it queued, and keeps accepting work', async () => {
+      const listedBeforeFailure = new Types.ObjectId();
+      const err = new Error('cursor died');
+      mocks.forEachSubtreePageId.mockImplementationOnce(
+        async (_path: string, onPageId: (pageId: string) => void) => {
+          onPageId(listedBeforeFailure.toString());
+          await Promise.resolve();
+          throw err;
+        },
+      );
+
+      // A rejection escaping the listener would fail the run as an unhandled rejection.
+      pageEvent.emit('syncDescendantsUpdate', { path: '/broken' }, user);
+      const savedAfter = new Types.ObjectId();
+      save('update', savedAfter);
+      await vi.advanceTimersByTimeAsync(DRAIN_INTERVAL_MS);
+
+      expect(mocks.loggerError).toHaveBeenCalledWith(
+        expect.objectContaining({ err, path: '/broken' }),
+        expect.any(String),
+      );
+      expect(upsertedIds()).toEqual([
+        listedBeforeFailure.toString(),
+        savedAfter.toString(),
+      ]);
+    });
   });
 });

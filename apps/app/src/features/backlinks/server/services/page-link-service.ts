@@ -1,4 +1,5 @@
 import type { IUser } from '@growi/core';
+import { isTopPage } from '@growi/core/dist/utils/page-path-utils';
 import type { Types } from 'mongoose';
 
 import type Crowi from '~/server/crowi';
@@ -16,6 +17,7 @@ import {
 } from './backfill';
 import { findBacklinks } from './find-backlinks';
 import { findForwardLinkHealth } from './find-forward-link-health';
+import { forEachSubtreePageId } from './list-subtree-page-ids';
 import { handlePagesDelete } from './page-link-service-handlers';
 import { PageLinkUpsertQueue } from './page-link-upsert-queue';
 import { resolveUpsertQueuePacing } from './upsert-queue-pacing';
@@ -127,6 +129,13 @@ export class PageLinkService {
     pageEvent.on('syncDescendantsDelete', (pages: PageDocument[]) =>
       this.onDelete(pages),
     );
+    // The v4 duplicate sends a bare `{ path }`, so the payload is keyed on path alone.
+    pageEvent.on(
+      'syncDescendantsUpdate',
+      (page: Pick<PageDocument, 'path'>) => {
+        void this.onSubtreeUpdate(page);
+      },
+    );
   }
 
   private onUpsert(page: PageDocument): void {
@@ -139,6 +148,35 @@ export class PageLinkService {
       this.upsertQueue.enqueue(page._id.toString());
     } catch (err) {
       logger.error({ err, pageId: page._id }, 'backlinks sync failed');
+    }
+  }
+
+  /**
+   * Re-extract every page at and under the payload's path: a subtree written in bulk emits no
+   * per-page event (design.md, Event Contract; research.md, subtree-events decision).
+   */
+  private async onSubtreeUpdate(
+    page: Pick<PageDocument, 'path'>,
+  ): Promise<void> {
+    // Everything inside the try: the emitter ignores the returned promise.
+    let path: string | undefined;
+    try {
+      path = page.path;
+      if (isTopPage(path)) {
+        logger.info(
+          { path },
+          'backlinks skipped re-extracting a subtree at the top page: it would queue the whole wiki',
+        );
+        return;
+      }
+      await forEachSubtreePageId(path, (pageId) =>
+        this.upsertQueue.enqueue(pageId),
+      );
+    } catch (err) {
+      logger.error(
+        { err, path },
+        'backlinks failed to queue a subtree for re-extraction',
+      );
     }
   }
 
