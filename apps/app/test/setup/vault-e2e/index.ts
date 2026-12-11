@@ -1,26 +1,26 @@
 /**
  * vitest setupFile entry for the vault E2E project.
  *
- * Provisions the fixture once per test run (afterAll tears it down). The
+ * Provisions the fixture once per test file (afterAll tears it down). The
  * vitest workspace wires this in for the `app-integration-vault` project
  * only; other projects don't pay the provisioning cost.
  *
  * The provisioning sequence:
  *  1. Wait for the shared mongo setup to leave us with an active mongoose
- *     connection.
- *  2. Generate an internal secret shared between vault-manager and apps/app.
- *  3. Spawn vault-manager on an ephemeral port using that secret.
- *  4. Expose the endpoint+secret via env vars BEFORE configManager.loadConfigs
- *     runs — these two configs are read with ConfigSource.env (no DB fallback)
- *     by design, since they are security-sensitive.
- *  5. Seed users/PATs/pages and the vaultEnabled flag in the DB via mongoose.
- *  6. Load apps/app's configManager so the gateway sees the seeded vaultEnabled
- *     and the env-pinned endpoint/secret.
- *  7. Mount the vault gateway router on a local Express server (ephemeral port).
- *  8. Run the bootstrapper (a rebuild by vault-manager) and wait for it and
+ *     connection, and drop its database.
+ *  2. Spawn vault-manager on an ephemeral port with a fresh internal secret.
+ *  3. Expose the endpoint+secret via env vars and seed the configs BEFORE
+ *     Crowi loads them — these two configs are read with ConfigSource.env (no
+ *     DB fallback) by design, since they are security-sensitive.
+ *  4. Build a real Crowi (models + PageService) and seed users/PATs/pages
+ *     through it.
+ *  5. Mount the vault gateway router on a local Express server (ephemeral port).
+ *  6. Start the page notifier on Crowi's page events, so PageService
+ *     operations reach vault-manager as they do in the app.
+ *  7. Run the bootstrapper (a rebuild by vault-manager) and wait for it and
  *     the outbox to finish so the namespace tree is materialised before tests run.
- *  9. Set `VAULT_E2E_*` env vars consumed by fixture-contract.ts.
- * 10. afterAll: kill vault-manager, close Express, clear MONGO_URI so the next
+ *  8. Set `VAULT_E2E_*` env vars consumed by fixture-contract.ts.
+ *  9. afterAll: kill vault-manager, close Express, clear MONGO_URI so the next
  *     test file in the singleFork pool gets a fresh memory-server.
  *
  * Any failure during provisioning fails the beforeAll — there is no silent
@@ -28,34 +28,76 @@
  */
 
 import crypto from 'node:crypto';
-import { EventEmitter } from 'node:events';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import type { VaultInstruction } from '@growi/core/dist/interfaces/vault';
 import express from 'express';
 import mongoose from 'mongoose';
-import { afterAll, beforeAll } from 'vitest';
+import { afterAll, beforeAll, vi } from 'vitest';
 
 import { createVaultGatewayRouter } from '~/features/growi-vault/server/routes/vault-gateway';
 import type { VaultBootstrapper } from '~/features/growi-vault/server/services/vault-bootstrapper';
+import type Crowi from '~/server/crowi';
+import type { PrismaClient } from '~/utils/prisma';
 
+import { getInstance } from '../crowi';
 import { getTestDbConfig } from '../mongo/test-db-config';
-import { seedVaultE2eFixture } from './seed';
-import { spawnVaultManager } from './spawn-vault-manager';
+import { seedVaultE2eConfigs, seedVaultE2eFixture } from './seed';
+import {
+  spawnVaultManager,
+  type VaultManagerHandle,
+} from './spawn-vault-manager';
+
+// PageService writes revisions and redirects through Prisma. Bind it to the
+// database mongoose and vault-manager use; every test file gets a new memory
+// server, so a client made for an earlier one is replaced.
+vi.mock('~/utils/prisma', async (importOriginal) => {
+  const mod = await importOriginal<typeof import('~/utils/prisma')>();
+  const { getTestDbConfig: dbConfig } = await import('../mongo/test-db-config');
+  let current: { uri: string | undefined; client: PrismaClient } | undefined;
+  return {
+    ...mod,
+    get prisma() {
+      const uri = dbConfig().mongoUri ?? undefined;
+      if (current == null || current.uri !== uri) {
+        void current?.client.$disconnect();
+        current = { uri, client: mod.createPrisma(uri) };
+      }
+      return current.client;
+    },
+  };
+});
 
 // ---------------------------------------------------------------------------
-// Service handles — tests emit PageService events on `pageEvent`, which the
-// page notifier turns into instructions, and drive the bootstrapper directly
-// (null-revision regression).
+// Service handles
 // ---------------------------------------------------------------------------
 
 export interface VaultE2eHandle {
-  readonly pageEvent: EventEmitter;
+  /** The Crowi whose PageService the tests drive; its page events reach vault-manager. */
+  readonly crowi: Crowi;
   readonly bootstrapper: VaultBootstrapper;
+  /**
+   * Holds every instruction the page notifier writes until the returned
+   * release is called, then writes them in the order they were issued. Lets a
+   * test change the DB after an operation and before vault-manager applies it.
+   */
+  holdInstructionWrites(): () => Promise<void>;
+  /** Stops vault-manager, keeping its repositories for startVaultManager. */
+  stopVaultManager(): Promise<void>;
+  /** Starts vault-manager again on the repositories it had, as a restart or an upgrade does. */
+  startVaultManager(): Promise<void>;
 }
 
-let handle: VaultE2eHandle | undefined;
+// Kept on globalThis, not in a module variable: with isolate=false this
+// setup file is evaluated again for every test file, while a helper module
+// imported by an earlier file keeps its binding to the first evaluation.
+declare global {
+  var vaultE2eHandle: VaultE2eHandle | undefined;
+}
+const handleSlot = globalThis;
 
 export function getVaultE2eHandle(): VaultE2eHandle {
+  const handle = handleSlot.vaultE2eHandle;
   if (handle == null) {
     throw new Error(
       'vault E2E handle not initialised. The vault E2E provisioning must run before this is called.',
@@ -112,6 +154,46 @@ async function waitForInstructionsDrained(timeoutMs: number): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
+// Instruction hold
+// ---------------------------------------------------------------------------
+
+type HeldWrite = {
+  readonly instruction: VaultInstruction;
+  readonly settle: (written: Promise<boolean>) => void;
+};
+
+const createHoldableWriter = (
+  write: (instruction: VaultInstruction) => Promise<boolean>,
+): {
+  write: (instruction: VaultInstruction) => Promise<boolean>;
+  hold: () => () => Promise<void>;
+} => {
+  let held: HeldWrite[] | undefined;
+  return {
+    write: (instruction) => {
+      const queue = held;
+      if (queue == null) return write(instruction);
+      return new Promise((settle) => {
+        queue.push({ instruction, settle });
+      });
+    },
+    hold: () => {
+      const queue: HeldWrite[] = [];
+      held = queue;
+      return async () => {
+        held = undefined;
+        for (const { instruction, settle } of queue) {
+          const written = write(instruction);
+          settle(written);
+          // biome-ignore lint/performance/noAwaitInLoops: written in the order they were issued
+          await written;
+        }
+      };
+    },
+  };
+};
+
+// ---------------------------------------------------------------------------
 // Provisioning
 // ---------------------------------------------------------------------------
 
@@ -147,7 +229,11 @@ async function provisionVaultE2eFixture(): Promise<void> {
 
   const internalSecret = crypto.randomBytes(32).toString('hex');
 
-  const vm = await spawnVaultManager({ mongoUri, internalSecret });
+  let vm: VaultManagerHandle = await spawnVaultManager({
+    mongoUri,
+    internalSecret,
+  });
+  let vmRunning = true;
 
   // `app:vaultManagerEndpoint` / `app:vaultManagerInternalSecret` are read
   // with ConfigSource.env (no DB fallback) — security-sensitive values that
@@ -157,10 +243,14 @@ async function provisionVaultE2eFixture(): Promise<void> {
   // `app:vaultEnabled` is env-only as well; the gateway answers 404 without it.
   process.env.VAULT_ENABLED = 'true';
 
-  const seed = await seedVaultE2eFixture(vm.endpoint, internalSecret);
-
+  await seedVaultE2eConfigs(vm.endpoint, internalSecret);
+  // The Crowi instance outlives this file (isolate=false), so its configs are
+  // reloaded for this file's database and vault-manager.
+  const crowi = await getInstance();
   const { configManager } = await import('~/server/service/config-manager');
   await configManager.loadConfigs();
+
+  const seed = await seedVaultE2eFixture(crowi);
 
   // Mount the gateway router on an ephemeral local port.
   const app = express();
@@ -180,11 +270,35 @@ async function provisionVaultE2eFixture(): Promise<void> {
   const { createVaultPageNotifier } = await import(
     '~/features/growi-vault/server/services/vault-page-notifier'
   );
+  const { writeInstruction } = await import(
+    '~/features/growi-vault/server/services/vault-instruction-writer'
+  );
   const bootstrapper = createVaultBootstrapper();
-  const pageEvent = new EventEmitter();
-  const notifier = createVaultPageNotifier({ pageEvent });
+  const writer = createHoldableWriter(writeInstruction);
+  const notifier = createVaultPageNotifier({
+    pageEvent: crowi.events.page,
+    writeInstruction: writer.write,
+  });
   notifier.start();
-  handle = { pageEvent, bootstrapper };
+  handleSlot.vaultE2eHandle = {
+    crowi,
+    bootstrapper,
+    holdInstructionWrites: writer.hold,
+    async stopVaultManager() {
+      await vm.kill();
+      vmRunning = false;
+    },
+    async startVaultManager() {
+      vm = await spawnVaultManager({
+        mongoUri,
+        internalSecret,
+        repoPath: vm.repoPath,
+      });
+      vmRunning = true;
+      process.env.VAULT_MANAGER_ENDPOINT = vm.endpoint;
+      await configManager.loadConfigs();
+    },
+  };
 
   // The bootstrap rebuilds the vault, which also records the content format
   // version that clone requires.
@@ -206,7 +320,9 @@ async function provisionVaultE2eFixture(): Promise<void> {
     await new Promise<void>((resolve, reject) => {
       server.close((err) => (err ? reject(err) : resolve()));
     });
-    await vm.kill();
+    if (vmRunning) {
+      await vm.kill();
+    }
   };
 }
 
@@ -226,7 +342,7 @@ afterAll(async () => {
     await teardown();
     teardown = undefined;
   }
-  handle = undefined;
+  handleSlot.vaultE2eHandle = undefined;
   delete process.env.VAULT_E2E_FIXTURE_READY;
   // mongo/index.ts stops its memory server here too, but leaves MONGO_URI set.
   // With singleFork the next file would reuse it as an "external mongo" URI
