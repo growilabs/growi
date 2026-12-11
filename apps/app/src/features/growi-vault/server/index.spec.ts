@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { model, Schema, Types } from 'mongoose';
+import { Types } from 'mongoose';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Task 5.2 tests register SIGTERM/SIGINT handlers via initializeVaultFeature.
@@ -32,48 +32,19 @@ vi.mock('~/server/service/config-manager', () => ({
   },
 }));
 
-// Shared logger spies so tests can assert on warn calls. Declared via
-// vi.hoisted so the references survive vi.mock's hoisting transform.
-const { loggerWarn, loggerError } = vi.hoisted(() => ({
-  loggerWarn: vi.fn(),
-  loggerError: vi.fn(),
-}));
 vi.mock('~/utils/logger', () => ({
   default: () => ({
     debug: vi.fn(),
     info: vi.fn(),
-    warn: loggerWarn,
-    error: loggerError,
+    warn: vi.fn(),
+    error: vi.fn(),
   }),
 }));
 
-// Shared spies for dispatcher + namespace mapper. Declared via vi.hoisted so
-// they survive vi.mock's hoisting transform and are reachable from the
-// factories below.
-const {
-  dispatcherOnPageChanged,
-  dispatcherOnPageRenamed,
-  dispatcherOnBulkOperation,
-  namespaceMapperComputePageNamespaces,
-  readStoredGrantState,
-} = vi.hoisted(() => ({
-  readStoredGrantState: vi.fn(),
-  dispatcherOnPageChanged: vi.fn().mockResolvedValue(undefined),
-  dispatcherOnPageRenamed: vi.fn().mockResolvedValue(undefined),
-  dispatcherOnBulkOperation: vi.fn().mockResolvedValue([]),
-  namespaceMapperComputePageNamespaces: vi.fn((_page?: unknown) => ({
-    current: ['public'] as ReadonlyArray<string>,
-    previous: undefined as ReadonlyArray<string> | undefined,
-  })),
+const { writeInstruction } = vi.hoisted(() => ({
+  writeInstruction: vi.fn().mockResolvedValue(true),
 }));
-
-vi.mock('./services/vault-dispatcher', () => ({
-  createVaultDispatcher: vi.fn(() => ({
-    onPageChanged: dispatcherOnPageChanged,
-    onPageRenamed: dispatcherOnPageRenamed,
-    onBulkOperation: dispatcherOnBulkOperation,
-  })),
-}));
+vi.mock('./services/vault-instruction-writer', () => ({ writeInstruction }));
 
 vi.mock('./services/vault-bootstrapper', () => ({
   createVaultBootstrapper: vi.fn(() => ({
@@ -82,20 +53,6 @@ vi.mock('./services/vault-bootstrapper', () => ({
     initOnStartup: vi.fn().mockResolvedValue(undefined),
     stop: vi.fn().mockResolvedValue(undefined),
   })),
-}));
-
-// vault-namespace-mapper is exercised by Stage 2 subscribers (rename /
-// descendantsGrantChanged) so we share a stub that tests can configure.
-vi.mock('./services/vault-namespace-mapper', () => ({
-  vaultNamespaceMapper: {
-    computeAccessibleNamespaces: vi.fn(),
-    computePageNamespaces: namespaceMapperComputePageNamespaces,
-  },
-}));
-
-vi.mock('./services/vault-page-update-handler', async (importOriginal) => ({
-  ...(await importOriginal()),
-  readStoredGrantState,
 }));
 
 vi.mock('./routes/vault-gateway', () => ({
@@ -146,7 +103,6 @@ vi.mock('~/server/models/page', () => ({
 // Import the SUT after the mocks are in place.
 // ---------------------------------------------------------------------------
 
-import type { PageUpdateManyEventExtras } from '~/server/events/page';
 import { configManager } from '~/server/service/config-manager';
 
 import {
@@ -168,17 +124,6 @@ import { vaultSettingsService } from './services/vault-settings-service';
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-// Stands in for the Page model: field access goes through prototype getters,
-// as on every hydrated Mongoose document.
-const DescendantPageModel = model(
-  'VaultIndexSpecDescendantPage',
-  new Schema({
-    path: String,
-    revision: Schema.Types.ObjectId,
-    grant: Number,
-  }),
-);
 
 function makeCrowiStub() {
   return {
@@ -226,645 +171,72 @@ async function flush() {
 // Tests
 // ---------------------------------------------------------------------------
 
-describe("initializeVaultFeature — 'updateMany' of descendants renamed page by page (v4)", () => {
-  const listedPagesRename: PageUpdateManyEventExtras = {
-    scope: 'listed-pages',
-    oldPagePathPrefix: '/a',
-    newPagePathPrefix: '/c',
-  };
+describe('initializeVaultFeature — page events', () => {
+  const pageId = new Types.ObjectId();
 
   beforeEach(() => {
+    process.removeAllListeners('SIGTERM');
+    process.removeAllListeners('SIGINT');
     vi.clearAllMocks();
     enableVaultSettings();
   });
 
-  it('relocates each listed page from its pre-rename path to its new path', async () => {
+  afterEach(() => {
+    process.removeAllListeners('SIGTERM');
+    process.removeAllListeners('SIGINT');
+  });
+
+  it('writes a place-pages instruction for a saved page', async () => {
     const crowi = makeCrowiStub();
     await initializeVaultFeature(crowi);
 
-    const pages = [
-      { _id: { toString: () => 'p1' }, path: '/a/x', revision: 'r1' },
-      { _id: { toString: () => 'p2' }, path: '/a/y/z', revision: 'r2' },
-    ];
+    crowi.events.page.emit('update', { _id: pageId }, null);
 
-    crowi.events.page.emit(
-      'updateMany',
-      pages,
-      { _id: 'u1' },
-      listedPagesRename,
-    );
-    await flush();
-
-    expect(dispatcherOnBulkOperation).not.toHaveBeenCalled();
-    expect(dispatcherOnPageChanged).not.toHaveBeenCalled();
-    expect(dispatcherOnPageRenamed).toHaveBeenCalledTimes(2);
-    expect(dispatcherOnPageRenamed).toHaveBeenCalledWith({
-      page: pages[0],
-      oldPath: '/a/x',
-      newPath: '/c/x',
-    });
-    expect(dispatcherOnPageRenamed).toHaveBeenCalledWith({
-      page: pages[1],
-      oldPath: '/a/y/z',
-      newPath: '/c/y/z',
+    expect(writeInstruction).toHaveBeenCalledWith({
+      op: 'place-pages',
+      payload: { pageIds: [pageId.toString()] },
     });
   });
 
-  it('does nothing when the payload is not an array (defensive)', async () => {
+  it('listens for pages written in bulk', async () => {
     const crowi = makeCrowiStub();
     await initializeVaultFeature(crowi);
 
-    crowi.events.page.emit(
-      'updateMany',
-      undefined,
-      { _id: 'u1' },
-      listedPagesRename,
-    );
-    crowi.events.page.emit(
-      'updateMany',
-      null,
-      { _id: 'u1' },
-      listedPagesRename,
-    );
-    await flush();
-
-    expect(dispatcherOnPageRenamed).not.toHaveBeenCalled();
-    expect(dispatcherOnBulkOperation).not.toHaveBeenCalled();
+    expect(crowi.events.page.listenerCount('pagesWrittenInBulk')).toBe(1);
   });
 
-  it('dispatches nothing when the event carries no rename extras', async () => {
+  it.each([
+    'renameFinished',
+    'descendantsGrantChanged',
+    'syncDescendantsUpdate',
+  ])('does not listen for %s', async (eventName) => {
     const crowi = makeCrowiStub();
     await initializeVaultFeature(crowi);
 
-    const pages = [
-      { _id: { toString: () => 'p1' }, path: '/x', revision: 'r1' },
-    ];
-    crowi.events.page.emit('updateMany', pages, { _id: 'u1' });
-    await flush();
-
-    expect(dispatcherOnPageChanged).not.toHaveBeenCalled();
-    expect(dispatcherOnPageRenamed).not.toHaveBeenCalled();
-    expect(dispatcherOnBulkOperation).not.toHaveBeenCalled();
+    expect(crowi.events.page.listenerCount(eventName)).toBe(0);
   });
 
-  it('does not subscribe to updateMany or renameFinished when vaultEnabled=false', async () => {
-    (
-      vaultSettingsService.getSettings as ReturnType<typeof vi.fn>
-    ).mockResolvedValue({
+  it('listens for no page event when the Vault is disabled', async () => {
+    vi.mocked(vaultSettingsService.getSettings).mockResolvedValue({
       enabled: false,
-      managerEndpoint: '',
-      managerInternalSecret: '',
+      managerEndpoint: 'http://vault-manager',
+      managerInternalSecret: 'secret',
     });
-
     const crowi = makeCrowiStub();
     await initializeVaultFeature(crowi);
 
-    const pages = [
-      { _id: { toString: () => 'p1' }, path: '/a/x', revision: 'r1' },
-    ];
-    crowi.events.page.emit(
-      'updateMany',
-      pages,
-      { _id: 'u1' },
-      listedPagesRename,
-    );
-    await flush();
-
-    expect(dispatcherOnPageRenamed).not.toHaveBeenCalled();
-    expect(crowi.events.page.listenerCount('renameFinished')).toBe(0);
+    expect(crowi.events.page.eventNames()).toEqual([]);
   });
 
-  it('logs a warning and does not throw when dispatcher.onPageRenamed rejects', async () => {
-    dispatcherOnPageRenamed.mockRejectedValueOnce(new Error('boom'));
-
+  it('stops writing instructions on shutdown', async () => {
     const crowi = makeCrowiStub();
     await initializeVaultFeature(crowi);
 
-    const pages = [
-      { _id: { toString: () => 'p1' }, path: '/a/x', revision: 'r1' },
-    ];
-
-    expect(() =>
-      crowi.events.page.emit(
-        'updateMany',
-        pages,
-        { _id: 'u1' },
-        listedPagesRename,
-      ),
-    ).not.toThrow();
-    await flush();
-
-    expect(loggerWarn).toHaveBeenCalledWith(
-      { err: expect.any(Error) },
-      'vault-dispatcher: error handling updateMany entry',
-    );
-  });
-});
-
-describe("initializeVaultFeature — 'renameFinished'", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    enableVaultSettings();
-  });
-
-  it('listens for the end of renames when the Vault is enabled', async () => {
-    const crowi = makeCrowiStub();
-    await initializeVaultFeature(crowi);
-
-    expect(crowi.events.page.listenerCount('renameFinished')).toBe(1);
-  });
-});
-
-describe('initializeVaultFeature — Stage 2 subscriptions (task 21.1-B)', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    enableVaultSettings();
-    namespaceMapperComputePageNamespaces.mockReturnValue({
-      current: ['public'],
-      previous: undefined,
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // 'rename' — single page
-  // -------------------------------------------------------------------------
-
-  describe("'rename' event", () => {
-    it('dispatches onPageRenamed with the page and old/new path', async () => {
-      const crowi = makeCrowiStub();
-      await initializeVaultFeature(crowi);
-
-      const page = {
-        _id: { toString: () => 'p1' },
-        path: '/new/path',
-        revision: { _id: { toString: () => 'rev-9' } },
-      };
-      crowi.events.page.emit('rename', {
-        page,
-        oldPath: '/old/path',
-        newPath: '/new/path',
-        user: { _id: 'u1' },
-      });
-      await flush();
-
-      // A single-page rename is a blob relocation, not a subtree move:
-      // it must NOT emit a rename-prefix.
-      expect(dispatcherOnBulkOperation).not.toHaveBeenCalled();
-      expect(dispatcherOnPageRenamed).toHaveBeenCalledTimes(1);
-      expect(dispatcherOnPageRenamed).toHaveBeenCalledWith({
-        page,
-        oldPath: '/old/path',
-        newPath: '/new/path',
-      });
-    });
-
-    it('skips when payload is missing required fields', async () => {
-      const crowi = makeCrowiStub();
-      await initializeVaultFeature(crowi);
-
-      // Legacy callers that emit without payload — must not crash, must not
-      // dispatch a rename.
-      crowi.events.page.emit('rename');
-      crowi.events.page.emit('rename', { oldPath: '/x', newPath: '/y' });
-      await flush();
-
-      expect(dispatcherOnPageRenamed).not.toHaveBeenCalled();
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // 'updateMany' — descendants renamed as a whole subtree (v5)
-  // -------------------------------------------------------------------------
-
-  describe("'updateMany' of a subtree rename", () => {
-    const pageIn = (id: string, namespaces: ReadonlyArray<string>) => ({
-      _id: { toString: () => id },
-      path: `/old/${id}`,
-      namespaces,
-    });
-
-    beforeEach(() => {
-      namespaceMapperComputePageNamespaces.mockImplementation(
-        (page: unknown) => ({
-          current:
-            page != null &&
-            typeof page === 'object' &&
-            'namespaces' in page &&
-            Array.isArray(page.namespaces)
-              ? page.namespaces
-              : [],
-          previous: undefined,
-        }),
-      );
-    });
-
-    const subtreeRename = (): PageUpdateManyEventExtras => ({
-      scope: 'subtree',
-      oldPagePathPrefix: '/old',
-      newPagePathPrefix: '/new',
-      operation: {},
-    });
-
-    /** Namespaces of every rename-prefix dispatched so far, in order. */
-    const renamePrefixNamespaces = (): string[] =>
-      dispatcherOnBulkOperation.mock.calls.flatMap(
-        ([event]) => event.namespaces,
-      );
-
-    it('dispatches one rename-prefix per namespace with the page-path prefixes, not per page', async () => {
-      const crowi = makeCrowiStub();
-      await initializeVaultFeature(crowi);
-
-      crowi.events.page.emit(
-        'updateMany',
-        [
-          pageIn('p1', ['public']),
-          pageIn('p2', ['public', 'group-eng']),
-          pageIn('p3', ['group-eng']),
-        ],
-        { _id: 'u1' },
-        subtreeRename(),
-      );
-      await flush();
-
-      expect(dispatcherOnPageChanged).not.toHaveBeenCalled();
-      expect(dispatcherOnPageRenamed).not.toHaveBeenCalled();
-      expect(dispatcherOnBulkOperation).toHaveBeenCalledWith({
-        type: 'rename-prefix',
-        namespaces: expect.any(Array),
-        oldPrefix: '/old',
-        newPrefix: '/new',
-      });
-      expect(renamePrefixNamespaces().sort()).toEqual(['group-eng', 'public']);
-    });
-
-    it('dispatches rename-prefix once per namespace across all batches of one operation, as soon as the namespace appears', async () => {
-      const crowi = makeCrowiStub();
-      await initializeVaultFeature(crowi);
-      const rename = subtreeRename();
-
-      crowi.events.page.emit(
-        'updateMany',
-        [pageIn('p1', ['public'])],
-        { _id: 'u1' },
-        rename,
-      );
-      await flush();
-      expect(renamePrefixNamespaces()).toEqual(['public']);
-
-      crowi.events.page.emit(
-        'updateMany',
-        [pageIn('p2', ['public'])],
-        { _id: 'u1' },
-        rename,
-      );
-      await flush();
-      expect(renamePrefixNamespaces()).toEqual(['public']);
-
-      crowi.events.page.emit(
-        'updateMany',
-        [pageIn('p3', ['public', 'group-eng'])],
-        { _id: 'u1' },
-        rename,
-      );
-      await flush();
-      expect(renamePrefixNamespaces()).toEqual(['public', 'group-eng']);
-    });
-
-    it('dispatches again for a later, separate rename with the same paths', async () => {
-      const crowi = makeCrowiStub();
-      await initializeVaultFeature(crowi);
-
-      crowi.events.page.emit(
-        'updateMany',
-        [pageIn('p1', ['public'])],
-        { _id: 'u1' },
-        subtreeRename(),
-      );
-      crowi.events.page.emit(
-        'updateMany',
-        [pageIn('p1', ['public'])],
-        { _id: 'u1' },
-        subtreeRename(),
-      );
-      await flush();
-
-      expect(renamePrefixNamespaces()).toEqual(['public', 'public']);
-    });
-  });
-
-  describe("'update' event carrying the previous grant state", () => {
-    it('hands the previous namespaces to the dispatcher', async () => {
-      const previousGrantState = {
-        grant: 1,
-        grantedGroups: [],
-        grantedUsers: [],
-      };
-      namespaceMapperComputePageNamespaces.mockImplementation(
-        (page: unknown) => ({
-          current: [
-            page != null &&
-            typeof page === 'object' &&
-            'grant' in page &&
-            page.grant === previousGrantState.grant
-              ? 'public'
-              : 'user-u1-only-me',
-          ],
-          previous: undefined,
-        }),
-      );
-      const crowi = makeCrowiStub();
-      await initializeVaultFeature(crowi);
-      const page = {
-        _id: { toString: () => 'p1' },
-        path: '/p1',
-        revision: 'rev1',
-        grant: 4,
-        grantedGroups: [],
-        grantedUsers: ['u1'],
-      };
-      readStoredGrantState.mockResolvedValue({
-        grant: 4,
-        grantedGroups: [],
-        grantedUsers: ['u1'],
-      });
-
-      crowi.events.page.emit(
-        'update',
-        page,
-        { _id: 'u1' },
-        {
-          previousGrant: previousGrantState.grant,
-          previousGrantedGroups: previousGrantState.grantedGroups,
-          previousGrantedUsers: previousGrantState.grantedUsers,
-        },
-      );
-      await flush();
-
-      expect(dispatcherOnPageChanged).toHaveBeenCalledExactlyOnceWith({
-        type: 'acl-change',
-        page: {
-          _id: page._id,
-          path: '/p1',
-          grant: 4,
-          grantedGroups: [],
-          grantedUsers: ['u1'],
-        },
-        previousNamespaces: ['public'],
-        revisionId: 'rev1',
-      });
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // 'descendantsGrantChanged' — bulk grant change
-  // -------------------------------------------------------------------------
-
-  describe("'descendantsGrantChanged' event", () => {
-    it('dispatches an acl-change per affected page with previous + current namespaces', async () => {
-      // First call returns the OLD namespaces (public), second call (post)
-      // returns NEW namespaces (group-eng) per page.
-      namespaceMapperComputePageNamespaces
-        .mockReturnValueOnce({ current: ['public'], previous: undefined }) // previousPageView for p1
-        .mockReturnValueOnce({ current: ['public'], previous: undefined }); // previousPageView for p2
-
-      const crowi = makeCrowiStub();
-      await initializeVaultFeature(crowi);
-
-      const pageDocs = [
-        { _id: { toString: () => 'p1' }, path: '/p1', revision: 'rev1' },
-        { _id: { toString: () => 'p2' }, path: '/p2', revision: 'rev2' },
-      ];
-
-      crowi.events.page.emit('descendantsGrantChanged', {
-        affectedPages: [
-          {
-            page: pageDocs[0],
-            previousGrant: 1, // public
-            previousGrantedGroups: [],
-            previousGrantedUsers: [],
-            newGrant: 5, // group
-            newGrantedGroups: ['g1'],
-            newGrantedUsers: [],
-          },
-          {
-            page: pageDocs[1],
-            previousGrant: 1,
-            previousGrantedGroups: [],
-            previousGrantedUsers: [],
-            newGrant: 5,
-            newGrantedGroups: ['g1'],
-            newGrantedUsers: [],
-          },
-        ],
-        user: { _id: 'u1' },
-      });
-      await flush();
-
-      expect(dispatcherOnPageChanged).toHaveBeenCalledTimes(2);
-      const first = dispatcherOnPageChanged.mock.calls[0][0] as Parameters<
-        typeof dispatcherOnPageChanged
-      >[0];
-      expect(first.type).toBe('acl-change');
-      expect(
-        (first as { previousNamespaces: ReadonlyArray<string> })
-          .previousNamespaces,
-      ).toEqual(['public']);
-      expect(first.revisionId).toBe('rev1');
-    });
-
-    it('dispatches the id and path of a page given as a Mongoose document', async () => {
-      const crowi = makeCrowiStub();
-      await initializeVaultFeature(crowi);
-      const pageDoc = new DescendantPageModel({
-        path: '/descendant',
-        revision: new Types.ObjectId(),
-        grant: 1,
-      });
-
-      crowi.events.page.emit('descendantsGrantChanged', {
-        affectedPages: [
-          {
-            page: pageDoc,
-            previousGrant: 1,
-            previousGrantedGroups: [],
-            previousGrantedUsers: [],
-            newGrant: 4,
-            newGrantedGroups: [],
-            newGrantedUsers: ['u1'],
-          },
-        ],
-        user: { _id: 'u1' },
-      });
-      await flush();
-
-      expect(dispatcherOnPageChanged).toHaveBeenCalledExactlyOnceWith({
-        type: 'acl-change',
-        page: {
-          _id: pageDoc._id,
-          path: '/descendant',
-          grant: 4,
-          grantedGroups: [],
-          grantedUsers: ['u1'],
-        },
-        previousNamespaces: ['public'],
-        revisionId: pageDoc.revision?.toString(),
-      });
-    });
-
-    it('does nothing for an empty affectedPages list', async () => {
-      const crowi = makeCrowiStub();
-      await initializeVaultFeature(crowi);
-
-      crowi.events.page.emit('descendantsGrantChanged', {
-        affectedPages: [],
-        user: { _id: 'u1' },
-      });
-      await flush();
-
-      expect(dispatcherOnPageChanged).not.toHaveBeenCalled();
-    });
-
-    it('does not crash on a malformed payload', async () => {
-      const crowi = makeCrowiStub();
-      await initializeVaultFeature(crowi);
-
-      expect(() =>
-        crowi.events.page.emit('descendantsGrantChanged'),
-      ).not.toThrow();
-      expect(() =>
-        crowi.events.page.emit('descendantsGrantChanged', {
-          affectedPages: null,
-        }),
-      ).not.toThrow();
-      await flush();
-
-      expect(dispatcherOnPageChanged).not.toHaveBeenCalled();
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // 'syncDescendantsDelete' — bulk descendant delete (recursive page delete)
-  // -------------------------------------------------------------------------
-
-  describe("'syncDescendantsDelete' event", () => {
-    it('dispatches a delete per descendant page so each is removed from the vault', async () => {
-      const crowi = makeCrowiStub();
-      await initializeVaultFeature(crowi);
-
-      const pages = [
-        { _id: { toString: () => 'p1' }, path: '/parent/child1' },
-        { _id: { toString: () => 'p2' }, path: '/parent/child2' },
-      ];
-
-      crowi.events.page.emit('syncDescendantsDelete', pages, { _id: 'u1' });
-      await flush();
-
-      expect(dispatcherOnPageChanged).toHaveBeenCalledTimes(2);
-      expect(dispatcherOnPageChanged).toHaveBeenCalledWith({
-        type: 'delete',
-        page: pages[0],
-      });
-      expect(dispatcherOnPageChanged).toHaveBeenCalledWith({
-        type: 'delete',
-        page: pages[1],
-      });
-    });
-
-    it('does nothing for an empty pages list', async () => {
-      const crowi = makeCrowiStub();
-      await initializeVaultFeature(crowi);
-
-      crowi.events.page.emit('syncDescendantsDelete', [], { _id: 'u1' });
-      await flush();
-
-      expect(dispatcherOnPageChanged).not.toHaveBeenCalled();
-    });
-
-    it('does not crash on a malformed payload', async () => {
-      const crowi = makeCrowiStub();
-      await initializeVaultFeature(crowi);
-
-      expect(() =>
-        crowi.events.page.emit('syncDescendantsDelete'),
-      ).not.toThrow();
-      expect(() =>
-        crowi.events.page.emit('syncDescendantsDelete', null, { _id: 'u1' }),
-      ).not.toThrow();
-      await flush();
-
-      expect(dispatcherOnPageChanged).not.toHaveBeenCalled();
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // 'deleteCompletely' — complete deletion without going through the trash
-  // -------------------------------------------------------------------------
-
-  describe("'deleteCompletely' event", () => {
-    it('dispatches a delete of the page as it was before the deletion', async () => {
-      const crowi = makeCrowiStub();
-      await initializeVaultFeature(crowi);
-
-      const page = { _id: { toString: () => 'p1' }, path: '/secret' };
-
-      crowi.events.page.emit('deleteCompletely', page, { _id: 'u1' });
-      await flush();
-
-      expect(dispatcherOnPageChanged).toHaveBeenCalledWith({
-        type: 'delete',
-        page,
-      });
-    });
-
-    it('dispatches a delete for a deletion by the system, which passes no user', async () => {
-      const crowi = makeCrowiStub();
-      await initializeVaultFeature(crowi);
-
-      const page = { _id: { toString: () => 'p1' }, path: '/user/gone' };
-
-      crowi.events.page.emit('deleteCompletely', page);
-      await flush();
-
-      expect(dispatcherOnPageChanged).toHaveBeenCalledWith({
-        type: 'delete',
-        page,
-      });
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // 'revert' — page put back from the trash
-  // -------------------------------------------------------------------------
-
-  describe("'revert' event", () => {
-    it('dispatches an update of the page put back, with its revision', async () => {
-      const crowi = makeCrowiStub();
-      await initializeVaultFeature(crowi);
-
-      const revision = new Types.ObjectId();
-      const trashed = new DescendantPageModel({
-        path: '/trash/a',
-        revision,
-        grant: 1,
-      });
-      const reverted = new DescendantPageModel({
-        _id: trashed._id,
-        path: '/a',
-        revision,
-        grant: 1,
-      });
-
-      crowi.events.page.emit('revert', trashed, reverted, { _id: 'u1' });
-      await flush();
-
-      expect(dispatcherOnPageChanged).toHaveBeenCalledTimes(1);
-      expect(dispatcherOnPageChanged).toHaveBeenCalledWith({
-        type: 'update',
-        page: reverted,
-        revisionId: revision.toString(),
-      });
-    });
+    process.emit('SIGTERM');
+    crowi.events.page.emit('update', { _id: pageId }, null);
+
+    expect(crowi.events.page.eventNames()).toEqual([]);
+    expect(writeInstruction).not.toHaveBeenCalled();
   });
 });
 

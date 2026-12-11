@@ -28,6 +28,7 @@
  */
 
 import crypto from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
@@ -36,19 +37,19 @@ import { afterAll, beforeAll } from 'vitest';
 
 import { createVaultGatewayRouter } from '~/features/growi-vault/server/routes/vault-gateway';
 import type { VaultBootstrapper } from '~/features/growi-vault/server/services/vault-bootstrapper';
-import type { VaultDispatcher } from '~/features/growi-vault/server/services/vault-dispatcher';
 
 import { getTestDbConfig } from '../mongo/test-db-config';
 import { seedVaultE2eFixture } from './seed';
 import { spawnVaultManager } from './spawn-vault-manager';
 
 // ---------------------------------------------------------------------------
-// Service handles — tests that need to drive the dispatcher / bootstrapper
-// directly (coalesce, null-revision regression) import these via the barrel.
+// Service handles — tests emit PageService events on `pageEvent`, which the
+// page notifier turns into instructions, and drive the bootstrapper directly
+// (null-revision regression).
 // ---------------------------------------------------------------------------
 
 export interface VaultE2eHandle {
-  readonly dispatcher: VaultDispatcher;
+  readonly pageEvent: EventEmitter;
   readonly bootstrapper: VaultBootstrapper;
 }
 
@@ -139,9 +140,9 @@ async function provisionVaultE2eFixture(): Promise<void> {
   // Drop the DB before anything connects so vault-manager opens its change
   // stream on a clean collection set. When CI uses a shared external MongoDB,
   // residual `pages` / `vault_instructions` / `vault_sync_state` documents
-  // from prior runs cause the bootstrapper to emit one instruction per stale
-  // page, blowing past the drain timeout. The vault E2E project doesn't run
-  // migrate-mongo, so a full drop is safe.
+  // from prior runs make the rebuild walk every stale page and leave old
+  // instructions pending, blowing past the drain timeout. The vault E2E
+  // project doesn't run migrate-mongo, so a full drop is safe.
   await mongoose.connection.dropDatabase();
 
   const internalSecret = crypto.randomBytes(32).toString('hex');
@@ -173,18 +174,17 @@ async function provisionVaultE2eFixture(): Promise<void> {
   const baseUrl = `http://127.0.0.1:${port}`;
 
   // Build service handles before bootstrap so tests can read them safely.
-  const { vaultNamespaceMapper } = await import(
-    '~/features/growi-vault/server/services/vault-namespace-mapper'
-  );
   const { createVaultBootstrapper } = await import(
     '~/features/growi-vault/server/services/vault-bootstrapper'
   );
-  const { createVaultDispatcher } = await import(
-    '~/features/growi-vault/server/services/vault-dispatcher'
+  const { createVaultPageNotifier } = await import(
+    '~/features/growi-vault/server/services/vault-page-notifier'
   );
   const bootstrapper = createVaultBootstrapper();
-  const dispatcher = createVaultDispatcher(vaultNamespaceMapper);
-  handle = { dispatcher, bootstrapper };
+  const pageEvent = new EventEmitter();
+  const notifier = createVaultPageNotifier({ pageEvent });
+  notifier.start();
+  handle = { pageEvent, bootstrapper };
 
   // The bootstrap rebuilds the vault, which also records the content format
   // version that clone requires.
@@ -202,6 +202,7 @@ async function provisionVaultE2eFixture(): Promise<void> {
   process.env.VAULT_E2E_FIXTURE_READY = '1';
 
   teardown = async (): Promise<void> => {
+    notifier.stop();
     await new Promise<void>((resolve, reject) => {
       server.close((err) => (err ? reject(err) : resolve()));
     });

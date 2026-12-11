@@ -109,7 +109,6 @@ export const CONFIG_KEYS = [
   'app:vaultReconcileMaxPagesPerAdminRequest',
   'app:vaultReconcileMaxConcurrentPerUser',
   'app:vaultReconcileMaxConcurrentSystem',
-  'app:vaultReconcileChunkSize',
   'app:vaultReconcileHistoryRetentionDays',
   'app:vaultReconcileRejectWhenBootstrapNotDone',
   'app:vaultReconcileAdminBypassCapacityLimit',
@@ -712,10 +711,6 @@ export const CONFIG_DEFINITIONS = {
   'app:vaultReconcileMaxConcurrentSystem': defineConfig<number>({
     envVarName: 'VAULT_RECONCILE_MAX_CONCURRENT_SYSTEM',
     defaultValue: 3,
-  }),
-  'app:vaultReconcileChunkSize': defineConfig<number>({
-    envVarName: 'VAULT_RECONCILE_CHUNK_SIZE',
-    defaultValue: 100,
   }),
   'app:vaultReconcileHistoryRetentionDays': defineConfig<number>({
     envVarName: 'VAULT_RECONCILE_HISTORY_RETENTION_DAYS',

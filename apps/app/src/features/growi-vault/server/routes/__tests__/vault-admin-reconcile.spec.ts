@@ -29,10 +29,6 @@ addCustomFunctionToResponse(express);
 // Module mocks — declared before imports so vi.mock() hoisting applies.
 // ---------------------------------------------------------------------------
 
-vi.mock('../../services/vault-namespace-mapper', () => ({
-  vaultNamespaceMapper: {},
-}));
-
 vi.mock('../../services/vault-bootstrapper', () => ({
   vaultBootstrapperFactory: vi.fn(() => mockBootstrapper),
 }));

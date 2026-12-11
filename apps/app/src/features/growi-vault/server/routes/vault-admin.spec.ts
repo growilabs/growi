@@ -8,10 +8,6 @@ import { createVaultAdminRouter } from './vault-admin';
 // Module mocks — declared before imports so vi.mock() hoisting applies.
 // ---------------------------------------------------------------------------
 
-vi.mock('../services/vault-namespace-mapper', () => ({
-  vaultNamespaceMapper: {},
-}));
-
 vi.mock('../services/vault-bootstrapper', async () => ({
   vaultBootstrapperFactory: vi.fn(() => mockBootstrapper),
   BootstrapAlreadyRunningError: (

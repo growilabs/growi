@@ -176,7 +176,7 @@
   - _Requirements: 5.3, 6.5, 9.2, 9.4_
 
 - [ ] 6. 古い仕組みを外して配線する
-- [ ] 6.1 apps/app の Vault の配線を新しい部品に切り替え、推し量りの仕組みを消す
+- [x] 6.1 apps/app の Vault の配線を新しい部品に切り替え、推し量りの仕組みを消す
   - Vault の初期化で、新しい知らせと定期の全件の突合を配線し、古い dispatcher と各ハンドラの購読を外す
   - rename gate、dispatcher、配下の改名・改名の終わり・保存・完全削除と復元のハンドラ、namespace ごとのため置き、namespace の対応づけ、再同期の orchestrator・権限の絞り込み・メモリ上の枠、ずれ検出、Vault の古い作りだけが使うリビジョンの ID の取り出しを、テストごと消す
   - E2E の準備処理（vault-manager と組み立てる部分）を新しい作りで組み立て直し、古い作りを確かめていた結合テスト（改名と権限の変更の競合、止まった改名、改名の再開、古い clone の E2E）を消す（置き換えはタスク 7.1）
@@ -238,3 +238,4 @@
 - 5.2: PR #12506 を取り込むときは、この branch の `bootstrap-runner.ts` と `bootstrap-runner.spec.ts` を採り、#12506 が足した `bootstrap preparation failures` の it.each（もう無い pageModel のメソッドをモックする）を消す。準備の失敗を failed にする意図は `the writer rejects` のケースが守っている。vault-manager の `models/vault-sync-state.ts` に残る `bootstrapCursor` の宣言は 6.3 で消す。
 - 5.3: 定期の全件の突合は、DB の最後の全体の突合（`findLatestFullRun`、作り直しは含まない）の `startedAt` と間隔から次の予定を決める（`full-reconcile-scheduler.ts` の `computeNextDueAt`。5.5 の「次の予定時刻」で使い、使わなければ消す）。作り直しの記録を予定の判定に入れていないので、bootstrap の直後に全件の突合が 1 回余分に走る（正しさには影響しない）。
 - 5.5: `bootstrap-runner.exclusive.integ.ts`（5.2 で足したもの）が、growi-vault 全体を流した 1 回だけ 3 件落ちた。その後 7 回は再現しなかった。原因は未決（推測では `waitingRunId()` と `vi.waitFor` が既定の 1 秒で待つため、重い負荷で時間切れになる）。また落ちたら出力を残し、制限時間を延ばさずに、`writeInstruction` を包んで runId を受け取って待つ形に直す。
+- 6.1: 古い作りの結合テストを消したので、7.1 で次の利用者から見える確かめを新しい作りで戻す。(a) 改名と重なって権限を狭めても一般の利用者の clone に写しが残らない（再開した改名で兄弟のパスへ・自分の配下へ、v4 の改名で読んだあと動かす前、動かしたあと反映の前）。(b) 止まった改名が古いパスに残したページの権限を狭めると clone から消え、改名を再開しても写しが残らない。(c) 止まった改名を再開したあと、全ページが新しいパスに最新の本文で並び、古いパスに何も残らない（BULK_REINDEX_SIZE+1 件、2 区切り）。(d) 本物の PageService の操作（配下の改名の複数の区切り・`$` を含むパス・元のパスへ戻す改名、ゴミ箱を通さない完全削除・改名中の完全削除・ゴミ箱からの復元、public と only-me の往復・本文だけの編集・リビジョンの衝突・ツリーに無いページの保存）。いまの E2E はイベントを手で emit しているので、7.1 では本物の PageService から notifier を通して vault-manager まで通す。

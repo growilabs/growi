@@ -133,8 +133,7 @@ export const createVaultAdminRouter = (
     reconcileService,
   } = deps;
 
-  // Resolve the bootstrapper: prefer injected, fall back to creating one from
-  // the default namespace mapper.
+  // Resolve the bootstrapper: prefer injected, fall back to a default one.
   const bootstrapper = injectedBootstrapper ?? vaultBootstrapperFactory();
 
   const router = express.Router();

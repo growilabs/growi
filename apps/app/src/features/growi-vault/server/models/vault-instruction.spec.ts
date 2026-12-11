@@ -5,8 +5,8 @@ import { VaultInstruction } from './vault-instruction';
 describe('VaultInstruction model', () => {
   it('creates instructions with abandonedAt set to null', () => {
     const instruction = new VaultInstruction({
-      op: 'reset-all',
-      payload: {},
+      op: 'rebuild',
+      payload: { runId: 'run-0' },
     });
 
     expect(instruction.abandonedAt).toBeNull();
@@ -81,32 +81,15 @@ describe('VaultInstruction model', () => {
     });
   });
 
-  describe('legacy ops', () => {
-    it.each([
-      'upsert',
-      'bulk-upsert',
-      'remove',
-      'rename-prefix',
-      'reset-all',
-    ] as const)('still accepts %s', (op) => {
-      const instruction = new VaultInstruction({ op, payload: {} });
+  it.each([
+    'upsert',
+    'bulk-upsert',
+    'remove',
+    'rename-prefix',
+    'reset-all',
+  ])('rejects the retired op %s', (op) => {
+    const instruction = new VaultInstruction({ op, payload: {} });
 
-      expect(instruction.validateSync()).toBeUndefined();
-    });
-
-    it('still stores a legacy payload', () => {
-      const instruction = new VaultInstruction({
-        op: 'bulk-upsert',
-        payload: {
-          namespace: 'public',
-          entries: [{ pageId: 'p', pagePath: '/p', revisionId: 'r' }],
-        },
-      });
-
-      expect(instruction.toObject().payload).toMatchObject({
-        namespace: 'public',
-        entries: [{ pageId: 'p', pagePath: '/p', revisionId: 'r' }],
-      });
-    });
+    expect(instruction.validateSync()).toBeDefined();
   });
 });

@@ -96,8 +96,9 @@ const resolvePatUser = async (
   pat: string,
 ): Promise<{ user: IUserHasId; scopes: ReadonlyArray<string> } | null> => {
   // We require the read:features:page scope for the lookup so an unscoped
-  // hash match alone cannot resolve a user. Scope-based namespace restriction
-  // is applied downstream by VaultNamespaceMapper (req 2.5).
+  // hash match alone cannot resolve a user. No scope-based namespace
+  // restriction is applied downstream (req 2.5; see the 5.1 note in
+  // growi-vault-page-placement's tasks.md).
   const tokenDoc = await AccessToken.findUserIdByToken(pat, [
     'read:features:page',
   ]);
