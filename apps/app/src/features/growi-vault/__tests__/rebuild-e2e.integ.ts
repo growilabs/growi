@@ -81,11 +81,14 @@ describe('a Vault written before the content format version', () => {
 
     const handle = getVaultE2eHandle();
     await handle.stopVaultManager();
-    await VaultSyncState.updateOne(
-      { _id: 'singleton' },
-      { $unset: { contentFormatVersion: '' } },
-    );
-    await handle.startVaultManager();
+    try {
+      await VaultSyncState.updateOne(
+        { _id: 'singleton' },
+        { $unset: { contentFormatVersion: '' } },
+      );
+    } finally {
+      await handle.startVaultManager();
+    }
   });
 
   afterAll(async () => {
@@ -93,6 +96,10 @@ describe('a Vault written before the content format version', () => {
   });
 
   it('refuses clones, saying the Vault must be rebuilt', async () => {
+    expect(await vaultManagerClient.getHealth()).toMatchObject({
+      formatVersion: VAULT_PLACEMENT_FORMAT_VERSION,
+      formatState: 'rebuild-required',
+    });
     expect(await vaultManagerComposeStatus()).toBe(503);
 
     const res = await probeClone();
@@ -125,22 +132,41 @@ describe('a Vault written before the content format version', () => {
     rebuild = handle.bootstrapper.wipeAndRebootstrap({
       triggerSource: 'admin-force-wipe',
     });
-    await vi.waitFor(
-      async () => {
-        expect((await syncState())?.bootstrapState).toBe('verifying');
-      },
-      { timeout: 30_000, interval: 100 },
-    );
+    try {
+      await vi.waitFor(
+        async () => {
+          expect((await syncState())?.bootstrapState).toBe('verifying');
+        },
+        { timeout: 30_000, interval: 100 },
+      );
 
-    const res = await probeClone();
+      const res = await probeClone();
 
-    expect(res.status).toBe(503);
-    expect(res.retryAfter).not.toBeNull();
-    expect(res.message).toMatch(/bootstrap in progress/);
-
-    await handle.startVaultManager();
+      expect(res.status).toBe(503);
+      expect(res.retryAfter).not.toBeNull();
+      expect(res.message).toMatch(/bootstrap in progress/);
+    } finally {
+      await handle.startVaultManager();
+    }
     await rebuild;
     expect((await syncState())?.bootstrapState).toBe('done');
+  });
+
+  it('reports matching versions to the admin screen once the rebuild is done', async () => {
+    expect(await vaultManagerClient.getHealth()).toMatchObject({
+      formatVersion: VAULT_PLACEMENT_FORMAT_VERSION,
+      formatState: 'ready',
+    });
+    const res = await fetch(`${VAULT_E2E_CONFIG.baseUrl}/vault-admin/status`);
+    expect(res.status).toBe(200);
+    const status: {
+      data: { managerFormatVersion: number | null; versionMismatch: boolean };
+    } = await res.json();
+
+    expect(status.data).toMatchObject({
+      managerFormatVersion: VAULT_PLACEMENT_FORMAT_VERSION,
+      versionMismatch: false,
+    });
   });
 
   it('serves clones of what the DB holds once the rebuild is done', async () => {

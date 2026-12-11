@@ -14,7 +14,8 @@
  *     DB fallback) by design, since they are security-sensitive.
  *  4. Build a real Crowi (models + PageService) and seed users/PATs/pages
  *     through it.
- *  5. Mount the vault gateway router on a local Express server (ephemeral port).
+ *  5. Mount the vault gateway router on a local Express server (ephemeral
+ *     port), and the admin router without its login checks.
  *  6. Start the page notifier on Crowi's page events, so PageService
  *     operations reach vault-manager as they do in the app.
  *  7. Run the bootstrapper (a rebuild by vault-manager) and wait for it and
@@ -35,6 +36,7 @@ import express from 'express';
 import mongoose from 'mongoose';
 import { afterAll, beforeAll, vi } from 'vitest';
 
+import { createVaultAdminRouter } from '~/features/growi-vault/server/routes/vault-admin';
 import { createVaultGatewayRouter } from '~/features/growi-vault/server/routes/vault-gateway';
 import type { VaultBootstrapper } from '~/features/growi-vault/server/services/vault-bootstrapper';
 import type Crowi from '~/server/crowi';
@@ -274,6 +276,9 @@ async function provisionVaultE2eFixture(): Promise<void> {
     '~/features/growi-vault/server/services/vault-instruction-writer'
   );
   const bootstrapper = createVaultBootstrapper();
+  // The admin routes without their login and admin checks, which need a
+  // session; the tests read what the admin screen is given.
+  app.use('/vault-admin', createVaultAdminRouter({ bootstrapper }));
   const writer = createHoldableWriter(writeInstruction);
   const notifier = createVaultPageNotifier({
     pageEvent: crowi.events.page,
