@@ -816,7 +816,7 @@ Independent of B4/B5.
   - _Boundary: PageLinkBackfillJob model, backfill run / page / skipped-pages_
   - _Depends: B3.7_
 
-- [ ] B3.9 Accept the run over skipped pages in the admin endpoints and the panel state
+- [x] B3.9 Accept the run over skipped pages in the admin endpoints and the panel state
   - POST start accepts the `skipped` scope: refused while a run is active and when no entry is
     recorded (a new refusal, apart from `already_complete`), accepted at any coverage; a date scope
     is still refused at `all`. GET adds the number of pages not indexed and of `over_cap` ones,
