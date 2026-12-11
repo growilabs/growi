@@ -381,7 +381,7 @@ stateDiagram-v2
 | VaultFormatGate | vault-manager サービス | 作り直しが要るかの判定 | 9.1 | vault_sync_state (P0) | Service |
 | InstructionProcessor / Watcher | vault-manager 入口 | 指示を振り分け、突合を積み直し、再試行の状態を書く | 2.3, 5.1, 5.3, 6.4, 7.4, 9.1 | PagePlacer, ReconcileRunner, VaultFormatGate (P0) | Batch, State |
 | VaultViewComposer / ComposeViewController | vault-manager 入口 | 読む人の情報で合成し、形式が合わないあいだは断る | 9.1, 9.4, 10.1 | ReaderNamespaces (P0) | API |
-| HealthController | vault-manager 入口 | 形式のバージョンと再試行の状態を返す | 5.3, 9.4 | vault_sync_state (P1) | API |
+| HealthController | vault-manager 入口 | 形式のバージョンと再試行の状態を返す | 5.3, 9.4 | VaultFormatGate, 再試行の状態（プロセスの中）(P1) | API |
 | PageChangeNotifier | apps/app サービス | イベント → 知らせ | 3.1–3.5, 3.7, 9.3 | InstructionWriter (P0) | Event |
 | InstructionWriter | apps/app サービス | 指示を書く（1 回だけやり直す） | 5.4, 3.7 | vault_instructions (P0) | Service |
 | PageService の `pagesWrittenInBulk` | GROWI 本体 | ページごとのイベントを出さずに書いた経路を知らせの元にする | 3.2–3.4 | — | Event |
@@ -710,7 +710,7 @@ export function loadFormatState(): Promise<void>; // on startup and after the re
 - `compose(reader)` は `readableNamespaces(reader)` で namespace を求めてから、今のアルゴリズムで合成する。
 
 #### HealthController（変更）
-- `GET /health` の応答に `formatVersion`（vault-manager が扱う形式のバージョン）、`formatState`（`ready` / `rebuild-required`）、`applyRetry` を足す。再試行中でも `status` は `ok`。
+- `GET /health` の応答に `formatVersion`（vault-manager が扱う形式のバージョン）、`formatState`（`ready` / `rebuild-required`）、`applyRetry` を足す。どれもプロセスの中に持つ値から返し、DB を読まない（liveness の確認を DB の遅れで落とさないため）。`applyRetry` は、同期の状態の欄と同じ場所・同じ間引きで更新する写し。再試行中でも `status` は `ok`。
 
 ### apps/app
 

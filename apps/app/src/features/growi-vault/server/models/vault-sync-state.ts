@@ -1,3 +1,4 @@
+import type { VaultApplyRetry } from '@growi/core/dist/interfaces/vault';
 import type mongoose from 'mongoose';
 import type { Document, Model } from 'mongoose';
 import { Schema } from 'mongoose';
@@ -20,14 +21,6 @@ export type BootstrapState =
   | 'failed'
   | 'retrying'
   | 'escalated';
-
-/** An instruction that keeps failing in vault-manager and is being retried. */
-export interface VaultApplyRetry {
-  op: string;
-  attempts: number;
-  since: Date;
-  lastError: string;
-}
 
 /**
  * Plain interface for the vault_sync_state singleton document.

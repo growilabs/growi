@@ -9,15 +9,22 @@
  *   1. MongoDB connection readyState === 1 (connected)
  *   2. Bare repo directory accessibility (fs.access on VAULT_REPO_PATH)
  *
- * Returns 200 { "status": "ok" } when all checks pass.
+ * Returns 200 { "status": "ok", formatVersion, formatState, applyRetry } when all
+ * checks pass; a retrying instruction does not make the status an error.
  * Returns 503 { "status": "error", "details": { ... } } when any check fails.
  */
 
 import fs from 'node:fs';
+import {
+  VAULT_PLACEMENT_FORMAT_VERSION,
+  type VaultManagerHealth,
+} from '@growi/core/dist/interfaces/vault';
 import { Controller, Get, Res } from '@tsed/common';
 import type { Response } from 'express';
 import mongoose from 'mongoose';
 
+import { currentApplyRetry } from '../services/instruction-retry-state.js';
+import { readFormatState } from '../services/vault-format-gate.js';
 import { getRepoPath } from '../services/vault-repo-storage.js';
 
 // ---------------------------------------------------------------------------
@@ -27,10 +34,6 @@ import { getRepoPath } from '../services/vault-repo-storage.js';
 interface HealthCheckDetails {
   readonly mongo: 'ok' | 'error';
   readonly bareRepo: 'ok' | 'error';
-}
-
-interface HealthOkResponse {
-  readonly status: 'ok';
 }
 
 interface HealthErrorResponse {
@@ -57,7 +60,13 @@ export class HealthController {
     const allOk = details.mongo === 'ok' && details.bareRepo === 'ok';
 
     if (allOk) {
-      const body: HealthOkResponse = { status: 'ok' };
+      const retry = currentApplyRetry();
+      const body: VaultManagerHealth = {
+        status: 'ok',
+        formatVersion: VAULT_PLACEMENT_FORMAT_VERSION,
+        formatState: readFormatState().kind,
+        applyRetry: retry && { ...retry, since: retry.since.toISOString() },
+      };
       res.status(200).json(body);
     } else {
       const body: HealthErrorResponse = { status: 'error', details };

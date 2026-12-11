@@ -1,4 +1,4 @@
-import type { VaultInstructionOp } from '@growi/core/dist/interfaces/vault';
+import type { VaultApplyRetry } from '@growi/core/dist/interfaces/vault';
 import mongoose, { type Document, type Model, Schema } from 'mongoose';
 
 // ResumeToken is an opaque object from the MongoDB driver.
@@ -13,14 +13,6 @@ type ResumeToken = InstanceType<typeof mongoose.mongo.Binary> | object;
  * vault-manager reads these but never writes them.
  */
 export type BootstrapState = 'pending' | 'running' | 'done' | 'failed';
-
-/** An instruction that keeps failing and is being retried. */
-export interface VaultApplyRetry {
-  readonly op: VaultInstructionOp;
-  readonly attempts: number;
-  readonly since: Date;
-  readonly lastError: string;
-}
 
 /**
  * The singleton document stored in vault_sync_state.

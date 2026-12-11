@@ -1,10 +1,10 @@
-import type { VaultInstructionOp } from '@growi/core/dist/interfaces/vault';
+import type {
+  VaultApplyRetry,
+  VaultInstructionOp,
+} from '@growi/core/dist/interfaces/vault';
 import { loggerFactory } from '@growi/logger';
 
-import {
-  type VaultApplyRetry,
-  VaultSyncStateModel,
-} from '../models/vault-sync-state.js';
+import { VaultSyncStateModel } from '../models/vault-sync-state.js';
 import { shouldReportRetry } from './instruction-failure-policy.js';
 
 const logger = loggerFactory('growi:vault-manager:instruction-retry-state');
@@ -20,6 +20,13 @@ export interface InstructionRetries {
   shown: string | null;
 }
 
+// The retry last shown, mirroring vault_sync_state.applyRetry (so it follows the
+// same thinning) but readable without a DB query, for /health.
+let shownRetry: VaultApplyRetry | null = null;
+
+/** The retry last shown to administrators, or null when none is. */
+export const currentApplyRetry = (): VaultApplyRetry | null => shownRetry;
+
 export const createInstructionRetries = (): InstructionRetries => ({
   byInstruction: new Map(),
   shown: null,
@@ -32,6 +39,7 @@ async function showRetry(
   retry: VaultApplyRetry | null,
 ): Promise<void> {
   retries.shown = instructionId;
+  shownRetry = retry;
   try {
     await VaultSyncStateModel.setApplyRetry(retry);
   } catch (err) {

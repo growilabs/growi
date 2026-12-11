@@ -124,8 +124,16 @@ logs, and use a value that cannot be guessed.
 
 ### Health check
 
-`GET /health` returns `200 {"status":"ok"}` once MongoDB is connected and the
-bare repository is accessible, and `503` with the failing check otherwise. It
+`GET /health` returns `200` once MongoDB is connected and the bare repository
+is accessible, and `503` with the failing check otherwise. The 200 body is
+
+```json
+{ "status": "ok", "formatVersion": 1, "formatState": "ready", "applyRetry": null }
+```
+
+`formatState` is `rebuild-required` until the vault content matches
+`formatVersion`, and `applyRetry` describes an instruction that keeps failing
+(`status` stays `ok` while it is retried). It
 requires no credentials, so it can be used as a Kubernetes liveness probe.
 
 
