@@ -40,7 +40,7 @@
 
 ### Out of Boundary
 - ビューの合成のアルゴリズム（パスと namespace の優先順でまとめる、木の正規化）。この spec は合成への入力（namespace の集まり）の求め方だけを変える。
-- git smart HTTP の配信、PAT 認証、利用者の所属グループを引くこと。
+- git smart HTTP の配信、PAT 認証、利用者の所属グループを引くこと（growi-vault-gateway）。PAT のスコープで読める namespace を絞ることは、いまは提供していない（growi-vault-gateway の要件 2.5、research.md の P23）。
 - squash と gc の作り。
 - bootstrap の状態機械の状態と遷移、再試行の間隔と回数、heartbeat。この spec は「状態機械が待つもの」を突合の記録に変えるだけ。
 - 手動の再同期の上限の値（範囲のページ数、同時に動かせる数、履歴の保存期間）。
@@ -64,6 +64,12 @@
 - GROWI 本体の `pages` の欄（`path`、`grant`、`grantedUsers`、`grantedGroups`、`revision`、`isEmpty`）の名前や意味を変えたとき（Prisma への移行を含む）。
 - page service がページを書き換えるのに、ページのイベントも `pagesWrittenInBulk` も出さない経路を足したとき（知らせの漏れになる）。
 - growi-vault-ha が指示の取り合いを入れるとき（配置の反映をページ単位で排他する必要がある）。
+
+ほかの spec と共有するもの（相手の spec の Revalidation Triggers も、この spec を指している）:
+- growi-vault-manager: 指示を 1 列で処理する順番（起動時とつなぎ直しのあとの drain、列の最後への積み直し）、`NamespaceStateNotRecordedError` と namespace ごとの排他、作り直しで Vault を消す手順（`wipeVault`）、`vault-repo-storage.ts` の木の読み書き、ビューの合成のアルゴリズム、squash と gc（配置先の一覧の `blobOid` が指す blob も `--prune=2.weeks.ago` で消えうる）、`VaultPathMapper.map`（配置先の規則が使う。変えるときは形式のバージョンを上げて作り直しを求める）を変えたとき。
+- growi-vault-gateway: 読む人の情報（`VaultReader`）の作り方（PAT から利用者を決める、内部と外部のグループの ID を引く）を変えたとき。PAT のスコープで読める namespace を絞るとき（growi-vault-gateway の要件 2.5。スコープを `VaultReader` に載せ、ReaderNamespaces で絞る形になる）。clone の受け付けの判定（`decideReadiness`）や、vault-manager の 409 を 503 で返す扱いを変えたとき。
+- growi-vault-resilience: bootstrap の状態機械の状態の名前と遷移を変えたとき（BootstrapRunner は `verifying` のあいだ突合の記録を待ち、`decideReadiness` と FullReconcileScheduler は状態の名前を読む）。bootstrap の再試行の方針を変えたとき（再試行のたびに `rebuild` を出し直し、`rebuild` はそれより前の未処理の指示を処理済みにする）。
+- growi-vault-reconcile: 手動の再同期の受け付けの順番、ページ数の上限（`maxPages` として指示に載る）、同時数の上限を変えたとき。同時数は、受け付けの記録の runId について、突合の記録の状態と処理待ちの `reconcile` の指示を読んで数える（research.md の P15）。起点のページの確かめ方（P14）や、一般の利用者に返す情報（要件 8.6）を変えたとき。
 
 ## Architecture
 
@@ -644,7 +650,7 @@ export function placeLoadedPages(
 - Errors: git やディスク、DB の一時的な障害は例外として投げる（呼び出し側が再試行する）。ページの側の理由では投げない。
 
 **Implementation Notes**
-- Integration: 排他は `withNamespaceLock`（再入できない）。`NamespaceStateNotRecordedError` は、ref が進んだあとの状態の記録だけを再試行する今の扱いをそのまま使う。
+- Integration: 排他は `withNamespaceLock`（再入できない）。`NamespaceStateNotRecordedError` は、記録されていない namespace をすべて持つ。呼び出し側（InstructionProcessor）は、その記録を終えてから反映をその場でやり直す（残りの namespace の書き込みと narrow がまだのことがあるため。やり直しは何度やっても同じ結果）。namespace ごとの commit の message は `vault: <namespace> place <N> pages`、本文に `operation: place-pages` と `changeCount: <書き換えの数>`。
 - Validation: 結合テストで、改名・権限の変更・完全削除・同じパスの重なりのあとに、木と一覧が一致することを確かめる。
 - Risks: 1 万ページの改名の時間。実装の最初に測る（research.md の Decision P4）。
 
@@ -695,7 +701,7 @@ export function loadFormatState(): Promise<void>; // on startup and after the re
 ### vault-manager の入口
 
 #### InstructionProcessor / InstructionWatcher（変更）
-- 失敗の方針: `place-pages`、`reconcile`、`rebuild` は諦めない。ただし、失敗した指示を列の先頭で再試行し続けず、待ってから同じ指示を列の最後へ積み直す（突合の続きと同じ仕組み）。配置の反映は順番によらず何度やっても同じ結果なので、先頭で待つ理由が無い。これで、毎回失敗する指示が 1 件あっても、ほかの指示と作り直しは進む。ref が進んだあとに状態の記録だけが失敗したとき（`NamespaceStateNotRecordedError`）は、DB を書くだけなので、今までどおりその場で再試行する。古い指示の種類（`upsert` など）は知らない種類として諦める（今の扱い）。
+- 失敗の方針: `place-pages`、`reconcile`、`rebuild` は諦めない。ただし、失敗した指示を列の先頭で再試行し続けず、待ってから同じ指示を列の最後へ積み直す（突合の続きと同じ仕組み）。配置の反映は順番によらず何度やっても同じ結果なので、先頭で待つ理由が無い。これで、毎回失敗する指示が 1 件あっても、ほかの指示と作り直しは進む。ref が進んだあとに状態の記録だけが失敗したとき（`NamespaceStateNotRecordedError`）は、その場で記録を終えてから、同じ指示の反映をやり直す（PagePlacer の Implementation Notes）。古い指示の種類（`upsert` など）は知らない種類として諦める（今の扱い）。
 - 作り直しの優先: `rebuild` を処理するとき、それより前に出た未処理の指示を、今の `supersedeUnprocessedBefore` で処理済みにする（作り直しが全ページを反映し直すので要らない）。毎回失敗する指示があっても、作り直しで必ず抜け出せる。
 - 形式の判定: `rebuild-required` のあいだ、`place-pages` は何もせずに処理済みにする。`reconcile` は突合の記録を `failed`（`rebuild-required`）にして処理済みにする（待っている側が止まったままにならない）。`rebuild` は反映する。
 - 突合と作り直し: 1 回の処理で `runReconcileStep` / `runRebuildStep` を 1 回呼ぶ。`continue` なら処理済みにせず、同じ指示 ID を列の最後に積み直す。`finished` なら処理済みにする。再起動したら、起動時の drain が未処理の指示として拾う（`abandonLegacyFailures` は attempts を書かない新しい指示には当たらない）。
@@ -901,5 +907,5 @@ erDiagram
 - vault-manager と apps/app を、この spec を入れた同じリリースにそろえて上げる。上げたあと、Vault は作り直すまで止まる（要件 9）。
 - 上げた直後: vault-manager は `contentFormatVersion` が無いので `rebuild-required`。apps/app は clone を断り、管理画面に作り直しを出す。残っていた古い指示（`upsert` など）は諦められる。
 - 管理者が作り直す: rebuild（消す手順で配置先の一覧も消え、`contentFormatVersion` が書かれる）→ 全体の突合 → bootstrap が `done`。
-- spec の引き継ぎ: この spec は、growi-vault-manager（冒頭の境界、要件 2・3・14・15）、growi-vault-gateway（要件 4 のうち、イベントから指示を作る部分）、growi-vault-resilience（ずれ検出と bootstrap が出す指示）、growi-vault-reconcile（再同期が出す指示、同時数の数え方）の約束を引き継いで残る sub-spec になる（`.claude/rules/spec-lifecycle.md` の standing spec）。最後のタスクで、引き継いだ節を各 spec から外して参照と Out of Boundary を残し、両側に Revalidation Triggers を足し、umbrella の `sub_specs` と roadmap を更新する。要件の番号は付け足すだけで、振り直さない。
+- spec の持ち分: この spec は umbrella `growi-vault` の sub-spec として残る（`.claude/rules/spec-lifecycle.md` の standing spec）。growi-vault-manager（冒頭の境界、指示の種類、逆引きを持たない前提、指示の失敗の方針）、growi-vault-gateway（イベントから指示を作る部分、namespace の規則、ビューの合成の受け渡しの形）、growi-vault-resilience（ずれ検出と、bootstrap が出す指示）、growi-vault-reconcile（再同期が出す指示、同時数の数え方）の約束はこの spec が持つ。各 spec の本文には、この spec への参照と Out of Boundary だけがある。各 spec の要件の番号は振り直していないので、外した受け入れ基準の番号には、この spec のどの要件が持つかが書いてある。
 - 前提: bootstrap の状態の管理の不具合（GitHub issue #12494）のうち、この spec の後も残るもの（`running` のまま残る、`stop()` が止めない、ローリング更新で `verifying` のまま止まる、409 の ERROR ログ、事後条件の記述）を、この spec を出す前に直す。ページを読み進める再開位置、途中の指示の諦め、`verifying` での読み直し、`verifying` 中の編集をずれ検出が見ない件は、この spec の作りで無くなる。

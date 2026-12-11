@@ -302,3 +302,22 @@ design を、再利用・簡素化・無駄な処理・直す深さの 4 つの�
 - 区切りの大きさ（500）: 直したあとの区切り 1 回は 0.5 秒以下（10 万ページでも同じ）。区切りを大きくしなくても、ほかの指示を待たせる時間は 1 秒未満。今の実装のままだと、10 万ページでは 1 回 30 秒ほどになる。
 - 同じ前方一致の書き方（`escapeStringForMongoRegex` の結果を `^` の後ろに付ける）を使っている、ほかの検索（範囲の指定の `scopePathFilter`、`pages` の `path` の検索など）も、`-` を含む範囲では、最初の `-` の手前までしかインデックスの範囲を絞れない。`escapeStringForMongoRegex` は、GROWI が `escape-string-regexp` を v5 に上げた 2021-07（v4.3.3）から `-` を `\x2d` に変えており、apps/app の前方一致にも同じ形がある。この spec では直さず、`@growi/core` の関数を別の PR で直し、取り込んだあとで計測をやり直す（2026-12-11、ユーザーが決定）。この測定では、全件（`all`）の範囲しか使っていないので、範囲を指定した突合の速さは測っていない。
 - **P15 の補足（5.4 のレビュー）**: 同時数は、受け付けの時点で数えてから指示と記録を書くので、同じ利用者の要求が並行して届くと、両方が上限の確認を通りうる（ゆるい上限）。前のプロセスの中の枠も複数台では守れておらず、vault-manager は指示を 1 件ずつ処理し、各突合は `maxPages` で抑えられるので、排他の仕組みは足さない。
+
+## Decision Updates at spec handover（2026-12-11、タスク 8）
+
+growi-vault-manager・growi-vault-gateway・growi-vault-resilience・growi-vault-reconcile から約束を移したときに決めたこと。
+
+- **新規 P23（growi-vault-gateway の要件 2.5）**: 「PAT のスコープを namespace の計算に反映する」は、提供していないものとして growi-vault-gateway に事実を書いた（この spec には移さない）。
+  - **根拠**: この spec の前も、apps/app の namespace の計算はスコープを受け取るだけで使っていなかった（master の `vault-namespace-mapper.ts` の `_scopes`。コメントは「MVP: scopes filtering not applied」）。いまも `vault-pat-auth.ts` は `req.vaultScopes` を置くが、読むところは無い。`VaultReader` にはスコープの欄が無い。要件 10.1 は、読める namespace の判定をこの spec の前と同じにすると決めている。
+  - **提供するとき**: apps/app がスコープから読める範囲を決めて `VaultReader` に載せ、vault-manager の ReaderNamespaces（`readableNamespaces`）で絞る形になる。`VaultReader` と規則の両方が変わるので、この spec と growi-vault-gateway の両方の Revalidation Triggers に当たる。
+- **新規 P24（growi-vault-reconcile の要件 2.3・2.4・2.7 と、この spec の P14・要件 8.6）**: 一般の利用者の権限で絞るのは、再同期の起点のページの確かめだけにした（P14）。
+  - growi-vault-reconcile の要件 2.3 は「編集権のあるページだけを対象にする」と書いていたが、master（#12512 の前から）のコードは、閲覧できるページ（「リンクを知っている人だけ」を除き、空のページを含む）で絞っていた。要件 2.3 は、コードのとおり「起点のページを閲覧できるか」で確かめる事実に書き直した。
+  - 要件 2.4（読めないページを除いて残りを処理する）は、要件 8.2（範囲の中のページを権限によらず反映する）が置き換えたので、この spec を指す。
+  - 要件 2.7（再同期できない起点は、存在しない起点と同じ `invalid-target` で断り、存在や `descendantCount` を返さない）は要件 8.6 と食い違わないので、growi-vault-reconcile に残した。
+
+## Open Questions（2026-12-11）
+
+利用者の判断が要るので、決めずに残す。
+
+- **PAT のスコープで読める範囲を絞るか**（P23）。絞るなら、どのスコープでどの namespace を読めるようにするかを決め、上の形で入れる。今は `read:features:page` を持つ PAT なら、その利用者が読めるページをすべて clone できる。
+- **手動の再同期の開始・完了・失敗を、audit log に記録し直すか**。apps/app の orchestrator を消したので、いま audit log に記録するのは受け付けで断ったとき（`vault.reconcile.rejected`）だけである。開始・完了・失敗は、突合の記録（`vault_reconcile_runs`）に残り、管理画面の履歴で見える。audit log に残すなら、vault-manager が書く突合の記録の終わりを apps/app がどう知るか（ポーリングか、change stream か）を決める必要がある。

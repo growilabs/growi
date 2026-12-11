@@ -209,7 +209,7 @@
   - _Depends: 6.2, 6.3_
   - _Requirements: 2.1, 2.2, 2.5, 3.2, 3.4, 4.2, 7.1, 7.2, 9.1, 9.5, 10.1, 10.2_
 
-- [ ] 8. 既存の spec から引き継いだ約束を移し、この spec を残る sub-spec として登録する
+- [x] 8. 既存の spec から引き継いだ約束を移し、この spec を残る sub-spec として登録する
   - growi-vault-manager（冒頭の境界、要件 2・3・14・15）、growi-vault-gateway（要件 4 のうち、イベントから指示を作る部分）、growi-vault-resilience（ずれ検出と bootstrap が出す指示）、growi-vault-reconcile（再同期が出す指示、同時数の数え方）から、引き継いだ節を外して、この spec への参照と Out of Boundary を残す
   - 両側に Revalidation Triggers を足す。要件の番号は付け足すだけで振り直さない
   - 各 spec の `spec.json` の `updated_at` を更新し、umbrella の roadmap のこの spec の状態を更新する
