@@ -1,5 +1,11 @@
 # @growi/core
 
+## 3.4.2
+
+### Patch Changes
+
+- [#12307](https://github.com/growilabs/growi/pull/12307) [`378b0bc`](https://github.com/growilabs/growi/commit/378b0bcc8fab3d243fd7416d505bdacc50309af8) Thanks [@mizozobu](https://github.com/mizozobu)! - Loosen the type parameter of `serializeUserSecurely`, `omitInsecureAttributes` and `IUserSerializedSecurely` to the attributes they actually read
+
 ## 3.4.1
 
 ### Patch Changes

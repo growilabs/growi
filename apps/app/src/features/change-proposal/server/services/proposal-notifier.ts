@@ -4,7 +4,6 @@ import mongoose from 'mongoose';
 import { SupportedAction, SupportedTargetModel } from '~/interfaces/activity';
 import { InAppNotificationStatuses } from '~/interfaces/in-app-notification';
 import type Crowi from '~/server/crowi';
-import { InAppNotification } from '~/server/models/in-app-notification';
 import Subscription from '~/server/models/subscription';
 import { UserStatus } from '~/server/models/user/conts';
 import loggerFactory from '~/utils/logger';
@@ -14,7 +13,7 @@ import type {
   ChangeProposalDocument,
   ChangeProposalNotificationSnapshot,
 } from '../../interfaces';
-import { selectNotifiedPageIds } from '../domain';
+import { collectCreatedPaths, selectNotifiedPageIds } from '../domain';
 import { pageModel } from './operation-handlers/page-model';
 
 const logger = loggerFactory(
@@ -59,11 +58,7 @@ const findDeletedCreatedPages = (
   if (original == null) {
     return [];
   }
-  const createdPaths = new Map(
-    original.operations.flatMap((op) =>
-      op.type === 'create' ? [[op.key, op.path] as const] : [],
-    ),
-  );
+  const createdPaths = collectCreatedPaths(original.operations);
   return proposal.operations.flatMap((op) => {
     if (op.type !== 'delete-completely' || op.status !== 'applied') {
       return [];
@@ -152,9 +147,8 @@ const buildNotificationInputs = async ({
       if (pages.length === 0) {
         return null;
       }
-      // The original requester may not be able to open the revert proposal (its
-      // deleted pages are shown to the reverter only), but always sees the
-      // original, where every reverted operation is recorded.
+      // The original requester is pointed at the original, where every operation
+      // they asked for is recorded together with whether it was reverted.
       const linked = isOriginalRequester
         ? { proposalId: original._id, entry: original.entry }
         : {};
@@ -192,9 +186,9 @@ export const createProposalNotifier = (crowi: Crowi): ProposalNotifier => ({
 
       // One document per recipient, since each carries its own snapshot.
       const createdAt = new Date();
-      await InAppNotification.insertMany(
-        inputs.map(({ user, snapshot }) => ({
-          user,
+      await prisma.inappnotifications.createMany({
+        data: inputs.map(({ user, snapshot }) => ({
+          userId: user,
           targetModel: SupportedTargetModel.MODEL_CHANGE_PROPOSAL,
           target: proposal._id,
           action,
@@ -203,8 +197,7 @@ export const createProposalNotifier = (crowi: Crowi): ProposalNotifier => ({
           snapshot: JSON.stringify(snapshot),
           activities: [activityId],
         })),
-        { ordered: false },
-      );
+      });
       await crowi.inAppNotificationService.emitSocketIo(
         inputs.map(({ user }) => user),
       );

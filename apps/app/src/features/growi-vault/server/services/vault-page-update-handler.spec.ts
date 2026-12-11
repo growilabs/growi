@@ -6,6 +6,7 @@ import {
   VaultInstruction,
   type VaultInstructionDocument,
 } from '../models/vault-instruction';
+import type { RenameGate } from './rename-gate';
 import { COALESCE_WINDOW_MS, createVaultDispatcher } from './vault-dispatcher';
 import {
   createVaultNamespaceMapper,
@@ -78,8 +79,21 @@ describe('createVaultPageUpdateHandler', () => {
     );
 
     const mapper = createVaultNamespaceMapper();
+    // No rename is running or stopped: the page is written where it is, by
+    // the grant the gate reads with its path.
+    const gate = mock<RenameGate>({
+      admit: async () =>
+        storedGrantState == null
+          ? { kind: 'gone' }
+          : {
+              kind: 'write',
+              pagePath: '/handler-spec/page',
+              grantState: storedGrantState,
+            },
+      renamesInProgress: async () => [],
+    });
     handle = createVaultPageUpdateHandler(
-      createVaultDispatcher(mapper),
+      createVaultDispatcher(mapper, gate),
       mapper,
       async () => storedGrantState,
     );
@@ -223,6 +237,7 @@ describe('createVaultPageUpdateHandler', () => {
 
   it('only upserts when the event carries no previous grant state', async () => {
     const page = buildPage({ grant: PageGrant.GRANT_PUBLIC });
+    storedGrantState = page;
 
     await handleAndFlush(page, undefined);
 

@@ -1202,73 +1202,73 @@
       "delete_completely": "完全删除页面"
     },
     "operation_status": {
-      "pending": "等待批准",
-      "applied": "已反映",
-      "failed": "失败",
-      "stale": "未反映（页面已先被更改）",
+      "pending": "等待应用",
+      "applied": "已应用",
+      "failed": "应用失败",
+      "stale": "未应用（页面已先被更改）",
       "skipped": "已跳过",
       "reverted": "已撤销",
       "revert_refused": "无法撤销"
     },
     "proposal_status": {
-      "pending": "等待批准",
-      "applied": "已反映",
-      "partially_applied": "部分已反映",
+      "pending": "等待应用",
+      "applied": "已应用",
+      "partially_applied": "部分已应用",
       "reverted": "已撤销",
       "partially_reverted": "部分已撤销",
-      "not_applied": "未反映",
-      "discarded": "已关闭，未反映其余部分",
+      "not_applied": "未应用",
+      "discarded": "已关闭，未应用其余部分",
       "expired": "已过期",
       "withdrawn": "已撤回"
     },
     "reason": {
-      "page_being_edited": "页面正在编辑中",
+      "page_being_edited": "页面正在协同编辑中",
       "page_operation_in_progress": "页面上有其他操作正在进行",
       "target_unavailable": "找不到目标页面",
       "path_occupied": "该路径已存在页面",
       "grant_not_assignable": "无法设置页面权限",
       "feature_disabled": "功能已关闭",
-      "operation_type_disabled": "此类操作已关闭",
-      "requester_not_allowed": "请求者无权执行此操作",
+      "operation_type_disabled": "此类变更操作已关闭",
+      "requester_not_allowed": "提案者无权执行此变更操作",
       "write_error": "写入更改失败",
       "not_revertible_state": "当前状态无法撤销",
-      "edited_after_apply": "反映后页面又被编辑过",
+      "edited_after_apply": "应用后页面又被编辑过",
       "has_children": "页面含有子页面",
-      "moved_after_apply": "反映后页面又被移动过",
+      "moved_after_apply": "应用后页面又被移动过",
       "original_path_occupied": "原路径已存在页面",
       "not_deletable": "没有删除该页面的权限",
       "apply_failed": "撤销失败",
-      "base_revision_changed": "反映前页面已被更改",
-      "skipped_by_requester": "请求者已跳过",
-      "discarded": "已关闭，未反映其余部分",
+      "base_revision_changed": "应用前页面已被更改",
+      "skipped_by_requester": "提案者已跳过",
+      "discarded": "已关闭，未应用其余部分",
       "expired": "已过期",
       "withdrawn": "已撤回"
     },
     "revert_refusal_reason": {
       "not_revertible_state": "当前状态无法撤销",
       "target_unavailable": "找不到目标页面",
-      "edited_after_apply": "反映后页面又被编辑过",
+      "edited_after_apply": "应用后页面又被编辑过",
       "has_children": "页面含有子页面",
-      "moved_after_apply": "反映后页面又被移动过",
+      "moved_after_apply": "应用后页面又被移动过",
       "original_path_occupied": "原路径已存在页面",
       "not_deletable": "没有删除该页面的权限",
       "page_operation_in_progress": "页面上有其他操作正在进行",
       "apply_failed": "撤销失败"
     },
     "lifecycle": {
-      "open": "等待批准",
+      "open": "进行中",
       "settled": "已完成",
-      "discarded": "已关闭，未反映其余部分",
+      "discarded": "已关闭，未应用其余部分",
       "expired": "已过期",
       "withdrawn": "已撤回"
     },
     "link": {
       "follow_up": "后续",
       "rework": "重新审视",
-      "based_on": "来源"
+      "based_on": "原始"
     },
     "achievement": {
-      "settled_with_percent": "已完成（完成度 {{percent}}%）"
+      "settled_with_percent": "已完成（应用率 {{percent}}%）"
     },
     "review_term": {
       "reviewer": "批准人",
@@ -1276,8 +1276,92 @@
       "reject": "驳回",
       "abstain": "弃权",
       "comment": "评论",
-      "purpose": "变更目的",
-      "decision": "决定"
+      "purpose": "Proposal 的目的",
+      "decision": "评审"
+    }
+  },
+  "change_proposal_viewer": {
+    "entry": {
+      "ai_chat": "AI 聊天",
+      "vault": "Vault",
+      "mcp": "MCP",
+      "revert": "撤销"
+    },
+    "mark": {
+      "change_proposal": "Change Proposal",
+      "revert": "撤销",
+      "tooltip": {
+        "change_proposal": "由 Change Proposal 所做的更改",
+        "revert": "通过撤销 Change Proposal 所做的更改"
+      }
+    },
+    "list": {
+      "title": "Change Proposal",
+      "tab": {
+        "mine": "我的 Change Proposal",
+        "applied": "已应用"
+      },
+      "empty": "没有 Change Proposal",
+      "load_more": "加载更多",
+      "show_more_pages": "显示更多",
+      "no_more": "没有更多了",
+      "error": "无法加载列表"
+    },
+    "detail": {
+      "not_found": "未找到该 Change Proposal",
+      "error": "无法加载 Change Proposal",
+      "requested_by": "提案者",
+      "entry": "来源",
+      "model": "模型",
+      "created_at": "创建时间",
+      "last_applied_at": "最后应用时间",
+      "reverts": "撤销的对象",
+      "operations": "变更操作"
+    },
+    "remaining_operations": {
+      "title": "未应用的变更操作"
+    },
+    "per_page_notifications": {
+      "enabled": "逐页通知：发送",
+      "disabled": "逐页通知：不发送"
+    },
+    "operation": {
+      "page_gone": "该页面已不存在",
+      "revertible": "可以撤销",
+      "reverted_by": "撤销它的 Change Proposal",
+      "show_diff": "显示差异",
+      "hide_diff": "隐藏差异",
+      "diff_unavailable": "无法显示差异",
+      "diff_loading": "正在加载差异"
+    },
+    "revert_all": {
+      "button": "撤销所有可撤销的操作",
+      "confirm_title": "要撤销以下页面吗？",
+      "confirm_description": "将撤销以下页面。",
+      "confirm_submit": "撤销",
+      "error": "撤销失败",
+      "result_title": "撤销结果"
+    },
+    "revert_result": {
+      "in_progress": "处理中",
+      "not_targeted": "未包含在撤销中",
+      "timed_out": "撤销仍在服务器上进行。请稍后重新加载此页面查看结果。"
+    },
+    "revert_request": {
+      "button": "请提案者撤销",
+      "modal_title": "请提案者撤销此 Change Proposal",
+      "message_label": "留言（可选）",
+      "message_too_long": "留言过长",
+      "submit": "发送请求",
+      "result": {
+        "sent": "请求已发送",
+        "not_found": "未找到该 Change Proposal",
+        "too_long": "留言过长",
+        "recently_sent": "刚刚已发送过请求。请稍后再试。",
+        "own_proposal": "无法对自己的 Change Proposal 发送请求",
+        "requester_unavailable": "无法向提案者发送通知",
+        "error": "发送请求失败"
+      }
     }
   },
   "plantuml": {

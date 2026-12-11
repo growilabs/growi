@@ -17,6 +17,12 @@ import type { VaultInstructionModel } from '~/features/growi-vault/server/models
 import type { VaultReconcileLogModel } from '~/features/growi-vault/server/models/vault-reconcile-log';
 import loggerFactory from '~/utils/logger';
 
+import { createAdmittedNamespaceBuffers } from '../admitted-namespace-buffers';
+import type { RenameGate } from '../rename-gate';
+import type {
+  PageGrantState,
+  VaultNamespaceMapper,
+} from '../vault-namespace-mapper';
 import type { ReconcileTargetType } from './reconcile-history-store';
 
 const logger = loggerFactory(
@@ -37,12 +43,6 @@ const ACTION_RECONCILE_PARTIAL_ACL_FILTERED =
 // Internal types
 // ---------------------------------------------------------------------------
 
-interface BulkUpsertEntry {
-  pageId: string;
-  pagePath: string;
-  revisionId: string;
-}
-
 interface ActivityData {
   action: string;
   user: null;
@@ -53,7 +53,7 @@ interface ActivityData {
 type CreateActivity = (activityData: ActivityData) => Promise<unknown>;
 
 // Minimal page shape required by this module (lean() result)
-interface StreamedPage {
+interface StreamedPage extends PageGrantState {
   _id: { toString(): string };
   path?: string | null;
   revision?: { toString(): string } | null;
@@ -96,13 +96,11 @@ export interface ReconcileOrchestratorDeps {
   /** VaultInstruction model — write only, bulk-upsert op. */
   vaultInstruction: Pick<VaultInstructionModel, 'create'>;
   /** Namespace mapper — computes ACL-based namespaces for a page. */
-  vaultNamespaceMapper: {
-    computePageNamespaces(page: StreamedPage): {
-      current: ReadonlyArray<string>;
-    };
-  };
+  vaultNamespaceMapper: Pick<VaultNamespaceMapper, 'computePageNamespaces'>;
   /** VaultReconcileLog model — lifecycle record persistence. */
   vaultReconcileLog: Pick<VaultReconcileLogModel, 'updateOne'>;
+  /** Decides whether each streamed page may be written now, and at which path. */
+  renameGate: Pick<RenameGate, 'admitMany'>;
   /** Optional audit log factory. */
   createActivity?: CreateActivity;
   /** Max entries per bulk-upsert instruction per namespace. */
@@ -121,6 +119,7 @@ export function createReconcileOrchestrator(
     vaultInstruction,
     vaultNamespaceMapper,
     vaultReconcileLog,
+    renameGate,
     createActivity,
     chunkSize,
   } = deps;
@@ -128,32 +127,6 @@ export function createReconcileOrchestrator(
   // -------------------------------------------------------------------------
   // Internal helpers
   // -------------------------------------------------------------------------
-
-  /** Flush a single namespace buffer as a bulk-upsert instruction. */
-  async function flushNamespaceBuffer(
-    namespace: string,
-    entries: BulkUpsertEntry[],
-  ): Promise<void> {
-    if (entries.length === 0) return;
-    await vaultInstruction.create({
-      op: 'bulk-upsert',
-      payload: { namespace, entries },
-      issuedAt: new Date(),
-    });
-  }
-
-  /** Flush all non-empty namespace buffers. */
-  async function flushAllBuffers(
-    buffers: Map<string, BulkUpsertEntry[]>,
-  ): Promise<void> {
-    for (const [namespace, entries] of buffers.entries()) {
-      if (entries.length > 0) {
-        // biome-ignore lint/performance/noAwaitInLoops: sequential flush preserves instruction order
-        await flushNamespaceBuffer(namespace, entries);
-        buffers.set(namespace, []);
-      }
-    }
-  }
 
   /** Emit an audit activity; no-op when createActivity is not provided. */
   async function emitAudit(
@@ -211,7 +184,20 @@ export function createReconcileOrchestrator(
       .cursor();
 
     let processedCount = 0;
-    const namespaceBuffers = new Map<string, BulkUpsertEntry[]>();
+    // The gate decides each namespace's pages right before they are inserted
+    // (see growi-vault-reconcile design.md, ReconcileOrchestrator).
+    const namespaceBuffers = createAdmittedNamespaceBuffers({
+      renameGate,
+      namespaceMapper: vaultNamespaceMapper,
+      chunkSize,
+      insert: async (namespace, entries) => {
+        await vaultInstruction.create({
+          op: 'bulk-upsert',
+          payload: { namespace, entries: [...entries] },
+          issuedAt: new Date(),
+        });
+      },
+    });
 
     try {
       // Step 4–6: Stream pages
@@ -248,36 +234,18 @@ export function createReconcileOrchestrator(
           continue;
         }
 
-        // Compute namespaces for this page
-        const { current: namespaces } =
-          vaultNamespaceMapper.computePageNamespaces(page as never);
-
-        const entry: BulkUpsertEntry = {
-          pageId: page._id.toString(),
-          pagePath: page.path ?? '',
-          revisionId: page.revision.toString(),
-        };
-
-        // Accumulate in per-namespace buffers
-        for (const ns of namespaces) {
-          let buf = namespaceBuffers.get(ns);
-          if (buf == null) {
-            buf = [];
-            namespaceBuffers.set(ns, buf);
-          }
-          buf.push(entry);
-
-          // Step 5: Flush when buffer reaches chunkSize
-          if (buf.length >= chunkSize) {
-            // biome-ignore lint/performance/noAwaitInLoops: sequential flush preserves instruction order
-            await flushNamespaceBuffer(ns, buf);
-            namespaceBuffers.set(ns, []);
-          }
-        }
+        await namespaceBuffers.add(
+          {
+            pageId: page._id.toString(),
+            pagePath: page.path ?? '',
+            revisionId: page.revision.toString(),
+          },
+          page,
+        );
       }
 
       // Step 7: Flush remaining buffers after stream ends
-      await flushAllBuffers(namespaceBuffers);
+      await namespaceBuffers.flushAll();
 
       const completedAt = new Date();
       const durationMs = completedAt.getTime() - startedAt.getTime();

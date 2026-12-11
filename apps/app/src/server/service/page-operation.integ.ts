@@ -133,4 +133,75 @@ describe('PageOperationService at server startup', () => {
       [`${PageActionType.Rename}/${PageActionStage.Sub}`],
     );
   });
+
+  describe('a rename stopped by the restart', () => {
+    const HOUR_MS = 60 * 60 * 1000;
+
+    const createSubRecord = (
+      actionType: PageActionType,
+      fromPath: string,
+      unprocessableExpiryDate: Date,
+    ) =>
+      PageOperation.create({
+        actionType,
+        actionStage: PageActionStage.Sub,
+        fromPath,
+        toPath: `${fromPath}-moved`,
+        page,
+        user: { _id: user._id },
+        options: {},
+        unprocessableExpiryDate,
+      });
+
+    const expiryOf = async (fromPath: string): Promise<number | undefined> =>
+      (
+        await PageOperation.findOne({ fromPath })
+      )?.unprocessableExpiryDate?.getTime();
+
+    it('brings the expiry of an expired rename back to now', async () => {
+      await createSubRecord(
+        PageActionType.Rename,
+        '/page-op-startup/rename-stopped',
+        new Date(Date.now() - HOUR_MS),
+      );
+
+      const before = Date.now();
+      await crowi.setupPageService();
+      const after = Date.now();
+
+      const expiry = await expiryOf('/page-op-startup/rename-stopped');
+      expect(expiry).toBeGreaterThanOrEqual(before);
+      expect(expiry).toBeLessThanOrEqual(after);
+    });
+
+    it('leaves a rename whose expiry is still ahead untouched, as another process is running it', async () => {
+      const ahead = new Date(Date.now() + HOUR_MS);
+      await createSubRecord(
+        PageActionType.Rename,
+        '/page-op-startup/rename-running',
+        ahead,
+      );
+
+      await crowi.setupPageService();
+
+      expect(await expiryOf('/page-op-startup/rename-running')).toBe(
+        ahead.getTime(),
+      );
+    });
+
+    it('leaves an expired second-stage record of another operation untouched', async () => {
+      const expired = new Date(Date.now() - HOUR_MS);
+      await createSubRecord(
+        PageActionType.Duplicate,
+        '/page-op-startup/duplicate-sub',
+        expired,
+      );
+
+      await crowi.setupPageService();
+
+      expect(await expiryOf('/page-op-startup/duplicate-sub')).toBe(
+        expired.getTime(),
+      );
+    });
+  });
 });

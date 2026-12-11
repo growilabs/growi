@@ -82,6 +82,21 @@ Extension（既存 bulk-export への統合）。対象は bulk-export の **サ
   シンタックスハイライト配色, drawio/lsx/mermaid/plantuml/attachment-refs。忠実なコールアウト等は
   React SSR ベースの収れんで扱う。
 
+> **Decision**: ページ由来の参照の遮断は pdf-converter 側（リクエスト interception）で行い、sanitize
+> 側の `iframe` / `video` 除去は補助とする。理由: `file://` で開いたページの参照は `img` の `src` や
+> `style` の `url()` からも発生し、タグの除去では塞ぎきれない。取得の可否を決められるのは、実際に
+> 取得する変換サーバーだけである。
+
+> **Decision**: 許可するのは当該ジョブの HTML ディレクトリ配下と `data:` URI のみとし、外部 URL の画像も
+> 遮断する。理由: 共有 CSS の `url()` はすべて `data:`、添付画像はジョブ配下に取り込み済みで、正常系は
+> この 2 種で完結する。「画像だけ通す」は判定が増え、変換サーバーから内部アドレスへ到達する経路を残す。
+> 外部画像が必要になった時点で、許可先を設定として足す。
+
+> **Decision**: `iframe` / `video` を除くのは html 出力だけで、text 出力は Web の許可リストのままとする。
+> 理由: text 出力はインラインコメントのアンカー文字列を Web 表示と同じ解釈で得るためのもので、HTML
+> として描画されず、何も取得しない。除外タグは `sanitize-schema.ts` に出力種別ごとのデータとして宣言し、
+> 許可リスト本体（`recommended-whitelist.ts`）は Web と共有したままにする。
+
 ### I-table. テーブルの枠線は add-class（Bootstrap クラス）由来
 - **Finding**: [_wiki.scss](../../../apps/app/src/styles/organisms/_wiki.scss#L120) の `.wiki table` は
   **`font-size: 0.95em` のみ**で枠線を持たない。GROWI の表の枠線・ヘッダ背景・セル余白は Web レンダラの
@@ -107,7 +122,8 @@ Extension（既存 bulk-export への統合）。対象は bulk-export の **サ
 ## Boundary Decisions
 
 - **Owns**: bulk-export サーバ側変換パイプライン・注入 CSS（`.wiki` ラップ、job ごとの共有スタイルシート）・
-  drift テスト・pdf-converter の HTML 読み込み機構（相対 `<link>` 解決のための `goto(file://)` と `*.html` 走査）。
+  drift テスト・pdf-converter の HTML 読み込み機構（相対 `<link>` 解決のための `goto(file://)` と `*.html` 走査、
+  `file://` で開いたページが取得できるリソースの制限）。
 - **Out**: Web/クライアントレンダラの挙動変更（drift テスト用の参照を除く）、ローカルプラグインの再実装（コピー）や
   独自インライン変換、色付きコールアウト描画、ESM 化、dedup キャッシュ無効化、pdf-converter のその他内部
   （Puppeteer 起動・フォント・PDF オプション等）。
