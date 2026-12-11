@@ -76,9 +76,7 @@ import { prisma } from '~/utils/prisma';
 import {
   capturePreviousGrantState,
   emitPagesWrittenInBulk,
-  type PageRenameFinishedEvent,
   type PageUpdateEventExtras,
-  type PageUpdateManyEventExtras,
 } from '../../events/page';
 import type { ObjectIdLike } from '../../interfaces/mongoose-utils';
 import { PathAlreadyExistsError } from '../../models/errors';
@@ -148,6 +146,11 @@ const expectedGrantForSave = (
         grantedUsers: extras.previousGrantedUsers,
       }
     : undefined;
+
+type RenamePathPrefixes = {
+  readonly oldPagePathPrefix: string;
+  readonly newPagePathPrefix: string;
+};
 
 class PageService implements IPageService {
   crowi: Crowi;
@@ -807,9 +810,8 @@ class PageService implements IPageService {
         },
       });
     }
-    // Carry the old path / new path so that subscribers (e.g. growi-vault) can
-    // propagate the rename without re-querying state. Existing subscribers that
-    // ignore arguments are unaffected.
+    // Carry the old path / new path for subscribers that need them. Existing
+    // subscribers that ignore arguments are unaffected.
     this.pageEvent.emit('rename', {
       page: renamedPage ?? page,
       oldPath: page.path,
@@ -860,7 +862,6 @@ class PageService implements IPageService {
     renamedPage,
     pageOpId: ObjectIdLike,
     activity?,
-    descendantsEventScope: PageUpdateManyEventExtras['scope'] = 'subtree',
   ): Promise<void> {
     const Page = mongoose.model<IPage, PageModel>('Page');
 
@@ -877,7 +878,6 @@ class PageService implements IPageService {
         user,
         options,
         descendantsSubscribedSets,
-        descendantsEventScope,
       );
       const descendantsSubscribedUsers = Array.from(
         descendantsSubscribedSets,
@@ -925,32 +925,7 @@ class PageService implements IPageService {
       await Page.removeLeafEmptyPagesRecursively(page.parent);
     }
 
-    const deletedPageOp = await PageOperation.findByIdAndDelete(pageOpId);
-    // Emitted only after the deletion: see growi-vault-gateway design.md (PageService Event Contract)
-    if (deletedPageOp != null) {
-      this.emitRenameFinished(deletedPageOp, newPagePathSanitized);
-    }
-  }
-
-  private emitRenameFinished(
-    deletedPageOp: PageOperationDocument,
-    toPath: string,
-  ): void {
-    const changedPageIds = deletedPageOp.changedPageIds ?? [];
-    if (changedPageIds.length === 0) {
-      return;
-    }
-    const event: PageRenameFinishedEvent = {
-      fromPath: deletedPageOp.fromPath,
-      toPath,
-      changedPageIds: changedPageIds.map((id) => id.toString()),
-    };
-    // The rename has already completed; a failing listener must not fail it.
-    try {
-      this.pageEvent.emit('renameFinished', event);
-    } catch (err) {
-      logger.error('A renameFinished listener failed', err);
-    }
+    await PageOperation.findByIdAndDelete(pageOpId);
   }
 
   async resumeRenameSubOperation(
@@ -970,9 +945,9 @@ class PageService implements IPageService {
 
     const { page, fromPath, toPath, options, user } = pageOp;
 
-    // So the rename gate treats a stopped rename as running from its first
-    // batch. Here, not at boot: a record extended before its caller loads it
-    // fails isProcessable() (growi-vault-gateway research.md, Decision 13).
+    // Mark the resumed record as running right away, so a second resume (API
+    // or boot) is refused by isProcessable() before autoUpdateExpiryDate first
+    // extends it.
     // A failure must not stop the resume, nor the boot loop resuming the rest.
     try {
       await PageOperation.extendExpiryDate(pageOp._id);
@@ -1021,7 +996,6 @@ class PageService implements IPageService {
       renamedPage,
       pageOpId,
       activity,
-      'resumed-subtree',
     );
     const ancestorsPaths =
       this.crowi.pageOperationService.getAncestorsPathsByFromAndToPath(
@@ -1264,7 +1238,7 @@ class PageService implements IPageService {
     pages,
     user,
     options,
-    rename: PageUpdateManyEventExtras,
+    rename: RenamePathPrefixes,
   ) {
     const Page = mongoose.model<IPage, PageModel>('Page');
 
@@ -1324,15 +1298,14 @@ class PageService implements IPageService {
       pageRedirectsToCreate,
     );
 
-    // Optional 4th arg: subscribers that only read (pages, user) are unaffected.
-    this.pageEvent.emit('updateMany', pages, user, rename);
+    this.pageEvent.emit('updateMany', pages, user);
   }
 
   private async renameDescendantsV4(
     pages,
     user,
     options,
-    rename: PageUpdateManyEventExtras,
+    rename: RenamePathPrefixes,
   ) {
     const pageCollection = mongoose.connection.collection('pages');
     const { updateMetadata, createRedirectPage } = options;
@@ -1381,7 +1354,7 @@ class PageService implements IPageService {
       pageRedirectsToCreate,
     );
 
-    this.pageEvent.emit('updateMany', pages, user, rename);
+    this.pageEvent.emit('updateMany', pages, user);
   }
 
   private async renameDescendantsWithStream(
@@ -1390,7 +1363,6 @@ class PageService implements IPageService {
     user,
     options,
     descendantsSubscribedSets: Set<unknown>,
-    descendantsEventScope: PageUpdateManyEventExtras['scope'] = 'subtree',
   ) {
     const factory = new PageCursorsForDescendantsFactory(
       user,
@@ -1403,14 +1375,10 @@ class PageService implements IPageService {
 
     const batchStream = createBatchStream(BULK_REINDEX_SIZE);
 
-    const prefixes = {
+    const rename: RenamePathPrefixes = {
       oldPagePathPrefix: targetPage.path,
       newPagePathPrefix: newPagePathSanitized,
     };
-    const rename: PageUpdateManyEventExtras =
-      descendantsEventScope === 'listed-pages'
-        ? { scope: 'listed-pages', ...prefixes }
-        : { scope: descendantsEventScope, ...prefixes, operation: {} };
 
     const renameDescendants = this.renameDescendants.bind(this);
     const pageEvent = this.pageEvent;
@@ -1469,8 +1437,7 @@ class PageService implements IPageService {
     );
     const batchStream = createBatchStream(BULK_REINDEX_SIZE);
 
-    const rename: PageUpdateManyEventExtras = {
-      scope: 'listed-pages',
+    const rename: RenamePathPrefixes = {
       oldPagePathPrefix: targetPage.path,
       newPagePathPrefix: newPagePathSanitized,
     };
@@ -2754,19 +2721,7 @@ class PageService implements IPageService {
   ): Promise<void> {
     const Page = mongoose.model<IPage, PageModel>('Page');
     const operations: any = [];
-    // Snapshot the old grant state per affected page so downstream subscribers
-    // (e.g. growi-vault) can compute previous namespaces after the bulkWrite.
-    // The in-memory `childPage` objects are not mutated by the bulkWrite, but
-    // we capture explicitly to keep the contract self-describing.
-    const affectedPages: Array<{
-      page: PageDocument;
-      previousGrant: PageGrant;
-      previousGrantedGroups: IGrantedGroup[];
-      previousGrantedUsers: PageDocument['grantedUsers'];
-      newGrant: PageGrant;
-      newGrantedGroups: IGrantedGroup[];
-      newGrantedUsers: PageDocument['grantedUsers'];
-    }> = [];
+    const affectedPageIds: string[] = [];
 
     pages.forEach((childPage) => {
       let newChildGrantedGroups: IGrantedGroup[] = [];
@@ -2787,15 +2742,7 @@ class PageService implements IPageService {
       if (canChangeGrant) {
         const newGrantedUsers =
           grant === PageGrant.GRANT_OWNER ? [user._id] : [];
-        affectedPages.push({
-          page: childPage,
-          previousGrant: childPage.grant,
-          previousGrantedGroups: childPage.grantedGroups,
-          previousGrantedUsers: childPage.grantedUsers,
-          newGrant: grant,
-          newGrantedGroups: newChildGrantedGroups,
-          newGrantedUsers,
-        });
+        affectedPageIds.push(String(childPage._id));
         operations.push({
           updateOne: {
             filter: { _id: childPage._id },
@@ -2816,14 +2763,8 @@ class PageService implements IPageService {
     // is bulk grant changes' only signal — `updateChildPagesGrant` does the
     // mutation directly via bulkWrite without going through per-page event
     // paths, so subscribers depend on this emit to react.
-    if (affectedPages.length > 0) {
-      this.pageEvent.emit('descendantsGrantChanged', {
-        affectedPages,
-        user,
-      });
-      emitPagesWrittenInBulk(this.pageEvent, {
-        pageIds: affectedPages.map(({ page }) => String(page._id)),
-      });
+    if (affectedPageIds.length > 0) {
+      emitPagesWrittenInBulk(this.pageEvent, { pageIds: affectedPageIds });
     }
   }
 

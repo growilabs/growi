@@ -206,8 +206,6 @@ describe('initializeVaultFeature — page events', () => {
   });
 
   it.each([
-    'renameFinished',
-    'descendantsGrantChanged',
     'syncDescendantsUpdate',
   ])('does not listen for %s', async (eventName) => {
     const crowi = makeCrowiStub();
