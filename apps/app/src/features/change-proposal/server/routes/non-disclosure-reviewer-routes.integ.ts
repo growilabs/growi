@@ -7,7 +7,6 @@ import { getInstance } from '^/test/setup/crowi';
 
 import { SupportedAction } from '~/interfaces/activity';
 import type Crowi from '~/server/crowi';
-import { InAppNotification } from '~/server/models/in-app-notification';
 import type { PageDocument } from '~/server/models/page';
 import { prisma } from '~/utils/prisma';
 
@@ -104,11 +103,14 @@ describe('reviewer routes never disclose operations a viewer cannot see', () => 
 
   const notificationsOf = async (user: IUserHasId, proposalId: string) =>
     (
-      await InAppNotification.find({ user: user._id, target: proposalId })
-        .sort({ _id: 1 })
-        .lean()
-        .exec()
-    ).map((n) => ({ action: n.action, snapshot: JSON.parse(n.snapshot) }));
+      await prisma.inappnotifications.findMany({
+        where: { userId: user._id, target: proposalId },
+        orderBy: { id: 'asc' },
+      })
+    ).map((n) => {
+      assert(n.snapshot != null);
+      return { action: n.action, snapshot: JSON.parse(n.snapshot) };
+    });
 
   const as = <T>(user: IUserHasId, act: () => Promise<T>): Promise<T> => {
     asUser(user);

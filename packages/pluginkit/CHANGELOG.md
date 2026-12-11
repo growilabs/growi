@@ -1,5 +1,12 @@
 # @growi/pluginkit
 
+## 1.2.18
+
+### Patch Changes
+
+- Updated dependencies [[`378b0bc`](https://github.com/growilabs/growi/commit/378b0bcc8fab3d243fd7416d505bdacc50309af8)]:
+  - @growi/core@3.4.2
+
 ## 1.2.17
 
 ### Patch Changes

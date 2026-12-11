@@ -60,7 +60,7 @@ const {
   readStoredGrantState: vi.fn(),
   dispatcherOnPageChanged: vi.fn().mockResolvedValue(undefined),
   dispatcherOnPageRenamed: vi.fn().mockResolvedValue(undefined),
-  dispatcherOnBulkOperation: vi.fn().mockResolvedValue(undefined),
+  dispatcherOnBulkOperation: vi.fn().mockResolvedValue([]),
   namespaceMapperComputePageNamespaces: vi.fn((_page?: unknown) => ({
     current: ['public'] as ReadonlyArray<string>,
     previous: undefined as ReadonlyArray<string> | undefined,
@@ -295,61 +295,12 @@ describe("initializeVaultFeature — 'updateMany' of descendants renamed page by
       page: pages[0],
       oldPath: '/a/x',
       newPath: '/c/x',
-      revisionId: 'r1',
     });
     expect(dispatcherOnPageRenamed).toHaveBeenCalledWith({
       page: pages[1],
       oldPath: '/a/y/z',
       newPath: '/c/y/z',
-      revisionId: 'r2',
     });
-  });
-
-  it('hands a page without revision over with an undefined revisionId', async () => {
-    const crowi = makeCrowiStub();
-    await initializeVaultFeature(crowi);
-
-    const pages = [{ _id: { toString: () => 'p1' }, path: '/a/empty' }];
-
-    crowi.events.page.emit(
-      'updateMany',
-      pages,
-      { _id: 'u1' },
-      listedPagesRename,
-    );
-    await flush();
-
-    expect(dispatcherOnPageRenamed).toHaveBeenCalledWith({
-      page: pages[0],
-      oldPath: '/a/empty',
-      newPath: '/c/empty',
-      revisionId: undefined,
-    });
-  });
-
-  it('resolves revision when populated as an ObjectId-like object', async () => {
-    const crowi = makeCrowiStub();
-    await initializeVaultFeature(crowi);
-
-    const pages = [
-      {
-        _id: { toString: () => 'p1' },
-        path: '/a/x',
-        revision: { _id: { toString: () => 'rev-from-populated' } },
-      },
-    ];
-
-    crowi.events.page.emit(
-      'updateMany',
-      pages,
-      { _id: 'u1' },
-      listedPagesRename,
-    );
-    await flush();
-
-    expect(dispatcherOnPageRenamed).toHaveBeenCalledWith(
-      expect.objectContaining({ revisionId: 'rev-from-populated' }),
-    );
   });
 
   it('does nothing when the payload is not an array (defensive)', async () => {
@@ -389,7 +340,7 @@ describe("initializeVaultFeature — 'updateMany' of descendants renamed page by
     expect(dispatcherOnBulkOperation).not.toHaveBeenCalled();
   });
 
-  it('does not subscribe to updateMany when vaultEnabled=false', async () => {
+  it('does not subscribe to updateMany or renameFinished when vaultEnabled=false', async () => {
     (
       vaultSettingsService.getSettings as ReturnType<typeof vi.fn>
     ).mockResolvedValue({
@@ -413,6 +364,7 @@ describe("initializeVaultFeature — 'updateMany' of descendants renamed page by
     await flush();
 
     expect(dispatcherOnPageRenamed).not.toHaveBeenCalled();
+    expect(crowi.events.page.listenerCount('renameFinished')).toBe(0);
   });
 
   it('logs a warning and does not throw when dispatcher.onPageRenamed rejects', async () => {
@@ -442,6 +394,20 @@ describe("initializeVaultFeature — 'updateMany' of descendants renamed page by
   });
 });
 
+describe("initializeVaultFeature — 'renameFinished'", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    enableVaultSettings();
+  });
+
+  it('listens for the end of renames when the Vault is enabled', async () => {
+    const crowi = makeCrowiStub();
+    await initializeVaultFeature(crowi);
+
+    expect(crowi.events.page.listenerCount('renameFinished')).toBe(1);
+  });
+});
+
 describe('initializeVaultFeature — Stage 2 subscriptions (task 21.1-B)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -457,7 +423,7 @@ describe('initializeVaultFeature — Stage 2 subscriptions (task 21.1-B)', () =>
   // -------------------------------------------------------------------------
 
   describe("'rename' event", () => {
-    it('dispatches onPageRenamed with the page, old/new path and resolved revisionId', async () => {
+    it('dispatches onPageRenamed with the page and old/new path', async () => {
       const crowi = makeCrowiStub();
       await initializeVaultFeature(crowi);
 
@@ -482,28 +448,6 @@ describe('initializeVaultFeature — Stage 2 subscriptions (task 21.1-B)', () =>
         page,
         oldPath: '/old/path',
         newPath: '/new/path',
-        revisionId: 'rev-9',
-      });
-    });
-
-    it('resolves revisionId as undefined when the page has no revision', async () => {
-      const crowi = makeCrowiStub();
-      await initializeVaultFeature(crowi);
-
-      const page = { _id: { toString: () => 'p1' }, path: '/new/path' };
-      crowi.events.page.emit('rename', {
-        page,
-        oldPath: '/old/path',
-        newPath: '/new/path',
-        user: { _id: 'u1' },
-      });
-      await flush();
-
-      expect(dispatcherOnPageRenamed).toHaveBeenCalledWith({
-        page,
-        oldPath: '/old/path',
-        newPath: '/new/path',
-        revisionId: undefined,
       });
     });
 
@@ -883,6 +827,76 @@ describe('initializeVaultFeature — Stage 2 subscriptions (task 21.1-B)', () =>
       await flush();
 
       expect(dispatcherOnPageChanged).not.toHaveBeenCalled();
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // 'deleteCompletely' — complete deletion without going through the trash
+  // -------------------------------------------------------------------------
+
+  describe("'deleteCompletely' event", () => {
+    it('dispatches a delete of the page as it was before the deletion', async () => {
+      const crowi = makeCrowiStub();
+      await initializeVaultFeature(crowi);
+
+      const page = { _id: { toString: () => 'p1' }, path: '/secret' };
+
+      crowi.events.page.emit('deleteCompletely', page, { _id: 'u1' });
+      await flush();
+
+      expect(dispatcherOnPageChanged).toHaveBeenCalledWith({
+        type: 'delete',
+        page,
+      });
+    });
+
+    it('dispatches a delete for a deletion by the system, which passes no user', async () => {
+      const crowi = makeCrowiStub();
+      await initializeVaultFeature(crowi);
+
+      const page = { _id: { toString: () => 'p1' }, path: '/user/gone' };
+
+      crowi.events.page.emit('deleteCompletely', page);
+      await flush();
+
+      expect(dispatcherOnPageChanged).toHaveBeenCalledWith({
+        type: 'delete',
+        page,
+      });
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // 'revert' — page put back from the trash
+  // -------------------------------------------------------------------------
+
+  describe("'revert' event", () => {
+    it('dispatches an update of the page put back, with its revision', async () => {
+      const crowi = makeCrowiStub();
+      await initializeVaultFeature(crowi);
+
+      const revision = new Types.ObjectId();
+      const trashed = new DescendantPageModel({
+        path: '/trash/a',
+        revision,
+        grant: 1,
+      });
+      const reverted = new DescendantPageModel({
+        _id: trashed._id,
+        path: '/a',
+        revision,
+        grant: 1,
+      });
+
+      crowi.events.page.emit('revert', trashed, reverted, { _id: 'u1' });
+      await flush();
+
+      expect(dispatcherOnPageChanged).toHaveBeenCalledTimes(1);
+      expect(dispatcherOnPageChanged).toHaveBeenCalledWith({
+        type: 'update',
+        page: reverted,
+        revisionId: revision.toString(),
+      });
     });
   });
 });

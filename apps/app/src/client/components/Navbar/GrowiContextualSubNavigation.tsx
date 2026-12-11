@@ -474,7 +474,7 @@ const GrowiContextualSubNavigation = (
   return (
     <>
       {/* for App Title for mobile */}
-      <GroundGlassBar className="py-4 d-block d-md-none d-print-none border-bottom" />
+      <GroundGlassBar className="py-4 d-block d-md-none d-print-none d-keyboard-none border-bottom" />
 
       {/* for Sub Navigation */}
       <GroundGlassBar

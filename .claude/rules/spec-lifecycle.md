@@ -1,3 +1,8 @@
+---
+paths:
+  - ".kiro/specs/**"
+---
+
 # Spec Lifecycle (how to handle a spec that amends an earlier one)
 
 This rule forces **a spec created to change an already-completed spec's contract**

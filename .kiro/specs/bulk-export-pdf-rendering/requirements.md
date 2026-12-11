@@ -41,6 +41,8 @@
   - md 形式エクスポートの出力内容の変更
 - **Adjacent expectations**:
   - PDF への変換は引き続き pdf-converter が担う（HTML を読み描画する既存契約は不変）
+  - 外部 URL の画像（`![](https://…)`）は PDF に描画されない（Requirement 4.5）。GROWI にアップロード
+    された添付画像は、変換前にジョブ配下へ取り込まれるため描画される
   - スタイルは GROWI 共通デザインシステム（`@growi/core-styles`）から供給する想定
   - 既存の bulk-export パイプライン（スナップショット作成・ストリーミング・resume・圧縮アップ
     ロード）は不変
@@ -89,6 +91,8 @@
 1. The Bulk Export Renderer shall 出力 HTML をサニタイズし、許可されない要素・属性を除去する。
 2. While pdf-converter が PDF 生成時に HTML エスケープに依存する状態, the Bulk Export Renderer shall HTML エスケープを無効化しない。
 3. If ページ本文に危険な埋め込み（スクリプト等）が含まれる, then the Bulk Export Renderer shall それらを出力から除去または無害化する。
+4. If ページ本文に別リソースを埋め込む要素（`iframe` / `video`）が含まれる, then the Bulk Export Renderer shall Web 表示の許可リストがそれを許可していても、PDF 用の出力 HTML から除去する。
+5. While PDF を生成する, the pdf-converter shall ページの HTML が参照するリソースのうち、当該ジョブの HTML ディレクトリ配下のファイルとインラインの `data:` URI だけを取得し、それ以外（ジョブ外のローカルファイル・ネットワーク上の URL）は取得しない。
 
 ### Requirement 5: 既存エクスポートパイプライン契約の維持
 
