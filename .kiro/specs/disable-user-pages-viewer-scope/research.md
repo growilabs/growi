@@ -183,3 +183,40 @@
 | `attachment-search-indexing` | 添付の検索の権限は `filterPagesByViewer` と同じ権限モデルに従う、という記述。設定の扱いを確かめる（Research Needed 9） |
 
 設定そのものの spec はほかに無い（最初の spec は 2026-04 に消されている）。この spec が設定の扱いを持ち続ける「standing spec」になる案もある。
+
+---
+
+## 10. Design Decisions（設計の段階）
+
+### Decision: 判定は addViewerCondition に入れ、4 関数を付け替える
+- **Context**: 上の層の関数のうち 4 つ（`findByIdAndViewer`、`countByIdAndViewer`、`addConditionToFilteringByViewerForList`、`isAccessiblePageByViewer`）は下の層を直接呼ぶ。
+- **Alternatives**: (1) 下の層の `generateGrantCondition` に入れる。(2) 閲覧専用の新しい関数を作り、呼び出し元を乗り換える。(3) 入口ごとの判定のまま穴を塞ぐ。
+- **Selected**: `addViewerCondition` に入れ、4 関数をここへ付け替える。
+- **Rationale**: (1) は配下をたどる削除・改名・複製と空の祖先ページの作成を壊す。(2) は約 60 ファイルの乗り換えが要り、古い関数を呼べばまた漏れる。(3) は今回の問題の原因そのもの。
+- **Trade-offs**: model が設定を自分で読む（`module-design.md` の「実行する側は対象を引数で受け取る」と食い違う）。引数で渡す形が渡し忘れの原因だったので受け入れる。前例は `isAccessiblePageByViewer` と ForList。
+- **Follow-up**: 移行処理のように、上の層を使うのにユーザーページを見る必要がある呼び出し元を lint の許可リストで管理する。
+
+### Decision: 共有リンクは印を付けない形で閉じる
+- **Selected**: 2 つの middleware で、対象が無効なユーザーページなら `req.isSharedPage` を付けない。`findPageAndMetaDataByViewer` の共有リンクの分岐でも `null` として扱う。
+- **Rationale**: 印を見る 5 か所（コメント 2、添付、リビジョン、`/page/info`）を個別に直さずに済む。印の無い要求は普通の閲覧判定へ落ち、中心の変更で閉じる。
+- **Trade-offs**: certifySharedPage でパスを取る検索が 1 回増える。
+
+### Decision: 新しいパスへの書き込みは既存の findUserPageWriteRefusal に寄せ、答えの文字列は変えない
+- **Rationale**: 新しい関数を作らない。新しい error code を足すとクライアントの case と 5 言語の訳が要る（`page-write-action-403-404.md`）。パスを見ればユーザーページだと分かるので、理由を答えても存在は漏れない（要件 6.3）。
+
+### Decision: 研究段階の未決事項の扱い（コードを簡単に保つ方針に従う）
+- 検索の `/users`・`/user2` の除外（既存の動き）: 直さない。requirements.md の対象外に書いた。
+- 管理画面の共有リンク一覧: 隠す（要件 1.3 の「管理者にも隠す」に従う。一覧から除くだけで小さい）。
+- 持ち主がページ単位で共有リンクを消せなくなること: 受け入れる（管理画面の `DELETE /:id` は管理者なら消せる）。
+- Slack からの作成: 断る（要件 5.3。`findUserPageWriteRefusal` を 1 か所呼ぶだけ）。
+- ページツリーのルートの配下の件数: 直さない（ユーザーページ自身の情報ではない）。requirements.md の対象外に書いた。
+- `findManageableListWithDescendants` の GRANT_RESTRICTED: 対象が無効なユーザーページなら足さない。
+- `/refs` の await 抜け: 直す。設定と関係のない既存の公開範囲の漏れなので、先に単独の修正として出してよい。
+
+### Decision: この spec は standing spec として設定の扱いを持ち続ける
+- **Rationale**: 設定そのものの spec はほかに無い。`change-proposal-core`、`ai-agentic-search`、`change-proposal-ai-agent` は設定の個別の扱いを書いているが、どれも設定の持ち主ではない。書き戻す先が無いので、この spec が持ち続け、各 spec の記述をこの spec への参照に置き換える。
+
+### Synthesis
+- Generalization: 要件 2〜5 の入口の大半は「上の層の関数が null を返す」1 つの変化で覆える。個別に直すのは、上の層を通らない 5 種類だけ。
+- Build vs. Adopt: 除外条件（`addConditionToListByNotMatchPathAndChildren`）、新しいパスの判定（`findUserPageWriteRefusal`）、lint の形（`route-top-level-guard.cjs`）を再利用する。新しく作るのは lint の検査 1 本だけ。
+- Simplification: 上の層の関数に引数を足さない。新しい error code を作らない。`findTemplate` と `findAncestorByPathAndViewer` は付け替えない。
