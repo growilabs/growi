@@ -337,6 +337,12 @@ growi-vault-manager・growi-vault-gateway・growi-vault-resilience・growi-vault
   - 要件 2.4（読めないページを除いて残りを処理する）は、要件 8.2（範囲の中のページを権限によらず反映する）が置き換えたので、この spec を指す。
   - 要件 2.7（再同期できない起点は、存在しない起点と同じ `invalid-target` で断り、存在や `descendantCount` を返さない）は要件 8.6 と食い違わないので、growi-vault-reconcile に残した。
 
+## Decision Updates after the final review（2026-12-11）
+
+- **新規 P25（要件 5.2・10.2）**: `pages` の権限の id（`grantedUsers`、`grantedGroups[].item`）と `revision` は、ObjectId として保存された値だけを読む。それ以外の値（null、文字列、`item` の欠けた要素）は要素ごとに捨て、ページ全体は捨てない。
+  - **根拠**: apps/app の閲覧の判定（`generateGrantCondition`）は ObjectId で照合するので、文字列で保存された id では、その利用者やグループにも閲覧を許さない。文字列を 24 桁の 16 進として受け付けると、Vault だけがそのページを見せてしまう。捨てた id は配置先を減らすだけで、増やさない。
+  - **捨てなかった案**: 壊れた値を 1 つでも持つページを配置先なしにする。有効な id の配置先まで消すことになり、apps/app の閲覧の判定（有効な要素は一致する）とも合わない。
+
 ## Open Questions（2026-12-11）
 
 利用者の判断が要るので、決めずに残す。

@@ -11,15 +11,16 @@ type ObjectId = mongoose.Types.ObjectId;
 /**
  * The fields of a GROWI page document that the placement rule needs.
  * apps/app is the write owner of the pages collection; older documents may
- * lack any of the optional fields.
+ * lack any of the optional fields. Lean reads do not cast, so an id value may be
+ * anything the document holds; toPageRecord keeps only the valid ones.
  */
 interface IPageLean {
   readonly _id: ObjectId;
   readonly path: string;
   readonly grant: number;
-  readonly grantedUsers?: ReadonlyArray<ObjectId | null>;
-  readonly grantedGroups?: ReadonlyArray<{ readonly item: ObjectId }>;
-  readonly revision?: ObjectId | null;
+  readonly grantedUsers?: ReadonlyArray<unknown>;
+  readonly grantedGroups?: ReadonlyArray<{ readonly item?: unknown } | null>;
+  readonly revision?: unknown;
   readonly isEmpty?: boolean | null;
   readonly parent?: ObjectId | null;
 }
@@ -95,18 +96,30 @@ const RECORD_PROJECTION = {
 // page by a grant or revision it no longer has.
 const READ_PREFERENCE = 'primary';
 
+// Only ids stored as ObjectIds are kept, as apps/app's grant queries match only those;
+// a page with any other value there gets fewer or no placements instead of failing the
+// whole read batch.
+function toValidIdString(value: unknown): string | null {
+  return value instanceof mongoose.Types.ObjectId ? value.toHexString() : null;
+}
+
+function toValidIdStrings(values: ReadonlyArray<unknown>): string[] {
+  return values.flatMap((value) => {
+    const id = toValidIdString(value);
+    return id == null ? [] : [id];
+  });
+}
+
 function toPageRecord(page: IPageLean): PageRecord {
   return {
     _id: page._id.toHexString(),
     path: page.path,
     grant: page.grant,
-    grantedUserIds: (page.grantedUsers ?? [])
-      .filter((user): user is ObjectId => user != null)
-      .map((user) => user.toHexString()),
-    grantedGroupIds: (page.grantedGroups ?? []).map((group) =>
-      group.item.toHexString(),
+    grantedUserIds: toValidIdStrings(page.grantedUsers ?? []),
+    grantedGroupIds: toValidIdStrings(
+      (page.grantedGroups ?? []).map((group) => group?.item),
     ),
-    revisionId: page.revision?.toHexString() ?? null,
+    revisionId: toValidIdString(page.revision),
     // v4 pages may carry isEmpty: null
     isEmpty: page.isEmpty === true,
   };

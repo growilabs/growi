@@ -178,6 +178,119 @@ function readPreferenceMode(preference: unknown): unknown {
       });
     });
 
+    describe('pages with malformed ids (read without casting)', () => {
+      const validGroup = new ObjectId();
+      const validUser = new ObjectId();
+      const validRevision = new ObjectId();
+
+      async function seedMalformedAndNormal(): Promise<{
+        ids: string[];
+        normalId: string;
+      }> {
+        const [nullItem, badUser, badRevision, normal] = ascendingIds(4);
+        await PageModel.collection.insertMany([
+          {
+            _id: nullItem,
+            path: '/null-item',
+            grant: 5,
+            grantedGroups: [
+              { item: null },
+              { item: validGroup },
+              {},
+              // A well-formed id stored as a string matches no apps/app grant query.
+              { item: new ObjectId().toHexString() },
+              null,
+            ],
+            revision: validRevision,
+            isEmpty: false,
+          },
+          {
+            _id: badUser,
+            path: '/bad-user',
+            grant: 4,
+            grantedUsers: [
+              'not-an-id',
+              validUser,
+              new ObjectId().toHexString(),
+            ],
+            revision: validRevision,
+            isEmpty: false,
+          },
+          {
+            _id: badRevision,
+            path: '/bad-revision',
+            grant: 1,
+            revision: new ObjectId().toHexString(),
+            isEmpty: false,
+          },
+          {
+            _id: normal,
+            path: '/normal',
+            grant: 1,
+            grantedUsers: [],
+            grantedGroups: [],
+            revision: validRevision,
+            isEmpty: false,
+          },
+        ]);
+        return {
+          ids: [nullItem, badUser, badRevision, normal].map((id) =>
+            id.toHexString(),
+          ),
+          normalId: normal.toHexString(),
+        };
+      }
+
+      function expectMalformedDropped(
+        records: Awaited<ReturnType<typeof PageModel.findRecordsByIds>>,
+        normalId: string,
+      ): void {
+        const byPath = new Map(records.map((r) => [r.path, r]));
+        expect([...byPath.keys()].sort()).toEqual([
+          '/bad-revision',
+          '/bad-user',
+          '/normal',
+          '/null-item',
+        ]);
+        expect(byPath.get('/null-item')?.grantedGroupIds).toEqual([
+          validGroup.toHexString(),
+        ]);
+        expect(byPath.get('/bad-user')?.grantedUserIds).toEqual([
+          validUser.toHexString(),
+        ]);
+        expect(byPath.get('/bad-revision')?.revisionId).toBeNull();
+        expect(byPath.get('/normal')).toEqual({
+          _id: normalId,
+          path: '/normal',
+          grant: 1,
+          grantedUserIds: [],
+          grantedGroupIds: [],
+          revisionId: validRevision.toHexString(),
+          isEmpty: false,
+        });
+      }
+
+      it('findRecordsByIds drops the malformed ids and keeps every page', async () => {
+        const { ids, normalId } = await seedMalformedAndNormal();
+
+        const records = await PageModel.findRecordsByIds(ids);
+
+        expectMalformedDropped(records, normalId);
+      });
+
+      it('findRecordsAfter drops the malformed ids and keeps every page', async () => {
+        const { normalId } = await seedMalformedAndNormal();
+
+        const records = await PageModel.findRecordsAfter(
+          { kind: 'all' },
+          null,
+          100,
+        );
+
+        expectMalformedDropped(records, normalId);
+      });
+    });
+
     describe('findRecordsAfter', () => {
       it('reads every page in _id order for scope all', async () => {
         await seedPaths(['/b', '/a', '/c/d']);
