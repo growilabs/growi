@@ -132,7 +132,7 @@ order of delivery is tracked separately in the implementation backlog.
 11. When a run skips a page, because its body is over the size limit or because every attempt to index it failed, the Backlinks feature shall record the page and the reason, and shall keep the record across later runs until the page has been indexed, its content has been saved again since it was skipped, or it no longer exists, is in the trash, or is empty.
 12. While a skipped page is recorded, the administration settings shall show how many pages are not indexed, and the backlinks panel shall not present the index as complete.
 13. While a skipped page is recorded and no run is active, the administration settings shall let an administrator start a run over the recorded pages only, whatever the coverage.
-14. Where an administrator opts in, a run over skipped pages shall also index the pages skipped for their size, ignoring the size limit, for at most 100 of them per run, oldest skip first; the administration settings shall say that the server may pause for a few seconds per large page while such a run works.
+14. Where an administrator opts in, a run over skipped pages shall also index the pages skipped for their size, ignoring the size limit, for at most 100 of them per run, oldest skip first; the administration settings shall say that the server may pause for a few seconds per large page while such a run works, and may restart where its memory is small; such a run shall attempt each of those pages at most once.
 15. A run over skipped pages shall retry the pages skipped because indexing failed whether or not the administrator opts in to ignoring the size limit.
 
 ### Requirement 5: Link integrity when a page is renamed or moved
