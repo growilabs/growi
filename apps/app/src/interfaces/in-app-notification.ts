@@ -64,7 +64,3 @@ export interface ISubscribeRule {
   name: subscribeRuleNames;
   isEnabled: boolean;
 }
-export interface IInAppNotificationSettings<UserID> {
-  userId: UserID | string;
-  subscribeRules: ISubscribeRule[];
-}
