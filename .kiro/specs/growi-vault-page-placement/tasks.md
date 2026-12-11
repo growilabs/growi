@@ -127,7 +127,7 @@
   - _Requirements: 3.2, 3.3, 3.4_
   - _Boundary: PageService_
 
-- [ ] 4.3 page service のイベントを知らせに変える
+- [x] 4.3 page service のイベントを知らせに変える
   - 1 ページの操作、配下の改名（再開を含む）と削除、ページごとのイベントを出さずに書いた経路のイベントを購読し、ページの配置の反映か、範囲が配下の突合の指示を書く部品を作る（配線はタスク 6.1）
   - ページ ID は上限の件数ずつに分け、書き込みを待たずに戻る
   - 完了の状態: 単体テストで、イベントごとに出す指示の種類と範囲、件数の上限での分割、書き込みを待たずに戻ることが確かめられる
@@ -231,3 +231,4 @@
 - 3.3: 再試行の状態は、同期の状態の欄（`applyRetry`）と `/health` の 2 か所から読める。5.5 の apps/app の `/vault/status` は、同期の状態の欄から読む（中身の形式のバージョンと同じ文書で、vault-manager に届かないときも表示できる）。`/health` から読むのは `managerFormatVersion` だけ。
 - 3.4: フォルダの下の主張を引く問い合わせが遅いのは、`escapeStringForMongoRegex` が `-` を `\x2d` に変えるため（research.md の Measurements）。core の直しは別の PR（#12531）にした。#12531 が master に入ったら、この branch に master を取り込み、10 万ページの作り直しと改名の計測をやり直して research.md に足す。
 - 4.1: `writeInstruction` はログの出力が例外を投げると reject しうる（dispatcher から写したまま）。結果を待たずに呼ぶ側（4.3 の notifier など）は、`void writeInstruction(...).catch(...)` のように受けて、未処理の reject を出さない（要件 3.7）。
+- 4.3: page service の配下の改名（`renameDescendants` と v4）は、`bulkWrite` が 11000 以外で失敗すると `updateMany` を出さずに投げるので、失敗の前に書き換えたページは知らせが届かず、定期の全件の突合まで反映されない（削除の側は `finally` で出している）。この spec の範囲の外の既存の動きとして残す。
