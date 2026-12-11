@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import type Crowi from '~/server/crowi';
+import { UserStatus } from '~/server/models/user/conts';
 
 import { createVaultGatewayRouter } from './vault-gateway';
 
@@ -420,6 +421,34 @@ describe('VaultGatewayRouter', () => {
           endpoint: '/vault.git/git-upload-pack',
         }),
       );
+    });
+
+    it('refuses a logged-in session without a PAT (req 2.7)', async () => {
+      mockSyncStateDone();
+      const app = express();
+      // Stands in for express-session + passport, which run before the
+      // gateway and set req.user from a session cookie.
+      app.use((req, _res, next) => {
+        Object.assign(req, {
+          user: { _id: 'session-user', status: UserStatus.STATUS_ACTIVE },
+        });
+        next();
+      });
+      app.use(
+        '/vault.git',
+        createVaultGatewayRouter({ crowi: buildCrowi() }), // real credential adapter
+      );
+
+      const res = await request(app).get(
+        '/vault.git/info/refs?service=git-upload-pack',
+      );
+
+      expect(res.status).toBe(401);
+      expect(res.headers['www-authenticate']).toBe('Basic realm="GROWI Vault"');
+      expect(
+        vaultNamespaceMapper.computeAccessibleNamespaces,
+      ).not.toHaveBeenCalled();
+      expect(vaultManagerClient.proxyGitRequest).not.toHaveBeenCalled();
     });
   });
 

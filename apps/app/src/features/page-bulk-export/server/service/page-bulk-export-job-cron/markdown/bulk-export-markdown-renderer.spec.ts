@@ -281,6 +281,27 @@ describe('BulkExportMarkdownRenderer', () => {
     });
   });
 
+  describe('embedding elements (Requirement 4.4)', () => {
+    it.each([
+      ['iframe', '<iframe src="../../secret.txt">fallback</iframe>'],
+      [
+        'video',
+        '<video src="http://internal.example/clip.mp4">fallback</video>',
+      ],
+    ])('drops <%s> and its contents although the web allowlist permits it', async (tag, md) => {
+      const html = await renderer.renderToHtml(
+        `before\n\n${md}\n\nafter`,
+        CSS_HREF,
+      );
+      expect(html).not.toContain(`<${tag}`);
+      expect(html).not.toContain('secret.txt');
+      expect(html).not.toContain('internal.example');
+      expect(html).not.toContain('fallback');
+      expect(html).toContain('before');
+      expect(html).toContain('after');
+    });
+  });
+
   // Requirements 2.1, 2.2: the shared stylesheet is linked (not inlined) so the
   // CSS is not duplicated into every page. The .wiki container styles the content.
   describe('shared-stylesheet linking and .wiki wrapping (Requirements 2.1, 2.2)', () => {

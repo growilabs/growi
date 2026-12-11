@@ -61,6 +61,8 @@ export interface IPageOperation {
   // Ownership and progress of a Duplicate operation (see page-duplicate design.md)
   lastProgressAt?: Date;
   ownerToken?: string;
+  // Pages changed while this operation was running; absent on older documents, read as empty
+  changedPageIds?: ObjectIdLike[];
 
   isProcessable(): boolean;
 }
@@ -171,6 +173,7 @@ const schema = new Schema<PageOperationDocument, PageOperationModel>({
   },
   lastProgressAt: { type: Date },
   ownerToken: { type: String },
+  changedPageIds: { type: [{ type: ObjectId, ref: 'Page' }], default: [] },
 });
 
 schema.statics.findByIdAndUpdatePageActionStage = async function (

@@ -1204,16 +1204,16 @@
       "delete_completely": "Supprimer définitivement la page"
     },
     "operation_status": {
-      "pending": "En attente d'approbation",
+      "pending": "En attente d'application",
       "applied": "Appliqué",
-      "failed": "Échec",
+      "failed": "Échec de l'application",
       "stale": "Non appliqué (la page avait changé)",
       "skipped": "Ignoré",
       "reverted": "Annulé",
       "revert_refused": "Annulation impossible"
     },
     "proposal_status": {
-      "pending": "En attente d'approbation",
+      "pending": "En attente d'application",
       "applied": "Appliqué",
       "partially_applied": "Partiellement appliqué",
       "reverted": "Annulé",
@@ -1224,14 +1224,14 @@
       "withdrawn": "Retiré"
     },
     "reason": {
-      "page_being_edited": "La page est en cours de modification",
+      "page_being_edited": "La page est en cours de modification collaborative",
       "page_operation_in_progress": "Une autre opération sur la page est en cours",
       "target_unavailable": "La page cible est introuvable",
       "path_occupied": "Une page existe déjà à ce chemin",
       "grant_not_assignable": "Les droits de la page ne peuvent pas être définis",
       "feature_disabled": "La fonctionnalité est désactivée",
-      "operation_type_disabled": "Ce type d'opération est désactivé",
-      "requester_not_allowed": "Le demandeur n'est pas autorisé à effectuer cette opération",
+      "operation_type_disabled": "Ce type d'opération de modification est désactivé",
+      "requester_not_allowed": "Le proposant n'est pas autorisé à effectuer cette opération",
       "write_error": "Échec de l'écriture de la modification",
       "not_revertible_state": "Dans un état qui ne permet pas l'annulation",
       "edited_after_apply": "La page a été modifiée après l'application",
@@ -1241,7 +1241,7 @@
       "not_deletable": "Vous n'êtes pas autorisé à supprimer la page",
       "apply_failed": "Échec de l'annulation",
       "base_revision_changed": "La page avait changé avant l'application",
-      "skipped_by_requester": "Ignoré par le demandeur",
+      "skipped_by_requester": "Ignoré par le proposant",
       "discarded": "Fermé sans appliquer le reste",
       "expired": "Expiré",
       "withdrawn": "Retiré"
@@ -1258,7 +1258,7 @@
       "apply_failed": "Échec de l'annulation"
     },
     "lifecycle": {
-      "open": "En attente d'approbation",
+      "open": "Ouvert",
       "settled": "Terminé",
       "discarded": "Fermé sans appliquer le reste",
       "expired": "Expiré",
@@ -1267,10 +1267,10 @@
     "link": {
       "follow_up": "Suite",
       "rework": "Révision",
-      "based_on": "Basé sur"
+      "based_on": "Proposition d'origine"
     },
     "achievement": {
-      "settled_with_percent": "Terminé ({{percent}} % réalisé)"
+      "settled_with_percent": "Terminé ({{percent}} % appliqué)"
     },
     "review_term": {
       "reviewer": "Approbateur",
@@ -1278,8 +1278,92 @@
       "reject": "Rejeter",
       "abstain": "S'abstenir",
       "comment": "Commentaire",
-      "purpose": "Objectif du changement",
-      "decision": "Décision"
+      "purpose": "Objectif de la proposition",
+      "decision": "Revue"
+    }
+  },
+  "change_proposal_viewer": {
+    "entry": {
+      "ai_chat": "Chat IA",
+      "vault": "Vault",
+      "mcp": "MCP",
+      "revert": "Annulation"
+    },
+    "mark": {
+      "change_proposal": "Change Proposal",
+      "revert": "Annulation",
+      "tooltip": {
+        "change_proposal": "Modifié par un Change Proposal",
+        "revert": "Effectué en annulant un Change Proposal"
+      }
+    },
+    "list": {
+      "title": "Change Proposals",
+      "tab": {
+        "mine": "Mes Change Proposals",
+        "applied": "Appliqués"
+      },
+      "empty": "Aucun Change Proposal",
+      "load_more": "Charger plus",
+      "show_more_pages": "Afficher plus",
+      "no_more": "Il n'y en a plus",
+      "error": "Impossible de charger la liste"
+    },
+    "detail": {
+      "not_found": "Ce Change Proposal est introuvable",
+      "error": "Impossible de charger le Change Proposal",
+      "requested_by": "Proposant",
+      "entry": "Source",
+      "model": "Modèle",
+      "created_at": "Créé le",
+      "last_applied_at": "Dernière application",
+      "reverts": "Annule",
+      "operations": "Opérations de modification"
+    },
+    "remaining_operations": {
+      "title": "Opérations de modification non appliquées"
+    },
+    "per_page_notifications": {
+      "enabled": "Notifications par page : envoyées",
+      "disabled": "Notifications par page : non envoyées"
+    },
+    "operation": {
+      "page_gone": "La page n'existe plus",
+      "revertible": "Peut être annulée",
+      "reverted_by": "Annulée par",
+      "show_diff": "Afficher les différences",
+      "hide_diff": "Masquer les différences",
+      "diff_unavailable": "Impossible d'afficher les différences",
+      "diff_loading": "Chargement des différences"
+    },
+    "revert_all": {
+      "button": "Annuler tout ce qui peut l'être",
+      "confirm_title": "Annuler les modifications de ces pages ?",
+      "confirm_description": "Les modifications des pages suivantes seront annulées.",
+      "confirm_submit": "Confirmer l'annulation",
+      "error": "Échec de l'annulation",
+      "result_title": "Résultat de l'annulation"
+    },
+    "revert_result": {
+      "in_progress": "En cours",
+      "not_targeted": "Non inclus dans l'annulation",
+      "timed_out": "L'annulation est toujours en cours sur le serveur. Rechargez cette page plus tard pour voir le résultat."
+    },
+    "revert_request": {
+      "button": "Demander au proposant d'annuler",
+      "modal_title": "Demander au proposant d'annuler ce Change Proposal",
+      "message_label": "Message (facultatif)",
+      "message_too_long": "Le message est trop long",
+      "submit": "Envoyer la demande",
+      "result": {
+        "sent": "La demande a été envoyée",
+        "not_found": "Le Change Proposal est introuvable",
+        "too_long": "Le message est trop long",
+        "recently_sent": "Une demande a été envoyée il y a un instant. Réessayez plus tard.",
+        "own_proposal": "Vous ne pouvez pas envoyer de demande pour votre propre Change Proposal",
+        "requester_unavailable": "Le proposant ne peut plus recevoir de demandes",
+        "error": "Échec de l'envoi de la demande"
+      }
     }
   },
   "plantuml": {

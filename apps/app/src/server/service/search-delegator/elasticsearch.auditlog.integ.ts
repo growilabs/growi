@@ -35,17 +35,13 @@ describe('ElasticsearchDelegator.addAllAuditlogs()', () => {
     });
   };
 
-  // The activities collection has a unique index on (user, target, action,
-  // createdAt). addAllAuditlogs only reads snapshot.username, so a distinct action
-  // per doc keeps inserts unique without affecting what is asserted.
-  let actionSeq = 0;
   const insertActivities = (
     docs: { _id: mongoose.Types.ObjectId; username: string | null }[],
   ) =>
     mongoose.connection.collection('activities').insertMany(
       docs.map((doc) => ({
         _id: doc._id,
-        action: `test-action-${actionSeq++}`,
+        action: 'test-action',
         snapshot: { username: doc.username },
       })),
     );

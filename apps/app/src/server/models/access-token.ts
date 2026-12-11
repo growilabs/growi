@@ -53,10 +53,6 @@ export interface IAccessTokenModel extends Model<IAccessTokenDocument> {
   findTokenByUserId: (
     userId: Types.ObjectId | string,
   ) => Promise<HydratedDocument<IAccessTokenDocument>[] | null>;
-  validateTokenScopes: (
-    token: string,
-    requiredScopes: Scope[],
-  ) => Promise<boolean>;
 }
 
 const accessTokenSchema = new Schema<IAccessTokenDocument, IAccessTokenModel>({
@@ -153,13 +149,6 @@ accessTokenSchema.statics.findTokenByUserId = async function (
   return this.find({ user: userId, expiredAt: { $gte: now } }).select(
     '_id expiredAt scopes description',
   );
-};
-
-accessTokenSchema.statics.validateTokenScopes = async function (
-  token: string,
-  requiredScopes: Scope[],
-) {
-  return this.findUserIdByToken(token, requiredScopes) != null;
 };
 
 accessTokenSchema.methods.isExpired = function () {

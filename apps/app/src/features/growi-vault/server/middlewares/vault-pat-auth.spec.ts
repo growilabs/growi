@@ -2,6 +2,7 @@ import type { NextFunction, Response } from 'express';
 import express from 'express';
 import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { mock } from 'vitest-mock-extended';
 
 import { AccessToken } from '~/server/models/access-token';
 
@@ -168,6 +169,19 @@ describe('vault credential adapter (seam #1)', () => {
       expect(req.user).toBeUndefined();
       expect(res.statusCode).toBe(200); // untouched
       expect(res.ended).toBe(false);
+    });
+
+    it('drops a user set earlier from the session cookie (req 2.7)', async () => {
+      const adapter = createVaultCredentialAdapter();
+      const req = buildRequest();
+      req.user = mock<NonNullable<VaultReq['user']>>();
+      const res = buildResponse();
+      const next = vi.fn() as unknown as NextFunction;
+
+      await adapter(req, res, next);
+
+      expect(next).toHaveBeenCalledTimes(1);
+      expect(req.user).toBeUndefined();
     });
   });
 

@@ -5,7 +5,8 @@
  * bare repository.  Works on local filesystems, NFS, and GCP Filestore
  * (any POSIX-compliant storage that provides atomic rename semantics).
  *
- * Object I/O delegates to isomorphic-git; ref management uses plain Node.js
+ * Object writes delegate to isomorphic-git and tree reads go through a
+ * long-lived `git cat-file --batch` child; ref management uses plain Node.js
  * fs calls with an atomic tmpfile-then-rename pattern so that concurrent
  * readers always see a consistent ref value.  Those calls only see loose ref
  * files, so refs are kept loose (see design.md, VaultMaintenanceScheduler).
@@ -20,6 +21,12 @@ import path from 'node:path';
 import { loggerFactory } from '@growi/logger';
 import type { TreeEntry as GitTreeEntry } from 'isomorphic-git';
 import git from 'isomorphic-git';
+
+import {
+  createGitCatFileReader,
+  type GitCatFileReader,
+} from './git-cat-file-reader.js';
+import { parseTreeObject } from './git-tree-object.js';
 
 const logger = loggerFactory('growi:vault-manager:vault-repo-storage');
 
@@ -84,25 +91,6 @@ function resolveRepoPath(): string {
  * format accepted by writeTree.
  */
 function toGitTreeEntry(entry: TreeEntry): GitTreeEntry {
-  return {
-    mode: entry.mode,
-    path: entry.path,
-    oid: entry.oid,
-    type: entry.type,
-  };
-}
-
-/**
- * Converts an isomorphic-git TreeEntry to the vault-local TreeEntry type.
- * Only blob and tree types are expected; 'commit' (submodule) entries are
- * filtered out by callers.
- */
-function fromGitTreeEntry(entry: GitTreeEntry): TreeEntry {
-  if (entry.type !== 'blob' && entry.type !== 'tree') {
-    throw new Error(
-      `Unexpected tree entry type '${entry.type}' for path '${entry.path}'`,
-    );
-  }
   return {
     mode: entry.mode,
     path: entry.path,
@@ -263,6 +251,45 @@ export function writeCommit(opts: CommitOptions): Promise<string> {
   );
 }
 
+let _objectReader: GitCatFileReader | undefined;
+
+function objectReader(): GitCatFileReader {
+  if (_objectReader == null) {
+    _objectReader = createGitCatFileReader(getRepoPath());
+  }
+  return _objectReader;
+}
+
+/**
+ * Lets the object reader's git child exit once it has answered the reads
+ * already sent; the next read starts a new one.  Call after a gc and on
+ * shutdown.
+ */
+export function releaseObjectReader(): void {
+  _objectReader?.release();
+}
+
+const EMPTY_TREE_OID = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
+
+/** Follows commits and annotated tags down to a tree, as isomorphic-git does. */
+async function readTreeObject(oid: string): Promise<Buffer> {
+  if (oid === EMPTY_TREE_OID) {
+    return Buffer.alloc(0);
+  }
+  const { type, content } = await objectReader().read(oid);
+  if (type === 'tree') {
+    return content;
+  }
+  // The header line naming the target: "tree <oid>" or "object <oid>".
+  const header =
+    type === 'commit' ? 'tree ' : type === 'tag' ? 'object ' : null;
+  const firstLine = content.toString('latin1', 0, content.indexOf(0x0a));
+  if (header == null || !firstLine.startsWith(header)) {
+    throw new Error(`Object ${oid} is a ${type}, not a tree`);
+  }
+  return readTreeObject(firstLine.slice(header.length));
+}
+
 /**
  * Reads a tree object from the object pool.
  *
@@ -270,15 +297,10 @@ export function writeCommit(opts: CommitOptions): Promise<string> {
  * @returns Array of tree entries (blob and tree types only).
  */
 export async function readTree(oid: string): Promise<ReadonlyArray<TreeEntry>> {
-  const repoPath = getRepoPath();
-  const result = await git.readTree({
-    fs,
-    gitdir: repoPath,
-    oid,
-  });
-  return result.tree
-    .filter((e) => e.type === 'blob' || e.type === 'tree')
-    .map(fromGitTreeEntry);
+  const entries = parseTreeObject(await readTreeObject(oid));
+  return entries.filter(
+    (e): e is TreeEntry => e.type === 'blob' || e.type === 'tree',
+  );
 }
 
 // ---------------------------------------------------------------------------
