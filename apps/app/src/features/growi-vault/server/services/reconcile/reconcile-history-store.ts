@@ -72,10 +72,6 @@ interface RunProgress {
   readonly instructionPending: boolean;
 }
 
-/**
- * An accepted reconcile is unfinished while its run record is running or its
- * reconcile instruction is still waiting in the queue (research.md P15).
- */
 const RUNNING_RUN = { status: 'running' } as const;
 
 /** A run without a run record and without a pending instruction never started (or its instruction was malformed). */
@@ -219,6 +215,8 @@ export function createHistoryStore(deps: HistoryStoreDeps): HistoryStore {
       await vaultReconcileLog.create({ ...record });
     },
 
+    // Unfinished while the run record is running or its reconcile instruction is
+    // still waiting in the queue (research.md P15).
     async countUnfinished(userId) {
       // Start from the running work, which is small, rather than from the
       // acceptance records; runs and instructions of system reconciles have no

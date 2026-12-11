@@ -2,7 +2,9 @@ import type { JSX } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   StorageStatsResponse,
+  VaultManagerHealth,
   VaultReconcileRunFailure,
+  VaultReconcileRunState,
 } from '@growi/core/dist/interfaces/vault';
 import { VAULT_PLACEMENT_FORMAT_VERSION } from '@growi/core/dist/interfaces/vault';
 import { useTranslation } from 'next-i18next';
@@ -66,12 +68,7 @@ interface VaultStatusData {
   managerFormatVersion: number | null;
   versionMismatch: boolean;
   /** The instruction vault-manager keeps failing and retrying, if any. */
-  applyRetry: {
-    op: string;
-    attempts: number;
-    since: string;
-    lastError: string;
-  } | null;
+  applyRetry: VaultManagerHealth['applyRetry'];
   storageStats: StorageStatsResponse | null;
 }
 
@@ -92,7 +89,7 @@ interface ResilienceRetryStatus {
 }
 
 interface FullReconcileLastRun {
-  status: 'running' | 'done' | 'failed';
+  status: VaultReconcileRunState['status'];
   placedPageCount: number;
   startedAt: string;
   failure?: VaultReconcileRunFailure;

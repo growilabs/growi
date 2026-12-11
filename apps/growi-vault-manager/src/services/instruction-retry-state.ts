@@ -5,6 +5,7 @@ import type {
 import { loggerFactory } from '@growi/logger';
 
 import { VaultSyncStateModel } from '../models/vault-sync-state.js';
+import { errorMessage } from './error-message.js';
 import { shouldReportRetry } from './instruction-retry-schedule.js';
 
 const logger = loggerFactory('growi:vault-manager:instruction-retry-state');
@@ -12,7 +13,7 @@ const logger = loggerFactory('growi:vault-manager:instruction-retry-state');
 /**
  * The placement instructions that failed and are being requeued, kept by the
  * watcher for as long as it runs. Never stored: a restart starts counting again
- * (attempts are not written per retry, see research.md).
+ * (see research.md).
  */
 export interface InstructionRetries {
   readonly byInstruction: Map<string, VaultApplyRetry>;
@@ -44,7 +45,7 @@ async function showRetry(
     await VaultSyncStateModel.setApplyRetry(retry);
   } catch (err) {
     logger.warn(
-      { instructionId, err: err instanceof Error ? err.message : String(err) },
+      { instructionId, err: errorMessage(err) },
       'instruction-retry-state: failed to update applyRetry',
     );
   }

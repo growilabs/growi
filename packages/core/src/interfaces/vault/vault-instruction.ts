@@ -17,6 +17,13 @@ export type VaultReconcileScope =
   | { readonly kind: 'subtree'; readonly pagePath: string }
   | { readonly kind: 'page'; readonly pagePath: string };
 
+/** The kinds of a reconcile scope, for schema enums. */
+export const VAULT_RECONCILE_SCOPE_KINDS = [
+  'all',
+  'subtree',
+  'page',
+] as const satisfies readonly VaultReconcileScope['kind'][];
+
 export type VaultInstruction =
   | {
       readonly op: 'place-pages';

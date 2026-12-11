@@ -55,29 +55,43 @@ const toInstructions = (event: PagesWrittenInBulkEvent): VaultInstruction[] => {
   return placePagesInstructions(event.pageIds);
 };
 
+type EventToInstructions = (...args: unknown[]) => VaultInstruction[];
+
+// An emitter hands every listener unknown arguments; each entry states the shape its event carries.
+const entry =
+  <A extends unknown[]>(
+    toInstructionList: (...args: A) => VaultInstruction[],
+  ): EventToInstructions =>
+  (...args) =>
+    toInstructionList(...(args as A));
+
+const placeOne = (page: PageLike): VaultInstruction[] =>
+  placePagesInstructions(idOf(page));
+
 /**
  * Event name -> instructions to write. Only page ids are extracted: a page's path
  * and grant are never carried, so placement is always decided from the database.
  * `syncDescendantsUpdate` is deliberately absent: it also fires after rename,
  * delete and grant changes, which their own events already cover.
  */
-const INSTRUCTIONS_BY_EVENT: Readonly<
-  Record<string, (...args: never[]) => VaultInstruction[]>
-> = {
-  create: (page: PageLike) => placePagesInstructions(idOf(page)),
-  update: (page: PageLike) => placePagesInstructions(idOf(page)),
-  delete: (page: PageLike) => placePagesInstructions(idOf(page)),
-  deleteCompletely: (page: PageLike) => placePagesInstructions(idOf(page)),
+const INSTRUCTIONS_BY_EVENT: Readonly<Record<string, EventToInstructions>> = {
+  create: entry(placeOne),
+  update: entry(placeOne),
+  delete: entry(placeOne),
+  deleteCompletely: entry(placeOne),
   // The reverted page is null when the update found nothing; the trashed page
   // has the same id.
-  revert: (trashed: PageLike, reverted: PageLike | null) =>
+  revert: entry((trashed: PageLike, reverted: PageLike | null) =>
     placePagesInstructions(idOf(reverted ?? trashed)),
-  rename: (payload?: { page?: PageLike }) =>
+  ),
+  rename: entry((payload?: { page?: PageLike }) =>
     placePagesInstructions(idOf(payload?.page)),
-  updateMany: (pages: unknown) => placePagesInstructions(idsOf(pages)),
-  syncDescendantsDelete: (pages: unknown) =>
+  ),
+  updateMany: entry((pages: unknown) => placePagesInstructions(idsOf(pages))),
+  syncDescendantsDelete: entry((pages: unknown) =>
     placePagesInstructions(idsOf(pages)),
-  pagesWrittenInBulk: (event: PagesWrittenInBulkEvent) => toInstructions(event),
+  ),
+  pagesWrittenInBulk: entry(toInstructions),
 };
 
 export type VaultPageNotifier = {
@@ -96,9 +110,7 @@ export const createVaultPageNotifier = ({
     ([eventName, toInstructionList]) => {
       const listener = (...args: unknown[]): void => {
         try {
-          for (const instruction of (
-            toInstructionList as (...a: unknown[]) => VaultInstruction[]
-          )(...args)) {
+          for (const instruction of toInstructionList(...args)) {
             // Not awaited: the page operation must not wait for, or fail on, a Vault write.
             void writeInstruction(instruction).catch((err) => {
               logger.error(

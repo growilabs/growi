@@ -1,6 +1,7 @@
 import {
   VAULT_INSTRUCTION_OPS,
   VAULT_PLACEMENT_BATCH_SIZE,
+  VAULT_RECONCILE_SCOPE_KINDS,
   type VaultInstruction,
   type VaultInstructionOp,
   type VaultReconcileScope,
@@ -35,7 +36,7 @@ export type WatchInsertsStart =
  * (such as one an older version issued); check it with `isVaultInstructionOp`
  * and read the instruction through `toStoredInstruction`, which checks the
  * payload against the op.
- * vault-manager owns only processedAt / abandonedAt / attempts / lastError writes.
+ * vault-manager owns only processedAt / abandonedAt / lastError writes.
  * apps/app is the write owner for all other fields.
  */
 export interface IVaultInstructionDocument extends Document {
@@ -49,7 +50,7 @@ export interface IVaultInstructionDocument extends Document {
   /** Mark this instruction as successfully processed. */
   markProcessed(): Promise<void>;
   /** Mark this instruction as abandoned in a single update. */
-  markAbandoned(attempts: number, lastError: string): Promise<void>;
+  markAbandoned(lastError: string): Promise<void>;
 }
 
 // ---- Payload sub-schema ----
@@ -58,7 +59,7 @@ const reconcileScopeSchema = new Schema<VaultReconcileScope>(
   {
     kind: {
       type: String,
-      enum: ['all', 'subtree', 'page'] satisfies VaultReconcileScope['kind'][],
+      enum: [...VAULT_RECONCILE_SCOPE_KINDS],
       required: true,
     },
     pagePath: { type: String },
@@ -281,12 +282,11 @@ vaultInstructionSchema.methods.markProcessed = async function (
  */
 vaultInstructionSchema.methods.markAbandoned = async function (
   this: IVaultInstructionDocument,
-  attempts: number,
   lastError: string,
 ): Promise<void> {
   await VaultInstructionModel.updateOne(
     { _id: this._id },
-    { $set: { abandonedAt: new Date(), attempts, lastError } },
+    { $set: { abandonedAt: new Date(), lastError } },
   );
 };
 
@@ -388,7 +388,7 @@ vaultInstructionSchema.statics.findUnprocessedBefore = function (
 /**
  * Mongoose model for the vault_instructions collection.
  * vault-manager has read access and limited write access
- * (processedAt / abandonedAt / attempts / lastError only).
+ * (processedAt / abandonedAt / lastError only).
  */
 export const VaultInstructionModel = mongoose.model<
   IVaultInstructionDocument,

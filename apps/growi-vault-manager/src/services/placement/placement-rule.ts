@@ -1,10 +1,17 @@
 import { PageGrant } from '@growi/core';
 
 import { isExcludedFromVault, map } from '../vault-path-mapper.js';
-import type {
-  PageRecord,
-  PlacementTarget,
-  ResolvedPlacement,
+import {
+  groupNamespace,
+  onlyMeNamespace,
+  PUBLIC_NAMESPACE,
+  RESTRICTED_LINK_NAMESPACE,
+} from './namespace-names.js';
+import {
+  NONE,
+  type PageRecord,
+  type PlacementTarget,
+  type ResolvedPlacement,
 } from './types.js';
 
 /**
@@ -14,26 +21,24 @@ import type {
 const derivePageNamespaces = (page: PageRecord): readonly string[] => {
   switch (page.grant) {
     case PageGrant.GRANT_PUBLIC:
-      return ['public'];
+      return [PUBLIC_NAMESPACE];
 
     case PageGrant.GRANT_RESTRICTED:
-      return ['restricted-link'];
+      return [RESTRICTED_LINK_NAMESPACE];
 
     case PageGrant.GRANT_USER_GROUP:
       // Each granted group maps to a distinct namespace
-      return page.grantedGroupIds.map((id) => `group-${id}`);
+      return page.grantedGroupIds.map(groupNamespace);
 
     case PageGrant.GRANT_OWNER:
       // Read access to an only-me page is decided by grantedUsers, not by the
       // creator. No granted user means no namespace.
-      return page.grantedUserIds.map((id) => `user-${id}-only-me`);
+      return page.grantedUserIds.map(onlyMeNamespace);
 
     default:
       return [];
   }
 };
-
-const NONE: ResolvedPlacement = { kind: 'none' };
 
 /**
  * Decide where a page's file is placed. Pure: the same record always yields the same result.

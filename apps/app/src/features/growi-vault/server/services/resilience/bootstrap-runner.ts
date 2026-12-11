@@ -185,6 +185,13 @@ export interface BootstrapRunnerDeps {
 /** One read of a single document per poll keeps the wait cheap (research.md, Decision Updates). */
 const RUN_POLL_INTERVAL_MS = 1000;
 
+/** The singleton while it waits on one rebuild run: a filter that matches only until another run replaces it. */
+interface OwnRun {
+  readonly _id: 'singleton';
+  readonly bootstrapState: 'verifying';
+  readonly bootstrapRunId: string;
+}
+
 interface ActivityData {
   action: string;
   user: null;
@@ -206,10 +213,8 @@ async function readSingleton(
 
 /** Map TriggerSource to BootstrapEnvValue for the resolver. */
 function triggerSourceToEnvValue(src: TriggerSource): BootstrapEnvValue {
-  if (src === 'env-force') return 'force';
-  if (src === 'env-true') return 'true';
   // admin-force-wipe behaves like forceOverride
-  return 'force';
+  return src === 'env-true' ? 'true' : 'force';
 }
 
 // ---------------------------------------------------------------------------
@@ -243,17 +248,23 @@ export function createBootstrapRunner(
 
   let stopped = false;
 
+  const audit = (
+    action: string,
+    data?: Record<string, unknown>,
+  ): Promise<unknown> | undefined =>
+    createActivity?.({
+      action,
+      user: null,
+      ip: '127.0.0.1',
+      ...(data == null ? {} : { data }),
+    });
+
   async function recordFailure(lastError: string): Promise<void> {
     await vaultSyncState.updateOne(
       { _id: 'singleton' },
       { $set: { bootstrapState: 'failed', bootstrapLastError: lastError } },
     );
-    await createActivity?.({
-      action: ACTION_BOOTSTRAP_FAILED,
-      user: null,
-      ip: '127.0.0.1',
-      data: { error: lastError },
-    });
+    await audit(ACTION_BOOTSTRAP_FAILED, { error: lastError });
   }
 
   // -------------------------------------------------------------------------
@@ -282,8 +293,7 @@ export function createBootstrapRunner(
 
   /** Ends the bootstrap, unless a newer run has replaced the one it waited on. */
   async function endOwnRun(
-    ownRun: Record<string, unknown>,
-    runId: string,
+    ownRun: OwnRun,
     outcome:
       | { readonly state: 'done'; readonly placedPageCount: number }
       | { readonly state: 'failed'; readonly lastError: string },
@@ -306,25 +316,17 @@ export function createBootstrapRunner(
     if (matchedCount === 0) {
       return;
     }
+    const runId = ownRun.bootstrapRunId;
     if (outcome.state === 'done') {
       logger.info(
         { runId, placedPageCount: outcome.placedPageCount },
         'Bootstrap completed successfully',
       );
-      await createActivity?.({
-        action: ACTION_BOOTSTRAP_COMPLETED,
-        user: null,
-        ip: '127.0.0.1',
-      });
+      await audit(ACTION_BOOTSTRAP_COMPLETED);
       return;
     }
     logger.error({ runId }, outcome.lastError);
-    await createActivity?.({
-      action: ACTION_BOOTSTRAP_FAILED,
-      user: null,
-      ip: '127.0.0.1',
-      data: { error: outcome.lastError },
-    });
+    await audit(ACTION_BOOTSTRAP_FAILED, { error: outcome.lastError });
   }
 
   /**
@@ -338,7 +340,7 @@ export function createBootstrapRunner(
    * Retrying the final write is safe, as it matches only while still waiting.
    */
   async function waitForRun(runId: string): Promise<void> {
-    const ownRun = {
+    const ownRun: OwnRun = {
       _id: 'singleton',
       bootstrapState: 'verifying',
       bootstrapRunId: runId,
@@ -348,7 +350,7 @@ export function createBootstrapRunner(
     while (!stopped) {
       try {
         // biome-ignore lint/performance/noAwaitInLoops: polls one run until it ends
-        const ended = await pollRun(runId, ownRun, placedPageCount);
+        const ended = await pollRun(ownRun, placedPageCount);
         if (ended.kind === 'ended') {
           return;
         }
@@ -365,17 +367,16 @@ export function createBootstrapRunner(
 
   /** One poll: ends the bootstrap when the run has ended, records its progress otherwise. */
   async function pollRun(
-    runId: string,
-    ownRun: Record<string, unknown>,
+    ownRun: OwnRun,
     placedPageCount: number | null,
   ): Promise<
     | { readonly kind: 'ended' }
     | { readonly kind: 'waiting'; readonly placedPageCount: number | null }
   > {
-    const run = await readRun(runId);
+    const run = await readRun(ownRun.bootstrapRunId);
 
     if (run === null) {
-      await endOwnRun(ownRun, runId, {
+      await endOwnRun(ownRun, {
         state: 'failed',
         lastError:
           'vault-manager ended the rebuild instruction without recording its run (is vault-manager up to date?)',
@@ -383,7 +384,7 @@ export function createBootstrapRunner(
       return { kind: 'ended' };
     }
     if (run?.status === 'done') {
-      await endOwnRun(ownRun, runId, {
+      await endOwnRun(ownRun, {
         state: 'done',
         placedPageCount: run.placedPageCount,
       });
@@ -391,7 +392,7 @@ export function createBootstrapRunner(
     }
     if (run?.status === 'failed') {
       const { failure } = run;
-      await endOwnRun(ownRun, runId, {
+      await endOwnRun(ownRun, {
         state: 'failed',
         lastError:
           failure.kind === 'error'
@@ -495,11 +496,7 @@ export function createBootstrapRunner(
         );
       } else if (isStaleResume && currentState === 'running') {
         // Stale running: running → staleRunningDetected → retrying → start → running
-        await createActivity?.({
-          action: ACTION_STALE_RUNNING_DETECTED,
-          user: null,
-          ip: '127.0.0.1',
-        });
+        await audit(ACTION_STALE_RUNNING_DETECTED);
         const toRetrying = transition(currentState, {
           type: 'staleRunningDetected',
         });
@@ -609,11 +606,7 @@ export function createBootstrapRunner(
       }
 
       if (forceWipe) {
-        await createActivity?.({
-          action: ACTION_FORCE_WARNING_ACTIVE,
-          user: null,
-          ip: '127.0.0.1',
-        });
+        await audit(ACTION_FORCE_WARNING_ACTIVE);
       }
     }
 
@@ -623,12 +616,7 @@ export function createBootstrapRunner(
     // whatever happens next shows up in bootstrapState.
     onRunning?.();
 
-    await createActivity?.({
-      action: ACTION_BOOTSTRAP_STARTED,
-      user: null,
-      ip: '127.0.0.1',
-      data: { triggerSource, forceWipe },
-    });
+    await audit(ACTION_BOOTSTRAP_STARTED, { triggerSource, forceWipe });
 
     heartbeat.refresh();
 
@@ -758,12 +746,7 @@ export function createBootstrapRunner(
             { retryAttempts },
             'Bootstrap retry budget exhausted — escalating',
           );
-          await createActivity?.({
-            action: ACTION_RETRY_ESCALATED,
-            user: null,
-            ip: '127.0.0.1',
-            data: { retryAttempts },
-          });
+          await audit(ACTION_RETRY_ESCALATED, { retryAttempts });
         }
       }
       return;
@@ -921,11 +904,7 @@ export function createBootstrapRunner(
 
       logger.info('Auto-retry aborted by operator');
 
-      await createActivity?.({
-        action: ACTION_RETRY_ABORTED,
-        user: null,
-        ip: '127.0.0.1',
-      });
+      await audit(ACTION_RETRY_ABORTED);
     },
 
     stop(): Promise<void> {

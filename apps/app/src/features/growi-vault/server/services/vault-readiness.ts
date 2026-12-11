@@ -1,12 +1,17 @@
 import { VAULT_PLACEMENT_FORMAT_VERSION } from '@growi/core/dist/interfaces/vault';
 
+import type { BootstrapState } from '../models/vault-sync-state';
+
 export type VaultReadiness =
   | { readonly kind: 'ready' }
-  | { readonly kind: 'bootstrap-not-done'; readonly state: string }
+  | { readonly kind: 'bootstrap-not-done'; readonly state: BootstrapState }
   | { readonly kind: 'rebuild-required' };
 
-/** Bootstrap states in which a rebuild is under way. */
-const REBUILDING_STATES: readonly string[] = ['running', 'verifying'];
+/** Whether a rebuild is under way in the given bootstrap state. */
+export const isRebuilding = (
+  state: BootstrapState | null,
+): state is 'running' | 'verifying' =>
+  state === 'running' || state === 'verifying';
 
 /**
  * Decides whether clones are accepted. A rebuild under way comes first: only
@@ -16,13 +21,10 @@ const REBUILDING_STATES: readonly string[] = ['running', 'verifying'];
  * content in another format can be served.
  */
 export const decideReadiness = (input: {
-  readonly bootstrapState: string | null;
+  readonly bootstrapState: BootstrapState | null;
   readonly contentFormatVersion: number | null | undefined;
 }): VaultReadiness => {
-  if (
-    input.bootstrapState != null &&
-    REBUILDING_STATES.includes(input.bootstrapState)
-  ) {
+  if (isRebuilding(input.bootstrapState)) {
     return { kind: 'bootstrap-not-done', state: input.bootstrapState };
   }
   if (input.contentFormatVersion !== VAULT_PLACEMENT_FORMAT_VERSION) {

@@ -12,6 +12,7 @@ import {
   VaultInstructionModel,
 } from '../models/vault-instruction.js';
 import { VaultSyncStateModel } from '../models/vault-sync-state.js';
+import { errorMessage } from './error-message.js';
 import {
   requeueDelayMs,
   shouldReportRetry,
@@ -30,6 +31,7 @@ import {
   runReconcileStep,
   type StepResult,
 } from './reconcile/index.js';
+import { logRetryFailure } from './retry-log.js';
 import {
   type RetryOptions,
   type RetryResult,
@@ -65,14 +67,23 @@ export interface ProcessInstructionOptions {
 const REQUEUE_NOW: InstructionRequeue = { kind: 'requeue', delayMs: 0 };
 const FINISHED: StepResult = { kind: 'finished' };
 const RUN_OPS: readonly VaultInstructionOp[] = ['reconcile', 'rebuild'];
+const isRunOp = (op: string): boolean => RUN_OPS.some((runOp) => runOp === op);
+
+/** The instruction a stored document holds, or undefined for an unknown op or a malformed payload. */
+const parseStored = (
+  doc: IVaultInstructionDocument,
+): VaultInstruction | undefined =>
+  isVaultInstructionOp(doc.op)
+    ? toStoredInstruction(doc.op, doc.payload)
+    : undefined;
 const SUPERSEDED: VaultReconcileRunFailure = {
   kind: 'error',
   message: 'superseded by a rebuild',
 };
 
 /**
- * Callers must not run two at once. Attempts are never written per retry, only
- * on abandon (see research.md, "試行回数は、諦めるときにだけ DB に書く").
+ * Callers must not run two at once. Attempts are never written to the DB (see
+ * research.md, "試行回数は、諦めるときにだけ DB に書く").
  * Database reads and records are retried until they succeed or the signal
  * aborts, so an unavailable database never makes this reject.
  */
@@ -99,7 +110,7 @@ export async function processInstruction(
 
   // The ops of older versions (upsert and the like) are unknown here too.
   if (!isVaultInstructionOp(doc.op)) {
-    return abandon(doc, 0, `unknown op "${doc.op}"`, options);
+    return abandon(doc, `unknown op "${doc.op}"`, options);
   }
   const stored = toStoredInstruction(doc.op, doc.payload);
   if (stored == null) {
@@ -120,10 +131,7 @@ async function abandonMalformed(
 ): Promise<'abandoned' | 'aborted'> {
   const lastError = `the payload of op "${doc.op}" lacks what the op needs`;
   const { runId } = doc.payload;
-  if (
-    (doc.op === 'reconcile' || doc.op === 'rebuild') &&
-    typeof runId === 'string'
-  ) {
+  if (isRunOp(doc.op) && typeof runId === 'string') {
     const failed = await retryDatabaseStep(
       () => failRun({ runId }, { kind: 'error', message: lastError }),
       { instructionId: String(doc._id), action: 'failRun' },
@@ -133,7 +141,7 @@ async function abandonMalformed(
       return 'aborted';
     }
   }
-  return abandon(doc, 0, lastError, options);
+  return abandon(doc, lastError, options);
 }
 
 /**
@@ -216,9 +224,7 @@ async function supersedeEarlierInstructions(
     RUN_OPS,
   );
   for (const doc of earlier) {
-    const stored = isVaultInstructionOp(doc.op)
-      ? toStoredInstruction(doc.op, doc.payload)
-      : undefined;
+    const stored = parseStored(doc);
     if (
       stored == null ||
       (stored.op !== 'reconcile' && stored.op !== 'rebuild') ||
@@ -281,17 +287,12 @@ async function applyCompletingRecordingInPlace<T>(
           error: errorMessage(error),
           err: error,
         };
-        if (shouldReportRetry(attempt)) {
-          logger.error(
-            payload,
+        logRetryFailure(logger, shouldReportRetry(attempt), payload, {
+          reported:
             'vault-instruction-processor: recording a namespace state failed; retrying in place until it succeeds',
-          );
-        } else {
-          logger.debug(
-            payload,
+          quiet:
             'vault-instruction-processor: recording a namespace state failed',
-          );
-        }
+        });
       },
     },
   );
@@ -325,13 +326,12 @@ async function countFailure(
       payload,
       'vault-instruction-processor: git holds a file the placement list does not know of; requeueing the instruction',
     );
-  } else if (shouldReportRetry(retry.attempts)) {
-    logger.error(
-      payload,
-      'vault-instruction-processor: instruction failed; requeueing it until it succeeds',
-    );
   } else {
-    logger.debug(payload, 'vault-instruction-processor: instruction failed');
+    logRetryFailure(logger, shouldReportRetry(retry.attempts), payload, {
+      reported:
+        'vault-instruction-processor: instruction failed; requeueing it until it succeeds',
+      quiet: 'vault-instruction-processor: instruction failed',
+    });
   }
   return retry.attempts;
 }
@@ -363,17 +363,11 @@ function retryDatabaseStep<T>(
         error: errorMessage(error),
         err: error,
       };
-      if (shouldReportRetry(attempt)) {
-        logger.error(
-          payload,
+      logRetryFailure(logger, shouldReportRetry(attempt), payload, {
+        reported:
           'vault-instruction-processor: database step failed; retrying until it succeeds',
-        );
-      } else {
-        logger.debug(
-          payload,
-          'vault-instruction-processor: database step failed',
-        );
-      }
+        quiet: 'vault-instruction-processor: database step failed',
+      });
     },
   });
 }
@@ -432,13 +426,12 @@ async function recordProcessed(
 
 async function abandon(
   doc: IVaultInstructionDocument,
-  attempts: number,
   lastError: string,
   options: ProcessInstructionOptions,
 ): Promise<'abandoned' | 'aborted'> {
   const instructionId = String(doc._id);
   const recorded = await retryDatabaseStep(
-    () => doc.markAbandoned(attempts, lastError),
+    () => doc.markAbandoned(lastError),
     { instructionId, action: 'markAbandoned' },
     options,
   );
@@ -446,15 +439,8 @@ async function abandon(
     return 'aborted';
   }
   logger.error(
-    { instructionId, op: doc.op, attempts, lastError },
+    { instructionId, op: doc.op, attempts: 0, lastError },
     'vault-instruction-processor: instruction abandoned',
   );
   return 'abandoned';
-}
-
-function errorMessage(error: unknown): string {
-  if (error instanceof Error) {
-    return error.message === '' ? error.name : error.message;
-  }
-  return String(error);
 }

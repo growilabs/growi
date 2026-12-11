@@ -3,7 +3,6 @@ import { VAULT_PLACEMENT_BATCH_SIZE } from '@growi/core/dist/interfaces/vault';
 import { PageModel } from '../../models/page.js';
 import {
   type PlacementNarrowing,
-  type PlacementWidening,
   VaultPagePlacementModel,
 } from '../../models/vault-page-placement.js';
 import {
@@ -12,6 +11,7 @@ import {
 } from '../vault-namespace-builder.js';
 import { withNamespaceLock } from '../vault-namespace-lock.js';
 import { planFromDb } from './placement-loader.js';
+import { sameTargets } from './placement-targets.js';
 import type {
   FileChange,
   PageRecord,
@@ -35,20 +35,6 @@ function assertWithinBatchSize(pageCount: number): void {
     );
   }
 }
-
-const targetKey = ({ namespace, filePath }: PlacementTarget): string =>
-  `${namespace}\0${filePath}`;
-
-const sameTargets = (
-  a: readonly PlacementTarget[],
-  b: readonly PlacementTarget[],
-): boolean => {
-  const keys = new Set(a.map(targetKey));
-  return (
-    keys.size === new Set(b.map(targetKey)).size &&
-    b.every((target) => keys.has(targetKey(target)))
-  );
-};
 
 const isSettled = (
   record: PlacementRecord | undefined,
@@ -173,13 +159,7 @@ export async function placeLoadedPages(
 
   if (changes.size > 0) {
     // Widen before git, narrow after it, so the list holds every target a file may be at (req 2.8).
-    const widenings = new Map<string, PlacementWidening>(
-      [...narrowings].map(([pageId, { pagePath, targets }]) => [
-        pageId,
-        { pagePath, targets },
-      ]),
-    );
-    await VaultPagePlacementModel.widen(widenings);
+    await VaultPagePlacementModel.widen(narrowings);
     await writeChanges(changes, pages.size);
   }
   if (narrowings.size > 0) {

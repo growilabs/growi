@@ -104,6 +104,11 @@ const interpretHealth = (
       }
     : { managerFormatVersion: null, versionMismatch: true };
 
+interface FullReconcileStatus {
+  readonly lastRun: VaultReconcileRunView | null;
+  readonly nextDueAt: Date | null;
+}
+
 // ============================================================================
 // Factory
 // ============================================================================
@@ -157,15 +162,17 @@ export const createVaultAdminRouter = (
    */
   router.get('/status', ...authMiddlewares, async (_req, res) => {
     try {
-      const bootstrapStatus = await bootstrapper.getStatus();
-      const syncState = await readSyncState();
-
       // Both vault-manager reads are non-fatal: the admin UI can render the
-      // bootstrap status without them, and neither should wait for the other.
-      const [healthResult, statsResult] = await Promise.allSettled([
-        injectedManagerClient.getHealth(),
-        injectedManagerClient.getStorageStats(),
-      ]);
+      // bootstrap status without them, and none of the reads waits for another.
+      const [bootstrapStatus, syncState, [healthResult, statsResult]] =
+        await Promise.all([
+          bootstrapper.getStatus(),
+          readSyncState(),
+          Promise.allSettled([
+            injectedManagerClient.getHealth(),
+            injectedManagerClient.getStorageStats(),
+          ]),
+        ]);
       let managerFormat: ManagerFormat = {
         managerFormatVersion: null,
         versionMismatch: false,
@@ -247,6 +254,24 @@ export const createVaultAdminRouter = (
   // GET /resilience-status
   // --------------------------------------------------------------------------
 
+  // Not fatal, like the storage stats of /status: the rest of the status
+  // is still worth showing.
+  const readFullReconcile = async (): Promise<FullReconcileStatus | null> => {
+    try {
+      const lastRun = await reconcileRuns.findLatestFullRun();
+      return {
+        lastRun,
+        nextDueAt: computeNextDueAt(
+          lastRun?.startedAt ?? null,
+          fullReconcileIntervalMs(),
+        ),
+      };
+    } catch (err) {
+      logger.warn({ err }, 'Failed to read the latest full reconcile run');
+      return null;
+    }
+  };
+
   /**
    * Return the full ResilienceStatus (bootstrap + retry + trigger info).
    *
@@ -256,26 +281,13 @@ export const createVaultAdminRouter = (
    */
   router.get('/resilience-status', ...authMiddlewares, async (_req, res) => {
     try {
-      const resilienceStatus: ResilienceStatus =
-        await bootstrapper.getResilienceStatus();
-      // Not fatal, like the storage stats of /status: the rest of the status
-      // is still worth showing.
-      let fullReconcile: {
-        lastRun: VaultReconcileRunView | null;
-        nextDueAt: Date | null;
-      } | null = null;
-      try {
-        const lastRun = await reconcileRuns.findLatestFullRun();
-        fullReconcile = {
-          lastRun,
-          nextDueAt: computeNextDueAt(
-            lastRun?.startedAt ?? null,
-            fullReconcileIntervalMs(),
-          ),
-        };
-      } catch (err) {
-        logger.warn({ err }, 'Failed to read the latest full reconcile run');
-      }
+      const [resilienceStatus, fullReconcile]: [
+        ResilienceStatus,
+        FullReconcileStatus | null,
+      ] = await Promise.all([
+        bootstrapper.getResilienceStatus(),
+        readFullReconcile(),
+      ]);
       return res.json({
         ok: true,
         data: { ...resilienceStatus, fullReconcile },

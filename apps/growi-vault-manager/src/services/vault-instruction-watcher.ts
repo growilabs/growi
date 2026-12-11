@@ -18,7 +18,9 @@ import {
   type WatchInsertsStart,
 } from '../models/vault-instruction.js';
 import { VaultSyncStateModel } from '../models/vault-sync-state.js';
+import { errorMessage } from './error-message.js';
 import {
+  requeueDelayMs,
   shouldReportRetry,
   UNBOUNDED_RETRY_SCHEDULE,
 } from './instruction-retry-schedule.js';
@@ -26,6 +28,7 @@ import {
   createInstructionRetries,
   type InstructionRetries,
 } from './instruction-retry-state.js';
+import { logRetryFailure } from './retry-log.js';
 import { retryWithBackoff, sleepUnlessAborted } from './retry-with-backoff.js';
 import {
   type InstructionOutcome,
@@ -71,10 +74,6 @@ type Connection = {
   broken: boolean;
 };
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 // Instructions that failed under the previous version; see design.md "Migration Strategy".
 async function abandonLegacyFailures(): Promise<number> {
   const count = await VaultInstructionModel.abandonLegacyFailures();
@@ -90,12 +89,6 @@ async function abandonLegacyFailures(): Promise<number> {
 // Longer than the longest reconnect delay; also bounds the error logs of a stream killed periodically.
 const HEALTHY_CONNECTION_MS = 5 * 60 * 1_000;
 
-/** The wait before reconnecting after `fruitless` (>= 1) fruitless connections in a row. */
-function delayBeforeReconnecting(fruitless: number): number {
-  const { delaysMs } = UNBOUNDED_RETRY_SCHEDULE;
-  return delaysMs[Math.min(fruitless, delaysMs.length) - 1];
-}
-
 /** `fruitless`: connections in a row, this one included, that broke soon without delivering anything. */
 function reportBreakage(error: Error | undefined, fruitless: number): void {
   const payload =
@@ -106,11 +99,12 @@ function reportBreakage(error: Error | undefined, fruitless: number): void {
     error == null
       ? 'vault-instruction-watcher: change stream closed unexpectedly; reconnecting'
       : 'vault-instruction-watcher: change stream error; reconnecting';
-  if (fruitless === 0 || shouldReportRetry(fruitless)) {
-    logger.error(payload, message);
-  } else {
-    logger.debug(payload, message);
-  }
+  logRetryFailure(
+    logger,
+    fruitless === 0 || shouldReportRetry(fruitless),
+    payload,
+    message,
+  );
 }
 
 function reportReconnectFailure(failure: {
@@ -121,14 +115,11 @@ function reportReconnectFailure(failure: {
     attempt: failure.attempt,
     error: errorMessage(failure.error),
   };
-  if (shouldReportRetry(failure.attempt)) {
-    logger.error(
-      payload,
+  logRetryFailure(logger, shouldReportRetry(failure.attempt), payload, {
+    reported:
       'vault-instruction-watcher: reconnecting failed; retrying until it succeeds',
-    );
-  } else {
-    logger.debug(payload, 'vault-instruction-watcher: reconnecting failed');
-  }
+    quiet: 'vault-instruction-watcher: reconnecting failed',
+  });
 }
 
 /** Without a saved resume token, starts from a time taken before the drain. */
@@ -417,7 +408,7 @@ export function createVaultInstructionWatcher(
     await close(broken);
     if (fruitless > 0) {
       // An abort here leaves retryWithBackoff below to return 'aborted' without connecting.
-      await sleep(delayBeforeReconnecting(fruitless), controller.signal);
+      await sleep(requeueDelayMs(fruitless), controller.signal);
     }
     // Taken as unusable; see design.md "接続のつなぎ直し" and research.md's measurements.
     const discardResumeToken =

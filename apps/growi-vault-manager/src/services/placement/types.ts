@@ -15,6 +15,9 @@ export interface PlacementTarget {
   readonly filePath: string;
 }
 
+/** The placement of a page with no file; shared by ResolvedPlacement and DesiredPlacement. */
+export const NONE = { kind: 'none' } as const;
+
 export type ResolvedPlacement =
   | {
       readonly kind: 'placed';

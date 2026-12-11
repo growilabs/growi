@@ -88,7 +88,6 @@ async function assertOk(res: Response, context: string): Promise<void> {
     throw new VaultManagerHttpError(
       `vault-manager ${context} failed: HTTP ${res.status} ${res.statusText}${body ? ` — ${body}` : ''}`,
       res.status,
-      body,
     );
   }
 }

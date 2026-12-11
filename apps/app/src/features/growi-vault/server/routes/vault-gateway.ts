@@ -18,7 +18,7 @@ import { VaultSyncState } from '../models/vault-sync-state';
 import { resolveGroupIds } from '../services/reader-identity';
 import { vaultManagerClient } from '../services/vault-manager-client';
 import { VaultManagerHttpError } from '../services/vault-manager-http-error';
-import { decideReadiness } from '../services/vault-readiness';
+import { decideReadiness, isRebuilding } from '../services/vault-readiness';
 import { vaultSettingsService } from '../services/vault-settings-service';
 
 const logger = loggerFactory('growi:features:growi-vault:routes:vault-gateway');
@@ -106,8 +106,7 @@ async function assertGatewayReady(
     // A rebuild in flight ('running', then 'verifying' while vault-manager
     // rebuilds) gets Retry-After; 'pending' and 'failed' won't change without
     // admin action.
-    const rebuilding =
-      bootstrapState === 'running' || bootstrapState === 'verifying';
+    const rebuilding = isRebuilding(bootstrapState);
     if (rebuilding) {
       res.set('Retry-After', '60');
     }
@@ -143,14 +142,12 @@ async function assertGatewayReady(
  * vault-manager comes from this identity only (req 10.1). Returns null when no user is present, which happens on
  * the crowi-less path where `loginRequiredFactory` does not run.
  */
-function readIdentity(req: Request): { userId: string } | null {
+function readIdentity(req: Request): string | null {
   const authedReq = req as VaultAuthenticatedReq;
   const rawUser = authedReq.user as
     | { _id?: { toString(): string } }
     | undefined;
-  const userId = rawUser?._id?.toString();
-  if (userId == null) return null;
-  return { userId };
+  return rawUser?._id?.toString() ?? null;
 }
 
 /**
@@ -299,12 +296,11 @@ export const createVaultGatewayRouter = (
       }
 
       // Identity resolved by the credential adapter + loginRequired chain.
-      const identity = readIdentity(req);
-      if (identity == null) {
+      const userId = readIdentity(req);
+      if (userId == null) {
         rejectWithChallenge(req, res);
         return;
       }
-      const { userId } = identity;
 
       // Resolve the reader's groups and compose the per-user view in
       // vault-manager (req 6.1, 10.1)
@@ -379,12 +375,11 @@ export const createVaultGatewayRouter = (
       if (!ready) return;
 
       // Identity resolved by the credential adapter + loginRequired chain.
-      const identity = readIdentity(req);
-      if (identity == null) {
+      const userId = readIdentity(req);
+      if (userId == null) {
         rejectWithChallenge(req, res);
         return;
       }
-      const { userId } = identity;
 
       // Resolve the reader's groups and compose the per-user view in
       // vault-manager (req 6.1, 10.1)

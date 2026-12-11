@@ -1,8 +1,11 @@
-import type {
-  VaultReconcileRunFailure,
-  VaultReconcileRunState,
-  VaultReconcileRunView,
-  VaultReconcileScope,
+import {
+  VAULT_RECONCILE_FAILURE_KINDS,
+  VAULT_RECONCILE_RUN_STATUSES,
+  VAULT_RECONCILE_SCOPE_KINDS,
+  type VaultReconcileRunFailure,
+  type VaultReconcileRunState,
+  type VaultReconcileRunView,
+  type VaultReconcileScope,
 } from '@growi/core/dist/interfaces/vault';
 import mongoose, { type Model, Schema } from 'mongoose';
 
@@ -62,7 +65,7 @@ const scopeSchema = new Schema(
   {
     kind: {
       type: String,
-      enum: ['all', 'subtree', 'page'] satisfies VaultReconcileScope['kind'][],
+      enum: [...VAULT_RECONCILE_SCOPE_KINDS],
       required: true,
     },
     pagePath: { type: String },
@@ -74,11 +77,7 @@ const failureSchema = new Schema(
   {
     kind: {
       type: String,
-      enum: [
-        'limit-exceeded',
-        'rebuild-required',
-        'error',
-      ] satisfies VaultReconcileRunFailure['kind'][],
+      enum: [...VAULT_RECONCILE_FAILURE_KINDS],
       required: true,
     },
     message: { type: String },
@@ -97,7 +96,7 @@ const vaultReconcileRunSchema = new Schema<
     maxPages: { type: Number, default: null },
     status: {
       type: String,
-      enum: ['running', 'done', 'failed'] satisfies RunStatus[],
+      enum: [...VAULT_RECONCILE_RUN_STATUSES],
       required: true,
     },
     afterId: { type: String, default: null },

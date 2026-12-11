@@ -1,3 +1,4 @@
+import { ancestorPaths } from './placement-targets.js';
 import type {
   FileChange,
   PlacementPlanResult,
@@ -73,12 +74,12 @@ const claimedDirectories = (
   others: readonly PlacementRecord[],
 ): ReadonlyMap<string, ReadonlySet<string>> => {
   const directories = new Map<string, Set<string>>();
-  const add = ({ namespace, filePath }: PlacementTarget): void => {
+  const add = (target: PlacementTarget): void => {
+    const { namespace } = target;
     const inNamespace = directories.get(namespace) ?? new Set<string>();
     directories.set(namespace, inNamespace);
-    const segments = filePath.split('/');
-    for (let depth = 1; depth < segments.length; depth++) {
-      inNamespace.add(segments.slice(0, depth).join('/'));
+    for (const ancestor of ancestorPaths(target)) {
+      inNamespace.add(ancestor.filePath);
     }
   };
   for (const desired of input.desired.values()) {

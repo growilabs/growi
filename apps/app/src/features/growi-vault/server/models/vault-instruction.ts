@@ -1,5 +1,6 @@
 import {
   VAULT_INSTRUCTION_OPS,
+  VAULT_RECONCILE_SCOPE_KINDS,
   type VaultInstructionOp,
   type VaultReconcileScope,
 } from '@growi/core/dist/interfaces/vault';
@@ -43,7 +44,7 @@ const reconcileScopeSchema = new Schema<VaultReconcileScope>(
   {
     kind: {
       type: String,
-      enum: ['all', 'subtree', 'page'] satisfies VaultReconcileScope['kind'][],
+      enum: [...VAULT_RECONCILE_SCOPE_KINDS],
       required: true,
     },
     pagePath: { type: String },

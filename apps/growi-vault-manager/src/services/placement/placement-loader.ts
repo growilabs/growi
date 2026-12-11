@@ -3,14 +3,16 @@ import { VaultPagePlacementModel } from '../../models/vault-page-placement.js';
 import { writeRevisionBlobs } from '../vault-namespace-builder.js';
 import { planPlacement } from './placement-plan.js';
 import { resolvePlacement } from './placement-rule.js';
-import type {
-  DesiredPlacement,
-  PageRecord,
-  PlacementPlanResult,
-  PlacementRecord,
-  PlacementTarget,
-  PlanInput,
-  ResolvedPlacement,
+import { ancestorPaths, isSubset } from './placement-targets.js';
+import {
+  type DesiredPlacement,
+  NONE,
+  type PageRecord,
+  type PlacementPlanResult,
+  type PlacementRecord,
+  type PlacementTarget,
+  type PlanInput,
+  type ResolvedPlacement,
 } from './types.js';
 
 interface Batch {
@@ -18,22 +20,8 @@ interface Batch {
   readonly records: ReadonlyMap<string, PlacementRecord>;
 }
 
-const NONE: DesiredPlacement = { kind: 'none' };
-
 const targetsOf = (resolved: ResolvedPlacement): readonly PlacementTarget[] =>
   resolved.kind === 'placed' ? resolved.targets : [];
-
-/** `a/b/c.md` -> `a`, `a/b`: the paths that must be folders for the target to be written. */
-const ancestorPaths = ({
-  namespace,
-  filePath,
-}: PlacementTarget): PlacementTarget[] => {
-  const segments = filePath.split('/');
-  return segments.slice(1).map((_, depth) => ({
-    namespace,
-    filePath: segments.slice(0, depth + 1).join('/'),
-  }));
-};
 
 /**
  * Adds to the batch every page recorded at an ancestor path of a target the batch is placed
@@ -73,17 +61,6 @@ const needsBody = (
   revisionId: string,
 ): boolean =>
   record == null || record.revisionId !== revisionId || record.blobOid == null;
-
-const targetKey = ({ namespace, filePath }: PlacementTarget): string =>
-  `${namespace}\0${filePath}`;
-
-const isSubset = (
-  targets: readonly PlacementTarget[],
-  of: readonly PlacementTarget[],
-): boolean => {
-  const keys = new Set(of.map(targetKey));
-  return targets.every((target) => keys.has(targetKey(target)));
-};
 
 /**
  * pageId -> revisionId of the other claimants whose content is known (research.md P20):
@@ -155,11 +132,13 @@ async function loadPlanInput(
   const knownClaimants = await claimantsWithKnownContent(otherClaimants);
 
   const revisionIds = new Set<string>();
+  const pagesNeedingBody = new Set<string>();
   for (const [pageId, placement] of resolved) {
     if (
       placement.kind === 'placed' &&
       needsBody(batch.records.get(pageId), placement.revisionId)
     ) {
+      pagesNeedingBody.add(pageId);
       revisionIds.add(placement.revisionId);
     }
   }
@@ -176,21 +155,20 @@ async function loadPlanInput(
   for (const [pageId, placement] of resolved) {
     const record = batch.records.get(pageId);
     const page = batch.pages.get(pageId);
-    if (placement.kind !== 'placed' || page == null) {
-      desired.set(pageId, NONE);
-      continue;
+    if (placement.kind === 'placed' && page != null) {
+      const bodyNeeded = pagesNeedingBody.has(pageId);
+      const blobOid = bodyNeeded
+        ? blobOids.get(placement.revisionId)
+        : record?.blobOid;
+      if (blobOid != null) {
+        if (!bodyNeeded) {
+          reused.set(pageId, placement.revisionId);
+        }
+        desired.set(pageId, { ...placement, pagePath: page.path, blobOid });
+        continue;
+      }
     }
-    const blobOid = needsBody(record, placement.revisionId)
-      ? blobOids.get(placement.revisionId)
-      : record?.blobOid;
-    if (blobOid == null) {
-      desired.set(pageId, NONE);
-      continue;
-    }
-    if (!needsBody(record, placement.revisionId)) {
-      reused.set(pageId, placement.revisionId);
-    }
-    desired.set(pageId, { ...placement, pagePath: page.path, blobOid });
+    desired.set(pageId, NONE);
   }
 
   const knownRevisionBlob = (revisionId: string | undefined): string | null =>

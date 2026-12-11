@@ -747,20 +747,18 @@ describe('VaultGatewayRouter', () => {
       };
 
       it('maps a 409 (format version mismatch) to a version-mismatch 503', async () => {
-        await expectVersionMismatch(
-          new VaultManagerHttpError('mismatch', 409, 'format version mismatch'),
-        );
+        await expectVersionMismatch(new VaultManagerHttpError('mismatch', 409));
       });
 
       it('maps a plain 400 (a manager that does not understand the request) to a version-mismatch 503', async () => {
         await expectVersionMismatch(
-          new VaultManagerHttpError('bad request', 400, ''),
+          new VaultManagerHttpError('bad request', 400),
         );
       });
 
       it('maps the same failures on POST git-upload-pack', async () => {
         vi.mocked(vaultManagerClient.composeView).mockRejectedValue(
-          new VaultManagerHttpError('mismatch', 409, 'format version mismatch'),
+          new VaultManagerHttpError('mismatch', 409),
         );
 
         const app = buildApp({ vaultPatAuth: authedAdapter('user-x') });
@@ -772,7 +770,7 @@ describe('VaultGatewayRouter', () => {
 
       it('maps vault-manager 503 (content being rebuilt) to a rebuild 503', async () => {
         vi.mocked(vaultManagerClient.composeView).mockRejectedValue(
-          new VaultManagerHttpError('rebuilding', 503, 'being rebuilt'),
+          new VaultManagerHttpError('rebuilding', 503),
         );
 
         const app = buildApp({ vaultPatAuth: authedAdapter('user-x') });
@@ -786,7 +784,7 @@ describe('VaultGatewayRouter', () => {
 
       it('keeps other upstream failures as 502', async () => {
         vi.mocked(vaultManagerClient.composeView).mockRejectedValue(
-          new VaultManagerHttpError('boom', 500, 'internal'),
+          new VaultManagerHttpError('boom', 500),
         );
 
         const app = buildApp({ vaultPatAuth: authedAdapter('user-x') });

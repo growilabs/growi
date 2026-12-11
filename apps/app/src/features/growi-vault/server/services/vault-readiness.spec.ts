@@ -1,6 +1,7 @@
 import { VAULT_PLACEMENT_FORMAT_VERSION } from '@growi/core/dist/interfaces/vault';
 import { describe, expect, it } from 'vitest';
 
+import type { BootstrapState } from '../models/vault-sync-state';
 import { decideReadiness } from './vault-readiness';
 
 describe('decideReadiness', () => {
@@ -13,7 +14,7 @@ describe('decideReadiness', () => {
     ).toEqual({ kind: 'ready' });
   });
 
-  it.each([
+  it.each<BootstrapState>([
     'pending',
     'running',
     'failed',
@@ -46,7 +47,7 @@ describe('decideReadiness', () => {
     ).toEqual({ kind: 'rebuild-required' });
   });
 
-  it.each([
+  it.each<BootstrapState>([
     'running',
     'verifying',
   ])('reports a rebuild in flight (%s) ahead of the format version, which only the rebuild writes', (state) => {
@@ -55,7 +56,7 @@ describe('decideReadiness', () => {
     ).toEqual({ kind: 'bootstrap-not-done', state });
   });
 
-  it.each([
+  it.each<BootstrapState>([
     'pending',
     'failed',
     'done',

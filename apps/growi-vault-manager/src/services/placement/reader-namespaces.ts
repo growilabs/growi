@@ -1,8 +1,15 @@
 import type { VaultReader } from '@growi/core/dist/interfaces/vault';
+import { objectIdUtils } from '@growi/core/dist/utils';
 
-// Lowercase on purpose: ids are compared as strings against namespaces built
-// from ObjectId.toString(), which is always lowercase.
-const OBJECT_ID_RE = /^[0-9a-f]{24}$/;
+import {
+  groupNamespace,
+  onlyMeNamespace,
+  PUBLIC_NAMESPACE,
+  RESTRICTED_LINK_NAMESPACE,
+} from './namespace-names.js';
+
+// isValidObjectId accepts lowercase 24-hex only: ids are compared as strings against
+// namespaces built from ObjectId.toString(), which is always lowercase.
 
 export type ParsedVaultReader =
   | { readonly ok: true; readonly reader: VaultReader }
@@ -14,12 +21,14 @@ export const parseVaultReader = (raw: unknown): ParsedVaultReader => {
     return { ok: false, reason: 'reader must be an object' };
   }
   const { userId, groupIds } = raw as Record<string, unknown>;
-  if (typeof userId !== 'string' || !OBJECT_ID_RE.test(userId)) {
+  if (typeof userId !== 'string' || !objectIdUtils.isValidObjectId(userId)) {
     return { ok: false, reason: 'reader.userId must be a 24-hex ObjectId' };
   }
   if (
     !Array.isArray(groupIds) ||
-    !groupIds.every((g) => typeof g === 'string' && OBJECT_ID_RE.test(g))
+    !groupIds.every(
+      (g) => typeof g === 'string' && objectIdUtils.isValidObjectId(g),
+    )
   ) {
     return {
       ok: false,
@@ -41,9 +50,9 @@ export const readableNamespaces = (reader: VaultReader): readonly string[] => {
   }
   const { userId, groupIds } = parsed.reader;
   return [
-    'public',
-    'restricted-link',
-    ...[...new Set(groupIds)].map((gid) => `group-${gid}`),
-    `user-${userId}-only-me`,
+    PUBLIC_NAMESPACE,
+    RESTRICTED_LINK_NAMESPACE,
+    ...[...new Set(groupIds)].map(groupNamespace),
+    onlyMeNamespace(userId),
   ];
 };

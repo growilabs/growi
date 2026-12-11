@@ -198,7 +198,7 @@ describe('VaultManagerClient', () => {
       ).rejects.toThrow(/HTTP 400/);
     });
 
-    it('rejects with the HTTP status and body so callers can map them', async () => {
+    it('rejects with the HTTP status so callers can map it', async () => {
       mockFetch.mockResolvedValueOnce(
         makeFetchResponse({ status: 409, ok: false, text: 'version mismatch' }),
       );
@@ -208,7 +208,7 @@ describe('VaultManagerClient', () => {
           reader: { userId: 'u3', groupIds: [] },
           expectedFormatVersion: 1,
         }),
-      ).rejects.toMatchObject({ status: 409, body: 'version mismatch' });
+      ).rejects.toMatchObject({ status: 409 });
     });
   });
 

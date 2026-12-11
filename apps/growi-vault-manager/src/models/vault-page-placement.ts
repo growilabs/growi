@@ -2,6 +2,7 @@ import type { VaultReconcileScope } from '@growi/core/dist/interfaces/vault';
 import { escapeStringForMongoRegex } from '@growi/core/dist/utils';
 import mongoose, { type Model, Schema } from 'mongoose';
 
+import { targetKey } from '../services/placement/placement-targets.js';
 import type {
   PlacementRecord,
   PlacementTarget,
@@ -18,13 +19,6 @@ interface IVaultPagePlacement {
   readonly blobOid: string | null;
   readonly targets: readonly PlacementTarget[];
   readonly updatedAt: Date;
-}
-
-/** Targets to add to a page's record before its files are written. */
-export interface PlacementWidening {
-  /** Recorded only when the page has no record yet. */
-  readonly pagePath: string;
-  readonly targets: readonly PlacementTarget[];
 }
 
 /** A page's record after its files are written; no targets deletes the record. */
@@ -57,9 +51,15 @@ export interface IVaultPagePlacementModel extends Model<IVaultPagePlacement> {
 
   /**
    * Adds targets to each page's record, keeping the ones it has, and forgets
-   * each existing record's blob. A page with nothing to add gets no new record.
+   * each existing record's blob. A page with nothing to add gets no new record;
+   * `pagePath` is recorded only when the page has no record yet.
    */
-  widen(entries: ReadonlyMap<string, PlacementWidening>): Promise<void>;
+  widen(
+    entries: ReadonlyMap<
+      string,
+      Pick<PlacementNarrowing, 'pagePath' | 'targets'>
+    >,
+  ): Promise<void>;
 
   /** Replaces each page's record, deleting the ones left with no targets. */
   narrow(entries: ReadonlyMap<string, PlacementNarrowing>): Promise<void>;
@@ -169,12 +169,7 @@ vaultPagePlacementSchema.statics.findUnderFolders = async function (
   this: IVaultPagePlacementModel,
   folders: readonly PlacementTarget[],
 ): Promise<PlacementRecord[]> {
-  const unique = new Map(
-    folders.map((folder) => [
-      `${folder.namespace}\0${folder.filePath}`,
-      folder,
-    ]),
-  );
+  const unique = new Map(folders.map((folder) => [targetKey(folder), folder]));
   if (unique.size === 0) {
     return [];
   }
@@ -215,7 +210,10 @@ vaultPagePlacementSchema.statics.findAfter = async function (
 
 vaultPagePlacementSchema.statics.widen = async function (
   this: IVaultPagePlacementModel,
-  entries: ReadonlyMap<string, PlacementWidening>,
+  entries: ReadonlyMap<
+    string,
+    Pick<PlacementNarrowing, 'pagePath' | 'targets'>
+  >,
 ): Promise<void> {
   const updatedAt = new Date();
   const operations: BulkWriteOperation[] = [];

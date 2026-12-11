@@ -191,11 +191,8 @@ export function createVaultReconcileService(
     const countForAdmin = isAdmin ? { descendantCount } : {};
 
     const reconcileId = crypto.randomUUID();
-    const recordRejection = async (
-      rejectReason: ReconcileRejectReason,
-      auditData?: Record<string, unknown>,
-    ): Promise<void> => {
-      await historyStore.create({
+    const record = (rejectReason: ReconcileRejectReason | null) =>
+      historyStore.create({
         reconcileId,
         triggeredBy,
         targetType,
@@ -204,6 +201,11 @@ export function createVaultReconcileService(
         rejectReason,
         triggeredAt: new Date(),
       });
+    const recordRejection = async (
+      rejectReason: ReconcileRejectReason,
+      auditData?: Record<string, unknown>,
+    ): Promise<void> => {
+      await record(rejectReason);
       await emitRejectedAudit(reconcileId, rejectReason, auditData);
     };
 
@@ -238,15 +240,7 @@ export function createVaultReconcileService(
       return { status: 'rejected', reason: 'instruction-write-failed' };
     }
 
-    await historyStore.create({
-      reconcileId,
-      triggeredBy,
-      targetType,
-      targetPath,
-      descendantCount,
-      rejectReason: null,
-      triggeredAt: new Date(),
-    });
+    await record(null);
 
     return { status: 'accepted', reconcileId, ...countForAdmin };
   }

@@ -134,16 +134,15 @@ async function drainedIds(): Promise<string[]> {
       });
     });
 
-    it('records abandonedAt, attempts and lastError in markAbandoned', async () => {
+    it('records abandonedAt and lastError in markAbandoned', async () => {
       await withServerStopped(async () => {
         const id = await insertRaw({});
         const doc = await VaultInstructionModel.findById(id);
 
-        await doc?.markAbandoned(6, 'gave up');
+        await doc?.markAbandoned('gave up');
 
         const raw = await findRaw(id);
         expect(raw?.abandonedAt).toBeInstanceOf(Date);
-        expect(raw?.attempts).toBe(6);
         expect(raw?.lastError).toBe('gave up');
         expect(raw?.processedAt).toBeNull();
         expect(await drainedIds()).toEqual([]);

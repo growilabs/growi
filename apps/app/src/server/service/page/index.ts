@@ -2768,6 +2768,13 @@ class PageService implements IPageService {
     }
   }
 
+  private emitRevertedSubtree(targetPagePath: string): void {
+    const Page = mongoose.model<IPage, PageModel>('Page');
+    emitPagesWrittenInBulk(this.pageEvent, {
+      subtreePath: Page.getRevertDeletedPageName(targetPagePath),
+    });
+  }
+
   /**
    * Create revert stream
    */
@@ -2778,7 +2785,6 @@ class PageService implements IPageService {
     shouldUseV4Process = true,
     descendantsSubscribedSets?,
   ): Promise<number> {
-    const Page = mongoose.model<IPage, PageModel>('Page');
     if (shouldUseV4Process) {
       return this.revertDeletedDescendantsWithStreamV4(
         targetPage,
@@ -2823,9 +2829,7 @@ class PageService implements IPageService {
       await pipeline(readStream, batchStream, writeStream);
     } finally {
       // Also on failure: the batches restored before it are already stored.
-      emitPagesWrittenInBulk(this.pageEvent, {
-        subtreePath: Page.getRevertDeletedPageName(targetPage.path),
-      });
+      this.emitRevertedSubtree(targetPage.path);
     }
 
     return count;
@@ -2836,7 +2840,6 @@ class PageService implements IPageService {
     user,
     options = {},
   ) {
-    const Page = mongoose.model<IPage, PageModel>('Page');
     const readStream = await this.generateReadStreamToOperateOnlyDescendants(
       targetPage.path,
       user,
@@ -2869,9 +2872,7 @@ class PageService implements IPageService {
       await pipeline(readStream, batchStream, writeStream);
     } finally {
       // Also on failure: the batches restored before it are already stored.
-      emitPagesWrittenInBulk(this.pageEvent, {
-        subtreePath: Page.getRevertDeletedPageName(targetPage.path),
-      });
+      this.emitRevertedSubtree(targetPage.path);
     }
 
     return count;

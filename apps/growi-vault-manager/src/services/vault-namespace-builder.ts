@@ -315,8 +315,7 @@ export class NamespaceStateNotRecordedError extends Error {
    */
   readonly completeRecording: () => Promise<void>;
 
-  constructor(namespaces: string | readonly string[], cause: unknown) {
-    const list = typeof namespaces === 'string' ? [namespaces] : namespaces;
+  constructor(list: readonly string[], cause: unknown) {
     const reason = cause instanceof Error ? cause.message : String(cause);
     super(
       `vault_namespace_state for ${list.join(', ')} was not recorded after its ref moved: ${reason}`,
@@ -379,7 +378,7 @@ async function commitAndUpdateRef(
   try {
     await VaultNamespaceStateModel.upsertNamespace(namespace, commitOid);
   } catch (err) {
-    throw new NamespaceStateNotRecordedError(namespace, err);
+    throw new NamespaceStateNotRecordedError([namespace], err);
   }
 
   return commitOid;
