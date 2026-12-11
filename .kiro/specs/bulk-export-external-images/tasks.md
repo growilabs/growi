@@ -127,7 +127,7 @@
   - 本文に「以前は〜だった」という経緯を残さず、今の事実だけが書かれている
   - _Requirements: 6.4_
 
-- [ ] 6.2 `bulk-export-pdf-rendering` の design.md と research.md を書き換える
+- [x] 6.2 `bulk-export-pdf-rendering` の design.md と research.md を書き換える
   - Security Considerations の「正常系の描画はこの 2 種で足りる」の段落に、許可した外部画像の取り込みと取得時の守りを加える
   - Modified Files・Components and Interfaces・Requirements Traceability に本 spec の部品と対応表を加える
   - Revalidation Triggers に、本 spec の 4 件（資産の名前と種類の規則、`isAllowedRequest` の許可の範囲、Markdown→HTML の出力の形、`isCloudMetadataAddress` の一覧）を足す
