@@ -1,0 +1,22 @@
+{
+  "feature_name": "change-proposal-viewer-approval",
+  "created_at": "2026-12-11T10:48:35.000Z",
+  "updated_at": "2026-12-11T10:48:35.000Z",
+  "language": "ja",
+  "phase": "initialized",
+  "approvals": {
+    "requirements": {
+      "generated": false,
+      "approved": false
+    },
+    "design": {
+      "generated": false,
+      "approved": false
+    },
+    "tasks": {
+      "generated": false,
+      "approved": false
+    }
+  },
+  "ready_for_implementation": false
+}
