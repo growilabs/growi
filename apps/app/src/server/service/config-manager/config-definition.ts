@@ -61,6 +61,7 @@ export const CONFIG_KEYS = [
   'app:nchanUri',
   'app:siteUrl',
   'app:aiEnabled',
+  'app:mcpEnabled',
   'app:publishOpenAPI',
   'app:maxFileSize',
   'app:fileUploadTimeout',
@@ -497,6 +498,10 @@ export const CONFIG_DEFINITIONS = {
   }),
   'app:aiEnabled': defineConfig<boolean>({
     envVarName: 'AI_ENABLED',
+    defaultValue: false,
+  }),
+  'app:mcpEnabled': defineConfig<boolean>({
+    envVarName: 'MCP_ENABLED',
     defaultValue: false,
   }),
   'app:publishOpenAPI': defineConfig<boolean>({

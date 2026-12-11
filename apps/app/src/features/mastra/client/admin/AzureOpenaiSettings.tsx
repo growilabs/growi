@@ -53,9 +53,9 @@ export const AzureOpenaiSettings = (
       {/* Tab-panel subsection heading — same level as the "Models" section, so it
           uses the identical fs-5 fw-bold. Was an <h2>.admin-setting-header, which
           rendered at the <h2> size (~2rem) and clashed with the page title. */}
-      <h3 className="fs-5 fw-bold mt-4 mb-2">
+      <h4 className="fs-5 fw-bold mt-4 mb-2">
         {t('ai_settings.azure_section_title')}
-      </h3>
+      </h4>
 
       <FormGroup className="mb-3">
         <Label for={resourceNameId} className="fw-bold">
