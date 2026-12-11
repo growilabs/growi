@@ -1,4 +1,5 @@
 export * from './editor-theme/index.js';
+export * from './enter-key/index.js';
 export * from './extensions/index.js';
 export * from './file-dropzone/index.js';
 export * from './keymaps/index.js';

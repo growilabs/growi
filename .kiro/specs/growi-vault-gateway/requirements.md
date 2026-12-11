@@ -32,6 +32,8 @@
 - `VaultPatAuth` ミドルウェア — HTTP Basic → PAT → ユーザー解決
 - `VaultNamespaceMapper` — GROWI ACL → namespace 集合 / ページ → namespace 判定
 - `VaultDispatcher` — PageService event 購読 + vault_instructions 書き込み（coalesce 含む）
+- `RenameGate` — 書く前の共通の入口。走っている改名の範囲にあるページの反映を保留し、改名の記録（`pageoperations`）に残す。dispatcher・ずれ検出・手動の再同期が通る
+- 改名の終了時に保留したページを書く処理（`renameFinished` の購読）と、そのための GROWI 本体の変更（`pageoperations.changedPageIds`、起動時の期限の揃え、`renameFinished` の発行）
 - `VaultBootstrapper` — reset-all 発行 + pages cursor stream + seed instructions 発行
 - `VaultManagerClient` — vault-manager への HTTP RPC + git body proxy
 - `VaultSettingsService` — vaultEnabled / endpoint / secret の設定解決
@@ -52,6 +54,9 @@
 
 **隣接する期待**:
 - 既存 `pages` / `revisions` / `accesstokens` / `usergrouprelations` モデルはスキーマ変更なしに read-only で利用
+- GROWI 本体は、改名が走っているあいだ `pageoperations` に rename の記録を持ち、`renameSubOperation` が配下のページを移しているあいだ（記録の `actionStage` が `Sub` のあいだ）はその記録の期限を延長し続け、改名が終わると記録を消す。起動時には、配下のページを移している途中で止まっていた改名（`actionStage: Sub` の記録）を同じ記録のまま再開する。本 spec は、この記録に「改名の最中に変更されたページ」の欄を足し、起動時に期限をそろえ、改名の再開の始めに期限を延ばし、改名の終了をページのイベントで知らせる（要件 4.9〜4.24、4.27）
+- vault-manager は、instruction を `vault_instructions` に挿入された順に処理する
+- vault-manager の `rename-prefix` は、移動元のディレクトリが無ければ何もせず、移動先のディレクトリがあれば中身を合わせる。旧パスと新パスが入れ子でない改名では、同じ指示を 2 回当てても結果は変わらない（growi-vault-manager の要件 2.4、2.7）
 - vault-manager との通信は本 spec の実装後も vault-manager が未起動の場合は 502/503 で graceful に失敗する
 
 ---
@@ -81,10 +86,11 @@
 1. When git クライアントが `Authorization: Basic base64(anyuser:PAT)` ヘッダーを送信した場合, the GROWI Vault Gateway shall 既存の access-token-parser を使用して PAT を検証し、対応するユーザーの userId と scopes を解決する
 2. When 提示された PAT が存在しない、無効、または revoke されている場合, the GROWI Vault Gateway shall `WWW-Authenticate: Basic realm="GROWI Vault"` ヘッダーを含む HTTP 401 を返す
 3. When 認証失敗応答を返す場合, the GROWI Vault Gateway shall エラーメッセージにページリストや存在情報を含めない
-4. When 認証ヘッダーが存在せず、かつ `aclService.isGuestAllowedToRead()` が `true`（`security:wikiMode='public'` または `security:restrictGuestMode='Readonly'`）の場合, the GROWI Vault Gateway shall `userId: null`（匿名）として処理を継続し、public namespace のみにアクセスさせる
-4a. When 認証ヘッダーが存在せず、かつ `aclService.isGuestAllowedToRead()` が `false`（デフォルトの `security:restrictGuestMode='Deny'` や `security:wikiMode='private'` を含む）の場合, the GROWI Vault Gateway shall 匿名アクセスを拒否し、`WWW-Authenticate: Basic realm="GROWI Vault"` を含む HTTP 401 を返して PAT を要求する（public namespace すら応答しない）
+4. When 利用者を特定できない clone / fetch リクエストを受信した場合, the GROWI Vault Gateway shall ゲスト閲覧の設定（`security:wikiMode` / `security:restrictGuestMode`）によらず、`WWW-Authenticate: Basic realm="GROWI Vault"` を含む本文なしの HTTP 401 を返して PAT を要求し、namespace の計算も compose-view RPC も行わない
+4a. When ゲスト閲覧が許可されていない設定のもとで利用者を特定できない clone / fetch リクエストを受信した場合, the GROWI Vault Gateway shall 要件 2.4 のとおり応答する
 5. Where PAT がスコープ制限を持つ場合, the GROWI Vault Gateway shall そのスコープを namespace 計算に反映させる
 6. While GROWI が Basic 認証を行う reverse proxy の背後に配置される場合, the GROWI Vault Gateway shall git クライアントが「proxy の Basic 認証資格情報」と「vault の PAT」を同時に提示でき、両者が単一の `Authorization` ヘッダー上で衝突しない認証手段を提供する。具体的には PAT を `X-GROWI-ACCESS-TOKEN` リクエストヘッダーで受理する。proxy が無い通常ケースでは git ネイティブの `Authorization: Basic base64(x:PAT)` も従来どおり受理する
+7. When PAT を含まない clone / fetch リクエストが GROWI のログイン中のセッション（セッション cookie）を伴う場合, the GROWI Vault Gateway shall そのセッションの利用者を使わず、利用者を特定できないリクエストとして要件 2.4 のとおり応答する
 
 ### 要件 3: ACL ベース namespace 計算（VaultNamespaceMapper）
 
@@ -93,7 +99,7 @@
 #### 受入条件
 
 1. When 認証済みユーザーの accessible namespace 集合を計算する場合, the GROWI Vault Gateway shall `['public', 'restricted-link', 'group-<gid>', ..., 'user-<uid>-only-me']` 形式で namespace 一覧を返す
-2. When 匿名ユーザー（要件 2.4 によりゲスト読み取りが許可されている場合のみ到達する）の accessible namespace 集合を計算する場合, the GROWI Vault Gateway shall `['public']` のみを返す。ゲスト読み取りが許可されていない場合は要件 2.4a により namespace 計算前に 401 で拒否されるため、本計算には到達しない
+2. The GROWI Vault Gateway shall accessible namespace 集合の計算を、要件 2 の認証で特定された利用者に対してだけ行う。利用者を特定できないリクエストは、要件 2.4 により namespace 計算の前に 401 で拒否する
 3. When GRANT_PUBLIC のページの namespace を計算する場合, the GROWI Vault Gateway shall `'public'` namespace を返す
 4. When GRANT_USER_GROUP のページの namespace を計算する場合, the GROWI Vault Gateway shall `'group-<gid>'` 形式で grantedGroups に対応する namespace を返す（複数グループが設定されている場合は複数の namespace を返す）
 5. When GRANT_OWNER のページの namespace を計算する場合, the GROWI Vault Gateway shall ページの `grantedUsers` に含まれるユーザーごとに `'user-<granted-user-id>-only-me'` namespace を返し、ページの作成者（creator）を判定に使わない。`grantedUsers` が空の場合は namespace を返さない
@@ -107,13 +113,36 @@
 
 #### 受入条件
 
-1. When ページが作成または更新された場合, the GROWI Vault Gateway shall 対応する namespace に `op: 'upsert'` instruction を vault_instructions に挿入する（pageId・pagePath・revisionId・issuedAt を含む）
-2. When ページが削除された場合, the GROWI Vault Gateway shall 対応する namespace に `op: 'remove'` instruction を vault_instructions に挿入する（pagePath は削除直前の値）
+1. When ページが作成または更新された場合、またはゴミ箱から元に戻す操作の対象のページが戻された場合, the GROWI Vault Gateway shall 対応する namespace に `op: 'upsert'` instruction を vault_instructions に挿入する（pageId・pagePath・revisionId・issuedAt を含む。戻されたページは戻した後のパスで書く）
+2. When ページが削除された場合, the GROWI Vault Gateway shall 対応する namespace に `op: 'remove'` instruction を vault_instructions に挿入する（pagePath は削除直前の値）。取り除く namespace は、削除が読んだページの権限で求めたものと、処理の時点で DB にあるページの権限で求めたもの（ゴミ箱への移動ではページが DB に残っている）の両方とする（削除の要求がページを読んだ後に権限が変わっても、変わった先の namespace にファイルを残さない）。ゴミ箱への移動だけでなく、ゴミ箱を経由しない完全削除、ゴミ箱からの完全削除、システムが行う完全削除（ユーザーの削除に伴うホームページの削除、期限切れの WIP ページの削除）も同じく扱う。削除したページのパスが改名の範囲（要件 4.10）に入っている場合は、改名が走っていても止まったとみなされていても（要件 4.12）、改名の前後に読み替えた両方のパスから取り除く（Vault のフォルダはすでに新パスへ移っていることがあるため）
 3. When 単一ページの ACL が変更された場合, the GROWI Vault Gateway shall 旧 namespace に `op: 'remove'` + 新 namespace に `op: 'upsert'` の 2 件を vault_instructions に挿入する
-4. When 親ページが rename された場合, the GROWI Vault Gateway shall 影響を受ける各 namespace に `op: 'rename-prefix'` instruction を 1 件ずつ挿入する（descendants 数に依らず namespace 数 M 件で収束する）
+4. When 親ページが rename された場合, the GROWI Vault Gateway shall descendants を次のとおり移動する: v5 ページツリーでは、影響を受ける各 namespace に `op: 'rename-prefix'` instruction を 1 回の rename 操作につき 1 件だけ挿入する（descendants 数・バッチ数に依らず namespace 数 M 件で収束する）。v4 互換処理（操作ユーザーが編集できる descendants だけを rename する）では、rename された各ページについて旧パスの `op: 'remove'` と新パスの `op: 'upsert'` を挿入する
 5. When 親ページの grant が一括変更された場合, the GROWI Vault Gateway shall 影響を受けた各 page に対して per-page `acl-change` instruction を発行する（remove from previous namespaces + upsert to current namespaces）
 6. When 同一 namespace 向けの `upsert` イベントが coalesce window（既定 1 秒）内に 100 件以上発生した場合, the GROWI Vault Gateway shall それらを 1 件の `op: 'bulk-upsert'` instruction にまとめる（chunk size 上限 1000 entries）
 7. When vault_instructions への書き込みが一時的に失敗した場合, the GROWI Vault Gateway shall WARN ログを記録してリトライする（ページ編集レスポンスとは切り離して処理する）
+8. When 中断した v5 の親ページの改名が再開された場合, the GROWI Vault Gateway shall 再開で改名された descendants を次のとおり移動する: 新パスが旧パスの配下になく、旧パスも新パスの配下にない改名では、再開で改名された descendants が属する各 namespace に `op: 'rename-prefix'` instruction を 1 回の再開につき 1 件だけ挿入し（再開で改名される descendants の数とバッチの数によらず、namespace の数の件数で収束する）、再開で改名された各 descendant（空ページと、版を持たないページを除く）の新パスのファイルを、そのときの最新の版で書き直す（改名が止まったとみなされてから再開されるまでのあいだに旧パスへ新しい内容が書かれていても、新パスに古い内容を残さない）。新パスが旧パスの配下にある、または旧パスが新パスの配下にある改名（入れ子の改名）では、`op: 'rename-prefix'` instruction を挿入せず、再開で改名された各 descendant（空ページを除く）について旧パスの `op: 'remove'` と新パスの `op: 'upsert'` を挿入し、中断の前に改名済みだった descendants には instruction を挿入しない
+9. While Vault が有効で、ページのパスが走っている改名の範囲に入っている間, when そのページが更新された、または権限が変わった場合, the GROWI Vault Gateway shall そのページの Vault への反映を保留する（GROWI での保存は止めない）
+10. The GROWI Vault Gateway shall 改名の旧パスまたは新パスの配下にあるパスを「改名の範囲」とみなし、ページがすでに新パスへ移ったかどうかで扱いを変えない。自分の配下への改名（新パスが旧パスの配下にある改名）にも同じ規則を当てはめる
+11. The GROWI Vault Gateway shall 配下のページを移している改名（`actionStage: Sub` の記録を持つ改名）のうち、止まったとみなされていないものを「走っている改名」とみなす
+12. If 改名の処理中に延長される期限が、決められた猶予を超えて過ぎている場合, the GROWI Vault Gateway shall その改名を止まったものとみなし、範囲内のページの反映を保留せずにすぐ行う
+13. When GROWI が起動した場合, the GROWI Vault Gateway shall 再開を待つ改名を、利用者の要求を受け付ける前から走っているものとみなす（起動から再開までのあいだも、範囲内のページの反映を保留する）
+14. When ページのパスがどの走っている改名の範囲にも入っていない場合, the GROWI Vault Gateway shall そのページの反映をすぐ行う
+15. The GROWI Vault Gateway shall 範囲に入るかの判定と Vault への書き込みに、保存のイベントが持つパスではなく、そのときの DB にあるページのパスを使う
+16. The GROWI Vault Gateway shall 改名の処理そのものが出す Vault への指示（要件 4.4 の `rename-prefix`、改名されたページ自身の移動、要件 4.8 の再開での `rename-prefix`・最新の内容の書き直し・1 件ずつの移動）を保留しない
+17. The GROWI Vault Gateway shall 反映を保留するかどうかにかかわらず、GROWI でのページの保存を遅らせたり失敗させたりしない
+18. When 改名が終わった場合, the GROWI Vault Gateway shall 改名中に反映を保留したページを、そのときの DB にあるパスと最新の状態で、ページが属している namespace に反映する
+19. When 改名中に同じページが複数回変更された場合, the GROWI Vault Gateway shall 改名の終了後に、そのときの最新の状態を 1 回反映する（途中の版をそれぞれ反映し直さなくてよい）
+20. When ページのパスが改名の範囲（要件 4.10）に入っているあいだに、権限の変更でそのページがある namespace に属さなくなった場合, the GROWI Vault Gateway shall その namespace からそのページのファイルを、旧パスにあっても新パスにあっても、保留せずに取り除く。改名が走っている場合だけでなく、止まったとみなされた場合（要件 4.12）も同じく両方のパスから取り除く（止まった改名の範囲では反映を保留しないが、Vault のフォルダはすでに移っていることがあるので、ファイルは旧パスと新パスのどちらにもありうる）。改名の範囲に入っているかどうかにかかわらず、権限の変更でページが属さなくなった namespace からは、処理の時点で DB にあるパスだけでなく、権限が変わったときにページがあったパスからも取り除く（権限の変更の後、Vault に反映するまでのあいだにページが改名された、ゴミ箱へ移された、または DB から消えた場合も、権限が変わったときのパスのファイルを残さない）
+21. If 改名の終了後の反映のとき、ページが DB に無い、または版を持たない場合, the GROWI Vault Gateway shall そのページについて Vault への書き込みを行わない
+22. When 途中で GROWI が再起動し、再開された改名が終わった場合, the GROWI Vault Gateway shall 再起動の前と後のどちらで保留したページも、要件 4.18 と同じく反映する
+23. When 改名が止まったとみなされた場合（要件 4.12）, the GROWI Vault Gateway shall その改名のあいだに反映を保留したページを、growi-vault-resilience の 5 分ごとのずれ検出で反映させる（改名が終わらなかったことを理由に、反映されないまま残さない）
+24. The GROWI Vault Gateway shall 改名の終了後の反映で、改名中に変更されていないページを 1 件ずつ移し直さない（改名の Vault への反映は要件 4.4 と 4.8 の移動で行われており、変更されていないページは正しい位置にある）
+25. When 要件 4.8 の入れ子でない改名の再開で最新の内容を書き直す場合, the GROWI Vault Gateway shall namespace ごとに複数のページをまとめた指示（`op: 'bulk-upsert'`）で書き直し、ページごとの `op: 'remove'` と `op: 'upsert'` を挿入しない
+26. When 要件 4.8 の入れ子でない改名の再開が終わった場合, the GROWI Vault Gateway shall 各 namespace の descendants のファイルを、中断が無かった場合と同じく新パスの下に置く（中断の前にその namespace のフォルダがすでに移っていた場合も、ファイルを二重に動かさない）
+27. When 止まったとみなされた改名（要件 4.12）が再開された場合, the GROWI Vault Gateway shall 再開が descendants を移し始める前から、その改名を走っているものとみなす（再開の最初のバッチから、範囲内のページの反映を保留する）
+28. The GROWI Vault Gateway shall 改名の処理そのものが書くページ（改名されたページ自身の移動、要件 4.4 の v4 互換処理での 1 件ずつの移動、要件 4.8 の再開での最新の内容の書き直しと 1 件ずつの移動）を、書き込みの時点でそのページの権限が許す namespace にだけ書く。ページを旧パスから新パスへ移すときは、旧パスのファイルを、改名の知らせが持つページの権限で求めた namespace と、書き込みの時点で読み直した権限で求めた namespace の両方から取り除く。書き込みの時点の権限を DB から読めない場合と、ページが DB に無い場合は、そのページをどの namespace にも書かない
+29. The GROWI Vault Gateway shall 作成・更新・権限の変更・改名の終了後の反映でページを書く namespace と、権限の変更でページが属さなくなった namespace を、保存のイベントが持つページの権限ではなく、書き込みの時点で DB から読んだページの権限で決める。この権限は、要件 4.15 で範囲の判定と書き込みに使うパスと同じ 1 回の読み取りで読む（パスと権限が同じ時点の値になる）。その読み取りが失敗した場合は、要件 4.17 のとおり保存を止めず、保存のイベントが持つパスと権限で書く
+30. The GROWI Vault Gateway shall 権限の変更でページが属さなくなった namespace を、その変更が保存の時点で実際に置き換えた権限（保存の直前に DB にあった権限）から求める。同じページの権限の変更が重なっても、どの変更についても、その変更の前に置かれていた権限の namespace にファイルを残さない
 
 ### 要件 5: bootstrap 主導（VaultBootstrapper）
 
@@ -196,14 +225,12 @@
 
 ### 要件 11: apps/app 標準 middleware 構成との整合（単一情報源・並行実装の排除）
 
-**目的:** GROWI 管理者として、ゲストモード・wikiMode・read-only ユーザー・将来の認可仕様変更が、別経路である vault gateway でも追加のコード変更なしに一貫適用されることを保証したい。gateway が認証・認可を独自に再実装して GROWI 本体と乖離する（例: ゲスト拒否設定下でも public ページが匿名 clone できてしまう）ことを防ぐ。
-
-> 背景: 現状の `/vault.git` ルータは apps/app 標準の middleware チェーン（`accessTokenParser` → `loginRequiredFactory(crowi, isGuestAllowed=true)` → …）を通さない独立実装であり、同一 feature 内の `vault-admin` / `vault-page` ルータが `loginRequiredFactory(crowi)` / `adminRequiredFactory(crowi)` を使うのとも不整合である。git smart HTTP のトランスポート差異（HTTP Basic→PAT）を超えて認可ロジックまで再実装したことが、要件 2.4a で是正する ACL すり抜けの根本原因であった。
+**目的:** GROWI 管理者として、ユーザーの解決・ユーザー必須化・将来の認可仕様変更が、別経路である vault gateway でも追加のコード変更なしに一貫適用されることを保証したい。gateway が認証・認可を独自に再実装して GROWI 本体と乖離することを防ぐ。
 
 #### 受入条件
 
-1. The GROWI Vault Gateway shall 認可（ゲスト/匿名可否・ユーザー解決）を gateway 独自ロジックで再実装せず、apps/app 標準の middleware 構成（`accessTokenParser` 相当のトークン解決 + `loginRequiredFactory(crowi, isGuestAllowed=true)` の `isGuestAllowedToRead()` 判定）と同一セマンティクスを共有する
+1. The GROWI Vault Gateway shall 認可（ユーザー解決・ユーザー必須化）を gateway 独自ロジックで再実装せず、apps/app 標準の middleware 構成（`accessTokenParser` 相当のトークン解決 + `loginRequiredFactory(crowi, isGuestAllowed=false)`）と同一セマンティクスを共有する。ゲストは通さず、ゲスト閲覧の設定は参照しない
 2. The GROWI Vault Gateway shall git smart HTTP 固有の差異のみを明示的な adapter として局所化する。具体的には (a) `Authorization: Basic base64(x:PAT)` から PAT を取り出し標準トークン解決へ橋渡しする credential adapter、(b) 認証失敗時に `/login` へのリダイレクトではなく git 互換の `401 + WWW-Authenticate: Basic` を返す `loginRequired` の `fallback`、の 2 点に限定する
-3. The GROWI Vault Gateway shall `security:restrictGuestMode` / `security:wikiMode` / read-only ユーザー等の判定が、gateway 側のコード変更なしに clone / fetch の認可結果へ反映されることを保証する
+3. The GROWI Vault Gateway shall `loginRequired` によるユーザーの判定（アクティブなユーザーだけを通す等）が、gateway 側のコード変更なしに clone / fetch の認可結果へ反映されることを保証する。ゲスト閲覧の設定（`security:restrictGuestMode` / `security:wikiMode`）は clone / fetch の可否に影響しない
 4. Where 標準チェーンの一部を git のために意図的に外す場合（例: ブラウザ専用の CSRF / `certifyOrigin`、read-only ユーザーの clone 可否）, the GROWI Vault Gateway shall その逸脱を設計上の明示的決定として文書化し、暗黙の差分として残さない
-5. The GROWI Vault Gateway shall 再検証トリガーとして `aclService` / `loginRequired` / `accessTokenParser` のインターフェース変更、および `security:restrictGuestMode` / `security:wikiMode` の仕様変更を扱う
+5. The GROWI Vault Gateway shall 再検証トリガーとして `loginRequired` / `accessTokenParser` のインターフェース変更を扱う

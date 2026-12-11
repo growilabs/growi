@@ -8,6 +8,7 @@ import {
   useRef,
 } from 'react';
 import dynamic from 'next/dynamic';
+import { USER_STATUS } from '@growi/core';
 import { isDeepEquals } from '@growi/core/dist/utils/is-deep-equals';
 import { isUsersHomepage } from '@growi/core/dist/utils/page-path-utils';
 import { useSlidesByFrontmatter } from '@growi/presentation/dist/services';
@@ -18,8 +19,14 @@ import { toastError } from '~/client/util/toastr';
 import { PagePathNavTitle } from '~/components/Common/PagePathNavTitle';
 // biome-ignore lint/style/noRestrictedImports: client-only hook used in client-only component (must run unconditionally, so it cannot go through next/dynamic like the components below)
 import { useAnchorResolver } from '~/features/inline-comment/client/components/AnchorResolver/use-anchor-resolver';
-// biome-ignore lint/style/noRestrictedImports: client-only service used in client-only component
+// biome-ignore-start lint/style/noRestrictedImports: client-only services used in client-only component
+import {
+  imageOutlineSelector,
+  markImages,
+  splitRangeAroundImages,
+} from '~/features/inline-comment/client/services/image-in-range';
 import { rangesById } from '~/features/inline-comment/client/services/resolved-range';
+// biome-ignore-end lint/style/noRestrictedImports: client-only services used in client-only component
 // biome-ignore lint/style/noRestrictedImports: client-only hook used in client-only component (must run unconditionally, so it cannot go through next/dynamic like the components below)
 import { useSWRxInlineComments } from '~/features/inline-comment/client/stores/inline-comment';
 import type { RendererConfig } from '~/interfaces/services/renderer';
@@ -38,6 +45,7 @@ import {
   useViewOptions,
 } from '~/stores/renderer';
 
+import { UserContributionGraph } from '../User/UserContributionGraph';
 import { UserInfo } from '../User/UserInfo';
 import { PageAlerts } from './PageAlerts/PageAlerts';
 import { PageContentFooter } from './PageContentFooter';
@@ -261,11 +269,14 @@ const PageViewComponent = (props: Props): JSX.Element => {
   );
 
   const emphasisTimeoutRef = useRef<number | undefined>(undefined);
+  const unmarkEmphasizedImagesRef = useRef<(() => void) | undefined>(undefined);
   const clearEmphasis = useCallback(() => {
     if (emphasisTimeoutRef.current != null) {
       window.clearTimeout(emphasisTimeoutRef.current);
       emphasisTimeoutRef.current = undefined;
     }
+    unmarkEmphasizedImagesRef.current?.();
+    unmarkEmphasizedImagesRef.current = undefined;
     if (supportsCustomHighlightApi()) {
       CSS.highlights.delete(EMPHASIS_HIGHLIGHT_NAME);
     }
@@ -293,7 +304,12 @@ const PageViewComponent = (props: Props): JSX.Element => {
 
       clearEmphasis();
       if (supportsCustomHighlightApi()) {
-        CSS.highlights.set(EMPHASIS_HIGHLIGHT_NAME, new Highlight(range));
+        const { textRanges, images } = splitRangeAroundImages(range);
+        CSS.highlights.set(
+          EMPHASIS_HIGHLIGHT_NAME,
+          new Highlight(...textRanges),
+        );
+        unmarkEmphasizedImagesRef.current = markImages(images, 'emphasis');
         emphasisTimeoutRef.current = window.setTimeout(
           clearEmphasis,
           EMPHASIS_DURATION_MS,
@@ -466,6 +482,9 @@ const PageViewComponent = (props: Props): JSX.Element => {
           ::highlight(${EMPHASIS_HIGHLIGHT_NAME}) {
             background-color: var(--grw-marker-bg-red);
           }
+          ${imageOutlineSelector('emphasis')} {
+            outline: 4px solid var(--grw-marker-bg-red);
+          }
         `}
       </style>
 
@@ -475,7 +494,12 @@ const PageViewComponent = (props: Props): JSX.Element => {
       {specialContents == null && (
         <>
           {isUsersHomepagePath && page?.creator != null && (
-            <UserInfo author={page.creator} />
+            <>
+              <UserInfo author={page.creator} />
+              {page.creator.status !== USER_STATUS.DELETED && (
+                <UserContributionGraph userId={page.creator._id} />
+              )}
+            </>
           )}
           <div id={contentContainerId} className="flex-expand-vert">
             {contents}

@@ -75,7 +75,7 @@ async function disconnectMongo(): Promise<void> {
 // ---------------------------------------------------------------------------
 
 async function callComposeView(
-  userId: string | null,
+  userId: string,
   namespaces: string[],
 ): Promise<{ viewRef: string; commitOid: string }> {
   const res = await fetch(`${BASE_URL}/internal/compose-view`, {
@@ -152,10 +152,10 @@ async function upsertPageAndWait(opts: {
       .findOne({ _id: new ObjectId(instrId) });
 
     if (doc?.processedAt != null) {
-      if (doc.lastError != null) {
-        throw new Error(`Instruction failed: ${doc.lastError as string}`);
-      }
       return;
+    }
+    if (doc?.abandonedAt != null) {
+      throw new Error(`Instruction abandoned: ${doc.lastError as string}`);
     }
 
     await new Promise((resolve) => setTimeout(resolve, 200));
@@ -231,12 +231,11 @@ async function newRevision(
 }
 
 /**
- * Inserts an instruction and waits until it is processed or has failed once.
+ * Inserts an instruction and waits until it is processed or abandoned.
  */
 async function insertInstructionAndSettle(
   op: string,
   payload: Record<string, unknown>,
-  issuedAt: Date = new Date(),
 ): Promise<{ id: unknown; processed: boolean; lastError: string | null }> {
   if (mongoose?.connection.db == null) {
     throw new Error('Mongoose not connected');
@@ -245,7 +244,7 @@ async function insertInstructionAndSettle(
   const { insertedId } = await instructions.insertOne({
     op,
     payload,
-    issuedAt,
+    issuedAt: new Date(),
     processedAt: null,
     attempts: 0,
     lastError: null,
@@ -255,7 +254,7 @@ async function insertInstructionAndSettle(
   while (Date.now() < deadline) {
     // biome-ignore lint/performance/noAwaitInLoops: polling loop — must check state sequentially with delay between attempts
     const doc = await instructions.findOne({ _id: insertedId });
-    if (doc?.processedAt != null || doc?.lastError != null) {
+    if (doc?.processedAt != null || doc?.abandonedAt != null) {
       return {
         id: insertedId,
         processed: doc.processedAt != null,
@@ -479,6 +478,45 @@ async function triggerGcAndWait(): Promise<{
       expect(second.commitOid).toMatch(/^[0-9a-f]{40}$/);
     });
 
+    it('compose-view rejects a request without a user and creates neither a view ref nor a view record', async () => {
+      const repoPath = process.env.VAULT_REPO_PATH;
+      if (repoPath == null || !fs.existsSync(repoPath)) {
+        throw new Error('VAULT_REPO_PATH is not a local directory');
+      }
+      const db = mongoose?.connection.db;
+      if (db == null) {
+        throw new Error('Mongoose connection db is not available');
+      }
+      const listNamespaceRefs = async (): Promise<string> => {
+        const { stdout } = await execFileAsync('git', [
+          '-C',
+          repoPath,
+          'for-each-ref',
+          '--format=%(refname)',
+          'refs/namespaces/',
+        ]);
+        return stdout;
+      };
+      const countViews = (): Promise<number> =>
+        db.collection('vault_user_views').countDocuments({});
+
+      const refsBefore = await listNamespaceRefs();
+      const viewsBefore = await countViews();
+
+      const res = await fetch(`${BASE_URL}/internal/compose-view`, {
+        method: 'POST',
+        headers: {
+          Authorization: AUTH_HEADER,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ userId: null, namespaces: ['public'] }),
+      });
+
+      expect(res.status).toBe(400);
+      expect(await listNamespaceRefs()).toBe(refsBefore);
+      expect(await countViews()).toBe(viewsBefore);
+    });
+
     // -------------------------------------------------------------------------
     // Test 2: squash auto-trigger after 1000+ commits
     // -------------------------------------------------------------------------
@@ -573,6 +611,7 @@ async function triggerGcAndWait(): Promise<{
           .countDocuments({
             'payload.namespace': squashNs,
             processedAt: null,
+            abandonedAt: null,
           });
 
         if (unprocessedCount === 0) {
@@ -582,13 +621,12 @@ async function triggerGcAndWait(): Promise<{
         await new Promise((resolve) => setTimeout(resolve, 2000));
       }
 
-      // Confirm all instructions were processed without errors.
+      // Confirm no instruction was abandoned.
       const failedCount = await db
         .collection('vault_instructions')
         .countDocuments({
           'payload.namespace': squashNs,
-          processedAt: { $ne: null },
-          lastError: { $ne: null },
+          abandonedAt: { $ne: null },
         });
       expect(failedCount).toBe(0);
 
@@ -758,13 +796,9 @@ async function triggerGcAndWait(): Promise<{
     });
 
     // The tests below run last: every reset-all they issue wipes every namespace.
-    async function rebuildVault(issuedAt?: Date): Promise<void> {
-      const rebuild = await insertInstructionAndSettle(
-        'reset-all',
-        {},
-        issuedAt,
-      );
-      expect(rebuild.lastError).toBeNull();
+    async function rebuildVault(): Promise<void> {
+      const rebuild = await insertInstructionAndSettle('reset-all', {});
+      expect(rebuild.processed).toBe(true);
     }
 
     it('a rebuild (reset-all) wipes every namespace ref, its state and the composed views', {
@@ -828,13 +862,19 @@ async function triggerGcAndWait(): Promise<{
         const refused = await upsertNewPageAndSettle(ns);
         expect(refused.lastError).toMatch(/Rebuild Vault/);
         expect(await listNamespaceFiles(ns)).toHaveLength(3);
+        const refusedAbandonedAt = (await findInstruction(refused.id))
+          ?.abandonedAt;
+        expect(refusedAbandonedAt).toBeInstanceOf(Date);
 
         await rebuildVault();
         expect(packedRefsExist()).toBe(false);
 
-        // The refused write is superseded by the rebuild, so no later drain
-        // replays it on top of the rebuilt namespace.
-        expect((await findInstruction(refused.id))?.processedAt).not.toBeNull();
+        // The refused write stays abandoned through the rebuild, so no later
+        // drain replays it on top of the rebuilt namespace.
+        expect(await findInstruction(refused.id)).toMatchObject({
+          abandonedAt: refusedAbandonedAt,
+          processedAt: null,
+        });
 
         await upsertNewPages(ns, 1);
         expect(await listNamespaceFiles(ns)).toHaveLength(1);
@@ -895,28 +935,6 @@ async function triggerGcAndWait(): Promise<{
         await rebuildVault();
         const { commitOid } = await callComposeView(cachedUserId, [ns]);
         expect(commitOid).toMatch(/^[0-9a-f]{40}$/);
-      });
-
-      it('a rebuild supersedes an instruction that was given up on, but not one issued after the rebuild', {
-        timeout: 120_000,
-      }, async () => {
-        const ns = 'integ-packed-supersede-ns';
-        await upsertNewPages(ns, 1);
-        await packAllRefs();
-
-        const givenUp = await upsertNewPageAndSettle(ns);
-        await mongoose?.connection.db
-          ?.collection('vault_instructions')
-          .updateOne({ _id: givenUp.id }, { $set: { attempts: 7 } });
-        const rebuildIssuedAt = new Date();
-        await new Promise((resolve) => setTimeout(resolve, 50));
-        const issuedLater = await upsertNewPageAndSettle(ns);
-        expect(issuedLater.lastError).toMatch(/Rebuild Vault/);
-
-        await rebuildVault(rebuildIssuedAt);
-
-        expect((await findInstruction(givenUp.id))?.processedAt).not.toBeNull();
-        expect((await findInstruction(issuedLater.id))?.processedAt).toBeNull();
       });
 
       it('gc leaves packed-refs and the refs in it as they are', {

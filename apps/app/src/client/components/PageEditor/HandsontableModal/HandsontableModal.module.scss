@@ -13,6 +13,11 @@
     :global(th) {
       text-align: inherit;
     }
+
+    // Without this, the last column's right border is clipped by 1px when the table is scrolled to the far right
+    :global(.ht_master .wtHider) {
+      padding-right: 1px;
+    }
   }
 
   // expand .hot-table-container (with flexbox)

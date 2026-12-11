@@ -84,6 +84,9 @@ GROWI Vault の運用者（admin）および一般ユーザーは、MongoDB の 
 4. The GROWI Vault Reconcile Service shall `growi-vault-manager` の op handler（`applyBulkUpsert` / `applyResetAll` / `applyRemove` 等）の挙動を変更しない
 5. The GROWI Vault Reconcile Service shall `growi-vault-manager` の冪等性原則（content-addressing + 純関数 path mapper）および at-least-once 配送保証を破壊しない
 6. When trash 配下のページが reconcile target に含まれている場合, the GROWI Vault Reconcile Service shall apps/app 層で trash 状態を判定せず、vault-manager 側の `isExcludedFromVault` filter による exclusion semantics に委ねる（`growi-vault-resilience` で確立した layering 原則を維持）
+7. When reconcile で書こうとしたページが走っている改名の範囲に入っている場合, the GROWI Vault Reconcile Service shall そのページを growi-vault-gateway の要件 4.9 と同じく保留し（`bulk-upsert` に含めない）、gateway の要件 4.18 と同じく改名の終了時の反映に任せる。範囲外のページは、そのときの DB にあるパスで書く（gateway の要件 4.15）
+8. The GROWI Vault Reconcile Service shall 改名の範囲にあったために保留したページも、その reconcile で処理したページとして数える
+9. The GROWI Vault Reconcile Service shall ページを書く namespace を、cursor で読んだときのページの権限ではなく、要件 3.7 の判定がパスと同じ読み取りで得た DB の権限で決める（growi-vault-gateway の要件 4.29。cursor で読んだ後、RenameGate が読むより前に保存された権限の変更を、古い権限で書き戻さない）
 
 ---
 
@@ -146,7 +149,7 @@ GROWI Vault の運用者（admin）および一般ユーザーは、MongoDB の 
 2. The GROWI Vault Reconcile Service shall `growi-vault-manager` の at-least-once 配送保証を破壊しない
 3. The GROWI Vault Reconcile Service shall `growi-vault-resilience` の state machine（7-state）および自動 drift detection ロジックを変更しない
 4. The GROWI Vault Reconcile Service shall `growi-vault-gateway` の PAT 認証 / ACL 評価 / namespace 計算ロジック本体を変更せず、既存実装を依存として使用するのみとする
-5. The GROWI Vault Reconcile Service shall 既存 `vault_instructions` op（upsert / bulk-upsert / remove / rename-prefix / grant-change-prefix / reset-all）の挙動を変更しない
+5. The GROWI Vault Reconcile Service shall 既存 `vault_instructions` op（upsert / bulk-upsert / remove / rename-prefix / reset-all）の挙動を変更しない
 6. The GROWI Vault Reconcile Service shall single-replica 運用を前提とする（マルチレプリカ対応は `growi-vault-ha` の責務）
 7. The GROWI Vault Reconcile Service shall cleanup 済み sub-spec（`growi-vault-gateway` / `growi-vault-manager`）の reference 性を維持し、これらの spec ファイルを本 spec の実装過程で再編集しない（新規 spec として置き換え設計を提示する形を採る）
 8. The GROWI Vault Reconcile Service shall vault は read-only 公開面であるという既存の前提を維持し、git 側 → MongoDB 側への push（双方向同期）を導入しない

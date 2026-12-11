@@ -281,7 +281,8 @@ describe('ChangeProposalService.approve by a reviewer', () => {
       });
       const [notification, ...rest] = await resultNotifications(proposal._id);
       expect(rest).toEqual([]);
-      expect(notification.user.toString()).toBe(users.requester._id.toString());
+      expect(notification.userId).toBe(users.requester._id.toString());
+      assert(notification.snapshot != null);
       const snapshot: ReviewResultNotificationSnapshot = JSON.parse(
         notification.snapshot,
       );
@@ -309,6 +310,7 @@ describe('ChangeProposalService.approve by a reviewer', () => {
 
     const [notification, ...rest] = await resultNotifications(proposal._id);
     expect(rest).toEqual([]);
+    assert(notification.snapshot != null);
     const snapshot: ReviewResultNotificationSnapshot = JSON.parse(
       notification.snapshot,
     );
@@ -354,6 +356,7 @@ describe('ChangeProposalService.approve by a reviewer', () => {
       ]);
       expect(kit.operationOf(stored, hiddenKey).approvedBy).toBeUndefined();
       const [notification] = await resultNotifications(proposal._id);
+      assert(notification.snapshot != null);
       const snapshot: ReviewResultNotificationSnapshot = JSON.parse(
         notification.snapshot,
       );

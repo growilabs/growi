@@ -16,6 +16,7 @@ on:
     paths:
       - .github/mergify.yml
       - .github/workflows/ci-app.yml
+      - .github/scripts/start-mongodb-replica-set.sh
       - biome.json
       - tsconfig.base.json
       - turbo.json
@@ -29,6 +30,7 @@ on:
     paths:
       - .github/mergify.yml
       - .github/workflows/ci-app.yml
+      - .github/scripts/start-mongodb-replica-set.sh
       - biome.json
       - tsconfig.base.json
       - turbo.json

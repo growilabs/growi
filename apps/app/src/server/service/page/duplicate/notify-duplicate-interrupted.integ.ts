@@ -8,7 +8,6 @@ import { getInstance } from '^/test/setup/crowi';
 import { SupportedAction, SupportedTargetModel } from '~/interfaces/activity';
 import { pageDuplicateInterruptedSnapshot } from '~/models/serializers/in-app-notification-snapshot/page-duplicate-interrupted';
 import type Crowi from '~/server/crowi';
-import { InAppNotification } from '~/server/models/in-app-notification';
 import type { PageDocument, PageModel } from '~/server/models/page';
 import Subscription from '~/server/models/subscription';
 import { prisma } from '~/utils/prisma';
@@ -31,9 +30,8 @@ describe('notifyDuplicateInterrupted', () => {
   ): Promise<void> => {
     for (let i = 0; i < 100; i++) {
       // biome-ignore lint/performance/noAwaitInLoops: polling
-      const count = await InAppNotification.countDocuments({
-        user: expectedUserId,
-        target: copyTop._id,
+      const count = await prisma.inappnotifications.count({
+        where: { userId: expectedUserId, target: String(copyTop._id) },
       });
       if (count > 0) return;
       await new Promise((resolve) => setTimeout(resolve, 50));
@@ -73,7 +71,9 @@ describe('notifyDuplicateInterrupted', () => {
 
   afterAll(async () => {
     const userIds = [actor._id, subscriber._id];
-    await InAppNotification.deleteMany({ user: { $in: userIds } });
+    await prisma.inappnotifications.deleteMany({
+      where: { userId: { in: userIds } },
+    });
     await Subscription.deleteMany({ user: { $in: userIds } });
     await prisma.activities.deleteMany({
       where: { userId: String(actor._id) },
@@ -101,13 +101,16 @@ describe('notifyDuplicateInterrupted', () => {
     // give a wrongly addressed notification time to land
     await new Promise((resolve) => setTimeout(resolve, 300));
 
-    const all = await InAppNotification.find({ target: copyTop._id }).lean();
+    const all = await prisma.inappnotifications.findMany({
+      where: { target: String(copyTop._id) },
+    });
     expect(all).toHaveLength(1);
-    expect(String(all[0].user)).toBe(String(actor._id));
+    expect(all[0].userId).toBe(String(actor._id));
     expect(all[0]).toMatchObject({
       targetModel: SupportedTargetModel.MODEL_PAGE,
       action: SupportedAction.ACTION_PAGE_DUPLICATE_INTERRUPTED,
     });
+    assert(all[0].snapshot != null);
     expect(pageDuplicateInterruptedSnapshot.parse(all[0].snapshot)).toEqual({
       path: copyTop.path,
       fromPath: `${PREFIX}/from`,

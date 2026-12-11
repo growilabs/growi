@@ -18,6 +18,56 @@ export interface PageUpdateEventExtras {
 }
 
 /**
+ * Fourth argument of the 'updateMany' event that PageService emits for every
+ * batch of descendants it renames. The pages in the event still carry their
+ * pre-rename paths. Both prefixes are page paths without a trailing slash.
+ */
+export type PageUpdateManyEventExtras =
+  | {
+      /** Every page on the page tree under oldPagePathPrefix was renamed (v5). */
+      readonly scope: 'subtree';
+      readonly oldPagePathPrefix: string;
+      readonly newPagePathPrefix: string;
+      /**
+       * The same object for every batch of one rename operation, a new one
+       * per operation, so subscribers can tell which batches belong together.
+       */
+      readonly operation: object;
+    }
+  | {
+      /**
+       * A v5 rename that was interrupted and is now resumed: the pages in
+       * this event are the descendants the interrupted run had not moved yet.
+       */
+      readonly scope: 'resumed-subtree';
+      readonly oldPagePathPrefix: string;
+      readonly newPagePathPrefix: string;
+      /** The same object for every batch of one resume, a new one per resume. */
+      readonly operation: object;
+    }
+  | {
+      /**
+       * Only the pages in this event were renamed: the v4 process skips the
+       * descendants the operating user may not edit.
+       */
+      readonly scope: 'listed-pages';
+      readonly oldPagePathPrefix: string;
+      readonly newPagePathPrefix: string;
+    };
+
+/**
+ * Argument of the 'renameFinished' event that PageService emits once a v5
+ * rename (including a resumed one) has removed its PageOperation record, when
+ * pages were held on that record while the rename was running.
+ */
+export interface PageRenameFinishedEvent {
+  readonly fromPath: string;
+  readonly toPath: string;
+  /** Pages held while the rename was running. */
+  readonly changedPageIds: ReadonlyArray<string>;
+}
+
+/**
  * Must be called before the update touches the page's grant fields: the arrays
  * are copied because the update replaces them on the same document.
  */
@@ -29,6 +79,8 @@ export const capturePreviousGrantState = (
   previousGrantedUsers: [...(page.grantedUsers ?? [])],
 });
 
+// 'create' / 'update' come from PageService saves only; Yjs collaborative edits are
+// persisted without emitting them.
 class PageEvent extends EventEmitter {
   crowi: Crowi;
 

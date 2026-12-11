@@ -55,6 +55,8 @@ import するため CJS サーバから import できない（research.md I2）�
   `page.goto(file://…)` でページを読む。**これは元設計で Out of Boundary としていた
   「pdf-converter 内部」への意図的な越境**であり、ユーザー承認のうえ owns に含める。`*.html` のみを
   変換対象として走査する readdir フィルタも本 spec が owns（共有 CSS が完了判定に混入しないため）。
+  `file://` で開いたページが取得できるリソースの制限（`request-policy.ts`）も、この読み込み方式に
+  伴うものとして本 spec が owns。
 - Web レンダラとのプラグイン集合 **ドリフト検知テスト**（AST ベース）。
 
 ### Out of Boundary
@@ -63,7 +65,7 @@ import するため CJS サーバから import できない（research.md I2）�
   math/katex/slug/sanitize はここで追加される）** を **読み取り参照**（AST 解析）することは許可。
 - インライン変換やローカルプラグインの再実装、コールアウト描画、ローカル .ts プラグイン本体、
   ESM 化、dedup キャッシュ、md 形式の出力内容。
-- pdf-converter 内部のうち **HTML 読み込み機構（`goto`／readdir フィルタ）以外**（Puppeteer 起動・
+- pdf-converter 内部のうち **HTML 読み込み機構（`goto`／readdir フィルタ／リクエスト制限）以外**（Puppeteer 起動・
   フォント・PDF オプション・PDF 出力レイアウト等）は引き続き対象外。
 
 ### Allowed Dependencies
@@ -160,11 +162,13 @@ graph TB
 apps/app/src/features/page-bulk-export/server/service/page-bulk-export-job-cron/markdown/
 ├── index.ts                          # バレル: createBulkExportMarkdownRenderer のみ公開
 ├── bulk-export-markdown-renderer.ts  # pipeline 組み立て(dynamicImport)＋renderToHtml＋モジュールキャッシュ
-├── plugin-set.ts                     # 採用プラグインの宣言(名前/順序/オプション) ＝ drift テスト基準
 ├── styles/
 │   ├── index.ts                      # BulkExportStyleProvider: getCss() / wrap()
 │   └── bulk-export-styles.ts         # プリコンパイル CSS の読み込み＋本文 .wiki ラップ
-├── bulk-export-markdown-renderer.spec.ts   # 変換の振る舞いテスト(契約)
+└── bulk-export-markdown-renderer.spec.ts   # 変換の振る舞いテスト(契約)
+apps/app/src/server/service/markdown-pipeline/
+├── plugin-set.ts                     # 採用プラグインの宣言(名前/順序/オプション) ＝ drift テスト基準
+├── sanitize-schema.ts                # 出力種別ごとの sanitize スキーマ(Web 許可リスト − 除外タグ)
 └── renderer-parity.spec.ts           # generateCommonOptions との集合ドリフト検知
 ```
 プリコンパイル CSS 生成物（例 `styles/bulk-export.generated.css`）はビルド成果物。生成機構
@@ -179,7 +183,10 @@ apps/app/src/features/page-bulk-export/server/service/page-bulk-export-job-cron/
 - `apps/pdf-converter/src/service/pdf-convert.ts`（越境）— cluster task を `setContent` から
   `page.goto(pathToFileURL(htmlFilePath), { waitUntil: 'load' })` に変更（相対 `<link>` を解決）。
   job dir の readdir を `*.html` のみに絞る（共有 CSS を変換対象・完了判定から除外）。`PageInfo` から
-  未使用の `htmlString` 読み取りを削除。
+  未使用の `htmlString` 読み取りを削除。ページが出すリクエストをすべて `isAllowedRequest` で判定し、
+  許可外は中断する（4.5）。
+- `apps/pdf-converter/src/service/request-policy.ts` — `isAllowedRequest(url, allowedRoot)`。取得を
+  許可するのは `allowedRoot`（ジョブの HTML ディレクトリ）配下の `file:` URL と `data:` URI のみ。
 
 ## System Flows
 
@@ -238,6 +245,8 @@ graph LR
 | 4.1 | サニタイズ | Renderer(rehype-sanitize) | pipeline |
 | 4.2 | エスケープ無効化禁止 | Renderer(sanitize 必須・raw 後段) | pipeline |
 | 4.3 | 危険な埋め込み除去 | Renderer(sanitize allowlist) | pipeline |
+| 4.4 | `iframe` / `video` を PDF 用 HTML から除去 | sanitize-schema(html 出力の除外タグ) | pipeline |
+| 4.5 | ジョブ配下と `data:` 以外を取得しない | pdf-converter(request-policy + リクエスト interception) | — |
 | 5.1 | 静的 HTML ファイル出力 | export-pages-to-fs-async(統合) | — |
 | 5.2 | md 形式は不変 | export-pages-to-fs-async(分岐) | — |
 | 5.3 | 走査/stream/resume 維持 | export-pages-to-fs-async(統合) | — |
@@ -268,8 +277,8 @@ graph LR
 - 出力は `BulkExportStyleProvider.wrap()` で CSS 注入＋`.wiki` ラップした完全な HTML 文字列。
 - ツリー変換・React/SCSS/ローカルプラグインを import しない。
 - rehype-sanitize に渡す許可リストは `services/renderer/recommended-whitelist.ts`（`dynamicImport`）
-  由来を**単一出所**とし、in-scope の数式コンテナ等のみ上乗せする（独自に書き起こさない。Security
-  Considerations 参照）。
+  由来を**単一出所**とし、そこから html 出力の除外タグ（`iframe` / `video`）を引く（独自に書き起こさない。
+  Security Considerations 参照）。
 
 **Dependencies**
 - Outbound: EsmPluginLoader — プラグイン取得 (P0)
@@ -399,6 +408,9 @@ export interface BulkExportStyleProvider {
   見出し → `id` 付与 / frontmatter → 本文非露出（1.1–1.5）。
 - sanitize: `<script>` 等の危険入力が除去される（4.1, 4.3）。raw HTML が必ず sanitize を通る（4.2）。
 - グレースフル劣化: `:::note` 等のディレクティブや drawio フェンスが throw せず可読出力になる（3.1）。
+- 埋め込み要素: `<iframe>` / `<video>` が出力から除去される（4.4）。
+- `isAllowedRequest`（pdf-converter）: ジョブ配下のファイルと `data:` は許可、ジョブ外のファイル・
+  トラバーサル・ホスト付き `file:` URL・`http(s)` 等は拒否（4.5）。
 
 ### Integration Tests
 - `export-pages-to-fs-async`: pdf 形式で `.wiki` ラップ＋`<style>` 入りの静的 HTML を所定パスへ出力
@@ -411,14 +423,25 @@ export interface BulkExportStyleProvider {
   描画されることを確認（dedup キャッシュは対象外のため、検証時はページ編集等でハッシュを変える）。
 
 ### Parity / Drift
-- `renderer-parity.spec.ts`: `generateCommonOptions` のプラグイン集合変更が未分類のまま入ると失敗
+- `apps/app/src/server/service/markdown-pipeline/renderer-parity.spec.ts`: `generateCommonOptions` のプラグイン集合変更が未分類のまま入ると失敗
   （6.1, 6.2）。
 
 ## Security Considerations
 - **XSS / 危険コンテンツ**: rehype-sanitize を必須実行。
+- **ページ由来の参照は信頼しない（4.5）**: pdf-converter はページを `file://` 文書として開くため、
+  ページ内の URL（`iframe` / `img` の `src`、`style` の `url()` 等）は変換サーバーのファイルシステムと
+  ネットワーク上で解決される。sanitize はこれを防がない（相対パスは正当な属性値）。そのため
+  pdf-converter がページのリクエストをすべて interception し、ジョブの HTML ディレクトリ配下の
+  `file:` URL と `data:` URI だけを通す。共有 CSS はフォント・アイコンを `data:` で内包し、添付画像は
+  ジョブ配下 `_bulk-export-assets/` に取り込み済みのため、正常系の描画はこの 2 種で足りる。許可ルートは
+  シンボリックリンクを解決せずに比較する（ブラウザが要求するパスも解決前の表記であり、ページのパスと
+  同じ `jobHtmlDir` から作るため常に一致する）。
+- **埋め込み要素の除去（4.4）**: 上記により `iframe` / `video` は参照先を取得できず空枠になるだけ
+  なので、html 出力のスキーマから除く。text 出力（インラインコメントのアンカー算出用）は HTML として
+  描画されないため、Web の許可リストのまま。
 - **サニタイズ許可リストの単一出所（4.x, 6.1）**: 許可リストは
   **`services/renderer/recommended-whitelist.ts` の `tagNames` / `attributes` を `dynamicImport` で再利用**
-  し、in-scope の数式コンテナ等だけを上乗せする。`renderer.tsx` 本体（`getCommonSanitizeOption`）は
+  し、出力種別ごとの除外タグ（`sanitize-schema.ts`）だけを引く。`renderer.tsx` 本体（`getCommonSanitizeOption`）は
   `@growi/remark-growi-directive` 等の ESM を静的 import しており CJS から require できない（research I2）
   ため再利用元にしない。`recommended-whitelist.ts` も `hast-util-sanitize`（ESM）に依存するため、これ自体も
   `dynamicImport` 経由で読む。**許可リストを bulk-export 側で独自に書き起こさない**（Web と二重管理になり、
@@ -447,4 +470,5 @@ export interface BulkExportStyleProvider {
   pdf-converter は `setContent`（document URL を持たず相対参照不可）ではなく `page.goto(file://…)` で
   ページを読む。共有 CSS が変換ループ・完了判定（`readdir` 件数）に混入しないよう、`*.html` のみを走査する。
   sanitize は維持するため、ローカル file:// 読み込みでも未サニタイズ HTML を通さない（4.2）。
+  `file://` で開くことによる参照先の解決は、pdf-converter のリクエスト制限で塞ぐ（4.5）。
 - **将来 (Phase 2)**: 色付きコールアウト等の忠実再現は React SSR ベースの renderer-convergence へ。
