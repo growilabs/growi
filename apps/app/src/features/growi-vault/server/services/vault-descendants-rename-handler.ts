@@ -5,7 +5,6 @@ import { convertToNewAffiliationPath } from '@growi/core/dist/utils/page-path-ut
 import type { PageUpdateManyEventExtras } from '~/server/events/page';
 import loggerFactory from '~/utils/logger';
 
-import { resolveRevisionId } from './resolve-revision-id';
 import type { DispatchedPage, VaultDispatcher } from './vault-dispatcher';
 import type { VaultNamespaceMapper } from './vault-namespace-mapper';
 
@@ -14,7 +13,6 @@ const logger = loggerFactory(
 );
 
 export type RenamedDescendant = DispatchedPage & {
-  readonly revision?: unknown;
   readonly isEmpty?: boolean;
 };
 
@@ -23,23 +21,77 @@ export type VaultDescendantsRenameHandler = (
   extras?: PageUpdateManyEventExtras,
 ) => Promise<void>;
 
+type DescendantsRenameDispatcher = Pick<
+  VaultDispatcher,
+  'onPageRenamed' | 'onBulkOperation' | 'onPagesRelocated'
+>;
+
+/** True when one prefix lies under the other, e.g. /a -> /a/b or /a/b -> /a. */
+const isNestedRename = (oldPrefix: string, newPrefix: string): boolean =>
+  newPrefix.startsWith(`${oldPrefix}/`) ||
+  oldPrefix.startsWith(`${newPrefix}/`);
+
 /**
  * Builds the subscriber for the page 'updateMany' event, which PageService
- * emits for each batch of renamed descendants.
- *
- * A 'subtree' rename moves the old directory in every namespace that holds a
- * descendant; the dispatcher moves each namespace once per operation, in the
- * first batch that contains it. A 'listed-pages' rename only relocates the
- * pages in the event, one by one.
+ * emits for each batch of renamed descendants. A resumed nested rename is
+ * moved page by page: moving its folder again, after the interrupted run
+ * already moved it, would nest the directory one level deeper.
  */
 export const createVaultDescendantsRenameHandler = (
-  dispatcher: Pick<VaultDispatcher, 'onPageRenamed' | 'onBulkOperation'>,
+  dispatcher: DescendantsRenameDispatcher,
   namespaceMapper: Pick<VaultNamespaceMapper, 'computePageNamespaces'>,
 ): VaultDescendantsRenameHandler => {
+  // Entries live only while PageService still references the operation, so
+  // the map holds at most the renames currently in progress.
+  const namespacesMovedByOperation = new WeakMap<object, Set<Namespace>>();
+
   const warnOnFailure = (dispatch: Promise<void>): Promise<void> =>
     dispatch.catch((err) => {
       logger.warn({ err }, 'vault-dispatcher: error handling updateMany entry');
     });
+
+  const moveNamespacesNotYetMoved = async (
+    pages: ReadonlyArray<RenamedDescendant>,
+    operation: object,
+    oldPrefix: string,
+    newPrefix: string,
+  ): Promise<void> => {
+    const alreadyMoved =
+      namespacesMovedByOperation.get(operation) ?? new Set<Namespace>();
+    namespacesMovedByOperation.set(operation, alreadyMoved);
+
+    const namespacesToMove = new Set<Namespace>();
+    for (const page of pages) {
+      for (const ns of namespaceMapper.computePageNamespaces(page).current) {
+        if (!alreadyMoved.has(ns)) namespacesToMove.add(ns);
+      }
+    }
+    if (namespacesToMove.size === 0) return;
+    // Recorded before the dispatch is awaited, so a batch arriving meanwhile
+    // does not move the same namespace again.
+    for (const ns of namespacesToMove) alreadyMoved.add(ns);
+
+    const namespaces = Array.from(namespacesToMove);
+    const notMoved = await dispatcher
+      .onBulkOperation({
+        type: 'rename-prefix',
+        namespaces,
+        oldPrefix,
+        newPrefix,
+      })
+      .catch((err) => {
+        logger.warn(
+          { err },
+          'vault-dispatcher: error handling updateMany entry',
+        );
+        return namespaces;
+      });
+    // A later batch moves them again: only a non-nested move can be applied
+    // twice (growi-vault-gateway research.md, Decision 9).
+    if (!isNestedRename(oldPrefix, newPrefix)) {
+      for (const ns of notMoved) alreadyMoved.delete(ns);
+    }
+  };
 
   return async (pages, extras) => {
     if (extras == null) {
@@ -49,23 +101,29 @@ export const createVaultDescendantsRenameHandler = (
       return;
     }
     const { oldPagePathPrefix, newPagePathPrefix } = extras;
+    const newPathOf = (page: RenamedDescendant): string =>
+      convertToNewAffiliationPath(
+        oldPagePathPrefix,
+        newPagePathPrefix,
+        page.path,
+      );
 
-    if (extras.scope === 'listed-pages') {
-      // An empty page has no file in the Vault, and its old path may now be
-      // another page's (the renamed page itself, when renamed onto it).
-      const pagesWithFiles = pages.filter((page) => page.isEmpty !== true);
+    // An empty page has no file in the Vault, and its old path may now be
+    // another page's (the renamed page itself, when renamed onto it).
+    const pagesWithFiles = pages.filter((page) => page.isEmpty !== true);
+
+    const movesPageByPage =
+      extras.scope === 'listed-pages' ||
+      (extras.scope === 'resumed-subtree' &&
+        isNestedRename(oldPagePathPrefix, newPagePathPrefix));
+    if (movesPageByPage) {
       await Promise.all(
         pagesWithFiles.map((page) =>
           warnOnFailure(
             dispatcher.onPageRenamed({
               page,
               oldPath: page.path,
-              newPath: convertToNewAffiliationPath(
-                oldPagePathPrefix,
-                newPagePathPrefix,
-                page.path,
-              ),
-              revisionId: resolveRevisionId(page.revision),
+              newPath: newPathOf(page),
             }),
           ),
         ),
@@ -73,22 +131,21 @@ export const createVaultDescendantsRenameHandler = (
       return;
     }
 
-    const namespaces = new Set<Namespace>(
-      pages.flatMap(
-        (page) => namespaceMapper.computePageNamespaces(page).current,
-      ),
+    await moveNamespacesNotYetMoved(
+      pages,
+      extras.operation,
+      oldPagePathPrefix,
+      newPagePathPrefix,
     );
-    if (namespaces.size === 0) return;
+    if (extras.scope !== 'resumed-subtree') return;
 
-    // Called before any await: PageService emits 'renameDescendantsSettled'
-    // right after the last batch, and the dispatcher must have seen it by then.
+    if (pagesWithFiles.length === 0) return;
     await warnOnFailure(
-      dispatcher.onBulkOperation({
-        type: 'rename-prefix',
-        namespaces: Array.from(namespaces),
-        oldPrefix: oldPagePathPrefix,
-        newPrefix: newPagePathPrefix,
-        operation: extras.operation,
+      dispatcher.onPagesRelocated({
+        pages: pagesWithFiles.map((page) => ({
+          page,
+          pagePath: newPathOf(page),
+        })),
       }),
     );
   };
@@ -101,10 +158,7 @@ export const createVaultDescendantsRenameHandler = (
  */
 export const subscribeToDescendantsRename = (
   pageEvent: EventEmitter,
-  dispatcher: Pick<
-    VaultDispatcher,
-    'onPageRenamed' | 'onBulkOperation' | 'onRenameSettled'
-  >,
+  dispatcher: DescendantsRenameDispatcher,
   namespaceMapper: Pick<VaultNamespaceMapper, 'computePageNamespaces'>,
 ): (() => void) => {
   const handleDescendantsRenamed = createVaultDescendantsRenameHandler(
@@ -121,13 +175,8 @@ export const subscribeToDescendantsRename = (
       logger.warn({ err }, 'vault-dispatcher: error handling updateMany event');
     });
   };
-  const onRenameSettled = (operation: object): void => {
-    dispatcher.onRenameSettled(operation);
-  };
   pageEvent.on('updateMany', onUpdateMany);
-  pageEvent.on('renameDescendantsSettled', onRenameSettled);
   return () => {
     pageEvent.off('updateMany', onUpdateMany);
-    pageEvent.off('renameDescendantsSettled', onRenameSettled);
   };
 };

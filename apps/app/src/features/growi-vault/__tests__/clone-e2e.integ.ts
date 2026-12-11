@@ -15,83 +15,37 @@
  *  - Filenames the implementation never produces (e.g. 'root.md')
  */
 
-import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { EventEmitter } from 'node:events';
+import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
 import { type IPage, PageGrant } from '@growi/core';
 import mongoose from 'mongoose';
 import { afterAll, describe, expect, it } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
-import type { PageUpdateManyEventExtras } from '~/server/events/page';
+import { PageActionStage, PageActionType } from '~/interfaces/page-operation';
+import type {
+  PageRenameFinishedEvent,
+  PageUpdateManyEventExtras,
+} from '~/server/events/page';
+import PageOperation from '~/server/models/page-operation';
 
 import { getVaultE2eHandle } from '../../../../test/setup/vault-e2e';
 import {
   createVaultDescendantsRenameHandler,
   type RenamedDescendant,
+  subscribeToDescendantsRename,
 } from '../server/services/vault-descendants-rename-handler';
 import { vaultNamespaceMapper } from '../server/services/vault-namespace-mapper';
 import { createVaultPageUpdateHandler } from '../server/services/vault-page-update-handler';
+import { subscribeToRenameFinished } from '../server/services/vault-rename-finished-handler';
 import { VAULT_E2E_CONFIG, VAULT_E2E_PAGES } from './fixture-contract';
-
-const execFileAsync = promisify(execFile);
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-const vaultRepoUrl = (): string => `${VAULT_E2E_CONFIG.baseUrl}/vault.git`;
-
-/** Clone with the PAT as URL credentials; git sends them after the gateway's 401 challenge. */
-async function cloneAuthenticated(pat: string): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), 'growi-vault-clone-'));
-  const url = new URL(vaultRepoUrl());
-  url.username = 'x';
-  url.password = pat;
-  await execFileAsync('git', ['clone', url.toString(), dir], {
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
-  });
-  return dir;
-}
-
-async function listFiles(repoDir: string): Promise<string[]> {
-  const { stdout } = await execFileAsync('git', ['-C', repoDir, 'ls-files']);
-  return stdout.trim().split('\n').filter(Boolean);
-}
-
-function db(): import('mongodb').Db {
-  const conn = mongoose.connection.db;
-  if (conn == null) {
-    throw new Error(
-      'mongoose connection not established. The vault E2E setup must run before these tests.',
-    );
-  }
-  return conn;
-}
-
-/**
- * Wait until vault-manager has drained the outbox (no unprocessed
- * vault_instructions remain). The apps/app dispatcher only WRITES the
- * instructions; vault-manager applies them asynchronously via its change
- * stream, so the cloned tree only reflects them after the outbox is empty.
- */
-async function waitForInstructionsDrained(timeoutMs: number): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  let pending = -1;
-  while (Date.now() < deadline) {
-    // biome-ignore lint/performance/noAwaitInLoops: poll-and-back-off pattern
-    pending = await db()
-      .collection('vault_instructions')
-      .countDocuments({ processedAt: null });
-    if (pending === 0) return;
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  throw new Error(
-    `vault-manager did not drain vault_instructions within ${timeoutMs}ms (${pending} still pending)`,
-  );
-}
+import {
+  cloneAuthenticated,
+  db,
+  listFiles,
+  waitForInstructionsDrained,
+} from './vault-e2e-helpers';
 
 // ---------------------------------------------------------------------------
 // Test suite
@@ -179,6 +133,14 @@ describe('GROWI Vault — clone E2E contract', () => {
     await db()
       .collection('revisions')
       .insertOne({ _id: revisionId, body, pageId });
+    // The dispatcher writes at the path the page has in the DB.
+    await db().collection('pages').insertOne({
+      _id: pageId,
+      path: oldPath,
+      grant: PageGrant.GRANT_PUBLIC,
+      status: 'published',
+      revision: revisionId,
+    });
 
     const { dispatcher } = getVaultE2eHandle();
 
@@ -224,7 +186,6 @@ describe('GROWI Vault — clone E2E contract', () => {
       } as any,
       oldPath,
       newPath,
-      revisionId: revisionId.toString(),
     });
     await waitForInstructionsDrained(30_000);
     // Allow the change-stream handler to finish applying both instructions to
@@ -272,6 +233,15 @@ describe('GROWI Vault — clone E2E contract', () => {
       body: '# grant change target\nsentinel:grant-change\n',
       pageId,
     });
+    await db().collection('pages').insertOne({
+      _id: pageId,
+      path,
+      grant: PageGrant.GRANT_PUBLIC,
+      grantedGroups: [],
+      grantedUsers: [],
+      status: 'published',
+      revision: revisionId,
+    });
 
     const onlyMeGrantState = {
       grant: PageGrant.GRANT_OWNER,
@@ -283,7 +253,7 @@ describe('GROWI Vault — clone E2E contract', () => {
     const handlePageUpdate = createVaultPageUpdateHandler(
       dispatcher,
       vaultNamespaceMapper,
-      // The page is never stored; the grant-changing update reads this back.
+      // The grant-changing update reads back the grant stored below.
       async () => onlyMeGrantState,
     );
     const pageWith = (
@@ -320,6 +290,9 @@ describe('GROWI Vault — clone E2E contract', () => {
 
     await expectCloneEventually(VAULT_E2E_CONFIG.admin.pat, 'has the file');
 
+    await db()
+      .collection('pages')
+      .updateOne({ _id: pageId }, { $set: onlyMeGrantState });
     await handlePageUpdate(pageWith(onlyMeGrantState), {
       previousGrant: PageGrant.GRANT_PUBLIC,
       previousGrantedGroups: [],
@@ -358,6 +331,14 @@ describe('GROWI Vault — clone E2E contract', () => {
         .collection('revisions')
         .insertMany(
           pages.map((p) => ({ _id: p.revision, body: p.body, pageId: p._id })),
+        );
+      await db()
+        .collection('pages')
+        .insertMany(
+          pages.map(({ body: _body, ...page }) => ({
+            ...page,
+            status: 'published',
+          })),
         );
       const { dispatcher } = getVaultE2eHandle();
       await Promise.all(
@@ -475,7 +456,6 @@ describe('GROWI Vault — clone E2E contract', () => {
         page: renamedPage,
         oldPath: '/vault-e2e-nest/a',
         newPath: '/vault-e2e-nest/a/b',
-        revisionId: renamedPage.revision.toString(),
       });
       await renameDescendantsInBatches(
         descendants,
@@ -491,6 +471,106 @@ describe('GROWI Vault — clone E2E contract', () => {
         'vault-e2e-nest/a/b/x.md',
         'vault-e2e-nest/a/b/y.md',
       ]);
+    });
+
+    // PageService itself is driven in vault-rename-finished-handler.integ.ts;
+    // here its events are replayed so vault-manager applies the result.
+    it('puts the descendants edited during the rename at their new paths with the edited bodies once it finishes', async () => {
+      const from = '/vault-e2e-held/from';
+      const to = '/vault-e2e-held/to';
+      const [moved, pending] = await seedPublicPages([
+        `${from}/moved`,
+        `${from}/pending`,
+      ]);
+      const pageEvent = new EventEmitter();
+      const { dispatcher } = getVaultE2eHandle();
+      const unsubscribes = [
+        subscribeToDescendantsRename(
+          pageEvent,
+          dispatcher,
+          vaultNamespaceMapper,
+        ),
+        subscribeToRenameFinished(pageEvent, dispatcher),
+      ];
+      try {
+        const runningRename = await PageOperation.create({
+          actionType: PageActionType.Rename,
+          actionStage: PageActionStage.Sub,
+          fromPath: from,
+          toPath: to,
+          page: { _id: new mongoose.Types.ObjectId(), path: from },
+          user: { _id: new mongoose.Types.ObjectId() },
+          unprocessableExpiryDate: new Date(Date.now() + 60_000),
+        });
+        const subtreeRename: PageUpdateManyEventExtras = {
+          scope: 'subtree',
+          oldPagePathPrefix: from,
+          newPagePathPrefix: to,
+          operation: {},
+        };
+        const moveBatch = async (page: SeededPage): Promise<void> => {
+          await db()
+            .collection('pages')
+            .updateOne(
+              { _id: page._id },
+              { $set: { path: `${to}${page.path.slice(from.length)}` } },
+            );
+          pageEvent.emit('updateMany', [page], null, subtreeRename);
+        };
+        // Saves a new revision and announces it with the document read
+        // before the edit (old path), as a save that started earlier would.
+        const edit = async (page: SeededPage): Promise<string> => {
+          const revision = new mongoose.Types.ObjectId();
+          const body = `# ${page.path}\nedited during the rename\n`;
+          await db()
+            .collection('revisions')
+            .insertOne({ _id: revision, body, pageId: page._id });
+          await db()
+            .collection('pages')
+            .updateOne({ _id: page._id }, { $set: { revision } });
+          await dispatcher.onPageChanged({
+            type: 'update',
+            page,
+            revisionId: revision.toString(),
+          });
+          return body;
+        };
+
+        await moveBatch(moved);
+        const editedBodyOfMoved = await edit(moved);
+        const editedBodyOfPending = await edit(pending);
+        await moveBatch(pending);
+
+        const finished = await PageOperation.findByIdAndDelete(
+          runningRename._id,
+        ).lean();
+        const changedPageIds = (finished?.changedPageIds ?? []).map((id) =>
+          id.toString(),
+        );
+        const renameFinished: PageRenameFinishedEvent = {
+          fromPath: from,
+          toPath: to,
+          changedPageIds,
+        };
+        pageEvent.emit('renameFinished', renameFinished);
+
+        const heldTree = async (): Promise<Record<string, string>> => {
+          const clone = await adminCloneAfterDrain();
+          const files = clone.files.filter((f) =>
+            f.startsWith('vault-e2e-held/'),
+          );
+          const bodies = await Promise.all(files.map(clone.read));
+          return Object.fromEntries(files.map((f, i) => [f, bodies[i]]));
+        };
+        await expect
+          .poll(heldTree, { timeout: 30_000, interval: 500 })
+          .toEqual({
+            'vault-e2e-held/to/moved.md': editedBodyOfMoved,
+            'vault-e2e-held/to/pending.md': editedBodyOfPending,
+          });
+      } finally {
+        for (const unsubscribe of unsubscribes) unsubscribe();
+      }
     });
   });
 

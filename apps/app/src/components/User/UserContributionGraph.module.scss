@@ -1,0 +1,5 @@
+@use 'client/components/ContributionGraph/contribution-graph-size' as size;
+
+.placeholder {
+  min-height: size.$min-height;
+}
