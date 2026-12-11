@@ -80,7 +80,6 @@ function buildApp() {
 const acceptedResult = {
   status: 'accepted' as const,
   reconcileId: 'test-uuid-5678',
-  descendantCount: 5,
 };
 
 // ---------------------------------------------------------------------------
@@ -102,10 +101,9 @@ describe('VaultPageRouter — POST /page/reconcile', () => {
 
     expect(res.status).toBe(202);
     expect(res.body.ok).toBe(true);
-    expect(res.body.data).toMatchObject({
+    expect(res.body.data).toEqual({
       status: 'accepted',
       reconcileId: 'test-uuid-5678',
-      descendantCount: 5,
     });
   });
 
@@ -175,7 +173,6 @@ describe('VaultPageRouter — POST /page/reconcile', () => {
     mockReconcileService.submit.mockResolvedValue({
       status: 'rejected',
       reason: 'page-count-exceeds-user-limit',
-      descendantCount: 2000,
       roleLimit: 1000,
     });
 
@@ -187,7 +184,6 @@ describe('VaultPageRouter — POST /page/reconcile', () => {
     expect(res.status).toBe(422);
     expect(res.body.ok).toBe(false);
     expect(res.body.data.reason).toBe('page-count-exceeds-user-limit');
-    expect(res.body.data.descendantCount).toBe(2000);
     expect(res.body.data.roleLimit).toBe(1000);
   });
 
@@ -221,6 +217,22 @@ describe('VaultPageRouter — POST /page/reconcile', () => {
     expect(res.status).toBe(429);
     expect(res.body.ok).toBe(false);
     expect(res.body.data.reason).toBe('system-concurrency-limit');
+  });
+
+  it('returns 503 when the reconcile instruction could not be written', async () => {
+    mockReconcileService.submit.mockResolvedValue({
+      status: 'rejected',
+      reason: 'instruction-write-failed',
+    });
+
+    const app = buildApp();
+    const res = await request(app)
+      .post('/_api/v3/vault/page/reconcile')
+      .send({ targetType: 'page', targetPath: '/my-page' });
+
+    expect(res.status).toBe(503);
+    expect(res.body.ok).toBe(false);
+    expect(res.body.data.reason).toBe('instruction-write-failed');
   });
 
   it('returns 401 when crowi is provided and loginRequired middleware blocks the request', async () => {

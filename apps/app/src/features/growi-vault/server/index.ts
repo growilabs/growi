@@ -7,16 +7,17 @@ import loggerFactory from '~/utils/logger';
 
 import { VaultInstruction } from './models/vault-instruction';
 import { VaultReconcileLog } from './models/vault-reconcile-log';
+import { VaultReconcileRun } from './models/vault-reconcile-run';
 import { VaultSyncState } from './models/vault-sync-state';
 import { createVaultAdminRouter } from './routes/vault-admin';
 import { createVaultGatewayRouter } from './routes/vault-gateway';
 import { createVaultPageRouter } from './routes/vault-page';
 import {
+  createHistoryStore,
+  createReconcileTargetFinder,
   createVaultReconcileService,
   type VaultReconcileService,
 } from './services/reconcile';
-import { createHistoryStore } from './services/reconcile/reconcile-history-store';
-import { createRenameGate } from './services/rename-gate';
 import { isStaleBootstrapRunner } from './services/resilience';
 import { resolveRevisionId } from './services/resolve-revision-id';
 import { createVaultBootstrapper } from './services/vault-bootstrapper';
@@ -26,6 +27,7 @@ import {
 } from './services/vault-delete-completely-and-revert-handler';
 import { subscribeToDescendantsRename } from './services/vault-descendants-rename-handler';
 import { createVaultDispatcher } from './services/vault-dispatcher';
+import { writeInstruction } from './services/vault-instruction-writer';
 import { vaultNamespaceMapper } from './services/vault-namespace-mapper';
 import {
   createVaultPageUpdateHandler,
@@ -516,23 +518,6 @@ export const initializeVaultFeature = async (crowi: any): Promise<void> => {
   });
 
   // ------------------------------------------------------------------
-  // Step 1.6: Reconcile history store — normalize stale lifecycle records.
-  //
-  // Any reconcile log entries left in 'running' or 'pending' state from a
-  // previous process run are marked 'failed' so the history is consistent
-  // after a restart. Must run before the resilience layer starts (req 7.3).
-  // ------------------------------------------------------------------
-  const historyStore = createHistoryStore({
-    vaultReconcileLog: VaultReconcileLog,
-  });
-  const staleCleaned = await historyStore.normalizeStaleLifecycle();
-  if (staleCleaned > 0) {
-    logger.info(
-      `GROWI Vault: normalized ${staleCleaned} stale reconcile log entries on startup`,
-    );
-  }
-
-  // ------------------------------------------------------------------
   // Step 2: VaultBootstrapper — BootstrapTriggerResolver-driven startup.
   //
   // initOnStartup() reads VAULT_BOOTSTRAP_ON_START internally and dispatches
@@ -562,9 +547,10 @@ export const initializeVaultFeature = async (crowi: any): Promise<void> => {
   // ------------------------------------------------------------------
   // Step 3: VaultReconcileService — initialise after resilience layer is ready.
   //
-  // createVaultReconcileService wires the acceptance gate + concurrency
-  // controller + orchestrator. Must be created after initOnStartup() so the
-  // bootstrapper is ready to answer getStatus() calls (req 4.3).
+  // createVaultReconcileService wires the acceptance gate, which writes a
+  // reconcile instruction and counts running reconciles from the database.
+  // Must be created after initOnStartup() so the bootstrapper is ready to
+  // answer getStatus() calls (req 4.3).
   // ------------------------------------------------------------------
   // Resolve the Page Mongoose model via its factory; passing `crowi` so the
   // model picks up the crowi-bound schema augmentations defined in
@@ -580,40 +566,13 @@ export const initializeVaultFeature = async (crowi: any): Promise<void> => {
   };
 
   _reconcileService = createVaultReconcileService({
-    pageModel: pageModel as never,
-    targetResolver: await import(
-      './services/reconcile/reconcile-target-resolver'
-    ),
-    aclEvaluator: (
-      await import('./services/reconcile/reconcile-acl-evaluator')
-    ).createAclEvaluator({
-      pageModel: pageModel as never,
-      pageGrantService: crowi.pageGrantService,
-    }),
-    concurrencyController: (
-      await import('./services/reconcile/reconcile-concurrency-controller')
-    ).createConcurrencyController({
-      maxConcurrentPerUser: configManager.getConfig(
-        'app:vaultReconcileMaxConcurrentPerUser',
-      ),
-      maxConcurrentSystem: configManager.getConfig(
-        'app:vaultReconcileMaxConcurrentSystem',
-      ),
-      adminBypassCapacityLimit: configManager.getConfig(
-        'app:vaultReconcileAdminBypassCapacityLimit',
-      ),
-    }),
-    historyStore,
-    orchestrator: (
-      await import('./services/reconcile/reconcile-orchestrator')
-    ).createReconcileOrchestrator({
-      pageModel: pageModel as never,
-      vaultInstruction: VaultInstruction,
-      vaultNamespaceMapper,
+    targetFinder: createReconcileTargetFinder({ pageModel }),
+    historyStore: createHistoryStore({
       vaultReconcileLog: VaultReconcileLog,
-      renameGate: createRenameGate(),
-      chunkSize: configManager.getConfig('app:vaultReconcileChunkSize'),
+      vaultReconcileRun: VaultReconcileRun,
+      vaultInstruction: VaultInstruction,
     }),
+    writeInstruction,
     resilienceLayer: reconcileResilienceLayer,
     configManager,
   });

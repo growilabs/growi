@@ -27,7 +27,6 @@ type ReconcileTargetType = 'page' | 'sub-tree';
 
 type ReconcileAcceptedInfo = {
   reconcileId: string;
-  descendantCount: number;
 };
 
 type ReconcileTriggerModalProps = {
@@ -96,7 +95,6 @@ export const ReconcileTriggerModal = (
       if (result.status === 'accepted') {
         const info: ReconcileAcceptedInfo = {
           reconcileId: result.reconcileId,
-          descendantCount: result.descendantCount,
         };
         setAcceptedInfo(info);
         onAccepted?.(info);

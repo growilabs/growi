@@ -110,52 +110,17 @@ vi.mock('./routes/vault-admin', () => ({
 // Reconcile module mocks (task 3.3)
 // ---------------------------------------------------------------------------
 
-// Shared spy for normalizeStaleLifecycle (task 3.3).
-const { normalizeStaleLifecycleSpy, reconcileServiceStopSpy } = vi.hoisted(
-  () => ({
-    normalizeStaleLifecycleSpy: vi.fn().mockResolvedValue(0),
-    reconcileServiceStopSpy: vi.fn().mockResolvedValue(undefined),
-  }),
-);
+const { reconcileServiceStopSpy } = vi.hoisted(() => ({
+  reconcileServiceStopSpy: vi.fn().mockResolvedValue(undefined),
+}));
 
 vi.mock('./models/vault-reconcile-log', () => ({
   VaultReconcileLog: {},
 }));
 
-vi.mock('./services/reconcile/reconcile-history-store', () => ({
-  createHistoryStore: vi.fn(() => ({
-    create: vi.fn().mockResolvedValue(undefined),
-    updateStatus: vi.fn().mockResolvedValue(undefined),
-    listRecent: vi.fn().mockResolvedValue([]),
-    normalizeStaleLifecycle: normalizeStaleLifecycleSpy,
-  })),
-}));
-
-vi.mock('./services/reconcile/reconcile-acl-evaluator', () => ({
-  createAclEvaluator: vi.fn(() => ({
-    buildEligibleQuery: vi.fn().mockResolvedValue({ eligibleQuery: {} }),
-  })),
-}));
-
-vi.mock('./services/reconcile/reconcile-concurrency-controller', () => ({
-  createConcurrencyController: vi.fn(() => ({
-    tryRunInBackground: vi.fn().mockReturnValue({ ok: true }),
-    getActiveCount: vi.fn().mockReturnValue(0),
-    reset: vi.fn(),
-  })),
-}));
-
-vi.mock('./services/reconcile/reconcile-orchestrator', () => ({
-  createReconcileOrchestrator: vi.fn(() => ({
-    run: vi.fn().mockResolvedValue(undefined),
-  })),
-}));
-
-vi.mock('./services/reconcile/reconcile-target-resolver', () => ({
-  resolveTarget: vi.fn().mockReturnValue({ ok: true, query: {} }),
-}));
-
 vi.mock('./services/reconcile', () => ({
+  createHistoryStore: vi.fn(() => ({})),
+  createReconcileTargetFinder: vi.fn(() => ({})),
   createVaultReconcileService: vi.fn(() => ({
     submit: vi.fn().mockResolvedValue({
       status: 'accepted',
@@ -193,8 +158,10 @@ import {
 import { VaultSyncState } from './models/vault-sync-state';
 import { createVaultAdminRouter } from './routes/vault-admin';
 import { createVaultPageRouter } from './routes/vault-page';
-import { createVaultReconcileService } from './services/reconcile';
-import { createHistoryStore } from './services/reconcile/reconcile-history-store';
+import {
+  createHistoryStore,
+  createVaultReconcileService,
+} from './services/reconcile';
 import { createVaultBootstrapper } from './services/vault-bootstrapper';
 import { vaultSettingsService } from './services/vault-settings-service';
 
@@ -1506,51 +1473,6 @@ describe('initializeVaultFeature — reconcile init wiring (task 3.3)', () => {
   });
 
   // -------------------------------------------------------------------------
-  // 3.3-1: normalizeStaleLifecycle is called during init
-  // -------------------------------------------------------------------------
-
-  it('calls historyStore.normalizeStaleLifecycle() during startup (req 7.3)', async () => {
-    const crowi = makeCrowiStub();
-    await initializeVaultFeature(crowi);
-
-    expect(normalizeStaleLifecycleSpy).toHaveBeenCalledOnce();
-  });
-
-  it('calls normalizeStaleLifecycle() before initOnStartup() (startup ordering)', async () => {
-    // Capture call order using a shared counter.
-    const callOrder: string[] = [];
-    normalizeStaleLifecycleSpy.mockImplementation(() => {
-      callOrder.push('normalizeStaleLifecycle');
-      return Promise.resolve(0);
-    });
-
-    // Intercept the bootstrapper created inside initializeVaultFeature.
-    vi.mocked(createVaultBootstrapper).mockImplementationOnce(() => ({
-      start: vi.fn().mockResolvedValue(undefined),
-      wipeAndRebootstrap: vi.fn().mockResolvedValue(undefined),
-      getStatus: vi.fn(),
-      getResilienceStatus: vi
-        .fn()
-        .mockResolvedValue({ bootstrap: { state: 'done' } }),
-      abortAutoRetry: vi.fn().mockResolvedValue(undefined),
-      initOnStartup: vi.fn().mockImplementation(() => {
-        callOrder.push('initOnStartup');
-        return Promise.resolve();
-      }),
-      stop: vi.fn().mockResolvedValue(undefined),
-    }));
-
-    const crowi = makeCrowiStub();
-    await initializeVaultFeature(crowi);
-
-    const normalizeIdx = callOrder.indexOf('normalizeStaleLifecycle');
-    const initIdx = callOrder.indexOf('initOnStartup');
-    expect(normalizeIdx).toBeGreaterThanOrEqual(0);
-    expect(initIdx).toBeGreaterThanOrEqual(0);
-    expect(normalizeIdx).toBeLessThan(initIdx);
-  });
-
-  // -------------------------------------------------------------------------
   // 3.3-2: createVaultReconcileService is called after resilience layer init
   // -------------------------------------------------------------------------
 
@@ -1600,14 +1522,15 @@ describe('initializeVaultFeature — reconcile init wiring (task 3.3)', () => {
   // 3.3-3: createHistoryStore is called with VaultReconcileLog model
   // -------------------------------------------------------------------------
 
-  it('creates HistoryStore bound to VaultReconcileLog model', async () => {
+  it('creates HistoryStore over the acceptance records, the runs and the instructions', async () => {
     const crowi = makeCrowiStub();
     await initializeVaultFeature(crowi);
 
     expect(createHistoryStore).toHaveBeenCalledOnce();
     const callArg = vi.mocked(createHistoryStore).mock.calls[0][0];
-    // The first arg should be an object with vaultReconcileLog property
     expect(callArg).toHaveProperty('vaultReconcileLog');
+    expect(callArg).toHaveProperty('vaultReconcileRun');
+    expect(callArg).toHaveProperty('vaultInstruction');
   });
 
   // -------------------------------------------------------------------------

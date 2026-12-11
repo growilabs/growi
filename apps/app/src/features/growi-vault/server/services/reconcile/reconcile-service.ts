@@ -1,53 +1,33 @@
 /**
- * reconcile-service.ts
+ * The acceptance gate of a manual reconcile. On acceptance it writes a
+ * `reconcile` instruction for vault-manager and an acceptance record; the run
+ * itself, its state and its counts belong to vault-manager.
  *
- * VaultReconcileService — the central acceptance gate + dispatcher for
- * user-triggered targeted reconcile.
- *
- * Acceptance gate (synchronous, cheap path):
- *   1. TargetResolver validates targetPath syntax → invalid-target
- *   2. VaultResilienceLayer.getStatus() bootstrap check → bootstrap-not-done
- *   3. pageModel.findOne(path) → null means invalid-target
- *   4. plannedPageCount vs roleLimit → page-count-exceeds-*-limit
- *   5. AclEvaluator.buildEligibleQuery → { eligibleQuery }
- *   6. HistoryStore.create(status: pending)
- *   7. ConcurrencyController.tryRunInBackground → if ok:false → rejected
- *   8. Return accepted { reconcileId, descendantCount }
- *
- * IMPORTANT: countDocuments is NEVER called during the acceptance gate.
- * Page count estimation is based solely on pages.descendantCount (req 6.2).
- *
- * Requirements: 1.1, 1.2, 1.3, 2.6, 4.2, 4.3, 4.4, 5.4, 6.1, 6.2, 6.3,
- *               6.4, 6.5, 6.8, 6.9, 7.1, 7.2, 7.3, 7.4
+ * Gate order: bootstrap → root page → page-count limit → concurrency limits →
+ * instruction write.
  */
 
 import crypto from 'node:crypto';
+import type {
+  VaultInstruction,
+  VaultReconcileScope,
+} from '@growi/core/dist/interfaces/vault';
 
 import loggerFactory from '~/utils/logger';
 
-import type { AclEvaluator } from './reconcile-acl-evaluator';
-import type { ConcurrencyController } from './reconcile-concurrency-controller';
 import type {
   HistoryStore,
   ReconcileLogEntry,
   ReconcileRejectReason,
   ReconcileTargetType,
 } from './reconcile-history-store';
-import type { ReconcileOrchestrator } from './reconcile-orchestrator';
+import type { ReconcileTargetFinder } from './reconcile-target';
 
 const logger = loggerFactory(
   'growi:features:growi-vault:service:reconcile:service',
 );
 
-// ---------------------------------------------------------------------------
-// Audit action constants
-// ---------------------------------------------------------------------------
-
 const ACTION_RECONCILE_REJECTED = 'vault.reconcile.rejected';
-
-// ---------------------------------------------------------------------------
-// Public types
-// ---------------------------------------------------------------------------
 
 export type { ReconcileLogEntry, ReconcileRejectReason, ReconcileTargetType };
 
@@ -60,11 +40,15 @@ export interface ReconcileRequest {
   };
 }
 
+/**
+ * `descendantCount` is present for admins only: a general user must not learn
+ * how many pages lie under the root (req 8.6).
+ */
 export type ReconcileSubmitResult =
   | {
       readonly status: 'accepted';
       readonly reconcileId: string;
-      readonly descendantCount: number;
+      readonly descendantCount?: number;
     }
   | {
       readonly status: 'rejected';
@@ -82,33 +66,11 @@ export interface VaultReconcileService {
   stop(): Promise<void>;
 }
 
-// ---------------------------------------------------------------------------
-// Dependency types
-// ---------------------------------------------------------------------------
-
-/** Minimal slice of PageModel used by ReconcileService. */
-export interface ReconcilePageModel {
-  findOne(
-    filter: Record<string, unknown>,
-    projection?: Record<string, unknown>,
-  ): {
-    lean(): Promise<{
-      _id: unknown;
-      path?: string | null;
-      descendantCount?: number | null;
-      grant?: unknown;
-      grantedUsers?: unknown[];
-      grantedGroups?: unknown[];
-    } | null>;
-  };
-}
-
 /** Minimal slice of VaultResilienceLayer used by ReconcileService. */
 export interface ReconcileResilienceLayer {
   getStatus(): Promise<{ bootstrap: { state: string } }>;
 }
 
-/** Audit activity factory signature used internally. */
 type CreateActivity = (data: {
   action: string;
   user: null;
@@ -116,62 +78,47 @@ type CreateActivity = (data: {
   data?: Record<string, unknown>;
 }) => Promise<unknown>;
 
-/** Config manager slice needed by ReconcileService. */
 export interface ReconcileConfigManager {
   getConfig(key: 'app:vaultReconcileMaxPagesPerUserRequest'): number;
   getConfig(key: 'app:vaultReconcileMaxPagesPerAdminRequest'): number;
+  getConfig(key: 'app:vaultReconcileMaxConcurrentPerUser'): number;
+  getConfig(key: 'app:vaultReconcileMaxConcurrentSystem'): number;
+  getConfig(key: 'app:vaultReconcileAdminBypassCapacityLimit'): boolean;
   getConfig(key: 'app:vaultReconcileRejectWhenBootstrapNotDone'): boolean;
 }
 
-/** TargetResolver interface (thin interface to avoid import cycle). */
-export interface TargetResolver {
-  resolveTarget(
-    targetType: ReconcileTargetType,
-    targetPath: string,
-  ):
-    | { ok: true; query: Record<string, unknown> }
-    | { ok: false; reason: 'invalid-target' };
-}
-
-/** All dependencies for VaultReconcileService. */
 export interface VaultReconcileServiceDeps {
-  pageModel: ReconcilePageModel;
-  targetResolver: TargetResolver;
-  aclEvaluator: AclEvaluator;
-  concurrencyController: ConcurrencyController;
+  targetFinder: ReconcileTargetFinder;
   historyStore: HistoryStore;
-  orchestrator: ReconcileOrchestrator;
+  /** Resolves false when the write failed even after its retry. */
+  writeInstruction: (instruction: VaultInstruction) => Promise<boolean>;
   resilienceLayer: ReconcileResilienceLayer;
   configManager: ReconcileConfigManager;
   createActivity?: CreateActivity;
 }
 
-// ---------------------------------------------------------------------------
-// Implementation
-// ---------------------------------------------------------------------------
+const isTargetType = (value: unknown): value is ReconcileTargetType =>
+  value === 'page' || value === 'sub-tree';
+
+const toScope = (
+  targetType: ReconcileTargetType,
+  pagePath: string,
+): VaultReconcileScope =>
+  targetType === 'page'
+    ? { kind: 'page', pagePath }
+    : { kind: 'subtree', pagePath };
 
 export function createVaultReconcileService(
   deps: VaultReconcileServiceDeps,
 ): VaultReconcileService {
   const {
-    pageModel,
-    targetResolver,
-    aclEvaluator,
-    concurrencyController,
+    targetFinder,
     historyStore,
-    orchestrator,
+    writeInstruction,
     resilienceLayer,
     configManager,
     createActivity,
   } = deps;
-
-  // -------------------------------------------------------------------------
-  // Internal helpers
-  // -------------------------------------------------------------------------
-
-  function generateReconcileId(): string {
-    return crypto.randomUUID();
-  }
 
   async function emitRejectedAudit(
     reconcileId: string,
@@ -187,9 +134,30 @@ export function createVaultReconcileService(
     });
   }
 
-  // -------------------------------------------------------------------------
-  // submit()
-  // -------------------------------------------------------------------------
+  async function checkConcurrency(
+    userId: string,
+    isAdmin: boolean,
+  ): Promise<
+    'user-concurrency-limit' | 'system-concurrency-limit' | undefined
+  > {
+    const { byUser, total } = await historyStore.countUnfinished(userId);
+    if (
+      byUser >=
+      configManager.getConfig('app:vaultReconcileMaxConcurrentPerUser')
+    ) {
+      return 'user-concurrency-limit';
+    }
+    const bypassSystemLimit =
+      isAdmin &&
+      configManager.getConfig('app:vaultReconcileAdminBypassCapacityLimit');
+    if (
+      !bypassSystemLimit &&
+      total >= configManager.getConfig('app:vaultReconcileMaxConcurrentSystem')
+    ) {
+      return 'system-concurrency-limit';
+    }
+    return undefined;
+  }
 
   async function submit(
     request: ReconcileRequest,
@@ -197,182 +165,103 @@ export function createVaultReconcileService(
     const { targetType, targetPath, triggeredBy } = request;
     const { userId, isAdmin } = triggeredBy;
 
-    // ------------------------------------------------------------------
-    // Step 1: Validate target path syntax via TargetResolver
-    // ------------------------------------------------------------------
-    const targetResult = targetResolver.resolveTarget(targetType, targetPath);
-    if (!targetResult.ok) {
+    // The routes pass the request body through unvalidated.
+    if (!isTargetType(targetType) || typeof targetPath !== 'string') {
       return { status: 'rejected', reason: 'invalid-target' };
     }
-    const baseQuery = targetResult.query;
 
-    // ------------------------------------------------------------------
-    // Step 2: Bootstrap state check
-    // ------------------------------------------------------------------
-    const rejectWhenBootstrapNotDone = configManager.getConfig(
-      'app:vaultReconcileRejectWhenBootstrapNotDone',
-    );
-
-    if (rejectWhenBootstrapNotDone) {
+    if (
+      configManager.getConfig('app:vaultReconcileRejectWhenBootstrapNotDone')
+    ) {
       const resilienceStatus = await resilienceLayer.getStatus();
       if (resilienceStatus.bootstrap.state !== 'done') {
         return { status: 'rejected', reason: 'bootstrap-not-done' };
       }
     }
 
-    // ------------------------------------------------------------------
-    // Step 3: Fetch target page (findOne — no countDocuments)
-    // ------------------------------------------------------------------
-    const targetPage = await pageModel
-      .findOne(
-        { path: targetPath },
-        { descendantCount: 1, grant: 1, grantedUsers: 1, grantedGroups: 1 },
-      )
-      .lean();
-
-    if (targetPage == null) {
+    const target = await targetFinder.findReconcilableTarget(
+      targetPath,
+      userId,
+      isAdmin,
+    );
+    if (target == null) {
       return { status: 'rejected', reason: 'invalid-target' };
     }
+    const { descendantCount } = target;
+    const countForAdmin = isAdmin ? { descendantCount } : {};
 
-    const rawDescendantCount = targetPage.descendantCount ?? 0;
-
-    // ------------------------------------------------------------------
-    // Step 4: Page count limit check
-    // ------------------------------------------------------------------
-    const plannedPageCount = targetType === 'page' ? 1 : 1 + rawDescendantCount;
+    const reconcileId = crypto.randomUUID();
+    const recordRejection = async (
+      rejectReason: ReconcileRejectReason,
+      auditData?: Record<string, unknown>,
+    ): Promise<void> => {
+      await historyStore.create({
+        reconcileId,
+        triggeredBy,
+        targetType,
+        targetPath,
+        descendantCount,
+        rejectReason,
+        triggeredAt: new Date(),
+      });
+      await emitRejectedAudit(reconcileId, rejectReason, auditData);
+    };
 
     const roleLimit = isAdmin
       ? configManager.getConfig('app:vaultReconcileMaxPagesPerAdminRequest')
       : configManager.getConfig('app:vaultReconcileMaxPagesPerUserRequest');
-
+    const plannedPageCount = targetType === 'page' ? 1 : 1 + descendantCount;
     if (plannedPageCount > roleLimit) {
-      const rejectReason: ReconcileRejectReason = isAdmin
+      const reason = isAdmin
         ? 'page-count-exceeds-admin-limit'
         : 'page-count-exceeds-user-limit';
-
-      const reconcileId = generateReconcileId();
-
-      // Insert rejected record directly (skip pending since we reject before concurrency check)
-      await historyStore.create({
-        reconcileId,
-        triggeredBy: { userId, isAdmin },
-        targetType,
-        targetPath,
-        descendantCount: rawDescendantCount,
-        processedCount: 0,
-        status: 'rejected',
-        rejectReason,
-        triggeredAt: new Date(),
-      });
-
-      await emitRejectedAudit(reconcileId, rejectReason, {
-        descendantCount: rawDescendantCount,
-        roleLimit,
-      });
-
-      return {
-        status: 'rejected',
-        reason: rejectReason,
-        descendantCount: rawDescendantCount,
-        roleLimit,
-      };
+      await recordRejection(reason, { descendantCount, roleLimit });
+      return { status: 'rejected', reason, roleLimit, ...countForAdmin };
     }
 
-    // ------------------------------------------------------------------
-    // Step 5: Build ACL-scoped eligible query (no countDocuments)
-    // ------------------------------------------------------------------
-    // We need a user object for AclEvaluator; build a minimal one from triggeredBy
-    const minimalUser = { _id: userId } as Parameters<
-      AclEvaluator['buildEligibleQuery']
-    >[0]['user'];
-    const { eligibleQuery } = await aclEvaluator.buildEligibleQuery({
-      user: minimalUser,
-      isAdmin,
-      baseQuery,
-    });
+    const concurrencyRejection = await checkConcurrency(userId, isAdmin);
+    if (concurrencyRejection != null) {
+      await recordRejection(concurrencyRejection);
+      return { status: 'rejected', reason: concurrencyRejection };
+    }
 
-    // ------------------------------------------------------------------
-    // Step 6: Insert pending history record
-    // ------------------------------------------------------------------
-    const reconcileId = generateReconcileId();
-    const triggeredAt = new Date();
+    const written = await writeInstruction({
+      op: 'reconcile',
+      payload: {
+        runId: reconcileId,
+        scope: toScope(targetType, targetPath),
+        maxPages: roleLimit,
+      },
+    });
+    if (!written) {
+      await emitRejectedAudit(reconcileId, 'instruction-write-failed');
+      return { status: 'rejected', reason: 'instruction-write-failed' };
+    }
 
     await historyStore.create({
       reconcileId,
-      triggeredBy: { userId, isAdmin },
+      triggeredBy,
       targetType,
       targetPath,
-      descendantCount: rawDescendantCount,
-      processedCount: 0,
-      status: 'pending',
-      triggeredAt,
+      descendantCount,
+      rejectReason: null,
+      triggeredAt: new Date(),
     });
 
-    // ------------------------------------------------------------------
-    // Step 7: Try to acquire concurrency slot + schedule background work
-    // ------------------------------------------------------------------
-    const slotResult = concurrencyController.tryRunInBackground({
-      userId,
-      isAdmin,
-      work: () =>
-        orchestrator.run({
-          reconcileId,
-          eligibleQuery,
-          plannedPageCount,
-          triggeredBy: { userId, isAdmin },
-          targetType,
-          targetPath,
-        }),
-    });
-
-    // ------------------------------------------------------------------
-    // Step 8: Handle slot rejection
-    // ------------------------------------------------------------------
-    if (!slotResult.ok) {
-      const rejectReason: ReconcileRejectReason = slotResult.reason;
-
-      await historyStore.updateStatus(reconcileId, {
-        status: 'rejected',
-        rejectReason,
-        completedAt: new Date(),
-      });
-
-      await emitRejectedAudit(reconcileId, rejectReason);
-
-      return { status: 'rejected', reason: rejectReason };
-    }
-
-    // ------------------------------------------------------------------
-    // Step 9: Return accepted
-    // ------------------------------------------------------------------
-    return {
-      status: 'accepted',
-      reconcileId,
-      descendantCount: rawDescendantCount,
-    };
+    return { status: 'accepted', reconcileId, ...countForAdmin };
   }
-
-  // -------------------------------------------------------------------------
-  // listHistory()
-  // -------------------------------------------------------------------------
 
   function listHistory(opts: {
     limit?: number;
     offset?: number;
   }): Promise<readonly ReconcileLogEntry[]> {
-    const limit = opts.limit ?? 20;
-    const offset = opts.offset;
-    return historyStore.listRecent({ limit, offset });
+    return historyStore.listRecent({
+      limit: opts.limit ?? 20,
+      offset: opts.offset,
+    });
   }
 
-  // -------------------------------------------------------------------------
-  // stop()
-  // -------------------------------------------------------------------------
-
   function stop(): Promise<void> {
-    // No background timers or resources to release in this service.
-    // Concurrency slots are managed by the controller; orchestrators running
-    // in background tasks will complete naturally.
     logger.info('VaultReconcileService: stop() called');
     return Promise.resolve();
   }

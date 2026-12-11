@@ -297,6 +297,22 @@ describe('VaultAdminRouter — reconcile endpoints', () => {
       expect(res.body.data.reason).toBe('system-concurrency-limit');
     });
 
+    it('returns 503 when the reconcile instruction could not be written', async () => {
+      mockReconcileService.submit.mockResolvedValue({
+        status: 'rejected',
+        reason: 'instruction-write-failed',
+      });
+
+      const app = buildApp();
+      const res = await request(app)
+        .post('/_api/admin/vault/reconcile')
+        .send({ targetType: 'page', targetPath: '/target' });
+
+      expect(res.status).toBe(503);
+      expect(res.body.ok).toBe(false);
+      expect(res.body.data.reason).toBe('instruction-write-failed');
+    });
+
     it('returns 500 when submit throws an unexpected error', async () => {
       mockReconcileService.submit.mockRejectedValue(new Error('DB error'));
 

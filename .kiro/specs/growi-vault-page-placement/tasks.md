@@ -157,7 +157,7 @@
   - 完了の状態: 単体テストで、間隔ごとに 1 回だけ指示を書き、走っている全体の突合があるあいだは書かない
   - _Requirements: 5.4, 6.1_
 
-- [ ] 5.4 手動の再同期を、突合の指示と DB で数える同時数に置き換える
+- [x] 5.4 手動の再同期を、突合の指示と DB で数える同時数に置き換える
   - 起点のページを再同期できるページの中から 1 件探す（読めない起点は存在しない起点と同じ応答）
   - 受け付けたら突合の指示を書き、受け付けの記録（誰が、どこを、runId）を書く。指示の書き込みに失敗したら記録を書かずに断る
   - 同時数は、終わっていない受け付け（突合の記録が running か、指示が処理待ち）を DB から数えて上限と比べる
@@ -221,7 +221,7 @@
 - 1.2: `widen` は `pagePath` を新しく作るときだけ書き、既存の文書では「最後に置いたときのパス」を `narrow` まで残す（改名で narrow の前に止まっても、古いパスの配下の突合で見つかるようにするため）。
 - 1.2: `grant` が無い `pages` の文書は、既定値を当てずに `PageRecord.grant` が undefined のまま渡る。前の作りも lean で読んでどこにも置いていなかったので、規則（2.1）は「知らない権限」として配置先なしにし、テストに含める。
 - 1.2: vault-manager の DB を使うテストは `src/__tests__/*.integ.ts` に置く（`test:integ` はそこしか回さない）。指示の文書の TS の型（`IVaultInstructionDocument.op`）は古い op のままで、3.2 で広げる。
-- 1.3: apps/app の突合の記録のモデルに「走っている」だけを引くメソッドは置かない。同時数を数える側（5.4）は `findByRunIds` の結果を `status === 'running'` で絞る。
+- 1.3: apps/app の突合の記録のモデルに「走っている」だけを引くメソッドは置かない（5.4 では、走っている突合の記録と処理待ちの指示から runId を集め、受け付けの記録を数える。「終わっていない」の判定は 1 か所にまとめる）。
 - 1.3: `VaultApplyRetry` の型と、突合の記録を view に直す変換が両アプリに別々にある。3.2・3.3 で `/health` に `applyRetry` を出すときに、形を `@growi/core` へ寄せる。
 - 2.2・2.3 のレビューで決めたこと（途中で止まった反映、内容の分からない主張ページ、ファイルとフォルダの名前の重なり、古い reset-all は形式のバージョンを書かない）は research.md の P19〜P22 にある。
 - 2.5: `placePages` は、記録の完了がまた失敗したときに、記録されていない namespace をすべて持つ 1 つの `NamespaceStateNotRecordedError` を投げる（記録以外の例外は、すべての記録を終えてから投げる）。3.2 は place-pages の再試行で、今の「記録の完了だけで成功とみなす」を使わず、`completeRecording()` のあとに `placePages` をやり直す（残りの namespace の書き込みと narrow がまだのことがあるため。やり直しは何度やっても同じ結果になる）。`placedPageCount` は入力の重複を除いたページ数で、祖先のパスの持ち主として加えたページは数えない。
@@ -234,3 +234,4 @@
 - 4.3: page service の配下の改名（`renameDescendants` と v4）は、`bulkWrite` が 11000 以外で失敗すると `updateMany` を出さずに投げるので、失敗の前に書き換えたページは知らせが届かず、定期の全件の突合まで反映されない（削除の側は `finally` で出している）。この spec の範囲の外の既存の動きとして残す。
 - 5.1: gateway は bootstrap の状態のうち `running` だけに「作り直し中」の文言と Retry-After を出し、`verifying` などは汎用の「not ready」になる。5.2 で作り直しの完了を待つ状態（`verifying`）でも、要件 7.2 のとおり作り直し中であることを伝える文言にする。E2E の準備処理（`test/setup/vault-e2e/index.ts`）が中身の形式のバージョンを先に書いているのは 7.1 までの間に合わせで、5.2・6.1・7.1 で作り直しの流れに置き換えて消す。
 - 5.1: growi-vault-gateway の要件 2.5（PAT の scope を namespace の計算に反映する）は、前も今も何もしておらず、新しい `VaultReader` に scope を載せる場所も無い。`middlewares/vault-pat-auth.ts` のコメント（28 行目付近、98〜100 行目付近）が事実と合わなくなった。タスク 8 で growi-vault-gateway から約束を移すときに、この要件の扱いも決める。
+- 5.4: 受け付けの経路から外れた `reconcile-orchestrator.ts`・`reconcile-concurrency-controller.ts`・`reconcile-acl-evaluator.ts`・`reconcile-target-resolver.ts`（design の Removed Files に無い）とそのテスト、設定 `app:vaultReconcileChunkSize` は、6.1 で消す。master（#12512）を取り込むときは、branch の `reconcile-service.ts` と `reconcile-flow.exclusive.integ.ts` を採り、`reconcile-service.spec.ts` は削除のまま、一般の利用者の応答に `descendantCount` を出さない振る舞いを残す。growi-vault-reconcile の要件 2.7 はタスク 8 で移す。

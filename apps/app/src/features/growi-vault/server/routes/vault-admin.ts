@@ -6,7 +6,10 @@ import adminRequiredFactory from '~/server/middlewares/admin-required';
 import loginRequiredFactory from '~/server/middlewares/login-required';
 import loggerFactory from '~/utils/logger';
 
-import type { VaultReconcileService } from '../services/reconcile';
+import type {
+  ReconcileRejectReason,
+  VaultReconcileService,
+} from '../services/reconcile';
 import type {
   ResilienceStatus,
   VaultBootstrapper,
@@ -321,6 +324,7 @@ export const createVaultAdminRouter = (
    *   bootstrap-not-done              → 409
    *   page-count-exceeds-*-limit      → 422
    *   *-concurrency-limit             → 429
+   *   instruction-write-failed        → 503
    */
   router.post('/reconcile', ...authMiddlewares, async (req, res) => {
     if (reconcileService == null) {
@@ -407,11 +411,12 @@ export const createVaultAdminRouter = (
  * Maps a ReconcileRejectReason to the appropriate HTTP status code.
  * Used by both admin (POST /reconcile) and user (POST /page/reconcile) routes.
  */
-const REJECT_REASON_TO_HTTP_STATUS: Record<string, number> = {
+const REJECT_REASON_TO_HTTP_STATUS: Record<ReconcileRejectReason, number> = {
   'invalid-target': 400,
   'bootstrap-not-done': 409,
   'page-count-exceeds-user-limit': 422,
   'page-count-exceeds-admin-limit': 422,
   'user-concurrency-limit': 429,
   'system-concurrency-limit': 429,
+  'instruction-write-failed': 503,
 };
