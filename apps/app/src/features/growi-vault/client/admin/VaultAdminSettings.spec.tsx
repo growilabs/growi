@@ -7,6 +7,9 @@
  *   (d) Force Warning banner display condition
  *   (e) Feature status — read-only display, no toggle UI
  *   (f) Rebuild Vault — kill switch button with confirmation modal
+ *   (h) Rebuild required / version mismatch notice at the top (9.2, 9.4)
+ *   (i) Apply retry state (5.3)
+ *   (j) Full reconcile section (6.5)
  */
 import {
   cleanup,
@@ -14,6 +17,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -112,6 +116,8 @@ vi.mock('swr', () => ({
   },
 }));
 
+import { VAULT_PLACEMENT_FORMAT_VERSION } from '@growi/core/dist/interfaces/vault';
+
 import { VaultAdminSettings } from './VaultAdminSettings';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -132,11 +138,27 @@ interface RetryShape {
   aborted: boolean;
 }
 
+interface FullReconcileShape {
+  lastRun: {
+    runId: string;
+    status: 'running' | 'done' | 'failed';
+    placedPageCount: number;
+    startedAt: string;
+    completedAt?: string;
+    failure?:
+      | { kind: 'limit-exceeded' }
+      | { kind: 'rebuild-required' }
+      | { kind: 'error'; message: string };
+  } | null;
+  nextDueAt: string | null;
+}
+
 interface ResilienceStatusShape {
   bootstrap: BootstrapShape;
   retry: RetryShape | null;
   lastTriggerSource: 'env-true' | 'env-force' | 'admin-force-wipe' | null;
   forceWarningActive: boolean;
+  fullReconcile?: FullReconcileShape | null;
 }
 
 const defaultBootstrap: BootstrapShape = {
@@ -154,8 +176,10 @@ const makeResilienceStatus = (
     retry?: RetryShape | null;
     lastTriggerSource?: 'env-true' | 'env-force' | 'admin-force-wipe' | null;
     forceWarningActive?: boolean;
+    fullReconcile?: FullReconcileShape;
   } = {},
 ): ResilienceStatusShape => ({
+  fullReconcile: overrides.fullReconcile ?? { lastRun: null, nextDueAt: null },
   bootstrap: { ...defaultBootstrap, ...overrides.bootstrap },
   retry: overrides.retry !== undefined ? overrides.retry : null,
   lastTriggerSource:
@@ -179,6 +203,18 @@ const makeVaultStatus = (
   lastError: null,
   heartbeatAt: '2026-01-01T00:30:00.000Z',
   isStaleRunner,
+  readiness: { kind: 'ready' } as
+    | { kind: 'ready' }
+    | { kind: 'rebuild-required' }
+    | { kind: 'bootstrap-not-done'; state: string },
+  managerFormatVersion: 2 as number | null,
+  versionMismatch: false,
+  applyRetry: null as {
+    op: string;
+    attempts: number;
+    since: string;
+    lastError: string;
+  } | null,
   storageStats: null,
 });
 
@@ -642,5 +678,212 @@ describe('VaultAdminSettings — optimistic UI', () => {
       );
       expect(optimisticCall).toBeDefined();
     });
+  });
+});
+
+// -- Rebuild required / version mismatch -------------------------------------
+
+describe('VaultAdminSettings — rebuild required notice', () => {
+  const REBUILD_NOTICE = 'vault-rebuild-required-notice';
+
+  it('(h) shows the reason and a rebuild action at the top when readiness is rebuild-required', () => {
+    setupWithStatus(makeResilienceStatus(), {
+      ...makeVaultStatus('done'),
+      readiness: { kind: 'rebuild-required' },
+    });
+
+    const notice = screen.getByTestId(REBUILD_NOTICE);
+    expect(notice.textContent).toMatch(/needs to be rebuilt/i);
+    expect(
+      within(notice).getByRole('button', { name: /rebuild vault/i }),
+    ).toBeTruthy();
+    // It comes before the other settings sections.
+    const root = screen.getByTestId('growi-vault-admin-settings');
+    expect(root.firstElementChild).toBe(notice);
+  });
+
+  it('(h) the notice action opens the same confirmation and POSTs to /vault/wipe', async () => {
+    mocks.apiv3Post.mockClear();
+    mocks.apiv3Post.mockResolvedValueOnce({});
+    setupWithStatus(makeResilienceStatus(), {
+      ...makeVaultStatus('done'),
+      readiness: { kind: 'rebuild-required' },
+    });
+
+    fireEvent.click(
+      within(screen.getByTestId(REBUILD_NOTICE)).getByRole('button', {
+        name: /rebuild vault/i,
+      }),
+    );
+    await waitFor(() => expect(screen.getByRole('dialog')).toBeTruthy());
+    fireEvent.click(
+      screen.getByRole('button', { name: /^(confirm|yes|proceed)$/i }),
+    );
+
+    await waitFor(() => {
+      expect(mocks.apiv3Post).toHaveBeenCalledWith('/vault/wipe', {});
+    });
+  });
+
+  it('(h) shows the version mismatch reason with both versions', () => {
+    setupWithStatus(makeResilienceStatus(), {
+      ...makeVaultStatus('done'),
+      managerFormatVersion: 7,
+      versionMismatch: true,
+    });
+
+    const notice = screen.getByTestId(REBUILD_NOTICE);
+    expect(notice.textContent).toContain(
+      `format version 7, but this GROWI expects version ${VAULT_PLACEMENT_FORMAT_VERSION}`,
+    );
+    expect(
+      within(notice).getByRole('button', { name: /rebuild vault/i }),
+    ).toBeTruthy();
+  });
+
+  it('(h) explains an older vault-manager when its format version is unknown', () => {
+    setupWithStatus(makeResilienceStatus(), {
+      ...makeVaultStatus('done'),
+      managerFormatVersion: null,
+      versionMismatch: true,
+    });
+
+    const notice = screen.getByTestId(REBUILD_NOTICE);
+    expect(notice.textContent).toMatch(/older than this GROWI/i);
+    expect(notice.textContent).not.toContain('{{');
+  });
+
+  it('(h) does not show the notice when Vault is disabled', () => {
+    setupWithStatus(makeResilienceStatus(), {
+      ...makeVaultStatus('pending', false),
+      readiness: { kind: 'rebuild-required' },
+    });
+    expect(screen.queryByTestId(REBUILD_NOTICE)).toBeNull();
+  });
+
+  it('(h) does not show the notice when the vault is ready and versions match', () => {
+    setupWithStatus(makeResilienceStatus(), makeVaultStatus('done'));
+    expect(screen.queryByTestId(REBUILD_NOTICE)).toBeNull();
+  });
+
+  it('(h) does not show the notice while a rebuild is under way (bootstrap-not-done)', () => {
+    setupWithStatus(makeResilienceStatus(), {
+      ...makeVaultStatus('running'),
+      readiness: { kind: 'bootstrap-not-done', state: 'running' },
+    });
+    expect(screen.queryByTestId(REBUILD_NOTICE)).toBeNull();
+  });
+
+  it('(h) disables the notice action while a live rebuild is running', () => {
+    setupWithStatus(makeResilienceStatus(), {
+      ...makeVaultStatus('running'),
+      readiness: { kind: 'rebuild-required' },
+      versionMismatch: true,
+    });
+    const button = within(screen.getByTestId(REBUILD_NOTICE)).getByRole(
+      'button',
+      { name: /rebuild vault/i },
+    );
+    expect(button.hasAttribute('disabled')).toBe(true);
+  });
+});
+
+// -- Apply retry -------------------------------------------------------------
+
+describe('VaultAdminSettings — apply retry state', () => {
+  it('(i) shows op, attempts, since and last error while an instruction is being retried', () => {
+    setupWithStatus(makeResilienceStatus(), {
+      ...makeVaultStatus('done'),
+      applyRetry: {
+        op: 'place-pages',
+        attempts: 4,
+        since: '2026-01-01T00:00:00.000Z',
+        lastError: 'disk full',
+      },
+    });
+
+    const section = screen.getByTestId('vault-apply-retry');
+    expect(section.textContent).toContain('place-pages');
+    expect(section.textContent).toContain('4');
+    expect(section.textContent).toContain('disk full');
+    expect(section.textContent).toContain(
+      new Date('2026-01-01T00:00:00.000Z').toLocaleString(),
+    );
+  });
+
+  it('(i) does not render the section when no instruction is being retried', () => {
+    setupWithStatus(makeResilienceStatus(), makeVaultStatus('done'));
+    expect(screen.queryByTestId('vault-apply-retry')).toBeNull();
+  });
+});
+
+// -- Full reconcile ----------------------------------------------------------
+
+describe('VaultAdminSettings — full reconcile section', () => {
+  const lastRun = {
+    runId: 'r1',
+    status: 'done' as const,
+    placedPageCount: 1234,
+    startedAt: '2026-02-01T00:00:00.000Z',
+    completedAt: '2026-02-01T00:10:00.000Z',
+  };
+
+  it('(j) shows the last run time, placed pages, result and next scheduled time', () => {
+    setup(
+      makeResilienceStatus({
+        fullReconcile: {
+          lastRun,
+          nextDueAt: '2026-02-02T00:00:00.000Z',
+        },
+      }),
+    );
+
+    const section = screen.getByTestId('vault-full-reconcile');
+    expect(section.textContent).toContain(
+      new Date('2026-02-01T00:00:00.000Z').toLocaleString(),
+    );
+    expect(section.textContent).toContain((1234).toLocaleString());
+    expect(section.textContent).toMatch(/succeeded/i);
+    expect(section.textContent).toContain(
+      new Date('2026-02-02T00:00:00.000Z').toLocaleString(),
+    );
+  });
+
+  it('(j) shows a failed run with its reason', () => {
+    setup(
+      makeResilienceStatus({
+        fullReconcile: {
+          lastRun: {
+            ...lastRun,
+            status: 'failed',
+            failure: { kind: 'error', message: 'boom' },
+          },
+          nextDueAt: '2026-02-02T00:00:00.000Z',
+        },
+      }),
+    );
+
+    const section = screen.getByTestId('vault-full-reconcile');
+    expect(section.textContent).toMatch(/failed/i);
+    expect(section.textContent).toContain('boom');
+  });
+
+  it('(j) says it has not run yet when there is no full run', () => {
+    setup(makeResilienceStatus());
+
+    const section = screen.getByTestId('vault-full-reconcile');
+    expect(section.textContent).toMatch(/not run yet/i);
+  });
+
+  it('(j) says the last run could not be read when fullReconcile is null', () => {
+    setup({ ...makeResilienceStatus(), fullReconcile: null });
+
+    const section = screen.getByTestId('vault-full-reconcile');
+    expect(section.textContent).toMatch(/could not be read/i);
+  });
+
+  it('(j) does not render the removed drift detection section', () => {
+    setup(makeResilienceStatus());
+    expect(screen.queryByText(/drift/i)).toBeNull();
   });
 });

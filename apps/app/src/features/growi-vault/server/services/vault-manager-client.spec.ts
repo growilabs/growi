@@ -2,6 +2,7 @@ import { Readable } from 'node:stream';
 import type {
   ComposeViewResponse,
   StorageStatsResponse,
+  VaultManagerHealth,
 } from '@growi/core/dist/interfaces/vault';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -520,6 +521,58 @@ describe('VaultManagerClient', () => {
       const [, calledOpts] = mockFetch.mock.calls[0] as [string, RequestInit];
       const sentHeaders = calledOpts.headers as Record<string, string>;
       expect(sentHeaders.Authorization).toBe(`Bearer ${customSecret}`);
+    });
+  });
+  // -------------------------------------------------------------------------
+  // getHealth
+  // -------------------------------------------------------------------------
+
+  describe('getHealth', () => {
+    it('returns the health body of GET /health', async () => {
+      const health: VaultManagerHealth = {
+        status: 'ok',
+        formatVersion: 2,
+        formatState: 'ready',
+        applyRetry: null,
+      };
+      mockFetch.mockResolvedValueOnce(makeFetchResponse({ json: health }));
+
+      const result = await client.getHealth();
+
+      expect(result).toEqual(health);
+      const [calledUrl, calledOpts] = mockFetch.mock.calls[0] as [
+        string,
+        RequestInit,
+      ];
+      expect(calledUrl).toBe(`${DEFAULT_ENDPOINT}/health`);
+      expect(calledOpts.method).toBe('GET');
+    });
+
+    it('rejects when vault-manager answers 503', async () => {
+      mockFetch.mockResolvedValueOnce(
+        makeFetchResponse({ status: 503, ok: false, text: '{}' }),
+      );
+
+      await expect(client.getHealth()).rejects.toThrow(/503/);
+    });
+
+    it('gives up on a vault-manager that does not answer, within a short time', async () => {
+      mockFetch.mockImplementationOnce(
+        (_url: string, opts: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            opts.signal?.addEventListener('abort', () =>
+              reject(new Error('aborted')),
+            );
+          }),
+      );
+      vi.useFakeTimers();
+      try {
+        const pending = expect(client.getHealth()).rejects.toThrow('aborted');
+        await vi.advanceTimersByTimeAsync(30_000);
+        await pending;
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 });

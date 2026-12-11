@@ -173,7 +173,8 @@
   "growi-vault": {
     "reconcile": {
       "rejected": {
-        "instruction-write-failed": "조정을 시작할 수 없습니다. 잠시 후 다시 시도해 주세요."
+        "instruction-write-failed": "조정을 시작할 수 없습니다. 잠시 후 다시 시도해 주세요.",
+        "request-failed": "조정 요청에 실패했습니다. 잠시 후 다시 시도해 주세요."
       }
     }
   }

@@ -166,7 +166,7 @@
   - _Depends: 4.1, 3.2_
   - _Requirements: 8.1, 8.4, 8.6_
 
-- [ ] 5.5 管理画面に、作り直しの要否・バージョンの不一致・再試行・全件の突合を出す
+- [x] 5.5 管理画面に、作り直しの要否・バージョンの不一致・再試行・全件の突合を出す
   - 状態の API に、受け付けの可否と理由、vault-manager の形式のバージョンとの不一致、再試行の状態を足し、ずれ検出の欄を最後の全体の突合に置き換える
   - 画面で、作り直しが要るとき・バージョンが合わないときに理由と作り直しの操作を目立つ位置に出し、再試行中は再試行の状態を出し、ずれ検出の節を全件の突合の節に置き換える
   - 再同期の画面が、受け付けの応答の件数を使わないようにする
@@ -237,3 +237,4 @@
 - 5.4: 受け付けの経路から外れた `reconcile-orchestrator.ts`・`reconcile-concurrency-controller.ts`・`reconcile-acl-evaluator.ts`・`reconcile-target-resolver.ts`（design の Removed Files に無い）とそのテスト、設定 `app:vaultReconcileChunkSize` は、6.1 で消す。master（#12512）を取り込むときは、branch の `reconcile-service.ts` と `reconcile-flow.exclusive.integ.ts` を採り、`reconcile-service.spec.ts` は削除のまま、一般の利用者の応答に `descendantCount` を出さない振る舞いを残す。growi-vault-reconcile の要件 2.7 はタスク 8 で移す。
 - 5.2: PR #12506 を取り込むときは、この branch の `bootstrap-runner.ts` と `bootstrap-runner.spec.ts` を採り、#12506 が足した `bootstrap preparation failures` の it.each（もう無い pageModel のメソッドをモックする）を消す。準備の失敗を failed にする意図は `the writer rejects` のケースが守っている。vault-manager の `models/vault-sync-state.ts` に残る `bootstrapCursor` の宣言は 6.3 で消す。
 - 5.3: 定期の全件の突合は、DB の最後の全体の突合（`findLatestFullRun`、作り直しは含まない）の `startedAt` と間隔から次の予定を決める（`full-reconcile-scheduler.ts` の `computeNextDueAt`。5.5 の「次の予定時刻」で使い、使わなければ消す）。作り直しの記録を予定の判定に入れていないので、bootstrap の直後に全件の突合が 1 回余分に走る（正しさには影響しない）。
+- 5.5: `bootstrap-runner.exclusive.integ.ts`（5.2 で足したもの）が、growi-vault 全体を流した 1 回だけ 3 件落ちた。その後 7 回は再現しなかった。原因は未決（推測では `waitingRunId()` と `vi.waitFor` が既定の 1 秒で待つため、重い負荷で時間切れになる）。また落ちたら出力を残し、制限時間を延ばさずに、`writeInstruction` を包んで runId を受け取って待つ形に直す。

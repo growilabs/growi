@@ -1,6 +1,10 @@
 import type { JSX } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { StorageStatsResponse } from '@growi/core/dist/interfaces/vault';
+import type {
+  StorageStatsResponse,
+  VaultReconcileRunFailure,
+} from '@growi/core/dist/interfaces/vault';
+import { VAULT_PLACEMENT_FORMAT_VERSION } from '@growi/core/dist/interfaces/vault';
 import { useTranslation } from 'next-i18next';
 import {
   Alert,
@@ -53,6 +57,21 @@ interface VaultStatusData {
    * threshold is server configuration.
    */
   isStaleRunner: boolean;
+  /** Whether clones are accepted; `rebuild-required` asks for a rebuild. */
+  readiness:
+    | { kind: 'ready' }
+    | { kind: 'rebuild-required' }
+    | { kind: 'bootstrap-not-done'; state: string };
+  /** vault-manager's format version; null when /health could not be read. */
+  managerFormatVersion: number | null;
+  versionMismatch: boolean;
+  /** The instruction vault-manager keeps failing and retrying, if any. */
+  applyRetry: {
+    op: string;
+    attempts: number;
+    since: string;
+    lastError: string;
+  } | null;
   storageStats: StorageStatsResponse | null;
 }
 
@@ -72,11 +91,23 @@ interface ResilienceRetryStatus {
   aborted: boolean;
 }
 
+interface FullReconcileLastRun {
+  status: 'running' | 'done' | 'failed';
+  placedPageCount: number;
+  startedAt: string;
+  failure?: VaultReconcileRunFailure;
+}
+
 interface ResilienceStatusData {
   bootstrap: ResilienceBootstrapStatus;
   retry: ResilienceRetryStatus | null;
   lastTriggerSource: TriggerSource | null;
   forceWarningActive: boolean;
+  /** Null when the server could not read the latest full run. */
+  fullReconcile: {
+    lastRun: FullReconcileLastRun | null;
+    nextDueAt: string | null;
+  } | null;
 }
 
 // ============================================================================
@@ -327,26 +358,293 @@ const FeatureStatusSection = ({
   );
 };
 
+/**
+ * Whether a rebuild is in flight with a live runner. An in-flight state whose
+ * runner is gone will never move on its own, and the rebuild action is the only
+ * way out of it, so it stays available in that case.
+ */
+const deriveRunState = (
+  data: VaultStatusData | undefined,
+): { isBootstrapRunning: boolean; isRunnerAbandoned: boolean } => {
+  const isBootstrapInFlight =
+    data?.bootstrapState === 'running' || data?.bootstrapState === 'verifying';
+  const isRunnerAbandoned =
+    isBootstrapInFlight && (data?.isStaleRunner ?? false);
+  return {
+    isBootstrapRunning: isBootstrapInFlight && !isRunnerAbandoned,
+    isRunnerAbandoned,
+  };
+};
+
+/** Confirmation dialog shared by every control that starts a rebuild. */
+const RebuildConfirmModal = ({
+  isOpen,
+  onClose,
+  onConfirm,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  onConfirm: () => Promise<void>;
+}): JSX.Element => {
+  const { t } = useTranslation('admin');
+
+  return (
+    <Modal isOpen={isOpen} toggle={onClose}>
+      <ModalHeader toggle={onClose}>
+        {t('growi-vault.admin-settings.kill-switch.confirm-title')}
+      </ModalHeader>
+      <ModalBody>
+        <p
+          // biome-ignore lint/security/noDangerouslySetInnerHtml: i18n string contains controlled HTML markup
+          dangerouslySetInnerHTML={{
+            __html: t(
+              'growi-vault.admin-settings.kill-switch.confirm-message_html',
+            ),
+          }}
+        />
+        <p>{t('growi-vault.admin-settings.kill-switch.confirm-question')}</p>
+      </ModalBody>
+      <ModalFooter>
+        <Button
+          color="danger"
+          onClick={async () => {
+            onClose();
+            await onConfirm();
+          }}
+        >
+          {t('growi-vault.admin-settings.kill-switch.confirm-button')}
+        </Button>
+        <Button color="secondary" onClick={onClose}>
+          {t('growi-vault.admin-settings.kill-switch.cancel-button')}
+        </Button>
+      </ModalFooter>
+    </Modal>
+  );
+};
+
+/**
+ * Shown at the very top when the Vault cannot serve clones until it is rebuilt,
+ * or when vault-manager's format version differs from this GROWI's
+ * (requirements 9.2, 9.4). It carries the reason and the rebuild action.
+ */
+const RebuildRequiredNotice = ({
+  data,
+  onRequestRebuild,
+}: {
+  data: VaultStatusData | undefined;
+  onRequestRebuild: () => void;
+}): JSX.Element | null => {
+  const { t } = useTranslation('admin');
+
+  // A disabled Vault has no content and no sync state by design: nothing to rebuild.
+  if (data?.vaultEnabled !== true) return null;
+  const rebuildRequired = data.readiness?.kind === 'rebuild-required';
+  const versionMismatch = data.versionMismatch === true;
+  if (!rebuildRequired && !versionMismatch) return null;
+
+  const { isBootstrapRunning } = deriveRunState(data);
+
+  return (
+    <Alert
+      color="danger"
+      className="mb-4"
+      data-testid="vault-rebuild-required-notice"
+    >
+      <h2 className="h5 alert-heading">
+        <span className="material-symbols-outlined me-1 align-middle">
+          warning
+        </span>
+        {t('growi-vault.admin-settings.rebuild-required.heading')}
+      </h2>
+      {rebuildRequired && (
+        <p className="mb-2">
+          {t(
+            'growi-vault.admin-settings.rebuild-required.reason-rebuild-required',
+          )}
+        </p>
+      )}
+      {versionMismatch && (
+        <p className="mb-2">
+          {data.managerFormatVersion == null
+            ? t(
+                'growi-vault.admin-settings.rebuild-required.reason-manager-outdated',
+              )
+            : t(
+                'growi-vault.admin-settings.rebuild-required.reason-version-mismatch',
+                {
+                  managerVersion: data.managerFormatVersion,
+                  expectedVersion: VAULT_PLACEMENT_FORMAT_VERSION,
+                },
+              )}
+        </p>
+      )}
+      <Button
+        color="danger"
+        disabled={isBootstrapRunning}
+        onClick={onRequestRebuild}
+      >
+        <span className="material-symbols-outlined me-1 align-middle">
+          cycle
+        </span>
+        {t('growi-vault.admin-settings.kill-switch.button')}
+      </Button>
+    </Alert>
+  );
+};
+
+/** The instruction vault-manager keeps failing and retrying (requirement 5.3). */
+const ApplyRetrySection = ({
+  applyRetry,
+}: {
+  applyRetry: NonNullable<VaultStatusData['applyRetry']>;
+}): JSX.Element => {
+  const { t } = useTranslation('admin');
+
+  return (
+    <div className="row mb-5" data-testid="vault-apply-retry">
+      <div className="col-md-3 text-md-end">
+        {t('growi-vault.admin-settings.apply-retry.heading')}
+      </div>
+      <div className="col-md-9">
+        <Alert color="warning">
+          {t('growi-vault.admin-settings.apply-retry.description')}
+        </Alert>
+        <table className="table table-sm table-bordered">
+          <tbody>
+            <tr>
+              <th className="col-md-4">
+                {t('growi-vault.admin-settings.apply-retry.op')}
+              </th>
+              <td>{applyRetry.op}</td>
+            </tr>
+            <tr>
+              <th>{t('growi-vault.admin-settings.apply-retry.attempts')}</th>
+              <td>{applyRetry.attempts}</td>
+            </tr>
+            <tr>
+              <th>{t('growi-vault.admin-settings.apply-retry.since')}</th>
+              <td>{formatDate(applyRetry.since)}</td>
+            </tr>
+            <tr>
+              <th>{t('growi-vault.admin-settings.apply-retry.last-error')}</th>
+              <td className="text-danger">{applyRetry.lastError}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+};
+
+/** The scheduled full reconcile: last run and next scheduled time (requirement 6.5). */
+const FullReconcileSection = ({
+  fullReconcile,
+}: {
+  fullReconcile: ResilienceStatusData['fullReconcile'] | undefined;
+}): JSX.Element => {
+  const { t } = useTranslation('admin');
+  const lastRun = fullReconcile?.lastRun ?? null;
+  // null: the server could not read it; undefined: still loading.
+  const fetchFailed = fullReconcile === null;
+
+  const resultLabel = (run: FullReconcileLastRun): string => {
+    if (run.status === 'running') {
+      return t('growi-vault.admin-settings.full-reconcile.result-running');
+    }
+    if (run.status === 'done') {
+      return t('growi-vault.admin-settings.full-reconcile.result-done');
+    }
+    const failure = run.failure;
+    const reason =
+      failure == null
+        ? null
+        : failure.kind === 'error'
+          ? t('growi-vault.admin-settings.full-reconcile.failure-error', {
+              message: failure.message,
+            })
+          : t(
+              `growi-vault.admin-settings.full-reconcile.failure-${failure.kind}`,
+            );
+    const label = t('growi-vault.admin-settings.full-reconcile.result-failed');
+    return reason == null ? label : `${label}: ${reason}`;
+  };
+
+  return (
+    <div className="row mb-5" data-testid="vault-full-reconcile">
+      <div className="col-md-3 text-md-end">
+        {t('growi-vault.admin-settings.full-reconcile.heading')}
+      </div>
+      <div className="col-md-9">
+        <p className="form-text text-muted">
+          {t('growi-vault.admin-settings.full-reconcile.description')}
+        </p>
+        <table className="table table-sm table-bordered">
+          <tbody>
+            {fetchFailed ? (
+              <tr>
+                <td colSpan={2} className="text-danger">
+                  {t('growi-vault.admin-settings.full-reconcile.fetch-failed')}
+                </td>
+              </tr>
+            ) : lastRun == null ? (
+              <tr>
+                <td colSpan={2}>
+                  {t('growi-vault.admin-settings.full-reconcile.never-run')}
+                </td>
+              </tr>
+            ) : (
+              <>
+                <tr>
+                  <th className="col-md-4">
+                    {t('growi-vault.admin-settings.full-reconcile.last-run-at')}
+                  </th>
+                  <td>{formatDate(lastRun.startedAt)}</td>
+                </tr>
+                <tr>
+                  <th>
+                    {t(
+                      'growi-vault.admin-settings.full-reconcile.placed-pages',
+                    )}
+                  </th>
+                  <td>{lastRun.placedPageCount.toLocaleString()}</td>
+                </tr>
+                <tr>
+                  <th>
+                    {t('growi-vault.admin-settings.full-reconcile.result')}
+                  </th>
+                  <td
+                    className={lastRun.status === 'failed' ? 'text-danger' : ''}
+                  >
+                    {resultLabel(lastRun)}
+                  </td>
+                </tr>
+              </>
+            )}
+            <tr>
+              <th className="col-md-4">
+                {t('growi-vault.admin-settings.full-reconcile.next-due-at')}
+              </th>
+              <td>{formatDate(fullReconcile?.nextDueAt)}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+};
+
 /** Bootstrap status: progress bar, timestamps, and kill switch. */
 const BootstrapStatusSection = ({
   data,
-  onConfirmWipe,
+  onRequestRebuild,
 }: {
   data: VaultStatusData | undefined;
-  onConfirmWipe: () => Promise<void>;
+  onRequestRebuild: () => void;
 }): JSX.Element => {
   const { t } = useTranslation('admin');
-  const [isWipeModalOpen, setIsWipeModalOpen] = useState(false);
 
   const isRunning = data?.bootstrapState === 'running';
-  const isBootstrapInFlight =
-    data?.bootstrapState === 'running' || data?.bootstrapState === 'verifying';
-  // An in-flight state whose runner is gone will never move on its own, and
-  // this button is the only way out of it — so it stays enabled in that case.
-  // Blocking it there is what strands an admin after a mid-bootstrap crash.
-  const isRunnerAbandoned =
-    isBootstrapInFlight && (data?.isStaleRunner ?? false);
-  const isBootstrapRunning = isBootstrapInFlight && !isRunnerAbandoned;
+  const { isBootstrapRunning, isRunnerAbandoned } = deriveRunState(data);
   const processed = data?.processed ?? 0;
   const totalEstimated = data?.totalEstimated ?? null;
 
@@ -371,7 +669,7 @@ const BootstrapStatusSection = ({
               <Button
                 color="danger"
                 disabled={isBootstrapRunning}
-                onClick={() => setIsWipeModalOpen(true)}
+                onClick={onRequestRebuild}
               >
                 <span className="material-symbols-outlined me-1 align-middle">
                   cycle
@@ -494,38 +792,6 @@ const BootstrapStatusSection = ({
           )}
         </div>
       </div>
-
-      {/* Confirm modal for Wipe Vault */}
-      <Modal isOpen={isWipeModalOpen} toggle={() => setIsWipeModalOpen(false)}>
-        <ModalHeader toggle={() => setIsWipeModalOpen(false)}>
-          {t('growi-vault.admin-settings.kill-switch.confirm-title')}
-        </ModalHeader>
-        <ModalBody>
-          <p
-            // biome-ignore lint/security/noDangerouslySetInnerHtml: i18n string contains controlled HTML markup
-            dangerouslySetInnerHTML={{
-              __html: t(
-                'growi-vault.admin-settings.kill-switch.confirm-message_html',
-              ),
-            }}
-          />
-          <p>{t('growi-vault.admin-settings.kill-switch.confirm-question')}</p>
-        </ModalBody>
-        <ModalFooter>
-          <Button
-            color="danger"
-            onClick={async () => {
-              setIsWipeModalOpen(false);
-              await onConfirmWipe();
-            }}
-          >
-            {t('growi-vault.admin-settings.kill-switch.confirm-button')}
-          </Button>
-          <Button color="secondary" onClick={() => setIsWipeModalOpen(false)}>
-            {t('growi-vault.admin-settings.kill-switch.cancel-button')}
-          </Button>
-        </ModalFooter>
-      </Modal>
     </>
   );
 };
@@ -816,6 +1082,9 @@ const ReconcileSection = (): JSX.Element => {
  *   3. Bootstrap status — progress and timestamps
  *   4. Completion Reliability — completeness check metrics from resilience layer
  *   5. Auto-Retry Status — retry attempt info (shown only when retry data exists)
+ *   6. Apply retry / Full reconcile — the instruction vault-manager is retrying,
+ *                         and the scheduled full reconcile's last run and next time.
+ *      A rebuild-required / version-mismatch notice sits above all of these.
  *   7. Storage observability — repository stats from vault-manager
  *   8. Audit log filter link — quick link to vault-related audit log entries
  *
@@ -824,6 +1093,7 @@ const ReconcileSection = (): JSX.Element => {
  */
 export const VaultAdminSettings = (): JSX.Element => {
   const { t } = useTranslation('admin');
+  const [isRebuildModalOpen, setIsRebuildModalOpen] = useState(false);
 
   // ---- SWR polling: existing /vault/status (backward compat) ----
   const { data, mutate } = useSWR<VaultStatusData>(
@@ -865,6 +1135,10 @@ export const VaultAdminSettings = (): JSX.Element => {
       // re-disables the button until the next poll brings the server verdict.
       heartbeatAt: new Date().toISOString(),
       isStaleRunner: false,
+      readiness: current?.readiness ?? { kind: 'ready' },
+      managerFormatVersion: current?.managerFormatVersion ?? null,
+      versionMismatch: current?.versionMismatch ?? false,
+      applyRetry: current?.applyRetry ?? null,
       storageStats: current?.storageStats ?? null,
     }),
     [],
@@ -897,6 +1171,11 @@ export const VaultAdminSettings = (): JSX.Element => {
 
   return (
     <div data-testid="growi-vault-admin-settings">
+      <RebuildRequiredNotice
+        data={data}
+        onRequestRebuild={() => setIsRebuildModalOpen(true)}
+      />
+
       {/* Force Warning Banner — persistent danger alert when env-force is still active */}
       {resilienceData?.forceWarningActive === true && (
         <Alert color="danger" className="mb-4">
@@ -922,6 +1201,12 @@ export const VaultAdminSettings = (): JSX.Element => {
 
       <CompletionReliabilitySection resilienceData={resilienceData} />
 
+      {data?.applyRetry != null && (
+        <ApplyRetrySection applyRetry={data.applyRetry} />
+      )}
+
+      <FullReconcileSection fullReconcile={resilienceData?.fullReconcile} />
+
       {resilienceData?.retry != null && (
         <AutoRetryStatusSection
           retryStatus={resilienceData.retry}
@@ -934,7 +1219,16 @@ export const VaultAdminSettings = (): JSX.Element => {
 
       <ReconcileSection />
 
-      <BootstrapStatusSection data={data} onConfirmWipe={handleConfirmWipe} />
+      <BootstrapStatusSection
+        data={data}
+        onRequestRebuild={() => setIsRebuildModalOpen(true)}
+      />
+
+      <RebuildConfirmModal
+        isOpen={isRebuildModalOpen}
+        onClose={() => setIsRebuildModalOpen(false)}
+        onConfirm={handleConfirmWipe}
+      />
     </div>
   );
 };

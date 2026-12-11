@@ -1433,6 +1433,36 @@
         "aborting": "中止中…",
         "aborted-toast": "自動リトライを中止しました。"
       },
+      "rebuild-required": {
+        "heading": "再構築が必要です",
+        "reason-rebuild-required": "Vault の内容がまだ作られていないか、現在の形式ではないため、すべての clone と fetch を拒否しています。Vault を再構築する必要があります。",
+        "reason-version-mismatch": "vault-manager の形式のバージョンは {{managerVersion}} ですが、この GROWI はバージョン {{expectedVersion}} を想定しています。両方を同じリリースに更新してから、Vault を再構築してください。",
+        "reason-manager-outdated": "vault-manager がこの GROWI より古く、形式のバージョンを返しません。この GROWI と同じリリースに更新してから、Vault を再構築してください。"
+      },
+      "apply-retry": {
+        "heading": "指示の再試行",
+        "description": "vault-manager が指示の反映に失敗し、再試行しています。この指示の後ろにある変更は、まだ Vault に反映されていません。",
+        "op": "指示",
+        "attempts": "試行回数",
+        "since": "失敗が始まった時刻",
+        "last-error": "直近のエラー"
+      },
+      "full-reconcile": {
+        "heading": "全件の突合",
+        "description": "一定の間隔ごとに、vault-manager がすべてのページと Vault を突き合わせ、取りこぼした変更を直します。",
+        "never-run": "全件の突合はまだ実行されていません。",
+        "last-run-at": "前回の開始時刻",
+        "placed-pages": "配置したページ数",
+        "result": "結果",
+        "result-running": "実行中",
+        "result-done": "成功",
+        "result-failed": "失敗",
+        "failure-limit-exceeded": "ページ数が上限を超えました。",
+        "failure-rebuild-required": "先に Vault の再構築が必要です。",
+        "failure-error": "{{message}}",
+        "next-due-at": "次の予定時刻",
+        "fetch-failed": "前回の全件の突合を読み取れませんでした。"
+      },
       "storage-observability": {
         "fetch-failed": "ストレージ統計の取得に失敗しました。vault-manager に接続できない可能性があります。",
         "namespace-count": "ネームスペース数",

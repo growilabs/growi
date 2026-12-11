@@ -40,14 +40,27 @@ export type FullReconcileSchedulerDeps = {
   intervalMs: number;
 };
 
-/** When the next full reconcile is due; null while none has ever run. */
+// A setting that is not a positive finite number would make the timer fire
+// every millisecond or never.
+const normalizeInterval = (rawIntervalMs: number): number =>
+  Number.isFinite(rawIntervalMs) && rawIntervalMs > 0
+    ? rawIntervalMs
+    : DEFAULT_INTERVAL_MS;
+
+/**
+ * When the next full reconcile is due; null while none has ever run. Takes the
+ * configured interval as is and applies the same default the scheduler uses, so
+ * what the admin page shows is when the scheduler acts.
+ */
 export const computeNextDueAt = (
   latestFullRunStartedAt: Date | null,
-  intervalMs: number,
+  rawIntervalMs: number,
 ): Date | null =>
   latestFullRunStartedAt == null
     ? null
-    : new Date(latestFullRunStartedAt.getTime() + intervalMs);
+    : new Date(
+        latestFullRunStartedAt.getTime() + normalizeInterval(rawIntervalMs),
+      );
 
 export function createFullReconcileScheduler(
   deps: FullReconcileSchedulerDeps,
@@ -59,12 +72,7 @@ export function createFullReconcileScheduler(
     writeInstruction,
   } = deps;
 
-  // A setting that is not a positive finite number would make the timer fire
-  // every millisecond or never.
-  const intervalMs =
-    Number.isFinite(deps.intervalMs) && deps.intervalMs > 0
-      ? deps.intervalMs
-      : DEFAULT_INTERVAL_MS;
+  const intervalMs = normalizeInterval(deps.intervalMs);
   const checkDelayMs = Math.min(intervalMs, MAX_CHECK_DELAY_MS);
 
   let intervalHandle: ReturnType<typeof setInterval> | null = null;

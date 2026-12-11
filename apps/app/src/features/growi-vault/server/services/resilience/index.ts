@@ -40,6 +40,11 @@ export type {
 } from './bootstrap-runner';
 export { BootstrapAlreadyRunningError } from './bootstrap-runner';
 /**
+ * Public because the admin status route shows the next scheduled time and must
+ * compute it exactly as the scheduler does (same default for a bad interval).
+ */
+export { computeNextDueAt } from './full-reconcile-scheduler';
+/**
  * The runner-liveness rule is part of the public surface because the startup
  * normalization (features/growi-vault/server/index.ts) has to apply the *same*
  * definition of "abandoned run" that getStatus reports. Sharing the predicate

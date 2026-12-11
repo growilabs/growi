@@ -25,6 +25,29 @@ import type {
 
 type ReconcileTargetType = 'page' | 'sub-tree';
 
+const REJECT_REASONS = {
+  'invalid-target': true,
+  'bootstrap-not-done': true,
+  'page-count-exceeds-user-limit': true,
+  'page-count-exceeds-admin-limit': true,
+  'user-concurrency-limit': true,
+  'system-concurrency-limit': true,
+  'instruction-write-failed': true,
+} satisfies Record<ReconcileRejectReason, true>;
+
+// apiv3Post throws the `errors` of the response body; the reason is the code.
+const extractRejectReason = (errs: unknown): ReconcileRejectReason | null => {
+  const code: unknown = Array.isArray(errs) ? errs[0]?.code : undefined;
+  return typeof code === 'string' && Object.hasOwn(REJECT_REASONS, code)
+    ? (code as ReconcileRejectReason)
+    : null;
+};
+
+type ReconcileAcceptedResult = Extract<
+  ReconcileSubmitResult,
+  { status: 'accepted' }
+>;
+
 type ReconcileAcceptedInfo = {
   reconcileId: string;
 };
@@ -85,31 +108,26 @@ export const ReconcileTriggerModal = (
     setAcceptedInfo(null);
 
     try {
-      const res = await apiv3Post<{ data: ReconcileSubmitResult }>(
+      // A rejection comes back as an error status, so it arrives in the catch.
+      const res = await apiv3Post<{ data: ReconcileAcceptedResult }>(
         apiEndpoint,
         { targetType, targetPath },
       );
 
-      const result = res.data.data;
-
-      if (result.status === 'accepted') {
-        const info: ReconcileAcceptedInfo = {
-          reconcileId: result.reconcileId,
-        };
-        setAcceptedInfo(info);
-        onAccepted?.(info);
-        // Keep modal open briefly to show accepted message, then auto-close
-        setTimeout(() => {
-          handleClose();
-        }, 1500);
-      } else {
-        // Rejected — show i18n error message
-        const reason = result.reason as ReconcileRejectReason;
-        const i18nKey = `growi-vault.reconcile.rejected.${reason}`;
-        setErrorMessage(t(i18nKey));
-      }
-    } catch {
-      setErrorMessage(t('growi-vault.reconcile.rejected.invalid-target'));
+      const info: ReconcileAcceptedInfo = {
+        reconcileId: res.data.data.reconcileId,
+      };
+      setAcceptedInfo(info);
+      onAccepted?.(info);
+      // Keep modal open briefly to show accepted message, then auto-close
+      setTimeout(() => {
+        handleClose();
+      }, 1500);
+    } catch (errs) {
+      const reason = extractRejectReason(errs);
+      setErrorMessage(
+        t(`growi-vault.reconcile.rejected.${reason ?? 'request-failed'}`),
+      );
     } finally {
       setSubmitting(false);
     }

@@ -274,7 +274,8 @@
         "page-count-exceeds-admin-limit": "The target contains too many pages. Please narrow the scope or consider using VAULT_BOOTSTRAP_ON_START=force for a full re-bootstrap.",
         "user-concurrency-limit": "You already have a reconcile in progress. Please wait for it to complete before starting another.",
         "system-concurrency-limit": "The system reconcile limit has been reached. Please wait for a reconcile to complete before starting another.",
-        "instruction-write-failed": "The reconcile could not be started. Please try again later."
+        "instruction-write-failed": "The reconcile could not be started. Please try again later.",
+        "request-failed": "The reconcile request failed. Please try again later."
       },
       "accepted": {
         "message": "Reconcile started successfully."

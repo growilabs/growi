@@ -804,7 +804,7 @@ export function decideReadiness(input: {
 
 | Method | Endpoint | Response の追加・変更 |
 |--------|----------|----------------------|
-| GET | /_api/v3/vault/status | `readiness`（`VaultReadiness`）、`managerFormatVersion`（`/health` から。取れないか欄が無ければ `null`）、`versionMismatch`、`applyRetry` を足す |
+| GET | /_api/v3/vault/status | `readiness`（`VaultReadiness`）、`managerFormatVersion`（`/health` から。届かなければ `null`）、`versionMismatch`（`managerFormatVersion` が違うとき、または `/health` が答えたのに `formatVersion` の欄が無いとき（この spec より前の vault-manager）に true）、`applyRetry` を足す |
 | GET | /_api/v3/vault/resilience-status | `drift` を `fullReconcile`（最後の全体の突合の `VaultReconcileRunView` と次の予定時刻）に置き換える |
 
 - 画面は、作り直しが要るとき・バージョンが合わないときに、理由と作り直しの操作を目立つ位置に出す（要件 9.2、9.4）。再試行中は再試行の状態を出す（要件 5.3）。drift の節を全件の突合の節に置き換える（要件 6.5）。文言は 5 言語で用意する。

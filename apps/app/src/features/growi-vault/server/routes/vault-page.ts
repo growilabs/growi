@@ -2,12 +2,11 @@ import type { Router } from 'express';
 import express from 'express';
 
 import loginRequiredFactory from '~/server/middlewares/login-required';
+import type { ApiV3Response } from '~/server/routes/apiv3/interfaces/apiv3-response';
 import loggerFactory from '~/utils/logger';
 
-import type {
-  ReconcileRejectReason,
-  VaultReconcileService,
-} from '../services/reconcile';
+import type { VaultReconcileService } from '../services/reconcile';
+import { respondReconcileRejected } from './reconcile-rejection';
 
 const logger = loggerFactory('growi:features:growi-vault:routes:vault-page');
 
@@ -33,24 +32,6 @@ export interface VaultPageRouterDeps {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   readonly crowi?: any;
 }
-
-// ============================================================================
-// Constants
-// ============================================================================
-
-/**
- * Maps a ReconcileRejectReason to the appropriate HTTP status code.
- * Same mapping as vault-admin.ts (admin route) to ensure consistent API behaviour.
- */
-const REJECT_REASON_TO_HTTP_STATUS: Record<ReconcileRejectReason, number> = {
-  'invalid-target': 400,
-  'bootstrap-not-done': 409,
-  'page-count-exceeds-user-limit': 422,
-  'page-count-exceeds-admin-limit': 422,
-  'user-concurrency-limit': 429,
-  'system-concurrency-limit': 429,
-  'instruction-write-failed': 503,
-};
 
 // ============================================================================
 // Factory
@@ -97,43 +78,45 @@ export const createVaultPageRouter = (
    * cannot view answers like a missing one) and leaves the descendant count
    * out of the response (req 8.6).
    */
-  router.post('/page/reconcile', ...authMiddlewares, async (req, res) => {
-    if (reconcileService == null) {
-      logger.error('VaultReconcileService is not initialised');
-      return res
-        .status(500)
-        .json({ ok: false, error: 'Reconcile service not available' });
-    }
-
-    const { targetType, targetPath } = req.body as {
-      targetType: string;
-      targetPath: string;
-    };
-
-    const user = (req as typeof req & { user?: { _id: string } }).user;
-    const userId = user?._id ?? 'unknown';
-
-    try {
-      const result = await reconcileService.submit({
-        targetType: targetType as 'page' | 'sub-tree',
-        targetPath,
-        triggeredBy: { userId: String(userId), isAdmin: false },
-      });
-
-      if (result.status === 'accepted') {
-        return res.status(202).json({ ok: true, data: result });
+  router.post(
+    '/page/reconcile',
+    ...authMiddlewares,
+    async (req, res: ApiV3Response) => {
+      if (reconcileService == null) {
+        logger.error('VaultReconcileService is not initialised');
+        return res
+          .status(500)
+          .json({ ok: false, error: 'Reconcile service not available' });
       }
 
-      // Rejected — map reason to HTTP status.
-      const httpStatus = REJECT_REASON_TO_HTTP_STATUS[result.reason] ?? 500;
-      return res.status(httpStatus).json({ ok: false, data: result });
-    } catch (err) {
-      logger.error({ err }, 'Failed to submit reconcile request');
-      return res
-        .status(500)
-        .json({ ok: false, error: 'Internal server error' });
-    }
-  });
+      const { targetType, targetPath } = req.body as {
+        targetType: string;
+        targetPath: string;
+      };
+
+      const user = (req as typeof req & { user?: { _id: string } }).user;
+      const userId = user?._id ?? 'unknown';
+
+      try {
+        const result = await reconcileService.submit({
+          targetType: targetType as 'page' | 'sub-tree',
+          targetPath,
+          triggeredBy: { userId: String(userId), isAdmin: false },
+        });
+
+        if (result.status === 'accepted') {
+          return res.status(202).json({ ok: true, data: result });
+        }
+
+        return respondReconcileRejected(res, result);
+      } catch (err) {
+        logger.error({ err }, 'Failed to submit reconcile request');
+        return res
+          .status(500)
+          .json({ ok: false, error: 'Internal server error' });
+      }
+    },
+  );
 
   return router;
 };
