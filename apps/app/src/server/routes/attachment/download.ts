@@ -39,8 +39,7 @@ type DownloadRequest = GetRequest & { user?: IUserHasId };
  * Capture Integration, 実行順序).
  *
  * createActivity already swallows persistence failures internally (logs and
- * resolves null — including the unique-index collision of a
- * same-millisecond double download). The try/catch here adds the missing
+ * resolves null). The try/catch here adds the missing
  * protection: a snapshot-build or pagePath-resolution failure, or any other
  * unexpected rejection, is logged and swallowed so the recording can never
  * surface as an unhandled rejection nor affect the response.

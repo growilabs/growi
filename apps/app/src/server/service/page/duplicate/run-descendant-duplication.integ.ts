@@ -10,7 +10,6 @@ import { SupportedAction } from '~/interfaces/activity';
 import { PageActionType } from '~/interfaces/page-operation';
 import { pageDuplicateInterruptedSnapshot } from '~/models/serializers/in-app-notification-snapshot/page-duplicate-interrupted';
 import type Crowi from '~/server/crowi';
-import { InAppNotification } from '~/server/models/in-app-notification';
 import type { PageDocument, PageModel } from '~/server/models/page';
 import PageOperation from '~/server/models/page-operation';
 import UserGroup from '~/server/models/user-group';
@@ -289,8 +288,8 @@ describe('runDescendantDuplication', () => {
   ): Promise<void> => {
     for (let i = 0; i < 100; i++) {
       // biome-ignore lint/performance/noAwaitInLoops: polling
-      const count = await InAppNotification.countDocuments({
-        target: copyTopId,
+      const count = await prisma.inappnotifications.count({
+        where: { target: String(copyTopId) },
       });
       if (count > 0) return;
       await new Promise((resolve) => setTimeout(resolve, 50));
@@ -303,9 +302,11 @@ describe('runDescendantDuplication', () => {
     expect(await countInterruptedActivities(copyTopId)).toBe(0);
     // give a wrongly issued notification time to land
     await new Promise((resolve) => setTimeout(resolve, 300));
-    expect(await InAppNotification.countDocuments({ target: copyTopId })).toBe(
-      0,
-    );
+    expect(
+      await prisma.inappnotifications.count({
+        where: { target: String(copyTopId) },
+      }),
+    ).toBe(0);
   };
 
   /**
@@ -400,7 +401,9 @@ describe('runDescendantDuplication', () => {
 
   afterAll(async () => {
     await PageOperation.deleteMany({ actionType: PageActionType.Duplicate });
-    await InAppNotification.deleteMany({ user: { $in: createdUserIds } });
+    await prisma.inappnotifications.deleteMany({
+      where: { userId: { in: createdUserIds } },
+    });
     await prisma.activities.deleteMany({
       where: { userId: { in: createdUserIds } },
     });
@@ -554,11 +557,12 @@ describe('runDescendantDuplication', () => {
       await new Promise((resolve) => setTimeout(resolve, 300));
 
       expect(await operationExists(seeded.operation)).toBe(false);
-      const notifications = await InAppNotification.find({
-        target: seeded.copyTop._id,
-      }).lean();
+      const notifications = await prisma.inappnotifications.findMany({
+        where: { target: String(seeded.copyTop._id) },
+      });
       expect(notifications).toHaveLength(1);
-      expect(String(notifications[0].user)).toBe(String(owner._id));
+      expect(notifications[0].userId).toBe(String(owner._id));
+      assert(notifications[0].snapshot != null);
       expect(
         pageDuplicateInterruptedSnapshot.parse(notifications[0].snapshot),
       ).toEqual({
@@ -579,10 +583,11 @@ describe('runDescendantDuplication', () => {
       await runFailingAtSecondBatch(seeded);
       await waitForNotification(seeded.copyTop._id);
 
-      const notifications = await InAppNotification.find({
-        target: seeded.copyTop._id,
-      }).lean();
+      const notifications = await prisma.inappnotifications.findMany({
+        where: { target: String(seeded.copyTop._id) },
+      });
       expect(notifications).toHaveLength(1);
+      assert(notifications[0].snapshot != null);
       expect(
         pageDuplicateInterruptedSnapshot.parse(notifications[0].snapshot),
       ).toMatchObject({

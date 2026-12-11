@@ -13,7 +13,6 @@ import { getInstance } from '^/test/setup/crowi';
 import { SupportedAction } from '~/interfaces/activity';
 import type Crowi from '~/server/crowi';
 import { GlobalNotificationSettingEvent } from '~/server/models/GlobalNotificationSetting/consts';
-import { InAppNotification } from '~/server/models/in-app-notification';
 import type { PageDocument, PageModel } from '~/server/models/page';
 import type {
   IPageOperation,
@@ -180,11 +179,13 @@ describe('edit operation handler', () => {
   };
 
   const countUpdateNotifications = (pageId: mongoose.Types.ObjectId) =>
-    InAppNotification.countDocuments({
-      user: subscriber._id,
-      target: pageId,
-      action: SupportedAction.ACTION_PAGE_UPDATE,
-    }).exec();
+    prisma.inappnotifications.count({
+      where: {
+        userId: String(subscriber._id),
+        target: String(pageId),
+        action: SupportedAction.ACTION_PAGE_UPDATE,
+      },
+    });
 
   beforeAll(async () => {
     crowi = await getInstance();
@@ -238,7 +239,9 @@ describe('edit operation handler', () => {
     await prisma.revisions.deleteMany({
       where: { pageId: { in: pageIds.map((id) => id.toString()) } },
     });
-    await InAppNotification.deleteMany({ target: { $in: pageIds } });
+    await prisma.inappnotifications.deleteMany({
+      where: { target: { in: pageIds.map(String) } },
+    });
     await Subscription.deleteMany({ target: { $in: pageIds } });
     await prisma.activities.deleteMany({ where: { ip: TEST_IP } });
     await Page.deleteMany({ _id: { $in: pageIds } });
@@ -267,6 +270,7 @@ describe('edit operation handler', () => {
         status: 'applied',
         resultPageId: page._id.toString(),
         resultRevisionId: latestRevisionId,
+        appliedPagePath: page.path,
       });
       const revision = await prisma.revisions.findUniqueOrThrow({
         where: { id: latestRevisionId },
@@ -406,7 +410,9 @@ describe('edit operation handler', () => {
       expect(await handler.findExistingResult(op, ctx)).toBeNull();
       const applied = await handler.execute(op, ctx);
 
-      expect(await handler.findExistingResult(op, ctx)).toEqual(applied);
+      const existing = await handler.findExistingResult(op, ctx);
+      expect(existing).toEqual(applied);
+      expect(existing).toMatchObject({ appliedPagePath: page.path });
       expect(
         await prisma.revisions.count({
           where: { proposalId: ctx.proposalId, proposalOperationKey: op.key },

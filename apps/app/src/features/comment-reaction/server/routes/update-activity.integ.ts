@@ -357,9 +357,9 @@ describe('PUT /_api/v3/comments/:id/reactions — audit log', () => {
         (calls) => calls.length > 0,
         "the 'updated' activity event",
       );
-      const notifications = await mongoose
-        .model('InAppNotification')
-        .countDocuments({ action: { $in: REACTION_ACTIONS } });
+      const notifications = await prisma.inappnotifications.count({
+        where: { action: { in: [...REACTION_ACTIONS] } },
+      });
       expect(notifications).toBe(0);
     });
   });
