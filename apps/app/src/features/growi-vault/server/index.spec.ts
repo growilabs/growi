@@ -977,7 +977,7 @@ describe('runVaultSyncStateMigration', () => {
       expect(options).toMatchObject({ upsert: true, new: false });
     });
 
-    it('includes all 14 new resilience fields in $setOnInsert defaults', async () => {
+    it('includes the resilience fields in $setOnInsert defaults', async () => {
       mockFindOneAndUpdateResult(null);
       mockUpdateOneSuccess();
       mockFindOneLean({ bootstrapState: 'pending', bootstrapInstanceId: null });
@@ -988,7 +988,7 @@ describe('runVaultSyncStateMigration', () => {
         .calls[0][1] as Record<string, unknown>;
       const setOnInsert = update.$setOnInsert as Record<string, unknown>;
 
-      // Check a representative subset of the 14 new fields
+      // Check a representative subset of the resilience fields
       expect(setOnInsert).toMatchObject({
         bootstrapRetryAttempts: 0,
         bootstrapRetryAborted: false,
@@ -996,9 +996,6 @@ describe('runVaultSyncStateMigration', () => {
         bootstrapHeartbeatAt: null,
         bootstrapLastTriggerSource: null,
         bootstrapRetryNextAt: null,
-        bootstrapCompletenessLastCheckedAt: null,
-        bootstrapCompletenessLastResult: null,
-        bootstrapStreamSnapshotMaxId: null,
         driftLastWatermark: null,
         driftLastSweepAt: null,
         driftDetectedSinceBoot: 0,
@@ -1051,7 +1048,7 @@ describe('runVaultSyncStateMigration', () => {
       expect(VaultSyncState.findOneAndUpdate).toHaveBeenCalledOnce();
     });
 
-    it('step 2 migrates the 14 new fields for a doc missing bootstrapRetryAttempts', async () => {
+    it('step 2 migrates the resilience fields for a doc missing bootstrapRetryAttempts', async () => {
       mockFindOneAndUpdateResult({
         _id: 'singleton',
         bootstrapState: 'failed',
@@ -1206,9 +1203,9 @@ describe('runVaultSyncStateMigration', () => {
       expect(upd.$set.bootstrapLastError).toMatch(/no live runner/i);
     });
 
-    it('normalizes verifying to failed when the heartbeat has expired', async () => {
-      // The heartbeat keeps ticking through the completeness check, so an
-      // expired heartbeat in 'verifying' also means the runner is gone.
+    it('normalizes verifying without a run id to failed when the heartbeat has expired', async () => {
+      // A verifying state left by the bootstrap that read pages itself: no
+      // rebuild run exists to wait on.
       mockFindOneLean({
         bootstrapState: 'verifying',
         bootstrapInstanceId: 'instance-of-a-dead-process',
@@ -1218,6 +1215,19 @@ describe('runVaultSyncStateMigration', () => {
       await runVaultSyncStateMigration({ heartbeatStaleMs: STALE_MS });
 
       expect(findNormalizationCall()).toBeDefined();
+    });
+
+    it('does NOT normalize verifying with a run id, even when the heartbeat has expired (vault-manager drives the run)', async () => {
+      mockFindOneLean({
+        bootstrapState: 'verifying',
+        bootstrapRunId: 'run-before-restart',
+        bootstrapInstanceId: 'instance-of-a-dead-process',
+        bootstrapHeartbeatAt: ageMs(STALE_MS * 10),
+      });
+
+      await runVaultSyncStateMigration({ heartbeatStaleMs: STALE_MS });
+
+      expect(findNormalizationCall()).toBeUndefined();
     });
 
     it('normalizes running + instanceId=null to failed (pre-resilience document)', async () => {
@@ -1278,26 +1288,6 @@ describe('runVaultSyncStateMigration', () => {
       await runVaultSyncStateMigration({ heartbeatStaleMs: STALE_MS });
 
       expect(findNormalizationCall()).toBeUndefined();
-    });
-
-    it('does NOT touch the resume cursor when normalizing (the cursor stays a valid resume point)', async () => {
-      mockFindOneLean({
-        bootstrapState: 'running',
-        bootstrapInstanceId: 'instance-of-a-dead-process',
-        bootstrapHeartbeatAt: ageMs(STALE_MS * 10),
-        bootstrapCursor: 'aaaaaaaaaaaaaaaaaaaaaaaa',
-      });
-
-      await runVaultSyncStateMigration({ heartbeatStaleMs: STALE_MS });
-
-      const normalizationCall = findNormalizationCall();
-      expect(normalizationCall).toBeDefined();
-      if (normalizationCall == null) return;
-      const upd = normalizationCall[1] as Record<
-        string,
-        Record<string, unknown>
-      >;
-      expect(upd.$set).not.toHaveProperty('bootstrapCursor');
     });
   });
 });

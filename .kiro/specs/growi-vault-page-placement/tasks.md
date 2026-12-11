@@ -142,7 +142,7 @@
   - _Depends: 3.3_
   - _Requirements: 7.2, 9.1, 9.4, 9.5, 10.1_
 
-- [ ] 5.2 bootstrap を作り直しの指示と突合の記録の待ちに置き換える
+- [x] 5.2 bootstrap を作り直しの指示と突合の記録の待ちに置き換える
   - 作業中に移したら作り直しの指示を書き、runId を同期の状態に残して待ちの状態に移る。ページは読まない
   - 突合の記録が終われば終わり、失敗なら失敗（再試行の方針は今のまま）。待ちの状態で再起動したら、待つだけを再開する
   - bootstrap を包む facade（namespace の対応づけを受け取っている部分）を新しい作りに合わせ、facade を呼んでいる箇所（Vault の初期化の 2 か所と E2E の準備処理）も同じタスクで合わせる。同期の状態から、ページを読む再開位置と完了の確かめの欄を消す
@@ -235,3 +235,4 @@
 - 5.1: gateway は bootstrap の状態のうち `running` だけに「作り直し中」の文言と Retry-After を出し、`verifying` などは汎用の「not ready」になる。5.2 で作り直しの完了を待つ状態（`verifying`）でも、要件 7.2 のとおり作り直し中であることを伝える文言にする。E2E の準備処理（`test/setup/vault-e2e/index.ts`）が中身の形式のバージョンを先に書いているのは 7.1 までの間に合わせで、5.2・6.1・7.1 で作り直しの流れに置き換えて消す。
 - 5.1: growi-vault-gateway の要件 2.5（PAT の scope を namespace の計算に反映する）は、前も今も何もしておらず、新しい `VaultReader` に scope を載せる場所も無い。`middlewares/vault-pat-auth.ts` のコメント（28 行目付近、98〜100 行目付近）が事実と合わなくなった。タスク 8 で growi-vault-gateway から約束を移すときに、この要件の扱いも決める。
 - 5.4: 受け付けの経路から外れた `reconcile-orchestrator.ts`・`reconcile-concurrency-controller.ts`・`reconcile-acl-evaluator.ts`・`reconcile-target-resolver.ts`（design の Removed Files に無い）とそのテスト、設定 `app:vaultReconcileChunkSize` は、6.1 で消す。master（#12512）を取り込むときは、branch の `reconcile-service.ts` と `reconcile-flow.exclusive.integ.ts` を採り、`reconcile-service.spec.ts` は削除のまま、一般の利用者の応答に `descendantCount` を出さない振る舞いを残す。growi-vault-reconcile の要件 2.7 はタスク 8 で移す。
+- 5.2: PR #12506 を取り込むときは、この branch の `bootstrap-runner.ts` と `bootstrap-runner.spec.ts` を採り、#12506 が足した `bootstrap preparation failures` の it.each（もう無い pageModel のメソッドをモックする）を消す。準備の失敗を failed にする意図は `the writer rejects` のケースが守っている。vault-manager の `models/vault-sync-state.ts` に残る `bootstrapCursor` の宣言は 6.3 で消す。

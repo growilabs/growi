@@ -103,16 +103,21 @@ async function assertGatewayReady(
   }
   if (readiness.kind === 'bootstrap-not-done') {
     const bootstrapState = readiness.state;
-    // Only 'running' gets Retry-After since 'pending' and 'failed' won't change without admin action
-    if (bootstrapState === 'running') {
+    // A rebuild in flight ('running', then 'verifying' while vault-manager
+    // rebuilds) gets Retry-After; 'pending' and 'failed' won't change without
+    // admin action.
+    const rebuilding =
+      bootstrapState === 'running' || bootstrapState === 'verifying';
+    if (rebuilding) {
       res.set('Retry-After', '60');
     }
     const message = (() => {
+      if (rebuilding) {
+        return 'GROWI Vault is initialising (bootstrap in progress). Please retry in a few minutes.';
+      }
       switch (bootstrapState) {
         case 'pending':
           return 'GROWI Vault has not been initialised. Please ask your administrator to run the bootstrap from the Admin UI (/admin/vault).';
-        case 'running':
-          return 'GROWI Vault is initialising (bootstrap in progress). Please retry in a few minutes.';
         case 'failed':
           return 'GROWI Vault initialisation failed. Please ask your administrator to re-run the bootstrap from the Admin UI (/admin/vault).';
         default:

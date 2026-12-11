@@ -119,7 +119,6 @@ import { VaultAdminSettings } from './VaultAdminSettings';
 
 interface BootstrapShape {
   state: string;
-  cursor: string | null;
   startedAt: Date | null;
   completedAt: Date | null;
   totalEstimated: number | null;
@@ -152,7 +151,6 @@ interface ResilienceStatusShape {
 
 const defaultBootstrap: BootstrapShape = {
   state: 'done',
-  cursor: null,
   startedAt: new Date('2026-01-01T00:00:00Z'),
   completedAt: new Date('2026-01-01T01:00:00Z'),
   totalEstimated: 100,
@@ -211,10 +209,15 @@ function setup(
   return render(<VaultAdminSettings />);
 }
 
+type VaultStatusShape = Omit<
+  ReturnType<typeof makeVaultStatus>,
+  'totalEstimated'
+> & { totalEstimated: number | null };
+
 /** Render with an explicitly built /vault/status payload. */
 function setupWithStatus(
   resilience: ResilienceStatusShape,
-  status: ReturnType<typeof makeVaultStatus>,
+  status: VaultStatusShape,
 ): ReturnType<typeof render> {
   mocks.swrData.status = status;
   mocks.swrData.resilience = resilience;
@@ -547,6 +550,16 @@ describe('VaultAdminSettings — Rebuild Vault (kill switch)', () => {
     fireEvent.click(screen.getByRole('button', { name: /cancel/i }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(mocks.apiv3Post).not.toHaveBeenCalledWith('/vault/wipe', {});
+  });
+
+  it('shows "—" as the total while the rebuild run has no estimate', () => {
+    setupWithStatus(makeResilienceStatus(), {
+      ...makeVaultStatus('verifying'),
+      processed: 7,
+      totalEstimated: null,
+    });
+    expect(screen.getAllByText('7 / —').length).toBeGreaterThan(0);
+    expect(screen.queryByText('7 / 0')).toBeNull();
   });
 
   it('(f) "Rebuild Vault" button is disabled while bootstrap is running', () => {

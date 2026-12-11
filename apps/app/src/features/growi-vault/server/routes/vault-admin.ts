@@ -20,7 +20,6 @@ import {
 } from '../services/vault-bootstrapper';
 import type { VaultManagerClient } from '../services/vault-manager-client';
 import { vaultManagerClient as defaultManagerClient } from '../services/vault-manager-client';
-import { vaultNamespaceMapper } from '../services/vault-namespace-mapper';
 import { vaultSettingsService } from '../services/vault-settings-service';
 
 const logger = loggerFactory('growi:features:growi-vault:routes:vault-admin');
@@ -79,8 +78,7 @@ export const createVaultAdminRouter = (
 
   // Resolve the bootstrapper: prefer injected, fall back to creating one from
   // the default namespace mapper.
-  const bootstrapper =
-    injectedBootstrapper ?? vaultBootstrapperFactory(vaultNamespaceMapper);
+  const bootstrapper = injectedBootstrapper ?? vaultBootstrapperFactory();
 
   const router = express.Router();
 
@@ -229,16 +227,16 @@ export const createVaultAdminRouter = (
   /**
    * Wipe all vault repositories and re-bootstrap.
    *
-   * Issues `op: 'reset-all'` via the resilience layer's forceWipe path, then
-   * re-seeds bulk-upsert instructions from the current page set. While the
-   * re-bootstrap is in progress the gateway responds with 503 to all
+   * Writes a `rebuild` instruction via the resilience layer's forceWipe path;
+   * vault-manager wipes the vault and places every page again. While the
+   * rebuild is in progress the gateway responds with 503 to all
    * clone / fetch requests, so this also acts as the runtime kill switch.
    *
    * Fire-and-forget: returns 202 immediately and lets the client poll /status.
    */
   router.post('/wipe', ...authMiddlewares, async (req, res) => {
-    // Wait for the resilience layer to durably commit state='running' (and
-    // the reset-all instruction) before responding 202. Without this
+    // Wait for the resilience layer to durably commit state='running'
+    // before responding 202. Without this
     // handshake, the client SWR revalidate after 202 would race the state
     // transition and the UI would briefly observe state='done' even though
     // a wipe is mid-flight.

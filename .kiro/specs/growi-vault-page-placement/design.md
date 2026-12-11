@@ -794,7 +794,7 @@ export function decideReadiness(input: {
   readonly contentFormatVersion: number | null;
 }): VaultReadiness;
 ```
-- `contentFormatVersion` が `VAULT_PLACEMENT_FORMAT_VERSION` と違えば `rebuild-required`、bootstrap が `done` でなければ `bootstrap-not-done`、それ以外は `ready`。
+- bootstrap が `running` か `verifying`（作り直しの途中）なら `bootstrap-not-done`。そうでなく `contentFormatVersion` が `VAULT_PLACEMENT_FORMAT_VERSION` と違えば `rebuild-required`、bootstrap が `done` でなければ `bootstrap-not-done`、それ以外は `ready`。作り直しの途中を先に判定するのは、形式のバージョンを書くのが vault-manager の消す手順なので、それまでのあいだも「作り直し中」と伝えるため（要件 7.2）。
 
 #### VaultGateway / ReaderIdentity（変更）
 - `assertGatewayReady` は `decideReadiness` で判定し、`ready` 以外は 503 と理由ごとの文言を返す。

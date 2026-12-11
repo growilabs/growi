@@ -51,7 +51,7 @@ async function setVaultEnabled(enabled: boolean): Promise<void> {
 }
 
 async function setBootstrapState(
-  state: 'pending' | 'running' | 'done' | 'failed',
+  state: 'pending' | 'running' | 'verifying' | 'done' | 'failed',
 ): Promise<void> {
   await db()
     .collection('vault_sync_state')
@@ -191,6 +191,13 @@ describe('GROWI Vault — gateway contracts', () => {
   describe('bootstrap state', () => {
     it('returns 503 with Retry-After while bootstrapState=running', async () => {
       await setBootstrapState('running');
+      const res = await probeInfoRefs({ pat: VAULT_E2E_CONFIG.admin.pat });
+      expect(res.status).toBe(503);
+      expect(res.headers.get('retry-after')).toBeTruthy();
+    });
+
+    it('returns 503 with Retry-After while bootstrapState=verifying (rebuild in progress)', async () => {
+      await setBootstrapState('verifying');
       const res = await probeInfoRefs({ pat: VAULT_E2E_CONFIG.admin.pat });
       expect(res.status).toBe(503);
       expect(res.headers.get('retry-after')).toBeTruthy();

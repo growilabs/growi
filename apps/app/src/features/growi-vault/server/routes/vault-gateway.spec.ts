@@ -261,6 +261,41 @@ describe('VaultGatewayRouter', () => {
       expect(res.text).toContain('initialising (bootstrap in progress)');
     });
 
+    it('returns 503 + Retry-After with the "bootstrap in progress" message while bootstrapState=verifying (rebuild still running)', async () => {
+      (
+        vaultSettingsService.getSettings as ReturnType<typeof vi.fn>
+      ).mockResolvedValue(enabledSettings);
+      mockSyncState({
+        bootstrapState: 'verifying',
+        contentFormatVersion: VAULT_PLACEMENT_FORMAT_VERSION,
+      });
+
+      const app = buildApp();
+      const res = await request(app).get(
+        '/vault.git/info/refs?service=git-upload-pack',
+      );
+
+      expect(res.status).toBe(503);
+      expect(res.headers['retry-after']).toBe('60');
+      expect(res.text).toContain('initialising (bootstrap in progress)');
+    });
+
+    it('returns 503 + Retry-After with the "bootstrap in progress" message during the first rebuild, before the format version is written', async () => {
+      (
+        vaultSettingsService.getSettings as ReturnType<typeof vi.fn>
+      ).mockResolvedValue(enabledSettings);
+      mockSyncState({ bootstrapState: 'verifying' });
+
+      const app = buildApp();
+      const res = await request(app).get(
+        '/vault.git/info/refs?service=git-upload-pack',
+      );
+
+      expect(res.status).toBe(503);
+      expect(res.headers['retry-after']).toBe('60');
+      expect(res.text).toContain('initialising (bootstrap in progress)');
+    });
+
     it('returns 503 with "initialisation failed" message when bootstrapState=failed', async () => {
       (
         vaultSettingsService.getSettings as ReturnType<typeof vi.fn>

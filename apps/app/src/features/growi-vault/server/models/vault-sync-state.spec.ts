@@ -15,7 +15,6 @@ import { VaultSyncState } from './vault-sync-state';
 describe('VaultSyncState schema', () => {
   const ownedByGateway = [
     'bootstrapState',
-    'bootstrapCursor',
     'bootstrapStartedAt',
     'bootstrapCompletedAt',
     'bootstrapTotalEstimated',
@@ -61,7 +60,7 @@ describe('VaultSyncState schema', () => {
   });
 
   // ---------------------------------------------------------------------------
-  // 14 new fields declared in schema (requirements 3.5, 5.1, 5.2, 5.3)
+  // Resilience fields declared in schema (requirements 3.5, 5.1, 5.2, 5.3)
   // ---------------------------------------------------------------------------
 
   const newFields = [
@@ -71,9 +70,6 @@ describe('VaultSyncState schema', () => {
     'bootstrapRetryAttempts',
     'bootstrapRetryNextAt',
     'bootstrapRetryAborted',
-    'bootstrapCompletenessLastCheckedAt',
-    'bootstrapCompletenessLastResult',
-    'bootstrapStreamSnapshotMaxId',
     'driftLastWatermark',
     'driftLastSweepAt',
     'driftDetectedSinceBoot',
@@ -133,29 +129,6 @@ describe('VaultSyncState schema', () => {
     expect((path as unknown as { defaultValue: unknown }).defaultValue).toBe(
       false,
     );
-  });
-
-  it('bootstrapCompletenessLastCheckedAt defaults to null', () => {
-    const path = VaultSyncState.schema.path(
-      'bootstrapCompletenessLastCheckedAt',
-    );
-    expect(
-      (path as unknown as { defaultValue: unknown }).defaultValue,
-    ).toBeNull();
-  });
-
-  it('bootstrapCompletenessLastResult defaults to null', () => {
-    const path = VaultSyncState.schema.path('bootstrapCompletenessLastResult');
-    expect(
-      (path as unknown as { defaultValue: unknown }).defaultValue,
-    ).toBeNull();
-  });
-
-  it('bootstrapStreamSnapshotMaxId defaults to null', () => {
-    const path = VaultSyncState.schema.path('bootstrapStreamSnapshotMaxId');
-    expect(
-      (path as unknown as { defaultValue: unknown }).defaultValue,
-    ).toBeNull();
   });
 
   it('driftLastWatermark defaults to null', () => {

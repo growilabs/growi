@@ -63,7 +63,7 @@ export interface HistoryStore {
 export interface HistoryStoreDeps {
   vaultReconcileLog: Pick<VaultReconcileLogModel, 'create' | 'find'>;
   vaultReconcileRun: Pick<VaultReconcileRunModel, 'findByRunIds' | 'find'>;
-  vaultInstruction: Pick<VaultInstructionModel, 'find'>;
+  vaultInstruction: Pick<VaultInstructionModel, 'findPendingRunIds'>;
 }
 
 /** What is known about the run of one accepted request. */
@@ -77,11 +77,6 @@ interface RunProgress {
  * reconcile instruction is still waiting in the queue (research.md P15).
  */
 const RUNNING_RUN = { status: 'running' } as const;
-const PENDING_RECONCILE_INSTRUCTION = {
-  op: 'reconcile',
-  processedAt: null,
-  abandonedAt: null,
-} as const;
 
 /** A run without a run record and without a pending instruction never started (or its instruction was malformed). */
 const NOT_STARTED_ERROR = 'not-started';
@@ -205,20 +200,12 @@ export function createHistoryStore(deps: HistoryStoreDeps): HistoryStore {
     if (runIds.length === 0) {
       return new Map();
     }
-    const [runs, pendingInstructions] = await Promise.all([
+    const [runs, pendingRunIds] = await Promise.all([
       vaultReconcileRun.findByRunIds(runIds),
-      vaultInstruction
-        .find(
-          {
-            ...PENDING_RECONCILE_INSTRUCTION,
-            'payload.runId': { $in: [...runIds] },
-          },
-          { 'payload.runId': 1 },
-        )
-        .lean(),
+      vaultInstruction.findPendingRunIds('reconcile', runIds),
     ]);
     const runById = new Map(runs.map((run) => [run.runId, run]));
-    const pending = new Set(pendingInstructions.map((i) => i.payload.runId));
+    const pending = new Set(pendingRunIds);
     return new Map(
       runIds.map((runId) => [
         runId,
@@ -236,20 +223,16 @@ export function createHistoryStore(deps: HistoryStoreDeps): HistoryStore {
       // Start from the running work, which is small, rather than from the
       // acceptance records; runs and instructions of system reconciles have no
       // acceptance record and drop out of the count below.
-      const [runningRuns, pendingInstructions] = await Promise.all([
+      const [runningRuns, pendingRunIds] = await Promise.all([
         vaultReconcileRun
           .find(RUNNING_RUN, { _id: 1 })
           .lean<{ _id: string }[]>(),
-        vaultInstruction
-          .find(PENDING_RECONCILE_INSTRUCTION, { 'payload.runId': 1 })
-          .lean(),
+        vaultInstruction.findPendingRunIds('reconcile'),
       ]);
-      const runIds = new Set<string>(runningRuns.map((r) => r._id));
-      for (const instruction of pendingInstructions) {
-        if (instruction.payload.runId != null) {
-          runIds.add(instruction.payload.runId);
-        }
-      }
+      const runIds = new Set<string>([
+        ...runningRuns.map((r) => r._id),
+        ...pendingRunIds,
+      ]);
       if (runIds.size === 0) {
         return { byUser: 0, total: 0 };
       }

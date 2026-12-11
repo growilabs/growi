@@ -89,4 +89,28 @@ describe('VaultSyncState placement fields', () => {
     expect(raw).not.toHaveProperty('contentFormatVersion');
     expect(raw).not.toHaveProperty('applyRetry');
   });
+
+  it('still reads a document that keeps the removed page-reading bootstrap fields', async () => {
+    await rawCollection().insertOne({
+      _id: 'singleton',
+      bootstrapState: 'done',
+      bootstrapProcessed: 5,
+      bootstrapCursor: new mongoose.Types.ObjectId(),
+      bootstrapStreamSnapshotMaxId: new mongoose.Types.ObjectId(),
+      bootstrapCompletenessLastCheckedAt: new Date(),
+      bootstrapCompletenessLastResult: 'ok',
+    });
+
+    const doc = await VaultSyncState.findById('singleton').lean();
+    expect(doc?.bootstrapState).toBe('done');
+    expect(doc?.bootstrapProcessed).toBe(5);
+
+    await VaultSyncState.updateOne(
+      { _id: 'singleton' },
+      { $set: { bootstrapState: 'running', bootstrapRunId: null } },
+    );
+    expect(
+      (await VaultSyncState.findById('singleton').lean())?.bootstrapState,
+    ).toBe('running');
+  });
 });

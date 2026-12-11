@@ -1,5 +1,4 @@
 import type { VaultApplyRetry } from '@growi/core/dist/interfaces/vault';
-import type mongoose from 'mongoose';
 import type { Document, Model } from 'mongoose';
 import { Schema } from 'mongoose';
 
@@ -9,7 +8,7 @@ import { getOrCreateModel } from '~/server/util/mongoose-utils';
  * Bootstrap lifecycle states managed by apps/app (VaultBootstrapper).
  *
  * States added in resilience phase (requirements 1.11, 1.12):
- *   verifying — post-sync completeness check in progress
+ *   verifying — waiting for vault-manager's rebuild run (bootstrapRunId)
  *   retrying  — waiting for the next automatic retry after a transient failure
  *   escalated — retry budget exhausted; manual intervention required
  */
@@ -42,9 +41,6 @@ export interface IVaultSyncState {
   /** Current phase of the bootstrap process. */
   bootstrapState: BootstrapState;
 
-  /** The _id of the last page processed during bootstrap (used for resume). Null until bootstrap starts. */
-  bootstrapCursor: mongoose.Types.ObjectId | null;
-
   /** When the current (or most recent) bootstrap run started. */
   bootstrapStartedAt: Date | null;
 
@@ -54,7 +50,7 @@ export interface IVaultSyncState {
   /** Estimated total number of pages to process, set at bootstrap start. */
   bootstrapTotalEstimated: number | null;
 
-  /** Number of pages processed so far in the current bootstrap run. */
+  /** Pages vault-manager has placed so far in the rebuild run this bootstrap waits on. */
   bootstrapProcessed: number;
 
   /**
@@ -103,22 +99,6 @@ export interface IVaultSyncState {
    * state reached). Prevents further automatic retries (requirements 1.11, 1.12).
    */
   bootstrapRetryAborted: boolean;
-
-  /**
-   * Timestamp of the most recent post-sync completeness check (requirement 1.12).
-   */
-  bootstrapCompletenessLastCheckedAt: Date | null;
-
-  /**
-   * Result of the most recent completeness check: 'ok' or 'failed' (requirement 1.12).
-   */
-  bootstrapCompletenessLastResult: 'ok' | 'failed' | null;
-
-  /**
-   * The maximum page _id seen in the change-stream snapshot taken at bootstrap
-   * start. Used to bound which pages the completeness check must verify (requirement 1.12).
-   */
-  bootstrapStreamSnapshotMaxId: mongoose.Types.ObjectId | null;
 
   /**
    * The vault_reconcile_runs id of the reconcile run that this bootstrap waits
@@ -230,7 +210,6 @@ const vaultSyncStateSchema = new Schema<
       required: true,
       default: 'pending',
     },
-    bootstrapCursor: { type: Schema.Types.ObjectId, default: null },
     bootstrapStartedAt: { type: Date, default: null },
     bootstrapCompletedAt: { type: Date, default: null },
     bootstrapTotalEstimated: { type: Number, default: null },
@@ -248,16 +227,6 @@ const vaultSyncStateSchema = new Schema<
     bootstrapRetryAttempts: { type: Number, required: true, default: 0 },
     bootstrapRetryNextAt: { type: Date, default: null },
     bootstrapRetryAborted: { type: Boolean, required: true, default: false },
-    bootstrapCompletenessLastCheckedAt: { type: Date, default: null },
-    bootstrapCompletenessLastResult: {
-      type: String,
-      enum: ['ok', 'failed', null],
-      default: null,
-    },
-    bootstrapStreamSnapshotMaxId: {
-      type: Schema.Types.ObjectId,
-      default: null,
-    },
 
     bootstrapRunId: { type: String, default: null },
 

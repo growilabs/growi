@@ -76,14 +76,13 @@ export const createVaultGatewayRouterWithDeps = (crowi: any): Router => {
  * Create the VaultAdminRouter wired to the given Crowi instance.
  *
  * Passes the Crowi instance so that the router can build its loginRequired and
- * adminRequired middleware, and reuses the default VaultBootstrapper singleton
- * (wired to the production VaultNamespaceMapper).
+ * adminRequired middleware, and creates a VaultBootstrapper for it.
  *
  * @param crowi - The Crowi application instance.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const createVaultAdminRouterWithDeps = (crowi: any): Router => {
-  const bootstrapper = createVaultBootstrapper(vaultNamespaceMapper);
+  const bootstrapper = createVaultBootstrapper();
   return createVaultAdminRouter({
     crowi,
     bootstrapper,
@@ -134,7 +133,8 @@ const DEFAULT_HEARTBEAT_STALE_MS = 60_000;
  *
  * Step 3: Normalize an in-flight state ('running' / 'verifying') that has no
  *         live runner behind it — see the step 3 body for why the heartbeat,
- *         not the instanceId, decides this.
+ *         not the instanceId, decides this. A 'verifying' state that waits on a
+ *         rebuild run is left alone: startup resumes the wait.
  *
  * Requirements: 1.11, 3.3
  */
@@ -154,7 +154,6 @@ export const runVaultSyncStateMigration = async (opts?: {
     {
       $setOnInsert: {
         bootstrapState: 'pending',
-        bootstrapCursor: null,
         bootstrapStartedAt: null,
         bootstrapCompletedAt: null,
         bootstrapTotalEstimated: null,
@@ -166,9 +165,6 @@ export const runVaultSyncStateMigration = async (opts?: {
         bootstrapRetryAttempts: 0,
         bootstrapRetryNextAt: null,
         bootstrapRetryAborted: false,
-        bootstrapCompletenessLastCheckedAt: null,
-        bootstrapCompletenessLastResult: null,
-        bootstrapStreamSnapshotMaxId: null,
         resumeToken: null,
         lastProcessedAt: null,
         watcherInstanceId: null,
@@ -194,9 +190,6 @@ export const runVaultSyncStateMigration = async (opts?: {
         bootstrapRetryAttempts: 0,
         bootstrapRetryNextAt: null,
         bootstrapRetryAborted: false,
-        bootstrapCompletenessLastCheckedAt: null,
-        bootstrapCompletenessLastResult: null,
-        bootstrapStreamSnapshotMaxId: null,
         driftLastWatermark: null,
         driftLastSweepAt: null,
         driftDetectedSinceBoot: 0,
@@ -221,11 +214,15 @@ export const runVaultSyncStateMigration = async (opts?: {
   // rescuing. A live peer instance mid-bootstrap keeps its heartbeat fresh and
   // is left untouched.
   //
-  // bootstrapCursor is deliberately preserved: for a non-wipe run it is still a
-  // valid resume point, and a wipe clears it when it starts.
+  // A 'verifying' state with a run id is the exception: vault-manager drives
+  // that run, and the bootstrapper resumes waiting for it on startup
+  // (growi-vault-page-placement requirement 7.4).
   const doc = await VaultSyncState.findOne({ _id: 'singleton' }).lean();
+  const waitsOnRebuildRun =
+    doc?.bootstrapState === 'verifying' && doc.bootstrapRunId != null;
   if (
     doc != null &&
+    !waitsOnRebuildRun &&
     isStaleBootstrapRunner({
       state: doc.bootstrapState,
       heartbeatAt: doc.bootstrapHeartbeatAt,
@@ -524,12 +521,12 @@ export const initializeVaultFeature = async (crowi: any): Promise<void> => {
   // to the resilience layer with the correct trigger source:
   //   'true'  → bootstrap('env-true')  via trigger resolver (skip if done)
   //   'force' → bootstrap('env-force') via trigger resolver (always wipe)
-  //   'false' → no bootstrap; drift detector still starts
+  //   'false' → no new bootstrap; a wait left in 'verifying' resumes
   //
   // The drift detector starts in all cases so that drift sweeps run once
   // bootstrapState reaches 'done', regardless of the env value.
   // ------------------------------------------------------------------
-  const bootstrapper = createVaultBootstrapper(vaultNamespaceMapper);
+  const bootstrapper = createVaultBootstrapper();
 
   const vaultBootstrapOnStart = configManager.getConfig(
     'app:vaultBootstrapOnStart',
@@ -539,9 +536,10 @@ export const initializeVaultFeature = async (crowi: any): Promise<void> => {
   );
 
   // initOnStartup() handles trigger resolution and drift detector startup.
-  // For env=true: returns once every page has been read; waiting for
-  // vault-manager to apply them continues in the background.
-  // For env=force / env=false: returns promptly (bootstrap is background or skipped).
+  // For env=true: returns once the run waits for vault-manager's rebuild;
+  // the wait continues in the background.
+  // For env=force / env=false: returns promptly (a forced run, or resuming a
+  // wait left in 'verifying', continues in the background).
   await bootstrapper.initOnStartup();
 
   // ------------------------------------------------------------------

@@ -17,8 +17,8 @@
  *  6. Load apps/app's configManager so the gateway sees the seeded vaultEnabled
  *     and the env-pinned endpoint/secret.
  *  7. Mount the vault gateway router on a local Express server (ephemeral port).
- *  8. Run the bootstrapper and wait for vault-manager to drain the outbox so
- *     the namespace tree is materialised before tests run.
+ *  8. Run the bootstrapper (a rebuild by vault-manager) and wait for it and
+ *     the outbox to finish so the namespace tree is materialised before tests run.
  *  9. Set `VAULT_E2E_*` env vars consumed by fixture-contract.ts.
  * 10. afterAll: kill vault-manager, close Express, clear MONGO_URI so the next
  *     test file in the singleFork pool gets a fresh memory-server.
@@ -30,7 +30,6 @@
 import crypto from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { VAULT_PLACEMENT_FORMAT_VERSION } from '@growi/core/dist/interfaces/vault';
 import express from 'express';
 import mongoose from 'mongoose';
 import { afterAll, beforeAll } from 'vitest';
@@ -91,11 +90,9 @@ async function waitForBootstrapDone(timeoutMs: number): Promise<void> {
 }
 
 /**
- * The apps/app bootstrapper signals 'done' once it has WRITTEN all
- * instructions to vault_instructions; vault-manager processes them
- * asynchronously via a change-stream watcher. Tests must run AFTER
- * vault-manager drains the outbox, otherwise newly-bootstrapped namespaces
- * may not yet appear in compose-view results.
+ * The bootstrap is 'done' once vault-manager's rebuild run is done, but
+ * vault-manager marks the rebuild instruction processed only afterwards; wait
+ * for the outbox to drain so no test sees it still pending.
  */
 async function waitForInstructionsDrained(timeoutMs: number): Promise<void> {
   const deadline = Date.now() + timeoutMs;
@@ -148,17 +145,6 @@ async function provisionVaultE2eFixture(): Promise<void> {
   await mongoose.connection.dropDatabase();
 
   const internalSecret = crypto.randomBytes(32).toString('hex');
-  // The legacy bootstrap path does not record the content format version, and
-  // vault-manager reads it only at startup, so seed it before spawning one.
-  await mongoose.connection.db
-    .collection<{ _id: string; contentFormatVersion?: number }>(
-      'vault_sync_state',
-    )
-    .updateOne(
-      { _id: 'singleton' },
-      { $set: { contentFormatVersion: VAULT_PLACEMENT_FORMAT_VERSION } },
-      { upsert: true },
-    );
 
   const vm = await spawnVaultManager({ mongoUri, internalSecret });
 
@@ -196,13 +182,12 @@ async function provisionVaultE2eFixture(): Promise<void> {
   const { createVaultDispatcher } = await import(
     '~/features/growi-vault/server/services/vault-dispatcher'
   );
-  const bootstrapper = createVaultBootstrapper(vaultNamespaceMapper);
+  const bootstrapper = createVaultBootstrapper();
   const dispatcher = createVaultDispatcher(vaultNamespaceMapper);
   handle = { dispatcher, bootstrapper };
 
-  // The bootstrapper.start() entry was retired along with the admin UI
-  // Prepare button — the only admin-triggered bootstrap path is now
-  // wipeAndRebootstrap with 'admin-force-wipe'.
+  // The bootstrap rebuilds the vault, which also records the content format
+  // version that clone requires.
   await bootstrapper.wipeAndRebootstrap({ triggerSource: 'admin-force-wipe' });
   await waitForBootstrapDone(60_000);
   await waitForInstructionsDrained(30_000);

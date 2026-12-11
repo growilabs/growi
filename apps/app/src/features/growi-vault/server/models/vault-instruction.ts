@@ -31,8 +31,16 @@ export interface VaultInstructionDocument
   payload: StoredPayload;
 }
 
-export interface VaultInstructionModel
-  extends Model<VaultInstructionDocument> {}
+export interface VaultInstructionModel extends Model<VaultInstructionDocument> {
+  /**
+   * The run ids of the `op` instructions still waiting for vault-manager
+   * (neither processed nor abandoned), limited to `runIds` when given.
+   */
+  findPendingRunIds(
+    op: 'reconcile' | 'rebuild',
+    runIds?: readonly string[],
+  ): Promise<string[]>;
+}
 
 /**
  * Sub-schema for the entries array used in bulk-upsert instructions.
@@ -131,6 +139,30 @@ const vaultInstructionSchema = new Schema<
     timestamps: false,
   },
 );
+
+vaultInstructionSchema.statics.findPendingRunIds = async function (
+  this: VaultInstructionModel,
+  op: 'reconcile' | 'rebuild',
+  runIds?: readonly string[],
+): Promise<string[]> {
+  if (runIds?.length === 0) {
+    return [];
+  }
+  const pending = await this.find(
+    {
+      op,
+      processedAt: null,
+      abandonedAt: null,
+      ...(runIds != null && { 'payload.runId': { $in: [...runIds] } }),
+    },
+    { 'payload.runId': 1 },
+  )
+    .lean()
+    .exec();
+  return pending.flatMap((instruction) =>
+    instruction.payload.runId == null ? [] : [instruction.payload.runId],
+  );
+};
 
 // Compound index used by vault-manager to fetch pending instructions in order.
 vaultInstructionSchema.index({ processedAt: 1, issuedAt: 1 });

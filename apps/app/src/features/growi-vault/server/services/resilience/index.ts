@@ -22,7 +22,7 @@ import type {
   VaultResilienceLayer,
 } from './bootstrap-runner';
 import { createBootstrapRunner } from './bootstrap-runner';
-import { createDriftDetector } from './drift-detector';
+import { createDriftDetector, type DriftDetectorDeps } from './drift-detector';
 import type { RetryConfig } from './retry-policy';
 
 const logger = loggerFactory('growi:features:growi-vault:service:resilience');
@@ -55,7 +55,7 @@ export { isStaleBootstrapRunner } from './runner-liveness';
 /**
  * Dependency interface for createVaultResilienceLayer.
  *
- * Callers inject Mongoose models, the namespace mapper, and a configManager.
+ * Callers inject Mongoose models, the instruction writer, and a configManager.
  * The factory extracts all numeric config values and constructs the internal
  * sub-module dependency graphs.
  */
@@ -66,14 +66,17 @@ export interface VaultResilienceLayerDeps {
     'findOneAndUpdate' | 'findOne' | 'updateOne'
   >;
 
-  /** VaultInstruction Mongoose model. */
-  vaultInstruction: Pick<VaultInstructionModel, 'create' | 'findOne'>;
+  /** Writes the bootstrap's rebuild instruction. */
+  writeInstruction: BootstrapRunnerDeps['writeInstruction'];
 
-  /** Page Mongoose model (minimal read-only interface). */
-  pageModel: BootstrapRunnerDeps['pageModel'];
+  /** VaultInstruction Mongoose model: whether a rebuild still waits, and the drift detector's writes. */
+  vaultInstruction: Pick<VaultInstructionModel, 'create' | 'findPendingRunIds'>;
 
-  /** Namespace mapper for ACL-based page → namespace routing. */
-  namespaceMapper: BootstrapRunnerDeps['namespaceMapper'];
+  /** Read model of vault-manager's reconcile runs, which the bootstrap waits on. */
+  vaultReconcileRun: BootstrapRunnerDeps['vaultReconcileRun'];
+
+  /** The drift detector's inputs, until task 5.3 replaces it with the full reconcile. */
+  driftDetector: Pick<DriftDetectorDeps, 'pageModel' | 'namespaceMapper'>;
 
   /**
    * Configuration manager used to read all resilience-related config values.
@@ -121,9 +124,9 @@ export function createVaultResilienceLayer(
 ): VaultResilienceLayer {
   const {
     vaultSyncState,
+    writeInstruction,
     vaultInstruction,
-    pageModel,
-    namespaceMapper,
+    vaultReconcileRun,
     configManager,
     createActivity,
   } = deps;
@@ -157,15 +160,12 @@ export function createVaultResilienceLayer(
   // Step 2: Assemble sub-modules
   // -------------------------------------------------------------------------
 
-  // One gate for the bootstrap and the drift sweep: it keeps no state of its own.
-  const renameGate = createRenameGate();
-
   const runnerDeps: BootstrapRunnerDeps = {
     vaultSyncState,
-    vaultInstruction,
-    pageModel,
-    namespaceMapper,
-    renameGate,
+    writeInstruction,
+    vaultReconcileRun,
+    isRebuildPending: async (runId) =>
+      (await vaultInstruction.findPendingRunIds('rebuild', [runId])).length > 0,
     retryConfig,
     heartbeatIntervalMs,
     heartbeatStaleMs,
@@ -180,11 +180,10 @@ export function createVaultResilienceLayer(
   const runner = createBootstrapRunner(runnerDeps);
 
   const driftDetector = createDriftDetector({
+    ...deps.driftDetector,
     vaultSyncState,
     vaultInstruction,
-    pageModel,
-    namespaceMapper,
-    renameGate,
+    renameGate: createRenameGate(),
     maxPagesPerTick: driftMaxPagesPerTick,
     intervalMs: driftIntervalMs,
     createActivity,
@@ -199,34 +198,29 @@ export function createVaultResilienceLayer(
 
     /**
      * Startup initialisation:
-     *  - Reads env var to determine trigger source (env-true / env-force / skip).
-     *  - Fires or awaits bootstrap with the right trigger source when env is 'true' or 'force'.
-     *  - Always starts the drift detector regardless of the env value so that
-     *    drift sweeps run even when bootstrapOnStart is 'false'.
-     *
-     * For 'true': runs runner.initOnStartup(), which ensures the singleton doc
-     * exists and then bootstraps, and returns once every page has been read
-     * (or the bootstrap has ended or decided not to run). Waiting for
-     * vault-manager to apply what was read, which can take hours on a large
-     * wiki, continues in the background (growi-vault-resilience design.md,
-     * BootstrapRunner).
-     * For 'force': fires bootstrap('env-force') as a background task (no await),
-     * then immediately starts the drift detector.
-     * For 'false' / unknown: only starts the drift detector.
+     *  - 'true': runs runner.initOnStartup(), which ensures the singleton doc
+     *    exists and then bootstraps, or resumes waiting for a rebuild a
+     *    previous process left in 'verifying'. Returns once the run waits for
+     *    vault-manager (or has ended or decided not to run): the rebuild itself,
+     *    which can take hours on a large wiki, is waited for in the background.
+     *  - 'force': fires bootstrap('env-force') as a background task.
+     *  - otherwise: resumes waiting for a rebuild left in 'verifying' in the
+     *    background, so a restart never strands the bootstrap there (req 7.4).
+     *  - The drift detector always starts.
      */
     async initOnStartup(): Promise<void> {
       if (bootstrapOnStart === 'true') {
         await new Promise<void>((resolve, reject) => {
-          let streamed = false;
+          let waiting = false;
           runner
             .initOnStartup({
-              onStreamed: () => {
-                streamed = true;
+              onWaiting: () => {
+                waiting = true;
                 resolve();
               },
             })
             .then(resolve, (err) => {
-              if (streamed) {
+              if (waiting) {
                 logger.error({ err }, 'Startup bootstrap threw an error');
               } else {
                 reject(err);
@@ -239,6 +233,10 @@ export function createVaultResilienceLayer(
         runner.bootstrap({ triggerSource: 'env-force' }).catch((err) => {
           // Error already logged by runner internally; suppress unhandled rejection at barrel boundary.
           void err;
+        });
+      } else {
+        runner.resumeWaiting().catch((err) => {
+          logger.error({ err }, 'Resuming the bootstrap wait threw an error');
         });
       }
       // Drift detector always starts so it can sweep once bootstrapState reaches 'done'.

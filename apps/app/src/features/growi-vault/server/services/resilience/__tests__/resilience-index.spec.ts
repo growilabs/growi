@@ -6,7 +6,9 @@
  * and returns a VaultResilienceLayer that delegates to the runner and drift detector.
  */
 
+import type { VaultInstruction } from '@growi/core/dist/interfaces/vault';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mock } from 'vitest-mock-extended';
 
 import type {
   Admission,
@@ -62,29 +64,54 @@ function makeVaultSyncState() {
       .fn()
       .mockResolvedValue({ bootstrapState: 'pending', bootstrapProcessed: 0 }),
     findOne: vi.fn().mockReturnValue({ lean: () => Promise.resolve(null) }),
-    updateOne: vi.fn().mockResolvedValue({ modifiedCount: 1 }),
+    updateOne: vi.fn().mockResolvedValue({ matchedCount: 1 }),
   };
 }
 
 function makeVaultInstruction() {
   return {
     create: vi.fn().mockResolvedValue({ _id: { toString: () => 'fake-id' } }),
-    findOne: vi.fn().mockResolvedValue({ _id: { toString: () => 'fake-id' } }),
+    // The rebuild instruction stays pending.
+    findPendingRunIds: vi.fn(
+      async (_op: string, runIds?: readonly string[]) => [...(runIds ?? [])],
+    ),
   };
 }
 
 function makePageModel() {
   return {
-    estimatedDocumentCount: vi.fn().mockResolvedValue(0),
     find: vi.fn().mockReturnValue({
-      cursor: () => ({
-        [Symbol.asyncIterator]: () => ({
-          next: async () => ({ done: true, value: undefined }),
-        }),
-      }),
+      limit: () => ({ lean: () => Promise.resolve([]) }),
+      lean: () => Promise.resolve([]),
     }),
-    findOne: vi.fn().mockResolvedValue(null),
   };
+}
+
+/** vault-manager's record of every run reads as `status` (null: not started). */
+function makeVaultReconcileRun(status: 'running' | 'done' | null = 'done') {
+  const vaultReconcileRun =
+    mock<VaultResilienceLayerDeps['vaultReconcileRun']>();
+  vaultReconcileRun.findByRunId.mockImplementation((runId) => {
+    const common = {
+      runId,
+      scope: { kind: 'all' } as const,
+      isRebuild: true,
+      placedPageCount: 0,
+      startedAt: new Date(),
+    };
+    if (status === 'running') {
+      return Promise.resolve({ ...common, status: 'running' });
+    }
+    if (status === 'done') {
+      return Promise.resolve({
+        ...common,
+        status: 'done',
+        completedAt: new Date(),
+      });
+    }
+    return Promise.resolve(null);
+  });
+  return vaultReconcileRun;
 }
 
 function makeNamespaceMapper() {
@@ -93,9 +120,11 @@ function makeNamespaceMapper() {
   };
 }
 
-function makeConfigManager(): VaultResilienceLayerDeps['configManager'] {
+function makeConfigManager(
+  bootstrapOnStart: 'true' | 'false' | 'force' = 'true',
+): VaultResilienceLayerDeps['configManager'] {
   const config: Record<string, number | string> = {
-    'app:vaultBootstrapOnStart': 'true' as 'true' | 'false' | 'force',
+    'app:vaultBootstrapOnStart': bootstrapOnStart,
     'app:vaultBootstrapRetryMax': 5,
     'app:vaultBootstrapRetryBaseMs': 30_000,
     'app:vaultBootstrapRetryMaxMs': 1_800_000,
@@ -113,15 +142,19 @@ function makeConfigManager(): VaultResilienceLayerDeps['configManager'] {
   };
 }
 
-function makeDeps(): VaultResilienceLayerDeps {
+function makeDeps() {
   return {
     vaultSyncState: makeVaultSyncState(),
+    writeInstruction: vi.fn(async (_instruction: VaultInstruction) => true),
     vaultInstruction: makeVaultInstruction(),
-    pageModel: makePageModel(),
-    namespaceMapper: makeNamespaceMapper(),
+    vaultReconcileRun: makeVaultReconcileRun(),
+    driftDetector: {
+      pageModel: makePageModel(),
+      namespaceMapper: makeNamespaceMapper(),
+    },
     configManager: makeConfigManager(),
     createActivity: vi.fn().mockResolvedValue(undefined),
-  };
+  } satisfies VaultResilienceLayerDeps;
 }
 
 // ---------------------------------------------------------------------------
@@ -195,43 +228,19 @@ describe('createVaultResilienceLayer (resilience/index.ts barrel)', () => {
       expect(deps.vaultSyncState.findOneAndUpdate).toHaveBeenCalled();
     });
 
-    it('returns once every page has been read, without waiting for vault-manager to apply them', async () => {
-      const deps = makeDeps();
-      const page = {
-        _id: { toString: () => 'page-1' },
-        path: '/page-1',
-        revision: { toString: () => 'revision-1' },
-        grant: 1,
-        grantedGroups: [],
-        grantedUsers: [],
+    it('returns once the run waits for vault-manager, without waiting for the rebuild', async () => {
+      const deps = {
+        ...makeDeps(),
+        vaultReconcileRun: makeVaultReconcileRun(null),
       };
-      const pageModel = makePageModel();
-      pageModel.findOne.mockResolvedValue(page);
-      pageModel.find.mockReturnValue({
-        cursor: () => [page],
-      });
-      const namespaceMapper = makeNamespaceMapper();
-      namespaceMapper.computePageNamespaces.mockReturnValue({
-        current: ['public'],
-      });
-      // vault-manager has not applied the instruction until the test says so.
-      let applied = false;
-      const vaultInstruction = makeVaultInstruction();
-      vaultInstruction.findOne.mockImplementation(() =>
-        Promise.resolve({
-          _id: { toString: () => 'fake-id' },
-          processedAt: applied ? new Date() : null,
-        }),
-      );
-      const layer = createVaultResilienceLayer({
-        ...deps,
-        pageModel,
-        namespaceMapper,
-        vaultInstruction,
-      });
+      const layer = createVaultResilienceLayer(deps);
 
       await layer.initOnStartup();
 
+      expect(deps.writeInstruction).toHaveBeenCalledWith({
+        op: 'rebuild',
+        payload: { runId: expect.any(String) },
+      });
       expect(deps.vaultSyncState.updateOne).toHaveBeenCalledWith(
         { _id: 'singleton' },
         expect.objectContaining({
@@ -239,22 +248,46 @@ describe('createVaultResilienceLayer (resilience/index.ts barrel)', () => {
         }),
       );
       expect(deps.vaultSyncState.updateOne).not.toHaveBeenCalledWith(
-        { _id: 'singleton' },
+        expect.anything(),
         expect.objectContaining({
           $set: expect.objectContaining({ bootstrapState: 'done' }),
         }),
       );
+      await layer.stop();
+    });
 
-      // Let the background wait finish before the test ends.
-      applied = true;
+    it.each([
+      'false',
+      'true',
+    ] as const)('with VAULT_BOOTSTRAP_ON_START=%s, resumes waiting for a rebuild left in verifying without writing an instruction', async (bootstrapOnStart) => {
+      const deps = {
+        ...makeDeps(),
+        configManager: makeConfigManager(bootstrapOnStart),
+      };
+      deps.vaultSyncState.findOne.mockReturnValue({
+        lean: () =>
+          Promise.resolve({
+            _id: 'singleton',
+            bootstrapState: 'verifying',
+            bootstrapRunId: 'run-before-restart',
+          }),
+      });
+      const layer = createVaultResilienceLayer(deps);
+
+      await layer.initOnStartup();
+
       await vi.waitFor(() =>
         expect(deps.vaultSyncState.updateOne).toHaveBeenCalledWith(
-          { _id: 'singleton' },
+          expect.objectContaining({ bootstrapRunId: 'run-before-restart' }),
           expect.objectContaining({
             $set: expect.objectContaining({ bootstrapState: 'done' }),
           }),
         ),
       );
+      expect(deps.vaultReconcileRun.findByRunId).toHaveBeenCalledWith(
+        'run-before-restart',
+      );
+      expect(deps.writeInstruction).not.toHaveBeenCalled();
       await layer.stop();
     });
 

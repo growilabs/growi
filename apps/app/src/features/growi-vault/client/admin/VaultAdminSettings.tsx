@@ -58,7 +58,6 @@ interface VaultStatusData {
 
 interface ResilienceBootstrapStatus {
   state: BootstrapState;
-  cursor: string | null;
   startedAt: Date | null;
   completedAt: Date | null;
   totalEstimated: number | null;
@@ -358,11 +357,11 @@ const BootstrapStatusSection = ({
     isBootstrapInFlight && (data?.isStaleRunner ?? false);
   const isBootstrapRunning = isBootstrapInFlight && !isRunnerAbandoned;
   const processed = data?.processed ?? 0;
-  const totalEstimated = data?.totalEstimated ?? 0;
+  const totalEstimated = data?.totalEstimated ?? null;
 
   // Progress as a percentage, capped at 100.
   const progressPct =
-    isRunning && totalEstimated > 0
+    isRunning && totalEstimated != null && totalEstimated > 0
       ? Math.min(100, Math.round((processed / totalEstimated) * 100))
       : 0;
 

@@ -46,12 +46,22 @@ describe('decideReadiness', () => {
     ).toEqual({ kind: 'rebuild-required' });
   });
 
-  it('puts rebuild-required ahead of an unfinished bootstrap', () => {
+  it.each([
+    'running',
+    'verifying',
+  ])('reports a rebuild in flight (%s) ahead of the format version, which only the rebuild writes', (state) => {
     expect(
-      decideReadiness({
-        bootstrapState: 'running',
-        contentFormatVersion: null,
-      }),
+      decideReadiness({ bootstrapState: state, contentFormatVersion: null }),
+    ).toEqual({ kind: 'bootstrap-not-done', state });
+  });
+
+  it.each([
+    'pending',
+    'failed',
+    'done',
+  ])('puts rebuild-required ahead of a bootstrap that is %s', (state) => {
+    expect(
+      decideReadiness({ bootstrapState: state, contentFormatVersion: null }),
     ).toEqual({ kind: 'rebuild-required' });
   });
 });

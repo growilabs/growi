@@ -5,15 +5,26 @@ export type VaultReadiness =
   | { readonly kind: 'bootstrap-not-done'; readonly state: string }
   | { readonly kind: 'rebuild-required' };
 
+/** Bootstrap states in which a rebuild is under way. */
+const REBUILDING_STATES: readonly string[] = ['running', 'verifying'];
+
 /**
- * Decides whether clones are accepted. The format version is checked first:
- * while the stored content is in another format, the bootstrap state says
- * nothing about whether the content can be served.
+ * Decides whether clones are accepted. A rebuild under way comes first: only
+ * the rebuild writes the format version, so until it has, clients must hear
+ * that it is in progress (requirement 7.2). Otherwise the format version is
+ * checked before the bootstrap state, which says nothing about whether
+ * content in another format can be served.
  */
 export const decideReadiness = (input: {
   readonly bootstrapState: string | null;
   readonly contentFormatVersion: number | null | undefined;
 }): VaultReadiness => {
+  if (
+    input.bootstrapState != null &&
+    REBUILDING_STATES.includes(input.bootstrapState)
+  ) {
+    return { kind: 'bootstrap-not-done', state: input.bootstrapState };
+  }
   if (input.contentFormatVersion !== VAULT_PLACEMENT_FORMAT_VERSION) {
     return { kind: 'rebuild-required' };
   }
