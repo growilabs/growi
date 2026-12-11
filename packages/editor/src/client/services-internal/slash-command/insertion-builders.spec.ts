@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { CompletionContext } from '@codemirror/autocomplete';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
+import { syntaxTree } from '@codemirror/language';
 import { EditorSelection, EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { describe, expect, it } from 'vitest';
@@ -187,6 +188,52 @@ describe('bare list marker behaviour (Req 9)', () => {
       cursor: view.state.selection.main.head,
     };
   };
+
+  describe('when CodeMirror has only parsed the initial viewport', () => {
+    // Keep the slash beyond the initial parse without relying on CPU timings.
+    const prefix = 'Intro paragraph.\n\n'.repeat(200);
+
+    it('starts with a syntax tree that ends before the slash', () => {
+      const doc = `${prefix}- a\n  - foo /`;
+      const slashPos = doc.length - 1;
+      const view = createView(doc, slashPos);
+
+      expect(syntaxTree(view.state).length).toBeLessThan(slashPos);
+    });
+
+    it('keeps a new numbered marker at the same nesting level', () => {
+      const expected = `${prefix}- a\n  - foo \n  1. `;
+      const { text, cursor } = applyAtTrailingSlash(
+        `${prefix}- a\n  - foo /`,
+        lineMarkerInsertion('1. ', 'convert'),
+      );
+
+      expect(text).toBe(expected);
+      expect(cursor).toBe(expected.length);
+    });
+
+    it('uses the nested item prefix when adding a sibling from its continuation', () => {
+      const expected = `${prefix}- a\n  - foo\n    bar \n  - `;
+      const { text, cursor } = applyAtTrailingSlash(
+        `${prefix}- a\n  - foo\n    bar /`,
+        lineMarkerInsertion('- ', 'convert'),
+      );
+
+      expect(text).toBe(expected);
+      expect(cursor).toBe(expected.length);
+    });
+
+    it('keeps a new quote inside the item from a continuation line', () => {
+      const expected = `${prefix}- a\n  - foo\n    bar \n    > `;
+      const { text, cursor } = applyAtTrailingSlash(
+        `${prefix}- a\n  - foo\n    bar /`,
+        lineMarkerInsertion('> ', 'append'),
+      );
+
+      expect(text).toBe(expected);
+      expect(cursor).toBe(expected.length);
+    });
+  });
 
   describe('convert: list-type commands replace the item own marker', () => {
     it('turns a nested bullet item into a numbered one, keeping the indent', () => {

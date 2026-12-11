@@ -13,8 +13,20 @@ describe('escapeStringForMongoRegex', () => {
     );
   });
 
-  test('escapes hyphen as \\x2d (escape-string-regexp v5 behavior)', () => {
-    expect(escapeStringForMongoRegex('a-b')).toBe('a\\x2db');
+  test('keeps hyphen literal so MongoDB can use the whole literal as index prefix', () => {
+    expect(escapeStringForMongoRegex('a-b')).toBe('a-b');
+  });
+
+  test('emits no \\x or \\u sequence for hyphen and non-ASCII whitespace input', () => {
+    const escaped = escapeStringForMongoRegex('/a-b\u3000c-d');
+    expect(escaped).not.toContain('\\x');
+    expect(escaped).not.toContain('\\u');
+  });
+
+  test('a pattern built with a hyphen matches the literal prefix and not a near miss', () => {
+    const re = new RegExp(`^${escapeStringForMongoRegex('/a-b')}/`);
+    expect(re.test('/a-b/c')).toBe(true);
+    expect(re.test('/aXb/c')).toBe(false);
   });
 
   test('does NOT escape forward slash or ASCII space', () => {
