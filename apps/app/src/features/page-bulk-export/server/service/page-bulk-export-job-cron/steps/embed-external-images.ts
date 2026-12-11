@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { Transform } from 'node:stream';
+import { type Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
 import loggerFactory from '~/utils/logger';
@@ -27,18 +27,14 @@ const logger = loggerFactory(
 );
 
 /**
- * Every tag in the bulk-export renderer's output, reading each `"…"` as one
- * unit: attribute values are always double-quoted and keep `<` / `>` literally,
- * while text never contains a literal `<` (see research.md, the finding on
- * `<img>` in sanitized HTML). Consuming every tag, not only `<img`, keeps a
- * match from starting inside another element's attribute value, such as a link
- * title `"<img "`. Group 1 is set for `<img>` tags.
+ * Every tag, reading each `"…"` as one unit (see research.md, I12).
+ * Group 1 is set for `<img>` tags.
  */
 const TAG = /<(img\b)?(?:"[^"]*"|[^">])*>/g;
 
 /**
  * Inside one tag: the `src` value (groups 1 and 2), or any other quoted value,
- * which is skipped whole so that ` src="` inside e.g. `alt` is never taken.
+ * skipped whole (I12).
  */
 const SRC_OR_QUOTED_VALUE = /(\ssrc=")([^"]*)"|"[^"]*"/g;
 
@@ -209,6 +205,33 @@ function createByteLimiter(limit: number): {
   return { stream, bytes: () => received };
 }
 
+/** The result for an error caught while saving, once a job abort is ruled out. */
+const classifySaveError = (
+  err: unknown,
+  host: string,
+  {
+    timedOut,
+    maxBytes,
+    remainingTotalBytes,
+  }: {
+    readonly timedOut: boolean;
+    readonly maxBytes: number;
+    readonly remainingTotalBytes: number;
+  },
+): SaveExternalImageResult => {
+  if (timedOut) return { ok: false, reason: 'timeout', host };
+  if (err instanceof SizeLimitExceededError) {
+    // When the remaining total is the tighter bound, the image may well fit
+    // the per-image limit: the total is what ran out
+    const reason =
+      maxBytes <= remainingTotalBytes ? 'too_large' : 'limit_total';
+    return { ok: false, reason, host };
+  }
+  // SkipReason has no value for a disk error, which also lands here: the
+  // cause tells them apart
+  return { ok: false, reason: 'network_error', host, cause: err };
+};
+
 /**
  * Fetch `url` and save it in `assetsDir` under `toExternalAssetFileName`,
  * streaming the body to disk. Any failure drops this image only, except a job
@@ -228,64 +251,47 @@ export async function saveExternalImage(
 ): Promise<SaveExternalImageResult> {
   jobSignal.throwIfAborted();
   const signal = AbortSignal.any([jobSignal, AbortSignal.timeout(timeoutMs)]);
-  const skipped = (
-    reason: SkipReason,
-    host: string,
-  ): SaveExternalImageResult => ({ ok: false, reason, host });
-  /** The result for a caught `err`, once a job abort has been ruled out. */
-  const failed = (err: unknown, host: string): SaveExternalImageResult => {
-    if (signal.aborted) return skipped('timeout', host);
-    if (err instanceof SizeLimitExceededError) {
-      // When the remaining total is the tighter bound, the image may well fit
-      // the per-image limit: the total is what ran out
-      return skipped(
-        maxBytes <= remainingTotalBytes ? 'too_large' : 'limit_total',
-        host,
-      );
-    }
-    // SkipReason has no value for a disk error, which also lands here: the
-    // cause tells them apart
-    return { ok: false, reason: 'network_error', host, cause: err };
-  };
-
-  let fetched: FetchImageResult;
+  let host = url.hostname;
+  let body: Readable | undefined;
+  let partPath: string | undefined;
   try {
     // Before the fetch: no await may come between the body's arrival and the
     // pipeline, or an error the body emits meanwhile has no listener
     await fs.promises.mkdir(assetsDir, { recursive: true });
     signal.throwIfAborted();
-    fetched = await fetchImage(url, signal);
-  } catch (err) {
-    if (jobSignal.aborted) throw jobSignal.reason;
-    return failed(err, url.hostname);
-  }
-  if (!fetched.ok) {
-    return skipped(fetched.reason, fetched.host);
-  }
+    const fetched = await fetchImage(url, signal);
+    host = fetched.host;
+    if (!fetched.ok) {
+      return { ok: false, reason: fetched.reason, host };
+    }
+    body = fetched.body;
 
-  const { body, host } = fetched;
-  const fileName = toExternalAssetFileName(url.href, fetched.contentType);
-  if (fileName == null) {
-    body.destroy();
-    return skipped('unsupported_type', host);
-  }
-
-  const filePath = path.join(assetsDir, fileName);
-  const partPath = `${filePath}.part`;
-  const limiter = createByteLimiter(Math.min(maxBytes, remainingTotalBytes));
-  try {
+    const fileName = toExternalAssetFileName(url.href, fetched.contentType);
+    if (fileName == null) {
+      body.destroy();
+      return { ok: false, reason: 'unsupported_type', host };
+    }
+    const filePath = path.join(assetsDir, fileName);
+    partPath = `${filePath}.part`;
+    const limiter = createByteLimiter(Math.min(maxBytes, remainingTotalBytes));
     await pipeline(body, limiter.stream, fs.createWriteStream(partPath), {
       signal,
     });
     await fs.promises.rename(partPath, filePath);
+    return { ok: true, filePath, bytes: limiter.bytes() };
   } catch (err) {
-    body.destroy();
+    body?.destroy();
     // A failed cleanup must not replace the outcome: only a job abort rejects
-    await fs.promises.rm(partPath, { force: true }).catch(() => {});
+    if (partPath != null) {
+      await fs.promises.rm(partPath, { force: true }).catch(() => {});
+    }
     if (jobSignal.aborted) throw jobSignal.reason;
-    return failed(err, host);
+    return classifySaveError(err, host, {
+      timedOut: signal.aborted,
+      maxBytes,
+      remainingTotalBytes,
+    });
   }
-  return { ok: true, filePath, bytes: limiter.bytes() };
 }
 
 export type ExternalImageEmbedder = {
@@ -294,7 +300,7 @@ export type ExternalImageEmbedder = {
 };
 
 type SavedAssets = {
-  readonly filePathByStem: ReadonlyMap<string, string>;
+  readonly pathByStem: Map<string, string>;
   readonly totalBytes: number;
 };
 
@@ -304,14 +310,14 @@ type SavedAssets = {
  * Unfinished `.part` files are deleted.
  */
 async function collectSavedAssets(assetsDir: string): Promise<SavedAssets> {
-  const filePathByStem = new Map<string, string>();
+  const pathByStem = new Map<string, string>();
   let totalBytes = 0;
   let entries: fs.Dirent[];
   try {
     entries = await fs.promises.readdir(assetsDir, { withFileTypes: true });
   } catch (err) {
     if (err instanceof Error && 'code' in err && err.code === 'ENOENT') {
-      return { filePathByStem, totalBytes };
+      return { pathByStem, totalBytes };
     }
     throw err;
   }
@@ -327,9 +333,9 @@ async function collectSavedAssets(assetsDir: string): Promise<SavedAssets> {
     }
     const { size } = await fs.promises.stat(filePath);
     totalBytes += size;
-    filePathByStem.set(path.parse(entry.name).name, filePath);
+    pathByStem.set(path.parse(entry.name).name, filePath);
   }
-  return { filePathByStem, totalBytes };
+  return { pathByStem, totalBytes };
 }
 
 /**
@@ -342,9 +348,8 @@ const describeCause = (cause: unknown): Record<string, unknown> | undefined =>
     : undefined;
 
 /**
- * Embedder for one run of one export job. It keeps, for that run only, the
- * outcome for each URL and the job's image count and total size, so that no
- * URL is fetched twice and the limits hold across pages.
+ * Embedder for one run of one export job: no URL is fetched twice, and the
+ * limits hold across pages.
  */
 export async function createExternalImageEmbedder({
   outputDir,
@@ -361,12 +366,11 @@ export async function createExternalImageEmbedder({
   readonly signal: AbortSignal;
 }): Promise<ExternalImageEmbedder> {
   const assetsDir = path.join(outputDir, ASSETS_DIRNAME);
-  const saved = await collectSavedAssets(assetsDir);
-
-  /** asset file path, or `undefined` for a fetch that saved nothing */
-  const outcomeByHref = new Map<string, string | undefined>();
-  let attempts = saved.filePathByStem.size;
-  let totalBytes = saved.totalBytes;
+  const { pathByStem, totalBytes: savedTotalBytes } =
+    await collectSavedAssets(assetsDir);
+  const failedHrefs = new Set<string>();
+  let attempts = pathByStem.size;
+  let totalBytes = savedTotalBytes;
   let limitReached = false;
 
   const fetchExternalImage: FetchExternalImage = (url, fetchSignal) =>
@@ -388,7 +392,7 @@ export async function createExternalImageEmbedder({
     );
   };
 
-  /** Stops all later fetches in this job; logged once, as it happens once. */
+  /** Stops all later fetches in this job, so it warns once. */
   const reachLimit = (
     reason: 'limit_count' | 'limit_total',
     host: string,
@@ -401,18 +405,17 @@ export async function createExternalImageEmbedder({
   };
 
   const resolve = async (url: URL): Promise<string | undefined> => {
-    // Checked before the memo and never recorded in it, so that the memo
-    // holds fetched or saved URLs only and stays bounded by the job limits
+    // Never recorded, so that what is recorded stays bounded by the job limits
     if (!isHostAllowed(url.hostname, settings.allowedHosts)) {
       warnSkipped('not_allowed', url.hostname);
       return undefined;
     }
-    if (outcomeByHref.has(url.href)) {
-      return outcomeByHref.get(url.href);
+    if (failedHrefs.has(url.href)) {
+      return undefined;
     }
-    const savedPath = saved.filePathByStem.get(toExternalAssetStem(url.href));
+    const stem = toExternalAssetStem(url.href);
+    const savedPath = pathByStem.get(stem);
     if (savedPath != null) {
-      outcomeByHref.set(url.href, savedPath);
       return savedPath;
     }
     // Limits stop fetching only: what is already saved is still embedded
@@ -444,11 +447,11 @@ export async function createExternalImageEmbedder({
       } else {
         warnSkipped(result.reason, result.host, result.cause);
       }
-      outcomeByHref.set(url.href, undefined);
+      failedHrefs.add(url.href);
       return undefined;
     }
     totalBytes += result.bytes;
-    outcomeByHref.set(url.href, result.filePath);
+    pathByStem.set(stem, result.filePath);
     return result.filePath;
   };
 

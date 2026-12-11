@@ -2,7 +2,7 @@ import { BlockList, isIP } from 'node:net';
 
 import { isCloudMetadataAddress } from '~/server/util/cloud-metadata-address';
 
-export type AddressClass = 'public' | 'private' | 'forbidden';
+type AddressClass = 'public' | 'private' | 'forbidden';
 
 export type AddressPolicy = (address: string) => boolean;
 
@@ -75,7 +75,7 @@ const globalUnicast = toBlockList([['2000::', 3]], 'ipv6');
  * Classify an IP address as returned by DNS or as the bare hostname of a URL
  * (without brackets). Anything that is not an IP address is 'forbidden'.
  */
-export const classifyAddress = (address: string): AddressClass => {
+const classifyAddress = (address: string): AddressClass => {
   const family = isIP(address);
   if (family === 0) return 'forbidden';
 

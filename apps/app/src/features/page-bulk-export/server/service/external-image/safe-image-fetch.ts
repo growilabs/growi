@@ -143,8 +143,8 @@ const pinnedLookup =
   };
 
 /**
- * Resolves with the response, or `undefined` on a network failure.
- * Rejects with `signal.reason` when `signal` aborts before the response.
+ * Resolves with the response, or `undefined` when the request ends without one,
+ * an abort before the response included.
  */
 const sendRequest = (
   url: URL,
@@ -152,30 +152,23 @@ const sendRequest = (
   addresses: readonly ResolvedAddress[],
   signal: AbortSignal,
 ): Promise<IncomingMessage | undefined> =>
-  new Promise((resolve, reject) => {
+  new Promise((resolve) => {
     const isHttps = url.protocol === 'https:';
-    const requestOptions: https.RequestOptions = {
+    const request: typeof https.request = isHttps
+      ? https.request
+      : http.request;
+    const req = request({
       host,
       port: url.port === '' ? undefined : Number(url.port),
       path: `${url.pathname}${url.search}`,
       headers: REQUEST_HEADERS,
       lookup: pinnedLookup(addresses),
-    };
-    const req = isHttps
-      ? https.request({ ...requestOptions, agent: httpsAgent })
-      : http.request({ ...requestOptions, agent: httpAgent });
+      agent: isHttps ? httpsAgent : httpAgent,
+      signal,
+    });
 
-    const onAbort = () => {
-      req.destroy();
-      reject(signal.reason);
-    };
-    signal.addEventListener('abort', onAbort, { once: true });
-
-    const settleAsNetworkError = () => {
-      signal.removeEventListener('abort', onAbort);
-      // No-op once the response has resolved the promise
-      resolve(undefined);
-    };
+    // No-op once the response has resolved the promise
+    const settleAsNetworkError = () => resolve(undefined);
     // Stays attached for the request's lifetime: a late socket error must
     // not become an unhandled 'error' event.
     req.on('error', settleAsNetworkError);
@@ -184,7 +177,7 @@ const sendRequest = (
     req.on('close', settleAsNetworkError);
 
     req.on('response', (res) => {
-      signal.removeEventListener('abort', onAbort);
+      // The request's signal alone fails the body with ECONNRESET, not the reason
       const destroyBody = () => res.destroy(signal.reason);
       signal.addEventListener('abort', destroyBody, { once: true });
       res.once('close', () => signal.removeEventListener('abort', destroyBody));
@@ -220,7 +213,7 @@ export async function fetchImage(
     const vetted = await vetAddresses(connectHost, options);
     if (!vetted.ok) return failed(vetted.reason);
 
-    // An abort listener added to an already-aborted signal never fires
+    // The request is not sent at all once aborted
     signal.throwIfAborted();
     const res = await sendRequest(
       current,

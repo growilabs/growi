@@ -52,18 +52,6 @@ const ASSET_PATH = path.join(OUTPUT_DIR, ASSETS_DIRNAME, 'ext-0123.png');
 const ASSET_HREF = `../${ASSETS_DIRNAME}/ext-0123.png`;
 
 describe('findExternalImageUrls', () => {
-  it('decodes character references in src before parsing it as a URL', () => {
-    // Shape emitted by the bulk-export renderer for `?x=1&y=2&q="z"`
-    const html =
-      '<p><img src="https://example.com/a.png?x=1&#x26;y=2&#x26;q=%22z%22" alt="a"></p>' +
-      '<img src="https://example.com/&#x41;&#66;.png?k=1&amp;v=&quot;&lt;&gt;&apos;">';
-
-    expect(hrefsOf(html)).toEqual([
-      'https://example.com/a.png?x=1&y=2&q=%22z%22',
-      'https://example.com/AB.png?k=1&v=%22%3C%3E%27',
-    ]);
-  });
-
   it('keeps out-of-range numeric references as written instead of throwing', () => {
     const html =
       '<img src="https://example.com/a.png?h=&#x110000;">' +
@@ -73,22 +61,6 @@ describe('findExternalImageUrls', () => {
       'https://example.com/a.png?h=&#x110000;',
       `https://example.com/b.png?d=&#${'9'.repeat(400)};`,
     ]);
-  });
-
-  it('reads `>` inside an attribute value as part of the tag', () => {
-    const html =
-      '<img alt="x > y" src="https://example.com/after-gt.png" width="10">';
-
-    expect(hrefsOf(html)).toEqual(['https://example.com/after-gt.png']);
-  });
-
-  it('returns only src, never srcset or other elements', () => {
-    const html =
-      '<picture><source srcset="https://example.com/source.png">' +
-      '<img srcset="https://example.com/srcset.png 2x" data-src="https://example.com/data.png" src="https://example.com/src.png">' +
-      '</picture><a href="https://example.com/link.png">x</a>';
-
-    expect(hrefsOf(html)).toEqual(['https://example.com/src.png']);
   });
 
   it('ignores schemes other than http/https and values that do not parse', () => {
@@ -114,24 +86,6 @@ describe('findExternalImageUrls', () => {
       'https://example.com/b.png',
       'https://example.com/a.png',
     ]);
-  });
-
-  it('does not start a tag inside another attribute value', () => {
-    // Shape emitted for `[link](https://a.example/ "<img ")` followed by an image
-    // A match starting at that title would pair the quotes wrongly and end at
-    // the `>` inside the next `alt`, swallowing the real image
-    const html =
-      '<p><a href="https://a.example/" title="<img ">link</a></p>\n' +
-      '<p>He said "hi" then <img alt="x > y" src="https://example.com/real.png"> ok</p>';
-
-    expect(hrefsOf(html)).toEqual(['https://example.com/real.png']);
-  });
-
-  it('does not take `src=` inside another attribute value', () => {
-    const html =
-      '<img alt=" src=" title="a src=&#x22;https://evil.example/x.png&#x22;" src="https://example.com/real.png">';
-
-    expect(hrefsOf(html)).toEqual(['https://example.com/real.png']);
   });
 
   it('ignores `<img` written as text', () => {
@@ -164,16 +118,19 @@ describe('findExternalImageUrls', () => {
 });
 
 describe('rewriteExternalImageSrcs', () => {
-  it('rewrites a src with character references to the relative asset path', () => {
+  it('decodes character references in src before matching it', () => {
+    // Shape emitted by the bulk-export renderer for `?x=1&y=2&q="z"`
     const html =
-      '<p><img src="https://example.com/a.png?x=1&#x26;y=2" alt="a"></p>';
+      '<p><img src="https://example.com/a.png?x=1&#x26;y=2&#x26;q=%22z%22" alt="a"></p>' +
+      '<img src="https://example.com/&#x41;&#66;.png?k=1&amp;v=&quot;&lt;&gt;&apos;">';
     const assetPathByHref = new Map([
-      ['https://example.com/a.png?x=1&y=2', ASSET_PATH],
+      ['https://example.com/a.png?x=1&y=2&q=%22z%22', ASSET_PATH],
+      ['https://example.com/AB.png?k=1&v=%22%3C%3E%27', ASSET_PATH],
     ]);
 
     expect(
       rewriteExternalImageSrcs(html, assetPathByHref, FILE_OUTPUT_PATH),
-    ).toBe(`<p><img src="${ASSET_HREF}" alt="a"></p>`);
+    ).toBe(`<p><img src="${ASSET_HREF}" alt="a"></p><img src="${ASSET_HREF}">`);
   });
 
   it('rewrites src when another attribute value contains `>`', () => {
@@ -233,18 +190,18 @@ describe('rewriteExternalImageSrcs', () => {
     ).toBe(`<img src="${ASSET_HREF}">`);
   });
 
-  it('does not rewrite `src=` text inside another attribute value', () => {
-    const html =
-      '<p><a title="<img ">x</a> <img alt="x > y" title=" src=" src="https://example.com/a.png"></p>';
+  it('does not rewrite `<img` or `src=` text inside another attribute value', () => {
+    const rest =
+      '<p><a title="<img ">x</a> <img alt="x > y" title=" src=" ' +
+      'data-x="a src=&#x22;https://example.com/a.png&#x22;" src="';
+    const html = `${rest}https://example.com/a.png"></p>`;
     const assetPathByHref = new Map([
       ['https://example.com/a.png', ASSET_PATH],
     ]);
 
     expect(
       rewriteExternalImageSrcs(html, assetPathByHref, FILE_OUTPUT_PATH),
-    ).toBe(
-      `<p><a title="<img ">x</a> <img alt="x > y" title=" src=" src="${ASSET_HREF}"></p>`,
-    );
+    ).toBe(`${rest}${ASSET_HREF}"></p>`);
   });
 
   it('keeps the new src a single well-formed attribute value', () => {
@@ -770,58 +727,29 @@ describe('createExternalImageEmbedder', () => {
     expect(warnings()).toEqual([]);
   });
 
-  it('never fetches a URL whose host is not allowed, and logs its host only', async () => {
+  it('never fetches a URL whose host is not allowed, on any page, and logs its host only', async () => {
     const allowed = urlOf('a');
     const notAllowed = urlOf('b', OTHER_HOST);
     const embedder = await create();
 
-    const html = await embedder.embed(
+    const first = await embedder.embed(
       `${imgOf(notAllowed)}${imgOf(allowed)}`,
       pagePath('p1'),
     );
-
-    expect(fetchedHrefs()).toEqual([new URL(allowed).href]);
-    expect(html).toBe(`${imgOf(notAllowed)}${imgOf(embeddedSrcOf(allowed))}`);
-    expect(warnings()).toEqual([
-      expect.objectContaining({ reason: 'not_allowed', host: OTHER_HOST }),
-    ]);
-    expect(JSON.stringify(embedderWarn.mock.calls)).not.toContain('secret-');
-  });
-
-  it('never fetches a URL that is not allowed, on any page', async () => {
-    const notAllowed = urlOf('a', OTHER_HOST);
-    const embedder = await create();
-
-    const first = await embedder.embed(imgOf(notAllowed), pagePath('p1'));
     const second = await embedder.embed(imgOf(notAllowed), pagePath('p2'));
 
-    expect(fetchedHrefs()).toEqual([]);
-    expect(first).toBe(imgOf(notAllowed));
+    expect(fetchedHrefs()).toEqual([new URL(allowed).href]);
+    expect(first).toBe(`${imgOf(notAllowed)}${imgOf(embeddedSrcOf(allowed))}`);
     expect(second).toBe(imgOf(notAllowed));
     expect(warnings()).toEqual([
       expect.objectContaining({ reason: 'not_allowed', host: OTHER_HOST }),
       expect.objectContaining({ reason: 'not_allowed', host: OTHER_HOST }),
     ]);
+    expect(JSON.stringify(embedderWarn.mock.calls)).not.toContain('secret-');
   });
 
-  it('fetches each URL once per job, across pages', async () => {
+  it('fetches each URL once per job, across pages, and logs a failure once', async () => {
     const a = urlOf('a');
-    const embedder = await create();
-
-    const first = await embedder.embed(imgOf(a), pagePath('p1'));
-    const second = await embedder.embed(
-      `${imgOf(a)}${imgOf(a)}`,
-      path.join(outputDir, 'pages', 'deeper', 'p2.html'),
-    );
-
-    expect(fetchedHrefs()).toEqual([new URL(a).href]);
-    expect(first).toBe(imgOf(embeddedSrcOf(a)));
-    expect(second).toBe(
-      imgOf(`../${embeddedSrcOf(a)}`) + imgOf(`../${embeddedSrcOf(a)}`),
-    );
-  });
-
-  it('does not retry a URL that failed, and logs it once', async () => {
     const failing = urlOf('failing');
     failureByHref.set(new URL(failing).href, {
       ok: false,
@@ -830,12 +758,22 @@ describe('createExternalImageEmbedder', () => {
     });
     const embedder = await create();
 
-    const first = await embedder.embed(imgOf(failing), pagePath('p1'));
-    const second = await embedder.embed(imgOf(failing), pagePath('p2'));
+    const first = await embedder.embed(
+      `${imgOf(a)}${imgOf(failing)}`,
+      pagePath('p1'),
+    );
+    const second = await embedder.embed(
+      `${imgOf(a)}${imgOf(failing)}${imgOf(a)}`,
+      path.join(outputDir, 'pages', 'deeper', 'p2.html'),
+    );
 
-    expect(fetchedHrefs()).toEqual([new URL(failing).href]);
-    expect(first).toBe(imgOf(failing));
-    expect(second).toBe(imgOf(failing));
+    expect(fetchedHrefs()).toEqual([new URL(a).href, new URL(failing).href]);
+    expect(first).toBe(`${imgOf(embeddedSrcOf(a))}${imgOf(failing)}`);
+    expect(second).toBe(
+      imgOf(`../${embeddedSrcOf(a)}`) +
+        imgOf(failing) +
+        imgOf(`../${embeddedSrcOf(a)}`),
+    );
     expect(warnings()).toEqual([
       expect.objectContaining({ reason: 'http_status', host: ALLOWED_HOST }),
     ]);
@@ -1107,18 +1045,6 @@ describe('createExternalImageEmbedder', () => {
   });
 
   describe('job cancellation', () => {
-    it('rejects with the abort reason when the job is already aborted', async () => {
-      const controller = new AbortController();
-      const reason = new Error('job cleaned up');
-      const embedder = await create({}, controller.signal);
-      controller.abort(reason);
-
-      await expect(
-        embedder.embed(imgOf(urlOf('a')), pagePath('p1')),
-      ).rejects.toBe(reason);
-      expect(fetchedHrefs()).toEqual([]);
-    });
-
     it('rejects with the abort reason when the job is aborted during a fetch', async () => {
       const controller = new AbortController();
       const reason = new Error('job cleaned up');

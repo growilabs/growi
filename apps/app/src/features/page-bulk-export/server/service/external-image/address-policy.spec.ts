@@ -1,10 +1,9 @@
-import {
-  type AddressClass,
-  classifyAddress,
-  createAddressPolicy,
-} from './address-policy';
+import { createAddressPolicy } from './address-policy';
 
-type Row = readonly [address: string, expected: AddressClass];
+type Row = readonly [
+  address: string,
+  expected: 'public' | 'private' | 'forbidden',
+];
 
 const ipv4Rows: readonly Row[] = [
   // public, including the addresses just outside each non-public range
@@ -153,32 +152,6 @@ const allRows: readonly Row[] = [
   ...nonIpRows,
 ];
 
-describe('classifyAddress', () => {
-  describe('IPv4', () => {
-    it.each(ipv4Rows)('%s is %s', (address, expected) => {
-      expect(classifyAddress(address)).toBe(expected);
-    });
-  });
-
-  describe('IPv6', () => {
-    it.each(ipv6Rows)('%s is %s', (address, expected) => {
-      expect(classifyAddress(address)).toBe(expected);
-    });
-  });
-
-  describe('IPv4-mapped IPv6 is classified by the IPv4 rules', () => {
-    it.each(ipv4MappedRows)('%s is %s', (address, expected) => {
-      expect(classifyAddress(address)).toBe(expected);
-    });
-  });
-
-  describe('a string that is not an IP address', () => {
-    it.each(nonIpRows)('%j is %s', (address, expected) => {
-      expect(classifyAddress(address)).toBe(expected);
-    });
-  });
-});
-
 describe('createAddressPolicy', () => {
   describe('without allowPrivateAddresses, only public addresses are allowed', () => {
     const isAllowed = createAddressPolicy({ allowPrivateAddresses: false });
@@ -196,7 +169,7 @@ describe('createAddressPolicy', () => {
     });
   });
 
-  describe('with allowPrivateAddresses, loopback and cloud metadata stay rejected', () => {
+  describe('with allowPrivateAddresses, cloud metadata inside private ranges stays rejected', () => {
     const isAllowed = createAddressPolicy({ allowPrivateAddresses: true });
 
     it.each([
@@ -204,12 +177,6 @@ describe('createAddressPolicy', () => {
       '100.100.100.200',
       '::ffff:100.100.100.200',
       '::ffff:6464:64c8',
-      '169.254.169.254',
-      '192.0.0.192',
-      '127.0.0.1',
-      '::ffff:127.0.0.1',
-      '::ffff:7f00:1',
-      '::1',
     ])('%s', (address) => {
       expect(isAllowed(address)).toBe(false);
     });

@@ -150,20 +150,17 @@ describe('isHostAllowed', () => {
   });
 
   describe('host entries (8.1)', () => {
-    it('matches the same host regardless of letter case', () => {
-      expect(allowed('https://example.com/a.png', ['example.com'])).toBe(true);
-      expect(allowed('https://EXAMPLE.com/a.png', ['example.com'])).toBe(true);
-      expect(allowed('https://example.com/a.png', ['Example.COM'])).toBe(true);
-    });
-
-    it('does not restrict by scheme or port', () => {
-      expect(allowed('http://example.com:8080/a.png', ['example.com'])).toBe(
-        true,
-      );
-    });
-
-    it('matches the host written with a trailing dot', () => {
-      expect(allowed('https://example.com./a.png', ['example.com'])).toBe(true);
+    it.each([
+      ['https://example.com/a.png', 'example.com'],
+      // letter case
+      ['https://EXAMPLE.com/a.png', 'example.com'],
+      ['https://example.com/a.png', 'Example.COM'],
+      // scheme and port do not restrict
+      ['http://example.com:8080/a.png', 'example.com'],
+      // trailing dot
+      ['https://example.com./a.png', 'example.com'],
+    ])('matches %s against the same host %j', (url, entry) => {
+      expect(allowed(url, [entry])).toBe(true);
     });
 
     it('does not match other hosts, subdomains or parent domains', () => {
@@ -223,31 +220,24 @@ describe('isHostAllowed', () => {
   });
 
   describe('internationalized domain names (8.5)', () => {
-    it('matches a host entry written in Unicode or in ASCII against either form of URL', () => {
-      for (const entry of ['日本語.jp', 'xn--wgv71a119e.jp']) {
-        expect(allowed('https://日本語.jp/a.png', [entry])).toBe(true);
-        expect(allowed('https://xn--wgv71a119e.jp/a.png', [entry])).toBe(true);
-      }
-    });
-
-    it('matches a wildcard under an internationalized domain', () => {
-      expect(allowed('https://a.日本語.jp/a.png', ['*.日本語.jp'])).toBe(true);
-      expect(allowed('https://a.b.日本語.jp/a.png', ['*.日本語.jp'])).toBe(
-        false,
-      );
-      expect(allowed('https://日本語.jp/a.png', ['*.日本語.jp'])).toBe(false);
-    });
-
     // Node only refuses to expand "*" inside an "xn--" label of the pattern
     // (e.g. "xn--*"), which the parser already rejects. A leading "*." label
     // does match an internationalized label of the host.
-    it('lets a leading "*." match an internationalized label', () => {
-      expect(allowed('https://画像.example.com/a.png', ['*.example.com'])).toBe(
-        true,
-      );
-      expect(
-        allowed('https://xn--o1qu10g.example.com/a.png', ['*.example.com']),
-      ).toBe(true);
+    it.each([
+      // host entry, in Unicode or in ASCII, against either form of URL
+      ['https://日本語.jp/a.png', '日本語.jp', true],
+      ['https://xn--wgv71a119e.jp/a.png', '日本語.jp', true],
+      ['https://日本語.jp/a.png', 'xn--wgv71a119e.jp', true],
+      ['https://xn--wgv71a119e.jp/a.png', 'xn--wgv71a119e.jp', true],
+      // wildcard under an internationalized domain
+      ['https://a.日本語.jp/a.png', '*.日本語.jp', true],
+      ['https://a.b.日本語.jp/a.png', '*.日本語.jp', false],
+      ['https://日本語.jp/a.png', '*.日本語.jp', false],
+      // leading "*." against an internationalized label
+      ['https://画像.example.com/a.png', '*.example.com', true],
+      ['https://xn--o1qu10g.example.com/a.png', '*.example.com', true],
+    ])('%s against %j is %s', (url, entry, expected) => {
+      expect(allowed(url, [entry])).toBe(expected);
     });
   });
 

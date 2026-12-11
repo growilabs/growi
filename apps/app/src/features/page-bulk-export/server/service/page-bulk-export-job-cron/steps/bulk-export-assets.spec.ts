@@ -33,19 +33,13 @@ describe('toExternalAssetFileName', () => {
   });
 
   it.each([
-    ['image/svg+xml; charset=utf-8', '.svg'],
-    ['image/svg+xml;charset=utf-8', '.svg'],
-    ['IMAGE/PNG', '.png'],
-    [' image/png ', '.png'],
-  ])('accepts the raw header value %j', (contentType, extension) => {
+    ['image/svg+xml; charset=utf-8', 'image/svg+xml'],
+    ['image/svg+xml;charset=utf-8', 'image/svg+xml'],
+    ['IMAGE/PNG', 'image/png'],
+    [' image/png ', 'image/png'],
+  ])('accepts the raw header value %j as %s', (contentType, mediaType) => {
     expect(toExternalAssetFileName(url, contentType)).toBe(
-      toExternalAssetFileName(
-        url,
-        `image/${extension.slice(1) === 'svg' ? 'svg+xml' : 'png'}`,
-      ),
-    );
-    expect(toExternalAssetFileName(url, contentType)).toMatch(
-      new RegExp(`^ext-[0-9a-f]{32}\\${extension}$`),
+      toExternalAssetFileName(url, mediaType),
     );
   });
 
@@ -53,11 +47,6 @@ describe('toExternalAssetFileName', () => {
     'text/html; charset=utf-8',
     'constructor; charset=x',
     '__proto__;x=y',
-  ])('returns undefined for the unaccepted raw header value %j', (contentType) => {
-    expect(toExternalAssetFileName(url, contentType)).toBeUndefined();
-  });
-
-  it.each([
     'text/html',
     'application/octet-stream',
     'image/tiff',

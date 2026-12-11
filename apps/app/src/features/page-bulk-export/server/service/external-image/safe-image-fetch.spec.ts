@@ -278,11 +278,15 @@ describe('fetchImage', () => {
       expect(server.requests).toHaveLength(1);
     });
 
-    it('applies the address check to a host written as an IPv4 address', async () => {
+    it.each([
+      ['an IPv4 address', '127.0.0.1'],
+      // 2130706433 is 127.0.0.1
+      ['an IPv4 number', '2130706433'],
+    ])('applies the address check to a host written as %s', async (_label, host) => {
       const server = await startServer(servePng);
 
-      const result = await fetchWith(`http://127.0.0.1:${server.port}/`, {
-        isAllowedAddress: () => false,
+      const result = await fetchWith(`http://${host}:${server.port}/`, {
+        isAllowedAddress: (address) => address !== '127.0.0.1',
       });
 
       expect(result).toEqual({
@@ -290,18 +294,6 @@ describe('fetchImage', () => {
         reason: 'non_public_address',
         host: '127.0.0.1',
       });
-      expect(server.requests).toEqual([]);
-    });
-
-    it('applies the address check to a host written as an IPv4 number', async () => {
-      const server = await startServer(servePng);
-
-      // 2130706433 is 127.0.0.1
-      const result = await fetchWith(`http://2130706433:${server.port}/`, {
-        isAllowedAddress: (address) => address !== '127.0.0.1',
-      });
-
-      expect(result).toMatchObject({ ok: false, reason: 'non_public_address' });
       expect(server.requests).toEqual([]);
     });
 

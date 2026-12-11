@@ -170,37 +170,30 @@ describe('external image allowed hosts in the app-settings routes', () => {
   });
 
   describe('PUT /page-bulk-export-settings', () => {
-    it('saves the list so that GET returns it', async () => {
-      const hosts = ['images.example.com', '*.cdn.example.net', '203.0.113.5'];
+    it('saves each entry in its normalized form, so that PUT and GET return it', async () => {
+      const normalized = [
+        'images.example.com',
+        '*.xn--bcher-kva.example',
+        '2001:db8::1',
+        '203.0.113.5',
+      ];
 
       const res = await put({
-        ...validBody,
-        externalImageAllowedHosts: hosts,
-      }).expect(200);
-
-      expect(res.body.responseParams.externalImageAllowedHosts).toEqual(hosts);
-      expect(
-        (await getAppSettings()).bulkExportExternalImageAllowedHosts,
-      ).toEqual(hosts);
-    });
-
-    it('stores each entry in its normalized form', async () => {
-      await put({
         ...validBody,
         externalImageAllowedHosts: [
           '  Images.Example.COM ',
           '*.Bücher.example',
           '2001:DB8:0:0:0:0:0:1',
+          '203.0.113.5',
         ],
       }).expect(200);
 
+      expect(res.body.responseParams.externalImageAllowedHosts).toEqual(
+        normalized,
+      );
       expect(
         (await getAppSettings()).bulkExportExternalImageAllowedHosts,
-      ).toEqual([
-        'images.example.com',
-        '*.xn--bcher-kva.example',
-        '2001:db8::1',
-      ]);
+      ).toEqual(normalized);
     });
 
     it('lets other instances reload the saved settings', async () => {
@@ -300,11 +293,15 @@ describe('external image allowed hosts in the app-settings routes', () => {
         envVarsLocked = true;
       });
 
-      it('refuses a request that sends the list with 409 and saves nothing', async () => {
+      it.each([
+        ['a list', ['images.example.com']],
+        ['an empty list', []],
+        ['null', null],
+      ])('refuses a request that sends %s with 409 and saves nothing', async (_label, externalImageAllowedHosts) => {
         const res = await put({
           isBulkExportPagesEnabled: false,
           bulkExportDownloadExpirationSeconds: 3600,
-          externalImageAllowedHosts: ['images.example.com'],
+          externalImageAllowedHosts,
         }).expect(409);
 
         expect(res.body.errors[0].code).toBe('config_locked_by_env_vars');
@@ -320,18 +317,6 @@ describe('external image allowed hosts in the app-settings routes', () => {
             ConfigSource.db,
           ),
         ).toBeUndefined();
-      });
-
-      it.each([
-        ['an empty list', []],
-        ['null', null],
-      ])('refuses %s with 409 too', async (_label, externalImageAllowedHosts) => {
-        const res = await put({
-          ...validBody,
-          externalImageAllowedHosts,
-        }).expect(409);
-
-        expect(res.body.errors[0].code).toBe('config_locked_by_env_vars');
       });
 
       it('answers 409 before checking the rest of the body', async () => {
