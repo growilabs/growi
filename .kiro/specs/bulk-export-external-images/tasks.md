@@ -136,7 +136,7 @@
   - 対象 spec の design.md と research.md だけを読んで、外部画像の取り込みの設計と、採らなかった案の理由が分かる状態になっている
   - _Requirements: 6.4_
 
-- [ ] 6.3 `attachment-search-indexing` の design.md を直す
+- [x] 6.3 `attachment-search-indexing` の design.md を直す
   - ファイル構成の `validate-extractor-uri.ts` の説明を、メタデータのアドレスの判定が共有のユーティリティにあることに合わせて直す
   - Revalidation Triggers に「`isCloudMetadataAddress` の一覧を変えるとき（一括エクスポートの外部画像の取り込みと共有）」を足す
   - その spec の spec.json の `updated_at` を更新する（`phase` と `approvals` は変えない）
