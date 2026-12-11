@@ -35,8 +35,8 @@ async function withInstructionCollection(
         await withInstructionCollection(async (model) => {
           await model.deleteMany({});
           await model.collection.insertOne({
-            op: 'upsert',
-            payload: { namespace: 'public' },
+            op: 'place-pages',
+            payload: { pageIds: [] },
             issuedAt: new Date(),
             processedAt: null,
             attempts: 5,

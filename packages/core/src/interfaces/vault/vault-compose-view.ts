@@ -1,11 +1,3 @@
-import type { Namespace } from './vault-instruction.js';
-
-/** Transitional: the pre-placement request body, kept until the old compose path is deleted. */
-export interface LegacyComposeViewRequest {
-  readonly userId: string;
-  readonly namespaces: ReadonlyArray<Namespace>;
-}
-
 export interface VaultReader {
   readonly userId: string;
   readonly groupIds: readonly string[];

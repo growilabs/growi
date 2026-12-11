@@ -138,27 +138,14 @@ describe('ComposeViewController', () => {
     });
   });
 
-  describe('legacy request', () => {
-    it('still composes from the given namespaces without consulting the gate', async () => {
-      mockReadFormatState.mockReturnValue({
-        kind: 'rebuild-required',
-        contentFormatVersion: null,
-      });
-
-      const result = await controller.composeView({
+  it('rejects a body without a reader, such as the old namespace list, with 400 and composes nothing', async () => {
+    await expect(
+      controller.composeView({
         userId: USER_ID,
         namespaces: ['public'],
-      });
-
-      expect(result).toEqual(RESPONSE);
-      expect(mockCompose).toHaveBeenCalledWith(USER_ID, ['public']);
-    });
-
-    it('rejects an empty userId with 400', async () => {
-      await expect(
-        controller.composeView({ userId: '', namespaces: ['public'] }),
-      ).rejects.toBeInstanceOf(BadRequest);
-    });
+      } as never),
+    ).rejects.toBeInstanceOf(BadRequest);
+    expect(mockCompose).not.toHaveBeenCalled();
   });
 
   it('rejects a body of neither shape with 400', async () => {

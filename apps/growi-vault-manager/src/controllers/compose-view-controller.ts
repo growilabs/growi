@@ -15,7 +15,6 @@
 import {
   type ComposeViewRequest,
   type ComposeViewResponse,
-  type LegacyComposeViewRequest,
   VAULT_PLACEMENT_FORMAT_VERSION,
 } from '@growi/core/dist/interfaces/vault';
 import { BodyParams, UseBefore } from '@tsed/common';
@@ -48,7 +47,7 @@ export class ComposeViewController {
    * SharedSecretAuth rejects unauthenticated callers with 401 before this
    * handler is invoked (requirement 7.1).
    *
-   * @param body - userId and list of accessible namespaces from apps/app.
+   * @param body - the reader and the format version apps/app expects.
    * @returns viewRef and commitOid for the caller to use with git upload-pack.
    */
   @Post('/')
@@ -59,7 +58,7 @@ export class ComposeViewController {
   @Returns(500)
   @Returns(503)
   async composeView(
-    @BodyParams() body: ComposeViewRequest | LegacyComposeViewRequest,
+    @BodyParams() body: ComposeViewRequest,
   ): Promise<ComposeViewResponse> {
     const { userId, namespaces } = this.resolveRequest(body);
 
@@ -74,44 +73,34 @@ export class ComposeViewController {
   }
 
   /**
-   * Turns either request shape into what the composer needs. The legacy shape
-   * (userId + namespaces) is accepted until apps/app sends readers; it is not
-   * gated, since it never carried a format version.
+   * Checks the request and turns its reader into what the composer needs:
+   * the user and the namespaces that user may read.
    */
-  private resolveRequest(body: ComposeViewRequest | LegacyComposeViewRequest): {
+  private resolveRequest(body: ComposeViewRequest): {
     userId: string;
     namespaces: ReadonlyArray<string>;
   } {
     if (typeof body !== 'object' || body === null) {
       throw new BadRequest('request body must be an object');
     }
-
-    if ('reader' in body) {
-      const parsed = parseVaultReader(body.reader);
-      if (!parsed.ok) {
-        throw new BadRequest(parsed.reason);
-      }
-      if (typeof body.expectedFormatVersion !== 'number') {
-        throw new BadRequest('expectedFormatVersion must be a number');
-      }
-      if (body.expectedFormatVersion !== VAULT_PLACEMENT_FORMAT_VERSION) {
-        throw new Conflict(
-          `format version mismatch: vault-manager is at ${VAULT_PLACEMENT_FORMAT_VERSION}, request expects ${body.expectedFormatVersion}`,
-        );
-      }
-      if (readFormatState().kind === 'rebuild-required') {
-        throw new ServiceUnavailable('vault content is being rebuilt');
-      }
-      return {
-        userId: parsed.reader.userId,
-        namespaces: readableNamespaces(parsed.reader),
-      };
+    const parsed = parseVaultReader(body.reader);
+    if (!parsed.ok) {
+      throw new BadRequest(parsed.reason);
     }
-
-    const { userId } = body;
-    if (typeof userId !== 'string' || userId === '') {
-      throw new BadRequest('userId must be a non-empty string');
+    if (typeof body.expectedFormatVersion !== 'number') {
+      throw new BadRequest('expectedFormatVersion must be a number');
     }
-    return { userId, namespaces: body.namespaces };
+    if (body.expectedFormatVersion !== VAULT_PLACEMENT_FORMAT_VERSION) {
+      throw new Conflict(
+        `format version mismatch: vault-manager is at ${VAULT_PLACEMENT_FORMAT_VERSION}, request expects ${body.expectedFormatVersion}`,
+      );
+    }
+    if (readFormatState().kind === 'rebuild-required') {
+      throw new ServiceUnavailable('vault content is being rebuilt');
+    }
+    return {
+      userId: parsed.reader.userId,
+      namespaces: readableNamespaces(parsed.reader),
+    };
   }
 }

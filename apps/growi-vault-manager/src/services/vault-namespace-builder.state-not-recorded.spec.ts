@@ -8,7 +8,6 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { VaultInstructionDoc } from '@growi/core/dist/interfaces/vault';
 import git from 'isomorphic-git';
 import {
   afterAll,
@@ -29,23 +28,10 @@ vi.mock('@growi/logger', () => ({
   }),
 }));
 
-vi.mock('../models/revision.js', () => ({
-  RevisionModel: { findBodyById: vi.fn(), bodyQueryByIds: vi.fn() },
-}));
-
 vi.mock('../models/vault-namespace-state.js', () => ({
   VaultNamespaceStateModel: { upsertNamespace: vi.fn() },
 }));
 
-vi.mock('../models/vault-instruction.js', () => ({
-  VaultInstructionModel: { supersedeUnprocessedBefore: vi.fn() },
-}));
-
-vi.mock('../models/vault-user-view.js', () => ({
-  VaultUserViewModel: { deleteAll: vi.fn() },
-}));
-
-import { RevisionModel } from '../models/revision.js';
 import { VaultNamespaceStateModel } from '../models/vault-namespace-state.js';
 import { withNamespaceLock } from './vault-namespace-lock.js';
 
@@ -54,7 +40,7 @@ type Builder = typeof import('./vault-namespace-builder.js');
 let repoDir: string;
 let repoPath: string;
 let storage: typeof import('./vault-repo-storage.js');
-let applyInstruction: Builder['applyInstruction'];
+let applyNamespaceChanges: Builder['applyNamespaceChanges'];
 let NamespaceStateNotRecordedError: Builder['NamespaceStateNotRecordedError'];
 
 /** namespace → commitOid as vault_namespace_state would hold it. */
@@ -85,7 +71,7 @@ beforeAll(async () => {
   vi.stubEnv('VAULT_REPO_PATH', repoPath);
   storage = await import('./vault-repo-storage.js');
   await storage.init();
-  ({ applyInstruction, NamespaceStateNotRecordedError } = await import(
+  ({ applyNamespaceChanges, NamespaceStateNotRecordedError } = await import(
     './vault-namespace-builder.js'
   ));
 });
@@ -115,9 +101,6 @@ beforeEach(() => {
       });
     },
   );
-  vi.mocked(RevisionModel.findBodyById).mockImplementation((id) =>
-    Promise.resolve({ _id: id, body: `body of ${id}` }),
-  );
 });
 
 function failNextStateWrites(count: number): void {
@@ -128,30 +111,14 @@ function nsRef(namespace: string): string {
   return `refs/namespaces/${namespace}/refs/heads/main`;
 }
 
-function makeInstruction(
-  overrides: Partial<VaultInstructionDoc> & { op: VaultInstructionDoc['op'] },
-): VaultInstructionDoc {
-  return {
-    _id: 'inst-001',
-    issuedAt: new Date('2024-01-01T00:00:00Z'),
-    processedAt: null,
-    attempts: 0,
-    lastError: null,
-    abandonedAt: null,
-    payload: {},
-    ...overrides,
-  };
-}
-
-function upsert(
-  namespace: string,
-  pagePath: string,
-  revisionId = `rev${pagePath}`,
-): VaultInstructionDoc {
-  return makeInstruction({
-    op: 'upsert',
-    payload: { namespace, pageId: `page${pagePath}`, pagePath, revisionId },
-  });
+/** Writes the page's file, with "body of <pagePath>" as its content, in one commit. */
+async function writePage(namespace: string, pagePath: string): Promise<void> {
+  const blobOid = await storage.writeBlob(Buffer.from(`body of ${pagePath}`));
+  await applyNamespaceChanges(
+    namespace,
+    [{ kind: 'write', filePath: `${pagePath.slice(1)}.md`, blobOid }],
+    `write ${pagePath}`,
+  );
 }
 
 async function headOf(namespace: string): Promise<string> {
@@ -213,12 +180,13 @@ function squash(namespace: string): Promise<string> {
   return withNamespaceLock([namespace], () => squashHoldingLock(namespace));
 }
 
-/** Applies the instruction expecting the state write to fail after the ref moved. */
-async function applyWithStateWriteFailing(
-  instruction: VaultInstructionDoc,
+/** Writes the page expecting the state write to fail after the ref moved. */
+async function writeWithStateWriteFailing(
+  namespace: string,
+  pagePath: string,
 ): Promise<InstanceType<Builder['NamespaceStateNotRecordedError']>> {
   failNextStateWrites(1);
-  const error = await applyInstruction(instruction).then(
+  const error = await writePage(namespace, pagePath).then(
     () => null,
     (err: unknown) => err,
   );
@@ -233,41 +201,44 @@ async function applyWithStateWriteFailing(
 describe('a state write that fails after the ref has moved', () => {
   it('rejects with NamespaceStateNotRecordedError while the ref already holds the change', async () => {
     const ns = 'ns-reject';
-    await applyInstruction(upsert(ns, '/seed'));
+    await writePage(ns, '/seed');
     const headBefore = await headOf(ns);
 
-    const error = await applyWithStateWriteFailing(upsert(ns, '/new-page'));
+    const error = await writeWithStateWriteFailing(ns, '/new-page');
 
     expect(error.cause).toEqual(new Error('state store unavailable'));
     expect(await headOf(ns)).not.toBe(headBefore);
-    expect(await readFileAtHead(ns, 'new-page.md')).toBe(
-      'body of rev/new-page',
-    );
+    expect(await readFileAtHead(ns, 'new-page.md')).toBe('body of /new-page');
     expect(recordedState.get(ns)).toBe(headBefore);
   });
 
   it('completeRecording records the commit the ref points to without writing another commit', async () => {
     const ns = 'ns-complete';
-    await applyInstruction(upsert(ns, '/seed'));
-    const error = await applyWithStateWriteFailing(upsert(ns, '/new-page'));
+    await writePage(ns, '/seed');
+    const error = await writeWithStateWriteFailing(ns, '/new-page');
     const headAfterApply = await headOf(ns);
 
     await error.completeRecording();
 
     expect(await headOf(ns)).toBe(headAfterApply);
     expect(recordedState.get(ns)).toBe(headAfterApply);
-    expect(await readFileAtHead(ns, 'new-page.md')).toBe(
-      'body of rev/new-page',
-    );
+    expect(await readFileAtHead(ns, 'new-page.md')).toBe('body of /new-page');
   });
 
   it('does not use NamespaceStateNotRecordedError for a failure before the ref moves', async () => {
     const ns = 'ns-before-ref';
-    await applyInstruction(upsert(ns, '/seed'));
+    await writePage(ns, '/seed');
     const headBefore = await headOf(ns);
-    vi.mocked(RevisionModel.findBodyById).mockResolvedValueOnce(null);
+    const blobOid = await storage.writeBlob(Buffer.from('twice'));
 
-    const error = await applyInstruction(upsert(ns, '/missing')).then(
+    const error = await applyNamespaceChanges(
+      ns,
+      [
+        { kind: 'write', filePath: 'twice.md', blobOid },
+        { kind: 'delete', filePath: 'twice.md' },
+      ],
+      'two changes to one path',
+    ).then(
       () => null,
       (err: unknown) => err,
     );
@@ -279,8 +250,8 @@ describe('a state write that fails after the ref has moved', () => {
 
   it('completeRecording records the ref as rewritten by a squash in between, not the applied commit', async () => {
     const ns = 'ns-squash';
-    await applyInstruction(upsert(ns, '/seed'));
-    const error = await applyWithStateWriteFailing(upsert(ns, '/new-page'));
+    await writePage(ns, '/seed');
+    const error = await writeWithStateWriteFailing(ns, '/new-page');
     const appliedCommit = await headOf(ns);
 
     const squashedCommit = await squash(ns);
@@ -294,8 +265,8 @@ describe('a state write that fails after the ref has moved', () => {
 
   it('completeRecording waits for a squash that holds the namespace lock', async () => {
     const ns = 'ns-lock';
-    await applyInstruction(upsert(ns, '/seed'));
-    const error = await applyWithStateWriteFailing(upsert(ns, '/new-page'));
+    await writePage(ns, '/seed');
+    const error = await writeWithStateWriteFailing(ns, '/new-page');
     const appliedCommit = await headOf(ns);
     const writesBefore = stateWrites.length;
 
@@ -321,8 +292,8 @@ describe('a state write that fails after the ref has moved', () => {
 
   it('completeRecording rejects when the namespace ref no longer exists', async () => {
     const ns = 'ns-ref-gone';
-    await applyInstruction(upsert(ns, '/seed'));
-    const error = await applyWithStateWriteFailing(upsert(ns, '/new-page'));
+    await writePage(ns, '/seed');
+    const error = await writeWithStateWriteFailing(ns, '/new-page');
     const writesBefore = stateWrites.length;
     await storage.deleteNamespace(ns);
 
@@ -333,10 +304,10 @@ describe('a state write that fails after the ref has moved', () => {
   it('completeRecording records every namespace the error names', async () => {
     const first = 'ns-several-a';
     const second = 'ns-several-b';
-    await applyInstruction(upsert(first, '/seed'));
-    await applyInstruction(upsert(second, '/seed'));
-    await applyWithStateWriteFailing(upsert(first, '/new-page'));
-    await applyWithStateWriteFailing(upsert(second, '/new-page'));
+    await writePage(first, '/seed');
+    await writePage(second, '/seed');
+    await writeWithStateWriteFailing(first, '/new-page');
+    await writeWithStateWriteFailing(second, '/new-page');
     const error = new NamespaceStateNotRecordedError(
       [first, second],
       new Error('state store unavailable'),
@@ -351,8 +322,8 @@ describe('a state write that fails after the ref has moved', () => {
 
   it('completeRecording rejects while the state write keeps failing and succeeds on a later call', async () => {
     const ns = 'ns-retry';
-    await applyInstruction(upsert(ns, '/seed'));
-    const error = await applyWithStateWriteFailing(upsert(ns, '/new-page'));
+    await writePage(ns, '/seed');
+    const error = await writeWithStateWriteFailing(ns, '/new-page');
     const headAfterApply = await headOf(ns);
 
     failNextStateWrites(1);
@@ -367,27 +338,5 @@ describe('a state write that fails after the ref has moved', () => {
     await error.completeRecording();
     expect(recordedState.get(ns)).toBe(headAfterApply);
     expect(await headOf(ns)).toBe(headAfterApply);
-  });
-
-  it('nests a directory renamed under itself exactly once', async () => {
-    const ns = 'ns-rename';
-    await applyInstruction(upsert(ns, '/a/x'));
-    await applyInstruction(upsert(ns, '/a/sub/y'));
-
-    const error = await applyWithStateWriteFailing(
-      makeInstruction({
-        op: 'rename-prefix',
-        payload: { namespace: ns, oldPrefix: '/a', newPrefix: '/a/b' },
-      }),
-    );
-    await error.completeRecording();
-
-    expect(await readFileAtHead(ns, 'a/b/x.md')).toBe('body of rev/a/x');
-    expect(await readFileAtHead(ns, 'a/b/sub/y.md')).toBe(
-      'body of rev/a/sub/y',
-    );
-    expect(await readFileAtHead(ns, 'a/b/b/x.md')).toBeNull();
-    expect(await readFileAtHead(ns, 'a/x.md')).toBeNull();
-    expect(recordedState.get(ns)).toBe(await headOf(ns));
   });
 });

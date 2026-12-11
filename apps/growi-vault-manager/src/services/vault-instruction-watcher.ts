@@ -21,7 +21,7 @@ import { VaultSyncStateModel } from '../models/vault-sync-state.js';
 import {
   shouldReportRetry,
   UNBOUNDED_RETRY_SCHEDULE,
-} from './instruction-failure-policy.js';
+} from './instruction-retry-schedule.js';
 import {
   createInstructionRetries,
   type InstructionRetries,

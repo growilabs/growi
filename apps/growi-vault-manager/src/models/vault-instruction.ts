@@ -1,12 +1,8 @@
 import {
-  LEGACY_VAULT_INSTRUCTION_OPS,
-  type LegacyVaultInstructionOp,
   VAULT_INSTRUCTION_OPS,
   VAULT_PLACEMENT_BATCH_SIZE,
   type VaultInstruction,
-  type VaultInstructionDoc,
   type VaultInstructionOp,
-  type VaultInstructionPayload,
   type VaultReconcileScope,
 } from '@growi/core/dist/interfaces/vault';
 import mongoose, { type Document, type Model, Schema } from 'mongoose';
@@ -33,53 +29,28 @@ export type WatchInsertsStart =
 
 // ---- Mongoose document interface ----
 
-/** A legacy instruction, applied by VaultNamespaceBuilder until task 6.3 removes it. */
-export type LegacyStoredInstruction = Pick<
-  VaultInstructionDoc,
-  'op' | 'payload'
->;
-
-/** An instruction as the processor routes it: the op decides the payload's shape. */
-export type StoredInstruction = LegacyStoredInstruction | VaultInstruction;
-
-const PLACEMENT_OPS: ReadonlySet<string> = new Set(VAULT_INSTRUCTION_OPS);
-
-/** True for the ops of the placement contract, false for the legacy ones. */
-export function isPlacementInstruction(
-  instruction: StoredInstruction,
-): instruction is VaultInstruction {
-  return PLACEMENT_OPS.has(instruction.op);
-}
-
 /**
- * A stored instruction document with Mongoose Document methods. The op and
- * payload are kept flat here, as one document holds every payload shape; read
- * them through `toStoredInstruction`, which checks the payload against the op.
+ * A stored instruction document with Mongoose Document methods. The op is
+ * the raw string stored, which may name an op vault-manager does not know
+ * (such as one an older version issued); check it with `isVaultInstructionOp`
+ * and read the instruction through `toStoredInstruction`, which checks the
+ * payload against the op.
  * vault-manager owns only processedAt / abandonedAt / attempts / lastError writes.
  * apps/app is the write owner for all other fields.
  */
-export interface IVaultInstructionDocument
-  // Omit _id from VaultInstructionDoc so Mongoose Document's _id takes precedence
-  extends Omit<VaultInstructionDoc, '_id' | 'op' | 'payload'>,
-    Document {
-  readonly op: LegacyVaultInstructionOp | VaultInstructionOp;
+export interface IVaultInstructionDocument extends Document {
+  readonly op: string;
   readonly payload: StoredPayload;
+  readonly issuedAt: Date;
+  readonly processedAt: Date | null;
+  readonly abandonedAt: Date | null;
+  readonly attempts: number;
+  readonly lastError: string | null;
   /** Mark this instruction as successfully processed. */
   markProcessed(): Promise<void>;
   /** Mark this instruction as abandoned in a single update. */
   markAbandoned(attempts: number, lastError: string): Promise<void>;
 }
-
-// ---- Bulk-upsert entry sub-schema ----
-
-const bulkUpsertEntrySchema = new Schema(
-  {
-    pageId: { type: String, required: true },
-    pagePath: { type: String, required: true },
-    revisionId: { type: String, required: true },
-  },
-  { _id: false },
-);
 
 // ---- Payload sub-schema ----
 
@@ -95,27 +66,18 @@ const reconcileScopeSchema = new Schema<VaultReconcileScope>(
   { _id: false },
 );
 
-/** The fields of every payload shape, legacy and placement, in one document. */
-export type StoredPayload = VaultInstructionPayload &
-  Partial<
-    Pick<
-      Extract<VaultInstruction, { op: 'place-pages' }>['payload'] &
-        Extract<VaultInstruction, { op: 'reconcile' }>['payload'],
-      'pageIds' | 'runId' | 'scope' | 'maxPages'
-    >
-  >;
+/** The fields of every payload shape in one document. */
+export type StoredPayload = Partial<
+  Pick<
+    Extract<VaultInstruction, { op: 'place-pages' }>['payload'] &
+      Extract<VaultInstruction, { op: 'reconcile' }>['payload'],
+    'pageIds' | 'runId' | 'scope' | 'maxPages'
+  >
+>;
 
 const payloadSchema = new Schema<StoredPayload>(
   {
-    // legacy ops
-    namespace: { type: String },
-    pageId: { type: String },
-    pagePath: { type: String },
-    revisionId: { type: String },
-    entries: { type: [bulkUpsertEntrySchema] },
-    oldPrefix: { type: String },
-    newPrefix: { type: String },
-    // placement ops; no defaults, so a payload carries only what was written
+    // No defaults, so a payload carries only what was written
     pageIds: { type: [String], default: undefined },
     runId: { type: String },
     scope: { type: reconcileScopeSchema, default: undefined },
@@ -146,16 +108,25 @@ function toScope(
   }
 }
 
+const KNOWN_OPS: ReadonlySet<string> = new Set(VAULT_INSTRUCTION_OPS);
+
+/**
+ * True for the ops vault-manager applies. The stored op is a raw string that
+ * may name an op an older version issued (upsert and the like) or no op at all.
+ */
+export function isVaultInstructionOp(op: unknown): op is VaultInstructionOp {
+  return typeof op === 'string' && KNOWN_OPS.has(op);
+}
+
 /**
  * Narrows a stored document to the instruction its op names, as plain values
- * (no Mongoose arrays or subdocuments). Returns undefined for a placement op
- * whose payload lacks what the op needs: such an instruction can never be
- * applied. A legacy payload is passed through as before.
+ * (no Mongoose arrays or subdocuments). Returns undefined when the payload
+ * lacks what the op needs: such an instruction can never be applied.
  */
 export function toStoredInstruction(
-  op: LegacyVaultInstructionOp | VaultInstructionOp,
+  op: VaultInstructionOp,
   payload: StoredPayload,
-): StoredInstruction | undefined {
+): VaultInstruction | undefined {
   switch (op) {
     case 'place-pages': {
       const pageIds = payload.pageIds;
@@ -184,8 +155,6 @@ export function toStoredInstruction(
       return typeof payload.runId === 'string'
         ? { op, payload: { runId: payload.runId } }
         : undefined;
-    default:
-      return { op, payload };
   }
 }
 
@@ -248,7 +217,7 @@ const vaultInstructionSchema = new Schema<
     op: {
       type: String,
       required: true,
-      enum: [...LEGACY_VAULT_INSTRUCTION_OPS, ...VAULT_INSTRUCTION_OPS],
+      enum: [...VAULT_INSTRUCTION_OPS],
     },
     payload: { type: payloadSchema, required: true },
     issuedAt: { type: Date, required: true },
@@ -295,7 +264,7 @@ vaultInstructionSchema.index({ processedAt: 1, issuedAt: 1 });
 
 /**
  * Marks this instruction as successfully processed by setting processedAt to now.
- * vault-manager calls this after VaultNamespaceBuilder.applyInstruction succeeds.
+ * vault-manager calls this once the instruction has been applied.
  */
 vaultInstructionSchema.methods.markProcessed = async function (
   this: IVaultInstructionDocument,

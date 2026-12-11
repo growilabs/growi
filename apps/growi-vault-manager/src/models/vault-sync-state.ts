@@ -56,7 +56,6 @@ export interface IVaultSyncState {
   // ---- apps/app owned fields (read-only for vault-manager) ----
 
   readonly bootstrapState: BootstrapState | null;
-  readonly bootstrapCursor: string | null;
   readonly bootstrapStartedAt: Date | null;
   readonly bootstrapCompletedAt: Date | null;
   readonly bootstrapTotalEstimated: number | null;
@@ -150,7 +149,6 @@ const vaultSyncStateSchema = new Schema<
       enum: ['pending', 'running', 'done', 'failed', null],
       default: null,
     },
-    bootstrapCursor: { type: String, default: null },
     bootstrapStartedAt: { type: Date, default: null },
     bootstrapCompletedAt: { type: Date, default: null },
     bootstrapTotalEstimated: { type: Number, default: null },

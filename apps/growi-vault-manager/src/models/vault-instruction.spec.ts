@@ -2,12 +2,12 @@ import { VAULT_PLACEMENT_BATCH_SIZE } from '@growi/core/dist/interfaces/vault';
 import { describe, expect, it } from 'vitest';
 
 import {
+  isVaultInstructionOp,
   toStoredInstruction,
   VaultInstructionModel,
 } from './vault-instruction.js';
 
 // Schema validation and casting only; no MongoDB connection is needed.
-// toMatchObject: the legacy `entries` array default is added to every payload.
 
 function build(op: string, payload: Record<string, unknown>) {
   return new VaultInstructionModel({ op, payload, issuedAt: new Date() });
@@ -68,29 +68,12 @@ describe('VaultInstructionModel schema', () => {
     expect(doc.validateSync()?.errors).toHaveProperty(['payload.scope.kind']);
   });
 
-  it('still accepts a legacy instruction without adding the new payload fields', () => {
-    const doc = build('upsert', {
-      namespace: 'public',
-      pageId: 'p1',
-      pagePath: '/a',
-      revisionId: 'r1',
-    });
-
-    expect(doc.validateSync()).toBeUndefined();
-    const { payload } = doc.toObject();
-    expect(payload).toMatchObject({
-      namespace: 'public',
-      pageId: 'p1',
-      pagePath: '/a',
-      revisionId: 'r1',
-    });
-    expect(payload).not.toHaveProperty('pageIds');
-    expect(payload).not.toHaveProperty('scope');
-    expect(payload).not.toHaveProperty('maxPages');
-  });
-
-  it('rejects an unknown op', () => {
-    const doc = build('move-everything', {});
+  it.each([
+    'move-everything',
+    'upsert',
+    'reset-all',
+  ])('rejects the op %s, which vault-manager does not know', (op) => {
+    const doc = build(op, {});
 
     expect(doc.validateSync()?.errors).toHaveProperty('op');
   });
@@ -100,6 +83,9 @@ describe('toStoredInstruction', () => {
   /** Reads a document as the processor does: the op and payload Mongoose cast. */
   function read(op: string, payload: Record<string, unknown>) {
     const doc = build(op, payload);
+    if (!isVaultInstructionOp(doc.op)) {
+      throw new Error(`not an op vault-manager applies: ${doc.op}`);
+    }
     return toStoredInstruction(doc.op, doc.payload);
   }
 
@@ -209,18 +195,29 @@ describe('toStoredInstruction', () => {
   ])('returns undefined for %s', (_label, op, payload) => {
     expect(read(op, payload)).toBeUndefined();
   });
+});
 
-  it('returns a legacy payload as it is', () => {
-    const doc = build('upsert', {
-      namespace: 'public',
-      pageId: 'p1',
-      pagePath: '/a',
-      revisionId: 'r1',
-    });
+describe('isVaultInstructionOp', () => {
+  it.each(['place-pages', 'reconcile', 'rebuild'])('accepts %s', (op) => {
+    expect(isVaultInstructionOp(op)).toBe(true);
+  });
 
-    const stored = toStoredInstruction(doc.op, doc.payload);
-
-    expect(stored?.op).toBe('upsert');
-    expect(stored?.payload).toBe(doc.payload);
+  it.each([
+    'upsert',
+    'bulk-upsert',
+    'remove',
+    'rename-prefix',
+    'reset-all',
+    'grant-change-prefix',
+    '',
+    'constructor',
+    'toString',
+    '__proto__',
+    'hasOwnProperty',
+    undefined,
+    null,
+    42,
+  ])('rejects %j, which vault-manager does not apply', (op) => {
+    expect(isVaultInstructionOp(op)).toBe(false);
   });
 });

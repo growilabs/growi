@@ -33,6 +33,26 @@ vi.mock('../models/vault-namespace-state.js', () => ({
   VaultNamespaceStateModel: { upsertNamespace: vi.fn() },
 }));
 
+// Each tree write holds compression buffers outside the V8 heap, so how many
+// run at once bounds the memory of one commit.
+const treeWrites = vi.hoisted(() => ({ inFlight: 0, max: 0 }));
+vi.mock('./vault-repo-storage.js', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('./vault-repo-storage.js')>();
+  return {
+    ...actual,
+    writeTree: async (...args: Parameters<typeof actual.writeTree>) => {
+      treeWrites.inFlight += 1;
+      treeWrites.max = Math.max(treeWrites.max, treeWrites.inFlight);
+      try {
+        return await actual.writeTree(...args);
+      } finally {
+        treeWrites.inFlight -= 1;
+      }
+    },
+  };
+});
+
 import { VaultNamespaceStateModel } from '../models/vault-namespace-state.js';
 import * as VaultPathMapper from './vault-path-mapper.js';
 
@@ -284,6 +304,20 @@ describe('applyNamespaceChanges builds the same tree as git index', () => {
     // The root, "p" and "p/q": the only trees that changed.
     expect(added).toHaveLength(3);
     expect(added).toContain(rootTreeOf('tree-count'));
+  });
+
+  it('writes one tree at a time, however many directories change', async () => {
+    treeWrites.max = 0;
+
+    await apply(
+      'tree-concurrency',
+      Array.from(
+        { length: 50 },
+        (_, i): Change => [`user/u${i}/page.md`, `body ${i}`],
+      ),
+    );
+
+    expect(treeWrites.max).toBe(1);
   });
 });
 

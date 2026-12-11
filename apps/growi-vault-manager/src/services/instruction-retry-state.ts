@@ -5,7 +5,7 @@ import type {
 import { loggerFactory } from '@growi/logger';
 
 import { VaultSyncStateModel } from '../models/vault-sync-state.js';
-import { shouldReportRetry } from './instruction-failure-policy.js';
+import { shouldReportRetry } from './instruction-retry-schedule.js';
 
 const logger = loggerFactory('growi:vault-manager:instruction-retry-state');
 

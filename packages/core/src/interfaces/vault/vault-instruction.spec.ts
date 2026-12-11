@@ -32,8 +32,6 @@ describe('VaultInstruction', () => {
       op: 'reconcile',
       payload: { runId: 'r', scope: { kind: 'all' } },
     });
-    // @ts-expect-error the legacy ops are not part of VaultInstruction
-    accept({ op: 'upsert', payload: {} });
     // @ts-expect-error subtree scope needs pagePath
     acceptScope({ kind: 'subtree' });
   });

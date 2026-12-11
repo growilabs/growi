@@ -1,7 +1,5 @@
 import type {
-  LegacyVaultInstructionOp,
   VaultInstruction,
-  VaultInstructionDoc,
   VaultInstructionOp,
   VaultReconcileRunFailure,
 } from '@growi/core/dist/interfaces/vault';
@@ -9,20 +7,16 @@ import { loggerFactory } from '@growi/logger';
 
 import {
   type IVaultInstructionDocument,
-  isPlacementInstruction,
-  type LegacyStoredInstruction,
+  isVaultInstructionOp,
   toStoredInstruction,
   VaultInstructionModel,
 } from '../models/vault-instruction.js';
 import { VaultSyncStateModel } from '../models/vault-sync-state.js';
 import {
-  type FailurePolicy,
-  failurePolicyFor,
   requeueDelayMs,
-  scheduleFor,
   shouldReportRetry,
   UNBOUNDED_RETRY_SCHEDULE,
-} from './instruction-failure-policy.js';
+} from './instruction-retry-schedule.js';
 import {
   createInstructionRetries,
   forgetFailures,
@@ -68,8 +62,6 @@ export interface ProcessInstructionOptions {
   readonly retries?: InstructionRetries;
 }
 
-type PlacementInstruction = VaultInstruction;
-
 const REQUEUE_NOW: InstructionRequeue = { kind: 'requeue', delayMs: 0 };
 const FINISHED: StepResult = { kind: 'finished' };
 const RUN_OPS: readonly VaultInstructionOp[] = ['reconcile', 'rebuild'];
@@ -105,18 +97,15 @@ export async function processInstruction(
     return 'skipped';
   }
 
-  const found = failurePolicyFor(doc.op);
-  if (found == null) {
-    return abandon(doc, 0, `op "${doc.op}" has no failure policy`, options);
+  // The ops of older versions (upsert and the like) are unknown here too.
+  if (!isVaultInstructionOp(doc.op)) {
+    return abandon(doc, 0, `unknown op "${doc.op}"`, options);
   }
-  const stored = toStoredInstruction(found.op, doc.payload);
+  const stored = toStoredInstruction(doc.op, doc.payload);
   if (stored == null) {
     return abandonMalformed(doc, options);
   }
-  if (isPlacementInstruction(stored)) {
-    return processPlacementInstruction(doc, stored, options);
-  }
-  return processLegacyInstruction(doc, stored, found.policy, options);
+  return processPlacementInstruction(doc, stored, options);
 }
 
 /**
@@ -147,30 +136,6 @@ async function abandonMalformed(
   return abandon(doc, 0, lastError, options);
 }
 
-/** Retries at the head of the queue, as before the placement ops (task 6.3 removes it). */
-async function processLegacyInstruction(
-  doc: IVaultInstructionDocument,
-  stored: LegacyStoredInstruction,
-  policy: FailurePolicy,
-  options: ProcessInstructionOptions,
-): Promise<InstructionOutcome> {
-  const instruction = toInstruction(doc, stored.op);
-  const result = await applyWithRetry(instruction, policy, options);
-  switch (result.status) {
-    case 'succeeded':
-      return recordProcessed(doc, options);
-    case 'exhausted':
-      return abandon(
-        doc,
-        result.attempts,
-        errorMessage(result.lastError),
-        options,
-      );
-    case 'aborted':
-      return 'aborted';
-  }
-}
-
 /**
  * Applies one placement instruction, or one step of a reconcile or rebuild,
  * and never gives up on it (research.md P5): a failure is counted and the
@@ -180,7 +145,7 @@ async function processLegacyInstruction(
  */
 async function processPlacementInstruction(
   doc: IVaultInstructionDocument,
-  instruction: PlacementInstruction,
+  instruction: VaultInstruction,
   options: ProcessInstructionOptions,
 ): Promise<InstructionOutcome> {
   const instructionId = String(doc._id);
@@ -213,7 +178,7 @@ async function processPlacementInstruction(
 /** While a rebuild is required, nothing is placed: the rebuild places every page (design.md VaultFormatGate). */
 async function applyPlacementInstruction(
   doc: IVaultInstructionDocument,
-  instruction: PlacementInstruction,
+  instruction: VaultInstruction,
 ): Promise<StepResult> {
   const rebuildRequired = readFormatState().kind === 'rebuild-required';
   switch (instruction.op) {
@@ -244,14 +209,16 @@ async function applyPlacementInstruction(
  */
 async function supersedeEarlierInstructions(
   issuedAt: Date,
-  rebuild: Extract<PlacementInstruction, { op: 'rebuild' }>,
+  rebuild: Extract<VaultInstruction, { op: 'rebuild' }>,
 ): Promise<void> {
   const earlier = await VaultInstructionModel.findUnprocessedBefore(
     issuedAt,
     RUN_OPS,
   );
   for (const doc of earlier) {
-    const stored = toStoredInstruction(doc.op, doc.payload);
+    const stored = isVaultInstructionOp(doc.op)
+      ? toStoredInstruction(doc.op, doc.payload)
+      : undefined;
     if (
       stored == null ||
       (stored.op !== 'reconcile' && stored.op !== 'rebuild') ||
@@ -379,23 +346,6 @@ async function loadPendingInstruction(
   return doc;
 }
 
-function toInstruction(
-  doc: IVaultInstructionDocument,
-  op: LegacyVaultInstructionOp,
-): VaultInstructionDoc {
-  return {
-    // Mongoose stores _id as an ObjectId; the shared contract declares a string.
-    _id: String(doc._id),
-    op,
-    payload: doc.payload,
-    issuedAt: doc.issuedAt,
-    processedAt: doc.processedAt,
-    abandonedAt: doc.abandonedAt,
-    attempts: doc.attempts,
-    lastError: doc.lastError,
-  };
-}
-
 /** Never 'exhausted': the unbounded schedule repeats its last delay. */
 function retryDatabaseStep<T>(
   step: () => Promise<T>,
@@ -452,59 +402,6 @@ function retryDatabaseStepAttemptingOnce<T>(
     context,
     { ...options, signal: once.signal },
   );
-}
-
-function applyWithRetry(
-  instruction: VaultInstructionDoc,
-  policy: FailurePolicy,
-  options: ProcessInstructionOptions,
-): Promise<RetryResult<void>> {
-  const reportsLongRetries = policy.kind === 'retry-until-success';
-  return retryWithBackoff(applyOrCompleteRecording(instruction), {
-    schedule: scheduleFor(policy),
-    signal: options.signal,
-    sleep: options.sleep,
-    onFailure: ({ attempt, error }) => {
-      const payload = {
-        instructionId: instruction._id,
-        op: instruction.op,
-        attempt,
-        error: errorMessage(error),
-        err: error,
-      };
-      logger.debug(payload, 'vault-instruction-processor: apply failed');
-      if (reportsLongRetries && shouldReportRetry(attempt)) {
-        logger.error(
-          payload,
-          'vault-instruction-processor: still retrying an instruction that must succeed',
-        );
-      }
-    },
-  });
-}
-
-/** Once the namespace ref has moved, later attempts only finish recording its state. */
-function applyOrCompleteRecording(
-  instruction: VaultInstructionDoc,
-): () => Promise<void> {
-  let completeRecording: (() => Promise<void>) | null = null;
-  return async () => {
-    if (completeRecording != null) {
-      await completeRecording();
-      return;
-    }
-    try {
-      await VaultNamespaceBuilder.applyInstruction(instruction);
-    } catch (error) {
-      // Picks only what the next attempt runs, never retry/abandon (2.6; design.md InstructionProcessor).
-      if (
-        error instanceof VaultNamespaceBuilder.NamespaceStateNotRecordedError
-      ) {
-        completeRecording = error.completeRecording;
-      }
-      throw error;
-    }
-  };
 }
 
 async function recordProcessed(

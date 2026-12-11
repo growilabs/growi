@@ -17,6 +17,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { PageGrant } from '@growi/core';
+import { VAULT_PLACEMENT_FORMAT_VERSION } from '@growi/core/dist/interfaces/vault';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
@@ -24,6 +26,7 @@ import {
   sparseFilterOid,
   sparseFilterRefPath,
 } from '../services/vault-sparse-filter.js';
+import { markFormatCurrent } from './setup/instruction-integ-helpers.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -49,9 +52,6 @@ const AUTH_HEADER = `Bearer ${INTERNAL_SECRET}`;
 
 /** Test user ID (arbitrary ObjectId-like string). */
 const TEST_USER_ID = 'aabbccddeeff001122334455';
-
-/** Namespaces the test user has access to. */
-const TEST_NAMESPACES = ['public'];
 
 /**
  * MongoDB connection URL for integration test seeding.
@@ -88,14 +88,37 @@ async function disconnectMongo(): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// Helper: insert a vault upsert instruction and poll until processed
+// Helper: seed a page, issue a place-pages instruction and poll until processed
 // ---------------------------------------------------------------------------
 
-async function upsertPageAndWait(opts: {
+/** The grant fields of a page that places it in `namespace` and nowhere else. */
+function grantFor(
+  namespace: string,
+  ObjectId: typeof import('mongoose').mongo.ObjectId,
+): Record<string, unknown> {
+  if (namespace === 'public') {
+    return { grant: PageGrant.GRANT_PUBLIC };
+  }
+  const group = /^group-([0-9a-f]{24})$/.exec(namespace);
+  if (group != null) {
+    return {
+      grant: PageGrant.GRANT_USER_GROUP,
+      grantedGroups: [{ item: new ObjectId(group[1]), type: 'UserGroup' }],
+    };
+  }
+  const onlyMe = /^user-([0-9a-f]{24})-only-me$/.exec(namespace);
+  if (onlyMe != null) {
+    return {
+      grant: PageGrant.GRANT_OWNER,
+      grantedUsers: [new ObjectId(onlyMe[1])],
+    };
+  }
+  throw new Error(`no grant places a page in ${namespace}`);
+}
+
+async function placePageAndWait(opts: {
   namespace: string;
-  pageId: string;
   pagePath: string;
-  revisionId: string;
   bodyText: string;
 }): Promise<void> {
   if (mongoose == null) {
@@ -107,30 +130,26 @@ async function upsertPageAndWait(opts: {
   }
   const { ObjectId } = mongoose.mongo;
 
-  // Ensure the revision document exists.
-  await db.collection('revisions').updateOne(
-    { _id: new ObjectId(opts.revisionId) },
-    {
-      $setOnInsert: {
-        _id: new ObjectId(opts.revisionId),
-        body: opts.bodyText,
-        pageId: new ObjectId(opts.pageId),
-      },
-    },
-    { upsert: true },
-  );
+  const revisionId = new ObjectId();
+  await db
+    .collection('revisions')
+    .insertOne({ _id: revisionId, body: opts.bodyText });
+  const pageId = new ObjectId();
+  await db.collection('pages').insertOne({
+    _id: pageId,
+    path: opts.pagePath,
+    ...grantFor(opts.namespace, ObjectId),
+    revision: revisionId,
+    isEmpty: false,
+    status: 'published',
+  });
 
-  // Insert the upsert instruction.
   const result = await db.collection('vault_instructions').insertOne({
-    op: 'upsert',
-    payload: {
-      namespace: opts.namespace,
-      pageId: opts.pageId,
-      pagePath: opts.pagePath,
-      revisionId: opts.revisionId,
-    },
+    op: 'place-pages',
+    payload: { pageIds: [pageId.toHexString()] },
     issuedAt: new Date(),
     processedAt: null,
+    abandonedAt: null,
     attempts: 0,
     lastError: null,
   });
@@ -229,15 +248,23 @@ async function httpRequest(opts: {
 // Helper: call compose-view RPC and return { viewRef, commitOid }
 // ---------------------------------------------------------------------------
 
+function composeViewBody(userId: string, groupIds: readonly string[] = []) {
+  return {
+    reader: { userId, groupIds },
+    expectedFormatVersion: VAULT_PLACEMENT_FORMAT_VERSION,
+  };
+}
+
+/** Composes the view of a reader in the given groups (and public, restricted and its own only-me pages). */
 async function callComposeView(
   userId: string,
-  namespaces: string[],
+  groupIds: readonly string[] = [],
 ): Promise<{ viewRef: string; commitOid: string }> {
   const res = await httpRequest({
     url: `${BASE_URL}/internal/compose-view`,
     method: 'POST',
     headers: { Authorization: AUTH_HEADER },
-    body: { userId, namespaces },
+    body: composeViewBody(userId, groupIds),
   });
   expect(res.status).toBe(200);
   return res.body as { viewRef: string; commitOid: string };
@@ -264,6 +291,9 @@ async function callComposeView(
           `[SKIP] Missing env vars: ${missing.join(', ')}. Set RUN_VAULT_INTEG=true and required vars to run.\n`,
         );
       }
+
+      // Without the current content format, place-pages places nothing and compose-view refuses.
+      await markFormatCurrent();
 
       // Create a temporary directory for git clone output.
       tmpCloneDir = await fs.promises.mkdtemp(
@@ -302,10 +332,7 @@ async function callComposeView(
     it('compose-view RPC returns a viewRef and commitOid', async () => {
       // Step 1: Call compose-view with a test user and namespaces.
       // This triggers VaultViewComposer.compose() and returns a per-user view ref.
-      const { viewRef, commitOid } = await callComposeView(
-        TEST_USER_ID,
-        TEST_NAMESPACES,
-      );
+      const { viewRef, commitOid } = await callComposeView(TEST_USER_ID);
 
       // The viewRef must follow the "user-<uid>-view" convention.
       expect(viewRef).toBe(`user-${TEST_USER_ID}-view`);
@@ -316,7 +343,7 @@ async function callComposeView(
 
     it('GET /internal/git/info/refs?service=git-upload-pack returns git advertisement', async () => {
       // Step 1: Obtain a fresh view ref.
-      const { viewRef } = await callComposeView(TEST_USER_ID, TEST_NAMESPACES);
+      const { viewRef } = await callComposeView(TEST_USER_ID);
 
       // Step 2: Hit the info/refs endpoint as a git client would.
       const res = await httpRequest({
@@ -345,10 +372,7 @@ async function callComposeView(
 
     it('POST /internal/git/git-upload-pack returns 200 on a want request', async () => {
       // Step 1: Obtain a view ref.
-      const { viewRef, commitOid } = await callComposeView(
-        TEST_USER_ID,
-        TEST_NAMESPACES,
-      );
+      const { viewRef, commitOid } = await callComposeView(TEST_USER_ID);
 
       // Step 2: Construct a minimal git pkt-line "want" message.
       // Format: "XXXX" (4-hex length) + "want <sha1>\n"
@@ -391,7 +415,7 @@ async function callComposeView(
       // Step 1: Obtain a view ref so we can use it as GIT_NAMESPACE via the header.
       // In the real flow the git client sends the Authorization and view-ref headers
       // via a git credential helper or git config http.extraheader.
-      const { viewRef } = await callComposeView(TEST_USER_ID, TEST_NAMESPACES);
+      const { viewRef } = await callComposeView(TEST_USER_ID);
 
       const cloneTarget = path.join(tmpCloneDir, 'cloned-repo');
 
@@ -460,7 +484,7 @@ async function callComposeView(
         headers: {
           // No Authorization header
         },
-        body: { userId: TEST_USER_ID, namespaces: TEST_NAMESPACES },
+        body: composeViewBody(TEST_USER_ID),
       });
 
       expect(res.status).toBe(401);
@@ -529,15 +553,12 @@ async function callComposeView(
         if (mongoose == null) {
           throw new Error('Mongoose not connected');
         }
-        const { ObjectId } = mongoose.mongo;
 
         // Seed a page into a private namespace of some *other* user.
         const otherNamespace = 'user-0badc0de0badc0de0badc0de-only-me';
-        await upsertPageAndWait({
+        await placePageAndWait({
           namespace: otherNamespace,
-          pageId: new ObjectId().toHexString(),
           pagePath: '/leak-probe/secret',
-          revisionId: new ObjectId().toHexString(),
           bodyText: 'another users private page body\n',
         });
 
@@ -551,10 +572,7 @@ async function callComposeView(
         const foreignTree = await gitInRepo('rev-parse', `${otherRef}^{tree}`);
 
         // The requester's own view does not include that namespace.
-        const { viewRef } = await callComposeView(
-          TEST_USER_ID,
-          TEST_NAMESPACES,
-        );
+        const { viewRef } = await callComposeView(TEST_USER_ID);
 
         for (const oid of [foreignBlob, foreignTree]) {
           const { body } = await postWant(viewRef, oid);
@@ -568,10 +586,7 @@ async function callComposeView(
       it('still serves the commit its own view advertises', {
         timeout: 60_000,
       }, async () => {
-        const { viewRef, commitOid } = await callComposeView(
-          TEST_USER_ID,
-          TEST_NAMESPACES,
-        );
+        const { viewRef, commitOid } = await callComposeView(TEST_USER_ID);
 
         const { status, body } = await postWant(viewRef, commitOid);
 
@@ -603,32 +618,28 @@ async function callComposeView(
         // have no lowercase-collision partner at their respective directory
         // levels — so the normalizer must leave both names unchanged (req 4.11:
         // group size 1 → no suffix).
-        const ns = 'integ-norm-no-collision-ns';
-        const userId = 'norm0000no00coll00000001';
+        const gid = '0e0e0e0e0e0e0e0e00000001';
+        const ns = `group-${gid}`;
+        const userId = '0d0d0d0d0d0d0d0d00000001';
 
         if (mongoose == null) {
           throw new Error('Mongoose not connected');
         }
-        const { ObjectId } = mongoose.mongo;
 
-        await upsertPageAndWait({
+        await placePageAndWait({
           namespace: ns,
-          pageId: new ObjectId().toHexString(),
           pagePath: '/Sandbox',
-          revisionId: new ObjectId().toHexString(),
           bodyText: '# Sandbox\nTop-level sandbox page.',
         });
 
-        await upsertPageAndWait({
+        await placePageAndWait({
           namespace: ns,
-          pageId: new ObjectId().toHexString(),
           pagePath: '/Sandbox/Bootstrap5',
-          revisionId: new ObjectId().toHexString(),
           bodyText: '# Bootstrap5\nBootstrap5 examples.',
         });
 
         // Compose a view that includes only the test namespace.
-        const { viewRef } = await callComposeView(userId, [ns]);
+        const { viewRef } = await callComposeView(userId, [gid]);
 
         const cloneTarget = path.join(normCloneDir, 'no-collision-clone');
 
@@ -671,13 +682,13 @@ async function callComposeView(
         //
         // The pre-suffix filePaths used as hash inputs are 'Foo.md' and
         // 'foo.md' (the full path from tree root, since both are at root level).
-        const ns = 'integ-norm-case-collision-ns';
-        const userId = 'norm0000case0coll0000001';
+        const gid = '0e0e0e0e0e0e0e0e00000002';
+        const ns = `group-${gid}`;
+        const userId = '0d0d0d0d0d0d0d0d00000002';
 
         if (mongoose == null) {
           throw new Error('Mongoose not connected');
         }
-        const { ObjectId } = mongoose.mongo;
 
         // Pre-compute expected suffixed filenames so the assertion is
         // self-documenting and matches the normalizer's deterministic output.
@@ -694,24 +705,20 @@ async function callComposeView(
         const expectedFooFile = `Foo__${fooHash8}.md`;
         const expectedFooLcFile = `foo__${fooLcHash8}.md`;
 
-        await upsertPageAndWait({
+        await placePageAndWait({
           namespace: ns,
-          pageId: new ObjectId().toHexString(),
           pagePath: '/Foo',
-          revisionId: new ObjectId().toHexString(),
           bodyText: '# Foo\nUpper-case Foo page.',
         });
 
-        await upsertPageAndWait({
+        await placePageAndWait({
           namespace: ns,
-          pageId: new ObjectId().toHexString(),
           pagePath: '/foo',
-          revisionId: new ObjectId().toHexString(),
           bodyText: '# foo\nLower-case foo page.',
         });
 
         // Compose a view for this namespace.
-        const { viewRef } = await callComposeView(userId, [ns]);
+        const { viewRef } = await callComposeView(userId, [gid]);
 
         const cloneTarget = path.join(normCloneDir, 'case-collision-clone');
 
@@ -755,13 +762,13 @@ async function callComposeView(
         // The neighbouring page is therefore the real regression signal: it has
         // nothing wrong with its own name, yet before the fix it never reached
         // the working tree either.
-        const ns = 'integ-norm-long-name-ns';
-        const userId = 'norm0000long0name0000001';
+        const gid = '0e0e0e0e0e0e0e0e00000003';
+        const ns = `group-${gid}`;
+        const userId = '0d0d0d0d0d0d0d0d00000003';
 
         if (mongoose == null) {
           throw new Error('Mongoose not connected');
         }
-        const { ObjectId } = mongoose.mongo;
 
         const longTitle = 'あ'.repeat(85);
         // Sanity-check the premise of this test: the un-shortened filename is
@@ -771,23 +778,19 @@ async function callComposeView(
           255,
         );
 
-        await upsertPageAndWait({
+        await placePageAndWait({
           namespace: ns,
-          pageId: new ObjectId().toHexString(),
           pagePath: `/${longTitle}`,
-          revisionId: new ObjectId().toHexString(),
           bodyText: '# long\nA long-title page.',
         });
 
-        await upsertPageAndWait({
+        await placePageAndWait({
           namespace: ns,
-          pageId: new ObjectId().toHexString(),
           pagePath: '/Neighbour',
-          revisionId: new ObjectId().toHexString(),
           bodyText: '# Neighbour\nA page with an ordinary name.',
         });
 
-        const { viewRef } = await callComposeView(userId, [ns]);
+        const { viewRef } = await callComposeView(userId, [gid]);
 
         const cloneTarget = path.join(normCloneDir, 'long-name-clone');
 
@@ -903,26 +906,21 @@ async function callComposeView(
         if (mongoose == null) {
           throw new Error('Mongoose not connected');
         }
-        const { ObjectId } = mongoose.mongo;
         const userId = 'aabbccddeeff00112233ff01';
         const ns = 'public';
 
-        await upsertPageAndWait({
+        await placePageAndWait({
           namespace: ns,
-          pageId: new ObjectId().toHexString(),
           pagePath: '/user/someone/private-memo',
-          revisionId: new ObjectId().toHexString(),
           bodyText: 'a personal page body that must not be transferred\n',
         });
-        await upsertPageAndWait({
+        await placePageAndWait({
           namespace: ns,
-          pageId: new ObjectId().toHexString(),
           pagePath: '/sparse-probe/kept',
-          revisionId: new ObjectId().toHexString(),
           bodyText: '# Kept\nAn ordinary wiki page.\n',
         });
 
-        const { viewRef } = await callComposeView(userId, [ns]);
+        const { viewRef } = await callComposeView(userId);
         const viewRefPath = `refs/namespaces/${viewRef}/refs/heads/main`;
 
         // The object name of the excluded page's body, read from the bare repo.
@@ -988,10 +986,7 @@ async function callComposeView(
         // command reports "Clone succeeded, but checkout failed" after a wall of
         // per-object errors and leaves an empty working tree. Written the way a
         // user would type it, so that outcome is what the test rules out.
-        const { viewRef } = await callComposeView(
-          TEST_USER_ID,
-          TEST_NAMESPACES,
-        );
+        const { viewRef } = await callComposeView(TEST_USER_ID);
         const cloneTarget = path.join(sparseCloneDir, 'blobless-clone');
 
         await expect(
