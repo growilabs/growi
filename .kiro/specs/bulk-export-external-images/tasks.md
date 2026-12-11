@@ -121,7 +121,7 @@
   - _Requirements: 3.1, 3.3, 3.4, 3.6, 4.8, 6.4_
 
 - [ ] 6. 対象 spec への書き戻しと、この spec の削除
-- [ ] 6.1 `bulk-export-pdf-rendering` の requirements.md を書き換える
+- [x] 6.1 `bulk-export-pdf-rendering` の requirements.md を書き換える
   - Boundary Context の Adjacent expectations の外部画像の行を、許可したホストの画像は描画される形に書き換える（要件 4.5 の文言は変えない）
   - 本 spec の要件 1〜6 を、既存の番号を振り直さずに Requirement 7 以降として末尾に足す
   - 本文に「以前は〜だった」という経緯を残さず、今の事実だけが書かれている
