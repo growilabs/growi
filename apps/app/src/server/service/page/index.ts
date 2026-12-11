@@ -75,6 +75,7 @@ import { prisma } from '~/utils/prisma';
 
 import {
   capturePreviousGrantState,
+  emitPagesWrittenInBulk,
   type PageRenameFinishedEvent,
   type PageUpdateEventExtras,
   type PageUpdateManyEventExtras,
@@ -2820,6 +2821,9 @@ class PageService implements IPageService {
         affectedPages,
         user,
       });
+      emitPagesWrittenInBulk(this.pageEvent, {
+        pageIds: affectedPages.map(({ page }) => String(page._id)),
+      });
     }
   }
 
@@ -2833,6 +2837,7 @@ class PageService implements IPageService {
     shouldUseV4Process = true,
     descendantsSubscribedSets?,
   ): Promise<number> {
+    const Page = mongoose.model<IPage, PageModel>('Page');
     if (shouldUseV4Process) {
       return this.revertDeletedDescendantsWithStreamV4(
         targetPage,
@@ -2873,7 +2878,14 @@ class PageService implements IPageService {
       },
     });
 
-    await pipeline(readStream, batchStream, writeStream);
+    try {
+      await pipeline(readStream, batchStream, writeStream);
+    } finally {
+      // Also on failure: the batches restored before it are already stored.
+      emitPagesWrittenInBulk(this.pageEvent, {
+        subtreePath: Page.getRevertDeletedPageName(targetPage.path),
+      });
+    }
 
     return count;
   }
@@ -2883,6 +2895,7 @@ class PageService implements IPageService {
     user,
     options = {},
   ) {
+    const Page = mongoose.model<IPage, PageModel>('Page');
     const readStream = await this.generateReadStreamToOperateOnlyDescendants(
       targetPage.path,
       user,
@@ -2911,7 +2924,14 @@ class PageService implements IPageService {
       },
     });
 
-    await pipeline(readStream, batchStream, writeStream);
+    try {
+      await pipeline(readStream, batchStream, writeStream);
+    } finally {
+      // Also on failure: the batches restored before it are already stored.
+      emitPagesWrittenInBulk(this.pageEvent, {
+        subtreePath: Page.getRevertDeletedPageName(targetPage.path),
+      });
+    }
 
     return count;
   }
@@ -2930,15 +2950,26 @@ class PageService implements IPageService {
     switch (action) {
       case PageActionOnGroupDelete.publicize:
         await Page.removeGroupsToDeleteFromPages(pages, groupsToDelete);
+        this.emitGroupDeletionWrite(pages);
         break;
       case PageActionOnGroupDelete.delete:
         return this.deleteMultipleCompletely(pages, user);
       case PageActionOnGroupDelete.transfer:
         await Page.transferPagesToGroup(pages, transferToUserGroup);
+        this.emitGroupDeletionWrite(pages);
         break;
       default:
         throw new Error('Unknown action for private pages');
     }
+  }
+
+  private emitGroupDeletionWrite(pages: Array<{ _id: ObjectIdLike }>): void {
+    if (pages.length === 0) {
+      return;
+    }
+    emitPagesWrittenInBulk(this.pageEvent, {
+      pageIds: pages.map((page) => page._id.toString()),
+    });
   }
 
   private extractStringIds(refs: Ref<HasObjectId>[]) {

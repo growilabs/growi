@@ -68,6 +68,40 @@ export interface PageRenameFinishedEvent {
 }
 
 /**
+ * Argument of the 'pagesWrittenInBulk' event that PageService emits when it
+ * rewrites many pages without emitting a per-page event for each of them.
+ * A subscriber has to re-read the pages from the database.
+ */
+export type PagesWrittenInBulkEvent =
+  | {
+      /** The pages that were rewritten (a bulk grant change, a group deletion). */
+      readonly pageIds: ReadonlyArray<string>;
+    }
+  | {
+      /**
+       * The page at this path and every page under it were written (a
+       * subtree restore or duplicate). The path is the subtree root's path
+       * after the operation, without a trailing slash.
+       */
+      readonly subtreePath: string;
+    };
+
+/**
+ * Emits 'pagesWrittenInBulk' after the pages are written. A throwing listener
+ * must not fail the page operation that already stored its pages.
+ */
+export const emitPagesWrittenInBulk = (
+  pageEvent: Pick<EventEmitter, 'emit'>,
+  event: PagesWrittenInBulkEvent,
+): void => {
+  try {
+    pageEvent.emit('pagesWrittenInBulk', event);
+  } catch (err) {
+    logger.error({ err }, 'A pagesWrittenInBulk listener threw');
+  }
+};
+
+/**
  * Must be called before the update touches the page's grant fields: the arrays
  * are copied because the update replaces them on the same document.
  */
