@@ -149,7 +149,7 @@ describe('isHostAllowed', () => {
     expect(isHostAllowed(hostnameOf('http://192.0.2.1/a.png'), [])).toBe(false);
   });
 
-  describe('host entries (2.1)', () => {
+  describe('host entries (8.1)', () => {
     it('matches the same host regardless of letter case', () => {
       expect(allowed('https://example.com/a.png', ['example.com'])).toBe(true);
       expect(allowed('https://EXAMPLE.com/a.png', ['example.com'])).toBe(true);
@@ -190,7 +190,7 @@ describe('isHostAllowed', () => {
     });
   });
 
-  describe('wildcard entries (2.2, 2.3, 2.4: RFC 6125)', () => {
+  describe('wildcard entries (8.2, 8.3, 8.4: RFC 6125)', () => {
     it('matches exactly one label in place of "*"', () => {
       expect(allowed('https://a.example.com/a.png', ['*.example.com'])).toBe(
         true,
@@ -222,7 +222,7 @@ describe('isHostAllowed', () => {
     });
   });
 
-  describe('internationalized domain names (2.5)', () => {
+  describe('internationalized domain names (8.5)', () => {
     it('matches a host entry written in Unicode or in ASCII against either form of URL', () => {
       for (const entry of ['日本語.jp', 'xn--wgv71a119e.jp']) {
         expect(allowed('https://日本語.jp/a.png', [entry])).toBe(true);

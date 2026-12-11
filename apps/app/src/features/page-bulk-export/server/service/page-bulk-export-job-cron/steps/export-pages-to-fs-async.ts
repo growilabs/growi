@@ -79,7 +79,7 @@ async function* streamPageSnapshots(
 
 /**
  * The job's external image embedder, or `undefined` while the allowed list is
- * empty so that such a job fetches nothing (Requirement 6.1).
+ * empty so that such a job fetches nothing (Requirement 12.1).
  */
 async function createJobExternalImageEmbedder(
   outputDir: string,

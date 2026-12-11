@@ -178,7 +178,7 @@ describe('fetchImage', () => {
     result.body.destroy();
   });
 
-  describe('request headers (3.6)', () => {
+  describe('request headers (9.6)', () => {
     it('sends only User-Agent and Accept: image/* besides the headers Node adds', async () => {
       const server = await startServer(servePng);
 
@@ -212,7 +212,7 @@ describe('fetchImage', () => {
     });
   });
 
-  describe('URL check (2.6, 2.7)', () => {
+  describe('URL check (8.6, 8.7)', () => {
     it('does not fetch a host outside the allowed hosts', async () => {
       const server = await startServer(servePng);
 
@@ -238,7 +238,7 @@ describe('fetchImage', () => {
     });
   });
 
-  describe('address check (3.1, 3.2, 3.3)', () => {
+  describe('address check (9.1, 9.2, 9.3)', () => {
     it('does not connect when any one of the resolved addresses is not allowed', async () => {
       const server = await startServer(servePng);
       const lookup: LookupAll = async () => [v4('127.0.0.1'), v4('10.0.0.1')];
@@ -331,7 +331,7 @@ describe('fetchImage', () => {
     });
   });
 
-  describe('redirects (2.7, 3.4, 3.5)', () => {
+  describe('redirects (8.7, 9.4, 9.5)', () => {
     it.each([
       301, 302, 303, 307, 308,
     ])('follows a %i redirect with a relative Location', async (status) => {
@@ -527,7 +527,7 @@ describe('fetchImage', () => {
     });
   });
 
-  describe('abort (4.7, 5.4)', () => {
+  describe('abort (10.7, 11.4)', () => {
     it('rejects with TimeoutError when the answer is slower than the timeout', async () => {
       // Never answers
       const server = await startServer(() => {});
@@ -595,7 +595,7 @@ describe('fetchImage', () => {
     });
   });
 
-  describe('connection setup (3.3)', () => {
+  describe('connection setup (9.3)', () => {
     let restoreGlobalProxy: (() => void) | undefined;
 
     const autoSelectFamily = net.getDefaultAutoSelectFamily();

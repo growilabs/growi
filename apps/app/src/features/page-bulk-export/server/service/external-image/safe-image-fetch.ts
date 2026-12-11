@@ -61,9 +61,9 @@ const REQUEST_HEADERS = {
 } as const;
 
 // Agents of our own never pick up the proxy that NODE_USE_ENV_PROXY /
-// --use-env-proxy puts on the global agents (see research.md, proxy
-// Findings). keepAlive is off because the agent pools sockets by host and
-// port, not by the addresses checked for one request.
+// --use-env-proxy puts on the global agents (see research.md, I10).
+// keepAlive is off because the agent pools sockets by host and port, not by
+// the addresses checked for one request.
 const httpAgent = new http.Agent({ keepAlive: false });
 const httpsAgent = new https.Agent({ keepAlive: false });
 
