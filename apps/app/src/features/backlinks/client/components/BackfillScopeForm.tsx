@@ -5,6 +5,7 @@ import { useTranslation } from 'next-i18next';
 import type { BacklinksBackfillStartRequest } from '../../interfaces/backfill-start-request';
 import { BackfillScopeKind } from '../../interfaces/page-link-backfill';
 import {
+  type BackfillDateScopeKind,
   type BackfillScopeForm as ScopeFormValue,
   toBackfillStartRequest,
 } from '../utils/backfill-start-request';
@@ -19,7 +20,7 @@ const INVALID_MESSAGE_KEYS = {
   invalidSince: 'admin:backlinks_backfill.invalid_since',
 } as const;
 
-const SCOPE_LABEL_KEYS: Readonly<Record<BackfillScopeKind, string>> = {
+const SCOPE_LABEL_KEYS: Readonly<Record<BackfillDateScopeKind, string>> = {
   [BackfillScopeKind.ALL]: 'admin:backlinks_backfill.scope_all',
   [BackfillScopeKind.MAX_PAGES]: 'admin:backlinks_backfill.scope_max_pages',
   [BackfillScopeKind.SINCE]: 'admin:backlinks_backfill.scope_since',
@@ -53,7 +54,7 @@ export const BackfillScopeForm = ({
     await onStart(result.request);
   };
 
-  const radio = (kind: BackfillScopeKind) => (
+  const radio = (kind: BackfillDateScopeKind) => (
     <div className="form-check" key={kind}>
       <input
         className="form-check-input"
