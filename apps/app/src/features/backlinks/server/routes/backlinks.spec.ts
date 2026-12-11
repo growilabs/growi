@@ -77,6 +77,7 @@ describe('GET /page/backlinks', () => {
   const indexState: IBacklinksIndexState = {
     coverage: 'partial',
     coveredSince: '2026-03-01T12:00:00.000Z',
+    hasSkippedPages: false,
   };
 
   const findBacklinks = vi.fn<PageLinkService['findBacklinks']>();
@@ -210,6 +211,7 @@ describe('GET /page/backlinks', () => {
       const building: IBacklinksIndexState = {
         coverage: 'none',
         coveredSince: null,
+        hasSkippedPages: true,
       };
       mocks.readBacklinksIndexState.mockResolvedValue(building);
 

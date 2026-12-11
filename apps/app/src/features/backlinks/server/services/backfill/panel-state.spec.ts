@@ -1,5 +1,5 @@
-import type { IBacklinksIndexState } from '../../../interfaces/backlink';
 import {
+  type BacklinksIndexCoverage,
   type BacklinksIndexJobRow,
   toBacklinksIndexState,
 } from './panel-state';
@@ -14,7 +14,7 @@ describe('toBacklinksIndexState', () => {
     });
   });
 
-  it.each<[string, BacklinksIndexJobRow, IBacklinksIndexState]>([
+  it.each<[string, BacklinksIndexJobRow, BacklinksIndexCoverage]>([
     [
       'never run',
       { coverage: 'none', coveredSince: null },

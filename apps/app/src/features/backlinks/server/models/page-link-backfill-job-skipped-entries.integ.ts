@@ -384,6 +384,58 @@ describe('pagelinkbackfilljobs skipped page entries (integration)', () => {
       await expectEntriesUnchanged();
     });
 
+    it.each([
+      ['all', { coverage: 'all' }],
+      [
+        'partial',
+        {
+          coverage: 'partial',
+          coveredSince: date('2026-03-01T00:00:00.000Z'),
+        },
+      ],
+      ['none', { coverage: 'none' }],
+    ])('Start accepts a run over skipped pages at coverage %s', async (_coverage, coverage) => {
+      await patchJobDocument({ ...coverage, status: 'complete' });
+
+      expect(
+        await jobs().requestStart({ kind: 'skipped', ignoreSizeCap: false }),
+      ).toMatchObject({ status: 'requested' });
+    });
+
+    it.each([
+      [
+        'no entry is recorded',
+        () => patchJobDocument({ skippedPageEntries: [] }),
+      ],
+      [
+        'the document predates the entries',
+        () => rawUpdate({ $unset: { skippedPageEntries: '' } }),
+      ],
+      [
+        'a run is active',
+        () => patchJobDocument({ ...SKIPPED_RUN, status: 'requested' }),
+      ],
+    ])('Start refuses a run over skipped pages when %s, changing nothing', async (_case, arrange) => {
+      await arrange();
+      const before = await readJob();
+
+      expect(
+        await jobs().requestStart({ kind: 'skipped', ignoreSizeCap: true }),
+      ).toBeNull();
+      expect(await readJob()).toMatchObject({
+        status: before?.status,
+        requestedScope: before?.requestedScope ?? null,
+        requestedAt: before?.requestedAt ?? null,
+      });
+    });
+
+    it('Start still refuses a date scope at coverage all while entries are recorded', async () => {
+      await patchJobDocument({ status: 'complete', coverage: 'all' });
+
+      expect(await jobs().requestStart({ kind: 'all' })).toBeNull();
+      expect(await readJob()).toMatchObject({ status: 'complete' });
+    });
+
     it('Stop and Resume keep the entries and the work set of a run over skipped pages', async () => {
       await patchJobDocument({ ...SKIPPED_RUN, status: 'requested' });
       await jobs().tryClaim(OWNER, LEASE);
