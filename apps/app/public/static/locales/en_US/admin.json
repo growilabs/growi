@@ -1444,15 +1444,6 @@
         "aborting": "Aborting…",
         "aborted-toast": "Auto-retry aborted."
       },
-      "drift-activity": {
-        "heading": "Data Inconsistency Detection Status",
-        "last-sweep-at": "Last Sweep At",
-        "last-watermark": "Last Watermark",
-        "detected-since-boot": "Detected Since Server Start",
-        "repairs-emitted-since-boot": "Repairs Emitted Since Server Start",
-        "last-error": "Last Detected Error",
-        "out-of-scope_html": "<strong>Note (out-of-scope):</strong> Data inconsistencies caused by path changes (rename / hard delete) and grant revocation are not detected in the current implementation. These require future <code>growi-vault-ha</code> support."
-      },
       "storage-observability": {
         "fetch-failed": "Failed to retrieve storage statistics. vault-manager may be unreachable.",
         "namespace-count": "Namespace Count",

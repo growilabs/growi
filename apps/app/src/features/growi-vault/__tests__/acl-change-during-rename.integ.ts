@@ -31,7 +31,6 @@ import {
   movePagesInDb,
   type Rename,
   readPages,
-  runDriftSweep,
   type SeededPage,
   seedPublicPages,
   waitForInstructionsDrained,
@@ -152,16 +151,10 @@ describe.each([
     expect(await writesToPublicSince(page, grantChangedAt)).toEqual([]);
   });
 
-  it('leaves no copy in the public clone, even after a drift sweep', async () => {
+  it('leaves no copy in the public clone', async () => {
     const afterResume = await memberFilesOf(root, page);
 
-    await runDriftSweep();
-    const afterDriftSweep = await memberFilesOf(root, page);
-
-    expect({ afterResume, afterDriftSweep }).toEqual({
-      afterResume: [],
-      afterDriftSweep: [],
-    });
+    expect(afterResume).toEqual([]);
   });
 });
 

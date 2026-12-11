@@ -26,7 +26,6 @@ export type BootstrapState =
  *
  * Field ownership:
  *   - bootstrap* fields — owned and written by apps/app (VaultBootstrapper)
- *   - drift* fields     — owned and written by apps/app (DriftSweeper)
  *   - resumeToken / lastProcessedAt / watcherInstanceId — owned and written by
  *     vault-manager; apps/app reads these fields but MUST NOT write them.
  */
@@ -105,36 +104,6 @@ export interface IVaultSyncState {
    * on. Null until a bootstrap has started its run.
    */
   bootstrapRunId?: string | null;
-
-  // -------------------------------------------------------------------------
-  // apps/app owned fields (DriftSweeper writes these — requirement 5.3)
-  // -------------------------------------------------------------------------
-
-  /**
-   * High-watermark timestamp for drift detection; pages modified before this
-   * point have already been reconciled.
-   */
-  driftLastWatermark: Date | null;
-
-  /** Timestamp of the most recent drift sweep execution. */
-  driftLastSweepAt: Date | null;
-
-  /**
-   * Cumulative count of drift events detected since the process last started.
-   * Reset on restart (in-memory semantics reflected here for persistence).
-   */
-  driftDetectedSinceBoot: number;
-
-  /**
-   * Cumulative count of repair instructions emitted since the process last started.
-   */
-  driftRepairsEmittedSinceBoot: number;
-
-  /**
-   * Error message from the most recent failed drift sweep.
-   * Null when last sweep succeeded.
-   */
-  driftLastError: string | null;
 
   // -------------------------------------------------------------------------
   // vault-manager owned fields (apps/app reads only)
@@ -229,13 +198,6 @@ const vaultSyncStateSchema = new Schema<
     bootstrapRetryAborted: { type: Boolean, required: true, default: false },
 
     bootstrapRunId: { type: String, default: null },
-
-    // apps/app owned fields — drift sweeper (requirement 5.3)
-    driftLastWatermark: { type: Date, default: null },
-    driftLastSweepAt: { type: Date, default: null },
-    driftDetectedSinceBoot: { type: Number, required: true, default: 0 },
-    driftRepairsEmittedSinceBoot: { type: Number, required: true, default: 0 },
-    driftLastError: { type: String, default: null },
 
     // vault-manager owned fields (read-only for apps/app)
     resumeToken: { type: Schema.Types.Mixed, default: null },

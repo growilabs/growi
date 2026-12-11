@@ -2,27 +2,27 @@
  * resilience/index.ts — public barrel for the vault resilience layer.
  *
  * This is the ONLY entry point for external consumers. Internal modules
- * (state-machine, heartbeat, trigger-resolver, retry-policy, runner, drift-detector)
+ * (state-machine, heartbeat, trigger-resolver, retry-policy, runner, full-reconcile-scheduler)
  * are NOT re-exported — callers must go through this barrel.
  *
  * Exported surface:
  *   - createVaultResilienceLayer(deps): VaultResilienceLayer   (factory)
  *   - VaultResilienceLayerDeps                                  (dep interface)
  *   - VaultResilienceLayer                                      (return interface)
- *   - ResilienceStatus / BootstrapStatus / RetryStatus / DriftStatus  (status types)
+ *   - ResilienceStatus / BootstrapStatus / RetryStatus  (status types)
  */
 
 import type { VaultInstructionModel } from '~/features/growi-vault/server/models/vault-instruction';
+import type { VaultReconcileRunModel } from '~/features/growi-vault/server/models/vault-reconcile-run';
 import type { VaultSyncStateModel } from '~/features/growi-vault/server/models/vault-sync-state';
 import loggerFactory from '~/utils/logger';
 
-import { createRenameGate } from '../rename-gate';
 import type {
   BootstrapRunnerDeps,
   VaultResilienceLayer,
 } from './bootstrap-runner';
 import { createBootstrapRunner } from './bootstrap-runner';
-import { createDriftDetector, type DriftDetectorDeps } from './drift-detector';
+import { createFullReconcileScheduler } from './full-reconcile-scheduler';
 import type { RetryConfig } from './retry-policy';
 
 const logger = loggerFactory('growi:features:growi-vault:service:resilience');
@@ -34,7 +34,6 @@ const logger = loggerFactory('growi:features:growi-vault:service:resilience');
 
 export type {
   BootstrapStatus,
-  DriftStatus,
   ResilienceStatus,
   RetryStatus,
   VaultResilienceLayer,
@@ -69,14 +68,12 @@ export interface VaultResilienceLayerDeps {
   /** Writes the bootstrap's rebuild instruction. */
   writeInstruction: BootstrapRunnerDeps['writeInstruction'];
 
-  /** VaultInstruction Mongoose model: whether a rebuild still waits, and the drift detector's writes. */
-  vaultInstruction: Pick<VaultInstructionModel, 'create' | 'findPendingRunIds'>;
+  /** VaultInstruction Mongoose model: whether a rebuild or a full reconcile instruction still waits. */
+  vaultInstruction: Pick<VaultInstructionModel, 'findPendingRunIds'>;
 
-  /** Read model of vault-manager's reconcile runs, which the bootstrap waits on. */
-  vaultReconcileRun: BootstrapRunnerDeps['vaultReconcileRun'];
-
-  /** The drift detector's inputs, until task 5.3 replaces it with the full reconcile. */
-  driftDetector: Pick<DriftDetectorDeps, 'pageModel' | 'namespaceMapper'>;
+  /** Read model of vault-manager's reconcile runs: the bootstrap waits on one, the scheduler reads the latest full one. */
+  vaultReconcileRun: BootstrapRunnerDeps['vaultReconcileRun'] &
+    Pick<VaultReconcileRunModel, 'findLatestFullRun'>;
 
   /**
    * Configuration manager used to read all resilience-related config values.
@@ -90,8 +87,7 @@ export interface VaultResilienceLayerDeps {
     getConfig(key: 'app:vaultBootstrapRetryMaxMs'): number;
     getConfig(key: 'app:vaultBootstrapHeartbeatIntervalMs'): number;
     getConfig(key: 'app:vaultBootstrapHeartbeatStaleMs'): number;
-    getConfig(key: 'app:vaultDriftDetectionIntervalMs'): number;
-    getConfig(key: 'app:vaultDriftMaxPagesPerTick'): number;
+    getConfig(key: 'app:vaultFullReconcileIntervalMs'): number;
   };
 
   /** Optional audit log activity factory. */
@@ -108,15 +104,15 @@ export interface VaultResilienceLayerDeps {
  *
  * Internal wiring:
  *   1. Extracts numeric config values from configManager.
- *   2. Constructs RetryConfig, heartbeat config, and drift config objects.
+ *   2. Constructs RetryConfig, heartbeat config, and the full reconcile interval.
  *   3. Calls createBootstrapRunner(...) to obtain the core VaultResilienceLayer.
- *   4. Calls createDriftDetector(...) to obtain the DriftDetector.
+ *   4. Calls createFullReconcileScheduler(...) to obtain the scheduler.
  *   5. Returns a combined VaultResilienceLayer that:
  *      - Delegates bootstrap(), initOnStartup(), getStatus(), abortAutoRetry() to the runner.
- *      - On stop(): calls both runner.stop() and driftDetector.stop().
+ *      - On stop(): calls both runner.stop() and scheduler.stop().
  *
  * Barrel design principle: consumers import ONLY from this barrel. The runner,
- * drift detector, heartbeat, state machine, trigger resolver, and retry policy
+ * full reconcile scheduler, heartbeat, state machine, trigger resolver, and retry policy
  * are internal implementation details and MUST NOT be imported directly.
  */
 export function createVaultResilienceLayer(
@@ -149,11 +145,8 @@ export function createVaultResilienceLayer(
   const heartbeatStaleMs = configManager.getConfig(
     'app:vaultBootstrapHeartbeatStaleMs',
   );
-  const driftIntervalMs = configManager.getConfig(
-    'app:vaultDriftDetectionIntervalMs',
-  );
-  const driftMaxPagesPerTick = configManager.getConfig(
-    'app:vaultDriftMaxPagesPerTick',
+  const fullReconcileIntervalMs = configManager.getConfig(
+    'app:vaultFullReconcileIntervalMs',
   );
 
   // -------------------------------------------------------------------------
@@ -179,14 +172,20 @@ export function createVaultResilienceLayer(
 
   const runner = createBootstrapRunner(runnerDeps);
 
-  const driftDetector = createDriftDetector({
-    ...deps.driftDetector,
-    vaultSyncState,
-    vaultInstruction,
-    renameGate: createRenameGate(),
-    maxPagesPerTick: driftMaxPagesPerTick,
-    intervalMs: driftIntervalMs,
-    createActivity,
+  const fullReconcileScheduler = createFullReconcileScheduler({
+    isBootstrapDone: async () => {
+      const doc = await vaultSyncState.findOne({ _id: 'singleton' }).lean();
+      return doc?.bootstrapState === 'done';
+    },
+    isFullReconcilePending: async () =>
+      (
+        await vaultInstruction.findPendingRunIds('reconcile', undefined, {
+          scopeKind: 'all',
+        })
+      ).length > 0,
+    findLatestFullRun: () => vaultReconcileRun.findLatestFullRun(),
+    writeInstruction,
+    intervalMs: fullReconcileIntervalMs,
   });
 
   // -------------------------------------------------------------------------
@@ -206,7 +205,7 @@ export function createVaultResilienceLayer(
      *  - 'force': fires bootstrap('env-force') as a background task.
      *  - otherwise: resumes waiting for a rebuild left in 'verifying' in the
      *    background, so a restart never strands the bootstrap there (req 7.4).
-     *  - The drift detector always starts.
+     *  - The full reconcile scheduler always starts.
      */
     async initOnStartup(): Promise<void> {
       if (bootstrapOnStart === 'true') {
@@ -239,8 +238,8 @@ export function createVaultResilienceLayer(
           logger.error({ err }, 'Resuming the bootstrap wait threw an error');
         });
       }
-      // Drift detector always starts so it can sweep once bootstrapState reaches 'done'.
-      driftDetector.start();
+      // Always started: it only writes once bootstrapState reaches 'done'.
+      fullReconcileScheduler.start();
     },
 
     getStatus: () => runner.getStatus(),
@@ -249,7 +248,7 @@ export function createVaultResilienceLayer(
 
     async stop(): Promise<void> {
       await runner.stop();
-      await driftDetector.stop();
+      await fullReconcileScheduler.stop();
     },
   };
 }

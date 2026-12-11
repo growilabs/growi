@@ -74,18 +74,9 @@ export interface RetryStatus {
   readonly aborted: boolean;
 }
 
-export interface DriftStatus {
-  readonly lastSweepAt: Date | null;
-  readonly lastWatermark: Date | null;
-  readonly detectedSinceBoot: number;
-  readonly repairsEmittedSinceBoot: number;
-  readonly lastError: string | null;
-}
-
 export interface ResilienceStatus {
   readonly bootstrap: BootstrapStatus;
   readonly retry: RetryStatus | null;
-  readonly drift: DriftStatus | null;
   readonly lastTriggerSource: TriggerSource | null;
   readonly forceWarningActive: boolean;
 }
@@ -151,11 +142,6 @@ interface SyncStateFields {
   bootstrapRetryNextAt: Date | null;
   bootstrapRetryAborted: boolean;
   bootstrapRunId?: string | null;
-  driftLastWatermark: Date | null;
-  driftLastSweepAt: Date | null;
-  driftDetectedSinceBoot: number;
-  driftRepairsEmittedSinceBoot: number;
-  driftLastError: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -863,7 +849,6 @@ export function createBootstrapRunner(
             isStaleRunner: false,
           },
           retry: null,
-          drift: null,
           lastTriggerSource: null,
           forceWarningActive: false,
         };
@@ -900,19 +885,6 @@ export function createBootstrapRunner(
           }
         : null;
 
-      // DriftStatus: expose when drift sweep has run
-      const hasDriftInfo =
-        doc.driftLastSweepAt != null || doc.driftDetectedSinceBoot > 0;
-      const drift: DriftStatus | null = hasDriftInfo
-        ? {
-            lastSweepAt: doc.driftLastSweepAt,
-            lastWatermark: doc.driftLastWatermark,
-            detectedSinceBoot: doc.driftDetectedSinceBoot,
-            repairsEmittedSinceBoot: doc.driftRepairsEmittedSinceBoot,
-            lastError: doc.driftLastError,
-          }
-        : null;
-
       const lastTriggerSource = doc.bootstrapLastTriggerSource;
       // forceWarningActive: only true when BOTH the last bootstrap was env-force
       // AND VAULT_BOOTSTRAP_ON_START is still 'force'. Banner copy reads
@@ -925,7 +897,6 @@ export function createBootstrapRunner(
       return {
         bootstrap,
         retry,
-        drift,
         lastTriggerSource,
         forceWarningActive,
       };

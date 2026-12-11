@@ -49,4 +49,23 @@ describe('VaultInstruction.findPendingRunIds', () => {
       [],
     );
   });
+
+  it('limits the result to the given scope kind', async () => {
+    await insert('reconcile', 'full');
+    await VaultInstruction.create({
+      op: 'reconcile',
+      payload: {
+        runId: 'subtree',
+        scope: { kind: 'subtree', pagePath: '/a' },
+        maxPages: 10,
+      },
+      issuedAt: new Date(),
+    });
+
+    expect(
+      await VaultInstruction.findPendingRunIds('reconcile', undefined, {
+        scopeKind: 'all',
+      }),
+    ).toEqual(['full']);
+  });
 });

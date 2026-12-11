@@ -3,51 +3,19 @@
  *
  * Unit tests for the resilience barrel (Task 4.4).
  * Verifies that createVaultResilienceLayer composes all sub-modules correctly
- * and returns a VaultResilienceLayer that delegates to the runner and drift detector.
+ * and returns a VaultResilienceLayer that delegates to the runner and the full reconcile scheduler.
  */
 
 import type { VaultInstruction } from '@growi/core/dist/interfaces/vault';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
-import type {
-  Admission,
-  RenameGate,
-} from '~/features/growi-vault/server/services/rename-gate';
-
 // ---------------------------------------------------------------------------
 // Imports from the barrel — this is the public API under test
 // ---------------------------------------------------------------------------
-// Every page is admitted at the path it was read at.
-vi.mock('~/features/growi-vault/server/services/rename-gate', async () => {
-  const { mock } = await import('vitest-mock-extended');
-  const { PageGrant } = await import('@growi/core');
-  const gate = mock<RenameGate>();
-  gate.admitMany.mockImplementation((pages) =>
-    Promise.resolve(
-      new Map<string, Admission>(
-        pages.map(({ id, path }) => [
-          id,
-          {
-            kind: 'write',
-            pagePath: path,
-            grantState: {
-              grant: PageGrant.GRANT_PUBLIC,
-              grantedGroups: [],
-              grantedUsers: [],
-            },
-          },
-        ]),
-      ),
-    ),
-  );
-  return { createRenameGate: () => gate };
-});
-
 import {
   type BootstrapStatus,
   createVaultResilienceLayer,
-  type DriftStatus,
   type ResilienceStatus,
   type RetryStatus,
   type VaultResilienceLayer,
@@ -70,7 +38,6 @@ function makeVaultSyncState() {
 
 function makeVaultInstruction() {
   return {
-    create: vi.fn().mockResolvedValue({ _id: { toString: () => 'fake-id' } }),
     // The rebuild instruction stays pending.
     findPendingRunIds: vi.fn(
       async (_op: string, runIds?: readonly string[]) => [...(runIds ?? [])],
@@ -78,19 +45,11 @@ function makeVaultInstruction() {
   };
 }
 
-function makePageModel() {
-  return {
-    find: vi.fn().mockReturnValue({
-      limit: () => ({ lean: () => Promise.resolve([]) }),
-      lean: () => Promise.resolve([]),
-    }),
-  };
-}
-
 /** vault-manager's record of every run reads as `status` (null: not started). */
 function makeVaultReconcileRun(status: 'running' | 'done' | null = 'done') {
   const vaultReconcileRun =
     mock<VaultResilienceLayerDeps['vaultReconcileRun']>();
+  vaultReconcileRun.findLatestFullRun.mockResolvedValue(null);
   vaultReconcileRun.findByRunId.mockImplementation((runId) => {
     const common = {
       runId,
@@ -114,12 +73,6 @@ function makeVaultReconcileRun(status: 'running' | 'done' | null = 'done') {
   return vaultReconcileRun;
 }
 
-function makeNamespaceMapper() {
-  return {
-    computePageNamespaces: vi.fn().mockReturnValue({ current: [] }),
-  };
-}
-
 function makeConfigManager(
   bootstrapOnStart: 'true' | 'false' | 'force' = 'true',
 ): VaultResilienceLayerDeps['configManager'] {
@@ -130,8 +83,7 @@ function makeConfigManager(
     'app:vaultBootstrapRetryMaxMs': 1_800_000,
     'app:vaultBootstrapHeartbeatIntervalMs': 15_000,
     'app:vaultBootstrapHeartbeatStaleMs': 120_000,
-    'app:vaultDriftDetectionIntervalMs': 300_000,
-    'app:vaultDriftMaxPagesPerTick': 10_000,
+    'app:vaultFullReconcileIntervalMs': 86_400_000,
   };
   // Cast via unknown to satisfy the overloaded interface while keeping a
   // vi.fn() mock that tests can inspect for call count / arguments.
@@ -148,10 +100,6 @@ function makeDeps() {
     writeInstruction: vi.fn(async (_instruction: VaultInstruction) => true),
     vaultInstruction: makeVaultInstruction(),
     vaultReconcileRun: makeVaultReconcileRun(),
-    driftDetector: {
-      pageModel: makePageModel(),
-      namespaceMapper: makeNamespaceMapper(),
-    },
     configManager: makeConfigManager(),
     createActivity: vi.fn().mockResolvedValue(undefined),
   } satisfies VaultResilienceLayerDeps;
@@ -183,19 +131,36 @@ describe('createVaultResilienceLayer (resilience/index.ts barrel)', () => {
     });
   });
 
-  describe('stop() delegates to drift detector', () => {
-    it('calls driftDetector.stop() when stop() is invoked', async () => {
-      // We need to verify that stop() stops not just the runner's heartbeat but also drift
-      // detection. To do this, we call stop() and verify the returned promise resolves without error.
+  describe('stop() delegates to the full reconcile scheduler', () => {
+    it('stops the scheduler when stop() is invoked', async () => {
+      vi.useFakeTimers();
       const deps = makeDeps();
+      deps.vaultSyncState.findOne.mockReturnValue({
+        lean: () => Promise.resolve({ bootstrapState: 'done' }),
+      });
+      // Not due at startup, so only a later check could write.
+      deps.vaultReconcileRun.findLatestFullRun.mockResolvedValue({
+        status: 'done',
+        runId: 'r',
+        scope: { kind: 'all' },
+        isRebuild: false,
+        placedPageCount: 0,
+        startedAt: new Date(),
+        completedAt: new Date(),
+      });
       const layer = createVaultResilienceLayer(deps);
+      await layer.initOnStartup();
 
-      // start drift detection so there is an active interval to stop
-      // (the returned layer needs to call driftDetector.stop internally)
-      await expect(layer.stop()).resolves.toBeUndefined();
+      await layer.stop();
+      await vi.advanceTimersByTimeAsync(86_400_000 * 2);
+
+      expect(deps.writeInstruction).not.toHaveBeenCalledWith(
+        expect.objectContaining({ op: 'reconcile' }),
+      );
+      vi.useRealTimers();
     });
 
-    it('stop() resolves even if drift detector was never started', async () => {
+    it('stop() resolves even if the scheduler was never started', async () => {
       const deps = makeDeps();
       const layer = createVaultResilienceLayer(deps);
 
@@ -218,7 +183,7 @@ describe('createVaultResilienceLayer (resilience/index.ts barrel)', () => {
     });
   });
 
-  describe('initOnStartup() delegates to runner and starts drift detector', () => {
+  describe('initOnStartup() delegates to runner and starts the full reconcile scheduler', () => {
     it('calls vaultSyncState.findOneAndUpdate for upsert on first startup', async () => {
       const deps = makeDeps();
       const layer = createVaultResilienceLayer(deps);
@@ -291,18 +256,82 @@ describe('createVaultResilienceLayer (resilience/index.ts barrel)', () => {
       await layer.stop();
     });
 
-    it('starts the drift detector interval after bootstrap init', async () => {
-      vi.useFakeTimers();
-      const deps = makeDeps();
-      const layer = createVaultResilienceLayer(deps);
+    describe('the full reconcile scheduler it starts', () => {
+      const INTERVAL_MS = 86_400_000;
+      const doneState = {
+        lean: () => Promise.resolve({ bootstrapState: 'done' }),
+      };
 
-      await layer.initOnStartup();
+      beforeEach(() => {
+        vi.useFakeTimers();
+      });
+      afterEach(() => {
+        vi.useRealTimers();
+      });
 
-      // If driftDetector.start() was called, a setInterval should be active.
-      // Calling stop() must not throw (it clears the interval).
-      await expect(layer.stop()).resolves.toBeUndefined();
+      const fullReconcileWrites = (deps: ReturnType<typeof makeDeps>) =>
+        deps.writeInstruction.mock.calls
+          .map(([instruction]) => instruction)
+          .filter((i) => i.op === 'reconcile');
 
-      vi.useRealTimers();
+      it('writes a reconcile of the whole wiki once the bootstrap is done and none has run', async () => {
+        const deps = makeDeps();
+        deps.vaultSyncState.findOne.mockReturnValue(doneState);
+        const layer = createVaultResilienceLayer(deps);
+        await layer.initOnStartup();
+
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(fullReconcileWrites(deps)).toEqual([
+          {
+            op: 'reconcile',
+            payload: {
+              runId: expect.any(String),
+              scope: { kind: 'all' },
+              maxPages: null,
+            },
+          },
+        ]);
+        await layer.stop();
+      });
+
+      it('writes nothing while a full reconcile is running', async () => {
+        const deps = makeDeps();
+        deps.vaultSyncState.findOne.mockReturnValue(doneState);
+        deps.vaultReconcileRun.findLatestFullRun.mockResolvedValue({
+          status: 'running',
+          runId: 'r',
+          scope: { kind: 'all' },
+          isRebuild: false,
+          placedPageCount: 0,
+          startedAt: new Date(0),
+        });
+        const layer = createVaultResilienceLayer(deps);
+        await layer.initOnStartup();
+
+        await vi.advanceTimersByTimeAsync(INTERVAL_MS);
+
+        expect(fullReconcileWrites(deps)).toEqual([]);
+        await layer.stop();
+      });
+
+      it('writes nothing while a full reconcile instruction still waits', async () => {
+        const deps = makeDeps();
+        deps.vaultSyncState.findOne.mockReturnValue(doneState);
+        deps.vaultInstruction.findPendingRunIds.mockResolvedValue(['r']);
+        const layer = createVaultResilienceLayer(deps);
+        await layer.initOnStartup();
+
+        await vi.advanceTimersByTimeAsync(INTERVAL_MS);
+
+        expect(fullReconcileWrites(deps)).toEqual([]);
+        expect(deps.vaultInstruction.findPendingRunIds).toHaveBeenCalledWith(
+          'reconcile',
+          undefined,
+          { scopeKind: 'all' },
+        );
+        await layer.stop();
+      });
     });
   });
 
@@ -348,8 +377,7 @@ describe('createVaultResilienceLayer (resilience/index.ts barrel)', () => {
       expect(calledKeys).toContain('app:vaultBootstrapRetryMaxMs');
       expect(calledKeys).toContain('app:vaultBootstrapHeartbeatIntervalMs');
       expect(calledKeys).toContain('app:vaultBootstrapHeartbeatStaleMs');
-      expect(calledKeys).toContain('app:vaultDriftDetectionIntervalMs');
-      expect(calledKeys).toContain('app:vaultDriftMaxPagesPerTick');
+      expect(calledKeys).toContain('app:vaultFullReconcileIntervalMs');
     });
   });
 });

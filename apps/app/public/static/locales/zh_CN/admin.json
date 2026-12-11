@@ -1432,15 +1432,6 @@
         "aborting": "中止中…",
         "aborted-toast": "自动重试已中止。"
       },
-      "drift-activity": {
-        "heading": "数据不一致检测状态",
-        "last-sweep-at": "最终扫描时间",
-        "last-watermark": "最终水位",
-        "detected-since-boot": "服务器启动以来检测数",
-        "repairs-emitted-since-boot": "服务器启动以来修复发出数",
-        "last-error": "最近检测到的错误",
-        "out-of-scope_html": "<strong>注意（范围外）：</strong> 由路径变更（重命名 / 硬删除）以及权限撤销造成的数据不一致，在当前实现中无法检测。它们需要将来 <code>growi-vault-ha</code> 的支持。"
-      },
       "storage-observability": {
         "fetch-failed": "获取存储统计失败。vault-manager 可能无法访问。",
         "namespace-count": "命名空间数量",

@@ -25,7 +25,6 @@ import {
   movedTo,
   type Rename,
   readPages,
-  runDriftSweep,
   type SeededPage,
   seedPublicPages,
   waitForInstructionsDrained,
@@ -85,7 +84,7 @@ describe('a grant change on a page a stopped rename left at its old path', () =>
     expect(await memberFilesOf(ROOT, moved)).toEqual([]);
   });
 
-  it('leaves no copy in the public clone after the resume and a drift sweep', async () => {
+  it('leaves no copy in the public clone after the resume', async () => {
     // The resume: PageService extends the record, then moves the pages left
     // behind; it holds no page here, so it emits no renameFinished.
     await PageOperation.extendExpiryDate(renameId);
@@ -99,12 +98,6 @@ describe('a grant change on a page a stopped rename left at its old path', () =>
     await waitForInstructionsDrained(30_000);
     const afterResume = await memberFilesOf(ROOT, left);
 
-    await runDriftSweep();
-    const afterDriftSweep = await memberFilesOf(ROOT, left);
-
-    expect({ afterResume, afterDriftSweep }).toEqual({
-      afterResume: [],
-      afterDriftSweep: [],
-    });
+    expect(afterResume).toEqual([]);
   });
 });

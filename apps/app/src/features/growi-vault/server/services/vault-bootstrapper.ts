@@ -6,12 +6,9 @@
  * the vault E2E setup) only call createVaultBootstrapper().
  */
 
-import mongoose from 'mongoose';
-
 import { VaultInstruction } from '~/features/growi-vault/server/models/vault-instruction';
 import { VaultReconcileRun } from '~/features/growi-vault/server/models/vault-reconcile-run';
 import { VaultSyncState } from '~/features/growi-vault/server/models/vault-sync-state';
-import type { PageDocument, PageModel } from '~/server/models/page';
 import { configManager } from '~/server/service/config-manager';
 import loggerFactory from '~/utils/logger';
 
@@ -20,7 +17,6 @@ import {
   type ResilienceStatus,
 } from './resilience/index';
 import { writeInstruction } from './vault-instruction-writer';
-import { vaultNamespaceMapper } from './vault-namespace-mapper';
 
 export { BootstrapAlreadyRunningError } from './resilience/index';
 
@@ -51,8 +47,8 @@ export type BootstrapStatus = ResilienceStatus['bootstrap'];
  *
  * initOnStartup() and stop() expose the resilience layer lifecycle to the
  * vault feature initialisation in index.ts (task 5.2):
- *   - initOnStartup(): reads env var, dispatches bootstrap if needed, starts drift detector.
- *   - stop(): stops heartbeat and drift scheduler on graceful shutdown.
+ *   - initOnStartup(): reads env var, dispatches bootstrap if needed, starts the full reconcile scheduler.
+ *   - stop(): stops heartbeat and full reconcile scheduler on graceful shutdown.
  */
 export interface VaultBootstrapper {
   /**
@@ -69,7 +65,7 @@ export interface VaultBootstrapper {
     onRunning?: () => void;
   }): Promise<void>;
   getStatus(): Promise<BootstrapStatus>;
-  /** Return the full ResilienceStatus (bootstrap + retry + drift + trigger info). */
+  /** Return the full ResilienceStatus (bootstrap + retry + trigger info). */
   getResilienceStatus(): Promise<ResilienceStatus>;
   /** Abort the current auto-retry schedule. */
   abortAutoRetry(): Promise<void>;
@@ -83,26 +79,11 @@ export interface VaultBootstrapper {
 
 /** Creates a VaultBootstrapper backed by the vault resilience layer. */
 export const createVaultBootstrapper = (): VaultBootstrapper => {
-  // The page model is resolved on use, not at factory time, so tests can set up mocks first.
-  const getPageModel = () => mongoose.model<PageDocument, PageModel>('Page');
-
   const resilienceLayer = createVaultResilienceLayer({
     vaultSyncState: VaultSyncState,
     writeInstruction,
     vaultInstruction: VaultInstruction,
     vaultReconcileRun: VaultReconcileRun,
-    // Only the drift detector reads pages and maps namespaces; task 5.3
-    // replaces it with the scheduled full reconcile.
-    driftDetector: {
-      pageModel: {
-        find: (
-          query: object,
-          projection?: object | null,
-          options?: object | null,
-        ) => getPageModel().find(query as never, projection, options),
-      },
-      namespaceMapper: vaultNamespaceMapper,
-    },
     configManager,
   });
 
@@ -140,7 +121,7 @@ export const createVaultBootstrapper = (): VaultBootstrapper => {
     },
 
     /**
-     * Return the full ResilienceStatus (bootstrap + retry + drift + trigger info).
+     * Return the full ResilienceStatus (bootstrap + retry + trigger info).
      *
      * Used by GET /vault/resilience-status to expose the complete status to the
      * admin UI without losing any resilience layer fields.
@@ -161,7 +142,7 @@ export const createVaultBootstrapper = (): VaultBootstrapper => {
 
     /**
      * Startup lifecycle: reads env var, dispatches bootstrap with the right
-     * trigger source if enabled, and always starts the drift detector.
+     * trigger source if enabled, and always starts the full reconcile scheduler.
      *
      * Delegates to resilienceLayer.initOnStartup() which handles the env-aware
      * dispatch logic internally.
@@ -171,7 +152,7 @@ export const createVaultBootstrapper = (): VaultBootstrapper => {
     },
 
     /**
-     * Stop lifecycle: halts heartbeat and drift scheduler.
+     * Stop lifecycle: halts heartbeat and full reconcile scheduler.
      *
      * Must be called on graceful shutdown (SIGTERM / SIGINT) to release
      * setInterval handles so the process can exit cleanly.

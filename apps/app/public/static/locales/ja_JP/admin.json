@@ -1433,15 +1433,6 @@
         "aborting": "中止中…",
         "aborted-toast": "自動リトライを中止しました。"
       },
-      "drift-activity": {
-        "heading": "データ不整合検知ステータス",
-        "last-sweep-at": "最終スイープ日時",
-        "last-watermark": "最終ウォーターマーク",
-        "detected-since-boot": "サーバー起動時からの検出件数",
-        "repairs-emitted-since-boot": "サーバー起動時からの修復発行件数",
-        "last-error": "最後に検出されたエラー",
-        "out-of-scope_html": "<strong>注意（対象外）:</strong> パス変更（rename / hard delete）に伴うデータ不整合および権限解除による不整合は、現在の実装では検知できません。これらは将来の <code>growi-vault-ha</code> サポートが必要です。"
-      },
       "storage-observability": {
         "fetch-failed": "ストレージ統計の取得に失敗しました。vault-manager に接続できない可能性があります。",
         "namespace-count": "ネームスペース数",

@@ -104,9 +104,7 @@ export const CONFIG_KEYS = [
   'app:vaultBootstrapHeartbeatIntervalMs',
   'app:vaultBootstrapHeartbeatStaleMs',
   'app:vaultBootstrapRetryDisabled',
-  'app:vaultDriftDetectionIntervalMs',
-  'app:vaultDriftMaxPagesPerTick',
-  'app:vaultDriftDetectionDisabled',
+  'app:vaultFullReconcileIntervalMs',
   'app:vaultReconcileMaxPagesPerUserRequest',
   'app:vaultReconcileMaxPagesPerAdminRequest',
   'app:vaultReconcileMaxConcurrentPerUser',
@@ -695,17 +693,9 @@ export const CONFIG_DEFINITIONS = {
     envVarName: 'VAULT_BOOTSTRAP_RETRY_DISABLED',
     defaultValue: false,
   }),
-  'app:vaultDriftDetectionIntervalMs': defineConfig<number>({
-    envVarName: 'VAULT_DRIFT_DETECTION_INTERVAL_MS',
-    defaultValue: 300_000, // 5 * 60_000
-  }),
-  'app:vaultDriftMaxPagesPerTick': defineConfig<number>({
-    envVarName: 'VAULT_DRIFT_MAX_PAGES_PER_TICK',
-    defaultValue: 10_000,
-  }),
-  'app:vaultDriftDetectionDisabled': defineConfig<boolean>({
-    envVarName: 'VAULT_DRIFT_DETECTION_DISABLED',
-    defaultValue: false,
+  'app:vaultFullReconcileIntervalMs': defineConfig<number>({
+    envVarName: 'VAULT_FULL_RECONCILE_INTERVAL_MS',
+    defaultValue: 86_400_000, // 24 * 60 * 60_000
   }),
   'app:vaultReconcileMaxPagesPerUserRequest': defineConfig<number>({
     envVarName: 'VAULT_RECONCILE_MAX_PAGES_PER_USER_REQUEST',

@@ -70,12 +70,15 @@ describe('VaultSyncState schema', () => {
     'bootstrapRetryAttempts',
     'bootstrapRetryNextAt',
     'bootstrapRetryAborted',
-    'driftLastWatermark',
-    'driftLastSweepAt',
-    'driftDetectedSinceBoot',
-    'driftRepairsEmittedSinceBoot',
-    'driftLastError',
   ] as const;
+
+  it('declares no drift fields, which the full reconcile replaced', () => {
+    expect(
+      Object.keys(VaultSyncState.schema.paths).filter((p) =>
+        p.startsWith('drift'),
+      ),
+    ).toEqual([]);
+  });
 
   it.each(newFields)('declares the new field "%s"', (field) => {
     expect(VaultSyncState.schema.path(field)).toBeDefined();
@@ -129,40 +132,5 @@ describe('VaultSyncState schema', () => {
     expect((path as unknown as { defaultValue: unknown }).defaultValue).toBe(
       false,
     );
-  });
-
-  it('driftLastWatermark defaults to null', () => {
-    const path = VaultSyncState.schema.path('driftLastWatermark');
-    expect(
-      (path as unknown as { defaultValue: unknown }).defaultValue,
-    ).toBeNull();
-  });
-
-  it('driftLastSweepAt defaults to null', () => {
-    const path = VaultSyncState.schema.path('driftLastSweepAt');
-    expect(
-      (path as unknown as { defaultValue: unknown }).defaultValue,
-    ).toBeNull();
-  });
-
-  it('driftDetectedSinceBoot is a Number defaulting to 0', () => {
-    const path = VaultSyncState.schema.path('driftDetectedSinceBoot');
-    expect(path).toBeDefined();
-    expect(path.instance).toBe('Number');
-    expect((path as unknown as { defaultValue: unknown }).defaultValue).toBe(0);
-  });
-
-  it('driftRepairsEmittedSinceBoot is a Number defaulting to 0', () => {
-    const path = VaultSyncState.schema.path('driftRepairsEmittedSinceBoot');
-    expect(path).toBeDefined();
-    expect(path.instance).toBe('Number');
-    expect((path as unknown as { defaultValue: unknown }).defaultValue).toBe(0);
-  });
-
-  it('driftLastError defaults to null', () => {
-    const path = VaultSyncState.schema.path('driftLastError');
-    expect(
-      (path as unknown as { defaultValue: unknown }).defaultValue,
-    ).toBeNull();
   });
 });

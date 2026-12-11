@@ -42,11 +42,6 @@ type SyncState = {
   bootstrapRetryNextAt: Date | null;
   bootstrapRetryAborted: boolean;
   bootstrapRunId: string | null;
-  driftLastWatermark: Date | null;
-  driftLastSweepAt: Date | null;
-  driftDetectedSinceBoot: number;
-  driftRepairsEmittedSinceBoot: number;
-  driftLastError: string | null;
 };
 
 const defaultState = (): SyncState => ({
@@ -63,11 +58,6 @@ const defaultState = (): SyncState => ({
   bootstrapRetryNextAt: null,
   bootstrapRetryAborted: false,
   bootstrapRunId: null,
-  driftLastWatermark: null,
-  driftLastSweepAt: null,
-  driftDetectedSinceBoot: 0,
-  driftRepairsEmittedSinceBoot: 0,
-  driftLastError: null,
 });
 
 /**
@@ -819,7 +809,6 @@ describe('BootstrapRunner', () => {
           isStaleRunner: false,
         },
         retry: null,
-        drift: null,
         lastTriggerSource: null,
         forceWarningActive: false,
       });
@@ -853,25 +842,6 @@ describe('BootstrapRunner', () => {
         nextAttemptAt: nextAt,
         lastError: 'timeout',
         aborted: false,
-      });
-    });
-
-    it('populates DriftStatus when drift fields are set', async () => {
-      const sweepAt = new Date('2025-06-01');
-      const { runner } = track(
-        createTestRunner({
-          driftLastSweepAt: sweepAt,
-          driftDetectedSinceBoot: 3,
-          driftRepairsEmittedSinceBoot: 2,
-        }),
-      );
-
-      const status = await runner.getStatus();
-
-      expect(status.drift).toMatchObject({
-        lastSweepAt: sweepAt,
-        detectedSinceBoot: 3,
-        repairsEmittedSinceBoot: 2,
       });
     });
 

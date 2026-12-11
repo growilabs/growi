@@ -38,8 +38,7 @@ vi.mock('~/server/service/config-manager', () => ({
         'app:vaultBootstrapRetryMaxMs': 1_800_000,
         'app:vaultBootstrapHeartbeatIntervalMs': 15_000,
         'app:vaultBootstrapHeartbeatStaleMs': 120_000,
-        'app:vaultDriftDetectionIntervalMs': 300_000,
-        'app:vaultDriftMaxPagesPerTick': 10_000,
+        'app:vaultFullReconcileIntervalMs': 86_400_000,
       };
       return config[key] ?? 0;
     }),
@@ -152,7 +151,6 @@ describe('VaultBootstrapper', () => {
         bootstrapHeartbeatAt: heartbeatAt,
         bootstrapRetryAttempts: 0,
         bootstrapRetryAborted: false,
-        driftDetectedSinceBoot: 0,
       });
 
       const status = await createVaultBootstrapper().getStatus();

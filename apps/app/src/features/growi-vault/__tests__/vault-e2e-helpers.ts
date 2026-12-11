@@ -8,17 +8,11 @@ import mongoose from 'mongoose';
 import { expect, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
-import { VaultInstruction } from '~/features/growi-vault/server/models/vault-instruction';
-import { VaultSyncState } from '~/features/growi-vault/server/models/vault-sync-state';
 import { PageActionStage, PageActionType } from '~/interfaces/page-operation';
 import type { PageUpdateManyEventExtras } from '~/server/events/page';
 import PageOperation from '~/server/models/page-operation';
 
-import {
-  createRenameGate,
-  RENAME_STUCK_GRACE_MS,
-} from '../server/services/rename-gate';
-import { createDriftDetector } from '../server/services/resilience/drift-detector';
+import { RENAME_STUCK_GRACE_MS } from '../server/services/rename-gate';
 import {
   createVaultDescendantsRenameHandler,
   type RenamedDescendant,
@@ -354,18 +348,4 @@ export const finishRename = async (
     });
   }
   return changedPageIds;
-};
-
-/** One tick of the drift detector, applied by vault-manager. */
-export const runDriftSweep = async (): Promise<void> => {
-  await createDriftDetector({
-    vaultSyncState: VaultSyncState,
-    vaultInstruction: VaultInstruction,
-    pageModel: mongoose.model('Page'),
-    namespaceMapper: vaultNamespaceMapper,
-    renameGate: createRenameGate(),
-    maxPagesPerTick: 10_000,
-    intervalMs: 3_600_000,
-  })._tick();
-  await waitForInstructionsDrained(30_000);
 };

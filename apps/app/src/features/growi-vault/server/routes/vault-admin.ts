@@ -165,11 +165,11 @@ export const createVaultAdminRouter = (
   // --------------------------------------------------------------------------
 
   /**
-   * Return the full ResilienceStatus (bootstrap + retry + drift + trigger info).
+   * Return the full ResilienceStatus (bootstrap + retry + trigger info).
    *
    * Unlike GET /status (which returns a flat bootstrap-only subset for backward
    * compat), this endpoint exposes the entire ResilienceStatus structure so the
-   * admin UI can render retry and drift information without extra round-trips.
+   * admin UI can render retry information without extra round-trips.
    */
   router.get('/resilience-status', ...authMiddlewares, async (_req, res) => {
     try {

@@ -34,11 +34,13 @@ export interface VaultInstructionDocument
 export interface VaultInstructionModel extends Model<VaultInstructionDocument> {
   /**
    * The run ids of the `op` instructions still waiting for vault-manager
-   * (neither processed nor abandoned), limited to `runIds` when given.
+   * (neither processed nor abandoned), limited to `runIds` and, for
+   * `reconcile`, to a scope kind when given.
    */
   findPendingRunIds(
     op: 'reconcile' | 'rebuild',
     runIds?: readonly string[],
+    filter?: { scopeKind?: VaultReconcileScope['kind'] },
   ): Promise<string[]>;
 }
 
@@ -144,6 +146,7 @@ vaultInstructionSchema.statics.findPendingRunIds = async function (
   this: VaultInstructionModel,
   op: 'reconcile' | 'rebuild',
   runIds?: readonly string[],
+  filter?: { scopeKind?: VaultReconcileScope['kind'] },
 ): Promise<string[]> {
   if (runIds?.length === 0) {
     return [];
@@ -154,6 +157,9 @@ vaultInstructionSchema.statics.findPendingRunIds = async function (
       processedAt: null,
       abandonedAt: null,
       ...(runIds != null && { 'payload.runId': { $in: [...runIds] } }),
+      ...(filter?.scopeKind != null && {
+        'payload.scope.kind': filter.scopeKind,
+      }),
     },
     { 'payload.runId': 1 },
   )

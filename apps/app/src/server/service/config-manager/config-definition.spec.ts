@@ -30,16 +30,8 @@ describe('config-definition resilience keys', () => {
       expect(CONFIG_KEYS).toContain('app:vaultBootstrapRetryDisabled');
     });
 
-    it('contains app:vaultDriftDetectionIntervalMs', () => {
-      expect(CONFIG_KEYS).toContain('app:vaultDriftDetectionIntervalMs');
-    });
-
-    it('contains app:vaultDriftMaxPagesPerTick', () => {
-      expect(CONFIG_KEYS).toContain('app:vaultDriftMaxPagesPerTick');
-    });
-
-    it('contains app:vaultDriftDetectionDisabled', () => {
-      expect(CONFIG_KEYS).toContain('app:vaultDriftDetectionDisabled');
+    it('contains app:vaultFullReconcileIntervalMs', () => {
+      expect(CONFIG_KEYS).toContain('app:vaultFullReconcileIntervalMs');
     });
   });
 
@@ -144,45 +136,17 @@ describe('config-definition resilience keys', () => {
       });
     });
 
-    describe('app:vaultDriftDetectionIntervalMs', () => {
-      it('has default value of 300000 (5 minutes)', () => {
+    describe('app:vaultFullReconcileIntervalMs', () => {
+      it('has default value of 86400000 (1 day)', () => {
         expect(
-          CONFIG_DEFINITIONS['app:vaultDriftDetectionIntervalMs'].defaultValue,
-        ).toBe(300_000);
+          CONFIG_DEFINITIONS['app:vaultFullReconcileIntervalMs'].defaultValue,
+        ).toBe(86_400_000);
       });
 
-      it('has envVarName VAULT_DRIFT_DETECTION_INTERVAL_MS', () => {
+      it('has envVarName VAULT_FULL_RECONCILE_INTERVAL_MS', () => {
         expect(
-          CONFIG_DEFINITIONS['app:vaultDriftDetectionIntervalMs'].envVarName,
-        ).toBe('VAULT_DRIFT_DETECTION_INTERVAL_MS');
-      });
-    });
-
-    describe('app:vaultDriftMaxPagesPerTick', () => {
-      it('has default value of 10000', () => {
-        expect(
-          CONFIG_DEFINITIONS['app:vaultDriftMaxPagesPerTick'].defaultValue,
-        ).toBe(10_000);
-      });
-
-      it('has envVarName VAULT_DRIFT_MAX_PAGES_PER_TICK', () => {
-        expect(
-          CONFIG_DEFINITIONS['app:vaultDriftMaxPagesPerTick'].envVarName,
-        ).toBe('VAULT_DRIFT_MAX_PAGES_PER_TICK');
-      });
-    });
-
-    describe('app:vaultDriftDetectionDisabled', () => {
-      it('has default value of false', () => {
-        expect(
-          CONFIG_DEFINITIONS['app:vaultDriftDetectionDisabled'].defaultValue,
-        ).toBe(false);
-      });
-
-      it('has envVarName VAULT_DRIFT_DETECTION_DISABLED', () => {
-        expect(
-          CONFIG_DEFINITIONS['app:vaultDriftDetectionDisabled'].envVarName,
-        ).toBe('VAULT_DRIFT_DETECTION_DISABLED');
+          CONFIG_DEFINITIONS['app:vaultFullReconcileIntervalMs'].envVarName,
+        ).toBe('VAULT_FULL_RECONCILE_INTERVAL_MS');
       });
     });
   });

@@ -10,23 +10,16 @@
  * Depends on: 5.2, 5.4
  */
 
-import { PageGrant } from '@growi/core';
 import type { VaultInstruction as Instruction } from '@growi/core/dist/interfaces/vault';
-import mongoose, { Types } from 'mongoose';
+import mongoose from 'mongoose';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-
-import { getInstance } from '^/test/setup/crowi';
 
 import { runVaultSyncStateMigration } from '~/features/growi-vault/server/index';
 import { VaultInstruction } from '~/features/growi-vault/server/models/vault-instruction';
 import { VaultReconcileRun } from '~/features/growi-vault/server/models/vault-reconcile-run';
 import { VaultSyncState } from '~/features/growi-vault/server/models/vault-sync-state';
-import { RENAME_STUCK_GRACE_MS } from '~/features/growi-vault/server/services/rename-gate';
 import { createVaultResilienceLayer } from '~/features/growi-vault/server/services/resilience/index';
 import { writeInstruction } from '~/features/growi-vault/server/services/vault-instruction-writer';
-import { PageActionStage, PageActionType } from '~/interfaces/page-operation';
-import type { PageDocument, PageModel } from '~/server/models/page';
-import PageOperation from '~/server/models/page-operation';
 
 // ---------------------------------------------------------------------------
 // Constants — resilience fields added by migration Step 2
@@ -39,11 +32,6 @@ const RESILIENCE_FIELDS = [
   'bootstrapRetryAttempts',
   'bootstrapRetryNextAt',
   'bootstrapRetryAborted',
-  'driftLastWatermark',
-  'driftLastSweepAt',
-  'driftDetectedSinceBoot',
-  'driftRepairsEmittedSinceBoot',
-  'driftLastError',
 ] as const;
 
 // ---------------------------------------------------------------------------
@@ -82,28 +70,14 @@ async function writeAndRebuild(instruction: Instruction): Promise<boolean> {
 }
 
 /** The layer's dependencies apart from configManager and createActivity. */
-function layerDeps(pageModel: unknown = emptyPageModel) {
+function layerDeps() {
   return {
     vaultSyncState: VaultSyncState,
     writeInstruction: writeAndRebuild,
     vaultInstruction: VaultInstruction,
     vaultReconcileRun: VaultReconcileRun,
-    driftDetector: {
-      pageModel,
-      namespaceMapper: {
-        computePageNamespaces: () => ({ current: [] as string[] }),
-      },
-    },
   };
 }
-
-/** The drift detector's page model; no test here lets it sweep an empty one. */
-const emptyPageModel = {
-  find: () => ({
-    limit: () => ({ lean: () => Promise.resolve([]) }),
-    lean: () => Promise.resolve([]),
-  }),
-};
 
 /**
  * Build a configManager stub with fast intervals suitable for tests.
@@ -119,8 +93,7 @@ function makeConfigManager(
     'app:vaultBootstrapRetryMaxMs': 1_000,
     'app:vaultBootstrapHeartbeatIntervalMs': 60_000,
     'app:vaultBootstrapHeartbeatStaleMs': 120_000,
-    'app:vaultDriftDetectionIntervalMs': 300_000,
-    'app:vaultDriftMaxPagesPerTick': 100,
+    'app:vaultFullReconcileIntervalMs': 300_000,
     ...overrides,
   };
 
@@ -391,11 +364,6 @@ describe('Scenario (c): 4-state legacy doc migrates to 7-state + resilience fiel
       bootstrapCompletenessLastCheckedAt: null,
       bootstrapCompletenessLastResult: null,
       bootstrapStreamSnapshotMaxId: null,
-      driftLastWatermark: null,
-      driftLastSweepAt: null,
-      driftDetectedSinceBoot: 0,
-      driftRepairsEmittedSinceBoot: 0,
-      driftLastError: null,
     });
 
     await runVaultSyncStateMigration();
@@ -559,8 +527,7 @@ describe('Scenario (e): max retry reached → escalated → abort → failed', (
           'app:vaultBootstrapRetryMaxMs': 1_000,
           'app:vaultBootstrapHeartbeatIntervalMs': 60_000,
           'app:vaultBootstrapHeartbeatStaleMs': 120_000,
-          'app:vaultDriftDetectionIntervalMs': 300_000,
-          'app:vaultDriftMaxPagesPerTick': 100,
+          'app:vaultFullReconcileIntervalMs': 300_000,
         };
         return cfg[key] ?? 0;
       },
@@ -848,99 +815,40 @@ describe('restart while waiting for the rebuild run', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Drift sweep: repairs go through the rename gate in the assembled layer
+// Full reconcile scheduler in the assembled layer
 // ---------------------------------------------------------------------------
 
-describe('drift sweep in the assembled layer', () => {
-  const WORKER_ID = process.env.VITEST_WORKER_ID ?? '1';
-  const P = `/resilience-flow-drift-${WORKER_ID}`;
-  const NAMESPACE = 'public';
-
-  let Page: PageModel;
-
-  beforeAll(async () => {
-    await getInstance();
-    Page = mongoose.model<PageDocument, PageModel>('Page');
-  });
-
-  afterEach(async () => {
-    const prefix = new RegExp(`^${P}(/|$)`);
-    await PageOperation.deleteMany({ fromPath: prefix });
-    await Page.deleteMany({ path: prefix });
-  });
-
-  const createPage = async (path: string): Promise<string> => {
-    const page = await Page.create({
-      path,
-      grant: PageGrant.GRANT_PUBLIC,
-      revision: new Types.ObjectId(),
-    });
-    return page._id.toString();
-  };
-
-  const upsertedPageIds = async (): Promise<string[]> => {
-    const instructions = await VaultInstruction.find({
-      op: 'bulk-upsert',
-      'payload.namespace': NAMESPACE,
-    }).lean();
-    return instructions.flatMap((instruction) =>
-      (instruction.payload.entries ?? []).map((entry) => entry.pageId),
-    );
-  };
-
-  it('writes a page held by a stopped rename and removes it from the rename', async () => {
-    // The watermark is ahead of the page, as after a grant-only change.
+describe('full reconcile scheduler in the assembled layer', () => {
+  it('writes a reconcile of the whole wiki once the bootstrap is done and none has run', async () => {
     await VaultSyncState.create({
       _id: 'singleton',
       bootstrapState: 'done',
-      driftLastWatermark: new Date(Date.now() + 60 * 60 * 1000),
     });
-    const stuckPageId = await createPage(`${P}/to/child`);
-    const otherHeldId = new Types.ObjectId();
-    const rename = await PageOperation.create({
-      actionType: PageActionType.Rename,
-      actionStage: PageActionStage.Sub,
-      fromPath: `${P}/from`,
-      toPath: `${P}/to`,
-      page: { _id: new Types.ObjectId(), path: `${P}/from` },
-      user: { _id: new Types.ObjectId() },
-      unprocessableExpiryDate: new Date(
-        Date.now() - RENAME_STUCK_GRACE_MS - 60 * 1000,
-      ),
-      changedPageIds: [new Types.ObjectId(stuckPageId), otherHeldId],
-    });
-
-    const deps = layerDeps(Page);
     const layer = createVaultResilienceLayer({
-      ...deps,
-      driftDetector: {
-        ...deps.driftDetector,
-        namespaceMapper: {
-          computePageNamespaces: () => ({ current: [NAMESPACE] }),
-        },
-      },
+      ...layerDeps(),
       configManager: makeConfigManager('false', {
-        'app:vaultDriftDetectionIntervalMs': 50,
+        'app:vaultFullReconcileIntervalMs': 50,
       }),
     });
 
-    const recordedIds = async (): Promise<string[] | undefined> => {
-      const recorded = await PageOperation.findById(rename._id).lean();
-      return recorded?.changedPageIds?.map((id) => id.toString());
-    };
-
     try {
       await layer.initOnStartup();
-      await vi.waitFor(
-        async () => {
-          expect(await recordedIds()).toEqual([]);
-        },
-        { timeout: 3000, interval: 50 },
-      );
+      await vi.waitFor(async () => {
+        expect(
+          await VaultInstruction.countDocuments({
+            op: 'reconcile',
+            'payload.scope.kind': 'all',
+          }),
+        ).toBe(1);
+      });
     } finally {
       await layer.stop();
     }
 
-    expect(await upsertedPageIds()).toEqual([stuckPageId]);
+    const [written] = await VaultInstruction.find({ op: 'reconcile' }).lean();
+    expect(written.payload).toMatchObject({
+      scope: { kind: 'all' },
+      maxPages: null,
+    });
   });
 });

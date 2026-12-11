@@ -72,18 +72,9 @@ interface ResilienceRetryStatus {
   aborted: boolean;
 }
 
-interface ResilienceDriftStatus {
-  lastSweepAt: Date | null;
-  lastWatermark: Date | null;
-  detectedSinceBoot: number;
-  repairsEmittedSinceBoot: number;
-  lastError: string | null;
-}
-
 interface ResilienceStatusData {
   bootstrap: ResilienceBootstrapStatus;
   retry: ResilienceRetryStatus | null;
-  drift: ResilienceDriftStatus | null;
   lastTriggerSource: TriggerSource | null;
   forceWarningActive: boolean;
 }
@@ -808,83 +799,6 @@ const ReconcileSection = (): JSX.Element => {
   );
 };
 
-/** Drift Activity section: sweep stats and out-of-scope notice. */
-const DriftActivitySection = ({
-  driftStatus,
-}: {
-  driftStatus: ResilienceDriftStatus;
-}): JSX.Element => {
-  const { t } = useTranslation('admin');
-
-  return (
-    <div className="row mb-5">
-      <div className="col-md-3 text-md-end">
-        {t('growi-vault.admin-settings.drift-activity.heading')}
-      </div>
-      <div className="col-lg-9">
-        <table className="table table-sm table-bordered">
-          <tbody>
-            <tr>
-              <th className="col-md-4">
-                {t('growi-vault.admin-settings.drift-activity.last-sweep-at')}
-              </th>
-              <td>
-                {driftStatus.lastSweepAt != null
-                  ? new Date(driftStatus.lastSweepAt).toLocaleString()
-                  : '—'}
-              </td>
-            </tr>
-            <tr>
-              <th>
-                {t('growi-vault.admin-settings.drift-activity.last-watermark')}
-              </th>
-              <td>
-                {driftStatus.lastWatermark != null
-                  ? new Date(driftStatus.lastWatermark).toLocaleString()
-                  : '—'}
-              </td>
-            </tr>
-            <tr>
-              <th>
-                {t(
-                  'growi-vault.admin-settings.drift-activity.detected-since-boot',
-                )}
-              </th>
-              <td>{driftStatus.detectedSinceBoot}</td>
-            </tr>
-            <tr>
-              <th>
-                {t(
-                  'growi-vault.admin-settings.drift-activity.repairs-emitted-since-boot',
-                )}
-              </th>
-              <td>{driftStatus.repairsEmittedSinceBoot}</td>
-            </tr>
-            {driftStatus.lastError != null && (
-              <tr>
-                <th>
-                  {t('growi-vault.admin-settings.drift-activity.last-error')}
-                </th>
-                <td className="text-danger">{driftStatus.lastError}</td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-
-        <p
-          className="form-text text-muted mt-2"
-          // biome-ignore lint/security/noDangerouslySetInnerHtml: i18n string contains controlled HTML markup
-          dangerouslySetInnerHTML={{
-            __html: t(
-              'growi-vault.admin-settings.drift-activity.out-of-scope_html',
-            ),
-          }}
-        />
-      </div>
-    </div>
-  );
-};
-
 // ============================================================================
 // Main component
 // ============================================================================
@@ -902,7 +816,6 @@ const DriftActivitySection = ({
  *   3. Bootstrap status — progress and timestamps
  *   4. Completion Reliability — completeness check metrics from resilience layer
  *   5. Auto-Retry Status — retry attempt info (shown only when retry data exists)
- *   6. Drift Activity   — drift detection sweep stats (shown only when drift data exists)
  *   7. Storage observability — repository stats from vault-manager
  *   8. Audit log filter link — quick link to vault-related audit log entries
  *
@@ -1015,10 +928,6 @@ export const VaultAdminSettings = (): JSX.Element => {
           bootstrapState={resilienceData.bootstrap.state}
           onAbort={handleAbortRetry}
         />
-      )}
-
-      {resilienceData?.drift != null && (
-        <DriftActivitySection driftStatus={resilienceData.drift} />
       )}
 
       <AuditLogFilterSection />

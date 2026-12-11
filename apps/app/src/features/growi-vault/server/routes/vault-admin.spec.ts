@@ -141,13 +141,6 @@ const resilienceStatusFixture = {
     lastError: null,
     aborted: false,
   },
-  drift: {
-    lastSweepAt: null,
-    lastWatermark: null,
-    detectedSinceBoot: 0,
-    repairsEmittedSinceBoot: 0,
-    lastError: null,
-  },
   lastTriggerSource: 'startup' as const,
   forceWarningActive: false,
 };
@@ -431,7 +424,6 @@ describe('VaultAdminRouter', () => {
       expect(res.body.data.bootstrap.state).toBe('done');
       expect(res.body.data.bootstrap.processed).toBe(1000);
       expect(res.body.data.retry).toMatchObject({ attemptNo: 2 });
-      expect(res.body.data.drift).not.toBeNull();
       expect(res.body.data.lastTriggerSource).toBe('startup');
       expect(res.body.data.forceWarningActive).toBe(false);
     });

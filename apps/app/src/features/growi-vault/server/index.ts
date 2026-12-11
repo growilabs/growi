@@ -168,11 +168,6 @@ export const runVaultSyncStateMigration = async (opts?: {
         resumeToken: null,
         lastProcessedAt: null,
         watcherInstanceId: null,
-        driftLastWatermark: null,
-        driftLastSweepAt: null,
-        driftDetectedSinceBoot: 0,
-        driftRepairsEmittedSinceBoot: 0,
-        driftLastError: null,
       },
     },
     { upsert: true, new: false },
@@ -190,11 +185,6 @@ export const runVaultSyncStateMigration = async (opts?: {
         bootstrapRetryAttempts: 0,
         bootstrapRetryNextAt: null,
         bootstrapRetryAborted: false,
-        driftLastWatermark: null,
-        driftLastSweepAt: null,
-        driftDetectedSinceBoot: 0,
-        driftRepairsEmittedSinceBoot: 0,
-        driftLastError: null,
       },
     },
   );
@@ -523,7 +513,7 @@ export const initializeVaultFeature = async (crowi: any): Promise<void> => {
   //   'force' → bootstrap('env-force') via trigger resolver (always wipe)
   //   'false' → no new bootstrap; a wait left in 'verifying' resumes
   //
-  // The drift detector starts in all cases so that drift sweeps run once
+  // The full reconcile scheduler starts in all cases so that it can write once
   // bootstrapState reaches 'done', regardless of the env value.
   // ------------------------------------------------------------------
   const bootstrapper = createVaultBootstrapper();
@@ -535,7 +525,7 @@ export const initializeVaultFeature = async (crowi: any): Promise<void> => {
     `GROWI Vault: VAULT_BOOTSTRAP_ON_START=${vaultBootstrapOnStart} — initialising resilience layer`,
   );
 
-  // initOnStartup() handles trigger resolution and drift detector startup.
+  // initOnStartup() handles trigger resolution and starts the full reconcile scheduler.
   // For env=true: returns once the run waits for vault-manager's rebuild;
   // the wait continues in the background.
   // For env=force / env=false: returns promptly (a forced run, or resuming a
@@ -577,7 +567,7 @@ export const initializeVaultFeature = async (crowi: any): Promise<void> => {
   logger.info('GROWI Vault: VaultReconcileService initialised');
 
   // ------------------------------------------------------------------
-  // Graceful shutdown: stop heartbeat, drift scheduler, and reconcile service.
+  // Graceful shutdown: stop heartbeat, full reconcile scheduler, and reconcile service.
   // ------------------------------------------------------------------
   const stopAll = () => {
     bootstrapper.stop().catch((err) => {

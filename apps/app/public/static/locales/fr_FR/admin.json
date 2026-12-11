@@ -1430,15 +1430,6 @@
         "aborting": "Annulation…",
         "aborted-toast": "Réessai automatique annulé."
       },
-      "drift-activity": {
-        "heading": "Statut de détection des incohérences de données",
-        "last-sweep-at": "Dernier balayage",
-        "last-watermark": "Dernière marque de filigrane",
-        "detected-since-boot": "Détectés depuis le démarrage du serveur",
-        "repairs-emitted-since-boot": "Réparations émises depuis le démarrage du serveur",
-        "last-error": "Dernière erreur détectée",
-        "out-of-scope_html": "<strong>Remarque (hors périmètre) :</strong> Les incohérences de données causées par des changements de chemin (renommage / suppression définitive) et la révocation de droits ne sont pas détectées dans l'implémentation actuelle. Elles nécessiteront un support futur de <code>growi-vault-ha</code>."
-      },
       "storage-observability": {
         "fetch-failed": "Échec de récupération des statistiques de stockage. vault-manager peut être injoignable.",
         "namespace-count": "Nombre de namespaces",

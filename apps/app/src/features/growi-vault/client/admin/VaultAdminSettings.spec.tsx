@@ -4,7 +4,6 @@
  * Tests for VaultAdminSettings:
  *   (a) Reliability Status section renders
  *   (b) Auto-Retry abort button disabled state
- *   (c) Drift counts displayed
  *   (d) Force Warning banner display condition
  *   (e) Feature status — read-only display, no toggle UI
  *   (f) Rebuild Vault — kill switch button with confirmation modal
@@ -133,18 +132,9 @@ interface RetryShape {
   aborted: boolean;
 }
 
-interface DriftShape {
-  lastSweepAt: Date | null;
-  lastWatermark: Date | null;
-  detectedSinceBoot: number;
-  repairsEmittedSinceBoot: number;
-  lastError: string | null;
-}
-
 interface ResilienceStatusShape {
   bootstrap: BootstrapShape;
   retry: RetryShape | null;
-  drift: DriftShape | null;
   lastTriggerSource: 'env-true' | 'env-force' | 'admin-force-wipe' | null;
   forceWarningActive: boolean;
 }
@@ -162,14 +152,12 @@ const makeResilienceStatus = (
   overrides: {
     bootstrap?: Partial<BootstrapShape>;
     retry?: RetryShape | null;
-    drift?: DriftShape | null;
     lastTriggerSource?: 'env-true' | 'env-force' | 'admin-force-wipe' | null;
     forceWarningActive?: boolean;
   } = {},
 ): ResilienceStatusShape => ({
   bootstrap: { ...defaultBootstrap, ...overrides.bootstrap },
   retry: overrides.retry !== undefined ? overrides.retry : null,
-  drift: overrides.drift !== undefined ? overrides.drift : null,
   lastTriggerSource:
     overrides.lastTriggerSource !== undefined
       ? overrides.lastTriggerSource
@@ -361,77 +349,6 @@ describe('VaultAdminSettings — Auto-Retry Status section', () => {
     const status = makeResilienceStatus({ retry: null });
     setup(status);
     expect(screen.queryByText('Auto-Retry Status')).toBeNull();
-  });
-});
-
-describe('VaultAdminSettings — Data Inconsistency Detection section', () => {
-  it('(c) renders when drift data is present', () => {
-    const status = makeResilienceStatus({
-      drift: {
-        lastSweepAt: new Date('2026-01-01T03:00:00Z'),
-        lastWatermark: new Date('2026-01-01T02:00:00Z'),
-        detectedSinceBoot: 5,
-        repairsEmittedSinceBoot: 3,
-        lastError: null,
-      },
-    });
-    setup(status);
-    expect(
-      screen.getByText('Data Inconsistency Detection Status'),
-    ).toBeTruthy();
-  });
-
-  it('(c) shows detected count', () => {
-    const status = makeResilienceStatus({
-      drift: {
-        lastSweepAt: new Date(),
-        lastWatermark: null,
-        detectedSinceBoot: 7,
-        repairsEmittedSinceBoot: 4,
-        lastError: null,
-      },
-    });
-    setup(status);
-    expect(screen.getByText('7')).toBeTruthy();
-    expect(screen.getByText('4')).toBeTruthy();
-  });
-
-  it('(c) shows drift lastError when present', () => {
-    const status = makeResilienceStatus({
-      drift: {
-        lastSweepAt: new Date(),
-        lastWatermark: null,
-        detectedSinceBoot: 0,
-        repairsEmittedSinceBoot: 0,
-        lastError: 'sweep failed',
-      },
-    });
-    setup(status);
-    expect(screen.getByText('sweep failed')).toBeTruthy();
-  });
-
-  it('(c) shows out-of-scope message in Drift section', () => {
-    const status = makeResilienceStatus({
-      drift: {
-        lastSweepAt: new Date(),
-        lastWatermark: null,
-        detectedSinceBoot: 0,
-        repairsEmittedSinceBoot: 0,
-        lastError: null,
-      },
-    });
-    setup(status);
-    expect(
-      screen.getAllByText(/hard delete|out.of.scope|path change/i).length,
-    ).toBeGreaterThan(0);
-  });
-
-  it('(c) does not render section when drift is null', () => {
-    const status = makeResilienceStatus({ drift: null });
-    setup(status);
-    expect(
-      screen.queryByText('Data Inconsistency Detection Status'),
-    ).toBeNull();
   });
 });
 

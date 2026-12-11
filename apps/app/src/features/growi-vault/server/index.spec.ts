@@ -996,11 +996,6 @@ describe('runVaultSyncStateMigration', () => {
         bootstrapHeartbeatAt: null,
         bootstrapLastTriggerSource: null,
         bootstrapRetryNextAt: null,
-        driftLastWatermark: null,
-        driftLastSweepAt: null,
-        driftDetectedSinceBoot: 0,
-        driftRepairsEmittedSinceBoot: 0,
-        driftLastError: null,
       });
     });
 
@@ -1069,8 +1064,6 @@ describe('runVaultSyncStateMigration', () => {
           $set: expect.objectContaining({
             bootstrapRetryAttempts: 0,
             bootstrapRetryAborted: false,
-            driftDetectedSinceBoot: 0,
-            driftRepairsEmittedSinceBoot: 0,
           }),
         }),
         // No upsert option — prevents E11000
@@ -1361,7 +1354,7 @@ describe('initializeVaultFeature — resilience layer startup (task 5.2)', () =>
     expect(mock.start).not.toHaveBeenCalled();
   });
 
-  it('calls initOnStartup() even when env=false (drift detector must always start)', async () => {
+  it('calls initOnStartup() even when env=false (the full reconcile scheduler must always start)', async () => {
     (configManager.getConfig as ReturnType<typeof vi.fn>).mockReturnValue(
       'false',
     );
