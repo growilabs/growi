@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { CompletionContext } from '@codemirror/autocomplete';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
+import { syntaxTree } from '@codemirror/language';
 import { EditorSelection, EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { describe, expect, it } from 'vitest';
@@ -191,6 +192,14 @@ describe('bare list marker behaviour (Req 9)', () => {
   describe('when CodeMirror has only parsed the initial viewport', () => {
     // Keep the slash beyond the initial parse without relying on CPU timings.
     const prefix = 'Intro paragraph.\n\n'.repeat(200);
+
+    it('starts with a syntax tree that ends before the slash', () => {
+      const doc = `${prefix}- a\n  - foo /`;
+      const slashPos = doc.length - 1;
+      const view = createView(doc, slashPos);
+
+      expect(syntaxTree(view.state).length).toBeLessThan(slashPos);
+    });
 
     it('keeps a new numbered marker at the same nesting level', () => {
       const expected = `${prefix}- a\n  - foo \n  1. `;
