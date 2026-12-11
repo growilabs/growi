@@ -112,7 +112,7 @@
   - _Requirements: 3.2, 6.4_
 
 - [ ] 4. apps/app の知らせ
-- [ ] 4.1 (P) 指示の書き込みを 1 か所にまとめる
+- [x] 4.1 (P) 指示の書き込みを 1 か所にまとめる
   - 今の指示の書き込み（1 回だけやり直し、失敗をログに残して false を返す）を、テストごと独立した部品に写す（dispatcher の側はタスク 6.1 まで残す）
   - 新しい 3 種類の指示を書けるようにする
   - 完了の状態: 写したテストが通り、新しい 3 種類の指示を書ける
@@ -230,3 +230,4 @@
 - 3.2: 作り直しで置き換えた突合と作り直しの記録は `{ kind: 'error', message: 'superseded by a rebuild' }` で失敗にする（`@growi/core` の失敗の種類は増やさない）。payload の形が壊れた新しい指示は、成功しえないので諦める（runId が読めれば、記録を `error` で失敗にしてから）。古い指示の種類は、形式の判定で止めず、再試行の状態も見せない（6.3 で消えるまで今の動きのまま）。
 - 3.3: 再試行の状態は、同期の状態の欄（`applyRetry`）と `/health` の 2 か所から読める。5.5 の apps/app の `/vault/status` は、同期の状態の欄から読む（中身の形式のバージョンと同じ文書で、vault-manager に届かないときも表示できる）。`/health` から読むのは `managerFormatVersion` だけ。
 - 3.4: フォルダの下の主張を引く問い合わせが遅いのは、`escapeStringForMongoRegex` が `-` を `\x2d` に変えるため（research.md の Measurements）。core の直しは別の PR（#12531）にした。#12531 が master に入ったら、この branch に master を取り込み、10 万ページの作り直しと改名の計測をやり直して research.md に足す。
+- 4.1: `writeInstruction` はログの出力が例外を投げると reject しうる（dispatcher から写したまま）。結果を待たずに呼ぶ側（4.3 の notifier など）は、`void writeInstruction(...).catch(...)` のように受けて、未処理の reject を出さない（要件 3.7）。
