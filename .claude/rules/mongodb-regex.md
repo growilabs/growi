@@ -22,9 +22,11 @@ When a regex is sent to **MongoDB** — used as a `$regex` value, or wrapped in
 `find` / `updateMany` / `aggregate` / `count` / `bulkWrite` — escape the dynamic part
 with **`escapeStringForMongoRegex()`** from `@growi/core/dist/utils`, never `RegExp.escape()`.
 
-`escapeStringForMongoRegex()` escapes only regex metacharacters and passes every other
-character through literally (equivalent to `escape-string-regexp` v5), so its output
-never contains `\u` and is safe for PCRE2.
+`escapeStringForMongoRegex()` escapes only regex metacharacters (not `-`, which is
+literal outside a character class) and passes every other character through literally,
+so its output never contains `\u` and is safe for PCRE2. It leaves `-` alone because
+`\x2d` would stop MongoDB's index-prefix extraction there; never put its output inside
+a character class `[...]`.
 
 ```typescript
 import { escapeStringForMongoRegex } from '@growi/core/dist/utils';
