@@ -18,6 +18,7 @@ import {
 } from '../services-internal/index.js';
 import { useCodeMirrorEditorIsolated } from '../stores/codemirror-editor.js';
 import { useCollaborativeEditorMode } from '../stores/use-collaborative-editor-mode.js';
+import { useSelectionBubble } from '../stores/use-selection-bubble.js';
 
 const additionalExtensions: Extension[] = [[scrollPastEnd(), setDataLine]];
 
@@ -59,6 +60,8 @@ export const CodeMirrorEditorMain = (props: Props): JSX.Element => {
   });
 
   useUnifiedMergeView(enableUnifiedMergeView, codeMirrorEditor, { pageId });
+
+  useSelectionBubble(codeMirrorEditor, true);
 
   // setup additional extensions
   useEffect(() => {

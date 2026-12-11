@@ -54,8 +54,10 @@
 - **Implications**: vim の visual モードでは vim が Escape を消費して選択を解除し、バブルは選択が空になったことで閉じる（5.5）。バブル側で vim を特別扱いする分岐は不要（後述 Decision）。
 
 ### フォーカス喪失の検知
-- **Findings**: `EditorView.focusChangeEffect`（6.43 で利用可）でフォーカス変化時に StateEffect を発行できる。バブルのボタンで `mousedown` の `preventDefault()` を行えばクリックでエディタのフォーカスは外れない。`toggleMarkdownSymbol` は末尾で `view.focus()` を呼ぶ。
+- **Findings**: バブルのボタンで `mousedown` の `preventDefault()` を行えばクリックでエディタのフォーカスは外れない。`toggleMarkdownSymbol` は末尾で `view.focus()` を呼ぶ。`EditorState` はフォーカスを知らず、実際のフォーカスは `view.hasFocus` で読める。
 - **Implications**: 「フォーカスの有無」を StateField に持ち、表示条件に含める。dismiss（Escape）とは別の状態として扱い、フォーカスが戻れば選択が残っている限り再表示できる。
+- **Findings（`focusChangeEffect` は通知を取りこぼす）**: `EditorView.focusChangeEffect` はフォーカス変化時に StateEffect を発行できるが、`@codemirror/view`（6.43.15 / 6.44.2 で確認）の `EditorView.update` は、フォーカスの変化に気付くと内部の通知済みフラグ（`notifiedFocused`）を先に更新し、`focusChangeEffect` のトランザクションをマイクロタスクで dispatch する。ただしその時点で state が別のトランザクションで進んでいると（`this.state != startState`）、そのトランザクションは捨てられる。フラグは更新済みなので、focus / blur イベントから 10ms 後に走る確認も「変化なし」と判断し、通知は二度と来ない。フォーカスの変化の直後に同じタスク内で 2 回以上 dispatch が続くと、`focused` が実際のフォーカスと食い違ったまま残る（フォーカスがあるのにバブルが出ない / フォーカスがないのにバブルが残る）。アプリでは、閲覧モードと編集モードを往復した後にマウスのドラッグで選択してもバブルが出ない症状として現れる（編集モードに戻るとエディタがフォーカスされ、協調編集の再接続などによる更新が続く）。
+- **Implications**: フォーカスの「変化通知」に頼らず、実際のフォーカスへ合わせ直す（後述 Decision）。
 
 ### 取り消し線の記号
 - **Findings**: ツールバーは `~`、ショートカット（`make-text-strikethrough.ts`）と emacs キーマップは `~~`。
@@ -94,6 +96,15 @@
 ### Decision: 表示状態は「選択」「dismiss」「フォーカス」の 3 要素で決める
 - **Selected Approach**: StateField に `{ dismissed, focused }` を持ち、「読み取り専用でない かつ 非空選択 かつ 未 dismiss かつ フォーカスあり」のときだけ Tooltip を返す。`tr.selection` があるトランザクションでだけ dismiss を解除する。
 - **Rationale**: Req 5.2（Escape 後も選択維持）と 5.3（選択変更で再表示）、5.4（フォーカス喪失で閉じる）を 1 つの純粋な状態遷移で表現できる。
+
+### Decision: フォーカスは変化通知ではなく、実際のフォーカスへの合わせ直しで同期する
+- **Context**: Req 1.1、5.4。`focusChangeEffect` の通知は、フォーカスの変化の直後に別の dispatch が続くと失われる（「フォーカス喪失の検知」）。
+- **Selected Approach**: ViewPlugin が、生成時・`update` のたび・contentDOM の focus / blur のたびに `view.hasFocus` と field の `focused` を比べる。異なればマイクロタスクで読み直し、まだ異なるときだけ `bubbleFocusEffect` を dispatch する。`focusChangeEffect` は使わない。
+- **Alternatives**:
+  - `focusChangeEffect` を残し、合わせ直しを補助として足す: 同じ値を 2 経路から更新することになり、どちらが正なのか曖昧になる。合わせ直しだけで足りるので採らない。
+  - TooltipView 側で、フォーカスがないときは自分を隠す: 表示状態（field）とは別に表示の可否を持つことになり、field の単体テストで表示条件を確かめられなくなる。フォーカスが戻ったときの再測定も別に必要になる。
+- **Rationale**: 通知を 1 回失っても次の更新で正しい値に戻る。すでにフォーカスがあるエディタに後から登録したときの初期化も、同じ仕組みで済む。比べた結果が同じなら dispatch しないので、同期の dispatch が次の同期を呼び続けることはない。
+- **Verification**: フォーカスの変化の直後に dispatch を 2 回続ける結合テスト（フォーカス回復後に選択するとバブルが出る / フォーカス喪失後にバブルが閉じる）。どちらも `focusChangeEffect` を使った実装では失敗する。
 
 ### Decision: dismiss の解除は `tr.selection` があるトランザクションに限る
 - **Context**: Req 5.3、7.4。協調編集では、他ユーザーが上の行を編集すると自分の選択も位置だけずれる。
@@ -134,7 +145,7 @@
 - **言語切替** — `t` が変わると `useSelectionBubble` が前の登録を cleanup で外し、新しい `t` で登録し直す。
 
 ## References
-- `@codemirror/view` `showTooltip` / `Tooltip` / `TooltipView.getCoords` / `EditorView.focusChangeEffect`
+- `@codemirror/view` `showTooltip` / `Tooltip` / `TooltipView.getCoords` / `EditorView.focusChangeEffect`（不採用の理由は「フォーカス喪失の検知」） / `ViewPlugin`
 - `packages/editor/src/client/services-internal/markdown-utils/toggle-markdown-symbol.ts`
 - `packages/editor/src/client/components-internal/CodeMirrorEditor/Toolbar/TextFormatTools.tsx`
 - `apps/app/src/features/inline-comment/client/components/SelectionCapture/SelectionActionButton.{tsx,module.scss}`

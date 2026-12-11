@@ -348,6 +348,7 @@ export const CommentEditor = (props: CommentEditorProps): JSX.Element => {
               onUpload={uploadHandler}
               editorSettings={editorSettings}
               cmProps={cmProps}
+              enableSelectionBubble
             />
           </TabPane>
           <TabPane tabId="comment_preview">
