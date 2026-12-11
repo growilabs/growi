@@ -1459,9 +1459,11 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
     rule, show nothing left and so offer no run that would remove them: the notice would stay
     with nothing the admin can do.
   - Cost: nothing while the array is empty, which is every wiki that never skipped a page. Otherwise
-    one existence query over the recorded ids (`findOne` on `_id: { $in }` matching an entry's
-    revision and `BACKFILL_PAGE_CONDITION`), which stops at its first match: indexed `_id`
-    lookups, usually tens. If it fails, `hasSkippedPages` reads true, the safe direction.
+    one existence query over the recorded pages (`findOne` with `BACKFILL_PAGE_CONDITION` and an
+    `$or` of one `{ _id, revision }` pair per entry), which stops at its first match: indexed
+    `_id` lookups, usually tens. Each id is paired with its own entry's revision; separate id and
+    revision lists would let one page's id match another entry's revision. If it fails,
+    `hasSkippedPages` reads true, the safe direction.
   - Done entries stay in the array, unseen, until the next run over skipped pages drops them.
   - A run over skipped pages can be outstanding at `all`; the entries it works on keep
     `hasSkippedPages` true meanwhile.

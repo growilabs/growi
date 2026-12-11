@@ -167,6 +167,12 @@ const getBacklinksHandler = (crowi: Crowi): RequestHandler => {
  *                          format: date-time
  *                          nullable: true
  *                          description: Set exactly when coverage is partial
+ *                        hasSkippedPages:
+ *                          type: boolean
+ *                          description: >
+ *                            Whether a page a backfill run skipped is still not indexed,
+ *                            so some backlinks may be missing whatever the coverage; true
+ *                            when that could not be read
  *          400:
  *            description: pageId is missing or is not a MongoDB ID.
  *          404:

@@ -1,4 +1,7 @@
-import { BackfillSkipReason } from '../../../interfaces/page-link-backfill';
+import {
+  type BackfillNotIndexedCounts,
+  BackfillSkipReason,
+} from '../../../interfaces/page-link-backfill';
 
 // The rules over `skippedPageEntries` (design.md, "Skipped pages and the run over them"). Ids are
 // hex strings throughout, so a Set or Map lookup compares values, not ObjectId references.
@@ -30,6 +33,22 @@ export const isSkippedEntryDone = (
   walkableRevision: string | null | undefined,
 ): boolean =>
   walkableRevision === undefined || walkableRevision !== entry.revisionId;
+
+/** The entries not done, as the admin settings count them. */
+export const countSkippedEntriesNotDone = (
+  entries: readonly SkippedPageEntry[],
+  walkable: WalkablePageRevisions,
+): BackfillNotIndexedCounts => {
+  const notDone = entries.filter(
+    (entry) => !isSkippedEntryDone(entry, walkable.get(entry.pageId)),
+  );
+  return {
+    count: notDone.length,
+    overCapCount: notDone.filter(
+      (entry) => entry.reason === BackfillSkipReason.OVER_CAP,
+    ).length,
+  };
+};
 
 const bySkippedAt = (a: SkippedPageEntry, b: SkippedPageEntry): number =>
   a.skippedAt.getTime() - b.skippedAt.getTime();

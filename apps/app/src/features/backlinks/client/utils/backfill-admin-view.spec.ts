@@ -20,6 +20,7 @@ const stateOf = (
   failedAttempts: 0,
   retryAt: null,
   notIncludedCount: null,
+  notIndexed: null,
   ...overrides,
 });
 

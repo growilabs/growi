@@ -4,17 +4,23 @@ import type { PageDocument, PageModel } from '~/server/models/page';
 import { prisma } from '~/utils/prisma';
 
 import {
+  type BackfillNotIndexedCounts,
   type BacklinksBackfillJobState,
   BacklinksBackfillJobStatus,
   type BacklinksBackfillState,
 } from '../../../interfaces/page-link-backfill';
 import type { BackfillJobRow } from '../../models/parse-backfill-job-row';
-import { toBacklinksIndexState } from './panel-state';
+import { toBacklinksIndexCoverage } from './panel-state';
 import {
   type BackfillCoverage,
   backfillPageFilter,
   toBackfillCoverage,
 } from './range';
+import {
+  countSkippedEntriesNotDone,
+  type SkippedPageEntry,
+} from './skipped-pages';
+import { findWalkablePageRevisions } from './walkable-page-revisions';
 
 const JOB_STATUSES: ReadonlySet<string> = new Set(
   Object.values(BacklinksBackfillJobStatus),
@@ -35,7 +41,7 @@ export const toBacklinksBackfillJobState = (
   if (!isJobStatus(job.status)) {
     throw new Error(`unknown backfill job status: ${job.status}`);
   }
-  const { coverage, coveredSince } = toBacklinksIndexState(job);
+  const { coverage, coveredSince } = toBacklinksIndexCoverage(job);
   return {
     status: job.status,
     stopRequested: job.stopRequested,
@@ -52,16 +58,16 @@ export const toBacklinksBackfillJobState = (
 };
 
 /**
- * The job state with the not-included count, as GET returns it.
+ * The job state with the page counts, as GET returns it.
  *
  * @throws when the stored status is not one the job writes
  */
 export const toBacklinksBackfillState = (
   job: BackfillJobRow,
-  notIncludedCount: number | null,
+  counts: Pick<BacklinksBackfillState, 'notIncludedCount' | 'notIndexed'>,
 ): BacklinksBackfillState => ({
   ...toBacklinksBackfillJobState(job),
-  notIncludedCount,
+  ...counts,
 });
 
 // Computed on read, not stored, and only where coverage is partial: design.md, "Counts shown
@@ -78,9 +84,20 @@ const countNotIncluded = (
         .exec()
     : null;
 
+// By the done rule, and only while an entry is recorded: design.md, "Counts shown to the admin".
+const countNotIndexed = async (
+  entries: readonly SkippedPageEntry[],
+): Promise<BackfillNotIndexedCounts | null> =>
+  entries.length === 0
+    ? null
+    : countSkippedEntriesNotDone(
+        entries,
+        await findWalkablePageRevisions(entries.map((entry) => entry.pageId)),
+      );
+
 /**
- * The job state with the not-included count, as GET returns it; recreates the job document idle
- * if it is missing, as the admin commands do.
+ * The job state with the page counts, as GET returns it; recreates the job document idle if it
+ * is missing, as the admin commands do.
  */
 export const readBacklinksBackfillState =
   async (): Promise<BacklinksBackfillState> => {
@@ -88,8 +105,9 @@ export const readBacklinksBackfillState =
     await jobs.ensureExists();
     const job = await jobs.findFirst({});
     if (job == null) throw new Error('backfill job document is missing');
-    const notIncludedCount = await countNotIncluded(
-      toBackfillCoverage(job.coverage, job.coveredSince),
-    );
-    return toBacklinksBackfillState(job, notIncludedCount);
+    const [notIncludedCount, notIndexed] = await Promise.all([
+      countNotIncluded(toBackfillCoverage(job.coverage, job.coveredSince)),
+      countNotIndexed(job.skippedPageEntries),
+    ]);
+    return toBacklinksBackfillState(job, { notIncludedCount, notIndexed });
   };

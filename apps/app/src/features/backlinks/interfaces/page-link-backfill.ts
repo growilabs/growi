@@ -84,11 +84,26 @@ export interface BacklinksBackfillJobState {
   readonly retryAt: string | null;
 }
 
-/** The job state with the not-included count, which only GET computes. */
+/** The recorded skipped pages not done yet, by the done rule. */
+export interface BackfillNotIndexedCounts {
+  readonly count: number;
+  /** Of `count`, the pages skipped for their size. */
+  readonly overCapCount: number;
+}
+
+/**
+ * The job state with the page counts, which only GET computes (design.md, "Counts shown to the
+ * admin").
+ */
 export interface BacklinksBackfillState extends BacklinksBackfillJobState {
   /**
    * Pages the walk scans that a partial coverage does not include yet, counted on read; null
    * unless coverage is `partial`.
    */
   readonly notIncludedCount: number | null;
+  /**
+   * Skipped pages not indexed yet, the recorded entries not done, counted on read; null while
+   * no entry is recorded, 0s once every recorded one is done.
+   */
+  readonly notIndexed: BackfillNotIndexedCounts | null;
 }

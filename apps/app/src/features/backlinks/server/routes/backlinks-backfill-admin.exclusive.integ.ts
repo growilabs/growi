@@ -175,6 +175,43 @@ const seedPage = async ({
   return id;
 };
 
+/** The page's current revision id, as a skipped page entry records it. */
+const revisionOf = async (pageId: Types.ObjectId): Promise<string | null> => {
+  const page = await Page.findById(pageId)
+    .select({ revision: 1 })
+    .lean<{ revision?: Types.ObjectId | null }>();
+  return page?.revision?.toString() ?? null;
+};
+
+interface EntryFixture {
+  readonly pageId: Types.ObjectId;
+  readonly revisionId: string | null;
+  readonly reason: 'over_cap' | 'failed';
+}
+
+/** Skipped page entries as a run would have recorded them. */
+const storeEntries = (entries: readonly EntryFixture[]): Promise<void> =>
+  patchJob({
+    skippedPageEntries: entries.map((entry, i) => ({
+      pageId: { $oid: entry.pageId.toString() },
+      revisionId: entry.revisionId != null ? { $oid: entry.revisionId } : null,
+      reason: entry.reason,
+      skippedAt: date(new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString()),
+    })),
+  });
+
+/** One `failed` entry for a page that is unchanged since its skip, so it is not done. */
+const storeOneEntryNotDone = async (): Promise<void> => {
+  const pageId = await seedPage({
+    path: '/skipped/one',
+    updatedAt: new Date('2026-01-01'),
+    body: 'body',
+  });
+  await storeEntries([
+    { pageId, revisionId: await revisionOf(pageId), reason: 'failed' },
+  ]);
+};
+
 const asUser = (user: FakeUser | undefined) => {
   currentUser = user;
 };
@@ -299,6 +336,7 @@ describe('backlinks backfill admin routes', () => {
         failedAttempts: 0,
         retryAt: null,
         notIncludedCount: null,
+        notIndexed: null,
       });
     });
 
@@ -368,6 +406,100 @@ describe('backlinks backfill admin routes', () => {
       expect(res.body.state).toMatchObject({
         coverage: 'all',
         notIncludedCount: null,
+      });
+    });
+
+    it('counts the skipped pages not indexed, and of those the over_cap ones, leaving out the done entries', async () => {
+      const updatedAt = new Date('2026-01-01');
+      const [overCap, failed, saved, trashed, emptied] = await Promise.all(
+        [
+          '/s/over-cap',
+          '/s/failed',
+          '/s/saved',
+          '/s/trashed',
+          '/s/emptied',
+        ].map((path) => seedPage({ path, updatedAt, body: `body of ${path}` })),
+      );
+      const deleted = new Types.ObjectId();
+      const revisions = new Map(
+        await Promise.all(
+          [overCap, failed, saved, trashed, emptied].map(
+            async (id) => [id, await revisionOf(id)] as const,
+          ),
+        ),
+      );
+      const entryOf = (
+        pageId: Types.ObjectId,
+        reason: EntryFixture['reason'],
+      ): EntryFixture => ({
+        pageId,
+        revisionId: revisions.get(pageId) ?? null,
+        reason,
+      });
+      await storeEntries([
+        entryOf(overCap, 'over_cap'),
+        entryOf(failed, 'failed'),
+        entryOf(saved, 'over_cap'),
+        entryOf(trashed, 'over_cap'),
+        entryOf(emptied, 'failed'),
+        { pageId: deleted, revisionId: null, reason: 'failed' },
+      ]);
+      // After the skip: one body saved, one page trashed, one emptied.
+      await mongoose.connection
+        .collection('pages')
+        .updateOne(
+          { _id: saved },
+          { $set: { revision: new Types.ObjectId() } },
+        );
+      await mongoose.connection
+        .collection('pages')
+        .updateOne({ _id: trashed }, { $set: { status: 'deleted' } });
+      await mongoose.connection
+        .collection('pages')
+        .updateOne({ _id: emptied }, { $set: { isEmpty: true } });
+      await patchJob({ status: 'complete', coverage: 'all' });
+
+      const res = await getState();
+
+      expect(res.body.state).toMatchObject({
+        coverage: 'all',
+        notIndexed: { count: 2, overCapCount: 1 },
+      });
+    });
+
+    it('reports no not-indexed counts for a document written before the entries existed', async () => {
+      const result = await prisma.$runCommandRaw({
+        update: JOB_COLLECTION,
+        updates: [{ q: {}, u: { $unset: { skippedPageEntries: '' } } }],
+      });
+      throwOnWriteErrors(result, 'test patch of the job document');
+
+      const res = await getState();
+
+      expect(res.status).toBe(200);
+      expect(res.body.state).toMatchObject({
+        notIndexed: null,
+      });
+    });
+
+    it('counts zero once every recorded entry is done', async () => {
+      const pageId = await seedPage({
+        path: '/s/saved',
+        updatedAt: new Date('2026-01-01'),
+        body: 'body',
+      });
+      await storeEntries([
+        {
+          pageId,
+          revisionId: new Types.ObjectId().toString(),
+          reason: 'over_cap',
+        },
+      ]);
+
+      const res = await getState();
+
+      expect(res.body.state).toMatchObject({
+        notIndexed: { count: 0, overCapCount: 0 },
       });
     });
 
@@ -441,6 +573,77 @@ describe('backlinks backfill admin routes', () => {
 
       expect(res.status).toBe(409);
       expect(res.body.errors[0].code).toBe(code);
+    });
+
+    it.each([
+      ['all', { coverage: 'all' }],
+      ['none', { coverage: 'none' }],
+    ])('accepts a run over skipped pages at coverage %s while an entry is recorded', async (_coverage, coverage) => {
+      await storeOneEntryNotDone();
+      await patchJob({ ...coverage, status: 'complete' });
+
+      const res = await post('start', { kind: 'skipped', ignoreSizeCap: true });
+
+      expect(res.status).toBe(200);
+      expect(res.body.state).toMatchObject({ status: 'requested' });
+      expect(await readJob()).toMatchObject({
+        requestedScope: { kind: 'skipped', ignoreSizeCap: true },
+      });
+    });
+
+    it.each([
+      [
+        'no entry is recorded',
+        () => patchJob({ status: 'complete', coverage: 'all' }),
+        'backfill_no_skipped_pages',
+      ],
+      [
+        'the document was written before the entries existed',
+        async () => {
+          const result = await prisma.$runCommandRaw({
+            update: JOB_COLLECTION,
+            updates: [{ q: {}, u: { $unset: { skippedPageEntries: '' } } }],
+          });
+          throwOnWriteErrors(result, 'test patch of the job document');
+        },
+        'backfill_no_skipped_pages',
+      ],
+      // Both refusals hold; the entries, not the run, name the reason.
+      [
+        'a run is active and no entry is recorded',
+        () => patchJob({ ...PREVIOUS_RUN, status: 'requested' }),
+        'backfill_no_skipped_pages',
+      ],
+      [
+        'a run is active, though an entry is recorded',
+        async () => {
+          await storeOneEntryNotDone();
+          await patchJob({ ...PREVIOUS_RUN, status: 'requested' });
+        },
+        'backfill_run_active',
+      ],
+    ])('refuses a run over skipped pages with 409 when %s, naming the reason', async (_case, arrange, code) => {
+      await arrange();
+      const before = await readStoredJob();
+
+      const res = await post('start', {
+        kind: 'skipped',
+        ignoreSizeCap: false,
+      });
+
+      expect(res.status).toBe(409);
+      expect(res.body.errors[0].code).toBe(code);
+      expect(await readStoredJob()).toEqual(before);
+    });
+
+    it('still refuses a date scope at coverage all while an entry is recorded', async () => {
+      await storeOneEntryNotDone();
+      await patchJob({ status: 'complete', coverage: 'all' });
+
+      const res = await post('start', { kind: 'all' });
+
+      expect(res.status).toBe(409);
+      expect(res.body.errors[0].code).toBe('backfill_already_complete');
     });
 
     it.each([
@@ -535,6 +738,7 @@ describe('backlinks backfill admin routes', () => {
         'requested',
       ],
     ])('%s answers 200 from its own write, without page counts, even when counting pages fails', async (_action, arrange, send, status) => {
+      await storeOneEntryNotDone();
       await arrange();
       const countSpy = vi
         .spyOn(Page, 'countDocuments')
@@ -542,12 +746,17 @@ describe('backlinks backfill admin routes', () => {
           throw new Error('count timed out');
         });
       onTestFinished(() => countSpy.mockRestore());
+      const findSpy = vi.spyOn(Page, 'find').mockImplementation(() => {
+        throw new Error('find timed out');
+      });
+      onTestFinished(() => findSpy.mockRestore());
 
       const res = await send();
 
       expect(res.status).toBe(200);
       expect(res.body.state).toMatchObject({ status });
       expect(res.body.state).not.toHaveProperty('notIncludedCount');
+      expect(res.body.state).not.toHaveProperty('notIndexed');
       expect(await readJob()).toMatchObject({ status });
     });
   });
@@ -600,6 +809,15 @@ describe('backlinks backfill admin routes, audit log', () => {
       { kind: 'all' },
     ],
     [
+      'start',
+      SupportedAction.ACTION_ADMIN_BACKLINKS_BACKFILL_START,
+      async () => {
+        await storeOneEntryNotDone();
+        await patchJob({ status: 'complete', coverage: 'all' });
+      },
+      { kind: 'skipped', ignoreSizeCap: false },
+    ],
+    [
       'stop',
       SupportedAction.ACTION_ADMIN_BACKLINKS_BACKFILL_STOP,
       () => patchJob({ ...PREVIOUS_RUN, status: 'requested' }),
@@ -637,6 +855,12 @@ describe('backlinks backfill admin routes, audit log', () => {
       'start',
       requestPending,
       { kind: 'all' },
+    ],
+    [
+      'a start over skipped pages with none recorded',
+      'start',
+      atRest,
+      { kind: 'skipped', ignoreSizeCap: false },
     ],
     ['a start with an invalid scope', 'start', atRest, { kind: 'newest' }],
     ['a stop with nothing to stop', 'stop', atRest, undefined],
