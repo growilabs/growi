@@ -7,9 +7,9 @@
  * Acceptance gate (synchronous, cheap path):
  *   1. TargetResolver validates targetPath syntax → invalid-target
  *   2. VaultResilienceLayer.getStatus() bootstrap check → bootstrap-not-done
- *   3. pageModel.findOne(path) → null means invalid-target
- *   4. plannedPageCount vs roleLimit → page-count-exceeds-*-limit
- *   5. AclEvaluator.buildEligibleQuery → { eligibleQuery }
+ *   3. AclEvaluator.buildEligibleQuery → { eligibleQuery }
+ *   4. pageModel.findOne(eligible ∧ path) → null means invalid-target
+ *   5. plannedPageCount vs roleLimit → page-count-exceeds-*-limit
  *   6. HistoryStore.create(status: pending)
  *   7. ConcurrencyController.tryRunInBackground → if ok:false → rejected
  *   8. Return accepted { reconcileId, descendantCount }
@@ -221,11 +221,26 @@ export function createVaultReconcileService(
     }
 
     // ------------------------------------------------------------------
-    // Step 3: Fetch target page (findOne — no countDocuments)
+    // Step 3: Build ACL-scoped eligible query (no countDocuments)
     // ------------------------------------------------------------------
+    // We need a user object for AclEvaluator; build a minimal one from triggeredBy
+    const minimalUser = { _id: userId } as Parameters<
+      AclEvaluator['buildEligibleQuery']
+    >[0]['user'];
+    const { eligibleQuery } = await aclEvaluator.buildEligibleQuery({
+      user: minimalUser,
+      isAdmin,
+      baseQuery,
+    });
+
+    // ------------------------------------------------------------------
+    // Step 4: Fetch target page (findOne — no countDocuments)
+    // ------------------------------------------------------------------
+    // The target must itself be eligible, so a page the user cannot reconcile
+    // answers exactly like a missing one (no existence or descendantCount leak).
     const targetPage = await pageModel
       .findOne(
-        { path: targetPath },
+        { $and: [eligibleQuery, { path: targetPath }] },
         { descendantCount: 1, grant: 1, grantedUsers: 1, grantedGroups: 1 },
       )
       .lean();
@@ -237,7 +252,7 @@ export function createVaultReconcileService(
     const rawDescendantCount = targetPage.descendantCount ?? 0;
 
     // ------------------------------------------------------------------
-    // Step 4: Page count limit check
+    // Step 5: Page count limit check
     // ------------------------------------------------------------------
     const plannedPageCount = targetType === 'page' ? 1 : 1 + rawDescendantCount;
 
@@ -277,19 +292,6 @@ export function createVaultReconcileService(
         roleLimit,
       };
     }
-
-    // ------------------------------------------------------------------
-    // Step 5: Build ACL-scoped eligible query (no countDocuments)
-    // ------------------------------------------------------------------
-    // We need a user object for AclEvaluator; build a minimal one from triggeredBy
-    const minimalUser = { _id: userId } as Parameters<
-      AclEvaluator['buildEligibleQuery']
-    >[0]['user'];
-    const { eligibleQuery } = await aclEvaluator.buildEligibleQuery({
-      user: minimalUser,
-      isAdmin,
-      baseQuery,
-    });
 
     // ------------------------------------------------------------------
     // Step 6: Insert pending history record
