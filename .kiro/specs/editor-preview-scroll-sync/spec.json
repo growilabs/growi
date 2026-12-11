@@ -1,0 +1,22 @@
+{
+  "feature_name": "editor-preview-scroll-sync",
+  "created_at": "2026-12-08T00:00:00Z",
+  "updated_at": "2026-12-11T12:00:00Z",
+  "language": "ja",
+  "phase": "design-generated",
+  "approvals": {
+    "requirements": {
+      "generated": true,
+      "approved": false
+    },
+    "design": {
+      "generated": true,
+      "approved": false
+    },
+    "tasks": {
+      "generated": false,
+      "approved": false
+    }
+  },
+  "ready_for_implementation": false
+}
