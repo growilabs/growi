@@ -342,6 +342,8 @@ growi-vault-manager・growi-vault-gateway・growi-vault-resilience・growi-vault
 - **新規 P25（要件 5.2・10.2）**: `pages` の権限の id（`grantedUsers`、`grantedGroups[].item`）と `revision` は、ObjectId として保存された値だけを読む。それ以外の値（null、文字列、`item` の欠けた要素）は要素ごとに捨て、ページ全体は捨てない。
   - **根拠**: apps/app の閲覧の判定（`generateGrantCondition`）は ObjectId で照合するので、文字列で保存された id では、その利用者やグループにも閲覧を許さない。文字列を 24 桁の 16 進として受け付けると、Vault だけがそのページを見せてしまう。捨てた id は配置先を減らすだけで、増やさない。
   - **捨てなかった案**: 壊れた値を 1 つでも持つページを配置先なしにする。有効な id の配置先まで消すことになり、apps/app の閲覧の判定（有効な要素は一致する）とも合わない。
+- **新規 P26（要件 5.3 と Decision P5 を改めた）**: vault-manager の `/health` の `applyRetry` には、最後の失敗の内容（`lastError`）を載せない。失敗の内容は管理画面だけで見せる（ユーザーが決定）。
+  - **根拠**: `/health` は Kubernetes の確認のために認証なしで答える。失敗の内容には、`NamespaceChangeConflictError` のメッセージのように、`user-<userId>-only-me` や `group-<groupId>` の namespace 名と、ページのパスから作ったファイルのパスが入りうる。管理画面は同期の状態の欄（`vault_sync_state.applyRetry`）から読むので、`/health` から外しても見られる内容は変わらない。
 
 ## Open Questions（2026-12-11）
 

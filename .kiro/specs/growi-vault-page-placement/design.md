@@ -344,7 +344,7 @@ stateDiagram-v2
 | 4.4 | 順番によらず同じ中身 | PlacementPlan | `pickOwner` | — |
 | 5.1 | 一時的な障害は成功するまで再試行 | InstructionFailurePolicy, InstructionProcessor | 失敗の方針 | — |
 | 5.2 | ページの側の理由は配置先なし | PagePlacer | `placeLoadedPages` | 配置の反映 |
-| 5.3 | 再試行の状態を管理画面と状態の確認の口で見せる | InstructionProcessor, HealthController, VaultAdminRoutes | `ApplyRetryState` | — |
+| 5.3 | 再試行の状態を管理画面と状態の確認の口で見せる（失敗の内容は管理画面だけ） | InstructionProcessor, HealthController, VaultAdminRoutes | `ApplyRetryState` | — |
 | 5.4 | 知らせの書き込みの失敗はログに残し突合で直す | InstructionWriter, FullReconcileScheduler | `writeInstruction` | 突合 |
 | 6.1 | 定期の全件の突合、間隔は設定 | FullReconcileScheduler | 設定 `app:vaultFullReconcileIntervalMs` | 突合 |
 | 6.2 | ページと配置先の一覧の両方を対象にする | ReconcileRunner | `runReconcileStep` | 突合 |
@@ -716,7 +716,7 @@ export function loadFormatState(): Promise<void>; // on startup and after the re
 - `compose(reader)` は `readableNamespaces(reader)` で namespace を求めてから、今のアルゴリズムで合成する。
 
 #### HealthController（変更）
-- `GET /health` の応答に `formatVersion`（vault-manager が扱う形式のバージョン）、`formatState`（`ready` / `rebuild-required`）、`applyRetry` を足す。どれもプロセスの中に持つ値から返し、DB を読まない（liveness の確認を DB の遅れで落とさないため）。`applyRetry` は、同期の状態の欄と同じ場所・同じ間引きで更新する写し。再試行中でも `status` は `ok`。
+- `GET /health` の応答に `formatVersion`（vault-manager が扱う形式のバージョン）、`formatState`（`ready` / `rebuild-required`）、`applyRetry` を足す。どれもプロセスの中に持つ値から返し、DB を読まない（liveness の確認を DB の遅れで落とさないため）。`applyRetry` は、同期の状態の欄と同じ場所・同じ間引きで更新する写しから、最後の失敗の内容（`lastError`）を除いたもの。`/health` は認証なしで答えるので、namespace の名前やページのパスを含みうる失敗の内容は、管理画面（同期の状態の欄を読む）だけで見せる。再試行中でも `status` は `ok`。
 
 ### apps/app
 

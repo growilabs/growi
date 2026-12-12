@@ -135,7 +135,7 @@ describe('HealthController', () => {
       );
     });
 
-    it('stays ok and carries the retrying instruction', async () => {
+    it('stays ok and carries the retrying instruction without its error message', async () => {
       const retry = {
         op: 'place-pages',
         attempts: 3,
@@ -151,7 +151,11 @@ describe('HealthController', () => {
       expect(json).toHaveBeenCalledWith(
         expect.objectContaining({
           status: 'ok',
-          applyRetry: { ...retry, since: '2026-12-01T00:00:00.000Z' },
+          applyRetry: {
+            op: 'place-pages',
+            attempts: 3,
+            since: '2026-12-01T00:00:00.000Z',
+          },
         }),
       );
       expect(mockGetSingleton).not.toHaveBeenCalled();

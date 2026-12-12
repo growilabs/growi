@@ -133,7 +133,8 @@ is accessible, and `503` with the failing check otherwise. The 200 body is
 
 `formatState` is `rebuild-required` until the vault content matches
 `formatVersion`, and `applyRetry` describes an instruction that keeps failing
-(`status` stays `ok` while it is retried). It
+(`status` stays `ok` while it is retried): its op, attempt count and start time.
+The failure message is shown in GROWI's Vault admin page only. It
 requires no credentials, so it can be used as a Kubernetes liveness probe.
 
 

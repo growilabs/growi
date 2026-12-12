@@ -2,7 +2,7 @@ import type { JSX } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   StorageStatsResponse,
-  VaultManagerHealth,
+  VaultApplyRetry,
   VaultReconcileRunFailure,
   VaultReconcileRunState,
 } from '@growi/core/dist/interfaces/vault';
@@ -68,7 +68,7 @@ interface VaultStatusData {
   managerFormatVersion: number | null;
   versionMismatch: boolean;
   /** The instruction vault-manager keeps failing and retrying, if any. */
-  applyRetry: VaultManagerHealth['applyRetry'];
+  applyRetry: (Omit<VaultApplyRetry, 'since'> & { since: string }) | null;
   storageStats: StorageStatsResponse | null;
 }
 

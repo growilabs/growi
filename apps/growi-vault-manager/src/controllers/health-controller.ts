@@ -10,7 +10,8 @@
  *   2. Bare repo directory accessibility (fs.access on VAULT_REPO_PATH)
  *
  * Returns 200 { "status": "ok", formatVersion, formatState, applyRetry } when all
- * checks pass; a retrying instruction does not make the status an error.
+ * checks pass; a retrying instruction does not make the status an error, and its
+ * error message is left out (see VaultManagerHealth).
  * Returns 503 { "status": "error", "details": { ... } } when any check fails.
  */
 
@@ -65,7 +66,11 @@ export class HealthController {
         status: 'ok',
         formatVersion: VAULT_PLACEMENT_FORMAT_VERSION,
         formatState: readFormatState().kind,
-        applyRetry: retry && { ...retry, since: retry.since.toISOString() },
+        applyRetry: retry && {
+          op: retry.op,
+          attempts: retry.attempts,
+          since: retry.since.toISOString(),
+        },
       };
       res.status(200).json(body);
     } else {
