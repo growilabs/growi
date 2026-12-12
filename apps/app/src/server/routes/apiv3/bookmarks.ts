@@ -1,9 +1,5 @@
 import { SCOPE } from '@growi/core/dist/interfaces';
 import { ErrorV3 } from '@growi/core/dist/models';
-import {
-  isUserPage,
-  isUsersTopPage,
-} from '@growi/core/dist/utils/page-path-utils';
 import mongoose, { type HydratedDocument } from 'mongoose';
 
 import type { bookmarks } from '~/generated/prisma/client';
@@ -303,19 +299,11 @@ export const setup = (crowi: Crowi): Router => {
           viewablePages.map((p) => p._id.toString()),
         );
 
-        const disabledUserPage = configManager.getConfig(
-          'security:disableUserPages',
-        );
-
         // Drop bookmarks the viewer cannot access, and orphaned ones (null page):
         // they carry no path/title and the client renders them as nothing anyway.
-        const viewableBookmarks = userRootBookmarks.filter(({ page }) => {
-          if (page == null || !viewablePageIds.has(page.id)) return false;
-          return !(
-            disabledUserPage &&
-            (isUserPage(page.path) || isUsersTopPage(page.path))
-          );
-        });
+        const viewableBookmarks = userRootBookmarks.filter(
+          ({ page }) => page != null && viewablePageIds.has(page.id),
+        );
 
         // serialize Bookmark
         const serializedUserRootBookmarks = viewableBookmarks.map((bookmark) =>
