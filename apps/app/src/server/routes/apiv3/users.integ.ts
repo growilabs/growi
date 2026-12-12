@@ -1,4 +1,5 @@
 import type { IUser } from '@growi/core';
+import { PageGrant } from '@growi/core';
 import type { NextFunction, Request, Response } from 'express';
 import express from 'express';
 import type { Model } from 'mongoose';
@@ -11,6 +12,9 @@ import { SupportedAction } from '~/interfaces/activity';
 import type Crowi from '~/server/crowi';
 import Activity from '~/server/models/activity';
 import { UserStatus } from '~/server/models/user/conts';
+import { configManager } from '~/server/service/config-manager';
+
+import addCustomFunctionToResponse from './response';
 
 interface TestRequest extends Request {
   user?: unknown;
@@ -537,6 +541,91 @@ describe('GET /usernames', () => {
     ]);
     expect(new Set(response.body.mixedUsernames)).toEqual(
       new Set(['somejohnson']),
+    );
+  });
+});
+
+describe('GET /:id/recent for a user page while security:disableUserPages is toggled', () => {
+  const WORKER_ID = process.env.VITEST_WORKER_ID ?? '1';
+  const CREATOR_NAME = `users-recent-user-pages-creator-${WORKER_ID}`;
+  const USER_PAGE_PATH = `/user/${CREATOR_NAME}/memo`;
+  const USERS_PAGE_PATH = `/users/${CREATOR_NAME}/memo`;
+
+  let app: express.Application;
+  let crowi: Crowi;
+  let creator: IUser & { _id: Types.ObjectId };
+  const seededPageIds: Types.ObjectId[] = [];
+
+  // The creator views their own list, so only the setting can hide a page.
+  const listedPaths = async (): Promise<string[]> => {
+    currentUser.value = creator;
+    const response = await request(app)
+      .get(`/${creator._id}/recent`)
+      .query({ page: 1, limit: 300 });
+    expect(response.status).toBe(200);
+    return response.body.pages.map((page: { path: string }) => page.path);
+  };
+
+  const setUserPagesDisabled = (value: boolean) =>
+    configManager.updateConfigs({ 'security:disableUserPages': value });
+
+  beforeAll(async () => {
+    crowi = await getInstance();
+    const User = mongoose.model<IUser>('User');
+    await User.deleteMany({ username: CREATOR_NAME });
+    creator = await User.create({
+      name: CREATOR_NAME,
+      username: CREATOR_NAME,
+      email: `${CREATOR_NAME}@example.com`,
+    });
+
+    const { Page } = crowi.models;
+    await Page.deleteMany({ path: { $in: [USER_PAGE_PATH, USERS_PAGE_PATH] } });
+    const pages = await Page.insertMany(
+      [USER_PAGE_PATH, USERS_PAGE_PATH].map((path) => ({
+        path,
+        grant: PageGrant.GRANT_PUBLIC,
+        creator: creator._id,
+        lastUpdateUser: creator._id,
+      })),
+    );
+    seededPageIds.push(...pages.map((page) => page._id));
+
+    addCustomFunctionToResponse(express);
+    app = express();
+    app.use(express.json());
+    const { setup } = await import('./users');
+    app.use('/', setup(crowi));
+  });
+
+  afterEach(async () => {
+    currentUser.value = null;
+    await configManager.updateConfigs(
+      { 'security:disableUserPages': undefined },
+      { removeIfUndefined: true },
+    );
+  });
+
+  afterAll(async () => {
+    await crowi.models.Page.deleteMany({ _id: { $in: seededPageIds } });
+    await mongoose.model<IUser>('User').deleteMany({ _id: creator._id });
+  });
+
+  it('leaves the user page out of the list of pages the user created while the setting is on', async () => {
+    await setUserPagesDisabled(true);
+
+    const paths = await listedPaths();
+
+    expect(paths).not.toContain(USER_PAGE_PATH);
+    expect(paths).toContain(USERS_PAGE_PATH);
+  });
+
+  it('lists the user page again once the setting is turned back off', async () => {
+    await setUserPagesDisabled(true);
+    await setUserPagesDisabled(false);
+
+    expect(await listedPaths()).toEqual(
+      expect.arrayContaining([USER_PAGE_PATH, USERS_PAGE_PATH]),
     );
   });
 });

@@ -24,6 +24,7 @@ import apiV1FormValidator from '~/server/middlewares/apiv1-form-validator';
 import { setup as certifySharedPageFactory } from '~/server/middlewares/certify-shared-page';
 import loginRequiredFactory from '~/server/middlewares/login-required';
 import type { PageDocument, PageModel } from '~/server/models/page';
+import { getPageByShareLinkHandlerFactory } from '~/server/routes/apiv3/page/get-page-by-share-link';
 import { getPageInfoHandlerFactory } from '~/server/routes/apiv3/page/get-page-info';
 import addCustomFunctionToResponse from '~/server/routes/apiv3/response';
 import { getRouterFactory as getAttachmentRouterFactory } from '~/server/routes/attachment';
@@ -67,6 +68,8 @@ describe('Share links to user pages with security:disableUserPages', () => {
   let User: Model<IUser>;
   let owner: HydratedDocument<IUser>;
   const seeded = new Map<SharedTarget, Seeded>();
+  // A share link to the page outside /user that has already expired.
+  let expiredShareLinkId: string;
 
   const seededOf = (target: SharedTarget): Seeded => {
     const found = seeded.get(target);
@@ -134,6 +137,16 @@ describe('Share links to user pages with security:disableUserPages', () => {
             (r: { body: string }) => r.body === target.revisionBody,
           )
         );
+      },
+    ],
+    [
+      'page (apiv3 /page/shared)',
+      async (target) => {
+        const { pageId, shareLinkId } = seededOf(target);
+        const res = await request(app)
+          .get('/_api/v3/page/shared')
+          .query({ pageId, shareLinkId });
+        return res.status === 200 && res.body.page?.path === target.path;
       },
     ],
     [
@@ -225,6 +238,14 @@ describe('Share links to user pages with security:disableUserPages', () => {
       });
     };
     await Promise.all([USER_PAGE, OTHER_PAGE].map(seedTarget));
+    expiredShareLinkId = (
+      await prisma.sharelinks.create({
+        data: {
+          relatedPageId: seededOf(OTHER_PAGE).pageId,
+          expiredAt: new Date(Date.now() - 1000 * 60 * 60 * 24),
+        },
+      })
+    ).id;
 
     const responseHelpers: { response: Record<string, unknown> } = {
       response: {},
@@ -241,6 +262,7 @@ describe('Share links to user pages with security:disableUserPages', () => {
     // loginRequired answer 403 instead of redirecting to /login.
     app.use('/_api/v3/comments', listCommentsRouteHandlersFactory(crowi));
     app.use('/_api/v3/page/info', getPageInfoHandlerFactory(crowi));
+    app.get('/_api/v3/page/shared', ...getPageByShareLinkHandlerFactory(crowi));
     const { setup: setupRevisions } = await import(
       '~/server/routes/apiv3/revisions'
     );
@@ -309,5 +331,26 @@ describe('Share links to user pages with security:disableUserPages', () => {
 
       expect(await isReturned(USER_PAGE)).toBe(true);
     });
+  });
+
+  it('answers GET /page/shared through a user page share link exactly as through an expired link while the setting is on', async () => {
+    await setUserPagesDisabled(true);
+    const viaUserPageLink = seededOf(USER_PAGE);
+    const otherPageId = seededOf(OTHER_PAGE).pageId;
+
+    const userPageRes = await request(app).get('/_api/v3/page/shared').query({
+      pageId: viaUserPageLink.pageId,
+      shareLinkId: viaUserPageLink.shareLinkId,
+    });
+    const expiredRes = await request(app)
+      .get('/_api/v3/page/shared')
+      .query({ pageId: otherPageId, shareLinkId: expiredShareLinkId });
+
+    expect(expiredRes.status).toBe(404);
+    expect(expiredRes.body.errors).toEqual([
+      expect.objectContaining({ code: 'share-link-invalid' }),
+    ]);
+    expect(userPageRes.status).toBe(expiredRes.status);
+    expect(userPageRes.body).toEqual(expiredRes.body);
   });
 });
