@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => {
     validateRefererMock: vi.fn(),
     retrieveValidShareLinkByRefererMock: vi.fn(),
     validateAttachmentMock: vi.fn(),
+    isShareLinkToDisabledUserPageMock: vi.fn(),
     getConfigMock: vi.fn(),
   };
 });
@@ -27,6 +28,9 @@ vi.mock('./retrieve-valid-share-link', () => ({
 vi.mock('./validate-attachment', () => ({
   validateAttachment: mocks.validateAttachmentMock,
 }));
+vi.mock('../is-share-link-to-disabled-user-page', () => ({
+  isShareLinkToDisabledUserPage: mocks.isShareLinkToDisabledUserPageMock,
+}));
 vi.mock('~/server/service/config-manager', () => ({
   configManager: { getConfig: mocks.getConfigMock },
 }));
@@ -38,6 +42,7 @@ describe('certifySharedPageAttachmentMiddleware', () => {
   beforeEach(() => {
     // link sharing enabled by default; individual tests override as needed
     mocks.getConfigMock.mockReturnValue(false);
+    mocks.isShareLinkToDisabledUserPageMock.mockResolvedValue(false);
   });
 
   it('calls next() without certifying anything when link sharing is disabled', async () => {
@@ -148,6 +153,33 @@ describe('certifySharedPageAttachmentMiddleware', () => {
       expect(mocks.validateAttachmentMock).toHaveBeenCalledWith(
         'file id string',
         shareLinkMock,
+      );
+      expect(req.isSharedPage === true).toBeFalsy();
+      expect(next).toHaveBeenCalledOnce();
+    });
+
+    it('when the share link points to a user page hidden by security:disableUserPages', async () => {
+      // setup
+      const req = mock<RequestToAllowShareLink>();
+      req.params = { id: 'file id string' };
+      req.headers = { referer: 'referer string' };
+
+      mocks.validateRefererMock.mockImplementation(() => vi.fn());
+      const shareLinkMock = mock<sharelinks>({
+        relatedPageId: 'related page id string',
+      });
+      mocks.retrieveValidShareLinkByRefererMock.mockResolvedValue(
+        shareLinkMock,
+      );
+      mocks.validateAttachmentMock.mockResolvedValue(true);
+      mocks.isShareLinkToDisabledUserPageMock.mockResolvedValue(true);
+
+      // when
+      await certifySharedPageAttachmentMiddleware(req, res, next);
+
+      // then
+      expect(mocks.isShareLinkToDisabledUserPageMock).toHaveBeenCalledWith(
+        'related page id string',
       );
       expect(req.isSharedPage === true).toBeFalsy();
       expect(next).toHaveBeenCalledOnce();

@@ -3,7 +3,9 @@ import mongoose, { type HydratedDocument } from 'mongoose';
 
 import { getInstance } from '^/test/setup/crowi';
 
+import type Crowi from '~/server/crowi';
 import { configManager } from '~/server/service/config-manager';
+import { findPageAndMetaDataByViewer } from '~/server/service/page/find-page-and-meta-data-by-viewer';
 import { isDisabledUserPagePath } from '~/server/service/page/is-disabled-user-page-path';
 
 import type { PageDocument, PageModel } from './page';
@@ -39,6 +41,7 @@ type ViewerKey = 'admin' | 'owner' | 'other' | 'guest';
 const VIEWER_KEYS: readonly ViewerKey[] = ['admin', 'owner', 'other', 'guest'];
 
 describe('Page viewer scope with security:disableUserPages', () => {
+  let crowi: Crowi;
   let Page: PageModel;
   const viewers = new Map<ViewerKey, IUserHasId | null>();
   let ownerGroupId: string;
@@ -187,7 +190,7 @@ describe('Page viewer scope with security:disableUserPages', () => {
   };
 
   beforeAll(async () => {
-    await getInstance();
+    crowi = await getInstance();
     Page = mongoose.model<PageDocument, PageModel>('Page');
 
     const User = mongoose.model<IUserHasId>('User');
@@ -228,6 +231,8 @@ describe('Page viewer scope with security:disableUserPages', () => {
             : [],
         creator: owner._id,
         status: f.status,
+        // page info for a non-empty page reads its latest revision id
+        revision: new mongoose.Types.ObjectId(),
       })),
     );
     pages.forEach((page, i) => {
@@ -289,6 +294,50 @@ describe('Page viewer scope with security:disableUserPages', () => {
     expect(String((await Page.findByIdAndViewer(userPage, owner))?._id)).toBe(
       userPage,
     );
+  });
+
+  describe('findPageAndMetaDataByViewer on the share-link branch', () => {
+    const findBySharedLink = (fixture: Fixture) =>
+      findPageAndMetaDataByViewer(crowi.pageService, crowi.pageGrantService, {
+        pageId: seededId(fixture),
+        path: null,
+        isSharedPage: true,
+      });
+
+    // What the viewer branch answers a guest for an existing owner-only page.
+    const answerForUnviewablePage = () =>
+      findPageAndMetaDataByViewer(crowi.pageService, crowi.pageGrantService, {
+        pageId: String(seeded.get(`/users/${OWNER}/private`)?._id),
+        path: null,
+      });
+
+    it('answers a user page like an unviewable page while the setting is on', async () => {
+      await setUserPagesDisabled(true);
+      const unviewable = await answerForUnviewablePage();
+      expect(unviewable.data).toBeNull();
+
+      const results = await Promise.all(FIXTURES.map(findBySharedLink));
+      FIXTURES.forEach((fixture, i) => {
+        if (isDisabledUserPagePath(fixture.path)) {
+          expect(results[i], fixture.path).toEqual(unviewable);
+        } else {
+          expect(String(results[i].data?._id), fixture.path).toBe(
+            seededId(fixture),
+          );
+        }
+      });
+    });
+
+    it('returns every page while the setting is off', async () => {
+      await setUserPagesDisabled(false);
+
+      const results = await Promise.all(FIXTURES.map(findBySharedLink));
+      FIXTURES.forEach((fixture, i) => {
+        expect(String(results[i].data?._id), fixture.path).toBe(
+          seededId(fixture),
+        );
+      });
+    });
   });
 
   describe('lists built on the list filter', () => {
