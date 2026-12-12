@@ -62,100 +62,122 @@ describe('Page viewer scope with security:disableUserPages', () => {
     return new Set(FIXTURES.filter((_, i) => results[i]).map(seededId));
   };
 
-  // The middle column says whether the finder also returns pages restricted to
-  // anyone with the link.
-  const UPPER_LAYER: ReadonlyArray<readonly [string, boolean, VisibleIds]> = [
+  // What the grant lets a finder return besides public pages: pages restricted
+  // to anyone with the link ('withLink'), or, under the default list policy,
+  // every owner- and group-restricted page ('list').
+  type GrantScope = 'viewer' | 'withLink' | 'list';
+
+  const UPPER_LAYER: ReadonlyArray<readonly [string, GrantScope, VisibleIds]> =
     [
-      'findByIdAndViewer',
-      true,
-      (viewer) =>
-        collectPerFixture(
-          async (f) =>
-            (await Page.findByIdAndViewer(seededId(f), viewer)) != null,
-        ),
-    ],
-    [
-      'countByIdAndViewer',
-      true,
-      (viewer) =>
-        collectPerFixture(
-          async (f) =>
-            (await Page.countByIdAndViewer(seededId(f), viewer)) === 1,
-        ),
-    ],
-    [
-      'findByIdsAndViewer',
-      false,
-      async (viewer) =>
-        idsOf(await Page.findByIdsAndViewer(allSeededIds(), viewer)),
-    ],
-    // Other test files in the same worker may leave pages at these paths, so
-    // the path finders are checked for the seeded id, not for exact results.
-    [
-      'findByPathAndViewer (find)',
-      false,
-      (viewer) =>
-        collectPerFixture(async (f) =>
-          idsOf(
-            await Page.findByPathAndViewer(f.path, viewer, null, false),
-          ).has(seededId(f)),
-        ),
-    ],
-    [
-      'findByPathAndViewer (findOne)',
-      true,
-      (viewer) =>
-        collectPerFixture(
-          async (f) =>
-            (await Page.findByPathAndViewer(f.path, viewer, null, true)) !=
-            null,
-        ),
-    ],
-    [
-      'countByPathAndViewer',
-      false,
-      (viewer) =>
-        collectPerFixture(
-          async (f) => (await Page.countByPathAndViewer(f.path, viewer)) > 0,
-        ),
-    ],
-    [
-      'PageQueryBuilder.addViewerCondition',
-      false,
-      async (viewer) => {
-        const builder = new Page.PageQueryBuilder(
-          Page.find({ _id: { $in: allSeededIds() } }),
-        );
-        await builder.addViewerCondition(viewer);
-        return idsOf(await builder.query.exec());
-      },
-    ],
-  ];
+      [
+        'findByIdAndViewer',
+        'withLink',
+        (viewer) =>
+          collectPerFixture(
+            async (f) =>
+              (await Page.findByIdAndViewer(seededId(f), viewer)) != null,
+          ),
+      ],
+      [
+        'countByIdAndViewer',
+        'withLink',
+        (viewer) =>
+          collectPerFixture(
+            async (f) =>
+              (await Page.countByIdAndViewer(seededId(f), viewer)) === 1,
+          ),
+      ],
+      [
+        'findByIdsAndViewer',
+        'viewer',
+        async (viewer) =>
+          idsOf(await Page.findByIdsAndViewer(allSeededIds(), viewer)),
+      ],
+      // Other test files in the same worker may leave pages at these paths, so
+      // the path finders are checked for the seeded id, not for exact results.
+      [
+        'findByPathAndViewer (find)',
+        'viewer',
+        (viewer) =>
+          collectPerFixture(async (f) =>
+            idsOf(
+              await Page.findByPathAndViewer(f.path, viewer, null, false),
+            ).has(seededId(f)),
+          ),
+      ],
+      [
+        'findByPathAndViewer (findOne)',
+        'withLink',
+        (viewer) =>
+          collectPerFixture(
+            async (f) =>
+              (await Page.findByPathAndViewer(f.path, viewer, null, true)) !=
+              null,
+          ),
+      ],
+      [
+        'countByPathAndViewer',
+        'viewer',
+        (viewer) =>
+          collectPerFixture(
+            async (f) => (await Page.countByPathAndViewer(f.path, viewer)) > 0,
+          ),
+      ],
+      [
+        'PageQueryBuilder.addViewerCondition',
+        'viewer',
+        async (viewer) => {
+          const builder = new Page.PageQueryBuilder(
+            Page.find({ _id: { $in: allSeededIds() } }),
+          );
+          await builder.addViewerCondition(viewer);
+          return idsOf(await builder.query.exec());
+        },
+      ],
+      [
+        'addConditionToFilteringByViewerForList',
+        'list',
+        async (viewer) => {
+          const builder = new Page.PageQueryBuilder(
+            Page.find({ _id: { $in: allSeededIds() } }),
+          );
+          await Page.addConditionToFilteringByViewerForList(
+            builder,
+            viewer,
+            false,
+          );
+          return idsOf(await builder.query.exec());
+        },
+      ],
+      [
+        'isAccessiblePageByViewer',
+        'withLink',
+        (viewer) =>
+          collectPerFixture((f) =>
+            Page.isAccessiblePageByViewer(seededId(f), viewer),
+          ),
+      ],
+    ];
 
   const isGranted = (
     fixture: Fixture,
     viewerKey: ViewerKey,
-    includesLinkPages: boolean,
+    scope: GrantScope,
   ): boolean => {
     switch (fixture.grant) {
       case PageGrant.GRANT_PUBLIC:
         return true;
       case PageGrant.GRANT_RESTRICTED:
-        return includesLinkPages;
+        return scope === 'withLink';
       default:
-        return viewerKey === 'owner';
+        return scope === 'list' || viewerKey === 'owner';
     }
   };
 
   // Seeded pages the grant alone lets this viewer see.
-  const grantedIds = (
-    viewerKey: ViewerKey,
-    includesLinkPages: boolean,
-  ): Set<string> =>
+  const grantedIds = (viewerKey: ViewerKey, scope: GrantScope): Set<string> =>
     new Set(
-      FIXTURES.filter((f) => isGranted(f, viewerKey, includesLinkPages)).map(
-        seededId,
-      ),
+      FIXTURES.filter((f) => isGranted(f, viewerKey, scope)).map(seededId),
     );
 
   const setUserPagesDisabled = async (disabled: boolean): Promise<void> => {
@@ -229,7 +251,7 @@ describe('Page viewer scope with security:disableUserPages', () => {
     });
   });
 
-  describe.each(UPPER_LAYER)('%s', (_name, includesLinkPages, visibleIds) => {
+  describe.each(UPPER_LAYER)('%s', (_name, scope, visibleIds) => {
     it.each(
       VIEWER_KEYS,
     )('hides /user and the pages below it from %s while the setting is on', async (viewerKey) => {
@@ -238,7 +260,7 @@ describe('Page viewer scope with security:disableUserPages', () => {
       const expected = new Set(
         FIXTURES.filter((f) => !isDisabledUserPagePath(f.path))
           .map(seededId)
-          .filter((id) => grantedIds(viewerKey, includesLinkPages).has(id)),
+          .filter((id) => grantedIds(viewerKey, scope).has(id)),
       );
       expect(await visibleIds(viewers.get(viewerKey) ?? null)).toEqual(
         expected,
@@ -251,7 +273,7 @@ describe('Page viewer scope with security:disableUserPages', () => {
       await setUserPagesDisabled(false);
 
       expect(await visibleIds(viewers.get(viewerKey) ?? null)).toEqual(
-        grantedIds(viewerKey, includesLinkPages),
+        grantedIds(viewerKey, scope),
       );
     });
   });
@@ -267,6 +289,92 @@ describe('Page viewer scope with security:disableUserPages', () => {
     expect(String((await Page.findByIdAndViewer(userPage, owner))?._id)).toBe(
       userPage,
     );
+  });
+
+  describe('lists built on the list filter', () => {
+    const isUnderUserRoot = (path: string): boolean =>
+      path === '/user' || path.startsWith('/user/');
+
+    // Other test files in the same worker may leave pages in these lists, so
+    // only the seeded pages are compared.
+    const LISTS: ReadonlyArray<
+      readonly [
+        string,
+        (viewer: IUserHasId | null) => Promise<{ pages: { _id: unknown }[] }>,
+      ]
+    > = [
+      [
+        'findListWithDescendants from /',
+        (viewer) => Page.findListWithDescendants('/', viewer),
+      ],
+      [
+        'findListByCreator',
+        (viewer) => Page.findListByCreator(viewers.get('owner'), viewer, {}),
+      ],
+    ];
+
+    const listedSeededPaths = async (
+      list: (
+        viewer: IUserHasId | null,
+      ) => Promise<{ pages: { _id: unknown }[] }>,
+      viewerKey: ViewerKey,
+    ): Promise<string[]> => {
+      const { pages } = await list(viewers.get(viewerKey) ?? null);
+      const listedIds = idsOf(pages);
+      return FIXTURES.filter((f) => listedIds.has(seededId(f))).map(
+        (f) => f.path,
+      );
+    };
+
+    describe.each(LISTS)('%s', (_name, list) => {
+      it.each(
+        VIEWER_KEYS,
+      )('lists no user page to %s while the setting is on', async (viewerKey) => {
+        await setUserPagesDisabled(true);
+
+        const paths = await listedSeededPaths(list, viewerKey);
+        expect(paths.filter(isUnderUserRoot)).toEqual([]);
+        expect(paths).toEqual(expect.arrayContaining(['/users', '/user2']));
+      });
+
+      it.each(
+        VIEWER_KEYS,
+      )('lists the public user pages to %s while the setting is off', async (viewerKey) => {
+        await setUserPagesDisabled(false);
+
+        expect(await listedSeededPaths(list, viewerKey)).toEqual(
+          expect.arrayContaining(['/user', '/user/a', '/user/a/b']),
+        );
+      });
+    });
+
+    describe('findManageableListWithDescendants on a page restricted to anyone with the link', () => {
+      const manageablePaths = async (targetPath: string): Promise<string[]> => {
+        const pages: { path: string }[] =
+          await Page.findManageableListWithDescendants(
+            seeded.get(targetPath),
+            viewers.get('owner'),
+          );
+        return pages.map((page) => page.path);
+      };
+
+      it('leaves out a user page while the setting is on', async () => {
+        await setUserPagesDisabled(true);
+
+        expect(await manageablePaths(`/user/${OWNER}/link`)).toEqual([]);
+        expect(await manageablePaths(`/users/${OWNER}/link`)).toEqual([
+          `/users/${OWNER}/link`,
+        ]);
+      });
+
+      it('includes a user page while the setting is off', async () => {
+        await setUserPagesDisabled(false);
+
+        expect(await manageablePaths(`/user/${OWNER}/link`)).toEqual([
+          `/user/${OWNER}/link`,
+        ]);
+      });
+    });
   });
 
   // The grant-only filters stay blind to the setting: descendant operations
@@ -304,7 +412,7 @@ describe('Page viewer scope with security:disableUserPages', () => {
         await setUserPagesDisabled(true);
 
         expect(await visibleIds(viewers.get(viewerKey) ?? null)).toEqual(
-          grantedIds(viewerKey, false),
+          grantedIds(viewerKey, 'viewer'),
         );
       });
     });
