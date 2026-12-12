@@ -1,4 +1,4 @@
-import React, { type JSX } from 'react';
+import React, { type JSX, useState } from 'react';
 import { Disable } from 'react-disable';
 import type { UncontrolledTooltipProps } from 'reactstrap';
 import {
@@ -22,11 +22,15 @@ export const NotAvailable = ({
   classNamePrefix = 'grw-not-available',
   placement = 'top',
 }: NotAvailableProps): JSX.Element => {
+  // Must stay stable across re-renders: reactstrap looks the target up during render,
+  // before a new id would be committed to the DOM, and throws (#12544)
+  const [id] = useState(
+    () => `${classNamePrefix}-${Math.random().toString(32).substring(2)}`,
+  );
+
   if (!isDisabled) {
     return children;
   }
-
-  const id = `${classNamePrefix}-${Math.random().toString(32).substring(2)}`;
 
   return (
     <>
