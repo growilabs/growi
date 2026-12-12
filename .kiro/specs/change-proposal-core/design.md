@@ -64,7 +64,7 @@ requirements.md の受け入れ条件は、この基準で削らない。受け�
 - 人の保存と適用が共通に使う、ページごとの通知の処理（`server/service/page-save/page-notifications.ts`。グローバル通知の送信と、編集の `PAGE_UPDATE` の activity の記録）
 - 管理者の設定キー、設定の API、設定画面
 - Proposal の取得・一覧・承認・スキップ・破棄・取り消し・リビジョンの印の取得の REST API と、その応答の形
-- 兄弟の spec の画面で共通に使う client の部品（`features/change-proposal/client/shared/`）: Change オペレーションの種類・Change オペレーションの状態・全体の状態・理由・戻せない理由・Proposal のライフサイクル・つながりの関係・Proposal 承認者の機能の言葉（Proposal 承認者・承認・却下・放棄・コメント・Proposal の目的・レビュー）の表示名の表と適用率の文言、`translation` の名前空間の `change_proposal.*` の翻訳キー（5 言語）、`i18next.config.ts` の `preservePatterns`、適用率の割合と残りの Change オペレーションを決める純関数、diff2html の設定と CSS、詳細ページの URL を作る `buildProposalHref`。ページ履歴の差分（`RevisionDiff`）もこれを使う
+- 兄弟の spec の画面で共通に使う client の部品（`features/change-proposal/client/shared/`）: Change オペレーションの種類・Change オペレーションの状態・全体の状態・理由・戻せない理由・Proposal のライフサイクル・つながりの関係・Proposal 承認者の機能の言葉（Proposal 承認者・承認・却下・放棄・コメント・Proposal の目的・レビュー）の表示名の表と適用率の文言、`translation` の名前空間の `change_proposal.*` の翻訳キー（5 言語）、`i18next.config.ts` の `preservePatterns`、適用率の割合と残りの Change オペレーションを決める純関数、diff2html の設定と CSS、詳細ページの URL を作る `buildProposalHref`。ページ履歴の差分（`RevisionDiff`）もこれを使う。差分の文字列を表示する部品 `UnifiedDiffView` は、`client/shared/diff/` に置き、その barrel から export する（viewer の詳細ページと ai-agent のチャット画面が使う）
 - Proposal 承認者の保存（`reviewers`）と、Proposal 承認者かどうか・Proposal を取得するユーザーの役割・承認権限チェック・見えるライフサイクルの判定
 - 承認・却下・放棄・Proposal 承認者の追加と削除のサーバー側の処理と API、レビュー待ちの一覧（`GET /review-queue`）。承認の記録（Change オペレーションの項目）と、却下と放棄の記録（`reviews`）。却下と放棄は、Change オペレーションの状態・承認・Proposal のライフサイクル・適用率を変えない
 - Proposal 承認者への通知（`review-request`）と、Proposal 作成者へのレビューの結果の通知（`review-result`）の snapshot の契約と作成。レビューと Proposal 承認者の追加・削除の activity の 5 つの action と、activity の snapshot の項目 `reviewChannel`
@@ -97,7 +97,7 @@ requirements.md の受け入れ条件は、この基準で削らない。受け�
 ### Revalidation Triggers
 次の変更をしたときは、`change-proposal-ai-agent` と `change-proposal-viewer` の結合を確かめ直す。
 - `ChangeProposalService` の公開の関数（作成・承認・取得）の入力と結果の形（作成の任意の `trigger` を含む）と、`ServiceError` の値
-- server の barrel が export するもの（`createChangeProposalService` と型 `ChangeProposalService`。`createProposal`・`approve`・`getForViewer` などは、この関数が返すサービスの関数である。ほかに型 `ProposalQuery`、`readChangeProposalSettings`、router を作る関数）と、`interfaces` の barrel が export するもの（型、`MAX_TOTAL_BODY_BYTES`、`ApplyTrigger` / `ApplyResult` / `RevertResult`）
+- server の barrel が export するもの（`createChangeProposalService` と型 `ChangeProposalService`。`createProposal`・`approve`・`getForViewer` などは、この関数が返すサービスの関数である。ほかに型 `ProposalQuery`、`readChangeProposalSettings`、router を作る関数、route の middleware の並び `readAccessChain` / `writeAccessChain` と、route の activity をサービスに渡す `requestTrigger`。`change-proposal-ai-agent` の route が使う）と、`interfaces` の barrel が export するもの（型、`MAX_TOTAL_BODY_BYTES`、`ApplyTrigger` / `ApplyResult` / `RevertResult`）
 - REST API の応答の形（`ChangeProposalView` / `OperationView` / `ApplyResult` / `RevertResult`）、戻せない理由の値（`RevertRefusalReason`）、Change オペレーションの種類・状態・理由の値。ページがもう無い Change オペレーションに返すパス（`recordedPathOf`。`delete-completely` (完全な削除) は取り消し対象の `create` (新規作成) の Change オペレーションのパス、`edit` (編集) は適用した時点に記録したパス `appliedPagePath`）と、一覧の要約の `pages` にそのパスを入れる扱い（`pages[].path` は任意である。パスを記録する前に適用した `edit` の Change オペレーションは、ページの ID だけで入る）
 - Proposal 作成者以外のユーザーに返す Change オペレーションの決まり（Proposal 作成者と、Proposal 作成者でも Proposal 承認者でもないユーザーは `selectVisibleOperations`、Proposal 承認者は `decideReviewScope`。対象のページがもう無い Change オペレーションを、取り消した人と取り消し対象 Proposal の作成者にも表示のために返し、取り消しの対象には入れない扱いを含む）と、Proposal 作成者以外に返す `lastAppliedAt` の決め方。viewer の詳細ページは、取り消しの Proposal と取り消し対象 Proposal のあいだのリンクを、取り消した人と取り消し対象 Proposal の作成者のどちらも開けることと、取り消したあとに取り直した詳細に、取り消した Change オペレーションが残ることを、この決まりに頼っている
 - まとめたアプリ内通知の snapshot の形と、`targetModel` の名前、受け取る人の決め方
@@ -923,6 +923,7 @@ interface ProposalQueryService {
 - `change_proposal.` で始まるキーは、この表からだけ引く。画面ごとの文言は、兄弟の spec がそれぞれ `change_proposal_viewer.*` と `change_proposal_chat.*` に置く。
 - diff2html の設定は `RevisionDiff.tsx` から移し、`RevisionDiff` も同じ関数を使う。設定の値（`outputFormat: 'side-by-side'`、`drawFileList: false`）と、色の決め方（GROWI のテーマの明暗、テーマが両方に対応するときは利用者の明暗の設定、どちらも無ければ `AUTO`）は今のまま変えない（要件 11.3）。
 - diff2html の CSS は `diff2html.vendor-styles.ts` を入口にし、画面は prebuild で作られる `diff2html.vendor-styles.prebuilt` を読み込む（`vendor-styles-components` の決まり）。
+- `UnifiedDiffView`（差分の文字列を diff2html で表示する部品と、その CSS module）は、viewer の詳細ページと ai-agent のチャット画面が同じ見た目で使う。`client/shared/` の barrel（`index.ts`）には入れず、`client/shared/diff/` の barrel から export する。`client/shared/` の barrel は画面が最初に読み込む部品からも import されるので、そこに入れると diff2html とその CSS がそれらの部品と一緒に読み込まれるためである。
 - 状態 `stale` の表示名は、ページが先に変わっていたために見送ったことを表す言葉にし、対応が要る誤りとしては表さない。全体の状態 `discarded` とライフサイクル `discarded` の表示名は、残りの Change オペレーションを適用せずに閉じたことを表す言葉にする（要件 11.5。5 言語の文言は `translation.json` にある）。
 - 適用率の文言は、`ACHIEVEMENT_LABEL_KEY` に `percent`（`toAchievementPercent` の値）を渡して作る。`toAchievementPercent` が null（分母が 0）のときと、`achievement` が無い（取り消しの Proposal）ときは、ライフサイクル `settled` の表示名だけを出す。この文言は Proposal 作成者にだけ返る値から作るので、件数を画面に出さない決まり（viewer）には当たらない。
 - 残りの Change オペレーション（`selectRemainingOperations`）は、状態が `BASED_ON_ELIGIBLE_STATUSES['follow-up']` に入り、理由が `skipped-by-requester` でない Change オペレーションである。適用率の分母に入って分子に入らない Change オペレーションのうち、まだ承認できる `pending` (適用待ち) を除いたものに当たる。viewer の、適用されなかった Change オペレーションの一覧と、ai-agent で `follow-up` (後続) Proposal を作るときの対象が、どちらもこの関数を使う。
@@ -1113,7 +1114,7 @@ type ReviewRecord = {
 
 | キー | 型 | 初期値 | 環境変数 | 画面 |
 |---|---|---|---|---|
-| `app:changeProposalEnabled` | boolean | `false` | `CHANGE_PROPOSAL_ENABLED` | あり |
+| `app:changeProposalEnabled` | boolean | `true` | `CHANGE_PROPOSAL_ENABLED` | あり |
 | `changeProposal:isEditEnabled` | boolean | `true` | `CHANGE_PROPOSAL_IS_EDIT_ENABLED` | あり |
 | `changeProposal:isCreateEnabled` | boolean | `true` | `CHANGE_PROPOSAL_IS_CREATE_ENABLED` | あり |
 | `changeProposal:isMoveEnabled` | boolean | `true` | `CHANGE_PROPOSAL_IS_MOVE_ENABLED` | あり |
@@ -1129,7 +1130,7 @@ type ReviewRecord = {
 - Change オペレーションの数の上限の初期値は 50 である。管理者は数を変えられ、空にすると確かめない。1 日の件数の上限の初期値は `null`（値が無い）で、これは「上限なし」を意図した初期値である。管理者が数を入れたときだけ確かめる（要件 8.10）。
 - Proposal が `open` (進行中) のままでいられる期限の初期値は 30 日（`2592000` 秒）である（OQ-1 で決定）。作成のときに `createdAt` にこの秒数を足して `expiresAt` に入れ、保守用の cron はこの `expiresAt` を見て期限切れにする。値が 0 以下・数字以外のときは `null`（期限なし）と読み、期限切れにしない。この設定は画面に出していないので、期限をなくすには環境変数に `0` を入れる。
 - 管理者の通知設定の初期値は `false` である。初期の状態では、適用でページごとの通知を出さない（要件 8.9）。
-- Change オペレーションの種類ごとの有効化の初期値は有効にする。全体の書き込み機能が初期値で無効なので、管理者が有効にしたときに 3 つとも使える状態から始まる。
+- Change オペレーションの種類ごとの有効化の初期値は有効にする。全体の書き込み機能の初期値も有効なので、何も設定していない環境でも 3 つとも使える。
 
 ### Data Contracts & Integration
 
