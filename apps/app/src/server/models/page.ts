@@ -25,6 +25,10 @@ import type {
   IPagePathWithDescendantCount,
 } from '~/interfaces/page';
 import type { ObjectIdLike } from '~/server/interfaces/mongoose-utils';
+import {
+  areUserPagesDisabled,
+  USER_PAGES_ROOT,
+} from '~/server/service/page/is-disabled-user-page-path';
 import { prisma } from '~/utils/prisma';
 
 import loggerFactory from '../../utils/logger';
@@ -562,6 +566,11 @@ export class PageQueryBuilder {
       showPagesRestrictedByOwner,
       showPagesRestrictedByGroup,
     );
+
+    if (areUserPagesDisabled()) {
+      this.addConditionToListByNotMatchPathAndChildren(USER_PAGES_ROOT);
+    }
+
     return this;
   }
 
@@ -716,19 +725,8 @@ const findByIdAndViewer: FindByPathAndViewerMethod = async function (
   includeEmpty = false,
 ) {
   const baseQuery = this.findOne({ _id: id });
-
-  const relatedUserGroups =
-    user != null && userGroups == null
-      ? [
-          ...(await UserGroupRelation.findAllUserGroupIdsRelatedToUser(user)),
-          ...(await ExternalUserGroupRelation.findAllUserGroupIdsRelatedToUser(
-            user,
-          )),
-        ]
-      : userGroups;
-
   const queryBuilder = new this.PageQueryBuilder(baseQuery, includeEmpty);
-  queryBuilder.addConditionToFilteringByViewer(user, relatedUserGroups, true);
+  await queryBuilder.addViewerCondition(user, userGroups, true);
 
   return queryBuilder.query.exec();
 };
@@ -742,19 +740,8 @@ const countByIdAndViewer: CountByPathAndViewerMethod = async function (
   includeEmpty = false,
 ) {
   const baseQuery = this.countDocuments({ _id: id });
-
-  const relatedUserGroups =
-    user != null && userGroups == null
-      ? [
-          ...(await UserGroupRelation.findAllUserGroupIdsRelatedToUser(user)),
-          ...(await ExternalUserGroupRelation.findAllUserGroupIdsRelatedToUser(
-            user,
-          )),
-        ]
-      : userGroups;
-
   const queryBuilder = new this.PageQueryBuilder(baseQuery, includeEmpty);
-  queryBuilder.addConditionToFilteringByViewer(user, relatedUserGroups, true);
+  await queryBuilder.addViewerCondition(user, userGroups, true);
 
   return queryBuilder.query.exec();
 };
