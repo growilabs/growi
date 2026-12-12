@@ -247,7 +247,7 @@ export const routesFactory = (crowi): Router => {
         builder = new PageQueryBuilder(Page.find({ path: { $eq: pagePath } }));
       }
 
-      Page.addConditionToFilteringByViewerForList(builder, user, false);
+      await Page.addConditionToFilteringByViewerForList(builder, user, false);
 
       let pageQuery = builder.query;
 
