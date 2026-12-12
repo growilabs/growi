@@ -34,7 +34,6 @@ import type {
 import { createChangeProposalAiRouter } from '~/features/change-proposal-ai/server';
 import { buildModelKey } from '~/features/mastra/interfaces/model-key';
 import type Crowi from '~/server/crowi';
-import { InAppNotification } from '~/server/models/in-app-notification';
 import type { PageDocument } from '~/server/models/page';
 import addCustomFunctionToResponse from '~/server/routes/apiv3/response';
 import { configManager } from '~/server/service/config-manager';
@@ -480,7 +479,9 @@ describe('chat API to Change Proposal (end to end)', () => {
         select: { id: true },
       })
     ).map((p) => p.id);
-    await InAppNotification.deleteMany({ target: { $in: proposalIds } });
+    await prisma.inappnotifications.deleteMany({
+      where: { target: { in: proposalIds } },
+    });
     await prisma.activities.deleteMany({
       where: { target: { in: proposalIds } },
     });
