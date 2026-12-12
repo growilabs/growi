@@ -3,10 +3,12 @@ import { markdownSectionBlock } from '@growi/slack/dist/utils/block-kit-builder'
 import { reshapeContentsBody } from '@growi/slack/dist/utils/reshape-contents-body';
 import mongoose from 'mongoose';
 
+import { SlackCommandHandlerError } from '~/server/models/vo/slack-command-handler-error';
 import { generalXssFilter } from '~/services/general-xss-filter';
 import loggerFactory from '~/utils/logger';
 
 import { growiInfoService } from '../growi-info';
+import { findUserPageWriteRefusal } from '../page/user-page-write-guard';
 
 const _logger = loggerFactory('growi:service:CreatePageService');
 
@@ -31,6 +33,12 @@ class CreatePageService {
     // sanitize path
     const sanitizedPath = generalXssFilter.process(path);
     const normalizedPath = pathUtils.normalizePath(sanitizedPath);
+
+    // Slack create does not require the user home's owner to exist; only the setting refuses.
+    const refusal = await findUserPageWriteRefusal({ newPath: normalizedPath });
+    if (refusal === 'user-pages-disabled') {
+      throw new SlackCommandHandlerError('User pages are disabled');
+    }
 
     // Since an ObjectId is required for creating a page, if a user does not exist, a dummy user will be generated
     const userOrDummyUser =

@@ -14,13 +14,13 @@ type UserModelWithHomeLookup = Model<IUser> & {
 };
 
 /**
- * The user-page rules the human page routes apply before a write:
+ * The user-page rules applied before a write:
  * - `existingPath`: a page written in place or moved away; refused while user
- *   pages are disabled (update-page, duplicate's source)
+ *   pages are disabled (Change Proposal edit and move, change-proposal-ai)
  * - `newPath`: a path a page is created at or moved to; refused while user pages
  *   are disabled, and under a user home whose owner does not exist (create-page,
- *   duplicate's destination). The rename route checks only the owner.
- * The routes still inline these checks; keep both in step.
+ *   the rename and duplicate destinations, Slack create, Change Proposal create
+ *   and move). Slack create acts only on `'user-pages-disabled'`.
  */
 export const findUserPageWriteRefusal = async (paths: {
   readonly existingPath?: string;
