@@ -1,9 +1,9 @@
 {
   "feature_name": "disable-user-pages-viewer-scope",
   "created_at": "2026-12-10T20:43:24Z",
-  "updated_at": "2026-12-11T02:00:00Z",
+  "updated_at": "2026-12-12T00:00:00Z",
   "language": "ja",
-  "phase": "tasks-generated",
+  "phase": "implementing",
   "approvals": {
     "requirements": {
       "generated": true,
@@ -15,8 +15,8 @@
     },
     "tasks": {
       "generated": true,
-      "approved": false
+      "approved": true
     }
   },
-  "ready_for_implementation": false
+  "ready_for_implementation": true
 }
