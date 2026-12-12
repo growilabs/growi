@@ -8,9 +8,12 @@ GROWI Vault Manager Official docker image
 Supported tags and respective Dockerfile links
 ------------------------------------------------
 
-* [`1.2.0`, `1.2`, `1`, `latest` (Dockerfile)](https://github.com/growilabs/growi/blob/vault-manager/v1.2.0/apps/growi-vault-manager/docker/Dockerfile)
+* [`2.0.0`, `2.0`, `2`, `latest` (Dockerfile)](https://github.com/growilabs/growi/blob/vault-manager/v2.0.0/apps/growi-vault-manager/docker/Dockerfile)
+* [`1.2.0`, `1.2`, `1` (Dockerfile)](https://github.com/growilabs/growi/blob/vault-manager/v1.2.0/apps/growi-vault-manager/docker/Dockerfile)
 * [`1.1.0`, `1.1` (Dockerfile)](https://github.com/growilabs/growi/blob/vault-manager/v1.1.0/apps/growi-vault-manager/docker/Dockerfile)
 * [`1.0.0`, `1.0` (Dockerfile)](https://github.com/growilabs/growi/blob/vault-manager/v1.0.0/apps/growi-vault-manager/docker/Dockerfile)
+
+Use `2.x` with GROWI v8.1 or later, and `1.x` with GROWI v8.0. After upgrading to `2.x`, rebuild the Vault from the GROWI admin page; clones are refused until then.
 
 
 What is GROWI Vault?
