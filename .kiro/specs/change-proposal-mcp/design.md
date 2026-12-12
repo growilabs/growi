@@ -49,6 +49,7 @@
 - 共有の `readPageContent` の結果と `pageContentSchema` の変更 → `get_page_content` の `revisionId` と、AI チャットの `getPageContentTool`（`ai-agentic-search`）。
 - core の `createProposal`・`approve`・`skip`・`discard`・`getForViewer` の入力・結果・誤りの変更 → 対応表。
 - ユーザーページの判定を閲覧の中心の関数へ移す変更（別のセッションで進行中の spec）→ 要件 4.1・4.2 の結果が変わらないこと。
+- MCP の認証が、読み取り専用のユーザーや有効でないユーザーを通すようになる変更（読み取りの道具だけを許すなど）→ 要件 1.4 の場面が実際に起きるようになるので、4 つの道具が `user-not-allowed` を返し、何も作らず変えないことを確かめ直す。
 
 ## Architecture
 
@@ -208,7 +209,7 @@ sequenceDiagram
 | 1.1 | 4 つの道具をいつも同じ形で一覧に出す | ChangeProposalMcpTools, McpToolList | `CHANGE_PROPOSAL_MCP_TOOLS` | — |
 | 1.2 | 書き込みの scope が無ければ断る | McpCallerScopes, CreateProposalViaMcp, RequesterActionsViaMcp | `McpCallerContext.scopes` | 作成・承認 |
 | 1.3 | 書き込み機能が無効なら断る | ProposalResult | 対応表 `feature-disabled` | 作成 |
-| 1.4 | Proposal 作成者として認められなければ断る | ProposalResult（認証の 401 が先に断る） | 対応表 `user-not-allowed` | 作成・承認 |
+| 1.4 | Proposal 作成者として認められなければ断る | ProposalResult（今は MCP の認証が先に 401 で断るので、ふだんは道具まで来ない。道具まで来たときは core の `user-not-allowed` を結果にする） | 対応表 `user-not-allowed` | 作成・承認 |
 | 1.5 | 道具の説明に自動適用と承認を書く | ChangeProposalMcpTools, McpServerFactory | `description`, `INSTRUCTIONS` | — |
 | 2.1 | 作成者と作成元を決めて 1 つ作る | CreateProposalViaMcp | `createProposal({ entry: 'mcp' })` | 作成 |
 | 2.2 | 作成元を入力から受け取らない | ToolSchemas | 入力の schema に無い | — |
@@ -507,8 +508,8 @@ function fromReviewerActionError(code: ReviewerActionError | ServiceError['code'
 ### Integration Tests
 - `resolveOperationInputs`: ID とパス、置き換えのまとめと順番、改行の違い、`ambiguous` の件数と位置、全文の受け付け・`base-revision-changed`・`conflicting-edits`、無いページと見えないページと無効なユーザーページが同じ結果、組み合わせの規則、無効な種類、本文の合計（2.4・3.2–3.9・4.1–4.3・4.5–4.7）。
 - AI チャット: `resolve-operations.integ.ts`・`propose-changes.integ.ts` を書き換えずに通す（移したことで結果が変わらない）。
-- `createProposalViaMcp`: scope が無いと何も作らない（1.2）、作成元が `mcp` で作成者がトークンの持ち主（2.1）、自動適用の設定の 3 つの値での状態（2.5）、上限と `invalid_path`（4.4・4.7）、本文が大きく減る編集を断らない（3.10）、作成の記録が残る（6.2）。
-- `runRequesterActionViaMcp`: 作成者の承認・スキップ・破棄（5.1–5.3）、AI チャットで作った案も扱える（5.4）、他人の案と無い案が同じ `not_found`（5.5）、`open` でない（5.6）、`pending` でないキーで何も変わらない（5.7）、承認の記録が作成者の操作として残る（6.2）。
+- `createProposalViaMcp`: scope が無いと何も作らない（1.2）、作成元が `mcp` で作成者がトークンの持ち主（2.1）、自動適用の設定の 3 つの値での状態（2.5）、上限と `invalid_path`（4.4・4.7）、本文が大きく減る編集を断らない（3.10）、読み取り専用のユーザーと有効でないユーザーで `user-not-allowed` を返し何も作らない（1.4。認証を通さずに道具を直接呼ぶので、MCP の認証の今の動きに関係なく確かめられる）、作成の記録が残る（6.2）。
+- `runRequesterActionViaMcp`: 作成者の承認・スキップ・破棄（5.1–5.3）、AI チャットで作った案も扱える（5.4）、他人の案と無い案が同じ `not_found`（5.5）、`open` でない（5.6）、`pending` でないキーで何も変わらない（5.7）、案を作ったあとに読み取り専用または有効でなくなった作成者で `user-not-allowed` を返し何も変えない（1.4）、承認の記録が作成者の操作として残る（6.2）。
 - `[feat]` MCP の経路の結合試験（`index.exclusive.integ.ts` と同じ形）: 読み取りの scope だけのトークンで `insufficient_scope`（1.2）、書き込みの scope で作成から承認まで、`get_page_content` の `revisionId` で全文の編集（3.7）。
 
 ## Security Considerations
