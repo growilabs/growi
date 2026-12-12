@@ -195,9 +195,6 @@ export const setup = (crowi) => {
       const hideRestrictedByGroup = configManager.getConfig(
         'security:list-policy:hideRestrictedByGroup',
       );
-      const disableUserPages = configManager.getConfig(
-        'security:disableUserPages',
-      );
 
       /**
        * @type {import('~/server/models/page').FindRecentUpdatedPagesOption}
@@ -212,7 +209,6 @@ export const setup = (crowi) => {
         desc: -1,
         hideRestrictedByOwner,
         hideRestrictedByGroup,
-        disableUserPages,
       };
 
       try {
@@ -685,15 +681,10 @@ export const setup = (crowi) => {
         includeTrashed = true;
       }
 
-      const disableUserPages = configManager.getConfig(
-        'security:disableUserPages',
-      );
-
       const queryOptions = {
         offset,
         limit,
         includeTrashed,
-        disableUserPages,
       };
 
       try {

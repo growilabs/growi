@@ -93,7 +93,7 @@
 
 残す: create・複製・改名の移動先（`findUserPageWriteRefusal` に寄せる）、search.ts:447、generate-memo-suggestion.ts:16（メモの置き場を変える処理）、画面の表示用の設定値（SSR の props、PersonalDropdown、検索画面、管理画面）、is-disabled-user-page-path.ts と user-page-write-guard.ts（要件 8.3 の一つの定義）。
 
-使われていないコード: service/page/index.ts:827 `getExcludedPathsBySystem`。
+`service/page/index.ts:827` の `getExcludedPathsBySystem` は使われていないと書いていたが誤り。`packages/remark-lsx/src/server/index.ts:69` が呼び、`list-pages` で `/user` を除く条件に使っている。lsx の検索の土台は上の層の関数を通るため、この除外は同じ範囲を二重に除いているだけで、残しても結果は変わらない。そのまま残す。
 
 ### 2.5 断るときの答え（中心の変更の後）
 

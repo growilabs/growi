@@ -8,7 +8,6 @@ import {
   MAX_TOTAL_BODY_BYTES,
 } from '~/features/change-proposal/interfaces';
 import type { PageDocument, PageModel } from '~/server/models/page';
-import { findUserPageWriteRefusal } from '~/server/service/page/user-page-write-guard';
 import { prisma } from '~/utils/prisma';
 
 import {
@@ -93,10 +92,6 @@ const findViewablePage = async (
     page = await Page.findByPathAndViewer(ref.path, requester, null, true);
   }
   if (page == null) return null;
-  // A user page disabled by the admin is unavailable here too (design.md ResolveOperations)
-  if ((await findUserPageWriteRefusal({ existingPath: page.path })) != null) {
-    return null;
-  }
   return {
     id: page._id.toString(),
     path: page.path,

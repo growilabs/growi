@@ -357,6 +357,21 @@ describe('Page viewer scope with security:disableUserPages', () => {
         (viewer) => Page.findListWithDescendants('/', viewer),
       ],
       [
+        'findRecentUpdatedPages from /',
+        (viewer) =>
+          Page.findRecentUpdatedPages('/', viewer, {
+            offset: 0,
+            limit: 1000,
+            includeWipPage: true,
+            includeTrashed: false,
+            isRegExpEscapedFromPath: true,
+            sort: 'updatedAt',
+            desc: -1,
+            hideRestrictedByOwner: false,
+            hideRestrictedByGroup: false,
+          }),
+      ],
+      [
         'findListByCreator',
         (viewer) => Page.findListByCreator(viewers.get('owner'), viewer, {}),
       ],

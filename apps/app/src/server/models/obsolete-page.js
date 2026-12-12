@@ -423,10 +423,6 @@ export const getPageSchema = (crowi) => {
   ) {
     const builder = new this.PageQueryBuilder(this.find(), includeEmpty);
 
-    if (option.disableUserPages) {
-      builder.addConditionToListByNotMatchPathAndChildren('/user');
-    }
-
     builder.addConditionToListWithDescendants(path, option);
 
     return findListFromBuilderAndViewer(builder, user, false, option);

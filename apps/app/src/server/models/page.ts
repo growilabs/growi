@@ -97,7 +97,6 @@ export type FindRecentUpdatedPagesOption = {
   desc: number;
   hideRestrictedByOwner: boolean;
   hideRestrictedByGroup: boolean;
-  disableUserPages: boolean;
 };
 
 export type CreateMethod = (
@@ -943,10 +942,6 @@ schema.statics.findRecentUpdatedPages = async function (
 
   const baseQuery = this.find({});
   const queryBuilder = new PageQueryBuilder(baseQuery, includeEmpty);
-
-  if (options.disableUserPages) {
-    queryBuilder.addConditionToListByNotMatchPathAndChildren('/user');
-  }
 
   if (!options.includeTrashed) {
     queryBuilder.addConditionToExcludeTrashed();

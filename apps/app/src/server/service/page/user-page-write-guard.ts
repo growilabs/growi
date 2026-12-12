@@ -14,13 +14,14 @@ type UserModelWithHomeLookup = Model<IUser> & {
 };
 
 /**
- * The user-page rules applied before a write:
- * - `existingPath`: a page written in place or moved away; refused while user
- *   pages are disabled (Change Proposal edit and move, change-proposal-ai)
+ * The user-page rules applied before a write at a path that does not hold a page yet:
  * - `newPath`: a path a page is created at or moved to; refused while user pages
  *   are disabled, and under a user home whose owner does not exist (create-page,
  *   the rename and duplicate destinations, Slack create, Change Proposal create
  *   and move). Slack create acts only on `'user-pages-disabled'`.
+ * - `existingPath`: refused while user pages are disabled. No caller asks about an
+ *   existing page: the viewer-filtered lookups already hide user pages while the
+ *   setting is on.
  */
 export const findUserPageWriteRefusal = async (paths: {
   readonly existingPath?: string;
