@@ -77,7 +77,7 @@
   - _Depends: 3.5_
   - _Requirements: 5.1, 5.4, 8.1, 8.3_
 
-- [ ] 5. 下の層の利用を縛る lint を足す
+- [x] 5. 下の層の利用を縛る lint を足す
   - 公開範囲だけの判定の 3 つの識別子を、許可したファイルの外で見つけたら失敗する検査を、既存の lint の検査と同じ形で作る。識別子は完全一致で探し、コメントと文字列は除く
   - 検査のテストで、許可リストの外の利用が違反になり、一覧用の関数の名前やコメントの中の名前、許可リストのファイルが違反にならないことを確かめる
   - 許可リストは design.md の ViewerConditionGuard のとおり。vault のファイルは `features/growi-vault/server/services/reconcile/reconcile-acl-evaluator.ts` にある
