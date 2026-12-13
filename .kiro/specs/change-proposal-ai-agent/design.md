@@ -78,6 +78,7 @@
 - 閲覧できるかの判定の規則。既存の `Page.findByIdAndViewer` / `findByPathAndViewer` / `findByIdsAndViewer` と、子孫のグループの足し方（`findGroupsWithDescendantsById`）を使う
 - Proposal 承認者と Proposal の目的を指定する入口と、チャットの画面に Proposal 承認者の承認・却下・放棄の記録を出すこと。承認者向けの画面（レビュー待ちの一覧、承認・却下・放棄の画面）と一緒に足す（umbrella の roadmap.md の「残っている作業」）。それまで本 spec は、core に Proposal 承認者も Proposal の目的も渡さない
 - 会話を削除した後や、AI の機能を無効にした後に、Proposal 作成元が `ai-chat` (AI チャット) の `open` (進行中) の Proposal を承認する場所（viewer に今後作る承認の画面）。それまでは、そうした Proposal は core の期限（初期値 30 日）で期限切れになるのを待つ
+- 設定「ユーザーページを無効にする」（`security:disableUserPages`）の扱いは `disable-user-pages-viewer-scope` spec が持つ（この spec の読み取り・書き込みの入口は、閲覧者の条件を通る取得に従う）
 
 ### Allowed Dependencies
 - `change-proposal-core` の公開されたもの: 機能の server の barrel（core のサービスを作る `createChangeProposalService` と、その型 `ChangeProposalService`・`CreateProposalRequest`・`CreateProposalResult`・`ServiceError`、`readChangeProposalSettings`、`MODEL_LABEL_MAX_CODE_POINTS`。本 spec が使うのは、そのサービスの `createProposal` と `getForViewer` の 2 つの関数）、`features/change-proposal/interfaces`（型・決まった値・`MAX_TOTAL_BODY_BYTES`、`api.ts` の `ChangeProposalView` / `OperationView` / `ApplyResult` / `RevertResult`、後続・見直しの `BasedOn` / `BasedOnRelation` / `BASED_ON_ELIGIBLE_STATUSES`、`RequesterProposalState`、`ProposalLinkView`）、画面向けの共通の部品 `features/change-proposal/client/shared/`（Change オペレーションの種類・状態・理由・戻せない理由・Proposal のライフサイクル・つながりの言葉の表と適用率の文言、`toAchievementPercent`・`selectRemainingOperations`・`formatProposalShortId`、diff2html の設定と見た目）、REST の API（`/_api/v3/change-proposals/...`、画面から）
@@ -113,6 +114,7 @@
   - activity に新しい 5 つの action（承認・却下・放棄・Proposal 承認者の追加・削除）があり、その snapshot は経路の項目 `reviewChannel`（AI の道具からは `'ai-tool'`）を持つ。通知に新しい種類（snapshot の `kind` が `review-request`・`review-result`）があり、その action はきっかけになった activity のものである（本 spec は通知の action を読まない）
   - core は、設定キー `app:changeProposalReviewersEnabled`（初期値は無効）が有効になるまで、Proposal 承認者の指定と追加を受け付けない。有効にするのは、承認者向けの画面と本 spec の Proposal 承認者の指定の入口が入ったあとにする
 - core の `routes/write-access.ts`（書く API の middleware の並びと `requestTrigger`）。本 spec の `server/routes/access.ts` はその写しなので、core 側を変えたら合わせる
+- `disable-user-pages-viewer-scope` が上の層の閲覧判定（`addViewerCondition` と、それを通る取得の関数）の動きを変えたら、この spec の該当の入口（読み取りの道具が呼ぶ `findByIdAndViewer` / `findByPathAndViewer`、書き込みの対象を確かめる `findByIdsAndViewer`）を再確認する
 
 ## Architecture
 
@@ -322,7 +324,7 @@ stateDiagram-v2
 
 ### ResolveOperations
 - 対象は `findByIdAndViewer` / `findByPathAndViewer` で取る。存在しないページと閲覧できないページは、同じ `target-unavailable` にする（要件 2.10・3.6）。
-- 管理者の設定「ユーザーページを無効にする」（`security:disableUserPages`）が有効のときは、ユーザーページ（`/user` と、その下のページ）も閲覧できないページとして扱い、`target-unavailable` にする。`findByIdAndViewer` / `findByPathAndViewer` はこの設定を見ないので、ページを取ったあとに、core と同じ `findUserPageWriteRefusal` に `existingPath` だけを渡して確かめる。画面とページの API が見せないページの本文を、編集の失敗の結果や保留中の案の差分を通して AI や Proposal 作成者に見せないためである。
+- 管理者の設定「ユーザーページを無効にする」（`security:disableUserPages`）が有効のときは、ユーザーページ（`/user` と、その下のページ）も閲覧できないページとして扱い、`target-unavailable` にする。この経路は設定を自分では見ない。`findByIdAndViewer` / `findByPathAndViewer` の答えが設定に従ってユーザーページを除くので、ページが返らず `target-unavailable` になる。設定の扱いは `disable-user-pages-viewer-scope` spec が持つ。
 - `/user` の下への新規作成と、`/user` の下への移動先は、ここでは確かめない。既存の本文に触れないので中身は漏れず、core が案を作るときに同じ規則で断る（保留中の案は、進めるときに断られる）。
 - 同じページの編集は、取ったページの ID ごとに、ここで 1 回だけ書かれた順にまとめる。ID とパスで同じページを指した編集も 1 つになる。
 - 本文の合計が core の `MAX_TOTAL_BODY_BYTES` を超えれば `body-too-large` で断る。保留中の案が MongoDB の 1 文書の上限を超えないよう、core に渡す前にも確かめる。
