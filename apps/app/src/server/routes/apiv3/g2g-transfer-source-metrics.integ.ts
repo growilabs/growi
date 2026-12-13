@@ -164,13 +164,17 @@ describe('push route POST /transfer records the source-side outcome', () => {
   });
 
   test('records nothing when the transfer is refused because a data archive export is running', async () => {
-    vi.mocked(pusherService.startTransfer).mockRejectedValue(
-      new ExportAlreadyRunningError(),
-    );
+    let transfer: Promise<never> | undefined;
+    vi.mocked(pusherService.startTransfer).mockImplementation(() => {
+      transfer = Promise.reject(new ExportAlreadyRunningError());
+      return transfer;
+    });
 
     const response = await postTransfer();
-    await flushPromises();
-    await flushPromises();
+    expect(transfer).toBeDefined();
+    // The route attached its handlers to the rejection when it started the transfer, so
+    // they have run by the time a handler attached now does.
+    await transfer?.catch(() => {});
 
     expect(response.status).toBe(200);
     expect(recordG2GTransfer).not.toHaveBeenCalled();

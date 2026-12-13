@@ -1402,9 +1402,11 @@ export const setup = (crowi: Crowi): Router => {
           (err) => {
             // A data archive export running at the same time stops the transfer before
             // anything is sent; not counted as a transfer.
-            if (!(err instanceof ExportAlreadyRunningError)) {
-              recordG2GTransfer('source', 'failure');
+            if (err instanceof ExportAlreadyRunningError) {
+              logger.warn({ err }, 'Refused to start the G2G transfer');
+              return;
             }
+            recordG2GTransfer('source', 'failure');
             logger.error({ err }, 'G2G transfer failed');
           },
         );
