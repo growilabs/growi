@@ -10,6 +10,8 @@
 
 失敗した instruction の扱いを決めた（要件 13〜18、Decision J〜W）。失敗した instruction を未処理のまま残して次の起動で流し直すと、古い失敗した instruction が、あとから成功した新しい instruction の結果を上書きする。そこで、失敗したらその場で再試行し、その間は後続を止め、使い切ったら「諦めた」（`abandonedAt`）と記録して二度と流し直さない。`reset-all` だけは成功するまで続ける。あわせて、change stream が壊れたあとのつなぎ直しと、`bulk-upsert` が revision の見つからないページを飛ばす動きを決め、どこからも発行されない instruction の種類を 1 つ削除した（要件 2.5）。
 
+大きな wiki の初期構築で vault-manager が 256〜768Mi のメモリ上限で OOMKilled になり、instruction の処理も非常に遅くなった。主な原因は、gc が bare repo を pack にまとめたあと、isomorphic-git が tree を 1 つ読むたびに pack 全体をメモリに読み込んでいたことだった。tree の読み取りを長く動かす `git cat-file --batch` に移し、あわせて tree の書き込みをディレクトリごとにまとめ、revision の本文を読みながら書くようにし、V8 の heap に上限を付けた（Decision X〜AA）。
+
 ---
 
 ## Research Log
@@ -157,6 +159,39 @@ T には、過半数に書き込みが確定した時点（`readConcern: majorit
 - `ping` が返す時刻は、ほかの処理が時刻だけ先に確保してまだ確定していない書き込みを追い越すことがありうる。その書き込みは、T より前の時刻を持つので接続からは届かず、drain の問い合わせの時点でまだ見えなければ drain からも届かない。
 - 過半数に確定した時点を T にすれば、T より前の書き込みは必ず確定していて、あとの drain の問い合わせから見える。
 - この懸念は理屈の上のもので、軽い確認では 1 件も起きなかった。T を `ping` の時刻に戻しても落ちるテストは無い（テストでは観測できない）。過半数に確定した時点を使っても上の取りこぼさないことの結合テストは通り、その時刻が直後に出した `ping` の時刻を超えないことも同じテスト（`vault-instruction-watch-start.integ.ts`）で確かめている。
+
+### pack からの読み取りとメモリ（2026-12-10 実測 / git 2.55.0 / isomorphic-git 1.38.8 / Node.js 24）
+
+**調べたこと**: 初期構築（1,000 ページの `bulk-upsert` が 20 件、計 20,000 ページ、本文の合計 331MB）で、vault-manager のメモリと 1 件あたりの処理時間が何で決まるか。
+
+**方法**: ビルドした `dist` を別プロセスで起動し、250ms ごとにプロセスとその子プロセスの RSS を記録した。「pack 済み」の条件は、一度 20,000 ページを書いた bare repo を `git gc` で pack にまとめ、同じ 20 件の instruction を処理済みでない状態に戻して流し直したもの（現場で gc の後に instruction が続く状況に当たる）。どの条件でも、結果の root tree の ID は修正前（master）と同じ `af8f8575a216…` だった。
+
+| 条件 | Node.js の RSS の最大 | 子プロセス（git）の RSS の最大 | 1 件あたり（中央値） |
+|---|---|---|---|
+| 修正前、pack 済み | 714MB | — | 約 150 秒 |
+| 試作: tree の読み取りだけ `cat-file` に変更 | 532MB | 84MB | 2.2 秒 |
+| 試作: 上に加え、tree の書き込みをまとめ、本文を読みながら書く | 415MB | 84MB | 0.56 秒 |
+| 試作: 上に加え、heap の上限 120MB 相当、圧縮を pako に変更 | 205MB | 84MB | 1.55 秒 |
+| 本実装、heap の上限なし | 516MB | 7MB | 0.50 秒 |
+| 本実装、`--max-heap-size=64` | 305MB | 7MB | 9 件目で V8 が heap 不足で異常終了（SIGABRT） |
+| 本実装、`--max-heap-size=96` | 307MB | 7MB | 0.76 秒 |
+| 本実装、`--max-heap-size=128` | 284MB | 7MB | 0.75 秒 |
+| 本実装、`--max-heap-size=192` | 320MB | 7MB | 0.71 秒 |
+| 本実装、`--max-heap-size=256` | 330MB | 7MB | 0.68 秒 |
+| 本実装、`--max-heap-size=128`、処理中に gc を走らせる | 323MB | 144MB（gc 中） | 0.78 秒 |
+
+**分かったこと**:
+- isomorphic-git の `readTree` は、`cache` を渡さないと、pack にある object を読むたびに `.pack` 全体（20,000 ページで約 110MB）を読み込んで検証する。gc の後はすべての tree の読み取りがこれに当たり、1 件の処理に数分かかった。
+- `git cat-file --batch` を 1 本動かし続けて読むと、Node.js 側に pack は載らない。`-c core.deltaBaseCacheLimit=8m -c core.packedGitLimit=32m -c core.packedGitWindowSize=4m` を付けると、`cat-file` 自身の RSS は単独の計測で 197MB から 29MB に、初期構築の中では 84MB から 7MB に下がった。
+- 動き続ける `cat-file` は、gc が置き換えた古い pack を mmap したまま持ち続ける（ファイルは消えても領域が残る）。gc の後に新しい `cat-file` に入れ替える必要がある。
+- 1 件ずつ root から tree を書き直す方式は、変わるディレクトリの数ではなくページの数だけ tree を書く。ディレクトリごとにまとめると、root tree は同じまま 3.3 倍速くなり、loose object は 95,247 個から 48,590 個に減った（gc が走る間隔が倍になる）。
+- 1,000 件の本文を mongoose の document のまま Map に持つのをやめ、lean な cursor から読みながら書くと、RSS が約 95MB 減った。
+- heap に上限を付けないと、V8 は heap を 190MB 前後まで広げる。`--max-heap-size` を付けると、128〜256MB のどれでも heap は 65MB 前後に収まり、RSS は 280〜330MB になった。処理時間は 1.4〜1.5 倍になる。上限を付けた場合、heap の大きさは上限の値にはほとんど左右されなかった（若い世代の大きさが上限から決まるため、と考えている。確かめてはいない）。
+- 圧縮を CompressionStream から pako に替えると（`CompressionStream` を消して isomorphic-git に pako を使わせると）約 60MB 減るが、heap の上限なしでも 1 件あたり 1.5 倍遅くなった（2.3 秒 → 3.6 秒、tree の読み取りの修正前の条件）。
+- GC の後の生きている heap は、待機中で約 30MB、初期構築の処理中で約 50MB だった。`--max-heap-size=64` では処理の途中で V8 が heap 不足で異常終了し、96 では最後まで処理できた。
+- 処理中に gc を走らせると、gc の子プロセスは合計 144MB まで使い、プロセス全体の最大は 459MB だった。ただしこの計測では gc が 1 回途中で失敗しており（下記）、完走した gc の値ではない。試作の計測（tree の読み取りの修正前、gc を処理中に走らせた条件）では、gc の子プロセスは 220MB まで使った。Node.js の 284MB と足すと約 504MB で、512Mi の上限に対して余裕はほとんどない。512Mi の上限の中で収まるかは、実際に上限を掛けて確かめていない（この devcontainer では cgroup を作れなかった）。
+- tree の書き込みを 1 つずつにした版（`--max-heap-size=128`）で測り直した。プロセス全体（Node.js と git の子プロセス）の最大は、ページが散らばり 1 件で約 1,000 ディレクトリが変わる初期構築で 200MB（0.77 秒/件）、`/user` の直下が 2 万件まで増える初期構築で 218MB（0.64 秒/件）、pack 済みの 20,000 ページに流し直す条件で 207MB（0.82 秒/件）、散らばった初期構築の途中で gc が走る条件で 241〜267MB だった。どれも 512Mi を大きく下回る。ただしこの gc は初めて pack を作る gc で、子プロセスは 44〜59MB だった。既存の大きな pack を作り直す gc（単独で 238MB、うち匿名メモリ約 102MB）と初期構築が重なる場合は測っていない。
+- 処理中の gc が 1 回、「object file … is empty」で失敗した。isomorphic-git が loose object を書いている途中のファイルを gc が読んだと考えている。この変更の前からある挙動で、次の gc で回復した。
 
 ### 下流の spec が「失敗した instruction は流し直される」に頼っているか
 
@@ -389,6 +424,43 @@ T には、過半数に書き込みが確定した時点（`readConcern: majorit
 - **Rationale**: instruction の種類の一覧が実際の動きと一致し、「失敗時の方針」を決める対象が実在する instruction だけになる。どの instruction も 1 つの namespace にだけ commit を書く形になり、Decision O が成り立つ。
 - **Trade-offs**: なし。
 
+### Decision X: tree は長く動かす `git cat-file --batch` で読む
+
+- **Context**: gc の後、isomorphic-git の `readTree` が読むたびに pack 全体をメモリに載せ、OOMKilled と処理の遅れを起こしていた（Research Log「pack からの読み取りとメモリ」）。
+- **Alternatives Considered**:
+  1. isomorphic-git に `cache` を渡す — pack の読み込みは 1 回で済むが、pack 全体（20,000 ページで約 110MB）が JS のメモリに残る。
+  2. instruction ごとに `cache` を作り直す — 1 件の処理中は pack 全体を持ち、1 件ごとに読み直す。
+  3. 読み取りのたびに `git cat-file` を起動する — 1 件の instruction で数千回プロセスを起動する。
+  4. 長く動かす `git cat-file --batch` を 1 本使う。
+- **Selected Approach**: 案 4。repo ごとに 1 本、最初の読み取りで起動し、cache の上限を小さくする `-c` を付ける。子プロセスが終了したら、答えを待っていた要求を新しい子プロセスで 1 回だけやり直す。答えの見出し行が要求と食い違ったときも、その子プロセスを止めて同じくやり直す。gc の後と停止時に入れ替える。tree の形式は自前で解析し、isomorphic-git と同じ名前の検査・並び順・mode の表記にする。書き込みは isomorphic-git のまま。
+- **Rationale**: pack の読み取りと delta の展開を git に任せると、Node.js 側には読んだ tree だけが載る。git はすでに upload-pack・gc・`update-ref` のために container に入っている。
+- **Trade-offs**: 子プロセスの管理（終了の検知、やり直し、gc の後の入れ替え）を自前で持つ。isomorphic-git が木を読むときの検査を写しているので、isomorphic-git の検査が変わったら追従が要る（design.md の Revalidation Triggers）。
+
+### Decision Y: `bulk-upsert` の tree はディレクトリごとに 1 回だけ書く
+
+- **Context**: 1 件ずつ root から tree を書き直す方式は、ページの数だけ途中の tree を書き、どこからも参照されない object を増やしていた。
+- **Selected Approach**: 変わるディレクトリをメモリ上に組み立て、下から順に 1 回ずつ、同時には 1 つだけ書く。entry は instruction の順に反映する。同じ名前のファイルとディレクトリがあれば、後の entry の方が残る（`/x` が `x.md`、`/x.md/y` がディレクトリ `x.md` を作るので起こりうる）。
+- **Rationale**: 結果の tree が 1 件ずつ反映した場合と同じであることを、git の index で同じ変更を加えた結果と比べるテストで固定した。書く tree が減るので、速くなり、gc の間隔も延びる。
+- **Trade-offs**: 1 件の instruction の間、変わるディレクトリの項目をメモリに持つ（1,000 ページで高々その数のディレクトリ分）。tree の書き込みを並べて走らせないのは、isomorphic-git が書き込みごとに圧縮用の領域を V8 の heap の外に取るため。同時に書く数に比例して増え（1 件あたり約 0.28MB、1,000 件同時で RSS 344MB）、`--max-heap-size` では抑えられない。1 件ずつなら 2,000 件書いても 146MB だった。
+
+### Decision Z: `bulk-upsert` は revision の本文を読みながら blob に書く
+
+- **Context**: 本文を全部 Map に集めてから書いていたため、1,000 件分の本文（mongoose の document）と、MongoDB の既定のまとまり（最大 16MB）を同時に持っていた。
+- **Selected Approach**: `bodyQueryByIds` を lean かつ 50 件ずつの cursor にし、読みながら blob を書く（同時に 16 件まで）。残すのは revision ID と blob の ID の対応だけ。書き込みが失敗したら、読み取りをやめ、書き込み中のものを待ってから失敗を返す（待たずに返すと、後から失敗した書き込みが誰にも受け取られない例外になり、プロセスが落ちる）。
+- **Rationale**: 本文を持つのは書き込み中の 16 件と cursor の 50 件までになる。entry の順に patch を組み立てるので、revision が届く順に関係なく結果は同じ。
+- **Trade-offs**: なし（revision が見つからない・本文が空・除外パスの扱いは Decision V のまま）。
+
+### Decision AA: V8 の heap の上限は container のメモリ上限の 25% を既定にする
+
+- **Context**: 上限を付けないと、V8 は heap を 190MB 前後まで広げ、Node.js の RSS は 500MB を超えた（Research Log）。apps/app の entrypoint は `V8_MAX_HEAP_SIZE`、無ければ cgroup の上限の 60%、無ければ V8 の既定値、の順で `--max-heap-size` を決めている。
+- **Alternatives Considered**:
+  1. apps/app と同じ 60% — 512Mi で 307MB。vault-manager では `cat-file`・upload-pack・gc の子プロセスと、heap の外のバッファ（40〜100MB）が同じ上限を使うので、足りなくなる。
+  2. 25% — 512Mi で 128MB。実測で heap は 65MB 前後、RSS は 284MB、処理時間は上限なしの 1.5 倍。
+  3. 上限を付けず、圧縮を pako に替える — 約 60MB 減るが 1.5 倍遅く、ブラウザ向けの API を消して isomorphic-git の分岐を変える回避策になる。
+- **Selected Approach**: 案 2。順番は apps/app に合わせ、`V8_MAX_HEAP_SIZE` が数値でなければ、エラーを出して cgroup の値に進む。圧縮は CompressionStream のまま。
+- **Rationale**: 128〜256MB のどれでも heap の大きさはほぼ同じで、小さい方が gc の子プロセスに余裕を残せる。
+- **Trade-offs**: 上限なしより 1 件あたり約 1.5 倍遅い。heap の上限が 96MB を下回ると、大きな初期構築の途中で V8 が heap 不足で異常終了する（実測で 64MB は異常終了、96MB は完走）。25% が 96MB を下回るのはメモリ上限が 384Mi 未満の container で、そのような container は heap を広げても 20,000 ページの初期構築に足りない（Node.js だけで約 290MB 使う）。下限を設けて隠すことはせず、README に 512Mi 以上を前提と書き、小さい container では `V8_MAX_HEAP_SIZE` で上書きしてもらう。96MB を下回るときは entrypoint が警告を 1 行出し、OOMKilled の代わりに出る V8 の異常終了の原因を追えるようにする。512Mi の上限の中で、gc を含めて OOMKilled にならないかは確かめていない（Research Log）。
+
 ---
 
 ## 実装知見（Post-Implementation Discoveries）
@@ -421,6 +493,7 @@ upload-pack 自身が拒否時に返す形と同じなので、git クライア�
 | 諦めた `remove` / `rename-prefix` が古いパスに余分なファイルを残す | ずれ検出では拾い直せない。後始末はこの spec の範囲外で、再構築で消える |
 | vault-manager を以前の版に戻すと、諦めた instruction が流し直される | design.md の「Migration Strategy」に記載し、リリースノートに書く |
 | MongoDB のドライバを上げると、change stream の `close` だけで止まる動きや開始の時刻の扱いが変わる | design.md の Revalidation Triggers に登録。`vault-instruction-watch-start.integ.ts` と `vault-instruction-watcher.reconnect.integ.ts` で確かめ直す |
+| `cat-file` の子プロセスが gc の置き換えた pack を持ち続け、メモリとディスクを使い続ける | gc の後（失敗した場合も）に入れ替える（Decision X）。単体テストで固定 |
 | git の内部挙動（commit の到達性判定）に依存している | 到達性判定は自前の `merge-base` で行い、git 側の暗黙の挙動には依存しない。他ビューの commit 拒否は結合試験で固定 |
 
 ---

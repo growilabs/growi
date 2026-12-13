@@ -4,9 +4,12 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  buildNodeFlags,
   chownRecursive,
   dropPrivileges,
   ensureRepoDir,
+  readCgroupMemoryLimit,
+  resolveMaxHeapSizeMb,
   resolveRepoPath,
 } from './docker-entrypoint';
 
@@ -147,5 +150,99 @@ describe('dropPrivileges', () => {
     process.setuid = undefined;
 
     expect(() => dropPrivileges()).toThrow(/not available/);
+  });
+});
+
+describe('resolveMaxHeapSizeMb', () => {
+  const MiB = 1024 * 1024;
+
+  it('takes V8_MAX_HEAP_SIZE (MB) over the container limit', () => {
+    expect(resolveMaxHeapSizeMb({ V8_MAX_HEAP_SIZE: '300' }, 512 * MiB)).toBe(
+      300,
+    );
+  });
+
+  it('uses a quarter of the container memory limit when V8_MAX_HEAP_SIZE is unset', () => {
+    // git children (cat-file, upload-pack, gc) share the same limit.
+    expect(resolveMaxHeapSizeMb({}, 512 * MiB)).toBe(128);
+    expect(resolveMaxHeapSizeMb({ V8_MAX_HEAP_SIZE: '' }, 1024 * MiB)).toBe(
+      256,
+    );
+  });
+
+  it('falls back to the container limit when V8_MAX_HEAP_SIZE is not a number', () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    expect(resolveMaxHeapSizeMb({ V8_MAX_HEAP_SIZE: 'big' }, 512 * MiB)).toBe(
+      128,
+    );
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.stringContaining('V8_MAX_HEAP_SIZE'),
+    );
+    errorSpy.mockRestore();
+  });
+
+  it("leaves V8's default when there is neither", () => {
+    expect(resolveMaxHeapSizeMb({}, undefined)).toBeUndefined();
+  });
+
+  it('warns, and keeps the value, when the container limit gives a heap too small for a large bootstrap', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    expect(resolveMaxHeapSizeMb({}, 256 * MiB)).toBe(64);
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining('V8_MAX_HEAP_SIZE'),
+    );
+    warnSpy.mockClear();
+
+    expect(resolveMaxHeapSizeMb({}, 512 * MiB)).toBe(128);
+    expect(warnSpy).not.toHaveBeenCalled();
+    warnSpy.mockRestore();
+  });
+});
+
+describe('readCgroupMemoryLimit', () => {
+  const files = (contents: Record<string, string>) => (file: string) => {
+    const content = contents[file];
+    if (content == null) throw new Error(`ENOENT: ${file}`);
+    return content;
+  };
+
+  it('reads the cgroup v2 limit', () => {
+    expect(
+      readCgroupMemoryLimit(
+        files({ '/sys/fs/cgroup/memory.max': '536870912\n' }),
+      ),
+    ).toBe(536870912);
+  });
+
+  it('treats a cgroup v2 "max" as no limit', () => {
+    expect(
+      readCgroupMemoryLimit(files({ '/sys/fs/cgroup/memory.max': 'max\n' })),
+    ).toBeUndefined();
+  });
+
+  it('reads the cgroup v1 limit, treating a huge value as no limit', () => {
+    const v1 = '/sys/fs/cgroup/memory/memory.limit_in_bytes';
+    expect(readCgroupMemoryLimit(files({ [v1]: '536870912\n' }))).toBe(
+      536870912,
+    );
+    expect(
+      readCgroupMemoryLimit(files({ [v1]: '9223372036854771712\n' })),
+    ).toBeUndefined();
+  });
+
+  it('reports no limit when neither file can be read', () => {
+    expect(readCgroupMemoryLimit(files({}))).toBeUndefined();
+  });
+});
+
+describe('buildNodeFlags', () => {
+  it('passes the heap size as --max-heap-size', () => {
+    expect(buildNodeFlags(128)).toEqual(['--max-heap-size=128']);
+  });
+
+  it('passes nothing when there is no heap size', () => {
+    expect(buildNodeFlags(undefined)).toEqual([]);
   });
 });

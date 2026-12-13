@@ -114,7 +114,7 @@
 #### 受入条件
 
 1. When ページが作成または更新された場合、またはゴミ箱から元に戻す操作の対象のページが戻された場合, the GROWI Vault Gateway shall 対応する namespace に `op: 'upsert'` instruction を vault_instructions に挿入する（pageId・pagePath・revisionId・issuedAt を含む。戻されたページは戻した後のパスで書く）
-2. When ページが削除された場合, the GROWI Vault Gateway shall 対応する namespace に `op: 'remove'` instruction を vault_instructions に挿入する（pagePath は削除直前の値）。ゴミ箱への移動だけでなく、ゴミ箱を経由しない完全削除、ゴミ箱からの完全削除、システムが行う完全削除（ユーザーの削除に伴うホームページの削除、期限切れの WIP ページの削除）も同じく扱う。削除したページのパスが改名の範囲（要件 4.10）に入っている場合は、改名が走っていても止まったとみなされていても（要件 4.12）、改名の前後に読み替えた両方のパスから取り除く（Vault のフォルダはすでに新パスへ移っていることがあるため）
+2. When ページが削除された場合, the GROWI Vault Gateway shall 対応する namespace に `op: 'remove'` instruction を vault_instructions に挿入する（pagePath は削除直前の値）。取り除く namespace は、削除が読んだページの権限で求めたものと、処理の時点で DB にあるページの権限で求めたもの（ゴミ箱への移動ではページが DB に残っている）の両方とする（削除の要求がページを読んだ後に権限が変わっても、変わった先の namespace にファイルを残さない）。ゴミ箱への移動だけでなく、ゴミ箱を経由しない完全削除、ゴミ箱からの完全削除、システムが行う完全削除（ユーザーの削除に伴うホームページの削除、期限切れの WIP ページの削除）も同じく扱う。削除したページのパスが改名の範囲（要件 4.10）に入っている場合は、改名が走っていても止まったとみなされていても（要件 4.12）、改名の前後に読み替えた両方のパスから取り除く（Vault のフォルダはすでに新パスへ移っていることがあるため）
 3. When 単一ページの ACL が変更された場合, the GROWI Vault Gateway shall 旧 namespace に `op: 'remove'` + 新 namespace に `op: 'upsert'` の 2 件を vault_instructions に挿入する
 4. When 親ページが rename された場合, the GROWI Vault Gateway shall descendants を次のとおり移動する: v5 ページツリーでは、影響を受ける各 namespace に `op: 'rename-prefix'` instruction を 1 回の rename 操作につき 1 件だけ挿入する（descendants 数・バッチ数に依らず namespace 数 M 件で収束する）。v4 互換処理（操作ユーザーが編集できる descendants だけを rename する）では、rename された各ページについて旧パスの `op: 'remove'` と新パスの `op: 'upsert'` を挿入する
 5. When 親ページの grant が一括変更された場合, the GROWI Vault Gateway shall 影響を受けた各 page に対して per-page `acl-change` instruction を発行する（remove from previous namespaces + upsert to current namespaces）
@@ -132,7 +132,7 @@
 17. The GROWI Vault Gateway shall 反映を保留するかどうかにかかわらず、GROWI でのページの保存を遅らせたり失敗させたりしない
 18. When 改名が終わった場合, the GROWI Vault Gateway shall 改名中に反映を保留したページを、そのときの DB にあるパスと最新の状態で、ページが属している namespace に反映する
 19. When 改名中に同じページが複数回変更された場合, the GROWI Vault Gateway shall 改名の終了後に、そのときの最新の状態を 1 回反映する（途中の版をそれぞれ反映し直さなくてよい）
-20. When ページのパスが改名の範囲（要件 4.10）に入っているあいだに、権限の変更でそのページがある namespace に属さなくなった場合, the GROWI Vault Gateway shall その namespace からそのページのファイルを、旧パスにあっても新パスにあっても、保留せずに取り除く。改名が走っている場合だけでなく、止まったとみなされた場合（要件 4.12）も同じく両方のパスから取り除く（止まった改名の範囲では反映を保留しないが、Vault のフォルダはすでに移っていることがあるので、ファイルは旧パスと新パスのどちらにもありうる）
+20. When ページのパスが改名の範囲（要件 4.10）に入っているあいだに、権限の変更でそのページがある namespace に属さなくなった場合, the GROWI Vault Gateway shall その namespace からそのページのファイルを、旧パスにあっても新パスにあっても、保留せずに取り除く。改名が走っている場合だけでなく、止まったとみなされた場合（要件 4.12）も同じく両方のパスから取り除く（止まった改名の範囲では反映を保留しないが、Vault のフォルダはすでに移っていることがあるので、ファイルは旧パスと新パスのどちらにもありうる）。改名の範囲に入っているかどうかにかかわらず、権限の変更でページが属さなくなった namespace からは、処理の時点で DB にあるパスだけでなく、権限が変わったときにページがあったパスからも取り除く（権限の変更の後、Vault に反映するまでのあいだにページが改名された、ゴミ箱へ移された、または DB から消えた場合も、権限が変わったときのパスのファイルを残さない）
 21. If 改名の終了後の反映のとき、ページが DB に無い、または版を持たない場合, the GROWI Vault Gateway shall そのページについて Vault への書き込みを行わない
 22. When 途中で GROWI が再起動し、再開された改名が終わった場合, the GROWI Vault Gateway shall 再起動の前と後のどちらで保留したページも、要件 4.18 と同じく反映する
 23. When 改名が止まったとみなされた場合（要件 4.12）, the GROWI Vault Gateway shall その改名のあいだに反映を保留したページを、growi-vault-resilience の 5 分ごとのずれ検出で反映させる（改名が終わらなかったことを理由に、反映されないまま残さない）
@@ -141,6 +141,8 @@
 26. When 要件 4.8 の入れ子でない改名の再開が終わった場合, the GROWI Vault Gateway shall 各 namespace の descendants のファイルを、中断が無かった場合と同じく新パスの下に置く（中断の前にその namespace のフォルダがすでに移っていた場合も、ファイルを二重に動かさない）
 27. When 止まったとみなされた改名（要件 4.12）が再開された場合, the GROWI Vault Gateway shall 再開が descendants を移し始める前から、その改名を走っているものとみなす（再開の最初のバッチから、範囲内のページの反映を保留する）
 28. The GROWI Vault Gateway shall 改名の処理そのものが書くページ（改名されたページ自身の移動、要件 4.4 の v4 互換処理での 1 件ずつの移動、要件 4.8 の再開での最新の内容の書き直しと 1 件ずつの移動）を、書き込みの時点でそのページの権限が許す namespace にだけ書く。ページを旧パスから新パスへ移すときは、旧パスのファイルを、改名の知らせが持つページの権限で求めた namespace と、書き込みの時点で読み直した権限で求めた namespace の両方から取り除く。書き込みの時点の権限を DB から読めない場合と、ページが DB に無い場合は、そのページをどの namespace にも書かない
+29. The GROWI Vault Gateway shall 作成・更新・権限の変更・改名の終了後の反映でページを書く namespace と、権限の変更でページが属さなくなった namespace を、保存のイベントが持つページの権限ではなく、書き込みの時点で DB から読んだページの権限で決める。この権限は、要件 4.15 で範囲の判定と書き込みに使うパスと同じ 1 回の読み取りで読む（パスと権限が同じ時点の値になる）。その読み取りが失敗した場合は、要件 4.17 のとおり保存を止めず、保存のイベントが持つパスと権限で書く
+30. The GROWI Vault Gateway shall 権限の変更でページが属さなくなった namespace を、その変更が保存の時点で実際に置き換えた権限（保存の直前に DB にあった権限）から求める。同じページの権限の変更が重なっても、どの変更についても、その変更の前に置かれていた権限の namespace にファイルを残さない
 
 ### 要件 5: bootstrap 主導（VaultBootstrapper）
 

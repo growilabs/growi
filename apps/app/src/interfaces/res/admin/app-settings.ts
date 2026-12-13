@@ -61,4 +61,6 @@ export type IResAppSettings = {
   envIsBulkExportPagesEnabled: boolean;
   bulkExportDownloadExpirationSeconds: number;
   useOnlyEnvVarsForIsBulkExportPagesEnabled: boolean;
+  bulkExportExternalImageAllowedHosts: string[];
+  useOnlyEnvVarsForBulkExportExternalImageAllowedHosts: boolean;
 };

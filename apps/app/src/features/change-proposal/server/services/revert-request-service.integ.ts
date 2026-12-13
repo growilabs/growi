@@ -8,7 +8,6 @@ import { getInstance } from '^/test/setup/crowi';
 import { SupportedAction, SupportedTargetModel } from '~/interfaces/activity';
 import { InAppNotificationStatuses } from '~/interfaces/in-app-notification';
 import type Crowi from '~/server/crowi';
-import { InAppNotification } from '~/server/models/in-app-notification';
 import type { PageDocument, PageModel } from '~/server/models/page';
 import { UserStatus } from '~/server/models/user/conts';
 import { prisma } from '~/utils/prisma';
@@ -71,16 +70,19 @@ describe('RevertRequestService.sendRevertRequest', () => {
     });
 
   const revertRequestsTo = (proposalId: string) =>
-    InAppNotification.find({
-      target: proposalId,
-      action: SupportedAction.ACTION_CHANGE_PROPOSAL_REVERT_REQUEST,
-    })
-      .lean()
-      .exec();
+    prisma.inappnotifications.findMany({
+      where: {
+        target: proposalId,
+        action: SupportedAction.ACTION_CHANGE_PROPOSAL_REVERT_REQUEST,
+      },
+    });
 
   const snapshotOf = (
     notification: Awaited<ReturnType<typeof revertRequestsTo>>[number],
-  ): ChangeProposalRevertRequestSnapshot => JSON.parse(notification.snapshot);
+  ): ChangeProposalRevertRequestSnapshot => {
+    assert(notification.snapshot != null);
+    return JSON.parse(notification.snapshot);
+  };
 
   const keyOf = (proposal: ChangeProposalDocument, index: number): string => {
     const op = proposal.operations.find((o) => o.index === index);
@@ -174,8 +176,8 @@ describe('RevertRequestService.sendRevertRequest', () => {
       where: { requester: users.requester._id.toString() },
       select: { id: true },
     });
-    await InAppNotification.deleteMany({
-      target: { $in: revertProposals.map((p) => p.id) },
+    await prisma.inappnotifications.deleteMany({
+      where: { target: { in: revertProposals.map((p) => p.id) } },
     });
     await prisma.changeproposals.deleteMany({
       where: { requester: users.requester._id.toString() },
@@ -205,8 +207,8 @@ describe('RevertRequestService.sendRevertRequest', () => {
         status: InAppNotificationStatuses.STATUS_UNOPENED,
         snapshot: expect.any(String),
       });
-      expect(notification.user.toString()).toBe(users.requester._id.toString());
-      expect(notification.target.toString()).toBe(proposal._id);
+      expect(notification.userId).toBe(users.requester._id.toString());
+      expect(notification.target).toBe(proposal._id);
       expect(notification.activities.map(String)).toEqual([activityId]);
       expect(snapshotOf(notification)).toEqual({
         proposalId: proposal._id,
@@ -351,9 +353,11 @@ describe('RevertRequestService.sendRevertRequest', () => {
 
     afterEach(async () => {
       await prisma.activities.deleteMany({ where: { ip: TEST_IP } });
-      await InAppNotification.deleteMany({
-        target: { $in: [proposal._id, otherProposal._id] },
-        action: SupportedAction.ACTION_CHANGE_PROPOSAL_REVERT_REQUEST,
+      await prisma.inappnotifications.deleteMany({
+        where: {
+          target: { in: [proposal._id, otherProposal._id] },
+          action: SupportedAction.ACTION_CHANGE_PROPOSAL_REVERT_REQUEST,
+        },
       });
     });
 

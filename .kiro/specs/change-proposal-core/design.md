@@ -506,9 +506,9 @@ function updateChangeProposalSettings(input: ChangeProposalSettingsUpdate): Prom
 
 **Responsibilities & Constraints**
 - `isUpdatable` の判定の中身は変えない。確認を省くかどうかは今のまま `isUpdatable` で決める。
-- 書き込みは、ページを読んだ時点の `page.revision`（人の保存）または元のリビジョン（適用）を `expectedRevisionId` として `pageService.updatePage` に渡す。`Page.pushRevision` はそれを条件に `findOneAndUpdate` で書き、一致しなければ作ったリビジョンを消して `RevisionConflictError` を投げる。
-- 人の保存で `RevisionConflictError` になったときは、ページを読み直して `isUpdatable` をもう一度通す。通れば定数 `HUMAN_SAVE_MAX_ATTEMPTS`（3）まで書き直す。通らなければ今と同じ 409 `conflict` の結果を返す。
-- 適用では書き直さない。一致しなければ結果を `conflict` として返し、呼び出し側が `stale` (見送り) にする。
+- 書き込みは、ページを読んだ時点の `page.revision`（人の保存）または元のリビジョン（適用）を `expectedRevisionId` として `pageService.updatePage` に渡す。`Page.pushRevision` はそれを条件にページを保存し、一致しなければ作ったリビジョンを消して `RevisionConflictError` を投げる。保存が閲覧範囲（`grant`・`grantedGroups`・`grantedUsers`）を書き換えるときは、読んだ時点の閲覧範囲が DB に残っていることも条件にし、一致しなければ同じく作ったリビジョンを消して `PageGrantConflictError` を投げる（理由は growi-vault-gateway の research.md の Decision 24）。
+- 人の保存で `RevisionConflictError` か `PageGrantConflictError` になったときは、ページを読み直して `isUpdatable` をもう一度通す。通れば定数 `HUMAN_SAVE_MAX_ATTEMPTS`（3）まで書き直す。通らなければ今と同じ 409 `conflict` の結果を返す。
+- 適用では書き直さない。どちらの条件でも、一致しなければ結果を `conflict` として返し、呼び出し側が `stale` (見送り) にする。
 - 通知・activity・共同編集の文書の置き換えは、この処理の中では行わない。人の保存のあとの処理は `human-save-effects.ts` に移し、route が今と同じ時点で呼ぶ。
 
 **Dependencies**
@@ -525,7 +525,7 @@ function updateChangeProposalSettings(input: ChangeProposalSettingsUpdate): Prom
 
 **Implementation Notes**
 - Integration: `update-page.ts` の middleware の順と、`generateUpdateActivity` を応答の前に待つ位置は変えない（`activity-recording.md`）。`postAction` の中身は `runAfterHumanUpdate` に移すだけで、順序と条件（`origin` が `view` か空のときの共同編集の文書の置き換えなど）を変えない。
-- Risks: `updatePage` は `pushRevision` の前に `save()` で閲覧範囲や WIP の値を書く。書き込みで負けたときに、それらの値だけが先に保存される。人の保存では書き直しで同じ値になる。ただし、保存の前後で閲覧範囲が「リンクを知っている人だけ」かどうかが変わる保存は例外で、この場合はページが木に載るかどうかが変わり、負けて書き直すと子の付け替えと空のページの削除が行われない。そのため、この保存は期待するリビジョンを渡さず条件なしで 1 回だけ書く（以前と同じ動き。適用と同時に起きると、適用の内容を確認なしに上書きしうる）。適用では閲覧範囲と WIP を渡さない（`wip` を渡さないと `wipExpiredAt` だけが消える既存の動きはそのまま）。
+- Risks: `updatePage` は、閲覧範囲や WIP の値を、本文のリビジョンと同じ 1 回の保存で書く。書き込みで負けたときは、それらの値も保存されない。人の保存は、読み直したページに同じ値を書き直す。ただし、保存の前後で閲覧範囲が「リンクを知っている人だけ」かどうかが変わる保存は例外で、この場合はページが木に載るかどうかが変わり、負けて書き直すと子の付け替えと空のページの削除が行われない。そのため、この保存は期待するリビジョンを渡さず、版の条件なしで 1 回だけ書く（適用と同時に起きると、適用の内容を確認なしに上書きしうる）。閲覧範囲を書き換える保存なので、読んだ後に閲覧範囲が変わっていれば `PageGrantConflictError` で断られ、書き直さずにエラーを返す。木から外れるときの子の付け替えと空のページの作成は保存が通った後に行うので、断られても木は変わらない。適用では閲覧範囲と WIP を渡さない（`wip` を渡さないと `wipExpiredAt` だけが消える既存の動きはそのまま）。
 
 #### Operation Handlers
 
