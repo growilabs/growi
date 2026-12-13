@@ -55,6 +55,10 @@ const isAllowedFile = (filename) => {
  */
 const collectViolations = (source, filename) => {
   if (isAllowedFile(filename)) return [];
+  // Parsing is the expensive part and almost no file mentions these names.
+  if (![...GRANT_ONLY_IDENTIFIERS].some((name) => source.includes(name))) {
+    return [];
+  }
 
   const j = jscodeshift.withParser(
     /\.(tsx|jsx)$/.test(filename) ? 'tsx' : 'ts',
