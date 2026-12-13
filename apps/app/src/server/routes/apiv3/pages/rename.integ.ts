@@ -582,4 +582,83 @@ describe('PUT /rename', () => {
       expect(untouchedPage?.path).toBe(sourcePath);
     });
   });
+
+  describe('from a user page', () => {
+    const userPageSourcePath = `${userHomePath}/source`;
+    const destinationPath = `${FIXTURE_ROOT}/from-user-page`;
+
+    const setUserPagesDisabled = (value: boolean) =>
+      crowi.configManager.updateConfig('security:disableUserPages', value);
+
+    // The requester owns the public user page, so only the setting can refuse
+    // the rename; the baseline is another user's owner-only page outside /user.
+    // Fixtures are created with the setting off.
+    beforeEach(async () => {
+      await setUserPagesDisabled(false);
+    });
+
+    const putRename = (page: HydratedDocument<PageDocument>) =>
+      request(app)
+        .put('/rename')
+        .set('X-Forwarded-For', TEST_IP)
+        .send({
+          pageId: page._id.toString(),
+          newPagePath: destinationPath,
+          revisionId: latestRevisionIdOf(page),
+        });
+
+    // The error message names the requested page id.
+    const masked = (
+      response: request.Response,
+      page: HydratedDocument<PageDocument>,
+    ) => ({
+      status: response.status,
+      body: JSON.parse(
+        JSON.stringify(response.body).replaceAll(page._id.toString(), '<id>'),
+      ),
+    });
+
+    it('answers as for a page the requester cannot view and leaves the user page where it is while user pages are disabled', async () => {
+      const userPage = await createPage(
+        userPageSourcePath,
+        'source body',
+        requester,
+      );
+      const forbiddenPage = await createPage(
+        forbiddenPath,
+        'forbidden body',
+        owner,
+        { grant: PageGrant.GRANT_OWNER },
+      );
+      await setUserPagesDisabled(true);
+
+      const userPageAnswer = masked(await putRename(userPage), userPage);
+      const forbiddenAnswer = masked(
+        await putRename(forbiddenPage),
+        forbiddenPage,
+      );
+
+      expect(forbiddenAnswer.status).toBe(404);
+      expect(userPageAnswer).toEqual(forbiddenAnswer);
+      const untouchedPage = await crowi.models.Page.findById(userPage._id);
+      expect(untouchedPage?.path).toBe(userPageSourcePath);
+    });
+
+    it('renames the user page once user pages are enabled again', async () => {
+      const userPage = await createPage(
+        userPageSourcePath,
+        'source body',
+        requester,
+      );
+      await setUserPagesDisabled(true);
+      await setUserPagesDisabled(false);
+
+      const response = await putRename(userPage);
+
+      expect(response.status).toBe(200);
+      await waitForRenameToSettle(userPageSourcePath);
+      const renamedPage = await crowi.models.Page.findById(userPage._id);
+      expect(renamedPage?.path).toBe(destinationPath);
+    });
+  });
 });
