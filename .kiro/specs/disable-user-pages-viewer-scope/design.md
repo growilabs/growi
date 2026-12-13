@@ -38,7 +38,11 @@
 
 ### Out of Boundary
 
-- 下の層（`generateGrantCondition`、`addConditionToFilteringByViewer`、`addConditionToFilteringByViewerToEdit`）の動き。配下をたどる削除・改名・複製、空の祖先ページの作成、古い形式のページの変換が使う。
+- 下の層（`generateGrantCondition`、`addConditionToFilteringByViewer`、`addConditionToFilteringByViewerToEdit`）の動き。配下をたどる削除・改名・複製・公開範囲の上書き、空の祖先ページの作成、古い形式のページの変換が使う。
+  - 配下をたどる処理は、元がユーザーページなら上の層の判定で先に断られる。例外は `/` で、それ自体はユーザーページではないのに配下にユーザーページを持つ唯一のページである。`/` を起点に下の層で配下をたどる処理のうち、設定が隠すユーザーページを除く場所は次の 2 つである。
+    - 配下ごとの複製。写すページを選ぶ `server/service/page/duplicate/copy-descendant-batch.ts` の `selectTargetPages` で除く（新しい形式と古い形式の複製の両方がここを通る）。`/` の削除と改名はもともとできない。
+    - 配下の公開範囲の上書き（`/` を「配下の公開範囲も上書き」を選んで保存したとき）。配下を集める `server/service/page/index.ts` の `applyScopesToDescendantsWithStream` の問い合わせで除く（新しい形式と古い形式の更新の両方がここを通る）。
+  - 管理者だけが使える `/convert-pages-by-path` を `/` に対して実行したとき（古い形式のページの変換、`normalizeParentByPath`）は、下の層をそのまま使う。この処理が書き換えるのはページの木の形だけで（親の付け替え、足りない祖先の空のページの作成、不要になった空のページの削除、配下の件数の数え直し）、既存のページの内容と公開範囲は書き換えない。
 - 全文検索の除外の形、ごみ箱、GROWI Vault、ページツリーのルートの配下の件数（Non-Goals を参照）。
 - クライアントの表示の部品。閲覧権限の無いページの画面（`ForbiddenPage`）と、エラーの表示（`ApiErrorMessage.jsx`）は今のまま使う。
 - 設定の管理画面と、画面の表示用に設定値を渡す処理（SSR の props、`PersonalDropdown`、検索画面）。

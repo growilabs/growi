@@ -99,6 +99,10 @@ import {
 import { onSeen } from './events/seen';
 import { isGrantImmutablePath } from './grant-immutable-path';
 import {
+  areUserPagesDisabled,
+  USER_PAGES_ROOT,
+} from './is-disabled-user-page-path';
+import {
   type DescendantWithRelativePath,
   PageCursorsForDescendantsFactory,
 } from './page-cursors-for-descendants';
@@ -825,13 +829,7 @@ class PageService implements IPageService {
   }
 
   getExcludedPathsBySystem(): string[] {
-    const excludedPaths: string[] = [];
-
-    if (configManager.getConfig('security:disableUserPages')) {
-      excludedPaths.push('/user');
-    }
-
-    return excludedPaths;
+    return areUserPagesDisabled() ? [USER_PAGES_ROOT] : [];
   }
 
   async renameSubOperation(
@@ -2685,6 +2683,10 @@ class PageService implements IPageService {
 
     // add grant conditions
     await Page.addConditionToFilteringByViewerToEdit(builder, user);
+    // Only '/' has user pages below it (see the spec's design.md, Out of Boundary).
+    if (areUserPagesDisabled()) {
+      builder.addConditionToListByNotMatchPathAndChildren(USER_PAGES_ROOT);
+    }
 
     const grant = parentPage.grant;
 
