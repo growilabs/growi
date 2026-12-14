@@ -58,7 +58,8 @@ GROWI 本体に MCP サーバーを組み込み、claude.ai（web 版 Claude）�
 - **Shared seams to watch**:
   - **認証に失敗したときの応答**: `remote-mcp-server-route` は、理由によらず `WWW-Authenticate` チャレンジを出さない 401 を返す。`remote-mcp-server-oauth` はここに `resource_metadata` と `scope` を足し、失敗の理由に応じて応答を出し分ける（トークンなしは案内だけの 401、無効なトークンは `invalid_token` の 401、スコープ不足は `insufficient_scope` の 403）。出し分けに使う失敗の理由は、認証の差し込み口の型（`McpAuthFailureReason`）が最初から運ぶ。ハンドラを書き換えずに足せるよう、`remote-mcp-server-route` の設計で 401 応答の差し込み口を用意する。
   - **discovery を出すタイミング**: claude.ai は接続のたびに well-known を確認し、認可サーバーのメタデータを見つけたのに CIMD も DCR も無いと接続を拒否する。well-known と 401 のチャレンジは `remote-mcp-server-oauth` が全部そろった状態でだけ出す。
-  - **要求スコープ**: `/_api/v3/mcp` が要求するスコープは、`remote-mcp-server-oauth` の protected-resource メタデータ・同意画面・401 のチャレンジが同じ値を使う。値は 1 か所で宣言する。
+  - **要求スコープ**: `/_api/v3/mcp` が要求するスコープは、`remote-mcp-server-oauth` の protected-resource メタデータ・同意画面・401 のチャレンジが同じ値を使う。値は 1 か所で宣言する。`remote-mcp-server-route` の暫定の認証は、既存の API 用のスコープ（`read:features:page`）を使う。リリース時は、`remote-mcp-server-oauth` が定義する MCP 専用の読み取りスコープに替える。既存のスコープは API ごとの単位で、ツールの単位と合わないためである。
+  - **ツールを使える条件**: あるツールを使えるのは、次の 3 つをすべて満たすときだけにする。(a) 管理者がツールごとに ON/OFF を切り替える設定があるときは、管理者がそのツールを MCP に出している。(b) 利用者に、そのツールを使う資格がある（閲覧専用の利用者は、書き込みを伴うツールを使えない。ツール呼び出しのたびに判定する）。(c) 連携が、そのツールに必要なスコープを許可されている。ツールの中では、これまでどおりページごとの権限も判定する。初回リリースの 2 本は読み取りだけなので、(a) の設定と書き込みのスコープは作らない。発行するトークンはすべて読み取りスコープを持つので、初回リリースでは、スコープによって使えるツールが変わることは無い。書き込みを伴うツールを足す spec が、書き込みのスコープを足す。(a) の設定は Future に挙げた。スコープは読み取りと書き込みの 2 段にし、ツールごとには分けない。
   - **有効化フラグ**: `/_api/v3/mcp` と認可サーバーのエンドポイントは、1 つのフラグ（`app:mcpEnabled`。「MCP 連携全体」を表す）で一緒に切り替える。`remote-mcp-server-route` がキーを定義し、`remote-mcp-server-oauth` は同じキーを読む。別のフラグは作らない。管理画面のスイッチも 1 つである。実際に応答するかどうかは、フラグが有効で、かつサイト URL が設定済みのとき、という 1 つの判定（`isMcpAvailable`）で決め、2 つの spec が同じ判定を使う。
   - **AccessToken モデル**: 発行トークンを既存の AccessToken に載せるかは未決（下記）。載せる場合、個人設定の一覧・全削除・期限切れ削除のジョブに影響し、`/_api/v3/mcp` では「連携から発行したトークン」だけを選り分ける必要がある。
   - **Basic 認証つきの環境**: プロキシで `/_api/v3/mcp`、well-known、`/oauth/token` を Basic 認証の対象から外すことが必須になる。代替手段は無い。
@@ -73,6 +74,7 @@ GROWI 本体に MCP サーバーを組み込み、claude.ai（web 版 Claude）�
 - **ディレクトリ掲載**: claude.ai の「人気のコネクタ」への掲載。審査要件の確認から始める。
 - **書き込み系ツール**: `change-proposal` umbrella が将来の `change-proposal-mcp` として持つ。
 - **Skills over MCP（Skills 拡張）**: 2026-11-24 に Claude と Claude Code で公開された MCP の拡張。SDK 2.4.0 は対応している。初回リリースの範囲には入れない。
+- **管理者によるツールごとの ON/OFF**: 管理者が、MCP に出すツールを 1 つずつ切り替える設定。初回リリースの 2 本はどちらも読み取りで、同じ閲覧権限に従うので、初回リリースには入れない。入れるときは、`remote-mcp-server-route` の「ツールの一覧は GROWI の設定によらず同じ」（Requirement 3.9）を改める。書き込みを伴うツールを足すときに、あわせて入れるかを決める。
 - **DCR 対応**: 下記の未決 1 で初回リリースに入れないと決めた場合、ここに残す。
 
 ## 未決の論点
@@ -83,4 +85,4 @@ GROWI 本体に MCP サーバーを組み込み、claude.ai（web 版 Claude）�
 4. ~~`remote-mcp-server-route` を単独でリリースしない方法。~~ 統合ブランチ `feat/remote-mcp-server` の運用で守ると決めた。`remote-mcp-server-oauth` が揃うまで master へ入れない。管理画面の項目を隠す仕組みは作らない。
 
 ---
-_Updated: 2026-11-27. MCP サーバーを `@mastra/mcp` から SDK の直接利用に改め、Future に Skills 拡張を足した。Prior: 2026-11-25. MCP エンドポイントのパスを `/mcp` から `/_api/v3/mcp` に変えた（wiki のページのパスと衝突しないため）。Prior: 2026-11-24. リリース時の `/_api/v3/mcp` は認可サーバーが発行したトークンだけを受け付ける、と決めた。手動発行のトークンを代替手段として残す決定を取り消し、2 spec の接点と未決 1・2 を合わせて直した。Prior: 2026-11-24. discovery で作成。_
+_Updated: 2026-12-14. `/_api/v3/mcp` が要求するスコープを MCP 専用のものに替えると決め、ツールを使える条件を 2 spec の接点に足した。Prior: 2026-11-27. MCP サーバーを `@mastra/mcp` から SDK の直接利用に改め、Future に Skills 拡張を足した。Prior: 2026-11-25. MCP エンドポイントのパスを `/mcp` から `/_api/v3/mcp` に変えた（wiki のページのパスと衝突しないため）。Prior: 2026-11-24. リリース時の `/_api/v3/mcp` は認可サーバーが発行したトークンだけを受け付ける、と決めた。手動発行のトークンを代替手段として残す決定を取り消し、2 spec の接点と未決 1・2 を合わせて直した。Prior: 2026-11-24. discovery で作成。_
