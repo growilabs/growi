@@ -346,7 +346,7 @@ export class GrowiToSlackCtrl {
     try {
       this.injectGrowiUri(req, growiUri);
     } catch (err) {
-      logger.error('Error occurred while injecting GROWI uri:\n', err);
+      logger.error({ err }, 'Error occurred while injecting GROWI uri');
 
       return res.status(400).send('Failed to respond.');
     }
@@ -358,7 +358,15 @@ export class GrowiToSlackCtrl {
         logger.error(err.message);
         return res.status(400).send('Failed to respond.');
       }
-      logger.error('Error occurred while request via axios:', err);
+      // Not `{ err }`: an AxiosError carries the response_url and the request body.
+      logger.error(
+        {
+          code: err.code,
+          status: err.response?.status,
+          slackResponse: err.response?.data,
+        },
+        `Failed to relay to Slack: ${err.message}`,
+      );
       // err.message would tell the caller whether the destination is reachable
       return res.status(502).send('Failed to respond.');
     }
