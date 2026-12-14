@@ -113,6 +113,14 @@
 - **Selected Approach**: `features/change-proposal-mcp/server/` に 4 つの道具の宣言を置き、barrel から一覧で公開する。`mcp-server` の `MCP_TOOL_DECLARATIONS` がそれを足す。core のサービスは、MCP サーバーの部品の依存に、遅れて作る取得の関数として足す。SDK の型は `import type` だけで使う。
 - **Rationale**: route の Decision「道具は宣言の一覧と 1 つの実行役」に沿い、宣言を足すだけで済む。
 
+### Decision 8: Proposal 承認者、`follow-up` (後続) Proposal・`rework` (見直し) Proposal のつながり、ページごとの通知設定を、道具の入力で受け付けない
+- **Context**: 要件 2.6 と、要件の Out of scope。core の `createProposal` は、省略できる `reviewers`・`basedOn`・`perPageNotifications` を受け付ける。
+- **Selected Approach**: 3 つとも道具の入力に置かない。core には渡さず、core の初期値で作る（承認者なし、つながりなし、ページごとの通知は「出す」）。理由は項目ごとに違う:
+  - **Proposal 承認者**: core は、設定キー `app:changeProposalReviewersEnabled`（初期値は無効）が有効になるまで、承認者の指定を受け付けない。umbrella の roadmap.md の公開の順序では、承認者向けの画面と、AI チャットの承認者を指定する入口が入るまで、この設定を有効にしない。今受け付けても core が断るだけで、AI チャットにもまだ指定の入口が無い。
+  - **後続・見直しのつながり**: MCP には Change Proposal を読む道具が無い（Out of scope）ので、外部の AI は、元にする Change Proposal の Change オペレーションのキーと状態を知る手段が無い。AI チャットは、元にする Proposal を人がボタンで選び、AI の入力から受け取らない（`change-proposal-ai-agent` の research.md「後続・見直しのオリジナルは、チャットの API の入力で受け取る」）。MCP には人だけが選ぶ経路が無い。ただし、AI チャットがそう決めた理由（ページの本文に書かれた指示で、AI が作成者の別の Proposal を指すおそれ）は、MCP ではそのまま当てはまらない。MCP は、何を書くかの責任を利用者とその AI に置いているためである。読む道具を足すときに、つながりを受け付けるかを決め直す。
+  - **ページごとの通知設定**: AI チャットも、作るときには渡さない（`change-proposal-ai-agent` の要件 7.12）。作ったあとの切り替えは、Proposal を作る入口の画面が持つ（umbrella の roadmap.md）。
+- **Trade-offs**: MCP には自前の画面が無く、viewer の詳細ページはページごとの通知設定を表示するだけなので、MCP から作った Change Proposal は、ページごとの通知設定を「出す」から変える手段が無い。適用でページごとの通知を出したくない利用者は、管理者の設定で止めるしかない。詳細ページに切り替えを置くか（`change-proposal-viewer-approval` か viewer の amend spec）を決めるまで、この状態を受け入れる。
+
 ## Risks & Mitigations
 - 移した組み立てで AI チャットの断り方が変わる — 既存の結合試験を書き換えずに通す。確かめの関数を同じ順番の中で呼ぶ。
 - 外部の AI が Proposal 作成者の名で承認まで行い、人が見ないまま適用される — 道具の説明で承認の意味を伝える。詳細ページからの承認は `change-proposal-viewer-approval` が足す。自動適用の設定（初期値は「しない」）は管理者が決める。

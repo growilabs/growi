@@ -16,7 +16,7 @@
 
 ### Non-Goals
 - AI チャットの保留の判定と、本文が大きく減る編集を断る守りを MCP でかけること。
-- Proposal 承認者の指定、`follow-up` (後続) Proposal・`rework` (見直し) Proposal のつながり、ページごとの通知設定を MCP から変えること。
+- Proposal 承認者の指定、`follow-up` (後続) Proposal・`rework` (見直し) Proposal のつながり、ページごとの通知設定を MCP から変えること（research.md の Decision 8）。
 - 取り消し、Change Proposal を読む道具。
 - 詳細ページの承認のボタン（`change-proposal-viewer-approval`）。
 - OAuth の認証そのもの（`remote-mcp-server-oauth`）。
