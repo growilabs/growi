@@ -564,7 +564,6 @@ describe('VaultGatewayRouter', () => {
       expect(res.status).toBe(200);
       expect(vaultManagerClient.composeView).toHaveBeenCalledWith({
         reader: { userId: mockUserId, groupIds: mockGroupIds },
-        expectedFormatVersion: VAULT_PLACEMENT_FORMAT_VERSION,
       });
       expect(vaultManagerClient.proxyGitRequest).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -601,7 +600,6 @@ describe('VaultGatewayRouter', () => {
       expect(res.status).toBe(200);
       expect(vaultManagerClient.composeView).toHaveBeenCalledWith({
         reader: { userId: mockUserId, groupIds: mockGroupIds },
-        expectedFormatVersion: VAULT_PLACEMENT_FORMAT_VERSION,
       });
       expect(vaultManagerClient.proxyGitRequest).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -684,7 +682,6 @@ describe('VaultGatewayRouter', () => {
       expect(res.status).toBe(200);
       expect(vaultManagerClient.composeView).toHaveBeenCalledWith({
         reader: { userId: 'user-x', groupIds: ['eng'] },
-        expectedFormatVersion: VAULT_PLACEMENT_FORMAT_VERSION,
       });
     });
   });

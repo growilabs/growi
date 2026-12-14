@@ -257,7 +257,6 @@ async function httpRequest(opts: {
 function composeViewBody(userId: string, groupIds: readonly string[] = []) {
   return {
     reader: { userId, groupIds },
-    expectedFormatVersion: VAULT_PLACEMENT_FORMAT_VERSION,
   };
 }
 

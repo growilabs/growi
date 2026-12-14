@@ -12,16 +12,14 @@
  * the viewRef and the commitOid at its tip (requirement 4.1).
  */
 
-import {
-  type ComposeViewRequest,
-  type ComposeViewResponse,
-  VAULT_PLACEMENT_FORMAT_VERSION,
+import type {
+  ComposeViewRequest,
+  ComposeViewResponse,
 } from '@growi/core/dist/interfaces/vault';
 import { BodyParams, UseBefore } from '@tsed/common';
 import { Controller } from '@tsed/di';
 import {
   BadRequest,
-  Conflict,
   InternalServerError,
   ServiceUnavailable,
 } from '@tsed/exceptions';
@@ -30,7 +28,6 @@ import { Post, Returns } from '@tsed/schema';
 
 import { ClientFormatGuard } from '../middlewares/client-format-guard.js';
 import { SharedSecretAuth } from '../middlewares/shared-secret-auth.js';
-import { formatMismatchMessage } from '../services/client-pairing-message.js';
 import {
   parseVaultReader,
   readableNamespaces,
@@ -47,15 +44,17 @@ export class ComposeViewController {
    * Compose (or retrieve from cache) the per-user view ref.
    *
    * SharedSecretAuth rejects unauthenticated callers with 401 before this
-   * handler is invoked (requirement 7.1).
+   * handler is invoked (requirement 7.1). ClientFormatGuard rejects a missing
+   * or different format version header with 409 before this handler runs.
    *
-   * @param body - the reader and the format version apps/app expects.
+   * @param body - the reader whose view to compose.
    * @returns viewRef and commitOid for the caller to use with git upload-pack.
    */
   @Post('/')
   @(Returns(200).ContentType('application/json'))
   @Returns(400)
   @Returns(401)
+  // 409 comes from ClientFormatGuard (the format version header check).
   @Returns(409)
   @Returns(500)
   @Returns(503)
@@ -88,12 +87,6 @@ export class ComposeViewController {
     const parsed = parseVaultReader(body.reader);
     if (!parsed.ok) {
       throw new BadRequest(parsed.reason);
-    }
-    if (typeof body.expectedFormatVersion !== 'number') {
-      throw new BadRequest('expectedFormatVersion must be a number');
-    }
-    if (body.expectedFormatVersion !== VAULT_PLACEMENT_FORMAT_VERSION) {
-      throw new Conflict(formatMismatchMessage(body.expectedFormatVersion));
     }
     if (readFormatState().kind === 'rebuild-required') {
       throw new ServiceUnavailable('vault content is being rebuilt');

@@ -365,7 +365,7 @@ stateDiagram-v2
 | 9.1 | 作り直すまで反映せず clone を断る | VaultFormatGate, InstructionProcessor, VaultReadiness | `readFormatState` | 形式の状態 |
 | 9.2 | 作り直しの要否と操作を管理画面に出す | VaultAdminRoutes, VaultAdminSettings | `/vault/status` | 形式の状態 |
 | 9.3 | wiki の利用を妨げない | PageChangeNotifier, VaultFormatGate | — | — |
-| 9.4 | バージョンの不一致で止め、管理画面に出す | ComposeViewController, HealthController, VaultAdminRoutes | `expectedFormatVersion`, `/health` | 形式の状態 |
+| 9.4 | バージョンの不一致で止め、管理画面に出す | ComposeViewController, HealthController, VaultAdminRoutes | `VAULT_CLIENT_FORMAT_HEADER`, `/health` | 形式の状態 |
 | 9.5 | 作り直しが終わったら反映と clone を始める | BootstrapRunner, VaultReadiness | `decideReadiness` | 形式の状態 |
 | 9.6 | 前の GROWI との組み合わせを断り、理由を返す | ClientFormatGuard, VaultManagerClient, InstructionProcessor | `VAULT_CLIENT_FORMAT_HEADER` | — |
 | 10.1 | 認証・読める namespace・合成・パスの規則を変えない | ReaderNamespaces, VaultViewComposer | `readableNamespaces` | — |
@@ -470,7 +470,6 @@ export interface VaultReader {
 }
 export interface ComposeViewRequest {
   readonly reader: VaultReader;
-  readonly expectedFormatVersion: number;
 }
 export interface ComposeViewResponse { readonly viewRef: string; readonly commitOid: string }
 ```
@@ -713,7 +712,7 @@ export function loadFormatState(): Promise<void>; // on startup and after the re
 
 | Method | Endpoint | Request | Response | Errors |
 |--------|----------|---------|----------|--------|
-| POST | /internal/compose-view | `ComposeViewRequest`（`reader`、`expectedFormatVersion`） | `ComposeViewResponse` | 400（読む人の情報の形が違う）、409（`expectedFormatVersion` が vault-manager の形式と違う）、503（作り直しが要る）、500 |
+| POST | /internal/compose-view | `ComposeViewRequest`（`reader`） | `ComposeViewResponse` | 400（読む人の情報の形が違う）、409（ヘッダー `VAULT_CLIENT_FORMAT_HEADER` が無い、または vault-manager の形式と違う。ClientFormatGuard が返す）、503（作り直しが要る）、500 |
 
 - `compose(reader)` は `readableNamespaces(reader)` で namespace を求めてから、今のアルゴリズムで合成する。
 
@@ -722,7 +721,7 @@ export function loadFormatState(): Promise<void>; // on startup and after the re
 
 #### ClientFormatGuard（新規）
 - apps/app は vault-manager への認証つきの要求すべてに、ヘッダー `VAULT_CLIENT_FORMAT_HEADER`（`@growi/core`）で自分の扱う形式のバージョン（`VAULT_PLACEMENT_FORMAT_VERSION`）を付ける。付けるのは共通のヘッダーを作る 1 か所（`VaultManagerClient` の `buildCommonHeaders`）で、`/health`（認証なし）には付けない。
-- vault-manager は、apps/app が呼ぶ窓口（`/internal/compose-view`、`/internal/git/*`、`/internal/storage-stats`）で、共有の秘密の確認のあとにこのヘッダーを確かめる。無ければ、この spec より前の GROWI からの要求として 409 で断り、本文に「GROWI v8.0 以前の要求であること、vault-manager 2.x には GROWI v8.1 以降が要ること、GROWI v8.0 には vault-manager 1.x を使うこと」を書く。値が vault-manager の形式と違えば、合成の `expectedFormatVersion` と同じく形式の不一致として 409 で断る。運用者が手で呼ぶ `/internal/maintenance/*` には当てない。
+- vault-manager は、apps/app が呼ぶ窓口（`/internal/compose-view`、`/internal/git/*`、`/internal/storage-stats`）で、共有の秘密の確認のあとにこのヘッダーを確かめる。無ければ、この spec より前の GROWI からの要求として 409 で断り、本文に「GROWI v8.0 以前の要求であること、vault-manager 2.x には GROWI v8.1 以降が要ること、GROWI v8.0 には vault-manager 1.x を使うこと」を書く。値が vault-manager の形式と違えば、形式の不一致として 409 で断る。形式のバージョンを確かめるのはこのヘッダーだけで、合成の要求の本文には持たない。運用者が手で呼ぶ `/internal/maintenance/*` には当てない。
 - 前の GROWI は 409 の本文をエラーの内容に含めてログに残し、管理画面はストレージの統計を取れないときの警告を出す（前の GROWI のコードは変えない）。
 - 指示の処理は、前の種類の指示（`upsert`、`bulk-upsert`、`remove`、`rename-prefix`、`reset-all`）を諦めるときの理由（`lastError` とログ）に、同じ組み合わせの説明を書く。上げる前に溜まっていた指示も同じ理由で諦めるが、反映しないことは前と同じなので区別しない。
 
@@ -812,7 +811,7 @@ export function decideReadiness(input: {
 
 #### VaultGateway / ReaderIdentity（変更）
 - `assertGatewayReady` は `decideReadiness` で判定し、`ready` 以外は 503 と理由ごとの文言を返す。
-- `reader-identity.ts` で所属グループの ID を引き、`composeView({ reader, expectedFormatVersion })` を呼ぶ。409 は「vault-manager のバージョンが合わない」の 503 として返す。古い vault-manager は新しい受け渡しを受け付けないので、同じく 503 になる。
+- `reader-identity.ts` で所属グループの ID を引き、`composeView({ reader })` を呼ぶ（形式のバージョンは `VaultManagerClient` が付けるヘッダーで伝わる）。409（ヘッダーの確認で返る）は「vault-manager のバージョンが合わない」の 503 として返す。古い vault-manager は新しい受け渡しを受け付けないので、同じく 503 になる。
 
 #### VaultAdminRoutes / VaultAdminSettings（変更）
 

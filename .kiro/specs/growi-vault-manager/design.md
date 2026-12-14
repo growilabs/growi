@@ -376,7 +376,7 @@ vault-manager は `VaultUploadPackSpawner` が `git upload-pack` を spawn す�
 |--------|----------|------|------|----------|--------|
 | POST | `/internal/compose-view` | Bearer | ComposeViewRequest | ComposeViewResponse | 400, 401, 409, 500, 503 |
 
-依頼と応答の型（`ComposeViewRequest` = `{ reader: { userId, groupIds }, expectedFormatVersion }`、`ComposeViewResponse` = `{ viewRef, commitOid }`）は `@growi/core` の `vault-compose-view.ts` にあり、growi-vault-page-placement が持つ。`viewRef` は常に `user-<uid>-view`。
+依頼と応答の型（`ComposeViewRequest` = `{ reader: { userId, groupIds } }`、`ComposeViewResponse` = `{ viewRef, commitOid }`）は `@growi/core` の `vault-compose-view.ts` にあり、growi-vault-page-placement が持つ。`viewRef` は常に `user-<uid>-view`。
 
 手順:
 

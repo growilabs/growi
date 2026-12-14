@@ -1,5 +1,4 @@
 import { pipeline } from 'node:stream/promises';
-import { VAULT_PLACEMENT_FORMAT_VERSION } from '@growi/core/dist/interfaces/vault';
 import type { Request, RequestHandler, Response, Router } from 'express';
 import express from 'express';
 
@@ -152,7 +151,7 @@ function readIdentity(req: Request): string | null {
 
 /**
  * vault-manager answers that mean "this vault-manager and this app do not
- * agree on the format": 409 from the version check, and 400 because the
+ * agree on the format": 409 from vault-manager's format version header check, and 400 because the
  * gateway only sends well-formed readers, so a manager that rejects the
  * request shape is an old one.
  */
@@ -185,7 +184,6 @@ async function composeViewOrRespond(
   try {
     const composed = await vaultManagerClient.composeView({
       reader: { userId, groupIds },
-      expectedFormatVersion: VAULT_PLACEMENT_FORMAT_VERSION,
     });
     return { ok: true, viewRef: composed.viewRef };
   } catch (err) {

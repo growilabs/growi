@@ -222,7 +222,7 @@ packages/core/src/interfaces/vault/
 - `VAULT_ENABLED` 環境変数が false の場合、`info/refs` および `git-upload-pack` に対して 404 を返す（環境変数による永続的な設定状態であり「一時的に処理できない」を意味する 503 ではない。Retry-After も付与しない）
 - `decideReadiness`（growi-vault-page-placement の VaultReadiness）が `ready` 以外を返したら、利用者を特定できた clone / fetch に 503 と理由ごとの文言を返す。`Retry-After: 60` は bootstrap が `running`・`verifying` のときだけ付ける（要件 1.5）
 - `git-receive-pack` への全リクエストに 403 `read-only repository`
-- 受け付けたら、`resolveGroupIds` で所属グループを引き、`composeView({ reader: { userId, groupIds }, expectedFormatVersion: VAULT_PLACEMENT_FORMAT_VERSION })` を呼ぶ（要件 3、6.1）
+- 受け付けたら、`resolveGroupIds` で所属グループを引き、`composeView({ reader: { userId, groupIds } })` を呼ぶ。形式のバージョンは、`VaultManagerClient` が全要求に付けるヘッダー `VAULT_CLIENT_FORMAT_HEADER` で伝わり、vault-manager の ClientFormatGuard が確かめる（要件 3、6.1）
 - 成功・失敗とも既存 audit log にイベントを記録する
 - 認証・認可は標準 middleware チェーンに委譲する（下記「認証・認可ミドルウェア構成」参照）。利用者を特定できない要求は、ゲスト閲覧の設定によらず 401 で拒否する（要件 2.4）
 - apps/app は git wire format を解釈せず、HTTP body を vault-manager にパイプし stdout をクライアントにパイプするだけ
@@ -435,7 +435,6 @@ interface BootstrapStatus {
 // （形は growi-vault-page-placement が持つ）
 interface ComposeViewRequest {
   readonly reader: VaultReader;            // { userId, groupIds }
-  readonly expectedFormatVersion: number;  // VAULT_PLACEMENT_FORMAT_VERSION
 }
 
 interface ComposeViewResponse {

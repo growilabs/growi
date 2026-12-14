@@ -1,5 +1,4 @@
-import { VAULT_PLACEMENT_FORMAT_VERSION } from '@growi/core/dist/interfaces/vault';
-import { BadRequest, Conflict, ServiceUnavailable } from '@tsed/exceptions';
+import { BadRequest, ServiceUnavailable } from '@tsed/exceptions';
 import type { Logger } from '@tsed/logger';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
@@ -37,7 +36,6 @@ describe('ComposeViewController', () => {
     it('composes the view from the namespaces the reader may read', async () => {
       const result = await controller.composeView({
         reader: { userId: USER_ID, groupIds: [GROUP_ID] },
-        expectedFormatVersion: VAULT_PLACEMENT_FORMAT_VERSION,
       });
 
       expect(result).toEqual(RESPONSE);
@@ -52,7 +50,6 @@ describe('ComposeViewController', () => {
     it('ignores namespaces smuggled into a reader request', async () => {
       await controller.composeView({
         reader: { userId: USER_ID, groupIds: [] },
-        expectedFormatVersion: VAULT_PLACEMENT_FORMAT_VERSION,
         namespaces: [`user-${GROUP_ID}-only-me`],
       } as never);
 
@@ -78,33 +75,13 @@ describe('ComposeViewController', () => {
       await expect(
         controller.composeView({
           reader: { userId: 'not-an-id', groupIds: [] },
-          expectedFormatVersion: VAULT_PLACEMENT_FORMAT_VERSION,
         }),
       ).rejects.toBeInstanceOf(BadRequest);
       await expect(
         controller.composeView({
           reader: { userId: USER_ID, groupIds: ['../evil'] },
-          expectedFormatVersion: VAULT_PLACEMENT_FORMAT_VERSION,
         }),
       ).rejects.toBeInstanceOf(BadRequest);
-      expect(mockCompose).not.toHaveBeenCalled();
-    });
-
-    it('rejects a request without a numeric expectedFormatVersion with 400', async () => {
-      await expect(
-        controller.composeView({
-          reader: { userId: USER_ID, groupIds: [] },
-        } as never),
-      ).rejects.toBeInstanceOf(BadRequest);
-    });
-
-    it('rejects a different format version with 409', async () => {
-      await expect(
-        controller.composeView({
-          reader: { userId: USER_ID, groupIds: [] },
-          expectedFormatVersion: VAULT_PLACEMENT_FORMAT_VERSION + 1,
-        }),
-      ).rejects.toBeInstanceOf(Conflict);
       expect(mockCompose).not.toHaveBeenCalled();
     });
 
@@ -117,24 +94,9 @@ describe('ComposeViewController', () => {
       await expect(
         controller.composeView({
           reader: { userId: USER_ID, groupIds: [] },
-          expectedFormatVersion: VAULT_PLACEMENT_FORMAT_VERSION,
         }),
       ).rejects.toBeInstanceOf(ServiceUnavailable);
       expect(mockCompose).not.toHaveBeenCalled();
-    });
-
-    it('answers a version mismatch with 409 even while a rebuild is required', async () => {
-      mockReadFormatState.mockReturnValue({
-        kind: 'rebuild-required',
-        contentFormatVersion: null,
-      });
-
-      await expect(
-        controller.composeView({
-          reader: { userId: USER_ID, groupIds: [] },
-          expectedFormatVersion: VAULT_PLACEMENT_FORMAT_VERSION + 1,
-        }),
-      ).rejects.toBeInstanceOf(Conflict);
     });
   });
 

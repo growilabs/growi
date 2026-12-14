@@ -58,7 +58,6 @@ const vaultManagerComposeStatus = async (): Promise<number> => {
   try {
     await vaultManagerClient.composeView({
       reader: { userId: VAULT_E2E_CONFIG.member.userId, groupIds: [] },
-      expectedFormatVersion: VAULT_PLACEMENT_FORMAT_VERSION,
     });
     return 200;
   } catch (err) {

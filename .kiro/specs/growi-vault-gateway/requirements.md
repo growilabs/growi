@@ -140,7 +140,7 @@
 
 #### 受入条件
 
-1. When compose-view を呼び出す場合, the GROWI Vault Gateway shall `POST /internal/compose-view` を vault-manager の endpoint に送信し、読む人の情報と期待する形式のバージョン（`{ reader: { userId, groupIds }, expectedFormatVersion }`）をリクエスト body に含め、`{ viewRef, commitOid }` を受け取る。この受け渡しの形は growi-vault-page-placement が持つ
+1. When compose-view を呼び出す場合, the GROWI Vault Gateway shall `POST /internal/compose-view` を vault-manager の endpoint に送信し、読む人の情報（`{ reader: { userId, groupIds } }`）をリクエスト body に含め、期待する形式のバージョンをヘッダー `VAULT_CLIENT_FORMAT_HEADER` で送り、`{ viewRef, commitOid }` を受け取る。この受け渡しの形は growi-vault-page-placement が持つ
 2. When git body proxy を実行する場合, the GROWI Vault Gateway shall リクエスト body を vault-manager にストリーム転送し、vault-manager のレスポンス body をクライアントにストリーム転送する（apps/app 上でフルバッファ化しない）
 3. When vault-manager へのすべてのリクエストを送信する場合, the GROWI Vault Gateway shall `Authorization: Bearer ${VAULT_MANAGER_INTERNAL_SECRET}` ヘッダーを付与する
 4. When vault-manager が HTTP エラーを返した場合, the GROWI Vault Gateway shall git クライアントに HTTP 502 を返す。ただし compose-view RPC が 409 または 400 を返した場合は vault-manager のバージョンが合わないことを伝える 503 を、503 を返した場合は Vault の作り直しが要ることを伝える 503 を返す

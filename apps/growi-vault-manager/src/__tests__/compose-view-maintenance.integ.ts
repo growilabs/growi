@@ -98,7 +98,6 @@ async function callComposeView(
     },
     body: JSON.stringify({
       reader: { userId, groupIds },
-      expectedFormatVersion: VAULT_PLACEMENT_FORMAT_VERSION,
     }),
   });
   if (!res.ok) {
@@ -524,7 +523,6 @@ async function triggerGcAndWait(): Promise<{
         },
         body: JSON.stringify({
           reader: { userId: null, groupIds: [] },
-          expectedFormatVersion: VAULT_PLACEMENT_FORMAT_VERSION,
         }),
       });
 
