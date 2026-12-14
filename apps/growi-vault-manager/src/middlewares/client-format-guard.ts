@@ -5,7 +5,10 @@ import {
 import { Middleware, Next, Req, Res } from '@tsed/common';
 import type { NextFunction, Request, Response } from 'express';
 
-import { CLIENT_PAIRING_EXPLANATION } from '../services/client-pairing-message.js';
+import {
+  CLIENT_PAIRING_EXPLANATION,
+  formatMismatchMessage,
+} from '../services/client-pairing-message.js';
 
 /**
  * Refuses an internal request whose sender does not state the placement format
@@ -23,25 +26,14 @@ export class ClientFormatGuard {
     @Next() next: NextFunction,
   ): void {
     const header = req.headers[VAULT_CLIENT_FORMAT_HEADER];
-
-    if (header == null) {
-      res.status(409).json({
-        name: 'CONFLICT',
-        status: 409,
-        message: `missing ${VAULT_CLIENT_FORMAT_HEADER} header: ${CLIENT_PAIRING_EXPLANATION}`,
-      });
+    if (header === String(VAULT_PLACEMENT_FORMAT_VERSION)) {
+      next();
       return;
     }
-
-    if (header !== String(VAULT_PLACEMENT_FORMAT_VERSION)) {
-      res.status(409).json({
-        name: 'CONFLICT',
-        status: 409,
-        message: `format version mismatch: vault-manager is at ${VAULT_PLACEMENT_FORMAT_VERSION}, request expects ${String(header)}`,
-      });
-      return;
-    }
-
-    next();
+    const message =
+      header == null
+        ? `missing ${VAULT_CLIENT_FORMAT_HEADER} header: ${CLIENT_PAIRING_EXPLANATION}`
+        : formatMismatchMessage(header);
+    res.status(409).json({ name: 'CONFLICT', status: 409, message });
   }
 }

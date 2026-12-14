@@ -30,6 +30,7 @@ import { Post, Returns } from '@tsed/schema';
 
 import { ClientFormatGuard } from '../middlewares/client-format-guard.js';
 import { SharedSecretAuth } from '../middlewares/shared-secret-auth.js';
+import { formatMismatchMessage } from '../services/client-pairing-message.js';
 import {
   parseVaultReader,
   readableNamespaces,
@@ -92,9 +93,7 @@ export class ComposeViewController {
       throw new BadRequest('expectedFormatVersion must be a number');
     }
     if (body.expectedFormatVersion !== VAULT_PLACEMENT_FORMAT_VERSION) {
-      throw new Conflict(
-        `format version mismatch: vault-manager is at ${VAULT_PLACEMENT_FORMAT_VERSION}, request expects ${body.expectedFormatVersion}`,
-      );
+      throw new Conflict(formatMismatchMessage(body.expectedFormatVersion));
     }
     if (readFormatState().kind === 'rebuild-required') {
       throw new ServiceUnavailable('vault content is being rebuilt');
