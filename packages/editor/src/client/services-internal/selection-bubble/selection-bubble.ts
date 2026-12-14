@@ -31,49 +31,36 @@ const createDismissCommand =
 // update run inside a view update, where dispatching is not allowed, hence the
 // microtask.
 const createFocusSync = (field: StateField<BubbleState>): Extension =>
-  ViewPlugin.define(
-    (view) => {
-      let destroyed = false;
-      let scheduled = false;
+  ViewPlugin.define((view) => {
+    let destroyed = false;
+    let scheduled = false;
 
-      const isOutOfSync = (): boolean =>
-        view.state.field(field).focused !== view.hasFocus;
+    const isOutOfSync = (): boolean =>
+      view.state.field(field).focused !== view.hasFocus;
 
-      const schedule = (): void => {
-        if (scheduled || !isOutOfSync()) {
+    const schedule = (): void => {
+      if (scheduled || !isOutOfSync()) {
+        return;
+      }
+      scheduled = true;
+      queueMicrotask(() => {
+        scheduled = false;
+        if (destroyed || !isOutOfSync()) {
           return;
         }
-        scheduled = true;
-        queueMicrotask(() => {
-          scheduled = false;
-          if (destroyed || !isOutOfSync()) {
-            return;
-          }
-          view.dispatch({ effects: bubbleFocusEffect.of(view.hasFocus) });
-        });
-      };
+        view.dispatch({ effects: bubbleFocusEffect.of(view.hasFocus) });
+      });
+    };
 
-      schedule();
+    schedule();
 
-      return {
-        schedule,
-        update: schedule,
-        destroy: () => {
-          destroyed = true;
-        },
-      };
-    },
-    {
-      eventObservers: {
-        focus() {
-          this.schedule();
-        },
-        blur() {
-          this.schedule();
-        },
+    return {
+      update: schedule,
+      destroy: () => {
+        destroyed = true;
       },
-    },
-  );
+    };
+  });
 
 export const selectionBubble = (t: TFunction): Extension => {
   const field = createSelectionBubbleField((view) =>

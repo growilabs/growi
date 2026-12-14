@@ -405,7 +405,7 @@ export const selectionBubble: (t: TFunction) => Extension;
   - `showTooltip.compute([field], state => state.field(field).tooltip)` で facet に供給する。反転（2.4）・左右 clamp（2.5）・再測定による追従（2.7）は CM 標準の挙動による。
   - Escape keymap は通常優先度で登録する。表示中のみ `dismissBubbleEffect` を dispatch して `true` を返し、非表示時は `false` を返す（`Prec.lowest` の `simplifySelection` に通過）。Escape 以外のキーは追加しない。
   - **フォーカス同期**: `focused` は、ViewPlugin を 1 つ合成して実際のフォーカスへ合わせ続ける（`EditorView.focusChangeEffect` は使わない。フォーカスが変わった直後に同じタスク内で別の dispatch が続くと、その通知が失われるため。research.md「フォーカス喪失の検知」と Decision「フォーカスは変化通知ではなく…」）。
-    - plugin の生成時、`update` のたび、contentDOM の `focus` / `blur` イベントのたびに、`view.hasFocus` と field の `focused` を比べ、異なれば同期を予約する。
+    - plugin の生成時と `update` のたびに、`view.hasFocus` と field の `focused` を比べ、異なれば同期を予約する。
     - plugin の生成と `update` は view の更新処理の中で起こり、そこでは dispatch できないため、同期はマイクロタスクで行う。予約済みなら重ねて予約しない。
     - マイクロタスクでは `view.hasFocus` と field の `focused` をその時点で読み直し、まだ異なるときだけ `bubbleFocusEffect.of(view.hasFocus)` を dispatch する（古い値で上書きせず、同期の dispatch が次の同期を呼び続けることもない）。dispatch する前に plugin が破棄されていたら（登録がすぐ外れた場合）何もしない。
   - スタイルには関与しない（`selection-bubble.module.scss` とそのクラス付与は selection-bubble-dom が所有する）。
