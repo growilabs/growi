@@ -4,6 +4,10 @@ import type {
   StorageStatsResponse,
   VaultManagerHealth,
 } from '@growi/core/dist/interfaces/vault';
+import {
+  VAULT_CLIENT_FORMAT_HEADER,
+  VAULT_PLACEMENT_FORMAT_VERSION,
+} from '@growi/core/dist/interfaces/vault';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // ---------------------------------------------------------------------------
@@ -526,6 +530,51 @@ describe('VaultManagerClient', () => {
   // -------------------------------------------------------------------------
   // getHealth
   // -------------------------------------------------------------------------
+
+  describe('format version header', () => {
+    const expectedHeaders = (call: unknown[]): Record<string, string> =>
+      (call[1] as RequestInit).headers as Record<string, string>;
+
+    it('is sent on composeView, proxyGitRequest and getStorageStats', async () => {
+      mockFetch.mockImplementation(async () => makeFetchResponse({}));
+
+      await client.composeView({
+        reader: { userId: 'u', groupIds: [] },
+        expectedFormatVersion: VAULT_PLACEMENT_FORMAT_VERSION,
+      });
+      await client.proxyGitRequest({
+        method: 'GET',
+        path: '/internal/git/info/refs',
+        viewRef: 'v',
+      });
+      await client.getStorageStats();
+
+      expect(mockFetch).toHaveBeenCalledTimes(3);
+      for (const call of mockFetch.mock.calls) {
+        expect(expectedHeaders(call)[VAULT_CLIENT_FORMAT_HEADER]).toBe(
+          String(VAULT_PLACEMENT_FORMAT_VERSION),
+        );
+      }
+    });
+
+    it('is not sent on the unauthenticated getHealth', async () => {
+      mockFetch.mockResolvedValueOnce(
+        makeFetchResponse({
+          json: {
+            status: 'ok',
+            formatVersion: 1,
+            formatState: 'ready',
+            applyRetry: null,
+          },
+        }),
+      );
+
+      await client.getHealth();
+
+      const headers = expectedHeaders(mockFetch.mock.calls[0]);
+      expect(headers?.[VAULT_CLIENT_FORMAT_HEADER]).toBeUndefined();
+    });
+  });
 
   describe('getHealth', () => {
     it('returns the health body of GET /health', async () => {

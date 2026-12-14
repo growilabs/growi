@@ -13,7 +13,7 @@ Supported tags and respective Dockerfile links
 * [`1.1.0`, `1.1` (Dockerfile)](https://github.com/growilabs/growi/blob/vault-manager/v1.1.0/apps/growi-vault-manager/docker/Dockerfile)
 * [`1.0.0`, `1.0` (Dockerfile)](https://github.com/growilabs/growi/blob/vault-manager/v1.0.0/apps/growi-vault-manager/docker/Dockerfile)
 
-Use `2.x` with GROWI v8.1 or later, and `1.x` with GROWI v8.0. After upgrading to `2.x`, rebuild the Vault from the GROWI admin page; clones are refused until then.
+Use `2.x` with GROWI v8.1 or later, and `1.x` with GROWI v8.0. Paired with GROWI v8.0, `2.x` refuses GROWI's internal requests with a 409 that says which versions to use. After upgrading to `2.x`, rebuild the Vault from the GROWI admin page; clones are refused until then.
 
 
 What is GROWI Vault?

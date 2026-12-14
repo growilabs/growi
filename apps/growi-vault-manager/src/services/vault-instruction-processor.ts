@@ -12,6 +12,7 @@ import {
   VaultInstructionModel,
 } from '../models/vault-instruction.js';
 import { VaultSyncStateModel } from '../models/vault-sync-state.js';
+import { CLIENT_PAIRING_EXPLANATION } from './client-pairing-message.js';
 import { errorMessage } from './error-message.js';
 import {
   requeueDelayMs,
@@ -108,15 +109,29 @@ export async function processInstruction(
     return 'skipped';
   }
 
-  // The ops of older versions (upsert and the like) are unknown here too.
   if (!isVaultInstructionOp(doc.op)) {
-    return abandon(doc, `unknown op "${doc.op}"`, options);
+    return abandon(doc, unknownOpReason(doc.op), options);
   }
   const stored = toStoredInstruction(doc.op, doc.payload);
   if (stored == null) {
     return abandonMalformed(doc, options);
   }
   return processPlacementInstruction(doc, stored, options);
+}
+
+/** The ops GROWI v8.0 or earlier writes; vault-manager 2.x no longer applies them. */
+const PREVIOUS_OPS: ReadonlySet<string> = new Set([
+  'upsert',
+  'bulk-upsert',
+  'remove',
+  'rename-prefix',
+  'reset-all',
+]);
+
+function unknownOpReason(op: string): string {
+  return PREVIOUS_OPS.has(op)
+    ? `unknown op "${op}": ${CLIENT_PAIRING_EXPLANATION}`
+    : `unknown op "${op}"`;
 }
 
 /**

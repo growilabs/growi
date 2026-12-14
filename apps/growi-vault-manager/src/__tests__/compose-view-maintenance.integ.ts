@@ -28,7 +28,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { PageGrant } from '@growi/core';
-import { VAULT_PLACEMENT_FORMAT_VERSION } from '@growi/core/dist/interfaces/vault';
+import {
+  VAULT_CLIENT_FORMAT_HEADER,
+  VAULT_PLACEMENT_FORMAT_VERSION,
+} from '@growi/core/dist/interfaces/vault';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { markFormatCurrent } from './setup/instruction-integ-helpers.js';
@@ -43,6 +46,9 @@ const BASE_URL = process.env.VAULT_MANAGER_BASE_URL ?? 'http://localhost:3001';
 const INTERNAL_SECRET =
   process.env.VAULT_MANAGER_INTERNAL_SECRET ?? 'test-secret-for-integration';
 const AUTH_HEADER = `Bearer ${INTERNAL_SECRET}`;
+
+/** The header apps/app attaches to authenticated requests (the guard refuses requests without it). */
+const FORMAT_VERSION = String(VAULT_PLACEMENT_FORMAT_VERSION);
 
 const MONGO_URL =
   process.env.MONGO_URL ?? 'mongodb://localhost:27017/growi-vault-integ';
@@ -87,6 +93,7 @@ async function callComposeView(
     method: 'POST',
     headers: {
       Authorization: AUTH_HEADER,
+      [VAULT_CLIENT_FORMAT_HEADER]: FORMAT_VERSION,
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
@@ -512,6 +519,7 @@ async function triggerGcAndWait(): Promise<{
         method: 'POST',
         headers: {
           Authorization: AUTH_HEADER,
+          [VAULT_CLIENT_FORMAT_HEADER]: FORMAT_VERSION,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
@@ -701,6 +709,8 @@ async function triggerGcAndWait(): Promise<{
         'clone',
         '--config',
         `http.extraheader=Authorization: ${AUTH_HEADER}`,
+        '--config',
+        `http.extraheader=${VAULT_CLIENT_FORMAT_HEADER}: ${FORMAT_VERSION}`,
         '--config',
         `http.extraheader=x-vault-view-ref: ${viewRef}`,
         `${BASE_URL}/internal/git`,

@@ -217,8 +217,8 @@
   - _Depends: 7.1_
   - _Requirements: 10.1_
 
-- [ ] 9. 前の GROWI との組み合わせを、理由を付けて断る
-- [ ] 9.1 apps/app が付ける形式のヘッダーと、vault-manager の確認を足す
+- [x] 9. 前の GROWI との組み合わせを、理由を付けて断る
+- [x] 9.1 apps/app が付ける形式のヘッダーと、vault-manager の確認を足す
   - `@growi/core` にヘッダーの名前 `VAULT_CLIENT_FORMAT_HEADER` を足し、apps/app の `buildCommonHeaders` で `VAULT_PLACEMENT_FORMAT_VERSION` を付ける（`/health` には付けない）
   - vault-manager の `/internal/compose-view`、`/internal/git/*`、`/internal/storage-stats` で、共有の秘密の確認のあとにヘッダーを確かめる。無ければ組み合わせの説明を本文にした 409、値が違えば形式の不一致の 409 にする。`/internal/maintenance/*` には当てない
   - 前の種類の指示（`upsert`、`bulk-upsert`、`remove`、`rename-prefix`、`reset-all`）を諦める理由に、組み合わせの説明を書く

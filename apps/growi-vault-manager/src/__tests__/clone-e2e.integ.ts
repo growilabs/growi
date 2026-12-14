@@ -18,7 +18,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { PageGrant } from '@growi/core';
-import { VAULT_PLACEMENT_FORMAT_VERSION } from '@growi/core/dist/interfaces/vault';
+import {
+  VAULT_CLIENT_FORMAT_HEADER,
+  VAULT_PLACEMENT_FORMAT_VERSION,
+} from '@growi/core/dist/interfaces/vault';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
@@ -49,6 +52,9 @@ const INTERNAL_SECRET =
 
 /** Authorization header value for authenticated requests. */
 const AUTH_HEADER = `Bearer ${INTERNAL_SECRET}`;
+
+/** The header apps/app attaches to authenticated requests (the guard refuses requests without it). */
+const FORMAT_VERSION = String(VAULT_PLACEMENT_FORMAT_VERSION);
 
 /** Test user ID (arbitrary ObjectId-like string). */
 const TEST_USER_ID = 'aabbccddeeff001122334455';
@@ -263,7 +269,10 @@ async function callComposeView(
   const res = await httpRequest({
     url: `${BASE_URL}/internal/compose-view`,
     method: 'POST',
-    headers: { Authorization: AUTH_HEADER },
+    headers: {
+      Authorization: AUTH_HEADER,
+      [VAULT_CLIENT_FORMAT_HEADER]: FORMAT_VERSION,
+    },
     body: composeViewBody(userId, groupIds),
   });
   expect(res.status).toBe(200);
@@ -351,6 +360,7 @@ async function callComposeView(
         method: 'GET',
         headers: {
           Authorization: AUTH_HEADER,
+          [VAULT_CLIENT_FORMAT_HEADER]: FORMAT_VERSION,
           'x-vault-view-ref': viewRef,
         },
       });
@@ -386,6 +396,7 @@ async function callComposeView(
         method: 'POST',
         headers: {
           Authorization: AUTH_HEADER,
+          [VAULT_CLIENT_FORMAT_HEADER]: FORMAT_VERSION,
           'x-vault-view-ref': viewRef,
           'Content-Type': 'application/x-git-upload-pack-request',
         },
@@ -425,6 +436,8 @@ async function callComposeView(
         'clone',
         '--config',
         `http.extraheader=Authorization: ${AUTH_HEADER}`,
+        '--config',
+        `http.extraheader=${VAULT_CLIENT_FORMAT_HEADER}: ${FORMAT_VERSION}`,
         '--config',
         `http.extraheader=x-vault-view-ref: ${viewRef}`,
         `${BASE_URL}/internal/git`,
@@ -536,6 +549,7 @@ async function callComposeView(
           method: 'POST',
           headers: {
             Authorization: AUTH_HEADER,
+            [VAULT_CLIENT_FORMAT_HEADER]: FORMAT_VERSION,
             'x-vault-view-ref': viewRef,
             'Content-Type': 'application/x-git-upload-pack-request',
           },
@@ -649,6 +663,8 @@ async function callComposeView(
           '--config',
           `http.extraheader=Authorization: ${AUTH_HEADER}`,
           '--config',
+          `http.extraheader=${VAULT_CLIENT_FORMAT_HEADER}: ${FORMAT_VERSION}`,
+          '--config',
           `http.extraheader=x-vault-view-ref: ${viewRef}`,
           `${BASE_URL}/internal/git`,
           cloneTarget,
@@ -728,6 +744,8 @@ async function callComposeView(
           '--config',
           `http.extraheader=Authorization: ${AUTH_HEADER}`,
           '--config',
+          `http.extraheader=${VAULT_CLIENT_FORMAT_HEADER}: ${FORMAT_VERSION}`,
+          '--config',
           `http.extraheader=x-vault-view-ref: ${viewRef}`,
           `${BASE_URL}/internal/git`,
           cloneTarget,
@@ -800,6 +818,8 @@ async function callComposeView(
           'clone',
           '--config',
           `http.extraheader=Authorization: ${AUTH_HEADER}`,
+          '--config',
+          `http.extraheader=${VAULT_CLIENT_FORMAT_HEADER}: ${FORMAT_VERSION}`,
           '--config',
           `http.extraheader=x-vault-view-ref: ${viewRef}`,
           `${BASE_URL}/internal/git`,
@@ -935,6 +955,8 @@ async function callComposeView(
           '--config',
           `http.extraheader=Authorization: ${AUTH_HEADER}`,
           '--config',
+          `http.extraheader=${VAULT_CLIENT_FORMAT_HEADER}: ${FORMAT_VERSION}`,
+          '--config',
           `http.extraheader=x-vault-view-ref: ${viewRef}`,
           `--filter=sparse:oid=${publishedOid}`,
           '--no-checkout',
@@ -994,6 +1016,8 @@ async function callComposeView(
             'clone',
             '--config',
             `http.extraheader=Authorization: ${AUTH_HEADER}`,
+            '--config',
+            `http.extraheader=${VAULT_CLIENT_FORMAT_HEADER}: ${FORMAT_VERSION}`,
             '--config',
             `http.extraheader=x-vault-view-ref: ${viewRef}`,
             '--filter=blob:none',

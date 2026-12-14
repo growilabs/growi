@@ -26,6 +26,7 @@ import { type MockProxy, mockClear } from 'vitest-mock-extended';
 
 import { VaultInstructionModel } from '../models/vault-instruction.js';
 import { VaultSyncStateModel } from '../models/vault-sync-state.js';
+import { CLIENT_PAIRING_EXPLANATION } from '../services/client-pairing-message.js';
 import { placePages } from '../services/placement/index.js';
 import { loadFormatState } from '../services/vault-format-gate.js';
 import { processInstruction } from '../services/vault-instruction-processor.js';
@@ -167,7 +168,10 @@ function inStoppedServer(scenario: () => Promise<void>): Promise<void> {
         expect(raw?.abandonedAt).toBeInstanceOf(Date);
         expect(raw?.attempts).toBe(0);
         expect(raw?.lastError).toEqual(
-          expect.stringContaining('grant-change-prefix'),
+          expect.stringContaining('unknown op "grant-change-prefix"'),
+        );
+        expect(raw?.lastError).not.toEqual(
+          expect.stringContaining(CLIENT_PAIRING_EXPLANATION),
         );
         expect(raw?.processedAt).toBeNull();
         expect(processorLogger().error.mock.calls).toEqual([
@@ -206,7 +210,7 @@ function inStoppedServer(scenario: () => Promise<void>): Promise<void> {
         payload: { namespace: 'public', oldPrefix: '/a', newPrefix: '/b' },
       },
       { op: 'reset-all', payload: {} },
-    ])('abandons an instruction of the removed op $op as an unknown op, without applying it', async ({
+    ])('abandons an instruction of the removed op $op with the version pairing explained, without applying it', async ({
       op,
       payload,
     }) => {
@@ -226,6 +230,9 @@ function inStoppedServer(scenario: () => Promise<void>): Promise<void> {
         expect(raw?.abandonedAt).toBeInstanceOf(Date);
         expect(raw?.processedAt).toBeNull();
         expect(raw?.attempts).toBe(0);
+        expect(raw?.lastError).toEqual(
+          expect.stringContaining(CLIENT_PAIRING_EXPLANATION),
+        );
         expect(raw?.lastError).toEqual(expect.stringContaining(`"${op}"`));
       });
     });

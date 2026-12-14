@@ -5,6 +5,10 @@ import type {
   StorageStatsResponse,
   VaultManagerHealth,
 } from '@growi/core/dist/interfaces/vault';
+import {
+  VAULT_CLIENT_FORMAT_HEADER,
+  VAULT_PLACEMENT_FORMAT_VERSION,
+} from '@growi/core/dist/interfaces/vault';
 
 import { VaultManagerHttpError } from './vault-manager-http-error';
 import { vaultSettingsService } from './vault-settings-service';
@@ -71,6 +75,7 @@ export interface VaultManagerClient {
 function buildCommonHeaders(secret: string): Record<string, string> {
   return {
     Authorization: `Bearer ${secret}`,
+    [VAULT_CLIENT_FORMAT_HEADER]: String(VAULT_PLACEMENT_FORMAT_VERSION),
   };
 }
 

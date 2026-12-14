@@ -5,6 +5,10 @@
  * This test suite is enabled only when RUN_VAULT_INTEG=true is set.
  */
 
+import {
+  VAULT_CLIENT_FORMAT_HEADER,
+  VAULT_PLACEMENT_FORMAT_VERSION,
+} from '@growi/core/dist/interfaces/vault';
 import mongoose from 'mongoose';
 import { describe, expect, it } from 'vitest';
 
@@ -13,6 +17,9 @@ import { restartIntegServer } from './setup/integ-server.js';
 
 const BASE_URL = process.env.VAULT_MANAGER_BASE_URL as string;
 const AUTH_HEADER = `Bearer ${process.env.VAULT_MANAGER_INTERNAL_SECRET}`;
+
+/** The header apps/app attaches to authenticated requests (the guard refuses requests without it). */
+const FORMAT_VERSION = String(VAULT_PLACEMENT_FORMAT_VERSION);
 
 async function withInstructionCollection(
   work: (model: typeof VaultInstructionModel) => Promise<void>,
@@ -48,7 +55,10 @@ async function withInstructionCollection(
       });
 
       const response = await fetch(`${BASE_URL}/internal/storage-stats`, {
-        headers: { Authorization: AUTH_HEADER },
+        headers: {
+          Authorization: AUTH_HEADER,
+          [VAULT_CLIENT_FORMAT_HEADER]: FORMAT_VERSION,
+        },
       });
       const body = await response.json();
 

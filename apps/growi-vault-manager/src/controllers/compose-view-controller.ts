@@ -28,6 +28,7 @@ import {
 import { Logger } from '@tsed/logger';
 import { Post, Returns } from '@tsed/schema';
 
+import { ClientFormatGuard } from '../middlewares/client-format-guard.js';
 import { SharedSecretAuth } from '../middlewares/shared-secret-auth.js';
 import {
   parseVaultReader,
@@ -37,7 +38,7 @@ import { readFormatState } from '../services/vault-format-gate.js';
 import * as VaultViewComposer from '../services/vault-view-composer.js';
 
 @Controller('/internal/compose-view')
-@UseBefore(SharedSecretAuth)
+@UseBefore(SharedSecretAuth, ClientFormatGuard)
 export class ComposeViewController {
   constructor(private readonly logger: Logger) {}
 
