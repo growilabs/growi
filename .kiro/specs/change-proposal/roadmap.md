@@ -78,14 +78,14 @@ GROWI の AI 機能は、今は検索と、読んだページをもとにした�
 - [x] change-proposal-core -- Change Proposal のデータ・状態・サーバー側の適用と取り消し・管理者の設定・通知のまとめ。Dependencies: none
 - [x] change-proposal-ai-agent -- GROWI AI Agent から Change Proposal を作る道具、書き込みの守り、チャット画面での承認。Dependencies: change-proposal-core（詳細ページへの部品の登録の 2 タスクだけ change-proposal-viewer にも依存）
 - [x] change-proposal-viewer -- 適用済みの Change Proposal の詳細ページ、ページ履歴と Recent Changes の印、画面からの取り消し。Dependencies: change-proposal-core
+- [ ] change-proposal-viewer-approval -- `change-proposal-viewer` の amend spec。詳細ページで、Proposal 作成者と Proposal 承認者が `pending` (適用待ち) の Change オペレーションの差分を見て承認し、Proposal 作成者がスキップ・破棄・ページごとの通知設定の切り替えをできるようにする。終わったら viewer に戻して消す。Dependencies: change-proposal-core, change-proposal-viewer
 
 ## 残っている作業
 
 いまの状態: core と viewer は実装が終わって master に入っている。ai-agent は spec を今の core に合わせ直して要件・設計・タスクを承認し直したが、実装はまだ始まっていない。
 
-- **Proposal 承認者向けの画面**: レビュー待ちの一覧、承認・却下・放棄の画面、Proposal 承認者への通知とレビューの結果の通知の表示（snapshot の `kind` が `review-request` と `review-result` の通知）。viewer の spec には入っていない（viewer の要件 9 が扱う通知は、適用・取り消し・取り消しの依頼の 3 種類だけ）。新しい spec にするか viewer の amend spec にするかは未定。デザイナーとの連携が要るので、まだ着手しない。この画面と、ai-agent の Proposal 承認者を指定する入口が入るまで、`app:changeProposalReviewersEnabled` を有効にしない（Boundary Strategy の「承認者」）。
-  - このとき viewer の OQ-V3（Proposal 作成者が詳細ページから承認できるようにするか）も決める。方向は決めてある: 承認・スキップ・破棄の操作を詳細ページに置き、Proposal 作成者も Proposal 承認者も同じ場所で操作できるようにする。今は操作が Proposal 作成元の画面（AI チャット）にしか無いので、通知から詳細ページに来てもその場で承認できず、会話を消したり AI の機能を無効にしたりすると承認できる場所が無くなる。また、Vault や MCP から作った Proposal には承認に使える自前の画面が無い。AI チャットのカードのボタンは、その場ですぐ承認できる近道として残す。
-  - viewer の要件のずれもこのときに直す: Proposal 承認者に `open` (進行中) の Proposal を見せることが、要件に入っていない。`pending` (適用待ち) の Change オペレーションを Proposal 作成者以外に見せない前提の要件（1.3・1.8・2.10・2.12・11.4・13.4）と、design の U5・U6 を確かめ直す。
+- **Proposal 承認者向けの画面**: 詳細ページの、Proposal 承認者だけの操作と表示（却下・放棄とコメント、承認・却下・放棄の記録、Proposal 承認者の一覧と追加・削除、Proposal の目的）、レビュー待ちの一覧、Proposal 承認者への通知とレビューの結果の通知の表示（snapshot の `kind` が `review-request` と `review-result` の通知）。viewer の spec には入っていない（viewer の要件 9 が扱う通知は、適用・取り消し・取り消しの依頼の 3 種類だけ）。新しい spec にするか viewer の amend spec にするかは未定。デザイナーとの連携が要るので、まだ着手しない。この画面と、ai-agent の Proposal 承認者を指定する入口が入るまで、`app:changeProposalReviewersEnabled` を有効にしない（Boundary Strategy の「承認者」）。
+  - Proposal 作成者と Proposal 承認者に共通する部分（`pending` (適用待ち) の差分の表示と、ページごと・全体の承認）は、`change-proposal-viewer-approval` が詳細ページに先に入れる。この画面は、Proposal 承認者だけの操作を同じ場所に足す。viewer の OQ-V3（Proposal 作成者が詳細ページから承認できるようにするか）と、Proposal 承認者に `open` (進行中) の Proposal を見せる要件のずれも、`change-proposal-viewer-approval` で扱う。AI チャットのカードのボタンは、その場ですぐ承認できる近道として残す。
 
 ## Future (brief はまだ作らない)
 
