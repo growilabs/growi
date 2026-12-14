@@ -43,7 +43,7 @@
 - `@growi/ui` の `useRect`（`PageEditor` は使わなくなるが、他の呼び出し元のために残す）。
 
 ### Allowed Dependencies
-- `@codemirror/view` の `EditorView`（型のみ import。`apps/app` は既に依存しており、`apps/app` と `packages/editor` はどちらも 6.44.2 に解決される）。使うのは `scrollDOM`、`documentTop`、`lineBlockAt`、`state.doc`。
+- `@growi/editor` が再 export する `@codemirror/view` の `EditorView`（型のみ import。`apps/app` から `@codemirror/*` を直接 import することは biome の `noRestrictedImports` で禁じられている。再 export は `useCodeMirrorEditorIsolated` が返すものと同じ 6.44.2 のクラス）。使うのは `scrollDOM`、`documentTop`、`lineBlockAt`、`state.doc`。
 - `@growi/editor/dist/client/stores/codemirror-editor` の `useCodeMirrorEditorIsolated`（現行どおり）。
 - プレビューの DOM 上の `has-data-line` クラスと `data-line` 属性（読み取りのみ）。
 - プレビューの本文要素（`previewRef` の要素の最初の子要素 = `Preview` の root）の計算後の `padding-bottom`（読み取りのみ）。
