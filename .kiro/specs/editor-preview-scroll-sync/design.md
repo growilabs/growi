@@ -6,17 +6,18 @@
 
 **Users**: エディタとプレビューを並べて執筆・確認するユーザー（ページ編集画面、過去リビジョンの読み取り専用表示）。
 
-**Impact**: `apps/app` のスクロール同期（`ScrollSyncHelper.tsx`）を、純粋関数に切り出した新しい実装に置き換える。変更は `apps/app/src/client/components/PageEditor/` の中に閉じる。`packages/editor`、プレビューの描画、エディタ・プレビューの見た目は変えない。
+**Impact**: `apps/app` のスクロール同期（`ScrollSyncHelper.tsx`）を、純粋関数に切り出した新しい実装に置き換える。あわせて、`PageEditor` がプレビューに付ける末尾の余白を、計測（`useRect`）をやめて CSS のコンテナクエリの単位で付け、画面を開いた直後から付くようにする。変更は `apps/app/src/client/components/PageEditor/` の中に閉じる。`packages/editor`、プレビューの描画、エディタ・プレビューの見た目（余白の高さを含む）は変えない。
 
 ### Goals
 - 中間では画面中央で左右が揃う（Req 1）。
-- 一番上同士・一番下同士が揃い、その間は表示が跳ばない（Req 2, 3, 4.1, 4.2）。
+- 一番上同士・一番下同士が揃い、その間は表示が跳ばない（Req 2.1–2.4, 3, 4.1, 4.2）。
+- 編集画面を開いた直後から、プレビューの最後の内容を上端付近までスクロールできる（Req 2.5）。
 - 図・画像の読み込みなどの描き直しで動いたプレビューの位置を、エディタへ伝えない（Req 4.7）。
 - 1 回の同期の時間が、プレビューのブロックの数によらず現行の実装と同程度（Req 4.8）。
 - 計算は DOM に依存しない純粋関数として単体テストできる。
 
 ### Non-Goals
-- エディタ・プレビューのフォントサイズ・行の高さ・余白の変更。
+- エディタ・プレビューのフォントサイズ・行の高さ・余白の高さの変更。
 - 入力中のカーソル行基準、内容の変更をきっかけにした再同期。
 - 余白を挟んで全域を一致させる方式。
 - 同期の設定 UI。
@@ -32,29 +33,32 @@
 - スクロールイベントを受けて同期先へ書き込むこと、跳ね返りの防止。
 - プレビューでのスクロール操作の検出（プレビュー → エディタの同期を、ユーザーの操作に続くスクロールに限り、操作している間はエディタ → プレビューの同期を止める条件）。
 - `useScrollSync` フックの契約（引数・戻り値は現行と同じ）。
+- `PageEditor` がプレビューに付ける末尾の余白の付け方（高さは現行の「表示領域の高さ − 2em」のまま）。
 
 ### Out of Boundary
 - `packages/editor` の一切（`setDataLine` 拡張、`scrollPastEnd()`、エディタの拡張構成、スタイル）。`setDataLine` が付ける行の目印は今後スクロール同期では読まないが、拡張自体は残す。
 - プレビューの目印を付ける rehype プラグイン（`add-line-number-attribute.ts`）とプレビューの描画。
-- 2 ペインのレイアウト、`PageEditor` / `PageEditorReadOnly` のハンドラの登録方法と 25ms の間引き、末尾の余白の付け方（`scrollPastEnd()`、`pastEndStyle`）。
-- フォント・行の高さ・余白のスタイル。
+- 2 ペインのレイアウト、`PageEditor` / `PageEditorReadOnly` のハンドラの登録方法と 25ms の間引き、エディタの末尾の余白（`scrollPastEnd()`）。
+- フォント・行の高さ・余白の高さのスタイル。
+- `@growi/ui` の `useRect`（`PageEditor` は使わなくなるが、他の呼び出し元のために残す）。
 
 ### Allowed Dependencies
 - `@codemirror/view` の `EditorView`（型のみ import。`apps/app` は既に依存しており、`apps/app` と `packages/editor` はどちらも 6.44.2 に解決される）。使うのは `scrollDOM`、`documentTop`、`lineBlockAt`、`state.doc`。
 - `@growi/editor/dist/client/stores/codemirror-editor` の `useCodeMirrorEditorIsolated`（現行どおり）。
 - プレビューの DOM 上の `has-data-line` クラスと `data-line` 属性（読み取りのみ）。
 - プレビューの本文要素（`previewRef` の要素の最初の子要素 = `Preview` の root）の計算後の `padding-bottom`（読み取りのみ）。
-- プレビューの本文要素への `MutationObserver` と `ResizeObserver`（目印の位置を作り直す合図として使うだけ）。
+- プレビューの本文要素への `MutationObserver`（目印の位置を作り直す合図として使うだけ）と `requestAnimationFrame`（作り直しを同期の外で行うため）。
 - `window` への入力のリスナー（`wheel`・`touchstart`・`touchmove`・`pointerdown`・`keydown` を capture で、`pointerup`・`pointercancel`・`blur`）。フックが登録・解除する。`PageEditor` / `PageEditorReadOnly` の `onScroll` の登録方法は変えない。
 - 純粋関数のモジュール（`types`、`scroll-anchor`、`sync-map`、`compute-target-scroll-top`、`preview-gesture`）は、DOM と CodeMirror のどちらにも依存しない。
 
 ### Revalidation Triggers
 - プレビューの目印の付け方の変更（クラス名・属性名、対象タグ、行番号が 1 始まりであること）。Marp のスライドの目印は 0 始まりで、1 行のずれを許容している（research.md「プレビュー側の目印」）。
 - プレビューに渡す Markdown とエディタの文書とで、行番号がずれる変更（Front Matter の除去など）。
-- 編集画面のペイン構成の変更（スクロールする要素が `previewRef` の要素や `scrollDOM` でなくなる場合）。
-- `scrollPastEnd()` の高さの決め方、または `PageEditor` がプレビューに付ける末尾の余白（`pastEndStyle`）の付け方の変更。末尾の余白は一番下同士を揃える範囲の一部で、余白の中は高さの比率で対応させるので、余白の高さが左右で大きく違うようになると、一番下付近での左右の見え方が変わる。
+- 編集画面のペイン構成の変更（スクロールする要素が `previewRef` の要素や `scrollDOM` でなくなる場合）。`previewRef` の要素はプレビューの余白の高さの基準（`container-type: size`）も兼ねるので、その要素の高さが親から決まらなくなる変更も含む。
+- `scrollPastEnd()` の高さの決め方、または `PageEditor` がプレビューに付ける末尾の余白（`PREVIEW_PAST_END_STYLE`）の高さの変更。末尾の余白は一番下同士を揃える範囲の一部で、余白の中は高さの比率で対応させるので、余白の高さが左右で大きく違うようになると、一番下付近での左右の見え方が変わる。
 - `Preview` の DOM 構造の変更（本文要素が `previewRef` の要素の最初の子要素でなくなる場合）。
 - `useScrollSync` を使う画面の追加、または 25ms の間引きの変更（Req 4.6, 4.8）。
+- スクロールやマウスの位置に応じて、プレビューの本文要素の中の要素の属性・クラス・子要素を書き換える機能の追加（遅延読み込み、ホバーで付け替えるクラスなど。プラグインによるものを含む）。目印の監視の通知になり、スクロールしているだけでフレームごとに目印を読み直すようになる（Req 4.8。research.md の Risks「スクロールしているだけで読み直しが続く」）。
 - プレビューを自動でスクロールさせる機能の追加（ユーザーの操作なしにプレビューの位置を変えるものは、Req 4.7 によりエディタへ伝わらない。伝えるべきものなら、その機能を入力として扱う）。
 - エディタに高さ 0 の行を作る機能（折りたたみ、行を隠すブロックの装飾など）の追加。対応点の列がエディタ側で真に増加するという前提（sync-map）が崩れる。
 
@@ -95,7 +99,7 @@ graph LR
 |-------|------------------|-----------------|-------|
 | Frontend | React（既存） | `useScrollSync` フック | 契約は不変 |
 | Editor | `@codemirror/view` 6.44.2（既存） | 行の位置・内容の末尾の取得 | 読み取り API のみ |
-| Browser API | `MutationObserver` / `ResizeObserver` | プレビューの目印の位置を作り直す合図 | 新しい依存は無い |
+| Browser API | `MutationObserver` / `requestAnimationFrame` | プレビューの目印の位置を作り直す合図と、作り直しを同期の外で行うこと | 新しい依存は無い |
 | Test | Vitest（既存）、Playwright（既存） | 純粋関数とフックのテスト、実ブラウザでの処理時間の確認 | 新しい依存は無い |
 
 ## File Structure Plan
@@ -126,7 +130,7 @@ apps/app/playwright/23-editor/
 
 ### Modified Files
 - `apps/app/src/client/components/PageEditor/ScrollSyncHelper.tsx` — 削除（`scroll-sync/` に置き換え）。
-- `apps/app/src/client/components/PageEditor/PageEditor.tsx` — `useScrollSync` の import 元を `./scroll-sync` に変える。それ以外は変えない。
+- `apps/app/src/client/components/PageEditor/PageEditor.tsx` — `useScrollSync` の import 元を `./scroll-sync` に変える。プレビューの末尾の余白を、`useRect` で測った高さから付けるのをやめ、モジュールの定数 2 つで付ける（`previewRef` の要素に `PREVIEW_CONTAINER_STYLE = { containerType: 'size' }`、`Preview` に `PREVIEW_PAST_END_STYLE = { paddingBottom: 'calc(100cqh - 2em)' }`）。`useRect`・`previewRect`・`pastEndStyle` の `useMemo` を消す（research.md の Decision「プレビューの末尾の余白は CSS のコンテナクエリの単位で付ける」）。それ以外は変えない。
 - `apps/app/src/client/components/PageEditor/PageEditorReadOnly.tsx` — 同上。
 
 ## System Flows
@@ -137,6 +141,7 @@ sequenceDiagram
   participant S as Source pane
   participant H as useScrollSync
   participant G as preview-gesture
+  participant K as preview-marker-cache
   participant M as measure
   participant C as computeTargetScrollTop
   participant T as Target pane
@@ -149,7 +154,13 @@ sequenceDiagram
     H->>G: receivePreviewScroll
     Note over H: 操作に続かない（同期で動いた、描き直しによる位置の調整など）なら、ここで終了する（Req 4.3, 4.7）
   end
-  H->>M: スナップショットを取る（目印の位置は使い回し、プレビューが変わっていれば作り直す）
+  H->>K: 目印を取る（preview-marker-cache。目印の要素は読まない）
+  alt 目印の読み直しを待っている（プレビューが変わった直後）
+    K-->>H: null
+    Note over H: 同期元を覚えて終了する。次のフレームの読み直しの後に、覚えた同期元からこの同期を行う（Req 4.8）
+  end
+  K-->>H: markers
+  H->>M: スナップショットを取る（markers を渡す）
   M-->>H: ScrollSyncSnapshot or null
   H->>C: (snapshot, source)
   C-->>H: 同期先のスクロール量
@@ -183,10 +194,11 @@ sequenceDiagram
 |-------------|---------|------------|-------|
 | 1.1, 1.2 | 中間では中央で揃う（両方向） | scroll-anchor, sync-map, computeTargetScrollTop。1.2 は preview-gesture（プレビューでの操作に続くスクロールだけを同期元にする）と use-scroll-sync を通る | 同期フロー |
 | 1.3 | ブロック内は高さの比率で対応 | sync-map（区間内の線形補間。内容の末尾の点と一番下の点も含む） | — |
-| 1.4 | 見た目を変えない | measure / preview-marker-cache（読み取りと監視のみ）。スタイルのファイルを変更しない（File Structure Plan） | — |
+| 1.4 | 見た目を変えない | measure / preview-marker-cache（読み取りと監視のみ）。スタイルのファイルを変更しない（File Structure Plan）。PageEditor のプレビューの余白は付け方だけを変え、高さ（表示領域の高さ − 2em）は変えない | — |
 | 2.1 | 一番上同士 | scroll-anchor（`s = 0` で基準線 0）、sync-map（先頭点 `{0,0}`）、computeTargetScrollTop | — |
 | 2.2 | 一番下同士 | scroll-anchor（`s ≥ R` で基準線 `scrollHeight`、逆算は `[0, R]`）、sync-map（最後の点 `{editor.scrollHeight, preview.scrollHeight}`）、measure（`R` に末尾の余白を含める） | 同期フロー |
 | 2.3, 2.4 | 端での基準位置の比例移行 | scroll-anchor（`R > H` の端の区間） | — |
+| 2.5 | プレビューの末尾の余白が常に付く | PageEditor のプレビューの余白（`container-type: size` と `calc(100cqh − 2em)`。計測しない） | — |
 | 3.1 | 短い文書は比例 | scroll-anchor（`R ≤ H`） | — |
 | 3.2 | スクロールできる量が 0 の同期先は一番上に置く | scroll-anchor（`R ≤ 0` で `scrollTopForAnchor` が 0）、use-scroll-sync（現在値と 1px 未満の差なら書き込まない） | 同期フロー |
 | 3.3 | 目印が無いときは全体の比率 | sync-map（先頭点・内容の末尾の点・最後の点だけの列） | — |
@@ -196,7 +208,7 @@ sequenceDiagram
 | 4.5 | 準備前は何もしない | measure（null）、use-scroll-sync | 同期フロー |
 | 4.6 | スクロール中も追従 | use-scroll-sync（スクロールイベントごとに同期）。既存の 25ms 間引きを維持（呼び出し側は変更しない）。preview-gesture（押している間と、スクロールが続く間は期限を延ばし、慣性スクロール中も同期を続ける） | 同期フロー |
 | 4.7 | 描き直しで動いたプレビューの位置をエディタへ伝えない | preview-gesture（プレビューでのスクロール操作に続くスクロールかの判定）、use-scroll-sync（入力のリスナーの登録、プレビューのハンドラでの判定） | 同期フロー |
-| 4.8 | 1 回の同期の時間をブロックの数によらず保つ | preview-marker-cache（目印の位置を使い回す）、sync-map（二分探索で必要な区間だけを求め、`editorTopOfLine` の呼び出しを O(log N) に抑える）、measure（目印の要素を読まない） | 同期フロー |
+| 4.8 | 1 回の同期の時間をブロックの数によらず保つ（プレビューが変わった直後も） | preview-marker-cache（目印の位置を使い回し、読み直しは同期の外の次のフレームで、目印 1 つにつき `getClientRects` 1 回）、use-scroll-sync（読み直しを待つ間の同期を、読み直しの後まで遅らせる）、sync-map（二分探索で必要な区間だけを求め、`editorTopOfLine` の呼び出しを O(log N) に抑える）、measure（目印の要素を読まない） | 同期フロー |
 | 5.1 | 両画面で同じ挙動 | use-scroll-sync（`PageEditor` / `PageEditorReadOnly` 共通）、measure（末尾の余白の有無を同じ式で扱う） | — |
 | 5.2 | プレビュー非表示時はエディタに影響しない | measure（プレビューの表示領域の高さが 0 なら null）、use-scroll-sync（null なら書き込まない）。非表示のプレビューではスクロールイベントが起きないので、エディタへは書き込まない | 同期フロー |
 
@@ -211,7 +223,8 @@ sequenceDiagram
 | preview-gesture | 純粋 | プレビューでのスクロール操作の検出 | 4.3, 4.6, 4.7 | State |
 | preview-marker-cache | アダプタ | 目印の位置の使い回しと作り直し | 4.8 | Service |
 | measure | アダプタ | スナップショットを取る | 1.4, 2.2, 4.5, 4.8, 5.1, 5.2 | Service |
-| useScrollSync | フック | イベント処理、入力のリスナー、書き込み | 3.2, 4.3–4.7, 5.1, 5.2 | — |
+| useScrollSync | フック | イベント処理、入力のリスナー、書き込み、目印の読み直しを待つ同期の遅延 | 3.2, 4.3–4.8, 5.1, 5.2 | — |
+| PageEditor のプレビューの余白 | 既存コンポーネントの変更 | プレビューの末尾の余白を CSS で付ける | 2.5 | — |
 
 ### 型（types.ts）
 
@@ -361,19 +374,29 @@ export const isPreviewOperating: (gesture: PreviewGesture, now: number) => boole
 
 ```typescript
 export interface PreviewMarkerCache {
-  /** Normalized markers of `body`, in `root` scroll coordinates. Re-read only after `body` changed. */
-  readonly get: (root: HTMLElement, body: HTMLElement) => readonly LineMarker[];
+  /**
+   * Normalized markers of the preview body, in `root` scroll coordinates.
+   * Never reads marker elements: returns null while a re-read is pending (scheduled for the next frame).
+   */
+  readonly get: (root: HTMLElement) => readonly LineMarker[] | null;
   readonly dispose: () => void;
 }
 
-export const createPreviewMarkerCache: () => PreviewMarkerCache;
+/** `onRefreshed` is called after each re-read. */
+export const createPreviewMarkerCache: (onRefreshed: () => void) => PreviewMarkerCache;
 ```
 
-- 目印の位置はスクロール座標で持つので、スクロールしても変わらない。プレビューの内容か配置が変わったときだけ読み直す。
-- 監視: `get` に渡された本文要素に `MutationObserver`（`subtree`・`childList`・`attributes`・`characterData`）と `ResizeObserver` を付け、通知が来たら「読み直しが要る」印を付ける。入力による描き直し（行番号の変化を含む）、図・画像の読み込み、`<details>` の開閉、ペインの幅の変化はどちらかの通知になる。本文要素が前回と違う要素なら、前の監視を外して付け直し、読み直す。
-- 読み直し: `has-data-line` 要素のうち、`data-line` が正の整数で、表示上の箱を持つ（`getClientRects().length > 0`）ものについて、`top = rect.top − rootRect.top + root.scrollTop` を求め、`normalizeMarkers` に通して持つ。
-- 印が付いていなければ、DOM を読まずに持っている目印を返す。
-- `dispose` で監視を外す。フックがアンマウント時に呼ぶ。
+- 目印の位置はスクロール座標で持つので、スクロールしても変わらない。プレビューの内容か配置が変わったときだけ読み直す。読み直しは同期の外で行い、`get` は目印の要素を読まない（Req 4.8。research.md の Decision「性能の基準と、目印の位置の使い回し」）。
+- 本文要素は `root.firstElementChild`（measure と同じ）。
+- `get` は、次のすべてを満たすときだけ持っている目印を返す（確かめるのは本文要素の位置と大きさの読み取り 1 回だけ）。
+  - 本文要素が、前回読んだときと同じ要素である。
+  - 前回読んだ後に、`MutationObserver` の通知が来ていない。
+  - 本文要素の幅と高さが、前回読んだときと同じである。図・画像の読み込み、`<details>` の開閉、ペインの幅の変化はこれで見つける（`ResizeObserver` は使わない。通知が同期より後のフレームに届くことがあり、同期のときに確かめる方が確実なため）。
+  満たさなければ、読み直しを予約して `null` を返す。
+- 監視: 本文要素に `MutationObserver`（`subtree`・`childList`・`attributes`・`characterData`）を付け、通知が来たら読み直しを予約する。入力による描き直し（行番号の変化を含む）は、大きさが変わらなくてもこれで捉える。本文要素が前回と違う要素なら、前の監視を外して付け直す。
+- 予約: `requestAnimationFrame` で次のフレームに読み直す。予約済みなら重ねない（複数の通知でも読み直しは 1 回）。読み直しの後に `onRefreshed` を呼ぶ。
+- 読み直し: `has-data-line` 要素のうち、`data-line` が正の整数のものについて、`getClientRects()` を 1 回だけ呼ぶ。長さが 0（表示上の箱を持たない）なら除き、そうでなければ最初の矩形で `top = rects[0].top − rootRect.top + root.scrollTop` を求める。`getBoundingClientRect()` は目印の要素には呼ばない。目印の付く要素はブロック要素か `img` なので、最初の矩形の `top` は要素の上端になる（research.md の Decision「性能の基準と、目印の位置の使い回し」）。求めた目印を `normalizeMarkers` に通し、本文要素とその幅・高さとともに持つ。
+- `dispose` で監視を外し、予約を取り消す。フックがアンマウント時に呼ぶ。
 
 #### measure
 
@@ -381,7 +404,7 @@ export const createPreviewMarkerCache: () => PreviewMarkerCache;
 export const measureSnapshot: (
   view: EditorView,
   previewRoot: HTMLElement,
-  markerCache: PreviewMarkerCache,
+  markers: readonly LineMarker[],
 ) => ScrollSyncSnapshot | null;
 ```
 
@@ -393,8 +416,8 @@ export const measureSnapshot: (
   - プレビューの `clientHeight` が 0（画面幅が狭くプレビューが表示されていない）なら、すぐ `null` を返す（Req 5.2）。
   - 本文要素 `body = root.firstElementChild`（`Preview` の root）。無ければ `null`。
   - `contentEnd = bodyRect.bottom − rootRect.top + root.scrollTop − (body の計算後の padding-bottom)`。ページの編集画面では `PageEditor` が本文要素に末尾の余白を付けているので、それを除いた内容の末尾になる。過去リビジョンの表示では余白が 0 なので、同じ式で扱える（Req 5.1）。
-  - `scrollHeight = root.scrollHeight`、`viewportHeight = root.clientHeight`、`markers = markerCache.get(root, body)`。
-- 1 回の同期で読む DOM は、両ペインの要素と本文要素の位置・大きさだけで、目印の要素は読まない（目印を読み直す場合を除く。Req 4.8）。
+  - `scrollHeight = root.scrollHeight`、`viewportHeight = root.clientHeight`、`markers` は呼び出し側（フック）が preview-marker-cache から取って渡す。
+- 1 回の同期で読む DOM は、両ペインの要素と本文要素の位置・大きさだけで、目印の要素は読まない（Req 4.8）。
 - 読み取りだけを行い、DOM・エディタの状態を変更しない。
 - 呼び出し側（フック）は、エディタのインスタンスとプレビューの要素の両方が取れたときだけ呼ぶ。
 
@@ -410,12 +433,14 @@ export const useScrollSync: (
 ```
 
 - 契約は現行と同じ。呼び出し側（`PageEditor`、`PageEditorReadOnly`）は import 元を変えるだけ。
-- 状態（それぞれ `useRef`）: プレビューの `PreviewGesture` と、`PreviewMarkerCache`。書き込みを覚える状態は持たない。
+- 状態（それぞれ `useRef`）: プレビューの `PreviewGesture`、`PreviewMarkerCache`、目印の読み直しを待って遅らせている同期の同期元（`'editor' | 'preview' | null`）。書き込みを覚える状態は持たない。
 - 各ハンドラの手順:
   1. エディタのインスタンスかプレビューの要素が取れなければ終了する（Req 4.5）。
   2. エディタのハンドラ: `isPreviewOperating(gesture, now)` なら終了する（Req 4.3）。プレビューのハンドラ: `receivePreviewScroll(gesture, now)` で状態を更新し、`byUser` が false なら終了する（Req 4.3, 4.7）。
-  3. `measureSnapshot` → `computeTargetScrollTop` で同期先のスクロール量を求める。スナップショットが `null` なら終了する（Req 4.5, 5.2）。
-  4. 同期先の現在の scrollTop と 1px 以上違うときだけ書き込む（Req 3.2, 4.4）。
+  3. `markerCache.get` で目印を取る。`null`（読み直しを待っている）なら、同期元を覚えて終了する（Req 4.8）。
+  4. `measureSnapshot` → `computeTargetScrollTop` で同期先のスクロール量を求める。スナップショットが `null` なら終了する（Req 4.5, 5.2）。
+  5. 同期先の現在の scrollTop と 1px 以上違うときだけ書き込む（Req 3.2, 4.4）。
+- 遅らせた同期（`onRefreshed`）: 覚えた同期元があれば消してから、その同期元について手順 1〜5 を行う。ただし、同期元がプレビューのときは手順 2 を行わない（`receivePreviewScroll` はスクロールイベントごとの判定で、そのイベントはすでに判定を通っている）。同期元がエディタのときは手順 2 を行い、遅らせている間にプレビューの操作が始まっていれば同期しない（Req 4.3）。読み直しの後に本文要素がまた変わっていれば、手順 3 でまた遅らせる。遅らせるのは最大 1 フレームで、間引きの 25ms より短い（Req 4.6）。
 - 入力のリスナー（System Flows「プレビューでのスクロール操作の検出」）を `useEffect` で登録し、`receivePreviewInput` に渡す。アンマウント時に解除し、`PreviewMarkerCache` の `dispose` を呼ぶ。
 
 ## Error Handling
@@ -462,7 +487,7 @@ export const useScrollSync: (
 ### Integration Tests
 ここでの結合テストは、フックと純粋関数を組み合わせて確かめるテストを指す。`scroll-sync/use-scroll-sync.spec.ts` に書き、app-unit プロジェクト（happy-dom を指定）で実行する。MongoDB を使う `*.integ.ts` は作らない。
 
-- **useScrollSync**（`measure` をモックしてスナップショットを与え、ペインの scrollTop を操作する。判定そのものは preview-gesture の単体テストで確かめ、ここではフックが判定どおりに書き込むことを確かめる）:
+- **useScrollSync**（`measure` と `preview-marker-cache` をモックしてスナップショットと目印を与え、ペインの scrollTop を操作する。判定そのものは preview-gesture の単体テストで確かめ、ここではフックが判定どおりに書き込むことを確かめる）:
   - エディタのハンドラでプレビューへ同期し、プレビューで `wheel` を起こした後のプレビューのハンドラでエディタへ同期する（Req 1.1, 1.2）。
   - エディタからプレビューへ書き込んだ後、プレビューでの入力が無いままプレビューのハンドラが呼ばれても、エディタへは書き込まない（Req 4.3）。
   - プレビューからエディタへ書き込んだ後、プレビューを操作している間に、CodeMirror の調整を模して値の違う scrollTop でエディタのハンドラが呼ばれても、プレビューへは書き込まない（Req 4.3）。
@@ -473,34 +498,39 @@ export const useScrollSync: (
   - `keydown` の対象がエディタの中の要素のときは、プレビューでの入力として扱わない（Req 4.7）。
   - フックを呼んだ時点でプレビューの要素が無く、後から要素が付いた場合でも、その要素の中で起きた `wheel` を入力として扱う（呼び出し側の描画の打ち切り）。
   - プレビューの要素で `pointerdown` した後、`pointerup` の代わりに `window` の `blur` が来たら、押している状態が終わる（Req 4.7）。
+  - 目印の読み直しを待っている（`get` が `null`）間のハンドラ呼び出しは書き込まず、`onRefreshed` の後に、覚えた同期元からの同期を書き込む。エディタからの同期を遅らせている間にプレビューで `wheel` が起きたら、`onRefreshed` の後もプレビューへは書き込まない（Req 4.3, 4.8）。
   - アンマウントすると、入力のリスナーと目印の監視が解除される。
   - エディタのインスタンスかプレビューの要素が無いとき、またはスナップショットが取れないとき、どちらにも書き込まない（Req 4.5。表示領域の高さが 0 なら `null` を返す規則そのもの（Req 5.2）は手動スモークで確かめる）。
-- **preview-marker-cache**（`preview-marker-cache.spec.ts`。`getBoundingClientRect` / `getClientRects` を差し替えた happy-dom の要素で確かめる。happy-dom に `ResizeObserver` が無ければモックする）:
-  - 続けて何回 `get` しても、目印の要素の位置は最初の 1 回しか読まない。
-  - 本文要素の子孫の追加・削除・属性の変更、または大きさの変化の通知の後の `get` では、読み直した目印を返す。本文要素が別の要素に替わったときも読み直す。
+- **preview-marker-cache**（`preview-marker-cache.spec.ts`。`getBoundingClientRect` / `getClientRects` を差し替えた happy-dom の要素で確かめる。`requestAnimationFrame` は Vitest の偽のタイマーで進める）:
+  - `get` は目印の要素を読まない。最初の `get` は `null` を返し、次のフレームで 1 回だけ読み直して `onRefreshed` を呼ぶ。その後の `get` は読み直した目印を返し、何回呼んでも目印の要素を読まない。
+  - 本文要素の子孫の追加・削除・属性の変更の後、本文要素の幅か高さが変わった後、本文要素が別の要素に替わった後の `get` は `null` を返し、次のフレームで読み直す。
+  - 同じフレームの中の複数の変化と `get` で、読み直しは 1 回だけ。読み直しでは目印 1 つにつき `getClientRects` を 1 回だけ呼び、`getBoundingClientRect` は呼ばない。
   - `data-line` が正の整数でない要素と、表示上の箱を持たない要素を除く。
-  - `dispose` の後は通知が来ても何もしない。
+  - `dispose` の後は通知が来ても何もせず、予約していた読み直しも行わない。
 
 ### Performance Tests（Req 4.8）
-現行の実装は、1 回の同期で二分探索により O(log N) 個の要素の位置を読む。新しい実装も、目印を読み直す場合を除き、1 回の同期の処理量がブロックの数 N によらない（O(log N)）ことを確かめる。
+現行の実装は、1 回の同期で位置を読む要素は二分探索の O(log N) 個だが、毎回すべての目印を取り直して `data-line` 属性を読むので、処理量は O(N) である（research.md「現行ロジックの計算」）。新しい実装は、プレビューが変わった直後を含めて、1 回の同期の処理量がブロックの数 N によらない（O(log N)）ことを確かめる。O(N) の目印の読み直しは同期の外で、プレビューの変化 1 回につき 1 回までであることを確かめる。
 
 - **処理量（`scroll-sync/scroll-sync-cost.spec.ts`、Vitest・happy-dom、CI で実行）**:
   - 目印の要素を 350 / 1,000 / 5,000 個持つプレビューの DOM と、`lineBlockAt` の呼び出しを数える `mock<EditorView>()` を用意し、`measure` はモックせずにフックのハンドラを呼ぶ。happy-dom では位置と大きさがすべて 0 で、そのままでは `measure` が `null` を返して何も確かめられないので、次を差し替える。
     - 両ペインのスクロール要素（プレビューの要素と、実際の要素にした `scrollDOM`）の `clientHeight`・`scrollHeight`（`Object.defineProperty`）。
     - 目印の要素・本文要素・スクロール要素の `getBoundingClientRect` / `getClientRects`。
     - `EditorView` のモックの `documentTop`・`lineBlockAt`・`state.doc`。
-  - エディタのハンドラを 200 回呼んだ後、プレビューで `wheel` を起こしてからプレビューのハンドラを 200 回呼ぶ（順を逆にすると、プレビューの操作の期限の中でエディタのハンドラが何もしない）。毎回、ペインの scrollTop を変えてから呼び、同期先の scrollTop が書き換わったことを確かめる（同期が実際に走っていることの確認）。
-  - 最初の 1 回の後は、目印の要素の位置を読まない。`lineBlockAt` の呼び出しは 1 回の同期あたり `⌈log2(N + 3)⌉ + 3` 回以内（`mapPosition` の `⌈log2(点の数)⌉ + 2` 回と、measure が内容の末尾を求める 1 回）。
+  - エディタのハンドラを 200 回呼んだ後、プレビューで `wheel` を起こしてからプレビューのハンドラを 200 回呼ぶ（順を逆にすると、プレビューの操作の期限の中でエディタのハンドラが何もしない）。毎回、ペインの scrollTop を変えてから呼び、`requestAnimationFrame` を 1 フレーム進めた後に、同期先の scrollTop が書き換わったことを確かめる（同期が実際に走っていることの確認。読み直しを待って遅れた同期も含む）。途中で 1 回、本文要素の子孫を 1 つ書き換える。
+  - ハンドラの中では、目印の要素の位置を一度も読まない。目印を読むのは、最初の読み直しと、書き換えの後の読み直しの 2 回だけで、どちらもハンドラの外の読み直しの中。`lineBlockAt` の呼び出しは 1 回の同期あたり `⌈log2(N + 3)⌉ + 3` 回以内（`mapPosition` の `⌈log2(点の数)⌉ + 2` 回と、measure が内容の末尾を求める 1 回）。
   - 処理時間はこのテストでは測らない。happy-dom では位置の読み取りに描画の処理が伴わず、差し替えた関数の時間を測るだけになり、並列の CI では揺れも大きいため。処理時間は下の Playwright のテストで測る。
 - **実ブラウザでの処理時間（`apps/app/playwright/23-editor/scroll-sync-performance.spec.ts`、Playwright・Chromium）**:
-  - 見出し・段落・リスト・表・コードブロックを繰り返した Markdown で、ブロックが約 350 個と約 5,000 個のページを作り、編集画面を開く。
-  - 各ペインのスクロール要素にスクロールイベントを同期的に送り（プレビューは先に `wheel` を送る）、ハンドラの実行時間をページの中で `performance.now()` で測る。目印の読み直しが済んだ後に、間引きの間隔より長く間を空けて 100 回ずつ測る。
-  - 5,000 個のページの中央値が、350 個のページの中央値の 2 倍以内（ただし差が 0.2ms 未満なら可）。
-  - 5,000 個のページで、エディタで入力してプレビューが描き直された直後の同期（目印の読み直しを含む）の時間も測って記録する（基準は置かない。research.md の Risks「目印の読み直しのコスト」）。
-- **現行の実装との比較（手動。実装の最初のタスクと最後のタスクで行い、research.md に記録する）**: 上の Playwright のテストを、置き換える前の実装（master）と新しい実装の両方で、Chrome の CPU 4 倍低速化の条件で 350 / 1,000 / 5,000 個のページについて実行する。新しい実装の 1 回の同期の時間の中央値が、各規模で現行の中央値の 2 倍以内（現行が 0.5ms 未満なら 1ms 以内）であること。基準の根拠は research.md の Decision「性能の基準」。
+  - 見出し・段落・リスト・表・コードブロック・画像を繰り返した Markdown で、ブロックが約 350 個・約 1,000 個・約 5,000 個のページを作り、編集画面を開く。画像は、スクロールしているだけで読み直しが続いていないことを確かめるために含める（research.md の Risks「スクロールしているだけで読み直しが続く」）。
+  - 各ペインのスクロール要素の scrollTop を変えてスクロールイベントを同期的に送り（プレビューは先に `wheel` を送る）、送る前後の時間をページの中で `performance.now()` で測る。目印の読み直しを待って同期が遅れた場合は、次のフレームの同期先の書き込みまでの処理時間を、読み直しの時間を除いて足す（同期先の scrollTop が変わったフレームで判断する）。`PageEditor` の 25ms の間引きは最初の呼び出しをその場で実行するので、測った時間に同期の処理が入る。間引きの間隔より長く間を空けて、各方向 100 回ずつ測る。
+  - テストは DOM のイベントと画面の操作、DOM の関数の呼び出しを数えること（`Element.prototype.getClientRects` などを `page.addInitScript` で包む）だけを使い、スクロール同期の実装の内部（モジュール・関数）に触れない。置き換える前の実装（master）でも同じテストがそのまま動き、下の「現行の実装との比較」に使う。
+  - **スクロールを続けているときの同期**: 画像の読み込みが終わった後に測る。1,000 個と 5,000 個のページの中央値が、350 個のページの中央値の 2 倍以内（ただし差が 0.2ms 未満なら可）。測っている間、目印の要素（`.has-data-line`）の `getClientRects` が呼ばれない。
+  - **プレビューが変わった直後の同期**: エディタで 1 文字入力し、プレビューの本文要素が書き換わるのを待ってから、プレビューのスクロールで 1 回同期させて測る。これを 20 回繰り返す。基準は上と同じ（1,000 個と 5,000 個のページの中央値が、350 個のページの中央値の 2 倍以内）。
+  - **目印の読み直しそのもの**: 上の 20 回で、読み直しの時間（同期の外）も測って各規模の中央値を記録する。基準は置かない（research.md の Decision「性能の基準と、目印の位置の使い回し」）。
+- **現行の実装との比較（手動。実装の最初のタスクと最後のタスクで行い、research.md に記録する）**: 上の Playwright のテストを、置き換える前の実装（master）と新しい実装の両方で、Chrome の CPU 4 倍低速化の条件で 350 / 1,000 / 5,000 個のページについて実行する。スクロールを続けているときの同期と、プレビューが変わった直後の同期のそれぞれで、新しい実装の時間の中央値が、各規模で現行の中央値の 2 倍以内（現行が 0.5ms 未満なら 1ms 以内）であること。目印の読み直しそのものの時間も記録する。基準の根拠は research.md の Decision「性能の基準と、目印の位置の使い回し」。
 
 ### E2E/UI Tests（手動スモーク）
 - 長い文書（見出し・段落・リスト・表・画像・コードブロックを含む）で、エディタ・プレビューのそれぞれをスクロールし、中間では中央で同じ箇所が並ぶこと（Req 1）。
+- 編集画面を開いた直後（ウィンドウの大きさを変えずに）、プレビューを一番下までスクロールすると、最後の内容が上端付近に来ること。閲覧モードに戻ってウィンドウの大きさを変え、編集画面に戻った後も同じであること（Req 2.5）。
 - 一番上同士・一番下同士が揃うこと。ページの編集画面で、エディタを一番下までスクロールすると最終行が上端付近に来て、プレビューも一番下まで動き、最後の内容が上端付近に来ること。プレビューを一番下までスクロールしたときも、エディタが一番下まで動くこと（Req 2.1, 2.2）。
 - 長い文書でプレビューを一番下まで一気に飛ばしたとき、エディタが一番下（最終行が上端付近）に止まること（Req 2.2）。ずれが目立つ場合は、research.md の Decision「エディタへの補正は行わない」の Follow-up に従う。
 - 端の移行区間をゆっくりスクロールして、表示が跳ばないこと（Req 4.2）。内容の末尾が見えている辺りから一番下へスクロールしても、相手側が引き戻されないこと（Req 4.1）。
@@ -517,9 +547,8 @@ export const useScrollSync: (
 
 ## Performance & Scalability
 - スクロールイベントは既存の 25ms 間引きのまま。
-- 1 回の同期の処理量: 両ペインの要素・本文要素の位置と大きさの読み取りが定数回、二分探索が O(log N)、`lineBlockAt` が O(log N) 回（1 回あたり O(log L)、L は文書の行数）。現行（二分探索で O(log N) 回の要素の読み取り）と同じ桁に収まる。
-- 目印の読み直しは O(N) の要素の読み取りで、プレビューの内容か配置が変わった後の最初の同期でだけ行う。読み直しが起きるのは次の場合で、それ以外の同期は O(log N) のまま（research.md の Risks「目印の読み直しのコスト」）。
-  - 入力の後に、ユーザーがスクロールを始めた最初の同期。
-  - 文書の末尾で書いていて、改行のたびに CodeMirror がカーソルを表示するためにスクロールする場合。入力ごとにプレビューが描き直されるので、そのたびの同期で読み直す。ただし、そのプレビューの描き直し自体が文書全体の Markdown の変換と描画で O(N) の処理なので、読み直しが入力 1 回あたりの処理の桁を変えることはない。
-  - スクロール中に画像の読み込みなどが続く間。
+- 1 回の同期の処理量: 両ペインの要素・本文要素の位置と大きさの読み取りが定数回、二分探索が O(log N)、`lineBlockAt` が O(log N) 回（1 回あたり O(log L)、L は文書の行数）。現行（位置の読み取りは O(log N) 個だが、毎回すべての目印の属性を読むので O(N)）より、ブロックの数が多いほど小さくなる。
+- 目印の読み直しは O(N) の要素の読み取り（目印 1 つにつき `getClientRects` 1 回）で、同期の外（次のフレーム）で行う。同期は、プレビューが変わった直後も O(log N) のまま（Req 4.8）。読み直しを待つ間の同期は最大 1 フレーム遅れる。読み直しが起きるのは次の場合（research.md の Risks「目印の読み直しのコスト」）。
+  - 入力によるプレビューの描き直しの後。プレビューは `PageEditor` の間引き（100ms の debounce と 150ms の throttle）を経て描き直されるので、キー入力ごとではない。描き直し自体が文書全体の Markdown の変換と描画で O(N) の処理なので、読み直しが入力 1 回あたりの処理の桁を変えることはない。
+  - 図・画像の読み込み、`<details>` の開閉、ペインの幅の変化の後（次の同期が本文要素の大きさの変化を見つけたとき）。
 - 書き込みは 1 回の同期につき同期先への 1 回だけで、補正のための 2 回目の計測は無い。
