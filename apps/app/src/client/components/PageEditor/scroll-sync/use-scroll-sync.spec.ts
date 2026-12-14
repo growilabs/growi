@@ -119,11 +119,14 @@ beforeEach(() => {
   previewPane.el.append(previewContent);
 
   // DOM elements and EditorView do not fit mock()'s deep-partial overrides, so they are attached afterwards.
-  const view = Object.assign(mock<EditorView>(), { scrollDOM: editorPane.el });
+  const view = Object.assign(mock<EditorView>(), {
+    scrollDOM: editorPane.el,
+  } satisfies Partial<EditorView>);
+  type CodeMirrorEditor = NonNullable<CodeMirrorEditorResult['data']>;
   vi.mocked(useCodeMirrorEditorIsolated).mockReturnValue({
-    data: Object.assign(mock<NonNullable<CodeMirrorEditorResult['data']>>(), {
+    data: Object.assign(mock<CodeMirrorEditor>(), {
       view,
-    }),
+    } satisfies Partial<CodeMirrorEditor>),
   });
 
   markersPending = false;
@@ -215,6 +218,16 @@ describe('useScrollSync', () => {
     editorPane.scrollTo(600);
     result.current.scrollEditorHandler();
     expect(previewPane.writes).toEqual([expect.closeTo(1620)]);
+  });
+
+  it('skips a write that differs from the current value by less than 1px', () => {
+    const { result } = renderScrollSync();
+
+    editorPane.scrollTo(1000);
+    previewPane.scrollTo(2500.5);
+    result.current.scrollEditorHandler();
+
+    expect(previewPane.writes).toEqual([]);
   });
 
   it('does not sync a preview scroll to the editor without preview input or after the input has expired', () => {
