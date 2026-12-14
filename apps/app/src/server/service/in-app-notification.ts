@@ -25,7 +25,6 @@ import type {
   HydratedNotification,
   PageLoader,
 } from '~/server/models/in-app-notification';
-import InAppNotificationSettings from '~/server/models/in-app-notification-settings';
 import type { PageModel } from '~/server/models/page';
 import Subscription from '~/server/models/subscription';
 import loggerFactory from '~/utils/logger';
@@ -290,9 +289,10 @@ export class InAppNotificationService {
     pageId: Types.ObjectId,
     targetRuleName: string,
   ): Promise<void> => {
-    const query = { userId };
     const inAppNotificationSettings =
-      await InAppNotificationSettings.findOne(query);
+      await prisma.inappnotificationsettings.findFirst({
+        where: { userId: userId.toString() },
+      });
     if (inAppNotificationSettings != null) {
       const subscribeRule = inAppNotificationSettings.subscribeRules.find(
         (subscribeRule) => subscribeRule.name === targetRuleName,
