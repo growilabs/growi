@@ -9,11 +9,14 @@
 - Boundary Context の Out of scope「`open` (進行中) の Change Proposal の承認・スキップ・破棄の操作と、ページごとの通知設定を変える操作（詳細ページには置かない。承認を行う、Proposal 作成元の画面が持つ）」
 - Boundary Context の Out of scope「`pending` (適用待ち) の Change オペレーションと、全体の状態の `pending` (適用待ち) を Proposal 作成者以外に見せること」（Proposal 承認者には見せるように変える）
 - 「本要件で使う言い方」の「見える Change オペレーション」（Proposal 承認者に返る `pending` の Change オペレーションを足す）
+- 要件 4.1「Proposal 作成者以外のログインしているユーザーに、Change オペレーションの状態にかかわらず「Proposal 作成者に取り消しを依頼」を表示する」（Proposal 承認者が、まだ何も適用されていない Change Proposal を見たときには出さないように変える）
 - 要件 2.12「まだ適用されていない Change オペレーションは、状態と理由だけを表示し、差分と承認の操作を表示しない」
 - 要件 11.7「詳細ページに、ページごとの通知設定を変える操作を置かない」
 - design.md の未決事項 OQ-V3「Proposal 作成者が、詳細ページから `pending` (適用待ち) の Change オペレーションを承認できるようにするか」（Proposal 作成元に Vault や MCP が加わったときに決める、としていた）
 
-`pending` を Proposal 作成者以外に見せない前提で書かれた viewer の要件 1.3・1.8・2.10・11.4・13.4 は、確かめた結果、変えずに成り立つ（理由は requirements.md の「`change-proposal-viewer` に戻すときの対応」）。design の U5・U6 は、設計の段で確かめる。
+`pending` を Proposal 作成者以外に見せない前提で書かれた viewer の要件 1.3・1.8・2.10・11.4・13.4 は、要件の段で確かめた範囲では、変えずに成り立つ（理由は requirements.md の「`change-proposal-viewer` に戻すときの対応」）。ほかの要件のうち、Proposal 作成者以外に見える Change オペレーションが適用済みのものだけだという前提に立つものは、4.1 だけが見つかった。design の U5・U6 と、design の中の同じ前提は、設計の段で確かめる。
+
+umbrella の `change-proposal` の `roadmap.md` の Boundary Strategy（ページごとの通知設定と Proposal 承認者の項目）は、この spec の方針に合わせて書き直した。
 
 `change-proposal-viewer` の Revalidation Triggers のうち、詳細ページの部品の並びと、core の取得の API が Proposal 作成者と Proposal 承認者に返す内容に触れる。
 

@@ -26,11 +26,13 @@
 
 - 要件 1 は、viewer の要件 2.12 を置き換える。
 - 要件 4 は、viewer の要件 11.7 を置き換える。
-- 要件 2・3・5 は、viewer の新しい Requirement 14 として末尾に足す。
-- viewer の「本要件で使う言い方」の「見える Change オペレーション」に、Proposal 承認者には `open` (進行中) の Change Proposal の承認できる Change オペレーションも返る、という項目を足す。「承認できる人」「承認できる Change オペレーション」の言い方も移す。
+- 要件 5.6 は、viewer の要件 4.1 を置き換える。
+- 要件 2・3 と、要件 5 の 5.6 以外は、viewer の新しい Requirement 14 として末尾に足す。
+- viewer の「本要件で使う言い方」の「見える Change オペレーション」を書き直す。「Proposal 作成者以外には `applied`・`reverted`・`revert-refused` だけが返り、全体の状態が `pending` や `partially-applied` と表示されることは無い」という項目は、Proposal 作成者でも Proposal 承認者でもない人についての項目に改める。Proposal 承認者には、それに加えて `open` (進行中) の Change Proposal の承認できる Change オペレーションが返り、それがあるときは全体の状態が `pending` (適用待ち) になる（core の design の全体の状態の決め方）、という項目を足す。「承認できる人」「承認できる Change オペレーション」の言い方も移す。
+- umbrella の `roadmap.md` で `change-proposal-viewer-approval` を挙げている箇所（Boundary Strategy のページごとの通知設定と Proposal 承認者、「残っている作業」、Specs の行）を、`change-proposal-viewer` を指す形に直すか、行を消す。
 - Boundary Context の Out of scope から「`open` (進行中) の Change Proposal の承認・スキップ・破棄の操作と、ページごとの通知設定を変える操作」と「`pending` (適用待ち) の Change オペレーションと、全体の状態の `pending` (適用待ち) を Proposal 作成者以外に見せること」を外し、In scope に移す。代わりに、本 spec の Out of scope にある Proposal 承認者だけの操作を Out of scope に足す。
 
-viewer の要件のうち、`pending` (適用待ち) の Change オペレーションを Proposal 作成者以外に見せない前提で書かれたもの（1.3・1.8・2.10・11.4・13.4）は、Proposal 承認者が詳細ページを見る場合も、そのままで成り立つので変えない。1.3 は core が「見つからない」を返す場合で書かれている。1.8・11.4・13.4 が扱う値と部品は、core が Proposal 承認者に返さない（core の要件 19.8）。2.10 は、Proposal 承認者にも並び順の番号を表示しないことになる。
+viewer の要件のうち、`pending` (適用待ち) の Change オペレーションを Proposal 作成者以外に見せない前提で書かれたもの（1.3・1.8・2.10・11.4・13.4）は、Proposal 承認者が詳細ページを見る場合も、そのままで成り立つので変えない。要件 4（取り消しの依頼）は、4.1 だけが成り立たなくなるので、要件 5.6 で置き換える（4.8 は見られない Change オペレーションについての約束なので、そのまま成り立つ）。1.3 は core が「見つからない」を返す場合で書かれている。1.8・11.4・13.4 が扱う値と部品は、core が Proposal 承認者に返さない（core の要件 19.8）。2.10 は、Proposal 承認者にも並び順の番号を表示しないことになる。
 
 ## Boundary Context
 
@@ -66,7 +68,7 @@ viewer の要件のうち、`pending` (適用待ち) の Change オペレーシ�
 2. When 承認できる人が、新規作成の承認できる Change オペレーションの差分を開いた場合, the Change Proposal Viewer shall 空の本文と変更後の本文の差分を、ページ履歴の差分と同じ見た目で表示する。
 3. When `change-proposal-core` が、承認できる Change オペレーションの元のリビジョンがもう最新でないと返した場合, the Change Proposal Viewer shall その Change オペレーションに、ページが作成のあとに変わっているので、承認しても見送り（`stale`）になることがあると表示する。
 4. If 承認できる Change オペレーションの差分を取得できなかった場合, then the Change Proposal Viewer shall viewer の要件 2.11 と同じく、その Change オペレーションの差分の部分にだけ「表示できない」と表示し、他の表示を続ける。
-5. While Proposal 作成者に返った `pending` (適用待ち) の Change オペレーションを、Proposal 作成者が読み取り専用ユーザーとして見ている場合, the Change Proposal Viewer shall viewer の要件 2.12 のこれまでの振る舞いと同じく、状態と理由だけを表示し、差分と操作を表示しない。
+5. While core が返した `pending` (適用待ち) の Change オペレーションを、読み取り専用ユーザーである Proposal 作成者または Proposal 承認者が見ている場合, the Change Proposal Viewer shall viewer の要件 2.12 のこれまでの振る舞いと同じく、状態と理由だけを表示し、差分と操作を表示しない。
 6. If `change-proposal-core` が見る人に `pending` (適用待ち) の Change オペレーションを返さない場合, then the Change Proposal Viewer shall `pending` の Change オペレーションとその差分を表示せず、あるかどうかも表示しない（viewer の要件 10.1 の約束はそのまま保たれる）。
 
 ### Requirement 2: 詳細ページの承認・スキップ・破棄
@@ -120,3 +122,4 @@ viewer の要件のうち、`pending` (適用待ち) の Change オペレーシ�
 3. The Change Proposal Viewer shall 見る人が承認できる人かどうか、Proposal 作成者か Proposal 承認者かを、`change-proposal-core` が返した見る人の役割とログインの状態、読み取り専用ユーザーかどうかだけで決め、Proposal 承認者の指定を自分では調べない。
 4. The Change Proposal Viewer shall 本 spec で新しく足す文言を、GROWI が対応する 5 言語（英語・日本語・中国語・フランス語・韓国語）すべてで表示する。
 5. The Change Proposal Viewer shall 詳細ページを開いた時点、または操作の結果を受け取った時点で core が返した状態を表示し、ほかの画面やほかの人の操作を開いている詳細ページへすぐには映さない。
+6. Where 見る人が Proposal 作成者ではなく、ログインしていて読み取り専用ユーザーでなく、見る人に返った Change オペレーションに状態が `applied` (適用済み)・`reverted` (取り消し済み)・`revert-refused` (取り消し不可) のものが 1 つ以上ある場合, the Change Proposal Viewer shall 詳細ページに「Proposal 作成者に取り消しを依頼」の操作を、それらの Change オペレーションの状態や戻せるかどうかにかかわらず表示する。見る人に返った Change オペレーションが `pending` (適用待ち) のものだけの場合（まだ何も適用されていない Change Proposal を Proposal 承認者が見る場合）は表示しない。
