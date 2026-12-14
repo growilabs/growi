@@ -506,9 +506,9 @@ export function createVaultReconcileService(
 **Acceptance gate ordering** (target page 1 件の findOne のみ追加 DB I/O):
 1. TargetResolver で `targetPath` を validate → invalid なら invalid-target reject
 2. VaultResilienceLayer.getStatus で bootstrap state 確認 → bootstrap-not-done reject
-3. `pageModel.findOne({ path: targetPath }, { descendantCount: 1, grant: 1, grantedUsers: 1, grantedGroups: 1 }).lean()` で target page 解決
-4. `plannedPageCount = (targetType === 'page') ? 1 : 1 + targetPage.descendantCount` を roleLimit と比較
-5. AclEvaluator で `{ eligibleQuery }` build（count は取らない）
+3. AclEvaluator で `{ eligibleQuery }` build（count は取らない）
+4. `pageModel.findOne({ $and: [eligibleQuery, { path: targetPath }] }, { descendantCount: 1, grant: 1, grantedUsers: 1, grantedGroups: 1 }).lean()` で target page 解決。一般ユーザーが reconcile 対象に含められない target は見つからない扱いになり、存在しない target と同じ invalid-target で拒否する（要件 2.7）
+5. `plannedPageCount = (targetType === 'page') ? 1 : 1 + targetPage.descendantCount` を roleLimit と比較
 6. HistoryStore に `status: pending` insert
 7. `ConcurrencyController.tryRunInBackground` で work dispatch
 
