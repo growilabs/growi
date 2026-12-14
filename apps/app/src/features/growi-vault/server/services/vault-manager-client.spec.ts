@@ -527,12 +527,8 @@ describe('VaultManagerClient', () => {
       expect(sentHeaders.Authorization).toBe(`Bearer ${customSecret}`);
     });
   });
-  // -------------------------------------------------------------------------
-  // getHealth
-  // -------------------------------------------------------------------------
-
   describe('format version header', () => {
-    const expectedHeaders = (call: unknown[]): Record<string, string> =>
+    const sentHeaders = (call: unknown[]): Record<string, string> =>
       (call[1] as RequestInit).headers as Record<string, string>;
 
     it('is sent on composeView, proxyGitRequest and getStorageStats', async () => {
@@ -551,7 +547,7 @@ describe('VaultManagerClient', () => {
 
       expect(mockFetch).toHaveBeenCalledTimes(3);
       for (const call of mockFetch.mock.calls) {
-        expect(expectedHeaders(call)[VAULT_CLIENT_FORMAT_HEADER]).toBe(
+        expect(sentHeaders(call)[VAULT_CLIENT_FORMAT_HEADER]).toBe(
           String(VAULT_PLACEMENT_FORMAT_VERSION),
         );
       }
@@ -571,10 +567,14 @@ describe('VaultManagerClient', () => {
 
       await client.getHealth();
 
-      const headers = expectedHeaders(mockFetch.mock.calls[0]);
+      const headers = sentHeaders(mockFetch.mock.calls[0]);
       expect(headers?.[VAULT_CLIENT_FORMAT_HEADER]).toBeUndefined();
     });
   });
+
+  // -------------------------------------------------------------------------
+  // getHealth
+  // -------------------------------------------------------------------------
 
   describe('getHealth', () => {
     it('returns the health body of GET /health', async () => {

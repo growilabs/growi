@@ -7,3 +7,5 @@ Replace the vault instruction contract types with the placement-based contract: 
 Also add the `VaultApplyRetry` shape and the `VaultManagerHealth` response of vault-manager's `/health`, so that vault-manager and apps/app share one definition.
 
 Also export the constants `VAULT_RECONCILE_SCOPE_KINDS`, `VAULT_RECONCILE_FAILURE_KINDS` and `VAULT_RECONCILE_RUN_STATUSES`, so that the schemas in vault-manager and apps/app list the same enum values.
+
+Also export `VAULT_CLIENT_FORMAT_HEADER`, the header in which apps/app sends its placement format version on every authenticated request to vault-manager.
