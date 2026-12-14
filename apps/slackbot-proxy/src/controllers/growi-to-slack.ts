@@ -35,6 +35,10 @@ import { SectionBlockPayloadDelegator } from '~/services/growi-uri-injector/Sect
 import { ViewInteractionPayloadDelegator } from '~/services/growi-uri-injector/ViewInteractionPayloadDelegator';
 import { InstallerService } from '~/services/InstallerService';
 import loggerFactory from '~/utils/logger';
+import {
+  InvalidResponseUrlError,
+  relayToSlackResponseUrl,
+} from '~/utils/relay-to-slack-response-url';
 
 const logger = loggerFactory('slackbot-proxy:controllers:growi-to-slack');
 
@@ -348,10 +352,15 @@ export class GrowiToSlackCtrl {
     }
 
     try {
-      await axios.post(responseUrl, req.body);
+      await relayToSlackResponseUrl(responseUrl, req.body);
     } catch (err) {
+      if (err instanceof InvalidResponseUrlError) {
+        logger.error(err.message);
+        return res.status(400).send('Failed to respond.');
+      }
       logger.error('Error occurred while request via axios:', err);
-      return res.status(502).send(err.message);
+      // err.message would tell the caller whether the destination is reachable
+      return res.status(502).send('Failed to respond.');
     }
     return res.send();
   }
