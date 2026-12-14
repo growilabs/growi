@@ -345,6 +345,12 @@ growi-vault-manager・growi-vault-gateway・growi-vault-resilience・growi-vault
 - **新規 P26（要件 5.3 と Decision P5 を改めた）**: vault-manager の `/health` の `applyRetry` には、最後の失敗の内容（`lastError`）を載せない。失敗の内容は管理画面だけで見せる（ユーザーが決定）。
   - **根拠**: `/health` は Kubernetes の確認のために認証なしで答える。失敗の内容には、`NamespaceChangeConflictError` のメッセージのように、`user-<userId>-only-me` や `group-<groupId>` の namespace 名と、ページのパスから作ったファイルのパスが入りうる。管理画面は同期の状態の欄（`vault_sync_state.applyRetry`）から読むので、`/health` から外しても見られる内容は変わらない。
 
+## Decision Updates at release planning（2026-12-14）
+
+- **新規 P27（要件 9.6）**: vault-manager 2.x は、この spec より前の GROWI（v8.0）からの内部の要求を、apps/app が付けるヘッダー（`VAULT_CLIENT_FORMAT_HEADER`）が無いことで見分け、組み合わせの説明を付けて 409 で断る。前の種類の指示を諦める理由にも同じ説明を書く（ユーザーが決定）。
+  - **根拠**: v8.0 と 2.x を組み合わせると、2.x は v8.0 の指示をすべて捨て、作り直しが要る状態で clone を断り、v8.0 の作り直しの `reset-all` も捨てるので、v8.0 からは直せない。v8.0 には vault-manager の版を確かめる処理がないので、管理画面にも食い違いが出ない。2.0.0 のイメージは v8.1.0 と同時に公開されるが、`latest` やタグなしでイメージを取る v8.0 の利用者はこの組み合わせになる。v8.0 はもう公開済みで変えられないので、まだ公開していない vault-manager の側で見分ける。v8.0 の管理画面はストレージの統計を取れないと警告を出すので、統計の要求を断れば、v8.0 を変えずに管理画面で異常に気付ける。
+  - **捨てなかった案**: (a) 「最近、前の種類の指示を見た」というプロセスの状態で統計の要求を断る。上げている途中（v8.0 がまだ書いている）や、上げる前に溜まった指示を片付けている間に、v8.1 の管理画面まで警告を出してしまう。要求ごとのヘッダーなら、v8.1 の要求を断ることがない。(b) 起動のときに止める。上げる途中で GROWI v8.1 の移行処理より先に vault-manager が起動すると、正しい組み合わせでも止まる。(c) 合成の要求の形（`reader` が無く `namespaces` がある）だけで見分ける。clone のときにしか見分けられず、管理画面の統計には効かない。
+
 ## Open Questions（2026-12-11）
 
 利用者の判断が要るので、決めずに残す。

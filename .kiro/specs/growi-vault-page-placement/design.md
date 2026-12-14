@@ -367,6 +367,7 @@ stateDiagram-v2
 | 9.3 | wiki の利用を妨げない | PageChangeNotifier, VaultFormatGate | — | — |
 | 9.4 | バージョンの不一致で止め、管理画面に出す | ComposeViewController, HealthController, VaultAdminRoutes | `expectedFormatVersion`, `/health` | 形式の状態 |
 | 9.5 | 作り直しが終わったら反映と clone を始める | BootstrapRunner, VaultReadiness | `decideReadiness` | 形式の状態 |
+| 9.6 | 前の GROWI との組み合わせを断り、理由を返す | ClientFormatGuard, VaultManagerClient, InstructionProcessor | `VAULT_CLIENT_FORMAT_HEADER` | — |
 | 10.1 | 認証・読める namespace・合成・パスの規則を変えない | ReaderNamespaces, VaultViewComposer | `readableNamespaces` | — |
 | 10.2 | 作り直したあとの配置は前の作りが正しく反映した場合と同じ | PlacementRule | `resolvePlacement` | — |
 
@@ -388,6 +389,7 @@ stateDiagram-v2
 | InstructionProcessor / Watcher | vault-manager 入口 | 指示を振り分け、突合を積み直し、再試行の状態を書く | 2.3, 5.1, 5.3, 6.4, 7.4, 9.1 | PagePlacer, ReconcileRunner, VaultFormatGate (P0) | Batch, State |
 | VaultViewComposer / ComposeViewController | vault-manager 入口 | 読む人の情報で合成し、形式が合わないあいだは断る | 9.1, 9.4, 10.1 | ReaderNamespaces (P0) | API |
 | HealthController | vault-manager 入口 | 形式のバージョンと再試行の状態を返す | 5.3, 9.4 | VaultFormatGate, 再試行の状態（プロセスの中）(P1) | API |
+| ClientFormatGuard | vault-manager 入口 | 前の GROWI からの内部の要求を、理由を付けて断る | 9.6 | — | API |
 | PageChangeNotifier | apps/app サービス | イベント → 知らせ | 3.1–3.5, 3.7, 9.3 | InstructionWriter (P0) | Event |
 | InstructionWriter | apps/app サービス | 指示を書く（1 回だけやり直す） | 5.4, 3.7 | vault_instructions (P0) | Service |
 | PageService の `pagesWrittenInBulk` | GROWI 本体 | ページごとのイベントを出さずに書いた経路を知らせの元にする | 3.2–3.4 | — | Event |
@@ -717,6 +719,12 @@ export function loadFormatState(): Promise<void>; // on startup and after the re
 
 #### HealthController（変更）
 - `GET /health` の応答に `formatVersion`（vault-manager が扱う形式のバージョン）、`formatState`（`ready` / `rebuild-required`）、`applyRetry` を足す。どれもプロセスの中に持つ値から返し、DB を読まない（liveness の確認を DB の遅れで落とさないため）。`applyRetry` は、同期の状態の欄と同じ場所・同じ間引きで更新する写しから、最後の失敗の内容（`lastError`）を除いたもの。`/health` は認証なしで答えるので、namespace の名前やページのパスを含みうる失敗の内容は、管理画面（同期の状態の欄を読む）だけで見せる。再試行中でも `status` は `ok`。
+
+#### ClientFormatGuard（新規）
+- apps/app は vault-manager への認証つきの要求すべてに、ヘッダー `VAULT_CLIENT_FORMAT_HEADER`（`@growi/core`）で自分の扱う形式のバージョン（`VAULT_PLACEMENT_FORMAT_VERSION`）を付ける。付けるのは共通のヘッダーを作る 1 か所（`VaultManagerClient` の `buildCommonHeaders`）で、`/health`（認証なし）には付けない。
+- vault-manager は、apps/app が呼ぶ窓口（`/internal/compose-view`、`/internal/git/*`、`/internal/storage-stats`）で、共有の秘密の確認のあとにこのヘッダーを確かめる。無ければ、この spec より前の GROWI からの要求として 409 で断り、本文に「GROWI v8.0 以前の要求であること、vault-manager 2.x には GROWI v8.1 以降が要ること、GROWI v8.0 には vault-manager 1.x を使うこと」を書く。値が vault-manager の形式と違えば、合成の `expectedFormatVersion` と同じく形式の不一致として 409 で断る。運用者が手で呼ぶ `/internal/maintenance/*` には当てない。
+- 前の GROWI は 409 の本文をエラーの内容に含めてログに残し、管理画面はストレージの統計を取れないときの警告を出す（前の GROWI のコードは変えない）。
+- 指示の処理は、前の種類の指示（`upsert`、`bulk-upsert`、`remove`、`rename-prefix`、`reset-all`）を諦めるときの理由（`lastError` とログ）に、同じ組み合わせの説明を書く。上げる前に溜まっていた指示も同じ理由で諦めるが、反映しないことは前と同じなので区別しない。
 
 ### apps/app
 

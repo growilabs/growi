@@ -217,6 +217,16 @@
   - _Depends: 7.1_
   - _Requirements: 10.1_
 
+- [ ] 9. 前の GROWI との組み合わせを、理由を付けて断る
+- [ ] 9.1 apps/app が付ける形式のヘッダーと、vault-manager の確認を足す
+  - `@growi/core` にヘッダーの名前 `VAULT_CLIENT_FORMAT_HEADER` を足し、apps/app の `buildCommonHeaders` で `VAULT_PLACEMENT_FORMAT_VERSION` を付ける（`/health` には付けない）
+  - vault-manager の `/internal/compose-view`、`/internal/git/*`、`/internal/storage-stats` で、共有の秘密の確認のあとにヘッダーを確かめる。無ければ組み合わせの説明を本文にした 409、値が違えば形式の不一致の 409 にする。`/internal/maintenance/*` には当てない
+  - 前の種類の指示（`upsert`、`bulk-upsert`、`remove`、`rename-prefix`、`reset-all`）を諦める理由に、組み合わせの説明を書く
+  - changeset と vault-manager の docker の README に、v8.0 と組み合わせると内部の要求を断ることを書く
+  - 完了の状態: ヘッダーの無い要求が 3 つの窓口で説明つきの 409 になり、ヘッダーのある要求と maintenance は今のまま通り、前の種類の指示の諦める理由に説明が入ることを、テストで確かめている
+  - _Boundary: packages/core の vault の型、apps/app の VaultManagerClient、vault-manager の middlewares・controllers・vault-instruction-processor、.changeset、apps/growi-vault-manager/docker/README.md_
+  - _Requirements: 9.6_
+
 ## Implementation Notes
 - 1.2: `widen` は `pagePath` を新しく作るときだけ書き、既存の文書では「最後に置いたときのパス」を `narrow` まで残す（改名で narrow の前に止まっても、古いパスの配下の突合で見つかるようにするため）。
 - 1.2: `grant` が無い `pages` の文書は、既定値を当てずに `PageRecord.grant` が undefined のまま渡る。前の作りも lean で読んでどこにも置いていなかったので、規則（2.1）は「知らない権限」として配置先なしにし、テストに含める。

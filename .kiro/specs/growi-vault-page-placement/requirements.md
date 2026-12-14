@@ -146,6 +146,7 @@ GROWI Vault は、wiki のページを権限ごとの namespace に分けて置�
 3. While Vault が作り直されていない間, the GROWI Vault shall GROWI の wiki の利用（閲覧、編集、改名、権限の変更など）を妨げない。
 4. If GROWI と vault-manager が、ファイルの配置先の把握のしかたが異なる組み合わせのバージョンで動いている場合, the GROWI Vault shall ページの変更を反映せず、利用者の clone を断り、管理画面にバージョンの不一致を表示する。
 5. When 管理者が作り直しを終えた場合, the GROWI Vault shall ページの変更の反映と、利用者の clone の受け付けを始める。
+6. If この spec の vault-manager が、この spec より前の GROWI と組み合わされた場合, the GROWI Vault shall その GROWI からの内部の要求（ビューの合成、git の取得、ストレージの統計）を断り、組み合わせが合わないことと、合う GROWI と vault-manager のバージョンを、断る理由として返し、その GROWI が書いた指示を諦めるときの理由にも残す。
 
 ### Requirement 10: 変えないこと
 
