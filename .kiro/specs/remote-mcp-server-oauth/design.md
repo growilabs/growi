@@ -1186,6 +1186,7 @@ export const mcpAuth: McpAuth = {
 - `<URL>` は、`buildProtectedResourceMetadataUrl(siteUrl)` が返す、`/.well-known/oauth-protected-resource/_api/v3/mcp` の URL である。
 - `scope` は、`MCP_REQUIRED_SCOPES` を空白でつないだ値である。メタデータの `scopes_supported` と、同じ定数から作る。
 - 本文は、これまでと同じ固定の JSON-RPC エラーである（`respondJsonRpcError` の `unauthorized` と `forbidden`）。理由の詳細を含めない（2.7）。
+- ヘッダーは、自分で組み立てる。SDK の `@modelcontextprotocol/express`（`requireBearerAuth`）と、`@modelcontextprotocol/server` の `bearerAuthChallengeResponse` は使わない。どちらも、認証の前に SDK を読み込むことになり、`remote-mcp-server-route` の「軽い層から SDK に届かない」約束と合わない。`requireBearerAuth` は、失敗のときに自分で応答を書いて終えるので、ルーターの IP 単位の計数とログも通らない（research.md の Decision「`@modelcontextprotocol/express` を使わない」）。形のずれは、テストの中で SDK の関数と突き合わせて防ぐ（Testing Strategy）。
 - リダイレクトしない（2.9）。
 
 #### ProtectedResourceMetadataRoute
@@ -1393,6 +1394,7 @@ export const hashSecret: (secret: string) => string;
 - `PendingConsentStore`: 1 回しか取り出せない。利用者が違う、値が違う、期限切れは `null`。6 件目で最古が消える（4.14）。
 - `navigateAfterLogin`: `/oauth/authorize?…` は読み込み直し、wiki のページのパスは `router.push`、外部の URL は読み込み直さない（11.5）。
 - `respondOAuthChallenge`: 理由ごとの状態とヘッダー（2.2、2.3、2.6）。
+- SDK との突き合わせ: `buildProtectedResourceMetadataUrl` の結果が、SDK の `getOAuthProtectedResourceMetadataUrl` と一致する。`buildProtectedResourceMetadata` の `resource`・`authorization_servers`・`scopes_supported` が、SDK の `buildOAuthProtectedResourceMetadata` と一致する。テストだけが SDK を読み込む。
 
 ### Integration Tests（MongoDB を使う）
 

@@ -57,6 +57,19 @@ umbrella の調査結果（claude.ai の動作、MCP の認可仕様、先行事
   - 401 の `WWW-Authenticate` に `resource_metadata` と `scope` を付けられない。[src]
 - **Implications**: ライブラリが受け持てるのは、パラメータの検証とエラーの形だけである。残りは、ライブラリの外側に書くことになる。自前で書く（Decision「OAuth のライブラリを使わない」）。
 
+### `@modelcontextprotocol/express` と、SDK の Bearer 認証の部品は使えるか
+
+- **Context**: 設計のレビューで、MCP の公式の SDK の Express 用のパッケージを使うかどうかを問われた。設計の調査では、調べていなかった。
+- **Sources Consulted**: `@modelcontextprotocol/express` 2.0.2 の README・型定義・ソース（npm pack で取得して読んだ。実行はしていない）、導入済みの `@modelcontextprotocol/server` 2.4.0 の型定義とソース
+- **Findings**:
+  - `@modelcontextprotocol/express` 2.0.2 は、Apache-2.0、依存は `cors`、peer は `express` と `@modelcontextprotocol/server` `^2.3.0`。導入済みの版と合う。[src]
+  - 公開するのは、リソースサーバーの側の部品だけである: `requireBearerAuth`（Bearer トークンを検証するミドルウェア）、`mcpAuthMetadataRouter`（メタデータを返すルーター）、Host と Origin の検査、`createMcpExpressApp`。**認可サーバー（authorize、token、同意、CIMD）は含まない。** [src]
+  - 中身は、`@modelcontextprotocol/server` が公開する関数の薄い包みである: `verifyBearerToken`、`bearerAuthChallengeResponse`、`buildOAuthProtectedResourceMetadata`、`getOAuthProtectedResourceMetadataUrl`、`oauthMetadataResponse`。これらは、導入済みの 2.4.0 にすでにある。[src]
+  - `requireBearerAuth` は、失敗のときに自分で応答を書いて終える。本文は OAuth のエラーの JSON（`error`、`error_description`）である。[src]
+  - 応答のヘッダーは、`Bearer error="…", error_description="…", scope="…", resource_metadata="…"` の形である。トークンが無いリクエストにも、`error="invalid_token"` を付ける。宛先が違うトークンには、その旨の文面を付ける。[src]
+  - `mcpAuthMetadataRouter` は、メタデータを、ルーターを作る時点で 1 回組み立てる。MCP エンドポイントについてのメタデータは、パスつきの URL だけで返し、ルートの URL では返さない。発行元が https でないと、例外を投げる（環境変数で外せる）。応答に、制限なしの CORS のヘッダーを付ける。[src]
+- **Implications**: 使わない（Decision「`@modelcontextprotocol/express` を使わない」）。
+
 ### 仕様が認可サーバーとリソースサーバーに求めること
 
 - **Context**: メタデータ、応答、検証の内容を決める。
@@ -162,6 +175,22 @@ umbrella の調査結果（claude.ai の動作、MCP の認可仕様、先行事
 - **Rationale**: ライブラリが持たない部分（CIMD、`resource`、`iss`、再利用の検知と猶予、認可コードの再利用での失効、エラー応答のヘッダー）が、この spec の大半である。ライブラリの外側に書くと、処理が 2 か所に分かれる。加えて、ライブラリは、PKCE の検証より前に認可コードを消費する。扱う方式は 2 つだけで、公開クライアントだけを受け付けるので、入力の検証は小さい。
 - **Trade-offs**: パラメータの検証とエラーの形を、自分で書き、仕様に対するテストを自分で揃える。
 - **Follow-up**: 実装のあとに、セキュリティレビューを行う。
+
+### Decision: `@modelcontextprotocol/express` を使わない
+
+- **Context**: MCP エンドポイントの 401 / 403 の応答と、MCP エンドポイントについてのメタデータを、SDK の部品で作れるかどうか。
+- **Alternatives Considered**:
+  1. `@modelcontextprotocol/express` を足し、`requireBearerAuth` と `mcpAuthMetadataRouter` を使う。
+  2. パッケージは足さず、導入済みの `@modelcontextprotocol/server` の関数（`verifyBearerToken`、`bearerAuthChallengeResponse` など）を、認証の差し込み口の中から呼ぶ。
+  3. どちらも使わず、ヘッダーとメタデータを自分で組み立てる。
+- **Selected Approach**: 3。
+- **Rationale**:
+  - 置き換えられるのは、リソースサーバーの側の小さな部分（ヘッダーの組み立て、メタデータの 1 文書）だけである。認可サーバーは、どちらの案でも自分で書く。
+  - 1 は、`remote-mcp-server-route` の作りと合わない。同 spec のルーターは、認証の失敗のあとに、IP 単位の回数を数え、理由をログに残してから、応答を書く（同 spec の 2.12、6.4）。自分で応答を書いて終えるミドルウェアを置くと、この 2 つを通らない。本文も、同 spec が定めた固定の JSON-RPC エラーにならない。
+  - 1 と 2 は、SDK を、認証の前に読み込むことになる。同 spec は、SDK を、認証と回数制限を通ったリクエストで初めて読み込む作りにしていて、軽い層から SDK に届かないことを drift spec で守っている。認証で SDK を使うと、トークンを持たない者のリクエストでも、SDK を読み込む。
+  - `mcpAuthMetadataRouter` は、メタデータを作る時点で固定するので、サイト URL や MCP 連携の切り替えを、再起動なしで反映できない（要件 1.9）。ルートの URL でも返すこと（要件 1.1）と、IP 単位の回数制限（要件 9.4）も、別に書くことになる。
+- **Trade-offs**: ヘッダーの形と、メタデータの URL の組み立てを、自分で保つ。仕様が変わったときに、SDK の更新では追従しない。
+- **Follow-up**: テストの中で、SDK の関数と突き合わせる。メタデータの URL は `getOAuthProtectedResourceMetadataUrl` の結果と、メタデータの文書は `buildOAuthProtectedResourceMetadata` の結果と一致することを確かめる。テストは SDK を読み込んでよいので、遅延ロードの約束に触れない。
 
 ### Decision: 接続先の検査は、既存のライブラリを使う
 
