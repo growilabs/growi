@@ -54,7 +54,6 @@ export class ComposeViewController {
   @(Returns(200).ContentType('application/json'))
   @Returns(400)
   @Returns(401)
-  // 409 comes from ClientFormatGuard (the format version header check).
   @Returns(409)
   @Returns(500)
   @Returns(503)

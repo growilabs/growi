@@ -158,7 +158,7 @@ graph TB
 ```
 packages/core/src/interfaces/vault/
 ├── vault-instruction.ts       # 指示の判別できる union（place-pages / reconcile / rebuild）、指示の種類の一覧、1 回の件数の上限
-├── vault-compose-view.ts      # ビューの合成の受け渡し（読む人の情報と、期待する形式のバージョン）
+├── vault-compose-view.ts      # ビューの合成の受け渡し（読む人の情報）
 ├── vault-reconcile-run.ts     # 新規: 突合の範囲・状態・失敗の理由・記録の形（apps/app が読む）
 ├── vault-format.ts            # 新規: 配置先の一覧の形式のバージョンの定数
 └── index.ts                   # barrel（上の 4 つを公開）
@@ -189,7 +189,7 @@ apps/growi-vault-manager/src/
 │   ├── vault-instruction-watcher.ts   # 変更: 突合と作り直しの指示を、終わるまで列の最後に積み直す
 │   └── vault-view-composer.ts      # 変更: 読む人の情報から namespace を求める
 └── controllers/
-    ├── compose-view-controller.ts  # 変更: 読む人の情報と期待する形式のバージョンを受け取り検証する
+    ├── compose-view-controller.ts  # 変更: 読む人の情報を受け取り検証する
     └── health-controller.ts        # 変更: 形式のバージョン、中身の形式の状態、再試行の状態を返す
 
 apps/app/src/features/growi-vault/server/
