@@ -10,21 +10,17 @@ describe('toBacklinksIndexNotice', () => {
   it.each<[string, IBacklinksIndexState | null, BacklinksIndexNotice]>([
     [
       'no notice when every page is covered',
-      { coverage: 'all', coveredSince: null, hasSkippedPages: false },
+      { coverage: 'all', coveredSince: null },
       null,
     ],
     [
       'partial, naming the boundary, for a partial index',
-      {
-        coverage: 'partial',
-        coveredSince: COVERED_SINCE,
-        hasSkippedPages: false,
-      },
+      { coverage: 'partial', coveredSince: COVERED_SINCE },
       { kind: 'partial', coveredSince: COVERED_SINCE },
     ],
     [
       'building for an index no run has covered',
-      { coverage: 'none', coveredSince: null, hasSkippedPages: false },
+      { coverage: 'none', coveredSince: null },
       { kind: 'building' },
     ],
     // A failed summary read is not evidence of a gap.

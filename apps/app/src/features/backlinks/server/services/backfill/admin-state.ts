@@ -10,7 +10,7 @@ import {
   type BacklinksBackfillState,
 } from '../../../interfaces/page-link-backfill';
 import type { BackfillJobRow } from '../../models/parse-backfill-job-row';
-import { toBacklinksIndexCoverage } from './panel-state';
+import { toBacklinksIndexState } from './panel-state';
 import {
   type BackfillCoverage,
   backfillPageFilter,
@@ -41,7 +41,7 @@ export const toBacklinksBackfillJobState = (
   if (!isJobStatus(job.status)) {
     throw new Error(`unknown backfill job status: ${job.status}`);
   }
-  const { coverage, coveredSince } = toBacklinksIndexCoverage(job);
+  const { coverage, coveredSince } = toBacklinksIndexState(job);
   return {
     status: job.status,
     stopRequested: job.stopRequested,

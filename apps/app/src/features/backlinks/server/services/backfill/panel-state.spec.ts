@@ -1,20 +1,20 @@
+import type { IBacklinksIndexState } from '../../../interfaces/backlink';
 import {
-  type BacklinksIndexCoverage,
   type BacklinksIndexJobRow,
-  toBacklinksIndexCoverage,
+  toBacklinksIndexState,
 } from './panel-state';
 
 const COVERED_SINCE = new Date('2026-03-01T12:00:00.000Z');
 
-describe('toBacklinksIndexCoverage', () => {
+describe('toBacklinksIndexState', () => {
   it('reads a missing job document as not built', () => {
-    expect(toBacklinksIndexCoverage(null)).toEqual({
+    expect(toBacklinksIndexState(null)).toEqual({
       coverage: 'none',
       coveredSince: null,
     });
   });
 
-  it.each<[string, BacklinksIndexJobRow, BacklinksIndexCoverage]>([
+  it.each<[string, BacklinksIndexJobRow, IBacklinksIndexState]>([
     [
       'never run',
       { coverage: 'none', coveredSince: null },
@@ -36,6 +36,6 @@ describe('toBacklinksIndexCoverage', () => {
       { coverage: 'all', coveredSince: null },
     ],
   ])('summarizes a job %s', (_label, row, expected) => {
-    expect(toBacklinksIndexCoverage(row)).toEqual(expected);
+    expect(toBacklinksIndexState(row)).toEqual(expected);
   });
 });

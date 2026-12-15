@@ -44,7 +44,6 @@ const mockBacklinks = (
 const FULL_INDEX: IBacklinksIndexState = {
   coverage: 'all',
   coveredSince: null,
-  hasSkippedPages: false,
 };
 
 const responseOf = (
@@ -256,7 +255,6 @@ describe('BacklinksPanel', () => {
         data: responseOf([{ pageId: 'p-a', path: '/foo' }], [], {
           coverage: 'partial',
           coveredSince: new Date(2026, 2, 1, 15, 42).toISOString(),
-          hasSkippedPages: false,
         }),
         isLoading: false,
       });
@@ -277,7 +275,6 @@ describe('BacklinksPanel', () => {
         data: responseOf([], [], {
           coverage: 'none',
           coveredSince: null,
-          hasSkippedPages: false,
         }),
         isLoading: false,
       });

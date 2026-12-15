@@ -57,11 +57,7 @@ describe('useSWRxBacklinks', () => {
     const response: IBacklinkResponse = {
       backlinks: backlinksOf('/foo', '/bar'),
       linkTargets,
-      indexState: {
-        coverage: 'all',
-        coveredSince: null,
-        hasSkippedPages: false,
-      },
+      indexState: { coverage: 'all', coveredSince: null },
     };
     mockApiv3Get.mockResolvedValue({ data: response });
 
