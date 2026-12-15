@@ -22,7 +22,8 @@ import { createApplierTestKit } from '../../services/proposal-applier.test-kit';
 import { readChangeProposalSettings } from '../../services/settings';
 import { createChangeProposalAdminRouter } from '.';
 
-const TEST_IP = '10.0.0.172';
+const FIXTURE_IP = '10.0.0.172';
+const TEST_IP_PREFIX = '2001:db8:30e4::';
 const PREFIX = '/cp-admin-settings-routes-integ';
 const MOUNT_PATH = '/_api/v3/change-proposal-settings';
 const ADMIN_USERNAME = 'cpAdminSettingsAdmin';
@@ -63,10 +64,12 @@ describe('change-proposal admin settings routes', () => {
   let admin: HydratedDocument<IUserHasId>;
   let currentUser: IUserHasId | undefined;
   let service: ChangeProposalService;
+  let testIp: string;
+  const testIps: string[] = [];
   const kit = createApplierTestKit({
     getCrowi: () => crowi,
     prefix: PREFIX,
-    ip: TEST_IP,
+    ip: FIXTURE_IP,
     usernames: {
       requester: 'cpAdminSettingsRequester',
       subscriber: 'cpAdminSettingsSubscriber',
@@ -79,15 +82,14 @@ describe('change-proposal admin settings routes', () => {
     currentUser = user;
   };
 
-  const get = () =>
-    request(app).get(MOUNT_PATH).set('X-Forwarded-For', TEST_IP);
+  const get = () => request(app).get(MOUNT_PATH).set('X-Forwarded-For', testIp);
 
   const put = (body: object) =>
-    request(app).put(MOUNT_PATH).set('X-Forwarded-For', TEST_IP).send(body);
+    request(app).put(MOUNT_PATH).set('X-Forwarded-For', testIp).send(body);
 
   const activities = () =>
     prisma.activities.findMany({
-      where: { ip: TEST_IP, endpoint: MOUNT_PATH },
+      where: { ip: testIp, endpoint: MOUNT_PATH },
     });
 
   // A refused update leaves only the attempt row, never the settings update action.
@@ -134,7 +136,7 @@ describe('change-proposal admin settings routes', () => {
     };
     addCustomFunctionToResponse(responseHelpers);
     app = express();
-    // Activity rows carry req.ip; the suite's rows are found and removed by TEST_IP.
+    // Activity rows carry req.ip, which lets this fixture isolate each test's rows.
     app.set('trust proxy', true);
     app.use(express.json());
     app.use((req: express.Request & { user?: IUserHasId }, res, next) => {
@@ -157,8 +159,14 @@ describe('change-proposal admin settings routes', () => {
 
   beforeEach(async () => {
     currentUser = undefined;
+    // A failed request records its attempt after responding. An earlier test's
+    // write can land after this hook, so each test gets a different request IP.
+    testIp = `${TEST_IP_PREFIX}${(testIps.length + 1).toString(16)}`;
+    testIps.push(testIp);
     await resetSettings();
-    await prisma.activities.deleteMany({ where: { ip: TEST_IP } });
+    await prisma.activities.deleteMany({
+      where: { ip: testIp, endpoint: MOUNT_PATH },
+    });
   });
 
   afterEach(() => {
@@ -174,6 +182,9 @@ describe('change-proposal admin settings routes', () => {
       },
       { removeIfUndefined: true },
     );
+    await prisma.activities.deleteMany({
+      where: { ip: { in: testIps }, endpoint: MOUNT_PATH },
+    });
     await mongoose.model('User').deleteMany({ username: ADMIN_USERNAME });
     await kit.tearDown();
   }, 60_000);
