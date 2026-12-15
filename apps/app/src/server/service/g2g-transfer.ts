@@ -51,6 +51,7 @@ import {
 import { configManager } from './config-manager';
 import type { ConfigKey } from './config-manager/config-definition';
 import { exportService } from './export';
+import { ExportAlreadyRunningError } from './export-already-running-error';
 import {
   canSelectSessions,
   invalidateSessionsExcept,
@@ -1122,7 +1123,10 @@ export class G2GTransferPusherService implements Pusher {
 
       zipFileStream = createReadStream(zipFilePath);
     } catch (err) {
-      logger.error(err);
+      // A refusal because another export is running is logged by the caller as a refusal.
+      if (!(err instanceof ExportAlreadyRunningError)) {
+        logger.error(err);
+      }
       socket?.emit('admin:g2gProgress', {
         mongo: G2G_PROGRESS_STATUS.ERROR,
         attachments: G2G_PROGRESS_STATUS.PENDING,

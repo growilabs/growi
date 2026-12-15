@@ -26,6 +26,8 @@ import {
 } from '~/server/crowi/setup-models';
 import type UserEvent from '~/server/events/user';
 import {
+  G2G_IMPORT_SETTINGS_INVALID_ERROR_CODE,
+  G2G_MIXED_IMPORT_MODES_ERROR_CODE,
   G2G_MONGO_COLLECTION_IMPORT_FAILURE_ERROR_CODE,
   G2G_PARSE_FAILED_ERROR_CODE,
   G2G_PROTECTED_COLLECTION_ERROR_CODE,
@@ -78,8 +80,11 @@ describe('receive route POST / records the destination-side outcome', () => {
   let zipPath: string;
   let transferKeyValue: string;
 
-  const writeArchiveZip = async (): Promise<string> => {
-    const target = path.join(tmpDir, 'g2g-destination-metrics.zip');
+  const writeArchiveZip = async (
+    fileName: string,
+    documentsByCollection: Record<string, readonly object[]>,
+  ): Promise<string> => {
+    const target = path.join(tmpDir, fileName);
     const archive = archiver('zip');
     const output = createWriteStream(target);
     const written = new Promise<void>((resolve, reject) => {
@@ -92,7 +97,13 @@ describe('receive route POST / records the destination-side outcome', () => {
     archive.append(JSON.stringify({ version: getGrowiVersion() }), {
       name: 'meta.json',
     });
-    archive.append(JSON.stringify([ARCHIVE_USER]), { name: 'users.json' });
+    for (const [collectionName, documents] of Object.entries(
+      documentsByCollection,
+    )) {
+      archive.append(JSON.stringify(documents), {
+        name: `${collectionName}.json`,
+      });
+    }
     await archive.finalize();
     await written;
 
@@ -101,18 +112,22 @@ describe('receive route POST / records the destination-side outcome', () => {
 
   const postArchive = (
     collectionsField = JSON.stringify(['users']),
+    {
+      optionsMap = { users: { mode: ImportMode.insert } },
+      archivePath = zipPath,
+    }: {
+      optionsMap?: Record<string, { mode: ImportMode }>;
+      archivePath?: string;
+    } = {},
   ): request.Test =>
     request(app)
       .post('/')
       .set(X_GROWI_TRANSFER_KEY_HEADER_NAME, transferKeyValue)
       .field('collections', collectionsField)
-      .field(
-        'optionsMap',
-        JSON.stringify({ users: { mode: ImportMode.insert } }),
-      )
+      .field('optionsMap', JSON.stringify(optionsMap))
       .field('operatorUserId', OPERATOR_USER_ID)
       .field('uploadConfigs', JSON.stringify({}))
-      .attach('transferDataZipFile', zipPath);
+      .attach('transferDataZipFile', archivePath);
 
   // The route records in its `finally`, after the response has gone out and the
   // received archive has been deleted, so the answer can arrive first.
@@ -167,7 +182,9 @@ describe('receive route POST / records the destination-side outcome', () => {
     transferKeyValue = TransferKey.parse(keyString).key;
 
     // The route deletes multer's uploaded copy, never this source.
-    zipPath = await writeArchiveZip();
+    zipPath = await writeArchiveZip('g2g-destination-metrics.zip', {
+      users: [ARCHIVE_USER],
+    });
   }, 120_000);
 
   beforeEach(() => {
@@ -266,6 +283,51 @@ describe('receive route POST / records the destination-side outcome', () => {
     expect(response.status).toBe(400);
     expect(response.body.errors[0].code).toBe(
       G2G_PROTECTED_COLLECTION_ERROR_CODE,
+    );
+    expect(importCollections).not.toHaveBeenCalled();
+    await requestSettled();
+    expect(recordG2GTransfer).not.toHaveBeenCalled();
+  });
+
+  test('records nothing when the import-method assignment mixes replacing and appending', async () => {
+    const importCollections = vi.spyOn(receiverService, 'importCollections');
+
+    const response = await postArchive(JSON.stringify(['users', 'comments']), {
+      optionsMap: {
+        users: { mode: ImportMode.flushAndInsert },
+        comments: { mode: ImportMode.insert },
+      },
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body.errors[0].code).toBe(
+      G2G_MIXED_IMPORT_MODES_ERROR_CODE,
+    );
+    expect(importCollections).not.toHaveBeenCalled();
+    await requestSettled();
+    expect(recordG2GTransfer).not.toHaveBeenCalled();
+  });
+
+  test('records nothing when the import method is not allowed for a collection in the archive', async () => {
+    const importCollections = vi.spyOn(receiverService, 'importCollections');
+    // `pages` may never be a plain insert; the destination finds that out only after it
+    // has unzipped the archive and seen the collection in it.
+    const archivePath = await writeArchiveZip(
+      'g2g-destination-metrics-pages.zip',
+      { users: [ARCHIVE_USER], pages: [] },
+    );
+
+    const response = await postArchive(JSON.stringify(['users', 'pages']), {
+      optionsMap: {
+        users: { mode: ImportMode.insert },
+        pages: { mode: ImportMode.insert },
+      },
+      archivePath,
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body.errors[0].code).toBe(
+      G2G_IMPORT_SETTINGS_INVALID_ERROR_CODE,
     );
     expect(importCollections).not.toHaveBeenCalled();
     await requestSettled();
