@@ -263,6 +263,26 @@ describe('Page', () => {
         expect(bool).toEqual(false);
       });
     });
+
+    describe('with an id that is not a single page id', () => {
+      test('should return false for an array mixing an accessible and an inaccessible page', async () => {
+        const user = await User.findOne({ email: 'anonymous1@example.com' });
+        const publicPage = await Page.findOne({ path: '/grant/public' });
+        const ownerPage = await Page.findOne({ path: '/grant/owner' });
+
+        const bool = await Page.isAccessiblePageByViewer(
+          [publicPage.id, ownerPage.id],
+          user,
+        );
+        expect(bool).toEqual(false);
+      });
+      test('should return false for a query operator object', async () => {
+        const user = await User.findOne({ email: 'anonymous1@example.com' });
+
+        const bool = await Page.isAccessiblePageByViewer({ $ne: null }, user);
+        expect(bool).toEqual(false);
+      });
+    });
   });
 
   describe('.findPage', () => {
