@@ -557,7 +557,7 @@ export const useSWRxSearchHistories: (
 - キーは `isEnabled ? '/search-history' : null`。`isEnabled` は `SearchModal` の `isSearchHistoryEnabled`（ログインの有無と表示中のページから決めた値、8.6, 8.7）。
 - fetcher は `search-history-api` の `getSearchHistories()` を使い、keyword が Date に変換されない経路で一覧を受け取る。
 - `SearchModalSubstance` はモーダルを開くたびにマウントされる。SWR のオプションに `revalidateOnMount: true` を明示し、グローバルの SWR 設定に左右されずに、開いた時点の最新を取得する（8.3）。
-- `remove(id)` は `mutate(deleteFn, { optimisticData: (current) => (current ?? []).filter((h) => h._id !== id), rollbackOnError: true, populateCache: false, revalidate: false })` を使う（10.5, 10.6）。`optimisticData` は関数の形にし、呼び出し時点のキャッシュを基準にする（続けて削除したときに、前の削除が巻き戻らないように）。
+- `remove(id)` は `mutate(deleteFn, { optimisticData: (_committed, displayed) => (displayed ?? []).filter((h) => h._id !== id), rollbackOnError: true, populateCache: false, revalidate: false })` を使う（10.5, 10.6）。`optimisticData` は関数の形にし、画面に出ている一覧（第 2 引数）を基準にする（続けて削除したときに、前の削除が巻き戻らないように）。第 1 引数は使わない（理由と、並行した削除の既知の制限は research.md の「楽観的な削除には SWR の `mutate` オプションを使う」を参照）。
 
 #### search-menu-index（`client/utils/search-menu-index.ts`）
 
