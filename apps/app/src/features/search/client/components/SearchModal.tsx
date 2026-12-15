@@ -76,35 +76,26 @@ const SearchModalSubstance = (props: Props): JSX.Element => {
   const searchHistoryCount = searchHistories?.length ?? 0;
 
   // The single delete path, shared by the delete button and the Delete key
-  const handleDelete = useCallback(
-    (
-      history: ISearchHistory,
-      highlightedIndex: number | null,
-      setHighlightedIndex: (index: number | null) => void,
-    ) => {
-      const deletedPosition = visibleSearchHistories.findIndex(
-        (visible) => visible._id === history._id,
-      );
-      removeSearchHistory(history._id).catch(() => {
-        toastError(t('search_history.delete_failed'));
-      });
-      setHighlightedIndex(
-        nextHighlightedIndexAfterDelete(
-          highlightedIndex,
-          searchHistoryStartIndex + deletedPosition,
-          searchHistoryStartIndex,
-          Math.min(searchHistoryCount - 1, SEARCH_HISTORY_DISPLAY_LIMIT),
-        ),
-      );
-    },
-    [
-      removeSearchHistory,
-      searchHistoryCount,
-      searchHistoryStartIndex,
-      t,
-      visibleSearchHistories,
-    ],
-  );
+  const handleDelete = (
+    history: ISearchHistory,
+    highlightedIndex: number | null,
+    setHighlightedIndex: (index: number | null) => void,
+  ) => {
+    const deletedPosition = visibleSearchHistories.findIndex(
+      (visible) => visible._id === history._id,
+    );
+    removeSearchHistory(history._id).catch(() => {
+      toastError(t('search_history.delete_failed'));
+    });
+    setHighlightedIndex(
+      nextHighlightedIndexAfterDelete(
+        highlightedIndex,
+        searchHistoryStartIndex + deletedPosition,
+        searchHistoryStartIndex,
+        Math.min(searchHistoryCount - 1, SEARCH_HISTORY_DISPLAY_LIMIT),
+      ),
+    );
+  };
 
   const changeSearchTextHandler = useCallback((searchText: string) => {
     setSearchInput(searchText);
@@ -198,8 +189,10 @@ const SearchModalSubstance = (props: Props): JSX.Element => {
                   if (history == null) {
                     return;
                   }
-                  e.nativeEvent.preventDownshiftDefault = true;
                   e.preventDefault();
+                  if (e.repeat) {
+                    return;
+                  }
                   handleDelete(history, highlightedIndex, setHighlightedIndex);
                 }}
               />

@@ -58,7 +58,7 @@ export const deleteSearchHistoryHandlersFactory = (
     // No excludeReadOnlyUser: this changes only the user's own histories, not page content (see search-history design.md).
     ...validator,
     apiV3FormValidator,
-    // No addActivity: the search API already records ACTION_SEARCH_PAGE (see search-history design.md).
+    // No addActivity: this removes only the user's own private history and touches no shared content (see search-history design.md).
     async (req: Req, res: ApiV3Response) => {
       const { user } = req;
       assert(

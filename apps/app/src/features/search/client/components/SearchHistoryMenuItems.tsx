@@ -39,7 +39,10 @@ export const SearchHistoryMenuItems = (props: Props): JSX.Element | null => {
           getItemProps={getItemProps}
           item={{ type: 'search', keyword: history.keyword }}
         >
-          <span className="material-symbols-outlined fs-4 me-3 p-0">
+          <span
+            className="material-symbols-outlined fs-4 me-3 p-0"
+            aria-hidden="true"
+          >
             history
           </span>
           <span className="text-break me-auto">{history.keyword}</span>
@@ -58,7 +61,9 @@ export const SearchHistoryMenuItems = (props: Props): JSX.Element | null => {
               onDelete(history);
             }}
           >
-            <span className="material-symbols-outlined fs-5">close</span>
+            <span className="material-symbols-outlined fs-5" aria-hidden="true">
+              close
+            </span>
           </button>
         </SearchMenuItem>
       ))}

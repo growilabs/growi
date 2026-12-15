@@ -20,6 +20,7 @@ import { SEARCH_HISTORY_KEYWORD_MAX_LENGTH } from '../../../utils/search-history
 import {
   listSearchHistories,
   recordSearchHistory,
+  removeSearchHistory,
 } from '../../services/search-history';
 import { createSearchHistoryRouter } from '.';
 
@@ -31,6 +32,7 @@ vi.mock('../../services/search-history', async (importOriginal) => {
     ...actual,
     listSearchHistories: vi.fn(actual.listSearchHistories),
     recordSearchHistory: vi.fn(actual.recordSearchHistory),
+    removeSearchHistory: vi.fn(actual.removeSearchHistory),
   };
 });
 
@@ -341,6 +343,26 @@ describe('search-history routes (integration)', () => {
           .post('/search-history')
           .set('Authorization', bearer(writeToken))
           .send({ keyword: 'alpha' });
+
+        expect(response.status).toBe(500);
+        expect(errorSpy).toHaveBeenCalledWith(
+          expect.objectContaining({ err: failure }),
+          expect.any(String),
+        );
+      } finally {
+        errorSpy.mockRestore();
+      }
+    });
+
+    it('answers DELETE with 500 and logs the error object', async () => {
+      const failure = new Error('prisma is down');
+      vi.mocked(removeSearchHistory).mockRejectedValueOnce(failure);
+      const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => {});
+
+      try {
+        const response = await request(app)
+          .delete(`/search-history/${new mongoose.Types.ObjectId()}`)
+          .set('Authorization', bearer(writeToken));
 
         expect(response.status).toBe(500);
         expect(errorSpy).toHaveBeenCalledWith(

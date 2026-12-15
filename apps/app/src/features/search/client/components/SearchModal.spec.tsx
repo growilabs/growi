@@ -785,11 +785,46 @@ describe('SearchModal search history recording', () => {
       expect(screen.queryByText('first')).toBeNull();
       expect(screen.getByText('second')).toBeTruthy();
       expect(activeOptionText()).toContain('second');
-      expect(getInput().value).toBe('');
       expect(mocks.setSearchKeyword).not.toHaveBeenCalled();
       expect(mocks.routerPush).not.toHaveBeenCalled();
       expect(recordedKeywords()).toEqual([]);
       expect(status().isOpened).toBe(true);
+    });
+
+    it('leaves a spaces-only input unchanged when deleting a history', async () => {
+      renderOpenedModal();
+      await screen.findByText('first');
+      typeKeyword('  ');
+      getInput().focus();
+      getInput().setSelectionRange(0, 0);
+      await userEvent.keyboard('{ArrowDown}{ArrowDown}');
+      expect(activeOptionText()).toContain('first');
+
+      await userEvent.keyboard('{Delete}');
+
+      expect(mocks.apiv3Delete).toHaveBeenCalledWith('/search-history/h1');
+      expect(getInput().value).toBe('  ');
+    });
+
+    it('deletes only one history and keeps a spaces-only input unchanged while the key is held down', async () => {
+      renderOpenedModal();
+      await screen.findByText('first');
+      typeKeyword('  ');
+      getInput().focus();
+      getInput().setSelectionRange(0, 0);
+      await userEvent.keyboard('{ArrowDown}{ArrowDown}');
+
+      // fireEvent returns false when the event was default-prevented
+      const results = [
+        fireEvent.keyDown(getInput(), { key: 'Delete' }),
+        fireEvent.keyDown(getInput(), { key: 'Delete', repeat: true }),
+        fireEvent.keyDown(getInput(), { key: 'Delete', repeat: true }),
+      ];
+
+      expect(results).toEqual([false, false, false]);
+      expect(mocks.apiv3Delete).toHaveBeenCalledTimes(1);
+      expect(mocks.apiv3Delete).toHaveBeenCalledWith('/search-history/h1');
+      expect(getInput().value).toBe('  ');
     });
 
     it('deletes no history while the search method item is highlighted', async () => {
