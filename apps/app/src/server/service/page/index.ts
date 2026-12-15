@@ -1319,12 +1319,14 @@ class PageService implements IPageService {
       }
     }
 
+    // Before the redirect insert, whose failure the caller skips (see backlinks
+    // research.md, subtree-events decision).
+    // Optional 4th arg: subscribers that only read (pages, user) are unaffected.
+    this.pageEvent.emit('updateMany', pages, user, rename);
+
     await prisma.pageredirects.createManyIgnoringDuplicates(
       pageRedirectsToCreate,
     );
-
-    // Optional 4th arg: subscribers that only read (pages, user) are unaffected.
-    this.pageEvent.emit('updateMany', pages, user, rename);
   }
 
   private async renameDescendantsV4(
@@ -1376,11 +1378,12 @@ class PageService implements IPageService {
       }
     }
 
+    // Before the redirect insert, as in renameDescendants.
+    this.pageEvent.emit('updateMany', pages, user, rename);
+
     await prisma.pageredirects.createManyIgnoringDuplicates(
       pageRedirectsToCreate,
     );
-
-    this.pageEvent.emit('updateMany', pages, user, rename);
   }
 
   private async renameDescendantsWithStream(

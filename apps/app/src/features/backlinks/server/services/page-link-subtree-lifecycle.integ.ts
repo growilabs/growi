@@ -285,6 +285,36 @@ describe('Backlinks B3.5 (subtree lifecycle integration)', {
     }, WAIT_OPTIONS);
   });
 
+  // The rename logs the failed redirect insert and carries on, so the moved pages must
+  // already have been announced by then.
+  it("re-resolves a moved page's relative link even when the descendants' redirects fail to insert (3.1, 3.2)", async () => {
+    const ancestor = await createPage('/rn-a');
+    const sibling = await createPage('/rn-a/sibling', {
+      parent: ancestor._id,
+    });
+    const child = await createPage('/rn-a/child', {
+      parent: ancestor._id,
+      body: '[to sibling](./sibling)',
+    });
+    crowi.events.page.emit('create', child);
+    await waitForOutboundCount(child._id, 1);
+
+    const redirectInsert = vi
+      .spyOn(prisma.pageredirects, 'createManyIgnoringDuplicates')
+      .mockRejectedValue(new Error('redirect insert failed'));
+    try {
+      await renameRecursivelyAndSettle(ancestor, `${PREFIX}/rn-b`);
+    } finally {
+      redirectInsert.mockRestore();
+    }
+
+    await vi.waitFor(async () => {
+      expect(await outboundRows(child._id)).toEqual([
+        { toPath: `${PREFIX}/rn-b/sibling`, toPageId: sibling._id.toString() },
+      ]);
+    }, WAIT_OPTIONS);
+  });
+
   // A page with no descendants: only the renamed page itself is re-extracted. A relative link
   // resolves against the page's directory, so the rename must change the parent to move it.
   it("re-resolves the renamed page's own relative link on a rename (3.1, 3.2)", async () => {

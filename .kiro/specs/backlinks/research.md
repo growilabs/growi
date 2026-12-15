@@ -52,8 +52,9 @@
 ### Page lifecycle events — how to stay in sync without touching PageService
 
 - **Context**: Requirements 3.1–3.3 and 5–6 require the index to react to create/update/delete.
-  The design subscribes to the event bus rather than editing `PageService`. The one exception is
-  the `copyDescendants` event B3.5 adds to the duplicate module (see the subtree-events decision).
+  The design subscribes to the event bus rather than editing `PageService`. The exceptions are
+  B3.5's: the `copyDescendants` event it adds to the duplicate module, and the rename's `updateMany`
+  emit it moves before the redirect insert (see the subtree-events decision).
 - **Sources Consulted**:
   - `apps/app/src/server/events/page.ts` (PageEvent extends EventEmitter)
   - `apps/app/src/server/crowi/index.ts:248-255` (`this.events.page = new PageEvent(this)`)
@@ -248,8 +249,8 @@
      only the subtree's top page (the v4 duplicate sends a bare `{ path }`), so every event costs a
      subtree query; it also fires on recursive delete, revert and "overwrite scopes of all
      descendants", which need no re-extraction; and a non-recursive v4 rename does not emit it, so
-     that page's relative links would stay stale. Its only advantage, no `PageService` change, holds
-     for the rename half of alternative 1 too.
+     that page's relative links would stay stale. Its only advantage is that it needs no
+     `PageService` change.
   3. Accept the gap. Rejected: the backfill cannot repair it. Copies get `updatedAt = now`, and a
      run walks only pages older than the coverage boundary (nothing once coverage is `all`), so
      the copies would stay out of backlinks until each was edited, with nothing to show why.
@@ -258,7 +259,13 @@
   in `updateMany` do not matter. `copyDescendants` carries only the copies the batch stored, and is
   emitted right after the insert, before the progress record and the tag copy: the recovery of an
   interrupted duplicate neither continues nor deletes the copy, so a stored copy announced only
-  after a step that failed would never be indexed.
+  after a step that failed would never be indexed. The rename's `updateMany` follows the same
+  rule: `renameDescendants` and `renameDescendantsV4` emit it right after the path update, before
+  the redirect insert. That insert can fail, the caller logs the error and moves on to the next
+  batch, and a resumed rename skips the pages already moved, so a batch announced after it would
+  never be re-extracted. growi-vault reads the same event and does not depend on the redirects.
+  A failure of the path update itself still throws before the emit; the pages an ordered
+  `bulkWrite` moved before the failing one are then not announced.
 - **No body-size cap, unlike the backfill (160 KiB)**: the live queue rests after every page in
   proportion to its extraction time (`restMsFor`; 4× the work at the default 20% duty), so stalls
   never run back to back. The worst stall during a subtree drain is one extraction of its largest

@@ -180,8 +180,9 @@ extraction and resolution for all of them as one unit; there is no separable "na
     syncDescendantsDelete) — B5.7. The service also subscribes `revert` (restore), which re-enqueues
     an upsert of the restored page (`page-link-service.ts`; unit-covered in `page-link-service.spec.ts`,
     integration-covered in `page-link-delete-lifecycle.integ.ts`)
-  - B3.5 extends this subscription with `rename`, `updateMany` and `copyDescendants`, and adds the
-    `copyDescendants` emit to the duplicate module: the one page-service change of this feature
+  - B3.5 extends this subscription with `rename`, `updateMany` and `copyDescendants`, adds the
+    `copyDescendants` emit to the duplicate module, and moves the rename's `updateMany` emit before
+    the redirect insert: the page-service changes of this feature
   - Done when creating and editing a page through the app changes `PageLink` rows accordingly
     (verified by B1.15's lifecycle integration test)
   - _Requirements: 3.1, 3.2_
@@ -727,11 +728,14 @@ Independent of B4/B5.
     can still fail: the recovery of an interrupted duplicate keeps the pages inserted so far, so a
     copy announced only after those steps would stay out of backlinks for good. `duplicate` does not
     help: it carries the *source* page and fires before the descendants are copied.
-  - Rename: subscribe to the events a rename already emits, with no `PageService` change. `rename`
+  - Rename: subscribe to the events a rename already emits. `rename`
     (`{ page, oldPath, newPath, user }`) carries the renamed page, on v5 and v4, recursive or not;
     `updateMany` (`pages, user, extras`) carries each batch of descendants the rename moved, still at
     their old paths. Enqueue the renamed page, and each non-empty page of a batch (an empty page has
-    no body and never resolves by path)
+    no body and never resolves by path). `renameDescendants` and `renameDescendantsV4` emit
+    `updateMany` right after the path update, before the redirect insert: that insert can still
+    fail, the caller logs and skips the error, and a resumed rename skips the pages already moved,
+    so a batch announced only after it would never be re-extracted
   - Every listener only enqueues ids on the coalescing upsert queue, so each page runs the full
     `handlePageUpsert` (outbound and inbound) from its current path and body at drain time. Each
     catches and logs its own errors: `emit` is synchronous, so a throw would reach the operation
@@ -751,7 +755,8 @@ Independent of B4/B5.
     location; and a test of `copyDescendantBatch` shows that the event carries exactly the stored
     copies, including when the batch fails after the insert
   - _Requirements: 3.1, 3.2_
-  - _Boundary: PageService (the duplicate module's `copyDescendants` event), PageLinkService_
+  - _Boundary: PageService (the duplicate module's `copyDescendants` event, the order of the
+    rename's `updateMany` emit), PageLinkService_
   - _Depends: B1.12_
 
 - [x] B3.6 Add the admin start, state, stop and resume endpoints

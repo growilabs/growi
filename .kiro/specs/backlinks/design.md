@@ -65,8 +65,10 @@ schema to build them on connect, and deploy never runs `prisma db push`).
 ### Out of Boundary
 
 - Emitting page-lifecycle events, and the page create/update/delete/rename logic itself
-  (consumed read-only via `crowi.events.page`). The one exception is the `copyDescendants` event
-  that the duplicate module emits for backlinks (B3.5): no existing event carries the copies' ids.
+  (consumed read-only via `crowi.events.page`). The exceptions are B3.5's: the `copyDescendants`
+  event that the duplicate module emits for backlinks (no existing event carries the copies' ids),
+  and the rename's `updateMany` emit, moved before the redirect insert so that a failed insert
+  cannot drop it.
 - The grant/permission model and its condition generator (consumed via the shared viewer/grant
   filter — `PageQueryBuilder.addViewerCondition` / `generateGrantCondition`, as `findByIdsAndViewer`
   also does).
@@ -284,6 +286,8 @@ apps/app/src/features/backlinks/
   `apps/app/src/server/events/page.ts` — **(B3.5)** emit `copyDescendants` with a
   `PageCopyDescendantsEvent` (`{ pageIds }`) for each batch of copies a recursive duplicate stores
   (v5 and v4 both copy through `copyDescendantBatch`).
+- `apps/app/src/server/service/page/index.ts` — **(B3.5)** `renameDescendants` and
+  `renameDescendantsV4` emit `updateMany` before the redirect insert, not after it.
 - `apps/app/prisma/schema.prisma` — **(B3)** the `pagelinkbackfilljobs` model and its stored
   `requestedScope` type; the run over skipped pages adds `skippedPageEntries`,
   `skippedRunStartedAt`, `skippedRunOverCapUntil` and the scope's `ignoreSizeCap`.
