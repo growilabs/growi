@@ -68,7 +68,7 @@ export const setup = (crowi) => {
 
   const validator = {
     retrieveRevisions: [
-      query('pageId').isMongoId().withMessage('pageId is required'),
+      query('pageId').isString().isMongoId().withMessage('pageId is required'),
       query('offset')
         .if((value) => value != null)
         .isInt({ min: 0 })
@@ -79,7 +79,7 @@ export const setup = (crowi) => {
         .withMessage('You should set less than 100 or not to set limit.'),
     ],
     retrieveRevisionById: [
-      query('pageId').isMongoId().withMessage('pageId is required'),
+      query('pageId').isString().isMongoId().withMessage('pageId is required'),
       param('id').isMongoId().withMessage('id is required'),
     ],
   };
@@ -165,8 +165,6 @@ export const setup = (crowi) => {
       }
 
       try {
-        const page = await Page.findOne({ _id: pageId });
-
         const appliedAt = await getAppliedAtForRevisionFilter();
 
         const paginationOption = {};
@@ -178,7 +176,7 @@ export const setup = (crowi) => {
         }
 
         const queryCondition = {
-          pageId: page._id.toString(),
+          pageId,
           ...(appliedAt != null && { createdAt: { gt: appliedAt } }),
         };
 

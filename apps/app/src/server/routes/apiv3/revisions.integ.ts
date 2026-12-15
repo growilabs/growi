@@ -1,6 +1,7 @@
 /**
- * Regression test for GET /revisions/:id — the access check must be scoped
- * to the revision actually fetched, not only to the `pageId` query param.
+ * Regression tests for GET /revisions/:id and GET /revisions/list — the
+ * access check must be scoped to the page whose revisions are actually
+ * returned, not only to whatever the `pageId` query param matches.
  *
  * Real MongoDB (Page/User) + real Prisma (revisions) + the real route
  * handler exported from ./revisions. Only accessTokenParser / login-required
@@ -35,13 +36,15 @@ vi.mock('~/server/middlewares/login-required', () => ({
 const WORKER_ID = process.env.VITEST_WORKER_ID ?? '1';
 const ACCESSIBLE_PATH = `/revisions-integ-accessible-${WORKER_ID}`;
 const PRIVATE_PATH = `/revisions-integ-private-${WORKER_ID}`;
+const LATER_ACCESSIBLE_PATH = `/revisions-integ-later-accessible-${WORKER_ID}`;
+const ALL_PATHS = [ACCESSIBLE_PATH, PRIVATE_PATH, LATER_ACCESSIBLE_PATH];
 const MOUNT_PATH = '/revisions';
 
 interface AuthorizedRequest extends Request {
   user?: IUserHasId;
 }
 
-describe('GET /revisions/:id — revision must belong to the checked pageId', () => {
+describe('GET /revisions — returned revisions must belong to the access-checked page', () => {
   let crowi: Crowi;
   let app: express.Application;
   let testUser: IUserHasId;
@@ -51,6 +54,7 @@ describe('GET /revisions/:id — revision must belong to the checked pageId', ()
   let accessibleRevisionId: string;
   let privatePageId: string;
   let privateRevisionId: string;
+  let laterAccessiblePageId: string;
 
   function getRevision(
     revisionId: string,
@@ -61,13 +65,21 @@ describe('GET /revisions/:id — revision must belong to the checked pageId', ()
     return request(app).get(`${MOUNT_PATH}/${revisionId}`).query({ pageId });
   }
 
+  function listRevisions(
+    pageId: string | string[],
+    user: IUserHasId | undefined,
+  ) {
+    currentUser = user;
+    return request(app).get(`${MOUNT_PATH}/list`).query({ pageId });
+  }
+
   let currentUser: IUserHasId | undefined;
 
   beforeAll(async () => {
     crowi = await getInstance();
     const { Page, User } = crowi.models;
 
-    await Page.deleteMany({ path: { $in: [ACCESSIBLE_PATH, PRIVATE_PATH] } });
+    await Page.deleteMany({ path: { $in: ALL_PATHS } });
 
     testUser = await User.create({
       name: 'Revisions Integ User',
@@ -93,7 +105,16 @@ describe('GET /revisions/:id — revision must belong to the checked pageId', ()
       creator: otherUser._id,
       lastUpdateUser: otherUser._id,
     });
+    // Created after the private page: a multi-id page lookup returns the
+    // older document first, so this is the decoy that pairs with it.
+    const laterAccessiblePage = await Page.create({
+      path: LATER_ACCESSIBLE_PATH,
+      grant: PageGrant.GRANT_PUBLIC,
+      creator: testUser._id,
+      lastUpdateUser: testUser._id,
+    });
     accessiblePageId = String(accessiblePage._id);
+    laterAccessiblePageId = String(laterAccessiblePage._id);
     privatePageId = String(privatePage._id);
 
     const accessibleRevision = await prisma.revisions.create({
@@ -136,11 +157,13 @@ describe('GET /revisions/:id — revision must belong to the checked pageId', ()
 
   afterAll(async () => {
     await prisma.revisions.deleteMany({
-      where: { pageId: { in: [accessiblePageId, privatePageId] } },
+      where: {
+        pageId: {
+          in: [accessiblePageId, privatePageId, laterAccessiblePageId],
+        },
+      },
     });
-    await crowi.models.Page.deleteMany({
-      path: { $in: [ACCESSIBLE_PATH, PRIVATE_PATH] },
-    });
+    await crowi.models.Page.deleteMany({ path: { $in: ALL_PATHS } });
     await crowi.models.User.deleteMany({
       _id: { $in: [testUser._id, otherUser._id] },
     });
@@ -182,5 +205,37 @@ describe('GET /revisions/:id — revision must belong to the checked pageId', ()
     expect(JSON.stringify(res.body)).not.toContain(
       'PRIVATE-PAGE-BODY-MUST-NOT-LEAK',
     );
+  });
+
+  describe('GET /revisions/list', () => {
+    it('rejects multiple pageId values instead of listing a page other than the access-checked one', async () => {
+      const res = await listRevisions(
+        [laterAccessiblePageId, privatePageId],
+        testUser,
+      );
+
+      expect(res.status).toBe(400);
+      expect(JSON.stringify(res.body)).not.toContain(
+        'PRIVATE-PAGE-BODY-MUST-NOT-LEAK',
+      );
+    });
+
+    it('lists the revisions of an accessible page', async () => {
+      const res = await listRevisions(accessiblePageId, testUser);
+
+      expect(res.status).toBe(200);
+      expect(res.body.data.revisions.map((r) => r.body)).toEqual([
+        'ACCESSIBLE-PAGE-BODY',
+      ]);
+    });
+
+    it('rejects a page the viewer cannot access', async () => {
+      const res = await listRevisions(privatePageId, testUser);
+
+      expect(res.status).toBe(403);
+      expect(JSON.stringify(res.body)).not.toContain(
+        'PRIVATE-PAGE-BODY-MUST-NOT-LEAK',
+      );
+    });
   });
 });
