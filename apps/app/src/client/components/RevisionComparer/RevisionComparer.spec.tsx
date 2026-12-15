@@ -41,6 +41,10 @@ describe('RevisionComparer word wrap toggle', () => {
     window.localStorage.clear();
   });
 
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('does not wrap the diff until the button is pressed', () => {
     renderComparer();
 
@@ -69,6 +73,44 @@ describe('RevisionComparer word wrap toggle', () => {
 
     expect(wordWrapButton()).toHaveAttribute('aria-pressed', 'true');
     expect(isDiffWrapped()).toBe('true');
+  });
+
+  it('stays unwrapped the next time when the choice was turned back off', () => {
+    const { unmount } = renderComparer();
+    fireEvent.click(wordWrapButton());
+    fireEvent.click(wordWrapButton());
+    unmount();
+
+    renderComparer();
+
+    expect(wordWrapButton()).toHaveAttribute('aria-pressed', 'false');
+    expect(isDiffWrapped()).toBe('false');
+  });
+
+  it('shows the diff unwrapped and still toggles when storage cannot be read', () => {
+    vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
+      throw new DOMException('denied', 'SecurityError');
+    });
+
+    renderComparer();
+    expect(isDiffWrapped()).toBe('false');
+
+    fireEvent.click(wordWrapButton());
+    expect(wordWrapButton()).toHaveAttribute('aria-pressed', 'true');
+    expect(isDiffWrapped()).toBe('true');
+  });
+
+  it('still toggles when the choice cannot be saved', () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    renderComparer();
+
+    fireEvent.click(wordWrapButton());
+    expect(isDiffWrapped()).toBe('true');
+
+    fireEvent.click(wordWrapButton());
+    expect(isDiffWrapped()).toBe('false');
   });
 
   it('offers no toggle when there is no diff to show', () => {

@@ -63,16 +63,26 @@ export const RevisionComparer = (props: RevisionComparerProps): JSX.Element => {
   const [isWordWrapEnabled, setWordWrapEnabled] = useState(false);
   const wordWrapButtonRef = useRef<HTMLButtonElement>(null);
 
+  // Reading or writing localStorage throws when the browser denies storage or the
+  // quota is full; the preference is optional, so the toggle keeps working without it.
   useEffect(() => {
-    setWordWrapEnabled(
-      window.localStorage.getItem(WORD_WRAP_STORAGE_KEY) === 'true',
-    );
+    try {
+      setWordWrapEnabled(
+        window.localStorage.getItem(WORD_WRAP_STORAGE_KEY) === 'true',
+      );
+    } catch {
+      // keep the default
+    }
   }, []);
 
   const toggleWordWrap = () => {
     const isEnabled = !isWordWrapEnabled;
     setWordWrapEnabled(isEnabled);
-    window.localStorage.setItem(WORD_WRAP_STORAGE_KEY, String(isEnabled));
+    try {
+      window.localStorage.setItem(WORD_WRAP_STORAGE_KEY, String(isEnabled));
+    } catch {
+      // the choice lasts until the comparer is closed
+    }
   };
 
   const generateURL = (pathName: string) => {
@@ -119,42 +129,40 @@ export const RevisionComparer = (props: RevisionComparerProps): JSX.Element => {
             <UncontrolledTooltip target={wordWrapButtonRef} fade={false}>
               {t('page_history.wrap_long_lines')}
             </UncontrolledTooltip>
-          </>
-        )}
 
-        {!isNodiff && (
-          <Dropdown
-            className="grw-copy-dropdown align-self-center"
-            isOpen={dropdownOpen}
-            toggle={() => toggleDropdown()}
-          >
-            <DropdownToggle className="btn-copy">
-              <span className="material-symbols-outlined">content_paste</span>
-            </DropdownToggle>
-            <DropdownMenu strategy="fixed" end>
-              {/* Page path URL */}
-              <CopyToClipboard text={generateURL(currentPagePath) ?? ''}>
-                <DropdownItem className="px-3">
-                  <DropdownItemContents
-                    title={t('copy_to_clipboard.Page URL', { ns: 'commons' })}
-                    contents={generateURL(currentPagePath)}
-                  />
-                </DropdownItem>
-              </CopyToClipboard>
-              {/* Permanent Link URL */}
-              <CopyToClipboard text={generateURL(currentPageId) ?? ''}>
-                <DropdownItem className="px-3">
-                  <DropdownItemContents
-                    title={t('copy_to_clipboard.Permanent link', {
-                      ns: 'commons',
-                    })}
-                    contents={generateURL(currentPageId)}
-                  />
-                </DropdownItem>
-              </CopyToClipboard>
-              <DropdownItem divider className="my-0"></DropdownItem>
-            </DropdownMenu>
-          </Dropdown>
+            <Dropdown
+              className="grw-copy-dropdown align-self-center"
+              isOpen={dropdownOpen}
+              toggle={() => toggleDropdown()}
+            >
+              <DropdownToggle className="btn-copy">
+                <span className="material-symbols-outlined">content_paste</span>
+              </DropdownToggle>
+              <DropdownMenu strategy="fixed" end>
+                {/* Page path URL */}
+                <CopyToClipboard text={generateURL(currentPagePath) ?? ''}>
+                  <DropdownItem className="px-3">
+                    <DropdownItemContents
+                      title={t('copy_to_clipboard.Page URL', { ns: 'commons' })}
+                      contents={generateURL(currentPagePath)}
+                    />
+                  </DropdownItem>
+                </CopyToClipboard>
+                {/* Permanent Link URL */}
+                <CopyToClipboard text={generateURL(currentPageId) ?? ''}>
+                  <DropdownItem className="px-3">
+                    <DropdownItemContents
+                      title={t('copy_to_clipboard.Permanent link', {
+                        ns: 'commons',
+                      })}
+                      contents={generateURL(currentPageId)}
+                    />
+                  </DropdownItem>
+                </CopyToClipboard>
+                <DropdownItem divider className="my-0"></DropdownItem>
+              </DropdownMenu>
+            </Dropdown>
+          </>
         )}
       </div>
 

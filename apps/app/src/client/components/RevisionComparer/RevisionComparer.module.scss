@@ -18,8 +18,16 @@
   :global(.btn.btn-word-wrap) {
     @include btn-muted.colorize(bs.$gray-500);
 
+    // The pressed state stays on screen, so it takes the body color instead of the
+    // faint hover color of the muted button.
     &:global(.active) {
-      --bs-btn-active-bg: rgba(#{bs.to-rgb(bs.$gray-500)}, 0.2);
+      --bs-btn-active-color: var(--bs-body-color);
+      --bs-btn-active-bg: rgba(var(--bs-body-color-rgb), 0.12);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--bs-body-color);
+      outline-offset: 2px;
     }
   }
 
