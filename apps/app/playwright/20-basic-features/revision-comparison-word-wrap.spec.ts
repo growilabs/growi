@@ -12,13 +12,18 @@ const longLine = (label: string): string =>
 
 const unchanged = Array.from({ length: 12 }, (_, i) => `unchanged line ${i}`);
 
-// Two hunks: a changed long line followed by a short one, a line only the target
-// has, a line only the source has, and (after the unchanged block) a line that is
-// long on the target side only.
+// Two hunks. The first has a changed long line followed by a short one, an empty
+// line, a line only the source has and a line only the target has; the unchanged
+// lines around those two keep diff2html from pairing them as one replacement. The
+// second has a line that is long on the target side only.
 const sourceBody = [
   longLine('changed'),
   'short line after the changed one',
+  '',
+  'kept line A',
   longLine('removed in the target'),
+  'kept line B',
+  'kept line C',
   ...unchanged,
   'short in the source',
   '',
@@ -27,7 +32,11 @@ const sourceBody = [
 const targetBody = [
   longLine('changed in the target'),
   'short line after the changed one',
+  '',
+  'kept line A',
+  'kept line B',
   longLine('added in the target'),
+  'kept line C',
   ...unchanged,
   longLine('long in the target only'),
   '',
@@ -82,6 +91,7 @@ test.describe('Word wrap in the revision comparison', () => {
       path: `/revision-comparison-word-wrap-${testInfo.project.name.replace('/', '-')}-${testInfo.retry}`,
       body: sourceBody,
     });
+    createdPage = source;
     createdPage = await updatePage(request, source, targetBody);
 
     await page.goto(
@@ -90,6 +100,11 @@ test.describe('Word wrap in the revision comparison', () => {
     const toggle = page.getByRole('button', { name: 'Wrap long lines' });
     await expect(toggle).toHaveAttribute('aria-pressed', 'false');
     await expect(page.locator('.d2h-diff-table')).toHaveCount(2);
+    // each side has an empty row facing a line that only the other side has
+    const emptyRow = 'td.d2h-code-side-linenumber.d2h-emptyplaceholder';
+    const sides = page.locator('.d2h-file-side-diff');
+    await expect(sides.first().locator(emptyRow)).not.toHaveCount(0);
+    await expect(sides.last().locator(emptyRow)).not.toHaveCount(0);
 
     const unwrapped = await measureLayout(page);
     expect(unwrapped.overflowingLines).toBeGreaterThan(0);
