@@ -6,6 +6,7 @@ import { computeTargetScrollTop } from './compute-target-scroll-top';
 import { measureSnapshot } from './measure';
 import {
   isPreviewOperating,
+  NO_PREVIEW_GESTURE,
   type PreviewGesture,
   type PreviewInput,
   receivePreviewInput,
@@ -16,8 +17,6 @@ import {
   type PreviewMarkerCache,
 } from './preview-marker-cache';
 import type { ScrollSide } from './types';
-
-const INITIAL_GESTURE: PreviewGesture = { state: 'none' };
 
 /** Returns false when the sync has to wait for the markers to be re-read. */
 const syncTarget = (
@@ -55,7 +54,7 @@ export const useScrollSync = (
     viewRef.current = view;
   }, [view]);
 
-  const gestureRef = useRef<PreviewGesture>(INITIAL_GESTURE);
+  const gestureRef = useRef<PreviewGesture>(NO_PREVIEW_GESTURE);
   const markerCacheRef = useRef<PreviewMarkerCache | null>(null);
   const deferredSourceRef = useRef<ScrollSide | null>(null);
 

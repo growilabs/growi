@@ -14,7 +14,7 @@ export type PreviewInput =
 export const INPUT_GRACE_MS = 300;
 export const SCROLL_CONTINUE_MS = 150;
 
-const NONE: PreviewGesture = { state: 'none' };
+export const NO_PREVIEW_GESTURE: PreviewGesture = { state: 'none' };
 const HOLDING: PreviewGesture = { state: 'holding' };
 
 const activeUntil = (
@@ -36,7 +36,7 @@ export const receivePreviewInput = (
       return HOLDING;
     case 'pointer-up':
       return gesture.state === 'holding'
-        ? activeUntil(NONE, now + INPUT_GRACE_MS)
+        ? activeUntil(NO_PREVIEW_GESTURE, now + INPUT_GRACE_MS)
         : gesture;
     case 'wheel':
     case 'touch':
@@ -47,23 +47,6 @@ export const receivePreviewInput = (
   }
 };
 
-/** Decides whether a preview scroll follows the user's own operation on the preview. */
-export const receivePreviewScroll = (
-  gesture: PreviewGesture,
-  now: number,
-): { readonly byUser: boolean; readonly next: PreviewGesture } => {
-  if (gesture.state === 'holding') {
-    return { byUser: true, next: gesture };
-  }
-  if (gesture.state === 'active' && now <= gesture.until) {
-    return {
-      byUser: true,
-      next: activeUntil(gesture, now + SCROLL_CONTINUE_MS),
-    };
-  }
-  return { byUser: false, next: NONE };
-};
-
 /** True while the user is operating the preview: holding, or within the active deadline. */
 export const isPreviewOperating = (
   gesture: PreviewGesture,
@@ -71,3 +54,20 @@ export const isPreviewOperating = (
 ): boolean =>
   gesture.state === 'holding' ||
   (gesture.state === 'active' && now <= gesture.until);
+
+/** Decides whether a preview scroll follows the user's own operation on the preview. */
+export const receivePreviewScroll = (
+  gesture: PreviewGesture,
+  now: number,
+): { readonly byUser: boolean; readonly next: PreviewGesture } => {
+  if (!isPreviewOperating(gesture, now)) {
+    return { byUser: false, next: NO_PREVIEW_GESTURE };
+  }
+  return {
+    byUser: true,
+    next:
+      gesture.state === 'active'
+        ? activeUntil(gesture, now + SCROLL_CONTINUE_MS)
+        : gesture,
+  };
+};
