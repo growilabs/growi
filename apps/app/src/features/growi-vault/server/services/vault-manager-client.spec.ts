@@ -2,6 +2,11 @@ import { Readable } from 'node:stream';
 import type {
   ComposeViewResponse,
   StorageStatsResponse,
+  VaultManagerHealth,
+} from '@growi/core/dist/interfaces/vault';
+import {
+  VAULT_CLIENT_FORMAT_HEADER,
+  VAULT_PLACEMENT_FORMAT_VERSION,
 } from '@growi/core/dist/interfaces/vault';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -120,8 +125,7 @@ describe('VaultManagerClient', () => {
       );
 
       const result = await client.composeView({
-        userId: 'user-abc',
-        namespaces: ['public', 'group-eng'],
+        reader: { userId: 'user-abc', groupIds: ['eng'] },
       });
 
       expect(result).toEqual(expectedResponse);
@@ -138,8 +142,7 @@ describe('VaultManagerClient', () => {
       );
 
       await client.composeView({
-        userId: 'user-abc',
-        namespaces: ['public'],
+        reader: { userId: 'user-abc', groupIds: [] },
       });
 
       expect(mockFetch).toHaveBeenCalledOnce();
@@ -158,8 +161,7 @@ describe('VaultManagerClient', () => {
 
       // Body must contain the serialized request.
       expect(JSON.parse(calledOpts.body as string)).toEqual({
-        userId: 'user-abc',
-        namespaces: ['public'],
+        reader: { userId: 'user-abc', groupIds: [] },
       });
     });
 
@@ -173,7 +175,9 @@ describe('VaultManagerClient', () => {
       );
 
       await expect(
-        client.composeView({ userId: 'u1', namespaces: [] }),
+        client.composeView({
+          reader: { userId: 'u1', groupIds: [] },
+        }),
       ).rejects.toThrow(/vault-manager POST \/internal\/compose-view failed/);
     });
 
@@ -187,8 +191,22 @@ describe('VaultManagerClient', () => {
       );
 
       await expect(
-        client.composeView({ userId: 'u2', namespaces: ['public'] }),
+        client.composeView({
+          reader: { userId: 'u2', groupIds: [] },
+        }),
       ).rejects.toThrow(/HTTP 400/);
+    });
+
+    it('rejects with the HTTP status so callers can map it', async () => {
+      mockFetch.mockResolvedValueOnce(
+        makeFetchResponse({ status: 409, ok: false, text: 'version mismatch' }),
+      );
+
+      await expect(
+        client.composeView({
+          reader: { userId: 'u3', groupIds: [] },
+        }),
+      ).rejects.toMatchObject({ status: 409 });
     });
   });
 
@@ -471,7 +489,9 @@ describe('VaultManagerClient', () => {
         makeFetchResponse({ json: { viewRef: 'v', commitOid: 'abc' } }),
       );
 
-      await client.composeView({ userId: 'user-abc', namespaces: [] });
+      await client.composeView({
+        reader: { userId: 'user-abc', groupIds: [] },
+      });
 
       const [calledUrl] = mockFetch.mock.calls[0] as [string];
       expect(calledUrl).toContain(customEndpoint);
@@ -498,6 +518,102 @@ describe('VaultManagerClient', () => {
       const [, calledOpts] = mockFetch.mock.calls[0] as [string, RequestInit];
       const sentHeaders = calledOpts.headers as Record<string, string>;
       expect(sentHeaders.Authorization).toBe(`Bearer ${customSecret}`);
+    });
+  });
+  describe('format version header', () => {
+    const sentHeaders = (call: unknown[]): Record<string, string> =>
+      (call[1] as RequestInit).headers as Record<string, string>;
+
+    it('is sent on composeView, proxyGitRequest and getStorageStats', async () => {
+      mockFetch.mockImplementation(async () => makeFetchResponse({}));
+
+      await client.composeView({
+        reader: { userId: 'u', groupIds: [] },
+      });
+      await client.proxyGitRequest({
+        method: 'GET',
+        path: '/internal/git/info/refs',
+        viewRef: 'v',
+      });
+      await client.getStorageStats();
+
+      expect(mockFetch).toHaveBeenCalledTimes(3);
+      for (const call of mockFetch.mock.calls) {
+        expect(sentHeaders(call)[VAULT_CLIENT_FORMAT_HEADER]).toBe(
+          String(VAULT_PLACEMENT_FORMAT_VERSION),
+        );
+      }
+    });
+
+    it('is not sent on the unauthenticated getHealth', async () => {
+      mockFetch.mockResolvedValueOnce(
+        makeFetchResponse({
+          json: {
+            status: 'ok',
+            formatVersion: 1,
+            formatState: 'ready',
+            applyRetry: null,
+          },
+        }),
+      );
+
+      await client.getHealth();
+
+      const headers = sentHeaders(mockFetch.mock.calls[0]);
+      expect(headers?.[VAULT_CLIENT_FORMAT_HEADER]).toBeUndefined();
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // getHealth
+  // -------------------------------------------------------------------------
+
+  describe('getHealth', () => {
+    it('returns the health body of GET /health', async () => {
+      const health: VaultManagerHealth = {
+        status: 'ok',
+        formatVersion: 2,
+        formatState: 'ready',
+        applyRetry: null,
+      };
+      mockFetch.mockResolvedValueOnce(makeFetchResponse({ json: health }));
+
+      const result = await client.getHealth();
+
+      expect(result).toEqual(health);
+      const [calledUrl, calledOpts] = mockFetch.mock.calls[0] as [
+        string,
+        RequestInit,
+      ];
+      expect(calledUrl).toBe(`${DEFAULT_ENDPOINT}/health`);
+      expect(calledOpts.method).toBe('GET');
+    });
+
+    it('rejects when vault-manager answers 503', async () => {
+      mockFetch.mockResolvedValueOnce(
+        makeFetchResponse({ status: 503, ok: false, text: '{}' }),
+      );
+
+      await expect(client.getHealth()).rejects.toThrow(/503/);
+    });
+
+    it('gives up on a vault-manager that does not answer, within a short time', async () => {
+      mockFetch.mockImplementationOnce(
+        (_url: string, opts: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            opts.signal?.addEventListener('abort', () =>
+              reject(new Error('aborted')),
+            );
+          }),
+      );
+      vi.useFakeTimers();
+      try {
+        const pending = expect(client.getHealth()).rejects.toThrow('aborted');
+        await vi.advanceTimersByTimeAsync(30_000);
+        await pending;
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 });

@@ -1433,14 +1433,35 @@
         "aborting": "중단 중…",
         "aborted-toast": "자동 재시도가 중단되었습니다."
       },
-      "drift-activity": {
-        "heading": "데이터 불일치 감지 상태",
-        "last-sweep-at": "최종 스윕 시각",
-        "last-watermark": "최종 워터마크",
-        "detected-since-boot": "서버 시작 이후 감지 건수",
-        "repairs-emitted-since-boot": "서버 시작 이후 복구 발행 건수",
-        "last-error": "마지막으로 감지된 오류",
-        "out-of-scope_html": "<strong>주의 (범위 외):</strong> 경로 변경(이름 변경 / 하드 삭제) 으로 인한 데이터 불일치 및 권한 해제로 인한 불일치는 현재 구현에서는 감지할 수 없습니다. 이는 향후 <code>growi-vault-ha</code> 지원이 필요합니다."
+      "rebuild-required": {
+        "heading": "재구축이 필요합니다",
+        "reason-rebuild-required": "Vault 내용이 아직 만들어지지 않았거나 현재 형식이 아니므로 모든 clone과 fetch를 거부하고 있습니다. Vault를 재구축해야 합니다.",
+        "reason-version-mismatch": "vault-manager의 형식 버전은 {{managerVersion}}이지만, 이 GROWI는 버전 {{expectedVersion}}을 기대합니다. 둘을 같은 릴리스로 업데이트한 뒤 Vault를 재구축하세요.",
+        "reason-manager-outdated": "vault-manager가 이 GROWI보다 오래되어 형식 버전을 알려 주지 않습니다. 이 GROWI와 같은 릴리스로 업데이트한 뒤 Vault를 재구축하세요."
+      },
+      "apply-retry": {
+        "heading": "지시 재시도",
+        "description": "vault-manager가 지시를 반영하지 못해 재시도하고 있습니다. 이 지시 뒤의 변경은 아직 Vault에 반영되지 않았습니다.",
+        "op": "지시",
+        "attempts": "시도 횟수",
+        "since": "실패가 시작된 시각",
+        "last-error": "마지막 오류"
+      },
+      "full-reconcile": {
+        "heading": "전체 대조",
+        "description": "일정한 간격마다 vault-manager가 모든 페이지를 Vault와 대조하여 놓친 변경을 바로잡습니다.",
+        "never-run": "전체 대조가 아직 실행되지 않았습니다.",
+        "last-run-at": "마지막 시작 시각",
+        "placed-pages": "배치한 페이지 수",
+        "result": "결과",
+        "result-running": "실행 중",
+        "result-done": "성공",
+        "result-failed": "실패",
+        "failure-limit-exceeded": "페이지 수가 상한을 초과했습니다.",
+        "failure-rebuild-required": "먼저 Vault를 재구축해야 합니다.",
+        "failure-error": "{{message}}",
+        "next-due-at": "다음 예정 시각",
+        "fetch-failed": "마지막 전체 대조를 읽을 수 없습니다."
       },
       "storage-observability": {
         "fetch-failed": "스토리지 통계를 가져오지 못했습니다. vault-manager 에 도달할 수 없을 수 있습니다.",

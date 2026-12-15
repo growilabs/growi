@@ -8,10 +8,6 @@ import { createVaultAdminRouter } from './vault-admin';
 // Module mocks — declared before imports so vi.mock() hoisting applies.
 // ---------------------------------------------------------------------------
 
-vi.mock('../services/vault-namespace-mapper', () => ({
-  vaultNamespaceMapper: {},
-}));
-
 vi.mock('../services/vault-bootstrapper', async () => ({
   vaultBootstrapperFactory: vi.fn(() => mockBootstrapper),
   BootstrapAlreadyRunningError: (
@@ -76,6 +72,7 @@ const mockBootstrapper = {
 
 const mockManagerClient = {
   getStorageStats: vi.fn(),
+  getHealth: vi.fn(),
   composeView: vi.fn(),
   proxyGitRequest: vi.fn(),
 };
@@ -83,6 +80,9 @@ const mockManagerClient = {
 // ---------------------------------------------------------------------------
 // Import mocked singletons so tests can reconfigure them.
 // ---------------------------------------------------------------------------
+
+import type { VaultReconcileRunView } from '@growi/core/dist/interfaces/vault';
+import { VAULT_PLACEMENT_FORMAT_VERSION } from '@growi/core/dist/interfaces/vault';
 
 import adminRequiredFactory from '~/server/middlewares/admin-required';
 import loginRequiredFactory from '~/server/middlewares/login-required';
@@ -93,6 +93,16 @@ import { vaultSettingsService } from '../services/vault-settings-service';
 // Helpers
 // ---------------------------------------------------------------------------
 
+const FULL_RECONCILE_INTERVAL_MS = 3_600_000;
+
+const mockSyncState = {
+  read: vi.fn(),
+};
+
+const mockReconcileRuns = {
+  findLatestFullRun: vi.fn(),
+};
+
 /** Build a minimal Express app with the vault admin router mounted. */
 function buildApp() {
   const app = express();
@@ -102,18 +112,36 @@ function buildApp() {
     createVaultAdminRouter({
       bootstrapper: mockBootstrapper,
       managerClient: mockManagerClient,
+      readSyncState: mockSyncState.read,
+      reconcileRuns: mockReconcileRuns,
+      fullReconcileIntervalMs: () => FULL_RECONCILE_INTERVAL_MS,
       // No crowi → auth middleware is skipped in tests.
     }),
   );
   return app;
 }
 
+const syncStateFixture = (
+  over: Partial<{
+    contentFormatVersion: number | null;
+    applyRetry: {
+      op: 'place-pages';
+      attempts: number;
+      since: Date;
+      lastError: string;
+    } | null;
+  }> = {},
+) => ({
+  contentFormatVersion: VAULT_PLACEMENT_FORMAT_VERSION,
+  applyRetry: null,
+  ...over,
+});
+
 /** A complete BootstrapStatus fixture. */
 const doneStatus = {
   state: 'done' as const,
   processed: 1000,
   totalEstimated: 1000,
-  cursor: null,
   startedAt: new Date('2024-01-01T00:00:00Z'),
   completedAt: new Date('2024-01-01T01:00:00Z'),
   lastError: null,
@@ -132,7 +160,6 @@ const resilienceStatusFixture = {
     state: 'done' as const,
     processed: 1000,
     totalEstimated: 1000,
-    cursor: null,
     startedAt: new Date('2024-01-01T00:00:00Z'),
     completedAt: new Date('2024-01-01T01:00:00Z'),
     lastError: null,
@@ -142,13 +169,6 @@ const resilienceStatusFixture = {
     nextAttemptAt: null,
     lastError: null,
     aborted: false,
-  },
-  drift: {
-    lastSweepAt: null,
-    lastWatermark: null,
-    detectedSinceBoot: 0,
-    repairsEmittedSinceBoot: 0,
-    lastError: null,
   },
   lastTriggerSource: 'startup' as const,
   forceWarningActive: false,
@@ -167,6 +187,14 @@ describe('VaultAdminRouter', () => {
       enabled: true,
       managerEndpoint: 'http://vault-manager:3100',
       managerInternalSecret: 'test-secret',
+    });
+    mockSyncState.read.mockResolvedValue(syncStateFixture());
+    mockReconcileRuns.findLatestFullRun.mockResolvedValue(null);
+    mockManagerClient.getHealth.mockResolvedValue({
+      status: 'ok',
+      formatVersion: VAULT_PLACEMENT_FORMAT_VERSION,
+      formatState: 'ready',
+      applyRetry: null,
     });
   });
 
@@ -243,6 +271,164 @@ describe('VaultAdminRouter', () => {
       expect(res.body.data.bootstrapState).toBe('running');
       expect(res.body.data.isStaleRunner).toBe(true);
       expect(res.body.data.heartbeatAt).toBe('2026-01-01T00:00:00.000Z');
+    });
+
+    describe('readiness and format version', () => {
+      it('reports ready when the content format is current and bootstrap is done', async () => {
+        mockBootstrapper.getStatus.mockResolvedValue(doneStatus);
+        mockManagerClient.getStorageStats.mockResolvedValue(
+          storageStatsFixture,
+        );
+
+        const res = await request(buildApp()).get('/_api/admin/vault/status');
+
+        expect(res.body.data.readiness).toEqual({ kind: 'ready' });
+        expect(res.body.data.managerFormatVersion).toBe(
+          VAULT_PLACEMENT_FORMAT_VERSION,
+        );
+        expect(res.body.data.versionMismatch).toBe(false);
+        expect(res.body.data.applyRetry).toBeNull();
+      });
+
+      it('reports rebuild-required when the stored content format is not the current one', async () => {
+        mockBootstrapper.getStatus.mockResolvedValue(doneStatus);
+        mockManagerClient.getStorageStats.mockResolvedValue(
+          storageStatsFixture,
+        );
+        mockSyncState.read.mockResolvedValue(
+          syncStateFixture({ contentFormatVersion: null }),
+        );
+
+        const res = await request(buildApp()).get('/_api/admin/vault/status');
+
+        expect(res.body.data.readiness).toEqual({ kind: 'rebuild-required' });
+      });
+
+      it('reports a version mismatch when vault-manager runs another format version', async () => {
+        mockBootstrapper.getStatus.mockResolvedValue(doneStatus);
+        mockManagerClient.getStorageStats.mockResolvedValue(
+          storageStatsFixture,
+        );
+        mockManagerClient.getHealth.mockResolvedValue({
+          status: 'ok',
+          formatVersion: VAULT_PLACEMENT_FORMAT_VERSION + 1,
+          formatState: 'rebuild-required',
+          applyRetry: null,
+        });
+
+        const res = await request(buildApp()).get('/_api/admin/vault/status');
+
+        expect(res.status).toBe(200);
+        expect(res.body.data.managerFormatVersion).toBe(
+          VAULT_PLACEMENT_FORMAT_VERSION + 1,
+        );
+        expect(res.body.data.versionMismatch).toBe(true);
+      });
+
+      it('still answers, with a null format version and no mismatch, when /health fails', async () => {
+        mockBootstrapper.getStatus.mockResolvedValue(doneStatus);
+        mockManagerClient.getStorageStats.mockResolvedValue(
+          storageStatsFixture,
+        );
+        mockManagerClient.getHealth.mockRejectedValue(
+          new Error('vault-manager unreachable'),
+        );
+
+        const res = await request(buildApp()).get('/_api/admin/vault/status');
+
+        expect(res.status).toBe(200);
+        expect(res.body.data.managerFormatVersion).toBeNull();
+        expect(res.body.data.versionMismatch).toBe(false);
+        expect(res.body.data.bootstrapState).toBe('done');
+      });
+
+      it('treats a 200 /health body without formatVersion as an older vault-manager (mismatch)', async () => {
+        mockBootstrapper.getStatus.mockResolvedValue(doneStatus);
+        mockManagerClient.getStorageStats.mockResolvedValue(
+          storageStatsFixture,
+        );
+        mockManagerClient.getHealth.mockResolvedValue({ status: 'ok' });
+
+        const res = await request(buildApp()).get('/_api/admin/vault/status');
+
+        expect(res.body.data.managerFormatVersion).toBeNull();
+        expect(res.body.data.versionMismatch).toBe(true);
+      });
+
+      it('asks /health and storage stats at the same time', async () => {
+        mockBootstrapper.getStatus.mockResolvedValue(doneStatus);
+        let releaseHealth: () => void = () => {};
+        mockManagerClient.getHealth.mockReturnValue(
+          new Promise((resolve) => {
+            releaseHealth = () =>
+              resolve({
+                status: 'ok',
+                formatVersion: VAULT_PLACEMENT_FORMAT_VERSION,
+              });
+          }),
+        );
+        mockManagerClient.getStorageStats.mockResolvedValue(
+          storageStatsFixture,
+        );
+
+        // supertest sends the request only once it is awaited or chained.
+        const pending = request(buildApp())
+          .get('/_api/admin/vault/status')
+          .then((r) => r);
+        // Storage stats is requested although /health has not answered yet.
+        await vi.waitFor(() =>
+          expect(mockManagerClient.getStorageStats).toHaveBeenCalled(),
+        );
+        releaseHealth();
+        const res = await pending;
+
+        expect(res.body.data.storageStats).toMatchObject({ namespaceCount: 5 });
+        expect(res.body.data.versionMismatch).toBe(false);
+      });
+
+      it('returns the retry state recorded in vault_sync_state, serialized', async () => {
+        mockBootstrapper.getStatus.mockResolvedValue(doneStatus);
+        mockManagerClient.getStorageStats.mockResolvedValue(
+          storageStatsFixture,
+        );
+        mockSyncState.read.mockResolvedValue(
+          syncStateFixture({
+            applyRetry: {
+              op: 'place-pages',
+              attempts: 3,
+              since: new Date('2026-01-01T00:00:00Z'),
+              lastError: 'disk full',
+            },
+          }),
+        );
+
+        const res = await request(buildApp()).get('/_api/admin/vault/status');
+
+        expect(res.body.data.applyRetry).toEqual({
+          op: 'place-pages',
+          attempts: 3,
+          since: '2026-01-01T00:00:00.000Z',
+          lastError: 'disk full',
+        });
+      });
+
+      it('reports a null retry state when there is no sync state document yet', async () => {
+        mockBootstrapper.getStatus.mockResolvedValue({
+          ...doneStatus,
+          state: 'pending',
+        });
+        mockManagerClient.getStorageStats.mockResolvedValue(
+          storageStatsFixture,
+        );
+        mockSyncState.read.mockResolvedValue(null);
+
+        const res = await request(buildApp()).get('/_api/admin/vault/status');
+
+        expect(res.body.data.applyRetry).toBeNull();
+        expect(res.body.data.readiness).toEqual({
+          kind: 'rebuild-required',
+        });
+      });
     });
 
     it('reports isStaleRunner=false while a run is progressing', async () => {
@@ -409,6 +595,8 @@ describe('VaultAdminRouter', () => {
         createVaultAdminRouter({
           bootstrapper: mockBootstrapper,
           managerClient: mockManagerClient,
+          reconcileRuns: mockReconcileRuns,
+          fullReconcileIntervalMs: () => FULL_RECONCILE_INTERVAL_MS,
           crowi: mockCrowi,
         }),
       );
@@ -433,9 +621,137 @@ describe('VaultAdminRouter', () => {
       expect(res.body.data.bootstrap.state).toBe('done');
       expect(res.body.data.bootstrap.processed).toBe(1000);
       expect(res.body.data.retry).toMatchObject({ attemptNo: 2 });
-      expect(res.body.data.drift).not.toBeNull();
       expect(res.body.data.lastTriggerSource).toBe('startup');
       expect(res.body.data.forceWarningActive).toBe(false);
+    });
+
+    describe('fullReconcile', () => {
+      const startedAt = new Date('2026-02-01T00:00:00Z');
+      const doneRun: VaultReconcileRunView = {
+        runId: 'run-1',
+        scope: { kind: 'all' },
+        isRebuild: false,
+        placedPageCount: 42,
+        startedAt,
+        status: 'done',
+        completedAt: new Date('2026-02-01T00:10:00Z'),
+      };
+
+      it('returns the latest full run and the next scheduled time', async () => {
+        mockBootstrapper.getResilienceStatus.mockResolvedValue(
+          resilienceStatusFixture,
+        );
+        mockReconcileRuns.findLatestFullRun.mockResolvedValue(doneRun);
+
+        const res = await request(buildApp()).get(
+          '/_api/admin/vault/resilience-status',
+        );
+
+        expect(res.body.data.fullReconcile.lastRun).toMatchObject({
+          runId: 'run-1',
+          status: 'done',
+          placedPageCount: 42,
+          startedAt: '2026-02-01T00:00:00.000Z',
+        });
+        expect(res.body.data.fullReconcile.nextDueAt).toBe(
+          new Date(
+            startedAt.getTime() + FULL_RECONCILE_INTERVAL_MS,
+          ).toISOString(),
+        );
+        // The existing resilience fields are untouched.
+        expect(res.body.data.bootstrap.state).toBe('done');
+      });
+
+      it('returns a failed run with its reason', async () => {
+        mockBootstrapper.getResilienceStatus.mockResolvedValue(
+          resilienceStatusFixture,
+        );
+        mockReconcileRuns.findLatestFullRun.mockResolvedValue({
+          ...doneRun,
+          status: 'failed',
+          failure: { kind: 'error', message: 'boom' },
+        });
+
+        const res = await request(buildApp()).get(
+          '/_api/admin/vault/resilience-status',
+        );
+
+        expect(res.body.data.fullReconcile.lastRun.status).toBe('failed');
+        expect(res.body.data.fullReconcile.lastRun.failure).toEqual({
+          kind: 'error',
+          message: 'boom',
+        });
+      });
+
+      it('computes the next time with the default interval when the configured one is not positive', async () => {
+        mockBootstrapper.getResilienceStatus.mockResolvedValue(
+          resilienceStatusFixture,
+        );
+        mockReconcileRuns.findLatestFullRun.mockResolvedValue(doneRun);
+
+        const app = express();
+        app.use(
+          '/_api/admin/vault',
+          createVaultAdminRouter({
+            bootstrapper: mockBootstrapper,
+            managerClient: mockManagerClient,
+            readSyncState: mockSyncState.read,
+            reconcileRuns: mockReconcileRuns,
+            fullReconcileIntervalMs: () => 0,
+          }),
+        );
+        const res = await request(app).get(
+          '/_api/admin/vault/resilience-status',
+        );
+
+        expect(res.body.data.fullReconcile.nextDueAt).toBe(
+          new Date(startedAt.getTime() + 86_400_000).toISOString(),
+        );
+      });
+
+      it('still answers, with a null fullReconcile, when the latest run cannot be read', async () => {
+        mockBootstrapper.getResilienceStatus.mockResolvedValue(
+          resilienceStatusFixture,
+        );
+        mockReconcileRuns.findLatestFullRun.mockRejectedValue(
+          new Error('db down'),
+        );
+
+        const res = await request(buildApp()).get(
+          '/_api/admin/vault/resilience-status',
+        );
+
+        expect(res.status).toBe(200);
+        expect(res.body.data.fullReconcile).toBeNull();
+        expect(res.body.data.bootstrap.state).toBe('done');
+      });
+
+      it('returns nulls when no full reconcile has ever run', async () => {
+        mockBootstrapper.getResilienceStatus.mockResolvedValue(
+          resilienceStatusFixture,
+        );
+
+        const res = await request(buildApp()).get(
+          '/_api/admin/vault/resilience-status',
+        );
+
+        expect(res.body.data.fullReconcile).toEqual({
+          lastRun: null,
+          nextDueAt: null,
+        });
+      });
+
+      it('does not return the removed drift payload', async () => {
+        mockBootstrapper.getResilienceStatus.mockResolvedValue(
+          resilienceStatusFixture,
+        );
+
+        const res = await request(buildApp()).get(
+          '/_api/admin/vault/resilience-status',
+        );
+
+        expect(res.body.data).not.toHaveProperty('drift');
+      });
     });
 
     it('returns 500 when getResilienceStatus throws', async () => {

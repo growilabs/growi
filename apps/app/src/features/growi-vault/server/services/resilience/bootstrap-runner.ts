@@ -1,23 +1,22 @@
 /**
  * BootstrapRunner — central I/O orchestrator for vault bootstrap resilience.
  *
- * Coordinates: state machine, trigger resolver, heartbeat, retry policy.
+ * Coordinates: state machine, trigger resolver, heartbeat, retry policy. A run
+ * writes one `rebuild` instruction and waits for vault-manager's record of that
+ * run (growi-vault-page-placement design.md, BootstrapRunner); it reads no page.
  * All I/O is performed through injected dependencies (no direct model imports).
- *
- * Requirements: 1.1, 1.2, 1.7, 1.8, 1.10, 1.12, 2.1, 2.2, 2.4, 2.5, 2.6,
- *               3.1, 3.5, 3.6, 3.7, 5.4, 5.7
  */
 
-import type { VaultInstructionModel } from '~/features/growi-vault/server/models/vault-instruction';
+import crypto from 'node:crypto';
+import type {
+  VaultInstruction,
+  VaultReconcileRunView,
+} from '@growi/core/dist/interfaces/vault';
+
+import type { VaultReconcileRunModel } from '~/features/growi-vault/server/models/vault-reconcile-run';
 import type { VaultSyncStateModel } from '~/features/growi-vault/server/models/vault-sync-state';
 import loggerFactory from '~/utils/logger';
 
-import { createAdmittedNamespaceBuffers } from '../admitted-namespace-buffers';
-import type { RenameGate } from '../rename-gate';
-import type {
-  PageGrantState,
-  VaultNamespaceMapper,
-} from '../vault-namespace-mapper';
 import { createBootstrapHeartbeat } from './bootstrap-heartbeat';
 import type { BootstrapState, TriggerSource } from './bootstrap-state-machine';
 import { transition } from './bootstrap-state-machine';
@@ -49,10 +48,10 @@ const ACTION_FORCE_WARNING_ACTIVE = 'vault.resilience.force-warning-active';
 
 export interface BootstrapStatus {
   readonly state: BootstrapState;
-  readonly cursor: string | null;
   readonly startedAt: Date | null;
   readonly completedAt: Date | null;
   readonly totalEstimated: number | null;
+  /** Pages vault-manager has placed so far in the rebuild run this bootstrap waits on. */
   readonly processed: number;
   readonly lastError: string | null;
   /** Last liveness signal written by the process that owns the run. */
@@ -75,18 +74,9 @@ export interface RetryStatus {
   readonly aborted: boolean;
 }
 
-export interface DriftStatus {
-  readonly lastSweepAt: Date | null;
-  readonly lastWatermark: Date | null;
-  readonly detectedSinceBoot: number;
-  readonly repairsEmittedSinceBoot: number;
-  readonly lastError: string | null;
-}
-
 export interface ResilienceStatus {
   readonly bootstrap: BootstrapStatus;
   readonly retry: RetryStatus | null;
-  readonly drift: DriftStatus | null;
   readonly lastTriggerSource: TriggerSource | null;
   readonly forceWarningActive: boolean;
 }
@@ -96,9 +86,7 @@ export interface VaultResilienceLayer {
    * Run the bootstrap pipeline.
    *
    * `opts.onRunning` is invoked synchronously after the initial state
-   * transition to `'running'` has been committed to MongoDB (and, for
-   * forceWipe runs, after the `op: 'reset-all'` instruction has been
-   * issued). Callers that need to acknowledge "bootstrap has begun" to
+   * transition to `'running'` has been committed to MongoDB. Callers that need to acknowledge "bootstrap has begun" to
    * a user (e.g. an HTTP request that should return 202 once admin
    * intent is durably recorded) can `await` on the moment this hook
    * fires while the rest of the pipeline continues in the background.
@@ -123,18 +111,17 @@ export class BootstrapAlreadyRunningError extends Error {
 
 /** What the resilience barrel needs from the runner beyond the public layer. */
 export interface BootstrapRunner extends VaultResilienceLayer {
-  /** `onStreamed` fires once every page has been read and the run is verifying. */
-  initOnStartup(opts?: { onStreamed?: () => void }): Promise<void>;
-}
-
-// ---------------------------------------------------------------------------
-// Internal page document type used in streaming
-// ---------------------------------------------------------------------------
-
-interface StreamedPageDoc extends PageGrantState {
-  _id: { toString(): string };
-  path: string | null | undefined;
-  revision: { toString(): string } | null | undefined;
+  /**
+   * `onWaiting` fires once the run waits for vault-manager's record of it, so
+   * startup need not wait for the rebuild itself, which can take hours.
+   */
+  initOnStartup(opts?: { onWaiting?: () => void }): Promise<void>;
+  /**
+   * Resumes waiting for the rebuild a previous process left in 'verifying'
+   * (requirement 7.4). Writes no instruction; resolves at once when there is
+   * nothing to wait for.
+   */
+  resumeWaiting(): Promise<void>;
 }
 
 // ---------------------------------------------------------------------------
@@ -143,7 +130,6 @@ interface StreamedPageDoc extends PageGrantState {
 
 interface SyncStateFields {
   bootstrapState: BootstrapState;
-  bootstrapCursor: { toString(): string } | null;
   bootstrapStartedAt: Date | null;
   bootstrapCompletedAt: Date | null;
   bootstrapTotalEstimated: number | null;
@@ -155,12 +141,7 @@ interface SyncStateFields {
   bootstrapRetryAttempts: number;
   bootstrapRetryNextAt: Date | null;
   bootstrapRetryAborted: boolean;
-  bootstrapStreamSnapshotMaxId: { toString(): string } | null;
-  driftLastWatermark: Date | null;
-  driftLastSweepAt: Date | null;
-  driftDetectedSinceBoot: number;
-  driftRepairsEmittedSinceBoot: number;
-  driftLastError: string | null;
+  bootstrapRunId?: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -173,26 +154,12 @@ export interface BootstrapRunnerDeps {
     VaultSyncStateModel,
     'findOneAndUpdate' | 'findOne' | 'updateOne'
   >;
-  /** VaultInstruction Mongoose model — injected for testability. */
-  vaultInstruction: Pick<VaultInstructionModel, 'create' | 'findOne'>;
-  /** Page Mongoose model. */
-  pageModel: {
-    estimatedDocumentCount(): Promise<number>;
-    find(
-      query: object,
-      projection?: object | null,
-      options?: object | null,
-    ): { cursor(): AsyncIterable<StreamedPageDoc> };
-    findOne(
-      query: object,
-      projection?: object | null,
-      options?: object | null,
-    ): Promise<StreamedPageDoc | null>;
-  };
-  /** Namespace mapper for ACL-based routing. */
-  namespaceMapper: Pick<VaultNamespaceMapper, 'computePageNamespaces'>;
-  /** Decides whether each read page may be written now, at which path and by which grant. */
-  renameGate: Pick<RenameGate, 'admitMany'>;
+  /** Writes the rebuild instruction; false when it gave up after a retry. */
+  writeInstruction: (instruction: VaultInstruction) => Promise<boolean>;
+  /** Read model of vault-manager's reconcile runs. */
+  vaultReconcileRun: Pick<VaultReconcileRunModel, 'findByRunId'>;
+  /** Whether the rebuild instruction of the run is still waiting for vault-manager. */
+  isRebuildPending: (runId: string) => Promise<boolean>;
   /** Retry configuration. */
   retryConfig: RetryConfig;
   /** Heartbeat refresh interval in ms. */
@@ -211,31 +178,19 @@ export interface BootstrapRunnerDeps {
    * persisted last-trigger-source produces stale warnings.
    */
   getBootstrapOnStartEnv: () => 'true' | 'false' | 'force';
-  /**
-   * Override for the completeness verify timeout. Tests use a short value to
-   * exercise the timeout-failure path without waiting 5 minutes. Production
-   * callers omit this so the module-level default applies.
-   */
-  verifyTimeoutMsOverride?: number;
+  /** How often the run record is read while waiting; tests shorten it. */
+  runPollIntervalMs?: number;
 }
 
-/**
- * How long completeness verification waits while vault-manager makes no
- * progress (growi-vault-resilience design.md, Decision 6).
- */
-const VERIFY_TIMEOUT_MS = 5 * 60 * 1000;
+/** One read of a single document per poll keeps the wait cheap (research.md, Decision Updates). */
+const RUN_POLL_INTERVAL_MS = 1000;
 
-/**
- * Polling interval for the completeness verify wait loop.
- *
- * 500ms is a balance between responsiveness (state flips to 'done' soon after
- * vault-manager processes the last instruction) and DB load (one findOne per
- * poll).
- */
-const VERIFY_POLL_INTERVAL_MS = 500;
-
-/** Max pages a namespace buffers before it is written, and per bulk-upsert instruction. */
-const BULK_UPSERT_CHUNK_SIZE = 1000;
+/** The singleton while it waits on one rebuild run: a filter that matches only until another run replaces it. */
+interface OwnRun {
+  readonly _id: 'singleton';
+  readonly bootstrapState: 'verifying';
+  readonly bootstrapRunId: string;
+}
 
 interface ActivityData {
   action: string;
@@ -258,10 +213,8 @@ async function readSingleton(
 
 /** Map TriggerSource to BootstrapEnvValue for the resolver. */
 function triggerSourceToEnvValue(src: TriggerSource): BootstrapEnvValue {
-  if (src === 'env-force') return 'force';
-  if (src === 'env-true') return 'true';
   // admin-force-wipe behaves like forceOverride
-  return 'force';
+  return src === 'env-true' ? 'true' : 'force';
 }
 
 // ---------------------------------------------------------------------------
@@ -273,19 +226,16 @@ export function createBootstrapRunner(
 ): BootstrapRunner {
   const {
     vaultSyncState,
-    vaultInstruction,
-    pageModel,
-    namespaceMapper,
-    renameGate,
+    writeInstruction,
+    vaultReconcileRun,
+    isRebuildPending,
     retryConfig,
     heartbeatIntervalMs,
     heartbeatStaleMs,
     createActivity,
     getBootstrapOnStartEnv,
-    verifyTimeoutMsOverride,
+    runPollIntervalMs = RUN_POLL_INTERVAL_MS,
   } = deps;
-
-  const verifyTimeoutMs = verifyTimeoutMsOverride ?? VERIFY_TIMEOUT_MS;
 
   const heartbeat = createBootstrapHeartbeat({
     // heartbeat only needs updateOne / findOne — cast to satisfy its narrower Pick type
@@ -296,83 +246,190 @@ export function createBootstrapRunner(
     staleThresholdMs: heartbeatStaleMs,
   });
 
-  // -------------------------------------------------------------------------
-  // Completeness check — both conditions must pass (AND)
-  // -------------------------------------------------------------------------
+  let stopped = false;
 
-  interface CompletenessResult {
-    ok: boolean;
-    reason: string | null;
+  const audit = (
+    action: string,
+    data?: Record<string, unknown>,
+  ): Promise<unknown> | undefined =>
+    createActivity?.({
+      action,
+      user: null,
+      ip: '127.0.0.1',
+      ...(data == null ? {} : { data }),
+    });
+
+  async function recordFailure(lastError: string): Promise<void> {
+    await vaultSyncState.updateOne(
+      { _id: 'singleton' },
+      { $set: { bootstrapState: 'failed', bootstrapLastError: lastError } },
+    );
+    await audit(ACTION_BOOTSTRAP_FAILED, { error: lastError });
   }
 
-  async function checkCompleteness(opts: {
-    lastInstructionId: { toString(): string } | null;
-    namespaceBuffersEmpty: boolean;
-  }): Promise<CompletenessResult> {
-    const { lastInstructionId, namespaceBuffersEmpty } = opts;
+  // -------------------------------------------------------------------------
+  // Waiting for vault-manager's record of the rebuild run
+  // -------------------------------------------------------------------------
 
-    // Condition 1: namespace buffers must be fully flushed
-    if (!namespaceBuffersEmpty) {
-      return {
-        ok: false,
-        reason:
-          'Completeness check failed: namespace buffers not fully flushed',
-      };
+  /**
+   * The run, or undefined while it is not recorded yet; null when it never
+   * will be. vault-manager records a run before it marks the rebuild
+   * instruction processed or abandoned, except when it does not know the op
+   * at all (an older vault-manager), so the run is read again once the
+   * instruction has ended.
+   */
+  async function readRun(
+    runId: string,
+  ): Promise<VaultReconcileRunView | undefined | null> {
+    const run = await vaultReconcileRun.findByRunId(runId);
+    if (run != null) {
+      return run;
     }
-
-    // No instructions emitted → empty DB, treat as OK
-    if (lastInstructionId == null) {
-      return { ok: true, reason: null };
+    if (await isRebuildPending(runId)) {
+      return undefined;
     }
+    return (await vaultReconcileRun.findByRunId(runId)) ?? null;
+  }
 
-    // Condition 2: vault-manager has acknowledged processing of the last
-    // emitted instruction (processedAt != null). Poll until processed, or
-    // until vault-manager makes no progress for verifyTimeoutMs.
-    let oldestWaiting: string | null = null;
-    let deadline = Date.now() + verifyTimeoutMs;
-    while (true) {
-      const committed = await vaultInstruction.findOne({
-        _id: lastInstructionId,
+  /** Ends the bootstrap, unless a newer run has replaced the one it waited on. */
+  async function endOwnRun(
+    ownRun: OwnRun,
+    outcome:
+      | { readonly state: 'done'; readonly placedPageCount: number }
+      | { readonly state: 'failed'; readonly lastError: string },
+  ): Promise<void> {
+    const $set =
+      outcome.state === 'done'
+        ? {
+            bootstrapState: 'done',
+            bootstrapCompletedAt: new Date(),
+            bootstrapProcessed: outcome.placedPageCount,
+            bootstrapRetryAttempts: 0,
+            bootstrapRetryNextAt: null,
+            bootstrapRetryAborted: false,
+          }
+        : {
+            bootstrapState: 'failed',
+            bootstrapLastError: outcome.lastError,
+          };
+    const { matchedCount } = await vaultSyncState.updateOne(ownRun, { $set });
+    if (matchedCount === 0) {
+      return;
+    }
+    const runId = ownRun.bootstrapRunId;
+    if (outcome.state === 'done') {
+      logger.info(
+        { runId, placedPageCount: outcome.placedPageCount },
+        'Bootstrap completed successfully',
+      );
+      await audit(ACTION_BOOTSTRAP_COMPLETED);
+      return;
+    }
+    logger.error({ runId }, outcome.lastError);
+    await audit(ACTION_BOOTSTRAP_FAILED, { error: outcome.lastError });
+  }
+
+  /**
+   * Polls the run until it ends, then ends the bootstrap the same way. Every
+   * write is conditioned on this run still being the one the bootstrap waits
+   * on: a newer rebuild started elsewhere supersedes this run, and its failure
+   * must not end the newer one.
+   *
+   * vault-manager keeps the run going whatever happens here, so a failed read
+   * or write only costs one poll: the wait ends only with the run or `stop()`.
+   * Retrying the final write is safe, as it matches only while still waiting.
+   */
+  async function waitForRun(runId: string): Promise<void> {
+    const ownRun: OwnRun = {
+      _id: 'singleton',
+      bootstrapState: 'verifying',
+      bootstrapRunId: runId,
+    };
+    let placedPageCount: number | null = null;
+
+    while (!stopped) {
+      try {
+        // biome-ignore lint/performance/noAwaitInLoops: polls one run until it ends
+        const ended = await pollRun(ownRun, placedPageCount);
+        if (ended.kind === 'ended') {
+          return;
+        }
+        placedPageCount = ended.placedPageCount;
+      } catch (err) {
+        logger.warn(
+          { err, runId },
+          'Waiting for the rebuild run failed; retrying',
+        );
+      }
+      await new Promise((resolve) => setTimeout(resolve, runPollIntervalMs));
+    }
+  }
+
+  /** One poll: ends the bootstrap when the run has ended, records its progress otherwise. */
+  async function pollRun(
+    ownRun: OwnRun,
+    placedPageCount: number | null,
+  ): Promise<
+    | { readonly kind: 'ended' }
+    | { readonly kind: 'waiting'; readonly placedPageCount: number | null }
+  > {
+    const run = await readRun(ownRun.bootstrapRunId);
+
+    if (run === null) {
+      await endOwnRun(ownRun, {
+        state: 'failed',
+        lastError:
+          'vault-manager ended the rebuild instruction without recording its run (is vault-manager up to date?)',
       });
-      if (committed == null) {
-        return {
-          ok: false,
-          reason: 'Completeness check failed: last instruction not committed',
-        };
-      }
-      if (committed.processedAt != null) {
-        return { ok: true, reason: null };
-      }
-      if (committed.abandonedAt != null) {
-        return {
-          ok: false,
-          reason:
-            'Completeness check failed: vault-manager abandoned the last instruction',
-        };
-      }
-      // vault-manager applies instructions one at a time, roughly in this order.
-      // issuedAt alone keeps the { processedAt, issuedAt } index usable.
-      const oldest = await vaultInstruction.findOne(
-        { processedAt: null, abandonedAt: null },
-        { _id: 1 },
-        { sort: { issuedAt: 1 } },
-      );
-      const nowWaiting = oldest?._id.toString() ?? null;
-      if (nowWaiting !== oldestWaiting) {
-        oldestWaiting = nowWaiting;
-        deadline = Date.now() + verifyTimeoutMs;
-      }
-      if (Date.now() >= deadline) {
-        return {
-          ok: false,
-          reason:
-            'Completeness check failed: vault-manager processed no instruction within timeout',
-        };
-      }
-      await new Promise((resolve) =>
-        setTimeout(resolve, VERIFY_POLL_INTERVAL_MS),
-      );
+      return { kind: 'ended' };
     }
+    if (run?.status === 'done') {
+      await endOwnRun(ownRun, {
+        state: 'done',
+        placedPageCount: run.placedPageCount,
+      });
+      return { kind: 'ended' };
+    }
+    if (run?.status === 'failed') {
+      const { failure } = run;
+      await endOwnRun(ownRun, {
+        state: 'failed',
+        lastError:
+          failure.kind === 'error'
+            ? `Rebuild run failed: ${failure.message}`
+            : `Rebuild run failed (${failure.kind})`,
+      });
+      return { kind: 'ended' };
+    }
+
+    if (run != null && run.placedPageCount !== placedPageCount) {
+      await vaultSyncState.updateOne(ownRun, {
+        $set: { bootstrapProcessed: run.placedPageCount },
+      });
+      return { kind: 'waiting', placedPageCount: run.placedPageCount };
+    }
+    return { kind: 'waiting', placedPageCount };
+  }
+
+  /** Waits for the run a previous process left in 'verifying'; false when there is none. */
+  async function resumeWaitingIfLeft(
+    doc: (SyncStateFields & { _id: string }) | null,
+    onWaiting?: () => void,
+  ): Promise<boolean> {
+    const runId = doc?.bootstrapRunId;
+    if (doc?.bootstrapState !== 'verifying' || runId == null) {
+      return false;
+    }
+    logger.info({ runId }, 'Resuming the wait for the rebuild run');
+    await heartbeat.acquireInstance();
+    heartbeat.refresh();
+    try {
+      onWaiting?.();
+      await waitForRun(runId);
+    } finally {
+      heartbeat.stop();
+    }
+    return true;
   }
 
   // -------------------------------------------------------------------------
@@ -385,7 +442,7 @@ export function createBootstrapRunner(
     isStaleResume: boolean;
     currentRetryAttempts: number;
     onRunning?: () => void;
-    onStreamed?: () => void;
+    onWaiting?: () => void;
   }): Promise<void> {
     const {
       triggerSource,
@@ -393,8 +450,17 @@ export function createBootstrapRunner(
       isStaleResume,
       currentRetryAttempts,
       onRunning,
-      onStreamed,
+      onWaiting,
     } = opts;
+
+    // Fields every run starts from: this run has no run id or progress yet.
+    const newRunFields = {
+      bootstrapStartedAt: new Date(),
+      bootstrapProcessed: 0,
+      bootstrapTotalEstimated: null,
+      bootstrapRunId: null,
+      bootstrapLastTriggerSource: triggerSource,
+    };
 
     // --- Step 1: Acquire heartbeat instance ID
     await heartbeat.acquireInstance();
@@ -403,8 +469,6 @@ export function createBootstrapRunner(
     {
       const current = await readSingleton(vaultSyncState);
       const currentState: BootstrapState = current?.bootstrapState ?? 'pending';
-
-      let emitResetAll = false;
 
       if (forceWipe) {
         // forceOverride: single transition from ANY state → running
@@ -416,40 +480,23 @@ export function createBootstrapRunner(
           );
           return;
         }
-        for (const se of result.sideEffects) {
-          if (se.kind === 'emitResetAll') emitResetAll = true;
-        }
 
         await vaultSyncState.updateOne(
           { _id: 'singleton' },
           {
             $set: {
+              ...newRunFields,
               bootstrapState: result.next,
-              bootstrapStartedAt: new Date(),
-              bootstrapProcessed: 0,
               bootstrapCompletedAt: null,
               bootstrapLastError: null,
-              bootstrapLastTriggerSource: triggerSource,
               bootstrapRetryAttempts: currentRetryAttempts,
-              // A wipe re-seeds from the first page, so any cursor from an
-              // earlier run is not a valid resume point. Clear it here, not
-              // just in the local `resumeCursor` below: if this run dies before
-              // it streams its first page (which is what overwrites the field),
-              // the leftover cursor would make the next resume skip every page
-              // below it — leaving those pages missing from the wiped
-              // repository while the completeness check still passes.
-              bootstrapCursor: null,
             },
           },
           { upsert: true },
         );
       } else if (isStaleResume && currentState === 'running') {
         // Stale running: running → staleRunningDetected → retrying → start → running
-        await createActivity?.({
-          action: ACTION_STALE_RUNNING_DETECTED,
-          user: null,
-          ip: '127.0.0.1',
-        });
+        await audit(ACTION_STALE_RUNNING_DETECTED);
         const toRetrying = transition(currentState, {
           type: 'staleRunningDetected',
         });
@@ -480,10 +527,8 @@ export function createBootstrapRunner(
           { _id: 'singleton' },
           {
             $set: {
+              ...newRunFields,
               bootstrapState: toRunning.next,
-              bootstrapStartedAt: new Date(),
-              bootstrapProcessed: 0,
-              bootstrapLastTriggerSource: triggerSource,
               bootstrapRetryAttempts: currentRetryAttempts,
             },
           },
@@ -525,11 +570,9 @@ export function createBootstrapRunner(
           { _id: 'singleton' },
           {
             $set: {
+              ...newRunFields,
               bootstrapState: toRunning.next,
-              bootstrapStartedAt: new Date(),
-              bootstrapProcessed: 0,
               bootstrapLastError: null,
-              bootstrapLastTriggerSource: triggerSource,
               bootstrapRetryAttempts: retryDecision.attemptNo,
             },
           },
@@ -551,12 +594,10 @@ export function createBootstrapRunner(
           { _id: 'singleton' },
           {
             $set: {
+              ...newRunFields,
               bootstrapState: result.next,
-              bootstrapStartedAt: new Date(),
-              bootstrapProcessed: 0,
               bootstrapCompletedAt: null,
               bootstrapLastError: null,
-              bootstrapLastTriggerSource: triggerSource,
               bootstrapRetryAttempts: currentRetryAttempts,
             },
           },
@@ -564,219 +605,64 @@ export function createBootstrapRunner(
         );
       }
 
-      if (emitResetAll) {
-        await vaultInstruction.create({
-          op: 'reset-all',
-          payload: {},
-          issuedAt: new Date(),
-        });
-        await createActivity?.({
-          action: ACTION_FORCE_WARNING_ACTIVE,
-          user: null,
-          ip: '127.0.0.1',
-        });
+      if (forceWipe) {
+        await audit(ACTION_FORCE_WARNING_ACTIVE);
       }
     }
 
     // Signal the synchronous handshake point. State is now 'running' in the
-    // DB, the reset-all instruction (if applicable) has been queued for
-    // vault-manager, and the audit trail has captured the destructive intent.
-    // Callers awaiting `onRunning` (typically an HTTP route returning 202)
-    // can now respond — subsequent work continues in the background but the
-    // gateway already returns 503 for any client clone, so no inconsistent
-    // state is observable.
+    // DB, so the gateway already answers 503 for any clone. Callers awaiting
+    // `onRunning` (typically an HTTP route returning 202) can now respond;
+    // whatever happens next shows up in bootstrapState.
     onRunning?.();
 
-    await createActivity?.({
-      action: ACTION_BOOTSTRAP_STARTED,
-      user: null,
-      ip: '127.0.0.1',
-      data: { triggerSource, forceWipe },
-    });
+    await audit(ACTION_BOOTSTRAP_STARTED, { triggerSource, forceWipe });
 
-    // --- Step 3: Estimate total pages
-    const totalEstimated = await pageModel.estimatedDocumentCount();
-    await vaultSyncState.updateOne(
-      { _id: 'singleton' },
-      { $set: { bootstrapTotalEstimated: totalEstimated } },
-    );
-
-    // --- Step 4: Record snapshot max ID for completeness check
-    // Find the page with the highest _id at snapshot time (no trash filter — layering principle).
-    const snapshotMaxPage = await pageModel.findOne({}, null, {
-      sort: { _id: -1 },
-    });
-    const snapshotMaxId = snapshotMaxPage?._id ?? null;
-    if (snapshotMaxId != null) {
-      await vaultSyncState.updateOne(
-        { _id: 'singleton' },
-        { $set: { bootstrapStreamSnapshotMaxId: snapshotMaxId } },
-      );
-    }
-
-    // --- Step 5: Start heartbeat refresh
     heartbeat.refresh();
 
     try {
-      // --- Step 6: Stream pages and accumulate per-namespace buffers
-      const doc = await readSingleton(vaultSyncState);
-      const resumeCursor = forceWipe ? null : (doc?.bootstrapCursor ?? null);
-
-      let processed = 0;
-      let lastInstructionId: { toString(): string } | null = null;
-      // The gate decides each namespace's pages right before they are inserted
-      // (see growi-vault-resilience design.md, BootstrapRunner).
-      const namespaceBuffers = createAdmittedNamespaceBuffers({
-        renameGate,
-        namespaceMapper,
-        chunkSize: BULK_UPSERT_CHUNK_SIZE,
-        insert: async (namespace, entries) => {
-          const instruction = await vaultInstruction.create({
-            op: 'bulk-upsert',
-            payload: { namespace, entries: [...entries] },
-            issuedAt: new Date(),
-          });
-          lastInstructionId = (instruction as { _id: { toString(): string } })
-            ._id;
-        },
-      });
-
-      // Only the pages up to the snapshot: a page created during the run is left
-      // to the incremental sync (growi-vault-resilience design.md, Decision 6).
-      // In _id order, so that bootstrapCursor is a valid resume point. No
-      // trash/status filter: vault-manager's isExcludedFromVault excludes them.
-      const pages =
-        snapshotMaxId == null
-          ? []
-          : pageModel
-              .find(
-                {
-                  _id: {
-                    $lte: snapshotMaxId,
-                    ...(resumeCursor != null && { $gt: resumeCursor }),
-                  },
-                },
-                null,
-                { sort: { _id: 1 } },
-              )
-              .cursor();
-
-      for await (const page of pages) {
-        processed += 1;
-
-        // Skip pages without revision (intermediate path pages)
-        if (page.revision != null) {
-          await namespaceBuffers.add(
-            {
-              pageId: page._id.toString(),
-              pagePath: page.path ?? '',
-              revisionId: page.revision.toString(),
-            },
-            page,
-          );
-        }
-
-        await vaultSyncState.updateOne(
-          { _id: 'singleton' },
-          {
-            $set: {
-              bootstrapCursor: page._id,
-              bootstrapProcessed: processed,
-            },
-          },
-        );
+      // --- Step 3: Hand the whole rebuild to vault-manager
+      const runId = await startRebuild();
+      onWaiting?.();
+      if (runId == null) {
+        return;
       }
+      // --- Step 4: Wait for vault-manager's record of the run
+      await waitForRun(runId);
+    } finally {
+      heartbeat.stop();
+    }
+  }
 
-      // --- Step 7: Flush remaining buffers
-      await namespaceBuffers.flushAll();
-
-      // --- Step 8: Transition to verifying
-      // Every page has been read, so a run that fails from here on must read
-      // them all again: no resume point (growi-vault-resilience design.md,
-      // Decision 6).
+  /**
+   * Writes the rebuild instruction and moves to waiting for its run. Returns
+   * the run id, or null after recording the bootstrap as failed: only a
+   * failure before the wait ends the bootstrap here.
+   */
+  async function startRebuild(): Promise<string | null> {
+    const runId = crypto.randomUUID();
+    try {
+      const written = await writeInstruction({
+        op: 'rebuild',
+        payload: { runId },
+      });
+      if (!written) {
+        const lastError = 'Failed to write the rebuild instruction';
+        logger.error({ runId }, lastError);
+        await recordFailure(lastError);
+        return null;
+      }
       await vaultSyncState.updateOne(
         { _id: 'singleton' },
-        {
-          $set: {
-            bootstrapCursor: null,
-            bootstrapState: 'verifying',
-            bootstrapCompletenessLastCheckedAt: new Date(),
-          },
-        },
+        { $set: { bootstrapState: 'verifying', bootstrapRunId: runId } },
       );
-      onStreamed?.();
-
-      // --- Step 9: Completeness check
-      const namespaceBuffersEmpty = namespaceBuffers.isEmpty();
-      const completeness = await checkCompleteness({
-        lastInstructionId,
-        namespaceBuffersEmpty,
-      });
-
-      if (completeness.ok) {
-        await vaultSyncState.updateOne(
-          { _id: 'singleton' },
-          {
-            $set: {
-              bootstrapState: 'done',
-              bootstrapCompletedAt: new Date(),
-              bootstrapCursor: null,
-              bootstrapCompletenessLastResult: 'ok',
-              bootstrapRetryAttempts: 0,
-              bootstrapRetryNextAt: null,
-              bootstrapRetryAborted: false,
-            },
-          },
-        );
-
-        logger.info({ processed }, 'Bootstrap completed successfully');
-
-        await createActivity?.({
-          action: ACTION_BOOTSTRAP_COMPLETED,
-          user: null,
-          ip: '127.0.0.1',
-        });
-      } else {
-        const failReason = completeness.reason ?? 'Completeness check failed';
-        await vaultSyncState.updateOne(
-          { _id: 'singleton' },
-          {
-            $set: {
-              bootstrapState: 'failed',
-              bootstrapLastError: failReason,
-              bootstrapCompletenessLastResult: 'failed',
-            },
-          },
-        );
-
-        logger.error({ failReason }, 'Bootstrap completeness check failed');
-
-        await createActivity?.({
-          action: ACTION_BOOTSTRAP_FAILED,
-          user: null,
-          ip: '127.0.0.1',
-        });
-      }
+      return runId;
     } catch (error) {
       const errorMessage =
         error instanceof Error ? error.message : String(error);
       logger.error({ error }, 'Bootstrap threw an error');
-
-      await vaultSyncState.updateOne(
-        { _id: 'singleton' },
-        {
-          $set: { bootstrapState: 'failed', bootstrapLastError: errorMessage },
-        },
-      );
-
-      await createActivity?.({
-        action: ACTION_BOOTSTRAP_FAILED,
-        user: null,
-        ip: '127.0.0.1',
-        data: { error: errorMessage },
-      });
-    } finally {
-      heartbeat.stop();
+      await recordFailure(errorMessage);
+      return null;
     }
   }
 
@@ -787,13 +673,21 @@ export function createBootstrapRunner(
   async function resolveAndRun(opts: {
     triggerSource: TriggerSource;
     onRunning?: () => void;
-    onStreamed?: () => void;
+    onWaiting?: () => void;
   }): Promise<void> {
-    const { triggerSource, onRunning, onStreamed } = opts;
+    const { triggerSource, onRunning, onWaiting } = opts;
 
     // Read current persisted state
     const doc = await readSingleton(vaultSyncState);
     const currentState: BootstrapState = doc?.bootstrapState ?? 'pending';
+
+    // A forced run starts a new rebuild; any other one finishes waiting first.
+    if (
+      triggerSource === 'env-true' &&
+      (await resumeWaitingIfLeft(doc, onWaiting))
+    ) {
+      return;
+    }
     const retryAttempts: number = doc?.bootstrapRetryAttempts ?? 0;
     const retryAborted: boolean = doc?.bootstrapRetryAborted ?? false;
 
@@ -852,12 +746,7 @@ export function createBootstrapRunner(
             { retryAttempts },
             'Bootstrap retry budget exhausted — escalating',
           );
-          await createActivity?.({
-            action: ACTION_RETRY_ESCALATED,
-            user: null,
-            ip: '127.0.0.1',
-            data: { retryAttempts },
-          });
+          await audit(ACTION_RETRY_ESCALATED, { retryAttempts });
         }
       }
       return;
@@ -872,22 +761,20 @@ export function createBootstrapRunner(
       isStaleResume,
       currentRetryAttempts: retryAttempts,
       onRunning,
-      onStreamed,
+      onWaiting,
     });
   }
 
   // One run at a time in this process: a second one would share the heartbeat
   // and race the first one's final state write.
   let inFlight = false;
-  async function runExclusively(
-    opts: Parameters<typeof resolveAndRun>[0],
-  ): Promise<void> {
+  async function runExclusively(run: () => Promise<unknown>): Promise<void> {
     if (inFlight) {
       throw new BootstrapAlreadyRunningError();
     }
     inFlight = true;
     try {
-      await resolveAndRun(opts);
+      await run();
     } finally {
       inFlight = false;
     }
@@ -898,10 +785,10 @@ export function createBootstrapRunner(
       triggerSource: TriggerSource;
       onRunning?: () => void;
     }): Promise<void> {
-      await runExclusively(opts);
+      await runExclusively(() => resolveAndRun(opts));
     },
 
-    async initOnStartup(opts?: { onStreamed?: () => void }): Promise<void> {
+    async initOnStartup(opts?: { onWaiting?: () => void }): Promise<void> {
       const doc = await readSingleton(vaultSyncState);
       if (doc == null) {
         await vaultSyncState.findOneAndUpdate(
@@ -915,10 +802,18 @@ export function createBootstrapRunner(
         );
       }
 
-      await runExclusively({
-        triggerSource: 'env-true',
-        onStreamed: opts?.onStreamed,
-      });
+      await runExclusively(() =>
+        resolveAndRun({
+          triggerSource: 'env-true',
+          onWaiting: opts?.onWaiting,
+        }),
+      );
+    },
+
+    async resumeWaiting(): Promise<void> {
+      await runExclusively(async () =>
+        resumeWaitingIfLeft(await readSingleton(vaultSyncState)),
+      );
     },
 
     async getStatus(): Promise<ResilienceStatus> {
@@ -928,7 +823,6 @@ export function createBootstrapRunner(
         return {
           bootstrap: {
             state: 'pending',
-            cursor: null,
             startedAt: null,
             completedAt: null,
             totalEstimated: null,
@@ -938,7 +832,6 @@ export function createBootstrapRunner(
             isStaleRunner: false,
           },
           retry: null,
-          drift: null,
           lastTriggerSource: null,
           forceWarningActive: false,
         };
@@ -946,7 +839,6 @@ export function createBootstrapRunner(
 
       const bootstrap: BootstrapStatus = {
         state: doc.bootstrapState,
-        cursor: doc.bootstrapCursor?.toString() ?? null,
         startedAt: doc.bootstrapStartedAt,
         completedAt: doc.bootstrapCompletedAt,
         totalEstimated: doc.bootstrapTotalEstimated,
@@ -976,19 +868,6 @@ export function createBootstrapRunner(
           }
         : null;
 
-      // DriftStatus: expose when drift sweep has run
-      const hasDriftInfo =
-        doc.driftLastSweepAt != null || doc.driftDetectedSinceBoot > 0;
-      const drift: DriftStatus | null = hasDriftInfo
-        ? {
-            lastSweepAt: doc.driftLastSweepAt,
-            lastWatermark: doc.driftLastWatermark,
-            detectedSinceBoot: doc.driftDetectedSinceBoot,
-            repairsEmittedSinceBoot: doc.driftRepairsEmittedSinceBoot,
-            lastError: doc.driftLastError,
-          }
-        : null;
-
       const lastTriggerSource = doc.bootstrapLastTriggerSource;
       // forceWarningActive: only true when BOTH the last bootstrap was env-force
       // AND VAULT_BOOTSTRAP_ON_START is still 'force'. Banner copy reads
@@ -1001,7 +880,6 @@ export function createBootstrapRunner(
       return {
         bootstrap,
         retry,
-        drift,
         lastTriggerSource,
         forceWarningActive,
       };
@@ -1026,14 +904,11 @@ export function createBootstrapRunner(
 
       logger.info('Auto-retry aborted by operator');
 
-      await createActivity?.({
-        action: ACTION_RETRY_ABORTED,
-        user: null,
-        ip: '127.0.0.1',
-      });
+      await audit(ACTION_RETRY_ABORTED);
     },
 
     stop(): Promise<void> {
+      stopped = true;
       heartbeat.stop();
       return Promise.resolve();
     },

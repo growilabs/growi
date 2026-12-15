@@ -1444,14 +1444,35 @@
         "aborting": "Aborting…",
         "aborted-toast": "Auto-retry aborted."
       },
-      "drift-activity": {
-        "heading": "Data Inconsistency Detection Status",
-        "last-sweep-at": "Last Sweep At",
-        "last-watermark": "Last Watermark",
-        "detected-since-boot": "Detected Since Server Start",
-        "repairs-emitted-since-boot": "Repairs Emitted Since Server Start",
-        "last-error": "Last Detected Error",
-        "out-of-scope_html": "<strong>Note (out-of-scope):</strong> Data inconsistencies caused by path changes (rename / hard delete) and grant revocation are not detected in the current implementation. These require future <code>growi-vault-ha</code> support."
+      "rebuild-required": {
+        "heading": "Rebuild required",
+        "reason-rebuild-required": "The Vault content is missing or is not in the current format, so every clone and fetch is rejected. The Vault needs to be rebuilt.",
+        "reason-version-mismatch": "vault-manager uses format version {{managerVersion}}, but this GROWI expects version {{expectedVersion}}. Update both to the same release, then rebuild the Vault.",
+        "reason-manager-outdated": "vault-manager is older than this GROWI and does not report a format version. Update it to the same release as this GROWI, then rebuild the Vault."
+      },
+      "apply-retry": {
+        "heading": "Retrying an Instruction",
+        "description": "vault-manager failed to apply an instruction and is retrying it. Changes behind it are not reflected in the Vault yet.",
+        "op": "Instruction",
+        "attempts": "Attempts",
+        "since": "Failing Since",
+        "last-error": "Last Error"
+      },
+      "full-reconcile": {
+        "heading": "Full Reconcile",
+        "description": "Once per interval, vault-manager compares every page with the Vault and repairs any change that was missed.",
+        "never-run": "A full reconcile has not run yet.",
+        "last-run-at": "Last Started At",
+        "placed-pages": "Pages Placed",
+        "result": "Result",
+        "result-running": "Running",
+        "result-done": "Succeeded",
+        "result-failed": "Failed",
+        "failure-limit-exceeded": "The number of pages exceeded the limit.",
+        "failure-rebuild-required": "The Vault needs to be rebuilt first.",
+        "failure-error": "{{message}}",
+        "next-due-at": "Next Scheduled At",
+        "fetch-failed": "The last full reconcile could not be read."
       },
       "storage-observability": {
         "fetch-failed": "Failed to retrieve storage statistics. vault-manager may be unreachable.",

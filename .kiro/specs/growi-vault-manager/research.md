@@ -8,7 +8,7 @@
 
 あわせて #11595（clone の転送量を絞る手段が README 通りに動かない）の残件として、転送量を絞る方式を決めた。git の絞り込み指定のうち `sparse:oid` だけが除外をサーバ側で適用して 1 リクエストで完結するため、上記の検査を無変更で通る。他の指定は object を ID で名指しする経路を必要とするため通らず、`uploadpack.allowFilter` が種類ごとに分けられないことから、受理してしまう分は同じ検査で拒否する（要件 5.9–5.11）。
 
-失敗した instruction の扱いを決めた（要件 13〜18、Decision J〜W）。失敗した instruction を未処理のまま残して次の起動で流し直すと、古い失敗した instruction が、あとから成功した新しい instruction の結果を上書きする。そこで、失敗したらその場で再試行し、その間は後続を止め、使い切ったら「諦めた」（`abandonedAt`）と記録して二度と流し直さない。`reset-all` だけは成功するまで続ける。あわせて、change stream が壊れたあとのつなぎ直しと、`bulk-upsert` が revision の見つからないページを飛ばす動きを決め、どこからも発行されない instruction の種類を 1 つ削除した（要件 2.5）。
+失敗した instruction の扱いを決めた（要件 13〜18、Decision J〜W）。失敗した instruction を未処理のまま残して次の起動で流し直すと、古い失敗した instruction が、あとから成功した新しい instruction の結果を上書きする。そこで「諦めた」（`abandonedAt`）という状態を足し、諦めた instruction を二度と流し直さないようにした。あわせて、change stream が壊れたあとのつなぎ直しを決めた。いまの instruction の種類は `place-pages`・`reconcile`・`rebuild` で、反映の失敗は、待ってから列の最後へ積み直して諦めない（growi-vault-page-placement の research.md の Decision P5）。その場で続けるのは、ref が進んだあとの状態の記録の失敗だけである（Decision O）。諦めるのは、反映しない種類と payload の形が違う instruction だけである（Decision P）。
 
 大きな wiki の初期構築で vault-manager が 256〜768Mi のメモリ上限で OOMKilled になり、instruction の処理も非常に遅くなった。主な原因は、gc が bare repo を pack にまとめたあと、isomorphic-git が tree を 1 つ読むたびに pack 全体をメモリに読み込んでいたことだった。tree の読み取りを長く動かす `git cat-file --batch` に移し、あわせて tree の書き込みをディレクトリごとにまとめ、revision の本文を読みながら書くようにし、V8 の heap に上限を付けた（Decision X〜AA）。
 
@@ -132,6 +132,8 @@
 
 ### 反映の途中で失敗する境目
 
+**現在**: 1 回の配置の反映は、複数の namespace に 1 つずつ commit を書く。`NamespaceStateNotRecordedError` は記録できなかった namespace の一覧を持ち、続き（状態の記録）のあとで反映をその場でやり直す（何度反映しても同じ結果。growi-vault-page-placement の要件 2.7）。下の記述は、1 つの instruction が 1 つの namespace にだけ書いていたときの調べである。
+
 - `commitAndUpdateRef` の順番は、ref の読み取り → commit の作成 → `updateRef` → `upsertNamespace`（`commitOid` を書き、`version` を 1 増やす）である。
 - `updateRef` のあとで `upsertNamespace` が失敗すると、ref は進んでいるのに instruction は失敗に見える。このとき反映をやり直すと、すでに進んだ ref の上にもう一度同じ変更を重ねる。ほとんどの instruction は同じ結果に収束するが、移動先が移動元の配下にある `rename-prefix`（`/a` → `/a/b`）は、フォルダがもう一段深くなる。
 - `version` が進まないままだと、`VaultViewComposer` は変更に気づかず、古いビューを返し続ける。
@@ -194,6 +196,8 @@ T には、過半数に書き込みが確定した時点（`readConcern: majorit
 - 処理中の gc が 1 回、「object file … is empty」で失敗した。isomorphic-git が loose object を書いている途中のファイルを gc が読んだと考えている。この変更の前からある挙動で、次の gc で回復した。
 
 ### 下流の spec が「失敗した instruction は流し直される」に頼っているか
+
+**現在**: ずれ検出と、最後の instruction の `processedAt` を待つ初期構築の完了確認は無い。定期の全件の突合と、突合の記録を待つ bootstrap に置き換わった（growi-vault-page-placement の research.md の Decision P11・P12）。
 
 - `growi-vault-resilience` のずれ検出は、ページの更新日時をもとに `bulk-upsert` を発行する。失敗した instruction の流し直しには頼っていない。諦めた `upsert` / `bulk-upsert` で反映されなかったページは、ずれ検出が拾い直す。諦めた `remove` / `rename-prefix` の結果は拾い直せない。
 - `growi-vault-reconcile` も、流し直しそのものを前提にした記述を持たない。
@@ -288,6 +292,7 @@ T には、過半数に書き込みが確定した時点（`readConcern: majorit
 
 ### Decision I: `rename-prefix` は移動先のディレクトリと合成し、同名の項目は移動先の側を残す
 
+- **現在**: この判断の仕組みは無い。growi-vault-page-placement の research.md の Decision P4 が置き換えた。
 - **Context**: `rename-prefix` は `oldFilePrefix` のディレクトリを `newFilePrefix` へ移す。移動先のディレクトリが、その namespace にすでにあることがある。GROWI は、改名先のパスにページがなく（empty page）、その配下にだけページがある場合の改名を許すためである。
 - **Alternatives Considered**:
   1. 移動先のディレクトリを、移動してきたディレクトリで置き換える
@@ -300,6 +305,7 @@ T には、過半数に書き込みが確定した時点（`readConcern: majorit
 
 ### Decision J: 失敗した instruction はその場で再試行し、使い切ったら諦める
 
+- **現在**: この判断の仕組みは無い。growi-vault-page-placement の research.md の Decision P5 が置き換えた。「諦めた」という状態（Decision K）は残り、反映しない種類と payload の形が違う instruction に使う。
 - **Context**: 要件 13・14。失敗した instruction を未処理のまま残して次の起動で流し直すと、古い instruction が新しい instruction の結果を上書きする（Research Log の「失敗した instruction を流し直すと…」）。
 - **Alternatives Considered**:
   1. **その場で再試行し、使い切ったら諦める** — 失敗した instruction を約 1 分再試行し、その間は後続を止める。一時的な失敗で順番が入れ替わらず、コードが小さい。成功しない instruction が 1 件あると、後続が約 1 分止まる。
@@ -338,6 +344,7 @@ T には、過半数に書き込みが確定した時点（`readConcern: majorit
 
 ### Decision N: 処理済みの記録と「諦めた」の記録は、成功するまで再試行する
 
+- **現在**: 判断は今も有効。Trade-offs にある自分の配下への `rename-prefix` の問題は無い（配置の反映は何度やっても同じ結果。growi-vault-page-placement の research.md の Decision P4）。
 - **Context**: 要件 13.5。反映には成功したが、処理済みの記録に失敗した場合。
 - **Alternatives Considered**:
   1. 記録の再試行も約 1 分で打ち切る — 打ち切ると、instruction は未処理のまま残り、次の起動で流し直される。これは、防ぎたい「古い instruction が新しい結果を上書きする」と同じ形である。
@@ -349,6 +356,7 @@ T には、過半数に書き込みが確定した時点（`readConcern: majorit
 
 ### Decision O: ref が進んだあとの失敗は、種類を分けて上に伝える
 
+- **現在**: 仕組みは残る。1 回の配置の反映が複数の namespace に書くので、エラーは記録できなかった namespace の一覧を持つ。InstructionProcessor は、続きを実行したあとで反映をその場でやり直す（何度やっても同じ結果で、積み直すとすでに ref が進んだ namespace の状態の記録が古いまま残るため）。design.md の VaultNamespaceBuilder と InstructionProcessor。
 - **Context**: Research Log の「反映の途中で失敗する境目」。
 - **Alternatives Considered**:
   1. 何もしない — 反映をやり直すので、自分の配下への `rename-prefix` でフォルダが深くなる。
@@ -360,6 +368,7 @@ T には、過半数に書き込みが確定した時点（`readConcern: majorit
 
 ### Decision P: 方針の無い種類の instruction は、再試行せずに諦める
 
+- **現在**: 判断は今も有効。方針の表は無く、反映する種類（`place-pages`・`reconcile`・`rebuild`）でない instruction と、payload の形が違う instruction を、再試行せずに諦める。
 - **Context**: 要件 15.6。DB に残った、削除した種類（要件 2.5）の instruction や、apps/app だけが先に更新された場合の未知の種類。
 - **Selected Approach**: DB から読んだ `op` の文字列を、方針の表で引く。表に無ければ、反映を試みずに「諦めた」と記録する。表にあった場合だけ、型の付いた instruction に変換して反映の処理に渡す。
 - **Rationale**: 再試行しても結果は変わらない。約 1 分のあいだ後続を止める理由が無い。これは失敗の原因による分類（要件 14.6 で禁止）ではなく、instruction の入口での検査である。
@@ -409,6 +418,7 @@ T には、過半数に書き込みが確定した時点（`readConcern: majorit
 
 ### Decision V: `bulk-upsert` は、revision の見つからないページを飛ばす
 
+- **現在**: この判断の仕組みは無い。growi-vault-page-placement の research.md の Decision P5 が置き換えた（本文が見つからないページは、配置先なしとして反映する）。
 - **Context**: 要件 2.2。以前は、revision が見つからないページに空のファイルを書いていた。空のファイルは「本文が空のページ」と読み違えられる。
 - **Alternatives Considered**:
   1. instruction 全体を失敗にする — 1 ページのせいで、まとめて送った全ページの更新を諦めることになる。
@@ -419,6 +429,7 @@ T には、過半数に書き込みが確定した時点（`readConcern: majorit
 
 ### Decision W: 発行されていない instruction の種類を削除する（要件 2.5）
 
+- **現在**: この判断の仕組みは無い。growi-vault-page-placement の research.md の Decision P4 が置き換えた（instruction の種類は `place-pages`・`reconcile`・`rebuild` の 3 つ）。
 - **Context**: 要件 2.5。apps/app はこの種類を発行しておらず（配下のページの権限をまとめて変える操作は、ページごとの `remove` と `upsert` として発行する）、発行されても必ず失敗する状態だった。
 - **Selected Approach**: `@growi/core` の型、apps/app と vault-manager のコード、関連する spec の記述から取り除く。DB に残っていた場合は、方針の無い種類として諦める（Decision P）。
 - **Rationale**: instruction の種類の一覧が実際の動きと一致し、「失敗時の方針」を決める対象が実在する instruction だけになる。どの instruction も 1 つの namespace にだけ commit を書く形になり、Decision O が成り立つ。
@@ -438,6 +449,7 @@ T には、過半数に書き込みが確定した時点（`readConcern: majorit
 
 ### Decision Y: `bulk-upsert` の tree はディレクトリごとに 1 回だけ書く
 
+- **現在**: 判断は今も有効。ディレクトリごとに 1 回だけ、1 つずつ書く作りは `applyNamespaceChanges` にあり、配置の反映（growi-vault-page-placement の PagePlacer）が書き込みと取り除きの両方に使う。`bulk-upsert` は無い。
 - **Context**: 1 件ずつ root から tree を書き直す方式は、ページの数だけ途中の tree を書き、どこからも参照されない object を増やしていた。
 - **Selected Approach**: 変わるディレクトリをメモリ上に組み立て、下から順に 1 回ずつ、同時には 1 つだけ書く。entry は instruction の順に反映する。同じ名前のファイルとディレクトリがあれば、後の entry の方が残る（`/x` が `x.md`、`/x.md/y` がディレクトリ `x.md` を作るので起こりうる）。
 - **Rationale**: 結果の tree が 1 件ずつ反映した場合と同じであることを、git の index で同じ変更を加えた結果と比べるテストで固定した。書く tree が減るので、速くなり、gc の間隔も延びる。
@@ -445,6 +457,7 @@ T には、過半数に書き込みが確定した時点（`readConcern: majorit
 
 ### Decision Z: `bulk-upsert` は revision の本文を読みながら blob に書く
 
+- **現在**: 判断は今も有効。本文を読みながら書く作りは `writeRevisionBlobs` にあり、配置の反映（growi-vault-page-placement の PagePlacer）が使う。`bulk-upsert` は無い。revision が見つからないページの扱いは Decision V ではなく、growi-vault-page-placement の Decision P5 による。
 - **Context**: 本文を全部 Map に集めてから書いていたため、1,000 件分の本文（mongoose の document）と、MongoDB の既定のまとまり（最大 16MB）を同時に持っていた。
 - **Selected Approach**: `bodyQueryByIds` を lean かつ 50 件ずつの cursor にし、読みながら blob を書く（同時に 16 件まで）。残すのは revision ID と blob の ID の対応だけ。書き込みが失敗したら、読み取りをやめ、書き込み中のものを待ってから失敗を返す（待たずに返すと、後から失敗した書き込みが誰にも受け取られない例外になり、プロセスが落ちる）。
 - **Rationale**: 本文を持つのは書き込み中の 16 件と cursor の 50 件までになる。entry の順に patch を組み立てるので、revision が届く順に関係なく結果は同じ。
@@ -488,9 +501,7 @@ upload-pack 自身が拒否時に返す形と同じなので、git クライア�
 | protocol v2 を通すと本文が解釈できず全拒否になる | 同上。gateway が `Git-Protocol` を転送しない現状が前提条件であることを明記 |
 | 旧ゲスト用ビューの片付けが失敗し、ref や記録が残る | gateway がゲストを通さないので内容は配られない。失敗は error ログに残し、次の起動で再実行する（Decision G） |
 | ref をファイルの削除だけで消して、`packed-refs` の中に残す | `git update-ref -d` を使う（Decision H） |
-| 成功しない instruction が続けて届き、1 件ごとに約 1 分ずつ後続が止まる | 「諦めた」の error ログと `abandonedInstructionCount` で気づけるようにする。原因の分類はしない（Decision J） |
-| `reset-all` が成功しない間、すべての instruction が止まる | 意図した動き（先へ進むと Vault の中身が壊れる）。再試行が続いていることを error で繰り返し知らせる |
-| 諦めた `remove` / `rename-prefix` が古いパスに余分なファイルを残す | ずれ検出では拾い直せない。後始末はこの spec の範囲外で、再構築で消える |
+| 配置の指示が毎回失敗し、再試行が続く | 後続は止めず、待ってから列の最後へ積み直す。再試行が続いていることを error ログと `applyRetry` で知らせる。作り直しで、それより前の指示は処理済みになる（growi-vault-page-placement の research.md の Decision P5） |
 | vault-manager を以前の版に戻すと、諦めた instruction が流し直される | design.md の「Migration Strategy」に記載し、リリースノートに書く |
 | MongoDB のドライバを上げると、change stream の `close` だけで止まる動きや開始の時刻の扱いが変わる | design.md の Revalidation Triggers に登録。`vault-instruction-watch-start.integ.ts` と `vault-instruction-watcher.reconnect.integ.ts` で確かめ直す |
 | `cat-file` の子プロセスが gc の置き換えた pack を持ち続け、メモリとディスクを使い続ける | gc の後（失敗した場合も）に入れ替える（Decision X）。単体テストで固定 |
