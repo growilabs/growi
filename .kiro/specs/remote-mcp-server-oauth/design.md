@@ -285,7 +285,10 @@ migrations/
 - `public/static/locales/{en_US,ja_JP,zh_CN,ko_KR,fr_FR}/admin.json` — アクションとカテゴリの表示名。
 - `apps/app/bin/openapi/generate-spec-apiv3.sh` — `features/oauth-server/server/routes/connected-apps/*.ts` を足す。
 - `apps/app/package.json` — `request-filtering-agent` を `dependencies` に足す。
-- `.kiro/specs/remote-mcp-server-route/design.md` — McpAuth の節と File Structure を、差し替え後の事実に合わせる。同 spec はリリース前なので、amend spec は作らない。
+- `.kiro/specs/remote-mcp-server-route/design.md` — この spec が引き継ぐ部分の持ち主を、同 spec の側でもはっきりさせる。同 spec はリリース前なので、amend spec は作らない。
+  - McpAuth の節と File Structure を、差し替え後の事実に合わせる（暫定の認証の記述を消す）。
+  - 同 spec の「This Spec Owns」から、この spec が引き継いだ部分を外し、「Out of Boundary」へ移して、この spec を持ち主として示す: 認証の差し込み口の中身（`mcpAuth` の 2 つの関数）、`MCP_REQUIRED_SCOPES` の値と型。`McpAuth` の型と、ルーターの処理の順は、同 spec の持ち物のままである。
+  - 同 spec の「Revalidation Triggers」に、この spec の側の変更で、同 spec の再確認を要するものを足す: `verifyAccessToken` の戻り値と「有効」の条件、`ProtectedResource` の型、スコープの値、`extra` のキー（`oauthGrantId`）。内容は、この spec の Revalidation Triggers と対にする。
 - `.kiro/specs/activity-log-snapshot/design.md` — スナップショットの種類の一覧に、`OauthGrantSnapshot` を足す。項目の追加は、`emoji`、`reviewChannel` と同じ手順に従うもので、同 spec の約束は変えない。
 - `.kiro/specs/remote-mcp-server/roadmap.md` — 未決 1 と 2 を決定済みにする。
 
@@ -356,7 +359,7 @@ flowchart TD
 flowchart TD
     Start[POST token with refresh token] --> Find{Row found by hash and not expired}
     Find -->|no| Invalid[invalid grant]
-    Find -->|yes| Grant{Grant exists and client id matches and user is active}
+    Find -->|yes| Grant{Grant exists and client id matches and resource matches when sent and user is active}
     Grant -->|no| Invalid
     Grant -->|yes| Limit{Per grant refresh limit}
     Limit -->|exceeded| TooMany[429 and keep the grant]
@@ -718,6 +721,7 @@ export const verifyAccessToken: (
 
 **`refreshTokens`**: 流れは System Flows のとおりである。
 
+- **`resource`**: 送られていれば、連携に記録した宛先と、文字列で一致することを確かめる。一致しなければ、`invalid_grant` を返す（ログの理由は `resource_mismatch`）。認可コードの引き換え（5.6）と同じ扱いである。送られていなければ、照合しない。発行する組の宛先は、どちらの場合も、連携に記録した宛先である。更新で、宛先を変えることはできない。
 - 発行する組のスコープは、連携に記録したスコープである。リクエストの `scope` は読まない（6.7）。
 - 新しい組を作るたびに、連携の `expiresAt` を、新しいリフレッシュトークンの期限に更新する（6.9、6.10）。
 - **連携単位の計数**: 連携を特定し、`clientId` と利用者の状態を確かめたあと、条件つきの更新より前に、`createEndpointLimiter({ endpoint: OAUTH_TOKEN_PATH, method: 'POST' })` の `consumeUserPoints` に、連携の ID を渡して数える。この関数は、渡された文字列をキーにして数えるだけなので、利用者の ID の代わりに連携の ID を渡せる。拒否されたら、何も書き込まずに `rate_limited` を返す（9.10）。
@@ -1444,6 +1448,7 @@ export const hashSecret: (secret: string) => string;
   - 引き換えの失敗の各理由。検証値の不一致では、認可コードが使用済みにならないこと（5.4、5.5、5.6）。
   - 同じ認可コードの 2 回目で、連携が削除されること。同時に 2 回送って、成功が 1 回だけであること（5.7、4.18）。
   - 更新の成功、連携の期限の延長、スコープが変わらないこと（6.1、6.2、6.7、6.9）。
+  - 更新で、連携の記録と違う `resource` を送ると失敗し、リフレッシュトークンが使用済みにならないこと。`resource` を送らない更新が通ること。
   - 使用済みのリフレッシュトークンを、猶予のうちに送ると新しい組が返り、猶予のあとに送ると連携が削除されること。時刻は、偽の時計で進める（6.4、6.5）。
   - 1 つの連携の更新を、上限を超えて続けると `rate_limited` になり、連携と、それまでの発行トークンが残ること。猶予のうちの再送も、同じ枠で数えられること。別の連携の更新は、通ること（9.10）。上限は、テスト用の env で小さくする。
   - 同時に 2 つの更新を送って、両方が成功し、連携が残ること（6.5）。
