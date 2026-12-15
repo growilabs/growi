@@ -155,6 +155,9 @@ const flushHistoryFetch = async (): Promise<void> => {
   });
 };
 
+const activeOptionText = (): string | null =>
+  getOptions().find((o) => o.classList.contains('active'))?.textContent ?? null;
+
 const getInput = (): HTMLInputElement =>
   screen.getByPlaceholderText('Search...');
 
@@ -625,10 +628,6 @@ describe('SearchModal search history recording', () => {
         })
         .map((button) => button.getAttribute('aria-label'));
 
-    const activeOptionText = (): string | null =>
-      getOptions().find((o) => o.classList.contains('active'))?.textContent ??
-      null;
-
     beforeEach(() => {
       mocks.apiv3Delete.mockResolvedValue({ data: {} });
     });
@@ -743,6 +742,60 @@ describe('SearchModal search history recording', () => {
       expect(screen.queryByText(HISTORY_SECTION_TITLE)).toBeNull();
       expect(getOptions()).toHaveLength(1);
       expect(status().isOpened).toBe(true);
+    });
+  });
+
+  describe('deleting a history with the Delete key', () => {
+    beforeEach(() => {
+      mocks.apiv3Delete.mockResolvedValue({ data: {} });
+      mocks.getSearchHistories.mockResolvedValue([
+        buildHistory('h1', 'first'),
+        buildHistory('h2', 'second'),
+      ]);
+    });
+
+    it('deletes the highlighted history without typing into the input, searching, or closing the modal', async () => {
+      const { status } = renderOpenedModal();
+      await screen.findByText('first');
+      // The first ArrowDown highlights the method item, the second the first history
+      await userEvent.type(getInput(), '{ArrowDown}{ArrowDown}');
+      expect(activeOptionText()).toContain('first');
+
+      await userEvent.type(getInput(), '{Delete}');
+
+      expect(mocks.apiv3Delete).toHaveBeenCalledWith('/search-history/h1');
+      expect(screen.queryByText('first')).toBeNull();
+      expect(screen.getByText('second')).toBeTruthy();
+      expect(activeOptionText()).toContain('second');
+      expect(getInput().value).toBe('');
+      expect(mocks.setSearchKeyword).not.toHaveBeenCalled();
+      expect(mocks.routerPush).not.toHaveBeenCalled();
+      expect(recordedKeywords()).toEqual([]);
+      expect(status().isOpened).toBe(true);
+    });
+
+    it('deletes no history while the search method item is highlighted', async () => {
+      renderOpenedModal();
+      await screen.findByText('first');
+      await userEvent.type(getInput(), '{ArrowDown}');
+      expect(activeOptionText()).not.toContain('first');
+
+      await userEvent.type(getInput(), '{Delete}');
+
+      expect(mocks.apiv3Delete).not.toHaveBeenCalled();
+      expect(screen.getByText('first')).toBeTruthy();
+      expect(screen.getByText('second')).toBeTruthy();
+    });
+
+    it('still deletes a character in the input while a non-history item is highlighted', async () => {
+      renderOpenedModal();
+      await screen.findByText('first');
+      typeKeyword('hello');
+
+      await userEvent.type(getInput(), '{ArrowDown}{ArrowLeft}{Delete}');
+
+      expect(getInput().value).toBe('hell');
+      expect(mocks.apiv3Delete).not.toHaveBeenCalled();
     });
   });
 });

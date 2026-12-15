@@ -29,6 +29,7 @@ import {
 import {
   getSearchMethodMenuItemCount,
   nextHighlightedIndexAfterDelete,
+  resolveHighlightedHistory,
 } from '../utils/search-menu-index';
 import { SearchForm } from './SearchForm';
 import { SearchHelp } from './SearchHelp';
@@ -175,6 +176,22 @@ const SearchModalSubstance = (props: Props): JSX.Element => {
                 onChange={changeSearchTextHandler}
                 onSubmit={submitHandler}
                 getInputProps={getInputProps}
+                onKeyDown={(e) => {
+                  if (e.key !== 'Delete') {
+                    return;
+                  }
+                  const history = resolveHighlightedHistory(
+                    highlightedIndex,
+                    searchHistoryStartIndex,
+                    visibleSearchHistories,
+                  );
+                  if (history == null) {
+                    return;
+                  }
+                  e.nativeEvent.preventDownshiftDefault = true;
+                  e.preventDefault();
+                  handleDelete(history, highlightedIndex, setHighlightedIndex);
+                }}
               />
               <button
                 type="button"
