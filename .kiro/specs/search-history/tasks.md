@@ -158,7 +158,7 @@
   - 完了状態: すべての言語で 2 つのキーが翻訳を返し、ラベルにキーワードが埋め込まれる
   - _Requirements: 10.1, 10.6_
   - _Boundary: locales commons_
-- [ ] 10.2 (P) 削除用のハイライトの計算
+- [x] 10.2 (P) 削除用のハイライトの計算
   - 先に失敗するテストを書く: ハイライトが履歴の範囲外なら該当なし、削除後は同じ位置を保ち、末尾なら 1 つ前へ、0 件なら無し（11 件目の履歴が表示に繰り上がる場合を含む）
   - 完了状態: テストが green
   - _Requirements: 10.3_
@@ -188,3 +188,4 @@
 ## Implementation Notes
 - 7.1: `useSWRxSearchHistories` は全件をキャッシュに持ち、10 件への切り詰めは SearchModal（8.1）で `SEARCH_HISTORY_DISPLAY_LIMIT` を使って行う。`isEnabled` には SearchModal の `isSearchHistoryEnabled`（ログインの有無と表示中のページから決めた値）を渡す
 - 7.1: 戻り値は現在 `SWRResponse`。10.3 で `remove` を足すときに design の `SWRResponseWithUtils` に切り替える
+- 10.2: `nextHighlightedIndexAfterDelete` の第 1 引数は null を取らない。11.1 の `handleDelete` は、ハイライトが無いときは呼ばずに済ませる。11 件目が繰り上がる場合は、呼び出し側が `remainingCount` に `min(全件数 - 1, SEARCH_HISTORY_DISPLAY_LIMIT)` を渡すので、11.1 のテストで確かめる

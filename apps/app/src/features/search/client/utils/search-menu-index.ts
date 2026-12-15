@@ -1,3 +1,32 @@
+import type { ISearchHistory } from '~/features/search/interfaces/search-history';
+
 /** Number of SearchMethodMenuItem entries rendered for the given input (1 when blank, 3 otherwise). */
 export const getSearchMethodMenuItemCount = (searchKeyword: string): number =>
   searchKeyword.trim().length === 0 ? 1 : 3;
+
+export const resolveHighlightedHistory = (
+  highlightedIndex: number | null,
+  startIndex: number,
+  histories: readonly ISearchHistory[],
+): ISearchHistory | null => {
+  if (highlightedIndex == null) {
+    return null;
+  }
+  return histories[highlightedIndex - startIndex] ?? null;
+};
+
+/**
+ * Keeps the same index, clamps to the last remaining history, or null when none remain.
+ * `remainingCount` is the number of histories visible after the deletion,
+ * i.e. `min(total - 1, SEARCH_HISTORY_DISPLAY_LIMIT)` (the 11th history moves up into view).
+ */
+export const nextHighlightedIndexAfterDelete = (
+  highlightedIndex: number,
+  startIndex: number,
+  remainingCount: number,
+): number | null => {
+  if (remainingCount <= 0) {
+    return null;
+  }
+  return Math.min(highlightedIndex, startIndex + remainingCount - 1);
+};
