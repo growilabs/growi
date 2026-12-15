@@ -25,7 +25,7 @@ umbrella の調査結果（claude.ai の動作、MCP の認可仕様、先行事
   - パスワードと LDAP のログインは、サーバーが JSON で `redirectTo` を返し、クライアントが `router.push(redirectTo)` する。サーバー側で `safeRedirect` を通さない。[src]
   - `router.push('/oauth/authorize?…')` は、Next の `[[...path]]` のページに一致し、`/_next/data/…/oauth/authorize.json` を取りに行く。`/_next/*` は Next へ直接渡されるので、Express の `/oauth/authorize` には届かない。パスは wiki のページとして扱われ、「ページが見つからない」画面になる。[src]（Next のルーターの動作は、コードからの推定）
   - 外部 IdP（Google、GitHub、OIDC、SAML）のコールバックは、`res.safeRedirect` で 302 する。クエリは保たれる。[src]
-  - `utils/is-next-page-route.ts` に、Express だけが受けるパスの一覧（`EXPRESS_EXCLUSIVE_PATH_PATTERNS`）がある。今は、Markdown の中のリンク（`NextLink`）だけが使っている。[src]
+  - `utils/is-next-page-route.ts` に、Express だけが受けるパスの一覧（`EXPRESS_EXCLUSIVE_PATH_PATTERNS`）がある。今は、Markdown の中のリンク（`NextLink`）だけが使っている。公開されている `isNextPageRoute` は、この一覧に加えて、`?`、`#`、`%` などを含む文字列も「Next のページでない」と返す。[src]
   - ログインページの Referer による上書きは、Referer のパスが、`/` と 24 桁の 16 進（パーマリンク）、`/user`、`/user/…` のどれかのときだけ起きる。claude.ai から来たときの Referer は、ブラウザの既定の方針ではオリジンだけ（パスは `/`）なので、上書きされない。`/oauth/authorize` も一致しない。[src]
   - ログイン画面を開いたまま、検索・タグ・ゴミ箱のページへ移ると、それらのページの `getServerSideProps` が、同じ仕組みで `redirectTo` を上書きしうる。[src]
   - 利用者の登録（`registerSuccessHandler`）は、`req.login` のあとで `req.session.redirectTo` を読む。`req.login` はセッションを作り直すので、戻り先は失われている可能性が高い。[src]（推定）
@@ -241,9 +241,11 @@ umbrella の調査結果（claude.ai の動作、MCP の認可仕様、先行事
   1. サーバーが、ログインの応答を 302 にする — LDAP とパスワードが JSON を返すのは、意図した作りである（`login-success-response.ts` のコメント）。
   2. `/oauth/authorize` の処理を、ページの `getServerSideProps` で行う — Express 側のモジュールを、直接は使えない。
   3. ログイン画面が、戻り先が Next のページでないときに、ページを読み込み直す。
-- **Selected Approach**: 3。既存の `isNextPageRoute` で判定する。
+- **Selected Approach**: 3。戻り先のパス名（クエリとハッシュを落としたもの）が、Express だけが受けるパスの一覧（`EXPRESS_EXCLUSIVE_PATH_PATTERNS`）に一致するときだけ、読み込み直す。一覧だけで判定する `isExpressExclusivePath` を、`utils/is-next-page-route.ts` から公開する。
 - **Rationale**: 変更が、遷移の 1 か所で済む。Express だけが受ける、ほかの戻り先（添付ファイルなど）も、正しく届くようになる。
 - **Trade-offs**: ログイン画面（既存の機能）に手が入る。戻り先が Next のページのときの動作は、変わらない。
+- **既存の `isNextPageRoute` を使わない理由**: 最初の設計は、この関数で判定するとしていた。設計のレビュー（2026-12-15）で、誤りを指摘された。この関数は、Express だけが受けるパスに加えて、リンク先として危険な形（`UNSAFE_PATH_PATTERNS`。`?`、`#`、`%` などを含む文字列）も「Next のページでない」と返す。ログイン後の戻り先には、クエリつきのパスや、パーセントエンコードされた日本語のページのパスが普通に来るので、通常のページへの遷移まで、読み込み直しに変わる。要件 11.5 と食い違う。[src]
+- **Follow-up**: 単体テストで、日本語のページのパス、クエリつきのパス、`/me#password_settings` が `router.push` のままであることを固定する。
 
 ### Decision: 猶予のうちの再送には、新しい組を発行する
 

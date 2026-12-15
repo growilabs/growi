@@ -278,8 +278,8 @@ migrations/
 - `server/models/activity.ts` — スナップショットを保存する 2 つの経路（`createByParameters`、`updateByParameters`）と `PersistableSnapshotFields` に、項目 2 つを足す。
 - `client/components/Admin/AuditLog/SelectActionDropdown.tsx` — カテゴリ `Oauth` を足す。
 - `features/rate-limiter/config/index.ts` — `/oauth/token`、`/oauth/authorize` と、well-known の 3 本を足す。パスは、定数を読み込む。
-- `client/components/LoginForm/LoginForm.tsx` — ログインと登録のあとの遷移を、戻り先が Next のページでないときは、ページの読み込み直しにする。
-- `utils/is-next-page-route.ts` — `EXPRESS_EXCLUSIVE_PATH_PATTERNS` に `/oauth` を足す。
+- `client/components/LoginForm/LoginForm.tsx` — ログインと登録のあとの遷移を、戻り先が Express だけが受けるパスのときは、ページの読み込み直しにする。
+- `utils/is-next-page-route.ts` — `EXPRESS_EXCLUSIVE_PATH_PATTERNS` に `/oauth` を足す。この一覧だけで判定する `isExpressExclusivePath` を公開する。既存の `isNextPageRoute` は、`/oauth` の下のパスを「Next のページでない」と返すようになる。それ以外の結果は変わらない。
 - `client/components/Me/ApiSettings.tsx` — 連携中のアプリの節（`ConnectedApps`）を足す。
 - `public/static/locales/{en_US,ja_JP,zh_CN,ko_KR,fr_FR}/translation.json` — 同意画面、エラー画面、連携中のアプリの節の文言。
 - `public/static/locales/{en_US,ja_JP,zh_CN,ko_KR,fr_FR}/admin.json` — アクションとカテゴリの表示名。
@@ -465,7 +465,7 @@ flowchart TD
 | OAuthTokenAuthenticator | MCP route | 発行トークンで利用者を得る | 2.1, 2.8〜2.12, 8.6 | `verifyAccessToken` (P0) | Service |
 | OAuthChallengeResponse | MCP route | 理由ごとの応答 | 2.2, 2.3, 2.6, 2.7 | `buildProtectedResourceMetadataUrl` (P0) | Service |
 | ProtectedResourceMetadataRoute | MCP route | MCP エンドポイントについてのメタデータ | 1.1, 1.2, 1.3, 1.8, 9.4 | `mcpProtectedResource` (P0) | API |
-| LoginForm（変更） | UI | Express だけが受ける戻り先へ、読み込み直しで移る | 4.1, 4.2, 11.5 | `isNextPageRoute` (P0) | — |
+| LoginForm（変更） | UI | Express だけが受ける戻り先へ、読み込み直しで移る | 4.1, 4.2, 11.5 | `isExpressExclusivePath` (P0) | — |
 | RateLimiterConfig（変更） | Config | 入口の上限の既定値 | 9.5, 9.6 | — | — |
 
 ### Interfaces
@@ -1042,16 +1042,25 @@ export type OAuthAuthorizeView = OAuthConsentView | OAuthAuthorizeErrorView;
 
 ```typescript
 // client/components/LoginForm/navigate-after-login.ts
-// 戻り先が、`/` で始まる同一サイトのパスで、Next のページでないときは、ページを読み込み直す。
-// それ以外は、これまでどおり router.push を呼ぶ
+// 戻り先が、`/` で始まる同一サイトのパスで、そのパス名が Express だけが受けるパスのときは、
+// ページを読み込み直す。それ以外は、これまでどおり router.push を呼ぶ
 export const navigateAfterLogin: (
   router: Pick<NextRouter, 'push'>,
   redirectTo: string | undefined,
 ) => Promise<boolean> | void;
 ```
 
-- 判定は、既存の `isNextPageRoute`（`utils/is-next-page-route.ts`）を使う。`EXPRESS_EXCLUSIVE_PATH_PATTERNS` に `/^\/oauth(\/.*)?$/` を足す。
-- 戻り先が Next のページのときの動作は、変わらない（11.5）。Express だけが受ける戻り先（添付ファイルのダウンロードなど）は、これまで wiki の「ページが見つからない」画面になっていたが、正しく届くようになる。
+```typescript
+// utils/is-next-page-route.ts
+// パス名が、Express だけが受けるパス（EXPRESS_EXCLUSIVE_PATH_PATTERNS）に一致するかどうか。
+// クエリとハッシュを含まないパス名を渡す
+export const isExpressExclusivePath: (pathname: string) => boolean;
+```
+
+- **読み込み直すのは、パス名が `EXPRESS_EXCLUSIVE_PATH_PATTERNS` に一致するときだけである。** この一覧に `/^\/oauth(\/.*)?$/` を足し、一覧だけで判定する `isExpressExclusivePath` を公開する。`navigateAfterLogin` は、戻り先からクエリ（`?` 以降）とハッシュ（`#` 以降）を落とし、パス名だけを渡す。
+- **既存の `isNextPageRoute` は、判定に使わない。** この関数は、Markdown の中のリンクのためのもので、Express だけが受けるパスに加えて、リンク先として危険な形（`?`、`#`、`%` などを含む文字列）も「Next のページでない」と返す。ログイン後の戻り先は `req.originalUrl` に由来するので、クエリつきのパス、パーセントエンコードされた日本語のページのパス、`/me#password_settings` が、これに当たる。この関数で判定すると、通常のページへの遷移まで、読み込み直しに変わる。
+- 戻り先が Next のページのときの動作は、記号を含むパスでも、変わらない（11.5）。Express だけが受ける戻り先（添付ファイルのダウンロードなど）は、これまで wiki の「ページが見つからない」画面になっていたが、正しく届くようになる。
+- `isNextPageRoute` は、一覧に `/oauth` を足した分だけ、結果が変わる（`/oauth` の下のパスを「Next のページでない」と返す。Markdown の中の `/oauth/…` へのリンクが、読み込み直しになる）。それ以外の結果は変わらない。`isExpressExclusivePath` は、同じ一覧を読むだけである。
 - 外部 IdP のログインは、サーバーが 302 で戻すので、変更は要らない（4.2）。
 
 ### Connected apps
@@ -1409,7 +1418,8 @@ export const hashSecret: (secret: string) => string;
 - `evaluateAuthorizeRequest`: 各分岐（エラー画面 / 戻り先へのエラー / 同意）と、スコープと `resource` の既定値（4.8〜4.13、8.8）。`ProtectedResource` は、テスト用の小さな定義を渡す。
 - `buildAuthorizationResponseUrl`: `state` と `iss` が付く。戻り先が元から持つクエリを保つ。
 - `PendingConsentStore`: 1 回しか取り出せない。利用者が違う、値が違う、期限切れは `null`。6 件目で最古が消える（4.14）。
-- `navigateAfterLogin`: `/oauth/authorize?…` は読み込み直し、wiki のページのパスは `router.push`、外部の URL は読み込み直さない（11.5）。
+- `navigateAfterLogin`: `/oauth/authorize?…` は読み込み直し。次の戻り先は `router.push` のままであること: 英数字だけのページのパス、パーセントエンコードされた日本語のページのパス、クエリつきのページのパス、`/me#password_settings`。外部の URL は、読み込み直さない（11.5）。
+- `isExpressExclusivePath`: 一覧の各パスと `/oauth/authorize` に一致し、記号を含む通常のページのパスに一致しないこと。`isNextPageRoute` の既存のテストが、そのまま通ること。
 - `respondOAuthChallenge`: 理由ごとの状態とヘッダー（2.2、2.3、2.6）。
 - SDK との突き合わせ: `buildProtectedResourceMetadataUrl` の結果が、SDK の `getOAuthProtectedResourceMetadataUrl` と一致する。`buildProtectedResourceMetadata` の `resource`・`authorization_servers`・`scopes_supported` が、SDK の `buildOAuthProtectedResourceMetadata` と一致する。テストだけが SDK を読み込む。
 
