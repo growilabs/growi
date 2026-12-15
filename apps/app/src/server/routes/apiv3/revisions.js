@@ -64,7 +64,7 @@ export const setup = (crowi) => {
   const certifySharedPage = certifySharedPageSetup(crowi);
   const loginRequired = loginRequiredFactory(crowi, true);
 
-  const { Page, User } = crowi.models;
+  const { Page } = crowi.models;
 
   const validator = {
     retrieveRevisions: [
