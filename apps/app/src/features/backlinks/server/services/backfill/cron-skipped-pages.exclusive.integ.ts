@@ -328,6 +328,44 @@ describe('a run over skipped pages (integration)', () => {
     expect(await readJob()).toMatchObject({ status: 'complete', runTotal: 1 });
   });
 
+  it('with every entry done, parses nothing, empties the entries and leaves the coverage unchanged', async () => {
+    const [saved, deleted] = mintIds(2);
+    await seedPage({ id: saved, path: '/skip/saved', body: SMALL_BODY });
+    await storeEntries([
+      {
+        // Skipped at another revision: its body was saved since.
+        pageId: saved.toString(),
+        revisionId: new Types.ObjectId().toString(),
+        reason: 'over_cap',
+        skippedAt: new Date('2026-01-01T00:00:00Z'),
+      },
+      {
+        pageId: deleted.toString(),
+        revisionId: new Types.ObjectId().toString(),
+        reason: 'failed',
+        skippedAt: new Date('2026-01-01T00:01:00Z'),
+      },
+    ]);
+    await patchJob({
+      coverage: 'all',
+      completedAt: { $date: '2026-01-10T00:00:00.000Z' },
+    });
+
+    await requestRun({ kind: 'skipped', ignoreSizeCap: true });
+    await runOnce();
+
+    expect(mocks.parsedPaths).toEqual([]);
+    expect(await readEntryFacts()).toEqual([]);
+    expect(await readJob()).toMatchObject({
+      status: 'complete',
+      runTotal: 0,
+      processed: 0,
+      coverage: 'all',
+      coveredSince: null,
+      completedAt: new Date('2026-01-10T00:00:00.000Z'),
+    });
+  });
+
   // The walk reads a batch's revisions when it fetches the batch, so this covers a save made
   // before the page's batch is read; the save lands in a page of the second batch.
   it('drops without parsing a page whose body is saved during the run before the walk reads its batch', async () => {

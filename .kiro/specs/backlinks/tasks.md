@@ -839,12 +839,16 @@ Independent of B4/B5.
     seconds per large page, and may restart where its memory is small; best run at a quiet time.
     Update the `skipped` progress string, which says skipped pages are indexed on their next save,
     and add the new strings, in every locale
+  - While entries are recorded and every one is done (`notIndexed.count` 0), offer "Clear the
+    records of skipped pages indexed since", a Start for skipped pages without the opt-in, so the
+    done entries the admin GET reads do not stay with nothing to remove them
   - Keep the last not-indexed counts read across Start, Stop and Resume answers, as the
     not-included count is kept
   - Done when component tests render the not-indexed line and the control in each rest state, it
     stays after a Start, Stop or Resume answer, the
     opt-in only with `over_cap` entries, the start body for both opt-in values, no "all pages" claim
-    at `all` with entries
+    at `all` with entries, and the clear control only while entries are recorded and none is not
+    done
   - _Requirements: 4.8, 4.12, 4.13, 4.14_
   - _Boundary: BacklinksBackfillAdmin_
   - _Depends: B3.9_

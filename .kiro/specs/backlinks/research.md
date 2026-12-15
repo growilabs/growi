@@ -712,8 +712,8 @@
   what it costs every page view:
   - An exact answer needs the done rule: the whole array read and one page query with a clause
     per entry. The entries are not bounded to tens. Done ones leave only at the first claim of a
-    run over skipped pages, which the admin settings stop offering once none is left not done, and
-    `over_cap` ones leave at most 100 per opted-in run. With every entry done, the query finds no
+    run over skipped pages, which waits for an admin to start it, and `over_cap` ones leave at
+    most 100 per opted-in run. With every entry done, the query finds no
     match and checks every clause.
   - "The entries are non-empty" is cheap but wrong: once every skipped page has been saved, the
     notice stays forever and nothing removes the entries. Keeping a stored flag exact needs the
