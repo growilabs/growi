@@ -17,14 +17,18 @@ export const resolveHighlightedHistory = (
 
 /**
  * Keeps the same index, clamps to the last remaining history, or null when none remain.
+ * A missing highlight or one on an item before the histories is left as it is.
  * `remainingCount` is the number of histories visible after the deletion,
  * i.e. `min(total - 1, SEARCH_HISTORY_DISPLAY_LIMIT)` (the 11th history moves up into view).
  */
 export const nextHighlightedIndexAfterDelete = (
-  highlightedIndex: number,
+  highlightedIndex: number | null,
   startIndex: number,
   remainingCount: number,
 ): number | null => {
+  if (highlightedIndex == null || highlightedIndex < startIndex) {
+    return highlightedIndex;
+  }
   if (remainingCount <= 0) {
     return null;
   }

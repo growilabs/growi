@@ -70,4 +70,12 @@ describe('nextHighlightedIndexAfterDelete', () => {
   it('returns null when no history remains', () => {
     expect(nextHighlightedIndexAfterDelete(1, startIndex, 0)).toBeNull();
   });
+
+  it('keeps a highlight on an item before the histories', () => {
+    expect(nextHighlightedIndexAfterDelete(0, startIndex, 0)).toBe(0);
+  });
+
+  it('keeps no highlight when nothing is highlighted', () => {
+    expect(nextHighlightedIndexAfterDelete(null, startIndex, 2)).toBeNull();
+  });
 });

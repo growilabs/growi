@@ -509,7 +509,7 @@ export type DownshiftItem = NavigateItem | SearchItem;
   - `type === 'search'` → `onSearch(item.keyword)`（= `searchHandler`）を呼び、モーダルを閉じる（9.2〜9.4）。
   - `type === 'navigate'` → `historyKeyword` があれば `recordSearch(historyKeyword)` を呼び、`router.push(url)` の後でモーダルを閉じる（既存どおり）。
 - 履歴セクション: `searchInput.trim() === ''` のときだけ、`SearchMethodMenuItem` と `SearchResultMenuItem` の間に `SearchHistoryMenuItems` を置き、`startIndex = getSearchMethodMenuItemCount(searchInput)`（空入力では 1）を渡す（8.2, 8.4）。空入力のときは `SearchResultMenuItem` が何も描画しないので、既存項目の index は変わらない。
-- `handleDelete(history)`: 削除ボタンと Delete キーの両方が使う、ただ 1 つの削除処理。`remove(history._id)` を呼び、同時に `nextHighlightedIndexAfterDelete(...)` の結果を Downshift の `setHighlightedIndex` に渡す（キーボードでハイライト中にボタンで消した場合も、ハイライトが範囲外に残らない）。`remove` の reject は `toastError(t('search_history.delete_failed'))` で知らせる（10.6）。モーダルは閉じない（10.4）。
+- `handleDelete(history, highlightedIndex, setHighlightedIndex)`: 削除ボタンと Delete キーの両方が使う、ただ 1 つの削除処理。ハイライトの値と設定関数は Downshift の render prop の中でしか得られないため、呼び出し側（render prop 内の削除ボタンと `onKeyDown`）が渡す。`remove(history._id)` を呼び、同時に `nextHighlightedIndexAfterDelete(...)` の結果を Downshift の `setHighlightedIndex` に渡す（キーボードでハイライト中にボタンで消した場合も、ハイライトが範囲外に残らない）。`remove` の reject は `toastError(t('search_history.delete_failed'))` で知らせる（10.6）。モーダルは閉じない（10.4）。
 - Delete キー: `SearchForm` に `onKeyDown` を渡す。`e.key === 'Delete'` で、`resolveHighlightedHistory(highlightedIndex, startIndex, visibleHistories)` が項目を返すときだけ、`e.nativeEvent.preventDownshiftDefault = true` と `e.preventDefault()` を実行し、`handleDelete` を呼ぶ（10.3）。
 
 #### recordSearchHistory（`client/services/record-search-history.ts`）
@@ -579,11 +579,12 @@ export const resolveHighlightedHistory: (
  * i.e. `min(total - 1, SEARCH_HISTORY_DISPLAY_LIMIT)` (the 11th history moves up into view).
  */
 export const nextHighlightedIndexAfterDelete: (
-  highlightedIndex: number,
+  highlightedIndex: number | null,
   startIndex: number,
   remainingCount: number,
 ) => number | null;
 ```
+- `nextHighlightedIndexAfterDelete` は、ハイライトが無いときと、履歴より前の項目（検索方法項目）にあるときは、そのまま返す（履歴を消しても、それらの項目は残るため）。
 - `SearchResultMenuItem` の起点 index も `getSearchMethodMenuItemCount(searchKeyword)` で求め、検索方法項目の数を 1 か所で持つ。
 
 #### SearchHistoryMenuItems（`client/components/SearchHistoryMenuItems.tsx`）
