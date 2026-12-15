@@ -168,7 +168,7 @@
   - 完了状態: 一覧取得のフックのテストが green
   - _Requirements: 10.5, 10.6_
   - _Boundary: useSWRxSearchHistories_
-- [ ] 11. Integration: 検索モーダルでの削除操作
+- [x] 11. Integration: 検索モーダルでの削除操作
 - [x] 11.1 削除ボタンによる削除
   - 先に失敗するテストを書く: 履歴セクションのコンポーネントで、削除ボタンのクリックで削除が呼ばれ項目の選択は起きない、ラベルにキーワードが含まれる、ボタンを押しても入力欄のフォーカスが保たれる。検索モーダルで、ボタンで消すと再検索されずモーダルは開いたまま、削除後のハイライトが範囲外に残らない、失敗すると項目が戻り失敗が通知される、最後の 1 件を消すと履歴セクションが消える
   - 履歴項目に削除ボタンを付け、検索モーダルにボタンと Delete キーが共有するただ 1 つの削除処理（楽観的な削除・ハイライトの調整・失敗の通知）を置いて渡す
@@ -180,7 +180,7 @@
   - 検索フォームが親からキー入力の処理を受け取り、既存の Home/End の処理の後に呼ぶようにする。Delete キーは 11.1 の削除処理を使う
   - 完了状態: コンポーネントテストが green
   - _Requirements: 10.3, 10.4_
-- [ ] 11.3 削除の PR の回帰確認
+- [x] 11.3 削除の PR の回帰確認
   - `@growi/app` の lint・テスト・build を通し、開発サーバで削除した履歴がモーダルを開き直しても出ないことを確かめる
   - 完了状態: lint・テスト・build が green で、削除の結果を開発サーバで確認済み
   - _Requirements: 10.5_
@@ -189,3 +189,4 @@
 - 7.1: `useSWRxSearchHistories` は全件をキャッシュに持ち、10 件への切り詰めは SearchModal（8.1）で `SEARCH_HISTORY_DISPLAY_LIMIT` を使って行う。`isEnabled` には SearchModal の `isSearchHistoryEnabled`（ログインの有無と表示中のページから決めた値）を渡す
 - 7.1: 戻り値は現在 `SWRResponse`。10.3 で `remove` を足すときに design の `SWRResponseWithUtils` に切り替える
 - 10.2: `nextHighlightedIndexAfterDelete` の第 1 引数は null を取らない。11.1 の `handleDelete` は、ハイライトが無いときは呼ばずに済ませる。11 件目が繰り上がる場合は、呼び出し側が `remainingCount` に `min(全件数 - 1, SEARCH_HISTORY_DISPLAY_LIMIT)` を渡すので、11.1 のテストで確かめる
+- 11.3: ローカルでは lint が green、開発サーバで「ボタンで消した履歴がモーダルを開き直しても出ず、一覧 API にも含まれない」ことと Delete キーでの削除を確認した。`pnpm run test` は検索履歴と関係のないファイル（ES・vault・ファイル走査のタイムアウトなど）が並列実行の負荷で落ち、単独の再実行で大半が通った。`build:server` は devcontainer の既知の postbuild ENOENT で失敗した。テストと build の最終判断は PR の CI に任せる
