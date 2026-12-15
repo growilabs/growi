@@ -180,6 +180,8 @@ extraction and resolution for all of them as one unit; there is no separable "na
     syncDescendantsDelete) — B5.7. The service also subscribes `revert` (restore), which re-enqueues
     an upsert of the restored page (`page-link-service.ts`; unit-covered in `page-link-service.spec.ts`,
     integration-covered in `page-link-delete-lifecycle.integ.ts`)
+  - B3.5 extends this subscription with `rename`, `updateMany` and `copyDescendants`, and adds the
+    `copyDescendants` emit to the duplicate module: the one page-service change of this feature
   - Done when creating and editing a page through the app changes `PageLink` rows accordingly
     (verified by B1.15's lifecycle integration test)
   - _Requirements: 3.1, 3.2_
@@ -707,7 +709,7 @@ Independent of B4/B5.
     counts, the share of pages the 160 KiB cap skips and the duration for a given wiki remain
     estimates.
 
-- [x] B3.5 Index the descendants of a recursive duplicate
+- [x] B3.5 Re-extract the pages a recursive duplicate copies or a rename moves
   - Gap found in review of B2.2. A recursive duplicate bulk-inserts the copied descendants
     (`copyDescendantBatch` → `Page.insertMany` in
     `server/service/page/duplicate/copy-descendant-batch.ts`, shared by the v5 and v4 flows) and
@@ -719,54 +721,37 @@ Independent of B4/B5.
   - A rename has a related gap. Relative links resolve against the page's own path, so after a
     rename a moved page's stored `toPath`s still name the targets of its old location, and nothing
     re-extracts it: renames emit no `create`/`update`.
-  - Hook: once the copies are inserted, both flows emit `syncDescendantsUpdate` — the v5
-    sub-operation with the copied root document (`duplicate/run-duplicate-sub-operation.ts`), the v4
-    flow with a bare `{ path }` (`duplicate/run-descendant-duplication-v4.ts`). Search subscribes to
-    it and re-indexes the subtree by path (`updateOrInsertDescendantsPagesById`), so backlinks is the
-    only consumer left with this gap, and the fix needs no `PageService` change. `duplicate` does not
+  - Duplicate: `copyDescendantBatch` emits `copyDescendants` with a `PageCopyDescendantsEvent`
+    (`{ pageIds }`, `server/events/page.ts`): the ids of the copies the batch stored, never of a page
+    it skipped. Emit it right after the insert, before the progress record and the tag copy, which
+    can still fail: the recovery of an interrupted duplicate keeps the pages inserted so far, so a
+    copy announced only after those steps would stay out of backlinks for good. `duplicate` does not
     help: it carries the *source* page and fires before the descendants are copied.
-  - Subscribe `PageLinkService` to `syncDescendantsUpdate`: list the ids of the non-deleted,
-    non-empty pages at the payload's `path` and under it (`_id` only, streamed with a cursor; key on
-    `payload.path`, since the v4 payload has no `_id`), and enqueue each on the coalescing upsert
-    queue, so every page in the subtree runs the full `handlePageUpsert` (outbound and inbound) like
-    any other upsert. Deleted pages are excluded because the drain declines them anyway; empty pages
-    because they have no body and never resolve by path. Wrap the whole listing in one try/catch
-    and log: the emitter ignores the returned promise
-  - Skip the top page (`/`) and log it: `addConditionToListWithDescendants('/')` adds no condition,
-    so that payload would queue the whole wiki. Of the emitters below, only the grant one could send
-    `/`
+  - Rename: subscribe to the events a rename already emits, with no `PageService` change. `rename`
+    (`{ page, oldPath, newPath, user }`) carries the renamed page, on v5 and v4, recursive or not;
+    `updateMany` (`pages, user, extras`) carries each batch of descendants the rename moved, still at
+    their old paths. Enqueue the renamed page, and each non-empty page of a batch (an empty page has
+    no body and never resolves by path)
+  - Every listener only enqueues ids on the coalescing upsert queue, so each page runs the full
+    `handlePageUpsert` (outbound and inbound) from its current path and body at drain time. Each
+    catches and logs its own errors: `emit` is synchronous, so a throw would reach the operation
   - No body-size cap: every page is extracted, as on a normal save (design.md, research.md
     § subtree events)
-  - The subscription takes every emitter of the event — the payload does not say which operation
-    sent it:
-    - rename (payload: the renamed page at its new path): re-extracts the renamed page and its
-      subtree, which fixes the rename gap above. On v5 every rename emits, even of a page with no
-      children: `renameSubOperation` always runs `renameDescendantsWithStream`, whose `final`
-      emits. On v4 only a recursive rename emits (`renamePageV4`), so **a non-recursive v4 rename
-      stays stale** until the page is edited — an accepted limitation
-    - recursive delete: the subtree has already moved to `/trash` (the payload is the trashed page,
-      or the original path when the deleted page was empty), so the listing finds no non-deleted
-      page and nothing is queued
-    - recursive revert (payload at the restored path): re-extracts the subtree; mostly redundant,
-      since the rows were kept through the trash
-    - "overwrite scopes of all descendants" on a create or update
-      (`applyScopesToDescendantsWithStream`): re-extracts a subtree whose links did not change — a
-      grant change needs no index write (2.4). Accepted: it is a rare, explicit user action, and
-      the queue's pacing still bounds it
   - Existing tests: `page-link-lifecycle.integ.ts`'s header and its B4.4 descendant-move spec say a
     descendant move causes "no index write" and is "invisible by construction"; after this the moved
-    subtree is re-extracted, so reword both (the source row stays unchanged, which is what the spec
-    asserts). Every integration test that duplicates, renames, deletes or reverts a subtree now
-    leaves a queue drain behind; run those suites too and watch for writes landing after cleanup
+    pages are re-extracted, so reword both (the source row stays unchanged, which is what the spec
+    asserts). Every integration test that duplicates or renames a subtree now leaves a queue drain
+    behind; run those suites too and watch for writes landing after cleanup
   - Option (b), accepting the gap, was rejected: the B3 backfill does **not** repair it (copies get
     `updatedAt = now`, and `runRangeFor` walks only pages older than the coverage boundary, nothing
     once coverage is `all`), so the copies would stay out of backlinks until each was edited
   - Done when integration tests driving the real `PageService` calls show that a recursive
     duplicate's copied descendants appear as backlink sources, that an existing link to a copied
-    path resolves, and that a (v5) rename re-resolves a moved page's relative link against
-    its new location
+    path resolves, and that a rename re-resolves a moved page's relative link against its new
+    location; and a test of `copyDescendantBatch` shows that the event carries exactly the stored
+    copies, including when the batch fails after the insert
   - _Requirements: 3.1, 3.2_
-  - _Boundary: PageLinkService_
+  - _Boundary: PageService (the duplicate module's `copyDescendants` event), PageLinkService_
   - _Depends: B1.12_
 
 - [x] B3.6 Add the admin start, state, stop and resume endpoints
@@ -829,11 +814,11 @@ Independent of B4/B5.
 
 ## Story B4 — Link integrity across rename / move
 
-**Nature:** Extends resolution so inbound links survive a target's rename/move. Rename/move emit no
-usable event and need none: `_id`-stable `toPage` keeps links cached before the move valid, and
+**Nature:** Extends resolution so inbound links survive a target's rename/move. Inbound links need no
+rename event: `_id`-stable `toPage` keeps links cached before the move valid, and
 redirect-following keeps links resolvable when the source is re-saved after the move. This story adds
-the redirect-following half of resolution plus the re-resolve-by-path repointing. Independent of
-B3/B5.
+the redirect-following half of resolution plus the re-resolve-by-path repointing. A moved page's own
+relative links are B3.5's. Independent of B3/B5.
 
 - [x] B4.1 Add redirect-chain following to resolveToPageIds
   - Extend the resolver with the redirect step deferred from B1.4: follow the redirect chain to its

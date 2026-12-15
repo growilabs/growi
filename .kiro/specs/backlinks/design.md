@@ -65,7 +65,8 @@ schema to build them on connect, and deploy never runs `prisma db push`).
 ### Out of Boundary
 
 - Emitting page-lifecycle events, and the page create/update/delete/rename logic itself
-  (consumed read-only via `crowi.events.page`).
+  (consumed read-only via `crowi.events.page`). The one exception is the `copyDescendants` event
+  that the duplicate module emits for backlinks (B3.5): no existing event carries the copies' ids.
 - The grant/permission model and its condition generator (consumed via the shared viewer/grant
   filter — `PageQueryBuilder.addViewerCondition` / `generateGrantCondition`, as `findByIdsAndViewer`
   also does).
@@ -78,13 +79,13 @@ schema to build them on connect, and deploy never runs `prisma db push`).
 ### Allowed Dependencies
 
 - `@growi/core` utilities (`@growi/core/dist/utils`): `normalizePath`, `isCreatablePage`,
-  `isPermalink`, `removeHeadingSlash`, `isTopPage`.
+  `isPermalink`, `removeHeadingSlash`.
 - Configuration: `crowi.configManager.getConfig('app:siteUrl')` — read-only, used solely to
   recognize absolute URLs that point back to this wiki (may be `undefined`).
 - Renderer plugins: `pukiwiki-like-linker`, `relative-links`,
   `relative-links-by-pukiwiki-like-linker`, and `generateCommonOptions`'s plugin set.
 - Mongoose models: `Page` (`isAccessiblePageByViewer`, `PageQueryBuilder.addViewerCondition` /
-  `addConditionToExcludeTrashed` / `addConditionToListWithDescendants`); Prisma extensions: `revisions` (latest body), `pageredirects`.
+  `addConditionToExcludeTrashed`); Prisma extensions: `revisions` (latest body), `pageredirects`.
 - `crowi.events.page` (subscribe only), apiv3 middleware (`accessTokenParser`, `loginRequired`, `adminRequired`),
   `getModelSafely`, `CronService` (node-cron base) and the
   admin Socket.IO channel for backfill progress (mirroring the page-bulk-export job).
@@ -96,10 +97,11 @@ schema to build them on connect, and deploy never runs `prisma db push`).
 Re-check this feature if any of the following change:
 
 - `crowi.events.page` event names or payload shapes (esp. `create`, `update`, `revert`,
-  `delete`, `deleteCompletely`, `syncDescendantsDelete`, `syncDescendantsUpdate`), or the set of
-  operations that emit `syncDescendantsUpdate`.
-- `PageQueryBuilder.addConditionToListWithDescendants` (the subtree listing for
-  `syncDescendantsUpdate`).
+  `delete`, `deleteCompletely`, `syncDescendantsDelete`, `rename`, `updateMany`,
+  `copyDescendants`).
+- A page operation that writes pages in bulk without a per-page event, or a rename or duplicate
+  path that stops emitting `rename` / `updateMany` / `copyDescendants` (B3.5): the pages it writes
+  are not re-extracted.
 - `PageQueryBuilder.addViewerCondition` / `addConditionToExcludeTrashed` / `generateGrantCondition`
   (and `Page.findByIdsAndViewer`) signatures or semantics.
 - The remark/rehype link-resolution plugins' resolution rules or `pagePath` injection.
@@ -222,7 +224,6 @@ apps/app/src/features/backlinks/
 │   │   ├── find-backlinks.ts           # read query: backlink sources filtered by viewer grant
 │   │   ├── find-forward-link-health.ts # read query: a page's trashed/broken outbound targets, viewer-filtered
 │   │   ├── page-link-service.ts        # thin Crowi adapter: subscribes to crowi.events.page, owns config access, delegates
-│   │   ├── list-subtree-page-ids.ts    # ids of the non-deleted, non-empty pages at and under a path, streamed (syncDescendantsUpdate)
 │   │   ├── duty-cycle-rest.ts          # pure: rest owed after measured work at a duty (shared by the drain and the backfill)
 │   │   └── backfill/               # (B3) the backfill; index.ts re-exports what PageLinkService and the routes use
 │   │       ├── range.ts            # pure: the walk's page filter; scope cutoff + coverage -> the run's updatedAt range; coverage after a run
@@ -275,6 +276,10 @@ apps/app/src/features/backlinks/
   `PageLinkService.startBackfillPoll()`, which schedules the backfill poll only while a run is
   outstanding.
 - `apps/app/src/server/routes/apiv3/index.js` — register the backlinks route.
+- `apps/app/src/server/service/page/duplicate/copy-descendant-batch.ts` and
+  `apps/app/src/server/events/page.ts` — **(B3.5)** emit `copyDescendants` with a
+  `PageCopyDescendantsEvent` (`{ pageIds }`) for each batch of copies a recursive duplicate stores
+  (v5 and v4 both copy through `copyDescendantBatch`).
 - `apps/app/src/interfaces/activity.ts` — **(B3)** the backfill's three admin audit actions
   (`ADMIN_BACKLINKS_BACKFILL_START` / `_STOP` / `_RESUME`, large action group), with their labels
   in every locale's `admin.json`.
@@ -377,7 +382,7 @@ graph TB
 
 Key decisions: inbound links need no write on rename/move — `_id`-stable `toPage` plus
 redirect-following resolution keep them valid (requirement 5). The moved pages' own relative links
-do need one, and a rename gets it through `syncDescendantsUpdate` (see § PageLinkService,
+do need one, and a rename gets it through `rename` and `updateMany` (see § PageLinkService,
 Event Contract); permalink links
 (`toPath = /{id}`) are immune by construction and need no redirect-following at all (5.4). Restore
 needs no write for the *derived target state* — it reads the restored page's status. The restored
@@ -706,15 +711,14 @@ function resolveToPageIds(paths: string[]): Promise<Map<string, ObjectId>>;
     rows resolve here too). `reResolveByToPath` runs for every upsert, not only on create: a
     restore or a rename-by-update changes which page occupies a path. `revert` is the restore
     event; it is how a restored page's own outbound rows are re-extracted.
-  - `syncDescendantsUpdate (page | { path }, user)` → list the non-deleted, non-empty pages at and
-    under `payload.path` (ids only, streamed) and `enqueue` each, so a subtree written in bulk runs
-    the same upsert path page by page. Keyed on `path` because the v4 duplicate sends no `_id`. The
-    top page (`/`) is skipped and logged: the descendants condition adds no filter for it. No
-    body-size cap, unlike the backfill: the drain's per-page rest keeps the worst stall at one
-    page's extraction, as for a normal save. Emitted after a recursive duplicate and a rename (the
-    cases that need it: every v5 rename, a v4 rename only when recursive), a recursive delete
-    (finds nothing: the subtree is trashed), a recursive revert, and "overwrite scopes of all
-    descendants" (wasted work: a grant change needs no index write). Rationale and costs:
+  - `rename ({ page, oldPath, newPath, user })` → `enqueue(page._id)`;
+    `updateMany (pages, user, extras)` → `enqueue` each non-empty page of the batch (the pages a
+    rename moved, still at their old paths: the drain re-reads them); `copyDescendants ({ pageIds })`
+    → `enqueue` each id (the copies one batch of a recursive duplicate stored, emitted by
+    `copyDescendantBatch` right after the insert). So the pages a rename or duplicate wrote in bulk
+    run the same upsert path page by page, and only those: the moved pages' relative links and the
+    copies' outbound and inbound rows. No body-size cap, unlike the backfill: the drain's per-page
+    rest keeps the worst stall at one page's extraction, as for a normal save. Rationale and costs:
     research.md, subtree-events decision.
   - Note: handlers call the `syncOutboundLinks` / `reResolveByToPath` **services** (which drop
     self-links and resolve the target, then persist), never the raw
