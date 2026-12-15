@@ -455,7 +455,8 @@
     "comparing_target": "Cible",
     "comparing_revisions": "Historique des modifications",
     "compare_latest": "Comparer avec la version la plus récente",
-    "compare_previous": "Comparer avec la version précédente"
+    "compare_previous": "Comparer avec la version précédente",
+    "wrap_long_lines": "Renvoyer les longues lignes à la ligne"
   },
   "modal_rename": {
     "label": {

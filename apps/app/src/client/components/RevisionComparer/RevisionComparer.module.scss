@@ -15,6 +15,14 @@
     display: none;
   }
 
+  :global(.btn.btn-word-wrap) {
+    @include btn-muted.colorize(bs.$gray-500);
+
+    &:global(.active) {
+      --bs-btn-active-bg: rgba(#{bs.to-rgb(bs.$gray-500)}, 0.2);
+    }
+  }
+
   :global(.grw-copy-dropdown) {
     :global(.btn.btn-copy) {
       @include btn-muted.colorize(bs.$gray-500);
