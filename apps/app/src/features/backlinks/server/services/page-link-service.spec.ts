@@ -5,6 +5,11 @@ import { mock } from 'vitest-mock-extended';
 
 import type Crowi from '~/server/crowi';
 import type PageEvent from '~/server/events/page';
+import type {
+  PageCopyDescendantsEvent,
+  PageRenameEvent,
+  PageUpdateManyEventExtras,
+} from '~/server/events/page';
 import type { PageDocument } from '~/server/models/page';
 
 import { PageLinkService } from './page-link-service';
@@ -319,5 +324,73 @@ describe('PageLinkService (live extraction queue)', () => {
         expect(upsertedIds()).toEqual([kept.toString()]);
       },
     );
+  });
+
+  /*
+   * B3.5 — a subtree written in bulk (recursive duplicate, rename) emits no per-page event; the
+   * events that carry its pages queue each one like a save.
+   */
+  describe('subtree events', () => {
+    const user = mock<IUserHasId>();
+
+    const hex = (pageIds: Types.ObjectId[]): string[] =>
+      pageIds.map((pageId) => pageId.toString());
+
+    // isEmpty set explicitly: mock<T>() would answer an unset field with a (truthy) stub.
+    const movedPage = (
+      pageId: Types.ObjectId,
+      isEmpty = false,
+    ): PageDocument => {
+      const page = pageDoc(pageId);
+      page.isEmpty = isEmpty;
+      return page;
+    };
+
+    const renameExtras: PageUpdateManyEventExtras = {
+      scope: 'subtree',
+      oldPagePathPrefix: '/from',
+      newPagePathPrefix: '/to',
+      operation: {},
+    };
+
+    it('queues the page a rename event carries', async () => {
+      const renamed = new Types.ObjectId();
+
+      const event: PageRenameEvent = {
+        page: pageDoc(renamed),
+        oldPath: '/from',
+        newPath: '/to',
+        user,
+      };
+      pageEvent.emit('rename', event);
+      await vi.advanceTimersByTimeAsync(DRAIN_INTERVAL_MS);
+
+      expect(upsertedIds()).toEqual([renamed.toString()]);
+    });
+
+    it('queues every non-empty page an updateMany batch carries, and no empty one', async () => {
+      const moved = [new Types.ObjectId(), new Types.ObjectId()];
+      const empty = new Types.ObjectId();
+
+      pageEvent.emit(
+        'updateMany',
+        [movedPage(moved[0]), movedPage(empty, true), movedPage(moved[1])],
+        user,
+        renameExtras,
+      );
+      await vi.advanceTimersByTimeAsync(DRAIN_INTERVAL_MS);
+
+      expect(upsertedIds()).toEqual(hex(moved));
+    });
+
+    it('queues every page a copyDescendants event carries', async () => {
+      const copies = [new Types.ObjectId(), new Types.ObjectId()];
+      const event: PageCopyDescendantsEvent = { pageIds: hex(copies) };
+
+      pageEvent.emit('copyDescendants', event);
+      await vi.advanceTimersByTimeAsync(DRAIN_INTERVAL_MS);
+
+      expect(upsertedIds()).toEqual(hex(copies));
+    });
   });
 });

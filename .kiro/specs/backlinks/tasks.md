@@ -180,6 +180,9 @@ extraction and resolution for all of them as one unit; there is no separable "na
     syncDescendantsDelete) — B5.7. The service also subscribes `revert` (restore), which re-enqueues
     an upsert of the restored page (`page-link-service.ts`; unit-covered in `page-link-service.spec.ts`,
     integration-covered in `page-link-delete-lifecycle.integ.ts`)
+  - B3.5 extends this subscription with `rename`, `updateMany` and `copyDescendants`, adds the
+    `copyDescendants` emit to the duplicate module, and moves the rename's `updateMany` emit before
+    the redirect insert: the page-service changes of this feature
   - Done when creating and editing a page through the app changes `PageLink` rows accordingly
     (verified by B1.15's lifecycle integration test)
   - _Requirements: 3.1, 3.2_
@@ -707,23 +710,53 @@ Independent of B4/B5.
     counts, the share of pages the 160 KiB cap skips and the duration for a given wiki remain
     estimates.
 
-- [ ] B3.5 Index the descendants of a recursive duplicate
+- [x] B3.5 Re-extract the pages a recursive duplicate copies or a rename moves
   - Gap found in review of B2.2. A recursive duplicate bulk-inserts the copied descendants
-    (`PageService.duplicateDescendants` → `Page.insertMany`) and emits no per-page event, so their
-    outbound links are never extracted. The duplicated **root** is already covered: it goes through
-    `PageService.create`, which emits `create`. Not fixable inside this feature — `duplicate` carries
-    the *source* page and fires *before* `duplicateDescendantsWithStream` runs, so the copies do not
-    yet exist and their ids are never published.
-  - Note: the Elasticsearch index has the same blind spot (nothing subscribes to `duplicate`, and no
-    `syncDescendantsUpdate` is emitted here), so the fix belongs in `PageService` and should be decided
-    for search and backlinks together rather than worked around per-consumer.
-  - Options: (a) emit a descendants-created event from `duplicateDescendants` and subscribe to it;
-    (b) accept the gap and let the B3 backfill repair it, documenting that a recursive duplicate is
-    not indexed until then
-  - Done when a duplicated subtree's descendants appear as backlink sources in an integration test, or
-    option (b) is recorded here as an accepted limitation with the user-visible effect stated
+    (`copyDescendantBatch` → `Page.insertMany` in
+    `server/service/page/duplicate/copy-descendant-batch.ts`, shared by the v5 and v4 flows) and
+    emits no per-page event, so neither half of
+    `handlePageUpsert` runs for a copy: its own outbound links are never extracted, and existing rows
+    whose `toPath` names a copy's path keep `toPage: null` (broken). The duplicated **root** is
+    already covered: a root with a body goes through `PageService.create`, which emits `create` (an
+    empty root is made by `createEmptyPage`, which emits nothing, but has no body to extract).
+  - A rename has a related gap. Relative links resolve against the page's own path, so after a
+    rename a moved page's stored `toPath`s still name the targets of its old location, and nothing
+    re-extracts it: renames emit no `create`/`update`.
+  - Duplicate: `copyDescendantBatch` emits `copyDescendants` with a `PageCopyDescendantsEvent`
+    (`{ pageIds }`, `server/events/page.ts`): the ids of the copies the batch stored, never of a page
+    it skipped. Emit it right after the insert, before the progress record and the tag copy, which
+    can still fail: the recovery of an interrupted duplicate keeps the pages inserted so far, so a
+    copy announced only after those steps would stay out of backlinks for good. `duplicate` does not
+    help: it carries the *source* page and fires before the descendants are copied.
+  - Rename: subscribe to the events a rename already emits. `rename`
+    (`{ page, oldPath, newPath, user }`) carries the renamed page, on v5 and v4, recursive or not;
+    `updateMany` (`pages, user, extras`) carries each batch of descendants the rename moved, still at
+    their old paths. Enqueue the renamed page, and each non-empty page of a batch (an empty page has
+    no body and never resolves by path). `renameDescendants` and `renameDescendantsV4` emit
+    `updateMany` right after the path update, before the redirect insert: that insert can still
+    fail, the caller logs and skips the error, and a resumed rename skips the pages already moved,
+    so a batch announced only after it would never be re-extracted
+  - Every listener only enqueues ids on the coalescing upsert queue, so each page runs the full
+    `handlePageUpsert` (outbound and inbound) from its current path and body at drain time. Each
+    catches and logs its own errors: `emit` is synchronous, so a throw would reach the operation
+  - No body-size cap: every page is extracted, as on a normal save (design.md, research.md
+    § subtree events)
+  - Existing tests: `page-link-lifecycle.integ.ts`'s header and its B4.4 descendant-move spec say a
+    descendant move causes "no index write" and is "invisible by construction"; after this the moved
+    pages are re-extracted, so reword both (the source row stays unchanged, which is what the spec
+    asserts). Every integration test that duplicates or renames a subtree now leaves a queue drain
+    behind; run those suites too and watch for writes landing after cleanup
+  - Option (b), accepting the gap, was rejected: the B3 backfill does **not** repair it (copies get
+    `updatedAt = now`, and `runRangeFor` walks only pages older than the coverage boundary, nothing
+    once coverage is `all`), so the copies would stay out of backlinks until each was edited
+  - Done when integration tests driving the real `PageService` calls show that a recursive
+    duplicate's copied descendants appear as backlink sources, that an existing link to a copied
+    path resolves, and that a rename re-resolves a moved page's relative link against its new
+    location; and a test of `copyDescendantBatch` shows that the event carries exactly the stored
+    copies, including when the batch fails after the insert
   - _Requirements: 3.1, 3.2_
-  - _Boundary: PageService (page events), PageLinkService_
+  - _Boundary: PageService (the duplicate module's `copyDescendants` event, the order of the
+    rename's `updateMany` emit), PageLinkService_
   - _Depends: B1.12_
 
 - [x] B3.6 Add the admin start, state, stop and resume endpoints
@@ -871,11 +904,11 @@ Independent of B4/B5.
 
 ## Story B4 — Link integrity across rename / move
 
-**Nature:** Extends resolution so inbound links survive a target's rename/move. Rename/move emit no
-usable event and need none: `_id`-stable `toPage` keeps links cached before the move valid, and
+**Nature:** Extends resolution so inbound links survive a target's rename/move. Inbound links need no
+rename event: `_id`-stable `toPage` keeps links cached before the move valid, and
 redirect-following keeps links resolvable when the source is re-saved after the move. This story adds
-the redirect-following half of resolution plus the re-resolve-by-path repointing. Independent of
-B3/B5.
+the redirect-following half of resolution plus the re-resolve-by-path repointing. A moved page's own
+relative links are B3.5's. Independent of B3/B5.
 
 - [x] B4.1 Add redirect-chain following to resolveToPageIds
   - Extend the resolver with the redirect step deferred from B1.4: follow the redirect chain to its
