@@ -6,8 +6,8 @@ import { getInstance } from '^/test/setup/crowi';
 import { SupportedAction, SupportedTargetModel } from '~/interfaces/activity';
 import { InAppNotificationStatuses } from '~/interfaces/in-app-notification';
 import type Crowi from '~/server/crowi';
-import { InAppNotification } from '~/server/models/in-app-notification';
 import type { PageDocument, PageModel } from '~/server/models/page';
+import { prisma } from '~/utils/prisma';
 
 const WORKER_ID = process.env.VITEST_WORKER_ID ?? '1';
 const PREFIX = `/in-app-notification-list-target-integ-${WORKER_ID}`;
@@ -30,14 +30,16 @@ describe('listing in-app notifications', () => {
 
   // Stands for a notification delivered while the recipient could view the page.
   const notifyRecipientAbout = (page: HydratedDocument<PageDocument>) =>
-    InAppNotification.create({
-      user: recipient._id,
-      targetModel: SupportedTargetModel.MODEL_PAGE,
-      target: page._id,
-      action: SupportedAction.ACTION_PAGE_BOOKMARK,
-      status: InAppNotificationStatuses.STATUS_UNOPENED,
-      snapshot: JSON.stringify({ path: page.path, creator: owner._id }),
-      activities: [],
+    prisma.inappnotifications.create({
+      data: {
+        userId: recipient._id,
+        targetModel: SupportedTargetModel.MODEL_PAGE,
+        target: String(page._id),
+        action: SupportedAction.ACTION_PAGE_BOOKMARK,
+        status: InAppNotificationStatuses.STATUS_UNOPENED,
+        snapshot: JSON.stringify({ path: page.path, creator: owner._id }),
+        activities: [],
+      },
     });
 
   const listForRecipient = async () => {
@@ -49,7 +51,7 @@ describe('listing in-app notifications', () => {
       offset: 0,
       limit: 10,
     });
-    return result.docs.map((doc) => doc.toObject());
+    return result.docs;
   };
 
   beforeAll(async () => {
@@ -60,7 +62,9 @@ describe('listing in-app notifications', () => {
   });
 
   afterEach(async () => {
-    await InAppNotification.deleteMany({ user: recipient._id });
+    await prisma.inappnotifications.deleteMany({
+      where: { userId: recipient._id },
+    });
     await Page.deleteMany({ path: new RegExp(`^${PREFIX}/`) });
   });
 
@@ -85,17 +89,16 @@ describe('listing in-app notifications', () => {
   });
 
   it('lists a page notification that has no target, as emptying the trash stores it', async () => {
-    // Written through the collection: the schema requires a target, but the
-    // activity for emptying the trash has none and the upsert stores null.
-    await InAppNotification.collection.insertOne({
-      user: recipient._id,
-      targetModel: SupportedTargetModel.MODEL_PAGE,
-      target: null,
-      action: SupportedAction.ACTION_PAGE_RECURSIVELY_DELETE_COMPLETELY,
-      status: InAppNotificationStatuses.STATUS_UNOPENED,
-      snapshot: JSON.stringify({ path: '/trash' }),
-      activities: [],
-      createdAt: new Date(),
+    await prisma.inappnotifications.create({
+      data: {
+        userId: recipient._id,
+        targetModel: SupportedTargetModel.MODEL_PAGE,
+        target: null,
+        action: SupportedAction.ACTION_PAGE_RECURSIVELY_DELETE_COMPLETELY,
+        status: InAppNotificationStatuses.STATUS_UNOPENED,
+        snapshot: JSON.stringify({ path: '/trash' }),
+        activities: [],
+      },
     });
 
     const notifications = await listForRecipient();

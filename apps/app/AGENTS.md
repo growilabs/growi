@@ -60,6 +60,8 @@ src/
 - **Pages**: Next.js Pages Router files use the `.page.tsx` suffix; layouts use the `getLayout` pattern.
 - **API routes**: `src/server/routes/apiv3/`, mounted at `/_api/v3`, documented with `@openapi` JSDoc.
 - **Imports**: `~/` maps to `src/`. The full convention is in `.claude/rules/import-convention.md`.
+- **CodeMirror**: use it through `@growi/editor` (`packages/editor`); add what you need there instead of importing CodeMirror packages (`@codemirror/*`, `@uiw/react-codemirror`, ...) here. Biome's `noRestrictedImports` enforces this. The one exception is the AI chat input (`features/mastra/.../PageMentionInput/`), which builds its own small editor around app-only pieces (`LinkedPagePath`, the router, the chat UI); other specs reach its editor through `PageMentionInput/find-editor-view.ts`. Keep the CodeMirror packages in this `package.json` anyway: `@growi/editor`'s build leaves them external, so apps/app resolves them at runtime (`.claude/rules/package-dependencies.md`).
+  - Biome replaces the whole rule config per override, so in `biome.json` the CodeMirror pattern appears in both the `apps/app/**` override and the server/shared-code override, and the exception's override repeats the `paths` of the `apps/app/**` override. Change them together.
 
 ## Before Committing
 

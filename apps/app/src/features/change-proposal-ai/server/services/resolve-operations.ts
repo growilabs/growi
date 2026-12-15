@@ -1,0 +1,255 @@
+import type { IUserHasId } from '@growi/core';
+import { getIdStringForRef } from '@growi/core';
+import type { StringEdit } from '@growi/core/dist/utils';
+import mongoose from 'mongoose';
+
+import {
+  type CreatableOperationType,
+  MAX_TOTAL_BODY_BYTES,
+} from '~/features/change-proposal/interfaces';
+import type { PageDocument, PageModel } from '~/server/models/page';
+import { findUserPageWriteRefusal } from '~/server/service/page/user-page-write-guard';
+import { prisma } from '~/utils/prisma';
+
+import {
+  type AssembleRejection,
+  assembleEditBody,
+  type GroupRejection,
+  groupOperations,
+  type PageRef,
+  pageRefKey,
+  type RawOperation,
+} from '../domain';
+import type { ResolvedOperation } from '../models/types';
+
+export type ResolveRejection =
+  | GroupRejection
+  // a missing page, a page the requester cannot view and a disabled user page share this one shape
+  | { readonly code: 'target-unavailable'; readonly operationIndex: number }
+  | {
+      readonly code: 'operation-type-disabled';
+      readonly operationIndex: number;
+    }
+  | { readonly code: 'body-too-large' }
+  | ({ readonly operationIndex: number } & AssembleRejection);
+
+export type ResolveOperationsResult =
+  | {
+      readonly ok: true;
+      readonly operations: readonly ResolvedOperation[];
+      // sourceIndexes[i] is the index, in the AI's list, of the first operation behind operations[i]
+      readonly sourceIndexes: readonly number[];
+    }
+  | { readonly ok: false; readonly rejection: ResolveRejection };
+
+type ViewablePage = {
+  readonly id: string;
+  readonly path: string;
+  readonly revisionId: string | null;
+};
+
+// Where each edit of a merged group came from, so a failing edit is reported against the AI's own operation
+type EditSource = {
+  readonly edit: StringEdit;
+  readonly operationIndex: number;
+  readonly editIndex: number;
+};
+
+type Slot =
+  | {
+      readonly kind: 'create';
+      readonly op: Extract<RawOperation, { type: 'create' }>;
+      readonly source: number;
+    }
+  | {
+      readonly kind: 'move';
+      readonly page: ViewablePage;
+      readonly toPath: string;
+      readonly source: number;
+    }
+  | {
+      readonly kind: 'edit';
+      readonly page: ViewablePage;
+      readonly edits: EditSource[];
+      readonly source: number;
+    };
+
+const reject = (rejection: ResolveRejection): ResolveOperationsResult => ({
+  ok: false,
+  rejection,
+});
+
+const findViewablePage = async (
+  ref: PageRef,
+  requester: IUserHasId,
+): Promise<ViewablePage | null> => {
+  const Page = mongoose.model<PageDocument, PageModel>('Page');
+  let page: Awaited<ReturnType<PageModel['findByIdAndViewer']>>;
+  if ('pageId' in ref) {
+    // a malformed id would throw a CastError; it names no page, so it is not found
+    if (!mongoose.isValidObjectId(ref.pageId)) return null;
+    page = await Page.findByIdAndViewer(ref.pageId, requester);
+  } else {
+    page = await Page.findByPathAndViewer(ref.path, requester, null, true);
+  }
+  if (page == null) return null;
+  // A user page disabled by the admin is unavailable here too (design.md ResolveOperations)
+  if ((await findUserPageWriteRefusal({ existingPath: page.path })) != null) {
+    return null;
+  }
+  return {
+    id: page._id.toString(),
+    path: page.path,
+    revisionId: page.revision == null ? null : getIdStringForRef(page.revision),
+  };
+};
+
+const loadRevisionBody = async (revisionId: string): Promise<string | null> => {
+  const revision = await prisma.revisions.findUnique({
+    where: { id: revisionId },
+    select: { body: true },
+  });
+  return revision?.body ?? null;
+};
+
+const bodyBytesOf = (op: ResolvedOperation): number =>
+  op.type === 'move' ? 0 : Buffer.byteLength(op.body, 'utf8');
+
+export const resolveOperations = async (input: {
+  readonly operations: readonly RawOperation[];
+  readonly requester: IUserHasId;
+  readonly enabledOperationTypes: ReadonlySet<CreatableOperationType>;
+}): Promise<ResolveOperationsResult> => {
+  const { operations, requester, enabledOperationTypes } = input;
+
+  const combination = groupOperations(operations);
+  if (!combination.ok) return combination;
+
+  const disabledIndex = operations.findIndex(
+    (op) => !enabledOperationTypes.has(op.type),
+  );
+  if (disabledIndex !== -1) {
+    return reject({
+      code: 'operation-type-disabled',
+      operationIndex: disabledIndex,
+    });
+  }
+
+  const refsByKey = new Map<string, PageRef>();
+  for (const op of operations) {
+    if (op.type !== 'create') refsByKey.set(pageRefKey(op.target), op.target);
+  }
+  const pageByKey = new Map(
+    await Promise.all(
+      [...refsByKey].map(
+        async ([key, ref]) =>
+          [key, await findViewablePage(ref, requester)] as const,
+      ),
+    ),
+  );
+
+  const slots: Slot[] = [];
+  const editSlotByPageId = new Map<string, Extract<Slot, { kind: 'edit' }>>();
+  for (const [operationIndex, op] of operations.entries()) {
+    if (op.type === 'create') {
+      slots.push({ kind: 'create', op, source: operationIndex });
+      continue;
+    }
+    const page = pageByKey.get(pageRefKey(op.target));
+    if (page == null) {
+      return reject({ code: 'target-unavailable', operationIndex });
+    }
+    if (op.type === 'move') {
+      slots.push({
+        kind: 'move',
+        page,
+        toPath: op.toPath,
+        source: operationIndex,
+      });
+      continue;
+    }
+    const sources = op.edits.map((edit, editIndex) => ({
+      edit,
+      operationIndex,
+      editIndex,
+    }));
+    const existing = editSlotByPageId.get(page.id);
+    if (existing == null) {
+      const slot: Extract<Slot, { kind: 'edit' }> = {
+        kind: 'edit',
+        page,
+        edits: sources,
+        source: operationIndex,
+      };
+      editSlotByPageId.set(page.id, slot);
+      slots.push(slot);
+    } else {
+      existing.edits.push(...sources);
+    }
+  }
+
+  const baseBodies = await Promise.all(
+    slots.map((slot) =>
+      slot.kind === 'edit' && slot.page.revisionId != null
+        ? loadRevisionBody(slot.page.revisionId)
+        : null,
+    ),
+  );
+
+  const resolved: ResolvedOperation[] = [];
+  for (const [i, slot] of slots.entries()) {
+    if (slot.kind === 'create') {
+      resolved.push(slot.op);
+      continue;
+    }
+    if (slot.kind === 'move') {
+      resolved.push({
+        type: 'move',
+        page: { id: slot.page.id, path: slot.page.path },
+        toPath: slot.toPath,
+      });
+      continue;
+    }
+    const baseBody = baseBodies[i];
+    const { revisionId } = slot.page;
+    if (baseBody == null || revisionId == null) {
+      return reject({
+        code: 'target-unavailable',
+        operationIndex: slot.source,
+      });
+    }
+    const assembled = assembleEditBody(
+      baseBody,
+      slot.edits.map((source) => source.edit),
+    );
+    if (!assembled.ok) {
+      const { rejection } = assembled;
+      if (rejection.code === 'edit-failed') {
+        const source = slot.edits[rejection.failure.editIndex];
+        return reject({
+          ...rejection,
+          operationIndex: source.operationIndex,
+          failure: { ...rejection.failure, editIndex: source.editIndex },
+        });
+      }
+      return reject({ ...rejection, operationIndex: slot.source });
+    }
+    resolved.push({
+      type: 'edit',
+      page: { id: slot.page.id, path: slot.page.path },
+      baseRevisionId: revisionId,
+      body: assembled.body,
+    });
+  }
+
+  const totalBytes = resolved.reduce((sum, op) => sum + bodyBytesOf(op), 0);
+  if (totalBytes > MAX_TOTAL_BODY_BYTES) {
+    return reject({ code: 'body-too-large' });
+  }
+
+  return {
+    ok: true,
+    operations: resolved,
+    sourceIndexes: slots.map((slot) => slot.source),
+  };
+};

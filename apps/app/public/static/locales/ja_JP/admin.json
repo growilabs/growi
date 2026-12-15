@@ -424,6 +424,9 @@
     "page_bulk_export_explanation": "すべてのユーザーが、ページメニューから選択したページとその配下ページをまとめてエクスポートできる機能を有効化します。エクスポートされたデータは保存期間経過後に自動的に削除されます。",
     "page_bulk_export_warning": "ページ一括エクスポート機能は全ユーザーが利用可能です。システムリソースの維持のため、必要最小限の利用にご協力をお願いいたします。管理者の方は、この旨をユーザーの皆様にご周知ください。",
     "page_bulk_export_storage_period": "保存期間",
+    "bulk_export_external_image_allowed_hosts": "PDF エクスポートで取り込む外部画像の許可ホスト",
+    "bulk_export_external_image_allowed_hosts_description": "1 行に 1 つずつ入力してください。ここに書いたホストの画像が、PDF のエクスポートに取り込まれます。ホスト名（images.example.com）、ワイルドカード（*.example.com）、IP アドレスのいずれかで書けます。ワイルドカードが当たるのはサブドメイン 1 段だけです。*.example.com は a.example.com に当たりますが、a.b.example.com には当たらず、example.com 自身にも当たりません。国際化ドメイン名のサブドメインにも当たります。一覧が空のときは、外部画像を取り込みません。",
+    "bulk_export_external_image_allowed_hosts_notice": "画像は公開アドレスからだけ取得します。外向きの通信にプロキシが必須の環境では、外部画像を取得できません。",
     "page_bulk_export_reload_title": "ページの再読み込み",
     "page_bulk_export_reload_prompt": "設定を反映するにはページの再読み込みが必要です。今すぐ再読み込みしますか？",
     "page_bulk_export_reload_dismiss": "今はしない",
@@ -552,7 +555,7 @@
     "description": "AI チャットからの依頼など、Change Proposal を通した wiki への書き込みの設定です。",
     "env_only_mode_notice": "Change Proposal の設定は環境変数で固定されているため、この画面からは編集できません。",
     "is_enabled": "Change Proposal を有効にする",
-    "is_enabled_desc": "無効にすると、進行中の Change Proposal はすべて取り下げられます。",
+    "is_enabled_desc": "無効にすると、進行中の Change Proposal は取り下げられます。ただし、取り消しの Change Proposal は取り下げられません。",
     "enabled_operation_types": "許可する Change オペレーション",
     "operation_type_edit": "ページの編集",
     "operation_type_create": "ページの新規作成",
@@ -1430,14 +1433,35 @@
         "aborting": "中止中…",
         "aborted-toast": "自動リトライを中止しました。"
       },
-      "drift-activity": {
-        "heading": "データ不整合検知ステータス",
-        "last-sweep-at": "最終スイープ日時",
-        "last-watermark": "最終ウォーターマーク",
-        "detected-since-boot": "サーバー起動時からの検出件数",
-        "repairs-emitted-since-boot": "サーバー起動時からの修復発行件数",
-        "last-error": "最後に検出されたエラー",
-        "out-of-scope_html": "<strong>注意（対象外）:</strong> パス変更（rename / hard delete）に伴うデータ不整合および権限解除による不整合は、現在の実装では検知できません。これらは将来の <code>growi-vault-ha</code> サポートが必要です。"
+      "rebuild-required": {
+        "heading": "再構築が必要です",
+        "reason-rebuild-required": "Vault の内容がまだ作られていないか、現在の形式ではないため、すべての clone と fetch を拒否しています。Vault を再構築する必要があります。",
+        "reason-version-mismatch": "vault-manager の形式のバージョンは {{managerVersion}} ですが、この GROWI はバージョン {{expectedVersion}} を想定しています。両方を同じリリースに更新してから、Vault を再構築してください。",
+        "reason-manager-outdated": "vault-manager がこの GROWI より古く、形式のバージョンを返しません。この GROWI と同じリリースに更新してから、Vault を再構築してください。"
+      },
+      "apply-retry": {
+        "heading": "指示の再試行",
+        "description": "vault-manager が指示の反映に失敗し、再試行しています。この指示の後ろにある変更は、まだ Vault に反映されていません。",
+        "op": "指示",
+        "attempts": "試行回数",
+        "since": "失敗が始まった時刻",
+        "last-error": "直近のエラー"
+      },
+      "full-reconcile": {
+        "heading": "全件の突合",
+        "description": "一定の間隔ごとに、vault-manager がすべてのページと Vault を突き合わせ、取りこぼした変更を直します。",
+        "never-run": "全件の突合はまだ実行されていません。",
+        "last-run-at": "前回の開始時刻",
+        "placed-pages": "配置したページ数",
+        "result": "結果",
+        "result-running": "実行中",
+        "result-done": "成功",
+        "result-failed": "失敗",
+        "failure-limit-exceeded": "ページ数が上限を超えました。",
+        "failure-rebuild-required": "先に Vault の再構築が必要です。",
+        "failure-error": "{{message}}",
+        "next-due-at": "次の予定時刻",
+        "fetch-failed": "前回の全件の突合を読み取れませんでした。"
       },
       "storage-observability": {
         "fetch-failed": "ストレージ統計の取得に失敗しました。vault-manager に接続できない可能性があります。",

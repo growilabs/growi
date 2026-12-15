@@ -1,4 +1,4 @@
-import { type JSX, Suspense, useState } from 'react';
+import { type JSX, useState } from 'react';
 import { useTranslation } from 'next-i18next';
 
 import { RecentActivity } from '~/client/components/RecentActivity/RecentActivity';
@@ -6,10 +6,8 @@ import { RecentCreated } from '~/client/components/RecentCreated/RecentCreated';
 import { useCurrentUser } from '~/states/global';
 
 import { BookmarkFolderTree } from './Bookmarks/BookmarkFolderTree';
-import { ContributionGraph } from './ContributionGraph/ContributionGraph';
 import {
   BOOKMARKS_LIST_ID,
-  CONTRIBUTION_GRAPH_ID,
   RECENT_ACTIVITY_LIST_ID,
   RECENTLY_CREATED_LIST_ID,
 } from './UsersHomepageFooter.consts';
@@ -30,9 +28,7 @@ export const UsersHomepageFooter = (
   const isOperable = currentUser?._id === creatorId;
 
   return (
-    <div
-      className={`container-lg user-page-footer py-5 ${styles['user-page-footer']}`}
-    >
+    <div className={`user-page-footer py-5 ${styles['user-page-footer']}`}>
       <div className="grw-user-page-list-m d-edit-none">
         <h2
           id={BOOKMARKS_LIST_ID}
@@ -69,19 +65,6 @@ export const UsersHomepageFooter = (
             userId={creatorId}
           />
         </div>
-      </div>
-
-      <h2
-        id={CONTRIBUTION_GRAPH_ID}
-        className="grw-user-page-header border-bottom pb-2 mb-3 d-flex"
-      >
-        <span className="material-symbols-outlined me-2">dataset</span>
-        {t('user_home_page.contribution_graph')}
-      </h2>
-      <div>
-        <Suspense fallback={<div>Loading contribution graph...</div>}>
-          <ContributionGraph userId={creatorId} />
-        </Suspense>
       </div>
 
       <div className="grw-user-page-list-m mt-5 d-edit-none">

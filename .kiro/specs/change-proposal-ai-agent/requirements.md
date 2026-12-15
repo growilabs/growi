@@ -62,9 +62,11 @@ GROWI AI Agent は、検索と読み取りの結果をもとに答えること�
   - ページを直接書き換える道具。削除・閲覧範囲の変更・公開と非公開の切り替えの道具
   - 大きな整理を計画として先に出させる機能、AI が自分から始める作業
   - 外部の `@growi/mcp-server` 自体の変更
+  - Proposal 承認者と Proposal の目的を指定する入口と、チャットの画面に Proposal 承認者の承認・却下・放棄の記録を出すこと。承認者向けの画面（レビュー待ちの一覧、承認・却下・放棄の画面）と一緒に足す（umbrella の roadmap.md の「残っている作業」）。それまで本 spec は、core に Proposal 承認者も Proposal の目的も渡さない
+  - 会話を削除した後や、AI の機能を無効にした後に、Proposal 作成元が `ai-chat` (AI チャット) の `open` (進行中) の Proposal を承認する場所。viewer に今後作る承認の画面で扱う。それまでは、そうした Proposal は期限切れを待つ
 - **Adjacent expectations**:
   - core の作成のサービスは、受け取った本文をそのまま使い、本文の中身を評価しない。内容が大きく消えるかの判定は本 spec が作成の前に行う。
-  - core は、管理者の自動適用の方針に従って、作成の直後に Change オペレーションを適用することがある。そのため、Proposal 作成者の確認が要る案は、core に渡す前に本 spec の中で止める。
+  - core は、管理者の自動適用の方針に従って、作成の直後に Change オペレーションを適用することがある。そのため、Proposal 作成者の確認が要る案は、core に渡す前に本 spec の中で止める。core が作成の直後に自動適用しない Proposal（`rework` (見直し) Proposal と、Proposal 作成者以外の Proposal 承認者を指定した Proposal。core の要件 13.4・15.11）もあるが、core は `pending` (適用待ち) の Change オペレーションの変更後の本文を Proposal 承認者にも返す（core の要件 19.2）。`follow-up` (後続) Proposal と `rework` (見直し) Proposal はオリジナルの Proposal の Proposal 承認者を引き継ぐ（core の要件 22.4）ので、この場合も core に渡す前に止める。
   - 既存の読み取りの道具（全文検索とページの本文の読み取り）の入力と出力の形は変えない。
   - Change オペレーションの種類・状態・理由の表示の言葉と、差分の表示の設定と見た目は、core が画面向けに共通で用意したものを使う。本 spec の文言はチャット画面に固有のものだけにする。
   - 新規作成の置き場所の候補は、既存の suggest-path の機能が出す。
@@ -84,6 +86,8 @@ GROWI AI Agent は、検索と読み取りの結果をもとに答えること�
 5. If 書き込みの道具を渡さない実行で、ユーザーがページの変更を頼んだ場合, then the AI Proposal Feature shall AI が変更を作れないことと、自分で編集する必要があることを応答で伝える。
 6. The AI Proposal Feature shall ページやリビジョンに直接書き込む道具と、ページの削除・閲覧範囲の変更・公開と非公開の切り替えを行う道具を、AI に渡さない。
 
+**試験で確かめられないこと**: 書き込みの道具を渡さない実行で、AI が実際に「変更を作れないので、自分で編集する必要がある」と答えるか（1.5）は、指示文にその一文があることまでしか試験で確かめていない。モデルが従うかは、実際のモデルで見るしかない。
+
 ### Requirement 2: 編集の提案と本文の組み立て
 
 **Objective:** Proposal 作成者として、AI に長いページの一部だけを直してもらいたい。AI が読んでいない節を落としたり、出力が途中で切れたりして、内容が消えないようにするため。
@@ -96,9 +100,11 @@ GROWI AI Agent は、検索と読み取りの結果をもとに答えること�
 5. Where 置き換えの指示に、すべての出現を置き換える指定がある場合, the AI Proposal Feature shall 元の文字列のすべての出現を置き換える。
 6. When 1 回の書き込みの道具の呼び出しの中に、同じページへの編集が複数ある場合, the AI Proposal Feature shall それらの置き換えの指示を書かれた順につなげて 1 つの編集の Change オペレーションにまとめる。
 7. The AI Proposal Feature shall 改行の書き方（CR と LF の組か LF だけか）の違いで、置き換える元の文字列が見つからなくならないようにする。
-8. If 組み立てた本文が、元の本文より決めた割合以上短くなる場合、または空になる場合, then the AI Proposal Feature shall その案を作らず、内容が大きく消えるため受け付けないことを AI に返す。
+8. If 組み立てた本文が、元の本文の決めた割合未満の長さになる場合、または空になる場合, then the AI Proposal Feature shall その案を作らず、内容が大きく消えるため受け付けないことを AI に返す。
 9. If 内容が大きく消えるために編集が受け付けられなかった場合, then the AI Proposal Feature shall AI が、その変更はエディタで Proposal 作成者が行う必要があることを応答で伝える。
 10. If 編集の対象のページが存在しない場合、または Proposal 作成者が閲覧できない場合, then the AI Proposal Feature shall どちらの場合も同じ「対象のページが見つからない」結果を AI に返す。
+
+**試験で確かめられないこと**: 内容が大きく消えると判断する値（元が 400 文字以上で、半分未満になる）が使い方に合うかは、試験では決められない（design.md の Open Questions）。断られたときに AI がエディタでの編集を勧めるか（2.9）は、要件 1 と同じく指示文の中身までしか確かめていない。
 
 ### Requirement 3: 新規作成と移動の提案
 
@@ -113,6 +119,8 @@ GROWI AI Agent は、検索と読み取りの結果をもとに答えること�
 6. If 移動元のページが存在しない場合、または Proposal 作成者が閲覧できない場合, then the AI Proposal Feature shall どちらの場合も同じ「対象のページが見つからない」結果を AI に返す。
 7. When 保留中の案に、ユーザーが指定していない場所に作る新規作成の Change オペレーションがある場合, the AI Proposal Feature shall チャット画面で、suggest-path が出した置き場所の候補を示し、Proposal 作成者が候補の中から置き場所を選び直せるようにする。
 
+**試験で確かめられないこと**: suggest-path が出す置き場所の候補の良し悪しは、別の AI の出力で決まる。試験は API の応答を固定して、画面で候補を選べることだけを確かめている。
+
 ### Requirement 4: 書き込み先の制限
 
 **Objective:** Proposal 作成者と他のユーザーとして、AI が書き込む先を、ユーザーが頼んだページに限りたい。ページの本文に仕込まれた指示に従って、頼んでいないページが書き換えられないようにするため。
@@ -126,6 +134,9 @@ GROWI AI Agent は、検索と読み取りの結果をもとに答えること�
 6. When 書き込みの道具が受け取った Change オペレーションに AI の提案が含まれる場合, the AI Proposal Feature shall その案を Change Proposal にせず保留中の案にし、AI の提案である Change オペレーションに、チャット画面で「AI の提案」と分かる印を付ける。
 7. While 保留中の案を Proposal 作成者が確かめている間, the AI Proposal Feature shall AI の提案である Change オペレーションを、Proposal 作成者が選ばない限り Change Proposal に含めない。
 8. When AI の提案である Change オペレーションを受け付けた場合, the AI Proposal Feature shall ユーザーが頼んだ対象と AI が触れようとした対象が違ったことを、ページの本文を含めずに記録する。
+9. The AI Proposal Feature shall 最上位のページを、ユーザーが書いたメッセージに「トップページ」「ルートページ」にあたるはっきりした言葉（5 言語それぞれのもの）か最上位のページの ID のリンクが現れるときだけ、ユーザーが指定したページとし、`/` という文字だけからは指定したことにしない。
+
+**試験で確かめられないこと**: 区切りの規則には、受け入れた限界がある。空白を含むパスのページ（`/My Page`）があると、文の中の `/My` も指定に当たる。「/team トップページ」のように、ある階層の入口の意味で使った言葉も最上位のページの指定に当たる。逆に、助詞が直接続く韓国語・中国語の言い方は当たらず保留になる。試験は規則どおりに動くことを確かめるだけで、規則が利用者の書き方に合っているかは確かめない。
 
 ### Requirement 5: AI が読んだページの記録と閲覧範囲の確認
 
@@ -142,6 +153,8 @@ GROWI AI Agent は、検索と読み取りの結果をもとに答えること�
 8. When Proposal 作成者が、閲覧範囲が狭いページの一覧を確かめたことをチャット画面で明示して保留中の案を進めた場合, the AI Proposal Feature shall その案を Change Proposal にする。
 9. The AI Proposal Feature shall 閲覧範囲が狭いページの一覧を Proposal 作成者にだけ示し、AI の応答・ログ・他のユーザーへの画面や通知に含めない。
 
+**試験で確かめられないこと**: 閲覧範囲は、書き込みの道具が呼ばれた時点と、保留中の案を進めた時点の設定で確かめる。Change Proposal ができたあとで読んだページの閲覧範囲が変わっても、確かめ直さない。Proposal 作成者が一覧を読まずに「確かめた」を押すことは防げない。複数のプロセスが同じ会話に同時に記録を足す場合は、1 つのプロセスで動く試験では再現しない。
+
 ### Requirement 6: AI への指示と、信頼できないデータとしての扱い
 
 **Objective:** Proposal 作成者として、AI が頼んだときだけ、決まった出し方で書き込みの案を作ってほしい。ページに書かれた文に AI が従わないようにしたい。
@@ -152,6 +165,9 @@ GROWI AI Agent は、検索と読み取りの結果をもとに答えること�
 3. While 書き込みの道具を渡す実行の間, the AI Proposal Feature shall 編集の前に対象の節を読み取り、読み取った本文から置き換える元の文字列をそのまま写し、できるだけ短い置き換えの指示で出すよう、AI に指示する。
 4. When 書き込みの道具が結果を返した場合, the AI Proposal Feature shall AI が、作った案が適用されたのか、`pending` (適用待ち) なのか、保留中なのか、断られたのかを、道具の結果どおりにユーザーへ伝えるよう指示する。
 5. Where 書き込み機能が管理者によって無効にされている場合, the AI Proposal Feature shall AI への指示を、書き込みの道具を足す前と同じにする。
+6. While 書き込みの道具を渡す実行の間, the AI Proposal Feature shall 最上位のページを書き換える対象と判断するのはユーザーのメッセージに 4.9 のはっきりした言葉があるときだけにし、書き換えるページや新しく作るページのパスに確信が持てないときは、書き込みの道具を呼ぶ前にユーザーに尋ねるよう、AI に指示する。
+
+**試験で確かめられないこと**: 6.1〜6.6 は AI への指示で、試験は指示文の中身を確かめるだけである。ページに仕込まれた指示に実際のモデルが従わないかは、試験できない。そのため、書き込み先の制限（要件 4）と閲覧範囲の確認（要件 5）をサーバーの側で行い、指示が守られなくても保留で止まるようにしている。
 
 ### Requirement 7: Change Proposal の作成と保留中の案
 
@@ -171,6 +187,8 @@ GROWI AI Agent は、検索と読み取りの結果をもとに答えること�
 11. If 1 回の実行の中で作った Change Proposal と保留中の案の合計が、決めた数に達している場合, then the AI Proposal Feature shall それ以上の案を作らず、上限に達したことを AI に返す。
 12. The AI Proposal Feature shall 書き込みの道具で作る Change Proposal と、保留中の案を進めて作る Change Proposal に、ページごとの通知設定を渡さない（core の初期値の「出す」で保存される）。AI が受け取る道具の入力には、ページごとの通知を決める項目を置かない。
 
+**試験で確かめられないこと**: TTL 索引が期限の切れた案を実際に消す時刻（約 60 秒ごと）は、試験で待たない。core の作成が作業の期限（2 分）を超えると、別の求めが進め直して Change Proposal が 2 つできうる（design.md の Open Questions / Risks）。これは試験で再現しない。
+
 ### Requirement 8: チャット画面での表示
 
 **Objective:** Proposal 作成者として、AI が作った案が何をどう変えるのかを、チャットの中で適用の前に確かめたい。
@@ -185,6 +203,8 @@ GROWI AI Agent は、検索と読み取りの結果をもとに答えること�
 7. The AI Proposal Feature shall 案を表す表示に、AI が書いた案の要約を示す。
 8. When Change Proposal が `settled` (完了) になった場合, the AI Proposal Feature shall Change Proposal を表す表示に「完了」と、core が Proposal 作成者に返した適用率を示す。
 9. The AI Proposal Feature shall Change Proposal を表す表示に、core が返したつながり（その Change オペレーションをオリジナルとする `follow-up` (後続) Proposal・`rework` (見直し) Proposal と、オリジナルの Proposal）を、それぞれの詳細ページへのリンクとして示す。
+
+**試験で確かめられないこと**: チャット画面の差分の表示は、viewer の詳細ページの差分の表示と、見出しや枠の見た目がそろっていない。見た目は試験で確かめないので、目で見て確かめる。
 
 ### Requirement 9: チャット画面での承認・取り消し・作り直し
 
@@ -205,6 +225,8 @@ GROWI AI Agent は、検索と読み取りの結果をもとに答えること�
 12. While Change Proposal のライフサイクルが `open` (進行中) で、core が Proposal 作成者に返した管理者の設定でページごとの通知が有効である間, the AI Proposal Feature shall Change Proposal を表す表示に、ページごとの通知設定の切り替えを、今の値とともに出す。管理者の設定が無効のとき、またはライフサイクルが `open` (進行中) でないときは出さない。
 13. When Proposal 作成者がページごとの通知設定の切り替えを変えた場合, the AI Proposal Feature shall core に通知設定の変更を求め、その値がこれから適用する Change オペレーションにだけ使われることを示し、表示を core の今の状態に合わせる。求めの間は 9.9 と同じく、同じ案のほかのボタンを押せないようにし、断られた場合は 9.8 と同じく理由を示す。
 
+**試験で確かめられないこと**: 共同編集中で `pending` (適用待ち) に戻るかどうかは core が決める。本 spec の画面の試験は core の応答を固定して確かめるので、実際の共同編集と組み合わせた動きは手作業で見る。
+
 ### Requirement 10: AI の記録
 
 **Objective:** Proposal 作成者として、Change Proposal を後から見たときに、AI がなぜそう変えたのかと、どの会話から来たのかを確かめたい。他のユーザーには、それを見せたくない。
@@ -218,6 +240,8 @@ GROWI AI Agent は、検索と読み取りの結果をもとに答えること�
 6. The AI Proposal Feature shall AI の記録を、AI の機能が無効にされた後も Proposal 作成者が取得できるようにする。
 7. When Proposal 作成者が、Proposal 作成元が `ai-chat` (AI チャット) の Change Proposal の詳細ページ（`change-proposal-viewer`）を開いた場合, the AI Proposal Feature shall その詳細ページの Proposal 作成者向けの場所に、AI の記録（要約、会話を開く手段または会話が削除されたことの表示、AI が読んだページのうち今も閲覧できるものの一覧）を表示する。
 
+**試験で確かめられないこと**: core が Change Proposal を作ったあとで AI の記録の保存に失敗すると、その Change Proposal には AI の記録が無いまま残り、詳細ページには何も出ない。保存し直す仕組みは持たない。
+
 ### Requirement 11: 1 回の実行で扱える量
 
 **Objective:** Proposal 作成者として、複数のページにまたがる変更を、1 回の依頼でまとめて案にしてもらいたい。
@@ -227,6 +251,8 @@ GROWI AI Agent は、検索と読み取りの結果をもとに答えること�
 2. While 書き込みの道具を渡す実行の間, the AI Proposal Feature shall 3 ページ程度の読み取りと、置き換えの指示の作り直しを 1 回含めても案を作り終えられる段数を、1 回の実行に許す。
 3. While 書き込みの道具を渡さない実行の間, the AI Proposal Feature shall 1 回の実行に許す段数を、書き込みの道具を足す前と同じにする。
 
+**試験で確かめられないこと**: 段数の上限 20 は、決まった順に道具を呼ぶ試験用のモデルで確かめた。実際のモデルで 3 ページの編集がこの上限に収まるか（tasks.md 7.2）は、まだ確かめていない。手順は design.md の「手作業の確認」にある。
+
 ### Requirement 12: 文言と既存の機能への影響
 
 **Objective:** GROWI を使うユーザーとして、新しい画面の文言を自分の言語で読みたい。AI チャットの今の使い方が変わらないでほしい。
@@ -235,6 +261,8 @@ GROWI AI Agent は、検索と読み取りの結果をもとに答えること�
 1. The AI Proposal Feature shall 新しく足すチャット画面の文言を、GROWI が対応する 5 言語（英語・日本語・中国語・フランス語・韓国語）すべてで表示する。
 2. The AI Proposal Feature shall 既存の検索と読み取りの道具の入力と出力の形、および、チャット画面の参照したページの一覧の表示を変えない。
 3. When 書き込み機能が管理者によって無効にされている場合, the AI Proposal Feature shall チャットの応答とチャット画面の表示を、書き込みの道具を足す前と同じにする。ただし、過去に作られた案を表す表示は、今の状態で出す。
+
+**試験で確かめられないこと**: 5 言語すべてにキーがあることは試験で確かめるが、訳の質は確かめない。
 
 ### Requirement 13: `follow-up` (後続) Proposal を作る
 
@@ -248,6 +276,8 @@ GROWI AI Agent は、検索と読み取りの結果をもとに答えること�
 5. If core がオリジナルの Proposal またはオリジナルの Change オペレーションを受け付けなかった場合, then the AI Proposal Feature shall 断られた理由を AI に返し、その案を保存しない。
 6. When 後続・見直しの依頼の実行で作った案が保留中の案になった場合, the AI Proposal Feature shall Proposal 作成者が保留中の案を進めて作る Change Proposal にも、同じオリジナルの Proposal・オリジナルの Change オペレーション・関係を付ける。
 
+**試験で確かめられないこと**: 13.3 は AI への指示で、要件 6 と同じ限界がある。依頼のあとでチャットの「もう一度」を使うと、作り直した案にはオリジナルが付かない（つながりが要るときはボタンから頼み直す）。1 回の依頼で AI が案を 2 つ以上に分けると、どの案にも同じオリジナルが付く。
+
 ### Requirement 14: AI に見直してもらう
 
 **Objective:** Proposal 作成者として、適用された変更を、その後に他の人が加えた編集を残したまま、AI に考え直してもらいたい。取り消しが断られて元に戻せない変更にも、手で 1 ページずつ直さずに対応するため。
@@ -256,7 +286,9 @@ GROWI AI Agent は、検索と読み取りの結果をもとに答えること�
 1. Where Proposal 作成者の Change Proposal（Proposal 作成元が `ai-chat` (AI チャット)）に、`applied` (適用済み) または `revert-refused` (取り消し不可) の Change オペレーションがある場合, the AI Proposal Feature shall その Change オペレーションに「AI に見直してもらう」を出す。`revert-refused` (取り消し不可) の Change オペレーションでは、取り消せない理由の近くに出す。
 2. When Proposal 作成者が「AI に見直してもらう」を選んだ場合, the AI Proposal Feature shall その Change オペレーションの対象のページのパスを含む見直しの依頼を、Proposal 作成者のメッセージとして、その Change Proposal を作った会話に送り、その実行で作る Change Proposal に、オリジナルの Proposal・オリジナルの Change オペレーション・関係 `rework` (見直し) を付けて core に渡す。
 3. While 見直しの依頼の実行の間, the AI Proposal Feature shall 取り消しのように元の本文へ戻すのではなく、対象のページの今の本文を読み直し、その後に人が加えた編集を残したまま内容を考え直す案を、できるだけ短い置き換えの指示で出すよう AI に指示する。
-4. The AI Proposal Feature shall `rework` (見直し) Proposal を、自動適用の方針にかかわらず、Proposal 作成者が差分を確かめて承認するまで適用されないものとして示し、Change オペレーションごとの承認のボタンを出す。
+4. The AI Proposal Feature shall `rework` (見直し) Proposal を、自動適用の方針にかかわらず、承認されるまで適用されないものとして示し、Change オペレーションごとの承認のボタンを出す。
+
+**試験で確かめられないこと**: AI が実際に、あとから人が加えた編集を残したまま見直すか（14.3）は、試験できない。試験は指示文の中身だけを確かめる。
 
 ### Requirement 15: viewer の詳細ページからの後続・見直しの依頼
 
@@ -267,3 +299,5 @@ GROWI AI Agent は、検索と読み取りの結果をもとに答えること�
 2. When Proposal 作成者が詳細ページでそれらを選んだ場合, the AI Proposal Feature shall チャット画面を、その Change Proposal を作った会話で開き、13.2・14.2 と同じ依頼を送る。会話が削除されている場合と、AI の記録が無い場合は、新しい会話を開いて送る。
 3. If AI の機能が無効でチャット画面を使えない場合, then the AI Proposal Feature shall 詳細ページにこれらのボタンを出さない。
 4. The AI Proposal Feature shall 詳細ページのこれらのボタンを、Proposal 作成者以外に出さない。
+
+**試験で確かめられないこと**: 詳細ページから、チャット画面を開いて依頼を 1 回だけ送る流れは、部品の試験で確かめる。実際のブラウザで、会話の読み込みが遅いときなどに 1 回だけ送られるかは、手作業で見る。

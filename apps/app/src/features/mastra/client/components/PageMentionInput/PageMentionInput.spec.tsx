@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 
 import { createRef } from 'react';
-import { EditorView } from '@codemirror/view';
 import { act, render } from '@testing-library/react';
 import { mock } from 'vitest-mock-extended';
 
@@ -11,6 +10,7 @@ import type {
 } from '~/interfaces/search';
 
 import { addMention } from './editor-state/mention-decoration';
+import { findEditorView } from './find-editor-view';
 import { MENTION_LISTBOX_ID, mentionOptionId } from './mention-aria';
 import { PageMentionInput } from './PageMentionInput';
 import type { PageMentionInputHandle } from './types';
@@ -61,19 +61,6 @@ vi.mock('next/router', () => ({
 const hiddenMessageInput = (): HTMLInputElement | null =>
   document.querySelector('input[name="message"]');
 
-/** Locate the live EditorView instance mounted inside the rendered container. */
-const getView = (container: HTMLElement): EditorView => {
-  const dom = container.querySelector<HTMLElement>('.cm-editor');
-  if (dom == null) {
-    throw new Error('EditorView DOM (.cm-editor) not found');
-  }
-  const view = EditorView.findFromDOM(dom);
-  if (view == null) {
-    throw new Error('EditorView instance not found from DOM');
-  }
-  return view;
-};
-
 describe('PageMentionInput', () => {
   beforeEach(() => {
     searchState.current = { data: undefined, isLoading: false };
@@ -97,7 +84,7 @@ describe('PageMentionInput', () => {
       );
 
       // Reach the live EditorView and dispatch a doc change (no layout needed).
-      const view = getView(container);
+      const view = findEditorView(container);
       act(() => {
         view.dispatch({ changes: { from: 0, insert: '/foo/bar' } });
       });
@@ -115,7 +102,7 @@ describe('PageMentionInput', () => {
         <PageMentionInput value="/foo/bar" onChange={onChange} />,
       );
 
-      const view = getView(container);
+      const view = findEditorView(container);
       act(() => {
         view.dispatch({ changes: { from: 0, insert: '/foo/bar' } });
       });
@@ -133,7 +120,7 @@ describe('PageMentionInput', () => {
         <PageMentionInput value="" onChange={vi.fn()} />,
       );
 
-      const view = getView(container);
+      const view = findEditorView(container);
       act(() => {
         view.dispatch({ changes: { from: 0, insert: '/typed' } });
       });
@@ -180,7 +167,7 @@ describe('PageMentionInput', () => {
       const { container } = render(
         <PageMentionInput ref={ref} value="" onChange={vi.fn()} />,
       );
-      const view = getView(container);
+      const view = findEditorView(container);
       expect(document.activeElement).not.toBe(view.contentDOM);
 
       act(() => {
@@ -196,7 +183,7 @@ describe('PageMentionInput', () => {
       const { unmount, container } = render(
         <PageMentionInput value="" onChange={vi.fn()} />,
       );
-      const view = getView(container);
+      const view = findEditorView(container);
       const destroySpy = vi.spyOn(view, 'destroy');
 
       expect(() => unmount()).not.toThrow();
@@ -212,7 +199,7 @@ describe('PageMentionInput', () => {
         <PageMentionInput value="" onChange={vi.fn()} />,
       );
 
-      const view = getView(container);
+      const view = findEditorView(container);
       const path = '/foo/bar';
       // Insert the path and register an atomic mention chip over its range.
       act(() => {
@@ -253,7 +240,7 @@ describe('PageMentionInput', () => {
       const { container } = render(
         <PageMentionInput value="" onChange={vi.fn()} />,
       );
-      const view = getView(container);
+      const view = findEditorView(container);
 
       // No session yet → no combobox relationship.
       expect(view.contentDOM.getAttribute('aria-controls')).toBeNull();
@@ -296,7 +283,7 @@ describe('PageMentionInput', () => {
       const { container } = render(
         <PageMentionInput value="" onChange={vi.fn()} />,
       );
-      const view = getView(container);
+      const view = findEditorView(container);
 
       // Empty-query hint: session is open but only a hint row shows (no listbox).
       act(() => {

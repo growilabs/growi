@@ -46,9 +46,9 @@ jobs:
         pnpm add turbo --global
         pnpm install --frozen-lockfile
 
-    - name: Lint
+    - name: Lint and test
       run: |
-        turbo run lint --filter=@growi/pdf-converter
+        turbo run lint test --filter=@growi/pdf-converter
 
     - name: Slack Notification
       uses: weseek/ghaction-slack-notification@master

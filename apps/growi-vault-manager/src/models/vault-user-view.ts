@@ -79,7 +79,7 @@ export interface IVaultUserViewModel extends Model<IVaultUserViewDocument> {
 
   /**
    * Removes all user view documents.
-   * Called during reset-all instruction processing.
+   * Called by the wipe of a rebuild.
    */
   deleteAll(): Promise<void>;
 }

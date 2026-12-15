@@ -93,9 +93,11 @@ export const NON_TRANSFERABLE_COLLECTIONS: ReadonlySet<string> = new Set([
 export const TRANSFERABLE_COLLECTIONS: ReadonlySet<string> = new Set([
   'accesstokens',
   'aiassistants',
+  'aichatreadledgers',
   'attachments',
   'bookmarkfolders',
   'bookmarks',
+  'changeproposalairecords',
   'changeproposals',
   'commentreactions',
   'comments',

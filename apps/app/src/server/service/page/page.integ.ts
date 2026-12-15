@@ -6,7 +6,6 @@ import type { MockInstance } from 'vitest';
 import { getInstance } from '^/test/setup/crowi';
 
 import type Crowi from '~/server/crowi';
-import type { PageUpdateManyEventExtras } from '~/server/events/page';
 import type { PageDocument, PageModel } from '~/server/models/page';
 import UserGroup from '~/server/models/user-group';
 import UserGroupRelation from '~/server/models/user-group-relation';
@@ -610,105 +609,6 @@ describe('PageService', () => {
     });
   });
 
-  describe("'updateMany' emitted while renaming descendants", () => {
-    let pageEventSpy: MockInstance;
-
-    beforeEach(() => {
-      pageEventSpy = vi.spyOn(crowi.pageService.pageEvent, 'emit');
-    });
-
-    afterEach(() => {
-      pageEventSpy.mockRestore();
-    });
-
-    const updateManyCalls = (): Array<{
-      pages: Array<{ path: string }>;
-      extras: PageUpdateManyEventExtras;
-    }> =>
-      pageEventSpy.mock.calls
-        .filter(([eventName]) => eventName === 'updateMany')
-        .map(([, pages, , extras]) => ({ pages, extras }));
-
-    it('carries the page-path prefixes and the pre-rename paths for the legacy (v4) process', async () => {
-      await Page.insertMany(
-        ['/v4RenameTarget', '/v4RenameTarget/a', '/v4RenameTarget/b'].map(
-          (path) => ({
-            path,
-            grant: Page.GRANT_PUBLIC,
-            creator: testUser1,
-            lastUpdateUser: testUser1,
-          }),
-        ),
-      );
-      const target = await Page.findOne({ path: '/v4RenameTarget' });
-      assert(target != null);
-
-      await (crowi.pageService as any).renameDescendantsWithStreamV4(
-        target,
-        '/v4Renamed',
-        testUser1,
-        {},
-      );
-
-      const calls = updateManyCalls();
-      expect(calls).toHaveLength(1);
-      expect(calls[0].extras).toEqual({
-        scope: 'listed-pages',
-        oldPagePathPrefix: '/v4RenameTarget',
-        newPagePathPrefix: '/v4Renamed',
-      });
-      expect(calls[0].pages.map((p) => p.path).sort()).toEqual([
-        '/v4RenameTarget/a',
-        '/v4RenameTarget/b',
-      ]);
-      expect(await Page.exists({ path: '/v4Renamed/a' })).not.toBeNull();
-    });
-
-    it('carries the page-path prefixes in every batch for the v5 page tree', async () => {
-      const [target] = await Page.insertMany([
-        {
-          path: '/v5RenameTarget',
-          parent: rootPage._id,
-          grant: Page.GRANT_PUBLIC,
-          creator: testUser1,
-          lastUpdateUser: testUser1,
-        },
-      ]);
-      // More children than one batch (BULK_REINDEX_SIZE = 100) holds.
-      await Page.insertMany(
-        Array.from({ length: 101 }, (_, i) => ({
-          path: `/v5RenameTarget/child${i}`,
-          parent: target._id,
-          grant: Page.GRANT_PUBLIC,
-          creator: testUser1,
-          lastUpdateUser: testUser1,
-        })),
-      );
-
-      await (crowi.pageService as any).renameDescendantsWithStream(
-        target,
-        '/v5Renamed',
-        testUser1,
-        {},
-        new Set(),
-      );
-
-      const calls = updateManyCalls();
-      expect(calls).toHaveLength(2);
-      for (const { extras, pages } of calls) {
-        expect(extras).toEqual({
-          scope: 'subtree',
-          oldPagePathPrefix: '/v5RenameTarget',
-          newPagePathPrefix: '/v5Renamed',
-          operation: expect.any(Object),
-        });
-        for (const page of pages) {
-          expect(page.path.startsWith('/v5RenameTarget/')).toBe(true);
-        }
-      }
-    });
-  });
-
   describe('rename page', () => {
     let pageEventSpy: MockInstance;
     let renameDescendantsWithStreamSpy: MockInstance;
@@ -843,8 +743,7 @@ describe('PageService', () => {
 
     it('renameDescendants without options', async () => {
       assert(childForRename1 != null);
-      const rename: PageUpdateManyEventExtras = {
-        scope: 'listed-pages',
+      const rename = {
         oldPagePathPrefix: '/parentForRename1',
         newPagePathPrefix: '/renamed1',
       };
@@ -862,7 +761,6 @@ describe('PageService', () => {
         'updateMany',
         [childForRename1],
         testUser2,
-        rename,
       );
 
       expect(resultPage?.path).toBe('/renamed1/child');
@@ -872,8 +770,7 @@ describe('PageService', () => {
 
     it('renameDescendants with updateMetadata option', async () => {
       assert(childForRename2 != null);
-      const rename: PageUpdateManyEventExtras = {
-        scope: 'listed-pages',
+      const rename = {
         oldPagePathPrefix: '/parentForRename2',
         newPagePathPrefix: '/renamed2',
       };
@@ -891,7 +788,6 @@ describe('PageService', () => {
         'updateMany',
         [childForRename2],
         testUser2,
-        rename,
       );
 
       expect(resultPage?.path).toBe('/renamed2/child');
@@ -901,8 +797,7 @@ describe('PageService', () => {
 
     it('renameDescendants with createRedirectPage option', async () => {
       assert(childForRename3 != null);
-      const rename: PageUpdateManyEventExtras = {
-        scope: 'listed-pages',
+      const rename = {
         oldPagePathPrefix: '/parentForRename3',
         newPagePathPrefix: '/renamed3',
       };
@@ -920,7 +815,6 @@ describe('PageService', () => {
         'updateMany',
         [childForRename3],
         testUser2,
-        rename,
       );
 
       expect(resultPage?.path).toBe('/renamed3/child');

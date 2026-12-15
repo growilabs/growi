@@ -5,7 +5,6 @@ import mongoose, { type HydratedDocument, type Types } from 'mongoose';
 import { getInstance } from '^/test/setup/crowi';
 
 import { SupportedAction } from '~/interfaces/activity';
-import { InAppNotification } from '~/server/models/in-app-notification';
 import type { PageDocument } from '~/server/models/page';
 import { configManager } from '~/server/service/config-manager';
 import { prisma } from '~/utils/prisma';
@@ -102,7 +101,9 @@ describe('the reviewer flow through the routes', () => {
       { 'changeProposal:autoApplyPolicy': undefined },
       { removeIfUndefined: true },
     );
-    await InAppNotification.deleteMany({ target: { $in: createdIds } });
+    await prisma.inappnotifications.deleteMany({
+      where: { target: { in: createdIds } },
+    });
     await prisma.activities.deleteMany({
       where: { target: { in: createdIds } },
     });
@@ -220,9 +221,10 @@ describe('the reviewer flow through the routes', () => {
       'review-result',
     );
     expect(
-      results.map(
-        (n) => JSON.parse(n.snapshot) as ReviewResultNotificationSnapshot,
-      ),
+      results.map((n) => {
+        assert(n.snapshot != null);
+        return JSON.parse(n.snapshot) as ReviewResultNotificationSnapshot;
+      }),
     ).toEqual([
       expect.objectContaining({
         reviewer: {
