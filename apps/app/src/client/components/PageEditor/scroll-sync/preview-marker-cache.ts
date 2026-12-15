@@ -1,4 +1,3 @@
-import { previewBodyOf } from './measure';
 import { normalizeMarkers } from './sync-map';
 import type { LineMarker } from './types';
 
@@ -60,7 +59,7 @@ export const createPreviewMarkerCache = (
 
   const reread = () => {
     frameId = null;
-    const body = lastRoot == null ? null : previewBodyOf(lastRoot);
+    const body = lastRoot?.firstElementChild;
     if (lastRoot == null || body == null) return;
     observe(body);
     // Records queued before this read are already reflected in it; dropping
@@ -90,7 +89,7 @@ export const createPreviewMarkerCache = (
 
   const get = (root: HTMLElement): readonly LineMarker[] | null => {
     if (disposed) return null;
-    const body = previewBodyOf(root);
+    const body = root.firstElementChild;
     if (body == null) return null;
     lastRoot = root;
     observe(body);

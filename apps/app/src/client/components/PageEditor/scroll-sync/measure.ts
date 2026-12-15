@@ -28,16 +28,12 @@ const measureEditor = (
   };
 };
 
-/** The preview's body element; the marker cache reads the same one. */
-export const previewBodyOf = (root: HTMLElement): Element | null =>
-  root.firstElementChild;
-
 const measurePreview = (root: HTMLElement): ScrollMetrics | null => {
   if (root.clientHeight === 0) {
     return null;
   }
 
-  const body = previewBodyOf(root);
+  const body = root.firstElementChild;
   if (body == null) {
     return null;
   }
