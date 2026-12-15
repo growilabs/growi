@@ -646,6 +646,24 @@ describe('backlinks backfill admin routes', () => {
       expect(res.body.errors[0].code).toBe('backfill_already_complete');
     });
 
+    // Both refusals hold; coverage, not the run, names the reason, as a retry after the run would.
+    it('refuses a date scope at coverage all as complete while a run over skipped pages is active', async () => {
+      await storeOneEntryNotDone();
+      await patchJob({
+        status: 'requested',
+        coverage: 'all',
+        requestedScope: { kind: 'skipped', ignoreSizeCap: false },
+        requestedAt: date('2026-02-10T00:00:00.000Z'),
+      });
+      const before = await readStoredJob();
+
+      const res = await post('start', { kind: 'all' });
+
+      expect(res.status).toBe(409);
+      expect(res.body.errors[0].code).toBe('backfill_already_complete');
+      expect(await readStoredJob()).toEqual(before);
+    });
+
     it.each([
       ['an invalid body', { kind: 'maxPages', maxPages: '5' }],
       [

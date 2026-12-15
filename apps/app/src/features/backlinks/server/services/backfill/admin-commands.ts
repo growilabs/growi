@@ -22,8 +22,8 @@ type StartRefusal = Exclude<StartBackfillResult, { kind: 'requested' }>;
  * the check. Run activity can change either way in between, so the reason is read off the field
  * the scope's other refusal depends on, which changes only in a known direction:
  * - coverage never leaves `all` while the document exists, so a date scope that finds it below
- *   `all` was refused for an active run; one that finds `all` reads a run that has just
- *   completed as complete, which a retry would also be told.
+ *   `all` was refused for an active run; one that finds `all` is refused as complete, which a
+ *   retry would also be told, even while a run over skipped pages is active at `all`.
  * - only a running loop writes the entries, so a run over skipped pages that finds some was
  *   refused for an active run, or one ran in between; one that finds none would be refused for
  *   that on a retry.
