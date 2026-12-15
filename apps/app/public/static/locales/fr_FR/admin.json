@@ -408,6 +408,7 @@
       "title": "Adresse publique",
       "desc": "Adresse URL publique de l'application.",
       "warn": "Certaines fonctionnalitées sont restreintes tant que l'URL du site n'est pas définie.",
+      "saml_restart_warning": "Redémarrez le serveur GROWI pour appliquer la nouvelle URL du site à l’authentification SAML.",
       "help": "URL complète démarrant par <code>http://</code> ou <code>https://</code>.",
       "note_for_the_only_env_option": "Les paramètres sont définis par des variables d'environnement.<br>Pour modifier ce paramètre, supprimer la variable d'environnement <code>{{env}}</code> ."
     },

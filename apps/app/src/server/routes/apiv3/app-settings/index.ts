@@ -747,6 +747,9 @@ export const setup = (crowi: Crowi): Router => {
    *                          type: string
    *                          description: Site URL. e.g. https://example.com, https://example.com:3000
    *                          example: 'http://localhost:3000'
+   *                        requiresSamlRestart:
+   *                          type: boolean
+   *                          description: Whether the changed Site URL requires a restart to apply to SAML authentication.
    */
   router.put(
     '/site-url-setting',
@@ -773,9 +776,14 @@ export const setup = (crowi: Crowi): Router => {
       };
 
       try {
+        const previousSiteUrl = configManager.getConfig('app:siteUrl');
         await configManager.updateConfigs(requestSiteUrlSettingParams);
+        const siteUrl = configManager.getConfig('app:siteUrl');
         const siteUrlSettingParams = {
-          siteUrl: configManager.getConfig('app:siteUrl'),
+          siteUrl,
+          requiresSamlRestart:
+            siteUrl !== previousSiteUrl &&
+            configManager.getConfig('security:passport-saml:isEnabled'),
         };
 
         const parameters = {

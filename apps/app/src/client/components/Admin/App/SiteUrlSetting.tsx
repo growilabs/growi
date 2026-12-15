@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'next-i18next';
 import { useForm } from 'react-hook-form';
 
@@ -20,7 +20,8 @@ const SiteUrlSetting = (props: Props) => {
   const { t: tCommon } = useTranslation('commons');
   const { adminAppContainer } = props;
 
-  const { register, handleSubmit, reset } = useForm();
+  const [showSamlRestartWarning, setShowSamlRestartWarning] = useState(false);
+  const { register, handleSubmit, reset } = useForm<{ siteUrl: string }>();
 
   // Reset form when adminAppContainer state changes
   useEffect(() => {
@@ -34,7 +35,11 @@ const SiteUrlSetting = (props: Props) => {
       try {
         // Await setState completion before API call
         await adminAppContainer.changeSiteUrl(data.siteUrl);
-        await adminAppContainer.updateSiteUrlSettingHandler();
+        const { requiresSamlRestart } =
+          await adminAppContainer.updateSiteUrlSettingHandler();
+        if (requiresSamlRestart) {
+          setShowSamlRestartWarning(true);
+        }
         toastSuccess(
           tCommon('toaster.update_successed', { target: t('site_url.title') }),
         );
@@ -49,6 +54,11 @@ const SiteUrlSetting = (props: Props) => {
   return (
     <form onSubmit={handleSubmit(onSubmit)}>
       <p className="card custom-card bg-body-tertiary">{t('site_url.desc')}</p>
+      {showSamlRestartWarning && (
+        <p className="alert alert-warning" role="alert">
+          {t('site_url.saml_restart_warning')}
+        </p>
+      )}
       {!adminAppContainer.state.isSetSiteUrl && (
         <p className="alert alert-danger">
           <span className="material-symbols-outlined">error</span>{' '}

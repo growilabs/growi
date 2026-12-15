@@ -388,6 +388,7 @@
       "title": "사이트 URL 설정",
       "desc": "사이트 URL 설정용입니다.",
       "warn": "사이트 URL이 설정되지 않아 일부 기능이 작동하지 않습니다.",
+      "saml_restart_warning": "새 사이트 URL을 SAML 인증에 적용하려면 GROWI 서버를 다시 시작하세요.",
       "help": "<code>http://</code> 또는 <code>https://</code>로 시작하는 사이트 전체 URL입니다.",
       "note_for_the_only_env_option": "사이트 URL은 환경 변수 값으로 고정됩니다.<br>이 설정을 변경하려면 환경 변수 <code>{{env}}</code>의 값을 false로 변경하거나 삭제하십시오."
     },
