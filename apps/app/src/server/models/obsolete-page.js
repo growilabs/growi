@@ -349,7 +349,7 @@ export const getPageSchema = (crowi) => {
   pageSchema.statics.isAccessiblePageByViewer = async function (id, user) {
     // Mongoose casts an array to `$in`, which would answer "is any of these
     // accessible" while the caller goes on to use the value as one page.
-    if (typeof id !== 'string' && !(id instanceof mongoose.Types.ObjectId)) {
+    if (!mongoose.isObjectIdOrHexString(id)) {
       return false;
     }
 

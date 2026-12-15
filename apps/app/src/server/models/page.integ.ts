@@ -282,6 +282,12 @@ describe('Page', () => {
         const bool = await Page.isAccessiblePageByViewer({ $ne: null }, user);
         expect(bool).toEqual(false);
       });
+      test('should return false for a string that is not an ObjectId', async () => {
+        const user = await User.findOne({ email: 'anonymous1@example.com' });
+
+        const bool = await Page.isAccessiblePageByViewer('not-an-id', user);
+        expect(bool).toEqual(false);
+      });
     });
   });
 
