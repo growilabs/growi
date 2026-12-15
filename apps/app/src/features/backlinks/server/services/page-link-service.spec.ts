@@ -7,6 +7,7 @@ import type Crowi from '~/server/crowi';
 import type PageEvent from '~/server/events/page';
 import type {
   PageCopyDescendantsEvent,
+  PageRenameEvent,
   PageUpdateManyEventExtras,
 } from '~/server/events/page';
 import type { PageDocument } from '~/server/models/page';
@@ -355,12 +356,13 @@ describe('PageLinkService (live extraction queue)', () => {
     it('queues the page a rename event carries', async () => {
       const renamed = new Types.ObjectId();
 
-      pageEvent.emit('rename', {
+      const event: PageRenameEvent = {
         page: pageDoc(renamed),
         oldPath: '/from',
         newPath: '/to',
         user,
-      });
+      };
+      pageEvent.emit('rename', event);
       await vi.advanceTimersByTimeAsync(DRAIN_INTERVAL_MS);
 
       expect(upsertedIds()).toEqual([renamed.toString()]);

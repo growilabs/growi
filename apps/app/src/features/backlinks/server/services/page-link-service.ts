@@ -2,7 +2,10 @@ import type { IUser } from '@growi/core';
 import type { Types } from 'mongoose';
 
 import type Crowi from '~/server/crowi';
-import type { PageCopyDescendantsEvent } from '~/server/events/page';
+import type {
+  PageCopyDescendantsEvent,
+  PageRenameEvent,
+} from '~/server/events/page';
 import type { ObjectIdLike } from '~/server/interfaces/mongoose-utils';
 import type { PageDocument } from '~/server/models/page';
 import loggerFactory from '~/utils/logger';
@@ -125,8 +128,8 @@ export class PageLinkService {
     pageEvent.on('deleteCompletely', (page: PageDocument) =>
       this.onDelete([page]),
     );
-    pageEvent.on('rename', ({ page }: { page: PageDocument }) =>
-      this.onUpsert(page),
+    pageEvent.on('rename', (event: PageRenameEvent) =>
+      this.onUpsert(event?.page),
     );
     pageEvent.on('updateMany', (pages: PageDocument[]) =>
       this.onUpdateMany(pages),
@@ -139,16 +142,16 @@ export class PageLinkService {
     );
   }
 
-  private onUpsert(page: PageDocument): void {
+  private onUpsert(page: PageDocument | undefined): void {
     try {
-      if (page._id == null) {
+      if (page?._id == null) {
         logger.error('Page ID is undefined');
         return;
       }
 
       this.upsertQueue.enqueue(page._id.toString());
     } catch (err) {
-      logger.error({ err, pageId: page._id }, 'backlinks sync failed');
+      logger.error({ err, pageId: page?._id }, 'backlinks sync failed');
     }
   }
 
