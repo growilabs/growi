@@ -69,7 +69,9 @@
     "exact_mutch": "Correspondance exacte"
   },
   "search_history": {
-    "title": "Historique de recherche"
+    "title": "Historique de recherche",
+    "delete_aria_label": "Supprimer l'historique de recherche « {{keyword}} »",
+    "delete_failed": "Échec de la suppression de l'historique de recherche"
   },
   "share_links": {
     "Share Link": "Liens de partage",

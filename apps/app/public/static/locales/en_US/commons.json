@@ -69,7 +69,9 @@
     "exact_mutch": "Exact match"
   },
   "search_history": {
-    "title": "Search history"
+    "title": "Search history",
+    "delete_aria_label": "Delete search history “{{keyword}}”",
+    "delete_failed": "Failed to delete the search history"
   },
   "share_links": {
     "Share Link": "Share Link",

@@ -69,7 +69,9 @@
     "exact_mutch": "정확히 일치"
   },
   "search_history": {
-    "title": "검색 기록"
+    "title": "검색 기록",
+    "delete_aria_label": "검색 기록 “{{keyword}}” 삭제",
+    "delete_failed": "검색 기록을 삭제하지 못했습니다"
   },
   "share_links": {
     "Share Link": "공유 링크",

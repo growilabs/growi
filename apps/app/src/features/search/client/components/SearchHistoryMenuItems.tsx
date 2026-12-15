@@ -13,10 +13,11 @@ type Props = {
   startIndex: number;
   activeIndex: number | null;
   getItemProps: GetItemProps;
+  onDelete: (history: ISearchHistory) => void;
 };
 
 export const SearchHistoryMenuItems = (props: Props): JSX.Element | null => {
-  const { histories, startIndex, activeIndex, getItemProps } = props;
+  const { histories, startIndex, activeIndex, getItemProps, onDelete } = props;
 
   const { t } = useTranslation('commons');
 
@@ -38,10 +39,32 @@ export const SearchHistoryMenuItems = (props: Props): JSX.Element | null => {
           getItemProps={getItemProps}
           item={{ type: 'search', keyword: history.keyword }}
         >
-          <span className="material-symbols-outlined fs-4 me-3 p-0">
+          <span
+            className="material-symbols-outlined fs-4 me-3 p-0"
+            aria-hidden="true"
+          >
             history
           </span>
           <span className="text-break me-auto">{history.keyword}</span>
+          <button
+            type="button"
+            className="btn btn-link text-muted border-0 d-flex p-0 ms-2"
+            tabIndex={-1}
+            aria-label={t('search_history.delete_aria_label', {
+              keyword: history.keyword,
+            })}
+            // Keep the focus in the search input so the menu stays usable
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={(e) => {
+              // Keep the click from reaching the item, which would select it
+              e.stopPropagation();
+              onDelete(history);
+            }}
+          >
+            <span className="material-symbols-outlined fs-5" aria-hidden="true">
+              close
+            </span>
+          </button>
         </SearchMenuItem>
       ))}
     </div>
