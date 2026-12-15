@@ -26,6 +26,11 @@ import {
 const mocks = vi.hoisted(() => ({
   failingPaths: new Set<string>(),
   parsedPaths: [] as string[],
+  /** A parse that never returns until released, as one the process goes down in. */
+  hangingPaths: new Map<
+    string,
+    { readonly reached: () => void; readonly hang: Promise<string[]> }
+  >(),
 }));
 vi.mock('../extract-internal-link-paths', async (importOriginal) => {
   const actual =
@@ -37,6 +42,11 @@ vi.mock('../extract-internal-link-paths', async (importOriginal) => {
       siteUrl?: string,
     ): Promise<string[]> => {
       mocks.parsedPaths.push(pagePath);
+      const hanging = mocks.hangingPaths.get(pagePath);
+      if (hanging != null) {
+        hanging.reached();
+        return hanging.hang;
+      }
       if (mocks.failingPaths.has(pagePath)) {
         return Promise.reject(new Error('extraction failed'));
       }
@@ -50,6 +60,7 @@ registerCronFixtureHooks();
 beforeEach(() => {
   mocks.failingPaths.clear();
   mocks.parsedPaths.length = 0;
+  mocks.hangingPaths.clear();
 });
 
 /** A 1 KiB cap, so a 2 KiB body is over it. */
@@ -249,6 +260,26 @@ describe('a run over skipped pages (integration)', () => {
     expect(await readJob()).toMatchObject({ runTotal: 3, processed: 3 });
   });
 
+  it('with the opt-in tries an over_cap page once, and records it as failed when that attempt fails', async () => {
+    const [large] = mintIds(1);
+    await seedPage({ id: large, path: '/skip/large', body: LARGE_BODY });
+    await recordSkips();
+    mocks.failingPaths.add('/skip/large');
+    mocks.parsedPaths.length = 0;
+
+    await requestRun({ kind: 'skipped', ignoreSizeCap: true });
+    await runOnce();
+
+    expect(mocks.parsedPaths).toEqual(['/skip/large']);
+    expect(await readEntryFacts()).toEqual([await factOf(large, 'failed')]);
+    expect(await readJob()).toMatchObject({
+      status: 'complete',
+      runTotal: 1,
+      processed: 1,
+      skippedPages: 1,
+    });
+  });
+
   it('drops without parsing a page saved, trashed or deleted after its skip, and keeps the entry of a page only renamed', async () => {
     const [saved, trashed, deleted, renamedFailed, renamedLarge] = mintIds(5);
     await seedPage({ id: saved, path: '/skip/saved', body: SMALL_BODY });
@@ -380,8 +411,12 @@ describe('a run over skipped pages (integration)', () => {
   });
 
   describe('interrupted and resumed', () => {
-    /** The rest after the third page: one rest, then four backoffs and a rest for the second. */
-    const LARGE_PAGE_REST = 7;
+    /**
+     * The rest after the last page: one rest for the first page, four backoffs and a rest for the
+     * second, and one rest each for the last two.
+     */
+    const LAST_PAGE_REST = 8;
+    const SECOND_PAGE_REST = 6;
 
     /**
      * Four entries walked in this order: a failed page that now indexes, one that fails again,
@@ -474,15 +509,15 @@ describe('a run over skipped pages (integration)', () => {
       await createCron({
         pacing: CAPPED,
         onSleep: ({ sleeps, advance }) => {
-          // Sleeps 2–5 are the failing page's backoffs, so its checkpoint saves two pages and
-          // the over_cap page is walked but not saved when the database goes down.
+          // The over_cap page is saved by the checkpoint right after its parse, so the last page
+          // is walked but not saved when the database goes down.
           if (sleeps === 1) advance(FORCE_CHECKPOINT_MS);
-          if (sleeps === LARGE_PAGE_REST) throw new Error('database down');
+          if (sleeps === LAST_PAGE_REST) throw new Error('database down');
         },
       }).cron.runPendingJob();
       expect(await readJob()).toMatchObject({
         status: 'failed',
-        processed: 2,
+        processed: 3,
       });
       await patchJob({ retryAt: { $date: '2000-01-01T00:00:00Z' } });
       await runOnce();
@@ -500,7 +535,7 @@ describe('a run over skipped pages (integration)', () => {
         pacing: CAPPED,
         onSleep: ({ sleeps, advance }) => {
           if (sleeps === 1) advance(FORCE_CHECKPOINT_MS);
-          if (sleeps === LARGE_PAGE_REST) {
+          if (sleeps === LAST_PAGE_REST) {
             killed.resolve();
             return hang.promise;
           }
@@ -512,7 +547,7 @@ describe('a run over skipped pages (integration)', () => {
         await killed.promise;
         expect(await readJob()).toMatchObject({
           status: 'running',
-          processed: 2,
+          processed: 3,
         });
         await patchJob({ leaseExpiresAt: { $date: '2000-01-01T00:00:00Z' } });
         await runOnce();
@@ -523,6 +558,90 @@ describe('a run over skipped pages (integration)', () => {
         await firstRun;
       }
       await expectSameAs(baseline);
+    });
+
+    it('by a Stop pending when an over_cap page is reached stops before parsing it, and the resume parses it', async () => {
+      const ids = mintIds(4);
+      const large = ids[2];
+      await seedAndRecord(ids);
+      const baseline = await uninterrupted();
+      await recordEntries();
+      const recordedAt = await skippedAtOf(large);
+      mocks.parsedPaths.length = 0;
+
+      await createCron({
+        pacing: CAPPED,
+        onSleep: async ({ sleeps, advance }) => {
+          if (sleeps === 1) advance(FORCE_CHECKPOINT_MS);
+          // The rest after the second page, which the checkpoint before it has saved.
+          if (sleeps === SECOND_PAGE_REST) {
+            await patchJob({ stopRequested: true });
+          }
+        },
+      }).cron.runPendingJob();
+
+      expect(await readJob()).toMatchObject({
+        status: 'stopped',
+        processed: 2,
+      });
+      expect(mocks.parsedPaths).not.toContain('/skip/large');
+      expect(await skippedAtOf(large)).toBe(recordedAt);
+
+      mocks.parsedPaths.length = 0;
+      await patchJob({ status: 'requested' });
+      await runOnce();
+
+      expect(mocks.parsedPaths).toEqual(['/skip/large', '/skip/fixed2']);
+      await expectSameAs(baseline);
+    });
+
+    it('by a crash during the parse of an over_cap page is taken over without parsing that page again', async () => {
+      const ids = mintIds(4);
+      const [, stillFailing, large] = ids;
+      await seedAndRecord(ids);
+      await recordEntries();
+      const parsing = Promise.withResolvers<void>();
+      const hang = Promise.withResolvers<string[]>();
+      mocks.hangingPaths.set('/skip/large', {
+        reached: parsing.resolve,
+        hang: hang.promise,
+      });
+      const first = createCron({
+        pacing: CAPPED,
+        onSleep: ({ sleeps, advance }) => {
+          if (sleeps === 1) advance(FORCE_CHECKPOINT_MS);
+        },
+      });
+      const expectedEntries = async () =>
+        [
+          await factOf(stillFailing, 'failed'),
+          await factOf(large, 'over_cap'),
+        ].sort(byPageId);
+
+      const firstRun = first.cron.runPendingJob();
+      try {
+        await parsing.promise;
+        expect(await readJob()).toMatchObject({
+          status: 'running',
+          processed: 2,
+        });
+        mocks.hangingPaths.clear();
+        mocks.parsedPaths.length = 0;
+        await patchJob({ leaseExpiresAt: { $date: '2000-01-01T00:00:00Z' } });
+        await runOnce();
+
+        expect(mocks.parsedPaths).toEqual(['/skip/fixed2']);
+        expect(await readEntryFacts()).toEqual(await expectedEntries());
+        expect(await readJob()).toMatchObject({
+          status: 'complete',
+          runTotal: 4,
+          processed: 3,
+        });
+      } finally {
+        hang.reject(new Error('the killed run is released'));
+        await firstRun;
+      }
+      expect(await readEntryFacts()).toEqual(await expectedEntries());
     });
   });
 });
