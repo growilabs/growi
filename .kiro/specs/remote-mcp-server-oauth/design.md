@@ -330,7 +330,9 @@ sequenceDiagram
 flowchart TD
     Start[GET authorize logged in] --> Shape{Params are single strings}
     Shape -->|no| ErrPage[Error page 400]
-    Shape -->|yes| Resolve{Resolve client}
+    Shape -->|yes| Form{Redirect URI is https or http loopback without fragment}
+    Form -->|no| ErrPage
+    Form -->|yes| Resolve{Resolve client}
     Resolve -->|failed| ErrPage
     Resolve -->|ok| Redirect{Redirect URI matches}
     Redirect -->|no| ErrPage
@@ -346,7 +348,7 @@ flowchart TD
     Save --> Consent[Render consent page]
 ```
 
-クライアントと戻り先を確かめるまでは、戻り先へ戻さない（3.10）。確かめたあとのエラーは、戻り先へ戻す（4.8、4.9、4.13）。エラーの値は、`unsupported_response_type`、`invalid_request`（PKCE）、`invalid_target`（`resource`）、`invalid_scope` である。
+クライアントと戻り先を確かめるまでは、戻り先へ戻さない（3.10）。戻り先の形（3.13）は、クライアントの文書を取得する前に確かめる。許されない形の求めは、外向きの取得を起こさない。確かめたあとのエラーは、戻り先へ戻す（4.8、4.9、4.13）。エラーの値は、`unsupported_response_type`、`invalid_request`（PKCE）、`invalid_target`（`resource`）、`invalid_scope` である。
 
 ### リフレッシュトークンの入れ替え
 
@@ -391,6 +393,7 @@ flowchart TD
 | 3.4, 3.5 | 取得の失敗、特殊用途のアドレス | ClientResolver | `fetchClientMetadataDocument` | — |
 | 3.6, 3.7 | 識別子の不一致、秘密を使うクライアント | ClientResolver | `parseClientMetadata` | — |
 | 3.8, 3.9 | 戻り先の一致、ループバック | ClientResolver | `matchRedirectUri` | サインインの求めの検証 |
+| 3.13 | 戻り先の形（HTTPS か、ループバック） | AuthorizeRequestEvaluator、ClientResolver | `isAllowedRedirectUri` | サインインの求めの検証 |
 | 3.10 | 失敗のときは戻り先へ戻さない | AuthorizeRouter | `OAuthAuthorizeView` の `error` | サインインの求めの検証 |
 | 3.11, 3.12 | 失敗を持ち越さない、24 時間以内に取り直す | ClientResolver | `client-metadata-cache` | — |
 | 4.1, 4.2, 4.3 | ログインを経て同意画面を表示する | AuthorizeRouter、LoginForm | `loginRequiredStrictly`、`navigateAfterLogin` | 接続の流れ |
@@ -454,7 +457,7 @@ flowchart TD
 | TokenService | Service | 認可コードの引き換え、更新、アクセストークンの検証 | 2.1, 2.4, 2.5, 2.12, 4.18, 5.1〜5.7, 5.9, 6.1〜6.9, 7.4, 7.5, 8.4, 9.8, 9.10 | 3 つのモデル (P0)、GrantService (P0)、`createEndpointLimiter` (P0)、`User` (P0) | Service |
 | GrantService | Service | 連携の作成・一覧・失効 | 4.5, 5.7, 7.1, 7.3, 7.6, 7.7, 7.8, 8.5 | 3 つのモデル (P0) | Service |
 | ClientResolver | Service | クライアントの確認 | 3.1〜3.9, 3.11, 3.12, 11.7 | `request-filtering-agent` (P0) | Service |
-| AuthorizeRequestEvaluator | Service | サインインの求めを検証し、次の動作を決める | 4.8〜4.13, 8.8 | ClientResolver (P0) | Service |
+| AuthorizeRequestEvaluator | Service | サインインの求めを検証し、次の動作を決める | 3.13, 4.8〜4.13, 8.8 | ClientResolver (P0) | Service |
 | PendingConsentStore | Service | 同意の待ち状態を、セッションに持つ | 4.14, 5.11 | セッション (P0) | State |
 | AuthorizeRouter | Route | `/oauth/authorize` の GET と POST | 3.10, 4.1〜4.7, 4.14, 4.16, 4.17, 4.19, 8.1, 8.7, 9.3 | `loginRequiredStrictly` (P0)、`nextApp.render` (P0) | API |
 | ConsentPage | UI | 同意画面とエラー画面 | 4.4, 3.10 | `OAuthAuthorizeView` (P0) | — |
@@ -820,6 +823,10 @@ export type ClientResolution =
 
 export const resolveClient: (clientId: string) => Promise<ClientResolution>;
 
+// 戻り先として許す形かどうか: https、または、http でホストがループバック（localhost / 127.0.0.1 / [::1]）。
+// フラグメントつき、ユーザー情報つき、URL として解釈できないものは許さない
+export const isAllowedRedirectUri: (redirectUri: string) => boolean;
+
 // 完全一致。http でホストが localhost / 127.0.0.1 / [::1] のときだけ、ポートを無視して比べる
 export const matchRedirectUri: (
   requested: string,
@@ -837,7 +844,7 @@ export const matchRedirectUri: (
   - `request-filtering-agent` は、この関数の中で動的に読み込む。起動時には読み込まれない（11.7）。drift spec で守る。
 - **文書の検証**（`parse-client-metadata.ts`）:
   - `client_id` が、取得した URL と文字列で完全に一致すること（3.6）。
-  - `redirect_uris` が、1 件以上の文字列の配列であること。
+  - `redirect_uris` が、1 件以上の文字列の配列であること。個々の値の形は、ここでは確かめない（下記の「戻り先の形」）。
   - `token_endpoint_auth_method` が、無いか、`"none"` であること。`client_secret` を持たないこと（3.7）。
   - `grant_types` があるときは、`authorization_code` を含むこと。対応していない値（claude.ai の文書が持つ `jwt-bearer` など）が混ざっていても、拒否しない。
   - `client_name` は、あれば文字列として読む（200 文字まで）。`logo_uri` などは読まない。
@@ -853,7 +860,7 @@ export const matchRedirectUri: (
 | Field | Detail |
 |-------|--------|
 | Intent | サインインの求めを検証し、「エラー画面」「戻り先へエラー」「同意画面」のどれにするかを決める |
-| Requirements | 4.8, 4.9, 4.10, 4.11, 4.12, 4.13, 8.8 |
+| Requirements | 3.13, 4.8, 4.9, 4.10, 4.11, 4.12, 4.13, 8.8 |
 
 **Contracts**: Service [x]
 
@@ -863,6 +870,7 @@ export type AuthorizeQuery = Readonly<Record<string, unknown>>;
 export type AuthorizeErrorPageReason =
   | 'malformed_request'
   | ClientResolutionFailure
+  | 'unsupported_redirect_uri'
   | 'redirect_uri_mismatch';
 
 export type AuthorizeRedirectError =
@@ -909,6 +917,11 @@ export const buildAuthorizationResponseUrl: (
 
 - 検証の順序は、System Flows の「サインインの求めの検証」のとおりである。
 - `redirect_uri` は必須とする。省略されたリクエストは、エラー画面にする。
+- **戻り先の形**: リクエストされた `redirect_uri` が、`isAllowedRedirectUri` を通らなければ、エラー画面にする（理由は `unsupported_redirect_uri`）。戻り先へは戻さない（3.13、3.10）。
+  - 許す形は、`https`、または、`http` でホストがループバックのものである。MCP の認可の仕様が、戻り先をこの 2 つに限っている。それ以外（ループバックでないホストへの `http`、`cursor://` のような独自のスキーム）は、認可コードが平文で流れるか、ホスト名が無くて同意画面に戻り先を表示できない（4.4、7.2）。
+  - フラグメントつきの戻り先は、許さない。認可コードを付けた URL を、正しく組み立てられない。
+  - **確かめるのは、リクエストされた戻り先だけである。** クライアントの文書の `redirect_uris` の個々の値は、確かめない。文書の側で拒否すると、対応していない戻り先を 1 つ載せているだけで、そのクライアントの全体が接続できなくなる。登録との一致（`matchRedirectUri`）は、このあとで確かめるので、許されない形の値が文書にあっても、それが使われることは無い。
+  - 検査は、クライアントの文書を取得する前に行う。
 - スコープ: 求められたもののうち、`resource.scopes` にあるものだけを残す（4.12、8.8）。1 つも残らなければ `invalid_scope`（4.13）。求められていなければ、`resource.scopes` のすべてを対象にする（4.11）。
 - `resource`: 省略されていれば、`resource.getResourceUrl()` とする（4.10）。送られていれば、文字列で一致することを確かめる（4.9）。
 - `state` は、あれば、そのまま返す（1,024 文字まで）。無くても拒否しない。
@@ -1412,10 +1425,11 @@ export const hashSecret: (secret: string) => string;
 
 - `validateClientIdUrl`: `http`、パスなし、フラグメント、ユーザー情報、`..` の区間、ポートの指定、長すぎる URL を拒否する（3.3）。
 - `parseClientMetadata`: 識別子の不一致、`redirect_uris` の欠落、`token_endpoint_auth_method` が `none` 以外、`client_secret` を持つ文書を拒否する。claude.ai と Claude Code の実際の文書を受け付ける（3.6、3.7）。
+- `isAllowedRedirectUri`: `https` と、`http` のループバック（`localhost`、`127.0.0.1`、`[::1]`。ポートつきを含む）を許す。ループバックでないホストへの `http`、独自のスキーム、フラグメントつき、ユーザー情報つき、URL でない文字列を拒否する（3.13）。
 - `matchRedirectUri`: 完全一致。`http://localhost/callback` の登録に `http://localhost:3118/callback` が一致する。`127.0.0.1` も同じ。`https` のホストではポートの違いを許さない。パスの違いを許さない（3.8、3.9）。
 - `pkce`: RFC 7636 の付録の値で照合が通る。形式が不正な検証値を拒否する（5.5）。
 - `buildAuthorizationServerMetadata` / `buildProtectedResourceMetadata`: claude.ai が CIMD を選ぶための 2 つの値、`registration_endpoint` が無いこと、`resource` が `buildMcpEndpointUrl` と一致すること（1.2、1.3、1.5、1.6、1.7）。
-- `evaluateAuthorizeRequest`: 各分岐（エラー画面 / 戻り先へのエラー / 同意）と、スコープと `resource` の既定値（4.8〜4.13、8.8）。`ProtectedResource` は、テスト用の小さな定義を渡す。
+- `evaluateAuthorizeRequest`: 各分岐（エラー画面 / 戻り先へのエラー / 同意）と、スコープと `resource` の既定値（4.8〜4.13、8.8）。許されない形の戻り先は、クライアントの文書を取得せずに、エラー画面になること。文書に、許されない形の戻り先が混ざっていても、許される形の戻り先でのサインインは通ること（3.13）。`ProtectedResource` は、テスト用の小さな定義を渡す。
 - `buildAuthorizationResponseUrl`: `state` と `iss` が付く。戻り先が元から持つクエリを保つ。
 - `PendingConsentStore`: 1 回しか取り出せない。利用者が違う、値が違う、期限切れは `null`。6 件目で最古が消える（4.14）。
 - `navigateAfterLogin`: `/oauth/authorize?…` は読み込み直し。次の戻り先は `router.push` のままであること: 英数字だけのページのパス、パーセントエンコードされた日本語のページのパス、クエリつきのページのパス、`/me#password_settings`。外部の URL は、読み込み直さない（11.5）。
@@ -1463,6 +1477,7 @@ export const hashSecret: (secret: string) => string;
 
 - **外向きの取得（SSRF）**: 取得を起こせるのは、ログイン済みの利用者だけである。接続先は、名前解決の結果を検査し、検査したアドレスに固定する。リダイレクトを追わず、443 番だけを許す。応答の内容を、画面やエラーに出さない。
 - **同意の偽造（CSRF、クリックジャッキング）**: 同意の POST は、セッションに結び付いた使い捨ての値と、`Origin` の検査で守る。画面は、他のサイトに埋め込めない（既存の `X-Frame-Options`）。同意画面を省略する経路は無い。
+- **戻り先の形**: 戻り先は、`https` か、ループバックへの `http` に限る。クライアントの文書は、クライアントが自分で書くので、登録との一致だけでは、平文の HTTP や独自のスキームの戻り先を防げない。
 - **クライアントのなりすまし**: クライアントは秘密を持たない。守りは、戻り先の完全一致と、PKCE と、毎回の同意である。ループバックの戻り先では、同じ端末の別のアプリが、Claude Code を名乗れる。同意画面で、戻り先がループバックであることを表示する。
 - **トークンの保存と漏えい**: 保存するのはハッシュだけである。値を、ログ・Activity・画面・エラーに出さない。認可コードを含む URL が `Referer` で出ないよう、`Referrer-Policy: no-referrer` を付ける。
 - **入力の形**: フォームとクエリのパラメータは、文字列であることを確かめてから使う。検索の条件に、オブジェクトを渡さない。
