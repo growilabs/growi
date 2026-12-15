@@ -111,6 +111,21 @@ describe('search-history routes (integration)', () => {
       expect(res.body.searchHistories).toBeUndefined();
     });
 
+    it('rejects DELETE and removes nothing', async () => {
+      const created = await prisma.searchhistories.create({
+        data: {
+          userId: user._id.toString(),
+          keyword: 'keep',
+          lastSearchedAt: new Date(),
+        },
+      });
+      const res = await request(app).delete(`/search-history/${created.id}`);
+      expect(res.status).not.toBe(200);
+      expect(
+        await prisma.searchhistories.count({ where: { id: created.id } }),
+      ).toBe(1);
+    });
+
     it('rejects POST and records nothing', async () => {
       const res = await request(app)
         .post('/search-history')
@@ -217,6 +232,79 @@ describe('search-history routes (integration)', () => {
         .set('Authorization', bearer(writeToken))
         .send({ keyword });
       expect(res.status).toBe(400);
+    });
+  });
+
+  describe('DELETE /search-history/:id', () => {
+    it('removes the own item and answers 200 with an empty object', async () => {
+      const userId = user._id.toString();
+      const target = await prisma.searchhistories.create({
+        data: { userId, keyword: 'target', lastSearchedAt: new Date() },
+      });
+      const other = await prisma.searchhistories.create({
+        data: { userId, keyword: 'other', lastSearchedAt: new Date() },
+      });
+
+      const res = await request(app)
+        .delete(`/search-history/${target.id}`)
+        .set('Authorization', bearer(writeToken));
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({});
+      const remaining = await prisma.searchhistories.findMany({
+        where: { userId },
+      });
+      expect(remaining.map((r) => r.id)).toEqual([other.id]);
+    });
+
+    it('answers identically for a nonexistent id and for another user id, and keeps the other item', async () => {
+      const theirs = await prisma.searchhistories.create({
+        data: {
+          userId: otherUser._id.toString(),
+          keyword: 'theirs',
+          lastSearchedAt: new Date(),
+        },
+      });
+      const missingId = new mongoose.Types.ObjectId().toString();
+
+      const missing = await request(app)
+        .delete(`/search-history/${missingId}`)
+        .set('Authorization', bearer(writeToken));
+      const foreign = await request(app)
+        .delete(`/search-history/${theirs.id}`)
+        .set('Authorization', bearer(writeToken));
+
+      expect(missing.status).toBe(404);
+      expect(missing.body.errors[0].code).toBe('search-history-not-found');
+      expect(foreign.status).toBe(missing.status);
+      expect(foreign.body).toEqual(missing.body);
+      expect(
+        await prisma.searchhistories.count({ where: { id: theirs.id } }),
+      ).toBe(1);
+    });
+
+    it('responds 400 for a malformed id', async () => {
+      const res = await request(app)
+        .delete('/search-history/not-an-object-id')
+        .set('Authorization', bearer(writeToken));
+      expect(res.status).toBe(400);
+    });
+
+    it('rejects a page read scope token and removes nothing', async () => {
+      const created = await prisma.searchhistories.create({
+        data: {
+          userId: user._id.toString(),
+          keyword: 'keep',
+          lastSearchedAt: new Date(),
+        },
+      });
+      const res = await request(app)
+        .delete(`/search-history/${created.id}`)
+        .set('Authorization', bearer(readToken));
+      expect(res.status).not.toBe(200);
+      expect(
+        await prisma.searchhistories.count({ where: { id: created.id } }),
+      ).toBe(1);
     });
   });
 
