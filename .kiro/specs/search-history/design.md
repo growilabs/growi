@@ -574,17 +574,21 @@ export const resolveHighlightedHistory: (
 ) => ISearchHistory | null;
 
 /**
- * Keeps the same index, clamps to the last remaining history, or null when none remain.
+ * Keeps the highlight on the same history: the same index, one less when the deleted history
+ * (`deletedIndex`, a menu index) is above it, clamped to the last remaining history,
+ * or null when none remain.
  * `remainingCount` is the number of histories visible after the deletion,
  * i.e. `min(total - 1, SEARCH_HISTORY_DISPLAY_LIMIT)` (the 11th history moves up into view).
  */
 export const nextHighlightedIndexAfterDelete: (
   highlightedIndex: number | null,
+  deletedIndex: number,
   startIndex: number,
   remainingCount: number,
 ) => number | null;
 ```
 - `nextHighlightedIndexAfterDelete` は、ハイライトが無いときと、履歴より前の項目（検索方法項目）にあるときは、そのまま返す（履歴を消しても、それらの項目は残るため）。
+- 削除した履歴がハイライト中の履歴より上にあるときは、ハイライトを 1 つ上げる。これにより、マウスで上の履歴を消してもハイライトは同じ履歴に留まり、続く Enter や Delete が別の履歴に作用しない。
 - `SearchResultMenuItem` の起点 index も `getSearchMethodMenuItemCount(searchKeyword)` で求め、検索方法項目の数を 1 か所で持つ。
 
 #### SearchHistoryMenuItems（`client/components/SearchHistoryMenuItems.tsx`）

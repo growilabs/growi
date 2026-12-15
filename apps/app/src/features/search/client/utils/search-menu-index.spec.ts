@@ -54,28 +54,37 @@ describe('nextHighlightedIndexAfterDelete', () => {
   const startIndex = 1;
 
   it('keeps the same index when a later history takes its place', () => {
-    expect(nextHighlightedIndexAfterDelete(2, startIndex, 3)).toBe(2);
+    expect(nextHighlightedIndexAfterDelete(2, 2, startIndex, 3)).toBe(2);
   });
 
   it('moves to the previous history when the last visible one was deleted', () => {
     // 3 histories before deletion at indices 1..3; deleting index 3 leaves 2
-    expect(nextHighlightedIndexAfterDelete(3, startIndex, 2)).toBe(2);
+    expect(nextHighlightedIndexAfterDelete(3, 3, startIndex, 2)).toBe(2);
   });
 
   it('keeps the same index when an 11th history moves up into view', () => {
     // 10 visible, 11+ exist: the visible count stays 10 after deleting index 10
-    expect(nextHighlightedIndexAfterDelete(10, startIndex, 10)).toBe(10);
+    expect(nextHighlightedIndexAfterDelete(10, 10, startIndex, 10)).toBe(10);
+  });
+
+  it('moves the highlight up by one when a history above it is deleted', () => {
+    // histories at indices 1..4; highlight on index 3, delete index 1
+    expect(nextHighlightedIndexAfterDelete(3, 1, startIndex, 3)).toBe(2);
+  });
+
+  it('keeps the highlight when a history below it is deleted', () => {
+    expect(nextHighlightedIndexAfterDelete(2, 4, startIndex, 3)).toBe(2);
   });
 
   it('returns null when no history remains', () => {
-    expect(nextHighlightedIndexAfterDelete(1, startIndex, 0)).toBeNull();
+    expect(nextHighlightedIndexAfterDelete(1, 1, startIndex, 0)).toBeNull();
   });
 
   it('keeps a highlight on an item before the histories', () => {
-    expect(nextHighlightedIndexAfterDelete(0, startIndex, 0)).toBe(0);
+    expect(nextHighlightedIndexAfterDelete(0, 1, startIndex, 0)).toBe(0);
   });
 
   it('keeps no highlight when nothing is highlighted', () => {
-    expect(nextHighlightedIndexAfterDelete(null, startIndex, 2)).toBeNull();
+    expect(nextHighlightedIndexAfterDelete(null, 1, startIndex, 2)).toBeNull();
   });
 });

@@ -82,18 +82,28 @@ const SearchModalSubstance = (props: Props): JSX.Element => {
       highlightedIndex: number | null,
       setHighlightedIndex: (index: number | null) => void,
     ) => {
+      const deletedPosition = visibleSearchHistories.findIndex(
+        (visible) => visible._id === history._id,
+      );
       removeSearchHistory(history._id).catch(() => {
         toastError(t('search_history.delete_failed'));
       });
       setHighlightedIndex(
         nextHighlightedIndexAfterDelete(
           highlightedIndex,
+          searchHistoryStartIndex + deletedPosition,
           searchHistoryStartIndex,
           Math.min(searchHistoryCount - 1, SEARCH_HISTORY_DISPLAY_LIMIT),
         ),
       );
     },
-    [removeSearchHistory, searchHistoryCount, searchHistoryStartIndex, t],
+    [
+      removeSearchHistory,
+      searchHistoryCount,
+      searchHistoryStartIndex,
+      t,
+      visibleSearchHistories,
+    ],
   );
 
   const changeSearchTextHandler = useCallback((searchText: string) => {

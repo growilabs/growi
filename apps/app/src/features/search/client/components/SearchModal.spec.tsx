@@ -666,6 +666,24 @@ describe('SearchModal search history recording', () => {
       expect(activeOptionText()).toContain('first');
     });
 
+    it('keeps the highlight on the same history when a history above it is deleted', async () => {
+      mocks.getSearchHistories.mockResolvedValue([
+        buildHistory('h1', 'first'),
+        buildHistory('h2', 'second'),
+        buildHistory('h3', 'third'),
+        buildHistory('h4', 'fourth'),
+      ]);
+      renderOpenedModal();
+      await screen.findByText('third');
+      // The first ArrowDown highlights the method item, so three more reach 'third'
+      await userEvent.type(getInput(), '{ArrowDown}'.repeat(4));
+      expect(activeOptionText()).toContain('third');
+
+      await userEvent.click(getDeleteButton('first'));
+
+      expect(activeOptionText()).toContain('third');
+    });
+
     it('keeps the highlight on the same row when an 11th history moves up into view', async () => {
       mocks.getSearchHistories.mockResolvedValue(
         Array.from({ length: 11 }, (_, i) =>
