@@ -7,7 +7,7 @@ export type BacklinksIndexNotice =
 
 /**
  * Which gap the panel flags: any coverage short of `all`; an unread summary flags nothing.
- * Equivalent to design.md's "not `all` or a run is active", since no run is ever outstanding at `all`.
+ * Skipped pages, and a run over them, are not flagged (design.md, the panel's `indexState`).
  */
 export const toBacklinksIndexNotice = (
   indexState: IBacklinksIndexState | null,

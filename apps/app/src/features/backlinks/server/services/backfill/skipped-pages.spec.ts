@@ -1,4 +1,5 @@
 import {
+  countSkippedEntriesNotDone,
   isSkippedEntryDone,
   OVER_CAP_PAGES_PER_RUN,
   planSkippedRun,
@@ -187,5 +188,35 @@ describe('skippedRunWorkSet', () => {
         skippedRunOverCapUntil: at(2),
       }).map((e) => e.pageId),
     ).toEqual([pageId(1), pageId(2), pageId(3)]);
+  });
+});
+
+describe('countSkippedEntriesNotDone', () => {
+  it('counts the entries not done, and of those the over_cap ones', () => {
+    const entries = [
+      entry(1, 'over_cap', at(1)),
+      entry(2, 'over_cap', at(2)),
+      entry(3, 'failed', at(3)),
+      entry(4, 'over_cap', at(4)),
+      entry(5, 'failed', at(5)),
+    ];
+    const walkable = new Map([
+      [pageId(1), REV_A],
+      // Saved since the skip.
+      [pageId(2), REV_B],
+      [pageId(3), REV_A],
+      // 4 and 5 are gone, trashed or empty.
+    ]);
+
+    expect(countSkippedEntriesNotDone(entries, walkable)).toEqual({
+      count: 2,
+      overCapCount: 1,
+    });
+  });
+
+  it('counts nothing once every entry is done', () => {
+    expect(
+      countSkippedEntriesNotDone([entry(1, 'failed', at(1))], new Map()),
+    ).toEqual({ count: 0, overCapCount: 0 });
   });
 });

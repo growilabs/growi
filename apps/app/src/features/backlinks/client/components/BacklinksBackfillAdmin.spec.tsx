@@ -61,14 +61,19 @@ const stateOf = (
   failedAttempts: 0,
   retryAt: null,
   notIncludedCount: null,
+  notIndexed: null,
   ...overrides,
 });
 
-/** What Start, Stop and Resume answer with: the job state, without the not-included count. */
+/** What Start, Stop and Resume answer with: the job state, without the page counts. */
 const jobStateOf = (
   overrides: Partial<BacklinksBackfillJobState> = {},
 ): BacklinksBackfillJobState => {
-  const { notIncludedCount: _onlyGetCounts, ...jobState } = stateOf(overrides);
+  const {
+    notIncludedCount: _onlyGetCounts,
+    notIndexed: _notIndexed,
+    ...jobState
+  } = stateOf(overrides);
   return jobState;
 };
 

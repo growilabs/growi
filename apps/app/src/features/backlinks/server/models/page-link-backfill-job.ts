@@ -3,6 +3,7 @@ import type { Prisma, PrismaClient } from '~/generated/prisma/client';
 import type { BackfillScope } from '../../interfaces/backfill-start-request';
 import {
   BackfillRequestType,
+  BackfillScopeKind,
   type BackfillSkipReason,
   BacklinksBackfillJobStatus as JobStatus,
 } from '../../interfaces/page-link-backfill';
@@ -311,9 +312,10 @@ export const createPageLinkBackfillJobModel = (
     /**
      * The admin's start: write the request and clear the previous run, so the loop's first claim
      * treats it as a new run over its own range; the skipped page entries stay. Refused while a
-     * run is active (`requested`, `running` under a live lease, or `failed` with a retry due) and
-     * once coverage is `all`; a dead owner's later fenced writes are refused too, since the job
-     * is no longer `running`.
+     * run is active (`requested`, `running` under a live lease, or `failed` with a retry due);
+     * for a date scope once coverage is `all`, and for a run over skipped pages while no entry
+     * is recorded, done or not. A dead owner's later fenced writes are refused too, since the
+     * job is no longer `running`.
      *
      * @returns the document as written, or null when the request was refused
      */
@@ -322,7 +324,9 @@ export const createPageLinkBackfillJobModel = (
         findAndModify: COLLECTION,
         query: {
           _id: JOB_ID,
-          coverage: { $ne: 'all' },
+          ...(scope.kind === BackfillScopeKind.SKIPPED
+            ? { 'skippedPageEntries.0': { $exists: true } }
+            : { coverage: { $ne: 'all' } }),
           status: { $ne: JobStatus.REQUESTED },
           $expr: {
             $not: [
