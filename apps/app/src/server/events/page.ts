@@ -68,6 +68,15 @@ export interface PageRenameFinishedEvent {
 }
 
 /**
+ * Argument of the 'copyDescendants' event that a recursive duplicate (v5 and
+ * v4) emits for every batch of descendants it copies, as soon as the copies
+ * are stored: the ids of the new pages, never of the skipped ones.
+ */
+export interface PageCopyDescendantsEvent {
+  readonly pageIds: ReadonlyArray<string>;
+}
+
+/**
  * Must be called before the update touches the page's grant fields: the arrays
  * are copied because the update replaces them on the same document.
  */
