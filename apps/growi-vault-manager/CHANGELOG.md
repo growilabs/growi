@@ -1,5 +1,14 @@
 # @growi/vault-manager
 
+## 1.2.1
+
+### Patch Changes
+
+- [#12514](https://github.com/growilabs/growi/pull/12514) [`e7e5f0b`](https://github.com/growilabs/growi/commit/e7e5f0b13492022b84c887fe810d5d7314f3c22f) Thanks [@yuki-takei](https://github.com/yuki-takei)! - A page under a directory named `.git` (or another name git refuses to read, such as `git~1` or `.`) no longer makes its whole namespace unreadable. Such directory names are now written with a leading `_`, the same way Windows reserved names are; page files themselves keep their names. A namespace that already holds such a directory stays unreadable until the Vault is rebuilt from the admin page.
+
+- Updated dependencies [[`d7ca0e2`](https://github.com/growilabs/growi/commit/d7ca0e234c4423a72f4620c8feac21f08575033a)]:
+  - @growi/core@3.4.3
+
 ## 1.2.0
 
 ### Minor Changes
