@@ -234,7 +234,7 @@ describe('receive route POST / records the destination-side outcome', () => {
 
     const response = await postArchive('not json');
 
-    expect(response.status).toBe(500);
+    expect(response.status).toBe(400);
     expect(response.body.errors[0].code).toBe(G2G_PARSE_FAILED_ERROR_CODE);
     expect(importCollections).not.toHaveBeenCalled();
     await requestSettled();

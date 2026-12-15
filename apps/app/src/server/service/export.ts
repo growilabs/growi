@@ -285,16 +285,12 @@ class ExportService {
     }
 
     this.currentProgressingStatus = new ExportProgressingStatus(collections);
-    await this.currentProgressingStatus.init();
-
-    let zipFileStat: ZipFileStat | null;
     try {
-      zipFileStat = await this.exportCollectionsToZippedJson(collections);
+      await this.currentProgressingStatus.init();
+      return await this.exportCollectionsToZippedJson(collections);
     } finally {
       this.currentProgressingStatus = null;
     }
-
-    return zipFileStat;
   }
 
   /**

@@ -527,7 +527,7 @@ export const setup = (crowi: Crowi): Router => {
           'Failed to parse request body.',
           G2G_PARSE_FAILED_ERROR_CODE,
         ),
-        500,
+        400,
       );
       return { kind: 'refused' };
     }
