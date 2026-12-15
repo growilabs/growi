@@ -1,4 +1,4 @@
-import { type JSX, useEffect, useRef, useState } from 'react';
+import { type JSX, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import type { IRevisionHasId } from '@growi/core';
 import { pagePathUtils } from '@growi/core/dist/utils';
@@ -60,20 +60,18 @@ export const RevisionComparer = (props: RevisionComparerProps): JSX.Element => {
     setDropdownOpen(!dropdownOpen);
   };
 
-  const [isWordWrapEnabled, setWordWrapEnabled] = useState(false);
-  const wordWrapButtonRef = useRef<HTMLButtonElement>(null);
-
   // Reading or writing localStorage throws when the browser denies storage or the
   // quota is full; the preference is optional, so the toggle keeps working without it.
-  useEffect(() => {
+  // Read during the first render: the page history modal is client-only (ssr: false),
+  // so there is no server render to mismatch.
+  const [isWordWrapEnabled, setWordWrapEnabled] = useState(() => {
     try {
-      setWordWrapEnabled(
-        window.localStorage.getItem(WORD_WRAP_STORAGE_KEY) === 'true',
-      );
+      return window.localStorage.getItem(WORD_WRAP_STORAGE_KEY) === 'true';
     } catch {
-      // keep the default
+      return false;
     }
-  }, []);
+  });
+  const wordWrapButtonRef = useRef<HTMLButtonElement>(null);
 
   const toggleWordWrap = () => {
     const isEnabled = !isWordWrapEnabled;

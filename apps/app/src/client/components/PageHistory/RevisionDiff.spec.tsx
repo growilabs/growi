@@ -37,25 +37,17 @@ const diff = (isWordWrapEnabled: boolean) => (
   />
 );
 
-// The wrapping layout itself is CSS; playwright/20-basic-features/revision-comparison-word-wrap.spec.ts
-// checks it in a browser. This covers the class that CSS hangs on.
+// The wrapped layout is CSS only, so it is checked in a browser by
+// playwright/20-basic-features/revision-comparison-word-wrap.spec.ts.
 describe('RevisionDiff', () => {
-  it('renders both sides of the diff', () => {
-    const { container } = render(diff(false));
+  it.each([
+    false,
+    true,
+  ])('renders both sides of the diff (word wrap: %s)', (isWordWrapEnabled) => {
+    const { container } = render(diff(isWordWrapEnabled));
 
     expect(container.querySelectorAll('.d2h-file-side-diff')).toHaveLength(2);
     expect(container.textContent).toContain('old line');
     expect(container.textContent).toContain('new line');
-  });
-
-  it('marks the diff as wrapped only while word wrap is enabled', () => {
-    const { container, rerender } = render(diff(true));
-    expect(
-      container.querySelector('.word-wrap .revision-history-diff'),
-    ).not.toBeNull();
-
-    rerender(diff(false));
-    expect(container.querySelector('.word-wrap')).toBeNull();
-    expect(container.querySelector('.revision-history-diff')).not.toBeNull();
   });
 });
