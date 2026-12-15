@@ -356,7 +356,9 @@ flowchart TD
     Find -->|no| Invalid[invalid grant]
     Find -->|yes| Grant{Grant exists and client id matches and user is active}
     Grant -->|no| Invalid
-    Grant -->|yes| Claim{Conditional update sets rotatedAt where rotatedAt is null}
+    Grant -->|yes| Limit{Per grant refresh limit}
+    Limit -->|exceeded| TooMany[429 and keep the grant]
+    Limit -->|ok| Claim{Conditional update sets rotatedAt where rotatedAt is null}
     Claim -->|updated| Issue[Create new token row and extend grant expiry]
     Claim -->|not updated| Grace{rotatedAt within grace}
     Grace -->|yes| Issue
@@ -365,6 +367,7 @@ flowchart TD
     Issue --> Ok[200 with new pair]
 ```
 
+- **更新は、連携単位で回数を数える。** 連携を特定し、クライアントと利用者を確かめたあと、入れ替えの前に数える。上限を超えたリクエストは 429 で拒否し、連携は失効しない（9.10）。成功する更新は、新しいリフレッシュトークンを返すので、数えなければ、有効なリフレッシュトークンを持つクライアントが、更新を際限なく繰り返して行を増やせる。猶予のうちの再送も同じ場所を通るので、枝分かれして増える組も、同じ上限に収まる。
 - 同時に届いた 2 つの更新は、条件つきの更新で片方だけが「入れ替えた側」になる。もう片方は、猶予のうちなので、同じ連携の新しい組をもう 1 つ受け取る（6.5）。結果として、連携に有効な組が 2 つできる。それぞれは、以後、別々に入れ替わる。
 - 猶予のうちの再送に新しい組を返すのは、要件 6.5 に従うためである。保存しているのはハッシュだけなので、直前に返した組をもう一度返すことはできない（research.md の Decision「猶予のうちの再送には、新しい組を発行する」）。
 
@@ -428,6 +431,7 @@ flowchart TD
 | 9.4 | 認可サーバーの案内の回数制限 | OAuthPreSessionRouter、ProtectedResourceMetadataRoute | `consumeIpPoints` | — |
 | 9.5, 9.6 | 上限の変更、全インスタンスの合計 | RateLimiterConfig | `API_RATE_LIMIT_*`、`RateLimiterMongo` | — |
 | 9.7, 9.8 | サーバーのログ | TokenEndpoint、TokenService | Monitoring の表 | — |
+| 9.10 | 連携単位の、更新の回数制限 | TokenService、TokenEndpoint、RateLimiterConfig | `consumeUserPoints` に連携の ID を渡す。`TokenResult` の `rate_limited` | リフレッシュトークンの入れ替え |
 | 9.9 | 期限切れの削除 | 3 つのモデル | TTL の索引 | — |
 | 10.1, 10.2, 10.3 | 許可と失効の記録 | OAuthActivity | `recordOAuthActivity`、`OauthGrantSnapshot` | — |
 | 10.4, 10.5, 10.6 | 記録対象のグループ | ActivityDefinitions | `MediumActionGroup` | — |
@@ -446,8 +450,8 @@ flowchart TD
 |-----------|--------------|--------|--------------|--------------------------|-----------|
 | ProtectedResource / McpProtectedResource | Interface / MCP service | 守る対象を、認可サーバーへ引数で渡す | 1.2, 1.3, 1.9, 8.1, 8.8, 11.8 | `isMcpAvailable` (P0) | Service |
 | OAuthPreSessionRouter | Route | 認可サーバーのメタデータと `/oauth/token` を、セッションより前で受ける | 1.4, 1.8, 1.9, 1.10, 8.1, 8.2, 8.7, 9.4 | TokenEndpoint (P0)、`createEndpointLimiter` (P0) | API |
-| TokenEndpoint | Route | `/oauth/token` の入力を確かめ、結果を応答に写す | 5.1, 5.3, 5.8, 9.1, 9.2, 9.7, 10.7 | TokenService (P0) | API |
-| TokenService | Service | 認可コードの引き換え、更新、アクセストークンの検証 | 2.1, 2.4, 2.5, 2.12, 4.18, 5.1〜5.7, 5.9, 6.1〜6.9, 7.4, 7.5, 8.4, 9.8 | 3 つのモデル (P0)、GrantService (P0)、`User` (P0) | Service |
+| TokenEndpoint | Route | `/oauth/token` の入力を確かめ、結果を応答に写す | 5.1, 5.3, 5.8, 9.1, 9.2, 9.7, 9.10, 10.7 | TokenService (P0) | API |
+| TokenService | Service | 認可コードの引き換え、更新、アクセストークンの検証 | 2.1, 2.4, 2.5, 2.12, 4.18, 5.1〜5.7, 5.9, 6.1〜6.9, 7.4, 7.5, 8.4, 9.8, 9.10 | 3 つのモデル (P0)、GrantService (P0)、`createEndpointLimiter` (P0)、`User` (P0) | Service |
 | GrantService | Service | 連携の作成・一覧・失効 | 4.5, 5.7, 7.1, 7.3, 7.6, 7.7, 7.8, 8.5 | 3 つのモデル (P0) | Service |
 | ClientResolver | Service | クライアントの確認 | 3.1〜3.9, 3.11, 3.12, 11.7 | `request-filtering-agent` (P0) | Service |
 | AuthorizeRequestEvaluator | Service | サインインの求めを検証し、次の動作を決める | 4.8〜4.13, 8.8 | ClientResolver (P0) | Service |
@@ -576,7 +580,7 @@ export const createOAuthPreSessionRouter: (
 | Field | Detail |
 |-------|--------|
 | Intent | `/oauth/token` の入力の形を確かめ、TokenService の結果を OAuth の応答に写す |
-| Requirements | 5.1, 5.3, 5.8, 9.1, 9.2, 9.7, 10.7 |
+| Requirements | 5.1, 5.3, 5.8, 9.1, 9.2, 9.7, 9.10, 10.7 |
 
 **Responsibilities & Constraints**
 
@@ -584,8 +588,9 @@ export const createOAuthPreSessionRouter: (
 - 各パラメータが、1 つの文字列であることを確かめる。配列やオブジェクトは `invalid_request` にする。確かめた値だけを TokenService に渡す。
 - `grant_type` が `authorization_code` と `refresh_token` 以外なら、`unsupported_grant_type` を返す（5.8）。
 - `client_id` は必須である。クライアントの認証（`client_secret`、`Authorization` ヘッダーでの認証）は受け付けない。`client_secret` が送られたら、`invalid_client` を返す。
-- すべての応答に `Cache-Control: no-store` を付ける。成功は 200、失敗は 400 である。
+- すべての応答に `Cache-Control: no-store` を付ける。成功は 200、失敗は 400 である。TokenService が `rate_limited` を返したときは、429 を返す。待つ秒数が分かるときは、`Retry-After` を付ける。
 - **失敗したリクエストだけを、IP 単位の枠で数える。** 失敗の応答を返す前に `consumeIpPoints` を呼び、上限を超えていれば、その応答の代わりに 429 を返す。成功したリクエストは数えず、枠が尽きていても通る。claude.ai の利用者は全員が同じ送信元アドレスから届くので、成功も数えると、利用者の合計で全員が 429 になる（9.1、9.2）。MCP のルーターと同じ考え方である。
+- **成功する更新は、IP 単位ではなく、連携単位で数える。** 計数は TokenService が行い（下記）、連携単位の上限による 429 は、IP 単位の枠を減らさない。キーが送信元アドレスでないので、同じアドレスから届く、ほかの利用者の更新を巻き込まない（9.2、9.10）。
 - 拒否したときは、サーバーのログに残す（Monitoring）。Activity は記録しない（10.7）。
 
 ##### API Contract
@@ -625,7 +630,7 @@ export type TokenErrorResponse = {
 | Field | Detail |
 |-------|--------|
 | Intent | 発行トークンの発行・更新・検証の規則を、1 か所に持つ |
-| Requirements | 2.1, 2.4, 2.5, 2.12, 4.18, 5.1, 5.2, 5.4, 5.5, 5.6, 5.7, 5.9, 6.1, 6.2, 6.3, 6.4, 6.5, 6.6, 6.7, 6.8, 6.9, 7.4, 7.5, 8.4, 9.8 |
+| Requirements | 2.1, 2.4, 2.5, 2.12, 4.18, 5.1, 5.2, 5.4, 5.5, 5.6, 5.7, 5.9, 6.1, 6.2, 6.3, 6.4, 6.5, 6.6, 6.7, 6.8, 6.9, 7.4, 7.5, 8.4, 9.8, 9.10 |
 
 **Contracts**: Service [x]
 
@@ -648,7 +653,13 @@ export type TokenFailureReason =
 // reason はログのためだけに使う。応答には出さない
 export type TokenResult =
   | { readonly ok: true; readonly response: TokenResponse }
-  | { readonly ok: false; readonly error: 'invalid_grant'; readonly reason: TokenFailureReason };
+  | { readonly ok: false; readonly error: 'invalid_grant'; readonly reason: TokenFailureReason }
+  // 連携単位の、更新の上限を超えた。連携は失効しない。トークンの入口が 429 にする
+  | {
+      readonly ok: false;
+      readonly error: 'rate_limited';
+      readonly retryAfterSeconds: number | undefined;
+    };
 
 export type CodeExchangeInput = {
   readonly code: string;
@@ -706,6 +717,11 @@ export const verifyAccessToken: (
 
 - 発行する組のスコープは、連携に記録したスコープである。リクエストの `scope` は読まない（6.7）。
 - 新しい組を作るたびに、連携の `expiresAt` を、新しいリフレッシュトークンの期限に更新する（6.9、6.10）。
+- **連携単位の計数**: 連携を特定し、`clientId` と利用者の状態を確かめたあと、条件つきの更新より前に、`createEndpointLimiter({ endpoint: OAUTH_TOKEN_PATH, method: 'POST' })` の `consumeUserPoints` に、連携の ID を渡して数える。この関数は、渡された文字列をキーにして数えるだけなので、利用者の ID の代わりに連携の ID を渡せる。拒否されたら、何も書き込まずに `rate_limited` を返す（9.10）。
+  - 上限は、`/oauth/token` の設定の `maxRequests` である（既定は 1 分あたり 5 回）。正常なクライアントの更新は、1 時間に 1 回である。
+  - 単位を利用者ではなく連携にするのは、複数の端末で使う利用者が、互いの枠を使い合わないようにするためである。
+  - 確かめる前（リフレッシュトークンが無効、クライアントの不一致など）の失敗は、ここでは数えない。トークンの入口が、IP 単位の枠で数える。
+  - 認可コードの引き換えは、数えない。認可コードは同意 1 回につき 1 つで、同意は `/oauth/authorize` の上限で抑えられている。
 
 **`verifyAccessToken`**
 
@@ -1224,13 +1240,13 @@ export const factory: (crowi: Crowi) => Router;
 
 | パス | メソッド | `maxRequests` | `usersPerIpProspection` | 数え方 |
 |---|---|---|---|---|
-| `/oauth/token` | POST | 5 | 100 | 失敗したリクエストだけ |
+| `/oauth/token` | POST | 5 | 100 | IP 単位は、失敗したリクエストだけ。連携単位は、連携を特定できた更新のすべて |
 | `/oauth/authorize` | ALL | 30 | 100 | すべて（グローバルの回数制限が数える） |
 | `/.well-known/oauth-authorization-server` | GET | 60 | 100 | すべて |
 | `/.well-known/oauth-protected-resource` | GET | 60 | 100 | すべて |
 | `/.well-known/oauth-protected-resource/_api/v3/mcp` | GET | 60 | 100 | すべて |
 
-- IP 単位の上限は、`maxRequests × usersPerIpProspection` である（1 分あたり、`/oauth/token` の失敗が 500 回、メタデータが 6,000 回）。claude.ai の利用者は、同じ送信元アドレスを共有するので、`usersPerIpProspection` を `/_api/v3/login` や MCP エンドポイントと同じ 100 にする。
+- IP 単位の上限は、`maxRequests × usersPerIpProspection` である（1 分あたり、`/oauth/token` の失敗が 500 回、メタデータが 6,000 回）。`/oauth/token` の `maxRequests`（1 分あたり 5 回）は、連携単位の、更新の上限でもある（9.10）。claude.ai の利用者は、同じ送信元アドレスを共有するので、`usersPerIpProspection` を `/_api/v3/login` や MCP エンドポイントと同じ 100 にする。
 - 運用者は、既存の `API_RATE_LIMIT_*` の env で変えられる（9.5）。計数は `RateLimiterMongo` で、全インスタンスの合計である（9.6）。
 - `/oauth/authorize` は、グローバルの回数制限が、この設定で数える（利用者単位で 1 分あたり 30 回）。ログイン済みの利用者 1 人が起こせる、クライアントの文書の取得の回数を抑えるためである。確認の失敗はキャッシュしないので（3.11）、上限が無いと、1 人の利用者が、任意のホストへの取得を既定の上限（1 分あたり 500 回）まで起こせる。
 - well-known のパスは、`features/mcp-server/interfaces/mcp-scopes.ts`（MCP エンドポイントについてのメタデータの 2 本）と、`features/oauth-server/interfaces/paths.ts`（認可サーバーのメタデータ）の定数を読み込む。パスを 2 か所に書かない。
@@ -1312,7 +1328,7 @@ model oauthtokens {
 
 - **索引は、migration で作る。** `expiresAt_1`（2 つ）と `refreshTokenExpiresAt_1` は、`expireAfterSeconds: 0` の TTL の索引にする。Prisma は TTL を表せないので、`schema.prisma` には通常の索引として同じ名前で宣言し、コメントで TTL であることを書く（9.9）。
 - **アクセストークンとリフレッシュトークンを、1 つの行に組で持つ。** 2 つは常に一緒に発行される。別の項目なので、MCP エンドポイントはアクセストークンの項目だけを、トークンの入口はリフレッシュトークンの項目だけを検索する。種別の取り違えが起きない（2.5）。
-- **使用済みのリフレッシュトークンの行は、元の期限まで残す。** 再利用を検知するためである（6.4）。1 つの連携につき、30 日で最大 720 行になる。
+- **使用済みのリフレッシュトークンの行は、元の期限まで残す。** 再利用を検知するためである（6.4）。正常なクライアント（1 時間に 1 回の更新）では、1 つの連携につき、30 日で 720 行ほどになる。行の数の上限は、連携単位の、更新の回数制限で決まる（9.10。既定では、1 つの連携につき 1 分あたり 5 行まで）。
 - **認可コードの行は、期限（5 分）で消える。** 5 分を過ぎた再利用は、存在しないコードとして扱う。
 - 有効期間と猶予は、`services/lifetimes.ts` に定数で持つ。
 
@@ -1373,6 +1389,7 @@ export const hashSecret: (secret: string) => string;
 | クライアントの確認の失敗 | warn | `clientId`、`reason`（`ClientResolutionFailure`）、`userId` |
 | 同意の POST の拒否 | warn | `userId`、`ip`、`reason` |
 | 回数の超過 | warn | `ip`、`reason`（`ip_rate_limited`） |
+| 連携単位の、更新の上限の超過（9.10） | warn | `userId`、`clientId`、`ip`、`reason`（`grant_rate_limited`） |
 | 例外 | error | 例外 |
 
 - ログに、認可コード、発行トークン、検証値（PKCE）、`Authorization` ヘッダー、同意の待ち状態の値を含めない。`clientId` は、検査を通った長さのものだけを記録する。
@@ -1404,9 +1421,10 @@ export const hashSecret: (secret: string) => string;
   - 同じ認可コードの 2 回目で、連携が削除されること。同時に 2 回送って、成功が 1 回だけであること（5.7、4.18）。
   - 更新の成功、連携の期限の延長、スコープが変わらないこと（6.1、6.2、6.7、6.9）。
   - 使用済みのリフレッシュトークンを、猶予のうちに送ると新しい組が返り、猶予のあとに送ると連携が削除されること。時刻は、偽の時計で進める（6.4、6.5）。
+  - 1 つの連携の更新を、上限を超えて続けると `rate_limited` になり、連携と、それまでの発行トークンが残ること。猶予のうちの再送も、同じ枠で数えられること。別の連携の更新は、通ること（9.10）。上限は、テスト用の env で小さくする。
   - 同時に 2 つの更新を送って、両方が成功し、連携が残ること（6.5）。
   - `verifyAccessToken`: 期限切れ、失効済み、宛先の違い、無効化された利用者、リフレッシュトークンをアクセストークンとして送った場合が、無効になること。閲覧専用の利用者が有効であること（2.1、2.5、2.11、2.12、7.4、8.4）。
-- **トークンの入口**（`token-endpoint.integ.ts`）: フォーム以外の拒否、配列やオブジェクトのパラメータの拒否、`unsupported_grant_type`、`Cache-Control`、失敗だけが IP 単位の枠を減らすこと、動かない状態で素通しすること、メンテナンスモードの 503（5.3、5.8、8.1、8.7、9.1、9.2）。
+- **トークンの入口**（`token-endpoint.integ.ts`）: フォーム以外の拒否、配列やオブジェクトのパラメータの拒否、`unsupported_grant_type`、`Cache-Control`、失敗だけが IP 単位の枠を減らすこと、連携単位の上限が 429 と `Retry-After` になり、IP 単位の枠を減らさないこと、動かない状態で素通しすること、メンテナンスモードの 503（5.3、5.8、8.1、8.7、9.1、9.2）。
 - **`/oauth/authorize`**（`authorize.integ.ts`）: 未ログインの 302 と `redirectTo`、ゲストの閲覧を許す wiki でもログインを求めること、同意の許可で連携と認可コードができること、拒否で何もできないこと、待ち状態なしの POST・他のオリジンからの POST・別の利用者のセッションからの POST で何もできないこと、`Authorization: Basic` ヘッダーつきでも完了すること、閲覧専用の利用者が許可できること、`X-Frame-Options` が付くこと（4.1、4.5、4.6、4.14、4.15、4.16、4.17、4.19）。クライアントの文書の取得は、差し替える。
 - **連携の一覧と失効**（`connected-apps.integ.ts`）: 自分の連携だけが返ること、他の利用者の連携の削除が 404 であること、失効のあとにアクセストークンが無効になること、閲覧専用の利用者と、動かない状態で使えること、Activity が利用者つきで保存されること（7.1、7.3、7.7、7.10、7.11、10.2）。
 - **MCP のルーター**（既存の `index.exclusive.integ.ts` を直す）: 発行トークンで通ること、手動発行のアクセストークンが 401 になること、理由ごとの応答、セッションの Cookie を返さないこと（2.1、2.4、11.6）。
@@ -1438,6 +1456,7 @@ export const hashSecret: (secret: string) => string;
 - **クライアントのなりすまし**: クライアントは秘密を持たない。守りは、戻り先の完全一致と、PKCE と、毎回の同意である。ループバックの戻り先では、同じ端末の別のアプリが、Claude Code を名乗れる。同意画面で、戻り先がループバックであることを表示する。
 - **トークンの保存と漏えい**: 保存するのはハッシュだけである。値を、ログ・Activity・画面・エラーに出さない。認可コードを含む URL が `Referer` で出ないよう、`Referrer-Policy: no-referrer` を付ける。
 - **入力の形**: フォームとクエリのパラメータは、文字列であることを確かめてから使う。検索の条件に、オブジェクトを渡さない。
+- **発行トークンの行の増加**: 成功する更新は、連携単位で数える。接続できるクライアントを限定しないので、ログインできる利用者は、自分で用意したクライアントで、有効なリフレッシュトークンを得られる。数えなければ、更新と、猶予のうちの再送を繰り返して、`oauthtokens` を際限なく増やせる。
 - **発行トークンの宛先**: 連携が宛先を記録し、MCP エンドポイントが、自分宛てであることを確かめる。発行トークンは、別のコレクションにあり、既存の API の認証では参照されない。
 - **猶予のうちの再送**: 入れ替えから 10 秒のあいだは、使用済みのリフレッシュトークンで、新しい組を受け取れる。盗んだ者が、この 10 秒のうちに使うと、検知されずに組を得る。要件 6.5（確認済み）による、受け入れた危険である。
 - **オープンリダイレクト**: 戻り先は、クライアントの文書に登録されたものだけである。ログイン後の読み込み直しは、`/` で始まる同一サイトのパスに限る。
