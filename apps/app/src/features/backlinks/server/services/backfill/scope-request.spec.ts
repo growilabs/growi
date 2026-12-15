@@ -25,6 +25,14 @@ describe('parseBackfillStartRequest', () => {
       { kind: 'since', since: '2026-01-01T09:00:00+09:00' },
       { kind: 'since', since: new Date('2026-01-01T00:00:00.000Z') },
     ],
+    [
+      { kind: 'skipped', ignoreSizeCap: false },
+      { kind: 'skipped', ignoreSizeCap: false },
+    ],
+    [
+      { kind: 'skipped', ignoreSizeCap: true },
+      { kind: 'skipped', ignoreSizeCap: true },
+    ],
   ])('accepts %j', (body, scope) => {
     expect(parseBackfillStartRequest(body, NOW)).toEqual({ ok: true, scope });
   });
@@ -54,6 +62,13 @@ describe('parseBackfillStartRequest', () => {
     [
       'a date beside a page count',
       { kind: 'maxPages', maxPages: 5, since: '2026-01-01T00:00:00Z' },
+    ],
+    ['a skipped scope without its opt-in', { kind: 'skipped' }],
+    ['an opt-in given as a string', { kind: 'skipped', ignoreSizeCap: 'true' }],
+    ['an opt-in on a date scope', { kind: 'all', ignoreSizeCap: true }],
+    [
+      'an opt-in on a since scope',
+      { kind: 'since', since: '2026-01-01T00:00:00Z', ignoreSizeCap: true },
     ],
   ])('refuses %s', (_label, body) => {
     expect(parseBackfillStartRequest(body, NOW)).toMatchObject({ ok: false });

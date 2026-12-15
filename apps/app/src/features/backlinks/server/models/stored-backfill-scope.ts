@@ -12,19 +12,38 @@ export type StoredScopeInput = {
   readonly kind: BackfillScopeKind;
   readonly maxPages: number | null;
   readonly since: { readonly $date: string } | null;
+  readonly ignoreSizeCap: boolean | null;
 };
 
 export const toStoredScope = (scope: BackfillScope): StoredScopeInput => {
   switch (scope.kind) {
     case BackfillScopeKind.ALL:
-      return { kind: scope.kind, maxPages: null, since: null };
+      return {
+        kind: scope.kind,
+        maxPages: null,
+        since: null,
+        ignoreSizeCap: null,
+      };
     case BackfillScopeKind.MAX_PAGES:
-      return { kind: scope.kind, maxPages: scope.maxPages, since: null };
+      return {
+        kind: scope.kind,
+        maxPages: scope.maxPages,
+        since: null,
+        ignoreSizeCap: null,
+      };
     case BackfillScopeKind.SINCE:
       return {
         kind: scope.kind,
         maxPages: null,
         since: { $date: scope.since.toISOString() },
+        ignoreSizeCap: null,
+      };
+    case BackfillScopeKind.SKIPPED:
+      return {
+        kind: scope.kind,
+        maxPages: null,
+        since: null,
+        ignoreSizeCap: scope.ignoreSizeCap,
       };
   }
 };
@@ -60,6 +79,14 @@ export const parseStoredScope = (
         throw new Error(`maxPages scope is invalid: ${String(maxPages)}`);
       }
       return { kind, maxPages };
+    }
+    case BackfillScopeKind.SKIPPED: {
+      // Nullable in the schema, since the other kinds leave it unset.
+      const { ignoreSizeCap } = stored;
+      if (ignoreSizeCap == null) {
+        throw new Error('skipped scope has no ignoreSizeCap');
+      }
+      return { kind, ignoreSizeCap };
     }
   }
 };

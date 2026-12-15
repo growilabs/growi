@@ -702,6 +702,106 @@
     latency backoff);
   - users report slowness during backfills (then off-thread parsing).
 
+### Decision: record skipped pages and let the admin run over them (B3.8–B3.10)
+
+- **Context**:
+  - Review of B3.4 (lowering the cap to 160 KiB) found that a skipped page was lost. Only a
+    per-run count (`skippedPages`, reset at the next Start) and a log line recorded it.
+  - Coverage still reached `all`, so the admin settings and the panel called the index complete.
+  - No later run reached the page: it sits inside the coverage boundary, and Start is refused at
+    `all`, so raising the cap and re-running did not help either. Only its next save indexed it.
+  - The reviewer asked that full coverage not be claimed while pages were skipped, that both kinds
+    of skipped page (over the cap, every attempt failed) can be indexed later, that they be kept
+    as page ids on the job document across Starts, and that an admin can opt in to ignoring the cap
+    for a small run. The options below were settled in PR #12461 (decisions D1–D8).
+- **Decision** (design.md, "Skipped pages and the run over them"):
+  - Entries `{ pageId, reason, skippedAt }` on the job document, written only by the running loop.
+  - A fourth scope, `{ kind: 'skipped', ignoreSizeCap }`, whose work set is the recorded pages.
+  - Coverage keeps its meaning (a date boundary). The not-indexed count sits beside it, and the run
+    over skipped pages is allowed at `all`.
+  - `failed` entries are retried in every such run; `over_cap` entries only with the opt-in, at most
+    100 per run, oldest first.
+  - An entry is done when its page is gone, no longer walkable, or its body was saved after it
+    was skipped (its revision changed), decided when the entries are read. PR #12461's option B
+    said `updatedAt > skippedAt`; the revision replaced it because a rename with
+    `updateMetadata` bumps `updatedAt` without re-indexing the page, and because a revision id does
+    not depend on instance clocks.
+  - The same lifecycle as other runs, with the work set fixed at the first claim.
+- **Alternatives rejected**:
+  - **An "ignore the cap" flag on the date scopes.** It would allow `all` pages with no cap, each
+    page free to stall for seconds, which the small-run limit exists to prevent. On the `skipped`
+    scope alone the request cannot be built.
+  - **Coverage held short of `all` while an entry remains.** Coverage is a date boundary the
+    date scopes walk from; a page left over inside it is a different fact, and mixing the two
+    would make a date-scope Start walk the whole covered range again to reach a few pages.
+  - **Ids only, every skip treated the same.** The run could not tell the kinds apart: without the
+    opt-in it would read every over-cap body again only to skip it again, and the 100 limit would
+    have to count failed pages, so a few failures could block the opt-in.
+  - **Removing ids only in the run over skipped pages.** A page saved meanwhile is indexed by the
+    live path but keeps its id: the count stays high, an `over_cap` id may never leave if the
+    admin never opts in, and an opted-in run re-parses an already indexed large body.
+  - **Removing the id on the save path** (a filtered `$pull` at the end of each drain). It follows
+    the reviewer's "an id leaves once its page is indexed" exactly, but costs about one extra
+    database call per save, for as long as the feature exists, on every wiki, to cover a rare
+    case. An in-memory "no entries" flag cannot skip it: the backfill poll stops once no run is
+    outstanding, and with several instances a run on one adds entries the others never see.
+    Rejected for the read-time done rule, which costs nothing on saves. Its one difference: a page
+    whose live indexing also failed after that save counts as done, and waits for its next save,
+    as any page the live path fails on already does. The same holds for deleted pages, which the
+    done rule drops instead of the delete path, keeping the loop the only writer.
+  - **No marker, a resume taking "whatever is left".** It would recompute the 100 oldest over-cap
+    entries on each resume or retry, so one run could walk more than 100, and a page that failed
+    again inside the run would be retried again. Fixing the work set at the first claim keeps both
+    bounds and reuses the marker.
+- **The panel applies the done rule too.** A plain "entries are non-empty" check was considered,
+  to keep the panel's read free of page queries. It fails: once every skipped page has been saved,
+  the admin settings (which apply the rule) show nothing left and offer no run, so nothing removes
+  the entries and the panel's notice stays forever. The rule costs one existence query, only while
+  entries are recorded. Having the admin GET remove done entries was also rejected: the notice
+  would clear only when an admin opens the settings, and the array would get a second writer. The
+  panel shows no count: it is a wiki-wide number a reader cannot act on.
+
+### Decision: an uncapped parse is tried once per run, recorded before it starts (B3.11)
+
+- **Context**: review of B3.8 measured the heap an uncapped parse needs. `extractInternalLinkPaths`
+  on table-dense bodies (`buildCapBody`, shape `many`), as the smallest `--max-heap-size` the
+  parse completes under, minus the ~31 MB a 4 KiB body needs (Node 24, one run each):
+
+  | body | heap | parse time, no heap limit |
+  |---|---|---|
+  | 160 KiB | ~96 MB | 0.6 s |
+  | 640 KiB | ~430 MB | 2.3 s |
+  | 1 MiB | ~730 MB | 3.5 s |
+  | 2 MiB | ~1.5 GB | 7.8 s |
+  | 5 MiB | ~3.2 GB | 26 s |
+  | 10 MiB | over 4 GB | – |
+
+  - About 0.6–0.7 MB per KiB, almost all of it micromark's event list for the GFM table
+    construct, alive only during the parse. At 640 KiB the same body needs 464 MB with the table
+    extension and 71 MB without it, a prose body 35 MB, and the finished tree is ~13 MB. So the
+    heap follows the number of table tokens, not the byte count.
+  - Upstream: micromark/micromark#271 (finished tokenizers kept alive until the tree is built;
+    its patch is reported to raise the largest table that parses under a fixed heap by ~1.4×) and
+    #243 (peak memory in `EditMap.consume`) are open, with no maintainer response.
+  - With no cap, an opted-in run can take a small-heap process down on one page. Before this
+    decision the poll then took the run over, resumed from the last checkpoint and parsed the same
+    page again: a crash is not a failure, so nothing stopped the loop but an admin's Stop.
+- **Decision** (design.md, "Skipped pages and the run over them", Walk): such a page is tried once.
+  A checkpoint right before its parse records its entry again, so its new `skippedAt` takes it out
+  of the work set and an owner that takes over skips it. A checkpoint right after the parse saves
+  its outcome. One crash per such page per run remains possible, and the admin's help text says
+  the server may restart where its memory is small. The one attempt covers the body read and the
+  row writes too, so a transient database error records such a page `failed`; the next run
+  records it `over_cap` again without parsing it.
+- **Alternatives considered**:
+  - **Drop the opt-in.** Its premise was a bounded total stall; memory, not time, is what a single
+    page can exceed. Kept for now: with the loop closed, the cost is at most one restart per page
+    per run, and the admin chooses to take it.
+  - **A byte ceiling on the uncapped parse.** The heap follows table tokens, not bytes, and the
+    headroom depends on the deployment, so no single byte value is both safe and useful.
+  - **Parsing off the main thread** (a worker with `resourceLimits`) would bound both the stall and
+    the memory; it stays deferred with the rest of off-thread parsing (B3.4).
+
 ### Decision: recognize permalink (`/{id}`) and same-wiki absolute-URL link targets
 
 - **Context**: Requirements 1.9–1.11 and 5.4 (added after the first design pass) extend recognition

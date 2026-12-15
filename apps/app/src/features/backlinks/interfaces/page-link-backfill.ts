@@ -3,9 +3,21 @@ export const BackfillScopeKind = {
   ALL: 'all',
   MAX_PAGES: 'maxPages',
   SINCE: 'since',
+  /** The pages recorded in `skippedPageEntries`, not a date range. */
+  SKIPPED: 'skipped',
 } as const;
 export type BackfillScopeKind =
   (typeof BackfillScopeKind)[keyof typeof BackfillScopeKind];
+
+/** Why a run skipped a page, as recorded in a `skippedPageEntries` entry. */
+export const BackfillSkipReason = {
+  /** The body is over the size cap, so it was not parsed. */
+  OVER_CAP: 'over_cap',
+  /** Every attempt failed. */
+  FAILED: 'failed',
+} as const;
+export type BackfillSkipReason =
+  (typeof BackfillSkipReason)[keyof typeof BackfillSkipReason];
 
 /**
  * The wait before the poll retries a failed run, by the number of failures in a row; its length
