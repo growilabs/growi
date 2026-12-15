@@ -699,7 +699,7 @@ function resolveOperations(input: {
   readonly enabledOperationTypes: ReadonlySet<CreatableOperationType>;
 }): Promise<{ readonly ok: true; readonly operations: readonly ResolvedOperation[] } | { readonly ok: false; readonly rejection: ResolveRejection }>;
 ```
-- 編集: `findByIdAndViewer` / `findByPathAndViewer`（`getPageContentTool` と同じ判定）で取り、最新のリビジョンの本文に `assembleEditBody` を適用する。ID で取ったあとに同じページの編集が複数になれば、ここでもう一度まとめる。
+- 編集: `findByIdAndViewer` / `findByPathAndViewer`（`getPageContentTool` が使うのと同じ閲覧権限の判定。`getPageContentTool` は、これに加えて `security:disableUserPages` を見る。編集の経路は見ない）で取り、最新のリビジョンの本文に `assembleEditBody` を適用する。ID で取ったあとに同じページの編集が複数になれば、ここでもう一度まとめる。
 - 本文の合計が `MAX_TOTAL_BODY_BYTES`（core の `interfaces` が export する）を超えれば `body-too-large`。保留中の案が MongoDB の 1 文書の上限を超えないようにするため、core に渡す前にも確かめる。
 
 #### ProposeChanges

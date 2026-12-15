@@ -153,6 +153,13 @@ export const AiSettings = (): JSX.Element | null => {
   return (
     <FormProvider {...methods}>
       <form data-testid="ai-settings" onSubmit={handleSubmit(onSubmit)}>
+        {/* Top-level section of the AI admin page, a sibling of the MCP
+            section: one level below the page title (h1.fs-2, 2rem) at fs-3
+            (1.75rem), underlined so the two sections read as separate. */}
+        <h2 className="fs-3 fw-bold border-bottom pb-2 mb-3">
+          {t('ai_settings.agent_section_title')}
+        </h2>
+
         <EnvOnlyModeNotice useOnlyEnvVars={useOnlyEnvVars} />
 
         {showUnconfiguredWarning && (
@@ -184,12 +191,12 @@ export const AiSettings = (): JSX.Element | null => {
           />
         </div>
 
-        {/* Section heading — one level below the page title (h1.fs-2, 2rem):
-            fs-4 (1.5rem). The tab panel's subsection headings (Models / Azure
-            OpenAI settings) are a further step down at fs-5. */}
-        <h2 className="fs-4 fw-bold mt-4 mb-2">
+        {/* Subsection of the agent section: fs-4 (1.5rem). The tab panel's
+            headings (Models / Azure OpenAI settings) are a further step down
+            at fs-5. */}
+        <h3 className="fs-4 fw-bold mt-4 mb-2">
           {t('ai_settings.providers_section_title')}
-        </h2>
+        </h3>
         <ProviderTabs
           activeProvider={activeProvider}
           onSelectProvider={setActiveProvider}

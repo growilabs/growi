@@ -148,6 +148,8 @@ Key 決定:
 
 tool は既存 `fileSearchTool` と同じ配置規約（`services/mastra-modules/tools/` に 1 ファイル 1 export、`zod` で入出力、co-located `.spec.ts` / `.integ.ts`）に従い、`fullTextSearchTool` と `getPageContentTool` をそれぞれ 1 ファイルとして新設した。
 
+`fullTextSearchTool` と `getPageContentTool` は、requestContext から依存を取り出して共有関数を呼び、結果を tool の出力へ写すだけの薄い層である。検索の中身は `features/shared-ai-tools/server/search-pages/search-pages.ts`、ページ本文取得の中身は `features/shared-ai-tools/server/read-page-content/read-page-content.ts` にあり、公開の口は barrel `features/shared-ai-tools/server/index.ts` である。共有関数は `@mastra/*` を読み込まない。出力スキーマのうち、検索のヒットとページの本文の形は、同じ barrel が公開する `searchPageHitSchema` と `pageContentSchema` を埋め込む。ページ本文取得の入力スキーマは、`pageId` が ObjectId の形式であることを検証する。形式の合わない値は、tool の中身に届く前に入力のエラーになる。`security:disableUserPages` が有効のときは、ユーザーページを `not_found_or_forbidden` として返す（ページの API と同じ判定）。1 回に返す本文は 50,000 文字までで、切ったときは `limit` が実際に返した行数になり、`hasMore` が `true` になる（1 行だけで上限を超える行は途中で切り、`truncated: true` を付ける）。入力の `query` は 500 文字、`pagePath` は 1,000 文字までである。
+
 `RequestContext` の key 契約（`MastraRequestContextShape`）は `services/mastra-modules/types/` に単一情報源として切り出し、post-message handler と両 tool の 3 箇所が同じ型を import する構造にした。これにより、将来 tool や key を追加する際は 1 ファイルの型変更が全参照箇所に型エラーとして伝播する。
 
 tool 数が 2 個の時点では、tool 共通基盤（factory 関数や抽象基底クラス）を抽出する費用対効果は薄いと判断し、抽象化は導入しなかった（tool が増えた時点で再検討）。
@@ -291,7 +293,7 @@ post-message handler が `set` し、各 Mastra tool の execute が `get` す�
 
 `query` 文字列の演算子とは別に、`sort`（`relationScore` / `createdAt` / `updatedAt`、デフォルト `relationScore`）と `order`（`desc` / `asc`、デフォルト `desc`）を独立した zod 入力パラメータとして開示する。受理値は既存 `~/interfaces/search` の `SORT_AXIS` / `SORT_ORDER` 定数からそのまま借用し、tool 層で別名を定義しない。agent instructions には「ユーザーが『最新』『古い』を明示的に求めたときのみ指定する」旨を追記し、デフォルトの relevance ソートを保つよう促した。
 
-**入出力契約（概要）**: 入力は `query`（非空文字列、演算子込みの自然言語）、`limit`（最大 20、デフォルト 10）、`sort` / `order`（上記）。出力は discriminated union（`result: 'ok' | 'error' | 'context_error'`）で、`'ok'` は `hits: { pageId, pagePath, snippet? }[]` と `totalCount` を返す。正確な zod スキーマは `tools/full-text-search-tool.ts` を参照。
+**入出力契約（概要）**: 入力は `query`（非空文字列、演算子込みの自然言語）、`limit`（最大 20、デフォルト 10）、`sort` / `order`（上記）。出力は discriminated union（`result: 'ok' | 'error' | 'context_error'`）で、`'ok'` は `hits: { pageId, pagePath, snippet? }[]` と `totalCount` を返す。正確な zod スキーマは、入力と `hits` の要素が `features/shared-ai-tools/server/search-pages/search-pages.ts`、出力の全体が `tools/full-text-search-tool.ts` を参照。
 
 **Invariant**: 閲覧権限のないページは `hits` に決して現れない（`filterPagesByViewer` に委譲、tool 内で二重実装しない）。`snippet` は `SearchService.formatSearchResult` 経由でのみ生成され、その内部 `canShowSnippet` ゲートにより「ヒットには出るが本文を閲覧できないページ」（他ユーザー所有の `GRANT_OWNER`、非メンバーの `GRANT_USER_GROUP` など）の `snippet` は落ちる。
 
@@ -307,7 +309,7 @@ post-message handler が `set` し、各 Mastra tool の execute が `get` す�
 - `content` を返す場合は「取得した範囲の Markdown 本文を改変せず結合したもの」であることを保証する（要約・除去なし）
 - execute からは例外を throw しない。存在しない場合と閲覧不可の場合は `not_found_or_forbidden` として統合する（既存メソッドが両者を `null` 一本で表現するため区別できない。区別しないことで「非公開ページの存在」自体が回答経由で漏れることも防げる）
 
-**入出力契約（概要）**: 入力は `pageId` / `pagePath`（少なくとも一方が必須、zod `refine` で表現）、`offset`（1-indexed、省略可）、`limit`（最大 500、デフォルト 200）。出力は discriminated union（`result: 'ok' | 'not_found_or_forbidden' | 'missing_input' | 'context_error'`）。`'ok'` の `page` は `path` / `updatedAt?` / `totalLines` を常に含み、`content` / `offset` / `limit` / `hasMore` はモードに応じて省略される。`outline`（`{ line, level, heading }[]`）は初回呼び出し時のみ付与される。正確な zod スキーマは `tools/get-page-content-tool.ts` を参照。
+**入出力契約（概要）**: 入力は `pageId` / `pagePath`（少なくとも一方が必須、zod `refine` で表現）、`offset`（1-indexed、省略可）、`limit`（最大 500、デフォルト 200）。出力は discriminated union（`result: 'ok' | 'not_found_or_forbidden' | 'missing_input' | 'context_error'`）。`'ok'` の `page` は `path` / `updatedAt?` / `totalLines` を常に含み、`content` / `offset` / `limit` / `hasMore` はモードに応じて省略される。`outline`（`{ line, level, heading }[]`）は初回呼び出し時のみ付与される。正確な zod スキーマは、入力と `page` が `features/shared-ai-tools/server/read-page-content/read-page-content.ts`、出力の全体が `tools/get-page-content-tool.ts` を参照。
 
 **調べて分かった非自明な事実 / 実装上の工夫**
 - **outline 抽出**: `mdast-util-from-markdown` で本文を MDAST に変換し `unist-util-visit` で `'heading'` ノードを訪問する。CommonMark 準拠のパーサーを使うことで ATX (`# heading`) と Setext (`heading\n===`) の両方を正しく抽出し、fenced/indented code block や HTML block 内の `#` 行を heading と誤認しない。heading text は `mdast-util-to-string` でプレーン化する（Markdown 装飾を除去）。既知の限界: front matter (`---`) 用の extension は導入していないため、front matter 内に偶発的に `#` 始まりの行があると heading として抽出される可能性がある（GROWI の wiki ページでは現実的に起こりにくいため許容）

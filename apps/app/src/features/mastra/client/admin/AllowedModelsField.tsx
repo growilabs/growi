@@ -236,9 +236,9 @@ export const AllowedModelsField = (
       {/* Tab-panel subsection heading — fs-5 (1.25rem), one step below the
           "Providers" section (fs-4) and matching the sibling "Azure OpenAI
           settings" subsection. */}
-      <h3 className="fs-5 fw-bold mt-4 mb-1">
+      <h4 className="fs-5 fw-bold mt-4 mb-1">
         {t('ai_settings.models_section_title')}
-      </h3>
+      </h4>
       <p className="form-text text-muted mt-0 mb-3">
         {t('ai_settings.models_section_desc')}
       </p>

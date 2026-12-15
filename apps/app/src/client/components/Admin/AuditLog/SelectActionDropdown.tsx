@@ -12,6 +12,7 @@ import {
   ChangeProposalActions,
   CommentActions,
   InAppNotificationActions,
+  McpActions,
   PageActions,
   SearchActions,
   ShareLinkActions,
@@ -103,6 +104,12 @@ export const SelectActionDropdown: FC<Props> = (props: Props) => {
       {
         actionCategory: SupportedActionCategory.CHANGE_PROPOSAL,
         actions: ChangeProposalActions.filter((action) =>
+          availableActions.includes(action),
+        ),
+      },
+      {
+        actionCategory: SupportedActionCategory.MCP,
+        actions: McpActions.filter((action) =>
           availableActions.includes(action),
         ),
       },
