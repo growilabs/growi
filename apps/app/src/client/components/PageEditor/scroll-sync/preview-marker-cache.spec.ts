@@ -129,6 +129,14 @@ describe('createPreviewMarkerCache', () => {
     expect(cache.get(root)).toEqual(DEFAULT_MARKERS);
   });
 
+  it('returns null on the first get without reading the body layout', () => {
+    const cache = createPreviewMarkerCache(vi.fn());
+    const { root, body } = createPreview(DEFAULT_SPECS);
+
+    expect(cache.get(root)).toBeNull();
+    expect(body.getBoundingClientRect).not.toHaveBeenCalled();
+  });
+
   it('returns the cached markers on every later get without reading markers', () => {
     const { cache, onRefreshed, root, markers } = setupWarm();
     const readsAfterRefresh = markerReadCount(markers);
@@ -220,6 +228,16 @@ describe('createPreviewMarkerCache', () => {
       nextFrame();
       expect(onRefreshed).toHaveBeenCalled();
       expect(cache.get(root)).not.toBeNull();
+    });
+
+    it('returns null without reading the body layout after a mutation', async () => {
+      const { cache, root, body } = setupWarm();
+      body.append(document.createElement('p'));
+      await flushMutations();
+      vi.mocked(body.getBoundingClientRect).mockClear();
+
+      expect(cache.get(root)).toBeNull();
+      expect(body.getBoundingClientRect).not.toHaveBeenCalled();
     });
 
     it('re-reads on the next frame after a mutation even without a get', async () => {

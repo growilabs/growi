@@ -93,18 +93,19 @@ export const createPreviewMarkerCache = (
     if (body == null) return null;
     lastRoot = root;
     observe(body);
-    const { width, height } = body.getBoundingClientRect();
-    if (
-      cached != null &&
-      cached.body === body &&
-      !mutated &&
-      cached.width === width &&
-      cached.height === height
-    ) {
-      return cached.markers;
+    // Checks needing no layout go first: right after a mutation, reading the
+    // body rect would force the O(N) layout inside the sync instead of the
+    // re-read (design.md Performance Tests).
+    if (cached == null || cached.body !== body || mutated) {
+      schedule();
+      return null;
     }
-    schedule();
-    return null;
+    const { width, height } = body.getBoundingClientRect();
+    if (cached.width !== width || cached.height !== height) {
+      schedule();
+      return null;
+    }
+    return cached.markers;
   };
 
   const dispose = () => {

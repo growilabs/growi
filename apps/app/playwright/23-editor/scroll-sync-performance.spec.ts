@@ -12,10 +12,12 @@ import {
  * criteria). Only DOM events, page operations and counts of DOM calls are used,
  * so the same test runs against any scroll sync implementation.
  *
- * Timing runs are meant to be done one at a time:
- *   SCROLL_SYNC_CPU_THROTTLE=4 pnpm playwright test \
+ * Timing runs are meant to be done one at a time, with the time criteria
+ * asserted only when SCROLL_SYNC_TIMING_CHECKS=1:
+ *   SCROLL_SYNC_TIMING_CHECKS=1 SCROLL_SYNC_CPU_THROTTLE=4 pnpm playwright test \
  *     23-editor/scroll-sync-performance --project=chromium --workers=1 \
- *     --reporter=json
+ *     --grep "about (350|1000) blocks|compare the medians" --reporter=json
+ * (the unthrottled run, without SCROLL_SYNC_CPU_THROTTLE, needs no --grep).
  * Each size has three tests (preview scroll, editor scroll, after a preview
  * change), each on its own page, so that none comes near the time limit.
  * Each test reports its values as one "scroll-sync-performance" annotation
@@ -39,6 +41,115 @@ const CPU_THROTTLE_RATE = Number(process.env.SCROLL_SYNC_CPU_THROTTLE ?? '1');
 // Under throttling, re-rendering 5,000 blocks per typed character exceeds the
 // test time limit, so that size is measured unthrottled only.
 const MAX_THROTTLED_BLOCKS = 1_000;
+
+type Scenario = 'preview-scroll' | 'editor-scroll' | 'after-preview-change';
+
+type MedianRecord = {
+  blocks: number;
+  cpuThrottleRate: number;
+  scenario: Scenario;
+  medianMs: number;
+};
+
+// The implementation before the rewrite, measured with this spec
+// (research.md 「現行の実装の計測」).
+const CURRENT_MEDIANS: readonly MedianRecord[] = [
+  {
+    blocks: 350,
+    cpuThrottleRate: 1,
+    scenario: 'preview-scroll',
+    medianMs: 0.3,
+  },
+  { blocks: 350, cpuThrottleRate: 1, scenario: 'editor-scroll', medianMs: 0.4 },
+  {
+    blocks: 350,
+    cpuThrottleRate: 1,
+    scenario: 'after-preview-change',
+    medianMs: 0.2,
+  },
+  {
+    blocks: 1_000,
+    cpuThrottleRate: 1,
+    scenario: 'preview-scroll',
+    medianMs: 0.4,
+  },
+  {
+    blocks: 1_000,
+    cpuThrottleRate: 1,
+    scenario: 'editor-scroll',
+    medianMs: 0.5,
+  },
+  {
+    blocks: 1_000,
+    cpuThrottleRate: 1,
+    scenario: 'after-preview-change',
+    medianMs: 0.4,
+  },
+  {
+    blocks: 5_000,
+    cpuThrottleRate: 1,
+    scenario: 'preview-scroll',
+    medianMs: 1.6,
+  },
+  {
+    blocks: 5_000,
+    cpuThrottleRate: 1,
+    scenario: 'editor-scroll',
+    medianMs: 1.6,
+  },
+  {
+    blocks: 5_000,
+    cpuThrottleRate: 1,
+    scenario: 'after-preview-change',
+    medianMs: 2.8,
+  },
+  {
+    blocks: 350,
+    cpuThrottleRate: 4,
+    scenario: 'preview-scroll',
+    medianMs: 0.9,
+  },
+  { blocks: 350, cpuThrottleRate: 4, scenario: 'editor-scroll', medianMs: 1.4 },
+  {
+    blocks: 350,
+    cpuThrottleRate: 4,
+    scenario: 'after-preview-change',
+    medianMs: 1.1,
+  },
+  {
+    blocks: 1_000,
+    cpuThrottleRate: 4,
+    scenario: 'preview-scroll',
+    medianMs: 1.8,
+  },
+  {
+    blocks: 1_000,
+    cpuThrottleRate: 4,
+    scenario: 'editor-scroll',
+    medianMs: 2.0,
+  },
+  {
+    blocks: 1_000,
+    cpuThrottleRate: 4,
+    scenario: 'after-preview-change',
+    medianMs: 1.9,
+  },
+];
+
+// Criteria from research.md Decision on the performance criteria.
+// Time criteria fail only on a deliberate measurement run; elsewhere (CI) they
+// are recorded, as the Decision sets no absolute-time gate in CI.
+const TIMING_CHECKS = process.env.SCROLL_SYNC_TIMING_CHECKS === '1';
+const MAX_RATIO_TO_SMALLEST = 2;
+// Why 0.5ms: research.md Decision 「性能の基準と、目印の位置の使い回し」.
+const MAX_DIFF_TO_SMALLEST_MS = 0.5;
+const MAX_RATIO_TO_CURRENT = 2;
+const SMALL_CURRENT_MS = 0.5;
+const MAX_MS_WHEN_CURRENT_IS_SMALL = 1;
+
+// The preview counts as settled after this long without a DOM change.
+const PREVIEW_QUIET_MS = 1_000;
+const PREVIEW_SETTLE_TIMEOUT_MS = 30_000;
 
 const IMAGE_URL = '/images/file-not-found.png';
 const BLOCKS_PER_UNIT = 6;
@@ -351,6 +462,45 @@ const openEditor = async (page: Page, created: CreatedPage, units: number) => {
       ),
     PREVIEW_BODY,
   );
+  // Code blocks swap in their syntax highlighter some time after the first
+  // render, on a large page after the images have loaded. Measure only once
+  // the preview has stopped changing, so that the re-read this one-time swap
+  // causes is not counted as a read while scrolling.
+  await page.evaluate(
+    ([selector, quietMs, timeoutMs]) =>
+      new Promise<void>((resolve, reject) => {
+        const body = document.querySelector(selector);
+        if (body == null) {
+          throw new Error('preview body is not rendered');
+        }
+        let timer = setTimeout(done, quietMs);
+        const observer = new MutationObserver(() => {
+          clearTimeout(timer);
+          timer = setTimeout(done, quietMs);
+        });
+        const deadline = setTimeout(() => {
+          clearTimeout(timer);
+          observer.disconnect();
+          reject(
+            new Error(
+              `the preview kept changing for ${timeoutMs}ms without scrolling (research.md Risk 「スクロールしているだけで読み直しが続く」)`,
+            ),
+          );
+        }, timeoutMs);
+        function done() {
+          clearTimeout(deadline);
+          observer.disconnect();
+          resolve();
+        }
+        observer.observe(body, {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          characterData: true,
+        });
+      }),
+    [PREVIEW_BODY, PREVIEW_QUIET_MS, PREVIEW_SETTLE_TIMEOUT_MS] as const,
+  );
 };
 
 let created: CreatedPage | undefined;
@@ -415,9 +565,104 @@ const report = (
 // The longest case is the 5,000-block unthrottled scroll test.
 const TEST_TIMEOUT_MS = 300_000;
 
-for (const blocks of BLOCK_COUNTS) {
-  for (const direction of ['preview', 'editor'] as const) {
-    test(`${direction} scroll sync on a page of about ${blocks} blocks`, async ({
+const measuredMedians: MedianRecord[] = [];
+const scrollMarkerReads: {
+  blocks: number;
+  cpuThrottleRate: number;
+  scenario: Scenario;
+  calls: number;
+}[] = [];
+
+const record = (
+  testInfo: TestInfo,
+  result: {
+    blocks: number;
+    markers: number;
+    cpuThrottleRate: number;
+    scenario: Scenario;
+    medianMs: number;
+  } & Record<string, unknown>,
+): void => {
+  report(testInfo, result);
+  measuredMedians.push({
+    blocks: result.blocks,
+    cpuThrottleRate: result.cpuThrottleRate,
+    scenario: result.scenario,
+    medianMs: result.medianMs,
+  });
+};
+
+// Serial only so that every size runs in one worker and the last test can
+// compare their medians; fullyParallel tests cannot share values. Each test
+// still opens its own page, so what it measures does not change. Serial mode
+// skips the rest after a failure, so the criteria are all checked, softly, in
+// the last test.
+test.describe('scroll sync performance', () => {
+  test.describe.configure({ mode: 'serial' });
+
+  for (const blocks of BLOCK_COUNTS) {
+    for (const direction of ['preview', 'editor'] as const) {
+      test(`${direction} scroll sync on a page of about ${blocks} blocks`, async ({
+        page,
+      }, testInfo) => {
+        test.setTimeout(TEST_TIMEOUT_MS);
+        const { markers, cpuThrottleRate } = await setUpPage(
+          page,
+          testInfo,
+          blocks,
+        );
+
+        // Scrolling continuously, after the images have loaded. One sync
+        // before counting lets the marker cache make its first read, which it
+        // defers to the first sync after the page opens (design.md,
+        // preview-marker-cache); only reads during continued scrolling count.
+        await page.evaluate(
+          ([d, gap, step]) =>
+            window.scrollSyncProbe.scrollSamples(d, 1, gap, step),
+          [direction, SAMPLE_GAP_MS, STEP_PX] as const,
+        );
+        await page.evaluate(() => {
+          window.scrollSyncProbe.markerReadCount = 0;
+          window.scrollSyncProbe.countingMarkerReads = true;
+        });
+        const run = await page.evaluate(
+          ([d, count, gap, step]) =>
+            window.scrollSyncProbe.scrollSamples(d, count, gap, step),
+          [
+            direction,
+            SCROLL_SAMPLES_PER_DIRECTION,
+            SAMPLE_GAP_MS,
+            STEP_PX,
+          ] as const,
+        );
+        const markerGetClientRectsCalls = await page.evaluate(() => {
+          window.scrollSyncProbe.countingMarkerReads = false;
+          return window.scrollSyncProbe.markerReadCount;
+        });
+        expect(
+          run.samples,
+          `${direction} scroll should sync the other pane`,
+        ).toHaveLength(SCROLL_SAMPLES_PER_DIRECTION);
+
+        record(testInfo, {
+          blocks,
+          markers,
+          cpuThrottleRate,
+          scenario: `${direction}-scroll`,
+          ...summarize(run.samples),
+          unsynced: run.unsynced,
+          markerGetClientRectsCalls,
+        });
+        scrollMarkerReads.push({
+          blocks,
+          cpuThrottleRate,
+          scenario: `${direction}-scroll`,
+          calls: markerGetClientRectsCalls,
+        });
+      });
+    }
+
+    test(`scroll sync after a preview change on a page of about ${blocks} blocks`, async ({
       page,
     }, testInfo) => {
       test.setTimeout(TEST_TIMEOUT_MS);
@@ -427,123 +672,152 @@ for (const blocks of BLOCK_COUNTS) {
         blocks,
       );
 
-      // Scrolling continuously, after the images have loaded.
-      await page.evaluate(() => {
-        window.scrollSyncProbe.markerReadCount = 0;
-        window.scrollSyncProbe.countingMarkerReads = true;
-      });
-      const run = await page.evaluate(
-        ([d, count, gap, step]) =>
-          window.scrollSyncProbe.scrollSamples(d, count, gap, step),
-        [
-          direction,
-          SCROLL_SAMPLES_PER_DIRECTION,
-          SAMPLE_GAP_MS,
-          STEP_PX,
-        ] as const,
+      // Type one character, then sync once by a preview scroll as soon as the
+      // preview body has been rewritten.
+      const previewScroller = page.locator(PREVIEW_SCROLLER);
+      const previewMiddle = await previewScroller.evaluate((el) =>
+        Math.round((el.scrollHeight - el.clientHeight) / 2),
       );
-      const markerGetClientRectsCalls = await page.evaluate(() => {
-        window.scrollSyncProbe.countingMarkerReads = false;
-        return window.scrollSyncProbe.markerReadCount;
-      });
-      expect(
-        run.samples,
-        `${direction} scroll should sync the other pane`,
-      ).toHaveLength(SCROLL_SAMPLES_PER_DIRECTION);
+      await previewScroller.evaluate((el, top) => {
+        el.scrollTop = top;
+      }, previewMiddle);
+      await page.waitForTimeout(SAMPLE_GAP_MS * 2);
+      // Put the caret inside a paragraph so that every typed character changes
+      // the rendered preview.
+      const paragraphPoint = await page.evaluate((selector) => {
+        const view = document.querySelector(selector)?.getBoundingClientRect();
+        if (view == null) return null;
+        const line = Array.from(document.querySelectorAll('.cm-line')).find(
+          (el) => {
+            const rect = el.getBoundingClientRect();
+            return (
+              el.textContent?.startsWith('Paragraph ') === true &&
+              rect.top >= view.top &&
+              rect.bottom <= view.bottom
+            );
+          },
+        );
+        const rect = line?.getBoundingClientRect();
+        return rect == null ? null : { x: rect.left + 40, y: rect.top + 8 };
+      }, EDITOR_SCROLLER);
+      if (paragraphPoint == null) {
+        throw new Error('no paragraph line is visible in the editor');
+      }
+      await page.mouse.click(paragraphPoint.x, paragraphPoint.y);
 
-      report(testInfo, {
+      const editSamples: SyncSample[] = [];
+      let editUnsynced = 0;
+      for (
+        let i = 0;
+        editSamples.length < EDIT_SAMPLES && i < EDIT_SAMPLES * 2;
+        i++
+      ) {
+        const sourceTop = previewMiddle + (i % 2 === 0 ? 150 : -150);
+        await page.evaluate(
+          (top) => window.scrollSyncProbe.armSyncAfterPreviewChange(top),
+          sourceTop,
+        );
+        await page.keyboard.type('x');
+        const sample = await page.evaluate(
+          () => window.scrollSyncProbe.pendingSyncAfterPreviewChange,
+        );
+        if (sample?.synced) {
+          editSamples.push(sample);
+        } else {
+          editUnsynced++;
+        }
+        await page.waitForTimeout(SAMPLE_GAP_MS * 2);
+      }
+      expect(
+        editSamples,
+        'preview scroll after a preview change should sync the editor',
+      ).toHaveLength(EDIT_SAMPLES);
+
+      record(testInfo, {
         blocks,
         markers,
         cpuThrottleRate,
-        scenario: `${direction}-scroll`,
-        ...summarize(run.samples),
-        unsynced: run.unsynced,
-        markerGetClientRectsCalls,
+        scenario: 'after-preview-change',
+        ...summarize(editSamples),
+        unsynced: editUnsynced,
+        markerReadOutsideSyncMedianMs: median(
+          editSamples.map((s) => s.markerReadMsOutsideSync),
+        ),
       });
     });
   }
 
-  test(`scroll sync after a preview change on a page of about ${blocks} blocks`, async ({
-    page,
-  }, testInfo) => {
-    test.setTimeout(TEST_TIMEOUT_MS);
-    const { markers, cpuThrottleRate } = await setUpPage(
-      page,
-      testInfo,
-      blocks,
-    );
+  test('compare the medians across sizes and with the current implementation', () => {
+    test.skip(measuredMedians.length === 0, 'no size was measured in this run');
 
-    // Type one character, then sync once by a preview scroll as soon as the
-    // preview body has been rewritten.
-    const previewScroller = page.locator(PREVIEW_SCROLLER);
-    const previewMiddle = await previewScroller.evaluate((el) =>
-      Math.round((el.scrollHeight - el.clientHeight) / 2),
-    );
-    await previewScroller.evaluate((el, top) => {
-      el.scrollTop = top;
-    }, previewMiddle);
-    await page.waitForTimeout(SAMPLE_GAP_MS * 2);
-    // Put the caret inside a paragraph so that every typed character changes
-    // the rendered preview.
-    const paragraphPoint = await page.evaluate((selector) => {
-      const view = document.querySelector(selector)?.getBoundingClientRect();
-      if (view == null) return null;
-      const line = Array.from(document.querySelectorAll('.cm-line')).find(
-        (el) => {
-          const rect = el.getBoundingClientRect();
-          return (
-            el.textContent?.startsWith('Paragraph ') === true &&
-            rect.top >= view.top &&
-            rect.bottom <= view.bottom
-          );
-        },
-      );
-      const rect = line?.getBoundingClientRect();
-      return rect == null ? null : { x: rect.left + 40, y: rect.top + 8 };
-    }, EDITOR_SCROLLER);
-    if (paragraphPoint == null) {
-      throw new Error('no paragraph line is visible in the editor');
-    }
-    await page.mouse.click(paragraphPoint.x, paragraphPoint.y);
-
-    const editSamples: SyncSample[] = [];
-    let editUnsynced = 0;
-    for (
-      let i = 0;
-      editSamples.length < EDIT_SAMPLES && i < EDIT_SAMPLES * 2;
-      i++
-    ) {
-      const sourceTop = previewMiddle + (i % 2 === 0 ? 150 : -150);
-      await page.evaluate(
-        (top) => window.scrollSyncProbe.armSyncAfterPreviewChange(top),
-        sourceTop,
-      );
-      await page.keyboard.type('x');
-      const sample = await page.evaluate(
-        () => window.scrollSyncProbe.pendingSyncAfterPreviewChange,
-      );
-      if (sample?.synced) {
-        editSamples.push(sample);
-      } else {
-        editUnsynced++;
+    const checks: Record<string, unknown>[] = [];
+    const checkTiming = (
+      check: Record<string, unknown> & { pass: boolean },
+      message: string,
+    ) => {
+      checks.push({ ...check, asserted: TIMING_CHECKS });
+      if (TIMING_CHECKS) {
+        expect.soft(check.pass, message).toBe(true);
       }
-      await page.waitForTimeout(SAMPLE_GAP_MS * 2);
+    };
+    for (const reads of scrollMarkerReads) {
+      checks.push({ check: 'no-marker-reads-while-scrolling', ...reads });
+      expect
+        .soft(
+          reads.calls,
+          `marker getClientRects calls while ${reads.scenario} at ${reads.blocks} blocks (CPU x${reads.cpuThrottleRate})`,
+        )
+        .toBe(0);
     }
-    expect(
-      editSamples,
-      'preview scroll after a preview change should sync the editor',
-    ).toHaveLength(EDIT_SAMPLES);
+    for (const measured of measuredMedians) {
+      const smallest = measuredMedians.find(
+        (m) =>
+          m.blocks === BLOCK_COUNTS[0] &&
+          m.scenario === measured.scenario &&
+          m.cpuThrottleRate === measured.cpuThrottleRate,
+      );
+      if (smallest != null && smallest !== measured) {
+        const pass =
+          measured.medianMs <= smallest.medianMs * MAX_RATIO_TO_SMALLEST ||
+          measured.medianMs - smallest.medianMs < MAX_DIFF_TO_SMALLEST_MS;
+        checkTiming(
+          {
+            check: 'vs-smallest',
+            ...measured,
+            smallestMs: smallest.medianMs,
+            pass,
+          },
+          `${measured.scenario} at ${measured.blocks} blocks (CPU x${measured.cpuThrottleRate}): ${measured.medianMs}ms vs ${smallest.medianMs}ms at ${smallest.blocks} blocks`,
+        );
+      }
 
-    report(testInfo, {
-      blocks,
-      markers,
-      cpuThrottleRate,
-      scenario: 'after-preview-change',
-      ...summarize(editSamples),
-      unsynced: editUnsynced,
-      markerReadOutsideSyncMedianMs: median(
-        editSamples.map((s) => s.markerReadMsOutsideSync),
-      ),
+      const current = CURRENT_MEDIANS.find(
+        (c) =>
+          c.blocks === measured.blocks &&
+          c.scenario === measured.scenario &&
+          c.cpuThrottleRate === measured.cpuThrottleRate,
+      );
+      if (current != null) {
+        const limitMs =
+          current.medianMs < SMALL_CURRENT_MS
+            ? MAX_MS_WHEN_CURRENT_IS_SMALL
+            : current.medianMs * MAX_RATIO_TO_CURRENT;
+        const pass = measured.medianMs <= limitMs;
+        checkTiming(
+          {
+            check: 'vs-current',
+            ...measured,
+            currentMs: current.medianMs,
+            limitMs,
+            pass,
+          },
+          `${measured.scenario} at ${measured.blocks} blocks (CPU x${measured.cpuThrottleRate}): ${measured.medianMs}ms vs the current ${current.medianMs}ms (limit ${limitMs}ms)`,
+        );
+      }
+    }
+    test.info().annotations.push({
+      type: 'scroll-sync-performance-checks',
+      description: JSON.stringify(checks),
     });
   });
-}
+});
