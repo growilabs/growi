@@ -73,7 +73,7 @@ import { EditorGuideModalLazyLoaded } from './EditorGuideModal/dynamic';
 import { EditorNavbar } from './EditorNavbar';
 import { EditorNavbarBottom } from './EditorNavbarBottom';
 import Preview from './Preview';
-import { useScrollSync } from './ScrollSyncHelper';
+import { useScrollSync } from './scroll-sync';
 import { useFitToVisualViewport } from './use-fit-to-visual-viewport';
 
 import '../GrowiEditor.vendor-styles.prebuilt';
