@@ -46,8 +46,8 @@ beforeAll(async () => {
  * descendant move (the target's path changes because an ancestor moved), and a
  * permalink-based backlink stays valid the same way. Each spec drives a real
  * crowi.pageService.renamePage() call — not a hand-written path update — so the events a
- * rename really emits fire: 'rename', which PageLinkService does not subscribe to (B1.12),
- * and 'syncDescendantsUpdate', which re-extracts the renamed subtree (B3.5). The source
+ * rename really emits fire: 'rename' and 'updateMany', which re-extract the renamed page and
+ * the descendants moved with it (B3.5). The source
  * sits outside that subtree, so its `pagelinks` row is asserted byte-for-byte unchanged
  * (including its own `id`), which catches a rename-triggered write that lands a different
  * value. It cannot distinguish "no write happened" from "a write landed the same value"
@@ -439,9 +439,10 @@ describe('Backlinks B1 slice (lifecycle integration)', () => {
   // the source, outside it, keeps its row.
   //
   // Each renamed page carries a link to a witness page, seeded without an event, so it
-  // has no rows until that re-extraction runs. Waiting for them is what tells the spec
-  // the drain has run: asserting "unchanged" any earlier would pass before the drain
-  // touched anything, and the drain would then write after the spec's cleanup.
+  // has no rows until that re-extraction runs. Waiting for them tells the spec that the
+  // renamed page's outbound write has landed: asserting "unchanged" any earlier would pass
+  // before the drain touched anything, and the drain would then write after the spec's
+  // cleanup.
   const renameActivityParams = {
     ip: '::ffff:127.0.0.1',
     endpoint: '/_api/v3/pages/rename',

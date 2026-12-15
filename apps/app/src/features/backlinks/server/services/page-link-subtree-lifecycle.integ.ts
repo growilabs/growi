@@ -22,9 +22,10 @@ beforeAll(async () => {
  * B3.5 — a subtree written in bulk is re-extracted page by page (requirements 3.1, 3.2).
  *
  * A recursive duplicate inserts the copied descendants with no per-page event, and a rename moves
- * pages without one; both emit `syncDescendantsUpdate` once the subtree is written. Each spec
- * drives the real crowi.pageService call so that event actually fires: a hand-written insert or
- * path update would emit nothing and leave the subscription unexercised.
+ * pages without one. Instead, a duplicate emits `copyDescendants` for each batch of copies, and a
+ * rename emits `rename` for its page and `updateMany` for each batch of descendants it moves. Each
+ * spec drives the real crowi.pageService call so those events actually fire: a hand-written insert
+ * or path update would emit nothing and leave the subscriptions unexercised.
  *
  * Both operations finish their descendants in a sub-operation the call does not await, so each
  * spec waits for its PageOperation to clear, then for the drain's write, before it asserts or ends.
@@ -216,7 +217,7 @@ describe('Backlinks B3.5 (subtree lifecycle integration)', {
   // --- specs -------------------------------------------------------------
 
   // The copied root is created through PageService.create, which emits `create` on its own;
-  // only the descendants depend on the subtree event, so both duplicate specs aim at a child.
+  // only the descendants depend on `copyDescendants`, so both duplicate specs aim at a child.
 
   it("indexes a recursive duplicate's copied descendants as backlink sources (3.1)", async () => {
     const target = await createPage('/target');
@@ -280,6 +281,33 @@ describe('Backlinks B3.5 (subtree lifecycle integration)', {
     await vi.waitFor(async () => {
       expect(await outboundRows(child._id)).toEqual([
         { toPath: `${PREFIX}/rn-b/sibling`, toPageId: sibling._id.toString() },
+      ]);
+    }, WAIT_OPTIONS);
+  });
+
+  // A page with no descendants: only the renamed page itself is re-extracted. A relative link
+  // resolves against the page's directory, so the rename must change the parent to move it.
+  it("re-resolves the renamed page's own relative link on a rename (3.1, 3.2)", async () => {
+    const destination = await createPage('/rn-dest');
+    const neighbour = await createPage('/rn-dest/neighbour', {
+      parent: destination._id,
+    });
+    const renamed = await createIndexedPage(
+      '/rn-solo',
+      '[to neighbour](./neighbour)',
+    );
+    expect(await outboundRows(renamed._id)).toEqual([
+      { toPath: `${PREFIX}/neighbour`, toPageId: null },
+    ]);
+
+    await renameRecursivelyAndSettle(renamed, `${PREFIX}/rn-dest/rn-solo`);
+
+    await vi.waitFor(async () => {
+      expect(await outboundRows(renamed._id)).toEqual([
+        {
+          toPath: `${PREFIX}/rn-dest/neighbour`,
+          toPageId: neighbour._id.toString(),
+        },
       ]);
     }, WAIT_OPTIONS);
   });
