@@ -68,7 +68,11 @@ export const setup = (crowi) => {
 
   const validator = {
     retrieveRevisions: [
-      query('pageId').isString().isMongoId().withMessage('pageId is required'),
+      query('pageId')
+        .isString()
+        .bail()
+        .isMongoId()
+        .withMessage('pageId is required'),
       query('offset')
         .if((value) => value != null)
         .isInt({ min: 0 })
@@ -79,7 +83,11 @@ export const setup = (crowi) => {
         .withMessage('You should set less than 100 or not to set limit.'),
     ],
     retrieveRevisionById: [
-      query('pageId').isString().isMongoId().withMessage('pageId is required'),
+      query('pageId')
+        .isString()
+        .bail()
+        .isMongoId()
+        .withMessage('pageId is required'),
       param('id').isMongoId().withMessage('id is required'),
     ],
   };
