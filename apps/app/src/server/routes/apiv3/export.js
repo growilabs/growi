@@ -11,6 +11,7 @@ import { accessTokenParser } from '~/server/middlewares/access-token-parser';
 import adminRequiredFactory from '~/server/middlewares/admin-required';
 import loginRequiredFactory from '~/server/middlewares/login-required';
 import { exportService } from '~/server/service/export';
+import { ExportAlreadyRunningError } from '~/server/service/export-already-running-error';
 import loggerFactory from '~/utils/logger';
 
 import { generateAddActivityMiddleware } from '../../middlewares/add-activity';
@@ -266,7 +267,8 @@ export const setup = (crowi) => {
         const { collections } = req.body;
 
         // Not awaited: the response is returned without waiting for the export to finish.
-        // A null result means nothing was produced and counts as a failure.
+        // A null result means nothing was produced and counts as a failure. A request
+        // refused because another export is running is not counted.
         exportService.export(collections).then(
           (zipFileStat) => {
             recordArchiveOperation(
@@ -275,6 +277,10 @@ export const setup = (crowi) => {
             );
           },
           (err) => {
+            if (err instanceof ExportAlreadyRunningError) {
+              logger.warn({ err }, 'Refused to export collections');
+              return;
+            }
             recordArchiveOperation('create', 'failure');
             logger.error({ err }, 'Failed to export collections');
           },
