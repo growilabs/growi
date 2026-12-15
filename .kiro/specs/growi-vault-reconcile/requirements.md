@@ -69,6 +69,7 @@ GROWI Vault の運用者（admin）および一般ユーザーは、MongoDB の 
 4. If 一般ユーザーの reconcile target に user が編集権を持たないページが含まれている場合, the GROWI Vault Reconcile Service shall そのページを reconcile 対象から除外し、残りのページのみを処理する（リクエスト全体を失敗させない）
 5. The GROWI Vault Reconcile Service shall ACL 評価の結果をリクエスト時点で確定し、reconcile 実行中の ACL 変更は次回 reconcile request で反映する
 6. If reconcile 対象から ACL 評価により全ページが除外された場合, the GROWI Vault Reconcile Service shall reconcile を no-op として完了し、その旨をユーザーへ通知する（HTTP 200 + `processedCount: 0`）
+7. If 一般ユーザーが、要件 2.3 で reconcile 対象に含められないページを target に指定した場合, the GROWI Vault Reconcile Service shall 存在しないページを指定した場合と同じく `invalid-target` で拒否し、そのページの存在や `descendantCount` が分かる情報を返さず、履歴も残さない
 
 ---
 
