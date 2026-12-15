@@ -816,41 +816,36 @@ Independent of B4/B5.
   - _Boundary: PageLinkBackfillJob model, backfill run / page / skipped-pages_
   - _Depends: B3.7_
 
-- [x] B3.9 Accept the run over skipped pages in the admin endpoints and the panel state
+- [x] B3.9 Accept the run over skipped pages in the admin endpoints
   - POST start accepts the `skipped` scope: refused while a run is active and when no entry is
     recorded (a new refusal, apart from `already_complete`), accepted at any coverage; a date scope
     is still refused at `all`. GET adds the number of pages not indexed and of `over_cap` ones,
     counted by the done rule while the entries are not empty; Start, Stop and Resume answer
-    without them, as with the not-included count. The panel's `indexState` adds
-    `hasSkippedPages`: whether any entry is not done by the same done rule, one existence query
-    only while the entries are not empty, true if that query fails
+    without them, as with the not-included count
   - Done when: a `skipped` start is accepted at `coverage: all` with entries recorded and refused
     with none or while a run is active; a date-scope start at `all` is still refused; GET's counts
-    exclude done entries; `indexState.hasSkippedPages` is false with no entries and false once
-    every entry is done (pages saved, trashed or deleted after their skip), with no run in between,
-    and true while one is not done; the audit rows are recorded as for the other starts
+    exclude done entries; the audit rows are recorded as for the other starts
   - _Requirements: 4.12, 4.13_
-  - _Boundary: backlinks-backfill-admin routes, admin-commands, admin-state, panel-state,
+  - _Boundary: backlinks-backfill-admin routes, admin-commands, admin-state,
     PageLinkBackfillJob model (`requestStart`: both refusals in its atomic filter, `coverage` not
     `all` only for the date kinds and the entries not empty for `skipped`)_
   - _Depends: B3.8_
 
-- [ ] B3.10 Show the not-indexed pages and the run over them in the admin settings and the panel
+- [ ] B3.10 Show the not-indexed pages and the run over them in the admin settings
   - Add the "N pages are not indexed" line to every rest state with entries not done, and at
     `coverage: all` replace the "all pages" line so it no longer claims every page. Add Start for
     skipped pages, and the opt-in "also index pages over the size limit (at most 100 per run)" only
     while an `over_cap` entry is not done, with its help text: the server may pause for a few
-    seconds per large page, best run at a quiet time. Make the panel's notice say some pages may
-    not be included while `hasSkippedPages` is true. Update the `skipped` progress string, which says
+    seconds per large page, best run at a quiet time. Update the `skipped` progress string, which says
     skipped pages are indexed on their next save, and add the new strings, in every locale
   - Keep the last not-indexed counts read across Start, Stop and Resume answers, as the
     not-included count is kept
   - Done when component tests render the not-indexed line and the control in each rest state, it
     stays after a Start, Stop or Resume answer, the
     opt-in only with `over_cap` entries, the start body for both opt-in values, no "all pages" claim
-    at `all` with entries, and the panel notice with `hasSkippedPages`
+    at `all` with entries
   - _Requirements: 4.8, 4.12, 4.13, 4.14_
-  - _Boundary: BacklinksBackfillAdmin, BacklinksPanel_
+  - _Boundary: BacklinksBackfillAdmin_
   - _Depends: B3.9_
 
 ---

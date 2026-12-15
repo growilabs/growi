@@ -706,13 +706,22 @@
     entries on each resume or retry, so one run could walk more than 100, and a page that failed
     again inside the run would be retried again. Fixing the work set at the first claim keeps both
     bounds and reuses the marker.
-- **The panel applies the done rule too.** A plain "entries are non-empty" check was considered,
-  to keep the panel's read free of page queries. It fails: once every skipped page has been saved,
-  the admin settings (which apply the rule) show nothing left and offer no run, so nothing removes
-  the entries and the panel's notice stays forever. The rule costs one existence query, only while
-  entries are recorded. Having the admin GET remove done entries was also rejected: the notice
-  would clear only when an admin opens the settings, and the array would get a second writer. The
-  panel shows no count: it is a wiki-wide number a reader cannot act on.
+- **The panel does not report skipped pages.** Only the admin settings show them (4.12). The
+  number is wiki-wide, a reader can neither act on it nor tell whether the page they are reading
+  is affected, and only an admin can run over them. Reporting them in the panel was rejected for
+  what it costs every page view:
+  - An exact answer needs the done rule: the whole array read and one page query with a clause
+    per entry. The entries are not bounded to tens. Done ones leave only at the first claim of a
+    run over skipped pages, which the admin settings stop offering once none is left not done, and
+    `over_cap` ones leave at most 100 per opted-in run. With every entry done, the query finds no
+    match and checks every clause.
+  - "The entries are non-empty" is cheap but wrong: once every skipped page has been saved, the
+    notice stays forever and nothing removes the entries. Keeping a stored flag exact needs the
+    save path to remove entries, rejected above.
+  - Where the admin never runs the opt-in, the notice would never clear, and a notice every reader
+    sees on every page with nothing to do about it teaches them to ignore the coverage notice too.
+  The coverage notice keeps the gap that matters to readers: a partial index, which can miss most
+  of the wiki.
 
 ### Decision: recognize permalink (`/{id}`) and same-wiki absolute-URL link targets
 
