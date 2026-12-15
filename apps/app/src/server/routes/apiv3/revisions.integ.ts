@@ -105,8 +105,8 @@ describe('GET /revisions — returned revisions must belong to the access-checke
       creator: otherUser._id,
       lastUpdateUser: otherUser._id,
     });
-    // Created after the private page: a multi-id page lookup returns the
-    // older document first, so this is the decoy that pairs with it.
+    // Must be created after the private page: of two ids matched at once,
+    // MongoDB yields the older document, and that has to be the private one.
     const laterAccessiblePage = await Page.create({
       path: LATER_ACCESSIBLE_PATH,
       grant: PageGrant.GRANT_PUBLIC,
@@ -157,11 +157,7 @@ describe('GET /revisions — returned revisions must belong to the access-checke
 
   afterAll(async () => {
     await prisma.revisions.deleteMany({
-      where: {
-        pageId: {
-          in: [accessiblePageId, privatePageId, laterAccessiblePageId],
-        },
-      },
+      where: { pageId: { in: [accessiblePageId, privatePageId] } },
     });
     await crowi.models.Page.deleteMany({ path: { $in: ALL_PATHS } });
     await crowi.models.User.deleteMany({
