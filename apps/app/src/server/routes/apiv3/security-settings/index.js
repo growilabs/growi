@@ -756,11 +756,14 @@ export const setup = (crowi) => {
           ),
         },
         googleOAuth: {
+          // Only return the editable database values, not deployment credentials.
           googleClientId: await configManager.getConfig(
             'security:passport-google:clientId',
+            ConfigSource.db,
           ),
           googleClientSecret: await configManager.getConfig(
             'security:passport-google:clientSecret',
+            ConfigSource.db,
           ),
           isSameEmailTreatedAsIdenticalUser: await configManager.getConfig(
             'security:passport-google:isSameEmailTreatedAsIdenticalUser',
@@ -1686,9 +1689,11 @@ export const setup = (crowi) => {
         const securitySettingParams = {
           googleClientId: await configManager.getConfig(
             'security:passport-google:clientId',
+            ConfigSource.db,
           ),
           googleClientSecret: await configManager.getConfig(
             'security:passport-google:clientSecret',
+            ConfigSource.db,
           ),
           isSameEmailTreatedAsIdenticalUser: await configManager.getConfig(
             'security:passport-google:isSameEmailTreatedAsIdenticalUser',

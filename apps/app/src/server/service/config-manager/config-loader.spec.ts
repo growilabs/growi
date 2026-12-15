@@ -1,7 +1,13 @@
-import type { RawConfigData } from '@growi/core/dist/interfaces';
+import { ConfigSource, type RawConfigData } from '@growi/core/dist/interfaces';
 
 import type { ConfigKey, ConfigValues } from './config-definition';
 import { ConfigLoader } from './config-loader';
+import { ConfigManager } from './config-manager';
+
+const debug = vi.hoisted(() => vi.fn());
+vi.mock('~/utils/logger', () => ({
+  default: () => ({ debug }),
+}));
 
 const mockExec = vi.fn();
 const mockFind = vi.fn().mockReturnValue({ exec: mockExec });
@@ -84,6 +90,65 @@ describe('ConfigLoader', () => {
           await configLoader.loadFromDB();
         expect(config['app:referrerPolicy'].value).toBe(null);
       });
+    });
+  });
+
+  describe('Google OAuth environment configuration', () => {
+    const idKey = 'security:passport-google:clientId';
+    const secretKey = 'security:passport-google:clientSecret';
+    const enabledKey = 'security:passport-google:isEnabled';
+
+    beforeEach(() => {
+      vi.stubEnv('OAUTH_GOOGLE_CLIENT_ID', 'test-google-id');
+      vi.stubEnv('OAUTH_GOOGLE_CLIENT_SECRET', 'test-google-secret');
+      mockExec.mockResolvedValue([]);
+    });
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it('loads both credentials as fallbacks without enabling Google sign-in', async () => {
+      const manager = new ConfigManager();
+      await manager.loadConfigs();
+
+      expect(manager.getConfig(idKey)).toBe('test-google-id');
+      expect(manager.getConfig(secretKey)).toBe('test-google-secret');
+      expect(manager.getConfig(enabledKey)).toBe(false);
+      expect(manager.getConfig(idKey, ConfigSource.db)).toBeUndefined();
+      expect(manager.getConfig(secretKey, ConfigSource.db)).toBeUndefined();
+      expect(manager.getManagedEnvVars().OAUTH_GOOGLE_CLIENT_SECRET).toBe(
+        '***',
+      );
+    });
+
+    it('keeps existing database settings ahead of environment values', async () => {
+      mockExec.mockResolvedValue([
+        { key: idKey, value: JSON.stringify('stored-google-id') },
+        { key: secretKey, value: JSON.stringify('stored-google-secret') },
+      ]);
+      const manager = new ConfigManager();
+      await manager.loadConfigs();
+
+      expect(manager.getConfig(idKey)).toBe('stored-google-id');
+      expect(manager.getConfig(secretKey)).toBe('stored-google-secret');
+    });
+
+    it('logs configured environment variable names, not their values', async () => {
+      await configLoader.loadFromEnv();
+
+      expect(debug).toHaveBeenCalledWith(
+        {
+          configuredEnvVars: expect.arrayContaining([
+            'OAUTH_GOOGLE_CLIENT_ID',
+            'OAUTH_GOOGLE_CLIENT_SECRET',
+          ]),
+        },
+        'loadFromEnv',
+      );
+      expect(JSON.stringify(debug.mock.calls)).not.toContain(
+        'test-google-secret',
+      );
     });
   });
 

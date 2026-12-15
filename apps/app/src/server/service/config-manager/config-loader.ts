@@ -11,6 +11,7 @@ const logger = loggerFactory('growi:service:ConfigLoader');
 export class ConfigLoader implements IConfigLoader<ConfigKey, ConfigValues> {
   async loadFromEnv(): Promise<RawConfigData<ConfigKey, ConfigValues>> {
     const envConfig = {} as RawConfigData<ConfigKey, ConfigValues>;
+    const configuredEnvVars: string[] = [];
 
     for (const [key, metadata] of Object.entries(CONFIG_DEFINITIONS)) {
       let configValue = metadata.defaultValue;
@@ -18,6 +19,7 @@ export class ConfigLoader implements IConfigLoader<ConfigKey, ConfigValues> {
       if (metadata.envVarName != null) {
         const envVarValue = process.env[metadata.envVarName];
         if (envVarValue != null) {
+          configuredEnvVars.push(metadata.envVarName);
           configValue = this.parseEnvValue(
             envVarValue,
             typeof metadata.defaultValue,
@@ -31,7 +33,7 @@ export class ConfigLoader implements IConfigLoader<ConfigKey, ConfigValues> {
       };
     }
 
-    logger.debug({ envConfig }, 'loadFromEnv');
+    logger.debug({ configuredEnvVars }, 'loadFromEnv');
 
     return envConfig;
   }

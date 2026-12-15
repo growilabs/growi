@@ -980,13 +980,16 @@ export const CONFIG_DEFINITIONS = {
   }),
   'security:passport-google:clientId': defineConfig<NonBlankString | undefined>(
     {
+      envVarName: 'OAUTH_GOOGLE_CLIENT_ID',
       defaultValue: undefined,
     },
   ),
   'security:passport-google:clientSecret': defineConfig<
     NonBlankString | undefined
   >({
+    envVarName: 'OAUTH_GOOGLE_CLIENT_SECRET',
     defaultValue: undefined,
+    isSecret: true,
   }),
   'security:passport-google:isSameUsernameTreatedAsIdenticalUser':
     defineConfig<boolean>({
