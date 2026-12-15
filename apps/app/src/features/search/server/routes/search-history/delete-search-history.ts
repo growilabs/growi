@@ -55,6 +55,7 @@ export const deleteSearchHistoryHandlersFactory = (
     // @ts-ignore
     accessTokenParser([SCOPE.WRITE.FEATURES.PAGE], { acceptLegacy: true }),
     loginRequired,
+    // No excludeReadOnlyUser: this changes only the user's own histories, not page content (see search-history design.md).
     ...validator,
     apiV3FormValidator,
     // No addActivity: the search API already records ACTION_SEARCH_PAGE (see search-history design.md).

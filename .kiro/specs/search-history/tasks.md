@@ -188,5 +188,5 @@
 ## Implementation Notes
 - 7.1: `useSWRxSearchHistories` は全件をキャッシュに持ち、10 件への切り詰めは SearchModal（8.1）で `SEARCH_HISTORY_DISPLAY_LIMIT` を使って行う。`isEnabled` には SearchModal の `isSearchHistoryEnabled`（ログインの有無と表示中のページから決めた値）を渡す
 - 7.1: 戻り値は現在 `SWRResponse`。10.3 で `remove` を足すときに design の `SWRResponseWithUtils` に切り替える
-- 10.2: `nextHighlightedIndexAfterDelete` の第 1 引数は null を取らない。11.1 の `handleDelete` は、ハイライトが無いときは呼ばずに済ませる。11 件目が繰り上がる場合は、呼び出し側が `remainingCount` に `min(全件数 - 1, SEARCH_HISTORY_DISPLAY_LIMIT)` を渡すので、11.1 のテストで確かめる
+- 10.2: 11 件目が繰り上がる場合は、呼び出し側が `remainingCount` に `min(全件数 - 1, SEARCH_HISTORY_DISPLAY_LIMIT)` を渡すので、11.1 のテストで確かめる
 - 11.3: ローカルでは lint が green、開発サーバで「ボタンで消した履歴がモーダルを開き直しても出ず、一覧 API にも含まれない」ことと Delete キーでの削除を確認した。`pnpm run test` は検索履歴と関係のないファイル（ES・vault・ファイル走査のタイムアウトなど）が並列実行の負荷で落ち、単独の再実行で大半が通った。`build:server` は devcontainer の既知の postbuild ENOENT で失敗した。テストと build の最終判断は PR の CI に任せる
