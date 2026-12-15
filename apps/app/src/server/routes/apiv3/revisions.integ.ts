@@ -105,8 +105,9 @@ describe('GET /revisions — returned revisions must belong to the access-checke
       creator: otherUser._id,
       lastUpdateUser: otherUser._id,
     });
-    // Must be created after the private page: of two ids matched at once,
-    // MongoDB yields the older document, and that has to be the private one.
+    // Created after the private page so that an unsorted findOne over both
+    // ids tends to yield the private one (natural order, not guaranteed),
+    // which is what made the pre-fix leak observable.
     const laterAccessiblePage = await Page.create({
       path: LATER_ACCESSIBLE_PATH,
       grant: PageGrant.GRANT_PUBLIC,
