@@ -90,9 +90,13 @@ describe('change-proposal admin settings routes', () => {
       where: { ip: TEST_IP, endpoint: MOUNT_PATH },
     });
 
-  // A refused update leaves only the attempt row, never the settings update action.
-  const expectOnlyAnUnsettledAttempt = async () => {
-    await vi.waitFor(
+  // The attempt row is written by a fire-and-forget finalizer after the
+  // response is sent (register-failsafe-finalizer.ts), so a test that
+  // triggers one must wait for it to land before finishing -- otherwise it
+  // can arrive during a later test's own window, after that test's
+  // `beforeEach` has already cleared the fixture (see #12516).
+  const waitForAnActivityToLand = () =>
+    vi.waitFor(
       async () => {
         if ((await activities()).length === 0) {
           throw new Error('no activity yet');
@@ -100,6 +104,10 @@ describe('change-proposal admin settings routes', () => {
       },
       { timeout: 5000, interval: 50 },
     );
+
+  // A refused update leaves only the attempt row, never the settings update action.
+  const expectOnlyAnUnsettledAttempt = async () => {
+    await waitForAnActivityToLand();
     await sleep(ABSENCE_WAIT_MS);
     expect((await activities()).map((row) => row.action)).toEqual([
       SupportedAction.ACTION_UNSETTLED,
@@ -362,6 +370,10 @@ describe('change-proposal admin settings routes', () => {
 
       expect(res.status).toBe(400);
       expect((await get()).body.settings).toEqual(before);
+      // Every case here is an authenticated 400, so each one writes its own
+      // ACTION_UNSETTLED attempt row; wait for it so it cannot leak into a
+      // later test (see waitForAnActivityToLand above).
+      await waitForAnActivityToLand();
     });
 
     it('records only an unsettled attempt for an invalid update', async () => {
