@@ -19,7 +19,7 @@
 ### Non-Goals
 
 - DCR、OIDC、認可コードとリフレッシュトークン以外の方式、MCP クライアントからの失効の入口。
-- 管理者による連携の一覧・失効、接続できるクライアントの限定、ツールごとの ON/OFF、書き込みのスコープ。
+- 管理者による連携の一覧・失効、接続できるクライアントの限定、ツールごとの ON/OFF、「ページの閲覧」以外のスコープの発行。
 - ブラウザの中から直接つなぐ MCP クライアントへの対応（CORS の応答ヘッダー）。`remote-mcp-server-route` の Non-Goal と同じである。claude.ai の Office アドインは、これに当たるので接続できない。
 - サイト URL がパスを含む構成（`https://example.com/wiki`）。GROWI は、サブパスでの配信に対応していない（research.md の「サイト URL がパスを含む場合」）。
 - 外向きの通信にプロキシが要る環境でのクライアントの確認。GROWI に外向きのプロキシの設定が無い。
@@ -38,7 +38,7 @@
 - Activity のアクション 6 つ、カテゴリ `Oauth`、スナップショットの項目 2 つ（`oauthClientName`、`oauthClientId`）。
 - `features/mcp-server` の次の部分（`remote-mcp-server-route` から引き継ぐ）:
   - 認証の差し込み口の中身（`routes/mcp/auth/index.ts` の `mcpAuth` の 2 つの関数）。
-  - `MCP_REQUIRED_SCOPES` の値と型。MCP 専用のスコープの定義。
+  - 認可サーバーが発行できるスコープの一覧（`MCP_ISSUABLE_SCOPES`）と、ツールごとのスコープの判定（ツールの宣言の `requiredScopes`、`resolveRequiredScopes`）。`MCP_REQUIRED_SCOPES` は、値を変えず、「接続のときに求めるスコープ」として使う。
   - MCP エンドポイントについてのメタデータ（`/.well-known/oauth-protected-resource`）。
   - `ProtectedResource` の中身（`mcpProtectedResource`）。
 - ログイン後の戻り先が Express だけが受けるパスのときの、ログイン画面の遷移の方法。
@@ -68,7 +68,7 @@
 
 - `verifyAccessToken` の戻り値の型、または「有効」の条件（期限、連携の存在、利用者の状態、宛先）の変更。
 - `ProtectedResource` の型の変更。
-- スコープの値（`mcp:read`）の変更、スコープの追加、スコープどうしの包含関係の導入。
+- 発行できるスコープ（`MCP_ISSUABLE_SCOPES`）の追加、ツールの `requiredScopes` の変更、スコープどうしの包含関係（`read:features:*` などのワイルドカード）の導入。
 - `mcpAuth` が成功の結果の `extra` に入れるキー（`oauthGrantId`）の変更。
 - 発行トークンの有効期間、猶予の長さの変更。
 
@@ -149,7 +149,7 @@ graph TB
 - **Selected pattern**: 認可サーバー（`features/oauth-server`）と、リソースサーバー（`features/mcp-server`）を、OAuth の役割の分け方どおりに 2 つの feature に分ける。認可サーバーは、守る対象を `ProtectedResource` として引数で受け取る。組み立ては、マウントする場所（`express-init.js` と `server/routes/index.js`）で行う。
 - **Domain boundaries**:
   - 「このトークンは誰の、何を許されたものか」を決めるのは `verifyAccessToken` だけである。
-  - 「このリクエストを MCP エンドポイントが受けてよいか」（要求スコープを満たすか、どの応答を返すか）を決めるのは `mcpAuth` だけである。
+  - 「このリクエストを MCP エンドポイントが受けてよいか」（呼び出されたツールが必要とするスコープを満たすか、どの応答を返すか）を決めるのは `mcpAuth` だけである。ツールがどのスコープを必要とするかは、ツールの宣言が持つ。
   - 「このクライアントは名乗るとおりのものか」を決めるのは `ClientResolver` だけである。
 - **Existing patterns preserved**: セッションより前に置くルーターの作り（完全一致、動かない状態では `next()`、自分でメンテナンスモードと IP 単位の回数を扱う）、Prisma のモデルと migration、条件つきの更新、`activity-recording` の並び、フレームワークの包みから中身を関数として取り出す規約。
 - **New components rationale**: 下の Components 表を参照。
@@ -242,10 +242,11 @@ features/oauth-server/                       # 新設。features/mcp-server を�
 
 features/mcp-server/                         # 既存。下記のファイルを足す・変える
 ├── interfaces/
-│   └── mcp-scopes.ts                        # 新規: MCP_SCOPE_READ（'mcp:read'）、buildMcpEndpointUrl、メタデータのパスの定数
+│   └── mcp-endpoint.ts                      # 新規: buildMcpEndpointUrl、メタデータのパスの定数
 ├── server/
 │   ├── services/
-│   │   ├── mcp-protected-resource.ts        # 新規: mcpProtectedResource（ProtectedResource の中身）
+│   │   ├── mcp-protected-resource.ts        # 新規: mcpProtectedResource（ProtectedResource の中身）、MCP_ISSUABLE_SCOPES
+│   │   ├── resolve-required-scopes.ts       # 新規: リクエストの本文から、必要なスコープを得る（純粋な関数）
 │   │   └── protected-resource-metadata.ts   # 新規: メタデータと、その URL の組み立て（純粋な関数）
 │   └── routes/
 │       ├── protected-resource-metadata/
@@ -265,7 +266,8 @@ migrations/
 
 - `features/mcp-server/server/routes/mcp/auth/index.ts` — `mcpAuth` の 2 つの関数を、新しい実装に差し替える。
 - `features/mcp-server/server/routes/mcp/auth/access-token-authenticator.ts`、`auth-failure-response.ts` と、それぞれのテスト — 削除する。
-- `features/mcp-server/server/services/required-scopes.ts` — 値を `[MCP_SCOPE_READ]` に替える。型は、既存の API 用の `Scope` ではなく、文字列になる。
+- `features/mcp-server/server/services/mcp-tools/types.ts` と、2 本のツールの宣言 — `McpToolDeclaration` に `requiredScopes` を足し、2 本とも `[SCOPE.READ.FEATURES.PAGE]` にする。
+- `features/mcp-server/server/services/required-scopes.ts` — 値は変えない。入口での判定には使わなくなり、401 の応答で示す「接続のときに求めるスコープ」として使う。
 - `features/mcp-server/server/routes/mcp/index.exclusive.integ.ts` — トークンの用意を、`issue-test-grant` に替える。401 の検証を、理由ごとの応答に合わせる。
 - `features/mcp-server/client/admin/McpSettings.tsx` — URL の組み立てを `buildMcpEndpointUrl` に替える（メタデータと同じ値にする）。
 - `server/crowi/express-init.js` — MCP のルーターのマウントの直後に、MCP エンドポイントについてのメタデータのルーターと、認可サーバーのセッションより前のルーターをマウントする。
@@ -287,8 +289,8 @@ migrations/
 - `apps/app/package.json` — `request-filtering-agent` を `dependencies` に足す。
 - `.kiro/specs/remote-mcp-server-route/design.md` — この spec が引き継ぐ部分の持ち主を、同 spec の側でもはっきりさせる。同 spec はリリース前なので、amend spec は作らない。
   - McpAuth の節と File Structure を、差し替え後の事実に合わせる（暫定の認証の記述を消す）。
-  - 同 spec の「This Spec Owns」から、この spec が引き継いだ部分を外し、「Out of Boundary」へ移して、この spec を持ち主として示す: 認証の差し込み口の中身（`mcpAuth` の 2 つの関数）、`MCP_REQUIRED_SCOPES` の値と型。`McpAuth` の型と、ルーターの処理の順は、同 spec の持ち物のままである。
-  - 同 spec の「Revalidation Triggers」に、この spec の側の変更で、同 spec の再確認を要するものを足す: `verifyAccessToken` の戻り値と「有効」の条件、`ProtectedResource` の型、スコープの値、`extra` のキー（`oauthGrantId`）。内容は、この spec の Revalidation Triggers と対にする。
+  - 同 spec の「This Spec Owns」から、この spec が引き継いだ部分を外し、「Out of Boundary」へ移して、この spec を持ち主として示す: 認証の差し込み口の中身（`mcpAuth` の 2 つの関数）、スコープの判定の場所（入口からツールの呼び出しごとへ）。ツールの宣言の型に `requiredScopes` が加わることを、同 spec の McpToolDeclaration の節に書く。`McpAuth` の型と、ルーターの処理の順は、同 spec の持ち物のままである。
+  - 同 spec の「Revalidation Triggers」に、この spec の側の変更で、同 spec の再確認を要するものを足す: `verifyAccessToken` の戻り値と「有効」の条件、`ProtectedResource` の型、発行できるスコープ、`extra` のキー（`oauthGrantId`）。内容は、この spec の Revalidation Triggers と対にする。
 - `.kiro/specs/activity-log-snapshot/design.md` — スナップショットの種類の一覧に、`OauthGrantSnapshot` を足す。項目の追加は、`emoji`、`reviewChannel` と同じ手順に従うもので、同 spec の約束は変えない。
 - `.kiro/specs/remote-mcp-server/roadmap.md` — 未決 1 と 2 を決定済みにする。
 
@@ -383,8 +385,9 @@ flowchart TD
 | 1.1, 1.2, 1.3 | MCP エンドポイントについてのメタデータ | ProtectedResourceMetadataRoute、McpProtectedResource | `buildProtectedResourceMetadata` | 接続の流れ |
 | 1.4, 1.5, 1.6, 1.7 | 認可サーバーのメタデータ | OAuthPreSessionRouter、AuthorizationServerMetadata | `buildAuthorizationServerMetadata` | 接続の流れ |
 | 1.8, 1.9, 1.10 | 動かない状態では出さない、再起動なしで切り替わる | OAuthPreSessionRouter、ProtectedResourceMetadataRoute | `ProtectedResource.isAvailable` | — |
-| 2.1 | 有効なアクセストークンで利用者を得る | OAuthTokenAuthenticator、TokenService | `verifyAccessToken` | 接続の流れ |
-| 2.2, 2.3, 2.6, 2.7 | 理由ごとの 401 / 403 とヘッダー | OAuthChallengeResponse | `respondAuthFailure` | — |
+| 2.1 | 有効なアクセストークンで利用者を得て、スコープを満たすツールを実行する | OAuthTokenAuthenticator、TokenService | `verifyAccessToken`、`resolveRequiredScopes` | 接続の流れ |
+| 2.2, 2.3, 2.7 | 理由ごとの 401 とヘッダー | OAuthChallengeResponse | `respondAuthFailure` | — |
+| 2.6 | ツールが必要とするスコープが足りないときの 403 | OAuthTokenAuthenticator、OAuthChallengeResponse | `resolveRequiredScopes`、`McpToolDeclaration.requiredScopes` | — |
 | 2.4, 2.5 | 手動発行のトークン、リフレッシュトークン、認可コードを受け付けない | TokenService、OAuthToken | アクセストークンのハッシュの項目だけを検索する | — |
 | 2.8, 2.9, 2.10 | ヘッダー以外のトークン、セッションだけ、ゲスト | OAuthTokenAuthenticator | `extractBearerToken` だけを見る | — |
 | 2.11 | 閲覧専用の利用者を受け付ける | OAuthTokenAuthenticator | 閲覧専用を判定しない | — |
@@ -431,7 +434,7 @@ flowchart TD
 | 8.5 | 利用者の削除 | GrantService | `revokeAllGrantsOfUser` | — |
 | 8.6 | 閲覧専用への変更 | OAuthTokenAuthenticator | 閲覧専用を判定しない | — |
 | 8.7 | メンテナンスモード | OAuthPreSessionRouter、AuthorizeRouter | 503 / メンテナンスの画面 | — |
-| 8.8 | MCP の読み取りスコープ以外を許可しない | AuthorizeRequestEvaluator、McpProtectedResource | `ProtectedResource.scopes` | — |
+| 8.8 | 発行できるスコープ以外を許可しない | AuthorizeRequestEvaluator、McpProtectedResource | `ProtectedResource.scopes` | — |
 | 9.1, 9.2 | トークンの入口の失敗だけを数える | TokenEndpoint | `consumeIpPoints` | — |
 | 9.3 | 未ログインのサインインの求め | AuthorizeRouter | ログインより前に取得しない。グローバルの回数制限 | サインインの求めの検証 |
 | 9.4 | 認可サーバーの案内の回数制限 | OAuthPreSessionRouter、ProtectedResourceMetadataRoute | `consumeIpPoints` | — |
@@ -448,7 +451,7 @@ flowchart TD
 | 11.5 | ログイン後の戻り先を保つ | LoginForm | `navigateAfterLogin` | — |
 | 11.6 | route のツールなどを変えない | （変更なし） | `McpAuth` の型を保つ | — |
 | 11.7 | 動かない状態で外部の部品を読み込まない | ClientResolver | 動的な読み込み、drift spec | — |
-| 11.8 | 発行画面に MCP のスコープを出さない | McpScopes | `@growi/core` の `SCOPE` に足さない | — |
+| 11.8 | 既存のスコープの定義と発行画面を変えない | McpProtectedResource | `@growi/core` の `SCOPE` を読むだけで、変えない | — |
 
 ## Components and Interfaces
 
@@ -468,7 +471,7 @@ flowchart TD
 | ConnectedApps | UI | ユーザー設定の画面の節 | 7.1, 7.2, 7.9 | ConnectedAppsApi (P0) | — |
 | OAuthActivity | Service | Activity の記録 | 10.1〜10.3, 10.5, 10.8 | `createActivity` (P0) | Service |
 | ActivityDefinitions | Interface | アクション、カテゴリ、スナップショットの型 | 10.4, 10.6, 10.9 | — | — |
-| OAuthTokenAuthenticator | MCP route | 発行トークンで利用者を得る | 2.1, 2.8〜2.12, 8.6 | `verifyAccessToken` (P0) | Service |
+| OAuthTokenAuthenticator | MCP route | 発行トークンで利用者を得て、ツールが必要とするスコープを確かめる | 2.1, 2.6, 2.8〜2.12, 8.6 | `verifyAccessToken` (P0)、`resolveRequiredScopes` (P0) | Service |
 | OAuthChallengeResponse | MCP route | 理由ごとの応答 | 2.2, 2.3, 2.6, 2.7 | `buildProtectedResourceMetadataUrl` (P0) | Service |
 | ProtectedResourceMetadataRoute | MCP route | MCP エンドポイントについてのメタデータ | 1.1, 1.2, 1.3, 1.8, 9.4 | `mcpProtectedResource` (P0) | API |
 | LoginForm（変更） | UI | Express だけが受ける戻り先へ、読み込み直しで移る | 4.1, 4.2, 11.5 | `isExpressExclusivePath` (P0) | — |
@@ -504,19 +507,37 @@ export type ProtectedResource = {
 ```
 
 ```typescript
-// features/mcp-server/interfaces/mcp-scopes.ts
-export const MCP_SCOPE_READ = 'mcp:read';
-
+// features/mcp-server/interfaces/mcp-endpoint.ts
 // サイト URL（末尾のスラッシュなし）から、MCP エンドポイントの URL を作る。
 // 管理画面の表示・メタデータ・resource の検証が、この 1 つの関数を使う
 export const buildMcpEndpointUrl: (siteUrl: string) => string;
 
 // features/mcp-server/server/services/mcp-protected-resource.ts
+// 認可サーバーが発行できるスコープ。初回リリースは read:features:page の 1 つ
+export const MCP_ISSUABLE_SCOPES: readonly OAuthScopeDeclaration[];
 export const mcpProtectedResource: ProtectedResource;
+
+// features/mcp-server/server/services/mcp-tools/types.ts（既存の型に足す）
+export type McpToolDeclaration<TInput, TOutput> = {
+  // このツールの呼び出しに、連携が許可されていなければならないスコープ。すべて要る
+  readonly requiredScopes: readonly Scope[];
+  // …既存の項目
+};
+
+// features/mcp-server/server/services/resolve-required-scopes.ts
+// JSON-RPC の本文が、宣言にあるツールの tools/call のとき、そのツールの requiredScopes を返す。
+// それ以外（initialize、tools/list、宣言に無いツール、形の崩れた本文）は、空の配列を返す
+export const resolveRequiredScopes: (
+  body: unknown,
+  declarations: readonly AnyMcpToolDeclaration[],
+) => readonly Scope[];
 ```
 
-- `mcpProtectedResource.isAvailable` は `isMcpAvailable` である。`getResourceUrl` は、`growiInfoService.getSiteUrl()` と `buildMcpEndpointUrl` で作る。`scopes` は `mcp:read` の 1 つである。
-- スコープの名前を `mcp:read` にした理由: 既存の API 用のスコープ（`read:features:page` など）は、`@growi/core` の `SCOPE` に定義され、個人設定の発行画面に並ぶ。MCP のスコープは、そこに足さず、形も変えて、別のものであることを名前で示す（11.8）。書き込みのスコープを足すときは、`mcp:write` を同じ場所に足す。
+- `mcpProtectedResource.isAvailable` は `isMcpAvailable` である。`getResourceUrl` は、`growiInfoService.getSiteUrl()` と `buildMcpEndpointUrl` で作る。`scopes` は `MCP_ISSUABLE_SCOPES` である。
+- スコープは、既存のスコープ（`@growi/core` の `SCOPE`）の値を使う。MCP 専用のスコープは定義しない（research.md の Decision「既存のスコープを使い、ツールごとに判定する」）。`SCOPE` の定義と、個人設定の発行画面は変えない（11.8）。
+- `MCP_ISSUABLE_SCOPES` は、ツールの宣言から自動では作らず、明示して書く。ツールを足しただけで、発行できるスコープが増えることを防ぐ。次の 2 つを、テストで確かめる: どのツールの `requiredScopes` も `MCP_ISSUABLE_SCOPES` に含まれる。`MCP_REQUIRED_SCOPES` も含まれる。
+- スコープの比較は、文字列の一致で行う。既存のスコープのワイルドカード（`read:features:*`）と、「`write` は `read` を含む」の扱いは持ち込まない。発行できるスコープに、ワイルドカードを入れない。
+- `resolveRequiredScopes` は、SDK を読み込まない。ルーターが SDK に渡す前の、解析済みの本文（`req.body`）を見る。ツールの宣言は、SDK を型としてだけ読み込んでいるので、認証の層から読んでも、`remote-mcp-server-route` の「軽い層から SDK に届かない」約束は保たれる。
 - 発行元（issuer）は、サイト URL そのものである。認可サーバーは、`growiInfoService.getSiteUrl()` から自分で得る。
 
 #### AuthorizationServerMetadata
@@ -1211,9 +1232,11 @@ export const mcpAuth: McpAuth = {
 
 1. `extractBearerToken(req.headers.authorization)` でトークンを得る。無ければ `missing_token`（2.2、2.8、2.9、2.10）。
 2. `verifyAccessToken(token, { resource: mcpProtectedResource.getResourceUrl() })` を呼ぶ。無効なら `invalid_token`（2.3、2.4、2.5、2.12）。
-3. 得たスコープが、`MCP_REQUIRED_SCOPES` をすべて含むことを確かめる。含まなければ `insufficient_scope`（2.6）。
+3. `resolveRequiredScopes(req.body, MCP_TOOL_DECLARATIONS)` で、このリクエストに必要なスコープを得る。得たトークンのスコープが、それをすべて含むことを確かめる。含まなければ `insufficient_scope`（2.6）。ツールの呼び出しでないリクエスト（`initialize`、`tools/list` など）は、必要なスコープが無いので、有効なトークンであれば通る。
 4. `{ authenticated: true, user, extra: { oauthGrantId } }` を返す（2.1）。
 
+- スコープを、入口で一律に確かめない理由: 入口の条件は 1 つしか書けないので、必要なスコープの違うツールが増えると、どれかのツールに合わなくなる。ツールごとに確かめれば、ツールを足しても、この関数と入口は変わらない。
+- `tools/list` は、トークンのスコープによらず、すべてのツールを返す（`remote-mcp-server-route` の Requirement 3.9 のまま）。使えないツールは、呼び出したときに 403 になる。
 - 閲覧専用かどうかは判定しない（2.11、8.6）。
 - 成功の結果の `extra` に入れるキーは、`oauthGrantId`（連携の ID、文字列）の 1 つである。この spec では、読む側は無い。書き込みを伴うツールを足す spec が、連携ごとの判定に使える。
 
@@ -1221,12 +1244,12 @@ export const mcpAuth: McpAuth = {
 
 | 理由 | 状態 | `WWW-Authenticate` |
 |---|---|---|
-| `missing_token` | 401 | `Bearer resource_metadata="<URL>", scope="mcp:read"` |
-| `invalid_token` | 401 | `Bearer error="invalid_token", resource_metadata="<URL>", scope="mcp:read"` |
-| `insufficient_scope` | 403 | `Bearer error="insufficient_scope", scope="mcp:read", resource_metadata="<URL>"` |
+| `missing_token` | 401 | `Bearer resource_metadata="<URL>", scope="read:features:page"` |
+| `invalid_token` | 401 | `Bearer error="invalid_token", resource_metadata="<URL>", scope="read:features:page"` |
+| `insufficient_scope` | 403 | `Bearer error="insufficient_scope", scope="<呼び出されたツールが必要とするスコープ>", resource_metadata="<URL>"` |
 
 - `<URL>` は、`buildProtectedResourceMetadataUrl(siteUrl)` が返す、`/.well-known/oauth-protected-resource/_api/v3/mcp` の URL である。
-- `scope` は、`MCP_REQUIRED_SCOPES` を空白でつないだ値である。メタデータの `scopes_supported` と、同じ定数から作る。
+- 401 の `scope` は、`MCP_REQUIRED_SCOPES`（接続のときに求めるスコープ）を空白でつないだ値である。403 の `scope` は、`resolveRequiredScopes(req.body, MCP_TOOL_DECLARATIONS)` の結果を空白でつないだ値で、認証のときと同じ関数から得る。MCP クライアントは、この値を見て、利用者に追加の許可を求める（step-up）。メタデータの `scopes_supported` は、`MCP_ISSUABLE_SCOPES` から作る。
 - 本文は、これまでと同じ固定の JSON-RPC エラーである（`respondJsonRpcError` の `unauthorized` と `forbidden`）。理由の詳細を含めない（2.7）。
 - ヘッダーは、自分で組み立てる。SDK の `@modelcontextprotocol/express`（`requireBearerAuth`）と、`@modelcontextprotocol/server` の `bearerAuthChallengeResponse` は使わない。どちらも、認証の前に SDK を読み込むことになり、`remote-mcp-server-route` の「軽い層から SDK に届かない」約束と合わない。`requireBearerAuth` は、失敗のときに自分で応答を書いて終えるので、ルーターの IP 単位の計数とログも通らない（research.md の Decision「`@modelcontextprotocol/express` を使わない」）。形のずれは、テストの中で SDK の関数と突き合わせて防ぐ（Testing Strategy）。
 - リダイレクトしない（2.9）。
@@ -1275,7 +1298,7 @@ export const factory: (crowi: Crowi) => Router;
 - IP 単位の上限は、`maxRequests × usersPerIpProspection` である（1 分あたり、`/oauth/token` の失敗が 500 回、メタデータが 6,000 回）。`/oauth/token` の `maxRequests`（1 分あたり 5 回）は、連携単位の、更新の上限でもある（9.10）。claude.ai の利用者は、同じ送信元アドレスを共有するので、`usersPerIpProspection` を `/_api/v3/login` や MCP エンドポイントと同じ 100 にする。
 - 運用者は、既存の `API_RATE_LIMIT_*` の env で変えられる（9.5）。計数は `RateLimiterMongo` で、全インスタンスの合計である（9.6）。
 - `/oauth/authorize` は、グローバルの回数制限が、この設定で数える（利用者単位で 1 分あたり 30 回）。ログイン済みの利用者 1 人が起こせる、クライアントの文書の取得の回数を抑えるためである。確認の失敗はキャッシュしないので（3.11）、上限が無いと、1 人の利用者が、任意のホストへの取得を既定の上限（1 分あたり 500 回）まで起こせる。
-- well-known のパスは、`features/mcp-server/interfaces/mcp-scopes.ts`（MCP エンドポイントについてのメタデータの 2 本）と、`features/oauth-server/interfaces/paths.ts`（認可サーバーのメタデータ）の定数を読み込む。パスを 2 か所に書かない。
+- well-known のパスは、`features/mcp-server/interfaces/mcp-endpoint.ts`（MCP エンドポイントについてのメタデータの 2 本）と、`features/oauth-server/interfaces/paths.ts`（認可サーバーのメタデータ）の定数を読み込む。パスを 2 か所に書かない。
 
 ## Data Models
 
@@ -1438,7 +1461,9 @@ export const hashSecret: (secret: string) => string;
 - `PendingConsentStore`: 1 回しか取り出せない。利用者が違う、値が違う、期限切れは `null`。6 件目で最古が消える（4.14）。
 - `navigateAfterLogin`: `/oauth/authorize?…` は読み込み直し。次の戻り先は `router.push` のままであること: 英数字だけのページのパス、パーセントエンコードされた日本語のページのパス、クエリつきのページのパス、`/me#password_settings`。外部の URL は、読み込み直さない（11.5）。
 - `isExpressExclusivePath`: 一覧の各パスと `/oauth/authorize` に一致し、記号を含む通常のページのパスに一致しないこと。`isNextPageRoute` の既存のテストが、そのまま通ること。
-- `respondOAuthChallenge`: 理由ごとの状態とヘッダー（2.2、2.3、2.6）。
+- `respondOAuthChallenge`: 理由ごとの状態とヘッダー（2.2、2.3、2.6）。403 の `scope` が、呼び出されたツールの `requiredScopes` であること。
+- `resolveRequiredScopes`: 宣言にあるツールの `tools/call` は、そのツールの `requiredScopes`。`initialize`、`tools/list`、宣言に無いツール、配列の本文、形の崩れた本文は、空の配列（2.1、2.6）。
+- スコープの一覧の整合: どのツールの `requiredScopes` も、`MCP_REQUIRED_SCOPES` も、`MCP_ISSUABLE_SCOPES` に含まれること。
 - SDK との突き合わせ: `buildProtectedResourceMetadataUrl` の結果が、SDK の `getOAuthProtectedResourceMetadataUrl` と一致する。`buildProtectedResourceMetadata` の `resource`・`authorization_servers`・`scopes_supported` が、SDK の `buildOAuthProtectedResourceMetadata` と一致する。テストだけが SDK を読み込む。
 
 ### Integration Tests（MongoDB を使う）
