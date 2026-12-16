@@ -174,11 +174,10 @@ export const setup = (crowi) => {
       try {
         const user = await User.findUserByUsername(username);
 
-        // return email and apiToken
-        const { email, apiToken } = user;
+        // toObject() drops the email unless it is published; the owner always gets it
+        const { email } = user;
         const currentUser = user.toObject();
         currentUser.email = email;
-        currentUser.apiToken = apiToken;
 
         return res.apiv3({ currentUser });
       } catch (err) {
@@ -459,6 +458,38 @@ export const setup = (crowi) => {
       }
     },
   );
+
+  /**
+   * @swagger
+   *
+   *    /personal-setting/api-token:
+   *      get:
+   *        tags: [GeneralSetting]
+   *        security:
+   *          - cookieAuth: []
+   *        summary: /personal-setting/api-token
+   *        description: Get user api token
+   *        responses:
+   *          200:
+   *            description: user api token
+   *            content:
+   *              application/json:
+   *                schema:
+   *                  properties:
+   *                    apiToken:
+   *                      type: string
+   *                      description: api token (absent when not issued yet)
+   */
+  // No accessTokenParser: like PUT below, a credential is served to a session only
+  router.get('/api-token', loginRequiredStrictly, async (req, res) => {
+    try {
+      const user = await User.findById(req.user._id);
+      return res.apiv3({ apiToken: user.apiToken });
+    } catch (err) {
+      logger.error(err);
+      return res.apiv3Err('get-api-token-failed');
+    }
+  });
 
   /**
    * @swagger

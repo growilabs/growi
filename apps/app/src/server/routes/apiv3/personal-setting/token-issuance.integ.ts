@@ -25,7 +25,7 @@ vi.mock('~/server/middlewares/add-activity', () => ({
 
 const BASE_PATH = '/_api/v3/personal-setting';
 
-describe('token issuance APIs accept only session authentication', () => {
+describe('token credential APIs accept only session authentication', () => {
   // biome-ignore lint/suspicious/noImplicitAnyLet: the User model factory is untyped JS
   let User;
   let router: express.Router;
@@ -154,6 +154,77 @@ describe('token issuance APIs accept only session authentication', () => {
       const reloaded = await User.findById(user._id);
       expect(reloaded.apiToken).toEqual(expect.any(String));
       expect(reloaded.apiToken).not.toBe(apiTokenBefore);
+    });
+  });
+
+  describe('GET /api-token', () => {
+    it.each([
+      ['the api token read scope', [SCOPE.READ.USER_SETTINGS.API.API_TOKEN]],
+      ['the read wildcard', [SCOPE.READ.ALL]],
+    ])('rejects an access token with %s', async (_, scopes) => {
+      const user = await createUser();
+      const token = await issueToken(user._id, scopes);
+
+      const res = await request(buildApp())
+        .get(`${BASE_PATH}/api-token`)
+        .set('Authorization', `Bearer ${token}`);
+
+      expect(res.status).toBe(403);
+      expect(JSON.stringify(res.body)).not.toContain(user.apiToken);
+    });
+
+    it('rejects the api token itself', async () => {
+      const user = await createUser();
+
+      const res = await request(buildApp())
+        .get(`${BASE_PATH}/api-token`)
+        .set('Authorization', `Bearer ${user.apiToken}`);
+
+      expect(res.status).toBe(403);
+    });
+
+    it('returns the api token to a session user', async () => {
+      const user = await createUser();
+
+      const res = await request(buildApp(user)).get(`${BASE_PATH}/api-token`);
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ apiToken: user.apiToken });
+    });
+  });
+
+  describe('GET / carries no credentials', () => {
+    const expectNoCredentials = async (
+      res: request.Response,
+      userId: string,
+    ) => {
+      const { apiToken, password } = await User.findById(userId);
+      const body = JSON.stringify(res.body);
+      expect(body).not.toContain(apiToken);
+      expect(body).not.toContain(password);
+    };
+
+    it('GET / via an access token with the info read scope', async () => {
+      const user = await createUser();
+      const token = await issueToken(user._id, [SCOPE.READ.USER_SETTINGS.INFO]);
+
+      const res = await request(buildApp())
+        .get(BASE_PATH)
+        .set('Authorization', `Bearer ${token}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.currentUser.username).toBe(user.username);
+      await expectNoCredentials(res, user._id);
+    });
+
+    it('GET / for a session user', async () => {
+      const user = await createUser();
+
+      const res = await request(buildApp(user)).get(BASE_PATH);
+
+      expect(res.status).toBe(200);
+      expect(res.body.currentUser.username).toBe(user.username);
+      await expectNoCredentials(res, user._id);
     });
   });
 
