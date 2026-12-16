@@ -481,15 +481,10 @@ export const setup = (crowi) => {
    *                      type: string
    *                      description: api token (absent when not issued yet)
    */
-  // No accessTokenParser: like PUT below, a credential is served to a session only
-  router.get('/api-token', loginRequiredStrictly, async (req, res) => {
-    try {
-      const user = await User.findById(req.user._id);
-      return res.apiv3({ apiToken: user.apiToken });
-    } catch (err) {
-      logger.error(err);
-      return res.apiv3Err('get-api-token-failed');
-    }
+  // No accessTokenParser: like PUT below, a credential is served to a session only.
+  // Read it from req.user, not the DB: only a session's req.user carries apiToken.
+  router.get('/api-token', loginRequiredStrictly, (req, res) => {
+    return res.apiv3({ apiToken: req.user.apiToken });
   });
 
   /**
