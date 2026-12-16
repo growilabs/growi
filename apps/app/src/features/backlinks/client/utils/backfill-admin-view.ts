@@ -139,11 +139,14 @@ const showsProgressOf = (
 
 const skippedRunOf = (
   notIndexed: BackfillNotIndexedCounts | null,
+  offersResume: boolean,
 ): SkippedRunControl => {
   if (notIndexed == null) return { kind: 'none' };
-  return notIndexed.count > 0
-    ? { kind: 'start', offersIgnoreSizeCap: notIndexed.overCapCount > 0 }
-    : { kind: 'clear' };
+  if (notIndexed.count > 0) {
+    return { kind: 'start', offersIgnoreSizeCap: notIndexed.overCapCount > 0 };
+  }
+  // Clearing is a new run, so it would silently discard the position Resume continues from.
+  return { kind: offersResume ? 'none' : 'clear' };
 };
 
 /** The one state the admin settings show for the job, with the controls it offers. */
@@ -160,7 +163,7 @@ export const toBackfillAdminView = (
     controls:
       state.coverage === 'all' ? { ...controls, start: 'none' } : controls,
     skippedRun: offersSkippedRun
-      ? skippedRunOf(state.notIndexed)
+      ? skippedRunOf(state.notIndexed, controls.resume)
       : { kind: 'none' },
     notIndexedPages: notIndexedCount > 0 ? notIndexedCount : null,
     showsProgress: showsProgressOf(state, kind),

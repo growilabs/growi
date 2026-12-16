@@ -1248,7 +1248,8 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
     Resume never touch the entries, so they survive every later run (unlike `skippedPages`, which
     a new run resets), and the save and delete paths are not changed. So done entries leave
     only at the first claim of a run over skipped pages; the admin settings offer that run while
-    any entry is recorded, done or not, so the admin GET does not read done entries forever with
+    any entry is recorded, done or not (once every entry is done, only where no run can be resumed:
+    it is a new run and would discard the resumable one), so the admin GET does not read done entries forever with
     no way to remove them. One run at a time is the
     only writer, so there is no concurrent writer to lose an update to. The boot upsert inserts
     an empty array. An entry is about 97 bytes of BSON (its field names, two ObjectIds, the reason
@@ -1342,8 +1343,12 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
   | `stopped` | where it stopped (processed of `runTotal`) | Resume, or a new scope + Start |
   | `coverage: partial`, idle | "Some pages do not have backlinks yet", then a "Built" line ("Pages edited since `<coveredSince>`") and a "Not built" line ("About N pages edited before then"): each label names its row, and the row says what the date or count means | scope picker + Start |
   | `coverage: all`, no entry not done | "Backlinks are indexed for all pages (completed `<completedAt>`)" | none |
-  | any rest state above with entries recorded, every one done | its line as above | its controls as above, plus "Clear the records of skipped pages indexed since": a Start for skipped pages without the opt-in, whose first claim drops the done entries and which then completes with nothing to parse |
+  | `coverage: none`, `partial` or `all` above, idle, with entries recorded, every one done | its line as above | its controls as above, plus "Clear the records of skipped pages indexed since": a Start for skipped pages without the opt-in, whose first claim drops the done entries and which then completes with nothing to parse |
   | any rest state above with entries not done | its line as above, except at `coverage: all`, where the "all pages" line is replaced by "completed `<completedAt>`" without claiming every page; plus "N pages are not indexed" | its controls as above (none at `all`), plus Start for skipped pages, with the opt-in "also index pages over the size limit (at most 100 per run)" offered only while an `over_cap` entry is not done, and its help text that the server may pause for a few seconds per large page, and may restart where its memory is small, best run at a quiet time, and that pages over the size limit stay unindexed without it |
+
+  Beside Resume (`stopped`, or `failed` with no retry due) the clear control is not offered: it reads
+  as housekeeping, but as a new run it would discard the position Resume continues from. It shows
+  again once that run completes or is replaced.
 
   The "N pages are not indexed" line also shows while a run is active or waits to retry (4.12 has no
   condition on the run); only the controls for skipped pages wait for rest. A run over skipped pages

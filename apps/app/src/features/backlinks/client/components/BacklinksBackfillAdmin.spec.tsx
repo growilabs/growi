@@ -959,6 +959,26 @@ describe('BacklinksBackfillAdmin', () => {
         ).not.toBeInTheDocument();
       });
 
+      it('is not offered beside Resume', async () => {
+        mocks.apiv3Get.mockResolvedValue(
+          respondWith(
+            stateOf({
+              status: 'stopped',
+              processed: 40,
+              runTotal: 100,
+              notIndexed: notIndexedOf(0),
+            }),
+          ),
+        );
+
+        renderAdmin();
+
+        expect(
+          await screen.findByRole('button', { name: RESUME }),
+        ).toBeEnabled();
+        expect(button(CLEAR_SKIPPED)).not.toBeInTheDocument();
+      });
+
       it('keeps the line for all pages at coverage all', async () => {
         mocks.apiv3Get.mockResolvedValue(
           respondWith(stateOf({ ...ALL, notIndexed: notIndexedOf(0) })),

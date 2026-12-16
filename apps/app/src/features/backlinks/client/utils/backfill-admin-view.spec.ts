@@ -5,6 +5,7 @@ import type {
 import {
   type BackfillAdminView,
   type BackfillControls,
+  type SkippedRunControl,
   toBackfillAdminView,
 } from './backfill-admin-view';
 
@@ -148,6 +149,23 @@ const ACTIVE_STATES: ReadonlyArray<[string, Partial<BacklinksBackfillState>]> =
 
 // design.md, "Admin settings (what the admin sees)", the rows on recorded skipped pages.
 describe('toBackfillAdminView skipped pages', () => {
+  // Clearing is a new run, so it would discard the position Resume continues from.
+  it.each<[string, SkippedRunControl['kind']]>([
+    ['not started', 'clear'],
+    ['partial', 'clear'],
+    ['all', 'clear'],
+    ['stopped', 'none'],
+    ['failed with no retry due', 'none'],
+  ])('with every recorded entry done, %s: offers %s', (label, kind) => {
+    const overrides = new Map(REST_STATES).get(label);
+    const view = toBackfillAdminView(
+      stateOf({ ...overrides, notIndexed: notIndexed(0) }),
+    );
+
+    expect(view.skippedRun).toEqual({ kind });
+    expect(view.notIndexedPages).toBeNull();
+  });
+
   describe.each(REST_STATES)('at rest: %s', (_label, overrides) => {
     it('offers the run without the opt-in for entries not done and none over the cap', () => {
       const view = toBackfillAdminView(
@@ -170,15 +188,6 @@ describe('toBackfillAdminView skipped pages', () => {
         kind: 'start',
         offersIgnoreSizeCap: true,
       });
-    });
-
-    it('offers only to clear when every recorded entry is done', () => {
-      const view = toBackfillAdminView(
-        stateOf({ ...overrides, notIndexed: notIndexed(0) }),
-      );
-
-      expect(view.skippedRun).toEqual({ kind: 'clear' });
-      expect(view.notIndexedPages).toBeNull();
     });
 
     it('offers nothing when no entry is recorded', () => {
