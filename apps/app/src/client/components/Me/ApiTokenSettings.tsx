@@ -1,19 +1,32 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useEffect } from 'react';
 import { useTranslation } from 'next-i18next';
 
 import { apiv3Put } from '~/client/util/apiv3-client';
 import { toastError, toastSuccess } from '~/client/util/toastr';
-import { useSWRxPersonalSettings } from '~/stores/personal-settings';
+import { useSWRxApiToken } from '~/stores/personal-settings';
 
 export const ApiTokenSettings = React.memo((): JSX.Element => {
   const { t } = useTranslation();
-  const { data: personalSettingsData, mutate: mutateDatabaseData } =
-    useSWRxPersonalSettings();
+  const {
+    data: apiToken,
+    isLoading,
+    error,
+    mutate: mutateApiToken,
+  } = useSWRxApiToken();
+
+  useEffect(() => {
+    if (error != null) {
+      toastError(error);
+    }
+  }, [error]);
+
+  // "not issued" is a claim about the account, so it needs a successful response
+  const isNotIssued = !isLoading && error == null && apiToken == null;
 
   const submitHandler = useCallback(async () => {
     try {
       await apiv3Put('/personal-setting/api-token');
-      mutateDatabaseData();
+      mutateApiToken();
 
       toastSuccess(
         t('toaster.update_successed', {
@@ -24,7 +37,7 @@ export const ApiTokenSettings = React.memo((): JSX.Element => {
     } catch (err) {
       toastError(err);
     }
-  }, [mutateDatabaseData, t]);
+  }, [mutateApiToken, t]);
 
   return (
     <>
@@ -36,19 +49,18 @@ export const ApiTokenSettings = React.memo((): JSX.Element => {
           {t('Current API Token')}
         </label>
         <div className="col-md-6">
-          {personalSettingsData?.apiToken != null ? (
+          {apiToken != null && (
             <input
               data-testid="grw-api-settings-input"
               data-vrt-blackout
               className="form-control"
               type="text"
               name="apiToken"
-              value={personalSettingsData.apiToken}
+              value={apiToken}
               readOnly
             />
-          ) : (
-            <p>{t('page_me_apitoken.notice.apitoken_issued')}</p>
           )}
+          {isNotIssued && <p>{t('page_me_apitoken.notice.apitoken_issued')}</p>}
         </div>
       </div>
 
@@ -69,6 +81,7 @@ export const ApiTokenSettings = React.memo((): JSX.Element => {
             type="button"
             className="btn btn-primary text-nowrap"
             onClick={submitHandler}
+            disabled={isLoading}
           >
             {t('Update API Token')}
           </button>

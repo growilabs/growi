@@ -47,6 +47,14 @@ vi.mock('~/server/middlewares/login-required', () => ({
     },
 }));
 
+vi.mock('~/server/middlewares/add-activity', () => ({
+  generateAddActivityMiddleware:
+    () => (_req: Request, res: Response, next: NextFunction) => {
+      res.locals.activity = { _id: 'activity-id' };
+      next();
+    },
+}));
+
 describe('GET /usernames', () => {
   let app: express.Application;
   let crowi: Crowi;
@@ -538,5 +546,59 @@ describe('GET /usernames', () => {
     expect(new Set(response.body.mixedUsernames)).toEqual(
       new Set(['somejohnson']),
     );
+  });
+});
+
+describe('PUT /reset-password', () => {
+  let app: express.Application;
+  // biome-ignore lint/suspicious/noImplicitAnyLet: the User model factory is untyped JS
+  let User;
+  const createdUserIds: Types.ObjectId[] = [];
+
+  beforeAll(async () => {
+    const crowi = await getInstance();
+    User = crowi.models.User;
+    const { default: addCustomFunctionToResponse } = await import('./response');
+    addCustomFunctionToResponse(express);
+
+    const { setup } = await import('./users');
+    app = express();
+    app.use(express.json());
+    app.use('/', setup(crowi));
+  });
+
+  afterEach(async () => {
+    currentUser.value = null;
+    await User.deleteMany({ _id: { $in: createdUserIds } });
+    createdUserIds.length = 0;
+  });
+
+  it("returns the new password without the target user's credentials", async () => {
+    const admin = await User.create({
+      name: 'Reset Admin',
+      username: 'reset-admin',
+      email: 'reset-admin@example.com',
+      admin: true,
+    });
+    const target = await User.create({
+      name: 'Reset Target',
+      username: 'reset-target',
+      email: 'reset-target@example.com',
+    });
+    createdUserIds.push(admin._id, target._id);
+    await target.updateApiToken();
+    currentUser.value = admin;
+
+    const response = await request(app)
+      .put('/reset-password')
+      .send({ id: target._id });
+
+    expect(response.status).toBe(200);
+    expect(response.body.newPassword).toEqual(expect.any(String));
+    expect(response.body.user.username).toBe('reset-target');
+    const { apiToken, password } = await User.findById(target._id);
+    const body = JSON.stringify(response.body);
+    expect(body).not.toContain(apiToken);
+    expect(body).not.toContain(password);
   });
 });

@@ -39,6 +39,18 @@ export const useSWRxPersonalSettings = (
   );
 };
 
+export const useSWRxApiToken = (): SWRResponse<string | undefined, Error> => {
+  const isGuestUser = useIsGuestUser();
+
+  return useSWR(
+    !isGuestUser ? '/personal-setting/api-token' : null,
+    (endpoint) =>
+      apiv3Get<{ apiToken?: string }>(endpoint).then(
+        (response) => response.data.apiToken,
+      ),
+  );
+};
+
 /**
  * Hook for updating basic user information using SWR Mutation
  * This hook returns a trigger function that updates the user's basic info
