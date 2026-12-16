@@ -104,6 +104,14 @@ export const BackfillStatusMessage = ({ kind, state }: Props): JSX.Element => {
             </dl>
           </>
         );
+      case 'allButSkipped':
+        return (
+          <p>
+            {t('admin:backlinks_backfill.completed', {
+              completedAt: formatDate(state.completedAt),
+            })}
+          </p>
+        );
       case 'all':
         return (
           <p className="text-success">

@@ -1,4 +1,7 @@
-import type { BacklinksBackfillState } from '../../interfaces/page-link-backfill';
+import type {
+  BackfillNotIndexedCounts,
+  BacklinksBackfillState,
+} from '../../interfaces/page-link-backfill';
 
 export type BackfillAdminViewKind =
   | 'notStarted'
@@ -8,6 +11,8 @@ export type BackfillAdminViewKind =
   | 'failed'
   | 'stopped'
   | 'partial'
+  /** Coverage `all` with recorded skipped pages not indexed yet, so it cannot claim every page. */
+  | 'allButSkipped'
   | 'all';
 
 export interface BackfillControls {
@@ -17,23 +22,78 @@ export interface BackfillControls {
   readonly start: 'enabled' | 'disabled' | 'none';
 }
 
+/** The run over the recorded skipped pages; `clear` only removes the entries already done. */
+export type SkippedRunControl =
+  | { readonly kind: 'none' }
+  | { readonly kind: 'clear' }
+  | { readonly kind: 'start'; readonly offersIgnoreSizeCap: boolean };
+
 export interface BackfillAdminView {
   readonly kind: BackfillAdminViewKind;
   readonly controls: BackfillControls;
+  readonly skippedRun: SkippedRunControl;
+  /** Skipped pages not indexed yet, in every state; null when there is none. */
+  readonly notIndexedPages: number | null;
   /** Processed of `runTotal`, with the percent and the skipped pages. */
   readonly showsProgress: boolean;
 }
 
+interface ControlsRow extends BackfillControls {
+  readonly offersSkippedRun: boolean;
+}
+
 // design.md, "Admin settings (what the admin sees)".
-const CONTROLS: Readonly<Record<BackfillAdminViewKind, BackfillControls>> = {
-  notStarted: { stop: false, resume: false, start: 'enabled' },
-  running: { stop: true, resume: false, start: 'disabled' },
-  stopping: { stop: false, resume: false, start: 'none' },
-  failedRetryDue: { stop: true, resume: true, start: 'disabled' },
-  failed: { stop: false, resume: true, start: 'enabled' },
-  stopped: { stop: false, resume: true, start: 'enabled' },
-  partial: { stop: false, resume: false, start: 'enabled' },
-  all: { stop: false, resume: false, start: 'none' },
+const CONTROLS: Readonly<Record<BackfillAdminViewKind, ControlsRow>> = {
+  notStarted: {
+    stop: false,
+    resume: false,
+    start: 'enabled',
+    offersSkippedRun: true,
+  },
+  running: {
+    stop: true,
+    resume: false,
+    start: 'disabled',
+    offersSkippedRun: false,
+  },
+  stopping: {
+    stop: false,
+    resume: false,
+    start: 'none',
+    offersSkippedRun: false,
+  },
+  // The server counts a due retry as an active run and refuses a start over it.
+  failedRetryDue: {
+    stop: true,
+    resume: true,
+    start: 'disabled',
+    offersSkippedRun: false,
+  },
+  failed: {
+    stop: false,
+    resume: true,
+    start: 'enabled',
+    offersSkippedRun: true,
+  },
+  stopped: {
+    stop: false,
+    resume: true,
+    start: 'enabled',
+    offersSkippedRun: true,
+  },
+  partial: {
+    stop: false,
+    resume: false,
+    start: 'enabled',
+    offersSkippedRun: true,
+  },
+  allButSkipped: {
+    stop: false,
+    resume: false,
+    start: 'none',
+    offersSkippedRun: true,
+  },
+  all: { stop: false, resume: false, start: 'none', offersSkippedRun: true },
 };
 
 const toKind = (state: BacklinksBackfillState): BackfillAdminViewKind => {
@@ -51,7 +111,7 @@ const toKind = (state: BacklinksBackfillState): BackfillAdminViewKind => {
     case 'complete':
       switch (state.coverage) {
         case 'all':
-          return 'all';
+          return (state.notIndexed?.count ?? 0) > 0 ? 'allButSkipped' : 'all';
         case 'partial':
           return 'partial';
         case 'none':
@@ -61,18 +121,25 @@ const toKind = (state: BacklinksBackfillState): BackfillAdminViewKind => {
 };
 
 // A completed run keeps `status` and `runTotal` until the next Start, so its 100% bar stays
-// under the coverage line until then. An empty run that left the coverage at `none` has no
-// line to sit under, and its "0 of 0 (100%)" would contradict "not started".
+// under the state line until then, whatever the coverage: a run over skipped pages can complete
+// at any of them. A run over no page, such as the one that only clears done entries, has nothing
+// to report, and its "0 of 0 (100%)" would only confuse.
 const showsProgressOf = (
   state: BacklinksBackfillState,
   kind: BackfillAdminViewKind,
 ): boolean => {
   if (state.runTotal == null) return false;
   if (kind === 'running' || kind === 'stopping') return true;
-  return (
-    state.status === 'complete' &&
-    !(kind === 'notStarted' && state.runTotal === 0)
-  );
+  return state.status === 'complete' && state.runTotal > 0;
+};
+
+const skippedRunOf = (
+  notIndexed: BackfillNotIndexedCounts | null,
+): SkippedRunControl => {
+  if (notIndexed == null) return { kind: 'none' };
+  return notIndexed.count > 0
+    ? { kind: 'start', offersIgnoreSizeCap: notIndexed.overCapCount > 0 }
+    : { kind: 'clear' };
 };
 
 /** The one state the admin settings show for the job, with the controls it offers. */
@@ -80,9 +147,17 @@ export const toBackfillAdminView = (
   state: BacklinksBackfillState,
 ): BackfillAdminView => {
   const kind = toKind(state);
+  const { offersSkippedRun, ...controls } = CONTROLS[kind];
+  const count = state.notIndexed?.count ?? 0;
   return {
     kind,
-    controls: CONTROLS[kind],
+    // A run over skipped pages can be active at coverage `all`, where the server refuses a date scope.
+    controls:
+      state.coverage === 'all' ? { ...controls, start: 'none' } : controls,
+    skippedRun: offersSkippedRun
+      ? skippedRunOf(state.notIndexed)
+      : { kind: 'none' },
+    notIndexedPages: count > 0 ? count : null,
     showsProgress: showsProgressOf(state, kind),
   };
 };

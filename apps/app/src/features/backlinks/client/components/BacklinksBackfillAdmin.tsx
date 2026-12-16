@@ -8,6 +8,7 @@ import { useSWRxBacklinksBackfillState } from '../stores/backlinks-backfill';
 import { toBackfillAdminView } from '../utils/backfill-admin-view';
 import { BackfillProgress } from './BackfillProgress';
 import { BackfillScopeForm } from './BackfillScopeForm';
+import { BackfillSkippedPagesForm } from './BackfillSkippedPagesForm';
 import { BackfillStatusMessage } from './BackfillStatusMessage';
 
 /** The admin settings section that starts, follows, stops and resumes the backlinks backfill. */
@@ -28,7 +29,8 @@ export const BacklinksBackfillAdmin = (): JSX.Element => {
     );
   }
 
-  const { kind, controls, showsProgress } = toBackfillAdminView(state);
+  const { kind, controls, skippedRun, notIndexedPages, showsProgress } =
+    toBackfillAdminView(state);
 
   return (
     <>
@@ -36,6 +38,13 @@ export const BacklinksBackfillAdmin = (): JSX.Element => {
         {t('admin:backlinks_backfill.description')}
       </p>
       <BackfillStatusMessage kind={kind} state={state} />
+      {notIndexedPages != null && (
+        <p data-testid="backfill-not-indexed">
+          {t('admin:backlinks_backfill.not_indexed', {
+            pages: notIndexedPages,
+          })}
+        </p>
+      )}
       {showsProgress && <BackfillProgress state={state} />}
       {(controls.stop || controls.resume) && (
         <div className="d-flex gap-2 my-3">
@@ -64,6 +73,13 @@ export const BacklinksBackfillAdmin = (): JSX.Element => {
       {controls.start !== 'none' && (
         <BackfillScopeForm
           disabled={controls.start === 'disabled' || isSubmitting}
+          onStart={start}
+        />
+      )}
+      {skippedRun.kind !== 'none' && (
+        <BackfillSkippedPagesForm
+          control={skippedRun}
+          disabled={isSubmitting}
           onStart={start}
         />
       )}

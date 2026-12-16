@@ -30,6 +30,12 @@ export const BACKFILL_RETRY_DELAYS_MS: readonly number[] = [
   30 * 60_000,
 ];
 
+/**
+ * How many `over_cap` pages one run over skipped pages indexes at most. Here rather than with the
+ * walk because the admin settings show it.
+ */
+export const OVER_CAP_PAGES_PER_RUN = 100;
+
 /** Payload of `SocketEventName.BacklinksBackfillProgress` on the admin channel. */
 export interface BacklinksBackfillProgressData {
   readonly status:
