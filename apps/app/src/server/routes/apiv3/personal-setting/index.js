@@ -1,5 +1,6 @@
 import { SCOPE } from '@growi/core/dist/interfaces';
 import { ErrorV3 } from '@growi/core/dist/models';
+import { serializeUserSecurely } from '@growi/core/dist/models/serializers';
 import { body } from 'express-validator';
 
 // next-i18next.config.mjs has a single `export default` config object; `i18n` is
@@ -292,7 +293,7 @@ export const setup = (crowi) => {
         };
         activityEvent.emit('update', res.locals.activity._id, parameters);
 
-        return res.apiv3({ updatedUser });
+        return res.apiv3({ updatedUser: serializeUserSecurely(updatedUser) });
       } catch (err) {
         logger.error(err);
         return res.apiv3Err('update-personal-settings-failed');
@@ -347,7 +348,7 @@ export const setup = (crowi) => {
         };
         activityEvent.emit('update', res.locals.activity._id, parameters);
 
-        return res.apiv3({ userData });
+        return res.apiv3({ userData: serializeUserSecurely(userData) });
       } catch (err) {
         logger.error(err);
         return res.apiv3Err('update-personal-settings-failed');
@@ -451,7 +452,7 @@ export const setup = (crowi) => {
         };
         activityEvent.emit('update', res.locals.activity._id, parameters);
 
-        return res.apiv3({ userData });
+        return res.apiv3({ userData: serializeUserSecurely(userData) });
       } catch (err) {
         logger.error(err);
         return res.apiv3Err('update-password-failed');
@@ -527,7 +528,7 @@ export const setup = (crowi) => {
         };
         activityEvent.emit('update', res.locals.activity._id, parameters);
 
-        return res.apiv3({ userData });
+        return res.apiv3({ userData: serializeUserSecurely(userData) });
       } catch (err) {
         logger.error(err);
         return res.apiv3Err('update-api-token-failed');

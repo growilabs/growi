@@ -193,7 +193,7 @@ describe('token credential APIs accept only session authentication', () => {
     });
   });
 
-  describe('GET / carries no credentials', () => {
+  describe('responses of the other personal setting APIs carry no credentials', () => {
     const expectNoCredentials = async (
       res: request.Response,
       userId: string,
@@ -224,6 +224,59 @@ describe('token credential APIs accept only session authentication', () => {
 
       expect(res.status).toBe(200);
       expect(res.body.currentUser.username).toBe(user.username);
+      await expectNoCredentials(res, user._id);
+    });
+
+    it('PUT / for a session user', async () => {
+      const user = await createUser();
+      // the whitelist check reads the config manager, which is not loaded here
+      vi.spyOn(User, 'isEmailValid').mockReturnValueOnce(true);
+
+      const res = await request(buildApp(user)).put(BASE_PATH).send({
+        name: faker.person.fullName(),
+        email: faker.internet.email(),
+        lang: 'en_US',
+        isEmailPublished: true,
+      });
+
+      expect(res.status).toBe(200);
+      await expectNoCredentials(res, user._id);
+    });
+
+    it('PUT /image-type for a session user', async () => {
+      const user = await createUser();
+
+      const res = await request(buildApp(user))
+        .put(`${BASE_PATH}/image-type`)
+        .send({ isGravatarEnabled: false });
+
+      expect(res.status).toBe(200);
+      await expectNoCredentials(res, user._id);
+    });
+
+    it('PUT /password for a session user', async () => {
+      const user = await createUser();
+      const newPassword = faker.internet.password({ length: 12 });
+      vi.spyOn(user, 'isPasswordValid').mockReturnValueOnce(true);
+
+      const res = await request(buildApp(user))
+        .put(`${BASE_PATH}/password`)
+        .send({
+          oldPassword: 'old-password',
+          newPassword,
+          newPasswordConfirm: newPassword,
+        });
+
+      expect(res.status).toBe(200);
+      await expectNoCredentials(res, user._id);
+    });
+
+    it('PUT /api-token for a session user', async () => {
+      const user = await createUser();
+
+      const res = await request(buildApp(user)).put(`${BASE_PATH}/api-token`);
+
+      expect(res.status).toBe(200);
       await expectNoCredentials(res, user._id);
     });
   });
