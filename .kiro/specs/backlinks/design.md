@@ -1307,7 +1307,8 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
   `complete`, and 100 only then; the count reads `min(processed, runTotal)` of `runTotal`; and
   `skippedPages` is shown as its own count, never folded into the percent, so a finished run never
   reads as unfinished. A completed run with `runTotal` 0 (a scope already covered, or a run that only
-  clears done entries) shows no progress. Whenever an entry is recorded and not done: the number of pages not
+  clears done entries) shows no progress, nor does a run over skipped pages that completes at
+  `coverage: none`, where 100% would contradict the "not built" line. Whenever an entry is recorded and not done: the number of pages not
   indexed, and of those the `over_cap` ones (which decides whether the opt-in is offered), counted
   by the done rule when the state is read, only while `skippedPageEntries` is not empty. Like the
   not-included count, only GET computes them; Start, Stop and Resume answer without them, and the

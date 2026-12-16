@@ -124,16 +124,17 @@ const toKind = (
 };
 
 // A completed run keeps `status` and `runTotal` until the next Start, so its 100% bar stays
-// under the state line until then, whatever the coverage: a run over skipped pages can complete
-// at any of them. A run over no page, such as the one that only clears done entries, has nothing
-// to report, and its "0 of 0 (100%)" would only confuse.
+// under the coverage line until then. A run over skipped pages can complete at coverage `none`,
+// where 100% would contradict "not started", and a run over no page has nothing to report.
 const showsProgressOf = (
   state: BacklinksBackfillState,
   kind: BackfillAdminViewKind,
 ): boolean => {
   if (state.runTotal == null) return false;
   if (kind === 'running' || kind === 'stopping') return true;
-  return state.status === 'complete' && state.runTotal > 0;
+  return (
+    state.status === 'complete' && kind !== 'notStarted' && state.runTotal > 0
+  );
 };
 
 const skippedRunOf = (

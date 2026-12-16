@@ -374,7 +374,13 @@ describe('BacklinksBackfillAdmin', () => {
 
     it('reads 99% with the count capped at runTotal while processed passes it, and 100% only once complete', async () => {
       serveOnceThenHang(
-        stateOf({ status: 'running', processed: 160, runTotal: 150 }),
+        stateOf({
+          status: 'running',
+          processed: 160,
+          runTotal: 150,
+          coverage: 'partial',
+          coveredSince: COVERED_SINCE,
+        }),
       );
       renderAdmin();
 

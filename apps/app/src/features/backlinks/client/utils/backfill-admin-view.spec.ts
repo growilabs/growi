@@ -283,7 +283,7 @@ describe('toBackfillAdminView showsProgress', () => {
     [
       'a completed run over skipped pages that left the coverage at none',
       stateOf({ status: 'complete', runTotal: 5, processed: 5 }),
-      true,
+      false,
     ],
     [
       'a completed run over skipped pages at coverage all',
