@@ -88,8 +88,19 @@
 
     }
 
-    // .page-editor-preview-container {
-    // }
+    .page-editor-preview-container {
+      // Scroll anchoring would fire a scroll event when content above changes (e.g. a
+      // collaborator's edit), which the scroll sync takes as a user scroll and drags the editor.
+      overflow-anchor: none;
+    }
+
+    // Leave room to scroll the last line to the top, matching the editor's scrollPastEnd().
+    // Done in CSS so that it follows the container height without measuring it.
+    .page-editor-preview-container.scroll-past-end::after {
+      flex-shrink: 0;
+      height: calc(100% - 2em);
+      content: '';
+    }
 
     .page-editor-preview-body {
       flex-grow: 1;
