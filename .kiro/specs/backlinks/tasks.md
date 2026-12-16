@@ -864,7 +864,7 @@ Independent of B4/B5.
     `all` only for the date kinds and the entries not empty for `skipped`)_
   - _Depends: B3.8_
 
-- [ ] B3.10 Show the not-indexed pages and the run over them in the admin settings
+- [x] B3.10 Show the not-indexed pages and the run over them in the admin settings
   - Add the "N pages are not indexed" line to every rest state with entries not done, and at
     `coverage: all` replace the "all pages" line so it no longer claims every page. Add Start for
     skipped pages, and the opt-in "also index pages over the size limit (at most 100 per run)" only
@@ -872,7 +872,7 @@ Independent of B4/B5.
     seconds per large page, and may restart where its memory is small; best run at a quiet time.
     Update the `skipped` progress string, which says skipped pages are indexed on their next save,
     and add the new strings, in every locale
-  - While entries are recorded and every one is done (`notIndexed.count` 0), offer "Clear the
+  - While entries are recorded, every one is done (`notIndexed.count` 0) and no run can be resumed, offer "Clear the
     records of skipped pages indexed since", a Start for skipped pages without the opt-in, so the
     done entries the admin GET reads do not stay with nothing to remove them
   - Keep the last not-indexed counts read across Start, Stop and Resume answers, as the
@@ -880,8 +880,8 @@ Independent of B4/B5.
   - Done when component tests render the not-indexed line and the control in each rest state, it
     stays after a Start, Stop or Resume answer, the
     opt-in only with `over_cap` entries, the start body for both opt-in values, no "all pages" claim
-    at `all` with entries, and the clear control only while entries are recorded and none is not
-    done
+    at `all` with entries, and the clear control only while entries are recorded, none is not
+    done, and Resume is not offered
   - _Requirements: 4.8, 4.12, 4.13, 4.14_
   - _Boundary: BacklinksBackfillAdmin_
   - _Depends: B3.9_

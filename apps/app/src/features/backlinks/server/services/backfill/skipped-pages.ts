@@ -1,6 +1,7 @@
 import {
   type BackfillNotIndexedCounts,
   BackfillSkipReason,
+  OVER_CAP_PAGES_PER_RUN,
 } from '../../../interfaces/page-link-backfill';
 
 // The rules over `skippedPageEntries` (design.md, "Skipped pages and the run over them"). Ids are
@@ -18,9 +19,6 @@ export interface SkippedPageEntry {
  * by page id; a page that is gone, trashed or empty is absent.
  */
 export type WalkablePageRevisions = ReadonlyMap<string, string | null>;
-
-/** How many `over_cap` pages one run over skipped pages indexes at most. */
-export const OVER_CAP_PAGES_PER_RUN = 100;
 
 /**
  * The done rule: an entry is done when its page is no longer walkable, or has a revision other
