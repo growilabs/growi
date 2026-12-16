@@ -864,7 +864,7 @@ Independent of B4/B5.
     `all` only for the date kinds and the entries not empty for `skipped`)_
   - _Depends: B3.8_
 
-- [ ] B3.10 Show the not-indexed pages and the run over them in the admin settings
+- [x] B3.10 Show the not-indexed pages and the run over them in the admin settings
   - Add the "N pages are not indexed" line to every rest state with entries not done, and at
     `coverage: all` replace the "all pages" line so it no longer claims every page. Add Start for
     skipped pages, and the opt-in "also index pages over the size limit (at most 100 per run)" only

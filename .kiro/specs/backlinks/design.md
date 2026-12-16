@@ -265,7 +265,8 @@ apps/app/src/features/backlinks/
         ├── BacklinksBackfillAdmin.tsx  # (B3) admin settings section: composes the parts below
         ├── BackfillStatusMessage.tsx   # (B3) the state line (not started, error and retry, stopped, coverage)
         ├── BackfillProgress.tsx        # (B3) processed of runTotal, percent, skipped pages
-        └── BackfillScopeForm.tsx       # (B3) scope picker + Start
+        ├── BackfillScopeForm.tsx       # (B3) scope picker + Start
+        └── BackfillSkippedPagesForm.tsx # (B3) Start for skipped pages with the size-limit opt-in, or clearing their records
 
 # Migration: apps/app/src/migrations/20260901064500-add-indexes-to-pagelinks.js provisions
 # the three pagelinks indexes. Required because pagelinks is a prisma-only collection — no
@@ -1305,7 +1306,8 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
   `floor(processed / runTotal × 100)` capped at 99 (0 while `runTotal` is 0) until the status is
   `complete`, and 100 only then; the count reads `min(processed, runTotal)` of `runTotal`; and
   `skippedPages` is shown as its own count, never folded into the percent, so a finished run never
-  reads as unfinished. Whenever an entry is recorded and not done: the number of pages not
+  reads as unfinished. A completed run with `runTotal` 0 (a scope already covered, or a run that only
+  clears done entries) shows no progress. Whenever an entry is recorded and not done: the number of pages not
   indexed, and of those the `over_cap` ones (which decides whether the opt-in is offered), counted
   by the done rule when the state is read, only while `skippedPageEntries` is not empty. Like the
   not-included count, only GET computes them; Start, Stop and Resume answer without them, and the
@@ -1341,6 +1343,11 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
   | `coverage: all`, no entry not done | "Backlinks are indexed for all pages (completed `<completedAt>`)" | none |
   | any rest state above with entries recorded, every one done | its line as above | its controls as above, plus "Clear the records of skipped pages indexed since": a Start for skipped pages without the opt-in, whose first claim drops the done entries and which then completes with nothing to parse |
   | any rest state above with entries not done | its line as above, except at `coverage: all`, where the "all pages" line is replaced by "completed `<completedAt>`" without claiming every page; plus "N pages are not indexed" | its controls as above (none at `all`), plus Start for skipped pages, with the opt-in "also index pages over the size limit (at most 100 per run)" offered only while an `over_cap` entry is not done, and its help text that the server may pause for a few seconds per large page, and may restart where its memory is small, best run at a quiet time |
+
+  The "N pages are not indexed" line also shows while a run is active or waits to retry (4.12 has no
+  condition on the run); only the controls for skipped pages wait for rest. A run over skipped pages
+  can be active, stopped or failed at `coverage: all`: the scope picker is then hidden in every row,
+  since only skipped pages may be run there (4.8).
 
   The line stays after completion instead of hiding the whole section, so an admin who comes back can
   tell "finished" from "feature missing". The server enforces the same rules (the start endpoint
