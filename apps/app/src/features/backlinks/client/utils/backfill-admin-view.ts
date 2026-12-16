@@ -96,7 +96,10 @@ const CONTROLS: Readonly<Record<BackfillAdminViewKind, ControlsRow>> = {
   all: { stop: false, resume: false, start: 'none', offersSkippedRun: true },
 };
 
-const toKind = (state: BacklinksBackfillState): BackfillAdminViewKind => {
+const toKind = (
+  state: BacklinksBackfillState,
+  notIndexedCount: number,
+): BackfillAdminViewKind => {
   switch (state.status) {
     case 'requested':
       return 'running';
@@ -111,7 +114,7 @@ const toKind = (state: BacklinksBackfillState): BackfillAdminViewKind => {
     case 'complete':
       switch (state.coverage) {
         case 'all':
-          return (state.notIndexed?.count ?? 0) > 0 ? 'allButSkipped' : 'all';
+          return notIndexedCount > 0 ? 'allButSkipped' : 'all';
         case 'partial':
           return 'partial';
         case 'none':
@@ -146,18 +149,19 @@ const skippedRunOf = (
 export const toBackfillAdminView = (
   state: BacklinksBackfillState,
 ): BackfillAdminView => {
-  const kind = toKind(state);
+  const notIndexedCount = state.notIndexed?.count ?? 0;
+  const kind = toKind(state, notIndexedCount);
   const { offersSkippedRun, ...controls } = CONTROLS[kind];
-  const count = state.notIndexed?.count ?? 0;
   return {
     kind,
-    // A run over skipped pages can be active at coverage `all`, where the server refuses a date scope.
+    // Hidden, not just disabled: a run over skipped pages can be active, stopped or failed at
+    // coverage `all`, where the server refuses a date scope even once the run is over.
     controls:
       state.coverage === 'all' ? { ...controls, start: 'none' } : controls,
     skippedRun: offersSkippedRun
       ? skippedRunOf(state.notIndexed)
       : { kind: 'none' },
-    notIndexedPages: count > 0 ? count : null,
+    notIndexedPages: notIndexedCount > 0 ? notIndexedCount : null,
     showsProgress: showsProgressOf(state, kind),
   };
 };
