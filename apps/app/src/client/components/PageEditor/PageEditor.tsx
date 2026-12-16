@@ -1,4 +1,4 @@
-import type { CSSProperties, JSX } from 'react';
+import type { JSX } from 'react';
 import React, {
   useCallback,
   useEffect,
@@ -13,7 +13,6 @@ import { globalEventTarget, pathUtils } from '@growi/core/dist/utils';
 import { GlobalCodeMirrorEditorKey, useSetResolvedTheme } from '@growi/editor';
 import { CodeMirrorEditorMain } from '@growi/editor/dist/client/components/CodeMirrorEditorMain';
 import { useCodeMirrorEditorIsolated } from '@growi/editor/dist/client/stores/codemirror-editor';
-import { useRect } from '@growi/ui/dist/utils';
 import detectIndent from 'detect-indent';
 import { useAtomValue } from 'jotai';
 import { useTranslation } from 'next-i18next';
@@ -102,7 +101,6 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
   const { t } = useTranslation();
 
   const previewRef = useRef<HTMLDivElement>(null);
-  const [previewRect] = useRect(previewRef);
 
   const isNotFound = usePageNotFound();
   const pageId = useCurrentPageId();
@@ -447,17 +445,6 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
   //   };
   // }, [onRouterChangeComplete, router.events]);
 
-  const pastEndStyle: CSSProperties | undefined = useMemo(() => {
-    if (previewRect == null) {
-      return undefined;
-    }
-
-    const previewRectHeight = previewRect.height;
-
-    // containerHeight - 1.5 line height
-    return { paddingBottom: `calc(${previewRectHeight}px - 2em)` };
-  }, [previewRect]);
-
   if (!isEditable) {
     return <></>;
   }
@@ -488,14 +475,13 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
         <div
           ref={previewRef}
           onScroll={scrollPreviewHandlerThrottle}
-          className="page-editor-preview-container flex-expand-vert overflow-y-auto d-none d-lg-flex position-relative"
+          className="page-editor-preview-container scroll-past-end flex-expand-vert overflow-y-auto d-none d-lg-flex position-relative"
         >
           <Preview
             rendererOptions={rendererOptions}
             markdown={markdownToPreview}
             pagePath={currentPagePath}
             expandContentWidth={shouldExpandContent}
-            style={pastEndStyle}
           />
         </div>
       </div>
