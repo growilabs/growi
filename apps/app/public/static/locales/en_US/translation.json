@@ -605,6 +605,9 @@
     "contact_admin_to_enable": "AI integration is not enabled. Please contact your administrator."
   },
   "ai_sidebar": {
+    "bedrock_add_image": "Attach an image",
+    "bedrock_image": "Attached image",
+    "bedrock_image_error": "Choose one PNG, JPEG, WebP or GIF up to 3 MiB for the selected Bedrock model.",
     "new_chat": "New Chat",
     "recent_threads": "Recent Items",
     "accuracy_notice": "Check the referenced pages to verify the information.",

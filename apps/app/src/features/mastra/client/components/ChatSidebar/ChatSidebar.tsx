@@ -48,6 +48,12 @@ import {
   type PageMentionInputHandle,
 } from '~/features/mastra/client/components/PageMentionInput';
 import { getProviderLabel } from '~/features/mastra/interfaces/ai-provider';
+import { parseBedrockModelId } from '~/features/mastra/interfaces/bedrock';
+import {
+  BEDROCK_IMAGE_BYTES,
+  BEDROCK_IMAGE_TYPES,
+  isBedrockImage,
+} from '~/features/mastra/interfaces/bedrock-image';
 import type { CustomUIMessage } from '~/features/mastra/interfaces/chat-message';
 import {
   formatModelLabel,
@@ -61,6 +67,7 @@ import {
 import { useSWRxMessages } from '../../stores/message';
 import { useSWRxChatModels } from '../../stores/models';
 import { useSWRINFxRecentThreads } from '../../stores/thread';
+import { BedrockImageInput } from './BedrockImageInput';
 import { ChatSidebarResizableContainer } from './ChatSidebarResizableContainer';
 import {
   createMastraChatTransport,
@@ -75,6 +82,7 @@ export const ChatSidebar = (): JSX.Element => {
   const { t } = useTranslation();
 
   const [input, setInput] = useState('');
+  const [imageError, setImageError] = useState(false);
 
   const chatSidebarStatus = useChatSidebarStatus();
   const { close } = useChatSidebarActions();
@@ -135,6 +143,7 @@ export const ChatSidebar = (): JSX.Element => {
   }, [modelKey, chatModels?.selectedModelKey]);
 
   const handleModelChange = (nextModelKey: string) => {
+    setImageError(false);
     setModelKey(nextModelKey);
     // Persist as the user's selection for next visit (debounced DB write, Req
     // 4.4 — unique down to the provider). The shared service owns the debounce +
@@ -153,6 +162,15 @@ export const ChatSidebar = (): JSX.Element => {
   // The currently-selected entry, used to render the closed trigger as
   // "provider · modelId" (Req 4.2).
   const selectedEntry = models?.find((entry) => entry.key === modelKey);
+  const selectedLabel =
+    selectedEntry &&
+    formatModelLabel(selectedEntry.provider, selectedEntry.displayName);
+  const bedrock =
+    selectedEntry?.provider === 'bedrock'
+      ? parseBedrockModelId(selectedEntry.modelId)
+      : null;
+  const acceptsImage =
+    bedrock != null && !bedrock.model.startsWith('openai.gpt-oss-');
 
   const headerLabel = resolveChatHeaderLabel(
     chatThreadId,
@@ -234,14 +252,22 @@ export const ChatSidebar = (): JSX.Element => {
     if (status === 'submitted' || status === 'streaming') {
       return;
     }
-    // Nothing to send for an empty (or whitespace-only) message.
     const text = message.text ?? '';
-    if (text.trim().length === 0) {
+    const files = message.files ?? [];
+    if (text.trim().length === 0 && files.length === 0) return;
+    if (
+      files.length &&
+      (!acceptsImage ||
+        modelKey !== modelKeyRef.current ||
+        !files.every(isBedrockImage))
+    ) {
+      setImageError(true);
       return;
     }
     // The threadId rides on the transport body (see useChat above), so no
     // per-call body is needed here.
-    sendMessage({ text });
+    sendMessage(files.length ? { text, files } : { text });
+    setImageError(false);
     setInput('');
   };
 
@@ -272,6 +298,16 @@ export const ChatSidebar = (): JSX.Element => {
                   )}
                   {message.parts.map((part, i) => {
                     switch (part.type) {
+                      case 'file':
+                        return message.role === 'user' &&
+                          isBedrockImage(part) ? (
+                          <img
+                            key={`${message.id}-file-${part.filename}`}
+                            src={part.url}
+                            className="tw:ml-auto tw:max-w-full tw:max-h-40 tw:rounded"
+                            alt={part.filename ?? t('ai_sidebar.bedrock_image')}
+                          />
+                        ) : null;
                       case 'text':
                         return (
                           <Fragment
@@ -400,7 +436,18 @@ export const ChatSidebar = (): JSX.Element => {
           </Conversation>
 
           <div className="tw:shrink-0 tw:px-6 tw:pt-4">
+            {imageError && (
+              <p role="alert" className="tw:text-sm tw:text-destructive">
+                {t('ai_sidebar.bedrock_image_error')}
+              </p>
+            )}
             <PromptInput
+              accept={BEDROCK_IMAGE_TYPES.join(',')}
+              maxFileSize={BEDROCK_IMAGE_BYTES}
+              maxFiles={acceptsImage ? 1 : 0}
+              onError={() => {
+                if (acceptsImage) setImageError(true);
+              }}
               onSubmit={handleSubmit}
               inputGroupClassName="tw:rounded-xl"
             >
@@ -418,7 +465,7 @@ export const ChatSidebar = (): JSX.Element => {
                   onValueChange={handleModelChange}
                   disabled={models == null}
                 >
-                  <PromptInputModelSelectTrigger>
+                  <PromptInputModelSelectTrigger className="tw:min-w-0 tw:flex-1">
                     {/*
                       The grouped items render only the display name, so the
                       default <SelectValue/> would show a bare name — ambiguous
@@ -427,11 +474,13 @@ export const ChatSidebar = (): JSX.Element => {
                       the empty placeholder value before a selection resolves
                       (Req 4.2).
                     */}
-                    {selectedEntry != null ? (
-                      formatModelLabel(
-                        selectedEntry.provider,
-                        selectedEntry.displayName,
-                      )
+                    {selectedLabel != null ? (
+                      <span
+                        className="tw:min-w-0 tw:truncate"
+                        title={selectedLabel}
+                      >
+                        {selectedLabel}
+                      </span>
                     ) : (
                       <PromptInputModelSelectValue />
                     )}
@@ -471,8 +520,12 @@ export const ChatSidebar = (): JSX.Element => {
                     ))}
                   </PromptInputModelSelectContent>
                 </PromptInputModelSelect>
+                <BedrockImageInput
+                  modelKey={acceptsImage ? modelKey : undefined}
+                  disabled={status === 'submitted' || status === 'streaming'}
+                />
                 <PromptInputSubmit
-                  disabled={!input && !status}
+                  disabled={!acceptsImage && !input && !status}
                   status={status}
                 />
               </PromptInputFooter>

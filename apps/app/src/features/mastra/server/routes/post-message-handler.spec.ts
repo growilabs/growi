@@ -163,6 +163,34 @@ beforeEach(() => {
 });
 
 describe('post-message handler — model selection (Req 4.3, 4.6)', () => {
+  const bedrock = 'bedrock/runtime/converse/us.amazon.nova-lite-v1:0';
+  it.each([
+    [bedrock, 'https://example.org/image.png'],
+    [bedrock, 'data:image/svg+xml;base64,AAAA'],
+    ['openai/other', 'data:image/png;base64,AAAA'],
+  ])('blocks a remote, malformed, or rerouted image for %s', async (effective, url) => {
+    resolveEffectiveModelKey.mockReturnValue(effective);
+    const { req, res } = buildReqRes(bedrock);
+    req.body.messages[0].parts = [
+      { type: 'file', url, mediaType: 'image/png' },
+    ];
+    await invoke(req, res);
+    expect(stream).not.toHaveBeenCalled();
+    expect(vi.mocked(res.apiv3Err).mock.calls[0][1]).toBe(400);
+  });
+  it('forwards a local image to the allow-listed Bedrock model', async () => {
+    resolveEffectiveModelKey.mockReturnValue(bedrock);
+    const { req, res } = buildReqRes(bedrock);
+    req.body.messages[0].parts = [
+      {
+        type: 'file',
+        url: 'data:image/png;base64,AAAA',
+        mediaType: 'image/png',
+      },
+    ];
+    await invoke(req, res);
+    expect(stream.mock.calls[0][0]).toEqual(req.body.messages);
+  });
   it('resolves an in-set modelKey once and threads the resolved key to both requestContext and the options lookup (Req 4.3, 4.6)', async () => {
     const options = { openai: { reasoningEffort: 'low' } };
     // The resolver returns a sentinel distinct from the request value, so the test

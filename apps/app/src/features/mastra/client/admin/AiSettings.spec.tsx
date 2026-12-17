@@ -81,6 +81,7 @@ const baseSettings: AiSettingsResponse = {
     openai: { enabled: true, isApiKeySet: true },
     anthropic: { enabled: false, isApiKeySet: false },
     google: { enabled: false, isApiKeySet: false },
+    bedrock: { enabled: false, isApiKeySet: false },
     'azure-openai': {
       enabled: false,
       isApiKeySet: false,
@@ -119,8 +120,8 @@ describe('AiSettings', () => {
   });
 
   describe('provider tabs (R1.1)', () => {
-    it('always renders all four provider tabs regardless of configured state', () => {
-      // Arrange: only openai is configured; the other three are unconfigured.
+    it('always renders all provider tabs regardless of configured state', () => {
+      // Arrange: only openai is configured; the remaining slots are unconfigured.
       setData();
 
       // Act
@@ -240,7 +241,56 @@ describe('AiSettings', () => {
   });
 
   describe('update request shape', () => {
-    it('normal mode: sends aiEnabled + all four provider entries, omitting an unedited allow-list', async () => {
+    it('validates Bedrock routes before saving and leaves other provider defaults alone', async () => {
+      const user = userEvent.setup();
+      render(<AiSettings />);
+      await user.click(screen.getByTestId('provider-tab-bedrock'));
+      await user.click(
+        screen.getByLabelText('ai_settings.provider_enabled_label'),
+      );
+      await user.type(
+        screen.getByLabelText('ai_settings.bedrock_region'),
+        'us-east-1',
+      );
+      await user.click(screen.getByLabelText('ai_settings.bedrock_use_iam'));
+      await user.click(
+        screen.getByRole('button', { name: /ai_settings.add_model/ }),
+      );
+      const field = screen.getByLabelText('ai_settings.model_label');
+      expect(field).toHaveAttribute('list');
+      expect(document.querySelectorAll('datalist option')).toHaveLength(8);
+      await user.type(field, 'mantle/invoke/anthropic.fixture');
+      await user.click(screen.getByTestId('provider-tab-openai'));
+      await submitForm();
+      await waitFor(() =>
+        expect(toastError).toHaveBeenCalledWith(
+          'ai_settings.bedrock_invalid_model',
+        ),
+      );
+      expect(save).not.toHaveBeenCalled();
+      const invalid = screen.getByDisplayValue(
+        'mantle/invoke/anthropic.fixture',
+      );
+      await user.clear(invalid);
+      await user.type(invalid, 'runtime/invoke/anthropic.fixture');
+      await submitForm();
+      await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+      const payload = save.mock.calls[0][0];
+      expect(payload.providers?.bedrock).toEqual({
+        enabled: true,
+        bedrockSettings: { region: 'us-east-1', useIam: true },
+      });
+      expect(payload.allowedModels?.[0]).toMatchObject({
+        provider: 'openai',
+        isDefault: true,
+      });
+      expect(payload.allowedModels?.[1]).toMatchObject({
+        provider: 'bedrock',
+        modelId: 'runtime/invoke/anthropic.fixture',
+        isDefault: false,
+      });
+    });
+    it('normal mode: sends aiEnabled + all provider entries, omitting an unedited allow-list', async () => {
       // Arrange
       setData();
 
@@ -257,7 +307,7 @@ describe('AiSettings', () => {
       // An untouched allow-list is omitted (PUT "omit = leave unchanged"), so an
       // unrelated save is never blocked by its validity.
       expect(body).not.toHaveProperty('allowedModels');
-      // All four fixed provider slots are still sent (the server validator requires
+      // All fixed provider slots are still sent (the server validator requires
       // the complete set when `providers` is present).
       expect(Object.keys(body.providers ?? {}).sort()).toEqual(
         [...AI_PROVIDERS].sort(),

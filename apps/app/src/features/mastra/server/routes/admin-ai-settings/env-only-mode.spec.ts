@@ -103,6 +103,7 @@ const providersRequest = (
   openai: {},
   anthropic: {},
   google: {},
+  bedrock: {},
   'azure-openai': {},
   ...overrides,
 });

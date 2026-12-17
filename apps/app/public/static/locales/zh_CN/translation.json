@@ -590,6 +590,9 @@
     "contact_admin_to_enable": "AI 集成尚未启用。请联系您的管理员。"
   },
   "ai_sidebar": {
+    "bedrock_add_image": "添加图片",
+    "bedrock_image": "已添加的图片",
+    "bedrock_image_error": "请为所选 Bedrock 模型选择一张不超过 3 MiB 的 PNG、JPEG、WebP 或 GIF 图片。",
     "new_chat": "新建对话",
     "recent_threads": "最近的项目",
     "accuracy_notice": "请查看参考页面以确认信息是否准确。",

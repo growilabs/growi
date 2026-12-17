@@ -24,6 +24,7 @@ import type {
   AiSettingsUpdateRequest,
 } from '../../../interfaces/ai-settings';
 import type { AzureOpenaiConfig } from '../../../interfaces/azure-openai-config';
+import { isBedrockRegion } from '../../../interfaces/bedrock';
 import type {
   AiProviderApiKeys,
   AiProvidersConfig,
@@ -57,6 +58,16 @@ const logger = loggerFactory(
  *           description: >-
  *             Write-only; never returned by GET. Empty or omitted keeps the stored
  *             key; a non-empty value overwrites it. Keys are never cleared.
+ *         bedrockSettings:
+ *           type: object
+ *           description: Regional settings for Amazon Bedrock. AWS credentials are resolved on the server.
+ *           properties:
+ *             region:
+ *               type: string
+ *               example: us-east-1
+ *             useIam:
+ *               type: boolean
+ *               description: Sign with AWS SigV4 instead of using a Bedrock API key.
  *         azureOpenaiSettings:
  *           type: object
  *           description: Azure OpenAI connection settings — only meaningful for the 'azure-openai' entry (full-state replace).
@@ -87,7 +98,7 @@ const logger = loggerFactory(
  *           type: object
  *           description: >-
  *             Per-provider update sections keyed by provider (openai, anthropic,
- *             google, azure-openai). Omit = unchanged; when present, all four entries
+ *             google, azure-openai, bedrock). Omit = unchanged; when present, all entries
  *             are required.
  *           additionalProperties:
  *             $ref: '#/components/schemas/AiProviderUpdateRequest'
@@ -104,7 +115,7 @@ const logger = loggerFactory(
  *             properties:
  *               provider:
  *                 type: string
- *                 enum: [openai, anthropic, google, azure-openai]
+ *                 enum: [openai, anthropic, google, azure-openai, bedrock]
  *               modelId:
  *                 type: string
  *                 description: The model id (deployment name for Azure OpenAI).
@@ -138,7 +149,10 @@ const isValidAzureSettingsRequest = (value: unknown): boolean => {
 
 // A single provider's update section: optional enabled (boolean), optional apiKey
 // (string), optional azureOpenaiSettings (object with valid inner fields).
-const isValidProviderEntryRequest = (value: unknown): boolean => {
+const isValidProviderEntryRequest = (
+  value: unknown,
+  provider: AiProvider,
+): boolean => {
   if (!isRecord(value)) {
     return false;
   }
@@ -148,6 +162,20 @@ const isValidProviderEntryRequest = (value: unknown): boolean => {
   if (value.apiKey != null && typeof value.apiKey !== 'string') {
     return false;
   }
+  const settings = value.bedrockSettings;
+  if (
+    settings != null &&
+    (provider !== 'bedrock' ||
+      !isRecord(settings) ||
+      Object.keys(settings).some(
+        (key) => key !== 'region' && key !== 'useIam',
+      ) ||
+      (settings.useIam !== undefined && typeof settings.useIam !== 'boolean') ||
+      (settings.region !== undefined &&
+        settings.region !== '' &&
+        !isBedrockRegion(settings.region)))
+  )
+    return false;
   if (
     value.azureOpenaiSettings != null &&
     !isValidAzureSettingsRequest(value.azureOpenaiSettings)
@@ -160,7 +188,7 @@ const isValidProviderEntryRequest = (value: unknown): boolean => {
 /**
  * True when `value` is a well-formed `providers` payload. The key new rule: a
  * present `providers` object MUST carry an entry for EVERY supported provider
- * (design "a providers request must include all 4 provider entries"). Iterating the
+ * (design "a providers request must include all provider entries"). Iterating the
  * declared `AI_PROVIDERS` set (not a hard-coded list) keeps this in sync with the
  * fixed-slot model — adding a provider needs no change here. Each entry is
  * shape-checked (enabled/apiKey/azureOpenaiSettings types). `value` is `unknown`
@@ -171,7 +199,7 @@ const isValidProvidersRequest = (value: unknown): boolean => {
     return false;
   }
   return AI_PROVIDERS.every((provider) =>
-    isValidProviderEntryRequest(value[provider]),
+    isValidProviderEntryRequest(value[provider], provider),
   );
 };
 
@@ -180,7 +208,7 @@ const isValidProvidersRequest = (value: unknown): boolean => {
  *
  * Every field is optional at the validation layer, but each present section is a
  * FULL-STATE REPLACE (see the `AiSettingsUpdateRequest` contract). `providers`,
- * when present, must carry all four provider entries; `allowedModels` (when
+ * when present, must carry all provider entries; `allowedModels` (when
  * non-empty) must satisfy the per-model allow-list invariants (unique
  * (provider, modelId), supported provider, exactly one default), while an empty
  * array is accepted as the "no allowed models" state. Validation failures surface
@@ -192,14 +220,14 @@ export const updateAiSettingsValidators: ValidationChain[] = [
     .isBoolean()
     .withMessage('aiEnabled must be a boolean'),
   // providers is validated as a WHOLE object: the fixed-slot completeness rule
-  // (all four provider entries required) cannot be expressed by per-field chains.
+  // (all provider entries required) cannot be expressed by per-field chains.
   body('providers')
     .optional()
     .custom((value: unknown) => isValidProvidersRequest(value))
     .withMessage(
       // Provider list derived from AI_PROVIDERS (the single source) so the message
       // stays accurate if the supported set changes, rather than hard-coding it.
-      `providers must be an object with an entry for every supported provider (${AI_PROVIDERS.join(', ')}); each entry may set enabled (boolean), apiKey (string), and azureOpenaiSettings (object)`,
+      `providers must have an entry for every supported provider (${AI_PROVIDERS.join(', ')}). Use enabled (boolean), apiKey (string) and provider-specific azureOpenaiSettings or bedrockSettings`,
     ),
   // allowedModels is validated as a WHOLE array (per-entry + cross-field invariants
   // cannot be expressed by per-field chains). An EMPTY array is accepted (the clear
@@ -253,7 +281,7 @@ const buildAzureOpenaiConfig = (
 
 /**
  * Build the non-secret `ai:providers` config value from a validated `providers`
- * request (full-state replace over ALL four providers). Each entry stores its
+ * request (full-state replace over ALL providers). Each entry stores its
  * `enabled` flag (omitted request flag = false), and the 'azure-openai' entry
  * additionally stores its connection settings. API keys are NOT stored here — they
  * live in the separate secret `ai:providerApiKeys` key (Req 1.6: disabling a
@@ -271,6 +299,14 @@ const buildProvidersConfig = (
         : undefined;
     config[provider] = {
       enabled: entry.enabled === true,
+      ...(provider === 'bedrock' && entry.bedrockSettings != null
+        ? {
+            bedrockSettings: {
+              region: entry.bedrockSettings.region,
+              useIam: entry.bedrockSettings.useIam === true,
+            },
+          }
+        : {}),
       ...(azureOpenaiSettings != null ? { azureOpenaiSettings } : {}),
     };
   }
@@ -307,7 +343,7 @@ const collectRequestApiKeys = (
  * OMIT = DO NOT WRITE THE KEY; a present section is written as a concrete value:
  *   - `app:aiEnabled` — written only when `aiEnabled` is provided (merge: omit keeps it).
  *   - `ai:providers` — written only when `providers` is provided; a full-state
- *     replace over all four providers (enabled flag + azure settings), NON-secret.
+ *     replace over all providers (enabled flag + azure settings), NON-secret.
  *   - `ai:allowedModels` — written only when `allowedModels` is provided; stored
  *     VERBATIM, including an empty `[]` ("no allowed models", Req 3.3) — never
  *     collapsed to a key deletion / env fallback.

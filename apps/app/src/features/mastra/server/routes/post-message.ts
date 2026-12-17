@@ -23,7 +23,9 @@ import loginRequiredFactory from '~/server/middlewares/login-required';
 import type { ApiV3Response } from '~/server/routes/apiv3/interfaces/apiv3-response';
 import loggerFactory from '~/utils/logger';
 
+import { isBedrockImage } from '../../interfaces/bedrock-image';
 import type { CustomUIMessageMetadata } from '../../interfaces/chat-message';
+import { parseModelKey } from '../../interfaces/model-key';
 import { resolveEffectiveModelKey } from '../services/ai-sdk-modules/llm-providers/effective-model-key';
 import { getProviderOptionsForModel } from '../services/ai-sdk-modules/resolve-provider-options';
 import { getOrCreateThread } from '../services/get-or-create-thread';
@@ -102,6 +104,25 @@ export const postMessageHandlersFactory: PostMessageHandlersFactory = (
         // re-validates the key inside the model fn, but for this already-resolved key
         // that is an idempotent defense-in-depth pass (no second warning).
         const effectiveModelKey = resolveEffectiveModelKey(modelKey);
+        if (
+          parseModelKey(effectiveModelKey)?.provider === 'bedrock' ||
+          (modelKey && parseModelKey(modelKey)?.provider === 'bedrock')
+        ) {
+          const unsafe = messages.some((message) =>
+            message.parts.some(
+              (part) =>
+                part.type === 'file' &&
+                (effectiveModelKey !== modelKey || !isBedrockImage(part)),
+            ),
+          );
+          if (unsafe)
+            return res.apiv3Err(
+              new ErrorV3(
+                'Select an available Bedrock model and an inline image.',
+              ),
+              400,
+            );
+        }
         requestContext.set('modelKey', effectiveModelKey);
 
         const meter = createUsageMeter({

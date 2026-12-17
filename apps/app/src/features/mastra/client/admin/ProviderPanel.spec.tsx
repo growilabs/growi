@@ -40,12 +40,14 @@ const buildFormValues = (
     openai: emptyProvider(),
     anthropic: emptyProvider(),
     google: emptyProvider(),
+    bedrock: emptyProvider(),
     'azure-openai': emptyProvider(),
   };
   const providers: Record<AiProvider, ProviderFormValue> = {
     openai: { ...base.openai, ...overrides?.openai },
     anthropic: { ...base.anthropic, ...overrides?.anthropic },
     google: { ...base.google, ...overrides?.google },
+    bedrock: { ...base.bedrock, ...overrides?.bedrock },
     'azure-openai': { ...base['azure-openai'], ...overrides?.['azure-openai'] },
   };
   return { aiEnabled: true, providers, allowedModels: [] };
@@ -107,6 +109,40 @@ const renderComponent = ({
   );
 
 describe('ProviderPanel', () => {
+  it('requires a Bedrock key only when IAM is off and warns on an invalid region', async () => {
+    const user = userEvent.setup();
+    renderComponent({
+      provider: 'bedrock',
+      formValues: buildFormValues({
+        bedrock: {
+          enabled: true,
+          bedrockSettings: { region: 'us-east-1', useIam: false },
+        },
+      }),
+    });
+    expect(
+      screen.getByTestId('provider-misconfigured-warning').textContent,
+    ).toContain('provider_warning_missing_api_key');
+    await user.click(screen.getByLabelText('ai_settings.bedrock_use_iam'));
+    expect(screen.queryByTestId('provider-misconfigured-warning')).toBeNull();
+    expect(screen.queryByLabelText('ai_settings.api_key_label')).toBeNull();
+    await user.clear(screen.getByLabelText('ai_settings.bedrock_region'));
+    expect(
+      screen.getByTestId('provider-misconfigured-warning').textContent,
+    ).toContain('provider_warning_bedrock_region');
+  });
+
+  it('locks Bedrock connection settings in environment-only mode', () => {
+    renderComponent({ provider: 'bedrock', useOnlyEnvVars: true });
+    expect(screen.getByLabelText('ai_settings.bedrock_use_iam')).toHaveProperty(
+      'disabled',
+      true,
+    );
+    expect(screen.getByLabelText('ai_settings.bedrock_region')).toHaveProperty(
+      'disabled',
+      true,
+    );
+  });
   describe('enabled toggle (1.5)', () => {
     it('reflects the seeded enabled flag for the provider slot', () => {
       // Act

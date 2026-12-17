@@ -24,7 +24,7 @@ export interface ProviderTabsProps {
 }
 
 /**
- * The fixed provider tab bar (R1.1): always exactly the four supported providers,
+ * The fixed provider tab bar (R1.1) always lists the supported providers,
  * never a dynamic add/remove. Each tab shows the provider's official display name
  * (`getProviderLabel`, matching the DefaultModelSelector/ChatSidebar convention)
  * and a status dot that reflects the provider's *availability*.

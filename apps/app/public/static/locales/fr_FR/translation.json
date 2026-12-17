@@ -590,6 +590,9 @@
     "contact_admin_to_enable": "L'intégration AI n'est pas activée. Veuillez contacter votre administrateur."
   },
   "ai_sidebar": {
+    "bedrock_add_image": "Joindre une image",
+    "bedrock_image": "Image jointe",
+    "bedrock_image_error": "Choisissez une seule image PNG, JPEG, WebP ou GIF de 3 Mio maximum pour le modèle Bedrock sélectionné.",
     "new_chat": "Nouvelle discussion",
     "recent_threads": "Éléments récents",
     "accuracy_notice": "Vérifiez les pages référencées pour vous assurer de l'exactitude des informations.",

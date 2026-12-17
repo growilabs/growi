@@ -493,6 +493,12 @@
     "note_for_the_only_env_option_cloud": "GCS 设置可以从 GROWI.cloud 管理页面进行更改。"
   },
   "ai_settings": {
+    "bedrock_region": "AWS 区域",
+    "bedrock_use_iam": "使用 AWS 凭证签名请求（SigV4）",
+    "bedrock_iam_help": "使用 GROWI 服务器的 AWS 角色或配置文件。开启后将忽略已保存的 Bedrock API 密钥。",
+    "provider_warning_bedrock_region": "请输入有效的 AWS 区域（如 us-east-1）以启用这些模型。",
+    "bedrock_models_help": "使用“服务/操作/模型 ID”格式。选择示例，或将 ID 替换为该区域可用的模型或推理配置文件 ID。",
+    "bedrock_invalid_model": "请检查服务、操作和模型 ID。仅 Runtime 支持 Invoke 和 Converse。",
     "ai_settings": "AI 设置",
     "ai_enabled_label": "启用 AI 功能",
     "providers_section_title": "提供商",

@@ -40,6 +40,7 @@ const buildFormValues = (
     openai: emptyProvider(),
     anthropic: emptyProvider(),
     google: emptyProvider(),
+    bedrock: emptyProvider(),
     'azure-openai': {
       ...emptyProvider(),
       azureOpenaiSettings: {

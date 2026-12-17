@@ -10,6 +10,7 @@ import {
   type AiSettingsFormValues,
   evaluateFormProviderAvailability,
 } from './ai-settings-form-values';
+import { BedrockConnection } from './BedrockConnection';
 import { registerToInputProps } from './register-to-input-props';
 
 export interface ProviderPanelProps {
@@ -118,34 +119,43 @@ export const ProviderPanel = (props: ProviderPanelProps): JSX.Element => {
         >
           {misconfiguredReason === 'missing-azure-endpoint'
             ? t('ai_settings.provider_warning_missing_azure_endpoint')
-            : t('ai_settings.provider_warning_missing_api_key')}
+            : misconfiguredReason === 'invalid-bedrock-region'
+              ? t('ai_settings.provider_warning_bedrock_region')
+              : t('ai_settings.provider_warning_missing_api_key')}
         </Alert>
       )}
 
-      <FormGroup className="mb-3">
-        <Label for={apiKeyId} className="fw-bold mb-1">
-          {t('ai_settings.api_key_label')}
-        </Label>
-        {/* Help text sits directly under the label (above the input), matching
+      {provider === 'bedrock' && (
+        <BedrockConnection disabled={useOnlyEnvVars} />
+      )}
+      {!(
+        provider === 'bedrock' && providerFormValue?.bedrockSettings?.useIam
+      ) && (
+        <FormGroup className="mb-3">
+          <Label for={apiKeyId} className="fw-bold mb-1">
+            {t('ai_settings.api_key_label')}
+          </Label>
+          {/* Help text sits directly under the label (above the input), matching
             the Models / Default model sections' description placement. */}
-        <p className="form-text text-muted mt-0 mb-2">
-          {t('ai_settings.api_key_help')}
-        </p>
-        {/* "Key set / not set" is conveyed by the placeholder ("(configured)" when
+          <p className="form-text text-muted mt-0 mb-2">
+            {t('ai_settings.api_key_help')}
+          </p>
+          {/* "Key set / not set" is conveyed by the placeholder ("(configured)" when
             a key is stored, so a blank field keeps it) — no separate status chip.
             Provider availability (incl. Azure's Entra-ID key exemption) is shown by
             the tab dot + the misconfigured warning, not here. */}
-        <Input
-          id={apiKeyId}
-          type="password"
-          disabled={useOnlyEnvVars}
-          autoComplete="new-password"
-          placeholder={
-            isApiKeySet ? t('ai_settings.api_key_set_placeholder') : ''
-          }
-          {...registerToInputProps(register(apiKeyPath))}
-        />
-      </FormGroup>
+          <Input
+            id={apiKeyId}
+            type="password"
+            disabled={useOnlyEnvVars}
+            autoComplete="new-password"
+            placeholder={
+              isApiKeySet ? t('ai_settings.api_key_set_placeholder') : ''
+            }
+            {...registerToInputProps(register(apiKeyPath))}
+          />
+        </FormGroup>
+      )}
 
       {/* Models slot: the caller injects the provider-scoped AllowedModelsField
           here (task 6.5). NOT disabled by env-only — model editing stays active

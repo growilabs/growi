@@ -492,6 +492,12 @@
     "note_for_the_only_env_option_cloud": "GCS の設定は GROWI.cloud の管理画面から変更できます"
   },
   "ai_settings": {
+    "bedrock_region": "AWS リージョン",
+    "bedrock_use_iam": "AWS 認証情報でリクエストに署名する（SigV4）",
+    "bedrock_iam_help": "GROWI サーバーの AWS ロールまたはプロファイルを使います。有効な間は保存済みの Bedrock API キーを使いません。",
+    "provider_warning_bedrock_region": "モデルを有効にするには us-east-1 などの AWS リージョンを指定してください。",
+    "bedrock_models_help": "サービス/操作/モデル ID の形式で入力してください。候補を選択するか、このリージョンで利用できるモデルまたは推論プロファイルの ID に置き換えてください。",
+    "bedrock_invalid_model": "サービス、操作、モデル ID を確認してください。Invoke と Converse は Runtime でのみ利用できます。",
     "ai_settings": "AI 設定",
     "ai_enabled_label": "AI 機能を有効にする",
     "providers_section_title": "プロバイダー",

@@ -41,12 +41,14 @@ const buildFormValues = (
     openai: emptyProvider(),
     anthropic: emptyProvider(),
     google: emptyProvider(),
+    bedrock: emptyProvider(),
     'azure-openai': emptyProvider(),
   };
   const providers: Record<AiProvider, ProviderFormValue> = {
     openai: { ...base.openai, ...overrides?.openai },
     anthropic: { ...base.anthropic, ...overrides?.anthropic },
     google: { ...base.google, ...overrides?.google },
+    bedrock: { ...base.bedrock, ...overrides?.bedrock },
     'azure-openai': { ...base['azure-openai'], ...overrides?.['azure-openai'] },
   };
   return { aiEnabled: true, providers, allowedModels: [] };
@@ -56,6 +58,7 @@ const allUnset: Record<AiProvider, boolean> = {
   openai: false,
   anthropic: false,
   google: false,
+  bedrock: false,
   'azure-openai': false,
 };
 
@@ -104,7 +107,7 @@ describe('ProviderTabs', () => {
     // Act
     renderComponent();
 
-    // Assert: exactly the four supported providers, each present as a tab.
+    // Assert: exactly the supported providers, each present as a tab.
     const tabs = screen.getAllByRole('tab');
     expect(tabs).toHaveLength(AI_PROVIDERS.length);
     for (const provider of AI_PROVIDERS) {

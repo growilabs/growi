@@ -34,7 +34,8 @@ const SRC_ROOT = path.resolve(
 // The lazily-loaded provider SDKs that must never appear in the static graph.
 // `(\/|$)` matches subpath imports (`@azure/identity/…`) as well as the bare
 // package, without matching other `@azure/identity-*` packages.
-const LAZY_ONLY_PACKAGE = /^(@ai-sdk\/|@azure\/identity(\/|$))/;
+const LAZY_ONLY_PACKAGE =
+  /^(@ai-sdk\/|(?:@azure\/identity|@aws-sdk\/credential-provider-node|@smithy\/(?:signature-v4|core))(?:\/|$))/;
 
 // Entrypoints whose static graph must stay free of the provider SDKs: the
 // providers barrel, the dispatcher, and the Mastra instance module (the agent
@@ -48,7 +49,7 @@ const ENTRYPOINTS = [
 ];
 
 describe('lazy-loaded provider SDKs stay out of the static import graph', () => {
-  it('no static chain from the providers barrel / dispatcher reaches @ai-sdk/* or @azure/identity', () => {
+  it('keeps provider SDKs and AWS signing libraries behind a dynamic import', () => {
     const violations = traceStaticImportChains({
       srcRoot: SRC_ROOT,
       entrypoints: ENTRYPOINTS,

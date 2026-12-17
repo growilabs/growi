@@ -40,10 +40,10 @@ const SRC_ROOT = path.resolve(
 // Their legitimate remaining uses are all behind dynamic import() boundaries
 // (the mastra azure resolver, the lazily-loaded file-uploader/azure).
 const HEAVY_PACKAGE =
-  /^(@mastra\/|@ai-sdk\/|ai$|tokenlens|openai(\/|$)|@azure\/identity(\/|$))/;
+  /^(@mastra\/|@ai-sdk\/|ai$|tokenlens|openai(\/|$)|@azure\/identity(\/|$)|(?:@aws-sdk\/credential-provider-node|@smithy\/(?:signature-v4|core))(?:\/|$))/;
 
 describe('boot-time import boundary for heavy AI packages', () => {
-  it('has no static import chain from a boot entrypoint to @mastra / @ai-sdk / ai / tokenlens / openai / @azure/identity', () => {
+  it('keeps heavy AI and Bedrock SDKs out of the server boot graph', () => {
     const violations = traceStaticImportChains({
       srcRoot: SRC_ROOT,
       entrypoints: BOOT_ENTRYPOINTS,

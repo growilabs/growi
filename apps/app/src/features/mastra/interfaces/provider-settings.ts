@@ -1,5 +1,6 @@
 import type { AiProvider } from './ai-provider';
 import type { AzureOpenaiConfig } from './azure-openai-config';
+import type { BedrockSettings } from './bedrock';
 
 /**
  * Non-secret per-provider settings, stored together as one `ai:providers`
@@ -11,6 +12,7 @@ export interface AiProviderSettings {
   readonly enabled?: boolean;
   /** Connection settings — only meaningful for the 'azure-openai' entry. */
   readonly azureOpenaiSettings?: AzureOpenaiConfig;
+  readonly bedrockSettings?: BedrockSettings;
 }
 
 /**

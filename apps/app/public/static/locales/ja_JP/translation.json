@@ -590,6 +590,9 @@
     "contact_admin_to_enable": "AI 連携が有効になっていません。管理者にお問い合わせください"
   },
   "ai_sidebar": {
+    "bedrock_add_image": "画像を添付",
+    "bedrock_image": "添付画像",
+    "bedrock_image_error": "選択した Bedrock モデルに送る画像は、3 MiB 以下の PNG、JPEG、WebP、GIF のいずれか 1 枚にしてください。",
     "new_chat": "新規チャット",
     "recent_threads": "最近の項目",
     "accuracy_notice": "情報が正しいか参照ページを確認しましょう。",

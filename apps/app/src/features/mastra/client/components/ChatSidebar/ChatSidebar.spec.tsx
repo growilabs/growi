@@ -310,6 +310,71 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe('ChatSidebar — Bedrock image input', () => {
+  const modelId = 'runtime/converse/us.amazon.nova-lite-v1:0';
+  const key = `bedrock/${modelId}`;
+  const image = new File(['blue'], 'blue.png', { type: 'image/png' });
+  beforeEach(() => {
+    modelsState.current = {
+      data: {
+        selectedModelKey: key,
+        models: [
+          { key, modelId, provider: 'bedrock', displayName: 'Nova' },
+          {
+            key: 'openai/other',
+            modelId: 'other',
+            provider: 'openai',
+            displayName: 'Other',
+          },
+        ],
+      },
+    };
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:preview');
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      async () => new Response(image),
+    );
+  });
+  const attach = () => {
+    fireEvent.change(screen.getByLabelText('Upload files'), {
+      target: { files: [image] },
+    });
+  };
+  it('sends an inline image to the selected Bedrock model', async () => {
+    const { container } = render(<ChatSidebar />);
+    attach();
+    expect(screen.getByAltText('blue.png')).toBeInTheDocument();
+    await act(async () => {
+      const sent = new Promise<void>((resolve) => {
+        sendMessage.mockImplementationOnce(() => resolve());
+      });
+      await submitForm(container);
+      await sent;
+    });
+    expect(sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        files: [
+          expect.objectContaining({
+            type: 'file',
+            mediaType: 'image/png',
+            url: 'data:image/png;base64,Ymx1ZQ==',
+          }),
+        ],
+      }),
+    );
+  });
+  it('drops an unsent preview when switching to a different provider', async () => {
+    const { container } = render(<ChatSidebar />);
+    attach();
+    expect(screen.getByAltText('blue.png')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('model-select'), {
+      target: { value: 'openai/other' },
+    });
+    expect(screen.queryByAltText('blue.png')).toBeNull();
+    await submitForm(container);
+    expect(sendMessage).not.toHaveBeenCalled();
+  });
+});
+
 describe('ChatSidebar — prompt input focus on open', () => {
   it('puts the caret in the prompt input when the sidebar opens', () => {
     const { container } = render(<ChatSidebar />);

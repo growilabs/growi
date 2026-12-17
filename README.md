@@ -71,6 +71,8 @@
 
 ## Configuration
 
+For wiki chat with Amazon Bedrock, see [Runtime and Mantle setup](docs/amazon-bedrock.md).
+
 See [GROWI Docs: Admin Guide](https://docs.growi.org/en/admin-guide/) ([en](https://docs.growi.org/en/admin-guide/)/[ja](https://docs.growi.org/ja/admin-guide/)).
 
 ### Environment Variables

@@ -94,6 +94,14 @@ const normalizeProviderSettings = (
     azureOpenaiSettings: normalizeAzureOpenaiSettings(
       value.azureOpenaiSettings,
     ),
+    ...(isRecord(value.bedrockSettings)
+      ? {
+          bedrockSettings: {
+            region: asNonBlankString(value.bedrockSettings.region),
+            useIam: asOptionalBoolean(value.bedrockSettings.useIam),
+          },
+        }
+      : {}),
   };
 };
 

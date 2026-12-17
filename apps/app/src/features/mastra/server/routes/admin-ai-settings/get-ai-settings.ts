@@ -48,6 +48,16 @@ const logger = loggerFactory(
  *         isApiKeySet:
  *           type: boolean
  *           description: Whether an API key is stored for the provider. The key value itself is never returned.
+ *         bedrockSettings:
+ *           type: object
+ *           description: Regional settings for Amazon Bedrock. AWS credentials are resolved on the server.
+ *           properties:
+ *             region:
+ *               type: string
+ *               example: us-east-1
+ *             useIam:
+ *               type: boolean
+ *               description: Sign with AWS SigV4 instead of using a Bedrock API key.
  *         azureOpenaiSettings:
  *           type: object
  *           description: >-
@@ -78,7 +88,7 @@ const logger = loggerFactory(
  *           type: object
  *           description: >-
  *             Status of every supported provider (openai, anthropic, google,
- *             azure-openai). All four are always present as fixed slots (Req 1.1):
+ *             azure-openai, bedrock). All providers are present as fixed slots:
  *             an unconfigured provider is returned as a disabled entry, never omitted.
  *           additionalProperties:
  *             $ref: '#/components/schemas/AiProviderStatus'
@@ -95,7 +105,7 @@ const logger = loggerFactory(
  *             properties:
  *               provider:
  *                 type: string
- *                 enum: [openai, anthropic, google, azure-openai]
+ *                 enum: [openai, anthropic, google, azure-openai, bedrock]
  *                 description: The model's owning provider.
  *               modelId:
  *                 type: string
@@ -148,7 +158,7 @@ const logger = loggerFactory(
  *
  * The API key value is never read into a returned field — only its presence is
  * exposed via `isApiKeySet` (Req 1.8, 1.9). `azureOpenaiSettings` is carried only
- * by the 'azure-openai' entry (it is non-secret); the other three omit it.
+ * by 'azure-openai'. Bedrock only exposes its region and auth selection.
  */
 const buildProviderStatus = (provider: AiProvider): AiProviderStatus => {
   const settings = getProviderSettings(provider);
@@ -164,6 +174,10 @@ const buildProviderStatus = (provider: AiProvider): AiProviderStatus => {
 
   if (provider === 'azure-openai') {
     return { ...status, azureOpenaiSettings: settings?.azureOpenaiSettings };
+  }
+  if (provider === 'bedrock' && settings?.bedrockSettings != null) {
+    const { region, useIam } = settings.bedrockSettings;
+    return { ...status, bedrockSettings: { region, useIam } };
   }
   return status;
 };

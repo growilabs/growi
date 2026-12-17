@@ -26,6 +26,7 @@ interface AllowedModelRowProps {
    */
   readonly isDefault: boolean;
   readonly labelKey: string;
+  readonly modelSuggestions?: readonly string[];
   /**
    * Render the modelId control as a select-only dropdown (`true`) when the
    * provider has a non-empty catalog, or as free-text input (`false`) otherwise.
@@ -63,6 +64,7 @@ export const AllowedModelRow = (props: AllowedModelRowProps): JSX.Element => {
     originalIndex,
     isDefault,
     labelKey,
+    modelSuggestions,
     useSelect,
     selectableModels,
     registeredModelIds,
@@ -143,6 +145,11 @@ export const AllowedModelRow = (props: AllowedModelRowProps): JSX.Element => {
               — R2.7). Disabled in env-only mode and while the catalog is loading. */}
           <Input
             id={modelInputId}
+            list={
+              modelSuggestions && !useSelect
+                ? `${modelInputId}-examples`
+                : undefined
+            }
             type={useSelect ? 'select' : 'text'}
             className="flex-grow-1"
             disabled={isLoadingModels}
@@ -187,6 +194,15 @@ export const AllowedModelRow = (props: AllowedModelRowProps): JSX.Element => {
               </>
             ) : undefined}
           </Input>
+          {modelSuggestions && !useSelect && (
+            <datalist id={`${modelInputId}-examples`}>
+              {modelSuggestions
+                .filter((id) => !registeredModelIds.has(id))
+                .map((id) => (
+                  <option key={id} value={id} />
+                ))}
+            </datalist>
+          )}
           {/* An unobtrusive inline action rather than a radio: the single
               default spans provider tabs, so a DOM radio group would imply
               co-visible alternatives that actually live in other tabs. The
