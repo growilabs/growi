@@ -3,9 +3,21 @@ export const BackfillScopeKind = {
   ALL: 'all',
   MAX_PAGES: 'maxPages',
   SINCE: 'since',
+  /** The pages recorded in `skippedPageEntries`, not a date range. */
+  SKIPPED: 'skipped',
 } as const;
 export type BackfillScopeKind =
   (typeof BackfillScopeKind)[keyof typeof BackfillScopeKind];
+
+/** Why a run skipped a page, as recorded in a `skippedPageEntries` entry. */
+export const BackfillSkipReason = {
+  /** The body is over the size cap, so it was not parsed. */
+  OVER_CAP: 'over_cap',
+  /** Every attempt failed. */
+  FAILED: 'failed',
+} as const;
+export type BackfillSkipReason =
+  (typeof BackfillSkipReason)[keyof typeof BackfillSkipReason];
 
 /**
  * The wait before the poll retries a failed run, by the number of failures in a row; its length
@@ -17,6 +29,12 @@ export const BACKFILL_RETRY_DELAYS_MS: readonly number[] = [
   15 * 60_000,
   30 * 60_000,
 ];
+
+/**
+ * How many `over_cap` pages one run over skipped pages indexes at most. Here rather than with the
+ * walk because the admin settings show it.
+ */
+export const OVER_CAP_PAGES_PER_RUN = 100;
 
 /** Payload of `SocketEventName.BacklinksBackfillProgress` on the admin channel. */
 export interface BacklinksBackfillProgressData {
@@ -72,11 +90,26 @@ export interface BacklinksBackfillJobState {
   readonly retryAt: string | null;
 }
 
-/** The job state with the not-included count, which only GET computes. */
+/** The recorded skipped pages not done yet, by the done rule. */
+export interface BackfillNotIndexedCounts {
+  readonly count: number;
+  /** Of `count`, the pages skipped for their size. */
+  readonly overCapCount: number;
+}
+
+/**
+ * The job state with the page counts, which only GET computes (design.md, "Counts shown to the
+ * admin").
+ */
 export interface BacklinksBackfillState extends BacklinksBackfillJobState {
   /**
    * Pages the walk scans that a partial coverage does not include yet, counted on read; null
    * unless coverage is `partial`.
    */
   readonly notIncludedCount: number | null;
+  /**
+   * Skipped pages not indexed yet, the recorded entries not done, counted on read; null while
+   * no entry is recorded, 0s once every recorded one is done.
+   */
+  readonly notIndexed: BackfillNotIndexedCounts | null;
 }

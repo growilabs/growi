@@ -491,6 +491,43 @@ describe('ConfigManager test', () => {
       });
     });
 
+    describe('env-only mode for the bulk export external image allowed hosts', () => {
+      const dbHosts = ['db.example.com'];
+      const envHosts = ['env.example.com', '*.cdn.example.net'];
+
+      test('returns the env list (ignoring db) when the control key is true', () => {
+        setTestConfigs(
+          { 'app:bulkExportExternalImageAllowedHosts': { value: dbHosts } },
+          {
+            'app:bulkExportExternalImageAllowedHosts': { value: envHosts },
+            'env:useOnlyEnvVars:app:bulkExportExternalImageAllowedHosts': {
+              value: true,
+            },
+          },
+        );
+
+        expect(
+          configManager.getConfig('app:bulkExportExternalImageAllowedHosts'),
+        ).toEqual(envHosts);
+      });
+
+      test('returns the db list when the control key is false', () => {
+        setTestConfigs(
+          { 'app:bulkExportExternalImageAllowedHosts': { value: dbHosts } },
+          {
+            'app:bulkExportExternalImageAllowedHosts': { value: envHosts },
+            'env:useOnlyEnvVars:app:bulkExportExternalImageAllowedHosts': {
+              value: false,
+            },
+          },
+        );
+
+        expect(
+          configManager.getConfig('app:bulkExportExternalImageAllowedHosts'),
+        ).toEqual(dbHosts);
+      });
+    });
+
     describe('env-only mode for GCS settings (env:useOnlyEnvVars:gcs)', () => {
       // GROWI.cloud's hosted GCS tenants set this control key so the
       // infra-provided GCS settings (credentials, bucket, and — since this

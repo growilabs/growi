@@ -75,6 +75,7 @@ import { prisma } from '~/utils/prisma';
 
 import {
   capturePreviousGrantState,
+  type PageRenameEvent,
   type PageRenameFinishedEvent,
   type PageUpdateEventExtras,
   type PageUpdateManyEventExtras,
@@ -809,12 +810,13 @@ class PageService implements IPageService {
     // Carry the old path / new path so that subscribers (e.g. growi-vault) can
     // propagate the rename without re-querying state. Existing subscribers that
     // ignore arguments are unaffected.
-    this.pageEvent.emit('rename', {
+    const renameEvent: PageRenameEvent = {
       page: renamedPage ?? page,
       oldPath: page.path,
       newPath: newPagePathSanitized,
       user,
-    });
+    };
+    this.pageEvent.emit('rename', renameEvent);
 
     // Set to Sub
     const pageOp = await PageOperation.findByIdAndUpdatePageActionStage(
@@ -1249,12 +1251,13 @@ class PageService implements IPageService {
 
     // Same payload contract as the v5+ rename path above — see the comment
     // at the other emit('rename', ...) call site for rationale.
-    this.pageEvent.emit('rename', {
+    const renameEvent: PageRenameEvent = {
       page: renamedPage,
       oldPath: page.path,
       newPath: newPagePathSanitized,
       user,
-    });
+    };
+    this.pageEvent.emit('rename', renameEvent);
 
     return renamedPage;
   }
@@ -1319,12 +1322,14 @@ class PageService implements IPageService {
       }
     }
 
+    // Before the redirect insert, whose failure the caller skips (see backlinks
+    // research.md, subtree-events decision).
+    // Optional 4th arg: subscribers that only read (pages, user) are unaffected.
+    this.pageEvent.emit('updateMany', pages, user, rename);
+
     await prisma.pageredirects.createManyIgnoringDuplicates(
       pageRedirectsToCreate,
     );
-
-    // Optional 4th arg: subscribers that only read (pages, user) are unaffected.
-    this.pageEvent.emit('updateMany', pages, user, rename);
   }
 
   private async renameDescendantsV4(
@@ -1376,11 +1381,12 @@ class PageService implements IPageService {
       }
     }
 
+    // Before the redirect insert, as in renameDescendants.
+    this.pageEvent.emit('updateMany', pages, user, rename);
+
     await prisma.pageredirects.createManyIgnoringDuplicates(
       pageRedirectsToCreate,
     );
-
-    this.pageEvent.emit('updateMany', pages, user, rename);
   }
 
   private async renameDescendantsWithStream(

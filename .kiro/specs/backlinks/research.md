@@ -15,7 +15,7 @@
     the same links the renderer does — no second parser to drift.
   - The page lifecycle exposes a ready-made **event bus** (`crowi.events.page`, a Node
     `EventEmitter`). The search service already subscribes to it the way the backlinks index
-    will, so no edits to `PageService` are needed.
+    will. `PageService` needed only two small changes, for bulk writes (subtree-events decision).
   - Permission filtering is solved: the shared viewer filter (`PageQueryBuilder.addViewerCondition`)
     applies the same grant `$or` condition (`generateGrantCondition`) used everywhere else, including
     by `Page.findByIdsAndViewer`.
@@ -53,7 +53,9 @@
 ### Page lifecycle events — how to stay in sync without touching PageService
 
 - **Context**: Requirements 3.1–3.3 and 5–6 require the index to react to create/update/delete.
-  The design subscribes to the event bus rather than editing `PageService`.
+  The design subscribes to the event bus rather than editing `PageService`. The exceptions are the
+  `copyDescendants` event added to the duplicate module, and the rename's `updateMany` emit, moved
+  before the redirect insert (see the subtree-events decision).
 - **Sources Consulted**:
   - `apps/app/src/server/events/page.ts` (PageEvent extends EventEmitter)
   - `apps/app/src/server/crowi/index.ts` (`this.events.page = new PageEvent(this)`)
@@ -67,16 +69,17 @@
   | `delete` (soft / trash) | `(targetPage, deletedPage, user)` |
   | `deleteCompletely` | `(page, user)` |
   | `syncDescendantsDelete` | `(pages[], user)` — fires in **both** soft and complete descendant flows |
-  | `syncDescendantsUpdate` | `(page, user)` — the subtree's top page; the v4 duplicate passes a bare `{ path }`. Fires after a recursive duplicate, rename, delete or revert of a subtree |
-  | `rename` | `({ page, oldPath, newPath, user })` |
+  | `rename` | `({ page, oldPath, newPath, user })` — the renamed page, on v5 and v4, recursive or not |
+  | `updateMany` | `(pages[], user, extras)` — one batch of the descendants a rename moved, still at their old paths |
+  | `copyDescendants` | `({ pageIds })` — one batch of the copies a recursive duplicate stored (added for backlinks) |
 - **Implications**:
   - A new `PageLinkService` subscribes in `crowi` setup exactly like `search.ts`.
   - `syncDescendantsDelete` cannot tell soft from complete delete from its payload. This drove
     the **reconcile-by-current-DB-state** decision below.
   - Inbound links need no write on rename (see redirect decision). The renamed pages' own
     relative links do: they resolve against the page's path, so a rename re-extracts the renamed
-    page and its subtree through `syncDescendantsUpdate` (every v5 rename; on v4, only a recursive
-    one — see the subtree-events decision).
+    page through `rename` and its moved descendants through `updateMany` (see the subtree-events
+    decision).
 
 ### Permission filtering — reuse the canonical grant condition
 
@@ -109,7 +112,7 @@
 
 | Option | Description | Strengths | Risks / Limitations | Notes |
 |--------|-------------|-----------|---------------------|-------|
-| Server-side index via event listener (**chosen**) | Extract links at save, persist `PageLink` edges, react via `crowi.events.page` | Single trust boundary; backfillable; covers every write path; no `PageService` edits | Index lags HTTP response by the async listener window (same as search) | Mirrors `search.ts` precedent |
+| Server-side index via event listener (**chosen**) | Extract links at save, persist `PageLink` edges, react via `crowi.events.page` | Single trust boundary; backfillable; covers every write path; almost no `PageService` edits | Index lags HTTP response by the async listener window (same as search) | Mirrors `search.ts` precedent |
 | Client-side reporting | Browser reports rendered links | Reuses client render | Only runs on view; no backfill; server must re-validate anyway | Rejected |
 | Synchronous in-line write inside `PageService` | Write index inside the save transaction | Always current | Couples to `PageService`; raises save latency | Rejected |
 | Derived target-state (no broken/trashed flags stored) (**chosen**) | Store only `toPage` id cache; derive normal/trashed/broken at read from target page status | `_id`-stable cache survives rename & restore with **no** write-time work | Read path must join target status | Resolves the trashed-vs-broken question |
@@ -240,7 +243,7 @@
   `fromPaths` are split into batches of `FROM_PATHS_CHUNK_SIZE` (100), so no single aggregation
   sends a `$in` of unbounded size into a stage that cannot spill to disk.
 
-### Decision: re-extract a subtree on `syncDescendantsUpdate`, with no body-size cap
+### Decision: re-extract the pages a subtree operation wrote, from events that carry their ids
 
 - **Context**: A recursive duplicate copies its descendants with one `insertMany` per batch and
   fires no per-page event, so the copies get no outbound rows and existing links to their paths
@@ -248,44 +251,50 @@
   `PageService.create`, which emits `create`; an empty root is made by `createEmptyPage`, which
   emits nothing but has no body to extract. A rename moves pages without a `create`/`update` either,
   and relative links resolve against the page's own path, so a moved page's stored `toPath`s keep
-  the old location. Both fire `syncDescendantsUpdate` once the descendants are written, with the
-  subtree's top page at its new path (the v4 duplicate sends only `{ path }`). Every v5 rename emits
-  it, even of a page with no children; a v4 rename only when recursive. Search already re-indexes
-  the subtree from it.
+  the old location.
 - **Alternatives**:
-  1. Subscribe to `syncDescendantsUpdate` and queue every page in the subtree (**chosen**).
-  2. Accept the gap. Rejected: the backfill cannot repair it. Copies get `updatedAt = now`, and a
+  1. Listen to events that carry the ids of exactly the pages the operation wrote (**chosen**):
+     `rename` and `updateMany` for a rename, both already emitted on v5 and v4, and a new
+     `copyDescendants` that `copyDescendantBatch` emits for each batch of copies.
+  2. Subscribe to `syncDescendantsUpdate` and re-list the subtree by path. Rejected: its payload is
+     only the subtree's top page (the v4 duplicate sends a bare `{ path }`), so every event costs a
+     subtree query; it also fires on recursive delete, revert and "overwrite scopes of all
+     descendants", which need no re-extraction; and a non-recursive v4 rename does not emit it, so
+     that page's relative links would stay stale. Its only advantage is that it needs no
+     `PageService` change.
+  3. Accept the gap. Rejected: the backfill cannot repair it. Copies get `updatedAt = now`, and a
      run walks only pages older than the coverage boundary (nothing once coverage is `all`), so
      the copies would stay out of backlinks until each was edited, with nothing to show why.
-  3. A dedicated "descendants duplicated" event, so only a duplicate pays. Not needed: it changes
-     `PageService` and loses the rename fix, and the other emitters' cost is acceptable (below).
   4. Subscribe to `duplicate`. It does not help: it carries the *source* page and fires before the
      descendants are copied.
-- **Selected Approach**: list the non-deleted, non-empty pages at and under `payload.path` (ids
-  only, streamed) and enqueue each on the live upsert queue. Skip the top page (`/`), which the
-  descendants condition leaves unfiltered.
-- **Cost by emitter** (the payload does not say which operation sent it):
-  - duplicate: the work the fix exists for.
-  - rename: re-extracts the renamed page and its subtree, which fixes their relative links — not
-    wasted.
-  - delete: the subtree has already moved to `/trash`, so nothing non-deleted is found and
-    nothing is queued.
-  - revert: re-extracts the restored subtree; mostly redundant, as the rows survived the trash.
-  - "overwrite scopes of all descendants" (`applyScopesToDescendantsWithStream`, on create or
-    update): wasted, since a grant change needs no index write (2.4). Accepted as a rare, explicit
-    user action.
+- **Selected Approach**: each listener enqueues the ids its event carries on the live upsert queue,
+  skipping the empty pages of an `updateMany` batch. The drain re-reads each page, so the old paths
+  in `updateMany` do not matter.
+- **Why the batch events come right after the write that stores the pages**:
+  - *Duplicate*: before the progress record and the tag copy. The recovery of an interrupted
+    duplicate neither continues nor deletes the copy, so a stored copy announced only after a step
+    that failed would never be indexed.
+  - *Rename*: before the redirect insert. That insert can fail, the caller logs the error and moves
+    on to the next batch, and a resumed rename skips the pages already moved, so a batch announced
+    after it would never be re-extracted. growi-vault reads the same event and does not depend on
+    the redirects.
+  - Remaining gap: a failure of the path update itself still throws before the emit, so the pages an
+    ordered `bulkWrite` moved before the failing one are not announced.
 - **No body-size cap, unlike the backfill (160 KiB)**: the live queue rests after every page in
   proportion to its extraction time (`restMsFor`; 4× the work at the default 20% duty), so stalls
   never run back to back. The worst stall during a subtree drain is one extraction of its largest
   page — the same stall a normal save of that page already causes, since the live path has no cap.
   A cap would add no protection and would leave the skipped pages stale with no visible sign.
-- **Trade-offs**: a rename near the root queues its whole subtree; the drain takes as long as the
-  pacing allows, and saves of other pages wait behind it in the same queue. Neither drain time nor
-  commands per page has been measured for the live path (the performance harness measures only
-  the backfill).
-  The queue is in memory, so a restart mid-drain loses the remaining ids, as for any live event.
-  A non-recursive v4 rename emits nothing, so that page's relative links stay stale until it is
-  edited; accepted, since v4 is the legacy, pre-migration path.
+- **Trade-offs**: a rename or duplicate near the root queues its whole subtree; the drain takes as
+  long as the pacing allows, and saves of other pages wait behind it in the same queue. Neither
+  drain time nor commands per page has been measured for the live path (the performance harness
+  measures only the backfill). The queue is in memory, so a restart mid-drain loses the remaining
+  ids, with no record of which pages were missed. The in-memory queue (design.md, Non-Goals) assumed
+  one page per save; if a subtree's loss matters, the direction is one durable record per operation,
+  kept outside the PageOperation (which refuses overlapping operations while it exists), holding the
+  path range to re-process and how far processing has got. Extraction always rebuilds from the
+  page's current path and body, so a later rename of the same pages can drop the earlier record's
+  remaining work.
 
 ### Decision: requirement 6.4 implies a **forward-link health** read over the same index
 
@@ -309,8 +318,8 @@
   service, the backfill cron + its job/claim model, one apiv3 route, one SWR hook, and the panel
   components.
 - **Simplification**: No queue/worker in v1 (event listener is the seam); no stored state enum;
-  no rename hook for target state (it needs no write); one `syncDescendantsUpdate` subscription
-  re-extracts the pages a subtree operation wrote in bulk; `revert` (restore) is subscribed only to re-extract the restored page's own outbound links; no second Markdown parser.
+  no rename hook for target state (it needs no write); `rename`, `updateMany` and `copyDescendants`
+  re-extract the pages a rename or duplicate wrote in bulk; `revert` (restore) is subscribed only to re-extract the restored page's own outbound links; no second Markdown parser.
 
 ### Decision: backfill is an online `CronService` job, not a boot-time migrate-mongo migration
 
@@ -395,7 +404,7 @@
 - **Body-size bound.** The per-page rest cannot interrupt a parse, so it cannot bound one large page
   (~1.1 s at 333 KiB on the live drain's pipeline; about 400 KiB of table-dense text reaches 1 s).
   Parse time is linear in size, so a size cap bounds the stall. Options: skip-and-record (chosen: a
-  gap that is visible, though still missing until the page's next save); truncate (loses the links
+  gap that is visible, and closed by the page's next save or a run over the skipped pages); truncate (loses the links
   after the cutoff, silently — rejected); parse off-thread (the real fix, deferred with
   `worker_threads`). A table-aware guard (count of table-row lines) and skipping pages that contain
   tables are unnecessary once the parser pin removed the quadratic cost, and skipping them would
@@ -514,7 +523,7 @@
     pages are created and edited. The `updatedAt` index serves the count. The numbers are worded as
     approximate. The walk's page filter is defined once so a page the backfill skips cannot be
     counted as remaining forever.
-  - *A status line stays after completion*: the controls are hidden when coverage is `all`, but one
+  - *A status line stays after completion*: the date-scope controls are hidden when coverage is `all`, but one
     line ("indexed for all pages, completed <date>") remains, so an admin who comes back can tell
     finished from missing. The server rejects the start independently of the UI.
   - *Unconditional auto-start was rejected for cloud*: apps share one MongoDB, a duty cycle bounds
@@ -753,6 +762,89 @@ live-read p99 therefore depends on how many pages it has near the cap.
 - **Open input:** real page sizes, which were not available. Until real runs report their skipped
   counts, the share of pages the 160 KiB cap skips and the duration for a given wiki remain
   estimates.
+
+### Decision: record skipped pages and let the admin run over them
+
+- **Context**: with only a per-run count and a log line, a page skipped by a run was lost. Coverage
+  still reached `all`, so the index read as complete, yet no later run reached the page: it sits
+  inside the coverage boundary, and Start was refused at `all`, so raising the cap and re-running did
+  not help either. Only its next save indexed it.
+- **Decision**: design.md, "Skipped pages and the run over them". The options were settled in PR
+  #12461, except the done rule: that PR chose `updatedAt > skippedAt`, and the page's revision
+  replaced it (the reasons are in design.md).
+- **Alternatives rejected**:
+  - **An "ignore the cap" flag on the date scopes.** It would allow `all` pages with no cap, each
+    page free to stall for seconds, which the small-run limit exists to prevent. On the `skipped`
+    scope alone the request cannot be built.
+  - **Coverage held short of `all` while an entry remains.** Coverage is a date boundary the
+    date scopes walk from; a page left over inside it is a different fact, and mixing the two
+    would make a date-scope Start walk the whole covered range again to reach a few pages.
+  - **Ids only, every skip treated the same.** The run could not tell the kinds apart: without the
+    opt-in it would read every over-cap body again only to skip it again, and the 100 limit would
+    have to count failed pages, so a few failures could block the opt-in.
+  - **Removing ids only in the run over skipped pages.** A page saved meanwhile is indexed by the
+    live path but keeps its id: the count stays high, an `over_cap` id may never leave if the
+    admin never opts in, and an opted-in run re-parses an already indexed large body.
+  - **Removing the id on the save path** (a filtered `$pull` at the end of each drain). It is exact,
+    but costs about one extra database call per save, for as long as the feature exists, on every
+    wiki, to cover a rare case. An in-memory "no entries" flag cannot skip it: the backfill poll
+    stops once no run is outstanding, and with several instances a run on one adds entries the
+    others never see. The read-time done rule costs nothing on saves and keeps the loop the only
+    writer.
+  - **No stored work-set bounds, a resume taking "whatever is left".** It would recompute the 100
+    oldest over-cap entries on each resume or retry, so one run could walk more than 100, and a page
+    that failed again inside the run would be retried again.
+- **The panel does not report skipped pages.** Only the admin settings show them (4.12), because a
+  reader can neither act on a wiki-wide number nor tell whether the page they are reading is
+  affected. Reporting them in the panel was also rejected for what it costs every page view:
+  - An exact answer needs the done rule: the whole array read and one page query with a clause
+    per entry. The entries are not bounded to tens: done ones leave only at the first claim of a
+    run over skipped pages, which waits for an admin to start it, and `over_cap` ones leave at
+    most 100 per opted-in run.
+  - "The entries are non-empty" is cheap but wrong: once every skipped page has been saved, the
+    notice stays until an admin clears the records. Keeping a stored flag exact needs the save path
+    to remove entries, rejected above.
+  - Where the admin never runs the opt-in, the notice would never clear, and a notice every reader
+    sees on every page with nothing to do about it teaches them to ignore the coverage notice too.
+
+### Decision: an uncapped parse is tried once per run, recorded before it starts
+
+- **Context**: the heap an uncapped parse needs. `extractInternalLinkPaths` on table-dense bodies
+  (`buildCapBody`, shape `many`), as the smallest `--max-heap-size` the parse completes under, minus
+  the ~31 MB a 4 KiB body needs (Node 24, one run each):
+
+  | body | heap | parse time, no heap limit |
+  |---|---|---|
+  | 160 KiB | ~96 MB | 0.6 s |
+  | 640 KiB | ~430 MB | 2.3 s |
+  | 1 MiB | ~730 MB | 3.5 s |
+  | 2 MiB | ~1.5 GB | 7.8 s |
+  | 5 MiB | ~3.2 GB | 26 s |
+  | 10 MiB | over 4 GB | – |
+
+  - About 0.6–0.7 MB per KiB, almost all of it micromark's event list for the GFM table
+    construct, alive only during the parse. At 640 KiB the same body needs 464 MB with the table
+    extension and 71 MB without it, a prose body 35 MB, and the finished tree is ~13 MB. So the
+    heap follows the number of table tokens, not the byte count.
+  - Upstream: micromark/micromark#271 (finished tokenizers kept alive until the tree is built;
+    its patch is reported to raise the largest table that parses under a fixed heap by ~1.4×) and
+    #243 (peak memory in `EditMap.consume`) were open, with no maintainer response, in December 2026.
+  - So an opted-in run can take a small-heap process down on one page. A crash is not a failure, so
+    without a record the poll would take the run over, resume from the last checkpoint and parse the
+    same page again, until an admin pressed Stop.
+- **Decision** (design.md, "Skipped pages and the run over them"): such a page is tried once, with
+  its entry recorded again right before the parse. One crash per such page per run remains possible,
+  and the admin's help text says so. The one attempt covers the body read and the row writes too, so
+  a transient database error records such a page `failed`; the next run records it `over_cap` again
+  without parsing it.
+- **Alternatives considered**:
+  - **Drop the opt-in.** Its premise was a bounded total stall; memory, not time, is what a single
+    page can exceed. Kept for now: the cost is at most one restart per page per run, and the admin
+    chooses to take it.
+  - **A byte ceiling on the uncapped parse.** The heap follows table tokens, not bytes, and the
+    headroom depends on the deployment, so no single byte value is both safe and useful.
+  - **Parsing off the main thread** (a worker with `resourceLimits`) would bound both the stall and
+    the memory; it stays deferred with the rest of off-thread parsing.
 
 ### Decision: recognize permalink (`/{id}`) and same-wiki absolute-URL link targets
 

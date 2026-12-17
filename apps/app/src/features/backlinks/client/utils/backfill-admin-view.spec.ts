@@ -1,7 +1,11 @@
-import type { BacklinksBackfillState } from '../../interfaces/page-link-backfill';
+import type {
+  BackfillNotIndexedCounts,
+  BacklinksBackfillState,
+} from '../../interfaces/page-link-backfill';
 import {
   type BackfillAdminView,
   type BackfillControls,
+  type SkippedRunControl,
   toBackfillAdminView,
 } from './backfill-admin-view';
 
@@ -20,6 +24,7 @@ const stateOf = (
   failedAttempts: 0,
   retryAt: null,
   notIncludedCount: null,
+  notIndexed: null,
   ...overrides,
 });
 
@@ -118,6 +123,133 @@ describe('toBackfillAdminView', () => {
   });
 });
 
+const notIndexed = (
+  count: number,
+  overCapCount = 0,
+): BackfillNotIndexedCounts => ({ count, overCapCount });
+
+const REST_STATES: ReadonlyArray<[string, Partial<BacklinksBackfillState>]> = [
+  ['not started', {}],
+  ['failed with no retry due', { status: 'failed', failedAttempts: 4 }],
+  ['stopped', { status: 'stopped', runTotal: 100, processed: 40 }],
+  ['partial', { ...PARTIAL }],
+  ['all', { status: 'complete', coverage: 'all' }],
+];
+
+const ACTIVE_STATES: ReadonlyArray<[string, Partial<BacklinksBackfillState>]> =
+  [
+    ['requested', { status: 'requested' }],
+    ['running', { status: 'running', runTotal: 100 }],
+    ['stopping', { status: 'running', runTotal: 100, stopRequested: true }],
+    [
+      'failed with a retry due',
+      { status: 'failed', retryAt: RETRY_AT, failedAttempts: 1 },
+    ],
+  ];
+
+// design.md, "Admin settings (what the admin sees)", the rows on recorded skipped pages.
+describe('toBackfillAdminView skipped pages', () => {
+  // Clearing is a new run, so it would discard the position Resume continues from.
+  it.each<[string, SkippedRunControl['kind']]>([
+    ['not started', 'clear'],
+    ['partial', 'clear'],
+    ['all', 'clear'],
+    ['stopped', 'none'],
+    ['failed with no retry due', 'none'],
+  ])('with every recorded entry done, %s: offers %s', (label, kind) => {
+    const overrides = new Map(REST_STATES).get(label);
+    const view = toBackfillAdminView(
+      stateOf({ ...overrides, notIndexed: notIndexed(0) }),
+    );
+
+    expect(view.skippedRun).toEqual({ kind });
+    expect(view.notIndexedPages).toBeNull();
+  });
+
+  describe.each(REST_STATES)('at rest: %s', (_label, overrides) => {
+    it('offers the run without the opt-in for entries not done and none over the cap', () => {
+      const view = toBackfillAdminView(
+        stateOf({ ...overrides, notIndexed: notIndexed(3) }),
+      );
+
+      expect(view.skippedRun).toEqual({
+        kind: 'start',
+        offersIgnoreSizeCap: false,
+      });
+      expect(view.notIndexedPages).toBe(3);
+    });
+
+    it('offers the opt-in while an over_cap entry is not done', () => {
+      const view = toBackfillAdminView(
+        stateOf({ ...overrides, notIndexed: notIndexed(3, 2) }),
+      );
+
+      expect(view.skippedRun).toEqual({
+        kind: 'start',
+        offersIgnoreSizeCap: true,
+      });
+    });
+
+    it('offers nothing when no entry is recorded', () => {
+      const view = toBackfillAdminView(
+        stateOf({ ...overrides, notIndexed: null }),
+      );
+
+      expect(view.skippedRun).toEqual({ kind: 'none' });
+      expect(view.notIndexedPages).toBeNull();
+    });
+  });
+
+  describe.each(ACTIVE_STATES)('while active: %s', (_label, overrides) => {
+    it('offers no run over skipped pages, and still reports the count', () => {
+      const view = toBackfillAdminView(
+        stateOf({ ...overrides, notIndexed: notIndexed(3, 1) }),
+      );
+
+      expect(view.skippedRun).toEqual({ kind: 'none' });
+      expect(view.notIndexedPages).toBe(3);
+    });
+  });
+
+  it('tells coverage all with entries not done from coverage all without', () => {
+    const all = { status: 'complete', coverage: 'all' } as const;
+
+    expect(
+      toBackfillAdminView(stateOf({ ...all, notIndexed: notIndexed(2) })),
+    ).toMatchObject({ kind: 'allButSkipped', controls: NONE });
+    expect(
+      toBackfillAdminView(stateOf({ ...all, notIndexed: notIndexed(0) })).kind,
+    ).toBe('all');
+    expect(toBackfillAdminView(stateOf(all)).kind).toBe('all');
+  });
+
+  // The server refuses a date scope at coverage all, and 4.8 offers only the run over skipped pages.
+  it.each([
+    ['requested', { status: 'requested' }],
+    ['running', { status: 'running', runTotal: 5 }],
+    ['stopping', { status: 'running', runTotal: 5, stopRequested: true }],
+    ['stopped', { status: 'stopped', runTotal: 5 }],
+    ['failed', { status: 'failed', failedAttempts: 4 }],
+    [
+      'failed with a retry due',
+      { status: 'failed', retryAt: RETRY_AT, failedAttempts: 1 },
+    ],
+  ] satisfies Array<
+    [string, Partial<BacklinksBackfillState>]
+  >)('offers no date scope for a run %s at coverage all, and keeps Stop and Resume as the state says', (_label, overrides) => {
+    const atAll = toBackfillAdminView(
+      stateOf({ ...overrides, coverage: 'all', notIndexed: notIndexed(2) }),
+    );
+    const elsewhere = toBackfillAdminView(
+      stateOf({ ...overrides, ...PARTIAL }),
+    );
+
+    expect(atAll.controls.start).toBe('none');
+    expect(atAll.controls.stop).toBe(elsewhere.controls.stop);
+    expect(atAll.controls.resume).toBe(elsewhere.controls.resume);
+  });
+});
+
 describe('toBackfillAdminView showsProgress', () => {
   it.each<[string, BacklinksBackfillState, boolean]>([
     ['a request not yet claimed', stateOf({ status: 'requested' }), false],
@@ -157,6 +289,26 @@ describe('toBackfillAdminView showsProgress', () => {
       false,
     ],
     ['coverage partial, idle', stateOf({ ...PARTIAL }), false],
+    [
+      'a completed run over skipped pages that left the coverage at none',
+      stateOf({ status: 'complete', runTotal: 5, processed: 5 }),
+      false,
+    ],
+    [
+      'a completed run over skipped pages at coverage all',
+      stateOf({ status: 'complete', coverage: 'all', runTotal: 5 }),
+      true,
+    ],
+    [
+      'a completed run over no page at coverage partial',
+      stateOf({ ...PARTIAL, status: 'complete', runTotal: 0 }),
+      false,
+    ],
+    [
+      'a completed run over no page at coverage all',
+      stateOf({ status: 'complete', coverage: 'all', runTotal: 0 }),
+      false,
+    ],
   ])('for %s: %s', (_label, state, showsProgress) => {
     expect(toBackfillAdminView(state).showsProgress).toBe(showsProgress);
   });

@@ -85,7 +85,10 @@ schema to build them on connect, and deploy never runs `prisma db push`).
 ### Out of Boundary
 
 - Emitting page-lifecycle events, and the page create/update/delete/rename logic itself
-  (consumed read-only via `crowi.events.page`).
+  (consumed read-only via `crowi.events.page`). Two exceptions exist for backlinks: the
+  `copyDescendants` event that the duplicate module emits (no existing event carries the copies'
+  ids), and the rename's `updateMany` emit, which comes before the redirect insert so that a failed
+  insert cannot drop it.
 - The grant/permission model and its condition generator (consumed via the shared viewer/grant
   filter — `PageQueryBuilder.addViewerCondition` / `generateGrantCondition`, as `findByIdsAndViewer`
   also does).
@@ -98,13 +101,13 @@ schema to build them on connect, and deploy never runs `prisma db push`).
 ### Allowed Dependencies
 
 - `@growi/core` utilities (`@growi/core/dist/utils`): `normalizePath`, `isCreatablePage`,
-  `isPermalink`, `removeHeadingSlash`, `isTopPage`.
+  `isPermalink`, `removeHeadingSlash`.
 - Configuration: `crowi.configManager.getConfig('app:siteUrl')` — read-only, used solely to
   recognize absolute URLs that point back to this wiki (may be `undefined`).
 - Renderer plugins: `pukiwiki-like-linker`, `relative-links`,
   `relative-links-by-pukiwiki-like-linker`, and `generateCommonOptions`'s plugin set.
 - Mongoose models: `Page` (`isAccessiblePageByViewer`, `PageQueryBuilder.addViewerCondition` /
-  `addConditionToExcludeTrashed` / `addConditionToListWithDescendants`); Prisma extensions: `revisions` (latest body), `pageredirects`.
+  `addConditionToExcludeTrashed`); Prisma extensions: `revisions` (latest body), `pageredirects`.
 - `crowi.events.page` (subscribe only), apiv3 middleware (`accessTokenParser`, `loginRequired`, `adminRequired`),
   `getModelSafely`, `CronService` (node-cron base) and the
   admin Socket.IO channel for backfill progress (mirroring the page-bulk-export job).
@@ -116,10 +119,11 @@ schema to build them on connect, and deploy never runs `prisma db push`).
 Re-check this feature if any of the following change:
 
 - `crowi.events.page` event names or payload shapes (esp. `create`, `update`, `revert`,
-  `delete`, `deleteCompletely`, `syncDescendantsDelete`, `syncDescendantsUpdate`), or the set of
-  operations that emit `syncDescendantsUpdate`.
-- `PageQueryBuilder.addConditionToListWithDescendants` (the subtree listing for
-  `syncDescendantsUpdate`).
+  `delete`, `deleteCompletely`, `syncDescendantsDelete`, `rename`, `updateMany`,
+  `copyDescendants`).
+- A page operation that writes pages in bulk without a per-page event, or a rename or duplicate
+  path that stops emitting `rename` / `updateMany` / `copyDescendants`: the pages it writes are not
+  re-extracted.
 - `PageQueryBuilder.addViewerCondition` / `addConditionToExcludeTrashed` / `generateGrantCondition`
   (and `Page.findByIdsAndViewer`) signatures or semantics.
 - The remark/rehype link-resolution plugins' resolution rules or `pagePath` injection.
@@ -142,7 +146,8 @@ Re-check this feature if any of the following change:
 - **Render pipeline is the single source of "what is a link"** — reusing it server-side keeps
   the index faithful to what the renderer shows and avoids a divergent parser.
 - **Event bus is the integration seam** — `search.ts` already subscribes to `crowi.events.page`;
-  backlinks follows that precedent, so `PageService` is not modified.
+  backlinks follows that precedent. `PageService` changes only where no existing event would do
+  (§ Out of Boundary).
 - **Grant filtering is centralized** — the shared viewer/grant filter (`addViewerCondition` /
   `generateGrantCondition`, as also applied by `findByIdsAndViewer`) is the only correct place to
   enforce visibility; the read path must route through it.
@@ -286,7 +291,7 @@ graph TB
 
 Key decisions: inbound links need no write on rename/move — `_id`-stable `toPage` plus
 redirect-following resolution keep them valid (requirement 5). The moved pages' own relative links
-do need one, and a rename gets it through `syncDescendantsUpdate` (see § PageLinkService,
+do need one, and a rename gets it through `rename` and `updateMany` (see § PageLinkService,
 Event Contract); permalink links
 (`toPath = /{id}`) are immune by construction and need no redirect-following at all (5.4). Restore
 needs no write for the *derived target state* — it reads the restored page's status. The restored
@@ -483,8 +488,8 @@ page that no longer exists. They are filtered at read instead: a gone source mat
 
 #### PageLinkService (event listener + read)
 
-The only framework adapter: it subscribes to page events (wired in `crowi` setup like `search.ts`;
-`PageService` is never edited), keeps `PageLink` in sync through the queue and the handlers, and
+The only framework adapter: it subscribes to page events (wired in `crowi` setup like `search.ts`),
+keeps `PageLink` in sync through the queue and the handlers, and
 serves the backlinks and forward-health reads.
 
 ##### Event Contract
@@ -498,16 +503,18 @@ serves the backlinks and forward-health reads.
     hop never supplies the target. `reResolveByToPath` runs for every upsert, not only on create: a
     restore or a rename-by-update changes which page occupies a path. `revert` is the restore
     event; it is how a restored page's own outbound rows are re-extracted.
-  - `syncDescendantsUpdate (page | { path }, user)` → list the non-deleted, non-empty pages at and
-    under `payload.path` (ids only, streamed) and `enqueue` each, so a subtree written in bulk runs
-    the same upsert path page by page. Keyed on `path` because the v4 duplicate sends no `_id`. The
-    top page (`/`) is skipped and logged: the descendants condition adds no filter for it. No
-    body-size cap, unlike the backfill: the drain's per-page rest keeps the worst stall at one
-    page's extraction, as for a normal save. Emitted after a recursive duplicate and a rename (the
-    cases that need it: every v5 rename, a v4 rename only when recursive), a recursive delete
-    (finds nothing: the subtree is trashed), a recursive revert, and "overwrite scopes of all
-    descendants" (wasted work: a grant change needs no index write). Rationale and costs:
-    research.md, subtree-events decision.
+  - `rename ({ page, oldPath, newPath, user })` → `enqueue(page._id)`;
+    `updateMany (pages, user, extras)` → `enqueue` each non-empty page of the batch (the descendants
+    a rename moved, still at their old paths: the drain re-reads them);
+    `copyDescendants ({ pageIds })` → `enqueue` each id (the copies one batch of a recursive
+    duplicate stored). So exactly the pages a rename or duplicate wrote in bulk run the same upsert
+    path page by page: the moved pages' relative links, and the copies' outbound and inbound rows.
+    - **Both batch events are emitted right after the write that stores the pages**, before any later
+      step that can fail (the redirect insert; the duplicate's progress record and tag copy). A
+      batch announced only after such a step would never be re-extracted.
+    - No body-size cap, unlike the backfill: the drain's per-page rest keeps the worst stall at one
+      page's extraction, as for a normal save.
+    - Rationale, and why not `syncDescendantsUpdate`: research.md, subtree-events decision.
   - Note: handlers call the `syncOutboundLinks` / `reResolveByToPath` **services** (which drop
     self-links and resolve the target, then persist), never the raw
     `PageLink.replaceOutboundLinks` / `PageLink.repointInboundLinks` model statics directly.
@@ -722,13 +729,14 @@ finishes (4.2 requires completeness only after it). Findings and alternatives: r
     fewer characters, which errs toward the shorter stall.
   - **The cost: a byte cap also skips long text.** Text costs about 3× less per KiB than
     table-dense bodies through the page cycle, so 160 KiB also skips text pages that would stall for
-    only 0.2–0.3 s, and those pages lose their outbound links until their next save (4.2). The real
-    share is unknown — no real page-size data was available — so each run counts its skipped pages
+    only 0.2–0.3 s, and those pages lose their outbound links until their next save or a run over
+    skipped pages with the opt-in (4.14). The real share is unknown — no real page-size data was available — so each run counts its skipped pages
     and logs each with its size, and an operator can raise the cap. If the share is meaningful, the
     follow-up is a cost estimate made before parsing from the body's table content.
-  - **A skipped page** is logged (page id, size, cap) and counted in the job document's
-    `skippedPages`, so the gap is visible rather than silent. Its rows stay as they are, and it
-    is indexed on its next save.
+  - **A skipped page** is logged (page id, size, cap), counted in the run's `skippedPages`, and
+    recorded as an `over_cap` entry in `skippedPageEntries`, so the gap is visible and can be closed
+    later (see "Skipped pages and the run over them"). Its rows stay as they are until then, or
+    until its next save.
   - **Not shared with the live listener.** The save-time listener parses a body because a user
     just saved it, one page per save, the same exposure the page's own rendering already has;
     skipping there would silently drop the links of a page someone is actively editing. The
@@ -752,14 +760,17 @@ finishes (4.2 requires completeness only after it). Findings and alternatives: r
     lease"). A lower configured duty lengthens the lease with the rest.
 - **Failing page**: an error on a page (body read, parse or write) is retried in place up to 5
   attempts with a 5 s backoff, the live drain's `MAX_UPSERT_ATTEMPTS` shape, enough to ride out a
-  replica-set failover. Then the page is logged, counted in `skippedPages`, and the walk moves on,
-  so a page that keeps failing cannot stall it; it is indexed on its next save. If the database is
+  replica-set failover. Then the page is logged, counted in `skippedPages`, recorded as a `failed`
+  entry in `skippedPageEntries`, and the walk moves on, so a page that keeps failing cannot stall
+  it; a later run over skipped pages retries it, and so does its next save. If the database is
   down rather than the page bad, the next checkpoint write fails too, the run ends `failed`, and
   the pages skipped since the last saved marker are redone on retry (see "Failed run" below for
   when a retry happens). **Known gap:** a page that
   crashes the process, or stalls the thread past the lease, is retried by every owner that takes
   the job over, with no cross-instance detection of "no progress"; the cap above makes the stall
-  case unlikely, and the crash case is not handled.
+  case unlikely, and the crash case is not handled. The exception is a page parsed with no cap: its
+  entry is recorded again right before its parse, so an owner that takes the job over skips it (see
+  "Skipped pages and the run over them").
 - **No overlapping loops.** node-cron 3.0.3 does not await the tick callback and has no no-overlap
   option, so an idle tick that falls due while the loop is running would start a second loop on
   the same progress marker. An **in-process `isRunning` flag**, set when the loop starts and reset
@@ -841,7 +852,8 @@ finishes (4.2 requires completeness only after it). Findings and alternatives: r
     key, plus one read when it does not win the claim.
 - Input: keyset batches of 100 pages (`Page.find({ ...range filter, _id: { $gt: marker } })
   .sort({ _id: 1 }).limit(100)`), restricted to the run's `updatedAt` range and starting after the
-  progress marker; body via the page's revision. Batches are re-queried rather than read from one
+  progress marker; body via the page's revision. A run over skipped pages walks its work set's ids
+  (`_id: { $in }`) instead of the `updatedAt` range, with the same marker and order. Batches are re-queried rather than read from one
   long-lived cursor, because the rests between pages could outlast the server's idle cursor
   timeout; resuming after the marker then needs nothing extra. The loop walks each batch page by
   page and rests after each page; there is no per-tick chunk.
@@ -878,8 +890,9 @@ finishes (4.2 requires completeness only after it). Findings and alternatives: r
   poll runs in its own process and asks for one claim right away (see the Trigger); it does not
   wait for the run. The claim is atomic, the same path as resume after a crash or a lapsed lease.
   The endpoint rejects a request while a run is active (`requested`, `running` with a live lease,
-  or `failed` with a retry due) and when coverage is already `all`, and validates the scope (N a
-  positive integer, the date not in the future). If the job document is missing, the endpoints
+  or `failed` with a retry due), a date scope when coverage is already `all`, and a `skipped` scope
+  when no entry is recorded, and validates the scope (N a positive integer, the date not in the
+  future). If the job document is missing, the endpoints
   recreate it through the boot upsert before reading or writing (see "If the document goes
   missing").
 - **A scope resolves to one cutoff per run.** At the run's first claim the scope becomes `runCutoff`
@@ -892,7 +905,8 @@ finishes (4.2 requires completeness only after it). Findings and alternatives: r
   run has no lower bound and ends with coverage `all`.
 - **First claim of a run.** The loop treats a claimed job whose `runTotal` is null as a new run:
   it resolves the cutoff, counts `runTotal`, and in one fenced write stores both and resets the
-  marker, `processed` and `skippedPages`. A job with `runTotal` set is a resume (after Resume, a
+  marker, `processed` and `skippedPages`. A run over skipped pages resolves no cutoff; it fixes its
+  work set instead (see "Skipped pages and the run over them"). A job with `runTotal` set is a resume (after Resume, a
   crash, a lapsed lease or a failure) and continues from the marker. So a new start must
   clear `runCutoff`, `runTotal`, the marker and the counts along with writing the request;
   Resume keeps them.
@@ -912,6 +926,59 @@ finishes (4.2 requires completeness only after it). Findings and alternatives: r
   the active run is, resets at the start of each run, and means nothing once the run ends.
   Coverage says what is finished and persists between runs. The marker is an `_id` position and cannot
   define an `updatedAt` range, so it cannot stand in for coverage.
+- **Skipped pages and the run over them (4.11–4.15).** A page a run skips stays inside the
+  coverage boundary, so no date scope reaches it again. The job document therefore records it, and
+  a separate scope walks the recorded pages. Alternatives and measurements: research.md, "Decision:
+  record skipped pages and let the admin run over them" and "Decision: an uncapped parse is tried
+  once per run, recorded before it starts".
+  - **Record.** `skippedPageEntries: { pageId, revisionId, reason, skippedAt }[]`, where
+    `revisionId` is the page's revision when it was skipped and `reason` is `over_cap` (the body is
+    over the cap) or `failed` (every attempt failed). One entry per page: a later skip replaces it.
+    A job document written before the field existed has no array; a missing array reads as empty
+    everywhere, the checkpoint's merge included (in an update pipeline `$filter` over a missing
+    field yields null, so the merge starts from `[]`). No cap on the array: an entry is about 97
+    bytes of BSON, so the 16 MiB document holds about 170k.
+  - **Only the running loop writes the entries**, in the same fenced write as the checkpoint and
+    the endings: it adds the pages skipped since the last checkpoint and removes those it indexed or
+    found done. One run at a time is the only writer, so no update can be lost. Start, Stop and
+    Resume never touch the entries, so they survive every later run (unlike `skippedPages`, which a
+    new run resets), and the save and delete paths are not changed.
+  - **Done entries leave only at the first claim of a run over skipped pages** (besides those that
+    run finds done while walking). So the admin settings offer that run while any entry is recorded,
+    done or not; otherwise the admin GET would read done entries forever with no way to remove them.
+  - **Done rule, applied wherever the entries are read** (the admin GET's count, and the first claim
+    of a run over skipped pages): an entry is done when its page no longer exists, no longer matches
+    `BACKFILL_PAGE_CONDITION` (trashed or empty), or has a `revision` other than the entry's
+    `revisionId` — its body was saved since, and the live listener indexed it with no cap. The
+    revision, not `updatedAt`, decides: a rename with `updateMetadata` bumps `updatedAt` and changes
+    no body, and a revision id does not depend on instance clocks agreeing. Accepted: a page whose
+    live indexing also failed after that save counts as done, and waits for its next save like any
+    page the live path gives up on.
+  - **The scope** is `{ kind: 'skipped', ignoreSizeCap }`, stored in `requestedScope` and kept by
+    Resume. `ignoreSizeCap` exists only on this variant, so no date scope can ask to ignore the cap.
+  - **The work set is fixed at the first claim**, like `runCutoff`, so a resume or retry walks the
+    same pages. The first claim drops the done entries, then stores `skippedRunStartedAt` (the claim
+    time) and, with `ignoreSizeCap`, `skippedRunOverCapUntil` (the `skippedAt` of the 100th oldest
+    `over_cap` entry, or of the newest when there are fewer). The set is every `failed` entry with
+    `skippedAt < skippedRunStartedAt` plus, with `ignoreSizeCap`, the `over_cap` entries with
+    `skippedAt <= skippedRunOverCapUntil`; `runTotal` is its size. A page the run skips again gets a
+    new `skippedAt`, so it leaves the set and a resume does not retry it a second time.
+  - **An uncapped parse is tried once per run.** With `ignoreSizeCap` the run parses `over_cap` pages
+    with no cap. Each can stall the thread for its whole parse (about 2.2–2.7 s for a table-dense
+    640 KiB body) and needs about 0.6–0.7 MB of heap per KiB of such a body, so on a small heap it
+    can take the process down. The limit of 100 bounds how many such parses one run makes, not how
+    long or how large each is. So the walk writes a checkpoint right before the parse that records
+    the page's entry again: the new `skippedAt` takes it out of the work set, and an owner that
+    takes the run over after a crash skips the page instead of parsing it again. A checkpoint right
+    after the parse saves its outcome, so an interruption later in the walk does not leave an
+    indexed page recorded.
+    - Before the write that records the page, a plain checkpoint acts on a pending Stop (one left
+      from before a takeover included), so a Stop never waits for an uncapped parse and the resume
+      still walks the page.
+    - Accepted: a failed checkpoint after the parse, or a parse that outlasts the lease, leaves an
+      indexed page recorded as `over_cap`, to be parsed again by a later opted-in run. The page a
+      crash happened on is counted in neither `processed` nor `skippedPages`.
+  - **Endings.** A run over skipped pages never changes `coverage`, `coveredSince` or `completedAt`.
 - **Counts shown to the admin.** While a run is active: processed pages
   of `runTotal`, the number of pages in the run's range, counted once at the first claim and stored
   on the job document so it does not move under the progress bar. The walk applies the range filter
@@ -920,19 +987,25 @@ finishes (4.2 requires completeness only after it). Findings and alternatives: r
   out of the range is not walked). The display absorbs both rather than the walk: the percent is
   `floor(processed / runTotal × 100)` capped at 99 (0 while `runTotal` is 0) until the status is
   `complete`, and 100 only then; the count reads `min(processed, runTotal)` of `runTotal`; and
-  `skippedPages` is shown as its own count ("N pages skipped; indexed on their next save"), never
-  folded into the percent, so a finished run never reads as unfinished. After a partial run: the number of
+  `skippedPages` is shown as its own count, never folded into the percent, so a finished run never
+  reads as unfinished. A completed run with `runTotal` 0 (a scope already covered, or a run that only
+  clears done entries) shows no progress, nor does a run over skipped pages that completes at
+  `coverage: none`, where 100% would contradict the "not built" line. Whenever an entry is recorded
+  and not done: the number of pages not indexed, and of those the `over_cap` ones (which decides
+  whether the opt-in is offered), counted by the done rule when the state is read and only while
+  `skippedPageEntries` is not empty. After a partial run: the number of
   pages not included, which is the count of pages with `updatedAt < coveredSince`, so the line can
   say "about N older pages are not included". It is **computed when the state is read, not
   stored**, because pages are created and edited all the time and a stored figure would go stale.
   It is counted only while coverage is `partial` (null otherwise), the one state that shows it, so
   the query always has the `updatedAt < coveredSince` bound the `updatedAt` index can narrow; the
   trashed and empty filters cannot (they are `$ne`). No wiki-wide total is counted: no state shows
-  one, and with no `updatedAt` bound it would scan every page on every read. Only GET returns the
-  count. Start, Stop and Resume answer with the job document their own write returned, without
-  it: a count that failed or timed out after the write would turn a request that already took
+  one, and with no `updatedAt` bound it would scan every page on every read. Only GET returns
+  the not-included and not-indexed counts; the admin settings keep the last ones read until the next
+  GET. Start, Stop and Resume answer with the job document their own write returned, without
+  them: a count that failed or timed out after the write would turn a request that already took
   effect (and was audited, and claimed) into a 500, and the admin's retry would then be refused
-  with 409. It is approximate and worded that way ("about"): pages edited after a run move out of the
+  with 409. The not-included count is approximate and worded that way ("about"): pages edited after a run move out of the
   uncovered range, and a percent after a partial run can drift. **Which pages count:** the walk
   scans pages that are neither trashed (`status` not `deleted`) nor empty (`isEmpty` not true),
   matched null-safely for legacy documents. A trashed source is not indexed by the live drain
@@ -950,12 +1023,23 @@ finishes (4.2 requires completeness only after it). Findings and alternatives: r
   | `failed`, no retry due | the last error; it is not retried | Resume, or a new scope + Start |
   | `stopped` | where it stopped (processed of `runTotal`) | Resume, or a new scope + Start |
   | `coverage: partial`, idle | "Some pages do not have backlinks yet", then a "Built" line ("Pages edited since `<coveredSince>`") and a "Not built" line ("About N pages edited before then"): each label names its row, and the row says what the date or count means | scope picker + Start |
-  | `coverage: all` | "Backlinks are indexed for all pages (completed `<completedAt>`)" | none |
+  | `coverage: all`, no entry not done | "Backlinks are indexed for all pages (completed `<completedAt>`)" | none |
+  | `coverage: none`, `partial` or `all` above, idle, with entries recorded, every one done | its line as above | its controls as above, plus "Clear the records of skipped pages indexed since": a Start for skipped pages without the opt-in, whose first claim drops the done entries and which then completes with nothing to parse |
+  | any rest state above with entries not done | its line as above, except at `coverage: all`, where the "all pages" line is replaced by "completed `<completedAt>`" without claiming every page; plus "N pages are not indexed" | its controls as above (none at `all`), plus Start for skipped pages, with the opt-in "also index pages over the size limit (at most 100 per run)" offered only while an `over_cap` entry is not done; its help text says that the server may pause for a few seconds per large page and may restart where its memory is small, that a quiet time is best, and that pages over the size limit stay unindexed without it |
+
+  Beside Resume (`stopped`, or `failed` with no retry due) the clear control is not offered: it reads
+  as housekeeping, but as a new run it would discard the position Resume continues from. It shows
+  again once that run completes or is replaced.
+
+  The "N pages are not indexed" line also shows while a run is active or waits to retry (4.12 has no
+  condition on the run); only the controls for skipped pages wait for rest. A run over skipped pages
+  can be active, stopped or failed at `coverage: all`: the scope picker is then hidden in every row,
+  since only skipped pages may be run there (4.8).
 
   The line stays after completion instead of hiding the whole section, so an admin who comes back can
   tell "finished" from "feature missing". The server enforces the same rules (the start endpoint
-  rejects while a run is active or when coverage is `all`); hiding the control is a convenience, not
-  the check.
+  rejects while a run is active, a date scope when coverage is `all`, and a `skipped` scope when no
+  entry is recorded); hiding the control is a convenience, not the check.
 - **Stop and resume.** Stop is an admin-owned `stopRequested` flag on the job document.
   - A request not yet claimed (`requested`) is cancelled, with coverage unchanged. A new run's
     request (`requestType` `start`) is cleared and the document returns to rest. A resumed run's request
@@ -1025,15 +1109,17 @@ finishes (4.2 requires completeness only after it). Findings and alternatives: r
   (`$setOnInsert`: idle, `coverage: none`); the admin endpoints write the request (`requestedScope`,
   `requestedAt`, `requestType`, `stopRequested`) and `status`; the job writes everything else (`runCutoff`,
   `coverage`, `coveredSince`, progress marker, `processed`, `skippedPages`, `runTotal`,
+  `skippedPageEntries`, `skippedRunStartedAt`, `skippedRunOverCapUntil`,
   claim/lease, `completedAt`, `lastError`, `failedAttempts`, `retryAt`). Besides the request, the
   endpoints only ever reset job-written fields: Start clears the previous run (`runCutoff`,
-  `runTotal`, the marker and counts, `lastError`, the retry fields) and releases any claim; Resume
+  `runTotal`, the skipped-run fields, the marker and counts, `lastError`, the retry fields, but never
+  `skippedPageEntries`) and releases any claim; Resume
   resets the retry fields and clears `lastError`; Stop releases an expired or retry-waiting run's
   claim and retry fields. It is a document and not a config key because completion
   is state the job writes, not a setting an operator edits, and a copy in config could disagree
   with it. The tick reads the document directly from the database, not through
   `configManager`. `complete` is not terminal: the document returns to rest after a run, and a new
-  run may start while coverage is not `all`. A completed run clears `lastError`.
+  date-scope run may start while coverage is not `all`, a run over skipped pages at any coverage. A completed run clears `lastError`.
 - **Failed run: retried three times with a growing delay, then left for the admin.** A page-level failure
   is already absorbed by the failing-page policy, so a run that ends `failed` met a systemic fault
   (the database down, or a bug), and each retry rebuilds the in-memory path map. So the failure
@@ -1066,13 +1152,17 @@ finishes (4.2 requires completeness only after it). Findings and alternatives: r
   server is up reads "not started" and a Start works; since the endpoint starts the poll itself,
   the request is claimed whether or not a poll was scheduled at boot. A tick that finds the
   document missing stops the poll, as at rest. The rows in `pagelinks` stay valid either way.
-- The backlinks panel shows an "index still building / partial" state whenever coverage is not `all`
-  or a run is active, so a gated or in-progress backfill is a visible gap and not a silent one; for
-  a partial index it says that pages not edited since `coveredSince` are not included (4.4). The
-  coverage summary rides on `GET /page/backlinks` as `indexState: { coverage, coveredSince } | null`,
-  not on the admin endpoint, which is admin-only: one read of the job document with no page counts
-  and no boot upsert, and `null` when that read fails (the panel then shows no notice). No run is
-  ever outstanding at coverage `all`, so "coverage is not `all`" is the whole condition.
+- The backlinks panel shows an "index still building / partial" state whenever coverage is not `all`,
+  so a gated or in-progress backfill is a visible gap and not a silent one; for a partial index it
+  says that pages not edited since `coveredSince` are not included (4.4). The coverage summary rides
+  on `GET /page/backlinks` as `indexState: { coverage, coveredSince } | null`, not on the admin
+  endpoint, which is admin-only: one read of the job document's two coverage fields, with no page
+  query and no boot upsert, and `null` when that read fails (the panel then shows no notice). A
+  date-scope run is never outstanding at coverage `all`, so "coverage is not `all`" covers those.
+  - Skipped pages are not reported in the panel, and neither is a run over them, which can be
+    outstanding at `all`. Their count is the admin's (4.12): a reader can neither act on a wiki-wide
+    number nor tell whether this page is affected, and only the admin can run over them (research.md,
+    "The panel does not report skipped pages").
 
 ## Data Models
 
@@ -1331,7 +1421,7 @@ one mechanism (why coalescing matters to MongoDB as well: research.md, coalescin
 - **Trade-off — lag**: the index trails the save by the coalescing window plus the time to drain
   the pages queued ahead of it — each charged extraction costs roughly `charged × 100 / duty` of
   wall-clock (work plus rest), so the lag is bounded by queue depth × per-page cost at the
-  configured duty, not by a tick count. A subtree drain (a rename near the root) queues its whole
+  configured duty, not by a tick count. A subtree drain (a rename or duplicate near the root) queues its whole
   subtree ahead of unrelated saves. Acceptable, since the listener is already fire-and-forget and
   eventually consistent.
 - **Accepted limitations — work the drain loses stays stale until the page's next save.**
@@ -1343,7 +1433,8 @@ one mechanism (why coalescing matters to MongoDB as well: research.md, coalescin
     and the instance stops indexing. There is no timeout, because a timeout cannot cancel the
     abandoned run — it would race it, and a resurrected stale run would overwrite a newer link set.
   - The backfill does not repair any of these in general: a run walks only
-    `runCutoff <= updatedAt < coveredSince` and Start is refused at coverage `all`, while a page that
+    `runCutoff <= updatedAt < coveredSince` (a date scope is refused at coverage `all`) or the pages
+    an earlier run skipped, while a page that
     reached the queue was usually just saved (or, for a duplicate, just created) and so sits inside
     the covered range. The backfill reaches it only while coverage is still `none`.
 - **Backfill** is the only bulk-CPU operation. It runs online but on the single JS thread, so its

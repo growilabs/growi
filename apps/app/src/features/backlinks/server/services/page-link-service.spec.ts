@@ -5,6 +5,11 @@ import { mock } from 'vitest-mock-extended';
 
 import type Crowi from '~/server/crowi';
 import type PageEvent from '~/server/events/page';
+import type {
+  PageCopyDescendantsEvent,
+  PageRenameEvent,
+  PageUpdateManyEventExtras,
+} from '~/server/events/page';
 import type { PageDocument } from '~/server/models/page';
 
 import { PageLinkService } from './page-link-service';
@@ -18,22 +23,16 @@ const mocks = vi.hoisted(() => ({
   // workspace's `clearMocks` is mockClear (calls only); a switch to mockReset would drop it and
   // make `handlePagesDelete` return undefined instead of a promise.
   handlePagesDelete: vi.fn().mockResolvedValue(undefined),
-  forEachSubtreePageId: vi.fn(),
-  loggerInfo: vi.fn(),
   loggerError: vi.fn(),
 }));
 vi.mock('./page-link-service-handlers', () => ({
   handlePageUpsertById: mocks.handlePageUpsertById,
   handlePagesDelete: mocks.handlePagesDelete,
 }));
-// The listing's filters have their own coverage (list-subtree-page-ids.integ.ts).
-vi.mock('./list-subtree-page-ids', () => ({
-  forEachSubtreePageId: mocks.forEachSubtreePageId,
-}));
 vi.mock('~/utils/logger', () => ({
   default: () => ({
     debug: vi.fn(),
-    info: mocks.loggerInfo,
+    info: vi.fn(),
     warn: vi.fn(),
     error: mocks.loggerError,
   }),
@@ -328,94 +327,70 @@ describe('PageLinkService (live extraction queue)', () => {
   });
 
   /*
-   * B3.5 — a subtree written in bulk (recursive duplicate, rename, ...) emits one
-   * `syncDescendantsUpdate` instead of a per-page event; every page the listing finds at and under
-   * the payload's path is queued like a save.
+   * B3.5 — a subtree written in bulk (recursive duplicate, rename) emits no per-page event; the
+   * events that carry its pages queue each one like a save.
    */
-  describe('syncDescendantsUpdate', () => {
+  describe('subtree events', () => {
     const user = mock<IUserHasId>();
 
-    // A once-implementation the test never consumed (the top page is never listed) would
-    // otherwise leak into the next test: the workspace's clearMocks keeps implementations.
-    afterEach(() => {
-      mocks.forEachSubtreePageId.mockReset();
-    });
+    const hex = (pageIds: Types.ObjectId[]): string[] =>
+      pageIds.map((pageId) => pageId.toString());
 
-    /** Stands in for the DB: the listing yields these ids for this path, and nothing for any other. */
-    const listOnce = (path: string, pageIds: Types.ObjectId[]): void => {
-      mocks.forEachSubtreePageId.mockImplementationOnce(
-        async (listedPath: string, onPageId: (pageId: string) => void) => {
-          // Like the real cursor, the first id arrives after a round-trip.
-          await Promise.resolve();
-          if (listedPath !== path) return;
-          for (const pageId of pageIds) onPageId(pageId.toString());
-        },
-      );
+    // isEmpty set explicitly: mock<T>() would answer an unset field with a (truthy) stub.
+    const movedPage = (
+      pageId: Types.ObjectId,
+      isEmpty = false,
+    ): PageDocument => {
+      const page = pageDoc(pageId);
+      page.isEmpty = isEmpty;
+      return page;
     };
 
-    it.each([
-      {
-        // v5 duplicate and rename: the subtree's top page document.
-        shape: 'a page document',
-        payload: (path: string) => mock<PageDocument>({ path }),
-      },
-      {
-        // v4 duplicate: no _id at all.
-        shape: 'a bare { path }',
-        payload: (path: string) => ({ path }),
-      },
-    ])('queues every page listed under the path of $shape', async ({
-      payload,
-    }) => {
-      const subtree = Array.from({ length: 3 }, () => new Types.ObjectId());
-      listOnce('/moved', subtree);
+    const renameExtras: PageUpdateManyEventExtras = {
+      scope: 'subtree',
+      oldPagePathPrefix: '/from',
+      newPagePathPrefix: '/to',
+      operation: {},
+    };
 
-      pageEvent.emit('syncDescendantsUpdate', payload('/moved'), user);
+    it('queues the page a rename event carries', async () => {
+      const renamed = new Types.ObjectId();
+
+      const event: PageRenameEvent = {
+        page: pageDoc(renamed),
+        oldPath: '/from',
+        newPath: '/to',
+        user,
+      };
+      pageEvent.emit('rename', event);
       await vi.advanceTimersByTimeAsync(DRAIN_INTERVAL_MS);
 
-      expect(upsertedIds().sort()).toEqual(
-        subtree.map((pageId) => pageId.toString()).sort(),
-      );
+      expect(upsertedIds()).toEqual([renamed.toString()]);
     });
 
-    it('skips the top page and logs it, queueing nothing', async () => {
-      listOnce('/', [new Types.ObjectId()]);
+    it('queues every non-empty page an updateMany batch carries, and no empty one', async () => {
+      const moved = [new Types.ObjectId(), new Types.ObjectId()];
+      const empty = new Types.ObjectId();
 
-      pageEvent.emit('syncDescendantsUpdate', { path: '/' }, user);
+      pageEvent.emit(
+        'updateMany',
+        [movedPage(moved[0]), movedPage(empty, true), movedPage(moved[1])],
+        user,
+        renameExtras,
+      );
       await vi.advanceTimersByTimeAsync(DRAIN_INTERVAL_MS);
 
-      expect(mocks.handlePageUpsertById).not.toHaveBeenCalled();
-      expect(mocks.loggerInfo).toHaveBeenCalledWith(
-        expect.objectContaining({ path: '/' }),
-        expect.any(String),
-      );
+      expect(upsertedIds()).toEqual(hex(moved));
     });
 
-    it('logs a failed listing, still drains what it queued, and keeps accepting work', async () => {
-      const listedBeforeFailure = new Types.ObjectId();
-      const err = new Error('cursor died');
-      mocks.forEachSubtreePageId.mockImplementationOnce(
-        async (_path: string, onPageId: (pageId: string) => void) => {
-          onPageId(listedBeforeFailure.toString());
-          await Promise.resolve();
-          throw err;
-        },
-      );
+    it('queues every page a copyDescendants event carries', async () => {
+      const copies = [new Types.ObjectId(), new Types.ObjectId()];
+      const event: PageCopyDescendantsEvent = { pageIds: hex(copies) };
 
-      // A rejection escaping the listener would fail the run as an unhandled rejection.
-      pageEvent.emit('syncDescendantsUpdate', { path: '/broken' }, user);
-      const savedAfter = new Types.ObjectId();
-      save('update', savedAfter);
+      pageEvent.emit('copyDescendants', event);
       await vi.advanceTimersByTimeAsync(DRAIN_INTERVAL_MS);
 
-      expect(mocks.loggerError).toHaveBeenCalledWith(
-        expect.objectContaining({ err, path: '/broken' }),
-        expect.any(String),
-      );
-      expect(upsertedIds()).toEqual([
-        listedBeforeFailure.toString(),
-        savedAfter.toString(),
-      ]);
+      expect(upsertedIds()).toEqual(hex(copies));
     });
   });
 });

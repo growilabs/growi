@@ -1,0 +1,14 @@
+@use '@growi/core-styles/scss/helpers/selection-bubble' as *;
+
+.selection-bubble {
+  // CodeMirror's baseTheme paints `.cm-tooltip` with a border and background
+  // behind an editor-scoped selector (specificity 0,3,0) that a single module
+  // class cannot outrank, hence !important. The button group draws its own chrome.
+  padding: 0 !important;
+  background: transparent !important;
+  border: 0 !important;
+
+  .selection-bubble-button {
+    @include selection-bubble-button;
+  }
+}

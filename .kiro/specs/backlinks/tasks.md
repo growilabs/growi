@@ -146,10 +146,10 @@ An online, admin-started, throttled and resumable backfill of the pages that exi
   - _Requirements: 4.1, 4.2, 4.3, 4.4, 4.7, 4.9_
   - _Depends: B3.2_
 
-- [x] B3.5 Index the descendants of a recursive duplicate
-  - `PageLinkService` subscribes to `syncDescendantsUpdate` and enqueues every non-deleted, non-empty page at and under the payload's path, so duplicated and renamed subtrees are re-extracted; the top page `/` is skipped.
+- [x] B3.5 Re-extract the pages a recursive duplicate copies or a rename moves
+  - `PageLinkService` subscribes to `rename`, `updateMany` and a new `copyDescendants` event and enqueues the ids each carries; the duplicate module emits `copyDescendants` right after each batch's insert, and the rename emits `updateMany` before the redirect insert.
   - _Requirements: 3.1, 3.2_
-  - _Boundary: PageLinkService_
+  - _Boundary: PageService (the duplicate module's `copyDescendants` event, the order of the rename's `updateMany` emit), PageLinkService_
   - _Depends: B1.12_
 
 - [x] B3.6 Add the admin start, state, stop and resume endpoints
@@ -159,10 +159,34 @@ An online, admin-started, throttled and resumable backfill of the pages that exi
   - _Depends: B3.1, B3.3_
 
 - [x] B3.7 Add the admin settings section and the panel's partial-index state
-  - An admin settings section shows the job's states, a scope picker and live progress; the backlinks panel shows a partial-index notice while coverage is not `all` or a run is active.
+  - An admin settings section shows the job's states, a scope picker and live progress; the backlinks panel shows a partial-index notice while coverage is not `all`.
   - _Requirements: 4.4, 4.5, 4.6, 4.7, 4.8, 4.9, 4.10_
   - _Boundary: BacklinksBackfillAdmin, BacklinksPanel_
   - _Depends: B3.6, B1.11_
+
+- [x] B3.8 Record skipped pages and run over them
+  - The job document records each skipped page with its revision and reason across runs, and a `skipped` scope walks the recorded pages at any coverage, with an opt-in to ignore the size cap for the 100 oldest over-cap pages (design.md, "Skipped pages and the run over them").
+  - _Requirements: 4.11, 4.13, 4.14, 4.15_
+  - _Boundary: PageLinkBackfillJob model, backfill run / page / skipped-pages_
+  - _Depends: B3.7_
+
+- [x] B3.9 Accept the run over skipped pages in the admin endpoints
+  - POST start accepts the `skipped` scope, refused while a run is active or when no entry is recorded; GET adds the counts of pages not indexed and of the over-cap ones among them.
+  - _Requirements: 4.12, 4.13_
+  - _Boundary: backlinks-backfill-admin routes, admin-commands, admin-state, PageLinkBackfillJob model (`requestStart`: both refusals in its atomic filter, `coverage` not `all` only for the date kinds and the entries not empty for `skipped`)_
+  - _Depends: B3.8_
+
+- [x] B3.10 Show the not-indexed pages and the run over them in the admin settings
+  - The admin settings show how many pages are not indexed and offer Start for skipped pages with the size-limit opt-in, or clearing the records once every recorded page is done and no run can be resumed.
+  - _Requirements: 4.8, 4.12, 4.13, 4.14_
+  - _Boundary: BacklinksBackfillAdmin_
+  - _Depends: B3.9_
+
+- [x] B3.11 Parse each `over_cap` page of an opted-in run at most once
+  - The walk checkpoints right before an uncapped parse, recording the page's entry again, and right after it, so a run taken over after a crash skips that page.
+  - _Requirements: 4.14_
+  - _Boundary: backfill walk / page / run-plan_
+  - _Depends: B3.8_
 
 ---
 

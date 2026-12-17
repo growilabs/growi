@@ -34,7 +34,7 @@ order of delivery is tracked separately in the implementation backlog.
   this wiki's — that target internal pages; filtering by the viewer's read permission;
   keeping backlinks current as pages are created, updated, moved/renamed,
   trashed, restored, and permanently deleted; an administrator-started backfill for
-  pre-existing pages; indicating trashed/broken link targets.
+  pre-existing pages, which can later index the pages it had to skip; indicating trashed/broken link targets.
 - **Out of scope**: a wiki-wide health/analytics dashboard; outbound automation or
   webhooks; a visual link-graph; and any change to GROWI's permission model, page
   lifecycle behavior, or Markdown/wiki-link syntax.
@@ -94,9 +94,9 @@ would leak through backlinks until it is added here too.
 5. While multiple pages are being saved within a short period, the Backlinks feature shall bound the impact of link extraction on server responsiveness — coalescing repeated saves of the same page into a single extraction run, and pacing extraction across concurrent saves — so that a burst of saves does not block live requests. (Extraction remains eventually consistent: the index trails a save by the coalescing window plus the paced extraction of the pages queued ahead of it, which after a large subtree operation can be much longer than one window.)
 
 **Not covered by automated tests:** 3.4 is checked only by the opt-in read benchmark on synthetic
-data, not in CI. For 3.5, a subtree drain (a rename near the root) queues ahead of unrelated saves,
-so the lag can far exceed the pacing window, and the live path's drain time is unmeasured. An
-upsert that is given up after its retries, dropped by a restart, or stuck behind a wedged drain
+data, not in CI. For 3.5, a subtree drain (a rename or duplicate near the root) queues ahead of
+unrelated saves, so the lag can far exceed the pacing window, and the live path's drain time is
+unmeasured. An upsert that is given up after its retries, dropped by a restart, or stuck behind a wedged drain
 leaves the page's rows stale until its next save; the backfill cannot reach such a page once its
 range is covered.
 
@@ -111,16 +111,23 @@ range is covered.
 5. The Backlinks feature shall let an administrator, and only an administrator, start the process from the administration settings and choose its scope: all pages, the newest N pages, or the pages edited after a given date.
 6. While the process is running, the administration settings shall show its progress and shall not allow another run to be started.
 7. Where an earlier run covered only part of the pages, the administration settings shall show which pages are covered and shall let an administrator run the process again over a wider scope.
-8. When backlinks have been built for all pages, the administration settings shall say so and shall not offer to start the process again.
+8. When backlinks have been built for all pages and no skipped page is recorded (4.11), the administration settings shall say so and shall not offer to start the process again; while a skipped page is recorded, they shall offer only the run over skipped pages (4.13).
 9. While the process is running, the administration settings shall let an administrator stop it, and shall let an administrator continue a stopped run from where it stopped.
 10. The administration settings shall show how many pages a running or stopped run has processed out of how many are in its range, and, where coverage is partial, approximately how many pages are not yet included.
+11. When a run skips a page, because its body is over the size limit or because every attempt to index it failed, the Backlinks feature shall record the page and the reason, and shall keep the record across later runs until the page has been indexed, its content has been saved again since it was skipped, or it no longer exists, is in the trash, or is empty.
+12. While a skipped page is recorded, the administration settings shall show how many pages are not indexed.
+13. While a skipped page is recorded and no run is active, the administration settings shall let an administrator start a run over the recorded pages only, whatever the coverage.
+14. Where an administrator opts in, a run over skipped pages shall also index the pages skipped for their size, ignoring the size limit, for at most 100 of them per run, oldest skip first; the administration settings shall say that the server may pause for a few seconds per large page while such a run works, and may restart where its memory is small; such a run shall attempt each of those pages at most once.
+15. A run over skipped pages shall retry the pages skipped because indexing failed whether or not the administrator opts in to ignoring the size limit.
 
 **Not covered by automated tests:** backfilled links do not follow redirects, so a link to a
-renamed path reads broken until the next save. Pages over the 160 KiB body cap are skipped (and
-counted). A page created during a run is missing from that run's path map, so links to it read
-broken until the linking page is saved again. The load on a shared cluster was measured only on a
-single-node replica set. After a scale-in, if no other instance is polling, the job stays `running`
-until an instance restarts or the administrator stops it.
+renamed path reads broken until the next save. A run over skipped pages that ignores the size limit
+can still crash a small-memory server once per such page. A recorded page counts as no longer
+missing once its content is saved again, even if indexing that save failed too. A page created
+during a run is missing from that run's path map, so links to it read broken until the linking page
+is saved again. The load on a shared cluster was measured only on a single-node replica set. After a
+scale-in, if no other instance is polling, the job stays `running` until an instance restarts or the
+administrator stops it.
 
 ### Requirement 5: Link integrity when a page is renamed or moved
 **Objective:** As an editor, I want links to a page to survive its rename or move, so that references are not silently broken.
@@ -131,10 +138,11 @@ until an instance restarts or the administrator stops it.
 3. If a reference cannot be automatically re-associated after a move, then the Backlinks feature shall surface it as a broken reference rather than silently discarding it.
 4. Where a link identifies its target by page ID (permalink), the Backlinks feature shall maintain the association across the target's rename or move with no re-association step, because the page ID is stable across path changes.
 
-**Not covered by automated tests:** a non-recursive v4 rename emits no subtree event, so the
-renamed page's relative links stay stale until it is edited. Redirect chains deeper than
-`REDIRECT_CHAIN_MAX_DEPTH` read broken at save time. On a v4 install a page can coexist with a
-redirect at its own path; the link then resolves through the redirect, as page view does.
+**Not covered by automated tests:** redirect chains deeper than `REDIRECT_CHAIN_MAX_DEPTH` read
+broken at save time. On a v4 install a page can coexist with a redirect at its own path; the link
+then resolves through the redirect, as page view does. If the path update of a batch of moved
+descendants fails partway, the pages it had already moved keep stale relative links until their
+next save.
 
 ### Requirement 6: Broken-link handling on deletion
 **Objective:** As an editor, I want links to deleted pages surfaced as broken, so that I can find and fix them rather than have them silently disappear.
