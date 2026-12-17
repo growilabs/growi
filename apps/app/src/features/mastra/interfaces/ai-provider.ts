@@ -11,7 +11,8 @@
  * `enumerable` — whether the provider's model catalog can be enumerated via
  * models.dev, which drives selection-only model registration. azure-openai is
  * `false`: its model IDs are operator-defined deployment names that cannot be
- * enumerated, so it stays free-input.
+ * enumerated, so it stays free-input. Bedrock also accepts region-specific
+ * inference profiles and operation prefixes outside the models.dev catalog.
  *
  * `label` — the provider's official display name, shown wherever a provider is
  * named in the UI (admin tabs/selectors, chat model selector). The raw provider
@@ -35,6 +36,7 @@ export const AI_PROVIDER_DEFS = {
   anthropic: { enumerable: true, label: 'Anthropic' },
   google: { enumerable: true, label: 'Google' },
   'azure-openai': { enumerable: false, label: 'Azure OpenAI' },
+  bedrock: { enumerable: false, label: 'Amazon Bedrock' },
 } as const satisfies Record<string, AiProviderMeta>;
 
 export type AiProvider = keyof typeof AI_PROVIDER_DEFS;
@@ -52,7 +54,7 @@ export const isAiProvider = (value: unknown): value is AiProvider =>
 /**
  * The provider's official display name (`AI_PROVIDER_DEFS[provider].label`).
  * The single accessor every UI site uses to render a provider name, so the raw
- * provider key never leaks to users and the four labels stay defined in one place.
+ * provider key never leaks to users and the labels stay defined in one place.
  */
 export const getProviderLabel = (provider: AiProvider): string =>
   AI_PROVIDER_DEFS[provider].label;

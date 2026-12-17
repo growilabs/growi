@@ -8,6 +8,7 @@ import type {
 } from '../../interfaces/ai-settings';
 import type { AllowedModel } from '../../interfaces/allowed-model';
 import type { AzureOpenaiConfig } from '../../interfaces/azure-openai-config';
+import type { BedrockSettings } from '../../interfaces/bedrock';
 import {
   evaluateProviderAvailability,
   type ProviderAvailability,
@@ -28,6 +29,7 @@ export interface ProviderFormValue {
   enabled: boolean;
   apiKey: string; // write-only; '' = unchanged (never seeded from GET)
   azureOpenaiSettings: Required<AzureOpenaiConfig>;
+  bedrockSettings?: Required<BedrockSettings>;
 }
 
 /**
@@ -101,6 +103,14 @@ export const toFormValues = (
       enabled: status?.enabled ?? false,
       apiKey: '',
       azureOpenaiSettings: toAzureFormSettings(status?.azureOpenaiSettings),
+      ...(p === 'bedrock'
+        ? {
+            bedrockSettings: {
+              region: status?.bedrockSettings?.region ?? '',
+              useIam: status?.bedrockSettings?.useIam === true,
+            },
+          }
+        : {}),
     };
   });
 
@@ -187,7 +197,18 @@ const toProviderUpdate = (
   fv: ProviderFormValue,
 ): AiProviderUpdateRequest => ({
   enabled: fv.enabled,
-  ...(isNonBlankString(fv.apiKey) ? { apiKey: fv.apiKey } : {}),
+  ...(isNonBlankString(fv.apiKey) &&
+  !(provider === 'bedrock' && fv.bedrockSettings?.useIam)
+    ? { apiKey: fv.apiKey }
+    : {}),
+  ...(provider === 'bedrock' && fv.bedrockSettings
+    ? {
+        bedrockSettings: {
+          ...fv.bedrockSettings,
+          region: fv.bedrockSettings.region.trim(),
+        },
+      }
+    : {}),
   ...(provider === 'azure-openai'
     ? { azureOpenaiSettings: fv.azureOpenaiSettings }
     : {}),
@@ -227,7 +248,7 @@ export const hasDirtyField = (dirty: unknown): boolean => {
  * settings stay editable — R5.3), so the body is just the (possibly omitted)
  * allowedModels section.
  *
- * In normal mode all 4 provider entries are sent (the server validator requires
+ * In normal mode all provider entries are sent (the server validator requires
  * the complete fixed-slot set when `providers` is present), alongside `aiEnabled`
  * and the (possibly omitted) allowedModels.
  */
@@ -293,4 +314,5 @@ export const evaluateFormProviderAvailability = (
     enabled: formValue?.enabled === true,
     hasApiKey: isApiKeySet || isNonBlankString(formValue?.apiKey),
     azureOpenaiSettings: formValue?.azureOpenaiSettings,
+    bedrockSettings: formValue?.bedrockSettings,
   });

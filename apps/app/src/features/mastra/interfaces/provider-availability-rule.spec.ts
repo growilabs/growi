@@ -18,6 +18,41 @@ interface Case {
 }
 
 describe('evaluateProviderAvailability', () => {
+  it('requires a regional Bedrock address and explicit credentials', () => {
+    const entry = {
+      provider: 'bedrock',
+      enabled: true,
+      hasApiKey: false,
+    } as const;
+    const region = 'us-east-1';
+    expect(evaluateProviderAvailability(entry)).toEqual({
+      available: false,
+      reason: 'invalid-bedrock-region',
+    });
+    expect(
+      evaluateProviderAvailability({ ...entry, bedrockSettings: { region } }),
+    ).toEqual({ available: false, reason: 'missing-api-key' });
+    expect(
+      evaluateProviderAvailability({
+        ...entry,
+        bedrockSettings: { region, useIam: true },
+      }),
+    ).toEqual({ available: true });
+    expect(
+      evaluateProviderAvailability({
+        ...entry,
+        hasApiKey: true,
+        bedrockSettings: { region },
+      }),
+    ).toEqual({ available: true });
+    expect(
+      evaluateProviderAvailability({
+        ...entry,
+        hasApiKey: true,
+        bedrockSettings: { region: 'us-east-1.example.org' },
+      }),
+    ).toEqual({ available: false, reason: 'invalid-bedrock-region' });
+  });
   describe('disabled (enabled === false) short-circuits regardless of anything else', () => {
     const cases: Case[] = [
       {

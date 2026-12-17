@@ -15,7 +15,7 @@
 //     is the SHAPE of `updates` (which keys, with what values):
 //       * app:aiEnabled     — written only when `aiEnabled` is provided (omit = unchanged)
 //       * ai:providers      — written only when `providers` is provided; full-state
-//         replace over all 4 providers (enabled flag + Azure connection settings).
+//         replace over all providers (enabled flag + Azure connection settings).
 //         Disabling a provider preserves its key/azure settings (Req 1.6).
 //       * ai:allowedModels  — written only when `allowedModels` is provided; stored
 //         VERBATIM, including an empty [] ("no allowed models", Req 3.3) — never
@@ -121,7 +121,7 @@ const buildCrowi = (): Crowi =>
   });
 
 // `providers` requests must carry an entry for every supported provider
-// (fixed-slot model). This builds a full 4-entry Record, applying overrides.
+// (fixed-slot model). This builds a full provider Record, applying overrides.
 const providersRequest = (
   overrides: Partial<Record<AiProvider, AiProviderUpdateRequest>> = {},
 ): Record<AiProvider, AiProviderUpdateRequest> => ({
@@ -129,6 +129,7 @@ const providersRequest = (
   anthropic: {},
   google: {},
   'azure-openai': {},
+  bedrock: {},
   ...overrides,
 });
 
@@ -201,6 +202,20 @@ beforeEach(() => {
 });
 
 describe('putAiSettings (multi-provider)', () => {
+  it('keeps Bedrock IAM settings separate from the write-only API key', async () => {
+    const bedrockSettings = { region: 'us-west-2', useIam: true };
+    await invoke({
+      providers: providersRequest({
+        bedrock: { enabled: true, bedrockSettings },
+      }),
+    });
+    const saved = updates();
+    expect(providersUpdateOf(saved).bedrock).toEqual({
+      enabled: true,
+      bedrockSettings,
+    });
+    expect(saved).not.toHaveProperty('ai:providerApiKeys');
+  });
   describe('env-only mode split (Req 5.2, 5.3)', () => {
     it('rejects with 400 and persists nothing when env-only and providers present (5.2)', async () => {
       const { res } = await invoke(
@@ -271,6 +286,7 @@ describe('putAiSettings (multi-provider)', () => {
         openai: { enabled: true },
         anthropic: { enabled: false },
         google: { enabled: false },
+        bedrock: { enabled: false },
         'azure-openai': {
           enabled: true,
           azureOpenaiSettings: { resourceName: 'my-res', useEntraId: true },
@@ -599,6 +615,21 @@ const runValidators = async (
 };
 
 describe('updateAiSettingsValidators', () => {
+  it.each([
+    { region: 'eu-west-1.example.org' },
+    { region: 'https://example.org' },
+    { region: 45 },
+    { region: 'us-east-1', useIam: 'true' },
+    { region: 'us-east-1', accessKeyId: 'unexpected' },
+  ])('rejects unsafe or malformed Bedrock settings %o', async (bedrockSettings) => {
+    const providers = {
+      ...providersRequest(),
+      bedrock: { enabled: true, bedrockSettings },
+    };
+    expect((await runValidators({ providers })).failedFields).toContain(
+      'providers',
+    );
+  });
   describe('aiEnabled', () => {
     it('accepts a boolean value', async () => {
       expect((await runValidators({ aiEnabled: true })).hasErrors).toBe(false);
@@ -618,11 +649,11 @@ describe('updateAiSettingsValidators', () => {
     });
   });
 
-  // The new rule (design "a providers request must include all 4 provider entries"):
+  // The new rule (design "a providers request must include all provider entries"):
   // a `providers` object, when present, must carry an entry for EVERY supported
   // provider (fixed-slot model). A missing entry is a 400.
-  describe('providers (all 4 entries required)', () => {
-    it('accepts a providers object with all 4 entries', async () => {
+  describe('providers (all entries required)', () => {
+    it('accepts a providers object with all entries', async () => {
       const { hasErrors } = await runValidators({
         providers: providersRequest(),
       });
@@ -663,7 +694,7 @@ describe('updateAiSettingsValidators', () => {
       expect(failedFields).toContain('providers');
     });
 
-    // All four entries are present here; the rejection is driven by a wrong-typed
+    // All entries are present here; the rejection is driven by a wrong-typed
     // field, not a missing slot. These invalid payloads are client-supplied JSON,
     // so they are built as raw literals (runValidators takes Record<string, unknown>)
     // rather than through the typed providersRequest helper.
@@ -772,7 +803,7 @@ describe('updateAiSettingsValidators', () => {
     it('rejects an unsupported provider (Req 2.5)', async () => {
       const { hasErrors, failedFields } = await runValidators({
         allowedModels: [
-          { provider: 'bedrock', modelId: 'claude', isDefault: true },
+          { provider: 'unsupported', modelId: 'claude', isDefault: true },
         ],
       });
       expect(hasErrors).toBe(true);

@@ -71,6 +71,8 @@ Crowi からの移行は **[こちら](https://docs.growi.org/en/admin-guide/mig
 
 ## 設定
 
+AI チャットで Amazon Bedrock を利用する方法は、[Runtime と Mantle の設定](docs/amazon-bedrock.md)を参照してください。
+
 [GROWI Docs: 管理者ガイド](https://docs.growi.org/ja/admin-guide/) ([en](https://docs.growi.org/en/admin-guide/)/[ja](https://docs.growi.org/ja/admin-guide/))をご覧ください。
 
 ### 環境変数

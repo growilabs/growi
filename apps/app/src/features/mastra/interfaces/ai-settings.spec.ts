@@ -6,7 +6,7 @@ import type {
 describe('ai-settings interfaces', () => {
   describe('type-level usage (compile check)', () => {
     it('AiSettingsResponse and AiSettingsUpdateRequest are importable and shaped as designed', () => {
-      // Fixed-slot model (Req 1.1/1.2): `providers` is a Record over ALL 4
+      // Fixed-slot model (Req 1.1/1.2): `providers` is a Record over ALL
       // supported providers — omitting a slot is a compile error.
       const response: AiSettingsResponse = {
         aiEnabled: true,
@@ -14,6 +14,7 @@ describe('ai-settings interfaces', () => {
           openai: { enabled: true, isApiKeySet: true },
           anthropic: { enabled: false, isApiKeySet: false },
           google: { enabled: false, isApiKeySet: false },
+          bedrock: { enabled: false, isApiKeySet: false },
           'azure-openai': {
             enabled: true,
             isApiKeySet: false,
@@ -50,6 +51,7 @@ describe('ai-settings interfaces', () => {
           openai: { enabled: true, apiKey: 'secret' },
           anthropic: { enabled: false },
           google: { enabled: false },
+          bedrock: { enabled: false },
           'azure-openai': {
             enabled: true,
             azureOpenaiSettings: {

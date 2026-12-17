@@ -10,6 +10,7 @@ import type { AiProvider } from '../../interfaces/ai-provider';
 import { AllowedModelRow } from './AllowedModelRow';
 import type { AiSettingsFormValues } from './ai-settings-form-values';
 import { setDefaultAllowedModelAt } from './ai-settings-form-values';
+import { BEDROCK_MODEL_EXAMPLES } from './BedrockConnection';
 import { buildInitialProviderOptionsText } from './provider-options-namespace';
 import { useSWRxSelectableModels } from './use-selectable-models';
 
@@ -254,6 +255,9 @@ export const AllowedModelsField = (
           // an array-root replacement, whereas the whole-array watch does.
           isDefault={watchedModels[originalIndex]?.isDefault === true}
           labelKey={modelLabelKey}
+          modelSuggestions={
+            provider === 'bedrock' ? BEDROCK_MODEL_EXAMPLES : undefined
+          }
           useSelect={useSelect}
           selectableModels={selectableModels}
           registeredModelIds={registeredModelIds}

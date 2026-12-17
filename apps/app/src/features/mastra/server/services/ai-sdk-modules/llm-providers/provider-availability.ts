@@ -1,7 +1,11 @@
 import type { AiProvider } from '~/features/mastra/interfaces/ai-provider';
 import { AI_PROVIDERS } from '~/features/mastra/interfaces/ai-provider';
 import type { AllowedModel } from '~/features/mastra/interfaces/allowed-model';
-import type { ProviderAvailability } from '~/features/mastra/interfaces/provider-availability-rule';
+import { parseBedrockModelId } from '~/features/mastra/interfaces/bedrock';
+import type {
+  ProviderAvailability,
+  ProviderUnavailableReason,
+} from '~/features/mastra/interfaces/provider-availability-rule';
 import { evaluateProviderAvailability } from '~/features/mastra/interfaces/provider-availability-rule';
 
 import { getAllowedModels, getApiKey, getProviderSettings } from './config';
@@ -34,7 +38,7 @@ import { warnOnce } from './warn-dedup';
 // with the config accessors' malformed-config warns via warn-dedup.
 const warnMisconfigured = (
   provider: AiProvider,
-  reason: 'missing-api-key' | 'missing-azure-endpoint',
+  reason: Exclude<ProviderUnavailableReason, 'disabled'>,
 ): void => {
   warnOnce(
     `provider:${provider}|${reason}`,
@@ -50,17 +54,16 @@ const warnMisconfigured = (
 export const getProviderAvailability = (
   provider: AiProvider,
 ): ProviderAvailability => {
-  const enabled = getProviderSettings(provider)?.enabled === true;
+  const settings = getProviderSettings(provider);
+  const enabled = settings?.enabled === true;
   const hasApiKey = getApiKey(provider) != null;
-  // Only consulted for the azure-openai verdict; harmless (undefined) otherwise.
-  const azureOpenaiSettings =
-    getProviderSettings('azure-openai')?.azureOpenaiSettings;
 
   const availability = evaluateProviderAvailability({
     provider,
     enabled,
     hasApiKey,
-    azureOpenaiSettings,
+    azureOpenaiSettings: settings?.azureOpenaiSettings,
+    bedrockSettings: settings?.bedrockSettings,
   });
 
   if (!availability.available && availability.reason !== 'disabled') {
@@ -98,6 +101,8 @@ export const getAvailableModels = (): AllowedModel[] => {
     (model) =>
       availableProviders.has(model.provider) &&
       typeof model.modelId === 'string' &&
-      model.modelId.trim() !== '',
+      model.modelId.trim() !== '' &&
+      (model.provider !== 'bedrock' ||
+        parseBedrockModelId(model.modelId) != null),
   );
 };

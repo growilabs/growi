@@ -65,6 +65,26 @@ beforeEach(() => {
 });
 
 describe('getProviderSettings', () => {
+  it('exposes only non-secret, typed Bedrock fields from environment JSON', () => {
+    configureConfig({
+      env: {
+        'ai:providers': {
+          bedrock: {
+            enabled: true,
+            bedrockSettings: {
+              region: ' eu-west-1 ',
+              useIam: 'true',
+              credentials: crypto.randomUUID(),
+            },
+          },
+        },
+      },
+    });
+    expect(getProviderSettings('bedrock')).toEqual({
+      enabled: true,
+      bedrockSettings: { region: 'eu-west-1' },
+    });
+  });
   it('returns the settings entry for the requested provider', () => {
     configureConfig({
       db: {

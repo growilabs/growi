@@ -75,7 +75,7 @@ const logger = loggerFactory(
  *            required: true
  *            schema:
  *              type: string
- *              enum: [openai, anthropic, google, azure-openai]
+ *              enum: [openai, anthropic, google, azure-openai, bedrock]
  *            description: The provider to scope the model list to.
  *        responses:
  *          200:

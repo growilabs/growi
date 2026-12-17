@@ -34,6 +34,7 @@ const baseSettings: AiSettingsResponse = {
     openai: { enabled: true, isApiKeySet: true },
     anthropic: { enabled: false, isApiKeySet: false },
     google: { enabled: false, isApiKeySet: false },
+    bedrock: { enabled: false, isApiKeySet: false },
     'azure-openai': {
       enabled: false,
       isApiKeySet: false,

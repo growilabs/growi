@@ -1,5 +1,6 @@
 import { isAiProvider } from '../../../interfaces/ai-provider';
 import type { AllowedModel } from '../../../interfaces/allowed-model';
+import { parseBedrockModelId } from '../../../interfaces/bedrock';
 import { MAX_MODEL_KEY_LENGTH } from '../../../interfaces/model-key';
 import { isRecord } from '../../../utils/is-record';
 import { isProviderNamespacedObject } from '../../../utils/provider-options-validation';
@@ -69,7 +70,9 @@ export const isValidNonEmptyAllowedModels = (
       typeof entry.modelId !== 'string' ||
       entry.modelId.trim() === '' ||
       entry.modelId.trim() !== entry.modelId ||
-      entry.modelId.length > MAX_MODEL_KEY_LENGTH
+      entry.modelId.length > MAX_MODEL_KEY_LENGTH ||
+      (entry.provider === 'bedrock' &&
+        parseBedrockModelId(entry.modelId) == null)
     ) {
       return false;
     }

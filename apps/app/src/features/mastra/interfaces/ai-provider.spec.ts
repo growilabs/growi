@@ -2,12 +2,13 @@ import { AI_PROVIDERS, getProviderLabel, isAiProvider } from './ai-provider';
 
 describe('llm-provider', () => {
   describe('AI_PROVIDERS', () => {
-    it('enumerates exactly the four supported vendors', () => {
+    it('enumerates the supported vendors in tab order', () => {
       expect([...AI_PROVIDERS]).toStrictEqual([
         'openai',
         'anthropic',
         'google',
         'azure-openai',
+        'bedrock',
       ]);
     });
   });
@@ -18,6 +19,7 @@ describe('llm-provider', () => {
       'anthropic',
       'google',
       'azure-openai',
+      'bedrock',
     ])('returns true for the supported provider "%s"', (provider) => {
       expect(isAiProvider(provider)).toBe(true);
     });
@@ -52,6 +54,7 @@ describe('llm-provider', () => {
       ['anthropic', 'Anthropic'],
       ['google', 'Google'],
       ['azure-openai', 'Azure OpenAI'],
+      ['bedrock', 'Amazon Bedrock'],
     ] as const)('returns the official display name "%s" -> "%s"', (provider, label) => {
       expect(getProviderLabel(provider)).toBe(label);
     });

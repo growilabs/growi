@@ -1,6 +1,7 @@
 import type { AiProvider } from './ai-provider';
 import type { AllowedModel } from './allowed-model';
 import type { AzureOpenaiConfig } from './azure-openai-config';
+import type { BedrockSettings } from './bedrock';
 
 /**
  * Per-provider status returned by the admin API. The stored API key value is
@@ -11,6 +12,7 @@ export interface AiProviderStatus {
   enabled: boolean;
   isApiKeySet: boolean;
   azureOpenaiSettings?: AzureOpenaiConfig;
+  bedrockSettings?: BedrockSettings;
 }
 
 /**
@@ -29,7 +31,7 @@ export interface AllowedModelForDisplay extends AllowedModel {
  * GET /_api/v3/ai-settings response.
  *
  * Exposes the currently effective AI configuration to the admin UI.
- * `providers` always contains ALL 4 supported providers (fixed-slot model —
+ * `providers` always contains ALL supported providers (fixed-slot model —
  * Req 1.1): an unconfigured provider is returned as a disabled entry, never
  * omitted. The boolean flags (`useOnlyEnvVars`, `isConfigured`) let the UI
  * decide editability and whether to surface the "enabled but not configured"
@@ -37,7 +39,7 @@ export interface AllowedModelForDisplay extends AllowedModel {
  */
 export interface AiSettingsResponse {
   aiEnabled: boolean; // state of app:aiEnabled
-  providers: Record<AiProvider, AiProviderStatus>; // all 4 providers, always present (fixed slots)
+  providers: Record<AiProvider, AiProviderStatus>; // all providers, always present (fixed slots)
   allowedModels: AllowedModelForDisplay[]; // cross-provider allow-list incl. isDefault + display name; always an array
   useOnlyEnvVars: boolean; // when env:useOnlyEnvVars:ai is on, provider connection settings are read-only (5.2)
   isConfigured: boolean; // result of isAiConfigured(), used for the "enabled but not configured" warning
@@ -55,6 +57,7 @@ export interface AiProviderUpdateRequest {
   enabled?: boolean; // omitted = false (full-state replace)
   apiKey?: string; // merge exception: empty/omitted keeps the stored key (1.4)
   azureOpenaiSettings?: AzureOpenaiConfig; // full-state replace ('azure-openai' only)
+  bedrockSettings?: BedrockSettings;
 }
 
 /**
@@ -72,6 +75,6 @@ export interface AiProviderUpdateRequest {
  */
 export interface AiSettingsUpdateRequest {
   aiEnabled?: boolean; // omitted = leave unchanged
-  providers?: Record<AiProvider, AiProviderUpdateRequest>; // omitted = leave unchanged; present = all 4 entries required
+  providers?: Record<AiProvider, AiProviderUpdateRequest>; // omitted = leave unchanged; present = all entries required
   allowedModels?: AllowedModel[]; // omitted = leave unchanged; present = full-state replace ([] = no allowed models, 3.3)
 }

@@ -3,7 +3,7 @@
 // getAiSettings is a read handler that assembles the multi-provider AI settings
 // for the admin UI. Its observable contract is the SHAPE of the response object
 // passed to res.apiv3():
-//   - providers: ALL 4 supported providers are ALWAYS present (fixed slots,
+//   - providers: ALL supported providers are ALWAYS present (fixed slots,
 //     Req 1.1), each carrying `enabled` + `isApiKeySet` booleans; only the
 //     'azure-openai' entry carries `azureOpenaiSettings`.
 //   - the stored API key VALUE is never present anywhere in the body; only the
@@ -152,6 +152,20 @@ beforeEach(() => {
 });
 
 describe('getAiSettings (Req 1.1, 1.8, 1.9)', () => {
+  it('exposes the Bedrock region and auth choice without the key', async () => {
+    const bedrockSettings = { region: 'us-east-1', useIam: true };
+    setProviderSettings({ bedrock: { enabled: true, bedrockSettings } });
+    const sentinel = crypto.randomUUID();
+    setApiKeys({ bedrock: sentinel });
+    const { res } = await invoke();
+    const result = responseBody(res);
+    expect(result.providers.bedrock).toEqual({
+      enabled: true,
+      isApiKeySet: true,
+      bedrockSettings,
+    });
+    expect(JSON.stringify(result)).not.toContain(sentinel);
+  });
   it('returns a fixed slot for every supported provider, each with enabled + isApiKeySet booleans (Req 1.1)', async () => {
     const { res } = await invoke();
 

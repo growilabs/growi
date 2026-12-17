@@ -5,6 +5,8 @@ import { ConfigLoader } from './config-loader';
 
 const mockExec = vi.fn();
 const mockFind = vi.fn().mockReturnValue({ exec: mockExec });
+const debug = vi.hoisted(() => vi.fn());
+vi.mock('~/utils/logger', () => ({ default: () => ({ debug }) }));
 
 // Mock the Config model
 vi.mock('../../models/config', () => ({
@@ -19,6 +21,30 @@ describe('ConfigLoader', () => {
   beforeEach(async () => {
     configLoader = new ConfigLoader();
     vi.clearAllMocks();
+  });
+
+  it('never includes provider keys in environment or database diagnostics', async () => {
+    const sentinel = crypto.randomUUID();
+    const value = JSON.stringify({ bedrock: sentinel });
+    vi.stubEnv('AI_PROVIDER_API_KEYS', value);
+    mockExec.mockResolvedValueOnce([{ key: 'ai:providerApiKeys', value }]);
+    try {
+      const layers = await Promise.all([
+        configLoader.loadFromEnv(),
+        configLoader.loadFromDB(),
+      ]);
+      for (const configs of layers) {
+        expect(configs['ai:providerApiKeys']?.value).toEqual({
+          bedrock: sentinel,
+        });
+      }
+      const leaked = debug.mock.calls.some((call) =>
+        JSON.stringify(call).includes(sentinel),
+      );
+      expect(leaked).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   describe('loadFromDB', () => {

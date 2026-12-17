@@ -27,6 +27,7 @@ const baseResponse: AiSettingsResponse = {
     openai: { enabled: true, isApiKeySet: true },
     anthropic: { enabled: false, isApiKeySet: false },
     google: { enabled: false, isApiKeySet: false },
+    bedrock: { enabled: false, isApiKeySet: false },
     'azure-openai': {
       enabled: true,
       isApiKeySet: false,
@@ -57,6 +58,7 @@ const baseValues: AiSettingsFormValues = {
     openai: { enabled: true, apiKey: '', azureOpenaiSettings: emptyAzure },
     anthropic: { enabled: false, apiKey: '', azureOpenaiSettings: emptyAzure },
     google: { enabled: false, apiKey: '', azureOpenaiSettings: emptyAzure },
+    bedrock: { enabled: false, apiKey: '', azureOpenaiSettings: emptyAzure },
     'azure-openai': {
       enabled: false,
       apiKey: '',
@@ -74,14 +76,42 @@ const baseValues: AiSettingsFormValues = {
 };
 
 describe('toFormValues', () => {
+  it('round-trips Bedrock settings without sending an inactive key', () => {
+    const bedrockSettings = { region: 'ap-northeast-1', useIam: true };
+    const values = toFormValues({
+      ...baseResponse,
+      providers: {
+        ...baseResponse.providers,
+        bedrock: {
+          enabled: true,
+          isApiKeySet: true,
+          bedrockSettings,
+        },
+      },
+    });
+    expect(values.providers.bedrock.apiKey).toBe('');
+    values.providers.bedrock.apiKey = crypto.randomUUID();
+    const update = buildUpdateRequest(values, false, true);
+    expect(update.providers?.bedrock).toEqual({
+      enabled: true,
+      bedrockSettings,
+    });
+    expect(update.providers?.openai).toEqual({ enabled: true });
+    expect(update.allowedModels?.[0]).toMatchObject({
+      provider: 'openai',
+      isDefault: true,
+    });
+    expect(buildUpdateRequest(values, true, false)).toEqual({});
+  });
   it('builds a form entry for every supported provider with enabled from the response and apiKey never seeded', () => {
     // Act
     const values = toFormValues(baseResponse);
 
-    // Assert: all 4 fixed-slot providers are present as form entries (R1.1).
+    // Assert: all fixed-slot providers are present as form entries (R1.1).
     expect(Object.keys(values.providers).sort()).toEqual([
       'anthropic',
       'azure-openai',
+      'bedrock',
       'google',
       'openai',
     ]);
@@ -116,6 +146,7 @@ describe('toFormValues', () => {
         openai: { enabled: true, isApiKeySet: false },
         anthropic: { enabled: false, isApiKeySet: false },
         google: { enabled: false, isApiKeySet: false },
+        bedrock: { enabled: false, isApiKeySet: false },
         'azure-openai': { enabled: false, isApiKeySet: false },
       },
     });
@@ -184,7 +215,7 @@ describe('toFormValues', () => {
 });
 
 describe('buildUpdateRequest (normal mode)', () => {
-  it('emits aiEnabled, all four provider entries, and allowedModels', () => {
+  it('emits aiEnabled, all provider entries, and allowedModels', () => {
     // Act
     const body = buildUpdateRequest(baseValues, false, true);
 
@@ -193,6 +224,7 @@ describe('buildUpdateRequest (normal mode)', () => {
     expect(Object.keys(body.providers ?? {}).sort()).toEqual([
       'anthropic',
       'azure-openai',
+      'bedrock',
       'google',
       'openai',
     ]);
@@ -341,6 +373,7 @@ describe('buildUpdateRequest (normal mode)', () => {
     expect(Object.keys(body.providers ?? {}).sort()).toEqual([
       'anthropic',
       'azure-openai',
+      'bedrock',
       'google',
       'openai',
     ]);

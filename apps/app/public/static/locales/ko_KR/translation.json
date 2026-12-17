@@ -568,6 +568,9 @@
     "contact_admin_to_enable": "AI 통합이 활성화되지 않았습니다. 관리자에게 문의하십시오."
   },
   "ai_sidebar": {
+    "bedrock_add_image": "이미지 첨부",
+    "bedrock_image": "첨부 이미지",
+    "bedrock_image_error": "선택한 Bedrock 모델에 보낼 3 MiB 이하의 PNG, JPEG, WebP 또는 GIF 이미지 한 장을 선택하세요.",
     "new_chat": "새 채팅",
     "recent_threads": "최근 항목",
     "accuracy_notice": "정보가 정확한지 참고한 페이지를 확인하세요.",

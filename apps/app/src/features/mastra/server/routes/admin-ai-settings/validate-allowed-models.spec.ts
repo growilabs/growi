@@ -11,6 +11,25 @@ import {
 // middleware.
 
 describe('isValidNonEmptyAllowedModels (Req 2.3, 2.4, 3.2)', () => {
+  it.each([
+    [
+      'runtime/converse/arn:aws:bedrock:us-east-1:123456789012:inference-profile/name',
+      true,
+    ],
+    ['mantle/messages/anthropic.model', true],
+    ['runtime/invoke/anthropic.model', true],
+    ['mantle/invoke/anthropic.model', false],
+    ['mantle/converse/id', false],
+    ['runtime/chat/', false],
+    ['runtime/invoke/other.model', false],
+    ['chat/id', false],
+  ])('validates Bedrock route %s', (modelId, expected) => {
+    expect(
+      isValidAllowedModelsRequest([
+        { provider: 'bedrock', modelId, isDefault: true },
+      ]),
+    ).toBe(expected);
+  });
   it('accepts a single-entry list with exactly one default', () => {
     expect(
       isValidNonEmptyAllowedModels([

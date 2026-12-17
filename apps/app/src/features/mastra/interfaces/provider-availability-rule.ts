@@ -2,6 +2,7 @@ import { isNonBlankString } from '@growi/core/dist/interfaces';
 
 import type { AiProvider } from './ai-provider';
 import type { AzureOpenaiConfig } from './azure-openai-config';
+import { type BedrockSettings, isBedrockRegion } from './bedrock';
 
 // The single per-provider availability predicate, extracted as a client-safe pure
 // function so the rule has ONE definition. Both the server
@@ -26,6 +27,7 @@ import type { AzureOpenaiConfig } from './azure-openai-config';
 export type ProviderUnavailableReason =
   | 'disabled'
   | 'missing-api-key'
+  | 'invalid-bedrock-region'
   | 'missing-azure-endpoint';
 
 export type ProviderAvailability =
@@ -36,6 +38,7 @@ export interface ProviderAvailabilityInput {
   readonly provider: AiProvider;
   readonly enabled: boolean;
   readonly hasApiKey: boolean;
+  readonly bedrockSettings?: BedrockSettings;
   /**
    * Only consulted for the 'azure-openai' provider. Picked from AzureOpenaiConfig
    * (its single source of truth) so a field rename there is a compile error here,
@@ -57,7 +60,7 @@ export interface ProviderAvailabilityInput {
  * supplies values read from config) and the admin client (which supplies live
  * form values). A blank ('' / whitespace / undefined) endpoint counts as absent.
  *
- * azure-openai is the one non-uniform provider: it needs an endpoint (resourceName
+ * Azure needs an endpoint (resourceName
  * or baseURL) regardless of auth method, and its API key is waived under Microsoft
  * Entra ID (ambient managed identity). The endpoint is checked FIRST, so a
  * key-present-but-endpoint-missing deployment reads as missing-azure-endpoint, not
@@ -70,6 +73,13 @@ export const evaluateProviderAvailability = (
 
   if (!enabled) {
     return { available: false, reason: 'disabled' };
+  }
+
+  if (provider === 'bedrock') {
+    if (!isBedrockRegion(input.bedrockSettings?.region)) {
+      return { available: false, reason: 'invalid-bedrock-region' };
+    }
+    if (input.bedrockSettings?.useIam === true) return { available: true };
   }
 
   if (provider === 'azure-openai') {

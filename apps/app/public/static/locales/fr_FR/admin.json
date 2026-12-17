@@ -491,6 +491,12 @@
     "note_for_the_only_env_option_cloud": "Les paramètres GCS peuvent être modifiés depuis le panneau d'administration GROWI.cloud."
   },
   "ai_settings": {
+    "bedrock_region": "Région AWS",
+    "bedrock_use_iam": "Signer les requêtes avec les identifiants AWS (SigV4)",
+    "bedrock_iam_help": "Utilise le rôle ou le profil AWS du serveur GROWI. La clé API Bedrock enregistrée est ignorée lorsque cette option est activée.",
+    "provider_warning_bedrock_region": "Indiquez une région AWS valide comme us-east-1 pour rendre ces modèles disponibles.",
+    "bedrock_models_help": "Utilisez le format service/opération/ID du modèle. Choisissez un exemple ou remplacez l’ID par celui d’un modèle ou d’un profil d’inférence disponible dans cette région.",
+    "bedrock_invalid_model": "Vérifiez le service, l’opération et l’ID du modèle. Seul Runtime accepte Invoke et Converse.",
     "ai_settings": "Paramètres IA",
     "ai_enabled_label": "Activer les fonctionnalités IA",
     "providers_section_title": "Fournisseurs",

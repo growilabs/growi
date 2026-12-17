@@ -31,7 +31,8 @@ export class ConfigLoader implements IConfigLoader<ConfigKey, ConfigValues> {
       };
     }
 
-    logger.debug({ envConfig }, 'loadFromEnv');
+    // Settings include write-only provider credentials even when debug logging is enabled.
+    logger.debug({ count: Object.keys(envConfig).length }, 'loadFromEnv');
 
     return envConfig;
   }
@@ -62,7 +63,7 @@ export class ConfigLoader implements IConfigLoader<ConfigKey, ConfigValues> {
       };
     }
 
-    logger.debug({ dbConfig }, 'loadFromDB');
+    logger.debug({ count: Object.keys(dbConfig).length }, 'loadFromDB');
     return dbConfig;
   }
 

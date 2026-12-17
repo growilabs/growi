@@ -11,6 +11,7 @@ import {
   type AiProvider,
   mapProviders,
 } from '../../interfaces/ai-provider';
+import { parseBedrockModelId } from '../../interfaces/bedrock';
 import { AiEnabledToggle } from './AiEnabledToggle';
 import { AllowedModelsField } from './AllowedModelsField';
 import {
@@ -108,6 +109,16 @@ export const AiSettings = (): JSX.Element | null => {
     // flag the field, and abort the save. Only relevant when the list is dirty —
     // an untouched list is omitted from the PUT and never serialized.
     if (allowedModelsDirty) {
+      const invalidModel = values.allowedModels.findIndex(
+        (row) =>
+          row.provider === 'bedrock' &&
+          parseBedrockModelId(row.modelId.trim()) == null,
+      );
+      if (invalidModel !== -1) {
+        setActiveProvider('bedrock');
+        toastError(t('ai_settings.bedrock_invalid_model'));
+        return;
+      }
       const invalidIndex = findFirstInvalidProviderOptionsIndex(
         values.allowedModels,
       );
