@@ -8,7 +8,8 @@
  * compound: storage, per-save write latency, and read latency.
  *
  * Standalone and throwaway — it uses its own database and drops it at the end. It is
- * kept in the spec because the conclusion recorded in tasks.md rests on these numbers.
+ * kept in the spec because research.md's "Decision: no `{toPage, fromPage}` compound
+ * index" rests on these numbers.
  *
  *   node .kiro/specs/backlinks/measurements/b21-index-cost.mjs
  *
