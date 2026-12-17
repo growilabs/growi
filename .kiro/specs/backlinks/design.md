@@ -20,6 +20,22 @@ This document states each decision with its pass/fail thresholds and verificatio
 `research.md` holds the findings, rejected alternatives and raw measurements behind them. Each
 rationale is written once, and the other file points to it.
 
+### How to change this spec
+
+A change to this feature's contract goes through an amend spec (`.claude/rules/spec-lifecycle.md`).
+Either way:
+
+1. Edit the section that owns the behavior first, and check the new shape against the alternatives
+   already rejected (`research.md`, Design Decisions).
+2. Update the acceptance criteria in `requirements.md`. Never renumber them: code, tests and
+   `tasks.md` cite the numbers.
+3. Change the test and see it fail, then change the code.
+4. Check by hand what tests cannot catch: the "Not covered by automated tests" notes in
+   `requirements.md`, and the procedures in § Test approach and manual verification when the change
+   touches the read query, extraction cost or pacing.
+5. Re-check § Revalidation Triggers. Code comments cite headings and bold labels of this document and
+   of `research.md` by name, so search the code before renaming one.
+
 ## Overview
 
 **Purpose**: Backlinks gives every GROWI page a trustworthy "what links here" view and surfaces
@@ -30,20 +46,18 @@ breaking references on rename or delete.
 before changing/renaming/deleting a page; spot their own broken outgoing links), administrators
 (complete coverage of pre-existing content via an administrator-started backfill).
 
-**Impact**: GROWI has no link index today — link handling is render-only and client-side. This
-feature introduces a new server-side directed **link graph** (`PageLink`), kept current through
-the existing page-lifecycle event bus and queried under the existing page-grant model. It adds
-storage, one service, one read endpoint, one panel, and a background backfill job; it changes no
-existing lifecycle, permission, or Markdown/wiki-link behavior. `pagelinks` is a **Prisma-only**
-collection, so its indexes are provisioned by a migrate-mongo index migration (there is no mongoose
-schema to build them on connect, and deploy never runs `prisma db push`).
+**Impact**: a server-side directed **link graph** (`PageLink`), kept current through the
+page-lifecycle event bus and queried under the page-grant model. It is the only link index in GROWI;
+link handling is otherwise render-only and client-side. `pagelinks` is a **Prisma-only** collection,
+so its indexes are provisioned by a migrate-mongo index migration (there is no mongoose schema to
+build them on connect, and deploy never runs `prisma db push`).
 
 ### Goals
 
 - Persist a directed link graph (`fromPage → toPath/toPage`) extracted from page bodies.
 - Show permission-filtered backlinks per page in interactive time at ≥100,000 pages.
 - Keep the graph accurate across create / update / delete / permanent-delete / subtree-delete,
-  and across rename/move and trash/restore with no per-rename writes.
+  and across rename/move and trash/restore without needing a write to inbound links.
 - Backfill all pre-existing pages idempotently.
 - Indicate when a link's target is trashed (recoverable) or broken (permanently gone).
 
@@ -51,36 +65,26 @@ schema to build them on connect, and deploy never runs `prisma db push`).
 
 - Wiki-wide link health/analytics dashboard, visual link graph, outbound automation/webhooks.
 - Any change to GROWI's permission model, page lifecycle, redirect behavior, or link syntax.
-- A dedicated job queue or `worker_threads`/separate worker process — none exist in GROWI today.
-  v1 uses the event-listener seam for live updates and an in-process `CronService` job for
-  backfill. Moving Markdown parsing off the main thread (the only way to fully remove CPU
-  contention during backfill) is explicitly deferred.
-  - **Not excluded**: the lightweight *in-process* coalescing queue the live listener uses (a
-    `Set<pageId>` drained under a duty-cycle pacing budget — see PageLinkService / Performance & Scalability). It is
-    plain in-memory state on the same thread, not a durable queue, worker, or separate process, so
-    it is consistent with this non-goal.
-- A **blocking boot-time** backfill (a migrate-mongo data migration). Ruled out: it would take
-  the wiki offline for the full backfill duration, which scales with page count and is
-  unacceptable for large instances. Index creation is not boot-blocking in practice either — the
-  index migration runs at boot but builds three indexes on a new, empty collection, which is
-  effectively instant; it is the *data* backfill that had to move off the boot path.
 - Indexing attachments or `/share/*` targets (only creatable GROWI pages are indexed).
 
 ## Boundary Commitments
 
 ### This Spec Owns
 
-- The `PageLink` collection and its schema, indexes, and uniqueness invariant.
-- Server-side extraction of internal page links from a revision body + the page's path,
-  including links written as page permalinks (`/{pageId}`) and absolute URLs whose origin is
-  this wiki (`app:siteUrl`).
-- Resolution of a stored `toPath` to a target page `_id` (`toPage` cache), including redirect
-  following and direct `_id` resolution when `toPath` is a permalink.
-- Synchronization of `PageLink` rows in response to page-lifecycle events.
-- The administrator-started backfill: a background job (a `CronService` poll starts a self-paced loop) that populates rows for pre-existing pages
-  without taking the wiki offline. (The `pagelinks` indexes themselves come from the index
-  migration — cheap on an empty collection — not from this job.)
-- The read API + SWR hook + UI panel that present backlinks and forward-link health.
+Change this document when you change:
+
+- **What counts as an internal link**: which link forms in a page body are indexed, including
+  permalinks (`/{pageId}`) and absolute URLs to this wiki (`app:siteUrl`).
+- **Which page a link points to**: how a stored `toPath` resolves to a page `_id` (`toPage`), through
+  redirects or directly by id.
+- **When the index follows a page change**: which page-lifecycle events re-extract or reconcile a
+  page, and how that work is coalesced and paced.
+- **What the index stores and guarantees**: the `PageLink` collection, its indexes and its
+  uniqueness invariant.
+- **How pre-existing pages get indexed**: the administrator-started backfill, its scopes, pacing,
+  coverage and skipped pages, and what the admin settings show of it.
+- **What a viewer sees**: the read API and panel for backlinks and for trashed or broken outgoing
+  links, and which pages a viewer may learn about from them.
 
 ### Out of Boundary
 
@@ -127,7 +131,7 @@ Re-check this feature if any of the following change:
 - `PageQueryBuilder.addViewerCondition` / `addConditionToExcludeTrashed` / `generateGrantCondition`
   (and `Page.findByIdsAndViewer`) signatures or semantics.
 - The remark/rehype link-resolution plugins' resolution rules or `pagePath` injection.
-- `PageRedirect.retrievePageRedirectEndpoints` contract (it is now a lookup over
+- `PageRedirect.retrievePageRedirectEndpoints` contract (it is a lookup over
   `retrievePageRedirectEndpointsBatch`, but its signature and return shape are unchanged).
 - `normalizePath` / `isCreatablePage` behavior.
 - The `PageLink` schema, its `toPath` faithfulness rule, or the derived target-state contract
@@ -142,7 +146,6 @@ Re-check this feature if any of the following change:
 
 ### Existing Architecture Analysis
 
-- **No prior links infrastructure** — this is greenfield storage grafted onto existing seams.
 - **Render pipeline is the single source of "what is a link"** — reusing it server-side keeps
   the index faithful to what the renderer shows and avoids a divergent parser.
 - **Event bus is the integration seam** — `search.ts` already subscribes to `crowi.events.page`;
@@ -197,7 +200,6 @@ graph TB
   modules.
 - **Existing patterns preserved**: event subscription (`search.ts`), model definition
   apiv3 factory routes, SWR hooks, `PageAccessoriesModal` tabs.
-- **New components rationale**: each new file owns exactly one of the boundaries above.
 - **Dependency direction**: `interfaces → model → {extract, resolve} → service → route → hook → UI`.
   Each layer imports only leftward.
 
@@ -668,10 +670,8 @@ serves the backlinks and forward-health reads.
 
 ### Batch
 
-The backfill is an online job, not a boot-time data migration: migrate-mongo runs synchronously
-at boot before the app serves traffic, so a migration that parses every body would keep the wiki
-offline for the whole backfill. Backlinks from pre-existing pages are incomplete until a run
-finishes (4.2 requires completeness only after it). Findings and alternatives: research.md,
+The backfill is an online job, so backlinks from pre-existing pages are incomplete until a run
+finishes (4.2 requires completeness only after it). Why it is not a boot-time migration: research.md,
 "Decision: backfill is an online `CronService` job, not a boot-time migrate-mongo migration".
 
 #### PageLinkBackfillCron
@@ -694,8 +694,7 @@ finishes (4.2 requires completeness only after it). Findings and alternatives: r
   zero-length yield. The charge is capped at the drain's `MAX_CHARGED_WORK_MS` (5000 ms), which
   bounds the charge, not the resulting rest. A timer's 1 ms floor makes the duty slightly under
   target on tiny pages, which is the gentle direction. The drain's loop and upsert handler are not
-  reused, because the backfill resolves through the in-memory map. A page-denominated chunk was
-  never a throttle: extraction cost spans ~700× across bodies.
+  reused, because the backfill resolves through the in-memory map.
 - **Bounded continuous blocking = one page.** The loop never holds the thread longer than one
   page's parse, plus its writes' synchronous part. The test is event-loop delay (max / p99), not
   duty cycle.
@@ -709,11 +708,9 @@ finishes (4.2 requires completeness only after it). Findings and alternatives: r
     and from 50 to 186 ms for `findBacklinks`, and depends on how much of the run near-cap pages
     take (research.md, performance-run decision). Requests served by other instances are
     unaffected, and the backfill runs only after an admin starts it.
-  - This is accepted rather than bounded by a latency target: a relative target such as "p99 at
-    most 2× the baseline" is unreachable at any duty that finishes in hours (about 2% duty, 14 h for
-    45k pages). The controls are when the admin starts it (quiet hours), the duty (fewer waits,
-    longer run) and the cap (a shorter worst wait). Off-thread parsing is the fix that removes the
-    cost; it stays deferred.
+  - This is accepted rather than bounded by a latency target (research.md, performance-run decision).
+    The controls are when the admin starts it (quiet hours), the duty (fewer waits, longer run) and
+    the cap (a shorter worst wait).
 - **Single-page overshoot — bounded by a body-size cap, checked before parsing.** The per-page
   rest cannot interrupt a parse, so one large body stalls the thread for its whole parse time
   (measured on the live drain's pipeline: ~88 ms at 32.6 KiB, ~1.1 s at 333 KiB — a single stall,
@@ -727,12 +724,10 @@ finishes (4.2 requires completeness only after it). Findings and alternatives: r
     the measuring machine and roughly 10–15% once the ±13% run-to-run spread is allowed for. The
     size is measured in UTF-8 bytes of the stored body, so a multi-byte script reaches the cap at
     fewer characters, which errs toward the shorter stall.
-  - **The cost: a byte cap also skips long text.** Text costs about 3× less per KiB than
-    table-dense bodies through the page cycle, so 160 KiB also skips text pages that would stall for
-    only 0.2–0.3 s, and those pages lose their outbound links until their next save or a run over
-    skipped pages with the opt-in (4.14). The real share is unknown — no real page-size data was available — so each run counts its skipped pages
-    and logs each with its size, and an operator can raise the cap. If the share is meaningful, the
-    follow-up is a cost estimate made before parsing from the body's table content.
+  - **The cost: a byte cap also skips long text pages** that would stall for only 0.2–0.3 s. They lose
+    their outbound links until their next save or a run over skipped pages with the opt-in (4.14).
+    An operator can raise the cap. The unknown share, and the follow-up if it proves meaningful:
+    research.md, performance-run decision.
   - **A skipped page** is logged (page id, size, cap), counted in the run's `skippedPages`, and
     recorded as an `over_cap` entry in `skippedPageEntries`, so the gap is visible and can be closed
     later (see "Skipped pages and the run over them"). Its rows stay as they are until then, or
@@ -798,15 +793,12 @@ finishes (4.2 requires completeness only after it). Findings and alternatives: r
   `retryAt` has passed (see "Failed run"). The filter never matches `idle`, `stopped` or `complete`,
   nor a `failed` document with no retry due, so an admin's cancel or Stop that lands after the
   caller's read is not overridden.
-  - **Only an instance whose poll is running takes over.** A poll runs on every instance that
-    booted while a run was outstanding, and on the instance that received the admin's Start or
-    Resume (see the Trigger). A rolling deploy or a restart during a run is therefore covered: the
-    new process boots with the run outstanding and schedules its poll. **Accepted gap:** if the
-    owner disappears without a restart (for example on scale-in) and no other instance has a
-    poll, the job stays `running` until some instance restarts; the admin can end it sooner with
-    Stop, which sets `stopped` directly on an expired lease, then Resume (research.md). A
-    `requested` job is left the same way if the instance that received the Start disappears before
-    its claim; Stop cancels it and a new Start is claimed at once.
+  - **Only an instance whose poll is running takes over** (see the Trigger). That covers a rolling
+    deploy or a restart during a run, because the new process boots with the run outstanding.
+    **Accepted gap:** after a scale-in with no other instance polling, the job stays `running` (or
+    `requested`) until an instance restarts, or the admin uses Stop, which settles an expired lease
+    directly, and then Resume or Start (research.md, "The start poll runs only while a run is
+    outstanding").
 - **Write ordering vs. the live listener — the narrow window is accepted.** The backfill reads a
   page body and writes its rows a moment later, and the save-time listener may rewrite the same
   page's rows in between, on this or another instance. A stale backfill write can then land after
@@ -831,10 +823,10 @@ finishes (4.2 requires completeness only after it). Findings and alternatives: r
 
 ##### Batch / Job Contract
 - Trigger: an administrator's start request on the job document (see the Delivery decision). The
-  poll runs **only while a run is outstanding**, so an app whose admin never starts a backfill, or
-  whose backfill has ended, polls nothing. A run is outstanding when the job document's `status`
-  is `requested` or `running`, or `failed` with `retryAt` set (a retry is due, see "Failed run").
-  One predicate defines this, and both the boot gate and the tick's self-stop read it.
+  poll runs **only while a run is outstanding**: the job document's `status` is `requested` or
+  `running`, or `failed` with `retryAt` set (a retry is due, see "Failed run"). One predicate defines
+  this, and both the boot gate and the tick's self-stop read it. Why a poll, and why gated:
+  research.md, "The start poll runs only while a run is outstanding".
   - **At boot**, after the boot upsert, `PageLinkService` schedules the poll only when a run is
     outstanding. With `idle`, `stopped`, `complete`, or `failed` with no retry due, nothing is
     scheduled. Boot does not claim or run anything itself: the poll's first tick does, so boot
@@ -857,11 +849,8 @@ finishes (4.2 requires completeness only after it). Findings and alternatives: r
   long-lived cursor, because the rests between pages could outlast the server's idle cursor
   timeout; resuming after the marker then needs nothing extra. The loop walks each batch page by
   page and rests after each page; there is no per-tick chunk.
-- **Batched I/O: not adopted.** Each page costs its own body read and its own writes (about 3
-  commands). Grouping them would cut commands and round trips, but not the documents read or
-  written, nor the oplog volume, and the page-rate floor already bounds the command rate. Revisit if
-  the shared cluster's command rate, rather than its document or oplog volume, becomes the
-  constraint; batching would still rest after each page's parse.
+- **Batched I/O: not adopted.** Each page costs its own body read and its own writes (research.md,
+  performance-run decision).
 - Idempotency: unique `{fromPage,toPath}` + upsert; safe to re-run and to resume mid-run (4.3).
 - Progress/observability: emit `{ status, processed, runTotal, skippedPages }` as
   `SocketEventName.BacklinksBackfillProgress` over the existing admin Socket.IO channel (as the
@@ -882,9 +871,8 @@ finishes (4.2 requires completeness only after it). Findings and alternatives: r
 **Delivery decision: throttled, started by an administrator from the admin settings, with the scope chosen at start.**
 - **Started by an administrator, on-prem and GROWI.cloud alike.** The admin settings offer a start
   control with a scope: all pages, the newest N pages (`maxPages`), or the pages edited after a
-  given date (`since`). Nothing starts on its own: an upgrade has never run a heavy job and admins do
-  not expect one, so a wiki reads "not started" until someone starts it. There are no start-flag,
-  start-window or scope-limit environment variables. The control is the same on GROWI.cloud (below).
+  given date (`since`). Nothing starts on its own, and there are no start-flag, start-window or
+  scope-limit environment variables (research.md, "Admin-started, no start env variables").
 - **Start request.** The start endpoint (apiv3, `loginRequired` + `adminRequired`) writes the request
   to the job document (`requestedScope`, `requestedAt`, status `requested`), then makes sure the
   poll runs in its own process and asks for one claim right away (see the Trigger); it does not
@@ -915,17 +903,12 @@ finishes (4.2 requires completeness only after it). Findings and alternatives: r
   `updatedAt >= coveredSince` has been backfilled. A run walks only the uncovered gap, the pages with
   `runCutoff <= updatedAt < coveredSince` (no lower bound when the scope is all, no upper bound when
   coverage is `none`). When its cursor is exhausted the run sets `coveredSince = min(coveredSince,
-  runCutoff)`, and a run with no lower bound sets `coverage = all`. That is how the last of several
-  partial runs knows the wiki is complete: no detection of "the oldest page" is needed. A scope the
-  document already covers finishes at once and changes nothing. Pages edited after a run are indexed
-  by the live listener, so skipping the covered range is safe. `coveredSince` moves only when a run
-  completes, because the walk is in `_id` order and a stopped or crashed run leaves no clean cutoff;
-  it resumes from its marker instead. The range from a scope and the coverage after a run are pure
-  functions (`backfill/range.ts`).
-- **Progress marker vs. coverage.** The marker (last `_id` processed in the run) says where
-  the active run is, resets at the start of each run, and means nothing once the run ends.
-  Coverage says what is finished and persists between runs. The marker is an `_id` position and cannot
-  define an `updatedAt` range, so it cannot stand in for coverage.
+  runCutoff)`, and a run with no lower bound sets `coverage = all`. A scope the document already
+  covers finishes at once and changes nothing. Pages edited after a run are indexed by the live
+  listener, so skipping the covered range is safe. `coveredSince` moves only when a run completes; a
+  stopped or crashed run resumes from its marker instead. Why a cutoff, and why it is separate from
+  the marker: research.md, "Coverage recorded as a cutoff". The range from a scope and the coverage
+  after a run are pure functions (`backfill/range.ts`).
 - **Skipped pages and the run over them (4.11–4.15).** A page a run skips stays inside the
   coverage boundary, so no date scope reaches it again. The job document therefore records it, and
   a separate scope walks the recorded pages. Alternatives and measurements: research.md, "Decision:
@@ -1074,17 +1057,13 @@ finishes (4.2 requires completeness only after it). Findings and alternatives: r
   action is emitted after the write succeeds and before the response. A refused or invalid
   request (a 409 or 400) is therefore recorded as an unsettled attempt. Reading the state records
   nothing. The row does not carry the scope, as the search-index rebuild's carries no detail.
-- **GROWI.cloud: the same control as on-prem, bounded by the per-app limits only.** GROWI.cloud apps
-  share a MongoDB, and a duty cycle bounds one app's busy share, not the total: many customer admins
-  starting a full backfill at about the same time would load the shared cluster at (apps × duty).
-  The start control is shown on cloud exactly as on-prem, with no cloud-specific scope bound, start
-  window or infra-driven start; the load is bounded by each app's own limits (below). N backfills
-  running at once cost about N × one app's rates; the overlap estimate, and why no latency backoff
-  was added, are in research.md (performance-run decision). Nothing in the job depends on this
-  choice: the request and the scope live in the same document either way.
-- **Per-app load bound.** The duty cycle alone would not bound DB access if the rest were charged
-  by parse time only, since the body read and page-link writes would then be free. Three limits
-  apply to a page cycle:
+- **GROWI.cloud: the same control as on-prem.** There is no cloud-specific scope bound, start window
+  or infra-driven start. The load on the shared MongoDB is bounded only by each app's own limits
+  (below), so N backfills running at once cost about N × one app's rates. Rejected candidates and the
+  overlap estimate: research.md, "GROWI.cloud: the same control as on-prem" and the performance-run
+  decision.
+- **Per-app load bound.** The duty alone does not bound database load (research.md, "Per-app load is
+  not bounded by the duty alone"). Three limits apply to a page cycle:
   - **The charged time is the whole page cycle** (body read + parse + writes), not the parse alone,
     so small pages, where DB round trips dominate, are paced by their real cost. The cap on the
     charge stays.
@@ -1096,10 +1075,9 @@ finishes (4.2 requires completeness only after it). Findings and alternatives: r
       floor bounds one app at about 60 commands/s and about 2.4 KB of oplog per page.
     - On typical pages the duty binds before the floor: about 1.5 min per 1,000 pages, 65 min for
       45k pages (research.md, performance-run decision). On tiny pages the floor binds.
-    - A faster run costs other bounds. A higher floor raises the database rate. A higher duty
-      raises the live-request tail: at full speed, page-read p99 rose to 0.9 s.
+    - A faster run costs other bounds: a higher floor raises the database rate, a higher duty the
+      live-request tail.
   - **The duty** (below), unchanged.
-  - **Batched I/O**: not adopted; see the Batch / Job Contract.
 - **Duty**: the loop runs at `backlinks:backfillDutyCyclePercent` (env
   `BACKLINKS_BACKFILL_DUTY_CYCLE_PERCENT`, default 25, kept after the performance run), operator-tunable so cloud can change it
   without a release. It is separate from `backlinks:dutyCyclePercent`, which paces the live
@@ -1115,35 +1093,27 @@ finishes (4.2 requires completeness only after it). Findings and alternatives: r
   `runTotal`, the skipped-run fields, the marker and counts, `lastError`, the retry fields, but never
   `skippedPageEntries`) and releases any claim; Resume
   resets the retry fields and clears `lastError`; Stop releases an expired or retry-waiting run's
-  claim and retry fields. It is a document and not a config key because completion
-  is state the job writes, not a setting an operator edits, and a copy in config could disagree
-  with it. The tick reads the document directly from the database, not through
-  `configManager`. `complete` is not terminal: the document returns to rest after a run, and a new
-  date-scope run may start while coverage is not `all`, a run over skipped pages at any coverage. A completed run clears `lastError`.
-- **Failed run: retried three times with a growing delay, then left for the admin.** A page-level failure
-  is already absorbed by the failing-page policy, so a run that ends `failed` met a systemic fault
-  (the database down, or a bug), and each retry rebuilds the in-memory path map. So the failure
-  write records `lastError`, releases the claim, increments `failedAttempts`, and sets `retryAt`
-  on the database clock: **5 minutes** after the first failure, **15 minutes** after the second,
-  **30 minutes** after the third, and null after the fourth in a row (see below), which leaves the job `failed` until the admin
-  resumes it. A run that fails while a Stop is pending gets no retry either (see "Stop and
-  resume").
-  - The poll does the retry: a tick claims a `failed` job once its `retryAt` has passed, and
-    resumes from the saved marker. There is no in-process timer, so any instance whose poll is
-    running takes the retry over, including when the instance that failed dies while waiting, and
-    a restart does not reset the count. Polls keep ticking while a retry is due (a run is still
-    outstanding, see the Trigger) and stop once `retryAt` is null.
+  claim and retry fields. The tick reads the document directly from the database, not through
+  `configManager` (why it is not a config key: research.md, "Control document, not a config key").
+  `complete` is not terminal: the document returns to rest after a run, and a new date-scope run may
+  start while coverage is not `all`, a run over skipped pages at any coverage. A completed run clears
+  `lastError`.
+- **Failed run: retried three times with a growing delay, then left for the admin.** The failure
+  write records `lastError`, releases the claim, increments `failedAttempts`, and sets `retryAt` on
+  the database clock: **5 minutes** after the first failure, **15 minutes** after the second, **30
+  minutes** after the third, and null after the fourth in a row, which leaves the job `failed` until
+  the admin resumes it. The delay is picked from the stored count in the same write, so the two
+  cannot disagree. A run that fails while a Stop is pending gets no retry (see "Stop and resume").
+  - The poll does the retry: a tick claims a `failed` job once its `retryAt` has passed, and resumes
+    from the saved marker. There is no in-process timer, so any polling instance can take it over.
   - The count is of failures **in a row with no progress between them**: the first checkpoint a
-    claimed run saves resets `failedAttempts` to 0 in the same fenced write, so a retry that gets
-    going and fails again much later starts over at the first retry. A fault that always strikes
-    at the same point never reaches a new checkpoint, so it still hits the cap. Start, Resume, and
-    the `complete` and `stopped` endings reset `failedAttempts` and `retryAt` too. A claim of a
-    `failed` job clears `retryAt`.
-  - Accepted: a fault that strikes just after every checkpoint never reaches the cap. Each retry
-    still saves progress, so the run moves toward its end rather than retrying forever, though
-    each retry rebuilds the path map.
-  - The schedule's length is the cap. The failure write picks the delay on the database, from the
-    stored count in the same write, so the count and the retry time cannot disagree.
+    claimed run saves resets `failedAttempts` to 0 in the same fenced write. Start, Resume, and the
+    `complete` and `stopped` endings reset `failedAttempts` and `retryAt` too. A claim of a `failed`
+    job clears `retryAt`.
+  - Accepted: a fault that strikes just after every checkpoint never reaches the cap, but each retry
+    still saves progress, so the run moves toward its end.
+  - Why the schedule is capped, stored on the document and counted this way: research.md, "A failed
+    run is retried three times".
 - **If the document goes missing**, the boot upsert recreates it as `coverage: none`: the admin
   settings read "not started", and a run redoes work already in `pagelinks`, which the idempotent
   upsert makes harmless. A run that finds its document gone at a checkpoint (its fenced write is
@@ -1160,9 +1130,8 @@ finishes (4.2 requires completeness only after it). Findings and alternatives: r
   query and no boot upsert, and `null` when that read fails (the panel then shows no notice). A
   date-scope run is never outstanding at coverage `all`, so "coverage is not `all`" covers those.
   - Skipped pages are not reported in the panel, and neither is a run over them, which can be
-    outstanding at `all`. Their count is the admin's (4.12): a reader can neither act on a wiki-wide
-    number nor tell whether this page is affected, and only the admin can run over them (research.md,
-    "The panel does not report skipped pages").
+    outstanding at `all`. Their count is the admin's (4.12). Why: research.md, "The panel does not
+    report skipped pages".
 
 ## Data Models
 
@@ -1180,40 +1149,18 @@ finishes (4.2 requires completeness only after it). Findings and alternatives: r
 Nothing on the write path derives state; the one reader (`findForwardLinkHealth`) settles `broken`
 from `toPage == null` and `trashed` with a status condition in the grant-filtered target query it
 already has to issue.
-```typescript
-type LinkTargetState = 'normal' | 'trashed' | 'broken';
-// broken  := toPage == null
-// trashed := toPage resolves to a page whose status is "in trash"
-// normal  := toPage resolves to an active page
-```
+- `broken`: `toPage` is null, or names a page that no longer exists (§ PageLinkService, Service
+  Interface).
+- `trashed`: `toPage` is a page in the trash.
+- `normal`: `toPage` is an active page. Never reported.
 
 ### DTOs
-```typescript
-// Incoming backlinks (findBacklinks): always live, readable source pages — no health to report.
-interface IBacklink {
-  pageId: string;
-  path: string;
-}
-// Outgoing link health (findForwardLinkHealth): a page the subject links out to, plus its state.
-interface ILinkTarget {
-  // null exactly when targetState is 'broken': a broken row is `toPage == null`, so there
-  // is no page id to report. Non-null for 'trashed' (and 'normal', which this read never
-  // returns). Making it required-string would be unsatisfiable for the broken case.
-  pageId: string | null;
-  // The target page's CURRENT path when it exists; the row's own `toPath` when broken.
-  path: string;
-  targetState: LinkTargetState; // required — a health row is meaningless without it
-}
-
-interface IBacklinkResponse {
-  backlinks: IBacklink[];
-  // trashed/broken outbound targets of the same page.
-  // null: the forward-link lookup failed; [] : no problematic links
-  linkTargets: ILinkTarget[] | null;
-  // the backfill coverage the panel's notice reads; null when the job read failed
-  indexState: IBacklinksIndexState | null;
-}
-```
+The types are in `interfaces/backlink.ts`. What they do not say by themselves:
+- A backlink carries no health state: it is always a live, readable source page.
+- A link target's `pageId` is null exactly when its state is `broken`, since there is no page to
+  name. Its `path` is the target's current path, or the row's own `toPath` when broken.
+- `linkTargets: null` means the forward-link lookup failed; `[]` means no problematic links.
+- `indexState: null` means the backfill job could not be read.
 
 ## Error Handling
 
@@ -1480,8 +1427,6 @@ graph TB
 ```
 
 - **No boot downtime**: the index migration on the empty `pagelinks` collection is effectively
-  instant. The wiki is online throughout the backfill; pre-existing backlinks fill in
-  progressively. Measured duration: research.md ("Decision: backfill pacing defaults and per-app
-  limits after the performance run").
+  instant, and the backfill runs while the wiki is online.
 - Rollback: stop the job and drop the `PageLink` collection (indexes go with it). Recovery from a
   crash = resume from the progress marker; idempotent upserts make partial progress safe.
