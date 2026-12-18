@@ -28,6 +28,7 @@ describe('buildActivitySearchFilter', () => {
         availableActions: AVAILABLE,
         dates: DATES,
         usernames: [],
+        endpoints: [],
       });
 
       expect(filter).not.toHaveProperty('actions');
@@ -39,6 +40,7 @@ describe('buildActivitySearchFilter', () => {
         availableActions: AVAILABLE,
         dates: DATES,
         usernames: [],
+        endpoints: [],
       });
 
       expect(filter).not.toHaveProperty('actions');
@@ -50,6 +52,7 @@ describe('buildActivitySearchFilter', () => {
         availableActions: AVAILABLE,
         dates: DATES,
         usernames: [],
+        endpoints: [],
       });
 
       expect(filter.actions).toEqual(['PAGE_CREATE', 'PAGE_UPDATE']);
@@ -63,6 +66,7 @@ describe('buildActivitySearchFilter', () => {
         availableActions: AVAILABLE,
         dates: DATES,
         usernames: [],
+        endpoints: [],
       });
 
       expect(filter.actions).toEqual([]);
@@ -76,26 +80,42 @@ describe('buildActivitySearchFilter', () => {
         availableActions: [],
         dates: DATES,
         usernames: [],
+        endpoints: [],
       });
 
       expect(filter.actions).toEqual([]);
     });
   });
 
-  describe('dates and usernames passthrough', () => {
-    it('always carries the provided dates and usernames', () => {
+  describe('dates, usernames and endpoints passthrough', () => {
+    it('always carries the provided dates, usernames and endpoints', () => {
       const dates = { startDate: '2025-01-01', endDate: '2025-01-31' };
       const filter = buildActivitySearchFilter({
         selectedActions: [...AVAILABLE],
         availableActions: AVAILABLE,
         dates,
         usernames: ['alice', 'bob'],
+        endpoints: ['/page', '/_api/v3/page'],
       });
 
       expect(filter).toMatchObject({
         dates,
         usernames: ['alice', 'bob'],
+        endpoints: ['/page', '/_api/v3/page'],
       });
+    });
+
+    it('carries endpoints independently of the actions omission', () => {
+      const filter = buildActivitySearchFilter({
+        selectedActions: ['PAGE_CREATE'],
+        availableActions: AVAILABLE,
+        dates: DATES,
+        usernames: [],
+        endpoints: ['/page'],
+      });
+
+      expect(filter.endpoints).toEqual(['/page']);
+      expect(filter.actions).toEqual(['PAGE_CREATE']);
     });
   });
 });

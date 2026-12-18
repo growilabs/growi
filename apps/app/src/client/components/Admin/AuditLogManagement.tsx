@@ -20,8 +20,9 @@ import PaginationWrapper from '../PaginationWrapper';
 import { ActivityTable } from './AuditLog/ActivityTable';
 import { AuditLogDisableMode } from './AuditLog/AuditLogDisableMode';
 import { AuditLogExportModal } from './AuditLog/AuditLogExportModal';
+import type { AuditLogSearchSelection } from './AuditLog/AuditLogSearchTypeahead';
+import { AuditLogSearchTypeahead } from './AuditLog/AuditLogSearchTypeahead';
 import { AuditLogSettings } from './AuditLog/AuditLogSettings';
-import { AuditLogUsernameTypeahead } from './AuditLog/AuditLogUsernameTypeahead';
 import { buildActivitySearchFilter } from './AuditLog/build-search-filter';
 import { DateRangePicker } from './AuditLog/DateRangePicker';
 import { SelectActionDropdown } from './AuditLog/SelectActionDropdown';
@@ -59,6 +60,7 @@ export const AuditLogManagement: FC = () => {
   const [startDate, setStartDate] = useState<Date | null>(null);
   const [endDate, setEndDate] = useState<Date | null>(null);
   const [selectedUsernames, setSelectedUsernames] = useState<string[]>([]);
+  const [selectedEndpoints, setSelectedEndpoints] = useState<string[]>([]);
   const [actionMap, setActionMap] = useState(
     new Map<SupportedActionType, boolean>(
       auditLogAvailableActionsData != null
@@ -82,6 +84,7 @@ export const AuditLogManagement: FC = () => {
     availableActions: auditLogAvailableActionsData ?? [],
     dates: selectedDate,
     usernames: selectedUsernames,
+    endpoints: selectedEndpoints,
   });
 
   const {
@@ -135,16 +138,21 @@ export const AuditLogManagement: FC = () => {
     [actionMap],
   );
 
-  const setUsernamesHandler = useCallback((usernames: string[]) => {
-    setActivePageNumber(1);
-    setSelectedUsernames(usernames);
-  }, []);
+  const searchSelectionChangedHandler = useCallback(
+    (selection: AuditLogSearchSelection) => {
+      setActivePageNumber(1);
+      setSelectedUsernames(selection.usernames);
+      setSelectedEndpoints(selection.endpoints);
+    },
+    [],
+  );
 
   const clearButtonPushedHandler = useCallback(() => {
     setActivePageNumber(1);
     setStartDate(null);
     setEndDate(null);
     setSelectedUsernames([]);
+    setSelectedEndpoints([]);
     typeaheadRef.current?.clear();
 
     if (auditLogAvailableActionsData != null) {
@@ -256,9 +264,9 @@ export const AuditLogManagement: FC = () => {
         <>
           <div className="row row-cols-lg-auto mb-3 g-3">
             <div className="col-12">
-              <AuditLogUsernameTypeahead
+              <AuditLogSearchTypeahead
                 ref={typeaheadRef}
-                onChange={setUsernamesHandler}
+                onChange={searchSelectionChangedHandler}
               />
             </div>
 
@@ -354,6 +362,7 @@ export const AuditLogManagement: FC = () => {
             initialStartDate={startDate}
             initialEndDate={endDate}
             initialSelectedUsernames={selectedUsernames}
+            initialSelectedEndpoints={selectedEndpoints}
             initialActionMap={actionMap}
           />
         </>
