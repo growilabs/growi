@@ -16,14 +16,22 @@ import {
   type VaultReconcileService,
 } from './services/reconcile';
 import { createHistoryStore } from './services/reconcile/reconcile-history-store';
+import { createRenameGate } from './services/rename-gate';
 import { isStaleBootstrapRunner } from './services/resilience';
+import { resolveRevisionId } from './services/resolve-revision-id';
 import { createVaultBootstrapper } from './services/vault-bootstrapper';
+import {
+  subscribeToDeleteCompletely,
+  subscribeToRevert,
+} from './services/vault-delete-completely-and-revert-handler';
+import { subscribeToDescendantsRename } from './services/vault-descendants-rename-handler';
 import { createVaultDispatcher } from './services/vault-dispatcher';
 import { vaultNamespaceMapper } from './services/vault-namespace-mapper';
 import {
   createVaultPageUpdateHandler,
   readStoredGrantState,
 } from './services/vault-page-update-handler';
+import { subscribeToRenameFinished } from './services/vault-rename-finished-handler';
 import { vaultSettingsService } from './services/vault-settings-service';
 
 export { createVaultAdminRouter } from './routes/vault-admin';
@@ -251,8 +259,8 @@ export const runVaultSyncStateMigration = async (opts?: {
  *
  * This function:
  *  1. Reads the vaultEnabled flag and, if enabled, subscribes VaultDispatcher
- *     to PageService events (create / update / delete / syncDescendantsUpdate /
- *     syncDescendantsDelete).
+ *     to PageService events (create / update / delete / deleteCompletely /
+ *     revert / syncDescendantsUpdate / syncDescendantsDelete).
  *  2. Creates a VaultBootstrapper instance and, when the environment variable
  *     VAULT_BOOTSTRAP_ON_START=true is set, starts a bootstrap run immediately.
  *
@@ -284,16 +292,7 @@ export const initializeVaultFeature = async (crowi: any): Promise<void> => {
     pageEvent.on(
       'create',
       (page: IPage & { _id: { toString(): string } }, _user: unknown) => {
-        // Resolve revisionId from the populated page object.
-        // page.revision may be an ObjectId or a populated Revision document.
-        const revisionId =
-          page.revision != null
-            ? typeof page.revision === 'object' && '_id' in page.revision
-              ? (
-                  page.revision as { _id: { toString(): string } }
-                )._id.toString()
-              : page.revision.toString()
-            : undefined;
+        const revisionId = resolveRevisionId(page.revision);
 
         dispatcher
           .onPageChanged({ type: 'create', page, revisionId })
@@ -337,9 +336,11 @@ export const initializeVaultFeature = async (crowi: any): Promise<void> => {
         });
       },
     );
+    subscribeToDeleteCompletely(pageEvent, dispatcher);
+    subscribeToRevert(pageEvent, dispatcher);
 
     // ------------------------------------------------------------------
-    // Stage 2 (task 21.1-B) — rename / grant-change-prefix propagation
+    // Stage 2 (task 21.1-B) — rename propagation
     // ------------------------------------------------------------------
     //
     // 'rename' (single page): GROWI core was extended to carry
@@ -347,12 +348,11 @@ export const initializeVaultFeature = async (crowi: any): Promise<void> => {
     //   namespace tree as a blob (`<name>.md`), not a directory, so a
     //   rename-prefix (subtree move) cannot relocate it. We model the rename
     //   as remove(oldPath) + upsert(newPath) via onPageRenamed instead.
-    //   Descendant relocation is handled separately by the 'updateMany'
-    //   subscriber's rename-prefix path.
+    //   Descendants are relocated separately by the 'updateMany' subscriber.
     pageEvent.on(
       'rename',
       (payload?: {
-        page?: IPage & { _id: { toString(): string }; revision?: unknown };
+        page?: IPage & { _id: { toString(): string } };
         oldPath?: string;
         newPath?: string;
         user?: unknown;
@@ -368,21 +368,11 @@ export const initializeVaultFeature = async (crowi: any): Promise<void> => {
           );
           return;
         }
-        const { page } = payload;
-        const revisionId =
-          page.revision != null
-            ? typeof page.revision === 'object' && '_id' in page.revision
-              ? (
-                  page.revision as { _id: { toString(): string } }
-                )._id.toString()
-              : (page.revision as { toString(): string }).toString()
-            : undefined;
         dispatcher
           .onPageRenamed({
-            page,
+            page: payload.page,
             oldPath: payload.oldPath,
             newPath: payload.newPath,
-            revisionId,
           })
           .catch((err) => {
             logger.warn(
@@ -393,85 +383,11 @@ export const initializeVaultFeature = async (crowi: any): Promise<void> => {
       },
     );
 
-    // 'updateMany' (bulk rename of descendants): GROWI core was extended to
-    // carry a 4th argument { oldPagePathPrefix, newPagePathPrefix }. When
-    // present, we emit a single rename-prefix instruction per affected
-    // namespace — that collapses N descendant updates into M (= namespace
-    // count) instructions. When absent (legacy callers / non-rename emits),
-    // we fall back to per-page upserts so behaviour is at least correct, if
-    // less efficient.
-    //
-    // Coalesce safety: dispatcher.onPageChanged() coalesces high-frequency
-    // upserts on the same namespace into bulk-upsert instructions, so the
-    // fallback path is safe at scale.
-    pageEvent.on(
-      'updateMany',
-      (
-        pages: Array<
-          IPage & {
-            _id: { toString(): string };
-            revision?: unknown;
-          }
-        >,
-        _user: unknown,
-        extras?: { oldPagePathPrefix?: string; newPagePathPrefix?: string },
-      ) => {
-        if (!Array.isArray(pages) || pages.length === 0) return;
+    subscribeToDescendantsRename(pageEvent, dispatcher, vaultNamespaceMapper);
+    subscribeToRenameFinished(pageEvent, dispatcher);
 
-        // Stage 2 fast path: GROWI core sent us prefix info → rename-prefix.
-        if (
-          extras?.oldPagePathPrefix != null &&
-          extras?.newPagePathPrefix != null
-        ) {
-          // The namespaces a bulk rename affects are the union of the
-          // namespaces of every descendant page. Grant is unchanged by a
-          // rename, so we can read it off the (unchanged) in-memory pages.
-          const namespaceSet = new Set<string>();
-          for (const page of pages) {
-            const { current } =
-              vaultNamespaceMapper.computePageNamespaces(page);
-            for (const ns of current) namespaceSet.add(ns);
-          }
-          if (namespaceSet.size === 0) return;
-          dispatcher
-            .onBulkOperation({
-              type: 'rename-prefix',
-              namespaces: Array.from(namespaceSet),
-              oldPrefix: extras.oldPagePathPrefix,
-              newPrefix: extras.newPagePathPrefix,
-            })
-            .catch((err) => {
-              logger.warn(
-                { err },
-                'vault-dispatcher: error handling updateMany (rename-prefix)',
-              );
-            });
-          return;
-        }
-
-        // Fallback: per-page upsert.
-        for (const page of pages) {
-          if (page.revision == null) continue;
-          const revisionId =
-            typeof page.revision === 'object' && '_id' in page.revision
-              ? (
-                  page.revision as { _id: { toString(): string } }
-                )._id.toString()
-              : (page.revision as { toString(): string }).toString();
-          dispatcher
-            .onPageChanged({ type: 'update', page, revisionId })
-            .catch((err) => {
-              logger.warn(
-                { err },
-                'vault-dispatcher: error handling updateMany entry',
-              );
-            });
-        }
-      },
-    );
-
-    // syncDescendantsUpdate fires after a bulk rename completes. Now that
-    // Stage 2 routes the bulk rename via 'updateMany' + rename-prefix, this
+    // syncDescendantsUpdate fires after a bulk rename completes. The bulk
+    // rename reaches the vault via 'updateMany', so this
     // signal is informational only — vault has already been updated by the
     // time this fires. Kept as a debug log so operators can correlate logs
     // during incident response.
@@ -558,15 +474,7 @@ export const initializeVaultFeature = async (crowi: any): Promise<void> => {
             grantedUsers: item.newGrantedUsers,
           };
 
-          const revisionId =
-            item.page.revision == null
-              ? undefined
-              : typeof item.page.revision === 'object' &&
-                  '_id' in (item.page.revision as object)
-                ? (
-                    item.page.revision as { _id: { toString(): string } }
-                  )._id.toString()
-                : (item.page.revision as { toString(): string }).toString();
+          const revisionId = resolveRevisionId(item.page.revision);
 
           dispatcher
             .onPageChanged({
@@ -646,7 +554,8 @@ export const initializeVaultFeature = async (crowi: any): Promise<void> => {
   );
 
   // initOnStartup() handles trigger resolution and drift detector startup.
-  // For env=true: blocks until the full bootstrap stream completes, then starts drift detector.
+  // For env=true: returns once every page has been read; waiting for
+  // vault-manager to apply them continues in the background.
   // For env=force / env=false: returns promptly (bootstrap is background or skipped).
   await bootstrapper.initOnStartup();
 
@@ -700,8 +609,9 @@ export const initializeVaultFeature = async (crowi: any): Promise<void> => {
     ).createReconcileOrchestrator({
       pageModel: pageModel as never,
       vaultInstruction: VaultInstruction,
-      vaultNamespaceMapper: vaultNamespaceMapper as never,
+      vaultNamespaceMapper,
       vaultReconcileLog: VaultReconcileLog,
+      renameGate: createRenameGate(),
       chunkSize: configManager.getConfig('app:vaultReconcileChunkSize'),
     }),
     resilienceLayer: reconcileResilienceLayer,

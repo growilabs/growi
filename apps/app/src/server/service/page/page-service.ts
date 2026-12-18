@@ -275,6 +275,7 @@ export interface IPageService {
     path: string,
   ): Promise<HydratedDocument<PageDocument>>;
   normalizeParentRecursivelyByPages(pages, user): Promise<void>;
+  normalizeParentByPageIds(pageIds: ObjectIdLike[], user): Promise<void>;
   normalizeParentByPath(path: string, user): Promise<void>;
   normalizeParentRecursivelyMainOperation(
     page,

@@ -51,6 +51,7 @@ vi.mock('./vault-repo-storage.js', async (importOriginal) => {
     writeTree: vi.fn(),
     writeCommit: vi.fn(),
     updateRef: vi.fn(),
+    releaseObjectReader: vi.fn(),
   };
 });
 
@@ -668,6 +669,35 @@ describe('VaultMaintenanceScheduler', () => {
       expect(scheduler.getLastGcAt()).toBeNull();
       await scheduler.triggerGc();
       expect(scheduler.getLastGcAt()).not.toBeNull();
+    });
+
+    // A running object reader keeps the packs gc replaced mapped.
+    it('releases the object reader once git gc has finished', async () => {
+      let gcFinished = false;
+      vi.mocked(VaultRepoStorage.releaseObjectReader).mockImplementation(() => {
+        expect(gcFinished).toBe(true);
+      });
+      // biome-ignore lint/suspicious/noExplicitAny: overloaded Node.js API
+      mockedExecFile.mockImplementation((...args: any[]) => {
+        const callback = args[args.length - 1];
+        if ((args[1] as string[]).includes('gc')) gcFinished = true;
+        callback(null, '0 objects, 0 kilobytes\n', '');
+      });
+
+      await scheduler.triggerGc();
+
+      expect(VaultRepoStorage.releaseObjectReader).toHaveBeenCalledTimes(1);
+    });
+
+    it('releases the object reader even when git gc fails partway', async () => {
+      mockExecFileSequence([
+        { stdout: '10 objects, 0 kilobytes\n' },
+        { err: new Error('gc failed') },
+      ]);
+
+      await expect(scheduler.triggerGc()).rejects.toThrow('gc failed');
+
+      expect(VaultRepoStorage.releaseObjectReader).toHaveBeenCalledTimes(1);
     });
   });
 

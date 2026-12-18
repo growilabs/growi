@@ -1331,8 +1331,9 @@ Every issue this skill creates must become a GitHub sub-issue of the tracking
 dashboard, growilabs/growi#11720 ("flaky-ci-routine: dashboard"). It does
 **not** hide the issue from the default Issues list; what it buys is that
 `is:issue is:open no:parent-issue` gives the non-flaky backlog without this
-noise (verified), and the dashboard's own `sub_issues_summary` gives a
-progress rollup.
+noise (verified). Closed tracking issues do not stay linked —
+`/flaky-ci-routine` Step 5 item 5 unlinks them — so the dashboard's
+`sub_issues_summary` is not a progress rollup.
 
 Use the REST sub-issues endpoint, not the GraphQL `addSubIssue` mutation
 (`flaky-ci-routine.md` → Shared constants → Reading conventions, again). Read
@@ -1565,10 +1566,12 @@ touches it. The endpoint rejects a duplicate link with a `422` whose message
 contains "may only have one parent" — treat that specific response as success
 (already linked), not as a failure to log. Any other failure is non-fatal.
 
-A parent issue also has an unpublished cap on how many sub-issues it can hold,
-and since nothing ever removes one from #11720 it will eventually be reached.
-When it is, the non-fatal handling above means only the dashboard linkage is
-affected, not issue creation or tracking.
+A parent issue can hold at most 100 sub-issues (a link past that fails with
+`422 … Parent cannot have more than 100 sub-issues`). `/flaky-ci-routine`
+Step 5 item 5 unlinks every closed tracking issue from #11720 on each run, so
+only open ones count toward the cap. If it is reached anyway, the non-fatal
+handling above means only the dashboard linkage is affected, not issue
+creation or tracking.
 
 ## Step 5: Report
 

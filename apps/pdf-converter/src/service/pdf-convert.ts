@@ -9,8 +9,12 @@ import { Logger } from '@tsed/logger';
 import type { PuppeteerNodeLaunchOptions } from 'puppeteer';
 import { Cluster } from 'puppeteer-cluster';
 
+import { isAllowedRequest } from './request-policy';
+
 interface PageInfo {
   htmlFilePath: string;
+  /** the job's HTML directory; the page may load files only from under it */
+  allowedRoot: string;
 }
 
 export const JobStatusSharedWithGrowi = {
@@ -36,7 +40,7 @@ interface JobInfo {
 
 @Service()
 class PdfConvertService implements OnInit {
-  private puppeteerCluster: Cluster | undefined;
+  private puppeteerCluster: Cluster<PageInfo> | undefined;
 
   private convertRetryLimit = 5;
 
@@ -214,7 +218,7 @@ class PdfConvertService implements OnInit {
         // The HTML is rendered by navigating Puppeteer to the file directly
         // (see initPuppeteerCluster), so the file content is not read here —
         // navigation resolves the page's relative <link> to the shared CSS.
-        this.push({ htmlFilePath });
+        this.push({ htmlFilePath, allowedRoot: jobHtmlDir } satisfies PageInfo);
 
         index += 1;
       },
@@ -248,7 +252,7 @@ class PdfConvertService implements OnInit {
         const fileOutputParentPath = this.getParentPath(fileOutputPath);
 
         try {
-          const pdfBody = await this.convertHtmlToPdf(pageInfo.htmlFilePath);
+          const pdfBody = await this.convertHtmlToPdf(pageInfo);
           await fs.promises.mkdir(fileOutputParentPath, { recursive: true });
           await fs.promises.writeFile(fileOutputPath, pdfBody);
 
@@ -266,13 +270,14 @@ class PdfConvertService implements OnInit {
 
   /**
    * Convert html to pdf. Retry up to convertRetryLimit if failed.
-   * @param htmlFilePath absolute path of the html file to convert to pdf
+   * @param pageInfo the html file to convert to pdf
    * @returns converted pdf
    */
-  private async convertHtmlToPdf(htmlFilePath: string): Promise<Buffer> {
+  private async convertHtmlToPdf(pageInfo: PageInfo): Promise<Buffer> {
     const executeConvert = async (retries: number): Promise<Buffer> => {
       try {
-        return this.puppeteerCluster?.execute(htmlFilePath);
+        // await here so that a rejection is caught and retried below
+        return await this.puppeteerCluster?.execute(pageInfo);
       } catch (err) {
         if (retries > 0) {
           this.logger.error(
@@ -299,33 +304,61 @@ class PdfConvertService implements OnInit {
     const config = this.getPuppeteerClusterConfig();
     this.puppeteerCluster = await Cluster.launch(config);
 
-    await this.puppeteerCluster.task(async ({ page, data: htmlFilePath }) => {
-      // Navigate to the file (not setContent) so the page's relative
-      // <link rel="stylesheet" href="…/_bulk-export.css"> resolves against the
-      // file's location on disk. waitUntil 'load' ensures the stylesheet has
-      // loaded before the PDF is rendered. The HTML is already sanitized by the
-      // bulk-export renderer, so loading it as a local file is safe.
-      // pathToFileURL handles spaces/Unicode in page paths correctly.
-      await page.goto(pathToFileURL(htmlFilePath).href, { waitUntil: 'load' });
-      await page.addStyleTag({
-        content: `
+    await this.puppeteerCluster.task(async ({ page, data }) => {
+      const { htmlFilePath, allowedRoot } = data;
+
+      // Page HTML is untrusted even though sanitized (see
+      // bulk-export-pdf-rendering research.md Decisions), so every request the
+      // page makes is checked.
+      // Blocked URLs are counted, not logged: they are page content (possibly
+      // tokenized URLs from a private page) and a page can hold any number.
+      let blockedRequestCount = 0;
+      await page.setRequestInterception(true);
+      page.on('request', (request) => {
+        const isAllowed = isAllowedRequest(request.url(), allowedRoot);
+        if (!isAllowed) {
+          blockedRequestCount += 1;
+        }
+        (isAllowed ? request.continue() : request.abort()).catch((err) => {
+          this.logger.error('Failed to resolve intercepted request', err);
+        });
+      });
+
+      try {
+        // Navigate to the file (not setContent) so the page's relative
+        // <link rel="stylesheet" href="…/_bulk-export.css"> resolves against the
+        // file's location on disk. waitUntil 'load' ensures the stylesheet has
+        // loaded before the PDF is rendered.
+        // pathToFileURL handles spaces/Unicode in page paths correctly.
+        await page.goto(pathToFileURL(htmlFilePath).href, {
+          waitUntil: 'load',
+        });
+        await page.addStyleTag({
+          content: `
           body {
             font-family: 'Lato', 'IPAGothic', 'Noto Sans CJK';
           }
         `,
-      });
-      await page.emulateMediaType('screen');
-      const pdfResult = await page.pdf({
-        margin: {
-          top: '100px',
-          right: '50px',
-          bottom: '100px',
-          left: '50px',
-        },
-        printBackground: true,
-        format: 'A4',
-      });
-      return pdfResult;
+        });
+        await page.emulateMediaType('screen');
+        return await page.pdf({
+          margin: {
+            top: '100px',
+            right: '50px',
+            bottom: '100px',
+            left: '50px',
+          },
+          printBackground: true,
+          format: 'A4',
+        });
+      } finally {
+        // in finally: a failed conversion is when the count is needed most
+        if (blockedRequestCount > 0) {
+          this.logger.warn(
+            `Blocked ${blockedRequestCount} request(s) from exported HTML: ${htmlFilePath}`,
+          );
+        }
+      }
     });
   }
 

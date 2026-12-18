@@ -152,7 +152,7 @@ class ActivityService {
             activityParameters,
           });
         } catch (err) {
-          logger.error('Settle activity failed', err);
+          logger.error({ activityId, err }, 'Settle activity failed');
           return;
         }
 
@@ -266,7 +266,10 @@ class ActivityService {
         activity = await prisma.activities.createByParameters(parameters);
         return activity;
       } catch (err) {
-        logger.error('Create activity failed', err);
+        logger.error(
+          { action: parameters.action, endpoint: parameters.endpoint, err },
+          'Create activity failed',
+        );
       }
     }
     return null;

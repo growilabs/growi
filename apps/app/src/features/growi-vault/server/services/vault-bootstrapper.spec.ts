@@ -12,6 +12,10 @@ import {
 } from 'vitest';
 
 import type { VaultSyncStateDocument } from '~/features/growi-vault/server/models/vault-sync-state';
+import type {
+  Admission,
+  RenameGate,
+} from '~/features/growi-vault/server/services/rename-gate';
 
 // ---------------------------------------------------------------------------
 // Mocks — declared before any module imports so that vi.mock() hoisting works.
@@ -44,6 +48,38 @@ vi.mock('mongoose', async (importOriginal) => {
       model: vi.fn(),
     },
   };
+});
+
+// The gate reads pages through the mocked mongoose; admit every page at the
+// path it was read at, by the grant a test stores for it (public otherwise).
+const { admittedGrants } = vi.hoisted(() => ({
+  admittedGrants: new Map<string, PageGrant>(),
+}));
+
+vi.mock('~/features/growi-vault/server/services/rename-gate', async () => {
+  const { mock } = await import('vitest-mock-extended');
+  const { PageGrant: Grant } = await import('@growi/core');
+  const gate = mock<RenameGate>();
+  gate.admitMany.mockImplementation((pages) =>
+    Promise.resolve(
+      new Map<string, Admission>(
+        pages.map(({ id, path }) => [
+          id,
+          {
+            kind: 'write',
+            pagePath: path,
+            grantState: {
+              grant: admittedGrants.get(id) ?? Grant.GRANT_PUBLIC,
+              grantedGroups: [],
+              grantedUsers: [],
+            },
+          },
+        ]),
+      ),
+    ),
+  );
+  gate.takeOverStuckChanges.mockResolvedValue({ pageIds: [], renameIds: [] });
+  return { createRenameGate: () => gate };
 });
 
 // Mock logger to suppress output during tests.
@@ -239,7 +275,9 @@ const setupPageModel = async (
 ) => {
   const mongoose = await getMongoose();
   const cursorObj = opts.cursor ?? buildCursor(pages);
-  const findOneMock = opts.findOneSpy ?? vi.fn().mockResolvedValue(null);
+  // The snapshot of the highest _id: the last page, as the stream is in _id order.
+  const findOneMock =
+    opts.findOneSpy ?? vi.fn().mockResolvedValue(pages.at(-1) ?? null);
   vi.mocked(mongoose.model).mockReturnValue({
     estimatedDocumentCount: vi.fn().mockResolvedValue(pages.length),
     find: vi.fn().mockReturnValue({
@@ -271,6 +309,7 @@ describe('VaultBootstrapper', () => {
 
   afterEach(() => {
     vi.clearAllMocks();
+    admittedGrants.clear();
   });
 
   // -------------------------------------------------------------------------
@@ -376,15 +415,18 @@ describe('VaultBootstrapper', () => {
       });
 
       await setupPageModel([pagePublic, pageGroup]);
+      admittedGrants.set('id-grp', PageGrant.GRANT_USER_GROUP);
 
       const { createVaultBootstrapper } = await import('./vault-bootstrapper');
 
       const mapper = {
         computeAccessibleNamespaces: vi.fn(),
-        computePageNamespaces: vi
-          .fn()
-          .mockReturnValueOnce({ current: ['public'] })
-          .mockReturnValueOnce({ current: ['group-g1'] }),
+        computePageNamespaces: vi.fn((page: Pick<IPage, 'grant'>) => ({
+          current:
+            page.grant === PageGrant.GRANT_USER_GROUP
+              ? ['group-g1']
+              : ['public'],
+        })),
       };
       const bootstrapper = createVaultBootstrapper(mapper);
 
@@ -529,11 +571,11 @@ describe('VaultBootstrapper', () => {
 
       const mongoose = await getMongoose();
       vi.mocked(mongoose.model).mockReturnValue({
-        estimatedDocumentCount: vi.fn().mockResolvedValue(0),
+        estimatedDocumentCount: vi.fn().mockResolvedValue(1),
         find: vi
           .fn()
           .mockReturnValue({ cursor: vi.fn().mockReturnValue(throwingCursor) }),
-        findOne: vi.fn().mockResolvedValue(null),
+        findOne: vi.fn().mockResolvedValue(buildPage()),
       } as never);
 
       const VaultSyncState = await getVaultSyncState();
@@ -568,7 +610,7 @@ describe('VaultBootstrapper', () => {
   // -------------------------------------------------------------------------
 
   describe('resume from bootstrapCursor', () => {
-    it('does NOT apply _id filter when bootstrapCursor is null', async () => {
+    it('does NOT apply a lower _id bound when bootstrapCursor is null', async () => {
       await setupSyncState('pending', null);
 
       const pages = [buildPage()];
@@ -579,7 +621,7 @@ describe('VaultBootstrapper', () => {
       vi.mocked(mongoose.model).mockReturnValue({
         estimatedDocumentCount: vi.fn().mockResolvedValue(1),
         find: findMock,
-        findOne: vi.fn().mockResolvedValue(null),
+        findOne: vi.fn().mockResolvedValue(pages[0]),
       } as never);
 
       const { createVaultBootstrapper } = await import('./vault-bootstrapper');
@@ -590,9 +632,8 @@ describe('VaultBootstrapper', () => {
         triggerSource: 'admin-force-wipe',
       });
 
-      // The find() call must NOT include an _id filter
       const query = findMock.mock.calls[0][0];
-      expect(query).not.toHaveProperty('_id');
+      expect(query._id).not.toHaveProperty('$gt');
     });
   });
 

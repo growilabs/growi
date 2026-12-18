@@ -1,4 +1,16 @@
 @use '@growi/core-styles/scss/bootstrap/init' as bs;
+@use './contribution-graph-size' as size;
+
+.contribution-graph {
+  min-height: size.$min-height;
+}
+
+.graph-heading {
+  margin-bottom: size.$heading-margin-bottom;
+  font-size: 14px;
+  font-weight: normal;
+  line-height: size.$heading-line-height;
+}
 
 .contribution-box {
   :global([data-bs-theme="light"]) & {
@@ -28,14 +40,23 @@
   }
 
   // Component layout
-  display: inline-block;
+  width: fit-content;
+  max-width: 100%;
+  min-height: size.$box-min-height;
   padding: 16px;
   color: var(--cb-text);
   background-color: var(--cb-bg);
   border: 1px solid var(--cb-border);
   border-radius: 6px;
-  transform: scale(0.9);
-  transform-origin: top left;
+
+  // Scrolls horizontally inside the box instead of widening the page on narrow screens.
+  // The extra top padding keeps the hover tooltip of the first row from being clipped.
+  // The extra side padding absorbs the hover scale of the squares at both ends.
+  .graph-scroller {
+    padding: 12px 2px 0;
+    margin: -12px -2px 0;
+    overflow-x: auto;
+  }
 
   .graph-and-days {
     display: flex;
@@ -103,6 +124,18 @@
     }
   }
 
+  // Keep the tooltips of the edge columns inside the scrolling box
+  .graph-square.tooltip-start:hover::after {
+    left: 0;
+    transform: translateY(-8px);
+  }
+
+  .graph-square.tooltip-end:hover::after {
+    right: 0;
+    left: auto;
+    transform: translateY(-8px);
+  }
+
   // UI Labels
   .month-labels {
     display: grid;
@@ -149,7 +182,7 @@
     display: flex;
     flex-direction: row;
     align-items: center;
-    justify-content: space-between;
+    justify-content: flex-end;
     width: 100%;
     margin-top: 12px;
     font-size: 14px;

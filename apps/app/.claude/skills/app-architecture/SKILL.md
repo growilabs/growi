@@ -8,7 +8,7 @@ user-invocable: false
 
 The main GROWI application is a **full-stack Next.js application** with Express.js backend and MongoDB database.
 
-For technology stack details, see the global `tech-stack` skill.
+For technology stack details, see `apps/app/AGENTS.md`.
 
 ## Directory Structure
 

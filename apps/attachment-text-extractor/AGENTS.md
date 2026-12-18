@@ -3,8 +3,9 @@
 A Node 24 + Hono microservice that extracts the text of an attachment (PDF, Office
 documents, CSV, HTML, plain text, ...) for GROWI's full-text search. It parses
 untrusted files, so every conversion runs in a short-lived child process under
-memory, CPU and time limits. The service is stateless and Linux-only (the child is
-started through `/usr/bin/prlimit`).
+memory, CPU and time limits. The service is stateless. On Linux (production) the
+child is started through `/usr/bin/prlimit`; on other platforms it runs without
+prlimit, which is meant for development only.
 
 - API: `POST /extract` (multipart `file`, optional `mimeType`; Bearer token),
   `GET /healthz`, `GET /readyz`, `GET /openapi.json`, `GET /metrics` (Prometheus
@@ -67,7 +68,8 @@ When you add a changeset for this package, raise `INFO.version` in
 `openapi.json` and the client, and commit them in the same PR; a test fails once
 package.json is ahead of it.
 
-Commit `openapi.json` and `src/generated/` together with the service change, and
+Commit `packages/attachment-text-extractor-client/openapi.json` and
+`packages/attachment-text-extractor-client/src/generated/` together with the service change, and
 fix the caller in `apps/app` when a name or a type changed. Changing the request
 fields, the response shape or the `ErrorCode` values is a breaking change for
 `apps/app`.

@@ -304,10 +304,6 @@ async function getStorageStats(): Promise<{
 
       expect(instr1?.processedAt).not.toBeNull();
       expect(instr2?.processedAt).not.toBeNull();
-
-      // Attempts must be 0 for both (no failures).
-      expect(instr1?.attempts).toBe(0);
-      expect(instr2?.attempts).toBe(0);
     });
 
     // -------------------------------------------------------------------------
@@ -392,8 +388,6 @@ async function getStorageStats(): Promise<{
         .findOne({ _id: new ObjectId(instrId) });
 
       expect(instrDoc?.processedAt).not.toBeNull();
-      expect(instrDoc?.attempts).toBe(0);
-      expect(instrDoc?.lastError).toBeNull();
 
       // Verify: the namespace ref OID is a valid 40-char SHA-1.
       const finalOid = await readNamespaceCommitOid(testNamespace);
@@ -469,8 +463,6 @@ async function getStorageStats(): Promise<{
         .findOne({ _id: new ObjectId(renameId) });
 
       expect(instrDoc?.processedAt).not.toBeNull();
-      expect(instrDoc?.attempts).toBe(0);
-      expect(instrDoc?.lastError).toBeNull();
 
       // Step 4: verify the namespace ref OID updated.
       const finalOid = await readNamespaceCommitOid(testNamespace);

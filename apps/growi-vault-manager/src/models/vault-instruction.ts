@@ -8,12 +8,28 @@ import mongoose, { type Document, type Model, Schema } from 'mongoose';
 // Use ResumeToken and ChangeStream types re-exported through mongoose.mongo (mongodb v4)
 type ResumeToken = InstanceType<typeof mongoose.mongo.Binary> | object;
 type ChangeStream = InstanceType<typeof mongoose.mongo.ChangeStream>;
+type OperationTime = InstanceType<typeof mongoose.mongo.Timestamp>;
+type WatchStartOptions = {
+  readonly resumeAfter?: ResumeToken;
+  readonly startAtOperationTime?: OperationTime;
+};
+
+/**
+ * Where a change stream opened by `watchInserts` starts. Omit it to start
+ * from the moment the stream is opened.
+ */
+export type WatchInsertsStart =
+  | { readonly resumeToken: ResumeToken; readonly startAtOperationTime?: never }
+  | {
+      readonly startAtOperationTime: OperationTime;
+      readonly resumeToken?: never;
+    };
 
 // ---- Mongoose document interface ----
 
 /**
  * Extends VaultInstructionDoc with Mongoose Document methods.
- * vault-manager owns only processedAt / attempts / lastError writes.
+ * vault-manager owns only processedAt / abandonedAt / attempts / lastError writes.
  * apps/app is the write owner for all other fields.
  */
 export interface IVaultInstructionDocument
@@ -22,8 +38,8 @@ export interface IVaultInstructionDocument
     Document {
   /** Mark this instruction as successfully processed. */
   markProcessed(): Promise<void>;
-  /** Record a processing failure: increment attempts and store the error message. */
-  recordFailure(errorMessage: string): Promise<void>;
+  /** Mark this instruction as abandoned in a single update. */
+  markAbandoned(attempts: number, lastError: string): Promise<void>;
 }
 
 // ---- Bulk-upsert entry sub-schema ----
@@ -48,7 +64,6 @@ const payloadSchema = new Schema<VaultInstructionPayload>(
     entries: { type: [bulkUpsertEntrySchema] },
     oldPrefix: { type: String },
     newPrefix: { type: String },
-    fromNamespace: { type: String },
   },
   { _id: false },
 );
@@ -58,32 +73,37 @@ const payloadSchema = new Schema<VaultInstructionPayload>(
 export interface IVaultInstructionModel
   extends Model<IVaultInstructionDocument> {
   /**
-   * Returns a Mongoose Query for all unprocessed instructions ordered by issuedAt.
+   * Returns a Mongoose Query for all unprocessed, non-abandoned instructions
+   * ordered by issuedAt, then _id.
    * Used by VaultInstructionWatcher during the startup drain phase.
    */
   drainCursor(): ReturnType<IVaultInstructionModel['find']>;
 
   /**
+   * Abandons every unprocessed, non-abandoned instruction that has already been
+   * attempted (attempts >= 1). Returns the number of instructions abandoned.
+   */
+  abandonLegacyFailures(): Promise<number>;
+
+  /** Returns the number of abandoned instructions currently stored. */
+  countAbandoned(): Promise<number>;
+
+  /**
    * Opens a MongoDB change stream restricted to insert operations on the
-   * vault_instructions collection. The caller supplies an optional resumeToken
-   * from vault_sync_state so that events missed during downtime are replayed.
+   * vault_instructions collection, starting after a resume token from
+   * vault_sync_state or at a server operation time (inclusive).
    */
-  watchInserts(resumeToken?: ResumeToken): ChangeStream;
+  watchInserts(start?: WatchInsertsStart): ChangeStream;
 
   /**
-   * Updates processedAt for the given document _id.
-   * Preferred when the caller does not hold the document instance.
+   * Returns the server's majority-committed operation time, usable as
+   * `startAtOperationTime`. Requires a replica set.
    */
-  setProcessedAt(id: string, at?: Date): Promise<void>;
+  currentOperationTime(): Promise<OperationTime>;
 
   /**
-   * Increments attempts and records lastError for the given document _id.
-   */
-  appendFailure(id: string, errorMessage: string): Promise<void>;
-
-  /**
-   * Marks every still-unprocessed instruction issued before `issuedAt` as
-   * processed, so a startup drain never replays it.
+   * Marks every still-unprocessed, non-abandoned instruction issued before
+   * `issuedAt` as processed, so a startup drain never replays it.
    */
   supersedeUnprocessedBefore(issuedAt: Date): Promise<void>;
 }
@@ -103,13 +123,13 @@ const vaultInstructionSchema = new Schema<
         'bulk-upsert',
         'remove',
         'rename-prefix',
-        'grant-change-prefix',
         'reset-all',
       ] satisfies VaultInstructionOp[],
     },
     payload: { type: payloadSchema, required: true },
     issuedAt: { type: Date, required: true },
     processedAt: { type: Date, default: null },
+    abandonedAt: { type: Date, default: null },
     attempts: { type: Number, default: 0 },
     lastError: { type: String, default: null },
   },
@@ -133,8 +153,17 @@ vaultInstructionSchema.index(
 );
 
 /**
+ * TTL index: abandoned documents expire 30 days after abandonedAt.
+ * Documents whose abandonedAt is null or absent are not eligible for eviction.
+ */
+vaultInstructionSchema.index(
+  { abandonedAt: 1 },
+  { expireAfterSeconds: 60 * 60 * 24 * 30 },
+);
+
+/**
  * Compound index for drain query: find unprocessed instructions ordered by issuedAt.
- * Pattern: find({ processedAt: null }).sort({ issuedAt: 1 })
+ * Pattern: find({ processedAt: null, abandonedAt: null }).sort({ issuedAt: 1, _id: 1 })
  */
 vaultInstructionSchema.index({ processedAt: 1, issuedAt: 1 });
 
@@ -154,19 +183,17 @@ vaultInstructionSchema.methods.markProcessed = async function (
 };
 
 /**
- * Records a processing failure: increments the attempts counter and stores
- * the error message. processedAt remains null so the instruction can be retried.
+ * Marks this instruction as abandoned: it is never retried and is kept for
+ * inspection until the abandonedAt TTL expires it.
  */
-vaultInstructionSchema.methods.recordFailure = async function (
+vaultInstructionSchema.methods.markAbandoned = async function (
   this: IVaultInstructionDocument,
-  errorMessage: string,
+  attempts: number,
+  lastError: string,
 ): Promise<void> {
   await VaultInstructionModel.updateOne(
     { _id: this._id },
-    {
-      $inc: { attempts: 1 },
-      $set: { lastError: errorMessage },
-    },
+    { $set: { abandonedAt: new Date(), attempts, lastError } },
   );
 };
 
@@ -175,37 +202,69 @@ vaultInstructionSchema.methods.recordFailure = async function (
 vaultInstructionSchema.statics.drainCursor = function (
   this: IVaultInstructionModel,
 ) {
-  return this.find({ processedAt: null }).sort({ issuedAt: 1 });
+  return this.find({ processedAt: null, abandonedAt: null }).sort({
+    issuedAt: 1,
+    _id: 1,
+  });
+};
+
+vaultInstructionSchema.statics.abandonLegacyFailures = async function (
+  this: IVaultInstructionModel,
+): Promise<number> {
+  const result = await this.updateMany(
+    { processedAt: null, abandonedAt: null, attempts: { $gte: 1 } },
+    { $set: { abandonedAt: new Date() } },
+  );
+  return result.modifiedCount;
+};
+
+vaultInstructionSchema.statics.countAbandoned = function (
+  this: IVaultInstructionModel,
+): Promise<number> {
+  return this.countDocuments({ abandonedAt: { $ne: null } }).exec();
 };
 
 vaultInstructionSchema.statics.watchInserts = function (
   this: IVaultInstructionModel,
-  resumeToken?: ResumeToken,
+  start?: WatchInsertsStart,
 ): ChangeStream {
   const pipeline = [{ $match: { operationType: 'insert' } }];
-  const options =
-    resumeToken != null ? { resumeAfter: resumeToken as object } : {};
   // Access the underlying MongoDB native collection to open the change stream
-  return this.collection.watch(pipeline, options) as unknown as ChangeStream;
+  return this.collection.watch(
+    pipeline,
+    toChangeStreamOptions(start),
+  ) as unknown as ChangeStream;
 };
 
-vaultInstructionSchema.statics.setProcessedAt = async function (
-  this: IVaultInstructionModel,
-  id: string,
-  at: Date = new Date(),
-): Promise<void> {
-  await this.updateOne({ _id: id }, { $set: { processedAt: at } });
-};
+function toChangeStreamOptions(start?: WatchInsertsStart): WatchStartOptions {
+  if (start?.resumeToken != null) {
+    return { resumeAfter: start.resumeToken };
+  }
+  if (start?.startAtOperationTime != null) {
+    return { startAtOperationTime: start.startAtOperationTime };
+  }
+  return {};
+}
 
-vaultInstructionSchema.statics.appendFailure = async function (
+// A majority read reports the majority commit point, so every write before it
+// is visible to the drain (research.md, "T の取り方").
+vaultInstructionSchema.statics.currentOperationTime = async function (
   this: IVaultInstructionModel,
-  id: string,
-  errorMessage: string,
-): Promise<void> {
-  await this.updateOne(
-    { _id: id },
-    { $inc: { attempts: 1 }, $set: { lastError: errorMessage } },
-  );
+): Promise<OperationTime> {
+  const reply = await this.db.db.command({
+    find: this.collection.collectionName,
+    filter: { _id: { $in: [] } },
+    limit: 1,
+    singleBatch: true,
+    readConcern: { level: 'majority' },
+  });
+  const { operationTime } = reply;
+  if (!(operationTime instanceof mongoose.mongo.Timestamp)) {
+    throw new Error(
+      'The MongoDB server did not report an operation time; a replica set is required',
+    );
+  }
+  return operationTime;
 };
 
 vaultInstructionSchema.statics.supersedeUnprocessedBefore = async function (
@@ -213,7 +272,7 @@ vaultInstructionSchema.statics.supersedeUnprocessedBefore = async function (
   issuedAt: Date,
 ): Promise<void> {
   await this.updateMany(
-    { processedAt: null, issuedAt: { $lt: issuedAt } },
+    { processedAt: null, abandonedAt: null, issuedAt: { $lt: issuedAt } },
     { $set: { processedAt: new Date() } },
   );
 };
@@ -223,7 +282,7 @@ vaultInstructionSchema.statics.supersedeUnprocessedBefore = async function (
 /**
  * Mongoose model for the vault_instructions collection.
  * vault-manager has read access and limited write access
- * (processedAt / attempts / lastError only).
+ * (processedAt / abandonedAt / attempts / lastError only).
  */
 export const VaultInstructionModel = mongoose.model<
   IVaultInstructionDocument,
@@ -231,4 +290,4 @@ export const VaultInstructionModel = mongoose.model<
 >('VaultInstruction', vaultInstructionSchema);
 
 // Re-export the ResumeToken type alias for callers (e.g., VaultInstructionWatcher)
-export type { ChangeStream as VaultChangeStream, ResumeToken };
+export type { ChangeStream as VaultChangeStream, OperationTime, ResumeToken };

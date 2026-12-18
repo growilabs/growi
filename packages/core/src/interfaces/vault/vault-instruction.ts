@@ -4,7 +4,6 @@ export type VaultInstructionOp =
   | 'bulk-upsert'
   | 'remove'
   | 'rename-prefix'
-  | 'grant-change-prefix'
   | 'reset-all';
 
 /** A vault namespace string. Format: 'public' | 'restricted-link' | `group-${string}` | `user-${string}-only-me` */
@@ -30,7 +29,6 @@ export interface VaultInstructionPayload {
   readonly entries?: ReadonlyArray<VaultBulkUpsertEntry>;
   readonly oldPrefix?: string;
   readonly newPrefix?: string;
-  readonly fromNamespace?: Namespace;
 }
 
 /** A document stored in the vault_instructions collection. op is a top-level field, not inside payload. */
@@ -40,6 +38,7 @@ export interface VaultInstructionDoc {
   readonly payload: VaultInstructionPayload;
   readonly issuedAt: Date;
   readonly processedAt: Date | null;
+  readonly abandonedAt: Date | null;
   readonly attempts: number;
   readonly lastError: string | null;
 }
