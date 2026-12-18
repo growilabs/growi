@@ -276,6 +276,38 @@ describe('useScrollSync', () => {
     expect(editorPane.writes).toEqual([]);
   });
 
+  it('does not enter the held state on a non-primary pointerdown, whose pointerup a context menu may swallow', () => {
+    const { result } = renderScrollSync();
+
+    previewContent.dispatchEvent(
+      new PointerEvent('pointerdown', { button: 2, bubbles: true }),
+    );
+    advance(1000);
+    editorPane.scrollTo(600);
+    result.current.scrollEditorHandler();
+
+    expect(previewPane.writes).toEqual([expect.closeTo(1620)]);
+  });
+
+  it('ends the held state on a pointerup whose propagation is stopped inside the preview', () => {
+    const { result } = renderScrollSync();
+    previewContent.addEventListener('pointerup', (event) =>
+      event.stopPropagation(),
+    );
+
+    previewContent.dispatchEvent(
+      new PointerEvent('pointerdown', { bubbles: true }),
+    );
+    previewContent.dispatchEvent(
+      new PointerEvent('pointerup', { bubbles: true }),
+    );
+    advance(1000);
+    editorPane.scrollTo(600);
+    result.current.scrollEditorHandler();
+
+    expect(previewPane.writes).toEqual([expect.closeTo(1620)]);
+  });
+
   it('treats keydown on document.body as preview input but not keydown inside the editor', () => {
     const { result } = renderScrollSync();
 

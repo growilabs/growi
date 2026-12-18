@@ -121,8 +121,9 @@ export const useScrollSync = (
       event.target instanceof Node &&
       (previewRef.current?.contains(event.target) ?? false);
 
+    // Only the primary button holds: a context menu can swallow the pointerup of a secondary one.
     const onPointerDown = (event: PointerEvent) => {
-      if (isInPreview(event)) receive('pointer-down');
+      if (event.button === 0 && isInPreview(event)) receive('pointer-down');
     };
     const onPointerUp = () => receive('pointer-up');
     const onWheel = (event: WheelEvent) => {
@@ -142,8 +143,8 @@ export const useScrollSync = (
     window.addEventListener('touchstart', onTouch, capturePassive);
     window.addEventListener('touchmove', onTouch, capturePassive);
     window.addEventListener('keydown', onKeyDown, captureOnly);
-    window.addEventListener('pointerup', onPointerUp);
-    window.addEventListener('pointercancel', onPointerUp);
+    window.addEventListener('pointerup', onPointerUp, captureOnly);
+    window.addEventListener('pointercancel', onPointerUp, captureOnly);
     window.addEventListener('blur', onPointerUp);
 
     return () => {
@@ -152,8 +153,8 @@ export const useScrollSync = (
       window.removeEventListener('touchstart', onTouch, capturePassive);
       window.removeEventListener('touchmove', onTouch, capturePassive);
       window.removeEventListener('keydown', onKeyDown, captureOnly);
-      window.removeEventListener('pointerup', onPointerUp);
-      window.removeEventListener('pointercancel', onPointerUp);
+      window.removeEventListener('pointerup', onPointerUp, captureOnly);
+      window.removeEventListener('pointercancel', onPointerUp, captureOnly);
       window.removeEventListener('blur', onPointerUp);
       markerCache.dispose();
       markerCacheRef.current = null;

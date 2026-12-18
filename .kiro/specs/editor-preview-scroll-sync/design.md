@@ -48,7 +48,7 @@
 - プレビューの DOM 上の `has-data-line` クラスと `data-line` 属性（読み取りのみ）。
 - プレビューの本文要素（`previewRef` の要素の最初の子要素 = `Preview` の root）の計算後の `padding-bottom`（読み取りのみ）。
 - プレビューの本文要素への `MutationObserver`（目印の位置を作り直す合図として使うだけ）と `requestAnimationFrame`（作り直しを同期の外で行うため）。
-- `window` への入力のリスナー（`wheel`・`touchstart`・`touchmove`・`pointerdown`・`keydown` を capture で、`pointerup`・`pointercancel`・`blur`）。フックが登録・解除する。`PageEditor` / `PageEditorReadOnly` の `onScroll` の登録方法は変えない。
+- `window` への入力のリスナー（`wheel`・`touchstart`・`touchmove`・`pointerdown`・`keydown`・`pointerup`・`pointercancel` を capture で、`blur`）。フックが登録・解除する。`PageEditor` / `PageEditorReadOnly` の `onScroll` の登録方法は変えない。
 - 純粋関数のモジュール（`types`、`scroll-anchor`、`sync-map`、`compute-target-scroll-top`、`preview-gesture`）は、DOM と CodeMirror のどちらにも依存しない。
 
 ### Revalidation Triggers
@@ -178,7 +178,7 @@ sequenceDiagram
   - 図・画像の読み込みや内容の描き直しでプレビューの高さが変わると、ブラウザはスクロール位置を調整する（scroll anchoring による位置合わせや、スクロールできる範囲が縮んだときの切り詰め）。このときも `scroll` イベントが起き、イベントからはユーザーの操作と区別できない（research.md「描き直しで起きるプレビューのスクロール」）。そのため、プレビュー → エディタの同期は、プレビューでのスクロール操作に続くスクロールに限る。
   - フックはプレビューでの操作の状況を `PreviewGesture`（`preview-gesture`、純粋関数）として持ち、次のイベントを入力として渡す。
     - リスナーはすべて `window` に付け、イベントの対象がプレビューの要素の中かどうかを、イベントのたびに `previewRef.current?.contains(target)` で確かめる。呼び出し側は `useScrollSync` を呼んだ後に描画を早く打ち切ることがあり（`PageEditor` の編集できない場合や描画の設定を読み込む前、`PageEditorReadOnly` の最新のリビジョンを表示する場合）、フックの effect が動いた時点ではプレビューの要素がまだ無いことや、後から付け外しされることがあるため、プレビューの要素に直接は付けない。
-    - `pointerdown`（capture。対象がプレビューの中なら押している）と、`pointerup` / `pointercancel` / `blur`（離した。`blur` は、押している途中でウィンドウのフォーカスが外れて `pointerup` が届かない場合のため）。スクロールバーのドラッグは、ドラッグ中にプレビューの要素へ移動のイベントが来ないので、時間ではなく押している間で判定する。プレビュー内のリンクのクリックによるスクロールも、離した直後の期限の中に入る。
+    - `pointerdown`（capture。主ボタン（`button === 0`）で、対象がプレビューの中なら押している。右クリックなど主ボタン以外は、コンテキストメニューが `pointerup` を飲み込むことがあるので押しているとしない）と、`pointerup` / `pointercancel`（capture。プレビューの中のハンドラが伝播を止めても届くように）/ `blur`（離した。`blur` は、押している途中でウィンドウのフォーカスが外れて `pointerup` が届かない場合のため）。スクロールバーのドラッグは、ドラッグ中にプレビューの要素へ移動のイベントが来ないので、時間ではなく押している間で判定する。プレビュー内のリンクのクリックによるスクロールも、離した直後の期限の中に入る。
     - `wheel`・`touchstart`・`touchmove`（capture。対象がプレビューの中のもの）。
     - `keydown`（capture）のうち、イベントの対象がプレビューの中の要素か `document.body` のもの。フォーカスがエディタにあるときのキー入力は、対象がエディタの中の要素なので含めない。
   - 判定: 押している間のスクロールはすべてユーザーの操作とする。それ以外は、最後の入力から 300ms 以内のスクロールをユーザーの操作とし、ユーザーの操作と判定するたびに期限を「そのときから 150ms 後」まで延ばす（今の期限の方が遅ければそのまま）。慣性スクロール（タッチを離した後やホイールの後に続くスクロール）は途切れずにイベントが続くので、期限が延び続けて同期が続く（Req 4.6）。スクロールが 150ms 途切れると期限が切れ、その後の描き直しによるスクロールはエディタへ伝えない（Req 4.7）。期限の中に起きた描き直しによる調整は、ユーザーの操作と区別できないのでエディタへ伝わり、期限も延びる（Req 4.7 の但し書き。research.md の Decision）。
@@ -498,6 +498,7 @@ export const useScrollSync: (
   - `keydown` の対象がエディタの中の要素のときは、プレビューでの入力として扱わない（Req 4.7）。
   - フックを呼んだ時点でプレビューの要素が無く、後から要素が付いた場合でも、その要素の中で起きた `wheel` を入力として扱う（呼び出し側の描画の打ち切り）。
   - プレビューの要素で `pointerdown` した後、`pointerup` の代わりに `window` の `blur` が来たら、押している状態が終わる（Req 4.7）。
+  - 主ボタン以外の `pointerdown` では押している状態にならない。プレビューの中のハンドラが `pointerup` の伝播を止めても、押している状態は終わる。
   - 目印の読み直しを待っている（`get` が `null`）間のハンドラ呼び出しは書き込まず、`onRefreshed` の後に、覚えた同期元からの同期を書き込む。エディタからの同期を遅らせている間にプレビューで `wheel` が起きたら、`onRefreshed` の後もプレビューへは書き込まない（Req 4.3, 4.8）。
   - アンマウントすると、入力のリスナーと目印の監視が解除される。
   - エディタのインスタンスかプレビューの要素が無いとき、またはスナップショットが取れないとき、どちらにも書き込まない（Req 4.5。表示領域の高さが 0 なら `null` を返す規則そのもの（Req 5.2）は手動スモークで確かめる）。
