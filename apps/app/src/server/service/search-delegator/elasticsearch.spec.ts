@@ -8,7 +8,10 @@ import {
   mockDeep,
 } from 'vitest-mock-extended';
 
-import { AuditlogEsSyncStatus } from '~/features/auditlog-es-sync/server';
+import {
+  AuditlogEsSyncStatus,
+  AuditlogEsWritePause,
+} from '~/features/auditlog-es-sync/server';
 import { SocketEventName } from '~/interfaces/websocket';
 import type { ESQueryTerms } from '~/server/interfaces/search';
 import type { ActivityDocument } from '~/server/models/activity';
@@ -32,6 +35,7 @@ vi.mock('./elasticsearch-client-delegator/get-client', () => ({
 
 vi.mock('~/features/auditlog-es-sync/server', () => ({
   AuditlogEsSyncStatus: { setUnsynced: vi.fn() },
+  AuditlogEsWritePause: { pauseAndDrain: vi.fn(), release: vi.fn() },
 }));
 
 export const createMockESQueryTerms = (
@@ -772,6 +776,51 @@ describe('ElasticsearchDelegator', () => {
       ).toBeGreaterThan(addAllAuditlogsSpy.mock.invocationCallOrder[0]);
     });
 
+    // A live write landing between the drop and the recreate would auto-create the
+    // index with dynamic mappings and make the recreate fail.
+    describe('pausing live writes', () => {
+      const callOrderFor = (
+        fn: { mock: { calls: unknown[][]; invocationCallOrder: number[] } },
+        index: string,
+      ): number => {
+        const i = fn.mock.calls.findIndex(
+          ([params]) => (params as { index?: string })?.index === index,
+        );
+        return fn.mock.invocationCallOrder[i];
+      };
+
+      it('pauses live writes before dropping the live index and releases them once it is recreated', async () => {
+        await delegator.rebuildAuditlogIndex();
+
+        expect(
+          vi.mocked(AuditlogEsWritePause.pauseAndDrain).mock
+            .invocationCallOrder[0],
+        ).toBeLessThan(callOrderFor(mockES8Client.indices.delete, 'auditlogs'));
+        expect(
+          vi.mocked(AuditlogEsWritePause.release).mock.invocationCallOrder[0],
+        ).toBeGreaterThan(
+          callOrderFor(mockES8Client.indices.create, 'auditlogs'),
+        );
+      });
+
+      it('releases live writes when recreating the live index fails', async () => {
+        mockES8Client.indices.create.mockImplementation((params) =>
+          params.index === 'auditlogs'
+            ? Promise.reject(new Error('create failed'))
+            : Promise.resolve(
+                mock<
+                  Awaited<ReturnType<typeof mockES8Client.indices.create>>
+                >(),
+              ),
+        );
+
+        await expect(delegator.rebuildAuditlogIndex()).rejects.toThrow(
+          'create failed',
+        );
+        expect(AuditlogEsWritePause.release).toHaveBeenCalledOnce();
+      });
+    });
+
     it('deletes a leftover tmp index before reindexing', async () => {
       mockES8Client.indices.exists.mockResolvedValue(true);
 
@@ -1159,6 +1208,32 @@ describe('ElasticsearchDelegator', () => {
       await delegator.bulkSyncAuditlogs([makeActivity('alice', '/login')], []);
 
       expect(mockES8Client.bulk).toHaveBeenCalled();
+    });
+
+    // A conflicting field type is fixed by a rebuild, which recreates the index
+    // with the current mapping.
+    it('flags the auditlog index as needing a rebuild when the mapping conflicts (400)', async () => {
+      const rejection = Object.assign(new Error('rejected'), {
+        statusCode: 400,
+      });
+      mockES8Client.indices.putMapping.mockRejectedValue(rejection);
+
+      await delegator.normalizeAuditlogIndices().catch(() => {});
+
+      expect(AuditlogEsSyncStatus.setUnsynced).toHaveBeenCalledWith(true);
+    });
+
+    // Missing privileges also block the rebuild's own index creation, so asking
+    // the admin to rebuild would not help; the error log carries the cause.
+    it.each([
+      401, 403,
+    ])('does not flag the index for a rebuild when the mapping is rejected with %i', async (statusCode) => {
+      const rejection = Object.assign(new Error('rejected'), { statusCode });
+      mockES8Client.indices.putMapping.mockRejectedValue(rejection);
+
+      await delegator.normalizeAuditlogIndices().catch(() => {});
+
+      expect(AuditlogEsSyncStatus.setUnsynced).not.toHaveBeenCalled();
     });
 
     const givenReconnectableConfig = () => {

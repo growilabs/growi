@@ -6,7 +6,10 @@ import { Transform, Writable } from 'stream';
 import { pipeline } from 'stream/promises';
 import { URL } from 'url';
 
-import { AuditlogEsSyncStatus } from '~/features/auditlog-es-sync/server';
+import {
+  AuditlogEsSyncStatus,
+  AuditlogEsWritePause,
+} from '~/features/auditlog-es-sync/server';
 import type { AuditlogSuggestionField } from '~/interfaces/activity';
 import { SearchDelegatorName } from '~/interfaces/named-query';
 import type { ISearchResult, ISearchResultData } from '~/interfaces/search';
@@ -102,12 +105,18 @@ const PERMANENT_MAPPING_REJECTION_STATUSES: readonly unknown[] = [
   400, 401, 403,
 ];
 
+const mappingRejectionStatus = (err: unknown): unknown =>
+  err instanceof Error && 'statusCode' in err
+    ? (err as { statusCode: unknown }).statusCode
+    : undefined;
+
 const isPermanentMappingRejection = (err: unknown): boolean =>
-  err instanceof Error &&
-  'statusCode' in err &&
-  PERMANENT_MAPPING_REJECTION_STATUSES.includes(
-    (err as { statusCode: unknown }).statusCode,
-  );
+  PERMANENT_MAPPING_REJECTION_STATUSES.includes(mappingRejectionStatus(err));
+
+// Only a type conflict is fixed by a rebuild (it recreates the index with the
+// current mapping); missing privileges would block the rebuild's own index creation.
+const isMappingConflict = (err: unknown): boolean =>
+  mappingRejectionStatus(err) === 400;
 
 class ElasticsearchDelegator
   implements SearchDelegator<Data, ESTermsKey, ESQueryTerms>
@@ -490,8 +499,15 @@ class ElasticsearchDelegator
       });
 
       // flush index
-      await client.indices.delete({ index: indexName });
-      await this.createAuditlogIndex(indexName);
+      // A live write between the drop and the recreate would auto-create the index
+      // with dynamic mappings, so live writes in every process wait across this span.
+      await AuditlogEsWritePause.pauseAndDrain();
+      try {
+        await client.indices.delete({ index: indexName });
+        await this.createAuditlogIndex(indexName);
+      } finally {
+        await AuditlogEsWritePause.release();
+      }
       ({ totalCount, count } = await this.addAllAuditlogs({
         shouldEmitProgress,
       }));
@@ -605,6 +621,11 @@ class ElasticsearchDelegator
     } catch (err) {
       if (isPermanentMappingRejection(err) && client === this.client) {
         this.isAuditlogMappingSynced = true;
+        if (isMappingConflict(err)) {
+          await this.flagAuditlogRebuild(
+            'Auditlog mapping conflicts with the existing index; a rebuild is needed to apply it.',
+          );
+        }
       }
       throw err;
     }
@@ -612,23 +633,21 @@ class ElasticsearchDelegator
       this.isAuditlogMappingSynced = true;
     }
     if (addedFields.length > 0) {
-      await this.flagAuditlogRebuildForAddedFields(addedFields);
+      // Documents indexed before these fields existed lack them until a rebuild.
+      await this.flagAuditlogRebuild(
+        `Auditlog index gained mapped field(s) [${addedFields.join(', ')}]; existing documents need a rebuild to carry them.`,
+      );
     }
   }
 
-  // Documents indexed before these fields existed lack them until a rebuild,
-  // so the admin is prompted to rebuild via the unsynced flag.
-  private async flagAuditlogRebuildForAddedFields(
-    addedFields: string[],
-  ): Promise<void> {
-    logger.warn(
-      `Auditlog index gained mapped field(s) [${addedFields.join(', ')}]; existing documents need a rebuild to carry them.`,
-    );
+  // Prompts the admin to rebuild via the unsynced flag.
+  private async flagAuditlogRebuild(reason: string): Promise<void> {
+    logger.warn(reason);
     try {
       await AuditlogEsSyncStatus.setUnsynced(true);
     } catch (err) {
-      // The mapping itself is in place, so live sync can proceed without the flag.
-      logger.error('Failed to flag auditlog index for rebuild', err);
+      // Live sync does not depend on the flag; only the rebuild prompt is lost.
+      logger.error({ err }, 'Failed to flag auditlog index for rebuild');
     }
   }
 
@@ -1045,8 +1064,8 @@ class ElasticsearchDelegator
       } catch (err) {
         if (!this.isAuditlogMappingSynced) throw err;
         logger.error(
+          { err },
           'Auditlog mapping was rejected; syncing with the existing mapping.',
-          err,
         );
       }
       // Still unsynced after a successful push: the client was replaced mid-push.
