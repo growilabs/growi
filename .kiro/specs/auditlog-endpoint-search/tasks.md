@@ -125,3 +125,4 @@
 - `src/server/service/activity.ts`（ファイル）が `src/server/service/activity/`（ディレクトリ）を隠すため、barrel は `~/server/service/activity/index` で import する。
 - 3.5 では `forwardRef<IClearable>` を付けず、`clear()` とあわせて 3.6 で足す（`IClearable` は `~/client/interfaces/clearable`、実装例は `AuditLogUsernameTypeahead`）。
 - `AuditLogSearchTypeahead` の `clear()` は `onChange` を呼ばない（既存の `UsernameTypeahead` と同じ）。リセット時は親が自分の選択の状態を空にする。
+- 7 の開発サーバーでの確認は未完了。共有の開発用 DB の `activities` に一意でない `user_1_target_1_action_1_createdAt_1` インデックスがあり、モデルの一意インデックスの作成と衝突して起動できなかった（本 spec の変更とは無関係）。lint・テスト・ビルドの結果は、既存の growi-vault の型エラー 6 件と clone E2E の失敗 4 件を除いて通っている。

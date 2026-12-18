@@ -36,6 +36,19 @@ describe('canonicalizeFilters', () => {
     expect(JSON.stringify(a)).toBe(JSON.stringify(b));
   });
 
+  it('treats duplicated endpoints the same as a single occurrence', () => {
+    const a = canonicalizeFilters({
+      ...baseFilters,
+      endpoints: ['/_api/v3/page', '/_api/v3/page'],
+    });
+    const b = canonicalizeFilters({
+      ...baseFilters,
+      endpoints: ['/_api/v3/page'],
+    });
+
+    expect(JSON.stringify(a)).toBe(JSON.stringify(b));
+  });
+
   it('differs when only the endpoints differ', () => {
     const a = canonicalizeFilters({
       ...baseFilters,

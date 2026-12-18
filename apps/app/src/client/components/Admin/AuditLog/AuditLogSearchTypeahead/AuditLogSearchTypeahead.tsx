@@ -41,7 +41,7 @@ const MESSAGE_LABEL_KEYS = {
   empty: 'admin:audit_log_management.search.no_match',
 } as const;
 
-// Borrowed from the user-management screen: the search.* key set has no
+// Same labels as the shared UsernameTypeahead: the search.* key set has no
 // Active / Inactive label of its own, and these already exist in every locale.
 const USER_STATUS_BADGES = {
   active: {

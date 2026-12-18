@@ -25,7 +25,7 @@ export function canonicalizeFilters(
     normalized.dateTo = new Date(filters.dateTo).toISOString();
   }
   if (filters.endpoints?.length) {
-    normalized.endpoints = [...filters.endpoints].sort();
+    normalized.endpoints = [...new Set(filters.endpoints)].sort();
   }
   return normalized;
 }
