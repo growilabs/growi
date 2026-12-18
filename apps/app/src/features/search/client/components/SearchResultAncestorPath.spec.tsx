@@ -29,16 +29,6 @@ describe('SearchResultAncestorPath', () => {
     });
   });
 
-  describe('ellipsis (Requirement 5.2)', () => {
-    it('renders the ellipsis as an independent, non-link text node', () => {
-      render(<SearchResultAncestorPath path={DEEP_PATH} />);
-
-      const ellipsis = screen.getByText('…');
-      expect(ellipsis.closest('a')).toBeNull();
-      expect(ellipsis.tagName).not.toBe('A');
-    });
-  });
-
   describe('surviving ancestor segments (Requirement 5.1)', () => {
     it('renders a surviving ancestor segment as a link with the correct href', () => {
       render(<SearchResultAncestorPath path={DEEP_PATH} />);
@@ -46,6 +36,12 @@ describe('SearchResultAncestorPath', () => {
       // first ancestor
       const firstLink = screen.getByRole('link', { name: 'Projects' });
       expect(firstLink).toHaveAttribute('href', '/Projects');
+
+      // an ancestor that a narrow row would fold is a link too
+      expect(screen.getByRole('link', { name: 'GROWI.cloud' })).toHaveAttribute(
+        'href',
+        '/Projects/GROWI/GROWI.cloud',
+      );
 
       // parent ancestor (directly before the page name)
       const parentLink = screen.getByRole('link', { name: 'notes' });
@@ -138,7 +134,7 @@ describe('SearchResultAncestorPath', () => {
     });
   });
 
-  describe('collapsing to fit the available width (Requirement 1.3, 3.2, 3.3, 3.5, 3.7, 3.9)', () => {
+  describe('collapsing to fit the available width (Requirement 1.1, 1.3, 3.2, 3.3, 3.5, 3.7, 3.9)', () => {
     // Layout model: every rendered character (including the root icon's
     // ligature text) is CHAR_WIDTH wide and nothing in the row shrinks, so the
     // row overflows exactly when its text is wider than the available width.
@@ -179,15 +175,52 @@ describe('SearchResultAncestorPath', () => {
       resizeObserver.restore();
     });
 
-    // 'home/Projects/…/notes' needs 210, 'home/…/notes' 120, 'home/…' 60
-    it('keeps the base form when it fits', () => {
+    // Widths needed, by fold level:
+    //   0 'home/Projects/GROWI/GROWI.cloud/team/notes' 420
+    //   1 'home/Projects/GROWI/…/team/notes'           320
+    //   2 'home/Projects/GROWI/…/notes'                270
+    //   3 'home/Projects/…/notes'                      210
+    //   4 'home/…/notes'                               120
+    //   5 'home/…'                                      60
+    it('shows every ancestor, with no ellipsis, when the full path fits', () => {
+      availableWidth = 1000;
+      render(<SearchResultAncestorPath path={DEEP_PATH} />);
+
+      expect(renderedPath()).toBe('home/Projects/GROWI/GROWI.cloud/team/notes');
+      expect(screen.queryByText('…')).toBeNull();
+    });
+
+    it('starts folding from the middle ancestor and keeps the rest as links', () => {
+      availableWidth = 330;
+      render(<SearchResultAncestorPath path={DEEP_PATH} />);
+
+      expect(renderedPath()).toBe('home/Projects/GROWI/…/team/notes');
+      expect(screen.getByRole('link', { name: 'team' })).toHaveAttribute(
+        'href',
+        '/Projects/GROWI/GROWI.cloud/team',
+      );
+    });
+
+    it("keeps the second ancestor after the parent's parent is folded", () => {
       availableWidth = 300;
+      render(<SearchResultAncestorPath path={DEEP_PATH} />);
+
+      expect(renderedPath()).toBe('home/Projects/GROWI/…/notes');
+      expect(screen.queryByRole('link', { name: 'team' })).toBeNull();
+      expect(screen.getByRole('link', { name: 'GROWI' })).toHaveAttribute(
+        'href',
+        '/Projects/GROWI',
+      );
+    });
+
+    it('folds the second ancestor next, keeping the first and the parent', () => {
+      availableWidth = 250;
       render(<SearchResultAncestorPath path={DEEP_PATH} />);
 
       expect(renderedPath()).toBe('home/Projects/…/notes');
     });
 
-    it('folds the first ancestor before the parent when the base form overflows', () => {
+    it('folds the first ancestor before the parent when the remaining form overflows', () => {
       availableWidth = 150;
       render(<SearchResultAncestorPath path={DEEP_PATH} />);
 
@@ -204,7 +237,7 @@ describe('SearchResultAncestorPath', () => {
     });
 
     it.each([
-      300, 150, 80, 30,
+      330, 300, 250, 150, 80, 30,
     ])('renders exactly one non-link ellipsis and no bare adjacent separators at width %i', (width) => {
       availableWidth = width;
       render(<SearchResultAncestorPath path={DEEP_PATH} />);
@@ -216,7 +249,7 @@ describe('SearchResultAncestorPath', () => {
     });
 
     it('keeps the surviving parent as a link with its href and highlight after folding', () => {
-      // 'home/A/…/D' needs 100, 'home/…/D' 80
+      // 'home/A/…/D' needs 100, 'home/…/D' 80 (the second ancestor folds before the first)
       availableWidth = 90;
       const { container } = render(
         <SearchResultAncestorPath
@@ -248,14 +281,26 @@ describe('SearchResultAncestorPath', () => {
       availableWidth = 300;
       act(() => resizeObserver.notifyResize(getRow(), availableWidth));
 
-      expect(renderedPath()).toBe('home/Projects/…/notes');
+      expect(renderedPath()).toBe('home/Projects/GROWI/…/notes');
       expect(screen.getByRole('link', { name: 'notes' })).toHaveAttribute(
         'href',
         '/Projects/GROWI/GROWI.cloud/team/notes',
       );
     });
 
-    it('re-fits from the base form when the path changes', () => {
+    it('brings back every folded ancestor once the full path fits', () => {
+      availableWidth = 80;
+      render(<SearchResultAncestorPath path={DEEP_PATH} />);
+      act(() => resizeObserver.notifyResize(getRow(), availableWidth));
+      expect(renderedPath()).toBe('home/…');
+
+      availableWidth = 1000;
+      act(() => resizeObserver.notifyResize(getRow(), availableWidth));
+
+      expect(renderedPath()).toBe('home/Projects/GROWI/GROWI.cloud/team/notes');
+    });
+
+    it('re-fits from the full path when the path changes', () => {
       availableWidth = 150;
       const { rerender } = render(
         <SearchResultAncestorPath path={DEEP_PATH} />,
@@ -267,9 +312,9 @@ describe('SearchResultAncestorPath', () => {
       expect(renderedPath()).toBe('home/A/B');
     });
 
-    it('re-fits from the base form when only the highlight changes', () => {
-      // With "Projects" highlighted the base form needs 290; without it, 210
-      availableWidth = 250;
+    it('re-fits from the full path when only the highlight changes', () => {
+      // Highlighting "Projects" adds 80: level 2 needs 350 and level 3 290 with it, 270 and 210 without
+      availableWidth = 280;
       const { rerender } = render(
         <SearchResultAncestorPath
           path={DEEP_PATH}
@@ -283,7 +328,7 @@ describe('SearchResultAncestorPath', () => {
         <SearchResultAncestorPath path={DEEP_PATH} highlightedPath={null} />,
       );
 
-      expect(renderedPath()).toBe('home/Projects/…/notes');
+      expect(renderedPath()).toBe('home/Projects/GROWI/…/notes');
     });
   });
 });

@@ -27,7 +27,7 @@
   - _Boundary: useFittingCollapseLevel_
 
 - [ ] 3. 検索モーダルと検索結果一覧で新しい規則を通しで確かめる
-- [ ] 3.1 描画コンポーネントのテストの期待値を新しい規則に合わせる
+- [x] 3.1 描画コンポーネントのテストの期待値を新しい規則に合わせる
   - 検索モーダルのパス表示、検索結果一覧の祖先パス表示、検索モーダルの結果行のテストで、段階 0 で省略記号を前提にしていた期待値を全表示に改める
   - 幅を十分にすると表示単位が 4 以上でも省略記号が出ず、狭めると中間から畳まれて 2 番目と親の一つ上が後まで残り、広げると畳んだ祖先が戻ることを、レイアウト差し替えで確かめるテストが通る
   - 描画コンポーネントのコードは変更しない
@@ -57,3 +57,6 @@
   - `page-path-truncation` と `search-modal-path-truncation` の spec.json の `updated_at` を更新する（`phase`・`approvals` は変えない）
   - `.kiro/specs/page-path-truncation-fit-width/` を削除する
   - 完了時、本改訂の内容が元の 2 つの仕様だけで読み取れ、本仕様のディレクトリが存在しない
+
+## Implementation Notes
+- 3.1: 親仕様 5.2（省略記号は非リンク）の検証は SearchResultAncestorPath.spec.tsx の幅ごとの it.each（`closest('a')` が null）に移った。4.4 でその describe 名に 5.2 を加える。
