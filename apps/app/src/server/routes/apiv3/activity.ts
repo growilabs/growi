@@ -5,6 +5,7 @@ import { body, query } from 'express-validator';
 
 import {
   AUDITLOG_SUGGESTION_FIELDS,
+  AUDITLOG_SUGGESTION_QUERY_MAX_LENGTH,
   type AuditlogSuggestionField,
   type ISearchFilter,
   isAuditlogSuggestionField,
@@ -58,7 +59,7 @@ const validator = {
     query('q')
       .optional()
       .isString()
-      .isLength({ max: 100 })
+      .isLength({ max: AUDITLOG_SUGGESTION_QUERY_MAX_LENGTH })
       .withMessage('q must be a string'),
     query('limit')
       .optional()

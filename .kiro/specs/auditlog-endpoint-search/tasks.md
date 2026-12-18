@@ -40,7 +40,7 @@
 
 - [ ] 3. 検索欄でユーザーと URL を検索して選べる
   - 前提（3.x のすべて）: 候補 API が URL（`field=endpoint`）に対応している（候補の種類の型 `AuditlogSuggestionField` に `endpoint` が含まれ、`search-auditlog-suggestions.ts` がある）
-- [ ] 3.1 候補 API の `q` の上限を、画面とサーバーで同じ定数として使える
+- [x] 3.1 候補 API の `q` の上限を、画面とサーバーで同じ定数として使える
   - 候補 API の validator の `q` の上限を、リテラルの 100 から 2.1 で足した共有の定数に置き換える。上限の値は変えない
   - validator が共有の定数を使い、既存のテストと型チェックが通る
   - _Depends: 2.1_
