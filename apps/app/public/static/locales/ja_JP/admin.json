@@ -1012,6 +1012,25 @@
     "restart_export": "やり直す",
     "confirm_export": "エクスポートの確認",
     "disable_mode_explanation_cloud": "現在、監査ログは無効になっています。有効にするには、GROWI.cloud の管理画面からアプリの設定を変更してください。",
+    "search": {
+      "placeholder": "ログを検索",
+      "scope_selector": "絞り込みを選択",
+      "scope": {
+        "all": "すべて",
+        "username": "ユーザー",
+        "endpoint": "URL"
+      },
+      "header": {
+        "username": "ログを持つユーザー",
+        "endpoint": "URL"
+      },
+      "fetch_failed": "候補を取得できませんでした",
+      "no_match": "一致する候補がありません"
+    },
+    "export_endpoints": {
+      "label": "URL",
+      "remove": "URL を外す"
+    },
     "docs_url": {
       "log_type": "https://docs.growi.org/ja/admin-guide/admin-cookbook/audit-log-setup.html#log-types"
     }

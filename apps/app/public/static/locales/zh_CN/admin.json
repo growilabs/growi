@@ -1012,6 +1012,25 @@
     "restart_export": "重新启动导出",
     "confirm_export": "确认导出",
     "disable_mode_explanation_cloud": "审计日志当前已禁用。要启用它，请从 GROWI.cloud 管理界面更改应用程序设置。",
+    "search": {
+      "placeholder": "搜索日志",
+      "scope_selector": "选择筛选条件",
+      "scope": {
+        "all": "全部",
+        "username": "用户",
+        "endpoint": "URL"
+      },
+      "header": {
+        "username": "有日志的用户",
+        "endpoint": "URL"
+      },
+      "fetch_failed": "无法获取候选项",
+      "no_match": "没有匹配的候选项"
+    },
+    "export_endpoints": {
+      "label": "URL",
+      "remove": "移除 URL"
+    },
     "docs_url": {
       "log_type": "https://docs.growi.org/en/admin-guide/admin-cookbook/audit-log-setup.html#log-types"
     }

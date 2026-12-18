@@ -5,6 +5,7 @@ import {
 } from './elasticsearch-client-delegator';
 import type { ES8ClientDelegator } from './elasticsearch-client-delegator/es8-client-delegator';
 import type { ES9ClientDelegator } from './elasticsearch-client-delegator/es9-client-delegator';
+import { auditlogProperties } from './mappings/mappings-auditlog-properties';
 
 // Syncing a new field to the auditlog index takes four coordinated changes:
 //   1. this type,
@@ -61,8 +62,29 @@ export const createAuditlogIndex = (
   });
 };
 
+type GetMappingResponse = Awaited<
+  ReturnType<ElasticsearchClientDelegator['indices']['getMapping']>
+>;
+
 /**
- * Push the current auditlog mapping onto an index that already exists.
+ * Fields of the current auditlog mapping that `getMappingResponse` lacks.
+ * An unreadable response yields none, so an unknown state never reports a gap.
+ */
+export const findUnmappedAuditlogFields = (
+  getMappingResponse: GetMappingResponse | undefined,
+): string[] => {
+  // Keyed by the concrete index name, which may differ from the requested alias.
+  const mapping = Object.values(getMappingResponse ?? {})[0]?.mappings;
+  if (mapping == null) return [];
+  const existing = mapping.properties ?? {};
+  return Object.keys(auditlogProperties).filter(
+    (field) => !(field in existing),
+  );
+};
+
+/**
+ * Push the current auditlog mapping onto an index that already exists, and
+ * return the fields the push added (fields the index did not map before).
  *
  * The index is created once and never re-created on upgrade, so a field added
  * to the mapping would otherwise only reach fresh installs — on an upgraded
@@ -70,12 +92,15 @@ export const createAuditlogIndex = (
  * `keyword` aggregations it was added for. Adding a field is a compatible
  * mapping update; changing an existing field's type is not, and Elasticsearch
  * rejects it — the boot and rebuild paths log such a failure instead of aborting.
+ * Documents indexed before a field was added never carry it; only a rebuild
+ * backfills them, which is why the added fields are returned.
  */
 export const syncAuditlogMapping = async (
   client: ElasticsearchClientDelegator,
   elasticsearchVersion: 8 | 9,
   index: string,
-): Promise<void> => {
+): Promise<string[]> => {
+  const before = await client.indices.getMapping({ index });
   await runForAuditlogClient(client, elasticsearchVersion, {
     es8: async (es8Client) => {
       const { mappings } = await import('./mappings/mappings-auditlog-es8');
@@ -86,4 +111,5 @@ export const syncAuditlogMapping = async (
       return es9Client.indices.putMapping({ index, ...mappings.mappings });
     },
   });
+  return findUnmappedAuditlogFields(before);
 };

@@ -1010,6 +1010,25 @@
     "restart_export": "Redémarrer l'exportation",
     "confirm_export": "Confirmer l'exportation",
     "disable_mode_explanation_cloud": "Le journal d'audit est actuellement désactivé. Pour l'activer, veuillez modifier les paramètres de l'application depuis l'écran de gestion GROWI.cloud.",
+    "search": {
+      "placeholder": "Rechercher dans les journaux",
+      "scope_selector": "Sélectionner un filtre",
+      "scope": {
+        "all": "Tous",
+        "username": "Utilisateur",
+        "endpoint": "URL"
+      },
+      "header": {
+        "username": "Utilisateurs ayant des journaux",
+        "endpoint": "URL"
+      },
+      "fetch_failed": "Impossible de récupérer les suggestions",
+      "no_match": "Aucune suggestion correspondante"
+    },
+    "export_endpoints": {
+      "label": "URL",
+      "remove": "Retirer l'URL"
+    },
     "docs_url": {
       "log_type": "https://docs.growi.org/en/admin-guide/admin-cookbook/audit-log-setup.html#log-types"
     }

@@ -1,4 +1,5 @@
 import { configManager } from '~/server/service/config-manager';
+import type { ConfigKey } from '~/server/service/config-manager/config-definition';
 import { CONFIG_DEFINITIONS } from '~/server/service/config-manager/config-definition';
 import loggerFactory from '~/utils/logger';
 
@@ -9,13 +10,10 @@ const logger = loggerFactory(
 // A narrow union (not the full ConfigKey) so configManager.getConfig(...) resolves to
 // `number` below without a cast — widening this to ConfigKey would make the lookup
 // resolve to the union of every config value type in the app.
-type AnonymousSyncThresholdConfigKey =
-  | 'app:auditLogEsSyncAnonymousThresholdLogin'
-  | 'app:auditLogEsSyncAnonymousThresholdRegister'
-  | 'app:auditLogEsSyncAnonymousThresholdForgotPassword'
-  | 'app:auditLogEsSyncAnonymousThresholdInstaller'
-  | 'app:auditLogEsSyncAnonymousThresholdExternalAuth'
-  | 'app:auditLogEsSyncAnonymousThresholdOther';
+type AnonymousSyncThresholdConfigKey = Extract<
+  ConfigKey,
+  `app:auditLogEsSyncAnonymousThreshold${string}`
+>;
 
 // Per-endpoint cap (admitted anonymous-log events per 1-minute window, all IPs combined)
 // on syncing anonymous audit logs to Elasticsearch. See decide-es-sync-for-event.ts for
@@ -33,7 +31,7 @@ type AnonymousSyncThresholdConfigKey =
 // Values point at configManager keys (config-definition.ts), not raw numbers, so
 // operators (including GROWI.cloud) can override a threshold at runtime via the
 // existing DB-backed config store, without a redeploy.
-export type AnonymousSyncThresholdConfigKeyMap = {
+type AnonymousSyncThresholdConfigKeyMap = {
   [endpoint: string]: AnonymousSyncThresholdConfigKey;
 };
 

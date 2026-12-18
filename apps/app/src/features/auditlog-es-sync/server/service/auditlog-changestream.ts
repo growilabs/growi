@@ -15,6 +15,10 @@ import {
   markUnsyncedAndAdvanceToken,
   markUnsyncedAndClearToken,
 } from '../models/auditlog-es-sync-tx';
+import {
+  AuditlogEsWritePause,
+  WRITE_PAUSE_POLL_INTERVAL_MS,
+} from '../models/auditlog-es-write-pause';
 import { ChangeStreamResumeToken } from '../models/changestream-resume-token';
 import { filterAdmittedUpserts } from './filter-admitted-upserts';
 
@@ -247,6 +251,17 @@ export class AuditlogChangeStreamService {
     }
   }
 
+  // Holds the batch in place instead of failing it: a failure would count toward the
+  // poison-pill skip, and restarting would add backoff.
+  private async waitWhileWritesPaused(): Promise<void> {
+    // biome-ignore lint/performance/noAwaitInLoops: intentional poll; the pause expires on its own.
+    while (!this.stopped && (await AuditlogEsWritePause.isPaused())) {
+      await new Promise((resolve) =>
+        setTimeout(resolve, WRITE_PAUSE_POLL_INTERVAL_MS),
+      );
+    }
+  }
+
   // Send the buffered events as one ES bulk and persist the resume token at the batch
   // boundary. Returns false when the batch failed (token not advanced) and the stream must
   // restart to replay it; true when synced, poison-pill-skipped, or empty.
@@ -283,6 +298,11 @@ export class AuditlogChangeStreamService {
       // eventually poison-pill-skipped — rather than silently syncing unthrottled or
       // dropping everything.
       const admittedUpserts = await filterAdmittedUpserts(upserts);
+      // Checked right before the bulk, so only the ES round trip can straddle a pause.
+      await this.waitWhileWritesPaused();
+      // Stopped while held: leave the token where it is so the batch replays on the
+      // next start, rather than writing into a pause that may still be active.
+      if (this.stopped) return false;
       await this.esWriter.bulkSyncAuditlogs(admittedUpserts, deleteIds);
       this.consecutiveEventFailures = 0;
       this.lastFailingToken = null;

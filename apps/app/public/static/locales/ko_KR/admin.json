@@ -1013,6 +1013,25 @@
     "restart_export": "내보내기 다시 시작",
     "confirm_export": "내보내기 확인",
     "disable_mode_explanation_cloud": "현재 감사 로그가 비활성화되어 있습니다. 활성화하려면 GROWI.cloud 관리 화면에서 앱 설정을 변경하십시오.",
+    "search": {
+      "placeholder": "로그 검색",
+      "scope_selector": "필터 선택",
+      "scope": {
+        "all": "전체",
+        "username": "사용자",
+        "endpoint": "URL"
+      },
+      "header": {
+        "username": "로그가 있는 사용자",
+        "endpoint": "URL"
+      },
+      "fetch_failed": "후보를 가져오지 못했습니다",
+      "no_match": "일치하는 후보가 없습니다"
+    },
+    "export_endpoints": {
+      "label": "URL",
+      "remove": "URL 제거"
+    },
     "docs_url": {
       "log_type": "https://docs.growi.org/en/admin-guide/admin-cookbook/audit-log-setup.html#log-types"
     }

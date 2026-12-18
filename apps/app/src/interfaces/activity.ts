@@ -879,6 +879,7 @@ export interface PopulatedUserActivitiesResult {
 
 export type ISearchFilter = {
   usernames?: string[];
+  endpoints?: string[];
   dates?: { startDate: string | null; endDate: string | null };
   actions?: SupportedActionType[];
 };
@@ -893,6 +894,10 @@ export const isAuditlogSuggestionField = (
 ): value is AuditlogSuggestionField =>
   typeof value === 'string' &&
   (AUDITLOG_SUGGESTION_FIELDS as readonly string[]).includes(value);
+
+// Upper bound of the suggestion API's `q`. Shared by the route validator and
+// the client so the client never sends a query the server would reject.
+export const AUDITLOG_SUGGESTION_QUERY_MAX_LENGTH = 100;
 
 export type AuditlogSuggestionsResponse = {
   username?: { activeUsernames: string[]; inactiveUsernames: string[] };
