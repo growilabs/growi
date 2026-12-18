@@ -59,65 +59,50 @@ export const useScrollSync = (
   const deferredSourceRef = useRef<ScrollSide | null>(null);
 
   const syncOrDefer = useCallback(
-    (source: ScrollSide, editorView: EditorView, previewEl: HTMLElement) => {
+    (source: ScrollSide) => {
       const markerCache = markerCacheRef.current;
-      // No cache outside the mounted lifetime: nothing would ever run a deferred sync.
-      if (markerCache == null) {
-        return;
-      }
-      if (!syncTarget(source, editorView, previewEl, markerCache)) {
-        deferredSourceRef.current = source;
-      }
-    },
-    [],
-  );
-
-  const scrollEditorHandler = useCallback(() => {
-    const editorView = viewRef.current;
-    const previewEl = previewRef.current;
-    if (editorView == null || previewEl == null) {
-      return;
-    }
-    if (isPreviewOperating(gestureRef.current, performance.now())) {
-      return;
-    }
-    syncOrDefer('editor', editorView, previewEl);
-  }, [previewRef, syncOrDefer]);
-
-  const scrollPreviewHandler = useCallback(() => {
-    const editorView = viewRef.current;
-    const previewEl = previewRef.current;
-    if (editorView == null || previewEl == null) {
-      return;
-    }
-    const { byUser, next } = receivePreviewScroll(
-      gestureRef.current,
-      performance.now(),
-    );
-    gestureRef.current = next;
-    if (!byUser) {
-      return;
-    }
-    syncOrDefer('preview', editorView, previewEl);
-  }, [previewRef, syncOrDefer]);
-
-  useEffect(() => {
-    const runDeferredSync = () => {
-      const source = deferredSourceRef.current;
-      deferredSourceRef.current = null;
       const editorView = viewRef.current;
       const previewEl = previewRef.current;
-      if (source == null || editorView == null || previewEl == null) {
+      // No cache outside the mounted lifetime: nothing would ever run a deferred sync.
+      if (markerCache == null || editorView == null || previewEl == null) {
         return;
       }
-      // The preview source already passed its per-scroll-event check when it was deferred.
+      // A preview source already passed its per-scroll-event check in receivePreviewScroll.
       if (
         source === 'editor' &&
         isPreviewOperating(gestureRef.current, performance.now())
       ) {
         return;
       }
-      syncOrDefer(source, editorView, previewEl);
+      if (!syncTarget(source, editorView, previewEl, markerCache)) {
+        deferredSourceRef.current = source;
+      }
+    },
+    [previewRef],
+  );
+
+  const scrollEditorHandler = useCallback(() => {
+    syncOrDefer('editor');
+  }, [syncOrDefer]);
+
+  const scrollPreviewHandler = useCallback(() => {
+    const { byUser, next } = receivePreviewScroll(
+      gestureRef.current,
+      performance.now(),
+    );
+    gestureRef.current = next;
+    if (byUser) {
+      syncOrDefer('preview');
+    }
+  }, [syncOrDefer]);
+
+  useEffect(() => {
+    const runDeferredSync = () => {
+      const source = deferredSourceRef.current;
+      deferredSourceRef.current = null;
+      if (source != null) {
+        syncOrDefer(source);
+      }
     };
 
     const markerCache = createPreviewMarkerCache(runDeferredSync);
