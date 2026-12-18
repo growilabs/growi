@@ -370,12 +370,12 @@ sequenceDiagram
 ```
 
 **Key decisions**:
-- **行の作り方**: `toAttachmentRows(pages)` が、項目の順に、各項目の `meta.attachmentHits` を `attachmentId` ごとにまとめて行にする。行の位置と抜粋は、その添付ファイルで最初に出た (点数が最も高い) 添付ヒットのものにする。ほかの一致箇所の数は出さない (1.5)。上流はページごとの添付ヒットを打ち切って返すので、その数は正しく数えられないためである (research.md 7.9)。上流は添付ヒットを親ページごとにまとめて返すので、行は親ページごとに続けて並ぶ。見出しの「関連度の高い順」は、この並び (ページの最上位の添付ヒットの順、その中は点数の順) を指す
+- **行の作り方**: `toAttachmentRows(pages)` が、項目の順に、各項目の `meta.attachmentHits` を `attachmentId` ごとにまとめて行にする。行の位置と抜粋は、その添付ファイルで最初に出た (点数が最も高い) 添付ヒットのものにする。ほかの一致箇所の数は出さない (1.5)。上流はページごとの添付ヒットを打ち切って返すので、その数は正しく数えられないためである (research.md 7.9)。上流は添付ヒットを親ページごとにまとめて返すので、行は親ページごとに続けて並ぶ (ページの最上位の添付ヒットの順、その中は点数の順)。並びを説明する見出しは出さず、選べない並べ替えの操作の「関連度順」で示す (research.md 7.10)
 - **続きの読み込みの判定 (上流 research.md 14.1)**: 前のまとまりの `meta.hitsCount` が `limit` に満たなければ終わりとする。上流の権限確認の窓は、どの `offset` でも添付ヒットの上位 200 件までで頭打ちになり、各要求が同じ範囲を見る (`collect-visible-attachment-hits.ts`)。そのため、短い応答の後に続きが出ることは無い。200 件より下位の添付ヒットには届かないが、これは上流の契約どおりである
 - **失敗の扱い**: `meta.primaryResultIncomplete` が true の応答は、fetcher が例外にする。データとして返すと SWR がそのまとまりを保存してしまい、`setSize(size)` による読み直しで取り直されないためである。apiv1 の `{ ok: false }` (HTTP 200) は `apiGet` が例外にするので、同じ経路になる
 - **1 回に読む件数**: `min(customize:showPageLimitationL, 200)`。上流が `limit` 201 以上を 400 で断るためである
 - **検索語の渡し方**: apiv1 の `/_api/search` は `q` を 1 回 decode するので、ページ検索と同じく `encodeURIComponent(送る検索語)` を渡す
-- **件数と並べ替え**: 応答に件数 (`total`) も所要時間 (`took`) も無いので、見出しは「添付ファイルを関連度の高い順に表示」とし、件数と所要時間を出さない。結果が空のときは既存の「0 件」の表示にする。上流は `sort` / `order` を適用しないので、並べ替えの操作は選べない状態にする (3.4)
+- **件数と並べ替え**: 応答に件数 (`total`) も所要時間 (`took`) も無いので、一覧の見出しは出さない。結果が空のときだけ既存の「0 件」の表示にする。上流は `sort` / `order` を適用しないので、並べ替えの操作は「関連度順」を示したまま選べない状態にする。「すべて」で選んだ並べ替えは保ったまま、表示だけを「関連度順」にする (3.4)
 - **SWR のキー**: `['/search/attachments/infinite', 送る検索語, offset, { limit }]`。ページ検索のキー (`'/search/infinite'`) と分ける
 - **プレビューとモーダルの添付ヒット**: 一覧の項目に入っている添付ヒットは使わず、Flow 1 と同じ方法で取り直す。20 ページの組は「添付ファイルのみ」のまとまりの項目から `groupPageIdsForAttachmentHits` で作る。要求が出るのは選んだページの組だけである (research.md 7.3)
 - **改名・削除**: 「添付ファイルのみ」の行にはページの操作が無いので、一覧のまとまりを書き換える処理は持たない。プレビューのページの操作による改名・削除は、ページ検索のときと同じく `mutateSearching()` に任せる
@@ -434,7 +434,7 @@ stateDiagram-v2
 | 3.1 | 検索対象のドロップダウン。lg 未満は 1 行の幅いっぱい | SearchTargetDropdown, SearchControl の `leadingControl` | `SearchTarget` | — |
 | 3.2 | 既定は「すべて」 | SearchPage (state の初期値) | `SearchTarget` | — |
 | 3.3 | 「すべて」は従来の検索に添付ヒットを補足 | SearchPage, useSWRINFxSearch (既存), useAttachmentHits | — | 1 |
-| 3.4 | 「添付ファイルのみ」は添付ファイルごと。並べ替えを選べず、件数の代わりに関連度順と示す | SearchPage, useSWRINFxAttachmentSearch, AttachmentResultList, SortControl の `disabled` | `IFacetedSearchResult` | 3 |
+| 3.4 | 「添付ファイルのみ」は添付ファイルごと。並べ替えは「関連度順」のまま選べず、件数を示さない | SearchPage, useSWRINFxAttachmentSearch, AttachmentResultList, SortControl の `disabled` | `IFacetedSearchResult` | 3 |
 | 3.5 | 機能が無効なら切り替えも取得もしない | SearchPage, isAttachmentFullTextSearchEnabledAtom | — | — |
 | 3.6 | 「ページのみ」は添付ヒットを取得しない | SearchPage | — | — |
 | 4.1 | 機能が有効なら再抽出ボタンを出す | ReextractButton, PageAttachmentList, ui Attachment の `additionalActions` | — | — |
@@ -685,8 +685,8 @@ export function mergeInfiniteAttachmentSearchResult(
   | `renderRowAside` | `AttachmentMatchButton` を描く関数 (`context` が変わったときだけ作り直す) | 渡さない | — |
   | `renderPreviewBody` | `AttachmentPreviewTabs` (既定のタブは本文) | 渡さない | `AttachmentPreviewTabs` (既定のタブは「添付ファイルの一致」) |
   | `AttachmentHitsModal` | 置く | 置かない | 置く |
-  | 見出し | 従来の件数と所要時間 | 従来の件数と所要時間 | 「添付ファイルを関連度の高い順に表示」。空なら従来の「0 件」 |
-  | 並べ替え | 従来どおり | 従来どおり | 表示するが選べない (`isSortDisabled`) |
+  | 見出し | 従来の件数と所要時間 | 従来の件数と所要時間 | 出さない。空なら従来の「0 件」 |
+  | 並べ替え | 従来どおり | 従来どおり | 「関連度順」を表示し、選べない (`isSortDisabled`) |
   | 一括操作 (`extraControls` / `collapseContents`) | 従来どおり | 従来どおり | 渡さない (1.10) |
   | 添付ヒットの要求 | 描画された行の組と、選んだページの組 | 出さない (3.6) | 選んだページの組だけ |
 
@@ -732,7 +732,7 @@ type SortControlProps = { /* existing */ readonly disabled?: boolean };
 - `PageListItemL`: 抜粋の `Clamp` とその右の `renderSnippetAside(page)` の要素を横並び (`d-flex`、抜粋が伸び、横の要素は縮まない) にする。`renderSnippetAside` が渡されたときは、抜粋の欄の高さを 2 行分に固定する (`min-height` を 2 行の高さにする)。ほとんどの行は添付ヒットが無く、取得の後にボタンが消えて抜粋の幅が広がるので、高さを固定しないと 2 行で折り返していた抜粋が 1 行に収まって行が縮む。横の要素の高さは 2 行を超えないので、ボタンの有無と取得の前後で行の高さは変わらない (1.2 / 1.9)
 - `renderRowAside` / `renderSnippetAside` は要素ではなく関数で渡す。`PageListItemL` は `memo` され、`SearchResultList` は行に渡す関数を同じ参照に保っている (`SearchPageBase.rerender.spec.tsx`)。行ごとに新しい要素を渡すと、描画のたびにすべての行が描き直されるためである。`SearchPage` は `renderRowAside` を `AttachmentHitsContext` が変わったときだけ作り直す
 - `SearchResultContent`: 本文の入れ物 (`search-result-content-body-container`) を `renderBody` に渡し、返した要素をその位置 (パスの表示の下) に描く。本文の入れ物の ref (`useKeywordRescroll`) は変えない
-- `SearchControl`: `leadingControl` を操作の列の先頭に置く。lg 未満ではその行を 1 行の幅いっぱい (`w-100`、`flex-wrap`) にし、ほかの操作を次の行に送る (3.1)。`isSortDisabled` を `SortControl` の `disabled` に渡す
+- `SearchControl`: `leadingControl` を操作の列の先頭に置く。lg 未満ではその行を 1 行の幅いっぱい (`w-100`、`flex-wrap`) にし、ほかの操作を次の行に送る (3.1)。`isSortDisabled` のときは、選ばれている並べ替えを変えずに、`SortControl` に関連度順 (`SORT_AXIS.RELATION_SCORE` / `SORT_ORDER.DESC`) と `disabled` を渡す
 - `SortControl`: `disabled` のとき、並べ替えの操作を押せない状態で表示する (3.4)
 
 #### SearchTargetDropdown
@@ -1040,7 +1040,7 @@ type AttachmentRebuildOptionProps = {
 | ボード | 決めたこと |
 |---|---|
 | 「すべて」の Desktop | 検索条件の欄の操作の列の先頭に「検索対象: すべて」のドロップダウン、続けて並べ替え・フィルター。行の抜粋の右に、添付のアイコンと数のボタン (強調の印付き)。プレビューはページの操作とパスの下に「本文」「添付ファイルの一致 N」のタブ。添付ファイルの一致は、添付ファイルごとに名前・位置・大きさ・「開く」・抜粋 |
-| Desktop：検索対象を添付ファイルにしたとき | 一覧は添付ファイルごとの行 (形式のアイコン、拡張子を残した名前、位置と大きさ、抜粋 2 行、「添付先:」と親ページ)。見出しは「添付ファイルを関連度の高い順に表示」。一括削除の開閉は無い。プレビューは親ページで、「添付ファイルの一致」を開いた状態 |
+| Desktop：検索対象を添付ファイルにしたとき | 一覧は添付ファイルごとの行 (形式のアイコン、拡張子を残した名前、位置と大きさ、抜粋 2 行、「添付先:」と親ページ)。並べ替えは「関連度順」のまま選べない状態で、一覧の見出しは無い。一括削除の開閉は無い。プレビューは親ページで、「添付ファイルの一致」を開いた状態 |
 | Mobile (390px) | 検索対象のドロップダウンは 1 行の幅いっぱいの行。行には利用者の画像とページのメタ情報が無く、添付の一致ボタンは同じ位置 |
 | Mobile：検索結果をタップしたときのプレビュー | 添付の一致ボタンで開く GROWI のモーダル。見出し「添付ファイルの一致 N」と閉じる操作、ページのパスと名前、添付ファイルの一致の一覧。ページの操作は無い |
 | Mobile：検索対象を添付ファイルにしたとき | 添付ファイルごとの行。メタ情報はファイル名の下 |
@@ -1131,4 +1131,4 @@ type AttachmentRebuildOptionProps = {
 ## Open Questions / Risks
 
 1. **添付の一致ボタンの幅**: 「N件以上」の言語ではボタンが横に伸び、抜粋の幅が狭くなる。行の高さは抜粋の 2 行で決まるので変わらないが、抜粋の見える文字が減る。実装の後に画面で確かめる
-2. **「添付ファイルのみ」の並び**: 上流は添付ヒットを親ページごとにまとめて返すので、ある親ページの下位の添付ファイルが、次の親ページの最上位の添付ファイルより前に並ぶ。見出しは「関連度の高い順」としているが、厳密な添付ファイルごとの点数の順ではない (research.md 7.4)
+2. **「添付ファイルのみ」の並び**: 上流は添付ヒットを親ページごとにまとめて返すので、ある親ページの下位の添付ファイルが、次の親ページの最上位の添付ファイルより前に並ぶ。選べない並べ替えの操作は「関連度順」と示すが、厳密な添付ファイルごとの点数の順ではない (research.md 7.4 / 7.10)

@@ -101,7 +101,7 @@ UI 拡張は 3 領域に分かれる。第 1 に検索結果画面で、一覧�
 1. The 検索結果画面 shall 検索条件の欄に、検索の対象を「すべて」「ページのみ」「添付ファイルのみ」から 1 つ選ぶドロップダウンを、選んでいる対象の名前とともに表示する。画面幅が lg 未満では、このドロップダウンを 1 行の幅いっぱいに置き、名前が長くてもほかの操作を押し出さない <!-- derived from umbrella R7.1 -->
 2. The 検索結果画面 shall 「すべて」を既定の検索対象にする <!-- derived from umbrella R7.2 -->
 3. While 「すべて」が選ばれている, the 検索結果画面 shall 従来のページ検索の結果を、従来の並べ替え・件数の表示・続きの読み込みとともに表示し、各ページの添付ヒットを補足として付け足す (Requirement 1) <!-- derived from umbrella R7.3 -->
-4. While 「添付ファイルのみ」が選ばれている, the 検索結果画面 shall 添付ヒットのみを添付ファイルごとに、親ページ情報と `label` 付きで表示する (Requirement 1.5)。並べ替えの操作は選べない状態にし、件数の代わりに関連度の高い順に表示していることを示す <!-- derived from umbrella R7.4 -->
+4. While 「添付ファイルのみ」が選ばれている, the 検索結果画面 shall 添付ヒットのみを添付ファイルごとに、親ページ情報と `label` 付きで表示する (Requirement 1.5)。並べ替えの操作は「関連度順」を示したまま選べない状態にし、件数は示さない <!-- derived from umbrella R7.4 -->
 5. Where 機能が無効化されている (URI 未設定または空である場合を含む、SSR prop `isAttachmentFullTextSearchEnabled` が false の状態), the 検索結果画面 shall 検索対象の切り替えを表示せず、添付ヒットの取得も行わない <!-- derived from umbrella R7.5 -->
 6. While 「ページのみ」が選ばれている, the 検索結果画面 shall 従来のページ検索の結果を従来どおりに表示し、添付ヒットを取得しない
 
