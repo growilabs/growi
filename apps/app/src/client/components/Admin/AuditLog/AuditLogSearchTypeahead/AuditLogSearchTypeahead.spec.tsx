@@ -81,10 +81,10 @@ const wrapper = ({ children }: { children: ReactNode }): JSX.Element => (
   </SWRConfig>
 );
 
-const renderTypeahead = () =>
-  render(<AuditLogSearchTypeahead />, {
-    wrapper,
-  });
+const renderTypeahead = (onChange = vi.fn()) => ({
+  onChange,
+  ...render(<AuditLogSearchTypeahead onChange={onChange} />, { wrapper }),
+});
 
 const waitForDebounce = () =>
   act(() => new Promise((resolve) => setTimeout(resolve, DEBOUNCE_SETTLE_MS)));
@@ -350,6 +350,117 @@ describe('AuditLogSearchTypeahead', () => {
 
       const option = await screen.findByRole('option');
       expect(within(option).getByText(pathPart)).toBeInTheDocument();
+    });
+  });
+
+  describe('selection change notification', () => {
+    const ENDPOINT = '/_api/v3/page';
+
+    it('shows a token and notifies the parent when a URL suggestion is chosen', async () => {
+      respondByQuery({ '/_api/v3/p': { endpoint: { endpoints: [ENDPOINT] } } });
+      const { container, onChange } = renderTypeahead();
+
+      await userEvent.type(screen.getByRole('combobox'), '/_api/v3/p');
+      await userEvent.click(
+        await screen.findByRole('option', { name: /\/_api\/v3\/page/ }),
+      );
+
+      expect(tokenTexts(container)).toEqual([
+        expect.stringContaining(ENDPOINT),
+      ]);
+      expect(onChange).toHaveBeenLastCalledWith({
+        usernames: [],
+        endpoints: [ENDPOINT],
+      });
+    });
+
+    it('splits a mixed selection into usernames and endpoints, and tells the kinds apart on the tokens', async () => {
+      respondByQuery({
+        ali: {
+          username: { activeUsernames: ['alice'], inactiveUsernames: [] },
+          endpoint: { endpoints: ['/ali/page'] },
+        },
+      });
+      const { container, onChange } = renderTypeahead();
+      const input = screen.getByRole('combobox');
+
+      await userEvent.type(input, 'ali');
+      await userEvent.click(
+        await screen.findByRole('option', { name: /alice/ }),
+      );
+      await userEvent.type(input, 'ali');
+      await userEvent.click(
+        await screen.findByRole('option', { name: /\/ali\/page/ }),
+      );
+
+      expect(onChange).toHaveBeenLastCalledWith({
+        usernames: ['alice'],
+        endpoints: ['/ali/page'],
+      });
+      const [userToken, endpointToken] = Array.from(
+        container.querySelectorAll<HTMLElement>('.rbt-token'),
+      );
+      expect(within(userToken).getByText('person')).toBeInTheDocument();
+      expect(within(userToken).queryByText('link')).not.toBeInTheDocument();
+      expect(within(endpointToken).getByText('link')).toBeInTheDocument();
+      expect(
+        within(endpointToken).queryByText('person'),
+      ).not.toBeInTheDocument();
+    });
+
+    it('notifies the parent with the value removed when a token is removed', async () => {
+      respondByQuery({ '/_api/v3/p': { endpoint: { endpoints: [ENDPOINT] } } });
+      const { container, onChange } = renderTypeahead();
+
+      await userEvent.type(screen.getByRole('combobox'), '/_api/v3/p');
+      await userEvent.click(
+        await screen.findByRole('option', { name: /\/_api\/v3\/page/ }),
+      );
+      const token = container.querySelector<HTMLElement>('.rbt-token');
+      if (token == null) throw new Error('token not rendered');
+      await userEvent.click(within(token).getByRole('button'));
+
+      expect(tokenTexts(container)).toEqual([]);
+      expect(onChange).toHaveBeenLastCalledWith({
+        usernames: [],
+        endpoints: [],
+      });
+    });
+
+    it('does not notify the parent on Enter without choosing a suggestion', async () => {
+      respondByQuery({ ali: { endpoint: { endpoints: ['/ali/page'] } } });
+      const { container, onChange } = renderTypeahead();
+      const input = screen.getByRole('combobox');
+
+      await userEvent.type(input, 'ali');
+      await screen.findByRole('option', { name: /\/ali\/page/ });
+      await userEvent.type(input, '{Enter}');
+
+      expect(tokenTexts(container)).toEqual([]);
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it('keeps existing tokens and does not notify when a later fetch fails', async () => {
+      respondByQuery({
+        ali: { endpoint: { endpoints: ['/ali/page'] } },
+        bob: new Error('network'),
+      });
+      const { container, onChange } = renderTypeahead();
+      const input = screen.getByRole('combobox');
+
+      await userEvent.type(input, 'ali');
+      await userEvent.click(
+        await screen.findByRole('option', { name: /\/ali\/page/ }),
+      );
+      onChange.mockClear();
+
+      await userEvent.type(input, 'bob');
+      await screen.findByText(FETCH_FAILED);
+
+      expect(tokenTexts(container)).toEqual([
+        expect.stringContaining('/ali/page'),
+      ]);
+      expect(onChange).not.toHaveBeenCalled();
     });
   });
 });

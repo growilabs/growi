@@ -1,7 +1,12 @@
-import type { JSX, ReactNode } from 'react';
+import type { ComponentProps, JSX, ReactNode } from 'react';
 import { Fragment, useCallback, useId, useState } from 'react';
 import type { RenderMenuProps } from 'react-bootstrap-typeahead';
-import { AsyncTypeahead, Menu, MenuItem } from 'react-bootstrap-typeahead';
+import {
+  AsyncTypeahead,
+  Menu,
+  MenuItem,
+  Token,
+} from 'react-bootstrap-typeahead';
 import { useTranslation } from 'react-i18next';
 
 import type { AuditLogSearchField } from './search-scopes';
@@ -68,11 +73,42 @@ const SuggestionItemContent = ({
   );
 };
 
+const TokenContent = ({
+  option,
+}: {
+  option: SuggestionOption;
+}): JSX.Element => (
+  <span className="d-inline-flex align-items-center gap-1">
+    <span className="material-symbols-outlined fs-6" aria-hidden="true">
+      {option.kind === 'endpoint' ? 'link' : 'person'}
+    </span>
+    <span>{option.value}</span>
+  </span>
+);
+
 const MessageItem = ({ children }: { children: ReactNode }): JSX.Element => (
   <div className="dropdown-item-text text-muted">{children}</div>
 );
 
-export const AuditLogSearchTypeahead = (): JSX.Element => {
+export type AuditLogSearchSelection = {
+  usernames: string[];
+  endpoints: string[];
+};
+
+export type AuditLogSearchTypeaheadProps = {
+  onChange: (selection: AuditLogSearchSelection) => void;
+};
+
+const toSelection = (
+  options: readonly SuggestionOption[],
+): AuditLogSearchSelection => ({
+  usernames: options.filter((o) => o.kind === 'username').map((o) => o.value),
+  endpoints: options.filter((o) => o.kind === 'endpoint').map((o) => o.value),
+});
+
+export const AuditLogSearchTypeahead = ({
+  onChange,
+}: AuditLogSearchTypeaheadProps): JSX.Element => {
   const { t } = useTranslation();
   const id = useId();
 
@@ -88,9 +124,34 @@ export const AuditLogSearchTypeahead = (): JSX.Element => {
     setSearchKeyword(text);
   }, []);
 
-  const changeHandler = useCallback((nextSelected: SuggestionOption[]) => {
-    setSelected(nextSelected);
-  }, []);
+  const changeHandler = useCallback(
+    (nextSelected: SuggestionOption[]) => {
+      setSelected(nextSelected);
+      onChange(toSelection(nextSelected));
+    },
+    [onChange],
+  );
+
+  const renderToken = useCallback(
+    (
+      option: SuggestionOption,
+      {
+        onRemove,
+        disabled,
+      }: Pick<ComponentProps<typeof Token>, 'onRemove' | 'disabled'>,
+      index: number,
+    ) => (
+      <Token
+        key={`${option.kind}:${option.value}:${index}`}
+        option={option}
+        onRemove={onRemove}
+        disabled={disabled}
+      >
+        <TokenContent option={option} />
+      </Token>
+    ),
+    [],
+  );
 
   const filterBy = useCallback(
     (option: SuggestionOption, { text }: { text: string }) =>
@@ -178,6 +239,7 @@ export const AuditLogSearchTypeahead = (): JSX.Element => {
       onSearch={searchHandler}
       onChange={changeHandler}
       renderMenu={renderMenu}
+      renderToken={renderToken}
       labelKey={(option: SuggestionOption) => option.value}
     />
   );
