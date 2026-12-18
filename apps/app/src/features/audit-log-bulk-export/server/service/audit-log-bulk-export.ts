@@ -12,6 +12,7 @@ import {
 } from '../../interfaces/audit-log-bulk-export';
 import type { AuditLogBulkExportJobDocument } from '../models/audit-log-bulk-export-job';
 import AuditLogBulkExportJob from '../models/audit-log-bulk-export-job';
+import { canonicalizeFilters } from './canonicalize-filters';
 
 export interface IAuditLogBulkExportService {
   createOrResetExportJob: (
@@ -24,28 +25,6 @@ export interface IAuditLogBulkExportService {
 }
 
 /** ============================== utils ============================== */
-
-/**
- * Normalizes filter values to ensure that logically equivalent filters,
- * regardless of order or formatting differences, generate the same hash.
- */
-function canonicalizeFilters(filters: IAuditLogBulkExportFilters) {
-  const normalized: Record<string, unknown> = {};
-
-  if (filters.users?.length) {
-    normalized.users = filters.users.map(String).sort();
-  }
-  if (filters.actions?.length) {
-    normalized.actions = [...filters.actions].sort();
-  }
-  if (filters.dateFrom) {
-    normalized.dateFrom = new Date(filters.dateFrom).toISOString();
-  }
-  if (filters.dateTo) {
-    normalized.dateTo = new Date(filters.dateTo).toISOString();
-  }
-  return normalized;
-}
 
 /**
  * Generates a SHA-256 hash used to uniquely identify a set of filters.
@@ -90,6 +69,9 @@ class AuditLogBulkExportService implements IAuditLogBulkExportService {
         username: { $in: requestFilters.usernames },
       }).distinct('_id');
       filters.users = userIds;
+    }
+    if (requestFilters.endpoints?.length) {
+      filters.endpoints = requestFilters.endpoints;
     }
 
     const normalizedFilters = canonicalizeFilters(filters);

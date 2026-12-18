@@ -24,6 +24,7 @@ const auditLogBulkExportJobSchema = new Schema<IAuditLogBulkExportJob>(
         actions: [{ type: String, enum: AllSupportedActions }],
         dateFrom: { type: Date },
         dateTo: { type: Date },
+        endpoints: [{ type: String }],
       },
       required: true,
     },
