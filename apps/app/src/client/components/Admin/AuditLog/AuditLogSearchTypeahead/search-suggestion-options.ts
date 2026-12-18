@@ -99,7 +99,6 @@ export function buildSuggestionGroups({
   }
 
   if (
-    !error &&
     !isLoading &&
     isFresh &&
     toSuggestionQuery(currentText) !== '' &&

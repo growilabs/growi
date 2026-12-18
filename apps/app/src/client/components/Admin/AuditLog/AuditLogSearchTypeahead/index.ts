@@ -1,5 +1,2 @@
-export type {
-  AuditLogSearchSelection,
-  AuditLogSearchTypeaheadProps,
-} from './AuditLogSearchTypeahead';
+export type { AuditLogSearchSelection } from './AuditLogSearchTypeahead';
 export { AuditLogSearchTypeahead } from './AuditLogSearchTypeahead';

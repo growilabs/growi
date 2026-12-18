@@ -36,6 +36,11 @@ const HEADER_LABEL_KEYS = {
   endpoint: 'admin:audit_log_management.search.header.endpoint',
 } as const satisfies Record<AuditLogSearchField, string>;
 
+const FIELD_ICONS = {
+  username: 'person',
+  endpoint: 'link',
+} as const satisfies Record<AuditLogSearchField, string>;
+
 const MESSAGE_LABEL_KEYS = {
   error: 'admin:audit_log_management.search.fetch_failed',
   empty: 'admin:audit_log_management.search.no_match',
@@ -68,7 +73,7 @@ const SuggestionItemContent = ({
     return (
       <span className="d-flex align-items-center gap-2">
         <span className="material-symbols-outlined" aria-hidden="true">
-          link
+          {FIELD_ICONS.endpoint}
         </span>
         <span className="text-truncate">{option.value}</span>
       </span>
@@ -93,7 +98,7 @@ const TokenContent = ({
 }): JSX.Element => (
   <span className="d-inline-flex align-items-center gap-1">
     <span className="material-symbols-outlined fs-6" aria-hidden="true">
-      {option.kind === 'endpoint' ? 'link' : 'person'}
+      {FIELD_ICONS[option.kind]}
     </span>
     <span>{option.value}</span>
   </span>
@@ -190,10 +195,6 @@ export const AuditLogSearchTypeahead = forwardRef<
     },
   }));
 
-  const searchHandler = useCallback((text: string) => {
-    setSearchKeyword(text);
-  }, []);
-
   const changeHandler = useCallback(
     (nextSelected: SuggestionOption[]) => {
       setSelected(nextSelected);
@@ -257,7 +258,14 @@ export const AuditLogSearchTypeahead = forwardRef<
 
       // One running position across groups: position 0 drives the Tab / →
       // completion hint, and positions drive arrow-key navigation.
-      let position = 0;
+      const groupOffsets = groups.map((_, groupIndex) =>
+        groups
+          .slice(0, groupIndex)
+          .reduce(
+            (sum, g) => sum + (g.state === 'options' ? g.options.length : 0),
+            0,
+          ),
+      );
       const items = groups.map((group, groupIndex) => {
         if (group.state !== 'options') {
           return (
@@ -270,19 +278,15 @@ export const AuditLogSearchTypeahead = forwardRef<
           <Fragment key={group.field}>
             {groupIndex > 0 && <Menu.Divider />}
             <Menu.Header>{t(HEADER_LABEL_KEYS[group.field])}</Menu.Header>
-            {group.options.map((option) => {
-              const item = (
-                <MenuItem
-                  key={`${option.kind}:${option.value}`}
-                  option={option}
-                  position={position}
-                >
-                  <SuggestionItemContent option={option} />
-                </MenuItem>
-              );
-              position++;
-              return item;
-            })}
+            {group.options.map((option, i) => (
+              <MenuItem
+                key={`${option.kind}:${option.value}`}
+                option={option}
+                position={groupOffsets[groupIndex] + i}
+              >
+                <SuggestionItemContent option={option} />
+              </MenuItem>
+            ))}
           </Fragment>
         );
       });
@@ -308,7 +312,7 @@ export const AuditLogSearchTypeahead = forwardRef<
         isLoading={isLoading}
         options={[...options]}
         selected={selected}
-        onSearch={searchHandler}
+        onSearch={setSearchKeyword}
         onChange={changeHandler}
         renderMenu={renderMenu}
         renderToken={renderToken}

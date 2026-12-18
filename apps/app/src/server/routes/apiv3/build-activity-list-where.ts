@@ -31,7 +31,7 @@ export type ActivityListFilterInput = {
   /** Valid end Date (undefined → start-only branch when startDate present) */
   endDate: Date | undefined;
   /** Endpoint paths to match (undefined, empty or malformed → clause omitted) */
-  endpoints?: string[] | undefined;
+  endpoints?: string[];
 };
 
 const isNonEmptyStringArray = (value: unknown): value is string[] =>

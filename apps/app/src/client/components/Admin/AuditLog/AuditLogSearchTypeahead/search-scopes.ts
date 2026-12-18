@@ -1,9 +1,10 @@
 import type { AuditlogSuggestionField } from '~/interfaces/activity';
+import { AUDITLOG_SUGGESTION_FIELDS } from '~/interfaces/activity';
 
 export type AuditLogSearchField = AuditlogSuggestionField;
 export type AuditLogSearchScope = 'all' | AuditLogSearchField;
 
-export type AuditLogSearchScopeDefinition = {
+type AuditLogSearchScopeDefinition = {
   readonly scope: AuditLogSearchScope;
   readonly fields: readonly AuditLogSearchField[];
   readonly labelKey: string;
@@ -18,7 +19,7 @@ export const AUDITLOG_SEARCH_SCOPES: readonly AuditLogSearchScopeDefinition[] =
   [
     {
       scope: 'all',
-      fields: ['username', 'endpoint'],
+      fields: AUDITLOG_SUGGESTION_FIELDS,
       labelKey: 'admin:audit_log_management.search.scope.all',
       buttonLabelKey: 'admin:audit_log_management.search.scope_selector',
     },

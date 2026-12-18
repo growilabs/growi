@@ -31,14 +31,7 @@ const AuditLogExportModalSubstance = ({
   initialSelectedUsernames,
   initialSelectedEndpoints,
   initialActionMap,
-}: {
-  onClose: () => void;
-  initialStartDate?: Date | null;
-  initialEndDate?: Date | null;
-  initialSelectedUsernames?: string[];
-  initialSelectedEndpoints?: string[];
-  initialActionMap?: Map<SupportedActionType, boolean>;
-}): JSX.Element => {
+}: Omit<Props, 'isOpen'>): JSX.Element => {
   const { t } = useTranslation('admin');
 
   const auditLogAvailableActionsData = useAtomValue(
