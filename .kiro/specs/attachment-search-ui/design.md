@@ -8,24 +8,27 @@
 
 **Users**: GROWI の利用者 (検索結果画面で添付の一致を見つけ、添付を開く)、GROWI の管理者 (抽出サービスの設定、添付を含む作り直し、抽出の失敗の確認)。
 
-**Impact**: 既存の検索結果画面に「ページ」と「添付ファイル」の検索対象の切り替えを加え、ページ検索の結果のページに添付の一致を後から付け足す。既存部品 (`PageListItemL`・`SearchResultContent`・`@growi/ui` の `Attachment`) には外から中身を渡す差し込み口 (slot) の prop を 1 つずつ足すだけにし、添付の処理は feature module `features/search-attachments/client/` に置く。機能が無効のときは、既存の画面は導入前と同じに表示される。
+**Impact**: 既存の検索結果画面に、検索の対象を「すべて」「ページのみ」「添付ファイルのみ」から選ぶドロップダウンを加える。「すべて」では、ページ検索の結果の各行に添付の一致ボタンを付け、プレビューに「添付ファイルの一致」のタブを足す。「添付ファイルのみ」では、一致した添付ファイルを 1 件ずつ並べる一覧に切り替える。既存部品には外から中身を渡す差し込み口 (slot) の prop だけを足し、添付の処理は feature module `features/search-attachments/client/` に置く。機能が無効のときは、既存の画面は導入前と同じに表示される。
 
 ### Goals
 
-- ページ検索の結果を待たせずに表示し、表示中のページの添付ヒットを 20 ページずつ後から取得して付け足す。取得中・取得失敗・ヒットなしを区別して扱う
-- 「添付ファイル」を対象にした検索で、本文が一致しないページの添付も探せるようにする
+- ページ検索の結果を待たせずに表示し、表示中のページの添付ヒットを 20 ページずつ後から取得して、行の添付の一致ボタンとプレビューのタブに出す。取得中・取得失敗・ヒットなしを区別して扱う
+- 一致した添付ファイルの数を、同じファイルの複数の一致箇所を 1 件として数え、上流の 1 ページあたりの上限に達したときは「N件以上」の形で示す
+- 「添付ファイルのみ」で、本文が一致しないページの添付も、添付ファイルごとの一覧で探せるようにする
+- lg 未満では、右側のプレビューの代わりに GROWI のモーダルで添付の一致を見せる
 - 添付ファイル一覧モーダルから 1 件ずつ再抽出でき、結果と失敗の理由が分かる
 - 管理画面で、抽出サービスの設定 (自前の運用では編集、環境変数で固定された環境では読み取り専用)、添付を含む作り直しと進み具合、抽出の失敗の一覧を扱える
 - 機能が無効のとき、追加した表示と要求が 1 つも出ない
 
 ### Non-Goals
 
-- サーバ側の API・ES 連携・Config の永続化 (上流 `attachment-search-indexing`)。ただし、本 spec が必要とする 2 つの追加 (下の「上流に追加する契約」) は上流の作業として依頼する
+- サーバ側の API・ES 連携・Config の永続化 (上流 `attachment-search-indexing`)。上流のコードで本 spec が触るのは、1 ページあたりの上限の定数を共有の型の置き場所へ移すことだけである (Allowed Dependencies)
 - 抽出サービス本体 (`attachment-search-text-extractor`)
 - 添付ビューア本体の変更、PDF のインラインプレビュー、抽出した全文のプレビュー
 - 形式別の詳細な絞り込み、選択した添付だけの再インデックス
 - ページと添付の点数を混ぜた順位
 - 本文で使われていない添付 (添付一覧の「In Use」が付かない添付) の区別 (上流 research.md 13)
+- 検索対象の選択を URL に載せること
 - 管理画面で `requiresReindex` を常に表示する通知 (要件に無い)
 
 ## Boundary Commitments
@@ -33,7 +36,7 @@
 ### This Spec Owns
 
 - `apps/app/src/features/search-attachments/client/` 配下の画面部品・SWR の hook・Jotai の atom・純粋関数
-- 既存の検索結果画面 (`SearchPage` / `SearchPageBase` / `SearchResultList` / `SearchResultContent`) と行の部品 (`PageListItemL`) への差し込み口の追加と、検索対象の切り替えの配線
+- 既存の検索結果画面 (`SearchPage` / `SearchPageBase` / `SearchControl` / `SortControl` / `SearchResultList` / `SearchResultContent`) と行の部品 (`PageListItemL`) への差し込み口の追加と、検索対象の切り替えの配線
 - `@growi/ui` の `Attachment` への追加の操作ボタンの差し込み口の追加と、添付ファイル一覧 (`PageAttachmentList`) での再抽出ボタンの配置
 - 管理画面 (`ElasticsearchManagementPage` / `ElasticsearchManagement`) への設定の区画・作り直しの選択と進み具合・抽出の失敗の区画の追加
 - 機能が有効かどうかを表す atom `isAttachmentFullTextSearchEnabledAtom` と、その値の注入 (基本レイアウト)
@@ -41,33 +44,35 @@
 
 ### Out of Boundary
 
-- サーバ側の API の実装と応答の形 (上流)。本 spec は上流の契約を使うだけで、サーバのコードを変えない。上流に必要な変更は上流の作業として依頼する
+- サーバ側の API の実装と応答の形 (上流)。上流に必要な変更は上流の作業として依頼する
 - Config のキーの定義、環境変数による固定の仕組み (上流)
 - Socket.io のイベントの送信 (上流)。本 spec は受信だけを行う
 - ページだけの作り直し (`includeAttachments` なし) の動き。既存の `useIndexManagement` の動きを変えない
 - 添付ビューア本体。添付を開く操作は既存の `/attachment/<attachmentId>` を新しいタブで開くだけ
+- 「すべて」「ページのみ」でのページ検索そのもの (要求・並べ替え・件数・続きの読み込み・一括操作)。既存の動きを変えない
 
 ### Allowed Dependencies
 
 - 上流 `attachment-search-indexing` が提供する次の契約:
-  - `GET /_api/search` (apiv1): `facet` なしは従来のページ検索。`facet=attachments` は添付だけを対象にした検索 (`IFacetedSearchResult`、`meta.total` は null、`meta.hitsCount`、`meta.primaryResultIncomplete`)。`limit` は 1〜200。各項目の `data` はページ検索と同じページ文書 (`lastUpdateUser` は秘匿化済み。`tags` は入らない)。`meta` は `attachmentHits` と、ページ自身 (パス・本文・コメント) も検索語に一致したときだけ、ページ検索と同じ `elasticSearchResult` (抜粋の検索が失敗・500ms 超過なら入らない)。`meta.bookmarkCount` は、抜粋の入った項目にだけ入る (上流 Req 9.8)。MongoDB に無いページの項目は落とし、`meta.hitsCount` は落とす前の項目数 (上流 Req 9.7)
-  - `GET /_api/v3/search/attachments?q=&pageIds=`: 重複を除いて 1〜20 件のページ ID。応答 `{ enrichments: Record<pageId, { attachmentHits?: IAttachmentHit[] }> }`。失敗と 500ms 超過は 500、機能が無効なら 503 `feature_disabled`
+  - `GET /_api/search` (apiv1): `facet` なしは従来のページ検索。`facet=attachments` は添付だけを対象にした検索 (`IFacetedSearchResult`、`meta.total` は null、`meta.hitsCount`、`meta.primaryResultIncomplete`。`took` は無い)。`limit` は 1〜200。各項目の `data` はページ検索と同じページ文書。`meta.attachmentHits` は添付ヒットを点数順に、親ページごとにまとめたもの (ページの並びは、そのページの最上位の添付ヒットの順)。各ページの添付ヒットは権限確認の窓の中にあるものだけで、そのページのすべてとは限らない (上流 `collect-visible-attachment-hits.ts`)。MongoDB に無いページの項目は落とし、`meta.hitsCount` は落とす前の項目数 (上流 Req 9.7)
+  - `GET /_api/v3/search/attachments?q=&pageIds=`: 重複を除いて 1〜20 件のページ ID。応答 `{ enrichments: Record<pageId, { attachmentHits?: IAttachmentHit[] }> }`。1 ページあたり点数の高い順に最大 `ATTACHMENT_HITS_PER_PAGE` (5) 件。失敗と 500ms 超過は 500、機能が無効なら 503 `feature_disabled`
   - `POST /_api/v3/attachments/:id/reextract`: 応答 `{ outcome: { kind } }`。エラーは 404 `notfound_or_forbidden`、429 (コードなし)、500 `reextract_failed` / `internal_server_error`、503 `feature_disabled` / `reextract_timeout`
   - `GET|PUT /_api/v3/admin/attachment-search/config` (GET の `config.useOnlyEnvVars` は 4 つの設定が環境変数で固定されているか。上流 Req 5.7。固定されているときの PUT は何も保存せず 409 `config_locked_by_env_vars`。上流 Req 5.8)、`GET /_api/v3/admin/attachment-search/failures`、`PUT /_api/v3/search/indices` の `includeAttachments` (409 `rebuild_in_progress`)
   - Socket.io の `AddAttachmentProgress` / `FinishAddAttachment` (`{ totalCount, count }`)、`AttachmentRebuildingFailed` (`{ error: string }`)。既存の `AddPageProgress` / `FinishAddPage` / `RebuildingFailed`
   - SSR prop `searchConfig.isAttachmentFullTextSearchEnabled?: boolean`
-  - 型: `IAttachmentHit` / `ISnippetSegment` / `ReextractResponse` / `AttachmentSearchConfig` / `AttachmentSearchConfigUpdate` / `ExtractionFailureEntry` (`features/search-attachments/interfaces/attachment-search.ts`)、`IFacetedSearchResult` (`interfaces/search.ts`)
-- 既存の apps/app の部品と仕組み: `useSWRINFxSearch` と `stores/search.tsx` の関数、`InfiniteScroll`、`apiGet` (apiv1) / `apiv3Get` / `apiv3Put` / `apiv3Post`、`toastSuccess` / `toastError` / `toastWarning`、`useAdminSocket`、`useIndexManagement`、`IndexManagementSection` の `extraContent`
+  - 型と定数: `IAttachmentHit` / `ISnippetSegment` / `ReextractResponse` / `AttachmentSearchConfig` / `AttachmentSearchConfigUpdate` / `ExtractionFailureEntry` / `ATTACHMENT_HITS_PER_PAGE` (`features/search-attachments/interfaces/attachment-search.ts`)、`IFacetedSearchResult` (`interfaces/search.ts`)
+- 上流のコードへの変更は 1 つだけ認める: `ATTACHMENT_HITS_PER_PAGE` を `server/queries/build-attachments-by-page-ids-query.ts` から `interfaces/attachment-search.ts` へ移し、サーバ側はそこから import する。値と意味は変えない。サーバと画面が同じ値を読み、「N件以上」の判定が上限の変更に追従するためである
+- 既存の apps/app の部品と仕組み: `useSWRINFxSearch` と `stores/search.tsx` の関数、`InfiniteScroll`、`@tanstack/react-virtual`、`apiGet` (apiv1) / `apiv3Get` / `apiv3Put` / `apiv3Post`、`toastSuccess` / `toastError` / `toastWarning`、`useAdminSocket`、`useIndexManagement`、`IndexManagementSection` の `extraContent`、`useDeviceLargerThanLg`、reactstrap の `Modal` / `Dropdown`
 - Jotai、SWR、next-i18next、Bootstrap 5、Material Symbols
-- 依存の向き: `features/search-attachments/client` を import してよいのは、差し込み口の中身を組み立てる画面 `SearchPage`・`PageAttachment`・`ElasticsearchManagement`・`ElasticsearchManagementPage` だけである。差し込み口を持つ部品 `SearchPageBase`・`SearchResultList`・`SearchResultContent`・`PageListItemL`・`PageAttachmentList`・`@growi/ui` の `Attachment` は import しない (添付の検索を知らない)。`features/search-attachments/client` はサーバ専用のモジュール (`features/search-attachments/server`、`packages/attachment-text-extractor-client`) を import しない
+- 依存の向き: `features/search-attachments/client` を import してよいのは、差し込み口の中身を組み立てる画面 `SearchPage`・`PageAttachment`・`ElasticsearchManagement`・`ElasticsearchManagementPage` だけである。差し込み口を持つ部品 `SearchPageBase`・`SearchControl`・`SortControl`・`SearchResultList`・`SearchResultContent`・`PageListItemL`・`PageAttachmentList`・`@growi/ui` の `Attachment` は import しない (添付の検索を知らない)。`features/search-attachments/client` はサーバ専用のモジュール (`features/search-attachments/server`、`packages/attachment-text-extractor-client`) を import しない
 
 ### Revalidation Triggers
 
 上流で次の変更が起きたら、本 spec の該当部品と hook を確かめ直す。
 
-- `IAttachmentHit` / `ISnippetSegment` の項目の変更。`meta.attachmentHits[]` の並び (いまはページの中で点数の高い順) の意味の変更。本 spec は並べ替えずにサーバの順を使う
-- `GET /_api/v3/search/attachments` の上限 (20 件)、応答の形、エラーの返し方 (失敗を空の結果で隠す形に戻るなど)
-- `GET /_api/search?facet=attachments` の項目の形 (ページ文書・抜粋・入らない項目)、`hitsCount` の数え方、`limit` の上限、権限確認の窓 (上位 200 件) の考え方
+- `IAttachmentHit` / `ISnippetSegment` の項目の変更。`meta.attachmentHits[]` の並び (いまはページの中で点数の高い順) の意味の変更。本 spec は並べ替えずにサーバの順を使い、各添付ファイルの最初の添付ヒットを最上位の一致箇所とみなす
+- `GET /_api/v3/search/attachments` の上限 (20 件)、1 ページあたりの上限 (`ATTACHMENT_HITS_PER_PAGE`) の値と意味 (「点数の高い順に最大 N 件で、超えた分は返さない」)、応答の形、エラーの返し方 (失敗を空の結果で隠す形に戻るなど)
+- `GET /_api/search?facet=attachments` の項目の形 (ページ文書・抜粋・入らない項目)、添付ヒットのまとめ方と並び、`hitsCount` の数え方、`limit` の上限、権限確認の窓 (上位 200 件) の考え方
 - 検索語の受け取り方。いまは apiv1 の `/_api/search` が `q` を 1 回 decode し、apiv3 の `/search/attachments` は decode しない
 - 管理用 API の項目 (`useOnlyEnvVars` を含む)、`ReextractResponse` の `kind` の種類、抽出失敗の理由コードの種類
 - Socket.io のイベント名・中身、ページと添付の作り直しの順 (いまはページの後に添付)
@@ -77,9 +82,10 @@
 
 ### Existing Architecture Analysis
 
-- **検索結果画面**: `SearchPage` が `useSWRINFxSearch` (`useSWRInfinite`) で `customize:showPageLimitationL` 件 (既定 50) ずつ読み、`mergeInfiniteSearchResult` で 1 つの一覧にして `SearchPageBase` に渡す。続きを読むのは、前のまとまりの `meta.hitsCount` が 1 回に読む件数以上のとき。失敗したまとまりは `setSize(size)` で読み直す。改名・削除は `mutateSearchInfiniteChunks` で取得済みのまとまりを書き換える
-- **一覧の描画**: `SearchResultList` は `@tanstack/react-virtual` で、見えている行と前後 5 行だけを描画する。行は `PageListItemL` で、行全体がクリックできる。行の高さは描画後に測り直す
-- **右側のプレビュー**: `SearchPageBase` が選択中の `IPageWithSearchMeta` を持ち、`SearchResultContent` に渡す。プレビューは `data` の `path`・`revision`・`wip` などを使う
+- **検索結果画面**: `SearchPage` が `useSWRINFxSearch` (`useSWRInfinite`) で `customize:showPageLimitationL` 件 (既定 50) ずつ読み、`mergeInfiniteSearchResult` で 1 つの一覧にして `SearchPageBase` に渡す。続きを読むのは、前のまとまりの `meta.hitsCount` が 1 回に読む件数以上のとき。失敗したまとまりは `setSize(size)` で読み直す。行の改名・削除は `mutateSearchInfiniteChunks` で取得済みのまとまりを書き換える
+- **検索条件の欄**: `SearchControl` が検索語の入力欄の下に 1 行の操作の列を持つ。並べ替え (`SortControl`)、絞り込み (lg 以上は 2 つのチェックボックスと「フィルター」、lg 未満はアイコンだけのボタンでモーダル)、`extraControls` (一括削除の開閉) の順に並ぶ。並べ替えは `isEnableSort` で出すか出さないかだけを選べる
+- **一覧の描画**: `SearchPageBase` が `SearchResultList` を `InfiniteScroll` で包む。`SearchResultList` は `@tanstack/react-virtual` で、見えている行と前後 5 行だけを描画し、行の高さは描画後に測り直す。行は `PageListItemL` で、行全体がクリックできる。クリックは lg 以上でだけページを選び、lg 未満では何もしない。本文の抜粋は `<Clamp lines={2}>` で 2 行に切り詰められる
+- **右側のプレビュー**: `SearchPageBase` が選択中の `IPageWithSearchMeta` を持ち、検索が変わったとき (`resetKey`) に先頭のページを選ぶ。`SearchResultContent` は `key={page._id}` でページごとに作り直され、ページの操作 (`PageControls`)、パス (`PagePathNav`)、本文の入れ物 (`RevisionLoader` とコメント) の順に描く。プレビューの区画は `d-none d-lg-flex` で、lg 未満には無い
 - **検索語**: 画面に入力した `?q=` (演算子を含む) に、`includeTrashPages` / `includeUserPages` に応じた `-prefix:/trash` / `-prefix:/user` を足したもの (`createSearchQuery` の結果。以下「送る検索語」) をサーバに送る
 - **添付ファイル一覧**: `PageAttachment` が `PageAttachmentList` に一覧を渡し、各行は `@growi/ui` の `Attachment`。行の操作はダウンロードと削除で固定されていて、操作を足す口が無い
 - **管理画面**: `ElasticsearchManagementPage` が `ElasticsearchManagement` (ページの索引の管理) と監査ログの索引の管理を並べる。作り直しは `useIndexManagement` が担い、`FinishAddPage` を受けた時点で完了とする。`IndexManagementSection` は作り直しの操作の下に `extraContent` を出せる
@@ -101,6 +107,7 @@ graph TB
 
     subgraph ExistingScreens
         SearchPage
+        SearchControl
         SearchPageBase
         SearchResultList
         PageListItemL
@@ -112,9 +119,11 @@ graph TB
     end
 
     subgraph FeatureClient[search-attachments client]
-        TargetSwitch[SearchTargetSwitch]
-        RowHits[AttachmentHitsInRow]
-        PreviewHits[AttachmentHitsInPreview]
+        TargetDropdown[SearchTargetDropdown]
+        MatchButton[AttachmentMatchButton]
+        PreviewTabs[AttachmentPreviewTabs]
+        HitsModal[AttachmentHitsModal]
+        ResultList[AttachmentResultList]
         HitsHook[useAttachmentHits]
         AttSearchHook[useSWRINFxAttachmentSearch]
         Reextract[ReextractButton]
@@ -124,16 +133,20 @@ graph TB
         RebuildHook[useAttachmentRebuild]
     end
 
-    SearchPage --> TargetSwitch
+    SearchPage --> SearchControl
+    SearchPage -. leading control .-> TargetDropdown
     SearchPage --> AttSearchHook
     SearchPage --> SearchPageBase
+    SearchPage --> HitsModal
     SearchPageBase --> SearchResultList
     SearchResultList --> PageListItemL
     SearchPageBase --> SearchResultContent
-    SearchPage -. row slot .-> RowHits
-    SearchPage -. preview slot .-> PreviewHits
-    RowHits --> HitsHook
-    PreviewHits --> HitsHook
+    SearchPage -. row aside slot .-> MatchButton
+    SearchPage -. preview body slot .-> PreviewTabs
+    SearchPage -. result list slot .-> ResultList
+    MatchButton --> HitsHook
+    PreviewTabs --> HitsHook
+    HitsModal --> HitsHook
     HitsHook --> HitsApi
     AttSearchHook --> SearchApi
     SearchPage --> SearchApi
@@ -153,9 +166,14 @@ graph TB
 ```
 
 **Architecture Integration**:
-- **選んだ形**: 既存部品には差し込み口だけを足し、中身は feature module が持つ。差し込み口に何を渡すかは、ページ単位の画面 (`SearchPage` など) が決める。こうすると既存部品は添付の検索を知らずに済み、機能が無効のときは差し込み口に何も渡さないだけで導入前と同じになる
+- **選んだ形**: 既存部品には差し込み口だけを足し、中身は feature module が持つ。差し込み口に何を渡すかは、ページ単位の画面 (`SearchPage` など) が検索の対象に応じて決める。既存部品は添付の検索を知らずに済み、機能が無効のときや「ページのみ」のときは差し込み口に何も渡さないだけで導入前と同じになる
+- **差し込み口の形**: 差し込み口はどれも、React の要素を返す関数か要素である。中身は feature の部品 (hook を使える) で、差し込み口を持つ部品はそれを置くだけにする
+  - `PageListItemL` の `snippetAside`: 本文の抜粋の横 (行の高さを変えない位置) に置く要素
+  - `SearchResultContent` の `renderBody`: 本文の入れ物を受け取り、包んだ要素を返す関数。feature はこれでタブの列と「添付ファイルの一致」の内容を足す
+  - `SearchPageBase` の `renderResultList`: `SearchResultList` の代わりに描く一覧。「添付ファイルのみ」の一覧に使う
+  - `SearchControl` の `leadingControl`: 操作の列の先頭に置く要素。検索対象のドロップダウンに使う
 - **ページ検索の添付ヒット**: 添付ヒットはページ検索のまとまり (`useSWRInfinite` のデータ) に書き込まず、20 ページの組ごとの SWR の値として別に持ち、描画のときにページ ID で引く。改名・削除の書き換え (`mutateSearchInfiniteChunks`) や読み直しと干渉させないためである
-- **「添付ファイル」を対象にした検索**: ページ検索と同じ一覧部品・同じプレビューを使う。項目の `data` がページ検索と同じ形なので、行もプレビューもそのまま描ける。ページ自身も一致した行には、ページ検索と同じ本文の抜粋が出る。添付ヒットは項目の `meta.attachmentHits` に入っているので、別に取得しない
+- **「添付ファイルのみ」**: 一覧は `facet=attachments` の結果の各項目の `meta.attachmentHits` を添付ファイルごとにまとめて行にする。プレビューとモーダルの添付ヒットは、「すべて」と同じ方法 (20 ページの組) で選んだページの分を取り直す。一覧の結果は権限確認の窓で打ち切られ、数が少なく出ても分からないためである (research.md 7.3)。選んだ添付ファイルが取り直した結果に入らないときは、一覧の行の分を先頭に足す
 - **管理画面の作り直し**: 添付を含む作り直しの状態は `useAttachmentRebuild` が持つ。既存の `useIndexManagement` は変えない (ページの段階の進み具合と完了はこれまでどおり表示する)
 - **steering との整合**: feature module に置く、名前付き export、Jotai は画面の状態・SWR はサーバの状態、純粋関数を部品から切り出す、テストは隣に置く
 
@@ -165,8 +183,9 @@ graph TB
 |-------|------------------|-----------------|-------|
 | Frontend | React 18 / Next.js 16 Pages Router | 画面 | 既存のまま |
 | サーバの状態 | SWR 2 (`useSWR` / `useSWRInfinite`) | 添付ヒット、添付だけの検索、管理用 API | 新しい依存なし |
-| 画面の状態 | Jotai | 機能が有効かどうか、選んだ添付ヒット | 新しい依存なし |
-| Styling | Bootstrap 5 / SCSS modules / Material Symbols | 見た目 | 新しい依存なし |
+| 画面の状態 | Jotai | 機能が有効かどうか、プレビューのタブとピン留めした添付、モーダルの中身 | 新しい依存なし |
+| 一覧 | `@tanstack/react-virtual` | 「添付ファイルのみ」の一覧の行の描画 | 既存の検索結果の一覧と同じ |
+| Styling | Bootstrap 5 / reactstrap / SCSS modules / Material Symbols | 見た目、ドロップダウン、モーダル | 新しい依存なし |
 | i18n | next-i18next | 文言 | `translation` と `admin` の 2 つの namespace、5 言語 |
 | Realtime | Socket.io client (`useAdminSocket`) | 作り直しの進み具合 | 既存の接続を使う |
 
@@ -177,11 +196,13 @@ graph TB
 ```
 apps/app/src/features/search-attachments/client/
 ├── index.ts                                   # Public surface: only what screens outside the feature import
+├── interfaces.ts                              # SearchTarget, AttachmentHitsContext, AttachmentHitsState, AttachmentMatch
 ├── states/
-│   ├── focused-attachment-hit.ts              # Jotai atom: the hit picked in a row ({ pageId, attachmentId } | null)
-│   └── focused-attachment-hit.spec.ts
+│   ├── attachment-preview-focus.ts            # Jotai atom: which tab the preview shows for a page, and the pinned attachment
+│   ├── attachment-preview-focus.spec.ts
+│   └── attachment-hits-modal.ts               # Jotai atom: the page (and pinned attachment) shown in the modal below lg
 ├── hooks/
-│   ├── use-attachment-hits.ts                 # Attachment hits of one result row (fetch by group of 20, or inline)
+│   ├── use-attachment-hits.ts                 # Attachment hits of one page, fetched by group of <= 20 page ids
 │   ├── use-attachment-hits.spec.tsx
 │   ├── use-swrinf-attachment-search.ts        # Infinite loading of facet=attachments
 │   ├── use-swrinf-attachment-search.spec.tsx
@@ -194,19 +215,27 @@ apps/app/src/features/search-attachments/client/
 │   └── use-attachment-rebuild.spec.tsx
 ├── utils/
 │   ├── group-page-ids-for-attachment-hits.ts  # Pure: chunks -> pageId -> its group of <= 20 ids
+│   ├── summarize-attachment-hits.ts           # Pure: fold hits per attachment, count, lower bound, pinned first
+│   ├── to-attachment-rows.ts                  # Pure: facet=attachments pages -> one row per attachment
 │   ├── merge-infinite-attachment-search-result.ts  # Pure: facet=attachments chunks -> pages / isEmpty / isReachingEnd
 │   ├── attachment-search-infinite-key.ts      # Pure: SWR infinite key for facet=attachments
-│   ├── format-attachment-hit-location.ts      # Pure: MIME + label -> location text (p.N, slide N, sheet name)
+│   ├── format-attachment-hit-location.ts      # Pure: MIME + label -> location (p.N, slide N, sheet name)
 │   ├── file-format-icon.ts                    # Pure: MIME -> Material Symbols icon name
+│   ├── split-file-name.ts                     # Pure: original name -> stem and extension
 │   ├── attachment-rebuild-state.ts            # Pure reducer of the attachment rebuild state
 │   ├── attachment-search-config-form.ts       # Pure: validation, update body, guidance decision
 │   └── *.spec.ts                              # One spec per util
 └── components/
     ├── SearchPage/
-    │   ├── SearchTargetSwitch.tsx             # "Pages / Attachments" switch
-    │   ├── AttachmentHitsInRow.tsx            # Hits inside a result row (slot content)
-    │   ├── AttachmentHitsInPreview.tsx        # Hits in the right-pane preview (slot content)
-    │   ├── AttachmentHitItem.tsx              # One hit: icon, name, location, size, snippet, open link
+    │   ├── SearchTargetDropdown.tsx           # "Search target: All / Pages only / Attachments only"
+    │   ├── AttachmentMatchButton.tsx          # Row aside: count button / loading placeholder / retry
+    │   ├── AttachmentPreviewTabs.tsx          # Preview body wrapper: "Body" and "Attachment matches" tabs
+    │   ├── AttachmentHitsPanel.tsx            # Matches of one page (loading / failed / list), shared by tab and modal
+    │   ├── AttachmentHitsModal.tsx            # GROWI modal below lg: page path/name + AttachmentHitsPanel
+    │   ├── AttachmentResultList.tsx           # "Attachments only" list (virtualized), one row per attachment
+    │   ├── AttachmentResultRow.tsx            # One attachment row: icon, name, location, size, snippet, parent page
+    │   ├── AttachmentHitItem.tsx              # One match in the panel: icon, name, location, size, open, snippet
+    │   ├── FileNameWithExtension.tsx          # Truncates the stem, always keeps the extension
     │   ├── SnippetSegments.tsx                # ISnippetSegment[] -> text nodes and <mark>
     │   └── *.spec.tsx
     ├── PageAttachment/
@@ -219,29 +248,32 @@ apps/app/src/features/search-attachments/client/
         └── *.spec.tsx
 ```
 
-`index.ts` が外に出すのは、ページ単位の画面が使う部品と hook だけである (`SearchTargetSwitch`、`AttachmentHitsInRow`、`AttachmentHitsInPreview`、`useSWRINFxAttachmentSearch`、`groupPageIdsForAttachmentHits`、`mergeInfiniteAttachmentSearchResult`、`ReextractButton`、`AttachmentSearchSettings`、`AttachmentExtractionFailures`、`AttachmentRebuildOption`、`useAttachmentRebuild`、型 `SearchTarget` / `AttachmentHitsSource`)。
+`index.ts` が外に出すのは、ページ単位の画面が使う部品・hook・純粋関数・型だけである (`SearchTargetDropdown`、`AttachmentMatchButton`、`AttachmentPreviewTabs`、`AttachmentHitsModal`、`AttachmentResultList`、`useSWRINFxAttachmentSearch`、`groupPageIdsForAttachmentHits`、`mergeInfiniteAttachmentSearchResult`、`attachmentPreviewFocusAtom`、`ReextractButton`、`AttachmentSearchSettings`、`AttachmentExtractionFailures`、`AttachmentRebuildOption`、`useAttachmentRebuild`、型 `SearchTarget` / `AttachmentHitsContext`)。
 
 ### Modified Files
 
+- `apps/app/src/features/search-attachments/interfaces/attachment-search.ts` — `ATTACHMENT_HITS_PER_PAGE` (5) をここに置く
+- `apps/app/src/features/search-attachments/server/queries/build-attachments-by-page-ids-query.ts`、`.../server/services/attachment-search-permission.integ.ts` — `ATTACHMENT_HITS_PER_PAGE` を interfaces から import する (値と動きは変えない)
 - `apps/app/src/states/server-configurations/server-configurations.ts` — `isAttachmentFullTextSearchEnabledAtom` (既定 false) を足す
 - `apps/app/src/pages/basic-layout-page/hydrate.ts` — `searchConfig?.isAttachmentFullTextSearchEnabled ?? false` を atom に入れる (検索ページと通常のページはこの hydrate を通る)
-- `apps/app/src/stores/search.tsx` — `createSearchQuery` を export する (ページ検索・添付ヒット・添付だけの検索が同じ「送る検索語」を使うため)。`mutateSearchInfiniteChunks` に書き換える対象のキーの先頭 (`keyHead`) を引数で渡せるようにする (既定は `'/search/infinite'`)
-- `apps/app/src/features/search/client/util/apply-search-item-mutation.ts` — `{ data: IPageWithSearchMeta[] }` を持つまとまりなら型によらず使えるようにする (`IFacetedSearchResult` も書き換えられるように)
-- `apps/app/src/features/search/client/components/SearchPage/SearchPage.tsx` — 検索対象の state、2 つの無限読み込みの hook の切り替え、20 ページの組の計算、差し込み口に渡す中身の組み立て、`SearchTargetSwitch` の配置、`resetKey` に検索対象を含める、「添付ファイル」のときは並べ替えを出さない
-- `apps/app/src/features/search/client/components/SearchPage/SearchPageBase.tsx` — `infiniteScroll.swrInfiniteResponse` の型を `IFormattedSearchResult` 固定から外す (添付だけの検索の `IFacetedSearchResult` も渡すため。`InfiniteScroll` はすでに型引数を取る)。optional な `renderRowExtra?: (page: IPageWithSearchMeta) => ReactNode` と `renderPreviewExtra?: (page: IPageWithSearchMeta) => ReactNode` を受け取り、一覧とプレビューに渡す
-- `apps/app/src/features/search/client/components/SearchPage/SearchResultList.tsx` — `renderRowExtra` を受け取り、各行の `PageListItemL` の `extraContent` に渡す
-- `apps/app/src/client/components/PageList/PageListItemL.tsx` — optional な `extraContent?: ReactNode` を、本文の抜粋の下に出す
-- `apps/app/src/features/search/client/components/SearchPage/SearchResultContent.tsx` — optional な `headerContent?: ReactNode` を、ページのパスの表示 (`PagePathNav`) と本文の間に出す
+- `apps/app/src/stores/search.tsx` — `createSearchQuery` を export する (ページ検索・添付ヒット・添付だけの検索が同じ「送る検索語」を使うため)
+- `apps/app/src/features/search/client/components/SearchPage/SearchPage.tsx` — 検索対象の state、2 つの無限読み込みの hook の切り替え、20 ページの組の計算、差し込み口に渡す中身の組み立て、`resetKey` に「添付ファイルのみ」かどうかを含める、「添付ファイルのみ」では一括操作を出さず並べ替えを選べなくする、`AttachmentHitsModal` の配置
+- `apps/app/src/features/search/client/components/SearchPage/SearchControl.tsx` — optional な `leadingControl?: ReactNode` を操作の列の先頭に出す (lg 未満では 1 行の幅いっぱいの行にする)。optional な `isSortDisabled?: boolean` を `SortControl` に渡す
+- `apps/app/src/features/search/client/components/SearchPage/SortControl.tsx` — optional な `disabled?: boolean` で操作を選べない状態にする
+- `apps/app/src/features/search/client/components/SearchPage/SearchPageBase.tsx` — `infiniteScroll.swrInfiniteResponse` の型を `IFormattedSearchResult` 固定から外す (`IFacetedSearchResult` も渡すため。`InfiniteScroll` はすでに型引数を取る)。optional な `renderRowAside`、`renderPreviewBody`、`renderResultList` を受け取る (下の SearchPageBase の変更)
+- `apps/app/src/features/search/client/components/SearchPage/SearchResultList.tsx` — `renderRowAside` を受け取り、各行の `PageListItemL` の `snippetAside` に渡す
+- `apps/app/src/client/components/PageList/PageListItemL.tsx` — optional な `snippetAside?: ReactNode` を、本文の抜粋 (2 行の `Clamp`) の右に横並びで出す
+- `apps/app/src/features/search/client/components/SearchPage/SearchResultContent.tsx` — optional な `renderBody?: (body: ReactNode) => ReactNode` で、本文の入れ物 (`search-result-content-body-container`) を包めるようにする
 - `packages/ui/src/components/Attachment.tsx` — optional な `additionalActions?: ReactNode` を、ダウンロードと削除の前に出す (`@growi/ui` は公開パッケージではないので changeset は要らない)
 - `apps/app/src/client/components/PageAttachment/PageAttachmentList.tsx`、`apps/app/src/client/components/PageAccessoriesModal/PageAttachment.tsx` — 機能が有効で、ログイン済みかつ読み取り専用でない利用者のとき、各行に `ReextractButton` を渡す
 - `apps/app/src/client/components/Admin/ElasticsearchManagement/ElasticsearchManagement.tsx` — 設定の取得 API で機能が有効なら `extraContent` に `AttachmentRebuildOption` を出し、作り直しの操作を「添付も対象にする」の選択で切り替える
 - `apps/app/src/client/components/Admin/ElasticsearchManagementPage.tsx` — ページの索引の管理の後に「添付ファイル全文検索」の見出しと `AttachmentSearchSettings` / `AttachmentExtractionFailures` を出す
-- `apps/app/public/static/locales/{en_US,ja_JP,fr_FR,ko_KR,zh_CN}/translation.json` — 検索結果画面と再抽出の文言 (`search_result.attachment_hits.*`、`attachment_reextract.*`)
+- `apps/app/public/static/locales/{en_US,ja_JP,fr_FR,ko_KR,zh_CN}/translation.json` — 検索結果画面と再抽出の文言 (`search_result.attachment_search.*`、`attachment_reextract.*`)
 - `apps/app/public/static/locales/{en_US,ja_JP,fr_FR,ko_KR,zh_CN}/admin.json` — 管理画面の文言 (`attachment_full_text_search.*`)
 
 ## System Flows
 
-### 1. ページ検索の結果に添付ヒットを付け足す
+### 1. 「すべて」: ページ検索の結果に添付ヒットを付け足す
 
 ```mermaid
 sequenceDiagram
@@ -249,7 +281,7 @@ sequenceDiagram
     participant SearchPage
     participant PageSearch as useSWRINFxSearch
     participant List as SearchResultList
-    participant Row as AttachmentHitsInRow
+    participant Button as AttachmentMatchButton
     participant Hits as useAttachmentHits
     participant Api as GET search attachments
 
@@ -257,12 +289,14 @@ sequenceDiagram
     SearchPage->>PageSearch: chunk 1
     PageSearch-->>SearchPage: pages
     SearchPage->>SearchPage: groupPageIdsForAttachmentHits
-    SearchPage->>List: pages and renderRowExtra
-    List->>Row: visible rows only
-    Row->>Hits: page id and its group
+    SearchPage->>List: pages and renderRowAside
+    List->>Button: visible rows only
+    Button->>Hits: page id and its group
+    Note over Button: loading placeholder, not pressable
     Hits->>Api: q and 20 page ids, once per group
     Api-->>Hits: enrichments
-    Hits-->>Row: loaded hits
+    Hits-->>Button: loaded hits
+    Note over Button: count button, or nothing when 0
     User->>List: scroll to the end
     SearchPage->>PageSearch: chunk 2
     Note over SearchPage,Hits: groups of chunk 1 keep their keys and are not fetched again
@@ -270,13 +304,45 @@ sequenceDiagram
 
 **Key decisions**:
 - **20 ページの組の作り方**: 読み込んだまとまりごとに、先頭から 20 件ずつ区切る (50 件なら 20・20・10)。前のまとまりと重複するページは、`mergeInfiniteSearchResult` と同じく最初に出たほうだけに属させる。続きを読み込んでも前のまとまりの組は変わらないので、取得済みの組を取り直さない
-- **要求を出す組**: 一覧は見えている行と前後 5 行だけを描画するので、要求が出るのは、描画された行が属する組と、右側のプレビューで選ばれているページの組だけである。同じ組を見る行が何行あっても、SWR が同じキーの要求を 1 回にまとめる
+- **要求を出す組**: 一覧は見えている行と前後 5 行だけを描画するので、要求が出るのは、描画された行が属する組と、右側のプレビューやモーダルで選ばれているページの組だけである。同じ組を見る行が何行あっても、SWR が同じキーの要求を 1 回にまとめる
 - **SWR のキー**: `['/search/attachments', 送る検索語, 組のページ ID の列]`。検索語・並べ替え・絞り込みを変えるとページの一覧が変わり、キーも変わる。前の検索の応答が遅れて届いても前のキーに入るだけで、新しい表示には使われない
 - **SWR の設定**: `revalidateOnFocus: false`、`revalidateOnReconnect: false`、`revalidateIfStale: false` (行がスクロールで描画し直されても取り直さない)、`shouldRetryOnError: false` (失敗の自動の再試行はせず、利用者の再試行の操作で取り直す)
 - **改名・削除**: 改名ではページ ID が変わらないので組も変わらず、添付ヒットは残る。削除した行は一覧から消え、そのまとまりの中で削除した行より後ろの組は区切りがずれてキーが変わり、取り直しになる。削除はまれな操作で、取り直しは組あたり 1 回の要求なので、この費用を受け入れる
 - **検索語の渡し方**: `GET /_api/v3/search/attachments` は `q` を decode しないので、「送る検索語」をそのまま渡す (HTTP クライアントが 1 回だけ encode する)。ページ検索の `encodeURIComponent` を写さない
 
-### 2. 「添付ファイル」を対象にした検索
+### 2. 添付の一致ボタンを押す・添付ファイルの行を選ぶ
+
+```mermaid
+sequenceDiagram
+    participant User
+    participant Source as Button or AttachmentResultRow
+    participant Focus as attachmentPreviewFocusAtom
+    participant Modal as attachmentHitsModalAtom
+    participant Base as SearchPageBase
+    participant Tabs as AttachmentPreviewTabs
+
+    User->>Source: press
+    alt lg or wider
+        Source->>Focus: pageId, tab attachments, pinned
+        Source->>Base: select the page (row click or onPageSelected)
+        Base->>Tabs: SearchResultContent of the page
+        Tabs->>Focus: read: attachments tab for this page
+        Tabs-->>User: attachment matches, pinned first
+    else narrower than lg
+        Source->>Modal: page, pinned
+        Modal-->>User: GROWI modal with path, name and matches
+    end
+```
+
+**Key decisions**:
+- **「すべて」の添付の一致ボタン (lg 以上)**: ボタンは `attachmentPreviewFocusAtom` に `{ pageId, tab: 'attachments', pinned: null }` を入れるだけにし、クリックを止めない。クリックは行に伝わり、既存の行のクリックでページが選ばれる (1.3)。再試行のボタンはクリックを行に伝えない (1.8)。取得中のボタンは `disabled` で押せない (1.9)
+- **lg 未満**: 行のクリックは何もしないので、ボタンが自分で `attachmentHitsModalAtom` に `{ page, pinned: null }` を入れてモーダルを開く (2.8)。画面幅は `useDeviceLargerThanLg` で判定する
+- **「添付ファイルのみ」の行**: lg 以上では `onPageSelected(親ページ)` と、`attachmentPreviewFocusAtom` への `{ pageId, tab: 'attachments', pinned: 行の AttachmentMatch }` を行う。lg 未満では `attachmentHitsModalAtom` に `{ page, pinned }` を入れる (2.9)
+- **プレビューのタブ**: `AttachmentPreviewTabs` は、atom の `pageId` が自分のページと同じならその `tab` を、違えば既定のタブを使う。既定のタブは「すべて」では本文、「添付ファイルのみ」では「添付ファイルの一致」である (検索直後に `SearchPageBase` が先頭のページを選んだとき、行を選んだときと同じ見え方にするため)。タブを押すと、同じページの `pinned` を残したまま `tab` を書き換える。atom は検索が変わったとき (`resetKey`) に `SearchPage` が null に戻す
+- **選ばれた添付ファイルの行の強調 (「添付ファイルのみ」)**: atom の `pageId` が選択中のページと同じで `pinned` があればその添付ファイルの行、それ以外は選択中のページの最初の行を強調する
+- **プレビューとモーダルの添付ヒット**: どちらも `useAttachmentHits` で取り、`summarizeAttachmentHits` で `pinned` を先頭にする (2.9)。`pinned` の添付ファイルが取得した添付ヒットに無ければ、`pinned` を先頭に足す
+
+### 3. 「添付ファイルのみ」を対象にした検索
 
 ```mermaid
 sequenceDiagram
@@ -284,8 +350,9 @@ sequenceDiagram
     participant SearchPage
     participant AttSearch as useSWRINFxAttachmentSearch
     participant Api as GET search facet attachments
+    participant List as AttachmentResultList
 
-    User->>SearchPage: switch to Attachments
+    User->>SearchPage: choose Attachments only
     SearchPage->>SearchPage: resetKey changes, selection and preview clear
     SearchPage->>AttSearch: chunk 1
     AttSearch->>Api: q facet attachments limit offset
@@ -296,19 +363,23 @@ sequenceDiagram
     else ok
         Api-->>AttSearch: items with page data and attachmentHits
         AttSearch-->>SearchPage: pages
+        SearchPage->>List: toAttachmentRows of pages
     end
     Note over SearchPage,AttSearch: next chunk only when the previous hitsCount equals limit
 ```
 
 **Key decisions**:
+- **行の作り方**: `toAttachmentRows(pages)` が、項目の順に、各項目の `meta.attachmentHits` を `attachmentId` ごとにまとめて行にする。行の位置と抜粋は、その添付ファイルで最初に出た (点数が最も高い) 添付ヒットのもので、残りの一致箇所の数を「ほか N か所」として添える (1.5)。上流は添付ヒットを親ページごとにまとめて返すので、行は親ページごとに続けて並ぶ。見出しの「関連度の高い順」は、この並び (ページの最上位の添付ヒットの順、その中は点数の順) を指す
 - **続きの読み込みの判定 (上流 research.md 14.1)**: 前のまとまりの `meta.hitsCount` が `limit` に満たなければ終わりとする。上流の権限確認の窓は、どの `offset` でも添付ヒットの上位 200 件までで頭打ちになり、各要求が同じ範囲を見る (`collect-visible-attachment-hits.ts`)。そのため、短い応答の後に続きが出ることは無い。200 件より下位の添付ヒットには届かないが、これは上流の契約どおりである
 - **失敗の扱い**: `meta.primaryResultIncomplete` が true の応答は、fetcher が例外にする。データとして返すと SWR がそのまとまりを保存してしまい、`setSize(size)` による読み直しで取り直されないためである。apiv1 の `{ ok: false }` (HTTP 200) は `apiGet` が例外にするので、同じ経路になる
 - **1 回に読む件数**: `min(customize:showPageLimitationL, 200)`。上流が `limit` 201 以上を 400 で断るためである
 - **検索語の渡し方**: apiv1 の `/_api/search` は `q` を 1 回 decode するので、ページ検索と同じく `encodeURIComponent(送る検索語)` を渡す
-- **件数と並べ替え**: 応答に件数 (`total`) が無いので、件数は表示しない。結果が空のときだけ「0 件」の表示を出す。上流は `sort` / `order` を適用しないので、「添付ファイル」のときは並べ替えの操作を出さない
-- **SWR のキー**: `['/search/attachments/infinite', 送る検索語, offset, { limit }]`。ページ検索のキー (`'/search/infinite'`) と分ける。改名・削除の書き換えは `mutateSearchInfiniteChunks` に `keyHead: '/search/attachments/infinite'` を渡して行う
+- **件数と並べ替え**: 応答に件数 (`total`) も所要時間 (`took`) も無いので、見出しは「添付ファイルを関連度の高い順に表示」とし、件数と所要時間を出さない。結果が空のときは既存の「0 件」の表示にする。上流は `sort` / `order` を適用しないので、並べ替えの操作は選べない状態にする (3.4)
+- **SWR のキー**: `['/search/attachments/infinite', 送る検索語, offset, { limit }]`。ページ検索のキー (`'/search/infinite'`) と分ける
+- **プレビューとモーダルの添付ヒット**: 一覧の項目に入っている添付ヒットは使わず、Flow 1 と同じ方法で取り直す。20 ページの組は「添付ファイルのみ」のまとまりの項目から `groupPageIdsForAttachmentHits` で作る。要求が出るのは選んだページの組だけである (research.md 7.3)
+- **改名・削除**: 「添付ファイルのみ」の行にはページの操作が無いので、一覧のまとまりを書き換える処理は持たない。プレビューのページの操作による改名・削除は、ページ検索のときと同じく `mutateSearching()` に任せる
 
-### 3. 添付を含む作り直し
+### 4. 添付を含む作り直し
 
 ```mermaid
 stateDiagram-v2
@@ -340,24 +411,31 @@ stateDiagram-v2
 
 | Requirement | Summary | Components | Interfaces | Flows |
 |-------------|---------|------------|------------|-------|
-| 1.1 | ページ単位で 1 行ずつ表示 | SearchResultList (既存) | `IPageWithSearchMeta[]` | 1, 2 |
-| 1.2 | 行の中に添付の一致を出す | AttachmentHitsInRow, AttachmentHitItem | `AttachmentHitsState` | 1 |
-| 1.3 | 添付の一致を押すとページを選び、プレビューに反映 | AttachmentHitsInRow, focused-attachment-hit, AttachmentHitsInPreview | `FocusedAttachmentHit` | 1 |
-| 1.4 | 2 件以上は 1 件を開き、残りを畳む | AttachmentHitsInRow | — | — |
-| 1.5 | 「添付ファイル」で添付だけ一致したページも出す | SearchPage, useSWRINFxAttachmentSearch, AttachmentHitsInRow | `AttachmentHitsSource` (inline) | 2 |
-| 1.6 | ページの一覧を先に出し、添付ヒットを後から付け足す | SearchPage, groupPageIdsForAttachmentHits, useAttachmentHits | `AttachmentHitsSource` (fetch) | 1 |
+| 1.1 | 「すべて」「ページのみ」はページ単位で 1 行ずつ | SearchResultList (既存), SearchPage | `IPageWithSearchMeta[]` | 1 |
+| 1.2 | 抜粋の横に添付の一致ボタン。名前を補助に示し、行の高さを変えない | AttachmentMatchButton, PageListItemL の `snippetAside`, summarizeAttachmentHits | `AttachmentHitsState`, `AttachmentMatchSummary` | 1 |
+| 1.3 | lg 以上で押すとページを選び、添付ファイルの一致を開く | AttachmentMatchButton, attachmentPreviewFocusAtom, AttachmentPreviewTabs | `AttachmentPreviewFocus` | 2 |
+| 1.4 | 数は添付ファイルの数。上限に達したら「N件以上」 | summarizeAttachmentHits, AttachmentMatchButton | `AttachmentMatchSummary` | 1 |
+| 1.5 | 「添付ファイルのみ」は添付ファイルごとに 1 行。複数の一致箇所を 1 行にまとめる | AttachmentResultList, AttachmentResultRow, toAttachmentRows, FileNameWithExtension, formatAttachmentHitLocation, fileFormatIcon, SnippetSegments | `AttachmentRow` | 3 |
+| 1.6 | ページの一覧を先に出し、添付ヒットを後から付け足す | SearchPage, groupPageIdsForAttachmentHits, useAttachmentHits | `AttachmentHitsContext` | 1 |
 | 1.7 | 続きのページも同じ方法で付け足す | groupPageIdsForAttachmentHits, useAttachmentHits | — | 1 |
-| 1.8 | 取得の失敗を「ヒットなし」と区別して示す | useAttachmentHits, AttachmentHitsInRow, AttachmentHitsInPreview | `AttachmentHitsState` (failed) | 1 |
-| 2.1 | 選んだページの添付ヒットをプレビューに出す | AttachmentHitsInPreview, SearchResultContent の `headerContent` | `AttachmentHitsState` | 1 |
+| 1.8 | 取得の失敗はボタンの位置に再試行 | useAttachmentHits, AttachmentMatchButton | `AttachmentHitsState` (failed) | 1 |
+| 1.9 | 取得中は押せない印。行の高さを変えない | AttachmentMatchButton | `AttachmentHitsState` (loading) | 1 |
+| 1.10 | 「添付ファイルのみ」は選択のチェックボックスと一括操作を出さない | SearchPage, AttachmentResultList | — | 3 |
+| 2.1 | 「添付ファイルの一致」のタブに数とともに添付ヒット | AttachmentPreviewTabs, AttachmentHitsPanel, SearchResultContent の `renderBody` | `AttachmentMatchSummary` | 2 |
 | 2.2 | 名前・形式・大きさ・位置・抜粋・開く手段 | AttachmentHitItem, formatAttachmentHitLocation, fileFormatIcon, SnippetSegments | `AttachmentHitItemProps` | — |
 | 2.3 | 既存の添付ビューアで開く | AttachmentHitItem | `/attachment/<attachmentId>` | — |
-| 2.4 | 最上位を最初に示し、残りにも到達できる | AttachmentHitsInPreview | — | — |
-| 2.5 | ヒットが無ければ出さない | AttachmentHitsInPreview | — | — |
-| 3.1 | 検索対象の切り替えを出す | SearchTargetSwitch | `SearchTarget` | 2 |
-| 3.2 | 既定は「ページ」 | SearchPage (state の初期値) | `SearchTarget` | — |
-| 3.3 | 「ページ」は従来の検索に添付ヒットを補足 | SearchPage, useSWRINFxSearch (既存), useAttachmentHits | — | 1 |
-| 3.4 | 「添付ファイル」は添付ヒットを親ページ情報と位置付きで出す | useSWRINFxAttachmentSearch, AttachmentHitsInRow | `IFacetedSearchResult` | 2 |
+| 2.4 | 最上位を最初に示し、残りにも到達できる | AttachmentHitsPanel, summarizeAttachmentHits | — | 2 |
+| 2.5 | ヒットが無ければタブを出さない | AttachmentPreviewTabs | `AttachmentHitsState` | — |
+| 2.6 | 取得中はタブを選べない状態で出す | AttachmentPreviewTabs | `AttachmentHitsState` (loading) | — |
+| 2.7 | 失敗はタブに示し、開くと理由と再試行 | AttachmentPreviewTabs, AttachmentHitsPanel | `AttachmentHitsState` (failed) | — |
+| 2.8 | lg 未満はページの操作を持たない GROWI のモーダル | AttachmentHitsModal, attachmentHitsModalAtom, AttachmentMatchButton | `AttachmentHitsModalState` | 2 |
+| 2.9 | 「添付ファイルのみ」で行を選ぶと親ページのプレビューかモーダル。選んだものを最初に | AttachmentResultRow, attachmentPreviewFocusAtom, attachmentHitsModalAtom, summarizeAttachmentHits | `AttachmentMatch` (pinned) | 2, 3 |
+| 3.1 | 検索対象のドロップダウン。lg 未満は 1 行の幅いっぱい | SearchTargetDropdown, SearchControl の `leadingControl` | `SearchTarget` | — |
+| 3.2 | 既定は「すべて」 | SearchPage (state の初期値) | `SearchTarget` | — |
+| 3.3 | 「すべて」は従来の検索に添付ヒットを補足 | SearchPage, useSWRINFxSearch (既存), useAttachmentHits | — | 1 |
+| 3.4 | 「添付ファイルのみ」は添付ファイルごと。並べ替えを選べず、件数の代わりに関連度順と示す | SearchPage, useSWRINFxAttachmentSearch, AttachmentResultList, SortControl の `disabled` | `IFacetedSearchResult` | 3 |
 | 3.5 | 機能が無効なら切り替えも取得もしない | SearchPage, isAttachmentFullTextSearchEnabledAtom | — | — |
+| 3.6 | 「ページのみ」は添付ヒットを取得しない | SearchPage | — | — |
 | 4.1 | 機能が有効なら再抽出ボタンを出す | ReextractButton, PageAttachmentList, ui Attachment の `additionalActions` | — | — |
 | 4.2 | 結果を toast で知らせる | ReextractButton, useAttachmentReextract | `ReextractResult` | — |
 | 4.3 | 失敗の種類か理由を示す | ReextractButton | `ReextractResult` | — |
@@ -368,11 +446,11 @@ stateDiagram-v2
 | 5.4 | 管理者以外を遮断 | 既存の管理画面の権限制御、上流の `adminRequired` | — | — |
 | 5.5 | トークンの値を出さない、空なら変えない、削除は別操作 | AttachmentSearchSettings, buildConfigUpdate | `AttachmentSearchConfigUpdate` | — |
 | 5.6 | 環境変数で固定なら読み取り専用 | AttachmentSearchSettings | `useOnlyEnvVars` | — |
-| 6.1 | 「添付も対象にする」を既定 ON で出す | AttachmentRebuildOption, ElasticsearchManagement | — | 3 |
-| 6.2 | 処理済み件数と総件数を出す | 既存の進み具合 (ページ), AttachmentRebuildOption (添付) | `AttachmentRebuildState` | 3 |
+| 6.1 | 「添付も対象にする」を既定 ON で出す | AttachmentRebuildOption, ElasticsearchManagement | — | 4 |
+| 6.2 | 処理済み件数と総件数を出す | 既存の進み具合 (ページ), AttachmentRebuildOption (添付) | `AttachmentRebuildState` | 4 |
 | 6.3 | 機能が無効なら選択を出さない | ElasticsearchManagement, useSWRxAttachmentSearchConfig | `isAttachmentFullTextSearchEnabled` | — |
-| 6.4 | 失敗を表示し、押せる状態に戻す | useAttachmentRebuild, attachmentRebuildReducer | `AttachmentRebuildState` | 3 |
-| 6.5 | 409 なら進行中と表示し、始めない | useAttachmentRebuild | — | 3 |
+| 6.4 | 失敗を表示し、押せる状態に戻す | useAttachmentRebuild, attachmentRebuildReducer | `AttachmentRebuildState` | 4 |
+| 6.5 | 409 なら進行中と表示し、始めない | useAttachmentRebuild | — | 4 |
 | 7.1 | 失敗の件数と最近の数件を一覧で出す | AttachmentExtractionFailures, useSWRxAttachmentExtractionFailures | `ExtractionFailureEntry` | — |
 | 7.2 | 機能が無効なら出さない | ElasticsearchManagementPage, AttachmentExtractionFailures, useSWRxAttachmentSearchConfig | `isAttachmentFullTextSearchEnabled` | — |
 | 7.3 | 取得の失敗を示し、他を妨げない | AttachmentExtractionFailures | — | — |
@@ -384,14 +462,18 @@ stateDiagram-v2
 | Component | Domain/Layer | Intent | Req Coverage | Key Dependencies (P0/P1) | Contracts |
 |-----------|--------------|--------|--------------|--------------------------|-----------|
 | isAttachmentFullTextSearchEnabledAtom | State | 機能が有効かどうか (管理画面の外) | 3.5, 4.1, 4.4 | SSR prop (P0) | State |
-| useAttachmentHits | Hook | 1 行分の添付ヒットの状態 | 1.2, 1.6, 1.7, 1.8, 2.1 | GET search attachments (P0) | Service, State |
-| groupPageIdsForAttachmentHits | Util | 20 ページの組 | 1.6, 1.7 | — | Service |
+| attachmentPreviewFocusAtom / attachmentHitsModalAtom | State | プレビューのタブとピン留め、モーダルの中身 | 1.3, 2.8, 2.9 | — | State |
+| useAttachmentHits | Hook | 1 ページ分の添付ヒットの状態 | 1.2, 1.6, 1.7, 1.8, 1.9, 2.1, 2.6, 2.7 | GET search attachments (P0) | Service, State |
+| groupPageIdsForAttachmentHits | Util | 20 ページの組 | 1.6, 1.7, 2.9 | — | Service |
+| summarizeAttachmentHits / toAttachmentRows | Util | 添付ファイルごとのまとめ、数、「以上」、ピン留め | 1.2, 1.4, 1.5, 2.1, 2.4, 2.9 | — | Service |
 | useSWRINFxAttachmentSearch | Hook | 添付だけの検索の無限読み込み | 1.5, 3.4 | GET search facet=attachments (P0) | Service |
 | mergeInfiniteAttachmentSearchResult | Util | 添付だけの検索のまとまりを 1 つに | 1.5, 3.4 | — | Service |
-| SearchTargetSwitch | UI | 検索対象の切り替え | 3.1, 3.2 | — | — |
-| AttachmentHitsInRow | UI | 行の中の添付の一致 | 1.2, 1.3, 1.4, 1.5, 1.8 | useAttachmentHits (P0) | — |
-| AttachmentHitsInPreview | UI | プレビューの添付の一致 | 1.3, 2.1, 2.4, 2.5, 1.8 | useAttachmentHits (P0) | — |
-| AttachmentHitItem / SnippetSegments | UI | 添付ヒット 1 件 | 2.2, 2.3 | — | — |
+| SearchTargetDropdown | UI | 検索対象の選択 | 3.1, 3.2 | — | — |
+| AttachmentMatchButton | UI | 行の添付の一致ボタン | 1.2, 1.3, 1.4, 1.8, 1.9, 2.8 | useAttachmentHits (P0) | — |
+| AttachmentPreviewTabs / AttachmentHitsPanel | UI | プレビューのタブと添付の一致 | 2.1, 2.4, 2.5, 2.6, 2.7, 2.9 | useAttachmentHits (P0) | — |
+| AttachmentHitsModal | UI | lg 未満の添付の一致 | 2.8, 2.9 | useAttachmentHits (P0) | — |
+| AttachmentResultList / AttachmentResultRow | UI | 「添付ファイルのみ」の一覧 | 1.5, 1.10, 2.9, 3.4 | — | — |
+| AttachmentHitItem / SnippetSegments / FileNameWithExtension | UI | 添付の一致 1 件 | 1.5, 2.2, 2.3 | — | — |
 | ReextractButton / useAttachmentReextract | UI / Hook | 再抽出と結果の通知 | 4.1, 4.2, 4.3 | POST reextract (P0) | Service |
 | AttachmentSearchSettings / useSWRxAttachmentSearchConfig | UI / Hook | 設定の欄 | 5.1, 5.2, 5.3, 5.5, 5.6 | admin config (P0) | Service |
 | AttachmentExtractionFailures | UI | 抽出の失敗の表 | 7.1, 7.2, 7.3 | admin failures (P0) | — |
@@ -416,25 +498,46 @@ stateDiagram-v2
 ##### State Management
 - 管理画面 (設定・作り直しの選択・失敗の区画) はこの atom を読まない。保存した直後の状態をその場で反映するため、設定の取得 API の `config.isAttachmentFullTextSearchEnabled` を使う (下の AttachmentSearchSettings)
 
+#### attachmentPreviewFocusAtom / attachmentHitsModalAtom
+
+```typescript
+// features/search-attachments/client/states
+
+export type AttachmentPreviewFocus = {
+  readonly pageId: string;
+  readonly tab: 'body' | 'attachments';
+  // "Attachments only": the attachment picked in the list, shown first
+  readonly pinned: AttachmentMatch | null;
+};
+export const attachmentPreviewFocusAtom = atom<AttachmentPreviewFocus | null>(null);
+
+export type AttachmentHitsModalState = {
+  readonly page: IPageWithSearchMeta;
+  readonly pinned: AttachmentMatch | null;
+};
+export const attachmentHitsModalAtom = atom<AttachmentHitsModalState | null>(null);
+```
+
+- `attachmentPreviewFocusAtom` は、プレビューがどのページで、どのタブを、どの添付ファイルを先頭にして出すかを表す。`SearchResultContent` はページごとに作り直されるので、この情報はその外 (atom) に、ページ ID 付きで置く。`pageId` が選択中のページと違えば無視するので、ページの選択が変わっても消し忘れが表示に出ない
+- 書き手は、添付の一致ボタン、「添付ファイルのみ」の行、プレビューのタブ、`SearchPage` (`resetKey` が変わったときに null に戻す) だけである
+- `attachmentHitsModalAtom` が null でないとき、`AttachmentHitsModal` が開く。閉じると null に戻す
+
+**Contracts**: State [x]
+
 ### 検索結果画面
 
 #### 共通の型
 
 ```typescript
-// features/search-attachments/client (exported via index.ts)
+// features/search-attachments/client/interfaces.ts (exported via index.ts where noted)
 
-export type SearchTarget = 'pages' | 'attachments';
+export type SearchTarget = 'all' | 'pages' | 'attachments'; // exported
 
-// Where the attachment hits of a result row come from
-export type AttachmentHitsSource =
-  // facet=attachments: hits are already in the item's meta.attachmentHits
-  | { readonly kind: 'inline' }
-  // page search: hits are fetched per group of <= 20 page ids
-  | {
-      readonly kind: 'fetch';
-      readonly query: string; // the query string sent to the page search (createSearchQuery)
-      readonly groupOf: ReadonlyMap<string, readonly string[]>; // pageId -> its group
-    };
+// What useAttachmentHits needs to fetch the hits of a page (exported)
+export type AttachmentHitsContext = {
+  readonly query: string; // the query string sent to the page search (createSearchQuery)
+  readonly groupOf: ReadonlyMap<string, readonly string[]>; // pageId -> its group of <= 20 ids
+};
 
 export type AttachmentHitsState =
   | { readonly status: 'loading' }
@@ -443,14 +546,14 @@ export type AttachmentHitsState =
   // 503 feature_disabled, or the page belongs to no group
   | { readonly status: 'unavailable' };
 
-// The hit picked in a row; the preview uses it only while its page is selected
-export type FocusedAttachmentHit = {
-  readonly pageId: string;
+// The hits of one attachment, folded into one entry
+export type AttachmentMatch = {
   readonly attachmentId: string;
+  readonly pageId: string;
+  readonly best: IAttachmentHit;     // the first (highest-scored) hit of this attachment
+  readonly otherPlaceCount: number;  // the remaining hits of the same attachment
 };
 ```
-
-`FocusedAttachmentHit` は `states/focused-attachment-hit.ts` の `focusedAttachmentHitAtom` (`atom<FocusedAttachmentHit | null>(null)`) が持つ。選ばれているページと `pageId` が違うときは無視するので、ページの選択が変わっても消し忘れが表示に出ない。
 
 #### groupPageIdsForAttachmentHits
 
@@ -462,25 +565,60 @@ export function groupPageIdsForAttachmentHits(
   groupSize?: number, // default ATTACHMENT_HITS_GROUP_SIZE
 ): ReadonlyMap<string, readonly string[]>;
 ```
-- Preconditions: `chunks` は `useSWRInfinite` のまとまりの順
+- Preconditions: `chunks` は `useSWRInfinite` のまとまりの順。ページ検索のまとまりにも、「添付ファイルのみ」のまとまりにも使う
 - Postconditions: 各ページ ID は 1 つの組だけに属する。組はまとまりの中で先頭から `groupSize` 件ずつ。前のまとまりに出たページ ID は後のまとまりで数えない
 - Invariants: あるまとまりの組は、後ろにまとまりが増えても変わらない
+
+#### summarizeAttachmentHits / toAttachmentRows
+
+```typescript
+// Pure, in utils/summarize-attachment-hits.ts
+export type AttachmentMatchSummary = {
+  readonly matches: readonly AttachmentMatch[]; // pinned first, then by each attachment's first hit
+  readonly count: number;                       // matches.length
+  readonly isLowerBound: boolean;               // more attachments may match than shown
+};
+
+export function foldAttachmentHits(
+  hits: readonly IAttachmentHit[],
+): AttachmentMatch[];
+
+export function summarizeAttachmentHits(
+  hits: readonly IAttachmentHit[],
+  options: {
+    readonly perPageLimit: number;            // ATTACHMENT_HITS_PER_PAGE
+    readonly pinned?: AttachmentMatch | null; // shown first; added when missing from hits
+  },
+): AttachmentMatchSummary;
+
+// Pure, in utils/to-attachment-rows.ts
+export type AttachmentRow = AttachmentMatch & {
+  readonly page: IPageWithSearchMeta; // the parent page item of facet=attachments
+};
+export function toAttachmentRows(
+  pages: readonly IPageWithSearchMeta[],
+): AttachmentRow[];
+```
+- `foldAttachmentHits`: `attachmentId` ごとにまとめ、添付ファイルの並びは、各添付ファイルの最初の添付ヒットが出た順 (サーバの順) にする
+- `summarizeAttachmentHits`:
+  - `isLowerBound` は `hits.length >= perPageLimit`。上流は 1 ページあたり点数の高い順に `perPageLimit` 件までしか返さないので、上限まで届いていれば、ほかの添付ファイルも一致している可能性がある (1.4)。同じ添付ファイルの一致箇所だけで上限に届くこともあり、そのときは「1件以上」になる
+  - `pinned` があれば、`hits` の中の同じ添付ファイルを先頭に移す。`hits` に無ければ `pinned` を先頭に足し、`count` に含める
+- `toAttachmentRows`: 項目の順に `foldAttachmentHits(page.meta?.attachmentHits ?? [])` を並べ、各行に親ページの項目を付ける。添付ヒットの無い項目は行を作らない
 
 #### useAttachmentHits
 
 | Field | Detail |
 |-------|--------|
-| Intent | 1 行分の添付ヒットの状態を返す |
-| Requirements | 1.2, 1.6, 1.7, 1.8, 2.1 |
+| Intent | 1 ページ分の添付ヒットの状態を返す |
+| Requirements | 1.2, 1.6, 1.7, 1.8, 1.9, 2.1, 2.6, 2.7 |
 
 ```typescript
 export function useAttachmentHits(
-  source: AttachmentHitsSource,
-  page: IPageWithSearchMeta,
+  context: AttachmentHitsContext,
+  pageId: string,
 ): AttachmentHitsState;
 ```
-- `inline` のとき: 要求を出さず、`page.meta?.attachmentHits ?? []` を `loaded` で返す
-- `fetch` のとき: `groupOf` からページの組を引き、無ければ `unavailable`。あれば `useSWR(['/search/attachments', query, group], fetcher, options)` で取り、`enrichments[pageId]?.attachmentHits ?? []` を `loaded` で返す。取得中は `loading`。エラーのコードが `feature_disabled` なら `unavailable`、それ以外のエラーは `failed` (`retry` はその組のキーの `mutate()`)
+- `groupOf` からページの組を引き、無ければ `unavailable`。あれば `useSWR(['/search/attachments', query, group], fetcher, options)` で取り、`enrichments[pageId]?.attachmentHits ?? []` を `loaded` で返す。取得中は `loading`。エラーのコードが `feature_disabled` なら `unavailable`、それ以外のエラーは `failed` (`retry` はその組のキーの `mutate()`)
 - fetcher は `apiv3Get('/search/attachments', { q: query, pageIds: group.join(',') })`
 - SWR の設定は Flow 1 のとおり
 
@@ -493,7 +631,7 @@ export function useAttachmentHits(
 
 | Field | Detail |
 |-------|--------|
-| Intent | 「添付ファイル」を対象にした検索を無限読み込みする |
+| Intent | 「添付ファイルのみ」の検索を無限読み込みする |
 | Requirements | 1.5, 3.4 |
 
 ```typescript
@@ -534,65 +672,191 @@ export function mergeInfiniteAttachmentSearchResult(
 #### SearchPage の変更
 
 **Responsibilities & Constraints**
-- `const [target, setTarget] = useState<SearchTarget>('pages')`。機能が無効なら常に `'pages'` として扱い、切り替えを出さない
-- ページ検索の `useSWRINFxSearch` と `useSWRINFxAttachmentSearch` の両方を呼び、使わないほうにはキーが null になる引数 (検索語 null) を渡す
-- 表示する一覧・続きがあるか・失敗の有無・再試行・改名と削除の書き換えを、`target` で選んだほうから作る。`resetKey` に `target` を含める (切り替えると選択とプレビューが消える)
-- 見出しは、ページ検索では従来どおり件数を出す。「添付ファイル」では件数を出さず、結果が空のときだけ「0 件」を出す (`SearchResultListHead` の `total` を `number | null` にする)
-- `target === 'attachments'` のとき `SearchControl` の並べ替えを出さない
-- 機能が有効なときだけ `renderRowExtra` / `renderPreviewExtra` を渡す。中身は `AttachmentHitsInRow` / `AttachmentHitsInPreview` に、`target` に応じた `AttachmentHitsSource` を渡したもの。`fetch` の `groupOf` は、ページ検索のまとまりから `groupPageIdsForAttachmentHits` で作り、まとまりが変わったときだけ作り直す
-- 「送る検索語」は `createSearchQuery(keyword, filters, includeTrashPages, includeUserPages)` で作り、ページ検索の hook の中と同じ値にする
+- `const [target, setTarget] = useState<SearchTarget>('all')` (3.2)。機能が無効なら常に `'pages'` として扱い、ドロップダウンを出さない (3.5)
+- ページ検索の `useSWRINFxSearch` と `useSWRINFxAttachmentSearch` の両方を呼び、使わないほうにはキーが null になる引数 (検索語 null) を渡す。「すべて」と「ページのみ」はどちらもページ検索を使い、同じキーなので、2 つの間の切り替えではページ検索を取り直さない
+- `resetKey` に `target === 'attachments'` を含める (target そのものではない)。「すべて」と「ページのみ」の切り替えでは一覧が同じなので、選択とプレビューを消さない。「添付ファイルのみ」との切り替えでは消す
+- `resetKey` が変わったら `attachmentPreviewFocusAtom` と `attachmentHitsModalAtom` を null に戻す
+- 「送る検索語」は `createSearchQuery(keyword, filters, includeTrashPages, includeUserPages)` で作り、ページ検索の hook の中と同じ値にする。`AttachmentHitsContext` の `groupOf` は、「すべて」ではページ検索のまとまりから、「添付ファイルのみ」ではそのまとまりの項目から `groupPageIdsForAttachmentHits` で作り、まとまりが変わったときだけ作り直す
+- 検索対象ごとの組み立て:
 
-#### SearchTargetSwitch
+  | | すべて | ページのみ | 添付ファイルのみ |
+  |---|---|---|---|
+  | 一覧 | `SearchResultList` (既存) | `SearchResultList` (既存) | `renderResultList` に `AttachmentResultList` |
+  | `renderRowAside` | `AttachmentMatchButton` | 渡さない | — |
+  | `renderPreviewBody` | `AttachmentPreviewTabs` (既定のタブは本文) | 渡さない | `AttachmentPreviewTabs` (既定のタブは「添付ファイルの一致」) |
+  | `AttachmentHitsModal` | 置く | 置かない | 置く |
+  | 見出し | 従来の件数と所要時間 | 従来の件数と所要時間 | 「添付ファイルを関連度の高い順に表示」。空なら従来の「0 件」 |
+  | 並べ替え | 従来どおり | 従来どおり | 表示するが選べない (`isSortDisabled`) |
+  | 一括操作 (`extraControls` / `collapseContents`) | 従来どおり | 従来どおり | 渡さない (1.10) |
+  | 添付ヒットの要求 | 描画された行の組と、選んだページの組 | 出さない (3.6) | 選んだページの組だけ |
+
+- `SearchControl` の `leadingControl` に `SearchTargetDropdown` を渡す (3.1)
+
+#### SearchPageBase / SearchResultList / PageListItemL / SearchResultContent / SearchControl / SortControl の変更
+
+```typescript
+// SearchPageBase (new optional props)
+type SearchPageBaseSlots = {
+  // Rendered beside each PageListItemL snippet
+  readonly renderRowAside?: (page: IPageWithSearchMeta) => ReactNode;
+  // Wraps the preview body of the selected page
+  readonly renderPreviewBody?: (page: IPageWithSearchMeta, body: ReactNode) => ReactNode;
+  // Replaces SearchResultList; checkbox selection is not wired when present
+  readonly renderResultList?: (props: {
+    readonly pages: IPageWithSearchMeta[];
+    readonly scrollElement: HTMLElement | null;
+    readonly selectedPageId: string | undefined;
+    readonly onPageSelected: (page: IPageWithSearchMeta) => void;
+  }) => ReactNode;
+};
+
+// PageListItemL
+type PageListItemLSlot = { readonly snippetAside?: ReactNode };
+
+// SearchResultContent
+type SearchResultContentSlot = { readonly renderBody?: (body: ReactNode) => ReactNode };
+
+// SearchControl
+type SearchControlSlots = {
+  readonly leadingControl?: ReactNode;
+  readonly isSortDisabled?: boolean;
+};
+
+// SortControl
+type SortControlProps = { /* existing */ readonly disabled?: boolean };
+```
+
+**Responsibilities & Constraints**
+- 差し込み口を渡さないときは、どの部品も今と同じ DOM を描く
+- `SearchPageBase`: `renderResultList` があれば `SearchResultList` の代わりにそれを `InfiniteScroll` の中に描く。選んだページの持ち方、検索が変わったときに先頭のページを選ぶ動き、プレビューの描き方は変えない。`renderRowAside` は `SearchResultList` へ、`renderPreviewBody` は `SearchResultContent` の `renderBody` へ (選んだページを閉じ込めて) 渡す
+- `PageListItemL`: 抜粋の `Clamp` とその右の `snippetAside` を横並び (`d-flex`、抜粋が伸び、`snippetAside` は縮まない) にする。`snippetAside` の高さは抜粋 2 行を超えないので、行の高さは変わらない (1.2 / 1.9)
+- `SearchResultContent`: 本文の入れ物 (`search-result-content-body-container`) を `renderBody` に渡し、返した要素をその位置 (パスの表示の下) に描く。本文の入れ物の ref (`useKeywordRescroll`) は変えない
+- `SearchControl`: `leadingControl` を操作の列の先頭に置く。lg 未満ではその行を 1 行の幅いっぱい (`w-100`、`flex-wrap`) にし、ほかの操作を次の行に送る (3.1)。`isSortDisabled` を `SortControl` の `disabled` に渡す
+- `SortControl`: `disabled` のとき、並べ替えの操作を押せない状態で表示する (3.4)
+
+#### SearchTargetDropdown
 
 | Field | Detail |
 |-------|--------|
-| Intent | 「ページ」と「添付ファイル」の切り替え |
+| Intent | 検索対象を「すべて」「ページのみ」「添付ファイルのみ」から選ぶ |
 | Requirements | 3.1, 3.2 |
 
 ```typescript
-type SearchTargetSwitchProps = {
+type SearchTargetDropdownProps = {
   readonly value: SearchTarget;
   readonly onChange: (next: SearchTarget) => void;
 };
 ```
+- reactstrap の `Dropdown`。ボタンには「検索対象: {選んでいる対象}」を出し、長い名前は省略する。キーボードで選べる
 
-**Implementation Notes**
-- 2 つの選択肢のうち 1 つを選ぶ部品 (ラジオボタンの役割)。キーボードで選べる
-- 置き場所と形は「見た目の決定」の節で決める
+#### AttachmentMatchButton
 
-#### AttachmentHitsInRow / AttachmentHitsInPreview / AttachmentHitItem
+| Field | Detail |
+|-------|--------|
+| Intent | 行の抜粋の横に、添付の一致の数のボタン・取得中の印・再試行を出す |
+| Requirements | 1.2, 1.3, 1.4, 1.8, 1.9, 2.8 |
 
 ```typescript
-type AttachmentHitsSlotProps = {
+type AttachmentMatchButtonProps = {
   readonly page: IPageWithSearchMeta;
-  readonly source: AttachmentHitsSource;
-};
-
-type AttachmentHitItemProps = {
-  readonly hit: IAttachmentHit;
-  readonly showFileSize: boolean; // true in the preview (2.2)
-  readonly onSelect?: () => void; // row only: focus this hit (1.3)
+  readonly context: AttachmentHitsContext;
 };
 ```
 
 **Responsibilities & Constraints**
-- 両方とも `useAttachmentHits(source, page)` の状態で表示を分ける
+- `useAttachmentHits(context, page.data._id)` の状態で表示を分ける
 
-  | 状態 | 行 (AttachmentHitsInRow) | プレビュー (AttachmentHitsInPreview) |
+  | 状態 | 表示 |
+  |---|---|
+  | `loading` | 添付のアイコンと読み込み中の印の、押せないボタン (`disabled`)。aria-label は「添付ファイルの一致を確認しています」(1.9) |
+  | `loaded` で 0 件 / `unavailable` | 何も出さない |
+  | `loaded` で 1 件以上 | 添付のアイコンと数を強調の印付きで出すボタン。数は `summarizeAttachmentHits` の `count` で、`isLowerBound` なら「N件以上」の形 (各言語の文言)。`title` と aria-label に「添付ファイルの一致 N 件」と添付ファイルの名前の一覧を入れる (1.2 / 1.4) |
+  | `failed` | 警告のアイコンと「再試行」のボタン。押すと `retry()`。クリックを行に伝えない (1.8) |
+
+- 数のボタンを押すと、lg 以上では `attachmentPreviewFocusAtom` に `{ pageId, tab: 'attachments', pinned: null }` を入れ、クリックを行に伝えてページを選ばせる (1.3)。lg 未満では `attachmentHitsModalAtom` に `{ page, pinned: null }` を入れる (2.8)
+- 名前の一覧は reactstrap の `Tooltip` を使わず、`title` 属性にする (`useId()` を `target` に渡す落とし穴を避け、行の高さにも影響しない)
+
+#### AttachmentPreviewTabs / AttachmentHitsPanel
+
+| Field | Detail |
+|-------|--------|
+| Intent | プレビューに「本文」と「添付ファイルの一致」のタブを出し、添付の一致を表示する |
+| Requirements | 2.1, 2.4, 2.5, 2.6, 2.7, 2.9 |
+
+```typescript
+type AttachmentPreviewTabsProps = {
+  readonly page: IPageWithSearchMeta;
+  readonly body: ReactNode; // the preview body from SearchResultContent
+  readonly context: AttachmentHitsContext;
+  readonly defaultTab: 'body' | 'attachments';
+};
+
+type AttachmentHitsPanelProps = {
+  readonly state: AttachmentHitsState;
+  readonly pinned: AttachmentMatch | null;
+};
+```
+
+**Responsibilities & Constraints**
+- タブの列は常に出し、「本文」のタブは常にある。「添付ファイルの一致」のタブは状態で変える
+
+  | 状態 | 「添付ファイルの一致」のタブ | タブを開いたときの内容 (`AttachmentHitsPanel`) |
   |---|---|---|
-  | `loading` | 何も出さない (多くの行は添付ヒットが無く、読み込み中の表示がちらつくため) | 小さな読み込み中の表示 |
-  | `loaded` で 0 件 | 何も出さない | 何も出さない (2.5) |
-  | `loaded` で 1 件以上 | サーバの順で先頭 1 件を開き、残りは「ほかに N 件」で開閉する (1.4)。「添付ファイル」のときも同じ (1.5) | 先頭 1 件を最初に示し、残りの件にも到達できるようにする (2.4)。行で選んだ添付ヒット (`focusedAttachmentHitAtom`) があれば、それを最初に示す (1.3) |
-  | `failed` | 「添付ファイルの一致を確認できませんでした」と再試行の操作を 1 行で出す (1.8) | 同じ文と再試行の操作 |
-  | `unavailable` | 何も出さない | 何も出さない |
+  | `loading` | 読み込み中の印を付け、選べない (`aria-disabled`) (2.6) | — |
+  | `loaded` で 0 件 / `unavailable` | 出さない (2.5) | — |
+  | `loaded` で 1 件以上 | 数を付ける (1.4 と同じ示し方) (2.1) | 添付ファイルごとに `AttachmentHitItem`。`pinned` を先頭に、残りはサーバの順 (2.4 / 2.9) |
+  | `failed` | 警告のアイコンを付ける (2.7) | 「添付ファイルの一致を確認できませんでした」と再試行の操作 (2.7) |
 
-- 行の中の添付ヒットを押すと、`focusedAttachmentHitAtom` にその添付ヒットを入れる。押した操作は行全体のクリックにも伝わるので、行のページが選ばれる (既存の動き)。再試行の操作は行のクリックに伝えない
-- `AttachmentHitItem` は、ファイル形式のアイコン (`fileFormatIcon(fileFormat)`)、`originalName`、位置 (`formatAttachmentHitLocation(fileFormat, label)`)、プレビューでは大きさ、一致した部分の抜粋 (`SnippetSegments`)、添付を開く操作を出す
-- 添付を開く操作は `/attachment/<attachmentId>` を新しいタブで開く (2.3)。行の中では、開く操作は行のクリックに伝えない
+- 開いているタブは、`attachmentPreviewFocusAtom` の `pageId` が自分のページならその `tab`、違えば `defaultTab`。「添付ファイルの一致」が開くはずなのにタブを出さない状態 (0 件・`unavailable`) なら、本文を出す
+- 本文は、「添付ファイルの一致」を開いている間も外さず、隠すだけにする (本文の読み込みと `useKeywordRescroll` を作り直さないため)
+- タブの列は、タブが出たり消えたりしても高さが変わらないので、取得の前後で本文の位置がずれない
+
+#### AttachmentHitsModal
+
+| Field | Detail |
+|-------|--------|
+| Intent | lg 未満で、1 ページの添付の一致を GROWI のモーダルで見せる |
+| Requirements | 2.8, 2.9 |
+
+```typescript
+type AttachmentHitsModalProps = { readonly context: AttachmentHitsContext };
+```
+- `attachmentHitsModalAtom` が null でないときに開く reactstrap の `Modal`。見出しは「添付ファイルの一致」と数、本文はページのパスと名前 (ページへのリンク)、続けて `AttachmentHitsPanel`。いいね・ブックマークなどのページの操作は置かない
+- 添付ヒットは `useAttachmentHits(context, page.data._id)` で取る。`pinned` は atom のものを使う
+
+#### AttachmentResultList / AttachmentResultRow
+
+| Field | Detail |
+|-------|--------|
+| Intent | 「添付ファイルのみ」で、一致した添付ファイルを 1 件ずつ 1 行で出す |
+| Requirements | 1.5, 1.10, 2.9, 3.4 |
+
+```typescript
+type AttachmentResultListProps = {
+  readonly pages: IPageWithSearchMeta[];
+  readonly scrollElement: HTMLElement | null;
+  readonly selectedPageId: string | undefined;
+  readonly onPageSelected: (page: IPageWithSearchMeta) => void;
+};
+```
+
+**Responsibilities & Constraints**
+- `toAttachmentRows(pages)` の行を、既存の一覧と同じく `@tanstack/react-virtual` で見えている行と前後 5 行だけ描く。行の選択のチェックボックスとページの操作は無い (1.10)
+- 行 (`AttachmentResultRow`) は、ファイル形式のアイコン、`FileNameWithExtension` (長い名前は拡張子の前を省略する)、位置 (`formatAttachmentHitLocation`) と「ほか N か所」、ファイルサイズ、抜粋 2 行 (`SnippetSegments`。`snippets` が空なら「ファイル名だけが一致しました」)、「添付先:」と親ページのパスと名前を出す (1.5)
+- 行を押したときの動きは Flow 2 のとおり。強調する行も Flow 2 のとおり
+- ページの本文の冒頭の取得 (`useSWRxPageInfoForList`) はしない (行にページの抜粋を出さないため)
+
+#### AttachmentHitItem / SnippetSegments / FileNameWithExtension
+
+```typescript
+type AttachmentHitItemProps = { readonly match: AttachmentMatch };
+```
+- `AttachmentHitItem` は、ファイル形式のアイコン (`fileFormatIcon(fileFormat)`)、`FileNameWithExtension`、位置 (`formatAttachmentHitLocation(fileFormat, label)`) と「ほか N か所」、大きさ、添付を開く操作、抜粋 (`SnippetSegments`。空なら「ファイル名だけが一致しました」) を出す (2.2)
+- 添付を開く操作は `/attachment/<attachmentId>` を新しいタブで開く (2.3)
 - `SnippetSegments` は `ISnippetSegment[]` を React のテキストとして描き、`highlighted` の区間を `<mark>` で囲む。`dangerouslySetInnerHTML` は使わない
-- `formatAttachmentHitLocation`: PDF は「p.{n}」、PPTX は「スライド {n}」(i18n)、XLSX はシート名をそのまま、それ以外と `label` が null のときは何も出さない
+- `FileNameWithExtension` は `splitFileName(originalName)` で拡張子を分け、拡張子の前だけを省略する
+- `formatAttachmentHitLocation`: PDF は「p.{n}」、PPTX は「スライド {n}」(i18n)、XLSX は「シート「{label}」」(i18n)、それ以外と `label` が null のときは何も出さない
 - `fileFormatIcon`: PDF・表計算・スライド・文書・テキスト・その他の 6 種類のアイコン名を返す。分からない MIME は「その他」
-- 見た目 (形・置き場所・開閉の操作の形) は「見た目の決定」の節で決める
 
 ### 添付ファイル一覧
 
@@ -751,7 +1015,7 @@ type AttachmentRebuildOptionProps = {
 ```
 
 **Responsibilities & Constraints**
-- 状態の移り方は Flow 3 のとおり。`pageFailed` と、`pagePhase` の後の `attachmentFailed` では通知しない。`attachmentPhase` での `attachmentFailed` で `toastError` を出す
+- 状態の移り方は Flow 4 のとおり。`pageFailed` と、`pagePhase` の後の `attachmentFailed` では通知しない。`attachmentPhase` での `attachmentFailed` で `toastError` を出す
 - `ElasticsearchManagement` は、設定の取得 API (`useSWRxAttachmentSearchConfig`) の `isAttachmentFullTextSearchEnabled` が true のときだけ `extraContent` に `AttachmentRebuildOption` を出し、`includeAttachments` の初期値を true にする (6.1 / 6.3)。作り直しの操作は、`includeAttachments` なら `useAttachmentRebuild().start`、そうでなければ既存の `rebuildIndices` を呼ぶ。押せる条件は `isRebuildEnabled && !isRunning`
 - `AttachmentRebuildOption` は、`attachmentPhase` と `completed` で添付の段階の処理済み件数と総件数を出す (6.2)。`failed` では失敗の表示、`busyElsewhere` では「作り直しが進行中です」を出す (6.4 / 6.5)
 
@@ -765,15 +1029,31 @@ type AttachmentRebuildOptionProps = {
 - Subscribed events: 上の 5 つ。`useAdminSocket` の socket で受け、hook が外れるときに外す
 - Ordering / delivery guarantees: 上流はページの段階の後に添付の段階を行う。ページの段階が失敗すると、`RebuildingFailed` の後に `AttachmentRebuildingFailed` が届く
 
+
 ## 見た目の決定
 
-見た目の形と置き場所は、Claude Design で案を作って選び、決まったものをこの節に書き足す。決める対象は次のとおりで、どの案でも上の部品の境目・状態・取得の方法は変わらない。
+検索結果画面の見た目は、Claude Design の画面案 (https://claude.ai/artifact/9GVGL3GkecTyL4CRnuwPrW) の page「improvement」のボードを正とする。細かな寸法と色はボードを見て合わせ、この節には部品の形と置き場所の決定だけを書く。
 
-- 行の中の添付の一致の形 (1 件を開き、残りを畳む操作の形)
-- 右側のプレビューでの添付の一致の形と置き場所 (`headerContent` の中での並べ方。読み込み中・失敗の表示を含む)
-- 検索対象の切り替えの形と置き場所 (検索条件の欄の近く)
-- 添付ファイル一覧の再抽出ボタンの形 (`additionalActions` の中)
-- 管理画面の設定の区画 (編集できるとき・環境変数で固定されているとき)、添付を含む作り直しの選択と進み具合、抽出の失敗の表
+| ボード | 決めたこと |
+|---|---|
+| 「すべて」の Desktop | 検索条件の欄の操作の列の先頭に「検索対象: すべて」のドロップダウン、続けて並べ替え・フィルター。行の抜粋の右に、添付のアイコンと数のボタン (強調の印付き)。プレビューはページの操作とパスの下に「本文」「添付ファイルの一致 N」のタブ。添付ファイルの一致は、添付ファイルごとに名前・位置・大きさ・「開く」・抜粋 |
+| Desktop：検索対象を添付ファイルにしたとき | 一覧は添付ファイルごとの行 (形式のアイコン、拡張子を残した名前、位置と「ほか N か所」と大きさ、抜粋 2 行、「添付先:」と親ページ)。見出しは「添付ファイルを関連度の高い順に表示」。一括削除の開閉は無い。プレビューは親ページで、「添付ファイルの一致」を開いた状態 |
+| Mobile (390px) | 検索対象のドロップダウンは 1 行の幅いっぱいの行。行には利用者の画像とページのメタ情報が無く、添付の一致ボタンは同じ位置 |
+| Mobile：検索結果をタップしたときのプレビュー | 添付の一致ボタンで開く GROWI のモーダル。見出し「添付ファイルの一致 N」と閉じる操作、ページのパスと名前、添付ファイルの一致の一覧。ページの操作は無い |
+| Mobile：検索対象を添付ファイルにしたとき | 添付ファイルごとの行。メタ情報はファイル名の下 |
+| 取得中と失敗の表示 | 行: 取得中は押せないボタン (添付のアイコンと読み込み中の印)、失敗は警告の色の「再試行」。プレビュー: 取得中は「添付ファイルの一致」のタブに読み込み中の印を付けて選べない、失敗はタブに警告のアイコンを付け、開くと理由と「再試行」 |
+
+数が上限に達したときの「N件以上」の文言は、言語ごとに次の形にする (`{{count}}` に数を入れる)。ボタンもタブの数も同じ文言を使う。
+
+| 言語 | 文言 |
+|---|---|
+| ja_JP | `{{count}}件以上` |
+| en_US | `{{count}}+` |
+| fr_FR | `{{count}}+` |
+| ko_KR | `{{count}}개 이상` |
+| zh_CN | `{{count}}个以上` |
+
+添付ファイル一覧の再抽出ボタンと管理画面の区画は、既存の画面の部品と書き方に合わせる (画面案は作っていない)。
 
 ## Error Handling
 
@@ -781,7 +1061,7 @@ type AttachmentRebuildOptionProps = {
 
 | 失敗 | 画面の動き |
 |---|---|
-| 添付ヒットの取得の失敗 (500、通信の失敗) | その組の行とプレビューに「確認できませんでした」と再試行の操作。ページの一覧はそのまま (1.8) |
+| 添付ヒットの取得の失敗 (500、通信の失敗) | その組の行のボタンの位置に「再試行」、プレビューのタブに警告と、開くと理由と再試行。ページの一覧はそのまま (1.8 / 2.7) |
 | 添付ヒットの取得で 503 `feature_disabled` | 添付の表示を出さない。失敗として見せない |
 | 添付だけの検索の失敗 (`primaryResultIncomplete`、apiv1 の `{ ok: false }`、通信の失敗) | 既存の「続きを読み込めませんでした」と再試行の操作 |
 | 再抽出の 200 でファイルの抽出が失敗 | `kind` ごとの文を toast |
@@ -802,40 +1082,50 @@ type AttachmentRebuildOptionProps = {
 ### Unit Tests
 
 - `groupPageIdsForAttachmentHits`: 50 件のまとまりが 20・20・10 になる。2 つ目のまとまりを足しても 1 つ目の組が同じ。前のまとまりと重複するページは前の組だけに属する
+- `summarizeAttachmentHits` / `foldAttachmentHits`: 同じ添付ファイルの 3 か所が 1 件 (「ほか 2 か所」) になる。上限 5 件ちょうどで `isLowerBound` が true、4 件で false。1 つの添付ファイルの 5 か所で上限に届いたとき、数は 1 で `isLowerBound` が true。`pinned` が先頭に来る。`pinned` が添付ヒットに無いとき先頭に足され、数に含まれる
+- `toAttachmentRows`: 項目の順、各項目の中は添付ファイルの最初の添付ヒットの順。添付ヒットの無い項目は行を作らない
 - `getAttachmentSearchInfiniteKey` / `mergeInfiniteAttachmentSearchResult`: `hitsCount < limit` で次のキーが null、`isReachingEnd` が true。`total` が null でも、最初のまとまりで終わりと判定しない。重複するページを 1 つにする
-- `attachmentRebuildReducer`: Flow 3 の各移り方。ページの段階の失敗の後の `attachmentFailed` で通知しない。409 の後、終わりのイベントで `idle` に戻る
+- `attachmentRebuildReducer`: Flow 4 の各移り方。ページの段階の失敗の後の `attachmentFailed` で通知しない。409 の後、終わりのイベントで `idle` に戻る
 - `validateConfigForm` / `buildConfigUpdate` / `shouldShowReindexGuidance`: 範囲の境目、トークンの入力欄が空なら `extractorToken` を含めない、URI の空は null、案内は空から設定したときだけ
-- `formatAttachmentHitLocation` / `fileFormatIcon`: 形式ごとの出力、`label` が null のとき
+- `formatAttachmentHitLocation` / `fileFormatIcon` / `splitFileName`: 形式ごとの出力、`label` が null のとき、拡張子の無い名前・ドットで始まる名前
 
 ### Hook / Component Tests
 
-- `useAttachmentHits`: 同じ組の 2 行で要求が 1 回。500 で `failed`、`retry` で取り直す。503 で `unavailable`。検索語を変えると前の応答を使わない。`inline` は要求を出さない
+- `useAttachmentHits`: 同じ組の 2 行で要求が 1 回。500 で `failed`、`retry` で取り直す。503 で `unavailable`。検索語を変えると前の応答を使わない
 - `useSWRINFxAttachmentSearch`: `primaryResultIncomplete` のまとまりがエラーになり、読み直しで取り直される。`q` が 1 回だけ encode されて届く
-- `AttachmentHitsInRow` / `AttachmentHitsInPreview`: 状態ごとの表示 (上の表)。添付ヒットを押すとプレビューでその添付ヒットが最初に示される。抜粋の `<script>` が要素にならない
-- `SearchPage`: 機能が無効なら切り替えが出ず、`/search/attachments` を呼ばない。「添付ファイル」に切り替えると `facet=attachments` で検索し、件数を出さず、並べ替えを出さない。ページ検索で一覧が添付ヒットの取得を待たずに出る
+- `AttachmentMatchButton`: 状態ごとの表示 (上の表)。上限に達したとき「N件以上」の文言。lg 以上で押すとプレビューが「添付ファイルの一致」を開く。lg 未満で押すとモーダルが開く。再試行を押しても行が選ばれない。ボタンの有無で行の高さが変わらない (行の DOM の高さではなく、抜粋の横に置かれていることを確かめる)
+- `AttachmentPreviewTabs`: 状態ごとのタブ (上の表)。取得中のタブは選べない。0 件でタブが無い。失敗のタブを開くと再試行がある。本文を開いても「添付ファイルの一致」を開いても本文の要素が外れない。`pinned` の添付ファイルが先頭。抜粋の `<script>` が要素にならない
+- `AttachmentHitsModal`: ページのパスと名前と添付の一致を出し、ページの操作が無い
+- `AttachmentResultList`: 添付ファイルごとの行、「ほか N か所」、「ファイル名だけが一致しました」、拡張子を残した名前。チェックボックスが無い。lg 以上で行を押すと親ページが選ばれ、その添付ファイルが先頭。lg 未満で行を押すとモーダル
+- `SearchPage`: 既定が「すべて」。機能が無効ならドロップダウンが出ず、`/search/attachments` を呼ばない。「ページのみ」で `/search/attachments` を呼ばない。「すべて」と「ページのみ」の切り替えでプレビューの選択が残る。「添付ファイルのみ」に切り替えると `facet=attachments` で検索し、件数を出さず、並べ替えが選べず、一括操作が無い。「すべて」で一覧が添付ヒットの取得を待たずに出る
+- `SearchControl` / `SortControl` / `PageListItemL` / `SearchResultContent` / `SearchPageBase`: 差し込み口を渡さないとき、今と同じ表示になる (既存のテストが通る)
 - `ReextractButton`: 機能が無効・ゲスト・読み取り専用で出ない。`kind` とコードごとの toast。処理中は押せない
 - `AttachmentSearchSettings`: 環境変数で固定なら読み取り専用で保存が無い。誤りで保存が押せない。トークンが空なら送らない。案内の表示
 - `ElasticsearchManagement`: 添付を含む作り直しで、`FinishAddPage` の後も押せず、`FinishAddAttachment` で押せる。409 で進行中の表示。ページの段階の失敗で toast が 1 回
 
 ### E2E
 
-- ページ検索で添付ヒットが行とプレビューに出て、添付を開ける
-- 「添付ファイル」に切り替えると、本文が一致しないページが添付の一致付きで出る
+- 「すべて」で添付の一致ボタンが行に出て、押すとプレビューの「添付ファイルの一致」が開き、添付を開ける
+- 「添付ファイルのみ」に切り替えると、本文が一致しないページの添付が添付ファイルごとの行で出て、行を選ぶと親ページのプレビューでその添付ファイルが先頭に出る
+- lg 未満で添付の一致ボタンを押すと、モーダルで添付の一致が出る
 - 管理画面で添付を含む作り直しが最後まで進み、完了が表示される
 
 ## Security Considerations
 
 - 抜粋は `ISnippetSegment[]` をテキストとして描く。添付の本文に HTML が含まれていても要素にならない
+- 添付ファイルの名前は `title` 属性とテキストとして出し、HTML として描かない
 - トークンの値は画面に出さず、SSR prop にも atom にも入れない
 - 添付ヒットの権限は上流がページ ID ごとに毎回確かめる。画面が送るページ ID は信用されない前提で、画面側では権限の判定をしない
 
 ## Performance & Scalability
 
 - ページ検索の表示は添付ヒットの取得を待たない。添付ヒットは 20 ページ分で p95 36.5〜42.3ms (上流 research.md 8.7)
-- 要求の数: 描画された行の組の数だけ。読み込みのまとまり 1 つ (50 件) を最後までスクロールしても 3 回。回数の上限 (ログイン利用者は 1 分 500 回) に、スクロールで届くことは無い
+- 要求の数 (「すべて」): 描画された行の組の数だけ。読み込みのまとまり 1 つ (50 件) を最後までスクロールしても 3 回。回数の上限 (ログイン利用者は 1 分 500 回) に、スクロールで届くことは無い
+- 要求の数 (「添付ファイルのみ」): 選んだページの組だけ。行を選び替えても、同じ組の中なら要求は増えない
 - 行が描画し直されても、SWR の値を使い回して取り直さない (`revalidateIfStale: false`)
-- 「添付ファイル」のときは、ページ自身が一致しなかった行 (抜粋が無い行) のために、既存の `useSWRxPageInfoForList` が本文の冒頭を取る。ページ自身も一致した行は、抜粋とブックマーク数がサーバから届くので要求しない (上流 Req 9.8)。読み込んだページが増えるたびにその一覧で要求が出るので、件数が多いときの重さを実装時に確かめる
+- 「添付ファイルのみ」の一覧は、ページの本文の冒頭 (`useSWRxPageInfoForList`) を取らない
 
 ## Open Questions / Risks
 
-1. **`PageListItemL` の高さ**: 行の中に添付の一致を足すと、行の高さが取得の後に変わる。一覧は描画後に高さを測り直すので並びは崩れないが、スクロール中に行が伸びる見え方を見た目の案で確かめる
+1. **添付の一致ボタンの幅**: 「N件以上」の言語ではボタンが横に伸び、抜粋の幅が狭くなる。行の高さは抜粋の 2 行で決まるので変わらないが、抜粋の見える文字が減る。実装の後に画面で確かめる
+2. **「添付ファイルのみ」の並び**: 上流は添付ヒットを親ページごとにまとめて返すので、ある親ページの下位の添付ファイルが、次の親ページの最上位の添付ファイルより前に並ぶ。見出しは「関連度の高い順」としているが、厳密な添付ファイルごとの点数の順ではない (research.md 7.4)
