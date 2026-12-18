@@ -8,7 +8,7 @@
 
 ### スコープ
 
-- **In**: 既存 SearchPage / PageAttachmentList / ElasticsearchManagement への拡張。新規コンポーネント群 (右ペインの添付ヒット表示 / `AttachmentSubEntry` / 検索対象の切り替え / `ReextractButton` / `AttachmentSearchSettings` / `AttachmentExtractionFailures` / `RebuildWithAttachmentsCheckbox`) と SWR hooks を feature module 配下に集約。機能無効時の UI 完全隠蔽。
+- **In**: 既存 SearchPage / PageAttachmentList / ElasticsearchManagement への拡張。新規コンポーネント群 (一覧の行の添付の一致ボタン / 右ペインとモーダルの添付ヒット表示 / 添付ファイルごとの一覧 / 検索対象の切り替え / `ReextractButton` / `AttachmentSearchSettings` / `AttachmentExtractionFailures` / `RebuildWithAttachmentsCheckbox`) と SWR hooks を feature module 配下に集約。機能無効時の UI 完全隠蔽。
 - **Out**: apiv3 エンドポイント実装、ES 連携、Config 永続化 (上流 `attachment-search-indexing` 責務)。抽出サービス本体 (`attachment-search-text-extractor` 責務)。添付ビューア本体の変更、PDF インラインプレビュー、形式別詳細ファセット、抽出テキストの全文プレビュー表示、選択的再インデックス UI。
 
 詳細は [brief.md](./brief.md) を参照。
@@ -17,7 +17,7 @@
 
 本 spec は GROWI の添付ファイル全文検索機能のクライアント側 UI 層を担う。上流 `attachment-search-indexing` spec が提供する検索 API (ページ検索の結果のページに添付ヒットを返す `GET /_api/v3/search/attachments` と、添付だけを対象にした検索 `GET /_api/search?facet=attachments`。添付ヒットの形は `IPageWithSearchMeta.meta.attachmentHits[]`) と admin 系 apiv3 エンドポイントを消費し、エンドユーザ検索体験と管理者運用体験を完結させる。
 
-UI 拡張は 3 領域に分かれる。第 1 に検索結果画面で、左ペイン Page カード内の「添付サブエントリ」と右ペインプレビューでの添付ヒットの表示、および検索の対象を「ページ」と「添付ファイル」で切り替える選択肢を提供する。既定はページ検索で、ページの一覧を先に表示し、表示中のページの添付ヒットを後から取得して付け足す。ページと添付の点数を混ぜた順位は扱わない。第 2 に添付ファイル一覧モーダルで、各添付行に「再抽出」ボタンを追加し、成功/失敗を toast でフィードバックする。第 3 に管理画面 (`ElasticsearchManagement`) で、抽出サービスの接続先 URI と limits を編集するフォーム、rebuildIndex の「添付も対象にする」チェックボックス、抽出失敗可視化パネルを追加する。なお、機能の有効/無効を表す独立したトグルは**提供しない**。機能の有効化判定は上流 spec で「ES 有効 AND `extractorUri` 設定済み AND `extractorToken` 設定済み」の算出値として導出され、UI には SSR prop (`searchConfig.isAttachmentFullTextSearchEnabled: boolean`) として供給される。soft-disable (緊急停止) は管理者が URI を空文字にクリアして保存するか、トークンを削除することで実現する。
+UI 拡張は 3 領域に分かれる。第 1 に検索結果画面で、一覧の各ページの行に付ける添付の一致ボタンと、右ペインのプレビュー (lg 未満ではモーダル) での添付ヒットの表示、添付ファイルごとの一覧、および検索の対象を「すべて」「ページのみ」「添付ファイルのみ」で切り替える選択肢を提供する。既定は「すべて」で、ページの一覧を先に表示し、表示中のページの添付ヒットを後から取得して付け足す。ページと添付の点数を混ぜた順位は扱わない。第 2 に添付ファイル一覧モーダルで、各添付行に「再抽出」ボタンを追加し、成功/失敗を toast でフィードバックする。第 3 に管理画面 (`ElasticsearchManagement`) で、抽出サービスの接続先 URI と limits を編集するフォーム、rebuildIndex の「添付も対象にする」チェックボックス、抽出失敗可視化パネルを追加する。なお、機能の有効/無効を表す独立したトグルは**提供しない**。機能の有効化判定は上流 spec で「ES 有効 AND `extractorUri` 設定済み AND `extractorToken` 設定済み」の算出値として導出され、UI には SSR prop (`searchConfig.isAttachmentFullTextSearchEnabled: boolean`) として供給される。soft-disable (緊急停止) は管理者が URI を空文字にクリアして保存するか、トークンを削除することで実現する。
 
 本 spec は上流 (`attachment-search-indexing`) が定めた型と API 契約に UI を**追従させる**責務に限定する。したがって上流の API 応答形状・Config キー名・進捗通知イベント名の変更は本 spec の Revalidation Trigger となる。
 
@@ -56,47 +56,54 @@ UI 拡張は 3 領域に分かれる。第 1 に検索結果画面で、左ペ�
 
 ## Requirements
 
-### Requirement 1: 検索結果リスト (左ペイン) の Page 集約と添付サブエントリ
+### Requirement 1: 検索結果リスト (左ペイン) の添付の一致
 <!-- derived from umbrella R5.1〜R5.5 -->
 
-**Objective:** As a GROWI 利用者, I want 検索結果で添付ヒットが属する親ページの下に集約表示されること, so that ページ中心のナビゲーションを維持したまま添付マッチを把握できる
+**Objective:** As a GROWI 利用者, I want 検索結果の各ページに、添付ファイルにも一致したことと一致した数が分かる印が付くこと, so that ページ中心のナビゲーションを維持したまま添付の一致に気付き、たどれる
 
 #### Acceptance Criteria
 
-1. When 検索クエリが実行される, the 検索結果リスト shall 結果を親ページ単位に集約し、各ページを 1 枚の Page カードとして左ペインに表示する <!-- derived from umbrella R5.1 -->
-2. When Page 本文ヒットに加えて 1 件以上の添付ヒットが当該ページに存在する, the 検索結果リスト shall Page カード内に「この添付にもマッチ」サブエントリを表示し、添付ファイル名、ファイル形式アイコン、`label`、マッチスニペットを含める <!-- derived from umbrella R5.2 -->
-3. When 添付サブエントリがクリックされる, the 検索結果リスト shall 対象ページを選択状態にし、右ペインに当該添付ヒットを反映したプレビューを表示する <!-- derived from umbrella R5.3 -->
-4. Where 同一ページに添付ヒットが 2 件以上存在する, the 検索結果リスト shall 関連度最上位の 1 件を展開表示し、残りを折りたたみで切替可能にする <!-- derived from umbrella R5.4 -->
-5. While 検索の対象に「添付ファイル」が選ばれている, the 検索結果リスト shall 本文が一致せず添付だけが一致したページも Page カードとして結果に含め、添付サブエントリを展開表示する <!-- derived from umbrella R5.5 -->
-6. When 検索の対象が「ページ」でページ検索の結果を受け取る, the 検索結果リスト shall 添付ヒットの取得を待たずにページの一覧を表示し、表示中のページの添付ヒットを後から取得して、届いたページの Page カードに添付サブエントリとして付け足す
+1. When 検索の対象が「すべて」または「ページのみ」で検索クエリが実行される, the 検索結果リスト shall 結果を親ページ単位に 1 行ずつ表示する <!-- derived from umbrella R5.1 -->
+2. When 当該ページに 1 件以上の添付ヒットが存在する, the 検索結果リスト shall 行の本文の抜粋の横に、添付のアイコンと一致した添付ファイルの数を強調の印付きで示すボタン (以下「添付の一致ボタン」) を表示し、一致した添付ファイルの名前を補助の情報として示す。ボタンの有無で行の高さを変えない <!-- derived from umbrella R5.2 -->
+3. When 画面幅が lg 以上で添付の一致ボタンが押される, the 検索結果リスト shall 当該ページを選択状態にし、右ペインのプレビューで添付ファイルの一致を開いた状態にする <!-- derived from umbrella R5.3 -->
+4. The 検索結果リスト shall 添付の一致ボタンの数を、一致した添付ファイルの数として数え、同じ添付ファイルの中の複数の一致箇所を 1 件と数える <!-- derived from umbrella R5.4 -->
+5. While 検索の対象に「添付ファイルのみ」が選ばれている, the 検索結果リスト shall 一致した添付ファイルを 1 件ずつ 1 行で表示し、各行にファイル形式のアイコン、ファイル名 (省略するときも拡張子を残す)、位置 (`label`) とファイルサイズ、一致した部分の抜粋 (2 行。ファイル名だけが一致したときはその旨)、添付先のページのパスと名前を含める。同じ添付ファイルの複数の一致箇所は 1 行にまとめ、最上位の箇所の位置と抜粋に、ほかの箇所の数を添える <!-- derived from umbrella R5.5 -->
+6. When 検索の対象が「すべて」でページ検索の結果を受け取る, the 検索結果リスト shall 添付ヒットの取得を待たずにページの一覧を表示し、表示中のページの添付ヒットを後から取得して、届いたページの行に添付の一致ボタンとして付け足す
 7. When 検索結果の続き (2 ページ目以降) を読み込む, the 検索結果リスト shall 新しく表示したページについても、1 ページ目と同じ方法で添付ヒットを取得して付け足す
-8. If 添付ヒットの取得に失敗する, the 検索結果リスト shall ページの一覧を表示したまま、添付ヒットを取得できなかったことを、添付ヒットが無い場合と区別できる形で示す
+8. If 添付ヒットの取得に失敗する, the 検索結果リスト shall ページの一覧を表示したまま、添付の一致ボタンの位置に再試行の操作を出し、添付ヒットを取得できなかったことを、添付ヒットが無い場合と区別できる形で示す
+9. While 当該ページの添付ヒットを取得中である, the 検索結果リスト shall 添付の一致ボタンの位置に、押せない状態で取得中であることを示す。取得が終わっても行の高さを変えない
+10. While 検索の対象に「添付ファイルのみ」が選ばれている, the 検索結果リスト shall 行の選択のチェックボックスと、選択したページへの一括操作を表示しない
 
-### Requirement 2: 検索結果プレビュー (右ペイン) の添付ヒット表示
+### Requirement 2: 検索結果プレビュー (右ペイン) とモーダルの添付ヒット表示
 <!-- derived from umbrella R6.1〜R6.5 -->
 
 **Objective:** As a GROWI 利用者, I want ページ選択時にどの添付でマッチしたかをプレビューで確認したい, so that マッチ箇所に素早く到達できる
 
 #### Acceptance Criteria
 
-1. When 左ペインで添付ヒットを持つページが選択される, the 検索結果プレビュー shall 右ペインプレビューに当該ページの添付ヒットを表示する <!-- derived from umbrella R6.1 -->
+1. When 左ペインで添付ヒットを持つページが選択される, the 検索結果プレビュー shall 本文とは別の「添付ファイルの一致」の表示 (タブ) に、一致した添付ファイルの数とともに当該ページの添付ヒットを表示する <!-- derived from umbrella R6.1 -->
 2. The 検索結果プレビュー shall 各添付ヒットについて、添付ファイル名、ファイル形式、ファイルサイズ、`label`、マッチスニペット、および添付本体を開く手段を示す <!-- derived from umbrella R6.2 -->
 3. When 添付本体を開く操作が行われる, the 検索結果プレビュー shall 既存の添付ビューアで当該添付本体を開く <!-- derived from umbrella R6.3 -->
 4. Where 選択ページに添付ヒットが 2 件以上存在する, the 検索結果プレビュー shall 関連度最上位の添付ヒットを最初に示し、残りの添付ヒットにも到達できるようにする <!-- derived from umbrella R6.4 -->
-5. Where 選択ページに添付ヒットが存在しない, the 検索結果プレビュー shall 添付ヒットの表示を出さない <!-- derived from umbrella R6.5 -->
+5. Where 選択ページに添付ヒットが存在しない, the 検索結果プレビュー shall 「添付ファイルの一致」の表示を出さない <!-- derived from umbrella R6.5 -->
+6. While 選択ページの添付ヒットを取得中である, the 検索結果プレビュー shall 「添付ファイルの一致」の表示を選べない状態で出し、取得中であることを示す
+7. If 選択ページの添付ヒットの取得に失敗する, the 検索結果プレビュー shall 「添付ファイルの一致」の表示に失敗したことを示し、開いたときに理由と再試行の操作を示す
+8. When 画面幅が lg 未満で添付の一致ボタンが押される, the 検索結果画面 shall 当該ページのパスと名前、および当該ページの添付ヒットだけを、ページの操作 (いいね・ブックマークなど) を持たない GROWI のモーダルで表示する。各添付ヒットの内容は 2.2 と同じにする
+9. When 検索の対象が「添付ファイルのみ」で添付ファイルの行が選択される, the 検索結果画面 shall 画面幅が lg 以上なら添付先のページのプレビューを「添付ファイルの一致」を開いた状態で表示し、lg 未満なら 2.8 のモーダルを表示する。いずれも選んだ添付ファイルの一致を最初に示す
 
 ### Requirement 3: 検索対象の切り替え
 <!-- derived from umbrella R7.1〜R7.5 -->
 
-**Objective:** As a GROWI 利用者, I want 検索の対象を「ページ」と「添付ファイル」で切り替えられること, so that 本文が一致しないページの添付も探せ、ふだんはページ検索をそのまま使える
+**Objective:** As a GROWI 利用者, I want 検索の対象を「すべて」「ページのみ」「添付ファイルのみ」で切り替えられること, so that 本文が一致しないページの添付も探せ、ふだんはページ検索をそのまま使える
 
 #### Acceptance Criteria
 
-1. The 検索結果画面 shall 検索の対象を「ページ」と「添付ファイル」で切り替える選択肢を表示する <!-- derived from umbrella R7.1 -->
-2. The 検索結果画面 shall 「ページ」を既定の検索対象にする <!-- derived from umbrella R7.2 -->
-3. While 「ページ」が選ばれている, the 検索結果画面 shall 従来のページ検索の結果を、従来の並べ替え・件数の表示・続きの読み込みとともに表示し、各ページの添付ヒットを補足として付け足す (Requirement 1) <!-- derived from umbrella R7.3 -->
-4. While 「添付ファイル」が選ばれている, the 検索結果画面 shall 添付ヒットのみを親ページ情報と `label` 付きで表示する <!-- derived from umbrella R7.4 -->
+1. The 検索結果画面 shall 検索条件の欄に、検索の対象を「すべて」「ページのみ」「添付ファイルのみ」から 1 つ選ぶドロップダウンを、選んでいる対象の名前とともに表示する。画面幅が lg 未満では、このドロップダウンを 1 行の幅いっぱいに置き、名前が長くてもほかの操作を押し出さない <!-- derived from umbrella R7.1 -->
+2. The 検索結果画面 shall 「すべて」を既定の検索対象にする <!-- derived from umbrella R7.2 -->
+3. While 「すべて」が選ばれている, the 検索結果画面 shall 従来のページ検索の結果を、従来の並べ替え・件数の表示・続きの読み込みとともに表示し、各ページの添付ヒットを補足として付け足す (Requirement 1) <!-- derived from umbrella R7.3 -->
+4. While 「添付ファイルのみ」が選ばれている, the 検索結果画面 shall 添付ヒットのみを添付ファイルごとに、親ページ情報と `label` 付きで表示する (Requirement 1.5)。並べ替えの操作は選べない状態にし、件数の代わりに関連度の高い順に表示していることを示す <!-- derived from umbrella R7.4 -->
 5. Where 機能が無効化されている (URI 未設定または空である場合を含む、SSR prop `isAttachmentFullTextSearchEnabled` が false の状態), the 検索結果画面 shall 検索対象の切り替えを表示せず、添付ヒットの取得も行わない <!-- derived from umbrella R7.5 -->
+6. While 「ページのみ」が選ばれている, the 検索結果画面 shall 従来のページ検索の結果を従来どおりに表示し、添付ヒットを取得しない
 
 ### Requirement 4: 添付ファイル一覧モーダルの個別再抽出 UI
 <!-- derived from umbrella R11.1, R11.3, R11.4, R11.5 -->
