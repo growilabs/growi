@@ -595,8 +595,9 @@ class ElasticsearchDelegator
   // after a reconnect cannot mark the new cluster as synced.
   private async syncAuditlogMapping(): Promise<void> {
     const { client } = this;
+    let addedFields: string[];
     try {
-      await syncAuditlogMappingForClient(
+      addedFields = await syncAuditlogMappingForClient(
         client,
         this.elasticsearchVersion,
         this.auditlogIndexName,
@@ -609,6 +610,25 @@ class ElasticsearchDelegator
     }
     if (client === this.client) {
       this.isAuditlogMappingSynced = true;
+    }
+    if (addedFields.length > 0) {
+      await this.flagAuditlogRebuildForAddedFields(addedFields);
+    }
+  }
+
+  // Documents indexed before these fields existed lack them until a rebuild,
+  // so the admin is prompted to rebuild via the unsynced flag.
+  private async flagAuditlogRebuildForAddedFields(
+    addedFields: string[],
+  ): Promise<void> {
+    logger.warn(
+      `Auditlog index gained mapped field(s) [${addedFields.join(', ')}]; existing documents need a rebuild to carry them.`,
+    );
+    try {
+      await AuditlogEsSyncStatus.setUnsynced(true);
+    } catch (err) {
+      // The mapping itself is in place, so live sync can proceed without the flag.
+      logger.error('Failed to flag auditlog index for rebuild', err);
     }
   }
 

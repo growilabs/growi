@@ -647,6 +647,57 @@ describe('ElasticsearchDelegator', () => {
         index: 'auditlogs',
       });
     });
+
+    describe('when the existing index predates a mapped field', () => {
+      const givenExistingProperties = (
+        properties: Record<string, { type: 'keyword' }>,
+      ) => {
+        mockES8Client.indices.getMapping.mockResolvedValue({
+          auditlogs: { mappings: { properties } },
+        });
+      };
+
+      beforeEach(() => {
+        givenIndexState({
+          tmpExists: false,
+          indexExists: true,
+          aliasExists: true,
+        });
+      });
+
+      // Documents indexed before the field existed never carry it, so only a
+      // rebuild makes them findable by it.
+      it('flags the auditlog index as needing a rebuild', async () => {
+        givenExistingProperties({ username: { type: 'keyword' } });
+
+        await delegator.normalizeAuditlogIndices();
+
+        expect(AuditlogEsSyncStatus.setUnsynced).toHaveBeenCalledWith(true);
+      });
+
+      it('does not flag the index when every mapped field already exists', async () => {
+        givenExistingProperties({
+          username: { type: 'keyword' },
+          endpoint: { type: 'keyword' },
+        });
+
+        await delegator.normalizeAuditlogIndices();
+
+        expect(AuditlogEsSyncStatus.setUnsynced).not.toHaveBeenCalled();
+      });
+
+      it('still completes the mapping sync when the flag cannot be saved', async () => {
+        givenExistingProperties({ username: { type: 'keyword' } });
+        vi.mocked(AuditlogEsSyncStatus.setUnsynced).mockRejectedValueOnce(
+          new Error('prisma unavailable'),
+        );
+
+        await expect(
+          delegator.normalizeAuditlogIndices(),
+        ).resolves.toBeUndefined();
+        expect(mockES8Client.indices.putMapping).toHaveBeenCalled();
+      });
+    });
   });
 
   describe('rebuildAuditlogIndex()', () => {
