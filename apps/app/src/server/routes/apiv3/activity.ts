@@ -311,6 +311,9 @@ export const setup = (crowi: Crowi): Router => {
    *       - name: searchFilter
    *         in: query
    *         required: false
+   *         description: >-
+   *           JSON-encoded object with the same shape as the `searchFilter`
+   *           of `POST /activity/list` (usernames, endpoints, actions, dates).
    *         schema:
    *           type: string
    *     responses:
@@ -401,6 +404,14 @@ export const setup = (crowi: Crowi): Router => {
    *                 properties:
    *                   usernames:
    *                     type: array
+   *                     items:
+   *                       type: string
+   *                   endpoints:
+   *                     type: array
+   *                     description: >-
+   *                       Endpoint path parts (without query string). Matches
+   *                       an activity whose endpoint path part equals any of
+   *                       them exactly (case-sensitive).
    *                     items:
    *                       type: string
    *                   actions:
