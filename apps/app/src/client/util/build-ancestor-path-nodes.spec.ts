@@ -41,13 +41,13 @@ describe('buildAncestorPathNodes', () => {
     });
   });
 
-  describe('when the unit count is 4 or more (truncated)', () => {
-    it('returns only the first ancestor and the immediate parent, with an ellipsis between them', () => {
+  describe('when the unit count is 4 or more at the base level', () => {
+    it('returns every ancestor as a link node, without an ellipsis', () => {
       const result = build('/A/B/C/D');
 
       expect(result.nodes).toEqual([
         { type: 'link', href: '/A', text: 'A' },
-        { type: 'ellipsis' },
+        { type: 'link', href: '/A/B', text: 'B' },
         { type: 'link', href: '/A/B/C', text: 'C' },
       ]);
       expect(result.fullPath).toBe('/A/B/C/D');
@@ -55,12 +55,12 @@ describe('buildAncestorPathNodes', () => {
   });
 
   describe('when a highlightedPath is provided and the chain lengths match', () => {
-    it("sets highlightedHtml only on surviving link nodes, reflecting each node's own highlight markup", () => {
+    it("sets highlightedHtml only on the link nodes that carry a highlight, reflecting each node's own markup", () => {
       const result = build('/A/B/C/D', '/A/B/<em>C</em>/D');
 
       expect(result.nodes).toEqual([
         { type: 'link', href: '/A', text: 'A' },
-        { type: 'ellipsis' },
+        { type: 'link', href: '/A/B', text: 'B' },
         {
           type: 'link',
           href: '/A/B/C',
@@ -94,7 +94,7 @@ describe('buildAncestorPathNodes', () => {
 
       expect(result.nodes).toEqual([
         { type: 'link', href: '/A', text: 'A' },
-        { type: 'ellipsis' },
+        { type: 'link', href: '/A/B', text: 'B' },
         { type: 'link', href: '/A/B/C', text: 'C' },
       ]);
     });
@@ -114,7 +114,7 @@ describe('buildAncestorPathNodes', () => {
           text: 'daily',
           highlightedHtml: "<em class='highlighted-keyword'>daily</em>",
         },
-        { type: 'ellipsis' },
+        { type: 'link', href: '/daily/2024', text: '2024' },
         { type: 'link', href: '/daily/2024/01', text: '01' },
       ]);
     });
@@ -126,11 +126,20 @@ describe('buildAncestorPathNodes', () => {
         path: '/A/B/C/D',
         level: 1,
         expected: [
+          { type: 'link', href: '/A', text: 'A' },
           { type: 'ellipsis' },
           { type: 'link', href: '/A/B/C', text: 'C' },
         ],
       },
-      { path: '/A/B/C/D', level: 2, expected: [{ type: 'ellipsis' }] },
+      {
+        path: '/A/B/C/D',
+        level: 2,
+        expected: [
+          { type: 'ellipsis' },
+          { type: 'link', href: '/A/B/C', text: 'C' },
+        ],
+      },
+      { path: '/A/B/C/D', level: 3, expected: [{ type: 'ellipsis' }] },
       {
         path: '/A/B/C',
         level: 1,
@@ -145,6 +154,7 @@ describe('buildAncestorPathNodes', () => {
         path: '/daily/2024/01/02',
         level: 1,
         expected: [
+          { type: 'link', href: '/daily', text: 'daily' },
           { type: 'ellipsis' },
           { type: 'link', href: '/daily/2024/01', text: '01' },
         ],
@@ -172,6 +182,66 @@ describe('buildAncestorPathNodes', () => {
           highlightedHtml: '<em>bar</em>',
         },
       ]);
+    });
+
+    describe('when the ellipsis comes after the 2nd ancestor', () => {
+      // Six ancestors a..f; fold order is c, d, e, b, a, f.
+      const path = '/a/b/c/d/e/f/leaf';
+      const a = { type: 'link', href: '/a', text: 'a' };
+      const b = { type: 'link', href: '/a/b', text: 'b' };
+      const d = { type: 'link', href: '/a/b/c/d', text: 'd' };
+      const e = { type: 'link', href: '/a/b/c/d/e', text: 'e' };
+      const f = { type: 'link', href: '/a/b/c/d/e/f', text: 'f' };
+
+      it.each([
+        { level: 1, expected: [a, b, { type: 'ellipsis' }, d, e, f] },
+        { level: 2, expected: [a, b, { type: 'ellipsis' }, e, f] },
+        { level: 3, expected: [a, b, { type: 'ellipsis' }, f] },
+      ])('links each survivor to its own ancestor at level $level', ({
+        level,
+        expected,
+      }) => {
+        const result = build(path, null, level);
+
+        expect(result.nodes).toEqual(expected);
+      });
+
+      it.each([
+        {
+          level: 1,
+          expected: [
+            a,
+            b,
+            { type: 'ellipsis' },
+            d,
+            { ...e, highlightedHtml: '<em>e</em>' },
+            f,
+          ],
+        },
+        {
+          level: 2,
+          expected: [
+            a,
+            b,
+            { type: 'ellipsis' },
+            { ...e, highlightedHtml: '<em>e</em>' },
+            f,
+          ],
+        },
+      ])('keeps the highlight on the surviving ancestor it belongs to at level $level', ({
+        level,
+        expected,
+      }) => {
+        const result = build(path, '/a/b/c/d/<em>e</em>/f/leaf', level);
+
+        expect(result.nodes).toEqual(expected);
+      });
+
+      it('drops the highlight of a folded ancestor without shifting it onto a survivor', () => {
+        const result = build(path, '/a/b/<em>c</em>/d/e/f/leaf', 3);
+
+        expect(result.nodes).toEqual([a, b, { type: 'ellipsis' }, f]);
+      });
     });
 
     it('treats a level beyond the maximum as the maximum', () => {
@@ -232,7 +302,7 @@ describe('buildAncestorPathNodes', () => {
     });
 
     it('keeps the parent linked to its own prefix when truncated', () => {
-      const result = build('/x</y/z/w/leaf');
+      const result = build('/x</y/z/w/leaf', null, 2);
 
       expect(result.nodes).toEqual([
         { type: 'link', href: encodeURI('/x<'), text: 'x<' },
