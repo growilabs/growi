@@ -61,7 +61,7 @@
   - Socket.io の `AddAttachmentProgress` / `FinishAddAttachment` (`{ totalCount, count }`)、`AttachmentRebuildingFailed` (`{ error: string }`)。既存の `AddPageProgress` / `FinishAddPage` / `RebuildingFailed`
   - SSR prop `searchConfig.isAttachmentFullTextSearchEnabled?: boolean`
   - 型と定数: `IAttachmentHit` / `ISnippetSegment` / `ReextractResponse` / `AttachmentSearchConfig` / `AttachmentSearchConfigUpdate` / `ExtractionFailureEntry` / `ATTACHMENT_HITS_PER_PAGE` (`features/search-attachments/interfaces/attachment-search.ts`)、`IFacetedSearchResult` (`interfaces/search.ts`)
-- 上流のコードへの変更は 1 つだけ認める: `ATTACHMENT_HITS_PER_PAGE` を `server/queries/build-attachments-by-page-ids-query.ts` から `interfaces/attachment-search.ts` へ移し、サーバ側はそこから import する。値と意味は変えない。サーバと画面が同じ値を読み、「N件以上」の判定が上限の変更に追従するためである
+- 上流のコードへの変更は 1 つだけ認める: `ATTACHMENT_HITS_PER_PAGE` を `server/queries/build-attachments-by-page-ids-query.ts` から `interfaces/attachment-search.ts` へ移し、query のファイルはそこから import して re-export する。値と意味は変えない。上流 spec の design.md の定数の場所の記述も合わせて直す。サーバと画面が同じ値を読み、「N件以上」の判定が上限の変更に追従するためである
 - 既存の apps/app の部品と仕組み: `useSWRINFxSearch` と `stores/search.tsx` の関数、`InfiniteScroll`、`@tanstack/react-virtual`、`apiGet` (apiv1) / `apiv3Get` / `apiv3Put` / `apiv3Post`、`toastSuccess` / `toastError` / `toastWarning`、`useAdminSocket`、`useIndexManagement`、`IndexManagementSection` の `extraContent`、`useDeviceLargerThanLg`、reactstrap の `Modal` / `Dropdown`
 - Jotai、SWR、next-i18next、Bootstrap 5、Material Symbols
 - 依存の向き: `features/search-attachments/client` を import してよいのは、差し込み口の中身を組み立てる画面 `SearchPage`・`PageAttachment`・`ElasticsearchManagement`・`ElasticsearchManagementPage` だけである。差し込み口を持つ部品 `SearchPageBase`・`SearchControl`・`SortControl`・`SearchResultList`・`SearchResultContent`・`PageListItemL`・`PageAttachmentList`・`@growi/ui` の `Attachment` は import しない (添付の検索を知らない)。`features/search-attachments/client` はサーバ専用のモジュール (`features/search-attachments/server`、`packages/attachment-text-extractor-client`) を import しない
@@ -168,7 +168,7 @@ graph TB
 **Architecture Integration**:
 - **選んだ形**: 既存部品には差し込み口だけを足し、中身は feature module が持つ。差し込み口に何を渡すかは、ページ単位の画面 (`SearchPage` など) が検索の対象に応じて決める。既存部品は添付の検索を知らずに済み、機能が無効のときや「ページのみ」のときは差し込み口に何も渡さないだけで導入前と同じになる
 - **差し込み口の形**: 差し込み口はどれも、React の要素を返す関数か要素である。中身は feature の部品 (hook を使える) で、差し込み口を持つ部品はそれを置くだけにする
-  - `PageListItemL` の `snippetAside`: 本文の抜粋の横 (行の高さを変えない位置) に置く要素
+  - `PageListItemL` の `renderSnippetAside`: 本文の抜粋の横 (行の高さを変えない位置) に置く要素を、行のページから作る関数
   - `SearchResultContent` の `renderBody`: 本文の入れ物を受け取り、包んだ要素を返す関数。feature はこれでタブの列と「添付ファイルの一致」の内容を足す
   - `SearchPageBase` の `renderResultList`: `SearchResultList` の代わりに描く一覧。「添付ファイルのみ」の一覧に使う
   - `SearchControl` の `leadingControl`: 操作の列の先頭に置く要素。検索対象のドロップダウンに使う
@@ -204,7 +204,7 @@ apps/app/src/features/search-attachments/client/
 ├── hooks/
 │   ├── use-attachment-hits.ts                 # Attachment hits of one page, fetched by group of <= 20 page ids
 │   ├── use-attachment-hits.spec.tsx
-│   ├── use-swrinf-attachment-search.ts        # Infinite loading of facet=attachments
+│   ├── use-swrinf-attachment-search.ts        # Infinite loading of facet=attachments (+ AttachmentSearchIncompleteError)
 │   ├── use-swrinf-attachment-search.spec.tsx
 │   ├── use-attachment-reextract.ts            # POST reextract, normalized into ReextractResult
 │   ├── use-attachment-reextract.spec.tsx
@@ -253,7 +253,8 @@ apps/app/src/features/search-attachments/client/
 ### Modified Files
 
 - `apps/app/src/features/search-attachments/interfaces/attachment-search.ts` — `ATTACHMENT_HITS_PER_PAGE` (5) をここに置く
-- `apps/app/src/features/search-attachments/server/queries/build-attachments-by-page-ids-query.ts`、`.../server/services/attachment-search-permission.integ.ts` — `ATTACHMENT_HITS_PER_PAGE` を interfaces から import する (値と動きは変えない)
+- `apps/app/src/features/search-attachments/server/queries/build-attachments-by-page-ids-query.ts` — `ATTACHMENT_HITS_PER_PAGE` を interfaces から import して re-export する (値と動きは変えない。サーバ側のほかの import 元は変わらない)
+- `.kiro/specs/attachment-search-indexing/design.md` — `ATTACHMENT_HITS_PER_PAGE` の定義の場所の記述を、interfaces に置いて query のファイルが re-export する形に直す
 - `apps/app/src/states/server-configurations/server-configurations.ts` — `isAttachmentFullTextSearchEnabledAtom` (既定 false) を足す
 - `apps/app/src/pages/basic-layout-page/hydrate.ts` — `searchConfig?.isAttachmentFullTextSearchEnabled ?? false` を atom に入れる (検索ページと通常のページはこの hydrate を通る)
 - `apps/app/src/stores/search.tsx` — `createSearchQuery` を export する (ページ検索・添付ヒット・添付だけの検索が同じ「送る検索語」を使うため)
@@ -261,8 +262,8 @@ apps/app/src/features/search-attachments/client/
 - `apps/app/src/features/search/client/components/SearchPage/SearchControl.tsx` — optional な `leadingControl?: ReactNode` を操作の列の先頭に出す (lg 未満では 1 行の幅いっぱいの行にする)。optional な `isSortDisabled?: boolean` を `SortControl` に渡す
 - `apps/app/src/features/search/client/components/SearchPage/SortControl.tsx` — optional な `disabled?: boolean` で操作を選べない状態にする
 - `apps/app/src/features/search/client/components/SearchPage/SearchPageBase.tsx` — `infiniteScroll.swrInfiniteResponse` の型を `IFormattedSearchResult` 固定から外す (`IFacetedSearchResult` も渡すため。`InfiniteScroll` はすでに型引数を取る)。optional な `renderRowAside`、`renderPreviewBody`、`renderResultList` を受け取る (下の SearchPageBase の変更)
-- `apps/app/src/features/search/client/components/SearchPage/SearchResultList.tsx` — `renderRowAside` を受け取り、各行の `PageListItemL` の `snippetAside` に渡す
-- `apps/app/src/client/components/PageList/PageListItemL.tsx` — optional な `snippetAside?: ReactNode` を、本文の抜粋 (2 行の `Clamp`) の右に横並びで出す
+- `apps/app/src/features/search/client/components/SearchPage/SearchResultList.tsx` — `renderRowAside` を受け取り、各行の `PageListItemL` の `renderSnippetAside` にそのまま渡す
+- `apps/app/src/client/components/PageList/PageListItemL.tsx` — optional な `renderSnippetAside?: (page) => ReactNode` を受け取り、その要素を本文の抜粋 (2 行の `Clamp`) の右に横並びで出す。渡されたときは抜粋の欄の高さを 2 行分に固定する
 - `apps/app/src/features/search/client/components/SearchPage/SearchResultContent.tsx` — optional な `renderBody?: (body: ReactNode) => ReactNode` で、本文の入れ物 (`search-result-content-body-container`) を包めるようにする
 - `packages/ui/src/components/Attachment.tsx` — optional な `additionalActions?: ReactNode` を、ダウンロードと削除の前に出す (`@growi/ui` は公開パッケージではないので changeset は要らない)
 - `apps/app/src/client/components/PageAttachment/PageAttachmentList.tsx`、`apps/app/src/client/components/PageAccessoriesModal/PageAttachment.tsx` — 機能が有効で、ログイン済みかつ読み取り専用でない利用者のとき、各行に `ReextractButton` を渡す
@@ -412,7 +413,7 @@ stateDiagram-v2
 | Requirement | Summary | Components | Interfaces | Flows |
 |-------------|---------|------------|------------|-------|
 | 1.1 | 「すべて」「ページのみ」はページ単位で 1 行ずつ | SearchResultList (既存), SearchPage | `IPageWithSearchMeta[]` | 1 |
-| 1.2 | 抜粋の横に添付の一致ボタン。名前を補助に示し、行の高さを変えない | AttachmentMatchButton, PageListItemL の `snippetAside`, summarizeAttachmentHits | `AttachmentHitsState`, `AttachmentMatchSummary` | 1 |
+| 1.2 | 抜粋の横に添付の一致ボタン。名前を補助に示し、行の高さを変えない | AttachmentMatchButton, PageListItemL の `renderSnippetAside`, summarizeAttachmentHits | `AttachmentHitsState`, `AttachmentMatchSummary` | 1 |
 | 1.3 | lg 以上で押すとページを選び、添付ファイルの一致を開く | AttachmentMatchButton, attachmentPreviewFocusAtom, AttachmentPreviewTabs | `AttachmentPreviewFocus` | 2 |
 | 1.4 | 数は添付ファイルの数。上限に達したら「N件以上」 | summarizeAttachmentHits, AttachmentMatchButton | `AttachmentMatchSummary` | 1 |
 | 1.5 | 「添付ファイルのみ」は添付ファイルごとに 1 行。複数の一致箇所を 1 行にまとめる | AttachmentResultList, AttachmentResultRow, toAttachmentRows, FileNameWithExtension, formatAttachmentHitLocation, fileFormatIcon, SnippetSegments | `AttachmentRow` | 3 |
@@ -682,7 +683,7 @@ export function mergeInfiniteAttachmentSearchResult(
   | | すべて | ページのみ | 添付ファイルのみ |
   |---|---|---|---|
   | 一覧 | `SearchResultList` (既存) | `SearchResultList` (既存) | `renderResultList` に `AttachmentResultList` |
-  | `renderRowAside` | `AttachmentMatchButton` | 渡さない | — |
+  | `renderRowAside` | `AttachmentMatchButton` を描く関数 (`context` が変わったときだけ作り直す) | 渡さない | — |
   | `renderPreviewBody` | `AttachmentPreviewTabs` (既定のタブは本文) | 渡さない | `AttachmentPreviewTabs` (既定のタブは「添付ファイルの一致」) |
   | `AttachmentHitsModal` | 置く | 置かない | 置く |
   | 見出し | 従来の件数と所要時間 | 従来の件数と所要時間 | 「添付ファイルを関連度の高い順に表示」。空なら従来の「0 件」 |
@@ -698,7 +699,7 @@ export function mergeInfiniteAttachmentSearchResult(
 // SearchPageBase (new optional props)
 type SearchPageBaseSlots = {
   // Rendered beside each PageListItemL snippet
-  readonly renderRowAside?: (page: IPageWithSearchMeta) => ReactNode;
+  readonly renderRowAside?: (page: IPageWithSearchMeta) => ReactNode; // passed through to PageListItemL.renderSnippetAside
   // Wraps the preview body of the selected page
   readonly renderPreviewBody?: (page: IPageWithSearchMeta, body: ReactNode) => ReactNode;
   // Replaces SearchResultList; checkbox selection is not wired when present
@@ -710,8 +711,8 @@ type SearchPageBaseSlots = {
   }) => ReactNode;
 };
 
-// PageListItemL
-type PageListItemLSlot = { readonly snippetAside?: ReactNode };
+// PageListItemL (page: the row's existing `page` prop type)
+type PageListItemLSlot = { readonly renderSnippetAside?: (page: Props['page']) => ReactNode };
 
 // SearchResultContent
 type SearchResultContentSlot = { readonly renderBody?: (body: ReactNode) => ReactNode };
@@ -729,7 +730,8 @@ type SortControlProps = { /* existing */ readonly disabled?: boolean };
 **Responsibilities & Constraints**
 - 差し込み口を渡さないときは、どの部品も今と同じ DOM を描く
 - `SearchPageBase`: `renderResultList` があれば `SearchResultList` の代わりにそれを `InfiniteScroll` の中に描く。選んだページの持ち方、検索が変わったときに先頭のページを選ぶ動き、プレビューの描き方は変えない。`renderRowAside` は `SearchResultList` へ、`renderPreviewBody` は `SearchResultContent` の `renderBody` へ (選んだページを閉じ込めて) 渡す
-- `PageListItemL`: 抜粋の `Clamp` とその右の `snippetAside` を横並び (`d-flex`、抜粋が伸び、`snippetAside` は縮まない) にする。`snippetAside` の高さは抜粋 2 行を超えないので、行の高さは変わらない (1.2 / 1.9)
+- `PageListItemL`: 抜粋の `Clamp` とその右の `renderSnippetAside(page)` の要素を横並び (`d-flex`、抜粋が伸び、横の要素は縮まない) にする。`renderSnippetAside` が渡されたときは、抜粋の欄の高さを 2 行分に固定する (`min-height` を 2 行の高さにする)。ほとんどの行は添付ヒットが無く、取得の後にボタンが消えて抜粋の幅が広がるので、高さを固定しないと 2 行で折り返していた抜粋が 1 行に収まって行が縮む。横の要素の高さは 2 行を超えないので、ボタンの有無と取得の前後で行の高さは変わらない (1.2 / 1.9)
+- `renderRowAside` / `renderSnippetAside` は要素ではなく関数で渡す。`PageListItemL` は `memo` され、`SearchResultList` は行に渡す関数を同じ参照に保っている (`SearchPageBase.rerender.spec.tsx`)。行ごとに新しい要素を渡すと、描画のたびにすべての行が描き直されるためである。`SearchPage` は `renderRowAside` を `AttachmentHitsContext` が変わったときだけ作り直す
 - `SearchResultContent`: 本文の入れ物 (`search-result-content-body-container`) を `renderBody` に渡し、返した要素をその位置 (パスの表示の下) に描く。本文の入れ物の ref (`useKeywordRescroll`) は変えない
 - `SearchControl`: `leadingControl` を操作の列の先頭に置く。lg 未満ではその行を 1 行の幅いっぱい (`w-100`、`flex-wrap`) にし、ほかの操作を次の行に送る (3.1)。`isSortDisabled` を `SortControl` の `disabled` に渡す
 - `SortControl`: `disabled` のとき、並べ替えの操作を押せない状態で表示する (3.4)
@@ -800,14 +802,16 @@ type AttachmentHitsPanelProps = {
 **Responsibilities & Constraints**
 - タブの列は常に出し、「本文」のタブは常にある。「添付ファイルの一致」のタブは状態で変える
 
+  タブの有無と数は、取得した添付ヒットに `pinned` を足した後の `summarizeAttachmentHits` の結果で決める (以下「まとめた数」)。「添付ファイルのみ」で選んだ添付ファイルは、取り直した結果が空でも `pinned` として数に入るので、タブが消えない (2.9)
+
   | 状態 | 「添付ファイルの一致」のタブ | タブを開いたときの内容 (`AttachmentHitsPanel`) |
   |---|---|---|
-  | `loading` | 読み込み中の印を付け、選べない (`aria-disabled`) (2.6) | — |
-  | `loaded` で 0 件 / `unavailable` | 出さない (2.5) | — |
-  | `loaded` で 1 件以上 | 数を付ける (1.4 と同じ示し方) (2.1) | 添付ファイルごとに `AttachmentHitItem`。`pinned` を先頭に、残りはサーバの順 (2.4 / 2.9) |
-  | `failed` | 警告のアイコンを付ける (2.7) | 「添付ファイルの一致を確認できませんでした」と再試行の操作 (2.7) |
+  | `loading` | 読み込み中の印を付け、押して選ぶことはできない (`aria-disabled`) (2.6) | 取得中の表示。`pinned` があれば、その 1 件を先に出す |
+  | `loaded` / `unavailable` で、まとめた数が 0 | 出さない (2.5) | — |
+  | `loaded` / `unavailable` で、まとめた数が 1 以上 | まとめた数を付ける (1.4 と同じ示し方) (2.1) | 添付ファイルごとに `AttachmentHitItem`。`pinned` を先頭に、残りはサーバの順 (2.4 / 2.9) |
+  | `failed` | 警告のアイコンを付ける (2.7) | 「添付ファイルの一致を確認できませんでした」と再試行の操作 (2.7)。`pinned` があれば、その 1 件を先に出す |
 
-- 開いているタブは、`attachmentPreviewFocusAtom` の `pageId` が自分のページならその `tab`、違えば `defaultTab`。「添付ファイルの一致」が開くはずなのにタブを出さない状態 (0 件・`unavailable`) なら、本文を出す
+- 開いているタブは、`attachmentPreviewFocusAtom` の `pageId` が自分のページならその `tab`、違えば `defaultTab`。開くはずのタブが取得中なら、そのタブを開いた状態で取得中の表示を出す (タブを押して選べないのは、ほかのタブから移るときだけである)。開くはずのタブを出さない状態 (まとめた数が 0) なら、本文を出す
 - 本文は、「添付ファイルの一致」を開いている間も外さず、隠すだけにする (本文の読み込みと `useKeywordRescroll` を作り直さないため)
 - タブの列は、タブが出たり消えたりしても高さが変わらないので、取得の前後で本文の位置がずれない
 
@@ -822,7 +826,7 @@ type AttachmentHitsPanelProps = {
 type AttachmentHitsModalProps = { readonly context: AttachmentHitsContext };
 ```
 - `attachmentHitsModalAtom` が null でないときに開く reactstrap の `Modal`。見出しは「添付ファイルの一致」と数、本文はページのパスと名前 (ページへのリンク)、続けて `AttachmentHitsPanel`。いいね・ブックマークなどのページの操作は置かない
-- 添付ヒットは `useAttachmentHits(context, page.data._id)` で取る。`pinned` は atom のものを使う
+- 添付ヒットは `useAttachmentHits(context, page.data._id)` で取る。`pinned` は atom のものを使い、数と並びは `AttachmentPreviewTabs` と同じく `pinned` を足した後のまとめた数で決める
 
 #### AttachmentResultList / AttachmentResultRow
 
@@ -1093,12 +1097,12 @@ type AttachmentRebuildOptionProps = {
 
 - `useAttachmentHits`: 同じ組の 2 行で要求が 1 回。500 で `failed`、`retry` で取り直す。503 で `unavailable`。検索語を変えると前の応答を使わない
 - `useSWRINFxAttachmentSearch`: `primaryResultIncomplete` のまとまりがエラーになり、読み直しで取り直される。`q` が 1 回だけ encode されて届く
-- `AttachmentMatchButton`: 状態ごとの表示 (上の表)。上限に達したとき「N件以上」の文言。lg 以上で押すとプレビューが「添付ファイルの一致」を開く。lg 未満で押すとモーダルが開く。再試行を押しても行が選ばれない。ボタンの有無で行の高さが変わらない (行の DOM の高さではなく、抜粋の横に置かれていることを確かめる)
+- `AttachmentMatchButton`: 状態ごとの表示 (上の表)。上限に達したとき「N件以上」の文言。lg 以上で押すとプレビューが「添付ファイルの一致」を開く。lg 未満で押すとモーダルが開く。再試行を押しても行が選ばれない。ボタンが抜粋の横に置かれ、差し込み口が渡されたときに抜粋の欄の高さが 2 行分に固定されている
 - `AttachmentPreviewTabs`: 状態ごとのタブ (上の表)。取得中のタブは選べない。0 件でタブが無い。失敗のタブを開くと再試行がある。本文を開いても「添付ファイルの一致」を開いても本文の要素が外れない。`pinned` の添付ファイルが先頭。抜粋の `<script>` が要素にならない
 - `AttachmentHitsModal`: ページのパスと名前と添付の一致を出し、ページの操作が無い
 - `AttachmentResultList`: 添付ファイルごとの行、「ほか N か所」、「ファイル名だけが一致しました」、拡張子を残した名前。チェックボックスが無い。lg 以上で行を押すと親ページが選ばれ、その添付ファイルが先頭。lg 未満で行を押すとモーダル
 - `SearchPage`: 既定が「すべて」。機能が無効ならドロップダウンが出ず、`/search/attachments` を呼ばない。「ページのみ」で `/search/attachments` を呼ばない。「すべて」と「ページのみ」の切り替えでプレビューの選択が残る。「添付ファイルのみ」に切り替えると `facet=attachments` で検索し、件数を出さず、並べ替えが選べず、一括操作が無い。「すべて」で一覧が添付ヒットの取得を待たずに出る
-- `SearchControl` / `SortControl` / `PageListItemL` / `SearchResultContent` / `SearchPageBase`: 差し込み口を渡さないとき、今と同じ表示になる (既存のテストが通る)
+- `SearchControl` / `SortControl` / `PageListItemL` / `SearchResultContent` / `SearchPageBase`: 差し込み口を渡さないとき、今と同じ表示になる (既存のテストが通る)。`renderRowAside` を渡しても、`SearchPageBase.rerender.spec.tsx` が確かめている行の描き直しの抑止が保たれる
 - `ReextractButton`: 機能が無効・ゲスト・読み取り専用で出ない。`kind` とコードごとの toast。処理中は押せない
 - `AttachmentSearchSettings`: 環境変数で固定なら読み取り専用で保存が無い。誤りで保存が押せない。トークンが空なら送らない。案内の表示
 - `ElasticsearchManagement`: 添付を含む作り直しで、`FinishAddPage` の後も押せず、`FinishAddAttachment` で押せる。409 で進行中の表示。ページの段階の失敗で toast が 1 回
