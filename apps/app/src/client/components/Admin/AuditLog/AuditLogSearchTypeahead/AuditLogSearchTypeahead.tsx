@@ -1,6 +1,14 @@
 import type { ComponentProps, JSX, ReactNode } from 'react';
-import { Fragment, useCallback, useId, useState } from 'react';
-import type { RenderMenuProps } from 'react-bootstrap-typeahead';
+import {
+  Fragment,
+  forwardRef,
+  useCallback,
+  useId,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from 'react';
+import type { RenderMenuProps, TypeaheadRef } from 'react-bootstrap-typeahead';
 import {
   AsyncTypeahead,
   Menu,
@@ -9,8 +17,13 @@ import {
 } from 'react-bootstrap-typeahead';
 import { useTranslation } from 'react-i18next';
 
-import type { AuditLogSearchField } from './search-scopes';
-import { DEFAULT_AUDITLOG_SEARCH_SCOPE } from './search-scopes';
+import type { IClearable } from '~/client/interfaces/clearable';
+
+import type { AuditLogSearchField, AuditLogSearchScope } from './search-scopes';
+import {
+  AUDITLOG_SEARCH_SCOPES,
+  DEFAULT_AUDITLOG_SEARCH_SCOPE,
+} from './search-scopes';
 import type { SuggestionOption } from './search-suggestion-options';
 import {
   buildSuggestionGroups,
@@ -106,19 +119,76 @@ const toSelection = (
   endpoints: options.filter((o) => o.kind === 'endpoint').map((o) => o.value),
 });
 
-export const AuditLogSearchTypeahead = ({
-  onChange,
-}: AuditLogSearchTypeaheadProps): JSX.Element => {
+const ScopeDropdown = ({
+  scope,
+  onSelect,
+}: {
+  scope: AuditLogSearchScope;
+  onSelect: (scope: AuditLogSearchScope) => void;
+}): JSX.Element => {
+  const { t } = useTranslation();
+  const selectedRow = AUDITLOG_SEARCH_SCOPES.find((row) => row.scope === scope);
+
+  return (
+    <>
+      <button
+        type="button"
+        className="btn btn-outline-secondary dropdown-toggle"
+        data-bs-toggle="dropdown"
+        aria-expanded="false"
+        data-testid="auditlog-search-scope-button"
+      >
+        {selectedRow != null && t(selectedRow.buttonLabelKey)}
+      </button>
+      <ul
+        className="dropdown-menu dropdown-menu-end"
+        data-testid="auditlog-search-scope-menu"
+      >
+        {AUDITLOG_SEARCH_SCOPES.map((row) => (
+          <li key={row.scope}>
+            <button
+              type="button"
+              className={`dropdown-item ${row.scope === scope ? 'active' : ''}`}
+              onClick={() => onSelect(row.scope)}
+            >
+              {t(row.labelKey)}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+};
+
+export const AuditLogSearchTypeahead = forwardRef<
+  IClearable,
+  AuditLogSearchTypeaheadProps
+>(({ onChange }, ref): JSX.Element => {
   const { t } = useTranslation();
   const id = useId();
+  const typeaheadRef = useRef<TypeaheadRef>(null);
 
   const [searchKeyword, setSearchKeyword] = useState<string>('');
   const [selected, setSelected] = useState<SuggestionOption[]>([]);
+  const [scope, setScope] = useState<AuditLogSearchScope>(
+    DEFAULT_AUDITLOG_SEARCH_SCOPE,
+  );
 
   const { fields, options, error, isLoading } = useAuditLogSearchSuggestions(
     searchKeyword,
-    DEFAULT_AUDITLOG_SEARCH_SCOPE,
+    scope,
   );
+
+  // The parent resets its own state alongside this call, so no `onChange` here.
+  // `selected` must be reset too: the library re-syncs from that prop.
+  useImperativeHandle(ref, () => ({
+    clear() {
+      setSelected([]);
+      setSearchKeyword('');
+      setScope(DEFAULT_AUDITLOG_SEARCH_SCOPE);
+      typeaheadRef.current?.clear();
+    },
+  }));
 
   const searchHandler = useCallback((text: string) => {
     setSearchKeyword(text);
@@ -223,24 +293,30 @@ export const AuditLogSearchTypeahead = ({
   );
 
   return (
-    <AsyncTypeahead
-      id={id}
-      multiple
-      delay={400}
-      minLength={0}
-      // On a cache hit `AsyncTypeahead` skips `onSearch`, so `searchKeyword`
-      // would freeze and `filterBy` would hide every option as stale.
-      useCache={false}
-      filterBy={filterBy}
-      placeholder={t('admin:audit_log_management.search.placeholder')}
-      isLoading={isLoading}
-      options={[...options]}
-      selected={selected}
-      onSearch={searchHandler}
-      onChange={changeHandler}
-      renderMenu={renderMenu}
-      renderToken={renderToken}
-      labelKey={(option: SuggestionOption) => option.value}
-    />
+    <div className="input-group">
+      <AsyncTypeahead
+        ref={typeaheadRef}
+        id={id}
+        multiple
+        delay={400}
+        minLength={0}
+        // On a cache hit `AsyncTypeahead` skips `onSearch`, so `searchKeyword`
+        // would freeze and `filterBy` would hide every option as stale.
+        useCache={false}
+        filterBy={filterBy}
+        placeholder={t('admin:audit_log_management.search.placeholder')}
+        isLoading={isLoading}
+        options={[...options]}
+        selected={selected}
+        onSearch={searchHandler}
+        onChange={changeHandler}
+        renderMenu={renderMenu}
+        renderToken={renderToken}
+        labelKey={(option: SuggestionOption) => option.value}
+      />
+      <ScopeDropdown scope={scope} onSelect={setScope} />
+    </div>
   );
-};
+});
+
+AuditLogSearchTypeahead.displayName = 'AuditLogSearchTypeahead';

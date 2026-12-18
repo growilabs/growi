@@ -38,7 +38,7 @@
   - _Requirements: 6.1_
   - _Boundary: admin.json, search-labels-locale-drift.spec_
 
-- [ ] 3. 検索欄でユーザーと URL を検索して選べる
+- [x] 3. 検索欄でユーザーと URL を検索して選べる
   - 前提（3.x のすべて）: 候補 API が URL（`field=endpoint`）に対応している（候補の種類の型 `AuditlogSuggestionField` に `endpoint` が含まれ、`search-auditlog-suggestions.ts` がある）
 - [x] 3.1 候補 API の `q` の上限を、画面とサーバーで同じ定数として使える
   - 候補 API の validator の `q` の上限を、リテラルの 100 から 2.1 で足した共有の定数に置き換える。上限の値は変えない
@@ -73,7 +73,7 @@
   - 検索欄のディレクトリの `index.ts` で、検索欄とその型だけを公開する
   - コンポーネントテストで、URL の選択と解除が通知されること、候補を選ばずに Enter を押しても通知されないこと、取得の失敗で選択済みのトークンが残ることが確かめられ、通る
   - _Requirements: 1.2, 1.4, 1.5, 4.2_
-- [ ] 3.6 「絞り込みを選択」で検索対象を切り替え、検索欄を初期状態に戻せる
+- [x] 3.6 「絞り込みを選択」で検索対象を切り替え、検索欄を初期状態に戻せる
   - 入力欄の右に、検索対象の種類の表から選択肢を作るドロップダウンを置き、初期値は「すべて」。ボタンには選択中の種類の表のボタンの文言キーの文言を出す（コンポーネントで種類の名前による分岐を書かない）
   - 検索対象を切り替えても選択済みの値は保ち、以降の候補の種類だけを変える
   - 外から初期化すると、選択と入力が空になり、検索対象が「すべて」に戻る
@@ -124,3 +124,4 @@
 - 2.2 で文言キーを先に足したため、画面がキーを使うまで `lint:i18n` の未使用キー数が基準値を 1 件超える。`search-scopes.ts` の定数経由で `t(def.labelKey)` と呼ぶキー（`search.scope.*` / `search.scope_selector`）は監査ツールから見えないため、7 の検証時に lint:i18n の結果を確認し、必要なら `pnpm run i18n:baseline:update` で基準値を更新する。
 - `src/server/service/activity.ts`（ファイル）が `src/server/service/activity/`（ディレクトリ）を隠すため、barrel は `~/server/service/activity/index` で import する。
 - 3.5 では `forwardRef<IClearable>` を付けず、`clear()` とあわせて 3.6 で足す（`IClearable` は `~/client/interfaces/clearable`、実装例は `AuditLogUsernameTypeahead`）。
+- `AuditLogSearchTypeahead` の `clear()` は `onChange` を呼ばない（既存の `UsernameTypeahead` と同じ）。リセット時は親が自分の選択の状態を空にする。

@@ -1,9 +1,11 @@
 import type { JSX, ReactNode } from 'react';
+import { createRef } from 'react';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { SWRConfig } from 'swr';
 import { mock } from 'vitest-mock-extended';
 
+import type { IClearable } from '~/client/interfaces/clearable';
 import { apiv3Get } from '~/client/util/apiv3-client';
 import type { AuditlogSuggestionsResponse } from '~/interfaces/activity';
 
@@ -85,6 +87,38 @@ const renderTypeahead = (onChange = vi.fn()) => ({
   onChange,
   ...render(<AuditLogSearchTypeahead onChange={onChange} />, { wrapper }),
 });
+
+const SCOPE_SELECTOR = 'admin:audit_log_management.search.scope_selector';
+const SCOPE_USERNAME = 'admin:audit_log_management.search.scope.username';
+const SCOPE_ENDPOINT = 'admin:audit_log_management.search.scope.endpoint';
+
+const scopeButton = (container: HTMLElement): HTMLElement => {
+  const button = container.querySelector<HTMLElement>(
+    '[data-testid="auditlog-search-scope-button"]',
+  );
+  if (button == null) throw new Error('scope button not rendered');
+  return button;
+};
+
+const chooseScope = async (
+  container: HTMLElement,
+  labelKey: string,
+): Promise<void> => {
+  const menu = container.querySelector<HTMLElement>(
+    '[data-testid="auditlog-search-scope-menu"]',
+  );
+  if (menu == null) throw new Error('scope menu not rendered');
+  await userEvent.click(within(menu).getByText(labelKey));
+};
+
+const fieldsOfRequests = (): unknown[] =>
+  vi
+    .mocked(apiv3Get)
+    .mock.calls.map(([, params]) =>
+      params != null && typeof params === 'object' && 'field' in params
+        ? params.field
+        : undefined,
+    );
 
 const waitForDebounce = () =>
   act(() => new Promise((resolve) => setTimeout(resolve, DEBOUNCE_SETTLE_MS)));
@@ -460,6 +494,83 @@ describe('AuditLogSearchTypeahead', () => {
       expect(tokenTexts(container)).toEqual([
         expect.stringContaining('/ali/page'),
       ]);
+      expect(onChange).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('search scope', () => {
+    const ENDPOINT = '/ali/page';
+
+    it('shows the "select filter" label initially and the chosen scope name after switching', async () => {
+      const { container } = renderTypeahead();
+
+      expect(scopeButton(container)).toHaveTextContent(SCOPE_SELECTOR);
+
+      await chooseScope(container, SCOPE_USERNAME);
+      expect(scopeButton(container)).toHaveTextContent(SCOPE_USERNAME);
+
+      await chooseScope(container, SCOPE_ENDPOINT);
+      expect(scopeButton(container)).toHaveTextContent(SCOPE_ENDPOINT);
+    });
+
+    it('keeps existing tokens and does not notify the parent when the scope is switched', async () => {
+      respondByQuery({ ali: { endpoint: { endpoints: [ENDPOINT] } } });
+      const { container, onChange } = renderTypeahead();
+      await userEvent.type(screen.getByRole('combobox'), 'ali');
+      await userEvent.click(
+        await screen.findByRole('option', { name: /\/ali\/page/ }),
+      );
+      onChange.mockClear();
+
+      await chooseScope(container, SCOPE_USERNAME);
+
+      expect(tokenTexts(container)).toEqual([
+        expect.stringContaining(ENDPOINT),
+      ]);
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it('requests only the endpoint field once the URL scope is chosen', async () => {
+      const { container } = renderTypeahead();
+      await chooseScope(container, SCOPE_ENDPOINT);
+
+      await userEvent.type(screen.getByRole('combobox'), 'ali');
+      await waitFor(() => expect(apiv3Get).toHaveBeenCalled());
+
+      expect(fieldsOfRequests().at(-1)).toEqual(['endpoint']);
+    });
+
+    it('requests both fields while the scope is all', async () => {
+      renderTypeahead();
+
+      await userEvent.type(screen.getByRole('combobox'), 'ali');
+      await waitFor(() => expect(apiv3Get).toHaveBeenCalled());
+
+      expect(fieldsOfRequests().at(-1)).toEqual(['username', 'endpoint']);
+    });
+  });
+
+  describe('clear() via ref', () => {
+    it('removes the tokens and restores the "select filter" label without notifying the parent', async () => {
+      respondByQuery({ ali: { endpoint: { endpoints: ['/ali/page'] } } });
+      const ref = createRef<IClearable>();
+      const onChange = vi.fn();
+      const { container } = render(
+        <AuditLogSearchTypeahead ref={ref} onChange={onChange} />,
+        { wrapper },
+      );
+      await chooseScope(container, SCOPE_ENDPOINT);
+      await userEvent.type(screen.getByRole('combobox'), 'ali');
+      await userEvent.click(
+        await screen.findByRole('option', { name: /\/ali\/page/ }),
+      );
+      onChange.mockClear();
+
+      act(() => ref.current?.clear());
+
+      expect(tokenTexts(container)).toEqual([]);
+      expect(screen.getByRole('combobox')).toHaveValue('');
+      expect(scopeButton(container)).toHaveTextContent(SCOPE_SELECTOR);
       expect(onChange).not.toHaveBeenCalled();
     });
   });
