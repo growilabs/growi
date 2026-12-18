@@ -1,0 +1,184 @@
+import type { JSX, ReactNode } from 'react';
+import { Fragment, useCallback, useId, useState } from 'react';
+import type { RenderMenuProps } from 'react-bootstrap-typeahead';
+import { AsyncTypeahead, Menu, MenuItem } from 'react-bootstrap-typeahead';
+import { useTranslation } from 'react-i18next';
+
+import type { AuditLogSearchField } from './search-scopes';
+import { DEFAULT_AUDITLOG_SEARCH_SCOPE } from './search-scopes';
+import type { SuggestionOption } from './search-suggestion-options';
+import {
+  buildSuggestionGroups,
+  shouldShowSuggestionOption,
+} from './search-suggestion-options';
+import { useAuditLogSearchSuggestions } from './use-auditlog-search-suggestions';
+
+const HEADER_LABEL_KEYS = {
+  username: 'admin:audit_log_management.search.header.username',
+  endpoint: 'admin:audit_log_management.search.header.endpoint',
+} as const satisfies Record<AuditLogSearchField, string>;
+
+const MESSAGE_LABEL_KEYS = {
+  error: 'admin:audit_log_management.search.fetch_failed',
+  empty: 'admin:audit_log_management.search.no_match',
+} as const;
+
+// Borrowed from the user-management screen: the search.* key set has no
+// Active / Inactive label of its own, and these already exist in every locale.
+const USER_STATUS_BADGES = {
+  active: {
+    labelKey: 'commons:username_suggestion.active_user',
+    className: 'bg-success',
+  },
+  inactive: {
+    labelKey: 'commons:username_suggestion.inactive_user',
+    className: 'bg-secondary',
+  },
+} as const satisfies Record<
+  'active' | 'inactive',
+  { labelKey: string; className: string }
+>;
+
+const SuggestionItemContent = ({
+  option,
+}: {
+  option: SuggestionOption;
+}): JSX.Element => {
+  const { t } = useTranslation();
+
+  if (option.kind === 'endpoint') {
+    return (
+      <span className="d-flex align-items-center gap-2">
+        <span className="material-symbols-outlined" aria-hidden="true">
+          link
+        </span>
+        <span className="text-truncate">{option.value}</span>
+      </span>
+    );
+  }
+
+  const badge = USER_STATUS_BADGES[option.status];
+  return (
+    <span className="d-flex align-items-center gap-2">
+      <span className="text-truncate">{option.value}</span>
+      <span className={`badge rounded-pill ${badge.className}`}>
+        {t(badge.labelKey)}
+      </span>
+    </span>
+  );
+};
+
+const MessageItem = ({ children }: { children: ReactNode }): JSX.Element => (
+  <div className="dropdown-item-text text-muted">{children}</div>
+);
+
+export const AuditLogSearchTypeahead = (): JSX.Element => {
+  const { t } = useTranslation();
+  const id = useId();
+
+  const [searchKeyword, setSearchKeyword] = useState<string>('');
+  const [selected, setSelected] = useState<SuggestionOption[]>([]);
+
+  const { fields, options, error, isLoading } = useAuditLogSearchSuggestions(
+    searchKeyword,
+    DEFAULT_AUDITLOG_SEARCH_SCOPE,
+  );
+
+  const searchHandler = useCallback((text: string) => {
+    setSearchKeyword(text);
+  }, []);
+
+  const changeHandler = useCallback((nextSelected: SuggestionOption[]) => {
+    setSelected(nextSelected);
+  }, []);
+
+  const filterBy = useCallback(
+    (option: SuggestionOption, { text }: { text: string }) =>
+      shouldShowSuggestionOption({
+        option,
+        currentText: text,
+        fetchedForKeyword: searchKeyword,
+        selected,
+      }),
+    [searchKeyword, selected],
+  );
+
+  const renderMenu = useCallback(
+    (
+      results: SuggestionOption[],
+      menuProps: RenderMenuProps,
+      state: { text: string },
+    ) => {
+      const groups = buildSuggestionGroups({
+        visibleOptions: results,
+        fetchedOptionCount: options.length,
+        fields,
+        error,
+        isLoading,
+        currentText: state.text,
+        fetchedForKeyword: searchKeyword,
+      });
+
+      // An empty Menu would show the library's default English labels.
+      if (groups.length === 0) {
+        return <></>;
+      }
+
+      // One running position across groups: position 0 drives the Tab / →
+      // completion hint, and positions drive arrow-key navigation.
+      let position = 0;
+      const items = groups.map((group, groupIndex) => {
+        if (group.state !== 'options') {
+          return (
+            <MessageItem key={group.state}>
+              {t(MESSAGE_LABEL_KEYS[group.state])}
+            </MessageItem>
+          );
+        }
+        return (
+          <Fragment key={group.field}>
+            {groupIndex > 0 && <Menu.Divider />}
+            <Menu.Header>{t(HEADER_LABEL_KEYS[group.field])}</Menu.Header>
+            {group.options.map((option) => {
+              const item = (
+                <MenuItem
+                  key={`${option.kind}:${option.value}`}
+                  option={option}
+                  position={position}
+                >
+                  <SuggestionItemContent option={option} />
+                </MenuItem>
+              );
+              position++;
+              return item;
+            })}
+          </Fragment>
+        );
+      });
+
+      return <Menu {...menuProps}>{items}</Menu>;
+    },
+    [t, options.length, fields, error, isLoading, searchKeyword],
+  );
+
+  return (
+    <AsyncTypeahead
+      id={id}
+      multiple
+      delay={400}
+      minLength={0}
+      // On a cache hit `AsyncTypeahead` skips `onSearch`, so `searchKeyword`
+      // would freeze and `filterBy` would hide every option as stale.
+      useCache={false}
+      filterBy={filterBy}
+      placeholder={t('admin:audit_log_management.search.placeholder')}
+      isLoading={isLoading}
+      options={[...options]}
+      selected={selected}
+      onSearch={searchHandler}
+      onChange={changeHandler}
+      renderMenu={renderMenu}
+      labelKey={(option: SuggestionOption) => option.value}
+    />
+  );
+};
