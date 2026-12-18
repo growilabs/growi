@@ -370,7 +370,7 @@ sequenceDiagram
 ```
 
 **Key decisions**:
-- **行の作り方**: `toAttachmentRows(pages)` が、項目の順に、各項目の `meta.attachmentHits` を `attachmentId` ごとにまとめて行にする。行の位置と抜粋は、その添付ファイルで最初に出た (点数が最も高い) 添付ヒットのもので、残りの一致箇所の数を「ほか N か所」として添える (1.5)。上流は添付ヒットを親ページごとにまとめて返すので、行は親ページごとに続けて並ぶ。見出しの「関連度の高い順」は、この並び (ページの最上位の添付ヒットの順、その中は点数の順) を指す
+- **行の作り方**: `toAttachmentRows(pages)` が、項目の順に、各項目の `meta.attachmentHits` を `attachmentId` ごとにまとめて行にする。行の位置と抜粋は、その添付ファイルで最初に出た (点数が最も高い) 添付ヒットのものにする。ほかの一致箇所の数は出さない (1.5)。上流はページごとの添付ヒットを打ち切って返すので、その数は正しく数えられないためである (research.md 7.9)。上流は添付ヒットを親ページごとにまとめて返すので、行は親ページごとに続けて並ぶ。見出しの「関連度の高い順」は、この並び (ページの最上位の添付ヒットの順、その中は点数の順) を指す
 - **続きの読み込みの判定 (上流 research.md 14.1)**: 前のまとまりの `meta.hitsCount` が `limit` に満たなければ終わりとする。上流の権限確認の窓は、どの `offset` でも添付ヒットの上位 200 件までで頭打ちになり、各要求が同じ範囲を見る (`collect-visible-attachment-hits.ts`)。そのため、短い応答の後に続きが出ることは無い。200 件より下位の添付ヒットには届かないが、これは上流の契約どおりである
 - **失敗の扱い**: `meta.primaryResultIncomplete` が true の応答は、fetcher が例外にする。データとして返すと SWR がそのまとまりを保存してしまい、`setSize(size)` による読み直しで取り直されないためである。apiv1 の `{ ok: false }` (HTTP 200) は `apiGet` が例外にするので、同じ経路になる
 - **1 回に読む件数**: `min(customize:showPageLimitationL, 200)`。上流が `limit` 201 以上を 400 で断るためである
@@ -552,7 +552,6 @@ export type AttachmentMatch = {
   readonly attachmentId: string;
   readonly pageId: string;
   readonly best: IAttachmentHit;     // the first (highest-scored) hit of this attachment
-  readonly otherPlaceCount: number;  // the remaining hits of the same attachment
 };
 ```
 
@@ -846,7 +845,7 @@ type AttachmentResultListProps = {
 
 **Responsibilities & Constraints**
 - `toAttachmentRows(pages)` の行を、既存の一覧と同じく `@tanstack/react-virtual` で見えている行と前後 5 行だけ描く。行の選択のチェックボックスとページの操作は無い (1.10)
-- 行 (`AttachmentResultRow`) は、ファイル形式のアイコン、`FileNameWithExtension` (長い名前は拡張子の前を省略する)、位置 (`formatAttachmentHitLocation`) と「ほか N か所」、ファイルサイズ、抜粋 2 行 (`SnippetSegments`。`snippets` が空なら「ファイル名だけが一致しました」)、「添付先:」と親ページのパスと名前を出す (1.5)
+- 行 (`AttachmentResultRow`) は、ファイル形式のアイコン、`FileNameWithExtension` (長い名前は拡張子の前を省略する)、位置 (`formatAttachmentHitLocation`)、ファイルサイズ、抜粋 2 行 (`SnippetSegments`。`snippets` が空なら「ファイル名だけが一致しました」)、「添付先:」と親ページのパスと名前を出す (1.5)
 - 行を押したときの動きは Flow 2 のとおり。強調する行も Flow 2 のとおり
 - ページの本文の冒頭の取得 (`useSWRxPageInfoForList`) はしない (行にページの抜粋を出さないため)
 
@@ -855,7 +854,7 @@ type AttachmentResultListProps = {
 ```typescript
 type AttachmentHitItemProps = { readonly match: AttachmentMatch };
 ```
-- `AttachmentHitItem` は、ファイル形式のアイコン (`fileFormatIcon(fileFormat)`)、`FileNameWithExtension`、位置 (`formatAttachmentHitLocation(fileFormat, label)`) と「ほか N か所」、大きさ、添付を開く操作、抜粋 (`SnippetSegments`。空なら「ファイル名だけが一致しました」) を出す (2.2)
+- `AttachmentHitItem` は、ファイル形式のアイコン (`fileFormatIcon(fileFormat)`)、`FileNameWithExtension`、位置 (`formatAttachmentHitLocation(fileFormat, label)`)、大きさ、添付を開く操作、抜粋 (`SnippetSegments`。空なら「ファイル名だけが一致しました」) を出す (2.2)
 - 添付を開く操作は `/attachment/<attachmentId>` を新しいタブで開く (2.3)
 - `SnippetSegments` は `ISnippetSegment[]` を React のテキストとして描き、`highlighted` の区間を `<mark>` で囲む。`dangerouslySetInnerHTML` は使わない
 - `FileNameWithExtension` は `splitFileName(originalName)` で拡張子を分け、拡張子の前だけを省略する
@@ -1041,7 +1040,7 @@ type AttachmentRebuildOptionProps = {
 | ボード | 決めたこと |
 |---|---|
 | 「すべて」の Desktop | 検索条件の欄の操作の列の先頭に「検索対象: すべて」のドロップダウン、続けて並べ替え・フィルター。行の抜粋の右に、添付のアイコンと数のボタン (強調の印付き)。プレビューはページの操作とパスの下に「本文」「添付ファイルの一致 N」のタブ。添付ファイルの一致は、添付ファイルごとに名前・位置・大きさ・「開く」・抜粋 |
-| Desktop：検索対象を添付ファイルにしたとき | 一覧は添付ファイルごとの行 (形式のアイコン、拡張子を残した名前、位置と「ほか N か所」と大きさ、抜粋 2 行、「添付先:」と親ページ)。見出しは「添付ファイルを関連度の高い順に表示」。一括削除の開閉は無い。プレビューは親ページで、「添付ファイルの一致」を開いた状態 |
+| Desktop：検索対象を添付ファイルにしたとき | 一覧は添付ファイルごとの行 (形式のアイコン、拡張子を残した名前、位置と大きさ、抜粋 2 行、「添付先:」と親ページ)。見出しは「添付ファイルを関連度の高い順に表示」。一括削除の開閉は無い。プレビューは親ページで、「添付ファイルの一致」を開いた状態 |
 | Mobile (390px) | 検索対象のドロップダウンは 1 行の幅いっぱいの行。行には利用者の画像とページのメタ情報が無く、添付の一致ボタンは同じ位置 |
 | Mobile：検索結果をタップしたときのプレビュー | 添付の一致ボタンで開く GROWI のモーダル。見出し「添付ファイルの一致 N」と閉じる操作、ページのパスと名前、添付ファイルの一致の一覧。ページの操作は無い |
 | Mobile：検索対象を添付ファイルにしたとき | 添付ファイルごとの行。メタ情報はファイル名の下 |
@@ -1086,7 +1085,7 @@ type AttachmentRebuildOptionProps = {
 ### Unit Tests
 
 - `groupPageIdsForAttachmentHits`: 50 件のまとまりが 20・20・10 になる。2 つ目のまとまりを足しても 1 つ目の組が同じ。前のまとまりと重複するページは前の組だけに属する
-- `summarizeAttachmentHits` / `foldAttachmentHits`: 同じ添付ファイルの 3 か所が 1 件 (「ほか 2 か所」) になる。上限 5 件ちょうどで `isLowerBound` が true、4 件で false。1 つの添付ファイルの 5 か所で上限に届いたとき、数は 1 で `isLowerBound` が true。`pinned` が先頭に来る。`pinned` が添付ヒットに無いとき先頭に足され、数に含まれる
+- `summarizeAttachmentHits` / `foldAttachmentHits`: 同じ添付ファイルの 3 か所が 1 件になり、位置と抜粋は最初の添付ヒットのもの。上限 5 件ちょうどで `isLowerBound` が true、4 件で false。1 つの添付ファイルの 5 か所で上限に届いたとき、数は 1 で `isLowerBound` が true。`pinned` が先頭に来る。`pinned` が添付ヒットに無いとき先頭に足され、数に含まれる
 - `toAttachmentRows`: 項目の順、各項目の中は添付ファイルの最初の添付ヒットの順。添付ヒットの無い項目は行を作らない
 - `getAttachmentSearchInfiniteKey` / `mergeInfiniteAttachmentSearchResult`: `hitsCount < limit` で次のキーが null、`isReachingEnd` が true。`total` が null でも、最初のまとまりで終わりと判定しない。重複するページを 1 つにする
 - `attachmentRebuildReducer`: Flow 4 の各移り方。ページの段階の失敗の後の `attachmentFailed` で通知しない。409 の後、終わりのイベントで `idle` に戻る
@@ -1100,7 +1099,7 @@ type AttachmentRebuildOptionProps = {
 - `AttachmentMatchButton`: 状態ごとの表示 (上の表)。上限に達したとき「N件以上」の文言。lg 以上で押すとプレビューが「添付ファイルの一致」を開く。lg 未満で押すとモーダルが開く。再試行を押しても行が選ばれない。ボタンが抜粋の横に置かれ、差し込み口が渡されたときに抜粋の欄の高さが 2 行分に固定されている
 - `AttachmentPreviewTabs`: 状態ごとのタブ (上の表)。取得中のタブは選べない。0 件でタブが無い。失敗のタブを開くと再試行がある。本文を開いても「添付ファイルの一致」を開いても本文の要素が外れない。`pinned` の添付ファイルが先頭。抜粋の `<script>` が要素にならない
 - `AttachmentHitsModal`: ページのパスと名前と添付の一致を出し、ページの操作が無い
-- `AttachmentResultList`: 添付ファイルごとの行、「ほか N か所」、「ファイル名だけが一致しました」、拡張子を残した名前。チェックボックスが無い。lg 以上で行を押すと親ページが選ばれ、その添付ファイルが先頭。lg 未満で行を押すとモーダル
+- `AttachmentResultList`: 添付ファイルごとの行 (同じ添付ファイルの複数の箇所は 1 行で、ほかの箇所の数を出さない)、「ファイル名だけが一致しました」、拡張子を残した名前。チェックボックスが無い。lg 以上で行を押すと親ページが選ばれ、その添付ファイルが先頭。lg 未満で行を押すとモーダル
 - `SearchPage`: 既定が「すべて」。機能が無効ならドロップダウンが出ず、`/search/attachments` を呼ばない。「ページのみ」で `/search/attachments` を呼ばない。「すべて」と「ページのみ」の切り替えでプレビューの選択が残る。「添付ファイルのみ」に切り替えると `facet=attachments` で検索し、件数を出さず、並べ替えが選べず、一括操作が無い。「すべて」で一覧が添付ヒットの取得を待たずに出る
 - `SearchControl` / `SortControl` / `PageListItemL` / `SearchResultContent` / `SearchPageBase`: 差し込み口を渡さないとき、今と同じ表示になる (既存のテストが通る)。`renderRowAside` を渡しても、`SearchPageBase.rerender.spec.tsx` が確かめている行の描き直しの抑止が保たれる
 - `ReextractButton`: 機能が無効・ゲスト・読み取り専用で出ない。`kind` とコードごとの toast。処理中は押せない
