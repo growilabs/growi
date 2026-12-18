@@ -11,6 +11,8 @@
 import { addMinutes } from 'date-fns/addMinutes';
 import { parseISO } from 'date-fns/parseISO';
 
+import { buildEndpointWhere } from '~/server/service/activity/index';
+
 import { buildActivityListWhere } from './build-activity-list-where';
 
 describe('buildActivityListWhere', () => {
@@ -222,6 +224,75 @@ describe('buildActivityListWhere', () => {
       });
 
       expect(where).toEqual({});
+    });
+  });
+
+  describe('endpoint filter', () => {
+    const base = {
+      usernames: undefined,
+      actions: undefined,
+      startDate: undefined,
+      endDate: undefined,
+    };
+
+    it('adds the buildEndpointWhere condition as an AND element, without a top-level OR', () => {
+      const where = buildActivityListWhere({
+        ...base,
+        endpoints: ['/_api/v3/page'],
+      });
+
+      expect(where).toEqual({
+        AND: [buildEndpointWhere(['/_api/v3/page'])],
+      });
+      expect(where).not.toHaveProperty('OR');
+    });
+
+    it.each([
+      ['undefined', undefined],
+      ['empty array', []],
+      ['a string', '/_api/v3/page'],
+      ['an array with a non-string element', ['/a', 1]],
+    ])('ignores endpoints when %s', (_label, endpoints) => {
+      const where = buildActivityListWhere({
+        ...base,
+        // deliberately invalid runtime values from an untrusted request
+        endpoints: endpoints as string[] | undefined,
+      });
+
+      expect(where).toEqual({});
+    });
+
+    it('does not throw and ignores usernames when a string is given', () => {
+      expect(() =>
+        buildActivityListWhere({
+          ...base,
+          usernames: 'alice' as unknown as string[],
+        }),
+      ).not.toThrow();
+      expect(
+        buildActivityListWhere({
+          ...base,
+          usernames: 'alice' as unknown as string[],
+        }),
+      ).toEqual({});
+    });
+
+    it('combines with usernames, actions and dates by AND', () => {
+      const start = parseISO('2024-01-01T00:00:00.000Z');
+      const where = buildActivityListWhere({
+        usernames: ['alice'],
+        actions: ['PAGE_CREATE'],
+        startDate: start,
+        endDate: undefined,
+        endpoints: ['/a'],
+      });
+
+      expect(where).toEqual({
+        snapshot: { is: { username: { in: ['alice'] } } },
+        action: { in: ['PAGE_CREATE'] },
+        createdAt: { gte: start, lt: addMinutes(start, 1439) },
+        AND: [buildEndpointWhere(['/a'])],
+      });
     });
   });
 });

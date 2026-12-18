@@ -879,6 +879,7 @@ export interface PopulatedUserActivitiesResult {
 
 export type ISearchFilter = {
   usernames?: string[];
+  endpoints?: string[];
   dates?: { startDate: string | null; endDate: string | null };
   actions?: SupportedActionType[];
 };

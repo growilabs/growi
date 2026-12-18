@@ -12,6 +12,7 @@
 import { addMinutes } from 'date-fns/addMinutes';
 
 import type { Prisma } from '~/generated/prisma/client';
+import { buildEndpointWhere } from '~/server/service/activity/index';
 
 export type ActivityListWhereInput = Prisma.activitiesWhereInput;
 
@@ -29,7 +30,14 @@ export type ActivityListFilterInput = {
   startDate: Date | undefined;
   /** Valid end Date (undefined → start-only branch when startDate present) */
   endDate: Date | undefined;
+  /** Endpoint paths to match (undefined, empty or malformed → clause omitted) */
+  endpoints?: string[] | undefined;
 };
+
+const isNonEmptyStringArray = (value: unknown): value is string[] =>
+  Array.isArray(value) &&
+  value.length > 0 &&
+  value.every((v) => typeof v === 'string');
 
 /**
  * Build a Prisma `where` object for the activities list query.
@@ -48,15 +56,11 @@ export type ActivityListFilterInput = {
 export function buildActivityListWhere(
   input: ActivityListFilterInput,
 ): ActivityListWhereInput {
-  const { usernames, actions, startDate, endDate } = input;
+  const { usernames, actions, startDate, endDate, endpoints } = input;
   const where: ActivityListWhereInput = {};
 
   // username → snapshot composite type filter
-  const canContainUsernameFilter =
-    usernames != null &&
-    usernames.length > 0 &&
-    usernames.every((u) => typeof u === 'string');
-  if (canContainUsernameFilter) {
+  if (isNonEmptyStringArray(usernames)) {
     where.snapshot = {
       is: { username: { in: usernames } },
     };
@@ -89,6 +93,11 @@ export function buildActivityListWhere(
       // + 23 hours 59 minutes
       lt: addMinutes(startDate, 1439),
     };
+  }
+
+  // endpoint → path-part exact match, ANDed with the other clauses (no top-level OR)
+  if (isNonEmptyStringArray(endpoints)) {
+    where.AND = [buildEndpointWhere(endpoints)];
   }
 
   return where;
