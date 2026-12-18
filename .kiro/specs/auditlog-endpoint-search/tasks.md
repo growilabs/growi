@@ -108,7 +108,7 @@
   - _Depends: 1.2, 3.5, 3.6, 4.2_
   - _Requirements: 1.2, 1.3, 1.4, 3.6, 5.1, 5.2, 5.3, 7.1_
 
-- [ ] 6. (P) activity-log-snapshot の設計書の依存先の説明が今のコードと合っている
+- [x] 6. (P) activity-log-snapshot の設計書の依存先の説明が今のコードと合っている
   - Allowed Dependencies の `findSnapshotUsernamesByUsernameRegex(WithTotalCount)` の段落を、依存先として今成り立っている事実（呼び出し元が候補の検索のサービスであること、マッチの仕方、最小文字数の判定が呼び出し側にあること）だけに縮め、その spec の `updated_at` を更新する
   - 変更の経緯の記述（「撤去し」「新設された」など）が残っておらず、段落の記述が `search-auditlog-suggestions.ts` と `models/activity.ts` の今のコードと一致している
   - 対応する要件 ID はない（Boundary Context の In scope の文書修正）
