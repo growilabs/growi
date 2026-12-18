@@ -44,8 +44,66 @@ const resolveResizeAction = (
   return width > fittedWidth ? 'recheckFromBase' : 'recheckFromCurrent';
 };
 
+/**
+ * Bounds found so far by a galloping search for the lowest level that fits
+ * (research.md "収まる段階の探し方"). Bisection only runs between levels at or
+ * above `start + 1`, which is always tried on its own first, because widths
+ * strictly narrow only from level 1 upward (level 0 -> 1 may not narrow).
+ */
+type LevelSearch = {
+  readonly start: number;
+  /** Highest level tried that overflowed */
+  readonly overflowing: number;
+  /** Lowest level tried that fit; undefined while still galloping */
+  readonly fitting?: number;
+};
+
+type SearchStep = {
+  readonly level: number;
+  /** undefined once settled */
+  readonly search: LevelSearch | undefined;
+};
+
+/**
+ * Given the result of checking `level`, returns the next level to try, or
+ * undefined when `level` is the one to settle on. Without a search in
+ * progress, `level` is the start of a new one.
+ */
+const advanceLevelSearch = (
+  search: LevelSearch | undefined,
+  level: number,
+  overflows: boolean,
+  maxLevel: number,
+): SearchStep | undefined => {
+  if (search == null && !overflows) return undefined;
+
+  const start = search?.start ?? level;
+  const overflowing = overflows ? level : (search?.overflowing ?? level);
+  const fitting = overflows ? search?.fitting : level;
+
+  if (fitting == null) {
+    if (level >= maxLevel) return undefined;
+    const distance = level === start ? 1 : 2 * (level - start);
+    return {
+      level: Math.min(start + distance, maxLevel),
+      search: { start, overflowing },
+    };
+  }
+
+  if (fitting - overflowing <= 1) {
+    return fitting === level
+      ? undefined
+      : { level: fitting, search: undefined };
+  }
+  return {
+    level: Math.floor((overflowing + fitting) / 2),
+    search: { start, overflowing, fitting },
+  };
+};
+
 type FittingState = {
   readonly level: number;
+  readonly search: LevelSearch | undefined;
   readonly resetKey: string;
   // Bumped to force a re-render (and thus a re-check) without changing level
   readonly checkRequest: number;
@@ -53,12 +111,14 @@ type FittingState = {
 
 const initialState = (resetKey: string): FittingState => ({
   level: 0,
+  search: undefined,
   resetKey,
   checkRequest: 0,
 });
 
 /**
- * Picks the smallest collapse level at which the rendered path fits in one line.
+ * Picks the smallest collapse level at which the rendered path fits in one line,
+ * trying levels by a galloping search so that deep paths need only a few renders.
  *
  * - `resetKey` must change whenever the rendered content can change width
  *   (the path, its highlight markup) or `maxCollapseLevel` can change; the
@@ -87,7 +147,7 @@ export const useFittingCollapseLevel = (
     setState(initialState(resetKey));
   }
 
-  const collapseLevel = state.level;
+  const { level: collapseLevel, search } = state;
 
   // Runs after every commit, before paint, so intermediate levels are never shown
   useIsomorphicLayoutEffect(() => {
@@ -102,16 +162,19 @@ export const useFittingCollapseLevel = (
       resolveResizeAction(fittedWidthRef.current, width) === 'recheckFromBase'
     ) {
       fittedWidthRef.current = width;
-      setState((prev) => ({ ...prev, level: 0 }));
+      setState((prev) => ({ ...prev, level: 0, search: undefined }));
       return;
     }
     fittedWidthRef.current = width;
-    if (collapseLevel >= maxCollapseLevel) return;
-    if (
+    const next = advanceLevelSearch(
+      search,
+      collapseLevel,
       isElementOverflowing(containerRef.current) ||
-      isElementOverflowing(shrinkableRef.current)
-    ) {
-      setState((prev) => ({ ...prev, level: collapseLevel + 1 }));
+        isElementOverflowing(shrinkableRef.current),
+      maxCollapseLevel,
+    );
+    if (next != null) {
+      setState((prev) => ({ ...prev, ...next }));
     }
   });
 
@@ -123,6 +186,7 @@ export const useFittingCollapseLevel = (
     setState((prev) => ({
       ...prev,
       level: action === 'recheckFromBase' ? 0 : prev.level,
+      search: undefined,
       checkRequest: prev.checkRequest + 1,
     }));
   }, []);
@@ -138,6 +202,7 @@ export const useFittingCollapseLevel = (
         setState((prev) => ({
           ...prev,
           level: 0,
+          search: undefined,
           checkRequest: prev.checkRequest + 1,
         }));
       }),
