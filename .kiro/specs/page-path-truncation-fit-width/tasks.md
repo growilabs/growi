@@ -39,7 +39,7 @@
   - _Requirements: 1.1, 1.2, 1.3, 2.1, 2.2_
 
 - [ ] 4. 変更を元の仕様に取り込み、本仕様を削除する
-- [ ] 4.1 `page-path-truncation` の requirements.md・design.md を、本改訂が初めから入っていた形に書き換える
+- [x] 4.1 `page-path-truncation` の requirements.md・design.md を、本改訂が初めから入っていた形に書き換える
   - 要件 1.1・1.2・2.1・3.2・3.3 の内容を同じ ID のまま改め、本仕様の 2.3 を要件 3 の末尾に 3.10 として追加する
   - design.md の段階の説明、探し方、Revalidation Trigger の文言を新しい不変条件に合わせる
   - 改訂の経緯の説明を本文に残さない
@@ -61,3 +61,5 @@
 ## Implementation Notes
 - 3.1: 親仕様 5.2（省略記号は非リンク）の検証は SearchResultAncestorPath.spec.tsx の幅ごとの it.each（`closest('a')` が null）に移った。4.4 でその describe 名に 5.2 を加える。
 - 3.2: apps/app の全テストでの失敗（server の integ 約 29 ファイル、page-bulk-export の IPv6 判定 2 ファイル）は本ブランチの変更ファイルを読み込まない。integ は dev サーバー・ES と同居した負荷によるタイムアウト類、IPv6 は単独実行でも失敗する既存の問題。
+- 4.1: design.md が引く research.md の見出し（4.2 で完全一致させる）: 「祖先を頭の数文字に略す表示はしない」「畳む順序は位置の並び（データ）で表す」「収まる段階の探し方」、既存見出しは「収まるかの判定」で始まる形に改める（「1 段ずつ」を落とす）。
+- 4.1: 4.3 では search-modal の要件 3.2 が親の「3.2〜3.6」を引いているので 3.10 も加える。4.4 では format-truncated-page-path.spec.ts の `level 0 with >= 4 units (3.2, req 1.1)` を (1.1, 1.2) に直す。
