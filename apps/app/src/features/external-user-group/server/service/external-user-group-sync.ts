@@ -6,7 +6,6 @@ import { SocketEventName } from '~/interfaces/websocket';
 import S2sMessage from '~/server/models/vo/s2s-message';
 import type { S2sMessagingService } from '~/server/service/s2s-messaging/base';
 import type { S2sMessageHandlable } from '~/server/service/s2s-messaging/handlable';
-import { deleteGroupsLeafFirst } from '~/server/service/user-group/delete-groups-leaf-first';
 import { excludeTestIdsFromTargetIds } from '~/server/util/compare-objectId';
 import loggerFactory from '~/utils/logger';
 import { prisma } from '~/utils/prisma';
@@ -160,13 +159,12 @@ abstract class ExternalUserGroupSyncService implements S2sMessageHandlable {
       });
 
       if (!preserveDeletedLdapGroups) {
-        const groupsToDelete = await prisma.externalusergroups.findMany({
+        await prisma.externalusergroups.deleteMany({
           where: {
             id: { notIn: existingExternalUserGroupIds },
             provider: this.groupProviderType,
           },
         });
-        await deleteGroupsLeafFirst(prisma.externalusergroups, groupsToDelete);
         await ExternalUserGroupRelation.removeAllInvalidRelations();
       }
       socket?.emit(

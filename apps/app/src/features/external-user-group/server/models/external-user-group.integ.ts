@@ -1,7 +1,6 @@
 import mongoose from 'mongoose';
 
 import { ExternalGroupProviderType } from '~/features/external-user-group/interfaces/external-user-group';
-import { deleteGroupsLeafFirst } from '~/server/service/user-group/delete-groups-leaf-first';
 import { prisma } from '~/utils/prisma';
 
 const provider = ExternalGroupProviderType.ldap;
@@ -10,10 +9,7 @@ const objectId = () => new mongoose.Types.ObjectId().toString();
 
 describe('ExternalUserGroup model', () => {
   afterEach(async () => {
-    await deleteGroupsLeafFirst(
-      prisma.externalusergroups,
-      await prisma.externalusergroups.findMany(),
-    );
+    await prisma.externalusergroups.deleteMany();
   });
 
   describe('findAndUpdateOrCreateGroup', () => {

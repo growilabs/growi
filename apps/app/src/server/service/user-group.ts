@@ -234,7 +234,7 @@ class UserGroupService implements IUserGroupService {
       user,
     );
     // 2. remove all groups
-    const deleted = await store.deleteLeafFirst(groupsToDelete);
+    const deleted = await store.deleteGroups(groupsToDelete);
     // 3. remove all relations
     await store.removeRelations(groupsToDelete);
 

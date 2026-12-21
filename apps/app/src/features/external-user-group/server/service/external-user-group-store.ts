@@ -1,5 +1,4 @@
 import type { ExternalUserGroupRow } from '~/features/external-user-group/server/models/external-user-group';
-import { deleteGroupsLeafFirst } from '~/server/service/user-group/delete-groups-leaf-first';
 import type { GroupStore } from '~/server/service/user-group/group-store';
 import { prisma } from '~/utils/prisma';
 
@@ -9,8 +8,12 @@ export const externalUserGroupStore: GroupStore<ExternalUserGroupRow> = {
   findById: (id) => prisma.externalusergroups.findUnique({ where: { id } }),
   findWithDescendants: (roots) =>
     prisma.externalusergroups.findGroupsWithDescendantsRecursively(roots),
-  deleteLeafFirst: (groups) =>
-    deleteGroupsLeafFirst(prisma.externalusergroups, groups),
+  deleteGroups: async (groups) => {
+    const { count } = await prisma.externalusergroups.deleteMany({
+      where: { id: { in: groups.map((g) => g.id) } },
+    });
+    return { deletedCount: count };
+  },
   removeRelations: (groups) =>
     ExternalUserGroupRelation.removeAllByUserGroups(groups),
 };

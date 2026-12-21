@@ -7,6 +7,6 @@ export type GroupNode = { id: string; parentId: string | null };
 export type GroupStore<G extends GroupNode> = {
   findById(id: string): Promise<G | null>;
   findWithDescendants(roots: G[]): Promise<G[]>;
-  deleteLeafFirst(groups: G[]): Promise<{ deletedCount: number }>;
+  deleteGroups(groups: G[]): Promise<{ deletedCount: number }>;
   removeRelations(groups: G[]): Promise<unknown>;
 };

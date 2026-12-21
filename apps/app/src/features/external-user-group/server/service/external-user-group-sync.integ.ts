@@ -21,7 +21,6 @@ import { configManager } from '~/server/service/config-manager';
 import instanciateExternalAccountService from '~/server/service/external-account';
 import type PassportService from '~/server/service/passport';
 import type { S2sMessagingService } from '~/server/service/s2s-messaging/base';
-import { deleteGroupsLeafFirst } from '~/server/service/user-group/delete-groups-leaf-first';
 import { prisma } from '~/utils/prisma';
 
 import type {
@@ -345,10 +344,7 @@ describe('ExternalUserGroupSyncService.syncExternalUserGroups', () => {
       ).toBe(0);
     }, 5000);
 
-    await deleteGroupsLeafFirst(
-      prisma.externalusergroups,
-      await prisma.externalusergroups.findMany(),
-    );
+    await prisma.externalusergroups.deleteMany();
     await ExternalUserGroupRelation.deleteMany();
     await mongoose.model('User').deleteMany({
       username: {

@@ -425,9 +425,6 @@ model externalusergroups {
   provider    String
   updatedAt   DateTime @updatedAt
 
-  parent   externalusergroups?  @relation("ExternalUserGroupParentChild", fields: [parentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  children externalusergroups[] @relation("ExternalUserGroupParentChild")
-
   @@unique([name, provider], map: "name_1_provider_1")
   @@index([parentId], map: "parent_1")
 }
