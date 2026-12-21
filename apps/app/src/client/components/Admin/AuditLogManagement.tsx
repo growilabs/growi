@@ -266,11 +266,12 @@ export const AuditLogManagement: FC = () => {
             </button>
             <button
               type="button"
-              className={`btn ${styles['neutral-btn']}`}
+              className={`btn btn-sm ${styles['icon-btn']}`}
               onClick={() => setIsExportModalOpen(true)}
+              aria-label={t('admin:audit_log_management.export')}
+              title={t('admin:audit_log_management.export')}
             >
-              <span className="material-symbols-outlined me-1">download</span>
-              {t('admin:audit_log_management.export')}
+              <span className="material-symbols-outlined">download</span>
             </button>
           </div>
 

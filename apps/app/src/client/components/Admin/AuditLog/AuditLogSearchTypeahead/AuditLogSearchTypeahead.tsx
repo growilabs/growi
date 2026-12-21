@@ -5,6 +5,7 @@ import {
   useCallback,
   useId,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -198,6 +199,21 @@ export const AuditLogSearchTypeahead = forwardRef<
       typeaheadRef.current?.clear();
     },
   }));
+
+  // Tokens scroll sideways in a fixed-width field; after one is added, bring
+  // the text input back into view so typing can continue.
+  const selectedCountRef = useRef(0);
+  useLayoutEffect(() => {
+    const added = selected.length > selectedCountRef.current;
+    selectedCountRef.current = selected.length;
+    if (!added) return;
+    const wrapper = typeaheadRef.current
+      ?.getInput()
+      ?.closest<HTMLElement>('.rbt-input-wrapper');
+    if (wrapper != null) {
+      wrapper.scrollLeft = wrapper.scrollWidth;
+    }
+  }, [selected]);
 
   const changeHandler = useCallback(
     (nextSelected: SuggestionOption[]) => {
