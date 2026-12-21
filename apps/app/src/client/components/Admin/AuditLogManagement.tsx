@@ -304,7 +304,7 @@ export const AuditLogManagement: FC = () => {
                 startDate={startDate}
                 endDate={endDate}
                 onChange={datePickerChangedHandler}
-                withAddon={false}
+                variant="toolbar"
               />
             </div>
 
@@ -313,6 +313,7 @@ export const AuditLogManagement: FC = () => {
               availableActions={auditLogAvailableActionsData || []}
               onChangeAction={actionCheckboxChangedHandler}
               onChangeMultipleAction={multipleActionCheckboxChangedHandler}
+              variant="toolbar"
             />
 
             <button

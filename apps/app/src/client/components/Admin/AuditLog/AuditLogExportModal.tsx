@@ -14,8 +14,6 @@ import { DuplicateExportConfirmModal } from './DuplicateExportConfirmModal';
 import { SelectActionDropdown } from './SelectActionDropdown';
 import { useAuditLogExport } from './useAuditLogExport';
 
-import styles from './AuditLog.module.scss';
-
 type Props = {
   isOpen: boolean;
   onClose: () => void;
@@ -234,7 +232,7 @@ export const AuditLogExportModal = ({
   initialActionMap,
 }: Props): JSX.Element => {
   return (
-    <Modal isOpen={isOpen} toggle={onClose} className={styles['export-modal']}>
+    <Modal isOpen={isOpen} toggle={onClose}>
       {isOpen && (
         <AuditLogExportModalSubstance
           onClose={onClose}

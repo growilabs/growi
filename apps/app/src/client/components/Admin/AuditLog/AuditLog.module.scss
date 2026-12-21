@@ -26,18 +26,16 @@
   --auditlog-copy-bg: var(--bs-secondary-bg);
 }
 
-// The scope menu, the action menu and the date picker render inside these
-// roots, so every component below can read the tokens.
+// The scope menu, the action menu and the date picker render inside this
+// root, so every component below can read the tokens.
 @include bs.color-mode(light) {
-  .audit-log,
-  .export-modal {
+  .audit-log {
     @include tokens-light;
   }
 }
 
 @include bs.color-mode(dark) {
-  .audit-log,
-  .export-modal {
+  .audit-log {
     @include tokens-dark;
   }
 }

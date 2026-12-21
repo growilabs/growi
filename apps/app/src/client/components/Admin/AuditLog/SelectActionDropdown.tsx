@@ -29,6 +29,8 @@ type Props = {
     actions: SupportedActionType[],
     isChecked: boolean,
   ) => void;
+  // 'toolbar' is the audit log list's look; the default keeps Bootstrap's.
+  variant?: 'toolbar';
 };
 
 export const SelectActionDropdown: FC<Props> = (props: Props) => {
@@ -38,7 +40,9 @@ export const SelectActionDropdown: FC<Props> = (props: Props) => {
     availableActions,
     onChangeAction,
     onChangeMultipleAction,
+    variant,
   } = props;
+  const isToolbar = variant === 'toolbar';
 
   const dropdownItems = useMemo<
     Array<{
@@ -123,15 +127,19 @@ export const SelectActionDropdown: FC<Props> = (props: Props) => {
   );
 
   return (
-    <div className="btn-group admin-audit-log">
+    <div className={`btn-group admin-audit-log ${isToolbar ? '' : 'me-2'}`}>
       <button
-        className={`btn dropdown-toggle ${styles['neutral-btn']}`}
+        className={`btn dropdown-toggle ${isToolbar ? styles['neutral-btn'] : 'btn-outline-secondary'}`}
         type="button"
         id="dropdownMenuButton"
         data-bs-toggle="dropdown"
       >
         <span className="material-symbols-outlined me-1">bolt</span>
-        {t('admin:audit_log_management.select_action')}
+        {t(
+          isToolbar
+            ? 'admin:audit_log_management.select_action'
+            : 'admin:audit_log_management.action',
+        )}
       </button>
       <ul
         className="dropdown-menu select-action-dropdown"
