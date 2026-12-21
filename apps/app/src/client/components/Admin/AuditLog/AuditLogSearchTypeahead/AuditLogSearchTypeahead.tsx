@@ -16,6 +16,12 @@ import {
   Token,
 } from 'react-bootstrap-typeahead';
 import { useTranslation } from 'react-i18next';
+import {
+  DropdownItem,
+  DropdownMenu,
+  DropdownToggle,
+  UncontrolledDropdown,
+} from 'reactstrap';
 
 import type { IClearable } from '~/client/interfaces/clearable';
 
@@ -137,33 +143,29 @@ const ScopeDropdown = ({
   const selectedRow = AUDITLOG_SEARCH_SCOPES.find((row) => row.scope === scope);
 
   return (
-    <>
-      <button
+    <UncontrolledDropdown group>
+      {/* A plain button, so reactstrap adds no btn-secondary for the theme to recolor */}
+      <DropdownToggle
+        tag="button"
         type="button"
-        className={`dropdown-toggle ${styles['neutral-btn']} ${styles['scope-btn']}`}
-        data-bs-toggle="dropdown"
-        aria-expanded="false"
+        caret
+        className={`btn ${styles['neutral-btn']}`}
         data-testid="auditlog-search-scope-button"
       >
         {selectedRow != null && t(selectedRow.buttonLabelKey)}
-      </button>
-      <ul
-        className="dropdown-menu dropdown-menu-end"
-        data-testid="auditlog-search-scope-menu"
-      >
+      </DropdownToggle>
+      <DropdownMenu end data-testid="auditlog-search-scope-menu">
         {AUDITLOG_SEARCH_SCOPES.map((row) => (
-          <li key={row.scope}>
-            <button
-              type="button"
-              className={`dropdown-item ${row.scope === scope ? 'active' : ''}`}
-              onClick={() => onSelect(row.scope)}
-            >
-              {t(row.labelKey)}
-            </button>
-          </li>
+          <DropdownItem
+            key={row.scope}
+            active={row.scope === scope}
+            onClick={() => onSelect(row.scope)}
+          >
+            {t(row.labelKey)}
+          </DropdownItem>
         ))}
-      </ul>
-    </>
+      </DropdownMenu>
+    </UncontrolledDropdown>
   );
 };
 
@@ -299,7 +301,7 @@ export const AuditLogSearchTypeahead = forwardRef<
   );
 
   return (
-    <div className="input-group">
+    <div className={`input-group ${styles['search-input']}`}>
       <AsyncTypeahead
         ref={typeaheadRef}
         id={id}

@@ -3,33 +3,39 @@ import { forwardRef, useCallback } from 'react';
 import DatePicker from 'react-datepicker';
 import { useTranslation } from 'react-i18next';
 
-import styles from './AuditLog.module.scss';
-
 import './DateRangePicker.vendor-styles.prebuilt';
 
 type CustomInputProps = {
   value?: string;
-  onClick?: () => void;
+  onChange?: () => void;
+  onFocus?: () => void;
+  withAddon: boolean;
 };
 
-const CustomInput = forwardRef<HTMLButtonElement, CustomInputProps>(
+const CustomInput = forwardRef<HTMLInputElement, CustomInputProps>(
   (props: CustomInputProps, ref) => {
     const { t } = useTranslation('admin');
-    const { value, onClick } = props;
 
     return (
-      <button
-        ref={ref}
-        type="button"
-        className={`dropdown-toggle ${styles['period-btn']}`}
-        onClick={onClick}
-      >
-        <span className={styles['period-value']}>
-          {value != null && value !== ''
-            ? value
-            : t('audit_log_management.all_period')}
-        </span>
-      </button>
+      <div className="input-group admin-audit-log">
+        {props.withAddon && (
+          <span className="input-group-text">
+            <span className="material-symbols-outlined me-1">
+              calendar_month
+            </span>
+          </span>
+        )}
+        <input
+          ref={ref}
+          type="text"
+          value={props?.value}
+          onFocus={props?.onFocus}
+          onChange={props?.onChange}
+          placeholder={t('audit_log_management.all_period')}
+          className="form-control date-range-picker"
+          aria-describedby="basic-addon1"
+        />
+      </div>
     );
   },
 );
@@ -40,12 +46,14 @@ type DateRangePickerProps = {
   startDate: Date | null;
   endDate: Date | null;
   onChange: (dateList: Date[] | null[]) => void;
+  // false where the caller draws its own calendar icon beside the input
+  withAddon?: boolean;
 };
 
 export const DateRangePicker: FC<DateRangePickerProps> = (
   props: DateRangePickerProps,
 ) => {
-  const { startDate, endDate, onChange } = props;
+  const { startDate, endDate, onChange, withAddon = true } = props;
 
   const changeHandler = useCallback(
     (dateList: Date[] | null[]) => {
@@ -64,12 +72,14 @@ export const DateRangePicker: FC<DateRangePickerProps> = (
   );
 
   return (
-    <DatePicker
-      selectsRange
-      startDate={startDate}
-      endDate={endDate}
-      onChange={changeHandler}
-      customInput={<CustomInput />}
-    />
+    <div>
+      <DatePicker
+        selectsRange
+        startDate={startDate}
+        endDate={endDate}
+        onChange={changeHandler}
+        customInput={<CustomInput withAddon={withAddon} />}
+      />
+    </div>
   );
 };

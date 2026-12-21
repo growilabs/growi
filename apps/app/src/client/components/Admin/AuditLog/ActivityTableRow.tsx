@@ -54,11 +54,11 @@ export const ActivityTableRow: FC<Props> = (props) => {
 
   return (
     <>
-      <tr data-testid="activity-table">
+      <tr data-testid="activity-table" className="align-middle">
         <td>
           <button
             type="button"
-            className={styles['disclosure-btn']}
+            className="btn btn-sm btn-outline-secondary border-0"
             aria-expanded={isExpanded}
             aria-label="Toggle snapshot detail"
             onClick={toggleExpand}
@@ -71,7 +71,7 @@ export const ActivityTableRow: FC<Props> = (props) => {
             </span>
           </button>
         </td>
-        <td className={styles['user-cell']}>
+        <td>
           {activity.user != null && (
             <>
               <UserPicture user={activity.user} size="sm" />
@@ -88,11 +88,11 @@ export const ActivityTableRow: FC<Props> = (props) => {
             </>
           )}
         </td>
-        <td className="text-nowrap">{formatDate(activity.createdAt)}</td>
+        <td className="small text-nowrap">{formatDate(activity.createdAt)}</td>
         <td>{t(`admin:audit_log_action.${activity.action}`)}</td>
         <td>{activity.ip}</td>
-        <td className={styles['url-cell']}>
-          <div className="d-flex align-items-center gap-2">
+        <td className="audit-log-url-cell">
+          <div className="d-flex align-items-center">
             <span className="flex-grow-1 text-truncate">
               {activity.endpoint}
             </span>
@@ -102,7 +102,7 @@ export const ActivityTableRow: FC<Props> = (props) => {
             >
               <button
                 type="button"
-                className={styles['copy-btn']}
+                className={`btn btn-sm ms-2 ${styles['copy-btn']}`}
                 id={`tooltipTarget-${activity._id}`}
               >
                 <span className="material-symbols-outlined" aria-hidden="true">

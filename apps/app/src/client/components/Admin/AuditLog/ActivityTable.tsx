@@ -15,8 +15,10 @@ export const ActivityTable: FC<Props> = (props: Props) => {
   const { t } = useTranslation();
 
   return (
-    <div className="table-responsive">
-      <table className={`table ${styles.table}`}>
+    <div className="table-responsive admin-audit-log">
+      <table
+        className={`table table-default table-bordered table-user-list ${styles.table}`}
+      >
         <thead>
           <tr>
             <th scope="col"></th>

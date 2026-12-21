@@ -138,27 +138,17 @@ const AuditLogExportModalSubstance = ({
       </ModalHeader>
 
       <ModalBody>
-        <div className={styles.field}>
-          <div className={styles['field-label']}>
-            {t('audit_log_management.username')}
-          </div>
-          <div className={styles['search-input']}>
-            <span
-              className={`material-symbols-outlined ${styles['bare-icon']}`}
-              aria-hidden="true"
-            >
-              search
-            </span>
-            <AuditLogUsernameTypeahead
-              onChange={setUsernamesHandler}
-              initialUsernames={initialSelectedUsernames}
-            />
-          </div>
+        <div className="mb-3">
+          <div className="form-label">{t('audit_log_management.username')}</div>
+          <AuditLogUsernameTypeahead
+            onChange={setUsernamesHandler}
+            initialUsernames={initialSelectedUsernames}
+          />
         </div>
 
         {selectedEndpoints.length > 0 && (
-          <div className={styles.field}>
-            <div className={styles['field-label']}>
+          <div className="mb-3">
+            <div className="form-label">
               {t('audit_log_management.export_endpoints.label')}
             </div>
             <div className="d-flex flex-wrap gap-2">
@@ -182,30 +172,17 @@ const AuditLogExportModalSubstance = ({
           </div>
         )}
 
-        <div className={styles.field}>
-          <div className={styles['field-label']}>
-            {t('audit_log_management.date')}
-          </div>
-          <div className="d-flex">
-            <span className={styles['period-addon']} aria-hidden="true">
-              <span
-                className={`material-symbols-outlined ${styles['bare-icon']}`}
-              >
-                calendar_month
-              </span>
-            </span>
-            <DateRangePicker
-              startDate={startDate}
-              endDate={endDate}
-              onChange={datePickerChangedHandler}
-            />
-          </div>
+        <div className="mb-3">
+          <div className="form-label">{t('audit_log_management.date')}</div>
+          <DateRangePicker
+            startDate={startDate}
+            endDate={endDate}
+            onChange={datePickerChangedHandler}
+          />
         </div>
 
-        <div className={styles.field}>
-          <div className={styles['field-label']}>
-            {t('audit_log_management.action')}
-          </div>
+        <div className="mb-3">
+          <div className="form-label">{t('audit_log_management.action')}</div>
           <SelectActionDropdown
             actionMap={actionMap}
             availableActions={auditLogAvailableActionsData || []}
@@ -218,21 +195,21 @@ const AuditLogExportModalSubstance = ({
       <ModalFooter>
         <button
           type="button"
-          className={`btn ${styles['footer-btn']} ${styles['cancel-btn']}`}
+          className="btn btn-outline-secondary"
           onClick={onClose}
         >
           {t('export_management.cancel')}
         </button>
         <button
           type="button"
-          className={`btn btn-primary ${styles['footer-btn']}`}
+          className="btn btn-primary"
           onClick={exportHandler}
           disabled={isExporting}
         >
           {isExporting ? (
-            <LoadingSpinner />
+            <LoadingSpinner className="me-1 fs-3" />
           ) : (
-            <span className="material-symbols-outlined">download</span>
+            <span className="material-symbols-outlined me-1">download</span>
           )}
           {t('audit_log_management.export')}
         </button>

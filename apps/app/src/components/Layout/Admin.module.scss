@@ -223,6 +223,19 @@ $slack-work-space-name-card-border: #efc1f6;
   //   }
   // }
 
+  :global(.admin-audit-log) {
+    :global(.select-action-dropdown) {
+      max-height: 500px;
+      overflow-y: auto;
+    }
+    :global(.date-range-picker) {
+      width: 188px;
+      height: auto;
+    }
+    :global(.jump-page-input) {
+      width: 50px;
+    }
+  }
 
 
 

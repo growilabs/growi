@@ -123,18 +123,18 @@ export const SelectActionDropdown: FC<Props> = (props: Props) => {
   );
 
   return (
-    <div className="dropdown">
+    <div className="btn-group admin-audit-log">
       <button
-        className={`dropdown-toggle ${styles['neutral-btn']}`}
+        className={`btn dropdown-toggle ${styles['neutral-btn']}`}
         type="button"
         id="dropdownMenuButton"
         data-bs-toggle="dropdown"
       >
-        <span className="material-symbols-outlined">bolt</span>
+        <span className="material-symbols-outlined me-1">bolt</span>
         {t('admin:audit_log_management.select_action')}
       </button>
       <ul
-        className={`dropdown-menu ${styles['action-dropdown-menu']}`}
+        className="dropdown-menu select-action-dropdown"
         aria-labelledby="dropdownMenuButton"
       >
         {dropdownItems.map((item) => (
