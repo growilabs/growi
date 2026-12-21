@@ -2,7 +2,7 @@ import { AUDITLOG_SUGGESTION_QUERY_MAX_LENGTH } from '~/interfaces/activity';
 
 import type { AuditLogSearchField } from './search-scopes';
 
-export const AUDITLOG_SEARCH_MIN_QUERY_LENGTH = 2;
+const AUDITLOG_SEARCH_MIN_QUERY_LENGTH = 2;
 
 export type SuggestionOption =
   | { kind: 'username'; value: string; status: 'active' | 'inactive' }

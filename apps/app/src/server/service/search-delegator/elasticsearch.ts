@@ -118,6 +118,16 @@ const isPermanentMappingRejection = (err: unknown): boolean =>
 const isMappingConflict = (err: unknown): boolean =>
   mappingRejectionStatus(err) === 400;
 
+// A live write that was already in flight when the pause began can still land after
+// the drop and auto-create the index, so the recreate retries a few times.
+const RECREATE_AUDITLOG_INDEX_ATTEMPTS = 3;
+
+const isIndexAlreadyExists = (err: unknown): boolean =>
+  err instanceof Error &&
+  'body' in err &&
+  (err as { body?: { error?: { type?: unknown } } }).body?.error?.type ===
+    'resource_already_exists_exception';
+
 class ElasticsearchDelegator
   implements SearchDelegator<Data, ESTermsKey, ESQueryTerms>
 {
@@ -503,8 +513,7 @@ class ElasticsearchDelegator
       // with dynamic mappings, so live writes in every process wait across this span.
       await AuditlogEsWritePause.pauseAndDrain();
       try {
-        await client.indices.delete({ index: indexName });
-        await this.createAuditlogIndex(indexName);
+        await this.dropAndRecreateAuditlogIndex(indexName);
       } finally {
         await AuditlogEsWritePause.release();
       }
@@ -755,6 +764,34 @@ class ElasticsearchDelegator
         index,
         ...mappings,
       });
+    }
+  }
+
+  // An index auto-created by a stray write has dynamic mappings, so it is dropped
+  // again rather than kept; addAllAuditlogs repopulates whatever it held.
+  // The caller has already paused live writes for the first attempt.
+  private async dropAndRecreateAuditlogIndex(index: string): Promise<void> {
+    for (let attempt = 1; ; attempt++) {
+      if (attempt > 1) {
+        // Back-to-back retries could all land inside one slow write's own retries.
+        await AuditlogEsWritePause.pauseAndDrain();
+      }
+      await this.client.indices.delete({ index });
+      try {
+        await this.createAuditlogIndex(index);
+        return;
+      } catch (err) {
+        if (!isIndexAlreadyExists(err)) throw err;
+        if (attempt === RECREATE_AUDITLOG_INDEX_ATTEMPTS) {
+          // Leave no dynamically mapped index behind for the recovery normalization
+          // to adopt as the live index; it recreates the index with the current mapping.
+          await this.client.indices.delete({ index });
+          throw err;
+        }
+        logger.warn(
+          `A live write re-created '${index}' during the rebuild; dropping it again (attempt ${attempt}).`,
+        );
+      }
     }
   }
 

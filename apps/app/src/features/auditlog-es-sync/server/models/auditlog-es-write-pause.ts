@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { Document, Model } from 'mongoose';
 import { Schema } from 'mongoose';
 
@@ -45,9 +46,6 @@ const WritePause = getOrCreateModel<
   AuditlogEsWritePauseDocument,
   AuditlogEsWritePauseModel
 >('AuditlogEsWritePause', schema);
-
-const sleep = (ms: number): Promise<void> =>
-  new Promise((resolve) => setTimeout(resolve, ms));
 
 // Shared across GROWI processes: every process runs its own change-stream consumer,
 // while a rebuild runs in only one of them.
