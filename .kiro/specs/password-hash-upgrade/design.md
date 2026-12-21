@@ -43,7 +43,7 @@ Returning to a build that cannot verify scrypt is handled by restoring the datab
 - **Making all call sites of `isPasswordValid` async**: the 2 locations `passport.ts` (LocalStrategy) and `personal-setting/index.js` (old-password verification on password change)
 - **The "password set" badge of the admin external-account list** (`client/components/Admin/Users/ExternalAccountTable.tsx`): it reads `ea.user.password`, but the response is serialized and never carries the credential, so every user reads as unset. The server sends the decision instead of the credential. Every other "has a password" check reads `password`, which holds either format, so those need no change
 - **One shared list of the fields a serializer must omit**: `@growi/core` exports `INSECURE_USER_ATTRIBUTES` (`password`, `apiToken`, `email`) and `isInsecureUserAttribute`, and both `omitInsecureAttributes()` and the Prisma-side `serializeSecurely` (`index.prisma.ts`) derive their omission from it rather than from a hand-written destructure. The scrypt hash is in `password`, which is already on the list
-- **Deleting what the no-downgrade decision left without a requirement**: the `password-hash-cleanup` / `password-hash-downgrade-prep` / `password-hash-reupgrade-prep` scripts and their tests, `script-runner`, their `package.json` entries, `bothFilter`, `setPassword`'s `keepLegacyHash` option, and `service/password-reset/send-password-reset-email.ts` if downgrade-prep is still its only consumer
+- **Deleting what the no-downgrade decision left without a requirement**: the `password-hash-cleanup` / `password-hash-downgrade-prep` / `password-hash-reupgrade-prep` scripts and their tests, `script-runner`, their `package.json` entries, `bothFilter` and the active/non-active scoping filters that existed only for those scripts, `setPassword`'s `keepLegacyHash` option, and `service/password-reset/send-password-reset-email.ts` if downgrade-prep is still its only consumer
 - One read-only migrate-mongo migration that reports the user count per credential format at the upgrade (a one-time record; ongoing progress is shown by the admin screen that `password-hash-migration-status` owns)
 - **The login endpoint's rate-limit key** (`features/rate-limiter/config/index.ts`): correcting it to the fully-mounted path. The key matched nothing before, which only became load-bearing once each unauthenticated attempt costs a ~128MiB / ~100ms scrypt on the libuv pool
 - Self-describing encoding of the scrypt hash (`scrypt$N$r$p$salt$hash`) and parameter management (no new dependency; scrypt is built into `node:crypto`)
@@ -224,7 +224,10 @@ apps/app/src/server/scripts/password-hash-downgrade-prep.ts (+ .integ.ts)
 apps/app/src/server/scripts/password-hash-reupgrade-prep.ts (+ .integ.ts)
 apps/app/src/server/scripts/script-runner.ts (+ .spec.ts)   — its only consumers are the three above
 apps/app/package.json                                        — the password-hash:* entries (6)
-apps/app/src/server/models/user/password-hash-format-filters.ts — bothFilter only
+apps/app/src/server/models/user/password-hash-format-filters.ts — bothFilter (no user can hold
+                                                                both formats), and activeUserFilter /
+                                                                nonActiveUserFilter, which only ever
+                                                                scoped the deleted scripts
 apps/app/src/server/models/user/index.js                      — setPassword's keepLegacyHash option
 apps/app/src/server/service/password-reset/send-password-reset-email.ts (+ .spec.ts, index.ts re-exports)
   — only if downgrade-prep is still its only consumer; forgot-password.js sends its

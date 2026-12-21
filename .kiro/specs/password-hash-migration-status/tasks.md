@@ -2,7 +2,7 @@
 
 本 spec の実装は、PR #12145 のブランチにある削除機能つきの実装を、読み取り専用の移行状況セクションへ作り直す形で進める。
 
-> **前提（この spec の外）**: 親 spec `password-hash-upgrade` 側で、新形式のハッシュを `password` に書いて旧形式を上書きする変更、範囲の条件で書いた分類フィルタ、`bothFilter` の撤去（同 spec のタスク 2.1 / 2.2 / 3.1 / 4.1 / 7.1）が、取り込み先ブランチに先に入っていること。本 spec の作業は、取り込み先ブランチを PR #12145 のブランチに取り込んでから始める。3 区分の定義と部分索引の条件は、そこに依存する。取り込むときに出る衝突は、その時点で解消する。たとえば `.kiro/specs/legacy-password-hash-cleanup/`（#12248 で削除済み）と `server/scripts/password-hash-cleanup.ts`（親 spec のタスク 7.1 で削除）は削除する側を採り、`password-hash-migration-status/spec.json` と `interfaces/activity.spec.ts` は両方の変更を合わせる。
+> **前提（この spec の外）**: 親 spec `password-hash-upgrade` 側で、新形式のハッシュを `password` に書いて旧形式を上書きする変更、範囲の条件で書いた分類フィルタ、`bothFilter` の撤去（同 spec のタスク 0 / 2.1 / 2.2 / 3.1 / 4.1 / 7.1）が、取り込み先ブランチに先に入っていること。本 spec の作業は、取り込み先ブランチを PR #12145 のブランチに取り込んでから始める。3 区分の定義と部分索引の条件は、そこに依存する。取り込むときに出る衝突は、その時点で解消する。たとえば `.kiro/specs/legacy-password-hash-cleanup/`（#12248 で削除済み）と `server/scripts/password-hash-cleanup.ts`（親 spec のタスク 0 で削除）は削除する側を採り、`password-hash-migration-status/spec.json` と `interfaces/activity.spec.ts` は両方の変更を合わせる。
 
 - [ ] 1. 基盤: 共有の型
 - [ ] 1.1 件数の型を 3 区分にする

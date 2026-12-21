@@ -1,6 +1,17 @@
 # Implementation Plan
 
-> **How this lands.** The unchecked tasks among 1.2–7.1 land in a single pull request against the integration branch. Several of them change one contract from both sides (for example, `verify()`'s arguments and the User model that calls it, or the schema and `setPassword`), so a task's own completion check runs only the tests that task names, and intermediate commits may fail the rest; the pull request as a whole must pass. Task 7.2, the repository-wide check, runs after all of them.
+> **How this lands.** The unchecked tasks among 0–7.1 land in a single pull request against the integration branch. One window inside it cannot stay green: task 1.2 changes `verify()`'s argument list (five arguments to four) and its callers only catch up in 2.2 and 3.1, so commits between them fail. That window is the only one accepted. Task 0 keeps the rest green — it deletes the two-field lifecycle scripts before anything else touches the shared filters or `IUser`, so no later task drags a suite that is already known to fail. A task's own completion check runs the tests that task names; the pull request as a whole must pass. Task 7.2, the repository-wide check, runs after all of them.
+
+- [ ] 0. Delete the downgrade-era lifecycle scripts (pure subtraction, no requirement left)
+  - The `password-hash-cleanup` / `password-hash-downgrade-prep` / `password-hash-reupgrade-prep` scripts exist only to serve the program-only rollback that Requirement 4 no longer supports, and nothing else imports them. Deleting them before anything else keeps tasks 2.1–6.1 from carrying a suite that is known to fail: those scripts and their integration tests are written against the two-field model, so 2.4 (dropping `passwordHash` from `IUser`) and 4.1 (rewriting the filters as range predicates) would break them
+  - Delete `server/scripts/password-hash-cleanup.ts`, `password-hash-downgrade-prep.ts`, `password-hash-reupgrade-prep.ts` and their `.integ.ts`
+  - Delete `server/scripts/script-runner.ts` and its spec; `git grep` confirms the three scripts above are its only consumers
+  - Remove the six `password-hash:*` entries (`cleanup` / `downgrade-prep` / `reupgrade-prep` and their `:dev` counterparts) from `apps/app/package.json`
+  - Delete `service/password-reset/send-password-reset-email.ts` with its spec and its re-exports from `service/password-reset/index.ts`. Re-grep first: `createAndSendPasswordResetOrder` is reached only from downgrade-prep, and `forgot-password.js` sends its mail through `processPasswordResetRequest`, which stays
+  - In `password-hash-format-filters.ts`, remove `activeUserFilter` / `nonActiveUserFilter` — they exist only to scope the deleted lifecycle scripts, and the status migration imports neither — and update the module comment that names those scripts as consumers. Leave `bothFilter` alone: the status migration still imports it until task 4.1 (see 7.1)
+  - Confirm that `git grep` finds no reference to any deleted name, and that `pnpm run lint` and the full test suite pass. This task only subtracts, so a failure here means something still in use was deleted
+  - _Requirements: 4.1_
+  - _Boundary: User Model_
 
 - [ ] 1. Foundation: Building PasswordHashService (scrypt)
 - [x] 1.1 Confirm that scrypt is available without any new dependencies
@@ -175,23 +186,19 @@
   - _Boundary: PasswordHashService_
 
 - [ ] 7. Remove what the no-downgrade decision left without a requirement
-- [ ] 7.1 Delete the lifecycle scripts and the unreachable category
-  - Delete `server/scripts/password-hash-cleanup.ts`, `password-hash-downgrade-prep.ts`, `password-hash-reupgrade-prep.ts` and their `.integ.ts`
-  - Delete `server/scripts/script-runner.ts` and its spec once grep shows no other consumer
-  - Remove the six `password-hash:*` entries (`cleanup` / `downgrade-prep` / `reupgrade-prep` and their `:dev` counterparts) from `apps/app/package.json`
-  - Remove `bothFilter` from `password-hash-format-filters.ts` and update the module comment that lists the scripts as consumers
+- [ ] 7.1 Remove the unreachable category from the shared filters
+  - Remove `bothFilter` from `password-hash-format-filters.ts`, together with the part of the module comment that describes it: once the credential lives in one field, no user can hold both formats. Task 0 already deleted its other consumers, so 4.1 — which removes the status migration's use of it — is the only thing this waits for
   - Reword the comment in `apps/app/tools/authz-matrix/ws-fixtures.ts` that mentions `passwordHash`
-  - Re-grep `send-password-reset-email`: if downgrade-prep was its only consumer, delete it with its spec and the `service/password-reset/index.ts` re-exports; if anything else uses it, keep it
-  - Confirm that grep finds no reference to the deleted names, and that `pnpm run lint` and the affected tests pass
-  - _Requirements: 1.5, 2.2, 4.1_
-  - _Depends: 3.1, 4.1_
+  - Confirm that `git grep -nw bothFilter` finds nothing, and that `pnpm run lint` and the affected tests pass
+  - _Requirements: 2.2, 4.1_
+  - _Depends: 4.1_
   - _Boundary: User Model, Status migration script_
 
 - [ ] 7.2 Confirm that nothing references the second credential field any more
   - Run `git grep -nw -e passwordHash -e keepLegacyHash -e bothFilter -- apps packages` (a whole-word search, so `passwordHashService` does not match) and confirm it finds nothing
   - Run the type check, lint and the full test suite once on the finished pull request
   - _Requirements: 1.5, 2.2_
-  - _Depends: 1.2, 1.3, 2.1, 2.2, 2.4, 2.6, 2.7, 2.8, 3.1, 3.2, 4.1, 5.1, 7.1_
+  - _Depends: 0, 1.2, 1.3, 2.1, 2.2, 2.4, 2.6, 2.7, 2.8, 3.1, 3.2, 4.1, 5.1, 7.1_
   - _Boundary: User Model, Status migration script_
 
 ## v8 (8.0.x line) implementation notes

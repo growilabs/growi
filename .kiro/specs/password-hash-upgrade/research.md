@@ -229,7 +229,7 @@ since #11607, so the field is always absent and every user reads as unset. Task 
 
 - Resolved: `forgot-password.js` sends both the request mail and the "reset succeeded"
   mail through its own `sendPasswordResetEmail` helper; `send-password-reset-email.ts` is
-  imported only by downgrade-prep (checked on `8f3d0735a7`). Task 7.1 re-checks this
+  imported only by downgrade-prep (checked on `8f3d0735a7`). Task 0 re-checks this
   before deleting it.
 - Whether any operator runbook or deployment document references the `password-hash:*`
   npm scripts, which would need a note when they are removed.
