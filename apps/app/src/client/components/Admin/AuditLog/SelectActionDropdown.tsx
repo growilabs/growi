@@ -19,6 +19,8 @@ import {
   UserActions,
 } from '~/interfaces/activity';
 
+import styles from './AuditLog.module.scss';
+
 type Props = {
   actionMap: Map<SupportedActionType, boolean>;
   availableActions: SupportedActionType[];
@@ -121,18 +123,18 @@ export const SelectActionDropdown: FC<Props> = (props: Props) => {
   );
 
   return (
-    <div className="btn-group me-2 admin-audit-log">
+    <div className="dropdown">
       <button
-        className="btn btn-outline-secondary dropdown-toggle"
+        className={`dropdown-toggle ${styles['neutral-btn']}`}
         type="button"
         id="dropdownMenuButton"
         data-bs-toggle="dropdown"
       >
-        <span className="material-symbols-outlined me-1">bolt</span>
-        {t('admin:audit_log_management.action')}
+        <span className="material-symbols-outlined">bolt</span>
+        {t('admin:audit_log_management.select_action')}
       </button>
       <ul
-        className="dropdown-menu select-action-dropdown"
+        className={`dropdown-menu ${styles['action-dropdown-menu']}`}
         aria-labelledby="dropdownMenuButton"
       >
         {dropdownItems.map((item) => (

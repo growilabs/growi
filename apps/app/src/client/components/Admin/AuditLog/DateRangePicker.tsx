@@ -1,39 +1,35 @@
 import type { FC } from 'react';
 import { forwardRef, useCallback } from 'react';
-import { addDays } from 'date-fns/addDays';
-import { format } from 'date-fns/format';
 import DatePicker from 'react-datepicker';
+import { useTranslation } from 'react-i18next';
+
+import styles from './AuditLog.module.scss';
 
 import './DateRangePicker.vendor-styles.prebuilt';
 
 type CustomInputProps = {
   value?: string;
-  onChange?: () => void;
-  onFocus?: () => void;
+  onClick?: () => void;
 };
 
-const CustomInput = forwardRef<HTMLInputElement, CustomInputProps>(
+const CustomInput = forwardRef<HTMLButtonElement, CustomInputProps>(
   (props: CustomInputProps, ref) => {
-    const dateFormat = 'MM/dd/yyyy';
-    const date = new Date();
-    const placeholder = `${format(date, dateFormat)} - ${format(addDays(date, 1), dateFormat)}`;
+    const { t } = useTranslation('admin');
+    const { value, onClick } = props;
 
     return (
-      <div className="input-group admin-audit-log">
-        <span className="input-group-text">
-          <span className="material-symbols-outlined me-1">calendar_month</span>
+      <button
+        ref={ref}
+        type="button"
+        className={`dropdown-toggle ${styles['period-btn']}`}
+        onClick={onClick}
+      >
+        <span className={styles['period-value']}>
+          {value != null && value !== ''
+            ? value
+            : t('audit_log_management.all_period')}
         </span>
-        <input
-          ref={ref}
-          type="text"
-          value={props?.value}
-          onFocus={props?.onFocus}
-          onChange={props?.onChange}
-          placeholder={placeholder}
-          className="form-control date-range-picker"
-          aria-describedby="basic-addon1"
-        />
-      </div>
+      </button>
     );
   },
 );
@@ -68,14 +64,12 @@ export const DateRangePicker: FC<DateRangePickerProps> = (
   );
 
   return (
-    <div className="me-2">
-      <DatePicker
-        selectsRange
-        startDate={startDate}
-        endDate={endDate}
-        onChange={changeHandler}
-        customInput={<CustomInput />}
-      />
-    </div>
+    <DatePicker
+      selectsRange
+      startDate={startDate}
+      endDate={endDate}
+      onChange={changeHandler}
+      customInput={<CustomInput />}
+    />
   );
 };

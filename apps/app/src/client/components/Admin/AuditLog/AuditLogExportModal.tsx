@@ -14,6 +14,8 @@ import { DuplicateExportConfirmModal } from './DuplicateExportConfirmModal';
 import { SelectActionDropdown } from './SelectActionDropdown';
 import { useAuditLogExport } from './useAuditLogExport';
 
+import styles from './AuditLog.module.scss';
+
 type Props = {
   isOpen: boolean;
   onClose: () => void;
@@ -136,17 +138,27 @@ const AuditLogExportModalSubstance = ({
       </ModalHeader>
 
       <ModalBody>
-        <div className="mb-3">
-          <div className="form-label">{t('audit_log_management.username')}</div>
-          <AuditLogUsernameTypeahead
-            onChange={setUsernamesHandler}
-            initialUsernames={initialSelectedUsernames}
-          />
+        <div className={styles.field}>
+          <div className={styles['field-label']}>
+            {t('audit_log_management.username')}
+          </div>
+          <div className={styles['search-input']}>
+            <span
+              className={`material-symbols-outlined ${styles['bare-icon']}`}
+              aria-hidden="true"
+            >
+              search
+            </span>
+            <AuditLogUsernameTypeahead
+              onChange={setUsernamesHandler}
+              initialUsernames={initialSelectedUsernames}
+            />
+          </div>
         </div>
 
         {selectedEndpoints.length > 0 && (
-          <div className="mb-3">
-            <div className="form-label">
+          <div className={styles.field}>
+            <div className={styles['field-label']}>
               {t('audit_log_management.export_endpoints.label')}
             </div>
             <div className="d-flex flex-wrap gap-2">
@@ -170,17 +182,30 @@ const AuditLogExportModalSubstance = ({
           </div>
         )}
 
-        <div className="mb-3">
-          <div className="form-label">{t('audit_log_management.date')}</div>
-          <DateRangePicker
-            startDate={startDate}
-            endDate={endDate}
-            onChange={datePickerChangedHandler}
-          />
+        <div className={styles.field}>
+          <div className={styles['field-label']}>
+            {t('audit_log_management.date')}
+          </div>
+          <div className="d-flex">
+            <span className={styles['period-addon']} aria-hidden="true">
+              <span
+                className={`material-symbols-outlined ${styles['bare-icon']}`}
+              >
+                calendar_month
+              </span>
+            </span>
+            <DateRangePicker
+              startDate={startDate}
+              endDate={endDate}
+              onChange={datePickerChangedHandler}
+            />
+          </div>
         </div>
 
-        <div className="mb-3">
-          <div className="form-label">{t('audit_log_management.action')}</div>
+        <div className={styles.field}>
+          <div className={styles['field-label']}>
+            {t('audit_log_management.action')}
+          </div>
           <SelectActionDropdown
             actionMap={actionMap}
             availableActions={auditLogAvailableActionsData || []}
@@ -193,21 +218,21 @@ const AuditLogExportModalSubstance = ({
       <ModalFooter>
         <button
           type="button"
-          className="btn btn-outline-secondary"
+          className={`btn ${styles['footer-btn']} ${styles['cancel-btn']}`}
           onClick={onClose}
         >
           {t('export_management.cancel')}
         </button>
         <button
           type="button"
-          className="btn btn-primary"
+          className={`btn btn-primary ${styles['footer-btn']}`}
           onClick={exportHandler}
           disabled={isExporting}
         >
           {isExporting ? (
-            <LoadingSpinner className="me-1 fs-3" />
+            <LoadingSpinner />
           ) : (
-            <span className="material-symbols-outlined me-1">download</span>
+            <span className="material-symbols-outlined">download</span>
           )}
           {t('audit_log_management.export')}
         </button>
@@ -232,7 +257,7 @@ export const AuditLogExportModal = ({
   initialActionMap,
 }: Props): JSX.Element => {
   return (
-    <Modal isOpen={isOpen} toggle={onClose}>
+    <Modal isOpen={isOpen} toggle={onClose} className={styles['export-modal']}>
       {isOpen && (
         <AuditLogExportModalSubstance
           onClose={onClose}

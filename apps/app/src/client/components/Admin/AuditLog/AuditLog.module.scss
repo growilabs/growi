@@ -1,0 +1,470 @@
+@use '@growi/core-styles/scss/bootstrap/init' as bs;
+
+// Values come from the Figma "監査ログ一覧 (改善案)" / "Modal / 監査ログのエクスポート (改善案)"
+// frames. Only inner metrics are taken from it; the outer page width stays the
+// admin layout's.
+
+@mixin tokens-light {
+  --auditlog-text: #2e2c2b;
+  --auditlog-heading: #{bs.$gray-700};
+  --auditlog-muted: #{bs.$gray-600};
+  --auditlog-placeholder: #9a9896;
+  --auditlog-icon: #{bs.$gray-500};
+  --auditlog-divider: #e3e2e0;
+  --auditlog-border: #{bs.$gray-400};
+  --auditlog-surface: #fff;
+  --auditlog-toolbar-bg: #{bs.$gray-100};
+  --auditlog-neutral-bg: #{bs.$gray-300};
+  --auditlog-copy-bg: #f0efee;
+}
+
+@mixin tokens-dark {
+  --auditlog-text: var(--bs-body-color);
+  --auditlog-heading: var(--bs-emphasis-color);
+  --auditlog-muted: var(--bs-secondary-color);
+  --auditlog-placeholder: var(--bs-tertiary-color);
+  --auditlog-icon: var(--bs-secondary-color);
+  --auditlog-divider: var(--bs-border-color-translucent);
+  --auditlog-border: var(--bs-border-color);
+  --auditlog-surface: var(--bs-body-bg);
+  --auditlog-toolbar-bg: var(--bs-tertiary-bg);
+  --auditlog-neutral-bg: var(--bs-secondary-bg);
+  --auditlog-copy-bg: var(--bs-secondary-bg);
+}
+
+@include bs.color-mode(light) {
+  .audit-log,
+  .export-modal {
+    @include tokens-light;
+  }
+}
+
+@include bs.color-mode(dark) {
+  .audit-log,
+  .export-modal {
+    @include tokens-dark;
+  }
+}
+
+// == shared controls
+
+@mixin control {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  height: 35px;
+  padding: 0 12px;
+  font-size: 14px;
+  line-height: normal;
+  white-space: nowrap;
+  cursor: pointer;
+  border: 1px solid var(--auditlog-border);
+  border-radius: 4px;
+}
+
+// Gray filled control: export, action select, search-target select
+.neutral-btn {
+  @include control;
+
+  color: var(--auditlog-muted);
+  background-color: var(--auditlog-neutral-bg);
+
+  &:hover,
+  &:focus-visible,
+  &:global(.show) {
+    color: var(--auditlog-heading);
+    background-color: var(--auditlog-border);
+    border-color: var(--auditlog-border);
+  }
+
+  :global(.material-symbols-outlined) {
+    font-size: 15px;
+  }
+}
+
+// White outlined control: reset, period select
+.outline-btn {
+  @include control;
+
+  color: var(--auditlog-heading);
+  background-color: var(--auditlog-surface);
+
+  &:hover,
+  &:focus-visible {
+    color: var(--auditlog-heading);
+    background-color: var(--auditlog-toolbar-bg);
+    border-color: var(--auditlog-border);
+  }
+}
+
+// Period select: value on the left, caret pushed to the right
+.period-btn {
+  @include control;
+
+  justify-content: space-between;
+  width: 152px;
+  color: var(--auditlog-muted);
+  background-color: var(--auditlog-surface);
+
+  &:hover,
+  &:focus-visible {
+    color: var(--auditlog-muted);
+    background-color: var(--auditlog-surface);
+    border-color: var(--auditlog-border);
+  }
+
+  .period-value {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.bare-icon {
+  font-size: 16px;
+  color: var(--auditlog-muted);
+}
+
+// Search input (262px) joined to the scope button, as one 35px-high group
+.search-input {
+  :global(.input-group) {
+    flex-wrap: nowrap;
+    margin-right: 0 !important;
+  }
+
+  :global(.rbt) {
+    width: 262px;
+  }
+
+  :global(.rbt-input) {
+    min-height: 35px;
+    font-size: 14px;
+    border-color: var(--auditlog-border);
+    border-radius: 4px 0 0 4px;
+  }
+
+  :global(.rbt-input-main::placeholder) {
+    color: var(--auditlog-placeholder);
+  }
+}
+
+.scope-btn {
+  margin-left: -1px;
+  border-radius: 0 4px 4px 0;
+}
+
+.action-dropdown-menu {
+  max-height: 500px;
+  overflow-y: auto;
+}
+
+// == list page
+
+.audit-log {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  color: var(--auditlog-text);
+
+  .title-row {
+    display: flex;
+    gap: 14px;
+    align-items: center;
+    padding-bottom: 14px;
+    margin: 0;
+    border-bottom: 1px solid var(--auditlog-divider);
+
+    .title {
+      margin: 0;
+      font-size: 30px;
+      font-weight: 400;
+      line-height: normal;
+      color: var(--auditlog-heading);
+    }
+  }
+
+  .icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 35px;
+    padding: 0;
+    color: var(--auditlog-icon);
+    background: none;
+    border: 0;
+    border-radius: 4px;
+
+    &:hover,
+    &:focus-visible {
+      color: var(--auditlog-muted);
+    }
+
+    :global(.material-symbols-outlined) {
+      font-size: 22px;
+    }
+  }
+
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 24px;
+    align-items: center;
+    padding: 12px 24px;
+    background-color: var(--auditlog-toolbar-bg);
+    border-radius: 8px;
+  }
+
+  .toolbar-group {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+  }
+
+  .count {
+    margin: 0;
+    font-size: 15px;
+    line-height: normal;
+  }
+
+  .table {
+    --bs-table-bg: var(--auditlog-surface);
+    --bs-table-color: var(--auditlog-text);
+
+    margin: 0;
+    font-size: 16px;
+    border-collapse: collapse;
+
+    > :not(caption) > * > * {
+      padding: 12px 8px;
+      line-height: normal;
+      vertical-align: top;
+      border-color: var(--auditlog-divider);
+      border-style: solid;
+      border-width: 0 1px 1px 0;
+
+      &:last-child {
+        border-right-width: 0;
+      }
+    }
+
+    th {
+      font-weight: 700;
+    }
+
+    .user-cell {
+      :global(.user-picture-sm) {
+        width: 22px;
+        height: 22px;
+      }
+
+      a {
+        color: inherit;
+        text-decoration: none;
+
+        &:hover {
+          text-decoration: underline;
+        }
+      }
+    }
+
+    .url-cell {
+      vertical-align: middle;
+    }
+
+    .copy-btn {
+      display: inline-flex;
+      flex-shrink: 0;
+      align-items: center;
+      justify-content: center;
+      width: 50px;
+      height: 38px;
+      padding: 0;
+      color: var(--auditlog-muted);
+      background-color: var(--auditlog-copy-bg);
+      border: 0;
+      border-radius: 4px;
+
+      &:hover,
+      &:focus-visible {
+        background-color: var(--auditlog-neutral-bg);
+      }
+
+      :global(.material-symbols-outlined) {
+        font-size: 20px;
+      }
+    }
+
+    .disclosure-btn {
+      padding: 0;
+      color: var(--auditlog-muted);
+      background: none;
+      border: 0;
+    }
+  }
+
+  .pagination-row {
+    display: flex;
+    gap: 16px;
+    align-items: center;
+    justify-content: center;
+    padding-top: 4px;
+
+    :global(.pagination) {
+      margin: 0;
+    }
+
+    .jump-label {
+      margin: 0;
+      font-size: 16px;
+      color: var(--auditlog-muted);
+    }
+
+    .jump-input {
+      width: 54px;
+      height: 32px;
+      padding: 0 8px;
+      color: var(--auditlog-text);
+      background-color: var(--auditlog-surface);
+      border: 1px solid var(--auditlog-border);
+      border-radius: 4px;
+    }
+
+    .jump-btn {
+      padding: 0;
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--auditlog-text);
+      background: none;
+      border: 0;
+    }
+  }
+}
+
+// == export modal
+
+.export-modal {
+  :global(.modal-content) {
+    overflow: hidden;
+    color: var(--auditlog-text);
+    border: 1px solid #cfcecc;
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 15%);
+  }
+
+  :global(.modal-header) {
+    padding: 18px 20px;
+    border-bottom: 1px solid var(--auditlog-divider);
+
+    :global(.modal-title) {
+      font-size: 22px;
+      font-weight: 400;
+      line-height: normal;
+      color: var(--auditlog-heading);
+    }
+  }
+
+  :global(.modal-body) {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    padding: 22px 20px 16px;
+  }
+
+  :global(.modal-footer) {
+    gap: 10px;
+    padding: 16px 20px 20px;
+    border-top: 0;
+
+    > :global(*) {
+      margin: 0;
+    }
+  }
+
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    align-items: flex-start;
+  }
+
+  .field-label {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 500;
+    line-height: normal;
+  }
+
+  // Search icon sits inside the input in the modal
+  .search-input {
+    position: relative;
+    width: 100%;
+
+    .bare-icon {
+      position: absolute;
+      top: 9.5px;
+      left: 13px;
+      z-index: 5;
+      pointer-events: none;
+    }
+
+    // The modal keeps the shared username typeahead; its person addon is
+    // replaced by the search icon above.
+    :global(.input-group-text) {
+      display: none;
+    }
+
+    :global(.rbt) {
+      flex: 1 1 auto;
+      width: auto;
+    }
+
+    :global(.rbt-input) {
+      padding-left: 37px;
+      border-radius: 4px !important;
+    }
+  }
+
+  .period-addon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 35px;
+    background-color: var(--auditlog-toolbar-bg);
+    border: 1px solid var(--auditlog-border);
+    border-right: 0;
+    border-radius: 4px 0 0 4px;
+  }
+
+  .period-btn {
+    width: 200px;
+    border-radius: 0 4px 4px 0;
+  }
+
+  .footer-btn {
+    display: inline-flex;
+    gap: 6px;
+    align-items: center;
+    height: 38px;
+    padding: 0 12px;
+    font-size: 15px;
+
+    :global(.material-symbols-outlined) {
+      font-size: 15px;
+    }
+  }
+
+  .cancel-btn {
+    color: var(--auditlog-heading);
+    background-color: var(--auditlog-surface);
+    border: 1px solid var(--auditlog-border);
+
+    &:hover,
+    &:focus-visible {
+      color: var(--auditlog-heading);
+      background-color: var(--auditlog-toolbar-bg);
+      border-color: var(--auditlog-border);
+    }
+  }
+}

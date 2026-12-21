@@ -12,6 +12,8 @@ import type { IActivityHasId } from '~/interfaces/activity';
 
 import { ActivitySnapshotDetail } from './snapshot-detail';
 
+import styles from './AuditLog.module.scss';
+
 type Props = {
   activity: IActivityHasId;
 };
@@ -52,11 +54,11 @@ export const ActivityTableRow: FC<Props> = (props) => {
 
   return (
     <>
-      <tr data-testid="activity-table" className="align-middle">
+      <tr data-testid="activity-table">
         <td>
           <button
             type="button"
-            className="btn btn-sm btn-outline-secondary border-0"
+            className={styles['disclosure-btn']}
             aria-expanded={isExpanded}
             aria-label="Toggle snapshot detail"
             onClick={toggleExpand}
@@ -69,7 +71,7 @@ export const ActivityTableRow: FC<Props> = (props) => {
             </span>
           </button>
         </td>
-        <td>
+        <td className={styles['user-cell']}>
           {activity.user != null && (
             <>
               <UserPicture user={activity.user} size="sm" />
@@ -86,11 +88,11 @@ export const ActivityTableRow: FC<Props> = (props) => {
             </>
           )}
         </td>
-        <td className="small text-nowrap">{formatDate(activity.createdAt)}</td>
+        <td className="text-nowrap">{formatDate(activity.createdAt)}</td>
         <td>{t(`admin:audit_log_action.${activity.action}`)}</td>
         <td>{activity.ip}</td>
-        <td className="audit-log-url-cell">
-          <div className="d-flex align-items-center">
+        <td className={styles['url-cell']}>
+          <div className="d-flex align-items-center gap-2">
             <span className="flex-grow-1 text-truncate">
               {activity.endpoint}
             </span>
@@ -100,7 +102,7 @@ export const ActivityTableRow: FC<Props> = (props) => {
             >
               <button
                 type="button"
-                className="btn btn-sm btn-outline-secondary border-0 ms-2"
+                className={styles['copy-btn']}
                 id={`tooltipTarget-${activity._id}`}
               >
                 <span className="material-symbols-outlined" aria-hidden="true">

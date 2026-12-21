@@ -31,6 +31,8 @@ import {
 } from './search-suggestion-options';
 import { useAuditLogSearchSuggestions } from './use-auditlog-search-suggestions';
 
+import styles from '../AuditLog.module.scss';
+
 const HEADER_LABEL_KEYS = {
   username: 'admin:audit_log_management.search.header.username',
   endpoint: 'admin:audit_log_management.search.header.endpoint',
@@ -138,7 +140,7 @@ const ScopeDropdown = ({
     <>
       <button
         type="button"
-        className="btn btn-outline-secondary dropdown-toggle"
+        className={`dropdown-toggle ${styles['neutral-btn']} ${styles['scope-btn']}`}
         data-bs-toggle="dropdown"
         aria-expanded="false"
         data-testid="auditlog-search-scope-button"

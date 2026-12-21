@@ -18,6 +18,7 @@ import { useSWRxActivity } from '~/stores/activity';
 
 import PaginationWrapper from '../PaginationWrapper';
 import { ActivityTable } from './AuditLog/ActivityTable';
+import styles from './AuditLog/AuditLog.module.scss';
 import { AuditLogDisableMode } from './AuditLog/AuditLogDisableMode';
 import { AuditLogExportModal } from './AuditLog/AuditLogExportModal';
 import type { AuditLogSearchSelection } from './AuditLog/AuditLogSearchTypeahead';
@@ -211,162 +212,166 @@ export const AuditLogManagement: FC = () => {
     return <AuditLogDisableMode />;
   }
 
-  return (
-    <div data-testid="admin-auditlog">
-      <button
-        type="button"
-        className="btn btn-outline-secondary mb-4"
-        onClick={() => setIsSettingPage(!isSettingPage)}
-      >
-        {isSettingPage ? (
-          <>
-            <span className="material-symbols-outlined">arrow_left_alt</span>
-            {t('admin:audit_log_management.return')}
-          </>
-        ) : (
-          <>
-            <span className="material-symbols-outlined">settings</span>
-            {t('admin:audit_log_management.settings')}
-          </>
-        )}
-      </button>
-
-      {isCloud && (
-        <a
-          href={`${growiCloudUri}/my/apps/${growiAppIdForGrowiCloud}`}
-          className="btn btn-outline-secondary mb-4 ms-2"
+  if (isSettingPage) {
+    return (
+      <div data-testid="admin-auditlog">
+        <button
+          type="button"
+          className="btn btn-outline-secondary mb-4"
+          onClick={() => setIsSettingPage(false)}
         >
-          <span className="material-symbols-outlined me-1">share</span>
-          {t('cloud_setting_management.to_cloud_settings')}
-        </a>
-      )}
+          <span className="material-symbols-outlined">arrow_left_alt</span>
+          {t('admin:audit_log_management.return')}
+        </button>
 
-      <h2 className="admin-setting-header mb-3">
-        <span>
-          {isSettingPage
-            ? t('audit_log_management.audit_log_settings')
-            : t('audit_log_management.audit_log')}
-        </span>
-        {!isSettingPage && (
-          <button
-            type="button"
-            className="btn btn-sm ms-auto grw-btn-reload"
-            onClick={reloadButtonPushedHandler}
-          >
-            <span className="material-symbols-outlined">refresh</span>
-          </button>
-        )}
-      </h2>
+        <h2 className="admin-setting-header mb-3">
+          {t('audit_log_management.audit_log_settings')}
+        </h2>
 
-      {isSettingPage ? (
         <AuditLogSettings />
-      ) : (
-        <>
-          <div className="row row-cols-lg-auto mb-3 g-3">
-            <div className="col-12">
-              <AuditLogSearchTypeahead
-                ref={typeaheadRef}
-                onChange={searchSelectionChangedHandler}
-              />
-            </div>
+      </div>
+    );
+  }
 
-            <div className="col-12">
-              <DateRangePicker
-                startDate={startDate}
-                endDate={endDate}
-                onChange={datePickerChangedHandler}
-              />
-            </div>
-
-            <div className="col-12">
-              <SelectActionDropdown
-                actionMap={actionMap}
-                availableActions={auditLogAvailableActionsData || []}
-                onChangeAction={actionCheckboxChangedHandler}
-                onChangeMultipleAction={multipleActionCheckboxChangedHandler}
-              />
-            </div>
-
-            <div className="col-12">
-              <button
-                type="button"
-                className="btn btn-link"
-                onClick={clearButtonPushedHandler}
-              >
-                {t('admin:audit_log_management.clear')}
-              </button>
-            </div>
-
-            <div className="col-12">
-              <button
-                type="button"
-                className="btn btn-outline-secondary"
-                onClick={() => setIsExportModalOpen(true)}
-              >
-                <span className="material-symbols-outlined me-1">download</span>
-                {t('admin:audit_log_management.export')}
-              </button>
-            </div>
-          </div>
-
-          <p className="ms-2">
-            <strong>{startIndex}</strong> - <strong>{endIndex}</strong> of{' '}
-            <strong>{totalActivityNum}</strong>
-          </p>
-
-          {isLoading ? (
-            <div className="text-muted text-center mb-5">
-              <LoadingSpinner className="me-1 fs-3" />
-            </div>
-          ) : (
-            <ActivityTable activityList={activityList} />
-          )}
-
-          <div className="d-flex flex-row justify-content-center">
-            <PaginationWrapper
-              activePage={activePageNumber}
-              changePage={setActivePageHandler}
-              totalItemsCount={totalActivityNum}
-              pagingLimit={PAGING_LIMIT}
-              align="center"
-              size="sm"
-            />
-
-            <div className="admin-audit-log ms-3">
-              <label
-                htmlFor="jumpPageInput"
-                className="form-label me-1 text-secondary"
-              >
-                Jump To Page
-              </label>
-              <input
-                id="jumpPageInput"
-                type="text"
-                className="jump-page-input"
-                onChange={jumpPageInputChangeHandler}
-                onKeyDown={jumpPageInputKeyDownHandler}
-              />
-              <button
-                className="btn btn-sm"
-                type="button"
-                onClick={jumpPageButtonPushedHandler}
-              >
-                <b>Go</b>
-              </button>
-            </div>
-          </div>
-
-          <AuditLogExportModal
-            isOpen={isExportModalOpen}
-            onClose={() => setIsExportModalOpen(false)}
-            initialStartDate={startDate}
-            initialEndDate={endDate}
-            initialSelectedUsernames={selectedUsernames}
-            initialSelectedEndpoints={selectedEndpoints}
-            initialActionMap={actionMap}
-          />
-        </>
+  return (
+    <div data-testid="admin-auditlog" className={styles['audit-log']}>
+      {isCloud && (
+        <div>
+          <a
+            href={`${growiCloudUri}/my/apps/${growiAppIdForGrowiCloud}`}
+            className="btn btn-outline-secondary"
+          >
+            <span className="material-symbols-outlined me-1">share</span>
+            {t('cloud_setting_management.to_cloud_settings')}
+          </a>
+        </div>
       )}
+
+      <div className={styles['title-row']}>
+        <h2 className={styles.title}>{t('audit_log_management.audit_log')}</h2>
+        <button
+          type="button"
+          className={styles['icon-btn']}
+          onClick={reloadButtonPushedHandler}
+          aria-label="reload"
+        >
+          <span className="material-symbols-outlined">refresh</span>
+        </button>
+        <button
+          type="button"
+          className={styles['icon-btn']}
+          onClick={() => setIsSettingPage(true)}
+          aria-label={t('admin:audit_log_management.settings')}
+          title={t('admin:audit_log_management.settings')}
+        >
+          <span className="material-symbols-outlined">settings</span>
+        </button>
+        <button
+          type="button"
+          className={styles['neutral-btn']}
+          onClick={() => setIsExportModalOpen(true)}
+        >
+          <span className="material-symbols-outlined">download</span>
+          {t('admin:audit_log_management.export')}
+        </button>
+      </div>
+
+      <div className={styles.toolbar}>
+        <div className={styles['toolbar-group']}>
+          <span
+            className={`material-symbols-outlined ${styles['bare-icon']}`}
+            aria-hidden="true"
+          >
+            search
+          </span>
+          <div className={styles['search-input']}>
+            <AuditLogSearchTypeahead
+              ref={typeaheadRef}
+              onChange={searchSelectionChangedHandler}
+            />
+          </div>
+        </div>
+
+        <div className={styles['toolbar-group']}>
+          <span
+            className={`material-symbols-outlined ${styles['bare-icon']}`}
+            aria-hidden="true"
+          >
+            calendar_month
+          </span>
+          <DateRangePicker
+            startDate={startDate}
+            endDate={endDate}
+            onChange={datePickerChangedHandler}
+          />
+        </div>
+
+        <SelectActionDropdown
+          actionMap={actionMap}
+          availableActions={auditLogAvailableActionsData || []}
+          onChangeAction={actionCheckboxChangedHandler}
+          onChangeMultipleAction={multipleActionCheckboxChangedHandler}
+        />
+
+        <button
+          type="button"
+          className={styles['outline-btn']}
+          onClick={clearButtonPushedHandler}
+        >
+          {t('admin:audit_log_management.reset')}
+        </button>
+      </div>
+
+      <p className={styles.count}>
+        {startIndex} - {endIndex} of {totalActivityNum}
+      </p>
+
+      {isLoading ? (
+        <div className="text-muted text-center mb-5">
+          <LoadingSpinner className="me-1 fs-3" />
+        </div>
+      ) : (
+        <ActivityTable activityList={activityList} />
+      )}
+
+      <div className={styles['pagination-row']}>
+        <PaginationWrapper
+          activePage={activePageNumber}
+          changePage={setActivePageHandler}
+          totalItemsCount={totalActivityNum}
+          pagingLimit={PAGING_LIMIT}
+          align="center"
+          size="sm"
+        />
+
+        <label htmlFor="jumpPageInput" className={styles['jump-label']}>
+          Jump To Page
+        </label>
+        <input
+          id="jumpPageInput"
+          type="text"
+          className={styles['jump-input']}
+          onChange={jumpPageInputChangeHandler}
+          onKeyDown={jumpPageInputKeyDownHandler}
+        />
+        <button
+          className={styles['jump-btn']}
+          type="button"
+          onClick={jumpPageButtonPushedHandler}
+        >
+          Go
+        </button>
+      </div>
+
+      <AuditLogExportModal
+        isOpen={isExportModalOpen}
+        onClose={() => setIsExportModalOpen(false)}
+        initialStartDate={startDate}
+        initialEndDate={endDate}
+        initialSelectedUsernames={selectedUsernames}
+        initialSelectedEndpoints={selectedEndpoints}
+        initialActionMap={actionMap}
+      />
     </div>
   );
 };

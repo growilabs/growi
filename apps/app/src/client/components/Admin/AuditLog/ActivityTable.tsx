@@ -5,6 +5,8 @@ import type { IActivityHasId } from '~/interfaces/activity';
 
 import { ActivityTableRow } from './ActivityTableRow';
 
+import styles from './AuditLog.module.scss';
+
 type Props = {
   activityList: IActivityHasId[];
 };
@@ -13,8 +15,8 @@ export const ActivityTable: FC<Props> = (props: Props) => {
   const { t } = useTranslation();
 
   return (
-    <div className="table-responsive admin-audit-log">
-      <table className="table table-default table-bordered table-user-list">
+    <div className="table-responsive">
+      <table className={`table ${styles.table}`}>
         <thead>
           <tr>
             <th scope="col"></th>
