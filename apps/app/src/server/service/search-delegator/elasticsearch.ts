@@ -483,6 +483,7 @@ class ElasticsearchDelegator
 
     let totalCount = 0;
     let count = 0;
+    let isLiveWritePaused = false;
     const socket = shouldEmitProgress
       ? this.socketIoService.getAdminSocket()
       : null;
@@ -511,12 +512,13 @@ class ElasticsearchDelegator
       // flush index
       // A live write between the drop and the recreate would auto-create the index
       // with dynamic mappings, so live writes in every process wait across this span.
+      // If the recreate fails, they keep waiting until the recovery in the finally
+      // has recreated the index.
       await AuditlogEsWritePause.pauseAndDrain();
-      try {
-        await this.dropAndRecreateAuditlogIndex(indexName);
-      } finally {
-        await AuditlogEsWritePause.release();
-      }
+      isLiveWritePaused = true;
+      await this.dropAndRecreateAuditlogIndex(indexName);
+      isLiveWritePaused = false;
+      await AuditlogEsWritePause.release();
       ({ totalCount, count } = await this.addAllAuditlogs({
         shouldEmitProgress,
       }));
@@ -547,6 +549,9 @@ class ElasticsearchDelegator
         await this.normalizeAuditlogIndices();
       } catch (normalizeErr) {
         logger.error('Failed to normalize auditlog indices', normalizeErr);
+      }
+      if (isLiveWritePaused) {
+        await AuditlogEsWritePause.release();
       }
     }
 

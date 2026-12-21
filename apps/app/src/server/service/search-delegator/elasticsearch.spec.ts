@@ -808,6 +808,8 @@ describe('ElasticsearchDelegator', () => {
 
       // The drain wait cannot bound a slow in-flight bulk, so a stray write may still
       // auto-create the index after the drop.
+      const RECREATE_ATTEMPTS = 3;
+
       const alreadyExistsError = (): Error =>
         Object.assign(new Error('resource_already_exists_exception'), {
           statusCode: 400,
@@ -878,6 +880,28 @@ describe('ElasticsearchDelegator', () => {
         );
         expect(addAllAuditlogsSpy).not.toHaveBeenCalled();
         expect(AuditlogEsWritePause.release).toHaveBeenCalledOnce();
+      });
+
+      // Released earlier, a live write would auto-create the dropped index with dynamic
+      // mappings before the recovery recreates it, and the recovery would adopt it.
+      it('keeps live writes paused until the live index is recreated after giving up', async () => {
+        failLiveIndexCreate(alreadyExistsError, RECREATE_ATTEMPTS);
+
+        await expect(delegator.rebuildAuditlogIndex()).rejects.toThrow(
+          'resource_already_exists_exception',
+        );
+
+        const recoveryCreate = mockES8Client.indices.create.mock.calls.flatMap(
+          ([params], i) =>
+            params.index === 'auditlogs'
+              ? [mockES8Client.indices.create.mock.invocationCallOrder[i]]
+              : [],
+        )[RECREATE_ATTEMPTS];
+        expect(recoveryCreate).toBeDefined();
+        expect(AuditlogEsWritePause.release).toHaveBeenCalledOnce();
+        expect(
+          vi.mocked(AuditlogEsWritePause.release).mock.invocationCallOrder[0],
+        ).toBeGreaterThan(recoveryCreate);
       });
 
       // Otherwise the dynamically mapped index would stay as the live index, and the
