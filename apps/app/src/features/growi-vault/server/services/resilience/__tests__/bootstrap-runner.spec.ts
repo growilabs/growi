@@ -5,10 +5,17 @@
  * All external I/O is mocked via dependency injection — no real MongoDB.
  */
 
+import { PageGrant } from '@growi/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { type MockProxy, mock } from 'vitest-mock-extended';
 
+import type { Admission, RenameGate } from '../../rename-gate';
+import type { PageGrantState } from '../../vault-namespace-mapper';
 import type { VaultResilienceLayer } from '../bootstrap-runner';
-import { createBootstrapRunner } from '../bootstrap-runner';
+import {
+  BootstrapAlreadyRunningError,
+  createBootstrapRunner,
+} from '../bootstrap-runner';
 
 // ---------------------------------------------------------------------------
 // Helpers — mock factory
@@ -136,9 +143,16 @@ interface RunnerSetup {
     findOne: ReturnType<typeof vi.fn>;
   };
   mockNamespaceMapper: { computePageNamespaces: ReturnType<typeof vi.fn> };
+  mockRenameGate: MockProxy<RenameGate>;
   mockCreateActivity: ReturnType<typeof vi.fn>;
   runner: VaultResilienceLayer;
 }
+
+const publicGrant: PageGrantState = {
+  grant: PageGrant.GRANT_PUBLIC,
+  grantedGroups: [],
+  grantedUsers: [],
+};
 
 function createTestRunner(
   initialState: Partial<MockState> = {},
@@ -229,11 +243,25 @@ function createTestRunner(
 
   const mockCreateActivity = vi.fn().mockResolvedValue(undefined);
 
+  // By default every page is admitted at the path it was read at.
+  const mockRenameGate = mock<RenameGate>();
+  mockRenameGate.admitMany.mockImplementation((candidates) =>
+    Promise.resolve(
+      new Map<string, Admission>(
+        candidates.map(({ id, path }) => [
+          id,
+          { kind: 'write', pagePath: path, grantState: publicGrant },
+        ]),
+      ),
+    ),
+  );
+
   const runner = createBootstrapRunner({
     vaultSyncState: mockVaultSyncState as any,
     vaultInstruction: mockVaultInstruction as any,
     pageModel: mockPage as any,
     namespaceMapper: mockNamespaceMapper,
+    renameGate: mockRenameGate,
     retryConfig: { maxAttempts: 3, baseBackoffMs: 100, maxBackoffMs: 1000 },
     heartbeatIntervalMs: 60_000,
     heartbeatStaleMs: 120_000,
@@ -252,6 +280,7 @@ function createTestRunner(
     mockVaultInstruction,
     mockPage,
     mockNamespaceMapper,
+    mockRenameGate,
     mockCreateActivity,
     runner,
   };
@@ -456,8 +485,9 @@ describe('BootstrapRunner', () => {
 
       await runner.bootstrap({ triggerSource: 'env-force' });
 
-      // The stream query must be unfiltered: a wipe re-seeds from page one.
-      expect(mockPage.find).toHaveBeenCalledWith({});
+      // A wipe re-seeds from page one: no lower bound from the previous cursor.
+      const [query] = mockPage.find.mock.calls[0];
+      expect(query._id).not.toHaveProperty('$gt');
     });
   });
 
@@ -564,24 +594,7 @@ describe('BootstrapRunner', () => {
       expect(typeof state.bootstrapLastError).toBe('string');
     });
 
-    it('sets failed state when cursor did not reach streamSnapshotMaxId', async () => {
-      // Stream only contains FAKE_ID_A, but findOne (snapshotMaxId) returns FAKE_ID_B
-      const pages = [makePageDoc(FAKE_ID_A, '/page-a')];
-      const { state, mockPage, runner } = createTestRunner(
-        { bootstrapState: 'pending' },
-        pages,
-      );
-
-      // Simulate a page FAKE_ID_B existing at snapshot time but not in the stream
-      mockPage.findOne.mockResolvedValue(makePageDoc(FAKE_ID_B, '/page-b'));
-
-      await runner.bootstrap({ triggerSource: 'env-true' });
-
-      expect(state.bootstrapState).toBe('failed');
-      expect(state.bootstrapLastError).toContain('streamSnapshotMaxId');
-    });
-
-    it('sets failed state when vault-manager does not process the last instruction within verifyTimeoutMs', async () => {
+    it('sets failed state when vault-manager processes no instruction within verifyTimeoutMs', async () => {
       // Simulate vault-manager not having processed the last instruction
       // (processedAt remains null). The completeness check should poll until
       // the timeout elapses, then fail.
@@ -599,7 +612,81 @@ describe('BootstrapRunner', () => {
 
       expect(state.bootstrapState).toBe('failed');
       expect(state.bootstrapLastError).toContain(
-        'vault-manager did not process',
+        'vault-manager processed no instruction',
+      );
+    });
+
+    it('keeps waiting past verifyTimeoutMs while vault-manager keeps processing the instructions before the last', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] });
+      try {
+        const pages = [makePageDoc(FAKE_ID_A, '/page-a')];
+        const { state, mockVaultInstruction, runner } = createTestRunner(
+          { bootstrapState: 'pending' },
+          pages,
+        );
+        // vault-manager works through a long backlog: the oldest waiting
+        // instruction changes on every poll, and the last one is processed
+        // only after three times the verify timeout (1s in createTestRunner).
+        const processedAt = Date.now() + 3_000;
+        let oldestWaiting = 0;
+        mockVaultInstruction.findOne.mockImplementation(
+          (query: { _id?: unknown }) => {
+            if (query._id != null) {
+              return Promise.resolve({
+                _id: query._id,
+                processedAt: Date.now() >= processedAt ? new Date() : null,
+              });
+            }
+            oldestWaiting += 1;
+            return Promise.resolve({ _id: `backlog-${oldestWaiting}` });
+          },
+        );
+
+        let settled = false;
+        const bootstrapping = runner
+          .bootstrap({ triggerSource: 'env-true' })
+          .finally(() => {
+            settled = true;
+          });
+        while (!settled) {
+          // biome-ignore lint/performance/noAwaitInLoops: advances the fake clock one poll at a time
+          await vi.advanceTimersByTimeAsync(500);
+        }
+        await bootstrapping;
+
+        expect(state.bootstrapLastError ?? null).toBeNull();
+        expect(state.bootstrapState).toBe('done');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('fails without waiting when vault-manager abandoned the last instruction, even while it keeps processing others', async () => {
+      const pages = [makePageDoc(FAKE_ID_A, '/page-a')];
+      const { state, mockVaultInstruction, runner } = createTestRunner(
+        { bootstrapState: 'pending' },
+        pages,
+      );
+      let oldestWaiting = 0;
+      mockVaultInstruction.findOne.mockImplementation(
+        (query: { _id?: unknown }) => {
+          if (query._id != null) {
+            return Promise.resolve({
+              _id: query._id,
+              processedAt: null,
+              abandonedAt: new Date(),
+            });
+          }
+          oldestWaiting += 1;
+          return Promise.resolve({ _id: `later-${oldestWaiting}` });
+        },
+      );
+
+      await runner.bootstrap({ triggerSource: 'env-true' });
+
+      expect(state.bootstrapState).toBe('failed');
+      expect(state.bootstrapLastError).toContain(
+        'vault-manager abandoned the last instruction',
       );
     });
 
@@ -629,9 +716,140 @@ describe('BootstrapRunner', () => {
     });
   });
 
+  describe("(i) deciding each namespace's pages right before writing them", () => {
+    const writtenTargets = (create: ReturnType<typeof vi.fn>): string[] =>
+      create.mock.calls
+        .map(([doc]) => doc)
+        .filter((doc) => doc.op === 'bulk-upsert')
+        .flatMap((doc) =>
+          doc.payload.entries.map(
+            (entry: { pageId: string; pagePath: string }) =>
+              `${doc.payload.namespace} ${entry.pageId} ${entry.pagePath}`,
+          ),
+        );
+
+    it('writes at the path and into the namespaces of the grant the gate read, not those read by the stream', async () => {
+      const onlyMe: PageGrantState = {
+        grant: PageGrant.GRANT_OWNER,
+        grantedGroups: [],
+        grantedUsers: ['u1'],
+      };
+      const {
+        state,
+        mockVaultInstruction,
+        mockNamespaceMapper,
+        mockRenameGate,
+        runner,
+      } = createTestRunner({ bootstrapState: 'pending' }, [
+        { ...makePageDoc(FAKE_ID_A, '/page-a'), grant: PageGrant.GRANT_PUBLIC },
+      ]);
+      mockNamespaceMapper.computePageNamespaces.mockImplementation(
+        (page: PageGrantState) => ({
+          current:
+            page.grant === PageGrant.GRANT_OWNER
+              ? ['user-u1-only-me']
+              : ['public'],
+        }),
+      );
+      mockRenameGate.admitMany.mockResolvedValue(
+        new Map<string, Admission>([
+          [
+            FAKE_ID_A.toString(),
+            { kind: 'write', pagePath: '/trash/page-a', grantState: onlyMe },
+          ],
+        ]),
+      );
+
+      await runner.bootstrap({ triggerSource: 'env-true' });
+
+      expect(writtenTargets(mockVaultInstruction.create)).toEqual([
+        `user-u1-only-me ${FAKE_ID_A.toString()} /trash/page-a`,
+      ]);
+      // Completed after the instruction written for the moved page was processed.
+      const [written] = mockVaultInstruction.create.mock.results;
+      const writtenDoc = await written?.value;
+      expect(mockVaultInstruction.findOne).toHaveBeenLastCalledWith({
+        _id: writtenDoc._id,
+      });
+      expect(state.bootstrapState).toBe('done');
+    });
+
+    it('writes neither held nor gone pages, and still completes', async () => {
+      const { state, mockVaultInstruction, mockRenameGate, runner } =
+        createTestRunner({ bootstrapState: 'pending' }, [
+          makePageDoc(FAKE_ID_A, '/a/held'),
+          makePageDoc(FAKE_ID_B, '/gone'),
+        ]);
+      mockRenameGate.admitMany.mockResolvedValue(
+        new Map<string, Admission>([
+          [
+            FAKE_ID_A.toString(),
+            {
+              kind: 'held',
+              pagePath: '/a/held',
+              grantState: publicGrant,
+              renames: [{ fromPath: '/a', toPath: '/b' }],
+            },
+          ],
+          [FAKE_ID_B.toString(), { kind: 'gone' }],
+        ]),
+      );
+
+      await runner.bootstrap({ triggerSource: 'env-true' });
+
+      expect(writtenTargets(mockVaultInstruction.create)).toEqual([]);
+      expect(state.bootstrapState).toBe('done');
+    });
+
+    it('fails the bootstrap, writing no page, when the gate fails', async () => {
+      const { state, mockVaultInstruction, mockRenameGate, runner } =
+        createTestRunner({ bootstrapState: 'pending' }, [
+          makePageDoc(FAKE_ID_A, '/page-a'),
+        ]);
+      mockRenameGate.admitMany.mockRejectedValue(new Error('gate down'));
+
+      await runner.bootstrap({ triggerSource: 'env-true' });
+
+      expect(writtenTargets(mockVaultInstruction.create)).toEqual([]);
+      expect(state.bootstrapState).toBe('failed');
+      expect(state.bootstrapLastError).toBe('gate down');
+    });
+  });
+
   // -------------------------------------------------------------------------
   // onRunning callback — synchronous handshake for HTTP 202 responsiveness
   // -------------------------------------------------------------------------
+
+  describe('one run at a time', () => {
+    it('refuses to start a second run while one is in progress, and leaves the first one running', async () => {
+      const pages = [makePageDoc(FAKE_ID_A, '/page-a')];
+      const { state, mockPage, runner } = createTestRunner(
+        { bootstrapState: 'pending' },
+        pages,
+      );
+      // Reading the pages never finishes, so the first run stays in progress.
+      mockPage.find.mockReturnValue({
+        cursor: () => ({
+          [Symbol.asyncIterator]: () => ({
+            next: () => new Promise<never>(() => {}),
+          }),
+        }),
+      });
+      let running!: () => void;
+      const firstRunning = new Promise<void>((resolve) => {
+        running = resolve;
+      });
+      void runner.bootstrap({ triggerSource: 'env-true', onRunning: running });
+      await firstRunning;
+
+      await expect(
+        runner.bootstrap({ triggerSource: 'admin-force-wipe' }),
+      ).rejects.toBeInstanceOf(BootstrapAlreadyRunningError);
+      expect(state.bootstrapState).toBe('running');
+      expect(state.bootstrapLastTriggerSource).toBe('env-true');
+      await runner.stop();
+    });
+  });
 
   describe('onRunning callback', () => {
     it('fires after state has been committed to running', async () => {

@@ -6,7 +6,6 @@ import stringWidth from 'string-width';
 // https://regex101.com/r/7BN2fR/7
 const tableAlignmentLineRE = /^[-:|][-:|\s]*$/;
 const tableAlignmentLineNegRE = /^[^-:]*$/; // it is need to check to ignore empty row which is matched above RE
-const linePartOfTableRE = /^\|[^\r\n]*|[^\r\n]*\|$|([^|\r\n]+\|[^|\r\n]*)+/; // own idea
 
 // GFM only pairs a backslash with a pipe or another backslash inside table cells
 const tableCellTokenRE = /\\[\\|]|\|/g;
@@ -170,7 +169,7 @@ export class MarkdownTable {
           });
           return rule != null ? rule.align : '';
         });
-      } else if (linePartOfTableRE.test(line)) {
+      } else if (line.includes('|')) {
         contents.push(parseTableRow(line).map(unescapeCell));
       }
     }

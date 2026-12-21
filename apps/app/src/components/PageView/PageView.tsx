@@ -8,6 +8,7 @@ import {
   useRef,
 } from 'react';
 import dynamic from 'next/dynamic';
+import { USER_STATUS } from '@growi/core';
 import { isDeepEquals } from '@growi/core/dist/utils/is-deep-equals';
 import { isUsersHomepage } from '@growi/core/dist/utils/page-path-utils';
 import { useSlidesByFrontmatter } from '@growi/presentation/dist/services';
@@ -44,6 +45,7 @@ import {
   useViewOptions,
 } from '~/stores/renderer';
 
+import { UserContributionGraph } from '../User/UserContributionGraph';
 import { UserInfo } from '../User/UserInfo';
 import { PageAlerts } from './PageAlerts/PageAlerts';
 import { PageContentFooter } from './PageContentFooter';
@@ -492,7 +494,12 @@ const PageViewComponent = (props: Props): JSX.Element => {
       {specialContents == null && (
         <>
           {isUsersHomepagePath && page?.creator != null && (
-            <UserInfo author={page.creator} />
+            <>
+              <UserInfo author={page.creator} />
+              {page.creator.status !== USER_STATUS.DELETED && (
+                <UserContributionGraph userId={page.creator._id} />
+              )}
+            </>
           )}
           <div id={contentContainerId} className="flex-expand-vert">
             {contents}
