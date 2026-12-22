@@ -120,7 +120,7 @@ apps/app/src/features/
 │       ├── index.ts                       # 新規: resolveOperationInputs と型だけを出す barrel
 │       ├── resolve-operation-inputs.ts    # 新規: ページの引き方・まとめ・全文の確かめ・本文の合計（change-proposal-ai から移す）
 │       ├── group-operations.ts            # 移動: 組み合わせの規則（change-proposal-ai/server/domain から）
-│       ├── string-edits.ts                # 移動: 置き換えを当てる純関数（@growi/core から）
+│       ├── apply-string-edit.ts           # 移動: 置き換えを当てる純関数（@growi/core から）
 │       ├── assemble-edit-body.ts          # 移動: 改行をそろえて置き換えを当てる（大きく減る確かめは除く）
 │       └── to-creatable-operation-inputs.ts # 移動: 組み立てた案を core の作成の入力に直す（propose-changes の toCoreInput）
 └── change-proposal-mcp/server/
@@ -254,7 +254,7 @@ sequenceDiagram
 
 | Component | Domain/Layer | Intent | Req Coverage | Key Dependencies (P0/P1) | Contracts |
 |-----------|--------------|--------|--------------|--------------------------|-----------|
-| OperationInputResolver | core server | 入口に関係しない案の組み立て | 2.3, 2.4, 2.10, 3.1–3.9, 4.1–4.3, 4.5–4.7 | Page model (P0), prisma revisions (P0), applyStringEdits (P0) | Service |
+| OperationInputResolver | core server | 入口に関係しない案の組み立て | 2.3, 2.4, 2.10, 3.1–3.9, 4.1–4.3, 4.5–4.7 | Page model (P0), prisma revisions (P0), applyStringEdit (P0) | Service |
 | ProposalPath | core interfaces | 詳細ページのパス | 2.7 | — | Service |
 | ChangeProposalMcpTools | change-proposal-mcp | 4 つの道具の宣言 | 1.1, 1.5, 2.2, 2.6, 2.9, 3.7 | McpToolDeclaration (P0) | API |
 | ToolSchemas | change-proposal-mcp | 入力と出力の形 | 2.2, 2.6, 2.9, 3.1, 3.7 | zod (P0) | API |
@@ -278,7 +278,7 @@ sequenceDiagram
 
 **Responsibilities & Constraints**
 - 確かめの順番は、今の AI チャットの `resolveOperations` と同じにする: 組み合わせの規則 → 無効な種類 → ページの引き方 → 編集のまとめ（ここで全文と他の編集の混在を断る）→ 本文の組み立て（置き換えは `edit-failed`、全文は `base-revision-changed`）→ `checkAssembledBody` → 本文の合計。
-- `replaceAll` の置き換えは、当てる前に結果の大きさを計算し、それまでに組み立てた本文と合わせて上限を超えるなら、本文を作らずに `body-too-large` で断る。この断りだけは、後ろの Change オペレーションの断りより先に返ることがある（research.md の Decision 9）。
+- `replaceAll` の置き換えは、当てる前に結果の大きさを計算し、それまでに組み立てた本文と合わせて上限を超えるなら、本文を作らずに `body-too-large` で断る。途中の結果が上限を超えれば、後の指示で小さくなる場合も断る。この断りだけは、同じ Change オペレーションの後の指示や `checkAssembledBody`、後ろの Change オペレーションの断りより先に返ることがある（research.md の Decision 9）。
 - ページは閲覧者として ID かパスで引く。見つからない、閲覧できない、ユーザーページの書き込みの規則で断られるのは、どれも `target-unavailable`（ページのモデルと `findUserPageWriteRefusal` を使い、新しい判定は足さない）。
 - 置き換えは、ページの今のリビジョンの本文に、改行を LF にそろえてから書かれた順に当てる。元のリビジョンは今のリビジョンにする。
 - 全文の編集は、指定のリビジョンがページの今のリビジョンと同じときだけ受け付け、本文はそのまま使う。
@@ -289,7 +289,7 @@ sequenceDiagram
 - Outbound: Page model（`findByIdAndViewer`・`findByPathAndViewer`）— ページの引き方 (P0)
 - Outbound: `findUserPageWriteRefusal` — ユーザーページ (P0)
 - Outbound: prisma `revisions` — 本文の読み込み (P0)
-- Internal: 同じ場所の `applyStringEdits` — 置き換え (P0)
+- Internal: 同じ場所の `applyStringEdit` — 置き換え (P0)
 
 **Contracts**: Service [x]
 

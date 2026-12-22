@@ -41,7 +41,7 @@ umbrella の判断（決定 1〜6）とコード上の事実は [../change-propo
   - 改行の書き方は直さず、文字列をそのまま比べる。
   - 置き換えの元になる本文は、保存の直前に最新のものを取り直している。
   - `@growi/mcp-server` は `@growi/core` を開発用の依存として持ち、配布物に取り込んでいる。
-- **Implications**: 置き換えを適用する純関数は、同じ規則（前から順に、空は不可、複数で `replaceAll` が無ければ不可）で `@growi/core` に置き、例外ではなく結果の型で返す。改行の書き方をそろえる処理は、本 spec の側で純関数の前に行う（`@growi/core` の関数は mcp-server と同じく文字列をそのまま比べる）。将来の `change-proposal-mcp` と外部の mcp-server も同じ関数を使える。
+- **Implications**: 置き換えを適用する純関数は、同じ規則（前から順に、空は不可、複数で `replaceAll` が無ければ不可）で書き、例外ではなく結果の型で返す。改行の書き方をそろえる処理は、本 spec の側で純関数の前に行う（純関数は mcp-server と同じく文字列をそのまま比べる）。置き場所は「置き換えを適用する純関数の置き場所」を参照。
 
 ### suggest-path
 - **Findings**:
@@ -158,7 +158,7 @@ umbrella の判断（決定 1〜6）とコード上の事実は [../change-propo
 
 ### Decision: 置き換えを適用する純関数の置き場所
 - **Context**: brief の制約「`applyStringEdits` との共通化を検討する（置き場所は `@growi/core` など）」。
-- **Selected Approach**: `apps/app` の `features/change-proposal/server/services/operation-inputs/string-edits.ts` に、mcp-server と同じ規則の純関数を、結果の型で返す形で置く。
+- **Selected Approach**: `apps/app` の `features/change-proposal/server/services/operation-inputs/apply-string-edit.ts` に、mcp-server と同じ規則の純関数を、結果の型で返す形で置く。
 - **Rationale**: 使うのは、AI チャットと MCP に共通の案の組み立てだけである。はじめは外部の mcp-server との共通化を見込んで `@growi/core` に置いたが、その予定は無いので、公開される前（2026-12-22）に移した。
 - **Trade-offs**: 外部の mcp-server には同じ規則の別の実装が残る。共通化するときに `@growi/core` へ移す。
 

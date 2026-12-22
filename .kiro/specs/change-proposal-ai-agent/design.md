@@ -53,7 +53,6 @@
 ### This Spec Owns
 - 書き込みの道具 `proposeChangesTool`（入力の形・出力の形・AI への説明）と、それを渡す条件の判断
 - 内容が大きく消える編集と、空になる編集を断る判定（`checkAiEditBody`）。案の組み立て（置き換えの指示を当てる処理を含む）は、MCP と共通の `features/change-proposal` の `resolveOperationInputs` が持つ
-- 同じページへの編集をまとめる処理と、1 回の呼び出しの中の組み合わせの検査
 - ユーザーが指定したページの判断、AI の提案の判断、閲覧範囲が狭いかの判断（すべて純関数）
 - AI が読んだページの記録（新しいコレクション `aichatreadledgers`。Prisma の model と拡張で読み書きし、索引は migrate-mongo の migration が作る）と、読み取りの道具に足す、読んだページを記録する処理
 - 保留中の案と AI の記録（新しいコレクション `changeproposalairecords`。同じく Prisma で読み書きし、索引は migrate-mongo の migration が作る）と、その REST の API（`/_api/v3/change-proposal-ai/...`）
@@ -154,7 +153,7 @@ graph TB
 
 **Architecture Integration**:
 - 採用する形: 確認が要らない案は書き込みの道具がすぐ core に作らせ、確認が要る案は本 spec の保留中の案にして、Proposal 作成者が画面から進めたときに REST の API が core に作らせる（research.md の案 B）。どちらの場合も同じ判断（`decideProposalRoute`）と同じ組み立ての処理を通る。
-- 機能の境界: 判断（本文の組み立て、1 回の呼び出しの組み合わせの検査、指定されたページか、閲覧範囲が狭いか、作るか保留にするか）はすべて純関数にする。DB を読むのはサービスだけで、純関数にはその結果を渡す。
+- 機能の境界: 判断（内容が大きく消える編集か、指定されたページか、閲覧範囲が狭いか、作るか保留にするか）はすべて純関数にする。DB を読むのはサービスだけで、純関数にはその結果を渡す。
 - 変えずに従う既存の決まり: REST の middleware の順（`activity-recording.md`）、見えないものには存在しないものと同じ 404 を返すこと（`page-write-action-403-404.md`）、起動時に AI の SDK を読み込まない（`server-boot-imports.md`）、読み書きは Prisma の拡張、索引の作成は migration（`model.md`）。
 - 新しい部品の理由: 保留中の案は、会話を開き直した後や別の日にも進められる必要があるので、サーバーに保存する。
 - 後続・見直しのオリジナル（どの Change Proposal のどの Change オペレーションか）は、Proposal 作成者がボタンで選んだ値だけから決める。値はメッセージの文とは別に、チャットの API の入力の `proposalBase` で送り、その実行の値（`changeProposal.basedOn`）として書き込みの道具の処理に渡す。AI の道具の入力にはオリジナルの Proposal を受け取る項目を作らない（要件 13.4。research.md の「後続・見直しのオリジナルは、チャットの API の入力で受け取る」）。
@@ -164,7 +163,7 @@ graph TB
 - AI の SDK を使う部分（書き込みの道具、読んだページを記録する処理、指示文、`post-message.ts` の変更）は `features/mastra/` に、使わない部分は `features/change-proposal-ai/` に置く。起動時に登録する REST の API と、起動時に読み込む Prisma の拡張が、AI の SDK を読み込まないようにするためである（research.md の「機能の置き場所」）。
 - 判断はすべて `server/domain/` の純関数にし、DB を読むのはサービスだけにする。純関数には、サービスが読んだ事実を渡す。
 - 画面は `client/chat`（チャットのカード）・`client/record`（AI の記録）・`client/actions`（詳細ページのボタン）・`client/shared`（共通の処理）に分ける。viewer は `record` と `actions` を `import()` で遅れて読み込むので、それらがチャットのカードを同じ chunk に引き込まないよう、両方が使う処理（`buildBasedOnRequest` など）は `shared` に置く。
-- 置き換えを適用する純関数（`applyStringEdits`）は、案の組み立てと一緒に `features/change-proposal/server/services/operation-inputs/` に置く。規則は外部の `@growi/mcp-server` と同じにする（research.md の「置き換えを適用する純関数の置き場所」）。
+- 置き換えを適用する純関数（`applyStringEdit`）は、案の組み立てと一緒に `features/change-proposal/server/services/operation-inputs/` に置く。規則は外部の `@growi/mcp-server` と同じにする（research.md の「置き換えを適用する純関数の置き場所」）。
 - 依存の向きは Allowed Dependencies のとおりにする。
 
 ## System Flows
@@ -268,8 +267,8 @@ stateDiagram-v2
 
 型と関数の形はコードにある（`features/change-proposal-ai/interfaces/`、`server/models/types.ts`、各ファイル）。ここには、コードから読み取りにくい決まりと、その理由だけを書く。
 
-### StringEdits（`features/change-proposal` の `applyStringEdits`）
-- 外部の mcp-server の `applyStringEdits` と同じ規則（前から順に適用する、空の元の文字列・見つからない・複数見つかって `replaceAll` が無い場合は失敗）で適用し、例外ではなく結果の型で返す。複数見つかったときの手がかりは最初の 3 か所まで、前後は 120 文字までで、これも mcp-server と同じにする。
+### StringEdits（`features/change-proposal` の `applyStringEdit`）
+- 外部の mcp-server の `applyStringEdits` と同じ規則（`assembleEditBody` が前から 1 つずつ適用する、空の元の文字列・見つからない・複数見つかって `replaceAll` が無い場合は失敗）で適用し、例外ではなく結果の型で返す。複数見つかったときの手がかりは最初の 3 か所まで、前後は 120 文字までで、これも mcp-server と同じにする。
 - 文字列をそのまま比べ、改行の書き方はそろえない。そろえるのと、結果の大きさを確かめるのは、呼び出し側（同じ場所の `assembleEditBody`）の仕事である。
 
 ### Domain Pure Functions
