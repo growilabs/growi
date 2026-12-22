@@ -1,4 +1,8 @@
-import { assembleEditBody, normalizeLineEndings } from './assemble-edit-body';
+import type { StringEdit } from '../../../interfaces';
+import {
+  assembleEditBody as assembleWithin,
+  normalizeLineEndings,
+} from './assemble-edit-body';
 
 describe('normalizeLineEndings', () => {
   it('turns CRLF and lone CR into LF', () => {
@@ -7,6 +11,21 @@ describe('normalizeLineEndings', () => {
 });
 
 describe('assembleEditBody', () => {
+  const assembleEditBody = (
+    body: string,
+    edits: readonly StringEdit[],
+    maxBytes = 1000,
+  ) => assembleWithin(body, edits, maxBytes);
+
+  it('applies edits in order, each against the previous result', () => {
+    expect(
+      assembleEditBody('alpha beta', [
+        { oldString: 'alpha', newString: 'gamma' },
+        { oldString: 'gamma beta', newString: 'done' },
+      ]),
+    ).toEqual({ ok: true, body: 'done' });
+  });
+
   it('applies LF edits to a CRLF page body and returns an LF body', () => {
     const result = assembleEditBody('# Title\r\nfoo\r\nbar\r\n', [
       { oldString: 'foo\nbar', newString: 'foo\nbaz' },

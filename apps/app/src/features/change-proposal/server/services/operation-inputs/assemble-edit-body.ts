@@ -1,8 +1,11 @@
-import { MAX_TOTAL_BODY_BYTES, type StringEdit } from '../../../interfaces';
-import { applyStringEdits, type StringEditsFailure } from './string-edits';
+import type { StringEdit } from '../../../interfaces';
+import { applyStringEdit, type StringEditFailure } from './apply-string-edit';
 
 export type AssembleRejection =
-  | { readonly code: 'edit-failed'; readonly failure: StringEditsFailure }
+  | {
+      readonly code: 'edit-failed';
+      readonly failure: StringEditFailure & { readonly editIndex: number };
+    }
   | { readonly code: 'body-too-large' };
 
 export type AssembleEditBodyResult =
@@ -31,7 +34,7 @@ const exceedsAfterReplaceAll = (
 export const assembleEditBody = (
   baseBody: string,
   edits: readonly StringEdit[],
-  maxBytes: number = MAX_TOTAL_BODY_BYTES,
+  maxBytes: number,
 ): AssembleEditBodyResult => {
   let body = normalizeLineEndings(baseBody);
   for (const [editIndex, edit] of edits.entries()) {
@@ -43,7 +46,7 @@ export const assembleEditBody = (
     if (exceedsAfterReplaceAll(body, normalizedEdit, maxBytes)) {
       return { ok: false, rejection: { code: 'body-too-large' } };
     }
-    const applied = applyStringEdits(body, [normalizedEdit]);
+    const applied = applyStringEdit(body, normalizedEdit);
     if (!applied.ok) {
       return {
         ok: false,
