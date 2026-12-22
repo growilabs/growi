@@ -148,6 +148,7 @@ CP/client/
 - `CP/client/viewer/components/detail/RevertRequestModal.tsx` — ボタンを出す条件（要件 5.6）
 - `CP/client/viewer/stores/proposal-actions.ts` — 4 つの操作を送る関数。`refreshAfterRevert` を、適用と取り消しの両方で使う `refreshAfterPageChange` に改名する
 - `CP/client/viewer/stores/use-revert-progress.ts` — 上の改名に合わせる
+- `CP/client/viewer/stores/proposal-action-state.ts`・`use-revert-all.ts`（新規）— Change Proposal ごとの操作中・失敗と、取り消しの送信・結果
 - `CP/client/viewer/domain/index.ts`、`CP/client/shared/diff/index.ts` — barrel の export
 - `apps/app/src/features/change-proposal-ai/client/chat/OperationDiff.tsx` — 元の本文の取得と差分を作る処理を `proposed-diff.ts` に置き換える（表示は同じ）
 - `CP/server/services/proposal-query.ts`、`CP/server/services/to-operation-view.ts` — `baseIsLatest` を Proposal 作成者にも返す
@@ -182,12 +183,14 @@ sequenceDiagram
         Hook->>Hook: keep the reason
         Hook->>Core: refetch the detail
     else no answer
-        Hook->>Hook: keep the failure
+        Hook->>Hook: keep that the outcome is unknown
+        Hook->>Core: refetch the detail
     end
     Hook->>UI: busy off
 ```
 
-- 応答の無い失敗では、承認・スキップ・破棄のあとに取り直さない（要件 3.6）。通知設定の変更では、失敗の種類によらず取り直す（要件 4.4）。取り直しが失敗しても、前の表示を残す。
+- どの結果でも取り直す。応答が無いときは、core で操作が済んでいるかどうかが画面からは分からないためである（要件 3.6・4.4）。取り直しが失敗しても、前の表示を残す。
+- 操作中かどうか、最後の失敗、取り消しの結果は、Change Proposal ごとに Jotai の atom に持つ。操作の途中でページを離れて戻っても、操作中のままになり、離れている間に届いた失敗と取り消しの結果も表示される。
 - 操作中の印は、取り直しが終わるまで続ける。古い状態のボタンをもう一度押せないようにするためである。
 
 ### Change オペレーションごとの表示の決め方
@@ -225,7 +228,7 @@ sequenceDiagram
 | 3.3 | 共同編集中で残った場合 | OperationItem, OperationDecision | `reason` の表示と `approvable` |
 | 3.4 | Proposal 承認者の承認で適用されなかった場合 | OperationItem | 取り直した状態と理由 |
 | 3.5 | core が断った場合 | useProposalDecision, DecisionPanel | 理由の文言と取り直し |
-| 3.6 | 通信の失敗 | useProposalDecision, ChangeProposalDetail | 表示を残す |
+| 3.6 | 応答を受け取れない場合 | useProposalDecision, ChangeProposalDetail | 取り直し。取れなければ表示を残す |
 | 4.1 | 切り替えの表示 | PerPageNotificationsSwitch, DecisionPanel | `requesterState` |
 | 4.2 | 切り替えと説明 | PerPageNotificationsSwitch, useProposalDecision | `setPerPageNotifications` |
 | 4.3 | 待つ間は押せない | useProposalDecision | `isBusy` |
@@ -336,10 +339,14 @@ type DecisionActionResult =
   | { readonly type: 'refused'; readonly reason: DecisionFailureReason }
   | { readonly type: 'no-response' };
 
-type DecisionFailure = {
-  readonly action: 'decision' | 'per-page-notifications';
-  readonly reason: DecisionFailureReason | 'no-response';
-};
+// 'no-response' carries no action: whether the action was done is unknown
+type DecisionFailure =
+  | {
+      readonly type: 'refused';
+      readonly action: 'decision' | 'per-page-notifications';
+      readonly reason: DecisionFailureReason;
+    }
+  | { readonly type: 'no-response' };
 
 type ProposalDecision = {
   readonly isBusy: boolean;
@@ -354,9 +361,9 @@ declare const useProposalDecision: (proposalId: string) => ProposalDecision;
 ```
 
 - **失敗の分け方**: `apiv3-client` は、サーバーが答えた失敗を `ErrorV3` の入った配列で、通信の失敗を空の配列で返す。`ErrorV3` が 1 つでもあれば `refused`、無ければ `no-response` にする（配列かどうかだけでは見分けられない）。code は `notfound`・`not_open`・`user_not_allowed` を上の 3 つに対応させ、ほかは `unknown` にする。
-- **事前条件**: `isBusy` の間の呼び出しは何もしない。描画の前に 2 回目が押されても送らないように、ref でも確かめる（`RevertAllButton` と同じ）。
-- **事後条件**: `done` と `refused` では詳細を取り直す。`approve` が `done` なら `refreshAfterPageChange` を使い、Recent Changes と印も更新する。Proposal 承認者には適用されたかどうかにかかわらず同じように更新する。
-- 失敗は `proposalId` と一緒に持ち、別の Change Proposal へ移ったら出さない。
+- **事前条件**: `isBusy` の間の呼び出しは何もしない。描画の前に 2 回目が押されても送らないように、描画時の値ではなく atom の今の値で確かめる。
+- **事後条件**: どの結果でも詳細を取り直す。`approve` では `refreshAfterPageChange` を使い、Recent Changes と印も更新する。適用されたかどうかでは分けない。
+- 操作中かどうかと最後の失敗は、`stores/proposal-action-state.ts` が Change Proposal ごとに持つ（取り消しの `use-revert-all.ts` も使う）。失敗は、次の操作を始めたときと、その Change Proposal の画面を離れたときに消す。離れたあとに届いた失敗は残し、戻ったときに出す。
 - 応答の `ApplyResult` は読まない（research.md の「承認の応答を解釈せず、取り直した内容だけを表示する」）。
 
 ### Components
@@ -396,14 +403,14 @@ type OperationDecisionProps = {
 - `ConfirmOperationsModal`: 題・説明・パスの一覧・確定のボタンの文言と種類・送信中かどうかを受け取る。最初のフォーカスは「キャンセル」に置く。送信中は閉じない。
 - `ProposalSummaryHeader`: 切り替えを出すときは、同じ値の `PerPageNotificationsLabel` を出さない。
 - `RevertRequestModal`: 今の条件に、状態が `APPLIED_AT_LEAST_ONCE_STATUSES` に入る Change オペレーションが 1 つ以上あることを足す（要件 5.6）。
-- `ChangeProposalDetail`: 取得の失敗の表示は、前の内容が無いときだけにする。
+- `ChangeProposalDetail`: 取得の失敗の表示は、前の内容が無いときだけにする。確認のダイアログを持つ部品（取り消しと取り消しの依頼の行、`DecisionPanel`）には `key={proposalId}` を付け、別の Change Proposal に移ったら、開いていた確認と入力を捨てる。1 つの Change Proposal のパスを見せて、別の Change Proposal に送らないためである。
 
 ### Server
 
 #### core の取得の変更
 - `proposal-query.ts` の `reviewTargetsOf` が、`role` が `requester` のときも `reviewTargetValuesOf` の結果を返す。見えるページは読み込み済みなので、問い合わせは増えない。
 - `to-operation-view.ts` は、Proposal 作成者には `baseIsLatest` だけを足す。`index` と `order` は元の番号のままにする。`other` には何も足さない。
-- `baseIsLatest` は、今と同じく `pending` の編集にだけ付く。
+- `baseIsLatest` は、今と同じく `pending` の編集にだけ付く。ページが完全に削除されていて最新のリビジョンが無いときは付けない。承認の結果は見送りではなく適用失敗になり、「ページが変わった」という注意（要件 1.3）は当てはまらないためである。
 
 ## Data Models
 
@@ -415,8 +422,7 @@ type OperationDecisionProps = {
 |---|---|---|
 | `notfound`・`not_open`・`user_not_allowed` | 理由の文言 | する |
 | サーバーのそのほかの失敗 | 操作できなかったこと | する |
-| 通信の失敗（承認・スキップ・破棄） | 操作できなかったこと | しない |
-| 通信の失敗（通知設定） | 変えられなかったこと | する |
+| 応答を受け取れない（どの操作でも） | 結果を確認できなかったこと | する |
 | 差分の取得の失敗 | その差分の部分だけ「差分を表示できません」 | しない |
 
 Proposal 承認者から外されたあとの操作のように、取り直しの結果が「見つからない」になったときは、詳細ページ全体を「見つからない」表示にする。理由を残して表示すると、Change Proposal があることを示してしまうためである。
@@ -427,7 +433,7 @@ Proposal 承認者から外されたあとの操作のように、取り直し�
 - `derive-decision`: 3 つの役割とログイン・読み取り専用の組み合わせ（2.11・5.3）。`pending`・`approval` あり・`pending` 以外の分け方（2.9・2.10）。同じページの判定で、新規作成はパスを使うこと
 - `proposed-diff`: 元の本文の CRLF が差分に出ないこと、新規作成が全行の追加になること（1.1・1.2）
 - `toDiffSource`: `pending` の編集・新規作成・移動と、値が欠けた場合（1.4）
-- `useProposalDecision`: 操作中の 2 回目を送らないこと（2.8・4.3）、断られたときは取り直し、通信の失敗では取り直さないこと（3.5・3.6）、承認のあとに Recent Changes と印を更新すること（3.2）
+- `useProposalDecision`: 操作中の 2 回目を送らないこと（2.8・4.3）、断られたときも応答が無いときも取り直すこと（3.5・3.6）、ページを離れて戻っても操作中と失敗が保たれること（2.8・3.5）、承認のあとに Recent Changes と印を更新すること（3.2）
 
 ### Component Tests
 - `ChangeProposalDetail`: Proposal 作成者には 4 つの操作、Proposal 承認者には承認の操作だけ、ほかの人と読み取り専用ユーザーには操作も差分も出ないこと（1.5・2.1〜2.3・2.11・2.12）

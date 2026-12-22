@@ -99,7 +99,7 @@ viewer の要件のうち、`pending` (適用待ち) の Change オペレーシ�
 3. When 承認の結果、共同編集中のページだったために Change オペレーションが `pending` (適用待ち) のまま残った場合, the Change Proposal Viewer shall その理由を表示し、承認できる人がもう一度承認できるようにする。
 4. When Proposal 承認者の承認の結果、Proposal 作成者の権限が足りないなどの理由で Change オペレーションが適用されなかった場合, the Change Proposal Viewer shall core が返した状態と理由を表示する。
 5. If `change-proposal-core` が承認・スキップ・破棄を断った場合（ほかの画面やほかの人の操作、期限切れで、すでに `open` (進行中) でなくなっていた場合を含む）, then the Change Proposal Viewer shall 断られた理由を表示し、詳細ページの表示を core の今の状態に合わせる。
-6. If 承認・スキップ・破棄を求めたときに通信に失敗した場合, then the Change Proposal Viewer shall 詳細ページの表示を変えずに、操作できなかったことを表示する。
+6. If 承認・スキップ・破棄を求めたときに、core の応答を受け取れなかった場合（通信の失敗、途中のプロキシの時間切れなど。core では操作が済んでいることがある）, then the Change Proposal Viewer shall 結果を確認できなかったことを表示し、詳細ページの表示を core の今の状態に合わせる。今の状態も取れない場合は、前の表示を残す。
 
 ### Requirement 4: ページごとの通知設定の切り替え
 
@@ -109,7 +109,7 @@ viewer の要件のうち、`pending` (適用待ち) の Change オペレーシ�
 1. While Proposal のライフサイクルが `open` (進行中) で、core が返した管理者の設定でページごとの通知が有効である場合, the Change Proposal Viewer shall 承認できる人である Proposal 作成者に、ページごとの通知設定の切り替えを、今の値とともに詳細ページに表示する。
 2. When Proposal 作成者がページごとの通知設定の切り替えを変えた場合, the Change Proposal Viewer shall core に通知設定の変更を求め、その値がこれから適用する Change オペレーションにだけ使われることを表示し、表示を core の今の状態に合わせる。
 3. While ページごとの通知設定の変更の結果を待っている間, the Change Proposal Viewer shall 同じ Change Proposal の承認の操作、Proposal 作成者だけの操作、切り替えを押せないようにする。
-4. If core が通知設定の変更を断った場合、または通信に失敗した場合, then the Change Proposal Viewer shall 変えられなかったことと理由を表示し、表示を core の今の状態に合わせる。
+4. If core が通知設定の変更を断った場合, then the Change Proposal Viewer shall 変えられなかったことと理由を表示し、表示を core の今の状態に合わせる。core の応答を受け取れなかった場合は、要件 3.6 と同じく扱う。
 5. If Proposal のライフサイクルが `open` (進行中) でない場合、管理者の設定でページごとの通知が無効である場合、または見る人が承認できる人である Proposal 作成者でない場合, then the Change Proposal Viewer shall 切り替えを表示しない。viewer の要件 11.6 の値の表示は、これまでどおり続ける。
 
 ### Requirement 5: 全体にかかわる約束

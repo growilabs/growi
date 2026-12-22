@@ -83,6 +83,23 @@
 - **Rationale**: 状態・理由・承認済みかどうかは、取り直した `OperationView` にすべて入っている。1 では、同じ Change オペレーションの状態が応答と取得の 2 か所から来て、食い違うことがある。
 - **Trade-offs**: 承認の直後に取り直しが失敗すると、結果がすぐには見えない。その場合も、前の表示を残す。
 
+### Decision: 応答を受け取れないときは、失敗ではなく「結果が分からない」として扱う
+- **Context**: 要件 3.6・4.4。適用は 1 ページあたり最大 30 秒待つことがあり、途中のプロキシが先に時間切れになると、core では適用が進んでいるのに画面には応答が届かない。
+- **Alternatives Considered**:
+  1. 操作できなかったと表示し、取り直さない（はじめの要件）
+  2. 結果を確認できなかったと表示し、取り直す
+- **Selected Approach**: 2。応答の無い失敗の型には、どの操作かを持たせず、「操作できなかった」という題と組み合わせられないようにする。
+- **Rationale**: 1 は、適用されたのに失敗と表示し、適用待ちのままの表示を残す。core は適用の前に承認を記録するので、適用の途中で取り直しても、承認済みで適用を待っていると表示できる。
+
+### Decision: 操作の状態は、部品ではなく Change Proposal ごとの atom に持つ
+- **Context**: 要件 2.8・3.5。応答を待つ間に、一覧やほかの Change Proposal へ移って戻ることがある。
+- **Alternatives Considered**:
+  1. 詳細ページの部品の state に持つ
+  2. 詳細ページに `key` を付けて、Change Proposal ごとに作り直す
+  3. Change Proposal の id で引く atom に持つ
+- **Selected Approach**: 3。取り消しの送信と結果も同じ形にする。確認のダイアログのように、離れたら捨てるものだけを部品に残し、その行に `key` を付ける。
+- **Rationale**: 1 と 2 では、離れると操作中だったことを忘れ、もう一度送れてしまい、断られた理由も出ない。
+
 ### Decision: 操作の送信は viewer に持ち、AI チャットの hook とは共有しない
 - **Context**: `change-proposal-ai` の `use-change-proposal.ts` に、同じ API を呼ぶ関数がある。
 - **Selected Approach**: viewer の `stores/proposal-actions.ts` に 4 つの関数を足す。
