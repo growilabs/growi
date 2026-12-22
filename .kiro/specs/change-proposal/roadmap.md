@@ -82,7 +82,7 @@ GROWI の AI 機能は、今は検索と、読んだページをもとにした�
 
 ## 残っている作業
 
-いまの状態: core と viewer は実装が終わって master に入っている。ai-agent も実装が終わり、v8.1.0 の開発ブランチ `dev/8.1.x` に入っている（master にはまだ無い）。`change-proposal-viewer-approval` は要件の承認を待っている。
+いまの状態: core と viewer は実装が終わって master に入っている。ai-agent も実装が終わり、v8.1.0 の開発ブランチ `dev/8.1.x` に入っている（master にはまだ無い）。`change-proposal-viewer-approval` は要件を承認済みで、これから設計する。
 
 画面の作り方: 足りない画面は開発が順番に実装し、デザイナーは実装済みの画面から順に見た目を整える。ただし詳細ページの承認の部分は、Proposal 作成者の操作に加えて、あとから Proposal 承認者の操作も入るので、配置の大枠だけは実装の前にデザイナーと合わせる。
 
