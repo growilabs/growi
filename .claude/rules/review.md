@@ -25,8 +25,8 @@ Reviews dispatched inside `/kiro-impl` are set up by that skill and
 A subagent dispatched to review does the review itself.
 
 **A subagent's report is input, not the answer.** Before relaying it, hold its severities
-and its recommended fixes to "Wrong Behavior Is a Defect" and "Check a Fix Before You
-Recommend It" below. Relaying a verdict unchecked makes its mistakes yours.
+and its recommended fixes to "Wrong Behavior Is a Defect" and "Design Quality"
+below. Relaying a verdict unchecked makes its mistakes yours.
 
 ## Before Judging
 
@@ -61,26 +61,30 @@ pointer to such a regression; check that case.
 
 ## Design Quality (「筋の良い実装」)
 
-Beyond "does it work?" and "does it match the spec?", ask **"is this the right shape for
-what this feature and location need?"** `coding-style.md` and `module-design.md` are the
-usual defaults (read `module-design.md` before judging module shape from a diff alone); a
-well-argued deviation can itself be the right shape, and then the default is what to
-revisit.
+Beyond "does it work?" and "does it match the spec?", ask: **is this a 筋の良い
+implementation — what an engineer who fully understood the problem, and was free to
+change any part of the system, would have written?** Derive the answer each time; it is
+not a list to match. Decide what matters most at this location (correctness, latency,
+memory, security, readability, ease of change) and how those trade off — a hot path may
+earn complexity a CRUD handler never should — judge whether the change resolves that
+well, and state the tradeoff in the finding.
 
-Work in this order, so that a part that should not exist is removed rather than polished:
+`coding-style.md` and `module-design.md` are the repo's usual defaults (read
+`module-design.md` before judging module shape from a diff alone). A deviation whose
+tradeoff you can name can itself be 筋が良い, and then the default is what to revisit;
+"the rule says so" does not justify a fragile shape.
+
+The judgment fails less for lack of criteria than by taking the code as written as given,
+so that every finding becomes a patch on it. So work in this order:
 
 1. **Scope** — map each change to the requirement it serves (spec, ticket, or PR
    description). A change that serves none is at least `important`: recommend splitting
    it out, or removing functionality nobody specified.
-2. **Shape** — is it the least code that meets the requirement, type-safe, and in the
-   framework's and repo's conventions? Does it fix the cause, or work around a symptom a
-   maintainer will have to unwind? Where the types allowed a wrong value, was the type
-   changed to rule it out, rather than held shut by a runtime branch plus a test?
+2. **Shape** — the question above, for what remains.
 3. **Defects** — then hunt for bugs in what is left.
 
-"The rule says so" does not justify a fragile shape; name the rule as the thing to
-revisit. Severities are `/code-review`'s (`important` / `nit` / `pre_existing`); the kiro
-reviews keep their own. A spec-compliant change with a poor shape is normally `nit`, or
+Severities are `/code-review`'s (`important` / `nit` / `pre_existing`); the kiro reviews
+keep their own. A spec-compliant change with a poor shape is normally `nit`, or
 `important` when it hides coupling or will force a rewrite; in a per-task `kiro-review`,
 `Suggestion` or `Important` on the same terms, never an automatic `REJECTED`. In
 `/kiro-validate-impl`, judge the feature whole (duplication across task seams, an
@@ -88,20 +92,13 @@ abstraction that fights the surrounding code); a poor emergent shape is normally
 Warning, not `NO-GO`. The kiro reviews have no design-quality item of their own; this
 section is that item.
 
-## Check a Fix Before You Recommend It
-
-Before you put a fix in a finding, or propose one in chat, ask of it the same question
-you ask of the author's code. In particular:
-
-- **Where does the state first go wrong?** Trace back past the code that shows the
-  symptom to where the data first diverges, often its producer (a server event that
-  omits a field it wrote, a response missing what the client needs). Fix it there. A fix
-  downstream of that point — delaying an update, adding a guard, special-casing a value —
-  usually hides the wrong state or turns it into a different one.
-- **What wrong state can the fix itself produce?** Walk the same timeline with the fix
-  applied. If it shows another wrong state (for example "finished, yet shown as
-  running"), it is not the fix.
-- **Can the invalid state be made unrepresentable** instead of handled (`module-design.md`,
-  "Make Invalid States Unrepresentable")? Can the fix delete code instead of adding it?
-
-If you cannot answer these yet, say the fix is undecided rather than recommend one.
+**A fix you recommend is an implementation too.** Hold it to the same question, in a
+finding, in chat, or when relaying a subagent's — more strictly, since nobody reviews it
+after you. A fix conceived at the line that shows the symptom tends to be a patch at that
+line. First find where the wrong thing becomes possible: which part owns the fact and
+fails to hand it on, which type or contract permits the bad combination. Prefer the fix
+that makes it impossible there, even in a layer the diff does not touch, and the one that
+removes code over the one that adds a guard (`module-design.md`, "Make Invalid States
+Unrepresentable"). Then replay the scenario with the fix applied, failure paths included
+(a request fails, events arrive out of order). If another wrong state is reachable, it is
+not the fix. If no candidate survives, report the finding and say the fix is undecided.
