@@ -1,20 +1,22 @@
 /**
- * Direct-DB seed for the vault E2E fixture.
+ * Seed for the vault E2E fixture.
  *
- * We register the minimal set of mongoose models we need (configs, users,
- * pages, revisions, access tokens), then insert the deterministic fixture
- * data declared in `src/features/growi-vault/__tests__/fixture-contract.ts`.
- *
- * The seed is intentionally idempotent within a single test process so it can
- * be re-run after a state-clearing test without redoing all of the wiring.
+ * The configs are written straight to the DB before Crowi loads them. Users
+ * and access tokens are inserted directly; the fixture pages are created
+ * through the real PageService on a v5 page tree, the same way the tests
+ * create their own pages.
  */
 
-import { PageGrant, PageStatus } from '@growi/core';
-import type { Types } from 'mongoose';
-import mongoose from 'mongoose';
+import {
+  type IUser,
+  type IUserHasId,
+  PageGrant,
+  PageStatus,
+} from '@growi/core';
+import mongoose, { type HydratedDocument } from 'mongoose';
 
 import { VAULT_E2E_PAGES } from '~/features/growi-vault/__tests__/fixture-contract';
-import { setupIndependentModels } from '~/server/crowi/setup-models';
+import type Crowi from '~/server/crowi';
 
 /**
  * Output of seedVaultE2eFixture — values consumed by the provision step to
@@ -26,223 +28,132 @@ export interface SeedResult {
 }
 
 /**
- * Register the Crowi-dependent models needed for the vault E2E suite.
+ * Writes the configs Crowi reads when it loads its config. Must run before
+ * Crowi is built or `configManager.loadConfigs()` is called.
  *
- * Some "independent" models (e.g. bookmark-folder) reference Bookmark at
- * import time via `mongoose.model('Bookmark')`. Bookmark's factory in turn
- * requires `crowi.events.bookmark`. We satisfy these requirements with a
- * minimal stub Crowi whose only purpose is to make model registration
- * complete — the vault gateway router doesn't actually use any of these
- * methods.
+ * The tests run on a v5 page tree, as GROWI does once migrated; a test that
+ * exercises a v4 path switches `app:isV5Compatible` off for itself.
  */
-// biome-ignore lint/suspicious/noExplicitAny: minimal stub for model registration only
-type StubCrowi = any;
-
-async function registerCrowiBoundModels(): Promise<void> {
-  const noopEmitter = { on() {}, off() {}, emit() {} };
-  const stubCrowi: StubCrowi = {
-    events: {
-      page: noopEmitter,
-      bookmark: noopEmitter,
-      activity: noopEmitter,
-      tag: noopEmitter,
-      user: noopEmitter,
-      comment: noopEmitter,
-    },
-    model: (name: string) => mongoose.model(name),
+export async function seedVaultE2eConfigs(
+  vaultManagerEndpoint: string,
+  internalSecret: string,
+): Promise<void> {
+  const configs: Record<string, unknown> = {
+    'app:vaultEnabled': true,
+    'app:vaultManagerEndpoint': vaultManagerEndpoint,
+    'app:vaultManagerInternalSecret': internalSecret,
+    'app:isV5Compatible': true,
   };
-
-  // Skip if Page is already registered — model registration is idempotent
-  // in spirit but discriminators (e.g. GlobalNotificationMailSetting) and
-  // schema hooks throw if executed twice. With isolate=false across files
-  // in the singleFork pool, we may re-enter this function on file 2.
-  if (mongoose.modelNames().includes('Page')) {
-    return;
-  }
-
-  // Page + User accept a nullable Crowi; pass null so methods needing Crowi
-  // throw clearly if accidentally called.
-  const PageModelFactory = (await import('~/server/models/page')).default;
-  PageModelFactory(null);
-  const UserModelFactory = (await import('~/server/models/user')).default;
-  UserModelFactory(null);
-
-  const GlobalNotificationSettingFactory = (
-    await import('~/server/models/GlobalNotificationSetting')
-  ).default;
-  GlobalNotificationSettingFactory(stubCrowi);
-  const GlobalNotificationMailSettingFactory = (
-    await import(
-      '~/server/models/GlobalNotificationSetting/GlobalNotificationMailSetting'
-    )
-  ).default;
-  GlobalNotificationMailSettingFactory(stubCrowi);
-  const GlobalNotificationSlackSettingFactory = (
-    await import(
-      '~/server/models/GlobalNotificationSetting/GlobalNotificationSlackSetting'
-    )
-  ).default;
-  GlobalNotificationSlackSettingFactory(stubCrowi);
-  const SlackAppIntegrationFactory = (
-    await import('~/server/models/slack-app-integration')
-  ).default;
-  SlackAppIntegrationFactory(stubCrowi);
+  await mongoose.connection.db.collection('configs').bulkWrite(
+    Object.entries(configs).map(([key, value]) => ({
+      updateOne: {
+        filter: { key },
+        update: { $set: { value: JSON.stringify(value) } },
+        upsert: true,
+      },
+    })),
+  );
 }
 
 /**
- * Seed vault configs and a deterministic fixture. Must be called after
- * `mongoose.connect()` and BEFORE configManager.loadConfigs() is invoked.
- *
- * @param vaultManagerEndpoint - The endpoint the spawned vault-manager listens on.
- * @param internalSecret - The same secret passed to the spawned vault-manager
- *   process. Stored in `app:vaultManagerInternalSecret` so the apps/app side
- *   uses it when calling vault-manager.
+ * Seeds the users, their access tokens and the fixture pages. Must run after
+ * Crowi is built and its configs are loaded.
  */
-export async function seedVaultE2eFixture(
-  vaultManagerEndpoint: string,
-  internalSecret: string,
-): Promise<SeedResult> {
-  // Register Crowi-bound models first — some independent models (e.g.
-  // bookmark-folder) reference Bookmark via mongoose.model('Bookmark') at
-  // import time and will fail if Bookmark isn't registered yet.
-  // Both functions guard against double-registration via mongoose.modelNames.
-  await registerCrowiBoundModels();
-  if (!mongoose.modelNames().includes('Comment')) {
-    await setupIndependentModels();
-  }
-
-  // -----------------------------------------------------------------
-  // Configs that configManager.loadConfigs() will read.
-  // -----------------------------------------------------------------
-  const Config = mongoose.connection.db.collection('configs');
-  await Config.bulkWrite([
+export async function seedVaultE2eFixture(crowi: Crowi): Promise<SeedResult> {
+  const User = mongoose.model<IUser>('User');
+  const [admin, member] = await User.insertMany([
     {
-      updateOne: {
-        filter: { key: 'app:vaultEnabled' },
-        update: { $set: { value: JSON.stringify(true) } },
-        upsert: true,
-      },
-    },
-    {
-      updateOne: {
-        filter: { key: 'app:vaultManagerEndpoint' },
-        update: { $set: { value: JSON.stringify(vaultManagerEndpoint) } },
-        upsert: true,
-      },
-    },
-    {
-      updateOne: {
-        filter: { key: 'app:vaultManagerInternalSecret' },
-        update: { $set: { value: JSON.stringify(internalSecret) } },
-        upsert: true,
-      },
-    },
-  ]);
-
-  // -----------------------------------------------------------------
-  // Users — minimal shape, just enough for Page.creator and the access-token
-  // population to resolve.
-  // -----------------------------------------------------------------
-  const Users = mongoose.connection.db.collection('users');
-  const adminUserId = new mongoose.Types.ObjectId();
-  const memberUserId = new mongoose.Types.ObjectId();
-  await Users.insertMany([
-    {
-      _id: adminUserId,
       name: 'Vault E2E Admin',
       username: 'vault-e2e-admin',
       email: 'vault-e2e-admin@example.invalid',
       admin: true,
       status: 2, // STATUS_ACTIVE
-      createdAt: new Date(),
     },
     {
-      _id: memberUserId,
       name: 'Vault E2E Member',
       username: 'vault-e2e-member',
       email: 'vault-e2e-member@example.invalid',
       admin: false,
       status: 2,
-      createdAt: new Date(),
     },
   ]);
 
-  // -----------------------------------------------------------------
-  // Access tokens — use AccessToken.generateToken so the same hashing
-  // logic the auth middleware exercises is what we seed.
-  // -----------------------------------------------------------------
+  // Use AccessToken.generateToken so the same hashing logic the auth
+  // middleware exercises is what we seed.
   const { AccessToken } = await import('~/server/models/access-token');
   const exp = new Date(Date.now() + 24 * 60 * 60 * 1000);
   const adminPat = await AccessToken.generateToken(
-    adminUserId,
+    admin._id,
     exp,
     ['read:features:page'],
     'vault-e2e-admin-pat',
   );
   const memberPat = await AccessToken.generateToken(
-    memberUserId,
+    member._id,
     exp,
     ['read:features:page'],
     'vault-e2e-member-pat',
   );
 
-  // -----------------------------------------------------------------
-  // Pages + Revisions — deterministic bodies from fixture-contract.
-  // -----------------------------------------------------------------
-  const Pages = mongoose.connection.db.collection('pages');
-  const Revisions = mongoose.connection.db.collection('revisions');
-
-  const makePage = async (
-    page: { path: string; body: string },
-    grant: number,
-    creator: Types.ObjectId,
-  ) => {
-    const pageId = new mongoose.Types.ObjectId();
-    const revisionId = new mongoose.Types.ObjectId();
-    await Revisions.insertOne({
-      _id: revisionId,
-      pageId,
-      body: page.body,
-      author: creator,
-      createdAt: new Date(),
-    });
-    await Pages.insertOne({
-      _id: pageId,
-      path: page.path,
-      status: PageStatus.STATUS_PUBLISHED,
-      grant,
-      grantedUsers: grant === PageGrant.GRANT_OWNER ? [creator] : [],
-      grantedGroups: [],
-      revision: revisionId,
-      creator,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-      lastUpdateUser: creator,
-    });
-  };
-
-  await makePage(
-    VAULT_E2E_PAGES.publicRoot,
-    PageGrant.GRANT_PUBLIC,
-    adminUserId,
+  // PageService takes the user as the API hands it over, with a plain id.
+  const creator = await User.findById(admin._id)
+    .orFail()
+    .lean<IUserHasId>()
+    .exec();
+  await seedRootPage(admin);
+  await crowi.pageService.create(
+    VAULT_E2E_PAGES.publicDeep.path,
+    VAULT_E2E_PAGES.publicDeep.body,
+    creator,
+    { grant: PageGrant.GRANT_PUBLIC },
   );
-  await makePage(
-    VAULT_E2E_PAGES.publicDeep,
-    PageGrant.GRANT_PUBLIC,
-    adminUserId,
+  await crowi.pageService.create(
+    VAULT_E2E_PAGES.adminOnly.path,
+    VAULT_E2E_PAGES.adminOnly.body,
+    creator,
+    { grant: PageGrant.GRANT_OWNER },
   );
-  await makePage(VAULT_E2E_PAGES.adminOnly, PageGrant.GRANT_OWNER, adminUserId);
 
   return {
     admin: {
-      userId: adminUserId.toString(),
-      username: 'vault-e2e-admin',
+      userId: admin._id.toString(),
+      username: admin.username,
       pat: adminPat.token,
     },
     member: {
-      userId: memberUserId.toString(),
-      username: 'vault-e2e-member',
+      userId: member._id.toString(),
+      username: member.username,
       pat: memberPat.token,
     },
   };
+}
+
+/** The root page every v5 page tree hangs from; PageService never creates it. */
+async function seedRootPage(creator: HydratedDocument<IUser>): Promise<void> {
+  const pageId = new mongoose.Types.ObjectId();
+  const revisionId = new mongoose.Types.ObjectId();
+  await mongoose.connection.db.collection('revisions').insertOne({
+    _id: revisionId,
+    pageId,
+    body: VAULT_E2E_PAGES.publicRoot.body,
+    format: 'markdown',
+    author: creator._id,
+    createdAt: new Date(),
+  });
+  await mongoose.connection.db.collection('pages').insertOne({
+    _id: pageId,
+    path: VAULT_E2E_PAGES.publicRoot.path,
+    parent: null,
+    descendantCount: 0,
+    isEmpty: false,
+    status: PageStatus.STATUS_PUBLISHED,
+    grant: PageGrant.GRANT_PUBLIC,
+    grantedUsers: [],
+    grantedGroups: [],
+    revision: revisionId,
+    creator: creator._id,
+    lastUpdateUser: creator._id,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  });
 }

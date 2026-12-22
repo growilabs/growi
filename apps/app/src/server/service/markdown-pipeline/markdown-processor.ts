@@ -1,29 +1,8 @@
 import type { Root as HastRoot } from 'hast';
-import type * as HastUtilSanitize from 'hast-util-sanitize';
 
 import { loadPlugins } from './esm-plugin-loader';
 import { ADOPTED_PLUGINS, type PipelineOutput } from './plugin-set';
-
-/**
- * Build the sanitize schema by loading hast-util-sanitize and
- * services/renderer/recommended-whitelist.ts so that the server pipeline
- * shares a single source of truth with the web renderer.
- */
-async function buildSanitizeOptions(): Promise<HastUtilSanitize.Schema> {
-  const { defaultSchema }: typeof HastUtilSanitize = await import(
-    'hast-util-sanitize'
-  );
-
-  const { tagNames, attributes } = await import(
-    '~/services/renderer/recommended-whitelist'
-  );
-
-  return {
-    ...defaultSchema,
-    tagNames,
-    attributes,
-  };
-}
+import { buildSanitizeSchema } from './sanitize-schema';
 
 /**
  * Build the unified processor by iterating the plugins declared in
@@ -32,7 +11,7 @@ async function buildSanitizeOptions(): Promise<HastUtilSanitize.Schema> {
  * plugin-set.ts.
  *
  * Each output takes the plugins declared for it (or for both). The one
- * runtime-computed input is rehype-sanitize's schema (buildSanitizeOptions),
+ * runtime-computed input is rehype-sanitize's schema (buildSanitizeSchema),
  * supplied here as that plugin's options.
  */
 async function buildProcessor(output: PipelineOutput) {
@@ -42,7 +21,7 @@ async function buildProcessor(output: PipelineOutput) {
         declaration.output == null || declaration.output === output,
     ),
   );
-  const sanitizeOptions = await buildSanitizeOptions();
+  const sanitizeOptions = await buildSanitizeSchema(output);
 
   // unified().use() mutates the processor in place and returns `this`, so we
   // call it for its side effect on a single instance. (Reassigning would force

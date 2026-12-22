@@ -1,21 +1,36 @@
-import type { StorageStatsResponse } from '@growi/core/dist/interfaces/vault';
+import type {
+  StorageStatsResponse,
+  VaultApplyRetry,
+  VaultReconcileRunView,
+} from '@growi/core/dist/interfaces/vault';
+import { VAULT_PLACEMENT_FORMAT_VERSION } from '@growi/core/dist/interfaces/vault';
 import type { Router } from 'express';
 import express from 'express';
 
 import adminRequiredFactory from '~/server/middlewares/admin-required';
 import loginRequiredFactory from '~/server/middlewares/login-required';
+import type { ApiV3Response } from '~/server/routes/apiv3/interfaces/apiv3-response';
+import { configManager } from '~/server/service/config-manager';
 import loggerFactory from '~/utils/logger';
 
+import type { VaultReconcileRunModel } from '../models/vault-reconcile-run';
+import { VaultReconcileRun } from '../models/vault-reconcile-run';
+import { VaultSyncState } from '../models/vault-sync-state';
 import type { VaultReconcileService } from '../services/reconcile';
+import { computeNextDueAt } from '../services/resilience';
 import type {
   ResilienceStatus,
   VaultBootstrapper,
 } from '../services/vault-bootstrapper';
-import { vaultBootstrapperFactory } from '../services/vault-bootstrapper';
+import {
+  BootstrapAlreadyRunningError,
+  vaultBootstrapperFactory,
+} from '../services/vault-bootstrapper';
 import type { VaultManagerClient } from '../services/vault-manager-client';
 import { vaultManagerClient as defaultManagerClient } from '../services/vault-manager-client';
-import { vaultNamespaceMapper } from '../services/vault-namespace-mapper';
+import { decideReadiness } from '../services/vault-readiness';
 import { vaultSettingsService } from '../services/vault-settings-service';
+import { respondReconcileRejected } from './reconcile-rejection';
 
 const logger = loggerFactory('growi:features:growi-vault:routes:vault-admin');
 
@@ -33,6 +48,16 @@ export interface VaultAdminRouterDeps {
   /** VaultManagerClient instance; defaults to the module-level singleton. */
   readonly managerClient?: VaultManagerClient;
   /**
+   * Reads what vault-manager records in vault_sync_state (the content's format
+   * version and the instruction it is retrying); null when the document does
+   * not exist yet. Defaults to reading the singleton document.
+   */
+  readonly readSyncState?: () => Promise<SyncStateSnapshot | null>;
+  /** Read model of vault-manager's reconcile runs; defaults to the model. */
+  readonly reconcileRuns?: Pick<VaultReconcileRunModel, 'findLatestFullRun'>;
+  /** Configured interval of the scheduled full reconcile. */
+  readonly fullReconcileIntervalMs?: () => number;
+  /**
    * VaultReconcileService instance for admin-triggered reconcile endpoints.
    * Must be provided at runtime (wired in task 3.3). When omitted, the reconcile
    * endpoints return 500 (service not initialised).
@@ -46,6 +71,44 @@ export interface VaultAdminRouterDeps {
   readonly crowi?: any;
 }
 
+interface SyncStateSnapshot {
+  readonly contentFormatVersion?: number | null;
+  readonly applyRetry?: VaultApplyRetry | null;
+}
+
+const readSingletonSyncState = (): Promise<SyncStateSnapshot | null> =>
+  VaultSyncState.findOne({ _id: 'singleton' })
+    .select('contentFormatVersion applyRetry')
+    .lean<SyncStateSnapshot>()
+    .exec();
+
+interface ManagerFormat {
+  readonly managerFormatVersion: number | null;
+  readonly versionMismatch: boolean;
+}
+
+/**
+ * Reads vault-manager's format version from its /health answer. The status page
+ * must stay usable while vault-manager is down, so a failed read is "unknown"
+ * and not a mismatch. An answer without a version comes from a vault-manager
+ * older than this format check, which does not match this GROWI (requirement 9.4).
+ */
+const interpretHealth = (
+  health: Awaited<ReturnType<VaultManagerClient['getHealth']>>,
+): ManagerFormat =>
+  typeof health.formatVersion === 'number'
+    ? {
+        managerFormatVersion: health.formatVersion,
+        versionMismatch:
+          health.formatVersion !== VAULT_PLACEMENT_FORMAT_VERSION,
+      }
+    : { managerFormatVersion: null, versionMismatch: true };
+
+interface FullReconcileStatus {
+  readonly lastRun: VaultReconcileRunView | null;
+  readonly nextDueAt: Date | null;
+}
+
 // ============================================================================
 // Factory
 // ============================================================================
@@ -54,7 +117,7 @@ export interface VaultAdminRouterDeps {
  * Create an Express router that exposes the admin-only Vault management API.
  *
  * Endpoints:
- *   GET  /_api/v3/vault/status             — bootstrap status + storage stats
+ *   GET  /_api/v3/vault/status             — bootstrap status, readiness, format version, retry state + storage stats
  *   POST /_api/v3/vault/wipe               — admin-triggered bootstrap (forceWipe + re-bootstrap)
  *   POST /_api/v3/vault/reconcile          — admin-triggered reconcile
  *   GET  /_api/v3/vault/reconcile-history  — paginated reconcile history (admin)
@@ -68,13 +131,15 @@ export const createVaultAdminRouter = (
     crowi,
     bootstrapper: injectedBootstrapper,
     managerClient: injectedManagerClient = defaultManagerClient,
+    readSyncState = readSingletonSyncState,
+    reconcileRuns = VaultReconcileRun,
+    fullReconcileIntervalMs = () =>
+      configManager.getConfig('app:vaultFullReconcileIntervalMs'),
     reconcileService,
   } = deps;
 
-  // Resolve the bootstrapper: prefer injected, fall back to creating one from
-  // the default namespace mapper.
-  const bootstrapper =
-    injectedBootstrapper ?? vaultBootstrapperFactory(vaultNamespaceMapper);
+  // Resolve the bootstrapper: prefer injected, fall back to a default one.
+  const bootstrapper = injectedBootstrapper ?? vaultBootstrapperFactory();
 
   const router = express.Router();
 
@@ -97,16 +162,35 @@ export const createVaultAdminRouter = (
    */
   router.get('/status', ...authMiddlewares, async (_req, res) => {
     try {
-      const bootstrapStatus = await bootstrapper.getStatus();
-
-      // Fetch storage stats from vault-manager. Treat any error as non-fatal:
-      // the admin UI can render the bootstrap status even without storage info.
-      let storageStats: StorageStatsResponse | null = null;
-      try {
-        storageStats = await injectedManagerClient.getStorageStats();
-      } catch (err) {
+      // Both vault-manager reads are non-fatal: the admin UI can render the
+      // bootstrap status without them, and none of the reads waits for another.
+      const [bootstrapStatus, syncState, [healthResult, statsResult]] =
+        await Promise.all([
+          bootstrapper.getStatus(),
+          readSyncState(),
+          Promise.allSettled([
+            injectedManagerClient.getHealth(),
+            injectedManagerClient.getStorageStats(),
+          ]),
+        ]);
+      let managerFormat: ManagerFormat = {
+        managerFormatVersion: null,
+        versionMismatch: false,
+      };
+      if (healthResult.status === 'fulfilled') {
+        managerFormat = interpretHealth(healthResult.value);
+      } else {
         logger.warn(
-          { err },
+          { err: healthResult.reason },
+          'Failed to read /health from vault-manager',
+        );
+      }
+      let storageStats: StorageStatsResponse | null = null;
+      if (statsResult.status === 'fulfilled') {
+        storageStats = statsResult.value;
+      } else {
+        logger.warn(
+          { err: statsResult.reason },
           'Failed to fetch storage stats from vault-manager',
         );
       }
@@ -133,6 +217,16 @@ export const createVaultAdminRouter = (
           // server-side (the staleness threshold is server config, not
           // something a client should re-derive from heartbeatAt).
           isStaleRunner: bootstrapStatus.isStaleRunner,
+          // Whether clones are accepted, and why not (requirements 9.2, 9.4).
+          readiness: decideReadiness({
+            bootstrapState: bootstrapStatus.state,
+            contentFormatVersion: syncState?.contentFormatVersion,
+          }),
+          managerFormatVersion: managerFormat.managerFormatVersion,
+          versionMismatch: managerFormat.versionMismatch,
+          // vault-manager records it in vault_sync_state, so it is shown even
+          // while vault-manager itself cannot be reached (requirement 5.3).
+          applyRetry: syncState?.applyRetry ?? null,
           storageStats,
         },
       });
@@ -160,18 +254,44 @@ export const createVaultAdminRouter = (
   // GET /resilience-status
   // --------------------------------------------------------------------------
 
+  // Not fatal, like the storage stats of /status: the rest of the status
+  // is still worth showing.
+  const readFullReconcile = async (): Promise<FullReconcileStatus | null> => {
+    try {
+      const lastRun = await reconcileRuns.findLatestFullRun();
+      return {
+        lastRun,
+        nextDueAt: computeNextDueAt(
+          lastRun?.startedAt ?? null,
+          fullReconcileIntervalMs(),
+        ),
+      };
+    } catch (err) {
+      logger.warn({ err }, 'Failed to read the latest full reconcile run');
+      return null;
+    }
+  };
+
   /**
-   * Return the full ResilienceStatus (bootstrap + retry + drift + trigger info).
+   * Return the full ResilienceStatus (bootstrap + retry + trigger info).
    *
    * Unlike GET /status (which returns a flat bootstrap-only subset for backward
    * compat), this endpoint exposes the entire ResilienceStatus structure so the
-   * admin UI can render retry and drift information without extra round-trips.
+   * admin UI can render retry information without extra round-trips.
    */
   router.get('/resilience-status', ...authMiddlewares, async (_req, res) => {
     try {
-      const resilienceStatus: ResilienceStatus =
-        await bootstrapper.getResilienceStatus();
-      return res.json({ ok: true, data: resilienceStatus });
+      const [resilienceStatus, fullReconcile]: [
+        ResilienceStatus,
+        FullReconcileStatus | null,
+      ] = await Promise.all([
+        bootstrapper.getResilienceStatus(),
+        readFullReconcile(),
+      ]);
+      return res.json({
+        ok: true,
+        data: { ...resilienceStatus, fullReconcile },
+      });
     } catch (err) {
       logger.error({ err }, 'Failed to retrieve resilience status');
       return res
@@ -223,16 +343,16 @@ export const createVaultAdminRouter = (
   /**
    * Wipe all vault repositories and re-bootstrap.
    *
-   * Issues `op: 'reset-all'` via the resilience layer's forceWipe path, then
-   * re-seeds bulk-upsert instructions from the current page set. While the
-   * re-bootstrap is in progress the gateway responds with 503 to all
+   * Writes a `rebuild` instruction via the resilience layer's forceWipe path;
+   * vault-manager wipes the vault and places every page again. While the
+   * rebuild is in progress the gateway responds with 503 to all
    * clone / fetch requests, so this also acts as the runtime kill switch.
    *
    * Fire-and-forget: returns 202 immediately and lets the client poll /status.
    */
   router.post('/wipe', ...authMiddlewares, async (req, res) => {
-    // Wait for the resilience layer to durably commit state='running' (and
-    // the reset-all instruction) before responding 202. Without this
+    // Wait for the resilience layer to durably commit state='running'
+    // before responding 202. Without this
     // handshake, the client SWR revalidate after 202 would race the state
     // transition and the UI would briefly observe state='done' even though
     // a wipe is mid-flight.
@@ -241,7 +361,7 @@ export const createVaultAdminRouter = (
     // respond — failures from there propagate to bootstrapState='failed',
     // which the admin UI observes via /vault/status.
     let resolveRunning: () => void;
-    let rejectEarly: (err: Error) => void;
+    let rejectEarly: (err: unknown) => void;
     const runningSignal = new Promise<void>((resolve, reject) => {
       resolveRunning = resolve;
       rejectEarly = reject;
@@ -269,7 +389,13 @@ export const createVaultAdminRouter = (
 
     try {
       await runningSignal;
-    } catch {
+    } catch (err) {
+      if (err instanceof BootstrapAlreadyRunningError) {
+        return res.status(409).json({
+          ok: false,
+          error: 'Cannot wipe: a bootstrap is already running',
+        });
+      }
       // The wipe rejected before state='running' was committed. The error
       // itself was already logged via the wipePromise.catch handler above.
       return res
@@ -312,44 +438,47 @@ export const createVaultAdminRouter = (
    *   bootstrap-not-done              → 409
    *   page-count-exceeds-*-limit      → 422
    *   *-concurrency-limit             → 429
+   *   instruction-write-failed        → 503
    */
-  router.post('/reconcile', ...authMiddlewares, async (req, res) => {
-    if (reconcileService == null) {
-      logger.error('VaultReconcileService is not initialised');
-      return res
-        .status(500)
-        .json({ ok: false, error: 'Reconcile service not available' });
-    }
-
-    const { targetType, targetPath } = req.body as {
-      targetType: string;
-      targetPath: string;
-    };
-
-    const user = (req as typeof req & { user?: { _id: string } }).user;
-    const userId = user?._id ?? 'unknown';
-
-    try {
-      const result = await reconcileService.submit({
-        targetType: targetType as 'page' | 'sub-tree',
-        targetPath,
-        triggeredBy: { userId: String(userId), isAdmin: true },
-      });
-
-      if (result.status === 'accepted') {
-        return res.status(202).json({ ok: true, data: result });
+  router.post(
+    '/reconcile',
+    ...authMiddlewares,
+    async (req, res: ApiV3Response) => {
+      if (reconcileService == null) {
+        logger.error('VaultReconcileService is not initialised');
+        return res
+          .status(500)
+          .json({ ok: false, error: 'Reconcile service not available' });
       }
 
-      // Rejected — map reason to HTTP status.
-      const httpStatus = REJECT_REASON_TO_HTTP_STATUS[result.reason] ?? 500;
-      return res.status(httpStatus).json({ ok: false, data: result });
-    } catch (err) {
-      logger.error({ err }, 'Failed to submit reconcile request');
-      return res
-        .status(500)
-        .json({ ok: false, error: 'Internal server error' });
-    }
-  });
+      const { targetType, targetPath } = req.body as {
+        targetType: string;
+        targetPath: string;
+      };
+
+      const user = (req as typeof req & { user?: { _id: string } }).user;
+      const userId = user?._id ?? 'unknown';
+
+      try {
+        const result = await reconcileService.submit({
+          targetType: targetType as 'page' | 'sub-tree',
+          targetPath,
+          triggeredBy: { userId: String(userId), isAdmin: true },
+        });
+
+        if (result.status === 'accepted') {
+          return res.status(202).json({ ok: true, data: result });
+        }
+
+        return respondReconcileRejected(res, result);
+      } catch (err) {
+        logger.error({ err }, 'Failed to submit reconcile request');
+        return res
+          .status(500)
+          .json({ ok: false, error: 'Internal server error' });
+      }
+    },
+  );
 
   // --------------------------------------------------------------------------
   // GET /reconcile-history
@@ -388,21 +517,4 @@ export const createVaultAdminRouter = (
   });
 
   return router;
-};
-
-// ============================================================================
-// Constants
-// ============================================================================
-
-/**
- * Maps a ReconcileRejectReason to the appropriate HTTP status code.
- * Used by both admin (POST /reconcile) and user (POST /page/reconcile) routes.
- */
-const REJECT_REASON_TO_HTTP_STATUS: Record<string, number> = {
-  'invalid-target': 400,
-  'bootstrap-not-done': 409,
-  'page-count-exceeds-user-limit': 422,
-  'page-count-exceeds-admin-limit': 422,
-  'user-concurrency-limit': 429,
-  'system-concurrency-limit': 429,
 };

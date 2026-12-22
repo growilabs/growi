@@ -31,16 +31,8 @@ describe('config-definition resilience keys', () => {
       expect(CONFIG_KEYS).toContain('app:vaultBootstrapRetryDisabled');
     });
 
-    it('contains app:vaultDriftDetectionIntervalMs', () => {
-      expect(CONFIG_KEYS).toContain('app:vaultDriftDetectionIntervalMs');
-    });
-
-    it('contains app:vaultDriftMaxPagesPerTick', () => {
-      expect(CONFIG_KEYS).toContain('app:vaultDriftMaxPagesPerTick');
-    });
-
-    it('contains app:vaultDriftDetectionDisabled', () => {
-      expect(CONFIG_KEYS).toContain('app:vaultDriftDetectionDisabled');
+    it('contains app:vaultFullReconcileIntervalMs', () => {
+      expect(CONFIG_KEYS).toContain('app:vaultFullReconcileIntervalMs');
     });
   });
 
@@ -145,45 +137,17 @@ describe('config-definition resilience keys', () => {
       });
     });
 
-    describe('app:vaultDriftDetectionIntervalMs', () => {
-      it('has default value of 300000 (5 minutes)', () => {
+    describe('app:vaultFullReconcileIntervalMs', () => {
+      it('has default value of 86400000 (1 day)', () => {
         expect(
-          CONFIG_DEFINITIONS['app:vaultDriftDetectionIntervalMs'].defaultValue,
-        ).toBe(300_000);
+          CONFIG_DEFINITIONS['app:vaultFullReconcileIntervalMs'].defaultValue,
+        ).toBe(86_400_000);
       });
 
-      it('has envVarName VAULT_DRIFT_DETECTION_INTERVAL_MS', () => {
+      it('has envVarName VAULT_FULL_RECONCILE_INTERVAL_MS', () => {
         expect(
-          CONFIG_DEFINITIONS['app:vaultDriftDetectionIntervalMs'].envVarName,
-        ).toBe('VAULT_DRIFT_DETECTION_INTERVAL_MS');
-      });
-    });
-
-    describe('app:vaultDriftMaxPagesPerTick', () => {
-      it('has default value of 10000', () => {
-        expect(
-          CONFIG_DEFINITIONS['app:vaultDriftMaxPagesPerTick'].defaultValue,
-        ).toBe(10_000);
-      });
-
-      it('has envVarName VAULT_DRIFT_MAX_PAGES_PER_TICK', () => {
-        expect(
-          CONFIG_DEFINITIONS['app:vaultDriftMaxPagesPerTick'].envVarName,
-        ).toBe('VAULT_DRIFT_MAX_PAGES_PER_TICK');
-      });
-    });
-
-    describe('app:vaultDriftDetectionDisabled', () => {
-      it('has default value of false', () => {
-        expect(
-          CONFIG_DEFINITIONS['app:vaultDriftDetectionDisabled'].defaultValue,
-        ).toBe(false);
-      });
-
-      it('has envVarName VAULT_DRIFT_DETECTION_DISABLED', () => {
-        expect(
-          CONFIG_DEFINITIONS['app:vaultDriftDetectionDisabled'].envVarName,
-        ).toBe('VAULT_DRIFT_DETECTION_DISABLED');
+          CONFIG_DEFINITIONS['app:vaultFullReconcileIntervalMs'].envVarName,
+        ).toBe('VAULT_FULL_RECONCILE_INTERVAL_MS');
       });
     });
   });
@@ -536,5 +500,64 @@ describe('config-definition interrupted duplicate recovery key', () => {
       'INTERRUPTED_DUPLICATE_RECOVERY_CRON_SCHEDULE',
     );
     expect(definition.defaultValue).toBe('*/10 * * * *');
+  });
+});
+
+describe('config-definition bulk export external image keys', () => {
+  const cases = [
+    [
+      'app:bulkExportExternalImageAllowedHosts',
+      'BULK_EXPORT_EXTERNAL_IMAGE_ALLOWED_HOSTS',
+      [],
+    ],
+    [
+      'env:useOnlyEnvVars:app:bulkExportExternalImageAllowedHosts',
+      'BULK_EXPORT_EXTERNAL_IMAGE_ALLOWED_HOSTS_USES_ONLY_ENV_VARS',
+      false,
+    ],
+    [
+      'app:bulkExportExternalImageAllowPrivateAddresses',
+      'BULK_EXPORT_EXTERNAL_IMAGE_ALLOW_PRIVATE_ADDRESSES',
+      false,
+    ],
+    [
+      'app:bulkExportExternalImageMaxBytes',
+      'BULK_EXPORT_EXTERNAL_IMAGE_MAX_BYTES',
+      10 * 1024 * 1024,
+    ],
+    [
+      'app:bulkExportExternalImageMaxTotalBytes',
+      'BULK_EXPORT_EXTERNAL_IMAGE_MAX_TOTAL_BYTES',
+      1024 * 1024 * 1024,
+    ],
+    [
+      'app:bulkExportExternalImageMaxCount',
+      'BULK_EXPORT_EXTERNAL_IMAGE_MAX_COUNT',
+      2000,
+    ],
+    [
+      'app:bulkExportExternalImageTimeoutMs',
+      'BULK_EXPORT_EXTERNAL_IMAGE_TIMEOUT_MS',
+      30000,
+    ],
+  ] as const;
+
+  it.each(
+    cases,
+  )('declares %s with its env var and default', (key, envVarName, defaultValue) => {
+    expect(CONFIG_KEYS).toContain(key);
+    expect(CONFIG_DEFINITIONS[key].envVarName).toBe(envVarName);
+    expect(CONFIG_DEFINITIONS[key].defaultValue).toEqual(defaultValue);
+  });
+
+  it('fixes only the allowed hosts list under its own control key', () => {
+    const group = ENV_ONLY_GROUPS.find(
+      (g) =>
+        g.controlKey ===
+        'env:useOnlyEnvVars:app:bulkExportExternalImageAllowedHosts',
+    );
+    expect(group?.targetKeys).toEqual([
+      'app:bulkExportExternalImageAllowedHosts',
+    ]);
   });
 });
