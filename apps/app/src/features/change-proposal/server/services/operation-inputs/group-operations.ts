@@ -18,7 +18,7 @@ export const pageRefKey = (ref: PageRef): string =>
   'pageId' in ref ? `id:${ref.pageId}` : `path:${ref.path}`;
 
 // Checks the combination of operations in one call; edits of one page are merged later,
-// by resolved page id, in resolveOperations. operationIndex in a rejection is the index
+// by resolved page id, in resolveOperationInputs. operationIndex in a rejection is the index
 // in the input list.
 export const groupOperations = (
   ops: readonly RawOperationInput[],

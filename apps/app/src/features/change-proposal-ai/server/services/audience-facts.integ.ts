@@ -3,11 +3,11 @@ import mongoose from 'mongoose';
 
 import { getInstance } from '^/test/setup/crowi';
 
+import type { ResolvedOperationInput as ResolvedOperation } from '~/features/change-proposal/interfaces';
 import ExternalUserGroup from '~/features/external-user-group/server/models/external-user-group';
 import type { PageDocument, PageModel } from '~/server/models/page';
 import UserGroup from '~/server/models/user-group';
 
-import type { ResolvedOperation } from '../models/types';
 import {
   findNarrowerReadsPerTarget,
   loadInheritedAudience,

@@ -1,10 +1,4 @@
-export type {
-  AssembleEditBodyResult,
-  AssembleRejection,
-} from './assemble-edit-body';
-export { assembleEditBody, normalizeLineEndings } from './assemble-edit-body';
-export type {
-  GroupOperationsResult,
-  GroupRejection,
-} from './group-operations';
-export { groupOperations, pageRefKey } from './group-operations';
+export type { AssembleRejection } from './assemble-edit-body';
+export type { GroupRejection } from './group-operations';
+export { resolveOperationInputs } from './resolve-operation-inputs';
+export { toCreatableOperationInputs } from './to-creatable-operation-inputs';

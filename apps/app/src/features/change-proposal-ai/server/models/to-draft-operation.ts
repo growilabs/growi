@@ -1,9 +1,10 @@
+import type { ResolvedOperationInput } from '~/features/change-proposal/interfaces';
 import type { ChangeproposalairecordsOperations } from '~/generated/prisma/client';
 
-import type { DraftOperation, ResolvedOperation } from './types';
+import type { DraftOperation } from './types';
 
 // Record<Union, true> makes the compiler flag a value added to the union but missing here.
-const DRAFT_OPERATION_TYPES: Record<ResolvedOperation['type'], true> = {
+const DRAFT_OPERATION_TYPES: Record<ResolvedOperationInput['type'], true> = {
   edit: true,
   create: true,
   move: true,
@@ -33,7 +34,7 @@ const required = <T>(
 
 const toResolvedOperation = (
   row: ChangeproposalairecordsOperations,
-): ResolvedOperation => {
+): ResolvedOperationInput => {
   const type = toMember(DRAFT_OPERATION_TYPES, row.type, 'operation type');
   switch (type) {
     case 'edit': {

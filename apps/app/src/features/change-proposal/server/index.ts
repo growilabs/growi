@@ -20,16 +20,12 @@ export { startChangeProposalMaintenanceCronIfEnabled } from './services/maintena
 export type { CreateInputRejection } from './services/normalize-create-input';
 export { MODEL_LABEL_MAX_CODE_POINTS } from './services/normalize-create-input';
 export type {
-  AssembleEditBodyResult,
   AssembleRejection,
-  GroupOperationsResult,
   GroupRejection,
 } from './services/operation-inputs';
 export {
-  assembleEditBody,
-  groupOperations,
-  normalizeLineEndings,
-  pageRefKey,
+  resolveOperationInputs,
+  toCreatableOperationInputs,
 } from './services/operation-inputs';
 export type { ProposalQuery } from './services/proposal-query';
 export type { ChangeProposalSettings } from './services/settings';
