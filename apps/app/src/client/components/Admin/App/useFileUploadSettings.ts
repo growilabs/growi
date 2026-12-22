@@ -6,6 +6,7 @@ import { apiv3Get, apiv3Put } from '~/client/util/apiv3-client';
 import type {
   FileUploadFormValues,
   FileUploadSettingsData,
+  FileUploadType,
 } from './FileUploadSetting.types';
 import { RELAY_MODE_FIELD_NAMES } from './relay-mode-field-names';
 
@@ -16,8 +17,69 @@ type UseFileUploadSettingsReturn = {
   updateSettings: (
     formData: FileUploadFormValues,
     dirtyFields: FieldNamesMarkedBoolean<FileUploadFormValues>,
-  ) => Promise<void>;
+  ) => Promise<FileUploadSettingsData>;
 };
+
+const OPTIONAL_FIELDS: Partial<
+  Record<FileUploadType, readonly (keyof FileUploadFormValues)[]>
+> = {
+  aws: ['s3CustomEndpoint', 's3AccessKeyId', 's3SecretAccessKey'],
+  gcs: ['gcsApiKeyJsonPath', 'gcsBucket', 'gcsUploadNamespace'],
+  azure: [
+    'azureTenantId',
+    'azureClientId',
+    'azureClientSecret',
+    'azureStorageAccountName',
+    'azureStorageContainerName',
+  ],
+};
+
+export const toSettingsData = (
+  // biome-ignore lint/suspicious/noExplicitAny: the API client is untyped
+  params: Record<string, any>,
+): FileUploadSettingsData => ({
+  // File upload type
+  fileUploadType: params.useOnlyEnvVarForFileUploadType
+    ? params.envFileUploadType
+    : params.fileUploadType,
+  isFixedFileUploadByEnvVar: params.useOnlyEnvVarForFileUploadType || false,
+  envFileUploadType: params.envFileUploadType,
+  relayModeUseOnlyEnvVars: params.useOnlyEnvVarsForRelayMode || false,
+
+  // AWS S3
+  awsUseOnlyEnvVars: params.awsUseOnlyEnvVars || false,
+  s3Region: params.s3Region || '',
+  s3CustomEndpoint: params.s3CustomEndpoint || '',
+  s3Bucket: params.s3Bucket || '',
+  s3AccessKeyId: params.s3AccessKeyId || '',
+  s3SecretAccessKey: params.s3SecretAccessKey || '',
+  s3ReferenceFileWithRelayMode: params.s3ReferenceFileWithRelayMode || false,
+
+  // GCS
+  gcsApiKeyJsonPath: params.gcsApiKeyJsonPath || '',
+  gcsBucket: params.gcsBucket || '',
+  gcsUploadNamespace: params.gcsUploadNamespace || '',
+  gcsReferenceFileWithRelayMode: params.gcsReferenceFileWithRelayMode || false,
+  gcsUseOnlyEnvVars: params.gcsUseOnlyEnvVars || false,
+  envGcsApiKeyJsonPath: params.envGcsApiKeyJsonPath,
+  envGcsBucket: params.envGcsBucket,
+  envGcsUploadNamespace: params.envGcsUploadNamespace,
+
+  // Azure
+  azureTenantId: params.azureTenantId || '',
+  azureClientId: params.azureClientId || '',
+  azureClientSecret: params.azureClientSecret || '',
+  azureStorageAccountName: params.azureStorageAccountName || '',
+  azureStorageContainerName: params.azureStorageContainerName || '',
+  azureReferenceFileWithRelayMode:
+    params.azureReferenceFileWithRelayMode || false,
+  azureUseOnlyEnvVars: params.azureUseOnlyEnvVars || false,
+  envAzureTenantId: params.envAzureTenantId,
+  envAzureClientId: params.envAzureClientId,
+  envAzureClientSecret: params.envAzureClientSecret,
+  envAzureStorageAccountName: params.envAzureStorageAccountName,
+  envAzureStorageContainerName: params.envAzureStorageContainerName,
+});
 
 export function useFileUploadSettings(): UseFileUploadSettingsReturn {
   const [data, setData] = useState<FileUploadSettingsData | null>(null);
@@ -27,64 +89,8 @@ export function useFileUploadSettings(): UseFileUploadSettingsReturn {
   useEffect(() => {
     const fetchData = async () => {
       try {
-        setIsLoading(true);
         const response = await apiv3Get('/app-settings/');
-        const { appSettingsParams } = response.data;
-
-        const settingsData: FileUploadSettingsData = {
-          // File upload type
-          fileUploadType: appSettingsParams.useOnlyEnvVarForFileUploadType
-            ? appSettingsParams.envFileUploadType
-            : appSettingsParams.fileUploadType,
-          isFixedFileUploadByEnvVar:
-            appSettingsParams.useOnlyEnvVarForFileUploadType || false,
-          envFileUploadType: appSettingsParams.envFileUploadType,
-          relayModeUseOnlyEnvVars:
-            appSettingsParams.useOnlyEnvVarsForRelayMode || false,
-
-          // AWS S3
-          awsUseOnlyEnvVars: appSettingsParams.awsUseOnlyEnvVars || false,
-          s3Region: appSettingsParams.s3Region || '',
-          s3CustomEndpoint: appSettingsParams.s3CustomEndpoint || '',
-          s3Bucket: appSettingsParams.s3Bucket || '',
-          s3AccessKeyId: appSettingsParams.s3AccessKeyId || '',
-          s3SecretAccessKey: appSettingsParams.s3SecretAccessKey || '',
-          s3ReferenceFileWithRelayMode:
-            appSettingsParams.s3ReferenceFileWithRelayMode || false,
-
-          // GCS
-          gcsApiKeyJsonPath: appSettingsParams.gcsApiKeyJsonPath || '',
-          gcsBucket: appSettingsParams.gcsBucket || '',
-          gcsUploadNamespace: appSettingsParams.gcsUploadNamespace || '',
-          gcsReferenceFileWithRelayMode:
-            appSettingsParams.gcsReferenceFileWithRelayMode || false,
-          gcsUseOnlyEnvVars: appSettingsParams.gcsUseOnlyEnvVars || false,
-          envGcsApiKeyJsonPath: appSettingsParams.envGcsApiKeyJsonPath,
-          envGcsBucket: appSettingsParams.envGcsBucket,
-          envGcsUploadNamespace: appSettingsParams.envGcsUploadNamespace,
-
-          // Azure
-          azureTenantId: appSettingsParams.azureTenantId || '',
-          azureClientId: appSettingsParams.azureClientId || '',
-          azureClientSecret: appSettingsParams.azureClientSecret || '',
-          azureStorageAccountName:
-            appSettingsParams.azureStorageAccountName || '',
-          azureStorageContainerName:
-            appSettingsParams.azureStorageContainerName || '',
-          azureReferenceFileWithRelayMode:
-            appSettingsParams.azureReferenceFileWithRelayMode || false,
-          azureUseOnlyEnvVars: appSettingsParams.azureUseOnlyEnvVars || false,
-          envAzureTenantId: appSettingsParams.envAzureTenantId,
-          envAzureClientId: appSettingsParams.envAzureClientId,
-          envAzureClientSecret: appSettingsParams.envAzureClientSecret,
-          envAzureStorageAccountName:
-            appSettingsParams.envAzureStorageAccountName,
-          envAzureStorageContainerName:
-            appSettingsParams.envAzureStorageContainerName,
-        };
-
-        setData(settingsData);
-        setError(null);
+        setData(toSettingsData(response.data.appSettingsParams));
       } catch (err) {
         setError(
           err instanceof Error ? err : new Error('Failed to fetch settings'),
@@ -100,49 +106,27 @@ export function useFileUploadSettings(): UseFileUploadSettingsReturn {
   const updateSettings = async (
     formData: FileUploadFormValues,
     dirtyFields: FieldNamesMarkedBoolean<FileUploadFormValues>,
-  ): Promise<void> => {
+  ): Promise<FileUploadSettingsData> => {
     const { fileUploadType } = formData;
 
     const requestParams: Record<string, any> = {
       fileUploadType,
     };
 
-    // Add fields based on upload type
     if (fileUploadType === 'aws') {
+      // The API requires these two on every save.
       requestParams.s3Region = formData.s3Region;
-      requestParams.s3CustomEndpoint = formData.s3CustomEndpoint;
       requestParams.s3Bucket = formData.s3Bucket;
-      requestParams.s3AccessKeyId = formData.s3AccessKeyId;
-      // Only include secret access key if it was changed
-      if (dirtyFields.s3SecretAccessKey) {
-        requestParams.s3SecretAccessKey = formData.s3SecretAccessKey;
+    }
+
+    // Sent only when changed: an untouched field may show the value of an
+    // environment variable, which sending it would store.
+    for (const field of OPTIONAL_FIELDS[fileUploadType] ?? []) {
+      if (dirtyFields[field]) {
+        requestParams[field] = formData[field];
       }
     }
 
-    if (fileUploadType === 'gcs') {
-      requestParams.gcsApiKeyJsonPath = formData.gcsApiKeyJsonPath;
-      requestParams.gcsBucket = formData.gcsBucket;
-      requestParams.gcsUploadNamespace = formData.gcsUploadNamespace;
-    }
-
-    if (fileUploadType === 'azure') {
-      // Only include secret fields if they were changed
-      if (dirtyFields.azureTenantId) {
-        requestParams.azureTenantId = formData.azureTenantId;
-      }
-      if (dirtyFields.azureClientId) {
-        requestParams.azureClientId = formData.azureClientId;
-      }
-      if (dirtyFields.azureClientSecret) {
-        requestParams.azureClientSecret = formData.azureClientSecret;
-      }
-      requestParams.azureStorageAccountName = formData.azureStorageAccountName;
-      requestParams.azureStorageContainerName =
-        formData.azureStorageContainerName;
-    }
-
-    // Sent only when changed: saving an untouched value would store the one that
-    // currently comes from the environment variable.
     const relayModeFieldName = RELAY_MODE_FIELD_NAMES[fileUploadType];
     if (relayModeFieldName != null && dirtyFields[relayModeFieldName]) {
       requestParams[relayModeFieldName] = formData[relayModeFieldName];
@@ -152,15 +136,9 @@ export function useFileUploadSettings(): UseFileUploadSettingsReturn {
       '/app-settings/file-upload-setting',
       requestParams,
     );
-    const { responseParams } = response.data;
-
-    // Update local state with response
-    if (data) {
-      setData({
-        ...data,
-        ...responseParams,
-      });
-    }
+    const saved = toSettingsData(response.data.responseParams);
+    setData(saved);
+    return saved;
   };
 
   return {
