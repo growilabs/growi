@@ -2,6 +2,8 @@
 
 > 3-way split の第 3 spec。詳細背景・既存コード調査は [../attachment-search/research.md](../attachment-search/research.md) を参照。
 
+> **この文書は最初の構想の記録である。** 部品の名前、画面の形、既定の検索対象、有効化の方法は、その後に変わった。今の仕様は [requirements.md](./requirements.md) と [design.md](./design.md) を正とする。
+
 ## Problem
 
 `attachment-search-indexing` spec により添付が ES にインデックスされ、ページ検索の結果のページの添付ヒットを返す API (`GET /_api/v3/search/attachments`) と添付だけを対象にした検索 (`GET /_api/search?facet=attachments`) ができても、ユーザと管理者にその情報が**見える形**で提供されなければ機能として完結しない。検索結果画面の統合 (左ペイン集約 / 右ペインプレビューでの添付ヒット表示 / 検索対象の切り替え)、添付ファイル一覧モーダルの個別再抽出ボタン、管理画面 (有効化設定 / 一括再インデックス操作 / 失敗可視化) の 3 領域の UI が必要。
