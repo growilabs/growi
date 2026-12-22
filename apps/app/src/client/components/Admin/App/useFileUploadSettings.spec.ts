@@ -19,6 +19,8 @@ function buildSettingsData(
     isFixedFileUploadByEnvVar:
       appSettingsParams.useOnlyEnvVarForFileUploadType || false,
     envFileUploadType: appSettingsParams.envFileUploadType,
+    relayModeUseOnlyEnvVars:
+      appSettingsParams.useOnlyEnvVarsForRelayMode || false,
 
     // AWS S3
     awsUseOnlyEnvVars: appSettingsParams.awsUseOnlyEnvVars || false,
