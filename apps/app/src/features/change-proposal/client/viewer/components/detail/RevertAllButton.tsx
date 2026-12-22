@@ -1,6 +1,5 @@
 import { type JSX, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'next-i18next';
-import { Modal, ModalBody, ModalFooter, ModalHeader } from 'reactstrap';
 
 import { useIsGuestUser, useIsReadOnlyUser } from '~/states/context';
 
@@ -9,6 +8,7 @@ import { selectRevertibleOperations } from '../../domain';
 import { revertOperations } from '../../stores/proposal-actions';
 import { StatePanel } from '../StatePanel';
 import { SymbolIcon } from '../SymbolIcon';
+import { ConfirmOperationsModal } from './ConfirmOperationsModal';
 import type { RevertRun, RevertTarget } from './RevertResultList';
 
 import styles from './RevertActions.module.scss';
@@ -47,7 +47,6 @@ export const RevertAllButton = ({
   // A second click can arrive before the re-render that disables the button.
   const isSendingRef = useRef(false);
   const [hasFailed, setHasFailed] = useState(false);
-  const cancelButtonRef = useRef<HTMLButtonElement>(null);
 
   if (isGuestUser || isReadOnlyUser || revertibleOperations.length === 0) {
     return null;
@@ -59,9 +58,7 @@ export const RevertAllButton = ({
   };
 
   const close = (): void => {
-    if (!isSendingRef.current) {
-      setConfirmTargets(null);
-    }
+    setConfirmTargets(null);
   };
 
   const confirm = async (): Promise<void> => {
@@ -103,58 +100,17 @@ export const RevertAllButton = ({
           {t('change_proposal_viewer.revert_all.error')}
         </StatePanel>
       )}
-      <Modal
+      <ConfirmOperationsModal
         isOpen={confirmTargets != null}
-        toggle={close}
-        autoFocus={false}
-        onOpened={() => cancelButtonRef.current?.focus()}
-      >
-        <ModalHeader toggle={close}>
-          {t('change_proposal_viewer.revert_all.confirm_title')}
-        </ModalHeader>
-        <ModalBody>
-          <p>{t('change_proposal_viewer.revert_all.confirm_description')}</p>
-          <ul className={styles['confirm-list']}>
-            {confirmTargets?.map((target) => (
-              <li key={target.key}>
-                {target.path != null ? (
-                  <code className={styles['confirm-path']}>{target.path}</code>
-                ) : (
-                  <span className="text-body-secondary fst-italic">
-                    {t('change_proposal_viewer.operation.page_gone')}
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
-        </ModalBody>
-        <ModalFooter>
-          {/* Focus starts on the safe choice of this destructive confirmation. */}
-          <button
-            ref={cancelButtonRef}
-            type="button"
-            className="btn btn-outline-secondary"
-            disabled={isSending}
-            onClick={close}
-          >
-            {t('Cancel')}
-          </button>
-          <button
-            type="button"
-            className="btn btn-danger"
-            disabled={isSending}
-            onClick={confirm}
-          >
-            {isSending && (
-              <span
-                className="spinner-border spinner-border-sm me-2"
-                aria-hidden="true"
-              />
-            )}
-            {t('change_proposal_viewer.revert_all.confirm_submit')}
-          </button>
-        </ModalFooter>
-      </Modal>
+        title={t('change_proposal_viewer.revert_all.confirm_title')}
+        description={t('change_proposal_viewer.revert_all.confirm_description')}
+        targets={confirmTargets ?? []}
+        confirmLabel={t('change_proposal_viewer.revert_all.confirm_submit')}
+        confirmKind="danger"
+        isSending={isSending}
+        onCancel={close}
+        onConfirm={confirm}
+      />
     </>
   );
 };

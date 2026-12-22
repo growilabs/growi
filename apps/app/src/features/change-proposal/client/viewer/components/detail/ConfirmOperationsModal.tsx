@@ -1,0 +1,98 @@
+import { type JSX, useRef } from 'react';
+import { useTranslation } from 'next-i18next';
+import { Modal, ModalBody, ModalFooter, ModalHeader } from 'reactstrap';
+
+import styles from './ConfirmOperationsModal.module.scss';
+
+type ConfirmTarget = {
+  readonly key: string;
+  // Absent when the page no longer exists.
+  readonly path?: string;
+};
+
+type ConfirmOperationsModalProps = {
+  readonly isOpen: boolean;
+  readonly title: string;
+  readonly description: string;
+  readonly targets: readonly ConfirmTarget[];
+  readonly confirmLabel: string;
+  readonly confirmKind: 'danger' | 'primary';
+  readonly isSending: boolean;
+  readonly onCancel: () => void;
+  readonly onConfirm: () => void;
+};
+
+export const ConfirmOperationsModal = ({
+  isOpen,
+  title,
+  description,
+  targets,
+  confirmLabel,
+  confirmKind,
+  isSending,
+  onCancel,
+  onConfirm,
+}: ConfirmOperationsModalProps): JSX.Element => {
+  const { t } = useTranslation();
+  const cancelButtonRef = useRef<HTMLButtonElement>(null);
+
+  // Header x, backdrop and Esc all go through reactstrap's toggle.
+  const cancel = (): void => {
+    if (!isSending) {
+      onCancel();
+    }
+  };
+
+  return (
+    <Modal
+      isOpen={isOpen}
+      toggle={cancel}
+      autoFocus={false}
+      onOpened={() => cancelButtonRef.current?.focus()}
+    >
+      <ModalHeader toggle={cancel}>{title}</ModalHeader>
+      <ModalBody>
+        <p>{description}</p>
+        <ul className={styles['confirm-list']}>
+          {targets.map((target) => (
+            <li key={target.key}>
+              {target.path != null ? (
+                <code className={styles['confirm-path']}>{target.path}</code>
+              ) : (
+                <span className="text-body-secondary fst-italic">
+                  {t('change_proposal_viewer.operation.page_gone')}
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      </ModalBody>
+      <ModalFooter>
+        {/* Focus starts on the safe choice of this confirmation. */}
+        <button
+          ref={cancelButtonRef}
+          type="button"
+          className="btn btn-outline-secondary"
+          disabled={isSending}
+          onClick={cancel}
+        >
+          {t('Cancel')}
+        </button>
+        <button
+          type="button"
+          className={`btn btn-${confirmKind}`}
+          disabled={isSending}
+          onClick={onConfirm}
+        >
+          {isSending && (
+            <span
+              className="spinner-border spinner-border-sm me-2"
+              aria-hidden="true"
+            />
+          )}
+          {confirmLabel}
+        </button>
+      </ModalFooter>
+    </Modal>
+  );
+};
