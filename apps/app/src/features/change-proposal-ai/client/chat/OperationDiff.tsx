@@ -1,16 +1,14 @@
 import { type JSX, useMemo } from 'react';
-import { createPatch } from 'diff';
 import { useTranslation } from 'next-i18next';
 import useSWRImmutable from 'swr/immutable';
 
-import { apiv3Get } from '~/client/util/apiv3-client';
-import { UnifiedDiffView } from '~/features/change-proposal/client/shared/diff';
+import {
+  buildProposedDiff,
+  fetchRevisionBody,
+  type RevisionBodyResult,
+  UnifiedDiffView,
+} from '~/features/change-proposal/client/shared/diff';
 import type { OperationType } from '~/features/change-proposal/interfaces';
-import loggerFactory from '~/utils/logger';
-
-const logger = loggerFactory(
-  'growi:feature:change-proposal-ai:client:operation-diff',
-);
 
 export type OperationDiffOperation = {
   readonly key: string;
@@ -19,29 +17,6 @@ export type OperationDiffOperation = {
   readonly path?: string;
   readonly baseRevisionId?: string;
   readonly proposedBody?: string;
-};
-
-type BaseBodyResult =
-  | { readonly type: 'body'; readonly body: string }
-  | { readonly type: 'unavailable' };
-
-// Revision bodies may carry CRLF; the proposed body is LF.
-const toLf = (body: string): string => body.replace(/\r\n?/g, '\n');
-
-const fetchBaseBody = async (
-  revisionId: string,
-  pageId: string,
-): Promise<BaseBodyResult> => {
-  try {
-    const res = await apiv3Get<{ revision: { body: string } }>(
-      `/revisions/${revisionId}`,
-      { pageId },
-    );
-    return { type: 'body', body: toLf(res.data.revision.body) };
-  } catch (err) {
-    logger.warn({ err }, 'Failed to fetch the base revision');
-    return { type: 'unavailable' };
-  }
 };
 
 const Message = ({ children }: { children: string }): JSX.Element => (
@@ -58,7 +33,7 @@ const DiffView = ({
   readonly label: string;
 }): JSX.Element => {
   const unifiedDiff = useMemo(
-    () => createPatch(label, base, proposed),
+    () => buildProposedDiff({ label, baseBody: base, proposedBody: proposed }),
     [base, proposed, label],
   );
 
@@ -82,8 +57,9 @@ const EditDiff = ({
       ? ['/revisions', pageId, baseRevisionId]
       : null;
 
-  const { data } = useSWRImmutable<BaseBodyResult>(key, ([, id, revisionId]) =>
-    fetchBaseBody(revisionId, id),
+  const { data } = useSWRImmutable<RevisionBodyResult>(
+    key,
+    ([, id, revisionId]) => fetchRevisionBody(revisionId, id),
   );
 
   if (key == null || proposedBody == null || data?.type === 'unavailable') {

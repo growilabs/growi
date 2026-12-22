@@ -11,11 +11,17 @@ vi.mock('next-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 vi.mock('~/client/util/apiv3-client', () => ({ apiv3Get: mocks.apiv3Get }));
-vi.mock('~/features/change-proposal/client/shared/diff', () => ({
-  UnifiedDiffView: ({ unifiedDiff }: { unifiedDiff: string }) => (
-    <pre data-testid="unified-diff">{unifiedDiff}</pre>
-  ),
-}));
+vi.mock(
+  '~/features/change-proposal/client/shared/diff',
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import('~/features/change-proposal/client/shared/diff')
+    >()),
+    UnifiedDiffView: ({ unifiedDiff }: { unifiedDiff: string }) => (
+      <pre data-testid="unified-diff">{unifiedDiff}</pre>
+    ),
+  }),
+);
 
 const renderDiff = (
   operation: Parameters<typeof OperationDiff>[0]['operation'],
