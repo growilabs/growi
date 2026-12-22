@@ -2,6 +2,7 @@ import type { GrowiArchiveImportOption } from '~/models/admin/growi-archive-impo
 import { isImportOptionForPages } from '~/models/admin/import-option-for-pages';
 
 import type { OverwriteParams } from '../import-settings';
+import { overwriteParams as overwriteParamsForActivities } from './activities';
 import { overwriteParams as overwriteParamsForAttachmentFilesChunks } from './attachmentFiles.chunks';
 import { generateOverwriteParams as generateForPages } from './pages';
 import { generateOverwriteParams as generateForRevisions } from './revisions';
@@ -25,6 +26,8 @@ export const generateOverwriteParams = <OPT extends GrowiArchiveImportOption>(
         throw new Error('Invalid option for revisions');
       }
       return generateForRevisions(operatorUserId, option);
+    case 'activities':
+      return overwriteParamsForActivities;
     case 'attachmentFiles.chunks':
       return overwriteParamsForAttachmentFilesChunks;
     default:

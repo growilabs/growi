@@ -25,7 +25,7 @@
   - _Requirements: 5.2_
   - _Boundary: ActivityExtension_
 
-- [ ] 2.3 (P) データのインポートで取り込む activity の endpoint を伏せ字にする
+- [x] 2.3 (P) データのインポートで取り込む activity の endpoint を伏せ字にする
   - インポートのコレクションごとの上書き（`overwrite-params/`）に activity 用のモジュールを足し、コレクション名で上書きを選ぶ分岐に activity を加える。上書きするのは endpoint だけで、文字列なら伏せ字の関数に通し、文字列でなければそのまま返す
   - 変換表の activity の snapshot の特例と、他の項目の変換は変えない
   - 単体テストで、activity の上書きが endpoint だけを持つこと、トークンを含む値が伏せ字の関数の戻り値と一致し、トークンの文字列が残らず `[REDACTED]` が入っていること、文字列でない値が変わらないことを確かめる
