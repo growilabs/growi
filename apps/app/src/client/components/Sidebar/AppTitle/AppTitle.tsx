@@ -58,7 +58,7 @@ const AppTitleSubstance = memo(
 export const AppTitleOnSubnavigation = memo((): JSX.Element => {
   return (
     <AppTitleSubstance
-      className={`position-absolute ${styles['on-subnavigation']}`}
+      className={`position-absolute invisible-keyboard ${styles['on-subnavigation']}`}
     />
   );
 });

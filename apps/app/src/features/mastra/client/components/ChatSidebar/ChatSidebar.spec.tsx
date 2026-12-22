@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 
 import type { ReactNode } from 'react';
-import { EditorView } from '@codemirror/view';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { ChatStatus } from 'ai';
 import { mock } from 'vitest-mock-extended';
@@ -13,6 +12,7 @@ import type {
 } from '~/interfaces/search';
 
 import type { ChatSidebarStatus } from '../../status/chat-sidebar';
+import { findEditorView } from '../PageMentionInput/find-editor-view';
 import { ChatSidebar } from './ChatSidebar';
 
 // --- sendMessage spy (the send-flow boundary we assert against) ------------
@@ -223,19 +223,6 @@ vi.mock('next/router', () => ({
   useRouter: () => ({ push: vi.fn() }),
 }));
 
-/** Locate the live EditorView mounted inside PageMentionInput. */
-const getView = (container: HTMLElement): EditorView => {
-  const dom = container.querySelector<HTMLElement>('.cm-editor');
-  if (dom == null) {
-    throw new Error('EditorView DOM (.cm-editor) not found');
-  }
-  const view = EditorView.findFromDOM(dom);
-  if (view == null) {
-    throw new Error('EditorView instance not found from DOM');
-  }
-  return view;
-};
-
 const hiddenMessageInput = (container: HTMLElement): HTMLInputElement | null =>
   container.querySelector('input[name="message"]');
 
@@ -327,14 +314,14 @@ describe('ChatSidebar — prompt input focus on open', () => {
   it('puts the caret in the prompt input when the sidebar opens', () => {
     const { container } = render(<ChatSidebar />);
 
-    expect(document.activeElement).toBe(getView(container).contentDOM);
+    expect(document.activeElement).toBe(findEditorView(container).contentDOM);
   });
 
   it('puts the caret back when the already-displayed chat is re-opened', () => {
     // Re-opening the thread that is already displayed keeps the same remount
     // key, so there is no fresh mount to focus — only the bumped openSeq.
     const { container, rerender } = render(<ChatSidebar />);
-    const view = getView(container);
+    const view = findEditorView(container);
 
     act(() => {
       view.contentDOM.blur();
@@ -353,7 +340,7 @@ describe('ChatSidebar — prompt input focus on open', () => {
     // open only — re-grabbing it on every render would yank the caret away from
     // whatever the user is doing (picking a model, selecting text).
     const { container, rerender } = render(<ChatSidebar />);
-    const view = getView(container);
+    const view = findEditorView(container);
 
     act(() => {
       view.contentDOM.blur();
@@ -382,7 +369,7 @@ describe('ChatSidebar — PageMentionInput integration (6.1)', () => {
 
     // Drive the live editor: insert a page path (mirrors how a committed
     // mention holds its path string in the doc).
-    const view = getView(container);
+    const view = findEditorView(container);
     act(() => {
       view.dispatch({ changes: { from: 0, insert: '/docs/foo' } });
     });
@@ -402,7 +389,7 @@ describe('ChatSidebar — PageMentionInput integration (6.1)', () => {
     const { container } = render(<ChatSidebar />);
 
     // Type "@foo" to open a mention session (word boundary at line start).
-    const view = getView(container);
+    const view = findEditorView(container);
     act(() => {
       view.dispatch({
         changes: { from: 0, insert: '@foo' },
@@ -433,7 +420,7 @@ describe('ChatSidebar — PageMentionInput integration (6.1)', () => {
   it('still sends plain text with no mention (no regression)', async () => {
     const { container } = render(<ChatSidebar />);
 
-    const view = getView(container);
+    const view = findEditorView(container);
     act(() => {
       view.dispatch({ changes: { from: 0, insert: 'hello world' } });
     });
@@ -454,7 +441,7 @@ describe('ChatSidebar — send suppression while busy (#5)', () => {
     chatState.status = status;
     const { container } = render(<ChatSidebar />);
 
-    const view = getView(container);
+    const view = findEditorView(container);
     act(() => {
       view.dispatch({ changes: { from: 0, insert: 'next message' } });
     });
@@ -471,7 +458,7 @@ describe('ChatSidebar — send suppression while busy (#5)', () => {
     chatState.status = undefined;
     const { container } = render(<ChatSidebar />);
 
-    const view = getView(container);
+    const view = findEditorView(container);
     act(() => {
       view.dispatch({ changes: { from: 0, insert: 'go' } });
     });
@@ -679,7 +666,7 @@ describe('ChatSidebar — empty input is not submittable', () => {
   it('does not call sendMessage when the input is whitespace-only', async () => {
     const { container } = render(<ChatSidebar />);
 
-    const view = getView(container);
+    const view = findEditorView(container);
     act(() => {
       view.dispatch({ changes: { from: 0, insert: '   ' } });
     });

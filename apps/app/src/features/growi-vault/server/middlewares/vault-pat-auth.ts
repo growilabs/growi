@@ -138,8 +138,9 @@ const resolvePatUser = async (
  * still authenticates with `Authorization: Basic base64(x:PAT)`.
  *
  * Behaviour:
- *  - No credential from ANY source → leave `req.user` unset and call next().
- *    loginRequiredFactory then answers 401.
+ *  - No credential from ANY source → unset `req.user` (even one passport set
+ *    from a session cookie) and call next(). loginRequiredFactory then
+ *    answers 401.
  *  - Present but invalid / revoked / expired credential → respond 401 +
  *    `WWW-Authenticate: Basic realm="GROWI Vault"`, record VAULT_AUTH_FAILURE,
  *    and END (do not call next). req 2.2
@@ -176,9 +177,11 @@ export const createVaultCredentialAdapter = (audit?: VaultActivityRecorder) => {
     // password so proxy-less clients keep working (req 2.6).
     const pat = extractAccessToken(req) ?? extractPatFromBasicAuth(authHeader);
 
-    // No credential from any source: leave `req.user` unset; the downstream
-    // loginRequiredFactory owns the 401.
+    // No credential from any source: drop the user passport may have set from
+    // a session cookie, since only a PAT identifies a vault caller (req 2.7).
+    // The downstream loginRequiredFactory owns the 401.
     if (pat == null) {
+      req.user = undefined;
       next();
       return;
     }

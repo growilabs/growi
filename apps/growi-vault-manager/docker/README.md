@@ -8,7 +8,8 @@ GROWI Vault Manager Official docker image
 Supported tags and respective Dockerfile links
 ------------------------------------------------
 
-* [`1.1.0`, `1.1`, `1`, `latest` (Dockerfile)](https://github.com/growilabs/growi/blob/vault-manager/v1.1.0/apps/growi-vault-manager/docker/Dockerfile)
+* [`1.2.0`, `1.2`, `1`, `latest` (Dockerfile)](https://github.com/growilabs/growi/blob/vault-manager/v1.2.0/apps/growi-vault-manager/docker/Dockerfile)
+* [`1.1.0`, `1.1` (Dockerfile)](https://github.com/growilabs/growi/blob/vault-manager/v1.1.0/apps/growi-vault-manager/docker/Dockerfile)
 * [`1.0.0`, `1.0` (Dockerfile)](https://github.com/growilabs/growi/blob/vault-manager/v1.0.0/apps/growi-vault-manager/docker/Dockerfile)
 
 
@@ -104,6 +105,7 @@ Read by this container:
 | `VAULT_MANAGER_INTERNAL_SECRET` | yes | | Shared secret that authenticates the GROWI app against this container. Must be identical on both sides |
 | `VAULT_REPO_PATH` | yes | `/data/vault-repo.git` | Path of the bare git repository. The default is what the entrypoint prepares, but the value must still be passed explicitly — the process refuses to start without it |
 | `PORT` | no | `3001` | Port this container listens on |
+| `V8_MAX_HEAP_SIZE` | no | 25% of the container memory limit | V8 heap limit in MB, passed as `--max-heap-size`. Without it and without a container memory limit, Node.js's default applies. The default share is smaller than the GROWI app's 60% because the git processes this container runs share the same limit. A heap below about 96MB can run out during the first build of a large wiki, so give the container at least 512Mi, or set this explicitly |
 
 Read by the GROWI app container, to reach this one:
 

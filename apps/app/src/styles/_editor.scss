@@ -10,10 +10,30 @@
 
 // global imported
 .layout-root.editing {
+  // Fit to the visual viewport so that the bottom toolbars stay above the
+  // on-screen keyboard (the variables are set by useFitToVisualViewport).
+  // 100dvh is the fallback before the variables are set.
+  // The offset is applied here, not on .page-wrapper, because this element
+  // clips its content and must move together with it.
+  position: relative;
+  top: var(--grw-visual-viewport-offset-top, 0px);
   overflow: hidden !important;
 
   .page-wrapper{
-    height: 100vh;
+    height: var(--grw-visual-viewport-height, 100dvh);
+    // GrowiNavbarBottom is hidden while editing, so its space is not needed
+    padding-bottom: 0;
+  }
+
+  // hide while the on-screen keyboard is open (the attribute is set by useFitToVisualViewport)
+  @at-root :root[data-grw-on-screen-keyboard] & {
+    .d-keyboard-none {
+      display: none !important;
+    }
+
+    .invisible-keyboard {
+      visibility: hidden !important;
+    }
   }
 
   // show
@@ -32,6 +52,7 @@
    *****************/
   .dynamic-layout-root {
     @extend .flex-expand-vh-100;
+    height: 100%;
   }
 
 

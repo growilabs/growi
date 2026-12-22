@@ -10,10 +10,21 @@
  * All external dependencies are mocked. No real MongoDB connection is required.
  */
 
+import { PageGrant } from '@growi/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { mock } from 'vitest-mock-extended';
 
+import type { Admission, RenameGate } from '../../rename-gate';
+import type { PageGrantState } from '../../vault-namespace-mapper';
 import type { ReconcileOrchestrator } from '../reconcile-orchestrator';
 import { createReconcileOrchestrator } from '../reconcile-orchestrator';
+
+/** The grant the gate reads with the path; these callers do not use it. */
+const grantState: PageGrantState = {
+  grant: PageGrant.GRANT_PUBLIC,
+  grantedGroups: [],
+  grantedUsers: [],
+};
 
 // ---------------------------------------------------------------------------
 // Cursor mock helper
@@ -90,6 +101,19 @@ function buildDeps(
 
   const createActivity = vi.fn().mockResolvedValue(undefined);
 
+  // By default every page is admitted at the path it was read at.
+  const renameGate = mock<RenameGate>();
+  renameGate.admitMany.mockImplementation((candidates) =>
+    Promise.resolve(
+      new Map<string, Admission>(
+        candidates.map(({ id, path }) => [
+          id,
+          { kind: 'write', pagePath: path, grantState },
+        ]),
+      ),
+    ),
+  );
+
   const chunkSize = opts?.chunkSize ?? 10;
 
   return {
@@ -98,6 +122,7 @@ function buildDeps(
     vaultInstruction,
     vaultNamespaceMapper,
     vaultReconcileLog,
+    renameGate,
     createActivity,
     chunkSize,
     findFn,
@@ -144,6 +169,7 @@ describe('ReconcileOrchestrator', () => {
         vaultInstruction: deps.vaultInstruction as never,
         vaultNamespaceMapper: deps.vaultNamespaceMapper as never,
         vaultReconcileLog: deps.vaultReconcileLog as never,
+        renameGate: deps.renameGate,
         createActivity: deps.createActivity,
         chunkSize: deps.chunkSize,
       });
@@ -171,10 +197,14 @@ describe('ReconcileOrchestrator', () => {
       expect(deps.limitFn).toHaveBeenCalledWith(6); // plannedPageCount + 1
     });
 
-    it('calls computePageNamespaces for each page', () => {
-      expect(
-        deps.vaultNamespaceMapper.computePageNamespaces,
-      ).toHaveBeenCalledTimes(3);
+    it('writes every page', () => {
+      const writtenPageIds = (
+        deps.vaultInstruction.create as ReturnType<typeof vi.fn>
+      ).mock.calls.flatMap(
+        (c: [{ payload: { entries: { pageId: string }[] } }]) =>
+          c[0].payload.entries.map((e) => e.pageId),
+      );
+      expect(writtenPageIds).toEqual(['p1', 'p2', 'p3']);
     });
 
     it('creates bulk-upsert instructions at end of stream', () => {
@@ -247,6 +277,7 @@ describe('ReconcileOrchestrator', () => {
         vaultInstruction: deps.vaultInstruction as never,
         vaultNamespaceMapper: deps.vaultNamespaceMapper as never,
         vaultReconcileLog: deps.vaultReconcileLog as never,
+        renameGate: deps.renameGate,
         createActivity: deps.createActivity,
         chunkSize: deps.chunkSize,
       });
@@ -307,6 +338,7 @@ describe('ReconcileOrchestrator', () => {
         vaultInstruction: deps.vaultInstruction as never,
         vaultNamespaceMapper: deps.vaultNamespaceMapper as never,
         vaultReconcileLog: deps.vaultReconcileLog as never,
+        renameGate: deps.renameGate,
         createActivity: deps.createActivity,
         chunkSize: deps.chunkSize,
       });
@@ -343,6 +375,7 @@ describe('ReconcileOrchestrator', () => {
         vaultInstruction: deps.vaultInstruction as never,
         vaultNamespaceMapper: deps.vaultNamespaceMapper as never,
         vaultReconcileLog: deps.vaultReconcileLog as never,
+        renameGate: deps.renameGate,
         createActivity: deps.createActivity,
         chunkSize: deps.chunkSize,
       });
@@ -390,6 +423,7 @@ describe('ReconcileOrchestrator', () => {
         vaultInstruction: deps.vaultInstruction as never,
         vaultNamespaceMapper: deps.vaultNamespaceMapper as never,
         vaultReconcileLog: deps.vaultReconcileLog as never,
+        renameGate: deps.renameGate,
         createActivity: deps.createActivity,
         chunkSize: deps.chunkSize,
       });
@@ -436,6 +470,7 @@ describe('ReconcileOrchestrator', () => {
         vaultInstruction: deps.vaultInstruction as never,
         vaultNamespaceMapper: deps.vaultNamespaceMapper as never,
         vaultReconcileLog: deps.vaultReconcileLog as never,
+        renameGate: deps.renameGate,
         createActivity: deps.createActivity,
         chunkSize: deps.chunkSize,
       });
@@ -475,6 +510,7 @@ describe('ReconcileOrchestrator', () => {
         vaultInstruction: deps.vaultInstruction as never,
         vaultNamespaceMapper: deps.vaultNamespaceMapper as never,
         vaultReconcileLog: deps.vaultReconcileLog as never,
+        renameGate: deps.renameGate,
         createActivity: deps.createActivity,
         chunkSize: deps.chunkSize,
       });
@@ -537,6 +573,7 @@ describe('ReconcileOrchestrator', () => {
         vaultInstruction: deps.vaultInstruction as never,
         vaultNamespaceMapper: deps.vaultNamespaceMapper as never,
         vaultReconcileLog: deps.vaultReconcileLog as never,
+        renameGate: deps.renameGate,
         createActivity: deps.createActivity,
         chunkSize: deps.chunkSize,
       });
@@ -572,6 +609,7 @@ describe('ReconcileOrchestrator', () => {
         vaultInstruction: deps.vaultInstruction as never,
         vaultNamespaceMapper: deps.vaultNamespaceMapper as never,
         vaultReconcileLog: deps.vaultReconcileLog as never,
+        renameGate: deps.renameGate,
         createActivity: deps.createActivity,
         chunkSize: deps.chunkSize,
       });
@@ -608,6 +646,7 @@ describe('ReconcileOrchestrator', () => {
         vaultInstruction: deps.vaultInstruction as never,
         vaultNamespaceMapper: deps.vaultNamespaceMapper as never,
         vaultReconcileLog: deps.vaultReconcileLog as never,
+        renameGate: deps.renameGate,
         createActivity: deps.createActivity,
         chunkSize: deps.chunkSize,
       });
@@ -640,11 +679,210 @@ describe('ReconcileOrchestrator', () => {
         vaultInstruction: deps.vaultInstruction as never,
         vaultNamespaceMapper: deps.vaultNamespaceMapper as never,
         vaultReconcileLog: deps.vaultReconcileLog as never,
+        renameGate: deps.renameGate,
         createActivity: undefined,
         chunkSize: deps.chunkSize,
       });
 
       await expect(orchestrator.run({ ...BASE_OPTS })).resolves.not.toThrow();
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // 10. Rename gate: held / gone pages are not written but are counted
+  // -------------------------------------------------------------------------
+  describe('rename gate', () => {
+    const buildOrchestrator = (deps: ReturnType<typeof buildDeps>) =>
+      createReconcileOrchestrator({
+        pageModel: deps.pageModel as never,
+        vaultInstruction: deps.vaultInstruction as never,
+        vaultNamespaceMapper: deps.vaultNamespaceMapper as never,
+        vaultReconcileLog: deps.vaultReconcileLog as never,
+        renameGate: deps.renameGate,
+        createActivity: deps.createActivity,
+        chunkSize: deps.chunkSize,
+      });
+
+    const writtenEntries = (deps: ReturnType<typeof buildDeps>) =>
+      (
+        deps.vaultInstruction.create as ReturnType<typeof vi.fn>
+      ).mock.calls.flatMap(
+        (
+          c: [{ payload: { entries: { pageId: string; pagePath: string }[] } }],
+        ) => c[0].payload.entries,
+      );
+
+    it('writes neither held nor gone pages, yet counts them as processed', async () => {
+      const pages = [
+        buildMockPage('free', '/free'),
+        buildMockPage('held', '/a/held'),
+        buildMockPage('gone', '/gone'),
+      ];
+      const deps = buildDeps(pages, { chunkSize: 10 });
+      deps.renameGate.admitMany.mockResolvedValue(
+        new Map<string, Admission>([
+          ['free', { kind: 'write', pagePath: '/free', grantState }],
+          [
+            'held',
+            {
+              kind: 'held',
+              pagePath: '/a/held',
+              grantState,
+              renames: [{ fromPath: '/a', toPath: '/b' }],
+            },
+          ],
+          ['gone', { kind: 'gone' }],
+        ]),
+      );
+
+      await buildOrchestrator(deps).run({ ...BASE_OPTS, plannedPageCount: 5 });
+
+      expect(writtenEntries(deps).map((e) => e.pageId)).toEqual(['free']);
+      const lastSet = (
+        deps.vaultReconcileLog.updateOne as ReturnType<typeof vi.fn>
+      ).mock.calls.at(-1)?.[1].$set;
+      expect(lastSet).toMatchObject({
+        status: 'completed',
+        processedCount: 3,
+      });
+    });
+
+    it('writes an admitted page at the path the gate returns', async () => {
+      const deps = buildDeps([buildMockPage('p1', '/stale')], {
+        chunkSize: 10,
+      });
+      deps.renameGate.admitMany.mockResolvedValue(
+        new Map<string, Admission>([
+          ['p1', { kind: 'write', pagePath: '/fresh', grantState }],
+        ]),
+      );
+
+      await buildOrchestrator(deps).run({ ...BASE_OPTS });
+
+      expect(writtenEntries(deps)).toEqual([
+        expect.objectContaining({ pageId: 'p1', pagePath: '/fresh' }),
+      ]);
+    });
+
+    it('holds a page whose rename starts after it was read but before its namespace is inserted', async () => {
+      // /a/x is in both namespaces. The big one fills a chunk with it first;
+      // the small one holds only /a/x, so it is inserted at the end of the
+      // run, after a rename of /a starts during the first insert.
+      const groupGrant: PageGrantState = {
+        grant: PageGrant.GRANT_USER_GROUP,
+        grantedGroups: [],
+        grantedUsers: [],
+      };
+      const grantOf = (path: string): PageGrantState =>
+        path.startsWith('/a/') ? groupGrant : grantState;
+      const pages = [
+        { ...buildMockPage('ax', '/a/x'), ...grantOf('/a/x') },
+        { ...buildMockPage('b1', '/b1'), ...grantState },
+        { ...buildMockPage('b2', '/b2'), ...grantState },
+        { ...buildMockPage('b3', '/b3'), ...grantState },
+      ];
+      const deps = buildDeps(pages, { chunkSize: 2 });
+      deps.vaultNamespaceMapper.computePageNamespaces.mockImplementation(
+        (page: PageGrantState) => ({
+          current:
+            page.grant === PageGrant.GRANT_USER_GROUP
+              ? ['big', 'small']
+              : ['big'],
+        }),
+      );
+      let renameRunning = false;
+      deps.vaultInstruction.create.mockImplementation(() => {
+        renameRunning = true;
+        return Promise.resolve({ _id: 'instr' });
+      });
+      deps.renameGate.admitMany.mockImplementation((candidates) =>
+        Promise.resolve(
+          new Map<string, Admission>(
+            candidates.map(({ id, path }): [string, Admission] => [
+              id,
+              renameRunning && path.startsWith('/a/')
+                ? {
+                    kind: 'held',
+                    pagePath: path,
+                    grantState: grantOf(path),
+                    renames: [{ fromPath: '/a', toPath: '/z' }],
+                  }
+                : { kind: 'write', pagePath: path, grantState: grantOf(path) },
+            ]),
+          ),
+        ),
+      );
+
+      await buildOrchestrator(deps).run({ ...BASE_OPTS, plannedPageCount: 10 });
+
+      const written = (
+        deps.vaultInstruction.create as ReturnType<typeof vi.fn>
+      ).mock.calls.flatMap(
+        (
+          c: [
+            {
+              payload: { namespace: string; entries: { pageId: string }[] };
+            },
+          ],
+        ) =>
+          c[0].payload.entries.map(
+            (e) => `${c[0].payload.namespace}:${e.pageId}`,
+          ),
+      );
+      expect(written).toEqual(['big:ax', 'big:b1', 'big:b2', 'big:b3']);
+    });
+
+    it('writes into the namespaces of the grant the gate read, not the grant read by the cursor', async () => {
+      const onlyMe: PageGrantState = {
+        grant: PageGrant.GRANT_OWNER,
+        grantedGroups: [],
+        grantedUsers: ['u1'],
+      };
+      const deps = buildDeps(
+        [{ ...buildMockPage('p1', '/p1'), ...grantState }],
+        {
+          chunkSize: 10,
+        },
+      );
+      deps.vaultNamespaceMapper.computePageNamespaces.mockImplementation(
+        (page: PageGrantState) => ({
+          current:
+            page.grant === PageGrant.GRANT_OWNER
+              ? ['user-u1-only-me']
+              : ['public'],
+        }),
+      );
+      deps.renameGate.admitMany.mockResolvedValue(
+        new Map<string, Admission>([
+          ['p1', { kind: 'write', pagePath: '/p1', grantState: onlyMe }],
+        ]),
+      );
+
+      await buildOrchestrator(deps).run({ ...BASE_OPTS });
+
+      expect(
+        (
+          deps.vaultInstruction.create as ReturnType<typeof vi.fn>
+        ).mock.calls.map(
+          (c: [{ payload: { namespace: string } }]) => c[0].payload.namespace,
+        ),
+      ).toEqual(['user-u1-only-me']);
+    });
+
+    it('marks the run failed when the gate fails', async () => {
+      const deps = buildDeps([buildMockPage('p1', '/p1')], { chunkSize: 10 });
+      deps.renameGate.admitMany.mockRejectedValue(new Error('gate down'));
+
+      await buildOrchestrator(deps).run({ ...BASE_OPTS });
+
+      const lastSet = (
+        deps.vaultReconcileLog.updateOne as ReturnType<typeof vi.fn>
+      ).mock.calls.at(-1)?.[1].$set;
+      expect(lastSet).toMatchObject({
+        status: 'failed',
+        lastError: 'gate down',
+      });
+      expect(deps.vaultInstruction.create).not.toHaveBeenCalled();
     });
   });
 });

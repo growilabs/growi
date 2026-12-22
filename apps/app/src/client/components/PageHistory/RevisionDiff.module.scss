@@ -12,5 +12,70 @@
       position: relative;
     }
   }
+
+  // diff2html renders each side as its own table, so a line wrapped on one side would
+  // no longer sit next to its pair. Flatten both tables into one grid; dense placement
+  // puts the n-th row of each side on the same grid row.
+  &:global(.word-wrap) :global(.revision-history-diff) {
+    :global(.d2h-files-diff) {
+      display: grid;
+      grid-template-columns: 4em minmax(0, 1fr) 4em minmax(0, 1fr);
+      grid-auto-flow: row dense;
+    }
+
+    :global(.d2h-file-side-diff),
+    :global(.d2h-code-wrapper),
+    :global(.d2h-diff-table),
+    :global(.d2h-diff-tbody),
+    :global(.d2h-diff-tbody > tr) {
+      display: contents;
+    }
+
+    :global(.d2h-diff-tbody > tr > td) {
+      display: block;
+      grid-column: 2;
+    }
+
+    :global(.d2h-diff-tbody > tr > td.d2h-code-side-linenumber) {
+      position: static;
+      grid-column: 1;
+      width: auto;
+    }
+
+    :global(.d2h-file-side-diff + .d2h-file-side-diff) {
+      :global(.d2h-diff-tbody > tr > td) {
+        grid-column: 4;
+      }
+
+      :global(.d2h-diff-tbody > tr > td.d2h-code-side-linenumber) {
+        grid-column: 3;
+      }
+    }
+
+    :global(.d2h-code-side-line) {
+      display: flex;
+      column-gap: 1ch; // flex drops the whitespace that separates the prefix from the line
+      width: auto;
+      padding: 0 0.5em;
+      white-space: normal;
+    }
+
+    :global(.d2h-code-line-prefix) {
+      flex: none;
+    }
+
+    :global(.d2h-code-line-ctn) {
+      flex: 1;
+      min-width: 0;
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
+    }
+
+    // inline-block would move a long highlighted run to a line of its own
+    :global(.d2h-code-line-ctn ins),
+    :global(.d2h-code-line-ctn del) {
+      display: inline;
+    }
+  }
 }
 

@@ -17,9 +17,18 @@ import { configManager } from '~/server/service/config-manager';
 import loggerFactory from '~/utils/logger';
 import { prisma } from '~/utils/prisma';
 
+import {
+  createAddressPolicy,
+  lookupAll,
+  readExternalImageSettings,
+} from '../../external-image';
 import type { IPageBulkExportJobCronService } from '..';
 import { BulkExportJobStreamDestroyedByCleanupError } from '../errors';
 import { createBulkExportMarkdownRenderer } from '../markdown';
+import {
+  createExternalImageEmbedder,
+  type ExternalImageEmbedder,
+} from './embed-external-images';
 import { embedAttachmentImages } from './embed-images';
 import { toRelativeHref } from './to-relative-href';
 
@@ -69,6 +78,31 @@ async function* streamPageSnapshots(
 }
 
 /**
+ * The job's external image embedder, or `undefined` while the allowed list is
+ * empty so that such a job fetches nothing (Requirement 12.1).
+ */
+function createJobExternalImageEmbedder(
+  outputDir: string,
+  signal: AbortSignal,
+): ExternalImageEmbedder | undefined {
+  const settings = readExternalImageSettings();
+  if (settings.allowedHosts.length === 0) {
+    return undefined;
+  }
+  return createExternalImageEmbedder({
+    outputDir,
+    settings,
+    fetchDeps: {
+      lookup: lookupAll,
+      isAllowedAddress: createAddressPolicy({
+        allowPrivateAddresses: settings.allowPrivateAddresses,
+      }),
+    },
+    signal,
+  });
+}
+
+/**
  * Get a Writable that writes the page body temporarily to fs.
  *
  * For pdf format: Markdown is rendered to a sanitized HTML document that links
@@ -112,6 +146,10 @@ export async function getPageWritable(
   // so it shares the storage transfer timeout operators already tune.
   const downloadTimeoutMs = configManager.getConfig('app:fileUploadTimeout');
 
+  // Aborted when the Writable is destroyed (job cleanup), so a page still
+  // downloading images stops instead of running on.
+  const abortController = new AbortController();
+
   // For pdf format, write the shared stylesheet once per job. Every page links
   // to it relatively, so the (~MB) CSS is not duplicated into each page's HTML.
   const cssFilePath = path.join(outputDir, SHARED_CSS_FILENAME);
@@ -119,6 +157,10 @@ export async function getPageWritable(
     await fs.promises.mkdir(outputDir, { recursive: true });
     await fs.promises.writeFile(cssFilePath, renderer.getCss());
   }
+  // md jobs write Markdown as-is, so they never fetch external images.
+  const externalImageEmbedder = isHtmlPath
+    ? createJobExternalImageEmbedder(outputDir, abortController.signal)
+    : undefined;
 
   const exportPage = async (page: PageSnapshot): Promise<void> => {
     const revision = page.revision;
@@ -159,6 +201,12 @@ export async function getPageWritable(
         downloadTimeoutMs,
         signal: abortController.signal,
       });
+      if (externalImageEmbedder != null) {
+        htmlString = await externalImageEmbedder.embed(
+          htmlString,
+          fileOutputPath,
+        );
+      }
       await fs.promises.writeFile(fileOutputPath, htmlString);
     }
     await prisma.pagebulkexportjobs.update({
@@ -167,9 +215,6 @@ export async function getPageWritable(
     });
   };
 
-  // Aborted when the Writable is destroyed (job cleanup), so a page still
-  // downloading attachment images stops instead of running on.
-  const abortController = new AbortController();
   let pageInProgress: Promise<void> = Promise.resolve();
 
   return new Writable({

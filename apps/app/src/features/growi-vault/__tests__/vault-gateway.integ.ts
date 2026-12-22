@@ -298,23 +298,29 @@ describe('GROWI Vault — gateway contracts', () => {
     // is responsible for merging the burst into one bulk-upsert.
     const { dispatcher } = getVaultE2eHandle();
     const N = 150;
-    const updates = Array.from({ length: N }, (_, i) => {
-      const pageId = new mongoose.Types.ObjectId();
-      const revisionId = new mongoose.Types.ObjectId();
-      return dispatcher.onPageChanged({
+    const pages = Array.from({ length: N }, (_, i) => ({
+      _id: new mongoose.Types.ObjectId(),
+      path: `/vault-e2e-coalesce/page-${i}`,
+      grant: 1, // GRANT_PUBLIC
+      status: 'published',
+      revision: new mongoose.Types.ObjectId(),
+    }));
+    // The dispatcher writes at the path the page has in the DB. The pages are
+    // removed again so a later re-bootstrap does not meet their missing
+    // revisions.
+    await db().collection('pages').insertMany(pages);
+    const updates = pages.map((page) =>
+      dispatcher.onPageChanged({
         type: 'update',
-        page: {
-          _id: pageId,
-          path: `/vault-e2e-coalesce/page-${i}`,
-          grant: 1, // GRANT_PUBLIC
-          status: 'published',
-          revision: revisionId,
-          // biome-ignore lint: minimal IPage shape sufficient for the dispatcher
-        } as any,
-        revisionId: revisionId.toString(),
-      });
-    });
+        // biome-ignore lint: minimal IPage shape sufficient for the dispatcher
+        page: page as any,
+        revisionId: page.revision.toString(),
+      }),
+    );
     await Promise.all(updates);
+    await db()
+      .collection('pages')
+      .deleteMany({ _id: { $in: pages.map((page) => page._id) } });
 
     // Wait for one coalesce window + buffer.
     await new Promise((r) => setTimeout(r, 1500));

@@ -62,9 +62,11 @@ GROWI AI Agent は、検索と読み取りの結果をもとに答えること�
   - ページを直接書き換える道具。削除・閲覧範囲の変更・公開と非公開の切り替えの道具
   - 大きな整理を計画として先に出させる機能、AI が自分から始める作業
   - 外部の `@growi/mcp-server` 自体の変更
+  - Proposal 承認者と Proposal の目的を指定する入口と、チャットの画面に Proposal 承認者の承認・却下・放棄の記録を出すこと。承認者向けの画面（レビュー待ちの一覧、承認・却下・放棄の画面）と一緒に足す（umbrella の roadmap.md の「残っている作業」）。それまで本 spec は、core に Proposal 承認者も Proposal の目的も渡さない
+  - 会話を削除した後や、AI の機能を無効にした後に、Proposal 作成元が `ai-chat` (AI チャット) の `open` (進行中) の Proposal を承認する場所。viewer に今後作る承認の画面で扱う。それまでは、そうした Proposal は期限切れを待つ
 - **Adjacent expectations**:
   - core の作成のサービスは、受け取った本文をそのまま使い、本文の中身を評価しない。内容が大きく消えるかの判定は本 spec が作成の前に行う。
-  - core は、管理者の自動適用の方針に従って、作成の直後に Change オペレーションを適用することがある。そのため、Proposal 作成者の確認が要る案は、core に渡す前に本 spec の中で止める。
+  - core は、管理者の自動適用の方針に従って、作成の直後に Change オペレーションを適用することがある。そのため、Proposal 作成者の確認が要る案は、core に渡す前に本 spec の中で止める。core が作成の直後に自動適用しない Proposal（`rework` (見直し) Proposal と、Proposal 作成者以外の Proposal 承認者を指定した Proposal。core の要件 13.4・15.11）もあるが、core は `pending` (適用待ち) の Change オペレーションの変更後の本文を Proposal 承認者にも返す（core の要件 19.2）。`follow-up` (後続) Proposal と `rework` (見直し) Proposal はオリジナルの Proposal の Proposal 承認者を引き継ぐ（core の要件 22.4）ので、この場合も core に渡す前に止める。
   - 既存の読み取りの道具（全文検索とページの本文の読み取り）の入力と出力の形は変えない。
   - Change オペレーションの種類・状態・理由の表示の言葉と、差分の表示の設定と見た目は、core が画面向けに共通で用意したものを使う。本 spec の文言はチャット画面に固有のものだけにする。
   - 新規作成の置き場所の候補は、既存の suggest-path の機能が出す。
@@ -256,7 +258,7 @@ GROWI AI Agent は、検索と読み取りの結果をもとに答えること�
 1. Where Proposal 作成者の Change Proposal（Proposal 作成元が `ai-chat` (AI チャット)）に、`applied` (適用済み) または `revert-refused` (取り消し不可) の Change オペレーションがある場合, the AI Proposal Feature shall その Change オペレーションに「AI に見直してもらう」を出す。`revert-refused` (取り消し不可) の Change オペレーションでは、取り消せない理由の近くに出す。
 2. When Proposal 作成者が「AI に見直してもらう」を選んだ場合, the AI Proposal Feature shall その Change オペレーションの対象のページのパスを含む見直しの依頼を、Proposal 作成者のメッセージとして、その Change Proposal を作った会話に送り、その実行で作る Change Proposal に、オリジナルの Proposal・オリジナルの Change オペレーション・関係 `rework` (見直し) を付けて core に渡す。
 3. While 見直しの依頼の実行の間, the AI Proposal Feature shall 取り消しのように元の本文へ戻すのではなく、対象のページの今の本文を読み直し、その後に人が加えた編集を残したまま内容を考え直す案を、できるだけ短い置き換えの指示で出すよう AI に指示する。
-4. The AI Proposal Feature shall `rework` (見直し) Proposal を、自動適用の方針にかかわらず、Proposal 作成者が差分を確かめて承認するまで適用されないものとして示し、Change オペレーションごとの承認のボタンを出す。
+4. The AI Proposal Feature shall `rework` (見直し) Proposal を、自動適用の方針にかかわらず、承認されるまで適用されないものとして示し、Change オペレーションごとの承認のボタンを出す。
 
 ### Requirement 15: viewer の詳細ページからの後続・見直しの依頼
 

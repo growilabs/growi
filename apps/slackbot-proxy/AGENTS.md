@@ -10,7 +10,7 @@ A proxy service that enables Slack integration for GROWI instances, handling OAu
 | **Database** | MySQL with TypeORM 0.2.x |
 | **Slack SDK** | @slack/oauth, @slack/web-api |
 | **Views** | EJS templates |
-| **Health Checks** | @godaddy/terminus |
+| **Graceful shutdown** | @godaddy/terminus |
 
 ## Quick Reference
 
@@ -23,7 +23,9 @@ pnpm run dev                        # Start dev server with nodemon
 # Quality Checks
 pnpm run lint:typecheck             # TypeScript type check
 pnpm run lint:biome                 # Biome linter
-pnpm run lint                       # Run all linters
+pnpm run lint:styles                # Stylelint for src/**/*.scss and *.css
+pnpm run lint                       # Run all of the above
+pnpm run test                       # Vitest
 
 # Build & Production
 pnpm run build                      # Build for production
@@ -39,7 +41,7 @@ src/
 ├── entities/                 # TypeORM entities
 │   ├── installation.ts       # Slack app installation data
 │   ├── relation.ts           # GROWI-Slack relation mapping
-│   ├── order.ts              # Command order tracking
+│   ├── order.ts              # Pending GROWI registration
 │   └── system-information.ts # System metadata
 ├── repositories/             # TypeORM repositories
 ├── controllers/              # Ts.ED controllers
@@ -83,64 +85,15 @@ src/
 |--------|-------------|
 | `Installation` | Slack app installation data (tokens, team info) |
 | `Relation` | Maps GROWI instances to Slack workspaces |
-| `Order` | Tracks command execution order |
+| `Order` | Pending GROWI registration (GROWI URL and tokens); expires 10 minutes after creation |
 | `SystemInformation` | System metadata |
 
-## Development Guidelines
-
-### 1. Ts.ED Controller Pattern
-
-```typescript
-import { Controller, Post, Req, Res } from '@tsed/common';
-import { SlackEventMiddleware } from '../middlewares/slack-to-growi/authorizer';
-
-@Controller('/slack')
-export class SlackController {
-  @Post('/events')
-  @UseBefore(SlackEventMiddleware)
-  async handleEvent(@Req() req: Request, @Res() res: Response) {
-    // Handle Slack event
-  }
-}
-```
-
-### 2. TypeORM Entity Pattern
-
-```typescript
-import { Entity, PrimaryGeneratedColumn, Column } from 'typeorm';
-
-@Entity()
-export class Installation {
-  @PrimaryGeneratedColumn()
-  id: number;
-
-  @Column()
-  teamId: string;
-
-  @Column()
-  botToken: string;
-}
-```
-
-### 3. Middleware Pattern (Bidirectional)
+## Middlewares
 
 Middlewares are organized by direction:
 
-- `middlewares/slack-to-growi/` - Process incoming Slack events
-- `middlewares/growi-to-slack/` - Process outgoing messages to Slack
-
-```typescript
-// middlewares/slack-to-growi/authorizer.ts
-import { Middleware, Req, Next } from '@tsed/common';
-
-@Middleware()
-export class AuthorizerMiddleware {
-  use(@Req() req: Request, @Next() next: () => void) {
-    // Validate Slack signature
-    next();
-  }
-}
-```
+- `middlewares/slack-to-growi/` - Process incoming Slack requests (signature authorization, URL verification, ...)
+- `middlewares/growi-to-slack/` - Process requests from GROWI that are relayed to Slack
 
 ## API Endpoints
 
@@ -148,74 +101,42 @@ export class AuthorizerMiddleware {
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/slack/events` | Slack event subscription endpoint |
+| POST | `/slack/commands` | Slash commands |
 | POST | `/slack/interactions` | Slack interactive components |
-| GET | `/slack/oauth/callback` | OAuth callback |
+| POST | `/slack/events` | Slack event subscription endpoint |
+| GET | `/slack/oauth_redirect` | OAuth redirect |
 
 ### GROWI Integration
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/g2s/*` | GROWI to Slack relay |
+| GET / PUT / POST | `/g2s/*` | GROWI to Slack relay; see `src/controllers/growi-to-slack.ts` |
 
 ### Web Pages
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | GET | `/` | Landing page |
-| GET | `/term` | Terms of service |
-| GET | `/privacy` | Privacy policy |
+| GET | `/term` | Terms of service (only when `OFFICIAL_MODE=true`) |
+| GET | `/privacy` | Privacy policy (only when `OFFICIAL_MODE=true`) |
 
 ## Environment Variables
 
 | Variable | Description |
 |----------|-------------|
-| `PORT` | Server port |
-| `DATABASE_URL` | MySQL connection string |
+| `PORT` | Server port (default `8080`) |
+| `SERVER_URI` | Public URI of this proxy; required at startup |
+| `OFFICIAL_MODE` | `true` for the official bot: serves `/term` and `/privacy` and changes the registration guidance |
+| `TYPEORM_CONNECTION`, `TYPEORM_HOST`, `TYPEORM_PORT`, `TYPEORM_DATABASE`, `TYPEORM_USERNAME`, `TYPEORM_PASSWORD` | MySQL connection (`src/Server.ts`) |
 | `SLACK_CLIENT_ID` | Slack app client ID |
 | `SLACK_CLIENT_SECRET` | Slack app client secret |
 | `SLACK_SIGNING_SECRET` | Slack signing secret |
-
-## Database Configuration
-
-TypeORM is configured with MySQL. Entity synchronization should be disabled in production.
-
-```typescript
-// In Server.ts
-@Configuration({
-  typeorm: {
-    connections: {
-      default: {
-        type: 'mysql',
-        url: process.env.DATABASE_URL,
-        entities: [Installation, Relation, Order, SystemInformation],
-        synchronize: process.env.NODE_ENV !== 'production',
-      },
-    },
-  },
-})
-```
-
-## Before Committing
-
-```bash
-pnpm run lint:typecheck   # Type check
-pnpm run lint:biome       # Lint
-pnpm run build            # Verify build
-```
+| `SLACK_INSTALLPROVIDER_STATE_SECRET` | State secret for the Slack OAuth install provider |
 
 ## Integration with GROWI
 
-GROWI instances register with the proxy using the `@growi/slack` package:
-
-```typescript
-// In apps/app
-import { SlackIntegration } from '@growi/slack';
-
-const slack = new SlackIntegration({
-  proxyUrl: 'https://slackbot-proxy.example.com',
-});
-```
+Shared Slack types and utilities live in `@growi/slack`, used by both this proxy
+and `apps/app`. `apps/app` points at the proxy with `SLACKBOT_INTEGRATION_PROXY_URI`.
 
 ---
 
