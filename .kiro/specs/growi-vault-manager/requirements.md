@@ -60,6 +60,7 @@
 5. VaultPathMapper は大小衝突回避の suffix を付与しない。`map()` は suffix なしの素の `<encoded-name>.md`（base path）のみを返し、pageId 引数を取らない。大文字小文字非区別 fs での衝突解消は per-view の tree 正規化（要件 4）が担う
 6. 親ページが不可視または存在しない orphan ページを入力したとき、VaultPathMapper は `_orphaned/<encoded-path>.md` の形式で filePath を返す
 7. VaultPathMapper が `mapPrefix(pagePath)` を呼び出したとき、GROWI ページパスのセグメントをエンコードして `/` で結合したディレクトリ prefix を返し、末尾に `.md` を付けない
+8. If エンコードしたあとの tree のエントリー名が、tree の読み取りが拒む名前（`.git` とその別名、`.`、`..`）になる場合, VaultPathMapper はその名前の前に `_` を付ける。ページのファイル名は `.md` で終わるので拒まれる名前にならず、対象はディレクトリ名だけになる
 
 ---
 

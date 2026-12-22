@@ -491,31 +491,62 @@ describe('ConfigManager test', () => {
       });
     });
 
+    describe('env-only mode for the bulk export external image allowed hosts', () => {
+      const dbHosts = ['db.example.com'];
+      const envHosts = ['env.example.com', '*.cdn.example.net'];
+
+      test('returns the env list (ignoring db) when the control key is true', () => {
+        setTestConfigs(
+          { 'app:bulkExportExternalImageAllowedHosts': { value: dbHosts } },
+          {
+            'app:bulkExportExternalImageAllowedHosts': { value: envHosts },
+            'env:useOnlyEnvVars:app:bulkExportExternalImageAllowedHosts': {
+              value: true,
+            },
+          },
+        );
+
+        expect(
+          configManager.getConfig('app:bulkExportExternalImageAllowedHosts'),
+        ).toEqual(envHosts);
+      });
+
+      test('returns the db list when the control key is false', () => {
+        setTestConfigs(
+          { 'app:bulkExportExternalImageAllowedHosts': { value: dbHosts } },
+          {
+            'app:bulkExportExternalImageAllowedHosts': { value: envHosts },
+            'env:useOnlyEnvVars:app:bulkExportExternalImageAllowedHosts': {
+              value: false,
+            },
+          },
+        );
+
+        expect(
+          configManager.getConfig('app:bulkExportExternalImageAllowedHosts'),
+        ).toEqual(dbHosts);
+      });
+    });
+
     describe('env-only mode for GCS settings (env:useOnlyEnvVars:gcs)', () => {
       // GROWI.cloud's hosted GCS tenants set this control key so the
-      // infra-provided GCS settings (credentials, bucket, and — since this
-      // fix — the file-delivery relay/redirect mode) cannot be overridden
-      // from the admin UI. gcs:referenceFileWithRelayMode was missing from
-      // this group before this fix, so a hosted-GCS admin could still
-      // persist a DB value that getConfig would then honor.
+      // infra-provided GCS connection settings cannot be overridden from the
+      // admin UI.
       const gcsEnvOnlyKeys = [
         'gcs:apiKeyJsonPath',
         'gcs:bucket',
         'gcs:uploadNamespace',
-        'gcs:referenceFileWithRelayMode',
       ] as const;
 
       const dbValues: Partial<TestConfigData> = {
         'gcs:apiKeyJsonPath': { value: 'db-key-path' },
         'gcs:bucket': { value: 'db-bucket' },
         'gcs:uploadNamespace': { value: 'db-namespace' },
-        'gcs:referenceFileWithRelayMode': { value: true },
       };
       const envValues: Partial<TestConfigData> = {
         'gcs:apiKeyJsonPath': { value: 'env-key-path' },
         'gcs:bucket': { value: 'env-bucket' },
         'gcs:uploadNamespace': { value: 'env-namespace' },
-        'gcs:referenceFileWithRelayMode': { value: false },
       };
 
       test('returns env value only (ignoring db) for every GCS key when control key is true', () => {

@@ -82,6 +82,7 @@
 - **`filterPagesByViewer` の権限モデル本体の変更**: 本 spec は既存 Page 検索と同一の viewer フィルタを page_index に適用することで添付権限を解決しているため、page 側の権限モデル変更は添付検索の権限判定にも波及する
 - **page_index の viewer フィルタクエリ構造の変更**: `searchAccessiblePages` は既存 Page 検索の filter 生成 (`createSearchQuery` / `appendCriteriaForQueryString` / `appendCriteriaForGroupFilter` / `filterPagesByViewer`) を流用するため、その内部構造変更は lookup クエリにも影響する
 - **本文の抜粋の表示規則 (`canShowSnippetForGrant`) の変更**: ページ検索の抜粋と添付ヒットの両方が同じ関数で決まる。規則を変えると両方が同時に変わる
+- **`isCloudMetadataAddress` の一覧の変更**: 判定は `server/util/cloud-metadata-address.ts` にあり、一括エクスポートの外部画像の取り込み (`bulk-export-pdf-rendering` spec) と共有している。一覧を変えると両方の拒否範囲が同時に変わる
 - **Config キー名の変更**: 既存環境の設定マイグレーション必要
 - **`extractorUri` クリアによる soft-disable 挙動**: `extractorUri` を admin UI で空文字 / null にすると `isAttachmentFullTextSearchEnabled` (算出値) が `false` に遷移する。空白だけの値も未設定として扱い、`extractorToken` を消しても同じく `false` になる。この「URI による soft-disable」挙動の意味論変更 (例: 空文字扱いの揺れ、trim の有無) は下流 `attachment-search-ui` spec の機能ゲート挙動に影響するため、変更時は下流 spec に通知が必要
 - **Socket.io 進捗イベントの名前と中身** (`AddAttachmentProgress` / `FinishAddAttachment` は `{ totalCount, count }`、`AttachmentRebuildingFailed` は `{ error: string }`) の変更: 下流 UI spec の購読変更。`error` はいま英語の文で、理由コードに変えるかどうかは下流の UI 設計を見直すときに決める
@@ -204,7 +205,7 @@ apps/app/src/features/search-attachments/
 │   │   ├── extract-request-body.ts                # 抽出サービスへ送る multipart の組み立て
 │   │   ├── read-file-chunks.ts                    # 保存してあるファイルの、時間制限つきの読み込み
 │   │   ├── concurrency-limit.ts                   # 同時実行数の上限 (超えた呼び出しは順番待ち)
-│   │   ├── validate-extractor-uri.ts              # extractorUri の検証とメタデータ宛先の判定
+│   │   ├── validate-extractor-uri.ts              # extractorUri の検証。メタデータ宛先の判定 (isCloudMetadataAddress) は共有のユーティリティから取り込み、同じ名前で再公開する
 │   │   ├── attachment-search-indexer.ts           # attach/detach/reextract 単一窓口
 │   │   ├── indexable-attachments.ts               # 索引の対象 (ページに属する添付) の条件
 │   │   ├── attachment-search-delegator-extension.ts  # 添付 index の名前・ライフサイクル・書き込み・削除
@@ -244,6 +245,7 @@ apps/app/src/server/service/search/
 └── page-search-item.ts                            # ページ検索の項目の組み立て (ページ文書・抜粋。ページ検索と facet=attachments が共有)
 
 apps/app/src/server/util/
+├── cloud-metadata-address.ts                      # メタデータ宛先の判定 isCloudMetadataAddress (一括エクスポートの外部画像の取り込みと共有)
 └── with-timeout.ts                                # 時間の上限 (添付検索と facet=attachments の抜粋の検索が共有)
 
 packages/attachment-text-extractor-client/
@@ -274,6 +276,7 @@ packages/attachment-text-extractor-client/
 - [apps/app/src/interfaces/search.ts](apps/app/src/interfaces/search.ts) — `IPageSearchMeta.attachmentHits?: IAttachmentHit[]` (optional) と、facet 付き検索の応答型 `IFacetedSearchResult` / `SearchFacet` を追加
 - `apps/app/src/server/service/search/can-show-snippet.ts` (新規) — 本文の抜粋の表示規則 (`canShowSnippetForGrant` / `canShowSnippetOfPage`)
 - `apps/app/src/server/service/search/page-search-item.ts` (新規) — ページ検索の項目のページ文書と抜粋の組み立て (`toSearchedPageDocument` / `toElasticSearchResult`)。`formatSearchResult` と facet=attachments が共有する
+- `apps/app/src/server/util/cloud-metadata-address.ts` — メタデータ宛先の判定 (`isCloudMetadataAddress`)。`validate-extractor-uri.ts` が取り込んで再公開し、一括エクスポートの外部画像の取り込み (`bulk-export-pdf-rendering` spec) も使う
 - `apps/app/src/server/util/with-timeout.ts` (新規) — 時間の上限 (`withTimeout`)
 - [apps/app/src/interfaces/activity.ts](apps/app/src/interfaces/activity.ts) — `ACTION_ADMIN_ATTACHMENT_SEARCH_SETTINGS_UPDATE` (Large のグループ) と `ACTION_ATTACHMENT_REEXTRACT` (Medium のグループ) を追加
 - `apps/app/src/features/rate-limiter/config/index.ts` — 再抽出の回数制限 (添付ごとに 1 分あたり 5 回) を追加

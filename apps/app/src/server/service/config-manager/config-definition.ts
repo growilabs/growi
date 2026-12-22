@@ -369,6 +369,7 @@ export const CONFIG_KEYS = [
   'env:useOnlyEnvVars:app:attachmentFullTextSearch',
   'env:useOnlyEnvVars:app:siteUrl',
   'env:useOnlyEnvVars:app:fileUploadType',
+  'env:useOnlyEnvVars:app:fileUploadRelayMode',
   'env:useOnlyEnvVars:security:passport-local',
   'env:useOnlyEnvVars:security:passport-saml',
   'env:useOnlyEnvVars:aws',
@@ -386,6 +387,13 @@ export const CONFIG_KEYS = [
   'app:pageBulkExportPdfConverterUri',
   'app:isBulkExportPagesEnabled',
   'env:useOnlyEnvVars:app:isBulkExportPagesEnabled',
+  'app:bulkExportExternalImageAllowedHosts',
+  'env:useOnlyEnvVars:app:bulkExportExternalImageAllowedHosts',
+  'app:bulkExportExternalImageAllowPrivateAddresses',
+  'app:bulkExportExternalImageMaxBytes',
+  'app:bulkExportExternalImageMaxTotalBytes',
+  'app:bulkExportExternalImageMaxCount',
+  'app:bulkExportExternalImageTimeoutMs',
 
   // Access Token Settings
   'accessToken:deletionCronExpression',
@@ -1613,6 +1621,10 @@ export const CONFIG_DEFINITIONS = {
     envVarName: 'FILE_UPLOAD_USES_ONLY_ENV_VAR_FOR_FILE_UPLOAD_TYPE',
     defaultValue: false,
   }),
+  'env:useOnlyEnvVars:app:fileUploadRelayMode': defineConfig<boolean>({
+    envVarName: 'FILE_UPLOAD_USES_ONLY_ENV_VARS_FOR_RELAY_MODE',
+    defaultValue: false,
+  }),
   'env:useOnlyEnvVars:security:passport-local': defineConfig<boolean>({
     envVarName: 'LOCAL_STRATEGY_USES_ONLY_ENV_VARS_FOR_SOME_OPTIONS',
     defaultValue: false,
@@ -1672,6 +1684,35 @@ export const CONFIG_DEFINITIONS = {
   'env:useOnlyEnvVars:app:isBulkExportPagesEnabled': defineConfig<boolean>({
     envVarName: 'BULK_EXPORT_PAGES_ENABLED_USES_ONLY_ENV_VARS',
     defaultValue: false,
+  }),
+  'app:bulkExportExternalImageAllowedHosts': defineConfig<string[]>({
+    envVarName: 'BULK_EXPORT_EXTERNAL_IMAGE_ALLOWED_HOSTS',
+    defaultValue: [],
+  }),
+  'env:useOnlyEnvVars:app:bulkExportExternalImageAllowedHosts':
+    defineConfig<boolean>({
+      envVarName: 'BULK_EXPORT_EXTERNAL_IMAGE_ALLOWED_HOSTS_USES_ONLY_ENV_VARS',
+      defaultValue: false,
+    }),
+  'app:bulkExportExternalImageAllowPrivateAddresses': defineConfig<boolean>({
+    envVarName: 'BULK_EXPORT_EXTERNAL_IMAGE_ALLOW_PRIVATE_ADDRESSES',
+    defaultValue: false,
+  }),
+  'app:bulkExportExternalImageMaxBytes': defineConfig<number>({
+    envVarName: 'BULK_EXPORT_EXTERNAL_IMAGE_MAX_BYTES',
+    defaultValue: 10 * 1024 * 1024,
+  }),
+  'app:bulkExportExternalImageMaxTotalBytes': defineConfig<number>({
+    envVarName: 'BULK_EXPORT_EXTERNAL_IMAGE_MAX_TOTAL_BYTES',
+    defaultValue: 1024 * 1024 * 1024,
+  }),
+  'app:bulkExportExternalImageMaxCount': defineConfig<number>({
+    envVarName: 'BULK_EXPORT_EXTERNAL_IMAGE_MAX_COUNT',
+    defaultValue: 2000,
+  }),
+  'app:bulkExportExternalImageTimeoutMs': defineConfig<number>({
+    envVarName: 'BULK_EXPORT_EXTERNAL_IMAGE_TIMEOUT_MS',
+    defaultValue: 30000,
   }),
 
   // Access Token Settings
@@ -1759,12 +1800,24 @@ export const ENV_ONLY_GROUPS: EnvOnlyGroup[] = [
     ],
   },
   {
+    controlKey: 'env:useOnlyEnvVars:app:bulkExportExternalImageAllowedHosts',
+    targetKeys: ['app:bulkExportExternalImageAllowedHosts'],
+  },
+  {
     controlKey: 'env:useOnlyEnvVars:app:siteUrl',
     targetKeys: ['app:siteUrl'],
   },
   {
     controlKey: 'env:useOnlyEnvVars:app:fileUploadType',
     targetKeys: ['app:fileUploadType'],
+  },
+  {
+    controlKey: 'env:useOnlyEnvVars:app:fileUploadRelayMode',
+    targetKeys: [
+      'aws:referenceFileWithRelayMode',
+      'gcs:referenceFileWithRelayMode',
+      'azure:referenceFileWithRelayMode',
+    ],
   },
   {
     controlKey: 'env:useOnlyEnvVars:security:passport-local',
@@ -1787,7 +1840,6 @@ export const ENV_ONLY_GROUPS: EnvOnlyGroup[] = [
       'aws:s3AccessKeyId',
       'aws:s3SecretAccessKey',
       'aws:s3CustomEndpoint',
-      'aws:referenceFileWithRelayMode',
       'aws:lifetimeSecForTemporaryUrl',
       'aws:s3ObjectCannedACL',
     ],
@@ -1798,7 +1850,6 @@ export const ENV_ONLY_GROUPS: EnvOnlyGroup[] = [
       'gcs:apiKeyJsonPath',
       'gcs:bucket',
       'gcs:uploadNamespace',
-      'gcs:referenceFileWithRelayMode',
       'gcs:lifetimeSecForTemporaryUrl',
     ],
   },
@@ -1810,7 +1861,6 @@ export const ENV_ONLY_GROUPS: EnvOnlyGroup[] = [
       'azure:clientSecret',
       'azure:storageAccountName',
       'azure:storageContainerName',
-      'azure:referenceFileWithRelayMode',
       'azure:lifetimeSecForTemporaryUrl',
     ],
   },
