@@ -1,4 +1,4 @@
-import type { CSSProperties, JSX } from 'react';
+import type { JSX } from 'react';
 import React, {
   useCallback,
   useEffect,
@@ -95,13 +95,6 @@ export type Save = (
 
 type Props = {
   visibility?: boolean;
-};
-
-const PREVIEW_CONTAINER_STYLE: CSSProperties = { containerType: 'size' };
-
-// Container height minus 2em, so the last line can scroll up to the top of the pane
-const PREVIEW_PAST_END_STYLE: CSSProperties = {
-  paddingBottom: 'calc(100cqh - 2em)',
 };
 
 export const PageEditorSubstance = (props: Props): JSX.Element => {
@@ -481,16 +474,14 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
         </div>
         <div
           ref={previewRef}
-          style={PREVIEW_CONTAINER_STYLE}
           onScroll={scrollPreviewHandlerThrottle}
-          className="page-editor-preview-container flex-expand-vert overflow-y-auto d-none d-lg-flex position-relative"
+          className="page-editor-preview-container scroll-past-end flex-expand-vert overflow-y-auto d-none d-lg-flex position-relative"
         >
           <Preview
             rendererOptions={rendererOptions}
             markdown={markdownToPreview}
             pagePath={currentPagePath}
             expandContentWidth={shouldExpandContent}
-            style={PREVIEW_PAST_END_STYLE}
           />
         </div>
       </div>

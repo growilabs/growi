@@ -276,7 +276,7 @@ vault-manager は `VaultUploadPackSpawner` が `git upload-pack` を spawn す�
 |------|--------|--------------|
 | 1.1–1.6 | change stream 購読・冪等処理 | VaultInstructionWatcher, InstructionProcessor, VaultInstructionModel |
 | 2.1–2.8 | 全 op の namespace tree 更新 | VaultNamespaceBuilder, VaultPathMapper, VaultBlobHasher, VaultRepoStorage |
-| 3.1–3.7 | ページパス純関数マッピング | VaultPathMapper |
+| 3.1–3.8 | ページパス純関数マッピング | VaultPathMapper |
 | 4.1–4.12 | per-user view 合成・キャッシュ・tree 正規化 | ComposeViewController, VaultViewComposer, VaultTreeNormalizer |
 | 5.1–5.5 | git smart HTTP lower-half | GitProxyController, VaultUploadPackSpawner |
 | 5.6–5.8 | ビュー外 object の要求の拒否・解析範囲と作業量の制限 | GitProxyController, VaultWantGuard, VaultPktLine |
@@ -326,7 +326,7 @@ vault-manager は `VaultUploadPackSpawner` が `git upload-pack` を spawn す�
 | VaultViewComposer | Service | namespace merge → user view ref（delta merge + cache） | 4.2–4.8 |
 | VaultTreeNormalizer | Service | merged tree のエントリ名正規化（大小衝突 suffix + 名前の長さの上限） | 4.9–4.12 |
 | VaultRepoStorage | Service | bare repo object I/O 抽象 | 9.1–9.5, 12.2, 12.6 |
-| VaultPathMapper | Service | pagePath → filePath 純関数 | 3.1–3.7 |
+| VaultPathMapper | Service | pagePath → filePath 純関数 | 3.1–3.8 |
 | VaultBlobHasher | Service | git blob OID 計算（isomorphic-git） | 2.1, 2.2 |
 | VaultUploadPackSpawner | Service | git upload-pack 子プロセス起動（検査済み本文の先頭を書き戻す） | 5.1–5.5 |
 | VaultPktLine | Service | want 区間の pkt-line 解析（純関数） | 5.6, 5.7 |
@@ -814,7 +814,7 @@ interface CommitOptions {
 | フィールド | 詳細 |
 |-----------|------|
 | Intent | GROWI ページパスを git tree 内のファイルパスに変換する純関数 |
-| 要件 | 3.1–3.7 |
+| 要件 | 3.1–3.8 |
 
 ```typescript
 interface VaultPathMapper {
@@ -830,6 +830,7 @@ interface VaultPathMapper {
 - 先頭・末尾空白 → `%20`
 - 制御文字（U+0000–U+001F, U+007F）→ `%XX`
 - Windows 予約ファイル名（CON / PRN / AUX / NUL / COM0–9 / LPT0–9）→ `_` プレフィックス付加
+- tree の読み取りが拒む名前（`.git` とその別名、`.`、`..`。判定は `git-entry-name.ts` の `isUnsafeName`）になったディレクトリ名 → `_` プレフィックス付加（要件 3.8）。ページのファイル名は `.md` で終わるので対象にならない
 
 **suffix 方針**:
 - `map()` は大小衝突回避の suffix を付与しない。素の `<encoded-name>.md`（base path）を返し、pageId を取らない

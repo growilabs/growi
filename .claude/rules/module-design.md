@@ -164,7 +164,7 @@ regression test alone.
 - **A test for such a hole is a boundary check, not the fix.** Add it after the
   type change, to assert that malformed input is refused. If the only
   protection is a test plus an `if (action === ...)` branch, the design is still
-  wrong — say so in review and recommend the type change.
+  wrong.
 
 ```typescript
 // ❌ WRONG: the internal sentinel travels in the field that also carries caller input

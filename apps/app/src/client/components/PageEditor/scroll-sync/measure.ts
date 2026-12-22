@@ -40,16 +40,11 @@ const measurePreview = (root: HTMLElement): ScrollMetrics | null => {
 
   const rootRect = root.getBoundingClientRect();
   const bodyRect = body.getBoundingClientRect();
-  const paddingBottom = Number.parseFloat(getComputedStyle(body).paddingBottom);
 
   return {
     scrollTop: root.scrollTop,
     viewportHeight: root.clientHeight,
-    contentEnd:
-      bodyRect.bottom -
-      rootRect.top +
-      root.scrollTop -
-      (Number.isFinite(paddingBottom) ? paddingBottom : 0),
+    contentEnd: bodyRect.bottom - rootRect.top + root.scrollTop,
     scrollHeight: root.scrollHeight,
   };
 };
