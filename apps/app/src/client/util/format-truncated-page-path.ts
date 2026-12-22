@@ -63,17 +63,14 @@ const range = (from: number, to: number): number[] =>
 // Every prefix folds one contiguous range, which keeps it to a single ellipsis
 // (see research.md, fold-order Decision).
 const toFoldOrder = (ancestorCount: number): number[] => {
-  const candidates = [
+  const candidates = new Set([
     ...range(2, ancestorCount - 2),
     ancestorCount - 2,
     1,
     0,
     ancestorCount - 1,
-  ];
-  return candidates.filter(
-    (index, i) =>
-      index >= 0 && index < ancestorCount && candidates.indexOf(index) === i,
-  );
+  ]);
+  return [...candidates].filter((index) => index >= 0 && index < ancestorCount);
 };
 
 // Non-integer or out-of-range input (NaN, 0.5, -1, > max) must land on a whole

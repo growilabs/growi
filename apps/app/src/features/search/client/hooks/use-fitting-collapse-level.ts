@@ -58,12 +58,6 @@ type LevelSearch = {
   readonly fitting?: number;
 };
 
-type SearchStep = {
-  readonly level: number;
-  /** undefined once settled */
-  readonly search: LevelSearch | undefined;
-};
-
 /**
  * Given the result of checking `level`, returns the next level to try, or
  * undefined when `level` is the one to settle on. Without a search in
@@ -74,7 +68,7 @@ const advanceLevelSearch = (
   level: number,
   overflows: boolean,
   maxLevel: number,
-): SearchStep | undefined => {
+): Pick<FittingState, 'level' | 'search'> | undefined => {
   if (search == null && !overflows) return undefined;
 
   const start = search?.start ?? level;
@@ -108,6 +102,14 @@ type FittingState = {
   // Bumped to force a re-render (and thus a re-check) without changing level
   readonly checkRequest: number;
 };
+
+// Every re-check starts a new search; stale bounds were measured at another width
+const restartFitting = (prev: FittingState, level: number): FittingState => ({
+  ...prev,
+  level,
+  search: undefined,
+  checkRequest: prev.checkRequest + 1,
+});
 
 const initialState = (resetKey: string): FittingState => ({
   level: 0,
@@ -162,7 +164,7 @@ export const useFittingCollapseLevel = (
       resolveResizeAction(fittedWidthRef.current, width) === 'recheckFromBase'
     ) {
       fittedWidthRef.current = width;
-      setState((prev) => ({ ...prev, level: 0, search: undefined }));
+      setState((prev) => restartFitting(prev, 0));
       return;
     }
     fittedWidthRef.current = width;
@@ -183,12 +185,9 @@ export const useFittingCollapseLevel = (
     const action = resolveResizeAction(fittedWidthRef.current, width);
     if (action === 'ignore') return;
     fittedWidthRef.current = width;
-    setState((prev) => ({
-      ...prev,
-      level: action === 'recheckFromBase' ? 0 : prev.level,
-      search: undefined,
-      checkRequest: prev.checkRequest + 1,
-    }));
+    setState((prev) =>
+      restartFitting(prev, action === 'recheckFromBase' ? 0 : prev.level),
+    );
   }, []);
 
   useResizeObserver({ ref: containerRef, onResize });
@@ -199,12 +198,7 @@ export const useFittingCollapseLevel = (
   useEffect(
     () =>
       subscribeWebFontsLoaded(() => {
-        setState((prev) => ({
-          ...prev,
-          level: 0,
-          search: undefined,
-          checkRequest: prev.checkRequest + 1,
-        }));
+        setState((prev) => restartFitting(prev, 0));
       }),
     [],
   );
