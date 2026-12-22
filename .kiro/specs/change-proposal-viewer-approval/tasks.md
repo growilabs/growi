@@ -137,3 +137,5 @@
 - 確認のダイアログのボタンは、キャンセルに共通の `t('Cancel')`、確定に `decision.approve_all` と `decision.discard` を使う。専用のキーは作っていない。
 - `apiv3-client` は HTTP の状態を捨てるので、ログイン切れ（本文が JSON でない 403）やプロキシの 502 も `no-response` になる。`no_response` の文言は、これらにも合うように「正しい応答を受け取れなかった」とした。
 - `useProposalDecision` は、操作中かどうかを Change Proposal ごとに持つ。返す関数は描画のたびに新しくなるので、`useEffect` の依存に入れない。
+- 3.1: ページが完全に削除された編集にも、Proposal 作成者には `baseIsLatest: false` が返る。承認の結果は見送りではなく適用失敗になるので、最新でないことの注意は `operation.page` があるときだけ出す。
+- 3.2: 確認のダイアログのパスは `operation.page?.path ?? operation.path` で作る。`RevertAllButton` の `toRevertTarget` は移動で移動先のパスを返すので、使い回さない。

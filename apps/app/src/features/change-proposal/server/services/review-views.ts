@@ -153,7 +153,7 @@ export const toParticipantHeaderFields = (args: {
 };
 
 /**
- * A reviewer's values on each decision target: its rank among all the visible
+ * The values on each decision target, for a reviewer or the requester: its rank among all the visible
  * operations (never the stored index, whose gaps would count hidden ones) and,
  * for an edit, whether its base is still the page's latest revision.
  */
