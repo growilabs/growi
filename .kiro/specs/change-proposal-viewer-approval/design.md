@@ -353,7 +353,7 @@ type ProposalDecision = {
 declare const useProposalDecision: (proposalId: string) => ProposalDecision;
 ```
 
-- **失敗の分け方**: `apiv3-client` は、サーバーが答えた失敗を `ErrorV3` の配列で、通信の失敗をそれ以外で返す。前者は `refused`、後者は `no-response` にする。code は `notfound`・`not_open`・`user_not_allowed` を上の 3 つに対応させ、ほかは `unknown` にする。
+- **失敗の分け方**: `apiv3-client` は、サーバーが答えた失敗を `ErrorV3` の入った配列で、通信の失敗を空の配列で返す。`ErrorV3` が 1 つでもあれば `refused`、無ければ `no-response` にする（配列かどうかだけでは見分けられない）。code は `notfound`・`not_open`・`user_not_allowed` を上の 3 つに対応させ、ほかは `unknown` にする。
 - **事前条件**: `isBusy` の間の呼び出しは何もしない。描画の前に 2 回目が押されても送らないように、ref でも確かめる（`RevertAllButton` と同じ）。
 - **事後条件**: `done` と `refused` では詳細を取り直す。`approve` が `done` なら `refreshAfterPageChange` を使い、Recent Changes と印も更新する。Proposal 承認者には適用されたかどうかにかかわらず同じように更新する。
 - 失敗は `proposalId` と一緒に持ち、別の Change Proposal へ移ったら出さない。
@@ -437,7 +437,7 @@ Proposal 承認者から外されたあとの操作のように、取り直し�
 - 切り替えの表示の条件と、`PerPageNotificationsLabel` と二重に出ないこと（4.1・4.5）
 - `pending` だけが見える Proposal 承認者に、取り消しの依頼が出ないこと（5.6）
 - `ChangeProposalDetail.non-disclosure.spec.tsx` に、Proposal 作成者でも Proposal 承認者でもない人の場合を足す（1.6）
-- `RevertAllButton` と AI チャットの `OperationDiff` の既存のテストが、変えずに通ること
+- `RevertAllButton` と AI チャットの `OperationDiff` の既存のテストが、確かめる内容を変えずに通ること（`OperationDiff` のテストの、共通の部品のモックだけは直す）
 
 ### Integration Tests
 - core の取得: Proposal 作成者に、元のリビジョンが最新のときは `baseIsLatest: true`、ページが変わったあとは `false` が返り、`index` と `order` が変わらないこと（1.3）。Proposal 作成者でも Proposal 承認者でもない人には返らないこと
