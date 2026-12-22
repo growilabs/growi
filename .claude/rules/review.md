@@ -6,9 +6,7 @@ design or spec validation, or `/simplify`. An explicit request from the user out
 this file.
 
 `/code-review` does not read `.claude/rules/`, the PR's description and comments, or the
-spec, so this file adds what it leaves out. When a review runs without that skill (a
-subagent briefed by hand, a kiro review), the rest of a sound review — tracing callers
-for regressions, confirming each finding before reporting it — is on the reviewer.
+spec, so this file adds what it leaves out.
 
 ## Who Runs the Review
 
@@ -27,8 +25,8 @@ Reviews dispatched inside `/kiro-impl` are set up by that skill and
 A subagent dispatched to review does the review itself.
 
 **A subagent's report is input, not the answer.** Before relaying it, hold its severities
-and its recommended fixes to "Wrong behavior is a defect" and "Check a fix before you
-recommend it" below. Relaying a verdict unchecked makes its mistakes yours.
+and its recommended fixes to "Wrong Behavior Is a Defect" and "Check a Fix Before You
+Recommend It" below. Relaying a verdict unchecked makes its mistakes yours.
 
 ## Before Judging
 
@@ -43,11 +41,11 @@ recommend it" below. Relaying a verdict unchecked makes its mistakes yours.
   before this change is not a shape finding; if the decision itself looks wrong, report
   the decision. A Decision added or changed in the diff is itself under review.
 
-Regressions come first: existing behavior outside what the change means to alter must
-still work. Besides the callers of a touched function, check the other readers of a
-changed response, document shape, event payload, or config, including changes you judge
-out of scope. A priority the requester states adds to this one; drop it only when they
-say so.
+Look hardest for regressions (this sets where to look, not the order of work below):
+existing behavior outside what the change means to alter must still work. Besides the
+callers of a touched function, check the other readers of a changed response, document
+shape, event payload, or config, including changes you judge out of scope. A priority the
+requester states adds to this one; drop it only when they say so.
 
 ## Wrong Behavior Is a Defect
 
@@ -64,12 +62,10 @@ pointer to such a regression; check that case.
 ## Design Quality (「筋の良い実装」)
 
 Beyond "does it work?" and "does it match the spec?", ask **"is this the right shape for
-what this feature and location need?"** Judge which qualities matter most here
-(correctness, latency, memory, security, readability, maintainability), state the
-tradeoff, and check that the change resolves it well. `coding-style.md` and
-`module-design.md` are the usual defaults (read `module-design.md` before judging module
-shape from a diff alone); a well-argued deviation can itself be the right shape, and then
-the default is what to revisit.
+what this feature and location need?"** `coding-style.md` and `module-design.md` are the
+usual defaults (read `module-design.md` before judging module shape from a diff alone); a
+well-argued deviation can itself be the right shape, and then the default is what to
+revisit.
 
 Work in this order, so that a part that should not exist is removed rather than polished:
 
@@ -85,19 +81,23 @@ Work in this order, so that a part that should not exist is removed rather than 
 "The rule says so" does not justify a fragile shape; name the rule as the thing to
 revisit. Severities are `/code-review`'s (`important` / `nit` / `pre_existing`); the kiro
 reviews keep their own. A spec-compliant change with a poor shape is normally `nit`, or
-`important` when it hides coupling or will force a rewrite. In `/kiro-validate-impl`,
-judge the feature whole (duplication across task seams, an abstraction that fights the
-surrounding code); a poor emergent shape is normally a Warning, not `NO-GO`. The kiro
-reviews have no design-quality item of their own; this section is that item.
+`important` when it hides coupling or will force a rewrite; in a per-task `kiro-review`,
+`Suggestion` or `Important` on the same terms, never an automatic `REJECTED`. In
+`/kiro-validate-impl`, judge the feature whole (duplication across task seams, an
+abstraction that fights the surrounding code); a poor emergent shape is normally a
+Warning, not `NO-GO`. The kiro reviews have no design-quality item of their own; this
+section is that item.
 
 ## Check a Fix Before You Recommend It
 
 Before you put a fix in a finding, or propose one in chat, ask of it the same question
 you ask of the author's code. In particular:
 
-- **Where does the state first go wrong?** Fix it there. A fix downstream of that point
-  — delaying an update, adding a guard, special-casing a value — usually hides the wrong
-  state or turns it into a different one.
+- **Where does the state first go wrong?** Trace back past the code that shows the
+  symptom to where the data first diverges, often its producer (a server event that
+  omits a field it wrote, a response missing what the client needs). Fix it there. A fix
+  downstream of that point — delaying an update, adding a guard, special-casing a value —
+  usually hides the wrong state or turns it into a different one.
 - **What wrong state can the fix itself produce?** Walk the same timeline with the fix
   applied. If it shows another wrong state (for example "finished, yet shown as
   running"), it is not the fix.
