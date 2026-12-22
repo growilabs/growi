@@ -6,6 +6,7 @@ import { useIsGuestUser, useIsReadOnlyUser } from '~/states/context';
 import type { ChangeProposalView, OperationView } from '../../../../interfaces';
 import { selectRevertibleOperations } from '../../domain';
 import type { RevertAll, RevertTarget } from '../../stores/use-revert-all';
+import { StatePanel } from '../StatePanel';
 import { SymbolIcon } from '../SymbolIcon';
 import { ConfirmOperationsModal } from './ConfirmOperationsModal';
 
@@ -66,7 +67,7 @@ export const RevertAllButton = ({
     close();
   };
 
-  // A fragment so the button sits directly in the parent's action row.
+  // A fragment so the button and its error sit directly in the parent's action row.
   return (
     <>
       <button
@@ -78,8 +79,13 @@ export const RevertAllButton = ({
         <SymbolIcon name="undo" className={styles['action-icon']} />
         {t('change_proposal_viewer.revert_all.button')}
       </button>
+      {failure === 'refused' && (
+        <StatePanel icon="error" variant="error">
+          {t('change_proposal_viewer.revert_all.error')}
+        </StatePanel>
+      )}
       <ConfirmOperationsModal
-        // The outcome shows behind the dialog while the refresh still runs.
+        // Closes as soon as the outcome is known; the refresh may still be running.
         isOpen={isConfirming && failure == null}
         title={t('change_proposal_viewer.revert_all.confirm_title')}
         description={t('change_proposal_viewer.revert_all.confirm_description')}

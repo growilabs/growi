@@ -2,7 +2,6 @@ import { type JSX, useEffect, useState } from 'react';
 import { useTranslation } from 'next-i18next';
 
 import type { ChangeProposalView } from '../../../../interfaces';
-import type { RevertFailure } from '../../stores/use-revert-all';
 import { useRevertAll } from '../../stores/use-revert-all';
 import { useSWRxChangeProposal } from '../../stores/use-swrx-change-proposal';
 import { OperationItem } from '../OperationItem';
@@ -30,11 +29,6 @@ const useLastFoundProposal = (
   }, [current]);
   return lastFound;
 };
-
-const REVERT_FAILURE_LABEL_KEYS = {
-  refused: 'change_proposal_viewer.revert_all.error',
-  'no-response': 'change_proposal_viewer.revert_all.no_response',
-} as const satisfies Record<RevertFailure, string>;
 
 const SKELETON_OPERATION_KEYS = ['a', 'b'] as const;
 
@@ -83,8 +77,8 @@ const Detail = ({
   }
 
   // See design.md (ChangeProposalDetail) for why a not-found refetch is
-  // ignored once a revert has ended.
-  const proposal = found ?? (revertAll.hasOutcome ? lastFound : null);
+  // ignored once a revert may have changed a page.
+  const proposal = found ?? (revertAll.mayHaveReverted ? lastFound : null);
   if (proposal == null) {
     return <ChangeProposalNotFound />;
   }
@@ -95,9 +89,9 @@ const Detail = ({
       <div className={styles.actions}>
         <RevertAllButton proposal={proposal} revertAll={revertAll} />
         {/* Not in the button, which goes away with the last revertible operation. */}
-        {revertAll.failure != null && (
+        {revertAll.failure === 'no-response' && (
           <StatePanel icon="error" variant="error">
-            {t(REVERT_FAILURE_LABEL_KEYS[revertAll.failure])}
+            {t('change_proposal_viewer.revert_all.no_response')}
           </StatePanel>
         )}
         <RevertRequestModal proposal={proposal} />

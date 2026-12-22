@@ -1329,7 +1329,7 @@
       "confirm_description": "Les modifications des pages suivantes seront annulées.",
       "confirm_submit": "Confirmer l'annulation",
       "error": "Échec de l'annulation",
-      "no_response": "Impossible de confirmer le résultat. L'annulation est peut-être en cours, déjà terminée ou n'a pas commencé. Avant de réessayer, vérifiez votre connexion, attendez un instant, puis rechargez cette page et vérifiez l'état actuel.",
+      "no_response": "Impossible de confirmer le résultat. L'annulation est peut-être en cours ou déjà terminée, ou n'a peut-être pas commencé. Avant de réessayer, vérifiez votre connexion, attendez un instant, puis rechargez cette page et vérifiez l'état actuel.",
       "result_title": "Résultat de l'annulation"
     },
     "revert_result": {

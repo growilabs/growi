@@ -634,6 +634,51 @@ describe('ChangeProposalDetail with a revert', () => {
     rerender(<Page isDetail />);
     expect(screen.queryByText(RESULT_TITLE)).toBeNull();
   });
+
+  it('shows not-found on a later refetch when the revert was refused', async () => {
+    vi.mocked(revertOperations).mockResolvedValue({ type: 'refused' });
+    mockFound(beforeRevert);
+    const { rerender } = render(
+      <ChangeProposalDetail proposalId="proposal-1" />,
+      { wrapper: Provider },
+    );
+    await revertAll();
+    await screen.findByText('change_proposal_viewer.revert_all.error');
+
+    mockFetch({ data: { type: 'not-found' } });
+    rerender(<ChangeProposalDetail proposalId="proposal-1" />);
+
+    expect(screen.getByText(NOT_FOUND)).toBeTruthy();
+    expect(screen.queryByText('/created-page')).toBeNull();
+  });
+
+  it('drops the refusal once a later refetch leaves nothing to revert', async () => {
+    vi.mocked(revertOperations).mockResolvedValue({ type: 'refused' });
+    mockFound(beforeRevert);
+    const { rerender } = render(
+      <ChangeProposalDetail proposalId="proposal-1" />,
+      { wrapper: Provider },
+    );
+    await revertAll();
+    await screen.findByText('change_proposal_viewer.revert_all.error');
+
+    mockFound(
+      createProposal({
+        operations: [
+          {
+            ...revertibleCreate,
+            status: 'reverted',
+            revertability: undefined,
+          },
+        ],
+      }),
+    );
+    rerender(<ChangeProposalDetail proposalId="proposal-1" />);
+
+    expect(
+      screen.queryByText('change_proposal_viewer.revert_all.error'),
+    ).toBeNull();
+  });
 });
 
 describe('ChangeProposalDetail revert request', () => {
