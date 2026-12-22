@@ -129,6 +129,21 @@ describe.each([
     expect(container.textContent).not.toContain(RELAY_ENV_KEY);
   });
 
+  it('puts the storage note below the delivery mode, which it does not fix', () => {
+    const { container } = render(<Harness provider={provider} storageLocked />);
+
+    const note = screen.getByText(
+      new RegExp(
+        `${provider.toUpperCase()}_USES_ONLY_ENV_VARS_FOR_SOME_OPTIONS`,
+      ),
+    );
+    const deliveryMode = getDeliveryButtons(container)[0];
+    expect(
+      deliveryMode.compareDocumentPosition(note) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it('keeps everything editable when nothing is fixed', () => {
     const onChange = vi.fn();
     const { container } = render(
