@@ -45,15 +45,22 @@ export const useScrollSync = (
         previewRef.current?.contains(event.target);
       lastOperatedRef.current = isInPreview ? 'preview' : 'editor';
     };
+    // An input over an iframe goes to its own document, so entering it is all
+    // this window can see of a wheel or a touch there.
+    const onPointerOver = (event: Event) => {
+      if (event.target instanceof HTMLIFrameElement) onInput(event);
+    };
 
     const options = { capture: true, passive: true };
     for (const type of INPUT_EVENTS) {
       window.addEventListener(type, onInput, options);
     }
+    window.addEventListener('pointerover', onPointerOver, options);
     return () => {
       for (const type of INPUT_EVENTS) {
         window.removeEventListener(type, onInput, options);
       }
+      window.removeEventListener('pointerover', onPointerOver, options);
     };
   }, [previewRef]);
 

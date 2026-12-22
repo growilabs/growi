@@ -194,6 +194,35 @@ describe('useScrollSync', () => {
     expect(previewPane.writes).toEqual([expect.closeTo(1620)]);
   });
 
+  describe('when the pointer enters an element of the preview', () => {
+    const enter = (tagName: string) => {
+      const el = document.createElement(tagName);
+      previewContent.append(el);
+      wheelOn(editorContent);
+      el.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+    };
+
+    it('syncs the preview to the editor if it is an iframe, whose inputs never reach this window', () => {
+      const { result } = renderScrollSync();
+
+      enter('iframe');
+      previewPane.scrollTo(1620);
+      result.current.scrollPreviewHandler();
+
+      expect(editorPane.writes).toEqual([expect.closeTo(600)]);
+    });
+
+    it('does not take it as an operation otherwise', () => {
+      const { result } = renderScrollSync();
+
+      enter('p');
+      previewPane.scrollTo(1620);
+      result.current.scrollPreviewHandler();
+
+      expect(editorPane.writes).toEqual([]);
+    });
+  });
+
   describe('on a key whose target is document.body', () => {
     it('goes on with the preview when the preview was operated last', () => {
       const { result } = renderScrollSync();

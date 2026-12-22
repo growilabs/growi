@@ -80,4 +80,4 @@
 
 ## Implementation Notes
 - `apps/app` では `@codemirror/*` を直接 import できない（biome の `noRestrictedImports`）。`EditorView` などの型は `@growi/editor` の再 export から import する。
-- 4.2 のスモークは、同期元を時間つきの操作の判定で決めていた、前の形の実装で行った。最後に操作したペインで決める形に変えた後は、GROWI 本体（Chromium）で、両方向の同期、一番上・一番下、同時編集での追記、リモートカーソルへの移動を確かめ、ほかの項目は再現ページで確かめたか、確かめ直していない（research.md の Risks「手動スモークで確かめていない項目」）。
+- 4.2 のスモークは、同期元の決め方を変えた後に、GROWI 本体（開発サーバー、Chromium）で行い直した。過去リビジョンの表示と切り替え、Marp（20 枚）、mermaid と PlantUML（GET）の描き直し、閉じた・開いた `<details>`、短い文書、開いた直後の余白、狭い幅、CDP のタッチを含めて、中間の中央のずれは 1 行以内、上端・下端は一致した。例外は要件 4.7 と research.md の Risks で許容しているものだけである。確かめられなかった項目は research.md の Risks「手動スモークで確かめていない項目」。
