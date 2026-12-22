@@ -44,7 +44,7 @@
   - design.md の段階の説明、探し方、Revalidation Trigger の文言を新しい不変条件に合わせる
   - 改訂の経緯の説明を本文に残さない
   - _Requirements: 1.1, 1.2, 1.3, 2.1, 2.2, 2.3_
-- [ ] 4.2 本仕様の research.md の判断を `page-path-truncation` の research.md に移す
+- [x] 4.2 本仕様の research.md の判断を `page-path-truncation` の research.md に移す
   - 移す判断: 倍々探索による探し方、畳む順序のデータ化、対応付けを変えないこと、頭文字表示を採らないこと、試作の比較
   - 古くなった判断（1 段ずつ上げる、段階の表現の理由「段階 0 が既存の基本形そのもの」）を改める
 - [ ] 4.3 `search-modal-path-truncation` の要件 1.1・1.2・2.1・3.2 と Introduction を、`page-path-truncation` の該当要件を参照する形に書き換える
