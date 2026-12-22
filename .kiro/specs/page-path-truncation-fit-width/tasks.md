@@ -47,7 +47,7 @@
 - [x] 4.2 本仕様の research.md の判断を `page-path-truncation` の research.md に移す
   - 移す判断: 倍々探索による探し方、畳む順序のデータ化、対応付けを変えないこと、頭文字表示を採らないこと、試作の比較
   - 古くなった判断（1 段ずつ上げる、段階の表現の理由「段階 0 が既存の基本形そのもの」）を改める
-- [ ] 4.3 `search-modal-path-truncation` の要件 1.1・1.2・2.1・3.2 と Introduction を、`page-path-truncation` の該当要件を参照する形に書き換える
+- [x] 4.3 `search-modal-path-truncation` の要件 1.1・1.2・2.1・3.2 と Introduction を、`page-path-truncation` の該当要件を参照する形に書き換える
   - 規則の正本が `page-path-truncation` だけになり、モーダルの仕様が旧い規則を述べていない
 - [ ] 4.4 roadmap.md の規則の記述と、テストが参照している要件番号を見直す
   - `page-path-truncation` の roadmap.md の Overview の規則の記述を改める
@@ -63,3 +63,4 @@
 - 3.2: apps/app の全テストでの失敗（server の integ 約 29 ファイル、page-bulk-export の IPv6 判定 2 ファイル）は本ブランチの変更ファイルを読み込まない。integ は dev サーバー・ES と同居した負荷によるタイムアウト類、IPv6 は単独実行でも失敗する既存の問題。
 - 4.1: design.md が引く research.md の見出し（4.2 で完全一致させる）: 「祖先を頭の数文字に略す表示はしない」「畳む順序は位置の並び（データ）で表す」「収まる段階の探し方」、既存見出しは「収まるかの判定」で始まる形に改める（「1 段ずつ」を落とす）。
 - 4.1: 4.3 では search-modal の要件 3.2 が親の「3.2〜3.6」を引いているので 3.10 も加える。4.4 では format-truncated-page-path.spec.ts の `level 0 with >= 4 units (3.2, req 1.1)` を (1.1, 1.2) に直す。
+- 4.3: 4.4 では、テストの describe 名の要件番号がどちらの仕様の番号か分かるよう見直す（SearchResultPagePath.spec.tsx の 3.3 などは page-path-truncation の番号）。
