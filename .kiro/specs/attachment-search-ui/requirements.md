@@ -8,7 +8,7 @@
 
 ### スコープ
 
-- **In**: 既存 SearchPage / PageAttachmentList / ElasticsearchManagement への拡張。新規コンポーネント群 (一覧の行の添付の一致ボタン / 右ペインとモーダルの添付ヒット表示 / 添付ファイルごとの一覧 / 検索対象の切り替え / `ReextractButton` / `AttachmentSearchSettings` / `AttachmentExtractionFailures` / `RebuildWithAttachmentsCheckbox`) と SWR hooks を feature module 配下に集約。機能無効時の UI 完全隠蔽。
+- **In**: 既存 SearchPage / PageAttachmentList / ElasticsearchManagement への拡張。新規コンポーネント群 (一覧の行の添付の一致ボタン / 右ペインとモーダルの添付ヒット表示 / 添付ファイルごとの一覧 / 検索対象の切り替え / `ReextractButton` / `AttachmentSearchSettings` / `AttachmentExtractionFailures` / `AttachmentRebuildOption`) と SWR hooks を feature module 配下に集約。機能無効時の UI 完全隠蔽。
 - **Out**: apiv3 エンドポイント実装、ES 連携、Config 永続化 (上流 `attachment-search-indexing` 責務)。抽出サービス本体 (`attachment-search-text-extractor` 責務)。添付ビューア本体の変更、PDF インラインプレビュー、形式別詳細ファセット、抽出テキストの全文プレビュー表示、選択的再インデックス UI。
 
 詳細は [brief.md](./brief.md) を参照。
@@ -26,13 +26,14 @@ UI 拡張は 3 領域に分かれる。第 1 に検索結果画面で、一覧�
 - **In scope (feature responsibility)**:
   - 検索結果画面 (`SearchPage` / `SearchResultList` / `SearchResultContent`) への添付ヒット表示統合
   - 検索対象の切り替え UI と state 管理
+  - 検索条件の欄の「フィルター」を、画面案に合わせて 1 つのドロップダウンにまとめること (3.8)
   - ページ検索の結果のページに付ける添付ヒットの取得 (ページ検索の結果を受け取るたび、そのページの id を 20 件ずつに分けて要求する) と、取得中・取得失敗の表示
   - 添付ファイル一覧モーダル (`PageAttachmentList`) への個別「再抽出」ボタン追加と結果フィードバック UI
   - 管理画面 (`ElasticsearchManagement`) への設定セクション・ガイダンス表示・rebuildIndex チェックボックス・失敗ログパネル追加
   - 機能有効/無効に応じた UI 全体の表示制御 (機能ゲート hook)
-  - UI 側 SWR hooks (`use-attachment-reextract` / `use-attachment-search-config` / `use-attachment-extraction-failures` / `use-search-attachments-enabled`)
+  - UI 側 SWR hooks (名前と一覧は design.md の File Structure Plan)
   - UI 側で消費する DTO 型と props shape の確定
-  - 機能無効時に既存検索・添付モーダル・admin 画面の表示を完全に維持すること
+  - 機能無効時に既存検索・添付モーダル・admin 画面の表示を維持すること。ただし「フィルター」のまとめ方 (3.8) は添付ファイル全文検索とは独立した画面の変更なので、機能の有効/無効によらず適用する
 - **Out of scope (explicitly not owned)**:
   - apiv3 エンドポイントの実装 (`POST /attachments/:id/reextract` / `GET|PUT /admin/attachment-search/config` / `GET /admin/attachment-search/failures` / `PUT /search/indices` の `includeAttachments` 受理) は上流 `attachment-search-indexing` spec
   - Config キーの定義と MongoDB 永続化は上流 `attachment-search-indexing` spec
@@ -73,6 +74,7 @@ UI 拡張は 3 領域に分かれる。第 1 に検索結果画面で、一覧�
 8. If 添付ヒットの取得に失敗する, the 検索結果リスト shall ページの一覧を表示したまま、添付の一致ボタンの位置に再試行の操作を出し、添付ヒットを取得できなかったことを、添付ヒットが無い場合と区別できる形で示す
 9. While 当該ページの添付ヒットを取得中である, the 検索結果リスト shall 添付の一致ボタンの位置に、押せない状態で取得中であることを示す。取得が終わっても行の高さを変えない
 10. While 検索の対象に「添付ファイルのみ」が選ばれている, the 検索結果リスト shall 行の選択のチェックボックスと、選択したページへの一括操作を表示しない
+11. While 検索の対象に「添付ファイルのみ」が選ばれている, the 検索結果リスト shall 行のファイル名を添付本体を開くリンク (2.3 と同じ開き方)、添付先のページのパスと名前をそのページへのリンクとし、行のそれ以外の部分を押したときに 2.9 の動きをする。行はキーボードでも選べ、一覧の中の位置を支援技術に伝える (「すべて」の行と同じ)
 
 ### Requirement 2: 検索結果プレビュー (右ペイン) とモーダルの添付ヒット表示
 <!-- derived from umbrella R6.1〜R6.5 -->
@@ -90,6 +92,7 @@ UI 拡張は 3 領域に分かれる。第 1 に検索結果画面で、一覧�
 7. If 選択ページの添付ヒットの取得に失敗する, the 検索結果プレビュー shall 「添付ファイルの一致」の表示に失敗したことを示し、開いたときに理由と再試行の操作を示す
 8. When 画面幅が lg 未満で添付の一致ボタンが押される, the 検索結果画面 shall 当該ページのパスと名前、および当該ページの添付ヒットだけを、ページの操作 (いいね・ブックマークなど) を持たない GROWI のモーダルで表示する。各添付ヒットの内容は 2.2 と同じにする
 9. When 検索の対象が「添付ファイルのみ」で添付ファイルの行が選択される, the 検索結果画面 shall 画面幅が lg 以上なら添付先のページのプレビューを「添付ファイルの一致」を開いた状態で表示し、lg 未満なら 2.8 のモーダルを表示する。いずれも選んだ添付ファイルの一致を最初に示す
+10. When 「添付ファイルの一致」から本文の表示に切り替えられる, the 検索結果プレビュー shall 最初から本文を表示していたときと同じく、本文の中の検索語の一致箇所が見える位置で本文を表示する。すでに本文を表示してスクロールしていたときは、その位置を保つ
 
 ### Requirement 3: 検索対象の切り替え
 <!-- derived from umbrella R7.1〜R7.5 -->
@@ -104,6 +107,8 @@ UI 拡張は 3 領域に分かれる。第 1 に検索結果画面で、一覧�
 4. While 「添付ファイルのみ」が選ばれている, the 検索結果画面 shall 添付ヒットのみを添付ファイルごとに、親ページ情報と `label` 付きで表示する (Requirement 1.5)。並べ替えの操作は「関連度順」を示したまま選べない状態にし、件数は示さない <!-- derived from umbrella R7.4 -->
 5. Where 機能が無効化されている (URI 未設定または空である場合を含む、SSR prop `isAttachmentFullTextSearchEnabled` が false の状態), the 検索結果画面 shall 検索対象の切り替えを表示せず、添付ヒットの取得も行わない <!-- derived from umbrella R7.5 -->
 6. While 「ページのみ」が選ばれている, the 検索結果画面 shall 従来のページ検索の結果を従来どおりに表示し、添付ヒットを取得しない
+7. When 同じ検索語・同じ条件で検索がもう一度実行される, the 検索結果画面 shall ページ検索の結果を取り直す従来の挙動と同じく、添付ヒットと「添付ファイルのみ」の検索結果も取り直して表示する
+8. While 画面幅が lg 以上である, the 検索結果画面 shall 絞り込みの項目 (作成者・更新者・タグ・グループ) と検索範囲の選択 (「/user 下も含む」「/trash 下も含む」) を、1 つの「フィルター」のドロップダウンの中にまとめて表示する。ドロップダウンを閉じていても、効いている条件の数をボタンに、条件の内容をその下の行に示し、そこから 1 つずつ外せるようにする。各項目を変えたときの検索の動きと、lg 未満のモーダルは変えない
 
 ### Requirement 4: 添付ファイル一覧モーダルの個別再抽出 UI
 <!-- derived from umbrella R11.1, R11.3, R11.4, R11.5 -->
@@ -117,15 +122,15 @@ UI 拡張は 3 領域に分かれる。第 1 に検索結果画面で、一覧�
 3. If 再抽出処理が失敗する, the 添付ファイル一覧モーダル shall エラー概要を表示し、管理者が原因を推測できる最低限の情報 (失敗種別または理由) を含める <!-- derived from umbrella R11.4 -->
 4. Where 機能が無効化されている (URI 未設定または空である場合を含む、SSR prop `isAttachmentFullTextSearchEnabled` が false の状態), the 添付ファイル一覧モーダル shall 「再抽出」ボタンを表示しない <!-- derived from umbrella R11.5 -->
 
-### Requirement 5: 管理画面の設定 UI と URI 設定時ガイダンス
+### Requirement 5: 管理画面の設定 UI と 有効化時のガイダンス
 <!-- derived from umbrella R9.3 + 設定 UI 表示部分 -->
 
-**Objective:** As a GROWI 管理者, I want 添付ファイル全文検索機能の接続先 URI・トークンと limits を 1 つの画面で操作でき、新たに URI を設定した際に必要な後続操作が分かる形で提示されること, so that 設定ミスや運用ミスを防げる
+**Objective:** As a GROWI 管理者, I want 添付ファイル全文検索機能の接続先 URI・トークンと limits を 1 つの画面で操作でき、機能を有効にした際に必要な後続操作が分かる形で提示されること, so that 設定ミスや運用ミスを防げる
 
 #### Acceptance Criteria
 
 1. The 管理画面 shall `ElasticsearchManagement` 画面内に「添付ファイル全文検索」セクションを表示し、抽出サービス URI (`extractorUri`)、抽出サービスのトークン (`extractorToken`)、抽出タイムアウト (`timeoutMs`)、最大ファイルサイズ (`maxFileSizeBytes`) の 4 つの設定項目を管理者が閲覧・編集・保存できる入力フォームとして提供する。独立した有効/無効トグルは**提供しない** (機能の有効化は URI とトークンの両方が保存されていることで成立し、soft-disable は URI を空文字にクリアするか、トークンを削除することで実現する)
-2. When 管理者が `extractorUri` を未設定 (空文字) から設定済み (非空) に変更して保存する, the 管理画面 shall 既存添付を検索対象に取り込むには別途一括再インデックスを実行する必要がある旨を明示するガイダンスを保存成功後に表示する <!-- derived from umbrella R9.3 -->
+2. When 管理者の保存によって機能が無効から有効に変わる (URI とトークンの両方がそろう。どちらを先に保存してもよい), the 管理画面 shall 既存添付を検索対象に取り込むには別途一括再インデックスを実行する必要がある旨を明示するガイダンスを保存成功後に表示する <!-- derived from umbrella R9.3 -->
 3. If 設定値 (`extractorUri` の URI 形式、または数値項目) が形式要件を満たさない, the 管理画面 shall 該当フィールドにバリデーションエラーを表示し、保存操作を抑止する
 4. Where 管理者でないユーザが当該画面にアクセスしようとした場合, the 管理画面 shall 既存 admin 画面と同じ権限制御に従いアクセスを遮断する
 5. The 管理画面 shall トークンの値を表示せず、設定済みかどうかだけを示す。トークンの入力欄を空のまま保存したときは保存済みのトークンを変えず、トークンを削除する操作を入力欄とは別に提供する
