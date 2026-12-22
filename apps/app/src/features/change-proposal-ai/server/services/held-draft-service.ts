@@ -1,9 +1,10 @@
 import type { IUserHasId } from '@growi/core';
 
 import type { ApplyTrigger } from '~/features/change-proposal/interfaces';
-import type {
-  ChangeProposalService,
-  ServiceError,
+import {
+  type ChangeProposalService,
+  type ServiceError,
+  toCreatableOperationInputs,
 } from '~/features/change-proposal/server';
 import loggerFactory from '~/utils/logger';
 import { prisma } from '~/utils/prisma';
@@ -20,7 +21,6 @@ import type {
 } from '../models/types';
 import { findNarrowerReadsPerTarget } from './audience-facts';
 import { readBackProposal } from './core-service';
-import { toCoreInput } from './propose-changes';
 
 const logger = loggerFactory(
   'growi:features:change-proposal-ai:services:held-draft-service',
@@ -312,7 +312,7 @@ export const createHeldDraftService = (deps: {
       requester: viewer,
       entry: 'ai-chat',
       modelLabel: draft.modelLabel,
-      operations: selected.map(toCoreInput),
+      operations: toCreatableOperationInputs(selected),
       request: { ip: meta.ip, endpoint: meta.endpoint },
       trigger: meta.trigger,
       ...(draft.basedOn == null ? {} : { basedOn: draft.basedOn }),
