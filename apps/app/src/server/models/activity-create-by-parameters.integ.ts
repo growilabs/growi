@@ -28,6 +28,7 @@
 import { Types } from 'mongoose';
 
 import { SupportedAction, SupportedTargetModel } from '~/interfaces/activity';
+import { redactAccessTokenFromEndpoint } from '~/server/util/redact-access-token-from-endpoint';
 import { prisma } from '~/utils/prisma';
 
 // Sentinel values so cleanup deletes only this suite's rows.
@@ -264,5 +265,63 @@ describe('createByParameters — caller-minted id (read back from DB)', () => {
     });
     expect(persisted).not.toBeNull();
     expect(persisted?.id).toMatch(/^[0-9a-f]{24}$/);
+  });
+});
+
+/**
+ * Integration tests — createByParameters redacts access tokens from the
+ * endpoint before the row is created (activity-access-token-redaction).
+ *
+ * Every assertion reads the row back from the real DB.
+ *
+ * Requirements: 5.1, 8.1
+ * Design: Data > ActivityExtension (createByParameters), Testing Strategy >
+ *   Integration Tests
+ */
+describe('createByParameters — endpoint access token redaction (read back from DB)', () => {
+  const REDACTION_TEST_IP = '10.0.0.75';
+  const RAW_TOKEN = 'raw-secret-token-value-12345';
+
+  beforeEach(async () => {
+    await prisma.activities.deleteMany({ where: { ip: REDACTION_TEST_IP } });
+  });
+
+  afterAll(async () => {
+    await prisma.activities.deleteMany({ where: { ip: REDACTION_TEST_IP } });
+  });
+
+  it('req 5.1/8.1 — stores the redacted endpoint and never the raw token', async () => {
+    // Arrange
+    const input = `/_api/v3/page?pageId=abc&access_token=${RAW_TOKEN}&x=1`;
+
+    // Act
+    await prisma.activities.createByParameters({
+      action: SupportedAction.ACTION_PAGE_VIEW,
+      ip: REDACTION_TEST_IP,
+      endpoint: input,
+      user: new Types.ObjectId().toHexString(),
+    });
+
+    // Assert: read back from the DB
+    const persisted = await prisma.activities.findFirst({
+      where: { ip: REDACTION_TEST_IP },
+    });
+    expect(persisted).not.toBeNull();
+    expect(persisted?.endpoint).toBe(redactAccessTokenFromEndpoint(input));
+    expect(persisted?.endpoint).not.toContain(RAW_TOKEN);
+    expect(persisted?.endpoint).toContain('[REDACTED]');
+  });
+
+  it("req 5.1 — stores '' when no endpoint is given", async () => {
+    await prisma.activities.createByParameters({
+      action: SupportedAction.ACTION_USER_LOGOUT,
+      ip: REDACTION_TEST_IP,
+    });
+
+    const persisted = await prisma.activities.findFirst({
+      where: { ip: REDACTION_TEST_IP },
+    });
+    expect(persisted).not.toBeNull();
+    expect(persisted?.endpoint).toBe('');
   });
 });

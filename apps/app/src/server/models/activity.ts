@@ -120,6 +120,7 @@ export default getOrCreateModel<ActivityDocument, Model<ActivityDocument>>(
 // ---------------------------------------------------------------------------
 import { Prisma } from '~/generated/prisma/client';
 import { normalizeAggregateRaw } from '~/server/util/prisma-raw-normalize';
+import { redactAccessTokenFromEndpoint } from '~/server/util/redact-access-token-from-endpoint';
 import type { prisma } from '~/utils/prisma';
 
 /**
@@ -505,7 +506,7 @@ export const extension = Prisma.defineExtension((client) => {
             v: 0,
             createdAt: createdAt ?? new Date(),
             ip: rest.ip ?? '',
-            endpoint: rest.endpoint ?? '',
+            endpoint: redactAccessTokenFromEndpoint(rest.endpoint ?? ''),
             userId: normalizeToId(user) ?? undefined,
             target: normalizeToId(target) ?? undefined,
             event: normalizeToId(event) ?? undefined,
