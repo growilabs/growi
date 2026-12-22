@@ -63,6 +63,12 @@ const setup = async (appSettingsParams: Record<string, unknown>) => {
   });
   const { container } = render(<FileUploadSetting />);
   await screen.findByText('commons:Update');
+  if (storages.some(({ type }) => type === appSettingsParams.fileUploadType)) {
+    // The storage section appears one render after the form.
+    await waitFor(() =>
+      expect(container.querySelector('.dropdown-toggle')).not.toBeNull(),
+    );
+  }
   return {
     typeInto: (name: string, value: string) => {
       const input = container.querySelector(`input[name="${name}"]`);
