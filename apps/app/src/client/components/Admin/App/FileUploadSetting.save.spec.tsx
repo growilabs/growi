@@ -49,6 +49,10 @@ const setup = async (saved: Settings, env: Settings = {}) => {
 
   const { container } = render(<FileUploadSetting />);
   await screen.findByText('commons:Update');
+  // The storage section appears one render after the form.
+  await waitFor(() =>
+    expect(container.querySelector('.dropdown-toggle')).not.toBeNull(),
+  );
   const input = (name: string) => {
     const element = container.querySelector<HTMLInputElement>(
       `input[name="${name}"]`,
