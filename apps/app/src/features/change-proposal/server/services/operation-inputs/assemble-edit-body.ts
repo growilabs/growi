@@ -1,17 +1,10 @@
 import type { StringEdit, StringEditsFailure } from '@growi/core/dist/utils';
 import { applyStringEdits } from '@growi/core/dist/utils';
 
-export const SHRINK_REJECT_RATIO = 0.5;
-export const SHRINK_CHECK_MIN_BASE_CHARS = 400;
-
-export type AssembleRejection =
-  | { readonly code: 'edit-failed'; readonly failure: StringEditsFailure }
-  | {
-      readonly code: 'shrinks-too-much';
-      readonly baseChars: number;
-      readonly resultChars: number;
-    }
-  | { readonly code: 'empty-result' };
+export type AssembleRejection = {
+  readonly code: 'edit-failed';
+  readonly failure: StringEditsFailure;
+};
 
 export type AssembleEditBodyResult =
   | { readonly ok: true; readonly body: string }
@@ -40,25 +33,5 @@ export const assembleEditBody = (
     };
   }
 
-  const { body } = applied;
-  if (body.length === 0) {
-    return { ok: false, rejection: { code: 'empty-result' } };
-  }
-
-  const baseChars = normalizedBase.length;
-  if (
-    baseChars >= SHRINK_CHECK_MIN_BASE_CHARS &&
-    body.length < baseChars * SHRINK_REJECT_RATIO
-  ) {
-    return {
-      ok: false,
-      rejection: {
-        code: 'shrinks-too-much',
-        baseChars,
-        resultChars: body.length,
-      },
-    };
-  }
-
-  return { ok: true, body };
+  return { ok: true, body: applied.body };
 };

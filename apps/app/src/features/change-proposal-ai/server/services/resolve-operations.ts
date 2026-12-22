@@ -6,18 +6,23 @@ import mongoose from 'mongoose';
 import {
   type CreatableOperationType,
   MAX_TOTAL_BODY_BYTES,
+  type PageRef,
 } from '~/features/change-proposal/interfaces';
-import type { PageDocument, PageModel } from '~/server/models/page';
-import { findUserPageWriteRefusal } from '~/server/service/page/user-page-write-guard';
-import { prisma } from '~/utils/prisma';
-
 import {
   type AssembleRejection,
   assembleEditBody,
   type GroupRejection,
   groupOperations,
-  type PageRef,
+  normalizeLineEndings,
   pageRefKey,
+} from '~/features/change-proposal/server';
+import type { PageDocument, PageModel } from '~/server/models/page';
+import { findUserPageWriteRefusal } from '~/server/service/page/user-page-write-guard';
+import { prisma } from '~/utils/prisma';
+
+import {
+  type AiEditBodyRejection,
+  checkAiEditBody,
   type RawOperation,
 } from '../domain';
 import type { ResolvedOperation } from '../models/types';
@@ -31,7 +36,10 @@ export type ResolveRejection =
       readonly operationIndex: number;
     }
   | { readonly code: 'body-too-large' }
-  | ({ readonly operationIndex: number } & AssembleRejection);
+  | ({ readonly operationIndex: number } & (
+      | AssembleRejection
+      | AiEditBodyRejection
+    ));
 
 export type ResolveOperationsResult =
   | {
@@ -224,15 +232,19 @@ export const resolveOperations = async (input: {
     );
     if (!assembled.ok) {
       const { rejection } = assembled;
-      if (rejection.code === 'edit-failed') {
-        const source = slot.edits[rejection.failure.editIndex];
-        return reject({
-          ...rejection,
-          operationIndex: source.operationIndex,
-          failure: { ...rejection.failure, editIndex: source.editIndex },
-        });
-      }
-      return reject({ ...rejection, operationIndex: slot.source });
+      const source = slot.edits[rejection.failure.editIndex];
+      return reject({
+        ...rejection,
+        operationIndex: source.operationIndex,
+        failure: { ...rejection.failure, editIndex: source.editIndex },
+      });
+    }
+    const bodyRejection = checkAiEditBody({
+      base: normalizeLineEndings(baseBody),
+      result: assembled.body,
+    });
+    if (bodyRejection != null) {
+      return reject({ ...bodyRejection, operationIndex: slot.source });
     }
     resolved.push({
       type: 'edit',

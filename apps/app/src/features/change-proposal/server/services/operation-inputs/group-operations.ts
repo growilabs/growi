@@ -1,20 +1,7 @@
-import type { StringEdit } from '@growi/core/dist/utils';
-
-export type PageRef = { readonly pageId: string } | { readonly path: string };
-
-// Operations as the AI sent them, before page lookup
-export type RawOperation =
-  | {
-      readonly type: 'edit';
-      readonly target: PageRef;
-      readonly edits: readonly StringEdit[];
-    }
-  | { readonly type: 'create'; readonly path: string; readonly body: string }
-  | {
-      readonly type: 'move';
-      readonly target: PageRef;
-      readonly toPath: string;
-    };
+import type {
+  PageRef,
+  RawOperationInput,
+} from '../../../interfaces/operation-inputs';
 
 export type GroupRejection =
   | { readonly code: 'empty-operations' }
@@ -34,7 +21,7 @@ export const pageRefKey = (ref: PageRef): string =>
 // by resolved page id, in resolveOperations. operationIndex in a rejection is the index
 // in the input list.
 export const groupOperations = (
-  ops: readonly RawOperation[],
+  ops: readonly RawOperationInput[],
 ): GroupOperationsResult => {
   if (ops.length === 0) {
     return { ok: false, rejection: { code: 'empty-operations' } };

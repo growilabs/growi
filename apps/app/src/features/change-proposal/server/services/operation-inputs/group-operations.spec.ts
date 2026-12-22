@@ -1,4 +1,4 @@
-import type { RawOperation } from './group-operations';
+import type { RawOperationInput as RawOperation } from '../../../interfaces/operation-inputs';
 import { groupOperations } from './group-operations';
 
 const edit = (
