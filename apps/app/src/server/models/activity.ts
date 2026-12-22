@@ -230,10 +230,14 @@ export type IActivityParameters = {
  * updateByParameters (design.md: This Spec Owns > updateByParameters の改修,
  * 型安全性の担保 — callers must never build the envelope themselves, or the
  * value would be double-wrapped; see Revalidation Triggers).
+ *
+ * `endpoint` is not updatable: it is written (redacted) only at creation by
+ * createByParameters (activity-access-token-redaction design.md: Data >
+ * ActivityExtension, Req 5.2).
  */
 export type IActivityUpdateParameters = Omit<
   Prisma.activitiesUncheckedUpdateInput,
-  'snapshot'
+  'snapshot' | 'endpoint'
 > & {
   snapshot?: ISnapshot;
 };
@@ -407,7 +411,13 @@ export const extension = Prisma.defineExtension((client) => {
           const context =
             Prisma.getExtensionContext<typeof prisma.activities>(this);
 
-          const { snapshot, ...rest } = parameters;
+          // `endpoint` is also stripped at runtime: the type omits it, but a
+          // non-literal argument escapes the excess-property check (Req 5.2).
+          const {
+            snapshot,
+            endpoint: _endpoint,
+            ...rest
+          }: IActivityUpdateParameters & { endpoint?: unknown } = parameters;
 
           // Normalize target/event/userId (see normalizeUpdateIdField) --
           // callers may pass a Mongoose Document or ObjectId instead of a

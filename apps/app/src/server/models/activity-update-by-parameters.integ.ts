@@ -209,6 +209,34 @@ describe('updateByParameters — snapshot persistence (read back from DB)', () =
     expect(persisted.snapshot.fileSize).toBeNull();
   });
 
+  it('req 5.2 — an `endpoint` smuggled in through a non-literal value does not overwrite the stored endpoint', async () => {
+    // Arrange
+    const unsettled = await arrangeUnsettledActivity({
+      userId: new Types.ObjectId().toHexString(),
+      username: 'erin',
+    });
+    // A variable (not an object literal) escapes the excess-property check,
+    // so only the runtime strip can keep the endpoint out of the update.
+    const parametersWithEndpoint = {
+      action: SupportedAction.ACTION_PAGE_UPDATE,
+      endpoint: '/_api/v3/page?access_token=raw-secret-token',
+    };
+
+    // Act
+    const updated = await prisma.activities.updateByParameters(
+      unsettled.id,
+      parametersWithEndpoint,
+    );
+    expect(updated).not.toBeNull();
+
+    // Assert: read back — the other field updated, the endpoint did not
+    const persisted = await prisma.activities.findUniqueOrThrow({
+      where: { id: unsettled.id },
+    });
+    expect(persisted.action).toBe(SupportedAction.ACTION_PAGE_UPDATE);
+    expect(persisted.endpoint).toBe(TEST_ENDPOINT);
+  });
+
   it('req 4.2 — returns null (not throw) when the activity does not exist, even with a snapshot in parameters', async () => {
     // Act: not-found semantics (C1) must survive the snapshot handling change
     const result = await prisma.activities.updateByParameters(

@@ -16,7 +16,7 @@
   - _Requirements: 5.1, 8.1_
   - _Boundary: ActivityExtension_
 
-- [ ] 2.2 activity の更新口で endpoint を書けないようにする
+- [x] 2.2 activity の更新口で endpoint を書けないようにする
   - 更新用のパラメータ型から endpoint を外し、オブジェクトリテラルで endpoint を渡すとコンパイルエラーになることを型のテストで固定する
   - 実行時にも、渡された値から endpoint を取り除いてから更新する
   - 統合テストで、endpoint を持つ変数（オブジェクトリテラルでない値）を渡しても、保存済みの endpoint が変わらないことを確かめる

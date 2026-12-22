@@ -364,6 +364,25 @@ describe('ActivityExtension.updateByParameters - not-found semantics (C1)', () =
     });
   });
 
+  it('rejects `endpoint` in an object-literal parameter at compile time (Req 5.2)', async () => {
+    // Arrange
+    const { client, updateSpy } = buildUpdateClient();
+
+    // Act
+    await client.activities.updateByParameters('activity-id-1', {
+      action: 'PAGE_VIEW',
+      // @ts-expect-error -- endpoint is not an updatable field (Req 5.2)
+      endpoint: '/_api/v3/page?access_token=secret',
+    });
+
+    // Assert: the endpoint never reaches Prisma's update()
+    expect(updateSpy).toHaveBeenCalledWith({
+      where: { id: 'activity-id-1' },
+      data: { action: 'PAGE_VIEW' },
+      include: { user: true },
+    });
+  });
+
   it('returns null (does NOT throw) when Prisma throws P2025 (record not found, C1)', async () => {
     // Arrange: simulate Prisma "Record to update not found" error
     const { client, updateSpy } = buildUpdateClient();
