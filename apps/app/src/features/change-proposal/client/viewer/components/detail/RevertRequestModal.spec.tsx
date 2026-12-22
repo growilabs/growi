@@ -96,6 +96,44 @@ describe('RevertRequestModal', () => {
       expect(screen.getByRole('button', { name: BUTTON })).toBeTruthy();
     });
 
+    const operationWithStatus = (
+      status: OperationView['status'],
+      key: string,
+    ): OperationView => ({
+      key,
+      type: 'edit',
+      status,
+      page: { id: `page-${key}`, path: `/${key}` },
+    });
+
+    it.each([
+      ['only pending operations', ['pending']],
+      ['no operations', []],
+      [
+        'only pending, failed, stale and skipped operations',
+        ['pending', 'failed', 'stale', 'skipped'],
+      ],
+    ] as const)('is hidden when the viewer sees %s', (_label, statuses) => {
+      const operations = statuses.map((status) =>
+        operationWithStatus(status, `op-${status}`),
+      );
+      render(<RevertRequestModal proposal={createProposal({ operations })} />);
+      expect(screen.queryByRole('button', { name: BUTTON })).toBeNull();
+    });
+
+    it.each([
+      'applied',
+      'reverted',
+      'revert-refused',
+    ] as const)('is shown when a %s operation is mixed with a pending one', (status) => {
+      const operations = [
+        operationWithStatus('pending', 'op-pending'),
+        operationWithStatus(status, 'op-target'),
+      ];
+      render(<RevertRequestModal proposal={createProposal({ operations })} />);
+      expect(screen.getByRole('button', { name: BUTTON })).toBeTruthy();
+    });
+
     it('is hidden from the requester', () => {
       render(
         <RevertRequestModal proposal={createProposal({ isRequester: true })} />,

@@ -6,6 +6,7 @@ import { useIsGuestUser, useIsReadOnlyUser } from '~/states/context';
 
 import type { ChangeProposalView } from '../../../../interfaces';
 import {
+  APPLIED_AT_LEAST_ONCE_STATUSES,
   countRevertRequestMessageLength,
   REVERT_REQUEST_MESSAGE_MAX_LENGTH,
 } from '../../../../interfaces';
@@ -49,7 +50,16 @@ export const RevertRequestModal = ({
   const [result, setResult] = useState<RevertRequestResult | null>(null);
   const messageRef = useRef<HTMLTextAreaElement>(null);
 
-  if (proposal.isRequester || isGuestUser || isReadOnlyUser) {
+  // Nothing to ask to revert until an applied change is visible to this viewer.
+  const hasAppliedOperation = proposal.operations.some((operation) =>
+    APPLIED_AT_LEAST_ONCE_STATUSES.includes(operation.status),
+  );
+  if (
+    proposal.isRequester ||
+    isGuestUser ||
+    isReadOnlyUser ||
+    !hasAppliedOperation
+  ) {
     return null;
   }
 
