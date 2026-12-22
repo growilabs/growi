@@ -224,6 +224,29 @@ describe('a run over skipped pages (integration)', () => {
     });
   });
 
+  it('ends with an event carrying the coverage it left at none', async () => {
+    const [failing] = mintIds(1);
+    await seedPage({ id: failing, path: '/skip/failing', body: SMALL_BODY });
+    mocks.failingPaths.add('/skip/failing');
+    await recordSkips();
+    mocks.failingPaths.clear();
+    await patchJob({ coverage: 'none', completedAt: null });
+    await requestRun({ kind: 'skipped', ignoreSizeCap: false });
+    const { cron, emitted } = createCron({ pacing: CAPPED });
+
+    await cron.runPendingJob();
+
+    expect(emitted.at(-1)).toEqual({
+      status: 'complete',
+      processed: 1,
+      runTotal: 1,
+      skippedPages: 0,
+      coverage: 'none',
+      coveredSince: null,
+      completedAt: null,
+    });
+  });
+
   it('with the opt-in indexes at most the 100 oldest over_cap pages, by skip time, and a second run takes the rest', async () => {
     const count = 103;
     const { ids, revisionIds } = await insertPages(count, LARGE_BODY);

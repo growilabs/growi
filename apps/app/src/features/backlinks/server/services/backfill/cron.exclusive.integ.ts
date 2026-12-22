@@ -315,7 +315,15 @@ describe('PageLinkBackfillCron (integration)', () => {
       // The first page ends before any time has passed, so its checkpoint waits for the second.
       { status: 'running', processed: 2, runTotal: 3, skippedPages: 0 },
       { status: 'running', processed: 3, runTotal: 3, skippedPages: 0 },
-      { status: 'complete', processed: 3, runTotal: 3, skippedPages: 0 },
+      {
+        status: 'complete',
+        processed: 3,
+        runTotal: 3,
+        skippedPages: 0,
+        coverage: 'all',
+        coveredSince: null,
+        completedAt: (await readJob())?.completedAt?.toISOString(),
+      },
     ]);
   });
 
