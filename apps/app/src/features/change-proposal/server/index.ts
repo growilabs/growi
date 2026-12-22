@@ -19,10 +19,7 @@ export type {
 export { startChangeProposalMaintenanceCronIfEnabled } from './services/maintenance-cron';
 export type { CreateInputRejection } from './services/normalize-create-input';
 export { MODEL_LABEL_MAX_CODE_POINTS } from './services/normalize-create-input';
-export type {
-  AssembleRejection,
-  GroupRejection,
-} from './services/operation-inputs';
+export type { ResolveOperationInputsResult } from './services/operation-inputs';
 export {
   resolveOperationInputs,
   toCreatableOperationInputs,

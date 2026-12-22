@@ -1,5 +1,5 @@
-export const SHRINK_REJECT_RATIO = 0.5;
-export const SHRINK_CHECK_MIN_BASE_CHARS = 400;
+const SHRINK_REJECT_RATIO = 0.5;
+const SHRINK_CHECK_MIN_BASE_CHARS = 400;
 
 export type AiEditBodyRejection =
   | {

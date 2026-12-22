@@ -1,12 +1,8 @@
 import type { IUserHasId } from '@growi/core';
 
-import type {
-  CreatableOperationType,
-  ResolvedOperationInput,
-} from '~/features/change-proposal/interfaces';
+import type { CreatableOperationType } from '~/features/change-proposal/interfaces';
 import {
-  type AssembleRejection,
-  type GroupRejection,
+  type ResolveOperationInputsResult,
   resolveOperationInputs,
 } from '~/features/change-proposal/server';
 
@@ -16,26 +12,20 @@ import {
   type RawOperation,
 } from '../domain';
 
-export type ResolveRejection =
-  | GroupRejection
-  | { readonly code: 'target-unavailable'; readonly operationIndex: number }
-  | {
-      readonly code: 'operation-type-disabled';
-      readonly operationIndex: number;
-    }
-  | { readonly code: 'body-too-large' }
-  | ({ readonly operationIndex: number } & (
-      | AssembleRejection
-      | AiEditBodyRejection
-    ));
+type CoreResult = ResolveOperationInputsResult<AiEditBodyRejection>;
+
+// Only full-body edits are refused with these codes, and RawOperation has none
+type FullEditRejection = {
+  readonly code: 'conflicting-edits' | 'base-revision-changed';
+};
+
+export type ResolveRejection = Exclude<
+  Extract<CoreResult, { ok: false }>['rejection'],
+  FullEditRejection
+>;
 
 export type ResolveOperationsResult =
-  | {
-      readonly ok: true;
-      readonly operations: readonly ResolvedOperationInput[];
-      // sourceIndexes[i] is the index, in the AI's list, of the first operation behind operations[i]
-      readonly sourceIndexes: readonly number[];
-    }
+  | Extract<CoreResult, { ok: true }>
   | { readonly ok: false; readonly rejection: ResolveRejection };
 
 export const resolveOperations = async (input: {
@@ -50,7 +40,6 @@ export const resolveOperations = async (input: {
   if (result.ok) return result;
 
   const { rejection } = result;
-  // Only full-body edits are refused with these codes, and RawOperation has none
   if (
     rejection.code === 'conflicting-edits' ||
     rejection.code === 'base-revision-changed'

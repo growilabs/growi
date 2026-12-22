@@ -1,4 +1,3 @@
-export type { AssembleRejection } from './assemble-edit-body';
-export type { GroupRejection } from './group-operations';
+export type { ResolveOperationInputsResult } from './resolve-operation-inputs';
 export { resolveOperationInputs } from './resolve-operation-inputs';
 export { toCreatableOperationInputs } from './to-creatable-operation-inputs';
