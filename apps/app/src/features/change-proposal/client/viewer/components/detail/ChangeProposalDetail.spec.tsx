@@ -4,7 +4,7 @@ import type { ComponentType, JSX } from 'react';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { format } from 'date-fns/format';
-import { getDefaultStore } from 'jotai';
+import { getDefaultStore, Provider } from 'jotai';
 import type { SWRResponse } from 'swr';
 
 import { aiEnabledAtom } from '~/states/server-configurations';
@@ -331,7 +331,9 @@ describe('ChangeProposalDetail with a revert', () => {
   it('shows the result list with the result of the revert', async () => {
     vi.mocked(revertOperations).mockResolvedValue({ type: 'done', result });
     mockFound(beforeRevert);
-    render(<ChangeProposalDetail proposalId="proposal-1" />);
+    render(<ChangeProposalDetail proposalId="proposal-1" />, {
+      wrapper: Provider,
+    });
 
     await revertAll();
 
@@ -347,6 +349,9 @@ describe('ChangeProposalDetail with a revert', () => {
     mockFound(beforeRevert);
     const { rerender } = render(
       <ChangeProposalDetail proposalId="proposal-1" />,
+      {
+        wrapper: Provider,
+      },
     );
     await revertAll();
     await screen.findByText(RESULT_TITLE);
@@ -387,6 +392,9 @@ describe('ChangeProposalDetail with a revert', () => {
     mockFound(beforeRevert);
     const { rerender } = render(
       <ChangeProposalDetail proposalId="proposal-1" />,
+      {
+        wrapper: Provider,
+      },
     );
     await revertAll();
     await screen.findByText(RESULT_TITLE);
@@ -404,6 +412,9 @@ describe('ChangeProposalDetail with a revert', () => {
     mockFound(beforeRevert);
     const { rerender } = render(
       <ChangeProposalDetail proposalId="proposal-1" />,
+      {
+        wrapper: Provider,
+      },
     );
 
     mockFetch({ data: { type: 'not-found' } });
@@ -418,6 +429,9 @@ describe('ChangeProposalDetail with a revert', () => {
     mockFound(beforeRevert);
     const { rerender } = render(
       <ChangeProposalDetail proposalId="proposal-1" />,
+      {
+        wrapper: Provider,
+      },
     );
     await revertAll();
     await screen.findByText(RESULT_TITLE);
@@ -444,6 +458,9 @@ describe('ChangeProposalDetail with a revert', () => {
     mockFound(beforeRevert);
     const { rerender } = render(
       <ChangeProposalDetail proposalId="proposal-1" />,
+      {
+        wrapper: Provider,
+      },
     );
     await revertAll();
     await screen.findByText(RESULT_TITLE);
@@ -482,7 +499,9 @@ describe('ChangeProposalDetail with a revert', () => {
   it('shows an error and leaves the detail unchanged when the revert fails', async () => {
     vi.mocked(revertOperations).mockResolvedValue({ type: 'error' });
     mockFound(beforeRevert);
-    render(<ChangeProposalDetail proposalId="proposal-1" />);
+    render(<ChangeProposalDetail proposalId="proposal-1" />, {
+      wrapper: Provider,
+    });
 
     await revertAll();
 
@@ -497,6 +516,52 @@ describe('ChangeProposalDetail with a revert', () => {
     expect(screen.queryByText(RESULT_TITLE)).toBeNull();
     expect(screen.getByRole('button', { name: BUTTON })).toBeTruthy();
     expect(screen.getByText('/created-page')).toBeTruthy();
+  });
+
+  it('closes an open confirmation when another proposal is opened', async () => {
+    mockFound(beforeRevert);
+    const { rerender } = render(
+      <ChangeProposalDetail proposalId="proposal-1" />,
+      { wrapper: Provider },
+    );
+    await userEvent.click(screen.getByRole('button', { name: BUTTON }));
+    await screen.findByRole('button', { name: SUBMIT });
+
+    mockFound(
+      createProposal({
+        id: 'proposal-2',
+        operations: [{ ...revertibleCreate, key: 'op-other' }],
+      }),
+    );
+    rerender(<ChangeProposalDetail proposalId="proposal-2" />);
+
+    expect(screen.queryByRole('button', { name: SUBMIT })).toBeNull();
+    expect(screen.getAllByRole('button', { name: BUTTON })).toHaveLength(1);
+  });
+
+  it('is still sending, then shows the result, when the page is left and opened again meanwhile', async () => {
+    const request = Promise.withResolvers<{
+      type: 'done';
+      result: RevertResult;
+    }>();
+    vi.mocked(revertOperations).mockReturnValue(request.promise);
+    mockFound(beforeRevert);
+    const Page = ({ isDetail }: { readonly isDetail: boolean }) => (
+      <Provider>
+        {isDetail && <ChangeProposalDetail proposalId="proposal-1" />}
+      </Provider>
+    );
+    const { rerender } = render(<Page isDetail />);
+    await revertAll();
+
+    rerender(<Page isDetail={false} />);
+    rerender(<Page isDetail />);
+    expect(
+      screen.getByRole('button', { name: BUTTON }).hasAttribute('disabled'),
+    ).toBe(true);
+
+    await act(async () => request.resolve({ type: 'done', result }));
+    expect(screen.getByText(RESULT_TITLE)).toBeTruthy();
   });
 });
 

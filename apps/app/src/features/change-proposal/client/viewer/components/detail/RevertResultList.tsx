@@ -1,32 +1,20 @@
 import type { JSX } from 'react';
 import { useTranslation } from 'next-i18next';
 
-import type { OperationView, RevertResult } from '../../../../interfaces';
+import type { OperationView } from '../../../../interfaces';
 import {
   OPERATION_REASON_LABEL_KEYS,
   OPERATION_STATUS_LABEL_KEYS,
   REVERT_REFUSAL_REASON_LABEL_KEYS,
 } from '../../../shared';
 import type { RevertProgressEntry } from '../../domain';
+import type { RevertRun } from '../../stores/use-revert-all';
 import { useRevertProgress } from '../../stores/use-revert-progress';
 import { StatusBadge } from '../StatusBadge';
 import { SymbolIcon } from '../SymbolIcon';
 import { REVERT_PROGRESS_APPEARANCE } from '../status-appearance';
 
 import styles from './DetailPanel.module.scss';
-
-export type RevertTarget = {
-  readonly key: string;
-  readonly path?: string;
-};
-
-// Kept as one value in state so `result` and `sentKeys` stay the same
-// references for as long as this revert is shown (useRevertProgress needs that).
-export type RevertRun = {
-  readonly result: RevertResult;
-  readonly targets: readonly RevertTarget[];
-  readonly sentKeys: readonly string[];
-};
 
 type RevertResultListProps = {
   readonly proposalId: string;

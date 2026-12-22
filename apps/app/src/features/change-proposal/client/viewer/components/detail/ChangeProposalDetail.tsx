@@ -2,6 +2,7 @@ import { type JSX, useEffect, useState } from 'react';
 import { useTranslation } from 'next-i18next';
 
 import type { ChangeProposalView } from '../../../../interfaces';
+import { useRevertAll } from '../../stores/use-revert-all';
 import { useSWRxChangeProposal } from '../../stores/use-swrx-change-proposal';
 import { OperationItem } from '../OperationItem';
 import { RequesterOnlySection } from '../RequesterOnlySection';
@@ -11,7 +12,6 @@ import { ProposalSummaryHeader } from './ProposalSummaryHeader';
 import { RemainingOperationsList } from './RemainingOperationsList';
 import { RevertAllButton } from './RevertAllButton';
 import { RevertRequestModal } from './RevertRequestModal';
-import type { RevertRun } from './RevertResultList';
 import { RevertResultList } from './RevertResultList';
 
 import styles from './ChangeProposalDetail.module.scss';
@@ -60,12 +60,8 @@ export const ChangeProposalDetail = ({
 }: ChangeProposalDetailProps): JSX.Element | null => {
   const { t } = useTranslation();
   const { data, error } = useSWRxChangeProposal(proposalId);
-  const [revertState, setRevertState] = useState<{
-    readonly proposalId: string;
-    readonly run: RevertRun;
-  } | null>(null);
-  const revertRun =
-    revertState?.proposalId === proposalId ? revertState.run : null;
+  const revertAll = useRevertAll(proposalId);
+  const revertRun = revertAll.lastRun;
 
   const found = data?.type === 'found' ? data.proposal : null;
   const lastFound = useLastFoundProposal(proposalId, found);
@@ -91,11 +87,9 @@ export const ChangeProposalDetail = ({
   return (
     <div className={styles.detail}>
       <ProposalSummaryHeader proposal={proposal} />
-      <div className={styles.actions}>
-        <RevertAllButton
-          proposal={proposal}
-          onReverted={(run) => setRevertState({ proposalId, run })}
-        />
+      {/* An open confirmation or a typed message belongs to one proposal. */}
+      <div key={proposalId} className={styles.actions}>
+        <RevertAllButton proposal={proposal} revertAll={revertAll} />
         <RevertRequestModal proposal={proposal} />
       </div>
       {revertRun != null && (

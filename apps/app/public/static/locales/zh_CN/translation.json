@@ -1375,9 +1375,9 @@
           "not_found": "找不到此 Change Proposal。",
           "not_open": "此 Change Proposal 已不再处于进行中。",
           "not_allowed": "您没有更改此 Change Proposal 的权限。",
-          "unknown": "发生了意外错误。",
-          "no_response": "未能从服务器获得有效响应。请检查网络连接，重新加载此页面后重试。"
-        }
+          "unknown": "发生了意外错误。"
+        },
+        "no_response": "无法确认结果。操作可能已经完成，请查看下方的当前状态。如果显示的内容不是最新的，请检查网络连接并重新加载此页面。"
       },
       "per_page_notifications": {
         "label": "发送逐页通知",

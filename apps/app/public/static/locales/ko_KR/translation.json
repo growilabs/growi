@@ -1355,9 +1355,9 @@
           "not_found": "이 Change Proposal을 찾을 수 없습니다.",
           "not_open": "이 Change Proposal은 더 이상 진행 중이 아닙니다.",
           "not_allowed": "이 Change Proposal을 변경할 권한이 없습니다.",
-          "unknown": "예기치 않은 오류가 발생했습니다.",
-          "no_response": "서버에서 올바른 응답을 받지 못했습니다. 연결 상태를 확인하고 이 페이지를 새로고침한 뒤 다시 시도해 주세요."
-        }
+          "unknown": "예기치 않은 오류가 발생했습니다."
+        },
+        "no_response": "결과를 확인하지 못했습니다. 작업이 완료되었을 수 있으니 아래의 현재 상태를 확인해 주세요. 표시된 내용이 최신이 아닌 것 같으면 연결 상태를 확인하고 이 페이지를 새로고침해 주세요."
       },
       "per_page_notifications": {
         "label": "페이지별 알림 보내기",

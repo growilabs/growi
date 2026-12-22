@@ -95,7 +95,7 @@ const setup = async () => {
 
 const ACTIONS: ReadonlyArray<{
   name: string;
-  action: DecisionFailure['action'];
+  action: 'decision' | 'per-page-notifications';
   run: (decision: ProposalDecision) => Promise<void>;
 }> = [
   { name: 'approve', action: 'decision', run: (d) => d.approve(['k1']) },
@@ -107,7 +107,6 @@ const ACTIONS: ReadonlyArray<{
     run: (d) => d.setPerPageNotifications(false),
   },
 ];
-const DECISIONS = ACTIONS.filter((a) => a.action === 'decision');
 
 const countSentRequests = (): number =>
   mockedApiv3Post.mock.calls.length + mockedApiv3Put.mock.calls.length;
@@ -163,7 +162,7 @@ describe('useProposalDecision', () => {
 
     it.each(
       ACTIONS,
-    )('refreshes Recent Changes and the marks only for an accepted approve ($name)', async ({
+    )('refreshes Recent Changes and the marks only for an approve ($name)', async ({
       name,
       run,
     }) => {
@@ -178,7 +177,7 @@ describe('useProposalDecision', () => {
 
     it.each(
       ACTIONS,
-    )('refetches only the detail and keeps the reason when core refuses $name', async ({
+    )('refetches the detail and keeps the reason when core refuses $name', async ({
       action,
       run,
     }) => {
@@ -189,44 +188,32 @@ describe('useProposalDecision', () => {
       await act(() => run(decision()));
 
       expect(mockedApiv3Get).toHaveBeenCalledTimes(1);
-      expect(mutateRecentlyUpdated).not.toHaveBeenCalled();
-      expect(mutateAllRevisionMarks).not.toHaveBeenCalled();
       expect(decision().failure).toEqual({
+        type: 'refused',
         action,
         reason: 'not-open',
       });
       expect(decision().isBusy).toBe(false);
     });
 
-    it.each(DECISIONS)('does not refetch when $name gets no answer', async ({
+    it.each(
+      ACTIONS,
+    )('refetches the detail and says only that the outcome is unknown when $name gets no answer', async ({
+      name,
       run,
     }) => {
       const { decision } = await setup();
       mockedApiv3Post.mockRejectedValue(NO_RESPONSE);
+      mockedApiv3Put.mockRejectedValue(NO_RESPONSE);
 
       await act(() => run(decision()));
 
-      expect(mockedApiv3Get).not.toHaveBeenCalled();
-      expect(mutateRecentlyUpdated).not.toHaveBeenCalled();
-      expect(mutateAllRevisionMarks).not.toHaveBeenCalled();
-      expect(decision().failure).toEqual({
-        action: 'decision',
-        reason: 'no-response',
-      });
-      expect(decision().isBusy).toBe(false);
-    });
-
-    it('refetches the detail when the notification switch gets no answer', async () => {
-      const { decision } = await setup();
-      mockedApiv3Put.mockRejectedValue(NO_RESPONSE);
-
-      await act(() => decision().setPerPageNotifications(true));
-
       expect(mockedApiv3Get).toHaveBeenCalledTimes(1);
-      expect(decision().failure).toEqual({
-        action: 'per-page-notifications',
-        reason: 'no-response',
-      });
+      const times = name === 'approve' ? 1 : 0;
+      expect(mutateRecentlyUpdated).toHaveBeenCalledTimes(times);
+      expect(mutateAllRevisionMarks).toHaveBeenCalledTimes(times);
+      expect(decision().failure).toEqual({ type: 'no-response' });
+      expect(decision().isBusy).toBe(false);
     });
   });
 
@@ -285,6 +272,7 @@ describe('useProposalDecision', () => {
       await act(async () => request.reject(REFUSAL));
       await waitFor(() => expect(decision().isBusy).toBe(false));
       expect(decision().failure).toEqual({
+        type: 'refused',
         action: 'decision',
         reason: 'not-open',
       });
@@ -421,7 +409,7 @@ describe('useProposalDecision', () => {
       await waitFor(() => expect(decision().isBusy).toBe(false));
     });
 
-    it('never shows a failure that arrives after moving, nor replaces the new one', async () => {
+    it('shows a failure that arrives after moving only on its own proposal, on coming back', async () => {
       const { proposalId, otherProposalId, decision, moveTo } = await setup();
       const request = Promise.withResolvers<ApiResponse>();
       mockedApiv3Post.mockReturnValueOnce(request.promise);
@@ -437,19 +425,20 @@ describe('useProposalDecision', () => {
         request.reject(REFUSAL);
         await running;
       });
-      expect(decision().failure).toEqual({
-        action: 'decision',
-        reason: 'no-response',
-      });
+      expect(decision().failure).toEqual({ type: 'no-response' });
 
       await moveTo(proposalId);
-      expect(decision().failure).toBeNull();
+      expect(decision().failure).toEqual({
+        type: 'refused',
+        action: 'decision',
+        reason: 'not-open',
+      });
       expect(decision().isBusy).toBe(false);
     });
   });
 
-  it('finishes quietly when the page is left while an action is running', async () => {
-    const { decision, unmount } = await setup();
+  it('is still busy, then shows the refusal, when the page is left and opened again meanwhile', async () => {
+    const { proposalId, decision, unmount } = await setup();
     const request = Promise.withResolvers<ApiResponse>();
     mockedApiv3Post.mockReturnValue(request.promise);
     let running: Promise<void> = Promise.resolve();
@@ -458,8 +447,22 @@ describe('useProposalDecision', () => {
     });
 
     unmount();
-    request.reject(REFUSAL);
+    const { result } = renderHook(() => useProposalDecision(proposalId), {
+      wrapper,
+    });
+    expect(result.current.isBusy).toBe(true);
+    await act(() => result.current.approve(['k1']));
+    expect(countSentRequests()).toBe(1);
 
-    await expect(running).resolves.toBeUndefined();
+    await act(async () => {
+      request.reject(REFUSAL);
+      await running;
+    });
+    expect(result.current.isBusy).toBe(false);
+    expect(result.current.failure).toEqual({
+      type: 'refused',
+      action: 'decision',
+      reason: 'not-open',
+    });
   });
 });

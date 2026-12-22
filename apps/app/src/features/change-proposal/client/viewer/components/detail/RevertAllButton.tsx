@@ -1,21 +1,20 @@
-import { type JSX, useMemo, useRef, useState } from 'react';
+import { type JSX, useMemo, useState } from 'react';
 import { useTranslation } from 'next-i18next';
 
 import { useIsGuestUser, useIsReadOnlyUser } from '~/states/context';
 
 import type { ChangeProposalView, OperationView } from '../../../../interfaces';
 import { selectRevertibleOperations } from '../../domain';
-import { revertOperations } from '../../stores/proposal-actions';
+import type { RevertAll, RevertTarget } from '../../stores/use-revert-all';
 import { StatePanel } from '../StatePanel';
 import { SymbolIcon } from '../SymbolIcon';
 import { ConfirmOperationsModal } from './ConfirmOperationsModal';
-import type { RevertRun, RevertTarget } from './RevertResultList';
 
 import styles from './RevertActions.module.scss';
 
 type RevertAllButtonProps = {
   readonly proposal: ChangeProposalView;
-  readonly onReverted: (run: RevertRun) => void;
+  readonly revertAll: RevertAll;
 };
 
 // Same path rule as OperationItem; a move is reverted from where it moved to.
@@ -29,7 +28,7 @@ const toRevertTarget = (operation: OperationView): RevertTarget => ({
 
 export const RevertAllButton = ({
   proposal,
-  onReverted,
+  revertAll,
 }: RevertAllButtonProps): JSX.Element | null => {
   const { t } = useTranslation();
   const isGuestUser = useIsGuestUser();
@@ -39,48 +38,33 @@ export const RevertAllButton = ({
     [proposal.operations],
   );
 
-  // Non-null while the confirmation is open: the operations shown when the button was pressed.
-  const [confirmTargets, setConfirmTargets] = useState<
-    readonly RevertTarget[] | null
-  >(null);
-  const [isSending, setIsSending] = useState(false);
-  // A second click can arrive before the re-render that disables the button.
-  const isSendingRef = useRef(false);
-  const [hasFailed, setHasFailed] = useState(false);
+  const { isSending, hasFailed, revert, clearFailure } = revertAll;
+  // The operations shown when the button was pressed. They stay while the
+  // dialog fades out, so whether it is open is kept apart.
+  const [targets, setTargets] = useState<readonly RevertTarget[]>([]);
+  const [isConfirming, setIsConfirming] = useState(false);
 
   if (isGuestUser || isReadOnlyUser || revertibleOperations.length === 0) {
     return null;
   }
 
   const open = (): void => {
-    setHasFailed(false);
-    setConfirmTargets(revertibleOperations.map(toRevertTarget));
+    clearFailure();
+    setTargets(revertibleOperations.map(toRevertTarget));
+    setIsConfirming(true);
   };
 
   const close = (): void => {
-    setConfirmTargets(null);
+    setIsConfirming(false);
   };
 
   const confirm = async (): Promise<void> => {
-    if (confirmTargets == null || isSendingRef.current) {
+    // The button can still be pressed while the dialog fades out.
+    if (!isConfirming) {
       return;
     }
-    isSendingRef.current = true;
-    setIsSending(true);
-    const targets = confirmTargets;
-    const sentKeys = targets.map((target) => target.key);
-    try {
-      const actionResult = await revertOperations(proposal.id, sentKeys);
-      if (actionResult.type === 'done') {
-        onReverted({ result: actionResult.result, targets, sentKeys });
-      } else {
-        setHasFailed(true);
-      }
-    } finally {
-      isSendingRef.current = false;
-      setIsSending(false);
-      setConfirmTargets(null);
-    }
+    await revert(targets);
+    close();
   };
 
   // A fragment so the button and its error sit directly in the parent's action row.
@@ -101,10 +85,10 @@ export const RevertAllButton = ({
         </StatePanel>
       )}
       <ConfirmOperationsModal
-        isOpen={confirmTargets != null}
+        isOpen={isConfirming}
         title={t('change_proposal_viewer.revert_all.confirm_title')}
         description={t('change_proposal_viewer.revert_all.confirm_description')}
-        targets={confirmTargets ?? []}
+        targets={targets}
         confirmLabel={t('change_proposal_viewer.revert_all.confirm_submit')}
         confirmKind="danger"
         isSending={isSending}

@@ -9,9 +9,9 @@ import {
   REVERT_REFUSAL_REASON_LABEL_KEYS,
 } from '../../../shared';
 import type { RevertProgressEntry } from '../../domain';
+import type { RevertRun } from '../../stores/use-revert-all';
 import type { RevertProgressState } from '../../stores/use-revert-progress';
 import { useRevertProgress } from '../../stores/use-revert-progress';
-import type { RevertRun } from './RevertResultList';
 import { RevertResultList } from './RevertResultList';
 
 vi.mock('next-i18next', () => ({

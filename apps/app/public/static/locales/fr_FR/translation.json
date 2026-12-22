@@ -1377,9 +1377,9 @@
           "not_found": "Ce Change Proposal est introuvable.",
           "not_open": "Ce Change Proposal n'est plus en cours.",
           "not_allowed": "Vous n'êtes pas autorisé à modifier ce Change Proposal.",
-          "unknown": "Une erreur inattendue s'est produite.",
-          "no_response": "Aucune réponse valide n'a été reçue du serveur. Vérifiez votre connexion, rechargez cette page et réessayez."
-        }
+          "unknown": "Une erreur inattendue s'est produite."
+        },
+        "no_response": "Impossible de confirmer le résultat. L'opération a peut-être été effectuée ; vérifiez l'état actuel ci-dessous. Si cette page ne semble pas à jour, vérifiez votre connexion et rechargez-la."
       },
       "per_page_notifications": {
         "label": "Envoyer des notifications par page",

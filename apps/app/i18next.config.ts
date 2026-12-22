@@ -171,7 +171,6 @@ export default defineConfig({
       'change_proposal_viewer.decision.failure.reason.not_open',
       'change_proposal_viewer.decision.failure.reason.not_allowed',
       'change_proposal_viewer.decision.failure.reason.unknown',
-      'change_proposal_viewer.decision.failure.reason.no_response',
       // Keys are looked up at runtime from the tables in features/change-proposal-ai/client/chat/hold-reason-labels.ts
       // (hold reasons, confirm error codes) and the based-on request builder.
       // Enumerated, not `change_proposal_chat.hold_reason.*` and so on: the

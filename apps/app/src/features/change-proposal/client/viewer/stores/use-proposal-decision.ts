@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
 import { mutate } from 'swr';
 
 import loggerFactory from '~/utils/logger';
 
+import {
+  createProposalActionStatesAtom,
+  useProposalAction,
+} from './proposal-action-state';
 import type {
   DecisionActionResult,
   DecisionFailureReason,
@@ -20,10 +23,14 @@ const logger = loggerFactory(
   'growi:feature:change-proposal:viewer:use-proposal-decision',
 );
 
-export type DecisionFailure = {
-  readonly action: 'decision' | 'per-page-notifications';
-  readonly reason: DecisionFailureReason | 'no-response';
-};
+// 'no-response' carries no action: whether the action was done is unknown.
+export type DecisionFailure =
+  | {
+      readonly type: 'refused';
+      readonly action: 'decision' | 'per-page-notifications';
+      readonly reason: DecisionFailureReason;
+    }
+  | { readonly type: 'no-response' };
 
 export type ProposalDecision = {
   readonly isBusy: boolean;
@@ -34,92 +41,65 @@ export type ProposalDecision = {
   readonly setPerPageNotifications: (enabled: boolean) => Promise<void>;
 };
 
-type ActionKind = 'approve' | 'skip' | 'discard' | 'per-page-notifications';
+const decisionStatesAtom = createProposalActionStatesAtom<DecisionFailure>();
 
-const refreshAfterAction = async (
-  proposalId: string,
-  kind: ActionKind,
-  resultType: DecisionActionResult['type'],
-): Promise<void> => {
-  if (kind === 'approve' && resultType === 'done') {
-    await refreshAfterPageChange(proposalId);
-    return;
-  }
-  if (resultType !== 'no-response' || kind === 'per-page-notifications') {
-    await mutate(getChangeProposalDetailKey(proposalId));
-  }
+const refreshDetail = async (proposalId: string): Promise<void> => {
+  await mutate(getChangeProposalDetailKey(proposalId));
 };
 
 const toFailure = (
-  kind: ActionKind,
+  action: 'decision' | 'per-page-notifications',
   result: DecisionActionResult,
-): DecisionFailure | null =>
-  result.type === 'done'
-    ? null
-    : {
-        action:
-          kind === 'per-page-notifications'
-            ? 'per-page-notifications'
-            : 'decision',
-        reason: result.type === 'refused' ? result.reason : 'no-response',
-      };
+): DecisionFailure | null => {
+  switch (result.type) {
+    case 'done':
+      return null;
+    case 'refused':
+      return { type: 'refused', action, reason: result.reason };
+    case 'no-response':
+      return { type: 'no-response' };
+  }
+};
 
 export const useProposalDecision = (proposalId: string): ProposalDecision => {
-  // Per proposal: the detail page keeps this hook mounted while it moves to
-  // another proposal, which an action still running on the first must not block.
-  const [busyIds, setBusyIds] = useState<readonly string[]>([]);
-  // A second click can arrive before the re-render that disables the buttons.
-  const busyIdsRef = useRef<readonly string[]>([]);
-  const [lastFailure, setLastFailure] = useState<{
-    readonly proposalId: string;
-    readonly failure: DecisionFailure;
-  } | null>(null);
+  const { isBusy, failure, run } = useProposalAction(
+    decisionStatesAtom,
+    proposalId,
+  );
 
-  const shownProposalIdRef = useRef(proposalId);
-  useEffect(() => {
-    shownProposalIdRef.current = proposalId;
-    setLastFailure(null);
-  }, [proposalId]);
-
-  const run = async (
-    kind: ActionKind,
-    send: () => Promise<DecisionActionResult>,
-  ): Promise<void> => {
-    if (busyIdsRef.current.includes(proposalId)) {
-      return;
-    }
-    const updateBusyIds = (ids: readonly string[]): void => {
-      busyIdsRef.current = ids;
-      setBusyIds(ids);
-    };
-
-    updateBusyIds([...busyIdsRef.current, proposalId]);
-    setLastFailure(null);
-    try {
-      const result = await send();
-      const failure = toFailure(kind, result);
-      if (failure != null && shownProposalIdRef.current === proposalId) {
-        setLastFailure({ proposalId, failure });
+  // Refreshes whatever the result: a refusal means the view is out of date, and
+  // without an answer only a refetch tells what core did.
+  const send = (
+    action: 'decision' | 'per-page-notifications',
+    request: () => Promise<DecisionActionResult>,
+    refresh: (id: string) => Promise<void> = refreshDetail,
+  ): Promise<void> =>
+    run(async (fail) => {
+      const newFailure = toFailure(action, await request());
+      if (newFailure != null) {
+        fail(newFailure);
       }
-      await refreshAfterAction(proposalId, kind, result.type);
-    } catch (err) {
-      logger.warn({ err }, 'Failed to refresh after a decision');
-    } finally {
-      updateBusyIds(busyIdsRef.current.filter((id) => id !== proposalId));
-    }
-  };
+      try {
+        await refresh(proposalId);
+      } catch (err) {
+        logger.warn({ err }, 'Failed to refresh after a decision');
+      }
+    });
 
   return {
-    isBusy: busyIds.includes(proposalId),
-    failure:
-      lastFailure?.proposalId === proposalId ? lastFailure.failure : null,
+    isBusy,
+    failure,
     approve: (target) =>
-      run('approve', () => approveOperations(proposalId, target)),
+      send(
+        'decision',
+        () => approveOperations(proposalId, target),
+        refreshAfterPageChange,
+      ),
     skip: (operationKeys) =>
-      run('skip', () => skipOperations(proposalId, operationKeys)),
-    discard: () => run('discard', () => discardProposal(proposalId)),
+      send('decision', () => skipOperations(proposalId, operationKeys)),
+    discard: () => send('decision', () => discardProposal(proposalId)),
     setPerPageNotifications: (enabled) =>
-      run('per-page-notifications', () =>
+      send('per-page-notifications', () =>
         setPerPageNotifications(proposalId, enabled),
       ),
   };

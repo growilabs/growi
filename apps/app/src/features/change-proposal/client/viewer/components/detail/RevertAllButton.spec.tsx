@@ -2,6 +2,7 @@
 
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { Provider } from 'jotai';
 
 import type {
   ChangeProposalView,
@@ -10,6 +11,7 @@ import type {
 } from '../../../../interfaces';
 import type { RevertActionResult } from '../../stores/proposal-actions';
 import { revertOperations } from '../../stores/proposal-actions';
+import { useRevertAll } from '../../stores/use-revert-all';
 import { RevertAllButton } from './RevertAllButton';
 
 const mocks = vi.hoisted(() => ({
@@ -83,6 +85,32 @@ const createProposal = (
   operations,
 });
 
+const Inner = ({
+  operations,
+}: {
+  readonly operations: readonly OperationView[];
+}) => {
+  const revertAll = useRevertAll('proposal-1');
+  return (
+    <>
+      <RevertAllButton
+        proposal={createProposal(operations)}
+        revertAll={revertAll}
+      />
+      <output data-testid="last-run">
+        {JSON.stringify(revertAll.lastRun)}
+      </output>
+    </>
+  );
+};
+const Subject = (props: { readonly operations: readonly OperationView[] }) => (
+  <Provider>
+    <Inner {...props} />
+  </Provider>
+);
+const getLastRun = (): unknown =>
+  JSON.parse(screen.getByTestId('last-run').textContent ?? '');
+
 const result: RevertResult = {
   revertProposalId: 'revert-1',
   operations: [{ key: 'op-edit', outcome: 'reverted' }],
@@ -108,47 +136,25 @@ describe('RevertAllButton', () => {
 
   describe('visibility', () => {
     it('is hidden when no operation is revertible', () => {
-      render(
-        <RevertAllButton
-          proposal={createProposal([notRevertible, noJudgement])}
-          onReverted={vi.fn()}
-        />,
-      );
+      render(<Subject operations={[notRevertible, noJudgement]} />);
       expect(screen.queryByRole('button', { name: BUTTON })).toBeNull();
     });
 
     it('is hidden from a guest', () => {
       mocks.useIsGuestUser.mockReturnValue(true);
-      render(
-        <RevertAllButton
-          proposal={createProposal([revertibleEdit])}
-          onReverted={vi.fn()}
-        />,
-      );
+      render(<Subject operations={[revertibleEdit]} />);
       expect(screen.queryByRole('button', { name: BUTTON })).toBeNull();
     });
 
     it('is hidden from a read-only user', () => {
       mocks.useIsReadOnlyUser.mockReturnValue(true);
-      render(
-        <RevertAllButton
-          proposal={createProposal([revertibleEdit])}
-          onReverted={vi.fn()}
-        />,
-      );
+      render(<Subject operations={[revertibleEdit]} />);
       expect(screen.queryByRole('button', { name: BUTTON })).toBeNull();
     });
 
     it('is shown when other operations are not revertible or carry no judgement', () => {
       render(
-        <RevertAllButton
-          proposal={createProposal([
-            notRevertible,
-            noJudgement,
-            revertibleEdit,
-          ])}
-          onReverted={vi.fn()}
-        />,
+        <Subject operations={[notRevertible, noJudgement, revertibleEdit]} />,
       );
       expect(screen.getByRole('button', { name: BUTTON })).toBeTruthy();
     });
@@ -158,14 +164,13 @@ describe('RevertAllButton', () => {
     it('lists the paths of only the revertible operations', async () => {
       const user = userEvent.setup();
       render(
-        <RevertAllButton
-          proposal={createProposal([
+        <Subject
+          operations={[
             revertibleEdit,
             notRevertible,
             revertibleCreate,
             revertibleMove,
-          ])}
-          onReverted={vi.fn()}
+          ]}
         />,
       );
       await user.click(screen.getByRole('button', { name: BUTTON }));
@@ -180,12 +185,7 @@ describe('RevertAllButton', () => {
 
     it('sends nothing when the viewer cancels', async () => {
       const user = userEvent.setup();
-      render(
-        <RevertAllButton
-          proposal={createProposal([revertibleEdit])}
-          onReverted={vi.fn()}
-        />,
-      );
+      render(<Subject operations={[revertibleEdit]} />);
       await user.click(screen.getByRole('button', { name: BUTTON }));
       await user.click(await screen.findByRole('button', { name: 'Cancel' }));
 
@@ -194,22 +194,33 @@ describe('RevertAllButton', () => {
       });
       expect(revertOperations).not.toHaveBeenCalled();
     });
+
+    it('keeps the paths while the dialog fades out, and sends nothing from there', async () => {
+      const user = userEvent.setup();
+      render(<Subject operations={[revertibleEdit]} />);
+      await user.click(screen.getByRole('button', { name: BUTTON }));
+      const submit = await screen.findByRole('button', { name: SUBMIT });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+      expect(screen.getByText('/edited')).toBeTruthy();
+      fireEvent.click(submit);
+      expect(revertOperations).not.toHaveBeenCalled();
+    });
   });
 
   describe('sending', () => {
-    it('sends the keys of only the revertible operations and hands over the result', async () => {
+    it('sends the keys of only the revertible operations and keeps the result', async () => {
       vi.mocked(revertOperations).mockResolvedValue({ type: 'done', result });
-      const onReverted = vi.fn();
       const user = userEvent.setup();
       render(
-        <RevertAllButton
-          proposal={createProposal([
+        <Subject
+          operations={[
             revertibleEdit,
             notRevertible,
             noJudgement,
             revertibleCreate,
-          ])}
-          onReverted={onReverted}
+          ]}
         />,
       );
       await user.click(screen.getByRole('button', { name: BUTTON }));
@@ -220,26 +231,23 @@ describe('RevertAllButton', () => {
         'op-edit',
         'op-create',
       ]);
-      await waitFor(() => expect(onReverted).toHaveBeenCalledTimes(1));
-      const [run] = onReverted.mock.calls[0];
-      expect(run.result).toBe(result);
-      expect(run.sentKeys).toEqual(['op-edit', 'op-create']);
-      expect(run.targets).toEqual([
-        { key: 'op-edit', path: '/edited' },
-        { key: 'op-create', path: '/created' },
-      ]);
+      await waitFor(() =>
+        expect(getLastRun()).toEqual({
+          result,
+          sentKeys: ['op-edit', 'op-create'],
+          targets: [
+            { key: 'op-edit', path: '/edited' },
+            { key: 'op-create', path: '/created' },
+          ],
+        }),
+      );
     });
 
     it('sends once and disables the buttons while sending', async () => {
       const pending = deferred();
       vi.mocked(revertOperations).mockReturnValue(pending.promise);
       const user = userEvent.setup();
-      render(
-        <RevertAllButton
-          proposal={createProposal([revertibleEdit])}
-          onReverted={vi.fn()}
-        />,
-      );
+      render(<Subject operations={[revertibleEdit]} />);
       await user.click(screen.getByRole('button', { name: BUTTON }));
       const submit = await screen.findByRole('button', { name: SUBMIT });
 
@@ -264,21 +272,15 @@ describe('RevertAllButton', () => {
     it.each<RevertActionResult>([
       { type: 'error' },
       { type: 'not-found' },
-    ])('shows an error and hands over nothing when the request ends with $type', async (outcome) => {
+    ])('shows an error and keeps no result when the request ends with $type', async (outcome) => {
       vi.mocked(revertOperations).mockResolvedValue(outcome);
-      const onReverted = vi.fn();
       const user = userEvent.setup();
-      render(
-        <RevertAllButton
-          proposal={createProposal([revertibleEdit])}
-          onReverted={onReverted}
-        />,
-      );
+      render(<Subject operations={[revertibleEdit]} />);
       await user.click(screen.getByRole('button', { name: BUTTON }));
       await user.click(await screen.findByRole('button', { name: SUBMIT }));
 
       expect(await screen.findByText(ERROR)).toBeTruthy();
-      expect(onReverted).not.toHaveBeenCalled();
+      expect(getLastRun()).toBeNull();
     });
   });
 });
