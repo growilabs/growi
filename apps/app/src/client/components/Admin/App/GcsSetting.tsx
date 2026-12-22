@@ -3,17 +3,13 @@ import { useTranslation } from 'next-i18next';
 import type { UseFormRegister } from 'react-hook-form';
 
 import type { FileUploadFormValues } from './FileUploadSetting.types';
-import { RelayModeFixedNotice } from './RelayModeFixedNotice';
 
 export type GcsSettingMoleculeProps = {
   register: UseFormRegister<FileUploadFormValues>;
-  gcsReferenceFileWithRelayMode: boolean;
   gcsUseOnlyEnvVars: boolean;
-  relayModeUseOnlyEnvVars: boolean;
   envGcsApiKeyJsonPath?: string;
   envGcsBucket?: string;
   envGcsUploadNamespace?: string;
-  onChangeGcsReferenceFileWithRelayMode: (val: boolean) => void;
   isCloud: boolean;
 };
 
@@ -23,9 +19,7 @@ export const GcsSettingMolecule = (
   const { t } = useTranslation();
 
   const {
-    gcsReferenceFileWithRelayMode,
     gcsUseOnlyEnvVars,
-    relayModeUseOnlyEnvVars,
     envGcsApiKeyJsonPath,
     envGcsBucket,
     envGcsUploadNamespace,
@@ -34,60 +28,6 @@ export const GcsSettingMolecule = (
 
   return (
     <>
-      <RelayModeFixedNotice show={relayModeUseOnlyEnvVars} isCloud={isCloud} />
-      <div className="row my-3">
-        <span className="text-start text-md-end col-md-3 col-form-label">
-          {t('admin:app_setting.file_delivery_method')}
-        </span>
-
-        <div className="col-md-6">
-          <div className="dropdown">
-            <button
-              className="btn btn-outline-secondary dropdown-toggle"
-              type="button"
-              id="ddGcsReferenceFileWithRelayMode"
-              data-bs-toggle="dropdown"
-              aria-haspopup="true"
-              aria-expanded="true"
-              disabled={relayModeUseOnlyEnvVars}
-            >
-              {gcsReferenceFileWithRelayMode &&
-                t('admin:app_setting.file_delivery_method_relay')}
-              {!gcsReferenceFileWithRelayMode &&
-                t('admin:app_setting.file_delivery_method_redirect')}
-            </button>
-            <div className="dropdown-menu">
-              <button
-                className="dropdown-item"
-                type="button"
-                disabled={relayModeUseOnlyEnvVars}
-                onClick={() => {
-                  props.onChangeGcsReferenceFileWithRelayMode(true);
-                }}
-              >
-                {t('admin:app_setting.file_delivery_method_relay')}
-              </button>
-              <button
-                className="dropdown-item"
-                type="button"
-                disabled={relayModeUseOnlyEnvVars}
-                onClick={() => {
-                  props.onChangeGcsReferenceFileWithRelayMode(false);
-                }}
-              >
-                {t('admin:app_setting.file_delivery_method_redirect')}
-              </button>
-            </div>
-
-            <p className="form-text text-muted small">
-              {t('admin:app_setting.file_delivery_method_redirect_info')}
-              <br />
-              {t('admin:app_setting.file_delivery_method_relay_info')}
-            </p>
-          </div>
-        </div>
-      </div>
-
       {gcsUseOnlyEnvVars &&
         (isCloud ? (
           <p className="alert alert-info">

@@ -4,19 +4,15 @@ import type { UseFormRegister } from 'react-hook-form';
 
 import type { FileUploadFormValues } from './FileUploadSetting.types';
 import MaskedInput from './MaskedInput';
-import { RelayModeFixedNotice } from './RelayModeFixedNotice';
 
 export type AzureSettingMoleculeProps = {
   register: UseFormRegister<FileUploadFormValues>;
-  azureReferenceFileWithRelayMode: boolean;
   azureUseOnlyEnvVars: boolean;
-  relayModeUseOnlyEnvVars: boolean;
   envAzureTenantId?: string;
   envAzureClientId?: string;
   envAzureClientSecret?: string;
   envAzureStorageAccountName?: string;
   envAzureStorageContainerName?: string;
-  onChangeAzureReferenceFileWithRelayMode: (val: boolean) => void;
   isCloud: boolean;
 };
 
@@ -26,9 +22,7 @@ export const AzureSettingMolecule = (
   const { t } = useTranslation();
 
   const {
-    azureReferenceFileWithRelayMode,
     azureUseOnlyEnvVars,
-    relayModeUseOnlyEnvVars,
     envAzureTenantId,
     envAzureClientId,
     envAzureClientSecret,
@@ -39,60 +33,6 @@ export const AzureSettingMolecule = (
 
   return (
     <>
-      <RelayModeFixedNotice show={relayModeUseOnlyEnvVars} isCloud={isCloud} />
-      <div className="row form-group my-3">
-        <span className="text-left text-md-right col-md-3 col-form-label">
-          {t('admin:app_setting.file_delivery_method')}
-        </span>
-
-        <div className="col-md-6">
-          <div className="dropdown">
-            <button
-              className="btn btn-outline-secondary dropdown-toggle"
-              type="button"
-              id="ddAzureReferenceFileWithRelayMode"
-              data-bs-toggle="dropdown"
-              aria-haspopup="true"
-              aria-expanded="true"
-              disabled={relayModeUseOnlyEnvVars}
-            >
-              {azureReferenceFileWithRelayMode &&
-                t('admin:app_setting.file_delivery_method_relay')}
-              {!azureReferenceFileWithRelayMode &&
-                t('admin:app_setting.file_delivery_method_redirect')}
-            </button>
-            <div className="dropdown-menu">
-              <button
-                className="dropdown-item"
-                disabled={relayModeUseOnlyEnvVars}
-                type="button"
-                onClick={() => {
-                  props.onChangeAzureReferenceFileWithRelayMode(true);
-                }}
-              >
-                {t('admin:app_setting.file_delivery_method_relay')}
-              </button>
-              <button
-                className="dropdown-item"
-                disabled={relayModeUseOnlyEnvVars}
-                type="button"
-                onClick={() => {
-                  props.onChangeAzureReferenceFileWithRelayMode(false);
-                }}
-              >
-                {t('admin:app_setting.file_delivery_method_redirect')}
-              </button>
-            </div>
-
-            <p className="form-text text-muted small">
-              {t('admin:app_setting.file_delivery_method_redirect_info')}
-              <br />
-              {t('admin:app_setting.file_delivery_method_relay_info')}
-            </p>
-          </div>
-        </div>
-      </div>
-
       {azureUseOnlyEnvVars &&
         (isCloud ? (
           <p className="alert alert-info">

@@ -19,7 +19,6 @@
 - GROWI.cloud の app 詳細画面、brigade の変更、DB の値の移行。
 - 署名付き URL の有効期間の扱いの変更（ストレージ固定フラグの対象に残す）。
 - 配信方式の環境変数を 1 本にまとめること。
-- 3 つのストレージの設定コンポーネントにある、配信方式のドロップダウンの重複をまとめること。
 
 ## Boundary Commitments
 
@@ -77,8 +76,8 @@ graph TB
     subgraph AdminUI
         Hook[useFileUploadSettings]
         Form[FileUploadSetting]
+        Method[FileDeliveryMethodField]
         Storage[Aws Gcs Azure Setting]
-        Notice[RelayModeFixedNotice]
     end
     Uploader[file uploader determineResponseMode]
 
@@ -88,13 +87,14 @@ graph TB
     CM --> Get
     Get --> Hook
     Hook --> Form
+    Form --> Method
     Form --> Storage
-    Storage --> Notice
     Form --> Put
 ```
 
 - 配信方式固定フラグも、ストレージ固定フラグも、同じ `ENV_ONLY_GROUPS` の仕組みで解決する。2 本のフラグは別々のグループの制御キーなので、互いに影響しない（2.1〜2.3）。
 - `Uploader` は変更しない。
+- 管理画面でも、配信方式を接続設定から分ける。配信方式の欄はストレージごとの設定コンポーネントの外に 1 つだけ置き、接続設定のコンポーネントは配信方式を知らない。固定の理由を示す注意書きは、それぞれが固定する欄のそばに出る。
 
 ### Technology Stack
 
@@ -108,8 +108,9 @@ graph TB
 
 ### New Files
 
-- `apps/app/src/client/components/Admin/App/RelayModeFixedNotice.tsx` — 配信方式固定フラグが有効なときの注意書き。AWS・GCS・Azure の 3 つの設定コンポーネントが使う。GROWI.cloud かどうかで文言を切り替える。
-- `apps/app/src/client/components/Admin/App/RelayModeFixedNotice.spec.tsx` — 注意書きの表示のテスト。
+- `apps/app/src/client/components/Admin/App/FileDeliveryMethodField.tsx` — 配信方式の欄。選択、説明、固定中の注意書きを受け持つ。どのストレージのものかは知らない。
+- `apps/app/src/client/components/Admin/App/relay-mode-field-names.ts` — ストレージの種類から、配信方式のフォーム項目名を引く対応表。欄の表示と保存の両方が使う。
+- `FileDeliveryMethodField.spec.tsx`、`FileUploadSetting.delivery-method.spec.tsx`（フォーム全体での表示と、保存で送る内容）、`apps/app/src/server/routes/apiv3/app-settings/relay-mode-lock-setting.integ.ts`。
 
 ### Modified Files
 
@@ -118,12 +119,12 @@ graph TB
 - `apps/app/src/server/routes/apiv3/app-settings/index.ts` — GET の応答に `useOnlyEnvVarsForRelayMode` を足し、OpenAPI の `AppSettingParams` に同じフィールドを足す。
 - `apps/app/src/interfaces/res/admin/app-settings.ts` — 応答の型に `useOnlyEnvVarsForRelayMode: boolean` を足す。
 - `apps/app/src/client/components/Admin/App/FileUploadSetting.types.ts` — フォームのデータ型に `relayModeUseOnlyEnvVars: boolean` を足す。
-- `apps/app/src/client/components/Admin/App/useFileUploadSettings.ts` — GET の応答から `relayModeUseOnlyEnvVars` を入れる。
-- `apps/app/src/client/components/Admin/App/FileUploadSetting.tsx` — 3 つの設定コンポーネントに `relayModeUseOnlyEnvVars` を渡す。AWS には、GCS・Azure にすでに渡している `isCloud` も渡す。
-- `apps/app/src/client/components/Admin/App/AwsSetting.tsx` / `GcsSetting.tsx` / `AzureSetting.tsx` — 配信方式のドロップダウンの `disabled` を、ストレージ固定フラグではなく `relayModeUseOnlyEnvVars` で決める。配信方式の行の上に `RelayModeFixedNotice` を置く。接続設定の入力欄の `readOnly` とストレージ固定フラグの注意書きの条件は変えない（`AwsSetting.tsx` の注意書きは配信方式の行の下へ移す）。
+- `apps/app/src/client/components/Admin/App/useFileUploadSettings.ts` — GET の応答から `relayModeUseOnlyEnvVars` を入れる。配信方式は、変えたとき（`dirtyFields`）だけ送る。
+- `apps/app/src/client/components/Admin/App/FileUploadSetting.tsx` — 選択中のストレージに配信方式があれば `FileDeliveryMethodField` を 1 つ置く。
+- `apps/app/src/client/components/Admin/App/AwsSetting.tsx` / `GcsSetting.tsx` / `AzureSetting.tsx` — 配信方式の欄を取り除き、接続設定だけにする。
 - `apps/app/public/static/locales/{en_US,ja_JP,fr_FR,ko_KR,zh_CN}/admin.json` — `app_setting` に `file_delivery_method_note_for_the_only_env_option_cloud` を足す。
 - `docs/storage-env-only.md` — 各ストレージのフラグの対象から配信方式の環境変数を外し、配信方式固定フラグの節と、動きの変化の注意を足す。
-- 既存テスト（Testing Strategy を参照）: `config-definition.spec.ts`、`config-manager.spec.ts`、`storage-env-only.spec.ts`、`env-only-storage.spec.ts`、`GcsSetting.spec.tsx`、`StorageSettings.spec.tsx`、`FileUploadSetting.spec.tsx`（データ型の項目追加）、`useFileUploadSettings.env-only.spec.tsx`。
+- 既存テスト（Testing Strategy を参照）: `config-definition.spec.ts`、`config-manager.spec.ts`、`storage-env-only.spec.ts`、`env-only-storage.spec.ts`、`StorageSettings.spec.tsx`（接続設定だけを確かめる）、`GcsSetting.spec.tsx`（配信方式だけのテストだったので削除）、`useFileUploadSettings.env-only.spec.tsx`。
 
 ## System Flows
 
@@ -131,21 +132,21 @@ graph TB
 
 ```mermaid
 flowchart TD
-    Start[PUT file upload setting] --> Storage{selected storage locked}
+    Start[PUT file upload setting] --> Lock{relay mode locked and relay value in request}
+    Lock -- yes --> Refuse[409 and save nothing]
+    Lock -- no --> Storage{selected storage locked}
     Storage -- yes --> TypeOnly[save fileUploadType only]
     Storage -- no --> Conn[save connection settings without relay mode]
-    TypeOnly --> Relay
-    Conn --> Relay{relay mode locked or storage has no relay mode}
-    Relay -- yes --> Skip[do not write relay mode]
-    Relay -- no --> Field{relay field present in request}
-    Field -- no --> Skip
+    TypeOnly --> Field{selected storage has relay mode and request has its value}
+    Conn --> Field
+    Field -- no --> Resp[respond with resolved settings]
     Field -- yes --> Write[write relay mode of selected storage]
-    Skip --> Resp[respond with resolved settings]
     Write --> Resp
 ```
 
+- リクエストの検証や保存より前に、固定中の配信方式の変更を断るので、断ったときは何も保存されていない。
 - 接続設定の保存に失敗したら、今までどおりその時点でエラーを返し、配信方式は書かない。
-- 「storage has no relay mode」はローカルと GridFS。
+- ローカルと GridFS には配信方式が無い。
 
 ## Requirements Traceability
 
@@ -159,16 +160,17 @@ flowchart TD
 | 2.1 | ストレージ固定でも配信方式は DB 優先 | ConfigDefinition | 各ストレージのグループから外す | — |
 | 2.2 | ストレージ固定は接続設定を今までどおり固定 | ConfigDefinition | 各ストレージのグループ | — |
 | 2.3 | 配信方式固定でも接続設定は DB 優先 | ConfigDefinition | 別グループ | — |
-| 3.1 | 固定中はドロップダウン操作不可・実際の値を表示 | StorageSettingComponents, SettingsAppSettingsRoute | `useOnlyEnvVarsForRelayMode`, `relayModeUseOnlyEnvVars` | — |
-| 3.2 | 固定中の注意書き（GROWI.cloud 以外） | RelayModeFixedNotice | `fixed_by_env_var` | — |
-| 3.3 | 固定していなければ操作可能 | StorageSettingComponents | `relayModeUseOnlyEnvVars` | — |
+| 3.1 | 固定中はドロップダウン操作不可・実際の値を表示 | FileDeliveryMethodField, SettingsAppSettingsRoute | `useOnlyEnvVarsForRelayMode`, `relayModeUseOnlyEnvVars` | — |
+| 3.2 | 固定中の注意書き（GROWI.cloud 以外） | FileDeliveryMethodField | `fixed_by_env_var` | — |
+| 3.3 | 固定していなければ操作可能 | FileDeliveryMethodField | `relayModeUseOnlyEnvVars` | — |
 | 3.4 | 接続設定は今までどおり編集可能 | StorageSettingComponents | `*UseOnlyEnvVars`（既存） | — |
-| 3.5 | 固定中の注意書き（GROWI.cloud） | RelayModeFixedNotice | `file_delivery_method_note_for_the_only_env_option_cloud` | — |
+| 3.5 | 固定中の注意書き（GROWI.cloud） | FileDeliveryMethodField | `file_delivery_method_note_for_the_only_env_option_cloud` | — |
 | 4.1 | 固定中は DB に書かない | FileUploadSettingRoute | 保存フロー | 保存フロー |
 | 4.2 | 接続設定は今までどおり保存 | FileUploadSettingRoute | 保存フロー | 保存フロー |
-| 4.3 | 送られても無視し、失敗させない | FileUploadSettingRoute | 保存フロー | 保存フロー |
+| 4.3 | 送られたら断り、何も保存しない | FileUploadSettingRoute | 409 `config_locked_by_env_vars` | 保存フロー |
 | 4.4 | 固定していなければストレージ固定に関係なく保存 | FileUploadSettingRoute | `RELAY_MODE_FIELDS` | 保存フロー |
 | 4.5 | 応答は実際の値 | FileUploadSettingRoute（既存の応答） | `getConfig()` で読み直す | 保存フロー |
+| 4.6 | 変えていない配信方式は送らない | UseFileUploadSettings | `RELAY_MODE_FIELD_NAMES`, `dirtyFields` | — |
 | 5.1 | ドキュメントに新フラグ | Docs | `docs/storage-env-only.md` | — |
 | 5.2 | ストレージ固定の対象に配信方式を含めない | Docs | `docs/storage-env-only.md` | — |
 | 5.3 | リリースノートに動きの変化 | ReleaseNote | PR 本文の「Release note」節 | — |
@@ -180,8 +182,9 @@ flowchart TD
 | ConfigDefinition | Config | 配信方式固定フラグとグループの定義 | 1.1, 1.2, 1.4, 2.1〜2.3 | ConfigManager（P0） | State |
 | FileUploadSettingRoute | API | 配信方式を書くかどうかの判断 | 1.5, 4.1〜4.5 | ConfigManager（P0） | API |
 | SettingsAppSettingsRoute | API | 配信方式固定フラグを返す | 3.1, 3.3 | ConfigManager（P0） | API |
-| StorageSettingComponents | Admin UI | ドロップダウンの操作可否 | 3.1, 3.3, 3.4 | useFileUploadSettings（P0） | State |
-| RelayModeFixedNotice | Admin UI | 固定中の注意書き | 3.2, 3.5 | i18n（P0） | — |
+| FileDeliveryMethodField | Admin UI | 配信方式の選択と、固定中の注意書き | 3.1, 3.2, 3.3, 3.5 | i18n（P0） | State |
+| UseFileUploadSettings | Admin UI | フラグをフォームに渡し、変えた配信方式だけを送る | 3.1, 4.6 | GET / PUT（P0） | State |
+| StorageSettingComponents | Admin UI | 接続設定だけを扱う | 3.4 | — | — |
 | Docs / ReleaseNote | Docs | 新フラグと動きの変化の記載 | 5.1〜5.3 | — | — |
 
 ### Config
@@ -248,8 +251,8 @@ const RELAY_MODE_FIELDS = [
 ] as const;
 ```
 
-- 書く条件: 選択中のストレージが `RELAY_MODE_FIELDS` にあり、`env:useOnlyEnvVars:app:fileUploadRelayMode` が無効で、リクエストの該当フィールドに値がある（`null` でも `undefined` でもない。リクエストの検証は `null` を通すため、両方を除く）。
-- 配信方式固定フラグが有効なら、リクエストに値があっても書かず、エラーにもしない（4.3）。DB の既存の値は残る（1.5、4.1）。
+- 書く条件: 選択中のストレージが `RELAY_MODE_FIELDS` にあり、リクエストの該当フィールドに値がある（`null` でも `undefined` でもない。リクエストの検証は `null` を通すため、両方を除く）。
+- 配信方式固定フラグが有効なときに、3 つのどれかの配信方式の値がリクエストにあれば、409 `config_locked_by_env_vars` を返して何も保存しない（4.3）。`addActivity` のあと、検証の前に置くミドルウェアで断る（監査に残り、本文は検証も保存もされない）。`index.ts` の `refuseAllowedHostsWhilePinnedByEnvVars` と同じ形。DB の既存の値は残る（1.5、4.1）。
 - 応答は今までどおり `getConfig()` で読み直した値を返す（4.5）。
 
 **Contracts**: API [x]
@@ -258,11 +261,11 @@ const RELAY_MODE_FIELDS = [
 
 | Method | Endpoint | Request | Response | Errors |
 |--------|----------|---------|----------|--------|
-| PUT | `/_api/v3/app-settings/file-upload-setting` | 変更なし（`*ReferenceFileWithRelayMode` を含む既存のフィールド） | 変更なし（`responseParams`） | 変更なし（`update-fileUploadType-failed`） |
+| PUT | `/_api/v3/app-settings/file-upload-setting` | 変更なし（`*ReferenceFileWithRelayMode` を含む既存のフィールド） | 変更なし（`responseParams`） | `update-fileUploadType-failed`（変更なし）、409 `config_locked_by_env_vars` |
 
 **Implementation Notes**
 
-- 今までは、リクエストに配信方式が無くても `undefined` で上書きしていた。分けて書くときは、値が無ければ書かない。管理画面は常に値を送るので、画面からの操作では動きは変わらない。
+- 今までは、リクエストに配信方式が無くても `undefined` で上書きしていた。分けて書くときは、値が無ければ書かない。管理画面は、管理者が変えたときだけ値を送る（4.6）。
 - 配信方式は、接続設定とは別に `updateConfig()` で書く。接続設定の保存に失敗したら、その時点で今までどおりエラーを返すので、配信方式だけが書かれることはない。
 
 #### SettingsAppSettingsRoute（`index.ts` の GET）
@@ -279,37 +282,40 @@ const RELAY_MODE_FIELDS = [
 
 ### Admin UI
 
-#### StorageSettingComponents（`AwsSetting.tsx` / `GcsSetting.tsx` / `AzureSetting.tsx`）
+#### FileDeliveryMethodField（新規）
 
 | Field | Detail |
 |-------|--------|
-| Intent | 配信方式のドロップダウンの操作可否を、配信方式固定フラグで決める |
-| Requirements | 3.1, 3.3, 3.4 |
-
-- 3 つのコンポーネントの props に `relayModeUseOnlyEnvVars: boolean` を足す。`AwsSetting` には `isCloud: boolean` も足す（GCS・Azure にはすでにある）。
-- 配信方式のドロップダウンのボタンと項目の `disabled` を `relayModeUseOnlyEnvVars` で決める（今は `*UseOnlyEnvVars`）。
-- 配信方式の行の直前に `<RelayModeFixedNotice show={relayModeUseOnlyEnvVars} isCloud={isCloud} />` を置く。
-- 接続設定の入力欄の `readOnly` と、ストレージ固定フラグの注意書きは今までどおり `*UseOnlyEnvVars` で決める（3.4）。`AwsSetting` ではこの注意書きが配信方式の行の上にあり、配信方式まで固定されているように読めるので、GCS・Azure と同じく配信方式の行の下（接続設定の直前）に移す。
-- データの流れ: `useFileUploadSettings` が GET の `useOnlyEnvVarsForRelayMode` を `relayModeUseOnlyEnvVars` としてフォームに入れ（`FileUploadSetting.types.ts` に追加）、`FileUploadSetting.tsx` が 3 つのコンポーネントに渡す。
-
-#### RelayModeFixedNotice（新規）
-
-| Field | Detail |
-|-------|--------|
-| Intent | 配信方式を変えられない理由（GROWI.cloud では変更できる場所）を表示する |
-| Requirements | 3.2, 3.5 |
+| Intent | 配信方式を選ぶ欄。固定中は選べなくし、その理由（GROWI.cloud では変更できる場所）を示す |
+| Requirements | 3.1, 3.2, 3.3, 3.5 |
 
 ```typescript
-type RelayModeFixedNoticeProps = {
-  readonly show: boolean;
+type FileDeliveryMethodFieldProps = {
+  readonly isRelayMode: boolean;
+  readonly onChange: (isRelayMode: boolean) => void;
+  readonly isFixedByEnvVar: boolean;
   readonly isCloud: boolean;
 };
 ```
 
-- `show` が偽なら何も描かない。真なら、既存のストレージ固定フラグの注意書きと同じ `alert alert-info` の見た目で、次のどちらかを表示する。
-    - `isCloud` が偽: `t('admin:app_setting.fixed_by_env_var', { envKey: 'FILE_UPLOAD_USES_ONLY_ENV_VARS_FOR_RELAY_MODE', envVar: 'true' })`。
-    - `isCloud` が真: `t('admin:app_setting.file_delivery_method_note_for_the_only_env_option_cloud')`。日本語は「ファイルの配信方法は GROWI.cloud の管理画面から変更できます」。GCS・Azure の接続設定の注意書き（`note_for_the_only_env_option_cloud` など）と同じ言い回しにし、HTML を差し込まずに表示する。
-- 3 つのコンポーネントで同じ注意書きを出すため、HTML を差し込む表示（`dangerouslySetInnerHTML` と biome の抑制コメント）を 1 か所にまとめる目的で作る。
+- 注意書きは欄の中に出す。行の見出し「ファイルの配信方法」が対象を示すので、注意書きの文に対象を足す必要がない。
+    - GROWI.cloud 以外: `t('admin:app_setting.fixed_by_env_var', { envKey: 'FILE_UPLOAD_USES_ONLY_ENV_VARS_FOR_RELAY_MODE', envVar: 'true' })`。
+    - GROWI.cloud: `t('admin:app_setting.file_delivery_method_note_for_the_only_env_option_cloud')`。日本語は「ファイルの配信方法は GROWI.cloud の管理画面から変更できます」。HTML を差し込まずに表示する。
+- `FileUploadSetting.tsx` が、`RELAY_MODE_FIELD_NAMES` で選択中のストレージの項目名を引き、接続設定のコンポーネントの前に 1 つ置く。
+
+#### UseFileUploadSettings（`useFileUploadSettings.ts`）
+
+| Field | Detail |
+|-------|--------|
+| Intent | 配信方式固定フラグをフォームのデータに入れ、変えた配信方式だけを保存のリクエストに含める |
+| Requirements | 3.1, 4.6 |
+
+- GET の `useOnlyEnvVarsForRelayMode` を `relayModeUseOnlyEnvVars` として持つ。応答に無ければ無効として扱う。
+- 配信方式は `dirtyFields` にあるときだけ送る（秘密情報の項目と同じ扱い）。触っていない値を送ると、環境変数から来ている値が DB に保存され、以後は環境変数を変えても効かなくなる。
+
+#### StorageSettingComponents（`AwsSetting.tsx` / `GcsSetting.tsx` / `AzureSetting.tsx`）
+
+- 接続設定だけを扱う。入力欄の `readOnly` とストレージ固定フラグの注意書きは、今までどおり `*UseOnlyEnvVars` で決める（3.4）。
 
 ## Data Models
 
@@ -317,7 +323,7 @@ DB のスキーマは変えない。配信方式の値は今までどおり `con
 
 ## Error Handling
 
-- 新しいエラーは足さない。配信方式固定中に送られた配信方式の値は、エラーにせず無視する（4.3）。
+- 配信方式固定中に配信方式の値が送られたら、409 `config_locked_by_env_vars` を返す（4.3）。画面を開いたあとにフラグが有効になった場合も、保存されていない変更が成功と表示されることはない。
 - 接続設定の保存エラーは今までどおり `update-fileUploadType-failed` を返す。
 
 ## Migration & Rollout
@@ -355,15 +361,16 @@ To keep the delivery method fixed by `S3_REFERENCE_FILE_WITH_RELAY_MODE`, `GCS_R
 ### API Tests
 
 - `env-only-storage.spec.ts`（実際の Express ルーターを使う既存のテスト）:
-    - 配信方式固定フラグ有効で保存すると、3 つのストレージのどれでも配信方式が DB に書かれず、ほかの設定は保存され、応答は成功（4.1、4.2、4.3）。
+    - 配信方式固定フラグ有効で保存すると、3 つのストレージのどれでも配信方式の値があれば 409 で何も保存されず（4.1、4.3）、値が無いか `null` ならほかの設定が保存される（4.2）。
     - 配信方式固定フラグ無効・ストレージ固定フラグ有効で保存すると、配信方式だけが書かれ、接続設定は書かれない（4.4）。
     - 配信方式固定フラグ有効で保存した応答の配信方式が、環境変数の値になる（4.5）。
       - リクエストに配信方式が無いとき、または `null` のとき、DB の値を上書きしない。
 
 ### Component Tests
 
-- `GcsSetting.spec.tsx`・`StorageSettings.spec.tsx`: ドロップダウンが `relayModeUseOnlyEnvVars` で操作不可になり、ストレージ固定フラグだけが有効なときは操作できる（3.1、3.3）。配信方式固定フラグ有効・ストレージ固定フラグ無効で、接続設定の入力欄が編集できる（3.4）。
-- `RelayModeFixedNotice.spec.tsx`: `show` が真のときだけ注意書きが出る。GROWI.cloud 以外では環境変数名を含み（3.2）、GROWI.cloud では専用の文言になり環境変数名を含まない（3.5）。
+- `FileDeliveryMethodField.spec.tsx`: 固定中は選べず、今の方式を示す（3.1）。固定していなければ選べる（3.3）。注意書きは固定中だけ出て、GROWI.cloud 以外では環境変数名を含み（3.2）、GROWI.cloud では含まない（3.5）。
+- `FileUploadSetting.delivery-method.spec.tsx`（API クライアントだけを置き換え、実際のフォームとフックを使う）: 選択中のストレージの配信方式を示す。変えていなければ送らず、変えたら 1 回だけ送る（4.6）。サーバーが断ったら成功と表示しない（4.3）。固定中も接続設定は保存できる（3.4）。
+- `StorageSettings.spec.tsx`: 接続設定はストレージ固定フラグだけで読み取り専用になる（3.4）。
 - `useFileUploadSettings.env-only.spec.tsx`: GET の `useOnlyEnvVarsForRelayMode` がフォームの `relayModeUseOnlyEnvVars` に入る（3.1）。
 
 ### Documentation Check

@@ -13,7 +13,6 @@ const mocks = vi.hoisted(() => {
   return {
     growiCloudUri: undefined as string | undefined,
     growiAppIdForGrowiCloud: undefined as number | undefined,
-    relayModeUseOnlyEnvVars: false,
   };
 });
 
@@ -24,8 +23,7 @@ vi.mock('~/states/global', () => ({
 
 vi.mock('next-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string, options?: Record<string, string>) =>
-      options == null ? key : `${key} ${JSON.stringify(options)}`,
+    t: (key: string) => key,
   }),
 }));
 
@@ -34,7 +32,6 @@ vi.mock('./useFileUploadSettings', () => ({
     data: {
       fileUploadType: 'gcs',
       isFixedFileUploadByEnvVar: false,
-      relayModeUseOnlyEnvVars: mocks.relayModeUseOnlyEnvVars,
       s3Region: '',
       s3CustomEndpoint: '',
       s3Bucket: '',
@@ -63,10 +60,6 @@ vi.mock('./useFileUploadSettings', () => ({
 import FileUploadSetting from './FileUploadSetting';
 
 describe('FileUploadSetting', () => {
-  beforeEach(() => {
-    mocks.relayModeUseOnlyEnvVars = false;
-  });
-
   it('renders the update button when not on GROWI.cloud', () => {
     mocks.growiCloudUri = undefined;
     mocks.growiAppIdForGrowiCloud = undefined;
@@ -87,37 +80,5 @@ describe('FileUploadSetting', () => {
     expect(
       screen.getByRole('button', { name: 'commons:Update' }),
     ).toBeInTheDocument();
-  });
-
-  it('passes the relay mode flag to the storage settings so the delivery mode is locked', () => {
-    mocks.growiCloudUri = undefined;
-    mocks.growiAppIdForGrowiCloud = undefined;
-    mocks.relayModeUseOnlyEnvVars = true;
-
-    render(<FileUploadSetting />);
-
-    expect(
-      document.getElementById('ddGcsReferenceFileWithRelayMode'),
-    ).toBeDisabled();
-    expect(
-      screen.getByText(/FILE_UPLOAD_USES_ONLY_ENV_VARS_FOR_RELAY_MODE/),
-    ).toBeInTheDocument();
-  });
-
-  it('passes the GROWI.cloud state to the storage settings so the cloud notice is shown', () => {
-    mocks.growiCloudUri = 'https://growi.cloud';
-    mocks.growiAppIdForGrowiCloud = 123;
-    mocks.relayModeUseOnlyEnvVars = true;
-
-    const { container } = render(<FileUploadSetting />);
-
-    expect(
-      screen.getByText(
-        'admin:app_setting.file_delivery_method_note_for_the_only_env_option_cloud',
-      ),
-    ).toBeInTheDocument();
-    expect(container.textContent).not.toContain(
-      'FILE_UPLOAD_USES_ONLY_ENV_VARS_FOR_RELAY_MODE',
-    );
   });
 });

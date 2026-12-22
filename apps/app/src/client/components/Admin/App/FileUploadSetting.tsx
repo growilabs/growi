@@ -1,7 +1,7 @@
 import type { JSX } from 'react';
 import { useCallback } from 'react';
 import { useTranslation } from 'next-i18next';
-import { useController, useForm } from 'react-hook-form';
+import { Controller, useController, useForm } from 'react-hook-form';
 
 import { toastError, toastSuccess } from '~/client/util/toastr';
 import { FileUploadType } from '~/interfaces/file-uploader';
@@ -10,8 +10,10 @@ import { useGrowiAppIdForGrowiCloud, useGrowiCloudUri } from '~/states/global';
 import AdminUpdateButtonRow from '../Common/AdminUpdateButtonRow';
 import { AwsSettingMolecule } from './AwsSetting';
 import { AzureSettingMolecule } from './AzureSetting';
+import { FileDeliveryMethodField } from './FileDeliveryMethodField';
 import type { FileUploadFormValues } from './FileUploadSetting.types';
 import { GcsSettingMolecule } from './GcsSetting';
+import { RELAY_MODE_FIELD_NAMES } from './relay-mode-field-names';
 import { useFileUploadSettings } from './useFileUploadSettings';
 
 const FileUploadSetting = (): JSX.Element => {
@@ -53,23 +55,8 @@ const FileUploadSetting = (): JSX.Element => {
     control,
   });
 
-  // Use controller for relay mode fields
-  const { field: s3RelayModeField } = useController({
-    name: 's3ReferenceFileWithRelayMode',
-    control,
-  });
-
-  const { field: gcsRelayModeField } = useController({
-    name: 'gcsReferenceFileWithRelayMode',
-    control,
-  });
-
-  const { field: azureRelayModeField } = useController({
-    name: 'azureReferenceFileWithRelayMode',
-    control,
-  });
-
   const fileUploadType = watch('fileUploadType');
+  const relayModeFieldName = RELAY_MODE_FIELD_NAMES[fileUploadType];
 
   const onSubmit = useCallback(
     async (formData: FileUploadFormValues) => {
@@ -171,27 +158,36 @@ const FileUploadSetting = (): JSX.Element => {
         )}
       </div>
 
+      {relayModeFieldName != null && (
+        <Controller
+          key={relayModeFieldName}
+          name={relayModeFieldName}
+          control={control}
+          render={({ field }) => (
+            <FileDeliveryMethodField
+              isRelayMode={field.value}
+              onChange={field.onChange}
+              isFixedByEnvVar={data.relayModeUseOnlyEnvVars}
+              isCloud={isCloud}
+            />
+          )}
+        />
+      )}
+
       {fileUploadType === 'aws' && (
         <AwsSettingMolecule
           register={register}
           awsUseOnlyEnvVars={data.awsUseOnlyEnvVars}
-          relayModeUseOnlyEnvVars={data.relayModeUseOnlyEnvVars}
-          isCloud={isCloud}
-          s3ReferenceFileWithRelayMode={s3RelayModeField.value}
-          onChangeS3ReferenceFileWithRelayMode={s3RelayModeField.onChange}
         />
       )}
 
       {fileUploadType === 'gcs' && (
         <GcsSettingMolecule
           register={register}
-          gcsReferenceFileWithRelayMode={gcsRelayModeField.value}
           gcsUseOnlyEnvVars={data.gcsUseOnlyEnvVars}
-          relayModeUseOnlyEnvVars={data.relayModeUseOnlyEnvVars}
           envGcsApiKeyJsonPath={data.envGcsApiKeyJsonPath}
           envGcsBucket={data.envGcsBucket}
           envGcsUploadNamespace={data.envGcsUploadNamespace}
-          onChangeGcsReferenceFileWithRelayMode={gcsRelayModeField.onChange}
           isCloud={isCloud}
         />
       )}
@@ -199,15 +195,12 @@ const FileUploadSetting = (): JSX.Element => {
       {fileUploadType === 'azure' && (
         <AzureSettingMolecule
           register={register}
-          azureReferenceFileWithRelayMode={azureRelayModeField.value}
           azureUseOnlyEnvVars={data.azureUseOnlyEnvVars}
-          relayModeUseOnlyEnvVars={data.relayModeUseOnlyEnvVars}
           envAzureTenantId={data.envAzureTenantId}
           envAzureClientId={data.envAzureClientId}
           envAzureClientSecret={data.envAzureClientSecret}
           envAzureStorageAccountName={data.envAzureStorageAccountName}
           envAzureStorageContainerName={data.envAzureStorageContainerName}
-          onChangeAzureReferenceFileWithRelayMode={azureRelayModeField.onChange}
           isCloud={isCloud}
         />
       )}

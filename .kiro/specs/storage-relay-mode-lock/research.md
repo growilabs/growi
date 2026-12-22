@@ -96,13 +96,15 @@ Discovery は light（既存の env-only の仕組みの拡張）。外部ライ
 - **配信方式固定フラグも `ENV_ONLY_GROUPS` のグループとして定義する**（Build vs Adopt: 既存の仕組みを使う）。設定の解決（`shouldUseEnvOnly`）、GET でフラグを返す流れ、画面で操作不可にする流れがすでにあり、グループを 1 つ足せば解決側の変更は要らない。配信方式専用の解決関数を作る案（gap 分析の Option B）は、env-only の仕組みが 2 系統になるので採らない。
 - **名前**: 設定キー `env:useOnlyEnvVars:app:fileUploadRelayMode`、環境変数 `FILE_UPLOAD_USES_ONLY_ENV_VARS_FOR_RELAY_MODE`。既存の `env:useOnlyEnvVars:app:fileUploadType` / `FILE_UPLOAD_USES_ONLY_ENV_VAR_FOR_FILE_UPLOAD_TYPE` と同じ並びに置く。対象が 3 つの環境変数なので `VARS`（複数形）にする。
 - **PUT は、配信方式の書き込みを対応表（`RELAY_MODE_FIELDS`）から 1 か所で行う**（Generalization: 3 つのストレージの配信方式の書き込みは同じ処理の変種）。ストレージごとの分岐に配信方式の判断を足すと 3 か所に同じ条件が入る。`module-design.md` の「Data-Driven Control」に合わせる。
-- **リクエストに配信方式が無ければ書かない**。今までは `undefined` で上書きしていたが、分けて書くのを機に、値が無いときに DB を変えない形にする。管理画面は常に送るので、画面からの操作の動きは変わらない。
-- **注意書きは小さな共有コンポーネント `RelayModeFixedNotice` にする**。3 つの設定コンポーネントで同じ注意書きを出すため、HTML を差し込む表示と biome の抑制コメントを 1 か所にまとめる。GROWI.cloud 以外では既存の `fixed_by_env_var` を使う。GROWI.cloud では、顧客が環境変数を変えられず次に何をすればよいか分からないので、GCS・Azure の接続設定の注意書きにならって専用の文言（`file_delivery_method_note_for_the_only_env_option_cloud`）に切り替える。
+- **リクエストに配信方式が無ければ書かない**。今までは `undefined` で上書きしていたが、分けて書くのを機に、値が無いときに DB を変えない形にする。
+- **管理画面でも、配信方式を接続設定から分ける**。配信方式の欄を 1 つのコンポーネント（`FileDeliveryMethodField`）にして、ストレージごとの設定コンポーネントの外に置く。最初は「重複はまとめない」とし、3 つのコンポーネントの中で操作可否の条件だけを変えたが、固定の単位が違うものが同じコンポーネントに同居し、注意書きが何を指すのか分からなくなった。設定の定義と API で分けたものは、画面でも分ける。
+- **配信方式は、変えたときだけ送る**。画面が触っていない値まで送ると、環境変数から来ている値が DB に固定される。フラグの切り替えをまたいで開いていた画面から、DB に残した選択を上書きすることにもなる。「固定中は送らない」では足りない。固定を知らない古い画面では、接続設定だけの保存まで断られるため。
+- **固定中に送られた配信方式は、無視せず 409 で断る**。無視して成功と答えると、保存されていない変更が保存されたように見える。`refuseAllowedHostsWhilePinnedByEnvVars` と同じコードを使う。
+- **GROWI.cloud では注意書きを専用の文言にする**。顧客は環境変数を変えられず、環境変数名を見ても次に何をすればよいか分からないため（`file_delivery_method_note_for_the_only_env_option_cloud`）。
 - **リリースノートは PR 本文の「Release note」節に英語で書く**。GROWI のリリースノートは PR タイトルから作られ、動きの変化を書く場所がないため。`docs/storage-env-only.md` にも同じ注意を書く。
 
 ### 簡素化で外したもの
 
-- 配信方式のドロップダウンが 3 つの設定コンポーネントに重複している点はまとめない。この spec の目的（操作可否の条件を変える）に要らない。
 - 対応表と書き込み処理を別ファイルの純粋関数に切り出すことはしない。既存の `env-only-storage.spec.ts` が実際の Express ルーターで保存の動きを確かめており、ルート経由のテストで足りる。
 
 ### リスク

@@ -199,32 +199,42 @@ describe.each(cases)('$provider settings API', ({
       .put('/')
       .send({ fileUploadType: provider, ...connectionPayload, ...relayMode });
 
-  it('saves everything but the relay mode when only the relay mode is locked', async () => {
+  it.each([
+    true,
+    false,
+  ])('refuses to change the relay mode while it is locked, and saves nothing (storage locked: %s)', async (storageLocked) => {
+    await prepare({
+      storageLocked,
+      relayLocked: true,
+      relayEnvValue: true,
+    });
+
+    const response = await save({ [relayField]: false }).expect(409);
+
+    expect(response.body.error.code).toBe('config_locked_by_env_vars');
+    expect(savedConfigs()).toEqual({});
+  });
+
+  it.each([
+    { label: 'missing', relayMode: {} },
+    { label: 'null', relayMode: { [relayField]: null } },
+  ])('saves the connection settings while the relay mode is locked, when its value is $label', async ({
+    relayMode,
+  }) => {
     await prepare({
       storageLocked: false,
       relayLocked: true,
       relayEnvValue: true,
+      relayDbValue: false,
     });
 
-    const response = await save({ [relayField]: false }).expect(200);
+    const response = await save(relayMode).expect(200);
 
     expect(savedConfigs()).toEqual({
       'app:fileUploadType': provider,
       ...connectionConfigs,
+      [relayKey]: false,
     });
-    expect(response.body.responseParams[relayField]).toBe(true);
-  });
-
-  it('saves only the storage type when both the storage and the relay mode are locked', async () => {
-    await prepare({
-      storageLocked: true,
-      relayLocked: true,
-      relayEnvValue: true,
-    });
-
-    const response = await save({ [relayField]: false }).expect(200);
-
-    expect(savedConfigs()).toEqual({ 'app:fileUploadType': provider });
     expect(response.body.responseParams[relayField]).toBe(true);
   });
 
@@ -235,7 +245,7 @@ describe.each(cases)('$provider settings API', ({
       relayEnvValue: false,
       relayDbValue: true,
     });
-    await save({ [relayField]: false }).expect(200);
+    await save({}).expect(200);
 
     vi.stubEnv(RELAY_FLAG, 'false');
     await configManager.loadConfigs();

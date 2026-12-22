@@ -40,7 +40,7 @@ GROWI delivers attachments in one of two ways: it redirects the browser to a sig
 
 `true` means relay. `false`, the default, means redirect.
 
-While the flag is enabled, the delivery method cannot be changed in the admin form, and the file-upload settings API leaves the value stored in the database as it is. That value takes effect again when the flag is disabled.
+While the flag is enabled, the delivery method cannot be changed in the admin form, and the file-upload settings API refuses a request that contains one (409) without saving anything. The value stored in the database is kept and takes effect again when the flag is disabled.
 
 This flag and the provider flags above are independent. For example, you can fix the delivery method while administrators keep configuring their own bucket, or fix the bucket while administrators choose the delivery method.
 

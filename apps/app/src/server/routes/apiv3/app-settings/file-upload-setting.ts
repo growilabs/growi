@@ -4,7 +4,7 @@ import {
   toNonBlankStringOrUndefined,
 } from '@growi/core/dist/interfaces';
 import { ErrorV3 } from '@growi/core/dist/models';
-import type { Router } from 'express';
+import type { RequestHandler, Router } from 'express';
 import express from 'express';
 import { body } from 'express-validator';
 
@@ -19,6 +19,7 @@ import loggerFactory from '~/utils/logger';
 
 import { generateAddActivityMiddleware } from '../../../middlewares/add-activity';
 import { apiV3FormValidator } from '../../../middlewares/apiv3-form-validator';
+import type { ApiV3Response } from '../interfaces/apiv3-response';
 
 const logger = loggerFactory(
   'growi:routes:apiv3:app-settings:file-upload-setting',
@@ -77,6 +78,28 @@ const RELAY_MODE_FIELDS = [
     bodyKey: 'azureReferenceFileWithRelayMode',
   },
 ] as const;
+
+// Runs after addActivity and before the validators, so the refused attempt is
+// audited and no part of the body is checked or saved.
+const refuseRelayModeWhileLockedByEnvVar: RequestHandler = (
+  req,
+  res: ApiV3Response,
+  next,
+) => {
+  if (
+    RELAY_MODE_FIELDS.some(({ bodyKey }) => req.body[bodyKey] != null) &&
+    configManager.getConfig('env:useOnlyEnvVars:app:fileUploadRelayMode')
+  ) {
+    return res.apiv3Err(
+      new ErrorV3(
+        'The file delivery method is fixed by an environment variable and cannot be changed here',
+        'config_locked_by_env_vars',
+      ),
+      409,
+    );
+  }
+  return next();
+};
 
 const validator = {
   fileUploadSetting: [
@@ -154,6 +177,8 @@ const validator = {
  *                    responseParams:
  *                      type: object
  *                      $ref: '#/components/schemas/FileUploadSettingParams'
+ *          409:
+ *            description: The file delivery method is fixed by an environment variable. Nothing was saved
  */
 export const setup = (crowi: Crowi): Router => {
   const loginRequiredStrictly = loginRequiredFactory(crowi);
@@ -168,6 +193,7 @@ export const setup = (crowi: Crowi): Router => {
     loginRequiredStrictly,
     adminRequired,
     addActivity,
+    refuseRelayModeWhileLockedByEnvVar,
     validator.fileUploadSetting,
     apiV3FormValidator,
     async (req, res) => {
@@ -357,11 +383,8 @@ export const setup = (crowi: Crowi): Router => {
         const relayModeField = RELAY_MODE_FIELDS.find(
           ({ storage }) => storage === fileUploadType,
         );
-        const isRelayModeLocked = configManager.getConfig(
-          'env:useOnlyEnvVars:app:fileUploadRelayMode',
-        );
 
-        if (relayModeField != null && !isRelayModeLocked) {
+        if (relayModeField != null) {
           const relayMode = req.body[relayModeField.bodyKey];
           if (relayMode != null) {
             await configManager.updateConfig(
