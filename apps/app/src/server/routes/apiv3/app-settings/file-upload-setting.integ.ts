@@ -1,4 +1,4 @@
-import { toNonBlankString } from '@growi/core/dist/interfaces';
+import { ConfigSource, toNonBlankString } from '@growi/core/dist/interfaces';
 import type { NextFunction, Request, Response } from 'express';
 import express from 'express';
 import request from 'supertest';
@@ -118,32 +118,6 @@ describe('file-upload-setting route', () => {
       await configManager.loadConfigs();
     };
 
-    it('should preserve existing s3SecretAccessKey when not included in request', async () => {
-      const existingSecret = 'existing-secret-key-12345';
-      await setupAwsSecret(existingSecret);
-
-      expect(configManager.getConfig('aws:s3SecretAccessKey')).toBe(
-        existingSecret,
-      );
-
-      const response = await request(app)
-        .put('/')
-        .send({
-          fileUploadType: 'aws',
-          s3Region: 'us-east-1',
-          s3Bucket: 'test-bucket',
-          s3ReferenceFileWithRelayMode: false,
-        })
-        .expect(200);
-
-      await configManager.loadConfigs();
-
-      expect(configManager.getConfig('aws:s3SecretAccessKey')).toBe(
-        existingSecret,
-      );
-      expect(response.body.responseParams.fileUploadType).toBe('aws');
-    });
-
     it('should update s3SecretAccessKey when new value is provided in request', async () => {
       const existingSecret = 'existing-secret-key-12345';
       await setupAwsSecret(existingSecret);
@@ -169,31 +143,6 @@ describe('file-upload-setting route', () => {
       expect(configManager.getConfig('aws:s3SecretAccessKey')).toBe(newSecret);
       expect(response.body.responseParams.fileUploadType).toBe('aws');
     });
-
-    it('should remove s3SecretAccessKey when empty string is provided in request', async () => {
-      const existingSecret = 'existing-secret-key-12345';
-      await setupAwsSecret(existingSecret);
-
-      expect(configManager.getConfig('aws:s3SecretAccessKey')).toBe(
-        existingSecret,
-      );
-
-      const response = await request(app)
-        .put('/')
-        .send({
-          fileUploadType: 'aws',
-          s3Region: 'us-east-1',
-          s3Bucket: 'test-bucket',
-          s3SecretAccessKey: '',
-          s3ReferenceFileWithRelayMode: false,
-        })
-        .expect(200);
-
-      await configManager.loadConfigs();
-
-      expect(configManager.getConfig('aws:s3SecretAccessKey')).toBeUndefined();
-      expect(response.body.responseParams.fileUploadType).toBe('aws');
-    });
   });
 
   describe('GCS settings', () => {
@@ -205,31 +154,6 @@ describe('file-upload-setting route', () => {
       });
       await configManager.loadConfigs();
     };
-
-    it('should preserve existing gcsApiKeyJsonPath when not included in request', async () => {
-      const existingApiKeyPath = '/path/to/existing-api-key.json';
-      await setupGcsSecret(existingApiKeyPath);
-
-      expect(configManager.getConfig('gcs:apiKeyJsonPath')).toBe(
-        existingApiKeyPath,
-      );
-
-      const response = await request(app)
-        .put('/')
-        .send({
-          fileUploadType: 'gcs',
-          gcsBucket: 'test-bucket',
-          gcsReferenceFileWithRelayMode: false,
-        })
-        .expect(200);
-
-      await configManager.loadConfigs();
-
-      expect(configManager.getConfig('gcs:apiKeyJsonPath')).toBe(
-        existingApiKeyPath,
-      );
-      expect(response.body.responseParams.fileUploadType).toBe('gcs');
-    });
 
     it('should update gcsApiKeyJsonPath when new value is provided in request', async () => {
       const existingApiKeyPath = '/path/to/existing-api-key.json';
@@ -255,30 +179,6 @@ describe('file-upload-setting route', () => {
       expect(configManager.getConfig('gcs:apiKeyJsonPath')).toBe(newApiKeyPath);
       expect(response.body.responseParams.fileUploadType).toBe('gcs');
     });
-
-    it('should remove gcsApiKeyJsonPath when empty string is provided in request', async () => {
-      const existingApiKeyPath = '/path/to/existing-api-key.json';
-      await setupGcsSecret(existingApiKeyPath);
-
-      expect(configManager.getConfig('gcs:apiKeyJsonPath')).toBe(
-        existingApiKeyPath,
-      );
-
-      const response = await request(app)
-        .put('/')
-        .send({
-          fileUploadType: 'gcs',
-          gcsBucket: 'test-bucket',
-          gcsApiKeyJsonPath: '',
-          gcsReferenceFileWithRelayMode: false,
-        })
-        .expect(200);
-
-      await configManager.loadConfigs();
-
-      expect(configManager.getConfig('gcs:apiKeyJsonPath')).toBeUndefined();
-      expect(response.body.responseParams.fileUploadType).toBe('gcs');
-    });
   });
 
   describe('Azure settings', () => {
@@ -293,34 +193,6 @@ describe('file-upload-setting route', () => {
       });
       await configManager.loadConfigs();
     };
-
-    it('should preserve existing azureClientSecret when not included in request', async () => {
-      const existingSecret = 'existing-azure-secret-12345';
-      await setupAzureSecret(existingSecret);
-
-      expect(configManager.getConfig('azure:clientSecret')).toBe(
-        existingSecret,
-      );
-
-      const response = await request(app)
-        .put('/')
-        .send({
-          fileUploadType: 'azure',
-          azureTenantId: 'new-tenant-id',
-          azureClientId: 'new-client-id',
-          azureStorageAccountName: 'newaccount',
-          azureStorageContainerName: 'new-container',
-          azureReferenceFileWithRelayMode: false,
-        })
-        .expect(200);
-
-      await configManager.loadConfigs();
-
-      expect(configManager.getConfig('azure:clientSecret')).toBe(
-        existingSecret,
-      );
-      expect(response.body.responseParams.fileUploadType).toBe('azure');
-    });
 
     it('should update azureClientSecret when new value is provided in request', async () => {
       const existingSecret = 'existing-azure-secret-12345';
@@ -349,32 +221,81 @@ describe('file-upload-setting route', () => {
       expect(configManager.getConfig('azure:clientSecret')).toBe(newSecret);
       expect(response.body.responseParams.fileUploadType).toBe('azure');
     });
+  });
 
-    it('should remove azureClientSecret when empty string is provided in request', async () => {
-      const existingSecret = 'existing-azure-secret-12345';
-      await setupAzureSecret(existingSecret);
-
-      expect(configManager.getConfig('azure:clientSecret')).toBe(
-        existingSecret,
-      );
-
-      const response = await request(app)
+  describe.each([
+    {
+      fileUploadType: 'aws',
+      required: { s3Region: 'us-east-1', s3Bucket: 'bucket' },
+      optional: {
+        s3CustomEndpoint: 'aws:s3CustomEndpoint',
+        s3AccessKeyId: 'aws:s3AccessKeyId',
+        s3SecretAccessKey: 'aws:s3SecretAccessKey',
+      },
+    },
+    {
+      fileUploadType: 'gcs',
+      required: {},
+      optional: {
+        gcsApiKeyJsonPath: 'gcs:apiKeyJsonPath',
+        gcsBucket: 'gcs:bucket',
+        gcsUploadNamespace: 'gcs:uploadNamespace',
+      },
+    },
+    {
+      fileUploadType: 'azure',
+      required: {},
+      optional: {
+        azureTenantId: 'azure:tenantId',
+        azureClientId: 'azure:clientId',
+        azureClientSecret: 'azure:clientSecret',
+        azureStorageAccountName: 'azure:storageAccountName',
+        azureStorageContainerName: 'azure:storageContainerName',
+      },
+    },
+  ] as const)('optional settings of $fileUploadType', ({
+    fileUploadType,
+    required,
+    optional,
+  }) => {
+    const fields = Object.entries(optional);
+    const save = (params: Record<string, string>) =>
+      request(app)
         .put('/')
-        .send({
-          fileUploadType: 'azure',
-          azureTenantId: 'new-tenant-id',
-          azureClientId: 'new-client-id',
-          azureStorageAccountName: 'newaccount',
-          azureStorageContainerName: 'new-container',
-          azureClientSecret: '',
-          azureReferenceFileWithRelayMode: false,
-        })
+        .send({ fileUploadType, ...required, ...params })
         .expect(200);
-
+    const savedValues = async () => {
       await configManager.loadConfigs();
+      return Object.fromEntries(
+        fields.map(([field, key]) => [
+          field,
+          configManager.getConfig(key, ConfigSource.db),
+        ]),
+      );
+    };
+    const saved = Object.fromEntries(
+      fields.map(([field]) => [
+        field,
+        field === 's3CustomEndpoint' ? 'https://s3.example' : 'saved',
+      ]),
+    );
+    const blank = Object.fromEntries(fields.map(([field]) => [field, '']));
 
-      expect(configManager.getConfig('azure:clientSecret')).toBeUndefined();
-      expect(response.body.responseParams.fileUploadType).toBe('azure');
+    it('are kept when missing from the request, while the one in it is changed', async () => {
+      await save(saved);
+
+      const [changed] = fields[fields.length - 1];
+      await save({ [changed]: '' });
+
+      expect(await savedValues()).toEqual({ ...saved, [changed]: undefined });
+    });
+
+    it('are removed when blank in the request', async () => {
+      await save(saved);
+
+      await save(blank);
+
+      expect(await savedValues()).toEqual({});
     });
   });
 });

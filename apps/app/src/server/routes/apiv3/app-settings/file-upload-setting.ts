@@ -109,6 +109,38 @@ const validator = {
   ],
 };
 
+type OptionalSettingKey =
+  | 'aws:s3CustomEndpoint'
+  | 'aws:s3AccessKeyId'
+  | 'aws:s3SecretAccessKey'
+  | 'gcs:apiKeyJsonPath'
+  | 'gcs:bucket'
+  | 'gcs:uploadNamespace'
+  | 'azure:tenantId'
+  | 'azure:clientId'
+  | 'azure:clientSecret'
+  | 'azure:storageAccountName'
+  | 'azure:storageContainerName';
+
+/**
+ * Save the settings that may be left empty. The admin form omits the ones the
+ * administrator did not change, so a missing value keeps the saved one; only a
+ * blank value removes it.
+ */
+const updateOptionalSettings = async (
+  requested: Partial<Record<OptionalSettingKey, string | null>>,
+): Promise<void> => {
+  const updates = Object.fromEntries(
+    Object.entries(requested)
+      .filter(([, value]) => value !== undefined)
+      .map(([key, value]) => [key, toNonBlankStringOrUndefined(value)]),
+  );
+  await configManager.updateConfigs(updates, {
+    skipPubsub: true,
+    removeIfUndefined: true,
+  });
+};
+
 /**
  * @swagger
  *
@@ -205,47 +237,11 @@ export const setup = (crowi: Crowi): Router => {
             { skipPubsub: true },
           );
 
-          // Update optional non-secret fields (can be removed if undefined)
-          await configManager.updateConfigs(
-            {
-              'aws:s3CustomEndpoint': toNonBlankStringOrUndefined(
-                req.body.s3CustomEndpoint,
-              ),
-            },
-            {
-              skipPubsub: true,
-              removeIfUndefined: true,
-            },
-          );
-
-          // Update secret fields only if explicitly provided in request
-          if (req.body.s3AccessKeyId !== undefined) {
-            await configManager.updateConfigs(
-              {
-                'aws:s3AccessKeyId': toNonBlankStringOrUndefined(
-                  req.body.s3AccessKeyId,
-                ),
-              },
-              {
-                skipPubsub: true,
-                removeIfUndefined: true,
-              },
-            );
-          }
-
-          if (req.body.s3SecretAccessKey !== undefined) {
-            await configManager.updateConfigs(
-              {
-                'aws:s3SecretAccessKey': toNonBlankStringOrUndefined(
-                  req.body.s3SecretAccessKey,
-                ),
-              },
-              {
-                skipPubsub: true,
-                removeIfUndefined: true,
-              },
-            );
-          }
+          await updateOptionalSettings({
+            'aws:s3CustomEndpoint': req.body.s3CustomEndpoint,
+            'aws:s3AccessKeyId': req.body.s3AccessKeyId,
+            'aws:s3SecretAccessKey': req.body.s3SecretAccessKey,
+          });
         } catch (err) {
           const msg = `Error occurred in updating AWS S3 settings: ${err.message}`;
           logger.error('Error', err);
@@ -264,28 +260,11 @@ export const setup = (crowi: Crowi): Router => {
             { skipPubsub: true },
           );
 
-          // Update optional non-secret fields (can be removed if undefined)
-          await configManager.updateConfigs(
-            {
-              'gcs:bucket': toNonBlankStringOrUndefined(req.body.gcsBucket),
-              'gcs:uploadNamespace': toNonBlankStringOrUndefined(
-                req.body.gcsUploadNamespace,
-              ),
-            },
-            { skipPubsub: true, removeIfUndefined: true },
-          );
-
-          // Update secret fields only if explicitly provided in request
-          if (req.body.gcsApiKeyJsonPath !== undefined) {
-            await configManager.updateConfigs(
-              {
-                'gcs:apiKeyJsonPath': toNonBlankStringOrUndefined(
-                  req.body.gcsApiKeyJsonPath,
-                ),
-              },
-              { skipPubsub: true, removeIfUndefined: true },
-            );
-          }
+          await updateOptionalSettings({
+            'gcs:bucket': req.body.gcsBucket,
+            'gcs:uploadNamespace': req.body.gcsUploadNamespace,
+            'gcs:apiKeyJsonPath': req.body.gcsApiKeyJsonPath,
+          });
         } catch (err) {
           const msg = `Error occurred in updating GCS settings: ${err.message}`;
           logger.error('Error', err);
@@ -304,36 +283,13 @@ export const setup = (crowi: Crowi): Router => {
             { skipPubsub: true },
           );
 
-          // Update optional non-secret fields (can be removed if undefined)
-          await configManager.updateConfigs(
-            {
-              'azure:tenantId': toNonBlankStringOrUndefined(
-                req.body.azureTenantId,
-              ),
-              'azure:clientId': toNonBlankStringOrUndefined(
-                req.body.azureClientId,
-              ),
-              'azure:storageAccountName': toNonBlankStringOrUndefined(
-                req.body.azureStorageAccountName,
-              ),
-              'azure:storageContainerName': toNonBlankStringOrUndefined(
-                req.body.azureStorageContainerName,
-              ),
-            },
-            { skipPubsub: true, removeIfUndefined: true },
-          );
-
-          // Update secret fields only if explicitly provided in request
-          if (req.body.azureClientSecret !== undefined) {
-            await configManager.updateConfigs(
-              {
-                'azure:clientSecret': toNonBlankStringOrUndefined(
-                  req.body.azureClientSecret,
-                ),
-              },
-              { skipPubsub: true, removeIfUndefined: true },
-            );
-          }
+          await updateOptionalSettings({
+            'azure:tenantId': req.body.azureTenantId,
+            'azure:clientId': req.body.azureClientId,
+            'azure:clientSecret': req.body.azureClientSecret,
+            'azure:storageAccountName': req.body.azureStorageAccountName,
+            'azure:storageContainerName': req.body.azureStorageContainerName,
+          });
         } catch (err) {
           const msg = `Error occurred in updating Azure settings: ${err.message}`;
           logger.error('Error', err);
