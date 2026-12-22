@@ -21,3 +21,13 @@ const popoverTargetRef = useRef<HTMLButtonElement>(null);
 **Applies to all reactstrap components with a `target` prop**: `Popover`, `Tooltip`, `UncontrolledPopover`, `UncontrolledTooltip`, etc.
 
 **Safe uses of `useId()`**: `id=`, `htmlFor=`, `aria-labelledby=`, `aria-describedby=` — these use `getElementById` internally, which does not parse CSS.
+
+## A callback ref that sets state stays outside `<Suspense>`
+
+If a callback ref stores its node in state, and that state decides whether a child that
+suspends is rendered, put the element carrying the ref outside the `<Suspense>`
+boundary. Inside it, showing the fallback detaches the ref (`ref(null)`), the child
+unmounts and stops suspending, the ref re-attaches, and the cycle repeats until React
+throws "Maximum update depth exceeded". It only happens while the data is still loading
+(a cold SWR cache), so a test that passes data synchronously does not reproduce it.
+`PageSelectModal.tsx` (the scroller `div` around `ItemsTree`) is the reference.

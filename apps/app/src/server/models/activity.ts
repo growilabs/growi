@@ -88,15 +88,7 @@ const activitySchema = new Schema<ActivityDocument>(
 );
 // activitySchema.index({ createdAt: 1 }); // Do not create index here because it is created by ActivityService as TTL index
 activitySchema.index({ target: 1, action: 1 });
-activitySchema.index(
-  {
-    user: 1,
-    target: 1,
-    action: 1,
-    createdAt: 1,
-  },
-  { unique: true },
-);
+// The { user, target, action, createdAt } compound index is owned by a migration, not declared here.
 activitySchema.plugin(mongoosePaginate);
 
 activitySchema.post('save', function () {

@@ -4,6 +4,8 @@
 
 このドキュメントは、requirements.md の各要件と既存コードベースの差分を整理し、設計フェーズに渡す判断材料をまとめたものである。実装方針の最終決定はしない（選択肢と trade-off の提示にとどめる）。
 
+> **注（現在の事実）**: activities の複合索引 `{ user, target, action, createdAt }`（`user_1_target_1_action_1_createdAt_1`）は、今は一意でない（migration が作り、Mongoose スキーマには宣言しない）。このギャップ分析の「unique index に衝突する」「E11000」という前提（§1.1・§1.2・§2 の R3・§3 論点2・§5・§6）は、今は当てはまらない。索引の定義と判断の理由は `activity-log` の design.md と research.md §11 にある。
+
 ---
 
 ## 1. 現状調査（Current State）
@@ -173,6 +175,8 @@ activitySchema.index({ user: 1, target: 1, action: 1, createdAt: 1 }, { unique: 
 
 ### 方針2: 添付削除は「添付ごとに1件」。target=添付の \_id で unique index 衝突を回避（論点2の解決・**当初想定より低リスク**）
 
+> **注（現在の事実）**: 複合索引は今は一意でないので、「衝突を避けるため」という理由はもう当てはまらない（この方針2・D-3・D-4 の「index 変更不要・衝突なし」も同じ）。添付ごとに1件・target=添付の `_id` という判断はそのまま有効である（要件の「添付ごとに1件」と、記録がどの添付のものかを target で示すため）。索引の事実は `activity-log` の design.md と research.md §11 を参照。
+
 利用者は「添付ファイルごとに1件」を選択した（AskUserQuestion の回答）。AskUserQuestion 提示時は「unique index の変更が必要・中リスク」と説明したが、設計フェーズの追加調査（D-1 の事実2）で **index を変更せずに実現できる**ことが分かった。
 
 - 添付削除 activity の `target` に **削除対象の添付ファイルの `_id`** を入れ、`targetModel` に新値 **`'Attachment'`** を入れる。
@@ -260,5 +264,6 @@ activitySchema.index({ user: 1, target: 1, action: 1, createdAt: 1 }, { unique: 
 ## I-5. Open Questions / Risks（増分）
 
 - **DOWNLOAD の unique index 衝突（軽微）**: 複合 unique `{ userId, target, action, createdAt }`。同一ユーザーが同一添付を同一ミリ秒に二重ダウンロードした場合のみ衝突しうる。target に添付 `_id` を入れることで従来（target 無し）より**衝突しにくくなる**。衝突時は fire-and-forget の best-effort で握りつぶす（ダウンロードは成功）。
+  - **注（現在の事実）**: 複合索引は今は一意でないので、このリスクは無くなった。同じ利用者が同じ添付を同じミリ秒に2回ダウンロードしても、記録は2件とも残る（design.md の DOWNLOAD の記録、`activity-log` の research.md §11）。
 - **guest DOWNLOAD**: username は optional で欠損吸収（要件7.2）。target=添付 `_id` は guest でも記録できる。
 - **記録ゲート依存**: ADD/DOWNLOAD は `MediumActionGroup`。既定 Small では記録されない。動作確認・結合テストは REMOVE と同じく `AUDIT_LOG_ACTION_GROUP_SIZE`（Medium 以上）を明示注入した前提で行う（ゲート設定自体は `activity-log` spec 管轄）。

@@ -22,10 +22,10 @@ import {
   useRef,
   useState,
 } from 'react';
-import { EditorView, tooltips } from '@codemirror/view';
 import { useSetResolvedTheme } from '@growi/editor';
 import { CodeMirrorEditorComment } from '@growi/editor/dist/client/components/CodeMirrorEditorComment';
 import {
+  createFloatingAutocompleteSettings,
   createMentionCompletionExtension,
   mentionDecorationSettings,
 } from '@growi/editor/dist/client/services';
@@ -98,31 +98,16 @@ export const MentionAwareCommentInput = (
     return codeMirrorEditor?.appendExtensions?.(mentionExtension);
   }, [codeMirrorEditor, mentionExtension]);
 
-  // Without an explicit `parent`, the mention-completion popup appends inside
-  // `.cm-editor`, which has `overflow: hidden` in its base theme, so it would
-  // render clipped in this small fixed-height form instead of floating above it.
+  // Lets the mention-completion popup float above this small form and the
+  // popover it sits in instead of being clipped by the editor.
   useEffect(() => {
-    return codeMirrorEditor?.appendExtensions?.(
-      tooltips({ parent: document.body }),
-    );
+    // Must stay wrapped in an array: the settings are themselves an array, and
+    // appendExtensions would otherwise unpack them into two top-level slots
+    // and throw "Duplicate use of compartment".
+    return codeMirrorEditor?.appendExtensions?.([
+      createFloatingAutocompleteSettings(),
+    ]);
   }, [codeMirrorEditor]);
-
-  // 1080 is Bootstrap's $zindex-tooltip, so this popup paints above the popover
-  // the input sits in.
-  const tooltipZIndexTheme = useMemo(
-    () =>
-      EditorView.theme({
-        '.cm-tooltip.cm-tooltip-autocomplete': { zIndex: '1080' },
-      }),
-    [],
-  );
-
-  useEffect(() => {
-    // Must stay wrapped in an array: EditorView.theme() itself returns two
-    // extensions, and appendExtensions would otherwise unpack them into two
-    // top-level slots and throw "Duplicate use of compartment".
-    return codeMirrorEditor?.appendExtensions?.([tooltipZIndexTheme]);
-  }, [codeMirrorEditor, tooltipZIndexTheme]);
 
   // Applies `initialValue` once codeMirrorEditor first becomes available
   // (it arrives asynchronously, so this effect re-runs until then). The ref

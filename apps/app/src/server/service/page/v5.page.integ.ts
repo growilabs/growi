@@ -486,7 +486,7 @@ describe('Test page service methods', () => {
       >;
       const mockedPathsAndDescendantCountOfAncestors = vi
         .spyOn(pageServiceWithPrivate, 'fixPathsAndDescendantCountOfAncestors')
-        .mockReturnValue(null);
+        .mockResolvedValue(undefined);
       await crowi.pageService.resumeRenameSubOperation(
         renamePage,
         pageOp,

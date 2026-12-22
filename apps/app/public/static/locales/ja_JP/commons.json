@@ -88,9 +88,9 @@
     "no_news": "ニュースはありません",
     "view_detail": "詳細を見る",
     "change_proposal": {
-      "applied": "が Change Proposal を反映しました",
+      "applied": "が Change Proposal を適用しました",
       "reverted": "が Change Proposal を取り消しました",
-      "revert_requested": "が Change Proposal を戻すよう依頼しました",
+      "revert_requested": "が Change Proposal の取り消しを依頼しました",
       "other_pages": "ほかのページもあります"
     },
     "page_duplicate_interrupted": {

@@ -70,6 +70,7 @@ beforeAll(async () => {
 });
 
 afterAll(() => {
+  storage.releaseObjectReader();
   fs.rmSync(repoDir, { recursive: true, force: true });
 });
 

@@ -7,13 +7,19 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { RevisionModel } from './revision';
 
+/** A stand-in for the query find() returns, whose modifiers return itself. */
+function chainableQuery(): object {
+  const query = { lean: () => query, batchSize: () => query };
+  return query;
+}
+
 describe('RevisionModel.bodyQueryByIds', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
   });
 
   it('returns { query } shape', () => {
-    const mockQuery = {};
+    const mockQuery = chainableQuery();
     const findSpy = vi
       .spyOn(RevisionModel, 'find')
       .mockReturnValue(mockQuery as never);
@@ -26,7 +32,7 @@ describe('RevisionModel.bodyQueryByIds', () => {
   });
 
   it('leaves empty string and non-ObjectId IDs out of the query', () => {
-    const mockQuery = {};
+    const mockQuery = chainableQuery();
     const findSpy = vi
       .spyOn(RevisionModel, 'find')
       .mockReturnValue(mockQuery as never);
@@ -42,7 +48,7 @@ describe('RevisionModel.bodyQueryByIds', () => {
   });
 
   it('handles empty array without throwing', () => {
-    const mockQuery = {};
+    const mockQuery = chainableQuery();
     const findSpy = vi
       .spyOn(RevisionModel, 'find')
       .mockReturnValue(mockQuery as never);
@@ -53,7 +59,7 @@ describe('RevisionModel.bodyQueryByIds', () => {
   });
 
   it('passes all IDs when all are valid ObjectIds', () => {
-    const mockQuery = {};
+    const mockQuery = chainableQuery();
     const findSpy = vi
       .spyOn(RevisionModel, 'find')
       .mockReturnValue(mockQuery as never);

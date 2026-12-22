@@ -7,9 +7,9 @@ import {
 } from '~/interfaces/activity';
 import { InAppNotificationStatuses } from '~/interfaces/in-app-notification';
 import type Crowi from '~/server/crowi';
-import { InAppNotification } from '~/server/models/in-app-notification';
 import { UserStatus } from '~/server/models/user/conts';
 import loggerFactory from '~/utils/logger';
+import { prisma } from '~/utils/prisma';
 
 import type {
   ChangeProposalDocument,
@@ -219,15 +219,14 @@ export const createReviewNotifier = (crowi: Crowi): ReviewNotifier => ({
         return;
       }
       const createdAt = new Date();
-      await InAppNotification.insertMany(
-        inputs.map(({ user, snapshot }) => ({
+      await prisma.inappnotifications.createMany({
+        data: inputs.map(({ user, snapshot }) => ({
           ...notificationFields(args),
-          user,
+          userId: user,
           createdAt,
           snapshot: JSON.stringify(snapshot),
         })),
-        { ordered: false },
-      );
+      });
       await crowi.inAppNotificationService.emitSocketIo(
         inputs.map(({ user }) => user),
       );
@@ -249,11 +248,13 @@ export const createReviewNotifier = (crowi: Crowi): ReviewNotifier => ({
       if (snapshot == null) {
         return;
       }
-      await InAppNotification.create({
-        ...notificationFields(args),
-        user: args.proposal.requester,
-        createdAt: new Date(),
-        snapshot: JSON.stringify(snapshot),
+      await prisma.inappnotifications.create({
+        data: {
+          ...notificationFields(args),
+          userId: args.proposal.requester,
+          createdAt: new Date(),
+          snapshot: JSON.stringify(snapshot),
+        },
       });
       await crowi.inAppNotificationService.emitSocketIo([
         args.proposal.requester,

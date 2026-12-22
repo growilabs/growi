@@ -325,7 +325,7 @@ Change オペレーションの状態とは別に、Proposal 全体が動いて�
 2. The Change Proposal System shall `edit` (編集)・`create` (新規作成)・`move` (移動) のそれぞれの種類について、Change オペレーションの有効・無効を管理者が設定できるようにする。
 3. The Change Proposal System shall 自動適用の方針として「しない」「自分が作ったページだけ」「すべて」のいずれかを管理者が設定できるようにし、初期値を「しない」にする。
 4. The Change Proposal System shall 1 件の Proposal あたりの Change オペレーション数の上限と、Proposal 作成者ごとの 1 日あたりの Proposal の件数の上限を、管理者が設定できるようにする。
-5. When 管理者が書き込み機能を無効にした場合, the Change Proposal System shall `open` (進行中) の Proposal をすべて取り下げ、その `pending` (適用待ち) の Change オペレーションを `skipped` (スキップ) にする。
+5. When 管理者が書き込み機能を無効にした場合, the Change Proposal System shall `open` (進行中) の Proposal を、Proposal 作成元が `revert` (取り消し) のものを除いてすべて取り下げ、その `pending` (適用待ち) の Change オペレーションを `skipped` (スキップ) にする。Proposal 作成元が `revert` (取り消し) の Proposal は、取り消しを書き込み機能の有効化にかかわらず受け付ける（5.13）ので、取り下げない。
 6. The Change Proposal System shall これらの設定を、管理者の設定画面から確かめ、変更できるようにする。
 7. The Change Proposal System shall 管理者の設定画面の文言と、監査ログに表示する新しい activity の名前を、GROWI が対応する 5 言語（英語・日本語・中国語・フランス語・韓国語）すべてで表示する。
 8. If 管理者でないユーザーが設定の変更を求めた場合, then the Change Proposal System shall 変更しない。
@@ -380,7 +380,7 @@ Change オペレーションの状態とは別に、Proposal 全体が動いて�
 2. The Change Proposal System shall 1 の表示名を、値から表示名の翻訳キーを引く表として、兄弟の spec の画面から import できる形で提供する。値の型に含まれるすべての値に表示名があることを、型の検査で確かめられるようにする。
 3. The Change Proposal System shall Proposal の本文の差分を、ページ履歴の差分と同じ diff2html の設定と見た目で表示するための部品を、兄弟の spec の画面から import できる形で提供し、ページ履歴の差分もそれを使う。ページ履歴の差分の見た目は変えない。
 4. The Change Proposal System shall Proposal のライフサイクル・つながりの関係（`follow-up` (後続)・`rework` (見直し)・オリジナル）の表示名と、適用率を表す文言を、11.1 と同じく 5 言語で用意し、11.2 と同じ形で兄弟の spec の画面から使えるようにする。
-5. The Change Proposal System shall 状態 `stale` (見送り) の表示名を、対応が要る誤りではなく、ページが先に変わっていたために見送ったことが分かる言葉（日本語では「見送り（ページが先に変わっていた）」）にする。ライフサイクル `discarded` (破棄) と全体の状態 `discarded` の表示名は、残りの Change オペレーションを適用せずに閉じたことが分かる言葉（日本語では「残りを反映せずに閉じた」）にする。
+5. The Change Proposal System shall 状態 `stale` (見送り) の表示名を、対応が要る誤りではなく、ページが先に変わっていたために見送ったことが分かる言葉（日本語では「見送り（ページが先に変わっていた）」）にする。ライフサイクル `discarded` (破棄) と全体の状態 `discarded` の表示名は、残りの Change オペレーションを適用せずに閉じたことが分かる言葉（日本語では「残りを適用せずに閉じた」）にする。
 
 ### Requirement 12: 完了と適用率
 

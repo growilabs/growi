@@ -7,7 +7,6 @@ import { getInstance } from '^/test/setup/crowi';
 
 import { SupportedAction } from '~/interfaces/activity';
 import type Crowi from '~/server/crowi';
-import { InAppNotification } from '~/server/models/in-app-notification';
 import type { PageDocument } from '~/server/models/page';
 import UserGroup from '~/server/models/user-group';
 import UserGroupRelation from '~/server/models/user-group-relation';
@@ -85,11 +84,11 @@ describe('ChangeProposalService.createProposal: the review request notification'
   };
 
   const notificationsOf = (proposalId: string) =>
-    InAppNotification.find({ target: proposalId }).lean().exec();
+    prisma.inappnotifications.findMany({ where: { target: proposalId } });
 
   const recipientIds = (
     notifications: Awaited<ReturnType<typeof notificationsOf>>,
-  ) => notifications.map((n) => n.user.toString()).sort();
+  ) => notifications.map((n) => n.userId).sort();
 
   // The id the create activity was recorded under.
   const createActivityIds = (emit: { mock: { calls: unknown[][] } }) =>
@@ -172,7 +171,9 @@ describe('ChangeProposalService.createProposal: the review request notification'
 
   afterAll(async () => {
     const userIds = Object.values(users).map((u) => u._id);
-    await InAppNotification.deleteMany({ user: { $in: userIds } });
+    await prisma.inappnotifications.deleteMany({
+      where: { userId: { in: userIds } },
+    });
     await prisma.changeproposals.deleteMany({
       where: { requester: idOf(users.requester) },
     });
@@ -247,6 +248,7 @@ describe('ChangeProposalService.createProposal: the review request notification'
     expect(recipientIds(notifications)).toEqual(
       [idOf(users.other), idOf(users.subscriber)].sort(),
     );
+    assert(notifications[0].snapshot != null);
     const snapshot: ReviewRequestNotificationSnapshot = JSON.parse(
       notifications[0].snapshot,
     );
@@ -265,14 +267,20 @@ describe('ChangeProposalService.createProposal: the review request notification'
   });
 
   it('still creates the proposal when saving the notification fails (Req 20.1)', async () => {
-    vi.spyOn(InAppNotification, 'insertMany').mockRejectedValue(
-      new Error('insert failed'),
-    );
+    // restoreAllMocks alone leaves a spied Prisma delegate method undefined
+    const { createMany } = prisma.inappnotifications;
+    onTestFinished(() => {
+      prisma.inappnotifications.createMany = createMany;
+    });
+    const save = vi
+      .spyOn(prisma.inappnotifications, 'createMany')
+      .mockRejectedValue(new Error('insert failed'));
 
     const result = await create({ reviewers: [userInput(users.other)] });
 
     const proposalId = createdId(result);
     expect((await kit.reload(proposalId)).reviewers).toHaveLength(1);
+    expect(save).toHaveBeenCalledOnce();
   });
 
   describe('follow-up', () => {

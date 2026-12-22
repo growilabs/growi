@@ -24,6 +24,7 @@
       "!apps/pdf-converter/specs",
       "!apps/slackbot-proxy/src/public/bootstrap",
       "!apps/app/src/generated",
+      "!packages/attachment-text-extractor-client/src/generated",
       "!packages/pdf-converter-client/src/index.ts",
       "!packages/pdf-converter-client/specs",
       "!apps/app/src/migrations",
@@ -165,6 +166,41 @@
                   "^/config/migrate-mongo-config": "Use ^/config/migrate-mongo-config.cjs (CJS-isolated file, extension required).",
                   "^/config/next-i18next.config": "Use ^/config/next-i18next.config.cjs (CJS-isolated file, extension required).",
                   "^/config/i18next.config": "Use ^/config/i18next.config.cjs (CJS-isolated file, extension required)."
+                },
+                "patterns": [
+                  {
+                    "group": [
+                      "@codemirror/*",
+                      "codemirror",
+                      "@uiw/react-codemirror",
+                      "@uiw/codemirror-*",
+                      "@replit/codemirror-*",
+                      "y-codemirror.next"
+                    ],
+                    "message": "Use CodeMirror through @growi/editor (packages/editor) instead of importing it in apps/app."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "apps/app/src/features/mastra/client/components/PageMentionInput/**"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "axios": "Please use src/utils/axios instead.",
+                  "^/config/migrate-mongo-config": "Use ^/config/migrate-mongo-config.cjs (CJS-isolated file, extension required).",
+                  "^/config/next-i18next.config": "Use ^/config/next-i18next.config.cjs (CJS-isolated file, extension required).",
+                  "^/config/i18next.config": "Use ^/config/i18next.config.cjs (CJS-isolated file, extension required)."
                 }
               }
             }
@@ -204,6 +240,17 @@
                   {
                     "group": ["~/migrations/**", "**/src/migrations/**"],
                     "message": "Importing from src/migrations/ in server code is forbidden. Migrations run independently via the migrate-mongo CLI; server code must not depend on a one-shot migration module."
+                  },
+                  {
+                    "group": [
+                      "@codemirror/*",
+                      "codemirror",
+                      "@uiw/react-codemirror",
+                      "@uiw/codemirror-*",
+                      "@replit/codemirror-*",
+                      "y-codemirror.next"
+                    ],
+                    "message": "Use CodeMirror through @growi/editor (packages/editor) instead of importing it in apps/app."
                   }
                 ]
               }

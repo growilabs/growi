@@ -1,8 +1,8 @@
 # Testing Rules
 
-## Package Manager (CRITICAL)
+## Package Manager
 
-**NEVER use `npx` to run tests. ALWAYS use `pnpm`.**
+Run tests with `pnpm`, not `npx`.
 
 ```bash
 # ❌ WRONG
@@ -35,42 +35,47 @@ pnpm vitest run yjs.integ --repeat=10
 turbo run test --filter @growi/app
 ```
 
-## Essential Test Skills (MANDATORY)
+## Timeouts
 
-Whenever you **write** a test OR **review** a change that adds/modifies tests, you
-MUST consult both skills first — they are not optional background reading:
+When a test fails by timing out, do not fix it by raising the limit (the test's own
+timeout, `testTimeout` / `hookTimeout`, or a longer `waitFor`). First find what takes the
+time, then make the test do less: drop operations that are not needed to observe the
+behavior, share setup, or wait on the actual condition instead of a fixed delay. That
+neighboring tests already use a longer limit is not a reason.
 
-| Skill | Apply it to |
-|-------|-------------|
-| **essential-test-design** (`.claude/skills/essential-test-design/SKILL.md`) | *What* to assert — test the observable contract, not the mechanism. Catches brittle implementation-spies and assertion-free "it didn't throw" tests. |
-| **essential-test-patterns** (`.claude/skills/essential-test-patterns/SKILL.md`) | *How* to build the test — Vitest globals, RTL, Jotai scopes, type-safe mocking, module mocking strategy. |
+If a longer limit is really needed, say what takes how long and ask the user before
+changing it. When a subagent reports that it extended a timeout or added waiting, do not
+accept the change until it has explained what is slow and what could be removed; say so
+in the brief you give an implementer.
 
-This applies in every context, including review-time skills (`kiro-review`,
-`kiro-validate-impl`, `kiro-verify-completion`): a test diff is not "good" until it
-has been checked against essential-test-design (contract) and essential-test-patterns
-(mechanics).
+## Tests That Fail Only When Run in Parallel
 
-## Type-Safe Mocks — avoid type assertions (`as any`, `as unknown as T`, `as T`)
+Tests run in parallel to keep CI short. When a test fails only under parallel execution,
+do not fix it by turning parallelism off (`--no-file-parallelism`, `fileParallelism: false`,
+`describe.sequential`, or moving the file to a serial project). That hides what the tests
+share and gives the CI time back.
 
-Mocking an interface/class? Use `mock<T>()` / `mock<T>({ ...overrides })` from
-`vitest-mock-extended` (already a dependency). It returns a real `T` (no cast),
-type-checks the overrides against the type, and auto-stubs everything you don't
-specify — so it is both **type-safe** and **shorter** than a hand-built object.
+Isolate what they share instead, per worker:
 
-Every assertion form defeats the type checker in some way and lets the mock drift
-out of sync with the real type silently — prefer `mock<T>()` over all of them:
+- **Database**: give each worker its own database name, as `apps/app/test/setup/mongo/`
+  does with `VITEST_WORKER_ID`. A test that must empty whole collections gets a database
+  namespace of its own (`*.exclusive.integ.ts` in `apps/app/vitest.workspace.mts`), not a
+  serial run.
+- **A server under test**: start it in-process from the test setup, with its own port and
+  data directory per worker, and stop it in `afterAll`. Do not spawn and kill an OS
+  process from the tests, and do not add server start/stop steps to the CI workflow.
 
-```typescript
-// ❌ all of these escape type checking — the mock can rot as Crowi changes
-const crowi = { searchService: { searchKeyword: vi.fn() } } as unknown as Crowi;
-const crowi = { searchService: { searchKeyword: vi.fn() } } as Crowi;
-const crowi = { searchService: { searchKeyword: vi.fn() } } as any;
+If serial execution is really needed, say why isolation is not possible and ask the user
+before changing it.
 
-// ✅ type-checked against Crowi, auto-stubs the rest
-const crowi = mock<Crowi>({ searchService: { searchKeyword: vi.fn() } });
-```
+## Essential Test Skills
 
-A type assertion in a test is only acceptable when removing it would cost more than
-it saves (no type exists for the target, or one field needs real behavior). For the
-full tolerance framework (4 tiers) and the `mock<T>` patterns, see the **Type-Safe
-Mocking** section of the `essential-test-patterns` skill.
+When you write a test, or review a diff that adds or changes tests (including inside
+`kiro-review`, `kiro-validate-impl` and `kiro-verify-completion`), check it against
+**essential-test-design** (what to assert: the observable contract, not the mechanism) and
+**essential-test-patterns** (how to build it in this repo).
+
+Mock an interface or class with `mock<T>()` from `vitest-mock-extended`, not a hand-built
+object cast with `as any` / `as unknown as T` / `as T`; a cast lets the mock drift from the
+type silently. When a cast is still acceptable is in essential-test-patterns, "Type-Safe
+Mocking".

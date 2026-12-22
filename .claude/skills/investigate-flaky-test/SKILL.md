@@ -1705,6 +1705,6 @@ label, are defined in `flaky-ci-routine.md`'s **Shared constants** — see
   a pause either — it changes nothing about confidence, so it adds no label.
 - Fix requires product-code changes with security/auth/data implications:
   treat as MEDIUM or LOW regardless of how clear the race looks — this skill
-  is not a substitute for `security-reviewer` on sensitive code paths — which
+  is not a substitute for `/security-review` on sensitive code paths — which
   means Step 4 pauses per **Pausing for a human decision**, with escalation
   for human review of the product code as the recommended option.

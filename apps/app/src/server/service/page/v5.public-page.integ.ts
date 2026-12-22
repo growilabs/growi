@@ -9,6 +9,7 @@ import type { HydratedDocument, Model } from 'mongoose';
 import mongoose from 'mongoose';
 
 import { getInstance } from '^/test/setup/crowi';
+import { resumeRenameToTheEnd } from '^/test/setup/resume-rename-to-the-end';
 
 import { SupportedAction, SupportedTargetModel } from '~/interfaces/activity';
 import { PageActionStage, PageActionType } from '~/interfaces/page-operation';
@@ -1469,8 +1470,7 @@ describe('PageService page operations with only public pages', () => {
         { new: true },
       );
       assert(renamedPage != null && pageOp != null);
-      await crowi.pageService.resumeRenameSubOperation(renamedPage, pageOp);
-      await waitForPageOperationComplete(fromPath);
+      await resumeRenameToTheEnd(crowi, renamedPage, pageOp);
     };
 
     it('Should NOT rename top page', async () => {
