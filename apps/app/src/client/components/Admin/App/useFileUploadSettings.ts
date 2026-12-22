@@ -7,6 +7,7 @@ import type {
   FileUploadFormValues,
   FileUploadSettingsData,
 } from './FileUploadSetting.types';
+import { RELAY_MODE_FIELD_NAMES } from './relay-mode-field-names';
 
 type UseFileUploadSettingsReturn = {
   data: FileUploadSettingsData | null;
@@ -38,6 +39,8 @@ export function useFileUploadSettings(): UseFileUploadSettingsReturn {
           isFixedFileUploadByEnvVar:
             appSettingsParams.useOnlyEnvVarForFileUploadType || false,
           envFileUploadType: appSettingsParams.envFileUploadType,
+          relayModeUseOnlyEnvVars:
+            appSettingsParams.useOnlyEnvVarsForRelayMode || false,
 
           // AWS S3
           awsUseOnlyEnvVars: appSettingsParams.awsUseOnlyEnvVars || false,
@@ -114,16 +117,12 @@ export function useFileUploadSettings(): UseFileUploadSettingsReturn {
       if (dirtyFields.s3SecretAccessKey) {
         requestParams.s3SecretAccessKey = formData.s3SecretAccessKey;
       }
-      requestParams.s3ReferenceFileWithRelayMode =
-        formData.s3ReferenceFileWithRelayMode;
     }
 
     if (fileUploadType === 'gcs') {
       requestParams.gcsApiKeyJsonPath = formData.gcsApiKeyJsonPath;
       requestParams.gcsBucket = formData.gcsBucket;
       requestParams.gcsUploadNamespace = formData.gcsUploadNamespace;
-      requestParams.gcsReferenceFileWithRelayMode =
-        formData.gcsReferenceFileWithRelayMode;
     }
 
     if (fileUploadType === 'azure') {
@@ -140,8 +139,13 @@ export function useFileUploadSettings(): UseFileUploadSettingsReturn {
       requestParams.azureStorageAccountName = formData.azureStorageAccountName;
       requestParams.azureStorageContainerName =
         formData.azureStorageContainerName;
-      requestParams.azureReferenceFileWithRelayMode =
-        formData.azureReferenceFileWithRelayMode;
+    }
+
+    // Sent only when changed: saving an untouched value would store the one that
+    // currently comes from the environment variable.
+    const relayModeFieldName = RELAY_MODE_FIELD_NAMES[fileUploadType];
+    if (relayModeFieldName != null && dirtyFields[relayModeFieldName]) {
+      requestParams[relayModeFieldName] = formData[relayModeFieldName];
     }
 
     const response = await apiv3Put(
