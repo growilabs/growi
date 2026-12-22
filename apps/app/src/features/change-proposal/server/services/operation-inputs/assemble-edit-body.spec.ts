@@ -26,6 +26,12 @@ describe('assembleEditBody', () => {
     ).toEqual({ ok: true, body: 'done' });
   });
 
+  it('treats the replacement text literally (no $ patterns)', () => {
+    expect(
+      assembleEditBody('price', [{ oldString: 'price', newString: '$& $1' }]),
+    ).toEqual({ ok: true, body: '$& $1' });
+  });
+
   it('applies LF edits to a CRLF page body and returns an LF body', () => {
     const result = assembleEditBody('# Title\r\nfoo\r\nbar\r\n', [
       { oldString: 'foo\nbar', newString: 'foo\nbaz' },

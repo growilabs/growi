@@ -15,23 +15,12 @@ export type StringEditFailure =
       readonly occurrences: readonly EditOccurrence[];
     };
 
-export type StringEditResult =
-  | { readonly ok: true; readonly body: string }
+export type SplitResult =
+  | { readonly ok: true; readonly pieces: readonly string[] }
   | { readonly ok: false; readonly failure: StringEditFailure };
 
 const MAX_OCCURRENCES = 3;
 const MAX_CONTEXT_CHARS = 120;
-
-const findAllIndexes = (body: string, needle: string): number[] => {
-  const indexes: number[] = [];
-  let from = 0;
-  for (;;) {
-    const index = body.indexOf(needle, from);
-    if (index === -1) return indexes;
-    indexes.push(index);
-    from = index + needle.length;
-  }
-};
 
 const toOccurrence = (body: string, index: number): EditOccurrence => {
   const before = body.slice(0, index);
@@ -47,35 +36,40 @@ const toOccurrence = (body: string, index: number): EditOccurrence => {
 };
 
 /**
- * Applies one literal replacement.
+ * Splits the body at the places a literal replacement applies to; joining the pieces with
+ * newString gives the result. The caller can size the result from the pieces before building it.
  * Strings are compared as-is; normalizing line endings is the caller's job.
  * Failures are returned, never thrown.
  */
-export const applyStringEdit = (
+export const splitAtMatches = (
   body: string,
-  { oldString, newString, replaceAll }: StringEdit,
-): StringEditResult => {
+  { oldString, replaceAll }: Pick<StringEdit, 'oldString' | 'replaceAll'>,
+): SplitResult => {
   if (oldString === '') {
     return { ok: false, failure: { kind: 'empty-old-string' } };
   }
 
-  const indexes = findAllIndexes(body, oldString);
-  if (indexes.length === 0) {
+  const pieces = body.split(oldString);
+  const matchCount = pieces.length - 1;
+  if (matchCount === 0) {
     return { ok: false, failure: { kind: 'not-found' } };
   }
-  if (indexes.length > 1 && replaceAll !== true) {
+  if (matchCount > 1 && replaceAll !== true) {
+    const occurrences: EditOccurrence[] = [];
+    let index = 0;
+    for (const piece of pieces.slice(
+      0,
+      Math.min(matchCount, MAX_OCCURRENCES),
+    )) {
+      index += piece.length;
+      occurrences.push(toOccurrence(body, index));
+      index += oldString.length;
+    }
     return {
       ok: false,
-      failure: {
-        kind: 'ambiguous',
-        matchCount: indexes.length,
-        occurrences: indexes
-          .slice(0, MAX_OCCURRENCES)
-          .map((index) => toOccurrence(body, index)),
-      },
+      failure: { kind: 'ambiguous', matchCount, occurrences },
     };
   }
 
-  // split/join keeps newString literal ('$&' etc. are not special)
-  return { ok: true, body: body.split(oldString).join(newString) };
+  return { ok: true, pieces };
 };

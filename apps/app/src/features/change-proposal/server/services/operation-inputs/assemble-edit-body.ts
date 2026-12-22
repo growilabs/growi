@@ -1,5 +1,5 @@
 import type { StringEdit } from '../../../interfaces';
-import { applyStringEdit, type StringEditFailure } from './apply-string-edit';
+import { type StringEditFailure, splitAtMatches } from './split-at-matches';
 
 export type AssembleRejection =
   | {
@@ -18,45 +18,38 @@ export const normalizeLineEndings = (text: string): string =>
 
 const bytesOf = (text: string): number => Buffer.byteLength(text, 'utf8');
 
-// Computed without building the result: a few chained replaceAll edits can ask for gigabytes.
-// Only replaceAll needs it; any other edit adds no more than its own newString.
-const exceedsAfterReplaceAll = (
-  body: string,
-  { oldString, newString, replaceAll }: StringEdit,
-  maxBytes: number,
-): boolean => {
-  if (replaceAll !== true || oldString === '') return false;
-  const matchCount = body.split(oldString).length - 1;
-  const growth = matchCount * (bytesOf(newString) - bytesOf(oldString));
-  return growth > 0 && bytesOf(body) + growth > maxBytes;
-};
-
 export const assembleEditBody = (
   baseBody: string,
   edits: readonly StringEdit[],
   maxBytes: number,
 ): AssembleEditBodyResult => {
   let body = normalizeLineEndings(baseBody);
-  for (const [editIndex, edit] of edits.entries()) {
-    const normalizedEdit = {
-      ...edit,
-      oldString: normalizeLineEndings(edit.oldString),
-      newString: normalizeLineEndings(edit.newString),
-    };
-    if (exceedsAfterReplaceAll(body, normalizedEdit, maxBytes)) {
-      return { ok: false, rejection: { code: 'body-too-large' } };
-    }
-    const applied = applyStringEdit(body, normalizedEdit);
-    if (!applied.ok) {
+  for (const [editIndex, { replaceAll, ...edit }] of edits.entries()) {
+    const oldString = normalizeLineEndings(edit.oldString);
+    const newString = normalizeLineEndings(edit.newString);
+
+    const split = splitAtMatches(body, { oldString, replaceAll });
+    if (!split.ok) {
       return {
         ok: false,
         rejection: {
           code: 'edit-failed',
-          failure: { ...applied.failure, editIndex },
+          failure: { ...split.failure, editIndex },
         },
       };
     }
-    body = applied.body;
+
+    // Checked before joining: a few chained replaceAll edits can ask for gigabytes.
+    // Any other edit adds no more than its own newString.
+    if (replaceAll === true) {
+      const matchCount = split.pieces.length - 1;
+      const growth = matchCount * (bytesOf(newString) - bytesOf(oldString));
+      if (growth > 0 && bytesOf(body) + growth > maxBytes) {
+        return { ok: false, rejection: { code: 'body-too-large' } };
+      }
+    }
+
+    body = split.pieces.join(newString);
   }
   return { ok: true, body };
 };

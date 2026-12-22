@@ -1,24 +1,23 @@
-import { applyStringEdit } from './apply-string-edit';
+import { splitAtMatches } from './split-at-matches';
 
-describe('applyStringEdit', () => {
+describe('splitAtMatches', () => {
   it('fails with empty-old-string, without throwing', () => {
-    expect(applyStringEdit('abc', { oldString: '', newString: 'y' })).toEqual({
+    expect(splitAtMatches('abc', { oldString: '' })).toEqual({
       ok: false,
       failure: { kind: 'empty-old-string' },
     });
   });
 
   it('fails with not-found', () => {
-    expect(applyStringEdit('abc', { oldString: 'z', newString: 'y' })).toEqual({
+    expect(splitAtMatches('abc', { oldString: 'z' })).toEqual({
       ok: false,
       failure: { kind: 'not-found' },
     });
   });
 
   it('fails with ambiguous when several matches exist without replaceAll', () => {
-    const result = applyStringEdit('one\ntwo one\nthree', {
+    const result = splitAtMatches('one\ntwo one\nthree', {
       oldString: 'one',
-      newString: '1',
     });
     expect(result).toEqual({
       ok: false,
@@ -34,9 +33,8 @@ describe('applyStringEdit', () => {
   });
 
   it('returns at most 3 occurrences while reporting the full match count', () => {
-    const result = applyStringEdit('x x x x x', {
+    const result = splitAtMatches('x x x x x', {
       oldString: 'x',
-      newString: 'y',
     });
     expect(result).toMatchObject({ ok: false, failure: { kind: 'ambiguous' } });
     if (!result.ok && result.failure.kind === 'ambiguous') {
@@ -47,9 +45,8 @@ describe('applyStringEdit', () => {
 
   it('limits each occurrence context to 120 characters', () => {
     const body = `${'a'.repeat(300)}TARGET${'b'.repeat(300)}TARGET`;
-    const result = applyStringEdit(body, {
+    const result = splitAtMatches(body, {
       oldString: 'TARGET',
-      newString: 'y',
     });
     expect(result).toMatchObject({ ok: false, failure: { kind: 'ambiguous' } });
     if (!result.ok && result.failure.kind === 'ambiguous') {
@@ -60,32 +57,25 @@ describe('applyStringEdit', () => {
     }
   });
 
-  it('replaces every occurrence when replaceAll is set', () => {
-    const result = applyStringEdit('a-a-a', {
-      oldString: 'a',
-      newString: 'b',
-      replaceAll: true,
+  it('splits at every match when replaceAll is set', () => {
+    expect(
+      splitAtMatches('a-a-b', { oldString: 'a', replaceAll: true }),
+    ).toEqual({
+      ok: true,
+      pieces: ['', '-', '-b'],
     });
-    expect(result).toEqual({ ok: true, body: 'b-b-b' });
-  });
-
-  it('treats the replacement text literally (no $ patterns)', () => {
-    const result = applyStringEdit('price', {
-      oldString: 'price',
-      newString: '$& $1',
-    });
-    expect(result).toEqual({ ok: true, body: '$& $1' });
   });
 
   it('does not count overlapping matches twice', () => {
-    const result = applyStringEdit('aaa', { oldString: 'aa', newString: 'b' });
-    expect(result).toEqual({ ok: true, body: 'ba' });
+    expect(splitAtMatches('aaa', { oldString: 'aa' })).toEqual({
+      ok: true,
+      pieces: ['', 'a'],
+    });
   });
 
   it('compares strings as-is without normalizing line endings', () => {
-    const result = applyStringEdit('a\r\nb', {
+    const result = splitAtMatches('a\r\nb', {
       oldString: 'a\nb',
-      newString: 'x',
     });
     expect(result).toEqual({
       ok: false,
