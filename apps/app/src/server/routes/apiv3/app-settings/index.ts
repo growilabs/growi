@@ -31,6 +31,7 @@ import { generateAddActivityMiddleware } from '../../../middlewares/add-activity
 import { apiV3FormValidator } from '../../../middlewares/apiv3-form-validator';
 import type { ApiV3Response } from '../interfaces/apiv3-response';
 import { setup as setupFileUploadSetting } from './file-upload-setting';
+import { getFileUploadSettingParams } from './file-upload-setting-params';
 
 const logger = loggerFactory('growi:routes:apiv3:app-settings');
 
@@ -539,92 +540,7 @@ export const setup = (crowi: Crowi): Router => {
         oauth2RefreshToken: undefined,
         oauth2User: configManager.getConfig('mail:oauth2User'),
 
-        fileUploadType: configManager.getConfig('app:fileUploadType'),
-        envFileUploadType: configManager.getConfig(
-          'app:fileUploadType',
-          ConfigSource.env,
-        ),
-        useOnlyEnvVarForFileUploadType: configManager.getConfig(
-          'env:useOnlyEnvVars:app:fileUploadType',
-        ),
-        useOnlyEnvVarsForRelayMode: configManager.getConfig(
-          'env:useOnlyEnvVars:app:fileUploadRelayMode',
-        ),
-
-        awsUseOnlyEnvVars: configManager.getConfig('env:useOnlyEnvVars:aws'),
-        s3Region: configManager.getConfig('aws:s3Region'),
-        s3CustomEndpoint: configManager.getConfig('aws:s3CustomEndpoint'),
-        s3Bucket: configManager.getConfig('aws:s3Bucket'),
-        s3AccessKeyId: configManager.getConfig('aws:s3AccessKeyId'),
-        s3ReferenceFileWithRelayMode: configManager.getConfig(
-          'aws:referenceFileWithRelayMode',
-        ),
-
-        gcsUseOnlyEnvVars: configManager.getConfig('env:useOnlyEnvVars:gcs'),
-        gcsApiKeyJsonPath: configManager.getConfig('gcs:apiKeyJsonPath'),
-        gcsBucket: configManager.getConfig('gcs:bucket'),
-        gcsUploadNamespace: configManager.getConfig('gcs:uploadNamespace'),
-        gcsReferenceFileWithRelayMode: configManager.getConfig(
-          'gcs:referenceFileWithRelayMode',
-        ),
-
-        envGcsApiKeyJsonPath: configManager.getConfig(
-          'gcs:apiKeyJsonPath',
-          ConfigSource.env,
-        ),
-        envGcsBucket: configManager.getConfig('gcs:bucket', ConfigSource.env),
-        envGcsUploadNamespace: configManager.getConfig(
-          'gcs:uploadNamespace',
-          ConfigSource.env,
-        ),
-
-        azureUseOnlyEnvVars: configManager.getConfig(
-          'env:useOnlyEnvVars:azure',
-        ),
-        azureTenantId: configManager.getConfig(
-          'azure:tenantId',
-          ConfigSource.db,
-        ),
-        azureClientId: configManager.getConfig(
-          'azure:clientId',
-          ConfigSource.db,
-        ),
-        azureClientSecret: configManager.getConfig(
-          'azure:clientSecret',
-          ConfigSource.db,
-        ),
-        azureStorageAccountName: configManager.getConfig(
-          'azure:storageAccountName',
-          ConfigSource.db,
-        ),
-        azureStorageContainerName: configManager.getConfig(
-          'azure:storageContainerName',
-          ConfigSource.db,
-        ),
-        azureReferenceFileWithRelayMode: configManager.getConfig(
-          'azure:referenceFileWithRelayMode',
-        ),
-
-        envAzureTenantId: configManager.getConfig(
-          'azure:tenantId',
-          ConfigSource.env,
-        ),
-        envAzureClientId: configManager.getConfig(
-          'azure:clientId',
-          ConfigSource.env,
-        ),
-        envAzureClientSecret: configManager.getConfig(
-          'azure:clientSecret',
-          ConfigSource.env,
-        ),
-        envAzureStorageAccountName: configManager.getConfig(
-          'azure:storageAccountName',
-          ConfigSource.env,
-        ),
-        envAzureStorageContainerName: configManager.getConfig(
-          'azure:storageContainerName',
-          ConfigSource.env,
-        ),
+        ...getFileUploadSettingParams(),
 
         isMaintenanceMode: configManager.getConfig('app:isMaintenanceMode'),
 
