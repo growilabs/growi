@@ -121,6 +121,14 @@
   - **ページごとの通知設定**: AI チャットも、作るときには渡さない（`change-proposal-ai-agent` の要件 7.12）。作ったあとの切り替えは、Proposal を作る入口の画面が持つ（umbrella の roadmap.md）。
 - **Trade-offs**: MCP には自前の画面が無く、viewer の詳細ページはページごとの通知設定を表示するだけなので、MCP から作った Change Proposal は、ページごとの通知設定を「出す」から変える手段が無い。適用でページごとの通知を出したくない利用者は、管理者の設定で止めるしかない。詳細ページに切り替えを置くか（`change-proposal-viewer-approval` か viewer の amend spec）を決めるまで、この状態を受け入れる。
 
+### Decision 9: 極端にふくらむ置き換えは、案の組み立てが当てる前に断る
+- **Context**: `replaceAll` は短い指示で本文を極端に大きくできる（`a` を `a` 10 個にする指示を 8 つ重ねると約 100 MB。約 50 KB のページなら、10 KB の文字列への指示 1 つで約 95 MB）。本文の合計の上限を最後に確かめるだけでは、巨大な本文を作ってから断ることになる。
+- **Alternatives Considered**:
+  1. 道具の入力で、指示の数や文字数を制限する。用語をまとめて直すような普通の指示と形で区別できない。
+  2. `applyStringEdits` に上限を持たせる。汎用の置き換えの関数に、Change Proposal の決まりが入る。
+  3. 案の組み立て（`assembleEditBody`）が、`replaceAll` を当てる前に結果の大きさを計算して断る（採用）。
+- **Rationale**: 上限は Change Proposal の決まりなので、それを知っている組み立てが確かめる。AI チャットと MCP の両方に効く。
+
 ## Risks & Mitigations
 - 移した組み立てで AI チャットの断り方が変わる — 既存の結合試験を書き換えずに通す。確かめの関数を同じ順番の中で呼ぶ。
 - 外部の AI が Proposal 作成者の名で承認まで行い、人が見ないまま適用される — 道具の説明で承認の意味を伝える。詳細ページからの承認は `change-proposal-viewer-approval` が足す。自動適用の設定（初期値は「しない」）は管理者が決める。

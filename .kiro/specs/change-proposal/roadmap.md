@@ -69,7 +69,7 @@ GROWI の AI 機能は、今は検索と、読んだページをもとにした�
   - Proposal 承認者: Proposal 承認者の保存・判定・承認と却下・放棄の記録・通知・API は core が持つ（core の要件 15–22）。承認の画面とレビュー待ちの一覧は、受け持つ spec がまだ決まっていない（下の「残っている作業」）。Proposal 承認者を指定する入口は ai-agent が足す。**公開の順序**: viewer の承認の画面とレビュー待ちの一覧、ai-agent の Proposal 承認者の指定の入口が入るまで、core の設定キー `app:changeProposalReviewersEnabled`（初期値は無効）を有効にしない。無効の間、core は Proposal 承認者の指定と追加を受け付けないので、通知を受け取っても操作できない状態が生まれない。
   - 完了・適用率・`follow-up` (後続) Proposal と `rework` (見直し) Proposal のつながり（`basedOn`）: Proposal のライフサイクルの移り変わり、適用率の数え方、つながりの保存と検査、見る人ごとの絞り込みは core が持つ。後続・見直しの中身と、それを頼むボタンは Proposal を作る入口（ai-agent）が持つ。viewer は core が返したものを表示するだけにする（research.md の決定 7）。
 - **Cross-spec touchpoints**（複数の spec が触るもの）:
-  - `@growi/core` の変更: core がリビジョンの型に項目を足し、ai-agent が置き換えを当てる純関数 `applyStringEdits` を足す。どちらも changeset が要る。
+  - `@growi/core` の変更: core がリビジョンの型に項目を足す。changeset が要る。
   - 既存の `ai-agentic-search` の確かめ直し: ai-agent が `growi-agent.ts` と `post-message.ts` を書き換えるので、`ai-agentic-search` の Revalidation Triggers（`RequestContext` の新しいキー、指示文の構成の変更）に当たる。
   - 共有するファイル: `apiv3/index.js`、`generate-spec-apiv3.sh`、各言語の locale の JSON、`interfaces/activity.ts`、core の router の `index.ts`。
 

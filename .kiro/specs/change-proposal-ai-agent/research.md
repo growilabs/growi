@@ -156,11 +156,11 @@ umbrella の判断（決定 1〜6）とコード上の事実は [../change-propo
 - **Selected Approach**: 進める route は、`addActivity` が作った activity を `trigger: { kind: 'request', activityId }` として `createProposal` に渡し、自分では activity を記録しない。書き込みの道具からの作成は、チャットの API が `addActivity` を通らないので `trigger` を渡さず、core が `background` として記録する。
 - **Rationale**: route の activity を使わずに core が別の activity を作ると、作成の記録がこの要求の activity に結び付かない。応答が途中で切れたときなどには、route の activity が `ACTION_UNSETTLED` として別に残る。route の activity を core に渡せば、作成の記録はその 1 つになり、操作者と要求の情報（IP・endpoint）も route のものになる。
 
-### Decision: 置き換えを適用する純関数は `@growi/core` に置く
+### Decision: 置き換えを適用する純関数の置き場所
 - **Context**: brief の制約「`applyStringEdits` との共通化を検討する（置き場所は `@growi/core` など）」。
-- **Selected Approach**: `packages/core/src/utils/string-edits.ts` に、mcp-server と同じ規則の純関数を、結果の型で返す形で置く。
-- **Rationale**: 依存の無い純関数で、`@growi/core` の役割（複数の package にまたがる純関数）に合う。将来の `change-proposal-mcp` と、`@growi/core` を取り込んでいる外部の mcp-server が同じ関数を使える。
-- **Trade-offs**: `@growi/core` は公開している package なので changeset が要る。外部の mcp-server を書き換えるのは本 spec の範囲外。
+- **Selected Approach**: `apps/app` の `features/change-proposal/server/services/operation-inputs/string-edits.ts` に、mcp-server と同じ規則の純関数を、結果の型で返す形で置く。
+- **Rationale**: 使うのは、AI チャットと MCP に共通の案の組み立てだけである。はじめは外部の mcp-server との共通化を見込んで `@growi/core` に置いたが、その予定は無いので、公開される前（2026-12-22）に移した。
+- **Trade-offs**: 外部の mcp-server には同じ規則の別の実装が残る。共通化するときに `@growi/core` へ移す。
 
 ### Decision: 機能の置き場所
 - **Selected Approach**:

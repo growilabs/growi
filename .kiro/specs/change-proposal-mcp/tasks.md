@@ -116,6 +116,4 @@
 
 ## Implementation Notes
 
-- 3.1・3.3 の前に決めること: `replaceAll` の置き換えを重ねると、本文が合計の上限（8 MB）を確かめる前に何百 MB にもふくらむ（`a` → `aaaaaaaaaa` を 8 回で 100 MB）。AI チャットにも前からあるが、MCP ではトークンの持ち主が直接送れる。`@growi/core` の `applyStringEdits` に結果の長さの上限を持たせ、超えたら組み立てが `body-too-large` で断る案がある。
 - 3.1: 組み立ては、ページを引く前に Change オペレーションの数を確かめず、ID とパスが文字列であることも前提にしている。どちらも道具の入力の schema で必ず確かめる。
-- `change-proposal-ai-agent/design.md` の `ResolveOperations` の節などは、組み立てが AI チャットにある前提のまま残っている。core の `resolveOperationInputs` を指すように直す。

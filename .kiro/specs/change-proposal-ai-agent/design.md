@@ -52,7 +52,7 @@
 
 ### This Spec Owns
 - 書き込みの道具 `proposeChangesTool`（入力の形・出力の形・AI への説明）と、それを渡す条件の判断
-- 置き換えの指示を適用する純関数（`@growi/core` の `applyStringEdits`）と、本文の組み立て・改行の書き方をそろえる処理・内容が大きく消える判定
+- 内容が大きく消える編集と、空になる編集を断る判定（`checkAiEditBody`）。案の組み立て（置き換えの指示を当てる処理を含む）は、MCP と共通の `features/change-proposal` の `resolveOperationInputs` が持つ
 - 同じページへの編集をまとめる処理と、1 回の呼び出しの中の組み合わせの検査
 - ユーザーが指定したページの判断、AI の提案の判断、閲覧範囲が狭いかの判断（すべて純関数）
 - AI が読んだページの記録（新しいコレクション `aichatreadledgers`。Prisma の model と拡張で読み書きし、索引は migrate-mongo の migration が作る）と、読み取りの道具に足す、読んだページを記録する処理
@@ -84,7 +84,7 @@
 - `change-proposal-viewer` の `features/change-proposal/client/viewer/components/requester-only-sections.ts`（Proposal 作成元ごとの Proposal 作成者向けの部品の表。`'ai-chat'` の行を足すだけ）と `requester-action-slots.ts`（Proposal 作成元ごとの Proposal 作成者向けの操作の部品の表。`'ai-chat'` の行を足すだけ）
 - `apps/app/src/server/models/`（`Page`・`Revision`・`AccessToken`・`UserGroup`）と `features/external-user-group` の `ExternalUserGroup`
 - `apps/app/prisma/schema.prisma` と `apps/app/src/utils/prisma.ts`（`createPrisma()` に本 spec の 2 つの拡張を登録する）
-- `@growi/core` の型と純関数（`pagePathUtils` など）。本 spec で `applyStringEdits` を足す
+- `@growi/core` の型と純関数（`pagePathUtils` など）
 - `features/mastra/` の Agent・memory・request context・model の表示名の処理（AI の SDK を使う部分だけが使う）
 - 画面: `@ai-sdk/react` の `useChat` の部品、SWR、`diff`、既存の `apiv3Get` / `apiv3Post`、チャット画面を開く既存の処理（`features/mastra/client/status/chat-sidebar.tsx` の `openChat`）
 - 依存の向き: `@growi/core` → `features/change-proposal-ai/interfaces` → `features/change-proposal-ai/server/domain`（純関数）→ `server/models` → `server/services` → `server/routes`。`features/mastra/server` → `features/change-proposal-ai/server/services`（逆は無い）。`features/mastra` は、core のサービスを本 spec の server の barrel（`createCoreServiceGetter`）を通して得る。core の設定を読む `readChangeProposalSettings` と `MODEL_LABEL_MAX_CODE_POINTS` は、core の server の barrel から直接使う。本 spec の route の middleware の並び（`readAccessChain`・`writeAccessChain`）と、`addActivity` が作った activity を core に渡す `requestTrigger` も、core の server の barrel から使い、本 spec では持たない。画面では、viewer の表（`features/change-proposal`）が `features/change-proposal-ai/client/record` の `AiRecordSection` を、`'ai-chat'` の行から `import()` で遅れて読み込む。同じく `requester-action-slots.ts` の `'ai-chat'` の行が `features/change-proposal-ai/client/actions` の 2 つの部品を `import()` で遅れて読み込む。この 2 つが `features/change-proposal` から本機能へ向かう依存のすべてで、どちらも静的な import ではない。`features/change-proposal-ai` は `@mastra/*`・`ai`・`@ai-sdk/*` を import しない。`utils/prisma.ts` は `features/change-proposal-ai/server/models/` の 2 つのファイルを直接 import する（起動時に読み込まれるので、この 2 つのファイルは Prisma・logger のほかに import を持たない）。画面の部品が `features/mastra` から読むのは、`features/mastra/interfaces` の型（`import type`）と、`AiRecordSection` と `client/actions` の部品が使う `features/mastra/client/status/chat-sidebar.tsx` の `openChat` / `openChatAndSend`（React と jotai だけを import する module）だけである
@@ -149,7 +149,7 @@ graph TB
     DraftSvc --> CoreSvc
     RecordSvc --> RecordModel
     Ledger --> LedgerModel[ReadLedger Model]
-    Domain --> StringEdits[core applyStringEdits]
+    ProposeSvc --> Resolver[Core resolveOperationInputs]
 ```
 
 **Architecture Integration**:
@@ -164,7 +164,7 @@ graph TB
 - AI の SDK を使う部分（書き込みの道具、読んだページを記録する処理、指示文、`post-message.ts` の変更）は `features/mastra/` に、使わない部分は `features/change-proposal-ai/` に置く。起動時に登録する REST の API と、起動時に読み込む Prisma の拡張が、AI の SDK を読み込まないようにするためである（research.md の「機能の置き場所」）。
 - 判断はすべて `server/domain/` の純関数にし、DB を読むのはサービスだけにする。純関数には、サービスが読んだ事実を渡す。
 - 画面は `client/chat`（チャットのカード）・`client/record`（AI の記録）・`client/actions`（詳細ページのボタン）・`client/shared`（共通の処理）に分ける。viewer は `record` と `actions` を `import()` で遅れて読み込むので、それらがチャットのカードを同じ chunk に引き込まないよう、両方が使う処理（`buildBasedOnRequest` など）は `shared` に置く。
-- 置き換えを適用する純関数（`applyStringEdits`）は `@growi/core` に置き、外部の `@growi/mcp-server` と同じ規則にする（research.md の「置き換えを適用する純関数は `@growi/core` に置く」）。
+- 置き換えを適用する純関数（`applyStringEdits`）は、案の組み立てと一緒に `features/change-proposal/server/services/operation-inputs/` に置く。規則は外部の `@growi/mcp-server` と同じにする（research.md の「置き換えを適用する純関数の置き場所」）。
 - 依存の向きは Allowed Dependencies のとおりにする。
 
 ## System Flows
@@ -268,9 +268,9 @@ stateDiagram-v2
 
 型と関数の形はコードにある（`features/change-proposal-ai/interfaces/`、`server/models/types.ts`、各ファイル）。ここには、コードから読み取りにくい決まりと、その理由だけを書く。
 
-### StringEdits（`@growi/core` の `applyStringEdits`）
+### StringEdits（`features/change-proposal` の `applyStringEdits`）
 - 外部の mcp-server の `applyStringEdits` と同じ規則（前から順に適用する、空の元の文字列・見つからない・複数見つかって `replaceAll` が無い場合は失敗）で適用し、例外ではなく結果の型で返す。複数見つかったときの手がかりは最初の 3 か所まで、前後は 120 文字までで、これも mcp-server と同じにする。
-- 文字列をそのまま比べ、改行の書き方はそろえない。そろえるのは呼び出し側（本 spec の `assembleEditBody`）の仕事である。
+- 文字列をそのまま比べ、改行の書き方はそろえない。そろえるのと、結果の大きさを確かめるのは、呼び出し側（同じ場所の `assembleEditBody`）の仕事である。
 
 ### Domain Pure Functions
 
@@ -296,7 +296,7 @@ stateDiagram-v2
 
 **`decideProposalRoute`**: AI の提案が 1 つでもある、閲覧範囲が狭いページが 1 つでもある、記録が欠けている、のどれかなら `hold`。理由はすべて並べる。
 
-**`groupOperations`**: 1 回の呼び出しの組み合わせの検査（作るページへの編集、移動 2 つ以上、空の本文の新規作成、同じパスの新規作成の重なり、空の並び）だけを行う。同じページの編集をまとめるのは、ページを取ったあとの `resolveOperations` である。
+**`groupOperations`**（`features/change-proposal` にある）: 1 回の呼び出しの組み合わせの検査（作るページへの編集、移動 2 つ以上、空の本文の新規作成、同じパスの新規作成の重なり、空の並び）だけを行う。同じページの編集をまとめるのは、ページを取ったあとの `resolveOperationInputs` である。
 
 ### ReadLedger Model（`aichatreadledgers`）と AiRecord Model（`changeproposalairecords`）
 
@@ -321,6 +321,7 @@ stateDiagram-v2
 - グループは `UserGroup` / `ExternalUserGroup` の `findGroupsWithDescendantsById` で子孫を足した `applicableGroupIds` を作る（`page-grant.ts` と同じ足し方）。新規作成では、いちばん近い祖先の閲覧範囲を読む。無いページは `unknown` にする。
 
 ### ResolveOperations
+- 実体は `features/change-proposal` の `resolveOperationInputs` で、`resolveOperations` は `checkAiEditBody` を渡して呼ぶだけである（`change-proposal-mcp` の design.md の OperationInputResolver）。下の決まりはどれも `resolveOperationInputs` が守る。
 - 対象は `findByIdAndViewer` / `findByPathAndViewer` で取る。存在しないページと閲覧できないページは、同じ `target-unavailable` にする（要件 2.10・3.6）。
 - 管理者の設定「ユーザーページを無効にする」（`security:disableUserPages`）が有効のときは、ユーザーページ（`/user` と、その下のページ）も閲覧できないページとして扱い、`target-unavailable` にする。`findByIdAndViewer` / `findByPathAndViewer` はこの設定を見ないので、ページを取ったあとに、core と同じ `findUserPageWriteRefusal` に `existingPath` だけを渡して確かめる。画面とページの API が見せないページの本文を、編集の失敗の結果や保留中の案の差分を通して AI や Proposal 作成者に見せないためである。
 - `/user` の下への新規作成と、`/user` の下への移動先は、ここでは確かめない。既存の本文に触れないので中身は漏れず、core が案を作るときに同じ規則で断る（保留中の案は、進めるときに断られる）。
