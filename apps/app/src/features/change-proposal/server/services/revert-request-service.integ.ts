@@ -33,7 +33,10 @@ const TEST_IP = '10.0.0.241';
 const PREFIX = '/cp-revert-request-service-integ';
 const BACKGROUND = { kind: 'background' } as const;
 const NOT_FOUND = { ok: false, error: { code: 'not-found' } } as const;
-const NOW = new Date('2026-11-12T00:00:00.000Z');
+// Anchored to the real clock: activities have a TTL index on createdAt
+// (app:activityExpirationSeconds, 30 days by default), so a fixed past date
+// lets MongoDB delete the seeded activities while a test runs.
+const NOW = new Date();
 
 describe('RevertRequestService.sendRevertRequest', () => {
   let crowi: Crowi;
