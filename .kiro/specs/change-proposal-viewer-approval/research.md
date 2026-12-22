@@ -97,8 +97,8 @@
   1. 詳細ページの部品の state に持つ
   2. 詳細ページに `key` を付けて、Change Proposal ごとに作り直す
   3. Change Proposal の id で引く atom に持つ
-- **Selected Approach**: 3。取り消しの送信と結果も同じ形にする。確認のダイアログのように、離れたら捨てるものだけを部品に残し、その行に `key` を付ける。
-- **Rationale**: 1 と 2 では、離れると操作中だったことを忘れ、もう一度送れてしまい、断られた理由も出ない。
+- **Selected Approach**: 2 と 3 を合わせる。atom に持つのは、操作中かどうかと、まだ画面に渡していない結果だけにする。画面に渡した結果と、確認のダイアログなどは部品に持ち、`ChangeProposalDetail` が中身に `key` を付けて Change Proposal ごとに作り直す。取り消しの送信も同じ形にする。
+- **Rationale**: 1 と 2 だけでは、離れると操作中だったことを忘れ、もう一度送れてしまい、断られた理由も出ない。3 だけでは、見終わった結果がいつまでも残り、あとの状態と食い違う。
 
 ### Decision: 操作の送信は viewer に持ち、AI チャットの hook とは共有しない
 - **Context**: `change-proposal-ai` の `use-change-proposal.ts` に、同じ API を呼ぶ関数がある。

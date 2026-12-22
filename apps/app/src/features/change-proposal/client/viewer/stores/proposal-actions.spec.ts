@@ -146,9 +146,13 @@ describe('refreshAfterPageChange', () => {
     });
     await waitFor(() => expect(result.current.data).toBeDefined());
 
+    mockedApiv3Get.mockClear();
+
     await refreshAfterPageChange('p-unrelated');
 
-    expect(mockedApiv3Get).toHaveBeenCalledTimes(1);
+    expect(mockedApiv3Get.mock.calls.map(([path]) => path)).toEqual([
+      '/change-proposals/p-unrelated',
+    ]);
   });
 });
 

@@ -1,6 +1,6 @@
 import { isErrorV3 } from '@growi/core/dist/models';
 import type { SWRConfiguration, SWRResponse } from 'swr';
-import useSWR from 'swr';
+import useSWR, { mutate } from 'swr';
 
 import { apiv3Get } from '~/client/util/apiv3-client';
 
@@ -47,6 +47,15 @@ const fetchChangeProposal = async (
     }
     throw toError(err);
   }
+};
+
+// Fetches by itself: `mutate(key)` alone does nothing while no component shows
+// the proposal, and the old state would come back with the page.
+export const refetchChangeProposal = async (
+  proposalId: string,
+): Promise<void> => {
+  const key = getChangeProposalDetailKey(proposalId);
+  await mutate(key, fetchChangeProposal(key), { revalidate: false });
 };
 
 export const useSWRxChangeProposal = (

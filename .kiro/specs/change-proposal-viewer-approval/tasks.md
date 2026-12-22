@@ -136,6 +136,5 @@
 - 断られたときの表示は、`decision.failure.title.*`（操作ごとの題）と `decision.failure.reason.*`（理由）を続けて出す。キーは下線区切り（`not_found`）で、`DecisionFailure` の値はハイフン区切り（`not-found`）なので、3.2 で対応の表を作る。
 - 確認のダイアログのボタンは、キャンセルに共通の `t('Cancel')`、確定に `decision.approve_all` と `decision.discard` を使う。専用のキーは作っていない。
 - `apiv3-client` は HTTP の状態を捨てるので、ログイン切れ（本文が JSON でない 403）やプロキシの 502・504 も `no-response` になる。core では操作が済んでいることがあるので、操作の題を付けず、`decision.failure.no_response` だけを出す。
-- `useProposalDecision` と `useRevertAll` は、状態を Change Proposal ごとに atom に持つ。返す関数は描画のたびに新しくなるので、`useEffect` の依存に入れない。部品のテストでは、テストごとに Jotai の `Provider` で包む。
+- `useProposalDecision` と `useRevertAll` は、操作中かどうかと届いた結果を Change Proposal ごとに atom に持つ。同じ部品の中で `proposalId` を変えない前提で、`ChangeProposalDetail` が `key` で守っている。返す関数は描画のたびに新しくなるので、`useEffect` の依存に入れない。部品のテストでは、テストごとに Jotai の `Provider` で包む。
 - 3.2: 確認のダイアログのパスは `operation.page?.path ?? operation.path` で作る。`RevertAllButton` の `toRevertTarget` は移動で移動先のパスを返すので、使い回さない。
-- 4.2: `DecisionPanel` には `key={proposalId}` を付ける。付けないと、確認を開いたまま別の Change Proposal に移ったとき、前のパスを見せて移った先を全部承認してしまう。

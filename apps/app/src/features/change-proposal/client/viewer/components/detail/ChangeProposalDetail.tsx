@@ -19,7 +19,6 @@ import styles from './ChangeProposalDetail.module.scss';
 type ChangeProposalDetailProps = { readonly proposalId: string };
 
 const useLastFoundProposal = (
-  proposalId: string,
   current: ChangeProposalView | null,
 ): ChangeProposalView | null => {
   const [lastFound, setLastFound] = useState<ChangeProposalView | null>(null);
@@ -28,7 +27,7 @@ const useLastFoundProposal = (
       setLastFound(current);
     }
   }, [current]);
-  return lastFound?.id === proposalId ? lastFound : null;
+  return lastFound;
 };
 
 const SKELETON_OPERATION_KEYS = ['a', 'b'] as const;
@@ -55,7 +54,7 @@ const DetailSkeleton = (): JSX.Element => {
   );
 };
 
-export const ChangeProposalDetail = ({
+const Detail = ({
   proposalId,
 }: ChangeProposalDetailProps): JSX.Element | null => {
   const { t } = useTranslation();
@@ -64,7 +63,7 @@ export const ChangeProposalDetail = ({
   const revertRun = revertAll.lastRun;
 
   const found = data?.type === 'found' ? data.proposal : null;
-  const lastFound = useLastFoundProposal(proposalId, found);
+  const lastFound = useLastFoundProposal(found);
 
   if (error != null) {
     return (
@@ -87,8 +86,7 @@ export const ChangeProposalDetail = ({
   return (
     <div className={styles.detail}>
       <ProposalSummaryHeader proposal={proposal} />
-      {/* An open confirmation or a typed message belongs to one proposal. */}
-      <div key={proposalId} className={styles.actions}>
+      <div className={styles.actions}>
         <RevertAllButton proposal={proposal} revertAll={revertAll} />
         <RevertRequestModal proposal={proposal} />
       </div>
@@ -116,3 +114,11 @@ export const ChangeProposalDetail = ({
     </div>
   );
 };
+
+// Keyed, so that nothing below carries over to another proposal: an open
+// confirmation would otherwise list one proposal's paths and send to another.
+export const ChangeProposalDetail = ({
+  proposalId,
+}: ChangeProposalDetailProps): JSX.Element => (
+  <Detail key={proposalId} proposalId={proposalId} />
+);

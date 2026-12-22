@@ -1,4 +1,4 @@
-import { mutate } from 'swr';
+import { useState } from 'react';
 
 import loggerFactory from '~/utils/logger';
 
@@ -17,7 +17,7 @@ import {
   setPerPageNotifications,
   skipOperations,
 } from './proposal-actions';
-import { getChangeProposalDetailKey } from './use-swrx-change-proposal';
+import { refetchChangeProposal } from './use-swrx-change-proposal';
 
 const logger = loggerFactory(
   'growi:feature:change-proposal:viewer:use-proposal-decision',
@@ -43,10 +43,6 @@ export type ProposalDecision = {
 
 const decisionStatesAtom = createProposalActionStatesAtom<DecisionFailure>();
 
-const refreshDetail = async (proposalId: string): Promise<void> => {
-  await mutate(getChangeProposalDetailKey(proposalId));
-};
-
 const toFailure = (
   action: 'decision' | 'per-page-notifications',
   result: DecisionActionResult,
@@ -61,10 +57,13 @@ const toFailure = (
   }
 };
 
+// `proposalId` must stay the same for the life of the component.
 export const useProposalDecision = (proposalId: string): ProposalDecision => {
-  const { isBusy, failure, run } = useProposalAction(
+  const [failure, setFailure] = useState<DecisionFailure | null>(null);
+  const { isBusy, run } = useProposalAction(
     decisionStatesAtom,
     proposalId,
+    setFailure,
   );
 
   // Refreshes whatever the result: a refusal means the view is out of date, and
@@ -72,12 +71,13 @@ export const useProposalDecision = (proposalId: string): ProposalDecision => {
   const send = (
     action: 'decision' | 'per-page-notifications',
     request: () => Promise<DecisionActionResult>,
-    refresh: (id: string) => Promise<void> = refreshDetail,
+    refresh: (id: string) => Promise<void> = refetchChangeProposal,
   ): Promise<void> =>
-    run(async (fail) => {
+    run(async (deliver) => {
+      setFailure(null);
       const newFailure = toFailure(action, await request());
       if (newFailure != null) {
-        fail(newFailure);
+        deliver(newFailure);
       }
       try {
         await refresh(proposalId);

@@ -1,4 +1,4 @@
-import { atom, useAtomValue, useSetAtom } from 'jotai';
+import { useCallback, useState } from 'react';
 
 import type { RevertResult } from '../../../interfaces';
 import {
@@ -28,35 +28,46 @@ export type RevertAll = {
   readonly clearFailure: () => void;
 };
 
-const revertStatesAtom = createProposalActionStatesAtom<'failed'>();
-const lastRunsAtom = atom<Readonly<Record<string, RevertRun>>>({});
+type RevertOutcome =
+  | { readonly type: 'done'; readonly run: RevertRun }
+  | { readonly type: 'failed' };
 
+const revertStatesAtom = createProposalActionStatesAtom<RevertOutcome>();
+
+// `proposalId` must stay the same for the life of the component.
 export const useRevertAll = (proposalId: string): RevertAll => {
-  const { isBusy, failure, run, clearFailure } = useProposalAction(
+  const [hasFailed, setHasFailed] = useState(false);
+  const [lastRun, setLastRun] = useState<RevertRun | null>(null);
+  const receive = useCallback((outcome: RevertOutcome): void => {
+    if (outcome.type === 'done') {
+      setLastRun(outcome.run);
+    } else {
+      setHasFailed(true);
+    }
+  }, []);
+  const { isBusy, run } = useProposalAction(
     revertStatesAtom,
     proposalId,
+    receive,
   );
-  const lastRuns = useAtomValue(lastRunsAtom);
-  const setLastRuns = useSetAtom(lastRunsAtom);
 
   return {
     isSending: isBusy,
-    hasFailed: failure != null,
-    lastRun: lastRuns[proposalId] ?? null,
+    hasFailed,
+    lastRun,
     revert: (targets) =>
-      run(async (fail) => {
+      run(async (deliver) => {
         const sentKeys = targets.map((target) => target.key);
         const actionResult = await revertOperations(proposalId, sentKeys);
-        if (actionResult.type !== 'done') {
-          fail('failed');
-          return;
-        }
-        const { result } = actionResult;
-        setLastRuns((runs) => ({
-          ...runs,
-          [proposalId]: { result, targets, sentKeys },
-        }));
+        deliver(
+          actionResult.type === 'done'
+            ? {
+                type: 'done',
+                run: { result: actionResult.result, targets, sentKeys },
+              }
+            : { type: 'failed' },
+        );
       }),
-    clearFailure,
+    clearFailure: () => setHasFailed(false),
   };
 };

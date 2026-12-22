@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 import type { ReactNode } from 'react';
-import { createElement } from 'react';
+import { createElement, StrictMode } from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { SWRConfig } from 'swr';
 import { vi } from 'vitest';
@@ -10,10 +10,7 @@ import { mock } from 'vitest-mock-extended';
 import * as apiv3Client from '~/client/util/apiv3-client';
 import { mutateRecentlyUpdated } from '~/stores/page-listing';
 
-import type {
-  DecisionFailure,
-  ProposalDecision,
-} from './use-proposal-decision';
+import type { ProposalDecision } from './use-proposal-decision';
 import { useProposalDecision } from './use-proposal-decision';
 import { useSWRxChangeProposal } from './use-swrx-change-proposal';
 import { mutateAllRevisionMarks } from './use-swrx-revision-marks';
@@ -58,37 +55,35 @@ const wrapper = ({ children }: { children?: ReactNode }) =>
 let sequence = 0;
 
 // Mounts the detail fetch beside the hook, as the detail page does.
-const setup = async () => {
-  sequence += 1;
-  const proposalId = `decision-${sequence}`;
-  const otherProposalId = `decision-${sequence}-other`;
-  // Every render counts: one with a wrong value would reach the screen.
-  const renderedFailures: { id: string; failure: DecisionFailure | null }[] =
-    [];
+const open = async (id: string, options = { wrapper }) => {
   const rendered = renderHook(
-    ({ id }: { id: string }) => {
-      const detail = useSWRxChangeProposal(id);
-      const decision = useProposalDecision(id);
-      renderedFailures.push({ id, failure: decision.failure });
-      return { detail, decision };
-    },
-    { wrapper, initialProps: { id: proposalId } },
+    () => ({
+      detail: useSWRxChangeProposal(id),
+      decision: useProposalDecision(id),
+    }),
+    options,
   );
   await waitFor(() =>
     expect(rendered.result.current.detail.data).toBeDefined(),
   );
+  return rendered;
+};
+
+const setup = async () => {
+  sequence += 1;
+  const proposalId = `decision-${sequence}`;
+  const otherProposalId = `decision-${sequence}-other`;
+  let rendered = await open(proposalId);
   mockedApiv3Get.mockClear();
   return {
-    ...rendered,
     proposalId,
     otherProposalId,
-    renderedFailures,
     decision: () => rendered.result.current.decision,
+    leave: () => rendered.unmount(),
+    // The detail page mounts anew for each proposal.
     moveTo: async (id: string) => {
-      rendered.rerender({ id });
-      await waitFor(() =>
-        expect(rendered.result.current.detail.data).toBeDefined(),
-      );
+      rendered.unmount();
+      rendered = await open(id);
     },
   };
 };
@@ -337,21 +332,13 @@ describe('useProposalDecision', () => {
 
   describe('moving to another proposal', () => {
     it('drops the last failure, also after coming back', async () => {
-      const {
-        proposalId,
-        otherProposalId,
-        renderedFailures,
-        decision,
-        moveTo,
-      } = await setup();
+      const { proposalId, otherProposalId, decision, moveTo } = await setup();
       mockedApiv3Post.mockRejectedValue(REFUSAL);
       await act(() => decision().approve(['k1']));
       expect(decision().failure).not.toBeNull();
 
       await moveTo(otherProposalId);
-      const onOther = renderedFailures.filter((r) => r.id === otherProposalId);
-      expect(onOther.length).toBeGreaterThan(0);
-      expect(onOther.every((r) => r.failure == null)).toBe(true);
+      expect(decision().failure).toBeNull();
 
       await moveTo(proposalId);
       expect(decision().failure).toBeNull();
@@ -437,32 +424,65 @@ describe('useProposalDecision', () => {
     });
   });
 
-  it('is still busy, then shows the refusal, when the page is left and opened again meanwhile', async () => {
-    const { proposalId, decision, unmount } = await setup();
-    const request = Promise.withResolvers<ApiResponse>();
-    mockedApiv3Post.mockReturnValue(request.promise);
-    let running: Promise<void> = Promise.resolve();
-    act(() => {
-      running = decision().approve(['k1']);
+  describe('leaving the page while an action is running', () => {
+    it('is still busy on return, then shows the refusal', async () => {
+      const { proposalId, decision, moveTo } = await setup();
+      const request = Promise.withResolvers<ApiResponse>();
+      mockedApiv3Post.mockReturnValue(request.promise);
+      act(() => {
+        decision().approve(['k1']);
+      });
+
+      await moveTo(proposalId);
+      expect(decision().isBusy).toBe(true);
+      await act(() => decision().approve(['k1']));
+      expect(countSentRequests()).toBe(1);
+
+      await act(async () => request.reject(REFUSAL));
+      await waitFor(() => expect(decision().isBusy).toBe(false));
+      expect(decision().failure).toEqual({
+        type: 'refused',
+        action: 'decision',
+        reason: 'not-open',
+      });
     });
 
-    unmount();
-    const { result } = renderHook(() => useProposalDecision(proposalId), {
-      wrapper,
-    });
-    expect(result.current.isBusy).toBe(true);
-    await act(() => result.current.approve(['k1']));
-    expect(countSentRequests()).toBe(1);
-
-    await act(async () => {
+    it.each([
+      { name: 'production', options: { wrapper } },
+      {
+        name: 'StrictMode',
+        options: {
+          wrapper: ({ children }: { children?: ReactNode }) =>
+            createElement(StrictMode, null, wrapper({ children })),
+        },
+      },
+    ])('has the new state and the outcome at once on return when it ended meanwhile ($name)', async ({
+      options,
+    }) => {
+      const { proposalId, decision, leave } = await setup();
+      const request = Promise.withResolvers<ApiResponse>();
+      mockedApiv3Post.mockReturnValue(request.promise);
+      let running: Promise<void> = Promise.resolve();
+      act(() => {
+        running = decision().approve(['k1']);
+      });
+      leave();
+      mockedApiv3Get.mockResolvedValue(
+        buildResponse({ proposal: { id: 'new state' } }),
+      );
       request.reject(REFUSAL);
       await running;
-    });
-    expect(result.current.isBusy).toBe(false);
-    expect(result.current.failure).toEqual({
-      type: 'refused',
-      action: 'decision',
-      reason: 'not-open',
+      mockedApiv3Get.mockReturnValue(new Promise(() => {}));
+
+      const { result } = await open(proposalId, options);
+
+      expect(result.current.detail.data).toMatchObject({
+        proposal: { id: 'new state' },
+      });
+      expect(result.current.decision.isBusy).toBe(false);
+      expect(result.current.decision.failure).toMatchObject({
+        type: 'refused',
+      });
     });
   });
 });

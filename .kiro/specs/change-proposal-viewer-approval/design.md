@@ -148,7 +148,7 @@ CP/client/
 - `CP/client/viewer/components/detail/RevertRequestModal.tsx` — ボタンを出す条件（要件 5.6）
 - `CP/client/viewer/stores/proposal-actions.ts` — 4 つの操作を送る関数。`refreshAfterRevert` を、適用と取り消しの両方で使う `refreshAfterPageChange` に改名する
 - `CP/client/viewer/stores/use-revert-progress.ts` — 上の改名に合わせる
-- `CP/client/viewer/stores/proposal-action-state.ts`・`use-revert-all.ts`（新規）— Change Proposal ごとの操作中・失敗と、取り消しの送信・結果
+- `CP/client/viewer/stores/proposal-action-state.ts`・`use-revert-all.ts`（新規）— Change Proposal ごとの操作中・届いた結果と、取り消しの送信
 - `CP/client/viewer/domain/index.ts`、`CP/client/shared/diff/index.ts` — barrel の export
 - `apps/app/src/features/change-proposal-ai/client/chat/OperationDiff.tsx` — 元の本文の取得と差分を作る処理を `proposed-diff.ts` に置き換える（表示は同じ）
 - `CP/server/services/proposal-query.ts`、`CP/server/services/to-operation-view.ts` — `baseIsLatest` を Proposal 作成者にも返す
@@ -190,7 +190,8 @@ sequenceDiagram
 ```
 
 - どの結果でも取り直す。応答が無いときは、core で操作が済んでいるかどうかが画面からは分からないためである（要件 3.6・4.4）。取り直しが失敗しても、前の表示を残す。
-- 操作中かどうか、最後の失敗、取り消しの結果は、Change Proposal ごとに Jotai の atom に持つ。操作の途中でページを離れて戻っても、操作中のままになり、離れている間に届いた失敗と取り消しの結果も表示される。
+- 操作中かどうかと、まだ画面に渡していない結果（失敗、取り消しの結果）だけを、Change Proposal ごとに Jotai の atom に持つ。操作の途中でページを離れて戻っても、操作中のままになり、離れている間に届いた結果も表示される。画面に渡した結果は部品の状態にし、ページを離れたら消える。
+- 詳細の取り直しは、詳細ページが表示されていないときも行う。離れている間に操作が終わったとき、戻った画面に古い状態のボタンが出ないようにするためである。
 - 操作中の印は、取り直しが終わるまで続ける。古い状態のボタンをもう一度押せないようにするためである。
 
 ### Change オペレーションごとの表示の決め方
@@ -363,7 +364,7 @@ declare const useProposalDecision: (proposalId: string) => ProposalDecision;
 - **失敗の分け方**: `apiv3-client` は、サーバーが答えた失敗を `ErrorV3` の入った配列で、通信の失敗を空の配列で返す。`ErrorV3` が 1 つでもあれば `refused`、無ければ `no-response` にする（配列かどうかだけでは見分けられない）。code は `notfound`・`not_open`・`user_not_allowed` を上の 3 つに対応させ、ほかは `unknown` にする。
 - **事前条件**: `isBusy` の間の呼び出しは何もしない。描画の前に 2 回目が押されても送らないように、描画時の値ではなく atom の今の値で確かめる。
 - **事後条件**: どの結果でも詳細を取り直す。`approve` では `refreshAfterPageChange` を使い、Recent Changes と印も更新する。適用されたかどうかでは分けない。
-- 操作中かどうかと最後の失敗は、`stores/proposal-action-state.ts` が Change Proposal ごとに持つ（取り消しの `use-revert-all.ts` も使う）。失敗は、次の操作を始めたときと、その Change Proposal の画面を離れたときに消す。離れたあとに届いた失敗は残し、戻ったときに出す。
+- 操作中かどうかと、まだ画面に渡していない失敗は、`stores/proposal-action-state.ts` が Change Proposal ごとに持つ（取り消しの `use-revert-all.ts` も使う）。失敗は、次の操作を始めたときと、画面を離れたときに消える。離れたあとに届いた失敗は、戻ったときに出す。
 - 応答の `ApplyResult` は読まない（research.md の「承認の応答を解釈せず、取り直した内容だけを表示する」）。
 
 ### Components
@@ -403,7 +404,7 @@ type OperationDecisionProps = {
 - `ConfirmOperationsModal`: 題・説明・パスの一覧・確定のボタンの文言と種類・送信中かどうかを受け取る。最初のフォーカスは「キャンセル」に置く。送信中は閉じない。
 - `ProposalSummaryHeader`: 切り替えを出すときは、同じ値の `PerPageNotificationsLabel` を出さない。
 - `RevertRequestModal`: 今の条件に、状態が `APPLIED_AT_LEAST_ONCE_STATUSES` に入る Change オペレーションが 1 つ以上あることを足す（要件 5.6）。
-- `ChangeProposalDetail`: 取得の失敗の表示は、前の内容が無いときだけにする。確認のダイアログを持つ部品（取り消しと取り消しの依頼の行、`DecisionPanel`）には `key={proposalId}` を付け、別の Change Proposal に移ったら、開いていた確認と入力を捨てる。1 つの Change Proposal のパスを見せて、別の Change Proposal に送らないためである。
+- `ChangeProposalDetail`: 取得の失敗の表示は、前の内容が無いときだけにする。中身の部品に `key={proposalId}` を付け、別の Change Proposal に移ったら、開いていた確認と入力と結果を捨てる。1 つの Change Proposal のパスを見せて、別の Change Proposal に送らないためである。
 
 ### Server
 

@@ -1,12 +1,14 @@
 import { isErrorV3 } from '@growi/core/dist/models';
-import { mutate } from 'swr';
 
 import { apiv3Post, apiv3Put } from '~/client/util/apiv3-client';
 import { mutateRecentlyUpdated } from '~/stores/page-listing';
 
 import type { RevertRequestBody, RevertResult } from '../../../interfaces';
 import { REVERT_REQUEST_ERROR_CODES } from '../../../interfaces';
-import { getChangeProposalDetailKey } from './use-swrx-change-proposal';
+import {
+  getChangeProposalDetailKey,
+  refetchChangeProposal,
+} from './use-swrx-change-proposal';
 import { mutateAllRevisionMarks } from './use-swrx-revision-marks';
 
 export type RevertActionResult =
@@ -92,7 +94,7 @@ export const refreshAfterPageChange = async (
   proposalId: string,
 ): Promise<void> => {
   await Promise.all([
-    mutate(getChangeProposalDetailKey(proposalId)),
+    refetchChangeProposal(proposalId),
     mutateRecentlyUpdated(),
     mutateAllRevisionMarks(),
   ]);

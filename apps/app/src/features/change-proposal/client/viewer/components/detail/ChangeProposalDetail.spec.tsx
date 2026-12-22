@@ -539,7 +539,7 @@ describe('ChangeProposalDetail with a revert', () => {
     expect(screen.getAllByRole('button', { name: BUTTON })).toHaveLength(1);
   });
 
-  it('is still sending, then shows the result, when the page is left and opened again meanwhile', async () => {
+  it('is still sending, then shows the result once, when the page is left and opened again meanwhile', async () => {
     const request = Promise.withResolvers<{
       type: 'done';
       result: RevertResult;
@@ -562,6 +562,10 @@ describe('ChangeProposalDetail with a revert', () => {
 
     await act(async () => request.resolve({ type: 'done', result }));
     expect(screen.getByText(RESULT_TITLE)).toBeTruthy();
+
+    rerender(<Page isDetail={false} />);
+    rerender(<Page isDetail />);
+    expect(screen.queryByText(RESULT_TITLE)).toBeNull();
   });
 });
 

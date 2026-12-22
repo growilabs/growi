@@ -2,40 +2,47 @@ import { useCallback, useEffect } from 'react';
 import type { PrimitiveAtom } from 'jotai';
 import { atom, useAtomValue, useStore } from 'jotai';
 
-type ProposalActionState<F> = {
+type ProposalActionState<O> = {
   readonly isBusy: boolean;
-  readonly failure: F | null;
+  // Not handed to a component yet.
+  readonly arrived: O | null;
 };
 
-type ProposalActionStatesAtom<F> = PrimitiveAtom<
-  Readonly<Record<string, ProposalActionState<F>>>
+type ProposalActionStatesAtom<O> = PrimitiveAtom<
+  Readonly<Record<string, ProposalActionState<O>>>
 >;
 
 export const createProposalActionStatesAtom = <
-  F,
->(): ProposalActionStatesAtom<F> => atom({});
+  O,
+>(): ProposalActionStatesAtom<O> => atom({});
 
-export type ProposalAction<F> = ProposalActionState<F> & {
+type ProposalAction<O> = {
+  readonly isBusy: boolean;
   // Does nothing while another task runs for the same proposal.
   readonly run: (
-    task: (fail: (failure: F) => void) => Promise<void>,
+    task: (deliver: (outcome: O) => void) => Promise<void>,
   ) => Promise<void>;
-  readonly clearFailure: () => void;
 };
 
-const IDLE = { isBusy: false, failure: null } as const;
+const IDLE = { isBusy: false, arrived: null } as const;
 
-// Kept per proposal outside the component: the viewer can leave the page and
-// come back while an action is still running.
-export const useProposalAction = <F>(
-  statesAtom: ProposalActionStatesAtom<F>,
+/**
+ * Runs one action at a time per proposal. Only what must outlive the component
+ * is kept in the atom: the viewer can leave the page while an action runs, and
+ * an outcome that arrives meanwhile waits there for the next component. Once
+ * handed to `onArrive` (keep it stable) it is the component's own state, which
+ * ends when the page is left.
+ */
+export const useProposalAction = <O>(
+  statesAtom: ProposalActionStatesAtom<O>,
   proposalId: string,
-): ProposalAction<F> => {
+  onArrive: (outcome: O) => void,
+): ProposalAction<O> => {
   const store = useStore();
-  const state = useAtomValue(statesAtom)[proposalId] ?? IDLE;
+  const { isBusy, arrived } = useAtomValue(statesAtom)[proposalId] ?? IDLE;
 
   const update = useCallback(
-    (patch: Partial<ProposalActionState<F>>): void => {
+    (patch: Partial<ProposalActionState<O>>): void => {
       store.set(statesAtom, (states) => ({
         ...states,
         [proposalId]: { ...IDLE, ...states[proposalId], ...patch },
@@ -43,23 +50,26 @@ export const useProposalAction = <F>(
     },
     [store, statesAtom, proposalId],
   );
-  const clearFailure = useCallback(() => update({ failure: null }), [update]);
 
-  // A failure that arrives after this stays until the viewer comes back.
-  useEffect(() => clearFailure, [clearFailure]);
+  useEffect(() => {
+    if (arrived != null) {
+      onArrive(arrived);
+      update({ arrived: null });
+    }
+  }, [arrived, onArrive, update]);
 
-  const run: ProposalAction<F>['run'] = async (task) => {
+  const run: ProposalAction<O>['run'] = async (task) => {
     // A second click can arrive before the re-render that disables the button.
     if (store.get(statesAtom)[proposalId]?.isBusy) {
       return;
     }
-    update({ isBusy: true, failure: null });
+    update({ isBusy: true });
     try {
-      await task((failure) => update({ failure }));
+      await task((outcome) => update({ arrived: outcome }));
     } finally {
       update({ isBusy: false });
     }
   };
 
-  return { ...state, run, clearFailure };
+  return { isBusy, run };
 };
