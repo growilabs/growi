@@ -146,7 +146,7 @@ const DescendantsPageListModalSubstance = ({
           />
         )}
       </ModalHeader>
-      <ModalBody>
+      <ModalBody className="overflow-auto">
         {!isDeviceLargerThanLg && (
           <CustomNavDropdown
             activeTab={activeTab}
@@ -183,7 +183,6 @@ export const DescendantsPageListModal = (): React.JSX.Element => {
   return (
     <Modal
       size="xl"
-      scrollable
       isOpen={status.isOpened}
       toggle={close}
       data-testid="descendants-page-list-modal"

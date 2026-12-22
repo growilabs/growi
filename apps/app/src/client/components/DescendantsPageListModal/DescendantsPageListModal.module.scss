@@ -13,6 +13,13 @@
     padding-top: 25px;
   }
 
+  // Cap the dialog, not the body, so the header height need not be known:
+  // .modal-content is a flex column and the overflow-auto body shrinks to fit.
+  // The expanded layout sets its own height (styles/_modal.scss).
+  &:not(:global(.grw-modal-expanded)) :global(.modal-content) {
+    max-height: calc(100vh - var(--bs-modal-margin) * 2);
+  }
+
   :global(ul.pagination) {
     margin-bottom: 0;
   }

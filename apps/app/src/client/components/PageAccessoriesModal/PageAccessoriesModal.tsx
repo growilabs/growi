@@ -156,7 +156,7 @@ const PageAccessoriesModalSubstance = ({
           />
         )}
       </ModalHeader>
-      <ModalBody>
+      <ModalBody className="overflow-auto">
         {!isDeviceLargerThanLg && (
           <CustomNavDropdown
             activeTab={status.activatedContents}
@@ -190,7 +190,6 @@ export const PageAccessoriesModal = (): JSX.Element => {
   return (
     <Modal
       size="xl"
-      scrollable
       isOpen={status.isOpened}
       toggle={close}
       data-testid="page-accessories-modal"
