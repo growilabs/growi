@@ -211,6 +211,8 @@ const refuseAllowedHostsWhilePinnedByEnvVars: RequestHandler = (
  *            type: string
  *          useOnlyEnvVarForFileUploadType:
  *            type: boolean
+ *          useOnlyEnvVarsForRelayMode:
+ *            type: boolean
  *          bulkExportExternalImageAllowedHosts:
  *            type: array
  *            description: hosts whose external images are embedded in PDF bulk exports

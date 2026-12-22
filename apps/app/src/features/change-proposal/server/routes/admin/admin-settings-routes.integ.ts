@@ -62,6 +62,10 @@ describe('change-proposal admin settings routes', () => {
   let app: express.Application;
   let admin: HydratedDocument<IUserHasId>;
   let currentUser: IUserHasId | undefined;
+  // Activity rows are written after the response, so a row of an earlier test can
+  // land at any time. A client IP per test keeps it out of what activities() finds.
+  let clientIp = '';
+  let testCount = 0;
   let service: ChangeProposalService;
   const kit = createApplierTestKit({
     getCrowi: () => crowi,
@@ -80,14 +84,14 @@ describe('change-proposal admin settings routes', () => {
   };
 
   const get = () =>
-    request(app).get(MOUNT_PATH).set('X-Forwarded-For', TEST_IP);
+    request(app).get(MOUNT_PATH).set('X-Forwarded-For', clientIp);
 
   const put = (body: object) =>
-    request(app).put(MOUNT_PATH).set('X-Forwarded-For', TEST_IP).send(body);
+    request(app).put(MOUNT_PATH).set('X-Forwarded-For', clientIp).send(body);
 
   const activities = () =>
     prisma.activities.findMany({
-      where: { ip: TEST_IP, endpoint: MOUNT_PATH },
+      where: { ip: clientIp, endpoint: MOUNT_PATH },
     });
 
   // A refused update leaves only the attempt row, never the settings update action.
@@ -134,7 +138,7 @@ describe('change-proposal admin settings routes', () => {
     };
     addCustomFunctionToResponse(responseHelpers);
     app = express();
-    // Activity rows carry req.ip; the suite's rows are found and removed by TEST_IP.
+    // Activity rows carry req.ip, which clientIp sets.
     app.set('trust proxy', true);
     app.use(express.json());
     app.use((req: express.Request & { user?: IUserHasId }, res, next) => {
@@ -158,7 +162,8 @@ describe('change-proposal admin settings routes', () => {
   beforeEach(async () => {
     currentUser = undefined;
     await resetSettings();
-    await prisma.activities.deleteMany({ where: { ip: TEST_IP } });
+    testCount += 1;
+    clientIp = `10.0.172.${testCount}`;
   });
 
   afterEach(() => {
@@ -174,6 +179,9 @@ describe('change-proposal admin settings routes', () => {
       },
       { removeIfUndefined: true },
     );
+    await prisma.activities.deleteMany({
+      where: { userId: admin._id.toString() },
+    });
     await mongoose.model('User').deleteMany({ username: ADMIN_USERNAME });
     await kit.tearDown();
   }, 60_000);

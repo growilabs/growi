@@ -18,6 +18,9 @@ export const getFileUploadSettingParams = () => ({
   useOnlyEnvVarForFileUploadType: configManager.getConfig(
     'env:useOnlyEnvVars:app:fileUploadType',
   ),
+  useOnlyEnvVarsForRelayMode: configManager.getConfig(
+    'env:useOnlyEnvVars:app:fileUploadRelayMode',
+  ),
 
   awsUseOnlyEnvVars: configManager.getConfig('env:useOnlyEnvVars:aws'),
   s3Region: configManager.getConfig('aws:s3Region'),

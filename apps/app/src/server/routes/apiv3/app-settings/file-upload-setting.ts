@@ -4,7 +4,7 @@ import {
   toNonBlankStringOrUndefined,
 } from '@growi/core/dist/interfaces';
 import { ErrorV3 } from '@growi/core/dist/models';
-import type { Router } from 'express';
+import type { RequestHandler, Router } from 'express';
 import express from 'express';
 import { body } from 'express-validator';
 
@@ -20,6 +20,7 @@ import loggerFactory from '~/utils/logger';
 
 import { generateAddActivityMiddleware } from '../../../middlewares/add-activity';
 import { apiV3FormValidator } from '../../../middlewares/apiv3-form-validator';
+import type { ApiV3Response } from '../interfaces/apiv3-response';
 import { getFileUploadSettingParams } from './file-upload-setting-params';
 
 const logger = loggerFactory(
@@ -27,6 +28,46 @@ const logger = loggerFactory(
 );
 
 const router = express.Router();
+
+const RELAY_MODE_FIELDS = [
+  {
+    storage: 'aws',
+    configKey: 'aws:referenceFileWithRelayMode',
+    bodyKey: 's3ReferenceFileWithRelayMode',
+  },
+  {
+    storage: 'gcs',
+    configKey: 'gcs:referenceFileWithRelayMode',
+    bodyKey: 'gcsReferenceFileWithRelayMode',
+  },
+  {
+    storage: 'azure',
+    configKey: 'azure:referenceFileWithRelayMode',
+    bodyKey: 'azureReferenceFileWithRelayMode',
+  },
+] as const;
+
+// Runs after addActivity and before the validators, so the refused attempt is
+// audited and no part of the body is checked or saved.
+const refuseRelayModeWhileLockedByEnvVar: RequestHandler = (
+  req,
+  res: ApiV3Response,
+  next,
+) => {
+  if (
+    RELAY_MODE_FIELDS.some(({ bodyKey }) => req.body[bodyKey] != null) &&
+    configManager.getConfig('env:useOnlyEnvVars:app:fileUploadRelayMode')
+  ) {
+    return res.apiv3Err(
+      new ErrorV3(
+        'The file delivery method is fixed by an environment variable and cannot be changed here',
+        'config_locked_by_env_vars',
+      ),
+      409,
+    );
+  }
+  return next();
+};
 
 const validator = {
   fileUploadSetting: [
@@ -123,6 +164,8 @@ const updateOptionalSettings = async (
  *                    responseParams:
  *                      type: object
  *                      $ref: '#/components/schemas/FileUploadSettingParams'
+ *          409:
+ *            description: The file delivery method is fixed by an environment variable. Nothing was saved
  */
 export const setup = (crowi: Crowi): Router => {
   const loginRequiredStrictly = loginRequiredFactory(crowi);
@@ -137,6 +180,7 @@ export const setup = (crowi: Crowi): Router => {
     loginRequiredStrictly,
     adminRequired,
     addActivity,
+    refuseRelayModeWhileLockedByEnvVar,
     validator.fileUploadSetting,
     apiV3FormValidator,
     async (req, res) => {
@@ -186,8 +230,6 @@ export const setup = (crowi: Crowi): Router => {
               'app:fileUploadType': fileUploadType,
               'aws:s3Region': toNonBlankString(req.body.s3Region),
               'aws:s3Bucket': toNonBlankString(req.body.s3Bucket),
-              'aws:referenceFileWithRelayMode':
-                req.body.s3ReferenceFileWithRelayMode,
             },
             { skipPubsub: true },
           );
@@ -209,8 +251,6 @@ export const setup = (crowi: Crowi): Router => {
           await configManager.updateConfigs(
             {
               'app:fileUploadType': fileUploadType,
-              'gcs:referenceFileWithRelayMode':
-                req.body.gcsReferenceFileWithRelayMode,
             },
             { skipPubsub: true },
           );
@@ -232,8 +272,6 @@ export const setup = (crowi: Crowi): Router => {
           await configManager.updateConfigs(
             {
               'app:fileUploadType': fileUploadType,
-              'azure:referenceFileWithRelayMode':
-                req.body.azureReferenceFileWithRelayMode,
             },
             { skipPubsub: true },
           );
@@ -250,6 +288,27 @@ export const setup = (crowi: Crowi): Router => {
           logger.error('Error', err);
           return res.apiv3Err(new ErrorV3(msg, 'update-fileUploadType-failed'));
         }
+      }
+
+      try {
+        const relayModeField = RELAY_MODE_FIELDS.find(
+          ({ storage }) => storage === fileUploadType,
+        );
+
+        if (relayModeField != null) {
+          const relayMode = req.body[relayModeField.bodyKey];
+          if (relayMode != null) {
+            await configManager.updateConfig(
+              relayModeField.configKey,
+              relayMode,
+              { skipPubsub: true },
+            );
+          }
+        }
+      } catch (err) {
+        const msg = `Error occurred in updating ${fileUploadType} relay mode: ${err.message}`;
+        logger.error('Error', err);
+        return res.apiv3Err(new ErrorV3(msg, 'update-fileUploadType-failed'));
       }
 
       try {

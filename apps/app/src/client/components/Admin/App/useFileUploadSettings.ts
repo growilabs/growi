@@ -8,6 +8,7 @@ import type {
   FileUploadSettingsData,
   FileUploadType,
 } from './FileUploadSetting.types';
+import { RELAY_MODE_FIELD_NAMES } from './relay-mode-field-names';
 
 type UseFileUploadSettingsReturn = {
   data: FileUploadSettingsData | null;
@@ -43,6 +44,7 @@ export const toSettingsData = (
     : params.fileUploadType,
   isFixedFileUploadByEnvVar: params.useOnlyEnvVarForFileUploadType || false,
   envFileUploadType: params.envFileUploadType,
+  relayModeUseOnlyEnvVars: params.useOnlyEnvVarsForRelayMode || false,
 
   // AWS S3
   awsUseOnlyEnvVars: params.awsUseOnlyEnvVars || false,
@@ -115,16 +117,6 @@ export function useFileUploadSettings(): UseFileUploadSettingsReturn {
       // The API requires these two on every save.
       requestParams.s3Region = formData.s3Region;
       requestParams.s3Bucket = formData.s3Bucket;
-      requestParams.s3ReferenceFileWithRelayMode =
-        formData.s3ReferenceFileWithRelayMode;
-    }
-    if (fileUploadType === 'gcs') {
-      requestParams.gcsReferenceFileWithRelayMode =
-        formData.gcsReferenceFileWithRelayMode;
-    }
-    if (fileUploadType === 'azure') {
-      requestParams.azureReferenceFileWithRelayMode =
-        formData.azureReferenceFileWithRelayMode;
     }
 
     // Sent only when changed: an untouched field may show the value of an
@@ -133,6 +125,11 @@ export function useFileUploadSettings(): UseFileUploadSettingsReturn {
       if (dirtyFields[field]) {
         requestParams[field] = formData[field];
       }
+    }
+
+    const relayModeFieldName = RELAY_MODE_FIELD_NAMES[fileUploadType];
+    if (relayModeFieldName != null && dirtyFields[relayModeFieldName]) {
+      requestParams[relayModeFieldName] = formData[relayModeFieldName];
     }
 
     const response = await apiv3Put(
