@@ -65,7 +65,7 @@ const Detail = ({
   const found = data?.type === 'found' ? data.proposal : null;
   const lastFound = useLastFoundProposal(found);
 
-  if (error != null) {
+  if (error != null && data == null) {
     return (
       <StatePanel icon="error" variant="error">
         {t('change_proposal_viewer.detail.error')}

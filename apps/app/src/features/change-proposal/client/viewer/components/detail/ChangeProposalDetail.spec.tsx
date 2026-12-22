@@ -260,6 +260,19 @@ describe('ChangeProposalDetail', () => {
     ).toBeNull();
   });
 
+  it('keeps the proposal when a refetch fails', () => {
+    mockFetch({
+      data: { type: 'found', proposal: createProposal() },
+      error: new Error('refetch failed'),
+    });
+    render(<ChangeProposalDetail proposalId="p" />);
+
+    expect(screen.getByText('/path/op-a')).toBeTruthy();
+    expect(
+      screen.queryByText('change_proposal_viewer.detail.error'),
+    ).toBeNull();
+  });
+
   it('shows neither not-found nor error while loading', () => {
     mockFetch({ isLoading: true });
     render(<ChangeProposalDetail proposalId="p" />);

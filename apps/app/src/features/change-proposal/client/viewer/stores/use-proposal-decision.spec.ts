@@ -79,6 +79,7 @@ const setup = async () => {
     proposalId,
     otherProposalId,
     decision: () => rendered.result.current.decision,
+    detail: () => rendered.result.current.detail,
     leave: () => rendered.unmount(),
     // The detail page mounts anew for each proposal.
     moveTo: async (id: string) => {
@@ -311,6 +312,18 @@ describe('useProposalDecision', () => {
       expect(decision().failure).toBeNull();
       expect(decision().isBusy).toBe(false);
     });
+  });
+
+  it('reaches the new state although the first refetch fails', async () => {
+    const { detail, decision } = await setup();
+    mockedApiv3Get.mockResolvedValue(
+      buildResponse({ proposal: { id: 'new state' } }),
+    );
+    mockedApiv3Get.mockRejectedValueOnce(NO_RESPONSE);
+
+    await act(() => decision().approve(['k1']));
+
+    expect(detail().data).toMatchObject({ proposal: { id: 'new state' } });
   });
 
   it('clears the last failure as soon as the next action starts', async () => {

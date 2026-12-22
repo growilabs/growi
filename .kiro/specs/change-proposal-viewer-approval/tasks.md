@@ -138,3 +138,4 @@
 - `apiv3-client` は HTTP の状態を捨てるので、ログイン切れ（本文が JSON でない 403）やプロキシの 502・504 も `no-response` になる。core では操作が済んでいることがあるので、操作の題を付けず、`decision.failure.no_response` だけを出す。
 - `useProposalDecision` と `useRevertAll` は、操作中かどうかと届いた結果を Change Proposal ごとに atom に持つ。同じ部品の中で `proposalId` を変えない前提で、`ChangeProposalDetail` が `key` で守っている。返す関数は描画のたびに新しくなるので、`useEffect` の依存に入れない。部品のテストでは、テストごとに Jotai の `Provider` で包む。
 - 3.2: 確認のダイアログのパスは `operation.page?.path ?? operation.path` で作る。`RevertAllButton` の `toRevertTarget` は移動で移動先のパスを返すので、使い回さない。
+- 4.2: 「前の内容があるときは、取り直しに失敗しても表示を残す」は、2.3 の直しの中で先に入れた。4.2 では、操作をつないだ状態で確かめるだけでよい。

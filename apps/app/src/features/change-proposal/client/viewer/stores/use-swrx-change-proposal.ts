@@ -55,7 +55,12 @@ export const refetchChangeProposal = async (
   proposalId: string,
 ): Promise<void> => {
   const key = getChangeProposalDetailKey(proposalId);
-  await mutate(key, fetchChangeProposal(key), { revalidate: false });
+  try {
+    await mutate(key, fetchChangeProposal(key), { revalidate: false });
+  } catch {
+    // Hands over to SWR's own fetch, which records the error and retries.
+    await mutate(key);
+  }
 };
 
 export const useSWRxChangeProposal = (
