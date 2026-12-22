@@ -28,7 +28,7 @@
 - 要件 4 は、viewer の要件 11.7 を置き換える。
 - 要件 5.6 は、viewer の要件 4.1 を置き換える。
 - 要件 2・3 と、要件 5 の 5.6 以外は、viewer の新しい Requirement 14 として末尾に足す。
-- viewer の「本要件で使う言い方」の「見える Change オペレーション」を書き直す。「Proposal 作成者以外には `applied`・`reverted`・`revert-refused` だけが返り、全体の状態が `pending` や `partially-applied` と表示されることは無い」という項目は、Proposal 作成者でも Proposal 承認者でもない人についての項目に改める。Proposal 承認者には、それに加えて `open` (進行中) の Change Proposal の承認できる Change オペレーションが返り、それがあるときは全体の状態が `pending` (適用待ち) になる（core の design の全体の状態の決め方）、という項目を足す。「承認できる人」「承認できる Change オペレーション」の言い方も移す。
+- viewer の「本要件で使う言い方」の「見える Change オペレーション」を書き直す。「Proposal 作成者以外には `applied`・`reverted`・`revert-refused` だけが返り、全体の状態が `pending` や `partially-applied` と表示されることは無い」という項目は、Proposal 作成者でも Proposal 承認者でもない人についての項目に改める。Proposal 承認者には、それに加えて `open` (進行中) の Change Proposal の承認できる Change オペレーションが返り、それがあるときは全体の状態が `pending` (適用待ち) になる（core の design の全体の状態の決め方）、また、適用されなかった `failed` (適用失敗)・`stale` (見送り)・`skipped` (スキップ) の Change オペレーションも返る、という項目を足す。「承認できる人」「承認できる Change オペレーション」の言い方も移す。
 - umbrella の `roadmap.md` で `change-proposal-viewer-approval` を挙げている箇所（Boundary Strategy のページごとの通知設定と Proposal 承認者、「残っている作業」、Specs の行）を、`change-proposal-viewer` を指す形に直すか、行を消す。
 - Boundary Context の Out of scope から「`open` (進行中) の Change Proposal の承認・スキップ・破棄の操作と、ページごとの通知設定を変える操作」と「`pending` (適用待ち) の Change オペレーションと、全体の状態の `pending` (適用待ち) を Proposal 作成者以外に見せること」を外し、In scope に移す。代わりに、本 spec の Out of scope にある Proposal 承認者だけの操作を Out of scope に足す。
 
@@ -51,7 +51,7 @@ viewer の要件のうち、`pending` (適用待ち) の Change オペレーシ�
   - AI チャットのカードの承認の操作と通知設定の切り替え（`change-proposal-ai-agent`。変えずに残す）
   - ほかの画面（AI チャットのカードなど）や、ほかの人の操作を、開いている詳細ページへすぐに映すこと
 - **Adjacent expectations**:
-  - `change-proposal-core` は、承認できる人に、承認できる Change オペレーションの変更後の本文と元のリビジョン、その元のリビジョンが今も最新かどうかを返す（core の要件 19.2）。見る人の役割（Proposal 作成者・Proposal 承認者・どちらでもない）も返す。本 spec はそれを表示するだけで、差分のもとになる内容や、誰が承認できるかを自分では決めない。
+  - `change-proposal-core` は、承認できる人に、承認できる Change オペレーションの変更後の本文と元のリビジョン、その元のリビジョンが今も最新かどうかを返す（core の要件 19.2）。見る人の役割（Proposal 作成者・Proposal 承認者・どちらでもない）も返す。このうち、元のリビジョンが今も最新かどうかは、今の実装では Proposal 承認者にだけ返るので、Proposal 作成者にも返すように本 spec で core を直す。本 spec はそれを表示するだけで、差分のもとになる内容や、誰が承認できるかを自分では決めない。
   - 承認・スキップ・破棄・通知設定の変更を受け付けるかどうか（Proposal のライフサイクル、Proposal 作成者か Proposal 承認者か、承認権限チェック、読み取り専用ユーザーかどうか）は `change-proposal-core` が決める（core の要件 2.10・4.4〜4.7・7.14〜7.16・16・21.5）。本 spec はボタンを出すかどうかを決めるが、core が断った場合はその応答に従う。
   - Proposal 承認者の承認で適用するときも、書き込む権限は Proposal 作成者について確かめられ、作者は Proposal 作成者になる（core の要件 21）。本 spec はその結果の状態と理由を表示する。
   - core の設定 `app:changeProposalReviewersEnabled` が無効のあいだは、Proposal 作成者以外の Proposal 承認者は生まれない（core の要件の「公開の順序」）。この間、本 spec の操作を使えるのは Proposal 作成者だけになる。本 spec は、この設定を見て表示を変えない。

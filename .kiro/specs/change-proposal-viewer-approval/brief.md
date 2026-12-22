@@ -2,7 +2,7 @@
 
 ## Amend target
 
-この spec は、実装が終わった `change-proposal-viewer` の約束を変える amend spec である。終わったら、変えた内容を `change-proposal-viewer` に戻し、この spec を消す（`.claude/rules/spec-lifecycle.md`）。
+この spec は、実装が終わった `change-proposal-viewer` の約束を変える amend spec である。`change-proposal-core` の取得の応答も 1 か所だけ変える（design.md の Amend target）。終わったら、変えた内容をそれぞれの spec に戻し、この spec を消す（`.claude/rules/spec-lifecycle.md`）。
 
 変える `change-proposal-viewer` の約束:
 
@@ -31,7 +31,7 @@ umbrella の `change-proposal` の `roadmap.md` の Boundary Strategy（ペー�
 - 詳細ページの承認の部分を、core が返す見る人の役割（`viewerRole`）と、core がその人に返した `pending` の Change オペレーションに合わせて操作を出し分ける、1 つの場所として作る。Proposal 作成者と Proposal 承認者で同じ操作（差分の表示、ページごとの承認、まとめての承認、結果の表示）は、役割で分けずに同じものを使う。
 - Proposal 作成者だけの操作（スキップ・破棄・通知設定の切り替え）は、役割が Proposal 作成者のときだけ出す。Proposal 承認者だけの操作（却下・放棄とコメント、レビューの記録、Proposal 承認者の一覧と追加・削除）は、あとの spec が同じ場所に足す。
 - Proposal 作成元によって分岐しない（`change-proposal-viewer` の要件 10.5 の考え方を保つ）。
-- 操作は core の既存の REST の API（承認・スキップ・破棄・通知設定の変更）を使う。core は、Proposal 作成者と Proposal 承認者の承認を同じ API で受け付け（core の要件 16.1・16.2）、承認できる `pending` の変更後の本文をどちらにも返している（core の要件 19.2）。core は変えない見込み。
+- 操作は core の既存の REST の API（承認・スキップ・破棄・通知設定の変更）を使う。core は、Proposal 作成者と Proposal 承認者の承認を同じ API で受け付け（core の要件 16.1・16.2）、承認できる `pending` の変更後の本文をどちらにも返している（core の要件 19.2）。core の変更は、元のリビジョンが今も最新かどうか（`baseIsLatest`）を Proposal 作成者にも返すことだけにする（今の実装は Proposal 承認者にだけ返している。design.md の Amend target）。
 - core の設定 `app:changeProposalReviewersEnabled` が無効のあいだは Proposal 承認者が生まれないので、利用者から見える変化は Proposal 作成者の分だけになる。
 - AI チャットの案のカードの承認は、そのまま残す。どちらから操作しても同じ結果になる。
 
