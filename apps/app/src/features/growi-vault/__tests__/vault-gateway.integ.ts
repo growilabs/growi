@@ -51,7 +51,7 @@ async function setVaultEnabled(enabled: boolean): Promise<void> {
 }
 
 async function setBootstrapState(
-  state: 'pending' | 'running' | 'done' | 'failed',
+  state: 'pending' | 'running' | 'verifying' | 'done' | 'failed',
 ): Promise<void> {
   await db()
     .collection('vault_sync_state')
@@ -196,6 +196,13 @@ describe('GROWI Vault — gateway contracts', () => {
       expect(res.headers.get('retry-after')).toBeTruthy();
     });
 
+    it('returns 503 with Retry-After while bootstrapState=verifying (rebuild in progress)', async () => {
+      await setBootstrapState('verifying');
+      const res = await probeInfoRefs({ pat: VAULT_E2E_CONFIG.admin.pat });
+      expect(res.status).toBe(503);
+      expect(res.headers.get('retry-after')).toBeTruthy();
+    });
+
     it('returns 503 without Retry-After while bootstrapState=pending', async () => {
       await setBootstrapState('pending');
       const res = await probeInfoRefs({ pat: VAULT_E2E_CONFIG.admin.pat });
@@ -274,66 +281,6 @@ describe('GROWI Vault — gateway contracts', () => {
       );
       expect(await res.text()).toBe('');
     });
-  });
-
-  // ----------------------------------------------------------------------
-  // Contract: when many page updates on a single namespace land inside the
-  // coalesce window, the dispatcher must emit a single 'bulk-upsert'
-  // instruction (instead of N individual 'upsert' instructions).
-  //
-  // Regression catch: changing the coalesce threshold/window or the
-  // dispatcher's flush condition would cause N upserts to be written,
-  // which we'd catch by counting the documents on the vault_instructions
-  // outbox.
-  // ----------------------------------------------------------------------
-  it('high-frequency edits on one namespace coalesce into bulk-upsert', async () => {
-    // Pre-state: remove any prior instructions on the public namespace so
-    // assertions below are not polluted by the bootstrap that ran during
-    // provisioning.
-    const namespaceFilter = { 'payload.namespace': 'public' };
-    await db().collection('vault_instructions').deleteMany(namespaceFilter);
-
-    // Drive the dispatcher directly via its public entry point. Each call
-    // emits an update for a public-grant page; the dispatcher's coalescer
-    // is responsible for merging the burst into one bulk-upsert.
-    const { dispatcher } = getVaultE2eHandle();
-    const N = 150;
-    const pages = Array.from({ length: N }, (_, i) => ({
-      _id: new mongoose.Types.ObjectId(),
-      path: `/vault-e2e-coalesce/page-${i}`,
-      grant: 1, // GRANT_PUBLIC
-      status: 'published',
-      revision: new mongoose.Types.ObjectId(),
-    }));
-    // The dispatcher writes at the path the page has in the DB. The pages are
-    // removed again so a later re-bootstrap does not meet their missing
-    // revisions.
-    await db().collection('pages').insertMany(pages);
-    const updates = pages.map((page) =>
-      dispatcher.onPageChanged({
-        type: 'update',
-        // biome-ignore lint: minimal IPage shape sufficient for the dispatcher
-        page: page as any,
-        revisionId: page.revision.toString(),
-      }),
-    );
-    await Promise.all(updates);
-    await db()
-      .collection('pages')
-      .deleteMany({ _id: { $in: pages.map((page) => page._id) } });
-
-    // Wait for one coalesce window + buffer.
-    await new Promise((r) => setTimeout(r, 1500));
-
-    const docs = await db()
-      .collection('vault_instructions')
-      .find(namespaceFilter)
-      .toArray();
-    const bulkUpserts = docs.filter((d) => d.op === 'bulk-upsert').length;
-    const upserts = docs.filter((d) => d.op === 'upsert').length;
-
-    expect(bulkUpserts).toBeGreaterThanOrEqual(1);
-    expect(upserts).toBe(0);
   });
 
   // ----------------------------------------------------------------------

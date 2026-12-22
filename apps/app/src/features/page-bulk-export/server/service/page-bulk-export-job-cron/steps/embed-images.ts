@@ -10,6 +10,7 @@ import { isAttachmentAccessibleToViewer } from '~/server/service/attachment/reso
 import loggerFactory from '~/utils/logger';
 import { prisma } from '~/utils/prisma';
 
+import { ASSETS_DIRNAME, IMAGE_EXTENSIONS } from './bulk-export-assets';
 import { toRelativeHref } from './to-relative-href';
 
 const logger = loggerFactory('growi:features:page-bulk-export:embed-images');
@@ -26,30 +27,6 @@ const logger = loggerFactory('growi:features:page-bulk-export:embed-images');
  * the exported PDF, not just links/text).
  */
 const ATTACHMENT_IMG_SRC = /src="\/attachment\/([0-9a-z]{24})"/g;
-
-/**
- * Directory (relative to a job's html output dir) that downloaded attachment
- * images are written into, once per job. pdf-converter scans the job dir
- * recursively for `*.html`, so the directory name does not keep assets out
- * of that scan — the extensions chosen by `toAssetFileName` do.
- */
-const ASSETS_DIRNAME = '_bulk-export-assets';
-
-/**
- * File extensions for image content types whose rendering in pdf-converter's
- * Chromium depends on the extension (SVG renders only as `.svg`). Other
- * `image/*` types are saved without an extension: Chromium sniffs raster
- * images from their bytes.
- */
-const IMAGE_EXTENSIONS: Readonly<Record<string, string>> = {
-  'image/png': '.png',
-  'image/jpeg': '.jpg',
-  'image/gif': '.gif',
-  'image/webp': '.webp',
-  'image/avif': '.avif',
-  'image/bmp': '.bmp',
-  'image/svg+xml': '.svg',
-};
 
 /**
  * Image file-name extensions accepted for an `application/octet-stream`

@@ -3,6 +3,10 @@ import { ErrorV3 } from '@growi/core/dist/models';
 import type { RequestHandler } from 'express';
 import { body } from 'express-validator';
 
+import {
+  requestTrigger,
+  writeAccessChain,
+} from '~/features/change-proposal/server';
 import type Crowi from '~/server/crowi';
 import { apiV3FormValidator } from '~/server/middlewares/apiv3-form-validator';
 import type { ApiV3Response } from '~/server/routes/apiv3/interfaces/apiv3-response';
@@ -10,12 +14,7 @@ import loggerFactory from '~/utils/logger';
 
 import type { ConfirmDraftRequest } from '../../interfaces';
 import { MAX_LEDGER_ENTRIES } from '../models/chat-read-ledger';
-import {
-  type AuthenticatedRequest,
-  type GetHeldDraftService,
-  requestTrigger,
-  writeAccessChain,
-} from './access';
+import type { AuthenticatedRequest, GetHeldDraftService } from './access';
 import { respondWithDraftError } from './respond-with-draft-error';
 
 const logger = loggerFactory(

@@ -398,7 +398,7 @@ export const findUserPageWriteRefusal: (paths: {
 - Trigger: `pnpm run lint`（`lint:viewer-condition`）。CI の `ci-app-lint` で動く。
 - 対象: `apps/app/src` の `*.ts`、`*.tsx`、`*.js`（テストを除く）。
 - 検出: 識別子 `generateGrantCondition`、`addConditionToFilteringByViewer`、`addConditionToFilteringByViewerToEdit` を、識別子として完全一致で探す（`addConditionToFilteringByViewerForList` を誤って拾わない）。コメントと文字列は除く。
-- 許可リスト（ファイル単位、検査の中の定数）: `server/models/page.ts`、`server/models/obsolete-page.js`、`server/service/page-grant.ts`、`server/service/page/index.ts`、`server/service/page/duplicate/run-descendant-duplication-v4.ts`、`server/service/activity/build-listable-page-filter.ts`、`features/growi-vault/server/services/reconcile/reconcile-acl-evaluator.ts`、`migrations/20261207120000-delete-subscriptions-to-unviewable-pages.js`。
+- 許可リスト（ファイル単位、検査の中の定数）: `server/models/page.ts`、`server/models/obsolete-page.js`、`server/service/page-grant.ts`、`server/service/page/index.ts`、`server/service/page/duplicate/run-descendant-duplication-v4.ts`、`server/service/activity/build-listable-page-filter.ts`、`features/growi-vault/server/services/reconcile/reconcile-target.ts`、`migrations/20261207120000-delete-subscriptions-to-unviewable-pages.js`。
 - 出力: `file:line [viewer-condition] <識別子> is the grant-only filter; use addViewerCondition or a *AndViewer finder, or add the file to the allow list with a reason`、exit 1。
 - 形: `route-top-level-guard.cjs` と同じく、`collectViolations(source, filename)` を export し、隣の spec で違反する例と許可する例を試す。
 

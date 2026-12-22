@@ -111,7 +111,10 @@ describe('ChangeProposalService: rejecting and abstaining', () => {
   const snapshotsOf = async (
     proposalId: string,
   ): Promise<ReviewResultNotificationSnapshot[]> =>
-    (await resultNotifications(proposalId)).map((n) => JSON.parse(n.snapshot));
+    (await resultNotifications(proposalId)).map((n) => {
+      assert(n.snapshot != null);
+      return JSON.parse(n.snapshot);
+    });
 
   const activitiesOf = (proposalId: string) =>
     prisma.activities.findMany({ where: { target: proposalId } });
@@ -425,7 +428,7 @@ describe('ChangeProposalService: rejecting and abstaining', () => {
       await service.rejectAll(proposal._id, actor(users.subscriber), 'no');
 
       const notifications = await resultNotifications(proposal._id);
-      expect(notifications.map((n) => n.user.toString())).toEqual([
+      expect(notifications.map((n) => n.userId)).toEqual([
         idOf(users.requester),
       ]);
       expect(await snapshotsOf(proposal._id)).toEqual([

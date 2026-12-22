@@ -1,4 +1,5 @@
 import { Readable } from 'node:stream';
+import { VAULT_PLACEMENT_FORMAT_VERSION } from '@growi/core/dist/interfaces/vault';
 import type { RequestHandler } from 'express';
 import express from 'express';
 import request from 'supertest';
@@ -26,10 +27,8 @@ vi.mock('../services/vault-settings-service', () => ({
   },
 }));
 
-vi.mock('../services/vault-namespace-mapper', () => ({
-  vaultNamespaceMapper: {
-    computeAccessibleNamespaces: vi.fn(),
-  },
+vi.mock('../services/reader-identity', () => ({
+  resolveGroupIds: vi.fn(),
 }));
 
 vi.mock('../services/vault-manager-client', () => ({
@@ -49,8 +48,9 @@ vi.mock('../services/vault-manager-client', () => ({
 // ---------------------------------------------------------------------------
 
 import { VaultSyncState } from '../models/vault-sync-state';
+import { resolveGroupIds } from '../services/reader-identity';
 import { vaultManagerClient } from '../services/vault-manager-client';
-import { vaultNamespaceMapper } from '../services/vault-namespace-mapper';
+import { VaultManagerHttpError } from '../services/vault-manager-http-error';
 import { vaultSettingsService } from '../services/vault-settings-service';
 
 // ---------------------------------------------------------------------------
@@ -82,10 +82,21 @@ function buildCrowi(opts: { isMaintenanceMode?: boolean } = {}) {
   });
 }
 
-/** Make VaultSyncState.findById return a singleton with bootstrapState=done. */
-function mockSyncStateDone() {
+/** Make VaultSyncState.findById return the given singleton fields. */
+function mockSyncState(fields: {
+  bootstrapState?: string;
+  contentFormatVersion?: number | null;
+}) {
   (VaultSyncState.findById as ReturnType<typeof vi.fn>).mockReturnValue({
-    lean: vi.fn().mockResolvedValue({ bootstrapState: 'done' }),
+    lean: vi.fn().mockResolvedValue(fields),
+  });
+}
+
+/** Bootstrap done and the content in the format this app expects. */
+function mockSyncStateDone() {
+  mockSyncState({
+    bootstrapState: 'done',
+    contentFormatVersion: VAULT_PLACEMENT_FORMAT_VERSION,
   });
 }
 
@@ -184,8 +195,9 @@ describe('VaultGatewayRouter', () => {
       (
         vaultSettingsService.getSettings as ReturnType<typeof vi.fn>
       ).mockResolvedValue(enabledSettings);
-      (VaultSyncState.findById as ReturnType<typeof vi.fn>).mockReturnValue({
-        lean: vi.fn().mockResolvedValue({ bootstrapState: 'running' }),
+      mockSyncState({
+        bootstrapState: 'running',
+        contentFormatVersion: VAULT_PLACEMENT_FORMAT_VERSION,
       });
 
       const app = buildApp();
@@ -201,8 +213,9 @@ describe('VaultGatewayRouter', () => {
       (
         vaultSettingsService.getSettings as ReturnType<typeof vi.fn>
       ).mockResolvedValue(enabledSettings);
-      (VaultSyncState.findById as ReturnType<typeof vi.fn>).mockReturnValue({
-        lean: vi.fn().mockResolvedValue({ bootstrapState: 'pending' }),
+      mockSyncState({
+        bootstrapState: 'pending',
+        contentFormatVersion: VAULT_PLACEMENT_FORMAT_VERSION,
       });
 
       const app = buildApp();
@@ -216,8 +229,9 @@ describe('VaultGatewayRouter', () => {
       (
         vaultSettingsService.getSettings as ReturnType<typeof vi.fn>
       ).mockResolvedValue(enabledSettings);
-      (VaultSyncState.findById as ReturnType<typeof vi.fn>).mockReturnValue({
-        lean: vi.fn().mockResolvedValue({ bootstrapState: 'pending' }),
+      mockSyncState({
+        bootstrapState: 'pending',
+        contentFormatVersion: VAULT_PLACEMENT_FORMAT_VERSION,
       });
 
       const app = buildApp();
@@ -233,8 +247,9 @@ describe('VaultGatewayRouter', () => {
       (
         vaultSettingsService.getSettings as ReturnType<typeof vi.fn>
       ).mockResolvedValue(enabledSettings);
-      (VaultSyncState.findById as ReturnType<typeof vi.fn>).mockReturnValue({
-        lean: vi.fn().mockResolvedValue({ bootstrapState: 'running' }),
+      mockSyncState({
+        bootstrapState: 'running',
+        contentFormatVersion: VAULT_PLACEMENT_FORMAT_VERSION,
       });
 
       const app = buildApp();
@@ -246,12 +261,48 @@ describe('VaultGatewayRouter', () => {
       expect(res.text).toContain('initialising (bootstrap in progress)');
     });
 
+    it('returns 503 + Retry-After with the "bootstrap in progress" message while bootstrapState=verifying (rebuild still running)', async () => {
+      (
+        vaultSettingsService.getSettings as ReturnType<typeof vi.fn>
+      ).mockResolvedValue(enabledSettings);
+      mockSyncState({
+        bootstrapState: 'verifying',
+        contentFormatVersion: VAULT_PLACEMENT_FORMAT_VERSION,
+      });
+
+      const app = buildApp();
+      const res = await request(app).get(
+        '/vault.git/info/refs?service=git-upload-pack',
+      );
+
+      expect(res.status).toBe(503);
+      expect(res.headers['retry-after']).toBe('60');
+      expect(res.text).toContain('initialising (bootstrap in progress)');
+    });
+
+    it('returns 503 + Retry-After with the "bootstrap in progress" message during the first rebuild, before the format version is written', async () => {
+      (
+        vaultSettingsService.getSettings as ReturnType<typeof vi.fn>
+      ).mockResolvedValue(enabledSettings);
+      mockSyncState({ bootstrapState: 'verifying' });
+
+      const app = buildApp();
+      const res = await request(app).get(
+        '/vault.git/info/refs?service=git-upload-pack',
+      );
+
+      expect(res.status).toBe(503);
+      expect(res.headers['retry-after']).toBe('60');
+      expect(res.text).toContain('initialising (bootstrap in progress)');
+    });
+
     it('returns 503 with "initialisation failed" message when bootstrapState=failed', async () => {
       (
         vaultSettingsService.getSettings as ReturnType<typeof vi.fn>
       ).mockResolvedValue(enabledSettings);
-      (VaultSyncState.findById as ReturnType<typeof vi.fn>).mockReturnValue({
-        lean: vi.fn().mockResolvedValue({ bootstrapState: 'failed' }),
+      mockSyncState({
+        bootstrapState: 'failed',
+        contentFormatVersion: VAULT_PLACEMENT_FORMAT_VERSION,
       });
 
       const app = buildApp();
@@ -267,8 +318,9 @@ describe('VaultGatewayRouter', () => {
       (
         vaultSettingsService.getSettings as ReturnType<typeof vi.fn>
       ).mockResolvedValue(enabledSettings);
-      (VaultSyncState.findById as ReturnType<typeof vi.fn>).mockReturnValue({
-        lean: vi.fn().mockResolvedValue({ bootstrapState: 'failed' }),
+      mockSyncState({
+        bootstrapState: 'failed',
+        contentFormatVersion: VAULT_PLACEMENT_FORMAT_VERSION,
       });
 
       const app = buildApp();
@@ -284,8 +336,9 @@ describe('VaultGatewayRouter', () => {
       (
         vaultSettingsService.getSettings as ReturnType<typeof vi.fn>
       ).mockResolvedValue(enabledSettings);
-      (VaultSyncState.findById as ReturnType<typeof vi.fn>).mockReturnValue({
-        lean: vi.fn().mockResolvedValue({ bootstrapState: 'pending' }),
+      mockSyncState({
+        bootstrapState: 'pending',
+        contentFormatVersion: VAULT_PLACEMENT_FORMAT_VERSION,
       });
 
       const app = buildApp();
@@ -345,9 +398,7 @@ describe('VaultGatewayRouter', () => {
       // ForApi variant returns a 503 (not an HTML render) — appropriate for git.
       expect(res.status).toBe(503);
       // The request must not have reached namespace computation / proxying.
-      expect(
-        vaultNamespaceMapper.computeAccessibleNamespaces,
-      ).not.toHaveBeenCalled();
+      expect(resolveGroupIds).not.toHaveBeenCalled();
       expect(vaultManagerClient.composeView).not.toHaveBeenCalled();
     });
   });
@@ -363,8 +414,9 @@ describe('VaultGatewayRouter', () => {
       ).mockResolvedValue(enabledSettings);
       // A request let through would get the 503 readiness answer, so a 401
       // shows it was refused before the gateway looked at its own state.
-      (VaultSyncState.findById as ReturnType<typeof vi.fn>).mockReturnValue({
-        lean: vi.fn().mockResolvedValue({ bootstrapState: 'pending' }),
+      mockSyncState({
+        bootstrapState: 'pending',
+        contentFormatVersion: VAULT_PLACEMENT_FORMAT_VERSION,
       });
     });
 
@@ -382,9 +434,7 @@ describe('VaultGatewayRouter', () => {
 
       expect(res.status).toBe(401);
       expect(res.headers['www-authenticate']).toBe('Basic realm="GROWI Vault"');
-      expect(
-        vaultNamespaceMapper.computeAccessibleNamespaces,
-      ).not.toHaveBeenCalled();
+      expect(resolveGroupIds).not.toHaveBeenCalled();
       expect(vaultManagerClient.composeView).not.toHaveBeenCalled();
       expect(vaultManagerClient.proxyGitRequest).not.toHaveBeenCalled();
       expect(createActivity).toHaveBeenCalledExactlyOnceWith(
@@ -410,9 +460,7 @@ describe('VaultGatewayRouter', () => {
 
       expect(res.status).toBe(401);
       expect(res.headers['www-authenticate']).toBe('Basic realm="GROWI Vault"');
-      expect(
-        vaultNamespaceMapper.computeAccessibleNamespaces,
-      ).not.toHaveBeenCalled();
+      expect(resolveGroupIds).not.toHaveBeenCalled();
       expect(vaultManagerClient.composeView).not.toHaveBeenCalled();
       expect(vaultManagerClient.proxyGitRequest).not.toHaveBeenCalled();
       expect(createActivity).toHaveBeenCalledExactlyOnceWith(
@@ -445,9 +493,7 @@ describe('VaultGatewayRouter', () => {
 
       expect(res.status).toBe(401);
       expect(res.headers['www-authenticate']).toBe('Basic realm="GROWI Vault"');
-      expect(
-        vaultNamespaceMapper.computeAccessibleNamespaces,
-      ).not.toHaveBeenCalled();
+      expect(resolveGroupIds).not.toHaveBeenCalled();
       expect(vaultManagerClient.proxyGitRequest).not.toHaveBeenCalled();
     });
   });
@@ -480,18 +526,14 @@ describe('VaultGatewayRouter', () => {
   describe('successful clone sequence', () => {
     const mockUserId = 'user-abc';
     const mockViewRef = 'user-abc-view';
-    const mockNamespaces = ['public', 'group-eng'];
+    const mockGroupIds = ['eng'];
 
     beforeEach(() => {
       (
         vaultSettingsService.getSettings as ReturnType<typeof vi.fn>
       ).mockResolvedValue(enabledSettings);
       mockSyncStateDone();
-      (
-        vaultNamespaceMapper.computeAccessibleNamespaces as ReturnType<
-          typeof vi.fn
-        >
-      ).mockResolvedValue(mockNamespaces);
+      vi.mocked(resolveGroupIds).mockResolvedValue(mockGroupIds);
       (
         vaultManagerClient.composeView as ReturnType<typeof vi.fn>
       ).mockResolvedValue({
@@ -521,8 +563,7 @@ describe('VaultGatewayRouter', () => {
 
       expect(res.status).toBe(200);
       expect(vaultManagerClient.composeView).toHaveBeenCalledWith({
-        userId: mockUserId,
-        namespaces: mockNamespaces,
+        reader: { userId: mockUserId, groupIds: mockGroupIds },
       });
       expect(vaultManagerClient.proxyGitRequest).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -534,26 +575,6 @@ describe('VaultGatewayRouter', () => {
       expect(createActivity).toHaveBeenCalledWith(
         expect.objectContaining({ action: 'VAULT_CLONE_PREPARE' }),
       );
-    });
-
-    it('GET /info/refs propagates PAT scopes to computeAccessibleNamespaces (req 2.5)', async () => {
-      (
-        vaultManagerClient.proxyGitRequest as ReturnType<typeof vi.fn>
-      ).mockResolvedValue(
-        makeProxyOkResponse('application/x-git-upload-pack-advertisement'),
-      );
-
-      const mockScopes = ['read:features:page'];
-      const crowi = buildCrowi();
-      const app = buildApp({
-        crowi,
-        vaultPatAuth: authedAdapter(mockUserId, mockScopes),
-      });
-      await request(app).get('/vault.git/info/refs?service=git-upload-pack');
-
-      expect(
-        vaultNamespaceMapper.computeAccessibleNamespaces,
-      ).toHaveBeenCalledWith(mockUserId, mockScopes);
     });
 
     it('POST /git-upload-pack calls composeView and proxyGitRequest, returns 200', async () => {
@@ -578,8 +599,7 @@ describe('VaultGatewayRouter', () => {
 
       expect(res.status).toBe(200);
       expect(vaultManagerClient.composeView).toHaveBeenCalledWith({
-        userId: mockUserId,
-        namespaces: mockNamespaces,
+        reader: { userId: mockUserId, groupIds: mockGroupIds },
       });
       expect(vaultManagerClient.proxyGitRequest).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -591,29 +611,6 @@ describe('VaultGatewayRouter', () => {
       expect(createActivity).toHaveBeenCalledWith(
         expect.objectContaining({ action: 'VAULT_CLONE_COMPLETE' }),
       );
-    });
-
-    it('POST /git-upload-pack propagates PAT scopes to computeAccessibleNamespaces (req 2.5)', async () => {
-      (
-        vaultManagerClient.proxyGitRequest as ReturnType<typeof vi.fn>
-      ).mockResolvedValue(
-        makeProxyOkResponse('application/x-git-upload-pack-result'),
-      );
-
-      const mockScopes = ['read:features:page'];
-      const crowi = buildCrowi();
-      const app = buildApp({
-        crowi,
-        vaultPatAuth: authedAdapter(mockUserId, mockScopes),
-      });
-      await request(app)
-        .post('/vault.git/git-upload-pack')
-        .set('Content-Type', 'application/x-git-upload-pack-request')
-        .send(Buffer.from('0011want abc\n0000'));
-
-      expect(
-        vaultNamespaceMapper.computeAccessibleNamespaces,
-      ).toHaveBeenCalledWith(mockUserId, mockScopes);
     });
   });
 
@@ -648,9 +645,7 @@ describe('VaultGatewayRouter', () => {
           'Basic realm="GROWI Vault"',
         );
       }
-      expect(
-        vaultNamespaceMapper.computeAccessibleNamespaces,
-      ).not.toHaveBeenCalled();
+      expect(resolveGroupIds).not.toHaveBeenCalled();
       expect(vaultManagerClient.composeView).not.toHaveBeenCalled();
       expect(vaultManagerClient.proxyGitRequest).not.toHaveBeenCalled();
       expect(createActivity.mock.calls).toEqual(
@@ -668,11 +663,7 @@ describe('VaultGatewayRouter', () => {
         vaultSettingsService.getSettings as ReturnType<typeof vi.fn>
       ).mockResolvedValue(enabledSettings);
       mockSyncStateDone();
-      (
-        vaultNamespaceMapper.computeAccessibleNamespaces as ReturnType<
-          typeof vi.fn
-        >
-      ).mockResolvedValue(['public']);
+      vi.mocked(resolveGroupIds).mockResolvedValue(['eng']);
       (
         vaultManagerClient.composeView as ReturnType<typeof vi.fn>
       ).mockResolvedValue({ viewRef: 'v', commitOid: 'abc' });
@@ -690,8 +681,115 @@ describe('VaultGatewayRouter', () => {
 
       expect(res.status).toBe(200);
       expect(vaultManagerClient.composeView).toHaveBeenCalledWith({
-        userId: 'user-x',
-        namespaces: ['public'],
+        reader: { userId: 'user-x', groupIds: ['eng'] },
+      });
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // Content format version gate and compose-view version failures
+  // -------------------------------------------------------------------------
+
+  describe('content format version', () => {
+    beforeEach(() => {
+      (
+        vaultSettingsService.getSettings as ReturnType<typeof vi.fn>
+      ).mockResolvedValue(enabledSettings);
+      vi.mocked(resolveGroupIds).mockResolvedValue([]);
+    });
+
+    it.each([
+      ['an older version', VAULT_PLACEMENT_FORMAT_VERSION - 1],
+      ['no version', null],
+    ])('returns 503 telling the admin to rebuild when the content has %s', async (_, contentFormatVersion) => {
+      mockSyncState({ bootstrapState: 'done', contentFormatVersion });
+
+      const app = buildApp({ vaultPatAuth: authedAdapter('user-x') });
+      const res = await request(app).get(
+        '/vault.git/info/refs?service=git-upload-pack',
+      );
+
+      expect(res.status).toBe(503);
+      expect(res.text).toContain('rebuilt');
+      expect(res.text).not.toContain('incompatible vault-manager');
+      expect(vaultManagerClient.composeView).not.toHaveBeenCalled();
+    });
+
+    it('answers a rebuild-required POST git-upload-pack with 503 too', async () => {
+      mockSyncState({ bootstrapState: 'done', contentFormatVersion: null });
+
+      const app = buildApp({ vaultPatAuth: authedAdapter('user-x') });
+      const res = await request(app).post('/vault.git/git-upload-pack');
+
+      expect(res.status).toBe(503);
+      expect(res.text).toContain('rebuilt');
+    });
+
+    describe('when vault-manager rejects the compose request', () => {
+      beforeEach(() => {
+        mockSyncStateDone();
+      });
+
+      const expectVersionMismatch = async (failure: Error) => {
+        vi.mocked(vaultManagerClient.composeView).mockRejectedValue(failure);
+
+        const app = buildApp({ vaultPatAuth: authedAdapter('user-x') });
+        const res = await request(app).get(
+          '/vault.git/info/refs?service=git-upload-pack',
+        );
+
+        expect(res.status).toBe(503);
+        expect(res.text).toContain('incompatible vault-manager version');
+        expect(vaultManagerClient.proxyGitRequest).not.toHaveBeenCalled();
+      };
+
+      it('maps a 409 (format version mismatch) to a version-mismatch 503', async () => {
+        await expectVersionMismatch(new VaultManagerHttpError('mismatch', 409));
+      });
+
+      it('maps a plain 400 (a manager that does not understand the request) to a version-mismatch 503', async () => {
+        await expectVersionMismatch(
+          new VaultManagerHttpError('bad request', 400),
+        );
+      });
+
+      it('maps the same failures on POST git-upload-pack', async () => {
+        vi.mocked(vaultManagerClient.composeView).mockRejectedValue(
+          new VaultManagerHttpError('mismatch', 409),
+        );
+
+        const app = buildApp({ vaultPatAuth: authedAdapter('user-x') });
+        const res = await request(app).post('/vault.git/git-upload-pack');
+
+        expect(res.status).toBe(503);
+        expect(res.text).toContain('incompatible vault-manager version');
+      });
+
+      it('maps vault-manager 503 (content being rebuilt) to a rebuild 503', async () => {
+        vi.mocked(vaultManagerClient.composeView).mockRejectedValue(
+          new VaultManagerHttpError('rebuilding', 503),
+        );
+
+        const app = buildApp({ vaultPatAuth: authedAdapter('user-x') });
+        const res = await request(app).get(
+          '/vault.git/info/refs?service=git-upload-pack',
+        );
+
+        expect(res.status).toBe(503);
+        expect(res.text).toContain('rebuilt');
+      });
+
+      it('keeps other upstream failures as 502', async () => {
+        vi.mocked(vaultManagerClient.composeView).mockRejectedValue(
+          new VaultManagerHttpError('boom', 500),
+        );
+
+        const app = buildApp({ vaultPatAuth: authedAdapter('user-x') });
+        const res = await request(app).get(
+          '/vault.git/info/refs?service=git-upload-pack',
+        );
+
+        expect(res.status).toBe(502);
       });
     });
   });

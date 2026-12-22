@@ -1,9 +1,12 @@
 import fs from 'node:fs';
+import { VAULT_PLACEMENT_FORMAT_VERSION } from '@growi/core/dist/interfaces/vault';
 import git from 'isomorphic-git';
 import mongoose from 'mongoose';
 
 import { RevisionModel } from '../../models/revision.js';
 import { VaultInstructionModel } from '../../models/vault-instruction.js';
+import { VaultSyncStateModel } from '../../models/vault-sync-state.js';
+import { loadFormatState } from '../../services/vault-format-gate.js';
 import {
   createVaultInstructionWatcher,
   type VaultInstructionWatcher,
@@ -129,18 +132,20 @@ export async function issueInstruction(
   return _id;
 }
 
-export function issueUpsert(
-  namespace: string,
-  pagePath: string,
-  revisionId: string,
-  pageId: string = new mongoose.Types.ObjectId().toHexString(),
+export function issuePlacePages(
+  pageIds: readonly string[],
 ): Promise<mongoose.Types.ObjectId> {
-  return issueInstruction('upsert', {
-    namespace,
-    pageId,
-    pagePath,
-    revisionId,
-  });
+  return issueInstruction('place-pages', { pageIds });
+}
+
+/** Records the current content format, so place-pages instructions place pages instead of waiting for a rebuild. */
+export async function markFormatCurrent(): Promise<void> {
+  await VaultSyncStateModel.updateOne(
+    { _id: 'singleton' },
+    { $set: { contentFormatVersion: VAULT_PLACEMENT_FORMAT_VERSION } },
+    { upsert: true },
+  );
+  await loadFormatState();
 }
 
 export function findInstruction(

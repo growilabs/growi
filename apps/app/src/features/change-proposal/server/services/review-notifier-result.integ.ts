@@ -7,7 +7,6 @@ import { getInstance } from '^/test/setup/crowi';
 
 import { SupportedAction, SupportedTargetModel } from '~/interfaces/activity';
 import type Crowi from '~/server/crowi';
-import { InAppNotification } from '~/server/models/in-app-notification';
 import type { PageDocument, PageModel } from '~/server/models/page';
 import { prisma } from '~/utils/prisma';
 
@@ -77,13 +76,14 @@ describe('ReviewNotifier.notifyReviewResult', () => {
   };
 
   const notificationsFor = (proposalId: string) =>
-    InAppNotification.find({ target: proposalId }).lean().exec();
+    prisma.inappnotifications.findMany({ where: { target: proposalId } });
 
   const onlySnapshot = async (
     proposalId: string,
   ): Promise<ReviewResultNotificationSnapshot> => {
     const notifications = await notificationsFor(proposalId);
     expect(notifications).toHaveLength(1);
+    assert(notifications[0].snapshot != null);
     return JSON.parse(notifications[0].snapshot);
   };
 
@@ -127,7 +127,9 @@ describe('ReviewNotifier.notifyReviewResult', () => {
 
   afterAll(async () => {
     const userIds = Object.values(users).map((u) => u._id);
-    await InAppNotification.deleteMany({ user: { $in: userIds } });
+    await prisma.inappnotifications.deleteMany({
+      where: { userId: { in: userIds } },
+    });
     await prisma.changeproposals.deleteMany({
       where: { requester: idOf(users.requester) },
     });
@@ -163,9 +165,10 @@ describe('ReviewNotifier.notifyReviewResult', () => {
       action: SupportedAction.ACTION_CHANGE_PROPOSAL_APPROVE,
       status: 'UNOPENED',
     });
-    expect(notifications[0].user.toString()).toBe(idOf(users.requester));
-    expect(notifications[0].target.toString()).toBe(proposal._id);
+    expect(notifications[0].userId).toBe(idOf(users.requester));
+    expect(notifications[0].target).toBe(proposal._id);
     expect(notifications[0].activities.map(String)).toEqual([activityId]);
+    assert(notifications[0].snapshot != null);
     expect(JSON.parse(notifications[0].snapshot)).toEqual({
       kind: 'review-result',
       proposalId: proposal._id,
@@ -310,9 +313,14 @@ describe('ReviewNotifier.notifyReviewResult', () => {
 
   it('only logs when creating the notification fails', async () => {
     const proposal = await storeProposal();
-    vi.spyOn(InAppNotification, 'create').mockRejectedValueOnce(
-      new Error('create failed'),
-    );
+    // restoreAllMocks alone leaves a spied Prisma delegate method undefined
+    const { create } = prisma.inappnotifications;
+    onTestFinished(() => {
+      prisma.inappnotifications.create = create;
+    });
+    const save = vi
+      .spyOn(prisma.inappnotifications, 'create')
+      .mockRejectedValueOnce(new Error('create failed'));
 
     await expect(
       createReviewNotifier(crowi).notifyReviewResult({
@@ -323,5 +331,6 @@ describe('ReviewNotifier.notifyReviewResult', () => {
         decision: { kind: 'whole-rejection' },
       }),
     ).resolves.toBeUndefined();
+    expect(save).toHaveBeenCalledOnce();
   });
 });

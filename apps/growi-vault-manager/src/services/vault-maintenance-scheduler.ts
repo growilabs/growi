@@ -206,7 +206,7 @@ function runGitGc(repoPath: string): Promise<void> {
 }
 
 /**
- * Reads the tree OID from a commit OID via isomorphic-git readCommit.
+ * Reads the tree OID from a commit OID.
  * Uses the VaultRepoStorage.readTree peeling behaviour — readTree accepts
  * a commit OID and peels to the root tree.  We need the tree OID itself,
  * so we read the tree then write it back to obtain its OID.
@@ -259,7 +259,7 @@ export function createVaultMaintenanceScheduler(): VaultMaintenanceScheduler {
   ): Promise<void> {
     const currentCommitOid = await VaultRepoStorage.readRef(nsRef(namespace));
     if (currentCommitOid == null) {
-      // The ref was deleted (reset-all) while this squash was queued;
+      // The ref was deleted (by the wipe of a rebuild) while this squash was queued;
       // writing it back would resurrect the namespace.
       return;
     }
@@ -371,7 +371,13 @@ export function createVaultMaintenanceScheduler(): VaultMaintenanceScheduler {
 
     const looseObjectCountBefore =
       knownLooseCountBefore ?? (await getLooseObjectCount(repoPath));
-    await runGitGc(repoPath);
+    try {
+      await runGitGc(repoPath);
+    } finally {
+      // The reader's git keeps the packs gc replaced mapped until it exits;
+      // a gc that failed partway may already have replaced some.
+      VaultRepoStorage.releaseObjectReader();
+    }
     const looseObjectCountAfter = await getLooseObjectCount(repoPath);
 
     const elapsedMs = Date.now() - startMs;

@@ -7,7 +7,12 @@ import type {
   OperationView,
 } from '~/features/change-proposal/interfaces';
 
-import { MAX_PROPOSAL_BASE_KEYS } from '../../interfaces';
+import {
+  MAX_PROPOSAL_BASE_KEYS,
+  MENTION_ASCII_SENTENCE_PUNCTUATION,
+  MENTION_CLOSING_DELIMITERS,
+  MENTION_OPENING_DELIMITERS,
+} from '../../interfaces';
 
 // Both keys are listed in i18next.config.ts extract.preservePatterns.
 const REQUEST_TEXT_KEYS = {
@@ -29,20 +34,22 @@ export type TranslateBasedOnRequest = (
   },
 ) => string;
 
-// The characters isSpecifiedPage treats as mention boundaries (copied from
-// server/domain/user-specified-targets.ts; keep the two in sync), and the ASCII
-// punctuation that is a boundary before whitespace, which matters only at the end.
-const BOUNDARY_INSIDE_PATH = /[\s@(（「『"')）」』、。！？：]/u;
-const BOUNDARY_AT_PATH_END = /[.,:!?]$/u;
+const isMentionDelimiter = (char: string): boolean =>
+  /\s/u.test(char) ||
+  MENTION_OPENING_DELIMITERS.has(char) ||
+  MENTION_CLOSING_DELIMITERS.has(char);
+
+// ASCII sentence punctuation delimits only before whitespace, so it matters only at the end.
+const holdsMentionDelimiter = (path: string): boolean =>
+  Array.from(path).some(isMentionDelimiter) ||
+  MENTION_ASCII_SENTENCE_PUNCTUATION.has(path.at(-1) ?? '');
 
 // A bare `/` never specifies the top page, its id link does (requirements.md 4.9).
 // A path holding a boundary character could also name another page through part of
 // it, so it is named by its id link too. Create targets and move destinations have
 // no id and keep their path as is.
 const pageMention = (page: { readonly id: string; readonly path: string }) =>
-  isTopPage(page.path) ||
-  BOUNDARY_INSIDE_PATH.test(page.path) ||
-  BOUNDARY_AT_PATH_END.test(page.path)
+  isTopPage(page.path) || holdsMentionDelimiter(page.path)
     ? `/${page.id}`
     : page.path;
 

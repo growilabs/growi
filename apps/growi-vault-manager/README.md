@@ -49,10 +49,6 @@ These rules are versioned (v1) and are **immutable after the first release**.
 
 > **Note on parent pages with children**: A page that has child pages does **not** produce a `README.md` inside a folder. Instead, the page's own content is stored as `<name>.md` alongside the `<name>/` folder that contains its children (e.g. `Sandbox.md` next to `Sandbox/`).
 
-### `mapPrefix` (directory prefix variant)
-
-`mapPrefix(pagePath)` applies the same segment encoding and reserved-name prefixing but does **not** append `.md` and does **not** add the `__<hash8>` suffix. It is used for rename-prefix instructions where only the directory portion matters.
-
 ---
 
 ## Cloning requires a Personal Access Token

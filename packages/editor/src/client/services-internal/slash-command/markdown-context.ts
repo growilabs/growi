@@ -1,4 +1,4 @@
-import { syntaxTree } from '@codemirror/language';
+import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import type { EditorState } from '@codemirror/state';
 
 import { LIST_ITEM_PREFIX_REGEX } from './list-line-patterns.js';
@@ -11,7 +11,11 @@ export const findAncestorNode = (
   pos: number,
   nodeNames: ReadonlySet<string>,
 ): SyntaxNode | null => {
-  let node: SyntaxNode | null = syntaxTree(state).resolveInner(pos, -1);
+  // The initial tree may end before the slash, even if the document has a list
+  // item there. Let CodeMirror parse through the lookup position within its
+  // normal time budget before relying on the current tree.
+  const tree = ensureSyntaxTree(state, pos) ?? syntaxTree(state);
+  let node: SyntaxNode | null = tree.resolveInner(pos, -1);
   while (node != null) {
     if (nodeNames.has(node.name)) return node;
     node = node.parent;

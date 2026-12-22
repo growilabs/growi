@@ -271,7 +271,9 @@
         "page-count-exceeds-user-limit": "対象のページ数が多すぎます。範囲を絞り込むか、管理者にリコンサイルの実行を依頼してください。",
         "page-count-exceeds-admin-limit": "対象のページ数が多すぎます。範囲を絞り込むか、VAULT_BOOTSTRAP_ON_START=force を用いた全体再ブートストラップをご検討ください。",
         "user-concurrency-limit": "すでにリコンサイルが実行中です。完了するまでお待ちいただいてから再試行してください。",
-        "system-concurrency-limit": "システム全体のリコンサイル上限に達しています。いずれかのリコンサイルが完了するまでお待ちください。"
+        "system-concurrency-limit": "システム全体のリコンサイル上限に達しています。いずれかのリコンサイルが完了するまでお待ちください。",
+        "instruction-write-failed": "リコンサイルを開始できませんでした。しばらくしてから再試行してください。",
+        "request-failed": "リコンサイルの要求に失敗しました。しばらくしてからもう一度お試しください。"
       },
       "accepted": {
         "message": "リコンサイルを開始しました。"

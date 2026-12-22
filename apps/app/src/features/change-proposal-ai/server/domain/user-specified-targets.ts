@@ -4,6 +4,12 @@ import { normalizePath } from '@growi/core/dist/utils/path-utils';
 
 import { collectAncestorPaths } from '~/server/util/collect-ancestor-paths';
 
+import {
+  MENTION_ASCII_SENTENCE_PUNCTUATION,
+  MENTION_CLOSING_DELIMITERS,
+  MENTION_OPENING_DELIMITERS,
+} from '../../interfaces';
+
 // Text parts of user-role messages only
 export type UserText = readonly string[];
 
@@ -17,53 +23,21 @@ export const TOP_PAGE_PHRASES: { readonly [L in Lang]: readonly string[] } = {
   ko_KR: ['톱 페이지', '탑 페이지', '루트 페이지'],
 };
 
-// Delimiters are fixed by design.md (isSpecifiedPage / isSpecifiedPlacement rules)
-const OPENING_DELIMITERS: ReadonlySet<string> = new Set([
-  '@',
-  '(',
-  '（',
-  '「',
-  '『',
-  '"',
-  "'",
-]);
-const CLOSING_DELIMITERS: ReadonlySet<string> = new Set([
-  ')',
-  '）',
-  '」',
-  '』',
-  '"',
-  "'",
-  '、',
-  '。',
-  '！',
-  '？',
-  '：',
-]);
-// Only a boundary when followed by end of text or whitespace, so `/a.md` does not specify `/a`
-const ASCII_SENTENCE_PUNCTUATION: ReadonlySet<string> = new Set([
-  '.',
-  ',',
-  ':',
-  '!',
-  '?',
-]);
-
 const isWhitespace = (char: string): boolean => /\s/u.test(char);
 
 const isOpeningBoundary = (char: string | undefined): boolean =>
-  char == null || isWhitespace(char) || OPENING_DELIMITERS.has(char);
+  char == null || isWhitespace(char) || MENTION_OPENING_DELIMITERS.has(char);
 
 const isEndOrWhitespace = (char: string | undefined): boolean =>
   char == null || isWhitespace(char);
 
 const isClosingBoundary = (message: string, index: number): boolean => {
   const char = message[index];
-  if (isEndOrWhitespace(char) || CLOSING_DELIMITERS.has(char)) {
+  if (isEndOrWhitespace(char) || MENTION_CLOSING_DELIMITERS.has(char)) {
     return true;
   }
   return (
-    ASCII_SENTENCE_PUNCTUATION.has(char) &&
+    MENTION_ASCII_SENTENCE_PUNCTUATION.has(char) &&
     isEndOrWhitespace(message[index + 1])
   );
 };

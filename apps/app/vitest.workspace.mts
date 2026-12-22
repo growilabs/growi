@@ -148,8 +148,8 @@ export default defineWorkspace([
       include: ['src/features/growi-vault/__tests__/*.integ.ts'],
       globalSetup: ['./test/setup/mongo/global-setup.ts'],
       setupFiles: [
-        // Vault E2E seeds the schemas it needs directly via mongoose factory
-        // calls — no migrate-mongo dependency. Skipping migrate-mongo also
+        // Vault E2E registers its schemas by building the test Crowi
+        // (test/setup/crowi.ts) — no migrate-mongo dependency. Skipping migrate-mongo also
         // avoids the cross-file MONGO_URI carryover that breaks the second
         // file's setup when the first file's mongo-memory-server is stopped.
         './test/setup/mongo/index.ts',

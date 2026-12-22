@@ -56,7 +56,7 @@ const b = \`generateGrantCondition\`;
     expect(
       check(
         src,
-        '/repo/apps/app/src/features/growi-vault/server/services/reconcile/reconcile-acl-evaluator.ts',
+        '/repo/apps/app/src/features/growi-vault/server/services/reconcile/reconcile-target.ts',
       ),
     ).toEqual([]);
   });

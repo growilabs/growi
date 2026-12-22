@@ -105,14 +105,11 @@ export const CONFIG_KEYS = [
   'app:vaultBootstrapHeartbeatIntervalMs',
   'app:vaultBootstrapHeartbeatStaleMs',
   'app:vaultBootstrapRetryDisabled',
-  'app:vaultDriftDetectionIntervalMs',
-  'app:vaultDriftMaxPagesPerTick',
-  'app:vaultDriftDetectionDisabled',
+  'app:vaultFullReconcileIntervalMs',
   'app:vaultReconcileMaxPagesPerUserRequest',
   'app:vaultReconcileMaxPagesPerAdminRequest',
   'app:vaultReconcileMaxConcurrentPerUser',
   'app:vaultReconcileMaxConcurrentSystem',
-  'app:vaultReconcileChunkSize',
   'app:vaultReconcileHistoryRetentionDays',
   'app:vaultReconcileRejectWhenBootstrapNotDone',
   'app:vaultReconcileAdminBypassCapacityLimit',
@@ -387,6 +384,13 @@ export const CONFIG_KEYS = [
   'app:pageBulkExportPdfConverterUri',
   'app:isBulkExportPagesEnabled',
   'env:useOnlyEnvVars:app:isBulkExportPagesEnabled',
+  'app:bulkExportExternalImageAllowedHosts',
+  'env:useOnlyEnvVars:app:bulkExportExternalImageAllowedHosts',
+  'app:bulkExportExternalImageAllowPrivateAddresses',
+  'app:bulkExportExternalImageMaxBytes',
+  'app:bulkExportExternalImageMaxTotalBytes',
+  'app:bulkExportExternalImageMaxCount',
+  'app:bulkExportExternalImageTimeoutMs',
 
   // Access Token Settings
   'accessToken:deletionCronExpression',
@@ -713,17 +717,9 @@ export const CONFIG_DEFINITIONS = {
     envVarName: 'VAULT_BOOTSTRAP_RETRY_DISABLED',
     defaultValue: false,
   }),
-  'app:vaultDriftDetectionIntervalMs': defineConfig<number>({
-    envVarName: 'VAULT_DRIFT_DETECTION_INTERVAL_MS',
-    defaultValue: 300_000, // 5 * 60_000
-  }),
-  'app:vaultDriftMaxPagesPerTick': defineConfig<number>({
-    envVarName: 'VAULT_DRIFT_MAX_PAGES_PER_TICK',
-    defaultValue: 10_000,
-  }),
-  'app:vaultDriftDetectionDisabled': defineConfig<boolean>({
-    envVarName: 'VAULT_DRIFT_DETECTION_DISABLED',
-    defaultValue: false,
+  'app:vaultFullReconcileIntervalMs': defineConfig<number>({
+    envVarName: 'VAULT_FULL_RECONCILE_INTERVAL_MS',
+    defaultValue: 86_400_000, // 24 * 60 * 60_000
   }),
   'app:vaultReconcileMaxPagesPerUserRequest': defineConfig<number>({
     envVarName: 'VAULT_RECONCILE_MAX_PAGES_PER_USER_REQUEST',
@@ -740,10 +736,6 @@ export const CONFIG_DEFINITIONS = {
   'app:vaultReconcileMaxConcurrentSystem': defineConfig<number>({
     envVarName: 'VAULT_RECONCILE_MAX_CONCURRENT_SYSTEM',
     defaultValue: 3,
-  }),
-  'app:vaultReconcileChunkSize': defineConfig<number>({
-    envVarName: 'VAULT_RECONCILE_CHUNK_SIZE',
-    defaultValue: 100,
   }),
   'app:vaultReconcileHistoryRetentionDays': defineConfig<number>({
     envVarName: 'VAULT_RECONCILE_HISTORY_RETENTION_DAYS',
@@ -1740,6 +1732,35 @@ export const CONFIG_DEFINITIONS = {
     envVarName: 'BULK_EXPORT_PAGES_ENABLED_USES_ONLY_ENV_VARS',
     defaultValue: false,
   }),
+  'app:bulkExportExternalImageAllowedHosts': defineConfig<string[]>({
+    envVarName: 'BULK_EXPORT_EXTERNAL_IMAGE_ALLOWED_HOSTS',
+    defaultValue: [],
+  }),
+  'env:useOnlyEnvVars:app:bulkExportExternalImageAllowedHosts':
+    defineConfig<boolean>({
+      envVarName: 'BULK_EXPORT_EXTERNAL_IMAGE_ALLOWED_HOSTS_USES_ONLY_ENV_VARS',
+      defaultValue: false,
+    }),
+  'app:bulkExportExternalImageAllowPrivateAddresses': defineConfig<boolean>({
+    envVarName: 'BULK_EXPORT_EXTERNAL_IMAGE_ALLOW_PRIVATE_ADDRESSES',
+    defaultValue: false,
+  }),
+  'app:bulkExportExternalImageMaxBytes': defineConfig<number>({
+    envVarName: 'BULK_EXPORT_EXTERNAL_IMAGE_MAX_BYTES',
+    defaultValue: 10 * 1024 * 1024,
+  }),
+  'app:bulkExportExternalImageMaxTotalBytes': defineConfig<number>({
+    envVarName: 'BULK_EXPORT_EXTERNAL_IMAGE_MAX_TOTAL_BYTES',
+    defaultValue: 1024 * 1024 * 1024,
+  }),
+  'app:bulkExportExternalImageMaxCount': defineConfig<number>({
+    envVarName: 'BULK_EXPORT_EXTERNAL_IMAGE_MAX_COUNT',
+    defaultValue: 2000,
+  }),
+  'app:bulkExportExternalImageTimeoutMs': defineConfig<number>({
+    envVarName: 'BULK_EXPORT_EXTERNAL_IMAGE_TIMEOUT_MS',
+    defaultValue: 30000,
+  }),
 
   // Access Token Settings
   'accessToken:deletionCronExpression': defineConfig<string>({
@@ -1825,6 +1846,10 @@ export const ENV_ONLY_GROUPS: EnvOnlyGroup[] = [
       'app:attachmentFullTextSearch:timeoutMs',
       'app:attachmentFullTextSearch:maxFileSizeBytes',
     ],
+  },
+  {
+    controlKey: 'env:useOnlyEnvVars:app:bulkExportExternalImageAllowedHosts',
+    targetKeys: ['app:bulkExportExternalImageAllowedHosts'],
   },
   {
     controlKey: 'env:useOnlyEnvVars:app:siteUrl',

@@ -36,7 +36,7 @@ const ALLOWED_FILES = [
   'server/service/page/index.ts',
   'server/service/page/duplicate/run-descendant-duplication-v4.ts',
   'server/service/activity/build-listable-page-filter.ts',
-  'features/growi-vault/server/services/reconcile/reconcile-acl-evaluator.ts',
+  'features/growi-vault/server/services/reconcile/reconcile-target.ts',
   'migrations/20261207120000-delete-subscriptions-to-unviewable-pages.js',
 ];
 
