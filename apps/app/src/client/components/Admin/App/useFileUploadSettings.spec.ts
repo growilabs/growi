@@ -19,6 +19,8 @@ function buildSettingsData(
     isFixedFileUploadByEnvVar:
       appSettingsParams.useOnlyEnvVarForFileUploadType || false,
     envFileUploadType: appSettingsParams.envFileUploadType,
+    relayModeUseOnlyEnvVars:
+      appSettingsParams.useOnlyEnvVarsForRelayMode || false,
 
     // AWS S3
     awsUseOnlyEnvVars: appSettingsParams.awsUseOnlyEnvVars || false,
@@ -82,16 +84,12 @@ function buildRequestParams(
     if (dirtyFields.s3SecretAccessKey) {
       requestParams.s3SecretAccessKey = formData.s3SecretAccessKey;
     }
-    requestParams.s3ReferenceFileWithRelayMode =
-      formData.s3ReferenceFileWithRelayMode;
   }
 
   if (fileUploadType === 'gcs') {
     requestParams.gcsApiKeyJsonPath = formData.gcsApiKeyJsonPath;
     requestParams.gcsBucket = formData.gcsBucket;
     requestParams.gcsUploadNamespace = formData.gcsUploadNamespace;
-    requestParams.gcsReferenceFileWithRelayMode =
-      formData.gcsReferenceFileWithRelayMode;
   }
 
   if (fileUploadType === 'azure') {
@@ -108,8 +106,6 @@ function buildRequestParams(
     requestParams.azureStorageAccountName = formData.azureStorageAccountName;
     requestParams.azureStorageContainerName =
       formData.azureStorageContainerName;
-    requestParams.azureReferenceFileWithRelayMode =
-      formData.azureReferenceFileWithRelayMode;
   }
 
   return requestParams;
@@ -197,7 +193,6 @@ describe('useFileUploadSettings - secret field dirty tracking', () => {
       s3Region: true,
       s3Bucket: true,
       s3AccessKeyId: true,
-      s3ReferenceFileWithRelayMode: true,
       // s3SecretAccessKey is NOT marked as dirty
     };
 
@@ -209,7 +204,6 @@ describe('useFileUploadSettings - secret field dirty tracking', () => {
       s3CustomEndpoint: '',
       s3Bucket: 'new-bucket',
       s3AccessKeyId: 'new-key-id',
-      s3ReferenceFileWithRelayMode: true,
     });
 
     // Verify s3SecretAccessKey is NOT in the request
@@ -242,7 +236,6 @@ describe('useFileUploadSettings - secret field dirty tracking', () => {
       s3Bucket: true,
       s3AccessKeyId: true,
       s3SecretAccessKey: true, // Marked as dirty
-      s3ReferenceFileWithRelayMode: true,
     };
 
     const requestParams = buildRequestParams(formData, dirtyFields);
@@ -254,7 +247,6 @@ describe('useFileUploadSettings - secret field dirty tracking', () => {
       s3Bucket: 'new-bucket',
       s3AccessKeyId: 'new-key-id',
       s3SecretAccessKey: 'new-secret-key',
-      s3ReferenceFileWithRelayMode: true,
     });
   });
 
@@ -284,7 +276,6 @@ describe('useFileUploadSettings - secret field dirty tracking', () => {
       s3Bucket: true,
       s3AccessKeyId: true,
       s3SecretAccessKey: true, // Marked as dirty
-      s3ReferenceFileWithRelayMode: true,
     };
 
     const requestParams = buildRequestParams(formData, dirtyFields);
@@ -316,7 +307,6 @@ describe('useFileUploadSettings - secret field dirty tracking', () => {
     const dirtyFields = {
       azureStorageAccountName: true,
       azureStorageContainerName: true,
-      azureReferenceFileWithRelayMode: true,
       // Azure secret fields are NOT marked as dirty
     };
 
@@ -362,7 +352,6 @@ describe('useFileUploadSettings - secret field dirty tracking', () => {
       azureClientSecret: true,
       azureStorageAccountName: true,
       azureStorageContainerName: true,
-      azureReferenceFileWithRelayMode: true,
     };
 
     const requestParams = buildRequestParams(formData, dirtyFields);
@@ -374,7 +363,6 @@ describe('useFileUploadSettings - secret field dirty tracking', () => {
       azureClientSecret: 'new-client-secret',
       azureStorageAccountName: 'new-account',
       azureStorageContainerName: 'new-container',
-      azureReferenceFileWithRelayMode: true,
     });
   });
 
@@ -405,7 +393,6 @@ describe('useFileUploadSettings - secret field dirty tracking', () => {
       azureClientSecret: true, // Marked as dirty
       azureStorageAccountName: true,
       azureStorageContainerName: true,
-      azureReferenceFileWithRelayMode: true,
     };
 
     const requestParams = buildRequestParams(formData, dirtyFields);

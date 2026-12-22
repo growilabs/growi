@@ -210,6 +210,8 @@ const refuseAllowedHostsWhilePinnedByEnvVars: RequestHandler = (
  *            type: string
  *          useOnlyEnvVarForFileUploadType:
  *            type: boolean
+ *          useOnlyEnvVarsForRelayMode:
+ *            type: boolean
  *          bulkExportExternalImageAllowedHosts:
  *            type: array
  *            description: hosts whose external images are embedded in PDF bulk exports
@@ -544,6 +546,9 @@ export const setup = (crowi: Crowi): Router => {
         ),
         useOnlyEnvVarForFileUploadType: configManager.getConfig(
           'env:useOnlyEnvVars:app:fileUploadType',
+        ),
+        useOnlyEnvVarsForRelayMode: configManager.getConfig(
+          'env:useOnlyEnvVars:app:fileUploadRelayMode',
         ),
 
         awsUseOnlyEnvVars: configManager.getConfig('env:useOnlyEnvVars:aws'),
