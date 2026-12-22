@@ -120,7 +120,7 @@ graph TB
 - `apps/app/src/client/components/Admin/App/FileUploadSetting.types.ts` — フォームのデータ型に `relayModeUseOnlyEnvVars: boolean` を足す。
 - `apps/app/src/client/components/Admin/App/useFileUploadSettings.ts` — GET の応答から `relayModeUseOnlyEnvVars` を入れる。
 - `apps/app/src/client/components/Admin/App/FileUploadSetting.tsx` — 3 つの設定コンポーネントに `relayModeUseOnlyEnvVars` を渡す。AWS には、GCS・Azure にすでに渡している `isCloud` も渡す。
-- `apps/app/src/client/components/Admin/App/AwsSetting.tsx` / `GcsSetting.tsx` / `AzureSetting.tsx` — 配信方式のドロップダウンの `disabled` を、ストレージ固定フラグではなく `relayModeUseOnlyEnvVars` で決める。配信方式の行の上に `RelayModeFixedNotice` を置く。接続設定の入力欄の `readOnly` とストレージ固定フラグの注意書きは変えない。
+- `apps/app/src/client/components/Admin/App/AwsSetting.tsx` / `GcsSetting.tsx` / `AzureSetting.tsx` — 配信方式のドロップダウンの `disabled` を、ストレージ固定フラグではなく `relayModeUseOnlyEnvVars` で決める。配信方式の行の上に `RelayModeFixedNotice` を置く。接続設定の入力欄の `readOnly` とストレージ固定フラグの注意書きの条件は変えない（`AwsSetting.tsx` の注意書きは配信方式の行の下へ移す）。
 - `apps/app/public/static/locales/{en_US,ja_JP,fr_FR,ko_KR,zh_CN}/admin.json` — `app_setting` に `file_delivery_method_note_for_the_only_env_option_cloud` を足す。
 - `docs/storage-env-only.md` — 各ストレージのフラグの対象から配信方式の環境変数を外し、配信方式固定フラグの節と、動きの変化の注意を足す。
 - 既存テスト（Testing Strategy を参照）: `config-definition.spec.ts`、`config-manager.spec.ts`、`storage-env-only.spec.ts`、`env-only-storage.spec.ts`、`GcsSetting.spec.tsx`、`StorageSettings.spec.tsx`、`FileUploadSetting.spec.tsx`（データ型の項目追加）、`useFileUploadSettings.env-only.spec.tsx`。
@@ -289,7 +289,7 @@ const RELAY_MODE_FIELDS = [
 - 3 つのコンポーネントの props に `relayModeUseOnlyEnvVars: boolean` を足す。`AwsSetting` には `isCloud: boolean` も足す（GCS・Azure にはすでにある）。
 - 配信方式のドロップダウンのボタンと項目の `disabled` を `relayModeUseOnlyEnvVars` で決める（今は `*UseOnlyEnvVars`）。
 - 配信方式の行の直前に `<RelayModeFixedNotice show={relayModeUseOnlyEnvVars} isCloud={isCloud} />` を置く。
-- 接続設定の入力欄の `readOnly` と、冒頭のストレージ固定フラグの注意書きは今までどおり `*UseOnlyEnvVars` で決める（3.4）。
+- 接続設定の入力欄の `readOnly` と、ストレージ固定フラグの注意書きは今までどおり `*UseOnlyEnvVars` で決める（3.4）。`AwsSetting` ではこの注意書きが配信方式の行の上にあり、配信方式まで固定されているように読めるので、GCS・Azure と同じく配信方式の行の下（接続設定の直前）に移す。
 - データの流れ: `useFileUploadSettings` が GET の `useOnlyEnvVarsForRelayMode` を `relayModeUseOnlyEnvVars` としてフォームに入れ（`FileUploadSetting.types.ts` に追加）、`FileUploadSetting.tsx` が 3 つのコンポーネントに渡す。
 
 #### RelayModeFixedNotice（新規）

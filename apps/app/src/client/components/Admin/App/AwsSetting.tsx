@@ -21,18 +21,6 @@ export const AwsSettingMolecule = (
 
   return (
     <>
-      {props.awsUseOnlyEnvVars && (
-        <p
-          className="alert alert-info"
-          // biome-ignore lint/security/noDangerouslySetInnerHtml: fixed translation with a constant environment variable name
-          dangerouslySetInnerHTML={{
-            __html: t('admin:app_setting.fixed_by_env_var', {
-              envKey: 'AWS_USES_ONLY_ENV_VARS_FOR_SOME_OPTIONS',
-              envVar: 'true',
-            }),
-          }}
-        />
-      )}
       <RelayModeFixedNotice
         show={props.relayModeUseOnlyEnvVars}
         isCloud={props.isCloud}
@@ -90,6 +78,18 @@ export const AwsSettingMolecule = (
         </div>
       </div>
 
+      {props.awsUseOnlyEnvVars && (
+        <p
+          className="alert alert-info"
+          // biome-ignore lint/security/noDangerouslySetInnerHtml: fixed translation with a constant environment variable name
+          dangerouslySetInnerHTML={{
+            __html: t('admin:app_setting.fixed_by_env_var', {
+              envKey: 'AWS_USES_ONLY_ENV_VARS_FOR_SOME_OPTIONS',
+              envVar: 'true',
+            }),
+          }}
+        />
+      )}
       <div className="row">
         <label
           className="text-start text-md-end col-md-3 col-form-label"
