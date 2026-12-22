@@ -1,11 +1,9 @@
 /**
  * GcsSetting.spec.tsx
  *
- * Regression test: when GROWI.cloud provides GCS as a hosted (env-only)
- * storage, `gcsUseOnlyEnvVars` is true and every GCS setting must be locked
- * to the infra-provided env vars. The file-delivery (relay/redirect) mode
- * dropdown was never gated by this flag, so a hosted-GCS admin could still
- * change and persist it, unlike the other GCS fields.
+ * The file-delivery (relay/redirect) mode dropdown is gated by its own flag,
+ * `relayModeUseOnlyEnvVars`, independently of `gcsUseOnlyEnvVars` (which locks
+ * the connection settings such as the bucket and credentials).
  */
 import { fireEvent, render, screen } from '@testing-library/react';
 import type { UseFormRegister } from 'react-hook-form';
@@ -30,6 +28,7 @@ const baseProps = {
   register,
   gcsReferenceFileWithRelayMode: false,
   gcsUseOnlyEnvVars: false,
+  relayModeUseOnlyEnvVars: false,
   isCloud: false,
 };
 
@@ -52,12 +51,31 @@ describe('GcsSettingMolecule', () => {
     expect(onChange).toHaveBeenCalledWith(true);
   });
 
-  it('locks the file-delivery mode when GCS is env-only (hosted)', () => {
+  it('keeps the file-delivery mode selectable when only the GCS connection settings are env-only', () => {
     const onChange = vi.fn();
     render(
       <GcsSettingMolecule
         {...baseProps}
         gcsUseOnlyEnvVars
+        onChangeGcsReferenceFileWithRelayMode={onChange}
+      />,
+    );
+
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'admin:app_setting.file_delivery_method_relay',
+      }),
+    );
+
+    expect(onChange).toHaveBeenCalledWith(true);
+  });
+
+  it('locks the file-delivery mode when the relay mode is env-only', () => {
+    const onChange = vi.fn();
+    render(
+      <GcsSettingMolecule
+        {...baseProps}
+        relayModeUseOnlyEnvVars
         onChangeGcsReferenceFileWithRelayMode={onChange}
       />,
     );

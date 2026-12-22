@@ -3,12 +3,15 @@ import { useTranslation } from 'next-i18next';
 import type { UseFormRegister } from 'react-hook-form';
 
 import type { FileUploadFormValues } from './FileUploadSetting.types';
+import { RelayModeFixedNotice } from './RelayModeFixedNotice';
 
 export type AwsSettingMoleculeProps = {
   register: UseFormRegister<FileUploadFormValues>;
   awsUseOnlyEnvVars: boolean;
+  relayModeUseOnlyEnvVars: boolean;
   s3ReferenceFileWithRelayMode: boolean;
   onChangeS3ReferenceFileWithRelayMode: (val: boolean) => void;
+  isCloud: boolean;
 };
 
 export const AwsSettingMolecule = (
@@ -30,6 +33,10 @@ export const AwsSettingMolecule = (
           }}
         />
       )}
+      <RelayModeFixedNotice
+        show={props.relayModeUseOnlyEnvVars}
+        isCloud={props.isCloud}
+      />
       <div className="row my-3">
         <span className="text-start text-md-end col-md-3 col-form-label">
           {t('admin:app_setting.file_delivery_method')}
@@ -44,7 +51,7 @@ export const AwsSettingMolecule = (
               data-bs-toggle="dropdown"
               aria-haspopup="true"
               aria-expanded="true"
-              disabled={props.awsUseOnlyEnvVars}
+              disabled={props.relayModeUseOnlyEnvVars}
             >
               {props.s3ReferenceFileWithRelayMode &&
                 t('admin:app_setting.file_delivery_method_relay')}
@@ -54,7 +61,7 @@ export const AwsSettingMolecule = (
             <div className="dropdown-menu">
               <button
                 className="dropdown-item"
-                disabled={props.awsUseOnlyEnvVars}
+                disabled={props.relayModeUseOnlyEnvVars}
                 type="button"
                 onClick={() => {
                   props.onChangeS3ReferenceFileWithRelayMode(true);
@@ -64,7 +71,7 @@ export const AwsSettingMolecule = (
               </button>
               <button
                 className="dropdown-item"
-                disabled={props.awsUseOnlyEnvVars}
+                disabled={props.relayModeUseOnlyEnvVars}
                 type="button"
                 onClick={() => {
                   props.onChangeS3ReferenceFileWithRelayMode(false);

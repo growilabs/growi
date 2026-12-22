@@ -3,11 +3,13 @@ import { useTranslation } from 'next-i18next';
 import type { UseFormRegister } from 'react-hook-form';
 
 import type { FileUploadFormValues } from './FileUploadSetting.types';
+import { RelayModeFixedNotice } from './RelayModeFixedNotice';
 
 export type GcsSettingMoleculeProps = {
   register: UseFormRegister<FileUploadFormValues>;
   gcsReferenceFileWithRelayMode: boolean;
   gcsUseOnlyEnvVars: boolean;
+  relayModeUseOnlyEnvVars: boolean;
   envGcsApiKeyJsonPath?: string;
   envGcsBucket?: string;
   envGcsUploadNamespace?: string;
@@ -23,6 +25,7 @@ export const GcsSettingMolecule = (
   const {
     gcsReferenceFileWithRelayMode,
     gcsUseOnlyEnvVars,
+    relayModeUseOnlyEnvVars,
     envGcsApiKeyJsonPath,
     envGcsBucket,
     envGcsUploadNamespace,
@@ -31,6 +34,7 @@ export const GcsSettingMolecule = (
 
   return (
     <>
+      <RelayModeFixedNotice show={relayModeUseOnlyEnvVars} isCloud={isCloud} />
       <div className="row my-3">
         <span className="text-start text-md-end col-md-3 col-form-label">
           {t('admin:app_setting.file_delivery_method')}
@@ -45,7 +49,7 @@ export const GcsSettingMolecule = (
               data-bs-toggle="dropdown"
               aria-haspopup="true"
               aria-expanded="true"
-              disabled={gcsUseOnlyEnvVars}
+              disabled={relayModeUseOnlyEnvVars}
             >
               {gcsReferenceFileWithRelayMode &&
                 t('admin:app_setting.file_delivery_method_relay')}
@@ -56,7 +60,7 @@ export const GcsSettingMolecule = (
               <button
                 className="dropdown-item"
                 type="button"
-                disabled={gcsUseOnlyEnvVars}
+                disabled={relayModeUseOnlyEnvVars}
                 onClick={() => {
                   props.onChangeGcsReferenceFileWithRelayMode(true);
                 }}
@@ -66,7 +70,7 @@ export const GcsSettingMolecule = (
               <button
                 className="dropdown-item"
                 type="button"
-                disabled={gcsUseOnlyEnvVars}
+                disabled={relayModeUseOnlyEnvVars}
                 onClick={() => {
                   props.onChangeGcsReferenceFileWithRelayMode(false);
                 }}

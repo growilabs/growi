@@ -175,6 +175,8 @@ const FileUploadSetting = (): JSX.Element => {
         <AwsSettingMolecule
           register={register}
           awsUseOnlyEnvVars={data.awsUseOnlyEnvVars}
+          relayModeUseOnlyEnvVars={data.relayModeUseOnlyEnvVars}
+          isCloud={isCloud}
           s3ReferenceFileWithRelayMode={s3RelayModeField.value}
           onChangeS3ReferenceFileWithRelayMode={s3RelayModeField.onChange}
         />
@@ -185,6 +187,7 @@ const FileUploadSetting = (): JSX.Element => {
           register={register}
           gcsReferenceFileWithRelayMode={gcsRelayModeField.value}
           gcsUseOnlyEnvVars={data.gcsUseOnlyEnvVars}
+          relayModeUseOnlyEnvVars={data.relayModeUseOnlyEnvVars}
           envGcsApiKeyJsonPath={data.envGcsApiKeyJsonPath}
           envGcsBucket={data.envGcsBucket}
           envGcsUploadNamespace={data.envGcsUploadNamespace}
@@ -198,6 +201,7 @@ const FileUploadSetting = (): JSX.Element => {
           register={register}
           azureReferenceFileWithRelayMode={azureRelayModeField.value}
           azureUseOnlyEnvVars={data.azureUseOnlyEnvVars}
+          relayModeUseOnlyEnvVars={data.relayModeUseOnlyEnvVars}
           envAzureTenantId={data.envAzureTenantId}
           envAzureClientId={data.envAzureClientId}
           envAzureClientSecret={data.envAzureClientSecret}
