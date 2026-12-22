@@ -12,10 +12,6 @@ import loginRequiredFactory from '~/server/middlewares/login-required';
 import { serializeUserGroupRelationSecurely } from '~/server/models/serializers/user-group-relation-serializer';
 import UserGroup from '~/server/models/user-group';
 import UserGroupRelation from '~/server/models/user-group-relation';
-import {
-  areUserPagesDisabled,
-  EXCLUDE_USER_PAGES,
-} from '~/server/service/page/is-disabled-user-page-path';
 import { excludeTestIdsFromTargetIds } from '~/server/util/compare-objectId';
 import {
   toPagingLimit,
@@ -1166,7 +1162,6 @@ export const setup = (crowi) => {
                 item: id,
               },
             },
-            ...(areUserPagesDisabled() ? EXCLUDE_USER_PAGES : {}),
           },
           {
             offset,

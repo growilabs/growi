@@ -152,7 +152,6 @@ apps/app/
 - `apps/app/src/server/middlewares/certify-shared-page-attachment/certify-shared-page-attachment.ts` — 同上。
 - `apps/app/src/pages/share/[[...path]]/page-data-props.ts` — 共有リンクの分岐が `null` を返したとき、`meta.isForbidden` に応じて閲覧不可の props を返す（今の無効なユーザーページの分岐と同じ形）。
 - `apps/app/src/server/routes/apiv3/security-settings/index.js` — 管理画面の共有リンク一覧（`/all-share-links`）から、設定が有効な間は無効なユーザーページへのリンクを除く。
-- `apps/app/src/server/routes/apiv3/user-group.js` — 管理画面のグループのページ一覧から、設定が有効な間はユーザーページを除く（件数も同じ）。
 - `apps/app/src/server/service/slack-event-handler/link-shared.ts` — Slack に貼られた URL の展開で、本文を出すページを、ゲストが閲覧できるか（`findByIdsAndViewer(ids, null)`）で決める。
 - `apps/app/src/server/service/activity/build-listable-page-filter.ts` — 設定が有効なら、`/user` とその下を除く条件を足す。
 - `apps/app/src/migrations/20261207120000-delete-subscriptions-to-unviewable-pages.js` — `findByIdsAndViewer` をやめ、所属グループの解決と下の層の `addConditionToFilteringByViewer` で判定する。
@@ -264,7 +263,7 @@ sequenceDiagram
 
 **Responsibilities & Constraints**
 - 設定の読み取り（`areUserPagesDisabled`）、パスの判定（`isDisabledUserPagePath`）、除外する根のパス（`USER_PAGES_ROOT = '/user'`）を持つ。
-- パスの判定は `isUsersTopPage(path) || isUserPage(path)`、除外条件は `EXCLUDE_USER_PAGES` の `^/user(/|$)`。生の検索条件を書く所（ユーザーの活動、管理画面のグループのページ一覧）もこれを使い、Prisma の関連で絞る所は隣の `USER_PAGES_WHERE` を使う。各所で条件を書き直さない。2 つは同じ集合を表す。契約のテストで、`/user`、`/user/a`、`/user/a/b` が当たり、`/users`、`/user2`、`/trash/user/a`、`/` が当たらないことを両方について確かめる。
+- パスの判定は `isUsersTopPage(path) || isUserPage(path)`、除外条件は `EXCLUDE_USER_PAGES` の `^/user(/|$)`。生の検索条件を書く所（ユーザーの活動）もこれを使い、Prisma の関連で絞る所は隣の `USER_PAGES_WHERE` を使う。各所で条件を書き直さない。2 つは同じ集合を表す。契約のテストで、`/user`、`/user/a`、`/user/a/b` が当たり、`/users`、`/user2`、`/trash/user/a`、`/` が当たらないことを両方について確かめる。
 - model を import しない。
 
 **Contracts**: Service [x]

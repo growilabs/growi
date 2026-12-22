@@ -1,5 +1,5 @@
 /**
- * GET /_api/attachment-refs/refs of @growi/remark-attachment-refs against the real Page model.
+ * The routes of @growi/remark-attachment-refs against the real Page model.
  *
  * The answer names the attachments of a page, so it must follow who may view
  * the page, not which pages the list policy shows in page lists.
@@ -21,7 +21,8 @@ import { configManager } from '~/server/service/config-manager';
 import { prisma } from '~/utils/prisma';
 
 const WORKER_ID = process.env.VITEST_WORKER_ID ?? '1';
-const ENDPOINT = '/_api/attachment-refs/refs';
+const MOUNT_PATH = '/_api/attachment-refs';
+const ENDPOINT = `${MOUNT_PATH}/refs`;
 const ROOT = `/attachment-refs-${WORKER_ID}`;
 const VIEWER_NAME = `attachment-refs-viewer-${WORKER_ID}`;
 const OTHER_NAME = `attachment-refs-other-${WORKER_ID}`;
@@ -32,9 +33,11 @@ const DUPLICATED_PATH = `${ROOT}/duplicated`;
 const OTHERS_PRIVATE_PATH = `${ROOT}/others-private`;
 const OWN_PRIVATE_PATH = `${ROOT}/own-private`;
 const TRASHED_PATH = `/trash${ROOT}/trashed`;
+// Outside ROOT, so the listing of ROOT stays as it is.
+const DEPTH_PATH = `/attachment-refs-depth-${WORKER_ID}`;
 const USER_PAGE_PATH = `/user/${OTHER_NAME}/memo`;
 
-describe('GET /_api/attachment-refs/refs', () => {
+describe('/_api/attachment-refs', () => {
   let app: express.Application;
   let Page: PageModel;
   let viewer: IUserHasId;
@@ -108,6 +111,8 @@ describe('GET /_api/attachment-refs/refs', () => {
       status: 'deleted',
     });
     await seed(USER_PAGE_PATH, 'user-page.png');
+    await seed(DEPTH_PATH, 'depth-top.png');
+    await seed(`${DEPTH_PATH}/child`, 'depth-child.png');
 
     app = express();
     app.use(express.json());
@@ -195,16 +200,32 @@ describe('GET /_api/attachment-refs/refs', () => {
       expect(await namesFor({ prefix })).toEqual(['link-only.png']);
     });
 
+    it('leaves out the named page when the depth covers only the pages below it', async () => {
+      expect(await namesFor({ prefix: DEPTH_PATH })).toEqual([
+        'depth-child.png',
+        'depth-top.png',
+      ]);
+      expect(
+        await namesFor({
+          prefix: `${DEPTH_PATH}/`,
+          options: JSON.stringify({ depth: '1' }),
+        }),
+      ).toEqual(['depth-child.png']);
+    });
+
     it('leaves out a trashed page', async () => {
       expect(await namesFor({ prefix: TRASHED_PATH })).toEqual([]);
     });
   });
 
   it.each([
-    'pagePath',
-    'prefix',
-  ])('refuses a %s that is not a string', async (param) => {
-    const res = await request(app).get(ENDPOINT).query(`${param}[$ne]=x`);
+    ['/refs', 'pagePath'],
+    ['/refs', 'prefix'],
+    ['/ref', 'pagePath'],
+  ])('refuses at %s a %s that is not a string', async (route, param) => {
+    const res = await request(app)
+      .get(`${MOUNT_PATH}${route}`)
+      .query(`${param}[$ne]=x`);
     expect(res.status).toBe(400);
   });
 });

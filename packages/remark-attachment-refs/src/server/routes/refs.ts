@@ -44,23 +44,21 @@ function isInvalidRegexError(err: unknown): boolean {
 }
 
 /**
- * add depth condition that limit fetched pages
- *
- * @param {any} query
- * @param {any} pagePath
- * @param {any} optionsDepth
- * @returns query
+ * Build the pattern of the paths within the depth option, or null for no limit.
  */
-function addDepthCondition(query, pagePath, optionsDepth) {
+function generateDepthPattern(
+  pagePath: string,
+  optionsDepth: string | true,
+): RegExp | null {
   // when option strings is 'depth=', the option value is true
-  if (optionsDepth == null || optionsDepth === true) {
+  if (optionsDepth === true) {
     throw new Error('The value of depth option is invalid.');
   }
 
   const range = OptionParser.parseRange(optionsDepth);
 
   if (range == null) {
-    return query;
+    return null;
   }
 
   const start = range.start;
@@ -77,9 +75,7 @@ function addDepthCondition(query, pagePath, optionsDepth) {
   const depthStart = slashNum; // start is not affect to fetch page
   const depthEnd = slashNum + end - 1;
 
-  return query.and({
-    path: new RegExp(`^(\\/[^\\/]*){${depthStart},${depthEnd}}$`),
-  });
+  return new RegExp(`^(\\/[^\\/]*){${depthStart},${depthEnd}}$`);
 }
 
 type ObjectIdLike = { toString(): string };
@@ -147,6 +143,10 @@ export const routesFactory = (crowi): Router => {
 
       if (pagePath == null) {
         res.status(400).send("the param 'pagePath' must be set.");
+        return;
+      }
+      if (typeof pagePath !== 'string') {
+        res.status(400).send("the param 'pagePath' must be a string.");
         return;
       }
 
@@ -278,22 +278,29 @@ export const routesFactory = (crowi): Router => {
         // the list policy, which may show pages the viewer cannot open.
         await builder.addViewerCondition(user);
 
-        let pageQuery = builder.query;
+        let depthPattern: RegExp | null = null;
         try {
           if (options.depth != null) {
-            pageQuery = addDepthCondition(pageQuery, target, options.depth);
+            depthPattern = generateDepthPattern(target, options.depth);
           }
         } catch (err) {
           const filterXSS = new FilterXSS();
           return res.status(400).send(filterXSS.process(err.toString()));
         }
 
+        const pageQuery =
+          depthPattern != null
+            ? builder.query.and({ path: depthPattern })
+            : builder.query;
+
         const namedPath = pathUtils.normalizePath(target);
+        const includesNamedPage =
+          !pagePathUtils.isTrashPage(namedPath) &&
+          (depthPattern == null || depthPattern.test(namedPath));
+
         pages = [
           ...(await pageQuery.select('_id').exec()),
-          ...(pagePathUtils.isTrashPage(namedPath)
-            ? []
-            : await findNamedPages(namedPath, user)),
+          ...(includesNamedPage ? await findNamedPages(namedPath, user) : []),
         ];
       }
       // retrieve the single page
