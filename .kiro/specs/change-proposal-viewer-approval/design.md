@@ -404,6 +404,7 @@ type OperationDecisionProps = {
 #### そのほかの部品（summary）
 - `ConfirmOperationsModal`: 題・説明・パスの一覧・確定のボタンの文言と種類・送信中かどうかを受け取る。最初のフォーカスは「キャンセル」に置く。送信中は閉じない。
 - `ProposalSummaryHeader`: 切り替えを出すときは、同じ値の `PerPageNotificationsLabel` を出さない。
+- `RevertAllButton`: 失敗の表示は、この部品ではなく `ChangeProposalDetail` が出す。取り直したあとに戻せるものが無くなると、この部品は消えるためである。取り消しが終わったあと（応答が無い場合を含む）は、取り直しの結果が「見つからない」でも前の表示を残す。ページを消してから元の Change オペレーションに印を付けるまでの間に、「見つからない」が返ることがあるためである。
 - `RevertRequestModal`: 今の条件に、状態が `APPLIED_AT_LEAST_ONCE_STATUSES` に入る Change オペレーションが 1 つ以上あることを足す（要件 5.6）。
 - `ChangeProposalDetail`: 取得の失敗の表示は、前の内容が無いときだけにする。中身の部品に `key={proposalId}` を付け、別の Change Proposal に移ったら、開いていた確認と入力と結果を捨てる。1 つの Change Proposal のパスを見せて、別の Change Proposal に送らないためである。
 

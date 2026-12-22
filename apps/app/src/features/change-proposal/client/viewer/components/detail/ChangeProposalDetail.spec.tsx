@@ -20,7 +20,10 @@ import {
   PROPOSAL_STATUS_LABEL_KEYS,
 } from '../../../shared';
 import { ENTRY_LABEL_KEYS } from '../../domain';
-import { revertOperations } from '../../stores/proposal-actions';
+import {
+  refreshAfterPageChange,
+  revertOperations,
+} from '../../stores/proposal-actions';
 import { useRevertProgress } from '../../stores/use-revert-progress';
 import type { ChangeProposalFetchResult } from '../../stores/use-swrx-change-proposal';
 import { useSWRxChangeProposal } from '../../stores/use-swrx-change-proposal';
@@ -47,6 +50,7 @@ vi.mock('~/states/context', () => ({
 
 vi.mock('../../stores/proposal-actions', () => ({
   revertOperations: vi.fn(),
+  refreshAfterPageChange: vi.fn(),
   sendRevertRequest: vi.fn(),
 }));
 
@@ -327,6 +331,7 @@ describe('ChangeProposalDetail with a revert', () => {
   beforeEach(() => {
     vi.mocked(useSWRxChangeProposal).mockReset();
     vi.mocked(revertOperations).mockReset();
+    vi.mocked(refreshAfterPageChange).mockReset();
     vi.mocked(useRevertProgress).mockReset();
     vi.mocked(useRevertProgress).mockImplementation(({ sentKeys }) => ({
       entries: sentKeys.map((key) => ({ key, state: 'reverted' as const })),
@@ -509,6 +514,54 @@ describe('ChangeProposalDetail with a revert', () => {
     expect(within(resultList).queryByText('/created-page')).toBeNull();
   });
 
+  it.each<{ name: string; data: ChangeProposalFetchResult }>([
+    {
+      name: 'everything is already reverted',
+      data: {
+        type: 'found',
+        proposal: createProposal({
+          operations: [
+            {
+              ...revertibleCreate,
+              status: 'reverted',
+              revertability: undefined,
+            },
+          ],
+        }),
+      },
+    },
+    {
+      name: 'the created page is gone but not marked yet',
+      data: { type: 'not-found' },
+    },
+  ])('says the result is unknown beside the operations when no answer arrives and $name', async ({
+    data,
+  }) => {
+    vi.mocked(revertOperations).mockResolvedValue({ type: 'no-response' });
+    vi.mocked(refreshAfterPageChange).mockImplementation(async () => {
+      mockFetch({ data });
+    });
+    mockFound(beforeRevert);
+    render(<ChangeProposalDetail proposalId="proposal-1" />, {
+      wrapper: Provider,
+    });
+
+    await revertAll();
+    await waitFor(() =>
+      expect(refreshAfterPageChange).toHaveBeenCalledWith('proposal-1'),
+    );
+    await act(async () => {});
+
+    expect(
+      screen.getByText('change_proposal_viewer.revert_all.no_response'),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText('change_proposal_viewer.revert_all.error'),
+    ).toBeNull();
+    expect(screen.getByText('/created-page')).toBeTruthy();
+    expect(screen.queryByText(NOT_FOUND)).toBeNull();
+  });
+
   it('shows an error and leaves the detail unchanged when the revert fails', async () => {
     vi.mocked(revertOperations).mockResolvedValue({ type: 'refused' });
     mockFound(beforeRevert);
@@ -526,6 +579,7 @@ describe('ChangeProposalDetail with a revert', () => {
         screen.queryByText('change_proposal_viewer.revert_all.confirm_title'),
       ).toBeNull();
     });
+    expect(refreshAfterPageChange).not.toHaveBeenCalled();
     expect(screen.queryByText(RESULT_TITLE)).toBeNull();
     expect(screen.getByRole('button', { name: BUTTON })).toBeTruthy();
     expect(screen.getByText('/created-page')).toBeTruthy();

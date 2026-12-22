@@ -33,6 +33,8 @@ export type RevertAll = {
   readonly isSending: boolean;
   readonly failure: RevertFailure | null;
   readonly lastRun: RevertRun | null;
+  // Whether any outcome was received; unlike `failure`, never cleared.
+  readonly hasOutcome: boolean;
   readonly revert: (targets: readonly RevertTarget[]) => Promise<void>;
   readonly clearFailure: () => void;
 };
@@ -47,7 +49,9 @@ const revertStatesAtom = createProposalActionStatesAtom<RevertOutcome>();
 export const useRevertAll = (proposalId: string): RevertAll => {
   const [failure, setFailure] = useState<RevertFailure | null>(null);
   const [lastRun, setLastRun] = useState<RevertRun | null>(null);
+  const [hasOutcome, setHasOutcome] = useState(false);
   const receive = useCallback((outcome: RevertOutcome): void => {
+    setHasOutcome(true);
     if (outcome.type === 'done') {
       setLastRun(outcome.run);
     } else {
@@ -64,6 +68,7 @@ export const useRevertAll = (proposalId: string): RevertAll => {
     isSending: isBusy,
     failure,
     lastRun,
+    hasOutcome,
     revert: (targets) =>
       run(async (deliver) => {
         const sentKeys = targets.map((target) => target.key);

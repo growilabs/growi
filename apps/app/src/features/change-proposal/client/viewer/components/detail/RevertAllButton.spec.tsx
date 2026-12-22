@@ -37,8 +37,6 @@ vi.mock('../../stores/proposal-actions', () => ({
 const BUTTON = 'change_proposal_viewer.revert_all.button';
 const SUBMIT = 'change_proposal_viewer.revert_all.confirm_submit';
 const CONFIRM_TITLE = 'change_proposal_viewer.revert_all.confirm_title';
-const ERROR = 'change_proposal_viewer.revert_all.error';
-const NO_RESPONSE = 'change_proposal_viewer.revert_all.no_response';
 
 const revertibleEdit: OperationView = {
   key: 'op-edit',
@@ -274,39 +272,24 @@ describe('RevertAllButton', () => {
       });
     });
 
-    const send = async (outcome: RevertActionResult): Promise<void> => {
-      vi.mocked(revertOperations).mockResolvedValue(outcome);
+    it('closes the dialog on a failure, and stays disabled until the refresh ends when no answer arrives', async () => {
+      const refresh = Promise.withResolvers<void>();
+      vi.mocked(revertOperations).mockResolvedValue({ type: 'no-response' });
+      vi.mocked(refreshAfterPageChange).mockReturnValue(refresh.promise);
       const user = userEvent.setup();
       render(<Subject operations={[revertibleEdit]} />);
       await user.click(screen.getByRole('button', { name: BUTTON }));
       await user.click(await screen.findByRole('button', { name: SUBMIT }));
-    };
 
-    it('says the revert failed, leaving the display as it is, when core refuses', async () => {
-      await send({ type: 'refused' });
-
-      expect(await screen.findByText(ERROR)).toBeTruthy();
-      expect(screen.queryByText(NO_RESPONSE)).toBeNull();
-      expect(refreshAfterPageChange).not.toHaveBeenCalled();
-      expect(getLastRun()).toBeNull();
-    });
-
-    it('says the result is unknown and stays disabled until the refresh ends when no answer arrives', async () => {
-      const refresh = Promise.withResolvers<void>();
-      vi.mocked(refreshAfterPageChange).mockReturnValue(refresh.promise);
-      await send({ type: 'no-response' });
-
-      expect(await screen.findByText(NO_RESPONSE)).toBeTruthy();
-      expect(screen.queryByText(ERROR)).toBeNull();
-      expect(refreshAfterPageChange).toHaveBeenCalledWith('proposal-1');
-      const opener = screen.getByText(BUTTON).closest('button');
-      expect(opener?.disabled).toBe(true);
+      await waitFor(() => expect(screen.queryByText(CONFIRM_TITLE)).toBeNull());
+      const opener = screen.getByRole('button', { name: BUTTON });
+      expect(opener.hasAttribute('disabled')).toBe(true);
 
       refresh.reject(new Error('offline'));
 
-      await waitFor(() => expect(opener?.disabled).toBe(false));
-      expect(screen.getByText(NO_RESPONSE)).toBeTruthy();
-      expect(getLastRun()).toBeNull();
+      await waitFor(() => expect(opener.hasAttribute('disabled')).toBe(false));
+      await user.click(opener);
+      expect(await screen.findByText(CONFIRM_TITLE)).toBeTruthy();
     });
   });
 });
