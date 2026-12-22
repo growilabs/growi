@@ -38,9 +38,24 @@ export type ResolveOperationsResult =
     }
   | { readonly ok: false; readonly rejection: ResolveRejection };
 
-export const resolveOperations = (input: {
+export const resolveOperations = async (input: {
   readonly operations: readonly RawOperation[];
   readonly requester: IUserHasId;
   readonly enabledOperationTypes: ReadonlySet<CreatableOperationType>;
-}): Promise<ResolveOperationsResult> =>
-  resolveOperationInputs({ ...input, checkAssembledBody: checkAiEditBody });
+}): Promise<ResolveOperationsResult> => {
+  const result = await resolveOperationInputs({
+    ...input,
+    checkAssembledBody: checkAiEditBody,
+  });
+  if (result.ok) return result;
+
+  const { rejection } = result;
+  // Only full-body edits are refused with these codes, and RawOperation has none
+  if (
+    rejection.code === 'conflicting-edits' ||
+    rejection.code === 'base-revision-changed'
+  ) {
+    throw new Error(`Unexpected rejection: ${rejection.code}`);
+  }
+  return { ok: false, rejection };
+};

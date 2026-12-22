@@ -2,13 +2,26 @@ import type { StringEdit } from '@growi/core/dist/utils';
 
 export type PageRef = { readonly pageId: string } | { readonly path: string };
 
+export type RawStringEditInput = {
+  readonly type: 'edit';
+  readonly target: PageRef;
+  readonly edits: readonly StringEdit[];
+  readonly body?: never;
+};
+
+export type RawFullEditInput = {
+  readonly type: 'edit';
+  readonly target: PageRef;
+  readonly body: string;
+  // The revision the caller based the body on
+  readonly baseRevisionId: string;
+  readonly edits?: never;
+};
+
 // Operations as the caller sent them, before page lookup
 export type RawOperationInput =
-  | {
-      readonly type: 'edit';
-      readonly target: PageRef;
-      readonly edits: readonly StringEdit[];
-    }
+  | RawStringEditInput
+  | RawFullEditInput
   | { readonly type: 'create'; readonly path: string; readonly body: string }
   | {
       readonly type: 'move';

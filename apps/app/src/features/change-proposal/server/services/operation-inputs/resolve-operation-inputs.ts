@@ -11,6 +11,7 @@ import {
   type CreatableOperationType,
   MAX_TOTAL_BODY_BYTES,
   type PageRef,
+  type RawFullEditInput,
   type RawOperationInput,
   type ResolvedOperationInput,
 } from '../../../interfaces';
@@ -25,6 +26,14 @@ import {
   pageRefKey,
 } from './group-operations';
 
+// A full edit of a page that is no longer at the revision the edit is based on
+type BaseRevisionChanged = {
+  readonly code: 'base-revision-changed';
+  readonly operationIndex: number;
+};
+
+type EditFailed = AssembleRejection & { readonly operationIndex: number };
+
 type ResolveRejectionBase =
   | GroupRejection
   // a missing page, a page the requester cannot view and a disabled user page share this one shape
@@ -33,8 +42,11 @@ type ResolveRejectionBase =
       readonly code: 'operation-type-disabled';
       readonly operationIndex: number;
     }
-  | { readonly code: 'body-too-large' }
-  | (AssembleRejection & { readonly operationIndex: number });
+  // a full edit and another edit of the same page; operationIndex is the later one
+  | { readonly code: 'conflicting-edits'; readonly operationIndex: number }
+  | BaseRevisionChanged
+  | EditFailed
+  | { readonly code: 'body-too-large' };
 
 export type ResolveOperationInputsResult<
   TBodyRejection extends { readonly code: string },
@@ -66,6 +78,20 @@ type EditSource = {
   readonly editIndex: number;
 };
 
+type EditSlot =
+  | {
+      readonly kind: 'string-edits';
+      readonly page: ViewablePage;
+      readonly edits: EditSource[];
+      readonly source: number;
+    }
+  | {
+      readonly kind: 'full-edit';
+      readonly page: ViewablePage;
+      readonly op: RawFullEditInput;
+      readonly source: number;
+    };
+
 type Slot =
   | {
       readonly kind: 'create';
@@ -78,12 +104,7 @@ type Slot =
       readonly toPath: string;
       readonly source: number;
     }
-  | {
-      readonly kind: 'edit';
-      readonly page: ViewablePage;
-      readonly edits: EditSource[];
-      readonly source: number;
-    };
+  | EditSlot;
 
 const reject = <TRejection>(rejection: TRejection) =>
   ({ ok: false, rejection }) as const;
@@ -119,6 +140,34 @@ const loadRevisionBody = async (revisionId: string): Promise<string | null> => {
     select: { body: true },
   });
   return revision?.body ?? null;
+};
+
+const assembleSlotBody = (
+  slot: EditSlot,
+  baseBody: string,
+):
+  | { readonly ok: true; readonly body: string }
+  | {
+      readonly ok: false;
+      readonly rejection: BaseRevisionChanged | EditFailed;
+    } => {
+  if (slot.kind === 'full-edit') {
+    return slot.op.baseRevisionId === slot.page.revisionId
+      ? { ok: true, body: slot.op.body }
+      : reject({ code: 'base-revision-changed', operationIndex: slot.source });
+  }
+  const assembled = assembleEditBody(
+    baseBody,
+    slot.edits.map((source) => source.edit),
+  );
+  if (assembled.ok) return assembled;
+  const { rejection } = assembled;
+  const source = slot.edits[rejection.failure.editIndex];
+  return reject({
+    ...rejection,
+    operationIndex: source.operationIndex,
+    failure: { ...rejection.failure, editIndex: source.editIndex },
+  });
 };
 
 const bodyBytesOf = (op: ResolvedOperationInput): number =>
@@ -166,7 +215,8 @@ export const resolveOperationInputs = async <
   );
 
   const slots: Slot[] = [];
-  const editSlotByPageId = new Map<string, Extract<Slot, { kind: 'edit' }>>();
+  const editSlotByPageId = new Map<string, EditSlot>();
+  let conflictIndex: number | null = null;
   for (const [operationIndex, op] of operations.entries()) {
     if (op.type === 'create') {
       slots.push({ kind: 'create', op, source: operationIndex });
@@ -185,29 +235,42 @@ export const resolveOperationInputs = async <
       });
       continue;
     }
-    const sources = op.edits.map((edit, editIndex) => ({
-      edit,
-      operationIndex,
-      editIndex,
-    }));
+    const slot: EditSlot =
+      op.edits != null
+        ? {
+            kind: 'string-edits',
+            page,
+            edits: op.edits.map((edit, editIndex) => ({
+              edit,
+              operationIndex,
+              editIndex,
+            })),
+            source: operationIndex,
+          }
+        : { kind: 'full-edit', page, op, source: operationIndex };
     const existing = editSlotByPageId.get(page.id);
     if (existing == null) {
-      const slot: Extract<Slot, { kind: 'edit' }> = {
-        kind: 'edit',
-        page,
-        edits: sources,
-        source: operationIndex,
-      };
       editSlotByPageId.set(page.id, slot);
       slots.push(slot);
+    } else if (
+      existing.kind === 'string-edits' &&
+      slot.kind === 'string-edits'
+    ) {
+      existing.edits.push(...slot.edits);
     } else {
-      existing.edits.push(...sources);
+      conflictIndex ??= operationIndex;
     }
+  }
+  // Reported only now, because an unavailable page anywhere in the list comes first
+  if (conflictIndex != null) {
+    return reject({ code: 'conflicting-edits', operationIndex: conflictIndex });
   }
 
   const baseBodies = await Promise.all(
     slots.map((slot) =>
-      slot.kind === 'edit' && slot.page.revisionId != null
+      slot.kind !== 'create' &&
+      slot.kind !== 'move' &&
+      slot.page.revisionId != null
         ? loadRevisionBody(slot.page.revisionId)
         : null,
     ),
@@ -235,22 +298,11 @@ export const resolveOperationInputs = async <
         operationIndex: slot.source,
       });
     }
-    const assembled = assembleEditBody(
-      baseBody,
-      slot.edits.map((source) => source.edit),
-    );
-    if (!assembled.ok) {
-      const { rejection } = assembled;
-      const source = slot.edits[rejection.failure.editIndex];
-      return reject({
-        ...rejection,
-        operationIndex: source.operationIndex,
-        failure: { ...rejection.failure, editIndex: source.editIndex },
-      });
-    }
+    const assembled = assembleSlotBody(slot, baseBody);
+    if (!assembled.ok) return assembled;
     const bodyRejection = checkAssembledBody?.({
       base: normalizeLineEndings(baseBody),
-      result: assembled.body,
+      result: normalizeLineEndings(assembled.body),
     });
     if (bodyRejection != null) {
       return reject({ ...bodyRejection, operationIndex: slot.source });
