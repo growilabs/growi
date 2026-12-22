@@ -1403,6 +1403,40 @@
         "requester_unavailable": "The proposer can no longer receive requests",
         "error": "Failed to send the request"
       }
+    },
+    "decision": {
+      "approve": "Approve",
+      "skip": "Skip",
+      "approve_all": "Apply all",
+      "discard": "Close without applying the rest",
+      "approve_all_confirm": {
+        "title": "Apply all of these changes?",
+        "description": "The following changes will be applied."
+      },
+      "discard_confirm": {
+        "title": "Close without applying the rest?",
+        "description": "The remaining changes will never be applied."
+      },
+      "stale_notice": "The page has changed since this was created, so approving it may end as \"Not applied\".",
+      "grouped_notice": "Approving this also applies the other changes to the same page.",
+      "awaiting_apply": "Approved and waiting to be applied. Reload this page to see the result.",
+      "failure": {
+        "title": {
+          "decision": "The operation could not be completed.",
+          "per_page_notifications": "The notification setting could not be changed."
+        },
+        "reason": {
+          "not_found": "This Change Proposal could not be found.",
+          "not_open": "This Change Proposal is no longer open.",
+          "not_allowed": "You are not allowed to change this Change Proposal.",
+          "unknown": "An unexpected error occurred.",
+          "no_response": "There was no response from the server. Check your connection and try again."
+        }
+      },
+      "per_page_notifications": {
+        "label": "Send per-page notifications",
+        "help": "Used only for the changes applied from now on."
+      }
     }
   },
   "change_proposal_chat": {

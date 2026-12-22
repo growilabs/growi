@@ -1351,6 +1351,40 @@
         "requester_unavailable": "Le proposant ne peut plus recevoir de demandes",
         "error": "Échec de l'envoi de la demande"
       }
+    },
+    "decision": {
+      "approve": "Approuver",
+      "skip": "Ignorer",
+      "approve_all": "Tout appliquer",
+      "discard": "Fermer sans appliquer le reste",
+      "approve_all_confirm": {
+        "title": "Appliquer toutes ces modifications ?",
+        "description": "Les modifications suivantes seront appliquées."
+      },
+      "discard_confirm": {
+        "title": "Fermer sans appliquer le reste ?",
+        "description": "Les modifications restantes ne seront jamais appliquées."
+      },
+      "stale_notice": "La page a changé depuis la création de cette modification ; l'approuver peut donc aboutir à « Non appliqué ».",
+      "grouped_notice": "L'approbation applique aussi les autres modifications de la même page.",
+      "awaiting_apply": "Approuvé, en attente d'application. Rechargez cette page pour voir le résultat.",
+      "failure": {
+        "title": {
+          "decision": "L'opération n'a pas pu être terminée.",
+          "per_page_notifications": "Impossible de modifier le paramètre de notification."
+        },
+        "reason": {
+          "not_found": "Ce Change Proposal est introuvable.",
+          "not_open": "Ce Change Proposal n'est plus en cours.",
+          "not_allowed": "Vous n'êtes pas autorisé à modifier ce Change Proposal.",
+          "unknown": "Une erreur inattendue s'est produite.",
+          "no_response": "Le serveur n'a pas répondu. Vérifiez votre connexion et réessayez."
+        }
+      },
+      "per_page_notifications": {
+        "label": "Envoyer des notifications par page",
+        "help": "S'applique uniquement aux modifications appliquées à partir de maintenant."
+      }
     }
   },
   "change_proposal_chat": {

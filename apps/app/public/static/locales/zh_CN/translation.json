@@ -1349,6 +1349,40 @@
         "requester_unavailable": "无法向提案者发送通知",
         "error": "发送请求失败"
       }
+    },
+    "decision": {
+      "approve": "批准",
+      "skip": "跳过",
+      "approve_all": "全部应用",
+      "discard": "关闭，不应用其余部分",
+      "approve_all_confirm": {
+        "title": "要应用以下所有更改吗？",
+        "description": "将应用以下更改。"
+      },
+      "discard_confirm": {
+        "title": "要关闭且不应用其余部分吗？",
+        "description": "其余的更改今后也不会被应用。"
+      },
+      "stale_notice": "自创建以来该页面已发生更改，因此批准后可能会变为“未应用”。",
+      "grouped_notice": "同一页面的其他更改也会一并应用。",
+      "awaiting_apply": "已批准，正在等待应用。重新加载此页面即可查看结果。",
+      "failure": {
+        "title": {
+          "decision": "无法完成该操作。",
+          "per_page_notifications": "无法更改通知设置。"
+        },
+        "reason": {
+          "not_found": "找不到此 Change Proposal。",
+          "not_open": "此 Change Proposal 已不再处于进行中。",
+          "not_allowed": "您没有更改此 Change Proposal 的权限。",
+          "unknown": "发生了意外错误。",
+          "no_response": "服务器没有响应。请检查网络连接后重试。"
+        }
+      },
+      "per_page_notifications": {
+        "label": "发送逐页通知",
+        "help": "仅适用于此后应用的更改。"
+      }
     }
   },
   "change_proposal_chat": {

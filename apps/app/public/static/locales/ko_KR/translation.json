@@ -1329,6 +1329,40 @@
         "requester_unavailable": "제안자에게 알림을 보낼 수 없습니다",
         "error": "요청을 보내지 못했습니다"
       }
+    },
+    "decision": {
+      "approve": "승인",
+      "skip": "건너뛰기",
+      "approve_all": "모두 적용",
+      "discard": "나머지를 적용하지 않고 닫기",
+      "approve_all_confirm": {
+        "title": "다음 변경을 모두 적용할까요?",
+        "description": "다음 변경을 적용합니다."
+      },
+      "discard_confirm": {
+        "title": "나머지를 적용하지 않고 닫을까요?",
+        "description": "남은 변경은 앞으로도 적용되지 않습니다."
+      },
+      "stale_notice": "만든 뒤에 페이지가 변경되었으므로, 승인해도 \"적용 보류\"가 될 수 있습니다.",
+      "grouped_notice": "같은 페이지의 다른 변경도 함께 적용됩니다.",
+      "awaiting_apply": "승인되었으며 적용을 기다리는 중입니다. 이 페이지를 새로 고치면 결과를 확인할 수 있습니다.",
+      "failure": {
+        "title": {
+          "decision": "작업을 완료하지 못했습니다.",
+          "per_page_notifications": "알림 설정을 변경하지 못했습니다."
+        },
+        "reason": {
+          "not_found": "이 Change Proposal을 찾을 수 없습니다.",
+          "not_open": "이 Change Proposal은 더 이상 진행 중이 아닙니다.",
+          "not_allowed": "이 Change Proposal을 변경할 권한이 없습니다.",
+          "unknown": "예기치 않은 오류가 발생했습니다.",
+          "no_response": "서버에서 응답이 없습니다. 연결 상태를 확인하고 다시 시도해 주세요."
+        }
+      },
+      "per_page_notifications": {
+        "label": "페이지별 알림 보내기",
+        "help": "지금부터 적용하는 변경에만 사용됩니다."
+      }
     }
   },
   "change_proposal_chat": {

@@ -1386,6 +1386,40 @@
         "requester_unavailable": "Proposal 作成者には通知を送れません",
         "error": "依頼を送れませんでした"
       }
+    },
+    "decision": {
+      "approve": "承認",
+      "skip": "スキップ",
+      "approve_all": "すべて適用",
+      "discard": "残りを適用せずに閉じる",
+      "approve_all_confirm": {
+        "title": "次の変更をすべて適用しますか？",
+        "description": "次の変更を適用します。"
+      },
+      "discard_confirm": {
+        "title": "残りを適用せずに閉じますか？",
+        "description": "残りの変更は、これから先も適用されません。"
+      },
+      "stale_notice": "作成のあとにページが変わっているので、承認しても見送りになることがあります。",
+      "grouped_notice": "同じページへのほかの変更も、一緒に適用されます。",
+      "awaiting_apply": "承認済みで、適用を待っています。このページを再読み込みすると、結果が分かります。",
+      "failure": {
+        "title": {
+          "decision": "操作を完了できませんでした。",
+          "per_page_notifications": "通知設定を変えられませんでした。"
+        },
+        "reason": {
+          "not_found": "この Change Proposal が見つかりません。",
+          "not_open": "この Change Proposal は、もう進行中ではありません。",
+          "not_allowed": "この Change Proposal を変更する権限がありません。",
+          "unknown": "予期しない誤りが起きました。",
+          "no_response": "サーバーから応答がありませんでした。通信を確かめて、もう一度お試しください。"
+        }
+      },
+      "per_page_notifications": {
+        "label": "ページごとの通知を出す",
+        "help": "これから適用する変更にだけ使われます。"
+      }
     }
   },
   "change_proposal_chat": {

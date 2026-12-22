@@ -162,6 +162,16 @@ export default defineConfig({
       'change_proposal_viewer.revert_request.result.own_proposal',
       'change_proposal_viewer.revert_request.result.requester_unavailable',
       'change_proposal_viewer.revert_request.result.error',
+      // Keys are looked up at runtime from the DecisionFailure (action, reason) of features/change-proposal/client/viewer/stores/use-proposal-decision.ts.
+      // Enumerated, not `change_proposal_viewer.decision.*`: the same prefix
+      // family also has static `t()` call sites.
+      'change_proposal_viewer.decision.failure.title.decision',
+      'change_proposal_viewer.decision.failure.title.per_page_notifications',
+      'change_proposal_viewer.decision.failure.reason.not_found',
+      'change_proposal_viewer.decision.failure.reason.not_open',
+      'change_proposal_viewer.decision.failure.reason.not_allowed',
+      'change_proposal_viewer.decision.failure.reason.unknown',
+      'change_proposal_viewer.decision.failure.reason.no_response',
       // Keys are looked up at runtime from the tables in features/change-proposal-ai/client/chat/hold-reason-labels.ts
       // (hold reasons, confirm error codes) and the based-on request builder.
       // Enumerated, not `change_proposal_chat.hold_reason.*` and so on: the
