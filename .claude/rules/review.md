@@ -69,6 +69,12 @@ memory, security, readability, ease of change) and how those trade off — a hot
 earn complexity a CRUD handler never should — judge whether the change resolves that
 well, and state the tradeoff in the finding.
 
+The phrase is used on purpose instead of criteria. Models keep getting smarter, and
+「筋の良い」 asks each one for the best its own intelligence can see, so the bar rises with
+every stronger model; criteria written here would hold it at the level of the model that
+wrote them. When a review misses something, sharpen the question or add an action to
+take, not a criterion.
+
 `coding-style.md` and `module-design.md` are the repo's usual defaults (read
 `module-design.md` before judging module shape from a diff alone). A deviation whose
 tradeoff you can name can itself be 筋が良い, and then the default is what to revisit;
