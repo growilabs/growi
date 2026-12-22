@@ -1,5 +1,5 @@
-import type { StringEdit, StringEditsFailure } from '@growi/core/dist/utils';
-import { applyStringEdits } from '@growi/core/dist/utils';
+import type { StringEdit } from '../../../interfaces';
+import { applyStringEdits, type StringEditsFailure } from './string-edits';
 
 export type AssembleRejection = {
   readonly code: 'edit-failed';

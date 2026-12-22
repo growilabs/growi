@@ -1,4 +1,4 @@
-import { applyStringEdits } from './string-edits.js';
+import { applyStringEdits } from './string-edits';
 
 describe('applyStringEdits', () => {
   it('applies edits in order, each against the previous result', () => {

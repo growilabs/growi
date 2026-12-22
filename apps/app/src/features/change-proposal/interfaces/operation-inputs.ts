@@ -1,4 +1,8 @@
-import type { StringEdit } from '@growi/core/dist/utils';
+export type StringEdit = {
+  readonly oldString: string;
+  readonly newString: string;
+  readonly replaceAll?: boolean;
+};
 
 export type PageRef = { readonly pageId: string } | { readonly path: string };
 

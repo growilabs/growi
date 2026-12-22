@@ -1,8 +1,4 @@
-export type StringEdit = {
-  readonly oldString: string;
-  readonly newString: string;
-  readonly replaceAll?: boolean;
-};
+import type { StringEdit } from '../../../interfaces';
 
 export type EditOccurrence = {
   readonly line: number;

@@ -1,6 +1,5 @@
 import type { IUserHasId } from '@growi/core';
 import { getIdStringForRef } from '@growi/core';
-import type { StringEdit } from '@growi/core/dist/utils';
 import mongoose from 'mongoose';
 
 import type { PageDocument, PageModel } from '~/server/models/page';
@@ -14,6 +13,7 @@ import {
   type RawFullEditInput,
   type RawOperationInput,
   type ResolvedOperationInput,
+  type StringEdit,
 } from '../../../interfaces';
 import {
   type AssembleRejection,
