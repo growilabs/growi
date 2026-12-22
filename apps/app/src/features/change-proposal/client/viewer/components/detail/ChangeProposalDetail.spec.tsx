@@ -510,7 +510,7 @@ describe('ChangeProposalDetail with a revert', () => {
   });
 
   it('shows an error and leaves the detail unchanged when the revert fails', async () => {
-    vi.mocked(revertOperations).mockResolvedValue({ type: 'error' });
+    vi.mocked(revertOperations).mockResolvedValue({ type: 'refused' });
     mockFound(beforeRevert);
     render(<ChangeProposalDetail proposalId="proposal-1" />, {
       wrapper: Provider,

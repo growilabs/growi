@@ -63,6 +63,12 @@
   - 適用待ちだけが見える人には依頼のボタンが出ず、適用済みが 1 つでも見える人には出ることを、テストで確かめている
   - _Requirements: 5.6_
   - _Boundary: RevertRequestModal_
+- [x] 2.6 「戻せるものを全部戻す」の応答を受け取れないときに、失敗ではなく結果が分からないと表示する
+  - 応答が無いときは、結果を確認できなかったことを 5 言語で表示し、詳細・Recent Changes・印を取り直す。取り直しが終わるまで押せない
+  - core が断ったときは、今までどおり、表示を変えずに失敗を出す
+  - 2 つの場合の表示と取り直しの有無をテストで確かめている
+  - _Requirements: 3.7_
+  - _Boundary: proposal-actions, useRevertAll, RevertAllButton, locale の JSON_
 
 - [ ] 3. 操作の部品
 - [ ] 3.1 (P) Change オペレーションごとの操作と注意の部品を作る

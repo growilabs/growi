@@ -27,7 +27,8 @@
 - 要件 1 は、viewer の要件 2.12 を置き換える。
 - 要件 4 は、viewer の要件 11.7 を置き換える。
 - 要件 5.6 は、viewer の要件 4.1 を置き換える。
-- 要件 2・3 と、要件 5 の 5.6 以外は、viewer の新しい Requirement 14 として末尾に足す。
+- 要件 3.7 は、viewer の要件 3.6 を置き換える。
+- 要件 2、要件 3 の 3.7 以外、要件 5 の 5.6 以外は、viewer の新しい Requirement 14 として末尾に足す。
 - viewer の「本要件で使う言い方」の「見える Change オペレーション」を書き直す。「Proposal 作成者以外には `applied`・`reverted`・`revert-refused` だけが返り、全体の状態が `pending` や `partially-applied` と表示されることは無い」という項目は、Proposal 作成者でも Proposal 承認者でもない人についての項目に改める。Proposal 承認者には、それに加えて `open` (進行中) の Change Proposal の承認できる Change オペレーションが返り、それがあるときは全体の状態が `pending` (適用待ち) になる（core の design の全体の状態の決め方）、また、適用されなかった `failed` (適用失敗)・`stale` (見送り)・`skipped` (スキップ) の Change オペレーションも返る、という項目を足す。「承認できる人」「承認できる Change オペレーション」の言い方も移す。
 - umbrella の `roadmap.md` で `change-proposal-viewer-approval` を挙げている箇所（Boundary Strategy のページごとの通知設定と Proposal 承認者、「残っている作業」、Specs の行）を、`change-proposal-viewer` を指す形に直すか、行を消す。
 - Boundary Context の Out of scope から「`open` (進行中) の Change Proposal の承認・スキップ・破棄の操作と、ページごとの通知設定を変える操作」と「`pending` (適用待ち) の Change オペレーションと、全体の状態の `pending` (適用待ち) を Proposal 作成者以外に見せること」を外し、In scope に移す。代わりに、本 spec の Out of scope にある Proposal 承認者だけの操作を Out of scope に足す。
@@ -100,6 +101,7 @@ viewer の要件のうち、`pending` (適用待ち) の Change オペレーシ�
 4. When Proposal 承認者の承認の結果、Proposal 作成者の権限が足りないなどの理由で Change オペレーションが適用されなかった場合, the Change Proposal Viewer shall core が返した状態と理由を表示する。
 5. If `change-proposal-core` が承認・スキップ・破棄を断った場合（ほかの画面やほかの人の操作、期限切れで、すでに `open` (進行中) でなくなっていた場合を含む）, then the Change Proposal Viewer shall 断られた理由を表示し、詳細ページの表示を core の今の状態に合わせる。
 6. If 承認・スキップ・破棄を求めたときに、core の応答を受け取れなかった場合（通信の失敗、途中のプロキシの時間切れなど。core では操作が済んでいることがある）, then the Change Proposal Viewer shall 結果を確認できなかったことを表示し、詳細ページの表示を core の今の状態に合わせる。今の状態も取れない場合は、前の表示を残す。
+7. If 「戻せるものを全部戻す」（viewer の要件 3）で取り消しを求めたときに、core の応答を受け取れなかった場合（core では取り消しが続いているか、済んでいることがある）, then the Change Proposal Viewer shall 結果を確認できなかったことと、もう一度行う前に今の状態を確かめることを表示し、詳細ページの表示、Recent Changes、ページの作者表示の印を core の今の状態に合わせる。今の状態も取れない場合は、前の表示を残す。core が断った場合（「見つからない」を含む）は、viewer の要件 3.6 のこれまでの振る舞いと同じく、表示を変えずに、取り消せなかったことを表示する。
 
 ### Requirement 4: ページごとの通知設定の切り替え
 

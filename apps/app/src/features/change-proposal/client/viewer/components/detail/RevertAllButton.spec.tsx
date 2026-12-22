@@ -10,7 +10,10 @@ import type {
   RevertResult,
 } from '../../../../interfaces';
 import type { RevertActionResult } from '../../stores/proposal-actions';
-import { revertOperations } from '../../stores/proposal-actions';
+import {
+  refreshAfterPageChange,
+  revertOperations,
+} from '../../stores/proposal-actions';
 import { useRevertAll } from '../../stores/use-revert-all';
 import { RevertAllButton } from './RevertAllButton';
 
@@ -28,12 +31,14 @@ vi.mock('~/states/context', () => ({
 }));
 vi.mock('../../stores/proposal-actions', () => ({
   revertOperations: vi.fn(),
+  refreshAfterPageChange: vi.fn(),
 }));
 
 const BUTTON = 'change_proposal_viewer.revert_all.button';
 const SUBMIT = 'change_proposal_viewer.revert_all.confirm_submit';
 const CONFIRM_TITLE = 'change_proposal_viewer.revert_all.confirm_title';
 const ERROR = 'change_proposal_viewer.revert_all.error';
+const NO_RESPONSE = 'change_proposal_viewer.revert_all.no_response';
 
 const revertibleEdit: OperationView = {
   key: 'op-edit',
@@ -269,17 +274,38 @@ describe('RevertAllButton', () => {
       });
     });
 
-    it.each<RevertActionResult>([
-      { type: 'error' },
-      { type: 'not-found' },
-    ])('shows an error and keeps no result when the request ends with $type', async (outcome) => {
+    const send = async (outcome: RevertActionResult): Promise<void> => {
       vi.mocked(revertOperations).mockResolvedValue(outcome);
       const user = userEvent.setup();
       render(<Subject operations={[revertibleEdit]} />);
       await user.click(screen.getByRole('button', { name: BUTTON }));
       await user.click(await screen.findByRole('button', { name: SUBMIT }));
+    };
+
+    it('says the revert failed, leaving the display as it is, when core refuses', async () => {
+      await send({ type: 'refused' });
 
       expect(await screen.findByText(ERROR)).toBeTruthy();
+      expect(screen.queryByText(NO_RESPONSE)).toBeNull();
+      expect(refreshAfterPageChange).not.toHaveBeenCalled();
+      expect(getLastRun()).toBeNull();
+    });
+
+    it('says the result is unknown and stays disabled until the refresh ends when no answer arrives', async () => {
+      const refresh = Promise.withResolvers<void>();
+      vi.mocked(refreshAfterPageChange).mockReturnValue(refresh.promise);
+      await send({ type: 'no-response' });
+
+      expect(await screen.findByText(NO_RESPONSE)).toBeTruthy();
+      expect(screen.queryByText(ERROR)).toBeNull();
+      expect(refreshAfterPageChange).toHaveBeenCalledWith('proposal-1');
+      const opener = screen.getByText(BUTTON).closest('button');
+      expect(opener?.disabled).toBe(true);
+
+      refresh.reject(new Error('offline'));
+
+      await waitFor(() => expect(opener?.disabled).toBe(false));
+      expect(screen.getByText(NO_RESPONSE)).toBeTruthy();
       expect(getLastRun()).toBeNull();
     });
   });

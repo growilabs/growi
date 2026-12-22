@@ -1381,6 +1381,7 @@
       "confirm_description": "The following pages will be reverted.",
       "confirm_submit": "Revert",
       "error": "Failed to revert",
+      "no_response": "Could not confirm the result. The revert may still be running or already done. Wait a moment, reload this page and check the current state before trying again.",
       "result_title": "Result of the revert"
     },
     "revert_result": {

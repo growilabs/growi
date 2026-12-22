@@ -1,11 +1,18 @@
 import { useCallback, useState } from 'react';
 
+import loggerFactory from '~/utils/logger';
+
 import type { RevertResult } from '../../../interfaces';
 import {
   createProposalActionStatesAtom,
   useProposalAction,
 } from './proposal-action-state';
-import { revertOperations } from './proposal-actions';
+import type { RevertActionResult } from './proposal-actions';
+import { refreshAfterPageChange, revertOperations } from './proposal-actions';
+
+const logger = loggerFactory(
+  'growi:feature:change-proposal:viewer:use-revert-all',
+);
 
 export type RevertTarget = {
   readonly key: string;
@@ -20,9 +27,11 @@ export type RevertRun = {
   readonly sentKeys: readonly string[];
 };
 
+export type RevertFailure = Exclude<RevertActionResult['type'], 'done'>;
+
 export type RevertAll = {
   readonly isSending: boolean;
-  readonly hasFailed: boolean;
+  readonly failure: RevertFailure | null;
   readonly lastRun: RevertRun | null;
   readonly revert: (targets: readonly RevertTarget[]) => Promise<void>;
   readonly clearFailure: () => void;
@@ -30,19 +39,19 @@ export type RevertAll = {
 
 type RevertOutcome =
   | { readonly type: 'done'; readonly run: RevertRun }
-  | { readonly type: 'failed' };
+  | { readonly type: 'failed'; readonly failure: RevertFailure };
 
 const revertStatesAtom = createProposalActionStatesAtom<RevertOutcome>();
 
 // `proposalId` must stay the same for the life of the component.
 export const useRevertAll = (proposalId: string): RevertAll => {
-  const [hasFailed, setHasFailed] = useState(false);
+  const [failure, setFailure] = useState<RevertFailure | null>(null);
   const [lastRun, setLastRun] = useState<RevertRun | null>(null);
   const receive = useCallback((outcome: RevertOutcome): void => {
     if (outcome.type === 'done') {
       setLastRun(outcome.run);
     } else {
-      setHasFailed(true);
+      setFailure(outcome.failure);
     }
   }, []);
   const { isBusy, run } = useProposalAction(
@@ -53,21 +62,30 @@ export const useRevertAll = (proposalId: string): RevertAll => {
 
   return {
     isSending: isBusy,
-    hasFailed,
+    failure,
     lastRun,
     revert: (targets) =>
       run(async (deliver) => {
         const sentKeys = targets.map((target) => target.key);
         const actionResult = await revertOperations(proposalId, sentKeys);
-        deliver(
-          actionResult.type === 'done'
-            ? {
-                type: 'done',
-                run: { result: actionResult.result, targets, sentKeys },
-              }
-            : { type: 'failed' },
-        );
+        if (actionResult.type === 'done') {
+          const { result } = actionResult;
+          deliver({ type: 'done', run: { result, targets, sentKeys } });
+          return;
+        }
+        deliver({ type: 'failed', failure: actionResult.type });
+        if (actionResult.type === 'no-response') {
+          // Only a refetch tells what core did.
+          try {
+            await refreshAfterPageChange(proposalId);
+          } catch (err) {
+            logger.warn(
+              { err },
+              'Failed to refresh after an unanswered revert',
+            );
+          }
+        }
       }),
-    clearFailure: () => setHasFailed(false),
+    clearFailure: () => setFailure(null),
   };
 };

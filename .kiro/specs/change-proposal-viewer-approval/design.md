@@ -6,7 +6,7 @@
 
 | 対象 | 変える約束 |
 |---|---|
-| `change-proposal-viewer` | 要件 2.12・4.1・11.7、「見える Change オペレーション」の言い方、Boundary Context の Out of scope の 2 項目。design の Boundary Commitments（`ApplyResult` を使わない・承認の操作を持たない）、U5 の説明、OQ-V3 |
+| `change-proposal-viewer` | 要件 2.12・3.6・4.1・11.7、「見える Change オペレーション」の言い方、Boundary Context の Out of scope の 2 項目。design の Boundary Commitments（`ApplyResult` を使わない・承認の操作を持たない）、U5 の説明、OQ-V3 |
 | `change-proposal-core` | 1 件の取得で、`baseIsLatest` を Proposal 承認者だけでなく Proposal 作成者にも返す。`client/shared/diff/` に、変更後の本文から差分を作る処理を足す |
 
 触れる Revalidation Triggers: viewer の「core の `OperationView` の形」「core の Proposal 承認者の機能」。
@@ -230,6 +230,7 @@ sequenceDiagram
 | 3.4 | Proposal 承認者の承認で適用されなかった場合 | OperationItem | 取り直した状態と理由 |
 | 3.5 | core が断った場合 | useProposalDecision, DecisionPanel | 理由の文言と取り直し |
 | 3.6 | 応答を受け取れない場合 | useProposalDecision, ChangeProposalDetail | 取り直し。取れなければ表示を残す |
+| 3.7 | 取り消しの応答を受け取れない場合 | useRevertAll, RevertAllButton | `RevertActionResult` の `no-response` |
 | 4.1 | 切り替えの表示 | PerPageNotificationsSwitch, DecisionPanel | `requesterState` |
 | 4.2 | 切り替えと説明 | PerPageNotificationsSwitch, useProposalDecision | `setPerPageNotifications` |
 | 4.3 | 待つ間は押せない | useProposalDecision | `isBusy` |
@@ -424,6 +425,8 @@ type OperationDecisionProps = {
 | `notfound`・`not_open`・`user_not_allowed` | 理由の文言 | する |
 | サーバーのそのほかの失敗 | 操作できなかったこと | する |
 | 応答を受け取れない（どの操作でも） | 結果を確認できなかったこと | する |
+| 取り消しの応答を受け取れない | 結果を確認できなかったことと、待ってから今の状態を確かめること | する |
+| core が取り消しを断った | 取り消せなかったこと（今までどおり） | しない |
 | 差分の取得の失敗 | その差分の部分だけ「差分を表示できません」 | しない |
 
 Proposal 承認者から外されたあとの操作のように、取り直しの結果が「見つからない」になったときは、詳細ページ全体を「見つからない」表示にする。理由を残して表示すると、Change Proposal があることを示してしまうためである。

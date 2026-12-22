@@ -79,30 +79,29 @@ describe('revertOperations', () => {
     expect(mutateAllRevisionMarks).not.toHaveBeenCalled();
   });
 
-  it('returns not-found for a notfound response', async () => {
-    mockedApiv3Post.mockRejectedValue([
-      { message: 'not found', code: 'notfound' },
-    ]);
+  it.each([
+    'notfound',
+    'revert-failed',
+  ])('returns refused when core answers with the error %s', async (code) => {
+    mockedApiv3Post.mockRejectedValue([{ message: 'no', code }]);
+
+    expect(await revertOperations('p1', ['k1'])).toEqual({ type: 'refused' });
+  });
+
+  it('returns no-response when no answer arrives', async () => {
+    mockedApiv3Post.mockRejectedValue([]);
 
     expect(await revertOperations('p1', ['k1'])).toEqual({
-      type: 'not-found',
+      type: 'no-response',
     });
   });
 
-  it('returns error for any other failure', async () => {
-    mockedApiv3Post.mockRejectedValue([
-      { message: 'boom', code: 'revert-failed' },
-    ]);
-    expect(await revertOperations('p1', ['k1'])).toEqual({ type: 'error' });
-
-    mockedApiv3Post.mockRejectedValue(new Error('network'));
-    expect(await revertOperations('p1', ['k1'])).toEqual({ type: 'error' });
-  });
-
-  it('returns error when the response has no result', async () => {
+  it('returns no-response when the answer has no result', async () => {
     mockedApiv3Post.mockResolvedValue(buildResponse({}));
 
-    expect(await revertOperations('p1', ['k1'])).toEqual({ type: 'error' });
+    expect(await revertOperations('p1', ['k1'])).toEqual({
+      type: 'no-response',
+    });
   });
 });
 

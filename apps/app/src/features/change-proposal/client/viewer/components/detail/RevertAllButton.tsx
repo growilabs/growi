@@ -38,7 +38,7 @@ export const RevertAllButton = ({
     [proposal.operations],
   );
 
-  const { isSending, hasFailed, revert, clearFailure } = revertAll;
+  const { isSending, failure, revert, clearFailure } = revertAll;
   // The operations shown when the button was pressed. They stay while the
   // dialog fades out, so whether it is open is kept apart.
   const [targets, setTargets] = useState<readonly RevertTarget[]>([]);
@@ -79,9 +79,13 @@ export const RevertAllButton = ({
         <SymbolIcon name="undo" className={styles['action-icon']} />
         {t('change_proposal_viewer.revert_all.button')}
       </button>
-      {hasFailed && (
+      {failure != null && (
         <StatePanel icon="error" variant="error">
-          {t('change_proposal_viewer.revert_all.error')}
+          {t(
+            failure === 'no-response'
+              ? 'change_proposal_viewer.revert_all.no_response'
+              : 'change_proposal_viewer.revert_all.error',
+          )}
         </StatePanel>
       )}
       <ConfirmOperationsModal

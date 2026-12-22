@@ -13,8 +13,9 @@ import { mutateAllRevisionMarks } from './use-swrx-revision-marks';
 
 export type RevertActionResult =
   | { readonly type: 'done'; readonly result: RevertResult }
-  | { readonly type: 'not-found' }
-  | { readonly type: 'error' };
+  | { readonly type: 'refused' }
+  // Also an answer without a result: whether the pages were reverted is unknown.
+  | { readonly type: 'no-response' };
 
 export type RevertRequestResult =
   | { readonly type: 'sent' }
@@ -51,6 +52,9 @@ const extractErrorCodes = (err: unknown): readonly string[] =>
     ? err.filter((item) => isErrorV3(item)).map((item) => item.code)
     : [];
 
+// A request that got no response also rejects with an array: an empty one.
+const isAnswered = (err: unknown): boolean => extractErrorCodes(err).length > 0;
+
 const REQUEST_ERROR_CODES: ReadonlyArray<
   readonly [string, Extract<RevertRequestResult, { type: 'error' }>['code']]
 > = [
@@ -79,14 +83,11 @@ export const revertOperations = async (
       { operationKeys },
     );
     if (res.data.result == null) {
-      return { type: 'error' };
+      return { type: 'no-response' };
     }
     return { type: 'done', result: res.data.result };
   } catch (err) {
-    if (extractErrorCodes(err).includes(API_CODE_NOT_FOUND)) {
-      return { type: 'not-found' };
-    }
-    return { type: 'error' };
+    return isAnswered(err) ? { type: 'refused' } : { type: 'no-response' };
   }
 };
 
@@ -127,11 +128,10 @@ const toDecisionResult = async (
     await request;
     return { type: 'done' };
   } catch (err) {
-    const codes = extractErrorCodes(err);
-    // A request that got no response also rejects with an array: an empty one.
-    if (codes.length === 0) {
+    if (!isAnswered(err)) {
       return { type: 'no-response' };
     }
+    const codes = extractErrorCodes(err);
     const matched = DECISION_ERROR_REASONS.find(([apiCode]) =>
       codes.includes(apiCode),
     );
