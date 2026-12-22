@@ -50,4 +50,18 @@ describe('redactAccessTokenFromEndpoint', () => {
       '/_api/v3/pages?revisionId=abc',
     );
   });
+
+  it.each([
+    '/_api/v3/pages?access_token=secret',
+    '/_api/v3/pages?revisionId=abc&access_token=secret',
+    '/_api/search?q=a%20b&flag&access_token=secret',
+    '/_api/v3/pages?access%5Ftoken=secret',
+    '/_api/v3/pages?access_token=a&access_token=b',
+    '/_api/v3/login',
+    '/_api/v3/pages?revisionId=abc',
+  ])('is idempotent: redacting an already-redacted endpoint changes nothing (%s)', (endpoint) => {
+    const once = redactAccessTokenFromEndpoint(endpoint);
+
+    expect(redactAccessTokenFromEndpoint(once)).toBe(once);
+  });
 });

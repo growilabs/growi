@@ -6,9 +6,8 @@ import {
   beginActivity,
   registerFailsafeFinalizer,
 } from '~/server/service/activity/index';
+import { redactAccessTokenFromEndpoint } from '~/server/util/redact-access-token-from-endpoint';
 import loggerFactory from '~/utils/logger';
-
-import { redactAccessTokenFromEndpoint } from './redact-access-token-from-endpoint';
 
 const logger = loggerFactory('growi:middlewares:add-activity');
 
