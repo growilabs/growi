@@ -44,6 +44,7 @@
     - 配下の公開範囲の上書き（`/` を「配下の公開範囲も上書き」を選んで保存したとき）。配下を集める `server/service/page/index.ts` の `applyScopesToDescendantsWithStream` の問い合わせで除く（新しい形式と古い形式の更新の両方がここを通る）。
   - 管理者だけが使える `/convert-pages-by-path` を `/` に対して実行したとき（古い形式のページの変換、`normalizeParentByPath`）は、下の層をそのまま使う。この処理が書き換えるのはページの木の形だけで（親の付け替え、足りない祖先の空のページの作成、不要になった空のページの削除、配下の件数の数え直し）、既存のページの内容と公開範囲は書き換えない。
 - 全文検索の除外の形、ごみ箱、GROWI Vault、ページツリーのルートの配下の件数（Non-Goals を参照）。
+- 管理画面のグループ詳細のページ一覧（`GET /user-groups/:id/pages`）と、グループの削除（`handlePrivatePagesForGroupsToDelete`）。片方だけを変えると害があるので、変える前に research.md の Decision「グループのページ一覧とグループの削除は変えない」を読む。
 - クライアントの表示の部品。閲覧権限の無いページの画面（`ForbiddenPage`）と、エラーの表示（`ApiErrorMessage.jsx`）は今のまま使う。
 - 設定の管理画面と、画面の表示用に設定値を渡す処理（SSR の props、`PersonalDropdown`、検索画面）。
 - システムによるホームページの作成（`ensure-user-homepage.ts`）と削除（`delete-completely-user-home-by-system.ts`）。上の層を通らないので変えない。
