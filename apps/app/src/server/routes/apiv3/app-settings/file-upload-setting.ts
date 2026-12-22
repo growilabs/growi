@@ -60,6 +60,24 @@ type ResponseParams =
   | AwsResponseParams
   | AzureResponseParams;
 
+const RELAY_MODE_FIELDS = [
+  {
+    storage: 'aws',
+    configKey: 'aws:referenceFileWithRelayMode',
+    bodyKey: 's3ReferenceFileWithRelayMode',
+  },
+  {
+    storage: 'gcs',
+    configKey: 'gcs:referenceFileWithRelayMode',
+    bodyKey: 'gcsReferenceFileWithRelayMode',
+  },
+  {
+    storage: 'azure',
+    configKey: 'azure:referenceFileWithRelayMode',
+    bodyKey: 'azureReferenceFileWithRelayMode',
+  },
+] as const;
+
 const validator = {
   fileUploadSetting: [
     body('fileUploadType').isIn(['aws', 'gcs', 'local', 'gridfs', 'azure']),
@@ -199,8 +217,6 @@ export const setup = (crowi: Crowi): Router => {
               'app:fileUploadType': fileUploadType,
               'aws:s3Region': toNonBlankString(req.body.s3Region),
               'aws:s3Bucket': toNonBlankString(req.body.s3Bucket),
-              'aws:referenceFileWithRelayMode':
-                req.body.s3ReferenceFileWithRelayMode,
             },
             { skipPubsub: true },
           );
@@ -258,8 +274,6 @@ export const setup = (crowi: Crowi): Router => {
           await configManager.updateConfigs(
             {
               'app:fileUploadType': fileUploadType,
-              'gcs:referenceFileWithRelayMode':
-                req.body.gcsReferenceFileWithRelayMode,
             },
             { skipPubsub: true },
           );
@@ -298,8 +312,6 @@ export const setup = (crowi: Crowi): Router => {
           await configManager.updateConfigs(
             {
               'app:fileUploadType': fileUploadType,
-              'azure:referenceFileWithRelayMode':
-                req.body.azureReferenceFileWithRelayMode,
             },
             { skipPubsub: true },
           );
@@ -339,6 +351,30 @@ export const setup = (crowi: Crowi): Router => {
           logger.error('Error', err);
           return res.apiv3Err(new ErrorV3(msg, 'update-fileUploadType-failed'));
         }
+      }
+
+      try {
+        const relayModeField = RELAY_MODE_FIELDS.find(
+          ({ storage }) => storage === fileUploadType,
+        );
+        const isRelayModeLocked = configManager.getConfig(
+          'env:useOnlyEnvVars:app:fileUploadRelayMode',
+        );
+
+        if (relayModeField != null && !isRelayModeLocked) {
+          const relayMode = req.body[relayModeField.bodyKey];
+          if (relayMode != null) {
+            await configManager.updateConfig(
+              relayModeField.configKey,
+              relayMode,
+              { skipPubsub: true },
+            );
+          }
+        }
+      } catch (err) {
+        const msg = `Error occurred in updating ${fileUploadType} relay mode: ${err.message}`;
+        logger.error('Error', err);
+        return res.apiv3Err(new ErrorV3(msg, 'update-fileUploadType-failed'));
       }
 
       try {
