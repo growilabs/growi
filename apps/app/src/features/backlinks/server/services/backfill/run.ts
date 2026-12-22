@@ -7,6 +7,7 @@ import {
 } from '../../../interfaces/page-link-backfill';
 import type { BackfillProgress } from '../../models/page-link-backfill-job';
 import { parseStoredScope } from '../../models/stored-backfill-scope';
+import { toBacklinksBackfillJobState } from './admin-state';
 import { beginRun, planFromJob } from './run-plan';
 import { type BackfillWalkDeps, walk } from './walk';
 
@@ -90,10 +91,7 @@ const runToEnd = async (
     deps.pacing.maxBodyKiB * 1024,
   );
 
-  const emit = (
-    status: BacklinksBackfillProgressData['status'],
-    progress: BackfillProgress,
-  ) =>
+  const emit = (status: 'running' | 'stopped', progress: BackfillProgress) =>
     deps.emitProgress({
       status,
       runTotal: plan.runTotal,
@@ -116,8 +114,17 @@ const runToEnd = async (
     entries,
     plan.completion,
   );
-  if (!completed) return 'refused';
-  emit('complete', progress);
+  if (completed == null) return 'refused';
+  const { coverage, coveredSince, completedAt } =
+    toBacklinksBackfillJobState(completed);
+  deps.emitProgress({
+    status: 'complete',
+    runTotal: plan.runTotal,
+    ...progressCounts(progress),
+    coverage,
+    coveredSince,
+    completedAt,
+  });
   logger.info(
     { ...progressCounts(progress), runTotal: plan.runTotal },
     'backlinks backfill run complete',

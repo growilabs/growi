@@ -36,16 +36,29 @@ export const BACKFILL_RETRY_DELAYS_MS: readonly number[] = [
  */
 export const OVER_CAP_PAGES_PER_RUN = 100;
 
-/** Payload of `SocketEventName.BacklinksBackfillProgress` on the admin channel. */
-export interface BacklinksBackfillProgressData {
-  readonly status:
-    | typeof BacklinksBackfillJobStatus.RUNNING
-    | typeof BacklinksBackfillJobStatus.STOPPED
-    | typeof BacklinksBackfillJobStatus.COMPLETE;
+interface BackfillProgressCounts {
   readonly processed: number;
   readonly runTotal: number;
   readonly skippedPages: number;
 }
+
+/**
+ * Payload of `SocketEventName.BacklinksBackfillProgress` on the admin channel. A completion
+ * carries the coverage written with it, so no reader pairs `complete` with the coverage from
+ * before the run.
+ */
+export type BacklinksBackfillProgressData =
+  | (BackfillProgressCounts & {
+      readonly status:
+        | typeof BacklinksBackfillJobStatus.RUNNING
+        | typeof BacklinksBackfillJobStatus.STOPPED;
+    })
+  | (BackfillProgressCounts & {
+      readonly status: typeof BacklinksBackfillJobStatus.COMPLETE;
+    } & Pick<
+        BacklinksBackfillJobState,
+        'coverage' | 'coveredSince' | 'completedAt'
+      >);
 
 /** The statuses of the backfill job document; the only place they are spelled out. */
 export const BacklinksBackfillJobStatus = {

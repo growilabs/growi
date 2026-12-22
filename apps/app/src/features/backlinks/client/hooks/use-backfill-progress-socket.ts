@@ -9,12 +9,13 @@ import {
   type BacklinksBackfillProgressData,
   type BacklinksBackfillState,
 } from '../../interfaces/page-link-backfill';
+import { foldBackfillProgress } from '../utils/fold-backfill-progress';
 
 /**
  * Folds each progress event into the cached job state at once. The event that ends a run is
- * followed by a read of the state, for the coverage and completion time the event does not
- * carry; a checkpoint's event changes neither, so it reads nothing, and the walk is not made to
- * share its I/O with a GET (and its not-included count) at every checkpoint.
+ * followed by a read of the state, for the page counts the event does not carry; a checkpoint's
+ * event reads nothing, so the walk is not made to share its I/O with a GET (and its not-included
+ * count) at every checkpoint.
  */
 export const useBackfillProgressSocket = (
   mutate: KeyedMutator<BacklinksBackfillState>,
@@ -27,15 +28,7 @@ export const useBackfillProgressSocket = (
     const onProgress = (data: BacklinksBackfillProgressData) => {
       void mutate(
         (current) =>
-          current == null
-            ? current
-            : {
-                ...current,
-                status: data.status,
-                processed: data.processed,
-                runTotal: data.runTotal,
-                skippedPages: data.skippedPages,
-              },
+          current == null ? current : foldBackfillProgress(current, data),
         { revalidate: data.status !== BacklinksBackfillJobStatus.RUNNING },
       );
     };

@@ -1173,7 +1173,12 @@ useSWRxBacklinks(pageId: string | null): SWRResponse<IBacklinkResponse, IErrorV3
 - Progress/observability: emit `{ status, processed, runTotal, skippedPages }` as
   `SocketEventName.BacklinksBackfillProgress` over the existing admin Socket.IO channel (as the
   Elasticsearch reindex does), when a run starts or resumes, at each checkpoint and when it ends
-  stopped or complete. An emit before the HTTP server attaches is dropped, not an error.
+  stopped or complete. The `complete` event also carries `{ coverage, coveredSince, completedAt }`
+  from the document its write returned: status and coverage are written together, and a client that
+  got only the status would show a finished first run as "not built" until its next GET. The page
+  counts still come only from GET; until then the client drops a not-included count read for
+  another `coveredSince`, and counts the run's skipped pages as not indexed. An emit before the
+  HTTP server attaches is dropped, not an error.
 - **Fenced writes.** Every write the running loop makes to the job document (the first-claim
   write, each checkpoint, and the stopped / complete / failed endings) is one `findAndModify`
   whose filter requires `claimedBy` to be this run's owner token and `status: running`. A write
