@@ -1,6 +1,6 @@
 # Implementation Plan
 
-- [ ] 1. 配信方式固定フラグを定義し、配信方式をストレージ固定フラグの対象から切り離す
+- [x] 1. 配信方式固定フラグを定義し、配信方式をストレージ固定フラグの対象から切り離す
   - 着手前に、この worktree で `turbo run bootstrap` を実行して依存を入れる（`node_modules` がまだ無い）
   - 環境変数 `FILE_UPLOAD_USES_ONLY_ENV_VARS_FOR_RELAY_MODE`（未設定なら無効）で有効になる固定フラグを 1 つ足し、AWS S3・GCS・Azure の配信方式をまとめて対象にする
   - 3 つのストレージ固定フラグの対象から配信方式を外す。署名付き URL の有効期間を含む、ほかの対象は変えない
