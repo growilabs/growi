@@ -39,7 +39,7 @@ umbrella の `change-proposal` の `roadmap.md` の Boundary Strategy（ペー�
 
 - **In**: 詳細ページの承認の操作と、承認できる `pending` の差分の表示（Proposal 作成者と Proposal 承認者）。Proposal 作成者だけのスキップ・破棄・ページごとの通知設定の切り替え。5 言語の文言。
 - **Out**:
-  - Proposal 承認者だけの操作と表示（却下・放棄とコメント、レビューの記録、Proposal 承認者の一覧と追加・削除、Proposal の目的の表示）と、レビュー待ちの一覧、Proposal 承認者への通知とレビューの結果の通知の表示（デザイナーとの連携待ち。umbrella の roadmap の「残っている作業」）
+  - Proposal 承認者だけの操作と表示（却下・放棄とコメント、レビューの記録、Proposal 承認者の一覧と追加・削除、Proposal の目的の表示）と、レビュー待ちの一覧、Proposal 承認者への通知とレビューの結果の通知の表示、Proposal を作るときに Proposal 承認者と目的を指定する画面（受け持つ spec は未定。umbrella の roadmap の「残っている作業」）
   - MCP の道具（`change-proposal-mcp`）
   - 一覧の画面からの承認
 - **要件の段で決めたこと**:

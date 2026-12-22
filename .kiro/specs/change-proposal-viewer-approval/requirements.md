@@ -44,7 +44,7 @@ viewer の要件のうち、`pending` (適用待ち) の Change オペレーシ�
 - **Out of scope**:
   - Proposal 承認者だけの操作と表示: 却下・放棄とそれに添えるコメント、承認・却下・放棄の記録の表示、Proposal 承認者の一覧と追加・削除、Proposal の目的の表示（core の要件 17・18・19.7）
   - レビュー待ちの一覧と、Proposal 承認者への通知とレビューの結果の通知の表示（umbrella の roadmap.md の「残っている作業」）
-  - Proposal 承認者を指定する入口（`change-proposal-ai-agent`）
+  - Proposal を作るときに Proposal 承認者と Proposal の目的を指定する画面と、AI チャットのカードに承認・却下・放棄の記録を出すこと（受け持つ spec は未定。`change-proposal-ai-agent` も Out of scope としている。umbrella の roadmap.md の「残っている作業」）
   - Change Proposal の一覧の画面からの承認
   - 承認・スキップ・破棄・通知設定の変更の判定と実行、誰に何を返すかの判定（`change-proposal-core`）
   - MCP から承認する道具と、MCP の結果で詳細ページへ案内すること（`change-proposal-mcp`）
