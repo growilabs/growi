@@ -6,7 +6,11 @@ import {
   toLegacyAttachmentShape,
 } from '@growi/core/dist/models/serializers';
 import { OptionParser } from '@growi/core/dist/remark-plugins';
-import { objectIdUtils } from '@growi/core/dist/utils';
+import {
+  objectIdUtils,
+  pagePathUtils,
+  pathUtils,
+} from '@growi/core/dist/utils';
 import { loggerFactory } from '@growi/logger';
 import type { Request } from 'express';
 import { Router } from 'express';
@@ -78,6 +82,8 @@ function addDepthCondition(query, pagePath, optionsDepth) {
   });
 }
 
+type ObjectIdLike = { toString(): string };
+
 type RequestWithUser = Request & { user: HydratedDocument<IUser> };
 
 const loginRequiredFallback = (_req, res) => {
@@ -104,6 +110,28 @@ export const routesFactory = (crowi): Router => {
 
   // biome-ignore lint/suspicious/noExplicitAny: ignore
   const { PageQueryBuilder } = Page as any;
+
+  /**
+   * Find the pages at a path the requester named. A page open to anyone with
+   * the link counts, as for `/ref`, but only when no other viewable page has
+   * the path: several pages may share one, and the others must win.
+   */
+  const findNamedPages = async (
+    path: string,
+    user: HydratedDocument<IUser>,
+  ): Promise<{ _id: ObjectIdLike }[]> => {
+    const pages = await Page.findByPathAndViewer(path, user);
+    if (pages.length > 0) {
+      return pages;
+    }
+    const linkOnlyPage = await Page.findByPathAndViewer(
+      path,
+      user,
+      undefined,
+      true,
+    );
+    return linkOnlyPage == null ? [] : [linkOnlyPage];
+  };
 
   /**
    * return an Attachment model
@@ -215,6 +243,12 @@ export const routesFactory = (crowi): Router => {
         return;
       }
 
+      const target = prefix ?? pagePath;
+      if (typeof target !== 'string') {
+        res.status(400).send("'prefix' and 'pagePath' must be a string.");
+        return;
+      }
+
       // check regex
       let regex: RegExp | null = null;
       const regexOptionValue = options.regexp ?? options.regex;
@@ -233,38 +267,43 @@ export const routesFactory = (crowi): Router => {
         }
       }
 
-      // biome-ignore lint/suspicious/noImplicitAnyLet: ignore
-      let builder;
+      let pages: { _id: ObjectIdLike }[];
 
-      // builder to retrieve descendance
+      // retrieve the named page and its descendants
       if (prefix != null) {
-        builder = new PageQueryBuilder(Page.find())
-          .addConditionToListWithDescendants(prefix)
+        const builder = new PageQueryBuilder(Page.find())
+          .addConditionToListWithDescendants(target)
           .addConditionToExcludeTrashed();
-      }
-      // builder to get single page
-      else {
-        builder = new PageQueryBuilder(Page.find({ path: { $eq: pagePath } }));
-      }
+        // Attachments are page contents, so follow who may view each page, not
+        // the list policy, which may show pages the viewer cannot open.
+        await builder.addViewerCondition(user);
 
-      await Page.addConditionToFilteringByViewerForList(builder, user, false);
-
-      let pageQuery = builder.query;
-
-      // depth
-      try {
-        if (prefix != null && options.depth != null) {
-          pageQuery = addDepthCondition(pageQuery, prefix, options.depth);
+        let pageQuery = builder.query;
+        try {
+          if (options.depth != null) {
+            pageQuery = addDepthCondition(pageQuery, target, options.depth);
+          }
+        } catch (err) {
+          const filterXSS = new FilterXSS();
+          return res.status(400).send(filterXSS.process(err.toString()));
         }
-      } catch (err) {
-        const filterXSS = new FilterXSS();
-        return res.status(400).send(filterXSS.process(err.toString()));
+
+        const namedPath = pathUtils.normalizePath(target);
+        pages = [
+          ...(await pageQuery.select('_id').exec()),
+          ...(pagePathUtils.isTrashPage(namedPath)
+            ? []
+            : await findNamedPages(namedPath, user)),
+        ];
+      }
+      // retrieve the single page
+      else {
+        pages = await findNamedPages(target, user);
       }
 
-      const results = await pageQuery.select('id').exec();
-      const pageIds = results.map((result) => result.id);
+      const pageIds = pages.map((page) => page._id.toString());
 
-      logger.debug('retrieve attachments for pages:', pageIds);
+      logger.debug({ pageIds }, 'retrieve attachments for pages');
 
       // Two queries on purpose:
       // 1. findRaw: Prisma's typed filters cannot express an arbitrary regex,

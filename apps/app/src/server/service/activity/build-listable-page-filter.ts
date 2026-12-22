@@ -1,5 +1,4 @@
 import type { IUserHasId } from '@growi/core/dist/interfaces';
-import { escapeStringForMongoRegex } from '@growi/core/dist/utils';
 import { Types } from 'mongoose';
 
 import ExternalUserGroupRelation from '~/features/external-user-group/server/models/external-user-group-relation';
@@ -8,7 +7,7 @@ import UserGroupRelation from '~/server/models/user-group-relation';
 import { configManager } from '~/server/service/config-manager';
 import {
   areUserPagesDisabled,
-  USER_PAGES_ROOT,
+  EXCLUDE_USER_PAGES,
 } from '~/server/service/page/is-disabled-user-page-path';
 import {
   type RawPageFilter,
@@ -34,14 +33,6 @@ const EXCLUDE_WIP = {
 // set.
 const EXCLUDE_EMPTY = {
   $or: [{ isEmpty: false }, { isEmpty: null }],
-};
-
-// `/user` and everything below it. Sent to MongoDB as a $regex string: a
-// RegExp instance would be serialized to `{}` by findRaw / aggregateRaw.
-const EXCLUDE_USER_PAGES = {
-  path: {
-    $not: { $regex: `^${escapeStringForMongoRegex(USER_PAGES_ROOT)}(/|$)` },
-  },
 };
 
 /**

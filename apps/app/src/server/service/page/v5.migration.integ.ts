@@ -3,6 +3,7 @@ import mongoose, { type HydratedDocument, type Model } from 'mongoose';
 
 import { getInstance } from '^/test/setup/crowi';
 
+import { V5ConversionErrCode } from '~/interfaces/errors/v5-conversion-error';
 import { PageActionType } from '~/interfaces/page-operation';
 import type Crowi from '~/server/crowi';
 import type { PageDocument, PageModel } from '~/server/models/page';
@@ -15,6 +16,7 @@ import type {
   UserGroupRelationDocument,
   UserGroupRelationModel,
 } from '~/server/models/user-group-relation';
+import { configManager } from '~/server/service/config-manager';
 
 describe('V5 page migration', () => {
   let crowi: Crowi;
@@ -1616,6 +1618,37 @@ describe('V5 page migration', () => {
       await expect(
         normalizeParentByPath('/v5mig_norm_parent_by_path_A', rootUser),
       ).rejects.toThrowError();
+    });
+
+    describe('while user pages are disabled', () => {
+      const homePath = '/user/v5mig_norm_parent_by_path_hidden';
+      const legacyPath = `${homePath}/memo`;
+
+      beforeEach(async () => {
+        await configManager.updateConfigs({
+          'security:disableUserPages': true,
+        });
+        await Page.create({ path: legacyPath, grant: Page.GRANT_PUBLIC });
+      });
+
+      afterEach(async () => {
+        await configManager.updateConfigs(
+          { 'security:disableUserPages': undefined },
+          { removeIfUndefined: true },
+        );
+        await Page.deleteMany({ path: { $in: [homePath, legacyPath] } });
+      });
+
+      it('refuses a user page path that holds no page, creating nothing', async () => {
+        await expect(
+          normalizeParentByPath(homePath, rootUser),
+        ).rejects.toMatchObject({ code: V5ConversionErrCode.FORBIDDEN });
+
+        expect(await Page.exists({ path: homePath })).toBeNull();
+        expect(await Page.findOne({ path: legacyPath })).toMatchObject({
+          parent: null,
+        });
+      });
     });
 
     it('should normalize all granted pages under the path when no page exists at the path', async () => {

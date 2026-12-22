@@ -32,7 +32,7 @@ import type {
 import type { ObjectIdLike } from '~/server/interfaces/mongoose-utils';
 import {
   areUserPagesDisabled,
-  USER_PAGES_ROOT,
+  EXCLUDE_USER_PAGES,
 } from '~/server/service/page/is-disabled-user-page-path';
 import { prisma } from '~/utils/prisma';
 
@@ -456,18 +456,11 @@ export class PageQueryBuilder {
     return this;
   }
 
-  addConditionToListByNotMatchPathAndChildren(str: string): PageQueryBuilder {
-    const path = normalizePath(str);
-
-    if (isTopPage(path)) {
-      return this;
+  /** Leave out the user pages while the admin setting hides them. */
+  addConditionToExcludeDisabledUserPages(): PageQueryBuilder {
+    if (areUserPagesDisabled()) {
+      this.query = this.query.and(EXCLUDE_USER_PAGES);
     }
-
-    const startsPattern = escapeStringForMongoRegex(path);
-
-    this.query = this.query.and({
-      path: { $not: new RegExp(`^${startsPattern}(/|$)`) },
-    });
 
     return this;
   }
@@ -571,11 +564,7 @@ export class PageQueryBuilder {
       showPagesRestrictedByGroup,
     );
 
-    if (areUserPagesDisabled()) {
-      this.addConditionToListByNotMatchPathAndChildren(USER_PAGES_ROOT);
-    }
-
-    return this;
+    return this.addConditionToExcludeDisabledUserPages();
   }
 
   addConditionToFilteringByViewer(

@@ -268,9 +268,7 @@ export const createPageHandlersFactory = (crowi: Crowi): RequestHandler[] => {
         );
       }
 
-      const refusal = await findUserPageWriteRefusal({
-        newPath: pathToCreate,
-      });
+      const refusal = await findUserPageWriteRefusal(pathToCreate);
       if (refusal === 'user-pages-disabled') {
         return res.apiv3Err('User pages are disabled');
       }

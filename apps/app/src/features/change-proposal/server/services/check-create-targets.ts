@@ -63,7 +63,7 @@ const isUnavailable = async (
   pages: ReadonlyMap<string, HydratedDocument<PageDocument>>,
 ): Promise<boolean> => {
   if (op.type === 'create') {
-    return (await findUserPageWriteRefusal({ newPath: op.path })) != null;
+    return (await findUserPageWriteRefusal(op.path)) != null;
   }
   const page = pages.get(op.pageId);
   if (page == null) {
@@ -78,8 +78,7 @@ const isUnavailable = async (
     return true;
   }
   return (
-    op.type === 'move' &&
-    (await findUserPageWriteRefusal({ newPath: op.toPath })) != null
+    op.type === 'move' && (await findUserPageWriteRefusal(op.toPath)) != null
   );
 };
 

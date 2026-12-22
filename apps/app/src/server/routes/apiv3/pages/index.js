@@ -353,9 +353,7 @@ export const setup = (crowi) => {
         );
       }
 
-      const userPageRefusal = await findUserPageWriteRefusal({
-        newPath: newPagePath,
-      });
+      const userPageRefusal = await findUserPageWriteRefusal(newPagePath);
       if (userPageRefusal === 'user-pages-disabled') {
         return res.apiv3Err('User pages are disabled');
       }
@@ -777,9 +775,7 @@ export const setup = (crowi) => {
         );
       }
 
-      const userPageRefusal = await findUserPageWriteRefusal({
-        newPath: newPagePath,
-      });
+      const userPageRefusal = await findUserPageWriteRefusal(newPagePath);
       if (userPageRefusal === 'user-pages-disabled') {
         return res.apiv3Err('User pages are disabled');
       }

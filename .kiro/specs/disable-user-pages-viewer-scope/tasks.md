@@ -122,3 +122,4 @@
   - `getExcludedPathsBySystem` は、要件 8.3 のとおり定義のモジュールから作る形にした。
 - 残した既知の差（この spec では直さない）: `/` を複製したときの写しのパスが `DEST + 'wiki'`（スラッシュが抜ける）になり、写しが木につながらない不具合は前からある。`/_api/v3/page/non-user-related-groups-granted` は、ページを閲覧者の条件なしで取るので、無効なユーザーページについて真偽の答えが 1 つ返り、閲覧できないページ（403）と答えが違う。どちらもユーザーページに限らず前からある。
 - `dev/8.1.x` の取り込み: 許可リストの vault のファイルを `reconcile-target.ts` に替えた。`growi-vault-page-placement` が `reconcile-acl-evaluator.ts` を消し、同じ判定をこのファイルへ移したため。
+- PR #12593 のレビューで見つけて直したもの: `/refs` の対象の選び方、`normalizeParentByPath` がユーザーページを作ってから止まる問題（どちらも design.md を参照）、Slack の URL の展開（`link-shared.ts`。公開かどうかをゲストが閲覧できるかで決める）、管理画面のグループのページ一覧（`user-group.js`）。後の 2 つは自前の条件でページを選んでいて、中心の関数を通らないため、lint では見つからない。

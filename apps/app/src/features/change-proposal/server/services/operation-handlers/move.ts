@@ -74,7 +74,7 @@ export const createMoveHandler = (
     }
     if (
       !isMovableSourcePath(page.path) ||
-      (await findUserPageWriteRefusal({ newPath: op.toPath })) != null
+      (await findUserPageWriteRefusal(op.toPath)) != null
     ) {
       return { status: 'failed', reason: 'target-unavailable' };
     }

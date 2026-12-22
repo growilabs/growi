@@ -1,17 +1,13 @@
-import { escapeStringForMongoRegex } from '@growi/core/dist/utils';
-
 import { configManager } from '~/server/service/config-manager';
 
 import {
   areUserPagesDisabled,
+  EXCLUDE_USER_PAGES,
   isDisabledUserPagePath,
-  USER_PAGES_ROOT,
 } from './is-disabled-user-page-path';
 
-// Same pattern that PageQueryBuilder.addConditionToListByNotMatchPathAndChildren
-// sends to MongoDB for the exclusion root.
 const excludedByMongoCondition = (path: string): boolean =>
-  new RegExp(`^${escapeStringForMongoRegex(USER_PAGES_ROOT)}(/|$)`).test(path);
+  new RegExp(EXCLUDE_USER_PAGES.path.$not.$regex).test(path);
 
 const PATH_TABLE: ReadonlyArray<readonly [string, boolean]> = [
   ['/user', true],

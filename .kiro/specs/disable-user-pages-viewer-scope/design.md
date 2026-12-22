@@ -52,7 +52,7 @@
 
 - `@growi/core` の `isUserPage`、`isUsersTopPage`（パスの判定）。
 - `configManager`（設定の読み取り）。model から読む前例は `obsolete-page.js` の `getConfigManager()`。
-- `PageQueryBuilder.addConditionToListByNotMatchPathAndChildren`（既存の除外条件。`escapeStringForMongoRegex` を通す）。
+- `EXCLUDE_USER_PAGES`（定義のモジュールが持つ MongoDB の除外条件。`escapeStringForMongoRegex` を通す）。
 - 依存の向き: 定義のモジュール → model（`page.ts`、`obsolete-page.js`）→ service（`find-page-and-meta-data-by-viewer.ts`、`user-page-write-guard.ts`）→ middleware と route。定義のモジュールは model を import しない。
 
 ### Revalidation Triggers
@@ -115,7 +115,7 @@ graph TB
 **Architecture Integration**:
 - Selected pattern: 中心の関数に条件を足す（Option A）。中心が `null` を返せば、各入口は今ある「見つからないか閲覧不可」の答えをそのまま返す。
 - Domain/feature boundaries: 定義は 1 つのモジュールが持ち、model・service・middleware はそれを読むだけ。
-- Existing patterns preserved: 除外条件 `addConditionToListByNotMatchPathAndChildren`、model から設定を読む `getConfigManager()`、`findUserPageWriteRefusal`、`tools/lint/` の CJS の検査と隣の spec。
+- Existing patterns preserved: model から設定を読む `getConfigManager()`、`findUserPageWriteRefusal`、`tools/lint/` の CJS の検査と隣の spec。
 - New components rationale: lint の検査 1 本だけ。ほかは既存のファイルの変更。
 - Steering compliance: `routes.md` の「認可は 1 つの出どころを読む」、`page-write-action-403-404.md` の「閲覧できないページと同じ答え」、`mongodb-regex.md`（除外条件は既存の関数を通す）。`module-design.md` の「実行する側は対象を引数で受け取る」とは食い違う。model が設定を自分で読むからである。ただし、引数で渡す形（`findRecentUpdatedPages` の `disableUserPages`）が渡し忘れの原因だったので、この食い違いは受け入れる（research.md の Decision）。
 
@@ -145,23 +145,25 @@ apps/app/
 
 **中心と、中心を通らない読み取り**
 - `apps/app/src/server/service/page/is-disabled-user-page-path.ts` — `areUserPagesDisabled()` と `USER_PAGES_ROOT` を足す。`isDisabledUserPagePath` はこの 2 つから作る。
-- `apps/app/src/server/models/page.ts` — `addViewerCondition` の最後で、設定が有効なら `addConditionToListByNotMatchPathAndChildren(USER_PAGES_ROOT)` を足す。`findByIdAndViewer`、`countByIdAndViewer` を `addViewerCondition` 経由に付け替える。
+- `apps/app/src/server/models/page.ts` — `addViewerCondition` の最後で、`addConditionToExcludeDisabledUserPages()` を呼ぶ。`findByIdAndViewer`、`countByIdAndViewer` を `addViewerCondition` 経由に付け替える。
 - `apps/app/src/server/models/obsolete-page.js` — `addConditionToFilteringByViewerForList` と `isAccessiblePageByViewer` を `addViewerCondition` 経由に付け替え、`isAccessiblePageByViewer` の取得後の判定を消す。`findManageableListWithDescendants` の GRANT_RESTRICTED のページを足す処理を、無効なユーザーページでは行わない。
 - `apps/app/src/server/service/page/find-page-and-meta-data-by-viewer.ts` — 共有リンクの分岐で、取得したページが無効なユーザーページなら `null` として扱う。
 - `apps/app/src/server/middlewares/certify-shared-page.js` — 対象が無効なユーザーページなら印を付けない。
 - `apps/app/src/server/middlewares/certify-shared-page-attachment/certify-shared-page-attachment.ts` — 同上。
 - `apps/app/src/pages/share/[[...path]]/page-data-props.ts` — 共有リンクの分岐が `null` を返したとき、`meta.isForbidden` に応じて閲覧不可の props を返す（今の無効なユーザーページの分岐と同じ形）。
 - `apps/app/src/server/routes/apiv3/security-settings/index.js` — 管理画面の共有リンク一覧（`/all-share-links`）から、設定が有効な間は無効なユーザーページへのリンクを除く。
+- `apps/app/src/server/routes/apiv3/user-group.js` — 管理画面のグループのページ一覧から、設定が有効な間はユーザーページを除く（件数も同じ）。
+- `apps/app/src/server/service/slack-event-handler/link-shared.ts` — Slack に貼られた URL の展開で、本文を出すページを、ゲストが閲覧できるか（`findByIdsAndViewer(ids, null)`）で決める。
 - `apps/app/src/server/service/activity/build-listable-page-filter.ts` — 設定が有効なら、`/user` とその下を除く条件を足す。
 - `apps/app/src/migrations/20261207120000-delete-subscriptions-to-unviewable-pages.js` — `findByIdsAndViewer` をやめ、所属グループの解決と下の層の `addConditionToFilteringByViewer` で判定する。
-- `packages/remark-attachment-refs/src/server/routes/refs.ts` — `/refs` で `addConditionToFilteringByViewerForList` の完了を待ってから `builder.query` を使う。
+- `packages/remark-attachment-refs/src/server/routes/refs.ts` — `/refs` の対象のページを、一覧の表示の設定ではなく閲覧できるかで選ぶ。
 - `apps/app/src/server/models/page.integ.ts`（または同じ場所の新しい `*.integ.ts`）— 契約のテスト。
 
 **新しいパスへの書き込みと、重複した判定の削除**
-- `apps/app/src/server/service/page/user-page-write-guard.ts` — 説明のコメントを、呼び出し元の今の形に合わせる。
-- `apps/app/src/server/routes/apiv3/page/create-page.ts` — 設定と持ち主の判定を `findUserPageWriteRefusal({ newPath })` に置き換える。
-- `apps/app/src/server/routes/apiv3/pages/index.js` — 改名の移動先と、複製の移動先・持ち主を `findUserPageWriteRefusal({ newPath })` に置き換える。複製元の判定と、`/recent`・`/list` の `disableUserPages` オプションを消す。
-- `apps/app/src/server/service/slack-command-handler/create-page-service.js` — 作る前に `findUserPageWriteRefusal({ newPath })` で確かめる。
+- `apps/app/src/server/service/page/user-page-write-guard.ts` — 新しいパスだけを受け取る形にする。
+- `apps/app/src/server/routes/apiv3/page/create-page.ts` — 設定と持ち主の判定を `findUserPageWriteRefusal(newPath)` に置き換える。
+- `apps/app/src/server/routes/apiv3/pages/index.js` — 改名の移動先と、複製の移動先・持ち主を `findUserPageWriteRefusal(newPath)` に置き換える。複製元の判定と、`/recent`・`/list` の `disableUserPages` オプションを消す。
+- `apps/app/src/server/service/slack-command-handler/create-page-service.js` — 作る前に `findUserPageWriteRefusal(newPath)` で確かめる。
 - 消すだけのファイル: `apps/app/src/server/routes/apiv3/revisions.js`、`apiv3/page/index.ts`、`apiv3/page/respond-with-single-page.ts`（とその spec）、`apiv3/page/get-page-by-share-link.ts`、`apiv3/page/update-page.ts`、`apiv3/page-listing.ts`、`apiv3/bookmarks.ts`、`apiv3/bookmark-folder.ts`、`pages/[[...path]]/page-data-props.ts`、`features/mastra/.../get-page-content-tool.ts`、Change Proposal の existingPath だけの判定（`operation-handlers/edit.ts`、`move.ts` の移動元、`change-proposal-ai/.../resolve-operations.ts`）、`models/page.ts` と `obsolete-page.js` の `option.disableUserPages` の分岐。`service/page/index.ts` の `getExcludedPathsBySystem` は消さない（`packages/remark-lsx` が呼んでいる。lsx の検索は上の層の関数を通るので、この除外は同じ範囲を二重に除くだけで、残しても結果は変わらない。消すには lsx の引数と spec の mock を直す必要があり、この spec の範囲を出る）。
 
 **lint**
@@ -262,7 +264,7 @@ sequenceDiagram
 
 **Responsibilities & Constraints**
 - 設定の読み取り（`areUserPagesDisabled`）、パスの判定（`isDisabledUserPagePath`）、除外する根のパス（`USER_PAGES_ROOT = '/user'`）を持つ。
-- パスの判定は `isUsersTopPage(path) || isUserPage(path)`、除外条件は `addConditionToListByNotMatchPathAndChildren('/user')` の `^/user(/|$)`。2 つは同じ集合を表す。契約のテストで、`/user`、`/user/a`、`/user/a/b` が当たり、`/users`、`/user2`、`/trash/user/a`、`/` が当たらないことを両方について確かめる。
+- パスの判定は `isUsersTopPage(path) || isUserPage(path)`、除外条件は `EXCLUDE_USER_PAGES` の `^/user(/|$)`。生の検索条件を書く所（ユーザーの活動、管理画面のグループのページ一覧）もこれを使い、Prisma の関連で絞る所は隣の `USER_PAGES_WHERE` を使う。各所で条件を書き直さない。2 つは同じ集合を表す。契約のテストで、`/user`、`/user/a`、`/user/a/b` が当たり、`/users`、`/user2`、`/trash/user/a`、`/` が当たらないことを両方について確かめる。
 - model を import しない。
 
 **Contracts**: Service [x]
@@ -284,7 +286,7 @@ export const isDisabledUserPagePath = (path: string): boolean;
 | Requirements | 1.3, 1.4, 1.5, 2.1–2.5, 3.1, 3.2, 4.3, 5.1, 5.2, 5.4, 6.1, 6.2, 6.4, 7.5, 8.1 |
 
 **Responsibilities & Constraints**
-- `addViewerCondition` は、下の層の条件を足したあと、`areUserPagesDisabled()` なら `addConditionToListByNotMatchPathAndChildren(USER_PAGES_ROOT)` を足す。引数は増やさない。
+- `addViewerCondition` は、下の層の条件を足したあと、`addConditionToExcludeDisabledUserPages()` を呼ぶ（設定が有効なときだけ `EXCLUDE_USER_PAGES` を足す）。引数は増やさない。
 - `findByIdAndViewer`、`countByIdAndViewer`、`addConditionToFilteringByViewerForList`、`isAccessiblePageByViewer` は、グループの解決と下の層の呼び出しをやめ、`addViewerCondition` に同じ引数（`includeAnyoneWithTheLink` などの真偽値を含む）を渡す。公開範囲の判定の結果は今と変えない。
 - `isAccessiblePageByViewer` の取得後の `isUserPage` の判定は消す（`/user` そのものも閉じる）。
 - `findManageableListWithDescendants` は、対象が GRANT_RESTRICTED のとき結果に足す処理を、対象が無効なユーザーページなら行わない。
@@ -303,7 +305,7 @@ export const isDisabledUserPagePath = (path: string): boolean;
 **Implementation Notes**
 - Integration: `page.ts` は定義のモジュールを import する（定義のモジュールは model を import しないので循環しない）。
 - Validation: ContractTest。既存の `page.integ.ts` と、上の層を通る約 30 本のルートの integ テストが通ること。
-- Risks: 上の層を使うのにユーザーページを見る必要がある呼び出し元を取りこぼすと、データが消えたり処理が止まったりする。調べた範囲では、該当するのは移行処理だけだった（SubscriptionMigrationFix）。古い形式のページの変換（`normalizeParentByPath` など）がユーザーページで止まるのは、書き込みを断る扱いとして要件どおりである。
+- Risks: 上の層を使うのにユーザーページを見る必要がある呼び出し元を取りこぼすと、データが消えたり処理が止まったりする。調べた範囲では、該当するのは移行処理だけだった（SubscriptionMigrationFix）。古い形式のページの変換（`normalizeParentByPath`）は、パスにページが無いか空のページのとき、そこにページを作ってから上の層で読み直す。途中で止まると作ったページと件数のずれが残るので、何も書く前に、閲覧できないページと同じ `FORBIDDEN` で断る。
 
 ### middleware、service
 
@@ -335,7 +337,7 @@ export const isDisabledUserPagePath = (path: string): boolean;
 
 #### ActivityListFilter
 
-- `buildListablePageFilter` は、`areUserPagesDisabled()` なら `path: { $not: /^\/user(\/|$)/ }` に当たる条件を `$and` に足す。正規表現は定義のモジュールの `USER_PAGES_ROOT` を `escapeStringForMongoRegex` に通して作る（3.1）。
+- `buildListablePageFilter` は、`areUserPagesDisabled()` なら `EXCLUDE_USER_PAGES` を `$and` に足す（3.1）。
 
 #### NewPathWriteGuard
 
@@ -345,11 +347,11 @@ export const isDisabledUserPagePath = (path: string): boolean;
 | Requirements | 5.3, 5.4, 6.3 |
 
 **Responsibilities & Constraints**
-- 既存の `findUserPageWriteRefusal({ existingPath?, newPath? })` をそのまま使う。新しい関数は作らない。
+- 既存の `findUserPageWriteRefusal` を使う。新しい関数は作らない。
 - 呼び出し元: create-page、複製の移動先、改名の移動先、Slack からの作成、Change Proposal（既存）。
 - 改名と複製では、移動先が使用中かを確かめる 409 の判定より前に呼ぶ（設定の答えを先に返す）。
 - 断るときの答えは今の文字列（`'User pages are disabled'`、持ち主がいないときは今の各ルートの文字列）のまま。`code` は足さない（新しい code はクライアントの訳が要るため。`page-write-action-403-404.md`）。
-- `existingPath` だけの判定は、上の層が `null` を返すので不要になる。呼び出し元から消す。
+- 既存のページの判定は、上の層が `null` を返すので不要である。関数は新しいパスだけを受け取る。
 
 **Contracts**: Service [x]
 
@@ -357,10 +359,9 @@ export const isDisabledUserPagePath = (path: string): boolean;
 export type UserPageWriteRefusal =
   | 'user-pages-disabled'
   | 'user-home-owner-missing';
-export const findUserPageWriteRefusal: (paths: {
-  readonly existingPath?: string;
-  readonly newPath?: string;
-}) => Promise<UserPageWriteRefusal | null>;
+export const findUserPageWriteRefusal: (
+  newPath: string,
+) => Promise<UserPageWriteRefusal | null>;
 ```
 
 ### migration
@@ -383,7 +384,9 @@ export const findUserPageWriteRefusal: (paths: {
 
 #### RefsAwaitFix
 
-- `packages/remark-attachment-refs/src/server/routes/refs.ts` の `/refs` は、`Page.addConditionToFilteringByViewerForList(builder, user, false)` を await してから `builder.query` を読む。今はログイン中の利用者について、公開範囲の条件が付かないまま検索している（設定と関係なく公開範囲が漏れる既存の不具合）。この修正は小さく、ほかに依存しない。
+- `/refs` は添付という内容の情報を返すので、`addViewerCondition(user)`（閲覧できるか）で絞る。一覧用の `addConditionToFilteringByViewerForList` は使わない。一覧の設定が初期値のときは閲覧できないページも含み、「リンクを知る人だけ」のページは必ず除くためである。
+- 名指しされたページ（`pagePath`、または `prefix` そのもの）は、`/ref` と同じく「リンクを知る人だけ」でも対象にする。ただし同じパスに閲覧できるほかのページがあるときは、そちらだけを使う。
+- 変更前は一覧用の条件を await せずに検索していて、ログイン中の利用者に公開範囲の条件が付いていなかった（設定と関係のない既存の不具合）。
 
 ### tooling
 

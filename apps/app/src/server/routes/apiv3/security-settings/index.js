@@ -16,7 +16,7 @@ import loginRequiredFactory from '~/server/middlewares/login-required';
 import { configManager } from '~/server/service/config-manager';
 import {
   areUserPagesDisabled,
-  USER_PAGES_ROOT,
+  USER_PAGES_WHERE,
 } from '~/server/service/page/is-disabled-user-page-path';
 import { isValidWhitelistEntry } from '~/utils/email-whitelist';
 import loggerFactory from '~/utils/logger';
@@ -1208,18 +1208,7 @@ export const setup = (crowi) => {
           offset: (page - 1) * limit,
           limit,
           where: areUserPagesDisabled()
-            ? {
-                NOT: {
-                  relatedPage: {
-                    is: {
-                      OR: [
-                        { path: USER_PAGES_ROOT },
-                        { path: { startsWith: `${USER_PAGES_ROOT}/` } },
-                      ],
-                    },
-                  },
-                },
-              }
+            ? { NOT: { relatedPage: { is: USER_PAGES_WHERE } } }
             : undefined,
           include: {
             relatedPage: {

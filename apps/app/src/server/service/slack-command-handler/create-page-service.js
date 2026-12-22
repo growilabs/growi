@@ -35,7 +35,7 @@ class CreatePageService {
     const normalizedPath = pathUtils.normalizePath(sanitizedPath);
 
     // Slack create does not require the user home's owner to exist; only the setting refuses.
-    const refusal = await findUserPageWriteRefusal({ newPath: normalizedPath });
+    const refusal = await findUserPageWriteRefusal(normalizedPath);
     if (refusal === 'user-pages-disabled') {
       throw new SlackCommandHandlerError('User pages are disabled');
     }
