@@ -395,6 +395,10 @@ stateDiagram-v2
     attachmentPhase --> completed: FinishAddAttachment
     attachmentPhase --> failed: AttachmentRebuildingFailed
     busyElsewhere --> idle: FinishAddAttachment or AttachmentRebuildingFailed
+    idle --> attachmentPhase: AddAttachmentProgress
+    completed --> attachmentPhase: AddAttachmentProgress
+    failed --> attachmentPhase: AddAttachmentProgress
+    busyElsewhere --> attachmentPhase: AddAttachmentProgress
     completed --> requested: start
     failed --> requested: start
 ```
@@ -406,7 +410,8 @@ stateDiagram-v2
 - ページの段階が失敗すると、上流は `RebuildingFailed` に続けて、同じ文の `AttachmentRebuildingFailed` を送る。`RebuildingFailed` は既存の hook が通知するので、`useAttachmentRebuild` は `pagePhase` から `failed` に移るときに通知せず、その後に届く `AttachmentRebuildingFailed` も通知しない
 - 409 `rebuild_in_progress` は、エラーではなく「作り直しが進行中です」を `toastWarning` で出し、`busyElsewhere` にする。進行中の作り直しの終わりのイベントは管理者用の socket で届くので、それを受けたら押せる状態に戻す
 - 作り直しの失敗の理由: `AttachmentRebuildingFailed.error` は英語の文のまま、翻訳した前置き (「添付ファイルの作り直しに失敗しました」) の後に出す。理由コードへの変更は上流に求めない。管理者向けの表示で、文のままでも原因を追える
-- 画面を読み込み直すと、進行中かどうかは分からない (上流に問い合わせる API が無い)。押したときの 409 で分かるので、追加の API は求めない
+- この画面で始めていない作り直し (ほかのタブや、画面を読み込み直す前に始めたもの) も、添付の段階のイベントは管理者用の socket で届く。`idle` / `completed` / `failed` / `busyElsewhere` で `AddAttachmentProgress` を受けたら `attachmentPhase` に移り、進み具合を出して作り直しの操作を押せなくする (6.2)。その後は自分で始めたときと同じく、`FinishAddAttachment` で `completed`、`AttachmentRebuildingFailed` で `failed` に移る
+- 進行中かどうかを問い合わせる API は無いので、ページの段階の途中で画面を読み込み直すと、添付の段階の最初のイベントが届くまでは進行中だと分からない。その間に押すと 409 で分かるので、追加の API は求めない
 
 ## Requirements Traceability
 
@@ -730,7 +735,7 @@ type SortControlProps = { /* existing */ readonly disabled?: boolean };
 - 差し込み口を渡さないときは、どの部品も今と同じ DOM を描く
 - `SearchPageBase`: `renderResultList` があれば `SearchResultList` の代わりにそれを `InfiniteScroll` の中に描く。選んだページの持ち方、検索が変わったときに先頭のページを選ぶ動き、プレビューの描き方は変えない。`renderRowAside` は `SearchResultList` へ、`renderPreviewBody` は `SearchResultContent` の `renderBody` へ (選んだページを閉じ込めて) 渡す
 - `PageListItemL`: 抜粋の `Clamp` とその右の `renderSnippetAside(page)` の要素を横並び (`d-flex`、抜粋が伸び、横の要素は縮まない) にする。`renderSnippetAside` が渡されたときは、抜粋の欄の高さを 2 行分に固定する (`min-height` を 2 行の高さにする)。ほとんどの行は添付ヒットが無く、取得の後にボタンが消えて抜粋の幅が広がるので、高さを固定しないと 2 行で折り返していた抜粋が 1 行に収まって行が縮む。横の要素の高さは 2 行を超えないので、ボタンの有無と取得の前後で行の高さは変わらない (1.2 / 1.9)
-- `renderRowAside` / `renderSnippetAside` は要素ではなく関数で渡す。`PageListItemL` は `memo` され、`SearchResultList` は行に渡す関数を同じ参照に保っている (`SearchPageBase.rerender.spec.tsx`)。行ごとに新しい要素を渡すと、描画のたびにすべての行が描き直されるためである。`SearchPage` は `renderRowAside` を `AttachmentHitsContext` が変わったときだけ作り直す
+- `renderRowAside` / `renderSnippetAside` は要素ではなく関数で渡す。`PageListItemL` は `memo` され、`SearchResultList` は行に渡す関数を同じ参照に保っている (`SearchPageBase.rerender.spec.tsx`)。行ごとに新しい要素を渡すと、描画のたびにすべての行が描き直されるためである。`SearchPage` は `renderRowAside` を `AttachmentHitsContext` が変わったときだけ作り直す。`groupOf` は続きを読み込むたびに作り直すので、そのたびに描画中の行 (見えている行と前後 5 行) が 1 回描き直される。50 件の読み込みにつき 1 回で、ボタンは SWR の値を使い回して要求を出さないので、この費用を受け入れる。`groupOf` を atom などで行の外から渡して描き直しを避けることもできるが、共有の状態と、検索が変わったときにそれを戻す処理が増える。プレビューの切り替えとチェックボックスの操作では、これまでどおりほかの行を描き直さない
 - `SearchResultContent`: 本文の入れ物 (`search-result-content-body-container`) を `renderBody` に渡し、返した要素をその位置 (パスの表示の下) に描く。本文の入れ物の ref (`useKeywordRescroll`) は変えない
 - `SearchControl`: `leadingControl` を操作の列の先頭に置く。lg 未満ではその行を 1 行の幅いっぱい (`w-100`、`flex-wrap`) にし、ほかの操作を次の行に送る (3.1)。`isSortDisabled` のときは、選ばれている並べ替えを変えずに、`SortControl` に関連度順 (`SORT_AXIS.RELATION_SCORE` / `SORT_ORDER.DESC`) と `disabled` を渡す
 - `SortControl`: `disabled` のとき、並べ替えの操作を押せない状態で表示する (3.4)
@@ -1018,7 +1023,7 @@ type AttachmentRebuildOptionProps = {
 ```
 
 **Responsibilities & Constraints**
-- 状態の移り方は Flow 4 のとおり。`pageFailed` と、`pagePhase` の後の `attachmentFailed` では通知しない。`attachmentPhase` での `attachmentFailed` で `toastError` を出す
+- 状態の移り方は Flow 4 のとおり。`requested` / `pagePhase` 以外で `attachmentProgress` を受けたら `attachmentPhase` に移る (この画面で始めていない作り直しの進み具合)。`pageFailed` と、`pagePhase` の後の `attachmentFailed` では通知しない。`attachmentPhase` での `attachmentFailed` で `toastError` を出す
 - `ElasticsearchManagement` は、設定の取得 API (`useSWRxAttachmentSearchConfig`) の `isAttachmentFullTextSearchEnabled` が true のときだけ `extraContent` に `AttachmentRebuildOption` を出し、`includeAttachments` の初期値を true にする (6.1 / 6.3)。作り直しの操作は、`includeAttachments` なら `useAttachmentRebuild().start`、そうでなければ既存の `rebuildIndices` を呼ぶ。押せる条件は `isRebuildEnabled && !isRunning`
 - `AttachmentRebuildOption` は、`attachmentPhase` と `completed` で添付の段階の処理済み件数と総件数を出す (6.2)。`failed` では失敗の表示、`busyElsewhere` では「作り直しが進行中です」を出す (6.4 / 6.5)
 
@@ -1070,6 +1075,7 @@ type AttachmentRebuildOptionProps = {
 | 再抽出の 200 でファイルの抽出が失敗 | `kind` ごとの文を toast |
 | 再抽出の 404 / 429 / 500 / 503 | コードごとの文を toast |
 | 設定の形式の誤り、400 `invalid_extractor_uri` | 欄に誤りを出し、保存させない |
+| 設定の保存の 409 `config_locked_by_env_vars` (取得した設定が古く、環境変数での固定に気付いていなかった) | 何も保存されていないことを toast で示し、設定を取り直して読み取り専用の表示に切り替える (5.6) |
 | 管理用 API の取得の失敗 | 区画の中にエラー。ほかの区画は表示する |
 | 作り直しの 409 | 「作り直しが進行中です」(警告の toast)。押せない状態にする |
 | 作り直しの失敗の通知 | 失敗を表示し、押せる状態に戻す。ページの段階の失敗は既存の通知だけにする |
@@ -1088,7 +1094,7 @@ type AttachmentRebuildOptionProps = {
 - `summarizeAttachmentHits` / `foldAttachmentHits`: 同じ添付ファイルの 3 か所が 1 件になり、位置と抜粋は最初の添付ヒットのもの。上限 5 件ちょうどで `isLowerBound` が true、4 件で false。1 つの添付ファイルの 5 か所で上限に届いたとき、数は 1 で `isLowerBound` が true。`pinned` が先頭に来る。`pinned` が添付ヒットに無いとき先頭に足され、数に含まれる
 - `toAttachmentRows`: 項目の順、各項目の中は添付ファイルの最初の添付ヒットの順。添付ヒットの無い項目は行を作らない
 - `getAttachmentSearchInfiniteKey` / `mergeInfiniteAttachmentSearchResult`: `hitsCount < limit` で次のキーが null、`isReachingEnd` が true。`total` が null でも、最初のまとまりで終わりと判定しない。重複するページを 1 つにする
-- `attachmentRebuildReducer`: Flow 4 の各移り方。ページの段階の失敗の後の `attachmentFailed` で通知しない。409 の後、終わりのイベントで `idle` に戻る
+- `attachmentRebuildReducer`: Flow 4 の各移り方。ページの段階の失敗の後の `attachmentFailed` で通知しない。409 の後、終わりのイベントで `idle` に戻る。`idle` / `completed` / `failed` / `busyElsewhere` で `attachmentProgress` を受けると `attachmentPhase` になり、`isRunning` が true になる
 - `validateConfigForm` / `buildConfigUpdate` / `shouldShowReindexGuidance`: 範囲の境目、トークンの入力欄が空なら `extractorToken` を含めない、URI の空は null、案内は空から設定したときだけ
 - `formatAttachmentHitLocation` / `fileFormatIcon` / `splitFileName`: 形式ごとの出力、`label` が null のとき、拡張子の無い名前・ドットで始まる名前
 
@@ -1101,10 +1107,10 @@ type AttachmentRebuildOptionProps = {
 - `AttachmentHitsModal`: ページのパスと名前と添付の一致を出し、ページの操作が無い
 - `AttachmentResultList`: 添付ファイルごとの行 (同じ添付ファイルの複数の箇所は 1 行で、ほかの箇所の数を出さない)、「ファイル名だけが一致しました」、拡張子を残した名前。チェックボックスが無い。lg 以上で行を押すと親ページが選ばれ、その添付ファイルが先頭。lg 未満で行を押すとモーダル
 - `SearchPage`: 既定が「すべて」。機能が無効ならドロップダウンが出ず、`/search/attachments` を呼ばない。「ページのみ」で `/search/attachments` を呼ばない。「すべて」と「ページのみ」の切り替えでプレビューの選択が残る。「添付ファイルのみ」に切り替えると `facet=attachments` で検索し、件数を出さず、並べ替えが選べず、一括操作が無い。「すべて」で一覧が添付ヒットの取得を待たずに出る
-- `SearchControl` / `SortControl` / `PageListItemL` / `SearchResultContent` / `SearchPageBase`: 差し込み口を渡さないとき、今と同じ表示になる (既存のテストが通る)。`renderRowAside` を渡しても、`SearchPageBase.rerender.spec.tsx` が確かめている行の描き直しの抑止が保たれる
+- `SearchControl` / `SortControl` / `PageListItemL` / `SearchResultContent` / `SearchPageBase`: 差し込み口を渡さないとき、今と同じ表示になる (既存のテストが通る)。`renderRowAside` を渡しても、`SearchPageBase.rerender.spec.tsx` が確かめている行の描き直しの抑止 (プレビューの切り替えとチェックボックスの操作) が保たれる
 - `ReextractButton`: 機能が無効・ゲスト・読み取り専用で出ない。`kind` とコードごとの toast。処理中は押せない
 - `AttachmentSearchSettings`: 環境変数で固定なら読み取り専用で保存が無い。誤りで保存が押せない。トークンが空なら送らない。案内の表示
-- `ElasticsearchManagement`: 添付を含む作り直しで、`FinishAddPage` の後も押せず、`FinishAddAttachment` で押せる。409 で進行中の表示。ページの段階の失敗で toast が 1 回
+- `ElasticsearchManagement`: 添付を含む作り直しで、`FinishAddPage` の後も押せず、`FinishAddAttachment` で押せる。409 で進行中の表示。ページの段階の失敗で toast が 1 回。この画面で始めていない作り直しの `AddAttachmentProgress` で、進み具合が出て押せなくなる
 
 ### E2E
 
