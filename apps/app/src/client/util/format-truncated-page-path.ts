@@ -31,14 +31,9 @@ export interface ParsedPagePath {
    */
   readonly ancestors: readonly string[];
   readonly pageName: string;
-  /** Ancestors visible in the base form (level 0). */
-  readonly visibleAncestors: readonly string[];
-  /** Whether an ellipsis sits between the first and the remaining visible ancestors at level 0. */
-  readonly hasMiddleEllipsis: boolean;
-  /**
-   * Highest collapse level this path accepts: the number of ancestors visible
-   * in the base form (0-2).
-   */
+  /** Ancestor indexes in the order they are folded; level k folds the first k. */
+  readonly foldOrder: readonly number[];
+  /** Highest collapse level this path accepts: `foldOrder.length`. */
   readonly maxCollapseLevel: number;
 }
 
@@ -59,26 +54,27 @@ const toSegment = (text: string, isPageName: boolean): PagePathPart => ({
 
 const ELLIPSIS: PagePathPart = { type: 'ellipsis' };
 
-// Below this unit count there is no intermediate ancestor to hide, so every unit is shown.
-const MAX_UNITS_WITHOUT_TRUNCATION = 3;
+const range = (from: number, to: number): number[] =>
+  Array.from({ length: Math.max(to - from, 0) }, (_, i) => from + i);
 
-// Display units = ancestor segments + the page name. With >= 4 units, only the
-// first ancestor and the parent stay visible; the ones in between collapse into
-// a single ellipsis.
-const toVisibleAncestors = (
-  ancestors: readonly string[],
-): Pick<ParsedPagePath, 'visibleAncestors' | 'hasMiddleEllipsis'> => {
-  if (ancestors.length + 1 <= MAX_UNITS_WITHOUT_TRUNCATION) {
-    return { visibleAncestors: ancestors, hasMiddleEllipsis: false };
-  }
-  return {
-    visibleAncestors: [ancestors[0], ancestors[ancestors.length - 1]],
-    hasMiddleEllipsis: true,
-  };
+// Fold order: middle (3rd ancestor toward the parent, one at a time) -> the
+// parent's parent -> 2nd -> 1st -> parent. Candidates that do not exist or were
+// already listed (paths with <= 3 ancestors) are dropped, so no position repeats.
+// Every prefix folds one contiguous range, which keeps it to a single ellipsis
+// (see research.md, fold-order Decision).
+const toFoldOrder = (ancestorCount: number): number[] => {
+  const candidates = new Set([
+    ...range(2, ancestorCount - 2),
+    ancestorCount - 2,
+    1,
+    0,
+    ancestorCount - 1,
+  ]);
+  return [...candidates].filter((index) => index >= 0 && index < ancestorCount);
 };
 
-// Non-integer input (NaN, 0.5) must still land on a whole level; otherwise
-// `slice(level)` would treat it as 0 and break the "tail of the chain" invariant.
+// Non-integer or out-of-range input (NaN, 0.5, -1, > max) must land on a whole
+// level within [0, maxCollapseLevel].
 const clampLevel = (level: number, max: number): number => {
   const whole = Number.isFinite(level) ? Math.trunc(level) : 0;
   return Math.min(Math.max(whole, 0), max);
@@ -88,23 +84,21 @@ const toAncestorParts = (
   parsed: ParsedPagePath,
   level: number,
 ): PagePathPart[] => {
-  const segments = parsed.visibleAncestors.map((text) =>
-    toSegment(text, false),
-  );
-  if (level === 0) {
-    return parsed.hasMiddleEllipsis
-      ? [segments[0], ELLIPSIS, ...segments.slice(1)]
-      : segments;
-  }
-  // Folding always starts from the root side, so every folded ancestor sits
-  // before the survivors and merges into one leading ellipsis.
-  return [ELLIPSIS, ...segments.slice(level)];
+  const folded = new Set(parsed.foldOrder.slice(0, level));
+  return parsed.ancestors.reduce<PagePathPart[]>((parts, text, index) => {
+    if (!folded.has(index)) {
+      parts.push(toSegment(text, false));
+    } else if (parts[parts.length - 1] !== ELLIPSIS) {
+      parts.push(ELLIPSIS);
+    }
+    return parts;
+  }, []);
 };
 
 /**
  * Split a plain page path into its ancestors and page name and decide how far
- * it can be collapsed. Notion-style middle truncation: with 4 or more display
- * units, only the first ancestor and the parent are visible in the base form.
+ * it can be collapsed. The base form (level 0) shows every ancestor; the fold
+ * order decides which ancestors become the ellipsis as the level rises.
  *
  * Page-name determination (including trailing-date bundling) follows the current
  * behavior by delegating to `DevidedPagePath` with `evalDatePath` enabled.
@@ -122,8 +116,7 @@ export const parsePagePath = (path: string): ParsedPagePath => {
       fullPath: '/',
       ancestors: [],
       pageName: '',
-      visibleAncestors: [],
-      hasMiddleEllipsis: false,
+      foldOrder: [],
       maxCollapseLevel: 0,
     };
   }
@@ -131,7 +124,7 @@ export const parsePagePath = (path: string): ParsedPagePath => {
   const ancestors = normalizePath(devided.former)
     .split('/')
     .filter((segment) => segment.length > 0);
-  const visible = toVisibleAncestors(ancestors);
+  const foldOrder = toFoldOrder(ancestors.length);
 
   return {
     path,
@@ -139,8 +132,8 @@ export const parsePagePath = (path: string): ParsedPagePath => {
     fullPath: normalizePath(path),
     ancestors,
     pageName: devided.latter,
-    ...visible,
-    maxCollapseLevel: visible.visibleAncestors.length,
+    foldOrder,
+    maxCollapseLevel: foldOrder.length,
   };
 };
 
@@ -148,8 +141,8 @@ export const parsePagePath = (path: string): ParsedPagePath => {
  * Build the ordered display parts of a parsed page path for one collapse level,
  * plus the normalized full path for tooltips.
  *
- * `collapseLevel` (default 0 = base form) folds the remaining visible ancestors
- * one by one from the root side, the parent last. It is clamped into
+ * `collapseLevel` (default 0 = base form, every ancestor shown) folds the first
+ * `collapseLevel` positions of `foldOrder` into one ellipsis. It is clamped into
  * `0..maxCollapseLevel`.
  *
  * Pure function: no React, no side effects, no DOM/network access.

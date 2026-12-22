@@ -9,12 +9,12 @@ const format = (path: string, collapseLevel?: number): TruncatedPagePath =>
   formatTruncatedPagePath(parsePagePath(path), collapseLevel);
 
 describe('parsePagePath', () => {
-  it('decides the maximum collapse level from the ancestors visible in the base form', () => {
+  it('sets the maximum collapse level to the number of ancestors', () => {
     expect(parsePagePath('/').maxCollapseLevel).toBe(0);
     expect(parsePagePath('/leaf').maxCollapseLevel).toBe(0);
     expect(parsePagePath('/a/leaf').maxCollapseLevel).toBe(1);
     expect(parsePagePath('/a/b/leaf').maxCollapseLevel).toBe(2);
-    expect(parsePagePath('/a/b/c/d/leaf').maxCollapseLevel).toBe(2);
+    expect(parsePagePath('/a/b/c/d/leaf').maxCollapseLevel).toBe(4);
   });
 
   it('lists the ancestors root first, and none for the root', () => {
@@ -79,32 +79,32 @@ describe('formatTruncatedPagePath', () => {
     });
   });
 
-  describe('truncated paths (units >= 4): first + ellipsis + parent + page name', () => {
-    it('collapses exactly one middle ancestor for a four-unit path (/A/B/C/D)', () => {
+  describe('level 0 with >= 4 units (page-path-truncation 1.1, 1.2): every ancestor shown, no ellipsis', () => {
+    it('shows all ancestors for a four-unit path (/A/B/C/D)', () => {
       const result = format('/A/B/C/D');
 
-      // ancestors = [A, B, C], page name = D; the single middle ancestor (B) is collapsed
       expect(result.parts).toEqual([
         { type: 'segment', text: 'A', isPageName: false },
-        { type: 'ellipsis' },
+        { type: 'segment', text: 'B', isPageName: false },
         { type: 'segment', text: 'C', isPageName: false },
         { type: 'segment', text: 'D', isPageName: true },
       ]);
-      expect(result.parts.filter((p) => p.type === 'ellipsis')).toHaveLength(1);
       expect(result.fullPath).toBe('/A/B/C/D');
     });
 
-    it('keeps first, parent, and page name for a deep path (/A/B/C/D/E/F/G)', () => {
+    it('shows all ancestors for a deep path (/A/B/C/D/E/F/G)', () => {
       const result = format('/A/B/C/D/E/F/G');
 
-      // ancestors = [A, B, C, D, E, F], page name = G
-      expect(result.parts).toEqual([
-        { type: 'segment', text: 'A', isPageName: false },
-        { type: 'ellipsis' },
-        { type: 'segment', text: 'F', isPageName: false },
-        { type: 'segment', text: 'G', isPageName: true },
+      expect(result.parts.map((p) => p.type)).toEqual(Array(7).fill('segment'));
+      expect(result.parts.map((p) => p.type === 'segment' && p.text)).toEqual([
+        'A',
+        'B',
+        'C',
+        'D',
+        'E',
+        'F',
+        'G',
       ]);
-      expect(result.fullPath).toBe('/A/B/C/D/E/F/G');
     });
   });
 
@@ -112,12 +112,12 @@ describe('formatTruncatedPagePath', () => {
     it('bundles a trailing date as the page name when preceded by >= 2 ancestor segments', () => {
       // DevidedPagePath bundles /YYYY/MM/DD only when the ancestor part still
       // contains a slash (>= 2 segments). Here ancestors = [Projects, team, notes],
-      // page name = '2024/01/01' -> 4 units -> truncated.
+      // page name = '2024/01/01'.
       const result = format('/Projects/team/notes/2024/01/01');
 
       expect(result.parts).toEqual([
         { type: 'segment', text: 'Projects', isPageName: false },
-        { type: 'ellipsis' },
+        { type: 'segment', text: 'team', isPageName: false },
         { type: 'segment', text: 'notes', isPageName: false },
         { type: 'segment', text: '2024/01/01', isPageName: true },
       ]);
@@ -137,7 +137,7 @@ describe('formatTruncatedPagePath', () => {
 
       expect(result.parts).toEqual([
         { type: 'segment', text: 'notes', isPageName: false },
-        { type: 'ellipsis' },
+        { type: 'segment', text: '2024', isPageName: false },
         { type: 'segment', text: '01', isPageName: false },
         { type: 'segment', text: '01', isPageName: true },
       ]);
@@ -171,9 +171,9 @@ describe('formatTruncatedPagePath', () => {
   });
 
   describe('content preservation and normalization', () => {
-    it('preserves long CJK segment content verbatim, even when truncated', () => {
+    it('preserves long CJK segment content verbatim, even when folded', () => {
       const cjkPageName = 'データベース設計'.repeat(10);
-      const result = format(`/A/B/C/${cjkPageName}`);
+      const result = format(`/A/B/C/${cjkPageName}`, 1);
 
       expect(result.parts).toEqual([
         { type: 'segment', text: 'A', isPageName: false },
@@ -202,7 +202,7 @@ describe('formatTruncatedPagePath', () => {
     });
   });
 
-  describe('collapse levels (ancestors folded from the root side, parent last)', () => {
+  describe("collapse levels (fold order: middle, parent's parent, 2nd, 1st, parent)", () => {
     const seg = (text: string, isPageName = false): PagePathPart => ({
       type: 'segment',
       text,
@@ -210,53 +210,86 @@ describe('formatTruncatedPagePath', () => {
     });
     const ELLIPSIS: PagePathPart = { type: 'ellipsis' };
 
-    it.each<[string, number, readonly PagePathPart[][]]>([
+    // Shapes per level, written as the design.md table: segments joined by ' ', '…' is the ellipsis.
+    const toShape = (parts: readonly PagePathPart[]): string =>
+      parts.map((p) => (p.type === 'ellipsis' ? '…' : p.text)).join(' ');
+
+    it.each<[string, string[]]>([
+      ['/a/leaf', ['a leaf', '… leaf']],
+      ['/a/b/leaf', ['a b leaf', '… b leaf', '… leaf']],
+      ['/a/b/c/leaf', ['a b c leaf', 'a … c leaf', '… c leaf', '… leaf']],
       [
         '/a/b/c/d/leaf',
-        2,
+        ['a b c d leaf', 'a b … d leaf', 'a … d leaf', '… d leaf', '… leaf'],
+      ],
+      [
+        '/a/b/c/d/e/leaf',
         [
-          [seg('a'), ELLIPSIS, seg('d'), seg('leaf', true)],
-          [ELLIPSIS, seg('d'), seg('leaf', true)],
-          [ELLIPSIS, seg('leaf', true)],
+          'a b c d e leaf',
+          'a b … d e leaf',
+          'a b … e leaf',
+          'a … e leaf',
+          '… e leaf',
+          '… leaf',
         ],
       ],
       [
-        '/a/b/c/leaf',
-        2,
+        '/a/b/c/d/e/f/leaf',
         [
-          [seg('a'), ELLIPSIS, seg('c'), seg('leaf', true)],
-          [ELLIPSIS, seg('c'), seg('leaf', true)],
-          [ELLIPSIS, seg('leaf', true)],
+          'a b c d e f leaf',
+          'a b … d e f leaf',
+          'a b … e f leaf',
+          'a b … f leaf',
+          'a … f leaf',
+          '… f leaf',
+          '… leaf',
         ],
       ],
-      [
-        '/a/b/leaf',
-        2,
-        [
-          [seg('a'), seg('b'), seg('leaf', true)],
-          [ELLIPSIS, seg('b'), seg('leaf', true)],
-          [ELLIPSIS, seg('leaf', true)],
-        ],
-      ],
-      [
-        '/a/leaf',
-        1,
-        [
-          [seg('a'), seg('leaf', true)],
-          [ELLIPSIS, seg('leaf', true)],
-        ],
-      ],
-      ['/leaf', 0, [[seg('leaf', true)]]],
-    ])('%s: maxCollapseLevel %i and the shape at each level', (path, max, expectedByLevel) => {
-      expect(parsePagePath(path).maxCollapseLevel).toBe(max);
-
-      expectedByLevel.forEach((expected, level) => {
-        const result = format(path, level);
-        expect(result.parts).toEqual(expected);
-        expect(
-          result.parts.filter((p) => p.type === 'ellipsis').length,
-        ).toBeLessThanOrEqual(1);
+    ])('%s: shape at each level (page-path-truncation 3.2, 3.10)', (path, expectedShapes) => {
+      expect(parsePagePath(path).maxCollapseLevel).toBe(
+        expectedShapes.length - 1,
+      );
+      expectedShapes.forEach((expected, level) => {
+        expect(toShape(format(path, level).parts)).toBe(expected);
       });
+    });
+
+    it('has a single-unit path with no level to fold', () => {
+      expect(parsePagePath('/leaf').maxCollapseLevel).toBe(0);
+      expect(format('/leaf').parts).toEqual([seg('leaf', true)]);
+    });
+
+    it.each(
+      Array.from({ length: 12 }, (_, i) => i + 1),
+    )('%i ancestors: at most one ellipsis and the tail kept at every level (page-path-truncation 3.3)', (count) => {
+      const names = Array.from({ length: count }, (_, i) => `n${i}`);
+      const parsed = parsePagePath(`/${names.join('/')}/leaf`);
+
+      expect(parsed.maxCollapseLevel).toBe(count);
+      // Each ancestor is folded exactly once over the whole fold order.
+      expect([...parsed.foldOrder].sort((x, y) => x - y)).toEqual(
+        names.map((_, i) => i),
+      );
+
+      for (let level = 0; level <= count; level++) {
+        const { parts } = formatTruncatedPagePath(parsed, level);
+        const ellipsisIndex = parts.findIndex((p) => p.type === 'ellipsis');
+        const ellipsisCount = parts.filter((p) => p.type === 'ellipsis').length;
+
+        expect(ellipsisCount).toBe(level === 0 ? 0 : 1);
+        expect(parts[parts.length - 1]).toEqual(seg('leaf', true));
+
+        if (level > 0) {
+          const after = parts
+            .slice(ellipsisIndex + 1, -1)
+            .map((p) => (p.type === 'segment' ? p.text : '…'));
+          expect(after).toEqual(names.slice(names.length - after.length));
+        }
+      }
+      expect(formatTruncatedPagePath(parsed, count).parts).toEqual([
+        ELLIPSIS,
+        seg('leaf', true),
+      ]);
     });
 
     it('returns empty parts for the root at any level', () => {
@@ -267,30 +300,9 @@ describe('formatTruncatedPagePath', () => {
     });
 
     it('keeps a bundled trailing date as the page name when folding', () => {
-      const result = format('/Projects/team/notes/2024/01/01', 2);
+      const result = format('/Projects/team/notes/2024/01/01', 3);
 
       expect(result.parts).toEqual([ELLIPSIS, seg('2024/01/01', true)]);
-    });
-
-    it.each([
-      '/a/b/c/d/e/f/leaf',
-      '/a/b/c/leaf',
-      '/a/b/leaf',
-    ])('%s: ancestors after the ellipsis are the tail of the original chain at every level', (path) => {
-      const ancestorTexts = parsePagePath(path).ancestors;
-
-      // Levels 1 and 2 fold from the root side, so the path starts with the ellipsis.
-      [1, 2].forEach((level) => {
-        const { parts } = format(path, level);
-        expect(parts[0]).toEqual(ELLIPSIS);
-
-        const shownAncestors = parts
-          .slice(1, -1)
-          .map((p) => (p.type === 'segment' ? p.text : '…'));
-        expect(shownAncestors).toEqual(
-          ancestorTexts.slice(ancestorTexts.length - (2 - level)),
-        );
-      });
     });
 
     it('clamps an out-of-range level into 0..maxCollapseLevel', () => {
@@ -301,7 +313,8 @@ describe('formatTruncatedPagePath', () => {
       expect(format('/a/leaf', 5).parts).toEqual([ELLIPSIS, seg('leaf', true)]);
       expect(format('/a/b/c/d/leaf', -1).parts).toEqual([
         seg('a'),
-        ELLIPSIS,
+        seg('b'),
+        seg('c'),
         seg('d'),
         seg('leaf', true),
       ]);

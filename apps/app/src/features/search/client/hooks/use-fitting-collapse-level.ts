@@ -44,21 +44,85 @@ const resolveResizeAction = (
   return width > fittedWidth ? 'recheckFromBase' : 'recheckFromCurrent';
 };
 
+/**
+ * Bounds found so far by a galloping search for the lowest level that fits
+ * (research.md "収まる段階の探し方"). Bisection only runs between levels at or
+ * above `start + 1`, which is always tried on its own first, because widths
+ * strictly narrow only from level 1 upward (level 0 -> 1 may not narrow).
+ */
+type LevelSearch = {
+  readonly start: number;
+  /** Highest level tried that overflowed */
+  readonly overflowing: number;
+  /** Lowest level tried that fit; undefined while still galloping */
+  readonly fitting?: number;
+};
+
+/**
+ * Given the result of checking `level`, returns the next level to try, or
+ * undefined when `level` is the one to settle on. With no `search`, `level`
+ * is the start of a new one. After settling, the last bounds stay in `search`;
+ * re-checking the same measurements settles on the same level, and every
+ * re-check that can measure differently clears them (`restartFitting`).
+ */
+const advanceLevelSearch = (
+  search: LevelSearch | undefined,
+  level: number,
+  overflows: boolean,
+  maxLevel: number,
+): Pick<FittingState, 'level' | 'search'> | undefined => {
+  if (search == null && !overflows) return undefined;
+
+  const start = search?.start ?? level;
+  const overflowing = overflows ? level : (search?.overflowing ?? level);
+  const fitting = overflows ? search?.fitting : level;
+
+  if (fitting == null) {
+    if (level >= maxLevel) return undefined;
+    const distance = level === start ? 1 : 2 * (level - start);
+    return {
+      level: Math.min(start + distance, maxLevel),
+      search: { start, overflowing },
+    };
+  }
+
+  if (fitting - overflowing <= 1) {
+    return fitting === level
+      ? undefined
+      : { level: fitting, search: undefined };
+  }
+  return {
+    level: Math.floor((overflowing + fitting) / 2),
+    search: { start, overflowing, fitting },
+  };
+};
+
 type FittingState = {
   readonly level: number;
+  readonly search: LevelSearch | undefined;
   readonly resetKey: string;
   // Bumped to force a re-render (and thus a re-check) without changing level
   readonly checkRequest: number;
 };
 
+// Every re-check starts a new search; stale bounds were measured at another width
+const restartFitting = (prev: FittingState, level: number): FittingState => ({
+  ...prev,
+  level,
+  search: undefined,
+  checkRequest: prev.checkRequest + 1,
+});
+
 const initialState = (resetKey: string): FittingState => ({
   level: 0,
+  search: undefined,
   resetKey,
   checkRequest: 0,
 });
 
 /**
- * Picks the smallest collapse level at which the rendered path fits in one line.
+ * Picks the smallest collapse level at which the rendered path fits in one line,
+ * trying levels by a galloping search so that deep paths need only a few renders.
  *
  * - `resetKey` must change whenever the rendered content can change width
  *   (the path, its highlight markup) or `maxCollapseLevel` can change; the
@@ -87,7 +151,7 @@ export const useFittingCollapseLevel = (
     setState(initialState(resetKey));
   }
 
-  const collapseLevel = state.level;
+  const { level: collapseLevel, search } = state;
 
   // Runs after every commit, before paint, so intermediate levels are never shown
   useIsomorphicLayoutEffect(() => {
@@ -102,16 +166,19 @@ export const useFittingCollapseLevel = (
       resolveResizeAction(fittedWidthRef.current, width) === 'recheckFromBase'
     ) {
       fittedWidthRef.current = width;
-      setState((prev) => ({ ...prev, level: 0 }));
+      setState((prev) => restartFitting(prev, 0));
       return;
     }
     fittedWidthRef.current = width;
-    if (collapseLevel >= maxCollapseLevel) return;
-    if (
+    const next = advanceLevelSearch(
+      search,
+      collapseLevel,
       isElementOverflowing(containerRef.current) ||
-      isElementOverflowing(shrinkableRef.current)
-    ) {
-      setState((prev) => ({ ...prev, level: collapseLevel + 1 }));
+        isElementOverflowing(shrinkableRef.current),
+      maxCollapseLevel,
+    );
+    if (next != null) {
+      setState((prev) => ({ ...prev, ...next }));
     }
   });
 
@@ -120,11 +187,9 @@ export const useFittingCollapseLevel = (
     const action = resolveResizeAction(fittedWidthRef.current, width);
     if (action === 'ignore') return;
     fittedWidthRef.current = width;
-    setState((prev) => ({
-      ...prev,
-      level: action === 'recheckFromBase' ? 0 : prev.level,
-      checkRequest: prev.checkRequest + 1,
-    }));
+    setState((prev) =>
+      restartFitting(prev, action === 'recheckFromBase' ? 0 : prev.level),
+    );
   }, []);
 
   useResizeObserver({ ref: containerRef, onResize });
@@ -135,11 +200,7 @@ export const useFittingCollapseLevel = (
   useEffect(
     () =>
       subscribeWebFontsLoaded(() => {
-        setState((prev) => ({
-          ...prev,
-          level: 0,
-          checkRequest: prev.checkRequest + 1,
-        }));
+        setState((prev) => restartFitting(prev, 0));
       }),
     [],
   );

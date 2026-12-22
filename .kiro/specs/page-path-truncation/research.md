@@ -8,7 +8,7 @@
 - **Feature**: `page-path-truncation`
 - **Discovery Scope**: Extension (existing system) — light discovery
 - **Key Findings**:
-  - The two "Research Needed" bridging problems identified during gap analysis (backward `LinkedPagePath` vs. forward `formatTruncatedPagePath` array; highlight-segment-boundary assumption) both resolve cleanly because `formatTruncatedPagePath`'s truncated layout is structurally fixed: it is always either "all ancestors" or exactly "first ancestor + ellipsis + last ancestor (parent)". No index-matching by text is needed.
+  - The two "Research Needed" bridging problems identified during gap analysis (backward `LinkedPagePath` vs. forward `formatTruncatedPagePath` array; highlight-segment-boundary assumption) both resolve cleanly because the folded ancestors are always one contiguous range shown as a single ellipsis, and the ancestors after it match the tail of the original list. `buildAncestorPathNodes` maps the ancestors before the ellipsis by counting from the head and those after it by counting from the tail, so no index-matching by text is needed.
   - The existing `PageListItemL` row already separates the ancestor breadcrumb (row 1, via `PagePathHierarchicalLink`) from the page name (row 2, a separate `<Clamp>`-wrapped H5 link). The new truncation behavior is scoped to row 1 only; row 2 is unaffected in structure, but its `DevidedPagePath` split point shifts when `evalDatePath` is unified (Requirement 7), which changes its displayed text for date-suffixed paths — this is the accepted, in-scope side effect Requirement 7.2 names.
   - `PageList.tsx` and `IdenticalPathPage.tsx` pass no path-truncation-related props to `PageListItemL` today, so a new prop defaulting to the current behavior leaves both untouched (confirmed by reading both call sites).
 
@@ -35,7 +35,7 @@
 - **Implications**: Build the plain and highlighted `LinkedPagePath` chains in parallel (mirroring `PagePathHierarchicalLink`'s existing dual-tree pattern) and zip them by index. As a defensive fallback (not expected to trigger in practice, but cheap to guard), if the two chains ever differ in length, fall back to rendering the plain (non-highlighted) text for that ancestor rather than risking a misaligned zip or a crash.
 - **Correction (review of the truncation-unification revision, 2026-11-12)**: Walking one `LinkedPagePath` chain (the implications above and the Design Decision below) is no longer used. `LinkedPagePath` does not split on `</`, so a plain path like `/a</b/c` produced fewer chain nodes than `/`-separated segments and crashed the list. Each ancestor is now built from its own path prefix (`buildAncestorSegments`); the href is `encodeURI` of the ancestor's own prefix, so `LinkedPagePath` is no longer involved.
 
-### Row 1 (ancestor breadcrumb) vs. Row 2 (page name) scope
+### Row 1 vs Row 2 の scope (ancestor breadcrumb vs. page name)
 - **Context**: Requirement 1's acceptance criteria describe the truncated format as "first + ellipsis + parent + page name" — the Project Description's scope list (item 2), however, only asks for a new component that keeps ancestor-segment links, maps highlight markup for surviving ancestor segments, and adds a hover tooltip. It does not ask to change how the page name itself is rendered.
 - **Findings**: `PageListItemL` already renders the page name in a structurally separate row (own `<Clamp lines={1}>` + H5 link, next to `UserPicture` and `PageListMeta`), which already guarantees single-line, non-overflowing page-name display. Folding the page name into row 1's markup would duplicate it visually and would require rebuilding the existing title row, which is out of the stated scope (Non-Goals: "検索クエリ挙動・データ取得ロジックの変更は対象外" plus the explicit two-bullet scope for the new component).
 - **Selected Approach**: The unit-counting algorithm (ancestors + page name) from `formatTruncatedPagePath` is reused as-is to decide *whether/how much* to collapse the ancestor row, but the page-name segment it returns is dropped before rendering row 1. The hover tooltip (Requirement 4) still exposes the complete path *including* the page name via `fullPath`, so the full hierarchy remains discoverable even though the page name is not duplicated into row 1's text.
@@ -100,6 +100,8 @@
 - **Risk**: The row-1/row-2 scope reading (see Research Log) turns out not to match reviewer intent. — **Mitigation**: Called out explicitly in `design.md` boundary section for confirmation before/at `/kiro-validate-design`.
 - **Risk**: CSS `flex-shrink` priorities tuned for the modal's compact row (`SearchResultPagePath.module.scss`) do not directly transfer to `PageListItemL`'s wider, differently-composed row (checkbox + icon + "last update" sibling). — **Mitigation**: New, independent `.module.scss` for the new component; verified visually against the `/_search` page during implementation, not assumed from the modal's CSS.
 - **Risk**: Highlighted/plain `LinkedPagePath` chain length mismatch (extremely unlikely per the highlight-boundary research, but not provably impossible for all ES outputs). — **Mitigation**: `buildAncestorPathNodes` falls back to plain text for the **entire** ancestor path (not per-node) when the two chains' total lengths differ, since a length mismatch gives no reliable way to know which index caused the drift — a partial/per-node fallback would risk silently misaligning the remaining nodes. (Corrected during `/kiro-validate-design`: the initial research/design wording said "fall back for that node," which implied a per-node granularity that isn't actually safe.) **Superseded (PR #11743 review)**: each segment is now verified by text, so falling back only for the segments that fail the check no longer risks misalignment.
+- **Risk**: 深いパスで描画し直しが React の同期更新の上限（連続 50 回）に達する。 — **Mitigation**: 収まる段階を倍々探索で探す（「収まる段階の探し方」）。最大段階 128 のテストと実画面で確認する。
+- **Risk**: 2 番目と親の一つ上のどちらを長く残すかを入れ替えたくなる。 — **Mitigation**: 畳む位置の並びの入れ替えとテストの更新だけで対応できる形にしている（「畳む順序は位置の並び（データ）で表す」）。
 - **Effort**: M (3–7 days) — unchanged from gap analysis; the bridging risk that drove this estimate is now resolved to a small, well-scoped pure function rather than an open design question.
 
 ## References
@@ -177,15 +179,56 @@
 - **Effort**: M（3〜7 日）— 判断ロジックは小さな拡張だが、計測フック・共通 CSS の組み替え・2 コンポーネントの改修・レイアウト依存のテスト方針が加わる。
 - **Risk**: Medium — 既存の仕組みにない DOM 計測を導入する。実績のあるライブラリ（`usehooks-ts`）で賄え、範囲も検索モーダルと `/_search` の 2 か所に閉じているが、性能（最大 200 行）とフォント読み込みのタイミングは実機での確認が必要。
 
-## Design Decisions（改訂: 省略表記の統一、2026-11-12）
+## Design Decisions（幅に応じた畳み込み）
 
-### 段階の表現: `formatTruncatedPagePath` に `collapseLevel` 引数を追加（新関数は作らない）
-- **Why**: 段階 0 が既存の基本形そのものなので、既存の関数を一般化すれば既存の呼び出しは無変更で済む。「段階の一覧を返す関数」を別に作る案（gap 分析の A-2）は、呼び出し側が 1 段階しか使わないため不要な層になる（Simplification）。
-- 段階を上げるごとに先頭側から祖先を 1 つ畳む定義にしたことで、省略記号は常に 1 個・後ろの祖先は末尾と一致する。`buildAncestorPathNodes` の対応付け（前は先頭から、後ろは末尾から数える）を変えずに使える。
+### 段階の表現: `formatTruncatedPagePath` に `collapseLevel` 引数を追加（段階の一覧を返す関数は作らない）
+- **Why**: 描画側が一度に使うのは 1 つの段階だけなので、「段階の一覧を返す関数」を別に作る案（gap 分析の A-2）は不要な層になる（Simplification）。段階 k は畳む位置の並びの先頭 k 個を畳んだ形として、段階の数と形を 1 か所で決める（下記「畳む順序は位置の並び（データ）で表す」）。
+- パスの分割と最大段階の算出は `parsePagePath` に分け、描画側は 1 回分割した結果を段階の選択と parts の生成の両方に使う。
 
-### 収まるかの判定: 描画してから溢れを確認し 1 段ずつ上げる（gap 分析の M-1）
-- **Why**: 段階は最大 2 なので描画し直しは最大 2 回で、layout effect 内で終わるため途中の段階は表示されない。各セグメントの幅を事前に測る案（M-2）は、畳まれて描画されない祖先の幅を測るための複製 DOM（ハイライト HTML を含む）が必要になり、見合わない。
+### 畳む順序は位置の並び（データ）で表す
+- **Context**: 要件 3.2 の順序（中間 → 親の一つ上 → 2 番目 → 先頭 → 親）を、祖先の数に関わらず同じ規則で適用したい（要件 2.1）。2 番目と親の一つ上のどちらを長く残すかは、利用者の使い方次第で入れ替えたくなりうる。
+- **Alternatives Considered**:
+  1. 段階番号ごとの場合分けで表示の形を作る
+  2. 祖先の数から「畳む位置の並び」（`foldOrder`）を作り、段階 k はその先頭 k 個を畳んだ形とする
+- **Selected Approach**: 2。並びは同じ位置を 2 度含めない（祖先が 3 つ以下で複数の呼び名が同じ祖先を指す場合、要件 3.10）。
+- **Rationale**: 段階は祖先の数だけあるため、1 では分岐が増え、順序の変更が分岐の書き換えになる。2 は規則がデータとして 1 か所にまとまり、順序の差し替えが並びの入れ替えとテストの更新だけで済む（`module-design.md` の Data-Driven Control）。
+- **Trade-offs**: 最大段階は祖先の数（ページの深さの上限 129 から最大 128）と等しくなり、収まる段階の探し方に効いてくる（下記「収まる段階の探し方」）。
+
+### 祖先とリンク・ハイライトの対応付けは `buildAncestorPathNodes` の数え方のまま
+- **Context**: 表示パーツに祖先の位置を持たせる案と、省略記号の前は先頭から・後ろは末尾から数えて元の祖先に対応付ける方式とを比べた。
+- **Selected Approach**: 後者。表示パーツの型に祖先の位置は持たせない。
+- **Rationale**: 上記の畳む順序では、どの段階でも畳まれた祖先は 1 つの連続した範囲で、その範囲より後ろの祖先は元の並びの末尾と一致する。数え方はこの性質だけに依存するので、表示パーツの型を広げる必要がない。先頭を 2 番目より先に畳むなど、畳まれた範囲が 2 つ以上に分かれる順序にすると、この対応付けと要件 3.3 が成り立たなくなる。
+- **Follow-up**: 2 番目の後ろに省略記号が来る形でも、リンク先とハイライトが正しい祖先に付くことをテストで確かめている。
+
+### 祖先を頭の数文字に略す表示はしない
+- **Context**: 畳む前に祖先を頭 2 文字＋省略記号に略す段階を入れる案（下記「試作による比較」の案 B）を比べた。
+- **Selected Approach**: 採らない。祖先は「全文を表示する」か「省略記号に畳む」かのどちらかとする（要件 3.4）。
+- **Rationale**: 深いパスでは略した祖先と省略記号が交互に並び、読みにくい。浅いパスでは略さない案との差がほとんど見えない。違いが末尾にある名前（`プロジェクトA` / `プロジェクトB`）は、略すと区別できなくなる。試作では、検索モーダルでページ名が切れたまま止まる不具合も出た。
+
+### 試作による比較（2026-12-18）
+- **Context**: 「スペースが十分なら省略しない」「2 番目の階層や親の一つ上は見えていてほしい」という利用者の意見に対し、どの順序・表記が応えられるかを実画面で確かめた。
+- **Sources Consulted**: 開発環境の `/_search` と検索モーダルを 1920 / 1440 / 1024 / 390px で撮影し（架空のパスを使用）、先頭 / … / 親 を基本にして幅に応じて畳む表示・案 A（全祖先を基本形とし、2 番目を長く残す）・案 A2（親の一つ上を長く残す）・案 B（A＋祖先を頭 2 文字に略す段階）を比較した。
+- **Findings**:
+  - 案 A・A2 とも、1920px では省略が 1 つも出ず、2 番目だけが違うパス同士を区別できた。
+  - 1440px でも一覧の列は約 510px で、7〜8 階層のパスは畳まれる。A と A2 の差は、2 番目と親の一つ上の両方は入りきらない幅でのみ現れる。
+  - 狭い幅（390px、モーダル）では、どの案も 先頭 / … / 親 を基本にする表示とほぼ同じ見え方になる。
+- **Implications**: 案 A（要件 3.2 の順序）を採る。A と A2 の差は畳む位置の並びの入れ替えだけで済む形にする。案 B は採らない（上記「祖先を頭の数文字に略す表示はしない」）。
+
+### 収まるかの判定: 描画してから溢れを確認する（gap 分析の M-1）
+- **Why**: 判定は layout effect 内で終わるため、途中の段階は表示されない。各祖先の幅を測って計算で段階を決める案（M-2）は、段階 0 で全祖先が描画されるので測ること自体はできるが、フックが段階の意味と DOM 構造を知る必要がある。M-1 ならフックは段階の意味を持たず、溢れの有無だけで段階を選べる。どの段階を試していくかは「収まる段階の探し方」で決める。
 - 「収まらない」はコンテナの溢れとページ名の溢れの 2 か所だけで判定する。祖先を縮めない CSS にしたことで、祖先が収まらなければ必ずどちらかが溢れる。
+
+### 収まる段階の探し方
+- **Context**: 最大段階は祖先の数（最大 128）まである。段階を試すたびの描画し直しは layout effect 内の同期更新で、react-dom 18.2 は連続 50 回を超えると "Maximum update depth exceeded" で止まる（`NESTED_UPDATE_LIMIT = 50`）。段階を 1 つずつ試すと、祖先が 50 を超えるパスが狭い幅で表示されたときに検索結果一覧や検索モーダルが落ちる。
+- **Alternatives Considered**:
+  1. 段階を 1 つずつ試し、深いパスは対象外とする
+  2. 段階の数に上限を設け、祖先が多いときは中間をまとめて畳む
+  3. 範囲全体を最初から半分ずつ絞る二分探索
+  4. 倍々探索: 開始段階の 1 つ上、2 つ上、4 つ上…と離れ方を倍々に広げた段階を試し、初めて収まった段階とその直前に溢れた段階の間を半分ずつ絞る
+- **Selected Approach**: 4。確定するのは収まる最小の段階（どの段階でも収まらなければ最大段階）。
+- **Rationale**: 1 は画面が落ちる経路が残る。2 は非常に深いパスで「1 つずつ畳む」（要件 3.2）と深さに依らない規則（要件 2.1）を崩す。3 と 4 は要件を変えずに、どの深さでも描画し直しを 10 回程度に抑えられる。段階 1 以降は段階を上げると表示が狭くなるので、間隔の中を半分ずつ絞っても収まる最小の段階が見つかる（段階 0 → 1 は祖先 1 つを省略記号に置き換えるだけで幅が縮まらないことがあるため、開始段階の 1 つ上は必ず個別に試す）。3 ではなく 4 にするのは、少しだけ畳めば収まる行（1440px 幅でも 2〜4 段畳む行はよくある）で、試す回数を 1 つずつ試す場合とほぼ同じにするため。例: 最大段階 8 で段階 2 が答えのとき、二分探索は 5 回、倍々探索は 1 つずつ試す場合と同じ 3 回。各祖先の幅から計算する方式（M-2）を採らない理由は「収まるかの判定」のとおり。
+- **Trade-offs**: 段階の選び方は `useFittingCollapseLevel` に閉じる。描画して溢れを確かめる方式、幅の監視（`useResizeObserver`）、判定し直しの開始段階（広がったら段階 0、狭まったら現在の段階）は探し方と独立している。
+- **Follow-up**: 200 行の表示は 1 回のコミットにまとめて処理されるため、かかる時間は最も回数の多い行で決まる。最大段階 128 で例外にならないことをテストで、8 階層程度のパス 200 行を狭い幅で表示・リサイズしてももたつき・ちらつきが無く、60 階層程度のパスでも画面が落ちないことを実画面で確かめている。
 
 ### 幅の監視: `usehooks-ts` の `useResizeObserver` を行ごとに使う（Build vs Adopt: Adopt）
 - 既存依存で、ResizeObserver の無い環境（jsdom・SSR）では何もしないため、既存テストへの影響がない。

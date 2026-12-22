@@ -21,22 +21,19 @@ describe('SearchResultPagePath', () => {
       expect(pageName.tagName).toBe('STRONG');
     });
 
-    it('should render exactly one ellipsis as an independent node', () => {
+    it('should render every ancestor without an ellipsis when the row fits', () => {
       render(<SearchResultPagePath path={deepPath} />);
 
-      const ellipses = screen.getAllByText('…');
-      expect(ellipses).toHaveLength(1);
-      // The ellipsis must be its own node, not embedded in a segment's text.
-      expect(ellipses[0].textContent).toBe('…');
-    });
-
-    it('should keep the first ancestor and the parent ancestor visible', () => {
-      render(<SearchResultPagePath path={deepPath} />);
-
-      // first ancestor
-      expect(screen.getByText('Projects')).toBeInTheDocument();
-      // parent ancestor (directly before the page name)
-      expect(screen.getByText('notes')).toBeInTheDocument();
+      expect(screen.queryByText('…')).toBeNull();
+      for (const ancestor of [
+        'Projects',
+        'GROWI',
+        'GROWI.cloud',
+        'team',
+        'notes',
+      ]) {
+        expect(screen.getByText(ancestor)).toBeInTheDocument();
+      }
     });
   });
 
@@ -91,7 +88,7 @@ describe('SearchResultPagePath', () => {
     });
   });
 
-  describe('character truncation is limited to the page name (Requirement 3.4, 3.6)', () => {
+  describe('character truncation is limited to the page name (page-path-truncation Requirement 3.4, 3.6)', () => {
     // Bootstrap's character-level ellipsis utility
     const CHAR_TRUNCATION_CLASS = 'text-truncate';
 
@@ -131,7 +128,7 @@ describe('SearchResultPagePath', () => {
     });
   });
 
-  describe('collapsing to fit the available width (Requirement 3.2, 3.3, 3.5, 3.6, 3.7)', () => {
+  describe('collapsing to fit the available width (page-path-truncation Requirement 1.1, 3.2, 3.3, 3.5, 3.6, 3.7)', () => {
     // Layout model: every rendered character is CHAR_WIDTH wide. Everything but
     // the page name keeps its full width; the page name shrinks into whatever
     // width is left, as the flex row does in a browser.
@@ -185,17 +182,47 @@ describe('SearchResultPagePath', () => {
 
     const renderedPath = (): string => getRow().textContent ?? '';
 
-    // '/Projects/…/notes/memo' needs 220, '/…/notes/memo' 130, '/…/memo' 70
+    // Widths needed (page name 40 included), by fold level:
+    //   0 '/Projects/GROWI/GROWI.cloud/team/notes/memo' 430
+    //   1 '/Projects/GROWI/…/team/notes/memo'           330
+    //   2 '/Projects/GROWI/…/notes/memo'                280
+    //   3 '/Projects/…/notes/memo'                      220
+    //   4 '/…/notes/memo'                               130
+    //   5 '/…/memo'                                      70
     const deepPath = '/Projects/GROWI/GROWI.cloud/team/notes/memo';
 
-    it('keeps the base form when it fits', () => {
+    it('shows every ancestor, with no ellipsis, when the full path fits', () => {
+      availableWidth = 1000;
+      render(<SearchResultPagePath path={deepPath} />);
+
+      expect(renderedPath()).toBe(deepPath);
+      expect(screen.queryByText('…')).toBeNull();
+    });
+
+    it('starts folding from the middle ancestor', () => {
+      availableWidth = 340;
+      render(<SearchResultPagePath path={deepPath} />);
+
+      expect(renderedPath()).toBe('/Projects/GROWI/…/team/notes/memo');
+      expect(screen.getAllByText('…')).toHaveLength(1);
+    });
+
+    it("keeps the second ancestor after the parent's parent is folded", () => {
       availableWidth = 300;
+      render(<SearchResultPagePath path={deepPath} />);
+
+      expect(renderedPath()).toBe('/Projects/GROWI/…/notes/memo');
+      expect(screen.queryByText('team')).toBeNull();
+    });
+
+    it('folds the second ancestor next, keeping the first and the parent', () => {
+      availableWidth = 250;
       render(<SearchResultPagePath path={deepPath} />);
 
       expect(renderedPath()).toBe('/Projects/…/notes/memo');
     });
 
-    it('folds the first ancestor before the parent when the base form overflows', () => {
+    it('folds the first ancestor before the parent when the remaining form overflows', () => {
       availableWidth = 150;
       render(<SearchResultPagePath path={deepPath} />);
 
@@ -213,7 +240,8 @@ describe('SearchResultPagePath', () => {
     });
 
     it('treats a character-truncated page name as not fitting', () => {
-      // The ancestors fit, but only 20 of the page name's 40 remain
+      // '/Projects/…/notes/memo' has 180 of fixed text, so only 20 of the page
+      // name's 40 remain
       availableWidth = 200;
       render(<SearchResultPagePath path={deepPath} />);
 
@@ -229,13 +257,13 @@ describe('SearchResultPagePath', () => {
     });
 
     it.each([
-      300, 200, 150, 80, 30,
-    ])('never renders bare adjacent separators at width %i', (width) => {
+      1000, 340, 300, 250, 200, 150, 80, 30,
+    ])('never renders bare adjacent separators or more than one ellipsis at width %i', (width) => {
       availableWidth = width;
       render(<SearchResultPagePath path={deepPath} />);
 
       expect(renderedPath()).not.toContain('//');
-      expect(screen.getAllByText('…')).toHaveLength(1);
+      expect(screen.queryAllByText('…').length).toBeLessThanOrEqual(1);
     });
 
     it('leaves only the page name to be character-truncated at the maximum level', () => {
@@ -266,10 +294,22 @@ describe('SearchResultPagePath', () => {
       availableWidth = 300;
       act(() => resizeObserver.notifyResize(getRow(), availableWidth));
 
-      expect(renderedPath()).toBe('/Projects/…/notes/memo');
+      expect(renderedPath()).toBe('/Projects/GROWI/…/notes/memo');
     });
 
-    it('re-fits from the base form when the path changes', () => {
+    it('brings back every folded ancestor once the full path fits', () => {
+      availableWidth = 80;
+      render(<SearchResultPagePath path={deepPath} />);
+      act(() => resizeObserver.notifyResize(getRow(), availableWidth));
+      expect(renderedPath()).toBe('/…/memo');
+
+      availableWidth = 1000;
+      act(() => resizeObserver.notifyResize(getRow(), availableWidth));
+
+      expect(renderedPath()).toBe(deepPath);
+    });
+
+    it('re-fits from the full path when the path changes', () => {
       availableWidth = 150;
       const { rerender } = render(<SearchResultPagePath path={deepPath} />);
       expect(renderedPath()).toBe('/…/notes/memo');

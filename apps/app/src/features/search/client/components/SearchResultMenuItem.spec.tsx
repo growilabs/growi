@@ -16,7 +16,7 @@ vi.mock('~/stores/search', () => ({
   useSWRxSearch: vi.fn(),
 }));
 
-// A deep path (5 ancestors + page name) so middle truncation is observable.
+// A deep path (4 ancestors + page name): every ancestor shows while the row fits.
 const DEEP_PATH = '/Projects/GROWI/team/notes/memo';
 const SEEN_USERS_COUNT = 5;
 
@@ -70,7 +70,7 @@ describe('SearchResultMenuItem', () => {
   });
 
   describe('page path display (integration with SearchResultPagePath)', () => {
-    it('should render the path via the truncated breadcrumb display', () => {
+    it('should render every ancestor of a deep path in full when the row fits', () => {
       mockSearchResult(buildSearchResultItem());
       const { getItemProps } = setupGetItemProps();
 
@@ -82,14 +82,12 @@ describe('SearchResultMenuItem', () => {
         />,
       );
 
-      // The middle ancestors are collapsed into a single ellipsis node,
-      // which the old PagePathLabel display never produced.
-      const ellipses = screen.getAllByText('…');
-      expect(ellipses).toHaveLength(1);
+      expect(screen.queryByText('…')).toBeNull();
 
-      // First ancestor and parent ancestor are rendered as their own nodes.
-      expect(screen.getByText('Projects')).toBeInTheDocument();
-      expect(screen.getByText('notes')).toBeInTheDocument();
+      // Each ancestor is rendered as its own node.
+      for (const ancestor of ['Projects', 'GROWI', 'team', 'notes']) {
+        expect(screen.getByText(ancestor)).toBeInTheDocument();
+      }
 
       // The page name is emphasized (bold).
       expect(screen.getByText('memo').tagName).toBe('STRONG');
