@@ -60,8 +60,10 @@ type LevelSearch = {
 
 /**
  * Given the result of checking `level`, returns the next level to try, or
- * undefined when `level` is the one to settle on. Without a search in
- * progress, `level` is the start of a new one.
+ * undefined when `level` is the one to settle on. With no `search`, `level`
+ * is the start of a new one. After settling, the last bounds stay in `search`;
+ * re-checking the same measurements settles on the same level, and every
+ * re-check that can measure differently clears them (`restartFitting`).
  */
 const advanceLevelSearch = (
   search: LevelSearch | undefined,
