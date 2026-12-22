@@ -79,9 +79,7 @@ const FileUploadSetting = (): JSX.Element => {
         const saved = await updateSettings(formData, formState.dirtyFields);
         // The `values` option does nothing when a save leaves the settings as
         // they were, and would keep what was typed as if it were in effect.
-        if (saved != null) {
-          reset(toFormValues(saved));
-        }
+        reset(toFormValues(saved));
         toastSuccess(
           t('toaster.update_successed', {
             target: t('admin:app_setting.file_upload_settings'),

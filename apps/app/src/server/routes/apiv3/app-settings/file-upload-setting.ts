@@ -20,46 +20,13 @@ import loggerFactory from '~/utils/logger';
 
 import { generateAddActivityMiddleware } from '../../../middlewares/add-activity';
 import { apiV3FormValidator } from '../../../middlewares/apiv3-form-validator';
+import { getFileUploadSettingParams } from './file-upload-setting-params';
 
 const logger = loggerFactory(
   'growi:routes:apiv3:app-settings:file-upload-setting',
 );
 
 const router = express.Router();
-
-type BaseResponseParams = {
-  fileUploadType: string;
-};
-
-type GcsResponseParams = BaseResponseParams & {
-  gcsApiKeyJsonPath?: string;
-  gcsBucket?: string;
-  gcsUploadNamespace?: string;
-  gcsReferenceFileWithRelayMode?: boolean;
-};
-
-type AwsResponseParams = BaseResponseParams & {
-  s3Region?: string;
-  s3CustomEndpoint?: string;
-  s3Bucket?: string;
-  s3AccessKeyId?: string;
-  s3ReferenceFileWithRelayMode?: boolean;
-};
-
-type AzureResponseParams = BaseResponseParams & {
-  azureTenantId?: string;
-  azureClientId?: string;
-  azureClientSecret?: string;
-  azureStorageAccountName?: string;
-  azureStorageContainerName?: string;
-  azureReferenceFileWithRelayMode?: boolean;
-};
-
-type ResponseParams =
-  | BaseResponseParams
-  | GcsResponseParams
-  | AwsResponseParams
-  | AzureResponseParams;
 
 const validator = {
   fileUploadSetting: [
@@ -289,58 +256,11 @@ export const setup = (crowi: Crowi): Router => {
         await crowi.setUpFileUpload(true);
         crowi.fileUploaderSwitchService.publishUpdatedMessage();
 
-        let responseParams: ResponseParams = {
-          fileUploadType: configManager.getConfig('app:fileUploadType'),
-        };
-
-        if (fileUploadType === 'gcs') {
-          responseParams = {
-            fileUploadType: configManager.getConfig('app:fileUploadType'),
-            gcsApiKeyJsonPath: configManager.getConfig('gcs:apiKeyJsonPath'),
-            gcsBucket: configManager.getConfig('gcs:bucket'),
-            gcsUploadNamespace: configManager.getConfig('gcs:uploadNamespace'),
-            gcsReferenceFileWithRelayMode: configManager.getConfig(
-              'gcs:referenceFileWithRelayMode',
-            ),
-          };
-        }
-
-        if (fileUploadType === 'aws') {
-          responseParams = {
-            fileUploadType: configManager.getConfig('app:fileUploadType'),
-            s3Region: configManager.getConfig('aws:s3Region'),
-            s3CustomEndpoint: configManager.getConfig('aws:s3CustomEndpoint'),
-            s3Bucket: configManager.getConfig('aws:s3Bucket'),
-            s3AccessKeyId: configManager.getConfig('aws:s3AccessKeyId'),
-            s3ReferenceFileWithRelayMode: configManager.getConfig(
-              'aws:referenceFileWithRelayMode',
-            ),
-          };
-        }
-
-        if (fileUploadType === 'azure') {
-          responseParams = {
-            fileUploadType: configManager.getConfig('app:fileUploadType'),
-            azureTenantId: configManager.getConfig('azure:tenantId'),
-            azureClientId: configManager.getConfig('azure:clientId'),
-            azureClientSecret: configManager.getConfig('azure:clientSecret'),
-            azureStorageAccountName: configManager.getConfig(
-              'azure:storageAccountName',
-            ),
-            azureStorageContainerName: configManager.getConfig(
-              'azure:storageContainerName',
-            ),
-            azureReferenceFileWithRelayMode: configManager.getConfig(
-              'azure:referenceFileWithRelayMode',
-            ),
-          };
-        }
-
         const parameters = {
           action: SupportedAction.ACTION_ADMIN_FILE_UPLOAD_CONFIG_UPDATE,
         };
         activityEvent.emit('update', res.locals.activity._id, parameters);
-        return res.apiv3({ responseParams });
+        return res.apiv3({ responseParams: getFileUploadSettingParams() });
       } catch (err) {
         const msg = 'Error occurred in retrieving file upload configurations';
         logger.error('Error', err);

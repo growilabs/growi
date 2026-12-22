@@ -91,6 +91,7 @@ describe('file-upload-setting route', () => {
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     vi.clearAllMocks();
   });
 
@@ -221,6 +222,27 @@ describe('file-upload-setting route', () => {
       expect(configManager.getConfig('azure:clientSecret')).toBe(newSecret);
       expect(response.body.responseParams.fileUploadType).toBe('azure');
     });
+  });
+
+  it.each([
+    ['gcs', 'gcsBucket', 'GCS_BUCKET', 'envGcsBucket'],
+    [
+      'azure',
+      'azureStorageAccountName',
+      'AZURE_STORAGE_ACCOUNT_NAME',
+      'envAzureStorageAccountName',
+    ],
+  ])('answers a save of %s with the database value and the environment variable apart', async (fileUploadType, field, envVar, envField) => {
+    vi.stubEnv(envVar, 'from-env');
+    await configManager.loadConfigs();
+
+    const response = await request(app)
+      .put('/')
+      .send({ fileUploadType, [field]: '' })
+      .expect(200);
+
+    expect(response.body.responseParams).not.toHaveProperty(field);
+    expect(response.body.responseParams[envField]).toBe('from-env');
   });
 
   describe.each([

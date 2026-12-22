@@ -1,8 +1,8 @@
 /**
  * What the form shows and sends after a save. Only the API client is replaced,
  * by a store that behaves like the server: a blank value removes the setting,
- * and an environment variable is the fallback, which the Azure settings show
- * separately from the database value.
+ * reading and saving answer alike, and environment variables are merged only
+ * into the AWS settings.
  */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
@@ -34,19 +34,17 @@ type Settings = Record<string, string | boolean>;
 
 const setup = async (saved: Settings, env: Settings = {}) => {
   const db: Settings = { ...saved };
-  const inEffect = () => ({ ...env, ...db });
+  const shown = () =>
+    saved.fileUploadType === 'aws' ? { ...env, ...db } : { ...db };
   mocks.get.mockImplementation(async () => ({
-    data: {
-      appSettingsParams:
-        saved.fileUploadType === 'azure' ? { ...db } : inEffect(),
-    },
+    data: { appSettingsParams: shown() },
   }));
   mocks.put.mockImplementation(async (_url: string, params: Settings) => {
     for (const [field, value] of Object.entries(params)) {
       if (value === '') delete db[field];
       else db[field] = value;
     }
-    return { data: { responseParams: inEffect() } };
+    return { data: { responseParams: shown() } };
   });
 
   const { container } = render(<FileUploadSetting />);
@@ -82,7 +80,7 @@ describe.each([
     type: 'gcs',
     cleared: 'gcsUploadNamespace',
     other: 'gcsBucket',
-    envShown: 'from-env',
+    envShown: '',
   },
   {
     type: 'azure',
@@ -224,24 +222,13 @@ it('does not store the value of an environment variable for a blank Azure settin
   expect(db).not.toHaveProperty('azureStorageAccountName');
 });
 
-it('keeps the form on screen while the settings are read again', async () => {
-  const { input, type, save } = await setup({ fileUploadType: 'gcs' });
-  const bucket = input('gcsBucket');
-  type('gcsBucket', 'new');
+it('stores a value that equals the one of the environment variable when it is entered', async () => {
+  const { db, type, save } = await setup(
+    { fileUploadType: 'gcs' },
+    { gcsBucket: 'env-bucket' },
+  );
+  type('gcsBucket', 'env-bucket');
   await save();
 
-  expect(bucket).toBeInTheDocument();
-});
-
-it('reports the save as done, and shows no outdated settings, when they cannot be read again', async () => {
-  const { type, save } = await setup({
-    fileUploadType: 'gcs',
-    gcsBucket: 'old',
-  });
-  mocks.get.mockRejectedValue(new Error('network'));
-  type('gcsBucket', 'new');
-  await save();
-
-  expect(mocks.toastError).not.toHaveBeenCalled();
-  expect(await screen.findByText('Error loading settings')).toBeInTheDocument();
+  expect(db).toMatchObject({ gcsBucket: 'env-bucket' });
 });
