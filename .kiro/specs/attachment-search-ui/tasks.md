@@ -1,316 +1,313 @@
 # Implementation Plan
 
-> 本 spec (`attachment-search-ui`) は上流 `attachment-search-indexing` が提供する DTO (`IPageWithSearchMeta.attachmentHits[]`, `IAttachmentHit`, `ISnippetSegment`, `ExtractionOutcome`)、apiv3 エンドポイント、Config キー、Socket.io イベント、SSR prop `searchConfig.isAttachmentFullTextSearchEnabled` を**消費するだけ**の client 側 UI 統合である。サーバ実装は一切行わない。
->
-> Boundary 原則: 各タスクは `_Boundary:_` で示された単一責務境界の内側で完結する。既存コンポーネント (`SearchPage.tsx` / `SearchResultList.tsx` / `SearchResultContent.tsx` / `PageAttachmentList.tsx` / `ElasticsearchManagement.tsx`) への optional prop 注入と conditional render は明示的な integration タスクに分離する。
+> **並行して進めるときの取り決め**
+> - 文言のファイル (5 言語の `translation.json` / `admin.json`) と `i18next.config.ts` は 1.4 だけが変える。後のタスクは 1.4 で足したキーを使い、これらのファイルを変えない。キーが足りなければ 1.4 に戻って足す
+> - feature module の入口 (`features/search-attachments/client/index.ts`) に外へ出す名前を足すのは、組み立てのタスク (6.1、6.2、7.2、8.4) だけである。それより前のタスクのテストは、入口を通さずにファイルを直接読み込む
 
-## 1. Foundation: 機能ゲートと共有 UI 型の土台整備
+- [ ] 1. 土台: 共有の定数、機能の判定、型と画面の状態、文言
+- [ ] 1.1 1 ページあたりの添付ヒットの上限を、サーバと画面が読む共有の型の置き場所へ移す
+  - 上限の値と意味は変えず、サーバの query のファイルは共有の置き場所から読んで再び外に出す。サーバ側のほかの読み手は書き換えない
+  - 上流 spec の design.md の、上限の定数の置き場所の記述を新しい場所に合わせる
+  - 画面のコードから上限の値を読めて、上流の既存のテスト (`attachment-search-permission.integ.ts` を含む) が変更なしに通る
+  - _Requirements: 1.4_
+  - _Boundary: search-attachments interfaces, build-attachments-by-page-ids-query, attachment-search-indexing design.md_
 
-- [ ] 1. 機能ゲートと共有 UI 型の土台整備
-- [ ] 1.1 UI 消費用 view 型と snippet 描画契約を定義する
-  - 共有 props base 型 `AttachmentHitViewProps` (添付 ID / ファイル名 / MIME / ファイルサイズ / pageNumber / label / snippet / score / viewerHref) を feature module の interfaces 配下に宣言する
-  - `SnippetSegment` 型 (text / highlighted の 2 フィールド) を同モジュールに宣言し、上流 `ISnippetSegment` からの射影であることをコメントで明記する
-  - 射影ユーティリティ (上流 `IAttachmentHit` → `AttachmentHitViewProps` および既存添付ビューアルーティング規約に基づく `viewerHref` 合成) を pure function として抽出する
-  - Observable: `apps/app/src/features/search-attachments/interfaces/` 配下に view 型ファイルと射影関数ファイルが存在し、型が `readonly` で宣言され、unit テストで射影関数が境界値 (`pageNumber=null` / `label=null` / 空 snippet) を正しく扱うことを示す
-  - _Requirements: 1.2, 2.2_
-  - _Boundary: features/search-attachments/interfaces_
+- [ ] 1.2 (P) 機能が有効かどうかを、検索結果画面と添付ファイル一覧が読めるようにする
+  - 既存のサーバの設定の atom と同じ場所に、既定が無効の atom を足す
+  - 基本レイアウトのページの hydrate で、SSR prop の値 (無いときは無効) を入れる
+  - SSR prop が有効なら atom が有効になり、SSR prop が無い経路では無効のままであることをテストで確かめる
+  - _Requirements: 3.5, 4.1, 4.4_
+  - _Boundary: server-configurations, basic-layout-page hydrate_
 
-- [ ] 1.2 (P) SSR hydrated 機能ゲート atom を states/server-configurations 配下に追加する
-  - `isAttachmentFullTextSearchEnabledAtom` を `~/states/server-configurations/is-attachment-full-text-search-enabled-atom.ts` に default `false` で宣言する
-  - feature module の stores 配下には**置かない** (basic-layout → feature の逆依存回避、既存 `isSearchServiceConfiguredAtom` と同列扱い)
-  - atom 定義と既存 server configurations の index barrel への re-export を整合させる
-  - Observable: atom import テストで default 値が `false` であること、`useAtomValue` 経由で同期的に boolean を取得できることを示す
-  - _Requirements: 3.5, 4.4, 6.3, 7.2_
-  - _Boundary: states/server-configurations_
+- [ ] 1.3 (P) feature module の画面側の入口、共通の型、画面の状態の atom を用意する
+  - 検索の対象 (「すべて」「ページのみ」「添付ファイルのみ」)、1 ページ分の添付ヒットを取るための文脈、取得の状態 (取得中・取得済み・失敗・使えない)、添付ファイルごとにまとめた一致の型を定める
+  - プレビューのページ・開くタブ・先頭に出す添付ファイルを持つ atom と、モーダルに出すページと先頭に出す添付ファイルを持つ atom (null で閉じる) を置く
+  - 入口のファイルを空の状態で置き、サーバ専用のモジュールを読み込まない
+  - 型の検査が通り、2 つの atom の初期値が null である
+  - _Requirements: 1.3, 1.6, 1.8, 1.9, 2.8, 2.9, 3.2_
+  - _Boundary: search-attachments client index, interfaces, states_
 
-- [ ] 1.3 基本レイアウトの hydrate 層に `isAttachmentFullTextSearchEnabled` 注入を追加する
-  - `apps/app/src/pages/basic-layout-page/hydrate.ts` に `searchConfig?.isAttachmentFullTextSearchEnabled ?? false` の正規化ロジックを追加し atom に注入する (Open Question #11 の missing 正規化に対応)
-  - error page / maintenance page / storybook fixtures 等で SSR prop が欠落するケースでも `undefined` ではなく `false` で初期化されることを保証する
-  - 既存 `isSearchServiceConfiguredAtom` 等と同じ hydrate 経路を踏襲する
-  - Observable: jest/vitest で `searchConfig` に当該フィールドがないケースでも atom が `false` に hydrate されることを検証する
-  - _Requirements: 3.5, 4.4, 6.3, 7.2_
-  - _Depends: 1.2_
-  - _Boundary: pages/basic-layout-page/hydrate_
+- [ ] 1.4 (P) 追加する画面の文言を 5 言語で用意する
+  - 検索結果画面 (検索の対象、添付の一致、「N件以上」、取得中・失敗・再試行、ファイル名だけの一致、スライドとシートの位置の表し方)、再抽出 (成功、結果の種類ごと、エラーのコードごと)、管理画面 (設定、環境変数での固定、保存されなかった旨、案内、作り直しの選択と進み具合と進行中と失敗、失敗の表と理由コード) の文言を、translation と admin の 2 つの namespace に足す
+  - 「N件以上」は言語ごとに design.md の「見た目の決定」の表の形にする
+  - 実行時に組み立てるキー (再抽出の結果の種類、エラーのコード、抽出の失敗の理由コード) を、i18n の検査が使われていないと数えないように、`i18next.config.ts` の保持する型の一覧に 1 つずつ足す
+  - 足したキーが 5 言語すべてにそろっている。i18n の検査 (`lint:i18n`) は、キーを使うコードがそろう 9.5 で通す
+  - _Requirements: 1.4, 1.5, 2.7, 3.1, 4.2, 4.3, 5.2, 5.5, 5.6, 6.4, 6.5, 7.1_
+  - _Boundary: locales, i18next.config_
 
-- [ ] 1.4 (P) 機能ゲート hook を実装する
-  - `use-search-attachments-enabled` hook が `isAttachmentFullTextSearchEnabledAtom` を `useAtomValue` で同期的に読み boolean を返すだけの薄いラッパとして実装する
-  - admin config API への依存を持たず、非 admin ユーザ環境でも 403 を発生させない構造にする
-  - Observable: hook のテストで atom=false のとき false、atom=true のとき true を同期的に返すこと、loading 状態を持たないことを確認する
-  - _Requirements: 3.5, 4.4_
-  - _Depends: 1.2_
-  - _Boundary: features/search-attachments/client/services_
+- [ ] 2. 純粋関数: 組の作り方、数え方、添付だけの検索のまとまり、表示の形、作り直しの状態、設定の欄
+- [ ] 2.1 (P) 読み込んだまとまりのページを、添付ヒットを取る 20 ページの組に分ける
+  - まとまりごとに先頭から 20 件ずつ区切り、前のまとまりに出たページは後のまとまりで数えない
+  - 50 件のまとまりが 20・20・10 になり、2 つ目のまとまりを足しても 1 つ目の組が変わらず、重複するページが前の組だけに属することを単体テストで確かめる
+  - _Requirements: 1.6, 1.7, 2.9_
+  - _Boundary: group-page-ids-for-attachment-hits_
 
-- [ ] 1.5 (P) ファセット state 用の feature-local Jotai atom を追加する
-  - `activeFacetAtom` (型 `'all' | 'pages' | 'attachments'`、default `'all'`) を feature module の stores 配下に宣言する
-  - これは純粋な UI state であり server configuration ではないため、server-configurations 配下には**置かない**
-  - Observable: atom の初期値が `'all'` であること、`useAtom` で値変更がフィーチャー横断で共有されることを unit test で示す
-  - _Requirements: 3.2_
-  - _Boundary: features/search-attachments/client/stores_
+- [ ] 2.2 (P) 添付ヒットを添付ファイルごとにまとめ、数と「以上」とピン留めを決める
+  - 同じ添付ファイルの複数の一致箇所を 1 件にし、最初 (点数が最も高い) の箇所を代表にする。並びはサーバの順
+  - 受け取った添付ヒットが上限に達していれば「以上」とする。ピン留めした添付ファイルを先頭に移し、無ければ先頭に足して数に含める
+  - 「添付ファイルのみ」の結果の項目から、添付ファイルごとの行を親ページ付きで作る。添付ヒットの無い項目は行を作らない
+  - 3 か所が 1 件になる、上限 5 件ちょうどで「以上」・4 件で「以上」でない、1 つの添付ファイルの 5 か所で数が 1 かつ「以上」、ピン留めが先頭・無ければ足される、行の順、を単体テストで確かめる
+  - _Requirements: 1.2, 1.4, 1.5, 2.1, 2.4, 2.9_
+  - _Boundary: summarize-attachment-hits, to-attachment-rows_
+  - _Depends: 1.3_
 
-- [ ] 1.6 (P) snippet 描画の XSS-safe 共通コンポーネントを抽出する
-  - `SnippetSegment[]` を受け取り React text node + `<mark>` 要素として描画する小さな presentational component (または pure function) を定義する
-  - `dangerouslySetInnerHTML` を使用しないことを実装レベルで保証する
-  - 上流の highlight escape 契約が変化した場合のテストフックを担う
-  - Observable: unit test で `<script>alert(1)</script>` を含む `seg.text` を描画してもレンダリング DOM 内に script / img 要素が生成されないこと、`highlighted=true` な segment のみ `<mark>` 配下にレンダリングされることを検証する
-  - _Requirements: 1.2, 2.2_
-  - _Boundary: features/search-attachments/client/components/SearchPage_
+- [ ] 2.3 (P) 「添付ファイルのみ」の無限読み込みのキーと、まとまりの統合を作る
+  - 検索語が空ならキーを作らず、前のまとまりの一致の数が 1 回に読む件数に満たなければ終わりとする
+  - まとまりを 1 つの一覧にし、空かどうかと終わりかどうかを返す。件数が無い (null) ことで最初のまとまりで終わりと判定しない。重複するページを 1 つにする
+  - これらの判定を単体テストで確かめる
+  - _Requirements: 1.5, 3.4_
+  - _Boundary: attachment-search-infinite-key, merge-infinite-attachment-search-result_
 
-- [ ] 1.7 (P) i18n 文言キー (`attachment_full_text_search.*` namespace) を ja / en 両言語で追加する
-  - ファセットタブラベル (全体 / ページ / 添付ファイル)、サブエントリ / カードの見出し、再抽出 toast (success / serviceUnreachable / timeout / serviceBusy / unsupported / tooLarge / failed の 7 種)、admin 設定ガイダンス、token 入力プレースホルダ ("設定済み (値は表示されません)")、token 削除ボタン、allowlist エラー (`invalid_extractor_uri`)、失敗ログテーブル列ヘッダ、"追加読み込み" ボタン (slot B 誘導) を網羅する
-  - 既存 i18n ディレクトリの namespace 分割方針に従う
-  - Observable: ja / en の翻訳 JSON に全キーが存在し、`i18next.t()` がすべてのキーで missing を返さないことを snapshot test で確認する
-  - _Requirements: 3.1, 4.2, 4.3, 5.2, 5.3, 7.1_
-  - _Boundary: i18n resources_
+- [ ] 2.4 (P) 添付の一致の表示に使う、位置・形式のアイコン・ファイル名の分け方を作る
+  - 位置は、PDF はページ番号、スライドは番号、表計算はシート名で表す。翻訳はせず、文言のキーと差し込む値を返す (表示の部品が翻訳する)。それ以外の形式と位置が無いときは何も返さない
+  - MIME から 6 種類のアイコンを選び、分からない MIME は「その他」にする。ファイル名を拡張子の前と拡張子に分ける
+  - 形式ごとの出力、位置が無いとき、拡張子の無い名前とドットで始まる名前を単体テストで確かめる
+  - _Requirements: 1.5, 2.2_
+  - _Boundary: format-attachment-hit-location, file-format-icon, split-file-name_
 
-## 2. 検索結果左ペイン (Page 集約 + 添付サブエントリ)
+- [ ] 2.5 (P) 添付を含む作り直しの状態の移り方を作る
+  - design.md の Flow 4 の移り方をすべて実装する。この画面で始めていない作り直しの添付の段階の進み具合を受けたら、添付の段階に移る
+  - ページの段階の失敗と、その後に届く添付の段階の失敗は通知しない印を持たせる
+  - Flow 4 の各移り方、ページの段階の失敗の後に通知しないこと、409 の後に終わりのイベントで待機に戻ること、外から始まった作り直しの進み具合で実行中になることを単体テストで確かめる
+  - _Requirements: 6.2, 6.4, 6.5_
+  - _Boundary: attachment-rebuild-state_
 
-- [ ] 2. 検索結果左ペイン (Page 集約 + 添付サブエントリ)
-- [ ] 2.1 `AttachmentSubEntry` コンポーネントを実装する
-  - Page カード内に「この添付にもマッチ」サブエントリを表示する。添付ファイル名 / ファイル形式アイコン (MIME ベース) / `label` / マッチスニペットを含める
-  - 複数ヒット時は `[...hits].sort((a, b) => b.score - a.score)` で score 降順に並べ替えた**先頭 1 件のみ展開**、残りはアコーディオン折りたたみにする (配列順非依存の明示契約)
-  - `hits.length === 0` のとき `null` を返す防御的分岐を入れる
-  - snippet は Task 1.6 の XSS-safe コンポーネントで描画する
-  - クリック時に `onHitClick(attachmentId)` を呼び出す
-  - 折りたたみ切替は `aria-expanded` / `aria-controls` を付与する
-  - Observable: component test で単独ヒット / 複数ヒット (2 件目以降が collapsed) / ヒットなし (null 返却) / score 降順確認の 4 ケース、および XSS payload 描画が text node 化されることを確認する
-  - _Requirements: 1.2, 1.3, 1.4, 1.5_
-  - _Boundary: features/search-attachments/client/components/SearchPage/AttachmentSubEntry_
+- [ ] 2.6 (P) 管理画面の設定の欄の検証、送る内容、案内の判定を作る
+  - URI は空か http/https の URL、時間切れは 1000〜600000 の整数、大きさの上限は 1〜524288000 の整数であることを確かめる
+  - トークンの入力欄が空なら送る内容にトークンを入れず、URI が空なら null を送る
+  - 保存前の URI が空で、保存した URI が空でないときだけ作り直しの案内を出すと判定する
+  - 範囲の境目、トークンを含めないこと、URI の空が null になること、案内の判定を単体テストで確かめる
+  - _Requirements: 5.2, 5.3, 5.5_
+  - _Boundary: attachment-search-config-form_
 
-- [ ] 2.2 (P) ファセットタブコンポーネント `SearchResultFacetTabs` を実装する
-  - 「全体 / ページ / 添付ファイル」3 択タブを `role="tablist"` / `aria-selected` 付きで表示する
-  - `use-search-attachments-enabled` が false を返すとき `null` を返す (Req 3.5)
-  - タブクリック時に `activeFacetAtom` を即時更新する
-  - キーボードナビゲーション (`ArrowLeft` / `ArrowRight`) に対応する
-  - Observable: component test で enabled=false 時に null、enabled=true 時にタブ描画 + クリックで atom 更新 + キーボード操作でアクティブ切替が反映されることを検証する
-  - _Requirements: 3.1, 3.2, 3.5_
-  - _Depends: 1.4, 1.5_
-  - _Boundary: features/search-attachments/client/components/SearchPage/SearchResultFacetTabs_
+- [ ] 3. サーバの値を取る hook
+- [ ] 3.1 (P) 1 ページ分の添付ヒットの状態を返す hook を作る
+  - ページの組を文脈から引き、無ければ「使えない」にする。組ごとに 1 回だけ要求し、そのページの添付ヒットを返す
+  - 503 の `feature_disabled` は「使えない」、それ以外のエラーは「失敗」にし、再試行でその組を取り直す。自動の再試行、フォーカスや再接続での取り直し、古い値の取り直しはしない
+  - 検索語はページ検索に送るものをそのまま渡す (この API は decode しない)
+  - 同じ組の 2 行で要求が 1 回、500 で失敗になり再試行で取り直す、503 で「使えない」、検索語を変えると前の応答を使わない、をテストで確かめる
+  - _Requirements: 1.6, 1.7, 1.8, 1.9, 2.6, 2.7, 3.3_
+  - _Boundary: use-attachment-hits_
+  - _Depends: 1.3_
 
-- [ ] 2.3 既存 `SearchResultList.tsx` に添付サブエントリを統合する (integration)
-  - Page カードレンダリング関数内で `page.attachmentHits?.length > 0` のとき `AttachmentSubEntry` を差し込む
-  - 添付のみヒットのページも Page カードとして含まれるよう既存レンダリング条件を維持・調整する (Req 1.5)
-  - 添付サブエントリクリックで既存の選択ページ state を更新し、右ペイン切替経路に値を渡す
-  - 機能無効時 (atom=false) は差分ゼロ (既存挙動完全一致) になることを保証する
-  - Observable: integration test で検索応答に `attachmentHits` を含む page と含まない page を混在させ、前者のみ SubEntry が render され、クリックで選択 state が更新されることを確認する
-  - _Requirements: 1.1, 1.2, 1.3, 1.5_
-  - _Depends: 2.1_
-  - _Boundary: features/search/client/components/SearchPage/SearchResultList (既存拡張)_
+- [ ] 3.2 (P) 「添付ファイルのみ」の検索を無限に読み込む hook を作る
+  - 添付だけを対象にした検索に、検索語を 1 回 encode して渡す。1 回に読む件数は呼び手が 200 以下にしたもの
+  - 結果が不完全だった応答は例外にし、そのまとまりを保存させない
+  - 不完全なまとまりがエラーになって読み直しで取り直されること、検索語が 1 回だけ encode されて届くことをテストで確かめる
+  - _Requirements: 1.5, 3.4_
+  - _Boundary: use-swrinf-attachment-search_
+  - _Depends: 2.3_
 
-## 3. 検索結果右ペイン (添付ヒットカード)
-
-- [ ] 3. 検索結果右ペイン (添付ヒットカード)
-- [ ] 3.1 `AttachmentHitCard` コンポーネントを実装する
-  - 右ペインプレビュー最上部にカードを描画し、添付ファイル名 / ファイル形式アイコン / ファイルサイズ / `label` / マッチスニペット / 添付本体を開くリンク (`viewerHref`) を含める
-  - `hits.length === 0` のとき `null` を返す二重防御
-  - 複数ヒット時は `score desc` で sort し最上位を展開、残りは折りたたみ切替ボタン
-  - snippet は Task 1.6 の XSS-safe コンポーネントで描画する
-  - `viewerHref` クリックは既存添付ビューア遷移に委譲する (新規タブ判定は既存 Link コンポーネントに任せる)
-  - Observable: component test で単独ヒット / 複数ヒット折りたたみ / ヒットなし null / viewerHref クリックで既存ビューア遷移 API が呼ばれること、XSS payload が text node 化されることを確認する
-  - _Requirements: 2.1, 2.2, 2.3, 2.4, 2.5_
-  - _Boundary: features/search-attachments/client/components/SearchPage/AttachmentHitCard_
-
-- [ ] 3.2 既存 `SearchResultContent.tsx` に添付ヒットカードを統合する (integration)
-  - 選択ページに `attachmentHits` がある場合のみプレビュー最上部に `AttachmentHitCard` を render する
-  - 選択ページに添付ヒットなし / 機能無効時は既存プレビュー描画と完全一致する
-  - `IAttachmentHit` → `AttachmentHitViewProps` への射影 (Task 1.1) をこの境界で 1 度だけ行い、子コンポーネントには view 型のみを渡す
-  - Observable: integration test で `attachmentHits` 持ちページ選択時にカードが最上部に描画、未持ちページ選択時に非描画、機能 OFF 時にも非描画であることを確認する
-  - _Requirements: 2.1, 2.5_
-  - _Depends: 3.1, 1.1_
-  - _Boundary: features/search/client/components/SearchPage/SearchResultContent (既存拡張)_
-
-## 4. 検索結果ファセット統合と二段階検索 UX
-
-- [ ] 4. 検索結果ファセット統合と二段階検索 UX
-- [ ] 4.1 既存 `SearchPage.tsx` にファセットタブと facet クエリ反映を統合する (integration)
-  - 検索結果ヘッダ近傍に `SearchResultFacetTabs` を配置する
-  - `activeFacet` を既存検索 SWR の query key に反映し、上流 apiv3 `/search` の `facet` パラメータ (`all` / `pages` / `attachments`) に渡す
-  - facet 値変更時に SWR が自動 revalidate されることを確認する
-  - 機能無効時はタブ非表示かつ既存 query (facet なし) に完全一致する
-  - Observable: integration test で facet 変更のたびに fetch URL が `facet=` 付きで更新されること、機能 OFF 時は facet パラメータが付与されないことを確認する
-  - _Requirements: 3.1, 3.2, 3.3, 3.4, 3.5_
-  - _Depends: 2.2_
-  - _Boundary: features/search/client/components/SearchPage/SearchPage (既存拡張)_
-
-- [ ] 4.2 `facet=attachments` primary の `primaryResultIncomplete` 対応「追加読み込み」ボタンを実装する
-  - 検索応答に `primaryResultIncomplete: true` が含まれる場合、結果リスト末尾に「検索結果が不足しています。追加読み込み」ボタンを描画し、クリックで `nextCursor` を使った次ページ取得を既存 SWR pagination 経路で発火する (auto retry は行わない)
-  - `primaryResultIncomplete` が true でない / facet=attachments でないときはボタンを描画しない
-  - Observable: integration test で `primaryResultIncomplete=true` のモック応答でボタンが表示され、クリックで cursor 付き次ページ fetch が走ること、false では表示されないことを確認する
-  - _Requirements: 3.4_
-  - _Depends: 4.1_
-  - _Boundary: features/search-attachments/client/components/SearchPage_
-
-- [ ] 4.3 `facet=all` の slot B 優先モード誘導 UX を実装する
-  - `facet=all` で 1 ページ目の primary と secondary 交差が少ない (ヒットドロップ有) 状態を検知し、"snippet のみの hit を見落としている可能性があるため添付ファイル ファセットに切り替えますか?" のガイダンス UI を結果ヘッダ近傍に表示する (i18n 文言は Task 1.7 で追加済み)
-  - クリックで `activeFacetAtom` を `'attachments'` に更新する
-  - 検知ロジックは design に従い primary / secondary の pageId 集合差分を使う pure function として抽出する
-  - Observable: unit test で差分ありケースにガイダンスが出、ボタンで facet 切替が走ること、差分なしケースで非表示を確認する
-  - _Requirements: 3.4_
-  - _Depends: 4.1_
-  - _Boundary: features/search-attachments/client/components/SearchPage_
-
-- [ ] 4.4 secondary endpoint (GET /search/attachments) client 統合と progressive enrichment を実装する
-  - primary 描画完了後に `GET /_api/v3/search/attachments?q=...&pageIds=...` を SWR で呼び出し、secondary 応答で既存検索結果の `attachmentHits` を進行的に埋め込む
-  - primary が facet=pages のときは secondary を呼ばない (上流契約と整合)
-  - secondary fetch 失敗時は primary 表示を阻害しない (fallback silent)
-  - Observable: integration test で primary paint 完了後に secondary fetch が 1 回走り、応答到着後に該当 page カードの SubEntry / HitCard が追加描画されること、失敗時に primary が維持されることを確認する
-  - _Requirements: 1.2, 2.1_
-  - _Depends: 4.1_
-  - _Boundary: features/search-attachments/client/services_
-
-## 5. 添付ファイル一覧モーダルの再抽出 UI
-
-- [ ] 5. 添付ファイル一覧モーダルの再抽出 UI
-- [ ] 5.1 (P) 再抽出 SWR mutation hook を実装する
-  - `use-attachment-reextract` hook が `POST /_api/v3/attachments/:id/reextract` を `useSWRMutation` パターンで呼び出し、`{ ok, outcome: ExtractionOutcome }` を返す trigger を提供する
-  - 成功時に関連する attachment list SWR キー (`/_api/v3/attachment/list?pageId=...`) を `mutate` する
-  - `isMutating` 状態を expose する
-  - Observable: hook の unit test で成功系 (outcome.kind=success) で SWR key mutate が呼ばれること、各失敗系 kind (`serviceUnreachable` / `timeout` / `serviceBusy` / `unsupported` / `tooLarge` / `failed`) で outcome が propagate されることを確認する
+- [ ] 3.3 (P) 添付 1 件を再抽出し、結果を種類とコードに直す hook を作る
+  - 200 の応答は抽出の結果の種類で、エラーは 404・429 (本文にコードが無い)・500・503 のコードで返す。分からないものは「不明」にする
+  - 実行中かどうかを返す
+  - 種類とコードの読み替えをテストで確かめる
   - _Requirements: 4.2, 4.3_
-  - _Boundary: features/search-attachments/client/services_
+  - _Boundary: use-attachment-reextract_
 
-- [ ] 5.2 `ReextractButton` コンポーネントを実装する
-  - 行アクションとして再抽出ボタンを描画する
-  - `use-search-attachments-enabled` が false を返すとき `null` (Req 4.4)
-  - クリックで Task 5.1 の hook を trigger し、処理中は button disabled + spinner + `aria-busy` (連打防止)
-  - 成功時に success toast (i18n)、失敗時に `outcome.kind` に応じた toast (`serviceUnreachable` / `timeout` / `serviceBusy` / `unsupported` / `tooLarge` / `failed` の 6 分岐 + `failed` は `message` を併記)
-  - Observable: component test で 機能 OFF 時に null、クリックで hook trigger、各 outcome kind が対応 i18n キーで toast 発火することを確認する
-  - _Requirements: 4.1, 4.2, 4.3, 4.4_
-  - _Depends: 1.4, 5.1_
-  - _Boundary: features/search-attachments/client/components/PageAttachment/ReextractButton_
+- [ ] 3.4 (P) 管理画面の設定と抽出の失敗を取る hook を作る
+  - 設定を取り、保存したら取り直す。環境変数で固定されているかと、機能が有効かどうかも返す
+  - 抽出の失敗の件数と最近の項目を取る。フォーカスでは取り直さない
+  - 保存の後に取り直されることと、取得の失敗がエラーとして返ることをテストで確かめる
+  - _Requirements: 5.1, 5.6, 6.3, 7.1, 7.2, 7.3_
+  - _Boundary: use-swrx-attachment-search-config, use-swrx-attachment-extraction-failures_
 
-- [ ] 5.3 既存 `PageAttachmentList.tsx` に `ReextractButton` を統合する (integration)
-  - `@growi/ui` の `Attachment` 行コンポーネントに既存 `onAttachmentDeleteClicked` と同パターンで `ReextractButton` を行アクションとして注入する
-  - 機能無効時 (`ReextractButton` が null 返却) で既存モーダル表示は導入前と完全一致する
-  - Observable: integration test で機能 ON 時に各行に再抽出ボタンが描画、OFF 時に行アクション構造が既存と完全一致することを snapshot 比較で確認する
+- [ ] 3.5 (P) 添付を含む作り直しを始め、管理者用の socket の通知で状態を進める hook を作る
+  - 添付も含める作り直しを要求し、409 は進行中として警告を出す。ページと添付の段階の 5 つの通知を受け、外れるときに受けるのをやめる
+  - 実行中かどうかを返す (要求中、ページの段階、添付の段階、ほかで進行中)
+  - 添付の段階の失敗で 1 回だけ通知し、ページの段階の失敗では通知しないことをテストで確かめる
+  - _Requirements: 6.2, 6.4, 6.5_
+  - _Boundary: use-attachment-rebuild_
+  - _Depends: 1.4, 2.5_
+
+- [ ] 4. 既存部品の差し込み口
+- [ ] 4.1 (P) 一覧の行の抜粋の横に、外から要素を置ける口を足す
+  - 行の部品に、抜粋の右に置く要素をページから作る関数を受け取れるようにする。渡されたときは抜粋の欄の高さを 2 行分に固定する
+  - 一覧の部品はその関数を各行にそのまま渡す
+  - 渡さないときは今と同じ DOM になって既存のテストが通り、渡すと抜粋の右に要素が出て抜粋の欄が 2 行分の高さになることをテストで確かめる
+  - _Requirements: 1.2, 1.9_
+  - _Boundary: PageListItemL, SearchResultList_
+
+- [ ] 4.2 (P) プレビューの本文の入れ物を、外から包める口を足す
+  - 本文の入れ物を受け取って包んだ要素を返す関数を受け取り、パスの表示の下に描く。検索語の位置へのスクロールの参照は変えない
+  - 渡さないときは今と同じ DOM になり、既存のテストが通る
+  - _Requirements: 2.1_
+  - _Boundary: SearchResultContent_
+
+- [ ] 4.3 (P) 検索条件の欄の先頭に操作を置ける口と、並べ替えを選べなくする口を足す
+  - 操作の列の先頭に要素を置き、lg 未満ではその行を 1 行の幅いっぱいにしてほかの操作を次の行に送る
+  - 並べ替えを選べなくするときは、選ばれている並べ替えを変えずに「関連度順」を示して押せない状態にする
+  - 渡さないときは今と同じ表示になり、選べない状態で並べ替えを押せないことをテストで確かめる
+  - _Requirements: 3.1, 3.4_
+  - _Boundary: SearchControl, SortControl_
+
+- [ ] 4.4 検索結果画面の土台に、行の横・プレビューの本文・一覧の差し替えの口を足す
+  - 行の横の口を一覧へ、プレビューの本文の口を選んだページ付きでプレビューへ渡す。一覧の差し替えがあれば、無限読み込みの中で既存の一覧の代わりに描く (チェックボックスの選択はつながない)
+  - 無限読み込みの応答の型を、ページ検索の結果だけに限らないようにする
+  - 渡さないときは今と同じ表示で既存のテストが通る。行の横の口を渡しても、プレビューの切り替えとチェックボックスの操作でほかの行を描き直さないこと (`SearchPageBase.rerender.spec.tsx`) と、一覧の差し替えを渡すとそれが描かれることをテストで確かめる
+  - _Requirements: 1.5, 1.10, 2.1_
+  - _Boundary: SearchPageBase_
+  - _Depends: 4.1, 4.2_
+
+- [ ] 4.5 (P) 添付ファイルの行に、追加の操作ボタンを置ける口を足す
+  - 追加の操作を、ダウンロードと削除の前に出す
+  - 渡さないときは今と同じ表示になる
+  - _Requirements: 4.1_
+  - _Boundary: @growi/ui Attachment_
+
+- [ ] 5. 検索結果画面の feature の部品
+- [ ] 5.1 (P) 検索の対象を選ぶドロップダウンを作る
+  - 「検索対象: {選んでいる対象}」を出し、長い名前は省略する。キーボードで選べる
+  - 3 つから選ぶと選んだ値が呼び手に渡ることをテストで確かめる
+  - _Requirements: 3.1, 3.2_
+  - _Boundary: SearchTargetDropdown_
+  - _Depends: 1.3, 1.4_
+
+- [ ] 5.2 (P) 添付の一致 1 件の表示と、抜粋・ファイル名の部品を作る
+  - 抜粋は区間をテキストとして描き、一致した区間だけを強調する。HTML として描かない
+  - ファイル名は拡張子の前だけを省略する。1 件の表示には形式のアイコン、名前、位置、大きさ、新しいタブで添付を開く操作、抜粋 (無ければファイル名だけが一致した旨) を出す
+  - 抜粋に `<script>` や `<img onerror>` を含めても要素にならず、開く操作が添付の表示先を指すことをテストで確かめる
+  - _Requirements: 1.5, 2.2, 2.3_
+  - _Boundary: AttachmentHitItem, SnippetSegments, FileNameWithExtension_
+  - _Depends: 1.3, 1.4, 2.4_
+
+- [ ] 5.3 (P) 行の抜粋の横に出す、添付の一致ボタンを作る
+  - 取得中は押せない印、0 件と「使えない」は何も出さない、1 件以上は数 (上限に達したら「N件以上」) のボタンと名前の一覧の補助、失敗は再試行のボタンを出す
+  - lg 以上で押すと、プレビューでそのページの添付ファイルの一致を開く指示を書き、クリックを行に伝えてページを選ばせる。lg 未満ではモーダルを開く。再試行のクリックは行に伝えない
+  - 状態ごとの表示、「N件以上」の文言、lg 以上・未満の動き、再試行で行が選ばれないことをテストで確かめる
+  - _Requirements: 1.2, 1.3, 1.4, 1.8, 1.9, 2.8_
+  - _Boundary: AttachmentMatchButton_
+  - _Depends: 1.3, 1.4, 2.2, 3.1_
+
+- [ ] 5.4 プレビューの「本文」「添付ファイルの一致」のタブと、添付の一致の一覧を作る
+  - タブの有無と数は、取得した添付ヒットにピン留めを足した後の数で決める。取得中は印を付けて選べず、0 件は出さず、失敗は警告を付けて開くと理由と再試行を出す
+  - 開くタブは、プレビューの atom の指示が自分のページならそのタブ、違うページの指示なら無視して既定のタブにする。開くはずのタブが無ければ本文を出す。本文はタブを替えても外さず隠すだけにする
+  - 一覧はピン留めを先頭に、残りはサーバの順に 1 件ずつ出す
+  - 状態ごとのタブ、取得中のタブが選べないこと、0 件でタブが無いこと、失敗のタブの再試行、違うページの指示が無視されること、同じページのタブを替えてもピン留めが残ること、本文が外れないこと、ピン留めが先頭であることをテストで確かめる
+  - _Requirements: 2.1, 2.4, 2.5, 2.6, 2.7, 2.9_
+  - _Boundary: AttachmentPreviewTabs, AttachmentHitsPanel_
+  - _Depends: 2.2, 3.1, 5.2_
+
+- [ ] 5.5 lg 未満で添付の一致を見せるモーダルを作る
+  - 見出しは「添付ファイルの一致」と数、本文はページのパスと名前 (ページへのリンク) と、5.4 の添付の一致の一覧。ページの操作は置かない
+  - 数と並びはプレビューと同じく、ピン留めを足した後で決める
+  - ページのパスと名前と添付の一致が出て、ページの操作が無く、閉じると atom が空になることをテストで確かめる
+  - _Requirements: 2.8, 2.9_
+  - _Boundary: AttachmentHitsModal_
+  - _Depends: 3.1, 5.4_
+
+- [ ] 5.6 (P) 「添付ファイルのみ」の、添付ファイルごとの一覧を作る
+  - 行を、既存の一覧と同じく見えている行と前後 5 行だけ描く。行には形式のアイコン、拡張子を残した名前、位置と大きさ、抜粋 2 行、添付先のページのパスと名前を出す。チェックボックスとページの操作は無い
+  - lg 以上で行を押すと親ページを選び、プレビューで添付ファイルの一致をその添付ファイルを先頭にして開く指示を書く。lg 未満ではモーダルを開く。選ばれた添付ファイルの行を強調する
+  - 同じ添付ファイルの複数の箇所が 1 行でほかの箇所の数を出さないこと、ファイル名だけの一致の表示、チェックボックスが無いこと、lg 以上・未満の動きをテストで確かめる
+  - _Requirements: 1.5, 1.10, 2.9, 3.4_
+  - _Boundary: AttachmentResultList, AttachmentResultRow_
+  - _Depends: 1.4, 2.2, 2.4, 5.2_
+
+- [ ] 6. 検索結果画面の組み立て
+- [ ] 6.1 「すべて」と「ページのみ」を検索結果画面に組み込む
+  - ページ検索の送る検索語を作る関数を外から使えるようにし、添付ヒットの要求にも同じ値を使う
+  - 検索の対象の state (既定は「すべて」) とドロップダウンを置く。機能が無効なら常に「ページのみ」として扱い、ドロップダウンを出さない
+  - 「すべて」では、ページ検索のまとまりから組を作り、行の横の口に添付の一致ボタン、プレビューの本文の口にタブ (既定は本文) を渡し、モーダルを置く。「ページのみ」では何も渡さない。2 つの切り替えでは選択とプレビューを消さず、ページ検索を取り直さない
+  - 使う部品・hook・関数・型を feature module の入口から外に出す
+  - 既定が「すべて」、機能が無効でドロップダウンが無く添付ヒットを要求しない、「ページのみ」で要求しない、切り替えで選択が残る、一覧が添付ヒットを待たずに出ることをテストで確かめる
+  - _Requirements: 1.1, 1.6, 1.7, 3.1, 3.2, 3.3, 3.5, 3.6_
+  - _Boundary: SearchPage, stores/search, search-attachments client index_
+  - _Depends: 1.2, 2.1, 4.3, 4.4, 5.1, 5.3, 5.4, 5.5_
+
+- [ ] 6.2 「添付ファイルのみ」を検索結果画面に組み込む
+  - 「添付ファイルのみ」ではページ検索の代わりに添付だけの検索を読み、一覧の差し替えに添付ファイルごとの一覧、プレビューの本文の口にタブ (既定は「添付ファイルの一致」) を渡し、モーダルを置く。組は添付だけの検索のまとまりから作る
+  - 「添付ファイルのみ」との切り替えで選択とプレビューを消し、プレビューとモーダルの atom を空にする
+  - 件数の見出しは出さず、空なら既存の「0 件」を出す。並べ替えは「関連度順」のまま選べなくし、一括操作は渡さない。読み込みの失敗は既存の再試行で出す
+  - 使う部品・hook・関数を feature module の入口から外に出す
+  - 添付だけの検索で読むこと、件数が無いこと、並べ替えが選べないこと、一括操作が無いこと、選択が消えることをテストで確かめる
+  - _Requirements: 1.5, 1.10, 2.9, 3.4_
+  - _Boundary: SearchPage, search-attachments client index_
+  - _Depends: 3.2, 5.6, 6.1_
+
+- [ ] 7. 添付ファイル一覧の再抽出
+- [ ] 7.1 (P) 再抽出ボタンを作る
+  - 押すと処理中にして押せなくし、成功は成功の toast、抽出の結果の種類とエラーのコードはそれぞれの文の toast で出す。添付の一覧は取り直さない
+  - 種類とコードごとの toast と、処理中に押せないことをテストで確かめる
+  - _Requirements: 4.2, 4.3_
+  - _Boundary: ReextractButton_
+  - _Depends: 1.4, 3.3_
+
+- [ ] 7.2 添付ファイル一覧に再抽出ボタンを組み込む
+  - 添付ファイル一覧の部品に、各行の追加の操作を外から受け取る口を足し、行の部品の追加の操作の口へ渡す (この部品は feature module を読み込まない)
+  - 添付ファイル一覧を組み立てる画面は、機能が有効で、ログイン済みかつ読み取り専用でない利用者のときだけ、その口に再抽出ボタンを渡す。再抽出ボタンを feature module の入口から外に出す
+  - 機能が無効・ゲスト・読み取り専用ではボタンが出ず、そのほかでは各行に出ることをテストで確かめる
   - _Requirements: 4.1, 4.4_
-  - _Depends: 5.2_
-  - _Boundary: client/components/PageAttachment/PageAttachmentList (既存拡張)_
+  - _Boundary: PageAttachment, PageAttachmentList, search-attachments client index_
+  - _Depends: 1.2, 4.5, 7.1_
 
-## 6. 管理画面の設定フォーム (URI + Bearer token + limits)
+- [ ] 8. 管理画面
+- [ ] 8.1 (P) 添付ファイル全文検索の設定の区画を作る
+  - 環境変数で固定されているときは 4 つの設定を読み取り専用で出し、固定されている旨を示して、保存とトークンの削除を出さない
+  - 編集できるときは、URI、値を出さないトークンの入力欄と設定済みの表示、時間切れ、大きさの上限 (MiB も添える) を編集できる。誤りは欄に出して保存を押せなくし、400 `invalid_extractor_uri` は URI の欄の誤りにする。トークンの削除は確認の後に行う
+  - 保存の 409 `config_locked_by_env_vars` は、保存されていないことを示して設定を取り直し、読み取り専用に切り替える。URI を空から設定して保存したら作り直しの案内を出す。取得の失敗は区画の中に出す
+  - 読み取り専用で保存が無いこと、誤りで保存が押せないこと、トークンが空なら送らないこと、409 で読み取り専用になること、案内の表示をテストで確かめる
+  - _Requirements: 5.1, 5.2, 5.3, 5.5, 5.6_
+  - _Boundary: AttachmentSearchSettings_
+  - _Depends: 1.4, 2.6, 3.4_
 
-- [ ] 6. 管理画面の設定フォーム (URI + Bearer token + limits)
-- [ ] 6.1 admin config SWR hook `use-attachment-search-config` を実装する
-  - キャッシュキー `['search-attachments', 'admin', 'config']` で `GET /_api/v3/admin/attachment-search/config` を SWR fetch する
-  - 返却 shape は `{ extractorUri, hasExtractorToken, timeoutMs, maxFileSizeBytes }` ( `extractorToken` 値は GET に含まれず存在フラグのみ)
-  - `save(next)` が PUT 成功後に内部で `mutate()` を呼び同キャッシュキーを更新する (既存 `useSWRxAppSettings` + `mutate()` パターン同型)
-  - `extractorToken` を送信しない場合はサーバ既設値を維持、`null` を送ると削除される上流契約に合わせる
-  - Observable: hook の test で GET 応答 shape が反映されること、save 成功後に同キーの次回読み出しが更新データを返すこと、400 `invalid_extractor_uri` エラーが呼び出し側に propagate されることを確認する
-  - _Requirements: 5.1, 5.3_
-  - _Boundary: features/search-attachments/client/services_
-
-- [ ] 6.2 `AttachmentSearchSettings` フォームコンポーネントを実装する
-  - `extractorUri` / `extractorToken` / `timeoutMs` / `maxFileSizeBytes` の 4 フィールドを描画する。独立した有効/無効トグルは**提供しない**
-  - `extractorToken` 入力欄は `<input type="password">` + 可視化トグル (👁) で、既設時プレースホルダに "設定済み (値は表示されません)" を表示。空欄保存時は token を送信しない (既設維持)
-  - 明示的な「token を削除」ボタンを別途提供し、クリックで `extractorToken: null` を PUT (soft-disable 手段)
-  - form validation: `extractorUri` は空または有効な URI 形式、数値項目は `>= 1`。エラー時に保存ボタン disabled + フィールド近傍にインラインエラー
-  - 保存時 `extractorUri` が空→非空に遷移した場合のみ、保存成功後に一括再インデックス誘導のガイダンスを表示する (Req 5.2)
-  - 400 `invalid_extractor_uri` エラー時に scheme 違反 / クラウドメタデータ endpoint を指している旨の inline エラー + toast を表示する
-  - Observable: component test で valid / invalid URI、token 空欄保存 (既設維持) / token 削除ボタン / URI 空→非空でガイダンス表示 / 400 エラー表示 / 数値下限バリデーションの各ケースを確認する
-  - _Requirements: 5.1, 5.2, 5.3_
-  - _Depends: 6.1_
-  - _Boundary: features/search-attachments/client/components/Admin/AttachmentSearchSettings_
-
-## 7. 管理画面の抽出失敗可視化パネル
-
-- [ ] 7. 管理画面の抽出失敗可視化パネル
-- [ ] 7.1 (P) 失敗ログ取得 SWR hook `use-attachment-extraction-failures` を実装する
-  - キャッシュキー `['search-attachments', 'admin', 'failures', limit]` で `GET /_api/v3/admin/attachment-search/failures` を SWR fetch する (default limit=20)
-  - 返却 shape は `ExtractionFailureView[]` (attachmentId / pageId / fileName / fileFormat / fileSize / reasonCode / occurredAt) と `total`
-  - `dedupingInterval` を 30s 程度に設定し同一画面再表示の多重リクエストを抑制する
-  - Observable: hook test で loading / success / error 状態を expose し、deduping でキャッシュヒット時に fetch が走らないことを確認する
+- [ ] 8.2 (P) 抽出の失敗の区画を作る
+  - 件数と新しい順の 20 件を、発生時刻、ファイル名と添付 ID、形式、大きさ、理由 (翻訳した文と、あればメッセージ)、ページへのリンクの表で出す。取り直しの操作を置く
+  - 取得の失敗は区画の中に出し、ほかの区画を妨げない
+  - 表の中身と、取得の失敗の表示をテストで確かめる
   - _Requirements: 7.1, 7.3_
-  - _Boundary: features/search-attachments/client/services_
+  - _Boundary: AttachmentExtractionFailures_
+  - _Depends: 1.4, 3.4_
 
-- [ ] 7.2 `AttachmentExtractionFailures` パネルコンポーネントを実装する
-  - 失敗件数合計 + 直近失敗サンプルを表形式で描画する (attachmentId / fileFormat / fileSize / reasonCode / occurredAt / pageId)
-  - **admin 画面内の機能ゲートは `use-attachment-search-config` を参照** (`config.extractorUri` 非空 AND `config.hasExtractorToken` true) し、どちらかが偽なら `null` を返す (Req 7.2、in-page reactivity 確保のため admin 画面内では SSR atom を使わない)
-  - API エラー時はセクション内にエラーメッセージを表示し、画面全体を閉塞させない
-  - 重量テーブルライブラリを使う場合は `dynamic({ ssr: false })` でコード分割する
-  - Observable: component test で loading / success (rows 描画) / error (セクション内エラー表示) / 機能無効 (null) の 4 ケース、および `save()` 後の mutate で表示/非表示が即時切替わることを確認する
-  - _Requirements: 7.1, 7.2, 7.3_
-  - _Depends: 6.1, 7.1_
-  - _Boundary: features/search-attachments/client/components/Admin/AttachmentExtractionFailures_
+- [ ] 8.3 (P) 作り直しに添付を含める選択と、添付の段階の進み具合の表示を作る
+  - 「添付も対象にする」の選択と、添付の段階・完了の処理済み件数と総件数、失敗の表示、ほかで進行中の表示を出す
+  - 状態ごとの表示をテストで確かめる
+  - _Requirements: 6.1, 6.2, 6.4, 6.5_
+  - _Boundary: AttachmentRebuildOption_
+  - _Depends: 1.4, 2.5_
 
-## 8. 管理画面の一括再インデックス拡張
+- [ ] 8.4 管理画面に設定・失敗・作り直しの選択を組み込む
+  - ページの索引の管理の後に「添付ファイル全文検索」の見出しと設定の区画を置き、設定の取得 API で機能が有効なときだけ失敗の区画を出す
+  - 機能が有効なときだけ作り直しの操作の下に選択を出し、初期値を「含める」にする。含めるときは添付を含む作り直しを、含めないときは既存の作り直しを呼ぶ。押せるのは既存の条件を満たし、添付の作り直しが実行中でないときだけ
+  - 使う部品と hook を feature module の入口から外に出す
+  - 設定を初めて保存した直後に、読み込み直さずに選択と失敗の区画が出ること、添付を含む作り直しで `FinishAddPage` の後も押せず `FinishAddAttachment` で押せること、409 で進行中の表示、ページの段階の失敗で toast が 1 回、この画面で始めていない作り直しの進み具合で押せなくなることをテストで確かめる
+  - _Requirements: 5.4, 6.1, 6.2, 6.3, 6.4, 6.5, 7.2_
+  - _Boundary: ElasticsearchManagement, ElasticsearchManagementPage, search-attachments client index_
+  - _Depends: 3.5, 8.1, 8.2, 8.3_
 
-- [ ] 8. 管理画面の一括再インデックス拡張
-- [ ] 8.1 `RebuildWithAttachmentsCheckbox` コンポーネントを実装する
-  - `checked` / `onChange` / `disabled` を props に取る controlled checkbox を実装する
-  - 機能有効時はデフォルト `checked=true` (親側で初期化)
-  - 機能ゲート判定は親側で `use-attachment-search-config` を使って conditional render (本コンポーネント自身は SWR を呼ばない)
-  - Observable: component test で `onChange` がクリックで呼ばれること、`disabled=true` でクリック無効、`checked` state が props 反映されることを確認する
-  - _Requirements: 6.1, 6.3_
-  - _Boundary: features/search-attachments/client/components/Admin/RebuildWithAttachmentsCheckbox_
+- [ ] 9. E2E と回帰の確認
+- [ ] 9.1 (P) E2E のための、添付ファイル全文検索の準備と片付けの helper を作る
+  - 既存の代わりの抽出サービス (`test/setup/search-attachments/fake-extractor-server.ts`) を、E2E のテストの `beforeAll` から同じプロセスで立て、`afterAll` で止める helper にする。Playwright の setup の project や CI のワークフローには置かない (setup の worker は先に止まるため)
+  - 管理用 API で接続先とトークンを設定し、片付けでは接続先を空に戻して機能を無効にする。ほかの E2E は機能が無効のまま動く
+  - 本文と添付の両方が検索語に一致するページと、本文は一致せず添付だけが一致するページを作り、ページの索引と添付の索引の両方で見つかるまで待つ (既存の索引の作り直しと再試行で待つ型に合わせる)
+  - helper を使うと、ページ検索と添付だけの検索の API で用意したページと添付が見つかり、片付けの後は機能が無効に戻る
+  - _Requirements: 3.3, 3.4_
+  - _Boundary: playwright utils_
 
-- [ ] 8.2 既存 `ElasticsearchManagement.tsx` に admin 画面の機能拡張を統合する (integration)
-  - `use-attachment-search-config` を本画面で subscribe し、`config.extractorUri` 非空 AND `config.hasExtractorToken` true の両条件で feature-gated 兄弟 UI (`RebuildWithAttachmentsCheckbox` / `AttachmentSearchSettings` / `AttachmentExtractionFailures`) の conditional render を決定する (in-page reactivity: save → mutate で即時切替)
-  - `RebuildWithAttachmentsCheckbox` を rebuild ボタン近傍に配置し、既定で `checked=true` に初期化する
-  - Rebuild ボタンクリック時の `PUT /_api/v3/search/indices` payload に `includeAttachments: <checked>` を注入する
-  - `AttachmentSearchSettings` / `AttachmentExtractionFailures` セクションを同画面内に配置する
-  - `AddAttachmentProgress` / `FinishAddAttachment` Socket.io listener を追加し、既存 `AddPageProgress` と同じ進捗 UI に添付件数を合流表示する (Req 6.2)
-  - 機能無効時は導入前と既存画面表示・挙動が完全一致する (R14.1)
-  - Observable: integration test で config ON/OFF 両方でレンダリング差分を確認、保存直後の `mutate()` で同画面内の兄弟 UI が即時表示/非表示に切り替わること、PUT payload に `includeAttachments` が含まれること、Socket.io モックで進捗イベントが UI に反映されることを確認する
-  - _Requirements: 5.1, 5.2, 5.3, 6.1, 6.2, 6.3, 7.1, 7.2_
-  - _Depends: 6.2, 7.2, 8.1_
-  - _Boundary: client/components/Admin/ElasticsearchManagement (既存拡張)_
+- [ ] 9.2 (P) 既存の検索の E2E が、検索の対象のドロップダウンがあっても並べ替えの操作を正しく選ぶようにする
+  - 既存の検索の E2E は、検索条件の欄の最初のボタンを並べ替えの操作とみなしている。機能が有効だとドロップダウンが先頭に来るので、並べ替えの操作そのものを指すように直す
+  - 機能が無効でも有効でも、既存の検索の E2E の並べ替えのシナリオが通る
+  - _Requirements: 3.1, 3.3_
+  - _Boundary: playwright 30-search search.spec_
 
-## 9. Validation: E2E / 統合シナリオ / アクセシビリティ / SSR 到達性
+- [ ] 9.3 添付ファイル全文検索の E2E を書く
+  - 同じ GROWI の索引を共有するので、すべてのシナリオを 1 つのファイルに置き、ファイルの中は順に実行する。準備と片付けは 9.1 の helper で行う
+  - 「すべて」で行に添付の一致ボタンが出て、押すとプレビューの「添付ファイルの一致」が開き、添付を開ける
+  - 「添付ファイルのみ」に切り替えると、本文が一致しないページの添付が添付ファイルごとの行で出て、行を選ぶと親ページのプレビューでその添付ファイルが先頭に出る
+  - lg 未満の画面幅で添付の一致ボタンを押すと、モーダルで添付の一致が出る
+  - 管理画面で「添付も対象にする」を付けて作り直すと、添付の段階の進み具合が出て、最後まで進んで完了が表示される (最後のシナリオにする)
+  - すべてのシナリオが CI の E2E で通る
+  - _Requirements: 1.2, 1.3, 1.5, 2.1, 2.3, 2.8, 2.9, 3.4, 6.1, 6.2_
+  - _Depends: 6.2, 8.4, 9.1, 9.2_
 
-- [ ] 9. Validation: E2E / 統合シナリオ / アクセシビリティ / SSR 到達性
-- [ ] 9.1 (P) 検索結果 E2E: 左ペイン集約 / 右ペインカード / ファセット切替
-  - 検索クエリ → 添付ヒット持ちページの左ペイン SubEntry 表示 → クリックで右ペイン HitCard 切替
-  - ファセット「添付ファイル」選択 → 本文ヒットのみのページが消え、添付ヒットのみ残ることを確認する
-  - `primaryResultIncomplete=true` 応答で「追加読み込み」ボタン動作、`facet=all` ヒットドロップで slot B 誘導 UX 表示を確認する
-  - 添付のみヒットページも Page カードとして表示されることを確認する (Req 1.5)
-  - Observable: Playwright / integration テストで上記シナリオが UI 操作ベースで緑になる
-  - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 2.1, 2.2, 2.3, 2.4, 2.5, 3.1, 3.2, 3.3, 3.4, 3.5_
-  - _Depends: 2.3, 3.2, 4.1, 4.2, 4.3, 4.4_
-  - _Boundary: E2E SearchPage_
-
-- [ ] 9.2 (P) 添付モーダル E2E: 再抽出 success / 各 failure 分岐
-  - 添付モーダルで再抽出ボタン → 成功時に success toast + 一覧 mutate
-  - 各 outcome kind (`serviceUnreachable` / `timeout` / `serviceBusy` / `unsupported` / `tooLarge` / `failed`) のモック応答に対し対応 toast 文言が表示される
-  - 機能 OFF モックでボタンが描画されないことを確認する
-  - Observable: 上記すべてのブランチで toast の i18n キーが検出される
-  - _Requirements: 4.1, 4.2, 4.3, 4.4_
-  - _Depends: 5.3_
-  - _Boundary: E2E PageAttachmentList_
-
-- [ ] 9.3 (P) 管理画面 E2E: 設定保存 / in-page reactivity / allowlist エラー / token ライフサイクル / rebuild with attachments
-  - `extractorUri` 空→非空 かつ `extractorToken` 設定して保存 → ガイダンス表示 → **同画面内で即座に** rebuild チェックボックス / 失敗ログパネルが表示される (`use-attachment-search-config` の `mutate()` reactivity)
-  - `extractorUri` を空文字にクリア or `extractorToken` 削除ボタン → 同画面内で即座に feature-gated 兄弟 UI が非表示
-  - `extractorUri` に `http://169.254.169.254/...` を入力 → 400 `invalid_extractor_uri` で inline エラー + toast
-  - `http://localhost/...` / `http://attachment-text-extractor.default.svc.cluster.local/...` は正常受理
-  - `extractorToken` 既設時に空欄のまま他フィールド保存 → token 維持
-  - Rebuild クリック → PUT payload に `includeAttachments: true`、Socket.io `AddAttachmentProgress` / `FinishAddAttachment` で進捗表示
-  - Observable: 上記すべてのシナリオで UI 挙動が期待通り緑になる
-  - _Requirements: 5.1, 5.2, 5.3, 6.1, 6.2, 6.3, 7.1, 7.2, 7.3_
-  - _Depends: 8.2_
-  - _Boundary: E2E ElasticsearchManagement_
-
-- [ ] 9.4 (P) アクセシビリティ検証
-  - ファセットタブの `role="tablist"` / `aria-selected` / キーボード (`ArrowLeft`/`ArrowRight`) 動作
-  - 添付サブエントリ / ヒットカードの折りたたみで `aria-expanded` / `aria-controls`
-  - 再抽出ボタンの loading 中 `aria-busy`
-  - toast の `role="status"` または `aria-live="polite"`
-  - Observable: axe / testing-library で上記属性が検証され、violation が 0 件
-  - _Requirements: 3.1, 4.2_
-  - _Depends: 2.2, 2.1, 3.1, 5.2_
-  - _Boundary: accessibility_
-
-- [ ] 9.5 SSR 到達性 / Turbopack ビルド検証
-  - `turbo run build --filter @growi/app` を実行し、新規コンポーネントの import チェーンに server 専用依存 (`packages/attachment-text-extractor-client` / mongoose / pino / ES client 等) が混入しないことを確認する
-  - 重量 UI (失敗ログテーブル等) は `dynamic({ ssr: false })` で分離されていることを確認する
-  - 機能無効時に既存 SearchPage / PageAttachmentList / ElasticsearchManagement の snapshot が導入前と完全一致することを確認する (R14.1 に相当する非互換ゼロ要件)
-  - Observable: build が success、bundle analyzer で server-only チェーンが client バンドルに含まれないこと、機能 OFF snapshot が既存と diff ゼロ
+- [ ] 9.4 機能が無効なときに既存の画面が導入前と同じであることを、まとめて確かめる
+  - 機能が無効な状態で、検索結果画面にドロップダウン・ボタン・タブが無く添付ヒットを要求しないこと、添付ファイル一覧に再抽出ボタンが無いこと、管理画面に選択と失敗の区画が無いことを、1 つのテストのまとまりで確かめる
+  - 3 つの画面すべてについて、機能が無効なときの表示と要求のテストがそろっている
   - _Requirements: 3.5, 4.4, 6.3, 7.2_
-  - _Depends: 2.3, 3.2, 4.1, 5.3, 8.2_
-  - _Boundary: build / SSR 到達性_
+  - _Depends: 6.2, 7.2, 8.4_
 
-- [ ] 9.6 XSS 防御回帰テスト (snippet render)
-  - `SnippetSegment[]` に `<script>alert(1)</script>` / `<img src=x onerror=alert(1)>` / `javascript:` を含むテキストを持つ payload を用意し、`AttachmentSubEntry` / `AttachmentHitCard` 両方で text node 化されること、`<script>` / `<img>` 要素が DOM に生成されないこと、`highlighted=true` segment のみ `<mark>` 配下にレンダリングされることを確認する
-  - `dangerouslySetInnerHTML` が feature module 配下の grep で 0 件であることを lint ルールとして保証する (既存 lint 設定に追加または spec test で検出)
-  - Observable: unit test が上記 payload すべてで assertion を通過、grep check が CI で 0 件を確認
-  - _Requirements: 1.2, 2.2_
-  - _Depends: 1.6, 2.1, 3.1_
-  - _Boundary: features/search-attachments/client (XSS 防御境界)_
+- [ ] 9.5 全体の検査を通す
+  - apps/app の lint (i18n の検査を含む) とテストを通す。i18n の検査で使われていないと数えられるキーが残っていたら、1.4 の保持する型の一覧か、キーそのものを直す
+  - `turbo run lint --filter @growi/app` と `turbo run test --filter @growi/app` が通る
+  - _Requirements: 1.4, 4.3, 7.1_
+  - _Depends: 9.3, 9.4_
