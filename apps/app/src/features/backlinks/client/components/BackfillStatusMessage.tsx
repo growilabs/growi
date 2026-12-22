@@ -91,18 +91,28 @@ export const BackfillStatusMessage = ({ kind, state }: Props): JSX.Element => {
                   })}
                 </dd>
               </div>
-              <div className="d-flex gap-2">
-                <dt className="fw-normal">
-                  {t('admin:backlinks_backfill.not_built')}
-                </dt>
-                <dd className="fw-bold mb-1">
-                  {t('admin:backlinks_backfill.not_built_pages', {
-                    pages: state.notIncludedCount,
-                  })}
-                </dd>
-              </div>
+              {state.notIncludedCount != null && (
+                <div className="d-flex gap-2">
+                  <dt className="fw-normal">
+                    {t('admin:backlinks_backfill.not_built')}
+                  </dt>
+                  <dd className="fw-bold mb-1">
+                    {t('admin:backlinks_backfill.not_built_pages', {
+                      pages: state.notIncludedCount,
+                    })}
+                  </dd>
+                </div>
+              )}
             </dl>
           </>
+        );
+      case 'allButSkipped':
+        return (
+          <p>
+            {t('admin:backlinks_backfill.completed', {
+              completedAt: formatDate(state.completedAt),
+            })}
+          </p>
         );
       case 'all':
         return (

@@ -30,8 +30,8 @@ export const useBackfillActions = (
     setIsSubmitting(true);
     try {
       const { state } = (await send()).data;
-      // The answer has no not-included count (only GET counts), and no command changes the
-      // coverage it depends on, so the cached count still holds.
+      // The answer has no page counts (only GET counts). No command changes the coverage, nor the
+      // skipped-page entries (only the running loop writes them), so both cached counts still hold.
       await mutate(
         (current) => (current == null ? current : { ...current, ...state }),
         { revalidate: false },
