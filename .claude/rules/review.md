@@ -67,7 +67,12 @@ change any part of the system, would have written?** Derive the answer each time
 not a list to match. Decide what matters most at this location (correctness, latency,
 memory, security, readability, ease of change) and how those trade off — a hot path may
 earn complexity a CRUD handler never should — judge whether the change resolves that
-well, and state the tradeoff in the finding.
+well.
+
+Every review reports this verdict with its grounds, also when there is no finding: why
+the shape is 筋が良い or not, the tradeoff behind that, and the strongest alternative you
+weighed and why it wins or loses. "The design is sound" without grounds means the
+question was not asked; settle it before you report.
 
 The phrase is used on purpose instead of criteria. Models keep getting smarter, and
 「筋の良い」 asks each one for the best its own intelligence can see, so the bar rises with
