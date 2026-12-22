@@ -13,7 +13,7 @@ import {
 } from '../consts';
 import type { RevertProgressEntry } from '../domain';
 import { deriveRevertProgress } from '../domain';
-import { refreshAfterRevert } from './proposal-actions';
+import { refreshAfterPageChange } from './proposal-actions';
 import type { ChangeProposalFetchResult } from './use-swrx-change-proposal';
 import { useSWRxChangeProposal } from './use-swrx-change-proposal';
 
@@ -127,7 +127,7 @@ export const useRevertProgress = ({
     revertResponse.data,
   );
 
-  // Only picks up the refetch that refreshAfterRevert triggers on this key.
+  // Only picks up the refetch that refreshAfterPageChange triggers on this key.
   const originalResponse = useSWRxChangeProposal(originalProposalId, {
     revalidateOnMount: false,
     revalidateOnFocus: false,
@@ -188,7 +188,7 @@ export const useRevertProgress = ({
       return;
     }
     refreshedForRef.current = result;
-    refreshAfterRevert(originalProposalId).catch((err: unknown) => {
+    refreshAfterPageChange(originalProposalId).catch((err: unknown) => {
       logger.warn({ err }, 'Failed to refresh after the revert');
     });
   }, [isSettled, isTimedOut, originalProposalId, result]);

@@ -12,9 +12,13 @@ import { mutateRecentlyUpdated } from '~/stores/page-listing';
 
 import type { RevertResult } from '../../../interfaces';
 import {
-  refreshAfterRevert,
+  approveOperations,
+  discardProposal,
+  refreshAfterPageChange,
   revertOperations,
   sendRevertRequest,
+  setPerPageNotifications,
+  skipOperations,
 } from './proposal-actions';
 import { useSWRxChangeProposal } from './use-swrx-change-proposal';
 import { mutateAllRevisionMarks } from './use-swrx-revision-marks';
@@ -26,6 +30,7 @@ vi.mock('./use-swrx-revision-marks', () => ({
 }));
 
 const mockedApiv3Post = vi.spyOn(apiv3Client, 'apiv3Post');
+const mockedApiv3Put = vi.spyOn(apiv3Client, 'apiv3Put');
 const mockedApiv3Get = vi.spyOn(apiv3Client, 'apiv3Get');
 
 type ApiResponse = Awaited<ReturnType<typeof apiv3Client.apiv3Post>>;
@@ -101,7 +106,7 @@ describe('revertOperations', () => {
   });
 });
 
-describe('refreshAfterRevert', () => {
+describe('refreshAfterPageChange', () => {
   const wrapper = ({ children }: { children?: ReactNode }) =>
     createElement(
       SWRConfig,
@@ -125,7 +130,7 @@ describe('refreshAfterRevert', () => {
     await waitFor(() => expect(result.current.data).toBeDefined());
     expect(mockedApiv3Get).toHaveBeenCalledTimes(1);
 
-    await refreshAfterRevert('p-refresh');
+    await refreshAfterPageChange('p-refresh');
 
     await waitFor(() => expect(mockedApiv3Get).toHaveBeenCalledTimes(2));
     expect(mutateRecentlyUpdated).toHaveBeenCalledTimes(1);
@@ -141,7 +146,7 @@ describe('refreshAfterRevert', () => {
     });
     await waitFor(() => expect(result.current.data).toBeDefined());
 
-    await refreshAfterRevert('p-unrelated');
+    await refreshAfterPageChange('p-unrelated');
 
     expect(mockedApiv3Get).toHaveBeenCalledTimes(1);
   });
@@ -186,6 +191,96 @@ describe('sendRevertRequest', () => {
     expect(await sendRevertRequest('p1', 'm')).toEqual({
       type: 'error',
       code: 'unknown',
+    });
+  });
+});
+
+describe('decision actions', () => {
+  beforeEach(() => {
+    mockedApiv3Post.mockReset();
+    mockedApiv3Put.mockReset();
+  });
+
+  it.each([
+    {
+      name: 'approve of the chosen operations',
+      send: () => approveOperations('p/1', ['k1', 'k2']),
+      request: [
+        '/change-proposals/p%2F1/approve',
+        { operationKeys: ['k1', 'k2'] },
+      ],
+    },
+    {
+      // An omitted operationKeys is what the API takes as "every operation".
+      name: 'approve of everything',
+      send: () => approveOperations('p1', 'all'),
+      request: ['/change-proposals/p1/approve', {}],
+    },
+    {
+      name: 'skip',
+      send: () => skipOperations('p1', ['k1']),
+      request: ['/change-proposals/p1/skip', { operationKeys: ['k1'] }],
+    },
+    {
+      name: 'discard',
+      send: () => discardProposal('p1'),
+      request: ['/change-proposals/p1/discard'],
+    },
+  ])('posts the $name and returns done', async ({ send, request }) => {
+    mockedApiv3Post.mockResolvedValue(buildResponse({}));
+
+    expect(await send()).toEqual({ type: 'done' });
+    expect(mockedApiv3Post.mock.calls).toEqual([request]);
+  });
+
+  it.each([
+    true,
+    false,
+  ])('puts the per-page notification switch as %s', async (enabled) => {
+    mockedApiv3Put.mockResolvedValue(buildResponse({}));
+
+    expect(await setPerPageNotifications('p1', enabled)).toEqual({
+      type: 'done',
+    });
+    expect(mockedApiv3Put.mock.calls).toEqual([
+      ['/change-proposals/p1/per-page-notifications', { enabled }],
+    ]);
+  });
+
+  it.each([
+    { name: 'approve', send: () => approveOperations('p1', ['k1']) },
+    { name: 'skip', send: () => skipOperations('p1', ['k1']) },
+    { name: 'discard', send: () => discardProposal('p1') },
+    {
+      name: 'per-page notifications',
+      send: () => setPerPageNotifications('p1', true),
+    },
+  ])('tells a refusal of $name from a missing answer', async ({ send }) => {
+    const reject = (reason: unknown): void => {
+      mockedApiv3Post.mockRejectedValue(reason);
+      mockedApiv3Put.mockRejectedValue(reason);
+    };
+
+    reject([{ message: 'closed', code: 'not_open' }]);
+    expect(await send()).toEqual({ type: 'refused', reason: 'not-open' });
+
+    // apiv3-client rejects with an empty array when no response arrived.
+    reject([]);
+    expect(await send()).toEqual({ type: 'no-response' });
+  });
+
+  it.each([
+    ['notfound', 'not-found'],
+    ['not_open', 'not-open'],
+    ['user_not_allowed', 'not-allowed'],
+    ['validation_failed', 'unknown'],
+    ['approve-failed', 'unknown'],
+  ])('maps the response code %s to %s', async (code, reason) => {
+    mockedApiv3Post.mockRejectedValue([{ message: 'x', code }]);
+
+    expect(await approveOperations('p1', 'all')).toEqual({
+      type: 'refused',
+      reason,
     });
   });
 });

@@ -1378,7 +1378,7 @@
           "not_open": "Ce Change Proposal n'est plus en cours.",
           "not_allowed": "Vous n'êtes pas autorisé à modifier ce Change Proposal.",
           "unknown": "Une erreur inattendue s'est produite.",
-          "no_response": "Le serveur n'a pas répondu. Vérifiez votre connexion et réessayez."
+          "no_response": "Aucune réponse valide n'a été reçue du serveur. Vérifiez votre connexion, rechargez cette page et réessayez."
         }
       },
       "per_page_notifications": {

@@ -1356,7 +1356,7 @@
           "not_open": "이 Change Proposal은 더 이상 진행 중이 아닙니다.",
           "not_allowed": "이 Change Proposal을 변경할 권한이 없습니다.",
           "unknown": "예기치 않은 오류가 발생했습니다.",
-          "no_response": "서버에서 응답이 없습니다. 연결 상태를 확인하고 다시 시도해 주세요."
+          "no_response": "서버에서 올바른 응답을 받지 못했습니다. 연결 상태를 확인하고 이 페이지를 새로고침한 뒤 다시 시도해 주세요."
         }
       },
       "per_page_notifications": {

@@ -1430,7 +1430,7 @@
           "not_open": "This Change Proposal is no longer open.",
           "not_allowed": "You are not allowed to change this Change Proposal.",
           "unknown": "An unexpected error occurred.",
-          "no_response": "There was no response from the server. Check your connection and try again."
+          "no_response": "Could not get a valid response from the server. Check your connection, reload this page and try again."
         }
       },
       "per_page_notifications": {

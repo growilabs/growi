@@ -1413,7 +1413,7 @@
           "not_open": "この Change Proposal は、もう進行中ではありません。",
           "not_allowed": "この Change Proposal を変更する権限がありません。",
           "unknown": "予期しない誤りが起きました。",
-          "no_response": "サーバーから応答がありませんでした。通信を確かめて、もう一度お試しください。"
+          "no_response": "サーバーから正しい応答を受け取れませんでした。通信を確かめ、このページを再読み込みしてから、もう一度お試しください。"
         }
       },
       "per_page_notifications": {

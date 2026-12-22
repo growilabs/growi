@@ -13,15 +13,15 @@ import type {
   OperationView,
   RevertResult,
 } from '../../../interfaces';
-import { refreshAfterRevert } from './proposal-actions';
+import { refreshAfterPageChange } from './proposal-actions';
 import { useRevertProgress } from './use-revert-progress';
 import { getChangeProposalDetailKey } from './use-swrx-change-proposal';
 
 vi.mock('~/client/util/apiv3-client');
-vi.mock('./proposal-actions', () => ({ refreshAfterRevert: vi.fn() }));
+vi.mock('./proposal-actions', () => ({ refreshAfterPageChange: vi.fn() }));
 
 const mockedApiv3Get = vi.spyOn(apiv3Client, 'apiv3Get');
-const mockedRefreshAfterRevert = vi.mocked(refreshAfterRevert);
+const mockedRefreshAfterPageChange = vi.mocked(refreshAfterPageChange);
 
 type ApiResponse = Awaited<ReturnType<typeof apiv3Client.apiv3Get>>;
 
@@ -162,9 +162,9 @@ describe('useRevertProgress', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     mockedApiv3Get.mockReset();
-    mockedRefreshAfterRevert.mockReset();
-    // Mirrors the real refreshAfterRevert's effect on the original detail.
-    mockedRefreshAfterRevert.mockImplementation(async (proposalId) => {
+    mockedRefreshAfterPageChange.mockReset();
+    // Mirrors the real refreshAfterPageChange's effect on the original detail.
+    mockedRefreshAfterPageChange.mockImplementation(async (proposalId) => {
       await mutate(getChangeProposalDetailKey(proposalId));
     });
   });
@@ -199,13 +199,13 @@ describe('useRevertProgress', () => {
     ]);
     expect(hook.current.isSettled).toBe(true);
     expect(hook.current.isTimedOut).toBe(false);
-    expect(mockedRefreshAfterRevert).toHaveBeenCalledTimes(1);
-    expect(mockedRefreshAfterRevert).toHaveBeenCalledWith(originalId);
+    expect(mockedRefreshAfterPageChange).toHaveBeenCalledTimes(1);
+    expect(mockedRefreshAfterPageChange).toHaveBeenCalledWith(originalId);
 
     await advance(30_000);
 
     expect(countPolls()).toBe(0);
-    expect(mockedRefreshAfterRevert).toHaveBeenCalledTimes(1);
+    expect(mockedRefreshAfterPageChange).toHaveBeenCalledTimes(1);
   });
 
   it('never polls and refreshes once when core created no revert proposal', async () => {
@@ -225,7 +225,7 @@ describe('useRevertProgress', () => {
     expect(hook.current.entries).toEqual([{ key: 'a', state: 'not-targeted' }]);
     expect(hook.current.isSettled).toBe(true);
     expect(countPolls()).toBe(0);
-    expect(mockedRefreshAfterRevert).toHaveBeenCalledTimes(1);
+    expect(mockedRefreshAfterPageChange).toHaveBeenCalledTimes(1);
   });
 
   it('polls every 3 s while a sent key is pending and stops once it settles', async () => {
@@ -258,7 +258,7 @@ describe('useRevertProgress', () => {
     expect(countPolls()).toBe(1);
     await advance(1);
     expect(countPolls()).toBe(2);
-    expect(mockedRefreshAfterRevert).not.toHaveBeenCalled();
+    expect(mockedRefreshAfterPageChange).not.toHaveBeenCalled();
 
     server.revertStatuses = { b: 'applied' };
     await advance(3_000);
@@ -270,13 +270,13 @@ describe('useRevertProgress', () => {
     ]);
     expect(hook.current.isSettled).toBe(true);
     expect(hook.current.isTimedOut).toBe(false);
-    expect(mockedRefreshAfterRevert).toHaveBeenCalledTimes(1);
-    expect(mockedRefreshAfterRevert).toHaveBeenCalledWith(originalId);
+    expect(mockedRefreshAfterPageChange).toHaveBeenCalledTimes(1);
+    expect(mockedRefreshAfterPageChange).toHaveBeenCalledWith(originalId);
 
     await advance(30_000);
 
     expect(countPolls()).toBe(3);
-    expect(mockedRefreshAfterRevert).toHaveBeenCalledTimes(1);
+    expect(mockedRefreshAfterPageChange).toHaveBeenCalledTimes(1);
     expect(hook.current.entries).toEqual([
       { key: 'a', state: 'reverted' },
       { key: 'b', state: 'reverted' },
@@ -300,7 +300,7 @@ describe('useRevertProgress', () => {
     await advance(59_999);
 
     expect(hook.current.isTimedOut).toBe(false);
-    expect(mockedRefreshAfterRevert).not.toHaveBeenCalled();
+    expect(mockedRefreshAfterPageChange).not.toHaveBeenCalled();
     expect(countPolls()).toBeGreaterThanOrEqual(20);
 
     await advance(1);
@@ -308,14 +308,14 @@ describe('useRevertProgress', () => {
     expect(hook.current.isTimedOut).toBe(true);
     expect(hook.current.isSettled).toBe(false);
     expect(hook.current.entries).toEqual([{ key: 'a', state: 'in-progress' }]);
-    expect(mockedRefreshAfterRevert).toHaveBeenCalledTimes(1);
+    expect(mockedRefreshAfterPageChange).toHaveBeenCalledTimes(1);
 
     const pollsAtTimeout = countPolls();
     await advance(60_000);
 
     expect(countPolls()).toBe(pollsAtTimeout);
     expect(pollsAtTimeout).toBeLessThanOrEqual(21);
-    expect(mockedRefreshAfterRevert).toHaveBeenCalledTimes(1);
+    expect(mockedRefreshAfterPageChange).toHaveBeenCalledTimes(1);
   });
 
   it('stops polling when unmounted', async () => {
@@ -364,7 +364,7 @@ describe('useRevertProgress', () => {
     expect(hook.current.entries).toEqual([{ key: 'a', state: 'in-progress' }]);
     expect(hook.current.isSettled).toBe(false);
     expect(hook.current.isTimedOut).toBe(false);
-    expect(mockedRefreshAfterRevert).not.toHaveBeenCalled();
+    expect(mockedRefreshAfterPageChange).not.toHaveBeenCalled();
 
     server.revertFetch = 'found';
     server.revertStatuses = { a: 'applied' };
@@ -372,7 +372,7 @@ describe('useRevertProgress', () => {
 
     expect(hook.current.entries).toEqual([{ key: 'a', state: 'reverted' }]);
     expect(hook.current.isSettled).toBe(true);
-    expect(mockedRefreshAfterRevert).toHaveBeenCalledTimes(1);
+    expect(mockedRefreshAfterPageChange).toHaveBeenCalledTimes(1);
   });
 
   it('keeps a key in progress and keeps polling when the very first poll fails', async () => {
@@ -399,7 +399,7 @@ describe('useRevertProgress', () => {
     expect(countPolls()).toBe(2);
     expect(hook.current.entries).toEqual([{ key: 'a', state: 'in-progress' }]);
     expect(hook.current.isTimedOut).toBe(false);
-    expect(mockedRefreshAfterRevert).not.toHaveBeenCalled();
+    expect(mockedRefreshAfterPageChange).not.toHaveBeenCalled();
   });
 
   it('takes the refusal reason from the original proposal refetched after the refresh', async () => {
@@ -459,7 +459,7 @@ describe('useRevertProgress', () => {
       { key: 'a', state: 'revert-refused', reason: 'has-children' },
       { key: 'b', state: 'reverted' },
     ]);
-    expect(mockedRefreshAfterRevert).toHaveBeenCalledTimes(1);
+    expect(mockedRefreshAfterPageChange).toHaveBeenCalledTimes(1);
 
     await advance(0);
     await advance(30_000);
@@ -489,11 +489,11 @@ describe('useRevertProgress', () => {
 
     await advance(59_999);
     expect(hook.current.isTimedOut).toBe(false);
-    expect(mockedRefreshAfterRevert).not.toHaveBeenCalled();
+    expect(mockedRefreshAfterPageChange).not.toHaveBeenCalled();
 
     await advance(1);
     expect(hook.current.isTimedOut).toBe(true);
-    expect(mockedRefreshAfterRevert).toHaveBeenCalledTimes(1);
+    expect(mockedRefreshAfterPageChange).toHaveBeenCalledTimes(1);
   });
 
   describe('a later revert result passed to the same mounted hook', () => {
@@ -520,7 +520,7 @@ describe('useRevertProgress', () => {
       expect(hook.current.entries).toEqual([
         { key: 'a', state: 'skipped', reason: 'page-being-edited' },
       ]);
-      expect(mockedRefreshAfterRevert).toHaveBeenCalledTimes(1);
+      expect(mockedRefreshAfterPageChange).toHaveBeenCalledTimes(1);
 
       rerender({
         ...first,
@@ -547,20 +547,20 @@ describe('useRevertProgress', () => {
       expect(hook.current.entries).toEqual([
         { key: 'a', state: 'in-progress' },
       ]);
-      expect(mockedRefreshAfterRevert).toHaveBeenCalledTimes(1);
+      expect(mockedRefreshAfterPageChange).toHaveBeenCalledTimes(1);
 
       server.nextRevertStatuses = { a: 'applied' };
       await advance(3_000);
 
       expect(hook.current.entries).toEqual([{ key: 'a', state: 'reverted' }]);
       expect(hook.current.isSettled).toBe(true);
-      expect(mockedRefreshAfterRevert).toHaveBeenCalledTimes(2);
+      expect(mockedRefreshAfterPageChange).toHaveBeenCalledTimes(2);
 
       await advance(30_000);
 
       expect(countPolls(nextRevertId)).toBe(3);
       expect(countPolls()).toBe(1);
-      expect(mockedRefreshAfterRevert).toHaveBeenCalledTimes(2);
+      expect(mockedRefreshAfterPageChange).toHaveBeenCalledTimes(2);
     });
 
     it('times out the new revert 60 s after its own first response', async () => {
@@ -582,7 +582,7 @@ describe('useRevertProgress', () => {
       await advance(0);
       await advance(60_000);
       expect(hook.current.isTimedOut).toBe(true);
-      expect(mockedRefreshAfterRevert).toHaveBeenCalledTimes(1);
+      expect(mockedRefreshAfterPageChange).toHaveBeenCalledTimes(1);
 
       rerender({
         ...first,
@@ -594,11 +594,11 @@ describe('useRevertProgress', () => {
 
       await advance(59_999);
       expect(hook.current.isTimedOut).toBe(false);
-      expect(mockedRefreshAfterRevert).toHaveBeenCalledTimes(1);
+      expect(mockedRefreshAfterPageChange).toHaveBeenCalledTimes(1);
 
       await advance(1);
       expect(hook.current.isTimedOut).toBe(true);
-      expect(mockedRefreshAfterRevert).toHaveBeenCalledTimes(2);
+      expect(mockedRefreshAfterPageChange).toHaveBeenCalledTimes(2);
     });
 
     it('refreshes once per result when neither result has a revert proposal', async () => {
@@ -615,12 +615,12 @@ describe('useRevertProgress', () => {
         { initialProps: first },
       );
       await advance(0);
-      expect(mockedRefreshAfterRevert).toHaveBeenCalledTimes(1);
+      expect(mockedRefreshAfterPageChange).toHaveBeenCalledTimes(1);
 
       rerender({ ...first, result: { operations: [] } });
       await advance(0);
 
-      expect(mockedRefreshAfterRevert).toHaveBeenCalledTimes(2);
+      expect(mockedRefreshAfterPageChange).toHaveBeenCalledTimes(2);
     });
 
     it('does not refresh again when re-rendered with the same result', async () => {
@@ -640,7 +640,7 @@ describe('useRevertProgress', () => {
       rerender({ ...first, sentKeys: ['a'], originalOperations: [] });
       await advance(30_000);
 
-      expect(mockedRefreshAfterRevert).toHaveBeenCalledTimes(1);
+      expect(mockedRefreshAfterPageChange).toHaveBeenCalledTimes(1);
     });
   });
 });

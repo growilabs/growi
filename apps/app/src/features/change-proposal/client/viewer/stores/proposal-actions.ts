@@ -1,7 +1,7 @@
 import { isErrorV3 } from '@growi/core/dist/models';
 import { mutate } from 'swr';
 
-import { apiv3Post } from '~/client/util/apiv3-client';
+import { apiv3Post, apiv3Put } from '~/client/util/apiv3-client';
 import { mutateRecentlyUpdated } from '~/stores/page-listing';
 
 import type { RevertRequestBody, RevertResult } from '../../../interfaces';
@@ -27,8 +27,21 @@ export type RevertRequestResult =
         | 'unknown';
     };
 
+export type DecisionFailureReason =
+  | 'not-found'
+  | 'not-open'
+  | 'not-allowed'
+  | 'unknown';
+
+export type DecisionActionResult =
+  | { readonly type: 'done' }
+  | { readonly type: 'refused'; readonly reason: DecisionFailureReason }
+  | { readonly type: 'no-response' };
+
 const API_CODE_NOT_FOUND = 'notfound';
 const API_CODE_VALIDATION = 'validation_failed';
+const API_CODE_NOT_OPEN = 'not_open';
+const API_CODE_USER_NOT_ALLOWED = 'user_not_allowed';
 
 // apiv3Post rejects with the response's `errors` array, not an Error, and drops the HTTP status.
 const extractErrorCodes = (err: unknown): readonly string[] =>
@@ -44,6 +57,14 @@ const REQUEST_ERROR_CODES: ReadonlyArray<
   [REVERT_REQUEST_ERROR_CODES.recentlySent, 'recently-requested'],
   [REVERT_REQUEST_ERROR_CODES.ownProposal, 'own-proposal'],
   [REVERT_REQUEST_ERROR_CODES.requesterUnavailable, 'requester-unavailable'],
+];
+
+const DECISION_ERROR_REASONS: ReadonlyArray<
+  readonly [string, DecisionFailureReason]
+> = [
+  [API_CODE_NOT_FOUND, 'not-found'],
+  [API_CODE_NOT_OPEN, 'not-open'],
+  [API_CODE_USER_NOT_ALLOWED, 'not-allowed'],
 ];
 
 export const revertOperations = async (
@@ -67,7 +88,9 @@ export const revertOperations = async (
   }
 };
 
-export const refreshAfterRevert = async (proposalId: string): Promise<void> => {
+export const refreshAfterPageChange = async (
+  proposalId: string,
+): Promise<void> => {
   await Promise.all([
     mutate(getChangeProposalDetailKey(proposalId)),
     mutateRecentlyUpdated(),
@@ -94,3 +117,61 @@ export const sendRevertRequest = async (
     return { type: 'error', code: matched?.[1] ?? 'unknown' };
   }
 };
+
+const toDecisionResult = async (
+  request: Promise<unknown>,
+): Promise<DecisionActionResult> => {
+  try {
+    await request;
+    return { type: 'done' };
+  } catch (err) {
+    const codes = extractErrorCodes(err);
+    // A request that got no response also rejects with an array: an empty one.
+    if (codes.length === 0) {
+      return { type: 'no-response' };
+    }
+    const matched = DECISION_ERROR_REASONS.find(([apiCode]) =>
+      codes.includes(apiCode),
+    );
+    return { type: 'refused', reason: matched?.[1] ?? 'unknown' };
+  }
+};
+
+export const approveOperations = (
+  proposalId: string,
+  target: readonly string[] | 'all',
+): Promise<DecisionActionResult> =>
+  toDecisionResult(
+    apiv3Post(
+      `${getChangeProposalDetailKey(proposalId)}/approve`,
+      target === 'all' ? {} : { operationKeys: target },
+    ),
+  );
+
+export const skipOperations = (
+  proposalId: string,
+  operationKeys: readonly string[],
+): Promise<DecisionActionResult> =>
+  toDecisionResult(
+    apiv3Post(`${getChangeProposalDetailKey(proposalId)}/skip`, {
+      operationKeys,
+    }),
+  );
+
+export const discardProposal = (
+  proposalId: string,
+): Promise<DecisionActionResult> =>
+  toDecisionResult(
+    apiv3Post(`${getChangeProposalDetailKey(proposalId)}/discard`),
+  );
+
+export const setPerPageNotifications = (
+  proposalId: string,
+  enabled: boolean,
+): Promise<DecisionActionResult> =>
+  toDecisionResult(
+    apiv3Put(
+      `${getChangeProposalDetailKey(proposalId)}/per-page-notifications`,
+      { enabled },
+    ),
+  );
