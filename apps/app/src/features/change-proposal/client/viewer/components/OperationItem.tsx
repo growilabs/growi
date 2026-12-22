@@ -11,7 +11,7 @@ import {
   OPERATION_TYPE_LABEL_KEYS,
   REVERT_REFUSAL_REASON_LABEL_KEYS,
 } from '../../shared';
-import { toDiffPair } from '../stores/use-swrx-operation-diff';
+import { toDiffSource } from '../stores/use-swrx-operation-diff';
 import { ProposalLinkChips } from './detail/ProposalLinkChips';
 import { OperationDiff } from './OperationDiff';
 import { RequesterActionSlot } from './RequesterActionSlot';
@@ -141,7 +141,8 @@ export const OperationItem = ({
         />
         <RequesterActionSlot proposal={proposal} operation={operation} />
       </div>
-      {toDiffPair(operation).type !== 'no-diff' && (
+      {/* A pending diff is for those who may decide on it, which is not wired up yet. */}
+      {status !== 'pending' && toDiffSource(operation).type !== 'no-diff' && (
         <OperationDiff operation={operation} />
       )}
     </article>

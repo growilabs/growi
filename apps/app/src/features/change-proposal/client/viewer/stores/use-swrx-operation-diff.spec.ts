@@ -10,10 +10,11 @@ import { mock } from 'vitest-mock-extended';
 import * as apiv3Client from '~/client/util/apiv3-client';
 
 import type { OperationView } from '../../../interfaces';
-import { toDiffPair, useSWRxOperationDiff } from './use-swrx-operation-diff';
+import { toDiffSource, useSWRxOperationDiff } from './use-swrx-operation-diff';
 
 vi.mock('~/client/util/apiv3-client');
 const mockedApiv3Post = vi.spyOn(apiv3Client, 'apiv3Post');
+const mockedApiv3Get = vi.spyOn(apiv3Client, 'apiv3Get');
 
 type ApiResponse = Awaited<ReturnType<typeof apiv3Client.apiv3Post>>;
 
@@ -42,10 +43,10 @@ const buildOperation = (overrides: Partial<OperationView>): OperationView => ({
   ...overrides,
 });
 
-describe('toDiffPair', () => {
+describe('toDiffSource', () => {
   it('pairs the base revision with the created revision for an edit', () => {
-    expect(toDiffPair(buildOperation({ type: 'edit' }))).toEqual({
-      type: 'pair',
+    expect(toDiffSource(buildOperation({ type: 'edit' }))).toEqual({
+      type: 'revisions',
       pair: {
         pageId: 'page-1',
         fromRevisionId: 'rev-base',
@@ -56,9 +57,11 @@ describe('toDiffPair', () => {
 
   it('pairs the empty baseline with the created revision for a create', () => {
     expect(
-      toDiffPair(buildOperation({ type: 'create', baseRevisionId: undefined })),
+      toDiffSource(
+        buildOperation({ type: 'create', baseRevisionId: undefined }),
+      ),
     ).toEqual({
-      type: 'pair',
+      type: 'revisions',
       pair: {
         pageId: 'page-1',
         fromRevisionId: null,
@@ -71,19 +74,18 @@ describe('toDiffPair', () => {
     'move',
     'delete-completely',
   ])('has no diff for %s', (type) => {
-    expect(toDiffPair(buildOperation({ type }))).toEqual({
+    expect(toDiffSource(buildOperation({ type }))).toEqual({
       type: 'no-diff',
     });
   });
 
   it.each<OperationView['status']>([
-    'pending',
     'failed',
     'stale',
     'skipped',
   ])('has no diff for an edit that is %s', (status) => {
     expect(
-      toDiffPair(buildOperation({ status, resultRevisionId: undefined })),
+      toDiffSource(buildOperation({ status, resultRevisionId: undefined })),
     ).toEqual({ type: 'no-diff' });
   });
 
@@ -91,7 +93,7 @@ describe('toDiffPair', () => {
     'edit',
     'create',
   ])('is unavailable for %s without a page', (type) => {
-    expect(toDiffPair(buildOperation({ type, page: undefined }))).toEqual({
+    expect(toDiffSource(buildOperation({ type, page: undefined }))).toEqual({
       type: 'unavailable',
     });
   });
@@ -101,19 +103,19 @@ describe('toDiffPair', () => {
     'create',
   ])('is unavailable for %s without a result revision', (type) => {
     expect(
-      toDiffPair(buildOperation({ type, resultRevisionId: undefined })),
+      toDiffSource(buildOperation({ type, resultRevisionId: undefined })),
     ).toEqual({ type: 'unavailable' });
   });
 
   it('is unavailable for an edit without a base revision', () => {
     expect(
-      toDiffPair(buildOperation({ type: 'edit', baseRevisionId: undefined })),
+      toDiffSource(buildOperation({ type: 'edit', baseRevisionId: undefined })),
     ).toEqual({ type: 'unavailable' });
   });
 
   it('is unavailable for a reverted create whose page is gone', () => {
     expect(
-      toDiffPair(
+      toDiffSource(
         buildOperation({
           type: 'create',
           status: 'reverted',
@@ -124,9 +126,77 @@ describe('toDiffPair', () => {
   });
 });
 
+describe('toDiffSource for a pending operation', () => {
+  const pending = (overrides: Partial<OperationView>): OperationView =>
+    buildOperation({
+      status: 'pending',
+      resultRevisionId: undefined,
+      proposedBody: 'new body',
+      ...overrides,
+    });
+
+  it('compares the base revision with the proposed body for an edit', () => {
+    expect(toDiffSource(pending({ type: 'edit' }))).toEqual({
+      type: 'proposed',
+      label: '/page-1',
+      base: { pageId: 'page-1', revisionId: 'rev-base' },
+      proposedBody: 'new body',
+    });
+  });
+
+  it('compares an empty body with the proposed body for a create', () => {
+    expect(
+      toDiffSource(
+        pending({
+          type: 'create',
+          page: undefined,
+          baseRevisionId: undefined,
+          path: '/new',
+        }),
+      ),
+    ).toEqual({
+      type: 'proposed',
+      label: '/new',
+      base: null,
+      proposedBody: 'new body',
+    });
+  });
+
+  it('treats an empty proposed body as a value, not as missing', () => {
+    expect(toDiffSource(pending({ type: 'edit', proposedBody: '' }))).toEqual({
+      type: 'proposed',
+      label: '/page-1',
+      base: { pageId: 'page-1', revisionId: 'rev-base' },
+      proposedBody: '',
+    });
+    expect(
+      toDiffSource(
+        pending({ type: 'create', page: undefined, proposedBody: '' }),
+      ),
+    ).toMatchObject({ type: 'proposed', base: null, proposedBody: '' });
+  });
+
+  it.each<OperationView['type']>([
+    'move',
+    'delete-completely',
+  ])('has no diff for a pending %s', (type) => {
+    expect(toDiffSource(pending({ type }))).toEqual({ type: 'no-diff' });
+  });
+
+  it.each<[string, Partial<OperationView>]>([
+    ['proposed body', { type: 'edit', proposedBody: undefined }],
+    ['base revision', { type: 'edit', baseRevisionId: undefined }],
+    ['page', { type: 'edit', page: undefined }],
+    ['proposed body of a create', { type: 'create', proposedBody: undefined }],
+  ])('is unavailable for a pending operation without its %s', (_name, o) => {
+    expect(toDiffSource(pending(o))).toEqual({ type: 'unavailable' });
+  });
+});
+
 describe('useSWRxOperationDiff', () => {
   beforeEach(() => {
     mockedApiv3Post.mockReset();
+    mockedApiv3Get.mockReset();
   });
 
   it('sends exactly one pair and returns the diff when opened', async () => {
@@ -290,5 +360,83 @@ describe('useSWRxOperationDiff', () => {
 
     await waitFor(() => expect(result.current.data).toBeDefined());
     expect(result.current.data).toEqual({ type: 'unavailable' });
+  });
+
+  describe('for a pending operation', () => {
+    const pendingEdit = buildOperation({
+      status: 'pending',
+      resultRevisionId: undefined,
+      proposedBody: 'line1\nnew\n',
+    });
+
+    it('fetches the base body and builds the diff against the proposed body', async () => {
+      mockedApiv3Get.mockResolvedValue(
+        buildResponse({ revision: { body: 'line1\nold\n' } }),
+      );
+
+      const { result } = renderHook(
+        () => useSWRxOperationDiff(pendingEdit, true),
+        { wrapper },
+      );
+
+      await waitFor(() => expect(result.current.data).toBeDefined());
+      expect(mockedApiv3Get).toHaveBeenCalledTimes(1);
+      expect(mockedApiv3Get.mock.calls[0][0]).toBe('/revisions/rev-base');
+      expect(mockedApiv3Get.mock.calls[0][1]).toEqual({ pageId: 'page-1' });
+      expect(mockedApiv3Post).not.toHaveBeenCalled();
+      const data = result.current.data;
+      expect(data?.type).toBe('diff');
+      if (data?.type === 'diff') {
+        expect(data.unifiedDiff).toContain('-old');
+        expect(data.unifiedDiff).toContain('+new');
+      }
+    });
+
+    it('builds an all-added diff for a create without any request', async () => {
+      const { result } = renderHook(
+        () =>
+          useSWRxOperationDiff(
+            buildOperation({
+              type: 'create',
+              status: 'pending',
+              page: undefined,
+              path: '/new',
+              baseRevisionId: undefined,
+              resultRevisionId: undefined,
+              proposedBody: 'hello\n',
+            }),
+            true,
+          ),
+        { wrapper },
+      );
+
+      await waitFor(() => expect(result.current.data).toBeDefined());
+      const data = result.current.data;
+      expect(data?.type).toBe('diff');
+      if (data?.type === 'diff') {
+        expect(data.unifiedDiff).toContain('+hello');
+      }
+      expect(mockedApiv3Get).not.toHaveBeenCalled();
+      expect(mockedApiv3Post).not.toHaveBeenCalled();
+    });
+
+    it('is unavailable when the base body cannot be fetched', async () => {
+      mockedApiv3Get.mockRejectedValue(new Error('forbidden'));
+
+      const { result } = renderHook(
+        () => useSWRxOperationDiff(pendingEdit, true),
+        { wrapper },
+      );
+
+      await waitFor(() => expect(result.current.data).toBeDefined());
+      expect(result.current.data).toEqual({ type: 'unavailable' });
+    });
+
+    it('does not fetch while closed', async () => {
+      renderHook(() => useSWRxOperationDiff(pendingEdit, false), { wrapper });
+
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(mockedApiv3Get).not.toHaveBeenCalled();
+    });
   });
 });

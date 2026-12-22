@@ -10,28 +10,69 @@ import loggerFactory from '~/utils/logger';
 
 import type { OperationView } from '../../../interfaces';
 import { APPLIED_AT_LEAST_ONCE_STATUSES } from '../../../interfaces';
+import { buildProposedDiff, fetchRevisionBody } from '../../shared/diff';
 
 const logger = loggerFactory(
   'growi:feature:change-proposal:viewer:use-swrx-operation-diff',
 );
 
 const ENDPOINT = '/revisions/diff';
+const PROPOSED_KEY = '/change-proposals/proposed-diff';
 
 export type OperationDiffResult =
   | { readonly type: 'diff'; readonly unifiedDiff: string }
   | { readonly type: 'unavailable' };
 
-export type DiffPairResult =
-  | { readonly type: 'pair'; readonly pair: RevisionDiffRequestPair }
+export type DiffSource =
+  | { readonly type: 'revisions'; readonly pair: RevisionDiffRequestPair }
+  | {
+      readonly type: 'proposed';
+      readonly label: string;
+      // null for a create: the diff is against an empty body
+      readonly base: {
+        readonly pageId: string;
+        readonly revisionId: string;
+      } | null;
+      readonly proposedBody: string;
+    }
   | { readonly type: 'no-diff' }
   | { readonly type: 'unavailable' };
 
-const NO_DIFF: DiffPairResult = { type: 'no-diff' };
-const UNAVAILABLE: DiffPairResult = { type: 'unavailable' };
+const NO_DIFF: DiffSource = { type: 'no-diff' };
+const UNAVAILABLE: DiffSource = { type: 'unavailable' };
 
-export const toDiffPair = (op: OperationView): DiffPairResult => {
+const toProposedSource = (op: OperationView): DiffSource => {
+  // An empty string is a valid proposed body.
+  if (op.proposedBody == null) {
+    return UNAVAILABLE;
+  }
+  const label = op.page?.path ?? op.path ?? op.key;
+  if (op.type === 'create') {
+    return {
+      type: 'proposed',
+      label,
+      base: null,
+      proposedBody: op.proposedBody,
+    };
+  }
+  const pageId = op.page?.id;
+  if (pageId == null || op.baseRevisionId == null) {
+    return UNAVAILABLE;
+  }
+  return {
+    type: 'proposed',
+    label,
+    base: { pageId, revisionId: op.baseRevisionId },
+    proposedBody: op.proposedBody,
+  };
+};
+
+export const toDiffSource = (op: OperationView): DiffSource => {
   if (op.type !== 'edit' && op.type !== 'create') {
     return NO_DIFF;
+  }
+  if (op.status === 'pending') {
+    return toProposedSource(op);
   }
   if (!APPLIED_AT_LEAST_ONCE_STATUSES.includes(op.status)) {
     return NO_DIFF;
@@ -45,7 +86,7 @@ export const toDiffPair = (op: OperationView): DiffPairResult => {
 
   if (op.type === 'create') {
     return {
-      type: 'pair',
+      type: 'revisions',
       pair: { pageId, fromRevisionId: null, toRevisionId },
     };
   }
@@ -54,21 +95,17 @@ export const toDiffPair = (op: OperationView): DiffPairResult => {
     return UNAVAILABLE;
   }
   return {
-    type: 'pair',
+    type: 'revisions',
     pair: { pageId, fromRevisionId: op.baseRevisionId, toRevisionId },
   };
 };
 
-const fetchOperationDiff = async (
-  diffPair: DiffPairResult,
+const fetchRevisionsDiff = async (
+  pair: RevisionDiffRequestPair,
 ): Promise<OperationDiffResult> => {
-  if (diffPair.type !== 'pair') {
-    return { type: 'unavailable' };
-  }
-
   try {
     const res = await apiv3Post<RevisionDiffResponse>(ENDPOINT, {
-      pairs: [diffPair.pair],
+      pairs: [pair],
     });
     const item = res.data.results[0];
     if (item?.status === 'ok') {
@@ -81,23 +118,72 @@ const fetchOperationDiff = async (
   }
 };
 
+const buildOperationDiff = async (
+  source: Extract<DiffSource, { type: 'proposed' }>,
+): Promise<OperationDiffResult> => {
+  let baseBody = '';
+  if (source.base != null) {
+    const base = await fetchRevisionBody(
+      source.base.revisionId,
+      source.base.pageId,
+    );
+    if (base.type === 'unavailable') {
+      return { type: 'unavailable' };
+    }
+    baseBody = base.body;
+  }
+  return {
+    type: 'diff',
+    unifiedDiff: buildProposedDiff({
+      label: source.label,
+      baseBody,
+      proposedBody: source.proposedBody,
+    }),
+  };
+};
+
+const fetchOperationDiff = (
+  source: DiffSource,
+): Promise<OperationDiffResult> => {
+  switch (source.type) {
+    case 'revisions':
+      return fetchRevisionsDiff(source.pair);
+    case 'proposed':
+      return buildOperationDiff(source);
+    default:
+      return Promise.resolve({ type: 'unavailable' });
+  }
+};
+
+const toSwrKey = (
+  source: DiffSource,
+  opKey: string,
+): readonly string[] | null => {
+  switch (source.type) {
+    case 'revisions': {
+      const { pageId, fromRevisionId, toRevisionId } = source.pair;
+      return [ENDPOINT, pageId, fromRevisionId ?? '', toRevisionId];
+    }
+    case 'proposed':
+      // An operation key is a UUID, and its proposed body never changes.
+      return [PROPOSED_KEY, opKey];
+    case 'unavailable':
+      return [ENDPOINT, 'unavailable', opKey];
+    default:
+      return null;
+  }
+};
+
 export const useSWRxOperationDiff = (
   op: OperationView,
   isOpen: boolean,
 ): SWRResponse<OperationDiffResult, Error> => {
-  const diffPair = toDiffPair(op);
-
-  let key: readonly string[] | null = null;
-  if (isOpen && diffPair.type === 'pair') {
-    const { pageId, fromRevisionId, toRevisionId } = diffPair.pair;
-    key = [ENDPOINT, pageId, fromRevisionId ?? '', toRevisionId];
-  } else if (isOpen && diffPair.type === 'unavailable') {
-    key = [ENDPOINT, 'unavailable', op.key];
-  }
+  const source = toDiffSource(op);
+  const key = isOpen ? toSwrKey(source, op.key) : null;
 
   return useSWR<OperationDiffResult, Error>(
     key,
-    () => fetchOperationDiff(diffPair),
+    () => fetchOperationDiff(source),
     { revalidateOnFocus: false },
   );
 };
