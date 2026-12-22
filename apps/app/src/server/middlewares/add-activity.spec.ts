@@ -131,6 +131,26 @@ describe('generateAddActivityMiddleware', () => {
       });
     });
 
+    it('stashes the request URL as-is in the context (redaction happens at the save port)', async () => {
+      const rawUrl = '/_api/v3/pages/revert?access_token=abc123&keep=1';
+      const req = mock<AuthorizedRequest>({
+        method: 'POST',
+        ip: '127.0.0.1',
+        originalUrl: rawUrl,
+        user: buildUser(),
+      });
+
+      await generateAddActivityMiddleware()(
+        req,
+        buildRes(),
+        vi.fn() as NextFunction,
+      );
+
+      expect(mockBeginActivity).toHaveBeenCalledWith(
+        expect.objectContaining({ endpoint: rawUrl }),
+      );
+    });
+
     it('exposes the minted id at res.locals.activity._id (preserves the 37 emit(...).activity._id call sites)', async () => {
       const req = buildReq();
       const res = buildRes();

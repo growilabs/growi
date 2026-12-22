@@ -27,6 +27,7 @@
 import { Types } from 'mongoose';
 
 import { SupportedAction } from '~/interfaces/activity';
+import { redactAccessTokenFromEndpoint } from '~/server/util/redact-access-token-from-endpoint';
 import { prisma } from '~/utils/prisma';
 
 import type { PendingActivityContext } from './pending-activity-context';
@@ -79,6 +80,25 @@ describe('recordFailsafeAttempt (real DB)', () => {
     expect(row.ip).toBe(context.ip);
     expect(row.endpoint).toBe(context.endpoint);
     expect(row.createdAt.getTime()).toBe(context.createdAt.getTime());
+  });
+
+  it('saves an attempt row made from a context carrying a raw access_token URL with the token redacted', async () => {
+    const activityId = new Types.ObjectId().toString();
+    const rawToken = 'failsafe-secret-token';
+    const rawEndpoint = `${TEST_ENDPOINT}?access_token=${rawToken}&keep=1`;
+
+    await recordFailsafeAttempt(
+      activityId,
+      buildContext({ endpoint: rawEndpoint }),
+    );
+
+    const [row] = await prisma.activities.findMany({
+      where: { id: activityId },
+    });
+    expect(row.action).toBe(SupportedAction.ACTION_UNSETTLED);
+    expect(row.endpoint).toBe(redactAccessTokenFromEndpoint(rawEndpoint));
+    expect(row.endpoint).toContain('[REDACTED]');
+    expect(row.endpoint).not.toContain(rawToken);
   });
 
   it('req 4.2 — swallows the duplicate-key error and does not create a second row when settle already created the real-action row for this id', async () => {

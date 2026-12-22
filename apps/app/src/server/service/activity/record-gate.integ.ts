@@ -67,6 +67,7 @@ import {
 } from '~/interfaces/activity';
 import type Crowi from '~/server/crowi';
 import { configManager } from '~/server/service/config-manager';
+import { redactAccessTokenFromEndpoint } from '~/server/util/redact-access-token-from-endpoint';
 import { prisma } from '~/utils/prisma';
 
 import { beginActivity } from './begin-activity';
@@ -79,6 +80,8 @@ import { registerFailsafeFinalizer } from './register-failsafe-finalizer';
 const TEST_IP = '10.0.0.92';
 const TEST_ENDPOINT = '/_api/v3/record-gate-integ';
 const TEST_USERNAME = 'record-gate-integ-user';
+const RAW_TOKEN = 'record-gate-secret-token';
+const RAW_ENDPOINT_WITH_TOKEN = `${TEST_ENDPOINT}?access_token=${RAW_TOKEN}&keep=1`;
 
 /** Build a request-time context distinct from "now", so a settle-time
  * regression (using the settle/finalizer timestamp instead of the arrival
@@ -303,6 +306,24 @@ describe('activity-log record gate — feature-level integration (Task 7.1–7.4
       // clock is always within the last minute of "now", far later than
       // arrivalTime.
       expect(row.createdAt.getTime()).toBeLessThan(Date.now() - 60_000);
+    });
+
+    it('saves a row settled from a context carrying a raw access_token URL with the token redacted', async () => {
+      const context = buildContext(testUserId.toHexString(), {
+        endpoint: RAW_ENDPOINT_WITH_TOKEN,
+      });
+      const { activityId } = beginActivity(context);
+
+      crowi.events.activity.emit('update', activityId, {
+        action: SupportedAction.ACTION_PAGE_EMPTY_TRASH,
+      });
+
+      const [row] = await waitForActivityRows({ id: activityId });
+      expect(row.endpoint).toBe(
+        redactAccessTokenFromEndpoint(RAW_ENDPOINT_WITH_TOKEN),
+      );
+      expect(row.endpoint).toContain('[REDACTED]');
+      expect(row.endpoint).not.toContain(RAW_TOKEN);
     });
   });
 

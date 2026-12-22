@@ -6,7 +6,6 @@ import {
   beginActivity,
   registerFailsafeFinalizer,
 } from '~/server/service/activity/index';
-import { redactAccessTokenFromEndpoint } from '~/server/util/redact-access-token-from-endpoint';
 import loggerFactory from '~/utils/logger';
 
 const logger = loggerFactory('growi:middlewares:add-activity');
@@ -36,7 +35,7 @@ export const generateAddActivityMiddleware = () =>
     // and what createByParameters later expects.
     const context: PendingActivityContext = {
       ip: req.ip,
-      endpoint: redactAccessTokenFromEndpoint(req.originalUrl),
+      endpoint: req.originalUrl,
       userId: req.user?._id?.toString(),
       username: req.user?.username,
       createdAt: new Date(),

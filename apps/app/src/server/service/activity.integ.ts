@@ -7,6 +7,7 @@ import type Crowi from '~/server/crowi';
 import Activity from '~/server/models/activity';
 import ActivityService from '~/server/service/activity';
 import type { ConfigValues } from '~/server/service/config-manager/config-definition';
+import { redactAccessTokenFromEndpoint } from '~/server/util/redact-access-token-from-endpoint';
 import { prisma } from '~/utils/prisma';
 
 vi.mock('~/utils/logger', () => ({
@@ -53,6 +54,24 @@ describe('ActivityService', () => {
         action: SupportedAction.ACTION_PAGE_CREATE,
       });
       expect(saved).not.toBeNull();
+    });
+
+    it('should save the endpoint with the access_token redacted when created directly', async () => {
+      const rawToken = 'direct-create-secret-token';
+      const rawEndpoint = `/_api/v3/direct-create?access_token=${rawToken}&keep=1`;
+
+      const result = await activityService.createActivity({
+        action: SupportedAction.ACTION_PAGE_CREATE,
+        endpoint: rawEndpoint,
+      });
+
+      expect(result).not.toBeNull();
+      const [row] = await prisma.activities.findMany({
+        where: { endpoint: { contains: '/_api/v3/direct-create' } },
+      });
+      expect(row.endpoint).toBe(redactAccessTokenFromEndpoint(rawEndpoint));
+      expect(row.endpoint).toContain('[REDACTED]');
+      expect(row.endpoint).not.toContain(rawToken);
     });
 
     it('should return null when the action is not available', async () => {
