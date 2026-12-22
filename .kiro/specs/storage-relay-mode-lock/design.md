@@ -239,16 +239,13 @@ flowchart TD
 - 接続設定の保存が終わったあと、ストレージの種類と配信方式のキー・リクエストのフィールド名の対応表で、配信方式を 1 か所で書く。
 
 ```typescript
-type RelayModeStorage = 'aws' | 'gcs' | 'azure';
-
-const RELAY_MODE_FIELDS = {
-  aws: { configKey: 'aws:referenceFileWithRelayMode', bodyKey: 's3ReferenceFileWithRelayMode' },
-  gcs: { configKey: 'gcs:referenceFileWithRelayMode', bodyKey: 'gcsReferenceFileWithRelayMode' },
-  azure: { configKey: 'azure:referenceFileWithRelayMode', bodyKey: 'azureReferenceFileWithRelayMode' },
-} as const satisfies Record<
-  RelayModeStorage,
-  { configKey: ConfigKey; bodyKey: string }
->;
+// An array looked up by strict equality: `fileUploadType` comes from the untyped
+// request body, so indexing a keyed record would need a cast.
+const RELAY_MODE_FIELDS = [
+  { storage: 'aws', configKey: 'aws:referenceFileWithRelayMode', bodyKey: 's3ReferenceFileWithRelayMode' },
+  { storage: 'gcs', configKey: 'gcs:referenceFileWithRelayMode', bodyKey: 'gcsReferenceFileWithRelayMode' },
+  { storage: 'azure', configKey: 'azure:referenceFileWithRelayMode', bodyKey: 'azureReferenceFileWithRelayMode' },
+] as const;
 ```
 
 - 書く条件: 選択中のストレージが `RELAY_MODE_FIELDS` にあり、`env:useOnlyEnvVars:app:fileUploadRelayMode` が無効で、リクエストの該当フィールドに値がある（`null` でも `undefined` でもない。リクエストの検証は `null` を通すため、両方を除く）。
@@ -266,7 +263,7 @@ const RELAY_MODE_FIELDS = {
 **Implementation Notes**
 
 - 今までは、リクエストに配信方式が無くても `undefined` で上書きしていた。分けて書くときは、値が無ければ書かない。管理画面は常に値を送るので、画面からの操作では動きは変わらない。
-- 配信方式の書き込みは接続設定とは別の `updateConfigs` 呼び出しになる。接続設定の保存に失敗したら、その時点で今までどおりエラーを返すので、配信方式だけが書かれることはない。
+- 配信方式は、接続設定とは別に `updateConfig()` で書く。接続設定の保存に失敗したら、その時点で今までどおりエラーを返すので、配信方式だけが書かれることはない。
 
 #### SettingsAppSettingsRoute（`index.ts` の GET）
 
@@ -328,7 +325,17 @@ DB のスキーマは変えない。配信方式の値は今までどおり `con
 - DB の移行はしない。
 - **GROWI.cloud でフラグを有効にする時期**: 有効にすると、顧客に「GROWI.cloud の管理画面から変更できます」と案内される。app 詳細画面で配信方式を選べるようになる前に有効にすると、案内が事実と違ってしまうので、画面の提供に合わせて有効にする。
 - **動きの変化**: ストレージ固定フラグだけを有効にしている環境では、このリリースを入れると配信方式が DB の値で決まる動きに戻る。DB に「中継」が保存されていれば中継になり、管理者が管理画面で配信方式を変えられるようになる。配信方式を固定したい運用者は、同時に `FILE_UPLOAD_USES_ONLY_ENV_VARS_FOR_RELAY_MODE=true` を設定する。
-- **リリースノート（5.3）**: GROWI のリリースノートは PR のタイトルから作られるため、PR 本文に「Release note」節を設け、上の動きの変化を英語で書く。リリース担当はこれをリリースの説明に転記する。`docs/storage-env-only.md` にも同じ注意を書く（5.1、5.2）。
+- **リリースノート（5.3）**: GROWI のリリースノートは PR のタイトルから作られるため、PR 本文に「Release note」節を設け、上の動きの変化を英語で書く。リリース担当はこれをリリースの説明に転記する。`docs/storage-env-only.md` にも同じ注意を書く（5.1、5.2）。文面は次のとおり。
+
+```markdown
+## Release note
+
+**Behavior change for deployments that fix storage settings with environment variables**
+
+`AWS_USES_ONLY_ENV_VARS_FOR_SOME_OPTIONS`, `GCS_USES_ONLY_ENV_VARS_FOR_SOME_OPTIONS` and `AZURE_USES_ONLY_ENV_VARS_FOR_SOME_OPTIONS` no longer fix the file delivery method (redirect or relay). If you enable only these flags, a delivery method stored in the database takes effect again after the upgrade: a provider for which relay is stored goes back to relaying files. Likewise, if the environment variable selects relay but redirect is stored, browsers are redirected to signed URLs of the storage. Administrators can also change the method in the admin form.
+
+To keep the delivery method fixed by `S3_REFERENCE_FILE_WITH_RELAY_MODE`, `GCS_REFERENCE_FILE_WITH_RELAY_MODE` or `AZURE_REFERENCE_FILE_WITH_RELAY_MODE`, set the new flag `FILE_UPLOAD_USES_ONLY_ENV_VARS_FOR_RELAY_MODE=true` when you upgrade. This one flag covers all three providers. See `docs/storage-env-only.md`.
+```
 
 ## Testing Strategy
 
