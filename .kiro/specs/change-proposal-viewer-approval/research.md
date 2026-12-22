@@ -70,7 +70,7 @@
   2. viewer がページの今のリビジョンを取り、元のリビジョンと比べる
   3. 注意を Proposal 承認者にだけ出す
 - **Selected Approach**: 1。`reviewTargetsOf` の対象を Proposal 作成者にも広げる。`order` は今のまま（Proposal 作成者は元の番号）にする。
-- **Rationale**: 判定に使うページは core がもう読んでいるので、問い合わせは増えない。2 は、Change オペレーションごとに問い合わせが増え、core が持つ判定を viewer がやり直すことになる。3 は、当面ただ 1 人の利用者である Proposal 作成者に注意が出ない。
+- **Rationale**: 判定に使うページは core がもう読んでいるので、問い合わせは増えない。2 は、Change オペレーションごとに問い合わせが増え、core が持つ判定を viewer がやり直すことになる。3 は、Proposal 作成者に注意が出ない。Proposal 作成者は、Proposal 承認者を指定した Change Proposal でもいつでも承認でき（core の要件 16.3）、そのときも役割は `requester` になるので、Proposal 承認者の機能が有効になっても値は返らない。同じ承認をする 2 人のうち片方だけが、見送りになりうることを知らずに承認することになる。
 - **Trade-offs**: 「core は変えない見込み」という brief の前提が変わる。変更は、応答に任意の項目が 1 つ増えるだけで、AI チャットのカードはこの項目を読まない。
 - **Follow-up**: core の既存の結合テスト（`change-proposal-service-get-reviewer-values.integ.ts`）に Proposal 作成者の場合を足す。
 
