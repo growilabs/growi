@@ -52,11 +52,15 @@ const storages = [
 ];
 
 const setup = async (appSettingsParams: Record<string, unknown>) => {
-  mocks.get.mockResolvedValue({ data: { appSettingsParams } });
   // Like the server, answer with the settings in effect after the save.
-  mocks.put.mockImplementation(async (_url, params) => ({
-    data: { responseParams: params },
+  const saved = { ...appSettingsParams };
+  mocks.get.mockImplementation(async () => ({
+    data: { appSettingsParams: { ...saved } },
   }));
+  mocks.put.mockImplementation(async (_url, params) => {
+    Object.assign(saved, params);
+    return { data: { responseParams: { ...saved } } };
+  });
   const { container } = render(<FileUploadSetting />);
   await screen.findByText('commons:Update');
   return {
