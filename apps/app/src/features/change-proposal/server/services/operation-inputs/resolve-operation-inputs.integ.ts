@@ -461,5 +461,24 @@ describe('resolveOperationInputs', () => {
         rejection: { code: 'body-too-large' },
       });
     });
+
+    it('stops at a replaceAll that no longer fits beside the bodies before it', async () => {
+      const [growing, failing] = [await seedPage('aaaa'), await seedPage('b')];
+
+      const result = await resolve([
+        create('almost-full', 'x'.repeat(MAX_TOTAL_BODY_BYTES - 10)),
+        {
+          type: 'edit',
+          target: { pageId: growing.id },
+          edits: [{ oldString: 'a', newString: 'aaa', replaceAll: true }],
+        },
+        edit(failing.id, 'absent', ''),
+      ]);
+
+      expect(result).toEqual({
+        ok: false,
+        rejection: { code: 'body-too-large' },
+      });
+    });
   });
 });

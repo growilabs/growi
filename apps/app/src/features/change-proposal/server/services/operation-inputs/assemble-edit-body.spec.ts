@@ -56,4 +56,41 @@ describe('assembleEditBody', () => {
       },
     });
   });
+
+  it('refuses replaceAll edits whose combined growth exceeds the limit', () => {
+    const tenfold = {
+      oldString: 'a',
+      newString: 'a'.repeat(10),
+      replaceAll: true,
+    };
+    // Unchecked, twenty of these would ask for a string of 10^20 characters
+    expect(assembleEditBody('a', Array(20).fill(tenfold))).toEqual({
+      ok: false,
+      rejection: { code: 'body-too-large' },
+    });
+  });
+
+  it('measures the limit in UTF-8 bytes and accepts a body exactly at it', () => {
+    const edits = [{ oldString: 'a', newString: 'あ', replaceAll: true }];
+    expect(assembleEditBody('aaaa', edits, 12)).toEqual({
+      ok: true,
+      body: 'ああああ',
+    });
+    expect(assembleEditBody('aaaa', edits, 11)).toEqual({
+      ok: false,
+      rejection: { code: 'body-too-large' },
+    });
+  });
+
+  it('reports a failing edit by its position in the list', () => {
+    expect(
+      assembleEditBody('abc', [
+        { oldString: 'a', newString: 'x' },
+        { oldString: 'zzz', newString: 'y' },
+      ]),
+    ).toMatchObject({
+      ok: false,
+      rejection: { code: 'edit-failed', failure: { editIndex: 1 } },
+    });
+  });
 });

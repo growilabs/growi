@@ -32,7 +32,11 @@ type BaseRevisionChanged = {
   readonly operationIndex: number;
 };
 
-type EditFailed = AssembleRejection & { readonly operationIndex: number };
+type EditFailed = Extract<AssembleRejection, { code: 'edit-failed' }> & {
+  readonly operationIndex: number;
+};
+
+type BodyTooLarge = Extract<AssembleRejection, { code: 'body-too-large' }>;
 
 type ResolveRejectionBase =
   | GroupRejection
@@ -46,7 +50,7 @@ type ResolveRejectionBase =
   | { readonly code: 'conflicting-edits'; readonly operationIndex: number }
   | BaseRevisionChanged
   | EditFailed
-  | { readonly code: 'body-too-large' };
+  | BodyTooLarge;
 
 export type ResolveOperationInputsResult<
   TBodyRejection extends { readonly code: string },
@@ -145,11 +149,12 @@ const loadRevisionBody = async (revisionId: string): Promise<string | null> => {
 const assembleSlotBody = (
   slot: EditSlot,
   baseBody: string,
+  maxBytes: number,
 ):
   | { readonly ok: true; readonly body: string }
   | {
       readonly ok: false;
-      readonly rejection: BaseRevisionChanged | EditFailed;
+      readonly rejection: BaseRevisionChanged | EditFailed | BodyTooLarge;
     } => {
   if (slot.kind === 'full-edit') {
     return slot.op.baseRevisionId === slot.page.revisionId
@@ -159,9 +164,11 @@ const assembleSlotBody = (
   const assembled = assembleEditBody(
     baseBody,
     slot.edits.map((source) => source.edit),
+    maxBytes,
   );
   if (assembled.ok) return assembled;
   const { rejection } = assembled;
+  if (rejection.code === 'body-too-large') return reject(rejection);
   const source = slot.edits[rejection.failure.editIndex];
   return reject({
     ...rejection,
@@ -277,13 +284,18 @@ export const resolveOperationInputs = async <
   );
 
   const resolved: ResolvedOperationInput[] = [];
+  let remainingBytes = MAX_TOTAL_BODY_BYTES;
+  const addResolved = (op: ResolvedOperationInput) => {
+    resolved.push(op);
+    remainingBytes -= bodyBytesOf(op);
+  };
   for (const [i, slot] of slots.entries()) {
     if (slot.kind === 'create') {
-      resolved.push(slot.op);
+      addResolved(slot.op);
       continue;
     }
     if (slot.kind === 'move') {
-      resolved.push({
+      addResolved({
         type: 'move',
         page: { id: slot.page.id, path: slot.page.path },
         toPath: slot.toPath,
@@ -298,7 +310,7 @@ export const resolveOperationInputs = async <
         operationIndex: slot.source,
       });
     }
-    const assembled = assembleSlotBody(slot, baseBody);
+    const assembled = assembleSlotBody(slot, baseBody, remainingBytes);
     if (!assembled.ok) return assembled;
     const bodyRejection = checkAssembledBody?.({
       base: normalizeLineEndings(baseBody),
@@ -307,7 +319,7 @@ export const resolveOperationInputs = async <
     if (bodyRejection != null) {
       return reject({ ...bodyRejection, operationIndex: slot.source });
     }
-    resolved.push({
+    addResolved({
       type: 'edit',
       page: { id: slot.page.id, path: slot.page.path },
       baseRevisionId: revisionId,
@@ -315,8 +327,7 @@ export const resolveOperationInputs = async <
     });
   }
 
-  const totalBytes = resolved.reduce((sum, op) => sum + bodyBytesOf(op), 0);
-  if (totalBytes > MAX_TOTAL_BODY_BYTES) {
+  if (remainingBytes < 0) {
     return reject({ code: 'body-too-large' });
   }
 
