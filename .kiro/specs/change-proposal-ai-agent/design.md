@@ -163,7 +163,7 @@ graph TB
 - AI の SDK を使う部分（書き込みの道具、読んだページを記録する処理、指示文、`post-message.ts` の変更）は `features/mastra/` に、使わない部分は `features/change-proposal-ai/` に置く。起動時に登録する REST の API と、起動時に読み込む Prisma の拡張が、AI の SDK を読み込まないようにするためである（research.md の「機能の置き場所」）。
 - 判断はすべて `server/domain/` の純関数にし、DB を読むのはサービスだけにする。純関数には、サービスが読んだ事実を渡す。
 - 画面は `client/chat`（チャットのカード）・`client/record`（AI の記録）・`client/actions`（詳細ページのボタン）・`client/shared`（共通の処理）に分ける。viewer は `record` と `actions` を `import()` で遅れて読み込むので、それらがチャットのカードを同じ chunk に引き込まないよう、両方が使う処理（`buildBasedOnRequest` など）は `shared` に置く。
-- 置き換えを適用する純関数（`applyStringEdit`）は、案の組み立てと一緒に `features/change-proposal/server/services/operation-inputs/` に置く。規則は外部の `@growi/mcp-server` と同じにする（research.md の「置き換えを適用する純関数の置き場所」）。
+- 置き換えを適用する純関数（`splitAtMatches`）は、案の組み立てと一緒に `features/change-proposal/server/services/operation-inputs/` に置く。規則は外部の `@growi/mcp-server` と同じにする（research.md の「置き換えを適用する純関数の置き場所」）。
 - 依存の向きは Allowed Dependencies のとおりにする。
 
 ## System Flows
@@ -267,7 +267,7 @@ stateDiagram-v2
 
 型と関数の形はコードにある（`features/change-proposal-ai/interfaces/`、`server/models/types.ts`、各ファイル）。ここには、コードから読み取りにくい決まりと、その理由だけを書く。
 
-### StringEdits（`features/change-proposal` の `applyStringEdit`）
+### StringEdits（`features/change-proposal` の `splitAtMatches`）
 - 外部の mcp-server の `applyStringEdits` と同じ規則（`assembleEditBody` が前から 1 つずつ適用する、空の元の文字列・見つからない・複数見つかって `replaceAll` が無い場合は失敗）で適用し、例外ではなく結果の型で返す。複数見つかったときの手がかりは最初の 3 か所まで、前後は 120 文字までで、これも mcp-server と同じにする。
 - 文字列をそのまま比べ、改行の書き方はそろえない。そろえるのと、結果の大きさを確かめるのは、呼び出し側（同じ場所の `assembleEditBody`）の仕事である。
 

@@ -120,7 +120,7 @@ apps/app/src/features/
 │       ├── index.ts                       # 新規: resolveOperationInputs と型だけを出す barrel
 │       ├── resolve-operation-inputs.ts    # 新規: ページの引き方・まとめ・全文の確かめ・本文の合計（change-proposal-ai から移す）
 │       ├── group-operations.ts            # 移動: 組み合わせの規則（change-proposal-ai/server/domain から）
-│       ├── apply-string-edit.ts           # 移動: 置き換えを当てる純関数（@growi/core から）
+│       ├── split-at-matches.ts            # 移動: 置き換える箇所で本文を分ける純関数（@growi/core の applyStringEdits から）
 │       ├── assemble-edit-body.ts          # 移動: 改行をそろえて置き換えを当てる（大きく減る確かめは除く）
 │       └── to-creatable-operation-inputs.ts # 移動: 組み立てた案を core の作成の入力に直す（propose-changes の toCoreInput）
 └── change-proposal-mcp/server/
@@ -225,7 +225,7 @@ sequenceDiagram
 | 3.1 | 置き換えか全文のどちらか | ToolSchemas, OperationInputResolver | `RawOperationInput` の編集の 2 つの形 | — |
 | 3.2 | 最新の本文に順に当てる | OperationInputResolver | `assembleEditBody` | 作成 |
 | 3.3 | 置き換えの失敗の番号を返す | OperationInputResolver, ProposalResult | `edit-failed` | 作成 |
-| 3.4 | 複数見つかったときの数と位置 | OperationInputResolver, ProposalResult | `StringEditsFailure` の `ambiguous` | 作成 |
+| 3.4 | 複数見つかったときの数と位置 | OperationInputResolver, ProposalResult | `StringEditFailure` の `ambiguous` | 作成 |
 | 3.5 | 改行の違いで見つけ損ねない | OperationInputResolver | `normalizeLineEndings` | 作成 |
 | 3.6 | 同じページの置き換えをまとめる | OperationInputResolver | 編集のまとめ | 作成 |
 | 3.7 | 全文には元のリビジョンを必須 | ToolSchemas, GetPageContentRevision | `baseRevisionId`, `revisionId` | — |
@@ -254,7 +254,7 @@ sequenceDiagram
 
 | Component | Domain/Layer | Intent | Req Coverage | Key Dependencies (P0/P1) | Contracts |
 |-----------|--------------|--------|--------------|--------------------------|-----------|
-| OperationInputResolver | core server | 入口に関係しない案の組み立て | 2.3, 2.4, 2.10, 3.1–3.9, 4.1–4.3, 4.5–4.7 | Page model (P0), prisma revisions (P0), applyStringEdit (P0) | Service |
+| OperationInputResolver | core server | 入口に関係しない案の組み立て | 2.3, 2.4, 2.10, 3.1–3.9, 4.1–4.3, 4.5–4.7 | Page model (P0), prisma revisions (P0), splitAtMatches (P0) | Service |
 | ProposalPath | core interfaces | 詳細ページのパス | 2.7 | — | Service |
 | ChangeProposalMcpTools | change-proposal-mcp | 4 つの道具の宣言 | 1.1, 1.5, 2.2, 2.6, 2.9, 3.7 | McpToolDeclaration (P0) | API |
 | ToolSchemas | change-proposal-mcp | 入力と出力の形 | 2.2, 2.6, 2.9, 3.1, 3.7 | zod (P0) | API |
@@ -289,7 +289,7 @@ sequenceDiagram
 - Outbound: Page model（`findByIdAndViewer`・`findByPathAndViewer`）— ページの引き方 (P0)
 - Outbound: `findUserPageWriteRefusal` — ユーザーページ (P0)
 - Outbound: prisma `revisions` — 本文の読み込み (P0)
-- Internal: 同じ場所の `applyStringEdit` — 置き換え (P0)
+- Internal: 同じ場所の `splitAtMatches` — 置き換える箇所で本文を分ける (P0)
 
 **Contracts**: Service [x]
 
@@ -319,7 +319,7 @@ type ResolveRejectionBase =
   | { readonly code: 'operation-type-disabled'; readonly operationIndex: number }
   | { readonly code: 'conflicting-edits'; readonly operationIndex: number }
   | { readonly code: 'base-revision-changed'; readonly operationIndex: number }
-  | { readonly code: 'edit-failed'; readonly operationIndex: number; readonly failure: StringEditsFailure }
+  | { readonly code: 'edit-failed'; readonly operationIndex: number; readonly failure: StringEditFailure & { readonly editIndex: number } }
   | { readonly code: 'body-too-large' };
 
 type ResolveOperationInputsResult<TBodyRejection extends { readonly code: string }> =
@@ -341,7 +341,7 @@ function toCreatableOperationInputs(ops: readonly ResolvedOperationInput[]): Cre
 
 **Implementation Notes**
 - Integration: AI チャットは `checkAssembledBody` に空の結果と大きく減る編集の確かめ（`checkAiEditBody`）を渡し、`ResolveRejection` の型はそのまま保つ。AI チャットの入力は置き換えの形しか作らないので、`conflicting-edits`・`base-revision-changed` は AI チャットでは起きない。
-- Validation: `resolve-operations.integ.ts`・`propose-changes.integ.ts`・`group-operations.spec.ts`・`assemble-edit-body.spec.ts` を、試験の中身を変えずに通す（移した試験はファイルの場所だけ変える）。
+- Validation: `resolve-operations.integ.ts`・`propose-changes.integ.ts`・`group-operations.spec.ts` を、試験の中身を変えずに通す（移した試験はファイルの場所だけ変える）。`assemble-edit-body.spec.ts` は、大きく減る編集と空の結果の試験を AI チャットの `check-ai-edit-body.spec.ts` に分け、上限の引数を足した。
 - Risks: 断りの順番が変わると AI の結果が変わる。順番は上の Responsibilities のとおりに固定する。
 
 #### ProposalPath
@@ -501,7 +501,7 @@ function fromReviewerActionError(code: ReviewerActionError | ServiceError['code'
 ## Testing Strategy
 
 ### Unit Tests
-- `assembleEditBody`・`groupOperations`（移した既存の試験を、中身を変えずに通す）。
+- `groupOperations`（移した既存の試験を、中身を変えずに通す）、`assembleEditBody`（順番、改行、失敗した指示の番号、上限）。
 - `fromResolveRejection`・`fromServiceError`・`fromReviewerActionError`: 対応表のすべての行。core の `index` を入力の番号に戻すこと（2.10）。
 - `toOperationSummaries` と `approvalRequired`・`inProgress`: `pending` の有無、`in-progress`（2.8・5.1）。
 - 道具の宣言: 名前、`readOnlyHint` などの annotations、`errorResults`、入力の schema が作成元・承認者・`basedOn` を受け付けないこと（2.2・2.6）、出力の schema に本文が無いこと（2.9）。

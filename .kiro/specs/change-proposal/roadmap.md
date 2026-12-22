@@ -78,6 +78,7 @@ GROWI の AI 機能は、今は検索と、読んだページをもとにした�
 - [x] change-proposal-core -- Change Proposal のデータ・状態・サーバー側の適用と取り消し・管理者の設定・通知のまとめ。Dependencies: none
 - [x] change-proposal-ai-agent -- GROWI AI Agent から Change Proposal を作る道具、書き込みの守り、チャット画面での承認。Dependencies: change-proposal-core（詳細ページへの部品の登録の 2 タスクだけ change-proposal-viewer にも依存）
 - [x] change-proposal-viewer -- 適用済みの Change Proposal の詳細ページ、ページ履歴と Recent Changes の印、画面からの取り消し。Dependencies: change-proposal-core
+- [ ] change-proposal-mcp -- 外部の AI クライアントが、MCP の道具から Change Proposal を作り、承認・スキップ・破棄する入口。Dependencies: change-proposal-core, remote-mcp-server-route, remote-mcp-server-oauth
 
 ## 残っている作業
 
@@ -90,7 +91,6 @@ GROWI の AI 機能は、今は検索と、読んだページをもとにした�
 ## Future (brief はまだ作らない)
 
 - **GROWI Vault からの push**: 決まった場所のブランチ（例: `refs/heads/proposals/*`）への push を Change Proposal に変換する。`growi-vault` ファミリー側の sub-spec として作る。前提として、配った commit を push のときまで残す仕組みと、ファイルから元のページとリビジョンをたどる仕組みが要る（`research.md` 参照）。
-- **MCP の入口**（`change-proposal-mcp`）: 外部の AI からの書き込みを Change Proposal として受け付ける。
 - **同じ Change Proposal の再レビュー**: Proposal 承認者の意見を受けて、同じ Change Proposal の Change オペレーションを差し替え、もう一度承認を頼む流れ。Vault からの push と一緒に考える。
 - **Recent Changes を Change Proposal 単位でまとめ直す**: ページの一覧ではなく、出来事の一覧として作り直す必要がある。
 - **見出し単位の承認、元の版が変わった案の自動の合わせ込み、AI が自分から始める作業**。
