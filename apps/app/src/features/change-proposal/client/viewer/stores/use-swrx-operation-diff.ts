@@ -150,7 +150,8 @@ const fetchOperationDiff = (
       return fetchRevisionsDiff(source.pair);
     case 'proposed':
       return buildOperationDiff(source);
-    default:
+    case 'no-diff':
+    case 'unavailable':
       return Promise.resolve({ type: 'unavailable' });
   }
 };
@@ -169,7 +170,7 @@ const toSwrKey = (
       return [PROPOSED_KEY, opKey];
     case 'unavailable':
       return [ENDPOINT, 'unavailable', opKey];
-    default:
+    case 'no-diff':
       return null;
   }
 };

@@ -62,13 +62,14 @@ const participantFields = (
     reviewTarget?.baseIsLatest == null
       ? {}
       : { baseIsLatest: reviewTarget.baseIsLatest };
-  const orderValues =
-    role === 'requester'
-      ? { index: op.index, order: op.index }
-      : reviewTarget == null
-        ? {}
-        : { order: reviewTarget.order };
-  return { ...orderValues, ...baseIsLatest, ...decisions };
+  if (role === 'requester') {
+    return { index: op.index, order: op.index, ...baseIsLatest, ...decisions };
+  }
+  return {
+    ...(reviewTarget == null ? {} : { order: reviewTarget.order }),
+    ...baseIsLatest,
+    ...decisions,
+  };
 };
 
 /**
