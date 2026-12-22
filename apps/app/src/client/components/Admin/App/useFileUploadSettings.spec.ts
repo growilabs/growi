@@ -4,7 +4,6 @@ import type {
   FileUploadFormValues,
   FileUploadSettingsData,
 } from './FileUploadSetting.types';
-import { RELAY_MODE_FIELD_NAMES } from './relay-mode-field-names';
 
 /**
  * Helper function to build settings data (mimics useFileUploadSettings fetchData logic)
@@ -109,13 +108,6 @@ function buildRequestParams(
       formData.azureStorageContainerName;
   }
 
-  // Sent only when changed: saving an untouched value would store the one that
-  // currently comes from the environment variable.
-  const relayModeFieldName = RELAY_MODE_FIELD_NAMES[fileUploadType];
-  if (relayModeFieldName != null && dirtyFields[relayModeFieldName]) {
-    requestParams[relayModeFieldName] = formData[relayModeFieldName];
-  }
-
   return requestParams;
 }
 
@@ -201,7 +193,6 @@ describe('useFileUploadSettings - secret field dirty tracking', () => {
       s3Region: true,
       s3Bucket: true,
       s3AccessKeyId: true,
-      s3ReferenceFileWithRelayMode: true,
       // s3SecretAccessKey is NOT marked as dirty
     };
 
@@ -213,7 +204,6 @@ describe('useFileUploadSettings - secret field dirty tracking', () => {
       s3CustomEndpoint: '',
       s3Bucket: 'new-bucket',
       s3AccessKeyId: 'new-key-id',
-      s3ReferenceFileWithRelayMode: true,
     });
 
     // Verify s3SecretAccessKey is NOT in the request
@@ -246,7 +236,6 @@ describe('useFileUploadSettings - secret field dirty tracking', () => {
       s3Bucket: true,
       s3AccessKeyId: true,
       s3SecretAccessKey: true, // Marked as dirty
-      s3ReferenceFileWithRelayMode: true,
     };
 
     const requestParams = buildRequestParams(formData, dirtyFields);
@@ -258,7 +247,6 @@ describe('useFileUploadSettings - secret field dirty tracking', () => {
       s3Bucket: 'new-bucket',
       s3AccessKeyId: 'new-key-id',
       s3SecretAccessKey: 'new-secret-key',
-      s3ReferenceFileWithRelayMode: true,
     });
   });
 
@@ -288,7 +276,6 @@ describe('useFileUploadSettings - secret field dirty tracking', () => {
       s3Bucket: true,
       s3AccessKeyId: true,
       s3SecretAccessKey: true, // Marked as dirty
-      s3ReferenceFileWithRelayMode: true,
     };
 
     const requestParams = buildRequestParams(formData, dirtyFields);
@@ -320,7 +307,6 @@ describe('useFileUploadSettings - secret field dirty tracking', () => {
     const dirtyFields = {
       azureStorageAccountName: true,
       azureStorageContainerName: true,
-      azureReferenceFileWithRelayMode: true,
       // Azure secret fields are NOT marked as dirty
     };
 
@@ -366,7 +352,6 @@ describe('useFileUploadSettings - secret field dirty tracking', () => {
       azureClientSecret: true,
       azureStorageAccountName: true,
       azureStorageContainerName: true,
-      azureReferenceFileWithRelayMode: true,
     };
 
     const requestParams = buildRequestParams(formData, dirtyFields);
@@ -378,7 +363,6 @@ describe('useFileUploadSettings - secret field dirty tracking', () => {
       azureClientSecret: 'new-client-secret',
       azureStorageAccountName: 'new-account',
       azureStorageContainerName: 'new-container',
-      azureReferenceFileWithRelayMode: true,
     });
   });
 
@@ -409,7 +393,6 @@ describe('useFileUploadSettings - secret field dirty tracking', () => {
       azureClientSecret: true, // Marked as dirty
       azureStorageAccountName: true,
       azureStorageContainerName: true,
-      azureReferenceFileWithRelayMode: true,
     };
 
     const requestParams = buildRequestParams(formData, dirtyFields);
