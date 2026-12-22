@@ -24,24 +24,20 @@ export interface IRevisionDocument
 
 /**
  * Result of bodyQueryByIds.
- * query: the Mongoose query filtered to valid ObjectId IDs only.
+ * query: a lean query filtered to valid ObjectId IDs only; its cursor yields
+ * plain objects in small batches so callers can stream the bodies.
  */
 export interface BodyQueryResult {
-  readonly query: ReturnType<IRevisionModel['find']>;
+  readonly query: {
+    cursor(): AsyncIterable<{ readonly _id: unknown; readonly body?: string }>;
+  };
 }
 
 export interface IRevisionModel extends Model<IRevisionDocument> {
   /**
-   * Fetch a single revision's body by its _id.
-   * Returns null when the revision does not exist.
-   * Usage: const rev = await RevisionModel.findBodyById(revisionId);
-   */
-  findBodyById(id: string): Promise<IRevisionLean | null>;
-
-  /**
    * Returns a { query } result for { _id, body } over the given id list.
    * Only IDs that pass mongoose.Types.ObjectId.isValid() are included in the query.
-   * Enables memory-efficient streaming during bulk-upsert instruction processing.
+   * Lets callers stream the bodies instead of holding them all in memory.
    * Usage: const { query } = RevisionModel.bodyQueryByIds(ids);
    *        const cursor = query.cursor();
    *        for await (const doc of cursor) { ... }
@@ -73,19 +69,18 @@ const revisionSchema = new Schema<IRevisionDocument, IRevisionModel>(
 
 // ---- Static implementations ----
 
-revisionSchema.statics.findBodyById = function (
-  this: IRevisionModel,
-  id: string,
-): Promise<IRevisionLean | null> {
-  return this.findOne({ _id: id }, { body: 1 }).lean<IRevisionLean>().exec();
-};
+const BODY_BATCH_SIZE = 50;
 
 revisionSchema.statics.bodyQueryByIds = function (
   this: IRevisionModel,
   ids: ReadonlyArray<string>,
 ): BodyQueryResult {
   const validIds = ids.filter((id) => mongoose.Types.ObjectId.isValid(id));
-  const query = this.find({ _id: { $in: validIds } }, { body: 1 });
+  const query = this.find({ _id: { $in: validIds } }, { body: 1 })
+    .lean()
+    // Bodies average ~16KB; the server's default batch (up to 16MB) would
+    // hold about a thousand of them at once.
+    .batchSize(BODY_BATCH_SIZE);
   return { query };
 };
 
@@ -94,7 +89,7 @@ revisionSchema.statics.bodyQueryByIds = function (
 /**
  * Read-only Mongoose model for the revisions collection.
  * vault-manager must never call save() or any mutating operation on this model.
- * Only findOne({_id}, {body}) and find({_id: {$in: ids}}, {body}).cursor() patterns are permitted.
+ * Only the find({_id: {$in: ids}}, {body}).cursor() pattern is permitted.
  */
 export const RevisionModel = mongoose.model<IRevisionDocument, IRevisionModel>(
   'Revision',

@@ -3,7 +3,6 @@ import mongoose from 'mongoose';
 
 import { SupportedAction, SupportedTargetModel } from '~/interfaces/activity';
 import { InAppNotificationStatuses } from '~/interfaces/in-app-notification';
-import { InAppNotification } from '~/server/models/in-app-notification';
 import { UserStatus } from '~/server/models/user/conts';
 import { prisma } from '~/utils/prisma';
 
@@ -105,15 +104,17 @@ export const createRevertRequestService = (
       message,
     };
     // A single insert, not upsertByActivity, which merges similar notifications.
-    await InAppNotification.create({
-      user: requester.id,
-      targetModel: SupportedTargetModel.MODEL_CHANGE_PROPOSAL,
-      target: id,
-      action: SupportedAction.ACTION_CHANGE_PROPOSAL_REVERT_REQUEST,
-      status: InAppNotificationStatuses.STATUS_UNOPENED,
-      createdAt: now,
-      snapshot: JSON.stringify(snapshot),
-      activities: [activityId],
+    await prisma.inappnotifications.create({
+      data: {
+        userId: requester.id,
+        targetModel: SupportedTargetModel.MODEL_CHANGE_PROPOSAL,
+        target: id,
+        action: SupportedAction.ACTION_CHANGE_PROPOSAL_REVERT_REQUEST,
+        status: InAppNotificationStatuses.STATUS_UNOPENED,
+        createdAt: now,
+        snapshot: JSON.stringify(snapshot),
+        activities: [activityId],
+      },
     });
     await deps.emitNotificationUpdated([requester.id]);
     return { ok: true };

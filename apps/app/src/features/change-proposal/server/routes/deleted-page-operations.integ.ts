@@ -6,7 +6,6 @@ import request from 'supertest';
 import { getInstance } from '^/test/setup/crowi';
 
 import type Crowi from '~/server/crowi';
-import { InAppNotification } from '~/server/models/in-app-notification';
 import addCustomFunctionToResponse from '~/server/routes/apiv3/response';
 import { prisma } from '~/utils/prisma';
 
@@ -246,7 +245,9 @@ describe('operations on pages that no longer exist', () => {
         select: { id: true },
       })
     ).map((p) => p.id);
-    await InAppNotification.deleteMany({ target: { $in: ids } });
+    await prisma.inappnotifications.deleteMany({
+      where: { target: { in: ids } },
+    });
     await prisma.activities.deleteMany({ where: { target: { in: ids } } });
     await prisma.changeproposals.deleteMany({ where: { id: { in: ids } } });
     await prisma.pageredirects.deleteMany({

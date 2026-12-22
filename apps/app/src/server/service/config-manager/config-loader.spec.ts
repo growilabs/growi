@@ -103,7 +103,11 @@ describe('ConfigLoader', () => {
   // JSON.parse their env strings into objects. This is the contract for
   // "configuring multiple providers via environment variables only" (R5.1).
   describe('loadFromEnv (object-typed key from a JSON env var)', () => {
-    const ENV_VARS = ['AI_PROVIDERS', 'AI_PROVIDER_API_KEYS'] as const;
+    const ENV_VARS = [
+      'AI_PROVIDERS',
+      'AI_PROVIDER_API_KEYS',
+      'BULK_EXPORT_EXTERNAL_IMAGE_ALLOWED_HOSTS',
+    ] as const;
     const originals = new Map(ENV_VARS.map((env) => [env, process.env[env]]));
 
     afterEach(() => {
@@ -145,6 +149,19 @@ describe('ConfigLoader', () => {
         openai: 'sk-test',
         anthropic: 'ant-test',
       });
+    });
+
+    it('parses a JSON BULK_EXPORT_EXTERNAL_IMAGE_ALLOWED_HOSTS string into a string array', async () => {
+      process.env.BULK_EXPORT_EXTERNAL_IMAGE_ALLOWED_HOSTS =
+        '["a.example.com","*.cdn.example.net"]';
+
+      const config: RawConfigData<ConfigKey, ConfigValues> =
+        await configLoader.loadFromEnv();
+
+      expect(config['app:bulkExportExternalImageAllowedHosts'].value).toEqual([
+        'a.example.com',
+        '*.cdn.example.net',
+      ]);
     });
 
     it('falls back to the null default on malformed JSON when strict mode is off', async () => {

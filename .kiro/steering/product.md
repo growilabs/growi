@@ -13,7 +13,7 @@ GROWI is a team collaboration wiki platform using Markdown, designed to help tea
 7. **Audit & Compliance**: Activity logging, audit log search (Elasticsearch-backed), and bulk export for compliance needs
 8. **Multi-Service Architecture**: Modular services (PDF export, Slack integration) deployed independently
 9. **Observability**: OpenTelemetry integration for monitoring and tracing
-10. **GROWI Vault**: Git-backed materialization of wiki pages into per-ACL namespace repositories — provides PAT-authenticated read access for external consumers (LLM ingestion, mirroring) without exposing the live MongoDB store. Resilient bootstrap + automatic drift detection ensure the git tree stays trustworthy ([growi-vault-resilience](../specs/growi-vault-resilience/) completed 2026-05-21)
+10. **GROWI Vault**: Git-backed materialization of wiki pages into per-ACL namespace repositories — provides PAT-authenticated read access for external consumers (LLM ingestion, mirroring) without exposing the live MongoDB store. A separate service, `growi-vault-manager`, writes the namespace repositories from instructions that the app emits on page changes. Resilient bootstrap, automatic drift detection, and admin / user-triggered reconcile keep the git tree in step with the wiki ([growi-vault-resilience](../specs/growi-vault-resilience/), [growi-vault-reconcile](../specs/growi-vault-reconcile/)). Removing a page's stale files after a grant change, deletion, or rename is still inferred from paths in the app; making it exact per page is [growi-vault-page-placement](../specs/growi-vault-page-placement/)
 11. **Change Proposal (AI-assisted multi-page writes)**: A unit that groups edits, creations, and moves across several pages so AI (and later Vault pushes or MCP) can propose them, auto-apply or approve per page, and revert them as a whole. Disabled by default and controlled by the admin; viewers see only the operations on pages they can view
 
 ## Target Use Cases
@@ -34,8 +34,8 @@ GROWI is a team collaboration wiki platform using Markdown, designed to help tea
 ## Deployment Models
 
 - **Self-Hosted**: Docker, Kubernetes, or bare metal deployment
-- **Microservices**: Optional services (pdf-converter, slackbot-proxy) for enhanced functionality
+- **Microservices**: Optional services (pdf-converter, slackbot-proxy, attachment-text-extractor, growi-vault-manager) for enhanced functionality
 
 ---
-_Updated: 2026-12-04. Rewrote the AI capability (the OpenAI-only assistants with vector stores were removed in favor of the multi-vendor Mastra chat) and added Discussion on Pages (inline comments and comment reactions shipped). Prior: 2026-11-16. Added the Change Proposal capability (disabled by default). Prior: 2026-05-21. Added GROWI Vault capability (git-backed materialization with resilient bootstrap + drift detection)._
+_Updated: 2026-12-10. Brought the GROWI Vault capability up to date: named the separate `growi-vault-manager` service, added reconcile, and stated that exact per-page removal is still pending (growi-vault-page-placement); added the attachment-text-extractor and growi-vault-manager services to Deployment Models. Prior: 2026-12-04. Rewrote the AI capability (the OpenAI-only assistants with vector stores were removed in favor of the multi-vendor Mastra chat) and added Discussion on Pages (inline comments and comment reactions shipped). Prior: 2026-11-16. Added the Change Proposal capability (disabled by default). Prior: 2026-05-21. Added GROWI Vault capability (git-backed materialization with resilient bootstrap + drift detection)._
 _Focus on patterns and purpose, not exhaustive feature lists_

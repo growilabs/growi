@@ -53,6 +53,11 @@ vi.mock('./PageAlerts/PageAlerts', () => ({ PageAlerts: () => null }));
 vi.mock('./PageContentFooter', () => ({ PageContentFooter: () => null }));
 vi.mock('./use-hash-auto-scroll', () => ({ useHashAutoScroll: vi.fn() }));
 vi.mock('../User/UserInfo', () => ({ UserInfo: () => null }));
+vi.mock('../User/UserContributionGraph', () => ({
+  UserContributionGraph: ({ userId }: { userId: string }) => (
+    <div data-testid="user-contribution-graph">{userId}</div>
+  ),
+}));
 vi.mock('~/components/Common/PagePathNavTitle', () => ({
   PagePathNavTitle: () => null,
 }));
@@ -736,6 +741,55 @@ describe('PageView', () => {
       // also reachable from ShareLinkPageView and must never render
       // inline-comment content for an unauthenticated share-link viewer.
       expect(screen.queryByTestId('comments')).not.toBeInTheDocument();
+    });
+  });
+  describe('user homepage', () => {
+    it('shows the contribution graph of the page creator on a user homepage', async () => {
+      mockedUseCurrentPageData.mockReturnValue(
+        buildPage({
+          path: '/user/foo',
+          creator: { _id: 'user-foo', username: 'foo', status: 2 },
+        }),
+      );
+
+      render(<PageView pagePath="/user/foo" rendererConfig={rendererConfig} />);
+
+      expect(
+        await screen.findByTestId('user-contribution-graph'),
+      ).toHaveTextContent('user-foo');
+    });
+
+    it('does not show the contribution graph of a deleted user', async () => {
+      mockedUseCurrentPageData.mockReturnValue(
+        buildPage({
+          path: '/user/foo',
+          creator: { _id: 'user-foo', username: 'foo', status: 4 },
+        }),
+      );
+
+      render(<PageView pagePath="/user/foo" rendererConfig={rendererConfig} />);
+
+      await screen.findByTestId('page-content-renderer');
+      expect(
+        screen.queryByTestId('user-contribution-graph'),
+      ).not.toBeInTheDocument();
+    });
+
+    it('does not show a contribution graph on an ordinary page', async () => {
+      mockedUseCurrentPageData.mockReturnValue(
+        buildPage({
+          creator: { _id: 'user-foo', username: 'foo', status: 2 },
+        }),
+      );
+
+      render(
+        <PageView pagePath="/test-page" rendererConfig={rendererConfig} />,
+      );
+
+      await screen.findByTestId('page-content-renderer');
+      expect(
+        screen.queryByTestId('user-contribution-graph'),
+      ).not.toBeInTheDocument();
     });
   });
 });

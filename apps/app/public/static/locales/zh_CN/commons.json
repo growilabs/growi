@@ -264,5 +264,13 @@
   },
   "table_action": {
     "edit": "编辑"
+  },
+  "growi-vault": {
+    "reconcile": {
+      "rejected": {
+        "instruction-write-failed": "无法启动协调。请稍后重试。",
+        "request-failed": "协调请求失败。请稍后重试。"
+      }
+    }
   }
 }

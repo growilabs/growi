@@ -158,7 +158,7 @@ apps/app/src/
 │   ├── format-truncated-page-path.spec.ts  # 変更: 段階ごとの形を追加検証
 │   ├── build-ancestor-path-nodes.ts        # 変更: collapseLevel を受け取り formatTruncatedPagePath に渡す。href は祖先の接頭辞から組む
 │   ├── build-ancestor-path-nodes.spec.ts   # 変更: 畳んだ段階でもリンク・ハイライトが正しい祖先に対応することを検証
-│   ├── align-highlighted-path-segments.ts  # 変更: HTML として埋め込むフォールバックのページ名をエスケープ
+│   ├── align-highlighted-path-segments.ts  # 変更: サーバーの markup からハイライト位置だけを読み取り、埋め込む HTML はプレーンなセグメントから組み立てる
 │   └── align-highlighted-path-segments.spec.ts
 └── features/search/client/
     ├── hooks/
@@ -320,6 +320,7 @@ export const formatTruncatedPagePath: (
 - 純粋関数。React 要素は生成しない。
 - 祖先は `parsePagePath` が返す `ancestors`（`/` で区切ったセグメント）をそのまま使い、href は先頭からそのセグメントまでの接頭辞を `encodeURI` したものにする。`LinkedPagePath` のチェーンは使わない（`</em>` を守るため `</` で分割しないので、`/a</b` のような素のパスでセグメント数とずれる）。`url-join` も通さないため、`&` で始まるセグメントの手前の `/` も保たれる。
 - ハイライトは `alignHighlightedPathSegments` がセグメントごとにテキスト照合で検証する。位置が偶然一致しているだけのセグメントに誤ってハイライトを付けないため、検証できたセグメントにのみ `highlightedHtml` を付ける。
+- 照合は「サーバーの markup を、プレーンなセグメントの文字列にハイライトのタグを挟んだものとして読めるか」で行い、文字参照（`&lt;` など）は復号した読み方とそのままの読み方の両方を試す。サーバーのサニタイザがどの文字をエスケープするかをクライアントは知らなくてよい。埋め込む HTML の文字はプレーンなセグメントをクライアントがエスケープして作り、markup から引き継ぐのはハイライトの開始タグだけにする（表示される文字がサーバーのエスケープの仕方で変わらない）。
 - 本 spec の呼び出し元は検索結果一覧のみだが、`highlightedPath` を省略可能な引数とすることで、ハイライト非対応の将来消費者(roadmap.md 参照)からも同じ関数をそのまま呼べるインターフェースにする。実装や呼び出し元を先取りして増やすことはしない。
 
 **Dependencies**
