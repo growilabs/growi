@@ -1,0 +1,56 @@
+import type { OperationView, ViewerRole } from '../../../interfaces';
+
+export type DecisionRole = Exclude<ViewerRole, 'other'>;
+
+export type OperationDecisionState = 'approvable' | 'awaiting-apply';
+
+export const deriveDecisionRole = (
+  viewerRole: ViewerRole,
+  viewer: { readonly isGuest: boolean; readonly isReadOnly: boolean },
+): DecisionRole | null => {
+  if (viewer.isGuest || viewer.isReadOnly || viewerRole === 'other') {
+    return null;
+  }
+  return viewerRole;
+};
+
+// A pending operation is only returned while the proposal is open, so the
+// lifecycle needs no separate check.
+export const deriveOperationDecision = (
+  operation: OperationView,
+): OperationDecisionState | null => {
+  if (operation.status !== 'pending') {
+    return null;
+  }
+  return operation.approval != null ? 'awaiting-apply' : 'approvable';
+};
+
+export const selectApprovableOperations = (
+  operations: readonly OperationView[],
+): readonly OperationView[] =>
+  operations.filter(
+    (operation) => deriveOperationDecision(operation) === 'approvable',
+  );
+
+// Mirrors core's page grouping on approve: a create has no page yet, so its
+// path stands in for the page identity. Undefined when the identity is missing,
+// so that two unidentifiable operations never match.
+const pageKeyOf = (operation: OperationView): string | undefined => {
+  if (operation.type === 'create') {
+    return operation.path != null ? `path:${operation.path}` : undefined;
+  }
+  return operation.page != null ? `page:${operation.page.id}` : undefined;
+};
+
+export const hasSamePageApprovable = (
+  operation: OperationView,
+  operations: readonly OperationView[],
+): boolean => {
+  const key = pageKeyOf(operation);
+  if (key == null) {
+    return false;
+  }
+  return selectApprovableOperations(operations).some(
+    (other) => other.key !== operation.key && pageKeyOf(other) === key,
+  );
+};
