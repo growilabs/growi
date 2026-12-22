@@ -188,7 +188,7 @@ describe('PageListItemL', () => {
     });
 
     it('keeps the page-name highlight when an ancestor is highlighted too', () => {
-      // Requirement 8.1: the opt-in page-name logic must not leak into the default path.
+      // page-path-truncation Requirement 8.1: the opt-in page-name logic must not leak into the default path.
       const { container } = render(
         <PageListItemL
           page={createPageWithMeta(
@@ -252,7 +252,7 @@ describe('PageListItemL', () => {
       expect(getTitleLink(container, 'p2')?.textContent).toBe('2024/01/15');
     });
 
-    it('keeps the page-name highlight when an ancestor is highlighted too (Requirement 6.1)', () => {
+    it('keeps the page-name highlight when an ancestor is highlighted too (page-path-truncation Requirement 6.1)', () => {
       const { container } = render(
         <PageListItemL
           page={createPageWithMeta(

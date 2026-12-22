@@ -49,7 +49,7 @@
   - 古くなった判断（1 段ずつ上げる、段階の表現の理由「段階 0 が既存の基本形そのもの」）を改める
 - [x] 4.3 `search-modal-path-truncation` の要件 1.1・1.2・2.1・3.2 と Introduction を、`page-path-truncation` の該当要件を参照する形に書き換える
   - 規則の正本が `page-path-truncation` だけになり、モーダルの仕様が旧い規則を述べていない
-- [ ] 4.4 roadmap.md の規則の記述と、テストが参照している要件番号を見直す
+- [x] 4.4 roadmap.md の規則の記述と、テストが参照している要件番号を見直す
   - `page-path-truncation` の roadmap.md の Overview の規則の記述を改める
   - 本改訂で追加・変更したテストを含む全テストで、describe 名などの要件番号が取り込み後の要件の内容と一致している
   - 書き換えたテストを含め、apps/app のテストが通る

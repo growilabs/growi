@@ -88,7 +88,7 @@ describe('SearchResultPagePath', () => {
     });
   });
 
-  describe('character truncation is limited to the page name (Requirement 3.4, 3.6)', () => {
+  describe('character truncation is limited to the page name (page-path-truncation Requirement 3.4, 3.6)', () => {
     // Bootstrap's character-level ellipsis utility
     const CHAR_TRUNCATION_CLASS = 'text-truncate';
 
@@ -128,7 +128,7 @@ describe('SearchResultPagePath', () => {
     });
   });
 
-  describe('collapsing to fit the available width (Requirement 1.1, 3.2, 3.3, 3.5, 3.6, 3.7)', () => {
+  describe('collapsing to fit the available width (page-path-truncation Requirement 1.1, 3.2, 3.3, 3.5, 3.6, 3.7)', () => {
     // Layout model: every rendered character is CHAR_WIDTH wide. Everything but
     // the page name keeps its full width; the page name shrinks into whatever
     // width is left, as the flex row does in a browser.

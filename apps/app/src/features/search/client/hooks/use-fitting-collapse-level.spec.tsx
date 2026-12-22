@@ -77,7 +77,7 @@ describe('useFittingCollapseLevel', () => {
     restoreWidths();
   });
 
-  describe('initial fitting (Requirement 1.1, 3.2)', () => {
+  describe('initial fitting (page-path-truncation Requirement 1.1, 3.2)', () => {
     let resizeObserver: FakeResizeObserverControl;
 
     beforeEach(() => {
@@ -166,7 +166,7 @@ describe('useFittingCollapseLevel', () => {
       });
     });
 
-    it('re-fits from level 0 when the path changes (Requirement 3.7)', () => {
+    it('re-fits from level 0 when the path changes (page-path-truncation Requirement 1.1, 3.2)', () => {
       availableWidth = 330;
       const { rerender } = render(<Probe resetKey="/a/b/c/d/leaf" />);
       expect(renderedCollapseLevel()).toBe(6);
@@ -189,7 +189,7 @@ describe('useFittingCollapseLevel', () => {
   });
 
   // MAX_PAGE_DEPTH allows up to 128 ancestors, hence up to 128 levels
-  describe('a path with up to 128 collapse levels (Requirement 3.2)', () => {
+  describe('a path with up to 128 collapse levels (page-path-truncation Requirement 3.2)', () => {
     const DEEP_MAX_COLLAPSE_LEVEL = 128;
     const deepContentWidths = Array.from(
       { length: DEEP_MAX_COLLAPSE_LEVEL + 1 },
@@ -221,7 +221,7 @@ describe('useFittingCollapseLevel', () => {
     });
   });
 
-  describe('container width changes (Requirement 1.1, 3.2, 3.7)', () => {
+  describe('container width changes (page-path-truncation Requirement 1.1, 3.2, 3.7)', () => {
     let resizeObserver: FakeResizeObserverControl;
 
     beforeEach(() => {
@@ -328,7 +328,7 @@ describe('useFittingCollapseLevel', () => {
   // Web fonts change text width without resizing the container, so no
   // ResizeObserver notification arrives; the font set's loading event must
   // trigger the re-fit instead.
-  describe('web fonts finishing to load after fitting (Requirement 1.1, 3.2, 3.7)', () => {
+  describe('web fonts finishing to load after fitting (page-path-truncation Requirement 1.1, 3.2)', () => {
     let fonts: EventTarget;
     let originalFonts: PropertyDescriptor | undefined;
 

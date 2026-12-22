@@ -29,7 +29,7 @@ describe('SearchResultAncestorPath', () => {
     });
   });
 
-  describe('surviving ancestor segments (Requirement 5.1)', () => {
+  describe('surviving ancestor segments (page-path-truncation Requirement 5.1)', () => {
     it('renders a surviving ancestor segment as a link with the correct href', () => {
       render(<SearchResultAncestorPath path={DEEP_PATH} />);
 
@@ -62,7 +62,7 @@ describe('SearchResultAncestorPath', () => {
     });
   });
 
-  describe('ancestor segments are never character-truncated (Requirement 3.4, 3.5)', () => {
+  describe('ancestor segments are never character-truncated (page-path-truncation Requirement 3.4, 3.5)', () => {
     it('does not apply the character-level ellipsis class to any ancestor link', () => {
       render(<SearchResultAncestorPath path={DEEP_PATH} />);
 
@@ -74,7 +74,7 @@ describe('SearchResultAncestorPath', () => {
     });
   });
 
-  describe('search keyword highlight (Requirement 6.1, 6.2)', () => {
+  describe('search keyword highlight (page-path-truncation Requirement 6.1, 6.2)', () => {
     it('reflects <em> highlight markup on a surviving segment', () => {
       const { container } = render(
         <SearchResultAncestorPath
@@ -91,7 +91,7 @@ describe('SearchResultAncestorPath', () => {
     });
   });
 
-  describe('root icon and separators (Requirement 2.2: same as PagePathHierarchicalLink)', () => {
+  describe('root icon and separators (page-path-truncation Requirement 2.2: same as PagePathHierarchicalLink)', () => {
     it('renders a "/" after the home icon even with zero ancestors, as part of the top-page link', () => {
       const { container } = render(<SearchResultAncestorPath path="/A" />);
 
@@ -134,7 +134,7 @@ describe('SearchResultAncestorPath', () => {
     });
   });
 
-  describe('collapsing to fit the available width (Requirement 1.1, 1.3, 3.2, 3.3, 3.5, 3.7, 3.9)', () => {
+  describe('collapsing to fit the available width (page-path-truncation Requirement 1.1, 1.3, 3.2, 3.3, 3.5, 3.7, 3.9; 5.2 ellipsis is not a link)', () => {
     // Layout model: every rendered character (including the root icon's
     // ligature text) is CHAR_WIDTH wide and nothing in the row shrinks, so the
     // row overflows exactly when its text is wider than the available width.

@@ -79,7 +79,7 @@ describe('formatTruncatedPagePath', () => {
     });
   });
 
-  describe('level 0 with >= 4 units (3.2, req 1.1): every ancestor shown, no ellipsis', () => {
+  describe('level 0 with >= 4 units (page-path-truncation 1.1, 1.2): every ancestor shown, no ellipsis', () => {
     it('shows all ancestors for a four-unit path (/A/B/C/D)', () => {
       const result = format('/A/B/C/D');
 
@@ -245,7 +245,7 @@ describe('formatTruncatedPagePath', () => {
           '… leaf',
         ],
       ],
-    ])('%s: shape at each level (3.2, 3.10)', (path, expectedShapes) => {
+    ])('%s: shape at each level (page-path-truncation 3.2, 3.10)', (path, expectedShapes) => {
       expect(parsePagePath(path).maxCollapseLevel).toBe(
         expectedShapes.length - 1,
       );
@@ -261,7 +261,7 @@ describe('formatTruncatedPagePath', () => {
 
     it.each(
       Array.from({ length: 12 }, (_, i) => i + 1),
-    )('%i ancestors: at most one ellipsis and the tail kept at every level (3.3)', (count) => {
+    )('%i ancestors: at most one ellipsis and the tail kept at every level (page-path-truncation 3.3)', (count) => {
       const names = Array.from({ length: count }, (_, i) => `n${i}`);
       const parsed = parsePagePath(`/${names.join('/')}/leaf`);
 
