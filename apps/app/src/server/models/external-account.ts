@@ -1,4 +1,5 @@
 import type { IUser, IUserHasId } from '@growi/core/dist/interfaces';
+import { serializeUserSecurely } from '@growi/core/dist/models/serializers';
 import type { HydratedDocument, Model } from 'mongoose';
 import mongoose, { Schema } from 'mongoose';
 
@@ -175,7 +176,7 @@ export const extension = Prisma.defineExtension((client) => {
          * find all entities with pagination
          *
          * @param opts pagination options object
-         * @returns external account objects
+         * @returns external account objects, each `user` without credentials
          */
         async findAllWithPagination({
           offset = 0,
@@ -197,7 +198,16 @@ export const extension = Prisma.defineExtension((client) => {
             },
           });
 
-          return result;
+          return {
+            ...result,
+            docs: result.docs.map((doc) => ({
+              ...doc,
+              user: {
+                ...serializeUserSecurely(doc.user),
+                isPasswordSet: Boolean(doc.user.password),
+              },
+            })),
+          };
         },
       },
     },
