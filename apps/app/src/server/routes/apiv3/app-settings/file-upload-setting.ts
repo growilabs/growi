@@ -14,6 +14,7 @@ import { accessTokenParser } from '~/server/middlewares/access-token-parser';
 import adminRequiredFactory from '~/server/middlewares/admin-required';
 import loginRequiredFactory from '~/server/middlewares/login-required';
 import { configManager } from '~/server/service/config-manager';
+import type { ConfigKey } from '~/server/service/config-manager/config-definition';
 import { getTranslation } from '~/server/service/i18next';
 import loggerFactory from '~/utils/logger';
 
@@ -109,26 +110,13 @@ const validator = {
   ],
 };
 
-type OptionalSettingKey =
-  | 'aws:s3CustomEndpoint'
-  | 'aws:s3AccessKeyId'
-  | 'aws:s3SecretAccessKey'
-  | 'gcs:apiKeyJsonPath'
-  | 'gcs:bucket'
-  | 'gcs:uploadNamespace'
-  | 'azure:tenantId'
-  | 'azure:clientId'
-  | 'azure:clientSecret'
-  | 'azure:storageAccountName'
-  | 'azure:storageContainerName';
-
 /**
- * Save the settings that may be left empty. The admin form omits the ones the
- * administrator did not change, so a missing value keeps the saved one; only a
+ * Save the settings that may be left empty. The admin form sends only the ones
+ * the administrator changed, so a missing value keeps the saved one; only a
  * blank value removes it.
  */
 const updateOptionalSettings = async (
-  requested: Partial<Record<OptionalSettingKey, string | null>>,
+  requested: Partial<Record<ConfigKey, string | null>>,
 ): Promise<void> => {
   const updates = Object.fromEntries(
     Object.entries(requested)
@@ -150,7 +138,7 @@ const updateOptionalSettings = async (
  *        security:
  *          - cookieAuth: []
  *        summary: /app-settings/file-upload-setting
- *        description: Update fileUploadSetting
+ *        description: Update fileUploadSetting. An optional setting missing from the request keeps its saved value; a blank value removes it.
  *        requestBody:
  *          required: true
  *          content:

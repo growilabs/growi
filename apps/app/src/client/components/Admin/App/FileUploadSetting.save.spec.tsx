@@ -138,6 +138,64 @@ describe.each([
   });
 });
 
+describe.each([
+  {
+    type: 'aws',
+    fields: ['s3CustomEndpoint', 's3AccessKeyId', 's3SecretAccessKey'],
+    other: 's3Bucket',
+  },
+  {
+    type: 'gcs',
+    fields: ['gcsApiKeyJsonPath', 'gcsUploadNamespace'],
+    other: 'gcsBucket',
+  },
+  {
+    type: 'azure',
+    fields: [
+      'azureTenantId',
+      'azureClientId',
+      'azureClientSecret',
+      'azureStorageAccountName',
+    ],
+    other: 'azureStorageContainerName',
+  },
+])('untouched $type settings', ({ type: fileUploadType, fields, other }) => {
+  const env = Object.fromEntries(fields.map((name) => [name, `env-${name}`]));
+
+  it('are not sent, so the values of environment variables are not stored', async () => {
+    const { db, type, save } = await setup({ fileUploadType }, env);
+    type(other, 'changed');
+    await save();
+
+    const sent = mocks.put.mock.lastCall?.[1];
+    expect(sent).toMatchObject({ [other]: 'changed' });
+    for (const field of fields) {
+      expect(sent).not.toHaveProperty(field);
+      expect(db).not.toHaveProperty(field);
+    }
+  });
+
+  it('are not stored either after one of them was cleared without effect', async () => {
+    const { db, type, save } = await setup({ fileUploadType }, env);
+    type(fields[0], '');
+    await save();
+    type(other, 'changed');
+    await save();
+
+    expect(db).not.toHaveProperty(fields[0]);
+  });
+
+  it('are sent once they are changed', async () => {
+    const { db, type, save } = await setup({ fileUploadType }, env);
+    for (const field of fields) type(field, `new-${field}`);
+    await save();
+
+    expect(db).toMatchObject(
+      Object.fromEntries(fields.map((field) => [field, `new-${field}`])),
+    );
+  });
+});
+
 it('keeps an unchanged setting when another one is saved', async () => {
   const { db, input, type, save } = await setup({
     fileUploadType: 'azure',

@@ -6,6 +6,7 @@ import { apiv3Get, apiv3Put } from '~/client/util/apiv3-client';
 import type {
   FileUploadFormValues,
   FileUploadSettingsData,
+  FileUploadType,
 } from './FileUploadSetting.types';
 
 type UseFileUploadSettingsReturn = {
@@ -16,6 +17,20 @@ type UseFileUploadSettingsReturn = {
     formData: FileUploadFormValues,
     dirtyFields: FieldNamesMarkedBoolean<FileUploadFormValues>,
   ) => Promise<FileUploadSettingsData | undefined>;
+};
+
+const OPTIONAL_FIELDS: Partial<
+  Record<FileUploadType, readonly (keyof FileUploadFormValues)[]>
+> = {
+  aws: ['s3CustomEndpoint', 's3AccessKeyId', 's3SecretAccessKey'],
+  gcs: ['gcsApiKeyJsonPath', 'gcsBucket', 'gcsUploadNamespace'],
+  azure: [
+    'azureTenantId',
+    'azureClientId',
+    'azureClientSecret',
+    'azureStorageAccountName',
+    'azureStorageContainerName',
+  ],
 };
 
 export function useFileUploadSettings(): UseFileUploadSettingsReturn {
@@ -106,44 +121,28 @@ export function useFileUploadSettings(): UseFileUploadSettingsReturn {
       fileUploadType,
     };
 
-    // Add fields based on upload type
     if (fileUploadType === 'aws') {
+      // The API requires these two on every save.
       requestParams.s3Region = formData.s3Region;
-      requestParams.s3CustomEndpoint = formData.s3CustomEndpoint;
       requestParams.s3Bucket = formData.s3Bucket;
-      requestParams.s3AccessKeyId = formData.s3AccessKeyId;
-      // Only include secret access key if it was changed
-      if (dirtyFields.s3SecretAccessKey) {
-        requestParams.s3SecretAccessKey = formData.s3SecretAccessKey;
-      }
       requestParams.s3ReferenceFileWithRelayMode =
         formData.s3ReferenceFileWithRelayMode;
     }
-
     if (fileUploadType === 'gcs') {
-      requestParams.gcsApiKeyJsonPath = formData.gcsApiKeyJsonPath;
-      requestParams.gcsBucket = formData.gcsBucket;
-      requestParams.gcsUploadNamespace = formData.gcsUploadNamespace;
       requestParams.gcsReferenceFileWithRelayMode =
         formData.gcsReferenceFileWithRelayMode;
     }
-
     if (fileUploadType === 'azure') {
-      // Only include secret fields if they were changed
-      if (dirtyFields.azureTenantId) {
-        requestParams.azureTenantId = formData.azureTenantId;
-      }
-      if (dirtyFields.azureClientId) {
-        requestParams.azureClientId = formData.azureClientId;
-      }
-      if (dirtyFields.azureClientSecret) {
-        requestParams.azureClientSecret = formData.azureClientSecret;
-      }
-      requestParams.azureStorageAccountName = formData.azureStorageAccountName;
-      requestParams.azureStorageContainerName =
-        formData.azureStorageContainerName;
       requestParams.azureReferenceFileWithRelayMode =
         formData.azureReferenceFileWithRelayMode;
+    }
+
+    // Sent only when changed: an untouched field may show the value of an
+    // environment variable, which sending it would store.
+    for (const field of OPTIONAL_FIELDS[fileUploadType] ?? []) {
+      if (dirtyFields[field]) {
+        requestParams[field] = formData[field];
+      }
     }
 
     await apiv3Put('/app-settings/file-upload-setting', requestParams);
