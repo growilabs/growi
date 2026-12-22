@@ -39,7 +39,7 @@ export const proposalNotFound = (): ErrorV3 =>
  *          reviewers and, per operation, order, approval (with byRequester, true when the
  *          requester approved it), rejections and abstentions; the requester alone gets
  *          wholeRejections. Both also get baseIsLatest on a pending edit (whether its
- *          base revision is still the page's latest). Requires the `read:features:page` scope.
+ *          base revision is still the page's latest) unless the page is gone. Requires the `read:features:page` scope.
  *        parameters:
  *          - name: id
  *            in: path

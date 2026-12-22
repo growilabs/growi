@@ -241,11 +241,21 @@ describe('reviewTargetValuesOf', () => {
     const values = reviewTargetValuesOf(
       [edit('k-only', 3)],
       new Set(['k-only']),
-      () => null,
+      () => 'rev-k-only',
     );
 
     expect(Object.fromEntries(values)).toEqual({
-      'k-only': { order: 0, baseIsLatest: false },
+      'k-only': { order: 0, baseIsLatest: true },
     });
+  });
+
+  it('tells nothing about the base when the page has no latest revision', () => {
+    const values = reviewTargetValuesOf(
+      [edit('k-gone', 0)],
+      new Set(['k-gone']),
+      () => null,
+    );
+
+    expect(Object.fromEntries(values)).toEqual({ 'k-gone': { order: 0 } });
   });
 });

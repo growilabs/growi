@@ -153,9 +153,10 @@ export const toParticipantHeaderFields = (args: {
 };
 
 /**
- * The values on each decision target, for a reviewer or the requester: its rank among all the visible
- * operations (never the stored index, whose gaps would count hidden ones) and,
- * for an edit, whether its base is still the page's latest revision.
+ * The values on each decision target, for a reviewer or the requester: its rank
+ * among all the visible operations (never the stored index, whose gaps would
+ * count hidden ones) and, for an edit, whether its base is still the page's
+ * latest revision. A page that is gone has no latest revision to compare with.
  */
 export const reviewTargetValuesOf = (
   visible: readonly OperationRecord[],
@@ -169,13 +170,11 @@ export const reviewTargetValuesOf = (
         if (!reviewTargetKeys.has(op.key)) {
           return [];
         }
+        const latestRevisionId =
+          op.type === 'edit' ? latestRevisionIdOf(op.pageId) : null;
         const values: ReviewTargetValues =
-          op.type === 'edit'
-            ? {
-                order,
-                baseIsLatest:
-                  latestRevisionIdOf(op.pageId) === op.baseRevisionId,
-              }
+          op.type === 'edit' && latestRevisionId != null
+            ? { order, baseIsLatest: latestRevisionId === op.baseRevisionId }
             : { order };
         return [[op.key, values] as const];
       }),

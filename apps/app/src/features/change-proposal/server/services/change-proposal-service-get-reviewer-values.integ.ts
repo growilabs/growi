@@ -379,6 +379,30 @@ describe('ChangeProposalService.getForViewer: reviewer values and decision recor
       expect(JSON.stringify(view)).not.toContain('@example.com');
     });
 
+    it('gets nothing about the base of a pending edit whose page was deleted completely', async () => {
+      const page = await kit.createPage('requester-base-gone');
+      const proposal = await pendingProposal([kit.editInput(page)], {
+        reviewers: [userReviewer(users.subscriber)],
+      });
+      await crowi.pageService.deleteCompletely(
+        await kit.findPage(page._id),
+        users.requester,
+        {},
+        false,
+        false,
+        { ip: '::ffff:127.0.0.1', endpoint: '/_api/v3/pages/delete' },
+      );
+      await kit.waitForPageOperationsToFinish();
+
+      const view = viewOf(
+        await service.getForViewer(proposal._id, users.requester),
+      );
+
+      expect(view.operations).toHaveLength(1);
+      expect(view.operations[0]).toMatchObject({ status: 'pending' });
+      expect(view.operations[0]).not.toHaveProperty('baseIsLatest');
+    });
+
     it('gets whether the base is the latest on a pending edit, before and after the page changes, with the original index and order (Req 1.3 of the viewer approval)', async () => {
       const stable = await kit.createPage('requester-base-stable');
       const moving = await kit.createPage('requester-base-moving');
