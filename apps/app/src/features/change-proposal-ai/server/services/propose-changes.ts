@@ -2,13 +2,14 @@ import type { IUserHasId } from '@growi/core';
 
 import {
   type BasedOn,
-  type CreatableOperationInput,
   type CreatableOperationType,
   MAX_TOTAL_BODY_BYTES,
+  type ResolvedOperationInput,
 } from '~/features/change-proposal/interfaces';
-import type {
-  ChangeProposalService,
-  ServiceError,
+import {
+  type ChangeProposalService,
+  type ServiceError,
+  toCreatableOperationInputs,
 } from '~/features/change-proposal/server';
 import loggerFactory from '~/utils/logger';
 import { prisma } from '~/utils/prisma';
@@ -20,7 +21,7 @@ import {
   type RawOperation,
   type UserText,
 } from '../domain';
-import type { ReadPage, ResolvedOperation } from '../models/types';
+import type { ReadPage } from '../models/types';
 import { findNarrowerReadsPerTarget } from './audience-facts';
 import { readBackProposal } from './core-service';
 import { loadLedger } from './read-ledger';
@@ -49,29 +50,8 @@ export type ProposeChangesContext = {
 type Rejected = Extract<ProposeChangesToolOutput, { result: 'rejected' }>;
 
 // The page a move acts on is named by its current path, as for an edit
-const pathOf = (op: ResolvedOperation): string =>
+const pathOf = (op: ResolvedOperationInput): string =>
   op.type === 'create' ? op.path : op.page.path;
-
-export const toCoreInput = (op: ResolvedOperation): CreatableOperationInput => {
-  switch (op.type) {
-    case 'edit':
-      return {
-        type: 'edit',
-        pageId: op.page.id,
-        baseRevisionId: op.baseRevisionId,
-        body: op.body,
-      };
-    case 'create':
-      return { type: 'create', path: op.path, body: op.body };
-    case 'move':
-      return {
-        type: 'move',
-        pageId: op.page.id,
-        fromPath: op.page.path,
-        toPath: op.toPath,
-      };
-  }
-};
 
 const fromResolveRejection = (rejection: ResolveRejection): Rejected => {
   switch (rejection.code) {
@@ -177,7 +157,7 @@ const createViaCore = async (
   ctx: ProposeChangesContext,
   args: {
     readonly summary: string;
-    readonly resolved: readonly ResolvedOperation[];
+    readonly resolved: readonly ResolvedOperationInput[];
     readonly sourceIndexes: readonly number[];
     readonly readPages: readonly ReadPage[];
   },
@@ -188,7 +168,7 @@ const createViaCore = async (
     requester: ctx.requester,
     entry: 'ai-chat',
     modelLabel,
-    operations: resolved.map(toCoreInput),
+    operations: toCreatableOperationInputs(resolved),
     request: ctx.request,
     ...(ctx.basedOn == null ? {} : { basedOn: ctx.basedOn }),
   });

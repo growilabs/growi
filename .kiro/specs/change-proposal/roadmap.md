@@ -69,7 +69,7 @@ GROWI の AI 機能は、今は検索と、読んだページをもとにした�
   - Proposal 承認者: Proposal 承認者の保存・判定・承認と却下・放棄の記録・通知・API は core が持つ（core の要件 15–22）。承認の画面とレビュー待ちの一覧は、受け持つ spec がまだ決まっていない（下の「残っている作業」）。Proposal 承認者を指定する入口は ai-agent が足す。**公開の順序**: viewer の承認の画面とレビュー待ちの一覧、ai-agent の Proposal 承認者の指定の入口が入るまで、core の設定キー `app:changeProposalReviewersEnabled`（初期値は無効）を有効にしない。無効の間、core は Proposal 承認者の指定と追加を受け付けないので、通知を受け取っても操作できない状態が生まれない。
   - 完了・適用率・`follow-up` (後続) Proposal と `rework` (見直し) Proposal のつながり（`basedOn`）: Proposal のライフサイクルの移り変わり、適用率の数え方、つながりの保存と検査、見る人ごとの絞り込みは core が持つ。後続・見直しの中身と、それを頼むボタンは Proposal を作る入口（ai-agent）が持つ。viewer は core が返したものを表示するだけにする（research.md の決定 7）。
 - **Cross-spec touchpoints**（複数の spec が触るもの）:
-  - `@growi/core` の変更: core がリビジョンの型に項目を足し、ai-agent が置き換えを当てる純関数 `applyStringEdits` を足す。どちらも changeset が要る。
+  - `@growi/core` の変更: core がリビジョンの型に項目を足す。changeset が要る。
   - 既存の `ai-agentic-search` の確かめ直し: ai-agent が `growi-agent.ts` と `post-message.ts` を書き換えるので、`ai-agentic-search` の Revalidation Triggers（`RequestContext` の新しいキー、指示文の構成の変更）に当たる。
   - 共有するファイル: `apiv3/index.js`、`generate-spec-apiv3.sh`、各言語の locale の JSON、`interfaces/activity.ts`、core の router の `index.ts`。
 
@@ -78,6 +78,7 @@ GROWI の AI 機能は、今は検索と、読んだページをもとにした�
 - [x] change-proposal-core -- Change Proposal のデータ・状態・サーバー側の適用と取り消し・管理者の設定・通知のまとめ。Dependencies: none
 - [x] change-proposal-ai-agent -- GROWI AI Agent から Change Proposal を作る道具、書き込みの守り、チャット画面での承認。Dependencies: change-proposal-core（詳細ページへの部品の登録の 2 タスクだけ change-proposal-viewer にも依存）
 - [x] change-proposal-viewer -- 適用済みの Change Proposal の詳細ページ、ページ履歴と Recent Changes の印、画面からの取り消し。Dependencies: change-proposal-core
+- [ ] change-proposal-mcp -- 外部の AI クライアントが、MCP の道具から Change Proposal を作り、承認・スキップ・破棄する入口。Dependencies: change-proposal-core, remote-mcp-server-route, remote-mcp-server-oauth
 
 ## 残っている作業
 
@@ -90,7 +91,6 @@ GROWI の AI 機能は、今は検索と、読んだページをもとにした�
 ## Future (brief はまだ作らない)
 
 - **GROWI Vault からの push**: 決まった場所のブランチ（例: `refs/heads/proposals/*`）への push を Change Proposal に変換する。`growi-vault` ファミリー側の sub-spec として作る。前提として、配った commit を push のときまで残す仕組みと、ファイルから元のページとリビジョンをたどる仕組みが要る（`research.md` 参照）。
-- **MCP の入口**（`change-proposal-mcp`）: 外部の AI からの書き込みを Change Proposal として受け付ける。
 - **同じ Change Proposal の再レビュー**: Proposal 承認者の意見を受けて、同じ Change Proposal の Change オペレーションを差し替え、もう一度承認を頼む流れ。Vault からの push と一緒に考える。
 - **Recent Changes を Change Proposal 単位でまとめ直す**: ページの一覧ではなく、出来事の一覧として作り直す必要がある。
 - **見出し単位の承認、元の版が変わった案の自動の合わせ込み、AI が自分から始める作業**。
