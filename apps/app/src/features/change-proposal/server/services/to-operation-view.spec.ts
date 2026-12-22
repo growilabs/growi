@@ -64,6 +64,15 @@ describe('toOperationView', () => {
     });
   });
 
+  it('gives the requester the base freshness but keeps the original index and order, whatever rank the values carry', () => {
+    const view = toOperationView(pendingEdit, {
+      role: 'requester',
+      reviewTarget: { order: 0, baseIsLatest: false },
+    });
+
+    expect(view).toMatchObject({ index: 5, order: 5, baseIsLatest: false });
+  });
+
   it.each<ViewerRole>([
     'requester',
     'reviewer',

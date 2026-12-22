@@ -45,6 +45,7 @@ export type OperationView = {
   readonly linkedProposals?: readonly ProposalLinkView[];
   // Reviewer-facing values. Hidden from anyone who is neither the requester nor a reviewer.
   // Requester: the original index; reviewer: the rank among the operations that reviewer sees.
+  // baseIsLatest goes to both, on a pending edit only.
   readonly order?: number;
   readonly baseIsLatest?: boolean;
   readonly approval?: ApprovalView;

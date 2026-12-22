@@ -17,7 +17,8 @@ export type OperationViewExtras = {
   readonly path?: string;
   readonly revertability?: Revertability;
   readonly linkedProposals?: readonly ProposalLinkView[];
-  // Set by the caller only for a reviewer's decision target.
+  // Set by the caller for a reviewer's decision target and for the requester's
+  // pending operations; the requester takes baseIsLatest from it, never order.
   readonly reviewTarget?: ReviewTargetValues;
   readonly decisions?: OperationDecisionViews;
 };
@@ -48,7 +49,8 @@ const typeSpecificFields = (
 };
 
 // The requester's order is the stored index; a reviewer's is a rank among what
-// they see, given on decision targets only (Req 19.2).
+// they see, given on decision targets only (Req 19.2). Both get the base
+// freshness, so a requester who may approve sees the same warning.
 const participantFields = (
   op: OperationRecord,
   { role, reviewTarget, decisions }: OperationViewExtras,
@@ -56,20 +58,17 @@ const participantFields = (
   if (role === 'other') {
     return {};
   }
-  const reviewerValues =
-    role === 'reviewer' && reviewTarget != null
-      ? {
-          order: reviewTarget.order,
-          ...(reviewTarget.baseIsLatest == null
-            ? {}
-            : { baseIsLatest: reviewTarget.baseIsLatest }),
-        }
-      : {};
-  return {
-    ...(role === 'requester' ? { index: op.index, order: op.index } : {}),
-    ...reviewerValues,
-    ...decisions,
-  };
+  const baseIsLatest =
+    reviewTarget?.baseIsLatest == null
+      ? {}
+      : { baseIsLatest: reviewTarget.baseIsLatest };
+  const orderValues =
+    role === 'requester'
+      ? { index: op.index, order: op.index }
+      : reviewTarget == null
+        ? {}
+        : { order: reviewTarget.order };
+  return { ...orderValues, ...baseIsLatest, ...decisions };
 };
 
 /**

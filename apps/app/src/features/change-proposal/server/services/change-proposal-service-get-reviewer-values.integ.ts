@@ -379,6 +379,61 @@ describe('ChangeProposalService.getForViewer: reviewer values and decision recor
       expect(JSON.stringify(view)).not.toContain('@example.com');
     });
 
+    it('gets whether the base is the latest on a pending edit, before and after the page changes, with the original index and order (Req 1.3 of the viewer approval)', async () => {
+      const stable = await kit.createPage('requester-base-stable');
+      const moving = await kit.createPage('requester-base-moving');
+      const proposal = await pendingProposal(
+        [
+          kit.editInput(stable, 'stable proposed body'),
+          { type: 'create', path: `${stable.path}/child`, body: 'child body' },
+          kit.editInput(moving, 'moving proposed body'),
+        ],
+        { reviewers: [userReviewer(users.subscriber)] },
+      );
+      const [stableKey, createKey, movingKey] = proposal.operations.map(
+        (op) => op.key,
+      );
+
+      const before = viewOf(
+        await service.getForViewer(proposal._id, users.requester),
+      );
+
+      expect(opOf(before, stableKey)).toMatchObject({
+        index: 0,
+        order: 0,
+        baseIsLatest: true,
+      });
+      expect(opOf(before, movingKey)).toMatchObject({
+        index: 2,
+        order: 2,
+        baseIsLatest: true,
+      });
+      expect(opOf(before, createKey)).not.toHaveProperty('baseIsLatest');
+
+      await crowi.pageService.updatePage(
+        await kit.findPage(moving._id),
+        'edited by a human',
+        'base body',
+        users.other,
+        {},
+      );
+
+      const after = viewOf(
+        await service.getForViewer(proposal._id, users.requester),
+      );
+
+      expect(opOf(after, stableKey)).toMatchObject({
+        index: 0,
+        order: 0,
+        baseIsLatest: true,
+      });
+      expect(opOf(after, movingKey)).toMatchObject({
+        index: 2,
+        order: 2,
+        baseIsLatest: false,
+      });
+    });
+
     it('learns nothing of an operation on a page they may no longer view, even what a reviewer recorded on it (Req 17.8, 19.6)', async () => {
       const shared = await kit.createPage('requester-leak-shared');
       const created = await crowi.pageService.create(
@@ -424,6 +479,17 @@ describe('ChangeProposalService.getForViewer: reviewer values and decision recor
   });
 
   describe('a viewer who is neither the requester nor a reviewer', () => {
+    it('gets nothing of a proposal with only pending operations, so no base freshness either', async () => {
+      const page = await kit.createPage('other-pending-base');
+      const proposal = await pendingProposal([kit.editInput(page)], {
+        reviewers: [userReviewer(users.subscriber)],
+      });
+
+      const result = await service.getForViewer(proposal._id, users.other);
+
+      expect(result.ok).toBe(false);
+    });
+
     it('gets the applied operations without any purpose, reviewer or decision record (Req 17.8, 19.10)', async () => {
       const shared = await kit.createPage('other-shared');
       const hidden = await hiddenPage('other-hidden');

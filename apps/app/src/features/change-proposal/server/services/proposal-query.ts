@@ -367,7 +367,7 @@ const reviewTargetsOf = ({
   scope,
   viewable,
 }: ViewerScope): ReadonlyMap<string, ReviewTargetValues> =>
-  role === 'reviewer'
+  role !== 'other'
     ? reviewTargetValuesOf(
         visible,
         scope.reviewTargetKeys,

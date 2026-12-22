@@ -31,13 +31,15 @@ export const proposalNotFound = (): ErrorV3 =>
  *        tags: [ChangeProposals]
  *        summary: Get a change proposal as the caller may see it
  *        description: >
- *          Returns only the operations on pages the caller may view; a viewer other than
- *          the requester gets no proposed bodies, no requester state and no pending
- *          operations. A missing, malformed or entirely invisible proposal gets one
+ *          Returns only the operations on pages the caller may view. Only the requester
+ *          gets the requester state. A reviewer gets the pending operations they may
+ *          decide, with their proposed bodies; anyone who is neither gets no pending
+ *          operations and no proposed bodies. A missing, malformed or entirely invisible proposal gets one
  *          identical 404. The requester and the reviewers also get reviewer-facing values:
- *          reviewers and, per operation, order, baseIsLatest, approval (with byRequester,
- *          true when the requester approved it), rejections and abstentions; the
- *          requester alone gets wholeRejections. Requires the `read:features:page` scope.
+ *          reviewers and, per operation, order, approval (with byRequester, true when the
+ *          requester approved it), rejections and abstentions; the requester alone gets
+ *          wholeRejections. Both also get baseIsLatest on a pending edit (whether its
+ *          base revision is still the page's latest). Requires the `read:features:page` scope.
  *        parameters:
  *          - name: id
  *            in: path
