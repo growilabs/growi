@@ -90,7 +90,8 @@
 
     .page-editor-preview-container {
       // Scroll anchoring would fire a scroll event when content above changes (e.g. a
-      // collaborator's edit), which the scroll sync takes as a user scroll and drags the editor.
+      // collaborator's edit). While the preview is the pane operated last, the scroll sync
+      // cannot tell it from a user scroll and drags the editor.
       overflow-anchor: none;
     }
 
