@@ -29,7 +29,7 @@ export interface PageLinkUpsertQueuePacing {
  *
  * Holds ids, not documents, so repeated saves of one page collapse into a single extraction over
  * the latest stored body, and paces itself by duty cycle over measured extraction time — see
- * design.md B2.2 for why a pages-per-tick budget was replaced.
+ * design.md "Live drain: coalescing and pacing" for why a pages-per-tick budget was replaced.
  *
  * Takes `getSiteUrl` and the pacing budget as input rather than a Crowi instance, which leaves it
  * unit-testable without one.
@@ -93,7 +93,8 @@ export class PageLinkUpsertQueue {
   }
 
   private scheduleDrain(delayMs = this.pacing.drainIntervalMs): void {
-    // A drain that never settles wedges this guard forever: accepted limitation, see tasks.md B2.2.
+    // A drain that never settles wedges this guard forever: accepted limitation, see design.md
+    // "Live drain: coalescing and pacing".
     if (this.drainTimer != null || this.draining) return;
     this.drainTimer = setTimeout(() => {
       // Not `void`: an unhandled rejection exits the process.
