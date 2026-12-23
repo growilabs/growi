@@ -1,9 +1,11 @@
 import { SubscriptionStatusType } from '@growi/core';
 import mongoose from 'mongoose';
 
+import ExternalUserGroupRelation from '~/features/external-user-group/server/models/external-user-group-relation';
 import { SupportedTargetModel } from '~/interfaces/activity';
 import getPageModel from '~/server/models/page';
 import Subscription from '~/server/models/subscription';
+import UserGroupRelation from '~/server/models/user-group-relation';
 import {
   getModelSafely,
   getMongoUri,
@@ -55,15 +57,23 @@ export async function up() {
 
   let deletedCount = 0;
   for await (const { _id: userId, pageIds } of cursor) {
-    // The same check as the subscribe API: empty and link-only pages count as
-    // viewable, and a page that is not stored is not returned.
-    const viewablePages = await Page.findByIdsAndViewer(
-      pageIds,
-      { _id: userId },
-      null,
+    // Grant-only check, deliberately not through addViewerCondition: it must not
+    // read configs (not loaded under the migrate-mongo CLI) and must not hide user
+    // pages. Empty and link-only pages count as viewable, and a page that is not
+    // stored is not returned.
+    const user = { _id: userId };
+    const userGroups = [
+      ...(await UserGroupRelation.findAllUserGroupIdsRelatedToUser(user)),
+      ...(await ExternalUserGroupRelation.findAllUserGroupIdsRelatedToUser(
+        user,
+      )),
+    ];
+    const viewablePages = await new Page.PageQueryBuilder(
+      Page.find({ _id: { $in: pageIds } }),
       true,
-      true,
-    );
+    )
+      .addConditionToFilteringByViewer(user, userGroups, true)
+      .query.exec();
     const viewablePageIds = new Set(
       viewablePages.map((page) => String(page._id)),
     );

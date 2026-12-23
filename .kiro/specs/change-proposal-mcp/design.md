@@ -279,7 +279,7 @@ sequenceDiagram
 **Responsibilities & Constraints**
 - 確かめの順番は、今の AI チャットの `resolveOperations` と同じにする: 組み合わせの規則 → 無効な種類 → ページの引き方 → 編集のまとめ（ここで全文と他の編集の混在を断る）→ 本文の組み立て（置き換えは `edit-failed`、全文は `base-revision-changed`）→ `checkAssembledBody` → 本文の合計。
 - `replaceAll` の置き換えは、当てる前に結果の大きさを計算し、それまでに組み立てた本文と合わせて上限を超えるなら、本文を作らずに `body-too-large` で断る。途中の結果が上限を超えれば、後の指示で小さくなる場合も断る。この断りだけは、同じ Change オペレーションの後の指示や `checkAssembledBody`、後ろの Change オペレーションの断りより先に返ることがある（research.md の Decision 9）。
-- ページは閲覧者として ID かパスで引く。見つからない、閲覧できない、ユーザーページの書き込みの規則で断られるのは、どれも `target-unavailable`（ページのモデルと `findUserPageWriteRefusal` を使い、新しい判定は足さない）。
+- ページは閲覧者として ID かパスで引く。見つからない、閲覧できない、設定で無効なユーザーページであるのは、どれも `target-unavailable`（無効なユーザーページはページのモデルの検索が除く。`disable-user-pages-viewer-scope` を参照。新しい判定は足さない）。
 - 置き換えは、ページの今のリビジョンの本文に、改行を LF にそろえてから書かれた順に当てる。元のリビジョンは今のリビジョンにする。
 - 全文の編集は、指定のリビジョンがページの今のリビジョンと同じときだけ受け付け、本文はそのまま使う。
 - `checkAssembledBody` は、組み立てた本文ごとに、組み立ての直後に呼ぶ。返した断りを、その編集の Change オペレーションの番号で返す。
@@ -287,7 +287,6 @@ sequenceDiagram
 
 **Dependencies**
 - Outbound: Page model（`findByIdAndViewer`・`findByPathAndViewer`）— ページの引き方 (P0)
-- Outbound: `findUserPageWriteRefusal` — ユーザーページ (P0)
 - Outbound: prisma `revisions` — 本文の読み込み (P0)
 - Internal: 同じ場所の `splitAtMatches` — 置き換える箇所で本文を分ける (P0)
 

@@ -7,7 +7,6 @@ import {
   templateChecker,
 } from '@growi/core/dist/utils';
 import { isValidObjectId } from '@growi/core/dist/utils/objectid-utils';
-import { isUserPage } from '@growi/core/dist/utils/page-path-utils';
 import { removeHeadingSlash } from '@growi/core/dist/utils/path-utils';
 import { differenceInYears } from 'date-fns/differenceInYears';
 import mongoose from 'mongoose';
@@ -19,6 +18,7 @@ import loggerFactory from '~/utils/logger';
 import { prisma } from '~/utils/prisma';
 
 import { configManager as _configManager } from '../service/config-manager';
+import { isDisabledUserPagePath } from '../service/page/is-disabled-user-page-path';
 import { isRevisionOfPage } from '../util/is-revision-of-page';
 import { USER_FIELDS_EXCEPT_CONFIDENTIAL } from './user/conts';
 import UserGroup from './user-group';
@@ -353,36 +353,14 @@ export const getPageSchema = (crowi) => {
       return false;
     }
 
-    const baseQuery = this.findOne({ _id: id }).select('path');
-
-    const userGroups =
-      user != null
-        ? [
-            ...(await UserGroupRelation.findAllUserGroupIdsRelatedToUser(user)),
-            ...(await ExternalUserGroupRelation.findAllUserGroupIdsRelatedToUser(
-              user,
-            )),
-          ]
-        : [];
+    const baseQuery = this.findOne({ _id: id }).select('_id');
 
     const queryBuilder = new this.PageQueryBuilder(baseQuery);
-    queryBuilder.addConditionToFilteringByViewer(user, userGroups, true);
+    await queryBuilder.addViewerCondition(user, null, true);
 
     const page = await queryBuilder.query.exec();
 
-    if (!page) {
-      return false;
-    }
-
-    const disabledUserPages = getConfigManager().getConfig(
-      'security:disableUserPages',
-    );
-
-    if (disabledUserPages && isUserPage(page.path)) {
-      return false;
-    }
-
-    return true;
+    return page != null;
   };
 
   // find page by path
@@ -452,10 +430,6 @@ export const getPageSchema = (crowi) => {
   ) {
     const builder = new this.PageQueryBuilder(this.find(), includeEmpty);
 
-    if (option.disableUserPages) {
-      builder.addConditionToListByNotMatchPathAndChildren('/user');
-    }
-
     builder.addConditionToListWithDescendants(path, option);
 
     return findListFromBuilderAndViewer(builder, user, false, option);
@@ -489,7 +463,7 @@ export const getPageSchema = (crowi) => {
 
     // add page if 'grant' is GRANT_RESTRICTED
     // because addConditionToListWithDescendants excludes GRANT_RESTRICTED pages
-    if (page.grant === GRANT_RESTRICTED) {
+    if (page.grant === GRANT_RESTRICTED && !isDisabledUserPagePath(page.path)) {
       pages.push(page);
     }
 
@@ -611,20 +585,9 @@ export const getPageSchema = (crowi) => {
       'security:list-policy:hideRestrictedByGroup',
     );
 
-    // determine UserGroup condition
-    const userGroups =
-      user != null
-        ? [
-            ...(await UserGroupRelation.findAllUserGroupIdsRelatedToUser(user)),
-            ...(await ExternalUserGroupRelation.findAllUserGroupIdsRelatedToUser(
-              user,
-            )),
-          ]
-        : null;
-
-    return builder.addConditionToFilteringByViewer(
+    return await builder.addViewerCondition(
       user,
-      userGroups,
+      null,
       showAnyoneKnowsLink,
       !hidePagesRestrictedByOwner,
       !hidePagesRestrictedByGroup,

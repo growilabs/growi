@@ -1,10 +1,6 @@
 import { SCOPE } from '@growi/core/dist/interfaces';
 import { ErrorV3 } from '@growi/core/dist/models';
 import { objectIdUtils } from '@growi/core/dist/utils';
-import {
-  isUserPage,
-  isUsersTopPage,
-} from '@growi/core/dist/utils/page-path-utils';
 import type { Router } from 'express';
 import express from 'express';
 import { body } from 'express-validator';
@@ -293,9 +289,6 @@ export const setup = (crowi: Crowi): Router => {
       const hideRestrictedByGroup = configManager.getConfig(
         'security:list-policy:hideRestrictedByGroup',
       );
-      const disableUserPages = configManager.getConfig(
-        'security:disableUserPages',
-      );
       // "Anyone with the link" pages are never listed elsewhere, so a bookmark may
       // be the owner's only way back: keep them on the owner's own list, hide from others.
       const isOwnList = req.user?._id.toString() === userId;
@@ -364,16 +357,8 @@ export const setup = (crowi: Crowi): Router => {
             !hideRestrictedByOwner,
             !hideRestrictedByGroup,
           );
-          // When user pages are disabled, exclude them from the listing as
-          // page-listing does, so bookmarked user pages don't leak into the list.
           const viewableIdSet = new Set(
-            viewablePages
-              .filter(
-                (page) =>
-                  !disableUserPages ||
-                  (!isUserPage(page.path) && !isUsersTopPage(page.path)),
-              )
-              .map((page) => page._id.toString()),
+            viewablePages.map((page) => page._id.toString()),
           );
 
           // Drop bookmarks the viewer cannot access, and orphaned ones (null page):

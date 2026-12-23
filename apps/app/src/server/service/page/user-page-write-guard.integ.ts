@@ -40,30 +40,18 @@ describe('findUserPageWriteRefusal', () => {
     });
 
     it.each([
-      ['an existing user page', { existingPath: `${OWNER_HOME}/memo` }],
-      ['the user list page', { existingPath: '/user' }],
-      ['a new user page', { newPath: `${OWNER_HOME}/new` }],
-      ['a user home', { newPath: OWNER_HOME }],
-      [
-        'a move out of a user page',
-        { existingPath: `${OWNER_HOME}/memo`, newPath: '/somewhere' },
-      ],
-      [
-        'a move into a user page',
-        { existingPath: '/somewhere', newPath: `${OWNER_HOME}/memo` },
-      ],
-    ])('refuses %s', async (_label, paths) => {
-      await expect(findUserPageWriteRefusal(paths)).resolves.toBe(
+      ['the user list page', '/user'],
+      ['a user home', OWNER_HOME],
+      ['a page under a user home', `${OWNER_HOME}/new`],
+    ])('refuses %s', async (_label, newPath) => {
+      await expect(findUserPageWriteRefusal(newPath)).resolves.toBe(
         'user-pages-disabled',
       );
     });
 
     it('allows paths outside /user', async () => {
       await expect(
-        findUserPageWriteRefusal({
-          existingPath: '/users-guide',
-          newPath: '/userland/page',
-        }),
+        findUserPageWriteRefusal('/userland/page'),
       ).resolves.toBeNull();
     });
   });
@@ -71,24 +59,14 @@ describe('findUserPageWriteRefusal', () => {
   describe('with user pages enabled', () => {
     it('allows writing under an existing user home', async () => {
       await expect(
-        findUserPageWriteRefusal({
-          existingPath: `${OWNER_HOME}/memo`,
-          newPath: `${OWNER_HOME}/new`,
-        }),
+        findUserPageWriteRefusal(`${OWNER_HOME}/new`),
       ).resolves.toBeNull();
     });
 
     it('refuses a new path under the home of a user who does not exist', async () => {
       await expect(
-        findUserPageWriteRefusal({ newPath: `${MISSING_HOME}/new` }),
+        findUserPageWriteRefusal(`${MISSING_HOME}/new`),
       ).resolves.toBe('user-home-owner-missing');
-    });
-
-    // update-page checks only the disabled setting for a page being written in place.
-    it('does not ask whether the owner exists for an existing page', async () => {
-      await expect(
-        findUserPageWriteRefusal({ existingPath: `${MISSING_HOME}/old` }),
-      ).resolves.toBeNull();
     });
   });
 });

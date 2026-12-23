@@ -1,9 +1,6 @@
 import type { GetServerSidePropsContext, GetServerSidePropsResult } from 'next';
 import type { IPage, IPageHasId } from '@growi/core';
-import {
-  isUserPage,
-  isUsersTopPage,
-} from '@growi/core/dist/utils/page-path-utils';
+import { isIPageNotFoundInfo } from '@growi/core/dist/interfaces';
 import type { model } from 'mongoose';
 
 import type { CrowiRequest } from '~/interfaces/crowi-request';
@@ -16,20 +13,25 @@ import type { ShareLinkPageStatesProps } from './types';
 let mongooseModel: typeof model;
 let Page: PageModel;
 
-const notFoundProps: GetServerSidePropsResult<ShareLinkPageStatesProps> = {
+const createNotFoundProps = (
+  isForbidden: boolean,
+): GetServerSidePropsResult<ShareLinkPageStatesProps> => ({
   props: {
     isNotFound: true,
     pageWithMeta: {
       data: null,
       meta: {
         isNotFound: true,
-        isForbidden: false,
+        isForbidden,
       },
     },
     isExpired: undefined,
     shareLink: undefined,
   },
-};
+});
+
+const notFoundProps = createNotFoundProps(false);
+const forbiddenProps = createNotFoundProps(true);
 
 export const getPageDataForInitial = async (
   context: GetServerSidePropsContext,
@@ -72,9 +74,12 @@ export const getPageDataForInitial = async (
     { pageId, path: null, isSharedPage: true },
   );
 
-  // not found
+  // not found, or forbidden (a user page hidden by security:disableUserPages)
   if (pageWithMeta.data == null) {
-    return notFoundProps;
+    return isIPageNotFoundInfo(pageWithMeta.meta) &&
+      pageWithMeta.meta.isForbidden
+      ? forbiddenProps
+      : notFoundProps;
   }
 
   // matches the shape previously produced by Mongoose's
@@ -86,28 +91,6 @@ export const getPageDataForInitial = async (
     expiredAt: shareLink.expiredAt ?? undefined,
     description: shareLink.description ?? '',
   };
-
-  const disableUserPages = configManager.getConfig('security:disableUserPages');
-  if (
-    disableUserPages &&
-    (isUserPage(pageWithMeta.data.path) ||
-      isUsersTopPage(pageWithMeta.data.path))
-  ) {
-    return {
-      props: {
-        isNotFound: true,
-        pageWithMeta: {
-          data: null,
-          meta: {
-            isNotFound: true,
-            isForbidden: true,
-          },
-        },
-        isExpired: undefined,
-        shareLink: undefined,
-      },
-    };
-  }
 
   // expired
   if (shareLink.isExpired()) {

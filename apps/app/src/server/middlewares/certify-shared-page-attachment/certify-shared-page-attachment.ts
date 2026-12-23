@@ -3,6 +3,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { configManager } from '~/server/service/config-manager';
 import loggerFactory from '~/utils/logger';
 
+import { isShareLinkToDisabledUserPage } from '../is-share-link-to-disabled-user-page';
 import { retrieveValidShareLinkByReferer } from './retrieve-valid-share-link';
 import { validateAttachment } from './validate-attachment';
 import { validateReferer } from './validate-referer';
@@ -52,6 +53,10 @@ export const certifySharedPageAttachmentMiddleware = async (
     logger.warn(
       `No valid ShareLink document found by the fileId (${fileId}) and referer (${validReferer.referer}})`,
     );
+    return next();
+  }
+
+  if (await isShareLinkToDisabledUserPage(shareLink.relatedPageId)) {
     return next();
   }
 

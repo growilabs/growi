@@ -7,6 +7,7 @@ import { getInstance } from '^/test/setup/crowi';
 
 import type Crowi from '~/server/crowi';
 import type { PageDocument, PageModel } from '~/server/models/page';
+import { configManager } from '~/server/service/config-manager';
 import { prisma } from '~/utils/prisma';
 
 import { getPageDataForInitial } from './page-data-props';
@@ -173,5 +174,94 @@ describe('getPageDataForInitial: Markdown alternate Link header (Requirement 6.2
       '<https://example.com/other>; rel="preconnect"',
       `</${normalId}.md>; rel="alternate"; type="text/markdown"`,
     ]);
+  });
+});
+
+describe('getPageDataForInitial: user pages while security:disableUserPages is toggled', () => {
+  let crowi: Crowi;
+  let Page: PageModel;
+  let User: Model<IUser>;
+  let testUser: HydratedDocument<IUser>;
+
+  const name = `userprops-user-${WORKER_ID}`;
+  const userPagePath = `/user/${name}/memo`;
+
+  beforeAll(async () => {
+    crowi = await getInstance();
+    Page = mongoose.model<PageDocument, PageModel>('Page');
+    User = mongoose.model<IUser>('User');
+
+    await User.deleteMany({ username: name });
+    testUser = await User.create({
+      name,
+      username: name,
+      email: `${name}@example.com`,
+    });
+
+    await Page.deleteMany({ path: userPagePath });
+    const page = await Page.create({
+      path: userPagePath,
+      grant: Page.GRANT_PUBLIC,
+      creator: testUser._id,
+      lastUpdateUser: testUser._id,
+      descendantCount: 0,
+    });
+    const revision = await prisma.revisions.create({
+      data: {
+        pageId: page._id.toString(),
+        body: 'USER-PAGE-BODY',
+        format: 'markdown',
+        authorId: testUser._id.toString(),
+      },
+    });
+    page.revision = revision.id;
+    await page.save();
+  }, 60_000);
+
+  afterEach(async () => {
+    await configManager.updateConfigs(
+      { 'security:disableUserPages': undefined },
+      { removeIfUndefined: true },
+    );
+  });
+
+  afterAll(async () => {
+    await Page.deleteMany({ path: userPagePath });
+    await User.deleteMany({ _id: testUser._id });
+  }, 30_000);
+
+  const propsOf = async () => {
+    const { context } = createMockContext(crowi, testUser, [
+      'user',
+      name,
+      'memo',
+    ]);
+    const result = await getPageDataForInitial(context);
+    if (!('props' in result)) {
+      throw new Error('expected props');
+    }
+    return result.props;
+  };
+
+  it('returns the forbidden props while the setting is on', async () => {
+    await configManager.updateConfigs({ 'security:disableUserPages': true });
+
+    expect(await propsOf()).toMatchObject({
+      currentPathname: userPagePath,
+      isIdenticalPathPage: false,
+      pageWithMeta: {
+        data: null,
+        meta: { isNotFound: true, isForbidden: true },
+      },
+      skipSSR: false,
+    });
+  });
+
+  it('returns the page while the setting is off', async () => {
+    await configManager.updateConfigs({ 'security:disableUserPages': false });
+
+    const props = await propsOf();
+
+    expect(props.pageWithMeta?.data?.path).toBe(userPagePath);
   });
 });
