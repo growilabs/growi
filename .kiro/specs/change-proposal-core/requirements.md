@@ -321,7 +321,7 @@ Change オペレーションの状態とは別に、Proposal 全体が動いて�
 **Objective:** 管理者として、AI などからの書き込みを許すかどうか、どの種類の Change オペレーションを許すか、どこまで自動で適用するか、どれだけの量を許すかを決めたい。wiki 全体に対する書き込みの量と範囲を管理するため。
 
 #### Acceptance Criteria
-1. The Change Proposal System shall 書き込み機能の有効・無効を管理者が設定できるようにし、初期値を無効にする。
+1. The Change Proposal System shall 書き込み機能の有効・無効を管理者が設定できるようにし、初期値を有効にする。
 2. The Change Proposal System shall `edit` (編集)・`create` (新規作成)・`move` (移動) のそれぞれの種類について、Change オペレーションの有効・無効を管理者が設定できるようにする。
 3. The Change Proposal System shall 自動適用の方針として「しない」「自分が作ったページだけ」「すべて」のいずれかを管理者が設定できるようにし、初期値を「しない」にする。
 4. The Change Proposal System shall 1 件の Proposal あたりの Change オペレーション数の上限と、Proposal 作成者ごとの 1 日あたりの Proposal の件数の上限を、管理者が設定できるようにする。

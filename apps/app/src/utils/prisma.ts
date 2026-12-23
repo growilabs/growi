@@ -1,6 +1,8 @@
 import { extension as AiUsageLogExtension } from '~/features/ai-usage/server/models/ai-usage-log';
 import { extension as AuditLogBulkExportJobExtension } from '~/features/audit-log-bulk-export/server/models/audit-log-bulk-export-job';
 import { extension as ChangeProposalExtension } from '~/features/change-proposal/server/models/change-proposal';
+import { extension as ChangeProposalAiRecordExtension } from '~/features/change-proposal-ai/server/models/change-proposal-ai-record';
+import { extension as ChatReadLedgerExtension } from '~/features/change-proposal-ai/server/models/chat-read-ledger';
 import { extension as CommentExtension } from '~/features/comment/server';
 import { CommentReactionExtension } from '~/features/comment-reaction/server/models';
 import { extension as MastraRefreshedModelCatalogExtension } from '~/features/mastra/server/models/refreshed-model-catalog';
@@ -16,6 +18,7 @@ import { extension as BookmarkExtension } from '~/server/models/bookmark';
 import { extension as BookmarkFolderExtension } from '~/server/models/bookmark-folder';
 import { extension as ExternalAccountExtension } from '~/server/models/external-account';
 import { extension as InAppNotificationExtension } from '~/server/models/in-app-notification';
+import { extension as InAppNotificationSettingsExtension } from '~/server/models/in-app-notification-settings';
 import { extension as PageRedirectExtension } from '~/server/models/page-redirect';
 import { extension as PageTagRelationExtension } from '~/server/models/page-tag-relation';
 import { extension as RevisionExtension } from '~/server/models/revision';
@@ -217,10 +220,13 @@ export const createPrisma = (datasourceUrl?: string) =>
     .$extends(BookmarkExtension)
     .$extends(BookmarkFolderExtension)
     .$extends(ChangeProposalExtension)
+    .$extends(ChangeProposalAiRecordExtension)
+    .$extends(ChatReadLedgerExtension)
     .$extends(CommentExtension)
     .$extends(CommentReactionExtension)
     .$extends(ExternalAccountExtension)
     .$extends(InAppNotificationExtension)
+    .$extends(InAppNotificationSettingsExtension)
     .$extends(MastraRefreshedModelCatalogExtension)
     .$extends(PageBulkExportJobExtension)
     .$extends(PageBulkExportPageSnapshotExtension)

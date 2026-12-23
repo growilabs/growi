@@ -423,6 +423,9 @@
     "page_bulk_export_explanation": "Active une fonctionnalité qui permet à tous les utilisateurs d'exporter simultanément toutes les pages sélectionnées dans le menu des pages et leurs pages subordonnées. Les données exportées seront automatiquement supprimées une fois la période de conservation écoulée.",
     "page_bulk_export_warning": "La fonctionnalité d’exportation de pages en masse est disponible pour tous les utilisateurs. Afin de maintenir les ressources du système, nous demandons votre coopération pour utiliser le montant minimum nécessaire. Si vous êtes administrateur, veuillez en informer tous les utilisateurs.",
     "page_bulk_export_storage_period": "Date limite de téléchargement",
+    "bulk_export_external_image_allowed_hosts": "Hôtes autorisés pour les images externes dans l'export PDF",
+    "bulk_export_external_image_allowed_hosts_description": "Saisissez un hôte par ligne. Les images hébergées sur ces hôtes sont intégrées aux exports PDF. Vous pouvez saisir un nom d'hôte (images.example.com), un caractère générique (*.example.com) ou une adresse IP. Un caractère générique ne correspond qu'à un seul niveau de sous-domaine : *.example.com correspond à a.example.com mais pas à a.b.example.com, ni à example.com lui-même. Il correspond aussi aux sous-domaines écrits avec des noms de domaine internationalisés. Si la liste est vide, aucune image externe n'est intégrée.",
+    "bulk_export_external_image_allowed_hosts_notice": "Les images ne sont récupérées qu'à partir d'adresses publiques. Dans un environnement où les connexions sortantes doivent passer par un proxy, les images externes ne peuvent pas être récupérées.",
     "page_bulk_export_reload_title": "Recharger la page",
     "page_bulk_export_reload_prompt": "Un rechargement de la page est nécessaire pour appliquer le changement de paramètre. Recharger maintenant ?",
     "page_bulk_export_reload_dismiss": "Pas maintenant",
@@ -1446,14 +1449,35 @@
         "aborting": "Annulation…",
         "aborted-toast": "Réessai automatique annulé."
       },
-      "drift-activity": {
-        "heading": "Statut de détection des incohérences de données",
-        "last-sweep-at": "Dernier balayage",
-        "last-watermark": "Dernière marque de filigrane",
-        "detected-since-boot": "Détectés depuis le démarrage du serveur",
-        "repairs-emitted-since-boot": "Réparations émises depuis le démarrage du serveur",
-        "last-error": "Dernière erreur détectée",
-        "out-of-scope_html": "<strong>Remarque (hors périmètre) :</strong> Les incohérences de données causées par des changements de chemin (renommage / suppression définitive) et la révocation de droits ne sont pas détectées dans l'implémentation actuelle. Elles nécessiteront un support futur de <code>growi-vault-ha</code>."
+      "rebuild-required": {
+        "heading": "Reconstruction requise",
+        "reason-rebuild-required": "Le contenu du Vault est absent ou n'est pas dans le format actuel ; tous les clone et fetch sont donc rejetés. Le Vault doit être reconstruit.",
+        "reason-version-mismatch": "vault-manager utilise la version de format {{managerVersion}}, mais ce GROWI attend la version {{expectedVersion}}. Mettez les deux à jour vers la même version, puis reconstruisez le Vault.",
+        "reason-manager-outdated": "vault-manager est plus ancien que ce GROWI et ne signale pas de version de format. Mettez-le à jour vers la même version que ce GROWI, puis reconstruisez le Vault."
+      },
+      "apply-retry": {
+        "heading": "Nouvelle tentative d'une instruction",
+        "description": "vault-manager n'a pas pu appliquer une instruction et la réessaie. Les modifications qui la suivent ne sont pas encore reflétées dans le Vault.",
+        "op": "Instruction",
+        "attempts": "Tentatives",
+        "since": "En échec depuis",
+        "last-error": "Dernière erreur"
+      },
+      "full-reconcile": {
+        "heading": "Réconciliation complète",
+        "description": "À chaque intervalle, vault-manager compare toutes les pages avec le Vault et répare les modifications manquées.",
+        "never-run": "Aucune réconciliation complète n'a encore été exécutée.",
+        "last-run-at": "Dernier démarrage",
+        "placed-pages": "Pages placées",
+        "result": "Résultat",
+        "result-running": "En cours",
+        "result-done": "Réussie",
+        "result-failed": "Échouée",
+        "failure-limit-exceeded": "Le nombre de pages a dépassé la limite.",
+        "failure-rebuild-required": "Le Vault doit d'abord être reconstruit.",
+        "failure-error": "{{message}}",
+        "next-due-at": "Prochaine exécution prévue",
+        "fetch-failed": "La dernière réconciliation complète n'a pas pu être lue."
       },
       "storage-observability": {
         "fetch-failed": "Échec de récupération des statistiques de stockage. vault-manager peut être injoignable.",

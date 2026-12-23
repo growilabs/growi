@@ -8,7 +8,8 @@
   "sub_specs": [
     "change-proposal-core",
     "change-proposal-ai-agent",
-    "change-proposal-viewer"
+    "change-proposal-viewer",
+    "change-proposal-mcp"
   ],
   "approvals": {
     "requirements": {

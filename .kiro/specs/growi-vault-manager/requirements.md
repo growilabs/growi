@@ -2,14 +2,17 @@
 
 ## はじめに
 
-`growi-vault-manager` は GROWI Vault 機能における内部実行エンジンである。`apps/app`（gateway 側）から送られる `vault_instructions` を change stream 経由で受信し、共有ファイルシステム上の git bare repository を namespace 単位で維持する。per-user view ref の合成、`git upload-pack` によるクローン配信、および周期的なメンテナンス（squash / gc）を担う新規マイクロサービスである。GROWI のドメイン知識（ACL 評価・PAT 認証・グループ解決）を一切持たず、namespace と git protocol の 2 概念だけを扱う実行エンジンに純化される。
+`growi-vault-manager` は GROWI Vault 機能における内部実行エンジンである。`apps/app` が書く `vault_instructions` を change stream 経由で受信し、共有ファイルシステム上の git bare repository を namespace 単位で維持する。per-user view ref の合成、`git upload-pack` によるクローン配信、および周期的なメンテナンス（squash / gc）を担うマイクロサービスである。
+
+vault-manager は、GROWI の `pages` と `revisions` を、使う欄だけを宣言した読み取り専用のモデルで読む。ページの DB の記録から配置先（namespace とパスの組）を決める規則、読む人が読める namespace を決める規則、配置先の一覧（`vault_page_placements`）、配置の反映と全件の突合は vault-manager の中で動くが、その約束は `growi-vault-page-placement` が持つ。PAT 認証と、利用者の所属グループを引くことは apps/app が行う。この spec が持つのは、instruction の受け取りと記録、namespace の木の書き込み、ファイルのパスの規則、ビューの合成、クローンの配信、メンテナンス、認証、監視である。
 
 ## 境界コンテキスト
 
-- **スコープ内**: `vault_instructions` の change stream 購読と処理、namespace tree の構築・更新（blob/tree/commit + ref）、per-user view ref の合成とキャッシュ、`git upload-pack` spawn によるクローン/フェッチ配信、周期 squash と git gc の自走スケジューリング、shared secret による service-to-service 認証、health endpoint
-- **スコープ外**: PAT 認証・ACL 評価・グループ解決・監査ログ書き込み（apps/app の責務）、bootstrap 主導・管理 UI（apps/app の責務）、bare repo の delta 圧縮・pack format 実装（git binary に委譲）、git push 受付（将来 spec）、shared secret の発行・rotation 機構
-- **スコープ外（指示の処理の失敗）**: 諦めた `remove` / `rename-prefix` の指示が古いパスに残す余分なファイルの後始末、失敗の原因を分類して原因ごとに扱いを変えること、諦めた指示を管理者が手動でやり直す操作、apps/app の管理画面に諦めた指示を表示すること
-- **隣接する期待**: `apps/app` 側の `growi-vault-gateway` spec が `vault_instructions` を書き込み・`compose-view` RPC を呼び出す。`@growi/core` の DTO 型（`packages/core/src/interfaces/vault/`）が両 spec の契約基盤として機能する。諦めた「更新」の指示（`upsert` / `bulk-upsert`）で反映されなかったページは、`growi-vault-resilience` のずれ検出が、ページの更新日時をもとに拾い直すことを期待する。ずれ検出は、諦めた `remove` / `rename-prefix` の結果は拾い直せない。配下のページの権限をまとめて変える操作は、apps/app がページごとの `remove` と `upsert` の指示として発行する
+- **スコープ内**: `vault_instructions` の change stream 購読、起動時とつなぎ直しのあとの drain、1 本の列での処理、処理済み・諦めたの記録、namespace の木の書き込み（blob/tree/commit + ref）と作り直しで中身を消す手順、ページのパスからファイルのパスを求める規則、per-user view ref の合成とキャッシュ、`git upload-pack` spawn によるクローン/フェッチ配信、周期 squash と git gc の自走スケジューリング、shared secret による service-to-service 認証、health endpoint
+- **スコープ外**: PAT 認証・利用者の所属グループを引くこと・監査ログ書き込み（apps/app の責務）、bootstrap 主導・管理 UI（apps/app の責務）、bare repo の delta 圧縮・pack format 実装（git binary に委譲）、git push 受付（将来 spec）、shared secret の発行・rotation 機構
+- **スコープ外（growi-vault-page-placement が持つもの）**: 配置先の規則（ページの権限から namespace を決める規則、ゴミ箱・空・リビジョン無しのページを置かないことを含む）、読む人が読める namespace の規則、配置先の一覧（`vault_page_placements`）、配置の反映、突合と作り直し（`vault_reconcile_runs`）、instruction の種類と payload の形、compose-view の依頼の形、Vault の中身の形式のバージョン、配置の指示が失敗したときの再試行の仕方と、再試行の状態（`applyRetry`）の表示
+- **スコープ外（指示の処理の失敗）**: 失敗の原因を分類して原因ごとに扱いを変えること、諦めた指示を管理者が手動でやり直す操作、apps/app の管理画面に諦めた指示を表示すること
+- **隣接する期待**: apps/app が `vault_instructions` を書き込み（どの操作でどの指示を書くかは `growi-vault-page-placement`）、`growi-vault-gateway` が `compose-view` RPC とクローンの中継を呼び出す。`@growi/core` の型（`packages/core/src/interfaces/vault/`）が両者の契約基盤として機能する。知らせが届かなかったページや、諦めた指示で反映されなかったページは、`growi-vault-page-placement` の定期の全件の突合が反映し直す
 
 ---
 
@@ -25,31 +28,20 @@
 2. vault-manager が起動したとき、VaultInstructionWatcher は未処理の instruction（`processedAt` と `abandonedAt` がともに null のもの）をすべて、発行時刻（`issuedAt`）、次に識別子の順に drain し、変更漏れを回避する。諦めた instruction（要件 14）は drain の対象にしない
 3. change stream で新規 insert イベントを受信したとき、vault-manager は処理の直前に instruction を読み直し、処理済みの instruction と諦めた instruction は再処理しない
 4. instruction の処理に成功したとき、vault-manager は `processedAt` を現在時刻に更新し、resume token を `vault_sync_state` に保存する
-5. instruction の処理に失敗したとき、vault-manager は要件 13 と要件 15 に従ってその場で再試行し、再試行を使い切った instruction は要件 14 に従って「諦めた」と記録する
+5. instruction の処理に失敗したとき、vault-manager は、反映する種類（`place-pages`・`reconcile`・`rebuild`）の instruction を growi-vault-page-placement の要件 5.1 に従って再試行し、反映する種類でない instruction と payload の形が違う instruction を要件 15.6 に従って「諦めた」と記録する
 6. resume token が期限切れになったとき、VaultInstructionWatcher は drain で未処理の instruction（諦めた instruction を除く）を全件回収することで取りこぼしを防ぐ
 
 ---
 
 ### 要件 2: 全 instruction 種別の namespace tree 更新
 
-**目的**: システム管理者として、vault-manager が 5 種類の instruction op（upsert / bulk-upsert / remove / rename-prefix / reset-all）を正確に実行し、namespace ref を更新してほしい。これにより GROWI のページ変更が git bare repo に正確に反映される。
-
-#### 受け入れ基準
-
-1. `op: 'upsert'` instruction を受信したとき、VaultNamespaceBuilder は revision body を取得し、blob を書き込み、namespace tree の該当エントリを更新し、新しい commit を作成して namespace ref を更新する。revision が見つからないときは、その instruction を失敗として扱い、要件 13〜15 に従って再試行する
-2. `op: 'bulk-upsert'` instruction を受信したとき、VaultNamespaceBuilder は `$in` で全 revisionId の body を 1 クエリで取得し、全 blob を書き込み、namespace tree を 1 度だけ rebuild し、1 件の commit で namespace ref を更新する。revision が見つからないページは、ファイルを書き込まず、そのページの既存のファイルにも手を加えずに飛ばし、revision が見つかるページをすべて反映して、instruction を処理済みと記録する。飛ばしたページがあったときは、instruction の識別子・飛ばした件数（`missingCount`）・revision の識別子（`missingRevisionIds`）を警告として 1 回知らせる。revision が見つかるページが 1 つも無いときは、commit を作らず Vault の内容を変えずに、instruction を処理済みと記録する。revision が見つかり、その本文が空であるページには、空のファイルを書く
-3. `op: 'remove'` instruction を受信したとき、VaultNamespaceBuilder は namespace tree から当該 filePath のエントリを削除し、新しい commit を作成して namespace ref を更新する
-4. `op: 'rename-prefix'` instruction を受信したとき、VaultNamespaceBuilder は `oldFilePrefix` 配下の subtree を `newFilePrefix` へ移し、blob の再書き込みなしで namespace ref を更新する。移動先ディレクトリが既にあれば再帰的に合成し、同名の項目は移動先の側を残す。`newFilePrefix` が `oldFilePrefix` の配下にある（自分の配下への rename）とき、`newPrefix` に対応するページ自身のファイルは移動せずその位置に残す
-5. （削除した）指示の種類 `grant-change-prefix` は契約から取り除いた。番号は詰めずに欠番として残す。vault-manager はこの種類を受け付ける種類に含めず、未処理のまま残っていた場合は要件 15.6 に従って「諦めた」と記録する。apps/app はこの種類を発行しない。配下のページの権限をまとめて変える操作は、ページごとの `remove` と `upsert` として届く
-6. `op: 'reset-all'` instruction を受信したとき、VaultNamespaceBuilder は全 namespace の ref を削除し、`vault_namespace_state` と `vault_user_views` の全 doc を削除する。object pool は削除しない
-7. 同一 instruction を複数回実行したとき、VaultNamespaceBuilder はいずれの op 種別においても同一の namespace ref 状態に収束する（冪等性）。ただし現状、移動先が移動元の配下にある `rename-prefix`（`/a` → `/a/b`）は冪等でない。2 回実行すると、移動したディレクトリがもう一段入れ子になる。vault-manager 自身が同じ instruction を 2 回適用するのは、ref が進んだあと、`processedAt` が書かれる前に vault-manager が止まった場合（停止のあとに 1 回だけ試みる処理済みの記録も失敗した場合、`vault_namespace_state` の更新が残っている間に停止を求められた場合、停止の合図なしにプロセスが終了した場合）に、その instruction が未処理のまま残り、次の起動の drain でもう一度反映されるときである。反映のあとで `vault_namespace_state` の更新だけが失敗した場合と、処理済みの記録だけが失敗した場合は、停止を求められない限り、反映をやり直さずに記録だけを再試行する（要件 13.5）
-8. VaultNamespaceBuilder が commit を作成したとき、commit message は `vault: <namespace> [op] <pagePath or "N entries">` の形式を持ち、op / pageId / revisionId / entryCount / issuedAt 等のメタデータを含む。`bulk-upsert` の `N` と `entryCount` は、実際に書いたページの件数である
+この要件（受け入れ基準 2.1〜2.8）の約束は、growi-vault-page-placement の要件 1.5・2・5.2・7.1 が持つ。commit message の形は、同 spec の design.md の PagePlacer が決める。
 
 ---
 
 ### 要件 3: ページパスの純関数マッピング
 
-**目的**: 開発者として、VaultPathMapper が pagePath を同一の base filePath に決定論的にマッピングしてほしい。これにより reverse-index コレクション不要で、30,000 ページ規模でも `vault_namespace_state` のドキュメントサイズが固定に保たれる。大文字小文字非区別 fs での大小衝突回避は、ACL merge 後の view 構造に依存するため、純関数 `map()` ではなく per-view の tree 正規化（要件 4）が担う。なお、子を持つページの本文はフォルダの隣の `<name>.md` に置き（`<name>.md` とフォルダ `<name>/` は別名のため衝突しない）、index 化（README.md 集約）は行わない。
+**目的**: 開発者として、VaultPathMapper が pagePath を同一の base filePath に決定論的にマッピングしてほしい。これにより、ファイルのパスがページのパスだけから決まり、ページの DB の記録からいつでも同じパスを求め直せる。配置先の規則（growi-vault-page-placement の要件 1）は、ファイルのパスをこの要件の規則で求める。大文字小文字非区別 fs での大小衝突回避は、ACL merge 後の view 構造に依存するため、純関数 `map()` ではなく per-view の tree 正規化（要件 4）が担う。なお、子を持つページの本文はフォルダの隣の `<name>.md` に置き（`<name>.md` とフォルダ `<name>/` は別名のため衝突しない）、index 化（README.md 集約）は行わない。
 
 #### 受け入れ基準
 
@@ -58,8 +50,9 @@
 3. Windows 予約文字（`<>:"/\|?*`）、先頭・末尾空白、制御文字を含むページパスを入力したとき、VaultPathMapper はそれらを `%XX` パーセントエンコーディングに変換する
 4. Windows 予約ファイル名（CON / PRN / AUX / NUL / COM[0-9] / LPT[0-9]）を含むページパスを入力したとき、VaultPathMapper はその名前の前に `_` プレフィックスを付加する
 5. VaultPathMapper は大小衝突回避の suffix を付与しない。`map()` は suffix なしの素の `<encoded-name>.md`（base path）のみを返し、pageId 引数を取らない。大文字小文字非区別 fs での衝突解消は per-view の tree 正規化（要件 4）が担う
-6. 親ページが不可視または存在しない orphan ページを入力したとき、VaultPathMapper は `_orphaned/<encoded-path>.md` の形式で filePath を返す
-7. VaultPathMapper が `mapPrefix(pagePath)` を呼び出したとき、GROWI ページパスのセグメントをエンコードして `/` で結合したディレクトリ prefix を返し、末尾に `.md` を付けない
+6. VaultPathMapper は、親ページの有無や可視性によって filePath を変えない。親ページが存在しないページのパスにも、同じ規則で filePath を返す。ゴミ箱のページを Vault に置かないことは、growi-vault-page-placement の要件 1.3 が持つ
+7. この番号の約束は growi-vault-page-placement の要件 2.2・3.1 が持つ。
+8. If エンコードしたあとの tree のエントリー名が、tree の読み取りが拒む名前（`.git` とその別名、`.`、`..`）になる場合, VaultPathMapper はその名前の前に `_` を付ける。ページのファイル名は `.md` で終わるので拒まれる名前にならず、対象はディレクトリ名だけになる
 
 ---
 
@@ -69,13 +62,13 @@
 
 #### 受け入れ基準
 
-1. `POST /internal/compose-view` を受信したとき、ComposeViewController は `VaultViewComposer.compose(userId, namespaces)` を呼び出し、`{ viewRef, commitOid }` を返す
+1. `POST /internal/compose-view` を受信したとき、ComposeViewController は依頼の読む人の情報（`reader`。利用者 ID と所属グループの ID）から読める namespace を求め、`VaultViewComposer.compose(userId, namespaces)` を呼び出し、`{ viewRef, commitOid }` を返す。依頼の形、読める namespace の規則、形式のバージョンによる断り（409・503）は、growi-vault-page-placement の要件 9.1・9.4・10.1 が持つ
 2. VaultViewComposer が `compose` を呼び出したとき、現在の namespace versions を `vault_namespace_state` から読み込み、`vault_user_views` に保存された `sourceVersions` と比較する
 3. `sourceVersions` が一致するとき、VaultViewComposer は再合成をスキップして既存の `viewCommitOid` を返す（キャッシュヒット）
 4. `sourceVersions` が不一致のとき、VaultViewComposer は変動した namespace の subtree のみ再計算する delta merge を実行し、新しい merged tree を作成する
 5. VaultViewComposer が初回 compose（`vault_user_views` に既存なし）を実行したとき、全 namespace を full merge して新しい view ref を作成する
 6. 同一 path に複数 namespace からのエントリが衝突するとき、VaultViewComposer は `user-<uid>-only-me` > `group-*` > `restricted-link` > `public` の優先順位で解決する
-7. `userId` が空でない文字列でない（`null` を含む）compose-view の依頼を受信したとき、ComposeViewController は 400 を返してその依頼を拒否し、view ref も `vault_user_views` の記録も作らない。VaultViewComposer が作る view ref は常に `user-<uid>-view` であり、1 本の view は 1 人の利用者にだけ対応する
+7. 読む人の情報が受け付けられる形でない（利用者 ID が ObjectId の形の文字列でない場合と、`null` を含む）compose-view の依頼を受信したとき、ComposeViewController は 400 を返してその依頼を拒否し、view ref も `vault_user_views` の記録も作らない。VaultViewComposer が作る view ref は常に `user-<uid>-view` であり、1 本の view は 1 人の利用者にだけ対応する
 8. VaultViewComposer が delta merge の base tree が gc により消失していることを検知したとき、full merge にフォールバックする
 9. VaultViewComposer は merged tree を生成したのち、その view の最終ファイル構造を確定する **tree 正規化**（大小衝突解消）を実行する。正規化は merged tree の構造のみから決定論的に導出され、reverse-index コレクションを必要としない
 10. （大小衝突解消）同一ディレクトリ直下で、小文字化して一致する名前が 2 件以上存在するとき（blob・subtree の双方を対象）、VaultViewComposer は各メンバーの名前に `__<hash8>` suffix を付与して衝突を解消する。`hash8` は当該エントリの suffix 付与前 filePath の SHA-1 先頭 8 文字とする
@@ -119,7 +112,7 @@
 3. squash を実行したとき、VaultMaintenanceScheduler は現在の tree OID を取得し、`parents: []` で新しい commit を作成し、namespace ref を上書きし、`vault_namespace_state.version` を 1 に戻す
 4. loose object 数が閾値（デフォルト 50,000）を超えたとき、または前回 gc から 24 時間が経過したとき、VaultMaintenanceScheduler は `git gc --prune=2.weeks.ago` を spawn する。このとき ref を `packed-refs` にまとめず、loose ファイルのまま保つ
 5. 環境変数 `VAULT_SQUASH_COMMIT_THRESHOLD` / `VAULT_SQUASH_AGE_HOURS` / `VAULT_GC_INTERVAL_HOURS` / `VAULT_GC_LOOSE_OBJECT_THRESHOLD` を設定したとき、VaultMaintenanceScheduler はそれらの値でデフォルト閾値を上書きする
-6. 同一 namespace に対する squash と instruction 処理が重なるとき、VaultMaintenanceScheduler と VaultNamespaceBuilder はそれらを直列化する（他の namespace は blocking しない）。gc は namespace の ref を書き換えないため、直列化の対象としない
+6. 同一 namespace に対する squash と、instruction の処理による書き込み（配置の反映と、作り直しで中身を消す手順）が重なるとき、vault-manager は namespace ごとの排他でそれらを直列化する（他の namespace は blocking しない）。gc は namespace の ref を書き換えないため、直列化の対象としない
 7. VaultMaintenanceScheduler が起動したとき、外部の cron job、k8s CronJob、または systemd timer なしに動作する
 
 ---
@@ -202,55 +195,55 @@
 2. `anonymous-view` の ref を取り除くとき、vault-manager は ref が loose ファイルにある場合も `packed-refs` の中にある場合も取り除く
 3. `anonymous-view` の ref・HEAD・記録のいずれも存在しないとき、vault-manager は何も変更せず、エラーも出さずに起動を続ける。片付けは毎回の起動で実行する
 4. 片付けに失敗したとき、vault-manager は失敗を error ログに残して例外を投げずに起動を続け、次の起動でもう一度取り除きを試みる
-5. vault-manager は片付けのために Vault の再構築（`reset-all`）を必要としない
+5. vault-manager は片付けのために Vault の作り直し（`rebuild`）を必要としない
 6. 片付けを実行するとき、vault-manager はほかの namespace（`user-<uid>-view`、`public` などのコンテンツの namespace）とその HEAD、`refs/vault/sparse-filters/` の ref、`userId` が文字列の `vault_user_views` の記録を変えない
 7. 片付けの後、vault-manager は、`anonymous-view` の履歴からしかたどれない object を、要件 5.6 の検査によってどの view の clone / fetch にも返さない。これらの object を object pool から消すのは周期 gc（要件 6.4）であり、片付けはその場では消さない
 
 ---
 
-### 要件 13: 失敗した instruction をその場で再試行する
+### 要件 13: 失敗した instruction の再試行と記録
 
-**目的**: Vault をクローンして読む利用者として、一時的な失敗があっても、instruction が発行された順のまま Vault に反映されてほしい。これにより、古い instruction が新しい instruction の結果を上書きすることがなくなる。
+**目的**: Vault をクローンして読む利用者として、一時的な失敗があっても、instruction が失われず、反映し終えた instruction が正しく記録されてほしい。これにより、一時的な失敗のあとも、Vault が GROWI のページに追いつく。
 
 #### 受け入れ基準
 
-1. instruction の処理に失敗したとき、vault-manager は、間隔を空けてその instruction を再試行する
-2. instruction を再試行している間、vault-manager は、その instruction より後に届いた instruction の処理を始めない
-3. 再試行のうちの 1 回が成功したとき、vault-manager は、その instruction を処理済みと記録し、後続の instruction の処理を届いた順に再開する
-4. instruction の種類の「失敗時の方針」が「回数を決めて再試行する」であるとき、vault-manager は、最初の失敗から合計でおよそ 1 分のあいだ再試行し、それでも成功しなければ再試行を打ち切る
+1. この番号の約束は growi-vault-page-placement の要件 5.1 が持つ。
+2. この番号の約束は growi-vault-page-placement の要件 5.1 が持つ。
+3. この番号の約束は growi-vault-page-placement の要件 5.1 が持つ。
+4. この番号の約束は growi-vault-page-placement の要件 5.1 が持つ。
 5. instruction の Vault への反映には成功したが、処理済みの記録に失敗したとき、vault-manager は、反映をやり直さず、処理済みの記録だけを再試行する
-6. instruction を再試行している最中に停止を求められたとき、vault-manager は、再試行を打ち切って停止し、その instruction を未処理のまま残す
-7. 起動したとき、vault-manager は、未処理のまま残っている instruction（諦めた instruction を除く）を発行時刻の順に処理し、そこで失敗した instruction にも 13.1〜13.5 と同じ再試行を適用する
+6. instruction を再試行している最中、または再試行を待っている最中に停止を求められたとき、vault-manager は、再試行を打ち切って停止し、その instruction を未処理のまま残す
+7. 起動したとき、vault-manager は、未処理のまま残っている instruction（諦めた instruction を除く）を発行時刻の順に処理する。そこで失敗した instruction は、起動のあとに届いた instruction と同じく、growi-vault-page-placement の要件 5.1 に従って再試行する
 
 ---
 
-### 要件 14: 再試行を使い切った instruction を諦める
+### 要件 14: 反映できない instruction を諦める
 
-**目的**: システム管理者として、何度やっても成功しない instruction が、後続の instruction を止め続けたり、再起動のたびに流し直されたりしないでほしい。これにより、成功しない 1 件の instruction が Vault 全体の同期を妨げなくなる。
+**目的**: システム管理者として、反映できない instruction（vault-manager が反映しない種類のもの、payload の形が違うもの）が、再起動のたびに流し直されないでほしい。これにより、反映できない 1 件の instruction が、ほかの instruction の処理を妨げなくなる。
 
 #### 受け入れ基準
 
-1. 再試行を使い切っても instruction が成功しなかったとき、vault-manager は、その instruction を「諦めた」と記録し、後続の instruction の処理を再開する
+1. この番号の約束は growi-vault-page-placement の要件 5.1 が持つ。
 2. instruction を「諦めた」と記録するとき、vault-manager は、instruction の種類・試行した回数・最後の失敗の内容・諦めた時刻を、あとから確認できる形で残す
 3. vault-manager は、「諦めた」instruction を、「処理済み」の instruction と区別できる形で記録する
 4. 起動したとき、vault-manager は、「諦めた」instruction を流し直さない
-5. `reset-all` の instruction が成功したとき、vault-manager は、それより前に発行された未処理の instruction を流し直しの対象から外し、「諦めた」instruction には手を加えない
-6. vault-manager は、失敗の原因によって再試行の回数や諦めるかどうかを変えない
+5. `rebuild` の instruction がそれより前に発行された未処理の instruction を処理済みにすることは、growi-vault-page-placement の要件 7.1 が持つ。このとき vault-manager は、「諦めた」instruction には手を加えない
+6. vault-manager は、失敗の原因によって再試行の仕方や諦めるかどうかを変えない
 
 ---
 
-### 要件 15: instruction の種類ごとの「失敗時の方針」
+### 要件 15: 反映する種類と、そうでない種類の扱い
 
-**目的**: システム管理者として、失敗したまま先へ進むと Vault の中身が壊れる instruction は、成功するまで先へ進まないでほしい。これにより、「全部作り直す」instruction の失敗が、Vault の中身の全消去や不整合につながらなくなる。
+**目的**: システム管理者として、vault-manager が反映しない種類の instruction や、payload の形が違う instruction が、再試行に時間を使わずにすぐ脇へ除けられてほしい。これにより、古い版が残した instruction や形の壊れた instruction が、ほかの instruction の処理を遅らせなくなる。
 
 #### 受け入れ基準
 
-1. vault-manager は、instruction の種類ごとに「失敗時の方針」を 1 つ持つ。方針は「回数を決めて再試行し、使い切ったら諦める」か「成功するまで再試行を続ける」のどちらかである
-2. vault-manager は、`upsert` / `bulk-upsert` / `remove` / `rename-prefix` の方針を「回数を決めて再試行し、使い切ったら諦める」とする
-3. vault-manager は、`reset-all` の方針を「成功するまで再試行を続ける」とする
-4. 方針が「成功するまで再試行を続ける」である instruction の処理に失敗したとき、vault-manager は、その instruction が成功するか停止を求められるまで、間隔を空けて再試行を続け、後続の instruction の処理を始めない
-5. 方針が「成功するまで再試行を続ける」である instruction の再試行が長引いているとき、vault-manager は、管理者が気づけるように、再試行を続けていることをエラーとして繰り返し知らせる。ただし、再試行のたびに知らせて記録を埋め尽くすことはしない
-6. 「失敗時の方針」が決まっていない種類の instruction を受け取ったとき、vault-manager は、再試行をせずにその instruction を「諦めた」と記録し、後続の instruction の処理を続ける
+1. この番号の約束は growi-vault-page-placement の要件 5.1 が持つ。
+2. この番号の約束は要件 15.6 が持つ。
+3. この番号の約束は growi-vault-page-placement の要件 5.1 が持つ。
+4. この番号の約束は growi-vault-page-placement の要件 5.1 が持つ。
+5. instruction の再試行が長引いているとき、vault-manager は、管理者が気づけるように、再試行を続けていることをエラーとして繰り返し知らせる。ただし、再試行のたびに知らせて記録を埋め尽くすことはしない
+6. vault-manager が反映する種類（`place-pages`・`reconcile`・`rebuild`）でない instruction、または payload にその種類に要るものが欠けている instruction を受け取ったとき、vault-manager は、再試行をせずにその instruction を「諦めた」と記録し、後続の instruction の処理を続ける。payload が欠けた `reconcile`・`rebuild` の突合の記録の扱いは、growi-vault-page-placement が持つ
 
 ---
 
@@ -288,6 +281,6 @@
 2. つなぎ直しに失敗したとき、vault-manager は、つなぎ直しが成功するか停止を求められるまで、間隔を空けてつなぎ直しを続ける
 3. つなぎ直しに成功したとき、vault-manager は、接続が切れていた間に発行された instruction を含めて、未処理の instruction（諦めた instruction を除く）を発行時刻の順に処理し、どの instruction も取りこぼさない
 4. つなぎ直しの前後で同じ instruction を 2 回受け取ったとき、vault-manager は、処理済みの instruction と諦めた instruction を再び処理しない
-5. つなぎ直しのあとも、vault-manager は、instruction を 1 件ずつ順に処理し、再試行している instruction より後の instruction を先に進めない（要件 13.2 と同じ）
+5. つなぎ直しのあとも、vault-manager は、instruction を 1 件ずつ、1 本の列で処理する。失敗した instruction を待ってから列の最後へ積み直す扱い（growi-vault-page-placement の要件 5.1）は、つなぎ直しの前後で変わらず、同じ instruction を列に 2 つ入れない
 6. 接続のエラーが起きたときと、つなぎ直しが長引いているとき、vault-manager は、管理者が気づけるようにエラーとして知らせる。ただし、つなぎ直しのたびに知らせて記録を埋め尽くすことはしない。接続が開いた直後に壊れることが続けて起きた場合は、続けて起きた切断のうち 1 回目と、以後 20 回ごとだけをエラーとして知らせる
 7. つなぎ直しを待っている最中に停止を求められたとき、vault-manager は、つなぎ直しを打ち切って停止する

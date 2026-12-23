@@ -2,7 +2,12 @@ import type { ReactNode } from 'react';
 import { act, renderHook } from '@testing-library/react';
 import { Provider } from 'jotai';
 
-import { useChatSidebarActions, useChatSidebarStatus } from './chat-sidebar';
+import {
+  type ChatRequest,
+  useChatSidebarActions,
+  useChatSidebarStatus,
+  usePendingChatRequest,
+} from './chat-sidebar';
 
 /**
  * Render both hooks together under a fresh Jotai Provider so each test gets an
@@ -14,6 +19,7 @@ const renderChatSidebar = () => {
     () => ({
       status: useChatSidebarStatus(),
       actions: useChatSidebarActions(),
+      pending: usePendingChatRequest(),
     }),
     {
       wrapper: ({ children }: { children: ReactNode }) => (
@@ -93,5 +99,76 @@ describe('chat-sidebar state', () => {
     const { result } = renderChatSidebar();
 
     expect(result.current.actions).not.toHaveProperty('openEditor');
+  });
+
+  describe('openChatAndSend()', () => {
+    const request: ChatRequest = {
+      text: 'Please redo the changes. Pages: /a',
+      body: {
+        proposalBase: {
+          proposalId: 'p1',
+          relation: 'follow-up',
+          operationKeys: ['k1'],
+        },
+      },
+    };
+
+    it('opens the thread and leaves the request for that open', () => {
+      const { result } = renderChatSidebar();
+
+      act(() => {
+        result.current.actions.openChatAndSend('thread-1', request);
+      });
+
+      expect(result.current.status.isOpened).toBe(true);
+      expect(result.current.status.threadId).toBe('thread-1');
+      expect(result.current.pending.pendingRequest).toEqual({
+        ...request,
+        threadId: 'thread-1',
+        openSeq: result.current.status.openSeq,
+      });
+    });
+
+    it('opens a new chat when no thread is given', () => {
+      const { result } = renderChatSidebar();
+
+      act(() => {
+        result.current.actions.openChatAndSend(undefined, request);
+      });
+
+      expect(result.current.status.threadId).toBeUndefined();
+      expect(result.current.pending.pendingRequest?.threadId).toBeUndefined();
+      expect(result.current.pending.pendingRequest?.openSeq).toBe(
+        result.current.status.openSeq,
+      );
+    });
+
+    it('drops the request once cleared', () => {
+      const { result } = renderChatSidebar();
+
+      act(() => {
+        result.current.actions.openChatAndSend('thread-1', request);
+      });
+      act(() => {
+        result.current.pending.clearPendingRequest();
+      });
+
+      expect(result.current.pending.pendingRequest).toBeNull();
+    });
+
+    it('a later openChat() moves past the open the request belongs to', () => {
+      const { result } = renderChatSidebar();
+
+      act(() => {
+        result.current.actions.openChatAndSend('thread-1', request);
+      });
+      act(() => {
+        result.current.actions.openChat('thread-1');
+      });
+
+      expect(result.current.status.openSeq).not.toBe(
+        result.current.pending.pendingRequest?.openSeq,
+      );
+    });
   });
 });

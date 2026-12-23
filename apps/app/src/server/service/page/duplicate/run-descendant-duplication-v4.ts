@@ -1,6 +1,7 @@
 import type { IPage, IUserHasId } from '@growi/core';
 import mongoose from 'mongoose';
 
+import { emitPagesWrittenInBulk } from '~/server/events/page';
 import type { PageDocument, PageModel } from '~/server/models/page';
 import loggerFactory from '~/utils/logger';
 
@@ -105,5 +106,6 @@ export async function runDescendantDuplicationV4(
         'Failed to emit syncDescendantsUpdate',
       );
     }
+    emitPagesWrittenInBulk(deps.pageEvent, { subtreePath: newPagePath });
   }
 }
