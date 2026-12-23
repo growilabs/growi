@@ -35,6 +35,7 @@ import {
   SearchTargetDropdown,
   useSWRINFxAttachmentSearch,
 } from '~/features/search-attachments/client';
+import { FACET_SEARCH_MAX_LIMIT } from '~/features/search-attachments/interfaces/attachment-search';
 import {
   type IPageWithSearchMeta,
   SORT_AXIS,
@@ -85,9 +86,9 @@ import styles from './SearchPage.module.scss';
 // `limit + offset` exceeds it, so infinite scroll must stop before that point.
 const ES_MAX_RESULT_WINDOW = 10000;
 
-// The upstream facet search rejects a larger `limit` with 400
-// (FACET_SEARCH_MAX_LIMIT in facet-search-contract.ts).
-const ATTACHMENT_SEARCH_MAX_CHUNK_SIZE = 200;
+// What `unstable_serialize` returns for a getKey that yields null: no search is
+// cached under it, and clearing it would hit the bare `$inf$` entry.
+const NULL_INFINITE_KEY = unstable_serialize(() => null);
 
 // Heads of the two infinite searches' SWR keys, used to drop the cached chunks
 // of the search that is not selected.
@@ -228,10 +229,7 @@ export const SearchPage = (): JSX.Element => {
     configurationsByControl.includeTrashPages ?? false,
     configurationsByControl.includeUserPages ?? false,
   );
-  const attachmentChunkSize = Math.min(
-    chunkSize,
-    ATTACHMENT_SEARCH_MAX_CHUNK_SIZE,
-  );
+  const attachmentChunkSize = Math.min(chunkSize, FACET_SEARCH_MAX_LIMIT);
   // The term always carries the `-prefix:` exclusions, so an empty keyword is
   // checked on its own, as the page search does.
   const attachmentSearchQuery =
@@ -422,7 +420,9 @@ export const SearchPage = (): JSX.Element => {
         undefined,
         { revalidate: false },
       );
-      void mutateCache(unselectedInfiniteKey, undefined);
+      if (unselectedInfiniteKey !== NULL_INFINITE_KEY) {
+        void mutateCache(unselectedInfiniteKey, undefined);
+      }
       // The same keyword keeps `resetKey`, so the pinned attachment would
       // otherwise stay first even if it no longer matches.
       setAttachmentPreviewFocus((focus) =>

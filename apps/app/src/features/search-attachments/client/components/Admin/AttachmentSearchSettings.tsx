@@ -10,6 +10,7 @@ import type {
   AttachmentSearchConfigUpdate,
 } from '../../../interfaces/attachment-search';
 import { useSWRxAttachmentSearchConfig } from '../../hooks/use-swrx-attachment-search-config';
+import { hasErrorCode } from '../../utils/api-error-code';
 import {
   buildConfigUpdate,
   type ConfigFormErrorCode,
@@ -40,17 +41,6 @@ const toMibText = (rawBytes: string): string => {
   }
   return String(Math.round((Number(trimmed) / BYTES_PER_MIB) * 100) / 100);
 };
-
-/** @param rejection what apiv3Put rejects with: the `errors` array of the response body */
-const hasErrorCode = (rejection: unknown, code: string): boolean =>
-  Array.isArray(rejection) &&
-  rejection.some(
-    (error) =>
-      typeof error === 'object' &&
-      error != null &&
-      'code' in error &&
-      error.code === code,
-  );
 
 type FieldErrorProps = {
   readonly code: ConfigFormErrorCode | undefined;

@@ -5,6 +5,7 @@ import { apiv3Get } from '~/client/util/apiv3-client';
 
 import type { IAttachmentHit } from '../../interfaces/attachment-search';
 import type { AttachmentHitsContext, AttachmentHitsState } from '../interfaces';
+import { hasErrorCode } from '../utils/api-error-code';
 
 const KEY_PREFIX = '/search/attachments';
 
@@ -20,17 +21,6 @@ type SearchAttachmentsResponse = {
 
 const isAttachmentHitsKey = (key: unknown): boolean =>
   Array.isArray(key) && key[0] === KEY_PREFIX;
-
-// apiv3Get rejects with the `errors` array of the response body
-const isFeatureDisabled = (error: unknown): boolean =>
-  Array.isArray(error) &&
-  error.some(
-    (e) =>
-      typeof e === 'object' &&
-      e != null &&
-      'code' in e &&
-      e.code === 'feature_disabled',
-  );
 
 const fetchAttachmentHits = async ([
   path,
@@ -70,7 +60,7 @@ export function useAttachmentHits(
 
   if (key == null) return { status: 'unavailable' };
   if (error != null && !isValidating) {
-    return isFeatureDisabled(error)
+    return hasErrorCode(error, 'feature_disabled')
       ? { status: 'unavailable' }
       : { status: 'failed', retry };
   }

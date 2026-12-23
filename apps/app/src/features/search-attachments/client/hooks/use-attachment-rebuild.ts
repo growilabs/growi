@@ -6,6 +6,7 @@ import { toastError, toastSuccess, toastWarning } from '~/client/util/toastr';
 import { useAdminSocket } from '~/features/admin/states/socket-io';
 import { SocketEventName } from '~/interfaces/websocket';
 
+import { hasErrorCode } from '../utils/api-error-code';
 import {
   type AttachmentRebuildEvent,
   type AttachmentRebuildState,
@@ -15,17 +16,6 @@ import {
 
 type ProgressPayload = { readonly count: number; readonly totalCount: number };
 type FailedPayload = { readonly error: string };
-
-/** @param rejection what apiv3Put rejects with: the `errors` array of the response body */
-const isRebuildInProgress = (rejection: unknown): boolean =>
-  Array.isArray(rejection) &&
-  rejection.some(
-    (error) =>
-      typeof error === 'object' &&
-      error != null &&
-      'code' in error &&
-      error.code === 'rebuild_in_progress',
-  );
 
 export const useAttachmentRebuild = (): {
   readonly state: AttachmentRebuildState;
@@ -110,7 +100,7 @@ export const useAttachmentRebuild = (): {
         dispatch({ type: 'accepted' });
         toastSuccess(requestedMessage);
       } catch (rejection) {
-        if (isRebuildInProgress(rejection)) {
+        if (hasErrorCode(rejection, 'rebuild_in_progress')) {
           dispatch({ type: 'conflict' });
           toastWarning(
             t('admin:attachment_full_text_search.rebuild.in_progress'),

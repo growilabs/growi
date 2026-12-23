@@ -4,10 +4,11 @@ import type {
   SearchFacet,
 } from '~/interfaces/search';
 
+import { FACET_SEARCH_MAX_LIMIT } from '../../../interfaces/attachment-search';
 import type { IPrimarySearchResult } from '../../services/attachment-search-result-aggregator';
 
-/** Bounds the attachment and permission queries one facet search can issue. */
-export const FACET_SEARCH_MAX_LIMIT = 200;
+export { FACET_SEARCH_MAX_LIMIT };
+
 /** The default page size of /_api/search (ApiPaginate), kept for facet searches. */
 const FACET_SEARCH_DEFAULT_LIMIT = 50;
 

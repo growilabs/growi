@@ -36,11 +36,10 @@ const estimateRowSize = (): number => ESTIMATED_ROW_HEIGHT;
 const rowKey = (row: AttachmentRow): string =>
   `${row.page.data._id}:${row.attachmentId}`;
 
-const toMatch = (row: AttachmentRow): AttachmentMatch => ({
-  attachmentId: row.attachmentId,
-  pageId: row.pageId,
-  best: row.best,
-});
+const toMatch = (row: AttachmentRow): AttachmentMatch => {
+  const { page: _page, ...match } = row;
+  return match;
+};
 
 // The pinned attachment's row when the focus is on the selected page,
 // otherwise the selected page's first row.

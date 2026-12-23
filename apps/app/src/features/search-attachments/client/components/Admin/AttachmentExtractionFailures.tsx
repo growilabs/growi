@@ -91,49 +91,41 @@ export const AttachmentExtractionFailures = (): JSX.Element => {
     </>
   );
 
-  if (data == null) {
-    return error != null ? (
-      header
-    ) : (
-      <>
-        {header}
-        <div className="text-muted text-center">
-          <LoadingSpinner className="me-1 fs-3" />
-        </div>
-      </>
-    );
-  }
-
   return (
     <>
       {header}
-
-      {data.items.length === 0 ? (
-        <p className="text-muted">{t(`${K}.failures.empty`)}</p>
-      ) : (
-        <div className="table-responsive">
-          <table className="table table-bordered table-default">
-            <thead>
-              <tr>
-                <th>{t(`${K}.failures.occurred_at`)}</th>
-                <th>{t(`${K}.failures.file_name`)}</th>
-                <th>{t(`${K}.failures.file_format`)}</th>
-                <th>{t(`${K}.failures.file_size`)}</th>
-                <th>{t(`${K}.failures.reason`)}</th>
-                <th>{t(`${K}.failures.page_link`)}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.items.map((entry) => (
-                <FailureRow
-                  key={`${entry.attachmentId}-${String(entry.occurredAt)}`}
-                  entry={entry}
-                />
-              ))}
-            </tbody>
-          </table>
+      {data == null && error == null && (
+        <div className="text-muted text-center">
+          <LoadingSpinner className="me-1 fs-3" />
         </div>
       )}
+      {data != null &&
+        (data.items.length === 0 ? (
+          <p className="text-muted">{t(`${K}.failures.empty`)}</p>
+        ) : (
+          <div className="table-responsive">
+            <table className="table table-bordered table-default">
+              <thead>
+                <tr>
+                  <th>{t(`${K}.failures.occurred_at`)}</th>
+                  <th>{t(`${K}.failures.file_name`)}</th>
+                  <th>{t(`${K}.failures.file_format`)}</th>
+                  <th>{t(`${K}.failures.file_size`)}</th>
+                  <th>{t(`${K}.failures.reason`)}</th>
+                  <th>{t(`${K}.failures.page_link`)}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.items.map((entry) => (
+                  <FailureRow
+                    key={`${entry.attachmentId}-${String(entry.occurredAt)}`}
+                    entry={entry}
+                  />
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ))}
     </>
   );
 };

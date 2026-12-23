@@ -1,6 +1,7 @@
 import { rateLimitErrorCode } from '~/interfaces/errors/rate-limit';
 
 import type { ExtractionOutcome } from '../../interfaces/attachment-search';
+import { errorCodesOf } from './api-error-code';
 
 type OutcomeKind = ExtractionOutcome['kind'];
 
@@ -43,14 +44,6 @@ const SERVER_ERROR_CODES: Readonly<Record<string, ReextractErrorCode>> = {
   [rateLimitErrorCode.TOO_MANY_REQUESTS]: 'too_many_requests',
 };
 
-const codeOf = (error: unknown): string | undefined =>
-  typeof error === 'object' &&
-  error != null &&
-  'code' in error &&
-  typeof error.code === 'string'
-    ? error.code
-    : undefined;
-
 export const toReextractSuccessResult = (body: unknown): ReextractResult => {
   const kind =
     typeof body === 'object' &&
@@ -70,12 +63,8 @@ export const toReextractSuccessResult = (body: unknown): ReextractResult => {
 
 /** @param rejection what apiv3Post rejects with: the `errors` array of the response body */
 export const toReextractErrorResult = (rejection: unknown): ReextractResult => {
-  if (!Array.isArray(rejection)) {
-    return UNKNOWN;
-  }
-  for (const error of rejection) {
-    const code = codeOf(error);
-    if (code != null && Object.hasOwn(SERVER_ERROR_CODES, code)) {
+  for (const code of errorCodesOf(rejection)) {
+    if (Object.hasOwn(SERVER_ERROR_CODES, code)) {
       return { ok: false, code: SERVER_ERROR_CODES[code] };
     }
   }

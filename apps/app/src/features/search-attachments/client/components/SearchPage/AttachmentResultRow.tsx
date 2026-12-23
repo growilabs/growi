@@ -5,23 +5,16 @@ import {
   memo,
   type Ref,
 } from 'react';
-import Link from 'next/link';
-import { DevidedPagePath } from '@growi/core/dist/models';
-import { pathUtils } from '@growi/core/dist/utils';
 import { useTranslation } from 'next-i18next';
 import prettyBytes from 'pretty-bytes';
 import Clamp from 'react-multiline-clamp';
 
-import { PagePathHierarchicalLink } from '~/components/Common/PagePathHierarchicalLink';
-import { LinkedPagePath } from '~/models/linked-page-path';
-
 import { fileFormatIcon } from '../../utils/file-format-icon';
 import { formatAttachmentHitLocation } from '../../utils/format-attachment-hit-location';
 import type { AttachmentRow } from '../../utils/to-attachment-rows';
+import { AttachedPageLink } from './AttachedPageLink';
 import { FileNameWithExtension } from './FileNameWithExtension';
 import { SnippetSegments } from './SnippetSegments';
-
-const { returnPathForURL } = pathUtils;
 
 type AttachmentResultRowProps = {
   readonly row: AttachmentRow;
@@ -48,7 +41,6 @@ const AttachmentResultRowSubstance = (
   const { t } = useTranslation();
 
   const location = formatAttachmentHitLocation(best.fileFormat, best.label);
-  const dividedPath = new DevidedPagePath(path, false);
 
   const keyDownHandler = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (
@@ -122,16 +114,11 @@ const AttachmentResultRowSubstance = (
             {/* biome-ignore lint/a11y/useKeyWithClickEvents: only stops link clicks from reaching the row */}
             {/* biome-ignore lint/a11y/noStaticElementInteractions: same */}
             <span onClick={stopPropagation}>
-              <PagePathHierarchicalLink
-                linkedPagePath={new LinkedPagePath(dividedPath.former)}
+              <AttachedPageLink
+                path={path}
+                pageId={pageId}
+                latterClassName="fw-bold ms-1"
               />
-              <Link
-                href={returnPathForURL(path, pageId)}
-                prefetch={false}
-                className="fw-bold ms-1"
-              >
-                {new LinkedPagePath(dividedPath.latter).pathName}
-              </Link>
             </span>
           </div>
         </div>

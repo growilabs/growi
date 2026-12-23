@@ -1,6 +1,6 @@
 /**
  * DTO / interface definitions for the attachment full-text search feature.
- * Types only, apart from the FILE_READ_FAILED and ATTACHMENT_HITS_PER_PAGE constants.
+ * Types only, apart from the FILE_READ_FAILED and ATTACHMENT_HITS_PER_PAGE and FACET_SEARCH_MAX_LIMIT constants.
  */
 
 // ---- Extraction types ----
@@ -16,6 +16,9 @@ export interface ExtractedPage {
  * few are enough; the bound keeps one long file from taking every slot.
  */
 export const ATTACHMENT_HITS_PER_PAGE = 5;
+
+/** The largest `limit` a facet search accepts; bounds the attachment and permission queries one search can issue. */
+export const FACET_SEARCH_MAX_LIMIT = 200;
 
 /** reasonCode of a `failed` outcome whose stored file could not be read. */
 export const FILE_READ_FAILED = 'file_read_failed';

@@ -46,6 +46,15 @@ const CHIP_FIELDS = [
   },
 ] as const satisfies ReadonlyArray<ChipField>;
 
+const isEmpty = (
+  nextFilters: SearchFilterState,
+  nextIncludeUserPages: boolean,
+  nextIncludeTrashPages: boolean,
+) =>
+  isFilterStateEmpty(nextFilters) &&
+  !nextIncludeUserPages &&
+  !nextIncludeTrashPages;
+
 /**
  * Summarizes the active filters and included search scopes as removable chips.
  * Reads the same state the filter dropdown edits, so the two stay in sync in
@@ -70,15 +79,6 @@ export const SearchFilterChips = (props: Props): JSX.Element | null => {
   // all included) unmounts, so we instead move focus to the parent-provided
   // fallback (the search input) — see `fallbackFocusRef`.
   const clearAllRef = useRef<HTMLButtonElement>(null);
-
-  const isEmpty = (
-    nextFilters: SearchFilterState,
-    nextIncludeUserPages: boolean,
-    nextIncludeTrashPages: boolean,
-  ) =>
-    isFilterStateEmpty(nextFilters) &&
-    !nextIncludeUserPages &&
-    !nextIncludeTrashPages;
 
   if (isEmpty(filters, includeUserPages, includeTrashPages)) {
     return null;

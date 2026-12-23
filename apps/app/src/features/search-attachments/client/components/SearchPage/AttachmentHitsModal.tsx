@@ -1,13 +1,7 @@
 import { type JSX, useCallback } from 'react';
-import Link from 'next/link';
-import { DevidedPagePath } from '@growi/core/dist/models';
-import { pathUtils } from '@growi/core/dist/utils';
 import { useAtom } from 'jotai';
 import { useTranslation } from 'next-i18next';
 import { Modal, ModalBody, ModalHeader } from 'reactstrap';
-
-import { PagePathHierarchicalLink } from '~/components/Common/PagePathHierarchicalLink';
-import { LinkedPagePath } from '~/models/linked-page-path';
 
 import { ATTACHMENT_HITS_PER_PAGE } from '../../../interfaces/attachment-search';
 import { useAttachmentHits } from '../../hooks/use-attachment-hits';
@@ -18,9 +12,8 @@ import {
 } from '../../states/attachment-hits-modal';
 import { attachmentMatchCountText } from '../../utils/attachment-match-count-text';
 import { summarizeAttachmentHits } from '../../utils/summarize-attachment-hits';
+import { AttachedPageLink } from './AttachedPageLink';
 import { AttachmentHitsPanel } from './AttachmentHitsPanel';
-
-const { returnPathForURL } = pathUtils;
 
 type AttachmentHitsModalProps = {
   readonly context: AttachmentHitsContext;
@@ -54,8 +47,6 @@ const ModalContent = ({
         })
       : t('search_result.attachment_search.tab_title');
 
-  const dividedPath = new DevidedPagePath(path, false);
-
   return (
     <>
       <ModalHeader tag="h5" toggle={onClose}>
@@ -63,18 +54,12 @@ const ModalContent = ({
       </ModalHeader>
       <ModalBody>
         <div className="text-break mb-3">
-          <div className="small">
-            <PagePathHierarchicalLink
-              linkedPagePath={new LinkedPagePath(dividedPath.former)}
-            />
-          </div>
-          <Link
-            href={returnPathForURL(path, pageId)}
-            prefetch={false}
-            className="h5 mb-0"
-          >
-            {new LinkedPagePath(dividedPath.latter).pathName}
-          </Link>
+          <AttachedPageLink
+            path={path}
+            pageId={pageId}
+            formerWrapperClassName="small"
+            latterClassName="h5 mb-0"
+          />
         </div>
         <AttachmentHitsPanel state={state} pinned={pinned} />
       </ModalBody>
