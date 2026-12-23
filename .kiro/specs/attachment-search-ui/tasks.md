@@ -189,7 +189,7 @@
   - _Boundary: AttachmentMatchButton_
   - _Depends: 1.3, 1.4, 2.2, 3.1_
 
-- [ ] 5.4 プレビューの「本文」「添付ファイルの一致」のタブと、添付の一致の一覧を作る
+- [x] 5.4 プレビューの「本文」「添付ファイルの一致」のタブと、添付の一致の一覧を作る
   - タブの有無と数は、取得した添付ヒットにピン留めを足した後の数で決める。取得中は印を付けて選べず、0 件は出さず、失敗は警告を付けて開くと理由と再試行を出す
   - 開くタブは、プレビューの atom の指示が自分のページならそのタブ、違うページの指示なら無視して既定のタブにする。開くはずのタブが無ければ本文を出す。本文はタブを替えても外さず、大きさを保ったまま見えなくする (`visibility: hidden`。`display: none` にすると、検索語の一致箇所へのスクロールが効かない)
   - 一覧はピン留めを先頭に、残りはサーバの順に 1 件ずつ出す
@@ -344,3 +344,4 @@
 - 4.6: Bootstrap's global data-api (loaded in `_app.page.tsx`) handles keydown on every `.dropdown-menu` in the capture phase and throws when no `[data-bs-toggle]` exists, so `SearchFilterDropdown` maps the menu class away via reactstrap `cssModule`; a new reactstrap menu that contains inputs needs the same. `.search-control-include-options` in `components/Layout/SearchResultLayout.module.scss` is now unused (outside 4.6's boundary). Esc on a checkbox inside the open group list closes the whole filter dropdown (GroupFilterField has no `aria-expanded` on its checkboxes)
 - 5.1: A React `stopPropagation` cannot keep Bootstrap's dropdown data-api off a reactstrap menu: it listens on `document` in the capture phase. The resulting console error on arrow keys / Esc is left to an app-wide follow-up; do not add per-component workarounds (or tests that stand in for Bootstrap with a bubbling listener). reactstrap reads the legacy `e.which`, so keyboard tests use `fireEvent` with explicit `which`/`keyCode`
 - 5.3: For 9.5: AttachmentMatchButton builds `countText` as `String(count)` (or `count_at_least` at the limit), so the ja `match_with_names` title/aria-label reads 「添付ファイルの一致 2 (…)」 without 件; decide whether to add a count wording or accept it. `search_result.attachment_search.match_label` is not used by the button (its ja text equals `tab_title_with_count`); remove it in 9.5 unless 5.4/5.5 use it
+- 5.4: The count wording shared by the button, tabs and (5.5) modal heading is `attachmentMatchCountText(summary, t)` in `utils/attachment-match-count-text.ts`. The `min-height: 0` on the preview wrappers keeps `#search-result-content-body-container` scrollable; confirm in the 6.1 smoke test that the body still scrolls and rescrolls to the keyword while hidden

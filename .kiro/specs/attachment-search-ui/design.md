@@ -858,10 +858,10 @@ type AttachmentHitsPanelProps = {
   | `loading` | 読み込み中の印を付け、押して選ぶことはできない (`aria-disabled`) (2.6) | 取得中の表示。`pinned` があれば、その 1 件を先に出す |
   | `loaded` / `unavailable` で、まとめた数が 0 | 出さない (2.5) | — |
   | `loaded` / `unavailable` で、まとめた数が 1 以上 | まとめた数を付ける (1.4 と同じ示し方) (2.1) | 添付ファイルごとに `AttachmentHitItem`。`pinned` を先頭に、残りはサーバの順 (2.4 / 2.9) |
-  | `failed` | 警告のアイコンを付ける (2.7) | 「添付ファイルの一致を確認できませんでした」と再試行の操作 (2.7)。`pinned` があれば、その 1 件を先に出す |
+  | `failed` | 警告のアイコンを付け、タブの名前を「添付ファイルの一致を確認できませんでした」にする (2.7) | 取得できなかった理由 (`failed_reason`) と再試行の操作 (2.7)。`pinned` があれば、その 1 件を先に出す |
 
 - 開いているタブは、`attachmentPreviewFocusAtom` の `pageId` が自分のページならその `tab`、違えば `defaultTab`。開くはずのタブが取得中なら、そのタブを開いた状態で取得中の表示を出す (タブを押して選べないのは、ほかのタブから移るときだけである)。開くはずのタブを出さない状態 (まとめた数が 0) なら、本文を出す
-- 本文は、「添付ファイルの一致」を開いている間も外さず、大きさを保ったまま見えなくする (2.10)。部品の一番外側を `flex-expand-vert`、タブの列の下の領域を `flex-expand-vert position-relative` にして、残りの高さを占めさせる。受け取った本文は `flex-expand-vert` の要素で包み、隠すときはこの要素に `visibility: hidden` を付ける (子に引き継がれる)。本文の入れ物は今と同じく自分でスクロールする。`AttachmentHitsPanel` は同じ領域に `position-absolute top-0 start-0 w-100 h-100 overflow-y-auto` で重ねる。`display: none` (Bootstrap のタブの標準の隠し方) は使わない
+- 本文は、「添付ファイルの一致」を開いている間も外さず、大きさを保ったまま見えなくする (2.10)。部品の一番外側を `flex-expand-vert`、タブの列の下の領域を `flex-expand-vert position-relative` にして、残りの高さを占めさせる。この 3 段の要素には `min-height: 0` も付ける (`flex-expand-vert` は付けないので、無いと本文の高さまで伸び、本文の入れ物がスクロールしなくなる)。受け取った本文は `flex-expand-vert` の要素で包み、隠すときはこの要素に `visibility: hidden` を付ける (子に引き継がれる)。本文の入れ物は今と同じく自分でスクロールする。`AttachmentHitsPanel` は同じ領域に `position-absolute top-0 start-0 w-100 h-100 overflow-y-auto` で重ねる。`display: none` (Bootstrap のタブの標準の隠し方) は使わない
   - `useKeywordRescroll` は、本文が描かれた後に位置を測って一致箇所までスクロールする。`display: none` では位置がすべて 0 になってスクロールせず、後で本文を開いても DOM が変わらないので、やり直しも起きない。大きさが保たれていれば、隠れている間にスクロールが済み、開いたときに一致箇所が見える。自分でスクロールした位置も保たれる
   - `visibility: hidden` の要素は、フォーカスも支援技術の読み上げも受けない
 - タブの列は、タブが出たり消えたりしても高さが変わらないので、取得の前後で本文の位置がずれない

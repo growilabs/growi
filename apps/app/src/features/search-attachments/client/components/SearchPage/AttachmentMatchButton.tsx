@@ -10,6 +10,7 @@ import { useAttachmentHits } from '../../hooks/use-attachment-hits';
 import type { AttachmentHitsContext } from '../../interfaces';
 import { attachmentHitsModalAtom } from '../../states/attachment-hits-modal';
 import { attachmentPreviewFocusAtom } from '../../states/attachment-preview-focus';
+import { attachmentMatchCountText } from '../../utils/attachment-match-count-text';
 import { summarizeAttachmentHits } from '../../utils/summarize-attachment-hits';
 
 type AttachmentMatchButtonProps = {
@@ -89,17 +90,15 @@ export const AttachmentMatchButton = (
     return null;
   }
 
-  const { matches, count, isLowerBound } = summarizeAttachmentHits(state.hits, {
+  const summary = summarizeAttachmentHits(state.hits, {
     perPageLimit: ATTACHMENT_HITS_PER_PAGE,
   });
-  if (count === 0) {
+  if (summary.count === 0) {
     return null;
   }
 
-  const countText = isLowerBound
-    ? t('search_result.attachment_search.count_at_least', { count })
-    : String(count);
-  const names = matches.map((m) => m.best.originalName).join(', ');
+  const countText = attachmentMatchCountText(summary, t);
+  const names = summary.matches.map((m) => m.best.originalName).join(', ');
   const description = t('search_result.attachment_search.match_with_names', {
     countText,
     names,
