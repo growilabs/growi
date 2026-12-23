@@ -21,6 +21,7 @@ export type IResAppSettings = {
   fileUploadType: string;
   envFileUploadType: string;
   useOnlyEnvVarForFileUploadType: boolean;
+  useOnlyEnvVarsForRelayMode: boolean;
 
   s3Region: string;
   s3CustomEndpoint: string;

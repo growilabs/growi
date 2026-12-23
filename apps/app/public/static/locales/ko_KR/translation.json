@@ -426,7 +426,8 @@
     "comparing_target": "대상",
     "comparing_revisions": "차이점 비교",
     "compare_latest": "최신 수정 비교",
-    "compare_previous": "이전 수정 비교"
+    "compare_previous": "이전 수정 비교",
+    "wrap_long_lines": "긴 줄 자동 줄 바꿈"
   },
   "modal_rename": {
     "label": {

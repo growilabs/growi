@@ -9,6 +9,7 @@ import {
 import { isValidObjectId } from '@growi/core/dist/utils/objectid-utils';
 import { removeHeadingSlash } from '@growi/core/dist/utils/path-utils';
 import { differenceInYears } from 'date-fns/differenceInYears';
+import mongoose from 'mongoose';
 import urljoin from 'url-join';
 
 import ExternalUserGroup from '~/features/external-user-group/server/models/external-user-group';
@@ -346,6 +347,12 @@ export const getPageSchema = (crowi) => {
    * @param {User} user
    */
   pageSchema.statics.isAccessiblePageByViewer = async function (id, user) {
+    // Mongoose casts an array to `$in`, which would answer "is any of these
+    // accessible" while the caller goes on to use the value as one page.
+    if (!mongoose.isObjectIdOrHexString(id)) {
+      return false;
+    }
+
     const baseQuery = this.findOne({ _id: id }).select('_id');
 
     const queryBuilder = new this.PageQueryBuilder(baseQuery);

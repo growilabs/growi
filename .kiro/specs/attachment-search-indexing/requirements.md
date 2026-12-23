@@ -34,7 +34,7 @@ GROWI の Elasticsearch 連携では Page の `path` / `body` / `comments` の�
 
 ### スコープ
 
-- **In**: 添付 ES インデックス mapping / ハンドラ登録 / 検索時の権限判定 / 一括再インデックス / 個別再抽出 API / 失敗ログ (Prisma モデル) / admin API (設定・失敗ログ) / ページと添付の検索の集約 / 応答型拡張 / Config キー追加 (`extractorUri` / `extractorToken` / `timeoutMs` / `maxFileSizeBytes` の 4 キー) / 監査ログの action 2 つ (設定の更新、個別再抽出) / `packages/attachment-text-extractor-client` orval パイプライン
+- **In**: 添付 ES インデックス mapping / ハンドラ登録 / 検索時の権限判定 / 一括再インデックス / 個別再抽出 API / 失敗ログ (Prisma モデル) / admin API (設定・失敗ログ) / ページと添付の検索の集約 / 応答型拡張 / Config キー追加 (`extractorUri` / `extractorToken` / `timeoutMs` / `maxFileSizeBytes` の 4 キー) / 監査ログの action 2 つ (設定の更新、個別再抽出) / `packages/attachment-text-extractor-client` orval パイプライン / 添付検索の API の公開 OpenAPI 文書への記述
 - **Out**:
   - 抽出サービス本体の実装・Dockerfile・運用者向け手順書 `docker/README.md` (上流 `attachment-search-text-extractor` spec の責務)
   - 検索結果 UI / 添付一覧モーダル UI / 管理画面 UI (下流 `attachment-search-ui` spec の責務)
@@ -225,3 +225,12 @@ GROWI の Elasticsearch 連携では Page の `path` / `body` / `comments` の�
 6. If ページ検索の結果のページに付ける添付ヒットの取得 (`GET /_api/v3/search/attachments`) で、権限確認か添付の検索が失敗するか時間の上限を超える, the apps/app shall 空の結果で隠さず、エラーを返す
 7. When 添付だけを対象にした検索 (`GET /_api/search?facet=attachments`) が結果を返す, the apps/app shall 各項目の `data` に、ページ検索と同じ形のページ文書を入れる。MongoDB に無いページの項目は返さず、`meta.hitsCount` は除く前の項目数にする。ページのパス・本文・コメントも検索語に一致する項目には、ページ検索と同じ強調表示付きの抜粋 (`meta.elasticSearchResult`) を、ページ検索と同じ条件で入れる。抜粋の取得が失敗するか時間の上限を超えたときは、抜粋を付けずに項目を返す
 8. When 添付だけを対象にした検索の項目に抜粋を入れる, the apps/app shall その項目に、ページ検索と同じブックマーク数 (`meta.bookmarkCount`) も入れる
+
+### Requirement 10: API 利用者 (AI など) からの添付検索
+
+**Objective:** AI エージェントや外部のツールの開発者として、添付ファイルを対象にした検索を、公開されている API の仕様書 (OpenAPI) と、それから生成される SDK を通して使いたい。MCP サーバなどの AI 向けのツールから、添付ファイルの本文も検索できるようにするため
+
+#### Acceptance Criteria
+
+1. The apps/app shall 検索結果のページの添付ヒットの取得 (`GET /_api/v3/search/attachments`) を、公開する apiv3 の OpenAPI 文書に載せる。要求の引数、応答の形 (添付ヒットと本文の抜粋を含む)、エラーの状態とエラーコードを書く
+2. The apps/app shall 添付だけを対象にした検索 (`GET /_api/search?facet=attachments`) の応答の形を、apiv1 の OpenAPI 文書の応答の定義に書く。各項目の添付ヒット (`meta.attachmentHits`) と、応答全体の `meta` の `facet`・`hitsCount`・`primaryResultIncomplete` を含める

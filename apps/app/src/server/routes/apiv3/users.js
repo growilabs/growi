@@ -1100,7 +1100,14 @@ export const setup = (crowi) => {
             offset,
             limit,
           });
-        return res.apiv3({ paginateResult });
+        const docs = paginateResult.docs.map((doc) => ({
+          ...doc,
+          user: {
+            ...serializeUserSecurely(doc.user),
+            isPasswordSet: Boolean(doc.user.password),
+          },
+        }));
+        return res.apiv3({ paginateResult: { ...paginateResult, docs } });
       } catch (err) {
         const msg = 'Error occurred in fetching external-account list  ';
         logger.error(msg, err);
