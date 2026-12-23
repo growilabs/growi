@@ -104,6 +104,7 @@ describe('addApplicationMetrics', () => {
         wiki_type: 'open',
         external_auth_types: 'google,github',
         attachment_type: 'aws',
+        attachment_full_text_search_enabled: false,
       });
     });
 
@@ -134,6 +135,7 @@ describe('addApplicationMetrics', () => {
         wiki_type: 'open',
         external_auth_types: 'google,github',
         attachment_type: 'aws',
+        attachment_full_text_search_enabled: false,
       });
     });
 
@@ -164,7 +166,47 @@ describe('addApplicationMetrics', () => {
         wiki_type: 'open',
         external_auth_types: '',
         attachment_type: 'aws',
+        attachment_full_text_search_enabled: false,
       });
+    });
+
+    it.each([
+      { missing: 'nothing', enabled: true },
+      { missing: 'app:elasticsearchUri', enabled: false },
+      {
+        missing: 'app:attachmentFullTextSearch:extractorUri',
+        enabled: false,
+      },
+      {
+        missing: 'app:attachmentFullTextSearch:extractorToken',
+        enabled: false,
+      },
+    ])('reports attachment full-text search as enabled=$enabled when $missing is unset, without its settings', async ({
+      missing,
+      enabled,
+    }) => {
+      const settings: Record<string, string> = {
+        'app:elasticsearchUri': 'http://es.example:9200/growi',
+        'app:attachmentFullTextSearch:extractorUri':
+          'http://extractor.example:8000',
+        'app:attachmentFullTextSearch:extractorToken': 'token-value',
+      };
+      mockConfigManager.getConfig.mockImplementation((key) =>
+        key === missing ? undefined : settings[key],
+      );
+      const mockResult = { observe: vi.fn() };
+
+      addApplicationMetrics();
+
+      const callback = mockMeter.addBatchObservableCallback.mock.calls[0][0];
+      await callback(mockResult);
+
+      expect(mockResult.observe).toHaveBeenCalledOnce();
+      const labels = mockResult.observe.mock.calls[0][2];
+      expect(labels.attachment_full_text_search_enabled).toBe(enabled);
+      expect(JSON.stringify(labels)).not.toMatch(
+        /extractor\.example|token-value/,
+      );
     });
 
     it('should handle errors in metrics collection gracefully', async () => {
@@ -218,6 +260,7 @@ describe('addApplicationMetrics', () => {
         wiki_type: 'open',
         external_auth_types: '',
         attachment_type: '',
+        attachment_full_text_search_enabled: false,
       });
     });
   });

@@ -56,15 +56,16 @@ GROWI の OpenTelemetry 統合 (`apps/app/src/features/opentelemetry/`) を **�
 
 ### Requirement 3: GROWI 設定情報の info-gauge ラベル統合
 
-**Objective:** 運用者として、GROWI インスタンスの設定情報（site URL、wiki type、外部認証種別、添付ストレージ種別）を 1 つの info-gauge メトリクスから一覧できることを保証したい。
+**Objective:** 運用者として、GROWI インスタンスの設定情報（site URL、wiki type、外部認証種別、添付ストレージ種別、添付ファイルの全文検索が有効かどうか）を 1 つの info-gauge メトリクスから一覧できることを保証したい。
 
 #### Acceptance Criteria
 
 1. The GROWI server shall `growi.configs` という ObservableGauge を Prometheus info パターン（値は常に 1、情報はラベルに格納）で emit する。
-2. The GROWI server shall `growi.configs` に以下のラベルを付与する: `site_url`, `site_url_hashed`, `wiki_type`, `external_auth_types`, `attachment_type`。
+2. The GROWI server shall `growi.configs` に以下のラベルを付与する: `site_url`, `site_url_hashed`, `wiki_type`, `external_auth_types`, `attachment_type`, `attachment_full_text_search_enabled`。
 3. If `otel:isAppSiteUrlHashed` が `true`, the GROWI server shall `site_url` を `[hashed]` リテラルにし、`site_url_hashed` に SHA-256 ハッシュ値を入れる。`false` のときは `site_url` に生 URL を入れ `site_url_hashed` は `undefined`（emit されない）。
 4. If `external_auth_types` / `attachment_type` の値が `growiInfoService` から取得できない場合, the GROWI server shall 当該ラベルを空文字 `''` でフォールバックする。
 5. The GROWI server shall ラベル名を snake_case で統一する。
+6. The GROWI server shall `attachment_full_text_search_enabled` に、添付ファイルの全文検索が使える設定になっているかどうかを真偽値で入れる。抽出サービスの URI とトークンはラベルに含めない。
 
 ### Requirement 4: 業務カウントメトリクス
 

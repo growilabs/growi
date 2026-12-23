@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { diag, metrics } from '@opentelemetry/api';
 
+import { isAttachmentFullTextSearchEnabled } from '~/features/search-attachments/server/services/is-attachment-full-text-search-enabled';
 import { configManager } from '~/server/service/config-manager';
 import loggerFactory from '~/utils/logger';
 
@@ -16,6 +17,11 @@ function getSiteUrlHashed(siteUrl: string): string {
   hasher.update(siteUrl);
   return hasher.digest('hex');
 }
+
+// The same condition SearchService builds its delegator on; the service itself
+// is not reachable from here.
+const isSearchServiceConfigured = (): boolean =>
+  (configManager.getConfig('app:elasticsearchUri') ?? '') !== '';
 
 export function addApplicationMetrics(): void {
   logger.info('Starting application config metrics collection');
@@ -56,6 +62,8 @@ export function addApplicationMetrics(): void {
             growiInfo.additionalInfo?.activeExternalAccountTypes?.join(',') ||
             '',
           attachment_type: growiInfo.additionalInfo?.attachmentType ?? '',
+          attachment_full_text_search_enabled:
+            isAttachmentFullTextSearchEnabled(isSearchServiceConfigured()),
         });
       } catch (error) {
         loggerDiag.error('Failed to collect application config metrics', {

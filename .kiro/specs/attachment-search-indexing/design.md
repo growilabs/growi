@@ -588,7 +588,7 @@ Key decisions:
 | 7.6 | 制限時間・まとめ・処理の停止 | `reextract-gate.ts` + `signal` を受ける AttachmentTextExtractorService / `read-file-chunks.ts` | 503 `reextract_timeout` | Flow 4 |
 | 7.7 | 再抽出を監査ログに記録 | reextract route (`addActivity` + `ATTACHMENT_REEXTRACT`) | — | Flow 4 |
 | 8.1 | 失敗ログ pino | AttachmentSearchIndexer + FailureLogService | — | — |
-| 8.2 | 監視メトリクス | **未実装** (tasks.md 3.4)。件数と所要時間を数値で取り出す口は無い | — | — |
+| 8.2 | 監視メトリクス | GROWI 共通の OpenTelemetry の HTTP 計測 (`http.client.duration`)。この feature に専用の計測は無い (research.md 15) | — | — |
 | 8.3 | Mongo 永続化 + TTL | `extractionfailurelogs` Prisma モデル + index を作る migration (`occurredAt_1` に 90 日の TTL) | — | — |
 | 8.4 | 失敗取得 API | apiv3 admin failures | `GET /admin/attachment-search/failures` | — |
 | 9.1 | 無効時完全互換 | isFeatureEnabled gate 全経路 (無効時は `facet` を読まない) | — | — |
@@ -1383,7 +1383,7 @@ Index は migration `20261117120000-add-indexes-to-extractionfailurelogs.js` が
 
 - 失敗は pino の ERROR ログに `{ attachmentId, pageId, fileName, fileFormat, fileSize, reasonCode, message, occurredAt }` を記録し、`ExtractionFailureLog` にも persist する (Req 8.1 / 8.3)
 - 成功は INFO ログに `{ attachmentId, pageId, docCount }` を記録する
-- 所要時間はログにも残しておらず、件数と所要時間を監視システムが収集できる形での公開 (Req 8.2) は未実装である (tasks.md 3.4)
+- 抽出サービスの呼び出しの件数と所要時間は、GROWI 共通の OpenTelemetry の HTTP 計測が、応答の状態コードごとに集計する (Req 8.2)。所要時間はログには残さない。専用の計測を足さない理由は research.md 15
 
 ## Testing Strategy
 
@@ -1568,4 +1568,3 @@ flowchart LR
 2. **`packages/attachment-text-extractor-client` の公開境界**: server 専用依存として apps/app から import し、UI 側に混入させないレイヤリング制約を lint ルール化するか検討
 3. **`requiresReindex` cardinality agg の共有 ES コスト**: 30 秒のキャッシュはインスタンスごとに独立しているので、複数インスタンスでは admin GET のたびに各インスタンスが集計を投げうる。`precision_threshold` の指定、共有のキャッシュ、MongoDB 上の件数の記録への置き換えのどれかを、リリース後に検討する
 4. **複数インスタンスでの作り直し**: 実行中の判定と、作り直し中の削除の記録はインスタンスごとのメモリにある (research.md 8.6 の「残っている制約」)
-5. **残っている作業**: tasks.md の未完了のタスク (3.4 監視メトリクス)
