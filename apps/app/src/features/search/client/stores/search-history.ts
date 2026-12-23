@@ -50,6 +50,10 @@ export const useSWRxSearchHistories = (
         }
         throw err;
       }
+      // A refetch answered before the DELETE may have brought the item back
+      await mutate((current) => removeHistory(current, id).histories, {
+        revalidate: false,
+      });
     },
     [mutate],
   );

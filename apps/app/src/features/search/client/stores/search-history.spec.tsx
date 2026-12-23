@@ -357,6 +357,21 @@ describe('useSWRxSearchHistories', () => {
       expect(ids(result.current.data)).toEqual(['d', 'a', 'b', 'c']);
     });
 
+    it('keeps the item removed when the list is refetched before its delete completes', async () => {
+      const pending = deferred();
+      respond(list, undefined, () => pending.promise);
+      const { result } = await renderLoaded(list);
+
+      const removing = result.current.remove('b');
+      await waitFor(() => expect(ids(result.current.data)).toEqual(['a', 'c']));
+      // The server answers the refetch before it handles the DELETE
+      await result.current.mutate();
+      pending.resolve();
+      await removing;
+
+      await waitFor(() => expect(ids(result.current.data)).toEqual(['a', 'c']));
+    });
+
     it('keeps an earlier completed delete when removing another item', async () => {
       respond(list);
       const { result } = await renderLoaded(list);
