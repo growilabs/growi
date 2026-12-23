@@ -388,27 +388,66 @@ describe('config-definition multi-provider ai keys', () => {
     });
   });
 
-  describe('env-only group env:useOnlyEnvVars:gcs', () => {
-    const gcsGroup = ENV_ONLY_GROUPS.find(
-      (group) => group.controlKey === 'env:useOnlyEnvVars:gcs',
+  describe('env-only group env:useOnlyEnvVars:app:fileUploadRelayMode', () => {
+    const relayModeKeys = [
+      'aws:referenceFileWithRelayMode',
+      'gcs:referenceFileWithRelayMode',
+      'azure:referenceFileWithRelayMode',
+    ] as const;
+    const relayModeGroup = ENV_ONLY_GROUPS.find(
+      (group) =>
+        group.controlKey === 'env:useOnlyEnvVars:app:fileUploadRelayMode',
     );
 
-    it('is defined', () => {
-      expect(gcsGroup).toBeDefined();
+    it('defines the control key with its env var and a disabled default', () => {
+      expect(CONFIG_KEYS).toContain(
+        'env:useOnlyEnvVars:app:fileUploadRelayMode',
+      );
+      const definition =
+        CONFIG_DEFINITIONS['env:useOnlyEnvVars:app:fileUploadRelayMode'];
+      expect(definition.envVarName).toBe(
+        'FILE_UPLOAD_USES_ONLY_ENV_VARS_FOR_RELAY_MODE',
+      );
+      expect(definition.defaultValue).toBe(false);
     });
 
-    // Regression: gcs:referenceFileWithRelayMode was omitted from this
-    // group, so a GROWI.cloud hosted-GCS admin could still change and
-    // persist the file-delivery method even though env-only mode is meant
-    // to lock every GCS setting to the infra-provided env vars.
-    it('targets the delivery-relay-mode key alongside the credential/bucket keys', () => {
-      expect(gcsGroup?.targetKeys).toEqual([
-        'gcs:apiKeyJsonPath',
-        'gcs:bucket',
-        'gcs:uploadNamespace',
-        'gcs:referenceFileWithRelayMode',
-        'gcs:lifetimeSecForTemporaryUrl',
-      ]);
+    it('targets exactly the relay mode key of each storage', () => {
+      expect(relayModeGroup?.targetKeys).toEqual(relayModeKeys);
+    });
+
+    it.each([
+      'aws',
+      'gcs',
+      'azure',
+    ] as const)('does not target the relay mode key from the %s group', (storage) => {
+      const group = ENV_ONLY_GROUPS.find(
+        (g) => g.controlKey === `env:useOnlyEnvVars:${storage}`,
+      );
+      expect(group).toBeDefined();
+      expect(group?.targetKeys).not.toContain(
+        `${storage}:referenceFileWithRelayMode`,
+      );
+    });
+
+    it('keeps the temporary URL lifetime in each storage group', () => {
+      for (const storage of ['aws', 'gcs', 'azure'] as const) {
+        const group = ENV_ONLY_GROUPS.find(
+          (g) => g.controlKey === `env:useOnlyEnvVars:${storage}`,
+        );
+        expect(group?.targetKeys).toContain(
+          `${storage}:lifetimeSecForTemporaryUrl`,
+        );
+      }
+    });
+
+    it('assigns every key to at most one group', () => {
+      const seen = new Set<string>();
+      for (const group of ENV_ONLY_GROUPS) {
+        for (const key of group.targetKeys) {
+          expect(seen.has(key)).toBe(false);
+          seen.add(key);
+        }
+      }
     });
   });
 });

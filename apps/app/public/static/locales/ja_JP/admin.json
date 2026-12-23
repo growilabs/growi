@@ -503,6 +503,7 @@
     "file_delivery_method_relay": "内部システム中継",
     "file_delivery_method_redirect_info": "リダイレクト： GROWIサーバーを介さずに署名付きURLにリダイレクトされるため、優れたパフォーマンスを出します。",
     "file_delivery_method_relay_info": "内部システム中継： GROWIサーバーがクライアントに配信するため、完全なセキュリティーを提供します。",
+    "file_delivery_method_note_for_the_only_env_option_cloud": "ファイルの配信方法は GROWI.cloud の管理画面から変更できます",
     "fixed_by_env_var": "環境変数 <code>{{envKey}}={{envVar}}</code> により固定されています。",
     "gcs_label": "GCP(GCS)",
     "aws_label": "AWS(S3)",
