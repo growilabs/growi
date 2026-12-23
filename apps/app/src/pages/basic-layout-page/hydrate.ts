@@ -2,6 +2,7 @@ import { useHydrateAtoms } from 'jotai/utils';
 
 import { useHydrateChatSidebarAtoms } from '~/features/mastra/states';
 import {
+  isAttachmentFullTextSearchEnabledAtom,
   isSearchScopeChildrenAsDefaultAtom,
   isSearchServiceConfiguredAtom,
   isSearchServiceReachableAtom,
@@ -39,6 +40,10 @@ export const useHydrateBasicLayoutConfigurationAtoms = (
           createAtomTuple(
             isSearchScopeChildrenAsDefaultAtom,
             searchConfig.isSearchScopeChildrenAsDefault,
+          ),
+          createAtomTuple(
+            isAttachmentFullTextSearchEnabledAtom,
+            searchConfig.isAttachmentFullTextSearchEnabled ?? false,
           ),
         ];
 

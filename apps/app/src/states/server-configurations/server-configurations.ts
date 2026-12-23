@@ -108,6 +108,11 @@ export const isEnabledAttachTitleHeaderAtom = atom<boolean>(false);
 export const isSearchServiceConfiguredAtom = atom<boolean>(false);
 
 /**
+ * Atom for attachment full-text search enabled
+ */
+export const isAttachmentFullTextSearchEnabledAtom = atom<boolean>(false);
+
+/**
  * Atom for search service reachable
  */
 export const isSearchServiceReachableAtom = atom<boolean>(false);

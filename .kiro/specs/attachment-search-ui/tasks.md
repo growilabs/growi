@@ -12,7 +12,7 @@
   - _Requirements: 1.4_
   - _Boundary: search-attachments interfaces, build-attachments-by-page-ids-query, attachment-search-indexing design.md_
 
-- [ ] 1.2 (P) 機能が有効かどうかを、検索結果画面と添付ファイル一覧が読めるようにする
+- [x] 1.2 (P) 機能が有効かどうかを、検索結果画面と添付ファイル一覧が読めるようにする
   - 既存のサーバの設定の atom と同じ場所に、既定が無効の atom を足す
   - 基本レイアウトのページの hydrate で、SSR prop の値 (無いときは無効) を入れる
   - SSR prop が有効なら atom が有効になり、SSR prop が無い経路では無効のままであることをテストで確かめる
