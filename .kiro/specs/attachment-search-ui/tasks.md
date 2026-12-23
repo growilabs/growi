@@ -106,7 +106,7 @@
   - _Requirements: 4.2, 4.3_
   - _Boundary: use-attachment-reextract_
 
-- [ ] 3.4 (P) 管理画面の設定と抽出の失敗を取る hook を作る
+- [x] 3.4 (P) 管理画面の設定と抽出の失敗を取る hook を作る
   - 設定を取り、保存したら取り直す。環境変数で固定されているかと、機能が有効かどうかも返す
   - 抽出の失敗の件数と最近の項目を取る。フォーカスでは取り直さない
   - 保存の後に取り直されることと、取得の失敗がエラーとして返ることをテストで確かめる
@@ -336,3 +336,4 @@
 - 2.6: `buildConfigUpdate` assumes `validateConfigForm` reported no errors (invalid numbers become NaN or 0); AttachmentSearchSettings (8.1) must keep save disabled while there are errors. The server rejects tokens over 1024 characters with a plain 400 (no client check, per design)
 - 3.1: `refreshAttachmentHits()` resolves only after the mounted groups finish refetching (SWR's `mutate` returns the revalidation promise); the re-run search handler (6.1) should call it with `void`, not await it. The response type `SearchAttachmentsResponse` is declared in `hooks/use-attachment-hits.ts` because the server's type is server-only
 - 3.3: Reextract result types and the response/error mapping live in `utils/reextract-result.ts` (`ReextractResult`, `ReextractErrorCode`); the hook file does not re-export them. A 429 on `/_api/v3` carries the rate limiter's `too-many-requests` code (the client never sees the HTTP status)
+- 3.4: `ExtractionFailureEntry.occurredAt` is typed `Date` but arrives as an ISO string over JSON; AttachmentExtractionFailures (8.2) renders it with `new Date(entry.occurredAt)`. The failures hook's `error` is typed `Error` but apiv3 rejects with an ErrorV3 array, so 8.2 shows a generic message, not `error.message`. A failed `update` (incl. 409 `config_locked_by_env_vars`) rejects with that array; 8.1 reads its `code`
