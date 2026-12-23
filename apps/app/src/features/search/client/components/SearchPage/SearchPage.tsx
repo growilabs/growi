@@ -1,13 +1,17 @@
 import React, {
+  type ComponentProps,
   type JSX,
   type ReactNode,
   useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
 } from 'react';
-import { useAtomValue } from 'jotai';
+import { useAtomValue, useSetAtom } from 'jotai';
 import { useTranslation } from 'next-i18next';
+import { useSWRConfig } from 'swr';
+import { unstable_serialize } from 'swr/infinite';
 
 import { NotAvailableForGuest } from '~/client/components/NotAvailableForGuest';
 import { NotAvailableForReadOnlyUser } from '~/client/components/NotAvailableForReadOnlyUser';
@@ -20,10 +24,16 @@ import {
   AttachmentHitsModal,
   AttachmentMatchButton,
   AttachmentPreviewTabs,
+  AttachmentResultList,
+  attachmentHitsModalAtom,
+  attachmentPreviewFocusAtom,
+  getAttachmentSearchInfiniteKey,
   groupPageIdsForAttachmentHits,
+  mergeInfiniteAttachmentSearchResult,
   refreshAttachmentHits,
   type SearchTarget,
   SearchTargetDropdown,
+  useSWRINFxAttachmentSearch,
 } from '~/features/search-attachments/client';
 import {
   type IPageWithSearchMeta,
@@ -39,9 +49,11 @@ import {
 import {
   createSearchQuery,
   DEFAULT_SEARCH_CHUNK_SIZE,
+  getSearchInfiniteKey,
   type ISearchConditions,
   type ISearchConfigurations,
   mutateSearchInfiniteChunks,
+  toSearchInfiniteConfigurations,
   useSWRINFxSearch,
 } from '~/stores/search';
 
@@ -72,6 +84,15 @@ import styles from './SearchPage.module.scss';
 // Elasticsearch `index.max_result_window` default. A query is rejected once
 // `limit + offset` exceeds it, so infinite scroll must stop before that point.
 const ES_MAX_RESULT_WINDOW = 10000;
+
+// The upstream facet search rejects a larger `limit` with 400
+// (FACET_SEARCH_MAX_LIMIT in facet-search-contract.ts).
+const ATTACHMENT_SEARCH_MAX_CHUNK_SIZE = 200;
+
+// Heads of the two infinite searches' SWR keys, used to drop the cached chunks
+// of the search that is not selected.
+const PAGE_SEARCH_KEY_HEAD = '/search/infinite';
+const ATTACHMENT_SEARCH_KEY_HEAD = '/search/attachments/infinite';
 
 // The search runs off the raw `?q=` (which already carries the operators), so the
 // structured filters are always empty here. Shared to keep the SWR key stable.
@@ -168,23 +189,37 @@ export const SearchPage = (): JSX.Element => {
     (ISelectableAll & IReturnSelectedPageIds & IResettableAfterMutation) | null
   >(null);
 
-  const swr = useSWRINFxSearch(keyword ?? '', null, {
+  const isAttachmentsTarget = target === 'attachments';
+  const isAllTarget = target === 'all';
+
+  // Both searches are always called; the one not selected gets a null key.
+  // "all" and "pages" share the page search's key, so switching between them
+  // does not refetch it.
+  const pageSearchKeyword = keyword ?? '';
+  const pageSearchConfigurations = {
     ...configurationsByControl,
     filters: EMPTY_FILTER_STATE,
     limit: chunkSize,
-  });
+  };
+  const pageSwr = useSWRINFxSearch(
+    isAttachmentsTarget ? null : pageSearchKeyword,
+    null,
+    pageSearchConfigurations,
+  );
   // useSWRInfinite returns a fresh object every render; destructure its stable
   // members so the callbacks below keep stable identities (and their memoized
   // consumers, e.g. searchControl, are not recomputed on every append).
-  const { data: swrData, error: swrError, size, setSize, mutate } = swr;
+  const {
+    data: pageData,
+    setSize: setPageSize,
+    mutate: mutatePageSearch,
+  } = pageSwr;
 
   // Accumulated, render-ready result derived from the infinite-scroll chunks.
   const merged = useMemo(
-    () => mergeInfiniteSearchResult(swrData, chunkSize),
-    [swrData, chunkSize],
+    () => mergeInfiniteSearchResult(pageData, chunkSize),
+    [pageData, chunkSize],
   );
-
-  const hasError = swrError != null;
 
   // The same search term the page search sends (design.md, SearchPage).
   const attachmentQuery = createSearchQuery(
@@ -193,14 +228,47 @@ export const SearchPage = (): JSX.Element => {
     configurationsByControl.includeTrashPages ?? false,
     configurationsByControl.includeUserPages ?? false,
   );
+  const attachmentChunkSize = Math.min(
+    chunkSize,
+    ATTACHMENT_SEARCH_MAX_CHUNK_SIZE,
+  );
+  // The term always carries the `-prefix:` exclusions, so an empty keyword is
+  // checked on its own, as the page search does.
+  const attachmentSearchQuery =
+    keyword != null && keyword.length > 0 ? attachmentQuery : null;
+  const attachmentSwr = useSWRINFxAttachmentSearch(
+    isAttachmentsTarget ? attachmentSearchQuery : null,
+    attachmentChunkSize,
+  );
+  const {
+    data: attachmentData,
+    setSize: setAttachmentSize,
+    mutate: mutateAttachmentSearch,
+  } = attachmentSwr;
+  const mergedAttachments = useMemo(
+    () =>
+      mergeInfiniteAttachmentSearchResult(attachmentData, attachmentChunkSize),
+    [attachmentData, attachmentChunkSize],
+  );
+
+  const activeSwr = isAttachmentsTarget ? attachmentSwr : pageSwr;
+  const {
+    error: activeError,
+    size: activeSize,
+    setSize: setActiveSize,
+  } = activeSwr;
+  const hasError = activeError != null;
+
   const attachmentHitsContext = useMemo<AttachmentHitsContext>(
     () => ({
       query: attachmentQuery,
       groupOf: groupPageIdsForAttachmentHits(
-        (swrData ?? []).map((chunk) => chunk.data),
+        isAttachmentsTarget
+          ? (attachmentData ?? []).map((chunk) => chunk.data)
+          : (pageData ?? []).map((chunk) => chunk.data),
       ),
     }),
-    [attachmentQuery, swrData],
+    [attachmentQuery, isAttachmentsTarget, attachmentData, pageData],
   );
   const renderAttachmentMatchButton = useCallback(
     (page: IPageWithSearchMeta) => (
@@ -214,55 +282,99 @@ export const SearchPage = (): JSX.Element => {
         page={page}
         body={body}
         context={attachmentHitsContext}
-        defaultTab="body"
+        defaultTab={isAttachmentsTarget ? 'attachments' : 'body'}
       />
     ),
-    [attachmentHitsContext],
+    [attachmentHitsContext, isAttachmentsTarget],
   );
-  const isAllTarget = target === 'all';
 
   // Elasticsearch rejects a query whose `limit + offset` exceeds
   // `max_result_window` (default 10000). The next chunk's offset is
   // `loadedChunks * limit`, so stop before requesting one that would exceed the
   // window — otherwise scrolling to the cap fails on every further attempt.
-  const loadedChunks = swrData?.length ?? 0;
+  const loadedChunks = pageData?.length ?? 0;
   const reachedResultWindowLimit =
     (loadedChunks + 1) * chunkSize > ES_MAX_RESULT_WINDOW;
-  const hasLoadedAll = merged.isReachingEnd || reachedResultWindowLimit;
+  // The attachments-only search can return an empty chunk that is not the
+  // last one, so only its end stops the loading.
+  const hasLoadedAll = isAttachmentsTarget
+    ? mergedAttachments.isReachingEnd
+    : merged.isReachingEnd || reachedResultWindowLimit;
+
+  const renderAttachmentResultList = useCallback(
+    (
+      listProps: Omit<
+        ComponentProps<typeof AttachmentResultList>,
+        'hasLoadedAll'
+      >,
+    ) => <AttachmentResultList {...listProps} hasLoadedAll={hasLoadedAll} />,
+    [hasLoadedAll],
+  );
 
   // Re-request the current size instead of calling `mutate()`: an
   // argument-less `mutate()` force-revalidates EVERY loaded chunk, whereas
   // `setSize` revalidates with the cached data, so only the chunk without a
   // cache entry — the failed one — is fetched again (A-4).
   const onRetry = useCallback(() => {
-    setSize(size);
-  }, [setSize, size]);
+    setActiveSize(activeSize);
+  }, [setActiveSize, activeSize]);
 
   // Apply a single-row rename / delete to the cached chunks in place (A-1).
   // Revalidating instead would re-fetch every loaded chunk for one row.
   const itemMutatedHandler = useCallback(
     (mutation: SearchItemMutation) => {
-      mutateSearchInfiniteChunks(mutate, (chunk) =>
+      mutateSearchInfiniteChunks(mutatePageSearch, (chunk) =>
         applySearchItemMutation(chunk, mutation),
       );
     },
-    [mutate],
+    [mutatePageSearch],
   );
 
   // Identity of the current search. Derived WITHOUT offset/size/pageIndex so it
   // stays stable across infinite-scroll appends and changes only on a new
-  // search / sort / filter change (Req 7.1).
+  // search / sort / filter change (Req 7.1), or on a switch to or from
+  // "attachments only" (whose list differs; "all" and "pages" share one).
   const resetKey = useMemo(() => {
     const { sort, order, includeTrashPages, includeUserPages } =
       configurationsByControl;
     return JSON.stringify({
       keyword: keyword ?? '',
+      isAttachmentsTarget,
       sort: sort ?? SORT_AXIS.RELATION_SCORE,
       order: order ?? SORT_ORDER.DESC,
       includeTrashPages: includeTrashPages ?? false,
       includeUserPages: includeUserPages ?? false,
     });
-  }, [keyword, configurationsByControl]);
+  }, [keyword, configurationsByControl, isAttachmentsTarget]);
+
+  const setAttachmentPreviewFocus = useSetAtom(attachmentPreviewFocusAtom);
+  const setAttachmentHitsModal = useSetAtom(attachmentHitsModalAtom);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: resetKey is the sole trigger — empty the preview focus and the modal only when the search identity changes
+  useEffect(() => {
+    setAttachmentPreviewFocus(null);
+    setAttachmentHitsModal(null);
+  }, [resetKey, setAttachmentPreviewFocus, setAttachmentHitsModal]);
+
+  const { mutate: mutateCache } = useSWRConfig();
+  // The infinite key of the search that is not selected, as its hook would
+  // build it when selected.
+  const unselectedInfiniteKey = isAttachmentsTarget
+    ? unstable_serialize((pageIndex, previous) =>
+        getSearchInfiniteKey(
+          pageIndex,
+          previous,
+          pageSearchKeyword,
+          toSearchInfiniteConfigurations(null, pageSearchConfigurations),
+        ),
+      )
+    : unstable_serialize((pageIndex, previous) =>
+        getAttachmentSearchInfiniteKey(
+          pageIndex,
+          previous,
+          attachmentSearchQuery,
+          attachmentChunkSize,
+        ),
+      );
 
   const searchInvokedHandler = useCallback(
     (newKeyword: string, newConfigurations: Partial<ISearchConfigurations>) => {
@@ -285,13 +397,50 @@ export const SearchPage = (): JSX.Element => {
       // Discard the accumulation and reload from the first chunk (Req 7.1).
       // `mutate()` forces a refetch even when the SWR key is unchanged, so
       // re-running the identical keyword/conditions still refreshes results.
-      setSize(1);
-      mutate();
+      if (isAttachmentsTarget) {
+        setAttachmentSize(1);
+        mutateAttachmentSearch();
+      } else {
+        setPageSize(1);
+        mutatePageSearch();
+      }
       // Cleared on every target, so switching to "all" later shows no stale
       // hits (design.md, sequence 1 Key decisions).
       void refreshAttachmentHits();
+      // The unselected search has a null key, so its own `mutate()` does
+      // nothing; drop its chunks so a later switch refetches them (design.md,
+      // SearchPage).
+      // Filtered `mutate` skips the combined `$inf$` entry, which would still
+      // render the old list and, within the dedupe window, reuse the old
+      // request; clear it by its own key (no hook is mounted on it, so the
+      // default revalidation only drops the dedupe state).
+      const unselectedKeyHead = isAttachmentsTarget
+        ? PAGE_SEARCH_KEY_HEAD
+        : ATTACHMENT_SEARCH_KEY_HEAD;
+      void mutateCache(
+        (key) => Array.isArray(key) && key[0] === unselectedKeyHead,
+        undefined,
+        { revalidate: false },
+      );
+      void mutateCache(unselectedInfiniteKey, undefined);
+      // The same keyword keeps `resetKey`, so the pinned attachment would
+      // otherwise stay first even if it no longer matches.
+      setAttachmentPreviewFocus((focus) =>
+        focus == null ? focus : { ...focus, pinned: null },
+      );
     },
-    [setSearchKeyword, setSize, mutate, parsedQuery.keyword],
+    [
+      setSearchKeyword,
+      parsedQuery.keyword,
+      isAttachmentsTarget,
+      setAttachmentSize,
+      mutateAttachmentSearch,
+      setPageSize,
+      mutatePageSearch,
+      mutateCache,
+      unselectedInfiniteKey,
+      setAttachmentPreviewFocus,
+    ],
   );
 
   const selectAllCheckboxChangedHandler = useCallback((isChecked: boolean) => {
@@ -352,10 +501,10 @@ export const SearchPage = (): JSX.Element => {
   // `onSelectedPagesByCheckboxesChanged` — a bare `setSelectedCount(0)` updated
   // only local state and left the header checkbox visually checked (A-3 / A-7).
   const deleteCompletedHandler = useCallback(() => {
-    setSize(1);
-    mutate();
+    setPageSize(1);
+    mutatePageSearch();
     searchPageBaseRef.current?.resetAfterMutation();
-  }, [setSize, mutate]);
+  }, [setPageSize, mutatePageSearch]);
 
   // for bulk deletion — target every accumulated page across appends. Selection
   // of only the loaded-and-selected pages is handled inside the hook (Req 5.1).
@@ -458,9 +607,11 @@ export const SearchPage = (): JSX.Element => {
               />
             ) : undefined
           }
-          extraControls={extraControls}
-          collapseContents={collapseContents}
+          // No bulk operations on "attachments only" (Req 1.10).
+          extraControls={isAttachmentsTarget ? null : extraControls}
+          collapseContents={isAttachmentsTarget ? undefined : collapseContents}
           isCollapsed={isCollapsed}
+          isSortDisabled={isAttachmentsTarget}
         />
         {/* Outside the collapsible panel, which hides it while closed. Holds the
             selected count only, so loading more results is not announced. */}
@@ -474,6 +625,7 @@ export const SearchPage = (): JSX.Element => {
     collapseContents,
     initialSearchConditions,
     isAttachmentSearchEnabled,
+    isAttachmentsTarget,
     isCollapsed,
     disableUserPages,
     searchInvokedHandler,
@@ -483,20 +635,35 @@ export const SearchPage = (): JSX.Element => {
   ]);
 
   const searchResultListHead = useMemo(() => {
+    // The attachments-only search has no count; only its empty end says "0".
+    if (isAttachmentsTarget) {
+      return mergedAttachments.isEmpty && mergedAttachments.isReachingEnd ? (
+        <SearchResultListHead total={0} />
+      ) : (
+        <></>
+      );
+    }
     // While the first chunk is still loading there is no meta yet; render
     // nothing so the "0 hits" message is not shown prematurely.
-    if (swr.data == null) {
+    if (pageData == null) {
       return <></>;
     }
     return <SearchResultListHead total={merged.total} took={merged.took} />;
-  }, [swr.data, merged.total, merged.took]);
+  }, [
+    isAttachmentsTarget,
+    mergedAttachments.isEmpty,
+    mergedAttachments.isReachingEnd,
+    pageData,
+    merged.total,
+    merged.took,
+  ]);
 
   return (
     <>
       <SearchPageBase
         className={styles['search-page']}
         ref={searchPageBaseRef}
-        pages={merged.pages}
+        pages={isAttachmentsTarget ? mergedAttachments.pages : merged.pages}
         searchingKeyword={parsedQuery.keyword}
         resetKey={resetKey}
         onSelectedPagesByCheckboxesChanged={
@@ -509,17 +676,24 @@ export const SearchPage = (): JSX.Element => {
         searchControl={searchControl}
         searchResultListHead={searchResultListHead}
         infiniteScroll={{
-          swrInfiniteResponse: swr,
+          swrInfiniteResponse: activeSwr,
           hasLoadedAll,
           hasError,
           onRetry,
         }}
         renderRowAside={isAllTarget ? renderAttachmentMatchButton : undefined}
         renderPreviewBody={
-          isAllTarget ? renderAttachmentPreviewTabs : undefined
+          isAllTarget || isAttachmentsTarget
+            ? renderAttachmentPreviewTabs
+            : undefined
+        }
+        renderResultList={
+          isAttachmentsTarget ? renderAttachmentResultList : undefined
         }
       />
-      {isAllTarget && <AttachmentHitsModal context={attachmentHitsContext} />}
+      {(isAllTarget || isAttachmentsTarget) && (
+        <AttachmentHitsModal context={attachmentHitsContext} />
+      )}
     </>
   );
 };

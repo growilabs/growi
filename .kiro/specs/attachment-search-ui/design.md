@@ -250,7 +250,7 @@ apps/app/src/features/search-attachments/client/
         └── *.spec.tsx
 ```
 
-`index.ts` が外に出すのは、ページ単位の画面が使う部品・hook・純粋関数・型だけである (`SearchTargetDropdown`、`AttachmentMatchButton`、`AttachmentPreviewTabs`、`AttachmentHitsModal`、`AttachmentResultList`、`useSWRINFxAttachmentSearch`、`refreshAttachmentHits`、`groupPageIdsForAttachmentHits`、`mergeInfiniteAttachmentSearchResult`、`attachmentPreviewFocusAtom`、`ReextractButton`、`AttachmentSearchSettings`、`AttachmentExtractionFailures`、`AttachmentRebuildOption`、`useAttachmentRebuild`、型 `SearchTarget` / `AttachmentHitsContext`)。
+`index.ts` が外に出すのは、ページ単位の画面が使う部品・hook・純粋関数・型だけである (`SearchTargetDropdown`、`AttachmentMatchButton`、`AttachmentPreviewTabs`、`AttachmentHitsModal`、`AttachmentResultList`、`useSWRINFxAttachmentSearch`、`refreshAttachmentHits`、`groupPageIdsForAttachmentHits`、`mergeInfiniteAttachmentSearchResult`、`attachmentPreviewFocusAtom`、`attachmentHitsModalAtom` (検索が変わったときに `SearchPage` が null に戻すため)、`getAttachmentSearchInfiniteKey` (選んでいない側のキャッシュを `SearchPage` が消すため)、`ReextractButton`、`AttachmentSearchSettings`、`AttachmentExtractionFailures`、`AttachmentRebuildOption`、`useAttachmentRebuild`、型 `SearchTarget` / `AttachmentHitsContext`)。
 
 ### Modified Files
 
@@ -716,7 +716,7 @@ export function mergeInfiniteAttachmentSearchResult(
 
 - `searchInvokedHandler` は、選んでいる対象の検索 (ページ検索か添付だけの検索) の `setSize(1)` と `mutate()` に続けて、次の 3 つを行う (3.7)
   - `refreshAttachmentHits()` を呼ぶ
-  - 選んでいない側の検索の、読み込み済みのまとまりを `mutate((key) => Array.isArray(key) && key[0] === <その検索のキーの先頭>, undefined, { revalidate: false })` で消す (キーの先頭は `'/search/infinite'` か `'/search/attachments/infinite'`)。選んでいない側の hook はキーが null で `mutate()` が効かず、`revalidateFirstPage: false` なので、値を残すと、後で対象を切り替えたときに再実行の前の一覧が出たままになる
+  - 選んでいない側の検索の、読み込み済みのまとまりを `mutate((key) => Array.isArray(key) && key[0] === <その検索のキーの先頭>, undefined, { revalidate: false })` で消す (キーの先頭は `'/search/infinite'` か `'/search/attachments/infinite'`)。選んでいない側の hook はキーが null で `mutate()` が効かず、`revalidateFirstPage: false` なので、値を残すと、後で対象を切り替えたときに再実行の前の一覧が出たままになる。この filtered `mutate` は `$inf$` で始まるキー (まとまりを束ねた値と重複抑止の印) を対象にしないため、続けて `mutate(unstable_serialize(<その検索の getKey>), undefined)` (`swr/infinite`) でその検索の束ねた値も消す。ページ検索側の getKey は `stores/search.tsx` の `getSearchInfiniteKey` と `toSearchInfiniteConfigurations` で hook と同じものを組み立てる
   - `attachmentPreviewFocusAtom` の `pinned` を null にする。同じ検索語では `resetKey` が変わらないので、残すと、すでに無い添付ファイルが先頭に出続けることがある
 - `SearchControl` の `leadingControl` に `SearchTargetDropdown` を渡す (3.1)
 

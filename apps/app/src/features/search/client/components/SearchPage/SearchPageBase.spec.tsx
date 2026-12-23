@@ -400,6 +400,43 @@ describe('SearchPageBase right-pane preview initial selection (2-stage, resetKey
     expect(searchResultListSpy.lastProps?.selectedPageId).toBe('x');
   });
 
+  it('selects the first item again when the resetKey returns to an earlier search after an empty one', () => {
+    const ref = createRef<SelectableRef>();
+    const firstPages = [createPage('a'), createPage('b')];
+
+    const { rerender, queryByTestId } = render(
+      <SearchPageBase
+        ref={ref}
+        resetKey="search-1"
+        pages={firstPages}
+        {...noopControls}
+      />,
+    );
+    expect(searchResultListSpy.lastProps?.selectedPageId).toBe('a');
+
+    rerender(
+      <SearchPageBase
+        ref={ref}
+        resetKey="search-2"
+        pages={[]}
+        {...noopControls}
+      />,
+    );
+    expect(queryByTestId('preview')).not.toBeInTheDocument();
+
+    rerender(
+      <SearchPageBase
+        ref={ref}
+        resetKey="search-1"
+        pages={[createPage('a'), createPage('b')]}
+        {...noopControls}
+      />,
+    );
+
+    expect(searchResultListSpy.lastProps?.selectedPageId).toBe('a');
+    expect(queryByTestId('preview')).toBeInTheDocument();
+  });
+
   // A-2: with `keepPreviousData: true` (legacy number-pager path), `pages` can
   // still hold the PREVIOUS page's stale data for one commit after `resetKey`
   // changes, before the real refetch for the new resetKey lands. Naively

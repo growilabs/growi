@@ -227,7 +227,7 @@
   - _Boundary: SearchPage, stores/search, search-attachments client index_
   - _Depends: 1.2, 2.1, 4.3, 4.4, 5.1, 5.3, 5.4, 5.5_
 
-- [ ] 6.2 「添付ファイルのみ」を検索結果画面に組み込む
+- [x] 6.2 「添付ファイルのみ」を検索結果画面に組み込む
   - 「添付ファイルのみ」ではページ検索の代わりに添付だけの検索を読み、一覧の差し替えに添付ファイルごとの一覧、プレビューの本文の口にタブ (既定は「添付ファイルの一致」) を渡し、モーダルを置く。組は添付だけの検索のまとまりから作る
   - 「添付ファイルのみ」との切り替えで選択とプレビューを消し、プレビューとモーダルの atom を空にする
   - 件数の見出しは出さず、空なら既存の「0 件」を出す。並べ替えは「関連度順」のまま選べなくし、一括操作は渡さない。読み込みの失敗は既存の再試行で出す
@@ -347,3 +347,4 @@
 - 5.4: The count wording shared by the button, tabs and (5.5) modal heading is `attachmentMatchCountText(summary, t)` in `utils/attachment-match-count-text.ts`. The `min-height: 0` on the preview wrappers keeps `#search-result-content-body-container` scrollable; confirm in the 6.1 smoke test that the body still scrolls and rescrolls to the keyword while hidden
 - 5.6: For the simplify pass: the attached-page link markup (`DevidedPagePath` + `PagePathHierarchicalLink` + `Link` to `returnPathForURL`) is in both AttachmentResultRow and AttachmentHitsModal, and the icon/name/location/size header in AttachmentResultRow repeats AttachmentHitItem's; AttachmentResultList.spec deep-imports `stubVirtualListLayout` from `features/search`. `findHighlightedRowKey` highlights nothing if the pinned attachment is not among the rows
 - 6.1: For 6.2: reset `attachmentPreviewFocusAtom` and `attachmentHitsModalAtom` on every `resetKey` change (design §SearchPage), not only on the switch to/from 「添付ファイルのみ」; today a page that stays first after a new keyword in 「すべて」 can reopen on the attachments tab. SearchPage repeats the page-search hook's normalization when building `attachmentQuery`; add a spec case with `includeTrashPages: true` so the two terms stay tied. The filter chips are serialized into `keyword`, so `filters` is always `EMPTY_FILTER_STATE`
+- 6.2: SWR's filtered `mutate(filter)` skips `$inf$`/`$sub$` keys, so clearing an inactive `useSWRInfinite` search also needs `mutate(unstable_serialize(getKey), undefined)` (default revalidate drops the FETCH dedupe marker). Tests for cache invalidation must run with the default `dedupingInterval`; `0` hid this. Simplify pass: `ATTACHMENT_SEARCH_MAX_CHUNK_SIZE = 200` in SearchPage duplicates the server's `FACET_SEARCH_MAX_LIMIT` (move to a shared isomorphic constant); with an empty keyword the `$inf$` clear writes an unused `'$inf$'` entry (guard on a non-empty keyword)

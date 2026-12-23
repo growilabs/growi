@@ -298,6 +298,9 @@ const SearchPageBaseSubstance: ForwardRefRenderFunction<
   // biome-ignore lint/correctness/useExhaustiveDependencies: resetKey is the sole trigger — clear the preview only when the search identity changes, not on every pages update
   useEffect(() => {
     setSelectedPageWithMeta(undefined);
+    // A resetKey can come back (e.g. switching the search target away and
+    // back), and its first arrival then needs the initial preview again.
+    appliedPreviewResetKeyRef.current = undefined;
   }, [resetKey]);
 
   // (b) On the FIRST *new* pages arrival for the current `resetKey`, select the

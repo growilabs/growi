@@ -1,7 +1,13 @@
 export { AttachmentHitsModal } from './components/SearchPage/AttachmentHitsModal';
 export { AttachmentMatchButton } from './components/SearchPage/AttachmentMatchButton';
 export { AttachmentPreviewTabs } from './components/SearchPage/AttachmentPreviewTabs';
+export { AttachmentResultList } from './components/SearchPage/AttachmentResultList';
 export { SearchTargetDropdown } from './components/SearchPage/SearchTargetDropdown';
 export { refreshAttachmentHits } from './hooks/use-attachment-hits';
+export { useSWRINFxAttachmentSearch } from './hooks/use-swrinf-attachment-search';
 export type { AttachmentHitsContext, SearchTarget } from './interfaces';
+export { attachmentHitsModalAtom } from './states/attachment-hits-modal';
+export { attachmentPreviewFocusAtom } from './states/attachment-preview-focus';
+export { getAttachmentSearchInfiniteKey } from './utils/attachment-search-infinite-key';
 export { groupPageIdsForAttachmentHits } from './utils/group-page-ids-for-attachment-hits';
+export { mergeInfiniteAttachmentSearchResult } from './utils/merge-infinite-attachment-search-result';

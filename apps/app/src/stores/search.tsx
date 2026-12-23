@@ -215,21 +215,22 @@ export const mutateSearchInfiniteChunks = async (
   ]);
 };
 
-export const useSWRINFxSearch = (
-  keyword: string | null,
+/**
+ * The configurations `useSWRINFxSearch` puts in its key, for a caller that
+ * must address the same cache entry (with `getSearchInfiniteKey`).
+ */
+export const toSearchInfiniteConfigurations = (
   nqName: string | null,
   configurations: Omit<ISearchConfigurations, 'offset'>,
-): SWRInfiniteResponse<IFormattedSearchResult, Error> => {
+): ISearchInfiniteConfigurations => {
   const { limit, sort, order, includeTrashPages, includeUserPages, filters } =
     configurations;
 
-  // Chunk size is fixed for the whole search session (no user-facing selector).
-  const chunkSize = limit > 0 ? limit : DEFAULT_SEARCH_CHUNK_SIZE;
-
   // Every value the fetcher reads (chunk size, nqName, sort/order/filters) is
-  // carried here so it becomes part of the SWR key.
-  const fixedConfigurations: ISearchInfiniteConfigurations = {
-    limit: chunkSize,
+  // carried here so it becomes part of the SWR key. The chunk size is fixed for
+  // the whole search session (no user-facing selector).
+  return {
+    limit: limit > 0 ? limit : DEFAULT_SEARCH_CHUNK_SIZE,
     sort: sort ?? SORT_AXIS.RELATION_SCORE,
     order: order ?? SORT_ORDER.DESC,
     includeTrashPages: includeTrashPages ?? false,
@@ -237,6 +238,17 @@ export const useSWRINFxSearch = (
     filters: filters ?? createEmptyFilterState(),
     nqName,
   };
+};
+
+export const useSWRINFxSearch = (
+  keyword: string | null,
+  nqName: string | null,
+  configurations: Omit<ISearchConfigurations, 'offset'>,
+): SWRInfiniteResponse<IFormattedSearchResult, Error> => {
+  const fixedConfigurations = toSearchInfiniteConfigurations(
+    nqName,
+    configurations,
+  );
 
   const rawQuery = createSearchQuery(
     keyword ?? '',
