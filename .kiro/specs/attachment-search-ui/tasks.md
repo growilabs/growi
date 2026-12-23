@@ -265,7 +265,7 @@
   - _Boundary: AttachmentSearchSettings_
   - _Depends: 1.4, 2.6, 3.4_
 
-- [ ] 8.2 (P) 抽出の失敗の区画を作る
+- [x] 8.2 (P) 抽出の失敗の区画を作る
   - 件数と新しい順の 20 件を、発生時刻、ファイル名と添付 ID、形式、大きさ、理由 (翻訳した文と、あればメッセージ)、ページへのリンクの表で出す。取り直しの操作を置く
   - 取得の失敗は区画の中に出し、ほかの区画を妨げない
   - 表の中身と、取得の失敗の表示をテストで確かめる
@@ -351,3 +351,4 @@
 - 7.1: While processing, ReextractButton shows a spinner plus the `processing` text (idle: icon only), so 7.2 should check in the browser that the row's download/delete buttons do not jump. For the simplify pass: the spec's `failedKinds` / `errorCodes` lists are not compiler-checked for completeness (an exhaustive `Record<..., true>` would force coverage)
 - 7.2: Still unverified in a browser: whether the attachment row shifts while ReextractButton shows its spinner and processing text (check at final validation). `PageAttachmentList.spec` stubs `@growi/ui` `Attachment`, so its cases check prop wiring; the end-to-end contract is in `PageAttachment.spec` (real `Attachment`)
 - 8.1: `useSWRxAttachmentSearchConfig().update` refetches in `finally` (also after a failed PUT) so a 409 can switch the section to read-only; SWR's bound `mutate()` does not reject, so the PUT error still reaches the caller. 8.4 must pass `rebuildSectionHref` and put the matching `id` on the rebuild row. For the final review: `SettingsForm` seeds its state from `config` once, so after the lock is lifted, or when cached data seeds the form and revalidation brings newer values, the form keeps the old values. For the simplify pass: `hasErrorCode` repeats `isRebuildInProgress` (use-attachment-rebuild), `isFeatureDisabled` (use-attachment-hits) and `codeOf` (reextract-result); the field errors lack `aria-invalid` / `aria-describedby`
+- 8.2: On `/admin/search` the top-level sections are `<h3>` (ElasticsearchManagementPage), so AttachmentExtractionFailures renders its own `failures.title` as `<h4>`; 8.4 adds only the parent 「添付ファイル全文検索」 `<h3>` and no second heading for this section (AttachmentSearchSettings renders none). For the simplify pass: the loading/error block is duplicated with AttachmentSearchSettings
