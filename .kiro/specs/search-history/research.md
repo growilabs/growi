@@ -152,16 +152,17 @@
 - **Selected Approach**: キーボードでの削除は Delete キーで行う。ボタンは `aria-label` を持つが、Tab でフォーカスを受けない。
 - **Rationale**: Downshift の combobox は、フォーカスを入力欄に置いたまま項目を操作する形になっている。ボタンにフォーカスが移ると、入力欄からフォーカスが外れてメニューの状態が崩れる。
 
-### Decision: 楽観的な削除には SWR の `mutate` オプションを使う
+### Decision: 楽観的な削除は普通の `mutate` で 1 件を除き、失敗したらその 1 件だけを戻す
 - **Context**: 要件 10.5、10.6。
-- **Selected Approach**: `mutate(deleteFn, { optimisticData, rollbackOnError: true, populateCache: false, revalidate: false })`。失敗したら `toastError` で知らせる。
-- **Rationale**: SWR が標準で持つ巻き戻しの仕組みで足り、自前で状態を持つ必要がない（Build vs Adopt）。
-- **Follow-up（実装時の確認、swr 2.3.3）**: `optimisticData` は `(committedData, displayedData)` で呼ばれる。別の mutate が進行中のとき、`committedData` はその mutate の前の一覧のままなので、これを基準にすると、進行中の前の削除の項目が画面に戻る。そのため第 2 引数（画面に出ている一覧）を基準にする。
-- **Known limitation**（2026-12-15 にユーザーが承認。要件 10.6 から外れる既知の制限として扱う）: 1 件目の削除の応答を待つ間に 2 件目を削除し、片方が成功・片方が失敗した場合だけ、次に一覧を取り直すまで表示がずれる。後の削除が失敗すると、SWR は両方の削除より前の一覧に戻すため、削除済みの項目が戻る。先の削除が失敗し、後の削除が進行中または成功した場合は、SWR が巻き戻しを省くため、失敗した項目が消えたままになる。どちらの場合も `remove` は reject するので失敗は通知され（10.6）、サーバの状態は正しく（10.5）、モーダルを開き直すと正しい一覧になる。削除が失敗して項目が戻るとき、自分より上の履歴の削除に伴って繰り上げたハイライトは戻さないので、ハイライトが 1 行ずれることがある（キーボードのフォーカスだけの問題で、失敗の toast は表示される）。往復の短い DELETE の間に 2 件を消し、しかも結果が分かれる必要があるため、起こりにくい。失敗時に再取得する案は、ネットワーク断で再取得も失敗すると `error` が立ち、履歴セクションごと消えるため採らない。失敗した項目だけを戻す案は、そのための mutate が別に要り、起こりにくい場合のためにコードを増やすことになるため採らない。
+- **Selected Approach**: `optimisticData` は使わない。`mutate((current) => …, { revalidate: false })` で一覧からその 1 件を除き、除いた項目と位置を覚えておく。その後で DELETE を送り、失敗したら `mutate` で、その時点の一覧の元の位置にその 1 件を戻して reject する。失敗は `toastError` で知らせる。戻す処理は、一覧が未取得のときと、同じ `_id` が既に一覧にあるとき（同じキーワードを再び検索して記録された場合）は何もしない。元の位置が一覧の長さを超えるときは末尾に置く。
+- **Rationale**: `optimisticData` を使う `mutate` は、応答を待つ間、削除前の一覧（`committedData`）を持ち続ける。その間に別の `mutate(key, (current) => …)` が走ると、`current` には画面の一覧ではなく削除前の一覧が渡される。検索の記録（`recordSearchHistory`）がちょうどこれに当たり、削除の直後に検索して記録の応答が DELETE の応答より先に届くと、両方成功していても消した履歴が一覧に戻った（PR #12557 のレビューで指摘され、テストで再現した）。普通の `mutate` は、すぐにキャッシュそのものを書き換えるので、後から走る更新はどれも削除後の一覧を基にする。失敗時に一覧全体ではなくその 1 件だけを戻すため、並行した削除の結果が分かれても、ほかの削除や記録の結果を消さない。
+- **戻す位置**: 除いたときの index に戻す。クライアントは一覧の順序をサーバに任せていて（`ISearchHistory` のコメント）、`lastSearchedAt` で並べ直すことはしない。削除の応答を待つ間に記録で別の項目が先頭に来た場合だけ、戻した項目がサーバの順序から 1 つずれる。モーダルを開き直すと正しい順序になる。
+- **ハイライト**: 失敗した項目が戻ると、その下の行が 1 つずつ下がる。ハイライトをそのままにすると、Delete キーで利用者が選んでいない履歴が確認なしに消えるので、失敗したときはハイライトを外す。DELETE が失敗した時点のハイライトの位置は、削除を始めたときの値とは限らない（その間に矢印キーで動かせる）ため、位置を直すのではなく外す（PR #12557 のレビューの指摘 2。テストで再現した）。
+- **Rejected（2026-12-15 の当初案）**: `mutate(deleteFn, { optimisticData, rollbackOnError: true, populateCache: false, revalidate: false })`。上の記録との競合のほか、並行した 2 件の削除の結果が分かれると、SWR が一覧全体を巻き戻す（または巻き戻しを省く）ため、成功した削除が戻ったり失敗した項目が消えたままになったりした。当初は起こりにくいとして既知の制限で承認し、「失敗した項目だけを戻す案」はコードが増えるとして見送ったが、記録との競合は両方の通信が成功しても起こると分かったため、この案に切り替えた。失敗時に一覧を取り直す案は、ネットワーク断で取り直しも失敗すると `error` が立ち、履歴セクションごと消えるため採らない。
 
 ## Synthesis Outcomes
 - **Generalization**: 3 つの記録の入口は、どれも「ユーザーが入力した文字列で検索を実行した」の一種なので、`recordSearch(keyword)` という 1 つの判定にまとめた。項目の種類は、データ（`type`、`historyKeyword` の有無）で表す。
-- **Build vs Adopt**: 楽観的更新は SWR の `optimisticData` / `rollbackOnError` を使う。インデックスの作成は、既存の migrate-mongo の前例をそのまま使う。新しいライブラリは入れない。
+- **Build vs Adopt**: 楽観的更新は SWR の `mutate` で行い、`optimisticData` / `rollbackOnError` は使わない（上の Decision を参照）。インデックスの作成は、既存の migrate-mongo の前例をそのまま使う。新しいライブラリは入れない。
 - **Simplification**: 一覧 API の `limit` パラメータをなくした。インデックスを 1 本にした。Prisma の `users` へのリレーションは宣言しない（`users` 側に逆参照のフィールドが要るうえ、使い道が無い）。サーバ側は、クラスではなく関数のモジュールにした（`auditlog-es-sync` の前例に合わせる）。
 
 ## Risks & Mitigations
@@ -172,5 +173,5 @@
 
 ## References
 - Prisma: [Upsert — Database upserts and concurrency](https://www.prisma.io/docs/orm/reference/prisma-client-reference#upsert) — 非ネイティブ upsert での一意制約違反と再試行
-- SWR: [Mutation — Optimistic Updates](https://swr.vercel.app/docs/mutation#optimistic-updates) — `optimisticData` / `rollbackOnError`
+- SWR: [Mutation — Optimistic Updates](https://swr.vercel.app/docs/mutation#optimistic-updates) — `optimisticData` / `rollbackOnError`（検討して採らなかった）
 - Downshift v8: [Customizing handlers](https://www.downshift-js.com/downshift#customizing-handlers) — `preventDownshiftDefault`

@@ -254,6 +254,61 @@ describe('useSWRxSearchHistories', () => {
       expect(ids(result.current.data)).toEqual(['c']);
     });
 
+    it('keeps the item removed when a recorded search lands while its delete is in flight', async () => {
+      const pending = deferred();
+      respond(list, history('d', 'delta'), () => pending.promise);
+      const { result } = await renderLoaded(list);
+
+      const removing = result.current.remove('b');
+      await waitFor(() => expect(ids(result.current.data)).toEqual(['a', 'c']));
+      recordSearchHistory('delta');
+
+      await waitFor(() =>
+        expect(ids(result.current.data)).toEqual(['d', 'a', 'c']),
+      );
+      pending.resolve();
+      await removing;
+      expect(ids(result.current.data)).toEqual(['d', 'a', 'c']);
+    });
+
+    it('puts back only the item whose delete failed when a later delete fails', async () => {
+      const pendingA = deferred();
+      const pendingB = deferred();
+      respond(list, undefined, (id) =>
+        id === 'a' ? pendingA.promise : pendingB.promise,
+      );
+      const { result } = await renderLoaded(list);
+
+      const removingA = result.current.remove('a');
+      const removingB = result.current.remove('b');
+      await waitFor(() => expect(ids(result.current.data)).toEqual(['c']));
+      pendingA.resolve();
+      await removingA;
+      pendingB.reject(new Error('delete failed'));
+
+      await expect(removingB).rejects.toBeDefined();
+      expect(ids(result.current.data)).toEqual(['b', 'c']);
+    });
+
+    it('puts back the item whose delete failed when a later delete is still in flight', async () => {
+      const pendingA = deferred();
+      const pendingB = deferred();
+      respond(list, undefined, (id) =>
+        id === 'a' ? pendingA.promise : pendingB.promise,
+      );
+      const { result } = await renderLoaded(list);
+
+      const removingA = result.current.remove('a');
+      const removingB = result.current.remove('b');
+      await waitFor(() => expect(ids(result.current.data)).toEqual(['c']));
+      pendingA.reject(new Error('delete failed'));
+      await expect(removingA).rejects.toBeDefined();
+      pendingB.resolve();
+      await removingB;
+
+      expect(ids(result.current.data)).toEqual(['a', 'c']);
+    });
+
     it('keeps an earlier completed delete when removing another item', async () => {
       respond(list);
       const { result } = await renderLoaded(list);

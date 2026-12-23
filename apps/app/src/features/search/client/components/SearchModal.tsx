@@ -85,6 +85,9 @@ const SearchModalSubstance = (props: Props): JSX.Element => {
       (visible) => visible._id === history._id,
     );
     removeSearchHistory(history._id).catch(() => {
+      // The history coming back shifts the rows below it, so a kept highlight could let
+      // the Delete key delete a history the user did not choose (see research.md)
+      setHighlightedIndex(null);
       toastError(t('search_history.delete_failed'));
     });
     setHighlightedIndex(

@@ -750,6 +750,32 @@ describe('SearchModal search history recording', () => {
       expect(status().isOpened).toBe(true);
     });
 
+    it('lets the Delete key delete no history the user did not highlight after a failed deletion puts one back', async () => {
+      mocks.getSearchHistories.mockResolvedValue([
+        buildHistory('h1', 'first'),
+        buildHistory('h2', 'second'),
+        buildHistory('h3', 'third'),
+      ]);
+      mocks.apiv3Delete.mockRejectedValueOnce([new Error('failed')]);
+      renderOpenedModal();
+      await screen.findByText('third');
+      // The first ArrowDown highlights the method item, so three more reach 'third'
+      await userEvent.type(getInput(), '{ArrowDown}'.repeat(4));
+
+      await userEvent.click(getDeleteButton('first'));
+      await waitFor(() =>
+        expect(mocks.toastError).toHaveBeenCalledWith(
+          'search_history.delete_failed',
+        ),
+      );
+      await screen.findByText('first');
+      await userEvent.type(getInput(), '{Delete}');
+
+      const deletedUrls = mocks.apiv3Delete.mock.calls.map(([url]) => url);
+      expect(deletedUrls).not.toContain('/search-history/h2');
+      expect(screen.getByText('second')).toBeTruthy();
+    });
+
     it('removes the history section once the last history is deleted', async () => {
       mocks.getSearchHistories.mockResolvedValue([buildHistory('h1', 'only')]);
       const { status } = renderOpenedModal();
@@ -822,8 +848,10 @@ describe('SearchModal search history recording', () => {
       ];
 
       expect(results).toEqual([false, false, false]);
+      await waitFor(() =>
+        expect(mocks.apiv3Delete).toHaveBeenCalledWith('/search-history/h1'),
+      );
       expect(mocks.apiv3Delete).toHaveBeenCalledTimes(1);
-      expect(mocks.apiv3Delete).toHaveBeenCalledWith('/search-history/h1');
       expect(getInput().value).toBe('  ');
     });
 
