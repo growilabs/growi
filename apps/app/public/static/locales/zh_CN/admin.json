@@ -425,6 +425,9 @@
     "page_bulk_export_explanation": "启用一项功能，允许所有用户一次性导出从页面菜单中选择的所有页面及其下级页面。保留期限过后，导出的数据将自动删除。",
     "page_bulk_export_warning": "批量页面导出功能可供所有用户使用。为了维护系统资源，请您配合使用最低限度的资源。如果您是管理员，请将此事实告知所有用户。",
     "page_bulk_export_storage_period": "储存期限",
+    "bulk_export_external_image_allowed_hosts": "PDF 导出时嵌入外部图片的允许主机",
+    "bulk_export_external_image_allowed_hosts_description": "每行输入一个主机。这些主机上的图片会嵌入到 PDF 导出文件中。可以填写主机名（images.example.com）、通配符（*.example.com）或 IP 地址。通配符只匹配一级子域名：*.example.com 可以匹配 a.example.com，但不能匹配 a.b.example.com，也不匹配 example.com 本身。它同样可以匹配使用国际化域名的子域名。列表为空时，不会嵌入任何外部图片。",
+    "bulk_export_external_image_allowed_hosts_notice": "仅会从公开地址获取图片。在对外访问必须经过代理的环境中，无法获取外部图片。",
     "page_bulk_export_reload_title": "重新加载页面",
     "page_bulk_export_reload_prompt": "您需要重新加载页面以反映设置更改。现在重新加载吗？",
     "page_bulk_export_reload_dismiss": "暂不",
@@ -1448,14 +1451,35 @@
         "aborting": "中止中…",
         "aborted-toast": "自动重试已中止。"
       },
-      "drift-activity": {
-        "heading": "数据不一致检测状态",
-        "last-sweep-at": "最终扫描时间",
-        "last-watermark": "最终水位",
-        "detected-since-boot": "服务器启动以来检测数",
-        "repairs-emitted-since-boot": "服务器启动以来修复发出数",
-        "last-error": "最近检测到的错误",
-        "out-of-scope_html": "<strong>注意（范围外）：</strong> 由路径变更（重命名 / 硬删除）以及权限撤销造成的数据不一致，在当前实现中无法检测。它们需要将来 <code>growi-vault-ha</code> 的支持。"
+      "rebuild-required": {
+        "heading": "需要重建",
+        "reason-rebuild-required": "Vault 的内容尚未生成，或不是当前格式，因此所有 clone 和 fetch 请求都会被拒绝。需要重建 Vault。",
+        "reason-version-mismatch": "vault-manager 使用的格式版本为 {{managerVersion}}，而此 GROWI 需要版本 {{expectedVersion}}。请将两者更新到同一发行版，然后重建 Vault。",
+        "reason-manager-outdated": "vault-manager 比此 GROWI 旧，且不会返回格式版本。请将其更新到与此 GROWI 相同的发行版，然后重建 Vault。"
+      },
+      "apply-retry": {
+        "heading": "指令重试",
+        "description": "vault-manager 应用指令失败，正在重试。该指令之后的更改尚未反映到 Vault 中。",
+        "op": "指令",
+        "attempts": "尝试次数",
+        "since": "开始失败的时间",
+        "last-error": "最近的错误"
+      },
+      "full-reconcile": {
+        "heading": "全量核对",
+        "description": "每隔一段时间，vault-manager 会将所有页面与 Vault 进行核对，并修复遗漏的更改。",
+        "never-run": "尚未执行过全量核对。",
+        "last-run-at": "上次开始时间",
+        "placed-pages": "已放置的页面数",
+        "result": "结果",
+        "result-running": "执行中",
+        "result-done": "成功",
+        "result-failed": "失败",
+        "failure-limit-exceeded": "页面数量超出上限。",
+        "failure-rebuild-required": "需要先重建 Vault。",
+        "failure-error": "{{message}}",
+        "next-due-at": "下次计划时间",
+        "fetch-failed": "无法读取上次的全量核对。"
       },
       "storage-observability": {
         "fetch-failed": "获取存储统计失败。vault-manager 可能无法访问。",

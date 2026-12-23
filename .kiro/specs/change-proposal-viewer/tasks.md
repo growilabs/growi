@@ -88,6 +88,7 @@
   - 組の作り方、`page` の無い Change オペレーション（取り消された新規作成を含む）が問い合わせずに「表示できない」になること、開いていない Change オペレーションでは問い合わせないこと、API が「表示できない」になる場合をテストで確かめている
   - _Requirements: 2.2, 2.3, 2.11, 2.12_
   - _Boundary: use-swrx-operation-diff, UnifiedDiffView_
+  - （あとの変更）`UnifiedDiffView` は、ai-agent のチャット画面と共有するため、core の `client/shared/diff/` に移した
 - [x] 3.4 取り消しと頼む通知を送る処理を作る（3.1 と 3.2 のあと）
   - 取り消しは、渡された Change オペレーションの key だけを core の取り消しの API に送り、結果（core の `interfaces/api.ts` の `RevertResult` をそのまま）・「見つからない」・失敗のどれかを返す。詳細（3.2 の鍵）・Recent Changes・すべての印（3.1 の関数）を取り直す関数（`refreshAfterRevert`）を用意する。いつ呼ぶかは 3.5 が決める
   - 頼む通知は、頼む通知の API に一言を送り、応答の code を、決めた結果（送った・見つからない・長すぎる・最近送った・自分のもの・Proposal 作成者が無効・その他）のどれかに置き換えて返す

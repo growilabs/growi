@@ -1,182 +1,222 @@
-import { PageGrant } from '@growi/core';
-import mongoose, { Types } from 'mongoose';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-
-import { getInstance } from '^/test/setup/crowi';
+import type {
+  VaultInstruction as Instruction,
+  VaultReconcileRunFailure,
+} from '@growi/core/dist/interfaces/vault';
+import mongoose from 'mongoose';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { VaultInstruction } from '~/features/growi-vault/server/models/vault-instruction';
+import { VaultReconcileRun } from '~/features/growi-vault/server/models/vault-reconcile-run';
 import { VaultSyncState } from '~/features/growi-vault/server/models/vault-sync-state';
-import { createRenameGate } from '~/features/growi-vault/server/services/rename-gate';
-import type { PageDocument, PageModel } from '~/server/models/page';
+import { writeInstruction } from '~/features/growi-vault/server/services/vault-instruction-writer';
 
 import {
+  type BootstrapRunner,
   type BootstrapRunnerDeps,
   createBootstrapRunner,
 } from '../bootstrap-runner';
 
-const WORKER_ID = process.env.VITEST_WORKER_ID ?? '1';
-const P = `/bootstrap-runner-integ-${WORKER_ID}`;
+const runs = () => mongoose.connection.collection('vault_reconcile_runs');
 
-// Later than any page other tests create, so these pages hold the highest _ids.
-const FUTURE_SECONDS = Math.floor(Date.now() / 1000) + 10 * 365 * 24 * 3600;
-const futureId = (offset: number): Types.ObjectId =>
-  Types.ObjectId.createFromTime(FUTURE_SECONDS + offset);
-
-let Page: PageModel;
-
-const insertPage = async (id: Types.ObjectId, path: string): Promise<void> => {
-  await Page.collection.insertOne({
-    _id: id,
-    path,
-    grant: PageGrant.GRANT_PUBLIC,
-    grantedGroups: [],
-    grantedUsers: [],
-    revision: new Types.ObjectId(),
-  });
-};
-
-/** Stands in for vault-manager: every instruction is processed as soon as it is written. */
-const processedOnWrite: BootstrapRunnerDeps['vaultInstruction'] = {
-  create: ((doc: object) =>
-    VaultInstruction.create({
-      ...doc,
-      processedAt: new Date(),
-    })) as BootstrapRunnerDeps['vaultInstruction']['create'],
-  findOne: VaultInstruction.findOne.bind(VaultInstruction),
-};
-
-/** Stands in for a vault-manager that gives up on every instruction. */
-const abandonedOnWrite: BootstrapRunnerDeps['vaultInstruction'] = {
-  create: ((doc: object) =>
-    VaultInstruction.create({
-      ...doc,
-      abandonedAt: new Date(),
-    })) as BootstrapRunnerDeps['vaultInstruction']['create'],
-  findOne: VaultInstruction.findOne.bind(VaultInstruction),
-};
-
-const writtenPageIds = async (): Promise<string[]> => {
-  const instructions = await VaultInstruction.find({ op: 'bulk-upsert' })
-    .lean()
-    .exec();
-  return instructions.flatMap(
-    (instruction) =>
-      instruction.payload.entries?.map((entry) => entry.pageId) ?? [],
-  );
-};
-
-/**
- * The real Page model, as vault-bootstrapper.ts passes it (the same cast: a
- * stored page's revision is optional in PageDocument). `afterSnapshot` runs
- * right after the highest _id is read.
- */
-const pagesCollection = (
-  afterSnapshot: () => Promise<void> = async () => {},
-): BootstrapRunnerDeps['pageModel'] =>
-  ({
-    estimatedDocumentCount: () => Page.estimatedDocumentCount().exec(),
-    find: (query, projection, options) =>
-      Page.find(query as never, projection, options),
-    findOne: async (query, projection, options) => {
-      const snapshot = await Page.findOne(
-        query as never,
-        projection,
-        options,
-      ).exec();
-      await afterSnapshot();
-      return snapshot;
-    },
-  }) as BootstrapRunnerDeps['pageModel'];
-
-const runBootstrap = async (
-  pageModel: BootstrapRunnerDeps['pageModel'],
-  vaultInstruction: BootstrapRunnerDeps['vaultInstruction'] = processedOnWrite,
-): Promise<void> => {
-  const runner = createBootstrapRunner({
+const createRunner = (
+  overrides: Partial<BootstrapRunnerDeps> = {},
+): BootstrapRunner =>
+  createBootstrapRunner({
     vaultSyncState: VaultSyncState,
-    vaultInstruction,
-    pageModel,
-    namespaceMapper: {
-      computePageNamespaces: () => ({ current: ['public'], previous: [] }),
-    },
-    renameGate: createRenameGate(),
+    writeInstruction,
+    vaultReconcileRun: VaultReconcileRun,
+    isRebuildPending: async (runId) =>
+      (await VaultInstruction.findPendingRunIds('rebuild', [runId])).length > 0,
     retryConfig: { maxAttempts: 3, baseBackoffMs: 0, maxBackoffMs: 0 },
     heartbeatIntervalMs: 60_000,
     heartbeatStaleMs: 120_000,
     getBootstrapOnStartEnv: () => 'true',
+    runPollIntervalMs: 10,
+    ...overrides,
   });
-  await runner.bootstrap({ triggerSource: 'env-true' });
-};
 
-const bootstrapResult = async () =>
+const syncState = async () =>
   VaultSyncState.findOne({ _id: 'singleton' }).lean().exec();
 
-beforeAll(async () => {
-  await getInstance();
-  Page = mongoose.model<PageDocument, PageModel>('Page');
-});
+/** The runId the bootstrap waits on, once it has moved to waiting. */
+const waitingRunId = async (): Promise<string> =>
+  vi.waitFor(async () => {
+    const state = await syncState();
+    expect(state?.bootstrapState).toBe('verifying');
+    const runId = state?.bootstrapRunId;
+    if (runId == null) {
+      throw new Error('no run id yet');
+    }
+    return runId;
+  });
+
+/** Stands in for vault-manager recording how a run went. */
+const recordRun = async (
+  runId: string,
+  outcome:
+    | { readonly status: 'running'; readonly placedPageCount?: number }
+    | { readonly status: 'done'; readonly placedPageCount?: number }
+    | {
+        readonly status: 'failed';
+        readonly failure: VaultReconcileRunFailure;
+      },
+): Promise<void> => {
+  const ended = outcome.status !== 'running';
+  await runs().updateOne(
+    { _id: runId as unknown as never },
+    {
+      $set: {
+        scope: { kind: 'all' },
+        isRebuild: true,
+        status: outcome.status,
+        placedPageCount:
+          'placedPageCount' in outcome ? (outcome.placedPageCount ?? 0) : 0,
+        startedAt: new Date(),
+        completedAt: ended ? new Date() : null,
+        failure: outcome.status === 'failed' ? outcome.failure : null,
+      },
+    },
+    { upsert: true },
+  );
+};
+
+const rebuildInstructions = async () =>
+  VaultInstruction.find({ op: 'rebuild' }).lean().exec();
+
+let runner: BootstrapRunner | undefined;
 
 afterEach(async () => {
-  await Page.deleteMany({ path: new RegExp(`^${P}(/|$)`) });
+  await runner?.stop();
+  runner = undefined;
   await mongoose.connection.collection('vault_sync_state').deleteMany({});
   await mongoose.connection.collection('vault_instructions').deleteMany({});
+  await runs().deleteMany({});
 });
 
-describe('BootstrapRunner against a real pages collection', () => {
-  it('completes and writes every page when the collection does not store pages in _id order', async () => {
-    // Inserted highest _id first, so the collection returns them in reverse _id order.
-    const higherId = futureId(2);
-    const lowerId = futureId(1);
-    await insertPage(higherId, `${P}/higher`);
-    await insertPage(lowerId, `${P}/lower`);
+describe('BootstrapRunner waiting on a rebuild run', () => {
+  it('writes a rebuild instruction with the run id it waits on, and ends done when the run is done', async () => {
+    runner = createRunner();
+    const bootstrapped = runner.bootstrap({ triggerSource: 'env-true' });
 
-    await runBootstrap(pagesCollection());
+    const runId = await waitingRunId();
+    const instructions = await rebuildInstructions();
+    expect(instructions.map((i) => i.payload.runId)).toEqual([runId]);
 
-    const result = await bootstrapResult();
-    expect(result?.bootstrapLastError ?? null).toBeNull();
-    expect(result?.bootstrapState).toBe('done');
-    expect(await writtenPageIds()).toEqual(
-      expect.arrayContaining([higherId.toString(), lowerId.toString()]),
-    );
+    await recordRun(runId, { status: 'done', placedPageCount: 3 });
+    await bootstrapped;
+
+    const state = await syncState();
+    expect(state?.bootstrapState).toBe('done');
+    expect(state?.bootstrapProcessed).toBe(3);
+    expect(state?.bootstrapLastError ?? null).toBeNull();
   });
 
-  it('completes when a page is created after the bootstrap took its snapshot', async () => {
-    const existingId = futureId(1);
-    await insertPage(existingId, `${P}/existing`);
+  it('keeps waiting while the run is running, and ends failed when the run fails', async () => {
+    runner = createRunner();
+    const bootstrapped = runner.bootstrap({ triggerSource: 'env-true' });
 
-    const createdId = futureId(2);
+    const runId = await waitingRunId();
+    await recordRun(runId, { status: 'running', placedPageCount: 1 });
+    await vi.waitFor(async () => {
+      expect((await syncState())?.bootstrapProcessed).toBe(1);
+    });
+    expect((await syncState())?.bootstrapState).toBe('verifying');
 
-    await runBootstrap(
-      pagesCollection(() =>
-        insertPage(createdId, `${P}/created-during-bootstrap`),
-      ),
-    );
+    await recordRun(runId, {
+      status: 'failed',
+      failure: { kind: 'error', message: 'disk full' },
+    });
+    await bootstrapped;
 
-    const result = await bootstrapResult();
-    expect(result?.bootstrapLastError ?? null).toBeNull();
-    expect(result?.bootstrapState).toBe('done');
-    const written = await writtenPageIds();
-    expect(written).toContain(existingId.toString());
-    // Left to the incremental sync.
-    expect(written).not.toContain(createdId.toString());
+    const state = await syncState();
+    expect(state?.bootstrapState).toBe('failed');
+    expect(state?.bootstrapLastError).toContain('disk full');
   });
 
-  it('writes every page again when it retries after the check of the read pages failed', async () => {
-    const ids = [futureId(1), futureId(2)];
-    for (const [index, id] of ids.entries()) {
-      // biome-ignore lint/performance/noAwaitInLoops: pages are set up one by one
-      await insertPage(id, `${P}/page-${index}`);
-    }
-    await runBootstrap(pagesCollection(), abandonedOnWrite);
-    expect((await bootstrapResult())?.bootstrapState).toBe('failed');
-    await mongoose.connection.collection('vault_instructions').deleteMany({});
+  it('ends failed when vault-manager abandons the rebuild instruction without recording a run', async () => {
+    runner = createRunner();
+    const bootstrapped = runner.bootstrap({ triggerSource: 'env-true' });
+    const runId = await waitingRunId();
 
-    await runBootstrap(pagesCollection());
+    // What a vault-manager that does not know the op does.
+    await mongoose.connection
+      .collection('vault_instructions')
+      .updateOne(
+        { op: 'rebuild', 'payload.runId': runId },
+        { $set: { abandonedAt: new Date() } },
+      );
+    await bootstrapped;
 
-    const result = await bootstrapResult();
-    expect(result?.bootstrapState).toBe('done');
-    expect(await writtenPageIds()).toEqual(
-      expect.arrayContaining(ids.map(String)),
+    const state = await syncState();
+    expect(state?.bootstrapState).toBe('failed');
+    expect(state?.bootstrapLastError).toContain('without recording its run');
+  });
+
+  it('ends failed, after signalling running, when the rebuild instruction cannot be written', async () => {
+    const onRunning = vi.fn();
+    runner = createRunner({
+      writeInstruction: async (_instruction: Instruction) => false,
+    });
+
+    await runner.bootstrap({ triggerSource: 'admin-force-wipe', onRunning });
+
+    expect(onRunning).toHaveBeenCalledOnce();
+    const state = await syncState();
+    expect(state?.bootstrapState).toBe('failed');
+    expect(state?.bootstrapLastError).toEqual(expect.any(String));
+    expect(await rebuildInstructions()).toEqual([]);
+  });
+
+  it('resumes only waiting after a restart in the waiting state, writing no instruction', async () => {
+    await VaultSyncState.updateOne(
+      { _id: 'singleton' },
+      {
+        $set: {
+          bootstrapState: 'verifying',
+          bootstrapRunId: 'run-before-restart',
+          // The process that started the run is gone.
+          bootstrapHeartbeatAt: new Date(0),
+        },
+      },
+      { upsert: true },
     );
+    await recordRun('run-before-restart', { status: 'running' });
+
+    runner = createRunner();
+    const resumed = runner.initOnStartup();
+    await vi.waitFor(async () => {
+      const heartbeatAt = (await syncState())?.bootstrapHeartbeatAt;
+      expect(heartbeatAt?.getTime()).toBeGreaterThan(0);
+    });
+    expect((await syncState())?.bootstrapState).toBe('verifying');
+
+    await recordRun('run-before-restart', { status: 'done' });
+    await resumed;
+
+    const state = await syncState();
+    expect(state?.bootstrapState).toBe('done');
+    expect(state?.bootstrapRunId).toBe('run-before-restart');
+    expect(await rebuildInstructions()).toEqual([]);
+  });
+
+  it('does not end a newer run when the run it waited on was superseded', async () => {
+    runner = createRunner();
+    const bootstrapped = runner.bootstrap({ triggerSource: 'env-true' });
+    const olderRunId = await waitingRunId();
+
+    // Another instance started a newer rebuild meanwhile.
+    await VaultSyncState.updateOne(
+      { _id: 'singleton' },
+      { $set: { bootstrapRunId: 'newer-run' } },
+    );
+    await recordRun(olderRunId, {
+      status: 'failed',
+      failure: { kind: 'error', message: 'superseded by a rebuild' },
+    });
+    await bootstrapped;
+
+    const state = await syncState();
+    expect(state?.bootstrapState).toBe('verifying');
+    expect(state?.bootstrapRunId).toBe('newer-run');
   });
 });

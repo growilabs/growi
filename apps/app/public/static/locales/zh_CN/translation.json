@@ -1351,6 +1351,91 @@
       }
     }
   },
+  "change_proposal_chat": {
+    "approve": "批准",
+    "approve_all": "全部应用",
+    "approve_again": "再次批准",
+    "skip": "跳过",
+    "discard_rest": "关闭，不应用其余部分",
+    "revert": "撤销",
+    "revert_all": "全部撤销",
+    "recreate_with_ai": "用 AI 重新生成",
+    "follow_up": {
+      "button": "创建后续 Change Proposal"
+    },
+    "rework": {
+      "button": "请 AI 重新审视",
+      "approval_note": "重新审视的内容在获得批准之前不会被应用。"
+    },
+    "ai_suggestion": "AI 建议",
+    "ai_suggestion_note": "这是 AI 自行选择的目标。除非您选中，否则不会包含。",
+    "held": {
+      "title": "等待确认",
+      "proceed": "创建 Change Proposal",
+      "cancel": "取消",
+      "remove_and_proceed": "排除此变更操作并继续",
+      "ask_ai_again": "取消并重新请求 AI",
+      "reconfirm_notice": "页面列表已发生变化。请查看新的列表并重新确认。"
+    },
+    "narrower_read": {
+      "description": "AI 读取的以下页面，其可查看范围比它要更改的页面更窄。更改内容中可能包含这些页面的内容。请确认列表后再继续。",
+      "acknowledge": "我已确认此列表"
+    },
+    "new_conversation_note": "开始新对话后，AI 已读取页面的记录将从空白开始。",
+    "placement": {
+      "title": "创建页面的位置",
+      "description": "此页面不在您指定的页面之下。请选择创建位置。",
+      "loading": "正在查找候选位置…",
+      "none": "未找到候选位置。"
+    },
+    "action_failed": "无法完成该操作。已刷新显示。",
+    "action_error": {
+      "notfound": "找不到此 Change Proposal。",
+      "not_open": "此 Change Proposal 已不再处于进行中。",
+      "user_not_allowed": "您没有更改此 Change Proposal 的权限。"
+    },
+    "apply_in_progress": "仍在应用中。稍后重新打开此对话即可查看结果。",
+    "hold_reason": {
+      "ai_suggested_target": "其中包含对您未指定页面的更改。",
+      "narrower_read": "AI 读取了可查看范围比其要更改的页面更窄的页面。",
+      "read_record_incomplete": "无法完全确认 AI 读取过的页面，因此将其视为可查看范围较窄的页面。"
+    },
+    "request": {
+      "follow_up": "请重新阅读当前页面内容后，重新生成 Change Proposal {{shortId}} 中未应用的更改。目标页面: {{paths}}",
+      "rework": "请在保留之后所做编辑的前提下，重新审视 Change Proposal {{shortId}} 已应用的更改。目标页面: {{paths}}"
+    },
+    "confirm_error": {
+      "notfound": "找不到这个等待确认的提案。",
+      "not_held": "该提案已不再处于等待确认状态。",
+      "acknowledgement_required": "继续之前，请确认您已检查页面列表。",
+      "invalid_selection": "所选内容无效。请至少选择一个变更操作。",
+      "input_rejected": "内容被拒绝，无法创建 Change Proposal。",
+      "feature_disabled": "Change Proposal 功能已关闭。",
+      "daily_limit_reached": "已达到今天可创建 Change Proposal 的数量上限。",
+      "target_unavailable": "找不到目标页面。",
+      "base_revision_changed": "页面在应用之前已被更改。",
+      "user_not_allowed": "您无权创建此 Change Proposal。",
+      "based_on_unavailable": "原 Change Proposal 的状态已更改，无法继续。请重新打开原 Change Proposal。",
+      "based_on_operation_not_eligible": "原 Change Proposal 的状态已更改，无法继续。请重新打开原 Change Proposal。",
+      "core_unexpected_error": "发生了意外错误。"
+    },
+    "per_page_notifications": {
+      "label": "发送逐页通知",
+      "help": "适用于此后应用的更改。汇总通知始终会发送。",
+      "update_failed": "无法更改通知设置。"
+    },
+    "operation": {
+      "show_body": "显示正文",
+      "hide_body": "隐藏正文"
+    },
+    "record": {
+      "heading": "AI 记录",
+      "open_conversation": "打开对话",
+      "conversation_deleted": "对话已被删除",
+      "read_pages": "AI 阅读过的页面",
+      "load_failed": "无法加载 AI 记录。"
+    }
+  },
   "plantuml": {
     "url-too-long": "图表过大，很可能超出了 PlantUML 服务器的 URL 长度限制。请拆分或简化图表。",
     "post-unavailable": "PlantUML 服务器可能不支持 POST，或者浏览器无法连接到该服务器。管理员可以通过设置 PLANTUML_HTTP_METHOD=get 切换回 GET 方式。",

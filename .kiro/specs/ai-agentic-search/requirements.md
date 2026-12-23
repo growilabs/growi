@@ -7,7 +7,7 @@ GROWI のユーザーは「自然言語で問いを投げて根拠つきの回�
 本 spec では、既に Mastra (`@mastra/core` ほか) が導入され `growiAgent` が稼働している `apps/app/src/features/mastra/` に対し、以下の拡張を行う:
 
 - **`fullTextSearchTool` を新設**: 自然言語クエリ文字列を受け取り、既存 `SearchService.searchKeyword()` 経由で wiki 内のヒット候補（`pageId` / `pagePath` / `snippet`）を返す Mastra tool。grant（GRANT_PUBLIC / GRANT_SPECIFIED / GRANT_OWNER / GRANT_USER_GROUP）の判定は SearchService 内部の `filterPagesByViewer()` に完全委譲し、tool / agent レイヤーで独自実装しない。ページ本文（`body`）は返さず、責務を `getPageContentTool` に閉じる。
-- **`getPageContentTool` を新設**: `pageId` または `pagePath` で本文を取得する Mastra tool。`Page.findByIdAndViewer` / `Page.findByPathAndViewer` 経由で grant を完全準拠。grant 判定は既存メソッド側に委譲し、tool / agent レイヤーで独自実装しない（閲覧不能・存在しない場合は取得失敗を共通の戻り値で返し、agent の振る舞いは LLM の標準挙動に委ねる）。
+- **`getPageContentTool` を新設**: `pageId` または `pagePath` で本文を取得する Mastra tool。`Page.findByIdAndViewer` / `Page.findByPathAndViewer` 経由で grant を完全準拠。grant 判定は既存メソッド側に委譲し、tool / agent レイヤーで独自実装しない（閲覧不能・存在しない場合は取得失敗を共通の戻り値で返し、agent の振る舞いは LLM の標準挙動に委ねる）。管理者の設定「ユーザーページを無効にする」が有効のときは、ユーザーページも取得失敗として扱う。
 - **`growiAgent` の `tools` に上記 2 つの新 tool を登録**、instructions に「全文検索 tool でヒット候補を集め、回答の根拠が必要なものは本文取得 tool を呼んで引用せよ」を追記。
 - **`requestContext` の型を `{ vectorStoreId; user; searchService }` に拡張**、`post-message.ts` で認証ミドルウェア通過後の `req.user`（`IUserHasId`）と `crowi.searchService` をそのままセット（grant チェック・ES 検索委譲に必要）。`RequestContext` インスタンスはモジュールスコープではなくハンドラ関数内で `new` し、並列リクエスト下の `user` / `searchService` 漏洩を防ぐ。詳細な型シェイプと伝搬経路は design.md「MastraRequestContextShape」を参照。
 - **既存 `fileSearchTool` を暫定無効化**: Agentic search の動作確認中に OpenAI Files ベースの fileSearch が邪魔になるため `growiAgent.tools` から外す（コードは残してコメントアウト）。最終削除は本 spec のスコープ外（フォローアップ別タスク）。
@@ -84,10 +84,10 @@ GROWI のユーザーは「自然言語で問いを投げて根拠つきの回�
 1. When agent が pageId を指定して本文取得 tool を呼び出したとき、the Page Content Tool shall 既存の grant 考慮済みページ取得経路を介して該当ページの内容を返すこと。返す内容は呼び出し方に依存し、`offset` 指定時はその行範囲の本文、`offset` 省略時（初回読み出し）は本文ナビゲーション用の `outline`（長いページの場合）または `outline` + 本文（小さいページの場合）とする（詳細は AC 2.8 / 2.9）。
 2. When agent が pagePath を指定して本文取得 tool を呼び出したとき、the Page Content Tool shall 既存の grant 考慮済みページ取得経路を介して該当ページの内容を返すこと（返す内容の切り替えは AC 2.1 と同じく `offset` の有無に従う。詳細は AC 2.8 / 2.9）。
 3. If pageId と pagePath のいずれも与えられずに本文取得 tool が呼び出された場合、the Page Content Tool shall 入力エラーを示す結果を返すこと（成功・取得失敗と区別可能な形式で）。
-4. If 指定されたページが存在しない、または呼び出しユーザーに閲覧権限がない場合、the Page Content Tool shall 取得失敗を表す共通の戻り値を返すこと（成功時と区別可能な形式で）。
+4. If 指定されたページが存在しない、呼び出しユーザーに閲覧権限がない、または管理者の設定「ユーザーページを無効にする」（`security:disableUserPages`）が有効でユーザーページ（`/user` と、その下のページ）である場合、the Page Content Tool shall 取得失敗を表す共通の戻り値を返すこと（成功時と区別可能な形式で。3 つの場合どうしは区別しない）。
 5. The Page Content Tool shall 要求された行範囲のページ Markdown 本文を、改変を加えない slice として返すこと（文字レベルの変換は行わない）。これは長いページが LLM のコンテキストを 1 度の呼び出しで消費し尽くさないようにするためである。
 6. The Page Content Tool shall 応答に少なくとも該当ページのパスを含めること（agent が回答に引用元として利用できるよう）。
-7. The Page Content Tool shall ページ閲覧権限の判定ロジックを自前で実装せず、既存の grant 考慮済みページ取得経路の結果に従うこと。
+7. The Page Content Tool shall ページ閲覧権限の判定ロジックを自前で実装せず、既存の grant 考慮済みページ取得経路の結果に従うこと。ただし、管理者の設定「ユーザーページを無効にする」（`security:disableUserPages`）だけは、取得経路がこの設定を見ないため tool の側で確かめる（AC 2.4）。
 8. When 呼び出し側が `offset` を指定した場合（= 2 回目以降のドリルダウン読み出しを示す）、the Page Content Tool shall 指定行から始まる行範囲のみを `content` として返すこと（1-indexed、`limit` のデフォルト 200 行、最大 500 行）。このとき `outline` は返さないこと（content mode）。
 9. When 呼び出し側が `offset` を省略した場合（= 対象ページへの初回読み出しを示す）、the Page Content Tool shall `outline` フィールドを返すこと。`outline` は CommonMark 準拠の Markdown パーサーが認識する各 heading (ATX 形式 `# ...` および Setext 形式 `===` / `---`) の行番号・level（1-6）・heading text を列挙し、agent が後続の呼び出しで `offset` 指定により該当セクションにジャンプできるようにする。`heading` text は Markdown 装飾を除去したプレーンテキストとする。長いページ（`totalLines > limit`）の場合、the Page Content Tool shall `content` フィールドを返さず `outline` のみを返すこと（1 度の呼び出しで LLM のコンテキストを消費し尽くさないため）。ページ全体が 1 ページに収まる場合（`totalLines <= limit`、小ページ最適化）に限り、the Page Content Tool shall `outline` に加えて `content` フィールドも返し、agent が追加の呼び出しなしに回答できるようにすること。
 10. The Page Content Tool shall 成功応答に常に `totalLines` を含めること。`content` を返す場合（content mode、または小ページ最適化による初回応答）には、加えて `offset`（sanitize 後の echo 値）、`limit`（同じく echo 値）、および `hasMore`（boolean: `(offset - 1) + 返却行数 < totalLines`）を含めること。これにより agent が以降の追加読み出しの要否を判断できる。`outline` のみを返す応答（長いページの初回読み出し）では `content` / `offset` / `limit` / `hasMore` を省略すること。

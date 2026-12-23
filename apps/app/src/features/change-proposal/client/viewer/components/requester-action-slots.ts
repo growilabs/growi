@@ -22,4 +22,13 @@ export type RequesterActionSlots = {
 
 export const REQUESTER_ACTION_SLOTS: Readonly<
   Partial<Record<ProposalEntry, RequesterActionSlots>>
-> = {};
+> = {
+  'ai-chat': {
+    proposal: async () =>
+      (await import('~/features/change-proposal-ai/client/actions'))
+        .ProposalFollowUpAction,
+    operation: async () =>
+      (await import('~/features/change-proposal-ai/client/actions'))
+        .OperationReworkAction,
+  },
+};

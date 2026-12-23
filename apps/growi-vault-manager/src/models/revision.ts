@@ -35,16 +35,9 @@ export interface BodyQueryResult {
 
 export interface IRevisionModel extends Model<IRevisionDocument> {
   /**
-   * Fetch a single revision's body by its _id.
-   * Returns null when the revision does not exist.
-   * Usage: const rev = await RevisionModel.findBodyById(revisionId);
-   */
-  findBodyById(id: string): Promise<IRevisionLean | null>;
-
-  /**
    * Returns a { query } result for { _id, body } over the given id list.
    * Only IDs that pass mongoose.Types.ObjectId.isValid() are included in the query.
-   * Enables memory-efficient streaming during bulk-upsert instruction processing.
+   * Lets callers stream the bodies instead of holding them all in memory.
    * Usage: const { query } = RevisionModel.bodyQueryByIds(ids);
    *        const cursor = query.cursor();
    *        for await (const doc of cursor) { ... }
@@ -78,13 +71,6 @@ const revisionSchema = new Schema<IRevisionDocument, IRevisionModel>(
 
 const BODY_BATCH_SIZE = 50;
 
-revisionSchema.statics.findBodyById = function (
-  this: IRevisionModel,
-  id: string,
-): Promise<IRevisionLean | null> {
-  return this.findOne({ _id: id }, { body: 1 }).lean<IRevisionLean>().exec();
-};
-
 revisionSchema.statics.bodyQueryByIds = function (
   this: IRevisionModel,
   ids: ReadonlyArray<string>,
@@ -103,7 +89,7 @@ revisionSchema.statics.bodyQueryByIds = function (
 /**
  * Read-only Mongoose model for the revisions collection.
  * vault-manager must never call save() or any mutating operation on this model.
- * Only findOne({_id}, {body}) and find({_id: {$in: ids}}, {body}).cursor() patterns are permitted.
+ * Only the find({_id: {$in: ids}}, {body}).cursor() pattern is permitted.
  */
 export const RevisionModel = mongoose.model<IRevisionDocument, IRevisionModel>(
   'Revision',

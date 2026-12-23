@@ -2,30 +2,27 @@
  * resilience-flow.integ.ts
  *
  * Integration tests for the vault resilience layer against a real MongoDB.
- * Verifies end-to-end flows: fresh install, idempotent migration, and 4-state
- * legacy doc migration.
+ * Verifies end-to-end flows: fresh install, idempotent migration, 4-state
+ * legacy doc migration, and resuming the wait for a rebuild after a restart.
+ * vault-manager is stood in for by recording each rebuild run as done.
  *
  * Requirements: 1.1, 1.2, 1.4, 4.1, 6.1, 6.2, 6.5, 6.6
  * Depends on: 5.2, 5.4
  */
 
-import { PageGrant } from '@growi/core';
-import mongoose, { Types } from 'mongoose';
+import type { VaultInstruction as Instruction } from '@growi/core/dist/interfaces/vault';
+import mongoose from 'mongoose';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-
-import { getInstance } from '^/test/setup/crowi';
 
 import { runVaultSyncStateMigration } from '~/features/growi-vault/server/index';
 import { VaultInstruction } from '~/features/growi-vault/server/models/vault-instruction';
+import { VaultReconcileRun } from '~/features/growi-vault/server/models/vault-reconcile-run';
 import { VaultSyncState } from '~/features/growi-vault/server/models/vault-sync-state';
-import { RENAME_STUCK_GRACE_MS } from '~/features/growi-vault/server/services/rename-gate';
 import { createVaultResilienceLayer } from '~/features/growi-vault/server/services/resilience/index';
-import { PageActionStage, PageActionType } from '~/interfaces/page-operation';
-import type { PageDocument, PageModel } from '~/server/models/page';
-import PageOperation from '~/server/models/page-operation';
+import { writeInstruction } from '~/features/growi-vault/server/services/vault-instruction-writer';
 
 // ---------------------------------------------------------------------------
-// Constants — 14 resilience fields added by migration Step 2
+// Constants — resilience fields added by migration Step 2
 // ---------------------------------------------------------------------------
 
 const RESILIENCE_FIELDS = [
@@ -35,48 +32,50 @@ const RESILIENCE_FIELDS = [
   'bootstrapRetryAttempts',
   'bootstrapRetryNextAt',
   'bootstrapRetryAborted',
-  'bootstrapCompletenessLastCheckedAt',
-  'bootstrapCompletenessLastResult',
-  'bootstrapStreamSnapshotMaxId',
-  'driftLastWatermark',
-  'driftLastSweepAt',
-  'driftDetectedSinceBoot',
-  'driftRepairsEmittedSinceBoot',
-  'driftLastError',
 ] as const;
 
 // ---------------------------------------------------------------------------
 // Minimal stub helpers
 // ---------------------------------------------------------------------------
 
-/**
- * Build a minimal Page model stub that reports an empty collection.
- * No pages need to be seeded — an empty collection means bootstrap completes
- * immediately, which is the fastest path.
- */
-function makeEmptyPageModel() {
-  return {
-    estimatedDocumentCount: () => Promise.resolve(0),
-    find: (_query: object) => ({
-      cursor: () => ({
-        [Symbol.asyncIterator]() {
-          return {
-            next: async () => ({ value: undefined, done: true as const }),
-          };
-        },
-      }),
-    }),
-    findOne: (_query: object) => Promise.resolve(null),
-  };
+/** Records a rebuild run as vault-manager would once it has rebuilt the vault. */
+async function recordRun(
+  runId: string,
+  status: 'running' | 'done',
+): Promise<void> {
+  await mongoose.connection.collection('vault_reconcile_runs').updateOne(
+    { _id: runId as unknown as never },
+    {
+      $set: {
+        scope: { kind: 'all' },
+        isRebuild: true,
+        status,
+        placedPageCount: 0,
+        startedAt: new Date(),
+        completedAt: status === 'done' ? new Date() : null,
+        failure: null,
+      },
+    },
+    { upsert: true },
+  );
 }
 
-/**
- * Minimal namespace mapper that always returns empty namespaces.
- * With no pages in the collection this is never called during bootstrap.
- */
-function makeNamespaceMapper() {
+/** Writes the instruction, then stands in for vault-manager finishing a rebuild at once. */
+async function writeAndRebuild(instruction: Instruction): Promise<boolean> {
+  const written = await writeInstruction(instruction);
+  if (written && instruction.op === 'rebuild') {
+    await recordRun(instruction.payload.runId, 'done');
+  }
+  return written;
+}
+
+/** The layer's dependencies apart from configManager and createActivity. */
+function layerDeps() {
   return {
-    computePageNamespaces: (_page: unknown) => ({ current: [] as string[] }),
+    vaultSyncState: VaultSyncState,
+    writeInstruction: writeAndRebuild,
+    vaultInstruction: VaultInstruction,
+    vaultReconcileRun: VaultReconcileRun,
   };
 }
 
@@ -94,8 +93,7 @@ function makeConfigManager(
     'app:vaultBootstrapRetryMaxMs': 1_000,
     'app:vaultBootstrapHeartbeatIntervalMs': 60_000,
     'app:vaultBootstrapHeartbeatStaleMs': 120_000,
-    'app:vaultDriftDetectionIntervalMs': 300_000,
-    'app:vaultDriftMaxPagesPerTick': 100,
+    'app:vaultFullReconcileIntervalMs': 300_000,
     ...overrides,
   };
 
@@ -133,12 +131,14 @@ beforeAll(() => {
   // The MongoDB connection is established by the app-integration globalSetup.
   void VaultSyncState;
   void VaultInstruction;
+  void VaultReconcileRun;
 });
 
 afterEach(async () => {
   // Clean up both collections between test scenarios to ensure isolation.
   await mongoose.connection.collection('vault_sync_state').deleteMany({});
   await mongoose.connection.collection('vault_instructions').deleteMany({});
+  await mongoose.connection.collection('vault_reconcile_runs').deleteMany({});
 });
 
 // ---------------------------------------------------------------------------
@@ -146,7 +146,7 @@ afterEach(async () => {
 // ---------------------------------------------------------------------------
 
 describe('Scenario (a): fresh install', () => {
-  it('migration creates singleton with pending state and all 14 resilience fields', async () => {
+  it('migration creates singleton with pending state and all resilience fields', async () => {
     // Pre-condition: collection is empty (afterEach ensures this for subsequent runs)
     const countBefore = await mongoose.connection
       .collection('vault_sync_state')
@@ -159,22 +159,19 @@ describe('Scenario (a): fresh install', () => {
     expect(doc).not.toBeNull();
     expect(doc?.bootstrapState).toBe('pending');
 
-    // All 14 resilience fields must be present after migration
+    // All resilience fields must be present after migration
     for (const field of RESILIENCE_FIELDS) {
       expect(doc).toHaveProperty(field);
     }
   });
 
-  it('bootstrap completes with bootstrapState=done and bootstrapCursor=null after resilience layer run', async () => {
+  it('bootstrap completes with bootstrapState=done once the rebuild run it waits on is done', async () => {
     // Step 1: Run migration to create singleton
     await runVaultSyncStateMigration();
 
     // Step 2: Run the resilience layer bootstrap (empty pages = immediate done)
     const layer = createVaultResilienceLayer({
-      vaultSyncState: VaultSyncState,
-      vaultInstruction: VaultInstruction,
-      pageModel: makeEmptyPageModel(),
-      namespaceMapper: makeNamespaceMapper(),
+      ...layerDeps(),
       configManager: makeConfigManager('true'),
     });
 
@@ -185,53 +182,28 @@ describe('Scenario (a): fresh install', () => {
     const doc = await VaultSyncState.findOne({ _id: 'singleton' }).lean();
     expect(doc).not.toBeNull();
     expect(doc?.bootstrapState).toBe('done');
-    expect(doc?.bootstrapCursor).toBeNull();
+    const rebuild = await VaultInstruction.findOne({ op: 'rebuild' }).lean();
+    expect(doc?.bootstrapRunId).toBe(rebuild?.payload.runId);
   });
 
-  it('vault_instructions collection has at least one reset-all instruction after force bootstrap', async () => {
-    await runVaultSyncStateMigration();
-
-    // env-force triggers a forceWipe which emits reset-all before any bulk-upsert.
-    // We call bootstrap() directly to await completion (initOnStartup for 'force'
-    // fires it as a background task and would return before completion).
-    const layer = createVaultResilienceLayer({
-      vaultSyncState: VaultSyncState,
-      vaultInstruction: VaultInstruction,
-      pageModel: makeEmptyPageModel(),
-      namespaceMapper: makeNamespaceMapper(),
-      configManager: makeConfigManager('force'),
-    });
-
-    await layer.bootstrap({ triggerSource: 'env-force' });
-    await layer.stop();
-
-    const resetAllInstruction = await VaultInstruction.findOne({
-      op: 'reset-all',
-    }).lean();
-    expect(resetAllInstruction).not.toBeNull();
-    expect(resetAllInstruction?.op).toBe('reset-all');
-  });
-
-  it('env-true bootstrap does NOT emit reset-all (normal fresh start skips wipe)', async () => {
+  it.each([
+    'true',
+    'force',
+  ] as const)('env=%s bootstrap writes one rebuild instruction and no reset-all (the rebuild wipes)', async (env) => {
     await runVaultSyncStateMigration();
 
     const layer = createVaultResilienceLayer({
-      vaultSyncState: VaultSyncState,
-      vaultInstruction: VaultInstruction,
-      pageModel: makeEmptyPageModel(),
-      namespaceMapper: makeNamespaceMapper(),
-      configManager: makeConfigManager('true'),
+      ...layerDeps(),
+      configManager: makeConfigManager(env),
     });
 
-    await layer.initOnStartup();
-    await waitForBootstrapToSettle();
+    await layer.bootstrap({
+      triggerSource: env === 'force' ? 'env-force' : 'env-true',
+    });
     await layer.stop();
 
-    // env-true on a fresh pending singleton does NOT emit reset-all
-    const resetAllInstruction = await VaultInstruction.findOne({
-      op: 'reset-all',
-    }).lean();
-    expect(resetAllInstruction).toBeNull();
+    const ops = (await VaultInstruction.find({}).lean()).map((i) => i.op);
+    expect(ops).toEqual(['rebuild']);
   });
 });
 
@@ -258,10 +230,7 @@ describe('Scenario (b): idempotent migration — no E11000 on second call', () =
 
     // Run bootstrap so state transitions to 'done'
     const layer = createVaultResilienceLayer({
-      vaultSyncState: VaultSyncState,
-      vaultInstruction: VaultInstruction,
-      pageModel: makeEmptyPageModel(),
-      namespaceMapper: makeNamespaceMapper(),
+      ...layerDeps(),
       configManager: makeConfigManager('true'),
     });
     await layer.initOnStartup();
@@ -297,8 +266,8 @@ describe('Scenario (b): idempotent migration — no E11000 on second call', () =
 // Scenario (c): 4-state legacy doc migration → 7-state + 14 new fields
 // ---------------------------------------------------------------------------
 
-describe('Scenario (c): 4-state legacy doc migrates to 7-state + 14 fields', () => {
-  it('back-fills all 14 resilience fields on a pre-migration legacy document', async () => {
+describe('Scenario (c): 4-state legacy doc migrates to 7-state + resilience fields', () => {
+  it('back-fills all resilience fields on a pre-migration legacy document', async () => {
     // Insert a legacy document that simulates a pre-resilience schema doc.
     // It has only the original 4 fields and intentionally lacks
     // bootstrapRetryAttempts (the migration predicate).
@@ -323,7 +292,7 @@ describe('Scenario (c): 4-state legacy doc migrates to 7-state + 14 fields', () 
     const docAfter = await VaultSyncState.findOne({ _id: 'singleton' }).lean();
     expect(docAfter).not.toBeNull();
 
-    // All 14 resilience fields must now be present
+    // All resilience fields must now be present
     for (const field of RESILIENCE_FIELDS) {
       expect(docAfter).toHaveProperty(field);
     }
@@ -395,11 +364,6 @@ describe('Scenario (c): 4-state legacy doc migrates to 7-state + 14 fields', () 
       bootstrapCompletenessLastCheckedAt: null,
       bootstrapCompletenessLastResult: null,
       bootstrapStreamSnapshotMaxId: null,
-      driftLastWatermark: null,
-      driftLastSweepAt: null,
-      driftDetectedSinceBoot: 0,
-      driftRepairsEmittedSinceBoot: 0,
-      driftLastError: null,
     });
 
     await runVaultSyncStateMigration();
@@ -457,10 +421,7 @@ describe('Scenario (d): stale running state → resume via retry', () => {
     // Use 'true' config so bootstrap() uses triggerSource='env-true' → envValue='true',
     // the path that checks isStale.
     const layer = createVaultResilienceLayer({
-      vaultSyncState: VaultSyncState,
-      vaultInstruction: VaultInstruction,
-      pageModel: makeEmptyPageModel(),
-      namespaceMapper: makeNamespaceMapper(),
+      ...layerDeps(),
       configManager: makeConfigManager('true'),
       createActivity: createActivity as Parameters<
         typeof createVaultResilienceLayer
@@ -501,10 +462,7 @@ describe('Scenario (d): stale running state → resume via retry', () => {
     };
 
     const layer = createVaultResilienceLayer({
-      vaultSyncState: VaultSyncState,
-      vaultInstruction: VaultInstruction,
-      pageModel: makeEmptyPageModel(),
-      namespaceMapper: makeNamespaceMapper(),
+      ...layerDeps(),
       configManager: makeConfigManager('true'),
       createActivity: createActivity as Parameters<
         typeof createVaultResilienceLayer
@@ -569,8 +527,7 @@ describe('Scenario (e): max retry reached → escalated → abort → failed', (
           'app:vaultBootstrapRetryMaxMs': 1_000,
           'app:vaultBootstrapHeartbeatIntervalMs': 60_000,
           'app:vaultBootstrapHeartbeatStaleMs': 120_000,
-          'app:vaultDriftDetectionIntervalMs': 300_000,
-          'app:vaultDriftMaxPagesPerTick': 100,
+          'app:vaultFullReconcileIntervalMs': 300_000,
         };
         return cfg[key] ?? 0;
       },
@@ -579,10 +536,7 @@ describe('Scenario (e): max retry reached → escalated → abort → failed', (
     >[0]['configManager'];
 
     const layer = createVaultResilienceLayer({
-      vaultSyncState: VaultSyncState,
-      vaultInstruction: VaultInstruction,
-      pageModel: makeEmptyPageModel(),
-      namespaceMapper: makeNamespaceMapper(),
+      ...layerDeps(),
       configManager: configManagerLowRetry,
       createActivity: createActivity as Parameters<
         typeof createVaultResilienceLayer
@@ -626,10 +580,7 @@ describe('Scenario (e): max retry reached → escalated → abort → failed', (
     };
 
     const layer = createVaultResilienceLayer({
-      vaultSyncState: VaultSyncState,
-      vaultInstruction: VaultInstruction,
-      pageModel: makeEmptyPageModel(),
-      namespaceMapper: makeNamespaceMapper(),
+      ...layerDeps(),
       configManager: makeConfigManager('true'),
       createActivity: createActivity as Parameters<
         typeof createVaultResilienceLayer
@@ -669,10 +620,7 @@ describe('Scenario (e): max retry reached → escalated → abort → failed', (
     );
 
     const layer = createVaultResilienceLayer({
-      vaultSyncState: VaultSyncState,
-      vaultInstruction: VaultInstruction,
-      pageModel: makeEmptyPageModel(),
-      namespaceMapper: makeNamespaceMapper(),
+      ...layerDeps(),
       configManager: makeConfigManager('force'),
     });
 
@@ -698,7 +646,7 @@ describe('Scenario (e): max retry reached → escalated → abort → failed', (
  * bootstrap completes:
  *   - bootstrapState must be 'done'
  *   - forceWarningActive must be true in getStatus()
- *   - A reset-all instruction must have been emitted
+ *   - A rebuild instruction must have been written
  *   - vault.resilience.force-warning-active audit event must be present
  *
  * Requirements: 3.6, 6.1 (forceWarningActive persist)
@@ -715,10 +663,7 @@ describe('Scenario (f): force bootstrap → forceWarningActive=true', () => {
 
     // Step 2: Create layer with bootstrapOnStart='force'
     const layer = createVaultResilienceLayer({
-      vaultSyncState: VaultSyncState,
-      vaultInstruction: VaultInstruction,
-      pageModel: makeEmptyPageModel(),
-      namespaceMapper: makeNamespaceMapper(),
+      ...layerDeps(),
       configManager: makeConfigManager('force'),
       createActivity: createActivity as Parameters<
         typeof createVaultResilienceLayer
@@ -757,11 +702,9 @@ describe('Scenario (f): force bootstrap → forceWarningActive=true', () => {
     // Step 5: forceWarningActive must be true (lastTriggerSource === 'env-force')
     expect(finalStatus.forceWarningActive).toBe(true);
 
-    // Step 6: A reset-all instruction must have been emitted during force wipe
-    const resetAllInstruction = await VaultInstruction.findOne({
-      op: 'reset-all',
-    }).lean();
-    expect(resetAllInstruction).not.toBeNull();
+    // Step 6: The force run rebuilt the vault through one rebuild instruction
+    const ops = (await VaultInstruction.find({}).lean()).map((i) => i.op);
+    expect(ops).toEqual(['rebuild']);
 
     // Step 7: vault.resilience.force-warning-active audit event must be present
     expect(auditEvents).toContain('vault.resilience.force-warning-active');
@@ -773,10 +716,7 @@ describe('Scenario (f): force bootstrap → forceWarningActive=true', () => {
     await runVaultSyncStateMigration();
 
     const layer = createVaultResilienceLayer({
-      vaultSyncState: VaultSyncState,
-      vaultInstruction: VaultInstruction,
-      pageModel: makeEmptyPageModel(),
-      namespaceMapper: makeNamespaceMapper(),
+      ...layerDeps(),
       configManager: makeConfigManager('force'),
     });
 
@@ -792,175 +732,123 @@ describe('Scenario (f): force bootstrap → forceWarningActive=true', () => {
     expect(status2.forceWarningActive).toBe(true);
     expect(status1.lastTriggerSource).toBe('env-force');
   });
-
-  it('force bootstrap on existing vault_instructions seeds reset-all before any upserts', async () => {
-    // Step 1: Migration
-    await runVaultSyncStateMigration();
-
-    // Step 2: Seed a pre-existing instruction to verify wipe happens
-    await mongoose.connection.collection('vault_instructions').insertOne({
-      op: 'bulk-upsert',
-      payload: { namespace: 'old-ns', entries: [] },
-      issuedAt: new Date(Date.now() - 10_000),
-    });
-
-    const layer = createVaultResilienceLayer({
-      vaultSyncState: VaultSyncState,
-      vaultInstruction: VaultInstruction,
-      pageModel: makeEmptyPageModel(),
-      namespaceMapper: makeNamespaceMapper(),
-      configManager: makeConfigManager('force'),
-    });
-
-    // Step 3: Force bootstrap (direct call for reliable ordering assertions)
-    await layer.bootstrap({ triggerSource: 'env-force' });
-    await layer.stop();
-
-    // Step 4: reset-all instruction must be present
-    const resetAllInstruction = await VaultInstruction.findOne({
-      op: 'reset-all',
-    }).lean();
-    expect(resetAllInstruction).not.toBeNull();
-
-    // Step 5: State must be done
-    const doc = await VaultSyncState.findOne({ _id: 'singleton' }).lean();
-    expect(doc?.bootstrapState).toBe('done');
-    expect(doc?.bootstrapLastTriggerSource).toBe('env-force');
-  });
 });
 
 // ---------------------------------------------------------------------------
-// Instruction ordering: reset-all appears before bulk-upsert (force trigger)
+// A vault-manager that never records the run
 // ---------------------------------------------------------------------------
 
-describe('instruction ordering', () => {
-  it('reset-all instruction is issued before any bulk-upsert instructions on force trigger', async () => {
+describe('a rebuild instruction vault-manager abandons without a run', () => {
+  it('ends the bootstrap failed instead of waiting forever', async () => {
     await runVaultSyncStateMigration();
-
     const layer = createVaultResilienceLayer({
-      vaultSyncState: VaultSyncState,
-      vaultInstruction: VaultInstruction,
-      pageModel: makeEmptyPageModel(),
-      namespaceMapper: makeNamespaceMapper(),
-      configManager: makeConfigManager('force'),
-    });
-
-    // Use env-force directly to ensure reset-all is emitted
-    await layer.bootstrap({ triggerSource: 'env-force' });
-    await layer.stop();
-
-    const instructions = await VaultInstruction.find({})
-      .sort({ issuedAt: 1 })
-      .lean();
-    const ops = instructions.map((i) => i.op);
-
-    // reset-all must be present when using env-force
-    expect(ops).toContain('reset-all');
-
-    const resetIdx = ops.indexOf('reset-all');
-    const bulkIdx = ops.indexOf('bulk-upsert');
-
-    // If bulk-upsert exists, it must come after reset-all
-    if (bulkIdx >= 0) {
-      expect(resetIdx).toBeLessThan(bulkIdx);
-    }
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Drift sweep: repairs go through the rename gate in the assembled layer
-// ---------------------------------------------------------------------------
-
-describe('drift sweep in the assembled layer', () => {
-  const WORKER_ID = process.env.VITEST_WORKER_ID ?? '1';
-  const P = `/resilience-flow-drift-${WORKER_ID}`;
-  const NAMESPACE = 'public';
-
-  let Page: PageModel;
-
-  beforeAll(async () => {
-    await getInstance();
-    Page = mongoose.model<PageDocument, PageModel>('Page');
-  });
-
-  afterEach(async () => {
-    const prefix = new RegExp(`^${P}(/|$)`);
-    await PageOperation.deleteMany({ fromPath: prefix });
-    await Page.deleteMany({ path: prefix });
-  });
-
-  const createPage = async (path: string): Promise<string> => {
-    const page = await Page.create({
-      path,
-      grant: PageGrant.GRANT_PUBLIC,
-      revision: new Types.ObjectId(),
-    });
-    return page._id.toString();
-  };
-
-  const upsertedPageIds = async (): Promise<string[]> => {
-    const instructions = await VaultInstruction.find({
-      op: 'bulk-upsert',
-      'payload.namespace': NAMESPACE,
-    }).lean();
-    return instructions.flatMap((instruction) =>
-      (instruction.payload.entries ?? []).map((entry) => entry.pageId),
-    );
-  };
-
-  it('writes a page held by a stopped rename and removes it from the rename', async () => {
-    // The watermark is ahead of the page, as after a grant-only change.
-    await VaultSyncState.create({
-      _id: 'singleton',
-      bootstrapState: 'done',
-      driftLastWatermark: new Date(Date.now() + 60 * 60 * 1000),
-    });
-    const stuckPageId = await createPage(`${P}/to/child`);
-    const otherHeldId = new Types.ObjectId();
-    const rename = await PageOperation.create({
-      actionType: PageActionType.Rename,
-      actionStage: PageActionStage.Sub,
-      fromPath: `${P}/from`,
-      toPath: `${P}/to`,
-      page: { _id: new Types.ObjectId(), path: `${P}/from` },
-      user: { _id: new Types.ObjectId() },
-      unprocessableExpiryDate: new Date(
-        Date.now() - RENAME_STUCK_GRACE_MS - 60 * 1000,
-      ),
-      changedPageIds: [new Types.ObjectId(stuckPageId), otherHeldId],
-    });
-
-    const layer = createVaultResilienceLayer({
-      vaultSyncState: VaultSyncState,
-      vaultInstruction: VaultInstruction,
-      pageModel: Page as unknown as Parameters<
-        typeof createVaultResilienceLayer
-      >[0]['pageModel'],
-      namespaceMapper: {
-        computePageNamespaces: () => ({ current: [NAMESPACE] }),
+      ...layerDeps(),
+      // Stands in for a vault-manager that does not know the op.
+      writeInstruction: async (instruction: Instruction) => {
+        await VaultInstruction.create({
+          op: instruction.op,
+          payload: instruction.payload,
+          issuedAt: new Date(),
+          abandonedAt: new Date(),
+        });
+        return true;
       },
-      configManager: makeConfigManager('false', {
-        'app:vaultDriftDetectionIntervalMs': 50,
-      }),
+      configManager: makeConfigManager('true'),
     });
-
-    const recordedIds = async (): Promise<string[] | undefined> => {
-      const recorded = await PageOperation.findById(rename._id).lean();
-      return recorded?.changedPageIds?.map((id) => id.toString());
-    };
 
     try {
-      await layer.initOnStartup();
-      await vi.waitFor(
-        async () => {
-          expect(await recordedIds()).toEqual([]);
-        },
-        { timeout: 3000, interval: 50 },
-      );
+      await layer.bootstrap({ triggerSource: 'env-true' });
     } finally {
       await layer.stop();
     }
 
-    expect(await upsertedPageIds()).toEqual([stuckPageId]);
+    const doc = await VaultSyncState.findOne({ _id: 'singleton' }).lean();
+    expect(doc?.bootstrapState).toBe('failed');
+    expect(doc?.bootstrapLastError).toContain('without recording its run');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Restart while waiting for the rebuild run (requirement 7.4)
+// ---------------------------------------------------------------------------
+
+describe('restart while waiting for the rebuild run', () => {
+  it.each([
+    'false',
+    'true',
+  ] as const)('with VAULT_BOOTSTRAP_ON_START=%s, keeps the wait through the startup migration and resumes it without a new instruction', async (env) => {
+    // The process that started the run died long ago; vault-manager goes on.
+    await mongoose.connection.collection('vault_sync_state').insertOne({
+      _id: 'singleton' as unknown as never,
+      bootstrapState: 'verifying',
+      bootstrapRunId: 'run-before-restart',
+      bootstrapInstanceId: 'crashed-instance',
+      bootstrapHeartbeatAt: new Date(0),
+      bootstrapRetryAttempts: 0,
+      bootstrapRetryAborted: false,
+    });
+    await recordRun('run-before-restart', 'running');
+
+    await runVaultSyncStateMigration({ heartbeatStaleMs: 60_000 });
+    expect(
+      (await VaultSyncState.findOne({ _id: 'singleton' }).lean())
+        ?.bootstrapState,
+    ).toBe('verifying');
+
+    const layer = createVaultResilienceLayer({
+      ...layerDeps(),
+      configManager: makeConfigManager(env),
+    });
+    try {
+      await layer.initOnStartup();
+      await recordRun('run-before-restart', 'done');
+      await waitForBootstrapToSettle();
+    } finally {
+      await layer.stop();
+    }
+
+    const doc = await VaultSyncState.findOne({ _id: 'singleton' }).lean();
+    expect(doc?.bootstrapState).toBe('done');
+    expect(doc?.bootstrapRunId).toBe('run-before-restart');
+    expect(await VaultInstruction.countDocuments({})).toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Full reconcile scheduler in the assembled layer
+// ---------------------------------------------------------------------------
+
+describe('full reconcile scheduler in the assembled layer', () => {
+  it('writes a reconcile of the whole wiki once the bootstrap is done and none has run', async () => {
+    await VaultSyncState.create({
+      _id: 'singleton',
+      bootstrapState: 'done',
+    });
+    const layer = createVaultResilienceLayer({
+      ...layerDeps(),
+      configManager: makeConfigManager('false', {
+        'app:vaultFullReconcileIntervalMs': 50,
+      }),
+    });
+
+    try {
+      await layer.initOnStartup();
+      await vi.waitFor(async () => {
+        expect(
+          await VaultInstruction.countDocuments({
+            op: 'reconcile',
+            'payload.scope.kind': 'all',
+          }),
+        ).toBe(1);
+      });
+    } finally {
+      await layer.stop();
+    }
+
+    const [written] = await VaultInstruction.find({ op: 'reconcile' }).lean();
+    expect(written.payload).toMatchObject({
+      scope: { kind: 'all' },
+      maxPages: null,
+    });
   });
 });

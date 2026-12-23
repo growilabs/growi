@@ -8,9 +8,12 @@ GROWI Vault Manager Official docker image
 Supported tags and respective Dockerfile links
 ------------------------------------------------
 
-* [`1.2.0`, `1.2`, `1`, `latest` (Dockerfile)](https://github.com/growilabs/growi/blob/vault-manager/v1.2.0/apps/growi-vault-manager/docker/Dockerfile)
+* [`2.0.0`, `2.0`, `2`, `latest` (Dockerfile)](https://github.com/growilabs/growi/blob/vault-manager/v2.0.0/apps/growi-vault-manager/docker/Dockerfile)
+* [`1.2.0`, `1.2`, `1` (Dockerfile)](https://github.com/growilabs/growi/blob/vault-manager/v1.2.0/apps/growi-vault-manager/docker/Dockerfile)
 * [`1.1.0`, `1.1` (Dockerfile)](https://github.com/growilabs/growi/blob/vault-manager/v1.1.0/apps/growi-vault-manager/docker/Dockerfile)
 * [`1.0.0`, `1.0` (Dockerfile)](https://github.com/growilabs/growi/blob/vault-manager/v1.0.0/apps/growi-vault-manager/docker/Dockerfile)
+
+Use `2.x` with GROWI v8.1 or later, and `1.x` with GROWI v8.0. Paired with GROWI v8.0, `2.x` refuses GROWI's internal requests with a 409 that says which versions to use. After upgrading to `2.x`, rebuild the Vault from the GROWI admin page; clones are refused until then.
 
 
 What is GROWI Vault?
@@ -124,8 +127,17 @@ logs, and use a value that cannot be guessed.
 
 ### Health check
 
-`GET /health` returns `200 {"status":"ok"}` once MongoDB is connected and the
-bare repository is accessible, and `503` with the failing check otherwise. It
+`GET /health` returns `200` once MongoDB is connected and the bare repository
+is accessible, and `503` with the failing check otherwise. The 200 body is
+
+```json
+{ "status": "ok", "formatVersion": 1, "formatState": "ready", "applyRetry": null }
+```
+
+`formatState` is `rebuild-required` until the vault content matches
+`formatVersion`, and `applyRetry` describes an instruction that keeps failing
+(`status` stays `ok` while it is retried): its op, attempt count and start time.
+The failure message is shown in GROWI's Vault admin page only. It
 requires no credentials, so it can be used as a Kubernetes liveness probe.
 
 
