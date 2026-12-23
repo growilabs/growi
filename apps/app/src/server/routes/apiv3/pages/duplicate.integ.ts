@@ -74,6 +74,16 @@ const fixturePathPattern = new RegExp(
   `^${escapeStringForMongoRegex(FIXTURE_ROOT)}(/|$)`,
 );
 
+// Pages under the requester's user home, for the security:disableUserPages cases.
+// A write under it also creates the empty /user ancestor when it is missing, which
+// cleanup removes again (or puts its descendantCount back when it was there before).
+const USER_HOME = `/user/${REQUESTER_USERNAME}`;
+const userHomePathPattern = new RegExp(
+  `^${escapeStringForMongoRegex(USER_HOME)}(/|$)`,
+);
+const MISSING_OWNER_USER_PAGE =
+  '/user/duplicate-route-integ-missing-owner/page';
+
 describe('POST /duplicate', () => {
   let app: express.Application;
   let crowi: Crowi;
@@ -84,6 +94,7 @@ describe('POST /duplicate', () => {
   let rootDescendantCount: number;
   let isV5CompatibleInDbBefore: boolean | undefined;
   let disableUserPagesInDbBefore: boolean | undefined;
+  let userTopPageDescendantCount: number | null;
 
   const waitForPageOperationToSettle = async (
     fromPath: string,
@@ -138,18 +149,35 @@ describe('POST /duplicate', () => {
 
   const removeFixtures = async (): Promise<void> => {
     const { Page } = crowi.models;
+    const fixturePathCondition = {
+      $or: [{ path: fixturePathPattern }, { path: userHomePathPattern }],
+    };
     const fixturePageIds = (
-      await Page.find({ path: fixturePathPattern }, { _id: 1 })
+      await Page.find(fixturePathCondition, { _id: 1 })
     ).map((page) => page._id.toString());
 
     await PageOperation.deleteMany({
-      $or: [{ fromPath: fixturePathPattern }, { toPath: fixturePathPattern }],
+      $or: [
+        { fromPath: fixturePathPattern },
+        { toPath: fixturePathPattern },
+        { fromPath: userHomePathPattern },
+        { toPath: userHomePathPattern },
+      ],
     });
     await Subscription.deleteMany({ target: { $in: fixturePageIds } });
     await prisma.revisions.deleteMany({
       where: { pageId: { in: fixturePageIds } },
     });
-    await Page.deleteMany({ path: fixturePathPattern });
+    await Page.deleteMany(fixturePathCondition);
+
+    if (userTopPageDescendantCount === null) {
+      await Page.deleteMany({ path: '/user' });
+    } else if (userTopPageDescendantCount != null) {
+      await Page.updateOne(
+        { path: '/user' },
+        { $set: { descendantCount: userTopPageDescendantCount } },
+      );
+    }
 
     if (rootDescendantCount != null) {
       await Page.updateOne(
@@ -227,6 +255,8 @@ describe('POST /duplicate', () => {
     await removeFixtures();
     rootDescendantCount =
       (await Page.findById(rootPage._id))?.descendantCount ?? 0;
+    userTopPageDescendantCount =
+      (await Page.findOne({ path: '/user' }))?.descendantCount ?? null;
   }, 120_000);
 
   beforeEach(async () => {
@@ -467,5 +497,156 @@ describe('POST /duplicate', () => {
     } finally {
       duplicateSpy.mockRestore();
     }
+  });
+  describe('to a user page path', () => {
+    const setUserPagesDisabled = (value: boolean) =>
+      crowi.configManager.updateConfig('security:disableUserPages', value);
+
+    const expectUserPagesDisabledAnswer = (response: request.Response) => {
+      expect(response.status).toBe(400);
+      expect(response.body.errors).toEqual([
+        expect.objectContaining({ message: 'User pages are disabled' }),
+      ]);
+    };
+
+    // Fixtures under /user are created with the setting off; each test turns it
+    // on afterwards when it needs to.
+    beforeEach(async () => {
+      await setUserPagesDisabled(false);
+    });
+
+    it('refuses a free destination under /user while user pages are disabled', async () => {
+      const sourcePage = await createPage(
+        ACCESSIBLE_SOURCE,
+        SOURCE_BODY,
+        requester,
+      );
+      await setUserPagesDisabled(true);
+
+      const response = await postDuplicate(
+        sourcePage._id.toString(),
+        `${USER_HOME}/duplicated`,
+      );
+
+      expectUserPagesDisabledAnswer(response);
+      expect(
+        await crowi.models.Page.exists({ path: `${USER_HOME}/duplicated` }),
+      ).toBeNull();
+    });
+
+    it('answers that user pages are disabled before checking whether the destination is taken', async () => {
+      const sourcePage = await createPage(
+        ACCESSIBLE_SOURCE,
+        SOURCE_BODY,
+        requester,
+      );
+      await createPage(`${USER_HOME}/taken`, SOURCE_BODY, requester);
+      await setUserPagesDisabled(true);
+
+      const response = await postDuplicate(
+        sourcePage._id.toString(),
+        `${USER_HOME}/taken`,
+      );
+
+      expectUserPagesDisabledAnswer(response);
+    });
+
+    it('answers that user pages are disabled under a user home whose owner does not exist', async () => {
+      const sourcePage = await createPage(
+        ACCESSIBLE_SOURCE,
+        SOURCE_BODY,
+        requester,
+      );
+      await setUserPagesDisabled(true);
+
+      const response = await postDuplicate(
+        sourcePage._id.toString(),
+        MISSING_OWNER_USER_PAGE,
+      );
+
+      expectUserPagesDisabledAnswer(response);
+    });
+
+    it('returns 404 for a source under /user while user pages are disabled', async () => {
+      const sourcePage = await createPage(
+        `${USER_HOME}/source`,
+        SOURCE_BODY,
+        requester,
+      );
+      await setUserPagesDisabled(true);
+
+      const response = await postDuplicate(
+        sourcePage._id.toString(),
+        SUCCESS_DESTINATION,
+      );
+
+      expect(response.status).toBe(404);
+      expect(response.body.errors).toEqual([
+        expect.objectContaining({ code: 'notfound_or_forbidden' }),
+      ]);
+      expect(
+        await crowi.models.Page.exists({ path: SUCCESS_DESTINATION }),
+      ).toBeNull();
+    });
+
+    it('duplicates to a free destination under /user while user pages are enabled', async () => {
+      const sourcePage = await createPage(
+        ACCESSIBLE_SOURCE,
+        SOURCE_BODY,
+        requester,
+      );
+
+      const response = await postDuplicate(
+        sourcePage._id.toString(),
+        `${USER_HOME}/duplicated`,
+      );
+
+      expect(response.status).toBe(200);
+      expect(response.body.page.path).toBe(`${USER_HOME}/duplicated`);
+      await waitForPageOperationToSettle(`${USER_HOME}/duplicated`);
+    });
+
+    it('returns 409 for a taken destination under /user while user pages are enabled', async () => {
+      const sourcePage = await createPage(
+        ACCESSIBLE_SOURCE,
+        SOURCE_BODY,
+        requester,
+      );
+      await createPage(`${USER_HOME}/taken`, SOURCE_BODY, requester);
+
+      const response = await postDuplicate(
+        sourcePage._id.toString(),
+        `${USER_HOME}/taken`,
+      );
+
+      expect(response.status).toBe(409);
+      expect(response.body.errors).toEqual([
+        expect.objectContaining({ code: 'already_exists' }),
+      ]);
+    });
+
+    it('refuses a destination under a user home whose owner does not exist while user pages are enabled', async () => {
+      const sourcePage = await createPage(
+        ACCESSIBLE_SOURCE,
+        SOURCE_BODY,
+        requester,
+      );
+
+      const response = await postDuplicate(
+        sourcePage._id.toString(),
+        MISSING_OWNER_USER_PAGE,
+      );
+
+      expect(response.status).toBe(400);
+      expect(response.body.errors).toEqual([
+        expect.objectContaining({
+          message:
+            "Unable to duplicate a page under a non-existent user's user page",
+        }),
+      ]);
+      expect(
+        await crowi.models.Page.exists({ path: MISSING_OWNER_USER_PAGE }),
+      ).toBeNull();
+    });
   });
 });

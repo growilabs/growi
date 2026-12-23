@@ -1,4 +1,5 @@
 import { type IUserHasId, PageGrant } from '@growi/core';
+import type { Document, WithId } from 'mongodb';
 import type { HydratedDocument, Model } from 'mongoose';
 import mongoose from 'mongoose';
 import { vi } from 'vitest';
@@ -7,6 +8,7 @@ import { getInstance } from '^/test/setup/crowi';
 
 import type Crowi from '~/server/crowi';
 import type { PageDocument, PageModel } from '~/server/models/page';
+import { configManager } from '~/server/service/config-manager';
 import { prisma } from '~/utils/prisma';
 
 import { setup } from './tag';
@@ -117,5 +119,134 @@ describe('tags.update', () => {
     expect(await latestBodyOf(attackerPage._id.toString())).toBe(
       'attacker body',
     );
+  });
+
+  describe('on /user itself while security:disableUserPages is toggled', () => {
+    const USERS_TOP_BODY = 'USERS-TOP-BODY';
+    let owner: HydratedDocument<IUserHasId>;
+    let usersTopId: string;
+    let usersTopCreatedHere = false;
+    // The raw document, so afterAll restores it as it was, absent fields included.
+    let usersTopOriginal: WithId<Document> | null = null;
+    let usersTopOriginalTags: string[] = [];
+    let secretPageId: string;
+
+    // The error names nothing page-specific, so whole answers can be compared.
+    const updateTagsOf = async (pageId: string, tags: string[]) =>
+      callUpdate(owner, {
+        pageId,
+        tags,
+        revisionId: (await latestRevisionOf(pageId))?.id,
+      });
+
+    const setUserPagesDisabled = (value: boolean) =>
+      configManager.updateConfigs({ 'security:disableUserPages': value });
+
+    beforeAll(async () => {
+      owner = await findOrCreateUser('tagUpdateUsersTopOwner');
+      const secretOwner = await findOrCreateUser(
+        'tagUpdateUsersTopSecretOwner',
+      );
+      secretPageId = (
+        await createPage(
+          '/tag-update-users-top-secret',
+          'secret',
+          secretOwner,
+          {
+            grant: PageGrant.GRANT_OWNER,
+          },
+        )
+      )._id.toString();
+
+      // `/user` may already exist in this worker's database, often as an
+      // empty parent another file left behind. Reuse it, made public and
+      // non-empty until afterAll.
+      usersTopOriginal = await Page.collection.findOne({ path: '/user' });
+      if (usersTopOriginal != null) {
+        usersTopId = usersTopOriginal._id.toString();
+        usersTopOriginalTags =
+          await prisma.pagetagrelations.listTagNamesByPage(usersTopId);
+      } else {
+        usersTopId = (
+          await Page.create({
+            path: '/user',
+            grant: PageGrant.GRANT_PUBLIC,
+            creator: owner._id,
+            lastUpdateUser: owner._id,
+          })
+        )._id.toString();
+        usersTopCreatedHere = true;
+      }
+      const revision = await prisma.revisions.create({
+        data: {
+          pageId: usersTopId,
+          body: USERS_TOP_BODY,
+          format: 'markdown',
+          authorId: owner._id.toString(),
+        },
+      });
+      await Page.updateOne(
+        { _id: usersTopId },
+        {
+          $set: {
+            isEmpty: false,
+            grant: PageGrant.GRANT_PUBLIC,
+            revision: revision.id,
+          },
+        },
+      );
+    });
+
+    afterEach(async () => {
+      await configManager.updateConfigs(
+        { 'security:disableUserPages': undefined },
+        { removeIfUndefined: true },
+      );
+    });
+
+    afterAll(async () => {
+      await prisma.pagetagrelations.updatePageTags(
+        usersTopId,
+        usersTopOriginalTags,
+      );
+      await prisma.revisions.deleteMany({
+        where: { pageId: usersTopId, body: USERS_TOP_BODY },
+      });
+      if (usersTopCreatedHere) {
+        await Page.deleteOne({ _id: usersTopId });
+      } else if (usersTopOriginal != null) {
+        await Page.collection.replaceOne(
+          { _id: usersTopOriginal._id },
+          usersTopOriginal,
+        );
+      }
+    });
+
+    it('answers its tag update exactly as for a page the user cannot view, and keeps its tags, while the setting is on', async () => {
+      await setUserPagesDisabled(true);
+      const tagsBefore =
+        await prisma.pagetagrelations.listTagNamesByPage(usersTopId);
+
+      const usersTopResponse = await updateTagsOf(usersTopId, ['hidden-tag']);
+      const secretResponse = await updateTagsOf(secretPageId, ['hidden-tag']);
+
+      expect(secretResponse).toContain('"ok":false');
+      expect(usersTopResponse).toBe(secretResponse);
+      expect(
+        await prisma.pagetagrelations.listTagNamesByPage(usersTopId),
+      ).toEqual(tagsBefore);
+    });
+
+    it('updates its tags again once the setting is turned back off', async () => {
+      await setUserPagesDisabled(true);
+      await setUserPagesDisabled(false);
+
+      const response = await updateTagsOf(usersTopId, ['users-top-tag']);
+
+      expect(response).toContain('"ok":true');
+      expect(
+        await prisma.pagetagrelations.listTagNamesByPage(usersTopId),
+      ).toEqual(['users-top-tag']);
+    });
   });
 });

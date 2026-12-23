@@ -1,12 +1,10 @@
 import { allOrigin } from '@growi/core';
-import type { IPage, IUser, IUserHasId } from '@growi/core/dist/interfaces';
+import type { IPage, IUserHasId } from '@growi/core/dist/interfaces';
 import { SCOPE } from '@growi/core/dist/interfaces';
 import { ErrorV3 } from '@growi/core/dist/models';
 import {
   isCreatablePage,
-  isUserPage,
   isUsersHomepage,
-  isUsersTopPage,
 } from '@growi/core/dist/utils/page-path-utils';
 import {
   attachTitleHeader,
@@ -32,6 +30,7 @@ import {
 } from '~/server/models/serializers';
 import { configManager } from '~/server/service/config-manager';
 import { getTranslation } from '~/server/service/i18next';
+import { findUserPageWriteRefusal } from '~/server/service/page/user-page-write-guard';
 import { runAfterHumanCreate } from '~/server/service/page-save';
 import loggerFactory from '~/utils/logger';
 import { prisma } from '~/utils/prisma';
@@ -116,9 +115,6 @@ interface CreatePageRequest
 
 export const createPageHandlersFactory = (crowi: Crowi): RequestHandler[] => {
   const Page = mongoose.model<IPage, PageModel>('Page');
-  const User = mongoose.model<IUser, { isExistUserByUserPagePath: any }>(
-    'User',
-  );
 
   const loginRequiredStrictly = loginRequiredFactory(crowi);
 
@@ -272,23 +268,14 @@ export const createPageHandlersFactory = (crowi: Crowi): RequestHandler[] => {
         );
       }
 
-      const disableUserPages = configManager.getConfig(
-        'security:disableUserPages',
-      );
-      if (
-        disableUserPages &&
-        (isUsersTopPage(pathToCreate) || isUserPage(pathToCreate))
-      ) {
+      const refusal = await findUserPageWriteRefusal(pathToCreate);
+      if (refusal === 'user-pages-disabled') {
         return res.apiv3Err('User pages are disabled');
       }
-
-      if (isUserPage(pathToCreate)) {
-        const isExistUser = await User.isExistUserByUserPagePath(pathToCreate);
-        if (!isExistUser) {
-          return res.apiv3Err(
-            "Unable to create a page under a non-existent user's user page",
-          );
-        }
+      if (refusal === 'user-home-owner-missing') {
+        return res.apiv3Err(
+          "Unable to create a page under a non-existent user's user page",
+        );
       }
 
       const { body, tags } = await determineBodyAndTags(

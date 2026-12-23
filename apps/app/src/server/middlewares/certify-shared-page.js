@@ -2,6 +2,8 @@ import { configManager } from '~/server/service/config-manager';
 import loggerFactory from '~/utils/logger';
 import { prisma } from '~/utils/prisma';
 
+import { isShareLinkToDisabledUserPage } from './is-share-link-to-disabled-user-page';
+
 const logger = loggerFactory('growi:middleware:certify-shared-page');
 
 /** @param {import('~/server/crowi').default} crowi Crowi instance */
@@ -55,6 +57,10 @@ export const setup = (crowi) => {
 
     // check sharelink enabled
     if (sharelink == null || sharelink.isExpired()) {
+      return next();
+    }
+
+    if (await isShareLinkToDisabledUserPage(sharelink.relatedPageId)) {
       return next();
     }
 

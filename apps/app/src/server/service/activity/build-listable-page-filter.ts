@@ -6,6 +6,10 @@ import { generateGrantCondition } from '~/server/models/page';
 import UserGroupRelation from '~/server/models/user-group-relation';
 import { configManager } from '~/server/service/config-manager';
 import {
+  areUserPagesDisabled,
+  EXCLUDE_USER_PAGES,
+} from '~/server/service/page/is-disabled-user-page-path';
+import {
   type RawPageFilter,
   toRawFilter,
 } from '~/server/util/prisma-raw-normalize';
@@ -33,8 +37,8 @@ const EXCLUDE_EMPTY = {
 
 /**
  * Builds the filter matching the pages the existing page lists show to the
- * viewer (trashed, WIP and empty pages excluded), in the form `findRaw` /
- * `aggregateRaw` accept.
+ * viewer (trashed, WIP and empty pages excluded, and user pages while the admin
+ * setting hides them), in the form `findRaw` / `aggregateRaw` accept.
  */
 export const buildListablePageFilter = async (
   viewer: IUserHasId,
@@ -64,6 +68,12 @@ export const buildListablePageFilter = async (
   );
 
   return toRawFilter({
-    $and: [grantCondition, EXCLUDE_TRASHED, EXCLUDE_WIP, EXCLUDE_EMPTY],
+    $and: [
+      grantCondition,
+      EXCLUDE_TRASHED,
+      EXCLUDE_WIP,
+      EXCLUDE_EMPTY,
+      ...(areUserPagesDisabled() ? [EXCLUDE_USER_PAGES] : []),
+    ],
   });
 };

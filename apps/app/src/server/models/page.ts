@@ -30,6 +30,10 @@ import type {
   IPagePathWithDescendantCount,
 } from '~/interfaces/page';
 import type { ObjectIdLike } from '~/server/interfaces/mongoose-utils';
+import {
+  areUserPagesDisabled,
+  EXCLUDE_USER_PAGES,
+} from '~/server/service/page/is-disabled-user-page-path';
 import { prisma } from '~/utils/prisma';
 
 import loggerFactory from '../../utils/logger';
@@ -98,7 +102,6 @@ export type FindRecentUpdatedPagesOption = {
   desc: number;
   hideRestrictedByOwner: boolean;
   hideRestrictedByGroup: boolean;
-  disableUserPages: boolean;
 };
 
 export type CreateMethod = (
@@ -453,18 +456,11 @@ export class PageQueryBuilder {
     return this;
   }
 
-  addConditionToListByNotMatchPathAndChildren(str: string): PageQueryBuilder {
-    const path = normalizePath(str);
-
-    if (isTopPage(path)) {
-      return this;
+  /** Leave out the user pages while the admin setting hides them. */
+  addConditionToExcludeDisabledUserPages(): PageQueryBuilder {
+    if (areUserPagesDisabled()) {
+      this.query = this.query.and(EXCLUDE_USER_PAGES);
     }
-
-    const startsPattern = escapeStringForMongoRegex(path);
-
-    this.query = this.query.and({
-      path: { $not: new RegExp(`^${startsPattern}(/|$)`) },
-    });
 
     return this;
   }
@@ -567,7 +563,8 @@ export class PageQueryBuilder {
       showPagesRestrictedByOwner,
       showPagesRestrictedByGroup,
     );
-    return this;
+
+    return this.addConditionToExcludeDisabledUserPages();
   }
 
   addConditionToFilteringByViewer(
@@ -721,19 +718,8 @@ const findByIdAndViewer: FindByPathAndViewerMethod = async function (
   includeEmpty = false,
 ) {
   const baseQuery = this.findOne({ _id: id });
-
-  const relatedUserGroups =
-    user != null && userGroups == null
-      ? [
-          ...(await UserGroupRelation.findAllUserGroupIdsRelatedToUser(user)),
-          ...(await ExternalUserGroupRelation.findAllUserGroupIdsRelatedToUser(
-            user,
-          )),
-        ]
-      : userGroups;
-
   const queryBuilder = new this.PageQueryBuilder(baseQuery, includeEmpty);
-  queryBuilder.addConditionToFilteringByViewer(user, relatedUserGroups, true);
+  await queryBuilder.addViewerCondition(user, userGroups, true);
 
   return queryBuilder.query.exec();
 };
@@ -747,19 +733,8 @@ const countByIdAndViewer: CountByPathAndViewerMethod = async function (
   includeEmpty = false,
 ) {
   const baseQuery = this.countDocuments({ _id: id });
-
-  const relatedUserGroups =
-    user != null && userGroups == null
-      ? [
-          ...(await UserGroupRelation.findAllUserGroupIdsRelatedToUser(user)),
-          ...(await ExternalUserGroupRelation.findAllUserGroupIdsRelatedToUser(
-            user,
-          )),
-        ]
-      : userGroups;
-
   const queryBuilder = new this.PageQueryBuilder(baseQuery, includeEmpty);
-  queryBuilder.addConditionToFilteringByViewer(user, relatedUserGroups, true);
+  await queryBuilder.addViewerCondition(user, userGroups, true);
 
   return queryBuilder.query.exec();
 };
@@ -961,10 +936,6 @@ schema.statics.findRecentUpdatedPages = async function (
 
   const baseQuery = this.find({});
   const queryBuilder = new PageQueryBuilder(baseQuery, includeEmpty);
-
-  if (options.disableUserPages) {
-    queryBuilder.addConditionToListByNotMatchPathAndChildren('/user');
-  }
 
   if (!options.includeTrashed) {
     queryBuilder.addConditionToExcludeTrashed();

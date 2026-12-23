@@ -44,7 +44,7 @@ export const createCreateHandler = (
   },
 
   async execute(op, ctx): Promise<OperationOutcome> {
-    if ((await findUserPageWriteRefusal({ newPath: op.path })) != null) {
+    if ((await findUserPageWriteRefusal(op.path)) != null) {
       return { status: 'failed', reason: 'target-unavailable' };
     }
     const Page = pageModel();

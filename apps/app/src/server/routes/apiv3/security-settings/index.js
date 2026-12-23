@@ -14,6 +14,10 @@ import adminRequiredFactory from '~/server/middlewares/admin-required';
 import { apiV3FormValidator } from '~/server/middlewares/apiv3-form-validator';
 import loginRequiredFactory from '~/server/middlewares/login-required';
 import { configManager } from '~/server/service/config-manager';
+import {
+  areUserPagesDisabled,
+  USER_PAGES_WHERE,
+} from '~/server/service/page/is-disabled-user-page-path';
 import { isValidWhitelistEntry } from '~/utils/email-whitelist';
 import loggerFactory from '~/utils/logger';
 import {
@@ -1203,6 +1207,9 @@ export const setup = (crowi) => {
         const paginateResult = await prisma.sharelinks.paginate({
           offset: (page - 1) * limit,
           limit,
+          where: areUserPagesDisabled()
+            ? { NOT: { relatedPage: { is: USER_PAGES_WHERE } } }
+            : undefined,
           include: {
             relatedPage: {
               select: {

@@ -14,26 +14,18 @@ type UserModelWithHomeLookup = Model<IUser> & {
 };
 
 /**
- * The user-page rules the human page routes apply before a write:
- * - `existingPath`: a page written in place or moved away; refused while user
- *   pages are disabled (update-page, duplicate's source)
- * - `newPath`: a path a page is created at or moved to; refused while user pages
- *   are disabled, and under a user home whose owner does not exist (create-page,
- *   duplicate's destination). The rename route checks only the owner.
- * The routes still inline these checks; keep both in step.
+ * The user-page rules for a path a page is about to be created at or moved to:
+ * refused while user pages are disabled, and under a user home whose owner does
+ * not exist. Slack create acts only on `'user-pages-disabled'`. An existing page
+ * needs no such check: the viewer-filtered lookups hide it.
  */
-export const findUserPageWriteRefusal = async (paths: {
-  readonly existingPath?: string;
-  readonly newPath?: string;
-}): Promise<UserPageWriteRefusal | null> => {
-  const { existingPath, newPath } = paths;
-  const touched = [existingPath, newPath].filter(
-    (path): path is string => path != null,
-  );
-  if (touched.some(isDisabledUserPagePath)) {
+export const findUserPageWriteRefusal = async (
+  newPath: string,
+): Promise<UserPageWriteRefusal | null> => {
+  if (isDisabledUserPagePath(newPath)) {
     return 'user-pages-disabled';
   }
-  if (newPath != null && isUserPage(newPath)) {
+  if (isUserPage(newPath)) {
     const User = mongoose.model<IUser, UserModelWithHomeLookup>('User');
     if (!(await User.isExistUserByUserPagePath(newPath))) {
       return 'user-home-owner-missing';
