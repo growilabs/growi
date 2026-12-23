@@ -101,6 +101,92 @@ function parseQuery(query: express.Request['query']): ParsedQuery {
 }
 
 /**
+ * @openapi
+ *
+ *  /search/attachments:
+ *    get:
+ *      tags: [Search]
+ *      summary: /search/attachments
+ *      description: |
+ *        Resolves the attachment hits of pages that a page search already
+ *        returned. Each id is re-checked against the requesting user and the
+ *        query's operators; ids the user cannot read, that the query
+ *        excludes, or that do not exist have no entry in the answer.
+ *      parameters:
+ *        - in: query
+ *          name: q
+ *          description: Keyword (an empty string is accepted)
+ *          schema:
+ *            type: string
+ *            example: quarterly report
+ *        - in: query
+ *          name: pageIds
+ *          required: true
+ *          description: Page ids, comma-separated and/or repeated (1 to 20 distinct ObjectIds)
+ *          schema:
+ *            type: array
+ *            items:
+ *              $ref: '#/components/schemas/ObjectId'
+ *            minItems: 1
+ *            maxItems: 20
+ *          style: form
+ *          explode: false
+ *      responses:
+ *        200:
+ *          description: Attachment hits keyed by page id
+ *          content:
+ *            application/json:
+ *              schema:
+ *                type: object
+ *                required: [enrichments]
+ *                properties:
+ *                  enrichments:
+ *                    type: object
+ *                    description: Keyed by page id
+ *                    additionalProperties:
+ *                      type: object
+ *                      properties:
+ *                        attachmentHits:
+ *                          type: array
+ *                          items:
+ *                            $ref: '#/components/schemas/AttachmentHit'
+ *        400:
+ *          description: Invalid query (code invalid_query or invalid_page_ids)
+ *          content:
+ *            application/json:
+ *              schema:
+ *                type: object
+ *                properties:
+ *                  errors:
+ *                    type: array
+ *                    items:
+ *                      $ref: '#/components/schemas/ErrorV3'
+ *        403:
+ *          description: Not logged in and guests may not read
+ *        500:
+ *          description: The permission check or the attachment search failed or timed out
+ *          content:
+ *            application/json:
+ *              schema:
+ *                type: object
+ *                properties:
+ *                  errors:
+ *                    type: array
+ *                    items:
+ *                      $ref: '#/components/schemas/ErrorV3'
+ *        503:
+ *          description: Attachment full-text search is disabled (code feature_disabled)
+ *          content:
+ *            application/json:
+ *              schema:
+ *                type: object
+ *                properties:
+ *                  errors:
+ *                    type: array
+ *                    items:
+ *                      $ref: '#/components/schemas/ErrorV3'
+ */
+/**
  * @param crowi         — supplies the search service and the guest-read setting, read per request
  * @param resolveViewer — resolves the requesting user and their groups
  */

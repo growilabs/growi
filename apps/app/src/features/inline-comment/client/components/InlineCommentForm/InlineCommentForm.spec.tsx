@@ -50,6 +50,7 @@ vi.mock('@growi/editor/dist/client/components/CodeMirrorEditorComment', () => ({
 
 const createMentionCompletionExtension = vi.hoisted(() => vi.fn(() => ({})));
 vi.mock('@growi/editor/dist/client/services', () => ({
+  createFloatingAutocompleteSettings: () => [],
   createMentionCompletionExtension,
   mentionDecorationSettings: {},
 }));

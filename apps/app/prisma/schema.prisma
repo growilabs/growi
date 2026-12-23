@@ -106,6 +106,42 @@ type ChangeproposalsApplyLease {
   expiresAt DateTime
 }
 
+type ChangeproposalairecordsOperationsPage {
+  id   String @db.ObjectId
+  path String
+}
+
+// One shape for edit / create / move; toDraftOperation maps it onto the DraftOperation union
+type ChangeproposalairecordsOperations {
+  key                 String
+  type                String
+  isAiSuggestion      Boolean
+  narrowerReadPageIds String[]                               @db.ObjectId
+  page                ChangeproposalairecordsOperationsPage?
+  baseRevisionId      String?                                @db.ObjectId
+  body                String?
+  path                String?
+  toPath              String?
+}
+
+type ChangeproposalairecordsBasedOn {
+  proposalId    String   @db.ObjectId
+  relation      String
+  operationKeys String[]
+}
+
+type ChangeproposalairecordsReadPages {
+  pageId String @db.ObjectId
+  path   String
+}
+
+type AichatreadledgersEntries {
+  pageId      String   @db.ObjectId
+  path        String
+  via         String
+  firstReadAt DateTime
+}
+
 type AuditlogbulkexportjobsFilters {
   users    String[]  @default([]) @db.ObjectId
   actions  String[]  @default([])
@@ -125,6 +161,11 @@ type PageoperationsPage {
   id   Json? @map("_id")
   /// Field referred in an index, but found no data to define the type.
   path Json?
+}
+
+type InappnotificationsettingsSubscribeRules {
+  name      String
+  isEnabled Boolean?
 }
 
 type PagesGrantedGroups {
@@ -166,6 +207,17 @@ model activities {
   @@index([snapshot.username], map: "snapshot.username_1")
   @@index([target, action], map: "target_1_action_1")
   @@index([createdAt], map: "createdAt_1")
+}
+
+model aichatreadledgers {
+  id           String                     @id @default(auto()) @map("_id") @db.ObjectId
+  v            Int                        @default(0) @map("__v")
+  threadId     String                     @unique(map: "threadId_1")
+  requester    String                     @db.ObjectId
+  isIncomplete Boolean                    @default(false)
+  entries      AichatreadledgersEntries[]
+  createdAt    DateTime                   @default(now())
+  updatedAt    DateTime                   @updatedAt
 }
 
 model aiusagelogs {
@@ -282,6 +334,37 @@ model auditlog_es_sync_status {
   id                String  @id @default(auto()) @map("_id") @db.ObjectId
   key               String  @unique
   hasUnsyncedEvents Boolean @default(false)
+}
+
+model changeproposalairecords {
+  id                       String                              @id @default(auto()) @map("_id") @db.ObjectId
+  v                        Int                                 @default(0) @map("__v")
+  requester                String                              @db.ObjectId
+  threadId                 String
+  threadDeletedAt          DateTime?
+  runId                    String
+  state                    String
+  proposalId               String?                             @db.ObjectId
+  summary                  String
+  modelLabel               String
+  holdReasons              String[]
+  operations               ChangeproposalairecordsOperations[]
+  readPages                ChangeproposalairecordsReadPages[]
+  aiSuggestedOperationKeys String[]
+  basedOn                  ChangeproposalairecordsBasedOn?
+  confirmLeaseUntil        DateTime?
+  expiresAt                DateTime?
+  createdAt                DateTime                            @default(now())
+  updatedAt                DateTime                            @updatedAt
+
+  // Unique + partial ({ proposalId: { $type: 'objectId' } }) in the migration
+  // 20261209120000-add-change-proposal-ai-indexes. Not @unique: `prisma db push`
+  // would build a plain unique index on which every record without proposalId collides.
+  @@index([proposalId], map: "proposalId_1")
+  @@index([runId], map: "runId_1")
+  @@index([threadId], map: "threadId_1")
+  // TTL (expireAfterSeconds: 0) in the same migration; Prisma cannot express that.
+  @@index([expiresAt], map: "expiresAt_1")
 }
 
 model changeproposals {
@@ -460,23 +543,39 @@ model growiplugins {
 
 model inappnotifications {
   id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  v           Int      @default(0) @map("__v")
   action      String
-  activities  String[]
+  // A scalar list, not a relation: a Prisma many-to-many on MongoDB needs a
+  // matching id list on `activities` too, which no writer would maintain.
+  // Activities are also removed by a TTL index outside Prisma,
+  // so ids that point at deleted activities are expected.
+  activities  String[] @db.ObjectId
   createdAt   DateTime @default(now())
-  snapshot    String
-  status      String
-  target      String   @db.ObjectId
+  // optional: targets without a snapshot (User, AuditLogBulkExportJob) have null
+  // or no field (legacy documents)
+  snapshot    String?
+  status      String   @default("UNOPENED")
+  // polymorphic: the collection `target` points at is selected by `targetModel`.
+  // optional: notifications of activities without a single target (e.g. empty
+  // trash) are stored with a null target.
+  target      String?  @db.ObjectId
   targetModel String
-  user        String   @db.ObjectId
+  userId      String   @map("user") @db.ObjectId
 
-  @@index([user], map: "user_1")
+  // optional: the list route already tolerates a since-removed user
+  user users? @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([userId], map: "user_1")
   @@index([status], map: "status_1")
   @@index([createdAt], map: "createdAt_1")
-  @@index([user, target, action, createdAt], map: "user_1_target_1_action_1_createdAt_1")
+  @@index([userId, target, action, createdAt], map: "user_1_target_1_action_1_createdAt_1")
 }
 
 model inappnotificationsettings {
-  id String @id @default(auto()) @map("_id") @db.ObjectId
+  id             String                                    @id @default(auto()) @map("_id") @db.ObjectId
+  v              Int                                       @default(0) @map("__v")
+  userId         String?                                   @db.ObjectId
+  subscribeRules InappnotificationsettingsSubscribeRules[]
 }
 
 model mastrarefreshedmodelcatalogs {
@@ -705,15 +804,15 @@ model passwordresetorders {
 }
 
 model revisions {
-  id            String   @id @default(auto()) @map("_id") @db.ObjectId
-  v             Int      @default(0) @map("__v")
-  authorId      String?  @map("author") @db.ObjectId
-  body          String
-  createdAt     DateTime @default(now())
-  hasDiffToPrev Boolean?
-  format        String   @default("markdown")
-  origin        String?
-  pageId        String   @db.ObjectId
+  id                   String   @id @default(auto()) @map("_id") @db.ObjectId
+  v                    Int      @default(0) @map("__v")
+  authorId             String?  @map("author") @db.ObjectId
+  body                 String
+  createdAt            DateTime @default(now())
+  hasDiffToPrev        Boolean?
+  format               String   @default("markdown")
+  origin               String?
+  pageId               String   @db.ObjectId
   proposalId           String?  @db.ObjectId
   proposalOperationKey String?
 
@@ -878,6 +977,7 @@ model users {
   bookmarkfolders        bookmarkfolders[]
   pagebulkexportjobs     pagebulkexportjobs[]
   auditlogbulkexportjobs auditlogbulkexportjobs[]
+  inappnotifications     inappnotifications[]
 
   @@index([name], map: "name_1")
   @@index([status], map: "status_1")

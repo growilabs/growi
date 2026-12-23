@@ -4,101 +4,58 @@ import { Schema } from 'mongoose';
 
 import { getOrCreateModel } from '~/server/util/mongoose-utils';
 
-// ---------------------------------------------------------------------------
-// TTL constant
-// ---------------------------------------------------------------------------
-
-/**
- * Retention period for vault_reconcile_log documents in seconds.
- * Default: 30 days.
- *
- * When config infrastructure for reconcile is wired in (task 3.3), this
- * constant can be replaced by a dynamic lookup. Until then, it is hardcoded
- * here so that it is easy to locate and update.
- */
+/** Retention period for vault_reconcile_log documents in seconds (30 days). */
 export const RECONCILE_LOG_TTL_SECONDS = 30 * 86400;
-
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
 
 /** The two target scope kinds that reconcile accepts. */
 export type ReconcileTargetType = 'page' | 'sub-tree';
 
-/**
- * Status of a single reconcile lifecycle record.
- *
- * Transitions (single direction):
- *   pending → running → completed | failed
- *   rejected is written directly (never passes through running)
- */
-export type ReconcileStatus =
-  | 'pending'
-  | 'running'
-  | 'completed'
-  | 'failed'
-  | 'rejected';
+/** Why a reconcile request was refused. */
+export type ReconcileRejectReason =
+  | 'invalid-target'
+  | 'bootstrap-not-done'
+  | 'page-count-exceeds-user-limit'
+  | 'page-count-exceeds-admin-limit'
+  | 'user-concurrency-limit'
+  | 'system-concurrency-limit'
+  | 'instruction-write-failed';
 
 /**
- * Plain interface for a vault_reconcile_log document.
+ * One acceptance record: who asked to reconcile what, and whether it was
+ * refused. The run's state and counts live in vault-manager's run record
+ * (`vault_reconcile_runs`), keyed by the same id.
  *
- * Note: `plannedPageCount` is intentionally absent from the schema.
- * It is a derived value: `(targetType === 'page') ? 1 : 1 + descendantCount`.
- * Callers should compute it on demand rather than persisting it.
+ * Documents written before this shape also carry status / processedCount /
+ * startedAt / completedAt / lastError; only the history reads them, for a run
+ * that has no run record.
  */
 export interface IVaultReconcileLog {
-  /** UUID v4 issued at submit time. External referenceable identifier. */
+  /**
+   * UUID issued at submit time. For an accepted request it is also the runId
+   * of its reconcile instruction. Kept under this name because of the unique
+   * index existing documents already have.
+   */
   reconcileId: string;
 
-  /** Time the reconcile request was received. Used as the TTL retention anchor. */
+  /** Time the request was received. Used as the TTL retention anchor. */
   triggeredAt: Date;
 
-  /** Who triggered this reconcile. */
   triggeredBy: {
-    /** ObjectId of the user who triggered the reconcile. */
     userId: mongoose.Types.ObjectId;
     /** Snapshot of the user's admin status at trigger time. */
     isAdmin: boolean;
   };
 
-  /** Whether the target is a single page or an entire sub-tree. */
   targetType: ReconcileTargetType;
 
   /** The page path (single page) or path prefix (sub-tree) being reconciled. */
   targetPath: string;
 
-  /**
-   * Raw `descendantCount` field read from the target page in the pages
-   * collection at accept time.
-   *
-   * Null when the target page could not be resolved (e.g. invalid-target or
-   * bootstrap-not-done reject that happens before the findOne).
-   *
-   * Derive plannedPageCount as:
-   *   (targetType === 'page') ? 1 : 1 + descendantCount
-   */
+  /** The target page's descendantCount at accept time; null only in old documents. */
   descendantCount: number | null;
 
-  /**
-   * Number of pages the orchestrator actually processed.
-   * Defaults to 0 and is updated on orchestrator completion.
-   */
-  processedCount: number;
-
-  /** Current lifecycle status of this reconcile record. */
-  status: ReconcileStatus;
-
-  /** Present only when status is 'rejected'. Describes why the request was rejected. */
-  rejectReason: string | null;
-
-  /** When the reconcile orchestrator started processing. Null until it transitions to running. */
-  startedAt: Date | null;
-
-  /** When the reconcile reached a terminal state (completed / failed / rejected). */
-  completedAt: Date | null;
-
-  /** Error message recorded when status is 'failed'. */
-  lastError: string | null;
+  /** Null when the request was accepted. */
+  rejectReason: ReconcileRejectReason | null;
 }
 
 export interface VaultReconcileLogDocument
@@ -108,10 +65,6 @@ export interface VaultReconcileLogDocument
 export interface VaultReconcileLogModel
   extends Model<VaultReconcileLogDocument> {}
 
-// ---------------------------------------------------------------------------
-// Sub-schema for triggeredBy
-// ---------------------------------------------------------------------------
-
 const triggeredBySchema = new Schema(
   {
     userId: { type: Schema.Types.ObjectId, required: true },
@@ -120,91 +73,37 @@ const triggeredBySchema = new Schema(
   { _id: false },
 );
 
-// ---------------------------------------------------------------------------
-// Main schema
-// ---------------------------------------------------------------------------
-
 const vaultReconcileLogSchema = new Schema<
   VaultReconcileLogDocument,
   VaultReconcileLogModel
 >(
   {
     reconcileId: { type: String, required: true },
-
     triggeredAt: { type: Date, required: true, default: () => new Date() },
-
     triggeredBy: { type: triggeredBySchema, required: true },
-
     targetType: {
       type: String,
       enum: ['page', 'sub-tree'] satisfies ReconcileTargetType[],
       required: true,
     },
-
     targetPath: { type: String, required: true },
-
-    /**
-     * descendantCount can be null for reject records where the target page
-     * was never resolved (invalid-target / bootstrap-not-done).
-     */
     descendantCount: { type: Number, default: null },
-
-    processedCount: { type: Number, required: true, default: 0 },
-
-    status: {
-      type: String,
-      enum: [
-        'pending',
-        'running',
-        'completed',
-        'failed',
-        'rejected',
-      ] satisfies ReconcileStatus[],
-      required: true,
-    },
-
     rejectReason: { type: String, default: null },
-
-    startedAt: { type: Date, default: null },
-
-    completedAt: { type: Date, default: null },
-
-    lastError: { type: String, default: null },
   },
   {
     collection: 'vault_reconcile_log',
-    // Disable automatic timestamps — triggeredAt / startedAt / completedAt are
-    // managed explicitly with domain-specific semantics.
     timestamps: false,
   },
 );
 
-// ---------------------------------------------------------------------------
-// Indexes
-// ---------------------------------------------------------------------------
-
-// 1. Unique index on reconcileId — used as the external referenceable key.
 vaultReconcileLogSchema.index({ reconcileId: 1 }, { unique: true });
 
-// 2. TTL index on triggeredAt — documents are automatically removed after
-//    RECONCILE_LOG_TTL_SECONDS. When config is wired in (task 3.3), replace
-//    the constant with a config lookup and re-create the index.
 vaultReconcileLogSchema.index(
   { triggeredAt: 1 },
   { expireAfterSeconds: RECONCILE_LOG_TTL_SECONDS },
 );
 
-// 3. Compound index: status + triggeredAt — supports history queries filtered
-//    by status ordered by recency.
-vaultReconcileLogSchema.index({ status: 1, triggeredAt: -1 });
-
-// 4. Compound index: triggeredBy.userId + triggeredAt — supports per-user
-//    history queries and the concurrency-check query pattern.
 vaultReconcileLogSchema.index({ 'triggeredBy.userId': 1, triggeredAt: -1 });
-
-// ---------------------------------------------------------------------------
-// Model
-// ---------------------------------------------------------------------------
 
 export const VaultReconcileLog = getOrCreateModel<
   VaultReconcileLogDocument,

@@ -42,6 +42,12 @@ vi.mock('~/server/models/obsolete-page', () => ({
   populateDataToShowRevision: mocks.populateDataToShowRevision,
 }));
 
+// The tool reads security:disableUserPages; user pages stay enabled here
+// (get-page-content-tool.integ.ts covers the setting).
+vi.mock('~/server/service/config-manager', () => ({
+  configManager: { getConfig: () => undefined },
+}));
+
 // Helper to construct a typed RequestContext used by the tool.
 const buildRequestContext = (): RequestContext<MastraRequestContextShape> =>
   new RequestContext<MastraRequestContextShape>();

@@ -3,13 +3,18 @@ import mongoose from 'mongoose';
 
 import { checkMongoConnection } from './preflight.js';
 import { Server } from './server.js';
+import { clearReportedRetry } from './services/instruction-retry-state.js';
+import { loadFormatState } from './services/vault-format-gate.js';
 import {
   createVaultInstructionWatcher,
   type VaultInstructionWatcherOptions,
 } from './services/vault-instruction-watcher.js';
 import { removeLegacyAnonymousView } from './services/vault-legacy-anonymous-view.js';
 import { getSchedulerInstance } from './services/vault-maintenance-scheduler-instance.js';
-import { init as initRepo } from './services/vault-repo-storage.js';
+import {
+  init as initRepo,
+  releaseObjectReader,
+} from './services/vault-repo-storage.js';
 import {
   installSparseFilters,
   PUBLISHED_SPARSE_FILTERS,
@@ -55,6 +60,10 @@ export async function startServer(
   // boots cannot leave a published object name unresolvable.
   await installSparseFilters(PUBLISHED_SPARSE_FILTERS);
 
+  // The format judgment gates the placement instructions, so it is read before the drain applies any.
+  await loadFormatState();
+  await clearReportedRetry();
+
   const watcher = createVaultInstructionWatcher(options.watcher);
   await watcher.start();
 
@@ -71,6 +80,7 @@ export async function startServer(
       scheduler.stop();
       await watcher.stop();
       await platform.stop();
+      releaseObjectReader();
       await mongoose.disconnect();
     },
   };

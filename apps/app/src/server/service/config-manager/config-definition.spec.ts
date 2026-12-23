@@ -3,6 +3,7 @@ import {
   CONFIG_KEYS,
   ENV_ONLY_GROUPS,
 } from './config-definition';
+import { resolveEnvVarType } from './resolve-env-var-type';
 
 describe('config-definition resilience keys', () => {
   describe('CONFIG_KEYS array', () => {
@@ -30,16 +31,8 @@ describe('config-definition resilience keys', () => {
       expect(CONFIG_KEYS).toContain('app:vaultBootstrapRetryDisabled');
     });
 
-    it('contains app:vaultDriftDetectionIntervalMs', () => {
-      expect(CONFIG_KEYS).toContain('app:vaultDriftDetectionIntervalMs');
-    });
-
-    it('contains app:vaultDriftMaxPagesPerTick', () => {
-      expect(CONFIG_KEYS).toContain('app:vaultDriftMaxPagesPerTick');
-    });
-
-    it('contains app:vaultDriftDetectionDisabled', () => {
-      expect(CONFIG_KEYS).toContain('app:vaultDriftDetectionDisabled');
+    it('contains app:vaultFullReconcileIntervalMs', () => {
+      expect(CONFIG_KEYS).toContain('app:vaultFullReconcileIntervalMs');
     });
   });
 
@@ -144,45 +137,17 @@ describe('config-definition resilience keys', () => {
       });
     });
 
-    describe('app:vaultDriftDetectionIntervalMs', () => {
-      it('has default value of 300000 (5 minutes)', () => {
+    describe('app:vaultFullReconcileIntervalMs', () => {
+      it('has default value of 86400000 (1 day)', () => {
         expect(
-          CONFIG_DEFINITIONS['app:vaultDriftDetectionIntervalMs'].defaultValue,
-        ).toBe(300_000);
+          CONFIG_DEFINITIONS['app:vaultFullReconcileIntervalMs'].defaultValue,
+        ).toBe(86_400_000);
       });
 
-      it('has envVarName VAULT_DRIFT_DETECTION_INTERVAL_MS', () => {
+      it('has envVarName VAULT_FULL_RECONCILE_INTERVAL_MS', () => {
         expect(
-          CONFIG_DEFINITIONS['app:vaultDriftDetectionIntervalMs'].envVarName,
-        ).toBe('VAULT_DRIFT_DETECTION_INTERVAL_MS');
-      });
-    });
-
-    describe('app:vaultDriftMaxPagesPerTick', () => {
-      it('has default value of 10000', () => {
-        expect(
-          CONFIG_DEFINITIONS['app:vaultDriftMaxPagesPerTick'].defaultValue,
-        ).toBe(10_000);
-      });
-
-      it('has envVarName VAULT_DRIFT_MAX_PAGES_PER_TICK', () => {
-        expect(
-          CONFIG_DEFINITIONS['app:vaultDriftMaxPagesPerTick'].envVarName,
-        ).toBe('VAULT_DRIFT_MAX_PAGES_PER_TICK');
-      });
-    });
-
-    describe('app:vaultDriftDetectionDisabled', () => {
-      it('has default value of false', () => {
-        expect(
-          CONFIG_DEFINITIONS['app:vaultDriftDetectionDisabled'].defaultValue,
-        ).toBe(false);
-      });
-
-      it('has envVarName VAULT_DRIFT_DETECTION_DISABLED', () => {
-        expect(
-          CONFIG_DEFINITIONS['app:vaultDriftDetectionDisabled'].envVarName,
-        ).toBe('VAULT_DRIFT_DETECTION_DISABLED');
+          CONFIG_DEFINITIONS['app:vaultFullReconcileIntervalMs'].envVarName,
+        ).toBe('VAULT_FULL_RECONCILE_INTERVAL_MS');
       });
     });
   });
@@ -388,34 +353,73 @@ describe('config-definition multi-provider ai keys', () => {
     });
   });
 
-  describe('env-only group env:useOnlyEnvVars:gcs', () => {
-    const gcsGroup = ENV_ONLY_GROUPS.find(
-      (group) => group.controlKey === 'env:useOnlyEnvVars:gcs',
+  describe('env-only group env:useOnlyEnvVars:app:fileUploadRelayMode', () => {
+    const relayModeKeys = [
+      'aws:referenceFileWithRelayMode',
+      'gcs:referenceFileWithRelayMode',
+      'azure:referenceFileWithRelayMode',
+    ] as const;
+    const relayModeGroup = ENV_ONLY_GROUPS.find(
+      (group) =>
+        group.controlKey === 'env:useOnlyEnvVars:app:fileUploadRelayMode',
     );
 
-    it('is defined', () => {
-      expect(gcsGroup).toBeDefined();
+    it('defines the control key with its env var and a disabled default', () => {
+      expect(CONFIG_KEYS).toContain(
+        'env:useOnlyEnvVars:app:fileUploadRelayMode',
+      );
+      const definition =
+        CONFIG_DEFINITIONS['env:useOnlyEnvVars:app:fileUploadRelayMode'];
+      expect(definition.envVarName).toBe(
+        'FILE_UPLOAD_USES_ONLY_ENV_VARS_FOR_RELAY_MODE',
+      );
+      expect(definition.defaultValue).toBe(false);
     });
 
-    // Regression: gcs:referenceFileWithRelayMode was omitted from this
-    // group, so a GROWI.cloud hosted-GCS admin could still change and
-    // persist the file-delivery method even though env-only mode is meant
-    // to lock every GCS setting to the infra-provided env vars.
-    it('targets the delivery-relay-mode key alongside the credential/bucket keys', () => {
-      expect(gcsGroup?.targetKeys).toEqual([
-        'gcs:apiKeyJsonPath',
-        'gcs:bucket',
-        'gcs:uploadNamespace',
-        'gcs:referenceFileWithRelayMode',
-        'gcs:lifetimeSecForTemporaryUrl',
-      ]);
+    it('targets exactly the relay mode key of each storage', () => {
+      expect(relayModeGroup?.targetKeys).toEqual(relayModeKeys);
+    });
+
+    it.each([
+      'aws',
+      'gcs',
+      'azure',
+    ] as const)('does not target the relay mode key from the %s group', (storage) => {
+      const group = ENV_ONLY_GROUPS.find(
+        (g) => g.controlKey === `env:useOnlyEnvVars:${storage}`,
+      );
+      expect(group).toBeDefined();
+      expect(group?.targetKeys).not.toContain(
+        `${storage}:referenceFileWithRelayMode`,
+      );
+    });
+
+    it('keeps the temporary URL lifetime in each storage group', () => {
+      for (const storage of ['aws', 'gcs', 'azure'] as const) {
+        const group = ENV_ONLY_GROUPS.find(
+          (g) => g.controlKey === `env:useOnlyEnvVars:${storage}`,
+        );
+        expect(group?.targetKeys).toContain(
+          `${storage}:lifetimeSecForTemporaryUrl`,
+        );
+      }
+    });
+
+    it('assigns every key to at most one group', () => {
+      const seen = new Set<string>();
+      for (const group of ENV_ONLY_GROUPS) {
+        for (const key of group.targetKeys) {
+          expect(seen.has(key)).toBe(false);
+          seen.add(key);
+        }
+      }
     });
   });
 });
 
 describe('config-definition change-proposal keys', () => {
   const cases = [
-    ['app:changeProposalEnabled', 'CHANGE_PROPOSAL_ENABLED', false],
+    ['app:changeProposalEnabled', 'CHANGE_PROPOSAL_ENABLED', true],
     [
       'app:changeProposalReviewersEnabled',
       'CHANGE_PROPOSAL_REVIEWERS_ENABLED',
@@ -494,6 +498,39 @@ describe('config-definition change-proposal keys', () => {
   });
 });
 
+describe('env var type declarations', () => {
+  it('resolves an env var type for every env-backed config', () => {
+    const envBacked = Object.entries(CONFIG_DEFINITIONS).filter(
+      ([, definition]) => definition.envVarName != null,
+    );
+    const unresolvable = envBacked
+      .filter(([key, definition]) => {
+        try {
+          resolveEnvVarType(key, definition);
+          return false;
+        } catch {
+          return true;
+        }
+      })
+      .map(([key]) => key);
+
+    // Guard the guard: an empty set would make this pass vacuously
+    expect(envBacked).toContainEqual([
+      'security:sessionMaxAge',
+      expect.anything(),
+    ]);
+    expect(unresolvable).toEqual([]);
+  });
+
+  it('declares app:checkConfigurationValueStrictly as a strict-by-default env var', () => {
+    expect(CONFIG_KEYS).toContain('app:checkConfigurationValueStrictly');
+    const definition =
+      CONFIG_DEFINITIONS['app:checkConfigurationValueStrictly'];
+    expect(definition.envVarName).toBe('CHECK_CONFIGURATION_VALUE_STRICTLY');
+    expect(definition.defaultValue).toBe(true);
+  });
+});
+
 describe('config-definition interrupted duplicate recovery key', () => {
   it('runs the recovery every 10 minutes by default', () => {
     const definition =
@@ -502,5 +539,64 @@ describe('config-definition interrupted duplicate recovery key', () => {
       'INTERRUPTED_DUPLICATE_RECOVERY_CRON_SCHEDULE',
     );
     expect(definition.defaultValue).toBe('*/10 * * * *');
+  });
+});
+
+describe('config-definition bulk export external image keys', () => {
+  const cases = [
+    [
+      'app:bulkExportExternalImageAllowedHosts',
+      'BULK_EXPORT_EXTERNAL_IMAGE_ALLOWED_HOSTS',
+      [],
+    ],
+    [
+      'env:useOnlyEnvVars:app:bulkExportExternalImageAllowedHosts',
+      'BULK_EXPORT_EXTERNAL_IMAGE_ALLOWED_HOSTS_USES_ONLY_ENV_VARS',
+      false,
+    ],
+    [
+      'app:bulkExportExternalImageAllowPrivateAddresses',
+      'BULK_EXPORT_EXTERNAL_IMAGE_ALLOW_PRIVATE_ADDRESSES',
+      false,
+    ],
+    [
+      'app:bulkExportExternalImageMaxBytes',
+      'BULK_EXPORT_EXTERNAL_IMAGE_MAX_BYTES',
+      10 * 1024 * 1024,
+    ],
+    [
+      'app:bulkExportExternalImageMaxTotalBytes',
+      'BULK_EXPORT_EXTERNAL_IMAGE_MAX_TOTAL_BYTES',
+      1024 * 1024 * 1024,
+    ],
+    [
+      'app:bulkExportExternalImageMaxCount',
+      'BULK_EXPORT_EXTERNAL_IMAGE_MAX_COUNT',
+      2000,
+    ],
+    [
+      'app:bulkExportExternalImageTimeoutMs',
+      'BULK_EXPORT_EXTERNAL_IMAGE_TIMEOUT_MS',
+      30000,
+    ],
+  ] as const;
+
+  it.each(
+    cases,
+  )('declares %s with its env var and default', (key, envVarName, defaultValue) => {
+    expect(CONFIG_KEYS).toContain(key);
+    expect(CONFIG_DEFINITIONS[key].envVarName).toBe(envVarName);
+    expect(CONFIG_DEFINITIONS[key].defaultValue).toEqual(defaultValue);
+  });
+
+  it('fixes only the allowed hosts list under its own control key', () => {
+    const group = ENV_ONLY_GROUPS.find(
+      (g) =>
+        g.controlKey ===
+        'env:useOnlyEnvVars:app:bulkExportExternalImageAllowedHosts',
+    );
+    expect(group?.targetKeys).toEqual([
+      'app:bulkExportExternalImageAllowedHosts',
+    ]);
   });
 });

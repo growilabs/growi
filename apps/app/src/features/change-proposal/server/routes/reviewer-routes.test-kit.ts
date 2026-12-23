@@ -8,7 +8,6 @@ import request from 'supertest';
 import { SupportedAction } from '~/interfaces/activity';
 import type Crowi from '~/server/crowi';
 import { AccessToken } from '~/server/models/access-token';
-import { InAppNotification } from '~/server/models/in-app-notification';
 import type { PageDocument } from '~/server/models/page';
 import { UserStatus } from '~/server/models/user/conts';
 import addCustomFunctionToResponse from '~/server/routes/apiv3/response';
@@ -269,7 +268,9 @@ export const createReviewerRoutesTestKit = (args: {
       { removeIfUndefined: true },
     );
     const extraIds = [fixtures.readOnlyUser._id, fixtures.addedUser._id];
-    await InAppNotification.deleteMany({ user: { $in: extraIds } });
+    await prisma.inappnotifications.deleteMany({
+      where: { userId: { in: extraIds } },
+    });
     await AccessToken.deleteAllTokensByUserId(users.subscriber._id);
     await mongoose.model('User').deleteMany({ _id: { $in: extraIds } });
     await kit.tearDown();

@@ -1,4 +1,4 @@
-import type { CSSProperties, JSX } from 'react';
+import type { JSX } from 'react';
 import React, {
   useCallback,
   useEffect,
@@ -13,7 +13,6 @@ import { globalEventTarget, pathUtils } from '@growi/core/dist/utils';
 import { GlobalCodeMirrorEditorKey, useSetResolvedTheme } from '@growi/editor';
 import { CodeMirrorEditorMain } from '@growi/editor/dist/client/components/CodeMirrorEditorMain';
 import { useCodeMirrorEditorIsolated } from '@growi/editor/dist/client/stores/codemirror-editor';
-import { useRect } from '@growi/ui/dist/utils';
 import detectIndent from 'detect-indent';
 import { useAtomValue } from 'jotai';
 import { useTranslation } from 'next-i18next';
@@ -74,7 +73,8 @@ import { EditorGuideModalLazyLoaded } from './EditorGuideModal/dynamic';
 import { EditorNavbar } from './EditorNavbar';
 import { EditorNavbarBottom } from './EditorNavbarBottom';
 import Preview from './Preview';
-import { useScrollSync } from './ScrollSyncHelper';
+import { useScrollSync } from './scroll-sync';
+import { useFitToVisualViewport } from './use-fit-to-visual-viewport';
 
 import '../GrowiEditor.vendor-styles.prebuilt';
 
@@ -101,7 +101,6 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
   const { t } = useTranslation();
 
   const previewRef = useRef<HTMLDivElement>(null);
-  const [previewRect] = useRect(previewRef);
 
   const isNotFound = usePageNotFound();
   const pageId = useCurrentPageId();
@@ -388,6 +387,12 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
     }
   }, [codeMirrorEditor, editorMode, isUntitledPage]);
 
+  // Keep the caret visible when the on-screen keyboard shrinks the editor
+  useFitToVisualViewport(
+    props.visibility === true,
+    codeMirrorEditor?.revealCaret,
+  );
+
   // Detect indent size from contents (only when users are allowed to change it)
   useEffect(() => {
     // do nothing if the indent size fixed
@@ -440,17 +445,6 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
   //   };
   // }, [onRouterChangeComplete, router.events]);
 
-  const pastEndStyle: CSSProperties | undefined = useMemo(() => {
-    if (previewRect == null) {
-      return undefined;
-    }
-
-    const previewRectHeight = previewRect.height;
-
-    // containerHeight - 1.5 line height
-    return { paddingBottom: `calc(${previewRectHeight}px - 2em)` };
-  }, [previewRect]);
-
   if (!isEditable) {
     return <></>;
   }
@@ -481,14 +475,13 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
         <div
           ref={previewRef}
           onScroll={scrollPreviewHandlerThrottle}
-          className="page-editor-preview-container flex-expand-vert overflow-y-auto d-none d-lg-flex position-relative"
+          className="page-editor-preview-container scroll-past-end flex-expand-vert overflow-y-auto d-none d-lg-flex position-relative"
         >
           <Preview
             rendererOptions={rendererOptions}
             markdown={markdownToPreview}
             pagePath={currentPagePath}
             expandContentWidth={shouldExpandContent}
-            style={pastEndStyle}
           />
         </div>
       </div>

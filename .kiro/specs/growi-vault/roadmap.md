@@ -58,7 +58,8 @@ cleanup 済みの両 sub-spec（gateway / manager）は historical record とし
 
 - [x] growi-vault-resilience -- resilient bootstrap state machine + 軽量 drift 検出（system-triggered correctness）。Dependencies: none（cleanup 済みの両 sub-spec を前提として依存）。Status: 2026-05-21 `/kiro-validate-impl` GO（全 14 タスク完了、resilience-flow integ 含む 338 tests pass、要件 50/50 COVERED）
 - [x] growi-vault-reconcile -- user-triggered targeted reconcile（admin + 一般ユーザー、ACL-scoped、PageTree / GrowiContextualSubNavigation / admin UI 統合）。既存 `growi-vault-gateway` の PAT/ACL interface を依存として再利用し、`vault_instructions` 経路に相乗りする独立 spec。Dependencies: growi-vault-resilience（instruction 経路 / 冪等性契約 / state machine の前提を共有）。Status: 2026-05-22 `/kiro-validate-impl` GO + `/kiro-spec-cleanup` 完了（全 22 leaf タスク完了、vitest 247 pass + Playwright E2E 4 pass on chromium、要件 7/7 COVERED、phase=implementation-complete）
-- [ ] growi-vault-ha -- vault-manager の冗長化（Competing Consumers + per-namespace lease）と change stream 取りこぼしの構造的排除。Dependencies: growi-vault-resilience（heartbeat / instanceId primitive を共有）、growi-vault-reconcile（multi-replica 環境での reconcile lease / claim を ha scope に含めるか要検討）。Status: 2026-05-22 brief drafted（`.kiro/specs/growi-vault-ha/brief.md`）、requirements 以降は未着手
+- [ ] growi-vault-page-placement -- vault-manager がページごとの配置先（namespace とパスの組）の一覧を持ち、指示を適用する時点の DB からページを読んで配置を反映する（ページ単位の取り除き）。Dependencies: growi-vault-manager / growi-vault-gateway / growi-vault-resilience / growi-vault-reconcile（それぞれの約束の一部を引き継いだ）。bootstrap の状態の管理の不具合（GitHub issue #12494）のうち、この spec の後も残るものを、この spec を出す前に別の PR で直す（design.md の Migration Strategy）。Status: 2026-12-11 タスク 1〜8 を実装。4 つの spec から約束を引き継いで残る sub-spec になり、各 spec には参照と Out of Boundary を残した。最後の検証（`/kiro-validate-impl`）はまだ
+- [ ] growi-vault-ha -- vault-manager の冗長化（Competing Consumers + per-namespace lease）と change stream 取りこぼしの構造的排除。Dependencies: growi-vault-resilience（heartbeat / instanceId primitive を共有）、growi-vault-reconcile（multi-replica 環境での reconcile lease / claim を ha scope に含めるか要検討）、growi-vault-page-placement（配置先の一覧をページ単位の排他の単位として使う。namespace ごとの排他だけでは、複数の namespace にまたがる配置の反映の古い書き込みを防げない）。Status: 2026-05-22 brief drafted（`.kiro/specs/growi-vault-ha/brief.md`）、requirements 以降は未着手
 
 ---
 
@@ -73,37 +74,18 @@ cleanup 済みの両 sub-spec（gateway / manager）は historical record とし
 - **Brief**: [.kiro/specs/growi-vault-ha/brief.md](../growi-vault-ha/brief.md) — Problem / Current State / Desired Outcome / Approach / Scope / Boundary Candidates / Out of Boundary / Upstream / Existing Spec Touchpoints / Constraints を保持。
 - **Sibling spec への波及方針**: resilience の heartbeat / instanceId primitive は本 spec 内で共通基盤に抽出 (resilience spec 本体は無変更)。reconcile の sub-tree 並行発火は冪等性に委ねるか namespace lease で serialize するかを design 段階で確定 (reconcile spec 本体は無変更、Implementation Notes に 1 行追記の方針)。
 
+### growi-vault-page-placement（ページ単位の取り除き）
+
+- **目的**: Vault から古いファイルを取り除くとき、パスではなくページを単位にする。いまの vault-manager はファイルをパスだけで扱い、どのファイルがどのページのものかを知らない。そのため apps/app は、権限の変更・削除・改名のたびに「そのページのファイルが、いまどの namespace のどのパスにありうるか」を推し量って `remove` を出しており、推し量りが外れると取り除き損ねや取り除きすぎが Vault の作り直しまで残る（一覧は GitHub issue #12494）。
+- **Design direction**: vault-manager がページごとの配置先の一覧を持ち、指示を適用する時点の DB からページを読んで配置を反映する。apps/app の指示は「これらのページが変わった」という知らせだけにし、フォルダの移動（`rename-prefix`）は残さない。配置先の一覧と `pages` の全件の突合を vault-manager に持たせ、bootstrap・ずれ検出・手動の再同期をその上に載せる。
+- **決まったこと**: 新しいバージョンに上げたあと、管理者が作り直すまで Vault を動かさない（記録を埋める移行の処理は持たない）。`growi-vault-ha` はこの spec の後。
+- **Brief**: [.kiro/specs/growi-vault-page-placement/brief.md](../growi-vault-page-placement/brief.md) — 退けた案、未決の点、既存の spec のどの約束を引き継ぐかを保持。
+
 ---
-
-## 改名まわりの残りの食い違い
-
-配下のあるページの改名を Vault に反映する処理で、Vault と GROWI が食い違ったまま残る場合。どれも自動では直らず、管理画面（`/admin/vault`）から Vault を作り直すと直る。作り直しは利用者ごとのビューの履歴も新しく始めるので、すでに clone していた利用者は、手元の clone を作り直すか `git fetch` の後に `git reset --hard origin/main` を実行する必要がある。
-
-改名の処理中に、まだ動いていない配下が編集された場合は、走っている改名の範囲にあるページの反映を改名の終了まで保留するので、食い違わない（growi-vault-gateway の要件 4.9〜4.24、design.md の §RenameGate）。
-
-食い違いを見つけて直す仕組み（Vault にだけあるファイルを消す処理）は作らない。いまの自動のずれ検出（`drift-detector.ts`）と手動の再同期は `bulk-upsert` しか出さないので、GROWI にページが無いパスのファイルは消せない。下の場合はどれも、過去の版の不具合か、書き込みの失敗か、処理と処理のあいだの短い間に止まった場合か、処理と処理のあいだに別の処理が割り込んだ場合に限られ、全ページと Vault の中身を突き合わせる仕組みに見合わない。
-
-- v8.0.12 以前に、配下のあるページを改名したサイト。Vault の旧パスにファイルが残る
-- 配下の改名で、あるバッチの DB への書き込みだけが失敗した場合（GROWI では旧パスのまま、Vault ではフォルダごと動いている。コードを読んだだけで、確かめていない）
-- `rename-prefix` の書き込みが 1 回のやり直しでも失敗し、捨てられた場合（後のバッチで出し直す修正は、coalesce 待ちの `upsert` の書き換えと組み合わさると `/a` → `/a/b` でパスが二重に書き換わるので採らなかった）
-- 配下のパスの大文字小文字が親と食い違う場合（GROWI は区別せずに書き換え、vault-manager は区別してフォルダを探す。そういうサイトが実在するかは確かめていない）
-- vault-manager が諦めた `remove` / `rename-prefix` が残すファイル（growi-vault-manager の要件 14）
-- 改名の途中で、あるバッチの DB への書き込みのあと、Vault への通知を送る前に止まった場合
-- 中断した改名の再開で、まだ動いていないページの `remove` が、すでに動いた別のページのファイルを消した場合（自分の配下への改名で、改名先の下にもとからページがあった場合に限られる）。消えたファイルは、そのページが次に更新されるまで戻らない
-- 改名の処理中に権限を変えたページを、外れた namespace から取り除くとき、改名の前後に読み替えたパスに別のページのファイルがあると、それも消える場合（新しいパスが古いパスの祖先になる改名 `/a/b` → `/a` と、自分の配下への改名 `/a` → `/a/b` に限られる。growi-vault-gateway の research.md の Decision 16）。消えたファイルは、そのページが次に更新されるまで戻らない
-- GROWI の起動から、中断した改名の再開までが 10 分（止まったとみなす猶予）を超え、そのあいだに範囲内のページが旧パスに書かれた場合（再開時の 1 件ずつの移動で回収される見込みだが、確かめていない）
-- ずれ検出か手動の再同期が、あるページを「書いてよい」と判定してから実際に書くまでのあいだに、そのページを範囲に含む改名が始まった場合。旧パスにファイルが残る。判定は書き込みの直前に行うので、このあいだは短い（手動の再同期では 1 回書くあいだ、ずれ検出では最大で 100 ページ分を書くあいだ。growi-vault-gateway の research.md の Decision 18）
-
-## 中断した改名の再開時の、Vault への反映の遅さ
-
-未着手。中断した改名を再開すると、Vault では残りのページを 1 件ずつ動かす（growi-vault-gateway の要件 4.8）。GROWI は起動のたびに、中断している改名をすべて自動で再開する（`PageOperationService.afterExpressServerReady`）。そのため、大きな配下を改名している最中に再起動すると、起動の直後に Vault への指示が「残りのページ数 × 2 件」出る。vault-manager は指示を 1 件ずつ順に処理し、1 件ごとに commit を作るので、反映が終わるまで時間がかかり、その間はほかのページの更新も順番待ちになる。
-
-- 計測結果（2026-12-02、開発用コンテナ。本物の vault-manager を使う結合テストの仕組みで、公開ページを 1 つのフォルダに並べて測った）: 1,000 ページでは、フォルダごとなら指示 1 件・0.06 秒、1 件ずつなら指示 2,000 件・30 秒。3,000 ページでは、それぞれ 0.06 秒と 106 秒。1 件あたり 14〜18 ミリ秒で、ページ数が増えると 1 件あたりも少し遅くなる。この割合なら、1 万ページで 6 分前後かかる見込み（測っていない）。
-- 許容できなければ、反映の仕方を見直す。案: 中断の前に一度も動いていない namespace は、フォルダごと動かす。ただし、どの namespace が中断の前に動いたかの記録はプロセスが止まると消える（`vault-descendants-rename-handler.ts` のメモリ上の記録）ので、その見分け方から考える必要がある。見分け方の候補: 出した `rename-prefix` は `vault_instructions` に残っている（処理済みの指示は 24 時間で消える）ので、再開のときに同じ改名（同じ旧パス・新パス）の `rename-prefix` がその namespace に出ているかを調べる（確かめていない）。
 
 ## ビューの履歴が残り続けること
 
-ビュー（利用者ごとに合成する ref）は squash されない。squash（`VAULT_SQUASH_COMMIT_THRESHOLD` / `VAULT_SQUASH_AGE_HOURS`）が短くするのは namespace の履歴だけで、ビューは、その利用者の clone / fetch で変化が見つかるたびに、前回のビューの commit を親にして 1 commit 増える（既存の clone が `git pull` で早送りできるようにするため）。ビューの ref は Vault の作り直し（`reset-all`）でしか消えない。
+ビュー（利用者ごとに合成する ref）は squash されない。squash（`VAULT_SQUASH_COMMIT_THRESHOLD` / `VAULT_SQUASH_AGE_HOURS`）が短くするのは namespace の履歴だけで、ビューは、その利用者の clone / fetch で変化が見つかるたびに、前回のビューの commit を親にして 1 commit 増える（既存の clone が `git pull` で早送りできるようにするため）。ビューの ref が消えるのは、Vault を作り直したとき（`rebuild`。その中の `wipeVault` の手順がビューの ref を削除する）だけである。
 
 そのため、ビューの過去の commit からたどれる tree とファイルの中身は gc で消えず、namespace の squash と gc では保存量に上限がかからない（growi-vault-manager の要件 6 の「object pool を有界に保つ」は、ビューについては成り立っていない）。増えるのは「利用者数 × 変化のあった取得の回数」分の commit と tree と、取得の時点で先頭だったページの版である。増える速さは測っていない。ほかに次のことが起きる。
 

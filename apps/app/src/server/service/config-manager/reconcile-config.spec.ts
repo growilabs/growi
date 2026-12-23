@@ -20,10 +20,6 @@ describe('config-definition reconcile keys', () => {
       expect(CONFIG_KEYS).toContain('app:vaultReconcileMaxConcurrentSystem');
     });
 
-    it('contains app:vaultReconcileChunkSize', () => {
-      expect(CONFIG_KEYS).toContain('app:vaultReconcileChunkSize');
-    });
-
     it('contains app:vaultReconcileHistoryRetentionDays', () => {
       expect(CONFIG_KEYS).toContain('app:vaultReconcileHistoryRetentionDays');
     });
@@ -103,20 +99,6 @@ describe('config-definition reconcile keys', () => {
           CONFIG_DEFINITIONS['app:vaultReconcileMaxConcurrentSystem']
             .envVarName,
         ).toBe('VAULT_RECONCILE_MAX_CONCURRENT_SYSTEM');
-      });
-    });
-
-    describe('app:vaultReconcileChunkSize', () => {
-      it('has default value of 100', () => {
-        expect(
-          CONFIG_DEFINITIONS['app:vaultReconcileChunkSize'].defaultValue,
-        ).toBe(100);
-      });
-
-      it('has envVarName VAULT_RECONCILE_CHUNK_SIZE', () => {
-        expect(
-          CONFIG_DEFINITIONS['app:vaultReconcileChunkSize'].envVarName,
-        ).toBe('VAULT_RECONCILE_CHUNK_SIZE');
       });
     });
 

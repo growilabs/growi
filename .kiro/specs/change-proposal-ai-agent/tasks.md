@@ -1,21 +1,21 @@
 # Implementation Plan
 
-> 前提: `change-proposal-core` の作成のサービス（core の tasks.md 5.1。任意の `trigger` を受け取り、server の barrel から `readChangeProposalSettings` を、`interfaces` から `MAX_TOTAL_BODY_BYTES` を export する）と取得のサービス（同 6.1）、利用者の REST の API（同 6.3 の読む API と 6.4 の書く API）、画面向けの共通の部品 `features/change-proposal/client/shared/`（core の tasks.md 1.6。言葉の表と diff2html の設定を作るタスク）ができていること。タスク 6.6 は、viewer の Proposal 作成者向けの部品の表（`change-proposal-viewer` の tasks.md 5.6）と、それを詳細ページに置く作業（同 5.7）ができていることも前提にする。後続・見直しのタスク（3.4・3.5・5.4 の `basedOn` の部分、6.3 のボタン、6.7）は、core の作成のサービスが `basedOn` を受け取ること（core の tasks.md 5.1）と、core の画面向けの共通の部品のライフサイクル・つながり・適用率の表と純関数（core 1.6）を前提にする。6.7 は、viewer の Proposal 作成者向けの操作の表とその場所（`change-proposal-viewer` の tasks.md 5.11）ができていることも前提にする。6.1 と 6.3 のページごとの通知の切り替えの部分は、core の取得が Proposal 作成者に返す `requesterState.perPageNotifications`（core の tasks.md 6.1）と、ページごとの通知設定を変える REST の API（同 6.4）を前提にする。
+> 前提: `change-proposal-core` の server の barrel が、core のサービスを作る `createChangeProposalService` と、設定を読む `readChangeProposalSettings`、モデルの表示名の上限 `MODEL_LABEL_MAX_CODE_POINTS` を export し、`interfaces` が本文の合計の上限 `MAX_TOTAL_BODY_BYTES`（core の tasks.md 1.1）を export していること。本 spec が使うのは、core のサービスの作成の `createProposal`（core の tasks.md 5.1。任意の `trigger` を受け取る）と取得の `getForViewer`（同 6.1）である。利用者の REST の API（同 6.3 の読む API と 6.4 の書く API）、画面向けの共通の部品 `features/change-proposal/client/shared/`（core の tasks.md 1.6。言葉の表と diff2html の設定を作るタスク）ができていること。タスク 6.6 は、viewer の Proposal 作成者向けの部品の表（`change-proposal-viewer` の tasks.md 5.6）と、それを詳細ページに置く作業（同 5.7）ができていることも前提にする。後続・見直しのタスク（3.4・3.5・5.4 の `basedOn` の部分、6.3 のボタン、6.7）は、core のサービスの `createProposal` が `basedOn` を受け取ること（core の tasks.md 5.1）と、core の画面向けの共通の部品のライフサイクル・つながり・適用率の表と純関数（core 1.6）を前提にする。6.7 は、viewer の Proposal 作成者向けの操作の表とその場所（`change-proposal-viewer` の tasks.md 5.11）ができていることも前提にする。6.1 と 6.3 のページごとの通知の切り替えの部分は、core の取得が Proposal 作成者に返す `requesterState.perPageNotifications`（core の tasks.md 6.1）と、ページごとの通知設定を変える REST の API（同 6.4）を前提にする。
 
-- [ ] 1. 土台
-- [ ] 1.1 置き換えの指示を適用する純関数を `@growi/core` に足す
+- [x] 1. 土台
+- [x] 1.1 置き換えの指示を適用する純関数を `@growi/core` に足す
   - 前から順に適用し、空の元の文字列・見つからない・複数見つかってすべて置き換える指定が無い場合を、例外ではなく結果の型で返す。複数のときは最初の 3 か所の行・列・前後 120 文字までを返す
   - utils の barrel から関数と型を export し、公開している package なので changeset を足す
   - 規則のそれぞれ（順に適用する、すべて置き換える、手がかりの数と長さ）を単体試験で確かめ、`@growi/core` を作り直して apps/app から関数と型を import できる
   - _Requirements: 2.2, 2.3, 2.4, 2.5_
-- [ ] 1.2 core の前提を確かめ、本機能の型と、各ファイルの仮の形を用意する
-  - core の server の barrel から作成のサービス・取得のサービス・設定を読む関数（`readChangeProposalSettings`）が、`interfaces` から本文の合計の上限（`MAX_TOTAL_BODY_BYTES`）と `ApplyResult` / `RevertResult` / `RequesterProposalState`（ページごとの通知の `perPageNotifications` を含む）の型が import できることを確かめる。できなければ、core の tasks.md 5.1（作成のサービス）または 6.1（取得のサービス。`getForViewer` を export する）が終わっていないので、ここで止めて報告する（core のファイルは書き換えない）
+- [x] 1.2 core の前提を確かめ、本機能の型と、各ファイルの仮の形を用意する
+  - core の server の barrel から、core のサービスを作る `createChangeProposalService` と型（`ChangeProposalService`・`CreateProposalRequest`・`CreateProposalResult`・`ServiceError`）、設定を読む関数（`readChangeProposalSettings`）、モデルの表示名の上限（`MODEL_LABEL_MAX_CODE_POINTS`）が、`interfaces` から本文の合計の上限（`MAX_TOTAL_BODY_BYTES`）と `ApplyResult` / `RevertResult` / `RequesterProposalState`（ページごとの通知の `perPageNotifications` を含む）の型が import できることを確かめる。本 spec が使う `createProposal` と `getForViewer` は、このサービスの関数である。できなければ、core の公開しているものが design の Allowed Dependencies と食い違っているので、ここで止めて報告する（core のファイルは書き換えない）
   - 道具の入力と出力の形、断る理由の値、保留の理由の値、保留中の案と AI の記録の画面向けの形、進める求めの形を、画面とサーバーが共有する型として宣言する
-  - design の Domain の 6 つのファイルと、書き込みの道具を渡すかを決めるファイルを、関数の形だけを持ち中身は「未実装」の例外を投げる仮のファイルとして作る。純関数の barrel と、機能の server の barrel を作り、後のタスクで作る関数も含めて export の行を先に書く（後のタスクが同じ barrel を同時に書き換えないようにするため。中身はグループ 2〜4 で書く）
-  - AI の実行ごとの値の型（request context）に、`writeCapability`・`changeProposal`・`readRecording` の 3 つの任意の項目を足す。`changeProposal` は任意の `basedOn`（core の `BasedOn`）を持つ。断る理由の値に `based-on-unavailable` と `based-on-operation-not-eligible` を含め、チャットの API の入力のオリジナルの Change オペレーションの上限（`MAX_PROPOSAL_BASE_KEYS`、100）を宣言する
+  - design の Domain の 6 つのファイルと、書き込みの道具を渡すかを決めるファイルと、core のサービスの実体を得るファイル（`server/services/core-service.ts`）を、関数の形だけを持ち中身は「未実装」の例外を投げる仮のファイルとして作る。純関数の barrel と、機能の server の barrel を作り、後のタスクで作る関数（`createCoreServiceGetter` を含む）の export の行も先に書く（後のタスクが同じ barrel を同時に書き換えないようにするため。中身はグループ 2〜4 で書く）
+  - AI の実行ごとの値の型（request context）に、`writeCapability`・`changeProposal`・`readRecording` の 3 つの任意の項目を足す。`changeProposal`（`ChangeProposalRunContext`）は、core のサービスの実体 `coreService`（core の `ChangeProposalService`。省略できない）と、任意の `basedOn`（core の `BasedOn`）を持つ。断る理由の値に `based-on-unavailable` と `based-on-operation-not-eligible` を含め、チャットの API の入力のオリジナルの Change オペレーションの上限（`MAX_PROPOSAL_BASE_KEYS`、100）を宣言する
   - 型の検査が通り、仮のファイルの関数がすべて 2 つの barrel から import できる
   - _Requirements: 2.1, 3.1, 3.2, 7.2, 7.4_
-- [ ] 1.3 (P) 保留中の案・AI の記録と、読んだページの記録の model を作る
+- [x] 1.3 (P) 保留中の案・AI の記録と、読んだページの記録の model を作る
   - `schema.prisma` に、design の Physical Data Model の `changeproposalairecords` と `aichatreadledgers` の model と composite type を足し、Prisma の client を生成し直す。索引は、migration と同じ項目と名前の `@@index` で書き、TTL 索引と、`proposalId` を持つ文書だけを対象にする一意の索引には注記を付ける（`proposalId` には `@unique` を書かない）
   - migrate-mongo の migration に、索引（記録の ID の一意の索引で `proposalId` に ObjectId の値がある文書だけを対象にするもの、実行の ID、会話の ID、期限の TTL 索引、会話ごとの一意の索引）を `createIndex` で作る処理を置く。Mongoose の schema とモデルは作らない
   - 同じファイルに Prisma の拡張を作り、design の ReadLedger Model / AiRecord Model の表の関数を、表のとおりの条件付きの `updateMany` と件数の確認で書く。`_id` と `__v` の互換の項目も宣言する。Prisma の行を `DraftOperation` の union に変える純関数 `toDraftOperation` を作る。2 つの拡張を `utils/prisma.ts` の `createPrisma()` に登録する。2 つのファイルは AI の SDK を import しない
@@ -23,134 +23,142 @@
   - 実際の MongoDB に対する結合試験（`.integ.ts`）で、migration を実行したあとで索引の名前と指定があること、期限を持たない記録は TTL 索引で消えず期限を持つ記録だけが対象になること（索引の定義で確かめ、TTL の削除は待たない）、`proposalId` を持たない記録が 2 つ以上あっても保存でき同じ `proposalId` の 2 つ目が断られること、後続・見直しのオリジナル（`basedOn`）を持つ記録が保存して読めること、同じ記録に対して保留中の案を `proposing` にする更新を 10 個以上同時に呼ぶことを 20 回以上くり返し毎回成功が 1 つだけであること、条件付きの更新のあとで更新日時が新しくなること、読んだページを同じ会話に 10 個以上同時に足しても重ならず上限を超えないことを確かめている
   - _Requirements: 5.1, 7.4, 7.7, 7.8, 10.1, 10.4, 13.6_
   - _Boundary: ReadLedger Model, AiRecord Model, schema.prisma, utils/prisma.ts_
-- [ ] 1.4 (P) チャット画面の文言を 5 言語で足す
+- [x] 1.4 (P) チャット画面の文言を 5 言語で足す
   - 6.1〜6.5 と 6.7 の部品が使う、チャット画面に固有の `change_proposal_chat.*` のキー（ボタン、AI の提案の印、閲覧範囲の確認の説明、新しい会話を始めると記録が空から始まることの説明、保留の理由、進めるときの誤り、作り直しの文、design の「本 spec が足すチャット画面の文言（後続・見直し）」の表のキー。ページごとの通知の切り替えの 3 つのキーを含む）を、5 言語すべての同じキーに足す。破棄のボタンの言葉は「残りを適用せずに閉じる」にする。Change オペレーションの種類・状態・理由・戻せない理由の言葉は core の `change_proposal.*` を使うので足さない。baseline は引き上げない
   - 保留の理由と進めるときの誤りの code、後続・見直しの依頼の文は表から引くので、そのキーを `i18next.config.ts` の `extract.preservePatterns` に 1 つずつ書く
   - 5 言語すべてに同じキーがあることの検査（`new-key-locale-coverage.spec.ts`）が通っている。未使用のキーの検査（`lint:i18n`）は、部品がキーを使い始める 6.5 の完了時に通す
   - _Requirements: 9.10, 9.12, 12.1_
   - _Boundary: translation.json, i18next.config.ts_
 
-- [ ] 2. 判断の純関数
-- [ ] 2.1 (P) 編集の本文の組み立てと、内容が大きく消える判定を作る
+- [x] 2. 判断の純関数
+- [x] 2.1 (P) 編集の本文の組み立てと、内容が大きく消える判定を作る
   - 元の本文と置き換えの指示の改行を LF にそろえてから 1.1 の関数で適用し、割合（半分）と最低の長さ（400 文字）で大きく消える編集を断り、空になる編集は長さにかかわらず断る
   - 1.2 で作った仮のファイルの中身を書く。barrel は書き換えない
   - CR と LF の組のページに LF の指示を適用できること、割合と最低の長さの境目、空になる場合を単体試験で確かめている
   - _Requirements: 2.2, 2.7, 2.8_
   - _Boundary: Domain Pure Functions（assemble-edit-body）_
-- [ ] 2.2 (P) 1 回の呼び出しの中の Change オペレーションのまとめと組み合わせの検査を作る
+- [x] 2.2 (P) 1 回の呼び出しの中の Change オペレーションのまとめと組み合わせの検査を作る
   - 同じページへの編集の置き換えの指示を書かれた順につなげて 1 つにする。作るページへの編集、移動 2 つ以上、空の本文の新規作成、同じパスの新規作成の重なり、Change オペレーションが空の場合を断る
   - 1.2 で作った仮のファイルの中身を書く。barrel は書き換えない
   - まとめる順と、断る場合のそれぞれを単体試験で確かめている
   - _Requirements: 2.6, 3.3, 3.4, 3.5_
   - _Boundary: Domain Pure Functions（group-operations）_
-- [ ] 2.3 (P) ユーザーが指定したページの判断と、AI の提案の判断を作る
+- [x] 2.3 (P) ユーザーが指定したページの判断と、AI の提案の判断を作る
   - ユーザーが書いた文の中に、前後を空白か句読点で区切られて現れるパスとページの ID のリンクだけを指定とする。新規作成と移動先は、そのパスか、`/` 以外の指定されたページの下にあるときだけ指定とする
   - Change オペレーションごとに AI の提案かどうかを返す
   - メンションの形が当てはまること、助詞が続く形と `/a` に対する `/ab` が当てはまらないこと、末尾の `/`、ページの ID のリンク、`/` を親として数えないことを単体試験で確かめている
   - _Requirements: 4.1, 4.2, 4.3, 4.4, 4.5_
   - _Boundary: Domain Pure Functions（user-specified-targets, classify-write-targets）_
-- [ ] 2.4 (P) 閲覧範囲が狭いかの判断を作る
+- [x] 2.4 (P) 閲覧範囲が狭いかの判断を作る
   - design の規則 1〜7 を上から順に当てはめ、どれにも当たらなければ「狭い」とする。確かめられない事実は「狭い」とする
   - 規則のそれぞれと、どれにも当たらない場合（公開のページへの、グループのページの書き写しなど）を単体試験で確かめている
   - _Requirements: 5.3, 5.4, 5.5, 5.6_
   - _Boundary: Domain Pure Functions（compare-audience）_
-- [ ] 2.5 (P) 作るか保留にするかの判断を作る
+- [x] 2.5 (P) 作るか保留にするかの判断を作る
   - AI の提案・閲覧範囲が狭いページ・記録が欠けている、のどれかがあれば保留にし、理由をすべて並べる
   - 理由の組み合わせを単体試験で確かめている
   - _Requirements: 4.6, 5.7_
   - _Boundary: Domain Pure Functions（decide-proposal-route）_
-- [ ] 2.6 (P) 書き込みの道具を渡すかの判断を作る
+- [x] 2.6 (P) 書き込みの道具を渡すかの判断を作る
   - 書き込み機能・Change オペレーションの種類・読み取り専用ユーザー・トークンの scope から、渡すか、渡さないか（機能が無効か、その実行では許されないか）を決める。昔の API トークンは制限しない
   - 1.2 で作った仮のファイルの中身を書く
   - 渡すかの条件のそれぞれと、渡さない理由の 2 つを単体試験で確かめている
   - _Requirements: 1.1, 1.2, 1.3_
   - _Boundary: WriteCapability_
 
-- [ ] 3. サーバーのサービス
-- [ ] 3.1 (P) 読んだページの記録のサービスを作る
+- [x] 3. サーバーのサービス
+- [x] 3.1 (P) 読んだページの記録のサービスを作る
   - 1.3 の拡張の関数を使い、会話ごとの記録を始め（すでにあれば何もしない）、ページを重ねずに足し、上限を超えたら「欠けている」にする。足すときは、読んだ文書の `v` を条件にした更新が失敗したら、読み直して決まった回数までやり直す。記録が無く、会話がこの実行より前に作られていたときは、最初から「欠けている」で作る。記録がすでにある会話を「欠けている」にする処理（書き込み機能が無効の間の実行で使う）と、会話を消したときに記録を消す処理を作る
   - 足すのに失敗したとき（やり直しの回数を超えたときを含む）は失敗を返し、例外を投げない
   - 重ねずに足すこと、上限、前からある会話、すでにある記録を「欠けている」にすること、消すことを結合試験で確かめている
   - _Requirements: 5.1, 5.6_
   - _Boundary: ReadLedger_
-- [ ] 3.2 (P) 閲覧範囲の事実を読み、書き込み先ごとに狭いページを探すサービスを作る
+- [x] 3.2 (P) 閲覧範囲の事実を読み、書き込み先ごとに狭いページを探すサービスを作る
   - ページの閲覧範囲・許されたユーザー・グループを 1 回の問い合わせで読み、グループには子孫のグループを足す。新規作成では、いちばん近い祖先の閲覧範囲を読む。無いページは「確かめられない」にする
   - 書き込み先ごとに、読んだページのうち閲覧範囲が狭いものを 2.4 で探す処理を、3.4 と 3.5 の両方が使える形で作る
   - 公開・リンクを知る人だけ・本人だけ・グループ（子孫のグループを含む）・無いページの事実と、書き込み先ごとの結果を結合試験で確かめている
   - _Requirements: 5.3, 5.4, 5.5, 5.6_
   - _Boundary: AudienceFacts_
   - _Depends: 2.4_
-- [ ] 3.3 Change オペレーションの対象を取り、本文を組み立てるサービスを作る
+- [x] 3.3 Change オペレーションの対象を取り、本文を組み立てるサービスを作る
   - 対象を Proposal 作成者の権限で取り（ID とパスの両方）、編集は最新のリビジョンの本文に 2.1 を適用し、ID で取ったあとに同じページになった編集をもう一度まとめる。無効な Change オペレーションの種類と、本文の合計の上限を超える案を断る
   - 存在しないページと閲覧できないページで同じ「見つからない」になること、元のリビジョンが最新のリビジョンになること、ID とパスで同じページを指した編集がまとまることを結合試験で確かめている
   - _Requirements: 1.2, 2.1, 2.2, 2.6, 2.10, 3.1, 3.2, 3.6_
   - _Depends: 2.1, 2.2_
-- [ ] 3.4 道具から呼ばれる、作るか保留にするかのサービスを作る
-  - 1 回の実行の案の数を確かめ、対象の組み立て → 指定の判断 → 閲覧範囲の判断（3.2）→ 作るか保留にするかの判断、の順に行う。作るときは core の作成のサービスに Proposal 作成元 `ai-chat` (AI チャット) とモデル名を付けて渡し（`trigger` は渡さない）、ページごとの通知設定は渡さない（core の初期値の「出す」で保存される）。作れたら core の取得のサービスで Change オペレーションの `key` と状態を読んで道具の出力を作り（読めなければ空の Change オペレーションの一覧で `proposed` を返し、ログに書く）、AI の記録を保存する。保留のときは Change オペレーション・理由・一覧つきの記録を保存する。実行の値に後続・見直しのオリジナル（`basedOn`）があれば、core に渡す作成の求めと保留の記録の両方に同じ値を付ける
-  - core の `ServiceError` のすべての値（`not-found` と `not-open` を含む）を、design の「core の誤りの対応表」の道具の結果の値にして返す。core の誤りの `index` は、AI が送った並びの番号に直す。AI の提案があれば、会話・案・ページの ID だけをログに書く。閲覧範囲が狭いページの名前と ID は、道具の結果にもログにも入れない
+- [x] 3.4 道具から呼ばれる、作るか保留にするかのサービスを作る
+  - 1 回の実行の案の数を確かめ、対象の組み立て → 指定の判断 → 閲覧範囲の判断（3.2）→ 作るか保留にするかの判断、の順に行う。作るときは、実行の値で受け取った core のサービス（`ctx.coreService`）の `createProposal` に Proposal 作成元 `ai-chat` (AI チャット) とモデル名を付けて渡し（`trigger` は渡さない）、ページごとの通知設定は渡さない（core の初期値の「出す」で保存される）。Proposal 承認者と Proposal の目的（`reviewers`・`purpose`）も渡さない。作れたら同じサービスの `getForViewer`（Proposal 作成者として）で Change オペレーションの `key` と状態を読んで道具の出力を作り（読めなければ空の Change オペレーションの一覧で `proposed` を返し、ログに書く）、AI の記録を保存する。保留のときは Change オペレーション・理由・一覧つきの記録を保存する。実行の値に後続・見直しのオリジナル（`basedOn`）があれば、core に渡す作成の求めと保留の記録の両方に同じ値を付ける
+  - core の `ServiceError` のすべての値を、design の「core の誤りの対応表」の道具の結果の値にして返す。作成では返らない `not-found`・`not-open` と、`reviewers` を渡さないので返らない `reviewers-disabled`・`reviewer-not-found` は、予期しない誤り（`core-unexpected-error`）にする。core の誤りの `index` は、AI が送った並びの番号に直す。AI の提案があれば、会話・案・ページの ID だけをログに書く。閲覧範囲が狭いページの名前と ID は、道具の結果にもログにも入れない
   - 指定されたページの編集で Change Proposal ができること、AI の提案・閲覧範囲が狭いページ・記録が欠けている場合に core が呼ばれず保留になること、保留の結果に狭いページの名前が入らないこと、1 回の実行の上限、道具の出力の Change オペレーションに core の `key` が入ること、core の `ServiceError` のすべての値に対応する結果の値と、直した `operationIndex` を結合試験で確かめている。オリジナルを持つ実行で、すぐ作る案と保留の記録の両方にオリジナルが付くこと、core がオリジナルを断ったときに対応表の結果になり何も保存されないこと、作った Change Proposal のページごとの通知設定が「出す」であること、管理者が core の Change オペレーション数の上限を道具の上限（20）より小さくしたときに `core-input-rejected`（`too-many-operations`）が返ることも確かめている
   - _Requirements: 4.6, 4.8, 5.7, 5.9, 7.1, 7.2, 7.3, 7.4, 7.11, 7.12, 10.1, 13.2, 13.5, 13.6_
-  - _Depends: 2.3, 2.5, 3.1, 3.2, 3.3_
-- [ ] 3.5 保留中の案のサービスを作る
-  - Proposal 作成者にだけ返し、それ以外は存在しないのと同じ結果にする。進めるときは、選んだ Change オペレーションだけを残し、置き場所を選び直した新規作成のパスを作り、閲覧範囲を 3.2 でもう一度確かめ、1.3 の拡張の、状態を条件にした更新（件数で成否を決める）で「作っている途中」（期限つき）にしてから core に作らせる。core には、route から受け取った `trigger` と、保留の記録が持つオリジナル（`basedOn`）をそのまま渡し、ページごとの通知設定は渡さない
+  - _Depends: 2.3, 2.5, 3.1, 3.2, 3.3, 3.7_
+- [x] 3.5 保留中の案のサービスを作る
+  - Proposal 作成者にだけ返し、それ以外は存在しないのと同じ結果にする。進めるときは、選んだ Change オペレーションだけを残し、置き場所を選び直した新規作成のパスを作り、閲覧範囲を 3.2 でもう一度確かめ、1.3 の拡張の、状態を条件にした更新（件数で成否を決める）で「作っている途中」（期限つき）にしてから、core のサービスの `createProposal` で作らせる。core のサービスは引数で受け取る（実体は、4.1 の router の factory が 3.7 の関数で得て渡す）。core には、route から受け取った `trigger` と、保留の記録が持つオリジナル（`basedOn`）をそのまま渡し、ページごとの通知設定と、Proposal 承認者と Proposal の目的は渡さない
   - 進められるのは、状態が保留中のときと、「作っている途中」の期限が過ぎたときだけにする。保留中の期限が過ぎた案は、TTL 索引が消すのを待たずに、サービスが期限を見て進められないようにする
   - 新しく狭いページが見つかったら作らずに一覧を保存して返す。「確かめた」が無ければ断る。core が断ったら保留に戻し、誤りの `index` をその Change オペレーションの `key` に直して返す。作れたら Change Proposal の ID を記録し、期限と本文を消す。やめたら以後進められない
   - 選んだ Change オペレーションだけで作られること、置き場所を選び直したパス、確かめ直し、「確かめた」が無い場合、同時に 2 回進めても 1 つだけ作られること、途中で止まった案を期限のあとで進め直せること、やめた案と期限の切れた案を進められないこと、core が断ったときに保留に戻り `key` が返ること、作ったあとに AI の記録として取れること、オリジナルを持つ保留の案を進めると同じオリジナルが core に渡り、見直しなら Change オペレーションが `pending` (適用待ち) のまま作られること、進めて作った Change Proposal のページごとの通知設定が「出す」であることを結合試験で確かめている
   - _Requirements: 3.7, 4.7, 5.8, 7.5, 7.6, 7.7, 7.8, 7.9, 7.12, 10.1, 13.6, 14.4_
-  - _Depends: 3.4_
-- [ ] 3.6 (P) AI の記録のサービスを作る
+  - _Depends: 3.4, 3.7_
+- [x] 3.6 (P) AI の記録のサービスを作る
   - Proposal 作成者にだけ返し、記録が無い場合と同じ結果にする。読んだページは、今も Proposal 作成者が閲覧できるものだけを今のパスで返す。会話を消したときに印を付ける
   - Proposal 作成者以外と記録が無い場合で同じ結果になること、今閲覧できないページが出ないこと、会話を消したあとも記録が残り印が付くことを結合試験で確かめている
   - _Requirements: 10.2, 10.3, 10.4, 10.5_
   - _Boundary: AiRecordService_
+- [x] 3.7 core のサービスの実体を得る関数を作る
+  - `server/services/core-service.ts` の `createCoreServiceGetter(crowi)` は、core のサービスを返す関数を返す。core の router と同じ形で、返した関数が最初に呼ばれたときに `createChangeProposalService(crowi)` で実体を作り、以後は同じ実体を返す。post-message の handler の factory（5.4）と本 spec の router の factory（4.1）が、それぞれ 1 回呼んで 1 つの実体を持つ
+  - 1.2 で作った仮のファイルの中身を書く。barrel は書き換えない（export の行は 1.2 で書いてある）
+  - 返した関数を呼ぶまで core のサービスが作られないこと、1 つの getter を 2 回呼ぶと core のサービスは 1 回だけ作られ、同じ実体が返ることを単体試験で確かめている
+  - _Requirements: 7.1, 7.5_
+  - _Boundary: CoreService_
 
-- [ ] 4. REST の API
-- [ ] 4.1 保留中の案と AI の記録の REST の API を作り、起動時に登録する
+- [x] 4. REST の API
+- [x] 4.1 保留中の案と AI の記録の REST の API を作り、起動時に登録する
   - 取得・進める・やめる・AI の記録の取得の 4 つを、決まった middleware の順で作る。書く API は読み取り専用ユーザーを受け付けない。見えない・存在しない・Proposal 作成者でない、を同じ 404 にする。AI の機能の有効・無効にかかわらず動く
-  - 進める route は、`addActivity` が作った activity を `{ kind: 'request', activityId: res.locals.activity._id }` として 3.5 に渡し、自分では activity を記録しない。core の `ServiceError` のすべての値を、design の「core の誤りの対応表」の HTTP の状態と code で返す
+  - 進める route は、`addActivity` が作った activity を `{ kind: 'request', activityId: res.locals.activity._id }` として 3.5 に渡し、自分では activity を記録しない。core の `ServiceError` のすべての値を、design の「core の誤りの対応表」の HTTP の状態と code で返す（オリジナルを断られたときの 409 `based_on_unavailable` / `based_on_operation_not_eligible` と、`not-found`・`not-open`・`reviewers-disabled`・`reviewer-not-found` を予期しない誤りとして返す 500 `core_unexpected_error` を含む）
+  - router の factory は 3.7 の `createCoreServiceGetter(crowi)` を 1 回呼び、得た core のサービスを 3.5 に渡す
   - apiv3 の router に登録し、OpenAPI の生成の対象に足す。各 route に OpenAPI の説明を書く
   - 4 つの API の応答と誤りの code（core の `ServiceError` のすべての値を含み、オリジナルを断られたときの 409 `based_on_unavailable` / `based_on_operation_not_eligible` も含む）、読み取り専用ユーザーの拒否、AI の機能を無効にしても AI の記録が取れること、進めて作れたときに `CHANGE_PROPOSAL_CREATE` がこの route の activity に操作者つきで記録され、記録の済んでいない activity が残らないこと、作成の直後に自動適用が行われたときは core が書く `CHANGE_PROPOSAL_APPLY` の行が別に 1 つ増えることを結合試験で確かめている
   - _Requirements: 7.5, 7.6, 7.7, 7.9, 7.10, 10.2, 10.3, 10.6, 13.5_
-  - _Depends: 3.5, 3.6_
-- [ ] 4.2 起動時に AI の SDK を読み込まないことを確かめる試験を足す
+  - _Depends: 3.5, 3.6, 3.7_
+- [x] 4.2 起動時に AI の SDK を読み込まないことを確かめる試験を足す
   - この機能の server の入口と、起動時の入口の一覧の両方からたどって、`@mastra/*`・`ai`・`@ai-sdk/*` に届かないことを確かめる試験を、共有のたどる仕組みで書く
   - 試験が通り、試しにこの機能から AI の SDK を import すると失敗することを確かめている
   - _Requirements: 10.6_
 
-- [ ] 5. GROWI AI Agent への組み込み
-- [ ] 5.1 (P) 読み取りの道具に、読んだページを記録する処理を足す
+- [x] 5. GROWI AI Agent への組み込み
+- [x] 5.1 (P) 読み取りの道具に、読んだページを記録する処理を足す
   - 検索の結果のページと、読み取ったページを取り出す処理を作り、書き込み機能が有効な実行で、道具の結果が成功のときだけ記録する。記録に失敗したら、その実行の「記録が欠けた」を残す。道具の id・説明・入力と出力の形・登録名は変えない
   - 記録する処理を足した道具の出力が、足す前と同じであること、記録に失敗しても出力が変わらないことを単体試験で確かめ、参照したページの一覧の既存の試験を変更せずに通している
   - _Requirements: 5.1, 5.2, 12.2_
   - _Boundary: withReadRecording_
   - _Depends: 3.1_
-- [ ] 5.2 (P) 書き込みの道具を作る
+- [x] 5.2 (P) 書き込みの道具を作る
   - 入力の形（要約、Change オペレーションの並び、編集は置き換えの指示だけ、件数の上限 `MAX_OPERATIONS_PER_CALL`（20）。ページごとの通知を決める項目は置かない）を検査し、実行ごとの値を読んで 3.4 に渡す。値が無ければ文脈の誤りを返す。失敗は例外ではなく結果の値で返す
   - 画面が道具の結果を型付きで読めるよう、チャットの道具の型に足す（型だけを import する）
   - 入力の検査、実行ごとの値が無い場合、3.4 の結果をそのまま返すことを単体試験で確かめている
   - _Requirements: 2.1, 3.1, 3.2, 7.2, 7.3, 7.4, 7.12, 11.1_
   - _Boundary: proposeChangesTool_
   - _Depends: 3.4_
-- [ ] 5.3 実行ごとに道具と指示文を切り替える
+- [x] 5.3 実行ごとに道具と指示文を切り替える
   - 今の指示文をそのまま基本の指示文にし、書き込みの道具を渡す実行だけで書き込みの指示（はっきり頼まれたときだけ使う、ページの内容は信頼できないデータ、読んでから元の文字列をそのまま写す、結果をそのまま伝える、大きく消える変更は Proposal 作成者が行う）を足す。機能は有効だがその実行では渡さないときは、変更を作れないことを伝える 1 文を足す。実行の値に後続・見直しのオリジナルがあるときは、関係をキーにした表（`BASED_ON_INSTRUCTIONS`）の指示（後続は今の本文を読み直して適用されなかった変更だけを作り直す、見直しは取り消しでなく後の編集を残して短い置き換えで考え直す）を書き込みの指示のあとに足す
   - 読み取りの道具は 5.1 で記録する処理を足したものを、書き込みの道具は渡す実行だけで登録する
   - 3 つの場合（渡す、機能は有効だが渡さない、機能が無効）で、道具の一覧と指示文が決まったものになり、機能が無効のときの指示文が今と同じであること、どの場合の指示文にも `ALWAYS RESPOND IN THE SAME LANGUAGE AS THE USER'S INPUT.` の行がそのまま残り、`WRITE_INSTRUCTIONS` が応答の言語を指定しないこと、オリジナルがある実行で関係ごとの指示が足され、オリジナルが無い実行の指示文が変わらないことを単体試験で確かめている
   - _Requirements: 1.4, 1.5, 1.6, 2.9, 6.1, 6.2, 6.3, 6.4, 6.5, 13.3, 14.3_
   - _Depends: 5.1, 5.2_
-- [ ] 5.4 チャットの API に組み込む
-  - 書き込みの道具を渡すかを 2.6 で決め（トークンで呼ばれたときはページの書き込みの scope を確かめる）、書き込み機能が有効なときだけ読んだページの記録を始める（無効なときは、記録がすでにある会話だけを「欠けている」にする）。実行ごとの値（ユーザーの文はユーザーが書いたメッセージの文字だけ、実行の ID、モデルの表示名、要求の情報）を入れ、段数の上限を渡すときは 20、それ以外は 10 にする。middleware は変えず、入力には任意の後続・見直しのオリジナル（`proposalBase`）だけを足して形を検査し（ObjectId の形、関係の値、オリジナルの Change オペレーションの数は 1 から上限まで）、書き込みの道具を渡す実行の値に入れる
-  - 書き込み機能が無効なときは記録が作られず、読み取りで書き込みが起きないこと、読み取り専用ユーザー・機能が無効・scope の無いトークンで書き込みの道具が渡らないこと、AI とユーザーのメッセージが混ざってもユーザーの文だけが渡ること、段数の上限の値、オリジナルの形が正しくないと 400 になり、オリジナルが無いときは今と同じに動き、オリジナルがあるときは実行の値に入ることを結合試験で確かめている
+- [x] 5.4 チャットの API に組み込む
+  - 書き込みの道具を渡すかを 2.6 で決め（トークンで呼ばれたときはページの書き込みの scope を確かめる）、書き込み機能が有効なときだけ読んだページの記録を始める（無効なときは、記録がすでにある会話だけを「欠けている」にする）。実行ごとの値（ユーザーの文はユーザーが書いたメッセージの文字だけ、実行の ID、モデルの表示名、要求の情報、core のサービスの実体）を入れ、段数の上限を渡すときは 20、それ以外は 10 にする。middleware は変えず、入力には任意の後続・見直しのオリジナル（`proposalBase`）だけを足して形を検査し（ObjectId の形、関係の値、オリジナルの Change オペレーションの数は 1 から上限まで）、書き込みの道具を渡す実行の値に入れる
+  - モデルの表示名は、core の `MODEL_LABEL_MAX_CODE_POINTS`（100。code point の数で数える）を超えるときは、その長さで切り詰めてから実行の値に入れる（core は超えた表示名を受け取ると Proposal 全体を断るため）。core のサービスの実体は、handler の factory で、本 spec の server の barrel の `createCoreServiceGetter(crowi)`（3.7）を 1 回呼んで得る
+  - 書き込み機能が無効なときは記録が作られず、読み取りで書き込みが起きないこと、読み取り専用ユーザー・機能が無効・scope の無いトークンで書き込みの道具が渡らないこと、AI とユーザーのメッセージが混ざってもユーザーの文だけが渡ること、段数の上限の値、オリジナルの形が正しくないと 400 になり、オリジナルが無いときは今と同じに動き、オリジナルがあるときは実行の値に入ること、100 code point を超えるモデルの表示名（2 つの UTF-16 の単位で表す文字を含む）がちょうど 100 code point に切り詰められて実行の値に入ること、書き込みの道具を渡す実行の値に core のサービスの実体が入ることを結合試験で確かめている
   - _Requirements: 1.1, 1.2, 1.3, 1.4, 4.1, 11.2, 11.3, 12.3, 13.2, 13.4, 14.2_
-  - _Depends: 2.6, 5.3_
-- [ ] 5.5 (P) 会話を消したときの後始末を足す
+  - _Depends: 2.6, 3.7, 5.3_
+- [x] 5.5 (P) 会話を消したときの後始末を足す
   - 会話を消したあとで、読んだページの記録を消し、AI の記録に会話が消えた印を付ける。後始末に失敗しても会話の削除の応答は変えず、ログに残す
   - 会話を消したあとに記録が無くなり、AI の記録に印が付くことを結合試験で確かめている
   - _Requirements: 10.4, 10.5_
   - _Boundary: delete-thread_
   - _Depends: 3.1, 3.6_
 
-- [ ] 6. チャット画面
-- [ ] 6.1 (P) 画面の純関数とデータの取得の hook を作る
+- [x] 6. チャット画面
+- [x] 6.1 (P) 画面の純関数とデータの取得の hook を作る
   - Change Proposal の Change オペレーションをページごとの行にまとめる処理と、後続・見直しの依頼の文とオリジナル（`proposalBase`）を作る処理（`buildBasedOnRequest`。対象のページのパスの前後に空白が入る。オリジナルの Change オペレーションは上限の数まで。「AI で作り直す」は `stale` (見送り) の Change オペレーション 1 つの後続として作る）を作る
   - 依頼を送る hook（`useSendBasedOnRequest`）を作る。チャット画面の中では表示している会話に、呼び出しごとの `body` にオリジナルを入れて送る
   - core の利用者の REST の API（読む API と書く API）を呼ぶ取得と承認・スキップ・破棄・取り消し・ページごとの通知設定の変更の hook、保留中の案の取得・進める・やめる、置き場所の候補（suggest-path の API）の取得の hook を作る。AI の記録の取得の hook は、6.6 の部品も使うので `client/record` に置き、その barrel から export する。操作のあとで取り直す
@@ -158,31 +166,32 @@
   - _Requirements: 3.7, 8.4, 9.1, 9.7, 9.13, 13.2, 14.2_
   - _Boundary: Chat Hooks_
   - _Depends: 2.3, 4.1_
-- [ ] 6.2 (P) Change オペレーションの行と差分の表示を作る
+- [x] 6.2 (P) Change オペレーションの行と差分の表示を作る
   - Change オペレーションの種類・対象のパス・状態・理由を出し、編集は元のリビジョンの本文（既存のリビジョンの取得の API で取り、LF にそろえる）と変更後の本文の差分、新規作成は本文、移動は移動元と移動先を出す。差分の部品は開いたときに読み込む
   - 種類・状態・理由の言葉は core の `client/shared/` の表から引く。diff2html の設定は core の `client/shared/diff2html-options.ts` から取り、CSS は core の `client/shared/` の vendor-styles を読み込む。本機能では、言葉の表も diff2html の vendor-styles も作らない
   - 種類ごとの表示、言葉が core の表のキーで出ること、差分の部品が開くまで読み込まれないことを部品の試験で確かめている
   - _Requirements: 8.2, 8.3_
   - _Boundary: Operation Display_
   - _Depends: 1.4、core 1.6（`client/shared/` を作るタスク）_
-- [ ] 6.3 Change Proposal を表す表示を作る
-  - 今の状態を取って出し、ページごとの承認・スキップ、全体の「すべて適用」・破棄・取り消しを出す。取り消しのボタンは戻せる Change オペレーションにだけ出し、戻せない Change オペレーションには理由を出す。`pending` (適用待ち) に戻った Change オペレーションには理由と「もう一度承認」を出す。`stale` (見送り) の Change オペレーションに「AI で作り直す」を出し、6.1 の処理で `stale` (見送り) の Change オペレーション 1 つの後続の依頼として会話に送る。完了した案では「完了」と適用率（core の表と割合の関数）を出し、承認・スキップ・破棄を出さない。破棄のボタンは「残りを適用せずに閉じる」とし、`stale` (見送り) の Change オペレーションを見送りとして（誤りの見た目にせず）出す。core が返したつながり（後続・見直し・オリジナル）を詳細ページへのリンクで出す。適用されなかった Change オペレーション（core の `selectRemainingOperations`）があれば「後続 Change Proposal を作る」を、`applied` (適用済み)・`revert-refused` (取り消し不可) の Change オペレーションに「AI に見直してもらう」（`revert-refused` (取り消し不可) の Change オペレーションでは理由の隣）を出し、6.1 の処理で送る。`rework` (見直し) Proposal では、承認するまで適用されないことを出す。求めの間はボタンを押せなくし、断られたら理由を出して表示を合わせる。AI の要約を出す
+  - （あとの変更）差分の表示は、core の `client/shared/diff/` の `UnifiedDiffView` を使う形に変えた。diff2html の設定と CSS は、その部品が読み込む
+- [x] 6.3 Change Proposal を表す表示を作る
+  - 今の状態を取って出し、ページごとの承認・スキップ、全体の「すべて適用」・破棄・取り消しを出す。取り消しのボタンは戻せる Change オペレーションにだけ出し、戻せない Change オペレーションには理由を出す。`pending` (適用待ち) に戻った Change オペレーションには理由と「もう一度承認」を出す。`stale` (見送り) の Change オペレーションに「AI で作り直す」を出し、6.1 の処理で `stale` (見送り) の Change オペレーション 1 つの後続の依頼として会話に送る。完了した案では「完了」と適用率（core の表と割合の関数）を出し、承認・スキップ・破棄を出さない。破棄のボタンは「残りを適用せずに閉じる」とし、`stale` (見送り) の Change オペレーションを見送りとして（誤りの見た目にせず）出す。core が返したつながり（後続・見直し・オリジナル）を詳細ページへのリンクで出す。適用されなかった Change オペレーション（core の `selectRemainingOperations`）があれば「後続 Change Proposal を作る」を、`applied` (適用済み)・`revert-refused` (取り消し不可) の Change オペレーションに「AI に見直してもらう」（`revert-refused` (取り消し不可) の Change オペレーションでは理由の隣）を出し、6.1 の処理で送る。`rework` (見直し) Proposal では、承認されるまで適用されないことを出す。求めの間はボタンを押せなくし、断られたら理由を出して表示を合わせる。AI の要約を出す
   - core が Proposal 作成者に返した `requesterState.perPageNotifications` で、管理者の設定が有効かつライフサイクルが `open` (進行中) のときだけ、ページごとの通知設定の切り替えを今の値と説明文つきで出す。切り替えると 6.1 の hook で core に変更を求め、求めの間は同じ案のほかのボタンも押せなくし、応答のあとで取り直す。断られたら理由を出す
   - 承認の応答（`ApplyResult`）と取り消しの応答（`RevertResult`）は、各要素の `key` と同じ Change オペレーションを含むページの行を探し、その行に出す。取り消しの結果は `outcome` ごとに、`reverted` (取り消し済み)・`revert-refused` (取り消し不可) の理由・`skipped` (スキップ) の理由（`page-being-edited`）を出す
   - 状態ごとの表示とボタン、求めの間のボタン、断られたときの表示、承認と取り消しの結果が `key` で正しい行に出ること、作り直しの依頼がオリジナルつきで送られること、完了と適用率の表示と完了した案でボタンが出ないこと、つながりのリンク（リンク先は core の `buildProposalHref` で作った URL であること）、後続と見直しのボタンを出す条件と送るオリジナル、ページごとの通知の切り替えを出す条件（管理者の設定が無効のときとライフサイクルが `open` (進行中) でないときは出さない）・切り替えたときに新しい値で 1 回求めること・その間ほかのボタンを押せないことを部品の試験で確かめている
   - _Requirements: 8.1, 8.3, 8.4, 8.7, 8.8, 8.9, 9.1, 9.2, 9.3, 9.4, 9.5, 9.6, 9.7, 9.8, 9.9, 9.10, 9.11, 9.12, 9.13, 13.1, 13.2, 14.1, 14.2, 14.4_
   - _Depends: 6.1, 6.2、core 1.6（`buildProposalHref`）_
-- [ ] 6.4 保留中の案を表す表示を作る
+- [x] 6.4 保留中の案を表す表示を作る
   - AI の提案の印（最初は選ばれていない）、閲覧範囲が狭いページの一覧と「確かめた」のチェック（一覧があるときは付けないと進めない）、新しい会話を始めると記録が空から始まることの説明、指定されていない場所への新規作成の置き場所の候補、進める・やめるのボタンを出す。確かめ直しで新しい一覧が返ったら出し直す。core が断ったときは理由を出し、`target_unavailable` と `base_revision_changed` では返った `key` の Change オペレーションに理由を出す。オリジナルを断られたとき（`based_on_unavailable` / `based_on_operation_not_eligible`）は、オリジナルの Proposal の状態が変わったことを出す。進めたあとは Change Proposal を表す表示に切り替える
   - AI の提案が最初は選ばれていないこと、「確かめた」が要ること、置き場所の候補を選べること、出し直し、進めたあとの切り替えを部品の試験で確かめている
   - _Requirements: 3.7, 4.6, 4.7, 5.7, 5.8, 8.1, 8.6, 8.7, 13.5_
   - _Depends: 6.1, 6.2_
-- [ ] 6.5 チャット画面に組み込む
+- [x] 6.5 チャット画面に組み込む
   - 道具の結果の部品から、作った案なら 6.3、保留なら 6.4 を出し、断った結果と知らない形の結果では何も出さない。チャット画面の部品の分岐を 1 つ足し、作り直しのために送信の関数を渡す
   - 過去の会話を開き直したときに案を表す表示が今の状態で出ること、知らない形の結果で何も出ないこと、参照したページの一覧の表示が変わらないことを部品の試験で確かめ、未使用のキーの検査（`lint:i18n`）が baseline を引き上げずに通っている
   - _Requirements: 8.1, 8.5, 12.1, 12.2, 12.3_
   - _Depends: 5.2, 6.3, 6.4_
-- [ ] 6.6 viewer の詳細ページで AI の記録を見せる部品を作り、viewer の表に登録する
+- [x] 6.6 viewer の詳細ページで AI の記録を見せる部品を作り、viewer の表に登録する
   - `AiRecordSection`（props は `{ proposalId }` だけ）を `client/record` に作り、6.1 の AI の記録の hook で要約・モデル名・今も閲覧できる読んだページ（リンクつき）を出す。会話が削除されていれば印を出し、そうでなければ「会話を開く」でチャット画面にその会話を開く。AI の機能が無効なときは「会話を開く」を出さない。API が 404 なら何も出さない
   - viewer の `features/change-proposal/client/viewer/components/requester-only-sections.ts` の `'ai-chat'` の行に、`client/record` を `import()` で読み込む関数を足す。表の形と、場所を出す条件は変えない
   - この部品の文言（見出し、会話を開く、会話が削除された、読んだページ）を `change_proposal_chat.*` として 5 言語すべてに足す。baseline は引き上げない
@@ -190,7 +199,7 @@
   - _Requirements: 10.5, 10.6, 10.7, 12.1_
   - _Boundary: AiRecordSection, requester-only-sections_
   - _Depends: 6.1, 4.1（と `change-proposal-viewer` の tasks.md 5.6・5.7）_
-- [ ] 6.7 viewer の詳細ページで後続・見直しを頼むボタンを作り、viewer の表に登録する
+- [x] 6.7 viewer の詳細ページで後続・見直しを頼むボタンを作り、viewer の表に登録する
   - チャット画面の状態の module に、チャット画面を開いて依頼を 1 回送る `openChatAndSend` と、送るのを待っている依頼を持つ atom を足す。チャット画面の部品は、開いた会話がその依頼の会話で、保存されたメッセージを読み終えたら、呼び出しごとの `body` にオリジナルを入れて 1 回だけ送り、依頼を消す。`openChat` の動きは変えない
   - `client/actions` に `ProposalFollowUpAction`（props は viewer の `ProposalActionSlotProps`）と `OperationReworkAction`（props は viewer の `OperationActionSlotProps`）を作る。前者は core の `selectRemainingOperations` が 1 つ以上を返すとき、後者は Change オペレーションの状態が core の `BASED_ON_ELIGIBLE_STATUSES.rework` に入るときだけボタンを出す。押すと 6.1 の処理で依頼を作り、AI の記録の会話を `openChatAndSend` で開いて送る。会話が削除されているときと AI の記録が 404 のときは新しい会話で送る。AI の機能が無効ならボタンを出さない
   - viewer の `features/change-proposal/client/viewer/components/requester-action-slots.ts` の `'ai-chat'` の行に、2 つの部品を `import()` で読み込む関数を足す。表の形と、場所を出す条件は変えない
@@ -198,14 +207,14 @@
   - _Requirements: 15.1, 15.2, 15.3, 15.4_
   - _Boundary: Requester Actions, chat-sidebar status, ChatSidebar, requester-action-slots_
   - _Depends: 6.1, 6.6（と `change-proposal-viewer` の tasks.md 5.11）_
-- [ ] 6.8 管理メニューに Change Proposal の設定の項目を足す
-  - core が作った設定画面（`/admin/change-proposal`）への項目を、`AdminNavigation.tsx` の 3 か所（表示の分岐・リンク・狭い画面の一覧）に足す。core は、Change Proposal を作る入口が無いうちは項目を出していない（`change-proposal-core` の design の Admin Settings Screen）。文言は既存のキー `admin:change_proposal_settings.change_proposal_settings` を使う
-  - 管理メニューの部品の試験で、設定画面へのリンクが出ることを確かめている
+- [x] 6.8 管理メニューに Change Proposal の設定の項目を足す
+  - core が作った設定画面（`/admin/change-proposal`）への項目を、`apps/app/src/components/Admin/Common/AdminNavigation.tsx` の 3 か所に足す。`MenuLabel` の分岐（アイコンと文言）、`getListGroupItemOrDropdownItemList` の中の `MenuLink`（広い画面の一覧と狭い画面のドロップダウンの両方がこれを使う）、狭い画面のドロップダウンのボタンに今の画面を出す `isActiveMenu` の行である。`MenuLink` は、見出し（`admin_navigation.section_*`）の無い最初のまとまり（アプリの設定・セキュリティ・Markdown・カスタマイズ・プラグイン・AI の設定）の、AI の設定のあとに置く。見出しのキーは足さない。core は、Change Proposal を作る入口が無いうちは項目を出していない（`change-proposal-core` の design の Admin Settings Screen）。文言は既存のキー `admin:change_proposal_settings.change_proposal_settings` を使う
+  - 管理メニューの部品の試験（`AdminNavigation.spec.tsx`）で、設定画面へのリンクが出ることを確かめている
   - _Requirements: `change-proposal-core` の 8.6_
   - _Depends: 6.5_
 
-- [ ] 7. 全体の確認
-- [ ] 7.1 チャットから Change Proposal ができるまでを通して確かめる
+- [x] 7. 全体の確認
+- [x] 7.1 チャットから Change Proposal ができるまでを通して確かめる
   - 試験用のモデルで「検索 → 3 ページの読み取り → 元の文字列が見つからない呼び出し → 正しい呼び出し → 応答」を決まった順に返させ、段数の上限の中で案ができることを、チャットの API から通して確かめている
   - 同じく試験用のモデルで、指定されたページの編集がすぐ Change Proposal になる流れと、AI の提案を含む案が保留になり、保留中の案の API で進めると Change Proposal になる流れを確かめている
   - 同じく試験用のモデルで、`stale` (見送り) の Change オペレーションを含む Change Proposal から後続の依頼を送り、作られた Change Proposal がオリジナルの Proposal とオリジナルの Change オペレーションに結び付き、オリジナルの Change オペレーションの状態が変わらないことを、チャットの API から通して確かめている。見直しの依頼で作られた Change Proposal が、自動適用の方針が「すべて」でも Change オペレーションが `pending` (適用待ち) のままになることも確かめている
@@ -218,3 +227,62 @@
   - 足りなければ、段数の上限の定数を見直すか、Open Questions に残す
   - _Requirements: 11.2_
   - _Depends: 5.4_
+
+- [x] 8. 実装中に決めた見直し（2026-12-09 にユーザーが決めた）
+- [x] 8.1 最上位のページは、はっきりした言葉かページの ID のリンクで書かれたときだけ指定とみなす
+  - `/` という文字だけでは最上位のページを指定したことにしない。5 言語それぞれの「トップページ」「ルートページ」にあたる言葉の一覧を 1 つの定数で持ち、ユーザーの文にその言葉が前後を区切られて現れたとき、または最上位のページの ID のリンクがあるときだけ、最上位のページを指定とみなす。最上位のページを置き場所の親として数えない決まり（要件 4.5）は変えない
+  - 書き込みの指示（`WRITE_INSTRUCTIONS`）に、最上位のページと判断するのは上のはっきりした言葉があるときだけにすること、書き換える対象や新しく作るページのパスに確信が持てないときは書き込みの道具を呼ぶ前にユーザーに尋ねることを足す（指示を足すのは 5.3 で、ここでは design の文を直す）
+  - requirements.md の要件 4 と 6 の末尾に受け入れ基準を足し（番号は付け直さない）、design.md の区切りの規則と `WRITE_INSTRUCTIONS` の説明を直す
+  - 単体試験で、`/` だけでは最上位のページが指定にならないこと、5 言語の言葉のそれぞれで指定になること、言葉が別の語の一部のときは当てはまらないこと、ID のリンクでは指定になることを確かめている
+  - _Requirements: 4.1, 4.2, 4.5, 4.9, 6.6_
+  - _Boundary: Domain Pure Functions（user-specified-targets）, requirements.md, design.md, research.md_
+- [x] 8.2 保留中の案を進める求めに、画面に出した閲覧範囲が狭いページの ID の一覧を入れる
+  - 進める求めは、確かめた閲覧範囲が狭いページの ID の一覧を持つ。サーバーは、確かめ直しで見つかった閲覧範囲が狭いページがすべてその一覧に入っているときだけ作り、入っていないページがあれば作らずに新しい一覧を返す。記録が欠けて保留になった案は、これまでどおり「確かめた」の明示が要る
+  - design.md の `ConfirmDraftRequest` と進める流れ、REST の API の検査を合わせて直す
+  - 結合試験で、一覧に無いページが新しく見つかったときに作られないこと（同じ求めを 2 回続けて送っても、2 回目が新しい一覧を確かめていなければ作られないこと）、一覧がそろっていれば作られることを確かめている
+  - _Requirements: 5.8, 7.6_
+  - _Boundary: HeldDraftService, ChangeProposalAi Routes, interfaces/held-draft.ts, design.md_
+- [x] 8.3 保留中の案に元の本文を保存しない
+  - 保留中の案の編集の Change オペレーションから `normalizedBase` を除く（保存したあとどこからも読まれず、衝突は core が元のリビジョンの ID で見つけるため）。schema・model の型・変換・組み立ての結果の受け渡しを合わせて直し、design.md の該当の行を直す
+  - 既存の結合試験を通し、保留中の案の文書に元の本文が無いことを確かめている
+  - _Requirements: 7.4_
+  - _Boundary: AiRecord Model, schema.prisma, ResolveOperations, design.md_
+
+## Implementation Notes
+
+- 1.2: 機能の server の barrel（`features/change-proposal-ai/server/index.ts`）は、後のタスクの関数（read-ledger・propose-changes・ai-record-service・`createChangeProposalAiRouter`）をすでに export している。後のタスクは仮のファイルの中身を書き、barrel は書き換えない。会話の後始末（5.5）は `deleteLedger` と `markThreadDeleted` を直接呼ぶ。HeldDraftService は router の内側だけで使うので barrel に入れない。
+- 1.2: `HoldReason` と `MAX_PROPOSAL_BASE_KEYS` は `interfaces/` に置いた。3.7 では core-service.ts に `createChangeProposalService` の値の import を足し直す。
+- 1.3（3.5 への申し送り）: 保留中の案の `aiSuggestedOperationKeys` には、保存のときに振った保留中の案の `key`（UUID）が入る。道具がすぐ作った記録には core の `key` が入るので、`completeConfirm` で core の `key` に置き換えるかを 3.5 で決める。`acknowledgedNarrowerReadPageIds` は常に `[]` で、design の進める求めは真偽値だけなので、使うか schema から消すかも 3.5 で決める。`beginConfirm` は `expiresAt` を消さないので、保留の期限の直前に進めると作っている途中で TTL に消されうる（最大 2 分の幅）。3.5 で扱いを決める。
+- 1.3: 記録の model の型（`ResolvedOperation`・`DraftOperation` など）は `server/models/types.ts` にある。3.3 以降はここから import し、同じ型を作り直さない。
+- 1.4: `change_proposal_chat.*` に 48 キーを足した。6.x の部品は新しいキーを作らず、これを使う（足りなければ 5 言語で足す）。ボタン `approve`・`approve_all`・`approve_again`・`skip`・`discard_rest`・`revert`・`revert_all`・`recreate_with_ai`・`follow_up.button`・`rework.button`・`rework.approval_note`、`ai_suggestion`・`ai_suggestion_note`、`held.{title,proceed,cancel,remove_and_proceed,ask_ai_again,reconfirm_notice}`、`narrower_read.{description,acknowledge}`、`new_conversation_note`、`placement.{title,description,loading,none}`、`action_failed`、`hold_reason.*`（`HoldReason` の値のハイフンをアンダースコアにしたキー）、`request.{follow_up,rework}`、`confirm_error.*`（13 個）、`per_page_notifications.{label,help,update_failed}`。AiRecordSection の文言は 6.6 で足す。
+- 2.1: 大きく消える判定は research.md の Decision どおり「元が 400 文字以上で、結果が半分未満なら断る」（ちょうど半分は受け付ける）。requirements.md 2.8 も「割合未満の長さになる場合」に合わせた（2026-12-10）。
+- 2.2: `groupOperations` の成功の結果は `sourceIndexes`（まとめた Change オペレーションごとに、それを作った AI の Change オペレーションのうち最初の番号）を持つ。3.3 の `resolveOperations` と 3.4 は、これを引き継いで断る理由や core の `index` を AI の並びの番号に直す（3.3 で受け取り方を決める）。
+- 2.3: レビューの指摘で、半角の `.` `,` `:` `!` `?` は、すぐ後ろが末尾か空白のときだけ後ろの区切りにした（design.md の区切りの規則も直した）。前後を区切られた `/` だけで最上位のページの編集が「指定」になる点は design が禁じていないので残し、ユーザーに確かめる。
+- 2.4: `isReadPageNarrower` は子孫のグループを足し直さない。3.2 が `applicableGroupIds` に自分自身と子孫のグループを入れて渡す。
+- 2.5: `decideProposalRoute` の `hold` が返す `narrowerReadPageIds` はサーバーの中だけで使う。3.4 は道具の出力にもログにも入れない（要件 5.9）。
+- 2.6（5.4 への申し送り）: 既存の `AccessToken.validateTokenScopes`（`server/models/access-token.ts`）は、async の `findUserIdByToken` を await せずに `!= null` で比べるので常に真を返す。5.4 はこれを使わず、`await AccessToken.findUserIdByToken(token, [SCOPE.WRITE.FEATURES.PAGE]) != null` で scope を確かめる。middleware はどちらのトークンで通ったかを req に残さないので、`none` / `legacy` / `scoped` は 5.4 の handler で見分ける。ゲストの除外は post-message の `loginRequiredStrictly` が担う。
+- 3.1（5.4・5.5 への申し送り）: `startLedger` は `threadCreatedAt < runStartedAt` のとき「欠けている」で作るので、5.4 は `runStartedAt` を handler の入口（`getOrCreateThread` より前）で取る。`loadLedger` は記録が無い会話を「欠けている」で返す。`startLedger`・`markIncompleteIfExists`・`deleteLedger` は DB の誤りを投げるので、5.4 は捕まえて `readRecording.isComplete` を偽にしてチャットを止めず、5.5 は捕まえてログに残し削除の応答を変えない。
+- 3.2: 閲覧範囲のサービスは `server/services/audience-facts.ts`（barrel には入れない）。3.4 と 3.5 はファイルから直接 `findNarrowerReadsPerTarget` を import する。返す ID を道具の結果やログに入れないのは呼び出し側の責任。
+- 3.3: `resolveOperations`（`server/services/resolve-operations.ts`）は AI が送った並びをそのまま受け取り、中で `groupOperations` の検査と、ページ ID ごとのまとめを 1 回だけ行う。3.4 は `groupOperations` を先に呼ばず、生の並びを渡し、core の `index` は成功の結果の `sourceIndexes[index]` で AI の番号に直す（design.md の 295 行目と 703 行目もこの順に直した）。`groupOperations` のまとめる処理は使われなくなったので、§6 の simplify で検査だけに減らせる。
+- 3.3（5.2 への申し送り）: `pageId` と `path` が文字列であることは道具の zod の schema だけが保証する。5.2 で `z.string()` にする。
+- 3.3（ユーザーに確かめる）: 本文の合計の上限は本文だけを数えるが、保留中の案は `normalizedBase` も保存するので、1 文書が MongoDB の 16MB を超えうる。
+- 3.4: Mastra は 1 段の中の道具呼び出しを並列に動かすので、`proposeChanges` は同じ `runId` の呼び出しをプロセスの中で 1 つずつ順に動かす（1 回の実行の上限を守るため）。モデルの表示名の切り詰めは 5.4 だけが行う。
+- 3.4（5.2 への申し送り）: `proposeChanges` は予期しない例外（`countByRun`・`loadLedger`・`resolveOperations`・保留の記録の保存の失敗）をそのまま投げる。5.2 の道具が捕まえて結果の値にする。design.md の Error Strategy の「code は返さず」と、`ProposeChangesToolOutput` の `code` が必須であることが食い違うので、5.2 でどちらに合わせるかを決める。
+- 3.5: 保留中の案のサービスは `server/services/held-draft-service.ts` の `createHeldDraftService({ coreService })`（router の内側だけで使う）。1.3 の申し送りは次のように決めた。進めて作ったあとの `aiSuggestedOperationKeys` は core の `key` に置き換える。`acknowledgedNarrowerReadPageIds` は使わないので消した。保留の期限まで `CONFIRM_LEASE_MS` 以内の案は断る。作業の期限を先に取ってから確かめ直し、止めるときは held に戻す。記録が欠けて保留になった案も「確かめた」が要る（要件 5.6・5.8）。4.1 は `DraftError` の `core-rejected` を HTTP の状態と code に直す。
+- 3.5（ユーザーに確かめる）: 「確かめた」は真偽値だけで、どの一覧を確かめたかを持たない。2 度押しなどで、新しく見つかった一覧を Proposal 作成者が見ないまま作られうる。`returnToHeld` と `completeConfirm` は作業の期限をどの求めが持つかを確かめない（core が 2 分以上かかったときの限界。design.md の Risks に記録して受け入れた）。
+- 4.1: REST の API は `/_api/v3/change-proposal-ai`（drafts/:id、drafts/:id/confirm、drafts/:id/cancel、records/:proposalId）。読む API は、形の崩れた ID も同じ 404 にするため入力の検査を置かない。route の middleware の並びと `requestTrigger` は、core の server の barrel から import する。
+- 4.1（6.5 への申し送り）: 4.1 の時点で `lint:i18n` の使われていないキーが 1677 で baseline 1558 を超える。1.4 の 48 キーだけでは超過の 119 を説明しきれないので、6.5 で base の時点の数と比べて原因を確かめる。
+- 5.1（5.3 への申し送り）: `withReadRecording<TTool, TOut>` の `TOut` は道具の出力の型と結び付いていない（design.md の `ReadExtractor<ToolOutputOf<TTool>>` と違う）。5.3 で包むときに `ToolOutputOf<TTool>` を作って結び付ける。
+- 8.1: 最上位のページは `TOP_PAGE_PHRASES`（5 言語の「トップページ」「ルートページ」にあたる語）か ID のリンクのときだけ指定とする（要件 4.9）。2.3 の「`/` だけの指定」の件はこれで片付いた。5.3 は `WRITE_INSTRUCTIONS` に要件 6.6（確信が持てなければ書き込みの道具を呼ぶ前に尋ねる）を足す。6.1 の `buildBasedOnRequest` は、最上位のページの Change オペレーションだけパスの代わりに `/<pageId>` を入れる。
+- 8.2: 進める求めは `acknowledgedNarrowerReads?: { pageIds }`（無ければ確かめていない。記録が欠けた案だけのときは空の一覧で確かめる）。サーバーは確かめ直しで見つかった狭いページがすべて `pageIds` に入っているときだけ作り、足りなければ 409 `needs_reconfirmation`（一覧つき）を返す。3.5 の「確かめたが真偽値だけ」の件はこれで片付いた。6.4 の HeldDraftCard は、画面に出している一覧の ID をすべて送る。
+- 8.3: 保留中の案と `ResolvedOperation`・`assembleEditBody` の戻り値から `normalizedBase` を除いた。3.3 の 16MB の件はこれで片付いた。差分の表示は `baseRevisionId` で元のリビジョンを取り直す。
+- 5.2: 書き込みの道具は `tools/propose-changes-tool.ts`（5.3 で登録する）。予期しない例外は `rejected` / `core-unexpected-error` で返し、design.md の Error Strategy もそれに合わせた（3.4 の申し送りの食い違いはこれで片付いた）。core の `createProposal` は保存したあとの処理の例外を外に出さないので、作り直しで二重にはならない。
+- 5.3: 指示文は `agents/growi-agent-instructions.ts`（`BASE_INSTRUCTIONS` は今の文そのまま）。growiAgent の `instructions` と `tools` は request context から決める関数にした。growiAgent が change-proposal-ai の server の barrel を読み込むので、growiAgent を読み込む単体試験はその barrel を mock する（post-message の試験で前例あり）。5.4 も同じ。
+- 5.4: トークンの種類は、無ければ `none`、`User.findUserByApiToken` で見つかれば `legacy`、それ以外はすべて `scoped`（分からないトークンは許さない側に倒す）。proposalBase の `proposalId` と `relation` は `.isString().bail()` で配列を断る。組み込みの準備は `routes/post-message-change-proposal.ts` の `prepareChangeProposalRun`。
+- 6.1: 画面の hook と純関数は `client/chat/`、AI の記録の hook は `client/record/`（barrel から export）、chat と record が共に使う誤りの変換と「求めて取り直す」処理は `client/shared/`。`buildBasedOnRequest` は `client/shared/build-based-on-request.ts`（6.7 で `client/shared/` へ移した）。チャットの Change Proposal の SWR の key は viewer と分けてある。
+- 6.2: `OperationRow`（`client/chat/`）は core の OperationView と保留中の案の Change オペレーションの両方を受け取る。差分の文言は viewer の `change_proposal_viewer.operation.*` を使い、チャットに足したのは新規作成の本文の `show_body`・`hide_body` だけ。`OperationDiff` の差分表示は viewer の `UnifiedDiffView` とほぼ同じ写しで、scss が無いのでファイルの見出しと枠が viewer とずれる。core の `client/shared/` へ移して共有するのが望ましい（§6 の simplify か後続で扱う）。あとで core の `client/shared/diff/` の `UnifiedDiffView` を使う形に変え、この件は片付いた。
+- 6.3: `ProposalCard`（`client/chat/`、props は `{ proposalId, sendMessage }`）。core の書く API が断る code（`notfound`・`not_open`・`user_not_allowed`）は `client/chat/operation-outcomes.ts` の表で `change_proposal_chat.action_error.*` に引く。`requestFromAi`（後続・見直しの依頼の送信）の失敗は受け止めていないので、6.5 でチャットが送信の誤りを出すかを確かめる。
+- 6.4: `HeldDraftCard`（props は `{ draftId, sendMessage }`）。画面に出す一覧と送る `pageIds` は同じ値から作る。`proposing` の案もボタンを押せる（作業の期限内ならサーバーが 409 `not_held` を返す）。やめた案と見つからない案は `confirm_error.not_held` を 1 行出す。「やめて AI に頼み直す」はやめるだけで、メッセージは送らない。
+- 6.5: ChatSidebar には分岐 1 つに加えて、応答中かどうかの判定 `isBusy` と、応答中は送らない送信関数 `sendWhenIdle` を足した（design の「分岐を 1 つ足すだけ」から数行はみ出す。カードのボタンが応答中に送ると 2 つの応答が混ざるため）。カードには `sendWhenIdle` を渡す。`lint:i18n` の使われていないキーは 1527（base の時点と同じ、baseline 1558）。4.1 のときの超過は、文字列を関数で返していたキーを検査が見つけられなかったためで、今は解消した。
+- 6.7: `buildBasedOnRequest` は `client/shared/build-based-on-request.ts` に移し、`client/shared` の barrel から export した（`client/actions` が chat の barrel を通さずに使うため。viewer の遅れて読み込む chunk にチャットのカードを入れない）。ChatSidebar は、残された依頼が開いた会話に当たり、応答中でないときに保存済みのメッセージを `mutate()` で 1 回取り直し、それが終わってから 1 回だけ送る（swr はキャッシュに `isValidating:false` を残すので、その値には頼らない）。AI の記録の取得が 404 以外で失敗したときはボタンを押せない（新しい会話には送らない）。
+- 最終レビュー（NO-GO 1 回目）の直し: 読んだページの記録の追加に失敗したら、その会話の記録そのものを「欠けている」にする（次の実行も保留になる）。同じ会話への追加はプロセスの中で 1 つずつ順に行う。後続・見直しの依頼文は、空白や区切りの文字を含むパスのページを `/<pageId>` で書く（新規作成と移動先は ID が無いのでパスのまま）。`groupOperations` は組み合わせの検査だけにした（名前は残した）。
