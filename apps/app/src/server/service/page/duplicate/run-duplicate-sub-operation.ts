@@ -1,6 +1,7 @@
 import { escapeStringForMongoRegex, pathUtils } from '@growi/core/dist/utils';
 import mongoose from 'mongoose';
 
+import { emitPagesWrittenInBulk } from '~/server/events/page';
 import type { PageDocument, PageModel } from '~/server/models/page';
 import { collectAncestorPaths } from '~/server/util/collect-ancestor-paths';
 
@@ -66,6 +67,7 @@ export const runDuplicateSubOperation = async (
   }
 
   pageEvent.emit('syncDescendantsUpdate', copyTopPage, user);
+  emitPagesWrittenInBulk(pageEvent, { subtreePath: toPath });
 
   const copiedPageCount = await Page.countDocuments({
     isEmpty: { $ne: true },

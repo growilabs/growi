@@ -1,54 +1,29 @@
 /**
- * reconcile-history-store.ts
- *
- * CRUD wrapper for the vault_reconcile_log collection.
- * Provides create / updateStatus / listRecent / normalizeStaleLifecycle
- * operations for the reconcile lifecycle history.
- *
- * Requirements: 5.1, 5.5
- * Design: Components and Interfaces > HistoryStore
+ * Reads and writes the manual reconcile history: the acceptance records in
+ * vault_reconcile_log, joined with the run records vault-manager keeps in
+ * vault_reconcile_runs and the reconcile instructions still waiting in
+ * vault_instructions.
  */
 
+import type { VaultReconcileRunView } from '@growi/core/dist/interfaces/vault';
+
+import type { VaultInstructionModel } from '~/features/growi-vault/server/models/vault-instruction';
 import type {
+  IVaultReconcileLog,
+  ReconcileRejectReason,
   ReconcileTargetType,
   VaultReconcileLogModel,
 } from '~/features/growi-vault/server/models/vault-reconcile-log';
+import type { VaultReconcileRunModel } from '~/features/growi-vault/server/models/vault-reconcile-run';
 
-// ---------------------------------------------------------------------------
-// Re-exports needed by other modules in the reconcile module group
-// ---------------------------------------------------------------------------
+export type { ReconcileRejectReason, ReconcileTargetType };
 
-export type { ReconcileTargetType };
-
-// ---------------------------------------------------------------------------
-// Public types
-// ---------------------------------------------------------------------------
-
-/**
- * Reject reasons for a reconcile request.
- * Mirrors the design-spec ReconcileRejectReason enum.
- */
-export type ReconcileRejectReason =
-  | 'invalid-target'
-  | 'bootstrap-not-done'
-  | 'page-count-exceeds-user-limit'
-  | 'page-count-exceeds-admin-limit'
-  | 'user-concurrency-limit'
-  | 'system-concurrency-limit';
-
-/**
- * Plain view of a single reconcile lifecycle record.
- *
- * `startedAt`, `completedAt`, and `lastError` are optional because they are
- * absent from the initial `create` payload (written later via `updateStatus`).
- */
+/** One history row: the acceptance record and the state of its run. */
 export interface ReconcileLogEntry {
   readonly reconcileId: string;
   readonly triggeredBy: { userId: string; isAdmin: boolean };
   readonly targetType: ReconcileTargetType;
   readonly targetPath: string;
-  /** Raw descendantCount from the target page at accept time. Null for rejects
-   *  where the target page could not be resolved. */
   readonly descendantCount: number | null;
   readonly processedCount: number;
   readonly status: 'pending' | 'running' | 'completed' | 'failed' | 'rejected';
@@ -59,143 +34,241 @@ export interface ReconcileLogEntry {
   readonly lastError?: string;
 }
 
-/**
- * Public interface for the vault_reconcile_log CRUD wrapper.
- */
+export interface ReconcileAcceptanceRecord {
+  readonly reconcileId: string;
+  readonly triggeredBy: { readonly userId: string; readonly isAdmin: boolean };
+  readonly targetType: ReconcileTargetType;
+  readonly targetPath: string;
+  readonly descendantCount: number;
+  readonly rejectReason: ReconcileRejectReason | null;
+  readonly triggeredAt: Date;
+}
+
+export interface UnfinishedReconcileCount {
+  readonly byUser: number;
+  readonly total: number;
+}
+
 export interface HistoryStore {
-  /**
-   * Inserts a new lifecycle record into vault_reconcile_log.
-   * `startedAt`, `completedAt`, and `lastError` are not part of the initial
-   * insert — they are set later via `updateStatus`.
-   */
-  create(
-    entry: Omit<ReconcileLogEntry, 'startedAt' | 'completedAt' | 'lastError'>,
-  ): Promise<void>;
-
-  /**
-   * Applies a partial status patch to an existing record identified by
-   * `reconcileId`.
-   */
-  updateStatus(
-    reconcileId: string,
-    patch: Partial<
-      Pick<
-        ReconcileLogEntry,
-        | 'status'
-        | 'startedAt'
-        | 'completedAt'
-        | 'processedCount'
-        | 'lastError'
-        | 'rejectReason'
-      >
-    >,
-  ): Promise<void>;
-
-  /**
-   * Returns recent reconcile log entries sorted by triggeredAt descending.
-   * `offset` defaults to 0 when omitted.
-   */
+  create(record: ReconcileAcceptanceRecord): Promise<void>;
+  /** Accepted reconciles whose run is running or whose instruction is still pending. */
+  countUnfinished(userId: string): Promise<UnfinishedReconcileCount>;
+  /** Newest first. */
   listRecent(opts: {
     limit: number;
     offset?: number;
   }): Promise<readonly ReconcileLogEntry[]>;
-
-  /**
-   * Startup migration step.
-   *
-   * Bulk-updates all records whose `status` is `'running'` or `'pending'` to:
-   *   { status: 'failed', lastError: 'process-restarted', completedAt: <now> }
-   *
-   * Including `'pending'` absorbs records where the accept gate inserted the
-   * log row but the process crashed before the orchestrator started.
-   *
-   * Returns the number of records updated.
-   */
-  normalizeStaleLifecycle(): Promise<number>;
 }
-
-// ---------------------------------------------------------------------------
-// Dependencies
-// ---------------------------------------------------------------------------
 
 export interface HistoryStoreDeps {
-  /** The Mongoose model for the vault_reconcile_log collection. */
-  vaultReconcileLog: Pick<
-    VaultReconcileLogModel,
-    'create' | 'updateOne' | 'updateMany' | 'find'
-  >;
+  vaultReconcileLog: Pick<VaultReconcileLogModel, 'create' | 'find'>;
+  vaultReconcileRun: Pick<VaultReconcileRunModel, 'findByRunIds' | 'find'>;
+  vaultInstruction: Pick<VaultInstructionModel, 'findPendingRunIds'>;
 }
 
-// ---------------------------------------------------------------------------
-// Implementation
-// ---------------------------------------------------------------------------
+/** What is known about the run of one accepted request. */
+interface RunProgress {
+  readonly run: VaultReconcileRunView | undefined;
+  readonly instructionPending: boolean;
+}
 
-/**
- * Factory that creates a HistoryStore bound to the given VaultReconcileLog model.
- */
+const RUNNING_RUN = { status: 'running' } as const;
+
+/** A run without a run record and without a pending instruction never started (or its instruction was malformed). */
+const NOT_STARTED_ERROR = 'not-started';
+
+/** What the previous implementation's orchestrator wrote on its own runs; only old documents carry it. */
+const LEGACY_INTERRUPTED_ERROR = 'process-restarted';
+
+interface LegacyRunFields {
+  readonly status?: 'pending' | 'running' | 'completed' | 'failed' | 'rejected';
+  readonly processedCount?: number;
+  readonly startedAt?: Date | null;
+  readonly completedAt?: Date | null;
+  readonly lastError?: string | null;
+}
+
+type LogRow = Pick<
+  IVaultReconcileLog,
+  | 'reconcileId'
+  | 'triggeredAt'
+  | 'triggeredBy'
+  | 'targetType'
+  | 'targetPath'
+  | 'descendantCount'
+  | 'rejectReason'
+> &
+  LegacyRunFields;
+
+type EntryCommon = Pick<
+  ReconcileLogEntry,
+  | 'reconcileId'
+  | 'triggeredBy'
+  | 'targetType'
+  | 'targetPath'
+  | 'descendantCount'
+  | 'triggeredAt'
+>;
+
+/** A run of the previous implementation: nothing drives one that had not finished any more. */
+const toLegacyEntry = (common: EntryCommon, row: LogRow): ReconcileLogEntry => {
+  const recorded = {
+    ...common,
+    processedCount: row.processedCount ?? 0,
+    startedAt: row.startedAt ?? undefined,
+    completedAt: row.completedAt ?? undefined,
+  };
+  if (row.status === 'completed') {
+    return { ...recorded, status: 'completed' };
+  }
+  return {
+    ...recorded,
+    status: 'failed',
+    lastError:
+      row.status === 'failed'
+        ? (row.lastError ?? undefined)
+        : LEGACY_INTERRUPTED_ERROR,
+  };
+};
+
+const toEntry = (row: LogRow, progress: RunProgress): ReconcileLogEntry => {
+  const common = {
+    reconcileId: row.reconcileId,
+    triggeredBy: {
+      userId: String(row.triggeredBy.userId),
+      isAdmin: row.triggeredBy.isAdmin,
+    },
+    targetType: row.targetType,
+    targetPath: row.targetPath,
+    descendantCount: row.descendantCount ?? null,
+    triggeredAt: row.triggeredAt,
+  };
+  if (row.rejectReason != null) {
+    return {
+      ...common,
+      processedCount: 0,
+      status: 'rejected',
+      rejectReason: row.rejectReason,
+    };
+  }
+  const { run } = progress;
+  if (run == null) {
+    if (progress.instructionPending) {
+      return { ...common, processedCount: 0, status: 'pending' };
+    }
+    if (row.status != null) {
+      return toLegacyEntry(common, row);
+    }
+    return {
+      ...common,
+      processedCount: 0,
+      status: 'failed',
+      lastError: NOT_STARTED_ERROR,
+    };
+  }
+  const started = {
+    ...common,
+    processedCount: run.placedPageCount,
+    startedAt: run.startedAt,
+  };
+  switch (run.status) {
+    case 'running':
+      return { ...started, status: 'running' };
+    case 'done':
+      return { ...started, status: 'completed', completedAt: run.completedAt };
+    case 'failed':
+      return {
+        ...started,
+        status: 'failed',
+        completedAt: run.completedAt,
+        lastError:
+          run.failure.kind === 'error' ? run.failure.message : run.failure.kind,
+      };
+  }
+};
+
 export function createHistoryStore(deps: HistoryStoreDeps): HistoryStore {
-  const { vaultReconcileLog } = deps;
+  const { vaultReconcileLog, vaultReconcileRun, vaultInstruction } = deps;
+
+  async function loadProgress(
+    runIds: readonly string[],
+  ): Promise<Map<string, RunProgress>> {
+    if (runIds.length === 0) {
+      return new Map();
+    }
+    const [runs, pendingRunIds] = await Promise.all([
+      vaultReconcileRun.findByRunIds(runIds),
+      vaultInstruction.findPendingRunIds('reconcile', runIds),
+    ]);
+    const runById = new Map(runs.map((run) => [run.runId, run]));
+    const pending = new Set(pendingRunIds);
+    return new Map(
+      runIds.map((runId) => [
+        runId,
+        { run: runById.get(runId), instructionPending: pending.has(runId) },
+      ]),
+    );
+  }
 
   return {
-    async create(
-      entry: Omit<ReconcileLogEntry, 'startedAt' | 'completedAt' | 'lastError'>,
-    ): Promise<void> {
-      await vaultReconcileLog.create({
-        reconcileId: entry.reconcileId,
-        triggeredBy: entry.triggeredBy,
-        targetType: entry.targetType,
-        targetPath: entry.targetPath,
-        descendantCount: entry.descendantCount,
-        processedCount: entry.processedCount,
-        status: entry.status,
-        rejectReason: entry.rejectReason ?? null,
-        triggeredAt: entry.triggeredAt,
-      });
+    async create(record) {
+      await vaultReconcileLog.create({ ...record });
     },
 
-    async updateStatus(
-      reconcileId: string,
-      patch: Partial<
-        Pick<
-          ReconcileLogEntry,
-          | 'status'
-          | 'startedAt'
-          | 'completedAt'
-          | 'processedCount'
-          | 'lastError'
-          | 'rejectReason'
-        >
-      >,
-    ): Promise<void> {
-      await vaultReconcileLog.updateOne({ reconcileId }, { $set: patch });
+    // Unfinished while the run record is running or its reconcile instruction is
+    // still waiting in the queue (research.md P15).
+    async countUnfinished(userId) {
+      // Start from the running work, which is small, rather than from the
+      // acceptance records; runs and instructions of system reconciles have no
+      // acceptance record and drop out of the count below.
+      const [runningRuns, pendingRunIds] = await Promise.all([
+        vaultReconcileRun
+          .find(RUNNING_RUN, { _id: 1 })
+          .lean<{ _id: string }[]>(),
+        vaultInstruction.findPendingRunIds('reconcile'),
+      ]);
+      const runIds = new Set<string>([
+        ...runningRuns.map((r) => r._id),
+        ...pendingRunIds,
+      ]);
+      if (runIds.size === 0) {
+        return { byUser: 0, total: 0 };
+      }
+
+      const unfinished = await vaultReconcileLog
+        .find(
+          { reconcileId: { $in: [...runIds] }, rejectReason: null },
+          { 'triggeredBy.userId': 1 },
+        )
+        .lean<Pick<IVaultReconcileLog, 'triggeredBy'>[]>();
+      return {
+        byUser: unfinished.filter(
+          (r) => String(r.triggeredBy.userId) === userId,
+        ).length,
+        total: unfinished.length,
+      };
     },
 
-    async listRecent(opts: {
-      limit: number;
-      offset?: number;
-    }): Promise<readonly ReconcileLogEntry[]> {
-      const offset = opts.offset ?? 0;
-      const docs = await vaultReconcileLog
+    async listRecent({ limit, offset = 0 }) {
+      const rows = await vaultReconcileLog
         .find({})
-        .sort({ triggeredAt: -1 })
+        // _id breaks ties between records written in the same millisecond
+        .sort({ triggeredAt: -1, _id: -1 })
         .skip(offset)
-        .limit(opts.limit)
-        .lean();
-      return docs as unknown as readonly ReconcileLogEntry[];
-    },
-
-    async normalizeStaleLifecycle(): Promise<number> {
-      const result = await vaultReconcileLog.updateMany(
-        { status: { $in: ['running', 'pending'] } },
-        {
-          $set: {
-            status: 'failed',
-            lastError: 'process-restarted',
-            completedAt: new Date(),
-          },
-        },
+        .limit(limit)
+        .lean<LogRow[]>();
+      const progress = await loadProgress(
+        rows.filter((r) => r.rejectReason == null).map((r) => r.reconcileId),
       );
-      return result.modifiedCount;
+      return rows.map((row) =>
+        toEntry(
+          row,
+          progress.get(row.reconcileId) ?? {
+            run: undefined,
+            instructionPending: false,
+          },
+        ),
+      );
     },
   };
 }

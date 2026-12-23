@@ -1,51 +1,31 @@
 /**
  * bootstrap-runner.spec.ts
  *
- * Unit tests for BootstrapRunner (Task 4.2).
- * All external I/O is mocked via dependency injection — no real MongoDB.
+ * Unit tests for BootstrapRunner. All external I/O is injected: the sync state
+ * is an in-memory document, the instruction writer and the run record are
+ * fakes standing in for vault-manager.
  */
 
-import { PageGrant } from '@growi/core';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type MockProxy, mock } from 'vitest-mock-extended';
+import type {
+  VaultInstruction,
+  VaultReconcileRunView,
+} from '@growi/core/dist/interfaces/vault';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { mock } from 'vitest-mock-extended';
 
-import type { Admission, RenameGate } from '../../rename-gate';
-import type { PageGrantState } from '../../vault-namespace-mapper';
-import type { VaultResilienceLayer } from '../bootstrap-runner';
+import type { BootstrapRunner, BootstrapRunnerDeps } from '../bootstrap-runner';
 import {
   BootstrapAlreadyRunningError,
   createBootstrapRunner,
 } from '../bootstrap-runner';
+import type { BootstrapState } from '../bootstrap-state-machine';
 
 // ---------------------------------------------------------------------------
-// Helpers — mock factory
+// In-memory sync state
 // ---------------------------------------------------------------------------
 
-function makeObjectId(hex: string) {
-  // Returns a minimal object that behaves like a Mongoose ObjectId
-  return {
-    toString: () => hex,
-    toHexString: () => hex,
-  };
-}
-
-const FAKE_ID_A = makeObjectId('000000000000000000000001');
-const FAKE_ID_B = makeObjectId('000000000000000000000002');
-
-// ---------------------------------------------------------------------------
-// Mock state builder
-// ---------------------------------------------------------------------------
-
-type MockState = {
-  bootstrapState:
-    | 'pending'
-    | 'running'
-    | 'verifying'
-    | 'done'
-    | 'failed'
-    | 'retrying'
-    | 'escalated';
-  bootstrapCursor: object | null;
+type SyncState = {
+  bootstrapState: BootstrapState;
   bootstrapStartedAt: Date | null;
   bootstrapCompletedAt: Date | null;
   bootstrapTotalEstimated: number | null;
@@ -61,1168 +41,945 @@ type MockState = {
   bootstrapRetryAttempts: number;
   bootstrapRetryNextAt: Date | null;
   bootstrapRetryAborted: boolean;
-  bootstrapStreamSnapshotMaxId: object | null;
-  driftLastWatermark: Date | null;
-  driftLastSweepAt: Date | null;
-  driftDetectedSinceBoot: number;
-  driftRepairsEmittedSinceBoot: number;
-  driftLastError: string | null;
+  bootstrapRunId: string | null;
 };
 
-function makeDefaultState(): MockState {
-  return {
-    bootstrapState: 'pending',
-    bootstrapCursor: null,
-    bootstrapStartedAt: null,
-    bootstrapCompletedAt: null,
-    bootstrapTotalEstimated: null,
-    bootstrapProcessed: 0,
-    bootstrapLastError: null,
-    bootstrapInstanceId: null,
-    bootstrapHeartbeatAt: new Date(),
-    bootstrapLastTriggerSource: null,
-    bootstrapRetryAttempts: 0,
-    bootstrapRetryNextAt: null,
-    bootstrapRetryAborted: false,
-    bootstrapStreamSnapshotMaxId: null,
-    driftLastWatermark: null,
-    driftLastSweepAt: null,
-    driftDetectedSinceBoot: 0,
-    driftRepairsEmittedSinceBoot: 0,
-    driftLastError: null,
+const defaultState = (): SyncState => ({
+  bootstrapState: 'pending',
+  bootstrapStartedAt: null,
+  bootstrapCompletedAt: null,
+  bootstrapTotalEstimated: null,
+  bootstrapProcessed: 0,
+  bootstrapLastError: null,
+  bootstrapInstanceId: null,
+  bootstrapHeartbeatAt: new Date(),
+  bootstrapLastTriggerSource: null,
+  bootstrapRetryAttempts: 0,
+  bootstrapRetryNextAt: null,
+  bootstrapRetryAborted: false,
+  bootstrapRunId: null,
+});
+
+/**
+ * A singleton document held in memory. `updateOne` honours the filter's
+ * fields, as the runner relies on conditional writes.
+ */
+function createSyncStateStore(initial: Partial<SyncState> | null) {
+  let doc: SyncState | null =
+    initial == null ? null : { ...defaultState(), ...initial };
+
+  const matches = (filter: Record<string, unknown>): boolean =>
+    doc != null &&
+    Object.entries(filter).every(
+      ([key, value]) =>
+        key === '_id' || (doc as Record<string, unknown>)[key] === value,
+    );
+
+  const model = {
+    findOne: vi.fn(() => ({
+      lean: () =>
+        Promise.resolve(doc == null ? null : { ...doc, _id: 'singleton' }),
+    })),
+    findOneAndUpdate: vi.fn(
+      (_filter: object, update: { $setOnInsert?: Partial<SyncState> }) => {
+        doc ??= { ...defaultState(), ...update.$setOnInsert };
+        return Promise.resolve({ ...doc });
+      },
+    ),
+    updateOne: vi.fn(
+      (
+        filter: Record<string, unknown>,
+        update: { $set?: Partial<SyncState> },
+        options?: { upsert?: boolean },
+      ) => {
+        if (doc == null && options?.upsert === true) {
+          doc = defaultState();
+        }
+        if (!matches(filter)) {
+          return Promise.resolve({ matchedCount: 0 });
+        }
+        doc = { ...(doc as SyncState), ...update.$set };
+        return Promise.resolve({ matchedCount: 1 });
+      },
+    ),
   };
-}
 
-// ---------------------------------------------------------------------------
-// Mock page stream
-// ---------------------------------------------------------------------------
-
-function makePageDoc(id: { toString(): string }, path: string) {
   return {
-    _id: id,
-    path,
-    status: 'published',
-    revision: id, // non-null revision
-  };
-}
-
-function makeCursor(pages: object[]) {
-  let idx = 0;
-  return {
-    [Symbol.asyncIterator]() {
-      return {
-        next: async () => {
-          if (idx < pages.length) {
-            return { value: pages[idx++], done: false };
-          }
-          return { value: undefined, done: true };
-        },
-      };
+    model,
+    read: (): SyncState => {
+      if (doc == null) throw new Error('no sync state document');
+      return doc;
     },
   };
 }
 
 // ---------------------------------------------------------------------------
-// createRunner helper
+// Fake vault-manager: the run record of each rebuild instruction
 // ---------------------------------------------------------------------------
 
-interface RunnerSetup {
-  state: MockState;
-  mockVaultSyncState: {
-    findOneAndUpdate: ReturnType<typeof vi.fn>;
-    findOne: ReturnType<typeof vi.fn>;
-    updateOne: ReturnType<typeof vi.fn>;
-  };
-  mockVaultInstruction: {
-    create: ReturnType<typeof vi.fn>;
-    findOne: ReturnType<typeof vi.fn>;
-  };
-  mockPage: {
-    estimatedDocumentCount: ReturnType<typeof vi.fn>;
-    find: ReturnType<typeof vi.fn>;
-    findOne: ReturnType<typeof vi.fn>;
-  };
-  mockNamespaceMapper: { computePageNamespaces: ReturnType<typeof vi.fn> };
-  mockRenameGate: MockProxy<RenameGate>;
-  mockCreateActivity: ReturnType<typeof vi.fn>;
-  runner: VaultResilienceLayer;
-}
+type RunOutcome =
+  | { readonly status: 'running'; readonly placedPageCount?: number }
+  | { readonly status: 'done'; readonly placedPageCount?: number }
+  | { readonly status: 'failed'; readonly message: string }
+  | { readonly status: 'absent' };
 
-const publicGrant: PageGrantState = {
-  grant: PageGrant.GRANT_PUBLIC,
-  grantedGroups: [],
-  grantedUsers: [],
+const toView = (
+  runId: string,
+  outcome: RunOutcome,
+): VaultReconcileRunView | null => {
+  const common = {
+    runId,
+    scope: { kind: 'all' } as const,
+    isRebuild: true,
+    placedPageCount:
+      'placedPageCount' in outcome ? (outcome.placedPageCount ?? 0) : 0,
+    startedAt: new Date(),
+  };
+  switch (outcome.status) {
+    case 'absent':
+      return null;
+    case 'running':
+      return { ...common, status: 'running' };
+    case 'done':
+      return { ...common, status: 'done', completedAt: new Date() };
+    case 'failed':
+      return {
+        ...common,
+        status: 'failed',
+        completedAt: new Date(),
+        failure: { kind: 'error', message: outcome.message },
+      };
+  }
 };
 
+// ---------------------------------------------------------------------------
+// Runner setup
+// ---------------------------------------------------------------------------
+
 function createTestRunner(
-  initialState: Partial<MockState> = {},
-  pages: object[] = [],
-  options: { bootstrapOnStartEnv?: 'true' | 'false' | 'force' } = {},
-): RunnerSetup {
-  const state: MockState = { ...makeDefaultState(), ...initialState };
-
-  const mockFindOneAndUpdate = vi.fn().mockImplementation((_q, update) => {
-    // Simulate upsert returning current doc merged with $setOnInsert / $set
-    if (update.$setOnInsert && state.bootstrapState === 'pending') {
-      // Not modifying existing state on setOnInsert when doc exists
-    }
-    if (update.$set) {
-      Object.assign(state, update.$set);
-    }
-    return Promise.resolve({ ...state });
-  });
-
-  const mockFindOne = vi.fn().mockImplementation(() => {
-    const lean = () => Promise.resolve({ ...state, _id: 'singleton' });
-    return { lean };
-  });
-
-  const mockUpdateOne = vi.fn().mockImplementation((_q, update) => {
-    if (update.$set) {
-      Object.assign(state, update.$set);
-    }
-    return Promise.resolve({ modifiedCount: 1 });
-  });
-
-  const mockVaultSyncState = {
-    findOneAndUpdate: mockFindOneAndUpdate,
-    findOne: mockFindOne,
-    updateOne: mockUpdateOne,
+  initialState: Partial<SyncState> | null = {},
+  options: {
+    bootstrapOnStartEnv?: 'true' | 'false' | 'force';
+    /** How vault-manager's record of any run reads; defaults to done. */
+    runOutcome?: RunOutcome;
+    writeInstruction?: BootstrapRunnerDeps['writeInstruction'];
+  } = {},
+) {
+  const store = createSyncStateStore(initialState);
+  const outcome: { current: RunOutcome } = {
+    current: options.runOutcome ?? { status: 'done' },
   };
-
-  // Track last created instruction _id (simulating mongo ObjectId)
-  let instrCounter = 100;
-  const lastInstructionHolder = { id: null as object | null };
-
-  const mockVaultInstructionCreate = vi.fn().mockImplementation((data) => {
-    const id = makeObjectId(String(instrCounter++).padStart(24, '0'));
-    lastInstructionHolder.id = id;
-    return Promise.resolve({ _id: id, ...data });
-  });
-
-  const mockVaultInstructionFindOne = vi.fn().mockImplementation(() => {
-    // By default simulate vault-manager has already processed the last
-    // instruction (processedAt != null) so the completeness check returns
-    // immediately. Tests that need to assert the timeout / unprocessed path
-    // override this with mockResolvedValueOnce.
-    return Promise.resolve(
-      lastInstructionHolder.id
-        ? { _id: lastInstructionHolder.id, processedAt: new Date() }
-        : null,
-    );
-  });
-
-  const mockVaultInstruction = {
-    create: mockVaultInstructionCreate,
-    findOne: mockVaultInstructionFindOne,
-  };
-
-  const mockEstimatedDocumentCount = vi.fn().mockResolvedValue(pages.length);
-
-  // findOne for snapshot max _id
-  const mockPageFindOne = vi.fn().mockImplementation(() => {
-    const page = pages[pages.length - 1] ?? null;
-    return Promise.resolve(page);
-  });
-
-  const mockFind = vi.fn().mockReturnValue({ cursor: () => makeCursor(pages) });
-
-  const mockPage = {
-    estimatedDocumentCount: mockEstimatedDocumentCount,
-    find: mockFind,
-    findOne: mockPageFindOne,
-  };
-
-  const mockComputePageNamespaces = vi.fn().mockReturnValue({
-    current: ['public'],
-  });
-
-  const mockNamespaceMapper = {
-    computePageNamespaces: mockComputePageNamespaces,
-  };
-
-  const mockCreateActivity = vi.fn().mockResolvedValue(undefined);
-
-  // By default every page is admitted at the path it was read at.
-  const mockRenameGate = mock<RenameGate>();
-  mockRenameGate.admitMany.mockImplementation((candidates) =>
-    Promise.resolve(
-      new Map<string, Admission>(
-        candidates.map(({ id, path }) => [
-          id,
-          { kind: 'write', pagePath: path, grantState: publicGrant },
-        ]),
-      ),
-    ),
+  // The rebuild instruction waits for vault-manager until a test ends it.
+  const isRebuildPending = vi.fn<BootstrapRunnerDeps['isRebuildPending']>(() =>
+    Promise.resolve(true),
   );
 
-  const runner = createBootstrapRunner({
-    vaultSyncState: mockVaultSyncState as any,
-    vaultInstruction: mockVaultInstruction as any,
-    pageModel: mockPage as any,
-    namespaceMapper: mockNamespaceMapper,
-    renameGate: mockRenameGate,
+  const writeInstruction = vi.fn(
+    options.writeInstruction ??
+      ((_instruction: VaultInstruction) => Promise.resolve(true)),
+  );
+  const vaultReconcileRun = mock<BootstrapRunnerDeps['vaultReconcileRun']>();
+  vaultReconcileRun.findByRunId.mockImplementation((runId) =>
+    Promise.resolve(toView(runId, outcome.current)),
+  );
+  const createActivity = vi.fn<
+    NonNullable<BootstrapRunnerDeps['createActivity']>
+  >(() => Promise.resolve(undefined));
+
+  const runner: BootstrapRunner = createBootstrapRunner({
+    // The in-memory store implements only what the runner calls; the Mongoose
+    // query types it stands in for are not worth reproducing here.
+    vaultSyncState:
+      store.model as unknown as BootstrapRunnerDeps['vaultSyncState'],
+    writeInstruction,
+    vaultReconcileRun,
+    isRebuildPending,
     retryConfig: { maxAttempts: 3, baseBackoffMs: 100, maxBackoffMs: 1000 },
     heartbeatIntervalMs: 60_000,
     heartbeatStaleMs: 120_000,
-    // Short verify timeout — existing tests mock findOne to return
-    // processedAt=new Date() immediately, so the poll exits on the first
-    // iteration. Tests asserting the timeout-failure path still complete
-    // well under Vitest's 5s default test timeout.
-    verifyTimeoutMsOverride: 1_000,
-    createActivity: mockCreateActivity,
+    createActivity,
     getBootstrapOnStartEnv: () => options.bootstrapOnStartEnv ?? 'false',
+    runPollIntervalMs: 1,
   });
 
+  const writtenOps = (): string[] =>
+    writeInstruction.mock.calls.map(([instruction]) => instruction.op);
+  const writtenRunId = (): string | undefined => {
+    const instruction = writeInstruction.mock.calls.at(-1)?.[0];
+    return instruction?.op === 'rebuild'
+      ? instruction.payload.runId
+      : undefined;
+  };
+  const actions = (): string[] =>
+    createActivity.mock.calls.map(([data]) => data.action);
+
   return {
-    state,
-    mockVaultSyncState,
-    mockVaultInstruction,
-    mockPage,
-    mockNamespaceMapper,
-    mockRenameGate,
-    mockCreateActivity,
+    state: store.read,
+    syncStateModel: store.model,
+    outcome,
+    isRebuildPending,
+    writeInstruction,
+    writtenOps,
+    writtenRunId,
+    vaultReconcileRun,
+    createActivity,
+    actions,
     runner,
   };
 }
+
+/**
+ * Makes the first sync-state write whose `$set` matches `isTarget` reject, as
+ * a transient database error would; later writes go through.
+ */
+const failWriteOnce = (
+  model: ReturnType<typeof createSyncStateStore>['model'],
+  isTarget: (set: Partial<SyncState>) => boolean,
+): void => {
+  const write = model.updateOne.getMockImplementation();
+  let failed = false;
+  model.updateOne.mockImplementation((filter, update, options) => {
+    if (!failed && update.$set != null && isTarget(update.$set)) {
+      failed = true;
+      return Promise.reject(new Error('transient write failure'));
+    }
+    if (write == null) throw new Error('no updateOne implementation');
+    return write(filter, update, options);
+  });
+};
+
+/** Resolves once the runner has moved to waiting on a run. */
+const waitUntilWaiting = (state: () => SyncState): Promise<void> =>
+  vi.waitFor(() => {
+    expect(state().bootstrapState).toBe('verifying');
+  });
 
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
 
 describe('BootstrapRunner', () => {
-  afterEach(() => {
-    vi.clearAllMocks();
+  let toStop: BootstrapRunner | undefined;
+  const track = <T extends { runner: BootstrapRunner }>(setup: T): T => {
+    toStop = setup.runner;
+    return setup;
+  };
+
+  afterEach(async () => {
+    await toStop?.stop();
+    toStop = undefined;
     vi.useRealTimers();
   });
 
   // -------------------------------------------------------------------------
-  // (a) env=true + pending → done (full flow)
+  // Starting a run: one rebuild instruction, whatever the start path
   // -------------------------------------------------------------------------
 
-  describe('(a) env=true + pending → done', () => {
-    it('transitions to done and clears cursor after full stream', async () => {
-      const pages = [
-        makePageDoc(FAKE_ID_A, '/page-a'),
-        makePageDoc(FAKE_ID_B, '/page-b'),
-      ];
-
-      const { state, runner } = createTestRunner(
-        { bootstrapState: 'pending' },
-        pages,
-      );
-
-      await runner.bootstrap({ triggerSource: 'env-true' });
-
-      expect(state.bootstrapState).toBe('done');
-      expect(state.bootstrapCursor).toBeNull();
-      expect(state.bootstrapCompletedAt).toBeInstanceOf(Date);
-      expect(state.bootstrapLastTriggerSource).toBe('env-true');
-    });
-
-    it('emits bulk-upsert instructions for streamed pages', async () => {
-      const pages = [
-        makePageDoc(FAKE_ID_A, '/page-a'),
-        makePageDoc(FAKE_ID_B, '/page-b'),
-      ];
-
-      const { mockVaultInstruction, runner } = createTestRunner(
-        { bootstrapState: 'pending' },
-        pages,
-      );
-
-      await runner.bootstrap({ triggerSource: 'env-true' });
-
-      const createCalls = mockVaultInstruction.create.mock.calls.map(
-        (c: any) => c[0].op,
-      );
-      expect(createCalls).toContain('bulk-upsert');
-    });
-
-    it('does NOT emit reset-all for normal start', async () => {
-      const pages = [makePageDoc(FAKE_ID_A, '/page-a')];
-      const { mockVaultInstruction, runner } = createTestRunner(
-        { bootstrapState: 'pending' },
-        pages,
-      );
-
-      await runner.bootstrap({ triggerSource: 'env-true' });
-
-      const createCalls = mockVaultInstruction.create.mock.calls.map(
-        (c: any) => c[0].op,
-      );
-      expect(createCalls).not.toContain('reset-all');
-    });
-
-    it('getStatus returns consistent ResilienceStatus after completion', async () => {
-      const pages = [makePageDoc(FAKE_ID_A, '/page-a')];
-      const { runner } = createTestRunner({ bootstrapState: 'pending' }, pages);
-
-      await runner.bootstrap({ triggerSource: 'env-true' });
-
-      const status = await runner.getStatus();
-      expect(status.bootstrap.state).toBe('done');
-      expect(status.bootstrap.cursor).toBeNull();
-      expect(status.lastTriggerSource).toBe('env-true');
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // (b) env=true + done → no-op (skip action)
-  // -------------------------------------------------------------------------
-
-  describe('(b) env=true + done → no-op', () => {
-    it('does not modify state when bootstrap is already done', async () => {
-      const { state, mockVaultInstruction, runner } = createTestRunner({
-        bootstrapState: 'done',
-      });
-
-      await runner.bootstrap({ triggerSource: 'env-true' });
-
-      expect(state.bootstrapState).toBe('done');
-      expect(mockVaultInstruction.create).not.toHaveBeenCalled();
-    });
-
-    it('getStatus reflects done state unchanged', async () => {
-      const completedAt = new Date('2025-01-01');
-      const { runner } = createTestRunner({
-        bootstrapState: 'done',
-        bootstrapCompletedAt: completedAt,
-      });
-
-      await runner.bootstrap({ triggerSource: 'env-true' });
-
-      const status = await runner.getStatus();
-      expect(status.bootstrap.state).toBe('done');
-      expect(status.bootstrap.completedAt).toEqual(completedAt);
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // (c) env=force + done → reset-all + new bootstrap + forceWarningActive
-  // -------------------------------------------------------------------------
-
-  describe('(c) env=force + done → reset-all + new bootstrap', () => {
-    it('emits reset-all instruction on force wipe', async () => {
-      const pages = [makePageDoc(FAKE_ID_A, '/page-a')];
-      const { mockVaultInstruction, runner } = createTestRunner(
-        { bootstrapState: 'done' },
-        pages,
-      );
-
-      await runner.bootstrap({ triggerSource: 'env-force' });
-
-      const ops = mockVaultInstruction.create.mock.calls.map(
-        (c: any) => c[0].op,
-      );
-      expect(ops).toContain('reset-all');
-    });
-
-    it('transitions to done after force wipe bootstrap', async () => {
-      const pages = [makePageDoc(FAKE_ID_A, '/page-a')];
-      const { state, runner } = createTestRunner(
-        { bootstrapState: 'done' },
-        pages,
-      );
-
-      await runner.bootstrap({ triggerSource: 'env-force' });
-
-      expect(state.bootstrapState).toBe('done');
-      expect(state.bootstrapLastTriggerSource).toBe('env-force');
-    });
-
-    it('sets forceWarningActive in status when triggerSource is env-force AND env is still force', async () => {
-      const pages = [makePageDoc(FAKE_ID_A, '/page-a')];
-      const { runner } = createTestRunner({ bootstrapState: 'done' }, pages, {
-        bootstrapOnStartEnv: 'force',
-      });
-
-      await runner.bootstrap({ triggerSource: 'env-force' });
-
-      const status = await runner.getStatus();
-      expect(status.forceWarningActive).toBe(true);
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // (c-2) force wipe must invalidate the persisted resume cursor immediately
-  //
-  // A force wipe re-seeds the vault from the first page, so a cursor left over
-  // from an earlier run is not a valid resume point. If the wipe run dies
-  // before it streams its first page, that stale cursor would survive and the
-  // next resume would skip every page below it — leaving those pages missing
-  // from the freshly wiped repository while the completeness check still
-  // passes.
-  // -------------------------------------------------------------------------
-
-  describe('(c-2) force wipe invalidates the persisted cursor', () => {
-    it('has cleared the persisted cursor by the time the run is acknowledged as running', async () => {
-      const pages = [makePageDoc(FAKE_ID_B, '/page-b')];
-      const { state, runner } = createTestRunner(
-        { bootstrapState: 'done', bootstrapCursor: FAKE_ID_A },
-        pages,
-      );
-
-      // onRunning fires right after the state transition is committed and
-      // before any page is streamed — the exact window a crash would freeze.
-      let cursorWhenRunning: unknown = 'never-captured';
-      await runner.bootstrap({
-        triggerSource: 'env-force',
-        onRunning: () => {
-          cursorWhenRunning = state.bootstrapCursor;
-        },
-      });
-
-      expect(cursorWhenRunning).toBeNull();
-    });
-
-    it('does not carry a previous cursor into the page query of the wipe run', async () => {
-      const pages = [makePageDoc(FAKE_ID_B, '/page-b')];
-      const { mockPage, runner } = createTestRunner(
-        { bootstrapState: 'done', bootstrapCursor: FAKE_ID_A },
-        pages,
-      );
-
-      await runner.bootstrap({ triggerSource: 'env-force' });
-
-      // A wipe re-seeds from page one: no lower bound from the previous cursor.
-      const [query] = mockPage.find.mock.calls[0];
-      expect(query._id).not.toHaveProperty('$gt');
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // (d) env=true + failed → resume (no reset-all)
-  // -------------------------------------------------------------------------
-
-  describe('(d) env=true + failed → resume from cursor', () => {
-    it('resumes from existing cursor without reset-all', async () => {
-      const pages = [makePageDoc(FAKE_ID_B, '/page-b')];
-      const { mockVaultInstruction, state, runner } = createTestRunner(
-        {
-          bootstrapState: 'failed',
-          bootstrapCursor: FAKE_ID_A,
+  describe('starting a run', () => {
+    it.each([
+      {
+        name: 'env=true from pending',
+        initial: { bootstrapState: 'pending' as const },
+        triggerSource: 'env-true' as const,
+      },
+      {
+        name: 'env=force from done',
+        initial: { bootstrapState: 'done' as const },
+        triggerSource: 'env-force' as const,
+      },
+      {
+        name: 'admin wipe from done',
+        initial: { bootstrapState: 'done' as const },
+        triggerSource: 'admin-force-wipe' as const,
+      },
+      {
+        name: 'env=true retrying a failed run',
+        initial: {
+          bootstrapState: 'failed' as const,
           bootstrapRetryAttempts: 1,
         },
-        pages,
-      );
-
-      await runner.bootstrap({ triggerSource: 'env-true' });
-
-      const ops = mockVaultInstruction.create.mock.calls.map(
-        (c: any) => c[0].op,
-      );
-      expect(ops).not.toContain('reset-all');
-      expect(state.bootstrapState).toBe('done');
-    });
-
-    it('clears cursor after successful resume', async () => {
-      const pages = [makePageDoc(FAKE_ID_B, '/page-b')];
-      const { state, runner } = createTestRunner(
-        {
-          bootstrapState: 'failed',
-          bootstrapCursor: FAKE_ID_A,
-          bootstrapRetryAttempts: 0,
+        triggerSource: 'env-true' as const,
+      },
+      {
+        name: 'env=true resuming a stale running run',
+        initial: {
+          bootstrapState: 'running' as const,
+          bootstrapHeartbeatAt: new Date(Date.now() - 600_000),
         },
-        pages,
-      );
-
-      await runner.bootstrap({ triggerSource: 'env-true' });
-
-      expect(state.bootstrapCursor).toBeNull();
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // (e) stale running → resume
-  // -------------------------------------------------------------------------
-
-  describe('(e) stale running → resume', () => {
-    it('resumes when running state has stale heartbeat', async () => {
-      const staleHeartbeat = new Date(Date.now() - 300_000); // 5 min ago
-      const pages = [makePageDoc(FAKE_ID_A, '/page-a')];
-      const { state, runner } = createTestRunner(
-        {
-          bootstrapState: 'running',
-          bootstrapHeartbeatAt: staleHeartbeat,
-          bootstrapCursor: null,
-        },
-        pages,
-      );
-
-      await runner.bootstrap({ triggerSource: 'env-true' });
-
-      expect(state.bootstrapState).toBe('done');
-    });
-
-    it('skips when running state has fresh heartbeat', async () => {
-      const freshHeartbeat = new Date(); // just now
-      const { state, mockVaultInstruction, runner } = createTestRunner({
-        bootstrapState: 'running',
-        bootstrapHeartbeatAt: freshHeartbeat,
-        bootstrapCursor: null,
-      });
-
-      await runner.bootstrap({ triggerSource: 'env-true' });
-
-      // Should skip — no instructions emitted, state unchanged
-      expect(mockVaultInstruction.create).not.toHaveBeenCalled();
-      expect(state.bootstrapState).toBe('running');
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // (f) completeness check fail → failed + bootstrapLastError set
-  // -------------------------------------------------------------------------
-
-  describe('(f) completeness check failure → failed state', () => {
-    it('sets failed state with error when last instruction not committed', async () => {
-      const pages = [makePageDoc(FAKE_ID_A, '/page-a')];
-
-      const { state, mockVaultInstruction, runner } = createTestRunner(
-        { bootstrapState: 'pending' },
-        pages,
-      );
-
-      // Override findOne to simulate instruction not committed
-      mockVaultInstruction.findOne.mockResolvedValue(null);
-
-      await runner.bootstrap({ triggerSource: 'env-true' });
-
-      expect(state.bootstrapState).toBe('failed');
-      expect(state.bootstrapLastError).toBeTruthy();
-      expect(typeof state.bootstrapLastError).toBe('string');
-    });
-
-    it('sets failed state when vault-manager processes no instruction within verifyTimeoutMs', async () => {
-      // Simulate vault-manager not having processed the last instruction
-      // (processedAt remains null). The completeness check should poll until
-      // the timeout elapses, then fail.
-      const pages = [makePageDoc(FAKE_ID_A, '/page-a')];
-      const { state, mockVaultInstruction, runner } = createTestRunner(
-        { bootstrapState: 'pending' },
-        pages,
-      );
-
-      mockVaultInstruction.findOne.mockImplementation(() =>
-        Promise.resolve({ _id: 'instr-id', processedAt: null }),
-      );
-
-      await runner.bootstrap({ triggerSource: 'env-true' });
-
-      expect(state.bootstrapState).toBe('failed');
-      expect(state.bootstrapLastError).toContain(
-        'vault-manager processed no instruction',
-      );
-    });
-
-    it('keeps waiting past verifyTimeoutMs while vault-manager keeps processing the instructions before the last', async () => {
-      vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] });
-      try {
-        const pages = [makePageDoc(FAKE_ID_A, '/page-a')];
-        const { state, mockVaultInstruction, runner } = createTestRunner(
-          { bootstrapState: 'pending' },
-          pages,
-        );
-        // vault-manager works through a long backlog: the oldest waiting
-        // instruction changes on every poll, and the last one is processed
-        // only after three times the verify timeout (1s in createTestRunner).
-        const processedAt = Date.now() + 3_000;
-        let oldestWaiting = 0;
-        mockVaultInstruction.findOne.mockImplementation(
-          (query: { _id?: unknown }) => {
-            if (query._id != null) {
-              return Promise.resolve({
-                _id: query._id,
-                processedAt: Date.now() >= processedAt ? new Date() : null,
-              });
-            }
-            oldestWaiting += 1;
-            return Promise.resolve({ _id: `backlog-${oldestWaiting}` });
-          },
-        );
-
-        let settled = false;
-        const bootstrapping = runner
-          .bootstrap({ triggerSource: 'env-true' })
-          .finally(() => {
-            settled = true;
-          });
-        while (!settled) {
-          // biome-ignore lint/performance/noAwaitInLoops: advances the fake clock one poll at a time
-          await vi.advanceTimersByTimeAsync(500);
-        }
-        await bootstrapping;
-
-        expect(state.bootstrapLastError ?? null).toBeNull();
-        expect(state.bootstrapState).toBe('done');
-      } finally {
-        vi.useRealTimers();
-      }
-    });
-
-    it('fails without waiting when vault-manager abandoned the last instruction, even while it keeps processing others', async () => {
-      const pages = [makePageDoc(FAKE_ID_A, '/page-a')];
-      const { state, mockVaultInstruction, runner } = createTestRunner(
-        { bootstrapState: 'pending' },
-        pages,
-      );
-      let oldestWaiting = 0;
-      mockVaultInstruction.findOne.mockImplementation(
-        (query: { _id?: unknown }) => {
-          if (query._id != null) {
-            return Promise.resolve({
-              _id: query._id,
-              processedAt: null,
-              abandonedAt: new Date(),
-            });
-          }
-          oldestWaiting += 1;
-          return Promise.resolve({ _id: `later-${oldestWaiting}` });
-        },
-      );
-
-      await runner.bootstrap({ triggerSource: 'env-true' });
-
-      expect(state.bootstrapState).toBe('failed');
-      expect(state.bootstrapLastError).toContain(
-        'vault-manager abandoned the last instruction',
-      );
-    });
-
-    it('waits for vault-manager processedAt before transitioning to done', async () => {
-      // Simulate vault-manager processing on the 3rd poll iteration. Until
-      // then findOne returns processedAt=null and bootstrapState should NOT be
-      // 'done' yet — only after processedAt is set.
-      const pages = [makePageDoc(FAKE_ID_A, '/page-a')];
-      const { state, mockVaultInstruction, runner } = createTestRunner(
-        { bootstrapState: 'pending' },
-        pages,
-      );
-
-      let callCount = 0;
-      mockVaultInstruction.findOne.mockImplementation(() => {
-        callCount++;
-        return Promise.resolve({
-          _id: 'instr-id',
-          processedAt: callCount >= 3 ? new Date() : null,
-        });
-      });
-
-      await runner.bootstrap({ triggerSource: 'env-true' });
-
-      expect(callCount).toBeGreaterThanOrEqual(3);
-      expect(state.bootstrapState).toBe('done');
-    });
-  });
-
-  describe("(i) deciding each namespace's pages right before writing them", () => {
-    const writtenTargets = (create: ReturnType<typeof vi.fn>): string[] =>
-      create.mock.calls
-        .map(([doc]) => doc)
-        .filter((doc) => doc.op === 'bulk-upsert')
-        .flatMap((doc) =>
-          doc.payload.entries.map(
-            (entry: { pageId: string; pagePath: string }) =>
-              `${doc.payload.namespace} ${entry.pageId} ${entry.pagePath}`,
-          ),
-        );
-
-    it('writes at the path and into the namespaces of the grant the gate read, not those read by the stream', async () => {
-      const onlyMe: PageGrantState = {
-        grant: PageGrant.GRANT_OWNER,
-        grantedGroups: [],
-        grantedUsers: ['u1'],
-      };
-      const {
-        state,
-        mockVaultInstruction,
-        mockNamespaceMapper,
-        mockRenameGate,
-        runner,
-      } = createTestRunner({ bootstrapState: 'pending' }, [
-        { ...makePageDoc(FAKE_ID_A, '/page-a'), grant: PageGrant.GRANT_PUBLIC },
-      ]);
-      mockNamespaceMapper.computePageNamespaces.mockImplementation(
-        (page: PageGrantState) => ({
-          current:
-            page.grant === PageGrant.GRANT_OWNER
-              ? ['user-u1-only-me']
-              : ['public'],
+        triggerSource: 'env-true' as const,
+      },
+    ])('$name: writes exactly one rebuild instruction and ends done with the run', async ({
+      initial,
+      triggerSource,
+    }) => {
+      const { state, writtenOps, writtenRunId, runner } = track(
+        createTestRunner(initial, {
+          runOutcome: { status: 'done', placedPageCount: 7 },
         }),
       );
-      mockRenameGate.admitMany.mockResolvedValue(
-        new Map<string, Admission>([
-          [
-            FAKE_ID_A.toString(),
-            { kind: 'write', pagePath: '/trash/page-a', grantState: onlyMe },
-          ],
-        ]),
-      );
 
-      await runner.bootstrap({ triggerSource: 'env-true' });
+      await runner.bootstrap({ triggerSource });
 
-      expect(writtenTargets(mockVaultInstruction.create)).toEqual([
-        `user-u1-only-me ${FAKE_ID_A.toString()} /trash/page-a`,
-      ]);
-      // Completed after the instruction written for the moved page was processed.
-      const [written] = mockVaultInstruction.create.mock.results;
-      const writtenDoc = await written?.value;
-      expect(mockVaultInstruction.findOne).toHaveBeenLastCalledWith({
-        _id: writtenDoc._id,
+      expect(writtenOps()).toEqual(['rebuild']);
+      expect(state()).toMatchObject({
+        bootstrapState: 'done',
+        bootstrapRunId: writtenRunId(),
+        bootstrapProcessed: 7,
+        bootstrapRetryAttempts: 0,
+        bootstrapRetryAborted: false,
       });
-      expect(state.bootstrapState).toBe('done');
+      expect(state().bootstrapCompletedAt).toBeInstanceOf(Date);
     });
 
-    it('writes neither held nor gone pages, and still completes', async () => {
-      const { state, mockVaultInstruction, mockRenameGate, runner } =
-        createTestRunner({ bootstrapState: 'pending' }, [
-          makePageDoc(FAKE_ID_A, '/a/held'),
-          makePageDoc(FAKE_ID_B, '/gone'),
-        ]);
-      mockRenameGate.admitMany.mockResolvedValue(
-        new Map<string, Admission>([
-          [
-            FAKE_ID_A.toString(),
-            {
-              kind: 'held',
-              pagePath: '/a/held',
-              grantState: publicGrant,
-              renames: [{ fromPath: '/a', toPath: '/b' }],
-            },
-          ],
-          [FAKE_ID_B.toString(), { kind: 'gone' }],
-        ]),
+    it('gives every run a new run id', async () => {
+      const { writeInstruction, runner } = track(
+        createTestRunner({ bootstrapState: 'done' }),
+      );
+
+      await runner.bootstrap({ triggerSource: 'admin-force-wipe' });
+      await runner.bootstrap({ triggerSource: 'admin-force-wipe' });
+
+      const runIds = writeInstruction.mock.calls.map(([instruction]) =>
+        instruction.op === 'rebuild' ? instruction.payload.runId : null,
+      );
+      expect(new Set(runIds).size).toBe(2);
+    });
+
+    it('records the forced-run warning activity for a forced run', async () => {
+      const { actions, runner } = track(
+        createTestRunner({ bootstrapState: 'done' }),
+      );
+
+      await runner.bootstrap({ triggerSource: 'env-force' });
+
+      expect(actions()).toContain('vault.resilience.force-warning-active');
+    });
+
+    it('does not start a run when env=true finds the bootstrap done', async () => {
+      const { state, writtenOps, runner } = track(
+        createTestRunner({ bootstrapState: 'done' }),
       );
 
       await runner.bootstrap({ triggerSource: 'env-true' });
 
-      expect(writtenTargets(mockVaultInstruction.create)).toEqual([]);
-      expect(state.bootstrapState).toBe('done');
-    });
-
-    it('fails the bootstrap, writing no page, when the gate fails', async () => {
-      const { state, mockVaultInstruction, mockRenameGate, runner } =
-        createTestRunner({ bootstrapState: 'pending' }, [
-          makePageDoc(FAKE_ID_A, '/page-a'),
-        ]);
-      mockRenameGate.admitMany.mockRejectedValue(new Error('gate down'));
-
-      await runner.bootstrap({ triggerSource: 'env-true' });
-
-      expect(writtenTargets(mockVaultInstruction.create)).toEqual([]);
-      expect(state.bootstrapState).toBe('failed');
-      expect(state.bootstrapLastError).toBe('gate down');
+      expect(writtenOps()).toEqual([]);
+      expect(state().bootstrapState).toBe('done');
     });
   });
 
   // -------------------------------------------------------------------------
-  // onRunning callback — synchronous handshake for HTTP 202 responsiveness
+  // Waiting for the run
+  // -------------------------------------------------------------------------
+
+  describe('waiting for the run', () => {
+    it('waits in verifying while the run is absent or running, showing its progress', async () => {
+      const { state, outcome, runner } = track(
+        createTestRunner(
+          { bootstrapState: 'pending' },
+          {
+            runOutcome: { status: 'absent' },
+          },
+        ),
+      );
+
+      const bootstrapped = runner.bootstrap({ triggerSource: 'env-true' });
+      await waitUntilWaiting(state);
+
+      outcome.current = { status: 'running', placedPageCount: 4 };
+      await vi.waitFor(() => {
+        expect(state().bootstrapProcessed).toBe(4);
+      });
+      expect(state().bootstrapState).toBe('verifying');
+
+      outcome.current = { status: 'done', placedPageCount: 9 };
+      await bootstrapped;
+      expect(state()).toMatchObject({
+        bootstrapState: 'done',
+        bootstrapProcessed: 9,
+      });
+    });
+
+    it('ends failed, keeping the failure as the last error, when the run fails', async () => {
+      const { state, actions, runner } = track(
+        createTestRunner(
+          { bootstrapState: 'pending' },
+          {
+            runOutcome: { status: 'failed', message: 'disk full' },
+          },
+        ),
+      );
+
+      await runner.bootstrap({ triggerSource: 'env-true' });
+
+      expect(state().bootstrapState).toBe('failed');
+      expect(state().bootstrapLastError).toContain('disk full');
+      expect(actions()).toContain('vault.resilience.bootstrap-failed');
+    });
+
+    it('ends failed when vault-manager ended the instruction without recording a run (an older vault-manager abandons an unknown op)', async () => {
+      const { state, isRebuildPending, actions, runner } = track(
+        createTestRunner(
+          { bootstrapState: 'pending' },
+          {
+            runOutcome: { status: 'absent' },
+          },
+        ),
+      );
+      isRebuildPending.mockResolvedValue(false);
+
+      await runner.bootstrap({ triggerSource: 'env-true' });
+
+      expect(state().bootstrapState).toBe('failed');
+      expect(state().bootstrapLastError).toContain('without recording its run');
+      expect(actions()).toContain('vault.resilience.bootstrap-failed');
+    });
+
+    it('reads the run again when the instruction ended right after the first read, and ends done', async () => {
+      const { state, outcome, isRebuildPending, runner } = track(
+        createTestRunner(
+          { bootstrapState: 'pending' },
+          {
+            runOutcome: { status: 'absent' },
+          },
+        ),
+      );
+      // vault-manager records the run and marks the instruction processed
+      // between the two reads.
+      isRebuildPending.mockImplementation(() => {
+        outcome.current = { status: 'done', placedPageCount: 1 };
+        return Promise.resolve(false);
+      });
+
+      await runner.bootstrap({ triggerSource: 'env-true' });
+
+      expect(state().bootstrapState).toBe('done');
+    });
+
+    it('keeps waiting when writing the progress fails once, and ends done with the run', async () => {
+      const { state, syncStateModel, outcome, runner } = track(
+        createTestRunner(
+          { bootstrapState: 'pending' },
+          {
+            runOutcome: { status: 'absent' },
+          },
+        ),
+      );
+      failWriteOnce(
+        syncStateModel,
+        (set) => set.bootstrapProcessed === 3 && set.bootstrapState == null,
+      );
+      const bootstrapped = runner.bootstrap({ triggerSource: 'env-true' });
+      await waitUntilWaiting(state);
+
+      outcome.current = { status: 'running', placedPageCount: 3 };
+      await vi.waitFor(() => {
+        expect(state().bootstrapProcessed).toBe(3);
+      });
+      expect(state().bootstrapState).toBe('verifying');
+
+      outcome.current = { status: 'done', placedPageCount: 5 };
+      await bootstrapped;
+      expect(state().bootstrapState).toBe('done');
+    });
+
+    it('retries ending the bootstrap when that write fails once', async () => {
+      const { state, syncStateModel, runner } = track(
+        createTestRunner({ bootstrapState: 'pending' }),
+      );
+      failWriteOnce(syncStateModel, (set) => set.bootstrapState === 'done');
+
+      await runner.bootstrap({ triggerSource: 'env-true' });
+
+      expect(state().bootstrapState).toBe('done');
+    });
+
+    it('keeps waiting when reading the run fails once', async () => {
+      const { state, vaultReconcileRun, runner } = track(
+        createTestRunner({ bootstrapState: 'pending' }),
+      );
+      vaultReconcileRun.findByRunId.mockRejectedValueOnce(
+        new Error('connection reset'),
+      );
+
+      await runner.bootstrap({ triggerSource: 'env-true' });
+
+      expect(state().bootstrapState).toBe('done');
+    });
+
+    it('leaves the state alone when a newer run replaced the one it waited on', async () => {
+      const { state, syncStateModel, outcome, runner } = track(
+        createTestRunner(
+          { bootstrapState: 'pending' },
+          {
+            runOutcome: { status: 'absent' },
+          },
+        ),
+      );
+      const bootstrapped = runner.bootstrap({ triggerSource: 'env-true' });
+      await waitUntilWaiting(state);
+
+      await syncStateModel.updateOne(
+        { _id: 'singleton' },
+        { $set: { bootstrapRunId: 'newer-run' } },
+      );
+      outcome.current = { status: 'failed', message: 'superseded' };
+      await bootstrapped;
+
+      expect(state()).toMatchObject({
+        bootstrapState: 'verifying',
+        bootstrapRunId: 'newer-run',
+      });
+    });
+
+    it('stops waiting when stopped, without ending the bootstrap', async () => {
+      const { state, runner } = createTestRunner(
+        { bootstrapState: 'pending' },
+        { runOutcome: { status: 'running' } },
+      );
+      const bootstrapped = runner.bootstrap({ triggerSource: 'env-true' });
+      await waitUntilWaiting(state);
+
+      await runner.stop();
+      await bootstrapped;
+
+      expect(state().bootstrapState).toBe('verifying');
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // A rebuild instruction that cannot be written
+  // -------------------------------------------------------------------------
+
+  describe('when the rebuild instruction cannot be written', () => {
+    it.each([
+      { name: 'the writer gives up', write: () => Promise.resolve(false) },
+      {
+        name: 'the writer rejects',
+        write: () => Promise.reject(new Error('logger broke')),
+      },
+    ])('$name: ends failed after signalling running, and waits for nothing', async ({
+      write,
+    }) => {
+      const onRunning = vi.fn();
+      const { state, actions, vaultReconcileRun, runner } = track(
+        createTestRunner(
+          { bootstrapState: 'done' },
+          { writeInstruction: write },
+        ),
+      );
+
+      await runner.bootstrap({ triggerSource: 'admin-force-wipe', onRunning });
+
+      expect(onRunning).toHaveBeenCalledOnce();
+      expect(state().bootstrapState).toBe('failed');
+      expect(state().bootstrapLastError).toEqual(expect.any(String));
+      expect(state().bootstrapRunId).toBeNull();
+      expect(actions()).toContain('vault.resilience.bootstrap-failed');
+      expect(vaultReconcileRun.findByRunId).not.toHaveBeenCalled();
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // An activity that cannot be recorded before the rebuild starts
+  // -------------------------------------------------------------------------
+
+  describe('when an activity cannot be recorded before the rebuild starts', () => {
+    const error = new Error('activity could not be saved');
+
+    it.each([
+      'env-true',
+      'admin-force-wipe',
+    ] as const)('ends failed after signalling running when the started activity is lost (%s)', async (triggerSource) => {
+      const { state, actions, createActivity, writtenOps, runner } = track(
+        createTestRunner(),
+      );
+      createActivity.mockImplementation(async ({ action }) => {
+        if (action === 'vault.resilience.bootstrap-started') throw error;
+      });
+      const onRunning = vi.fn();
+
+      await runner.bootstrap({ triggerSource, onRunning });
+
+      expect(onRunning).toHaveBeenCalledOnce();
+      expect(state().bootstrapState).toBe('failed');
+      expect(state().bootstrapLastError).toBe(error.message);
+      expect(actions()).toContain('vault.resilience.bootstrap-failed');
+      expect(writtenOps()).toEqual([]);
+    });
+
+    it.each([
+      'env-force',
+      'admin-force-wipe',
+    ] as const)('ends failed and rejects without signalling running when the forced-run warning is lost (%s)', async (triggerSource) => {
+      const { state, actions, createActivity, writtenOps, runner } = track(
+        createTestRunner(),
+      );
+      createActivity.mockImplementation(async ({ action }) => {
+        if (action === 'vault.resilience.force-warning-active') throw error;
+      });
+      const onRunning = vi.fn();
+
+      await expect(runner.bootstrap({ triggerSource, onRunning })).rejects.toBe(
+        error,
+      );
+
+      expect(onRunning).not.toHaveBeenCalled();
+      expect(state().bootstrapState).toBe('failed');
+      expect(state().bootstrapLastError).toBe(error.message);
+      expect(actions()).toContain('vault.resilience.bootstrap-failed');
+      expect(writtenOps()).toEqual([]);
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // Restart while waiting (requirement 7.4)
+  // -------------------------------------------------------------------------
+
+  describe('restart while waiting', () => {
+    const leftWaiting = {
+      bootstrapState: 'verifying' as const,
+      bootstrapRunId: 'run-before-restart',
+      bootstrapHeartbeatAt: new Date(Date.now() - 600_000),
+    };
+
+    it('initOnStartup resumes only the wait: no instruction, done with the run', async () => {
+      const { state, writtenOps, vaultReconcileRun, runner } = track(
+        createTestRunner(leftWaiting),
+      );
+
+      await runner.initOnStartup();
+
+      expect(writtenOps()).toEqual([]);
+      expect(vaultReconcileRun.findByRunId).toHaveBeenCalledWith(
+        'run-before-restart',
+      );
+      expect(state().bootstrapState).toBe('done');
+    });
+
+    it('initOnStartup signals waiting before the run ends', async () => {
+      const { state, outcome, runner } = track(
+        createTestRunner(leftWaiting, { runOutcome: { status: 'running' } }),
+      );
+      const onWaiting = vi.fn();
+
+      const started = runner.initOnStartup({ onWaiting });
+      await vi.waitFor(() => {
+        expect(onWaiting).toHaveBeenCalledOnce();
+      });
+      expect(state().bootstrapState).toBe('verifying');
+
+      outcome.current = { status: 'done' };
+      await started;
+      expect(state().bootstrapState).toBe('done');
+    });
+
+    it('resumeWaiting resumes the wait and refreshes the heartbeat', async () => {
+      const { state, writtenOps, runner } = track(
+        createTestRunner(leftWaiting, {
+          runOutcome: { status: 'failed', message: 'boom' },
+        }),
+      );
+
+      await runner.resumeWaiting();
+
+      expect(writtenOps()).toEqual([]);
+      expect(state().bootstrapState).toBe('failed');
+      expect(state().bootstrapHeartbeatAt?.getTime()).toBeGreaterThan(
+        leftWaiting.bootstrapHeartbeatAt.getTime(),
+      );
+    });
+
+    it('resumeWaiting keeps waiting through a failed write and ends with the run', async () => {
+      const { state, syncStateModel, outcome, runner } = track(
+        createTestRunner(leftWaiting, {
+          runOutcome: { status: 'running', placedPageCount: 2 },
+        }),
+      );
+      failWriteOnce(syncStateModel, (set) => set.bootstrapProcessed === 2);
+
+      const resumed = runner.resumeWaiting();
+      await vi.waitFor(() => {
+        expect(state().bootstrapProcessed).toBe(2);
+      });
+      expect(state().bootstrapState).toBe('verifying');
+
+      outcome.current = { status: 'done', placedPageCount: 2 };
+      await resumed;
+      expect(state().bootstrapState).toBe('done');
+    });
+
+    it('a forced run starts a new rebuild instead of resuming', async () => {
+      const { state, writtenOps, writtenRunId, runner } = track(
+        createTestRunner(leftWaiting),
+      );
+
+      await runner.bootstrap({ triggerSource: 'env-force' });
+
+      expect(writtenOps()).toEqual(['rebuild']);
+      expect(state().bootstrapRunId).toBe(writtenRunId());
+      expect(state().bootstrapRunId).not.toBe('run-before-restart');
+    });
+
+    it.each([
+      { name: 'done', initial: { bootstrapState: 'done' as const } },
+      {
+        name: 'verifying without a run id',
+        initial: { bootstrapState: 'verifying' as const },
+      },
+    ])('resumeWaiting does nothing when the state is $name', async ({
+      initial,
+    }) => {
+      const { state, writtenOps, vaultReconcileRun, runner } = track(
+        createTestRunner(initial),
+      );
+
+      await runner.resumeWaiting();
+
+      expect(writtenOps()).toEqual([]);
+      expect(vaultReconcileRun.findByRunId).not.toHaveBeenCalled();
+      expect(state().bootstrapState).toBe(initial.bootstrapState);
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // One run at a time and the running handshake
   // -------------------------------------------------------------------------
 
   describe('one run at a time', () => {
-    it('refuses to start a second run while one is in progress, and leaves the first one running', async () => {
-      const pages = [makePageDoc(FAKE_ID_A, '/page-a')];
-      const { state, mockPage, runner } = createTestRunner(
-        { bootstrapState: 'pending' },
-        pages,
+    it('refuses to start a second run while one is waiting, and leaves the first one waiting', async () => {
+      const { state, runner } = track(
+        createTestRunner(
+          { bootstrapState: 'pending' },
+          {
+            runOutcome: { status: 'running' },
+          },
+        ),
       );
-      // Reading the pages never finishes, so the first run stays in progress.
-      mockPage.find.mockReturnValue({
-        cursor: () => ({
-          [Symbol.asyncIterator]: () => ({
-            next: () => new Promise<never>(() => {}),
-          }),
-        }),
-      });
-      let running!: () => void;
-      const firstRunning = new Promise<void>((resolve) => {
-        running = resolve;
-      });
-      void runner.bootstrap({ triggerSource: 'env-true', onRunning: running });
-      await firstRunning;
+      void runner.bootstrap({ triggerSource: 'env-true' });
+      await waitUntilWaiting(state);
 
       await expect(
         runner.bootstrap({ triggerSource: 'admin-force-wipe' }),
       ).rejects.toBeInstanceOf(BootstrapAlreadyRunningError);
-      expect(state.bootstrapState).toBe('running');
-      expect(state.bootstrapLastTriggerSource).toBe('env-true');
-      await runner.stop();
+      expect(state().bootstrapState).toBe('verifying');
+      expect(state().bootstrapLastTriggerSource).toBe('env-true');
     });
   });
 
   describe('onRunning callback', () => {
-    it('fires after state has been committed to running', async () => {
-      // The callback contract: when onRunning fires, the persisted
-      // bootstrapState must already be 'running'. Routes that await this
-      // signal to return 202 rely on this ordering — otherwise SWR
-      // revalidate after 202 could fetch the pre-transition state.
-      const pages = [makePageDoc(FAKE_ID_A, '/page-a')];
-      const { state, runner } = createTestRunner(
-        { bootstrapState: 'pending' },
-        pages,
+    it('fires once state running is committed, before the instruction is written', async () => {
+      const { state, writeInstruction, runner } = track(
+        createTestRunner({ bootstrapState: 'pending' }),
       );
-
       let stateAtCallback: string | null = null;
+      let writesAtCallback = -1;
       const onRunning = vi.fn(() => {
-        stateAtCallback = state.bootstrapState;
+        stateAtCallback = state().bootstrapState;
+        writesAtCallback = writeInstruction.mock.calls.length;
       });
 
       await runner.bootstrap({ triggerSource: 'env-true', onRunning });
 
-      expect(onRunning).toHaveBeenCalledTimes(1);
+      expect(onRunning).toHaveBeenCalledOnce();
       expect(stateAtCallback).toBe('running');
-    });
-
-    it('fires after reset-all instruction has been written (forceWipe path)', async () => {
-      // For the destructive wipe path the callback must fire after both
-      // state='running' AND the reset-all instruction have been durably
-      // committed — otherwise a route returning 202 could acknowledge a
-      // wipe that vault-manager has not yet been told about.
-      const pages = [makePageDoc(FAKE_ID_A, '/page-a')];
-      const { mockVaultInstruction, runner } = createTestRunner(
-        { bootstrapState: 'done' },
-        pages,
-      );
-
-      let resetAllInsertCountAtCallback = -1;
-      const onRunning = vi.fn(() => {
-        resetAllInsertCountAtCallback =
-          mockVaultInstruction.create.mock.calls.filter(
-            (c) => c[0]?.op === 'reset-all',
-          ).length;
-      });
-
-      await runner.bootstrap({ triggerSource: 'env-force', onRunning });
-
-      expect(onRunning).toHaveBeenCalledTimes(1);
-      expect(resetAllInsertCountAtCallback).toBe(1);
-    });
-
-    it('is omitted gracefully when no callback is provided', async () => {
-      // Pre-existing callers must keep working — onRunning is optional.
-      const pages = [makePageDoc(FAKE_ID_A, '/page-a')];
-      const { state, runner } = createTestRunner(
-        { bootstrapState: 'pending' },
-        pages,
-      );
-
-      await runner.bootstrap({ triggerSource: 'env-true' });
-
-      expect(state.bootstrapState).toBe('done');
+      expect(writesAtCallback).toBe(0);
     });
   });
 
   // -------------------------------------------------------------------------
-  // (g) max retry → escalated, then abortAutoRetry restores to failed
+  // Retry policy (unchanged by the rebuild)
   // -------------------------------------------------------------------------
 
-  describe('(g) max retry → escalated, abortAutoRetry restores to failed', () => {
-    it('transitions to escalated when retry budget exhausted', async () => {
-      // retryConfig.maxAttempts = 3; retryAttempts = 3 → budget exhausted
-      const { state, runner } = createTestRunner({
-        bootstrapState: 'failed',
-        bootstrapRetryAttempts: 3,
-        bootstrapRetryAborted: false,
-      });
+  describe('retry policy', () => {
+    it('transitions to escalated when the retry budget is exhausted', async () => {
+      const { state, writtenOps, runner } = track(
+        createTestRunner({
+          bootstrapState: 'failed',
+          bootstrapRetryAttempts: 3,
+        }),
+      );
 
       await runner.bootstrap({ triggerSource: 'env-true' });
 
-      expect(state.bootstrapState).toBe('escalated');
+      expect(state().bootstrapState).toBe('escalated');
+      expect(writtenOps()).toEqual([]);
     });
 
-    it('abortAutoRetry sets aborted flag and retry fields', async () => {
-      const { state, runner } = createTestRunner({
-        bootstrapState: 'escalated',
-        bootstrapRetryAttempts: 3,
-        bootstrapRetryNextAt: new Date(Date.now() + 60_000),
-        bootstrapRetryAborted: false,
-      });
+    it('does not retry when auto-retry was aborted', async () => {
+      const { state, writtenOps, runner } = track(
+        createTestRunner({
+          bootstrapState: 'failed',
+          bootstrapRetryAttempts: 2,
+          bootstrapRetryAborted: true,
+        }),
+      );
+
+      await runner.bootstrap({ triggerSource: 'env-true' });
+
+      expect(state().bootstrapState).toBe('failed');
+      expect(writtenOps()).toEqual([]);
+    });
+
+    it('abortAutoRetry sets the abort flag, clears the schedule and downgrades escalated to failed', async () => {
+      const { state, runner } = track(
+        createTestRunner({
+          bootstrapState: 'escalated',
+          bootstrapRetryAttempts: 5,
+          bootstrapRetryNextAt: new Date(Date.now() + 60_000),
+        }),
+      );
 
       await runner.abortAutoRetry();
 
-      expect(state.bootstrapRetryAborted).toBe(true);
-      expect(state.bootstrapRetryNextAt).toBeNull();
-    });
-
-    it('abortAutoRetry downgrades escalated to failed', async () => {
-      const { state, runner } = createTestRunner({
-        bootstrapState: 'escalated',
-        bootstrapRetryAttempts: 3,
-        bootstrapRetryAborted: false,
-      });
-
-      await runner.abortAutoRetry();
-
-      expect(state.bootstrapState).toBe('failed');
-    });
-
-    it('abortAutoRetry resets retry attempt count to 0', async () => {
-      const { state, runner } = createTestRunner({
-        bootstrapState: 'escalated',
-        bootstrapRetryAttempts: 5,
-        bootstrapRetryAborted: false,
-      });
-
-      await runner.abortAutoRetry();
-
-      expect(state.bootstrapRetryAttempts).toBe(0);
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // (h) abort: aborted flag persists while in-flight bootstrap completes
-  // -------------------------------------------------------------------------
-
-  describe('(h) abort flag is respected after bootstrap completes naturally', () => {
-    it('aborted=true prevents future retry trigger', async () => {
-      const { state, runner } = createTestRunner({
+      expect(state()).toMatchObject({
         bootstrapState: 'failed',
-        bootstrapRetryAttempts: 2,
         bootstrapRetryAborted: true,
+        bootstrapRetryNextAt: null,
+        bootstrapRetryAttempts: 0,
       });
-
-      // Even though state is 'failed' with retries allowed, aborted=true means skip
-      await runner.bootstrap({ triggerSource: 'env-true' });
-
-      // Should not have bootstrapped (skip action)
-      expect(state.bootstrapState).toBe('failed');
     });
   });
 
   // -------------------------------------------------------------------------
-  // getStatus — comprehensive check
+  // getStatus
   // -------------------------------------------------------------------------
 
   describe('getStatus()', () => {
-    it('returns null fields when no doc exists', async () => {
-      const { mockVaultSyncState, runner } = createTestRunner();
-
-      mockVaultSyncState.findOne.mockReturnValue({
-        lean: () => Promise.resolve(null),
-      });
+    it('returns the pending defaults when no doc exists', async () => {
+      const { runner } = track(createTestRunner(null));
 
       const status = await runner.getStatus();
 
-      expect(status.bootstrap.state).toBe('pending');
-      expect(status.bootstrap.cursor).toBeNull();
-      expect(status.retry).toBeNull();
-      expect(status.drift).toBeNull();
-      expect(status.lastTriggerSource).toBeNull();
-      expect(status.forceWarningActive).toBe(false);
+      expect(status).toEqual({
+        bootstrap: {
+          state: 'pending',
+          startedAt: null,
+          completedAt: null,
+          totalEstimated: null,
+          processed: 0,
+          lastError: null,
+          heartbeatAt: null,
+          isStaleRunner: false,
+        },
+        retry: null,
+        lastTriggerSource: null,
+        forceWarningActive: false,
+      });
+    });
+
+    it('reports the placed page count of the run as processed', async () => {
+      const { runner } = track(
+        createTestRunner({ bootstrapState: 'done', bootstrapProcessed: 42 }),
+      );
+
+      const status = await runner.getStatus();
+
+      expect(status.bootstrap.processed).toBe(42);
     });
 
     it('populates RetryStatus when retry fields are set', async () => {
       const nextAt = new Date(Date.now() + 30_000);
-      const { runner } = createTestRunner({
-        bootstrapState: 'retrying',
-        bootstrapRetryAttempts: 2,
-        bootstrapRetryNextAt: nextAt,
-        bootstrapRetryAborted: false,
-        bootstrapLastError: 'timeout',
+      const { runner } = track(
+        createTestRunner({
+          bootstrapState: 'retrying',
+          bootstrapRetryAttempts: 2,
+          bootstrapRetryNextAt: nextAt,
+          bootstrapLastError: 'timeout',
+        }),
+      );
+
+      const status = await runner.getStatus();
+
+      expect(status.retry).toEqual({
+        attemptNo: 2,
+        nextAttemptAt: nextAt,
+        lastError: 'timeout',
+        aborted: false,
       });
-
-      const status = await runner.getStatus();
-
-      expect(status.retry).not.toBeNull();
-      expect(status.retry!.attemptNo).toBe(2);
-      expect(status.retry!.nextAttemptAt).toEqual(nextAt);
-      expect(status.retry!.lastError).toBe('timeout');
-      expect(status.retry!.aborted).toBe(false);
     });
 
-    it('populates DriftStatus when drift fields are set', async () => {
-      const sweepAt = new Date('2025-06-01');
-      const { runner } = createTestRunner({
-        driftLastSweepAt: sweepAt,
-        driftDetectedSinceBoot: 3,
-        driftRepairsEmittedSinceBoot: 2,
-        driftLastError: null,
-      });
-
-      const status = await runner.getStatus();
-
-      expect(status.drift).not.toBeNull();
-      expect(status.drift!.lastSweepAt).toEqual(sweepAt);
-      expect(status.drift!.detectedSinceBoot).toBe(3);
-      expect(status.drift!.repairsEmittedSinceBoot).toBe(2);
-    });
-
-    it('forceWarningActive is true when lastTriggerSource is env-force AND env is still force', async () => {
-      const { runner } = createTestRunner(
-        {
-          bootstrapLastTriggerSource: 'env-force',
-          bootstrapState: 'done',
-        },
-        [],
-        { bootstrapOnStartEnv: 'force' },
+    it.each([
+      { last: 'env-force' as const, env: 'force' as const, expected: true },
+      { last: 'env-force' as const, env: 'true' as const, expected: false },
+      { last: 'env-force' as const, env: 'false' as const, expected: false },
+      {
+        last: 'admin-force-wipe' as const,
+        env: 'force' as const,
+        expected: false,
+      },
+    ])('forceWarningActive is $expected when the last trigger was $last and env is $env', async ({
+      last,
+      env,
+      expected,
+    }) => {
+      const { runner } = track(
+        createTestRunner(
+          { bootstrapLastTriggerSource: last, bootstrapState: 'done' },
+          { bootstrapOnStartEnv: env },
+        ),
       );
 
       const status = await runner.getStatus();
 
-      expect(status.forceWarningActive).toBe(true);
-    });
-
-    it('forceWarningActive is false when lastTriggerSource is env-force but env was changed to true', async () => {
-      // Past bootstrap was env-force; admin then changed env to 'true' and restarted.
-      // The warning must NOT fire — its message is about the *current* env still being 'force'.
-      const { runner } = createTestRunner(
-        {
-          bootstrapLastTriggerSource: 'env-force',
-          bootstrapState: 'done',
-        },
-        [],
-        { bootstrapOnStartEnv: 'true' },
-      );
-
-      const status = await runner.getStatus();
-
-      expect(status.forceWarningActive).toBe(false);
-    });
-
-    it('forceWarningActive is false when lastTriggerSource is env-force but env was changed to false', async () => {
-      const { runner } = createTestRunner(
-        {
-          bootstrapLastTriggerSource: 'env-force',
-          bootstrapState: 'done',
-        },
-        [],
-        { bootstrapOnStartEnv: 'false' },
-      );
-
-      const status = await runner.getStatus();
-
-      expect(status.forceWarningActive).toBe(false);
-    });
-
-    it('forceWarningActive is false when env is force but the last bootstrap was NOT env-force', async () => {
-      // E.g. admin-wipe-driven bootstrap, while env is still force. The doc
-      // records 'admin-force-wipe' as the trigger source. No warning because
-      // the *last* bootstrap was not env-driven — the next restart would,
-      // however, trigger env-force; that is the watcher's concern, not this
-      // banner's. Banner only fires when both sides agree.
-      const { runner } = createTestRunner(
-        {
-          bootstrapLastTriggerSource: 'admin-force-wipe',
-          bootstrapState: 'done',
-        },
-        [],
-        { bootstrapOnStartEnv: 'force' },
-      );
-
-      const status = await runner.getStatus();
-
-      expect(status.forceWarningActive).toBe(false);
+      expect(status.forceWarningActive).toBe(expected);
     });
   });
 
   // -------------------------------------------------------------------------
-  // getStatus — runner liveness
-  //
-  // Contract: isStaleRunner answers "the state says a bootstrap is in flight,
-  // but is anyone still working on it?". Callers (the admin UI) use it to
-  // decide whether a re-bootstrap may be started, so it must be false while a
-  // real run is progressing and true once the owning process has gone away.
-  // The staleness threshold belongs to the server (heartbeatStaleMs = 120s in
-  // this fixture); callers must not have to re-derive it.
+  // getStatus — runner liveness (threshold 120s in this fixture)
   // -------------------------------------------------------------------------
 
   describe('getStatus() — runner liveness (isStaleRunner)', () => {
-    it('is false while a running bootstrap keeps its heartbeat within the threshold', async () => {
-      const { runner } = createTestRunner({
-        bootstrapState: 'running',
-        bootstrapHeartbeatAt: new Date(Date.now() - 119_000),
-      });
+    it.each([
+      { state: 'running' as const, ageMs: 119_000, expected: false },
+      { state: 'running' as const, ageMs: 121_000, expected: true },
+      { state: 'verifying' as const, ageMs: 600_000, expected: true },
+      { state: 'done' as const, ageMs: 86_400_000, expected: false },
+      { state: 'failed' as const, ageMs: 86_400_000, expected: false },
+      { state: 'escalated' as const, ageMs: 86_400_000, expected: false },
+      { state: 'pending' as const, ageMs: 86_400_000, expected: false },
+    ])('is $expected for $state with a heartbeat $ageMs ms old', async ({
+      state,
+      ageMs,
+      expected,
+    }) => {
+      const { runner } = track(
+        createTestRunner({
+          bootstrapState: state,
+          bootstrapHeartbeatAt: new Date(Date.now() - ageMs),
+        }),
+      );
 
       const status = await runner.getStatus();
 
-      expect(status.bootstrap.isStaleRunner).toBe(false);
-    });
-
-    it('is true once a running bootstrap heartbeat is older than the threshold', async () => {
-      const { runner } = createTestRunner({
-        bootstrapState: 'running',
-        bootstrapHeartbeatAt: new Date(Date.now() - 121_000),
-      });
-
-      const status = await runner.getStatus();
-
-      expect(status.bootstrap.isStaleRunner).toBe(true);
-    });
-
-    it('is true for a verifying bootstrap whose heartbeat has expired', async () => {
-      // The heartbeat keeps ticking through the completeness check, so an
-      // expired heartbeat in 'verifying' means the owning process is gone.
-      const { runner } = createTestRunner({
-        bootstrapState: 'verifying',
-        bootstrapHeartbeatAt: new Date(Date.now() - 600_000),
-      });
-
-      const status = await runner.getStatus();
-
-      expect(status.bootstrap.isStaleRunner).toBe(true);
+      expect(status.bootstrap.isStaleRunner).toBe(expected);
     });
 
     it('is true for a running bootstrap that never wrote a heartbeat', async () => {
-      const { runner } = createTestRunner({
-        bootstrapState: 'running',
-        bootstrapHeartbeatAt: null,
-      });
+      const { runner } = track(
+        createTestRunner({
+          bootstrapState: 'running',
+          bootstrapHeartbeatAt: null,
+        }),
+      );
 
       const status = await runner.getStatus();
 
       expect(status.bootstrap.isStaleRunner).toBe(true);
-    });
-
-    it.each([
-      'done',
-      'failed',
-      'escalated',
-      'pending',
-    ] as const)('is false for the settled state %s even when the heartbeat is ancient', async (settledState) => {
-      const { runner } = createTestRunner({
-        bootstrapState: settledState,
-        bootstrapHeartbeatAt: new Date(Date.now() - 86_400_000),
-      });
-
-      const status = await runner.getStatus();
-
-      expect(status.bootstrap.isStaleRunner).toBe(false);
     });
 
     it('exposes the raw heartbeat timestamp so operators can see how old it is', async () => {
       const heartbeatAt = new Date('2026-06-16T13:10:30.008Z');
-      const { runner } = createTestRunner({
-        bootstrapState: 'running',
-        bootstrapHeartbeatAt: heartbeatAt,
-      });
+      const { runner } = track(
+        createTestRunner({
+          bootstrapState: 'running',
+          bootstrapHeartbeatAt: heartbeatAt,
+        }),
+      );
 
       const status = await runner.getStatus();
 
       expect(status.bootstrap.heartbeatAt).toEqual(heartbeatAt);
-    });
-
-    it('is false when no state document exists yet', async () => {
-      const { mockVaultSyncState, runner } = createTestRunner();
-      mockVaultSyncState.findOne.mockReturnValue({
-        lean: () => Promise.resolve(null),
-      });
-
-      const status = await runner.getStatus();
-
-      expect(status.bootstrap.isStaleRunner).toBe(false);
-      expect(status.bootstrap.heartbeatAt).toBeNull();
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // stop()
-  // -------------------------------------------------------------------------
-
-  describe('stop()', () => {
-    it('resolves without throwing', async () => {
-      const { runner } = createTestRunner();
-      await expect(runner.stop()).resolves.toBeUndefined();
     });
   });
 
@@ -1231,27 +988,46 @@ describe('BootstrapRunner', () => {
   // -------------------------------------------------------------------------
 
   describe('initOnStartup()', () => {
-    it('triggers bootstrap when state is pending', async () => {
-      const pages = [makePageDoc(FAKE_ID_A, '/page-a')];
-      const { state, runner } = createTestRunner(
-        { bootstrapState: 'pending' },
-        pages,
+    it('creates the singleton and bootstraps when no document exists', async () => {
+      const { state, writtenOps, runner } = track(createTestRunner(null));
+
+      await runner.initOnStartup();
+
+      expect(writtenOps()).toEqual(['rebuild']);
+      expect(state().bootstrapState).toBe('done');
+    });
+
+    it('signals waiting once the run waits for vault-manager', async () => {
+      const { state, runner } = track(
+        createTestRunner(
+          { bootstrapState: 'pending' },
+          {
+            runOutcome: { status: 'running' },
+          },
+        ),
+      );
+      let stateAtWaiting: string | null = null;
+
+      void runner.initOnStartup({
+        onWaiting: () => {
+          stateAtWaiting = state().bootstrapState;
+        },
+      });
+
+      await vi.waitFor(() => {
+        expect(stateAtWaiting).toBe('verifying');
+      });
+    });
+
+    it('does not bootstrap when state is done', async () => {
+      const { state, writtenOps, runner } = track(
+        createTestRunner({ bootstrapState: 'done' }),
       );
 
       await runner.initOnStartup();
 
-      expect(state.bootstrapState).toBe('done');
-    });
-
-    it('does not bootstrap when state is done', async () => {
-      const { state, mockVaultInstruction, runner } = createTestRunner({
-        bootstrapState: 'done',
-      });
-
-      await runner.initOnStartup();
-
-      expect(mockVaultInstruction.create).not.toHaveBeenCalled();
-      expect(state.bootstrapState).toBe('done');
+      expect(writtenOps()).toEqual([]);
+      expect(state().bootstrapState).toBe('done');
     });
   });
 });

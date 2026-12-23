@@ -464,6 +464,7 @@
     "file_delivery_method_relay": "Internal System Relay",
     "file_delivery_method_redirect_info": "Redirect: It redirects to a signed URL without GROWI server, it gives excellent performance.",
     "file_delivery_method_relay_info": "Internal System Relay: The GROWI server delivers to clients, it provides complete security.",
+    "file_delivery_method_note_for_the_only_env_option_cloud": "文件传送方式可以从 GROWI.cloud 管理页面进行更改。",
     "fixed_by_env_var": "这是由env var 修复的 <code>{{envKey}}={{envVar}}</code>.",
     "gcs_label": "GCP(GCS)",
     "aws_label": "AWS(S3)",
@@ -1432,14 +1433,35 @@
         "aborting": "中止中…",
         "aborted-toast": "自动重试已中止。"
       },
-      "drift-activity": {
-        "heading": "数据不一致检测状态",
-        "last-sweep-at": "最终扫描时间",
-        "last-watermark": "最终水位",
-        "detected-since-boot": "服务器启动以来检测数",
-        "repairs-emitted-since-boot": "服务器启动以来修复发出数",
-        "last-error": "最近检测到的错误",
-        "out-of-scope_html": "<strong>注意（范围外）：</strong> 由路径变更（重命名 / 硬删除）以及权限撤销造成的数据不一致，在当前实现中无法检测。它们需要将来 <code>growi-vault-ha</code> 的支持。"
+      "rebuild-required": {
+        "heading": "需要重建",
+        "reason-rebuild-required": "Vault 的内容尚未生成，或不是当前格式，因此所有 clone 和 fetch 请求都会被拒绝。需要重建 Vault。",
+        "reason-version-mismatch": "vault-manager 使用的格式版本为 {{managerVersion}}，而此 GROWI 需要版本 {{expectedVersion}}。请将两者更新到同一发行版，然后重建 Vault。",
+        "reason-manager-outdated": "vault-manager 比此 GROWI 旧，且不会返回格式版本。请将其更新到与此 GROWI 相同的发行版，然后重建 Vault。"
+      },
+      "apply-retry": {
+        "heading": "指令重试",
+        "description": "vault-manager 应用指令失败，正在重试。该指令之后的更改尚未反映到 Vault 中。",
+        "op": "指令",
+        "attempts": "尝试次数",
+        "since": "开始失败的时间",
+        "last-error": "最近的错误"
+      },
+      "full-reconcile": {
+        "heading": "全量核对",
+        "description": "每隔一段时间，vault-manager 会将所有页面与 Vault 进行核对，并修复遗漏的更改。",
+        "never-run": "尚未执行过全量核对。",
+        "last-run-at": "上次开始时间",
+        "placed-pages": "已放置的页面数",
+        "result": "结果",
+        "result-running": "执行中",
+        "result-done": "成功",
+        "result-failed": "失败",
+        "failure-limit-exceeded": "页面数量超出上限。",
+        "failure-rebuild-required": "需要先重建 Vault。",
+        "failure-error": "{{message}}",
+        "next-due-at": "下次计划时间",
+        "fetch-failed": "无法读取上次的全量核对。"
       },
       "storage-observability": {
         "fetch-failed": "获取存储统计失败。vault-manager 可能无法访问。",

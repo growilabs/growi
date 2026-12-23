@@ -10,9 +10,9 @@ import {
  *
  * Verifies:
  * - All required fields are declared in the schema
- * - Enum values for targetType and status
+ * - Enum values for targetType
  * - Default values for nullable fields
- * - Index definitions (unique, TTL, compound x2)
+ * - Index definitions (unique, TTL, per-user compound)
  *
  * Requirements: 5.1
  */
@@ -29,16 +29,22 @@ describe('VaultReconcileLog schema', () => {
     'targetType',
     'targetPath',
     'descendantCount',
-    'processedCount',
-    'status',
     'rejectReason',
-    'startedAt',
-    'completedAt',
-    'lastError',
   ] as const;
 
   it.each(allFields)('declares field "%s"', (field) => {
     expect(VaultReconcileLog.schema.path(field)).toBeDefined();
+  });
+
+  // The run's state and counts are read from vault-manager's run record.
+  it.each([
+    'processedCount',
+    'status',
+    'startedAt',
+    'completedAt',
+    'lastError',
+  ])('does NOT declare the run-state field "%s"', (field) => {
+    expect(VaultReconcileLog.schema.path(field)).toBeUndefined();
   });
 
   // ---------------------------------------------------------------------------
@@ -89,16 +95,6 @@ describe('VaultReconcileLog schema', () => {
     expect(path.instance).toBe('Number');
   });
 
-  it('processedCount is a Number', () => {
-    const path = VaultReconcileLog.schema.path('processedCount');
-    expect(path.instance).toBe('Number');
-  });
-
-  it('status is a String (enum)', () => {
-    const path = VaultReconcileLog.schema.path('status');
-    expect(path.instance).toBe('String');
-  });
-
   // ---------------------------------------------------------------------------
   // Enum values
   // ---------------------------------------------------------------------------
@@ -108,21 +104,6 @@ describe('VaultReconcileLog schema', () => {
     const enumValues = (path as unknown as { enumValues: string[] }).enumValues;
     expect(enumValues).toEqual(expect.arrayContaining(['page', 'sub-tree']));
     expect(enumValues).toHaveLength(2);
-  });
-
-  it('status enum contains all 5 values', () => {
-    const path = VaultReconcileLog.schema.path('status');
-    const enumValues = (path as unknown as { enumValues: string[] }).enumValues;
-    expect(enumValues).toEqual(
-      expect.arrayContaining([
-        'pending',
-        'running',
-        'completed',
-        'failed',
-        'rejected',
-      ]),
-    );
-    expect(enumValues).toHaveLength(5);
   });
 
   // ---------------------------------------------------------------------------
@@ -136,34 +117,8 @@ describe('VaultReconcileLog schema', () => {
     ).toBeNull();
   });
 
-  it('processedCount defaults to 0', () => {
-    const path = VaultReconcileLog.schema.path('processedCount');
-    expect((path as unknown as { defaultValue: unknown }).defaultValue).toBe(0);
-  });
-
   it('rejectReason defaults to null', () => {
     const path = VaultReconcileLog.schema.path('rejectReason');
-    expect(
-      (path as unknown as { defaultValue: unknown }).defaultValue,
-    ).toBeNull();
-  });
-
-  it('startedAt defaults to null', () => {
-    const path = VaultReconcileLog.schema.path('startedAt');
-    expect(
-      (path as unknown as { defaultValue: unknown }).defaultValue,
-    ).toBeNull();
-  });
-
-  it('completedAt defaults to null', () => {
-    const path = VaultReconcileLog.schema.path('completedAt');
-    expect(
-      (path as unknown as { defaultValue: unknown }).defaultValue,
-    ).toBeNull();
-  });
-
-  it('lastError defaults to null', () => {
-    const path = VaultReconcileLog.schema.path('lastError');
     expect(
       (path as unknown as { defaultValue: unknown }).defaultValue,
     ).toBeNull();
@@ -233,21 +188,6 @@ describe('VaultReconcileLog schema', () => {
 
   it('RECONCILE_LOG_TTL_SECONDS equals 30 days in seconds', () => {
     expect(RECONCILE_LOG_TTL_SECONDS).toBe(30 * 86400);
-  });
-
-  it('declares a compound index on { status, triggeredAt }', () => {
-    const indexes = getIndexes() as unknown as ReadonlyArray<
-      [unknown, unknown]
-    >;
-    const compoundStatusTriggeredAt = indexes.find((idx) => {
-      const keys = Object.keys(idx[0] as Record<string, unknown>);
-      return (
-        keys.length === 2 &&
-        keys.includes('status') &&
-        keys.includes('triggeredAt')
-      );
-    });
-    expect(compoundStatusTriggeredAt).toBeDefined();
   });
 
   it('declares a compound index on { triggeredBy.userId, triggeredAt }', () => {
