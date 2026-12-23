@@ -11,6 +11,7 @@ import { SupportedAction } from '~/interfaces/activity';
 import type Crowi from '~/server/crowi';
 import Activity from '~/server/models/activity';
 import { UserStatus } from '~/server/models/user/conts';
+import { prisma } from '~/utils/prisma';
 
 interface TestRequest extends Request {
   user?: unknown;
@@ -600,5 +601,107 @@ describe('PUT /reset-password', () => {
     const body = JSON.stringify(response.body);
     expect(body).not.toContain(apiToken);
     expect(body).not.toContain(password);
+  });
+});
+
+describe('GET /external-accounts', () => {
+  let app: express.Application;
+  let User: Model<IUser>;
+  const createdUserIds: Types.ObjectId[] = [];
+
+  beforeAll(async () => {
+    const crowi = await getInstance();
+    User = mongoose.model<IUser>('User');
+    const responseModule = await import('./response');
+    const addCustomFunctionToResponse =
+      'default' in responseModule ? responseModule.default : responseModule;
+    if (typeof addCustomFunctionToResponse !== 'function') {
+      throw new Error('Module does not export a function');
+    }
+    addCustomFunctionToResponse(express);
+
+    app = express();
+    app.use(express.json());
+    app.use((req: TestRequest, _res, next) => {
+      req.crowi = crowi;
+      next();
+    });
+    const { setup } = await import('./users');
+    app.use('/', setup(crowi));
+  });
+
+  afterEach(async () => {
+    currentUser.value = null;
+    await prisma.externalaccounts.deleteMany({
+      where: { userId: { in: createdUserIds.map((id) => id.toString()) } },
+    });
+    await User.deleteMany({ _id: { $in: createdUserIds } });
+    createdUserIds.length = 0;
+  });
+
+  const createLinkedUser = async (
+    username: string,
+    credentials: Partial<Pick<IUser, 'password' | 'apiToken'>>,
+  ) => {
+    const user = await User.create({
+      name: username,
+      username,
+      email: `${username}@example.com`,
+      status: UserStatus.STATUS_ACTIVE,
+      ...credentials,
+    });
+    createdUserIds.push(user._id);
+    const account = await prisma.externalaccounts.create({
+      data: {
+        providerType: 'ldap',
+        accountId: `ldap-${username}`,
+        userId: user._id.toString(),
+      },
+    });
+    return { user, account };
+  };
+
+  it('lists the linked users without their credentials, telling only whether a password is set', async () => {
+    const admin = await User.create({
+      name: 'EA Admin',
+      username: 'ea-admin',
+      email: 'ea-admin@example.com',
+      admin: true,
+    });
+    createdUserIds.push(admin._id);
+    currentUser.value = admin;
+
+    const withPassword = await createLinkedUser('ea-with-password', {
+      password: 'ea-password-hash',
+      apiToken: 'ea-legacy-api-token',
+    });
+    const withoutPassword = await createLinkedUser('ea-without-password', {});
+
+    const response = await request(app).get('/external-accounts');
+
+    expect(response.status).toBe(200);
+    expect(response.text).not.toContain('ea-password-hash');
+    expect(response.text).not.toContain('ea-legacy-api-token');
+
+    expect(response.body.paginateResult.docs).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          _id: withPassword.account.id,
+          accountId: 'ldap-ea-with-password',
+          user: expect.objectContaining({
+            _id: withPassword.user._id.toString(),
+            username: 'ea-with-password',
+            isPasswordSet: true,
+          }),
+        }),
+        expect.objectContaining({
+          _id: withoutPassword.account.id,
+          user: expect.objectContaining({
+            username: 'ea-without-password',
+            isPasswordSet: false,
+          }),
+        }),
+      ]),
+    );
   });
 });

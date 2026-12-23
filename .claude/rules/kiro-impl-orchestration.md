@@ -66,10 +66,8 @@ tiers in `.claude/rules/model-selection.md`):
 After all tasks are implemented (and after the §6 simplify pass), the feature-level
 review/validation gate
 (`/kiro-validate-impl`, applying the `kiro-review` protocol) must run on an **Opus** tier
-model, as a **fresh** subagent — never the implementer reviewing its own work. This sits
-on top of the per-task reviewer, not instead of it: the per-task gate catches local
-defects; this final adversarial pass is where a strong, independent model looks at the
-whole feature.
+model, as a **fresh** subagent — never the implementer reviewing its own work — in
+addition to the per-task reviewer.
 
 ## 5. State the plan before dispatching
 

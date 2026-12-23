@@ -179,4 +179,104 @@ describe('ExternalUserGroupRelation model', () => {
       expect(groupIds2).toStrictEqual([groupId3]);
     });
   });
+
+  describe('findGroupsWithDescendantsByGroupAndUser', () => {
+    const rootId = new mongoose.Types.ObjectId();
+    const memberChildId = new mongoose.Types.ObjectId();
+    const nonMemberChildId = new mongoose.Types.ObjectId();
+    const memberGrandChildId = new mongoose.Types.ObjectId();
+    const otherRootId = new mongoose.Types.ObjectId();
+
+    beforeAll(async () => {
+      await ExternalUserGroup.insertMany([
+        {
+          _id: rootId,
+          name: 'desc root',
+          externalId: 'descRoot',
+          provider: 'testProvider',
+        },
+        {
+          _id: memberChildId,
+          name: 'desc member child',
+          externalId: 'descMemberChild',
+          provider: 'testProvider',
+          parent: rootId,
+        },
+        {
+          _id: nonMemberChildId,
+          name: 'desc non-member child',
+          externalId: 'descNonMemberChild',
+          provider: 'testProvider',
+          parent: rootId,
+        },
+        {
+          _id: memberGrandChildId,
+          name: 'desc member grand child',
+          externalId: 'descMemberGrandChild',
+          provider: 'testProvider',
+          parent: memberChildId,
+        },
+        {
+          _id: otherRootId,
+          name: 'desc other root',
+          externalId: 'descOtherRoot',
+          provider: 'testProvider',
+        },
+      ]);
+    });
+
+    // beforeEach, because the file-level afterEach deletes every relation
+    beforeEach(async () => {
+      await ExternalUserGroupRelation.createRelations(
+        [rootId, memberChildId, memberGrandChildId, otherRootId],
+        user1,
+      );
+    });
+
+    afterAll(async () => {
+      await ExternalUserGroup.deleteMany({
+        _id: {
+          $in: [
+            rootId,
+            memberChildId,
+            nonMemberChildId,
+            memberGrandChildId,
+            otherRootId,
+          ],
+        },
+      });
+    });
+
+    it('returns the group and the descendants that the user belongs to', async () => {
+      const root = await ExternalUserGroup.findById(rootId);
+      assert(root != null);
+
+      const groups =
+        await ExternalUserGroupRelation.findGroupsWithDescendantsByGroupAndUser(
+          root,
+          user1,
+        );
+
+      expect(groups.map((g) => g._id.toString())).toStrictEqual([
+        rootId.toString(),
+        memberChildId.toString(),
+        memberGrandChildId.toString(),
+      ]);
+    });
+
+    it('returns only the group when the user belongs to none of its descendants', async () => {
+      const root = await ExternalUserGroup.findById(rootId);
+      assert(root != null);
+
+      const groups =
+        await ExternalUserGroupRelation.findGroupsWithDescendantsByGroupAndUser(
+          root,
+          user2,
+        );
+
+      expect(groups.map((g) => g._id.toString())).toStrictEqual([
+        rootId.toString(),
+      ]);
+    });
+  });
 });

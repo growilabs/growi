@@ -56,6 +56,9 @@ export type IAdminExternalAccount<P> = {
   _id: string;
   providerType: P;
   accountId: string;
-  user: IUser;
+  user: Omit<IUser, 'password' | 'apiToken' | 'email'> & {
+    email?: string;
+    isPasswordSet: boolean;
+  };
   createdAt: Date;
 };
