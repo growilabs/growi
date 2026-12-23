@@ -81,7 +81,7 @@
   - _Boundary: attachment-search-config-form_
 
 - [ ] 3. サーバの値を取る hook
-- [ ] 3.1 (P) 1 ページ分の添付ヒットの状態を返す hook を作る
+- [x] 3.1 (P) 1 ページ分の添付ヒットの状態を返す hook を作る
   - ページの組を文脈から引き、無ければ「使えない」にする。組ごとに 1 回だけ要求し、そのページの添付ヒットを返す
   - 503 の `feature_disabled` は「使えない」、それ以外のエラーは「失敗」にし、再試行でその組を取り直す。自動の再試行、フォーカスや再接続での取り直し、古い値の取り直しはしない
   - 検索語はページ検索に送るものをそのまま渡す (この API は decode しない)
@@ -334,3 +334,4 @@
 - 2.3: In "添付ファイルのみ", `isEmpty` can be true while `isReachingEnd` is false (a chunk whose items were all dropped server-side but `hitsCount === limit`). When wiring it into SearchPageBase / InfiniteScroll (6.2), keep requesting the next chunk while `!isReachingEnd`; do not show the final "no results" state until it is the end
 - 2.5: `isAttachmentRebuildRunning(state)` in `utils/attachment-rebuild-state.ts` is the pure form of the hook's `isRunning` (3.5 should use it). `pageFinished` enters `attachmentPhase` with `count: 0, totalCount: 0` until the first progress event; the progress display (8.3) should not show "0 / 0" for that moment. The PUT response is always sent before any rebuild socket event (search.js rebuild branch), so dropping events in `requested` is safe
 - 2.6: `buildConfigUpdate` assumes `validateConfigForm` reported no errors (invalid numbers become NaN or 0); AttachmentSearchSettings (8.1) must keep save disabled while there are errors. The server rejects tokens over 1024 characters with a plain 400 (no client check, per design)
+- 3.1: `refreshAttachmentHits()` resolves only after the mounted groups finish refetching (SWR's `mutate` returns the revalidation promise); the re-run search handler (6.1) should call it with `void`, not await it. The response type `SearchAttachmentsResponse` is declared in `hooks/use-attachment-hits.ts` because the server's type is server-only
