@@ -181,7 +181,7 @@
   - _Boundary: AttachmentHitItem, SnippetSegments, FileNameWithExtension_
   - _Depends: 1.3, 1.4, 2.4_
 
-- [ ] 5.3 (P) 行の抜粋の横に出す、添付の一致ボタンを作る
+- [x] 5.3 (P) 行の抜粋の横に出す、添付の一致ボタンを作る
   - 取得中は押せない印、0 件と「使えない」は何も出さない、1 件以上は数 (上限に達したら「N件以上」) のボタンと名前の一覧の補助、失敗は再試行のボタンを出す
   - lg 以上で押すと、プレビューでそのページの添付ファイルの一致を開く指示を書き、クリックを行に伝えてページを選ばせる。lg 未満ではモーダルを開く。再試行のクリックは行に伝えない
   - 状態ごとの表示、「N件以上」の文言、lg 以上・未満の動き、再試行で行が選ばれないことをテストで確かめる
@@ -343,3 +343,4 @@
 - 4.4: When `renderResultList` replaces the list, SearchPageBase does not pass on `renderRowAside`, `forceHideMenuItems`, `onItemMutated` or `onPreviewedPageDeleted`, and the select-all ref stays unattached; the replacement list applies its own lg-only selection guard (design.md AttachmentResultList), and SearchPage (6.2) must not show the bulk-operation controls in that mode
 - 4.6: Bootstrap's global data-api (loaded in `_app.page.tsx`) handles keydown on every `.dropdown-menu` in the capture phase and throws when no `[data-bs-toggle]` exists, so `SearchFilterDropdown` maps the menu class away via reactstrap `cssModule`; a new reactstrap menu that contains inputs needs the same. `.search-control-include-options` in `components/Layout/SearchResultLayout.module.scss` is now unused (outside 4.6's boundary). Esc on a checkbox inside the open group list closes the whole filter dropdown (GroupFilterField has no `aria-expanded` on its checkboxes)
 - 5.1: A React `stopPropagation` cannot keep Bootstrap's dropdown data-api off a reactstrap menu: it listens on `document` in the capture phase. The resulting console error on arrow keys / Esc is left to an app-wide follow-up; do not add per-component workarounds (or tests that stand in for Bootstrap with a bubbling listener). reactstrap reads the legacy `e.which`, so keyboard tests use `fireEvent` with explicit `which`/`keyCode`
+- 5.3: For 9.5: AttachmentMatchButton builds `countText` as `String(count)` (or `count_at_least` at the limit), so the ja `match_with_names` title/aria-label reads 「添付ファイルの一致 2 (…)」 without 件; decide whether to add a count wording or accept it. `search_result.attachment_search.match_label` is not used by the button (its ja text equals `tab_title_with_count`); remove it in 9.5 unless 5.4/5.5 use it
