@@ -1,3 +1,8 @@
+---
+paths:
+  - ".github/workflows/**"
+---
+
 # GitHub Actions Workflow YAML
 
 ## Never put a comment inside an `if: |` block

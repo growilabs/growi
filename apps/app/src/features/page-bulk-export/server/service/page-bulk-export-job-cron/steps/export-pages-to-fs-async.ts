@@ -13,13 +13,24 @@ import {
   PageBulkExportJobStatus,
 } from '~/features/page-bulk-export/interfaces/page-bulk-export';
 import type { Prisma, pagebulkexportjobs } from '~/generated/prisma/client';
+import { configManager } from '~/server/service/config-manager';
 import loggerFactory from '~/utils/logger';
 import { prisma } from '~/utils/prisma';
 
+import {
+  createAddressPolicy,
+  lookupAll,
+  readExternalImageSettings,
+} from '../../external-image';
 import type { IPageBulkExportJobCronService } from '..';
 import { BulkExportJobStreamDestroyedByCleanupError } from '../errors';
 import { createBulkExportMarkdownRenderer } from '../markdown';
+import {
+  createExternalImageEmbedder,
+  type ExternalImageEmbedder,
+} from './embed-external-images';
 import { embedAttachmentImages } from './embed-images';
+import { toRelativeHref } from './to-relative-href';
 
 const logger = loggerFactory(
   'growi:features:page-bulk-export:export-pages-to-fs-async',
@@ -67,13 +78,28 @@ async function* streamPageSnapshots(
 }
 
 /**
- * Compute the `<link href>` for the shared stylesheet, relative to the page's
- * own HTML file. A page at `html/{jobId}/a/b.html` links to `../_bulk-export.css`.
- * Path segments are URL-encoded so the href is valid even on deeply nested pages.
+ * The job's external image embedder, or `undefined` while the allowed list is
+ * empty so that such a job fetches nothing (Requirement 12.1).
  */
-function toCssHref(pageFilePath: string, cssFilePath: string): string {
-  const relativePath = path.relative(path.dirname(pageFilePath), cssFilePath);
-  return relativePath.split(path.sep).map(encodeURIComponent).join('/');
+function createJobExternalImageEmbedder(
+  outputDir: string,
+  signal: AbortSignal,
+): ExternalImageEmbedder | undefined {
+  const settings = readExternalImageSettings();
+  if (settings.allowedHosts.length === 0) {
+    return undefined;
+  }
+  return createExternalImageEmbedder({
+    outputDir,
+    settings,
+    fetchDeps: {
+      lookup: lookupAll,
+      isAllowedAddress: createAddressPolicy({
+        allowPrivateAddresses: settings.allowPrivateAddresses,
+      }),
+    },
+    signal,
+  });
 }
 
 /**
@@ -116,6 +142,13 @@ export async function getPageWritable(
   // runs its per-attachment permission check as.
   const User = mongoose.model('User');
   const exportingUser = await User.findById(pageBulkExportJob.userId);
+  // Downloading an attachment is the read-side counterpart of uploading it,
+  // so it shares the storage transfer timeout operators already tune.
+  const downloadTimeoutMs = configManager.getConfig('app:fileUploadTimeout');
+
+  // Aborted when the Writable is destroyed (job cleanup), so a page still
+  // downloading images stops instead of running on.
+  const abortController = new AbortController();
 
   // For pdf format, write the shared stylesheet once per job. Every page links
   // to it relatively, so the (~MB) CSS is not duplicated into each page's HTML.
@@ -124,57 +157,78 @@ export async function getPageWritable(
     await fs.promises.mkdir(outputDir, { recursive: true });
     await fs.promises.writeFile(cssFilePath, renderer.getCss());
   }
+  // md jobs write Markdown as-is, so they never fetch external images.
+  const externalImageEmbedder = isHtmlPath
+    ? createJobExternalImageEmbedder(outputDir, abortController.signal)
+    : undefined;
+
+  const exportPage = async (page: PageSnapshot): Promise<void> => {
+    const revision = page.revision;
+    if (revision == null) {
+      return;
+    }
+
+    const markdownBody = revision.body;
+    const pathNormalized = `${normalizePath(page.path)}.${format}`;
+    const fileOutputPath = path.join(outputDir, pathNormalized);
+    const fileOutputParentPath = getParentPath(fileOutputPath);
+
+    await fs.promises.mkdir(fileOutputParentPath, { recursive: true });
+    if (pageBulkExportJob.format === PageBulkExportFormat.md) {
+      await fs.promises.writeFile(fileOutputPath, markdownBody);
+    } else {
+      // Render Markdown → sanitized HTML document linking the shared
+      // stylesheet (relative to this page) and wrapped in a .wiki container.
+      // If renderToHtml rejects, the error propagates to the write callback,
+      // letting the existing error-handling path update the job state (Req 3.2).
+      const cssHref = toRelativeHref(fileOutputPath, cssFilePath);
+      let htmlString: string;
+      try {
+        htmlString = await renderer.renderToHtml(markdownBody, cssHref);
+      } catch (renderErr) {
+        logger.warn(
+          'BulkExportMarkdownRenderer failed for page %s: %o',
+          page.path,
+          renderErr,
+        );
+        throw renderErr;
+      }
+      htmlString = await embedAttachmentImages(htmlString, {
+        fileOutputPath,
+        outputDir,
+        crowi: this.crowi,
+        exportingUser,
+        downloadTimeoutMs,
+        signal: abortController.signal,
+      });
+      if (externalImageEmbedder != null) {
+        htmlString = await externalImageEmbedder.embed(
+          htmlString,
+          fileOutputPath,
+        );
+      }
+      await fs.promises.writeFile(fileOutputPath, htmlString);
+    }
+    await prisma.pagebulkexportjobs.update({
+      where: { id: pageBulkExportJob.id },
+      data: { lastExportedPagePath: page.path },
+    });
+  };
+
+  let pageInProgress: Promise<void> = Promise.resolve();
 
   return new Writable({
     objectMode: true,
-    write: async (page: PageSnapshot, _encoding, callback) => {
-      try {
-        const revision = page.revision;
-
-        if (revision != null) {
-          const markdownBody = revision.body;
-          const pathNormalized = `${normalizePath(page.path)}.${format}`;
-          const fileOutputPath = path.join(outputDir, pathNormalized);
-          const fileOutputParentPath = getParentPath(fileOutputPath);
-
-          await fs.promises.mkdir(fileOutputParentPath, { recursive: true });
-          if (pageBulkExportJob.format === PageBulkExportFormat.md) {
-            await fs.promises.writeFile(fileOutputPath, markdownBody);
-          } else {
-            // Render Markdown → sanitized HTML document linking the shared
-            // stylesheet (relative to this page) and wrapped in a .wiki container.
-            // If renderToHtml rejects, the error propagates to callback(err) below,
-            // letting the existing error-handling path update the job state (Req 3.2).
-            const cssHref = toCssHref(fileOutputPath, cssFilePath);
-            let htmlString: string;
-            try {
-              htmlString = await renderer.renderToHtml(markdownBody, cssHref);
-              htmlString = await embedAttachmentImages(htmlString, {
-                fileOutputPath,
-                outputDir,
-                crowi: this.crowi,
-                exportingUser,
-              });
-            } catch (renderErr) {
-              logger.warn(
-                'BulkExportMarkdownRenderer failed for page %s: %o',
-                page.path,
-                renderErr,
-              );
-              throw renderErr;
-            }
-            await fs.promises.writeFile(fileOutputPath, htmlString);
-          }
-          await prisma.pagebulkexportjobs.update({
-            where: { id: pageBulkExportJob.id },
-            data: { lastExportedPagePath: page.path },
-          });
-        }
-      } catch (err) {
-        callback(err);
-        return;
-      }
-      callback();
+    write: (page: PageSnapshot, _encoding, callback) => {
+      pageInProgress = exportPage(page);
+      pageInProgress.then(() => callback(), callback);
+    },
+    destroy: (err, callback) => {
+      abortController.abort(err ?? undefined);
+      // cleanUpExportJobResources removes the output dir once this stream
+      // emits 'close'; holding 'close' until the page in progress settles
+      // keeps a download that is winding down from writing into it again.
+      Promise.allSettled([pageInProgress]).then(() => callback(err));
     },
     final: async (callback) => {
       try {

@@ -50,11 +50,19 @@ export const retrieveAttachmentFromIdParam = async (
   // valid share link: certifySharedPageAttachmentMiddleware binds the fileId
   // to that share link's page (see validateAttachment), so re-running the
   // viewer check here would incorrectly reject a non-member share-link viewer.
-  const result = await resolveAccessibleAttachment(
-    id,
-    req.user,
-    req.isSharedPage ?? false,
-  );
+  let result: Awaited<ReturnType<typeof resolveAccessibleAttachment>>;
+  try {
+    result = await resolveAccessibleAttachment(
+      id,
+      req.user,
+      req.isSharedPage ?? false,
+    );
+  } catch (err) {
+    // Express 4 does not catch a rejected async middleware; without next(err)
+    // the request never gets a response.
+    logger.error(`Failed to retrieve the attachment '${id}'`, err);
+    return next(err);
+  }
 
   if ('errorCode' in result) {
     const message =

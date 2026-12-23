@@ -34,6 +34,7 @@ import { ActionsBlockPayloadDelegator } from '~/services/growi-uri-injector/Acti
 import { SectionBlockPayloadDelegator } from '~/services/growi-uri-injector/SectionBlockPayloadDelegator';
 import { ViewInteractionPayloadDelegator } from '~/services/growi-uri-injector/ViewInteractionPayloadDelegator';
 import { InstallerService } from '~/services/InstallerService';
+import { isSlackResponseUrl } from '~/utils/is-slack-response-url';
 import loggerFactory from '~/utils/logger';
 
 const logger = loggerFactory('slackbot-proxy:controllers:growi-to-slack');
@@ -339,19 +340,34 @@ export class GrowiToSlackCtrl {
       return res.status(400).send('Failed to respond.');
     }
 
+    if (!isSlackResponseUrl(responseUrl)) {
+      logger.error('response_url must be a Slack response URL.');
+      return res.status(400).send('Failed to respond.');
+    }
+
     try {
       this.injectGrowiUri(req, growiUri);
     } catch (err) {
-      logger.error('Error occurred while injecting GROWI uri:\n', err);
+      logger.error({ err }, 'Error occurred while injecting GROWI uri');
 
       return res.status(400).send('Failed to respond.');
     }
 
     try {
-      await axios.post(responseUrl, req.body);
+      // A redirect would carry the body to a host that was not validated.
+      await axios.post(responseUrl, req.body, { maxRedirects: 0 });
     } catch (err) {
-      logger.error('Error occurred while request via axios:', err);
-      return res.status(502).send(err.message);
+      // Not `{ err }`: an AxiosError carries the response_url and the request body.
+      logger.error(
+        {
+          code: err.code,
+          status: err.response?.status,
+          slackResponse: err.response?.data,
+        },
+        `Failed to relay to Slack: ${err.message}`,
+      );
+      // err.message would tell the caller whether the destination is reachable
+      return res.status(502).send('Failed to respond.');
     }
     return res.send();
   }

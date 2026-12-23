@@ -556,20 +556,32 @@ export const setup = (crowi, app) => {
     });
   };
 
-  const loginWithOidc = (req, res, next) => {
-    if (!passportService.isOidcStrategySetup) {
-      logger.debug('OidcStrategy has not been set up');
-      const error = new ExternalAccountLoginError(
-        'message.strategy_has_not_been_set_up',
-        { strategy: 'OidcStrategy' },
-      );
-      return next(error);
+  const getOidcSetupError = async () => {
+    if (await passportService.ensureOidcStrategySetup()) {
+      return null;
+    }
+    logger.warn('OidcStrategy has not been set up');
+    return new ExternalAccountLoginError(
+      'message.strategy_has_not_been_set_up',
+      { strategy: 'OidcStrategy' },
+    );
+  };
+
+  const loginWithOidc = async (req, res, next) => {
+    const setupError = await getOidcSetupError();
+    if (setupError != null) {
+      return next(setupError);
     }
 
     passport.authenticate('oidc')(req, res);
   };
 
   const loginPassportOidcCallback = async (req, res, next) => {
+    const setupError = await getOidcSetupError();
+    if (setupError != null) {
+      return next(setupError);
+    }
+
     const providerId = 'oidc';
     const strategyName = 'oidc';
     const attrMapId = crowi.configManager.getConfig(

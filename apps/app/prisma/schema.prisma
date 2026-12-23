@@ -30,13 +30,87 @@ datasource db {
 }
 
 type ActivitiesSnapshot {
-  id           String  @map("_id") @db.ObjectId
+  id            String  @map("_id") @db.ObjectId
   // username is optional as a safeguard for deletion paths without a user
-  username     String?
-  originalName String?
-  pagePath     String?
-  pageId       String? @db.ObjectId
-  fileSize     Int?
+  username      String?
+  originalName  String?
+  pagePath      String?
+  pageId        String? @db.ObjectId
+  fileSize      Int?
+  emoji         String?
+  // ui | api | ai-tool; written only by change-proposal review activities
+  reviewChannel String?
+}
+
+type ChangeproposalsOperationsRevertTarget {
+  proposalId   String @db.ObjectId
+  operationKey String
+}
+
+// One shape for every operation type; toChangeProposalDocument maps it onto the OperationRecord union
+type ChangeproposalsOperations {
+  index                Int
+  key                  String
+  type                 String
+  status               String
+  reason               String?
+  pageId               String?                                @db.ObjectId
+  baseRevisionId       String?                                @db.ObjectId
+  expectedRevisionId   String?                                @db.ObjectId
+  body                 String?
+  path                 String?
+  fromPath             String?
+  toPath               String?
+  removeRedirectsFrom  String?
+  approvedAt           DateTime?
+  appliedAt            DateTime?
+  resultPageId         String?                                @db.ObjectId
+  resultRevisionId     String?                                @db.ObjectId
+  revertTarget         ChangeproposalsOperationsRevertTarget?
+  revertedByProposalId String?                                @db.ObjectId
+  revertedAt           DateTime?
+  // Set together with approvedAt only when an approval request wrote it
+  approvedBy           String?                                @db.ObjectId
+  approvedChannel      String?
+  decisionToken        String?
+}
+
+// A removed reviewer stays as a record; a set removedAt means "not a reviewer"
+type ChangeproposalsReviewers {
+  kind      String
+  id        String    @db.ObjectId
+  addedBy   String    @db.ObjectId
+  addedAt   DateTime
+  removedBy String?   @db.ObjectId
+  removedAt DateTime?
+}
+
+// A missing operationKey is a rejection of the whole proposal
+type ChangeproposalsReviews {
+  kind         String
+  operationKey String?
+  by           String   @db.ObjectId
+  at           DateTime
+  comment      String?
+  channel      String
+}
+
+type ChangeproposalsBasedOn {
+  proposalId    String   @db.ObjectId
+  relation      String
+  operationKeys String[]
+}
+
+type ChangeproposalsApplyLease {
+  token     String
+  expiresAt DateTime
+}
+
+type AuditlogbulkexportjobsFilters {
+  users    String[]  @default([]) @db.ObjectId
+  actions  String[]  @default([])
+  dateFrom DateTime?
+  dateTo   DateTime?
 }
 
 type PageoperationsExPage {
@@ -51,6 +125,11 @@ type PageoperationsPage {
   id   Json? @map("_id")
   /// Field referred in an index, but found no data to define the type.
   path Json?
+}
+
+type InappnotificationsettingsSubscribeRules {
+  name      String
+  isEnabled Boolean?
 }
 
 type PagesGrantedGroups {
@@ -87,7 +166,7 @@ model activities {
 
   user users? @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
-  @@unique([userId, target, action, createdAt], map: "user_1_target_1_action_1_createdAt_1")
+  @@index([userId, target, action, createdAt], map: "user_1_target_1_action_1_createdAt_1")
   @@index([userId], map: "user_1")
   @@index([snapshot.username], map: "snapshot.username_1")
   @@index([target, action], map: "target_1_action_1")
@@ -133,13 +212,43 @@ model attachments {
   attachmentType        String
   createdAt             DateTime  @default(now())
 
-  creator              users?               @relation("CreatedAttachments", fields: [creatorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  page                 pages?               @relation(fields: [pageId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  userImageAttachments users[]              @relation("UserImageAttachment")
-  pagebulkexportjobs   pagebulkexportjobs[]
+  creator                users?                   @relation("CreatedAttachments", fields: [creatorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  page                   pages?                   @relation(fields: [pageId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  userImageAttachments   users[]                  @relation("UserImageAttachment")
+  pagebulkexportjobs     pagebulkexportjobs[]
+  auditlogbulkexportjobs auditlogbulkexportjobs[]
 
   @@index([pageId], map: "page_1")
   @@index([creatorId], map: "creator_1")
+}
+
+model auditlogbulkexportjobs {
+  id                 String                        @id @default(auto()) @map("_id") @db.ObjectId
+  v                  Int                           @default(0) @map("__v")
+  userId             String                        @map("user") @db.ObjectId
+  filters            AuditlogbulkexportjobsFilters
+  filterHash         String
+  format             String                        @default("json")
+  status             String                        @default("exporting")
+  lastExportedId     String?
+  completedAt        DateTime?
+  restartFlag        Boolean                       @default(false)
+  totalExportedCount Int?                          @default(0)
+  // optional: the attachment is hard-deleted by the download-expiration cleanup
+  // (AuditLogBulkExportJobCleanUpCronService) while the job row survives until the
+  // same cron pass deletes it
+  attachmentId       String?                       @map("attachment") @db.ObjectId
+  createdAt          DateTime                      @default(now())
+  updatedAt          DateTime                      @updatedAt
+
+  user       users        @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  // SetNull (not NoAction): the cleanup removes the attachment before deleting the
+  // job so that a failed removal leaves the job row for the next cron to retry.
+  // NoAction would make Prisma reject deleting an attachment a job still references.
+  attachment attachments? @relation(fields: [attachmentId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@index([filterHash], map: "filterHash_1")
+  @@index([attachmentId], map: "attachment_1")
 }
 
 model bookmarkfolders {
@@ -178,6 +287,38 @@ model auditlog_es_sync_status {
   id                String  @id @default(auto()) @map("_id") @db.ObjectId
   key               String  @unique
   hasUnsyncedEvents Boolean @default(false)
+}
+
+model changeproposals {
+  id                   String                      @id @default(auto()) @map("_id") @db.ObjectId
+  v                    Int                         @default(0) @map("__v")
+  requester            String                      @db.ObjectId
+  entry                String
+  modelLabel           String?
+  revertOf             String?                     @db.ObjectId
+  basedOn              ChangeproposalsBasedOn?
+  lifecycle            String
+  operations           ChangeproposalsOperations[]
+  appliedPageIds       String[]                    @db.ObjectId
+  lastAppliedAt        DateTime?
+  applyLease           ChangeproposalsApplyLease?
+  expiresAt            DateTime?
+  perPageNotifications Boolean                     @default(true)
+  purpose              String?
+  reviewers            ChangeproposalsReviewers[]
+  reviews              ChangeproposalsReviews[]
+  createdAt            DateTime                    @default(now())
+  updatedAt            DateTime                    @updatedAt
+
+  @@index([requester, createdAt(sort: Desc)], map: "requester_1_createdAt_-1")
+  @@index([lifecycle, expiresAt], map: "lifecycle_1_expiresAt_1")
+  // The next four are sparse, which Prisma cannot express; the migration
+  // 20261110120000-add-change-proposal-indexes creates them.
+  @@index([applyLease.expiresAt], map: "applyLease.expiresAt_1")
+  @@index([lastAppliedAt(sort: Desc)], map: "lastAppliedAt_-1")
+  @@index([revertOf], map: "revertOf_1")
+  @@index([basedOn.proposalId], map: "basedOn.proposalId_1")
+  @@index([lifecycle, reviewers.id, id], map: "lifecycle_1_reviewers.id_1__id_1")
 }
 
 model changestream_resume_tokens {
@@ -220,6 +361,22 @@ model comments {
   @@index([pageId, isInline])
 }
 
+// No Prisma relations to comments / pages / users on purpose (see the
+// comment-reactions design.md "削除経路の拡張"). The indexes are created by the
+// migration script; the declarations here only provide types and findUnique.
+model commentreactions {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  v         Int      @default(0) @map("__v")
+  commentId String   @map("comment") @db.ObjectId
+  pageId    String   @map("page") @db.ObjectId
+  userId    String   @map("user") @db.ObjectId
+  emoji     String
+  createdAt DateTime @default(now())
+
+  @@unique([commentId, userId, emoji], map: "comment_1_user_1_emoji_1")
+  @@index([pageId], map: "page_1")
+}
+
 model configs {
   id        String   @id @default(auto()) @map("_id") @db.ObjectId
   v         Int?     @default(0) @map("__v")
@@ -247,7 +404,14 @@ model externalaccounts {
 }
 
 model externalusergrouprelations {
-  id String @id @default(auto()) @map("_id") @db.ObjectId
+  id           String   @id @default(auto()) @map("_id") @db.ObjectId
+  v            Int      @default(0) @map("__v")
+  createdAt    DateTime @default(now())
+  relatedGroup String   @db.ObjectId
+  relatedUser  String   @db.ObjectId
+
+  // The migration 20261207110000-add-related-user-index-to-user-group-relations creates this.
+  @@index([relatedUser], map: "relatedUser_1")
 }
 
 model externalusergroups {
@@ -263,6 +427,25 @@ model externalusergroups {
 
   @@unique([name, provider], map: "name_1_provider_1")
   @@index([parent], map: "parent_1")
+}
+
+model extractionfailurelogs {
+  id                 String   @id @default(auto()) @map("_id") @db.ObjectId
+  v                  Int      @default(0) @map("__v")
+  attachmentId       String   @db.ObjectId
+  pageId             String?  @db.ObjectId
+  fileName           String
+  fileFormat         String
+  fileSize           Int
+  reasonCode         String
+  message            String?
+  occurredAt         DateTime @db.Date
+  retentionGroupHash String
+
+  // The migration 20261117120000-add-indexes-to-extractionfailurelogs creates
+  // these; occurredAt_1 also carries the 90-day TTL, which Prisma cannot express.
+  @@index([retentionGroupHash], map: "retentionGroupHash_1")
+  @@index([occurredAt], map: "occurredAt_1")
 }
 
 model failedemails {
@@ -282,23 +465,39 @@ model growiplugins {
 
 model inappnotifications {
   id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  v           Int      @default(0) @map("__v")
   action      String
-  activities  String[]
+  // A scalar list, not a relation: a Prisma many-to-many on MongoDB needs a
+  // matching id list on `activities` too, which no writer would maintain.
+  // Activities are also removed by a TTL index outside Prisma,
+  // so ids that point at deleted activities are expected.
+  activities  String[] @db.ObjectId
   createdAt   DateTime @default(now())
-  snapshot    String
-  status      String
-  target      String   @db.ObjectId
+  // optional: targets without a snapshot (User, AuditLogBulkExportJob) have null
+  // or no field (legacy documents)
+  snapshot    String?
+  status      String   @default("UNOPENED")
+  // polymorphic: the collection `target` points at is selected by `targetModel`.
+  // optional: notifications of activities without a single target (e.g. empty
+  // trash) are stored with a null target.
+  target      String?  @db.ObjectId
   targetModel String
-  user        String   @db.ObjectId
+  userId      String   @map("user") @db.ObjectId
 
-  @@index([user], map: "user_1")
+  // optional: the list route already tolerates a since-removed user
+  user users? @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([userId], map: "user_1")
   @@index([status], map: "status_1")
   @@index([createdAt], map: "createdAt_1")
-  @@index([user, target, action, createdAt], map: "user_1_target_1_action_1_createdAt_1")
+  @@index([userId, target, action, createdAt], map: "user_1_target_1_action_1_createdAt_1")
 }
 
 model inappnotificationsettings {
-  id String @id @default(auto()) @map("_id") @db.ObjectId
+  id             String                                    @id @default(auto()) @map("_id") @db.ObjectId
+  v              Int                                       @default(0) @map("__v")
+  userId         String?                                   @db.ObjectId
+  subscribeRules InappnotificationsettingsSubscribeRules[]
 }
 
 model mastrarefreshedmodelcatalogs {
@@ -527,15 +726,17 @@ model passwordresetorders {
 }
 
 model revisions {
-  id            String   @id @default(auto()) @map("_id") @db.ObjectId
-  v             Int      @default(0) @map("__v")
-  authorId      String?  @map("author") @db.ObjectId
-  body          String
-  createdAt     DateTime @default(now())
-  hasDiffToPrev Boolean?
-  format        String   @default("markdown")
-  origin        String?
-  pageId        String   @db.ObjectId
+  id                   String   @id @default(auto()) @map("_id") @db.ObjectId
+  v                    Int      @default(0) @map("__v")
+  authorId             String?  @map("author") @db.ObjectId
+  body                 String
+  createdAt            DateTime @default(now())
+  hasDiffToPrev        Boolean?
+  format               String   @default("markdown")
+  origin               String?
+  pageId               String   @db.ObjectId
+  proposalId           String?  @db.ObjectId
+  proposalOperationKey String?
 
   author   users?     @relation(fields: [authorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   page     pages      @relation(fields: [pageId], references: [id], onDelete: NoAction, onUpdate: NoAction)
@@ -545,6 +746,9 @@ model revisions {
 
   @@index([pageId], map: "pageId_1")
   @@index([authorId, createdAt(sort: Desc)], map: "author_1_createdAt_-1")
+  // Sparse, which Prisma cannot express; the migration
+  // 20261110120000-add-change-proposal-indexes creates it.
+  @@index([proposalId, proposalOperationKey], map: "proposalId_1_proposalOperationKey_1")
 }
 
 model rlflx {
@@ -630,6 +834,9 @@ model usergrouprelations {
   createdAt    DateTime @default(now())
   relatedGroup String   @db.ObjectId
   relatedUser  String   @db.ObjectId
+
+  // The migration 20261207110000-add-related-user-index-to-user-group-relations creates this.
+  @@index([relatedUser], map: "relatedUser_1")
 }
 
 model usergroups {
@@ -679,18 +886,20 @@ model users {
   updatedAt               DateTime  @updatedAt
 
   activities             activities[]
-  comments               comments[]           @relation("CommentCreator")
-  resolvedInlineComments comments[]           @relation("InlineCommentResolver")
+  comments               comments[]               @relation("CommentCreator")
+  resolvedInlineComments comments[]               @relation("InlineCommentResolver")
   revisions              revisions[]
-  createdPages           pages[]              @relation("CreatedPages")
-  deletedPages           pages[]              @relation("DeletedPages")
-  lastUpdatedPages       pages[]              @relation("LastUpdatedPages")
-  imageAttachment        attachments?         @relation("UserImageAttachment", fields: [imageAttachmentId], references: [id])
-  createdAttachments     attachments[]        @relation("CreatedAttachments")
+  createdPages           pages[]                  @relation("CreatedPages")
+  deletedPages           pages[]                  @relation("DeletedPages")
+  lastUpdatedPages       pages[]                  @relation("LastUpdatedPages")
+  imageAttachment        attachments?             @relation("UserImageAttachment", fields: [imageAttachmentId], references: [id])
+  createdAttachments     attachments[]            @relation("CreatedAttachments")
   externalaccounts       externalaccounts[]
   bookmarks              bookmarks[]
   bookmarkfolders        bookmarkfolders[]
   pagebulkexportjobs     pagebulkexportjobs[]
+  auditlogbulkexportjobs auditlogbulkexportjobs[]
+  inappnotifications     inappnotifications[]
 
   @@index([name], map: "name_1")
   @@index([status], map: "status_1")

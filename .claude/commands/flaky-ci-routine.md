@@ -10,6 +10,15 @@ detection or investigation logic of its own — it only sequences
 `detect-flaky-ci` and `investigate-flaky-test`, each of which is a
 self-contained skill usable on its own.
 
+## Priorities
+
+The aim of this routine is a detection and investigation mechanism that keeps working
+unattended; once it does, the open flaky issues get resolved over repeated runs. So fix an
+individual flaky test only when the fix is cheap. When fixing it would cost much time or
+many tokens, record what you found on the issue, add `flaky/needs-decision`, and move on.
+Improvements to the routine itself are made in a separate session that a person is
+watching, not during an unattended run.
+
 ## Shared constants
 
 Strings that more than one step — and more than one skill — has to spell
@@ -825,6 +834,29 @@ any other active issue.
      others. Note the anomaly (issue numbers found) in item 3's `notes`, and
      also in this routine's Step 6 report.
 
+5. **Unlink closed tracking issues from the dashboard issue.** `detect-flaky-ci`
+   links every tracking issue it touches to the dashboard issue as a GitHub
+   sub-issue, and a parent issue can hold at most 100 of them (a link past
+   that fails with `422 … Parent cannot have more than 100 sub-issues`).
+   Unlink every closed one on each run, so that only open tracking issues
+   count toward the cap. `{DASHBOARD_NUMBER}` is the issue item 4 updated or
+   created:
+
+   ```bash
+   gh api repos/growilabs/growi/issues/{DASHBOARD_NUMBER}/sub_issues --paginate \
+     -q '.[] | select(.state == "closed") | .id' \
+     | while read -r id; do
+         gh api repos/growilabs/growi/issues/{DASHBOARD_NUMBER}/sub_issue \
+           -X DELETE -F sub_issue_id="$id" > /dev/null || echo "unlink failed: $id"
+       done
+   ```
+
+   - Nothing is lost by unlinking: the table comes from tier labels (item 1),
+     not from sub-issues, and `detect-flaky-ci` links a tracking issue again
+     whenever it reopens one ("Link to the dashboard (all branches)").
+   - A failed unlink is non-fatal: it affects only the linkage. Count the
+     failures for the Step 6 report and continue.
+
 ## Step 6 — Report
 
 Summarize the run: which `JOB_LOG_METHOD` Step 0 selected, how many issues
@@ -841,8 +873,9 @@ numbers, plus the numbers of any left open because a human reopened them
 after an earlier auto-close (any left open because `newest-observation`
 exited `2` are covered by the Script failures line below, not repeated
 here). Also report Step 5's outcome: whether the dashboard issue was created or
-updated, how many rows it now lists, and whether any rows were truncated (and
-if so, how many).
+updated, how many rows it now lists, whether any rows were truncated (and
+if so, how many), and how many closed tracking issues item 5 unlinked from it
+(and how many unlinks failed).
 
 Then report these six, which come from outside Step 3's own accounting
 (Requirement 11.3, plus script failures below). Report every one of them on

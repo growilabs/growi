@@ -27,6 +27,7 @@ export default defineConfig({
       '**/*.spec.ts',
       '**/*.spec.tsx',
       '**/*.integ.ts',
+      '**/*.test-kit.ts',
       '**/__tests__/**',
       '**/__mocks__/**',
     ],
@@ -136,6 +137,31 @@ export default defineConfig({
       // this file being touched.
       'slash_command.*.label',
       'slash_command.*.description',
+      // Keys are built at runtime from features/change-proposal/client/shared/label-keys.ts.
+      'change_proposal.operation_type.*',
+      'change_proposal.operation_status.*',
+      'change_proposal.proposal_status.*',
+      'change_proposal.reason.*',
+      'change_proposal.revert_refusal_reason.*',
+      'change_proposal.lifecycle.*',
+      'change_proposal.link.*',
+      'change_proposal.achievement.*',
+      'change_proposal.review_term.*',
+      // Keys are built at runtime from features/change-proposal/client/viewer/domain/entry-labels.ts.
+      // Enumerated, not `change_proposal_viewer.entry.*`: the same prefix
+      // family also has static `t()` call sites.
+      'change_proposal_viewer.entry.ai_chat',
+      'change_proposal_viewer.entry.vault',
+      'change_proposal_viewer.entry.mcp',
+      'change_proposal_viewer.entry.revert',
+      // Keys are built at runtime from features/change-proposal/client/viewer/components/detail/RevertRequestModal.tsx.
+      'change_proposal_viewer.revert_request.result.sent',
+      'change_proposal_viewer.revert_request.result.not_found',
+      'change_proposal_viewer.revert_request.result.too_long',
+      'change_proposal_viewer.revert_request.result.recently_sent',
+      'change_proposal_viewer.revert_request.result.own_proposal',
+      'change_proposal_viewer.revert_request.result.requester_unavailable',
+      'change_proposal_viewer.revert_request.result.error',
     ],
 
     primaryLanguage: 'en_US',

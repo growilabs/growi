@@ -75,6 +75,9 @@ export interface IVaultSyncStateModel extends Model<IVaultSyncStateDocument> {
    */
   saveResumeToken(token: ResumeToken): Promise<void>;
 
+  /** Forgets the saved resume token, so the next stream starts from an operation time. */
+  clearResumeToken(): Promise<void>;
+
   /**
    * Updates lastProcessedAt to now (or a supplied timestamp).
    */
@@ -148,6 +151,13 @@ vaultSyncStateSchema.statics.saveResumeToken = async function (
     { $set: { resumeToken: token } },
     { upsert: true },
   );
+};
+
+vaultSyncStateSchema.statics.clearResumeToken = async function (
+  this: IVaultSyncStateModel,
+): Promise<void> {
+  // No upsert: without the document there is no token to forget.
+  await this.updateOne({ _id: 'singleton' }, { $set: { resumeToken: null } });
 };
 
 vaultSyncStateSchema.statics.touchLastProcessedAt = async function (

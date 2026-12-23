@@ -53,14 +53,6 @@ const storageCases: {
     dbValue: 'https://owned.example',
   },
   {
-    key: 'aws:referenceFileWithRelayMode',
-    env: 'S3_REFERENCE_FILE_WITH_RELAY_MODE',
-    flag: 'AWS',
-    envValue: 'true',
-    expected: true,
-    dbValue: false,
-  },
-  {
     key: 'aws:lifetimeSecForTemporaryUrl',
     env: 'S3_LIFETIME_SEC_FOR_TEMPORARY_URL',
     flag: 'AWS',
@@ -99,14 +91,6 @@ const storageCases: {
     envValue: 'hosted',
     expected: 'hosted',
     dbValue: 'owned',
-  },
-  {
-    key: 'gcs:referenceFileWithRelayMode',
-    env: 'GCS_REFERENCE_FILE_WITH_RELAY_MODE',
-    flag: 'GCS',
-    envValue: 'true',
-    expected: true,
-    dbValue: false,
   },
   {
     key: 'gcs:lifetimeSecForTemporaryUrl',
@@ -157,14 +141,6 @@ const storageCases: {
     dbValue: 'owned-container',
   },
   {
-    key: 'azure:referenceFileWithRelayMode',
-    env: 'AZURE_REFERENCE_FILE_WITH_RELAY_MODE',
-    flag: 'AZURE',
-    envValue: 'true',
-    expected: true,
-    dbValue: false,
-  },
-  {
     key: 'azure:lifetimeSecForTemporaryUrl',
     env: 'AZURE_LIFETIME_SEC_FOR_TEMPORARY_URL',
     flag: 'AZURE',
@@ -174,7 +150,7 @@ const storageCases: {
   },
 ];
 
-describe('storage configuration sources', () => {
+describe('storage connection settings sources', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
@@ -203,5 +179,110 @@ describe('storage configuration sources', () => {
     vi.stubEnv(`${flag}_USES_ONLY_ENV_VARS_FOR_SOME_OPTIONS`, 'false');
     await manager.loadConfigs({ source: ConfigSource.env });
     expect(manager.getConfig(key)).toBe(dbValue);
+  });
+});
+
+const relayModeStorages: {
+  relayKey: ConfigKey;
+  relayEnv: string;
+  connectionKey: ConfigKey;
+  connectionEnv: string;
+  storageFlag: string;
+}[] = [
+  {
+    relayKey: 'aws:referenceFileWithRelayMode',
+    relayEnv: 'S3_REFERENCE_FILE_WITH_RELAY_MODE',
+    connectionKey: 'aws:s3Bucket',
+    connectionEnv: 'S3_BUCKET',
+    storageFlag: 'AWS_USES_ONLY_ENV_VARS_FOR_SOME_OPTIONS',
+  },
+  {
+    relayKey: 'gcs:referenceFileWithRelayMode',
+    relayEnv: 'GCS_REFERENCE_FILE_WITH_RELAY_MODE',
+    connectionKey: 'gcs:bucket',
+    connectionEnv: 'GCS_BUCKET',
+    storageFlag: 'GCS_USES_ONLY_ENV_VARS_FOR_SOME_OPTIONS',
+  },
+  {
+    relayKey: 'azure:referenceFileWithRelayMode',
+    relayEnv: 'AZURE_REFERENCE_FILE_WITH_RELAY_MODE',
+    connectionKey: 'azure:storageContainerName',
+    connectionEnv: 'AZURE_STORAGE_CONTAINER_NAME',
+    storageFlag: 'AZURE_USES_ONLY_ENV_VARS_FOR_SOME_OPTIONS',
+  },
+];
+
+const RELAY_FLAG = 'FILE_UPLOAD_USES_ONLY_ENV_VARS_FOR_RELAY_MODE';
+
+describe('file delivery mode sources', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+
+  const loadManager = async (
+    dbOverrides: Partial<Record<ConfigKey, string | boolean>>,
+  ) => {
+    const envConfig = await new ConfigLoader().loadFromEnv();
+    const dbConfig = { ...envConfig };
+    for (const [key, value] of Object.entries(dbOverrides)) {
+      dbConfig[key as ConfigKey] = { ...envConfig[key as ConfigKey], value };
+    }
+    vi.spyOn(ConfigLoader.prototype, 'loadFromDB').mockResolvedValue(dbConfig);
+    const manager = new ConfigManager();
+    await manager.loadConfigs();
+    return manager;
+  };
+
+  describe.each(relayModeStorages)('$relayKey', ({
+    relayKey,
+    relayEnv,
+    connectionKey,
+    connectionEnv,
+    storageFlag,
+  }) => {
+    // [relay mode flag, storage flag]
+    it.each([
+      [true, true],
+      [true, false],
+      [false, true],
+      [false, false],
+    ])('relay flag=%s, storage flag=%s', async (relayFlag, storageOnly) => {
+      vi.stubEnv(relayEnv, 'true');
+      vi.stubEnv(connectionEnv, 'env-value');
+      vi.stubEnv(RELAY_FLAG, String(relayFlag));
+      vi.stubEnv(storageFlag, String(storageOnly));
+
+      const manager = await loadManager({
+        [relayKey]: false,
+        [connectionKey]: 'db-value',
+      });
+
+      expect(manager.getConfig(relayKey)).toBe(relayFlag);
+      expect(manager.getConfig(connectionKey)).toBe(
+        storageOnly ? 'env-value' : 'db-value',
+      );
+    });
+
+    it('uses the redirect default when the flag is on and the env var is unset', async () => {
+      vi.stubEnv(RELAY_FLAG, 'true');
+
+      const manager = await loadManager({ [relayKey]: true });
+
+      expect(manager.getConfig(relayKey)).toBe(false);
+      expect(manager.getConfig(relayKey, ConfigSource.db)).toBe(true);
+    });
+
+    it('goes back to the DB value when the flag is turned off', async () => {
+      vi.stubEnv(relayEnv, 'false');
+      vi.stubEnv(RELAY_FLAG, 'true');
+
+      const manager = await loadManager({ [relayKey]: true });
+      expect(manager.getConfig(relayKey)).toBe(false);
+
+      vi.stubEnv(RELAY_FLAG, 'false');
+      await manager.loadConfigs({ source: ConfigSource.env });
+      expect(manager.getConfig(relayKey)).toBe(true);
+    });
   });
 });

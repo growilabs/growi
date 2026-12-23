@@ -1,5 +1,5 @@
 /**
- * Integration tests — Phase-1 observable behavior: create / update / skip / dup-prevention
+ * Integration tests — Phase-1 observable behavior: create / update / skip
  *
  * Tests assert the observable contracts of the Prisma-based ActivityExtension:
  *   - req 1.1: createByParameters persists the expected fields (user, ip, endpoint,
@@ -8,20 +8,17 @@
  *              activity, returning the updated document with the new action / snapshot
  *   - req 1.3: shoudUpdateActivity gate — action not in getAvailableActions is skipped
  *              (no activity update occurs for that action)
- *   - req 4.2: compound unique constraint (userId, target, action, createdAt) is enforced;
- *              a duplicate insert is rejected with a Prisma P2002 error
  *
  * Requires a real MongoDB connection (wired by vitest.workspace.mts integ setup).
  * These tests CANNOT run locally (no mongod binary / egress 403).
  * The local bar is: type-checks cleanly; CI (external MONGO_URI) exercises actual DB.
  *
- * Requirements: 1.1, 1.2, 1.3, 4.2
- * Design: ActivityExtension Postconditions, Error Handling (P2002), shoudUpdateActivity gate
+ * Requirements: 1.1, 1.2, 1.3
+ * Design: ActivityExtension Postconditions, shoudUpdateActivity gate
  */
 
 import { Types } from 'mongoose';
 
-import { Prisma } from '~/generated/prisma/client';
 import { SupportedAction } from '~/interfaces/activity';
 import { prisma } from '~/utils/prisma';
 
@@ -286,93 +283,6 @@ describe('ActivityExtension — Phase-1 observable behavior', () => {
 
       // The activity remains UNSETTLED (the update path was gated off)
       expect(inDb?.action).toBe(SupportedAction.ACTION_UNSETTLED);
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // req 4.2 — compound unique constraint: duplicate is rejected
-  // -------------------------------------------------------------------------
-  describe('req 4.2 — compound unique constraint', () => {
-    it('rejects a duplicate (userId, target, action, createdAt) insert with P2002', async () => {
-      const userId = new Types.ObjectId().toHexString();
-      const target = new Types.ObjectId().toHexString();
-      const action = SupportedAction.ACTION_PAGE_CREATE;
-      const createdAt = new Date('2024-01-15T10:00:00.000Z');
-
-      // Insert the first record (must succeed)
-      await prisma.activities.createByParameters(
-        makeCreateParams({
-          userId,
-          action,
-          target,
-          targetModel: 'Page',
-          endpoint: '/test/phase1/dup',
-          username: 'frank_phase1',
-          createdAt,
-        }),
-      );
-
-      // Attempt the exact duplicate — must throw P2002
-      await expect(
-        prisma.activities.createByParameters(
-          makeCreateParams({
-            userId,
-            action,
-            target,
-            targetModel: 'Page',
-            endpoint: '/test/phase1/dup',
-            username: 'frank_phase1',
-            createdAt,
-          }),
-        ),
-      ).rejects.toSatisfy(
-        (err: unknown) =>
-          err instanceof Prisma.PrismaClientKnownRequestError &&
-          err.code === 'P2002',
-      );
-    });
-
-    it('allows two inserts that share userId+target+action but differ by createdAt', async () => {
-      const userId = new Types.ObjectId().toHexString();
-      const target = new Types.ObjectId().toHexString();
-      const action = SupportedAction.ACTION_PAGE_UPDATE;
-
-      // Two activities with the same user/target/action but different timestamps
-      // must coexist (no unique-constraint violation).
-      const rawFirst = await prisma.activities.createByParameters(
-        makeCreateParams({
-          userId,
-          action,
-          target,
-          targetModel: 'Page',
-          endpoint: '/test/phase1/dup2',
-          username: 'grace_phase1',
-          createdAt: new Date('2024-02-01T09:00:00.000Z'),
-        }),
-      );
-
-      const rawSecond = await prisma.activities.createByParameters(
-        makeCreateParams({
-          userId,
-          action,
-          target,
-          targetModel: 'Page',
-          endpoint: '/test/phase1/dup2',
-          username: 'grace_phase1',
-          createdAt: new Date('2024-02-01T10:00:00.000Z'),
-        }),
-      );
-
-      const first = asRow(rawFirst);
-      const second = asRow(rawSecond);
-
-      // Both records are distinct
-      expect(first.id).not.toBe(second.id);
-
-      const count = await prisma.activities.count({
-        where: { userId, target, action, ip: TEST_IP },
-      });
-      expect(count).toBe(2);
     });
   });
 });
