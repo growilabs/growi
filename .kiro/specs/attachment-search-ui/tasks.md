@@ -166,7 +166,7 @@
   - _Depends: 1.4, 4.3_
 
 - [ ] 5. 検索結果画面の feature の部品
-- [ ] 5.1 (P) 検索の対象を選ぶドロップダウンを作る
+- [x] 5.1 (P) 検索の対象を選ぶドロップダウンを作る
   - 「検索対象: {選んでいる対象}」を出し、長い名前は省略する。キーボードで選べる
   - 3 つから選ぶと選んだ値が呼び手に渡ることをテストで確かめる
   - _Requirements: 3.1, 3.2_
@@ -342,3 +342,4 @@
 - 4.3: While `isSortDisabled` is set, SearchControl only overrides the displayed sort; `invokeSearch` still passes the user's real `sort`/`order` to `onSearchInvoked` and the URL keeps them. The 「添付ファイルのみ」 wiring in SearchPage (6.2) must ignore sort for `facet=attachments`
 - 4.4: When `renderResultList` replaces the list, SearchPageBase does not pass on `renderRowAside`, `forceHideMenuItems`, `onItemMutated` or `onPreviewedPageDeleted`, and the select-all ref stays unattached; the replacement list applies its own lg-only selection guard (design.md AttachmentResultList), and SearchPage (6.2) must not show the bulk-operation controls in that mode
 - 4.6: Bootstrap's global data-api (loaded in `_app.page.tsx`) handles keydown on every `.dropdown-menu` in the capture phase and throws when no `[data-bs-toggle]` exists, so `SearchFilterDropdown` maps the menu class away via reactstrap `cssModule`; a new reactstrap menu that contains inputs needs the same. `.search-control-include-options` in `components/Layout/SearchResultLayout.module.scss` is now unused (outside 4.6's boundary). Esc on a checkbox inside the open group list closes the whole filter dropdown (GroupFilterField has no `aria-expanded` on its checkboxes)
+- 5.1: A React `stopPropagation` cannot keep Bootstrap's dropdown data-api off a reactstrap menu: it listens on `document` in the capture phase. The resulting console error on arrow keys / Esc is left to an app-wide follow-up; do not add per-component workarounds (or tests that stand in for Bootstrap with a bubbling listener). reactstrap reads the legacy `e.which`, so keyboard tests use `fireEvent` with explicit `which`/`keyCode`

@@ -1,0 +1,9 @@
+@use '@growi/core-styles/scss/bootstrap/init' as bs;
+
+// Below lg the dropdown fills its row; from lg up it is capped so that a long
+// name is truncated instead of pushing the other controls away.
+.target-dropdown {
+  @include bs.media-breakpoint-up(lg) {
+    max-width: 20rem;
+  }
+}
