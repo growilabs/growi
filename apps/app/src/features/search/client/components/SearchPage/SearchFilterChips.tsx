@@ -2,7 +2,6 @@ import React, { type JSX, useRef } from 'react';
 import { useTranslation } from 'next-i18next';
 
 import {
-  createEmptyFilterState,
   isFilterStateEmpty,
   type SearchFilterState,
 } from '../../utils/search-query';
@@ -11,8 +10,14 @@ import styles from './SearchFilterChips.module.scss';
 
 type Props = {
   filters: SearchFilterState;
+  includeUserPages: boolean;
+  includeTrashPages: boolean;
   fallbackFocusRef?: React.RefObject<HTMLElement | null>;
   onChange: (filters: SearchFilterState) => void;
+  onIncludeUserPagesChange: (include: boolean) => void;
+  onIncludeTrashPagesChange: (include: boolean) => void;
+  // One call for filters and scopes together; see design.md (SearchFilterDropdown).
+  onClearAll: () => void;
 };
 
 type ChipField = {
@@ -42,25 +47,50 @@ const CHIP_FIELDS = [
 ] as const satisfies ReadonlyArray<ChipField>;
 
 /**
- * Summarizes the active filters as removable chips. Reads the same
- * `SearchFilterState` the panel edits, so it stays in sync in both directions:
- * removing a chip here updates the controlled panel widgets, and adding a filter
- * in the panel adds a chip here. Renders nothing when no filter is set.
+ * Summarizes the active filters and included search scopes as removable chips.
+ * Reads the same state the filter dropdown edits, so the two stay in sync in
+ * both directions. Renders nothing when no filter or scope is set.
  */
 export const SearchFilterChips = (props: Props): JSX.Element | null => {
-  const { filters, onChange, fallbackFocusRef } = props;
+  const {
+    filters,
+    includeUserPages,
+    includeTrashPages,
+    onChange,
+    onIncludeUserPagesChange,
+    onIncludeTrashPagesChange,
+    onClearAll,
+    fallbackFocusRef,
+  } = props;
   const { t } = useTranslation();
 
   // Removing a chip unmounts its button, which would drop focus to <body>. Move
   // focus to the always-present "clear all" button so keyboard users keep their
-  // place in the bar. When the removal empties the filters, the whole bar (clear
+  // place in the bar. When the removal empties everything, the whole bar (clear
   // all included) unmounts, so we instead move focus to the parent-provided
   // fallback (the search input) — see `fallbackFocusRef`.
   const clearAllRef = useRef<HTMLButtonElement>(null);
 
-  if (isFilterStateEmpty(filters)) {
+  const isEmpty = (
+    nextFilters: SearchFilterState,
+    nextIncludeUserPages: boolean,
+    nextIncludeTrashPages: boolean,
+  ) =>
+    isFilterStateEmpty(nextFilters) &&
+    !nextIncludeUserPages &&
+    !nextIncludeTrashPages;
+
+  if (isEmpty(filters, includeUserPages, includeTrashPages)) {
     return null;
   }
+
+  const moveFocusAfterRemoval = (isNowEmpty: boolean) => {
+    if (isNowEmpty) {
+      fallbackFocusRef?.current?.focus();
+    } else {
+      clearAllRef.current?.focus();
+    }
+  };
 
   const removeValue = (field: keyof SearchFilterState, value: string) => {
     const next = {
@@ -68,19 +98,37 @@ export const SearchFilterChips = (props: Props): JSX.Element | null => {
       [field]: filters[field].filter((v) => v !== value),
     };
     onChange(next);
-
-    if (isFilterStateEmpty(next)) {
-      fallbackFocusRef?.current?.focus();
-    } else {
-      clearAllRef.current?.focus();
-    }
+    moveFocusAfterRemoval(isEmpty(next, includeUserPages, includeTrashPages));
   };
+
+  const scopeChips = [
+    {
+      key: 'user',
+      isIncluded: includeUserPages,
+      label: t('Include Subordinated Target Page', { target: '/user' }),
+      remove: () => {
+        onIncludeUserPagesChange(false);
+        moveFocusAfterRemoval(isEmpty(filters, false, includeTrashPages));
+      },
+    },
+    {
+      key: 'trash',
+      isIncluded: includeTrashPages,
+      label: t('Include Subordinated Target Page', { target: '/trash' }),
+      remove: () => {
+        onIncludeTrashPagesChange(false);
+        moveFocusAfterRemoval(isEmpty(filters, includeUserPages, false));
+      },
+    },
+  ].filter((chip) => chip.isIncluded);
 
   const clearAll = () => {
-    onChange(createEmptyFilterState());
-    // The bar unmounts once filters are empty, so hand focus to the fallback.
+    onClearAll();
+    // The bar unmounts once everything is empty, so hand focus to the fallback.
     fallbackFocusRef?.current?.focus();
   };
+
+  const removeLabel = t('search_result.filter_remove', 'Remove');
 
   return (
     // biome-ignore lint/a11y/useSemanticElements: role="group" + aria-label is the correct ARIA pattern for this inline filter-chip toolbar; a <fieldset> would impose form-grouping semantics and default chrome we do not want
@@ -110,7 +158,7 @@ export const SearchFilterChips = (props: Props): JSX.Element | null => {
             <button
               type="button"
               className={`btn border-0 p-0 ms-1 d-inline-flex align-items-center ${styles['chip-remove']}`}
-              aria-label={`${t('search_result.filter_remove', 'Remove')} ${label}: ${value}`}
+              aria-label={`${removeLabel} ${label}: ${value}`}
               onClick={() => removeValue(field, value)}
             >
               <span className="material-symbols-outlined fs-6">close</span>
@@ -118,6 +166,24 @@ export const SearchFilterChips = (props: Props): JSX.Element | null => {
           </span>
         ));
       })}
+      {scopeChips.map(({ key, label, remove }) => (
+        <span
+          key={`scope:${key}`}
+          className={`badge d-inline-flex align-items-center mw-100 ${styles.chip}`}
+        >
+          <span className={`text-truncate ${styles['chip-value']}`}>
+            {label}
+          </span>
+          <button
+            type="button"
+            className={`btn border-0 p-0 ms-1 d-inline-flex align-items-center ${styles['chip-remove']}`}
+            aria-label={`${removeLabel} ${label}`}
+            onClick={remove}
+          >
+            <span className="material-symbols-outlined fs-6">close</span>
+          </button>
+        </span>
+      ))}
       <button
         ref={clearAllRef}
         type="button"

@@ -9,11 +9,23 @@ import {
 
 vi.mock('next-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string, fallback?: string) => fallback ?? key,
+    t: (key: string, arg?: string | { target?: string }) => {
+      if (typeof arg === 'string') return arg;
+      if (arg?.target != null) return `include ${arg.target}`;
+      return key;
+    },
   }),
 }));
 
 import { SearchFilterChips } from './SearchFilterChips';
+
+const scopeProps = {
+  includeUserPages: false,
+  includeTrashPages: false,
+  onIncludeUserPagesChange: vi.fn(),
+  onIncludeTrashPagesChange: vi.fn(),
+  onClearAll: vi.fn(),
+};
 
 const filtersOf = (
   overrides: Partial<SearchFilterState>,
@@ -27,17 +39,29 @@ const filtersOf = (
 // the fallback element. A no-op onChange would keep the bar mounted and hide the bug.
 const ControlledChips = ({
   initialFilters,
+  initialIncludeUserPages,
 }: {
   initialFilters: SearchFilterState;
+  initialIncludeUserPages?: boolean;
 }) => {
   const [filters, setFilters] = useState(initialFilters);
+  const [includeUserPages, setIncludeUserPages] = useState(
+    initialIncludeUserPages ?? false,
+  );
   const fallbackRef = useRef<HTMLInputElement>(null);
   return (
     <>
       <input ref={fallbackRef} data-testid="fallback" readOnly />
       <SearchFilterChips
+        {...scopeProps}
         filters={filters}
         onChange={setFilters}
+        includeUserPages={includeUserPages}
+        onIncludeUserPagesChange={setIncludeUserPages}
+        onClearAll={() => {
+          setFilters(createEmptyFilterState());
+          setIncludeUserPages(false);
+        }}
         fallbackFocusRef={fallbackRef}
       />
     </>
@@ -45,9 +69,14 @@ const ControlledChips = ({
 };
 
 describe('SearchFilterChips', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
   it('renders a chip for every active filter value', () => {
     render(
       <SearchFilterChips
+        {...scopeProps}
         filters={filtersOf({ authors: ['alice'], tags: ['help', 'guide'] })}
         onChange={vi.fn()}
       />,
@@ -61,6 +90,7 @@ describe('SearchFilterChips', () => {
   it('exposes the chips as a labelled group for assistive tech', () => {
     render(
       <SearchFilterChips
+        {...scopeProps}
         filters={filtersOf({ authors: ['alice'] })}
         onChange={vi.fn()}
       />,
@@ -72,6 +102,7 @@ describe('SearchFilterChips', () => {
   it('renders a single chip for a duplicated value', () => {
     render(
       <SearchFilterChips
+        {...scopeProps}
         filters={filtersOf({ authors: ['alice', 'alice'] })}
         onChange={vi.fn()}
       />,
@@ -83,6 +114,7 @@ describe('SearchFilterChips', () => {
   it('renders nothing when no filter is set', () => {
     const { container } = render(
       <SearchFilterChips
+        {...scopeProps}
         filters={createEmptyFilterState()}
         onChange={vi.fn()}
       />,
@@ -96,6 +128,7 @@ describe('SearchFilterChips', () => {
     const onChange = vi.fn();
     render(
       <SearchFilterChips
+        {...scopeProps}
         filters={filtersOf({ tags: ['help', 'guide'] })}
         onChange={onChange}
       />,
@@ -112,6 +145,7 @@ describe('SearchFilterChips', () => {
     const user = userEvent.setup();
     render(
       <SearchFilterChips
+        {...scopeProps}
         filters={filtersOf({ tags: ['help', 'guide'] })}
         onChange={vi.fn()}
       />,
@@ -122,19 +156,99 @@ describe('SearchFilterChips', () => {
     expect(screen.getByRole('button', { name: 'Clear all' })).toHaveFocus();
   });
 
-  it('clears every field when "clear all" is clicked', async () => {
+  it('asks for a single clear of filters and scopes when "clear all" is clicked', async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     render(
       <SearchFilterChips
+        {...scopeProps}
         filters={filtersOf({ authors: ['alice'], groups: ['eng'] })}
+        includeTrashPages
         onChange={onChange}
       />,
     );
 
     await user.click(screen.getByRole('button', { name: 'Clear all' }));
 
-    expect(onChange).toHaveBeenCalledWith(createEmptyFilterState());
+    expect(scopeProps.onClearAll).toHaveBeenCalledTimes(1);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(scopeProps.onIncludeTrashPagesChange).not.toHaveBeenCalled();
+  });
+
+  describe('scope chips', () => {
+    it('shows a chip for each included scope, even with no filter set', () => {
+      render(
+        <SearchFilterChips
+          {...scopeProps}
+          filters={createEmptyFilterState()}
+          includeUserPages
+          includeTrashPages
+          onChange={vi.fn()}
+        />,
+      );
+
+      expect(
+        screen.getByRole('group', { name: 'Filters' }),
+      ).toBeInTheDocument();
+      expect(screen.getByText('include /user')).toBeInTheDocument();
+      expect(screen.getByText('include /trash')).toBeInTheDocument();
+    });
+
+    it('removes a scope from its chip', async () => {
+      const user = userEvent.setup();
+      render(
+        <SearchFilterChips
+          {...scopeProps}
+          filters={filtersOf({ tags: ['help'] })}
+          includeUserPages
+          includeTrashPages
+          onChange={vi.fn()}
+        />,
+      );
+
+      await user.click(
+        screen.getByRole('button', { name: 'Remove include /trash' }),
+      );
+
+      expect(scopeProps.onIncludeTrashPagesChange).toHaveBeenCalledWith(false);
+      expect(scopeProps.onIncludeUserPagesChange).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: 'Clear all' })).toHaveFocus();
+    });
+
+    it('keeps the bar while a scope remains after the last filter chip is removed', async () => {
+      const user = userEvent.setup();
+      render(
+        <ControlledChips
+          initialFilters={filtersOf({ tags: ['help'] })}
+          initialIncludeUserPages
+        />,
+      );
+
+      await user.click(
+        screen.getByRole('button', { name: 'Remove Tag: help' }),
+      );
+
+      expect(screen.getByRole('button', { name: 'Clear all' })).toHaveFocus();
+    });
+
+    it('hands focus to the fallback when removing the last scope unmounts the bar', async () => {
+      const user = userEvent.setup();
+      render(
+        <ControlledChips
+          initialFilters={createEmptyFilterState()}
+          initialIncludeUserPages
+        />,
+      );
+
+      await user.click(
+        screen.getByRole('button', { name: 'Remove include /user' }),
+      );
+
+      expect(
+        screen.queryByRole('group', { name: 'Filters' }),
+      ).not.toBeInTheDocument();
+      expect(screen.getByTestId('fallback')).toHaveFocus();
+    });
   });
 
   it('hands focus to the fallback element when removing the last chip unmounts the bar', async () => {
@@ -155,6 +269,7 @@ describe('SearchFilterChips', () => {
     render(
       <ControlledChips
         initialFilters={filtersOf({ authors: ['alice'], tags: ['help'] })}
+        initialIncludeUserPages
       />,
     );
 

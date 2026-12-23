@@ -1,0 +1,17 @@
+@use '@growi/core-styles/scss/bootstrap/init' as bs;
+
+// Takes the place of Bootstrap's `.dropdown-menu`, which the component maps
+// away (see SearchFilterDropdown.tsx). Spans the controls row, which keeps the
+// menu inside the left pane; no `overflow` so the group list is not cut off.
+.filter-menu {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: bs.$zindex-dropdown;
+  display: none;
+  width: 100%;
+
+  &:global(.show) {
+    display: block;
+  }
+}

@@ -1,11 +1,17 @@
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 import { SORT_AXIS, SORT_ORDER } from '~/interfaces/search';
 
+import { createEmptyFilterState } from '../../utils/search-query';
+
 vi.mock('next-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string, fallback?: string) =>
-      typeof fallback === 'string' ? fallback : key,
+    t: (key: string, arg?: string | { target?: string }) => {
+      if (typeof arg === 'string') return arg;
+      if (arg?.target != null) return `include ${arg.target}`;
+      return key;
+    },
   }),
 }));
 
@@ -20,7 +26,6 @@ vi.mock('./SearchModalTriggerinput', async () => {
 vi.mock('./SearchOptionModal', () => ({
   SearchOptionModalLazyLoaded: () => null,
 }));
-vi.mock('./SearchFilterChips', () => ({ SearchFilterChips: () => null }));
 vi.mock('./SearchFilterPanel', () => ({ SearchFilterPanel: () => null }));
 
 import SearchControl from './SearchControl';
@@ -123,6 +128,99 @@ describe('SearchControl', () => {
       expect(toggle).toHaveTextContent(
         `search_result.sort_axis.${SORT_AXIS.UPDATED_AT}`,
       );
+    });
+  });
+
+  describe('filter dropdown', () => {
+    const filterProps = {
+      ...baseProps,
+      isEnableFilter: true,
+      onSearchInvoked: vi.fn(),
+    };
+
+    beforeEach(() => {
+      vi.clearAllMocks();
+    });
+
+    const filterToggle = () => screen.getByRole('button', { name: /Filters/ });
+
+    it('shows the number of active filter values and scopes on the button', () => {
+      render(
+        <SearchControl
+          {...filterProps}
+          initialSearchConditions={{
+            filters: { ...createEmptyFilterState(), authors: ['alice'] },
+            includeTrashPages: true,
+          }}
+        />,
+      );
+
+      expect(filterToggle()).toHaveTextContent(/Filters\s*2/);
+    });
+
+    it('re-runs the search when a scope is changed in the dropdown', async () => {
+      const user = userEvent.setup();
+      render(<SearchControl {...filterProps} />);
+
+      await user.click(filterToggle());
+      await user.click(
+        screen.getByRole('checkbox', { name: 'include /trash' }),
+      );
+
+      expect(filterProps.onSearchInvoked).toHaveBeenLastCalledWith(
+        '',
+        expect.objectContaining({ includeTrashPages: true }),
+      );
+      expect(
+        screen.getByRole('button', { name: 'Remove include /trash' }),
+      ).toBeInTheDocument();
+    });
+
+    it('re-runs the search without a scope removed from the chip row', async () => {
+      const user = userEvent.setup();
+      render(
+        <SearchControl
+          {...filterProps}
+          initialSearchConditions={{ includeUserPages: true }}
+        />,
+      );
+
+      await user.click(
+        screen.getByRole('button', { name: 'Remove include /user' }),
+      );
+
+      expect(filterProps.onSearchInvoked).toHaveBeenLastCalledWith(
+        '',
+        expect.objectContaining({ includeUserPages: false }),
+      );
+    });
+
+    it('clears filters and scopes with a single search from "clear all"', async () => {
+      const user = userEvent.setup();
+      render(
+        <SearchControl
+          {...filterProps}
+          initialSearchConditions={{
+            keyword: 'sandbox',
+            filters: { ...createEmptyFilterState(), tags: ['help'] },
+            includeUserPages: true,
+            includeTrashPages: true,
+          }}
+        />,
+      );
+
+      await user.click(screen.getByRole('button', { name: 'Clear all' }));
+
+      expect(filterProps.onSearchInvoked).toHaveBeenCalledTimes(1);
+      expect(filterProps.onSearchInvoked).toHaveBeenCalledWith(
+        'sandbox',
+        expect.objectContaining({
+          filters: createEmptyFilterState(),
+          includeUserPages: false,
+          includeTrashPages: false,
+        }),
+      );
+      expect(filterToggle()).not.toHaveTextContent(/\d/);
     });
   });
 });

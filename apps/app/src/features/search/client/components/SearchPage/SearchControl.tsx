@@ -2,11 +2,9 @@ import React, {
   type JSX,
   useCallback,
   useEffect,
-  useId,
   useRef,
   useState,
 } from 'react';
-import { useTranslation } from 'next-i18next';
 import { Collapse } from 'reactstrap';
 
 import { SORT_AXIS, SORT_ORDER } from '~/interfaces/search';
@@ -19,7 +17,7 @@ import {
   sanitizeFilterState,
 } from '../../utils/search-query';
 import { SearchFilterChips } from './SearchFilterChips';
-import { SearchFilterPanel } from './SearchFilterPanel';
+import { SearchFilterDropdown } from './SearchFilterDropdown';
 import { SearchModalTriggerinput } from './SearchModalTriggerinput';
 import { SearchOptionModalLazyLoaded } from './SearchOptionModal';
 import SortControl from './SortControl';
@@ -76,21 +74,14 @@ const SearchControl = React.memo((props: Props): JSX.Element => {
   const [filters, setFilters] = useState<SearchFilterState>(
     initialSearchConditions.filters ?? createEmptyFilterState(),
   );
-  const [isFilterPanelOpen, setIsFilterPanelOpen] = useState(false);
-  // Defer mounting the filter panel (and its data fetches) until first opened, so
-  // an unopened panel adds no work to the search-results page load.
-  const [hasOpenedFilterPanel, setHasOpenedFilterPanel] = useState(false);
   const [isFileterOptionModalShown, setIsFileterOptionModalShown] =
     useState(false);
-  const filterPanelId = useId();
 
   // Stable, always-visible target used to catch keyboard focus when the filter
   // chip bar removes its last chip and unmounts (which would otherwise drop
   // focus to <body>). The search trigger input is present on every viewport, so
   // it works regardless of input modality — unlike the desktop-only Filters button.
   const searchInputRef = useRef<HTMLInputElement>(null);
-
-  const { t } = useTranslation('');
 
   // Every control change re-runs the search with the full configuration. This
   // helper assembles that payload from current state so each handler only passes
@@ -159,6 +150,19 @@ const SearchControl = React.memo((props: Props): JSX.Element => {
     [invokeSearch, keyword],
   );
 
+  // One search with everything cleared; see design.md (SearchFilterDropdown).
+  const clearAllFiltersHandler = useCallback(() => {
+    const emptyFilters = createEmptyFilterState();
+    setFilters(emptyFilters);
+    setIncludeUserPages(false);
+    setIncludeTrashPages(false);
+    invokeSearch(keyword, {
+      filters: emptyFilters,
+      includeUserPages: false,
+      includeTrashPages: false,
+    });
+  }, [invokeSearch, keyword]);
+
   useEffect(() => {
     setKeyword(keywordOnInit);
   }, [keywordOnInit]);
@@ -187,7 +191,7 @@ const SearchControl = React.memo((props: Props): JSX.Element => {
       <div
         className={`search-control d-flex align-items-center py-md-2 py-3 px-md-4 px-3 border-bottom border-gray${
           leadingControl != null ? ' flex-wrap' : ''
-        }`}
+        }${isEnableFilter ? ' position-relative' : ''}`}
       >
         {/* Below lg this takes a full line and pushes the other controls to the next one (design.md, SearchControl) */}
         {leadingControl != null && (
@@ -216,70 +220,16 @@ const SearchControl = React.memo((props: Props): JSX.Element => {
                 <span className="material-symbols-outlined">tune</span>
               </button>
             </div>
-            <div className="d-none d-lg-flex align-items-center search-control-include-options">
-              {disableUserPages === false && (
-                <div className="px-2 py-1">
-                  <div className="form-check form-check-succsess">
-                    <input
-                      className="form-check-input me-2"
-                      type="checkbox"
-                      id="flexCheckDefault"
-                      defaultChecked={includeUserPages}
-                      onChange={(e) =>
-                        changeIncludeUserPagesHandler(e.target.checked)
-                      }
-                    />
-                    <label
-                      className="form-label form-check-label mb-0 d-flex align-items-center text-secondary with-no-font-weight"
-                      htmlFor="flexCheckDefault"
-                    >
-                      {t('Include Subordinated Target Page', {
-                        target: '/user',
-                      })}
-                    </label>
-                  </div>
-                </div>
-              )}
-              <div className="px-2 py-1">
-                <div className="form-check form-check-succsess">
-                  <input
-                    className="form-check-input me-2"
-                    type="checkbox"
-                    id="flexCheckChecked"
-                    checked={includeTrashPages}
-                    onChange={(e) =>
-                      changeIncludeTrashPagesHandler(e.target.checked)
-                    }
-                  />
-                  <label
-                    className="form-label form-check-label mb-0 d-flex align-items-center text-secondary with-no-font-weight"
-                    htmlFor="flexCheckChecked"
-                  >
-                    {t('Include Subordinated Target Page', {
-                      target: '/trash',
-                    })}
-                  </label>
-                </div>
-              </div>
-            </div>
             <div className="d-none d-lg-block ms-2">
-              <button
-                type="button"
-                className={`btn btn-outline-secondary d-flex align-items-center ${
-                  isFilterPanelOpen ? 'active' : ''
-                }`}
-                aria-expanded={isFilterPanelOpen}
-                aria-controls={filterPanelId}
-                onClick={() => {
-                  setHasOpenedFilterPanel(true);
-                  setIsFilterPanelOpen((prev) => !prev);
-                }}
-              >
-                <span className="material-symbols-outlined fs-5 me-1">
-                  tune
-                </span>
-                {t('search_result.filter', 'Filters')}
-              </button>
+              <SearchFilterDropdown
+                filters={filters}
+                onFiltersChange={changeFiltersHandler}
+                disableUserPages={disableUserPages}
+                includeUserPages={includeUserPages}
+                includeTrashPages={includeTrashPages}
+                onIncludeUserPagesChange={changeIncludeUserPagesHandler}
+                onIncludeTrashPagesChange={changeIncludeTrashPagesHandler}
+              />
             </div>
           </>
         )}
@@ -291,21 +241,13 @@ const SearchControl = React.memo((props: Props): JSX.Element => {
         <SearchFilterChips
           filters={filters}
           onChange={changeFiltersHandler}
+          includeUserPages={includeUserPages && !disableUserPages}
+          includeTrashPages={includeTrashPages}
+          onIncludeUserPagesChange={changeIncludeUserPagesHandler}
+          onIncludeTrashPagesChange={changeIncludeTrashPagesHandler}
+          onClearAll={clearAllFiltersHandler}
           fallbackFocusRef={searchInputRef}
         />
-      )}
-
-      {isEnableFilter && (
-        <Collapse isOpen={isFilterPanelOpen}>
-          <div id={filterPanelId} className="border-bottom border-gray">
-            {hasOpenedFilterPanel && (
-              <SearchFilterPanel
-                filters={filters}
-                onChange={changeFiltersHandler}
-              />
-            )}
-          </div>
-        </Collapse>
       )}
 
       {collapseContents != null && (

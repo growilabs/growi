@@ -22,8 +22,10 @@ test.describe('search filter UI', () => {
     await page.goto('/_search?q=sandbox');
     await expect(page.getByTestId('search-result-base')).toBeVisible();
 
-    // Toggle accessible name is "tune Filters" (icon ligature + label).
-    await page.getByRole('button', { name: /Filters/ }).click();
+    // Toggle accessible name is "tune Filters" (icon ligature + label), followed
+    // by the active-condition count once a condition is set.
+    const filterToggle = page.getByRole('button', { name: /Filters/ });
+    await filterToggle.click();
 
     // pressSequentially fires the per-character input events the debounced
     // AsyncTypeahead listens to; fill() can outrun the debounce on CI.
@@ -39,6 +41,33 @@ test.describe('search filter UI', () => {
     await expect(page).toHaveURL(authorInUrl);
     // The free-text keyword is preserved alongside the filter, not clobbered.
     await expect(page).toHaveURL(/q=[^&]*sandbox/);
+    // Picking a value inside the dropdown does not close it.
+    await expect(filterToggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(filterToggle).toContainText('1');
+  });
+
+  test('a scope set in the dropdown shows as a removable chip, and Esc closes the dropdown', async ({
+    page,
+  }) => {
+    await page.goto('/_search?q=sandbox');
+    await expect(page.getByTestId('search-result-base')).toBeVisible();
+
+    const filterToggle = page.getByRole('button', { name: /Filters/ });
+    await filterToggle.click();
+    await page.getByRole('checkbox', { name: 'include /trash' }).check();
+
+    const trashChipRemove = page.getByRole('button', {
+      name: 'Remove include /trash',
+    });
+    await expect(trashChipRemove).toBeVisible();
+    await expect(filterToggle).toContainText('1');
+
+    await page.keyboard.press('Escape');
+    await expect(filterToggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(filterToggle).toBeFocused();
+
+    await trashChipRemove.click();
+    await expect(trashChipRemove).toHaveCount(0);
   });
 
   test('hydrates chips from a URL with inline operators', async ({ page }) => {

@@ -156,7 +156,7 @@
   - _Requirements: 4.1_
   - _Boundary: @growi/ui Attachment_
 
-- [ ] 4.6 lg 以上の絞り込みと検索範囲を、1 つの「フィルター」のドロップダウンにまとめる
+- [x] 4.6 lg 以上の絞り込みと検索範囲を、1 つの「フィルター」のドロップダウンにまとめる
   - 今の 2 つのチェックボックスと下に開く絞り込みの欄を、1 つのドロップダウンに置き換える。中には既存の絞り込みの欄と検索範囲の 2 つのチェックボックスを置く。機能の有効/無効によらず同じ形にし、lg 未満のモーダルは変えない
   - ボタンに効いている条件の数を出す。条件の行に検索範囲も出して、そこから外せるようにし、「すべてクリア」で検索範囲も外す
   - 中を操作しても閉じず、外を押すと閉じる (フォーカスは動かさない)。Esc でも閉じてフォーカスをボタンに戻す。入力欄にフォーカスがあっても Esc が効き、候補の一覧が開いているときの Esc はその一覧だけを閉じる。値を変えるとすぐに検索し直す今の動きを保つ
@@ -341,3 +341,4 @@
 - 4.2: `SearchResultContent`'s rescroll key changes only with whether `renderBody` is given, not with its identity. The `renderPreviewBody` built in SearchPage (6.1) and passed through SearchPageBase (4.4) must return elements whose wrapper component type is stable (defined at module level), or the body remounts on every render without the rescroll re-observing it
 - 4.3: While `isSortDisabled` is set, SearchControl only overrides the displayed sort; `invokeSearch` still passes the user's real `sort`/`order` to `onSearchInvoked` and the URL keeps them. The 「添付ファイルのみ」 wiring in SearchPage (6.2) must ignore sort for `facet=attachments`
 - 4.4: When `renderResultList` replaces the list, SearchPageBase does not pass on `renderRowAside`, `forceHideMenuItems`, `onItemMutated` or `onPreviewedPageDeleted`, and the select-all ref stays unattached; the replacement list applies its own lg-only selection guard (design.md AttachmentResultList), and SearchPage (6.2) must not show the bulk-operation controls in that mode
+- 4.6: Bootstrap's global data-api (loaded in `_app.page.tsx`) handles keydown on every `.dropdown-menu` in the capture phase and throws when no `[data-bs-toggle]` exists, so `SearchFilterDropdown` maps the menu class away via reactstrap `cssModule`; a new reactstrap menu that contains inputs needs the same. `.search-control-include-options` in `components/Layout/SearchResultLayout.module.scss` is now unused (outside 4.6's boundary). Esc on a checkbox inside the open group list closes the whole filter dropdown (GroupFilterField has no `aria-expanded` on its checkboxes)
