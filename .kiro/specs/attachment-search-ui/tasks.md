@@ -240,7 +240,7 @@
   - _Depends: 3.2, 5.6, 6.1_
 
 - [ ] 7. 添付ファイル一覧の再抽出
-- [ ] 7.1 (P) 再抽出ボタンを作る
+- [x] 7.1 (P) 再抽出ボタンを作る
   - 押すと処理中にして押せなくし、成功は成功の toast、抽出の結果の種類とエラーのコードはそれぞれの文の toast で出す。添付の一覧は取り直さない
   - 種類とコードごとの toast と、処理中に押せないことをテストで確かめる
   - _Requirements: 4.2, 4.3_
@@ -348,3 +348,4 @@
 - 5.6: For the simplify pass: the attached-page link markup (`DevidedPagePath` + `PagePathHierarchicalLink` + `Link` to `returnPathForURL`) is in both AttachmentResultRow and AttachmentHitsModal, and the icon/name/location/size header in AttachmentResultRow repeats AttachmentHitItem's; AttachmentResultList.spec deep-imports `stubVirtualListLayout` from `features/search`. `findHighlightedRowKey` highlights nothing if the pinned attachment is not among the rows
 - 6.1: For 6.2: reset `attachmentPreviewFocusAtom` and `attachmentHitsModalAtom` on every `resetKey` change (design §SearchPage), not only on the switch to/from 「添付ファイルのみ」; today a page that stays first after a new keyword in 「すべて」 can reopen on the attachments tab. SearchPage repeats the page-search hook's normalization when building `attachmentQuery`; add a spec case with `includeTrashPages: true` so the two terms stay tied. The filter chips are serialized into `keyword`, so `filters` is always `EMPTY_FILTER_STATE`
 - 6.2: SWR's filtered `mutate(filter)` skips `$inf$`/`$sub$` keys, so clearing an inactive `useSWRInfinite` search also needs `mutate(unstable_serialize(getKey), undefined)` (default revalidate drops the FETCH dedupe marker). Tests for cache invalidation must run with the default `dedupingInterval`; `0` hid this. Simplify pass: `ATTACHMENT_SEARCH_MAX_CHUNK_SIZE = 200` in SearchPage duplicates the server's `FACET_SEARCH_MAX_LIMIT` (move to a shared isomorphic constant); with an empty keyword the `$inf$` clear writes an unused `'$inf$'` entry (guard on a non-empty keyword)
+- 7.1: While processing, ReextractButton shows a spinner plus the `processing` text (idle: icon only), so 7.2 should check in the browser that the row's download/delete buttons do not jump. For the simplify pass: the spec's `failedKinds` / `errorCodes` lists are not compiler-checked for completeness (an exhaustive `Record<..., true>` would force coverage)
