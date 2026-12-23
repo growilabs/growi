@@ -206,7 +206,7 @@
   - _Boundary: AttachmentHitsModal_
   - _Depends: 3.1, 5.4_
 
-- [ ] 5.6 (P) 「添付ファイルのみ」の、添付ファイルごとの一覧を作る
+- [x] 5.6 (P) 「添付ファイルのみ」の、添付ファイルごとの一覧を作る
   - 行を、既存の一覧と同じく見えている行と前後 5 行だけ描く。行には形式のアイコン、拡張子を残した名前、位置と大きさ、抜粋 2 行、添付先のページのパスと名前を出す。チェックボックスとページの操作は無い
   - lg 以上で行を押すと親ページを選び、プレビューで添付ファイルの一致をその添付ファイルを先頭にして開く指示を書く。lg 未満ではモーダルを開く。選ばれた添付ファイルの行を強調する
   - ファイル名は添付を新しいタブで開くリンク、添付先は親ページへのリンクにし、どちらを押しても行は選ばれないようにする。行はキーボード (Enter / Space) でも選べ、一覧の中の位置の属性を既存のページの行と同じように付ける
@@ -345,3 +345,4 @@
 - 5.1: A React `stopPropagation` cannot keep Bootstrap's dropdown data-api off a reactstrap menu: it listens on `document` in the capture phase. The resulting console error on arrow keys / Esc is left to an app-wide follow-up; do not add per-component workarounds (or tests that stand in for Bootstrap with a bubbling listener). reactstrap reads the legacy `e.which`, so keyboard tests use `fireEvent` with explicit `which`/`keyCode`
 - 5.3: For 9.5: AttachmentMatchButton builds `countText` as `String(count)` (or `count_at_least` at the limit), so the ja `match_with_names` title/aria-label reads 「添付ファイルの一致 2 (…)」 without 件; decide whether to add a count wording or accept it. `search_result.attachment_search.match_label` is not used by the button (its ja text equals `tab_title_with_count`); remove it in 9.5 unless 5.4/5.5 use it
 - 5.4: The count wording shared by the button, tabs and (5.5) modal heading is `attachmentMatchCountText(summary, t)` in `utils/attachment-match-count-text.ts`. The `min-height: 0` on the preview wrappers keeps `#search-result-content-body-container` scrollable; confirm in the 6.1 smoke test that the body still scrolls and rescrolls to the keyword while hidden
+- 5.6: For the simplify pass: the attached-page link markup (`DevidedPagePath` + `PagePathHierarchicalLink` + `Link` to `returnPathForURL`) is in both AttachmentResultRow and AttachmentHitsModal, and the icon/name/location/size header in AttachmentResultRow repeats AttachmentHitItem's; AttachmentResultList.spec deep-imports `stubVirtualListLayout` from `features/search`. `findHighlightedRowKey` highlights nothing if the pinned attachment is not among the rows
