@@ -22,11 +22,15 @@ export const useSWRxAttachmentSearchConfig = (): {
 } => {
   const { data, error, mutate } = useSWR(CONFIG_PATH, fetchConfig);
 
-  // Rejects with the server's errors (e.g. `config_locked_by_env_vars`) so the caller can show them
+  // Rejects with the server's errors (e.g. `config_locked_by_env_vars`) so the caller can show them.
+  // Re-fetches on failure too: a 409 means the fetched config is stale (now pinned by env vars).
   const update = useCallback(
     async (body: AttachmentSearchConfigUpdate): Promise<void> => {
-      await apiv3Put(CONFIG_PATH, body);
-      await mutate();
+      try {
+        await apiv3Put(CONFIG_PATH, body);
+      } finally {
+        await mutate();
+      }
     },
     [mutate],
   );

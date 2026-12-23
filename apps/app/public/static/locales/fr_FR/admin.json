@@ -333,6 +333,7 @@
     "timeout_ms_help": "1000 à 600000",
     "max_file_size_bytes": "Taille maximale des fichiers (octets)",
     "max_file_size_bytes_help": "1 à 524288000 ({{mib}} Mio)",
+    "max_file_size_in_mib": "{{mib}} Mio",
     "save": "Enregistrer",
     "saved": "Les paramètres de la recherche en texte intégral dans les pièces jointes ont été enregistrés.",
     "save_failed": "Échec de l'enregistrement des paramètres.",

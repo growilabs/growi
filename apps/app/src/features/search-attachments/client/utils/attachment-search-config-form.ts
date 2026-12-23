@@ -4,10 +4,10 @@ import type {
 } from '../../interfaces/attachment-search';
 
 // Mirror the server-side limits in attachment-search-admin.ts.
-const TIMEOUT_MS_MIN = 1000;
-const TIMEOUT_MS_MAX = 600000;
-const MAX_FILE_SIZE_BYTES_MIN = 1;
-const MAX_FILE_SIZE_BYTES_MAX = 524288000;
+export const TIMEOUT_MS_MIN = 1000;
+export const TIMEOUT_MS_MAX = 600000;
+export const MAX_FILE_SIZE_BYTES_MIN = 1;
+export const MAX_FILE_SIZE_BYTES_MAX = 524288000;
 
 export type ConfigFormValues = {
   readonly extractorUri: string;

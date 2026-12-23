@@ -335,6 +335,7 @@
     "timeout_ms_help": "1000 to 600000",
     "max_file_size_bytes": "Maximum file size (bytes)",
     "max_file_size_bytes_help": "1 to 524288000 ({{mib}} MiB)",
+    "max_file_size_in_mib": "{{mib}} MiB",
     "save": "Save",
     "saved": "Attachment full-text search settings have been saved.",
     "save_failed": "Failed to save the settings.",

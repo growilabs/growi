@@ -116,6 +116,28 @@ describe('useSWRxAttachmentSearchConfig', () => {
     expect(result.current.data?.useOnlyEnvVars).toBe(true);
   });
 
+  it('re-fetches the config after a refused save so a newly pinned config shows', async () => {
+    const lockedError = [{ code: 'config_locked_by_env_vars', message: 'x' }];
+    vi.mocked(apiv3Get)
+      .mockResolvedValueOnce(responseOf({ config: configOf() }))
+      .mockResolvedValue(
+        responseOf({ config: configOf({ useOnlyEnvVars: true }) }),
+      );
+    vi.mocked(apiv3Put).mockRejectedValue(lockedError);
+    const { result } = renderHook(() => useSWRxAttachmentSearchConfig(), {
+      wrapper,
+    });
+    await waitFor(() => expect(result.current.data).toBeDefined());
+
+    await act(async () => {
+      await expect(result.current.update({ timeoutMs: 2000 })).rejects.toBe(
+        lockedError,
+      );
+    });
+
+    await waitFor(() => expect(result.current.data?.useOnlyEnvVars).toBe(true));
+  });
+
   it('returns a fetch failure as error', async () => {
     const failure = [{ code: 'internal_server_error', message: 'x' }];
     vi.mocked(apiv3Get).mockRejectedValue(failure);

@@ -335,6 +335,7 @@
     "timeout_ms_help": "1000~600000",
     "max_file_size_bytes": "최대 파일 크기 (바이트)",
     "max_file_size_bytes_help": "1~524288000 ({{mib}} MiB)",
+    "max_file_size_in_mib": "{{mib}} MiB",
     "save": "저장",
     "saved": "첨부 파일 전체 텍스트 검색 설정을 저장했습니다.",
     "save_failed": "설정을 저장하지 못했습니다.",

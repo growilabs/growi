@@ -256,7 +256,7 @@
   - _Depends: 1.2, 4.5, 7.1_
 
 - [ ] 8. 管理画面
-- [ ] 8.1 (P) 添付ファイル全文検索の設定の区画を作る
+- [x] 8.1 (P) 添付ファイル全文検索の設定の区画を作る
   - 環境変数で固定されているときは 4 つの設定を読み取り専用で出し、固定されている旨を示して、保存とトークンの削除を出さない
   - 編集できるときは、URI、値を出さないトークンの入力欄と設定済みの表示、時間切れ、大きさの上限 (MiB も添える) を編集できる。誤りは欄に出して保存を押せなくし、400 `invalid_extractor_uri` は URI の欄の誤りにする。トークンの削除は確認の後に行う
   - 保存の 409 `config_locked_by_env_vars` は、保存されていないことを示して設定を取り直し、読み取り専用に切り替える。保存で機能が無効から有効に変わったら作り直しの案内を出す。取得の失敗は区画の中に出す
@@ -350,3 +350,4 @@
 - 6.2: SWR's filtered `mutate(filter)` skips `$inf$`/`$sub$` keys, so clearing an inactive `useSWRInfinite` search also needs `mutate(unstable_serialize(getKey), undefined)` (default revalidate drops the FETCH dedupe marker). Tests for cache invalidation must run with the default `dedupingInterval`; `0` hid this. Simplify pass: `ATTACHMENT_SEARCH_MAX_CHUNK_SIZE = 200` in SearchPage duplicates the server's `FACET_SEARCH_MAX_LIMIT` (move to a shared isomorphic constant); with an empty keyword the `$inf$` clear writes an unused `'$inf$'` entry (guard on a non-empty keyword)
 - 7.1: While processing, ReextractButton shows a spinner plus the `processing` text (idle: icon only), so 7.2 should check in the browser that the row's download/delete buttons do not jump. For the simplify pass: the spec's `failedKinds` / `errorCodes` lists are not compiler-checked for completeness (an exhaustive `Record<..., true>` would force coverage)
 - 7.2: Still unverified in a browser: whether the attachment row shifts while ReextractButton shows its spinner and processing text (check at final validation). `PageAttachmentList.spec` stubs `@growi/ui` `Attachment`, so its cases check prop wiring; the end-to-end contract is in `PageAttachment.spec` (real `Attachment`)
+- 8.1: `useSWRxAttachmentSearchConfig().update` refetches in `finally` (also after a failed PUT) so a 409 can switch the section to read-only; SWR's bound `mutate()` does not reject, so the PUT error still reaches the caller. 8.4 must pass `rebuildSectionHref` and put the matching `id` on the rebuild row. For the final review: `SettingsForm` seeds its state from `config` once, so after the lock is lifted, or when cached data seeds the form and revalidation brings newer values, the form keeps the old values. For the simplify pass: `hasErrorCode` repeats `isRebuildInProgress` (use-attachment-rebuild), `isFeatureDisabled` (use-attachment-hits) and `codeOf` (reextract-result); the field errors lack `aria-invalid` / `aria-describedby`

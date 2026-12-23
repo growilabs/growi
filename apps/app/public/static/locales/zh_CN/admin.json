@@ -335,6 +335,7 @@
     "timeout_ms_help": "1000 至 600000",
     "max_file_size_bytes": "最大文件大小（字节）",
     "max_file_size_bytes_help": "1 至 524288000（{{mib}} MiB）",
+    "max_file_size_in_mib": "{{mib}} MiB",
     "save": "保存",
     "saved": "附件全文搜索设置已保存。",
     "save_failed": "保存设置失败。",

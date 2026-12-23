@@ -334,6 +334,7 @@
     "timeout_ms_help": "1000〜600000",
     "max_file_size_bytes": "最大ファイルサイズ (バイト)",
     "max_file_size_bytes_help": "1〜524288000 ({{mib}} MiB)",
+    "max_file_size_in_mib": "{{mib}} MiB",
     "save": "保存",
     "saved": "添付ファイル全文検索の設定を保存しました。",
     "save_failed": "設定の保存に失敗しました。",
