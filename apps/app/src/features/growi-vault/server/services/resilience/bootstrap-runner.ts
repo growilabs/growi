@@ -604,19 +604,34 @@ export function createBootstrapRunner(
           { upsert: true },
         );
       }
+    }
 
+    let acknowledged = false;
+    try {
       if (forceWipe) {
         await audit(ACTION_FORCE_WARNING_ACTIVE);
       }
+
+      // Signal the synchronous handshake point. State is now 'running' in the
+      // DB, so the gateway already answers 503 for any clone. Callers awaiting
+      // `onRunning` (typically an HTTP route returning 202) can now respond;
+      // whatever happens next shows up in bootstrapState.
+      onRunning?.();
+      acknowledged = true;
+
+      await audit(ACTION_BOOTSTRAP_STARTED, { triggerSource, forceWipe });
+    } catch (error) {
+      // Without this the state would stay 'running' with nothing running.
+      const errorMessage =
+        error instanceof Error ? error.message : String(error);
+      logger.error({ error }, 'Bootstrap failed before the rebuild started');
+      await recordFailure(errorMessage);
+      // A caller still awaiting onRunning learns of the failure only this way.
+      if (!acknowledged) {
+        throw error;
+      }
+      return;
     }
-
-    // Signal the synchronous handshake point. State is now 'running' in the
-    // DB, so the gateway already answers 503 for any clone. Callers awaiting
-    // `onRunning` (typically an HTTP route returning 202) can now respond;
-    // whatever happens next shows up in bootstrapState.
-    onRunning?.();
-
-    await audit(ACTION_BOOTSTRAP_STARTED, { triggerSource, forceWipe });
 
     heartbeat.refresh();
 

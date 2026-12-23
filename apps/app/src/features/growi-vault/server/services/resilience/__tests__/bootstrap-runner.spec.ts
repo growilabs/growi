@@ -222,6 +222,7 @@ function createTestRunner(
     writtenOps,
     writtenRunId,
     vaultReconcileRun,
+    createActivity,
     actions,
     runner,
   };
@@ -575,6 +576,58 @@ describe('BootstrapRunner', () => {
       expect(state().bootstrapRunId).toBeNull();
       expect(actions()).toContain('vault.resilience.bootstrap-failed');
       expect(vaultReconcileRun.findByRunId).not.toHaveBeenCalled();
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // An activity that cannot be recorded before the rebuild starts
+  // -------------------------------------------------------------------------
+
+  describe('when an activity cannot be recorded before the rebuild starts', () => {
+    const error = new Error('activity could not be saved');
+
+    it.each([
+      'env-true',
+      'admin-force-wipe',
+    ] as const)('ends failed after signalling running when the started activity is lost (%s)', async (triggerSource) => {
+      const { state, actions, createActivity, writtenOps, runner } = track(
+        createTestRunner(),
+      );
+      createActivity.mockImplementation(async ({ action }) => {
+        if (action === 'vault.resilience.bootstrap-started') throw error;
+      });
+      const onRunning = vi.fn();
+
+      await runner.bootstrap({ triggerSource, onRunning });
+
+      expect(onRunning).toHaveBeenCalledOnce();
+      expect(state().bootstrapState).toBe('failed');
+      expect(state().bootstrapLastError).toBe(error.message);
+      expect(actions()).toContain('vault.resilience.bootstrap-failed');
+      expect(writtenOps()).toEqual([]);
+    });
+
+    it.each([
+      'env-force',
+      'admin-force-wipe',
+    ] as const)('ends failed and rejects without signalling running when the forced-run warning is lost (%s)', async (triggerSource) => {
+      const { state, actions, createActivity, writtenOps, runner } = track(
+        createTestRunner(),
+      );
+      createActivity.mockImplementation(async ({ action }) => {
+        if (action === 'vault.resilience.force-warning-active') throw error;
+      });
+      const onRunning = vi.fn();
+
+      await expect(runner.bootstrap({ triggerSource, onRunning })).rejects.toBe(
+        error,
+      );
+
+      expect(onRunning).not.toHaveBeenCalled();
+      expect(state().bootstrapState).toBe('failed');
+      expect(state().bootstrapLastError).toBe(error.message);
+      expect(actions()).toContain('vault.resilience.bootstrap-failed');
+      expect(writtenOps()).toEqual([]);
     });
   });
 

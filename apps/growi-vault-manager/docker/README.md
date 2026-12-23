@@ -9,7 +9,7 @@ Supported tags and respective Dockerfile links
 ------------------------------------------------
 
 * [`2.0.0`, `2.0`, `2`, `latest` (Dockerfile)](https://github.com/growilabs/growi/blob/vault-manager/v2.0.0/apps/growi-vault-manager/docker/Dockerfile)
-* [`1.2.0`, `1.2`, `1` (Dockerfile)](https://github.com/growilabs/growi/blob/vault-manager/v1.2.0/apps/growi-vault-manager/docker/Dockerfile)
+* [`1.2.1`, `1.2`, `1` (Dockerfile)](https://github.com/growilabs/growi/blob/vault-manager/v1.2.1/apps/growi-vault-manager/docker/Dockerfile)
 * [`1.1.0`, `1.1` (Dockerfile)](https://github.com/growilabs/growi/blob/vault-manager/v1.1.0/apps/growi-vault-manager/docker/Dockerfile)
 * [`1.0.0`, `1.0` (Dockerfile)](https://github.com/growilabs/growi/blob/vault-manager/v1.0.0/apps/growi-vault-manager/docker/Dockerfile)
 

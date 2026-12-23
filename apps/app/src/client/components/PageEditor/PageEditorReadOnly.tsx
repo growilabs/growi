@@ -10,7 +10,7 @@ import { usePreviewOptions } from '~/stores/renderer';
 
 import { EditorNavbar } from './EditorNavbar';
 import Preview from './Preview';
-import { useScrollSync } from './ScrollSyncHelper';
+import { useScrollSync } from './scroll-sync';
 
 type Props = {
   visibility?: boolean;
