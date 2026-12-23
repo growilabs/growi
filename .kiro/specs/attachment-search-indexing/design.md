@@ -835,7 +835,7 @@ export function buildAttachmentSearchQuery(
 
 // queries/build-attachments-by-page-ids-query.ts — restricted to page ids (GET /_api/v3/search/attachments)
 export const DEFAULT_PAGE_SIZE = 20;          // max page ids per request; more throws RangeError
-export const ATTACHMENT_HITS_PER_PAGE = 5;    // inner_hits size per page
+export { ATTACHMENT_HITS_PER_PAGE };          // inner_hits size per page (5); defined in interfaces/attachment-search.ts so the UI reads the same value, re-exported here
 export function buildAttachmentsByPageIdsQuery(
   keywords: AttachmentKeywordTerms,
   pageIds: string[],

@@ -1,6 +1,6 @@
 /**
  * DTO / interface definitions for the attachment full-text search feature.
- * Types only, apart from the FILE_READ_FAILED constant.
+ * Types only, apart from the FILE_READ_FAILED and ATTACHMENT_HITS_PER_PAGE constants.
  */
 
 // ---- Extraction types ----
@@ -10,6 +10,12 @@ export interface ExtractedPage {
   readonly label: string | null;
   readonly content: string;
 }
+
+/**
+ * Hits returned per page. The UI shows the best one and folds the rest, so a
+ * few are enough; the bound keeps one long file from taking every slot.
+ */
+export const ATTACHMENT_HITS_PER_PAGE = 5;
 
 /** reasonCode of a `failed` outcome whose stored file could not be read. */
 export const FILE_READ_FAILED = 'file_read_failed';

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { ATTACHMENT_HITS_PER_PAGE } from '../../interfaces/attachment-search';
 import { buildAttachmentsByPageIdsQuery } from './build-attachments-by-page-ids-query';
 import { EMPTY_ATTACHMENT_KEYWORD_TERMS } from './split-query-terms';
 
@@ -58,6 +59,14 @@ describe('buildAttachmentsByPageIdsQuery', () => {
     const bodyStr = JSON.stringify(body);
     expect(bodyStr).toContain('content.ja');
     expect(bodyStr).toContain('content.en');
+  });
+
+  it('returns at most ATTACHMENT_HITS_PER_PAGE (5) hits per page, the bound the UI also reads', () => {
+    const body = buildAttachmentsByPageIdsQuery(kw('test'), samplePageIds);
+    expect(ATTACHMENT_HITS_PER_PAGE).toBe(5);
+    expect(body).toMatchObject({
+      collapse: { inner_hits: { size: ATTACHMENT_HITS_PER_PAGE } },
+    });
   });
 
   it('highlights the hits of each page', () => {

@@ -6,6 +6,7 @@
  * have been resolved from the page index.
  */
 
+import { ATTACHMENT_HITS_PER_PAGE } from '../../interfaces/attachment-search';
 import {
   ATTACHMENT_HIT_SOURCE,
   buildAttachmentHighlight,
@@ -15,11 +16,7 @@ import type { AttachmentKeywordTerms } from './split-query-terms';
 
 export const DEFAULT_PAGE_SIZE = 20;
 
-/**
- * Hits returned per page. The UI shows the best one and folds the rest, so a
- * few are enough; the bound keeps one long file from taking every slot.
- */
-export const ATTACHMENT_HITS_PER_PAGE = 5;
+export { ATTACHMENT_HITS_PER_PAGE };
 
 /** The inner_hits name under which each page's hits come back. */
 export const PAGE_HITS = 'pageHits';
