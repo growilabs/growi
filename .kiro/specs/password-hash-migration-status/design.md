@@ -113,7 +113,7 @@ apps/app/src/
 ├── migrations/
 │   ├── <timestamp>-add-legacy-password-index-to-users.js
 │                                             # 部分索引 lastLoginAt_-1__id_1 を作る。
-│                                             # タイムスタンプは既存の最新（20261117120000）より
+│                                             # タイムスタンプは既存の最新（20261210120000）より
 │                                             # 後にする。既存の add-indexes-to-* と同じ命名
 │   └── <timestamp>-add-user-index-to-externalaccounts.js
 │                                             # 一覧の $lookup が使う索引 user_1 を作る
@@ -148,7 +148,7 @@ apps/app/src/
 
 - `server/service/import/rescue-admins.ts`（と spec）、`server/service/g2g-transfer.ts` — `passwordHash` も資格情報として扱う変更を元に戻す
 - `features/comment/server/serializers/to-comment-list-item.ts`（と spec） — `@growi/core` の共通の一覧で資格情報を除く形は残し、`passwordHash` に触れたコメントと fixture だけ直す
-- `server/scripts/password-hash-cleanup.ts` — 親 spec のタスク 0 で削除される。取り込むときの衝突は削除する側で解消する（tasks.md の前提を参照）
+- `server/scripts/password-hash-cleanup.ts` — 親 spec のタスク 0.3 で削除される。取り込むときの衝突は削除する側で解消する（tasks.md の前提を参照）
 
 ### 削除するファイル
 
@@ -305,8 +305,8 @@ export const listUnmigratedUsersToNudge = (
 
 | Method | Endpoint | Request | Response | Errors |
 |--------|----------|---------|----------|--------|
-| GET | `/_api/v3/security-settings/password-hash-status` | — | `PasswordHashStatusResponse` | 403, 500 |
-| GET | `/_api/v3/security-settings/password-hash-unmigrated-users` | `page`, `limit`（任意） | `PasswordHashUnmigratedUsersResponse` | 400, 403, 500 |
+| GET | `/_api/v3/security-setting/password-hash-status` | — | `PasswordHashStatusResponse` | 403, 500 |
+| GET | `/_api/v3/security-setting/password-hash-unmigrated-users` | `page`, `limit`（任意） | `PasswordHashUnmigratedUsersResponse` | 400, 403, 500 |
 
 `page` / `limit` は `express-validator` で整数・範囲・上限を検証する。重複クエリが配列として渡る経路があるため、単一値であることも検証する。
 

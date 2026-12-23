@@ -100,6 +100,18 @@
 - **Trade-offs**: If the program alone is reverted, every user who has used their local password since the upgrade must reset it. That is recoverable through `/forgot-password`; a revived leaked password is not. Accepted deliberately. The reset writes a SHA-256 hash over the scrypt value, so after a later re-upgrade that user is simply unmigrated again
 - **Follow-up**: The upgrade guide has to state the backup-restore procedure and this consequence (Req 4.1); it is delivered outside this change
 
+### Decision: the lazy migration writes with a conditional update
+
+- **Context**: The lazy migration verifies the legacy hash, computes the scrypt hash (about 100ms), and then writes. A password reset or change can land in between
+- **Alternatives Considered**:
+  1. `setPassword()` + `save()` — `save()` sets `password` without checking whether it changed since the document was read. A reset to P2 during the computation is overwritten with P1's scrypt hash: P1, which the user just retired, authenticates again and P2 does not
+  2. Re-read the user just before writing and skip if `password` changed — still leaves a window between the read and the write
+  3. One `updateOne({ _id, password: <verified value> }, { $set: { password: <scrypt hash> } })` (adopted)
+- **Selected Approach**: Option 3, in a User model method `rehashPasswordIfUnchanged`. MongoDB applies the match and the write to one document atomically, so no window is left. When nothing matches, the migration writes nothing and the login still succeeds
+- **Rationale**: Option 1 breaks the guarantee that a retired password can never authenticate again (Req 1.5). The case is rare — a legacy hash is migrated only on a user's first local login after the upgrade (and a weak-parameter scrypt hash only on the first login after the parameters are raised) — but the outcome is a revived, possibly leaked, password. Skipping the write loses nothing: the newer value is already a scrypt hash, so there is nothing left to migrate
+- **Trade-offs**: The migration bypasses Mongoose document middleware on `save()`; the User schema has no `save` hook that the credential write relies on
+- **Follow-up**: Found by reading the code in review, not by reproduction; task 3.2 adds a test that changes `password` during the computation
+
 ### Decision: Adopt scrypt (node:crypto) (changed after re-evaluation)
 
 - **Context**: Selecting the adaptive KDF. `bcryptjs` was initially selected, but a review revealed that **Node.js's standard `crypto.scrypt` had been missed as a candidate**, so it was re-evaluated.
@@ -222,14 +234,15 @@ scrypt hash lived in a separate field:
 
 Storing the scrypt hash in `password` (see "Decision: one credential field") makes all of
 them correct without a change. `client/components/Admin/Users/ExternalAccountTable.tsx:110`
-(`ea.user.password`) is a separate defect that remains: the response has been serialized
-since #11607, so the field is always absent and every user reads as unset. Task 2.6 covers it.
+(`ea.user.password`) was a separate defect: the response has been serialized since #11607,
+so the field was always absent and every user read as unset. master fixed it in #12581
+(the route sends `isPasswordSet`); task 0.1 merges it into the integration branch.
 
 ### Research Needed
 
 - Resolved: `forgot-password.js` sends both the request mail and the "reset succeeded"
   mail through its own `sendPasswordResetEmail` helper; `send-password-reset-email.ts` is
-  imported only by downgrade-prep (checked on `8f3d0735a7`). Task 0 re-checks this
+  imported only by downgrade-prep (checked on `8f3d0735a7`). Task 0.3 re-checks this
   before deleting it.
 - Whether any operator runbook or deployment document references the `password-hash:*`
   npm scripts, which would need a note when they are removed.

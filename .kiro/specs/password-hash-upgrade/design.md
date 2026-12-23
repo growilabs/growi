@@ -4,7 +4,7 @@
 
 Migrate the password hashing in GROWI's local authentication system from SHA-256 (global `PASSWORD_SEED` pepper, no per-user salt) to **scrypt** from `node:crypto` (a memory-hard KDF with a per-user random salt). This resolves the CodeQL `js/insufficient-password-hash` (CWE-916) alert. scrypt is built into Node.js (OpenSSL), requires no new dependency, and has no native-build issues on Alpine/musl.
 
-The migration is implemented as a **lazy migration**. Existing users are automatically re-hashed to a scrypt hash on their next login, so the migration is seamless and requires no password reset. Both formats live in the **single existing `password` field**, and the format is told from the value: a value starting with `scrypt$` is the scrypt self-describing string, and 64 lowercase hexadecimal characters are the legacy SHA-256 hash. Whenever a scrypt hash is written — by the lazy migration, by a password change or reset, or at user creation — it overwrites whatever the field held. A user is therefore always in exactly one of three states (legacy, scrypt, no password), and the weak hash leaves the database as each user is migrated.
+The migration is implemented as a **lazy migration**. Existing users are automatically re-hashed to a scrypt hash on their next login, so the migration is seamless and requires no password reset. Both formats live in the **single existing `password` field**, and the format is told from the value: a value starting with `scrypt$` is the scrypt self-describing string, and 64 lowercase hexadecimal characters are the legacy SHA-256 hash. Whenever a scrypt hash is written by a password change or reset, or at user creation, it overwrites whatever the field held; the lazy migration overwrites the legacy hash only if the field still holds the value it verified. A user is therefore always in exactly one of three states (legacy, scrypt, no password), and the weak hash leaves the database as each user is migrated.
 
 Returning to a build that cannot verify scrypt is handled by restoring the database backup taken before the upgrade, not by keeping a second credential alive in the database. Keeping the legacy hash to support a program-only rollback would mean keeping the SHA-256 hash of a password that may since have been replaced, which is a credential-revocation hole, and it would require a set of lifecycle scripts to manage and later remove those hashes.
 
@@ -41,9 +41,8 @@ Returning to a build that cannot verify scrypt is handled by restoring the datab
 - Deleting `findUserByEmailAndPassword` (dead code; since no call sites exist, delete it rather than refactoring it into a fetch-then-compare)
 - Making the Passport LocalStrategy async and triggering the lazy migration
 - **Making all call sites of `isPasswordValid` async**: the 2 locations `passport.ts` (LocalStrategy) and `personal-setting/index.js` (old-password verification on password change)
-- **The "password set" badge of the admin external-account list** (`client/components/Admin/Users/ExternalAccountTable.tsx`): it reads `ea.user.password`, but the response is serialized and never carries the credential, so every user reads as unset. The server sends the decision instead of the credential. Every other "has a password" check reads `password`, which holds either format, so those need no change
-- **One shared list of the fields a serializer must omit**: `@growi/core` exports `INSECURE_USER_ATTRIBUTES` (`password`, `apiToken`, `email`) and `isInsecureUserAttribute`, and both `omitInsecureAttributes()` and the Prisma-side `serializeSecurely` (`index.prisma.ts`) derive their omission from it rather than from a hand-written destructure. The scrypt hash is in `password`, which is already on the list
-- **Deleting what the no-downgrade decision left without a requirement**: the `password-hash-cleanup` / `password-hash-downgrade-prep` / `password-hash-reupgrade-prep` scripts and their tests, `script-runner`, their `package.json` entries, `bothFilter` and the active/non-active scoping filters that existed only for those scripts, `setPassword`'s `keepLegacyHash` option, and `service/password-reset/send-password-reset-email.ts` if downgrade-prep is still its only consumer
+- **One shared list of the fields a serializer must omit**: `@growi/core` exports `INSECURE_USER_ATTRIBUTES` (`password`, `apiToken`, `email`) and `isInsecureUserAttribute`, and both `omitInsecureAttributes()` and the Prisma-side `serializeSecurely` (`index.prisma.ts`) derive their omission from it rather than from a hand-written destructure. The types that describe a serialized user (`IUserSerializedSecurely`, `IAdminExternalAccount['user']`) derive their omitted keys from the same list, and every entry is a key of master's `SerializableUser`. The scrypt hash is in `password`, which is already on the list
+- **Deleting what the no-downgrade decision left without a requirement**: the `password-hash-cleanup` / `password-hash-downgrade-prep` / `password-hash-reupgrade-prep` scripts and their tests, `script-runner`, their `package.json` entries, `bothFilter`, `setPassword`'s `keepLegacyHash` option, and `service/password-reset/send-password-reset-email.ts` if downgrade-prep is still its only consumer. `activeUserFilter` / `nonActiveUserFilter` stay: `password-hash-migration-status` uses them to split the legacy-only count
 - One read-only migrate-mongo migration that reports the user count per credential format at the upgrade (a one-time record; ongoing progress is shown by the admin screen that `password-hash-migration-status` owns)
 - **The login endpoint's rate-limit key** (`features/rate-limiter/config/index.ts`): correcting it to the fully-mounted path. The key matched nothing before, which only became load-bearing once each unauthenticated attempt costs a ~128MiB / ~100ms scrypt on the libuv pool
 - Self-describing encoding of the scrypt hash (`scrypt$N$r$p$salt$hash`) and parameter management (no new dependency; scrypt is built into `node:crypto`)
@@ -51,6 +50,7 @@ Returning to a build that cannot verify scrypt is handled by restoring the datab
 ### Out of Boundary
 
 - Password handling for external authentication providers (LDAP, OAuth, SAML, Passkey)
+- **The "password set" badge of the admin external-account list**: master fixed it in #12581 (`GET /users/external-accounts` sends `isPasswordSet`, and `ExternalAccountTable.tsx` reads it). This spec only merges master into the integration branch. Because `password` holds either format, that check stays correct after the scrypt migration
 - Hashing of the `apiToken` field
 - The password-reset request flow (`service/password-reset/`, `routes/apiv3/forgot-password.js`) and the `PasswordResetOrder` model behind it. It is the recovery path Req 4.1 relies on, but it is owned and maintained elsewhere — this feature only depends on it continuing to work
 - Forced migration of all users (lazy migration only; users who never log in remain on SHA-256)
@@ -159,6 +159,9 @@ apps/app/src/server/models/user/index.js
   — Make setPassword(password) async → writes the PasswordHashService.hash() result to
     `password`, overwriting the legacy SHA-256 hash, so a user never holds two credentials
     and a replaced password cannot authenticate anywhere
+  — Add rehashPasswordIfUnchanged(password) for the lazy migration: hashes the plaintext
+    and writes it with one conditional update that matches the `password` value that was
+    verified, so a password changed during the scrypt computation is never overwritten
   — await ALL 5 setPassword call sites: updatePassword, activateInvitedUser,
     resetPasswordByRandomString, createUserByEmail, createUserByEmailAndPasswordAndStatus
   — statusDelete(): unset `password` (undefined, not ''), so verify() and the shared
@@ -181,8 +184,9 @@ apps/app/src/features/rate-limiter/config/index.ts
 apps/app/src/server/service/passport.ts
   — Make LocalStrategy callback async
   — Update isPasswordValid call site (line ~116) to await + read VerifyResult.isValid
-  — Trigger lazy migration (await user.setPassword(pw) + save) when needsRehash is true;
-    the scrypt hash overwrites the legacy hash in that save
+  — Trigger lazy migration (await user.rehashPasswordIfUnchanged(pw)) when needsRehash is
+    true; the scrypt hash overwrites the legacy hash only if `password` still holds the
+    value that was verified
 
 apps/app/src/server/routes/apiv3/personal-setting/index.js
   — isPasswordValid call site (line ~447): await user.isPasswordValid(oldPassword)
@@ -192,6 +196,12 @@ apps/app/src/server/routes/apiv3/personal-setting/index.js
 packages/core/src/models/serializers/user-serializer.ts
   — Export INSECURE_USER_ATTRIBUTES (password, apiToken, email) and isInsecureUserAttribute;
     omitInsecureAttributes() and IUserSerializedSecurely derive from that list
+  — Keep master's SerializableUser as the serializers' type constraint; every entry of the
+    list is a key of SerializableUser, checked by the type
+
+packages/core/src/interfaces/user.ts
+  — IAdminExternalAccount['user'] (added on master by #12581) omits InsecureUserAttribute
+    instead of a hand-written 'password' | 'apiToken' | 'email'
 
 apps/app/package.json
   — No dependency and no script is added (scrypt is built into node:crypto; bcryptjs /
@@ -203,15 +213,6 @@ apps/app/src/server/routes/apiv3/user-activation.ts
   — decide "has a password" through isPasswordSet() instead of testing `password`
     directly; with one field the two agree except that isPasswordSet() reads '' as
     "not set", which matches verify() and the shared filters
-
-apps/app/src/server/routes/apiv3/users.js (GET /users/external-accounts)
-  — send, with each serialized user, whether that user has a password: the route reads
-    Prisma rows (no isPasswordSet()), so it checks that the row's `password` is non-empty
-    and sends only the boolean
-
-apps/app/src/client/components/Admin/Users/ExternalAccountTable.tsx
-  — Show the "password set" badge from the decision the server sends, not ea.user.password
-    (the serialized response never carries the credential)
 
 (Changes to @growi/core's serializer require a changeset because it is a published package — see above)
 ```
@@ -225,9 +226,7 @@ apps/app/src/server/scripts/password-hash-reupgrade-prep.ts (+ .integ.ts)
 apps/app/src/server/scripts/script-runner.ts (+ .spec.ts)   — its only consumers are the three above
 apps/app/package.json                                        — the password-hash:* entries (6)
 apps/app/src/server/models/user/password-hash-format-filters.ts — bothFilter (no user can hold
-                                                                both formats), and activeUserFilter /
-                                                                nonActiveUserFilter, which only ever
-                                                                scoped the deleted scripts
+                                                                both formats)
 apps/app/src/server/models/user/index.js                      — setPassword's keepLegacyHash option
 apps/app/src/server/service/password-reset/send-password-reset-email.ts (+ .spec.ts, index.ts re-exports)
   — only if downgrade-prep is still its only consumer; forgot-password.js sends its
@@ -278,12 +277,12 @@ sequenceDiagram
     alt isValid=false
         Passport-->>Client: 401 Unauthorized
     else isValid=true and needsRehash=true
-        Passport->>User: setPassword(plaintext)
+        Passport->>User: rehashPasswordIfUnchanged(plaintext)
         User->>PHS: hash(plaintext)
         PHS->>PHS: scrypt(plaintext, salt, SCRYPT_PARAMS) → encode scrypt$N$r$p$salt$hash
         PHS-->>User: scryptHash
-        User->>DB: save password=scryptHash
-        Note over DB: the scrypt hash overwrites the legacy hash
+        User->>DB: updateOne where _id and password = verified value, set password=scryptHash
+        Note over DB: matched → the scrypt hash overwrites the legacy hash<br/>not matched (password changed meanwhile) → nothing is written
         Passport-->>Client: 200 OK
     else isValid=true and needsRehash=false
         Passport-->>Client: 200 OK
@@ -315,7 +314,7 @@ flowchart TD
 | 1.4 | Same plaintext → different hash (per-user salt) | PasswordHashService | `hash()` | — |
 | 1.5 | Setting / changing / resetting a password overwrites the legacy hash | User model | `setPassword()` | setPassword flow |
 | 2.1 | Legacy SHA-256 users continue to log in | PasswordHashService, Passport | `verify()` | Login flow |
-| 2.2 | Automatic rehash on successful legacy login, legacy hash overwritten in the same save | Passport, User model | Lazy migration trigger | Login flow |
+| 2.2 | Automatic rehash on successful legacy login, legacy hash overwritten by a conditional update that leaves a concurrently changed password alone | Passport, User model | `rehashPasswordIfUnchanged()` | Login flow |
 | 2.3 | Transparent handling of both formats | PasswordHashService | `verify()` | Login flow |
 | 2.4 | Stored value matches no known format (error case) → reject + WARNING log | PasswordHashService | `verify()` | Login flow |
 | 2.5 | Password not set (absent / `null` / `''` = normal case) → reject, no WARNING output | PasswordHashService | `verify()` | Login flow |
@@ -331,7 +330,7 @@ flowchart TD
 |-----------|-------------|--------|--------------|------------------|-----------|
 | PasswordHashService | Server / Auth | scrypt hash generation, verification, and legacy detection | 1.1–1.4, 2.1–2.5 | node:crypto scrypt (P0) | Service |
 | User model (password methods) | Server / Model | async password operations, overwriting the legacy hash, fixing the `isPasswordValid` call sites | 1.1, 1.3, 1.5, 2.1, 2.2, 2.3 | PasswordHashService (P0) | Service |
-| Passport LocalStrategy | Server / Auth | async verification, lazy migration orchestration | 2.1–2.3 | User model (P0) | Service |
+| Passport LocalStrategy | Server / Auth | async verification, lazy migration orchestration | 1.5, 2.1–2.3 | User model (P0) | Service |
 | Status migration script | Infrastructure | tally user count by format (read-only) | 3.1, 3.2 | MongoDB (P0) | Batch |
 
 ---
@@ -416,7 +415,9 @@ export interface IPasswordHashService {
 - `password` is the only credential field and holds either format (the integration branch's `passwordHash` field is removed)
 - `isPasswordSet()`: reads `password` only — a value in either format means a password is set
 - `isPasswordValid(password)`: async. Calls `PasswordHashService.verify(password, this.password, SEED)`
-- `setPassword(password)`: async. Sets `this.password = await PasswordHashService.hash(password)`, which **overwrites the legacy SHA-256 hash**. Every caller — password change, admin reset, user creation, invitation acceptance, and the lazy migration on login — leaves the user `upgradedOnly` (Req 1.5, 2.2), and there is no second field where a replaced password could survive
+- `setPassword(password)`: async. Sets `this.password = await PasswordHashService.hash(password)`, which **overwrites the legacy SHA-256 hash**. Every caller — password change, admin reset, user creation, invitation acceptance — leaves the user `upgradedOnly` (Req 1.5), and there is no second field where a replaced password could survive
+- `rehashPasswordIfUnchanged(password)`: async, used only by the lazy migration on login (Req 2.2; also the optional rehash of a scrypt hash with weak parameters). Captures the current `this.password` (the value `isPasswordValid` just verified), computes the scrypt hash, and writes it with one conditional `updateOne({ _id, password: <captured value> }, { $set: { password: <scrypt hash> } })`. Returns whether it wrote. It does not go through `setPassword()` + `save()`, because `save()` does not check whether `password` changed during the scrypt computation (see Passport LocalStrategy)
+  - It **does not assign `this.password`** on the in-memory document. After a successful login, `updateLastLoginAt()` calls `save()` on the same document, and a modified `password` there would be written unconditionally, reopening the same race
 - Make **all 5 methods** that call `setPassword` use `await` (leaving `save()` without awaiting would save before the scrypt hash is set, making login impossible):
   - `updatePassword`, `activateInvitedUser`, `resetPasswordByRandomString`, `createUserByEmail`, `createUserByEmailAndPasswordAndStatus`
 - `findUserByEmailAndPassword(email, password)`: **delete it** (dead code; no call site exists anywhere in the repository). This method queries the DB by password hash and will no longer work after the scrypt migration, but since there is no call site, deletion (not refactoring) is the appropriate action
@@ -434,6 +435,7 @@ export interface IPasswordHashService {
 isPasswordSet(): boolean
 isPasswordValid(password: string): Promise<VerifyResult>
 setPassword(password: string): Promise<this>
+rehashPasswordIfUnchanged(password: string): Promise<boolean> // true when the update matched
 updatePassword(password: string): Promise<UserDocument>
 ```
 
@@ -458,12 +460,13 @@ updatePassword(password: string): Promise<UserDocument>
 - Make the LocalStrategy callback async (guarantee done(err) with try/catch)
 - Receive the `VerifyResult` of `isPasswordValid(password)`:
   - `isValid=false` → return `done(null, false)`
-  - `isValid=true, needsRehash=true` → return `done(null, user)` after `await user.setPassword(password); await user.save()` (that save overwrites the legacy SHA-256 hash with the scrypt hash)
+  - `isValid=true, needsRehash=true` → return `done(null, user)` after `await user.rehashPasswordIfUnchanged(password)`
   - `isValid=true, needsRehash=false` → return `done(null, user)` as-is
+- **The lazy migration writes conditionally.** `rehashPasswordIfUnchanged` captures the `password` value that was verified, computes the scrypt hash, and writes it with one `updateOne({ _id, password: <verified value> }, { $set: { password: <scrypt hash> } })`. The scrypt computation takes about 100ms, and a password reset or change can land in that window; an unconditional `save()` would then write the old password's hash over the new one, so the retired password authenticates again and the new one does not. When the condition does not match, nothing is written and the login still succeeds: the user authenticated against the value that was current at the time, and the newer value is the credential to keep (Req 2.2's "in place of the legacy hash" has no legacy hash left to replace)
 
 **Dependencies**
 
-- Outbound: User model — `findOne`, `isPasswordValid`, `setPassword`, `save` (P0)
+- Outbound: User model — `findOne`, `isPasswordValid`, `rehashPasswordIfUnchanged` (P0)
 
 **Contracts**: Service [x]
 
@@ -479,7 +482,7 @@ passport.use(
 **Implementation Notes**
 
 - Either change `findUserByUsernameOrEmail` to be Promise-based, or use an async/await wrapper
-- Even if the lazy migration `save()` fails, still let the login itself succeed (log the rehash failure; it can be retried on the next login)
+- Even if the lazy migration's update fails, still let the login itself succeed (log the rehash failure; it can be retried on the next login). An update that matches no document is not a failure and is not logged as an error
 
 ---
 
@@ -555,13 +558,14 @@ No credential field is added: the existing `password: String` field holds either
 |---------|------|------|
 | Invalid credentials | 401 | `done(null, false)` — same as the existing behavior |
 | Unknown-format password value | authentication rejected + WARNING log | Req 2.4 |
-| scrypt computation error (maxmem exceeded, etc.) | 500 → `done(err)` | log the error |
-| Lazy migration save failure | log only | continue with a successful login |
+| scrypt computation error during verification (maxmem exceeded, etc.) | 500 → `done(err)` | log the error |
+| Lazy migration failure (scrypt error or update error) | log only | continue with a successful login |
+| Lazy migration update matches nothing (password changed meanwhile) | not an error, not logged | continue with a successful login |
 
 ### Monitoring
 
 - `PasswordHashService.verify()` does **not** emit a per-call INFO when `needsRehash: true`. Emitting one on every legacy verification would spam the log on each legacy login; the migration-progress signal is logged instead at the point migration actually happens (see below)
-- Passport LocalStrategy: log successful lazy migration at INFO (the migration-progress signal — one line per user actually rehashed). A lazy-migration save failure is logged, but the login still succeeds and the rehash is retried on the next login
+- Passport LocalStrategy: log successful lazy migration at INFO (the migration-progress signal — one line per user actually rehashed, i.e. only when `rehashPasswordIfUnchanged` reports a write). A lazy-migration failure is logged, but the login still succeeds and the rehash is retried on the next login
 - Migration scripts: output each count to logger at INFO
 
 ---
@@ -584,6 +588,7 @@ No credential field is added: the existing `password: String` field holds either
 5. **Credential scrubbing for deleted users**: confirm that after `statusDelete()` the `password` is unset and a deleted user does not retain valid credentials (Req 1.1, 2.2)
 6. Status migration script: the user counts per value pattern are tallied correctly, including `password: ''` counted as `noPassword`
 7. **Lazy migration leaves no second credential**: after a legacy-path login succeeds, the stored `password` starts with `scrypt$` and the document carries no other credential field (Req 2.2)
+8. **Lazy migration does not overwrite a concurrent password change**: a legacy user logs in with P1, and the stored `password` is replaced with P2's hash before the migration's update runs → the stored `password` is still P2's hash, P2 authenticates and P1 does not, and the P1 login succeeded (Req 1.5, 2.2)
 
 ### Security Tests
 
@@ -613,7 +618,7 @@ No credential field is added: the existing `password: String` field holds either
 - **No password length limit**: scrypt has no 72-byte truncation like bcrypt, so long passwords can also be hashed safely as-is
 - **User-enumeration timing attack (known limitation)**: with the introduction of scrypt, a "nonexistent user" returns immediately while an "existing user" takes tens to hundreds of ms, so user existence can be inferred from the time difference. This can be mitigated with a dummy scrypt comparison, which is **not** implemented here. Rate limiting on the login endpoint was checked in this scope and found to be misconfigured (the key did not match the mounted path) — that is now fixed (see the rate-limiting item above), which bounds how fast the timing oracle can be sampled from one IP but does not eliminate it. A dummy scrypt comparison for nonexistent users remains a separate, optional task
 - **Constant-time comparison on the legacy path**: the legacy SHA-256 check uses `crypto.timingSafeEqual` (on equal-length buffers, guaranteed by the 64-char hex format check), not `===`. Hash-against-hash comparison made the risk low either way, but both verification paths are now constant-time
-- **A replaced password is genuinely revoked**: `setPassword` overwrites the stored hash, and there is no second field where an old one could survive. Whichever build writes a user's password last — this one or an older one — leaves exactly that password valid, so a retired (possibly leaked) password can never authenticate again. The cost is that an older build cannot verify a scrypt value, which is why a program-only rollback is unsupported: losing access is recoverable through a password reset; a revived leaked password is not
+- **A replaced password is genuinely revoked**: `setPassword` overwrites the stored hash, and there is no second field where an old one could survive. Whichever build writes a user's password last — this one or an older one — leaves exactly that password valid, so a retired (possibly leaked) password can never authenticate again. The lazy migration is the one writer that does not act on a password the user just chose, so it writes only while `password` still holds the value it verified; a reset that lands during its scrypt computation is never overwritten (see Passport LocalStrategy). The cost is that an older build cannot verify a scrypt value, which is why a program-only rollback is unsupported: losing access is recoverable through a password reset; a revived leaked password is not
 - **No process removes a user's only credential**: the legacy hash is only ever replaced by a scrypt hash, never removed on its own, so a user is never left with neither. `statusDelete()` is the sole deliberate exception, because a deleted account must retain no credential at all
 
 ---
