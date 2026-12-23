@@ -1,4 +1,4 @@
-import type { JSX } from 'react';
+import type { JSX, ReactNode } from 'react';
 import type { IAttachmentHasId } from '@growi/core';
 import { format } from 'date-fns/format';
 
@@ -9,11 +9,17 @@ type AttachmentProps = {
   inUse: boolean;
   onAttachmentDeleteClicked?: (attachment: IAttachmentHasId) => void;
   isUserLoggedIn?: boolean;
+  additionalActions?: ReactNode;
 };
 
 export const Attachment = (props: AttachmentProps): JSX.Element => {
-  const { attachment, inUse, isUserLoggedIn, onAttachmentDeleteClicked } =
-    props;
+  const {
+    attachment,
+    inUse,
+    isUserLoggedIn,
+    onAttachmentDeleteClicked,
+    additionalActions,
+  } = props;
 
   const _onAttachmentDeleteClicked = () => {
     if (onAttachmentDeleteClicked != null) {
@@ -73,6 +79,9 @@ export const Attachment = (props: AttachmentProps): JSX.Element => {
       <span className="me-2">{fileType}</span>
       <span className="me-2">{createdAt}</span>
       <span className="me-2">{fileInUse}</span>
+      {additionalActions != null && (
+        <span className="me-2">{additionalActions}</span>
+      )}
       <span className="me-2">{btnDownload}</span>
       <span className="me-2">{btnTrash}</span>
     </div>
