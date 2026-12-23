@@ -1,4 +1,4 @@
-import type { FC, JSX } from 'react';
+import type { FC, JSX, ReactNode } from 'react';
 import { useCallback, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import type { IPageToDeleteWithMeta, IPageToRenameWithMeta } from '@growi/core';
@@ -94,6 +94,7 @@ type Props = {
   highlightKeywords?: string[];
   showPageControlDropdown?: boolean;
   forceHideMenuItems?: ForceHideMenuItems;
+  renderBody?: (body: ReactNode) => ReactNode;
 };
 
 export const SearchResultContent: FC<Props> = (props: Props) => {
@@ -102,10 +103,18 @@ export const SearchResultContent: FC<Props> = (props: Props) => {
   const { pageWithMeta } = props;
   const page = pageWithMeta.data;
 
-  useKeywordRescroll({ scrollElementRef, key: page._id });
+  const {
+    highlightKeywords,
+    showPageControlDropdown,
+    forceHideMenuItems,
+    renderBody,
+  } = props;
 
-  const { highlightKeywords, showPageControlDropdown, forceHideMenuItems } =
-    props;
+  // Wrapping rebuilds the body DOM, so the rescroll must re-observe it (see design.md, attachment-search-ui)
+  useKeywordRescroll({
+    scrollElementRef,
+    key: renderBody != null ? `${page._id}:wrapped` : page._id,
+  });
 
   const { t } = useTranslation();
   const { open: openDuplicateModal } = usePageDuplicateModalActions();
@@ -220,6 +229,34 @@ export const SearchResultContent: FC<Props> = (props: Props) => {
     deleteItemClickedHandler,
   ]);
 
+  const bodyContainer = (
+    <div
+      id="search-result-content-body-container"
+      ref={scrollElementRef}
+      className="search-result-content-body-container container-lg grw-container-convertible overflow-y-scroll"
+    >
+      {page.revision != null && rendererOptions != null && (
+        <RevisionLoader
+          rendererOptions={rendererOptions}
+          pageId={page._id}
+          revisionId={page.revision}
+        />
+      )}
+      {page.revision != null && (
+        <PageComment
+          rendererOptions={rendererOptions}
+          pageId={page._id}
+          pagePath={page.path}
+          revision={page.revision}
+          currentUser={currentUser}
+          isReadOnly
+        />
+      )}
+
+      <PageContentFooter page={page} />
+    </div>
+  );
+
   const fluidLayoutClass = shouldExpandContent ? _fluidLayoutClass : '';
 
   return (
@@ -240,31 +277,7 @@ export const SearchResultContent: FC<Props> = (props: Props) => {
         />
       </div>
 
-      <div
-        id="search-result-content-body-container"
-        ref={scrollElementRef}
-        className="search-result-content-body-container container-lg grw-container-convertible overflow-y-scroll"
-      >
-        {page.revision != null && rendererOptions != null && (
-          <RevisionLoader
-            rendererOptions={rendererOptions}
-            pageId={page._id}
-            revisionId={page.revision}
-          />
-        )}
-        {page.revision != null && (
-          <PageComment
-            rendererOptions={rendererOptions}
-            pageId={page._id}
-            pagePath={page.path}
-            revision={page.revision}
-            currentUser={currentUser}
-            isReadOnly
-          />
-        )}
-
-        <PageContentFooter page={page} />
-      </div>
+      {renderBody != null ? renderBody(bodyContainer) : bodyContainer}
     </div>
   );
 };

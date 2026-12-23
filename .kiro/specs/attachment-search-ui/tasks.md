@@ -129,7 +129,7 @@
   - _Requirements: 1.2, 1.9_
   - _Boundary: PageListItemL, SearchResultList_
 
-- [ ] 4.2 (P) プレビューの本文の入れ物を、外から包める口を足す
+- [x] 4.2 (P) プレビューの本文の入れ物を、外から包める口を足す
   - 本文の入れ物を受け取って包んだ要素を返す関数を受け取り、パスの表示の下に描く。検索語の位置へのスクロールの参照は変えず、包むかどうかが変わったときは新しい要素を監視し直す
   - 渡さないときは今と同じ DOM になり、既存のテストが通る。包む関数を渡す・外すと切り替えた後も、一致箇所へのスクロールが動くことをテストで確かめる
   - _Requirements: 2.1, 2.10_
@@ -338,3 +338,4 @@
 - 3.3: Reextract result types and the response/error mapping live in `utils/reextract-result.ts` (`ReextractResult`, `ReextractErrorCode`); the hook file does not re-export them. A 429 on `/_api/v3` carries the rate limiter's `too-many-requests` code (the client never sees the HTTP status)
 - 3.4: `ExtractionFailureEntry.occurredAt` is typed `Date` but arrives as an ISO string over JSON; AttachmentExtractionFailures (8.2) renders it with `new Date(entry.occurredAt)`. The failures hook's `error` is typed `Error` but apiv3 rejects with an ErrorV3 array, so 8.2 shows a generic message, not `error.message`. A failed `update` (incl. 409 `config_locked_by_env_vars`) rejects with that array; 8.1 reads its `code`
 - 3.5: `useAttachmentRebuild` stays silent on a page-phase failure because the existing `useIndexManagement` already toasts `RebuildingFailed`; ElasticsearchManagement (8.4) must keep both hooks mounted and must not add another toast for it
+- 4.2: `SearchResultContent`'s rescroll key changes only with whether `renderBody` is given, not with its identity. The `renderPreviewBody` built in SearchPage (6.1) and passed through SearchPageBase (4.4) must return elements whose wrapper component type is stable (defined at module level), or the body remounts on every render without the rescroll re-observing it

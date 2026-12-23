@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { IPageHasId } from '@growi/core';
 import { render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -121,6 +122,66 @@ describe('SearchResultContent', () => {
       // useKeywordRescroll should be called with new key on rerender
       const lastCall = mockUseKeywordRescroll.mock.calls.at(-1)?.[0];
       expect(lastCall?.key).toBe('page-2');
+    });
+  });
+
+  describe('renderBody', () => {
+    const wrapBody = (body: ReactNode) => (
+      <div data-testid="body-wrapper">{body}</div>
+    );
+
+    it('should render the body container inside the element returned by renderBody', () => {
+      const { getByTestId } = render(
+        <SearchResultContent
+          pageWithMeta={createMockPageWithMeta()}
+          renderBody={wrapBody}
+        />,
+      );
+
+      const wrapper = getByTestId('body-wrapper');
+      expect(
+        wrapper.querySelector('#search-result-content-body-container'),
+      ).not.toBeNull();
+    });
+
+    it('should render the same DOM as before when renderBody is not given', () => {
+      const { getByTestId, queryByTestId } = render(
+        <SearchResultContent pageWithMeta={createMockPageWithMeta()} />,
+      );
+
+      expect(queryByTestId('body-wrapper')).toBeNull();
+      const body = getByTestId('search-result-content').lastElementChild;
+      expect(body?.id).toBe('search-result-content-body-container');
+    });
+
+    it('should keep the rescroll attached to the live body container after renderBody is toggled on and off', () => {
+      const pageWithMeta = createMockPageWithMeta();
+      const { rerender } = render(
+        <SearchResultContent pageWithMeta={pageWithMeta} />,
+      );
+      const plainKey = mockUseKeywordRescroll.mock.calls.at(-1)?.[0]?.key;
+
+      rerender(
+        <SearchResultContent
+          pageWithMeta={pageWithMeta}
+          renderBody={wrapBody}
+        />,
+      );
+      const wrappedCall = mockUseKeywordRescroll.mock.calls.at(-1)?.[0];
+      expect(wrappedCall?.key).not.toBe(plainKey);
+      expect(wrappedCall?.scrollElementRef.current).toBe(
+        document.getElementById('search-result-content-body-container'),
+      );
+      expect(
+        wrappedCall?.scrollElementRef.current?.parentElement?.dataset.testid,
+      ).toBe('body-wrapper');
+
+      rerender(<SearchResultContent pageWithMeta={pageWithMeta} />);
+      const unwrappedCall = mockUseKeywordRescroll.mock.calls.at(-1)?.[0];
+      expect(unwrappedCall?.key).toBe(plainKey);
+      expect(unwrappedCall?.scrollElementRef.current).toBe(
+        document.getElementById('search-result-content-body-container'),
+      );
     });
   });
 });
