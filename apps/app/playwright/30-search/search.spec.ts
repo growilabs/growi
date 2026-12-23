@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 
 test('Search page with "q" param is successfully loaded', async ({ page }) => {
   // Navigate to the search page with query parameters
@@ -111,6 +111,16 @@ test.describe
   });
 
 test.describe('Sort with dropdown', () => {
+  // Every test starts at the default sort, so the toggle is labelled with it.
+  // Not the first button of `.search-control`: the search target dropdown
+  // comes first when attachment full-text search is enabled.
+  const sortToggleName = /Sort by relevance/;
+
+  const sortMenuItem = (page: Page, name: string) =>
+    page
+      .locator('.search-control .dropdown-menu.show')
+      .getByRole('button', { name, exact: true });
+
   test.beforeEach(async ({ page }) => {
     await page.goto('/_search?q=sand');
 
@@ -119,20 +129,19 @@ test.describe('Sort with dropdown', () => {
     await expect(page.getByTestId('search-result-content')).toBeVisible();
 
     // open sort dropdown
-    await page.locator('.search-control').locator('button').first().click();
+    await page.getByRole('button', { name: sortToggleName }).click();
   });
 
   test('Open sort dropdown', async ({ page }) => {
-    await expect(
-      page.locator('.search-control .dropdown-menu.show'),
-    ).toBeVisible();
+    await expect(sortMenuItem(page, 'Sort by relevance')).toBeVisible();
+    await expect(sortMenuItem(page, 'Creation date')).toBeVisible();
+    await expect(sortMenuItem(page, 'Last update date')).toBeVisible();
   });
 
   test('Sort by relevance', async ({ page }) => {
-    const dropdownMenu = page.locator('.search-control .dropdown-menu.show');
-
-    await expect(dropdownMenu).toBeVisible();
-    await dropdownMenu.locator('.dropdown-item').nth(0).click();
+    // Relevance is already selected, so this flips the order and the toggle
+    // label stays the same.
+    await sortMenuItem(page, 'Sort by relevance').click();
 
     await expect(page.getByTestId('search-result-base')).toBeVisible();
     await expect(page.getByTestId('search-result-list')).toBeVisible();
@@ -140,22 +149,22 @@ test.describe('Sort with dropdown', () => {
   });
 
   test('Sort by creation date', async ({ page }) => {
-    const dropdownMenu = page.locator('.search-control .dropdown-menu.show');
+    await sortMenuItem(page, 'Creation date').click();
 
-    await expect(dropdownMenu).toBeVisible();
-    await dropdownMenu.locator('.dropdown-item').nth(1).click();
-
+    await expect(
+      page.getByRole('button', { name: /Creation date/, expanded: false }),
+    ).toBeVisible();
     await expect(page.getByTestId('search-result-base')).toBeVisible();
     await expect(page.getByTestId('search-result-list')).toBeVisible();
     await expect(page.getByTestId('search-result-content')).toBeVisible();
   });
 
   test('Sort by last update date', async ({ page }) => {
-    const dropdownMenu = page.locator('.search-control .dropdown-menu.show');
+    await sortMenuItem(page, 'Last update date').click();
 
-    await expect(dropdownMenu).toBeVisible();
-    await dropdownMenu.locator('.dropdown-item').nth(2).click();
-
+    await expect(
+      page.getByRole('button', { name: /Last update date/, expanded: false }),
+    ).toBeVisible();
     await expect(page.getByTestId('search-result-base')).toBeVisible();
     await expect(page.getByTestId('search-result-list')).toBeVisible();
     await expect(page.getByTestId('search-result-content')).toBeVisible();
