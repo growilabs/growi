@@ -65,7 +65,7 @@
   - _Requirements: 1.5, 2.2_
   - _Boundary: format-attachment-hit-location, file-format-icon, split-file-name_
 
-- [ ] 2.5 (P) 添付を含む作り直しの状態の移り方を作る
+- [x] 2.5 (P) 添付を含む作り直しの状態の移り方を作る
   - design.md の Flow 4 の移り方をすべて実装する。この画面で始めていない作り直しの添付の段階の進み具合を受けたら、添付の段階に移る
   - ページの段階の失敗と、その後に届く添付の段階の失敗は通知しない印を持たせる
   - Flow 4 の各移り方、ページの段階の失敗の後に通知しないこと、409 の後に終わりのイベントで待機に戻ること、外から始まった作り直しの進み具合で実行中になることを単体テストで確かめる
@@ -332,3 +332,4 @@
 - 1.4: Locale keys: `search_result.attachment_search.*` (target.*, count_at_least, match_label / match_with_names take a preformatted `{{countText}}`, loading, tab_failed, failed_reason, retry, open, attached_to, filename_only_match, location.page/slide/sheet, row_aria_label, tab_title*, body_tab), `search_result.filter_scope` (the scope heading in the filter dropdown, used whether or not the feature is enabled), `attachment_reextract.*` (success, outcome.<kind except success>, error.<code>; 500 `internal_server_error` and 401 map to `error.unknown`, 429 to `error.too_many_requests`), `admin:attachment_full_text_search.*`. `count_at_least` is in `status.ignoreKeys`
 - 1.4: When building `attachment_reextract.outcome.${kind}` from a variable typed as the outcome kind, narrow the type to exclude `success`, or i18next-cli may count `outcome.success` as missing (confirm in 9.5)
 - 2.3: In "添付ファイルのみ", `isEmpty` can be true while `isReachingEnd` is false (a chunk whose items were all dropped server-side but `hitsCount === limit`). When wiring it into SearchPageBase / InfiniteScroll (6.2), keep requesting the next chunk while `!isReachingEnd`; do not show the final "no results" state until it is the end
+- 2.5: `isAttachmentRebuildRunning(state)` in `utils/attachment-rebuild-state.ts` is the pure form of the hook's `isRunning` (3.5 should use it). `pageFinished` enters `attachmentPhase` with `count: 0, totalCount: 0` until the first progress event; the progress display (8.3) should not show "0 / 0" for that moment. The PUT response is always sent before any rebuild socket event (search.js rebuild branch), so dropping events in `requested` is safe
