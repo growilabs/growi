@@ -24,6 +24,10 @@ export type PageWithAttachment = CreatedPage & {
   readonly attachment: UploadedAttachment;
 };
 
+export type PageWithTwoAttachments = CreatedPage & {
+  readonly attachments: readonly [UploadedAttachment, UploadedAttachment];
+};
+
 export type AttachmentSearchData = {
   /** Appears in every fixture attachment's text and in bodyMatchPage's body only. */
   readonly keyword: string;
@@ -32,8 +36,12 @@ export type AttachmentSearchData = {
    * outside the first screen of the page preview.
    */
   readonly bodyMatchPage: PageWithAttachment;
-  /** Only the attachment matches; neither the path nor the body holds the keyword. */
-  readonly attachmentOnlyPage: PageWithAttachment;
+  /**
+   * Only its two attachments match; neither the path nor the body holds the
+   * keyword. Two, so which one comes first in the preview depends on the
+   * selected row.
+   */
+  readonly attachmentOnlyPage: PageWithTwoAttachments;
 };
 
 export type ExtractionHold = {
@@ -59,9 +67,11 @@ export type AttachmentSearchFixture = {
   /** Throws until `setUp` has finished. */
   readonly data: AttachmentSearchData;
   /**
-   * Holds every extraction of the fixture attachments (e.g. during a rebuild
-   * with attachments) until `release`. Extractions held when tearing down are
-   * released then.
+   * Holds the extraction of the last uploaded fixture attachment (the second
+   * one of `attachmentOnlyPage`) until `release`, e.g. during a rebuild with
+   * attachments. A rebuild walks attachments in id order, so the other fixture
+   * attachments are processed before it. Extractions held when tearing down
+   * are released then.
    */
   holdExtraction(): ExtractionHold;
 };
@@ -170,8 +180,8 @@ const longBodyEndingWith = (keyword: string): string =>
     `The body also mentions ${keyword} here.`,
   ].join('\n\n');
 
-// Written into every fixture attachment; extractions pass through until a
-// hold for it is registered.
+// Written into the last uploaded fixture attachment only; its extraction
+// passes through until a hold for it is registered.
 const EXTRACTION_HOLD_KEY = 'e2e-attachment-search';
 
 /**
@@ -262,24 +272,34 @@ export const createAttachmentSearchFixture = (): AttachmentSearchFixture => {
     });
     pagesToDelete.push(attachmentOnlyPage);
 
-    // Uploaded while the feature is on, so each is extracted and indexed on upload
-    const fileContent = fixtureFileContent({
-      pages: 1,
-      word: keyword,
-      hold: EXTRACTION_HOLD_KEY,
-    });
+    // Uploaded while the feature is on, so each is extracted and indexed on
+    // upload. Uploaded in this order so the held one has the highest id; no
+    // hold is registered yet, so it is not held on upload.
+    const fileContent = fixtureFileContent({ pages: 1, word: keyword });
     const bodyPageAttachment = await uploadTextAttachment(
       request,
       bodyPage.pageId,
       'body-page-notes.txt',
       fileContent,
     );
-    const attachmentOnlyAttachment = await uploadTextAttachment(
-      request,
-      attachmentOnlyPage.pageId,
-      'attachment-only-notes.txt',
-      fileContent,
-    );
+    const attachmentOnlyAttachments = [
+      await uploadTextAttachment(
+        request,
+        attachmentOnlyPage.pageId,
+        'attachment-only-notes.txt',
+        fileContent,
+      ),
+      await uploadTextAttachment(
+        request,
+        attachmentOnlyPage.pageId,
+        'attachment-only-extra.txt',
+        fixtureFileContent({
+          pages: 1,
+          word: keyword,
+          hold: EXTRACTION_HOLD_KEY,
+        }),
+      ),
+    ] as const;
 
     // A page-only rebuild leaves the attachment index alone. The attachment
     // search checks each parent page in the page index, so its poll also
@@ -290,7 +310,7 @@ export const createAttachmentSearchFixture = (): AttachmentSearchFixture => {
       expect(await searchAttachmentIds(request, keyword)).toEqual(
         expect.arrayContaining([
           bodyPageAttachment.id,
-          attachmentOnlyAttachment.id,
+          ...attachmentOnlyAttachments.map((attachment) => attachment.id),
         ]),
       );
     }).toPass({ timeout: 20_000 });
@@ -300,7 +320,7 @@ export const createAttachmentSearchFixture = (): AttachmentSearchFixture => {
       bodyMatchPage: { ...bodyPage, attachment: bodyPageAttachment },
       attachmentOnlyPage: {
         ...attachmentOnlyPage,
-        attachment: attachmentOnlyAttachment,
+        attachments: attachmentOnlyAttachments,
       },
     };
   };
