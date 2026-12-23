@@ -39,6 +39,9 @@ type Props = {
 
   collapseContents?: React.ReactNode;
   isCollapsed?: boolean;
+
+  leadingControl?: React.ReactNode;
+  isSortDisabled?: boolean;
 };
 
 const SearchControl = React.memo((props: Props): JSX.Element => {
@@ -51,6 +54,8 @@ const SearchControl = React.memo((props: Props): JSX.Element => {
     extraControls,
     collapseContents,
     isCollapsed,
+    leadingControl,
+    isSortDisabled,
   } = props;
 
   const keywordOnInit = initialSearchConditions.keyword ?? '';
@@ -179,14 +184,23 @@ const SearchControl = React.memo((props: Props): JSX.Element => {
         </div>
       </div>
       {/* TODO: replace the following elements deleteAll button , relevance button and include specificPath button component */}
-      <div className="search-control d-flex align-items-center py-md-2 py-3 px-md-4 px-3 border-bottom border-gray">
+      <div
+        className={`search-control d-flex align-items-center py-md-2 py-3 px-md-4 px-3 border-bottom border-gray${
+          leadingControl != null ? ' flex-wrap' : ''
+        }`}
+      >
+        {/* Below lg this takes a full line and pushes the other controls to the next one (design.md, SearchControl) */}
+        {leadingControl != null && (
+          <div className="col-12 col-lg-auto me-lg-3">{leadingControl}</div>
+        )}
         {/* sort option */}
         {isEnableSort && (
           <div className="flex-grow-1">
             <SortControl
-              sort={sort}
-              order={order}
+              sort={isSortDisabled ? SORT_AXIS.RELATION_SCORE : sort}
+              order={isSortDisabled ? SORT_ORDER.DESC : order}
               onChange={changeSortHandler}
+              disabled={isSortDisabled}
             />
           </div>
         )}

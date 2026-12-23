@@ -11,12 +11,13 @@ type Props = {
   sort: SORT_AXIS;
   order: SORT_ORDER;
   onChange?: (nextSort: SORT_AXIS, nextOrder: SORT_ORDER) => void;
+  disabled?: boolean;
 };
 
 const SortControl: FC<Props> = (props: Props) => {
   const { t } = useTranslation('');
 
-  const { sort, order, onChange } = props;
+  const { sort, order, onChange, disabled } = props;
 
   const onClickChangeSort = (
     nextSortAxis: SORT_AXIS,
@@ -35,6 +36,7 @@ const SortControl: FC<Props> = (props: Props) => {
           type="button"
           data-bs-toggle="dropdown"
           aria-expanded="false"
+          disabled={disabled}
         >
           <span className="material-symbols-outlined py-0">sort</span>
           <span className="ms-2 me-auto">

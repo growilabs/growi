@@ -135,7 +135,7 @@
   - _Requirements: 2.1, 2.10_
   - _Boundary: SearchResultContent_
 
-- [ ] 4.3 (P) 検索条件の欄の先頭に操作を置ける口と、並べ替えを選べなくする口を足す
+- [x] 4.3 (P) 検索条件の欄の先頭に操作を置ける口と、並べ替えを選べなくする口を足す
   - 操作の列の先頭に要素を置き、lg 未満ではその行を 1 行の幅いっぱいにしてほかの操作を次の行に送る
   - 並べ替えを選べなくするときは、選ばれている並べ替えを変えずに「関連度順」を示して押せない状態にする
   - 渡さないときは今と同じ表示になり、選べない状態で並べ替えを押せないことをテストで確かめる
@@ -339,3 +339,4 @@
 - 3.4: `ExtractionFailureEntry.occurredAt` is typed `Date` but arrives as an ISO string over JSON; AttachmentExtractionFailures (8.2) renders it with `new Date(entry.occurredAt)`. The failures hook's `error` is typed `Error` but apiv3 rejects with an ErrorV3 array, so 8.2 shows a generic message, not `error.message`. A failed `update` (incl. 409 `config_locked_by_env_vars`) rejects with that array; 8.1 reads its `code`
 - 3.5: `useAttachmentRebuild` stays silent on a page-phase failure because the existing `useIndexManagement` already toasts `RebuildingFailed`; ElasticsearchManagement (8.4) must keep both hooks mounted and must not add another toast for it
 - 4.2: `SearchResultContent`'s rescroll key changes only with whether `renderBody` is given, not with its identity. The `renderPreviewBody` built in SearchPage (6.1) and passed through SearchPageBase (4.4) must return elements whose wrapper component type is stable (defined at module level), or the body remounts on every render without the rescroll re-observing it
+- 4.3: While `isSortDisabled` is set, SearchControl only overrides the displayed sort; `invokeSearch` still passes the user's real `sort`/`order` to `onSearchInvoked` and the URL keeps them. The 「添付ファイルのみ」 wiring in SearchPage (6.2) must ignore sort for `facet=attachments`
