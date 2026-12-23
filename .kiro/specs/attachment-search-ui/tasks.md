@@ -216,7 +216,7 @@
   - _Depends: 1.4, 2.2, 2.4, 5.2_
 
 - [ ] 6. 検索結果画面の組み立て
-- [ ] 6.1 「すべて」と「ページのみ」を検索結果画面に組み込む
+- [x] 6.1 「すべて」と「ページのみ」を検索結果画面に組み込む
   - ページ検索の送る検索語を作る関数を外から使えるようにし、添付ヒットの要求にも同じ値を使う
   - 検索の対象の state (既定は「すべて」) とドロップダウンを置く。機能が無効なら常に「ページのみ」として扱い、ドロップダウンを出さない
   - 「すべて」では、ページ検索のまとまりから組を作り、行の横の口に添付の一致ボタン、プレビューの本文の口にタブ (既定は本文) を渡し、モーダルを置く。「ページのみ」では何も渡さない。2 つの切り替えでは選択とプレビューを消さず、ページ検索を取り直さない
@@ -346,3 +346,4 @@
 - 5.3: For 9.5: AttachmentMatchButton builds `countText` as `String(count)` (or `count_at_least` at the limit), so the ja `match_with_names` title/aria-label reads 「添付ファイルの一致 2 (…)」 without 件; decide whether to add a count wording or accept it. `search_result.attachment_search.match_label` is not used by the button (its ja text equals `tab_title_with_count`); remove it in 9.5 unless 5.4/5.5 use it
 - 5.4: The count wording shared by the button, tabs and (5.5) modal heading is `attachmentMatchCountText(summary, t)` in `utils/attachment-match-count-text.ts`. The `min-height: 0` on the preview wrappers keeps `#search-result-content-body-container` scrollable; confirm in the 6.1 smoke test that the body still scrolls and rescrolls to the keyword while hidden
 - 5.6: For the simplify pass: the attached-page link markup (`DevidedPagePath` + `PagePathHierarchicalLink` + `Link` to `returnPathForURL`) is in both AttachmentResultRow and AttachmentHitsModal, and the icon/name/location/size header in AttachmentResultRow repeats AttachmentHitItem's; AttachmentResultList.spec deep-imports `stubVirtualListLayout` from `features/search`. `findHighlightedRowKey` highlights nothing if the pinned attachment is not among the rows
+- 6.1: For 6.2: reset `attachmentPreviewFocusAtom` and `attachmentHitsModalAtom` on every `resetKey` change (design §SearchPage), not only on the switch to/from 「添付ファイルのみ」; today a page that stays first after a new keyword in 「すべて」 can reopen on the attachments tab. SearchPage repeats the page-search hook's normalization when building `attachmentQuery`; add a spec case with `includeTrashPages: true` so the two terms stay tied. The filter chips are serialized into `keyword`, so `filters` is always `EMPTY_FILTER_STATE`

@@ -1,15 +1,19 @@
 import React from 'react';
 import type { IPageHasId } from '@growi/core';
-import { act, render } from '@testing-library/react';
-import { atom } from 'jotai';
+import { act, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { atom, createStore, Provider } from 'jotai';
 import type { SWRInfiniteResponse } from 'swr/infinite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
+import { apiv3Get } from '~/client/util/apiv3-client';
+import type { IAttachmentHit } from '~/features/search-attachments/interfaces/attachment-search';
 import type {
   IFormattedSearchResult,
   IPageWithSearchMeta,
 } from '~/interfaces/search';
+import type { ISearchConfigurations } from '~/stores/search';
 
 import type { SearchItemMutation } from '../../util/apply-search-item-mutation';
 
@@ -17,8 +21,13 @@ import type { SearchItemMutation } from '../../util/apply-search-item-mutation';
 // SearchPageBase itself is exercised by its own spec; here it is a passthrough
 // stub that records the props so SearchPage's wiring can be asserted.
 type CapturedSearchPageBaseProps = {
-  pages?: unknown;
+  pages?: IPageWithSearchMeta[];
   resetKey?: unknown;
+  renderRowAside?: (page: IPageWithSearchMeta) => React.ReactNode;
+  renderPreviewBody?: (
+    page: IPageWithSearchMeta,
+    body: React.ReactNode,
+  ) => React.ReactNode;
   searchPager?: unknown;
   infiniteScroll?: {
     swrInfiniteResponse?: unknown;
@@ -54,7 +63,27 @@ vi.mock('./SearchPageBase', () => ({
       }
       // Render the searchControl slot so the bulk-delete button reached through
       // SearchControl.collapseContents is observable in the DOM (Req 5.2).
-      return <>{props.searchControl}</>;
+      // Every row gets its aside and the first page is previewed, as the real
+      // list would do for visible rows and the selected page.
+      const previewed = props.pages?.[0];
+      return (
+        <>
+          {props.searchControl}
+          {props.pages?.map((page) => (
+            <div key={page.data._id} data-testid={`row-${page.data._id}`}>
+              {props.renderRowAside?.(page)}
+            </div>
+          ))}
+          {previewed != null && (
+            <div data-testid="preview">
+              {props.renderPreviewBody?.(
+                previewed,
+                <div data-testid="preview-body" />,
+              ) ?? <div data-testid="preview-body" />}
+            </div>
+          )}
+        </>
+      );
     },
   ),
   usePageDeleteModalForBulkDeletion: vi.fn(() => vi.fn()),
@@ -68,10 +97,18 @@ const searchStoreSpy = vi.hoisted(() => ({
   mutateSearchInfiniteChunks: vi.fn(),
 }));
 
-vi.mock('~/stores/search', () => ({
+vi.mock('~/stores/search', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('~/stores/search')>()),
   useSWRINFxSearch: vi.fn(() => searchStoreSpy.infiniteResponse),
   mutateSearchInfiniteChunks: searchStoreSpy.mutateSearchInfiniteChunks,
   DEFAULT_SEARCH_CHUNK_SIZE: 20,
+}));
+
+// The attachment-hit request is the network boundary; useAttachmentHits runs
+// for real on SWR's global cache, so each test uses its own keyword.
+vi.mock('~/client/util/apiv3-client', () => ({ apiv3Get: vi.fn() }));
+vi.mock('~/states/ui/device', () => ({
+  useDeviceLargerThanLg: () => [true, vi.fn()],
 }));
 
 // --- Search keyword state -----------------------------------------------------
@@ -89,18 +126,41 @@ const PROD_DEFAULT_CHUNK_SIZE = 50;
 vi.mock('~/states/server-configurations', () => ({
   disableUserPagesAtom: atom(false),
   showPageLimitationLAtom: atom<number | undefined>(50),
+  isAttachmentFullTextSearchEnabledAtom: atom(false),
 }));
 
 // --- Peripheral UI dependencies (never actually rendered here) ---------------
+const searchControlSpy = vi.hoisted(() => ({
+  onSearchInvoked: undefined as
+    | ((
+        keyword: string,
+        configurations: Partial<ISearchConfigurations>,
+      ) => void)
+    | undefined,
+}));
 vi.mock('./SearchControl', () => ({
-  // Render only the collapse body (which contains the bulk-delete button) so the
-  // Req 5.2 disabled/enabled contract is observable in the DOM; the rest of
-  // SearchControl is exercised by its own spec.
+  // Render only the leading control and the collapse body (which contains the
+  // bulk-delete button) so they are observable in the DOM, and keep the search
+  // callback so a test can run the search again; the rest of SearchControl is
+  // exercised by its own spec.
   // Like reactstrap's Collapse, a closed panel is hidden from assistive tech.
   default: (props: {
+    leadingControl?: React.ReactNode;
     collapseContents?: React.ReactNode;
     isCollapsed?: boolean;
-  }) => <div hidden={!props.isCollapsed}>{props.collapseContents}</div>,
+    onSearchInvoked?: (
+      keyword: string,
+      configurations: Partial<ISearchConfigurations>,
+    ) => void;
+  }) => {
+    searchControlSpy.onSearchInvoked = props.onSearchInvoked;
+    return (
+      <>
+        {props.leadingControl}
+        <div hidden={!props.isCollapsed}>{props.collapseContents}</div>
+      </>
+    );
+  },
 }));
 vi.mock('./OperateAllControl', () => ({
   // Forward an imperative handle so SearchPage's selectAllControlRef is populated.
@@ -143,6 +203,9 @@ vi.mock('next-i18next', () => ({
             .join(' ')}`,
   })),
 }));
+
+import { isAttachmentFullTextSearchEnabledAtom } from '~/states/server-configurations';
+import { useSWRINFxSearch } from '~/stores/search';
 
 import { SearchPage } from './SearchPage';
 import { usePageDeleteModalForBulkDeletion } from './SearchPageBase';
@@ -567,5 +630,190 @@ describe('SearchPage selected-count display (Req 4.4/4.7)', () => {
     expect(
       getByText(`${COUNT_KEY} selectedCount=2 loadedCount=4`),
     ).toBeInTheDocument();
+  });
+});
+
+// Req 1.1 / 1.6 / 3.1 / 3.2 / 3.3 / 3.5 / 3.6 / 3.7 — the search target and the
+// attachment hits added to the page search ("all" and "pages only").
+describe('SearchPage search target (all / pages only)', () => {
+  const TOGGLE_NAME = /^search_result\.attachment_search\.target\.button /;
+  const LOADING_NAME = 'search_result.attachment_search.loading';
+  const matchButtonName = (count: number) =>
+    new RegExp(
+      `^search_result\\.attachment_search\\.match_with_names countText=${count} `,
+    );
+
+  // useAttachmentHits shares SWR's global cache across tests, so every test
+  // searches its own keyword.
+  let keywordCount = 0;
+  const useNewKeyword = (): string => {
+    keywordCount += 1;
+    keywordSpy.keyword = `attachment-target-${keywordCount}`;
+    return keywordSpy.keyword;
+  };
+
+  type ApiResponse = Awaited<ReturnType<typeof apiv3Get>>;
+  const hitsResponse = (pageId: string, attachmentCount: number) => {
+    const hits: IAttachmentHit[] = Array.from(
+      { length: attachmentCount },
+      (_, i) => ({
+        attachmentId: `${pageId}-file-${i}`,
+        pageId,
+        fileName: `${pageId}-file-${i}.pdf`,
+        originalName: `${pageId}-file-${i}.pdf`,
+        fileFormat: 'application/pdf',
+        fileSize: 100,
+        snippets: [{ text: 'match', highlighted: true }],
+        pageNumber: 1,
+        label: null,
+      }),
+    );
+    const response = mock<ApiResponse>();
+    response.data = { enrichments: { [pageId]: { attachmentHits: hits } } };
+    return response;
+  };
+  const attachmentRequests = () =>
+    vi
+      .mocked(apiv3Get)
+      .mock.calls.filter(([path]) => path === '/search/attachments');
+
+  const renderSearchPage = ({ enabled }: { enabled: boolean }) => {
+    const store = createStore();
+    store.set(isAttachmentFullTextSearchEnabledAtom, enabled);
+    return render(
+      <Provider store={store}>
+        <SearchPage />
+      </Provider>,
+    );
+  };
+
+  const pickTarget = async (target: 'all' | 'pages') => {
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: TOGGLE_NAME }));
+    await user.click(
+      screen.getByRole('menuitem', {
+        name: `search_result.attachment_search.target.${target}`,
+      }),
+    );
+  };
+
+  // Lets SWR start any request the render scheduled.
+  const settle = () => act(async () => {});
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    searchPageBaseSpy.lastProps = undefined;
+    useNewKeyword();
+    searchStoreSpy.infiniteResponse = createInfiniteResponse([
+      createChunk(['a', 'b']),
+    ]);
+    vi.mocked(apiv3Get).mockResolvedValue(hitsResponse('a', 1));
+  });
+
+  it('starts on "all" and asks for the hits of the listed pages with the search term the page search sends', async () => {
+    renderSearchPage({ enabled: true });
+
+    expect(screen.getByRole('button', { name: TOGGLE_NAME })).toHaveTextContent(
+      'target=search_result.attachment_search.target.all',
+    );
+    await waitFor(() =>
+      expect(attachmentRequests()).toContainEqual([
+        '/search/attachments',
+        {
+          q: `${keywordSpy.keyword} -prefix:/trash -prefix:/user`,
+          pageIds: 'a,b',
+        },
+      ]),
+    );
+    expect(
+      await screen.findByRole('button', { name: matchButtonName(1) }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('tablist')).toBeInTheDocument();
+  });
+
+  it('shows no target dropdown and asks for no hits when the feature is disabled', async () => {
+    renderSearchPage({ enabled: false });
+    await settle();
+
+    expect(
+      screen.queryByRole('button', { name: TOGGLE_NAME }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+    expect(screen.getByTestId('preview-body')).toBeInTheDocument();
+    expect(attachmentRequests()).toHaveLength(0);
+
+    // Re-running the search behaves as "pages only" too.
+    act(() => {
+      searchControlSpy.onSearchInvoked?.(keywordSpy.keyword, {});
+    });
+    await settle();
+    expect(attachmentRequests()).toHaveLength(0);
+  });
+
+  it('asks for no hits and adds nothing to the rows or the preview on "pages only"', async () => {
+    renderSearchPage({ enabled: true });
+    await pickTarget('pages');
+    vi.mocked(apiv3Get).mockClear();
+
+    act(() => {
+      searchControlSpy.onSearchInvoked?.(keywordSpy.keyword, {});
+    });
+    await settle();
+
+    expect(attachmentRequests()).toHaveLength(0);
+    expect(screen.getByTestId('row-a')).toBeEmptyDOMElement();
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+    expect(screen.getByTestId('preview-body')).toBeInTheDocument();
+  });
+
+  it('keeps the selection and does not refetch the page search when switching between "all" and "pages only"', async () => {
+    renderSearchPage({ enabled: true });
+    const resetKeyBefore = searchPageBaseSpy.lastProps?.resetKey;
+    const searchArgsBefore = vi.mocked(useSWRINFxSearch).mock.calls.at(-1);
+
+    await pickTarget('pages');
+    expect(searchPageBaseSpy.lastProps?.resetKey).toBe(resetKeyBefore);
+    await pickTarget('all');
+    expect(searchPageBaseSpy.lastProps?.resetKey).toBe(resetKeyBefore);
+
+    expect(vi.mocked(useSWRINFxSearch).mock.calls.at(-1)).toEqual(
+      searchArgsBefore,
+    );
+    const swr = searchStoreSpy.infiniteResponse;
+    expect(swr?.setSize).not.toHaveBeenCalled();
+    expect(swr?.mutate).not.toHaveBeenCalled();
+  });
+
+  it('shows the list without waiting for the attachment hits on "all"', async () => {
+    vi.mocked(apiv3Get).mockReturnValue(new Promise<ApiResponse>(() => {}));
+
+    renderSearchPage({ enabled: true });
+    await settle();
+
+    expect(screen.getByTestId('row-b')).toBeInTheDocument();
+    expect(
+      screen.getAllByRole('button', { name: LOADING_NAME }).length,
+    ).toBeGreaterThan(0);
+    expect(screen.getByTestId('preview-body')).toBeInTheDocument();
+  });
+
+  it('asks for the hits again and shows the new result when the same search is run again', async () => {
+    vi.mocked(apiv3Get)
+      .mockResolvedValueOnce(hitsResponse('a', 1))
+      .mockResolvedValue(hitsResponse('a', 2));
+    renderSearchPage({ enabled: true });
+    expect(
+      await screen.findByRole('button', { name: matchButtonName(1) }),
+    ).toBeInTheDocument();
+    const requestsBefore = attachmentRequests().length;
+
+    act(() => {
+      searchControlSpy.onSearchInvoked?.(keywordSpy.keyword, {});
+    });
+
+    expect(
+      await screen.findByRole('button', { name: matchButtonName(2) }),
+    ).toBeInTheDocument();
+    expect(attachmentRequests().length).toBeGreaterThan(requestsBefore);
   });
 });

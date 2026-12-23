@@ -38,7 +38,7 @@ export type ISearchConditions = ISearchConfigurationsFixed & {
   rawQuery: string;
 };
 
-const createSearchQuery = (
+export const createSearchQuery = (
   keyword: string,
   filters: SearchFilterState,
   includeTrashPages: boolean,

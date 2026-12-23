@@ -1,4 +1,11 @@
-import React, { type JSX, useCallback, useMemo, useRef, useState } from 'react';
+import React, {
+  type JSX,
+  type ReactNode,
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useAtomValue } from 'jotai';
 import { useTranslation } from 'next-i18next';
 
@@ -8,13 +15,29 @@ import type {
   ISelectableAll,
   ISelectableAndIndeterminatable,
 } from '~/client/interfaces/selectable-all';
-import { SORT_AXIS, SORT_ORDER } from '~/interfaces/search';
+import {
+  type AttachmentHitsContext,
+  AttachmentHitsModal,
+  AttachmentMatchButton,
+  AttachmentPreviewTabs,
+  groupPageIdsForAttachmentHits,
+  refreshAttachmentHits,
+  type SearchTarget,
+  SearchTargetDropdown,
+} from '~/features/search-attachments/client';
+import {
+  type IPageWithSearchMeta,
+  SORT_AXIS,
+  SORT_ORDER,
+} from '~/interfaces/search';
 import { useSearchKeyword, useSetSearchKeyword } from '~/states/search';
 import {
   disableUserPagesAtom,
+  isAttachmentFullTextSearchEnabledAtom,
   showPageLimitationLAtom,
 } from '~/states/server-configurations';
 import {
+  createSearchQuery,
   DEFAULT_SEARCH_CHUNK_SIZE,
   type ISearchConditions,
   type ISearchConfigurations,
@@ -115,6 +138,14 @@ export const SearchPage = (): JSX.Element => {
   const setSearchKeyword = useSetSearchKeyword();
 
   const disableUserPages = useAtomValue(disableUserPagesAtom);
+  const isAttachmentSearchEnabled = useAtomValue(
+    isAttachmentFullTextSearchEnabledAtom,
+  );
+
+  const [selectedTarget, setSelectedTarget] = useState<SearchTarget>('all');
+  const target: SearchTarget = isAttachmentSearchEnabled
+    ? selectedTarget
+    : 'pages';
 
   // Fixed chunk size for the whole search session (no user-facing selector).
   // Floor to the default when misconfigured (<= 0, which `??` does not catch) so
@@ -154,6 +185,41 @@ export const SearchPage = (): JSX.Element => {
   );
 
   const hasError = swrError != null;
+
+  // The same search term the page search sends (design.md, SearchPage).
+  const attachmentQuery = createSearchQuery(
+    keyword ?? '',
+    EMPTY_FILTER_STATE,
+    configurationsByControl.includeTrashPages ?? false,
+    configurationsByControl.includeUserPages ?? false,
+  );
+  const attachmentHitsContext = useMemo<AttachmentHitsContext>(
+    () => ({
+      query: attachmentQuery,
+      groupOf: groupPageIdsForAttachmentHits(
+        (swrData ?? []).map((chunk) => chunk.data),
+      ),
+    }),
+    [attachmentQuery, swrData],
+  );
+  const renderAttachmentMatchButton = useCallback(
+    (page: IPageWithSearchMeta) => (
+      <AttachmentMatchButton page={page} context={attachmentHitsContext} />
+    ),
+    [attachmentHitsContext],
+  );
+  const renderAttachmentPreviewTabs = useCallback(
+    (page: IPageWithSearchMeta, body: ReactNode) => (
+      <AttachmentPreviewTabs
+        page={page}
+        body={body}
+        context={attachmentHitsContext}
+        defaultTab="body"
+      />
+    ),
+    [attachmentHitsContext],
+  );
+  const isAllTarget = target === 'all';
 
   // Elasticsearch rejects a query whose `limit + offset` exceeds
   // `max_result_window` (default 10000). The next chunk's offset is
@@ -221,6 +287,9 @@ export const SearchPage = (): JSX.Element => {
       // re-running the identical keyword/conditions still refreshes results.
       setSize(1);
       mutate();
+      // Cleared on every target, so switching to "all" later shows no stale
+      // hits (design.md, sequence 1 Key decisions).
+      void refreshAttachmentHits();
     },
     [setSearchKeyword, setSize, mutate, parsedQuery.keyword],
   );
@@ -381,6 +450,14 @@ export const SearchPage = (): JSX.Element => {
           disableUserPages={disableUserPages}
           initialSearchConditions={initialSearchConditions}
           onSearchInvoked={searchInvokedHandler}
+          leadingControl={
+            isAttachmentSearchEnabled ? (
+              <SearchTargetDropdown
+                value={target}
+                onChange={setSelectedTarget}
+              />
+            ) : undefined
+          }
           extraControls={extraControls}
           collapseContents={collapseContents}
           isCollapsed={isCollapsed}
@@ -396,11 +473,13 @@ export const SearchPage = (): JSX.Element => {
     extraControls,
     collapseContents,
     initialSearchConditions,
+    isAttachmentSearchEnabled,
     isCollapsed,
     disableUserPages,
     searchInvokedHandler,
     selectedCount,
     t,
+    target,
   ]);
 
   const searchResultListHead = useMemo(() => {
@@ -413,27 +492,34 @@ export const SearchPage = (): JSX.Element => {
   }, [swr.data, merged.total, merged.took]);
 
   return (
-    <SearchPageBase
-      className={styles['search-page']}
-      ref={searchPageBaseRef}
-      pages={merged.pages}
-      searchingKeyword={parsedQuery.keyword}
-      resetKey={resetKey}
-      onSelectedPagesByCheckboxesChanged={
-        selectedPagesByCheckboxesChangedHandler
-      }
-      // Update THIS active useSWRInfinite response after a single-row rename /
-      // delete — the global mutateSearching() cannot reach it (A-1).
-      onItemMutated={itemMutatedHandler}
-      // Components
-      searchControl={searchControl}
-      searchResultListHead={searchResultListHead}
-      infiniteScroll={{
-        swrInfiniteResponse: swr,
-        hasLoadedAll,
-        hasError,
-        onRetry,
-      }}
-    />
+    <>
+      <SearchPageBase
+        className={styles['search-page']}
+        ref={searchPageBaseRef}
+        pages={merged.pages}
+        searchingKeyword={parsedQuery.keyword}
+        resetKey={resetKey}
+        onSelectedPagesByCheckboxesChanged={
+          selectedPagesByCheckboxesChangedHandler
+        }
+        // Update THIS active useSWRInfinite response after a single-row rename /
+        // delete — the global mutateSearching() cannot reach it (A-1).
+        onItemMutated={itemMutatedHandler}
+        // Components
+        searchControl={searchControl}
+        searchResultListHead={searchResultListHead}
+        infiniteScroll={{
+          swrInfiniteResponse: swr,
+          hasLoadedAll,
+          hasError,
+          onRetry,
+        }}
+        renderRowAside={isAllTarget ? renderAttachmentMatchButton : undefined}
+        renderPreviewBody={
+          isAllTarget ? renderAttachmentPreviewTabs : undefined
+        }
+      />
+      {isAllTarget && <AttachmentHitsModal context={attachmentHitsContext} />}
+    </>
   );
 };
