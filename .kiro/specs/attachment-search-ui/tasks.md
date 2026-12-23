@@ -142,7 +142,7 @@
   - _Requirements: 3.1, 3.4_
   - _Boundary: SearchControl, SortControl_
 
-- [ ] 4.4 検索結果画面の土台に、行の横・プレビューの本文・一覧の差し替えの口を足す
+- [x] 4.4 検索結果画面の土台に、行の横・プレビューの本文・一覧の差し替えの口を足す
   - 行の横の口を一覧へ、プレビューの本文の口を選んだページ付きでプレビューへ渡す。一覧の差し替えがあれば、無限読み込みの中で既存の一覧の代わりに描く (チェックボックスの選択はつながない)
   - 無限読み込みの応答の型を、ページ検索の結果だけに限らないようにする
   - 渡さないときは今と同じ表示で既存のテストが通る。行の横の口を渡しても、プレビューの切り替えとチェックボックスの操作でほかの行を描き直さないこと (`SearchPageBase.rerender.spec.tsx`) と、一覧の差し替えを渡すとそれが描かれることをテストで確かめる
@@ -340,3 +340,4 @@
 - 3.5: `useAttachmentRebuild` stays silent on a page-phase failure because the existing `useIndexManagement` already toasts `RebuildingFailed`; ElasticsearchManagement (8.4) must keep both hooks mounted and must not add another toast for it
 - 4.2: `SearchResultContent`'s rescroll key changes only with whether `renderBody` is given, not with its identity. The `renderPreviewBody` built in SearchPage (6.1) and passed through SearchPageBase (4.4) must return elements whose wrapper component type is stable (defined at module level), or the body remounts on every render without the rescroll re-observing it
 - 4.3: While `isSortDisabled` is set, SearchControl only overrides the displayed sort; `invokeSearch` still passes the user's real `sort`/`order` to `onSearchInvoked` and the URL keeps them. The 「添付ファイルのみ」 wiring in SearchPage (6.2) must ignore sort for `facet=attachments`
+- 4.4: When `renderResultList` replaces the list, SearchPageBase does not pass on `renderRowAside`, `forceHideMenuItems`, `onItemMutated` or `onPreviewedPageDeleted`, and the select-all ref stays unattached; the replacement list applies its own lg-only selection guard (design.md AttachmentResultList), and SearchPage (6.2) must not show the bulk-operation controls in that mode

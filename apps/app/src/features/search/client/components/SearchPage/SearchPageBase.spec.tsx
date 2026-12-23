@@ -82,10 +82,30 @@ vi.mock('@growi/ui/dist/components', () => ({
   LoadingSpinner: () => null,
 }));
 
+// SearchResultContent is the only dynamic import of SearchPageBase; record its
+// props so the preview body slot wiring can be observed.
+const previewSpy = vi.hoisted(() => ({
+  lastProps: undefined as
+    | {
+        pageWithMeta: IPageWithSearchMeta;
+        renderBody?: (body: React.ReactNode) => React.ReactNode;
+      }
+    | undefined,
+}));
 vi.mock('next/dynamic', () => ({
   default: () => {
-    return function MockDynamic() {
-      return null;
+    return function MockDynamic(props: {
+      pageWithMeta: IPageWithSearchMeta;
+      renderBody?: (body: React.ReactNode) => React.ReactNode;
+    }) {
+      previewSpy.lastProps = props;
+      return (
+        <div data-testid="preview">
+          {props.renderBody != null
+            ? props.renderBody(<span data-testid="preview-body" />)
+            : null}
+        </div>
+      );
     };
   },
 }));
@@ -1150,5 +1170,115 @@ describe('usePageDeleteModalForBulkDeletion (accumulated list)', () => {
     });
 
     expect(deleteModalSpy.open).not.toHaveBeenCalled();
+  });
+});
+
+describe('SearchPageBase slots', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    searchResultListSpy.lastProps = undefined;
+    previewSpy.lastProps = undefined;
+  });
+
+  describe('renderPreviewBody', () => {
+    it('is not wired into the preview when omitted', () => {
+      render(
+        <SearchPageBase
+          resetKey="s"
+          pages={[createPage('a')]}
+          {...noopControls}
+        />,
+      );
+
+      expect(previewSpy.lastProps?.pageWithMeta.data._id).toBe('a');
+      expect(previewSpy.lastProps?.renderBody).toBeUndefined();
+    });
+
+    it('wraps the preview body of the selected page', () => {
+      const renderPreviewBody = vi.fn(
+        (page: IPageWithSearchMeta, body: React.ReactNode) => (
+          <section data-testid="wrapper" data-page-id={page.data._id}>
+            {body}
+          </section>
+        ),
+      );
+
+      const { getByTestId } = render(
+        <SearchPageBase
+          resetKey="s"
+          pages={[createPage('a'), createPage('b')]}
+          renderPreviewBody={renderPreviewBody}
+          {...noopControls}
+        />,
+      );
+
+      // the first result is previewed initially
+      const wrapper = getByTestId('wrapper');
+      expect(wrapper.getAttribute('data-page-id')).toBe('a');
+      expect(wrapper.contains(getByTestId('preview-body'))).toBe(true);
+    });
+  });
+
+  describe('renderResultList', () => {
+    const swrInfiniteResponse =
+      mock<SWRInfiniteResponse<IFormattedSearchResult, Error>>();
+    const infiniteScroll = {
+      swrInfiniteResponse,
+      hasLoadedAll: true,
+      hasError: false,
+      onRetry: vi.fn(),
+    };
+
+    it('replaces SearchResultList inside the infinite scroll with the given list', () => {
+      const pages = [createPage('a'), createPage('b')];
+      const renderResultList = vi.fn(
+        (props: { pages: IPageWithSearchMeta[] }) => (
+          <ul data-testid="custom-list">{props.pages.length}</ul>
+        ),
+      );
+
+      const { getByTestId } = render(
+        <SearchPageBase
+          resetKey="s"
+          pages={pages}
+          infiniteScroll={infiniteScroll}
+          renderResultList={renderResultList}
+          {...noopControls}
+        />,
+      );
+
+      const custom = getByTestId('custom-list');
+      expect(getByTestId('infinite-scroll').contains(custom)).toBe(true);
+      expect(custom.textContent).toBe('2');
+      expect(searchResultListSpy.lastProps).toBeUndefined();
+      expect(renderResultList).toHaveBeenCalledWith(
+        expect.objectContaining({ pages, selectedPageId: 'a' }),
+      );
+    });
+
+    it('lets the given list switch the preview through onPageSelected', () => {
+      let selectPage: ((page: IPageWithSearchMeta) => void) | undefined;
+      const pages = [createPage('a'), createPage('b')];
+
+      render(
+        <SearchPageBase
+          resetKey="s"
+          pages={pages}
+          infiniteScroll={infiniteScroll}
+          renderResultList={(props) => {
+            selectPage = props.onPageSelected;
+            return <div data-selected={props.selectedPageId} />;
+          }}
+          {...noopControls}
+        />,
+      );
+      expect(previewSpy.lastProps?.pageWithMeta.data._id).toBe('a');
+
+      act(() => {
+        selectPage?.(pages[1]);
+      });
+
+      expect(previewSpy.lastProps?.pageWithMeta.data._id).toBe('b');
+    });
   });
 });

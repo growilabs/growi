@@ -26,6 +26,7 @@ type RowProps = {
   isInitiallyChecked?: boolean;
   onClickItem?: (pageId: string) => void;
   onCheckboxChanged?: (isChecked: boolean, pageId: string) => void;
+  renderSnippetAside?: (page: IPageWithSearchMeta) => React.ReactNode;
 };
 
 const rowRenderCounts = vi.hoisted(() => new Map<string, number>());
@@ -76,6 +77,7 @@ vi.mock('~/client/components/PageList/PageListItemL', () => ({
               props.onCheckboxChanged?.(e.target.checked, pageId)
             }
           />
+          {props.renderSnippetAside?.(props.page)}
         </li>
       );
     }),
@@ -169,9 +171,11 @@ const createInfiniteScrollProps = (): InfiniteScrollProps => ({
 const SearchPageHarness = ({
   pages,
   infiniteScroll,
+  renderRowAside,
 }: {
   pages: IPageWithSearchMeta[];
   infiniteScroll: InfiniteScrollProps;
+  renderRowAside?: (page: IPageWithSearchMeta) => React.ReactNode;
 }): JSX.Element => {
   const [selectedCount, setSelectedCount] = useState(0);
   return (
@@ -179,6 +183,7 @@ const SearchPageHarness = ({
       resetKey="search-1"
       pages={pages}
       infiniteScroll={infiniteScroll}
+      renderRowAside={renderRowAside}
       onSelectedPagesByCheckboxesChanged={(count) => setSelectedCount(count)}
       searchControl={null}
       searchResultListHead={
@@ -188,11 +193,14 @@ const SearchPageHarness = ({
   );
 };
 
-const renderSearchPage = (): void => {
+const renderSearchPage = (
+  renderRowAside?: (page: IPageWithSearchMeta) => React.ReactNode,
+): void => {
   render(
     <SearchPageHarness
       pages={PAGE_IDS.map(createPage)}
       infiniteScroll={createInfiniteScrollProps()}
+      renderRowAside={renderRowAside}
     />,
   );
 };
@@ -272,6 +280,43 @@ describe('SearchPageBase with the real SearchResultList: row re-render scope', (
     expect(screen.getByTestId('selected-count').textContent).toBe('2');
 
     expect(rowsReRenderedByToggling('b')).toEqual([]);
+    expect(screen.getByTestId('selected-count').textContent).toBe('1');
+  });
+});
+
+// Req 10.1 / 10.2 with the slot given: design.md, SearchPageBase / SearchResultList
+describe('SearchPageBase with renderRowAside: row re-render scope', () => {
+  // Stable like the one SearchPage builds (it changes only with its context).
+  const renderRowAside = (page: IPageWithSearchMeta): React.ReactNode => (
+    <span data-testid="row-aside">{page.data._id}</span>
+  );
+
+  it('renders the aside element of every row', () => {
+    renderSearchPage(renderRowAside);
+
+    expect(
+      screen.getAllByTestId('row-aside').map((el) => el.textContent),
+    ).toEqual(PAGE_IDS);
+  });
+
+  it('re-renders only the previously and newly previewed rows on a preview switch', () => {
+    renderSearchPage(renderRowAside);
+
+    expect(
+      countRendersDuring(() => {
+        fireEvent.click(screen.getByRole('button', { name: 'preview c' }));
+      }),
+    ).toEqual({ a: 1, c: 1 });
+  });
+
+  it('re-renders no other row when a checkbox is toggled', () => {
+    renderSearchPage(renderRowAside);
+
+    const counts = countRendersDuring(() => {
+      fireEvent.click(screen.getByRole('checkbox', { name: 'select b' }));
+    });
+
+    expect(Object.keys(counts).filter((id) => id !== 'b')).toEqual([]);
     expect(screen.getByTestId('selected-count').textContent).toBe('1');
   });
 });

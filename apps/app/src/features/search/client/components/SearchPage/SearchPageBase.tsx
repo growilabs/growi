@@ -1,5 +1,5 @@
 import type React from 'react';
-import type { ForwardRefRenderFunction, JSX } from 'react';
+import type { ForwardRefRenderFunction, JSX, ReactNode } from 'react';
 import {
   forwardRef,
   useCallback,
@@ -19,6 +19,7 @@ import InfiniteScroll from '~/client/components/InfiniteScroll';
 import type { ISelectableAll } from '~/client/interfaces/selectable-all';
 import { toastSuccess } from '~/client/util/toastr';
 import type {
+  IFacetedSearchResult,
   IFormattedSearchResult,
   IPageWithSearchMeta,
 } from '~/interfaces/search';
@@ -57,7 +58,10 @@ export interface IResettableAfterMutation {
 // Optional wiring for infinite-scroll rendering. When present, the result list
 // is wrapped in <InfiniteScroll> instead of the legacy numbered pager.
 type SearchPageBaseInfiniteProps = {
-  swrInfiniteResponse: SWRInfiniteResponse<IFormattedSearchResult, Error>;
+  swrInfiniteResponse: SWRInfiniteResponse<
+    IFormattedSearchResult | IFacetedSearchResult,
+    Error
+  >;
   // No more results will be loaded. False while a load has failed, so the list
   // size is still unknown then.
   hasLoadedAll: boolean;
@@ -65,7 +69,25 @@ type SearchPageBaseInfiniteProps = {
   onRetry: () => void;
 };
 
-type Props = {
+// Slots for a caller that adds to the result screen without SearchPageBase
+// knowing what it adds (see design.md, SearchPageBase). Functions rather than
+// elements so that the memoized rows are not re-rendered.
+type SearchPageBaseSlots = {
+  readonly renderRowAside?: (page: IPageWithSearchMeta) => ReactNode;
+  readonly renderPreviewBody?: (
+    page: IPageWithSearchMeta,
+    body: ReactNode,
+  ) => ReactNode;
+  // Replaces SearchResultList; checkbox selection is not wired to it.
+  readonly renderResultList?: (props: {
+    readonly pages: IPageWithSearchMeta[];
+    readonly scrollElement: HTMLElement | null;
+    readonly selectedPageId: string | undefined;
+    readonly onPageSelected: (page: IPageWithSearchMeta) => void;
+  }) => ReactNode;
+};
+
+type Props = SearchPageBaseSlots & {
   className?: string;
   pages?: IPageWithSearchMeta[];
   searchingKeyword?: string;
@@ -126,6 +148,9 @@ const SearchPageBaseSubstance: ForwardRefRenderFunction<
     searchPager,
     infiniteScroll,
     onItemMutated,
+    renderRowAside,
+    renderPreviewBody,
+    renderResultList,
   } = props;
 
   const { t } = useTranslation();
@@ -390,19 +415,29 @@ const SearchPageBaseSubstance: ForwardRefRenderFunction<
   // differs (P3-5: computed here instead of an IIFE inside the JSX below).
   const searchResultListNode = pages != null && pages.length > 0 && (
     <div className={`page-list ${styles['page-list']} px-md-4`}>
-      <SearchResultList
-        ref={searchResultListRef}
-        pages={pages}
-        scrollElement={scrollElement}
-        selectedPageId={selectedPageWithMeta?.data._id}
-        selectedPageIds={selectedPageIdsByCheckboxes}
-        listSize={listSize}
-        forceHideMenuItems={forceHideMenuItems}
-        onPageSelected={setSelectedPageWithMeta}
-        onCheckboxChanged={checkboxChangedHandler}
-        onItemMutated={onItemMutated}
-        onPreviewedPageDeleted={previewedPageDeletedHandler}
-      />
+      {renderResultList != null ? (
+        renderResultList({
+          pages,
+          scrollElement,
+          selectedPageId: selectedPageWithMeta?.data._id,
+          onPageSelected: setSelectedPageWithMeta,
+        })
+      ) : (
+        <SearchResultList
+          ref={searchResultListRef}
+          pages={pages}
+          scrollElement={scrollElement}
+          selectedPageId={selectedPageWithMeta?.data._id}
+          selectedPageIds={selectedPageIdsByCheckboxes}
+          listSize={listSize}
+          forceHideMenuItems={forceHideMenuItems}
+          renderRowAside={renderRowAside}
+          onPageSelected={setSelectedPageWithMeta}
+          onCheckboxChanged={checkboxChangedHandler}
+          onItemMutated={onItemMutated}
+          onPreviewedPageDeleted={previewedPageDeletedHandler}
+        />
+      )}
     </div>
   );
 
@@ -482,6 +517,11 @@ const SearchPageBaseSubstance: ForwardRefRenderFunction<
               highlightKeywords={highlightKeywords}
               showPageControlDropdown={!(isGuestUser || isReadOnlyUser)}
               forceHideMenuItems={forceHideMenuItems}
+              renderBody={
+                renderPreviewBody != null
+                  ? (body) => renderPreviewBody(selectedPageWithMeta, body)
+                  : undefined
+              }
             />
           )}
       </div>
