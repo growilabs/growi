@@ -731,14 +731,12 @@
     },
     "attachment_search": {
       "target": {
-        "aria_label": "搜索对象",
         "button": "搜索对象：{{target}}",
         "all": "全部",
         "pages": "仅页面",
         "attachments": "仅附件"
       },
       "count_at_least": "{{count}}个以上",
-      "match_label": "附件匹配 {{countText}}",
       "match_with_names": "附件匹配 {{countText}}（{{names}}）",
       "tab_title": "附件匹配",
       "tab_title_with_count": "附件匹配 {{countText}}",

@@ -733,14 +733,12 @@
     },
     "attachment_search": {
       "target": {
-        "aria_label": "検索対象",
         "button": "検索対象: {{target}}",
         "all": "すべて",
         "pages": "ページのみ",
         "attachments": "添付ファイルのみ"
       },
       "count_at_least": "{{count}}件以上",
-      "match_label": "添付ファイルの一致 {{countText}}",
       "match_with_names": "添付ファイルの一致 {{countText}} ({{names}})",
       "tab_title": "添付ファイルの一致",
       "tab_title_with_count": "添付ファイルの一致 {{countText}}",

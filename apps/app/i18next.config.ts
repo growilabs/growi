@@ -163,8 +163,14 @@ export default defineConfig({
       'change_proposal_viewer.revert_request.result.requester_unavailable',
       'change_proposal_viewer.revert_request.result.error',
       // Keys built at runtime in features/search-attachments (attachment-search-ui): the segment is a
-      // ReextractResult kind, a ReextractErrorCode, an extraction failure reasonCode, or a config form error code.
+      // ReextractResult kind, a ReextractErrorCode, an extraction failure reasonCode, or a config form error code,
+      // or the whole key is returned by formatAttachmentHitLocation.
       // Enumerated, not `*`: each family is a closed set and static siblings share the prefix.
+      'search_result.attachment_search.location.page',
+      'search_result.attachment_search.location.slide',
+      'search_result.attachment_search.location.sheet',
+      // Used as `t(key, { count })`, so the CLI only counts the `_one`/`_other` forms as used (see status.ignoreKeys).
+      'search_result.attachment_search.count_at_least',
       'attachment_reextract.outcome.unsupported',
       'attachment_reextract.outcome.tooLarge',
       'attachment_reextract.outcome.timeout',
@@ -255,13 +261,14 @@ export default defineConfig({
       // `{ count: 3, ns: 'commons' })`, both of which resolve.
       'toaster.remove_share_link_one',
       'toaster.remove_share_link_other',
-      // The attachment-hit count button / tab label —
+      // attachment-match-count-text.ts —
       // `t('search_result.attachment_search.count_at_least', { count })`. Same
       // plural-suffix situation as `page_page.notice.stale`: i18next-cli demands
       // `_one`/`_other` variants for any `t(key, { count })` call, but the key is
       // one fixed per-language form ("{{count}}件以上" etc.), and i18next falls
       // back to the unsuffixed base key.
-      'search_result.attachment_search.count_at_least',
+      'search_result.attachment_search.count_at_least_one',
+      'search_result.attachment_search.count_at_least_other',
     ],
   },
 });

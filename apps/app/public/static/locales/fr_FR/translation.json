@@ -735,14 +735,12 @@
     },
     "attachment_search": {
       "target": {
-        "aria_label": "Cible de la recherche",
         "button": "Cible de la recherche : {{target}}",
         "all": "Tout",
         "pages": "Pages uniquement",
         "attachments": "Pièces jointes uniquement"
       },
       "count_at_least": "{{count}}+",
-      "match_label": "Correspondances dans les pièces jointes : {{countText}}",
       "match_with_names": "Correspondances dans les pièces jointes : {{countText}} ({{names}})",
       "tab_title": "Correspondances dans les pièces jointes",
       "tab_title_with_count": "Correspondances dans les pièces jointes {{countText}}",

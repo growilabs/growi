@@ -750,14 +750,12 @@
     },
     "attachment_search": {
       "target": {
-        "aria_label": "Search target",
         "button": "Search target: {{target}}",
         "all": "All",
         "pages": "Pages only",
         "attachments": "Attachments only"
       },
       "count_at_least": "{{count}}+",
-      "match_label": "Attachment matches: {{countText}}",
       "match_with_names": "Attachment matches: {{countText}} ({{names}})",
       "tab_title": "Attachment matches",
       "tab_title_with_count": "Attachment matches {{countText}}",

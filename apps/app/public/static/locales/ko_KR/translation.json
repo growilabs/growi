@@ -711,14 +711,12 @@
     },
     "attachment_search": {
       "target": {
-        "aria_label": "검색 대상",
         "button": "검색 대상: {{target}}",
         "all": "전체",
         "pages": "페이지만",
         "attachments": "첨부 파일만"
       },
       "count_at_least": "{{count}}개 이상",
-      "match_label": "첨부 파일 일치 {{countText}}",
       "match_with_names": "첨부 파일 일치 {{countText}} ({{names}})",
       "tab_title": "첨부 파일 일치",
       "tab_title_with_count": "첨부 파일 일치 {{countText}}",
