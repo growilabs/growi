@@ -20,6 +20,8 @@ const ICON_BY_MIME: Record<string, FileFormatIcon> = {
     'description',
   'application/msword': 'description',
   'application/vnd.oasis.opendocument.spreadsheet': 'table_chart',
+  'text/csv': 'table_chart',
+  'text/tab-separated-values': 'table_chart',
   'application/vnd.oasis.opendocument.presentation': 'slideshow',
   'application/vnd.oasis.opendocument.text': 'description',
   'application/rtf': 'description',
@@ -33,8 +35,8 @@ const ICON_BY_MIME: Record<string, FileFormatIcon> = {
 
 export const fileFormatIcon = (mime: string): FileFormatIcon => {
   const essence = normalizeMime(mime);
-  if (essence.startsWith('text/')) {
-    return 'article';
-  }
-  return ICON_BY_MIME[essence] ?? 'attach_file';
+  return (
+    ICON_BY_MIME[essence] ??
+    (essence.startsWith('text/') ? 'article' : 'attach_file')
+  );
 };
