@@ -50,7 +50,7 @@
 #### Layer 3: Custom Metric
 
 - `custom-metrics/index.ts` の barrel と `setupCustomMetrics(): Promise<void>`。
-- `custom-metrics/application-metrics.ts` の `addApplicationMetrics()`（`growi.configs` info gauge + 5 ラベル）。
+- `custom-metrics/application-metrics.ts` の `addApplicationMetrics()`（`growi.configs` info gauge + 6 ラベル）。
 - `custom-metrics/user-counts-metrics.ts` の `addUserCountsMetrics()`（`growi.users.total` / `growi.users.active`）。
 - `custom-metrics/page-counts-metrics.ts` の `addPageCountsMetrics()`（`growi.pages.total`）。
 - `custom-metrics/system-metrics.ts` の `addSystemMetrics()`（`system.memory.limit` / `system.host.memory.total` / `process.memory.usage` / `process.runtime.v8.heap.{used,total,external}`）。
@@ -257,7 +257,7 @@ apps/app/src/features/opentelemetry/server/
 |-------------|---------|------------|------------|
 | 1.1–1.5 | SDK ライフサイクルと有効化制御 | NodeSdkLifecycle, OverwriteSdkDisabled | `initInstrumentation()`, `setupAdditionalResourceAttributes()`, `startOpenTelemetry()` |
 | 2.1–2.4 | identity 専用 Resource Attribute | OsResourceAttributes, ApplicationResourceAttributes, NodeSdkConfiguration | `getOsResourceAttributes()`, `getApplicationResourceAttributes()`, `generateAdditionalResourceAttributes()` |
-| 3.1–3.5 | GROWI 設定情報の info-gauge ラベル統合 | ApplicationMetrics | `addApplicationMetrics()` の observe ラベル |
+| 3.1–3.6 | GROWI 設定情報の info-gauge ラベル統合 | ApplicationMetrics | `addApplicationMetrics()` の observe ラベル |
 | 4.1–4.4 | 業務カウントメトリクス | UserCountsMetrics, PageCountsMetrics | `addUserCountsMetrics()`, `addPageCountsMetrics()` |
 | 5.1–5.5 | コンテナ運用に対応したメモリ系メトリクス | SystemMetrics | `addSystemMetrics()` |
 | 6.x | （欠番）HTTP の匿名化 | — | `opentelemetry-anonymization` を参照 |
@@ -409,16 +409,16 @@ export async function getApplicationResourceAttributes(): Promise<Attributes>;
 | Field | Detail |
 |-------|--------|
 | Intent | GROWI 設定情報を info-gauge `growi.configs` のラベルに集約 |
-| Requirements | 3.1, 3.2, 3.3, 3.4, 3.5 |
+| Requirements | 3.1, 3.2, 3.3, 3.4, 3.5, 3.6 |
 
 **Responsibilities & Constraints**
 - `growi.configs` ObservableGauge（unit `'1'`、値は常に 1）を 1 個 emit する。
-- ラベル: `site_url`, `site_url_hashed?`, `wiki_type`, `external_auth_types`, `attachment_type`。
+- ラベル: `site_url`, `site_url_hashed?`, `wiki_type`, `external_auth_types`, `attachment_type`, `attachment_full_text_search_enabled`。
 - `otel:isAppSiteUrlHashed === true` のとき `site_url = '[hashed]'`、`site_url_hashed = SHA-256(appSiteUrl)`。`false` のとき生 URL + `site_url_hashed = undefined`。
 - `external_auth_types` / `attachment_type` の値が未取得時は空文字 `''`。
 
 **Dependencies**
-- Outbound: `growiInfoService.getGrowiInfo({ includeAttachmentInfo: true })`, `configManager.getConfig('otel:isAppSiteUrlHashed')`.
+- Outbound: `growiInfoService.getGrowiInfo({ includeAttachmentInfo: true })`, `configManager.getConfig('otel:isAppSiteUrlHashed')`, `isAttachmentFullTextSearchEnabled()`（`features/search-attachments`。有効の条件はこの関数だけが持つ）.
 
 ##### Service Interface
 ```typescript
@@ -433,6 +433,7 @@ export function addApplicationMetrics(): void;
 | `wiki_type` | `growiInfo.wikiType` | required |
 | `external_auth_types` | `additionalInfo?.activeExternalAccountTypes?.join(',') \|\| ''` | required（カンマ区切り） |
 | `attachment_type` | `additionalInfo?.attachmentType ?? ''` | required |
+| `attachment_full_text_search_enabled` | `isAttachmentFullTextSearchEnabled()` | required（真偽値）。どのくらいの app が有効にしたかを数えるため |
 
 #### UserCountsMetrics
 

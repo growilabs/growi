@@ -84,11 +84,11 @@
   - _Requirements: 1.1, 1.3, 1.4_
   - _Boundary: features/search-attachments/server/services_
 
-- [ ] 3.4 抽出の成功・失敗の件数と所要時間を、監視システムが収集できる形で公開する (Req 8.2。未実装)
-  - いまあるのは pino の構造化ログと ExtractionFailureLog だけで、件数と所要時間を数値として取り出す口が無い
-  - 既存の OpenTelemetry の仕組みに載せるか、別の公開の形にするかを決めてから実装する
+- [x] 3.4 抽出の成功・失敗の件数と所要時間を、監視システムが収集できる形で公開する
+  - GROWI 共通の OpenTelemetry の HTTP 計測が、抽出サービスの呼び出しの件数と時間を状態コードごとに集計しているので、専用の計測は足さない (research.md 15)
+  - どのくらいの app が機能を有効にしたかを数えられるように、`growi.configs` に `attachment_full_text_search_enabled` を足す (`opentelemetry` の Req 3.6)
   - _Requirements: 8.2_
-  - _Boundary: features/search-attachments/server/services_
+  - _Boundary: features/opentelemetry/server/custom-metrics/application-metrics.ts (と `.spec.ts`)_
 
 ## 4. Core: ES delegator 拡張と query builder 群
 

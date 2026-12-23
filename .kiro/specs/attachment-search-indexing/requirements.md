@@ -81,7 +81,7 @@ GROWI の Elasticsearch 連携では Page の `path` / `body` / `comments` の�
   - 既存の検索演算子を、添付本文に当てる検索語と親ページに当てる絞り込み条件に振り分ける処理
   - 応答型 `IPageWithSearchMeta.meta.attachmentHits[]` の optional 追加 (後方互換)
   - 機能無効化ゲートの全サーバ側入口への適用
-  - 抽出成功/失敗/スキップの pino 構造化ログと監視メトリクス公開 (メトリクスの公開は未実装。Requirement 8 の注記を参照)
+  - 抽出成功/失敗/スキップの pino 構造化ログと監視メトリクス公開 (メトリクスは GROWI 共通の OpenTelemetry の計測で公開する。Requirement 8 の注記を参照)
   - 監査ログへの記録 (設定の更新、個別再抽出)
   - `packages/attachment-text-extractor-client` の orval 生成パイプラインと OpenAPI drift 検知
 
@@ -209,7 +209,7 @@ GROWI の Elasticsearch 連携では Page の `path` / `body` / `comments` の�
 3. The apps/app shall 抽出失敗を `ExtractionFailureLog` コレクションに永続化し、90 日の TTL で自動失効させる
 4. The apps/app shall 失敗ログを `GET /_api/v3/admin/attachment-search/failures` で取得可能にする
 
-> AC 2 (件数とレイテンシの公開) は未実装である (tasks.md の 3.4)。いまあるのは、構造化ログ (AC 1) と ExtractionFailureLog (AC 3 / 4) だけである。
+> AC 2 は、GROWI 共通の OpenTelemetry の HTTP 計測で満たす。抽出サービスの呼び出しの件数と時間が、応答の状態コードごとに集計される。抽出サービスを呼ぶ前の失敗は含まれず、構造化ログ (AC 1) と ExtractionFailureLog (AC 3 / 4) で分かる。専用の計測を足さない理由は research.md 15 にある。
 
 ### Requirement 9: 既存機能との互換性 <!-- derived from umbrella R14.1, R14.4, R14.5 -->
 
