@@ -5,8 +5,11 @@ import Downshift, {
   type StateChangeOptions,
 } from 'downshift';
 import { useAtomValue } from 'jotai';
+import { useTranslation } from 'next-i18next';
 import { Modal, ModalBody } from 'reactstrap';
 
+import { toastError } from '~/client/util/toastr';
+import type { ISearchHistory } from '~/features/search/interfaces/search-history';
 import { toSearchHistoryKeyword } from '~/features/search/utils/search-history-keyword';
 import { useCurrentUser } from '~/states/global';
 import { useCurrentPagePath } from '~/states/page';
@@ -23,7 +26,11 @@ import {
   SEARCH_HISTORY_DISPLAY_LIMIT,
   useSWRxSearchHistories,
 } from '../stores/search-history';
-import { getSearchMethodMenuItemCount } from '../utils/search-menu-index';
+import {
+  getSearchMethodMenuItemCount,
+  nextHighlightedIndexAfterDelete,
+  resolveHighlightedHistory,
+} from '../utils/search-menu-index';
 import { SearchForm } from './SearchForm';
 import { SearchHelp } from './SearchHelp';
 import { SearchHistoryMenuItems } from './SearchHistoryMenuItems';
@@ -52,15 +59,46 @@ const SearchModalSubstance = (props: Props): JSX.Element => {
   );
   const { close: closeSearchModal } = useSearchModalActions();
   const router = useRouter();
+  const { t } = useTranslation('commons');
 
   // Mounted only while the modal is open, so each opening refetches the latest histories
-  const { data: searchHistories, error: searchHistoriesError } =
-    useSWRxSearchHistories(isSearchHistoryEnabled);
+  const {
+    data: searchHistories,
+    error: searchHistoriesError,
+    remove: removeSearchHistory,
+  } = useSWRxSearchHistories(isSearchHistoryEnabled);
   // SWR keeps the previous data when a revalidation fails, so the error must be checked too
   const visibleSearchHistories =
     searchInput.trim().length === 0 && searchHistoriesError == null
       ? (searchHistories ?? []).slice(0, SEARCH_HISTORY_DISPLAY_LIMIT)
       : [];
+  const searchHistoryStartIndex = getSearchMethodMenuItemCount(searchInput);
+  const searchHistoryCount = searchHistories?.length ?? 0;
+
+  // The single delete path, shared by the delete button and the Delete key
+  const handleDelete = (
+    history: ISearchHistory,
+    highlightedIndex: number | null,
+    setHighlightedIndex: (index: number | null) => void,
+  ) => {
+    const deletedPosition = visibleSearchHistories.findIndex(
+      (visible) => visible._id === history._id,
+    );
+    removeSearchHistory(history._id).catch(() => {
+      // The history coming back shifts the rows below it, so a kept highlight could let
+      // the Delete key delete a history the user did not choose (see research.md)
+      setHighlightedIndex(null);
+      toastError(t('search_history.delete_failed'));
+    });
+    setHighlightedIndex(
+      nextHighlightedIndexAfterDelete(
+        highlightedIndex,
+        searchHistoryStartIndex + deletedPosition,
+        searchHistoryStartIndex,
+        Math.min(searchHistoryCount - 1, SEARCH_HISTORY_DISPLAY_LIMIT),
+      ),
+    );
+  };
 
   const changeSearchTextHandler = useCallback((searchText: string) => {
     setSearchInput(searchText);
@@ -130,6 +168,7 @@ const SearchModalSubstance = (props: Props): JSX.Element => {
           getItemProps,
           getMenuProps,
           highlightedIndex,
+          setHighlightedIndex,
         }) => (
           <div {...getRootProps({}, { suppressRefError: true })}>
             <div className="text-muted d-flex justify-content-center align-items-center p-1">
@@ -141,6 +180,24 @@ const SearchModalSubstance = (props: Props): JSX.Element => {
                 onChange={changeSearchTextHandler}
                 onSubmit={submitHandler}
                 getInputProps={getInputProps}
+                onKeyDown={(e) => {
+                  if (e.key !== 'Delete') {
+                    return;
+                  }
+                  const history = resolveHighlightedHistory(
+                    highlightedIndex,
+                    searchHistoryStartIndex,
+                    visibleSearchHistories,
+                  );
+                  if (history == null) {
+                    return;
+                  }
+                  e.preventDefault();
+                  if (e.repeat) {
+                    return;
+                  }
+                  handleDelete(history, highlightedIndex, setHighlightedIndex);
+                }}
               />
               <button
                 type="button"
@@ -162,9 +219,12 @@ const SearchModalSubstance = (props: Props): JSX.Element => {
               />
               <SearchHistoryMenuItems
                 histories={visibleSearchHistories}
-                startIndex={getSearchMethodMenuItemCount(searchInput)}
+                startIndex={searchHistoryStartIndex}
                 activeIndex={highlightedIndex}
                 getItemProps={getItemProps}
+                onDelete={(history) =>
+                  handleDelete(history, highlightedIndex, setHighlightedIndex)
+                }
               />
               <SearchResultMenuItem
                 activeIndex={highlightedIndex}

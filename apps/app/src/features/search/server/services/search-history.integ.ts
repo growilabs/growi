@@ -9,6 +9,7 @@ import {
   listSearchHistories,
   recordSearchHistory,
   removeAllSearchHistoriesOfUser,
+  removeSearchHistory,
   SEARCH_HISTORY_RETENTION_LIMIT,
 } from './search-history';
 
@@ -260,6 +261,46 @@ describe('search-history service', () => {
 
     it('returns an empty list for a user without history', async () => {
       expect(await listSearchHistories(newUserId())).toEqual([]);
+    });
+  });
+
+  describe('removeSearchHistory', () => {
+    it("removes the user's own entry, which no longer appears in the list", async () => {
+      const userId = newUserId();
+      await seed(userId, ['a', 'b', 'c']);
+      const [, target] = await listSearchHistories(userId);
+
+      const removed = await removeSearchHistory(userId, target._id);
+
+      expect(removed).toBe(true);
+      expect((await listSearchHistories(userId)).map((h) => h.keyword)).toEqual(
+        ['a', 'c'],
+      );
+    });
+
+    it('reports not found for an id that does not exist and removes nothing', async () => {
+      const userId = newUserId();
+      await seed(userId, ['a']);
+
+      const removed = await removeSearchHistory(
+        userId,
+        new ObjectId().toString(),
+      );
+
+      expect(removed).toBe(false);
+      expect(await countOf(userId)).toBe(1);
+    });
+
+    it("reports not found for another user's id and keeps that entry", async () => {
+      const userId = newUserId();
+      const otherUserId = newUserId();
+      await seed(otherUserId, ['theirs']);
+      const [theirs] = await listSearchHistories(otherUserId);
+
+      const removed = await removeSearchHistory(userId, theirs._id);
+
+      expect(removed).toBe(false);
+      expect(await listSearchHistories(otherUserId)).toEqual([theirs]);
     });
   });
 

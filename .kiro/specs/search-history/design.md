@@ -33,7 +33,7 @@
 - 検索の実行そのもの（`useSetSearchKeyword`、`onSearchOverride` の中身、`/_search` での結果の取得）。本 spec は呼び出す側に立つだけで、挙動は変えない
 - 検索演算子（`prefix:` / `tag:` など）の解釈。履歴は文字列として保存し、そのまま再投入する
 - エクスポート（何もしないことで対象に含まれる。`IGNORED_COLLECTION_NAMES` は変更しない）
-- activity（監査ログ）への記録。検索 API が `ACTION_SEARCH_PAGE` を既に記録しているため、`addActivity` は付けない
+- activity（監査ログ）への記録。`addActivity` は付けない。POST は検索 API が `ACTION_SEARCH_PAGE` を既に記録しているため、DELETE は利用者本人の非公開な履歴だけを消し、共有されるコンテンツには触れないため
 - インポート（新規追加モード）で一意制約に違反した行の扱い（既存のインポートの仕組みに従い、取り込まれない）
 
 ### Allowed Dependencies
@@ -158,7 +158,9 @@ apps/app/src/features/search/
     │   └── search-history.spec.tsx
     ├── utils/
     │   ├── search-menu-index.ts       # [再検索] getSearchMethodMenuItemCount / 履歴のハイライト解決 / 削除後のハイライト
-    │   └── search-menu-index.spec.ts
+    │   ├── search-menu-index.spec.ts
+    │   ├── search-history-list.ts     # [削除] removeHistory / restoreHistory：一覧から 1 件を除く・失敗した 1 件を戻す
+    │   └── search-history-list.spec.ts
     └── components/
         ├── SearchHistoryMenuItems.tsx # [再検索・削除] 履歴セクション（項目と削除ボタン）
         ├── SearchHistoryMenuItems.spec.tsx
@@ -242,14 +244,15 @@ sequenceDiagram
 
     User->>Items: click delete button or press Delete
     Items->>Store: remove id
-    Store->>Store: optimistic data without id
+    Store->>Store: remove id from cache
     Store->>API: delete
     alt success
         API-->>Store: ok
     else failure
         API-->>Store: error
-        Store->>Store: rollback
+        Store->>Store: put back the item
         Store-->>Items: rejects
+        Items->>Items: clear highlight
         Items->>User: toastError
     end
 ```
@@ -312,10 +315,10 @@ sequenceDiagram
 | 9.4 | 保存時の形のまま記録し、繰り上げる | SearchModal, Service | `SearchItem.keyword` をそのまま記録 | 記録 |
 | 10.1 | 削除ボタンとアクセシブルなラベル | SearchHistoryMenuItems | `aria-label`（i18n） | — |
 | 10.2 | 確認なしで削除 | SearchHistoryMenuItems, Store | `remove(id)` | 削除 |
-| 10.3 | Delete キーで削除し、文字を入力しない | SearchModal, SearchForm, search-menu-index | `onKeyDown`, `preventDownshiftDefault` | 削除 |
+| 10.3 | Delete キーで削除し、文字を入力しない | SearchModal, SearchForm, search-menu-index | `onKeyDown` | 削除 |
 | 10.4 | 再検索せず、モーダルを開いたままにする | SearchHistoryMenuItems, SearchModal | `stopPropagation`, `preventDefault` | 削除 |
-| 10.5 | 応答を待たずに消し、以後も含めない | Store, Service | `optimisticData`, `DELETE /:id` | 削除 |
-| 10.6 | 失敗したら戻して知らせる | Store, SearchModal | `rollbackOnError`, `toastError` | 削除 |
+| 10.5 | 応答を待たずに消し、以後も含めない | Store, Service | `mutate`, `DELETE /:id` | 削除 |
+| 10.6 | 失敗したら戻して知らせる | Store, SearchModal | `restoreHistory`, `toastError` | 削除 |
 | 10.7 | 0 件になったら出さない | SearchHistoryMenuItems | 空なら何も描画しない | 削除 |
 | 11.1 | 削除は本人の履歴だけ | delete route, Service | `deleteMany({ id, userId })` | — |
 | 11.2 | 存在しない ID と他人の ID を同じ応答にする | delete route | 404 `search-history-not-found` | — |
@@ -372,7 +375,7 @@ export const toExactMatchKeyword: (input: string) => string;
 export type ISearchHistory = {
   _id: string;
   keyword: string;
-  lastSearchedAt: Date; // revived into a Date by the client's search-history API; the client relies on server-side ordering only
+  lastSearchedAt: Date; // revived into a Date by the client's search-history API; the client orders by it only to put back a history whose delete failed
 };
 
 export type RecordSearchHistoryRequestBody = { keyword: string };
@@ -440,7 +443,7 @@ export class InvalidSearchHistoryKeywordError extends Error {}
 **Responsibilities & Constraints**
 - 各ハンドラファクトリは、`(crowi: Crowi) => RequestHandler[]` を明示の戻り値型付きで export する（ESM の rule）。`index.ts` の `createSearchHistoryRouter(crowi): Router` が 3 つをまとめ、`apiv3/index.js` に 1 行で登録する。
 - ミドルウェアの順序: `accessTokenParser([scope], { acceptLegacy: true })` → `loginRequiredFactory(crowi, false)` → validator → `apiV3FormValidator` → handler。
-- `addActivity` は付けない（Boundary を参照）。POST と DELETE のハンドラには、その理由を指す 1 行のコメント（検索 API が `ACTION_SEARCH_PAGE` を記録済みで、詳細は本 spec の design.md）を置き、`activity-recording.md` に照らしたレビューで付け忘れと誤解されないようにする。読み取り専用ユーザーを除外するミドルウェアも付けない（ページの内容を変えない操作のため）。
+- `addActivity` は付けない（Boundary を参照）。POST と DELETE のハンドラには、それぞれの理由を指す 1 行のコメントを置く。POST の理由は、検索 API が `ACTION_SEARCH_PAGE` を記録済みであること。DELETE の理由は、利用者本人の非公開な履歴だけを消し、共有されるコンテンツには触れないこと。`activity-recording.md` に照らしたレビューで付け忘れと誤解されないようにする。読み取り専用ユーザーを除外するミドルウェアも付けない（ページの内容を変えない操作のため）。
 - 対象のユーザーは、常に `req.user._id` から決める。要求には userId を受け取る項目を設けない（5.2）。
 
 **Contracts**: API [x]
@@ -509,8 +512,8 @@ export type DownshiftItem = NavigateItem | SearchItem;
   - `type === 'search'` → `onSearch(item.keyword)`（= `searchHandler`）を呼び、モーダルを閉じる（9.2〜9.4）。
   - `type === 'navigate'` → `historyKeyword` があれば `recordSearch(historyKeyword)` を呼び、`router.push(url)` の後でモーダルを閉じる（既存どおり）。
 - 履歴セクション: `searchInput.trim() === ''` のときだけ、`SearchMethodMenuItem` と `SearchResultMenuItem` の間に `SearchHistoryMenuItems` を置き、`startIndex = getSearchMethodMenuItemCount(searchInput)`（空入力では 1）を渡す（8.2, 8.4）。空入力のときは `SearchResultMenuItem` が何も描画しないので、既存項目の index は変わらない。
-- `handleDelete(history)`: 削除ボタンと Delete キーの両方が使う、ただ 1 つの削除処理。`remove(history._id)` を呼び、同時に `nextHighlightedIndexAfterDelete(...)` の結果を Downshift の `setHighlightedIndex` に渡す（キーボードでハイライト中にボタンで消した場合も、ハイライトが範囲外に残らない）。`remove` の reject は `toastError(t('search_history.delete_failed'))` で知らせる（10.6）。モーダルは閉じない（10.4）。
-- Delete キー: `SearchForm` に `onKeyDown` を渡す。`e.key === 'Delete'` で、`resolveHighlightedHistory(highlightedIndex, startIndex, visibleHistories)` が項目を返すときだけ、`e.nativeEvent.preventDownshiftDefault = true` と `e.preventDefault()` を実行し、`handleDelete` を呼ぶ（10.3）。
+- `handleDelete(history, highlightedIndex, setHighlightedIndex)`: 削除ボタンと Delete キーの両方が使う、ただ 1 つの削除処理。ハイライトの値と設定関数は Downshift の render prop の中でしか得られないため、呼び出し側（render prop 内の削除ボタンと `onKeyDown`）が渡す。`remove(history._id)` を呼び、同時に `nextHighlightedIndexAfterDelete(...)` の結果を Downshift の `setHighlightedIndex` に渡す（キーボードでハイライト中にボタンで消した場合も、ハイライトが範囲外に残らない）。`remove` の reject は `toastError(t('search_history.delete_failed'))` で知らせ、ハイライトを外す（10.6。戻った履歴で行がずれ、Delete キーが選んでいない履歴を消さないように。research.md の削除の Decision を参照）。モーダルは閉じない（10.4）。
+- Delete キー: `SearchForm` に `onKeyDown` を渡す。`e.key === 'Delete'` で、`resolveHighlightedHistory(highlightedIndex, startIndex, visibleHistories)` が項目を返すときだけ、`e.preventDefault()` を実行し、`handleDelete` を呼ぶ（10.3）。
 
 #### recordSearchHistory（`client/services/record-search-history.ts`）
 
@@ -546,7 +549,7 @@ export const getSearchHistories: () => Promise<ISearchHistory[]>;
 export const SEARCH_HISTORY_DISPLAY_LIMIT = 10;
 
 type SearchHistoriesUtils = {
-  /** Optimistically removes the item; rolls back and rejects on failure. */
+  /** Removes the item at once; puts it back and rejects on failure. */
   remove(id: string): Promise<void>;
 };
 
@@ -557,7 +560,7 @@ export const useSWRxSearchHistories: (
 - キーは `isEnabled ? '/search-history' : null`。`isEnabled` は `SearchModal` の `isSearchHistoryEnabled`（ログインの有無と表示中のページから決めた値、8.6, 8.7）。
 - fetcher は `search-history-api` の `getSearchHistories()` を使い、keyword が Date に変換されない経路で一覧を受け取る。
 - `SearchModalSubstance` はモーダルを開くたびにマウントされる。SWR のオプションに `revalidateOnMount: true` を明示し、グローバルの SWR 設定に左右されずに、開いた時点の最新を取得する（8.3）。
-- `remove(id)` は `mutate(deleteFn, { optimisticData: (current) => (current ?? []).filter((h) => h._id !== id), rollbackOnError: true, populateCache: false, revalidate: false })` を使う（10.5, 10.6）。`optimisticData` は関数の形にし、呼び出し時点のキャッシュを基準にする（続けて削除したときに、前の削除が巻き戻らないように）。
+- `remove(id)` は、`mutate((current) => …, { revalidate: false })` で `removeHistory` により一覧からその 1 件を除き、その後で DELETE を送る。成功したら、応答を待つ間の取り直しで戻っていても消えるよう、もう一度 `removeHistory` で除く（10.5）。失敗したら `mutate` で `restoreHistory` により、その時点の一覧の、サーバと同じ並び（`lastSearchedAt` の新しい順、同じなら id の大きい順）になる位置にその 1 件だけを戻し、reject する（10.6）。`optimisticData` は使わない（理由は research.md の「楽観的な削除は普通の `mutate` で 1 件を除き、失敗したらその 1 件だけを戻す」を参照）。
 
 #### search-menu-index（`client/utils/search-menu-index.ts`）
 
@@ -574,16 +577,21 @@ export const resolveHighlightedHistory: (
 ) => ISearchHistory | null;
 
 /**
- * Keeps the same index, clamps to the last remaining history, or null when none remain.
+ * Keeps the highlight on the same history: the same index, one less when the deleted history
+ * (`deletedIndex`, a menu index) is above it, clamped to the last remaining history,
+ * or null when none remain.
  * `remainingCount` is the number of histories visible after the deletion,
  * i.e. `min(total - 1, SEARCH_HISTORY_DISPLAY_LIMIT)` (the 11th history moves up into view).
  */
 export const nextHighlightedIndexAfterDelete: (
-  highlightedIndex: number,
+  highlightedIndex: number | null,
+  deletedIndex: number,
   startIndex: number,
   remainingCount: number,
 ) => number | null;
 ```
+- `nextHighlightedIndexAfterDelete` は、ハイライトが無いときと、履歴より前の項目（検索方法項目）にあるときは、そのまま返す（履歴を消しても、それらの項目は残るため）。
+- 削除した履歴がハイライト中の履歴より上にあるときは、ハイライトを 1 つ上げる。これにより、マウスで上の履歴を消してもハイライトは同じ履歴に留まり、続く Enter や Delete が別の履歴に作用しない。
 - `SearchResultMenuItem` の起点 index も `getSearchMethodMenuItemCount(searchKeyword)` で求め、検索方法項目の数を 1 か所で持つ。
 
 #### SearchHistoryMenuItems（`client/components/SearchHistoryMenuItems.tsx`）
@@ -644,7 +652,7 @@ model searchhistories {
 ### Error Strategy
 - 記録: クライアントは失敗を握りつぶしてログに残すだけで、検索を止めない（6.1〜6.3）。サーバは、想定外の例外を `logger.error` に残して 500 を返す。ただし upsert の後の切り詰めの失敗は、`logger.error` に残すだけで、保存した行を返す。
 - 一覧: 取得に失敗したら履歴セクションを出さない（8.8）。トーストは出さない。
-- 削除: 楽観的に消した後、失敗したら SWR が巻き戻し、`toastError` で知らせる（10.6）。
+- 削除: 楽観的に消した後、失敗したらその 1 件を一覧に戻し、ハイライトを外して `toastError` で知らせる（10.6）。
 
 ### Error Categories and Responses
 - 400: POST の `keyword` が文字列でない、空、または 200 コードポイントを超える（`validation_failed`。共通の `apiV3FormValidator` が返す。サービスが防御的に投げる `InvalidSearchHistoryKeywordError` は `invalid-search-history-keyword` の 400 に変換するが、validator が先に弾くため通常は到達しない）。DELETE の `:id` が MongoId の形式でない。
@@ -688,8 +696,10 @@ model searchhistories {
   - 空入力で履歴が検索方法項目の下に出て、入力すると消える。既存項目の index は変わらない（8.1, 8.2, 8.4）。
   - 履歴を Enter で選ぶと `searchHandler` を通り、保存時の形のまま記録される（9.2〜9.4）。
   - Delete キーで、ハイライト中の履歴が消える。入力欄は空のまま、モーダルも開いたまま（10.3, 10.4）。
+  - 削除が失敗して履歴が戻った後、Delete キーで選んでいない履歴が消えない（10.3, 10.6）。
 - `SearchHistoryMenuItems.spec.tsx`: 削除ボタンのクリックで `onDelete` が呼ばれ、項目の選択は起きない。`aria-label` にキーワードが含まれる。空配列では何も描画しない（10.1, 10.2, 10.4, 8.5, 10.7）。
-- `stores/search-history.spec.tsx`: `remove` で即座に一覧から消える。API が失敗すると元に戻り、reject される（10.5, 10.6）。
+- `stores/search-history.spec.tsx`: `remove` で即座に一覧から消える。API が失敗すると元に戻り、reject される。削除の応答を待つ間に記録が届いても消した項目は戻らない。並行した削除の片方が失敗したら、その 1 件だけが戻る。両方が失敗しても、元の並びに戻る。削除の応答を待つ間に一覧が取り直されても、削除の成功後には消えている（10.5, 10.6）。
+- `utils/search-history-list.spec.ts`: 除いた項目を返す。`lastSearchedAt` の新しい順（同じなら id の大きい順）の位置に戻し、後から記録された履歴より下に置く。同じ `_id` が既にあれば重複させない。未取得の一覧はそのまま（10.5, 10.6）。
 
 ## Security Considerations
 - 認可は「ログイン必須」と「`req.user` の ID で必ず絞る」の 2 点で行う。データの規則（サービス）の側でも、`userId` を条件に含まない操作は作らない。
