@@ -130,6 +130,7 @@ Re-check this feature if any of the following change:
   re-extracted.
 - `PageQueryBuilder.addViewerCondition` / `addConditionToExcludeTrashed` / `generateGrantCondition`
   (and `Page.findByIdsAndViewer`) signatures or semantics.
+- `Page.isAccessiblePageByViewer` signature or semantics (the read endpoint's viewed-page gate).
 - The remark/rehype link-resolution plugins' resolution rules or `pagePath` injection.
 - `PageRedirect.retrievePageRedirectEndpoints` contract (it is a lookup over
   `retrievePageRedirectEndpointsBatch`, but its signature and return shape are unchanged).
@@ -990,8 +991,8 @@ finishes (4.2 requires completeness only after it). Why it is not a boot-time mi
   trashed and empty filters cannot (they are `$ne`). No wiki-wide total is counted: no state shows
   one, and with no `updatedAt` bound it would scan every page on every read. Only GET returns
   the not-included and not-indexed counts; the admin settings keep the last ones read until the next
-  GET. Start, Stop and Resume answer with the job document their own write returned, without
-  them: a count that failed or timed out after the write would turn a request that already took
+  GET, except what a completed run makes wrong (see "Progress/observability"). Start,
+  Stop and Resume answer with the job document their own write returned, without them: a count that failed or timed out after the write would turn a request that already took
   effect (and was audited, and claimed) into a 500, and the admin's retry would then be refused
   with 409. The not-included count is approximate and worded that way ("about"): pages edited after a run move out of the
   uncovered range, and a percent after a partial run can drift. **Which pages count:** the walk

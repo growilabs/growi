@@ -117,12 +117,14 @@ export interface BackfillNotIndexedCounts {
 export interface BacklinksBackfillState extends BacklinksBackfillJobState {
   /**
    * Pages the walk scans that a partial coverage does not include yet, counted on read; null
-   * unless coverage is `partial`.
+   * unless coverage is `partial`. The client's cached copy is also null after a run changes the
+   * partial coverage, until the next GET.
    */
   readonly notIncludedCount: number | null;
   /**
    * Skipped pages not indexed yet, the recorded entries not done, counted on read; null while
-   * no entry is recorded, 0s once every recorded one is done.
+   * no entry is recorded, 0s once every recorded one is done. The client's cached copy can be
+   * a lower bound after a run that skipped pages completes, until the next GET.
    */
   readonly notIndexed: BackfillNotIndexedCounts | null;
 }
