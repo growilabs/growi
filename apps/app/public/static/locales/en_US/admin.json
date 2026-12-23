@@ -358,6 +358,7 @@
       "progress": "Attachments: {{processed}} / {{total}} processed",
       "completed": "Attachments indexed: {{processed}} / {{total}}",
       "in_progress": "A rebuild is already in progress.",
+      "preparing_attachments": "Preparing to process attachments…",
       "failed": "Failed to rebuild attachments",
       "failed_with_reason": "Failed to rebuild attachments: {{reason}}"
     },

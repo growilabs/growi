@@ -357,6 +357,7 @@
       "progress": "添付ファイル: {{processed}} / {{total}} 件を処理済み",
       "completed": "添付ファイルのインデックスを作成しました: {{processed}} / {{total}} 件",
       "in_progress": "リビルドが進行中です",
+      "preparing_attachments": "添付ファイルの処理を準備しています",
       "failed": "添付ファイルのリビルドに失敗しました",
       "failed_with_reason": "添付ファイルのリビルドに失敗しました: {{reason}}"
     },

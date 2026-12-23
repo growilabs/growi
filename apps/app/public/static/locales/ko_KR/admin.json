@@ -358,6 +358,7 @@
       "progress": "첨부 파일: {{processed}} / {{total}}개 처리됨",
       "completed": "첨부 파일 인덱스 생성 완료: {{processed}} / {{total}}개",
       "in_progress": "재구축이 이미 진행 중입니다.",
+      "preparing_attachments": "첨부 파일 처리를 준비하는 중…",
       "failed": "첨부 파일 재구축에 실패했습니다",
       "failed_with_reason": "첨부 파일 재구축에 실패했습니다: {{reason}}"
     },

@@ -358,6 +358,7 @@
       "progress": "附件：已处理 {{processed}} / {{total}} 个",
       "completed": "附件索引已完成：{{processed}} / {{total}} 个",
       "in_progress": "重建正在进行中。",
+      "preparing_attachments": "正在准备处理附件…",
       "failed": "附件重建失败",
       "failed_with_reason": "附件重建失败：{{reason}}"
     },

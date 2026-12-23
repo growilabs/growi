@@ -356,6 +356,7 @@
       "progress": "Pièces jointes : {{processed}} / {{total}} traitées",
       "completed": "Pièces jointes indexées : {{processed}} / {{total}}",
       "in_progress": "Une reconstruction est déjà en cours.",
+      "preparing_attachments": "Préparation du traitement des pièces jointes…",
       "failed": "Échec de la reconstruction des pièces jointes",
       "failed_with_reason": "Échec de la reconstruction des pièces jointes : {{reason}}"
     },
