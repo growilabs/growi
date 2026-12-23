@@ -280,7 +280,7 @@
   - _Boundary: AttachmentRebuildOption_
   - _Depends: 1.4, 2.5_
 
-- [ ] 8.4 管理画面に設定・失敗・作り直しの選択を組み込む
+- [x] 8.4 管理画面に設定・失敗・作り直しの選択を組み込む
   - ページの索引の管理の後に「添付ファイル全文検索」の見出しと設定の区画を置き、設定の取得 API で機能が有効なときだけ失敗の区画を出す
   - 機能が有効なときだけ作り直しの操作の下に選択を出し、初期値を「含める」にする。含めるときは添付を含む作り直しを、含めないときは既存の作り直しを呼ぶ。押せるのは既存の条件を満たし、添付の作り直しが実行中でないときだけ
   - 使う部品と hook を feature module の入口から外に出す
@@ -353,3 +353,4 @@
 - 8.1: `useSWRxAttachmentSearchConfig().update` refetches in `finally` (also after a failed PUT) so a 409 can switch the section to read-only; SWR's bound `mutate()` does not reject, so the PUT error still reaches the caller. 8.4 must pass `rebuildSectionHref` and put the matching `id` on the rebuild row. For the final review: `SettingsForm` seeds its state from `config` once, so after the lock is lifted, or when cached data seeds the form and revalidation brings newer values, the form keeps the old values. For the simplify pass: `hasErrorCode` repeats `isRebuildInProgress` (use-attachment-rebuild), `isFeatureDisabled` (use-attachment-hits) and `codeOf` (reextract-result); the field errors lack `aria-invalid` / `aria-describedby`
 - 8.2: On `/admin/search` the top-level sections are `<h3>` (ElasticsearchManagementPage), so AttachmentExtractionFailures renders its own `failures.title` as `<h4>`; 8.4 adds only the parent 「添付ファイル全文検索」 `<h3>` and no second heading for this section (AttachmentSearchSettings renders none). For the simplify pass: the loading/error block is duplicated with AttachmentSearchSettings
 - 8.3: `rebuild.in_progress` reads "already in progress" in en/fr/ko and is the 409 / `busyElsewhere` text, so the moment between `pageFinished` and the first progress event uses its own key `rebuild.preparing_attachments`. 8.4 must use `rebuild.requested` (the argument to `start()`) and `attachment_full_text_search.title` (the section heading); they are the only unused keys under `attachment_full_text_search`. The attachment progress bar looks different from the page-phase `LabeledProgressBar` above it; check it in 8.4's browser check
+- 8.4: The attachment block on `/admin/search` is last because it grows after loading and would push `#audit-log-index-management` below the fold (the page scrolls to the hash once, on mount). `useIndexManagement.onProgress` resets `isRebuildingCompleted`, because the include-attachments path calls `useAttachmentRebuild().start` and never `rebuildIndices`. Not done: the immediate status refresh after the include-attachments PUT (the status table refreshes on `FinishAddPage`). Unverified in the browser: the attachment progress bar during a real rebuild (9.x E2E covers a full rebuild)

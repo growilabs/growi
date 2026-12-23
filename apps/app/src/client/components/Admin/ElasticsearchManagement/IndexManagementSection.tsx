@@ -32,6 +32,8 @@ type NormalizeSectionProps = {
 };
 
 type RebuildSectionProps = {
+  // Anchor for links that jump to the rebuild controls
+  id?: string;
   label: string;
   buttonLabel: string;
   descriptionLines: string[];
@@ -101,7 +103,7 @@ export const IndexManagementSection = (props: Props): JSX.Element => {
 
       <hr />
 
-      <div className="row">
+      <div id={rebuild.id} className="row">
         <div className="col-md-3 col-form-label text-start text-md-end">
           {rebuild.label}
         </div>

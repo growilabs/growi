@@ -1,3 +1,6 @@
+export { AttachmentExtractionFailures } from './components/Admin/AttachmentExtractionFailures';
+export { AttachmentRebuildOption } from './components/Admin/AttachmentRebuildOption';
+export { AttachmentSearchSettings } from './components/Admin/AttachmentSearchSettings';
 export { ReextractButton } from './components/PageAttachment/ReextractButton';
 export { AttachmentHitsModal } from './components/SearchPage/AttachmentHitsModal';
 export { AttachmentMatchButton } from './components/SearchPage/AttachmentMatchButton';
@@ -5,7 +8,9 @@ export { AttachmentPreviewTabs } from './components/SearchPage/AttachmentPreview
 export { AttachmentResultList } from './components/SearchPage/AttachmentResultList';
 export { SearchTargetDropdown } from './components/SearchPage/SearchTargetDropdown';
 export { refreshAttachmentHits } from './hooks/use-attachment-hits';
+export { useAttachmentRebuild } from './hooks/use-attachment-rebuild';
 export { useSWRINFxAttachmentSearch } from './hooks/use-swrinf-attachment-search';
+export { useSWRxAttachmentSearchConfig } from './hooks/use-swrx-attachment-search-config';
 export type { AttachmentHitsContext, SearchTarget } from './interfaces';
 export { attachmentHitsModalAtom } from './states/attachment-hits-modal';
 export { attachmentPreviewFocusAtom } from './states/attachment-preview-focus';

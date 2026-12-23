@@ -1,12 +1,28 @@
+import { useState } from 'react';
 import { useTranslation } from 'next-i18next';
 
+import {
+  AttachmentRebuildOption,
+  useAttachmentRebuild,
+  useSWRxAttachmentSearchConfig,
+} from '~/features/search-attachments/client';
 import { SocketEventName } from '~/interfaces/websocket';
 
 import { useIndexManagement } from '../hooks/useIndexManagement';
 import { IndexManagementSection } from './IndexManagementSection';
 
+export const PAGE_INDEX_REBUILD_SECTION_ID = 'page-index-rebuild';
+
 const ElasticsearchManagement = (): JSX.Element => {
   const { t } = useTranslation('admin');
+
+  const { data: attachmentSearchConfig } = useSWRxAttachmentSearchConfig();
+  const isAttachmentSearchEnabled =
+    attachmentSearchConfig?.isAttachmentFullTextSearchEnabled === true;
+  // Both rebuild hooks stay mounted whatever the choice: the attachment one
+  // must see progress of a rebuild started elsewhere.
+  const attachmentRebuild = useAttachmentRebuild();
+  const [includeAttachments, setIncludeAttachments] = useState(true);
 
   const {
     isInitialized,
@@ -38,6 +54,19 @@ const ElasticsearchManagement = (): JSX.Element => {
     ),
   });
 
+  const isRebuildButtonEnabled =
+    isRebuildEnabled && !attachmentRebuild.isRunning;
+
+  const requestRebuild = () => {
+    // The option is hidden while the feature is disabled, so its default must not apply then
+    if (isAttachmentSearchEnabled && includeAttachments) {
+      return attachmentRebuild.start(
+        t('attachment_full_text_search.rebuild.requested'),
+      );
+    }
+    return rebuildIndices(t('page_data_index_management.rebuild_requested'));
+  };
+
   return (
     <IndexManagementSection
       statusTable={{
@@ -65,6 +94,7 @@ const ElasticsearchManagement = (): JSX.Element => {
           normalizeIndices(t('page_data_index_management.normalize_success')),
       }}
       rebuild={{
+        id: PAGE_INDEX_REBUILD_SECTION_ID,
         label: t('page_data_index_management.rebuild'),
         buttonLabel: t('page_data_index_management.rebuild_button'),
         descriptionLines: [
@@ -77,14 +107,23 @@ const ElasticsearchManagement = (): JSX.Element => {
         progressHeaderCompleted: t(
           'page_data_index_management.rebuild_progress_completed',
         ),
-        isEnabled: isRebuildEnabled,
+        isEnabled: isRebuildButtonEnabled,
         isProcessing: isRebuildingProcessing,
         isCompleted: isRebuildingCompleted,
         currentCount: rebuildCurrent,
         totalCount: rebuildTotal,
-        onRequested: () =>
-          rebuildIndices(t('page_data_index_management.rebuild_requested')),
+        onRequested: requestRebuild,
       }}
+      extraContent={
+        isAttachmentSearchEnabled && (
+          <AttachmentRebuildOption
+            includeAttachments={includeAttachments}
+            onChange={setIncludeAttachments}
+            disabled={!isRebuildButtonEnabled}
+            state={attachmentRebuild.state}
+          />
+        )
+      }
     />
   );
 };

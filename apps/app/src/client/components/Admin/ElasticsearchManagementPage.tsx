@@ -1,11 +1,20 @@
 import { type JSX, useEffect } from 'react';
 import { useTranslation } from 'next-i18next';
 
+import {
+  AttachmentExtractionFailures,
+  AttachmentSearchSettings,
+  useSWRxAttachmentSearchConfig,
+} from '~/features/search-attachments/client';
+
 import { AuditLogIndexManagement } from './AuditLogIndexManagement';
-import ElasticsearchManagement from './ElasticsearchManagement/ElasticsearchManagement';
+import ElasticsearchManagement, {
+  PAGE_INDEX_REBUILD_SECTION_ID,
+} from './ElasticsearchManagement/ElasticsearchManagement';
 
 export const ElasticsearchManagementPage = (): JSX.Element => {
   const { t } = useTranslation('admin');
+  const { data: attachmentSearchConfig } = useSWRxAttachmentSearchConfig();
 
   // next/dynamic({ ssr: false }) means Next's own one-shot hash-scroll runs
   // before this mounts, so we scroll to the URL hash ourselves.
@@ -29,6 +38,17 @@ export const ElasticsearchManagementPage = (): JSX.Element => {
         {t('audit_log_index_management.audit_log_index_management')}
       </h3>
       <AuditLogIndexManagement />
+
+      <hr className="my-5" />
+
+      {/* Last on purpose: it grows after mount and would push the hash targets above out of view */}
+      <h3 className="mb-4">{t('attachment_full_text_search.title')}</h3>
+      <AttachmentSearchSettings
+        rebuildSectionHref={`#${PAGE_INDEX_REBUILD_SECTION_ID}`}
+      />
+      {attachmentSearchConfig?.isAttachmentFullTextSearchEnabled === true && (
+        <AttachmentExtractionFailures />
+      )}
     </div>
   );
 };

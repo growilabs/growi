@@ -250,7 +250,7 @@ apps/app/src/features/search-attachments/client/
         └── *.spec.tsx
 ```
 
-`index.ts` が外に出すのは、ページ単位の画面が使う部品・hook・純粋関数・型だけである (`SearchTargetDropdown`、`AttachmentMatchButton`、`AttachmentPreviewTabs`、`AttachmentHitsModal`、`AttachmentResultList`、`useSWRINFxAttachmentSearch`、`refreshAttachmentHits`、`groupPageIdsForAttachmentHits`、`mergeInfiniteAttachmentSearchResult`、`attachmentPreviewFocusAtom`、`attachmentHitsModalAtom` (検索が変わったときに `SearchPage` が null に戻すため)、`getAttachmentSearchInfiniteKey` (選んでいない側のキャッシュを `SearchPage` が消すため)、`ReextractButton`、`AttachmentSearchSettings`、`AttachmentExtractionFailures`、`AttachmentRebuildOption`、`useAttachmentRebuild`、型 `SearchTarget` / `AttachmentHitsContext`)。
+`index.ts` が外に出すのは、ページ単位の画面が使う部品・hook・純粋関数・型だけである (`SearchTargetDropdown`、`AttachmentMatchButton`、`AttachmentPreviewTabs`、`AttachmentHitsModal`、`AttachmentResultList`、`useSWRINFxAttachmentSearch`、`refreshAttachmentHits`、`groupPageIdsForAttachmentHits`、`mergeInfiniteAttachmentSearchResult`、`attachmentPreviewFocusAtom`、`attachmentHitsModalAtom` (検索が変わったときに `SearchPage` が null に戻すため)、`getAttachmentSearchInfiniteKey` (選んでいない側のキャッシュを `SearchPage` が消すため)、`useSWRxAttachmentSearchConfig` (管理画面が機能の有効を同じキーで読むため)、`ReextractButton`、`AttachmentSearchSettings`、`AttachmentExtractionFailures`、`AttachmentRebuildOption`、`useAttachmentRebuild`、型 `SearchTarget` / `AttachmentHitsContext`)。
 
 ### Modified Files
 
@@ -273,7 +273,7 @@ apps/app/src/features/search-attachments/client/
 - `packages/ui/src/components/Attachment.tsx` — optional な `additionalActions?: ReactNode` を、ダウンロードと削除の前に出す (`@growi/ui` は公開パッケージではないので changeset は要らない)
 - `apps/app/src/client/components/PageAttachment/PageAttachmentList.tsx`、`apps/app/src/client/components/PageAccessoriesModal/PageAttachment.tsx` — 機能が有効で、ログイン済みかつ読み取り専用でない利用者のとき、各行に `ReextractButton` を渡す
 - `apps/app/src/client/components/Admin/ElasticsearchManagement/ElasticsearchManagement.tsx` — 設定の取得 API で機能が有効なら `extraContent` に `AttachmentRebuildOption` を出し、作り直しの操作を「添付も対象にする」の選択で切り替える
-- `apps/app/src/client/components/Admin/ElasticsearchManagementPage.tsx` — ページの索引の管理の後に「添付ファイル全文検索」の見出しと `AttachmentSearchSettings` / `AttachmentExtractionFailures` を出す
+- `apps/app/src/client/components/Admin/ElasticsearchManagementPage.tsx` — ページの索引の管理と監査ログの索引の管理の後に (取得の後に高さが変わる区画を、`#audit-log-index-management` への移動先より上に置かないため)「添付ファイル全文検索」の見出しと `AttachmentSearchSettings` / `AttachmentExtractionFailures` を出す
 - `apps/app/public/static/locales/{en_US,ja_JP,fr_FR,ko_KR,zh_CN}/translation.json` — 検索結果画面と再抽出の文言 (`search_result.attachment_search.*`、`attachment_reextract.*`)
 - `apps/app/public/static/locales/{en_US,ja_JP,fr_FR,ko_KR,zh_CN}/admin.json` — 管理画面の文言 (`attachment_full_text_search.*`)
 

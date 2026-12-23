@@ -108,6 +108,8 @@ export const useIndexManagement = ({
     if (socket == null) return;
 
     const onProgress = (data: { totalCount: number; count: number }) => {
+      // Progress may come from a rebuild not started through rebuildIndices
+      setIsRebuildingCompleted(false);
       setIsRebuildingProcessing(true);
       setRebuildTotal(data.totalCount);
       setRebuildCurrent(data.count);

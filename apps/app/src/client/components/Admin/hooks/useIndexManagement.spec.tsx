@@ -252,6 +252,25 @@ describe('useIndexManagement', () => {
       expect(mockToastError).toHaveBeenCalledWith(expect.any(Error));
     });
 
+    it('clears the completed state when progress of a later rebuild arrives, whoever started it', async () => {
+      const handlers = setupSocket();
+      const { result } = renderHook(() => useIndexManagement(defaultOptions), {
+        wrapper,
+      });
+      await waitFor(() => expect(result.current.isInitialized).toBe(true));
+      await act(async () => {
+        await handlers['FinishAddAuditlog']?.({ totalCount: 10, count: 10 });
+      });
+      expect(result.current.isRebuildingCompleted).toBe(true);
+
+      act(() => {
+        handlers['AddAuditlogProgress']?.({ totalCount: 10, count: 1 });
+      });
+
+      expect(result.current.isRebuildingCompleted).toBe(false);
+      expect(result.current.isRebuildingProcessing).toBe(true);
+    });
+
     it('keeps isRebuildingProcessing on socket disconnect, since the rebuild continues server-side', async () => {
       const handlers = setupSocket();
       const { result } = renderHook(() => useIndexManagement(defaultOptions), {

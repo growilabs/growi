@@ -12,6 +12,13 @@ vi.mock('./AuditLogIndexManagement', () => ({
 
 vi.mock('./ElasticsearchManagement/ElasticsearchManagement', () => ({
   default: () => <div data-testid="page-data-section" />,
+  PAGE_INDEX_REBUILD_SECTION_ID: 'page-index-rebuild',
+}));
+
+vi.mock('~/features/search-attachments/client', () => ({
+  AttachmentSearchSettings: () => null,
+  AttachmentExtractionFailures: () => null,
+  useSWRxAttachmentSearchConfig: () => ({ data: undefined }),
 }));
 
 describe('ElasticsearchManagementPage', () => {
