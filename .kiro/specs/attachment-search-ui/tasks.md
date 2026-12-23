@@ -72,7 +72,7 @@
   - _Requirements: 6.2, 6.4, 6.5_
   - _Boundary: attachment-rebuild-state_
 
-- [ ] 2.6 (P) 管理画面の設定の欄の検証、送る内容、案内の判定を作る
+- [x] 2.6 (P) 管理画面の設定の欄の検証、送る内容、案内の判定を作る
   - URI は空か http/https の URL、時間切れは 1000〜600000 の整数、大きさの上限は 1〜524288000 の整数であることを確かめる
   - トークンの入力欄が空なら送る内容にトークンを入れず、URI が空なら null を送る
   - 保存の前後の設定を比べ、機能が無効から有効に変わったときだけ作り直しの案内を出すと判定する (URI とトークンのどちらを後に保存しても出る)
@@ -333,3 +333,4 @@
 - 1.4: When building `attachment_reextract.outcome.${kind}` from a variable typed as the outcome kind, narrow the type to exclude `success`, or i18next-cli may count `outcome.success` as missing (confirm in 9.5)
 - 2.3: In "添付ファイルのみ", `isEmpty` can be true while `isReachingEnd` is false (a chunk whose items were all dropped server-side but `hitsCount === limit`). When wiring it into SearchPageBase / InfiniteScroll (6.2), keep requesting the next chunk while `!isReachingEnd`; do not show the final "no results" state until it is the end
 - 2.5: `isAttachmentRebuildRunning(state)` in `utils/attachment-rebuild-state.ts` is the pure form of the hook's `isRunning` (3.5 should use it). `pageFinished` enters `attachmentPhase` with `count: 0, totalCount: 0` until the first progress event; the progress display (8.3) should not show "0 / 0" for that moment. The PUT response is always sent before any rebuild socket event (search.js rebuild branch), so dropping events in `requested` is safe
+- 2.6: `buildConfigUpdate` assumes `validateConfigForm` reported no errors (invalid numbers become NaN or 0); AttachmentSearchSettings (8.1) must keep save disabled while there are errors. The server rejects tokens over 1024 characters with a plain 400 (no client check, per design)
