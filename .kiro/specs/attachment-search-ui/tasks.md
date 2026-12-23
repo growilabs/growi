@@ -247,7 +247,7 @@
   - _Boundary: ReextractButton_
   - _Depends: 1.4, 3.3_
 
-- [ ] 7.2 添付ファイル一覧に再抽出ボタンを組み込む
+- [x] 7.2 添付ファイル一覧に再抽出ボタンを組み込む
   - 添付ファイル一覧の部品に、各行の追加の操作を外から受け取る口を足し、行の部品の追加の操作の口へ渡す (この部品は feature module を読み込まない)
   - 添付ファイル一覧を組み立てる画面は、機能が有効で、ログイン済みかつ読み取り専用でない利用者のときだけ、その口に再抽出ボタンを渡す。再抽出ボタンを feature module の入口から外に出す
   - 機能が無効・ゲスト・読み取り専用ではボタンが出ず、そのほかでは各行に出ることをテストで確かめる
@@ -349,3 +349,4 @@
 - 6.1: For 6.2: reset `attachmentPreviewFocusAtom` and `attachmentHitsModalAtom` on every `resetKey` change (design §SearchPage), not only on the switch to/from 「添付ファイルのみ」; today a page that stays first after a new keyword in 「すべて」 can reopen on the attachments tab. SearchPage repeats the page-search hook's normalization when building `attachmentQuery`; add a spec case with `includeTrashPages: true` so the two terms stay tied. The filter chips are serialized into `keyword`, so `filters` is always `EMPTY_FILTER_STATE`
 - 6.2: SWR's filtered `mutate(filter)` skips `$inf$`/`$sub$` keys, so clearing an inactive `useSWRInfinite` search also needs `mutate(unstable_serialize(getKey), undefined)` (default revalidate drops the FETCH dedupe marker). Tests for cache invalidation must run with the default `dedupingInterval`; `0` hid this. Simplify pass: `ATTACHMENT_SEARCH_MAX_CHUNK_SIZE = 200` in SearchPage duplicates the server's `FACET_SEARCH_MAX_LIMIT` (move to a shared isomorphic constant); with an empty keyword the `$inf$` clear writes an unused `'$inf$'` entry (guard on a non-empty keyword)
 - 7.1: While processing, ReextractButton shows a spinner plus the `processing` text (idle: icon only), so 7.2 should check in the browser that the row's download/delete buttons do not jump. For the simplify pass: the spec's `failedKinds` / `errorCodes` lists are not compiler-checked for completeness (an exhaustive `Record<..., true>` would force coverage)
+- 7.2: Still unverified in a browser: whether the attachment row shifts while ReextractButton shows its spinner and processing text (check at final validation). `PageAttachmentList.spec` stubs `@growi/ui` `Attachment`, so its cases check prop wiring; the end-to-end contract is in `PageAttachment.spec` (real `Attachment`)

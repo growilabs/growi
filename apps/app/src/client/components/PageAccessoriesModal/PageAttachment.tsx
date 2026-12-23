@@ -1,9 +1,12 @@
 import React, { type JSX, useCallback, useMemo, useState } from 'react';
 import type { IAttachmentHasId } from '@growi/core';
 import { LoadingSpinner } from '@growi/ui/dist/components';
+import { useAtomValue } from 'jotai';
 
+import { ReextractButton } from '~/features/search-attachments/client';
 import { useIsGuestUser, useIsReadOnlyUser } from '~/states/context';
 import { useCurrentPageData, useCurrentPageId } from '~/states/page';
+import { isAttachmentFullTextSearchEnabledAtom } from '~/states/server-configurations';
 import { useDeleteAttachmentModalActions } from '~/states/ui/modal/delete-attachment';
 import { useSWRxAttachments } from '~/stores/attachment';
 
@@ -23,6 +26,10 @@ const PageAttachment = (): JSX.Element => {
   const isReadOnlyUser = useIsReadOnlyUser();
 
   const isPageAttachmentDisabled = !!isGuestUser || !!isReadOnlyUser;
+  const isAttachmentSearchEnabled = useAtomValue(
+    isAttachmentFullTextSearchEnabledAtom,
+  );
+  const canReextract = isAttachmentSearchEnabled && !isPageAttachmentDisabled;
 
   // States
   const [pageNumber, setPageNumber] = useState(1);
@@ -63,6 +70,13 @@ const PageAttachment = (): JSX.Element => {
     [openDeleteAttachmentModal, remove],
   );
 
+  const renderReextractButton = useCallback(
+    (attachment: IAttachmentHasId) => (
+      <ReextractButton attachmentId={attachment._id} />
+    ),
+    [],
+  );
+
   // Renderers
   const renderPageAttachmentList = useCallback(() => {
     if (dataAttachments == null || inUseAttachmentsMap == null) {
@@ -79,6 +93,9 @@ const PageAttachment = (): JSX.Element => {
         inUse={inUseAttachmentsMap}
         onAttachmentDeleteClicked={onAttachmentDeleteClicked}
         isUserLoggedIn={!isPageAttachmentDisabled}
+        renderAdditionalActions={
+          canReextract ? renderReextractButton : undefined
+        }
       />
     );
   }, [
@@ -86,6 +103,8 @@ const PageAttachment = (): JSX.Element => {
     inUseAttachmentsMap,
     isPageAttachmentDisabled,
     onAttachmentDeleteClicked,
+    canReextract,
+    renderReextractButton,
   ]);
 
   const renderPaginationWrapper = useCallback(() => {

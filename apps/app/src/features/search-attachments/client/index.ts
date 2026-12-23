@@ -1,3 +1,4 @@
+export { ReextractButton } from './components/PageAttachment/ReextractButton';
 export { AttachmentHitsModal } from './components/SearchPage/AttachmentHitsModal';
 export { AttachmentMatchButton } from './components/SearchPage/AttachmentMatchButton';
 export { AttachmentPreviewTabs } from './components/SearchPage/AttachmentPreviewTabs';
