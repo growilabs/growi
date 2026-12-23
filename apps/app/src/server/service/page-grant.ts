@@ -2,6 +2,7 @@ import type { IPage, IUser, IUserHasId } from '@growi/core';
 import {
   GroupType,
   getIdForRef,
+  getIdStringForRef,
   type IGrantedGroup,
   PageGrant,
 } from '@growi/core';
@@ -1222,7 +1223,13 @@ class PageGrantService implements IPageGrantService {
     if (page.grant === PageGrant.GRANT_RESTRICTED && allowAnyoneWithTheLink)
       return true;
     if (page.grant === PageGrant.GRANT_OWNER)
-      return page.grantedUsers?.includes(user._id.toString()) ?? false;
+      // A lean page holds raw ObjectIds, which never equal a string.
+      return (
+        page.grantedUsers?.some(
+          (ref) =>
+            ref != null && getIdStringForRef(ref) === user._id.toString(),
+        ) ?? false
+      );
     if (page.grant === PageGrant.GRANT_USER_GROUP)
       return (
         this.getUserRelatedGrantedGroupsSyncronously(userRelatedGroups, page)
