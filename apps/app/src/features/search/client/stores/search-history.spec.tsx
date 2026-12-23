@@ -14,10 +14,14 @@ import { recordSearchHistory } from '../services/record-search-history';
 import { useSWRxSearchHistories } from './search-history';
 import { SEARCH_HISTORIES_CACHE_KEY } from './search-history-cache-key';
 
-const history = (_id: string, keyword: string): ISearchHistory => ({
+const history = (
+  _id: string,
+  keyword: string,
+  lastSearchedAt = '2026-10-30T00:00:00.000Z',
+): ISearchHistory => ({
   _id,
   keyword,
-  lastSearchedAt: new Date('2026-10-30T00:00:00.000Z'),
+  lastSearchedAt: new Date(lastSearchedAt),
 });
 
 // Stub only the transport so the hook goes through the real search-history API module
@@ -186,10 +190,11 @@ describe('useSWRxSearchHistories', () => {
       return rendered;
     };
 
+    // Newest first, as the server lists them
     const list = [
-      history('a', 'alpha'),
-      history('b', 'beta'),
-      history('c', 'gamma'),
+      history('a', 'alpha', '2026-10-30T03:00:00.000Z'),
+      history('b', 'beta', '2026-10-30T02:00:00.000Z'),
+      history('c', 'gamma', '2026-10-30T01:00:00.000Z'),
     ];
 
     it('removes the item from the list before the server responds', async () => {
@@ -256,7 +261,11 @@ describe('useSWRxSearchHistories', () => {
 
     it('keeps the item removed when a recorded search lands while its delete is in flight', async () => {
       const pending = deferred();
-      respond(list, history('d', 'delta'), () => pending.promise);
+      respond(
+        list,
+        history('d', 'delta', '2026-10-30T04:00:00.000Z'),
+        () => pending.promise,
+      );
       const { result } = await renderLoaded(list);
 
       const removing = result.current.remove('b');
@@ -307,6 +316,45 @@ describe('useSWRxSearchHistories', () => {
       await removingB;
 
       expect(ids(result.current.data)).toEqual(['a', 'c']);
+    });
+
+    it('puts both items back in their order when two deletes fail one after the other', async () => {
+      const pendingA = deferred();
+      const pendingB = deferred();
+      respond(list, undefined, (id) =>
+        id === 'a' ? pendingA.promise : pendingB.promise,
+      );
+      const { result } = await renderLoaded(list);
+
+      const removingA = result.current.remove('a');
+      const removingB = result.current.remove('b');
+      await waitFor(() => expect(ids(result.current.data)).toEqual(['c']));
+      pendingA.reject(new Error('delete failed'));
+      await expect(removingA).rejects.toBeDefined();
+      pendingB.reject(new Error('delete failed'));
+      await expect(removingB).rejects.toBeDefined();
+
+      expect(ids(result.current.data)).toEqual(['a', 'b', 'c']);
+    });
+
+    it('puts a failed item back below a search recorded while its delete was in flight', async () => {
+      const pending = deferred();
+      respond(
+        list,
+        history('d', 'delta', '2026-10-30T04:00:00.000Z'),
+        () => pending.promise,
+      );
+      const { result } = await renderLoaded(list);
+
+      const removing = result.current.remove('b');
+      recordSearchHistory('delta');
+      await waitFor(() =>
+        expect(ids(result.current.data)).toEqual(['d', 'a', 'c']),
+      );
+      pending.reject(new Error('delete failed'));
+      await expect(removing).rejects.toBeDefined();
+
+      expect(ids(result.current.data)).toEqual(['d', 'a', 'b', 'c']);
     });
 
     it('keeps an earlier completed delete when removing another item', async () => {

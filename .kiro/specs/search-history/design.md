@@ -375,7 +375,7 @@ export const toExactMatchKeyword: (input: string) => string;
 export type ISearchHistory = {
   _id: string;
   keyword: string;
-  lastSearchedAt: Date; // revived into a Date by the client's search-history API; the client relies on server-side ordering only
+  lastSearchedAt: Date; // revived into a Date by the client's search-history API; the client orders by it only to put back a history whose delete failed
 };
 
 export type RecordSearchHistoryRequestBody = { keyword: string };
@@ -560,7 +560,7 @@ export const useSWRxSearchHistories: (
 - キーは `isEnabled ? '/search-history' : null`。`isEnabled` は `SearchModal` の `isSearchHistoryEnabled`（ログインの有無と表示中のページから決めた値、8.6, 8.7）。
 - fetcher は `search-history-api` の `getSearchHistories()` を使い、keyword が Date に変換されない経路で一覧を受け取る。
 - `SearchModalSubstance` はモーダルを開くたびにマウントされる。SWR のオプションに `revalidateOnMount: true` を明示し、グローバルの SWR 設定に左右されずに、開いた時点の最新を取得する（8.3）。
-- `remove(id)` は、`mutate((current) => …, { revalidate: false })` で `removeHistory` により一覧からその 1 件を除き、その後で DELETE を送る（10.5）。失敗したら `mutate` で `restoreHistory` により、その時点の一覧の元の位置にその 1 件だけを戻し、reject する（10.6）。`optimisticData` は使わない（理由は research.md の「楽観的な削除は普通の `mutate` で 1 件を除き、失敗したらその 1 件だけを戻す」を参照）。
+- `remove(id)` は、`mutate((current) => …, { revalidate: false })` で `removeHistory` により一覧からその 1 件を除き、その後で DELETE を送る（10.5）。失敗したら `mutate` で `restoreHistory` により、その時点の一覧の、サーバと同じ並び（`lastSearchedAt` の新しい順、同じなら id の大きい順）になる位置にその 1 件だけを戻し、reject する（10.6）。`optimisticData` は使わない（理由は research.md の「楽観的な削除は普通の `mutate` で 1 件を除き、失敗したらその 1 件だけを戻す」を参照）。
 
 #### search-menu-index（`client/utils/search-menu-index.ts`）
 
@@ -698,8 +698,8 @@ model searchhistories {
   - Delete キーで、ハイライト中の履歴が消える。入力欄は空のまま、モーダルも開いたまま（10.3, 10.4）。
   - 削除が失敗して履歴が戻った後、Delete キーで選んでいない履歴が消えない（10.3, 10.6）。
 - `SearchHistoryMenuItems.spec.tsx`: 削除ボタンのクリックで `onDelete` が呼ばれ、項目の選択は起きない。`aria-label` にキーワードが含まれる。空配列では何も描画しない（10.1, 10.2, 10.4, 8.5, 10.7）。
-- `stores/search-history.spec.tsx`: `remove` で即座に一覧から消える。API が失敗すると元に戻り、reject される。削除の応答を待つ間に記録が届いても消した項目は戻らない。並行した削除の片方が失敗したら、その 1 件だけが戻る（10.5, 10.6）。
-- `utils/search-history-list.spec.ts`: 除いた項目と位置を返す。元の位置に戻し、一覧が短くなっていれば末尾に置く。同じ `_id` が既にあれば重複させない。未取得の一覧はそのまま（10.5, 10.6）。
+- `stores/search-history.spec.tsx`: `remove` で即座に一覧から消える。API が失敗すると元に戻り、reject される。削除の応答を待つ間に記録が届いても消した項目は戻らない。並行した削除の片方が失敗したら、その 1 件だけが戻る。両方が失敗しても、元の並びに戻る（10.5, 10.6）。
+- `utils/search-history-list.spec.ts`: 除いた項目を返す。`lastSearchedAt` の新しい順（同じなら id の大きい順）の位置に戻し、後から記録された履歴より下に置く。同じ `_id` が既にあれば重複させない。未取得の一覧はそのまま（10.5, 10.6）。
 
 ## Security Considerations
 - 認可は「ログイン必須」と「`req.user` の ID で必ず絞る」の 2 点で行う。データの規則（サービス）の側でも、`userId` を条件に含まない操作は作らない。

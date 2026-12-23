@@ -6,11 +6,7 @@ import { apiv3Delete } from '~/client/util/apiv3-client';
 import type { ISearchHistory } from '~/features/search/interfaces/search-history';
 
 import { getSearchHistories } from '../services/search-history-api';
-import {
-  type RemovedHistory,
-  removeHistory,
-  restoreHistory,
-} from '../utils/search-history-list';
+import { removeHistory, restoreHistory } from '../utils/search-history-list';
 import { SEARCH_HISTORIES_CACHE_KEY } from './search-history-cache-key';
 
 export const SEARCH_HISTORY_DISPLAY_LIMIT = 10;
@@ -34,7 +30,7 @@ export const useSWRxSearchHistories = (
   // and a failure puts back only this item (see research.md)
   const remove = useCallback(
     async (id: string): Promise<void> => {
-      const removal: { removed: RemovedHistory | null } = { removed: null };
+      const removal: { removed: ISearchHistory | null } = { removed: null };
       await mutate(
         (current) => {
           const result = removeHistory(current, id);

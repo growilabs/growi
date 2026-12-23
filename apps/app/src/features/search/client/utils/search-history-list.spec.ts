@@ -2,28 +2,30 @@ import type { ISearchHistory } from '~/features/search/interfaces/search-history
 
 import { removeHistory, restoreHistory } from './search-history-list';
 
-const history = (_id: string): ISearchHistory => ({
+const history = (_id: string, lastSearchedAt: string): ISearchHistory => ({
   _id,
   keyword: _id,
-  lastSearchedAt: new Date('2026-10-30T00:00:00.000Z'),
+  lastSearchedAt: new Date(lastSearchedAt),
 });
+
+// Newest first, as the server lists them
+const a = history('a', '2026-10-30T03:00:00.000Z');
+const b = history('b', '2026-10-30T02:00:00.000Z');
+const c = history('c', '2026-10-30T01:00:00.000Z');
 
 const ids = (list: ISearchHistory[] | undefined): string[] | undefined =>
   list?.map((h) => h._id);
 
 describe('removeHistory', () => {
-  it('removes the history and reports where it was', () => {
-    const { histories, removed } = removeHistory(
-      [history('a'), history('b'), history('c')],
-      'b',
-    );
+  it('removes the history and returns it', () => {
+    const { histories, removed } = removeHistory([a, b, c], 'b');
 
     expect(ids(histories)).toEqual(['a', 'c']);
-    expect(removed).toEqual({ history: history('b'), index: 1 });
+    expect(removed).toEqual(b);
   });
 
-  it('reports nothing removed when the history is not in the list', () => {
-    const list = [history('a')];
+  it('returns nothing removed when the history is not in the list', () => {
+    const list = [a];
 
     expect(removeHistory(list, 'b')).toEqual({
       histories: list,
@@ -31,7 +33,7 @@ describe('removeHistory', () => {
     });
   });
 
-  it('reports nothing removed when the list is not fetched', () => {
+  it('returns nothing removed when the list is not fetched', () => {
     expect(removeHistory(undefined, 'a')).toEqual({
       histories: undefined,
       removed: null,
@@ -40,34 +42,65 @@ describe('removeHistory', () => {
 });
 
 describe('restoreHistory', () => {
-  it('puts the history back at the position it was removed from', () => {
-    expect(
-      ids(
-        restoreHistory([history('a'), history('c')], {
-          history: history('b'),
-          index: 1,
-        }),
-      ),
-    ).toEqual(['a', 'b', 'c']);
+  it.each([
+    {
+      name: 'at the top',
+      list: [b, c],
+      restored: a,
+      expected: ['a', 'b', 'c'],
+    },
+    {
+      name: 'in the middle',
+      list: [a, c],
+      restored: b,
+      expected: ['a', 'b', 'c'],
+    },
+    {
+      name: 'at the end',
+      list: [a, b],
+      restored: c,
+      expected: ['a', 'b', 'c'],
+    },
+    { name: 'into an empty list', list: [], restored: b, expected: ['b'] },
+  ])('puts the history back by its last search time $name', ({
+    list,
+    restored,
+    expected,
+  }) => {
+    expect(ids(restoreHistory(list, restored))).toEqual(expected);
   });
 
-  it('puts the history at the end when the list has become shorter than its position', () => {
+  it('puts the history below a history recorded after it was removed', () => {
+    const recorded = history('d', '2026-10-30T04:00:00.000Z');
+
+    expect(ids(restoreHistory([recorded, a, c], b))).toEqual([
+      'd',
+      'a',
+      'b',
+      'c',
+    ]);
+  });
+
+  it('orders histories searched at the same time by id, larger first', () => {
+    const sameTime = '2026-10-30T02:00:00.000Z';
+
     expect(
-      ids(restoreHistory([history('a')], { history: history('c'), index: 2 })),
-    ).toEqual(['a', 'c']);
+      ids(
+        restoreHistory(
+          [history('y', sameTime), history('w', sameTime)],
+          history('x', sameTime),
+        ),
+      ),
+    ).toEqual(['y', 'x', 'w']);
   });
 
   it('does not duplicate a history that is already back in the list', () => {
-    const list = [history('b'), history('a')];
+    const list = [b, a];
 
-    expect(restoreHistory(list, { history: history('b'), index: 1 })).toEqual(
-      list,
-    );
+    expect(restoreHistory(list, b)).toEqual(list);
   });
 
   it('leaves a list that is not fetched as it is', () => {
-    expect(
-      restoreHistory(undefined, { history: history('a'), index: 0 }),
-    ).toBeUndefined();
+    expect(restoreHistory(undefined, a)).toBeUndefined();
   });
 });

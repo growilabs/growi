@@ -138,10 +138,14 @@ const renderOpenedModal = ({
 const recordedKeywords = (): unknown[] =>
   mocks.postSearchHistory.mock.calls.map(([keyword]) => keyword);
 
-const buildHistory = (id: string, keyword: string): ISearchHistory => ({
+const buildHistory = (
+  id: string,
+  keyword: string,
+  lastSearchedAt = '2026-01-01T00:00:00Z',
+): ISearchHistory => ({
   _id: id,
   keyword,
-  lastSearchedAt: new Date('2026-01-01T00:00:00Z'),
+  lastSearchedAt: new Date(lastSearchedAt),
 });
 
 const HISTORY_SECTION_TITLE = 'search_history.title';
@@ -720,7 +724,7 @@ describe('SearchModal search history recording', () => {
 
     it('puts the history back and reports the failure when the deletion fails', async () => {
       mocks.getSearchHistories.mockResolvedValue([
-        buildHistory('h1', 'first'),
+        buildHistory('h1', 'first', '2026-01-02T00:00:00Z'),
         buildHistory('h2', 'second'),
       ]);
       let failDelete: (reason: unknown) => void = () => {};
@@ -752,8 +756,8 @@ describe('SearchModal search history recording', () => {
 
     it('lets the Delete key delete no history the user did not highlight after a failed deletion puts one back', async () => {
       mocks.getSearchHistories.mockResolvedValue([
-        buildHistory('h1', 'first'),
-        buildHistory('h2', 'second'),
+        buildHistory('h1', 'first', '2026-01-03T00:00:00Z'),
+        buildHistory('h2', 'second', '2026-01-02T00:00:00Z'),
         buildHistory('h3', 'third'),
       ]);
       mocks.apiv3Delete.mockRejectedValueOnce([new Error('failed')]);
