@@ -15,9 +15,21 @@ const AiSettings = dynamic(
   { ssr: false },
 );
 
+const McpSettings = dynamic(
+  () =>
+    // biome-ignore lint/style/noRestrictedImports: no-problem dynamic import
+    import('~/features/mcp-server/client/admin').then((m) => m.McpSettings),
+  { ssr: false },
+);
+
 type Props = AdminCommonProps;
 
-const AdminAiPage: NextPageWithLayout<Props> = () => <AiSettings />;
+const AdminAiPage: NextPageWithLayout<Props> = () => (
+  <>
+    <AiSettings />
+    <McpSettings />
+  </>
+);
 
 AdminAiPage.getLayout = createAdminPageLayout<Props>({
   title: (_p, t) => t('admin:ai_settings.ai_settings'),

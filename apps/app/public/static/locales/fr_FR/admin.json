@@ -492,6 +492,7 @@
   },
   "ai_settings": {
     "ai_settings": "Paramètres IA",
+    "agent_section_title": "GROWI AI Agent",
     "ai_enabled_label": "Activer les fonctionnalités IA",
     "providers_section_title": "Fournisseurs",
     "provider_enabled_label": "Activer ce fournisseur",
@@ -548,6 +549,20 @@
     "azure_base_url_help": "À utiliser à la place du nom de ressource pour les clouds souverains (par ex. Azure Government), les passerelles API Management ou les proxys. Prioritaire sur le nom de ressource si les deux sont définis.",
     "azure_api_version_help": "Facultatif. Laissez vide pour utiliser la valeur par défaut. À définir uniquement si un déploiement spécifique nécessite une version d'API particulière.",
     "azure_model_deployment_label": "Nom du déploiement"
+  },
+  "mcp_settings": {
+    "heading": "Intégration MCP",
+    "enabled_label": "Activer l'intégration MCP",
+    "endpoint_url_label": "URL du point de terminaison MCP",
+    "disabled_note": "L'intégration MCP est désactivée : il n'est pas encore possible de se connecter à cette URL. Activez-la et mettez à jour pour accepter les connexions.",
+    "copy_button": "Copier l'URL du point de terminaison MCP",
+    "update": "Mettre à jour",
+    "save_success": "Le paramètre d'intégration MCP a été mis à jour",
+    "copied": "URL du point de terminaison MCP copiée",
+    "copy_failed": "Échec de la copie de l'URL du point de terminaison MCP",
+    "load_failed": "Échec du chargement du paramètre de l'intégration MCP.",
+    "retry": "Réessayer",
+    "site_url_warning": "'URL du site' n'est pas renseigné : l'intégration MCP ne fonctionne pas tant qu'il ne l'est pas. Remplir depuis"
   },
   "change_proposal_settings": {
     "change_proposal_settings": "Paramètres des Change Proposals",
@@ -1111,7 +1126,8 @@
     "Search": "Rechercher",
     "User": "Utilisateur",
     "Admin": "Administrateur",
-    "ChangeProposal": "Change Proposal"
+    "ChangeProposal": "Change Proposal",
+    "Mcp": "MCP"
   },
   "audit_log_action": {
     "USER_REGISTRATION_SUCCESS": "Création d'utilisateur",
@@ -1191,6 +1207,9 @@
     "CHANGE_PROPOSAL_REVIEWER_ADD": "Ajouter un approbateur à un Change Proposal",
     "CHANGE_PROPOSAL_REVIEWER_REMOVE": "Retirer un approbateur d'un Change Proposal",
     "ADMIN_CHANGE_PROPOSAL_SETTINGS_UPDATE": "Mettre à jour les paramètres de Change Proposal",
+    "MCP_TOOL_SEARCH_PAGES": "Outil MCP : recherche de pages",
+    "MCP_TOOL_GET_PAGE_CONTENT": "Outil MCP : récupération du contenu d'une page",
+    "ADMIN_MCP_SETTING_UPDATE": "Mettre à jour les paramètres MCP",
     "ADMIN_SITE_URL_UPDATE": "Modifier les paramètres d'URL",
     "ADMIN_MAIL_SMTP_UPDATE": "Modifier les paramètres d'e-mail",
     "ADMIN_MAIL_SES_UPDATE": "Modifier les paramètres d'e-mail (SES)",
