@@ -113,7 +113,7 @@
   - _Requirements: 5.1, 5.6, 6.3, 7.1, 7.2, 7.3_
   - _Boundary: use-swrx-attachment-search-config, use-swrx-attachment-extraction-failures_
 
-- [ ] 3.5 (P) 添付を含む作り直しを始め、管理者用の socket の通知で状態を進める hook を作る
+- [x] 3.5 (P) 添付を含む作り直しを始め、管理者用の socket の通知で状態を進める hook を作る
   - 添付も含める作り直しを要求し、409 は進行中として警告を出す。ページと添付の段階の 5 つの通知を受け、外れるときに受けるのをやめる
   - 実行中かどうかを返す (要求中、ページの段階、添付の段階、ほかで進行中)
   - 添付の段階の失敗で 1 回だけ通知し、ページの段階の失敗では通知しないことをテストで確かめる
@@ -337,3 +337,4 @@
 - 3.1: `refreshAttachmentHits()` resolves only after the mounted groups finish refetching (SWR's `mutate` returns the revalidation promise); the re-run search handler (6.1) should call it with `void`, not await it. The response type `SearchAttachmentsResponse` is declared in `hooks/use-attachment-hits.ts` because the server's type is server-only
 - 3.3: Reextract result types and the response/error mapping live in `utils/reextract-result.ts` (`ReextractResult`, `ReextractErrorCode`); the hook file does not re-export them. A 429 on `/_api/v3` carries the rate limiter's `too-many-requests` code (the client never sees the HTTP status)
 - 3.4: `ExtractionFailureEntry.occurredAt` is typed `Date` but arrives as an ISO string over JSON; AttachmentExtractionFailures (8.2) renders it with `new Date(entry.occurredAt)`. The failures hook's `error` is typed `Error` but apiv3 rejects with an ErrorV3 array, so 8.2 shows a generic message, not `error.message`. A failed `update` (incl. 409 `config_locked_by_env_vars`) rejects with that array; 8.1 reads its `code`
+- 3.5: `useAttachmentRebuild` stays silent on a page-phase failure because the existing `useIndexManagement` already toasts `RebuildingFailed`; ElasticsearchManagement (8.4) must keep both hooks mounted and must not add another toast for it
