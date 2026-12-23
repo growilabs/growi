@@ -742,10 +742,39 @@
     "filter_group": "Group",
     "filter_group_select": "Select groups",
     "filter_group_none": "No groups available",
+    "filter_scope": "Search scope",
     "sort_axis": {
       "relationScore": "Sort by relevance",
       "createdAt": "Creation date",
       "updatedAt": "Last update date"
+    },
+    "attachment_search": {
+      "target": {
+        "aria_label": "Search target",
+        "button": "Search target: {{target}}",
+        "all": "All",
+        "pages": "Pages only",
+        "attachments": "Attachments only"
+      },
+      "count_at_least": "{{count}}+",
+      "match_label": "Attachment matches: {{countText}}",
+      "match_with_names": "Attachment matches: {{countText}} ({{names}})",
+      "tab_title": "Attachment matches",
+      "tab_title_with_count": "Attachment matches {{countText}}",
+      "tab_failed": "Could not check attachment matches",
+      "body_tab": "Content",
+      "loading": "Checking attachment matches",
+      "failed_reason": "Attachment matches could not be retrieved. Please try again.",
+      "retry": "Retry",
+      "open": "Open",
+      "attached_to": "Attached to:",
+      "filename_only_match": "Only the file name matched",
+      "location": {
+        "page": "p.{{pageNumber}}",
+        "slide": "Slide {{pageNumber}}",
+        "sheet": "Sheet \"{{label}}\""
+      },
+      "row_aria_label": "{{fileName}}, attached to {{pagePath}}"
     }
   },
   "help_dropdown": {
@@ -1410,5 +1439,29 @@
     "url-too-long": "The diagram is too large and probably exceeds the URL length limit of the PlantUML server. Split or simplify the diagram.",
     "post-unavailable": "The PlantUML server may not support POST, or the browser cannot reach it. The administrator can switch back to GET by setting PLANTUML_HTTP_METHOD=get.",
     "render-failed": "The diagram could not be rendered. The PlantUML server could not be reached, or it returned an error."
+  },
+  "attachment_reextract": {
+    "button": "Re-extract",
+    "button_title": "Re-extract the text of this file for search",
+    "processing": "Re-extracting...",
+    "success": "Re-extracted the text of the attachment.",
+    "outcome": {
+      "unsupported": "Re-extraction finished, but this file format is not supported for text extraction.",
+      "tooLarge": "Re-extraction finished, but the file is larger than the maximum file size.",
+      "timeout": "Text extraction timed out.",
+      "serviceBusy": "The extraction service is busy. Please try again later.",
+      "serviceUnreachable": "Could not reach the extraction service.",
+      "encrypted": "The file is encrypted, so its text could not be extracted.",
+      "resourceLimit": "The file exceeded the extraction service's resource limits.",
+      "failed": "Text extraction failed for this file."
+    },
+    "error": {
+      "notfound_or_forbidden": "The attachment was not found, or you do not have permission to re-extract it.",
+      "reextract_timeout": "Re-extraction timed out. Please try again later.",
+      "reextract_failed": "Re-extraction failed.",
+      "feature_disabled": "Attachment full-text search is disabled.",
+      "too_many_requests": "Too many requests. Please try again later.",
+      "unknown": "Re-extraction failed due to an unexpected error."
+    }
   }
 }

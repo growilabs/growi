@@ -723,10 +723,39 @@
     "filter_group": "用户组",
     "filter_group_select": "选择用户组",
     "filter_group_none": "没有可用的用户组",
+    "filter_scope": "搜索范围",
     "sort_axis": {
       "relationScore": "按相关性排序",
       "createdAt": "按创建日期排序",
       "updatedAt": "按更新日期排序"
+    },
+    "attachment_search": {
+      "target": {
+        "aria_label": "搜索对象",
+        "button": "搜索对象：{{target}}",
+        "all": "全部",
+        "pages": "仅页面",
+        "attachments": "仅附件"
+      },
+      "count_at_least": "{{count}}个以上",
+      "match_label": "附件匹配 {{countText}}",
+      "match_with_names": "附件匹配 {{countText}}（{{names}}）",
+      "tab_title": "附件匹配",
+      "tab_title_with_count": "附件匹配 {{countText}}",
+      "tab_failed": "无法确认附件匹配",
+      "body_tab": "正文",
+      "loading": "正在确认附件匹配",
+      "failed_reason": "无法获取附件匹配。请重试。",
+      "retry": "重试",
+      "open": "打开",
+      "attached_to": "所属页面：",
+      "filename_only_match": "仅文件名匹配",
+      "location": {
+        "page": "第 {{pageNumber}} 页",
+        "slide": "幻灯片 {{pageNumber}}",
+        "sheet": "工作表“{{label}}”"
+      },
+      "row_aria_label": "{{fileName}}，所属页面：{{pagePath}}"
     }
   },
   "help_dropdown": {
@@ -1356,5 +1385,29 @@
     "url-too-long": "图表过大，很可能超出了 PlantUML 服务器的 URL 长度限制。请拆分或简化图表。",
     "post-unavailable": "PlantUML 服务器可能不支持 POST，或者浏览器无法连接到该服务器。管理员可以通过设置 PLANTUML_HTTP_METHOD=get 切换回 GET 方式。",
     "render-failed": "无法渲染图表。无法连接到 PlantUML 服务器，或服务器返回了错误。"
+  },
+  "attachment_reextract": {
+    "button": "重新提取",
+    "button_title": "重新提取此文件的文本以用于搜索",
+    "processing": "正在重新提取...",
+    "success": "已重新提取附件的文本。",
+    "outcome": {
+      "unsupported": "重新提取已完成，但此文件格式不支持文本提取。",
+      "tooLarge": "重新提取已完成，但文件超过了最大文件大小。",
+      "timeout": "文本提取超时。",
+      "serviceBusy": "提取服务繁忙。请稍后重试。",
+      "serviceUnreachable": "无法连接到提取服务。",
+      "encrypted": "文件已加密，无法提取文本。",
+      "resourceLimit": "文件超出了提取服务的资源限制。",
+      "failed": "此文件的文本提取失败。"
+    },
+    "error": {
+      "notfound_or_forbidden": "未找到该附件，或您没有重新提取的权限。",
+      "reextract_timeout": "重新提取超时。请稍后重试。",
+      "reextract_failed": "重新提取失败。",
+      "feature_disabled": "附件全文搜索已禁用。",
+      "too_many_requests": "请求过多。请稍后重试。",
+      "unknown": "发生意外错误，重新提取失败。"
+    }
   }
 }

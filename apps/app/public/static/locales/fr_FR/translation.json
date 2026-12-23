@@ -727,10 +727,39 @@
     "filter_group": "Groupe",
     "filter_group_select": "Sélectionner des groupes",
     "filter_group_none": "Aucun groupe disponible",
+    "filter_scope": "Portée de la recherche",
     "sort_axis": {
       "relationScore": "Trier par pertinence",
       "createdAt": "Date de création",
       "updatedAt": "Dernière modification"
+    },
+    "attachment_search": {
+      "target": {
+        "aria_label": "Cible de la recherche",
+        "button": "Cible de la recherche : {{target}}",
+        "all": "Tout",
+        "pages": "Pages uniquement",
+        "attachments": "Pièces jointes uniquement"
+      },
+      "count_at_least": "{{count}}+",
+      "match_label": "Correspondances dans les pièces jointes : {{countText}}",
+      "match_with_names": "Correspondances dans les pièces jointes : {{countText}} ({{names}})",
+      "tab_title": "Correspondances dans les pièces jointes",
+      "tab_title_with_count": "Correspondances dans les pièces jointes {{countText}}",
+      "tab_failed": "Impossible de vérifier les correspondances dans les pièces jointes",
+      "body_tab": "Contenu",
+      "loading": "Vérification des correspondances dans les pièces jointes",
+      "failed_reason": "Les correspondances dans les pièces jointes n'ont pas pu être récupérées. Veuillez réessayer.",
+      "retry": "Réessayer",
+      "open": "Ouvrir",
+      "attached_to": "Joint à :",
+      "filename_only_match": "Seul le nom du fichier correspond",
+      "location": {
+        "page": "p. {{pageNumber}}",
+        "slide": "Diapositive {{pageNumber}}",
+        "sheet": "Feuille « {{label}} »"
+      },
+      "row_aria_label": "{{fileName}}, joint à {{pagePath}}"
     }
   },
   "help_dropdown": {
@@ -1358,5 +1387,29 @@
     "url-too-long": "Le diagramme est trop volumineux et dépasse probablement la longueur d'URL maximale du serveur PlantUML. Divisez ou simplifiez le diagramme.",
     "post-unavailable": "Le serveur PlantUML ne prend peut-être pas en charge POST, ou le navigateur ne parvient pas à le joindre. L'administrateur peut revenir à GET en définissant PLANTUML_HTTP_METHOD=get.",
     "render-failed": "Le diagramme n'a pas pu être affiché. Le serveur PlantUML est injoignable ou a renvoyé une erreur."
+  },
+  "attachment_reextract": {
+    "button": "Réextraire",
+    "button_title": "Réextraire le texte de ce fichier pour la recherche",
+    "processing": "Réextraction en cours...",
+    "success": "Le texte de la pièce jointe a été réextrait.",
+    "outcome": {
+      "unsupported": "La réextraction est terminée, mais ce format de fichier n'est pas pris en charge pour l'extraction de texte.",
+      "tooLarge": "La réextraction est terminée, mais le fichier dépasse la taille maximale autorisée.",
+      "timeout": "L'extraction du texte a expiré.",
+      "serviceBusy": "Le service d'extraction est occupé. Veuillez réessayer plus tard.",
+      "serviceUnreachable": "Impossible de joindre le service d'extraction.",
+      "encrypted": "Le fichier est chiffré, son texte n'a donc pas pu être extrait.",
+      "resourceLimit": "Le fichier a dépassé les limites de ressources du service d'extraction.",
+      "failed": "L'extraction du texte de ce fichier a échoué."
+    },
+    "error": {
+      "notfound_or_forbidden": "La pièce jointe est introuvable ou vous n'avez pas l'autorisation de la réextraire.",
+      "reextract_timeout": "La réextraction a expiré. Veuillez réessayer plus tard.",
+      "reextract_failed": "La réextraction a échoué.",
+      "feature_disabled": "La recherche en texte intégral dans les pièces jointes est désactivée.",
+      "too_many_requests": "Trop de requêtes. Veuillez réessayer plus tard.",
+      "unknown": "La réextraction a échoué à cause d'une erreur inattendue."
+    }
   }
 }

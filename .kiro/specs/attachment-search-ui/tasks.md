@@ -27,7 +27,7 @@
   - _Requirements: 1.3, 1.6, 1.8, 1.9, 2.8, 2.9, 3.2_
   - _Boundary: search-attachments client index, interfaces, states_
 
-- [ ] 1.4 (P) 追加する画面の文言を 5 言語で用意する
+- [x] 1.4 (P) 追加する画面の文言を 5 言語で用意する
   - 検索結果画面 (検索の対象、添付の一致、「N件以上」、取得中・失敗・再試行、ファイル名だけの一致、スライドとシートの位置の表し方、「フィルター」の中の検索範囲の見出し)、再抽出 (成功、結果の種類ごと、エラーのコードごと)、管理画面 (設定、環境変数での固定、保存されなかった旨、案内、作り直しの選択と進み具合と進行中と失敗、失敗の表と理由コード) の文言を、translation と admin の 2 つの namespace に足す
   - 「N件以上」は言語ごとに design.md の「見た目の決定」の表の形にする
   - 実行時に組み立てるキー (再抽出の結果の種類、エラーのコード、抽出の失敗の理由コード) を、i18n の検査が使われていないと数えないように、`i18next.config.ts` の保持する型の一覧に 1 つずつ足す
@@ -326,3 +326,8 @@
   - `turbo run lint --filter @growi/app` と `turbo run test --filter @growi/app` が通る
   - _Requirements: 1.4, 4.3, 7.1_
   - _Depends: 4.6, 9.3, 9.4_
+
+## Implementation Notes
+- 1.1: apps/app imports `@growi/core` / `@growi/ui` / `@growi/editor` from their `dist`; after changing a package under `packages/*`, run `turbo run build --filter <pkg>` before apps/app's typecheck or tests
+- 1.4: Locale keys: `search_result.attachment_search.*` (target.*, count_at_least, match_label / match_with_names take a preformatted `{{countText}}`, loading, tab_failed, failed_reason, retry, open, attached_to, filename_only_match, location.page/slide/sheet, row_aria_label, tab_title*, body_tab), `search_result.filter_scope` (the scope heading in the filter dropdown, used whether or not the feature is enabled), `attachment_reextract.*` (success, outcome.<kind except success>, error.<code>; 500 `internal_server_error` and 401 map to `error.unknown`, 429 to `error.too_many_requests`), `admin:attachment_full_text_search.*`. `count_at_least` is in `status.ignoreKeys`
+- 1.4: When building `attachment_reextract.outcome.${kind}` from a variable typed as the outcome kind, narrow the type to exclude `success`, or i18next-cli may count `outcome.success` as missing (confirm in 9.5)

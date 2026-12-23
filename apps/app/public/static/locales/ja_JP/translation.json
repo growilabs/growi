@@ -725,10 +725,39 @@
     "filter_group": "グループ",
     "filter_group_select": "グループを選択",
     "filter_group_none": "所属グループがありません",
+    "filter_scope": "検索範囲",
     "sort_axis": {
       "relationScore": "関連度順",
       "createdAt": "作成日時",
       "updatedAt": "更新日時"
+    },
+    "attachment_search": {
+      "target": {
+        "aria_label": "検索対象",
+        "button": "検索対象: {{target}}",
+        "all": "すべて",
+        "pages": "ページのみ",
+        "attachments": "添付ファイルのみ"
+      },
+      "count_at_least": "{{count}}件以上",
+      "match_label": "添付ファイルの一致 {{countText}}",
+      "match_with_names": "添付ファイルの一致 {{countText}} ({{names}})",
+      "tab_title": "添付ファイルの一致",
+      "tab_title_with_count": "添付ファイルの一致 {{countText}}",
+      "tab_failed": "添付ファイルの一致を確認できませんでした",
+      "body_tab": "本文",
+      "loading": "添付ファイルの一致を確認しています",
+      "failed_reason": "添付ファイルの一致を取得できませんでした。もう一度お試しください。",
+      "retry": "再試行",
+      "open": "開く",
+      "attached_to": "添付先:",
+      "filename_only_match": "ファイル名だけが一致しました",
+      "location": {
+        "page": "p.{{pageNumber}}",
+        "slide": "スライド {{pageNumber}}",
+        "sheet": "シート「{{label}}」"
+      },
+      "row_aria_label": "{{fileName}}、添付先: {{pagePath}}"
     }
   },
   "help_dropdown": {
@@ -1393,5 +1422,29 @@
     "url-too-long": "図が大きすぎて、PlantUML サーバーの URL 長の上限を超えた可能性が高いです。図を分割するか、簡略化してください。",
     "post-unavailable": "PlantUML サーバーが POST に対応していないか、ブラウザから接続できない可能性があります。管理者は PLANTUML_HTTP_METHOD=get を設定すると GET 方式に戻せます。",
     "render-failed": "図を描画できませんでした。PlantUML サーバーに接続できないか、サーバーがエラーを返しました。"
+  },
+  "attachment_reextract": {
+    "button": "再抽出",
+    "button_title": "このファイルのテキストを検索用に再抽出します",
+    "processing": "再抽出しています...",
+    "success": "添付ファイルのテキストを再抽出しました。",
+    "outcome": {
+      "unsupported": "再抽出は完了しましたが、このファイル形式はテキスト抽出に対応していません。",
+      "tooLarge": "再抽出は完了しましたが、ファイルが最大ファイルサイズを超えています。",
+      "timeout": "テキストの抽出がタイムアウトしました。",
+      "serviceBusy": "抽出サービスが混み合っています。しばらくしてからもう一度お試しください。",
+      "serviceUnreachable": "抽出サービスに接続できませんでした。",
+      "encrypted": "ファイルが暗号化されているため、テキストを抽出できませんでした。",
+      "resourceLimit": "ファイルが抽出サービスのリソースの上限を超えました。",
+      "failed": "このファイルのテキスト抽出に失敗しました。"
+    },
+    "error": {
+      "notfound_or_forbidden": "添付ファイルが見つからないか、再抽出する権限がありません。",
+      "reextract_timeout": "再抽出がタイムアウトしました。しばらくしてからもう一度お試しください。",
+      "reextract_failed": "再抽出に失敗しました。",
+      "feature_disabled": "添付ファイル全文検索は無効になっています。",
+      "too_many_requests": "リクエストが多すぎます。しばらくしてからもう一度お試しください。",
+      "unknown": "予期しないエラーで再抽出に失敗しました。"
+    }
   }
 }

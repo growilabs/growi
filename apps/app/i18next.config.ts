@@ -162,6 +162,34 @@ export default defineConfig({
       'change_proposal_viewer.revert_request.result.own_proposal',
       'change_proposal_viewer.revert_request.result.requester_unavailable',
       'change_proposal_viewer.revert_request.result.error',
+      // Keys built at runtime in features/search-attachments (attachment-search-ui): the segment is a
+      // ReextractResult kind, a ReextractErrorCode, an extraction failure reasonCode, or a config form error code.
+      // Enumerated, not `*`: each family is a closed set and static siblings share the prefix.
+      'attachment_reextract.outcome.unsupported',
+      'attachment_reextract.outcome.tooLarge',
+      'attachment_reextract.outcome.timeout',
+      'attachment_reextract.outcome.serviceBusy',
+      'attachment_reextract.outcome.serviceUnreachable',
+      'attachment_reextract.outcome.encrypted',
+      'attachment_reextract.outcome.resourceLimit',
+      'attachment_reextract.outcome.failed',
+      'attachment_reextract.error.notfound_or_forbidden',
+      'attachment_reextract.error.reextract_timeout',
+      'attachment_reextract.error.reextract_failed',
+      'attachment_reextract.error.feature_disabled',
+      'attachment_reextract.error.too_many_requests',
+      'attachment_reextract.error.unknown',
+      'admin:attachment_full_text_search.failure_reason.unsupportedFormat',
+      'admin:attachment_full_text_search.failure_reason.fileTooLarge',
+      'admin:attachment_full_text_search.failure_reason.extractionTimeout',
+      'admin:attachment_full_text_search.failure_reason.serviceBusy',
+      'admin:attachment_full_text_search.failure_reason.serviceUnreachable',
+      'admin:attachment_full_text_search.failure_reason.fileEncrypted',
+      'admin:attachment_full_text_search.failure_reason.resourceLimitExceeded',
+      'admin:attachment_full_text_search.failure_reason.extractionFailed',
+      'admin:attachment_full_text_search.validation.invalid_uri',
+      'admin:attachment_full_text_search.validation.out_of_range',
+      'admin:attachment_full_text_search.validation.not_integer',
     ],
 
     primaryLanguage: 'en_US',
@@ -227,6 +255,13 @@ export default defineConfig({
       // `{ count: 3, ns: 'commons' })`, both of which resolve.
       'toaster.remove_share_link_one',
       'toaster.remove_share_link_other',
+      // The attachment-hit count button / tab label —
+      // `t('search_result.attachment_search.count_at_least', { count })`. Same
+      // plural-suffix situation as `page_page.notice.stale`: i18next-cli demands
+      // `_one`/`_other` variants for any `t(key, { count })` call, but the key is
+      // one fixed per-language form ("{{count}}件以上" etc.), and i18next falls
+      // back to the unsuffixed base key.
+      'search_result.attachment_search.count_at_least',
     ],
   },
 });
