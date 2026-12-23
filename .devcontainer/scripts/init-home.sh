@@ -11,6 +11,8 @@
 #
 # - Pre-create ~/.claude/, ~/.config/gh/, ~/.config/glab-cli/ on the host so the
 #   compose bind mounts succeed.
+# - Pre-create ~/.growi-devcontainer/ssh/authorized_keys for SSH login. sshd rejects
+#   key files that others can write, so the permissions do not depend on umask.
 # - Generate .devcontainer/compose.extend.yml as an empty-stub if missing, so
 #   `docker compose up` does not fail with a missing-file error before the user
 #   has authored their own extension.
@@ -36,6 +38,12 @@ mkdir -p \
     "${HOME}/.claude" \
     "${HOME}/.config/gh" \
     "${HOME}/.config/glab-cli"
+
+SSH_DIR="${HOME}/.growi-devcontainer/ssh"
+mkdir -p "${SSH_DIR}"
+touch "${SSH_DIR}/authorized_keys"
+chmod 700 "${SSH_DIR}"
+chmod 600 "${SSH_DIR}/authorized_keys"
 
 # ---------------------------------------------------------------------------
 # Stub compose.extend.yml: prevents file-not-found errors on `docker compose up`
@@ -69,5 +77,5 @@ fi
 } >> "${DEVCONTAINER_ENV}"
 
 echo "init-home.sh: initialization complete"
-echo "  host dirs: ~/.claude, ~/.config/gh, ~/.config/glab-cli"
+echo "  host dirs: ~/.claude, ~/.config/gh, ~/.config/glab-cli, ~/.growi-devcontainer/ssh"
 echo "  ${DEVCONTAINER_ENV}: UID=${HOST_UID}, GID=${HOST_GID}"

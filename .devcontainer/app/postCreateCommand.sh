@@ -1,9 +1,11 @@
 sudo chown -R vscode:vscode /workspace;
+# Docker creates the parent of the Orca worktree volume as root
+sudo chown vscode:vscode /home/vscode/orca /home/vscode/orca/workspaces
 
 # Instal additional packages
 sudo apt update
 sudo apt-get install -y --no-install-recommends \
-  iputils-ping net-tools dnsutils
+  iputils-ping net-tools dnsutils openssh-server
 sudo apt-get clean -y
 
 # Set permissions for shared directory for bulk export
@@ -27,6 +29,9 @@ mkdir -p "$PNPM_HOME"
 pnpm config set store-dir /workspace/.pnpm-store
 
 pnpm install --global turbo
+
+# Configure SSH login. Runs after the PATH setup so that SSH sessions inherit it.
+bash .devcontainer/scripts/setup-sshd.sh
 
 # Install dependencies
 turbo run bootstrap
