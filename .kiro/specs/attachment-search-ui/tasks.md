@@ -51,7 +51,7 @@
   - _Boundary: summarize-attachment-hits, to-attachment-rows_
   - _Depends: 1.3_
 
-- [ ] 2.3 (P) 「添付ファイルのみ」の無限読み込みのキーと、まとまりの統合を作る
+- [x] 2.3 (P) 「添付ファイルのみ」の無限読み込みのキーと、まとまりの統合を作る
   - 検索語が空ならキーを作らず、前のまとまりの一致の数が 1 回に読む件数に満たなければ終わりとする
   - まとまりを 1 つの一覧にし、空かどうかと終わりかどうかを返す。件数が無い (null) ことで最初のまとまりで終わりと判定しない。重複するページを 1 つにする
   - これらの判定を単体テストで確かめる
@@ -331,3 +331,4 @@
 - 1.1: apps/app imports `@growi/core` / `@growi/ui` / `@growi/editor` from their `dist`; after changing a package under `packages/*`, run `turbo run build --filter <pkg>` before apps/app's typecheck or tests
 - 1.4: Locale keys: `search_result.attachment_search.*` (target.*, count_at_least, match_label / match_with_names take a preformatted `{{countText}}`, loading, tab_failed, failed_reason, retry, open, attached_to, filename_only_match, location.page/slide/sheet, row_aria_label, tab_title*, body_tab), `search_result.filter_scope` (the scope heading in the filter dropdown, used whether or not the feature is enabled), `attachment_reextract.*` (success, outcome.<kind except success>, error.<code>; 500 `internal_server_error` and 401 map to `error.unknown`, 429 to `error.too_many_requests`), `admin:attachment_full_text_search.*`. `count_at_least` is in `status.ignoreKeys`
 - 1.4: When building `attachment_reextract.outcome.${kind}` from a variable typed as the outcome kind, narrow the type to exclude `success`, or i18next-cli may count `outcome.success` as missing (confirm in 9.5)
+- 2.3: In "添付ファイルのみ", `isEmpty` can be true while `isReachingEnd` is false (a chunk whose items were all dropped server-side but `hitsCount === limit`). When wiring it into SearchPageBase / InfiniteScroll (6.2), keep requesting the next chunk while `!isReachingEnd`; do not show the final "no results" state until it is the end
