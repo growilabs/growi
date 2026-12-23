@@ -24,6 +24,7 @@ import { useTranslation } from 'next-i18next';
 import type { ForceHideMenuItems } from '~/client/components/Common/Dropdown/PageItemControl';
 import {
   PageListItemL,
+  type SnippetAsideRenderer,
   type TruncatedAncestorPathRenderer,
 } from '~/client/components/PageList/PageListItemL';
 import type {
@@ -71,6 +72,9 @@ type Props = {
   // the loaded count.
   listSize?: number;
   forceHideMenuItems?: ForceHideMenuItems;
+  // Passed to every row as-is, so it must keep its identity across renders
+  // for the memoized rows to skip re-rendering.
+  renderRowAside?: SnippetAsideRenderer;
   onPageSelected?: (page?: IPageWithSearchMeta) => void;
   onCheckboxChanged?: (isChecked: boolean, pageId: string) => void;
   // Called in addition to `mutateSearching()` after a single-row rename /
@@ -100,6 +104,7 @@ const SearchResultListSubstance: ForwardRefRenderFunction<
     selectedPageIds,
     listSize = pages.length,
     forceHideMenuItems,
+    renderRowAside,
     onPageSelected,
     onItemMutated,
     onPreviewedPageDeleted,
@@ -339,6 +344,7 @@ const SearchResultListSubstance: ForwardRefRenderFunction<
               isSelected={page.data._id === selectedPageId}
               isInitiallyChecked={selectedPageIds.has(page.data._id)}
               forceHideMenuItems={forceHideMenuItems}
+              renderSnippetAside={renderRowAside}
               onClickItem={clickItemHandler}
               onCheckboxChanged={props.onCheckboxChanged}
               onPageDuplicated={duplicatedHandler}

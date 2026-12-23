@@ -36,6 +36,7 @@ type CapturedPageListItemLProps = {
   listItemRef?: React.Ref<HTMLLIElement>;
   listItemIndex?: number;
   listSize?: number;
+  renderSnippetAside?: (page: IPageWithSearchMeta) => React.ReactNode;
   isSelected?: boolean;
   isInitiallyChecked?: boolean;
   onPageDuplicated?: (fromPath: string, toPath: string) => void;
@@ -110,6 +111,7 @@ vi.mock('~/client/components/PageList/PageListItemL', () => ({
               aria-label={pageId}
               defaultChecked={props.isInitiallyChecked}
             />
+            {props.renderSnippetAside?.(props.page)}
           </li>
         );
       },
@@ -422,6 +424,75 @@ describe('SearchResultList row re-render scope on preview switch (Req 10.1)', ()
     expect(switchTo('c')).toEqual({ a: 1, c: 1 });
     expect(switchTo('b')).toEqual({ c: 1, b: 1 });
     expect(switchTo('d')).toEqual({ b: 1, d: 1 });
+  });
+});
+
+describe('SearchResultList renderRowAside', () => {
+  const pages = ['a', 'b'].map(createPage);
+
+  beforeEach(() => {
+    pageListItemLSpy.clear();
+    pageInfoStub.idToPageInfo = undefined;
+  });
+
+  it('shows the element made for each row from that row page', () => {
+    const renderRowAside = (page: IPageWithSearchMeta) => (
+      <span>{`aside-${page.data._id}`}</span>
+    );
+    render(
+      <SearchResultList
+        selectedPageIds={NO_SELECTION}
+        scrollElement={layout.scrollElement}
+        pages={pages}
+        renderRowAside={renderRowAside}
+      />,
+    );
+
+    expect(screen.getByText('aside-a')).toBeInTheDocument();
+    expect(screen.getByText('aside-b')).toBeInTheDocument();
+  });
+
+  it('shows no aside when it is not given', () => {
+    render(
+      <SearchResultList
+        selectedPageIds={NO_SELECTION}
+        scrollElement={layout.scrollElement}
+        pages={pages}
+      />,
+    );
+
+    expect(pageListItemLSpy.lastProps?.renderSnippetAside).toBeUndefined();
+  });
+
+  it('keeps re-rendering only the two affected rows on a preview switch with a stable aside', () => {
+    const renderRowAside = (page: IPageWithSearchMeta) => (
+      <span>{page.data._id}</span>
+    );
+    const { rerender } = render(
+      <SearchResultList
+        selectedPageIds={NO_SELECTION}
+        scrollElement={layout.scrollElement}
+        pages={pages}
+        selectedPageId="a"
+        renderRowAside={renderRowAside}
+      />,
+    );
+    pageListItemLSpy.renderCountByPageId.clear();
+
+    rerender(
+      <SearchResultList
+        selectedPageIds={NO_SELECTION}
+        scrollElement={layout.scrollElement}
+        pages={pages}
+        selectedPageId="b"
+        renderRowAside={renderRowAside}
+      />,
+    );
+
+    expect(Object.fromEntries(pageListItemLSpy.renderCountByPageId)).toEqual({
+      a: 1,
+      b: 1,
+    });
   });
 });
 

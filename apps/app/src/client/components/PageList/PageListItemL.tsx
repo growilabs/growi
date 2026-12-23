@@ -58,16 +58,28 @@ export type TruncatedAncestorPathRenderer = (
   highlightedPath?: string | null,
 ) => ReactNode;
 
+type RowPage =
+  | IPageWithSearchMeta
+  | IPageWithMeta<IPageInfoForListing & IPageSearchMeta>;
+
+export type SnippetAsideRenderer = (page: RowPage) => ReactNode;
+
+// two snippet lines excluding padding (see design.md PageListItemL)
+const SNIPPET_BESIDE_ASIDE_STYLE = {
+  minHeight: '3em',
+  minWidth: 0,
+  boxSizing: 'content-box',
+} as const;
+
 type Props = {
-  page:
-    | IPageWithSearchMeta
-    | IPageWithMeta<IPageInfoForListing & IPageSearchMeta>;
+  page: RowPage;
   isSelected?: boolean; // is item selected(focused)
   isEnableActions?: boolean;
   isReadOnlyUser: boolean;
   forceHideMenuItems?: ForceHideMenuItems;
   showPageUpdatedTime?: boolean; // whether to show page's updated time at the top-right corner of item
   renderTruncatedAncestorPath?: TruncatedAncestorPathRenderer; // opt-in (only /_search passes it): render the ancestor path with this and bundle trailing dates into the page name; other lists keep the full legacy path
+  renderSnippetAside?: SnippetAsideRenderer; // opt-in: element placed to the right of the snippet; also pins the snippet area to two lines of height
   onCheckboxChanged?: (isChecked: boolean, pageId: string) => void;
   onClickItem?: (pageId: string) => void;
   onPageDuplicated?: OnDuplicatedFunction;
@@ -100,6 +112,7 @@ const PageListItemLSubstance: ForwardRefRenderFunction<ISelectable, Props> = (
     onPageDeleted,
     onPagePutBacked,
     renderTruncatedAncestorPath,
+    renderSnippetAside,
     isInitiallyChecked,
     listItemRef,
     listItemIndex,
@@ -271,6 +284,41 @@ const PageListItemLSubstance: ForwardRefRenderFunction<ISelectable, Props> = (
 
   const hasBrowsingRights = canRenderESSnippet || canRenderRevisionSnippet;
 
+  const snippetArea = (
+    <div
+      className={
+        renderSnippetAside != null
+          ? 'page-list-snippet py-1 flex-grow-1'
+          : 'page-list-snippet py-1'
+      }
+      style={
+        renderSnippetAside != null ? SNIPPET_BESIDE_ASIDE_STYLE : undefined
+      }
+    >
+      <Clamp lines={2}>
+        {elasticSearchResult != null && elasticSearchResult.snippet != null && (
+          <div
+            // biome-ignore lint/security/noDangerouslySetInnerHtml: snippet markup is sanitized
+            dangerouslySetInnerHTML={{
+              __html: elasticSearchResult.snippet,
+            }}
+          ></div>
+        )}
+        {revisionShortBody != null && (
+          <div data-testid="revision-short-body-in-page-list-item-L">
+            {revisionShortBody}
+          </div>
+        )}
+        {!hasBrowsingRights && (
+          <>
+            <span className="material-symbols-outlined p-1">error</span>
+            {t('not_allowed_to_see_this_page')}
+          </>
+        )}
+      </Clamp>
+    </div>
+  );
+
   return (
     <li
       key={pageData._id}
@@ -401,32 +449,16 @@ const PageListItemLSubstance: ForwardRefRenderFunction<ISelectable, Props> = (
                   </div>
                 )}
               </div>
-              <div className="page-list-snippet py-1">
-                <Clamp lines={2}>
-                  {elasticSearchResult != null &&
-                    elasticSearchResult.snippet != null && (
-                      <div
-                        // biome-ignore lint/security/noDangerouslySetInnerHtml: snippet markup is sanitized
-                        dangerouslySetInnerHTML={{
-                          __html: elasticSearchResult.snippet,
-                        }}
-                      ></div>
-                    )}
-                  {revisionShortBody != null && (
-                    <div data-testid="revision-short-body-in-page-list-item-L">
-                      {revisionShortBody}
-                    </div>
-                  )}
-                  {!hasBrowsingRights && (
-                    <>
-                      <span className="material-symbols-outlined p-1">
-                        error
-                      </span>
-                      {t('not_allowed_to_see_this_page')}
-                    </>
-                  )}
-                </Clamp>
-              </div>
+              {renderSnippetAside == null ? (
+                snippetArea
+              ) : (
+                <div className="d-flex align-items-start">
+                  {snippetArea}
+                  <div className="flex-shrink-0 ms-2 py-1">
+                    {renderSnippetAside(props.page)}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>

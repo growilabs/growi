@@ -452,4 +452,64 @@ describe('PageListItemL', () => {
       expect(listItem).not.toHaveAttribute('aria-setsize');
     });
   });
+
+  describe('renderSnippetAside', () => {
+    const SNIPPET = 'snippet body text';
+    const createPageWithSnippet = (): IPageWithSearchMeta => ({
+      data: createPageData({ _id: 'p-aside' }),
+      meta: { elasticSearchResult: { snippet: SNIPPET } },
+    });
+    const getSnippetArea = (): HTMLElement => {
+      const area = screen.getByText(SNIPPET).closest('.page-list-snippet');
+      if (!(area instanceof HTMLElement)) {
+        throw new Error('snippet area not found');
+      }
+      return area;
+    };
+
+    it('renders the same snippet DOM as before when it is omitted', () => {
+      render(
+        <PageListItemL page={createPageWithSnippet()} isReadOnlyUser={false} />,
+      );
+
+      const area = getSnippetArea();
+      expect(area.parentElement).toHaveClass('px-md-4');
+      expect(area).not.toHaveAttribute('style');
+    });
+
+    it('shows the element it returns to the right of the snippet, built from the row page', () => {
+      const page = createPageWithSnippet();
+      render(
+        <PageListItemL
+          page={page}
+          isReadOnlyUser={false}
+          renderSnippetAside={(p) => (
+            <button type="button">{`aside-for-${p.data._id}`}</button>
+          )}
+        />,
+      );
+
+      const aside = screen.getByRole('button', { name: 'aside-for-p-aside' });
+      const row = getSnippetArea().parentElement;
+      expect(row).toHaveClass('d-flex');
+      expect(row).toContainElement(aside);
+      expect(
+        getSnippetArea().compareDocumentPosition(aside) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    });
+
+    it('fixes the snippet area to two lines of height when given', () => {
+      render(
+        <PageListItemL
+          page={createPageWithSnippet()}
+          isReadOnlyUser={false}
+          renderSnippetAside={() => null}
+        />,
+      );
+
+      expect(getSnippetArea().style.minHeight).toBe('3em');
+      expect(getSnippetArea().style.boxSizing).toBe('content-box');
+    });
+  });
 });
