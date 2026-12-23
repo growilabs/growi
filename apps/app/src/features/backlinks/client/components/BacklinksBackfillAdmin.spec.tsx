@@ -79,6 +79,18 @@ const jobStateOf = (
 
 const RUNNING = stateOf({ status: 'running', processed: 10, runTotal: 100 });
 
+/** The coverage a `complete` event carries: after a run over all pages, and with none built. */
+const ALL_COVERED = {
+  coverage: 'all',
+  coveredSince: null,
+  completedAt: COMPLETED_AT,
+} as const;
+const NOT_COVERED = {
+  coverage: 'none',
+  coveredSince: null,
+  completedAt: null,
+} as const;
+
 /** The admin socket as the server drives it: `serverEmit` reaches every listener still on. */
 const createFakeSocket = () => {
   const listeners = new Map<string, Set<(data: unknown) => void>>();
@@ -374,13 +386,7 @@ describe('BacklinksBackfillAdmin', () => {
 
     it('reads 99% with the count capped at runTotal while processed passes it, and 100% only once complete', async () => {
       serveOnceThenHang(
-        stateOf({
-          status: 'running',
-          processed: 160,
-          runTotal: 150,
-          coverage: 'partial',
-          coveredSince: COVERED_SINCE,
-        }),
+        stateOf({ status: 'running', processed: 160, runTotal: 150 }),
       );
       renderAdmin();
 
@@ -393,15 +399,113 @@ describe('BacklinksBackfillAdmin', () => {
         processed: 165,
         runTotal: 150,
         skippedPages: 0,
+        ...ALL_COVERED,
       });
 
       const done = screen.getByTestId('backfill-progress');
       expect(done).toHaveTextContent('"processed":150');
       expect(done).toHaveTextContent('"percent":100');
+      const status = screen.getByTestId('backfill-status');
+      expect(status).toHaveTextContent(`${K}.all`);
+      expect(status).toHaveTextContent('2026-03-03');
     });
 
-    // The event carries no coverage or completion time, so the state is read again.
-    it('reads the job state again on the event that ends a run, so a completed run shows its coverage', async () => {
+    it('keeps the finished first run on screen when the read after it fails', async () => {
+      mocks.apiv3Get
+        .mockResolvedValueOnce(respondWith(RUNNING))
+        .mockRejectedValue(new Error('network'));
+      renderAdmin();
+      await screen.findByTestId('backfill-progress');
+
+      emitProgress(socket, {
+        status: 'complete',
+        processed: 100,
+        runTotal: 100,
+        skippedPages: 0,
+        ...ALL_COVERED,
+      });
+      await waitFor(() => expect(mocks.apiv3Get).toHaveBeenCalledTimes(2));
+      await act(() => Promise.resolve());
+
+      expect(screen.getByTestId('backfill-progress')).toHaveTextContent(
+        '"percent":100',
+      );
+      expect(screen.getByTestId('backfill-status')).toHaveTextContent(
+        `${K}.all`,
+      );
+    });
+
+    it('shows no bar once a run over skipped pages completes while backlinks are not built', async () => {
+      serveOnceThenHang(RUNNING);
+      renderAdmin();
+      await screen.findByTestId('backfill-progress');
+
+      emitProgress(socket, {
+        status: 'complete',
+        processed: 100,
+        runTotal: 100,
+        skippedPages: 0,
+        ...NOT_COVERED,
+      });
+
+      expect(screen.getByTestId('backfill-status')).toHaveTextContent(
+        `${K}.not_started`,
+      );
+      expect(screen.queryByTestId('backfill-progress')).not.toBeInTheDocument();
+    });
+
+    it('does not claim every page when the completed run skipped some', async () => {
+      serveOnceThenHang(RUNNING);
+      renderAdmin();
+      await screen.findByTestId('backfill-progress');
+
+      emitProgress(socket, {
+        status: 'complete',
+        processed: 100,
+        runTotal: 100,
+        skippedPages: 2,
+        ...ALL_COVERED,
+      });
+
+      expect(screen.getByTestId('backfill-status')).toHaveTextContent(
+        `${K}.completed`,
+      );
+      expect(screen.getByTestId('backfill-not-indexed')).toHaveTextContent(
+        '"pages":2',
+      );
+    });
+
+    it('leaves out the not-included count until it is read for the new coverage', async () => {
+      serveOnceThenHang(
+        stateOf({
+          status: 'running',
+          processed: 10,
+          runTotal: 100,
+          coverage: 'partial',
+          coveredSince: '2026-05-01T12:00:00.000Z',
+          notIncludedCount: 321,
+        }),
+      );
+      renderAdmin();
+      await screen.findByTestId('backfill-progress');
+
+      emitProgress(socket, {
+        status: 'complete',
+        processed: 100,
+        runTotal: 100,
+        skippedPages: 0,
+        coverage: 'partial',
+        coveredSince: COVERED_SINCE,
+        completedAt: COMPLETED_AT,
+      });
+
+      const status = screen.getByTestId('backfill-status');
+      expect(status).toHaveTextContent('2026-03-01');
+      expect(status).not.toHaveTextContent(`${K}.not_built`);
+    });
+
+    // The event carries no page counts, so the state is read again.
+    it('reads the job state again on the event that ends a run, so a completed run shows its page counts', async () => {
       mocks.apiv3Get
         .mockResolvedValueOnce(respondWith(RUNNING))
         .mockResolvedValue(
@@ -412,6 +516,7 @@ describe('BacklinksBackfillAdmin', () => {
               completedAt: COMPLETED_AT,
               processed: 100,
               runTotal: 100,
+              notIndexed: notIndexedOf(7),
             }),
           ),
         );
@@ -423,11 +528,12 @@ describe('BacklinksBackfillAdmin', () => {
         processed: 100,
         runTotal: 100,
         skippedPages: 0,
+        ...ALL_COVERED,
       });
 
       await waitFor(() =>
-        expect(screen.getByTestId('backfill-status')).toHaveTextContent(
-          `${K}.all`,
+        expect(screen.getByTestId('backfill-not-indexed')).toHaveTextContent(
+          '"pages":7',
         ),
       );
     });
@@ -549,6 +655,7 @@ describe('BacklinksBackfillAdmin', () => {
         processed: 100,
         runTotal: 100,
         skippedPages: 0,
+        ...ALL_COVERED,
       });
       await act(() => Promise.resolve());
 
@@ -915,6 +1022,7 @@ describe('BacklinksBackfillAdmin', () => {
           processed: 1,
           runTotal: 1,
           skippedPages: 0,
+          ...NOT_COVERED,
         });
         await waitFor(() => expect(ignoreSizeCapBox()).not.toBeInTheDocument());
         await user.click(screen.getByRole('button', { name: START_SKIPPED }));

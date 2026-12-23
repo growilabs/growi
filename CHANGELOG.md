@@ -1,8 +1,44 @@
 # Changelog
 
-## [Unreleased](https://github.com/growilabs/compare/v8.0.14...HEAD)
+## [Unreleased](https://github.com/growilabs/compare/v8.0.15...HEAD)
 
 *Please do not manually update this file. We've automated the process.*
+
+## [v8.0.15](https://github.com/growilabs/compare/v8.0.14...v8.0.15) - 2026-12-22
+
+### 💎 Features
+
+* feat(editor): show a bubble menu that applies bold, italic, strikethrough and inline code to selected text (#12351) @DisplayDesign
+* feat(file-uploader): Allow fixing the file delivery method by env var without fixing the storage settings (#12583) @yuki-takei
+  * If you use `AWS_USES_ONLY_ENV_VARS_FOR_SOME_OPTIONS` (or the `GCS_` / `AZURE_` one), also set `FILE_UPLOAD_USES_ONLY_ENV_VARS_FOR_RELAY_MODE=true` to keep the delivery method fixed by env vars. See [docs](https://github.com/growilabs/growi/blob/master/docs/storage-env-only.md).
+  
+
+### 🚀 Improvement
+
+* imprv(editor): Sync editor and preview scrolling around the vertical center of the panes (#12529) @DisplayDesign
+* imprv(page-history): add a toggle to wrap long lines in the revision comparison (#12556) @aqutam
+* imprv(bulk-export): Show images from admin-allowed external hosts in PDF bulk export (#12536) @yuki-takei
+
+### 🐛 Bug Fixes
+
+* fix(file-uploader): Saving storage settings loses untouched values and stores ones from env vars (#12589) @yuki-takei
+* fix(vault): the Vault bootstrap stays running when a step before loading pages fails (#12594) @yuki-takei
+* fix(user-group): findGroupsWithDescendantsByGroupAndUser never returned descendant groups (#12487) @mizozobu
+* fix(users): external account list exposes password hashes and API tokens (#12581) @yuki-takei
+* fix(editor): Stop the editor from jumping up while editing near the end of a page (#12568) @yuki-takei
+* fix(revisions): List revisions only for the access-checked page (#12558) @miya
+* fix(slackbot-proxy): Relay /g2s/respond only to Slack response URLs (#12552) @miya
+* fix(app): keep NotAvailable tooltip target id stable across re-renders (#12545) @yuki-takei
+* fix(admin): align global notification recipient options (#12497)
+* fix(editor): preserve nested list indentation in slash commands (#12509)
+* fix(core): Speed up path-prefix queries for pages whose path contains a hyphen (#12531) @yuki-takei
+* fix(vault): a user can learn the descendant count of a page they cannot view through the reconcile API (#12512) @yuki-takei
+* fix(vault-manager): a page under a directory named .git makes its namespace unreadable (#12514) @yuki-takei
+
+### 🧰 Maintenance
+
+* ci(deps-dev): bump vite from 6.4.5 to 6.4.6 (#12575) @[dependabot\[bot\]](https://github.com/apps/dependabot)
+* support: in app notification setting model (#12490) @mizozobu
 
 ## [v8.0.14](https://github.com/growilabs/compare/v8.0.13...v8.0.14) - 2026-12-11
 

@@ -626,13 +626,16 @@ export const createPageLinkBackfillJobModel = (
     /**
      * End the run with its walk exhausted, recording the coverage a range run reached; a run
      * over skipped pages leaves the coverage and completion time alone.
+     *
+     * @returns the written document, or null when `owner` no longer holds the claim or the
+     *          document is gone
      */
     async finishComplete(
       owner: string,
       progress: BackfillProgress,
       entries: SkippedEntriesMerge,
       completion: BackfillCompletion,
-    ): Promise<boolean> {
+    ): Promise<BackfillJobRow | null> {
       const coverageFields =
         completion.kind === 'range'
           ? {
@@ -653,7 +656,7 @@ export const createPageLinkBackfillJobModel = (
         ...coverageFields,
         lastError: null,
       });
-      return value != null;
+      return toWrittenRow(value);
     },
 
     /**
