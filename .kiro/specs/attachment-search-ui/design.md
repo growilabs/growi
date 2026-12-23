@@ -58,7 +58,7 @@
 - 上流 `attachment-search-indexing` が提供する次の契約:
   - `GET /_api/search` (apiv1): `facet` なしは従来のページ検索。`facet=attachments` は添付だけを対象にした検索 (`IFacetedSearchResult`、`meta.total` は null、`meta.hitsCount`、`meta.primaryResultIncomplete`。`took` は無い)。`limit` は 1〜200。各項目の `data` はページ検索と同じページ文書。`meta.attachmentHits` は添付ヒットを点数順に、親ページごとにまとめたもの (ページの並びは、そのページの最上位の添付ヒットの順)。各ページの添付ヒットは権限確認の窓の中にあるものだけで、そのページのすべてとは限らない (上流 `collect-visible-attachment-hits.ts`)。MongoDB に無いページの項目は落とし、`meta.hitsCount` は落とす前の項目数 (上流 Req 9.7)
   - `GET /_api/v3/search/attachments?q=&pageIds=`: 重複を除いて 1〜20 件のページ ID。応答 `{ enrichments: Record<pageId, { attachmentHits?: IAttachmentHit[] }> }`。1 ページあたり点数の高い順に最大 `ATTACHMENT_HITS_PER_PAGE` (5) 件。失敗と 500ms 超過は 500、機能が無効なら 503 `feature_disabled`
-  - `POST /_api/v3/attachments/:id/reextract`: 応答 `{ outcome: { kind } }`。エラーは 404 `notfound_or_forbidden`、429 (コードなし)、500 `reextract_failed` / `internal_server_error`、503 `feature_disabled` / `reextract_timeout`
+  - `POST /_api/v3/attachments/:id/reextract`: 応答 `{ outcome: { kind } }`。エラーは 404 `notfound_or_forbidden`、429 `too-many-requests` (レート制限が apiv3 の経路に付けるコード)、500 `reextract_failed` / `internal_server_error`、503 `feature_disabled` / `reextract_timeout`
   - `GET|PUT /_api/v3/admin/attachment-search/config` (GET の `config.useOnlyEnvVars` は 4 つの設定が環境変数で固定されているか。上流 Req 5.7。固定されているときの PUT は何も保存せず 409 `config_locked_by_env_vars`。上流 Req 5.8)、`GET /_api/v3/admin/attachment-search/failures`、`PUT /_api/v3/search/indices` の `includeAttachments` (409 `rebuild_in_progress`)
   - Socket.io の `AddAttachmentProgress` / `FinishAddAttachment` (`{ totalCount, count }`)、`AttachmentRebuildingFailed` (`{ error: string }`)。既存の `AddPageProgress` / `FinishAddPage` / `RebuildingFailed`
   - SSR prop `searchConfig.isAttachmentFullTextSearchEnabled?: boolean`
@@ -935,7 +935,7 @@ export type ReextractErrorCode =
   | 'reextract_timeout'
   | 'reextract_failed'
   | 'feature_disabled'
-  | 'too_many_requests' // 429 has no code in its body
+  | 'too_many_requests' // 429 carries the rate limiter's `too-many-requests`
   | 'unknown';
 
 export function useAttachmentReextract(): {

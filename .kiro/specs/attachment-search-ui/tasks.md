@@ -99,8 +99,8 @@
   - _Boundary: use-swrinf-attachment-search_
   - _Depends: 2.3_
 
-- [ ] 3.3 (P) 添付 1 件を再抽出し、結果を種類とコードに直す hook を作る
-  - 200 の応答は抽出の結果の種類で、エラーは 404・429 (本文にコードが無い)・500・503 のコードで返す。分からないものは「不明」にする
+- [x] 3.3 (P) 添付 1 件を再抽出し、結果を種類とコードに直す hook を作る
+  - 200 の応答は抽出の結果の種類で、エラーは 404・429 (`too-many-requests`)・500・503 のコードで返す。分からないものは「不明」にする
   - 実行中かどうかを返す
   - 種類とコードの読み替えをテストで確かめる
   - _Requirements: 4.2, 4.3_
@@ -335,3 +335,4 @@
 - 2.5: `isAttachmentRebuildRunning(state)` in `utils/attachment-rebuild-state.ts` is the pure form of the hook's `isRunning` (3.5 should use it). `pageFinished` enters `attachmentPhase` with `count: 0, totalCount: 0` until the first progress event; the progress display (8.3) should not show "0 / 0" for that moment. The PUT response is always sent before any rebuild socket event (search.js rebuild branch), so dropping events in `requested` is safe
 - 2.6: `buildConfigUpdate` assumes `validateConfigForm` reported no errors (invalid numbers become NaN or 0); AttachmentSearchSettings (8.1) must keep save disabled while there are errors. The server rejects tokens over 1024 characters with a plain 400 (no client check, per design)
 - 3.1: `refreshAttachmentHits()` resolves only after the mounted groups finish refetching (SWR's `mutate` returns the revalidation promise); the re-run search handler (6.1) should call it with `void`, not await it. The response type `SearchAttachmentsResponse` is declared in `hooks/use-attachment-hits.ts` because the server's type is server-only
+- 3.3: Reextract result types and the response/error mapping live in `utils/reextract-result.ts` (`ReextractResult`, `ReextractErrorCode`); the hook file does not re-export them. A 429 on `/_api/v3` carries the rate limiter's `too-many-requests` code (the client never sees the HTTP status)
