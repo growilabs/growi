@@ -550,6 +550,16 @@ export const setup = (crowi: Crowi): Router => {
 
         return res.apiv3({ userGroup: toLegacyExternalUserGroup(userGroup) });
       } catch (err) {
+        // P2025: record to update not found
+        if ((err as { code?: string }).code === 'P2025') {
+          return res.apiv3Err(
+            new ErrorV3(
+              `External user group '${id}' is not found`,
+              'notfound_external_user_group',
+            ),
+            404,
+          );
+        }
         const msg = 'Error occurred in updating an external user group';
         logger.error(msg, err);
         return res.apiv3Err(new ErrorV3(msg));
