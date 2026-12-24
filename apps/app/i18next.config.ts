@@ -171,6 +171,7 @@ export default defineConfig({
       'search_result.attachment_search.location.sheet',
       // Used as `t(key, { count })`, so the CLI only counts the `_one`/`_other` forms as used (see status.ignoreKeys).
       'search_result.attachment_search.count_at_least',
+      'search_result.attachment_search.count_exact',
       'attachment_reextract.outcome.unsupported',
       'attachment_reextract.outcome.tooLarge',
       'attachment_reextract.outcome.timeout',
@@ -269,6 +270,9 @@ export default defineConfig({
       // back to the unsuffixed base key.
       'search_result.attachment_search.count_at_least_one',
       'search_result.attachment_search.count_at_least_other',
+      // Same situation for `t('search_result.attachment_search.count_exact', { count })`.
+      'search_result.attachment_search.count_exact_one',
+      'search_result.attachment_search.count_exact_other',
     ],
   },
 });

@@ -737,6 +737,7 @@
         "attachments": "仅附件"
       },
       "count_at_least": "{{count}}个以上",
+      "count_exact": "{{count}}个",
       "match_with_names": "附件匹配 {{countText}}（{{names}}）",
       "tab_title": "附件匹配",
       "tab_title_with_count": "附件匹配 {{countText}}",

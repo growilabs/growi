@@ -717,6 +717,7 @@
         "attachments": "첨부 파일만"
       },
       "count_at_least": "{{count}}개 이상",
+      "count_exact": "{{count}}개",
       "match_with_names": "첨부 파일 일치 {{countText}} ({{names}})",
       "tab_title": "첨부 파일 일치",
       "tab_title_with_count": "첨부 파일 일치 {{countText}}",

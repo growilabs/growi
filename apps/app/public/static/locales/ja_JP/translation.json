@@ -739,6 +739,7 @@
         "attachments": "添付ファイルのみ"
       },
       "count_at_least": "{{count}}件以上",
+      "count_exact": "{{count}}件",
       "match_with_names": "添付ファイルの一致 {{countText}} ({{names}})",
       "tab_title": "添付ファイルの一致",
       "tab_title_with_count": "添付ファイルの一致 {{countText}}",

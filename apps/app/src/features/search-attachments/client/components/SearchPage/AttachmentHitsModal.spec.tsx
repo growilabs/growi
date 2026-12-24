@@ -90,7 +90,7 @@ describe('AttachmentHitsModal', () => {
     const dialog = screen.getByRole('dialog');
     expect(
       within(dialog).getByText(
-        'search_result.attachment_search.tab_title_with_count {"countText":"2"}',
+        'search_result.attachment_search.tab_title_with_count {"countText":"search_result.attachment_search.count_exact {\\"count\\":2}"}',
       ),
     ).toBeTruthy();
     expect(within(dialog).getByText('Projects')).toBeTruthy();
@@ -113,7 +113,7 @@ describe('AttachmentHitsModal', () => {
     const dialog = screen.getByRole('dialog');
     expect(
       within(dialog).getByText(
-        'search_result.attachment_search.tab_title_with_count {"countText":"3"}',
+        'search_result.attachment_search.tab_title_with_count {"countText":"search_result.attachment_search.count_exact {\\"count\\":3}"}',
       ),
     ).toBeTruthy();
     const titles = within(dialog)

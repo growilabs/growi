@@ -4,9 +4,9 @@ const t = (key: string, options: { count: number }): string =>
   `${key} ${options.count}`;
 
 describe('attachmentMatchCountText', () => {
-  it('shows the bare count when the hits are complete', () => {
+  it('uses the exact-count wording when the hits are complete', () => {
     expect(attachmentMatchCountText({ count: 3, isLowerBound: false }, t)).toBe(
-      '3',
+      'search_result.attachment_search.count_exact 3',
     );
   });
 

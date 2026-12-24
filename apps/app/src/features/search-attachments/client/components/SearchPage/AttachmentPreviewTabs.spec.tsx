@@ -108,7 +108,7 @@ describe('AttachmentPreviewTabs', () => {
       setup();
 
       expect(attachmentsTab()).toHaveTextContent(
-        'search_result.attachment_search.tab_title_with_count {"countText":"2"}',
+        'search_result.attachment_search.tab_title_with_count {"countText":"search_result.attachment_search.count_exact {\\"count\\":2}"}',
       );
     });
 
@@ -144,7 +144,9 @@ describe('AttachmentPreviewTabs', () => {
         focus: { pageId: PAGE_ID, tab: 'body', pinned: pinnedMatch('p') },
       });
 
-      expect(attachmentsTab()).toHaveTextContent('{"countText":"1"}');
+      expect(attachmentsTab()).toHaveTextContent(
+        'search_result.attachment_search.count_exact {\\"count\\":1}',
+      );
     });
 
     it('shows a loading tab that cannot be selected', async () => {
@@ -207,7 +209,9 @@ describe('AttachmentPreviewTabs', () => {
       });
 
       expectBodyShown();
-      expect(attachmentsTab()).toHaveTextContent('{"countText":"1"}');
+      expect(attachmentsTab()).toHaveTextContent(
+        'search_result.attachment_search.count_exact {\\"count\\":1}',
+      );
     });
 
     it("opens the tab this page's request names", () => {

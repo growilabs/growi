@@ -109,8 +109,13 @@ describe('AttachmentMatchButton', () => {
     setup();
 
     const button = screen.getByRole('button');
-    expect(button.textContent).toContain('2');
-    expect(button.getAttribute('aria-label')).toContain('"countText":"2"');
+    expect(button.textContent).toContain(
+      'search_result.attachment_search.count_exact',
+    );
+    expect(button.textContent).toContain('"count":2');
+    expect(button.getAttribute('aria-label')).toContain(
+      '"countText":"search_result.attachment_search.count_exact {\\"count\\":2}"',
+    );
     expect(button.getAttribute('title')).toContain('a.pdf, b.pdf');
     expect(button.getAttribute('aria-label')).toContain('a.pdf, b.pdf');
   });

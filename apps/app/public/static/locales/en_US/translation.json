@@ -756,6 +756,7 @@
         "attachments": "Attachments only"
       },
       "count_at_least": "{{count}}+",
+      "count_exact": "{{count}}",
       "match_with_names": "Attachment matches: {{countText}} ({{names}})",
       "tab_title": "Attachment matches",
       "tab_title_with_count": "Attachment matches {{countText}}",

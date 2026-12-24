@@ -741,6 +741,7 @@
         "attachments": "Pièces jointes uniquement"
       },
       "count_at_least": "{{count}}+",
+      "count_exact": "{{count}}",
       "match_with_names": "Correspondances dans les pièces jointes : {{countText}} ({{names}})",
       "tab_title": "Correspondances dans les pièces jointes",
       "tab_title_with_count": "Correspondances dans les pièces jointes {{countText}}",

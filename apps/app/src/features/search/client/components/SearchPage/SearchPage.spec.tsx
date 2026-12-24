@@ -692,7 +692,7 @@ describe('SearchPage search target (all / pages only)', () => {
   const LOADING_NAME = 'search_result.attachment_search.loading';
   const matchButtonName = (count: number) =>
     new RegExp(
-      `^search_result\\.attachment_search\\.match_with_names countText=${count} `,
+      `^search_result\\.attachment_search\\.match_with_names countText=search_result\\.attachment_search\\.count_exact count=${count} `,
     );
 
   // useAttachmentHits shares SWR's global cache across tests, so every test
