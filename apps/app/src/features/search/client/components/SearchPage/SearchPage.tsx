@@ -100,6 +100,65 @@ const ATTACHMENT_SEARCH_KEY_HEAD = '/search/attachments/infinite';
 const EMPTY_FILTER_STATE = createEmptyFilterState();
 
 /**
+ * What both infinite searches' hooks are given for a `?q=` keyword and the
+ * configurations of the search control. The search handler derives them for
+ * the keyword it is about to set, before the render that will use it.
+ */
+const toSearchInputs = (
+  keyword: string | null,
+  configurations: Partial<ISearchConfigurations>,
+  chunkSize: number,
+) => {
+  const pageSearchKeyword = keyword ?? '';
+  // The same search term the page search sends (design.md, SearchPage).
+  const attachmentQuery = createSearchQuery(
+    pageSearchKeyword,
+    EMPTY_FILTER_STATE,
+    configurations.includeTrashPages ?? false,
+    configurations.includeUserPages ?? false,
+  );
+  return {
+    pageSearchKeyword,
+    pageSearchConfigurations: {
+      ...configurations,
+      filters: EMPTY_FILTER_STATE,
+      limit: chunkSize,
+    },
+    attachmentQuery,
+    // The term always carries the `-prefix:` exclusions, so an empty keyword
+    // is checked on its own, as the page search does.
+    attachmentSearchQuery:
+      pageSearchKeyword.length > 0 ? attachmentQuery : null,
+    attachmentChunkSize: Math.min(chunkSize, FACET_SEARCH_MAX_LIMIT),
+  };
+};
+
+type SearchInputs = ReturnType<typeof toSearchInputs>;
+
+// The combined `$inf$` key one of the searches' hooks uses for these inputs.
+const serializeInfiniteKey = (
+  isAttachmentSearch: boolean,
+  inputs: SearchInputs,
+): string =>
+  isAttachmentSearch
+    ? unstable_serialize((pageIndex, previous) =>
+        getAttachmentSearchInfiniteKey(
+          pageIndex,
+          previous,
+          inputs.attachmentSearchQuery,
+          inputs.attachmentChunkSize,
+        ),
+      )
+    : unstable_serialize((pageIndex, previous) =>
+        getSearchInfiniteKey(
+          pageIndex,
+          previous,
+          inputs.pageSearchKeyword,
+          toSearchInfiniteConfigurations(null, inputs.pageSearchConfigurations),
+        ),
+      );
+
+/**
  * SearchResultListHead
  */
 
@@ -196,12 +255,13 @@ export const SearchPage = (): JSX.Element => {
   // Both searches are always called; the one not selected gets a null key.
   // "all" and "pages" share the page search's key, so switching between them
   // does not refetch it.
-  const pageSearchKeyword = keyword ?? '';
-  const pageSearchConfigurations = {
-    ...configurationsByControl,
-    filters: EMPTY_FILTER_STATE,
-    limit: chunkSize,
-  };
+  const {
+    pageSearchKeyword,
+    pageSearchConfigurations,
+    attachmentQuery,
+    attachmentSearchQuery,
+    attachmentChunkSize,
+  } = toSearchInputs(keyword, configurationsByControl, chunkSize);
   const pageSwr = useSWRINFxSearch(
     isAttachmentsTarget ? null : pageSearchKeyword,
     null,
@@ -222,18 +282,6 @@ export const SearchPage = (): JSX.Element => {
     [pageData, chunkSize],
   );
 
-  // The same search term the page search sends (design.md, SearchPage).
-  const attachmentQuery = createSearchQuery(
-    keyword ?? '',
-    EMPTY_FILTER_STATE,
-    configurationsByControl.includeTrashPages ?? false,
-    configurationsByControl.includeUserPages ?? false,
-  );
-  const attachmentChunkSize = Math.min(chunkSize, FACET_SEARCH_MAX_LIMIT);
-  // The term always carries the `-prefix:` exclusions, so an empty keyword is
-  // checked on its own, as the page search does.
-  const attachmentSearchQuery =
-    keyword != null && keyword.length > 0 ? attachmentQuery : null;
   const attachmentSwr = useSWRINFxAttachmentSearch(
     isAttachmentsTarget ? attachmentSearchQuery : null,
     attachmentChunkSize,
@@ -354,26 +402,6 @@ export const SearchPage = (): JSX.Element => {
   }, [resetKey, setAttachmentPreviewFocus, setAttachmentHitsModal]);
 
   const { mutate: mutateCache } = useSWRConfig();
-  // The infinite key of the search that is not selected, as its hook would
-  // build it when selected.
-  const unselectedInfiniteKey = isAttachmentsTarget
-    ? unstable_serialize((pageIndex, previous) =>
-        getSearchInfiniteKey(
-          pageIndex,
-          previous,
-          pageSearchKeyword,
-          toSearchInfiniteConfigurations(null, pageSearchConfigurations),
-        ),
-      )
-    : unstable_serialize((pageIndex, previous) =>
-        getAttachmentSearchInfiniteKey(
-          pageIndex,
-          previous,
-          attachmentSearchQuery,
-          attachmentChunkSize,
-        ),
-      );
-
   const searchInvokedHandler = useCallback(
     (newKeyword: string, newConfigurations: Partial<ISearchConfigurations>) => {
       // Filters travel via the URL (`?q=`), not this filters config — the SWR call always
@@ -420,6 +448,12 @@ export const SearchPage = (): JSX.Element => {
         undefined,
         { revalidate: false },
       );
+      // Built for the keyword and configurations just set, not the render's
+      // own: a new keyword would otherwise clear the previous keyword's entry.
+      const unselectedInfiniteKey = serializeInfiniteKey(
+        !isAttachmentsTarget,
+        toSearchInputs(q, configWithoutFilters, chunkSize),
+      );
       if (unselectedInfiniteKey !== NULL_INFINITE_KEY) {
         void mutateCache(unselectedInfiniteKey, undefined);
       }
@@ -438,7 +472,7 @@ export const SearchPage = (): JSX.Element => {
       setPageSize,
       mutatePageSearch,
       mutateCache,
-      unselectedInfiniteKey,
+      chunkSize,
       setAttachmentPreviewFocus,
     ],
   );
