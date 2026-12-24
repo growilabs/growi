@@ -473,7 +473,7 @@ describe('PageListItemL', () => {
       );
 
       const area = getSnippetArea();
-      expect(area.parentElement).toHaveClass('px-md-4');
+      expect(area.parentElement).toHaveClass('ps-3');
       expect(area).not.toHaveAttribute('style');
     });
 

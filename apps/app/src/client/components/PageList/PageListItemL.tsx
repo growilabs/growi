@@ -331,7 +331,7 @@ const PageListItemLSubstance: ForwardRefRenderFunction<ISelectable, Props> = (
       <div
         role="button"
         tabIndex={0}
-        className={`list-group-item d-flex align-items-center px-3 px-md-1 text-start w-100 ${styleListGroupItem} ${styleActive}`}
+        className={`list-group-item d-flex align-items-center px-3 text-start w-100 ${styleListGroupItem} ${styleActive}`}
         data-testid="page-list-item-L"
         onClick={clickHandler}
         onKeyDown={(e) => {
@@ -363,7 +363,7 @@ const PageListItemLSubstance: ForwardRefRenderFunction<ISelectable, Props> = (
             )}
 
             <div
-              className="flex-grow-1 px-2 px-md-4"
+              className="flex-grow-1 ps-3"
               // Every flex ancestor of the truncated path needs min-width:0 to shrink.
               style={isPathTruncationEnabled ? { minWidth: 0 } : undefined}
             >

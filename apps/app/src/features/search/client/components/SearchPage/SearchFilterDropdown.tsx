@@ -40,7 +40,7 @@ const countActiveConditions = (
   ) + includedScopes.filter(Boolean).length;
 
 /**
- * The lg+ "Filters" dropdown holding the filter panel and the search scopes
+ * The xl+ "Filters" dropdown holding the filter panel and the search scopes
  * (design.md, SearchFilterDropdown).
  */
 export const SearchFilterDropdown = (
@@ -108,7 +108,7 @@ export const SearchFilterDropdown = (
     >
       <DropdownToggle
         id={toggleId}
-        color="outline-secondary"
+        color="outline-neutral-secondary"
         className="d-flex align-items-center"
       >
         <span className="material-symbols-outlined fs-5 me-1">tune</span>

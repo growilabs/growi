@@ -212,7 +212,7 @@ const SearchControl = React.memo((props: Props): JSX.Element => {
         {/* filter option */}
         {isEnableFilter && (
           <>
-            <div className="d-lg-none">
+            <div className="d-xl-none">
               <button
                 type="button"
                 className="btn"
@@ -221,7 +221,7 @@ const SearchControl = React.memo((props: Props): JSX.Element => {
                 <span className="material-symbols-outlined">tune</span>
               </button>
             </div>
-            <div className="d-none d-lg-block ms-2">
+            <div className="d-none d-xl-block ms-2">
               <SearchFilterDropdown
                 filters={filters}
                 onFiltersChange={changeFiltersHandler}

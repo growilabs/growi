@@ -417,7 +417,7 @@ const SearchPageBaseSubstance: ForwardRefRenderFunction<
   // and legacy branches; only the wrapping (InfiniteScroll vs. numbered pager)
   // differs (P3-5: computed here instead of an IIFE inside the JSX below).
   const searchResultListNode = pages != null && pages.length > 0 && (
-    <div className={`page-list ${styles['page-list']} px-md-4`}>
+    <div className={`page-list ${styles['page-list']}`}>
       {renderResultList != null ? (
         renderResultList({
           pages,
@@ -482,7 +482,7 @@ const SearchPageBaseSubstance: ForwardRefRenderFunction<
       data-testid="search-result-base"
     >
       <div
-        className="flex-expand-vert border boder-gray search-result-list"
+        className="flex-expand-vert border border-end-0 boder-gray search-result-list"
         id="search-result-list"
       >
         {searchControl}
