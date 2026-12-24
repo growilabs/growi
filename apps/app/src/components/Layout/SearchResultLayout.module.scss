@@ -6,11 +6,6 @@
     height: 100vh;
   }
 
-  :global(.search-control-include-options) {
-    :global(.card-body) {
-      padding: 5px 10px;
-    }
-  }
   :global(.search-result-list) {
 
     :global(.search-result-keyword) {
