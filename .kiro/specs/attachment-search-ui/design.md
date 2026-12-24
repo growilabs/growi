@@ -8,7 +8,7 @@
 
 **Users**: GROWI の利用者 (検索結果画面で添付の一致を見つけ、添付を開く)、GROWI の管理者 (抽出サービスの設定、添付を含む作り直し、抽出の失敗の確認)。
 
-**Impact**: 既存の検索結果画面に、検索の対象を「すべて」「ページのみ」「添付ファイルのみ」から選ぶドロップダウンを加える。「すべて」では、ページ検索の結果の各行に添付の一致ボタンを付け、プレビューに「添付ファイルの一致」のタブを足す。「添付ファイルのみ」では、一致した添付ファイルを 1 件ずつ並べる一覧に切り替える。既存部品には外から中身を渡す差し込み口 (slot) の prop だけを足し、添付の処理は feature module `features/search-attachments/client/` に置く。機能が無効のときは、添付ファイル全文検索のための表示は出ない (絞り込みのまとめ方 (3.8) だけは、機能の有効/無効によらず変わる)。
+**Impact**: 既存の検索結果画面に、検索の対象を「すべて」「ページのみ」「添付ファイルのみ」から選ぶドロップダウンを加える。「すべて」では、ページ検索の結果の各行に添付の一致ボタンを付け、プレビューに「添付ファイルの一致」のタブを足す。「添付ファイルのみ」では、一致した添付ファイルを 1 件ずつ並べる一覧に切り替える。既存部品には外から中身を渡す差し込み口 (slot) の prop だけを足し、添付の処理は feature module `features/search-attachments/client/` に置く。機能が無効のときは、添付ファイル全文検索のための表示は出ない (絞り込みのまとめ方 (3.8) と検索結果画面の見た目の調整 (3.9) だけは、機能の有効/無効によらず変わる)。
 
 ### Goals
 
@@ -168,7 +168,7 @@ graph TB
 ```
 
 **Architecture Integration**:
-- **選んだ形**: 既存部品には差し込み口だけを足し、中身は feature module が持つ。差し込み口に何を渡すかは、ページ単位の画面 (`SearchPage` など) が検索の対象に応じて決める。既存部品は添付の検索を知らずに済み、機能が無効のときや「ページのみ」のときは差し込み口に何も渡さないだけで導入前と同じになる
+- **選んだ形**: 既存部品には差し込み口だけを足し、中身は feature module が持つ。差し込み口に何を渡すかは、ページ単位の画面 (`SearchPage` など) が検索の対象に応じて決める。既存部品は添付の検索を知らずに済み、機能が無効のときや「ページのみ」のときは差し込み口に何も渡さないだけで導入前と同じになる (3.8 と 3.9 の見た目の変更を除く)
 - **差し込み口の形**: 差し込み口はどれも、React の要素を返す関数か要素である。中身は feature の部品 (hook を使える) で、差し込み口を持つ部品はそれを置くだけにする
   - `PageListItemL` の `renderSnippetAside`: 本文の抜粋の横 (行の高さを変えない位置) に置く要素を、行のページから作る関数
   - `SearchResultContent` の `renderBody`: 本文の入れ物を受け取り、包んだ要素を返す関数。feature はこれでタブの列と「添付ファイルの一致」の内容を足す
@@ -261,12 +261,13 @@ apps/app/src/features/search-attachments/client/
 - `apps/app/src/pages/basic-layout-page/hydrate.ts` — `searchConfig?.isAttachmentFullTextSearchEnabled ?? false` を atom に入れる (検索ページと通常のページはこの hydrate を通る)
 - `apps/app/src/stores/search.tsx` — `createSearchQuery` を export する (ページ検索・添付ヒット・添付だけの検索が同じ「送る検索語」を使うため)
 - `apps/app/src/features/search/client/components/SearchPage/SearchPage.tsx` — 検索対象の state、2 つの無限読み込みの hook の切り替え、20 ページの組の計算、差し込み口に渡す中身の組み立て、`resetKey` に「添付ファイルのみ」かどうかを含める、「添付ファイルのみ」では一括操作を出さず並べ替えを選べなくする、`AttachmentHitsModal` の配置
-- `apps/app/src/features/search/client/components/SearchPage/SearchControl.tsx` — optional な `leadingControl?: ReactNode` を操作の列の先頭に出す (lg 未満では 1 行の幅いっぱいの行にする)。optional な `isSortDisabled?: boolean` を `SortControl` に渡す。lg 以上の 2 つのチェックボックスと下に開く絞り込みの欄を、`SearchFilterDropdown` に置き換える (3.8)
+- `apps/app/src/features/search/client/components/SearchPage/SearchControl.tsx` — optional な `leadingControl?: ReactNode` を操作の列の先頭に出す (lg 未満では 1 行の幅いっぱいの行にする)。optional な `isSortDisabled?: boolean` を `SortControl` に渡す。lg 以上の 2 つのチェックボックスと下に開く絞り込みの欄を、`SearchFilterDropdown` に置き換える (3.8)。検索語の入力欄の行に、md 以上 xl 未満で既存の `ps-sidebar` の余白を付けてドロワーの開閉ボタンに重ねない。操作の列の上の余白をなくし (操作のボタン自体が上下の余白を持つため)、折り返したときの行の間をあける (3.9)
 - `apps/app/src/features/search/client/components/SearchPage/SearchFilterDropdown.tsx` (新規) — 「フィルター」のボタンとドロップダウン。中に `SearchFilterPanel` と検索範囲の 2 つのチェックボックスを置く (3.8)
 - `apps/app/src/features/search/client/components/SearchPage/SearchFilterChips.tsx` — 検索範囲 (`/user`・`/trash`) が効いているときも、外せる項目として出す (3.8)
 - `apps/app/playwright/30-search/search-filter-ui.spec.ts` — 絞り込みの欄の開き方の変更に合わせる
-- `apps/app/src/features/search/client/components/SearchPage/SortControl.tsx` — optional な `disabled?: boolean` で操作を選べない状態にする
+- `apps/app/src/features/search/client/components/SearchPage/SortControl.tsx` — optional な `disabled?: boolean` で操作を選べない状態にする。最小幅 (180px)・ピル型・小さいボタンをやめ、ほかの操作と同じ大きさと角丸にする。最小幅が名前の右に空きを作り、検索対象のドロップダウンと同じ行に一括削除のボタンが収まらなかったため (3.9)
 - `apps/app/src/features/search/client/components/SearchPage/SearchPageBase.tsx` — `infiniteScroll.swrInfiniteResponse` の型を `IFormattedSearchResult` 固定から外す (`IFacetedSearchResult` も渡すため。`InfiniteScroll` はすでに型引数を取る)。optional な `renderRowAside`、`renderPreviewBody`、`renderResultList` を受け取る (下の SearchPageBase の変更)
+- `apps/app/src/features/search/client/components/SearchPage/SearchPageBase.module.scss` — 一覧の抜粋の一致した語 (`.highlighted-keyword`) に、プレビューと同じテーマのマーカーを付ける (3.9)
 - `apps/app/src/features/search/client/components/SearchPage/SearchResultList.tsx` — `renderRowAside` を受け取り、各行の `PageListItemL` の `renderSnippetAside` にそのまま渡す
 - `apps/app/src/client/components/PageList/PageListItemL.tsx` — optional な `renderSnippetAside?: (page) => ReactNode` を受け取り、その要素を本文の抜粋 (2 行の `Clamp`) の右に横並びで出す。渡されたときは抜粋の欄の高さを 2 行分に固定する
 - `apps/app/src/features/search/client/components/SearchPage/SearchResultContent.tsx` — optional な `renderBody?: (body: ReactNode) => ReactNode` で、本文の入れ物 (`search-result-content-body-container`) を包めるようにする
@@ -454,6 +455,7 @@ stateDiagram-v2
 | 3.6 | 「ページのみ」は添付ヒットを取得しない | SearchPage | — | — |
 | 3.7 | 同じ検索の再実行で、添付ヒットと「添付ファイルのみ」の結果も取り直す | SearchPage, refreshAttachmentHits, useSWRINFxAttachmentSearch | — | 1, 3 |
 | 3.8 | lg 以上の絞り込みと検索範囲を 1 つのドロップダウンにまとめる | SearchControl, SearchFilterDropdown, SearchFilterChips | — | — |
+| 3.9 | 機能の有効/無効によらない見た目の調整 (一覧の語の一致の印、操作の高さと角、並べ替えの幅、折り返しの間、ドロワーの開閉ボタンとの間) | SearchPageBase, SearchControl, SortControl | — | — |
 | 4.1 | 機能が有効なら再抽出ボタンを出す | ReextractButton, PageAttachmentList, ui Attachment の `additionalActions` | — | — |
 | 4.2 | 結果を toast で知らせる | ReextractButton, useAttachmentReextract | `ReextractResult` | — |
 | 4.3 | 失敗の種類か理由を示す | ReextractButton | `ReextractResult` | — |
