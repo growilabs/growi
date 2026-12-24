@@ -126,14 +126,19 @@ describe('ReextractButton', () => {
     render(<ReextractButton attachmentId="att-1" />);
 
     await clickButton();
-    const button = screen.getByRole('button');
+    const button = screen.getByRole('button', {
+      name: 'attachment_reextract.processing',
+    });
     expect(button).toBeDisabled();
-    expect(screen.getByText('attachment_reextract.processing')).toBeTruthy();
 
     await userEvent.click(button);
     expect(trigger).toHaveBeenCalledTimes(1);
 
     resolve({ ok: true, kind: 'success' });
-    await waitFor(() => expect(screen.getByRole('button')).toBeEnabled());
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'attachment_reextract.button' }),
+      ).toBeEnabled(),
+    );
   });
 });

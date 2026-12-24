@@ -39,24 +39,26 @@ export const ReextractButton = (props: ReextractButtonProps): JSX.Element => {
       disabled={isMutating}
       onClick={onClick}
     >
-      {isMutating ? (
-        <>
+      {/* The icon keeps its box while hidden so the row's other buttons do not move. */}
+      <span className="position-relative d-inline-flex align-items-center justify-content-center">
+        <span
+          className={`material-symbols-outlined ${isMutating ? 'invisible' : ''}`}
+          aria-hidden="true"
+        >
+          refresh
+        </span>
+        {isMutating && (
           <span
-            className="spinner-border spinner-border-sm me-1"
+            className="spinner-border spinner-border-sm position-absolute"
             aria-hidden="true"
           />
-          {t('attachment_reextract.processing')}
-        </>
-      ) : (
-        <>
-          <span className="material-symbols-outlined" aria-hidden="true">
-            refresh
-          </span>
-          <span className="visually-hidden">
-            {t('attachment_reextract.button')}
-          </span>
-        </>
-      )}
+        )}
+      </span>
+      <span className="visually-hidden">
+        {isMutating
+          ? t('attachment_reextract.processing')
+          : t('attachment_reextract.button')}
+      </span>
     </button>
   );
 };
