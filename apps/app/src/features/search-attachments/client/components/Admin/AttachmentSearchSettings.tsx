@@ -1,4 +1,4 @@
-import { type JSX, useCallback, useId, useState } from 'react';
+import { type JSX, useCallback, useEffect, useId, useState } from 'react';
 import { LoadingSpinner } from '@growi/ui/dist/components';
 import { useTranslation } from 'next-i18next';
 
@@ -79,6 +79,14 @@ const SettingsForm = (props: SettingsFormProps): JSX.Element => {
   // The config as it was when a save was made while the feature was disabled
   const [guidanceBaseline, setGuidanceBaseline] =
     useState<AttachmentSearchConfig | null>(null);
+
+  // Re-seeds whenever the fetched config changes (SWR keeps the reference
+  // while it is equal), so a refetch never leaves stale values to be saved
+  // back. The rejected-URI flag belongs to the URI being replaced.
+  useEffect(() => {
+    setValues(toFormValues(config));
+    setUriRejectedByServer(false);
+  }, [config]);
 
   const isLocked = config.useOnlyEnvVars;
   const shownValues = isLocked ? toFormValues(config) : values;

@@ -180,6 +180,54 @@ describe('AttachmentSearchSettings', () => {
       expect(screen.getByText(`${K}.max_file_size_in_mib:1.5`)).toBeVisible();
     });
 
+    it('shows the values another admin saved once revalidation on focus delivers them', async () => {
+      getResponses(
+        configOf({
+          extractorUri: 'http://old:3004',
+          maxFileSizeBytes: 1048576,
+        }),
+        configOf({
+          extractorUri: 'http://new:3004',
+          maxFileSizeBytes: 2097152,
+        }),
+      );
+      renderSettings();
+      expect(await screen.findByLabelText(`${K}.extractor_uri`)).toHaveValue(
+        'http://old:3004',
+      );
+
+      act(() => {
+        window.dispatchEvent(new Event('focus'));
+      });
+
+      await waitFor(() =>
+        expect(screen.getByLabelText(`${K}.extractor_uri`)).toHaveValue(
+          'http://new:3004',
+        ),
+      );
+      expect(screen.getByLabelText(`${K}.max_file_size_bytes`)).toHaveValue(
+        '2097152',
+      );
+    });
+
+    it('keeps the typed values when revalidation on focus returns the same settings', async () => {
+      const user = userEvent.setup();
+      getResponses(configOf(), configOf());
+      renderSettings();
+      const uri = await screen.findByLabelText(`${K}.extractor_uri`);
+      await user.clear(uri);
+      await user.type(uri, 'http://typed:3004');
+
+      act(() => {
+        window.dispatchEvent(new Event('focus'));
+      });
+
+      await waitFor(() => expect(vi.mocked(apiv3Get)).toHaveBeenCalledTimes(2));
+      expect(screen.getByLabelText(`${K}.extractor_uri`)).toHaveValue(
+        'http://typed:3004',
+      );
+    });
+
     it('shows a 400 invalid_extractor_uri as an error on the URI field until the URI is changed', async () => {
       const user = userEvent.setup();
       getResponses(configOf(), configOf());
