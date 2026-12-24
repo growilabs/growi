@@ -174,12 +174,13 @@ describe('ExternalUserGroupRelation model', () => {
       const groups =
         await ExternalUserGroupRelation.findAllGroupsForUser(user1);
       const groupIds = groups.map((group) => group._id);
-      expect(groupIds).toStrictEqual([groupId1, groupId2]);
+      expect(groupIds).toStrictEqual([groupId1, groupId2].map(String));
+      expect(groups.map((group) => group.id)).toStrictEqual(groupIds);
 
       const groups2 =
         await ExternalUserGroupRelation.findAllGroupsForUser(user2);
       const groupIds2 = groups2.map((group) => group._id);
-      expect(groupIds2).toStrictEqual([groupId3]);
+      expect(groupIds2).toStrictEqual([String(groupId3)]);
     });
   });
 

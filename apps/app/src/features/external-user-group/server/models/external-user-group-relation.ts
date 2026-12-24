@@ -107,7 +107,26 @@ schema.statics.findAllUserIdsForUserGroups =
 schema.statics.findAllUserGroupIdsRelatedToUser =
   UserGroupRelation.findAllUserGroupIdsRelatedToUser;
 
-schema.statics.findAllGroupsForUser = UserGroupRelation.findAllGroupsForUser;
+// Not shared with UserGroupRelation: returns Prisma rows, not populated Mongoose documents
+schema.statics.findAllGroupsForUser = async function (
+  user,
+): Promise<ExternalUserGroupRow[]> {
+  const relations = await this.find({ relatedUser: user._id }).select(
+    'relatedGroup',
+  );
+  const groupIds = relations.map((relation) => String(relation.relatedGroup));
+  const groups = await prisma.externalusergroups.findMany({
+    where: { id: { in: groupIds } },
+  });
+
+  // Keep the relation order and skip relations whose group no longer exists.
+  // `parent` is the Mongoose-era name of `parentId`.
+  const groupById = new Map(groups.map((group) => [group.id, group]));
+  return groupIds.flatMap((id) => {
+    const group = groupById.get(id);
+    return group != null ? [{ ...group, parent: group.parentId }] : [];
+  });
+};
 
 export default getOrCreateModel<
   ExternalUserGroupRelationDocument,
