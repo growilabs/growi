@@ -766,7 +766,7 @@ describe('SearchPage search target (all / pages only)', () => {
     renderSearchPage({ enabled: true });
 
     expect(screen.getByRole('button', { name: TOGGLE_NAME })).toHaveTextContent(
-      'search_result.attachment_search.target.all',
+      'target=search_result.attachment_search.target.all',
     );
     await waitFor(() =>
       expect(attachmentRequests()).toContainEqual([

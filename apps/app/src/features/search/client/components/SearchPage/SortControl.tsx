@@ -3,8 +3,6 @@ import { useTranslation } from 'next-i18next';
 
 import { SORT_AXIS, SORT_ORDER } from '~/interfaces/search';
 
-import styles from './SortControl.module.scss';
-
 const { DESC, ASC } = SORT_ORDER;
 
 type Props = {
@@ -30,9 +28,9 @@ const SortControl: FC<Props> = (props: Props) => {
 
   return (
     <>
-      <div className={`btn-group ${styles['sort-control']}`}>
+      <div className="btn-group">
         <button
-          className="d-flex align-items-center btn btn-sm btn-outline-neutral-secondary rounded-pill"
+          className="d-flex align-items-center btn btn-sm btn-outline-neutral-secondary"
           type="button"
           data-bs-toggle="dropdown"
           aria-expanded="false"

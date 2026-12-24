@@ -229,7 +229,7 @@ apps/app/src/features/search-attachments/client/
 │   └── *.spec.ts                              # One spec per util
 └── components/
     ├── SearchPage/
-    │   ├── SearchTargetDropdown.tsx           # target icon + "All / Pages only / Attachments only"
+    │   ├── SearchTargetDropdown.tsx           # "Search target: All / Pages only / Attachments only"
     │   ├── AttachmentMatchButton.tsx          # Row aside: count button / loading placeholder / retry
     │   ├── AttachmentPreviewTabs.tsx          # Preview body wrapper: "Body" and "Attachment matches" tabs
     │   ├── AttachmentHitsPanel.tsx            # Matches of one page (loading / failed / list), shared by tab and modal
@@ -798,8 +798,7 @@ type SearchTargetDropdownProps = {
   readonly onChange: (next: SearchTarget) => void;
 };
 ```
-- reactstrap の `Dropdown`。ボタンには `target` アイコンと選んでいる対象だけを出し、長い名前は省略する。「検索対象: {選んでいる対象}」はボタンの `aria-label` と `title` に持たせる。キーボードで選べる
-- 「検索対象:」を見える文字にしないのは、日本語でボタンが横に伸び、同じ行の一括削除ボタンが広い画面でも折り返すため。隣の並べ替え (`SortControl`) もアイコンと値だけで、それに揃える。アイコンは同じ行の `search`・`sort`・`tune`・`delete`・`attach_file` と被らないものを選ぶ
+- reactstrap の `Dropdown`。ボタンには「検索対象: {選んでいる対象}」を出し、長い名前は省略する。キーボードで選べる
 
 #### AttachmentMatchButton
 
@@ -1095,7 +1094,7 @@ type AttachmentRebuildOptionProps = {
 
 | ボード | 決めたこと |
 |---|---|
-| 「すべて」の Desktop | 検索条件の欄の操作の列の先頭に検索対象のドロップダウン (`target` アイコンと「すべて」)、続けて並べ替え・フィルター。「/user」「/trash」を含める選択はフィルターの中にある (3.8)。行の抜粋の右に、添付のアイコンと数のボタン (強調の印付き)。プレビューはページの操作とパスの下に「本文」「添付ファイルの一致 N」のタブ。添付ファイルの一致は、添付ファイルごとに名前・位置・大きさ・「開く」・抜粋 |
+| 「すべて」の Desktop | 検索条件の欄の操作の列の先頭に「検索対象: すべて」のドロップダウン、続けて並べ替え・フィルター。「/user」「/trash」を含める選択はフィルターの中にある (3.8)。行の抜粋の右に、添付のアイコンと数のボタン (強調の印付き)。プレビューはページの操作とパスの下に「本文」「添付ファイルの一致 N」のタブ。添付ファイルの一致は、添付ファイルごとに名前・位置・大きさ・「開く」・抜粋 |
 | Desktop：検索対象を添付ファイルにしたとき | 一覧は添付ファイルごとの行 (形式のアイコン、拡張子を残した名前、位置と大きさ、抜粋 2 行、「添付先:」と親ページ)。並べ替えは「関連度順」のまま選べない状態で、一覧の見出しは無い。一括削除の開閉は無い。ファイル名と「添付先:」はリンク (1.11)。プレビューは親ページで、「添付ファイルの一致」を開いた状態 |
 | 条件の見せ方 A | 絞り込みと検索範囲を「フィルター」のドロップダウンにまとめ、ボタンに効いている条件の数、その下の行に外せる条件を出す (3.8) |
 | Mobile (390px) | 検索対象のドロップダウンは 1 行の幅いっぱいの行。行には利用者の画像とページのメタ情報が無く、添付の一致ボタンは同じ位置 |
