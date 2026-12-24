@@ -1,0 +1,6 @@
+// The theme's marker color, the same one that marks the matched words.
+.marker {
+  padding: 0 0.2em;
+  background: var(--grw-marker-bg, var(--grw-marker-bg-yellow));
+  border-radius: 2px;
+}

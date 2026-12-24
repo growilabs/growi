@@ -33,10 +33,14 @@ const pressKey = (key: keyof typeof KEYS): void => {
 const toggleOf = () => screen.getByRole('button', { name: /^target: / });
 
 describe('SearchTargetDropdown', () => {
-  it('shows the selected target on the button', () => {
+  it('shows only the selected target on the button, and names the button with its label', () => {
     render(<SearchTargetDropdown value="pages" onChange={vi.fn()} />);
 
     expect(toggleOf().textContent).toContain(
+      'search_result.attachment_search.target.pages',
+    );
+    expect(toggleOf().textContent).not.toContain('target: ');
+    expect(toggleOf()).toHaveAccessibleName(
       'target: search_result.attachment_search.target.pages',
     );
   });

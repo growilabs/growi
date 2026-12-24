@@ -766,7 +766,7 @@ describe('SearchPage search target (all / pages only)', () => {
     renderSearchPage({ enabled: true });
 
     expect(screen.getByRole('button', { name: TOGGLE_NAME })).toHaveTextContent(
-      'target=search_result.attachment_search.target.all',
+      'search_result.attachment_search.target.all',
     );
     await waitFor(() =>
       expect(attachmentRequests()).toContainEqual([
@@ -1271,6 +1271,50 @@ describe('SearchPage search target (attachments only)', () => {
 
     // Within SWR's dedupe window too, the list from before the re-run is
     // never shown again.
+    expect(
+      screen.queryByRole('button', { name: rowName('before.pdf') }),
+    ).not.toBeInTheDocument();
+    expect(
+      await screen.findByRole('button', { name: rowName('after.pdf') }),
+    ).toBeInTheDocument();
+  });
+
+  it('shows the new attachments-only result after an earlier keyword is searched again on "all"', async () => {
+    const firstKeyword = keywordSpy.keyword;
+    const secondKeyword = `${firstKeyword}-next`;
+    let firstKeywordFile = 'before.pdf';
+    apiv1Spy.attachmentSearch.mockImplementation(async ({ q }) =>
+      attachmentChunk([
+        attachmentPage('p1', [
+          q.startsWith(encodeURIComponent(secondKeyword))
+            ? 'second.pdf'
+            : firstKeywordFile,
+        ]),
+      ]),
+    );
+    const { rerender } = renderSearchPage();
+    await pickTarget('attachments');
+    await screen.findByRole('button', { name: rowName('before.pdf') });
+
+    // The handler runs on the render that still holds the previous keyword;
+    // the URL then carries the new one.
+    act(() => {
+      searchControlSpy.onSearchInvoked?.(secondKeyword, {});
+    });
+    keywordSpy.keyword = secondKeyword;
+    rerender();
+    await screen.findByRole('button', { name: rowName('second.pdf') });
+
+    await pickTarget('all');
+    firstKeywordFile = 'after.pdf';
+    act(() => {
+      searchControlSpy.onSearchInvoked?.(firstKeyword, {});
+    });
+    keywordSpy.keyword = firstKeyword;
+    rerender();
+    await settle();
+    await pickTarget('attachments');
+
     expect(
       screen.queryByRole('button', { name: rowName('before.pdf') }),
     ).not.toBeInTheDocument();

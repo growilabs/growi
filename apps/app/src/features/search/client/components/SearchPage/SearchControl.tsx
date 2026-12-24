@@ -178,8 +178,9 @@ const SearchControl = React.memo((props: Props): JSX.Element => {
 
   return (
     <div className="shadow-sm">
-      <div className="grw-search-page-nav d-flex py-3 align-items-center">
-        <div className="flex-grow-1 mx-4">
+      {/* ps-sidebar leaves room for the fixed drawer toggler */}
+      <div className="grw-search-page-nav d-flex py-3 align-items-center ps-sidebar">
+        <div className="flex-grow-1 me-4 ms-4 ms-md-2 ms-xl-4">
           <SearchModalTriggerinput
             ref={searchInputRef}
             keywordOnInit={keyword}

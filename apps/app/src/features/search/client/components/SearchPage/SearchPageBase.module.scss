@@ -7,7 +7,8 @@
   }
 }
 
-.search-result-content  {
+.page-list,
+.search-result-content {
   :global(.highlighted-keyword) {
     background:linear-gradient(
       transparent 40%,

@@ -25,9 +25,9 @@ export const AttachmentHitsPanel = (
   return (
     <div className="px-3">
       {matches.length > 0 && (
-        <ul className="list-unstyled mb-0">
+        <ul className="list-unstyled d-flex flex-column gap-3 mb-0 py-3">
           {matches.map((match) => (
-            <li key={match.attachmentId} className="border-bottom">
+            <li key={match.attachmentId}>
               <AttachmentHitItem match={match} />
             </li>
           ))}
@@ -53,7 +53,7 @@ export const AttachmentHitsPanel = (
           <span>{t('search_result.attachment_search.failed_reason')}</span>
           <button
             type="button"
-            className="btn btn-sm btn-outline-secondary ms-auto text-nowrap"
+            className="btn btn-sm btn-outline-neutral-secondary ms-auto text-nowrap"
             onClick={state.retry}
           >
             {t('search_result.attachment_search.retry')}

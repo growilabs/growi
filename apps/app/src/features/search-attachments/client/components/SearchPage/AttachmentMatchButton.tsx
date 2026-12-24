@@ -13,6 +13,8 @@ import { attachmentPreviewFocusAtom } from '../../states/attachment-preview-focu
 import { attachmentMatchCountText } from '../../utils/attachment-match-count-text';
 import { summarizeAttachmentHits } from '../../utils/summarize-attachment-hits';
 
+import styles from './AttachmentMatchButton.module.scss';
+
 type AttachmentMatchButtonProps = {
   readonly page: IPageWithSearchMeta;
   readonly context: AttachmentHitsContext;
@@ -53,12 +55,12 @@ export const AttachmentMatchButton = (
     return (
       <button
         type="button"
-        className="btn btn-sm btn-outline-secondary py-0 text-nowrap"
+        className="btn btn-sm btn-outline-neutral-secondary d-inline-flex align-items-center py-2 lh-1 text-nowrap"
         disabled
         aria-label={t('search_result.attachment_search.loading')}
       >
         <span
-          className="material-symbols-outlined fs-6 align-middle me-1"
+          className="material-symbols-outlined fs-6 me-1"
           aria-hidden="true"
         >
           attach_file
@@ -72,11 +74,11 @@ export const AttachmentMatchButton = (
     return (
       <button
         type="button"
-        className="btn btn-sm btn-outline-warning py-0 text-nowrap"
+        className="btn btn-sm btn-outline-warning d-inline-flex align-items-center py-2 lh-1 text-nowrap"
         onClick={retryHandler}
       >
         <span
-          className="material-symbols-outlined fs-6 align-middle me-1"
+          className="material-symbols-outlined fs-6 me-1"
           aria-hidden="true"
         >
           warning
@@ -107,18 +109,20 @@ export const AttachmentMatchButton = (
   return (
     <button
       type="button"
-      className="btn btn-sm btn-outline-secondary py-0 text-nowrap"
+      className="btn btn-sm btn-outline-neutral-secondary d-inline-flex align-items-center py-2 lh-1 text-nowrap"
       title={description}
       aria-label={description}
       onClick={openMatches}
     >
-      <span
-        className="material-symbols-outlined fs-6 align-middle me-1"
-        aria-hidden="true"
-      >
-        attach_file
+      <span className={`d-inline-flex align-items-center ${styles.marker}`}>
+        <span
+          className="material-symbols-outlined fs-6 me-1"
+          aria-hidden="true"
+        >
+          attach_file
+        </span>
+        <strong>{countText}</strong>
       </span>
-      <strong>{countText}</strong>
     </button>
   );
 };

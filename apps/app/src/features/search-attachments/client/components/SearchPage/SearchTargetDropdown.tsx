@@ -19,7 +19,7 @@ type SearchTargetDropdownProps = {
 const SEARCH_TARGETS: readonly SearchTarget[] = ['all', 'pages', 'attachments'];
 
 /**
- * The "Search target: ..." dropdown (design.md, SearchTargetDropdown).
+ * The search target dropdown (design.md, SearchTargetDropdown).
  */
 export const SearchTargetDropdown = (
   props: SearchTargetDropdownProps,
@@ -31,6 +31,10 @@ export const SearchTargetDropdown = (
   const labelOf = (target: SearchTarget): string =>
     t(`search_result.attachment_search.target.${target}`);
 
+  const buttonLabel = t('search_result.attachment_search.target.button', {
+    target: labelOf(value),
+  });
+
   return (
     <div className={styles['target-dropdown']}>
       <Dropdown
@@ -39,14 +43,13 @@ export const SearchTargetDropdown = (
         className="d-flex"
       >
         <DropdownToggle
-          color="outline-secondary"
+          color="outline-neutral-secondary"
           className="d-flex align-items-center text-start mw-100 flex-grow-1 flex-lg-grow-0"
+          aria-label={buttonLabel}
+          title={buttonLabel}
         >
-          <span className="text-truncate">
-            {t('search_result.attachment_search.target.button', {
-              target: labelOf(value),
-            })}
-          </span>
+          <span className="material-symbols-outlined fs-5 me-1">target</span>
+          <span className="text-truncate">{labelOf(value)}</span>
           <span className="material-symbols-outlined fs-5 ms-auto ps-1">
             expand_more
           </span>

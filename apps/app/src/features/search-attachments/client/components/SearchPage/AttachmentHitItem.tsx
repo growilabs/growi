@@ -21,12 +21,15 @@ export const AttachmentHitItem = (
   const location = formatAttachmentHitLocation(best.fileFormat, best.label);
 
   return (
-    <div className="d-flex align-items-start gap-2 py-2">
-      <span className="material-symbols-outlined fs-4" aria-hidden="true">
-        {fileFormatIcon(best.fileFormat)}
-      </span>
-      <div className="flex-grow-1" style={{ minWidth: 0 }}>
-        <div className="d-flex align-items-baseline gap-2">
+    <div className="d-flex flex-column gap-2 border rounded-3 px-3 py-3">
+      <div className="d-flex align-items-center gap-2">
+        <span className="material-symbols-outlined fs-5" aria-hidden="true">
+          {fileFormatIcon(best.fileFormat)}
+        </span>
+        <div
+          className="d-flex align-items-center gap-2 flex-grow-1"
+          style={{ minWidth: 0 }}
+        >
           <span className="fw-bold d-flex" style={{ minWidth: 0 }}>
             <FileNameWithExtension originalName={best.originalName} />
           </span>
@@ -42,19 +45,24 @@ export const AttachmentHitItem = (
             href={`/attachment/${best.attachmentId}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="ms-auto flex-shrink-0 small"
+            className="btn btn-sm btn-outline-neutral-secondary d-inline-flex align-items-center gap-1 ms-auto flex-shrink-0 text-nowrap"
           >
             {t('search_result.attachment_search.open')}
+            <span className="material-symbols-outlined fs-6" aria-hidden="true">
+              open_in_new
+            </span>
           </a>
         </div>
-        <div className="small text-body-secondary">
-          {best.snippets.length > 0 ? (
-            <SnippetSegments segments={best.snippets} />
-          ) : (
-            t('search_result.attachment_search.filename_only_match')
-          )}
-        </div>
       </div>
+      {best.snippets.length > 0 ? (
+        <div>
+          <SnippetSegments segments={best.snippets} />
+        </div>
+      ) : (
+        <div className="text-body-secondary">
+          {t('search_result.attachment_search.filename_only_match')}
+        </div>
+      )}
     </div>
   );
 };
