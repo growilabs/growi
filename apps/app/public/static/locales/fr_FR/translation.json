@@ -744,7 +744,6 @@
       "count_exact": "{{count}}",
       "match_with_names": "Correspondances dans les pièces jointes : {{countText}} ({{names}})",
       "tab_title": "Correspondances dans les pièces jointes",
-      "tab_title_with_count": "Correspondances dans les pièces jointes {{countText}}",
       "tab_failed": "Impossible de vérifier les correspondances dans les pièces jointes",
       "body_tab": "Contenu",
       "loading": "Vérification des correspondances dans les pièces jointes",

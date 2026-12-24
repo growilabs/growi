@@ -30,7 +30,7 @@ const SortControl: FC<Props> = (props: Props) => {
     <>
       <div className="btn-group">
         <button
-          className="d-flex align-items-center btn btn-sm btn-outline-neutral-secondary"
+          className="d-flex align-items-center btn btn-outline-neutral-secondary"
           type="button"
           data-bs-toggle="dropdown"
           aria-expanded="false"

@@ -14,6 +14,7 @@ import {
 import { attachmentMatchCountText } from '../../utils/attachment-match-count-text';
 import { summarizeAttachmentHits } from '../../utils/summarize-attachment-hits';
 import { AttachmentHitsPanel } from './AttachmentHitsPanel';
+import { AttachmentMatchCountBadge } from './AttachmentMatchCountBadge';
 
 type PreviewTab = AttachmentPreviewFocus['tab'];
 
@@ -21,6 +22,12 @@ type PreviewTab = AttachmentPreviewFocus['tab'];
 // body container (the element that scrolls) would stop scrolling.
 const SHRINKABLE = { minHeight: 0 } as const;
 const HIDDEN_BODY = { ...SHRINKABLE, visibility: 'hidden' } as const;
+// Every tab takes the width of the widest one. The minimum keeps the body tab
+// as wide with the attachments tab as without it.
+const EQUAL_WIDTH_TABS = {
+  gridAutoFlow: 'column',
+  gridAutoColumns: 'minmax(14rem, 1fr)',
+} as const;
 
 type AttachmentPreviewTabsProps = {
   readonly page: IPageWithSearchMeta;
@@ -93,9 +100,14 @@ export const AttachmentPreviewTabs = (
           </>
         );
       default:
-        return t('search_result.attachment_search.tab_title_with_count', {
-          countText: attachmentMatchCountText(summary, t),
-        });
+        return (
+          <>
+            {t('search_result.attachment_search.tab_title')}
+            <AttachmentMatchCountBadge
+              countText={attachmentMatchCountText(summary, t)}
+            />
+          </>
+        );
     }
   })();
   const attachmentsTabAriaLabel =
@@ -107,36 +119,38 @@ export const AttachmentPreviewTabs = (
 
   return (
     <div className="flex-expand-vert" style={SHRINKABLE}>
-      <div className="nav nav-tabs flex-shrink-0" role="tablist">
-        <button
-          type="button"
-          role="tab"
-          id={tabId('body')}
-          aria-controls={panelId('body')}
-          aria-selected={!isAttachmentsOpen}
-          className={`nav-link ${isAttachmentsOpen ? '' : 'active'}`}
-          onClick={() => selectTab('body')}
-        >
-          {t('search_result.attachment_search.body_tab')}
-        </button>
-        {hasAttachmentsTab && (
+      <div className="nav nav-tabs flex-shrink-0">
+        <div className="d-inline-grid" role="tablist" style={EQUAL_WIDTH_TABS}>
           <button
             type="button"
             role="tab"
-            id={tabId('attachments')}
-            aria-controls={
-              isAttachmentsOpen ? panelId('attachments') : undefined
-            }
-            aria-selected={isAttachmentsOpen}
-            aria-disabled={isLoading}
-            aria-label={attachmentsTabAriaLabel}
-            title={attachmentsTabAriaLabel}
-            className={`nav-link ${isAttachmentsOpen ? 'active' : ''} ${isLoading && !isAttachmentsOpen ? 'disabled' : ''}`}
-            onClick={isLoading ? undefined : () => selectTab('attachments')}
+            id={tabId('body')}
+            aria-controls={panelId('body')}
+            aria-selected={!isAttachmentsOpen}
+            className={`nav-link ${isAttachmentsOpen ? '' : 'active'}`}
+            onClick={() => selectTab('body')}
           >
-            {attachmentsTabLabel}
+            {t('search_result.attachment_search.body_tab')}
           </button>
-        )}
+          {hasAttachmentsTab && (
+            <button
+              type="button"
+              role="tab"
+              id={tabId('attachments')}
+              aria-controls={
+                isAttachmentsOpen ? panelId('attachments') : undefined
+              }
+              aria-selected={isAttachmentsOpen}
+              aria-disabled={isLoading}
+              aria-label={attachmentsTabAriaLabel}
+              title={attachmentsTabAriaLabel}
+              className={`nav-link ${isAttachmentsOpen ? 'active' : ''} ${isLoading && !isAttachmentsOpen ? 'disabled' : ''}`}
+              onClick={isLoading ? undefined : () => selectTab('attachments')}
+            >
+              {attachmentsTabLabel}
+            </button>
+          )}
+        </div>
       </div>
       <div className="flex-expand-vert position-relative" style={SHRINKABLE}>
         {/* Hidden with visibility, not display: see design.md "AttachmentPreviewTabs / AttachmentHitsPanel" */}

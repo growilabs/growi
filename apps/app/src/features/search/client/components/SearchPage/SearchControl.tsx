@@ -190,7 +190,7 @@ const SearchControl = React.memo((props: Props): JSX.Element => {
       </div>
       {/* TODO: replace the following elements deleteAll button , relevance button and include specificPath button component */}
       <div
-        className={`search-control d-flex align-items-center py-md-2 py-3 px-md-4 px-3 border-bottom border-gray${
+        className={`search-control d-flex align-items-center row-gap-1 pt-0 pb-3 pb-md-2 px-md-4 px-3 border-bottom border-gray${
           leadingControl != null ? ' flex-wrap' : ''
         }${isEnableFilter ? ' position-relative' : ''}`}
       >

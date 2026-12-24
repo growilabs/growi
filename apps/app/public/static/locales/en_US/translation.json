@@ -759,7 +759,6 @@
       "count_exact": "{{count}}",
       "match_with_names": "Attachment matches: {{countText}} ({{names}})",
       "tab_title": "Attachment matches",
-      "tab_title_with_count": "Attachment matches {{countText}}",
       "tab_failed": "Could not check attachment matches",
       "body_tab": "Content",
       "loading": "Checking attachment matches",

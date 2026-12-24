@@ -88,11 +88,15 @@ describe('AttachmentHitsModal', () => {
     renderModal(loaded('a', 'b'), { pinned: null });
 
     const dialog = screen.getByRole('dialog');
+    const heading = within(dialog).getByRole('heading');
+    expect(heading).toHaveTextContent(
+      'search_result.attachment_search.tab_title',
+    );
     expect(
-      within(dialog).getByText(
-        'search_result.attachment_search.tab_title_with_count {"countText":"search_result.attachment_search.count_exact {\\"count\\":2}"}',
+      within(heading).getByText(
+        'search_result.attachment_search.count_exact {"count":2}',
       ),
-    ).toBeTruthy();
+    ).toHaveClass('badge');
     expect(within(dialog).getByText('Projects')).toBeTruthy();
     expect(within(dialog).getByText('Reports')).toBeTruthy();
     expect(within(dialog).getAllByRole('listitem')).toHaveLength(2);
@@ -111,11 +115,15 @@ describe('AttachmentHitsModal', () => {
     renderModal(loaded('a', 'b'), { pinned: pinnedMatch('pinned') });
 
     const dialog = screen.getByRole('dialog');
+    const heading = within(dialog).getByRole('heading');
+    expect(heading).toHaveTextContent(
+      'search_result.attachment_search.tab_title',
+    );
     expect(
-      within(dialog).getByText(
-        'search_result.attachment_search.tab_title_with_count {"countText":"search_result.attachment_search.count_exact {\\"count\\":3}"}',
+      within(heading).getByText(
+        'search_result.attachment_search.count_exact {"count":3}',
       ),
-    ).toBeTruthy();
+    ).toHaveClass('badge');
     const titles = within(dialog)
       .getAllByRole('listitem')
       .map(

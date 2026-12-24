@@ -108,8 +108,13 @@ describe('AttachmentPreviewTabs', () => {
       setup();
 
       expect(attachmentsTab()).toHaveTextContent(
-        'search_result.attachment_search.tab_title_with_count {"countText":"search_result.attachment_search.count_exact {\\"count\\":2}"}',
+        'search_result.attachment_search.tab_title',
       );
+      expect(
+        within(attachmentsTab()).getByText(
+          'search_result.attachment_search.count_exact {"count":2}',
+        ),
+      ).toHaveClass('badge');
     });
 
     it('shows the "at least" count when the hits reached the per-page limit', () => {
@@ -119,9 +124,11 @@ describe('AttachmentPreviewTabs', () => {
       });
       setup();
 
-      expect(attachmentsTab()).toHaveTextContent(
-        /tab_title_with_count .*count_at_least/,
-      );
+      expect(
+        within(attachmentsTab()).getByText(
+          /^search_result\.attachment_search\.count_at_least /,
+        ),
+      ).toHaveClass('badge');
     });
 
     it('shows no attachments tab when there are no hits', () => {
@@ -145,7 +152,7 @@ describe('AttachmentPreviewTabs', () => {
       });
 
       expect(attachmentsTab()).toHaveTextContent(
-        'search_result.attachment_search.count_exact {\\"count\\":1}',
+        'search_result.attachment_search.count_exact {"count":1}',
       );
     });
 
@@ -210,7 +217,7 @@ describe('AttachmentPreviewTabs', () => {
 
       expectBodyShown();
       expect(attachmentsTab()).toHaveTextContent(
-        'search_result.attachment_search.count_exact {\\"count\\":1}',
+        'search_result.attachment_search.count_exact {"count":1}',
       );
     });
 

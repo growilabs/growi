@@ -720,7 +720,6 @@
       "count_exact": "{{count}}개",
       "match_with_names": "첨부 파일 일치 {{countText}} ({{names}})",
       "tab_title": "첨부 파일 일치",
-      "tab_title_with_count": "첨부 파일 일치 {{countText}}",
       "tab_failed": "첨부 파일 일치를 확인하지 못했습니다",
       "body_tab": "본문",
       "loading": "첨부 파일 일치를 확인하는 중",

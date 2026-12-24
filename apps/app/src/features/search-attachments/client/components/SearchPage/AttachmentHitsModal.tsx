@@ -14,6 +14,7 @@ import { attachmentMatchCountText } from '../../utils/attachment-match-count-tex
 import { summarizeAttachmentHits } from '../../utils/summarize-attachment-hits';
 import { AttachedPageLink } from './AttachedPageLink';
 import { AttachmentHitsPanel } from './AttachmentHitsPanel';
+import { AttachmentMatchCountBadge } from './AttachmentMatchCountBadge';
 
 type AttachmentHitsModalProps = {
   readonly context: AttachmentHitsContext;
@@ -40,17 +41,15 @@ const ModalContent = ({
     { perPageLimit: ATTACHMENT_HITS_PER_PAGE, pinned },
   );
 
-  const heading =
-    state.status === 'loaded'
-      ? t('search_result.attachment_search.tab_title_with_count', {
-          countText: attachmentMatchCountText(summary, t),
-        })
-      : t('search_result.attachment_search.tab_title');
-
   return (
     <>
       <ModalHeader tag="h5" toggle={onClose}>
-        {heading}
+        {t('search_result.attachment_search.tab_title')}
+        {state.status === 'loaded' && (
+          <AttachmentMatchCountBadge
+            countText={attachmentMatchCountText(summary, t)}
+          />
+        )}
       </ModalHeader>
       <ModalBody>
         <div className="text-break mb-3">
