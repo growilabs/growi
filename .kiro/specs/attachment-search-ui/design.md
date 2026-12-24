@@ -38,7 +38,7 @@
 
 - `apps/app/src/features/search-attachments/client/` 配下の画面部品・SWR の hook・Jotai の atom・純粋関数
 - 既存の検索結果画面 (`SearchPage` / `SearchPageBase` / `SearchControl` / `SortControl` / `SearchResultList` / `SearchResultContent`) と行の部品 (`PageListItemL`) への差し込み口の追加と、検索対象の切り替えの配線
-- `SearchControl` の lg 以上の絞り込みの見せ方 (`SearchFilterDropdown` と、検索範囲の `SearchFilterChips` への追加)。絞り込みの項目の中身 (`SearchFilterPanel`) と検索の条件の作り方は変えない
+- `SearchControl` の xl 以上の絞り込みの見せ方 (`SearchFilterDropdown` と、検索範囲の `SearchFilterChips` への追加)。絞り込みの項目の中身 (`SearchFilterPanel`) と検索の条件の作り方は変えない
 - `@growi/ui` の `Attachment` への追加の操作ボタンの差し込み口の追加と、添付ファイル一覧 (`PageAttachmentList`) での再抽出ボタンの配置
 - 管理画面 (`ElasticsearchManagementPage` / `ElasticsearchManagement`) への設定の区画・作り直しの選択と進み具合・抽出の失敗の区画の追加
 - 機能が有効かどうかを表す atom `isAttachmentFullTextSearchEnabledAtom` と、その値の注入 (基本レイアウト)
@@ -261,15 +261,15 @@ apps/app/src/features/search-attachments/client/
 - `apps/app/src/pages/basic-layout-page/hydrate.ts` — `searchConfig?.isAttachmentFullTextSearchEnabled ?? false` を atom に入れる (検索ページと通常のページはこの hydrate を通る)
 - `apps/app/src/stores/search.tsx` — `createSearchQuery` を export する (ページ検索・添付ヒット・添付だけの検索が同じ「送る検索語」を使うため)
 - `apps/app/src/features/search/client/components/SearchPage/SearchPage.tsx` — 検索対象の state、2 つの無限読み込みの hook の切り替え、20 ページの組の計算、差し込み口に渡す中身の組み立て、`resetKey` に「添付ファイルのみ」かどうかを含める、「添付ファイルのみ」では一括操作を出さず並べ替えを選べなくする、`AttachmentHitsModal` の配置
-- `apps/app/src/features/search/client/components/SearchPage/SearchControl.tsx` — optional な `leadingControl?: ReactNode` を操作の列の先頭に出す (lg 未満では 1 行の幅いっぱいの行にする)。optional な `isSortDisabled?: boolean` を `SortControl` に渡す。lg 以上の 2 つのチェックボックスと下に開く絞り込みの欄を、`SearchFilterDropdown` に置き換える (3.8)。検索語の入力欄の行に、md 以上 xl 未満で既存の `ps-sidebar` の余白を付けてドロワーの開閉ボタンに重ねない。操作の列の上の余白をなくし (操作のボタン自体が上下の余白を持つため)、折り返したときの行の間をあける (3.9)
+- `apps/app/src/features/search/client/components/SearchPage/SearchControl.tsx` — optional な `leadingControl?: ReactNode` を操作の列の先頭に出す (lg 未満では 1 行の幅いっぱいの行にする)。optional な `isSortDisabled?: boolean` を `SortControl` に渡す。lg 以上の 2 つのチェックボックスと下に開く絞り込みの欄を、xl 以上で出す `SearchFilterDropdown` に置き換え、xl 未満はアイコンだけのボタンで `SearchOptionModal` を開く (3.8)。検索語の入力欄の行に、md 以上 xl 未満で既存の `ps-sidebar` の余白を付けてドロワーの開閉ボタンに重ねない。操作の列の上の余白をなくし (操作のボタン自体が上下の余白を持つため)、折り返したときの行の間をあける (3.9)
 - `apps/app/src/features/search/client/components/SearchPage/SearchFilterDropdown.tsx` (新規) — 「フィルター」のボタンとドロップダウン。中に `SearchFilterPanel` と検索範囲の 2 つのチェックボックスを置く (3.8)
 - `apps/app/src/features/search/client/components/SearchPage/SearchFilterChips.tsx` — 検索範囲 (`/user`・`/trash`) が効いているときも、外せる項目として出す (3.8)
 - `apps/app/playwright/30-search/search-filter-ui.spec.ts` — 絞り込みの欄の開き方の変更に合わせる
 - `apps/app/src/features/search/client/components/SearchPage/SortControl.tsx` — optional な `disabled?: boolean` で操作を選べない状態にする。最小幅 (180px)・ピル型・小さいボタンをやめ、ほかの操作と同じ大きさと角丸にする。最小幅が名前の右に空きを作り、検索対象のドロップダウンと同じ行に一括削除のボタンが収まらなかったため (3.9)
-- `apps/app/src/features/search/client/components/SearchPage/SearchPageBase.tsx` — `infiniteScroll.swrInfiniteResponse` の型を `IFormattedSearchResult` 固定から外す (`IFacetedSearchResult` も渡すため。`InfiniteScroll` はすでに型引数を取る)。optional な `renderRowAside`、`renderPreviewBody`、`renderResultList` を受け取る (下の SearchPageBase の変更)
+- `apps/app/src/features/search/client/components/SearchPage/SearchPageBase.tsx` — `infiniteScroll.swrInfiniteResponse` の型を `IFormattedSearchResult` 固定から外す (`IFacetedSearchResult` も渡すため。`InfiniteScroll` はすでに型引数を取る)。optional な `renderRowAside`、`renderPreviewBody`、`renderResultList` を受け取る (下の SearchPageBase の変更)。一覧の左右の余白と、一覧の列の右の枠線をなくす (3.9)
 - `apps/app/src/features/search/client/components/SearchPage/SearchPageBase.module.scss` — 一覧の抜粋の一致した語 (`.highlighted-keyword`) に、プレビューと同じテーマのマーカーを付ける (3.9)
 - `apps/app/src/features/search/client/components/SearchPage/SearchResultList.tsx` — `renderRowAside` を受け取り、各行の `PageListItemL` の `renderSnippetAside` にそのまま渡す
-- `apps/app/src/client/components/PageList/PageListItemL.tsx` — optional な `renderSnippetAside?: (page) => ReactNode` を受け取り、その要素を本文の抜粋 (2 行の `Clamp`) の右に横並びで出す。渡されたときは抜粋の欄の高さを 2 行分に固定する
+- `apps/app/src/client/components/PageList/PageListItemL.tsx` — optional な `renderSnippetAside?: (page) => ReactNode` を受け取り、その要素を本文の抜粋 (2 行の `Clamp`) の右に横並びで出す。渡されたときは抜粋の欄の高さを 2 行分に固定する。行の左右の余白を画面幅によらずそろえ、本文の部分はチェックボックスとの間の余白だけを持つ (3.9)。この部品を使う配下のページの一覧 (`PageList`) と同じパスのページの一覧 (`IdenticalPathPage`) の行も同じ余白になる
 - `apps/app/src/features/search/client/components/SearchPage/SearchResultContent.tsx` — optional な `renderBody?: (body: ReactNode) => ReactNode` で、本文の入れ物 (`search-result-content-body-container`) を包めるようにする
 - `packages/ui/src/components/Attachment.tsx` — optional な `additionalActions?: ReactNode` を、ダウンロードと削除の前に出す (`@growi/ui` は公開パッケージではないので changeset は要らない)
 - `apps/app/src/client/components/PageAttachment/PageAttachmentList.tsx`、`apps/app/src/client/components/PageAccessoriesModal/PageAttachment.tsx` — 機能が有効で、ログイン済みかつ読み取り専用でない利用者のとき、各行に `ReextractButton` を渡す
@@ -454,8 +454,8 @@ stateDiagram-v2
 | 3.5 | 機能が無効なら切り替えも取得もしない | SearchPage, isAttachmentFullTextSearchEnabledAtom | — | — |
 | 3.6 | 「ページのみ」は添付ヒットを取得しない | SearchPage | — | — |
 | 3.7 | 同じ検索の再実行で、添付ヒットと「添付ファイルのみ」の結果も取り直す | SearchPage, refreshAttachmentHits, useSWRINFxAttachmentSearch | — | 1, 3 |
-| 3.8 | lg 以上の絞り込みと検索範囲を 1 つのドロップダウンにまとめる | SearchControl, SearchFilterDropdown, SearchFilterChips | — | — |
-| 3.9 | 機能の有効/無効によらない見た目の調整 (一覧の語の一致の印、操作の高さと角、並べ替えの幅、折り返しの間、ドロワーの開閉ボタンとの間) | SearchPageBase, SearchControl, SortControl | — | — |
+| 3.8 | xl 以上の絞り込みと検索範囲を 1 つのドロップダウンにまとめる | SearchControl, SearchFilterDropdown, SearchFilterChips | — | — |
+| 3.9 | 機能の有効/無効によらない見た目の調整 (一覧の語の一致の印、操作の高さと角、並べ替えの幅、折り返しの間、ドロワーの開閉ボタンとの間、一覧と行の余白と枠線) | SearchPageBase, SearchControl, SortControl, PageListItemL | — | — |
 | 4.1 | 機能が有効なら再抽出ボタンを出す | ReextractButton, PageAttachmentList, ui Attachment の `additionalActions` | — | — |
 | 4.2 | 結果を toast で知らせる | ReextractButton, useAttachmentReextract | `ReextractResult` | — |
 | 4.3 | 失敗の種類か理由を示す | ReextractButton | `ReextractResult` | — |
@@ -778,7 +778,7 @@ type SearchFilterDropdownProps = {
   readonly onIncludeTrashPagesChange: (include: boolean) => void;
 };
 ```
-- lg 以上で、今の 2 つのチェックボックスと、下に開く絞り込みの欄の代わりに出す。lg 未満の `SearchOptionModal` は変えない。機能の有効/無効によらず同じ形にする (有効なときだけ形を変えると、検索条件の欄を 2 通り保つことになるため)
+- xl 以上で、今の 2 つのチェックボックスと、下に開く絞り込みの欄の代わりに出す。xl 未満はアイコンだけのボタンで今の `SearchOptionModal` を開き、モーダルの中身は変えない。lg 以上 xl 未満もアイコンだけのボタンにする。機能の有効/無効によらず同じ形にする (有効なときだけ形を変えると、検索条件の欄を 2 通り保つことになるため)
 - ボタンには「フィルター」と、効いている条件の数を出す。数は、作成者・更新者・タグ・グループの値の数に、含める検索範囲の数を足したもの。0 なら数を出さない
 - ドロップダウンの中は、既存の `SearchFilterPanel`、区切り、検索範囲の 2 つのチェックボックス (`disableUserPages` なら `/user` は出さない)。条件の行から外したときに食い違わないよう、2 つとも `checked` で state につなぐ (今の `/user` は `defaultChecked`)。中身は今と同じく、最初に開くまで描かない。値を変えるとすぐに検索し直す今の動きと文言も変えない
 - reactstrap の `Dropdown` を使う。中の入力欄や候補の一覧を操作しても閉じない。外を押すと閉じ、フォーカスは動かさない (押した先から奪わないため)。Esc でも閉じ、このときだけフォーカスをボタンに戻す。`Dropdown` は入力欄にフォーカスがあると Esc を無視するので、中身を包む要素の `onKeyDown` で処理する。候補やグループの一覧が開いているとき (フォーカスのある要素の `aria-expanded` が `true`) の Esc は、その一覧だけを閉じる
