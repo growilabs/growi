@@ -110,7 +110,7 @@ export const extension = Prisma.defineExtension((client) => {
         }): Promise<{
           docs: ExternalUserGroupRow[];
           totalDocs: number;
-          limit?: number;
+          limit: number;
         }> {
           const context =
             Prisma.getExtensionContext<typeof prisma.externalusergroups>(this);
@@ -118,7 +118,7 @@ export const extension = Prisma.defineExtension((client) => {
 
           if (opts.pagination === false) {
             const docs = await context.findMany({ where });
-            return { docs, totalDocs: docs.length };
+            return { docs, totalDocs: docs.length, limit: docs.length };
           }
 
           const limit = opts.limit ?? PAGE_ITEMS;

@@ -317,7 +317,7 @@ describe('ExternalUserGroup model', () => {
 
         expect(docs).toHaveLength(2);
         expect(totalDocs).toBe(2);
-        expect(limit).toBeUndefined();
+        expect(limit).toBe(2);
       });
     });
   });
