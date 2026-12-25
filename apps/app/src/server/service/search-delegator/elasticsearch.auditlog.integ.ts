@@ -87,9 +87,10 @@ describe('ElasticsearchDelegator.addAllAuditlogs()', () => {
     await delegator.addAllAuditlogs();
 
     expect(mockES8Client.bulk).toHaveBeenCalledOnce();
-    // The body must target the concrete index, not the alias: during a rebuild the
-    // alias points at the tmp index, so indexing via it would write to the wrong index.
+    // The body must target the write name: during a rebuild the read alias still points
+    // at the old generation. require_alias keeps a removed one from being auto-created.
     expect(mockES8Client.bulk).toHaveBeenCalledWith({
+      require_alias: true,
       body: expect.arrayContaining([
         { index: { _index: 'auditlogs', _id: id1.toString() } },
         { username: 'alice', endpoint: '/_api/v3/pages/revert' },
@@ -108,6 +109,7 @@ describe('ElasticsearchDelegator.addAllAuditlogs()', () => {
     await delegator.addAllAuditlogs();
 
     expect(mockES8Client.bulk).toHaveBeenCalledWith({
+      require_alias: true,
       body: [
         { index: { _index: 'auditlogs', _id: id.toString() } },
         { endpoint: '/_api/v3/pages/revert' },
@@ -136,6 +138,7 @@ describe('ElasticsearchDelegator.addAllAuditlogs()', () => {
     await delegator.addAllAuditlogs();
 
     expect(mockES8Client.bulk).toHaveBeenCalledWith({
+      require_alias: true,
       body: [
         { index: { _index: 'auditlogs', _id: withName.toString() } },
         { username: 'alice' },
@@ -217,6 +220,7 @@ describe('ElasticsearchDelegator.addAllAuditlogs()', () => {
     await delegator.addAllAuditlogs();
 
     expect(mockES8Client.bulk).toHaveBeenCalledWith({
+      require_alias: true,
       body: expect.arrayContaining([
         { index: { _index: 'auditlogs', _id: id1.toString() } },
         { index: { _index: 'auditlogs', _id: id2.toString() } },

@@ -12,7 +12,6 @@ import {
   markUnsyncedAndAdvanceToken,
   markUnsyncedAndClearToken,
 } from '../models/auditlog-es-sync-tx';
-import { AuditlogEsWritePause } from '../models/auditlog-es-write-pause';
 import { ChangeStreamResumeToken } from '../models/changestream-resume-token';
 import { AuditlogChangeStreamService } from './auditlog-changestream';
 import { filterAdmittedUpserts } from './filter-admitted-upserts';
@@ -53,14 +52,6 @@ vi.mock(
       isUnsynced: vi.fn(),
     },
     AUDITLOG_SYNC_STATUS_KEY: 'auditlogs',
-  }),
-);
-
-vi.mock(
-  '~/features/auditlog-es-sync/server/models/auditlog-es-write-pause',
-  () => ({
-    AuditlogEsWritePause: { isPaused: vi.fn() },
-    WRITE_PAUSE_POLL_INTERVAL_MS: 1,
   }),
 );
 
@@ -203,7 +194,6 @@ describe('AuditlogChangeStreamService', () => {
     vi.mocked(markUnsyncedAndAdvanceToken).mockResolvedValue(undefined);
     vi.mocked(markUnsyncedAndClearToken).mockResolvedValue(undefined);
     esWriter.bulkSyncAuditlogs.mockResolvedValue(undefined);
-    vi.mocked(AuditlogEsWritePause.isPaused).mockResolvedValue(false);
     // Default: no activities exist (fresh install). Tests that need a backlog override this.
     vi.spyOn(Activity, 'exists').mockResolvedValue(null);
     // Default: pass every upsert through unfiltered. Wiring tests that need to see a
@@ -566,66 +556,6 @@ describe('AuditlogChangeStreamService', () => {
         [admittedDoc],
         [],
       );
-    });
-  });
-
-  // ─── Write pause (auditlog index rebuild) ─────────────────────────────────
-
-  describe('while live writes are paused', () => {
-    it('holds the batch without counting a failure, then writes it once released', async () => {
-      let paused = true;
-      vi.mocked(AuditlogEsWritePause.isPaused).mockImplementation(
-        async () => paused,
-      );
-      const doc = mock<ActivityDocument>({ _id: new Types.ObjectId() });
-
-      const fakeStream = new FakeChangeStream();
-      vi.spyOn(Activity, 'watch').mockReturnValue(
-        fakeStream as unknown as ChangeStream<ActivityDocument>,
-      );
-      service = new AuditlogChangeStreamService(esWriter);
-      await service.start();
-
-      fakeStream.push(makeInsertEvent(doc, 'tok-paused'));
-
-      await vi.waitFor(() =>
-        expect(
-          vi.mocked(AuditlogEsWritePause.isPaused).mock.calls.length,
-        ).toBeGreaterThanOrEqual(3),
-      );
-      expect(esWriter.bulkSyncAuditlogs).not.toHaveBeenCalled();
-
-      paused = false;
-
-      await vi.waitFor(() =>
-        expect(esWriter.bulkSyncAuditlogs).toHaveBeenCalledWith([doc], []),
-      );
-      expect(esWriter.bulkSyncAuditlogs).toHaveBeenCalledOnce();
-      expect(mockError).not.toHaveBeenCalled();
-      expect(markUnsyncedAndAdvanceToken).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('when stopped while a batch is held by the write pause', () => {
-    it('does not write the held batch', async () => {
-      vi.mocked(AuditlogEsWritePause.isPaused).mockResolvedValue(true);
-      const fakeStream = new FakeChangeStream();
-      vi.spyOn(Activity, 'watch').mockReturnValue(
-        fakeStream as unknown as ChangeStream<ActivityDocument>,
-      );
-      service = new AuditlogChangeStreamService(esWriter);
-      await service.start();
-
-      fakeStream.push(makeInsertEvent({}, 'tok-held'));
-      await vi.waitFor(() =>
-        expect(AuditlogEsWritePause.isPaused).toHaveBeenCalled(),
-      );
-      await service.close();
-      vi.mocked(AuditlogEsWritePause.isPaused).mockResolvedValue(false);
-      await new Promise((resolve) => setTimeout(resolve, 20));
-
-      expect(esWriter.bulkSyncAuditlogs).not.toHaveBeenCalled();
-      expect(ChangeStreamResumeToken.upsert).not.toHaveBeenCalled();
     });
   });
 
