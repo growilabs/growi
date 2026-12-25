@@ -1,4 +1,5 @@
 import type { EventEmitter } from 'events';
+import { Types } from 'mongoose';
 import { mock } from 'vitest-mock-extended';
 
 import type Crowi from '~/server/crowi';
@@ -9,6 +10,7 @@ import {
 import type UserEvent from '~/server/events/user';
 
 import { constructConvertMap } from './construct-convert-map';
+import { ImportService } from './import';
 
 describe('constructConvertMap', () => {
   beforeAll(async () => {
@@ -32,7 +34,31 @@ describe('constructConvertMap', () => {
 
     // assert
     expect(result).not.toBeNull();
-    expect(Object.keys(result).length).toEqual(38);
+    expect(Object.keys(result).length).toEqual(37);
     expect(result).toHaveProperty('changeproposals');
+  });
+
+  // The archive stores ObjectIds as hex strings. pageredirects has no Mongoose model to
+  // cast them back with, and holds no ObjectId other than `_id`, which is cast without one.
+  test('gets a pageredirects _id back as an ObjectId without a Mongoose model', async () => {
+    const ID = '507f1f77bcf86cd799439011';
+    const importService = new ImportService(mock<Crowi>({ tmpDir: '/tmp' }));
+    await importService.preImport();
+
+    const archived = JSON.parse(
+      JSON.stringify({ _id: ID, fromPath: '/from', toPath: '/to', __v: 0 }),
+    );
+    const converted = importService.convertDocuments(
+      'pageredirects',
+      archived,
+      {},
+    );
+
+    expect(converted).toEqual({
+      _id: new Types.ObjectId(ID),
+      fromPath: '/from',
+      toPath: '/to',
+      __v: 0,
+    });
   });
 });
