@@ -1,5 +1,6 @@
 import { SCOPE } from '@growi/core/dist/interfaces';
 import { ErrorV3 } from '@growi/core/dist/models';
+import { serializeUserSecurely } from '@growi/core/dist/models/serializers';
 import { body } from 'express-validator';
 
 // next-i18next.config.mjs has a single `export default` config object; `i18n` is
@@ -174,11 +175,10 @@ export const setup = (crowi) => {
       try {
         const user = await User.findUserByUsername(username);
 
-        // return email and apiToken
-        const { email, apiToken } = user;
+        // toObject() drops the email unless it is published; the owner always gets it
+        const { email } = user;
         const currentUser = user.toObject();
         currentUser.email = email;
-        currentUser.apiToken = apiToken;
 
         return res.apiv3({ currentUser });
       } catch (err) {
@@ -293,7 +293,7 @@ export const setup = (crowi) => {
         };
         activityEvent.emit('update', res.locals.activity._id, parameters);
 
-        return res.apiv3({ updatedUser });
+        return res.apiv3({ updatedUser: serializeUserSecurely(updatedUser) });
       } catch (err) {
         logger.error(err);
         return res.apiv3Err('update-personal-settings-failed');
@@ -348,7 +348,7 @@ export const setup = (crowi) => {
         };
         activityEvent.emit('update', res.locals.activity._id, parameters);
 
-        return res.apiv3({ userData });
+        return res.apiv3({ userData: serializeUserSecurely(userData) });
       } catch (err) {
         logger.error(err);
         return res.apiv3Err('update-personal-settings-failed');
@@ -452,13 +452,40 @@ export const setup = (crowi) => {
         };
         activityEvent.emit('update', res.locals.activity._id, parameters);
 
-        return res.apiv3({ userData });
+        return res.apiv3({ userData: serializeUserSecurely(userData) });
       } catch (err) {
         logger.error(err);
         return res.apiv3Err('update-password-failed');
       }
     },
   );
+
+  /**
+   * @swagger
+   *
+   *    /personal-setting/api-token:
+   *      get:
+   *        tags: [GeneralSetting]
+   *        security:
+   *          - cookieAuth: []
+   *        summary: /personal-setting/api-token
+   *        description: Get user api token
+   *        responses:
+   *          200:
+   *            description: user api token
+   *            content:
+   *              application/json:
+   *                schema:
+   *                  properties:
+   *                    apiToken:
+   *                      type: string
+   *                      description: api token (absent when not issued yet)
+   */
+  // No accessTokenParser: like PUT below, a credential is served to a session only.
+  // Read it from req.user, not the DB: only a session's req.user carries apiToken.
+  router.get('/api-token', loginRequiredStrictly, (req, res) => {
+    return res.apiv3({ apiToken: req.user.apiToken });
+  });
 
   /**
    * @swagger
@@ -496,7 +523,7 @@ export const setup = (crowi) => {
         };
         activityEvent.emit('update', res.locals.activity._id, parameters);
 
-        return res.apiv3({ userData });
+        return res.apiv3({ userData: serializeUserSecurely(userData) });
       } catch (err) {
         logger.error(err);
         return res.apiv3Err('update-api-token-failed');

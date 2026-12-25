@@ -41,7 +41,8 @@
     "remove_share_link": "共有リンクを{{count}}件削除しました",
     "remove_share_link_success": "{{shareLinkId}}を削除しました",
     "update_failed": "{{target}}の更新に失敗しました",
-    "update_successed": "{{target}}を更新しました"
+    "update_successed": "{{target}}を更新しました",
+    "fetch_failed": "{{target}}の取得に失敗しました"
   },
   "alert": {
     "siteUrl_is_not_set": "'サイトURL' が設定されていません。{{link}} から設定してください。",
