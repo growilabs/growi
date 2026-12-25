@@ -157,6 +157,40 @@ describe('findEndpointsByEndpointRegex', () => {
     expect(result).toEqual(expect.arrayContaining(expected));
   });
 
+  it('returns the same path-only candidates whether or not rows with an already-redacted endpoint exist', async () => {
+    const q = `${P}/_api/v3/foo`;
+    await prisma.activities.createMany({
+      data: [
+        makeActivityData({ endpoint: `${P}/_api/v3/foo` }),
+        makeActivityData({ endpoint: `${P}/_api/v3/foo?limit=10` }),
+      ],
+    });
+    const withoutRedacted =
+      await prisma.activities.findEndpointsByEndpointRegex(q, {
+        offset: 0,
+        limit: 10,
+      });
+
+    await prisma.activities.createMany({
+      data: [
+        makeActivityData({
+          endpoint: `${P}/_api/v3/foo?access_token=[REDACTED]`,
+        }),
+        makeActivityData({
+          endpoint: `${P}/_api/v3/foo?a=1&access_token=[REDACTED]`,
+        }),
+      ],
+    });
+    const withRedacted = await prisma.activities.findEndpointsByEndpointRegex(
+      q,
+      { offset: 0, limit: 10 },
+    );
+
+    expect(withoutRedacted).toEqual([`${P}/_api/v3/foo`]);
+    expect(withRedacted).toEqual(withoutRedacted);
+    expect(withRedacted.join('')).not.toContain('REDACTED');
+  });
+
   it('returns [] when no endpoint matches the query', async () => {
     await prisma.activities.createMany({
       data: [makeActivityData({ endpoint: `${P}/_api/v3/pages` })],
