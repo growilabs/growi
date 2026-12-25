@@ -460,6 +460,44 @@ describe('resolving a conflict on the editor screen', () => {
     expect(save.mock.calls.map(([revisionId]) => revisionId)).toEqual(['rev2']);
   });
 
+  it('stays closed when a conflict arrives after Cancel', async () => {
+    fetchRevision({
+      rev2: () => revision('rev2'),
+      rev3: () => revision('rev3'),
+    });
+    let report: () => void = () => {};
+    save.mockImplementationOnce(
+      (_, markdown, opts, onConflict) =>
+        new Promise((resolve) => {
+          report = () => {
+            onConflict?.(conflictData('rev3'), markdown ?? '', save, opts);
+            resolve(null);
+          };
+        }),
+    );
+    save.mockResolvedValue(null);
+    await openModal();
+
+    await clickResolve();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await act(async () => {
+      report();
+    });
+    expect(screen.queryByTestId('latest-body')).not.toBeInTheDocument();
+
+    // the alert now leads to the version the conflict reported
+    act(() => {
+      h.openAlert?.();
+    });
+    await waitFor(() => expect(latestBody()).toHaveTextContent('rev3'));
+    selectLatest();
+    await clickResolve();
+    expect(save.mock.calls.map(([revisionId]) => revisionId)).toEqual([
+      'rev2',
+      'rev3',
+    ]);
+  });
+
   it('moves on to the version reported by a further conflict', async () => {
     fetchRevision({
       rev2: () => revision('rev2'),

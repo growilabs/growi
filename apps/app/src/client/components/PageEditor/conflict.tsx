@@ -28,7 +28,7 @@ export type ConflictHandler = (
 ) => void;
 
 type GenerateResolveConflicthandler = () => (
-  revisionId: string,
+  getRevisionId: () => string,
   save: Save,
   saveOptions?: SaveOptions,
   onConflict?: (remoteRevisionData: RemoteRevisionData) => void,
@@ -49,10 +49,10 @@ const useGenerateResolveConflictHandler: GenerateResolveConflicthandler =
     });
 
     return useCallback(
-      (revisionId, save, saveOptions, onConflict) => {
+      (getRevisionId, save, saveOptions, onConflict) => {
         return async (newMarkdown) => {
           const page = await save(
-            revisionId,
+            getRevisionId(),
             newMarkdown,
             saveOptions,
             onConflict,
@@ -91,22 +91,25 @@ export const useConflictResolver: ConflictResolver = () => {
 
   return useCallback(
     (remoteRevidsionData, requestMarkdown, save, saveOptions) => {
+      // The version reported by the latest conflict. The resolve handler reads it
+      // when it saves, so a modal which stays open moves on with it.
+      let reportedRevisionId: string;
+
       const conflictHandler = (latestData: RemoteRevisionData) => {
-        const openModal = () =>
-          openConflictDiffModal(
-            requestMarkdown,
-            generateResolveConflictHandler(
-              latestData.remoteRevisionId,
-              save,
-              saveOptions,
-              // The modal is still open: hand it the handler for the newer version
-              (newerData) => conflictHandler(newerData)(),
-            ),
-          );
-        openPageStatusAlert({ onResolveConflict: openModal });
+        reportedRevisionId = latestData.remoteRevisionId;
+        openPageStatusAlert({
+          onResolveConflict: () =>
+            openConflictDiffModal(requestMarkdown, resolveConflictHandler),
+        });
         setRemoteLatestPageData(latestData);
-        return openModal;
       };
+
+      const resolveConflictHandler = generateResolveConflictHandler(
+        () => reportedRevisionId,
+        save,
+        saveOptions,
+        conflictHandler,
+      );
 
       conflictHandler(remoteRevidsionData);
     },
