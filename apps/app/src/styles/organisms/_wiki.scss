@@ -14,10 +14,6 @@
 }
 
 .wiki {
-  @media print {
-    @include wrap-code-blocks;
-  }
-
   @mixin add-left-border($width) {
     &::before {
       margin-right: 0.4em;
@@ -324,6 +320,10 @@
       font-size: 0.8em;
       font-weight: normal;
     }
+  }
+
+  @media print {
+    @include wrap-code-blocks;
   }
 }
 
