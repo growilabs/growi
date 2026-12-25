@@ -28,6 +28,7 @@
     "Fixed by env var": "这是由env var<code>%s=%s</code>修复的。",
     "register_limitation": "注册限制",
     "register_limitation_desc": "限制新用户注册",
+    "register_limitation_external_auth_desc": "此限制不适用于使用外部认证（LDAP / OAuth / OIDC / SAML）的首次登录。",
     "The whitelist of registration permission E-mail address": "注册许可电子邮件地址的白名单",
     "users_without_account": "无法访问没有帐户的用户",
     "example": "例子",

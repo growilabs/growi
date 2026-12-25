@@ -191,6 +191,8 @@ const LocalSecuritySettingContents = (props: Props): JSX.Element => {
               </div>
               <p className="form-text text-muted small">
                 {t('security_settings.register_limitation_desc')}
+                <br />
+                {t('security_settings.register_limitation_external_auth_desc')}
               </p>
             </div>
           </div>
