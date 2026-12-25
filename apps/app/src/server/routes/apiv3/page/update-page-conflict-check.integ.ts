@@ -99,16 +99,21 @@ describe('update-page — overwrite prevention (conflict check)', () => {
     const handlers = updatePageHandlersFactory(crowi);
     await (handlers[handlers.length - 1] as RequestHandler)(req, res, () => {});
 
-    return { res, updatePageSpy };
+    return { res, updatePageSpy, revisionId };
   };
 
   it('rejects an editor save without revisionId with 409 conflict when the latest revision has an empty origin', async () => {
-    const { res, updatePageSpy } = await saveWithoutRevisionId(undefined);
+    const { res, updatePageSpy, revisionId } =
+      await saveWithoutRevisionId(undefined);
 
     expect(res.apiv3Err).toHaveBeenCalledTimes(1);
     const [error, status] = vi.mocked(res.apiv3Err).mock.calls[0];
     expect(status).toBe(409);
     expect(error).toMatchObject({ code: 'conflict' });
+    // the client fetches the body by this id
+    const { returnLatestRevision } = JSON.parse(JSON.stringify(error)).args;
+    expect(returnLatestRevision.revisionId).toBe(revisionId.toString());
+    expect(returnLatestRevision).not.toHaveProperty('revisionBody');
     expect(updatePageSpy).not.toHaveBeenCalled();
     expect(res.apiv3).not.toHaveBeenCalled();
   });

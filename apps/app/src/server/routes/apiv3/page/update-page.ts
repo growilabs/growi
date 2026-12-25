@@ -116,9 +116,9 @@ export const updatePageHandlersFactory = (crowi: Crowi): RequestHandler[] => {
             include: { author: true },
           })
         : undefined;
+    // Body omitted; the client resolves it by id (see s2c-message.ts).
     const returnLatestRevision = {
       revisionId: latestRevision?._id,
-      revisionBody: latestRevision?.body,
       createdAt: latestRevision?.createdAt,
       user: serializeUserSecurely(
         latestRevision?.author as IUserHasId | undefined,

@@ -3,14 +3,13 @@ import type { IUserHasId } from '@growi/core/dist/interfaces';
 import { useSetAtom } from 'jotai/react';
 
 import {
-  remoteRevisionBodyAtom,
+  remoteRevisionIdAtom,
   remoteRevisionLastUpdatedAtAtom,
   remoteRevisionLastUpdateUserAtom,
 } from './internal-atoms';
 
 export type RemoteRevisionData = {
   remoteRevisionId: string;
-  remoteRevisionBody: string;
   remoteRevisionLastUpdateUser?: IUserHasId;
   remoteRevisionLastUpdatedAt: Date;
 };
@@ -18,10 +17,11 @@ export type RemoteRevisionData = {
 type SetRemoteLatestPageData = (pageData: RemoteRevisionData) => void;
 
 /**
- * Set remote data all at once
+ * Set remote data all at once. The body is not stored; the conflict modal fetches
+ * it by id (see s2c-message.ts for why the body stays off the broadcast).
  */
 export const useSetRemoteLatestPageData = (): SetRemoteLatestPageData => {
-  const setRemoteRevisionBody = useSetAtom(remoteRevisionBodyAtom);
+  const setRemoteRevisionId = useSetAtom(remoteRevisionIdAtom);
   const setRemoteRevisionLastUpdateUser = useSetAtom(
     remoteRevisionLastUpdateUserAtom,
   );
@@ -31,9 +31,7 @@ export const useSetRemoteLatestPageData = (): SetRemoteLatestPageData => {
 
   return useCallback(
     (remoteRevisionData: RemoteRevisionData) => {
-      // Note: remoteRevisionId is part of the type for conflict resolution
-      // but not stored in atom (we use useSWRxPageInfo.data.latestRevisionId instead)
-      setRemoteRevisionBody(remoteRevisionData.remoteRevisionBody);
+      setRemoteRevisionId(remoteRevisionData.remoteRevisionId);
       setRemoteRevisionLastUpdateUser(
         remoteRevisionData.remoteRevisionLastUpdateUser,
       );
@@ -42,9 +40,9 @@ export const useSetRemoteLatestPageData = (): SetRemoteLatestPageData => {
       );
     },
     [
+      setRemoteRevisionId,
       setRemoteRevisionLastUpdateUser,
       setRemoteRevisionLastUpdatedAt,
-      setRemoteRevisionBody,
     ],
   );
 };

@@ -148,7 +148,6 @@ export const useUpdateStateAfterSave = (
 
     const remoterevisionData = {
       remoteRevisionId: updatedPage.revision._id,
-      remoteRevisionBody: updatedPage.revision.body,
       remoteRevisionLastUpdateUser: updatedPage.lastUpdateUser,
       remoteRevisionLastUpdatedAt: updatedPage.updatedAt,
     };

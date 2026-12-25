@@ -24,7 +24,7 @@ import {
   pageErrorAtom,
   pageLoadingAtom,
   pageNotFoundAtom,
-  remoteRevisionBodyAtom,
+  remoteRevisionIdAtom,
   revisionIdFromUrlAtom,
   shareLinkIdAtom,
 } from './internal-atoms';
@@ -282,7 +282,7 @@ export const useFetchCurrentPage = (): {
               set(currentPageDataAtom, undefined);
               set(currentPageEntityIdAtom, undefined);
               set(currentPageEmptyIdAtom, undefined);
-              set(remoteRevisionBodyAtom, undefined);
+              set(remoteRevisionIdAtom, undefined);
             }
           }
         } finally {

@@ -582,6 +582,9 @@
     "select_revision": "选择{{revision}}",
     "requested_revision": "发送的页面正文",
     "latest_revision": "最新页面正文",
+    "latest_version": "最新版本",
+    "latest_version_updated": "最新版本已更新，请确认右侧内容",
+    "latest_version_checked": "已确认",
     "selected_editable_revision": "选定的可编辑页面正文"
   },
   "ai_unavailable": {
