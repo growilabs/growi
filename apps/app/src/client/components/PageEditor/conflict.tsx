@@ -153,9 +153,8 @@ export const useConflictEffect = (): void => {
     (data) => {
       const { s2cMessagePageUpdated } = data;
 
-      // An update for another page is never a conflict for the current one. Guard
-      // against it so a stale page room (e.g. a leftover join) cannot raise a
-      // spurious conflict alert here.
+      // An update for another page is never a conflict for the current one;
+      // guard against a stale page-room delivery raising a spurious conflict.
       if (
         currentPage?._id == null ||
         currentPage._id !== s2cMessagePageUpdated.pageId

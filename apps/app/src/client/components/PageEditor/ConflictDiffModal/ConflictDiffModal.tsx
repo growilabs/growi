@@ -268,11 +268,14 @@ export const ConflictDiffModal = (): React.JSX.Element => {
   const remoteRevisionLastUpdateUser = useRemoteRevisionLastUpdateUser();
   const remoteRevisionLastUpdatedAt = useRemoteRevisionLastUpdatedAt();
 
-  const { data: remoteRevision, error: remoteRevisionError } =
-    useSWRxPageRevision(
-      isOpened ? currentPage?._id : null,
-      isOpened ? remoteRevisionId : null,
-    );
+  const {
+    data: remoteRevision,
+    error: remoteRevisionError,
+    mutate: mutateRemoteRevision,
+  } = useSWRxPageRevision(
+    isOpened ? currentPage?._id : null,
+    isOpened ? remoteRevisionId : null,
+  );
   const remoteRevisionBody = remoteRevision?.body;
 
   // A failed fetch (e.g. access revoked mid-edit -> 403/404, or a network error)
@@ -281,8 +284,17 @@ export const ConflictDiffModal = (): React.JSX.Element => {
     if (isOpened && remoteRevisionError != null) {
       toastError(remoteRevisionError);
       closeConflictDiffModal();
+      // Drop the cached error for this revision key. useSWRImmutable would
+      // otherwise replay it on reopen and re-close before revalidation runs,
+      // wedging the modal for that revision until a reload.
+      mutateRemoteRevision(undefined, { revalidate: false });
     }
-  }, [isOpened, remoteRevisionError, closeConflictDiffModal]);
+  }, [
+    isOpened,
+    remoteRevisionError,
+    closeConflictDiffModal,
+    mutateRemoteRevision,
+  ]);
 
   const isRemotePageDataInappropriate =
     remoteRevisionBody == null || remoteRevisionLastUpdateUser == null;

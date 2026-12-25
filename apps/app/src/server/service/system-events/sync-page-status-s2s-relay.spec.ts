@@ -64,13 +64,13 @@ describe('SyncPageStatusService.handleS2sMessage', () => {
     const s2cMessageBody = { pageId: 'def456' };
 
     await service.handleS2sMessage({
-      socketIoEventName: 'page:seen-users-updated',
+      socketIoEventName: 'page:seenUsersUpdated',
       s2cMessageBody,
     });
 
     expect(defaultSocket.in).toHaveBeenCalledWith('page:def456');
     expect(roomEmit).toHaveBeenCalledWith(
-      'page:seen-users-updated',
+      'page:seenUsersUpdated',
       s2cMessageBody,
     );
     expect(defaultSocket.emit).not.toHaveBeenCalled();

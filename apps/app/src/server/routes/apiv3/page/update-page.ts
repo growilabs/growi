@@ -116,8 +116,7 @@ export const updatePageHandlersFactory = (crowi: Crowi): RequestHandler[] => {
             include: { author: true },
           })
         : undefined;
-    // The body is intentionally omitted: the client resolves it by id through the
-    // ACL-gated GET /revisions/:id, the same single path the broadcast uses.
+    // Body omitted; the client resolves it by id (see s2c-message.ts).
     const returnLatestRevision = {
       revisionId: latestRevision?._id,
       createdAt: latestRevision?.createdAt,

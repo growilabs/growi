@@ -247,8 +247,8 @@ export const useSWRxPageRevision = (
   pageId: string | null | undefined,
   revisionId: Ref<IRevision> | null | undefined,
 ): SWRResponse<IRevisionHasId> => {
-  // Fetch only when both ids are known; the body is resolved through this
-  // ACL-gated endpoint rather than carried over the page-update broadcast.
+  // Fetch only when both ids are known (see s2c-message.ts for why the body is
+  // resolved here by id rather than broadcast).
   const key =
     pageId != null && revisionId != null
       ? [`/revisions/${revisionId}`, pageId, revisionId]
