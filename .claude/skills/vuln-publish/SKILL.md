@@ -61,12 +61,17 @@ On the agreed date:
    differs.
 2. Confirm the fix is merged and released, and the check and review results are
    recorded (publishing deletes the temporary private fork).
-3. While the JPCERT/CC section is still in common.md, do its step 1.
-4. The person presses **Publish advisory**. While the JPCERT/CC section is
+3. **Read every comment** on the advisory (ask the person to check the
+   confidential ones on screen): none may describe something still unfixed. If
+   one does, move the detail to its own draft advisory (common.md, "Sibling
+   places not fixed together"), have the person delete that comment, and post it
+   again without the detail. Do not go on until none is left.
+4. While the JPCERT/CC section is still in common.md, do its step 1.
+5. The person presses **Publish advisory**. While the JPCERT/CC section is
    still in common.md, do its steps 2–4 now, before anything else.
-5. After a yes, push the article branch and open its PR (check
+6. After a yes, push the article branch and open its PR (check
    `gh repo view --json isPrivate` first); the person merges it.
-6. Set stage 公開済み, with the next action and its date.
+7. Set stage 公開済み, with the next action and its date.
 
 ## verify
 
