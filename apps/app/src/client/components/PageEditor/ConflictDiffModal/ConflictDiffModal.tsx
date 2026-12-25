@@ -278,6 +278,47 @@ export const ConflictDiffModal = (): React.JSX.Element => {
   );
   const remoteRevisionBody = remoteRevision?.body;
 
+  const pageId = currentPage?._id;
+  const fetchedLatest = useMemo(
+    () =>
+      pageId != null &&
+      remoteRevisionBody != null &&
+      remoteRevisionLastUpdateUser != null
+        ? {
+            pageId,
+            revision: {
+              revisionBody: remoteRevisionBody,
+              createdAt: new Date(remoteRevisionLastUpdatedAt ?? Date.now()),
+              user: remoteRevisionLastUpdateUser,
+            },
+          }
+        : null,
+    [
+      pageId,
+      remoteRevisionBody,
+      remoteRevisionLastUpdateUser,
+      remoteRevisionLastUpdatedAt,
+    ],
+  );
+
+  // A further update changes the revision id while the modal is open. Keep the
+  // previous version on screen until the new one arrives: unmounting the
+  // substance would discard the user's merge.
+  const [lastShown, setLastShown] = useState<typeof fetchedLatest>(null);
+  useEffect(() => {
+    if (!isOpened) {
+      setLastShown(null);
+    } else if (fetchedLatest != null) {
+      setLastShown(fetchedLatest);
+    }
+  }, [isOpened, fetchedLatest]);
+
+  const candidate = fetchedLatest ?? lastShown;
+  const latest: IRevisionOnConflict | null =
+    isOpened && candidate != null && candidate.pageId === pageId
+      ? candidate.revision
+      : null;
+
   // A failed fetch (e.g. access revoked mid-edit -> 403/404, or a network error)
   // must not leave the modal spinning: surface it and close.
   useEffect(() => {
@@ -296,19 +337,13 @@ export const ConflictDiffModal = (): React.JSX.Element => {
     mutateRemoteRevision,
   ]);
 
-  const isRemotePageDataInappropriate =
-    remoteRevisionBody == null || remoteRevisionLastUpdateUser == null;
-
-  const [isModalExpanded, setIsModalExpanded] = useState<boolean>(false);
+  const [isModalExpanded, setIsModalExpanded] = useState(false);
 
   // Check if all required data is available
   const isDataReady =
-    isOpened &&
-    currentUser != null &&
-    currentPage != null &&
-    !isRemotePageDataInappropriate;
+    isOpened && currentUser != null && currentPage != null && latest != null;
 
-  // While the body fetch is in flight (no data, no error yet), show a spinner.
+  // While the first fetch is in flight (nothing to show, no error yet), spin.
   const isLoading = isOpened && remoteRevisionError == null && !isDataReady;
 
   // Prepare data for Substance
@@ -320,17 +355,6 @@ export const ConflictDiffModal = (): React.JSX.Element => {
         user: currentUser,
       }
     : null;
-
-  const latest: IRevisionOnConflict | null =
-    isDataReady && remoteRevisionBody != null
-      ? {
-          revisionBody: remoteRevisionBody,
-          createdAt: new Date(
-            remoteRevisionLastUpdatedAt ?? currentTime.toString(),
-          ),
-          user: remoteRevisionLastUpdateUser,
-        }
-      : null;
 
   return (
     <Modal
