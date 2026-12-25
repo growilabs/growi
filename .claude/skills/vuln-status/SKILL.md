@@ -6,8 +6,9 @@ argument-hint: "[--stale-days=14]"
 
 # vuln-status
 
-Read `references/common.md` in this skill's directory first, and stop if a
-conversation-recording plugin is active: the list contains undisclosed titles.
+Read `references/common.md` in this skill's directory first, and stop if its
+"Before you read anything about a case" section says to: the list contains
+undisclosed titles.
 **This skill writes nothing to GitHub.**
 
 ```bash

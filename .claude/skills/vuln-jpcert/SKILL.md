@@ -6,9 +6,8 @@ argument-hint: <ghsa-id> [todoke | receive | result | summary | check-draft | sc
 
 # vuln-jpcert
 
-Read `.claude/skills/vuln-status/references/common.md` first, and stop if a
-conversation-recording plugin is active ("Before you read anything about a
-case").
+Read `.claude/skills/vuln-status/references/common.md` first, and stop if its
+"Before you read anything about a case" section says to.
 
 **This skill only prepares text and checklists.** A person sends every mail,
 logs in, and pastes into the portal. Do not send mail, or log in to or drive the

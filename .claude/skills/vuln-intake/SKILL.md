@@ -6,9 +6,8 @@ argument-hint: "[ghsa-id | path-to-report-file]"
 
 # vuln-intake
 
-Read `.claude/skills/vuln-status/references/common.md` first, and stop if a
-conversation-recording plugin is active ("Before you read anything about a
-case").
+Read `.claude/skills/vuln-status/references/common.md` first, and stop if its
+"Before you read anything about a case" section says to.
 
 **Input**: an advisory id (a GitHub private report, state `triage`), or a
 report received by email, Slack or JPCERT/CC (ask for the file or pasted text).

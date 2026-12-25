@@ -6,9 +6,8 @@ argument-hint: <ghsa-id>
 
 # vuln-triage
 
-Read `.claude/skills/vuln-status/references/common.md` first, and stop if a
-conversation-recording plugin is active ("Before you read anything about a
-case").
+Read `.claude/skills/vuln-status/references/common.md` first, and stop if its
+"Before you read anything about a case" section says to.
 
 **Input**: an advisory with a status comment at 受付 or 判定.
 **Output**: a recorded decision; if accepted, confirmed versions, severity and
