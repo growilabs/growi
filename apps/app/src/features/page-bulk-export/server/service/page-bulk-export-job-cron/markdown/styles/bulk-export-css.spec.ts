@@ -14,7 +14,6 @@
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import type { Declaration } from 'postcss';
 import postcss from 'postcss';
 import { describe, expect, it } from 'vitest';
 
@@ -81,28 +80,33 @@ describe('BULK_EXPORT_CSS', () => {
   // pdf-converter renders with the screen media type, so a rule inside
   // `@media print` never reaches the PDF: the wrapping must be unconditional.
   describe('code block wrapping', () => {
-    const findUnconditionalDecl = (selector: string, prop: string) => {
-      const found: Declaration[] = [];
-      postcss.parse(BULK_EXPORT_CSS).walkRules((rule) => {
-        if (rule.parent?.type !== 'root' || !rule.selectors.includes(selector))
-          return;
-        rule.walkDecls(prop, (decl) => {
-          found.push(decl);
+    const root = postcss.parse(BULK_EXPORT_CSS);
+
+    // Root.each visits only top-level nodes, so rules nested in @media are skipped.
+    const unconditionalDecls = (selector: string): Record<string, string> => {
+      const decls: Record<string, string> = {};
+      root.each((node) => {
+        if (node.type !== 'rule' || !node.selectors.includes(selector)) return;
+        node.walkDecls((decl) => {
+          decls[decl.prop] = decl.important
+            ? `${decl.value} !important`
+            : decl.value;
         });
       });
-      return found;
+      return decls;
     };
 
+    // `pre *` matters because the code block renderers put inline styles on
+    // the descendants of <pre>, not only on <pre> itself.
     it.each([
-      ['.wiki pre', 'white-space', 'pre-wrap'],
-      ['.wiki pre *', 'white-space', 'pre-wrap'],
-      ['.wiki pre', 'overflow', 'visible'],
-      ['.wiki pre *', 'overflow', 'visible'],
-    ])('applies %s { %s: %s !important } outside any @media rule', (selector, prop, value) => {
-      const decls = findUnconditionalDecl(selector, prop);
-      expect(decls).toContainEqual(
-        expect.objectContaining({ value, important: true }),
-      );
+      '.wiki pre',
+      '.wiki pre *',
+    ])('wraps %s outside any @media rule', (selector) => {
+      expect(unconditionalDecls(selector)).toMatchObject({
+        overflow: 'visible !important',
+        'overflow-wrap': 'anywhere !important',
+        'white-space': 'pre-wrap !important',
+      });
     });
   });
 
