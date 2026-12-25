@@ -62,7 +62,8 @@ On the agreed date:
 2. Confirm the fix is merged and released, and the check and review results are
    recorded (publishing deletes the temporary private fork).
 3. While the JPCERT/CC section is still in common.md, do its step 1.
-4. The person presses **Publish advisory**.
+4. The person presses **Publish advisory**. While the JPCERT/CC section is
+   still in common.md, do its steps 2–4 now, before anything else.
 5. After a yes, push the article branch and open its PR (check
    `gh repo view --json isPrivate` first); the person merges it.
 6. Set stage 公開済み, with the next action and its date.
@@ -73,7 +74,7 @@ If the advisory went out before JVN, once JVN has published: show and, after a
 yes, `PATCH` `cve_id`; prepare the article's second PR (open it after a yes, a
 person merges); update the status comment.
 
-While common.md still has its JPCERT/CC section, run its check first.
+If common.md's JPCERT/CC check was not done at publication, do it first.
 
 1. Compare the JVN page, the article and the advisory: numbers, affected range,
    fixed version, links. Report every difference.
