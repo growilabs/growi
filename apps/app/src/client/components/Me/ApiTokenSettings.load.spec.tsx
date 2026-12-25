@@ -1,5 +1,5 @@
-import { render, screen, waitFor } from '@testing-library/react';
-import { SWRConfig } from 'swr';
+import { act, render, screen, waitFor } from '@testing-library/react';
+import { SWRConfig, useSWRConfig } from 'swr';
 
 import axios from '~/utils/axios';
 
@@ -16,10 +16,20 @@ vi.mock('next-i18next', () => ({
 vi.mock('~/states/context', () => ({ useIsGuestUser: () => false }));
 
 const NOT_ISSUED = 'page_me_apitoken.notice.apitoken_issued';
+const getUpdateButton = () =>
+  screen.getByTestId('grw-api-settings-update-button');
+
+let revalidate: () => void;
+const CaptureMutate = () => {
+  const { mutate } = useSWRConfig();
+  revalidate = () => mutate('/personal-setting/api-token');
+  return null;
+};
 
 const renderWithSWR = () =>
   render(
     <SWRConfig value={{ provider: () => new Map() }}>
+      <CaptureMutate />
       <ApiTokenSettings />
     </SWRConfig>,
   );
@@ -51,5 +61,23 @@ describe('ApiTokenSettings loading', () => {
       ),
     );
     expect(screen.queryByText(NOT_ISSUED)).not.toBeInTheDocument();
+  });
+
+  it('keeps "not issued" and the button usable while revalidating', async () => {
+    const get = vi
+      .spyOn(axios, 'get')
+      .mockResolvedValueOnce({ data: {} })
+      .mockReturnValueOnce(new Promise(() => {}));
+    renderWithSWR();
+    await screen.findByText(NOT_ISSUED);
+
+    // a block body keeps act() synchronous: mutate() returns a never-settling promise
+    act(() => {
+      revalidate();
+    });
+
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    expect(screen.getByText(NOT_ISSUED)).toBeInTheDocument();
+    expect(getUpdateButton()).toBeEnabled();
   });
 });
