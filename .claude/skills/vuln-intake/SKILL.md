@@ -10,7 +10,9 @@ Read `.claude/skills/vuln-status/references/common.md` first, and stop if its
 "Before you read anything about a case" section says to.
 
 **Input**: an advisory id (a GitHub private report, state `triage`), or a
-report received by email, Slack or JPCERT/CC (ask for the file or pasted text).
+report received by email, Slack or JPCERT/CC (ask for the file or pasted text;
+JPCERT/CC's mail and portal case can also be read as common.md's "Information
+from JPCERT/CC" says).
 **Output**: one advisory with a status comment at stage 受付, and a reply for a
 person to send.
 

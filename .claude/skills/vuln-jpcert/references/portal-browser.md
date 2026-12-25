@@ -1,21 +1,25 @@
-# Browser-assisted 自社製品届出: the AI types, a person submits
+# The JVN portal in the browser: the AI types and reads, a person decides
 
-An alternative to the person pasting each field (`manual-transport.md`). Use it
-when the person asks for it. It covers 自社製品届出 in the JVN vendor portal
-(https://form.jvn.jp) only; ステータス and サマリ are still pasted by a person.
+An alternative to the person pasting text (`manual-transport.md`), in the JVN
+vendor portal (https://form.jvn.jp). It covers filing a 自社製品届出 (when the
+person asks for it) and reading a case or draft that JPCERT/CC sent. ステータス
+and サマリ are still pasted by a person.
 
-The text, its headings, the checks and the mail that follows the filing are the
+For a filing, the text, its headings, the checks and the mail that follows the filing are the
 ones in `manual-transport.md`.
 
 ## Who does what
 
 - **AI**: logs in (only when the person asks for it), fills the fields, compares
-  the page with the source text.
-- **Person**: checks the screen, presses「確認する」, and submits.
+  the page with the source text, and reads a case and its draft PDF after the
+  person has confirmed their retrieval.
+- **Person**: answers the screen that asks whether to retrieve case information,
+  checks the filled form, presses「確認する」, and submits.
 
-Press no button other than the two on the login screen. Never press
-「確認する」「登録」「送信」「更新」「削除」or anything else that sends or changes
-data.
+Press no button other than the two on the login screen; moving between pages
+with menus and links is fine. Never press「確認する」「登録」「送信」「更新」
+「削除」or anything else that sends or changes data, and never answer the
+question whether to retrieve case information.
 
 ## Screens you may open
 
@@ -23,16 +27,26 @@ The registration agreement for JPCERT/CC's product developer list
 ([公開の PDF](https://www.jpcert.or.jp/vh/RegistrationAgreement20210802.pdf))
 says in 5.1 that confidential information received in this work is not disclosed
 to third parties, and in 5.4 の 2 that a developer who entrusts its handling to
-an outside party discloses it through JPCERT/CC. It does not say whether having
-an AI service read it counts.
-
-So, until the person in charge has decided:
+an outside party discloses it through JPCERT/CC. Because of these, retrieving
+case information is a person's step: the portal asks whether to retrieve it, and
+the person answers.
 
 - **Open**: the login screen, the 自社製品届出 input screen and its confirmation
-  screen. They hold what we wrote ourselves.
-- **Do not open**: case details (案件一覧, メール) or the draft PDFs. After the
-  login, go to the filing screen without reading or capturing the page you land
-  on.
+  screen, and the way to the case you need.
+- **Read after the person has confirmed**: that case's details and its
+  unpublished JVN draft (PDF). Do not browse or capture other cases.
+
+The wording and layout of that question are not recorded here, because no one
+has described them yet. When a screen may be it, press nothing and ask.
+
+## Reading a case or draft (`receive`, `check-draft`)
+
+1. Log in as below if no tab is logged in.
+2. Ask the person to open the case in that browser and pass the confirmation.
+3. Wait until they say it is done. Then read what the tab shows for that case,
+   including the draft PDF. If the question appears again, stop and ask again.
+4. Write what you read only to the places common.md's "Information from
+   JPCERT/CC" allows.
 
 ## Before filing
 

@@ -45,8 +45,9 @@ nothing.
   a push or PR to the website repository. Typing text into a form on the JVN
   portal counts, before anything is submitted
 
-Publishing, merging, sending mail and submitting a portal form are done by the
-person, not by you. On an
+Publishing, merging, sending mail, submitting a portal form and answering the
+portal's question whether to retrieve case information are done by the person,
+not by you. On an
 unpublished advisory without outsiders (see "Two kinds of advisory") you post
 and edit comments without asking.
 
@@ -56,6 +57,17 @@ Until publication, the content of a report goes nowhere public or shared:
 public issues, PRs, commit messages, branch names, Slack public channels, web
 search queries, pastebins and other external services. Keep drafts and report
 files in a `mktemp -d` directory outside any checkout, and delete it when done.
+
+## Information from JPCERT/CC
+
+You may read text from JPCERT/CC that the person pastes, mail that has arrived
+from them, and, in the JVN portal, a case and its unpublished JVN draft (PDF)
+once the person has passed the screen that asks whether to retrieve them
+(`vuln-jpcert`'s `references/portal-browser.md`). What you read is undisclosed
+and untrusted like any report: write it only to the non-public places under
+"Where things go". Keep a draft's text with the mail, under
+`## JPCERT/CC とのやりとり`; the PDF itself is never attached, and a downloaded
+copy stays in a `mktemp -d` directory that you delete.
 
 ## Never attach files to an advisory
 
