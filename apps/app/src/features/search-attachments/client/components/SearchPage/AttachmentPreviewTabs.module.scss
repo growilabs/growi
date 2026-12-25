@@ -1,0 +1,13 @@
+// The same look as CustomNavTab (the /me tabs): no tab borders, a sliding
+// underline under the open tab and a thin line across the whole width.
+.tabs {
+  :global(.nav-link) {
+    padding: 1rem 1.5rem;
+  }
+}
+
+.slider {
+  border-top: 0;
+  border-bottom: 3px solid;
+  transition: 0.3s ease-in-out;
+}

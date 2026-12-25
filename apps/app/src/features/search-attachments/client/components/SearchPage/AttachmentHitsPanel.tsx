@@ -25,7 +25,7 @@ export const AttachmentHitsPanel = (
   return (
     <div className="px-3">
       {matches.length > 0 && (
-        <ul className="list-unstyled d-flex flex-column gap-3 mb-0 py-3">
+        <ul className="list-unstyled d-flex flex-column gap-3 mb-0 pb-3">
           {matches.map((match) => (
             <li key={match.attachmentId}>
               <AttachmentHitItem match={match} />
@@ -34,7 +34,7 @@ export const AttachmentHitsPanel = (
         </ul>
       )}
       {state.status === 'loading' && (
-        <div className="d-flex align-items-center gap-2 py-3 text-body-secondary">
+        <div className="d-flex align-items-center gap-2 pb-3 text-body-secondary">
           <span
             className="spinner-border spinner-border-sm"
             aria-hidden="true"
@@ -43,7 +43,7 @@ export const AttachmentHitsPanel = (
         </div>
       )}
       {state.status === 'failed' && (
-        <div className="d-flex align-items-center gap-2 py-3">
+        <div className="d-flex align-items-center gap-2 pb-3">
           <span
             className="material-symbols-outlined text-warning"
             aria-hidden="true"

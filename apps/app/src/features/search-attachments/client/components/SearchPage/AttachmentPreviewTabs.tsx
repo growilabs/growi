@@ -16,6 +16,8 @@ import { summarizeAttachmentHits } from '../../utils/summarize-attachment-hits';
 import { AttachmentHitsPanel } from './AttachmentHitsPanel';
 import { AttachmentMatchCountBadge } from './AttachmentMatchCountBadge';
 
+import styles from './AttachmentPreviewTabs.module.scss';
+
 type PreviewTab = AttachmentPreviewFocus['tab'];
 
 // Without it the nested flex wrappers grow to the body's content height, so the
@@ -74,6 +76,7 @@ export const AttachmentPreviewTabs = (
   const tabId = (tab: PreviewTab) => `${idPrefix}-tab-${tab}`;
   const panelId = (tab: PreviewTab) => `${idPrefix}-panel-${tab}`;
   const isAttachmentsOpen = openTab === 'attachments';
+  const tabCount = hasAttachmentsTab ? 2 : 1;
 
   const attachmentsTabLabel = (() => {
     switch (state.status) {
@@ -119,40 +122,57 @@ export const AttachmentPreviewTabs = (
 
   return (
     <div className="flex-expand-vert" style={SHRINKABLE}>
-      <div className="nav nav-tabs flex-shrink-0">
-        <div className="d-inline-grid" role="tablist" style={EQUAL_WIDTH_TABS}>
-          <button
-            type="button"
-            role="tab"
-            id={tabId('body')}
-            aria-controls={panelId('body')}
-            aria-selected={!isAttachmentsOpen}
-            className={`nav-link ${isAttachmentsOpen ? '' : 'active'}`}
-            onClick={() => selectTab('body')}
-          >
-            {t('search_result.attachment_search.body_tab')}
-          </button>
-          {hasAttachmentsTab && (
+      {/* mt-2 adds to the page title's pb-2 for 16px between them */}
+      <div
+        className={`d-flex flex-column align-items-start flex-shrink-0 mt-2 ${styles.tabs}`}
+      >
+        {/* Sized to the tabs, so the underline's width is one tab's */}
+        <div>
+          <div className="nav d-grid" role="tablist" style={EQUAL_WIDTH_TABS}>
             <button
               type="button"
               role="tab"
-              id={tabId('attachments')}
-              aria-controls={
-                isAttachmentsOpen ? panelId('attachments') : undefined
-              }
-              aria-selected={isAttachmentsOpen}
-              aria-disabled={isLoading}
-              aria-label={attachmentsTabAriaLabel}
-              title={attachmentsTabAriaLabel}
-              className={`nav-link ${isAttachmentsOpen ? 'active' : ''} ${isLoading && !isAttachmentsOpen ? 'disabled' : ''}`}
-              onClick={isLoading ? undefined : () => selectTab('attachments')}
+              id={tabId('body')}
+              aria-controls={panelId('body')}
+              aria-selected={!isAttachmentsOpen}
+              className={`nav-link ${isAttachmentsOpen ? '' : 'active'}`}
+              onClick={() => selectTab('body')}
             >
-              {attachmentsTabLabel}
+              {t('search_result.attachment_search.body_tab')}
             </button>
-          )}
+            {hasAttachmentsTab && (
+              <button
+                type="button"
+                role="tab"
+                id={tabId('attachments')}
+                aria-controls={
+                  isAttachmentsOpen ? panelId('attachments') : undefined
+                }
+                aria-selected={isAttachmentsOpen}
+                aria-disabled={isLoading}
+                aria-label={attachmentsTabAriaLabel}
+                title={attachmentsTabAriaLabel}
+                className={`nav-link ${isAttachmentsOpen ? 'active' : ''} ${isLoading && !isAttachmentsOpen ? 'disabled' : ''}`}
+                onClick={isLoading ? undefined : () => selectTab('attachments')}
+              >
+                {attachmentsTabLabel}
+              </button>
+            )}
+          </div>
+          <hr
+            className={`my-0 ${styles.slider}`}
+            style={{
+              width: `${100 / tabCount}%`,
+              transform: `translateX(${isAttachmentsOpen ? 100 : 0}%)`,
+            }}
+          />
         </div>
+        <hr className="my-0 border-top-0 border-bottom align-self-stretch" />
       </div>
-      <div className="flex-expand-vert position-relative" style={SHRINKABLE}>
+      <div
+        className="flex-expand-vert position-relative mt-4"
+        style={SHRINKABLE}
+      >
         {/* Hidden with visibility, not display: see design.md "AttachmentPreviewTabs / AttachmentHitsPanel" */}
         <div
           role="tabpanel"
