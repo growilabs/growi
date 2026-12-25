@@ -14,6 +14,8 @@
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import type { Declaration } from 'postcss';
+import postcss from 'postcss';
 import { describe, expect, it } from 'vitest';
 
 import { BULK_EXPORT_CSS } from './bulk-export.generated';
@@ -72,6 +74,34 @@ describe('BULK_EXPORT_CSS', () => {
       // selector: code:not([class^="language-"])
       expect(BULK_EXPORT_CSS).toMatch(
         /code:not\(\[class\^=['"]?language-['"]?\]\)/,
+      );
+    });
+  });
+
+  // pdf-converter renders with the screen media type, so a rule inside
+  // `@media print` never reaches the PDF: the wrapping must be unconditional.
+  describe('code block wrapping', () => {
+    const findUnconditionalDecl = (selector: string, prop: string) => {
+      const found: Declaration[] = [];
+      postcss.parse(BULK_EXPORT_CSS).walkRules((rule) => {
+        if (rule.parent?.type !== 'root' || !rule.selectors.includes(selector))
+          return;
+        rule.walkDecls(prop, (decl) => {
+          found.push(decl);
+        });
+      });
+      return found;
+    };
+
+    it.each([
+      ['.wiki pre', 'white-space', 'pre-wrap'],
+      ['.wiki pre *', 'white-space', 'pre-wrap'],
+      ['.wiki pre', 'overflow', 'visible'],
+      ['.wiki pre *', 'overflow', 'visible'],
+    ])('applies %s { %s: %s !important } outside any @media rule', (selector, prop, value) => {
+      const decls = findUnconditionalDecl(selector, prop);
+      expect(decls).toContainEqual(
+        expect.objectContaining({ value, important: true }),
       );
     });
   });
