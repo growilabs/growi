@@ -31,8 +31,10 @@ type IRevisionOnConflict = {
   user: IUser;
 };
 
-type ILatestRevisionOnConflict = IRevisionOnConflict & {
+type ILatestRevisionOnConflict = Omit<IRevisionOnConflict, 'user'> & {
   revisionId: string;
+  // a revision can lack its author
+  user?: IUser;
 };
 
 type FetchFailureNoticeProps = {
@@ -53,7 +55,7 @@ const FetchFailureNotice = ({
     >
       <span>
         {t('toaster.fetch_failed', {
-          target: t('modal_resolve_conflict.latest_revision'),
+          target: t('modal_resolve_conflict.latest_version'),
           ns: 'commons',
         })}
       </span>
@@ -138,8 +140,8 @@ const ConflictDiffModalSubstance = (
       return;
     }
 
-    await conflictDiffModalStatus?.onResolve?.(newBody, latest.revisionId);
-  }, [codeMirrorEditor, conflictDiffModalStatus, latest.revisionId]);
+    await conflictDiffModalStatus?.onResolve?.(newBody);
+  }, [codeMirrorEditor, conflictDiffModalStatus]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: ignore
   useEffect(() => {
@@ -215,7 +217,9 @@ const ConflictDiffModalSubstance = (
                 <UserPicture user={latest.user} size="lg" noLink noTooltip />
               </div>
               <div className="ms-3 text-muted">
-                <p className="my-0">updated by {latest.user.username}</p>
+                {latest.user != null && (
+                  <p className="my-0">updated by {latest.user.username}</p>
+                )}
                 <p className="my-0">{latestFormattedDate}</p>
               </div>
             </div>
@@ -329,10 +333,7 @@ export const ConflictDiffModal = (): React.JSX.Element => {
   const pageId = currentPage?._id;
   const fetchedLatest = useMemo(
     () =>
-      pageId != null &&
-      remoteRevisionId != null &&
-      remoteRevisionBody != null &&
-      remoteRevisionLastUpdateUser != null
+      pageId != null && remoteRevisionId != null && remoteRevisionBody != null
         ? {
             pageId,
             revision: {

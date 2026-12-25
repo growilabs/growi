@@ -126,6 +126,19 @@ const revision = (id: string) =>
 // apiv3 rejects with an empty array when there is no error list
 const fetchFailure = () => Promise.reject([]);
 
+const createServer = (latestId: string) => {
+  const server = {
+    latestId,
+    accepts: (revisionId: unknown) => revisionId === server.latestId,
+  };
+  h.apiv3Put.mockImplementation(async (_, params) => {
+    if (!server.accepts(params.revisionId)) {
+      throw conflictError(server.latestId);
+    }
+    return { data: {} };
+  });
+  return server;
+};
 const fetchRevision = (responses: Record<string, () => Promise<unknown>>) => {
   h.apiv3Get.mockImplementation((path: string) =>
     responses[path.replace('/revisions/', '')](),
@@ -238,10 +251,8 @@ describe.each([
     expect(sentRevisionIds()).toEqual(['rev1', 'rev2']);
   });
 
-  it('saves against the version on screen, not the one that conflicted', async () => {
-    h.apiv3Put
-      .mockRejectedValueOnce(conflictError('rev2'))
-      .mockResolvedValue({ data: {} });
+  it('is refused when a version displayed later was not reported by a conflict', async () => {
+    const server = createServer('rev2');
     fetchRevision({
       rev2: () => revision('rev2'),
       rev3: () => revision('rev3'),
@@ -251,14 +262,43 @@ describe.each([
     await saveEdit();
     await waitFor(() => expect(latestBody()).toHaveTextContent('rev2'));
     selectLatest();
-    // another update arrives while the modal is open
+    // another user saves while the modal is open
+    server.latestId = 'rev3';
     act(() => {
       store.set(remoteRevisionIdAtom, 'rev3');
     });
     await waitFor(() => expect(latestBody()).toHaveTextContent('rev3'));
     await clickResolve();
 
-    expect(sentRevisionIds()).toEqual(['rev1', 'rev3']);
+    expect(sentRevisionIds()).toEqual(['rev1', 'rev2']);
+    await expect(h.apiv3Put.mock.results[1].value).rejects.toBeDefined();
+    expect(resolveButton()).toBeEnabled();
+  });
+
+  it('shows and saves a version that has no author', async () => {
+    const [error] = conflictError('rev2');
+    h.apiv3Put
+      .mockRejectedValueOnce([
+        {
+          ...error,
+          args: {
+            returnLatestRevision: {
+              ...error.args.returnLatestRevision,
+              user: undefined,
+            },
+          },
+        },
+      ])
+      .mockResolvedValue({ data: {} });
+    fetchRevision({ rev2: () => revision('rev2') });
+    renderWithModal(Screen);
+
+    await saveEdit();
+    await waitFor(() => expect(latestBody()).toHaveTextContent('rev2'));
+    selectLatest();
+    await clickResolve();
+
+    expect(sentRevisionIds()).toEqual(['rev1', 'rev2']);
   });
 
   it('saves against the newer version once a retry has shown it', async () => {
@@ -330,7 +370,7 @@ describe('resolving a conflict on the editor screen', () => {
   };
 
   const openModal = async () => {
-    renderWithModal(EditorScreen);
+    const store = renderWithModal(EditorScreen);
     act(() => {
       receiveConflict('rev2');
     });
@@ -339,6 +379,7 @@ describe('resolving a conflict on the editor screen', () => {
     });
     await waitFor(() => expect(latestBody()).toHaveTextContent('rev2'));
     selectLatest();
+    return store;
   };
 
   beforeEach(() => {
@@ -357,6 +398,29 @@ describe('resolving a conflict on the editor screen', () => {
 
     expect(resolveButton()).toBeDisabled();
     expect(save).not.toHaveBeenCalled();
+  });
+
+  it('is refused when a version displayed later was not reported by a conflict', async () => {
+    fetchRevision({
+      rev2: () => revision('rev2'),
+      rev3: () => revision('rev3'),
+    });
+    save.mockImplementation(async (revisionId, markdown, opts, onConflict) => {
+      // the server's latest version is rev3
+      if (revisionId !== 'rev3') {
+        onConflict?.(conflictData('rev3'), markdown ?? '', save, opts);
+      }
+      return null;
+    });
+    const store = await openModal();
+
+    act(() => {
+      store.set(remoteRevisionIdAtom, 'rev3');
+    });
+    await waitFor(() => expect(latestBody()).toHaveTextContent('rev3'));
+    await clickResolve();
+
+    expect(save.mock.calls.map(([revisionId]) => revisionId)).toEqual(['rev2']);
   });
 
   it('moves on to the version reported by a further conflict', async () => {

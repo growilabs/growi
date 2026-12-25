@@ -582,6 +582,7 @@
     "select_revision": "Sélectionner {{revision}}",
     "requested_revision": "moi",
     "latest_revision": "les autres",
+    "latest_version": "la dernière version",
     "selected_editable_revision": "Corps de page sélectionné (Modifiable)"
   },
   "ai_unavailable": {

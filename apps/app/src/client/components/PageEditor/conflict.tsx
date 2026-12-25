@@ -28,10 +28,11 @@ export type ConflictHandler = (
 ) => void;
 
 type GenerateResolveConflicthandler = () => (
+  revisionId: string,
   save: Save,
   saveOptions?: SaveOptions,
   onConflict?: (remoteRevisionData: RemoteRevisionData) => void,
-) => (newMarkdown: string, revisionId: string) => Promise<void>;
+) => (newMarkdown: string) => Promise<void>;
 
 const useGenerateResolveConflictHandler: GenerateResolveConflicthandler =
   () => {
@@ -48,8 +49,8 @@ const useGenerateResolveConflictHandler: GenerateResolveConflicthandler =
     });
 
     return useCallback(
-      (save, saveOptions, onConflict) => {
-        return async (newMarkdown, revisionId) => {
+      (revisionId, save, saveOptions, onConflict) => {
+        return async (newMarkdown) => {
           const page = await save(
             revisionId,
             newMarkdown,
@@ -91,16 +92,20 @@ export const useConflictResolver: ConflictResolver = () => {
   return useCallback(
     (remoteRevidsionData, requestMarkdown, save, saveOptions) => {
       const conflictHandler = (latestData: RemoteRevisionData) => {
-        const resolveConflictHandler = generateResolveConflictHandler(
-          save,
-          saveOptions,
-          conflictHandler,
-        );
-        openPageStatusAlert({
-          onResolveConflict: () =>
-            openConflictDiffModal(requestMarkdown, resolveConflictHandler),
-        });
+        const openModal = () =>
+          openConflictDiffModal(
+            requestMarkdown,
+            generateResolveConflictHandler(
+              latestData.remoteRevisionId,
+              save,
+              saveOptions,
+              // The modal is still open: hand it the handler for the newer version
+              (newerData) => conflictHandler(newerData)(),
+            ),
+          );
+        openPageStatusAlert({ onResolveConflict: openModal });
         setRemoteLatestPageData(latestData);
+        return openModal;
       };
 
       conflictHandler(remoteRevidsionData);

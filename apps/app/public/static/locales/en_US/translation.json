@@ -597,6 +597,7 @@
     "select_revision": "Select {{revision}}",
     "requested_revision": "mine",
     "latest_revision": "theirs",
+    "latest_version": "the latest version",
     "selected_editable_revision": "Selected Page Body (Editable)"
   },
   "ai_unavailable": {

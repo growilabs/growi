@@ -1,12 +1,7 @@
 import { atom, useAtomValue, useSetAtom } from 'jotai';
 
 // Resolve conflict handler type
-// revisionId is the version the modal has on screen: saving against it lets the
-// server detect anything newer that the user has not seen.
-type ResolveConflictHandler = (
-  newMarkdown: string,
-  revisionId: string,
-) => Promise<void> | void;
+type ResolveConflictHandler = (newMarkdown: string) => Promise<void> | void;
 
 // State type for conflict diff modal
 type ConflictDiffModalState = {
