@@ -20,6 +20,7 @@ type Props = {
   initialStartDate?: Date | null;
   initialEndDate?: Date | null;
   initialSelectedUsernames?: string[];
+  initialSelectedEndpoints?: string[];
   initialActionMap?: Map<SupportedActionType, boolean>;
 };
 
@@ -28,14 +29,9 @@ const AuditLogExportModalSubstance = ({
   initialStartDate,
   initialEndDate,
   initialSelectedUsernames,
+  initialSelectedEndpoints,
   initialActionMap,
-}: {
-  onClose: () => void;
-  initialStartDate?: Date | null;
-  initialEndDate?: Date | null;
-  initialSelectedUsernames?: string[];
-  initialActionMap?: Map<SupportedActionType, boolean>;
-}): JSX.Element => {
+}: Omit<Props, 'isOpen'>): JSX.Element => {
   const { t } = useTranslation('admin');
 
   const auditLogAvailableActionsData = useAtomValue(
@@ -48,6 +44,9 @@ const AuditLogExportModalSubstance = ({
   const [endDate, setEndDate] = useState<Date | null>(initialEndDate ?? null);
   const [selectedUsernames, setSelectedUsernames] = useState<string[]>(
     initialSelectedUsernames ?? [],
+  );
+  const [selectedEndpoints, setSelectedEndpoints] = useState<string[]>(
+    initialSelectedEndpoints ?? [],
   );
   const [actionMap, setActionMap] = useState(() =>
     initialActionMap != null
@@ -90,6 +89,10 @@ const AuditLogExportModalSubstance = ({
     setSelectedUsernames(usernames);
   }, []);
 
+  const removeEndpointHandler = useCallback((endpoint: string) => {
+    setSelectedEndpoints((prev) => prev.filter((e) => e !== endpoint));
+  }, []);
+
   const buildFilters = useCallback(() => {
     const selectedActionList = Array.from(actionMap.entries())
       .filter((v) => v[1])
@@ -99,6 +102,9 @@ const AuditLogExportModalSubstance = ({
 
     if (selectedUsernames.length > 0) {
       filters.usernames = selectedUsernames;
+    }
+    if (selectedEndpoints.length > 0) {
+      filters.endpoints = selectedEndpoints;
     }
     if (selectedActionList.length > 0) {
       filters.actions = selectedActionList;
@@ -113,7 +119,7 @@ const AuditLogExportModalSubstance = ({
     }
 
     return filters;
-  }, [actionMap, selectedUsernames, startDate, endDate]);
+  }, [actionMap, selectedUsernames, selectedEndpoints, startDate, endDate]);
 
   const {
     isExporting,
@@ -137,6 +143,33 @@ const AuditLogExportModalSubstance = ({
             initialUsernames={initialSelectedUsernames}
           />
         </div>
+
+        {selectedEndpoints.length > 0 && (
+          <div className="mb-3">
+            <div className="form-label">
+              {t('audit_log_management.export_endpoints.label')}
+            </div>
+            <div className="d-flex flex-wrap gap-2">
+              {selectedEndpoints.map((endpoint) => (
+                <span
+                  key={endpoint}
+                  className="badge bg-secondary d-inline-flex align-items-center"
+                >
+                  {endpoint}
+                  <button
+                    type="button"
+                    className="btn-close btn-close-white ms-2"
+                    aria-label={t(
+                      'audit_log_management.export_endpoints.remove',
+                      { url: endpoint },
+                    )}
+                    onClick={() => removeEndpointHandler(endpoint)}
+                  />
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div className="mb-3">
           <div className="form-label">{t('audit_log_management.date')}</div>
@@ -196,6 +229,7 @@ export const AuditLogExportModal = ({
   initialStartDate,
   initialEndDate,
   initialSelectedUsernames,
+  initialSelectedEndpoints,
   initialActionMap,
 }: Props): JSX.Element => {
   return (
@@ -206,6 +240,7 @@ export const AuditLogExportModal = ({
           initialStartDate={initialStartDate}
           initialEndDate={initialEndDate}
           initialSelectedUsernames={initialSelectedUsernames}
+          initialSelectedEndpoints={initialSelectedEndpoints}
           initialActionMap={initialActionMap}
         />
       )}

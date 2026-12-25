@@ -989,12 +989,14 @@
     "user": "Utilisateur",
     "username": "Nom d'utilisateur",
     "date": "Date",
+    "all_period": "Toute la période",
     "action": "Action",
+    "select_action": "Sélectionner des actions",
     "ip": "Adresse IP",
     "url": "URL",
     "settings": "Paramètres",
     "return": "Retour",
-    "clear": "Vider",
+    "reset": "Réinitialiser",
     "activity_expiration_date": "Expiration des journaux d'audit",
     "activity_expiration_date_explanation": "Les journaux d'audit sont supprimés après le nombre de seconde spécifiées",
     "fixed_by_env_var": "Configuré par la variable d'environnement <code>{{key}}={{value}}</code>.",
@@ -1010,6 +1012,25 @@
     "restart_export": "Redémarrer l'exportation",
     "confirm_export": "Confirmer l'exportation",
     "disable_mode_explanation_cloud": "Le journal d'audit est actuellement désactivé. Pour l'activer, veuillez modifier les paramètres de l'application depuis l'écran de gestion GROWI.cloud.",
+    "search": {
+      "placeholder": "Rechercher dans les journaux",
+      "scope_selector": "Sélectionner un filtre",
+      "scope": {
+        "all": "Tous",
+        "username": "Utilisateur",
+        "endpoint": "URL"
+      },
+      "header": {
+        "username": "Utilisateurs ayant des journaux",
+        "endpoint": "URL"
+      },
+      "fetch_failed": "Impossible de récupérer les suggestions",
+      "no_match": "Aucune suggestion correspondante"
+    },
+    "export_endpoints": {
+      "label": "URL",
+      "remove": "Retirer l'URL {{url}}"
+    },
     "docs_url": {
       "log_type": "https://docs.growi.org/en/admin-guide/admin-cookbook/audit-log-setup.html#log-types"
     }

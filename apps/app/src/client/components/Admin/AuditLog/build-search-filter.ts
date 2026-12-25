@@ -5,6 +5,7 @@ type BuildActivitySearchFilterArgs = {
   availableActions: SupportedActionType[];
   dates: ISearchFilter['dates'];
   usernames: string[];
+  endpoints: string[];
 };
 
 /**
@@ -23,8 +24,9 @@ export const buildActivitySearchFilter = ({
   availableActions,
   dates,
   usernames,
+  endpoints,
 }: BuildActivitySearchFilterArgs): ISearchFilter => {
-  const filter: ISearchFilter = { usernames, dates };
+  const filter: ISearchFilter = { usernames, endpoints, dates };
 
   const selectedSet = new Set<SupportedActionType>(selectedActions);
   const isAllSelected =

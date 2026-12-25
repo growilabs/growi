@@ -390,6 +390,7 @@ export type SearchSuggestionsResult = {
   options: readonly SuggestionOption[]; // everything the API returned, before filterBy
   error: boolean;
   isLoading: boolean;
+  retry: () => void; // refetches the current keyword after a failure
 };
 
 export type SuggestionGroup =
@@ -460,6 +461,7 @@ export function useAuditLogSearchSuggestions(
 - 検索文字列が 100 文字を超える入力でも、先頭 100 文字に切った q でリクエストする（1.7）。q は候補 API の validator の上限を超えないので、入力の長さが理由で 400 になることはない。
 - username の結果は `activeUsernames` / `inactiveUsernames` から `status` 付きのオプションに、endpoint の結果は `endpoint.endpoints` からオプションに変換する。
 - SWR の `error` があれば `error: true` を返す。読み込み中の判定は既存の `toUsernameSuggestions` と同じく、エラー時は読み込み中にしない。
+- 自動の再試行も失敗した後は、同じ q では取り直されない（SWR のキーが変わらないため）。`retry` で今の q を取り直せるようにする。
 
 #### useSWRxAuditlogSuggestions（拡張）
 
@@ -510,6 +512,8 @@ export type AuditLogSearchTypeaheadProps = {
 - 「絞り込みを選択」は入力欄の右に置くドロップダウンで、`AUDITLOG_SEARCH_SCOPES` から選択肢を作る。ボタンには選択中の行の `buttonLabelKey` の文言を出す（3.10）。
 - `IClearable.clear()` は選択と入力を空にし、scope を `'all'` に戻す（5.3）。
 - 候補の取得に失敗しても、`selected` と `onChange` は呼ばない（4.2）。
+- 取得に失敗した後に、同じ検索文字列になる入力で検索されたときは、`retry` で取り直す。`onSearch` に渡す関数は作り直さない（変わると `AsyncTypeahead` が待機中の検索を取り消すため）。
+- 候補の URL も選択済みのトークンも、省略せずに折り返して全文を出す。末尾だけが違う URL を見分けられ、何で絞り込んでいるかがすべて見えるようにするため。検索欄の幅は変えず、高さを伸ばす。
 
 **Implementation Notes**
 - Risks:
@@ -561,7 +565,7 @@ export type AuditLogSearchTypeaheadProps = {
 
 ## Error Handling
 
-- **候補の取得要求の失敗**: SWR の `error` を、候補一覧の中の「取得できませんでした」の表示 1 つにする。選択済みの値と一覧には影響させない（4.1, 4.2）。
+- **候補の取得要求の失敗**: SWR の `error` を、候補一覧の中の「取得できませんでした」の表示 1 つにする。選択済みの値と一覧には影響させない（4.1, 4.2）。同じ検索文字列を入力し直すと取り直す。
 - **候補 API が空の候補を返す場合**: 一致する候補がないことの表示を 1 つ出す（4.3）。全文検索サーバーが使えずデータベースでの検索も失敗したときも、候補 API は warn ログを出して空の候補を 200 で返す（候補 API の契約）ので、画面からは区別できず同じ表示になる。要件の Boundary Context に既知の制約として書いており、サーバーのログで追う。
 - **エクスポート API への不正な `filters.endpoints`**: 配列でない、または文字列でない要素を含む場合は、validator が既存の項目と同じく 400 を返す。
 - **一覧の取得失敗**: 既存のまま（`toastError('Failed to get Audit Log')`）。
@@ -596,6 +600,7 @@ export type AuditLogSearchTypeaheadProps = {
   - 値を選んだまま scope を切り替えても、トークンが残ること（3.9）
   - ドロップダウンのボタンが、「すべて」では「絞り込みを選択」、「ユーザー」「URL」ではその名前になること（3.10）
   - 取得に失敗すると、失敗表示が 1 つ出て、選択済みのトークンが残ること（4.1, 4.2）
+  - 取得に失敗した後、復旧してから同じ検索文字列を入力し直すと、失敗表示が消えて候補が出ること（4.1）
   - 候補 API が 0 件を返すと、一致なしの表示が 1 つ出て、ライブラリの既定の英語の文言は出ないこと。返った候補をすべて選択済みにした状態では、一致なしの表示が出ないこと（4.3, 6.1）
   - 入力を続けて、表示中の候補が古い keyword のものになったときは、その候補を出さないこと（1.1）
   - 候補を取得したあと入力を短くして候補が古くなった状態で、Tab・→・Enter を押しても、古い候補が選択されないこと（1.1, 1.5）

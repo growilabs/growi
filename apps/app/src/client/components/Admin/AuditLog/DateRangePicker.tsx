@@ -3,6 +3,7 @@ import { forwardRef, useCallback } from 'react';
 import { addDays } from 'date-fns/addDays';
 import { format } from 'date-fns/format';
 import DatePicker from 'react-datepicker';
+import { useTranslation } from 'react-i18next';
 
 import './DateRangePicker.vendor-styles.prebuilt';
 
@@ -10,19 +11,32 @@ type CustomInputProps = {
   value?: string;
   onChange?: () => void;
   onFocus?: () => void;
+  isToolbar: boolean;
+};
+
+const defaultPlaceholder = (): string => {
+  const dateFormat = 'MM/dd/yyyy';
+  const date = new Date();
+  return `${format(date, dateFormat)} - ${format(addDays(date, 1), dateFormat)}`;
 };
 
 const CustomInput = forwardRef<HTMLInputElement, CustomInputProps>(
   (props: CustomInputProps, ref) => {
-    const dateFormat = 'MM/dd/yyyy';
-    const date = new Date();
-    const placeholder = `${format(date, dateFormat)} - ${format(addDays(date, 1), dateFormat)}`;
+    const { t } = useTranslation('admin');
+
+    const placeholder = props.isToolbar
+      ? t('audit_log_management.all_period')
+      : defaultPlaceholder();
 
     return (
       <div className="input-group admin-audit-log">
-        <span className="input-group-text">
-          <span className="material-symbols-outlined me-1">calendar_month</span>
-        </span>
+        {!props.isToolbar && (
+          <span className="input-group-text">
+            <span className="material-symbols-outlined me-1">
+              calendar_month
+            </span>
+          </span>
+        )}
         <input
           ref={ref}
           type="text"
@@ -44,12 +58,16 @@ type DateRangePickerProps = {
   startDate: Date | null;
   endDate: Date | null;
   onChange: (dateList: Date[] | null[]) => void;
+  // 'toolbar' is the audit log list's look: the caller draws its own calendar
+  // icon and spacing, and the empty input reads as "all periods".
+  variant?: 'toolbar';
 };
 
 export const DateRangePicker: FC<DateRangePickerProps> = (
   props: DateRangePickerProps,
 ) => {
-  const { startDate, endDate, onChange } = props;
+  const { startDate, endDate, onChange, variant } = props;
+  const isToolbar = variant === 'toolbar';
 
   const changeHandler = useCallback(
     (dateList: Date[] | null[]) => {
@@ -68,13 +86,13 @@ export const DateRangePicker: FC<DateRangePickerProps> = (
   );
 
   return (
-    <div className="me-2">
+    <div className={isToolbar ? undefined : 'me-2'}>
       <DatePicker
         selectsRange
         startDate={startDate}
         endDate={endDate}
         onChange={changeHandler}
-        customInput={<CustomInput />}
+        customInput={<CustomInput isToolbar={isToolbar} />}
       />
     </div>
   );

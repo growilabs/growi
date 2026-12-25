@@ -6,6 +6,7 @@ import { getIdStringForRef } from '@growi/core';
 import { AuditLogBulkExportJobStatus } from '~/features/audit-log-bulk-export/interfaces/audit-log-bulk-export';
 import type { Prisma } from '~/generated/prisma/client';
 import { SupportedAction } from '~/interfaces/activity';
+import { buildEndpointWhere } from '~/server/service/activity/index';
 import { type PrismaClient, prisma } from '~/utils/prisma';
 
 import type { AuditLogBulkExportJobDocument } from '../../../models/audit-log-bulk-export-job';
@@ -115,6 +116,9 @@ export async function exportAuditLogsToFsAsync(
   if (filters.users && filters.users.length > 0) {
     // Normalize Ref<IUser> (ObjectId | IUser) to string IDs for Prisma
     where.userId = { in: filters.users.map(getIdStringForRef) };
+  }
+  if (filters.endpoints && filters.endpoints.length > 0) {
+    where.AND = [buildEndpointWhere(filters.endpoints)];
   }
 
   // Check whether any matching documents exist (replaces Activity.exists(query)).
