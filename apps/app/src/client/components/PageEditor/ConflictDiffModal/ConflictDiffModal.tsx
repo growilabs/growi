@@ -5,7 +5,7 @@ import { GlobalCodeMirrorEditorKey } from '@growi/editor';
 import { CodeMirrorEditorDiff } from '@growi/editor/dist/client/components/diff/CodeMirrorEditorDiff';
 import { MergeViewer } from '@growi/editor/dist/client/components/diff/MergeViewer';
 import { useCodeMirrorEditorIsolated } from '@growi/editor/dist/client/stores/codemirror-editor';
-import { UserPicture } from '@growi/ui/dist/components';
+import { LoadingSpinner, UserPicture } from '@growi/ui/dist/components';
 import { format } from 'date-fns/format';
 import { useTranslation } from 'next-i18next';
 import { Modal, ModalBody, ModalFooter, ModalHeader } from 'reactstrap';
@@ -13,7 +13,7 @@ import { Modal, ModalBody, ModalFooter, ModalHeader } from 'reactstrap';
 import { useCurrentUser } from '~/states/global';
 import {
   useCurrentPageData,
-  useRemoteRevisionBody,
+  useRemoteRevisionId,
   useRemoteRevisionLastUpdatedAt,
   useRemoteRevisionLastUpdateUser,
 } from '~/states/page';
@@ -21,6 +21,9 @@ import {
   useConflictDiffModalActions,
   useConflictDiffModalStatus,
 } from '~/states/ui/modal/conflict-diff';
+import { useSWRxPageRevision } from '~/stores/page';
+
+import { toastError } from '../../../util/toastr';
 
 import styles from './ConflictDiffModal.module.scss';
 
@@ -251,14 +254,35 @@ const ConflictDiffModalSubstance = (
  * ConflictDiffModal - Container component (lightweight, always rendered)
  */
 export const ConflictDiffModal = (): React.JSX.Element => {
+  const { t } = useTranslation();
   const currentUser = useCurrentUser();
   const currentPage = useCurrentPageData();
   const conflictDiffModalStatus = useConflictDiffModalStatus();
+  const { close: closeConflictDiffModal } = useConflictDiffModalActions();
 
-  // state for latest page
-  const remoteRevisionBody = useRemoteRevisionBody();
+  const isOpened = conflictDiffModalStatus?.isOpened ?? false;
+
+  // Metadata arrives over the socket; the body is fetched by id here (see
+  // s2c-message.ts for why the body is not broadcast).
+  const remoteRevisionId = useRemoteRevisionId();
   const remoteRevisionLastUpdateUser = useRemoteRevisionLastUpdateUser();
   const remoteRevisionLastUpdatedAt = useRemoteRevisionLastUpdatedAt();
+
+  const { data: remoteRevision, error: remoteRevisionError } =
+    useSWRxPageRevision(
+      isOpened ? currentPage?._id : null,
+      isOpened ? remoteRevisionId : null,
+    );
+  const remoteRevisionBody = remoteRevision?.body;
+
+  // A failed fetch (e.g. access revoked mid-edit -> 403/404, or a network error)
+  // must not leave the modal spinning: surface it and close.
+  useEffect(() => {
+    if (isOpened && remoteRevisionError != null) {
+      toastError(remoteRevisionError);
+      closeConflictDiffModal();
+    }
+  }, [isOpened, remoteRevisionError, closeConflictDiffModal]);
 
   const isRemotePageDataInappropriate =
     remoteRevisionBody == null || remoteRevisionLastUpdateUser == null;
@@ -267,10 +291,13 @@ export const ConflictDiffModal = (): React.JSX.Element => {
 
   // Check if all required data is available
   const isDataReady =
-    conflictDiffModalStatus?.isOpened &&
+    isOpened &&
     currentUser != null &&
     currentPage != null &&
     !isRemotePageDataInappropriate;
+
+  // While the body fetch is in flight (no data, no error yet), show a spinner.
+  const isLoading = isOpened && remoteRevisionError == null && !isDataReady;
 
   // Prepare data for Substance
   const currentTime: Date = new Date();
@@ -282,19 +309,20 @@ export const ConflictDiffModal = (): React.JSX.Element => {
       }
     : null;
 
-  const latest: IRevisionOnConflict | null = isDataReady
-    ? {
-        revisionBody: remoteRevisionBody,
-        createdAt: new Date(
-          remoteRevisionLastUpdatedAt ?? currentTime.toString(),
-        ),
-        user: remoteRevisionLastUpdateUser,
-      }
-    : null;
+  const latest: IRevisionOnConflict | null =
+    isDataReady && remoteRevisionBody != null
+      ? {
+          revisionBody: remoteRevisionBody,
+          createdAt: new Date(
+            remoteRevisionLastUpdatedAt ?? currentTime.toString(),
+          ),
+          user: remoteRevisionLastUpdateUser,
+        }
+      : null;
 
   return (
     <Modal
-      isOpen={conflictDiffModalStatus?.isOpened ?? false}
+      isOpen={isOpened}
       className={`${styles['conflict-diff-modal']} ${isModalExpanded ? ' grw-modal-expanded' : ''}`}
       size="xl"
     >
@@ -305,6 +333,23 @@ export const ConflictDiffModal = (): React.JSX.Element => {
           isModalExpanded={isModalExpanded}
           setIsModalExpanded={setIsModalExpanded}
         />
+      )}
+      {isLoading && (
+        <>
+          <ModalBody className="text-center py-5">
+            <LoadingSpinner className="mx-auto text-muted fs-2" />
+          </ModalBody>
+          <ModalFooter>
+            {/* Keep the modal dismissable even if the body fetch stalls. */}
+            <button
+              type="button"
+              className="btn btn-outline-secondary"
+              onClick={closeConflictDiffModal}
+            >
+              {t('Cancel')}
+            </button>
+          </ModalFooter>
+        </>
       )}
     </Modal>
   );

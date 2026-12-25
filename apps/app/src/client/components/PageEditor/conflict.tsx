@@ -153,6 +153,16 @@ export const useConflictEffect = (): void => {
     (data) => {
       const { s2cMessagePageUpdated } = data;
 
+      // An update for another page is never a conflict for the current one. Guard
+      // against it so a stale page room (e.g. a leftover join) cannot raise a
+      // spurious conflict alert here.
+      if (
+        currentPage?._id == null ||
+        currentPage._id !== s2cMessagePageUpdated.pageId
+      ) {
+        return;
+      }
+
       const remoteRevisionId = s2cMessagePageUpdated.revisionId;
       const remoteRevisionOrigin = s2cMessagePageUpdated.revisionOrigin;
       const currentRevisionId = currentPage?.revision?._id;
@@ -177,6 +187,7 @@ export const useConflictEffect = (): void => {
     },
     [
       closePageStatusAlert,
+      currentPage?._id,
       currentPage?.revision?._id,
       editorMode,
       conflictHandler,

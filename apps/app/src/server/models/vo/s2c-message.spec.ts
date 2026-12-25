@@ -37,6 +37,26 @@ const toWirePayload = (message: S2cMessagePageUpdated) =>
   JSON.parse(JSON.stringify(message));
 
 describe('S2cMessagePageUpdated', () => {
+  it('does not send the revision body to clients (it is fetched by id through the ACL-gated revisions API)', () => {
+    const payload = toWirePayload(
+      new S2cMessagePageUpdated(buildPage(), buildEditor()),
+    );
+
+    expect(payload).not.toHaveProperty('revisionBody');
+  });
+
+  it('carries the metadata the client needs to fetch the body by id', () => {
+    const payload = toWirePayload(
+      new S2cMessagePageUpdated(buildPage(), buildEditor()),
+    );
+
+    expect(payload).toMatchObject({
+      pageId: '6655f0000000000000000001',
+      revisionId: '6655f0000000000000000002',
+    });
+    expect(payload.revisionUpdateAt).toBeDefined();
+  });
+
   it('does not send the editor password, apiToken or private email to clients', () => {
     const payload = toWirePayload(
       new S2cMessagePageUpdated(buildPage(), buildEditor()),

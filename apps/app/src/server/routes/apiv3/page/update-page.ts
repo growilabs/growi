@@ -116,9 +116,10 @@ export const updatePageHandlersFactory = (crowi: Crowi): RequestHandler[] => {
             include: { author: true },
           })
         : undefined;
+    // The body is intentionally omitted: the client resolves it by id through the
+    // ACL-gated GET /revisions/:id, the same single path the broadcast uses.
     const returnLatestRevision = {
       revisionId: latestRevision?._id,
-      revisionBody: latestRevision?.body,
       createdAt: latestRevision?.createdAt,
       user: serializeUserSecurely(
         latestRevision?.author as IUserHasId | undefined,

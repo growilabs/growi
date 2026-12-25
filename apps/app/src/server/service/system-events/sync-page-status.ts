@@ -65,12 +65,26 @@ class SyncPageStatusService implements S2sMessageHandlable {
     const { socketIoEventName, s2cMessageBody } = s2sMessage;
     const { socketIoService } = this;
 
-    // emit the updated information to clients
-    if (socketIoService.isInitialized) {
-      socketIoService
-        .getDefaultSocket()
-        .emit(socketIoEventName, s2cMessageBody);
+    if (!socketIoService.isInitialized) {
+      return;
     }
+
+    // Relay into the page room only, matching the local delivery path; a
+    // namespace-wide emit would bypass the page:<id> room's view authorization.
+    const pageId =
+      s2cMessageBody?.s2cMessagePageUpdated?.pageId ?? s2cMessageBody?.pageId;
+    if (pageId == null) {
+      logger.warn(
+        { socketIoEventName },
+        'Received an S2S page-status message without a pageId; not relaying',
+      );
+      return;
+    }
+
+    socketIoService
+      .getDefaultSocket()
+      .in(getRoomNameWithId(RoomPrefix.PAGE, pageId))
+      .emit(socketIoEventName, s2cMessageBody);
   }
 
   async publishToOtherServers(socketIoEventName, s2cMessageBody) {

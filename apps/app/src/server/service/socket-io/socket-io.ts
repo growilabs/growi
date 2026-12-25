@@ -1,11 +1,13 @@
 import type { IncomingMessage } from 'node:http';
 import type { IUserHasId } from '@growi/core/dist/interfaces';
 import expressSession from 'express-session';
+import mongoose from 'mongoose';
 import passport from 'passport';
-import type { Namespace } from 'socket.io';
+import type { Namespace, Socket } from 'socket.io';
 import { Server } from 'socket.io';
 
 import { SocketEventName } from '~/interfaces/websocket';
+import type { PageDocument, PageModel } from '~/server/models/page';
 import loggerFactory from '~/utils/logger';
 
 import type Crowi from '../../crowi';
@@ -17,6 +19,16 @@ import { getRoomNameWithId, RoomPrefix } from './helper';
 const logger = loggerFactory('growi:service:socket-io');
 
 type RequestWithUser = IncomingMessage & { user: IUserHasId };
+
+/**
+ * Per-socket set of page rooms this socket currently wants to be in. It makes the
+ * async join:page / sync leave:page pair race-safe: see the join:page handler.
+ */
+const getDesiredPageRooms = (socket: Socket): Set<string> => {
+  const data = socket.data as { desiredPageRooms?: Set<string> };
+  data.desiredPageRooms ??= new Set<string>();
+  return data.desiredPageRooms;
+};
 
 /**
  * Serve socket.io for server-to-client messaging
@@ -157,16 +169,53 @@ export class SocketIoService {
   setupDefaultSocketJoinRoomsEventHandler() {
     this.io.on('connection', (socket) => {
       // set event handlers for joining rooms
-      socket.on(SocketEventName.JoinPage, ({ pageId }) => {
-        socket.join(getRoomNameWithId(RoomPrefix.PAGE, pageId));
+      socket.on(SocketEventName.JoinPage, async (payload) => {
+        // Joining page:<id> makes this socket a recipient of that page's update
+        // broadcasts, so authorize the viewer before joining.
+        const user = (socket.request as RequestWithUser).user;
+        const Page = mongoose.model<PageDocument, PageModel>('Page');
+
+        const pageId = payload?.pageId;
+        if (pageId == null) {
+          return;
+        }
+        const roomName = getRoomNameWithId(RoomPrefix.PAGE, pageId);
+
+        // The ACL check is async, so a leave:page can arrive while it is pending.
+        // Track the rooms this socket still wants and only join if the intent
+        // survived the await, so a leave wins over a still-pending join (which
+        // would otherwise leave the socket in a stale room).
+        const desiredRooms = getDesiredPageRooms(socket);
+        desiredRooms.add(roomName);
+
+        try {
+          if (await Page.isAccessiblePageByViewer(pageId, user)) {
+            if (desiredRooms.has(roomName)) {
+              socket.join(roomName);
+            }
+          }
+        } catch (err) {
+          logger.warn(
+            { err },
+            'Failed to authorize a join:page request; refusing to join',
+          );
+        }
       });
     });
   }
 
   setupDefaultSocketLeaveRoomsEventHandler() {
     this.io.on('connection', (socket) => {
-      socket.on(SocketEventName.LeavePage, ({ pageId }) => {
-        socket.leave(getRoomNameWithId(RoomPrefix.PAGE, pageId));
+      socket.on(SocketEventName.LeavePage, (payload) => {
+        const pageId = payload?.pageId;
+        if (pageId == null) {
+          return;
+        }
+        const roomName = getRoomNameWithId(RoomPrefix.PAGE, pageId);
+        // Clear the intent first so a join:page still awaiting its ACL check
+        // does not join after this leave.
+        getDesiredPageRooms(socket).delete(roomName);
+        socket.leave(roomName);
       });
     });
   }

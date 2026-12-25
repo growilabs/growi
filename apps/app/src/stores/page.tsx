@@ -244,11 +244,16 @@ export const useIsRevisionOutdated = (): boolean => {
 };
 
 export const useSWRxPageRevision = (
-  pageId: string,
-  revisionId: Ref<IRevision>,
+  pageId: string | null | undefined,
+  revisionId: Ref<IRevision> | null | undefined,
 ): SWRResponse<IRevisionHasId> => {
-  const key = [`/revisions/${revisionId}`, pageId, revisionId];
-  return useSWRImmutable(key, () =>
+  // Fetch only when both ids are known; the body is resolved through this
+  // ACL-gated endpoint rather than carried over the page-update broadcast.
+  const key =
+    pageId != null && revisionId != null
+      ? [`/revisions/${revisionId}`, pageId, revisionId]
+      : null;
+  return useSWRImmutable(key, ([, pageId, revisionId]) =>
     apiv3Get<{ revision: IRevisionHasId }>(`/revisions/${revisionId}`, {
       pageId,
     }).then((response) => response.data.revision),

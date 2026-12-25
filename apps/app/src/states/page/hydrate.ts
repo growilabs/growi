@@ -17,7 +17,7 @@ import {
   isIdenticalPathAtom,
   pageNotFoundAtom,
   redirectFromAtom,
-  remoteRevisionBodyAtom,
+  remoteRevisionIdAtom,
   shareLinkIdAtom,
   templateBodyAtom,
   templateTagsAtom,
@@ -43,8 +43,9 @@ const writePageAtoms = (
     isIPageInfoForEmpty(pageMeta) ? pageMeta.emptyPageId : undefined,
   );
 
-  // Remote revision data - used by ConflictDiffModal
-  write(remoteRevisionBodyAtom, page?.revision?.body);
+  // Remote revision data - used by ConflictDiffModal. Only the id is seeded;
+  // the body is fetched on demand through the ACL-gated GET /revisions/:id.
+  write(remoteRevisionIdAtom, page?.revision?._id);
 };
 
 /**
@@ -56,7 +57,7 @@ const writePageAtoms = (
  *
  * Data sources:
  * - page._id, page.revision -> Auto-extracted from IPagePopulatedToShowRevision
- * - remoteRevisionBody -> Auto-extracted from page.revision
+ * - remoteRevisionId -> Auto-extracted from page.revision
  * - templateTags, templateBody -> Explicitly provided via options
  *
  * @example

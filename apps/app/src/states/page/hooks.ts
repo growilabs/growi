@@ -19,7 +19,7 @@ import {
   isUntitledPageAtom,
   pageNotFoundAtom,
   redirectFromAtom,
-  remoteRevisionBodyAtom,
+  remoteRevisionIdAtom,
   remoteRevisionLastUpdatedAtAtom,
   remoteRevisionLastUpdateUserAtom,
   revisionIdFromUrlAtom,
@@ -70,7 +70,7 @@ export const useTemplateBody = () => useAtomValue(templateBodyAtom);
 export const useRevisionIdFromUrl = () => useAtomValue(revisionIdFromUrlAtom);
 
 // Remote revision hooks (replacements for stores/remote-latest-page.ts)
-export const useRemoteRevisionBody = () => useAtomValue(remoteRevisionBodyAtom);
+export const useRemoteRevisionId = () => useAtomValue(remoteRevisionIdAtom);
 
 export const useRemoteRevisionLastUpdateUser = () =>
   useAtomValue(remoteRevisionLastUpdateUserAtom);
