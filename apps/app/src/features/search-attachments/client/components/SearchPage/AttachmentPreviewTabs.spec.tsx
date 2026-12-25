@@ -251,6 +251,7 @@ describe('AttachmentPreviewTabs', () => {
         focus: { pageId: PAGE_ID, tab: 'attachments', pinned: null },
       });
 
+      expect(attachmentsTab()).toHaveAttribute('aria-selected', 'false');
       expectBodyShown();
     });
 

@@ -5,7 +5,7 @@
     padding: 1rem 1.5rem;
   }
 
-  // Bootstrap's grey text alone reads like an ordinary unselected tab here.
+  // Disabled look: see design.md "AttachmentPreviewTabs / AttachmentHitsPanel".
   // pointer-events comes back so the not-allowed cursor shows; the tab has no
   // click handler while disabled.
   :global(.nav-link.disabled) {
