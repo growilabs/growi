@@ -59,8 +59,7 @@ On the agreed date:
    one does, move the detail to its own draft advisory (common.md, "Sibling
    places not fixed together"), have the person delete that comment, and post it
    again without the detail. Do not go on until none is left.
-3. While the JPCERT/CC section is still in common.md, do its step 1.
-4. **Re-read the advisory, immediately before the button**, with `gh api`, and
+3. **Re-read the advisory, immediately before the button**, with `gh api`, and
    show `summary`, `description`, `vulnerabilities`, `cvss.vector_string`,
    `cwe_ids`, `cve_id` and `credits` next to the approved values: read them from
    `公開文の承認版` on an own advisory; on an outsider one ask the person to
@@ -68,20 +67,17 @@ On the agreed date:
    yet), that no reproduction steps or original report text remain, and that
    `cve_id` is empty if JVN has not published. The reporter can edit these
    fields, and publishing cannot be undone. Do not go on if anything differs.
-5. The person presses **Publish advisory**. While the JPCERT/CC section is
-   still in common.md, do its steps 2–5 now, before anything else.
-6. Show the approved `credits` and `PATCH` them after a yes.
-7. After a yes, push the article branch and open its PR (check
+4. The person presses **Publish advisory**.
+5. Show the approved `credits` and `PATCH` them after a yes.
+6. After a yes, push the article branch and open its PR (check
    `gh repo view --json isPrivate` first); the person merges it.
-8. Set stage 公開済み (after a yes), with the next action and its date.
+7. Set stage 公開済み (after a yes), with the next action and its date.
 
 ## verify
 
 If the advisory went out before JVN, once JVN has published: show and, after a
 yes, `PATCH` `cve_id`; prepare the article's second PR (open it after a yes, a
 person merges); update the status comment (after a yes).
-
-If common.md's JPCERT/CC check was not done at publication, do it first.
 
 1. Compare the JVN page, the article and the advisory: numbers, affected range,
    fixed version, links. Report every difference.

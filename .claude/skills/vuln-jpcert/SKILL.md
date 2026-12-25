@@ -39,9 +39,7 @@ published, the numbers and everything about JPCERT/CC go only in `社内メモ`
 (write the text; the person adds it to the confidential comment); only
 `公開予定日` and the next action go in the status comment. Every mail sent or
 received and every document from the portal is kept **verbatim** under
-`## JPCERT/CC とのやりとり` (common.md, "Where things go") — but only once the
-check in common.md has passed; until then record the JVN number, date and fact
-of the exchange. After publication, edit an existing comment, after a yes;
-create none.
+`## JPCERT/CC とのやりとり` (common.md, "Where things go"). After publication,
+edit an existing comment, after a yes; create none.
 
 Use the CVE number JPCERT/CC assigns ("CVE and JVN numbers" in common.md).

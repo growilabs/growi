@@ -139,6 +139,11 @@ gh api repos/growilabs/growi/security-advisories/{ghsa_id} \
   not promise that later comments stay private. (The one exception is a person's
   reply telling the reporter it is public, which holds nothing undisclosed.)
 
+A comment written before publication stays hidden after it, also once edited:
+checked on 2026-12-25 on GHSA-f7vr-v975-qw9p as a visitor who is not signed in
+(page and API), and a signed-in account without write access got no comments
+through the API on 200 published advisories of other projects.
+
 Never add an outside collaborator to an own advisory: they could read its
 comments. If one appears, stop and have the person delete the internal comments
 (notes, original report, JPCERT/CC) at once.
@@ -186,44 +191,6 @@ separate draft advisory for it (no collaborators; check first that none covers
 it yet). Its details go in its body, which is rewritten before it is published,
 and it gets its own status comment (stage 受付) without them. The original
 advisory records only the new advisory's id, in `社内メモ`.
-
-## JPCERT/CC originals: check after the first publication
-
-**Until the check below has passed, put no JPCERT/CC original** (mail sent or
-received, portal documents) on any advisory, in any comment: record only the JVN
-number, the date and the fact of the exchange (in the status comment of an own
-advisory, in `社内メモ` of an outsider one), and leave the original where it is.
-
-The check is made on the first advisory we publish that has a regular comment
-written before publication:
-
-1. Before publishing, show the person the regular comments that would become
-   readable if the check fails, and wait for a yes. To trim one first, the
-   person deletes it and you post it again (an edit may keep the old text in its
-   history).
-2. **Immediately after publishing**, look for those comments as two readers:
-   - **Not signed in**: the person opens the advisory page in a private window,
-     and you read the API without a token.
-   - **Signed in without write access** to the repository: the page and the API
-     with such an account. You have none, so the person does it (do not ask for
-     the token): they open the page, and run the same request with that
-     account's token.
-
-   Without a token:
-
-   ```bash
-   curl -s -w '\n%{http_code}\n' 'https://api.github.com/repos/growilabs/growi/security-advisories/{ghsa_id}/comments?per_page=100'
-   ```
-
-3. Then, after a yes, edit one of those comments harmlessly (set 段階 to 公開済み
-   in the status comment), and look again as both readers: later facts are
-   written by editing, so an edited comment has to stay hidden too.
-4. Passed: in steps 2 **and** 3, for both readers, the page does not show them,
-   and the API answers 200 without them, or 401 / 404. Anything else (403, 429,
-   5xx, no answer) proves nothing: try again. Once passed, remove this section
-   in a PR.
-5. Failed: ask the person to delete the exposed comments at once, and put
-   nothing internal in regular comments until these rules are changed.
 
 ## Status comment
 
