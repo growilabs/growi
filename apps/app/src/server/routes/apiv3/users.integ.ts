@@ -604,6 +604,53 @@ describe('PUT /reset-password', () => {
   });
 });
 
+describe('POST /invite', () => {
+  let app: express.Application;
+  // biome-ignore lint/suspicious/noImplicitAnyLet: the User model factory is untyped JS
+  let User;
+  const email = 'invited-by-test@example.com';
+
+  beforeAll(async () => {
+    const crowi = await getInstance();
+    User = crowi.models.User;
+    const { default: addCustomFunctionToResponse } = await import('./response');
+    addCustomFunctionToResponse(express);
+
+    const { setup } = await import('./users');
+    app = express();
+    app.use(express.json());
+    app.use('/', setup(crowi));
+  });
+
+  afterEach(async () => {
+    currentUser.value = null;
+    await User.deleteMany({
+      email: { $in: [email, 'invite-admin@example.com'] },
+    });
+  });
+
+  it('returns the invited user in its serialized form', async () => {
+    currentUser.value = await User.create({
+      name: 'Invite Admin',
+      username: 'invite-admin',
+      email: 'invite-admin@example.com',
+      admin: true,
+    });
+
+    const response = await request(app)
+      .post('/invite')
+      .send({ shapedEmailList: [email], sendEmail: false });
+
+    expect(response.status).toBe(201);
+    const [created] = response.body.createdUserList;
+    expect(created.email).toBe(email);
+    expect(created.password).toEqual(expect.any(String));
+    expect(created.user).not.toHaveProperty('password');
+    const { password } = await User.findOne({ email });
+    expect(JSON.stringify(response.body)).not.toContain(password);
+  });
+});
+
 describe('GET /external-accounts', () => {
   let app: express.Application;
   let User: Model<IUser>;

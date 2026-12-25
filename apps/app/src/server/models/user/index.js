@@ -64,6 +64,9 @@ const factory = (crowi) => {
     }
   };
 
+  // shared so that toJSON() (used by res.json()) and toObject() stay consistent
+  const toSecureObject = (_doc, ret) => omitInsecureAttributes(ret);
+
   const userSchema = new mongoose.Schema(
     {
       userId: String,
@@ -107,11 +110,8 @@ const factory = (crowi) => {
     },
     {
       timestamps: true,
-      toObject: {
-        transform: (doc, ret, opt) => {
-          return omitInsecureAttributes(ret);
-        },
-      },
+      toObject: { transform: toSecureObject },
+      toJSON: { transform: toSecureObject },
     },
   );
   userSchema.plugin(mongoosePaginate);
