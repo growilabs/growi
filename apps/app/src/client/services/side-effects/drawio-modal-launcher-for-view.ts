@@ -79,40 +79,18 @@ export const useDrawioModalLauncherForView = (opts?: {
     [_updatePage, closeConflictDiffModal, currentPage, opts, shareLinkId],
   );
 
-  const generateResolveConflictHandler = useCallback(
-    (
-      revisionId: string,
-      onConflict: (
-        conflictData: RemoteRevisionData,
-        newMarkdown: string,
-      ) => void,
-    ) => {
-      return async (newMarkdown: string) => {
-        await updatePage(revisionId, newMarkdown, onConflict);
-      };
-    },
-    [updatePage],
-  );
-
   const onConflictHandler = useCallback(
     (remoteRevidsionData: RemoteRevisionData, newMarkdown: string) => {
       setRemoteLatestPageData(remoteRevidsionData);
 
-      const resolveConflictHandler = generateResolveConflictHandler(
-        remoteRevidsionData.remoteRevisionId,
-        onConflictHandler,
+      openConflictDiffModal(
+        newMarkdown,
+        async (resolvedMarkdown, revisionId) => {
+          await updatePage(revisionId, resolvedMarkdown, onConflictHandler);
+        },
       );
-      if (resolveConflictHandler == null) {
-        return;
-      }
-
-      openConflictDiffModal(newMarkdown, resolveConflictHandler);
     },
-    [
-      generateResolveConflictHandler,
-      openConflictDiffModal,
-      setRemoteLatestPageData,
-    ],
+    [openConflictDiffModal, setRemoteLatestPageData, updatePage],
   );
 
   const saveByDrawioModal = useCallback(

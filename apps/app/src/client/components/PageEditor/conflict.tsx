@@ -28,11 +28,10 @@ export type ConflictHandler = (
 ) => void;
 
 type GenerateResolveConflicthandler = () => (
-  revisionId: string,
   save: Save,
   saveOptions?: SaveOptions,
-  onConflict?: () => void,
-) => (newMarkdown: string) => Promise<void>;
+  onConflict?: (remoteRevisionData: RemoteRevisionData) => void,
+) => (newMarkdown: string, revisionId: string) => Promise<void>;
 
 const useGenerateResolveConflictHandler: GenerateResolveConflicthandler =
   () => {
@@ -49,8 +48,8 @@ const useGenerateResolveConflictHandler: GenerateResolveConflicthandler =
     });
 
     return useCallback(
-      (revisionId, save, saveOptions, onConflict) => {
-        return async (newMarkdown) => {
+      (save, saveOptions, onConflict) => {
+        return async (newMarkdown, revisionId) => {
           const page = await save(
             revisionId,
             newMarkdown,
@@ -91,9 +90,8 @@ export const useConflictResolver: ConflictResolver = () => {
 
   return useCallback(
     (remoteRevidsionData, requestMarkdown, save, saveOptions) => {
-      const conflictHandler = () => {
+      const conflictHandler = (latestData: RemoteRevisionData) => {
         const resolveConflictHandler = generateResolveConflictHandler(
-          remoteRevidsionData.remoteRevisionId,
           save,
           saveOptions,
           conflictHandler,
@@ -102,10 +100,10 @@ export const useConflictResolver: ConflictResolver = () => {
           onResolveConflict: () =>
             openConflictDiffModal(requestMarkdown, resolveConflictHandler),
         });
-        setRemoteLatestPageData(remoteRevidsionData);
+        setRemoteLatestPageData(latestData);
       };
 
-      conflictHandler();
+      conflictHandler(remoteRevidsionData);
     },
     [
       generateResolveConflictHandler,

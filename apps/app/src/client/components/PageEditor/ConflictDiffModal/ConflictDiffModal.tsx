@@ -22,9 +22,6 @@ import {
   useConflictDiffModalStatus,
 } from '~/states/ui/modal/conflict-diff';
 import { useSWRxPageRevision } from '~/stores/page';
-import { toArrayIfNot } from '~/utils/array-utils';
-
-import { toastError, toastErrorOption } from '../../../util/toastr';
 
 import styles from './ConflictDiffModal.module.scss';
 
@@ -34,12 +31,53 @@ type IRevisionOnConflict = {
   user: IUser;
 };
 
+type ILatestRevisionOnConflict = IRevisionOnConflict & {
+  revisionId: string;
+};
+
+type FetchFailureNoticeProps = {
+  isRetrying: boolean;
+  onRetry: () => void;
+};
+
+const FetchFailureNotice = ({
+  isRetrying,
+  onRetry,
+}: FetchFailureNoticeProps): React.JSX.Element => {
+  const { t } = useTranslation();
+
+  return (
+    <div
+      className="alert alert-warning d-flex align-items-center justify-content-between w-100"
+      role="alert"
+    >
+      <span>
+        {t('toaster.fetch_failed', {
+          target: t('modal_resolve_conflict.latest_revision'),
+          ns: 'commons',
+        })}
+      </span>
+      <button
+        type="button"
+        className="btn btn-sm btn-outline-secondary ms-3"
+        onClick={onRetry}
+        disabled={isRetrying}
+      >
+        {t('Retry')}
+      </button>
+    </div>
+  );
+};
+
 /**
  * ConflictDiffModalSubstance - Presentation component (heavy logic, rendered only when isOpen)
  */
 type ConflictDiffModalSubstanceProps = {
   request: IRevisionOnConflict;
-  latest: IRevisionOnConflict;
+  latest: ILatestRevisionOnConflict;
+  // true while a newer version than `latest` exists but is not on screen yet
+  isLatestOutdated: boolean;
+  fetchFailureNotice: React.ReactNode;
   isModalExpanded: boolean;
   setIsModalExpanded: React.Dispatch<React.SetStateAction<boolean>>;
 };
@@ -51,7 +89,14 @@ const formatedDate = (date: Date): string => {
 const ConflictDiffModalSubstance = (
   props: ConflictDiffModalSubstanceProps,
 ): React.JSX.Element => {
-  const { request, latest, isModalExpanded, setIsModalExpanded } = props;
+  const {
+    request,
+    latest,
+    isLatestOutdated,
+    fetchFailureNotice,
+    isModalExpanded,
+    setIsModalExpanded,
+  } = props;
 
   const [resolvedRevision, setResolvedRevision] = useState<string>('');
   const [isRevisionselected, setIsRevisionSelected] = useState<boolean>(false);
@@ -93,8 +138,8 @@ const ConflictDiffModalSubstance = (
       return;
     }
 
-    await conflictDiffModalStatus?.onResolve?.(newBody);
-  }, [codeMirrorEditor, conflictDiffModalStatus]);
+    await conflictDiffModalStatus?.onResolve?.(newBody, latest.revisionId);
+  }, [codeMirrorEditor, conflictDiffModalStatus, latest.revisionId]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: ignore
   useEffect(() => {
@@ -231,6 +276,7 @@ const ConflictDiffModalSubstance = (
       </ModalBody>
 
       <ModalFooter>
+        {fetchFailureNotice}
         <button
           type="button"
           className="btn btn-outline-secondary"
@@ -242,7 +288,7 @@ const ConflictDiffModalSubstance = (
           type="button"
           className="btn btn-primary ms-3"
           onClick={resolveConflictHandler}
-          disabled={!isRevisionselected}
+          disabled={!isRevisionselected || isLatestOutdated}
         >
           {t('modal_resolve_conflict.resolve_and_save')}
         </button>
@@ -272,6 +318,7 @@ export const ConflictDiffModal = (): React.JSX.Element => {
   const {
     data: remoteRevision,
     error: remoteRevisionError,
+    isValidating: isFetchingRemoteRevision,
     mutate: mutateRemoteRevision,
   } = useSWRxPageRevision(
     isOpened ? currentPage?._id : null,
@@ -283,11 +330,13 @@ export const ConflictDiffModal = (): React.JSX.Element => {
   const fetchedLatest = useMemo(
     () =>
       pageId != null &&
+      remoteRevisionId != null &&
       remoteRevisionBody != null &&
       remoteRevisionLastUpdateUser != null
         ? {
             pageId,
             revision: {
+              revisionId: remoteRevisionId,
               revisionBody: remoteRevisionBody,
               createdAt: new Date(remoteRevisionLastUpdatedAt ?? Date.now()),
               user: remoteRevisionLastUpdateUser,
@@ -296,6 +345,7 @@ export const ConflictDiffModal = (): React.JSX.Element => {
         : null,
     [
       pageId,
+      remoteRevisionId,
       remoteRevisionBody,
       remoteRevisionLastUpdateUser,
       remoteRevisionLastUpdatedAt,
@@ -315,46 +365,10 @@ export const ConflictDiffModal = (): React.JSX.Element => {
   }, [isOpened, fetchedLatest]);
 
   const candidate = fetchedLatest ?? lastShown;
-  const latest: IRevisionOnConflict | null =
+  const latest: ILatestRevisionOnConflict | null =
     isOpened && candidate != null && candidate.pageId === pageId
       ? candidate.revision
       : null;
-  const hasLatest = latest != null;
-
-  // A failed fetch (e.g. access revoked mid-edit -> 403/404, or a network error)
-  // must be reported, and must not leave the modal spinning. Once a version is on
-  // screen the modal stays open so that the merge is not lost.
-  useEffect(() => {
-    if (!isOpened || remoteRevisionError == null) {
-      return;
-    }
-    // apiv3 rejects with an empty array when the response lists no errors
-    const message =
-      toArrayIfNot(remoteRevisionError).length > 0
-        ? remoteRevisionError
-        : t('toaster.fetch_failed', {
-            target: t('modal_resolve_conflict.latest_revision'),
-            ns: 'commons',
-          });
-    toastError(message, {
-      ...toastErrorOption,
-      toastId: 'conflict-latest-revision',
-    });
-    if (!hasLatest) {
-      closeConflictDiffModal();
-    }
-    // Drop the cached error for this revision key. useSWRImmutable would
-    // otherwise replay it on reopen and re-close before revalidation runs,
-    // wedging the modal for that revision until a reload.
-    mutateRemoteRevision(undefined, { revalidate: false });
-  }, [
-    isOpened,
-    hasLatest,
-    remoteRevisionError,
-    closeConflictDiffModal,
-    mutateRemoteRevision,
-    t,
-  ]);
 
   const [isModalExpanded, setIsModalExpanded] = useState(false);
 
@@ -364,6 +378,17 @@ export const ConflictDiffModal = (): React.JSX.Element => {
 
   // While the first fetch is in flight (nothing to show, no error yet), spin.
   const isLoading = isOpened && remoteRevisionError == null && !isDataReady;
+
+  // A failed fetch (e.g. access revoked mid-edit, or a network error) keeps the
+  // modal open: the user's edit exists only here when it was made from the view
+  // screen.
+  const fetchFailureNotice =
+    remoteRevisionError != null ? (
+      <FetchFailureNotice
+        isRetrying={isFetchingRemoteRevision}
+        onRetry={() => mutateRemoteRevision()}
+      />
+    ) : null;
 
   // Prepare data for Substance
   const currentTime: Date = new Date();
@@ -385,14 +410,20 @@ export const ConflictDiffModal = (): React.JSX.Element => {
         <ConflictDiffModalSubstance
           request={request}
           latest={latest}
+          isLatestOutdated={latest.revisionId !== remoteRevisionId}
+          fetchFailureNotice={fetchFailureNotice}
           isModalExpanded={isModalExpanded}
           setIsModalExpanded={setIsModalExpanded}
         />
       )}
-      {isLoading && (
+      {isOpened && !isDataReady && (
         <>
           <ModalBody className="text-center py-5">
-            <LoadingSpinner className="mx-auto text-muted fs-2" />
+            {isLoading ? (
+              <LoadingSpinner className="mx-auto text-muted fs-2" />
+            ) : (
+              fetchFailureNotice
+            )}
           </ModalBody>
           <ModalFooter>
             {/* Keep the modal dismissable even if the body fetch stalls. */}

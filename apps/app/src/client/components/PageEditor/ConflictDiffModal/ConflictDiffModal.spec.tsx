@@ -1,4 +1,4 @@
-import { render, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ConflictDiffModal } from './ConflictDiffModal';
@@ -7,7 +7,6 @@ const h = vi.hoisted(() => {
   const mutate = vi.fn();
   return {
     close: vi.fn(),
-    toastError: vi.fn(),
     mutate,
     // Reassigned per test to drive the body-fetch result.
     revision: {
@@ -37,10 +36,6 @@ vi.mock('~/states/ui/modal/conflict-diff', () => ({
 vi.mock('~/stores/page', () => ({
   useSWRxPageRevision: () => h.revision,
 }));
-vi.mock('../../../util/toastr', () => ({
-  toastError: h.toastError,
-  toastErrorOption: {},
-}));
 // The diff editor is only rendered once the body is ready; stub it so this
 // container test does not pull CodeMirror into the unit environment.
 vi.mock(
@@ -62,17 +57,18 @@ describe('ConflictDiffModal (container)', () => {
     h.revision = { data: undefined, error: undefined, mutate: h.mutate };
   });
 
-  it('clears the cached revision on a body-fetch error so a reopen refetches instead of re-closing', async () => {
+  it('stays open and offers a retry when the body fetch fails', () => {
     const error = new Error('fetch failed');
     h.revision = { data: undefined, error, mutate: h.mutate };
 
-    render(<ConflictDiffModal />);
+    const { baseElement } = render(<ConflictDiffModal />);
 
-    await waitFor(() => expect(h.close).toHaveBeenCalled());
-    expect(h.toastError).toHaveBeenCalledWith(error, expect.anything());
-    // Without this clear, useSWRImmutable replays the cached error on reopen and
-    // re-closes the modal before revalidation runs, wedging it for the revision.
-    expect(h.mutate).toHaveBeenCalledWith(undefined, { revalidate: false });
+    expect(baseElement).toHaveTextContent('toaster.fetch_failed');
+    expect(h.close).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+    expect(h.mutate).toHaveBeenCalledWith();
   });
 
   it('does not close or clear while the body fetch is still in flight', async () => {

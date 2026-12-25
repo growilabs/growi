@@ -8,14 +8,10 @@ import { ConflictDiffModal } from './ConflictDiffModal';
 const h = vi.hoisted(() => ({
   remoteRevisionId: 'rev1',
   close: vi.fn(),
-  toastError: vi.fn(),
 }));
 
 vi.mock('next-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
-}));
-vi.mock('react-toastify', () => ({
-  toast: { error: h.toastError, success: vi.fn() },
 }));
 vi.mock('~/states/global', () => ({
   useCurrentUser: () => ({ _id: 'user1', username: 'alice' }),
@@ -85,7 +81,6 @@ describe('ConflictDiffModal fetching the latest revision', () => {
   beforeEach(() => {
     h.remoteRevisionId = 'rev1';
     h.close.mockClear();
-    h.toastError.mockClear();
   });
   afterEach(() => {
     vi.restoreAllMocks();
@@ -117,26 +112,11 @@ describe('ConflictDiffModal fetching the latest revision', () => {
 
     receiveUpdate('rev2');
 
-    await waitFor(() =>
-      expect(h.toastError).toHaveBeenCalledWith(
-        'toaster.fetch_failed',
-        expect.anything(),
-      ),
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'toaster.fetch_failed',
     );
     expect(h.close).not.toHaveBeenCalled();
     expect(screen.getByTestId('merge-editor')).toBe(editor);
     expect(editor).toHaveValue('half-merged');
-  });
-
-  it('reports a failed first fetch and closes', async () => {
-    vi.spyOn(axios, 'get').mockRejectedValue(networkFailure());
-
-    renderModal();
-
-    await waitFor(() => expect(h.close).toHaveBeenCalled());
-    expect(h.toastError).toHaveBeenCalledWith(
-      'toaster.fetch_failed',
-      expect.anything(),
-    );
   });
 });
