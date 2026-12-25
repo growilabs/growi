@@ -59,10 +59,12 @@ export const AttachmentPreviewTabs = (
     { perPageLimit: ATTACHMENT_HITS_PER_PAGE, pinned },
   );
   const isLoading = state.status === 'loading';
-  const hasAttachmentsTab =
-    isLoading || state.status === 'failed' || summary.count > 0;
+  // A pinned match is counted even when the hits themselves are unavailable.
+  const hasAttachmentsTab = state.status !== 'unavailable' || summary.count > 0;
+  const hasNoMatches = state.status === 'loaded' && summary.count === 0;
+  const isAttachmentsTabDisabled = isLoading || hasNoMatches;
   const openTab: PreviewTab =
-    requestedTab === 'attachments' && hasAttachmentsTab
+    requestedTab === 'attachments' && hasAttachmentsTab && !hasNoMatches
       ? 'attachments'
       : 'body';
 
@@ -108,6 +110,7 @@ export const AttachmentPreviewTabs = (
             {t('search_result.attachment_search.tab_title')}
             <AttachmentMatchCountBadge
               countText={attachmentMatchCountText(summary, t)}
+              isMuted={hasNoMatches}
             />
           </>
         );
@@ -149,11 +152,15 @@ export const AttachmentPreviewTabs = (
                   isAttachmentsOpen ? panelId('attachments') : undefined
                 }
                 aria-selected={isAttachmentsOpen}
-                aria-disabled={isLoading}
+                aria-disabled={isAttachmentsTabDisabled}
                 aria-label={attachmentsTabAriaLabel}
                 title={attachmentsTabAriaLabel}
-                className={`nav-link ${isAttachmentsOpen ? 'active' : ''} ${isLoading && !isAttachmentsOpen ? 'disabled' : ''}`}
-                onClick={isLoading ? undefined : () => selectTab('attachments')}
+                className={`nav-link ${isAttachmentsOpen ? 'active' : ''} ${isAttachmentsTabDisabled && !isAttachmentsOpen ? 'disabled' : ''}`}
+                onClick={
+                  isAttachmentsTabDisabled
+                    ? undefined
+                    : () => selectTab('attachments')
+                }
               >
                 {attachmentsTabLabel}
               </button>

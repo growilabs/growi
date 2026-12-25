@@ -441,7 +441,7 @@ stateDiagram-v2
 | 2.2 | 名前・形式・大きさ・位置・抜粋・開く手段 | AttachmentHitItem, formatAttachmentHitLocation, fileFormatIcon, SnippetSegments | `AttachmentHitItemProps` | — |
 | 2.3 | 既存の添付ビューアで開く | AttachmentHitItem | `/attachment/<attachmentId>` | — |
 | 2.4 | 最上位を最初に示し、残りにも到達できる | AttachmentHitsPanel, summarizeAttachmentHits | — | 2 |
-| 2.5 | ヒットが無ければタブを出さない | AttachmentPreviewTabs | `AttachmentHitsState` | — |
+| 2.5 | ヒットが無ければ 0 件のタブを選べない状態で出す | AttachmentPreviewTabs | `AttachmentHitsState` | — |
 | 2.6 | 取得中はタブを選べない状態で出す | AttachmentPreviewTabs | `AttachmentHitsState` (loading) | — |
 | 2.7 | 失敗はタブに示し、開くと理由と再試行 | AttachmentPreviewTabs, AttachmentHitsPanel | `AttachmentHitsState` (failed) | — |
 | 2.8 | lg 未満はページの操作を持たない GROWI のモーダル | AttachmentHitsModal, attachmentHitsModalAtom, AttachmentMatchButton | `AttachmentHitsModalState` | 2 |
@@ -858,15 +858,17 @@ type AttachmentHitsPanelProps = {
   | 状態 | 「添付ファイルの一致」のタブ | タブを開いたときの内容 (`AttachmentHitsPanel`) |
   |---|---|---|
   | `loading` | 読み込み中の印を付け、押して選ぶことはできない (`aria-disabled`) (2.6) | 取得中の表示。`pinned` があれば、その 1 件を先に出す |
-  | `loaded` / `unavailable` で、まとめた数が 0 | 出さない (2.5) | — |
+  | `loaded` で、まとめた数が 0 | 数を 0 として灰色のバッジで付け、押して選ぶことはできない (`aria-disabled`) (2.5) | — |
+  | `unavailable` で、まとめた数が 0 | 出さない (機能が無効のときなど、添付ヒットを取りに行かない状態) | — |
   | `loaded` / `unavailable` で、まとめた数が 1 以上 | まとめた数を付ける (1.4 と同じ示し方) (2.1) | 添付ファイルごとに `AttachmentHitItem`。`pinned` を先頭に、残りはサーバの順 (2.4 / 2.9) |
   | `failed` | 警告のアイコンを付け、タブの名前を「添付ファイルの一致を確認できませんでした」にする (2.7) | 取得できなかった理由 (`failed_reason`) と再試行の操作 (2.7)。`pinned` があれば、その 1 件を先に出す |
 
-- 開いているタブは、`attachmentPreviewFocusAtom` の `pageId` が自分のページならその `tab`、違えば `defaultTab`。開くはずのタブが取得中なら、そのタブを開いた状態で取得中の表示を出す (タブを押して選べないのは、ほかのタブから移るときだけである)。開くはずのタブを出さない状態 (まとめた数が 0) なら、本文を出す
+- 開いているタブは、`attachmentPreviewFocusAtom` の `pageId` が自分のページならその `tab`、違えば `defaultTab`。開くはずのタブが取得中なら、そのタブを開いた状態で取得中の表示を出す (タブを押して選べないのは、ほかのタブから移るときだけである)。開くはずのタブが選べない状態 (`loaded` でまとめた数が 0) か出さない状態なら、本文を出す
 - 本文は、「添付ファイルの一致」を開いている間も外さず、大きさを保ったまま見えなくする (2.10)。部品の一番外側を `flex-expand-vert`、タブの列の下の領域を `flex-expand-vert position-relative` にして、残りの高さを占めさせる。この 3 段の要素には `min-height: 0` も付ける (`flex-expand-vert` は付けないので、無いと本文の高さまで伸び、本文の入れ物がスクロールしなくなる)。受け取った本文は `flex-expand-vert` の要素で包み、隠すときはこの要素に `visibility: hidden` を付ける (子に引き継がれる)。本文の入れ物は今と同じく自分でスクロールする。`AttachmentHitsPanel` は同じ領域に `position-absolute top-0 start-0 w-100 h-100 overflow-y-auto` で重ねる。`display: none` (Bootstrap のタブの標準の隠し方) は使わない
   - `useKeywordRescroll` は、本文が描かれた後に位置を測って一致箇所までスクロールする。`display: none` では位置がすべて 0 になってスクロールせず、後で本文を開いても DOM が変わらないので、やり直しも起きない。大きさが保たれていれば、隠れている間にスクロールが済み、開いたときに一致箇所が見える。自分でスクロールした位置も保たれる
   - `visibility: hidden` の要素は、フォーカスも支援技術の読み上げも受けない
-- タブの列は、タブが出たり消えたりしても高さが変わらないので、取得の前後で本文の位置がずれない
+- 添付ヒットを取りに行く間は、取得中から結果まで「添付ファイルの一致」のタブを出し続けるので、取得の前後でタブが出たり消えたりしない
+- 選べないタブ (取得中と 0 件) は、Bootstrap の `disabled` の灰色の文字に加えて半透明にし、カーソルを `not-allowed` にする。灰色の文字だけでは、選んでいないだけのタブと見分けにくいため
 - タブの見た目は `/me` のタブ (`CustomNavTab`) にそろえる。枠のある `nav-tabs` ではなく、開いているタブの下に 3px の下線を出して切り替えでスライドさせ、タブの列の下に全幅の細い線を引く。タブの余白と下線の書き方も `CustomNavTab` と同じにする。`CustomNavTab` 自体は使わない (`role="tab"` などの属性を持たず、タブの名前に数のバッジや読み込み中の印を入れられないため)。タブは同じ幅で並べ、最小幅により「添付ファイルの一致」のタブの有無で「本文」のタブの幅が変わらない。数はタブの名前の横にバッジで出す (`AttachmentHitsModal` の見出しも同じ)
 - タブの列とページのタイトルの間を 16px、タブの列と本文 (または添付の一致) の間を 24px あける
 

@@ -131,11 +131,24 @@ describe('AttachmentPreviewTabs', () => {
       ).toHaveClass('badge');
     });
 
-    it('shows no attachments tab when there are no hits', () => {
+    it('shows a zero-count tab that cannot be selected when there are no hits', async () => {
       givenHits({ status: 'loaded', hits: [] });
-      setup();
+      const { store } = setup();
 
-      expect(screen.getAllByRole('tab')).toEqual([bodyTab()]);
+      const tab = attachmentsTab();
+      expect(tab).toHaveAttribute('aria-disabled', 'true');
+      expect(tab).toHaveClass('disabled');
+      expect(
+        within(tab).getByText(
+          'search_result.attachment_search.count_exact {"count":0}',
+        ),
+      ).toHaveClass('badge');
+
+      await userEvent.click(tab);
+
+      expect(tab).toHaveAttribute('aria-selected', 'false');
+      expect(store.get(attachmentPreviewFocusAtom)).toBeNull();
+      expectBodyShown();
     });
 
     it('shows no attachments tab when hits are unavailable and nothing is pinned', () => {
@@ -231,7 +244,7 @@ describe('AttachmentPreviewTabs', () => {
       expect(attachmentsTab()).toHaveAttribute('aria-selected', 'true');
     });
 
-    it('shows the body when the requested attachments tab does not exist', () => {
+    it('shows the body when the requested attachments tab has no matches', () => {
       givenHits({ status: 'loaded', hits: [] });
       setup({
         defaultTab: 'attachments',

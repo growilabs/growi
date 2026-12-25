@@ -4,6 +4,15 @@
   :global(.nav-link) {
     padding: 1rem 1.5rem;
   }
+
+  // Bootstrap's grey text alone reads like an ordinary unselected tab here.
+  // pointer-events comes back so the not-allowed cursor shows; the tab has no
+  // click handler while disabled.
+  :global(.nav-link.disabled) {
+    pointer-events: auto;
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
 }
 
 .slider {
