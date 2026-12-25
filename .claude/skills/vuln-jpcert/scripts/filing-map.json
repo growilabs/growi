@@ -1,0 +1,13 @@
+{
+  "タイトル": "#vendor_notification_title",
+  "概要": "#vendor_notification_summary",
+  "影響を受けるシステム": "#vendor_notification_affected_system",
+  "詳細": "#vendor_notification_detail",
+  "想定される影響": "#vendor_notification_affection",
+  "対策方法": "#vendor_notification_solution_complement",
+  "回避策": "#vendor_notification_avoidance_complement",
+  "公開予定日": "#vendor_notification_recital",
+  "発見者": "#vendor_notification_recital",
+  "CVE の採番の依頼": "#vendor_notification_recital",
+  "ほかの調整機関": "#vendor_notification_recital"
+}

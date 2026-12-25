@@ -1,0 +1,139 @@
+# Browser-assisted 自社製品届出: the AI types, a person submits
+
+An alternative to the person pasting each field (`manual-transport.md`). Use it
+when the person asks for it. It covers 自社製品届出 in the JVN vendor portal
+(https://form.jvn.jp) only; ステータス and サマリ are still pasted by a person.
+
+The text, its headings, the checks and the mail that follows the filing are the
+ones in `manual-transport.md`.
+
+## Who does what
+
+- **AI**: logs in (only when the person asks for it), fills the fields, compares
+  the page with the source text.
+- **Person**: checks the screen, presses「確認する」, and submits.
+
+Press no button other than the two on the login screen. Never press
+「確認する」「登録」「送信」「更新」「削除」or anything else that sends or changes
+data.
+
+## Screens you may open
+
+The registration agreement for JPCERT/CC's product developer list
+([公開の PDF](https://www.jpcert.or.jp/vh/RegistrationAgreement20210802.pdf))
+says in 5.1 that confidential information received in this work is not disclosed
+to third parties, and in 5.4 の 2 that a developer who entrusts its handling to
+an outside party discloses it through JPCERT/CC. It does not say whether having
+an AI service read it counts.
+
+So, until the person in charge has decided:
+
+- **Open**: the login screen, the 自社製品届出 input screen and its confirmation
+  screen. They hold what we wrote ourselves.
+- **Do not open**: case details (案件一覧, メール) or the draft PDFs. After the
+  login, go to the filing screen without reading or capturing the page you land
+  on.
+
+## Before filing
+
+- Check that the same case is not already being coordinated: the status comment,
+  `社内メモ` and the kept mail with JPCERT/CC.
+- Write the text in a `mktemp -d` directory, one `### <heading>` per field, with
+  the headings listed in `manual-transport.md`. Write なし where there is nothing
+  to say.
+- Ask the person for 組織名, 氏名, 電子メールアドレス, TEL and FAX. Use
+  a mailing list the team receives as the address, so that JPCERT/CC's messages
+  arrive whoever is away. Do not store any of these in the repository. Leave a
+  field empty when there is nothing for it (never なし here).
+- Show the exact text and wait for a yes **before typing it into the page**
+  (common.md, "Stop and wait for a yes").
+
+## Log in
+
+The person may log in themselves instead. An AI doing these steps has not been
+tried yet: tell the person when you are the first.
+
+1. Look for a portal tab that is already open. If it is logged in, use it. If it
+   holds a half-filled form, **do not start a new login**; ask the person.
+2. Ask the person for the login ID (an address that receives JPCERT/CC's mail).
+   Enter it in the upper field and press「パスワード発行」**once**. Note the time.
+3. A password valid for 60 minutes arrives by mail. Search for it
+   (`subject:パスワード発行 newer_than:1h`) and read **only the one that arrived
+   after you pressed the button**.
+4. Enter the ID and the password in the lower fields and press「ログイン」.
+5. If anything fails, do not try again. Hand it to the person.
+
+Never write the password to a file, a comment, a note, agent-memory or a brief
+for another agent. Pass it to the browser through standard input if the tool can.
+
+## The filing screen
+
+Menu「自社製品届出」(`/notification/new`). Check that the screen still matches
+this table before filling.
+
+| Screen | Heading in the text |
+|---|---|
+| 届出者情報: 組織名、氏名 (required)、電子メールアドレス (required)、TEL、FAX | from the person, not part of the filing text |
+| タイトル (up to 255 characters) | タイトル |
+| 概要 | 概要 |
+| 影響を受けるシステム | 影響を受けるシステム |
+| 詳細情報 | 詳細 |
+| 想定される影響 | 想定される影響 |
+| 添付 (one zip) | (none) |
+| 対策: パッチ / バージョンアップ / その他 (checkboxes) and 補足説明 | 対策方法 (補足説明) |
+| 回避策: あり / なし and 補足説明 | 回避策 (補足説明) |
+| 公開予定日時 (year to minute, pickers) | (none; the wish and reason go in 備考) |
+| 連絡の暗号化: 希望する / しない (希望する needs a public key in 備考) | (none) |
+| 備考 | 公開予定日、発見者、CVE の採番の依頼、ほかの調整機関 |
+
+- 公開予定日時 is not required and may be left empty. To ask for the earliest
+  date, leave it empty and say so under 公開予定日.
+- The screen says to allow about a week before publication, and that JPCERT/CC
+  may adjust the wording to match what is already public.
+- No field has a `maxlength` attribute, so the browser does not stop a long
+  title.
+
+Set the checkboxes, choices and date pickers to what the text says, and tell the
+person what you chose.
+
+## Fill and compare
+
+Browser tools differ (the Orca browser, Claude in Chrome, and others). With any
+of them: fill the fields, then **read every value back from the page** and
+compare it with the source text character for character. A screenshot is not a
+comparison. Report every field that differs and every heading that has no field.
+
+### With the Orca browser
+
+`scripts/portal.mjs` does the filling and the comparison. It is written for the
+`orca` CLI and does not work with other tools. It runs only on the filing screen
+or on a form served from `localhost` / `127.0.0.1` (for practice).
+
+```bash
+S=.claude/skills/vuln-jpcert/scripts
+node $S/portal.mjs fields "$dir/filing.md"    # headings and character counts
+orca browser tab list                          # page id of the portal tab
+node $S/portal.mjs fill <pageId> https://form.jvn.jp/notification/new "$dir/filing.md" $S/filing-map.json
+node $S/portal.mjs fill <pageId> https://form.jvn.jp/notification/new "$dir/applicant.md" $S/applicant-map.json
+```
+
+`applicant-map.json` has no FAX: fill a FAX number separately and read it back.
+Without a TEL, use a temporary copy of that map without the TEL line.
+
+`verify` with the same arguments compares without filling; run it again if a
+person has edited the page. Each file must contain exactly the headings of its
+map. **OK on every line covers only those text fields**: check the checkboxes,
+choices, date pickers and the attachment separately.
+
+## Hand over and afterwards
+
+1. Ask the person to check the screen and press「確認する」. Compare the
+   confirmation screen with the source text too, then the person submits.
+2. The last screen says only「送信しました。」. **No receipt number is shown**, so
+   the person sends the mail in `manual-transport.md` next, and the reply gives
+   the number.
+3. If the URL changes unexpectedly, the login screen returns or an error
+   appears, stop and say so. After a failure that follows a submission, do not
+   fill the form again until the person has confirmed whether it arrived: a
+   second try can file it twice.
+4. Delete the temporary directory, and record the filing as `SKILL.md` says.

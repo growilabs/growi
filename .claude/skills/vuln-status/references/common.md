@@ -42,9 +42,11 @@ nothing.
   PR body, every comment post or edit on an advisory with an outsider
 - Every comment edit on a published advisory, ours included
 - Anything sent outside the team or made public: mail, portal text, a public PR,
-  a push or PR to the website repository
+  a push or PR to the website repository. Typing text into a form on the JVN
+  portal counts, before anything is submitted
 
-Publishing, merging and sending mail are done by the person, not by you. On an
+Publishing, merging, sending mail and submitting a portal form are done by the
+person, not by you. On an
 unpublished advisory without outsiders (see "Two kinds of advisory") you post
 and edit comments without asking.
 
