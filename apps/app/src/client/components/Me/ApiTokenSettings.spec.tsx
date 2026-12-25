@@ -19,6 +19,7 @@ vi.mock('~/stores/personal-settings', () => ({
 vi.mock('~/client/util/toastr', () => ({
   toastError: toastErrorMock,
   toastSuccess: vi.fn(),
+  toastErrorOption: {},
 }));
 vi.mock('next-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
@@ -70,7 +71,7 @@ describe('ApiTokenSettings', () => {
     render(<ApiTokenSettings />);
 
     expect(screen.queryByText(NOT_ISSUED)).not.toBeInTheDocument();
-    expect(toastErrorMock).toHaveBeenCalledWith(error);
+    expect(toastErrorMock).toHaveBeenCalledWith(error, expect.anything());
     expect(getUpdateButton()).toBeEnabled();
   });
 });

@@ -2,8 +2,13 @@ import React, { useCallback, useEffect } from 'react';
 import { useTranslation } from 'next-i18next';
 
 import { apiv3Put } from '~/client/util/apiv3-client';
-import { toastError, toastSuccess } from '~/client/util/toastr';
+import {
+  toastError,
+  toastErrorOption,
+  toastSuccess,
+} from '~/client/util/toastr';
 import { useSWRxApiToken } from '~/stores/personal-settings';
+import { toArrayIfNot } from '~/utils/array-utils';
 
 export const ApiTokenSettings = React.memo((): JSX.Element => {
   const { t } = useTranslation();
@@ -15,10 +20,20 @@ export const ApiTokenSettings = React.memo((): JSX.Element => {
   } = useSWRxApiToken();
 
   useEffect(() => {
-    if (error != null) {
-      toastError(error);
+    if (error == null) {
+      return;
     }
-  }, [error]);
+    // apiv3 rejects with an empty array when the response lists no errors
+    const message =
+      toArrayIfNot(error).length > 0
+        ? error
+        : t('toaster.fetch_failed', {
+            target: t('Current API Token'),
+            ns: 'commons',
+          });
+    // a retry of the same request must not stack another toast
+    toastError(message, { ...toastErrorOption, toastId: 'api-token-load' });
+  }, [error, t]);
 
   // "not issued" is a claim about the account, so it needs a successful response
   const isNotIssued = !isLoading && error == null && apiToken == null;

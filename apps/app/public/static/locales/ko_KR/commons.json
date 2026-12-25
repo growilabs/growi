@@ -42,7 +42,8 @@
     "remove_share_link": "{{count}}개 공유 링크 제거 성공",
     "remove_share_link_success": "{{shareLinkId}} 제거 성공",
     "update_failed": "{{target}} 업데이트 실패",
-    "update_successed": "{{target}} 업데이트 성공"
+    "update_successed": "{{target}} 업데이트 성공",
+    "fetch_failed": "{{target}} 불러오기 실패"
   },
   "alert": {
     "siteUrl_is_not_set": "'사이트 URL'이 설정되지 않았습니다. {{link}}에서 설정하십시오.",
