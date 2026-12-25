@@ -22,8 +22,9 @@ import {
   useConflictDiffModalStatus,
 } from '~/states/ui/modal/conflict-diff';
 import { useSWRxPageRevision } from '~/stores/page';
+import { toArrayIfNot } from '~/utils/array-utils';
 
-import { toastError } from '../../../util/toastr';
+import { toastError, toastErrorOption } from '../../../util/toastr';
 
 import styles from './ConflictDiffModal.module.scss';
 
@@ -318,23 +319,41 @@ export const ConflictDiffModal = (): React.JSX.Element => {
     isOpened && candidate != null && candidate.pageId === pageId
       ? candidate.revision
       : null;
+  const hasLatest = latest != null;
 
   // A failed fetch (e.g. access revoked mid-edit -> 403/404, or a network error)
-  // must not leave the modal spinning: surface it and close.
+  // must be reported, and must not leave the modal spinning. Once a version is on
+  // screen the modal stays open so that the merge is not lost.
   useEffect(() => {
-    if (isOpened && remoteRevisionError != null) {
-      toastError(remoteRevisionError);
-      closeConflictDiffModal();
-      // Drop the cached error for this revision key. useSWRImmutable would
-      // otherwise replay it on reopen and re-close before revalidation runs,
-      // wedging the modal for that revision until a reload.
-      mutateRemoteRevision(undefined, { revalidate: false });
+    if (!isOpened || remoteRevisionError == null) {
+      return;
     }
+    // apiv3 rejects with an empty array when the response lists no errors
+    const message =
+      toArrayIfNot(remoteRevisionError).length > 0
+        ? remoteRevisionError
+        : t('toaster.fetch_failed', {
+            target: t('modal_resolve_conflict.latest_revision'),
+            ns: 'commons',
+          });
+    toastError(message, {
+      ...toastErrorOption,
+      toastId: 'conflict-latest-revision',
+    });
+    if (!hasLatest) {
+      closeConflictDiffModal();
+    }
+    // Drop the cached error for this revision key. useSWRImmutable would
+    // otherwise replay it on reopen and re-close before revalidation runs,
+    // wedging the modal for that revision until a reload.
+    mutateRemoteRevision(undefined, { revalidate: false });
   }, [
     isOpened,
+    hasLatest,
     remoteRevisionError,
     closeConflictDiffModal,
     mutateRemoteRevision,
+    t,
   ]);
 
   const [isModalExpanded, setIsModalExpanded] = useState(false);

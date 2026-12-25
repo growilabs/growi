@@ -56,6 +56,9 @@ vi.mock('@growi/editor/dist/client/stores/codemirror-editor', () => ({
 }));
 
 const respondWith = (body: string) => ({ data: { revision: { body } } });
+const networkFailure = () =>
+  Object.assign(new Error('network'), { isAxiosError: true });
+
 const renderModal = () => {
   const cache = new Map();
   const ui = () => (
@@ -103,5 +106,37 @@ describe('ConflictDiffModal fetching the latest revision', () => {
     );
     expect(screen.getByTestId('merge-editor')).toBe(editor);
     expect(editor).toHaveValue('half-merged');
+  });
+
+  it('reports a failed refetch and stays open with the merge', async () => {
+    vi.spyOn(axios, 'get')
+      .mockResolvedValueOnce(respondWith('first'))
+      .mockRejectedValue(networkFailure());
+    const { receiveUpdate } = renderModal();
+    const editor = await startMerging();
+
+    receiveUpdate('rev2');
+
+    await waitFor(() =>
+      expect(h.toastError).toHaveBeenCalledWith(
+        'toaster.fetch_failed',
+        expect.anything(),
+      ),
+    );
+    expect(h.close).not.toHaveBeenCalled();
+    expect(screen.getByTestId('merge-editor')).toBe(editor);
+    expect(editor).toHaveValue('half-merged');
+  });
+
+  it('reports a failed first fetch and closes', async () => {
+    vi.spyOn(axios, 'get').mockRejectedValue(networkFailure());
+
+    renderModal();
+
+    await waitFor(() => expect(h.close).toHaveBeenCalled());
+    expect(h.toastError).toHaveBeenCalledWith(
+      'toaster.fetch_failed',
+      expect.anything(),
+    );
   });
 });

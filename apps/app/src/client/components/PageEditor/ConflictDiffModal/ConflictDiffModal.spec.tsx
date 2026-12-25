@@ -39,6 +39,7 @@ vi.mock('~/stores/page', () => ({
 }));
 vi.mock('../../../util/toastr', () => ({
   toastError: h.toastError,
+  toastErrorOption: {},
 }));
 // The diff editor is only rendered once the body is ready; stub it so this
 // container test does not pull CodeMirror into the unit environment.
@@ -68,7 +69,7 @@ describe('ConflictDiffModal (container)', () => {
     render(<ConflictDiffModal />);
 
     await waitFor(() => expect(h.close).toHaveBeenCalled());
-    expect(h.toastError).toHaveBeenCalledWith(error);
+    expect(h.toastError).toHaveBeenCalledWith(error, expect.anything());
     // Without this clear, useSWRImmutable replays the cached error on reopen and
     // re-closes the modal before revalidation runs, wedging it for the revision.
     expect(h.mutate).toHaveBeenCalledWith(undefined, { revalidate: false });
