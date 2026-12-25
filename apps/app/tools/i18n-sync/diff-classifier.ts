@@ -1,11 +1,14 @@
 /**
- * Compares a locale namespace's leaf key paths before/after a POEditor
- * export and classifies the change as one of `no_change` /
- * `translation_only` / `structural`.
+ * Compares a locale namespace's leaf key paths and values before/after a
+ * POEditor export and classifies the change as one of `no_change` /
+ * `translation_only` / `structural`. `structural` is what a person reviews:
+ * the key set changed, or a changed value involves markup.
  *
  * Pure function, no I/O — reading files and calling POEditor is
  * `PullTranslationSync`'s responsibility, not this module's.
  */
+
+import { requiresMarkupReview } from './markup-detection.ts';
 
 export type ClassificationResult =
   | { readonly kind: 'no_change' }
@@ -17,6 +20,8 @@ export type ClassificationResult =
       readonly kind: 'structural';
       readonly addedKeys: readonly string[];
       readonly removedKeys: readonly string[];
+      /** Added or changed keys whose old or new value involves markup. */
+      readonly markupKeys: readonly string[];
     };
 
 export interface DiffClassifierInput {
@@ -59,7 +64,7 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> => {
 };
 
 /**
- * Compares the leaf key sets of `before`/`after` and classifies the change.
+ * Compares the leaf key sets and values of `before`/`after` and classifies the change.
  * `before`/`after` must be the same namespace/language's JSON.
  */
 export const classify = (input: DiffClassifierInput): ClassificationResult => {
@@ -69,6 +74,7 @@ export const classify = (input: DiffClassifierInput): ClassificationResult => {
   const addedKeys: string[] = [];
   const removedKeys: string[] = [];
   const changedKeys: string[] = [];
+  const markupKeys: string[] = [];
 
   for (const [path, afterValue] of afterLeaves) {
     // '' means "not yet translated in POEditor", never a real value (see
@@ -79,12 +85,23 @@ export const classify = (input: DiffClassifierInput): ClassificationResult => {
 
     if (!beforeLeaves.has(path)) {
       addedKeys.push(path);
+      if (requiresMarkupReview(afterValue)) {
+        markupKeys.push(path);
+      }
       continue;
     }
 
     const beforeValue = beforeLeaves.get(path);
     if (beforeValue !== afterValue) {
       changedKeys.push(path);
+      // The old value counts too: rewording inside existing markup, or
+      // removing it, is also for a person to check.
+      if (
+        requiresMarkupReview(beforeValue) ||
+        requiresMarkupReview(afterValue)
+      ) {
+        markupKeys.push(path);
+      }
     }
   }
 
@@ -94,8 +111,8 @@ export const classify = (input: DiffClassifierInput): ClassificationResult => {
     }
   }
 
-  if (addedKeys.length > 0 || removedKeys.length > 0) {
-    return { kind: 'structural', addedKeys, removedKeys };
+  if (addedKeys.length > 0 || removedKeys.length > 0 || markupKeys.length > 0) {
+    return { kind: 'structural', addedKeys, removedKeys, markupKeys };
   }
 
   if (changedKeys.length > 0) {

@@ -34,9 +34,10 @@ queue_rules:
 
   # Content-only pull requests from the i18n sync bot (translation-only
   # branch, see pull-translations.ts's TRANSLATION_ONLY_BRANCH): the diff is
-  # always a subset of `apps/app/public/static/locales/**` values already
+  # always a subset of `apps/app/public/static/locales/**` values that involve
+  # no markup (others go to a person, see markup-detection.ts) and are
   # validated by `pnpm run lint:i18n` inside the pull workflow before this
-  # pull request was even opened (Requirement 3.3/3.4), so the full app
+  # pull request is approved (Requirement 3.3/3.4), so the full app
   # test/build/Playwright matrix verifies nothing this diff could break.
   # ci-app-lint alone still catches a malformed-JSON regression.
   - name: i18n-sync-translation-only

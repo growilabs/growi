@@ -103,7 +103,9 @@ POEDITOR_API_TOKEN=<token> I18N_SYNC_SEED_LANGUAGE=ko_KR pnpm run i18n:sync:seed
 
 GitHub は PR 作成者自身による自己承認を拒否するため、「PR を作る ID」とは別の ID が承認レビューを送る必要があります。この別 ID が、ここで用意する承認ボットアカウントです（`.kiro/specs/i18n-community-translation/design.md` の Boundary Commitments「承認ボットの必要性」、および Security Considerations）。
 
-「構造変更」を伴う PR（namespace 内のキーの増減など）には承認ボットは関与しません。これは通常の人レビュー必須 PR として作成され、人が承認すれば同じ既存ルールでキューに乗ります。
+「構造変更」を伴う PR（namespace 内のキーの増減、またはマークアップを含む値の追加・変更）には承認ボットは関与しません。これは通常の人レビュー必須 PR として作成され、人が承認すれば同じ既存ルールでキューに乗ります。
+
+この PR は定期実行のたびに内容が差し替わるため、同期は push の前に既存の承認を取り消します（publish 用 App の `pull-requests: write` を使います）。承認した後、次の実行までにマージされなかった場合は、内容を確認してもう一度承認してください。承認を取り消せない場合、実行は失敗し、PR の内容は変わりません。
 
 ### 4.2 用意する2つの GitHub App
 

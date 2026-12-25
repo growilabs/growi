@@ -44,10 +44,11 @@ _残存ギャップ: テストプロジェクトでの実測により正しく�
 
 #### Acceptance Criteria
 
-1. When POEditor から取り込む更新が既存キーの訳文のみを変更しており、かつ既存の i18n CI ゲートを通過したとき、the Sync Workflow shall 人による承認を必要とせず default branch へ反映する
+1. When POEditor から取り込む更新が既存キーの訳文のみを変更しており（5 の場合を除く）、かつ既存の i18n CI ゲートを通過したとき、the Sync Workflow shall 人による承認を必要とせず default branch へ反映する
 2. When POEditor から取り込む更新がキーの追加・削除・リネームを含むとき、the Sync Workflow shall その更新を人によるレビューを経る変更提案（pull request 等）として提示し、承認されるまで default branch へ反映しない
 3. If POEditor から取り込む更新が既存の i18n CI ゲート（未使用キー・言語間欠損・存在しないキー参照の検出）に失敗した場合、the Sync Workflow shall その更新が default branch へ反映されることを止め、メンテナーに知らせる
 4. The Sync Workflow shall 自動反映・レビュー必須のどちらの経路であっても、既存の i18n CI ゲートを迂回しない
+5. When POEditor から取り込む更新がマークアップ（タグ、文字参照、URL など）を含む値を追加または変更するとき、the Sync Workflow shall その更新を人によるレビューを経る変更提案として提示し、承認した内容と異なる内容を default branch へ反映しない
 
 _残存ギャップ: `master` の branch protection / Mergify のルール構成が変わった場合に、この自動反映の仕組みが引き続き成立するかは自動テストの対象外(design.md の Revalidation Triggers 参照)。_
 
