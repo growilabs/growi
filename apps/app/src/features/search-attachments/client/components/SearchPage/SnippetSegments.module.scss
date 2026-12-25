@@ -1,0 +1,12 @@
+// The theme's marker, drawn the same way as the matched words in the page
+// list and the preview (SearchPageBase.module.scss), instead of Bootstrap's
+// yellow <mark>. No padding: Bootstrap's would spread out adjacent
+// highlighted segments.
+.highlight {
+  padding: 0;
+  color: inherit;
+  background: linear-gradient(
+    transparent 40%,
+    var(--grw-marker-bg, var(--grw-marker-bg-yellow)) 40%
+  );
+}

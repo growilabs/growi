@@ -67,7 +67,7 @@ const AttachmentResultRowSubstance = (
           fileName: best.originalName,
           pagePath: path,
         })}
-        className={`list-group-item list-group-item-action d-flex align-items-start gap-2 px-3 py-2 text-start w-100 ${isSelected ? 'active' : ''}`}
+        className={`list-group-item list-group-item-action d-flex align-items-start gap-2 px-3 pt-3 pb-2 text-start w-100 ${isSelected ? 'active' : ''}`}
         onClick={() => onSelect(row)}
         onKeyDown={keyDownHandler}
       >
@@ -91,11 +91,11 @@ const AttachmentResultRowSubstance = (
                 {t(location.key, location.values)}
               </span>
             )}
-            <span className="text-body-secondary small flex-shrink-0">
+            <span className="text-body-secondary small flex-shrink-0 ms-auto">
               {prettyBytes(best.fileSize)}
             </span>
           </div>
-          <div className="small text-body-secondary py-1">
+          <div className="small text-body-secondary mt-2">
             <Clamp lines={2}>
               <div>
                 {best.snippets.length > 0 ? (
@@ -106,7 +106,7 @@ const AttachmentResultRowSubstance = (
               </div>
             </Clamp>
           </div>
-          <div className="small text-break">
+          <div className="small text-break mt-3">
             <span className="text-body-secondary me-1">
               {t('search_result.attachment_search.attached_to')}
             </span>

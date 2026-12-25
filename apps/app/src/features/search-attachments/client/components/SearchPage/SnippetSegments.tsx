@@ -2,6 +2,8 @@ import type { JSX } from 'react';
 
 import type { ISnippetSegment } from '../../../interfaces/attachment-search';
 
+import styles from './SnippetSegments.module.scss';
+
 type SnippetSegmentsProps = {
   readonly segments: readonly ISnippetSegment[];
 };
@@ -16,7 +18,9 @@ export const SnippetSegments = (props: SnippetSegmentsProps): JSX.Element => {
       {segments.map((segment, index) =>
         segment.highlighted ? (
           // biome-ignore lint/suspicious/noArrayIndexKey: segments are positional and never reordered
-          <mark key={index}>{segment.text}</mark>
+          <mark key={index} className={styles.highlight}>
+            {segment.text}
+          </mark>
         ) : (
           // biome-ignore lint/suspicious/noArrayIndexKey: segments are positional and never reordered
           <span key={index}>{segment.text}</span>
