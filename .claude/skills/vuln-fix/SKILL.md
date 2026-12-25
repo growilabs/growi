@@ -10,7 +10,8 @@ Read `.claude/skills/vuln-status/references/common.md` first, and stop if a
 conversation-recording plugin is active ("Before you read anything about a
 case").
 
-**Input**: an accepted advisory (stage 修正).
+**Input**: an accepted advisory (stage 修正). On an outsider advisory, ask the
+person to paste its `社内メモ`.
 **Output**: a reviewed PR in the private fork; after the release, the fixed
 version recorded and stage 公開準備.
 
@@ -42,7 +43,7 @@ on it (its hooks and `CLAUDE.md` would load) before reading it.
   public branch it starts from into `public/…` as above, run
   `git log --format='%h %an <%ae> %s' public/master..origin/<branch>` and confirm
   every author is on the team (author names can be forged: compare with the SHA
-  in the status comment and read the diff).
+  in `社内メモ` and read the diff).
 
 ## 2. Fix
 
@@ -89,11 +90,9 @@ The reporter sees both of these, so wait for a yes on each:
    unfixed sibling places out) to a file and show it. The person opens the PR from the advisory page.
 
 Only one open PR per target branch, or the merge is blocked. Record the PR and
-**the reviewed commit SHA** in the status comment (`修正 PR / 修正版`).
-
-Unfixed sibling places go in a confidential comment only once the check before
-first real use (common.md) has passed; until then give them to the person, to be
-kept off the advisory.
+**the reviewed commit SHA** in `社内メモ`, along with unfixed sibling places
+(common.md, "Where things go"); the PR goes in `修正 PR / 修正版` of the status
+comment.
 
 For each release line the team decided to fix, repeat 2–5 on a branch from that
 line.
@@ -104,8 +103,8 @@ line.
 branch protection. Before pressing it, the person checks on the advisory page:
 
 - the open PRs are exactly the expected ones
-- each head commit is the reviewed SHA in the status comment (anything pushed
-  later has not been reviewed)
+- each head commit is the reviewed SHA in `社内メモ` (not the one in a regular
+  comment an outsider could edit; anything pushed later has not been reviewed)
 - the diff, and that the branch is up to date with its target
 
 They merge **just before the release** (from that moment the diff is public) and
@@ -125,5 +124,5 @@ Show the new `vulnerabilities` (affected ranges and every `patched_versions`),
 clone. Next: `/vuln-publish {ghsa_id}`.
 
 Stopping midway: record the clone path, branch, SHA, whether it is reviewed and
-what is left in the status comment. The clone exists only on this machine, so
-offer to push before ending.
+what is left in `社内メモ`, and the next action in the status comment. The clone
+exists only on this machine, so offer to push before ending.

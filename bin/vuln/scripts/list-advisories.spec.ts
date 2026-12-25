@@ -169,7 +169,10 @@ describe('buildReport', () => {
   it('ignores other comments by maintainers', async () => {
     const row = await firstRow({
       listComments: async () => [
-        comment('maintainer', 'internal note\n- 段階: 完了'),
+        comment(
+          'maintainer',
+          '## 報告の原文\n~~~~\n## 状況\n- 段階: 完了\n~~~~',
+        ),
       ],
     });
     expect(row.status).toBeNull();

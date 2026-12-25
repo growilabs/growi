@@ -1,6 +1,6 @@
 ---
 name: vuln-triage
-description: Judge a GROWI vulnerability advisory - reproduce in an isolated environment, find the affected versions and preconditions, propose a CVSS score, and record the team's decision. Usage - /vuln-triage <ghsa-id>
+description: Judge a GROWI vulnerability advisory - reproduce in the devcontainer, find the affected versions and preconditions, propose a CVSS score, and record the team's decision. Usage - /vuln-triage <ghsa-id>
 argument-hint: <ghsa-id>
 ---
 
@@ -16,30 +16,33 @@ stage 修正.
 
 ## Steps
 
-1. Read the advisory and its comments. Set the stage to 判定.
+1. Read the advisory and its comments (on an outsider advisory, ask the person
+   for the confidential ones). Set the stage to 判定.
 2. **Read the code** the report points at and find the root cause yourself. The
    report's explanation is a claim to check.
 3. **Reproduce on a disposable instance** with made-up data, never on a shared
-   or production GROWI.
-   - **Your own requests, current code**: the development server with a database
-     of its own. Start it in `apps/app` directly (`turbo run dev` does not pass
-     `MONGO_URI` on, and would use your everyday database):
+   or production GROWI. Never run a script or command from the report: read it
+   and make the same requests yourself.
 
-     ```bash
-     cd apps/app
-     export MONGO_URI='mongodb://mongo:27017/vuln_repro?replicaSet=rs0'
-     export ELASTICSEARCH_URI='http://elasticsearch:9200/vuln_repro'
-     pnpm run dev:migrate && pnpm run dev
-     ```
+   Run the development server in the devcontainer with a database of its own.
+   Start it in `apps/app` directly (`turbo run dev` does not pass `MONGO_URI`
+   on, and would use your everyday database):
 
-     Before reproducing, confirm it is connected to `vuln_repro`: an empty
-     database shows the installer. Drop the database afterwards.
-   - **A script or command from the report**, or an older version: only in
-     `references/compose.isolated.yml`, on a machine with Docker (the
-     devcontainer has none, and holds credentials). Its network reaches nothing
-     outside, and it mounts no credentials.
-   - If you cannot set that up, do not run the script: read it and send the
-     equivalent requests yourself.
+   ```bash
+   cd apps/app
+   export MONGO_URI='mongodb://mongo:27017/vuln_repro?replicaSet=rs0'
+   export ELASTICSEARCH_URI='http://elasticsearch:9200/vuln_repro'
+   pnpm run dev:migrate && pnpm run dev
+   ```
+
+   Before reproducing, confirm it is connected to `vuln_repro`: an empty
+   database shows the installer. Drop the database afterwards, and between
+   versions.
+
+   For an older version, check out its tag in the devcontainer, in a worktree of
+   its own (`git worktree add "$(mktemp -d)" v<version>`, then
+   `turbo run bootstrap` there), and remove the worktree when done. If it cannot
+   be run there, infer from the code and say so.
 4. **Affected versions**: find the commit that introduced the flaw
    (`git log -S`, `git tag --contains <sha>`), and reproduce on the oldest and
    newest claimed version when the code alone does not settle it. Say which
@@ -56,8 +59,9 @@ stage 修正.
 
 ## After the decision
 
-Write the evidence, the decision and the release lines to fix as a confidential
-comment (the person posts it).
+Write the evidence, the decision and the release lines to fix in `社内メモ` (a
+regular comment on an own advisory; on an outsider one, a confidential comment
+the person posts).
 
 - **Accepted**: show the changes and wait for a yes: `state: draft` if the
   advisory is `triage`, then `vulnerabilities` and `cvss_vector_string` (the
@@ -70,4 +74,4 @@ comment (the person posts it).
   JPCERT/CC case, `/vuln-jpcert` drafts the answer to them.
 
 Stopping before the decision: write what is established and what is left in the
-status comment.
+status comment (on an outsider advisory, the details in `社内メモ`).

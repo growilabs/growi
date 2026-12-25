@@ -34,8 +34,9 @@ The fields to fill, how they are sent and the checks before sending are in
 After a person reports an item as sent, record it in the status comment
 (`自社製品届出`, `JVN ポータル`, `JVN 番号 / CVE 番号`, `公開予定日`) and update the
 next action. Every mail sent or received and every document from the portal is
-to be kept **verbatim** in a confidential comment (write it to a file for the
-person to paste) — but only once the check before first real use in common.md
-has passed; until then record the JVN number, date and fact of the exchange.
+kept **verbatim** under `## JPCERT/CC とのやりとり` (common.md, "Where things
+go") — but only once the check in common.md has passed; until then record the
+JVN number, date and fact of the exchange. After publication, edit an existing
+comment; create none.
 
 Use the CVE number JPCERT/CC assigns ("CVE and JVN numbers" in common.md).
