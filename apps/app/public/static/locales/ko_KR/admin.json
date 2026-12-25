@@ -28,6 +28,7 @@
     "Fixed by env var": "이것은 환경 변수 <code>{{key}}={{value}}</code>에 의해 고정됩니다.",
     "register_limitation": "등록 제한",
     "register_limitation_desc": "새 사용자 등록 제한",
+    "register_limitation_external_auth_desc": "외부 인증(LDAP / OAuth / OIDC / SAML)을 통한 첫 로그인에는 적용되지 않습니다.",
     "The whitelist of registration permission E-mail address": "등록 허용 이메일 주소 화이트리스트",
     "users_without_account": "계정 없는 사용자는 접근할 수 없습니다",
     "example": "예시",
