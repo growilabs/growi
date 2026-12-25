@@ -15,9 +15,9 @@ JPCERT/CC that it was filed.
 Form text, one heading each:
 
 タイトル / 概要 / 影響を受けるシステム / 詳細 / 想定される影響 / 対策方法 / 回避策 /
-公開予定日 / 発見者 / CVE の採番の依頼 / ほかの調整機関
+公開予定日 / 発見者 / CVE の採番の依頼 / ほかの調整機関 / 調整中の別件
 
-The last four go in the form's 備考, which has no field of its own for them:
+The last five go in the form's 備考, which has no field of its own for them:
 公開予定日 is the wished date and the reason for it. Set it about one week after
 the date the team expects to be ready.
 

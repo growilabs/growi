@@ -36,15 +36,22 @@ So, until the person in charge has decided:
 
 ## Before filing
 
-- Check that the same case is not already being coordinated: the status comment,
-  `社内メモ` and the kept mail with JPCERT/CC.
+- Check that the same case is not already being coordinated with JPCERT/CC: the
+  advisories (status comment, `社内メモ`) and the mail. If another case of ours is
+  being coordinated, say under 調整中の別件 (and in the mail) that this one is
+  separate from it; write its number there so JPCERT/CC can tell them apart.
 - Write the text in a `mktemp -d` directory, one `### <heading>` per field, with
   the headings listed in `manual-transport.md`. Write なし where there is nothing
   to say.
-- Ask the person for 組織名, 氏名, 電子メールアドレス, TEL and FAX. Use
-  a mailing list the team receives as the address, so that JPCERT/CC's messages
-  arrive whoever is away. Do not store any of these in the repository. Leave a
-  field empty when there is nothing for it (never なし here).
+- 届出者情報 may be typed by the AI too. Read 組織名, 氏名,
+  電子メールアドレス, TEL and FAX from the person's local settings (outside the
+  repository), or ask for them. Do not store any of them in the repository. Leave
+  a field empty when there is nothing for it (never なし here).
+  - 組織名 is the company under which GROWI is registered as a product, which may
+    not be the employer of the person filing. Do not assume it: check with the
+    person in charge or the manual.
+  - The address is the mailing list for vulnerabilities, so that JPCERT/CC's
+    messages arrive whoever is away.
 - Show the exact text and wait for a yes **before typing it into the page**
   (common.md, "Stop and wait for a yes").
 
@@ -53,8 +60,9 @@ So, until the person in charge has decided:
 The person may log in themselves instead. An AI doing these steps has not been
 tried yet: tell the person when you are the first.
 
-1. Look for a portal tab that is already open. If it is logged in, use it. If it
-   holds a half-filled form, **do not start a new login**; ask the person.
+1. Look for a portal tab that is already open. If it is logged in, use it: the
+   session stays up after a submission, so a further filing needs no new login.
+   If it holds a half-filled form, **do not start a new login**; ask the person.
 2. Ask the person for the login ID (an address that receives JPCERT/CC's mail).
    Enter it in the upper field and press「パスワード発行」**once**. Note the time.
 3. A password valid for 60 minutes arrives by mail. Search for it
@@ -84,10 +92,10 @@ this table before filling.
 | 回避策: あり / なし and 補足説明 | 回避策 (補足説明) |
 | 公開予定日時 (year to minute, pickers) | (none; the wish and reason go in 備考) |
 | 連絡の暗号化: 希望する / しない (希望する needs a public key in 備考) | (none) |
-| 備考 | 公開予定日、発見者、CVE の採番の依頼、ほかの調整機関 |
+| 備考 | 公開予定日、発見者、CVE の採番の依頼、ほかの調整機関、調整中の別件 |
 
-- 公開予定日時 is not required and may be left empty. To ask for the earliest
-  date, leave it empty and say so under 公開予定日.
+- 公開予定日時 is not required. While no date is decided, or to ask for the
+  earliest one, leave the pickers empty and write the wish under 公開予定日.
 - The screen says to allow about a week before publication, and that JPCERT/CC
   may adjust the wording to match what is already public.
 - No field has a `maxlength` attribute, so the browser does not stop a long
@@ -100,7 +108,9 @@ person what you chose.
 
 Browser tools differ (the Orca browser, Claude in Chrome, and others). With any
 of them: fill the fields, then **read every value back from the page** and
-compare it with the source text character for character. A screenshot is not a
+compare it with the source text character for character. Input can fail while
+the person is typing in the same browser: wait, retry, and then compare every
+field again. A screenshot is not a
 comparison. Report every field that differs and every heading that has no field.
 
 ### With the Orca browser
@@ -127,7 +137,8 @@ choices, date pickers and the attachment separately.
 
 ## Hand over and afterwards
 
-1. Ask the person to check the screen and press「確認する」. Compare the
+1. Report「入力済み、未送信」, and ask the person to check the screen and press
+   「確認する」. Compare the
    confirmation screen with the source text too, then the person submits.
 2. The last screen says only「送信しました。」. **No receipt number is shown**, so
    the person sends the mail in `manual-transport.md` next, and the reply gives
@@ -136,4 +147,5 @@ choices, date pickers and the attachment separately.
    appears, stop and say so. After a failure that follows a submission, do not
    fill the form again until the person has confirmed whether it arrived: a
    second try can file it twice.
-4. Delete the temporary directory, and record the filing as `SKILL.md` says.
+4. Do not record the report as filed until the person says they sent it. Then
+   delete the temporary directory and record it as `SKILL.md` says.

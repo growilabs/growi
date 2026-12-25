@@ -211,6 +211,12 @@ instead, under the same rules.
 - **CC**: every vulnerability mail goes with the mailing list for
   vulnerabilities, given in「GROWI 脆弱性対応マニュアル」, in CC. Put it in every
   draft. When a mail reached one person without it, add it in the reply.
+- **Questions from people who run GROWI themselves** (OSS users): reply
+  politely and briefly. Do not call them「お客様」(they are not cloud-version
+  subscribers). Thank them and add a word of concern, so it does not read as
+  curt. Do not take on investigating their environment, analysing logs or
+  recovery: point them to whether it is a known issue, the fixed version,
+  updating, and revoking accounts, sessions and tokens.
 - **When**: at each send and receipt, and before publication at the latest.
   Afterwards no comment can be created, and each addition to an existing one
   needs a yes.
