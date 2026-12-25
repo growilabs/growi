@@ -28,8 +28,7 @@ export const requiresMarkupReview = (value: unknown): boolean => {
   if (typeof value !== 'string') {
     return true;
   }
-  // Browsers ignore tabs and line breaks inside an address, so the value is
-  // also checked with control characters removed.
+  // Control characters are ignored when matching.
   return (
     matchesAnyPattern(value) || matchesAnyPattern(value.replace(/\p{Cc}/gu, ''))
   );

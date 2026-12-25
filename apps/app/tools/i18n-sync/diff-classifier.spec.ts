@@ -346,7 +346,7 @@ describe('classify with markup', () => {
     ${'protocol-relative address'}   | ${'See docs'}                          | ${'See //example.com'}
     ${'path as the whole value'}     | ${'Settings'}                          | ${'/admin'}
     ${'other address scheme'}        | ${'Contact us'}                        | ${'mailto:info@example.com'}
-    ${'address split by a tab'}      | ${'docs'}                              | ${'htt\tps://example.com'}
+    ${'address containing a tab'}    | ${'docs'}                              | ${'htt\tps://example.com'}
     ${'nested translation'}          | ${'Save'}                              | ${'$t(commons:Save)'}
     ${'unescaped interpolation'}     | ${'{{name}}'}                          | ${'{{- name}}'}
   `('sends a $change to review', ({ before, after }) => {

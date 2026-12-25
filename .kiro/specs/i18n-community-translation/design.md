@@ -244,4 +244,4 @@ flowchart TD
 - 同期ワークフロー自体（`i18n-sync-push.yml` / `i18n-sync-pull.yml`）の既定の `GITHUB_TOKEN` は `permissions: contents: read` に限定する。実際の push・PR作成・承認は上記の App が発行したトークンで行うため、ワークフロー自身のデフォルトトークンに書き込み権限を持たせる必要はない
 - Appの秘密鍵登録が漏れていた場合に `|| secrets.GITHUB_TOKEN` のようなフォールバックへ静かに切り替わることを避けるため、token発行ステップにフォールバックは書かない。登録漏れはその場で失敗させる（`docs/i18n-community-translation-setup.md` §4.4）
 - 「訳文のみ」PRの軽量マージ経路（`.github/mergify.yml` の `i18n-sync-translation-only` キュー）は、publish App の秘密鍵が万一漏れた場合に任意のコードを含むPRが軽量経路に乗ることを防ぐため、`author = growi-i18n-pr-publisher[bot]` と、変更ファイルが `apps/app/public/static/locales/` 配下に限られることの両方で対象を絞る
-- POEditorから取り込む翻訳文字列はそのままJSONファイルへ書き込まれる。本機能は値を書き換えない(Non-Goal)。画面によっては値を HTML として表示するため、マークアップを含む値の変更は人が確認する
+- POEditorから取り込む翻訳文字列はそのままJSONファイルへ書き込まれる。本機能は値を書き換えない(Non-Goal)。マークアップを含む値の変更は人が確認する
