@@ -16,7 +16,9 @@ JVN portal. Recipients and CC are in「GROWI 脆弱性対応マニュアル」; 
 for the login ID.
 
 Runs alongside `vuln-fix`, from acceptance until publication. Without a task
-argument, read the status comment and say which task is due.
+argument, read the status comment and say which task is due. With an outsider on
+the advisory, read `社内メモ` too (ask the person to paste it) before saying so:
+work recorded there is not proposed again.
 
 | Task | When | Output |
 |---|---|---|
