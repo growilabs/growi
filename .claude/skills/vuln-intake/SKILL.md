@@ -55,8 +55,8 @@ person to send.
 6. **Draft the acknowledgement** in the reporter's language: received, we will
    investigate, when to expect the next message. Do not confirm it as a
    vulnerability, and promise no fix date. A person sends it (regular comment
-   for GitHub reports, otherwise by the channel it came in). A mail is kept as
-   common.md's "Mail" section says, once sent.
+   for GitHub reports, otherwise by the channel it came in). A mail is asked for
+   and, once sent, kept as common.md's "Mail" section says.
 
 ## Done when
 

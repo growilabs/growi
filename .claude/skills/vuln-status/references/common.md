@@ -235,6 +235,17 @@ instead, under the same rules.
     logs we would need to confirm the vulnerability may be called unnecessary;
     finding what was affected on their side is a separate matter.
   - If the means actually used has not been identified, say so.
+- **Asking a person to send**: saying only that a draft exists, or asking
+  「送りましたか？」, is not enough to decide on. Before asking, check the draft
+  against the advisory's current stage and fix it if it is out of date. Then give,
+  for each mail:
+  - whether you think it can be sent, and why
+  - where things stand: the last exchange with them, the reply deadline, how far
+    the judgement or the fix has got
+  - what the mail promises them
+  - what you took care with in the wording
+  - what you want the person to check in particular (if nothing, say so)
+  - where the draft is
 - **When**: at each send and receipt, and before publication at the latest.
   Afterwards no comment can be created, and each addition to an existing one
   needs a yes.
