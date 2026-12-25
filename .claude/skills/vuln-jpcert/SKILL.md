@@ -46,3 +46,4 @@ common.md's "Mail" section says, under `## JPCERT/CC とのやりとり`. Ask th
 for the text of what they sent or received.
 
 Use the CVE number JPCERT/CC assigns ("CVE and JVN numbers" in common.md).
+Ask for a mail to be sent as common.md's "Mail" section says.

@@ -71,7 +71,8 @@ the person posts).
   the portal and JPCERT/CC work, `/vuln-jpcert {ghsa_id}`.
 - **Rejected**: draft the explanation to the reporter; after the person has
   sent it, `PATCH` `state: closed` after a yes and set stage 却下. For a
-  JPCERT/CC case, `/vuln-jpcert` drafts the answer to them.
+  JPCERT/CC case, `/vuln-jpcert` drafts the answer to them. Ask for a mail to
+  be sent as common.md's "Mail" section says.
 
 Stopping before the decision: write what is established and what is left in the
 status comment (on an outsider advisory, the details in `社内メモ`).

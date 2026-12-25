@@ -48,7 +48,7 @@ the other values against it, and ask about any it does not settle.
    `社内メモ` and a mail comment for each correspondent exist, so that later
    facts (mail, verification results) can be edited into them. For a GitHub
    report, draft the message telling the reporter the publication date, to be
-   sent now.
+   sent now. Ask for any mail to be sent as common.md's "Mail" section says.
 
 ## Publication — a person does it
 
