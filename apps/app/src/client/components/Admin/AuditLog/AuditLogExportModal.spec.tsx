@@ -16,7 +16,8 @@ vi.mock('~/client/util/toastr', () => ({
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string) => key,
+    t: (key: string, params?: { url?: string }) =>
+      params?.url != null ? `${key} ${params.url}` : key,
   }),
 }));
 
@@ -67,7 +68,7 @@ describe('AuditLogExportModal endpoints', () => {
     renderModal({ initialSelectedEndpoints: ['/_api/a', '/_api/b'] }, onClose);
 
     await userEvent.click(
-      screen.getAllByRole('button', { name: REMOVE_LABEL })[0],
+      screen.getByRole('button', { name: `${REMOVE_LABEL} /_api/a` }),
     );
 
     expect(screen.queryByText('/_api/a')).not.toBeInTheDocument();
@@ -83,7 +84,9 @@ describe('AuditLogExportModal endpoints', () => {
   it('omits endpoints from the request once every URL is removed', async () => {
     renderModal({ initialSelectedEndpoints: ['/_api/a'] });
 
-    await userEvent.click(screen.getByRole('button', { name: REMOVE_LABEL }));
+    await userEvent.click(
+      screen.getByRole('button', { name: `${REMOVE_LABEL} /_api/a` }),
+    );
     expect(screen.queryByText(URL_LABEL)).not.toBeInTheDocument();
 
     await clickExport();
@@ -99,7 +102,7 @@ describe('AuditLogExportModal endpoints', () => {
 
     expect(screen.queryByText(URL_LABEL)).not.toBeInTheDocument();
     expect(
-      screen.queryByRole('button', { name: REMOVE_LABEL }),
+      screen.queryByRole('button', { name: new RegExp(REMOVE_LABEL) }),
     ).not.toBeInTheDocument();
 
     await clickExport();

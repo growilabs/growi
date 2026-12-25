@@ -1031,7 +1031,7 @@
     },
     "export_endpoints": {
       "label": "URL",
-      "remove": "URL を外す"
+      "remove": "URL {{url}} を外す"
     },
     "docs_url": {
       "log_type": "https://docs.growi.org/ja/admin-guide/admin-cookbook/audit-log-setup.html#log-types"

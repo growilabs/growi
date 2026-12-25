@@ -161,6 +161,7 @@ const AuditLogExportModalSubstance = ({
                     className="btn-close btn-close-white ms-2"
                     aria-label={t(
                       'audit_log_management.export_endpoints.remove',
+                      { url: endpoint },
                     )}
                     onClick={() => removeEndpointHandler(endpoint)}
                   />

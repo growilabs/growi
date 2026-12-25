@@ -1032,7 +1032,7 @@
     },
     "export_endpoints": {
       "label": "URL",
-      "remove": "Remove URL"
+      "remove": "Remove URL {{url}}"
     },
     "docs_url": {
       "log_type": "https://docs.growi.org/en/admin-guide/admin-cookbook/audit-log-setup.html#log-types"
