@@ -11,9 +11,9 @@
 
 **please do not report security vulnerabilities through public GitHub issues.**
 
-If you believe you have found a security vulnerability in any GROWI related repository, please report it through GitHub private vulnerability reporting: press "Report a vulnerability" on the Security tab, or open [the report form](https://github.com/growilabs/growi/security/advisories/new).
+If you believe you have found a security vulnerability in any GROWI related repository, please report it through GitHub private vulnerability reporting using [the report form](https://github.com/growilabs/growi/security/advisories/new). You can also reach it from the "Security and quality" tab of the repository with the "Report a vulnerability" button.
 
-If you do not have a GitHub account, please use one of the methods below.
+If you cannot use it (for example, you do not have a GitHub account), please use one of the methods below.
 
   * Email the lead developer at [yuki@weseek.co.jp](mailto:yuki@weseek.co.jp)
   * [Join our Slack team](https://docs.growi.org/slack) and send DM to `@yuki` who is the lead developer
