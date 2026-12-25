@@ -68,7 +68,9 @@ export const useSetupGlobalSocket = (): void => {
  */
 export const useSetupGlobalSocketForPage = (): void => {
   const socket = useAtomValue(globalSocketAtom);
-  const pageId = useCurrentPageId(true);
+  // Not the id of an empty page: the server refuses to join one, and the id stays
+  // the same when a body is created there, so no join would ever follow
+  const pageId = useCurrentPageId();
 
   useEffect(() => {
     if (socket == null || pageId == null) {
