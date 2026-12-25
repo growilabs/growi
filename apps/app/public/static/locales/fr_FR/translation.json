@@ -583,6 +583,8 @@
     "requested_revision": "moi",
     "latest_revision": "les autres",
     "latest_version": "la dernière version",
+    "latest_version_updated": "La dernière version a été mise à jour. Vérifiez le côté droit.",
+    "latest_version_checked": "J'ai vérifié",
     "selected_editable_revision": "Corps de page sélectionné (Modifiable)"
   },
   "ai_unavailable": {

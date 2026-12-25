@@ -59,6 +59,22 @@ describe('SyncPageStatusService.handleS2sMessage', () => {
     expect(defaultSocket.emit).not.toHaveBeenCalled();
   });
 
+  it('omits revisionBody from a relayed message', async () => {
+    const { service, roomEmit } = build();
+    const metadata = { pageId: 'abc123', revisionId: 'rev-1' };
+
+    await service.handleS2sMessage({
+      socketIoEventName: 'page:update',
+      s2cMessageBody: {
+        s2cMessagePageUpdated: { ...metadata, revisionBody: 'body' },
+      },
+    });
+
+    expect(roomEmit).toHaveBeenCalledWith('page:update', {
+      s2cMessagePageUpdated: metadata,
+    });
+  });
+
   it('scopes a pageSeenUsersUpdated message (pageId at the top level) to the page room', async () => {
     const { service, defaultSocket, roomEmit } = build();
     const s2cMessageBody = { pageId: 'def456' };

@@ -105,6 +105,13 @@ const ConflictDiffModalSubstance = (
   const [revisionSelectedToggler, setRevisionSelectedToggler] =
     useState<boolean>(false);
 
+  // The latest version the user has been looking at while merging. A change
+  // while the modal is open has to be acknowledged before saving.
+  const [confirmedRevisionId, setConfirmedRevisionId] = useState(
+    latest.revisionId,
+  );
+  const isLatestUnconfirmed = confirmedRevisionId !== latest.revisionId;
+
   const { t } = useTranslation();
   const conflictDiffModalStatus = useConflictDiffModalStatus();
   const { close: closeConflictDiffModal } = useConflictDiffModalActions();
@@ -280,6 +287,21 @@ const ConflictDiffModalSubstance = (
       </ModalBody>
 
       <ModalFooter>
+        {isLatestUnconfirmed && (
+          <div
+            className="alert alert-warning d-flex align-items-center justify-content-between w-100"
+            role="alert"
+          >
+            <span>{t('modal_resolve_conflict.latest_version_updated')}</span>
+            <button
+              type="button"
+              className="btn btn-sm btn-outline-secondary ms-3"
+              onClick={() => setConfirmedRevisionId(latest.revisionId)}
+            >
+              {t('modal_resolve_conflict.latest_version_checked')}
+            </button>
+          </div>
+        )}
         {fetchFailureNotice}
         <button
           type="button"
@@ -292,7 +314,9 @@ const ConflictDiffModalSubstance = (
           type="button"
           className="btn btn-primary ms-3"
           onClick={resolveConflictHandler}
-          disabled={!isRevisionselected || isLatestOutdated}
+          disabled={
+            !isRevisionselected || isLatestOutdated || isLatestUnconfirmed
+          }
         >
           {t('modal_resolve_conflict.resolve_and_save')}
         </button>

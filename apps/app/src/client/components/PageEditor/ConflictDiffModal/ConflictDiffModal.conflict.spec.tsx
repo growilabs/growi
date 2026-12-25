@@ -182,6 +182,10 @@ const clickResolve = () =>
     fireEvent.click(resolveButton());
   });
 const latestBody = () => screen.getByTestId('latest-body');
+const confirmButtonName = 'modal_resolve_conflict.latest_version_checked';
+const confirmLatest = () => {
+  fireEvent.click(screen.getByRole('button', { name: confirmButtonName }));
+};
 
 beforeEach(() => {
   h.apiv3Put.mockReset();
@@ -268,6 +272,9 @@ describe.each([
       store.set(remoteRevisionIdAtom, 'rev3');
     });
     await waitFor(() => expect(latestBody()).toHaveTextContent('rev3'));
+    expect(resolveButton()).toBeDisabled();
+    expect(h.mergeDoc).toBe(`body of rev2`);
+    confirmLatest();
     await clickResolve();
 
     expect(sentRevisionIds()).toEqual(['rev1', 'rev2']);
@@ -319,10 +326,37 @@ describe.each([
     await clickResolve();
     fireEvent.click(await retryButton());
     await waitFor(() => expect(latestBody()).toHaveTextContent('rev3'));
+    expect(resolveButton()).toBeDisabled();
+    expect(h.mergeDoc).toBe(`body of rev2`);
+    confirmLatest();
     await clickResolve();
 
     expect(sentRevisionIds()).toEqual(['rev1', 'rev2', 'rev3']);
     expect(h.apiv3Put.mock.calls[2][1].body).toBe('body of rev2');
+  });
+
+  it('does not show a version of the page left behind', async () => {
+    createServer('rev2');
+    const rev2 = vi
+      .fn()
+      .mockImplementationOnce(() => revision('rev2'))
+      .mockImplementation(() => new Promise(() => {}));
+    fetchRevision({ rev2 });
+    const store = renderWithModal(Screen);
+    await saveEdit();
+    await waitFor(() => expect(latestBody()).toHaveTextContent('rev2'));
+
+    act(() => {
+      store.set(
+        currentPageDataAtom,
+        mock<IPagePopulatedToShowRevision>({
+          _id: 'page2',
+          revision: { _id: 'rev1', body: 'body of rev1' },
+        }),
+      );
+    });
+
+    expect(screen.queryByTestId('latest-body')).not.toBeInTheDocument();
   });
 
   it('keeps the edit when the first fetch fails', async () => {
@@ -418,6 +452,9 @@ describe('resolving a conflict on the editor screen', () => {
       store.set(remoteRevisionIdAtom, 'rev3');
     });
     await waitFor(() => expect(latestBody()).toHaveTextContent('rev3'));
+    expect(resolveButton()).toBeDisabled();
+    expect(h.mergeDoc).toBe(`body of rev2`);
+    confirmLatest();
     await clickResolve();
 
     expect(save.mock.calls.map(([revisionId]) => revisionId)).toEqual(['rev2']);
@@ -437,6 +474,9 @@ describe('resolving a conflict on the editor screen', () => {
 
     await clickResolve();
     await waitFor(() => expect(latestBody()).toHaveTextContent('rev3'));
+    expect(resolveButton()).toBeDisabled();
+    expect(h.mergeDoc).toBe(`body of rev2`);
+    confirmLatest();
     await clickResolve();
 
     expect(save.mock.calls.map(([revisionId]) => revisionId)).toEqual([

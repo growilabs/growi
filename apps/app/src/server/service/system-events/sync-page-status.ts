@@ -14,6 +14,17 @@ const logger = loggerFactory(
   'growi:service:system-events:SyncPageStatusService',
 );
 
+// A message published by another server may still carry the revision body,
+// which S2cMessagePageUpdated does not hand to clients.
+const omitRevisionBody = (s2cMessageBody) => {
+  if (s2cMessageBody.s2cMessagePageUpdated == null) {
+    return s2cMessageBody;
+  }
+  const { revisionBody: _, ...s2cMessagePageUpdated } =
+    s2cMessageBody.s2cMessagePageUpdated;
+  return { ...s2cMessageBody, s2cMessagePageUpdated };
+};
+
 /**
  * This service notify page status
  *  to clients who are connecting to this server
@@ -84,7 +95,7 @@ class SyncPageStatusService implements S2sMessageHandlable {
     socketIoService
       .getDefaultSocket()
       .in(getRoomNameWithId(RoomPrefix.PAGE, pageId))
-      .emit(socketIoEventName, s2cMessageBody);
+      .emit(socketIoEventName, omitRevisionBody(s2cMessageBody));
   }
 
   async publishToOtherServers(socketIoEventName, s2cMessageBody) {
@@ -145,7 +156,7 @@ class SyncPageStatusService implements S2sMessageHandlable {
 
       this.publishToOtherServers('page:update', { s2cMessagePageUpdated });
     });
-    this.emitter.on('delete', (page, user) => {
+    this.emitter.on('delete', (page, _deletedPage, user) => {
       logger.debug("'delete' event emitted.");
 
       const s2cMessagePageUpdated = new S2cMessagePageUpdated(page, user);

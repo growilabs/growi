@@ -598,6 +598,8 @@
     "requested_revision": "mine",
     "latest_revision": "theirs",
     "latest_version": "the latest version",
+    "latest_version_updated": "The latest version has been updated. Check the right side.",
+    "latest_version_checked": "I have checked it",
     "selected_editable_revision": "Selected Page Body (Editable)"
   },
   "ai_unavailable": {

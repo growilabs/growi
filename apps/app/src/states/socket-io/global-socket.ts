@@ -77,9 +77,15 @@ export const useSetupGlobalSocketForPage = (): void => {
       return;
     }
 
-    socket.emit(SocketEventName.JoinPage, { pageId });
+    const join = () => {
+      socket.emit(SocketEventName.JoinPage, { pageId });
+    };
+    join();
+    // The server forgets a socket's rooms when the connection drops
+    socket.on('connect', join);
 
     return () => {
+      socket.off('connect', join);
       socket.emit(SocketEventName.LeavePage, { pageId });
     };
   }, [pageId, socket]);

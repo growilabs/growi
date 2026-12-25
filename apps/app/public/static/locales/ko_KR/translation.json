@@ -561,6 +561,8 @@
     "requested_revision": "내 것",
     "latest_revision": "그들의 것",
     "latest_version": "최신 버전",
+    "latest_version_updated": "최신 버전이 업데이트되었습니다. 오른쪽을 확인하세요.",
+    "latest_version_checked": "확인했습니다",
     "selected_editable_revision": "선택된 편집 가능한 페이지 본문"
   },
   "ai_unavailable": {
