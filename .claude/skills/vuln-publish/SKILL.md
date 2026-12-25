@@ -6,9 +6,8 @@ argument-hint: <ghsa-id> [prepare | verify | credit]
 
 # vuln-publish
 
-Read `.claude/skills/vuln-status/references/common.md` first, and stop if a
-conversation-recording plugin is active ("Before you read anything about a
-case").
+Read `.claude/skills/vuln-status/references/common.md` first, and stop if its
+"Before you read anything about a case" section says to.
 
 Without a mode argument, pick it from the stage: 公開準備 → `prepare`, 公開済み →
 `verify`, then `credit`.

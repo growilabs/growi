@@ -11,20 +11,22 @@ handled.
 
 ## Before you read anything about a case
 
-A plugin that records or sends the conversation (memory or transcript plugins)
-would carry undisclosed content outside the advisory, and you cannot stop it
-from inside the session. If such a plugin's skills (`<plugin>:...`) are listed or
-its hook messages appear, **stop**: tell the person to start a new session with
-it disabled, for example
+The development team's own `agent-memory` plugin is an internal memory: it may
+stay enabled while you work on an undisclosed case, and its tools may be used.
+Any other plugin or server that records or sends the conversation (memory or
+transcript plugins) would carry undisclosed content outside the team, and you
+cannot stop it from inside the session. If such a plugin's skills
+(`<plugin>:...`) are listed or its hook messages appear, **stop**: tell the
+person to start a new session with it disabled, for example
 
 ```bash
 claude --settings '{"enabledPlugins":{"<plugin>@<marketplace>":false}}'
 ```
 
-and to resume that session only with the same option. A memory server that was
+and to resume that session only with the same option. Such a server that was
 registered separately keeps its tools even then: ask the person to confirm the
-session was started with the plugin disabled, and never call those tools. Do
-not use `/investigate-issue` (it writes public comments).
+session was started with it disabled, and never call those tools. Do not use
+`/investigate-issue` (it writes public comments).
 
 ## Stop and wait for a yes
 

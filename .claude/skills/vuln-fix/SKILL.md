@@ -6,9 +6,8 @@ argument-hint: <ghsa-id>
 
 # vuln-fix
 
-Read `.claude/skills/vuln-status/references/common.md` first, and stop if a
-conversation-recording plugin is active ("Before you read anything about a
-case").
+Read `.claude/skills/vuln-status/references/common.md` first, and stop if its
+"Before you read anything about a case" section says to.
 
 **Input**: an accepted advisory (stage 修正). On an outsider advisory, ask the
 person to paste its `社内メモ`.
