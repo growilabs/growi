@@ -20,9 +20,10 @@ the other values against it, and ask about any it does not settle.
 
 ## prepare (the fixed version is released)
 
-1. Ask the reporter (draft, a person sends): may we credit you, under what
-   name and affiliation — for both the publication and the staff credit. Keep
-   the answer in the status comment (on an outsider advisory, `社内メモ` too).
+1. Credit, for both the publication and the staff credit: look for an earlier
+   answer as common.md's "Credit" says. Only if there is none, ask (draft, a
+   person sends): may we credit you, under what name and affiliation. Keep the
+   answer in the status comment (on an outsider advisory, `社内メモ` too).
 2. **Advisory body** in English: Summary / Impact / Affected versions /
    Preconditions / Patches / Workarounds / Credits. Published advisories in this
    repository are the model. Keep reproduction steps out. Confirm that the
@@ -43,10 +44,11 @@ the other values against it, and ask about any it does not settle.
    the same facts. One JVN case or article may cover several advisories; list
    each one's range and fixed version separately.
 5. Record `公開予定日` and `自社記事` (the date is a human gate).
-6. No comment can be created after publication. Make sure the status comment and
-   `社内メモ` exist, so that later facts (JPCERT/CC mail, verification results)
-   can be edited into them. For a GitHub report, draft the message telling the
-   reporter the publication date, to be sent now.
+6. No comment can be created after publication. Make sure the status comment,
+   `社内メモ` and a mail comment for each correspondent exist, so that later
+   facts (mail, verification results) can be edited into them. For a GitHub
+   report, draft the message telling the reporter the publication date, to be
+   sent now.
 
 ## Publication — a person does it
 
@@ -54,11 +56,13 @@ On the agreed date:
 
 1. Confirm the fix is merged and released, and the check and review results are
    recorded (publishing deletes the temporary private fork).
-2. **Read every comment** on the advisory (ask the person to check the
+2. Confirm with the person that all mail so far is kept (common.md, "Mail").
+   Then **read every comment** on the advisory (ask the person to check the
    confidential ones on screen): none may describe something still unfixed. If
    one does, move the detail to its own draft advisory (common.md, "Sibling
    places not fixed together"), have the person delete that comment, and post it
-   again without the detail. Do not go on until none is left.
+   again without the detail; a mail comment moves there whole, leaving the
+   pointer. Do not go on until none is left.
 3. **Re-read the advisory, immediately before the button**, with `gh api`, and
    show `summary`, `description`, `vulnerabilities`, `cvss.vector_string`,
    `cwe_ids`, `cve_id` and `credits` next to the approved values: read them from
@@ -99,4 +103,4 @@ person merges); update the status comment (after a yes).
 
 Set stage 完了 only when all hold: the fix is released; JVN, article and
 advisory are public and agree; the reporter has been told; the staff credit is
-released, already listed, or declined.
+released, already listed, or declined; all mail is kept (common.md, "Mail").

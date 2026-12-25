@@ -11,8 +11,8 @@ Read `.claude/skills/vuln-status/references/common.md` first, and stop if its
 
 **This skill only prepares text and checklists.** A person sends every mail,
 logs in, and pastes into the portal. Do not send mail, or log in to or drive the
-JVN portal. Recipients and CC are in「GROWI 脆弱性対応マニュアル」; ask the person
-for the login ID.
+JVN portal. Recipients and CC are in「GROWI 脆弱性対応マニュアル」(plus the CC in
+common.md's "Mail" section); ask the person for the login ID.
 
 Runs alongside `vuln-fix`, from acceptance until publication. Without a task
 argument, read the status comment and say which task is due. With an outsider on
@@ -37,9 +37,10 @@ After a person reports an item as sent, record it (`自社製品届出`,
 the status comment on an own advisory. On an outsider one, until JVN has
 published, the numbers and everything about JPCERT/CC go only in `社内メモ`
 (write the text; the person adds it to the confidential comment); only
-`公開予定日` and the next action go in the status comment. Every mail sent or
-received and every document from the portal is kept **verbatim** under
-`## JPCERT/CC とのやりとり` (common.md, "Where things go"). After publication,
-edit an existing comment, after a yes; create none.
+`公開予定日` and the next action go in the status comment.
+
+Every mail sent or received and every document from the portal is kept as
+common.md's "Mail" section says, under `## JPCERT/CC とのやりとり`. Ask the person
+for the text of what they sent or received.
 
 Use the CVE number JPCERT/CC assigns ("CVE and JVN numbers" in common.md).

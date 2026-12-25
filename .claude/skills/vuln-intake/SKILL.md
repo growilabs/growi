@@ -27,10 +27,11 @@ person to send.
    is one (stage 却下), and draft a reply saying it is already known — without
    details of the other report. huntr reports are not handled.
    - **Older one unpublished, no outsider**: note it in `重複している報告` of its
-     status comment, and keep the new report's original text in its `社内メモ`.
+     status comment, and keep the new report on it as common.md's "Mail"
+     section says.
    - **Older one unpublished, with an outsider**: write nothing about it in the
-     status comment; the person posts the note and the original text as a
-     confidential comment.
+     status comment; the person posts the note in `社内メモ` and the report as
+     common.md's "Mail" section says, both confidential.
    - **Older one published** (no comment can be created, and some have none):
      record it on the newer advisory. A report by mail has none, so after a yes
      create a draft one (step 3), keep the report there (steps 4–5) and close
@@ -42,18 +43,18 @@ person to send.
    report claims until `vuln-triage` confirms them.
    For a GitHub private report the body *is* the original report: leave it as
    it is.
-4. **Keep the original report** verbatim under `## 報告の原文`, fenced as in
-   common.md: a regular comment you post on an own advisory, a confidential
-   comment the person posts on an outsider one, so later edits of the body lose
-   nothing. Text only, no attachments. Mail and portal documents from JPCERT/CC
-   are kept the same way, under `## JPCERT/CC とのやりとり`.
+4. **Keep the original report** verbatim under `## 報告の原文`, fenced and placed
+   as in common.md, so later edits of the body lose nothing. Text only, no
+   attachments. Later mail, and JPCERT/CC's portal documents, go into the
+   comments of common.md's "Mail" section.
 5. **Status comment**: ask who takes the case (`担当`). Fill the template (stage
    受付, date and channel, reporter, next action `受領の返信` with its deadline;
    `自社製品届出: 不要` for a JPCERT/CC case) and post it as common.md says.
 6. **Draft the acknowledgement** in the reporter's language: received, we will
    investigate, when to expect the next message. Do not confirm it as a
    vulnerability, and promise no fix date. A person sends it (regular comment
-   for GitHub reports, otherwise by the channel it came in).
+   for GitHub reports, otherwise by the channel it came in). A mail is kept as
+   common.md's "Mail" section says, once sent.
 
 ## Done when
 
