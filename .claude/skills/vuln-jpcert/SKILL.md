@@ -1,6 +1,6 @@
 ---
 name: vuln-jpcert
-description: Prepare what a person needs to send to JPCERT/CC or enter in the JVN portal for a GROWI vulnerability (product self-report mail, other mail drafts, Japanese and English summaries, draft checks). Does not send or operate the browser. Usage - /vuln-jpcert <ghsa-id> [task]
+description: Prepare what a person needs to send to JPCERT/CC or enter in the JVN portal for a GROWI vulnerability (product self-report filing and mail, other mail drafts, Japanese and English summaries, draft checks). Does not send or submit anything; can type the product self-report into the portal form when asked. Usage - /vuln-jpcert <ghsa-id> [task]
 argument-hint: <ghsa-id> [todoke | receive | result | summary | check-draft | schedule | verify]
 ---
 
@@ -9,9 +9,10 @@ argument-hint: <ghsa-id> [todoke | receive | result | summary | check-draft | sc
 Read `.claude/skills/vuln-status/references/common.md` first, and stop if its
 "Before you read anything about a case" section says to.
 
-**This skill only prepares text and checklists.** A person sends every mail,
-logs in, and pastes into the portal. Do not send mail, or log in to or drive the
-JVN portal. Recipients and CC are in「GROWI 脆弱性対応マニュアル」(plus the CC in
+**A person sends every mail and submits every portal form.** By default this
+skill only prepares text and checklists, and the person logs in and pastes. Only
+when the person asks for it, log in and fill the 自社製品届出 form in the browser
+as `references/portal-browser.md` says. Recipients and CC are in「GROWI 脆弱性対応マニュアル」(plus the CC in
 common.md's "Mail" section); ask the person for the login ID.
 
 Runs alongside `vuln-fix`, from acceptance until publication. Without a task
@@ -21,7 +22,7 @@ work recorded there is not proposed again.
 
 | Task | When | Output |
 |---|---|---|
-| `todoke` | A report received by GitHub / mail / Slack was accepted | The 自社製品届出 mail to JPCERT/CC, with every item |
+| `todoke` | A report received by GitHub / mail / Slack was accepted | The 自社製品届出 text for the portal form, and the mail that follows the filing |
 | `receive` | A notice arrives from JPCERT/CC | Run `/vuln-intake`, then `/vuln-triage` |
 | `result` | Judgement is done | Mail draft: reproduced or not, expected fix |
 | `summary` | The fixed version is decided | ステータス and サマリ, Japanese and English (registered separately) |
@@ -30,7 +31,8 @@ work recorded there is not proposed again.
 | `verify` | Publication day | Check of the JVN page: numbers, affected range, fixed version |
 
 The fields to fill, how they are sent and the checks before sending are in
-`references/manual-transport.md`.
+`references/manual-transport.md`; the browser-assisted filing is in
+`references/portal-browser.md`.
 
 After a person reports an item as sent, record it (`自社製品届出`,
 `JVN ポータル`, `JVN 番号 / CVE 番号`, `公開予定日`) and update the next action: in
