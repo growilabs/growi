@@ -6,10 +6,7 @@ import { Transform, Writable } from 'stream';
 import { pipeline } from 'stream/promises';
 import { URL } from 'url';
 
-import {
-  AuditlogEsSyncStatus,
-  AuditlogEsWritePause,
-} from '~/features/auditlog-es-sync/server';
+import { AuditlogEsSyncStatus } from '~/features/auditlog-es-sync/server';
 import type { AuditlogSuggestionField } from '~/interfaces/activity';
 import { SearchDelegatorName } from '~/interfaces/named-query';
 import type { ISearchResult, ISearchResultData } from '~/interfaces/search';
@@ -39,6 +36,21 @@ import type {
   UpdateOrInsertPagesOpts,
 } from '../interfaces/search';
 import { aggregatePipelineToIndex } from './aggregate-to-index';
+import {
+  AUDITLOG_INDEX_NAMES,
+  type AuditlogAliasAction,
+  type AuditlogIndexNames,
+  type AuditlogIndexState,
+  buildFinishActions,
+  buildNormalizeActions,
+  buildRollbackActions,
+  buildSwitchActions,
+  findUnreferencedIndices,
+  isAuditlogIndexNormalized,
+  isWritingOnlyTo,
+  readAuditlogIndexState,
+  toGenerationName,
+} from './auditlog-index-generation';
 import {
   type AuditlogSyncFields,
   createAuditlogIndex as createAuditlogIndexForClient,
@@ -118,15 +130,21 @@ const isPermanentMappingRejection = (err: unknown): boolean =>
 const isMappingConflict = (err: unknown): boolean =>
   mappingRejectionStatus(err) === 400;
 
-// A live write that was already in flight when the pause began can still land after
-// the drop and auto-create the index, so the recreate retries a few times.
-const RECREATE_AUDITLOG_INDEX_ATTEMPTS = 3;
+// Fixed, so that when several processes boot against an empty cluster only one create
+// succeeds and the aliases never end up on two indices.
+const INITIAL_AUDITLOG_GENERATION = 0;
 
-const isIndexAlreadyExists = (err: unknown): boolean =>
-  err instanceof Error &&
-  'body' in err &&
-  (err as { body?: { error?: { type?: unknown } } }).body?.error?.type ===
-    'resource_already_exists_exception';
+type IndexInfoForAdmin = {
+  indices:
+    | Awaited<
+        ReturnType<ElasticsearchClientDelegator['indices']['stats']>
+      >['indices']
+    | never[];
+  aliases:
+    | Awaited<ReturnType<ElasticsearchClientDelegator['indices']['getAlias']>>
+    | never[];
+  isNormalized: boolean;
+};
 
 class ElasticsearchDelegator
   implements SearchDelegator<Data, ESTermsKey, ESQueryTerms>
@@ -147,17 +165,22 @@ class ElasticsearchDelegator
 
   private userModel?: typeof mongoose.Model;
 
-  private readonly auditlogIndexName = 'auditlogs';
-  private readonly auditlogAliasName = 'auditlogs-alias';
+  private readonly auditlogIndexNames: AuditlogIndexNames;
 
   // Gates live writes (see bulkSyncAuditlogs): a document written before the current
   // mapping is pushed makes ES dynamically map its new fields, and that wrong type
   // cannot be corrected afterwards without a rebuild.
   private isAuditlogMappingSynced = false;
 
-  constructor(socketIoService: SocketIoService) {
+  private isRebuildingAuditlog = false;
+
+  constructor(
+    socketIoService: SocketIoService,
+    auditlogIndexNames: AuditlogIndexNames = AUDITLOG_INDEX_NAMES,
+  ) {
     this.name = SearchDelegatorName.DEFAULT;
     this.socketIoService = socketIoService;
+    this.auditlogIndexNames = auditlogIndexNames;
 
     const elasticsearchVersion = configManager.getConfig(
       'app:elasticsearchVersion',
@@ -260,9 +283,9 @@ class ElasticsearchDelegator
     await this.initClient();
     const normalizeIndices = await this.normalizeIndices();
     try {
-      await this.normalizeAuditlogIndices();
+      await this.ensureAuditlogIndex();
     } catch (err) {
-      logger.error('Failed to normalize auditlog indices', err);
+      logger.error({ err }, 'Failed to prepare the auditlog index');
     }
     if (this.isElasticsearchReindexOnBoot) {
       try {
@@ -335,17 +358,7 @@ class ElasticsearchDelegator
   private async getIndexInfoForAdmin(
     indexName: string,
     aliasName: string,
-  ): Promise<{
-    indices:
-      | Awaited<
-          ReturnType<ElasticsearchClientDelegator['indices']['stats']>
-        >['indices']
-      | never[];
-    aliases:
-      | Awaited<ReturnType<ElasticsearchClientDelegator['indices']['getAlias']>>
-      | never[];
-    isNormalized: boolean;
-  }> {
+  ): Promise<IndexInfoForAdmin> {
     const { client } = this;
 
     const tmpIndexName = `${indexName}-tmp`;
@@ -393,11 +406,19 @@ class ElasticsearchDelegator
     return this.getIndexInfoForAdmin(this.indexName, this.aliasName);
   }
 
-  async getAuditlogInfoForAdmin() {
-    return this.getIndexInfoForAdmin(
-      this.auditlogIndexName,
-      this.auditlogAliasName,
-    );
+  async getAuditlogInfoForAdmin(): Promise<IndexInfoForAdmin> {
+    const { client } = this;
+    const state = await this.readAuditlogState();
+    if (state.indices.length === 0) {
+      return { indices: [], aliases: [], isNormalized: false };
+    }
+
+    const index = [...state.indices];
+    const [{ indices }, aliases] = await Promise.all([
+      client.indices.stats({ index, metric: ['docs', 'store', 'indexing'] }),
+      client.indices.getAlias({ index }),
+    ]);
+    return { indices, aliases, isNormalized: isAuditlogIndexNormalized(state) };
   }
 
   /**
@@ -451,7 +472,7 @@ class ElasticsearchDelegator
     } finally {
       // Swallow its error so a normalization failure cannot mask the error
       // rethrown above, nor prevent FinishAddPage from being emitted below
-      // on the success path (mirrors rebuildAuditlogIndex).
+      // on the success path.
       logger.info('Normalize indices.');
       try {
         await this.normalizeIndices();
@@ -469,90 +490,75 @@ class ElasticsearchDelegator
     }
   }
 
-  async rebuildAuditlogIndex({
+  /**
+   * Fill a new generation while live writes already go to it, then move suggestions over.
+   * No write is lost: whatever reached the old generation before the switch was already
+   * in MongoDB, so the backfill, which must start after the switch, reads it.
+   */
+  async rebuildAuditlogIndex(
+    option: { shouldEmitProgress?: boolean } = {},
+  ): Promise<{ totalCount: number; count: number }> {
+    // Two backfills would write through the same alias, so one could report success for
+    // records that went to the other's index. No failure event: the admin page would
+    // take it for the running rebuild's.
+    if (this.isRebuildingAuditlog) {
+      throw new Error('The auditlog index is already being rebuilt.');
+    }
+    this.isRebuildingAuditlog = true;
+    try {
+      return await this.runAuditlogRebuild(option);
+    } finally {
+      this.isRebuildingAuditlog = false;
+    }
+  }
+
+  private async runAuditlogRebuild({
     shouldEmitProgress = false,
   }: {
     shouldEmitProgress?: boolean;
-  } = {}): Promise<{ totalCount: number; count: number }> {
-    const {
-      client,
-      auditlogIndexName: indexName,
-      auditlogAliasName: aliasName,
-    } = this;
-    const tmpIndexName = `${indexName}-tmp`;
-
-    let totalCount = 0;
-    let count = 0;
-    let isLiveWritePaused = false;
+  }): Promise<{ totalCount: number; count: number }> {
+    const newIndex = toGenerationName(this.auditlogIndexNames, Date.now());
     const socket = shouldEmitProgress
       ? this.socketIoService.getAdminSocket()
       : null;
 
+    let result: { totalCount: number; count: number };
+    let hasTouchedIndices = false;
     try {
-      // Drop any leftover tmp index, then reindex the live index into a fresh tmp.
-      // reindex is fire-and-forget (wait_for_completion:false), so tmp is a best-effort
-      // copy for read availability; the authoritative repopulation is addAllAuditlogs.
-      const isExistsTmpIndex = await client.indices.exists({
-        index: tmpIndexName,
-      });
-      if (isExistsTmpIndex) {
-        await client.indices.delete({ index: tmpIndexName });
+      // Raised up front, not on failure, so the rebuild prompt also survives a crash.
+      await AuditlogEsSyncStatus.setUnsynced(true);
+
+      hasTouchedIndices = true;
+      await this.deleteUnreferencedAuditlogIndices();
+      await this.createAuditlogIndex(newIndex);
+      await this.updateAuditlogAliases(
+        buildSwitchActions(await this.readAuditlogState(), newIndex),
+      );
+
+      result = await this.addAllAuditlogs({ shouldEmitProgress });
+
+      const filledState = await this.readAuditlogState();
+      if (!isWritingOnlyTo(filledState, newIndex)) {
+        throw new Error(
+          `The auditlog rebuild into '${newIndex}' was superseded by another index operation.`,
+        );
       }
-      await this.createAuditlogIndex(tmpIndexName);
-      await client.reindex(indexName, tmpIndexName);
-
-      // update alias
-      await client.indices.updateAliases({
-        actions: [
-          { add: { alias: aliasName, index: tmpIndexName } },
-          { remove: { alias: aliasName, index: indexName } },
-        ],
-      });
-
-      // flush index
-      // A live write between the drop and the recreate would auto-create the index
-      // with dynamic mappings, so live writes in every process wait across this span.
-      // If the recreate fails, they keep waiting until the recovery in the finally
-      // has recreated the index.
-      await AuditlogEsWritePause.pauseAndDrain();
-      isLiveWritePaused = true;
-      await this.dropAndRecreateAuditlogIndex(indexName);
-      isLiveWritePaused = false;
-      await AuditlogEsWritePause.release();
-      ({ totalCount, count } = await this.addAllAuditlogs({
-        shouldEmitProgress,
-      }));
-
-      // Swap the alias back atomically so it never resolves to nothing mid-rebuild;
-      // the now-unaliased tmp is dropped by normalizeAuditlogIndices in the finally.
-      await client.indices.updateAliases({
-        actions: [
-          { add: { alias: aliasName, index: indexName } },
-          { remove: { alias: aliasName, index: tmpIndexName } },
-        ],
-      });
+      await this.updateAuditlogAliases(
+        buildFinishActions(filledState, newIndex),
+      );
     } catch (error) {
       logger.error(
         { err: error, body: error?.meta?.body },
         "An error occurred while 'rebuildAuditlogIndex'.",
       );
-      if (socket != null) {
-        socket.emit(SocketEventName.AuditlogRebuildingFailed, {
-          error: error instanceof Error ? error.message : String(error),
-        });
+      if (hasTouchedIndices) {
+        await this.rollbackAuditlogRebuild(newIndex);
       }
+      // After the rollback: the admin page re-reads the index state once on this event.
+      socket?.emit(SocketEventName.AuditlogRebuildingFailed, {
+        error: error instanceof Error ? error.message : String(error),
+      });
       throw error;
-    } finally {
-      // Runs on both paths (cleanup after success, recovery after failure). Swallow its
-      // error so a normalization failure cannot mask the error rethrown above.
-      try {
-        await this.normalizeAuditlogIndices();
-      } catch (normalizeErr) {
-        logger.error('Failed to normalize auditlog indices', normalizeErr);
-      }
-      if (isLiveWritePaused) {
-        await AuditlogEsWritePause.release();
-      }
     }
 
     try {
@@ -562,16 +568,64 @@ class ElasticsearchDelegator
       // Non-critical: the ES rebuild itself succeeded, so still notify the client
       // below rather than leaving it stuck in a processing state.
     }
-    socket?.emit(SocketEventName.FinishAddAuditlog, { totalCount, count });
+    socket?.emit(SocketEventName.FinishAddAuditlog, result);
 
-    return { totalCount, count };
+    return result;
+  }
+
+  // Never throws, so it cannot mask the rebuild error. A state it fails to repair is
+  // reported as not normalized, and the admin can normalize it.
+  private async rollbackAuditlogRebuild(newIndex: string): Promise<void> {
+    try {
+      const actions = buildRollbackActions(
+        await this.readAuditlogState(),
+        newIndex,
+      );
+      // A switch that timed out may still be applied later, so an index this rollback did
+      // not take live writes off is left for the next rebuild to clean up.
+      if (actions.length === 0) return;
+      await this.updateAuditlogAliases(actions);
+      // The old generation may predate fields the new one was created with.
+      this.isAuditlogMappingSynced = false;
+
+      const state = await this.readAuditlogState();
+      if (findUnreferencedIndices(state).includes(newIndex)) {
+        await this.client.indices.delete({ index: newIndex });
+      }
+    } catch (err) {
+      logger.error({ err }, 'Failed to roll back the auditlog rebuild');
+    }
+  }
+
+  private readAuditlogState(): Promise<AuditlogIndexState> {
+    return readAuditlogIndexState(this.client, this.auditlogIndexNames);
+  }
+
+  private async updateAuditlogAliases(
+    actions: AuditlogAliasAction[],
+  ): Promise<void> {
+    if (actions.length === 0) return;
+    await this.client.indices.updateAliases({ actions });
+  }
+
+  private async deleteUnreferencedAuditlogIndices(): Promise<void> {
+    const index = findUnreferencedIndices(await this.readAuditlogState());
+    if (index.length === 0) return;
+    await this.client.indices.delete({ index });
+  }
+
+  private async createInitialAuditlogIndex(): Promise<void> {
+    const { write, read } = this.auditlogIndexNames;
+    await this.createAuditlogIndex(
+      toGenerationName(this.auditlogIndexNames, INITIAL_AUDITLOG_GENERATION),
+      [write, read],
+    );
   }
 
   private async normalizeIndexSet(
     indexName: string,
     aliasName: string,
     createFn: () => Promise<unknown>,
-    syncMappingFn?: () => Promise<unknown>,
   ): Promise<void> {
     const { client } = this;
     const tmpIndexName = `${indexName}-tmp`;
@@ -596,11 +650,6 @@ class ElasticsearchDelegator
     if (!isExistsAlias) {
       await client.indices.putAlias({ name: aliasName, index: indexName });
     }
-
-    // Last, so a rejected mapping update cannot leave the alias detached. An index
-    // created just above already carries the current mapping, but pushing it again
-    // is a no-op on the server and keeps the upgrade path a single code path.
-    await syncMappingFn?.();
   }
 
   async normalizeIndices(): Promise<void> {
@@ -609,13 +658,39 @@ class ElasticsearchDelegator
     );
   }
 
+  /**
+   * Boot-time preparation. Only adds what is missing: another process may be rebuilding,
+   * which looks the same as a crashed rebuild, so deleting indices or moving an assigned
+   * alias is left to normalizeAuditlogIndices and the next rebuild.
+   */
+  async ensureAuditlogIndex(): Promise<void> {
+    const state = await this.readAuditlogState();
+    const { indices, writeTargets, readTargets } = state;
+    if (indices.length === 0) {
+      await this.createInitialAuditlogIndex();
+    } else if (writeTargets.length === 0 && readTargets.length === 0) {
+      throw new Error(
+        'Auditlog indices exist but no alias points at them; normalize the auditlog index.',
+      );
+    } else if (writeTargets.length === 0 || readTargets.length === 0) {
+      await this.updateAuditlogAliases(buildNormalizeActions(state));
+    }
+    // Last, so a rejected mapping update cannot leave an alias detached.
+    await this.syncAuditlogMapping();
+  }
+
+  /** Admin-triggered repair: converge both names on one index and drop the rest. */
   async normalizeAuditlogIndices(): Promise<void> {
-    await this.normalizeIndexSet(
-      this.auditlogIndexName,
-      this.auditlogAliasName,
-      () => this.createAuditlogIndex(this.auditlogIndexName),
-      () => this.syncAuditlogMapping(),
+    await this.updateAuditlogAliases(
+      buildNormalizeActions(await this.readAuditlogState()),
     );
+    await this.deleteUnreferencedAuditlogIndices();
+    const { indices } = await this.readAuditlogState();
+    if (indices.length === 0) {
+      await this.createInitialAuditlogIndex();
+    }
+    // Last, so a rejected mapping update cannot leave an alias detached.
+    await this.syncAuditlogMapping();
   }
 
   // A permanent rejection (see isPermanentMappingRejection) cannot be fixed by retrying,
@@ -630,7 +705,7 @@ class ElasticsearchDelegator
       addedFields = await syncAuditlogMappingForClient(
         client,
         this.elasticsearchVersion,
-        this.auditlogIndexName,
+        this.auditlogIndexNames.write,
       );
     } catch (err) {
       if (isPermanentMappingRejection(err) && client === this.client) {
@@ -714,7 +789,10 @@ class ElasticsearchDelegator
         }
 
         try {
-          const bulkResponse = await bulkWrite({ body });
+          // require_alias: if the generation being filled is removed meanwhile, fail
+          // instead of auto-creating an index with dynamic mappings. Live writes cannot
+          // use it, because the write name is a concrete index until the first rebuild.
+          const bulkResponse = await bulkWrite({ body, require_alias: true });
 
           if (bulkResponse.errors) {
             const errMsg = 'addAllAuditlogs bulk indexing had errors';
@@ -772,36 +850,9 @@ class ElasticsearchDelegator
     }
   }
 
-  // An index auto-created by a stray write has dynamic mappings, so it is dropped
-  // again rather than kept; addAllAuditlogs repopulates whatever it held.
-  // The caller has already paused live writes for the first attempt.
-  private async dropAndRecreateAuditlogIndex(index: string): Promise<void> {
-    for (let attempt = 1; ; attempt++) {
-      if (attempt > 1) {
-        // Back-to-back retries could all land inside one slow write's own retries.
-        await AuditlogEsWritePause.pauseAndDrain();
-      }
-      await this.client.indices.delete({ index });
-      try {
-        await this.createAuditlogIndex(index);
-        return;
-      } catch (err) {
-        if (!isIndexAlreadyExists(err)) throw err;
-        if (attempt === RECREATE_AUDITLOG_INDEX_ATTEMPTS) {
-          // Leave no dynamically mapped index behind for the recovery normalization
-          // to adopt as the live index; it recreates the index with the current mapping.
-          await this.client.indices.delete({ index });
-          throw err;
-        }
-        logger.warn(
-          `A live write re-created '${index}' during the rebuild; dropping it again (attempt ${attempt}).`,
-        );
-      }
-    }
-  }
-
   createAuditlogIndex(
     index: string,
+    aliases: readonly string[] = [],
   ): Promise<
     Awaited<ReturnType<ElasticsearchClientDelegator['indices']['create']>>
   > {
@@ -809,6 +860,7 @@ class ElasticsearchDelegator
       this.client,
       this.elasticsearchVersion,
       index,
+      aliases,
     );
   }
 
@@ -872,7 +924,10 @@ class ElasticsearchDelegator
 
     return [
       {
-        index: { _index: this.auditlogIndexName, _id: activity._id.toString() },
+        index: {
+          _index: this.auditlogIndexNames.write,
+          _id: activity._id.toString(),
+        },
       },
       {
         ...(username != null && { username }),
@@ -1066,7 +1121,7 @@ class ElasticsearchDelegator
       isES9ClientDelegator(this.client)
     ) {
       const result = await this.client.search({
-        index: this.auditlogAliasName,
+        index: this.auditlogIndexNames.read,
         size: 0,
         query,
         aggs: { unique_values: { terms: { field, size: limit } } },
@@ -1091,7 +1146,7 @@ class ElasticsearchDelegator
     const body = [
       ...upserts.flatMap((activity) => this.prepareBodyForAuditlog(activity)),
       ...deleteIds.map((id) => ({
-        delete: { _index: this.auditlogIndexName, _id: id.toString() },
+        delete: { _index: this.auditlogIndexNames.write, _id: id.toString() },
       })),
     ];
     if (body.length === 0) return;

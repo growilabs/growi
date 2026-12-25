@@ -47,17 +47,22 @@ export const createAuditlogIndex = (
   client: ElasticsearchClientDelegator,
   elasticsearchVersion: 8 | 9,
   index: string,
+  aliases: readonly string[] = [],
 ): Promise<
   Awaited<ReturnType<ElasticsearchClientDelegator['indices']['create']>>
 > => {
+  const params = {
+    index,
+    aliases: Object.fromEntries(aliases.map((alias) => [alias, {}])),
+  };
   return runForAuditlogClient(client, elasticsearchVersion, {
     es8: async (es8Client) => {
       const { mappings } = await import('./mappings/mappings-auditlog-es8');
-      return es8Client.indices.create({ index, ...mappings });
+      return es8Client.indices.create({ ...params, ...mappings });
     },
     es9: async (es9Client) => {
       const { mappings } = await import('./mappings/mappings-auditlog-es9');
-      return es9Client.indices.create({ index, ...mappings });
+      return es9Client.indices.create({ ...params, ...mappings });
     },
   });
 };
@@ -91,7 +96,7 @@ export const findUnmappedAuditlogFields = (
  * instance Elasticsearch would dynamically map it as `text` and break the
  * `keyword` aggregations it was added for. Adding a field is a compatible
  * mapping update; changing an existing field's type is not, and Elasticsearch
- * rejects it — the boot and rebuild paths log such a failure instead of aborting.
+ * rejects it — boot and live sync log such a failure instead of aborting.
  * Documents indexed before a field was added never carry it; only a rebuild
  * backfills them, which is why the added fields are returned.
  */

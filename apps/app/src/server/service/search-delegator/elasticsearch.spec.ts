@@ -1,6 +1,7 @@
 import type { estypes } from '@elastic/elasticsearch8';
 import mongoose from 'mongoose';
 import type { Namespace } from 'socket.io';
+import type { MockInstance } from 'vitest';
 import {
   type DeepMockProxy,
   type MockProxy,
@@ -8,10 +9,7 @@ import {
   mockDeep,
 } from 'vitest-mock-extended';
 
-import {
-  AuditlogEsSyncStatus,
-  AuditlogEsWritePause,
-} from '~/features/auditlog-es-sync/server';
+import { AuditlogEsSyncStatus } from '~/features/auditlog-es-sync/server';
 import { SocketEventName } from '~/interfaces/websocket';
 import type { ESQueryTerms } from '~/server/interfaces/search';
 import type { ActivityDocument } from '~/server/models/activity';
@@ -35,7 +33,6 @@ vi.mock('./elasticsearch-client-delegator/get-client', () => ({
 
 vi.mock('~/features/auditlog-es-sync/server', () => ({
   AuditlogEsSyncStatus: { setUnsynced: vi.fn() },
-  AuditlogEsWritePause: { pauseAndDrain: vi.fn(), release: vi.fn() },
 }));
 
 export const createMockESQueryTerms = (
@@ -58,6 +55,74 @@ export const createMockESQueryTerms = (
     not_group: [],
     ...overrides,
   };
+};
+
+type AliasesByIndex = Record<string, string[]>;
+
+// Applies index and alias operations to an in-memory cluster, so tests assert the
+// resulting layout instead of the calls that produced it.
+const fakeCluster = (
+  client: DeepMockProxy<ES8ClientDelegator>,
+  initial: AliasesByIndex,
+) => {
+  let layout: AliasesByIndex = { ...initial };
+  const { indices } = client;
+  const drop = (names: string[]) => {
+    layout = Object.fromEntries(
+      Object.entries(layout).filter(([index]) => !names.includes(index)),
+    );
+  };
+
+  indices.getAlias.mockImplementation(async () =>
+    Object.fromEntries(
+      Object.entries(layout).map(([index, aliases]) => [
+        index,
+        { aliases: Object.fromEntries(aliases.map((a) => [a, {}])) },
+      ]),
+    ),
+  );
+  indices.create.mockImplementation(async ({ index, aliases }) => {
+    layout = { ...layout, [index]: Object.keys(aliases ?? {}) };
+    return mock<estypes.IndicesCreateResponse>();
+  });
+  indices.delete.mockImplementation(async ({ index }) => {
+    drop([index].flat());
+    return mock<estypes.IndicesDeleteResponse>();
+  });
+  indices.updateAliases.mockImplementation(async ({ actions = [] }) => {
+    // All or nothing, like Elasticsearch.
+    let next = layout;
+    const aliasesOf = (index: string): string[] => {
+      if (next[index] == null) throw new Error(`no such index [${index}]`);
+      return next[index];
+    };
+    for (const { add, remove, remove_index: removeIndex } of actions) {
+      if (add?.index != null && add.alias != null) {
+        next = { ...next, [add.index]: [...aliasesOf(add.index), add.alias] };
+      }
+      if (remove?.index != null && remove.alias != null) {
+        const { index, alias } = remove;
+        const aliases = aliasesOf(index);
+        if (remove.must_exist && !aliases.includes(alias.toString())) {
+          throw new Error(`aliases [${alias}] missing`);
+        }
+        next = { ...next, [index]: aliases.filter((a) => a !== alias) };
+      }
+      if (removeIndex?.index != null) {
+        aliasesOf(removeIndex.index);
+        next = Object.fromEntries(
+          Object.entries(next).filter(([index]) => index !== removeIndex.index),
+        );
+      }
+    }
+    layout = next;
+    return mock<estypes.IndicesUpdateAliasesResponse>();
+  });
+  indices.stats.mockResolvedValue(
+    mock<estypes.IndicesStatsResponse>({ indices: {} }),
+  );
+
+  return { getLayout: () => layout };
 };
 
 describe('ElasticsearchDelegator', () => {
@@ -510,119 +575,52 @@ describe('ElasticsearchDelegator', () => {
     });
   });
 
-  describe('normalizeAuditlogIndices()', () => {
+  describe.each([
+    'ensureAuditlogIndex',
+    'normalizeAuditlogIndices',
+  ] as const)('%s()', (method) => {
     let mockES8Client: DeepMockProxy<ES8ClientDelegator>;
-
-    // Resolve existence per index name so assertions don't depend on probe order.
-    const givenIndexState = (state: {
-      tmpExists: boolean;
-      indexExists: boolean;
-      aliasExists: boolean;
-    }) => {
-      mockES8Client.indices.exists.mockImplementation((params) =>
-        Promise.resolve(
-          params.index === 'auditlogs-tmp'
-            ? state.tmpExists
-            : state.indexExists,
-        ),
-      );
-      mockES8Client.indices.existsAlias.mockResolvedValue(state.aliasExists);
-    };
 
     beforeEach(() => {
       mockES8Client = mockDeep<ES8ClientDelegator>({ delegatorVersion: 8 });
       injectClient(delegator, mockES8Client);
     });
 
-    it('deletes the leftover tmp index when it exists', async () => {
-      givenIndexState({
-        tmpExists: true,
-        indexExists: true,
-        aliasExists: true,
-      });
+    it.each<[string, AliasesByIndex, AliasesByIndex]>([
+      [
+        'creates the first generation with both aliases on an empty cluster',
+        {},
+        { 'auditlogs-0': ['auditlogs', 'auditlogs-alias'] },
+      ],
+      [
+        'keeps the legacy layout as it is',
+        { auditlogs: ['auditlogs-alias'] },
+        { auditlogs: ['auditlogs-alias'] },
+      ],
+      [
+        'attaches a missing read alias',
+        { auditlogs: [] },
+        { auditlogs: ['auditlogs-alias'] },
+      ],
+      [
+        'attaches a missing write alias',
+        { 'auditlogs-1': ['auditlogs-alias'] },
+        { 'auditlogs-1': ['auditlogs-alias', 'auditlogs'] },
+      ],
+    ])('%s', async (_name, initial, expected) => {
+      const cluster = fakeCluster(mockES8Client, initial);
 
-      await delegator.normalizeAuditlogIndices();
+      await delegator[method]();
 
-      expect(mockES8Client.indices.delete).toHaveBeenCalledWith({
-        index: 'auditlogs-tmp',
-      });
+      expect(cluster.getLayout()).toEqual(expected);
     });
 
-    it('leaves the tmp index alone when it does not exist', async () => {
-      givenIndexState({
-        tmpExists: false,
-        indexExists: true,
-        aliasExists: true,
-      });
-
-      await delegator.normalizeAuditlogIndices();
-
-      expect(mockES8Client.indices.delete).not.toHaveBeenCalled();
-    });
-
-    it('creates the main index when it is missing', async () => {
-      givenIndexState({
-        tmpExists: false,
-        indexExists: false,
-        aliasExists: true,
-      });
-
-      await delegator.normalizeAuditlogIndices();
-
-      expect(mockES8Client.indices.create).toHaveBeenCalledWith(
-        expect.objectContaining({ index: 'auditlogs' }),
-      );
-    });
-
-    it('does not create the main index when it already exists', async () => {
-      givenIndexState({
-        tmpExists: false,
-        indexExists: true,
-        aliasExists: true,
-      });
-
-      await delegator.normalizeAuditlogIndices();
-
-      expect(mockES8Client.indices.create).not.toHaveBeenCalled();
-    });
-
-    it('adds the alias when it is missing', async () => {
-      givenIndexState({
-        tmpExists: false,
-        indexExists: true,
-        aliasExists: false,
-      });
-
-      await delegator.normalizeAuditlogIndices();
-
-      expect(mockES8Client.indices.putAlias).toHaveBeenCalledWith({
-        name: 'auditlogs-alias',
-        index: 'auditlogs',
-      });
-    });
-
-    it('does not touch the alias when it already exists', async () => {
-      givenIndexState({
-        tmpExists: false,
-        indexExists: true,
-        aliasExists: true,
-      });
-
-      await delegator.normalizeAuditlogIndices();
-
-      expect(mockES8Client.indices.putAlias).not.toHaveBeenCalled();
-    });
-
-    // The auditlog index is created once and never re-created, so this is the only
-    // path by which a mapping added after the index existed reaches an upgraded instance.
+    // This is the only path by which a field added to the mapping reaches an upgraded
+    // instance that has not been rebuilt.
     it('pushes the current mapping onto the index', async () => {
-      givenIndexState({
-        tmpExists: false,
-        indexExists: true,
-        aliasExists: true,
-      });
+      fakeCluster(mockES8Client, { auditlogs: ['auditlogs-alias'] });
 
-      await delegator.normalizeAuditlogIndices();
+      await delegator[method]();
 
       expect(mockES8Client.indices.putMapping).toHaveBeenCalledWith({
         index: 'auditlogs',
@@ -634,22 +632,15 @@ describe('ElasticsearchDelegator', () => {
     });
 
     it('attaches the alias even when the mapping update is rejected', async () => {
-      givenIndexState({
-        tmpExists: false,
-        indexExists: true,
-        aliasExists: false,
-      });
+      const cluster = fakeCluster(mockES8Client, { auditlogs: [] });
       mockES8Client.indices.putMapping.mockRejectedValue(
         new Error('illegal_argument_exception'),
       );
 
-      await expect(delegator.normalizeAuditlogIndices()).rejects.toThrow(
+      await expect(delegator[method]()).rejects.toThrow(
         'illegal_argument_exception',
       );
-      expect(mockES8Client.indices.putAlias).toHaveBeenCalledWith({
-        name: 'auditlogs-alias',
-        index: 'auditlogs',
-      });
+      expect(cluster.getLayout()).toEqual({ auditlogs: ['auditlogs-alias'] });
     });
 
     describe('when the existing index predates a mapped field', () => {
@@ -662,11 +653,7 @@ describe('ElasticsearchDelegator', () => {
       };
 
       beforeEach(() => {
-        givenIndexState({
-          tmpExists: false,
-          indexExists: true,
-          aliasExists: true,
-        });
+        fakeCluster(mockES8Client, { auditlogs: ['auditlogs-alias'] });
       });
 
       // Documents indexed before the field existed never carry it, so only a
@@ -674,7 +661,7 @@ describe('ElasticsearchDelegator', () => {
       it('flags the auditlog index as needing a rebuild', async () => {
         givenExistingProperties({ username: { type: 'keyword' } });
 
-        await delegator.normalizeAuditlogIndices();
+        await delegator[method]();
 
         expect(AuditlogEsSyncStatus.setUnsynced).toHaveBeenCalledWith(true);
       });
@@ -685,7 +672,7 @@ describe('ElasticsearchDelegator', () => {
           endpoint: { type: 'keyword' },
         });
 
-        await delegator.normalizeAuditlogIndices();
+        await delegator[method]();
 
         expect(AuditlogEsSyncStatus.setUnsynced).not.toHaveBeenCalled();
       });
@@ -696,357 +683,426 @@ describe('ElasticsearchDelegator', () => {
           new Error('prisma unavailable'),
         );
 
-        await expect(
-          delegator.normalizeAuditlogIndices(),
-        ).resolves.toBeUndefined();
+        await expect(delegator[method]()).resolves.toBeUndefined();
         expect(mockES8Client.indices.putMapping).toHaveBeenCalled();
+      });
+    });
+  });
+
+  describe('auditlog index layouts that boot and admin normalization treat differently', () => {
+    let mockES8Client: DeepMockProxy<ES8ClientDelegator>;
+
+    beforeEach(() => {
+      mockES8Client = mockDeep<ES8ClientDelegator>({ delegatorVersion: 8 });
+      injectClient(delegator, mockES8Client);
+    });
+
+    const SPLIT: AliasesByIndex = {
+      'auditlogs-1': ['auditlogs-alias'],
+      'auditlogs-2': ['auditlogs'],
+    };
+
+    // Another process may be in the middle of this rebuild.
+    it('leaves aliases on different generations alone at boot', async () => {
+      const cluster = fakeCluster(mockES8Client, SPLIT);
+
+      await delegator.ensureAuditlogIndex();
+
+      expect(cluster.getLayout()).toEqual(SPLIT);
+    });
+
+    it('converges on the generation serving suggestions when an admin normalizes', async () => {
+      const cluster = fakeCluster(mockES8Client, SPLIT);
+
+      await delegator.normalizeAuditlogIndices();
+
+      expect(cluster.getLayout()).toEqual({
+        'auditlogs-1': ['auditlogs-alias', 'auditlogs'],
+      });
+    });
+
+    it('drops a tmp index left by an older version only when an admin normalizes', async () => {
+      const leftover = { auditlogs: [], 'auditlogs-tmp': ['auditlogs-alias'] };
+      const cluster = fakeCluster(mockES8Client, leftover);
+
+      await delegator.ensureAuditlogIndex();
+      expect(cluster.getLayout()).toEqual(leftover);
+
+      await delegator.normalizeAuditlogIndices();
+      expect(cluster.getLayout()).toEqual({ auditlogs: ['auditlogs-alias'] });
+    });
+
+    it('replaces generations without any alias only when an admin normalizes', async () => {
+      const cluster = fakeCluster(mockES8Client, { 'auditlogs-0': [] });
+
+      await expect(delegator.ensureAuditlogIndex()).rejects.toThrow();
+      expect(cluster.getLayout()).toEqual({ 'auditlogs-0': [] });
+
+      await delegator.normalizeAuditlogIndices();
+      expect(cluster.getLayout()).toEqual({
+        'auditlogs-0': ['auditlogs', 'auditlogs-alias'],
       });
     });
   });
 
   describe('rebuildAuditlogIndex()', () => {
     let mockES8Client: DeepMockProxy<ES8ClientDelegator>;
-    let addAllAuditlogsSpy: ReturnType<typeof vi.spyOn>;
+    let mockAdminSocket: MockProxy<Namespace>;
+    let addAllAuditlogsSpy: MockInstance<
+      ElasticsearchDelegator['addAllAuditlogs']
+    >;
+
+    const OLD = 'auditlogs-1';
+    const BOTH = ['auditlogs', 'auditlogs-alias'];
+
+    const newGenerationIn = (layout: AliasesByIndex): string | undefined =>
+      Object.keys(layout).find((index) => /^auditlogs-\d{13}$/.test(index));
 
     beforeEach(() => {
       mockES8Client = mockDeep<ES8ClientDelegator>({ delegatorVersion: 8 });
       injectClient(delegator, mockES8Client);
-      // Explicit defaults so tests don't rely on mockDeep returning undefined for unstubbed async calls.
-      mockES8Client.indices.exists.mockResolvedValue(false);
-      mockES8Client.indices.existsAlias.mockResolvedValue(false);
-      // addAllAuditlogs streams from MongoDB, so it cannot run in a unit test — stub it.
-      // normalizeAuditlogIndices runs for real (the ES client is mocked) so the resulting
-      // index state stays observable rather than being asserted through a spy.
+      mockAdminSocket = mock<Namespace>();
+      mockSocketIo.getAdminSocket.mockReturnValue(mockAdminSocket);
+      vi.mocked(AuditlogEsSyncStatus.setUnsynced).mockResolvedValue();
+      // addAllAuditlogs streams from MongoDB, so it cannot run in a unit test.
       addAllAuditlogsSpy = vi
         .spyOn(delegator, 'addAllAuditlogs')
-        .mockResolvedValue({ totalCount: 0, count: 0 });
+        .mockResolvedValue({ totalCount: 100, count: 100 });
     });
 
-    it('reindexes into the tmp index before dropping the live index', async () => {
+    it.each<[string, AliasesByIndex]>([
+      ['the current layout', { [OLD]: BOTH }],
+      ['the legacy layout', { auditlogs: ['auditlogs-alias'] }],
+      ['an empty cluster', {}],
+      [
+        'a rebuild that crashed midway',
+        {
+          [OLD]: ['auditlogs-alias'],
+          'auditlogs-2': ['auditlogs'],
+          'auditlogs-tmp': [],
+        },
+      ],
+    ])('ends with both names on one new generation, from %s', async (_name, initial) => {
+      const cluster = fakeCluster(mockES8Client, initial);
+
       await delegator.rebuildAuditlogIndex();
 
-      // The reindex must be issued before the live index is dropped. Ordering only:
-      // reindex is fire-and-forget, so tmp is best-effort; the source of truth on
-      // repopulation is addAllAuditlogs (MongoDB), not this copy.
-      expect(mockES8Client.reindex.mock.invocationCallOrder[0]).toBeLessThan(
-        mockES8Client.indices.delete.mock.invocationCallOrder[0],
+      const layout = cluster.getLayout();
+      const created = newGenerationIn(layout);
+      expect(Object.keys(layout)).toEqual([created]);
+      expect(Object.values(layout)[0].toSorted()).toEqual(BOTH);
+    });
+
+    // The backfill has to start after live writes moved, or a write landing in between
+    // would be in neither the old snapshot nor the new generation.
+    it('backfills once live writes go to the new generation, while suggestions stay on the old one', async () => {
+      const cluster = fakeCluster(mockES8Client, { [OLD]: BOTH });
+      let layoutAtBackfill: AliasesByIndex = {};
+      addAllAuditlogsSpy.mockImplementation(async () => {
+        layoutAtBackfill = cluster.getLayout();
+        return { totalCount: 0, count: 0 };
+      });
+
+      await delegator.rebuildAuditlogIndex();
+
+      const created = newGenerationIn(layoutAtBackfill);
+      expect(layoutAtBackfill).toEqual({
+        [OLD]: ['auditlogs-alias'],
+        [created ?? '']: ['auditlogs'],
+      });
+    });
+
+    it('raises the unsynced flag before touching any index and clears it on success', async () => {
+      const cluster = fakeCluster(mockES8Client, { [OLD]: BOTH });
+      const flagChanges: { value: boolean; indices: string[] }[] = [];
+      vi.mocked(AuditlogEsSyncStatus.setUnsynced).mockImplementation(
+        async (value) => {
+          flagChanges.push({
+            value,
+            indices: Object.keys(cluster.getLayout()),
+          });
+        },
+      );
+
+      await delegator.rebuildAuditlogIndex();
+
+      const created = newGenerationIn(cluster.getLayout());
+      expect(flagChanges).toEqual([
+        { value: true, indices: [OLD] },
+        { value: false, indices: [created] },
+      ]);
+    });
+
+    it('fails without touching the indices when the unsynced flag cannot be raised', async () => {
+      const cluster = fakeCluster(mockES8Client, {
+        [OLD]: BOTH,
+        'auditlogs-2': [],
+      });
+      vi.mocked(AuditlogEsSyncStatus.setUnsynced).mockRejectedValue(
+        new Error('db unavailable'),
+      );
+
+      await expect(
+        delegator.rebuildAuditlogIndex({ shouldEmitProgress: true }),
+      ).rejects.toThrow('db unavailable');
+
+      expect(cluster.getLayout()).toEqual({ [OLD]: BOTH, 'auditlogs-2': [] });
+      expect(mockAdminSocket.emit).toHaveBeenCalledWith(
+        SocketEventName.AuditlogRebuildingFailed,
+        { error: 'db unavailable' },
       );
     });
 
-    it('recreates and repopulates the live index', async () => {
-      await delegator.rebuildAuditlogIndex();
-
-      expect(mockES8Client.indices.create).toHaveBeenCalledWith(
-        expect.objectContaining({ index: 'auditlogs' }),
-      );
-      expect(addAllAuditlogsSpy).toHaveBeenCalledWith({
-        shouldEmitProgress: false,
-      });
-    });
-
-    it('swaps the alias onto the tmp index while the live index is rebuilt', async () => {
-      await delegator.rebuildAuditlogIndex();
-
-      // Must happen before the live index is dropped, or the alias would dangle.
-      expect(mockES8Client.indices.updateAliases).toHaveBeenNthCalledWith(1, {
-        actions: [
-          { add: { alias: 'auditlogs-alias', index: 'auditlogs-tmp' } },
-          { remove: { alias: 'auditlogs-alias', index: 'auditlogs' } },
-        ],
-      });
-      expect(
-        mockES8Client.indices.updateAliases.mock.invocationCallOrder[0],
-      ).toBeLessThan(mockES8Client.indices.delete.mock.invocationCallOrder[0]);
-    });
-
-    it('restores the alias onto the live index after a successful rebuild', async () => {
-      await delegator.rebuildAuditlogIndex();
-
-      // The mid-rebuild swap leaves the alias on tmp; the rebuild must atomically swap
-      // it back onto the live index so the alias never resolves to nothing —
-      // and only after the live index has been repopulated.
-      expect(mockES8Client.indices.updateAliases).toHaveBeenNthCalledWith(2, {
-        actions: [
-          { add: { alias: 'auditlogs-alias', index: 'auditlogs' } },
-          { remove: { alias: 'auditlogs-alias', index: 'auditlogs-tmp' } },
-        ],
-      });
-      expect(
-        mockES8Client.indices.updateAliases.mock.invocationCallOrder[1],
-      ).toBeGreaterThan(addAllAuditlogsSpy.mock.invocationCallOrder[0]);
-    });
-
-    // A live write landing between the drop and the recreate would auto-create the
-    // index with dynamic mappings and make the recreate fail.
-    describe('pausing live writes', () => {
-      const callOrderFor = (
-        fn: { mock: { calls: unknown[][]; invocationCallOrder: number[] } },
-        index: string,
-      ): number => {
-        const i = fn.mock.calls.findIndex(
-          ([params]) => (params as { index?: string })?.index === index,
-        );
-        return fn.mock.invocationCallOrder[i];
-      };
-
-      // Fails the first `times` creates of the live index; other creates succeed.
-      const failLiveIndexCreate = (
-        makeError: () => Error,
-        times = Number.POSITIVE_INFINITY,
-      ): void => {
-        let failed = 0;
-        mockES8Client.indices.create.mockImplementation((params) =>
-          params.index === 'auditlogs' && failed++ < times
-            ? Promise.reject(makeError())
-            : Promise.resolve(
-                mock<
-                  Awaited<ReturnType<typeof mockES8Client.indices.create>>
-                >(),
-              ),
-        );
-      };
-
-      // The drain wait cannot bound a slow in-flight bulk, so a stray write may still
-      // auto-create the index after the drop.
-      const RECREATE_ATTEMPTS = 3;
-
-      const alreadyExistsError = (): Error =>
-        Object.assign(new Error('resource_already_exists_exception'), {
-          statusCode: 400,
-          body: { error: { type: 'resource_already_exists_exception' } },
-        });
-
-      it('pauses live writes before dropping the live index and releases them once it is recreated', async () => {
-        await delegator.rebuildAuditlogIndex();
-
-        expect(
-          vi.mocked(AuditlogEsWritePause.pauseAndDrain).mock
-            .invocationCallOrder[0],
-        ).toBeLessThan(callOrderFor(mockES8Client.indices.delete, 'auditlogs'));
-        expect(
-          vi.mocked(AuditlogEsWritePause.release).mock.invocationCallOrder[0],
-        ).toBeGreaterThan(
-          callOrderFor(mockES8Client.indices.create, 'auditlogs'),
-        );
-      });
-
-      it('releases live writes when recreating the live index fails', async () => {
-        failLiveIndexCreate(() => new Error('create failed'));
-
-        await expect(delegator.rebuildAuditlogIndex()).rejects.toThrow(
-          'create failed',
-        );
-        expect(AuditlogEsWritePause.release).toHaveBeenCalledOnce();
-      });
-
-      it('drops and recreates the live index again when a stray write auto-created it after the drop', async () => {
-        failLiveIndexCreate(alreadyExistsError, 1);
-
-        await expect(delegator.rebuildAuditlogIndex()).resolves.toEqual({
-          totalCount: 0,
-          count: 0,
-        });
-
-        const liveDeletes = mockES8Client.indices.delete.mock.calls.filter(
-          ([params]) => params.index === 'auditlogs',
-        );
-        expect(liveDeletes).toHaveLength(2);
-        expect(addAllAuditlogsSpy).toHaveBeenCalledOnce();
-      });
-
-      it('waits for in-flight writes to drain again before re-dropping the live index', async () => {
-        failLiveIndexCreate(alreadyExistsError, 1);
-
-        await delegator.rebuildAuditlogIndex();
-
-        const pauseCalls = vi.mocked(AuditlogEsWritePause.pauseAndDrain).mock
-          .invocationCallOrder;
-        const liveDeleteOrders =
-          mockES8Client.indices.delete.mock.calls.flatMap(([params], i) =>
-            params.index === 'auditlogs'
-              ? [mockES8Client.indices.delete.mock.invocationCallOrder[i]]
-              : [],
-          );
-        expect(pauseCalls).toHaveLength(2);
-        expect(pauseCalls[1]).toBeGreaterThan(liveDeleteOrders[0]);
-        expect(pauseCalls[1]).toBeLessThan(liveDeleteOrders[1]);
-      });
-
-      it('gives up when stray writes keep re-creating the live index', async () => {
-        failLiveIndexCreate(alreadyExistsError);
-
-        await expect(delegator.rebuildAuditlogIndex()).rejects.toThrow(
-          'resource_already_exists_exception',
-        );
-        expect(addAllAuditlogsSpy).not.toHaveBeenCalled();
-        expect(AuditlogEsWritePause.release).toHaveBeenCalledOnce();
-      });
-
-      // Released earlier, a live write would auto-create the dropped index with dynamic
-      // mappings before the recovery recreates it, and the recovery would adopt it.
-      it('keeps live writes paused until the live index is recreated after giving up', async () => {
-        failLiveIndexCreate(alreadyExistsError, RECREATE_ATTEMPTS);
-
-        await expect(delegator.rebuildAuditlogIndex()).rejects.toThrow(
-          'resource_already_exists_exception',
-        );
-
-        const recoveryCreate = mockES8Client.indices.create.mock.calls.flatMap(
-          ([params], i) =>
-            params.index === 'auditlogs'
-              ? [mockES8Client.indices.create.mock.invocationCallOrder[i]]
-              : [],
-        )[RECREATE_ATTEMPTS];
-        expect(recoveryCreate).toBeDefined();
-        expect(AuditlogEsWritePause.release).toHaveBeenCalledOnce();
-        expect(
-          vi.mocked(AuditlogEsWritePause.release).mock.invocationCallOrder[0],
-        ).toBeGreaterThan(recoveryCreate);
-      });
-
-      // Otherwise the dynamically mapped index would stay as the live index, and the
-      // recovery normalization would point the alias at it instead of recreating it.
-      it('drops the stray index again when it gives up', async () => {
-        failLiveIndexCreate(alreadyExistsError);
-
-        await expect(delegator.rebuildAuditlogIndex()).rejects.toThrow(
-          'resource_already_exists_exception',
-        );
-
-        const liveCallOrders = (fn: {
-          mock: {
-            calls: [{ index?: unknown }, ...unknown[]][];
-            invocationCallOrder: number[];
-          };
-        }): number[] =>
-          fn.mock.calls.flatMap(([params], i) =>
-            params.index === 'auditlogs'
-              ? [fn.mock.invocationCallOrder[i]]
-              : [],
-          );
-        const [
-          ,
-          ,
-          lastAttemptCreate,
-          recoveryCreate = Number.POSITIVE_INFINITY,
-        ] = liveCallOrders(mockES8Client.indices.create);
-        expect(
-          liveCallOrders(mockES8Client.indices.delete).some(
-            (order) => order > lastAttemptCreate && order < recoveryCreate,
-          ),
-        ).toBe(true);
-      });
-    });
-
-    it('deletes a leftover tmp index before reindexing', async () => {
-      mockES8Client.indices.exists.mockResolvedValue(true);
-
-      await delegator.rebuildAuditlogIndex();
-
-      expect(mockES8Client.indices.delete).toHaveBeenCalledWith({
-        index: 'auditlogs-tmp',
-      });
-      expect(
-        mockES8Client.indices.delete.mock.invocationCallOrder[0],
-      ).toBeLessThan(mockES8Client.reindex.mock.invocationCallOrder[0]);
-    });
-
-    it('does not delete a tmp index when none is leftover', async () => {
-      mockES8Client.indices.exists.mockResolvedValue(false);
-
-      await delegator.rebuildAuditlogIndex();
-
-      expect(mockES8Client.indices.delete).not.toHaveBeenCalledWith({
-        index: 'auditlogs-tmp',
-      });
-    });
-
-    it('restores the indices and rethrows when a rebuild step fails', async () => {
-      mockES8Client.reindex.mockRejectedValue(new Error('reindex failed'));
-
-      await expect(delegator.rebuildAuditlogIndex()).rejects.toThrow(
-        'reindex failed',
-      );
-      // Recovery still runs in `finally`: the alias is restored onto the live index.
-      expect(mockES8Client.indices.putAlias).toHaveBeenCalledWith({
-        name: 'auditlogs-alias',
-        index: 'auditlogs',
-      });
-    });
-
-    it('rethrows the original rebuild error even when normalization fails', async () => {
-      mockES8Client.reindex.mockRejectedValue(new Error('reindex failed'));
-      // putAlias is only reached from normalizeAuditlogIndices (the finally), not the
-      // try block, so failing it isolates a normalization failure during recovery.
-      mockES8Client.indices.putAlias.mockRejectedValue(
-        new Error('normalize failed'),
-      );
-
-      await expect(delegator.rebuildAuditlogIndex()).rejects.toThrow(
-        'reindex failed',
-      );
-    });
-
-    describe('with shouldEmitProgress: true', () => {
-      let mockAdminSocket: MockProxy<Namespace>;
-
+    describe('when the backfill fails', () => {
       beforeEach(() => {
-        mockAdminSocket = mock<Namespace>();
-        mockSocketIo.getAdminSocket.mockReturnValue(mockAdminSocket);
-        vi.mocked(AuditlogEsSyncStatus.setUnsynced).mockResolvedValue();
+        addAllAuditlogsSpy.mockRejectedValue(new Error('backfill failed'));
       });
 
-      it('clears the unsynced flag and emits FinishAddAuditlog on success', async () => {
-        addAllAuditlogsSpy.mockResolvedValue({ totalCount: 100, count: 100 });
+      it('returns to the old generation and keeps the unsynced flag', async () => {
+        const cluster = fakeCluster(mockES8Client, { [OLD]: BOTH });
 
-        const result = await delegator.rebuildAuditlogIndex({
-          shouldEmitProgress: true,
+        await expect(delegator.rebuildAuditlogIndex()).rejects.toThrow(
+          'backfill failed',
+        );
+
+        expect(Object.keys(cluster.getLayout())).toEqual([OLD]);
+        expect(cluster.getLayout()[OLD].toSorted()).toEqual(BOTH);
+        expect(AuditlogEsSyncStatus.setUnsynced).toHaveBeenLastCalledWith(true);
+      });
+
+      // The index being written to must never be removed by the request that moves the
+      // alias off it: Elasticsearch can fail writes in flight.
+      it('deletes the new generation only after live writes have left it', async () => {
+        const cluster = fakeCluster(mockES8Client, { [OLD]: BOTH });
+        const aliasesWhenDeleted: string[][] = [];
+        const applyDelete =
+          mockES8Client.indices.delete.getMockImplementation();
+        mockES8Client.indices.delete.mockImplementation(async (params) => {
+          aliasesWhenDeleted.push(
+            ...[params.index].flat().map((index) => cluster.getLayout()[index]),
+          );
+          return (
+            (await applyDelete?.(params)) ??
+            mock<estypes.IndicesDeleteResponse>()
+          );
         });
 
-        expect(result).toEqual({ totalCount: 100, count: 100 });
-        expect(AuditlogEsSyncStatus.setUnsynced).toHaveBeenCalledWith(false);
-        expect(mockAdminSocket.emit).toHaveBeenCalledWith(
-          SocketEventName.FinishAddAuditlog,
-          { totalCount: 100, count: 100 },
-        );
+        await expect(delegator.rebuildAuditlogIndex()).rejects.toThrow();
+
+        expect(aliasesWhenDeleted).toEqual([[]]);
       });
 
-      it('still emits FinishAddAuditlog when clearing the unsynced flag fails', async () => {
-        addAllAuditlogsSpy.mockResolvedValue({ totalCount: 100, count: 100 });
-        vi.mocked(AuditlogEsSyncStatus.setUnsynced).mockRejectedValue(
-          new Error('db unavailable'),
-        );
-
-        const result = await delegator.rebuildAuditlogIndex({
-          shouldEmitProgress: true,
+      it('keeps the new generation usable when a legacy migration left nothing to return to', async () => {
+        const cluster = fakeCluster(mockES8Client, {
+          auditlogs: ['auditlogs-alias'],
         });
 
-        // The ES rebuild itself succeeded, so the client should not be left stuck
-        // in a processing state just because the unrelated flag write failed.
-        expect(result).toEqual({ totalCount: 100, count: 100 });
-        expect(mockAdminSocket.emit).toHaveBeenCalledWith(
-          SocketEventName.FinishAddAuditlog,
-          { totalCount: 100, count: 100 },
+        await expect(delegator.rebuildAuditlogIndex()).rejects.toThrow(
+          'backfill failed',
         );
+
+        expect(Object.values(cluster.getLayout())).toEqual([BOTH]);
+        expect(AuditlogEsSyncStatus.setUnsynced).toHaveBeenLastCalledWith(true);
       });
 
-      it('emits AuditlogRebuildingFailed and not FinishAddAuditlog on failure', async () => {
-        mockES8Client.reindex.mockRejectedValue(new Error('reindex failed'));
+      // The admin page re-reads the index state once on this event, and a split layout
+      // would leave its rebuild button disabled.
+      it('emits AuditlogRebuildingFailed only after the rollback', async () => {
+        fakeCluster(mockES8Client, { [OLD]: BOTH });
+        let normalizedAtEvent: Promise<boolean> | undefined;
+        mockAdminSocket.emit.mockImplementation((event) => {
+          if (event === SocketEventName.AuditlogRebuildingFailed) {
+            normalizedAtEvent = delegator
+              .getAuditlogInfoForAdmin()
+              .then((info) => info.isNormalized);
+          }
+          return true;
+        });
 
         await expect(
           delegator.rebuildAuditlogIndex({ shouldEmitProgress: true }),
-        ).rejects.toThrow('reindex failed');
+        ).rejects.toThrow('backfill failed');
 
-        expect(mockAdminSocket.emit).toHaveBeenCalledWith(
-          SocketEventName.AuditlogRebuildingFailed,
-          { error: 'reindex failed' },
-        );
+        await expect(normalizedAtEvent).resolves.toBe(true);
         expect(mockAdminSocket.emit).not.toHaveBeenCalledWith(
           SocketEventName.FinishAddAuditlog,
           expect.anything(),
         );
-        expect(AuditlogEsSyncStatus.setUnsynced).not.toHaveBeenCalled();
       });
+
+      // The old generation may lack fields that the new one was created with.
+      it('pushes the mapping again before the next live write', async () => {
+        fakeCluster(mockES8Client, { [OLD]: BOTH });
+        mockES8Client.bulk.mockResolvedValue({
+          errors: false,
+          items: [],
+          took: 0,
+        });
+        await delegator.ensureAuditlogIndex();
+        await expect(delegator.rebuildAuditlogIndex()).rejects.toThrow();
+        mockES8Client.indices.putMapping.mockClear();
+
+        await delegator.bulkSyncAuditlogs([], [new mongoose.Types.ObjectId()]);
+
+        expect(mockES8Client.indices.putMapping).toHaveBeenCalled();
+      });
+
+      it('rethrows the original error even when the rollback fails', async () => {
+        fakeCluster(mockES8Client, { [OLD]: BOTH });
+        addAllAuditlogsSpy.mockImplementation(async () => {
+          mockES8Client.indices.updateAliases.mockRejectedValue(
+            new Error('rollback failed'),
+          );
+          throw new Error('backfill failed');
+        });
+
+        await expect(delegator.rebuildAuditlogIndex()).rejects.toThrow(
+          'backfill failed',
+        );
+      });
+    });
+
+    // Elasticsearch may still apply a request that timed out on the client.
+    it('keeps the new generation when a timed-out switch could still be applied', async () => {
+      const cluster = fakeCluster(mockES8Client, { [OLD]: BOTH });
+      const applySwitch =
+        mockES8Client.indices.updateAliases.getMockImplementation();
+      let applyLate: (() => unknown) | undefined;
+      mockES8Client.indices.updateAliases.mockImplementationOnce(
+        async (params) => {
+          applyLate = () => applySwitch?.(params);
+          throw new Error('Request timed out');
+        },
+      );
+
+      await expect(delegator.rebuildAuditlogIndex()).rejects.toThrow(
+        'Request timed out',
+      );
+      await applyLate?.();
+
+      const writeTargets = Object.values(cluster.getLayout()).filter(
+        (aliases) => aliases.includes('auditlogs'),
+      );
+      expect(writeTargets).toHaveLength(1);
+      expect(AuditlogEsSyncStatus.setUnsynced).not.toHaveBeenCalledWith(false);
+    });
+
+    it('fails and keeps the flag when live writes are moved away just before it finishes', async () => {
+      const cluster = fakeCluster(mockES8Client, { [OLD]: BOTH });
+      const apply = mockES8Client.indices.updateAliases.getMockImplementation();
+      mockES8Client.indices.updateAliases.mockImplementation(async (params) => {
+        const isFinishing = params?.actions?.some(
+          (action) => action.remove_index != null,
+        );
+        const created = newGenerationIn(cluster.getLayout()) ?? '';
+        if (isFinishing) {
+          await apply?.({
+            actions: [
+              { remove: { index: created, alias: 'auditlogs' } },
+              { add: { index: OLD, alias: 'auditlogs' } },
+            ],
+          });
+        }
+        return (
+          (await apply?.(params)) ??
+          mock<estypes.IndicesUpdateAliasesResponse>()
+        );
+      });
+
+      await expect(delegator.rebuildAuditlogIndex()).rejects.toThrow('missing');
+
+      expect(cluster.getLayout()[OLD].toSorted()).toEqual(BOTH);
+      expect(AuditlogEsSyncStatus.setUnsynced).not.toHaveBeenCalledWith(false);
+    });
+
+    it('rejects a second rebuild while one is running, without disturbing it', async () => {
+      const cluster = fakeCluster(mockES8Client, { [OLD]: BOTH });
+      let second: PromiseSettledResult<unknown> | undefined;
+      addAllAuditlogsSpy.mockImplementationOnce(async () => {
+        [second] = await Promise.allSettled([
+          delegator.rebuildAuditlogIndex({ shouldEmitProgress: true }),
+        ]);
+        return { totalCount: 1, count: 1 };
+      });
+
+      await delegator.rebuildAuditlogIndex({ shouldEmitProgress: true });
+
+      expect(second?.status).toBe('rejected');
+      expect(Object.keys(cluster.getLayout())).toHaveLength(1);
+      expect(mockAdminSocket.emit).not.toHaveBeenCalledWith(
+        SocketEventName.AuditlogRebuildingFailed,
+        expect.anything(),
+      );
+    });
+
+    it('accepts a new rebuild after a failed one', async () => {
+      fakeCluster(mockES8Client, { [OLD]: BOTH });
+      addAllAuditlogsSpy.mockRejectedValueOnce(new Error('backfill failed'));
+      await expect(delegator.rebuildAuditlogIndex()).rejects.toThrow();
+
+      await expect(delegator.rebuildAuditlogIndex()).resolves.toEqual({
+        totalCount: 100,
+        count: 100,
+      });
+    });
+
+    it('keeps the old generation when creating the new one fails', async () => {
+      const cluster = fakeCluster(mockES8Client, { [OLD]: BOTH });
+      mockES8Client.indices.create.mockRejectedValue(new Error('forbidden'));
+
+      await expect(delegator.rebuildAuditlogIndex()).rejects.toThrow(
+        'forbidden',
+      );
+
+      expect(cluster.getLayout()).toEqual({ [OLD]: BOTH });
+      expect(addAllAuditlogsSpy).not.toHaveBeenCalled();
+    });
+
+    it('fails instead of reporting success when an admin normalizes during the backfill', async () => {
+      const cluster = fakeCluster(mockES8Client, { [OLD]: BOTH });
+      addAllAuditlogsSpy.mockImplementation(async () => {
+        await delegator.normalizeAuditlogIndices();
+        return { totalCount: 0, count: 0 };
+      });
+
+      await expect(delegator.rebuildAuditlogIndex()).rejects.toThrow(
+        'superseded',
+      );
+
+      expect(Object.keys(cluster.getLayout())).toEqual([OLD]);
+      expect(AuditlogEsSyncStatus.setUnsynced).not.toHaveBeenCalledWith(false);
+    });
+
+    it('returns the counts and emits FinishAddAuditlog on success', async () => {
+      fakeCluster(mockES8Client, { [OLD]: BOTH });
+
+      const result = await delegator.rebuildAuditlogIndex({
+        shouldEmitProgress: true,
+      });
+
+      expect(result).toEqual({ totalCount: 100, count: 100 });
+      expect(mockAdminSocket.emit).toHaveBeenCalledWith(
+        SocketEventName.FinishAddAuditlog,
+        { totalCount: 100, count: 100 },
+      );
+    });
+
+    // The ES rebuild itself succeeded, so the client should not be left stuck in a
+    // processing state just because the unrelated flag write failed.
+    it('still emits FinishAddAuditlog when clearing the unsynced flag fails', async () => {
+      fakeCluster(mockES8Client, { [OLD]: BOTH });
+      vi.mocked(AuditlogEsSyncStatus.setUnsynced).mockImplementation(
+        async (value) => {
+          if (!value) throw new Error('db unavailable');
+        },
+      );
+
+      await delegator.rebuildAuditlogIndex({ shouldEmitProgress: true });
+
+      expect(mockAdminSocket.emit).toHaveBeenCalledWith(
+        SocketEventName.FinishAddAuditlog,
+        { totalCount: 100, count: 100 },
+      );
     });
   });
 
@@ -1140,96 +1196,34 @@ describe('ElasticsearchDelegator', () => {
   describe('getAuditlogInfoForAdmin()', () => {
     let mockES8Client: DeepMockProxy<ES8ClientDelegator>;
 
-    const givenIndexAndAliasState = (state: {
-      mainExists: boolean;
-      tmpExists: boolean;
-      mainHasAlias: boolean;
-      tmpHasAlias?: boolean;
-    }) => {
-      mockES8Client.indices.exists.mockImplementation((params) =>
-        Promise.resolve(
-          params.index === 'auditlogs-tmp' ? state.tmpExists : state.mainExists,
-        ),
-      );
-
-      const aliasEntry = (
-        hasAlias: boolean,
-      ): estypes.IndicesGetAliasIndexAliases =>
-        hasAlias ? { aliases: { 'auditlogs-alias': {} } } : { aliases: {} };
-
-      const aliasResponse: estypes.IndicesGetAliasResponse = {};
-      if (state.mainExists)
-        aliasResponse.auditlogs = aliasEntry(state.mainHasAlias);
-      if (state.tmpExists)
-        aliasResponse['auditlogs-tmp'] = aliasEntry(state.tmpHasAlias ?? false);
-
-      mockES8Client.indices.getAlias.mockResolvedValue(aliasResponse);
-      mockES8Client.indices.stats.mockResolvedValue(
-        mock<estypes.IndicesStatsResponse>({ indices: {} }),
-      );
-    };
-
     beforeEach(() => {
       mockES8Client = mockDeep<ES8ClientDelegator>({ delegatorVersion: 8 });
       injectClient(delegator, mockES8Client);
     });
 
-    it('returns isNormalized: true when only the main index exists with the alias', async () => {
-      givenIndexAndAliasState({
-        mainExists: true,
-        tmpExists: false,
-        mainHasAlias: true,
-      });
+    it.each<[AliasesByIndex, boolean]>([
+      [{ auditlogs: ['auditlogs-alias'] }, true],
+      [{ 'auditlogs-1': ['auditlogs', 'auditlogs-alias'] }, true],
+      [{ auditlogs: [] }, false],
+      [
+        { 'auditlogs-1': ['auditlogs-alias'], 'auditlogs-2': ['auditlogs'] },
+        false,
+      ],
+    ])('%j -> isNormalized: %s', async (layout, expected) => {
+      fakeCluster(mockES8Client, layout);
 
-      const result = await delegator.getAuditlogInfoForAdmin();
+      const info = await delegator.getAuditlogInfoForAdmin();
 
-      expect(result.isNormalized).toBe(true);
+      expect(info.isNormalized).toBe(expected);
+      expect(Object.keys(info.aliases)).toEqual(Object.keys(layout));
     });
 
-    it('returns isNormalized: false when the main index exists but has no alias', async () => {
-      givenIndexAndAliasState({
-        mainExists: true,
-        tmpExists: false,
-        mainHasAlias: false,
-      });
+    it('returns empty indices and aliases when no index exists', async () => {
+      fakeCluster(mockES8Client, {});
 
-      const result = await delegator.getAuditlogInfoForAdmin();
-
-      expect(result.isNormalized).toBe(false);
-    });
-
-    it('returns isNormalized: false when both main and tmp indices exist (mid-rebuild state)', async () => {
-      givenIndexAndAliasState({
-        mainExists: true,
-        tmpExists: true,
-        mainHasAlias: true,
-      });
-
-      const result = await delegator.getAuditlogInfoForAdmin();
-
-      expect(result.isNormalized).toBe(false);
-    });
-
-    it('returns empty indices and aliases with isNormalized: false when no index exists', async () => {
-      givenIndexAndAliasState({
-        mainExists: false,
-        tmpExists: false,
-        mainHasAlias: false,
-      });
-
-      const result = await delegator.getAuditlogInfoForAdmin();
-
-      expect(result).toEqual({ indices: [], aliases: [], isNormalized: false });
-    });
-
-    it('returns isNormalized: false without throwing when the index disappears between exists and getAlias (TOCTOU)', async () => {
-      mockES8Client.indices.exists.mockResolvedValue(true);
-      mockES8Client.indices.getAlias.mockResolvedValue({});
-      mockES8Client.indices.stats.mockResolvedValue(
-        mock<estypes.IndicesStatsResponse>({ indices: {} }),
-      );
-
-      await expect(delegator.getAuditlogInfoForAdmin()).resolves.toMatchObject({
+      await expect(delegator.getAuditlogInfoForAdmin()).resolves.toEqual({
+        indices: [],
+        aliases: [],
         isNormalized: false,
       });
     });
@@ -1247,10 +1241,7 @@ describe('ElasticsearchDelegator', () => {
 
     beforeEach(() => {
       mockES8Client = mockDeep<ES8ClientDelegator>({ delegatorVersion: 8 });
-      mockES8Client.indices.exists.mockImplementation((params) =>
-        Promise.resolve(params.index !== 'auditlogs-tmp'),
-      );
-      mockES8Client.indices.existsAlias.mockResolvedValue(true);
+      fakeCluster(mockES8Client, { auditlogs: ['auditlogs-alias'] });
       mockES8Client.bulk.mockResolvedValue(
         mock<Awaited<ReturnType<typeof mockES8Client.bulk>>>({
           errors: false,
@@ -1299,7 +1290,6 @@ describe('ElasticsearchDelegator', () => {
       // arrive; deleting or creating indices here would wreck it.
       it('retries only the mapping push, without deleting or creating indices', async () => {
         await delegator.normalizeAuditlogIndices().catch(() => {});
-        mockES8Client.indices.exists.mockResolvedValue(true);
         mockES8Client.indices.delete.mockClear();
         mockES8Client.indices.create.mockClear();
 
@@ -1438,7 +1428,7 @@ describe('ElasticsearchDelegator', () => {
       expect(mockES8Client.indices.putMapping).toHaveBeenCalledTimes(1);
     });
 
-    it('indexes upserts into the concrete index, not the alias', async () => {
+    it('indexes upserts through the write name, not the read alias', async () => {
       const activity = makeActivity('alice');
 
       await delegator.bulkSyncAuditlogs([activity], []);
@@ -1451,7 +1441,7 @@ describe('ElasticsearchDelegator', () => {
       });
     });
 
-    it('deletes by id from the concrete index, not the alias', async () => {
+    it('deletes by id through the write name, not the read alias', async () => {
       const id = new mongoose.Types.ObjectId();
 
       await delegator.bulkSyncAuditlogs([], [id]);
