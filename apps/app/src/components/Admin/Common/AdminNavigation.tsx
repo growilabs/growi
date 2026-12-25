@@ -239,6 +239,8 @@ export const AdminNavigation = (): JSX.Element => {
             isRoot
           />
 
+          <hr />
+
           <MenuLink
             menu="app"
             isListGroupItems={isListGroupItems}
