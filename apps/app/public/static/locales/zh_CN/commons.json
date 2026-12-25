@@ -41,7 +41,8 @@
     "remove_share_link": "Succeeded to remove {{count}} share links",
     "remove_share_link_success": "Succeeded to remove {{shareLinkId}}",
     "update_failed": "Failed to update {{target}}",
-    "update_successed": "Succeeded to update {{target}}"
+    "update_successed": "Succeeded to update {{target}}",
+    "fetch_failed": "获取{{target}}失败"
   },
   "alert": {
     "siteUrl_is_not_set": "主页URL未设置，通过 {{link}} 设置",
