@@ -30,6 +30,12 @@ being coordinated, say that this is a separate one from those numbers.
 
 Japanese and English are two separate registrations. Same facts in both.
 
+## What comes from JPCERT/CC
+
+The person may paste it or point to the mail, and the AI reads it (common.md,
+"Information from JPCERT/CC"). Reading a case in the portal through the browser
+is in `portal-browser.md`.
+
 ## Checks before the person sends
 
 - [ ] Affected range and fixed version equal the GitHub advisory's
