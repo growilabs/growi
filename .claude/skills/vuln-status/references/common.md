@@ -214,9 +214,15 @@ instead, under the same rules.
 - **Questions from people who run GROWI themselves** (OSS users): reply
   politely and briefly. Do not call them「お客様」(they are not cloud-version
   subscribers). Thank them and add a word of concern, so it does not read as
-  curt. Do not take on investigating their environment, analysing logs or
-  recovery: point them to whether it is a known issue, the fixed version,
+  curt. Point them to whether it is a known issue, the fixed version,
   updating, and revoking accounts, sessions and tokens.
+  - Never word it as taking on investigation of their environment, log analysis
+    or recovery for free. Whether to say we do it for a fee is the sender's
+    decision.
+  - Do not write that no investigation is needed because it is fixed. Only the
+    logs we would need to confirm the vulnerability may be called unnecessary;
+    finding what was affected on their side is a separate matter.
+  - If the means actually used has not been identified, say so.
 - **When**: at each send and receipt, and before publication at the latest.
   Afterwards no comment can be created, and each addition to an existing one
   needs a yes.
