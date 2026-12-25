@@ -34,6 +34,7 @@ import {
 import type { SuggestionOption } from './search-suggestion-options';
 import {
   buildSuggestionGroups,
+  isFreshForText,
   shouldShowSuggestionOption,
 } from './search-suggestion-options';
 import { useAuditLogSearchSuggestions } from './use-auditlog-search-suggestions';
@@ -81,10 +82,14 @@ const SuggestionItemContent = ({
   if (option.kind === 'endpoint') {
     return (
       <span className="d-flex align-items-center gap-2">
-        <span className="material-symbols-outlined" aria-hidden="true">
+        <span
+          className="material-symbols-outlined flex-shrink-0"
+          aria-hidden="true"
+        >
           {FIELD_ICONS.endpoint}
         </span>
-        <span className="text-truncate">{option.value}</span>
+        {/* URLs often differ only at the end, so wrap instead of truncating */}
+        <span className="text-wrap text-break">{option.value}</span>
       </span>
     );
   }
@@ -106,10 +111,13 @@ const TokenContent = ({
   option: SuggestionOption;
 }): JSX.Element => (
   <span className="d-inline-flex align-items-center gap-1">
-    <span className="material-symbols-outlined fs-6" aria-hidden="true">
+    <span
+      className="material-symbols-outlined fs-6 flex-shrink-0"
+      aria-hidden="true"
+    >
       {FIELD_ICONS[option.kind]}
     </span>
-    <span>{option.value}</span>
+    <span className="text-break">{option.value}</span>
   </span>
 );
 
@@ -184,10 +192,8 @@ export const AuditLogSearchTypeahead = forwardRef<
     DEFAULT_AUDITLOG_SEARCH_SCOPE,
   );
 
-  const { fields, options, error, isLoading } = useAuditLogSearchSuggestions(
-    searchKeyword,
-    scope,
-  );
+  const { fields, options, error, isLoading, retry } =
+    useAuditLogSearchSuggestions(searchKeyword, scope);
 
   // The parent resets its own state alongside this call, so no `onChange` here.
   // `selected` must be reset too: the library re-syncs from that prop.
@@ -200,20 +206,27 @@ export const AuditLogSearchTypeahead = forwardRef<
     },
   }));
 
-  // Tokens scroll sideways in a fixed-width field; after one is added, bring
-  // the text input back into view so typing can continue.
-  const selectedCountRef = useRef(0);
+  // `AsyncTypeahead` cancels its pending debounced search whenever `onSearch`
+  // changes identity, so the handler reads the latest state through a ref.
+  const latestSearchRef = useRef({ searchKeyword, error, retry });
   useLayoutEffect(() => {
-    const added = selected.length > selectedCountRef.current;
-    selectedCountRef.current = selected.length;
-    if (!added) return;
-    const wrapper = typeaheadRef.current
-      ?.getInput()
-      ?.closest<HTMLElement>('.rbt-input-wrapper');
-    if (wrapper != null) {
-      wrapper.scrollLeft = wrapper.scrollWidth;
+    latestSearchRef.current = { searchKeyword, error, retry };
+  }, [searchKeyword, error, retry]);
+
+  const searchHandler = useCallback((nextKeyword: string) => {
+    const latest = latestSearchRef.current;
+    // The same query keeps the same SWR key, which alone never refetches.
+    if (
+      latest.error &&
+      isFreshForText({
+        currentText: nextKeyword,
+        fetchedForKeyword: latest.searchKeyword,
+      })
+    ) {
+      latest.retry();
     }
-  }, [selected]);
+    setSearchKeyword(nextKeyword);
+  }, []);
 
   const changeHandler = useCallback(
     (nextSelected: SuggestionOption[]) => {
@@ -332,7 +345,7 @@ export const AuditLogSearchTypeahead = forwardRef<
         isLoading={isLoading}
         options={[...options]}
         selected={selected}
-        onSearch={setSearchKeyword}
+        onSearch={searchHandler}
         onChange={changeHandler}
         renderMenu={renderMenu}
         renderToken={renderToken}

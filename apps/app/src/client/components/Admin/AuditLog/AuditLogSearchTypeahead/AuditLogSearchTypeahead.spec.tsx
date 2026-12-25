@@ -78,7 +78,14 @@ const requestedQueries = (): (string | undefined)[] =>
 
 // Fresh SWR cache per render: the suggestion hook is `useSWRImmutable`.
 const wrapper = ({ children }: { children: ReactNode }): JSX.Element => (
-  <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+  // No automatic retry either: a recovered result proves the user's own input refetched.
+  <SWRConfig
+    value={{
+      provider: () => new Map(),
+      dedupingInterval: 0,
+      shouldRetryOnError: false,
+    }}
+  >
     {children}
   </SWRConfig>
 );
@@ -203,6 +210,55 @@ describe('AuditLogSearchTypeahead', () => {
       expect(within(menu).getAllByText(FETCH_FAILED)).toHaveLength(1);
       expect(within(menu).queryAllByRole('option')).toHaveLength(0);
       expect(screen.queryByText(NO_MATCH)).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ['the same text', 'ali'],
+      ['text that searches for the same keyword', 'ali?x=1'],
+    ])('replaces the failure message with suggestions when %s is entered after recovery', async (_name, retyped) => {
+      respondByQuery({ ali: new Error('network') });
+      renderTypeahead();
+      const input = screen.getByRole('combobox');
+      await userEvent.type(input, 'ali');
+      await screen.findByText(FETCH_FAILED);
+
+      respondByQuery({ ali: { endpoint: { endpoints: ['/ali/page'] } } });
+      await userEvent.clear(input);
+      await userEvent.type(input, retyped);
+
+      expect(
+        await screen.findByRole('option', { name: /\/ali\/page/ }),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(FETCH_FAILED)).not.toBeInTheDocument();
+    });
+
+    it('still searches for the latest text when an earlier fetch fails while typing', async () => {
+      let rejectFetch: (error: Error) => void = () => {};
+      const pending = new Promise<ApiResponse>((_resolve, reject) => {
+        rejectFetch = reject;
+      });
+      respondByQuery({
+        ali: pending,
+        alic: { endpoint: { endpoints: ['/alice/page'] } },
+      });
+      renderTypeahead();
+      const input = screen.getByRole('combobox');
+      await userEvent.type(input, 'ali');
+      await waitFor(() => {
+        expect(requestedQueries()).toContain('ali');
+      });
+
+      // The failure lands while the search for 'alic' is still debounced.
+      await userEvent.type(input, 'c');
+      await act(async () => {
+        rejectFetch(new Error('network'));
+        await pending.catch(() => {});
+      });
+      expect(requestedQueries()).not.toContain('alic');
+
+      expect(
+        await screen.findByRole('option', { name: /\/alice\/page/ }),
+      ).toBeInTheDocument();
     });
 
     it('shows a single no-match message, not the library default, when the API returns nothing', async () => {

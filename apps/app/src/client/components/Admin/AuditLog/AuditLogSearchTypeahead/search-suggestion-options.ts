@@ -14,6 +14,8 @@ export type SearchSuggestionsResult = {
   options: readonly SuggestionOption[];
   error: boolean;
   isLoading: boolean;
+  // Refetches the current keyword; a failed result is otherwise kept as is
+  retry: () => void;
 };
 
 export type SuggestionGroup =

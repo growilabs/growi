@@ -88,7 +88,7 @@
 .search-input {
   flex-wrap: nowrap;
 
-  // Sized independently of its tokens: they scroll inside a fixed-width field.
+  // Sized independently of its tokens: they wrap inside a fixed-width field.
   :global(.rbt) {
     flex: 0 1 262px;
     width: 262px;
@@ -96,28 +96,24 @@
     contain: inline-size;
   }
 
-  // Tokens stay on one line and scroll sideways, like a plain text input,
-  // so the field keeps the toolbar's single-row height.
-  :global(.rbt-input-wrapper) {
-    flex-wrap: nowrap;
-    align-items: center;
-    overflow-x: auto;
-    scrollbar-width: none;
-
-    &::-webkit-scrollbar {
-      display: none;
-    }
-
-    // The library sets this wrapper's flex inline, so only its min-width
-    // can keep room for typing after the tokens.
-    > div {
-      min-width: 80px;
-    }
+  // The field grows downward so that every selected condition stays visible.
+  // The library sets the text input wrapper's flex inline, so only its
+  // min-width can keep room for typing after the tokens.
+  :global(.rbt-input-wrapper) > div:last-child {
+    min-width: 80px;
   }
 
+  // A URL longer than the field wraps inside its own token.
   :global(.rbt-token) {
+    max-width: 100%;
+  }
+
+  :global(.rbt-token-label) {
+    min-width: 0;
+  }
+
+  :global(.rbt-token-remove-button) {
     flex-shrink: 0;
-    white-space: nowrap;
   }
 
   // The scope select sits in its own dropdown wrapper, which the input-group

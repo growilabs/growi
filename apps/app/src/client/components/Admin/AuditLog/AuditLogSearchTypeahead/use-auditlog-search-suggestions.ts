@@ -1,3 +1,5 @@
+import { useCallback } from 'react';
+
 import type { AuditlogSuggestionsResponse } from '~/interfaces/activity';
 import { useSWRxAuditlogSuggestions } from '~/stores/activity';
 
@@ -47,11 +49,15 @@ export const useAuditLogSearchSuggestions = (
   const fields =
     AUDITLOG_SEARCH_SCOPES.find((row) => row.scope === scope)?.fields ?? [];
 
-  const { data, error, isLoading } = useSWRxAuditlogSuggestions(
+  const { data, error, isLoading, mutate } = useSWRxAuditlogSuggestions(
     fields,
     toSuggestionQuery(keyword),
     AUDITLOG_SEARCH_SUGGESTION_LIMIT,
   );
+
+  const retry = useCallback(() => {
+    mutate();
+  }, [mutate]);
 
   const hasError = error != null;
 
@@ -60,5 +66,6 @@ export const useAuditLogSearchSuggestions = (
     options: fields.flatMap((field) => toFieldOptions(field, data)),
     error: hasError,
     isLoading: hasError ? false : isLoading,
+    retry,
   };
 };
