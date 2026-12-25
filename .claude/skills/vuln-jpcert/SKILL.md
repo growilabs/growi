@@ -31,12 +31,16 @@ argument, read the status comment and say which task is due.
 The fields to fill, how they are sent and the checks before sending are in
 `references/manual-transport.md`.
 
-After a person reports an item as sent, record it in the status comment
-(`自社製品届出`, `JVN ポータル`, `JVN 番号 / CVE 番号`, `公開予定日`) and update the
-next action. Every mail sent or received and every document from the portal is
-kept **verbatim** under `## JPCERT/CC とのやりとり` (common.md, "Where things
-go") — but only once the check in common.md has passed; until then record the
-JVN number, date and fact of the exchange. After publication, edit an existing
-comment; create none.
+After a person reports an item as sent, record it (`自社製品届出`,
+`JVN ポータル`, `JVN 番号 / CVE 番号`, `公開予定日`) and update the next action: in
+the status comment on an own advisory. On an outsider one, until JVN has
+published, the numbers and everything about JPCERT/CC go only in `社内メモ`
+(write the text; the person adds it to the confidential comment); only
+`公開予定日` and the next action go in the status comment. Every mail sent or
+received and every document from the portal is kept **verbatim** under
+`## JPCERT/CC とのやりとり` (common.md, "Where things go") — but only once the
+check in common.md has passed; until then record the JVN number, date and fact
+of the exchange. After publication, edit an existing comment, after a yes;
+create none.
 
 Use the CVE number JPCERT/CC assigns ("CVE and JVN numbers" in common.md).

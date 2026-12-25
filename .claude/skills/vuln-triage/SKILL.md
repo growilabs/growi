@@ -66,7 +66,8 @@ the person posts).
 - **Accepted**: show the changes and wait for a yes: `state: draft` if the
   advisory is `triage`, then `vulnerabilities` and `cvss_vector_string` (the
   reporter sees them). Stage 修正, next action with its deadline, and
-  `自社製品届出: 未` unless the case came from JPCERT/CC. Draft a message telling
+  `自社製品届出: 未` unless the case came from JPCERT/CC (on an outsider
+  advisory, in `社内メモ`, not the status comment). Draft a message telling
   the reporter it is confirmed. Then start both `/vuln-fix {ghsa_id}` and, for
   the portal and JPCERT/CC work, `/vuln-jpcert {ghsa_id}`.
 - **Rejected**: draft the explanation to the reporter; after the person has

@@ -121,8 +121,9 @@ git merge-base --is-ancestor <merge-sha> v<version> && echo included
 ```
 
 Show the new `vulnerabilities` (affected ranges and every `patched_versions`),
-`PATCH` after a yes, record `修正 PR / 修正版`, set stage 公開準備, and remove the
-clone. Next: `/vuln-publish {ghsa_id}`.
+`PATCH` after a yes, record `修正 PR / 修正版` (on an outsider advisory, have the
+person add the fixed versions to `社内メモ` too), set stage 公開準備, and remove
+the clone. Next: `/vuln-publish {ghsa_id}`.
 
 Stopping midway: record the clone path, branch, SHA, whether it is reviewed and
 what is left in `社内メモ`, and the next action in the status comment. The clone

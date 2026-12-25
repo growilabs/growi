@@ -24,11 +24,18 @@ person to send.
 2. **Check duplicates before creating anything.** List all advisories,
    published and closed included, and compare the root cause and the affected
    code path, not just the title. If it duplicates one, tell the user which and
-   why; after they agree, add the report to the older one (`重複している報告`
-   in its status comment, the original as "Where things go" says; if the older
-   one is published, keep the original on the newer advisory), close the newer
-   one if it exists (stage 却下), and draft a reply saying it is already known —
-   without details of the other report. huntr reports are not handled.
+   why; after they agree, record it as below, close the newer advisory if there
+   is one (stage 却下), and draft a reply saying it is already known — without
+   details of the other report. huntr reports are not handled.
+   - **Older one unpublished, no outsider**: note it in `重複している報告` of its
+     status comment, and keep the new report's original text in its `社内メモ`.
+   - **Older one unpublished, with an outsider**: write nothing about it in the
+     status comment; the person posts the note and the original text as a
+     confidential comment.
+   - **Older one published** (no comment can be created, and some have none):
+     record it on the newer advisory. A report by mail has none, so after a yes
+     create a draft one (step 3), keep the report there (steps 4–5) and close
+     it (stage 却下).
 3. **Set up the advisory** if there is none. Build the JSON in a temporary file,
    show it, and after a yes `POST` it with `--input`. Add no collaborators.
    Title and body are published later: write a short neutral title and body in

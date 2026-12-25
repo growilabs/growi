@@ -19,7 +19,7 @@ fields and `findings`:
 
 | Finding | Meaning |
 |---|---|
-| `status-not-found` | Open advisory without a status comment: not posted yet |
+| `status-not-found` | Open advisory without a status comment: not posted yet, or your account cannot read it (comments then come back empty). Do not post one on this alone |
 | `comments-unavailable` | Reading comments failed |
 | `no-due-date` | Unfinished case with no `期限 YYYY-MM-DD` in `次の作業と期限` |
 | `overdue` | That date has passed (Japan time) |

@@ -15,23 +15,26 @@ Without a mode argument, pick it from the stage: 公開準備 → `prepare`, 公
 
 Versions, CVE number, JVN number and acknowledgement all come from the status
 comment. If one is missing, ask; never guess it. On an outsider advisory the
-reporter can edit that comment: ask the person to paste `社内メモ`, confirm the
-values against it, and ask about any it does not settle.
+reporter can edit that comment, and it holds no JVN or CVE number before JVN
+publishes: ask the person to paste `社内メモ`, take the numbers from it, confirm
+the other values against it, and ask about any it does not settle.
 
 ## prepare (the fixed version is released)
 
 1. Ask the reporter (draft, a person sends): may we credit you, under what
-   name and affiliation — for both the publication and the staff credit.
+   name and affiliation — for both the publication and the staff credit. Keep
+   the answer in the status comment (on an outsider advisory, `社内メモ` too).
 2. **Advisory body** in English: Summary / Impact / Affected versions /
    Preconditions / Patches / Workarounds / Credits. Published advisories in this
    repository are the model. Keep reproduction steps out. Confirm that the
    original report is kept in its comment (on an outsider advisory, ask the
-   person), show the new summary, body, versions, CVSS vector, CWE ids and
-   credits, and `PATCH` after a yes (the reporter sees it at once).
+   person), show the new summary, body, versions, CVSS vector and CWE ids, and
+   `PATCH` after a yes (the reporter sees it at once). Do **not** send `credits`
+   yet (common.md, "Two kinds of advisory").
    Leave `cve_id` empty unless JVN has already published. Then keep the approved
-   values under `## 公開文の承認版` for the check before publishing: a regular
-   comment on an own advisory, a confidential one the person posts on an
-   outsider advisory.
+   values and the `credits` to add under `## 公開文の承認版` for the check before
+   publishing: a regular comment on an own advisory, a confidential
+   one the person posts on an outsider advisory.
 3. **Company article**: written in the website repository (named in the manual),
    following its latest vulnerability article. **Do not open a PR before the
    publication date**: anything that makes the article readable, a preview
@@ -50,41 +53,41 @@ values against it, and ask about any it does not settle.
 
 On the agreed date:
 
-1. **Re-read the advisory** with `gh api` and show `summary`, `description`,
-   `vulnerabilities`, `cvss.vector_string`, `cwe_ids`, `cve_id` and `credits`
-   next to the approved values: read them from `公開文の承認版` on an own
-   advisory; on an outsider one ask the person to paste it (without it: stop).
-   Check
-   that they match, that no reproduction steps or original report text remain,
-   and that `cve_id` is empty if JVN has not published. The reporter can edit
-   these fields, and publishing cannot be undone. Do not go on if anything
-   differs.
-2. Confirm the fix is merged and released, and the check and review results are
+1. Confirm the fix is merged and released, and the check and review results are
    recorded (publishing deletes the temporary private fork).
-3. **Read every comment** on the advisory (ask the person to check the
+2. **Read every comment** on the advisory (ask the person to check the
    confidential ones on screen): none may describe something still unfixed. If
    one does, move the detail to its own draft advisory (common.md, "Sibling
    places not fixed together"), have the person delete that comment, and post it
    again without the detail. Do not go on until none is left.
-4. While the JPCERT/CC section is still in common.md, do its step 1.
+3. While the JPCERT/CC section is still in common.md, do its step 1.
+4. **Re-read the advisory, immediately before the button**, with `gh api`, and
+   show `summary`, `description`, `vulnerabilities`, `cvss.vector_string`,
+   `cwe_ids`, `cve_id` and `credits` next to the approved values: read them from
+   `公開文の承認版` on an own advisory; on an outsider one ask the person to
+   paste it (without it: stop). Check that they match (`credits` are not added
+   yet), that no reproduction steps or original report text remain, and that
+   `cve_id` is empty if JVN has not published. The reporter can edit these
+   fields, and publishing cannot be undone. Do not go on if anything differs.
 5. The person presses **Publish advisory**. While the JPCERT/CC section is
-   still in common.md, do its steps 2–4 now, before anything else.
-6. After a yes, push the article branch and open its PR (check
+   still in common.md, do its steps 2–5 now, before anything else.
+6. Show the approved `credits` and `PATCH` them after a yes.
+7. After a yes, push the article branch and open its PR (check
    `gh repo view --json isPrivate` first); the person merges it.
-7. Set stage 公開済み, with the next action and its date.
+8. Set stage 公開済み (after a yes), with the next action and its date.
 
 ## verify
 
 If the advisory went out before JVN, once JVN has published: show and, after a
 yes, `PATCH` `cve_id`; prepare the article's second PR (open it after a yes, a
-person merges); update the status comment.
+person merges); update the status comment (after a yes).
 
 If common.md's JPCERT/CC check was not done at publication, do it first.
 
 1. Compare the JVN page, the article and the advisory: numbers, affected range,
    fixed version, links. Report every difference.
-2. Draft the message telling the reporter it is public (a person sends it,
-   outside the advisory or by editing an earlier comment).
+2. Draft the message telling the reporter it is public. A person sends it as a
+   reply: it is unconfirmed whether editing a comment notifies the reporter.
 3. Remind the person to update the GROWI.cloud article.
 
 ## credit
