@@ -903,6 +903,7 @@ type AttachmentResultListProps = {
 **Responsibilities & Constraints**
 - `toAttachmentRows(pages)` の行を、既存の一覧と同じく `@tanstack/react-virtual` で見えている行と前後 5 行だけ描く。行の選択のチェックボックスとページの操作は無い (1.10)
 - 行 (`AttachmentResultRow`) は、ファイル形式のアイコン、`FileNameWithExtension` (長い名前は拡張子の前を省略する)、位置 (`formatAttachmentHitLocation`)、ファイルサイズ、抜粋 2 行 (`SnippetSegments`。`snippets` が空なら「ファイル名だけが一致しました」)、「添付先:」と親ページのパスと名前を出す (1.5)
+- 行の中身は上にそろえる (行の最小の高さはページの一覧の行と同じで、中央にそろえると上下に余白が出るため)。ファイルサイズは右端に寄せる。名前の行の上、抜粋の上、「添付先:」の上に余白をとり、「添付先:」の上を抜粋の上より広くする
 - 行を押したときの動きは Flow 2 のとおり。強調する行も Flow 2 のとおり
 - ファイル名は添付を新しいタブで開くリンク、「添付先:」のパスと名前は親ページへのリンク (`PageListItemL` のページ名と同じ `returnPathForURL`) にし、どちらもクリックを行に伝えない (1.11)
 - 行の選び方と支援技術への伝え方は `PageListItemL` と同じにする: `role="button"` と `tabIndex={0}`、行そのものにフォーカスがあるときの Enter / Space で選択、`li` に `aria-posinset` (行の番号) と `aria-setsize` (添付ファイルの行の数。続きを読み込める間は `-1`)。`hasLoadedAll` は、`SearchPage` が `renderResultList` の関数の中で渡す (1.11)
@@ -916,6 +917,7 @@ type AttachmentHitItemProps = { readonly match: AttachmentMatch };
 - `AttachmentHitItem` は、ファイル形式のアイコン (`fileFormatIcon(fileFormat)`)、`FileNameWithExtension`、位置 (`formatAttachmentHitLocation(fileFormat, label)`)、大きさ、添付を開く操作、抜粋 (`SnippetSegments`。空なら「ファイル名だけが一致しました」) を出す (2.2)
 - 添付を開く操作は `/attachment/<attachmentId>` を新しいタブで開く (2.3)
 - `SnippetSegments` は `ISnippetSegment[]` を React のテキストとして描き、`highlighted` の区間を `<mark>` で囲む。`dangerouslySetInnerHTML` は使わない
+- `<mark>` は Bootstrap の黄色ではなく、一覧の語の一致やプレビューと同じテーマのマーカーで塗り、文字の色は周りと同じにする。Bootstrap の `<mark>` の左右の余白は付けない (細かく区切られた一致が続くと、文字の間が広がるため)
 - `FileNameWithExtension` は `splitFileName(originalName)` で拡張子を分け、拡張子の前だけを省略する
 - `formatAttachmentHitLocation`: PDF は「p.{n}」、PPTX は「スライド {n}」(i18n)、XLSX は「シート「{label}」」(i18n)、それ以外と `label` が null のときは何も出さない
 - `fileFormatIcon`: PDF・表計算・スライド・文書・テキスト・その他の 6 種類のアイコン名を返す。分からない MIME は「その他」
