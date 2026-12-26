@@ -46,9 +46,10 @@ Every report, whatever its format, starts with this block:
 
 **Whoever asked for the review checks the record before using the report**, against the
 reviewer's transcript and those of the agents it started, and corrects every value that
-differs or is `unknown`. The floor applies to every part that judged the change. If the
-transcript cannot be read, leave `unknown` as it is and say the record is unverified. When
-you relay the report, add the path of the transcript.
+differs or is `unknown`. The floor applies to every part that judged the change; an agent
+that only fetched or searched, or was only consulted (`advisor`), is exempt, also from the
+rule on `unknown`. If the transcript cannot be read, leave `unknown` as it is and say the
+record is unverified. When you relay the report, add the path of the transcript.
 
 ```bash
 # <transcript>: ~/.claude/projects/*/<session-id>.jsonl; for every agent started in that

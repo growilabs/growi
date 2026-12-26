@@ -91,6 +91,5 @@ unchanged.
 
 - Write the values you read, never what you were asked to use or assume. For one you
   cannot read, write `unknown`.
-- When several models or levels did parts of the review, list each with its part. An agent
-  that only fetched or searched, or was only consulted (`advisor`), is listed but exempt
-  from the floor and from the rule on `unknown`.
+- When several models or levels did parts of the review, list each with its part,
+  including the agents `review.md` exempts from the floor.
