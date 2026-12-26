@@ -68,7 +68,9 @@
     "exact_mutch": "完全匹配"
   },
   "search_history": {
-    "title": "搜索历史"
+    "title": "搜索历史",
+    "delete_aria_label": "删除搜索历史“{{keyword}}”",
+    "delete_failed": "删除搜索历史失败"
   },
   "share_links": {
     "Share Link": "Share Link",

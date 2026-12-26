@@ -13,10 +13,11 @@ type Props = {
   onChange?: (text: string) => void;
   onSubmit?: () => void;
   getInputProps: GetInputProps;
+  onKeyDown?: (e: React.KeyboardEvent<HTMLInputElement>) => void;
 };
 
 export const SearchForm = (props: Props): JSX.Element => {
-  const { searchKeyword, onChange, onSubmit, getInputProps } = props;
+  const { searchKeyword, onChange, onSubmit, getInputProps, onKeyDown } = props;
 
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -48,8 +49,9 @@ export const SearchForm = (props: Props): JSX.Element => {
       if (e.key === 'Home' || e.key === 'End') {
         e.nativeEvent.preventDownshiftDefault = true;
       }
+      onKeyDown?.(e);
     },
-    [],
+    [onKeyDown],
   );
 
   const inputOptions = useMemo(() => {

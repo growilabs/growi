@@ -126,3 +126,14 @@ export const removeAllSearchHistoriesOfUser = async (
 ): Promise<void> => {
   await prisma.searchhistories.deleteMany({ where: { userId } });
 };
+
+// Filtering by userId makes another user's id indistinguishable from a missing one.
+export const removeSearchHistory = async (
+  userId: string,
+  id: string,
+): Promise<boolean> => {
+  const { count } = await prisma.searchhistories.deleteMany({
+    where: { id, userId },
+  });
+  return count > 0;
+};

@@ -1,5 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { mockFn } from 'vitest-mock-extended';
 
 import type { ISearchHistory } from '~/features/search/interfaces/search-history';
@@ -8,7 +9,10 @@ import type { DownshiftItem, GetItemProps } from '../interfaces/downshift';
 import { SearchHistoryMenuItems } from './SearchHistoryMenuItems';
 
 vi.mock('next-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    t: (key: string, opts?: { keyword?: string }) =>
+      opts?.keyword == null ? key : `${key}(${opts.keyword})`,
+  }),
 }));
 
 const buildHistory = (id: string, keyword: string): ISearchHistory => ({
@@ -22,8 +26,16 @@ type RegisteredItem = { index: number; item: DownshiftItem };
 const renderMenu = (
   histories: readonly ISearchHistory[],
   options: { startIndex?: number; activeIndex?: number | null } = {},
-): { registered: RegisteredItem[]; container: HTMLElement } => {
+): {
+  registered: RegisteredItem[];
+  container: HTMLElement;
+  onDelete: Mock<(history: ISearchHistory) => void>;
+  // Downshift selects an item through the onClick it puts in the item props
+  onSelectItem: Mock<() => void>;
+} => {
   const registered: RegisteredItem[] = [];
+  const onDelete = vi.fn<(history: ISearchHistory) => void>();
+  const onSelectItem = vi.fn<() => void>();
   const getItemProps = mockFn<GetItemProps>().mockImplementation((opts) => {
     if (opts?.item != null && opts.index != null) {
       registered.push({ index: opts.index, item: opts.item });
@@ -33,6 +45,7 @@ const renderMenu = (
       role: 'option',
       'aria-selected': false,
       className: opts?.className,
+      onClick: onSelectItem,
     };
   });
 
@@ -42,9 +55,10 @@ const renderMenu = (
       startIndex={options.startIndex ?? 1}
       activeIndex={options.activeIndex ?? null}
       getItemProps={getItemProps}
+      onDelete={onDelete}
     />,
   );
-  return { registered, container };
+  return { registered, container, onDelete, onSelectItem };
 };
 
 describe('SearchHistoryMenuItems', () => {
@@ -103,5 +117,68 @@ describe('SearchHistoryMenuItems', () => {
 
     expect(container.innerHTML).toBe('');
     expect(registered).toEqual([]);
+  });
+
+  describe('delete button', () => {
+    const appendedInputs: HTMLInputElement[] = [];
+    const appendInput = (): HTMLInputElement => {
+      const input = document.createElement('input');
+      document.body.appendChild(input);
+      appendedInputs.push(input);
+      return input;
+    };
+    afterEach(() => {
+      appendedInputs.splice(0).forEach((input) => {
+        input.remove();
+      });
+    });
+
+    const getDeleteButton = (keyword: string): HTMLElement =>
+      screen.getByRole('button', {
+        name: `search_history.delete_aria_label(${keyword})`,
+      });
+
+    it('is labelled with the keyword of its row', () => {
+      renderMenu(histories);
+
+      const rows = screen.getAllByRole('option');
+      ['newest', 'middle', 'oldest'].forEach((keyword, i) => {
+        expect(
+          within(rows[i]).getByRole('button').getAttribute('aria-label'),
+        ).toBe(`search_history.delete_aria_label(${keyword})`);
+      });
+    });
+
+    it('asks to delete that history without selecting the row', async () => {
+      const { onDelete, onSelectItem } = renderMenu(histories);
+
+      await userEvent.click(getDeleteButton('middle'));
+
+      expect(onDelete).toHaveBeenCalledTimes(1);
+      expect(onDelete).toHaveBeenCalledWith(histories[1]);
+      expect(onSelectItem).not.toHaveBeenCalled();
+    });
+
+    it('keeps the focus in the search input when pressed', async () => {
+      renderMenu(histories);
+      const input = appendInput();
+      input.focus();
+
+      await userEvent.click(getDeleteButton('newest'));
+
+      expect(document.activeElement).toBe(input);
+    });
+
+    it('is skipped by Tab', async () => {
+      const input = appendInput();
+      renderMenu(histories);
+      input.focus();
+
+      await userEvent.tab();
+
+      expect(screen.queryAllByRole('button')).not.toContain(
+        document.activeElement,
+      );
+    });
   });
 });

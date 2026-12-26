@@ -68,7 +68,9 @@
     "exact_mutch": "キーワードに完全一致した文字を含むページのみ"
   },
   "search_history": {
-    "title": "検索履歴"
+    "title": "検索履歴",
+    "delete_aria_label": "検索履歴「{{keyword}}」を削除",
+    "delete_failed": "検索履歴の削除に失敗しました"
   },
   "share_links": {
     "Share Link": "共有用リンク",
