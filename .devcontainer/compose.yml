@@ -10,6 +10,10 @@ services:
       - ../../growi-docker-compose:/workspace/growi-docker-compose:delegated
       - ../../share:/workspace/share:delegated
       - page_bulk_export_tmp:/tmp/page-bulk-export
+      # Public keys allowed to log in and the SSH host key (see scripts/setup-sshd.sh)
+      - ${HOME}/.growi-devcontainer/ssh:/home/vscode/.growi-devcontainer/ssh
+      # Default worktree location of Orca; without a volume, uncommitted work is lost on rebuild
+      - orca-workspaces:/home/vscode/orca/workspaces
     tty: true
     environment:
       # Keep production-build runs in the devcontainer out of real-instance telemetry
@@ -101,6 +105,7 @@ services:
 volumes:
   pnpm-store:
   page_bulk_export_tmp:
+  orca-workspaces:
 
 networks:
   default:

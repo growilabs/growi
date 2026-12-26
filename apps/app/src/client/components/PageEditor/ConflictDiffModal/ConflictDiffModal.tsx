@@ -5,7 +5,7 @@ import { GlobalCodeMirrorEditorKey } from '@growi/editor';
 import { CodeMirrorEditorDiff } from '@growi/editor/dist/client/components/diff/CodeMirrorEditorDiff';
 import { MergeViewer } from '@growi/editor/dist/client/components/diff/MergeViewer';
 import { useCodeMirrorEditorIsolated } from '@growi/editor/dist/client/stores/codemirror-editor';
-import { UserPicture } from '@growi/ui/dist/components';
+import { LoadingSpinner, UserPicture } from '@growi/ui/dist/components';
 import { format } from 'date-fns/format';
 import { useTranslation } from 'next-i18next';
 import { Modal, ModalBody, ModalFooter, ModalHeader } from 'reactstrap';
@@ -13,7 +13,7 @@ import { Modal, ModalBody, ModalFooter, ModalHeader } from 'reactstrap';
 import { useCurrentUser } from '~/states/global';
 import {
   useCurrentPageData,
-  useRemoteRevisionBody,
+  useRemoteRevisionId,
   useRemoteRevisionLastUpdatedAt,
   useRemoteRevisionLastUpdateUser,
 } from '~/states/page';
@@ -21,6 +21,7 @@ import {
   useConflictDiffModalActions,
   useConflictDiffModalStatus,
 } from '~/states/ui/modal/conflict-diff';
+import { useSWRxPageRevision } from '~/stores/page';
 
 import styles from './ConflictDiffModal.module.scss';
 
@@ -30,12 +31,55 @@ type IRevisionOnConflict = {
   user: IUser;
 };
 
+type ILatestRevisionOnConflict = Omit<IRevisionOnConflict, 'user'> & {
+  revisionId: string;
+  // a revision can lack its author
+  user?: IUser;
+};
+
+type FetchFailureNoticeProps = {
+  isRetrying: boolean;
+  onRetry: () => void;
+};
+
+const FetchFailureNotice = ({
+  isRetrying,
+  onRetry,
+}: FetchFailureNoticeProps): React.JSX.Element => {
+  const { t } = useTranslation();
+
+  return (
+    <div
+      className="alert alert-warning d-flex align-items-center justify-content-between w-100"
+      role="alert"
+    >
+      <span>
+        {t('toaster.fetch_failed', {
+          target: t('modal_resolve_conflict.latest_version'),
+          ns: 'commons',
+        })}
+      </span>
+      <button
+        type="button"
+        className="btn btn-sm btn-outline-secondary ms-3"
+        onClick={onRetry}
+        disabled={isRetrying}
+      >
+        {t('Retry')}
+      </button>
+    </div>
+  );
+};
+
 /**
  * ConflictDiffModalSubstance - Presentation component (heavy logic, rendered only when isOpen)
  */
 type ConflictDiffModalSubstanceProps = {
   request: IRevisionOnConflict;
-  latest: IRevisionOnConflict;
+  latest: ILatestRevisionOnConflict;
+  // true while a newer version than `latest` exists but is not on screen yet
+  isLatestOutdated: boolean;
+  fetchFailureNotice: React.ReactNode;
   isModalExpanded: boolean;
   setIsModalExpanded: React.Dispatch<React.SetStateAction<boolean>>;
 };
@@ -47,12 +91,26 @@ const formatedDate = (date: Date): string => {
 const ConflictDiffModalSubstance = (
   props: ConflictDiffModalSubstanceProps,
 ): React.JSX.Element => {
-  const { request, latest, isModalExpanded, setIsModalExpanded } = props;
+  const {
+    request,
+    latest,
+    isLatestOutdated,
+    fetchFailureNotice,
+    isModalExpanded,
+    setIsModalExpanded,
+  } = props;
 
   const [resolvedRevision, setResolvedRevision] = useState<string>('');
   const [isRevisionselected, setIsRevisionSelected] = useState<boolean>(false);
   const [revisionSelectedToggler, setRevisionSelectedToggler] =
     useState<boolean>(false);
+
+  // The latest version the user has been looking at while merging. A change
+  // while the modal is open has to be acknowledged before saving.
+  const [confirmedRevisionId, setConfirmedRevisionId] = useState(
+    latest.revisionId,
+  );
+  const isLatestUnconfirmed = confirmedRevisionId !== latest.revisionId;
 
   const { t } = useTranslation();
   const conflictDiffModalStatus = useConflictDiffModalStatus();
@@ -166,7 +224,9 @@ const ConflictDiffModalSubstance = (
                 <UserPicture user={latest.user} size="lg" noLink noTooltip />
               </div>
               <div className="ms-3 text-muted">
-                <p className="my-0">updated by {latest.user.username}</p>
+                {latest.user != null && (
+                  <p className="my-0">updated by {latest.user.username}</p>
+                )}
                 <p className="my-0">{latestFormattedDate}</p>
               </div>
             </div>
@@ -227,6 +287,22 @@ const ConflictDiffModalSubstance = (
       </ModalBody>
 
       <ModalFooter>
+        {isLatestUnconfirmed && (
+          <div
+            className="alert alert-warning d-flex align-items-center justify-content-between w-100"
+            role="alert"
+          >
+            <span>{t('modal_resolve_conflict.latest_version_updated')}</span>
+            <button
+              type="button"
+              className="btn btn-sm btn-outline-secondary ms-3"
+              onClick={() => setConfirmedRevisionId(latest.revisionId)}
+            >
+              {t('modal_resolve_conflict.latest_version_checked')}
+            </button>
+          </div>
+        )}
+        {fetchFailureNotice}
         <button
           type="button"
           className="btn btn-outline-secondary"
@@ -238,7 +314,9 @@ const ConflictDiffModalSubstance = (
           type="button"
           className="btn btn-primary ms-3"
           onClick={resolveConflictHandler}
-          disabled={!isRevisionselected}
+          disabled={
+            !isRevisionselected || isLatestOutdated || isLatestUnconfirmed
+          }
         >
           {t('modal_resolve_conflict.resolve_and_save')}
         </button>
@@ -251,26 +329,91 @@ const ConflictDiffModalSubstance = (
  * ConflictDiffModal - Container component (lightweight, always rendered)
  */
 export const ConflictDiffModal = (): React.JSX.Element => {
+  const { t } = useTranslation();
   const currentUser = useCurrentUser();
   const currentPage = useCurrentPageData();
   const conflictDiffModalStatus = useConflictDiffModalStatus();
+  const { close: closeConflictDiffModal } = useConflictDiffModalActions();
 
-  // state for latest page
-  const remoteRevisionBody = useRemoteRevisionBody();
+  const isOpened = conflictDiffModalStatus?.isOpened ?? false;
+
+  // Metadata arrives over the socket; the body is fetched by id here (see
+  // s2c-message.ts for why the body is not broadcast).
+  const remoteRevisionId = useRemoteRevisionId();
   const remoteRevisionLastUpdateUser = useRemoteRevisionLastUpdateUser();
   const remoteRevisionLastUpdatedAt = useRemoteRevisionLastUpdatedAt();
 
-  const isRemotePageDataInappropriate =
-    remoteRevisionBody == null || remoteRevisionLastUpdateUser == null;
+  const {
+    data: remoteRevision,
+    error: remoteRevisionError,
+    isValidating: isFetchingRemoteRevision,
+    mutate: mutateRemoteRevision,
+  } = useSWRxPageRevision(
+    isOpened ? currentPage?._id : null,
+    isOpened ? remoteRevisionId : null,
+  );
+  const remoteRevisionBody = remoteRevision?.body;
 
-  const [isModalExpanded, setIsModalExpanded] = useState<boolean>(false);
+  const pageId = currentPage?._id;
+  const fetchedLatest = useMemo(
+    () =>
+      pageId != null && remoteRevisionId != null && remoteRevisionBody != null
+        ? {
+            pageId,
+            revision: {
+              revisionId: remoteRevisionId,
+              revisionBody: remoteRevisionBody,
+              createdAt: new Date(remoteRevisionLastUpdatedAt ?? Date.now()),
+              user: remoteRevisionLastUpdateUser,
+            },
+          }
+        : null,
+    [
+      pageId,
+      remoteRevisionId,
+      remoteRevisionBody,
+      remoteRevisionLastUpdateUser,
+      remoteRevisionLastUpdatedAt,
+    ],
+  );
+
+  // A further update changes the revision id while the modal is open. Keep the
+  // previous version on screen until the new one arrives: unmounting the
+  // substance would discard the user's merge.
+  const [lastShown, setLastShown] = useState<typeof fetchedLatest>(null);
+  useEffect(() => {
+    if (!isOpened) {
+      setLastShown(null);
+    } else if (fetchedLatest != null) {
+      setLastShown(fetchedLatest);
+    }
+  }, [isOpened, fetchedLatest]);
+
+  const candidate = fetchedLatest ?? lastShown;
+  const latest: ILatestRevisionOnConflict | null =
+    isOpened && candidate != null && candidate.pageId === pageId
+      ? candidate.revision
+      : null;
+
+  const [isModalExpanded, setIsModalExpanded] = useState(false);
 
   // Check if all required data is available
   const isDataReady =
-    conflictDiffModalStatus?.isOpened &&
-    currentUser != null &&
-    currentPage != null &&
-    !isRemotePageDataInappropriate;
+    isOpened && currentUser != null && currentPage != null && latest != null;
+
+  // While the first fetch is in flight (nothing to show, no error yet), spin.
+  const isLoading = isOpened && remoteRevisionError == null && !isDataReady;
+
+  // A failed fetch (e.g. access revoked mid-edit, or a network error) keeps the
+  // modal open: the user's edit exists only here when it was made from the view
+  // screen.
+  const fetchFailureNotice =
+    remoteRevisionError != null ? (
+      <FetchFailureNotice
+        isRetrying={isFetchingRemoteRevision}
+        onRetry={() => mutateRemoteRevision()}
+      />
+    ) : null;
 
   // Prepare data for Substance
   const currentTime: Date = new Date();
@@ -282,19 +425,9 @@ export const ConflictDiffModal = (): React.JSX.Element => {
       }
     : null;
 
-  const latest: IRevisionOnConflict | null = isDataReady
-    ? {
-        revisionBody: remoteRevisionBody,
-        createdAt: new Date(
-          remoteRevisionLastUpdatedAt ?? currentTime.toString(),
-        ),
-        user: remoteRevisionLastUpdateUser,
-      }
-    : null;
-
   return (
     <Modal
-      isOpen={conflictDiffModalStatus?.isOpened ?? false}
+      isOpen={isOpened}
       className={`${styles['conflict-diff-modal']} ${isModalExpanded ? ' grw-modal-expanded' : ''}`}
       size="xl"
     >
@@ -302,9 +435,32 @@ export const ConflictDiffModal = (): React.JSX.Element => {
         <ConflictDiffModalSubstance
           request={request}
           latest={latest}
+          isLatestOutdated={latest.revisionId !== remoteRevisionId}
+          fetchFailureNotice={fetchFailureNotice}
           isModalExpanded={isModalExpanded}
           setIsModalExpanded={setIsModalExpanded}
         />
+      )}
+      {isOpened && !isDataReady && (
+        <>
+          <ModalBody className="text-center py-5">
+            {isLoading ? (
+              <LoadingSpinner className="mx-auto text-muted fs-2" />
+            ) : (
+              fetchFailureNotice
+            )}
+          </ModalBody>
+          <ModalFooter>
+            {/* Keep the modal dismissable even if the body fetch stalls. */}
+            <button
+              type="button"
+              className="btn btn-outline-secondary"
+              onClick={closeConflictDiffModal}
+            >
+              {t('Cancel')}
+            </button>
+          </ModalFooter>
+        </>
       )}
     </Modal>
   );

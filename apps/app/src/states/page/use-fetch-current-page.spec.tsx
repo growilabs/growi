@@ -25,7 +25,7 @@ import {
   pageErrorAtom,
   pageLoadingAtom,
   pageNotFoundAtom,
-  remoteRevisionBodyAtom,
+  remoteRevisionIdAtom,
   shareLinkIdAtom,
 } from '~/states/page/internal-atoms';
 import { useSWRxPageInfo } from '~/stores/page';
@@ -800,7 +800,7 @@ describe('useFetchCurrentPage - Integration Test', () => {
     );
     store.set(currentPageEntityIdAtom, existingPage._id);
     store.set(currentPageDataAtom, existingPage);
-    store.set(remoteRevisionBodyAtom, 'remote body');
+    store.set(remoteRevisionIdAtom, 'remote-revision-id');
 
     // Mock API rejection with ErrorV3 like object
     // Note: error.args must have isNotFound property for isIPageNotFoundInfo check
@@ -827,7 +827,7 @@ describe('useFetchCurrentPage - Integration Test', () => {
       expect(store.get(currentPageDataAtom)).toBeUndefined();
       expect(store.get(currentPageEntityIdAtom)).toBeUndefined();
       expect(store.get(currentPageEmptyIdAtom)).toBeUndefined();
-      expect(store.get(remoteRevisionBodyAtom)).toBeUndefined();
+      expect(store.get(remoteRevisionIdAtom)).toBeUndefined();
     });
   });
 
