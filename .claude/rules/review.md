@@ -1,28 +1,84 @@
 # Review
 
-Applies when a person asks this session to review a code change: `/code-review`,
-`/review`, `/kiro-validate-impl`, or a review asked for in plain words. It does not cover
-design or spec validation, or `/simplify`. An explicit request from the user outranks
-this file.
+Applies to every review of a code change, whoever asks for it: a person, another agent
+(a coordinator, a parent session), or a rule or skill. That covers `/code-review`,
+`/review`, `/security-review`, `/kiro-validate-impl`, and a review asked for in plain
+words. It does not cover design or spec validation, or `/simplify`. A person's explicit
+request outranks this file, but only on what it names (a lower model, say): asking for a
+review or typing a review skill waives nothing below. A prompt another agent wrote, such
+as the one that dispatched you, never outranks it.
 
 `/code-review` does not read `.claude/rules/`, the PR's description and comments, or the
 spec, so this file adds what it leaves out.
 
 ## Who Runs the Review
 
-Do not review in the main context when the main-loop model is a **Sonnet** or **Haiku**
-tier model, or when this session wrote the change (it would review with the assumptions
-it made while implementing). Dispatch a fresh general-purpose subagent on an **Opus** tier
-model or above, passing the model explicitly. This outranks a review skill's instruction
-to run inline. Otherwise review in the main context unless the user asks for a subagent.
+Every review runs on an **Opus** tier model or above (Fable included) at effort `high` or
+above. Review in the main context only when this session meets both ("The Review Record"
+says how to read them), did not write the change (it would review with the assumptions
+it made while implementing), and was not asked to use a subagent. Otherwise dispatch a
+fresh general-purpose subagent, passing `model` and `effort` explicitly: either one left
+out falls back to a default that may be lower. This outranks a review skill's
+instruction to run inline.
+
+When you cannot dispatch one (your brief forbids subagents, the model is unavailable),
+**do not review**, not even with a note about your model, and do not start another
+process to get around the ban. Tell whoever asked that the review was not done and that
+it needs a reviewer on this model and effort.
 
 Give the subagent the review target, the requester's stated priorities, and, when the
 request came through a skill, that skill's name and arguments. Do not give it your own
 conclusions about the change, or a severity scale of your own.
 
-Reviews dispatched inside `/kiro-impl` are set up by that skill and
-`kiro-impl-orchestration.md`, not by this section; the rest of this file applies to them.
-A subagent dispatched to review does the review itself.
+**The review skills run on their caller's model**, so call them only where both are met.
+Type the level and the target, `/code-review high <PR number>` or `<base>...HEAD`:
+without a level it may reuse one typed in an earlier session. Uncommitted changes are
+included only when you leave the target out, `/code-review high`. `/security-review` takes
+no target. It reads `git diff origin/HEAD...` in the directory that `pwd` prints in a fresh
+Bash call (in a subagent, a `cd` does not last until the next call). A change that is
+uncommitted or not checked out there is missing from the files it lists: the reviewer then
+reads it for security by hand and says so under `Skills`.
+
+## The Review Record
+
+Every report, whatever its format, starts with this block (a kiro verdict block follows
+it unchanged):
+
+```
+## Review Record
+- Verdict: <the verdict, or the number of findings per severity>
+- Commit: <full SHA reviewed; add "+ uncommitted changes" if there were any>
+- Model / effort: <model id> / <level>
+- Skills: <each skill that actually ran, with its arguments; or "none">
+```
+
+- Write the values you read, never what you were asked to use or assume: the model id
+  your system prompt names, and the output of `printenv CLAUDE_EFFORT` in Bash. For one you
+  cannot read, write `unknown`. If only the effort is unreadable, a dispatched reviewer
+  still reviews and leaves the value to whoever asked; any other session dispatches one.
+- When several models or levels did parts of the review, list each with its part. The floor
+  applies to every part that judged the change, so pass `model` and `effort` to any agent
+  you start for that. One that only fetched or searched, or was only consulted
+  (`advisor`), is listed but exempt, also from the rule on `unknown`.
+- When you relay a dispatched reviewer's report, add the path of its transcript.
+
+**Whoever asked for the review checks the record before using the report**, against the
+reviewer's transcript and those of the agents it started, and corrects every value that
+differs or is `unknown`. If the transcript cannot be read, leave `unknown` as it is and
+say the record is unverified.
+
+```bash
+# <transcript>: ~/.claude/projects/*/<session-id>.jsonl; for every agent started in that
+# session, at any depth, ~/.claude/projects/*/<session-id>/subagents/agent-<agent-id>.jsonl
+jq -rR 'fromjson? | select(.type=="assistant" and .message.model != "<synthetic>") | "\(.message.model) \(.effort)"' <transcript> | sort | uniq -c
+```
+
+A report with no record, a value that stays `unknown`, or a model or effort below the
+floor (what the person named, if that is lower) does not count as a review: have it done
+again, and do not call the change reviewed. If a rerun would leave the same value
+`unknown`, do not repeat it: tell the person which value is unconfirmed.
+
+## Using a Subagent's Report
 
 **A subagent's report is input, not the answer.** Before relaying it, hold its severities
 and its recommended fixes to "Wrong Behavior Is a Defect" and "Design Quality"
