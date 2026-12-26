@@ -98,19 +98,19 @@
     },
 
     "test": {
-      "dependsOn": ["^dev", "@growi/vault-manager#build", "pre:styles-bulk-export", "dev:pre:styles-components"],
+      "dependsOn": ["^dev", "@growi/vault-manager#build", "pre:styles-bulk-export", "dev:pre:styles-components", "prisma:generate"],
       "outputLogs": "new-only"
     },
     "test:unit": {
-      "dependsOn": ["^dev", "pre:styles-bulk-export"],
+      "dependsOn": ["^dev", "pre:styles-bulk-export", "prisma:generate"],
       "outputLogs": "new-only"
     },
     "test:integ": {
-      "dependsOn": ["^dev", "pre:styles-bulk-export"],
+      "dependsOn": ["^dev", "pre:styles-bulk-export", "prisma:generate"],
       "outputLogs": "new-only"
     },
     "test:components": {
-      "dependsOn": ["^dev", "dev:pre:styles-commons", "dev:pre:styles-components", "pre:styles-bulk-export"],
+      "dependsOn": ["^dev", "dev:pre:styles-commons", "dev:pre:styles-components", "pre:styles-bulk-export", "prisma:generate"],
       "outputLogs": "new-only"
     },
 

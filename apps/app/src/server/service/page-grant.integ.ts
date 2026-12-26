@@ -6,9 +6,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { getInstance } from '^/test/setup/crowi';
 
 import { ExternalGroupProviderType } from '~/features/external-user-group/interfaces/external-user-group';
-import ExternalUserGroup, {
-  type ExternalUserGroupDocument,
-} from '~/features/external-user-group/server/models/external-user-group';
+import type { ExternalUserGroupRow } from '~/features/external-user-group/server/models/external-user-group';
 import ExternalUserGroupRelation from '~/features/external-user-group/server/models/external-user-group-relation';
 import { UserGroupPageGrantStatus } from '~/interfaces/page';
 import type Crowi from '~/server/crowi';
@@ -16,11 +14,28 @@ import type { PageDocument, PageModel } from '~/server/models/page';
 import UserGroup, { type UserGroupDocument } from '~/server/models/user-group';
 import UserGroupRelation from '~/server/models/user-group-relation';
 import type { IPageGrantService } from '~/server/service/page-grant';
+import { prisma } from '~/utils/prisma';
 
 /*
  * There are 3 grant types to test.
  * GRANT_PUBLIC, GRANT_OWNER, GRANT_USER_GROUP
  */
+// Prisma result rows materialize their `_id` alias lazily, so two rows of the same group
+// are not structurally equal; compare the applicable groups by identity instead.
+const identifyApplicable = (res: Record<string, unknown>) => {
+  const userGroupData = res[PageGrant.GRANT_USER_GROUP] as
+    | {
+        applicableGroups?: { type: string; item: { _id: unknown } }[];
+      }
+    | undefined;
+  return {
+    ...res,
+    [PageGrant.GRANT_USER_GROUP]: userGroupData?.applicableGroups?.map(
+      (group) => ({ type: group.type, id: String(group.item._id) }),
+    ),
+  };
+};
+
 describe('PageGrantService', () => {
   /*
    * models
@@ -44,8 +59,8 @@ describe('PageGrantService', () => {
   let groupChild: UserGroupDocument;
   let differentTreeGroup: UserGroupDocument;
 
-  let externalGroupParent: ExternalUserGroupDocument;
-  let externalGroupChild: ExternalUserGroupDocument;
+  let externalGroupParent: ExternalUserGroupRow;
+  let externalGroupChild: ExternalUserGroupRow;
 
   const userGroupIdParent = new mongoose.Types.ObjectId();
   const externalUserGroupIdParent = new mongoose.Types.ObjectId();
@@ -149,29 +164,31 @@ describe('PageGrantService', () => {
       },
     ]);
 
-    await ExternalUserGroup.insertMany([
-      {
-        _id: externalUserGroupIdParent,
-        name: 'ExternalGroupParent',
-        externalId: 'ExternalGroupParent',
-        provider: ExternalGroupProviderType.ldap,
-        parent: null,
-      },
-      {
-        name: 'ExternalGroupChild',
-        externalId: 'ExternalGroupChild',
-        provider: ExternalGroupProviderType.ldap,
-        parent: externalUserGroupIdParent,
-      },
-    ]);
+    await prisma.externalusergroups.createMany({
+      data: [
+        {
+          id: externalUserGroupIdParent.toString(),
+          name: 'ExternalGroupParent',
+          externalId: 'ExternalGroupParent',
+          provider: ExternalGroupProviderType.ldap,
+          parentId: null,
+        },
+        {
+          name: 'ExternalGroupChild',
+          externalId: 'ExternalGroupChild',
+          provider: ExternalGroupProviderType.ldap,
+          parentId: externalUserGroupIdParent.toString(),
+        },
+      ],
+    });
 
-    const _externalGroupParent = await ExternalUserGroup.findOne({
-      name: 'ExternalGroupParent',
+    const _externalGroupParent = await prisma.externalusergroups.findFirst({
+      where: { name: 'ExternalGroupParent' },
     });
     assert(_externalGroupParent != null); // should not be null
     externalGroupParent = _externalGroupParent;
-    const _externalGroupChild = await ExternalUserGroup.findOne({
-      name: 'ExternalGroupChild',
+    const _externalGroupChild = await prisma.externalusergroups.findFirst({
+      where: { name: 'ExternalGroupChild' },
     });
     assert(_externalGroupChild != null); // should not be null
     externalGroupChild = _externalGroupChild;
@@ -443,22 +460,24 @@ describe('PageGrantService', () => {
 
     groupGrantDataTestExternalUserGroupId = new mongoose.Types.ObjectId();
     groupGrantDataTestExternalUserGroupId2 = new mongoose.Types.ObjectId();
-    await ExternalUserGroup.insertMany([
-      {
-        _id: groupGrantDataTestExternalUserGroupId,
-        name: 'groupGrantDataTestExternalGroup',
-        externalId: 'groupGrantDataTestExternalGroup',
-        provider: ExternalGroupProviderType.ldap,
-        parent: null,
-      },
-      {
-        _id: groupGrantDataTestExternalUserGroupId2,
-        name: 'groupGrantDataTestExternalGroup2',
-        externalId: 'groupGrantDataTestExternalGroup2',
-        provider: ExternalGroupProviderType.ldap,
-        parent: null,
-      },
-    ]);
+    await prisma.externalusergroups.createMany({
+      data: [
+        {
+          id: groupGrantDataTestExternalUserGroupId.toString(),
+          name: 'groupGrantDataTestExternalGroup',
+          externalId: 'groupGrantDataTestExternalGroup',
+          provider: ExternalGroupProviderType.ldap,
+          parentId: null,
+        },
+        {
+          id: groupGrantDataTestExternalUserGroupId2.toString(),
+          name: 'groupGrantDataTestExternalGroup2',
+          externalId: 'groupGrantDataTestExternalGroup2',
+          provider: ExternalGroupProviderType.ldap,
+          parentId: null,
+        },
+      ],
+    });
 
     await ExternalUserGroupRelation.insertMany([
       {
@@ -1140,12 +1159,14 @@ describe('PageGrantService', () => {
         rootOnlyMePage,
         user1,
       );
-      expect(rootOnlyMePageRes).toStrictEqual({
-        [PageGrant.GRANT_PUBLIC]: null,
-        [PageGrant.GRANT_RESTRICTED]: null,
-        [PageGrant.GRANT_OWNER]: null,
-        [PageGrant.GRANT_USER_GROUP]: { applicableGroups: userRelatedGroups },
-      });
+      expect(identifyApplicable(rootOnlyMePageRes)).toStrictEqual(
+        identifyApplicable({
+          [PageGrant.GRANT_PUBLIC]: null,
+          [PageGrant.GRANT_RESTRICTED]: null,
+          [PageGrant.GRANT_OWNER]: null,
+          [PageGrant.GRANT_USER_GROUP]: { applicableGroups: userRelatedGroups },
+        }),
+      );
 
       // AnyoneWithTheLink
       const rootAnyoneWithTheLinkPage = await Page.findOne({
@@ -1156,12 +1177,14 @@ describe('PageGrantService', () => {
           rootAnyoneWithTheLinkPage,
           user1,
         );
-      expect(anyoneWithTheLinkRes).toStrictEqual({
-        [PageGrant.GRANT_PUBLIC]: null,
-        [PageGrant.GRANT_RESTRICTED]: null,
-        [PageGrant.GRANT_OWNER]: null,
-        [PageGrant.GRANT_USER_GROUP]: { applicableGroups: userRelatedGroups },
-      });
+      expect(identifyApplicable(anyoneWithTheLinkRes)).toStrictEqual(
+        identifyApplicable({
+          [PageGrant.GRANT_PUBLIC]: null,
+          [PageGrant.GRANT_RESTRICTED]: null,
+          [PageGrant.GRANT_OWNER]: null,
+          [PageGrant.GRANT_USER_GROUP]: { applicableGroups: userRelatedGroups },
+        }),
+      );
 
       // OnlyInsideTheGroup
       const rootOnlyInsideTheGroupPage = await Page.findOne({
@@ -1172,12 +1195,14 @@ describe('PageGrantService', () => {
           rootOnlyInsideTheGroupPage,
           user1,
         );
-      expect(onlyInsideTheGroupRes).toStrictEqual({
-        [PageGrant.GRANT_PUBLIC]: null,
-        [PageGrant.GRANT_RESTRICTED]: null,
-        [PageGrant.GRANT_OWNER]: null,
-        [PageGrant.GRANT_USER_GROUP]: { applicableGroups: userRelatedGroups },
-      });
+      expect(identifyApplicable(onlyInsideTheGroupRes)).toStrictEqual(
+        identifyApplicable({
+          [PageGrant.GRANT_PUBLIC]: null,
+          [PageGrant.GRANT_RESTRICTED]: null,
+          [PageGrant.GRANT_OWNER]: null,
+          [PageGrant.GRANT_USER_GROUP]: { applicableGroups: userRelatedGroups },
+        }),
+      );
     });
 
     it('Any grant is allowed if parent is public', async () => {
@@ -1202,12 +1227,14 @@ describe('PageGrantService', () => {
         publicOnlyMePage,
         user1,
       );
-      expect(publicOnlyMeRes).toStrictEqual({
-        [PageGrant.GRANT_PUBLIC]: null,
-        [PageGrant.GRANT_RESTRICTED]: null,
-        [PageGrant.GRANT_OWNER]: null,
-        [PageGrant.GRANT_USER_GROUP]: { applicableGroups: userRelatedGroups },
-      });
+      expect(identifyApplicable(publicOnlyMeRes)).toStrictEqual(
+        identifyApplicable({
+          [PageGrant.GRANT_PUBLIC]: null,
+          [PageGrant.GRANT_RESTRICTED]: null,
+          [PageGrant.GRANT_OWNER]: null,
+          [PageGrant.GRANT_USER_GROUP]: { applicableGroups: userRelatedGroups },
+        }),
+      );
 
       // AnyoneWithTheLink
       const publicAnyoneWithTheLinkPage = await Page.findOne({
@@ -1218,12 +1245,14 @@ describe('PageGrantService', () => {
           publicAnyoneWithTheLinkPage,
           user1,
         );
-      expect(publicAnyoneWithTheLinkRes).toStrictEqual({
-        [PageGrant.GRANT_PUBLIC]: null,
-        [PageGrant.GRANT_RESTRICTED]: null,
-        [PageGrant.GRANT_OWNER]: null,
-        [PageGrant.GRANT_USER_GROUP]: { applicableGroups: userRelatedGroups },
-      });
+      expect(identifyApplicable(publicAnyoneWithTheLinkRes)).toStrictEqual(
+        identifyApplicable({
+          [PageGrant.GRANT_PUBLIC]: null,
+          [PageGrant.GRANT_RESTRICTED]: null,
+          [PageGrant.GRANT_OWNER]: null,
+          [PageGrant.GRANT_USER_GROUP]: { applicableGroups: userRelatedGroups },
+        }),
+      );
 
       // OnlyInsideTheGroup
       const publicOnlyInsideTheGroupPage = await Page.findOne({
@@ -1234,12 +1263,14 @@ describe('PageGrantService', () => {
           publicOnlyInsideTheGroupPage,
           user1,
         );
-      expect(publicOnlyInsideTheGroupRes).toStrictEqual({
-        [PageGrant.GRANT_PUBLIC]: null,
-        [PageGrant.GRANT_RESTRICTED]: null,
-        [PageGrant.GRANT_OWNER]: null,
-        [PageGrant.GRANT_USER_GROUP]: { applicableGroups: userRelatedGroups },
-      });
+      expect(identifyApplicable(publicOnlyInsideTheGroupRes)).toStrictEqual(
+        identifyApplicable({
+          [PageGrant.GRANT_PUBLIC]: null,
+          [PageGrant.GRANT_RESTRICTED]: null,
+          [PageGrant.GRANT_OWNER]: null,
+          [PageGrant.GRANT_USER_GROUP]: { applicableGroups: userRelatedGroups },
+        }),
+      );
     });
 
     it('Only "GRANT_OWNER" is allowed if the user is the parent page\'s grantUser', async () => {
@@ -1345,6 +1376,29 @@ describe('PageGrantService', () => {
         }),
       ];
 
+      // Prisma result rows materialize their `_id` alias lazily, so two rows of the same group
+      // are not structurally equal; compare the applicable groups by identity instead.
+      const identify = (groups: typeof applicableGroups | undefined) =>
+        groups?.map((group) => ({
+          type: group.type,
+          id: String(group.item._id),
+        }));
+      const expectApplicableToTheGroup = (res: Record<string, unknown>) => {
+        const userGroupData = res[PageGrant.GRANT_USER_GROUP] as
+          | { applicableGroups?: typeof applicableGroups }
+          | undefined;
+        expect({
+          ...res,
+          [PageGrant.GRANT_USER_GROUP]: identify(
+            userGroupData?.applicableGroups,
+          ),
+        }).toStrictEqual({
+          [PageGrant.GRANT_RESTRICTED]: null,
+          [PageGrant.GRANT_OWNER]: null,
+          [PageGrant.GRANT_USER_GROUP]: identify(applicableGroups),
+        });
+      };
+
       // Public
       const onlyInsideGroupPublicPage = await Page.findOne({
         path: pageOnlyInsideTheGroupPublicPath,
@@ -1354,11 +1408,7 @@ describe('PageGrantService', () => {
           onlyInsideGroupPublicPage,
           user1,
         );
-      expect(onlyInsideGroupPublicRes).toStrictEqual({
-        [PageGrant.GRANT_RESTRICTED]: null,
-        [PageGrant.GRANT_OWNER]: null,
-        [PageGrant.GRANT_USER_GROUP]: { applicableGroups },
-      });
+      expectApplicableToTheGroup(onlyInsideGroupPublicRes);
 
       // OnlyMe
       const onlyInsideTheGroupOnlyMePage = await Page.findOne({
@@ -1369,11 +1419,7 @@ describe('PageGrantService', () => {
           onlyInsideTheGroupOnlyMePage,
           user1,
         );
-      expect(onlyInsideTheGroupOnlyMeRes).toStrictEqual({
-        [PageGrant.GRANT_RESTRICTED]: null,
-        [PageGrant.GRANT_OWNER]: null,
-        [PageGrant.GRANT_USER_GROUP]: { applicableGroups },
-      });
+      expectApplicableToTheGroup(onlyInsideTheGroupOnlyMeRes);
 
       // AnyoneWithTheLink
       const onlyInsideTheGroupAnyoneWithTheLinkPage = await Page.findOne({
@@ -1384,11 +1430,38 @@ describe('PageGrantService', () => {
           onlyInsideTheGroupAnyoneWithTheLinkPage,
           user1,
         );
-      expect(onlyInsideTheGroupAnyoneWithTheLinkRes).toStrictEqual({
-        [PageGrant.GRANT_RESTRICTED]: null,
-        [PageGrant.GRANT_OWNER]: null,
-        [PageGrant.GRANT_USER_GROUP]: { applicableGroups },
+      expectApplicableToTheGroup(onlyInsideTheGroupAnyoneWithTheLinkRes);
+    });
+  });
+
+  describe('calcApplicableGrantData with a group and its child both granted', () => {
+    it('lists each applicable group once', async () => {
+      const parentPage = await Page.create({
+        path: '/ParentAndChildGroups',
+        grant: Page.GRANT_USER_GROUP,
+        grantedGroups: [
+          { item: groupParent._id, type: GroupType.userGroup },
+          { item: groupChild._id, type: GroupType.userGroup },
+          { item: externalGroupParent._id, type: GroupType.externalUserGroup },
+          { item: externalGroupChild._id, type: GroupType.externalUserGroup },
+        ],
+        parent: rootPage._id,
       });
+
+      const result = await pageGrantService.calcApplicableGrantData(
+        { path: `${parentPage.path}/child`, parent: parentPage._id },
+        user1,
+      );
+
+      expect(
+        result[PageGrant.GRANT_USER_GROUP]?.applicableGroups
+          ?.map((group) => String(group.item._id))
+          .sort(),
+      ).toStrictEqual(
+        [groupParent, groupChild, externalGroupParent, externalGroupChild]
+          .map((group) => String(group._id))
+          .sort(),
+      );
     });
   });
 

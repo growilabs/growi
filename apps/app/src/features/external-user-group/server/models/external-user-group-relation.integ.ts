@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 
-import ExternalUserGroup from './external-user-group';
+import { prisma } from '~/utils/prisma';
+
 import ExternalUserGroupRelation from './external-user-group-relation';
 
 // TODO: use actual user model after ~/server/models/user.js becomes importable in vitest
@@ -45,26 +46,28 @@ describe('ExternalUserGroupRelation model', () => {
       email: 'user2@example.com',
     });
 
-    await ExternalUserGroup.insertMany([
-      {
-        _id: groupId1,
-        name: 'test group 1',
-        externalId: 'testExternalId',
-        provider: 'testProvider',
-      },
-      {
-        _id: groupId2,
-        name: 'test group 2',
-        externalId: 'testExternalId2',
-        provider: 'testProvider',
-      },
-      {
-        _id: groupId3,
-        name: 'test group 3',
-        externalId: 'testExternalId3',
-        provider: 'testProvider',
-      },
-    ]);
+    await prisma.externalusergroups.createMany({
+      data: [
+        {
+          id: groupId1.toString(),
+          name: 'test group 1',
+          externalId: 'testExternalId',
+          provider: 'testProvider',
+        },
+        {
+          id: groupId2.toString(),
+          name: 'test group 2',
+          externalId: 'testExternalId2',
+          provider: 'testProvider',
+        },
+        {
+          id: groupId3.toString(),
+          name: 'test group 3',
+          externalId: 'testExternalId3',
+          provider: 'testProvider',
+        },
+      ],
+    });
   });
 
   afterEach(async () => {
@@ -171,12 +174,123 @@ describe('ExternalUserGroupRelation model', () => {
       const groups =
         await ExternalUserGroupRelation.findAllGroupsForUser(user1);
       const groupIds = groups.map((group) => group._id);
-      expect(groupIds).toStrictEqual([groupId1, groupId2]);
+      expect(groupIds).toStrictEqual([groupId1, groupId2].map(String));
+      expect(groups.map((group) => group.id)).toStrictEqual(groupIds);
 
       const groups2 =
         await ExternalUserGroupRelation.findAllGroupsForUser(user2);
       const groupIds2 = groups2.map((group) => group._id);
-      expect(groupIds2).toStrictEqual([groupId3]);
+      expect(groupIds2).toStrictEqual([String(groupId3)]);
+    });
+  });
+
+  describe('findGroupsWithDescendantsByGroupAndUser', () => {
+    const rootId = new mongoose.Types.ObjectId();
+    const memberChildId = new mongoose.Types.ObjectId();
+    const nonMemberChildId = new mongoose.Types.ObjectId();
+    const memberGrandChildId = new mongoose.Types.ObjectId();
+    const otherRootId = new mongoose.Types.ObjectId();
+
+    beforeAll(async () => {
+      await prisma.externalusergroups.createMany({
+        data: [
+          {
+            id: rootId.toString(),
+            name: 'desc root',
+            externalId: 'descRoot',
+            provider: 'testProvider',
+          },
+          {
+            id: memberChildId.toString(),
+            name: 'desc member child',
+            externalId: 'descMemberChild',
+            provider: 'testProvider',
+            parentId: rootId.toString(),
+          },
+          {
+            id: nonMemberChildId.toString(),
+            name: 'desc non-member child',
+            externalId: 'descNonMemberChild',
+            provider: 'testProvider',
+            parentId: rootId.toString(),
+          },
+          {
+            id: memberGrandChildId.toString(),
+            name: 'desc member grand child',
+            externalId: 'descMemberGrandChild',
+            provider: 'testProvider',
+            parentId: memberChildId.toString(),
+          },
+          {
+            id: otherRootId.toString(),
+            name: 'desc other root',
+            externalId: 'descOtherRoot',
+            provider: 'testProvider',
+          },
+        ],
+      });
+    });
+
+    // beforeEach, because the file-level afterEach deletes every relation
+    beforeEach(async () => {
+      await ExternalUserGroupRelation.createRelations(
+        [rootId, memberChildId, memberGrandChildId, otherRootId],
+        user1,
+      );
+    });
+
+    afterAll(async () => {
+      const where = {
+        id: {
+          in: [
+            rootId,
+            memberChildId,
+            nonMemberChildId,
+            memberGrandChildId,
+            otherRootId,
+          ].map(String),
+        },
+      };
+      // Prisma refuses to delete a group that is still referenced as a parent
+      await prisma.externalusergroups.updateMany({
+        where,
+        data: { parentId: null },
+      });
+      await prisma.externalusergroups.deleteMany({ where });
+    });
+
+    it('returns the group and the descendants that the user belongs to', async () => {
+      const root = await prisma.externalusergroups.findUniqueOrThrow({
+        where: { id: rootId.toString() },
+      });
+
+      const groups =
+        await ExternalUserGroupRelation.findGroupsWithDescendantsByGroupAndUser(
+          root,
+          user1,
+        );
+
+      expect(groups.map((g) => g._id.toString())).toStrictEqual([
+        rootId.toString(),
+        memberChildId.toString(),
+        memberGrandChildId.toString(),
+      ]);
+    });
+
+    it('returns only the group when the user belongs to none of its descendants', async () => {
+      const root = await prisma.externalusergroups.findUniqueOrThrow({
+        where: { id: rootId.toString() },
+      });
+
+      const groups =
+        await ExternalUserGroupRelation.findGroupsWithDescendantsByGroupAndUser(
+          root,
+          user2,
+        );
+
+      expect(groups.map((g) => g._id.toString())).toStrictEqual([
+        rootId.toString(),
+      ]);
     });
   });
 

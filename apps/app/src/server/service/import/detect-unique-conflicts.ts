@@ -224,13 +224,26 @@ export const EXTERNAL_USER_GROUP_UNIQUE_KEYS: readonly UniqueKeySpec<ExternalUse
 
 type RawDocument = Record<string, unknown>;
 
+type EqualsFilter = Readonly<Record<string, string>>;
+type InFilter = Readonly<Record<string, { $in: string[] }>>;
+type OrFilter = { $or: EqualsFilter[] };
+
+/**
+ * The only filter shapes `buildLookupFilters` produces: `{ field: { $in } }` for a
+ * single-field key, `{ $or: [{ field: value, ... }] }` for a composite key.
+ */
+export type LookupFilter = InFilter | OrFilter;
+
+const isOrFilter = (filter: LookupFilter): filter is OrFilter =>
+  '$or' in filter && Array.isArray(filter.$or);
+
 /**
  * Read-only projection query over one collection. Handing the detection only this
  * capability (instead of the model itself) is what makes "detection never writes"
  * structural rather than a convention: there is no write method to reach (requirement 2.4).
  */
 export type ExistingDocumentLookup = (
-  filter: Record<string, unknown>,
+  filter: LookupFilter,
   projection: string,
 ) => Promise<RawDocument[]>;
 
@@ -240,6 +253,45 @@ export type ExistingDocumentLookup = (
 export const toLookup = <TDoc>(model: Model<TDoc>): ExistingDocumentLookup => {
   return async (filter, projection) =>
     await model.find(filter).select(projection).lean<RawDocument[]>();
+};
+
+// Translates the Mongo-style filters of `LookupFilter` (`$in`, `$or`) into a Prisma `where`.
+// Field names come from the caller's declared `UniqueKeySpec`s, which are typed against the
+// document, so the one assertion here is the only place the generic `TWhere` is trusted.
+const toPrismaWhere = <TWhere extends object>(filter: LookupFilter): TWhere => {
+  const where = isOrFilter(filter)
+    ? { OR: filter.$or.map((equals) => ({ ...equals })) }
+    : Object.fromEntries(
+        Object.entries(filter).map(([field, { $in }]) => [field, { in: $in }]),
+      );
+  return where as TWhere;
+};
+
+// Counterpart of `toLookup` for a model served by Prisma: pass the delegate
+// (e.g. `prisma.externalusergroups`) and name its where-input type, which is what ties
+// the translated filter to that model.
+//
+// Only the projected columns are selected, as `toLookup` does. Selecting everything would
+// make Prisma convert (and throw on) columns detection never reads, such as a legacy
+// document with no `createdAt`, which Mongoose `lean()` returns without complaint.
+export const toPrismaLookup = <TWhere extends object>(delegate: {
+  findMany(args: {
+    where: TWhere;
+    select: Record<string, true>;
+  }): PromiseLike<unknown[]>;
+}): ExistingDocumentLookup => {
+  return async (filter, projection) => {
+    const select = Object.fromEntries(
+      projection
+        .split(' ')
+        .map((field) => [field === '_id' ? 'id' : field, true as const]),
+    );
+    const rows = (await delegate.findMany({
+      where: toPrismaWhere<TWhere>(filter),
+      select,
+    })) as ({ id: string } & RawDocument)[];
+    return rows.map(({ id, ...rest }) => ({ _id: id, ...rest }));
+  };
 };
 
 const asOptionalString = (value: unknown): string | undefined =>
@@ -459,7 +511,7 @@ const toExactMatchFilter = (
 const buildLookupFilters = <T>(
   archiveDocs: readonly T[],
   key: UniqueKeySpec<T>,
-): Record<string, unknown>[] => {
+): LookupFilter[] => {
   const tuples = collectArchiveKeyTuples(archiveDocs, key.fields);
   const batches = toBatches(tuples, EXISTING_LOOKUP_BATCH_SIZE);
 

@@ -5,12 +5,12 @@ import mongoose from 'mongoose';
 
 import { getInstance } from '^/test/setup/crowi';
 
-import ExternalUserGroup from '~/features/external-user-group/server/models/external-user-group';
 import ExternalUserGroupRelation from '~/features/external-user-group/server/models/external-user-group-relation';
 import type { PageDocument, PageModel } from '~/server/models/page';
 import { UserStatus } from '~/server/models/user/conts';
 import UserGroup from '~/server/models/user-group';
 import UserGroupRelation from '~/server/models/user-group-relation';
+import { prisma } from '~/utils/prisma';
 
 import type { ViewerIdentity } from '../domain';
 import { loadViewablePages } from './current-page-facts';
@@ -65,10 +65,12 @@ describe('loadViewerIdentity', () => {
       await UserGroup.create({ name: 'cpIdentityGroup' })
     )._id.toString();
     externalGroupId = (
-      await ExternalUserGroup.create({
-        name: 'cpIdentityExternalGroup',
-        externalId: 'cp-identity-external',
-        provider: 'ldap',
+      await prisma.externalusergroups.create({
+        data: {
+          name: 'cpIdentityExternalGroup',
+          externalId: 'cp-identity-external',
+          provider: 'ldap',
+        },
       })
     )._id.toString();
     await UserGroupRelation.create({
@@ -88,7 +90,9 @@ describe('loadViewerIdentity', () => {
       relatedGroup: externalGroupId,
     });
     await UserGroup.deleteMany({ _id: groupId });
-    await ExternalUserGroup.deleteMany({ _id: externalGroupId });
+    await prisma.externalusergroups.deleteMany({
+      where: { id: externalGroupId },
+    });
     await mongoose
       .model('User')
       .deleteMany({ _id: { $in: [member._id, loner._id] } });

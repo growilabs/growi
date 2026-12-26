@@ -14,7 +14,6 @@ import {
 import mongoose, { type HydratedDocument } from 'mongoose';
 
 import type { ExternalGroupProviderType } from '~/features/external-user-group/interfaces/external-user-group';
-import ExternalUserGroup from '~/features/external-user-group/server/models/external-user-group';
 import ExternalUserGroupRelation from '~/features/external-user-group/server/models/external-user-group-relation';
 import type { UserRelatedGroupsData } from '~/interfaces/page';
 import {
@@ -32,6 +31,7 @@ import {
   hasIntersection,
   includesObjectIds,
 } from '~/server/util/compare-objectId';
+import { prisma } from '~/utils/prisma';
 
 import type { ObjectIdLike } from '../interfaces/mongoose-utils';
 import UserGroupRelation from '../models/user-group-relation';
@@ -505,9 +505,11 @@ class PageGrantService implements IPageGrantService {
       const targetUserGroups = await UserGroup.find({
         _id: { $in: grantedUserGroupIds },
       });
-      const targetExternalUserGroups = await ExternalUserGroup.find({
-        _id: { $in: grantedExternalUserGroupIds },
-      });
+      const targetExternalUserGroups = await prisma.externalusergroups.findMany(
+        {
+          where: { id: { in: grantedExternalUserGroupIds.map(String) } },
+        },
+      );
       if (
         targetUserGroups.length === 0 &&
         targetExternalUserGroups.length === 0
@@ -539,7 +541,9 @@ class PageGrantService implements IPageGrantService {
       const applicableExternalUserGroups = (
         await Promise.all(
           targetExternalUserGroups.map((group) => {
-            return ExternalUserGroup.findGroupsWithDescendantsById(group._id);
+            return prisma.externalusergroups.findGroupsWithDescendantsById(
+              String(group._id),
+            );
           }),
         )
       ).flat();
@@ -621,7 +625,9 @@ class PageGrantService implements IPageGrantService {
       const applicableExternalUserGroups = (
         await Promise.all(
           grantedExternalUserGroups.map((groupId) => {
-            return ExternalUserGroup.findGroupsWithDescendantsById(groupId);
+            return prisma.externalusergroups.findGroupsWithDescendantsById(
+              String(groupId),
+            );
           }),
         )
       ).flat();
@@ -932,9 +938,11 @@ class PageGrantService implements IPageGrantService {
       const targetUserGroups = await UserGroup.find({
         _id: { $in: grantedUserGroupIds },
       });
-      const targetExternalUserGroups = await ExternalUserGroup.find({
-        _id: { $in: grantedExternalUserGroupIds },
-      });
+      const targetExternalUserGroups = await prisma.externalusergroups.findMany(
+        {
+          where: { id: { in: grantedExternalUserGroupIds.map(String) } },
+        },
+      );
       if (
         targetUserGroups.length === 0 &&
         targetExternalUserGroups.length === 0
@@ -1023,7 +1031,8 @@ class PageGrantService implements IPageGrantService {
       (group) => {
         const provider =
           group.type === GroupType.externalUserGroup
-            ? group.item.provider
+            ? // the DB column is a plain string; only the group sync writes it, always as an ExternalGroupProviderType
+              (group.item.provider as ExternalGroupProviderType)
             : undefined;
         return {
           // default status as notGranted
@@ -1060,7 +1069,8 @@ class PageGrantService implements IPageGrantService {
       } else {
         const provider =
           group.type === GroupType.externalUserGroup
-            ? group.item.provider
+            ? // the DB column is a plain string; only the group sync writes it, always as an ExternalGroupProviderType
+              (group.item.provider as ExternalGroupProviderType)
             : undefined;
         nonUserRelatedGrantedGroups.push({
           id: group.item._id.toString(),
@@ -1144,9 +1154,11 @@ class PageGrantService implements IPageGrantService {
     const userGroupDocuments = await UserGroup.find({
       _id: { $in: grantedUserGroups },
     });
-    const externalUserGroupDocuments = await ExternalUserGroup.find({
-      _id: { $in: grantedExternalUserGroups },
-    });
+    const externalUserGroupDocuments = await prisma.externalusergroups.findMany(
+      {
+        where: { id: { in: grantedExternalUserGroups.map(String) } },
+      },
+    );
     return [
       ...userGroupDocuments.map((group) => {
         return { type: GroupType.userGroup, item: group };
@@ -1331,7 +1343,9 @@ class PageGrantService implements IPageGrantService {
       const childrenOrItselfExternalUserGroups = (
         await Promise.all(
           grantedExternalUserGroupIds.map((groupId) => {
-            return ExternalUserGroup.findGroupsWithDescendantsById(groupId);
+            return prisma.externalusergroups.findGroupsWithDescendantsById(
+              String(groupId),
+            );
           }),
         )
       ).flat();

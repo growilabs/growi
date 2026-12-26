@@ -10,7 +10,6 @@ import type {
 } from '@growi/core/dist/interfaces';
 import type { Cursor, HydratedDocument, Types } from 'mongoose';
 
-import type { ExternalUserGroupDocument } from '~/features/external-user-group/server/models/external-user-group';
 import type { SupportedActionType } from '~/interfaces/activity';
 import type {
   IOptionsForCreate,
@@ -23,7 +22,6 @@ import type { CurrentPageYjsData } from '~/interfaces/yjs';
 import type { ObjectIdLike } from '~/server/interfaces/mongoose-utils';
 import type { PageDocument } from '~/server/models/page';
 import type { PageOperationDocument } from '~/server/models/page-operation';
-import type { UserGroupDocument } from '~/server/models/user-group';
 import type { ActivityActor } from '~/server/service/attachment/attachment-removal-snapshot';
 
 import type { DuplicateDeps, DuplicatedPage } from './duplicate';
@@ -97,7 +95,7 @@ export interface IPageService {
     activity?,
   ): Promise<void>;
   handlePrivatePagesForGroupsToDelete(
-    groupsToDelete: UserGroupDocument[] | ExternalUserGroupDocument[],
+    groupsToDelete: { _id?: ObjectIdLike }[],
     action: PageActionOnGroupDelete,
     transferToUserGroup: IGrantedGroup | undefined,
     user: IUser,

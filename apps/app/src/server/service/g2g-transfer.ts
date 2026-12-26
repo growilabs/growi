@@ -9,7 +9,6 @@ import * as FormDataModule from 'form-data';
 import mongoose, { Types as MongooseTypes } from 'mongoose';
 import { basename } from 'pathe';
 
-import ExternalUserGroup from '~/features/external-user-group/server/models/external-user-group';
 import type { Prisma } from '~/generated/prisma/client';
 import {
   type AdminRescueOutcome,
@@ -67,6 +66,7 @@ import {
   detectUniqueConflicts,
   readArchiveUserIdentity,
   toLookup,
+  toPrismaLookup,
   type UniqueConflictReport,
 } from './import/detect-unique-conflicts';
 import { generateOverwriteParams } from './import/overwrite-params';
@@ -1564,7 +1564,7 @@ export class G2GTransferReceiverService implements Receiver {
       {
         collection: 'externalusergroups',
         jsonPath: resolvePath('externalusergroups'),
-        lookup: toLookup(ExternalUserGroup),
+        lookup: toPrismaLookup(prisma.externalusergroups),
       },
     ];
 

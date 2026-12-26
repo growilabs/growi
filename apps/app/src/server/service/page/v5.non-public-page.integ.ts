@@ -11,7 +11,6 @@ import mongoose from 'mongoose';
 import { getInstance } from '^/test/setup/crowi';
 
 import { ExternalGroupProviderType } from '~/features/external-user-group/interfaces/external-user-group';
-import ExternalUserGroup from '~/features/external-user-group/server/models/external-user-group';
 import ExternalUserGroupRelation from '~/features/external-user-group/server/models/external-user-group-relation';
 import { SupportedAction, SupportedTargetModel } from '~/interfaces/activity';
 import { PageActionType } from '~/interfaces/page-operation';
@@ -292,34 +291,36 @@ describe('PageService page operations with non-public pages', () => {
     externalGroupIdA = new mongoose.Types.ObjectId();
     externalGroupIdB = new mongoose.Types.ObjectId();
     externalGroupIdC = new mongoose.Types.ObjectId();
-    await ExternalUserGroup.insertMany([
-      {
-        _id: externalGroupIdIsolate,
-        name: 'np_externalGroupIsolate',
-        externalId: 'np_externalGroupIsolate',
-        provider: ExternalGroupProviderType.ldap,
-      },
-      {
-        _id: externalGroupIdA,
-        name: 'np_externalGroupA',
-        externalId: 'np_externalGroupA',
-        provider: ExternalGroupProviderType.ldap,
-      },
-      {
-        _id: externalGroupIdB,
-        name: 'np_externalGroupB',
-        externalId: 'np_externalGroupB',
-        parent: externalGroupIdA,
-        provider: ExternalGroupProviderType.ldap,
-      },
-      {
-        _id: externalGroupIdC,
-        name: 'np_externalGroupC',
-        externalId: 'np_externalGroupC',
-        parent: externalGroupIdB,
-        provider: ExternalGroupProviderType.ldap,
-      },
-    ]);
+    await prisma.externalusergroups.createMany({
+      data: [
+        {
+          id: externalGroupIdIsolate.toString(),
+          name: 'np_externalGroupIsolate',
+          externalId: 'np_externalGroupIsolate',
+          provider: ExternalGroupProviderType.ldap,
+        },
+        {
+          id: externalGroupIdA.toString(),
+          name: 'np_externalGroupA',
+          externalId: 'np_externalGroupA',
+          provider: ExternalGroupProviderType.ldap,
+        },
+        {
+          id: externalGroupIdB.toString(),
+          name: 'np_externalGroupB',
+          externalId: 'np_externalGroupB',
+          parentId: externalGroupIdA.toString(),
+          provider: ExternalGroupProviderType.ldap,
+        },
+        {
+          id: externalGroupIdC.toString(),
+          name: 'np_externalGroupC',
+          externalId: 'np_externalGroupC',
+          parentId: externalGroupIdB.toString(),
+          provider: ExternalGroupProviderType.ldap,
+        },
+      ],
+    });
 
     await ExternalUserGroupRelation.insertMany([
       {

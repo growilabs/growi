@@ -1,6 +1,6 @@
 import type { GroupType, PageGrant } from '@growi/core';
 
-import type { ExternalUserGroupDocument } from '~/features/external-user-group/server/models/external-user-group';
+import type { ExternalUserGroupRow } from '~/features/external-user-group/server/models/external-user-group';
 import type { UserGroupDocument } from '~/server/models/user-group';
 
 import type { IPageGrantData } from './page';
@@ -9,7 +9,7 @@ type UserGroupType = typeof GroupType.userGroup;
 type ExternalUserGroupType = typeof GroupType.externalUserGroup;
 export type PopulatedGrantedGroup =
   | { type: UserGroupType; item: UserGroupDocument }
-  | { type: ExternalUserGroupType; item: ExternalUserGroupDocument };
+  | { type: ExternalUserGroupType; item: ExternalUserGroupRow };
 export type IDataApplicableGroup = {
   applicableGroups?: PopulatedGrantedGroup[];
 };

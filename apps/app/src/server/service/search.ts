@@ -2,7 +2,6 @@ import type { IPage, IPageHasId, IUser } from '@growi/core';
 import mongoose from 'mongoose';
 
 import { CommentEvent, commentEvent } from '~/features/comment/server';
-import ExternalUserGroup from '~/features/external-user-group/server/models/external-user-group';
 import { excludeUserPagesFromQuery } from '~/features/search/utils/disable-user-pages';
 import {
   FILTER_FIELDS,
@@ -778,9 +777,10 @@ class SearchService implements SearchQueryParser, SearchResolver {
       UserGroup.find({ _id: { $in: userGroups } })
         .select('_id name')
         .exec(),
-      ExternalUserGroup.find({ _id: { $in: userGroups } })
-        .select('_id name')
-        .exec(),
+      prisma.externalusergroups.findMany({
+        where: { id: { in: userGroups.map(String) } },
+        select: { id: true, name: true },
+      }),
     ]);
     const myGroups = [...internal, ...external];
     const namesToIds = new Map<string, string[]>();

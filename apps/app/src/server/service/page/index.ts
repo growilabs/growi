@@ -28,7 +28,6 @@ import pathlib from 'path';
 import { Readable, Writable } from 'stream';
 import { pipeline } from 'stream/promises';
 
-import type { ExternalUserGroupDocument } from '~/features/external-user-group/server/models/external-user-group';
 import ExternalUserGroupRelation from '~/features/external-user-group/server/models/external-user-group-relation';
 import { SupportedAction, SupportedTargetModel } from '~/interfaces/activity';
 import { V5ConversionErrCode } from '~/interfaces/errors/v5-conversion-error';
@@ -61,7 +60,6 @@ import {
   savePageIfUnchanged,
 } from '~/server/models/page';
 import type { IPageRedirect } from '~/server/models/page-redirect';
-import type { UserGroupDocument } from '~/server/models/user-group';
 import {
   beginActivity,
   pendingActivityContext,
@@ -2917,7 +2915,7 @@ class PageService implements IPageService {
   }
 
   async handlePrivatePagesForGroupsToDelete(
-    groupsToDelete: UserGroupDocument[] | ExternalUserGroupDocument[],
+    groupsToDelete: { _id?: ObjectIdLike }[],
     action: PageActionOnGroupDelete,
     transferToUserGroup: IGrantedGroup | undefined,
     user: IUser,

@@ -51,6 +51,17 @@ beforeAll(async () => {
   await mongoose.connect(uri, mongoOptions);
 });
 
+// Mongoose builds indexes in the background, which can make a transaction in a
+// test fail with a write conflict or LockTimeout. Wait for the models registered
+// by the time the test file is imported. A separate hook, because the one above
+// returns early when the worker is already connected.
+beforeAll(async () => {
+  // allSettled: only the completion matters; autoIndex ignores failures as well
+  await Promise.allSettled(
+    Object.values(mongoose.models).map((model) => model.init()),
+  );
+});
+
 afterAll(async () => {
   await mongoose.disconnect();
 
