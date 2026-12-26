@@ -67,8 +67,10 @@ import { getBacklinksHandlerFactory } from './backlinks';
  * Contract (design.md § Read flow; requirements 1.1, 1.7, 6.4): GET /_api/v3/page/backlinks
  * validates pageId, delegates to PageLinkService.findBacklinks and
  * PageLinkService.findForwardLinkHealth for the requesting viewer, and answers with
- * { backlinks: IBacklink[], linkTargets: ILinkTarget[] | null } — `null` when the
- * forward-link read failed, so a failed lookup is distinguishable from "no problems" (`[]`).
+ * { backlinks: IBacklink[], linkTargets: ILinkTarget[] | null,
+ * indexState: IBacklinksIndexState | null }. `linkTargets` is `null` when the forward-link read
+ * failed, so a failed lookup is distinguishable from "no problems" (`[]`); `indexState` is
+ * `null` when the backfill job could not be read.
  * Permission filtering itself is the services' contract — see page-link-service.integ.ts
  * and find-forward-link-health.integ.ts.
  */

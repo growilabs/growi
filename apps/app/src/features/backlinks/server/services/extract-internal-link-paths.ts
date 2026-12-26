@@ -27,7 +27,7 @@ const isAnchorLink = (href: string): boolean => {
  * independently, so a static import of either keeps part of the stack eager.
  *
  * Guarded by `no-eager-markdown-imports.spec.ts`; see
- * `.claude/rules/server-boot-imports.md`.
+ * `apps/app/.claude/rules/server-boot-imports.md`.
  */
 const importMarkdownStack = async () => {
   const [
