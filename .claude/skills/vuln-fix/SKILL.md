@@ -86,6 +86,7 @@ git diff --stat origin/HEAD...   # your change and nothing else
 
 cd ~/growi-vuln/{ghsa_id} && claude -p --model opus --effort high --strict-mcp-config \
   --settings '{"disableAllHooks":true}' --output-format json \
+  --permission-mode manual --disallowedTools "WebFetch" "WebSearch" \
   --allowedTools "Skill(code-review)" "Skill(security-review)" "Bash(printenv CLAUDE_EFFORT)" \
   < <brief-file> > <result-file>
 ```
@@ -97,8 +98,13 @@ cd ~/growi-vuln/{ghsa_id} && claude -p --model opus --effort high --strict-mcp-c
 - Keep both files in a `mktemp -d` directory, and run `claude -p` in the
   background with a long timeout: a review can outlast a foreground command.
 - `jq -r '.earlier_results[]?, .result' <result-file>` prints the report, and
-  `.session_id` finds the transcript for checking the record. Nobody can approve a
-  tool in this process: see in `.permission_denials` whether a refusal left a gap.
+  `.session_id` finds the transcript for checking the record.
+- `manual` refuses what would need approval, such as `curl` and `gh`. Under `auto`,
+  which your settings may make the default, `--allowedTools` is not a limit and they
+  run. `manual` still lets `WebFetch` read some documentation sites, hence
+  `--disallowedTools`. It also follows the `permissions.allow` rules in your
+  settings: if one lets a command connect out, add it to `--disallowedTools`. See
+  in `.permission_denials` whether a refusal left a gap in the review.
 
 Give it **your own** restatement of the flaw (not the report's text), **not** your
 conclusion about the fix, and ask for:
@@ -140,8 +146,7 @@ status comment.
 **Review reports**: one entry per review round, oldest first; rounds reviewed
 before the PR existed go on once it does. Each starts with the round number, then
 the report as returned (without the sibling places, and with the Review Record
-corrected), Review Record first. Never put a report on record without that block
-or before checking it (step 4). Run the check in common.md "Two kinds of
+corrected), Review Record first. Run the check in common.md "Two kinds of
 advisory" first:
 
 - **Own advisory**: post it on the fork's PR as a comment-only review. A

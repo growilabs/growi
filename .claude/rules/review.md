@@ -18,8 +18,8 @@ above. Review in the main context only when this session meets both ("The Review
 says how to read them), did not write the change (it would review with the assumptions
 it made while implementing), and was not asked to use a subagent. Otherwise dispatch a
 fresh general-purpose subagent, passing `model` and `effort` explicitly: either one left
-out falls back to a default that may be lower. A `fork` does not qualify; it keeps your
-model and context. This outranks a review skill's instruction to run inline.
+out falls back to a default that may be lower. This outranks a review skill's
+instruction to run inline.
 
 When you cannot dispatch one (your brief forbids subagents, the model is unavailable),
 **do not review**, not even with a note about your model, and do not start another
@@ -30,19 +30,14 @@ Give the subagent the review target, the requester's stated priorities, and, whe
 request came through a skill, that skill's name and arguments. Do not give it your own
 conclusions about the change, or a severity scale of your own.
 
-`/kiro-impl` dispatches its own reviewers, as that skill and `kiro-impl-orchestration.md`
-say; the model, the effort and the rest of this file apply to them too. A dispatched
-reviewer that meets both does the review itself.
-
 **The review skills run on their caller's model**, so call them only where both are met.
 Type the level and the target, `/code-review high <PR number>` or `<base>...HEAD`:
-without a level it may reuse one typed in an earlier session. `/security-review` takes no
-target. It reads `git diff origin/HEAD...` in the directory that `pwd` prints in a fresh
-Bash call (in a subagent, a `cd` does not last until the next call), so the change must be
-checked out there; if the files it lists are not the change's, it reviewed something else.
-For uncommitted changes, type `/code-review high` with no target, which includes them;
-`/security-review` never does, so have the reviewer read them by hand and say so under
-`Skills`.
+without a level it may reuse one typed in an earlier session. Uncommitted changes are
+included only when you leave the target out, `/code-review high`. `/security-review` takes
+no target. It reads `git diff origin/HEAD...` in the directory that `pwd` prints in a fresh
+Bash call (in a subagent, a `cd` does not last until the next call). A change that is
+uncommitted or not checked out there is missing from the files it lists: the reviewer then
+reads it for security by hand and says so under `Skills`.
 
 ## The Review Record
 
@@ -61,28 +56,26 @@ it unchanged):
   your system prompt names, and the output of `printenv CLAUDE_EFFORT` in Bash. For one you
   cannot read, write `unknown`. If only the effort is unreadable, a dispatched reviewer
   still reviews and leaves the value to whoever asked; any other session dispatches one.
-- When several models or levels did parts of the review, list each with its part; the
-  floor applies to each. Name one that was only consulted (the `advisor` tool) too, but
-  neither the floor nor the rule on `unknown` applies to it.
-- When you relay a dispatched reviewer's report, keep its record first and add the path of
-  its transcript.
+- When several models or levels did parts of the review, list each with its part. The floor
+  applies to every part that judged the change, so pass `model` and `effort` to any agent
+  you start for that. One that only fetched or searched, or was only consulted
+  (`advisor`), is listed but exempt, also from the rule on `unknown`.
+- When you relay a dispatched reviewer's report, add the path of its transcript.
 
 **Whoever asked for the review checks the record before using the report**, against the
 reviewer's transcript and those of the agents it started, and corrects every value that
-differs or is `unknown`. Where the transcript cannot be read, compare with the settings
-the reviewer was started with, but leave `unknown` as it is: those say what was
-requested, not what ran.
+differs or is `unknown`. If the transcript cannot be read, leave `unknown` as it is.
 
 ```bash
 # <transcript>: ~/.claude/projects/*/<session-id>.jsonl; for every agent started in that
 # session, at any depth, ~/.claude/projects/*/<session-id>/subagents/agent-<agent-id>.jsonl
-jq -rR 'fromjson? | select(.type=="assistant") | "\(.message.model) \(.effort)"' <transcript> | sort | uniq -c
+jq -rR 'fromjson? | select(.type=="assistant" and .message.model != "<synthetic>") | "\(.message.model) \(.effort)"' <transcript> | sort | uniq -c
 ```
 
 A report with no record, a value that stays `unknown`, or a model or effort below the
-floor does not count as a review: have it done again, and do not call the change reviewed.
-If a rerun would leave the same value `unknown`, do not repeat it: tell the person which
-value is unconfirmed.
+floor (what the person named, if that is lower) does not count as a review: have it done
+again, and do not call the change reviewed. If a rerun would leave the same value
+`unknown`, do not repeat it: tell the person which value is unconfirmed.
 
 ## Using a Subagent's Report
 
