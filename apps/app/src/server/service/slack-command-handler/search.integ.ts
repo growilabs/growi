@@ -14,7 +14,28 @@ import ElasticsearchDelegator from '../search-delegator/elasticsearch';
 import { setup } from './search';
 
 const HIDE_BY_OWNER = 'security:list-policy:hideRestrictedByOwner';
+const HIDE_BY_GROUP = 'security:list-policy:hideRestrictedByGroup';
 const TOTAL = 20;
+
+const grant = (value: number) => ({ term: { grant: value } });
+const PUBLIC = grant(1);
+const SPECIFIED = grant(3);
+const OWNER = grant(4);
+const USER_GROUP = grant(5);
+
+// matches a sent query whose bool clause has the condition among its items
+const queryWithCondition = (
+  clause: 'filter' | 'must_not',
+  condition: object,
+) => ({
+  body: {
+    query: {
+      function_score: {
+        query: { bool: { [clause]: expect.arrayContaining([condition]) } },
+      },
+    },
+  },
+});
 
 // the parts of the JavaScript handler that these tests call
 type SearchCommandHandler = {
@@ -34,6 +55,7 @@ type SearchCommandHandler = {
 
 describe('/growi search', () => {
   let originalHideByOwner: boolean;
+  let originalHideByGroup: boolean;
   let originalSiteUrl: string | undefined;
   // only the request to Elasticsearch is replaced; the query is built for real
   let delegator: ElasticsearchDelegator;
@@ -42,13 +64,16 @@ describe('/growi search', () => {
   beforeAll(async () => {
     await getInstance();
     originalHideByOwner = configManager.getConfig(HIDE_BY_OWNER);
+    originalHideByGroup = configManager.getConfig(HIDE_BY_GROUP);
     // the handler builds page links from the site URL
     originalSiteUrl = configManager.getConfig('app:siteUrl');
     await configManager.updateConfig('app:siteUrl', 'http://growi.example');
   });
 
   afterAll(async () => {
-    await configManager.updateConfig('app:siteUrl', originalSiteUrl);
+    await configManager.updateConfig('app:siteUrl', originalSiteUrl, {
+      removeIfUndefined: true,
+    });
   });
 
   beforeEach(() => {
@@ -80,7 +105,10 @@ describe('/growi search', () => {
   });
 
   afterEach(async () => {
-    await configManager.updateConfig(HIDE_BY_OWNER, originalHideByOwner);
+    await configManager.updateConfigs({
+      [HIDE_BY_OWNER]: originalHideByOwner,
+      [HIDE_BY_GROUP]: originalHideByGroup,
+    });
   });
 
   const sentQueries = () =>
@@ -138,12 +166,41 @@ describe('/growi search', () => {
     expect(sentQueries()).toMatchObject([{ from: 7, size: 7 }]);
   });
 
-  it.each([
-    'group:somegroup',
-    '-group:somegroup',
-  ])('responds with results for a keyword with %s', async (operator) => {
-    const body = await search(['word', operator]);
+  it.each`
+    hideByOwner | hideByGroup | visible
+    ${false}    | ${false}    | ${[PUBLIC, SPECIFIED, OWNER, USER_GROUP]}
+    ${false}    | ${true}     | ${[PUBLIC, SPECIFIED, OWNER]}
+    ${true}     | ${false}    | ${[PUBLIC, USER_GROUP]}
+    ${true}     | ${true}     | ${[PUBLIC]}
+  `(
+    'searches only what a guest may list (hideByOwner: $hideByOwner, hideByGroup: $hideByGroup)',
+    async ({ hideByOwner, hideByGroup, visible }) => {
+      await configManager.updateConfigs({
+        [HIDE_BY_OWNER]: hideByOwner,
+        [HIDE_BY_GROUP]: hideByGroup,
+      });
 
-    expect(body.text).toBe('Successed To Search');
-  });
+      await search(['word']);
+
+      expect(sentQueries()).toMatchObject([
+        queryWithCondition('filter', { bool: { should: visible } }),
+      ]);
+    },
+  );
+
+  // a guest belongs to no group, so a group name resolves to no group ID
+  it.each`
+    operator              | clause
+    ${'group:somegroup'}  | ${'filter'}
+    ${'-group:somegroup'} | ${'must_not'}
+  `(
+    'resolves no group for a keyword with $operator',
+    async ({ operator, clause }) => {
+      await search(['word', operator]);
+
+      expect(sentQueries()).toMatchObject([
+        queryWithCondition(clause, { terms: { granted_groups: [] } }),
+      ]);
+    },
+  );
 });
