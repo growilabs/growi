@@ -59,8 +59,8 @@ it unchanged):
 
 - Write the values you read, never what you were asked to use or assume: the model id
   your system prompt names, and the output of `printenv CLAUDE_EFFORT` in Bash. For one you
-  cannot read, write `unknown`. An unreadable effort alone does not stop you: review, and
-  leave it to whoever asked to settle the value.
+  cannot read, write `unknown`. If only the effort is unreadable, a dispatched reviewer
+  still reviews and leaves the value to whoever asked; any other session dispatches one.
 - When several models or levels did parts of the review, list each with its part; the
   floor applies to each. Name one that was only consulted (the `advisor` tool) too, but
   neither the floor nor the rule on `unknown` applies to it.
@@ -81,6 +81,8 @@ jq -rR 'fromjson? | select(.type=="assistant") | "\(.message.model) \(.effort)"'
 
 A report with no record, a value that stays `unknown`, or a model or effort below the
 floor does not count as a review: have it done again, and do not call the change reviewed.
+If a rerun would leave the same value `unknown`, do not repeat it: tell the person which
+value is unconfirmed.
 
 ## Using a Subagent's Report
 
