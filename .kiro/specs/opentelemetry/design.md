@@ -583,7 +583,7 @@ export type OperationResult = 'success' | 'failure';
 export function addDataTransferUsageMetrics(): void;
 export function recordArchiveOperation(operation: ArchiveOperation, result: OperationResult): void;
 export function recordG2GTransfer(role: G2GTransferRole, result: OperationResult): void;
-// server/index.ts の barrel は record* と 3 つの型のみを re-export する
+// server/index.ts の barrel は record* と型 OperationResult のみを re-export する
 ```
 
 ##### Metric Schema

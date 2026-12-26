@@ -1,8 +1,8 @@
 /**
  * Route-level test for what the receive route records about a migration transfer it
- * takes in (requirements 2.3, 2.4, 2.7, 2.8). The import itself and the metric recorder
- * are mocks: the observable contract here is which outcome the route hands to the
- * recorder, and that the HTTP answer the source reads is unchanged.
+ * takes in. The import itself and the metric recorder are mocks: the observable contract
+ * here is which outcome the route hands to the recorder, and that the HTTP answer the
+ * source reads is unchanged.
  *
  * Requires a real MongoDB (wired by vitest.workspace.mts integ setup) for the conflict
  * detection the route runs before importing.

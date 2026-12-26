@@ -1207,7 +1207,7 @@ export class G2GTransferPusherService implements Pusher {
         {
           failedCollections,
           importAborted,
-          rescue: rescueOutcome,
+          rescuePlanned: rescueOutcome != null,
           rescueApplied,
           postProcessFailures,
         },

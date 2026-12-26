@@ -1,8 +1,7 @@
 /**
- * Route-level test for what the push route records about a migration transfer it starts
- * (requirements 2.1, 2.2, 2.5, 2.7, 2.8, 4.3). The pusher service and the metric
- * recorder are mocks: the observable contract here is which outcome the route hands to
- * the recorder, and when.
+ * Route-level test for what the push route records about a migration transfer it starts.
+ * The pusher service and the metric recorder are mocks: the observable contract here is
+ * which outcome the route hands to the recorder, and when.
  */
 
 import { EventEmitter } from 'node:events';

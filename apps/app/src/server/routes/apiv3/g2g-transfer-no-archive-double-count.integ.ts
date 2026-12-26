@@ -3,7 +3,7 @@
  * process: the push route, the real pusher (which runs ExportService.export), and the
  * receive route (which runs ImportService.import). Those two services are shared with
  * the data-archive feature, so the observable contract is that the transfer counts only
- * as a transfer and never as an archive operation (requirements 1.9, 2.6).
+ * as a transfer and never as an archive operation.
  *
  * Only the network hop is replaced: the pusher's HTTP call is forwarded to the receive
  * route over supertest, so the archive travels exactly as it would between instances.
