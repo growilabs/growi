@@ -4,6 +4,7 @@ import type { IPage, IUserHasId } from '@growi/core';
 import loggerFactory from '~/utils/logger';
 
 import type Crowi from '../crowi';
+import type { PageDocument } from '../models/page';
 
 const logger = loggerFactory('growi:events:page');
 
@@ -50,6 +51,26 @@ export const emitPagesWrittenInBulk = (
     logger.error({ err }, 'A pagesWrittenInBulk listener threw');
   }
 };
+
+/**
+ * Argument of the 'rename' event that PageService emits for the renamed page
+ * itself (v5 and v4, recursive or not), once its path is updated.
+ */
+export interface PageRenameEvent {
+  readonly page: PageDocument;
+  readonly oldPath: string;
+  readonly newPath: string;
+  readonly user: IUserHasId;
+}
+
+/**
+ * Argument of the 'copyDescendants' event that a recursive duplicate (v5 and
+ * v4) emits for every batch of descendants it copies, as soon as the copies
+ * are stored: the ids of the new pages, never of the skipped ones.
+ */
+export interface PageCopyDescendantsEvent {
+  readonly pageIds: ReadonlyArray<string>;
+}
 
 /**
  * Must be called before the update touches the page's grant fields: the arrays

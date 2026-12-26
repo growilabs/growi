@@ -1,3 +1,4 @@
+import EventEmitter from 'node:events';
 import { GroupType, type IUserHasId, PageGrant } from '@growi/core';
 import type { Document } from 'mongodb';
 import type { HydratedDocument } from 'mongoose';
@@ -6,6 +7,7 @@ import mongoose, { Types } from 'mongoose';
 import { getInstance } from '^/test/setup/crowi';
 
 import type Crowi from '~/server/crowi';
+import type { PageCopyDescendantsEvent } from '~/server/events/page';
 import type { PageDocument, PageModel } from '~/server/models/page';
 import UserGroup from '~/server/models/user-group';
 import UserGroupRelation from '~/server/models/user-group-relation';
@@ -46,6 +48,8 @@ describe('copyDescendantBatch', () => {
   const tagIds: string[] = [];
   const groupIds: string[] = [];
   let userCounter = 0;
+  const pageEvent = new EventEmitter();
+  let announcedIds: string[] = [];
 
   const createUser = async (): Promise<HydratedDocument<IUserHasId>> => {
     userCounter += 1;
@@ -150,7 +154,10 @@ describe('copyDescendantBatch', () => {
   });
 
   const run = (input: DescendantBatchInput) =>
-    copyDescendantBatch({ pageGrantService: crowi.pageGrantService }, input);
+    copyDescendantBatch(
+      { pageGrantService: crowi.pageGrantService, pageEvent },
+      input,
+    );
 
   const findCopiedPages = (user: HydratedDocument<IUserHasId>) =>
     Page.find({ creator: user._id }).lean();
@@ -229,6 +236,13 @@ describe('copyDescendantBatch', () => {
     crowi = await getInstance();
     Page = mongoose.model<PageDocument, PageModel>('Page');
     await Page.deleteMany({ path: { $regex: `^${PATH_ROOT}/` } });
+    pageEvent.on('copyDescendants', ({ pageIds }: PageCopyDescendantsEvent) => {
+      announcedIds.push(...pageIds);
+    });
+  });
+
+  beforeEach(() => {
+    announcedIds = [];
   });
 
   afterAll(async () => {
@@ -450,6 +464,10 @@ describe('copyDescendantBatch', () => {
       `${PATH_ROOT}/taken-copy/a`,
       `${PATH_ROOT}/taken-copy/c`,
     ]);
+    // Only the stored copies: the refused page and the one at a taken path were planned too.
+    expect(announcedIds.sort()).toEqual(
+      copies.map((p) => p._id.toString()).sort(),
+    );
     const copiedTagRelations = await prisma.pagetagrelations.findMany({
       where: {
         relatedTagId: tag,
@@ -616,8 +634,11 @@ describe('copyDescendantBatch', () => {
         run(batchInput({ pages, user, recordProgress }, 'refuse-tags')),
       ).rejects.toThrow(ProgressRefused);
 
-      expect(await findCopiedPages(user)).toHaveLength(1);
+      const copies = await findCopiedPages(user);
+      expect(copies).toHaveLength(1);
       expect(await countRelationsOfTag(tag)).toBe(1);
+      // The recovery keeps a stored copy, so it must be announced even though the batch failed.
+      expect(announcedIds).toEqual([copies[0]._id.toString()]);
     });
   });
 });

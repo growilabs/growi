@@ -76,6 +76,7 @@ import { prisma } from '~/utils/prisma';
 import {
   capturePreviousGrantState,
   emitPagesWrittenInBulk,
+  type PageRenameEvent,
   type PageUpdateEventExtras,
 } from '../../events/page';
 import type { ObjectIdLike } from '../../interfaces/mongoose-utils';
@@ -812,12 +813,13 @@ class PageService implements IPageService {
     }
     // Carry the old path / new path for subscribers that need them. Existing
     // subscribers that ignore arguments are unaffected.
-    this.pageEvent.emit('rename', {
+    const renameEvent: PageRenameEvent = {
       page: renamedPage ?? page,
       oldPath: page.path,
       newPath: newPagePathSanitized,
       user,
-    });
+    };
+    this.pageEvent.emit('rename', renameEvent);
 
     // Set to Sub
     const pageOp = await PageOperation.findByIdAndUpdatePageActionStage(
@@ -1224,12 +1226,13 @@ class PageService implements IPageService {
 
     // Same payload contract as the v5+ rename path above — see the comment
     // at the other emit('rename', ...) call site for rationale.
-    this.pageEvent.emit('rename', {
+    const renameEvent: PageRenameEvent = {
       page: renamedPage,
       oldPath: page.path,
       newPath: newPagePathSanitized,
       user,
-    });
+    };
+    this.pageEvent.emit('rename', renameEvent);
 
     return renamedPage;
   }
@@ -1294,11 +1297,13 @@ class PageService implements IPageService {
       }
     }
 
+    // Before the redirect insert, whose failure the caller skips (see backlinks
+    // research.md, subtree-events decision).
+    this.pageEvent.emit('updateMany', pages, user);
+
     await prisma.pageredirects.createManyIgnoringDuplicates(
       pageRedirectsToCreate,
     );
-
-    this.pageEvent.emit('updateMany', pages, user);
   }
 
   private async renameDescendantsV4(
@@ -1350,11 +1355,12 @@ class PageService implements IPageService {
       }
     }
 
+    // Before the redirect insert, as in renameDescendants.
+    this.pageEvent.emit('updateMany', pages, user);
+
     await prisma.pageredirects.createManyIgnoringDuplicates(
       pageRedirectsToCreate,
     );
-
-    this.pageEvent.emit('updateMany', pages, user);
   }
 
   private async renameDescendantsWithStream(
