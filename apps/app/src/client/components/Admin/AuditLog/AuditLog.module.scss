@@ -1,0 +1,247 @@
+@use '@growi/core-styles/scss/bootstrap/init' as bs;
+
+// Colors, spacing and layout from the Figma "監査ログ一覧 (改善案)" and
+// "Modal / 監査ログのエクスポート (改善案)" frames. Typography is left to the
+// Bootstrap classes the markup already uses.
+
+@mixin tokens-light {
+  --auditlog-text: #{bs.$gray-700};
+  --auditlog-muted: #{bs.$gray-600};
+  --auditlog-divider: #e3e2e0;
+  --auditlog-border: #{bs.$gray-400};
+  --auditlog-surface: #fff;
+  --auditlog-toolbar-bg: #{bs.$gray-100};
+  --auditlog-neutral-bg: #{bs.$gray-300};
+  --auditlog-copy-bg: #f0efee;
+}
+
+@mixin tokens-dark {
+  --auditlog-text: var(--bs-emphasis-color);
+  --auditlog-muted: var(--bs-secondary-color);
+  --auditlog-divider: var(--bs-border-color-translucent);
+  --auditlog-border: var(--bs-border-color);
+  --auditlog-surface: var(--bs-body-bg);
+  --auditlog-toolbar-bg: var(--bs-tertiary-bg);
+  --auditlog-neutral-bg: var(--bs-secondary-bg);
+  --auditlog-copy-bg: var(--bs-secondary-bg);
+}
+
+// The scope menu, the action menu and the date picker render inside this
+// root, so every component below can read the tokens.
+@include bs.color-mode(light) {
+  .audit-log {
+    @include tokens-light;
+  }
+}
+
+@include bs.color-mode(dark) {
+  .audit-log {
+    @include tokens-dark;
+  }
+}
+
+// == buttons: recolor `.btn` through its variables so its font stays Bootstrap's
+
+// Gray filled button: export, action select, search scope select
+:global(.btn).neutral-btn {
+  --bs-btn-color: var(--auditlog-muted);
+  --bs-btn-bg: var(--auditlog-neutral-bg);
+  --bs-btn-border-color: var(--auditlog-border);
+  --bs-btn-hover-color: var(--auditlog-text);
+  --bs-btn-hover-bg: var(--auditlog-border);
+  --bs-btn-hover-border-color: var(--auditlog-border);
+  --bs-btn-active-color: var(--auditlog-text);
+  --bs-btn-active-bg: var(--auditlog-border);
+  --bs-btn-active-border-color: var(--auditlog-border);
+  --bs-btn-disabled-color: var(--auditlog-muted);
+  --bs-btn-disabled-bg: var(--auditlog-neutral-bg);
+  --bs-btn-disabled-border-color: var(--auditlog-border);
+}
+
+// White outlined button: reset
+:global(.btn).outline-btn {
+  --bs-btn-color: var(--auditlog-text);
+  --bs-btn-bg: var(--auditlog-surface);
+  --bs-btn-border-color: var(--auditlog-border);
+  --bs-btn-hover-color: var(--auditlog-text);
+  --bs-btn-hover-bg: var(--auditlog-toolbar-bg);
+  --bs-btn-hover-border-color: var(--auditlog-border);
+  --bs-btn-active-color: var(--auditlog-text);
+  --bs-btn-active-bg: var(--auditlog-toolbar-bg);
+  --bs-btn-active-border-color: var(--auditlog-border);
+}
+
+// Icon-only button: reload, settings
+:global(.btn).icon-btn {
+  --bs-btn-color: var(--auditlog-muted);
+  --bs-btn-hover-color: var(--auditlog-text);
+  --bs-btn-active-color: var(--auditlog-text);
+  --bs-btn-border-width: 0;
+}
+
+.bare-icon {
+  color: var(--auditlog-muted);
+}
+
+// == search: input joined to the scope select
+
+.search-input {
+  flex-wrap: nowrap;
+
+  // Sized independently of its tokens: they wrap inside a fixed-width field.
+  :global(.rbt) {
+    flex: 0 1 262px;
+    width: 262px;
+    min-width: 120px;
+    contain: inline-size;
+  }
+
+  // The field grows downward so that every selected condition stays visible.
+  // The library sets the text input wrapper's flex inline, so only its
+  // min-width can keep room for typing after the tokens.
+  :global(.rbt-input-wrapper) > div:last-child {
+    min-width: 80px;
+  }
+
+  // A URL longer than the field wraps inside its own token.
+  :global(.rbt-token) {
+    max-width: 100%;
+  }
+
+  :global(.rbt-token-label) {
+    min-width: 0;
+  }
+
+  :global(.rbt-token-remove-button) {
+    flex-shrink: 0;
+  }
+
+  // The scope select sits in its own dropdown wrapper, which the input-group
+  // rules join but whose button keeps its own left corners.
+  > :global(.btn-group) > :global(.btn) {
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+  }
+}
+
+// == list page
+
+.audit-log {
+  .title-row {
+    display: flex;
+    gap: 14px;
+    align-items: center;
+    padding-bottom: 14px;
+    margin-bottom: 20px;
+    border-bottom: 1px solid var(--auditlog-divider);
+  }
+
+  // Search and period start from their minimum width and grow up to their
+  // natural width, so the row wraps only when even the minimums do not fit.
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+    padding: 12px 16px;
+    margin-bottom: 20px;
+    background-color: var(--auditlog-toolbar-bg);
+    border-radius: 8px;
+
+    > * {
+      flex-shrink: 0;
+    }
+
+    :global(.input-group) :global(.date-range-picker) {
+      width: 100%;
+    }
+  }
+
+  .toolbar-group {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+  }
+
+  .search-group {
+    flex: 1 1 0;
+    max-width: max-content;
+
+    > .search-input {
+      flex: 1 1 auto;
+      width: auto;
+      min-width: 0;
+    }
+  }
+
+  .period-group {
+    flex: 1 1 0;
+    min-width: 140px;
+    max-width: 188px;
+
+    :global(.react-datepicker-wrapper) {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+  }
+
+  // Figma draws only the inner grid lines
+  .table {
+    > :not(caption) > * {
+      border-color: var(--auditlog-divider);
+    }
+
+    > thead > tr {
+      border-top-width: 0;
+    }
+
+    > :not(caption) > * > * {
+      border-color: var(--auditlog-divider);
+
+      &:first-child {
+        border-left-width: 0;
+      }
+
+      &:last-child {
+        border-right-width: 0;
+      }
+    }
+  }
+
+  :global(.btn).copy-btn {
+    --bs-btn-color: var(--auditlog-muted);
+    --bs-btn-bg: var(--auditlog-copy-bg);
+    --bs-btn-border-width: 0;
+    --bs-btn-hover-color: var(--auditlog-text);
+    --bs-btn-hover-bg: var(--auditlog-neutral-bg);
+    --bs-btn-active-color: var(--auditlog-text);
+    --bs-btn-active-bg: var(--auditlog-neutral-bg);
+
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 50px;
+    height: 38px;
+  }
+
+  .pagination-row {
+    display: flex;
+    gap: 16px;
+    align-items: center;
+    justify-content: center;
+
+    :global(.pagination) {
+      margin-bottom: 0;
+    }
+  }
+
+  .jump-input {
+    width: 54px;
+    height: 32px;
+    padding: 0 8px;
+    color: var(--auditlog-text);
+    background-color: var(--auditlog-surface);
+    border: 1px solid var(--auditlog-border);
+    border-radius: 4px;
+  }
+}

@@ -1,4 +1,5 @@
 export { beginActivity } from './begin-activity';
+export { buildEndpointWhere } from './build-endpoint-where';
 export type { PendingActivityContext } from './pending-activity-context';
 export * as pendingActivityContext from './pending-activity-context';
 export { recordFailsafeAttempt } from './record-failsafe-attempt';

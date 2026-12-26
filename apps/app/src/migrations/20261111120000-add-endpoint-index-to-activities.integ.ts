@@ -1,16 +1,19 @@
-import type { Collection, Db } from 'mongodb';
 import mongoose from 'mongoose';
+
+type Db = NonNullable<typeof mongoose.connection.db>;
 
 const INDEX_NAME = 'endpoint_1';
 
 describe('add-endpoint-index-to-activities', () => {
   let db: Db;
-  let activities: Collection;
+  let activities: ReturnType<Db['collection']>;
   let migrate: typeof import('./20261111120000-add-endpoint-index-to-activities');
 
   beforeAll(async () => {
     migrate = await import('./20261111120000-add-endpoint-index-to-activities');
-    db = mongoose.connection.db as unknown as Db;
+    const connectedDb = mongoose.connection.db;
+    if (connectedDb == null) throw new Error('mongoose is not connected');
+    db = connectedDb;
     activities = db.collection('activities');
   });
 

@@ -8,7 +8,10 @@ import {
   mockDeep,
 } from 'vitest-mock-extended';
 
-import { AuditlogEsSyncStatus } from '~/features/auditlog-es-sync/server';
+import {
+  AuditlogEsSyncStatus,
+  AuditlogEsWritePause,
+} from '~/features/auditlog-es-sync/server';
 import { SocketEventName } from '~/interfaces/websocket';
 import type { ESQueryTerms } from '~/server/interfaces/search';
 import type { ActivityDocument } from '~/server/models/activity';
@@ -32,6 +35,7 @@ vi.mock('./elasticsearch-client-delegator/get-client', () => ({
 
 vi.mock('~/features/auditlog-es-sync/server', () => ({
   AuditlogEsSyncStatus: { setUnsynced: vi.fn() },
+  AuditlogEsWritePause: { pauseAndDrain: vi.fn(), release: vi.fn() },
 }));
 
 export const createMockESQueryTerms = (
@@ -647,6 +651,57 @@ describe('ElasticsearchDelegator', () => {
         index: 'auditlogs',
       });
     });
+
+    describe('when the existing index predates a mapped field', () => {
+      const givenExistingProperties = (
+        properties: Record<string, { type: 'keyword' }>,
+      ) => {
+        mockES8Client.indices.getMapping.mockResolvedValue({
+          auditlogs: { mappings: { properties } },
+        });
+      };
+
+      beforeEach(() => {
+        givenIndexState({
+          tmpExists: false,
+          indexExists: true,
+          aliasExists: true,
+        });
+      });
+
+      // Documents indexed before the field existed never carry it, so only a
+      // rebuild makes them findable by it.
+      it('flags the auditlog index as needing a rebuild', async () => {
+        givenExistingProperties({ username: { type: 'keyword' } });
+
+        await delegator.normalizeAuditlogIndices();
+
+        expect(AuditlogEsSyncStatus.setUnsynced).toHaveBeenCalledWith(true);
+      });
+
+      it('does not flag the index when every mapped field already exists', async () => {
+        givenExistingProperties({
+          username: { type: 'keyword' },
+          endpoint: { type: 'keyword' },
+        });
+
+        await delegator.normalizeAuditlogIndices();
+
+        expect(AuditlogEsSyncStatus.setUnsynced).not.toHaveBeenCalled();
+      });
+
+      it('still completes the mapping sync when the flag cannot be saved', async () => {
+        givenExistingProperties({ username: { type: 'keyword' } });
+        vi.mocked(AuditlogEsSyncStatus.setUnsynced).mockRejectedValueOnce(
+          new Error('prisma unavailable'),
+        );
+
+        await expect(
+          delegator.normalizeAuditlogIndices(),
+        ).resolves.toBeUndefined();
+        expect(mockES8Client.indices.putMapping).toHaveBeenCalled();
+      });
+    });
   });
 
   describe('rebuildAuditlogIndex()', () => {
@@ -719,6 +774,168 @@ describe('ElasticsearchDelegator', () => {
       expect(
         mockES8Client.indices.updateAliases.mock.invocationCallOrder[1],
       ).toBeGreaterThan(addAllAuditlogsSpy.mock.invocationCallOrder[0]);
+    });
+
+    // A live write landing between the drop and the recreate would auto-create the
+    // index with dynamic mappings and make the recreate fail.
+    describe('pausing live writes', () => {
+      const callOrderFor = (
+        fn: { mock: { calls: unknown[][]; invocationCallOrder: number[] } },
+        index: string,
+      ): number => {
+        const i = fn.mock.calls.findIndex(
+          ([params]) => (params as { index?: string })?.index === index,
+        );
+        return fn.mock.invocationCallOrder[i];
+      };
+
+      // Fails the first `times` creates of the live index; other creates succeed.
+      const failLiveIndexCreate = (
+        makeError: () => Error,
+        times = Number.POSITIVE_INFINITY,
+      ): void => {
+        let failed = 0;
+        mockES8Client.indices.create.mockImplementation((params) =>
+          params.index === 'auditlogs' && failed++ < times
+            ? Promise.reject(makeError())
+            : Promise.resolve(
+                mock<
+                  Awaited<ReturnType<typeof mockES8Client.indices.create>>
+                >(),
+              ),
+        );
+      };
+
+      // The drain wait cannot bound a slow in-flight bulk, so a stray write may still
+      // auto-create the index after the drop.
+      const RECREATE_ATTEMPTS = 3;
+
+      const alreadyExistsError = (): Error =>
+        Object.assign(new Error('resource_already_exists_exception'), {
+          statusCode: 400,
+          body: { error: { type: 'resource_already_exists_exception' } },
+        });
+
+      it('pauses live writes before dropping the live index and releases them once it is recreated', async () => {
+        await delegator.rebuildAuditlogIndex();
+
+        expect(
+          vi.mocked(AuditlogEsWritePause.pauseAndDrain).mock
+            .invocationCallOrder[0],
+        ).toBeLessThan(callOrderFor(mockES8Client.indices.delete, 'auditlogs'));
+        expect(
+          vi.mocked(AuditlogEsWritePause.release).mock.invocationCallOrder[0],
+        ).toBeGreaterThan(
+          callOrderFor(mockES8Client.indices.create, 'auditlogs'),
+        );
+      });
+
+      it('releases live writes when recreating the live index fails', async () => {
+        failLiveIndexCreate(() => new Error('create failed'));
+
+        await expect(delegator.rebuildAuditlogIndex()).rejects.toThrow(
+          'create failed',
+        );
+        expect(AuditlogEsWritePause.release).toHaveBeenCalledOnce();
+      });
+
+      it('drops and recreates the live index again when a stray write auto-created it after the drop', async () => {
+        failLiveIndexCreate(alreadyExistsError, 1);
+
+        await expect(delegator.rebuildAuditlogIndex()).resolves.toEqual({
+          totalCount: 0,
+          count: 0,
+        });
+
+        const liveDeletes = mockES8Client.indices.delete.mock.calls.filter(
+          ([params]) => params.index === 'auditlogs',
+        );
+        expect(liveDeletes).toHaveLength(2);
+        expect(addAllAuditlogsSpy).toHaveBeenCalledOnce();
+      });
+
+      it('waits for in-flight writes to drain again before re-dropping the live index', async () => {
+        failLiveIndexCreate(alreadyExistsError, 1);
+
+        await delegator.rebuildAuditlogIndex();
+
+        const pauseCalls = vi.mocked(AuditlogEsWritePause.pauseAndDrain).mock
+          .invocationCallOrder;
+        const liveDeleteOrders =
+          mockES8Client.indices.delete.mock.calls.flatMap(([params], i) =>
+            params.index === 'auditlogs'
+              ? [mockES8Client.indices.delete.mock.invocationCallOrder[i]]
+              : [],
+          );
+        expect(pauseCalls).toHaveLength(2);
+        expect(pauseCalls[1]).toBeGreaterThan(liveDeleteOrders[0]);
+        expect(pauseCalls[1]).toBeLessThan(liveDeleteOrders[1]);
+      });
+
+      it('gives up when stray writes keep re-creating the live index', async () => {
+        failLiveIndexCreate(alreadyExistsError);
+
+        await expect(delegator.rebuildAuditlogIndex()).rejects.toThrow(
+          'resource_already_exists_exception',
+        );
+        expect(addAllAuditlogsSpy).not.toHaveBeenCalled();
+        expect(AuditlogEsWritePause.release).toHaveBeenCalledOnce();
+      });
+
+      // Released earlier, a live write would auto-create the dropped index with dynamic
+      // mappings before the recovery recreates it, and the recovery would adopt it.
+      it('keeps live writes paused until the live index is recreated after giving up', async () => {
+        failLiveIndexCreate(alreadyExistsError, RECREATE_ATTEMPTS);
+
+        await expect(delegator.rebuildAuditlogIndex()).rejects.toThrow(
+          'resource_already_exists_exception',
+        );
+
+        const recoveryCreate = mockES8Client.indices.create.mock.calls.flatMap(
+          ([params], i) =>
+            params.index === 'auditlogs'
+              ? [mockES8Client.indices.create.mock.invocationCallOrder[i]]
+              : [],
+        )[RECREATE_ATTEMPTS];
+        expect(recoveryCreate).toBeDefined();
+        expect(AuditlogEsWritePause.release).toHaveBeenCalledOnce();
+        expect(
+          vi.mocked(AuditlogEsWritePause.release).mock.invocationCallOrder[0],
+        ).toBeGreaterThan(recoveryCreate);
+      });
+
+      // Otherwise the dynamically mapped index would stay as the live index, and the
+      // recovery normalization would point the alias at it instead of recreating it.
+      it('drops the stray index again when it gives up', async () => {
+        failLiveIndexCreate(alreadyExistsError);
+
+        await expect(delegator.rebuildAuditlogIndex()).rejects.toThrow(
+          'resource_already_exists_exception',
+        );
+
+        const liveCallOrders = (fn: {
+          mock: {
+            calls: [{ index?: unknown }, ...unknown[]][];
+            invocationCallOrder: number[];
+          };
+        }): number[] =>
+          fn.mock.calls.flatMap(([params], i) =>
+            params.index === 'auditlogs'
+              ? [fn.mock.invocationCallOrder[i]]
+              : [],
+          );
+        const [
+          ,
+          ,
+          lastAttemptCreate,
+          recoveryCreate = Number.POSITIVE_INFINITY,
+        ] = liveCallOrders(mockES8Client.indices.create);
+        expect(
+          liveCallOrders(mockES8Client.indices.delete).some(
+            (order) => order > lastAttemptCreate && order < recoveryCreate,
+          ),
+        ).toBe(true);
+      });
     });
 
     it('deletes a leftover tmp index before reindexing', async () => {
@@ -1108,6 +1325,32 @@ describe('ElasticsearchDelegator', () => {
       await delegator.bulkSyncAuditlogs([makeActivity('alice', '/login')], []);
 
       expect(mockES8Client.bulk).toHaveBeenCalled();
+    });
+
+    // A conflicting field type is fixed by a rebuild, which recreates the index
+    // with the current mapping.
+    it('flags the auditlog index as needing a rebuild when the mapping conflicts (400)', async () => {
+      const rejection = Object.assign(new Error('rejected'), {
+        statusCode: 400,
+      });
+      mockES8Client.indices.putMapping.mockRejectedValue(rejection);
+
+      await delegator.normalizeAuditlogIndices().catch(() => {});
+
+      expect(AuditlogEsSyncStatus.setUnsynced).toHaveBeenCalledWith(true);
+    });
+
+    // Missing privileges also block the rebuild's own index creation, so asking
+    // the admin to rebuild would not help; the error log carries the cause.
+    it.each([
+      401, 403,
+    ])('does not flag the index for a rebuild when the mapping is rejected with %i', async (statusCode) => {
+      const rejection = Object.assign(new Error('rejected'), { statusCode });
+      mockES8Client.indices.putMapping.mockRejectedValue(rejection);
+
+      await delegator.normalizeAuditlogIndices().catch(() => {});
+
+      expect(AuditlogEsSyncStatus.setUnsynced).not.toHaveBeenCalled();
     });
 
     const givenReconnectableConfig = () => {

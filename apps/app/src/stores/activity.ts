@@ -13,11 +13,13 @@ import type { PaginateResult } from '~/interfaces/mongoose-utils';
 import { auditLogEnabledAtom } from '~/states/server-configurations';
 
 export const useSWRxAuditlogSuggestions = (
-  field: AuditlogSuggestionField,
+  field: AuditlogSuggestionField | readonly AuditlogSuggestionField[],
   q: string,
   limit = 5,
 ): SWRResponse<AuditlogSuggestionsResponse, Error> => {
   const trimmedQ = q.trim();
+  // SWR hashes array keys by content, so an equal array rebuilt on each render
+  // does not trigger a refetch.
   return useSWRImmutable(
     trimmedQ !== '' ? ['/activity/suggestions', field, trimmedQ, limit] : null,
     ([endpoint, field, q, limit]) =>

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import mongoose from 'mongoose';
 
 import type { SupportedActionType } from '~/interfaces/activity';
@@ -297,6 +298,76 @@ describe('AuditLogBulkExportService', () => {
       await expect(
         auditLogBulkExportService.createOrResetExportJob(
           filters2,
+          AuditLogBulkExportFormat.json,
+          user._id,
+        ),
+      ).rejects.toThrow(DuplicateAuditLogBulkExportJobError);
+    });
+
+    it('should store the same filterHash as before endpoints existed when no endpoints are given', async () => {
+      const jobId = await auditLogBulkExportService.createOrResetExportJob(
+        { actions: ['PAGE_VIEW', 'PAGE_CREATE'], endpoints: [] },
+        AuditLogBulkExportFormat.json,
+        user._id,
+      );
+
+      const legacyHash = createHash('sha256')
+        .update(JSON.stringify({ actions: ['PAGE_CREATE', 'PAGE_VIEW'] }))
+        .digest('hex');
+      const job = await AuditLogBulkExportJob.findById(jobId);
+      expect(job?.filterHash).toBe(legacyHash);
+    });
+
+    it('should keep filters.endpoints when the job is reloaded from the DB', async () => {
+      const jobId = await auditLogBulkExportService.createOrResetExportJob(
+        {
+          actions: ['PAGE_VIEW'],
+          endpoints: ['/_api/v3/page', '/_api/v3/users'],
+        },
+        AuditLogBulkExportFormat.json,
+        user._id,
+      );
+
+      const job = await AuditLogBulkExportJob.findById(jobId).lean();
+      expect(job?.filters.endpoints).toEqual([
+        '/_api/v3/page',
+        '/_api/v3/users',
+      ]);
+    });
+
+    it('should not treat requests differing only in endpoints as duplicates', async () => {
+      const firstJobId = await auditLogBulkExportService.createOrResetExportJob(
+        { actions: ['PAGE_VIEW'], endpoints: ['/_api/v3/page'] },
+        AuditLogBulkExportFormat.json,
+        user._id,
+      );
+
+      const secondJobId =
+        await auditLogBulkExportService.createOrResetExportJob(
+          { actions: ['PAGE_VIEW'], endpoints: ['/_api/v3/pages'] },
+          AuditLogBulkExportFormat.json,
+          user._id,
+        );
+
+      const thirdJobId = await auditLogBulkExportService.createOrResetExportJob(
+        { actions: ['PAGE_VIEW'] },
+        AuditLogBulkExportFormat.json,
+        user._id,
+      );
+
+      expect(new Set([firstJobId, secondJobId, thirdJobId]).size).toBe(3);
+    });
+
+    it('should treat requests with reordered endpoints as duplicates', async () => {
+      await auditLogBulkExportService.createOrResetExportJob(
+        { endpoints: ['/_api/v3/page', '/_api/v3/users'] },
+        AuditLogBulkExportFormat.json,
+        user._id,
+      );
+
+      await expect(
+        auditLogBulkExportService.createOrResetExportJob(
+          { endpoints: ['/_api/v3/users', '/_api/v3/page'] },
           AuditLogBulkExportFormat.json,
           user._id,
         ),

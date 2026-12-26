@@ -12,6 +12,8 @@ import type { IActivityHasId } from '~/interfaces/activity';
 
 import { ActivitySnapshotDetail } from './snapshot-detail';
 
+import styles from './AuditLog.module.scss';
+
 type Props = {
   activity: IActivityHasId;
 };
@@ -100,7 +102,7 @@ export const ActivityTableRow: FC<Props> = (props) => {
             >
               <button
                 type="button"
-                className="btn btn-sm btn-outline-secondary border-0 ms-2"
+                className={`btn btn-sm ms-2 ${styles['copy-btn']}`}
                 id={`tooltipTarget-${activity._id}`}
               >
                 <span className="material-symbols-outlined" aria-hidden="true">

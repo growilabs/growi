@@ -46,6 +46,7 @@ export function resolveActivityListWhere(
 
   return buildActivityListWhere({
     usernames: parsedSearchFilter.usernames,
+    endpoints: parsedSearchFilter.endpoints,
     actions: searchableActions,
     startDate: isValid(startDate) ? startDate : undefined,
     endDate: isValid(endDate) ? endDate : undefined,

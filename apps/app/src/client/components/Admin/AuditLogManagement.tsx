@@ -18,10 +18,12 @@ import { useSWRxActivity } from '~/stores/activity';
 
 import PaginationWrapper from '../PaginationWrapper';
 import { ActivityTable } from './AuditLog/ActivityTable';
+import styles from './AuditLog/AuditLog.module.scss';
 import { AuditLogDisableMode } from './AuditLog/AuditLogDisableMode';
 import { AuditLogExportModal } from './AuditLog/AuditLogExportModal';
+import type { AuditLogSearchSelection } from './AuditLog/AuditLogSearchTypeahead';
+import { AuditLogSearchTypeahead } from './AuditLog/AuditLogSearchTypeahead';
 import { AuditLogSettings } from './AuditLog/AuditLogSettings';
-import { AuditLogUsernameTypeahead } from './AuditLog/AuditLogUsernameTypeahead';
 import { buildActivitySearchFilter } from './AuditLog/build-search-filter';
 import { DateRangePicker } from './AuditLog/DateRangePicker';
 import { SelectActionDropdown } from './AuditLog/SelectActionDropdown';
@@ -59,6 +61,7 @@ export const AuditLogManagement: FC = () => {
   const [startDate, setStartDate] = useState<Date | null>(null);
   const [endDate, setEndDate] = useState<Date | null>(null);
   const [selectedUsernames, setSelectedUsernames] = useState<string[]>([]);
+  const [selectedEndpoints, setSelectedEndpoints] = useState<string[]>([]);
   const [actionMap, setActionMap] = useState(
     new Map<SupportedActionType, boolean>(
       auditLogAvailableActionsData != null
@@ -82,6 +85,7 @@ export const AuditLogManagement: FC = () => {
     availableActions: auditLogAvailableActionsData ?? [],
     dates: selectedDate,
     usernames: selectedUsernames,
+    endpoints: selectedEndpoints,
   });
 
   const {
@@ -135,16 +139,21 @@ export const AuditLogManagement: FC = () => {
     [actionMap],
   );
 
-  const setUsernamesHandler = useCallback((usernames: string[]) => {
-    setActivePageNumber(1);
-    setSelectedUsernames(usernames);
-  }, []);
+  const searchSelectionChangedHandler = useCallback(
+    (selection: AuditLogSearchSelection) => {
+      setActivePageNumber(1);
+      setSelectedUsernames(selection.usernames);
+      setSelectedEndpoints(selection.endpoints);
+    },
+    [],
+  );
 
   const clearButtonPushedHandler = useCallback(() => {
     setActivePageNumber(1);
     setStartDate(null);
     setEndDate(null);
     setSelectedUsernames([]);
+    setSelectedEndpoints([]);
     typeaheadRef.current?.clear();
 
     if (auditLogAvailableActionsData != null) {
@@ -204,101 +213,116 @@ export const AuditLogManagement: FC = () => {
   }
 
   return (
-    <div data-testid="admin-auditlog">
-      <button
-        type="button"
-        className="btn btn-outline-secondary mb-4"
-        onClick={() => setIsSettingPage(!isSettingPage)}
-      >
-        {isSettingPage ? (
-          <>
-            <span className="material-symbols-outlined">arrow_left_alt</span>
-            {t('admin:audit_log_management.return')}
-          </>
-        ) : (
-          <>
-            <span className="material-symbols-outlined">settings</span>
-            {t('admin:audit_log_management.settings')}
-          </>
-        )}
-      </button>
+    <div data-testid="admin-auditlog" className={styles['audit-log']}>
+      {isSettingPage && (
+        <button
+          type="button"
+          className="btn btn-outline-secondary mb-4"
+          onClick={() => setIsSettingPage(false)}
+        >
+          <span className="material-symbols-outlined">arrow_left_alt</span>
+          {t('admin:audit_log_management.return')}
+        </button>
+      )}
 
       {isCloud && (
         <a
           href={`${growiCloudUri}/my/apps/${growiAppIdForGrowiCloud}`}
-          className="btn btn-outline-secondary mb-4 ms-2"
+          className={`btn btn-outline-secondary mb-4 ${isSettingPage ? 'ms-2' : ''}`}
         >
           <span className="material-symbols-outlined me-1">share</span>
           {t('cloud_setting_management.to_cloud_settings')}
         </a>
       )}
 
-      <h2 className="admin-setting-header mb-3">
-        <span>
-          {isSettingPage
-            ? t('audit_log_management.audit_log_settings')
-            : t('audit_log_management.audit_log')}
-        </span>
-        {!isSettingPage && (
-          <button
-            type="button"
-            className="btn btn-sm ms-auto grw-btn-reload"
-            onClick={reloadButtonPushedHandler}
-          >
-            <span className="material-symbols-outlined">refresh</span>
-          </button>
-        )}
-      </h2>
-
       {isSettingPage ? (
-        <AuditLogSettings />
+        <>
+          <h2 className="admin-setting-header mb-3">
+            {t('audit_log_management.audit_log_settings')}
+          </h2>
+          <AuditLogSettings />
+        </>
       ) : (
         <>
-          <div className="row row-cols-lg-auto mb-3 g-3">
-            <div className="col-12">
-              <AuditLogUsernameTypeahead
+          <div className={styles['title-row']}>
+            <h2 className="admin-setting-header mb-0">
+              {t('audit_log_management.audit_log')}
+            </h2>
+            <button
+              type="button"
+              className={`btn btn-sm grw-btn-reload ${styles['icon-btn']}`}
+              onClick={reloadButtonPushedHandler}
+            >
+              <span className="material-symbols-outlined">refresh</span>
+            </button>
+            <button
+              type="button"
+              className={`btn btn-sm ${styles['icon-btn']}`}
+              onClick={() => setIsSettingPage(true)}
+              aria-label={t('admin:audit_log_management.settings')}
+              title={t('admin:audit_log_management.settings')}
+            >
+              <span className="material-symbols-outlined">settings</span>
+            </button>
+            <button
+              type="button"
+              className={`btn btn-sm ${styles['icon-btn']}`}
+              onClick={() => setIsExportModalOpen(true)}
+              aria-label={t('admin:audit_log_management.export')}
+              title={t('admin:audit_log_management.export')}
+            >
+              <span className="material-symbols-outlined">download</span>
+            </button>
+          </div>
+
+          <div className={styles.toolbar}>
+            <div
+              className={`${styles['toolbar-group']} ${styles['search-group']}`}
+            >
+              <span
+                className={`material-symbols-outlined ${styles['bare-icon']}`}
+                aria-hidden="true"
+              >
+                search
+              </span>
+              <AuditLogSearchTypeahead
                 ref={typeaheadRef}
-                onChange={setUsernamesHandler}
+                onChange={searchSelectionChangedHandler}
               />
             </div>
 
-            <div className="col-12">
+            <div
+              className={`${styles['toolbar-group']} ${styles['period-group']}`}
+            >
+              <span
+                className={`material-symbols-outlined ${styles['bare-icon']}`}
+                aria-hidden="true"
+              >
+                calendar_month
+              </span>
               <DateRangePicker
                 startDate={startDate}
                 endDate={endDate}
                 onChange={datePickerChangedHandler}
+                variant="toolbar"
               />
             </div>
 
-            <div className="col-12">
-              <SelectActionDropdown
-                actionMap={actionMap}
-                availableActions={auditLogAvailableActionsData || []}
-                onChangeAction={actionCheckboxChangedHandler}
-                onChangeMultipleAction={multipleActionCheckboxChangedHandler}
-              />
-            </div>
+            <SelectActionDropdown
+              actionMap={actionMap}
+              availableActions={auditLogAvailableActionsData || []}
+              onChangeAction={actionCheckboxChangedHandler}
+              onChangeMultipleAction={multipleActionCheckboxChangedHandler}
+              variant="toolbar"
+            />
 
-            <div className="col-12">
-              <button
-                type="button"
-                className="btn btn-link"
-                onClick={clearButtonPushedHandler}
-              >
-                {t('admin:audit_log_management.clear')}
-              </button>
-            </div>
-
-            <div className="col-12">
-              <button
-                type="button"
-                className="btn btn-outline-secondary"
-                onClick={() => setIsExportModalOpen(true)}
-              >
-                <span className="material-symbols-outlined me-1">download</span>
-                {t('admin:audit_log_management.export')}
-              </button>
-            </div>
+            <button
+              type="button"
+              className={`btn ${styles['outline-btn']}`}
+              onClick={clearButtonPushedHandler}
+            >
+              {t('admin:audit_log_management.reset')}
+            </button>
           </div>
 
           <p className="ms-2">
@@ -314,7 +338,7 @@ export const AuditLogManagement: FC = () => {
             <ActivityTable activityList={activityList} />
           )}
 
-          <div className="d-flex flex-row justify-content-center">
+          <div className={styles['pagination-row']}>
             <PaginationWrapper
               activePage={activePageNumber}
               changePage={setActivePageHandler}
@@ -324,17 +348,17 @@ export const AuditLogManagement: FC = () => {
               size="sm"
             />
 
-            <div className="admin-audit-log ms-3">
+            <div className="admin-audit-log d-flex align-items-center gap-3">
               <label
                 htmlFor="jumpPageInput"
-                className="form-label me-1 text-secondary"
+                className="form-label mb-0 text-secondary"
               >
                 Jump To Page
               </label>
               <input
                 id="jumpPageInput"
                 type="text"
-                className="jump-page-input"
+                className={styles['jump-input']}
                 onChange={jumpPageInputChangeHandler}
                 onKeyDown={jumpPageInputKeyDownHandler}
               />
@@ -354,6 +378,7 @@ export const AuditLogManagement: FC = () => {
             initialStartDate={startDate}
             initialEndDate={endDate}
             initialSelectedUsernames={selectedUsernames}
+            initialSelectedEndpoints={selectedEndpoints}
             initialActionMap={actionMap}
           />
         </>

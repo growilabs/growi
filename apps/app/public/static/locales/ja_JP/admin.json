@@ -991,12 +991,14 @@
     "user": "ユーザー",
     "username": "ユーザー名",
     "date": "日付",
+    "all_period": "すべての期間",
     "action": "アクション",
+    "select_action": "アクションを選択",
     "ip": "IPアドレス",
     "url": "URL",
     "settings": "設定",
     "return": "戻る",
-    "clear": "クリア",
+    "reset": "リセット",
     "activity_expiration_date": "監査ログの有効期限",
     "activity_expiration_date_explanation": "作成された監査ログは、作成時間から環境変数に設定した秒数後に自動的に削除されます",
     "fixed_by_env_var": "環境変数により固定されています <code>{{key}}={{value}}</code>.",
@@ -1012,6 +1014,25 @@
     "restart_export": "やり直す",
     "confirm_export": "エクスポートの確認",
     "disable_mode_explanation_cloud": "現在、監査ログは無効になっています。有効にするには、GROWI.cloud の管理画面からアプリの設定を変更してください。",
+    "search": {
+      "placeholder": "ログを検索",
+      "scope_selector": "絞り込みを選択",
+      "scope": {
+        "all": "すべて",
+        "username": "ユーザー",
+        "endpoint": "URL"
+      },
+      "header": {
+        "username": "ログを持つユーザー",
+        "endpoint": "URL"
+      },
+      "fetch_failed": "候補を取得できませんでした",
+      "no_match": "一致する候補がありません"
+    },
+    "export_endpoints": {
+      "label": "URL",
+      "remove": "URL {{url}} を外す"
+    },
     "docs_url": {
       "log_type": "https://docs.growi.org/ja/admin-guide/admin-cookbook/audit-log-setup.html#log-types"
     }

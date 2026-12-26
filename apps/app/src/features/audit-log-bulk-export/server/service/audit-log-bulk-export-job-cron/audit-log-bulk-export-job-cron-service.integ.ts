@@ -46,7 +46,18 @@ type ExportedActivityData = Pick<
   '_id' | 'action' | 'user'
 > & {
   createdAt: Date;
+  endpoint?: string;
 };
+
+function readExportedActivities(outputDir: string): ExportedActivityData[] {
+  return fs
+    .readdirSync(outputDir)
+    .filter((file) => file.endsWith('.json'))
+    .sort()
+    .flatMap((file) =>
+      JSON.parse(fs.readFileSync(path.join(outputDir, file), 'utf8')),
+    );
+}
 
 const userSchema = new mongoose.Schema(
   {
@@ -746,6 +757,145 @@ describe('AuditLogBulkExportJobCronService Integration Test', () => {
         expect(updatedJob?.lastExportedId).toBeUndefined();
         expect(updatedJob?.status).toBe(AuditLogBulkExportJobStatus.exporting);
       });
+    });
+  });
+  describe('6. Endpoint Filter', () => {
+    const SELECTED_ENDPOINT = '/_api/v3/page';
+    // Interleaved so matching records span several cursor batches
+    // (pageBatchSize = 5) with non-matching ones in between.
+    const fixtureEndpoints = [
+      '/_api/v3/page',
+      '/_api/v3/pages',
+      '/_api/v3/page?x=1',
+      '/_api/v3/page/foo',
+      '/_api/v3/page',
+      '/_api/v3/pages?x=1',
+      '/_api/v3/page?pageId=abc',
+      '/_api/v3/pages',
+      '/_api/v3/page',
+      '/_api/v3/page?x=1',
+      '/_api/v3/pages',
+      '/_api/v3/page',
+      '/_api/v3/pages',
+      '/_api/v3/pages?x=1',
+    ];
+    const isSelected = (endpoint: string) =>
+      endpoint === SELECTED_ENDPOINT ||
+      endpoint.startsWith(`${SELECTED_ENDPOINT}?`);
+
+    let fixtureIds: string[];
+    let matchingIds: string[];
+
+    beforeEach(async () => {
+      await Activity.deleteMany({});
+      const inserted = await Activity.insertMany(
+        fixtureEndpoints.map((endpoint, i) => ({
+          action: SupportedAction.ACTION_PAGE_VIEW,
+          user: testUser._id,
+          endpoint,
+          createdAt: new Date(
+            new Date('2023-02-01T00:00:00Z').getTime() + i * 60000,
+          ),
+          snapshot: { username: 'testuser' },
+        })),
+      );
+      const sorted = [...inserted].sort((a, b) =>
+        a._id.toString().localeCompare(b._id.toString()),
+      );
+      fixtureIds = sorted.map((doc) => doc._id.toString());
+      matchingIds = sorted
+        .filter((doc) => isSelected(doc.endpoint))
+        .map((doc) => doc._id.toString());
+    });
+
+    it('exports only records whose path part equals a selected endpoint', async () => {
+      const job = await AuditLogBulkExportJob.create({
+        user: testUser._id,
+        filters: { endpoints: [SELECTED_ENDPOINT] },
+        format: AuditLogBulkExportFormat.json,
+        status: AuditLogBulkExportJobStatus.exporting,
+        filterHash: 'endpoint-hash',
+        restartFlag: false,
+        totalExportedCount: 0,
+      });
+
+      await cronService.proceedBulkExportJob(job);
+      const afterExport = await waitForJobStatus(
+        job._id,
+        AuditLogBulkExportJobStatus.uploading,
+      );
+
+      const exported = readExportedActivities(
+        cronService.getTmpOutputDir(afterExport),
+      );
+      expect(matchingIds.length).toBeGreaterThan(cronService.pageBatchSize);
+      expect(exported.map((a) => String(a._id))).toEqual(matchingIds);
+      expect(new Set(exported.map((a) => a.endpoint))).toEqual(
+        new Set([
+          '/_api/v3/page',
+          '/_api/v3/page?x=1',
+          '/_api/v3/page?pageId=abc',
+        ]),
+      );
+      expect(afterExport.totalExportedCount).toBe(matchingIds.length);
+    });
+
+    it('keeps applying the endpoint condition when resuming from lastExportedId', async () => {
+      const lastExportedId = matchingIds[2];
+      const expectedIds = matchingIds.slice(3);
+
+      const job = await AuditLogBulkExportJob.create({
+        user: testUser._id,
+        filters: { endpoints: [SELECTED_ENDPOINT] },
+        format: AuditLogBulkExportFormat.json,
+        status: AuditLogBulkExportJobStatus.exporting,
+        filterHash: 'endpoint-resume-hash',
+        restartFlag: false,
+        totalExportedCount: 0,
+        lastExportedId,
+      });
+
+      await cronService.proceedBulkExportJob(job);
+      const afterExport = await waitForJobStatus(
+        job._id,
+        AuditLogBulkExportJobStatus.uploading,
+      );
+
+      const exported = readExportedActivities(
+        cronService.getTmpOutputDir(afterExport),
+      );
+      expect(exported.map((a) => String(a._id))).toEqual(expectedIds);
+      expect(afterExport.totalExportedCount).toBe(expectedIds.length);
+    });
+
+    it('completes with no results when only non-matching records remain after lastExportedId', async () => {
+      const lastMatchingId = matchingIds[matchingIds.length - 1];
+      // Guard: there must be non-matching records after the resume point,
+      // otherwise this would pass without the endpoint condition.
+      expect(fixtureIds.indexOf(lastMatchingId)).toBeLessThan(
+        fixtureIds.length - 1,
+      );
+
+      const job = await AuditLogBulkExportJob.create({
+        user: testUser._id,
+        filters: { endpoints: [SELECTED_ENDPOINT] },
+        format: AuditLogBulkExportFormat.json,
+        status: AuditLogBulkExportJobStatus.exporting,
+        filterHash: 'endpoint-no-remaining-hash',
+        restartFlag: false,
+        totalExportedCount: 0,
+        lastExportedId: lastMatchingId,
+      });
+
+      const notifySpy = vi.spyOn(cronService, 'notifyExportResultAndCleanUp');
+
+      await cronService.proceedBulkExportJob(job);
+      await waitForCondition(() => notifySpy.mock.calls.length > 0);
+
+      expect(notifySpy).toHaveBeenCalledWith(
+        SupportedAction.ACTION_AUDIT_LOG_BULK_EXPORT_NO_RESULTS,
+        expect.objectContaining({ _id: job._id }),
+      );
     });
   });
 });

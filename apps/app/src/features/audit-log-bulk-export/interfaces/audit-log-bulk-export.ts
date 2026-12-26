@@ -28,12 +28,14 @@ export interface IAuditLogBulkExportRequestFilters {
   actions?: SupportedActionType[];
   dateFrom?: Date;
   dateTo?: Date;
+  endpoints?: string[];
 }
 export interface IAuditLogBulkExportFilters {
   users?: Array<Ref<IUser>>;
   actions?: SupportedActionType[];
   dateFrom?: Date;
   dateTo?: Date;
+  endpoints?: string[];
 }
 
 export interface IAuditLogBulkExportJob {

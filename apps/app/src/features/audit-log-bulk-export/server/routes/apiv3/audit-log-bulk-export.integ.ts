@@ -222,6 +222,53 @@ describe('POST /_api/v3/audit-log-bulk-export', () => {
       expect(res.body?.errors).toBeDefined();
     });
 
+    it('returns 400 when endpoints is not an array', async () => {
+      const app = buildApp();
+      const res = await request(app)
+        .post('/_api/v3/audit-log-bulk-export')
+        .send({
+          filters: {
+            endpoints: '/_api/v3/page',
+          },
+        });
+
+      expect(res.status).toBe(400);
+      expect(createOrReset).not.toHaveBeenCalled();
+    });
+
+    it('returns 400 when endpoints contains non-string values', async () => {
+      const app = buildApp();
+      const res = await request(app)
+        .post('/_api/v3/audit-log-bulk-export')
+        .send({
+          filters: {
+            endpoints: ['/_api/v3/page', 123],
+          },
+        });
+
+      expect(res.status).toBe(400);
+      expect(createOrReset).not.toHaveBeenCalled();
+    });
+
+    it('passes endpoints through to the service unchanged', async () => {
+      createOrReset.mockResolvedValueOnce('job-789');
+
+      const app = buildApp();
+      const res = await request(app)
+        .post('/_api/v3/audit-log-bulk-export')
+        .send({
+          filters: {
+            endpoints: ['/_api/v3/page', '/_api/v3/users'],
+          },
+        });
+
+      expect(res.status).toBe(201);
+      const [filters] = createOrReset.mock.calls[0];
+      expect(filters).toEqual({
+        endpoints: ['/_api/v3/page', '/_api/v3/users'],
+      });
+    });
+
     it('returns 400 when actions contains invalid action', async () => {
       const app = buildApp();
       const res = await request(app)

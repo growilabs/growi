@@ -29,6 +29,7 @@ interface AuditLogExportReqBody {
     actions?: SupportedActionType[];
     dateFrom?: Date;
     dateTo?: Date;
+    endpoints?: string[];
   };
   format?: (typeof AuditLogBulkExportFormat)[keyof typeof AuditLogBulkExportFormat];
   restartJob?: boolean;
@@ -57,6 +58,8 @@ export const factory = (crowi: Crowi): Router => {
         .isISO8601()
         .toDate(),
       body('filters.dateTo').optional({ nullable: true }).isISO8601().toDate(),
+      body('filters.endpoints').optional({ nullable: true }).isArray(),
+      body('filters.endpoints.*').isString(),
       body('format')
         .optional({ nullable: true })
         .isString()

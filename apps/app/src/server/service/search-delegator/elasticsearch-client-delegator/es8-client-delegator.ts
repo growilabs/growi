@@ -56,6 +56,10 @@ export class ES8ClientDelegator {
       params: estypes.IndicesPutMappingRequest,
     ): Promise<estypes.IndicesPutMappingResponse> =>
       this.client.indices.putMapping(params),
+    getMapping: (
+      params: estypes.IndicesGetMappingRequest,
+    ): Promise<estypes.IndicesGetMappingResponse> =>
+      this.client.indices.getMapping(params),
     getAlias: (
       params: estypes.IndicesGetAliasRequest,
     ): Promise<estypes.IndicesGetAliasResponse> =>
