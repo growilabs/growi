@@ -66,6 +66,10 @@ dual management. Instead, a project `sessionStart` hook
 `additional_context`. **Edit rules only under `.claude/`.** Do not hand-maintain
 rule bodies under `.cursor/`.
 
+Cursor also loads `.claude/agents/`, but it has no `effort` field, does not document the
+`opus` alias, and may fall back to another model, so `reviewer` does not guarantee the
+review floor there.
+
 ### Always-Loaded Context
 
 Every file in `.claude/rules/` is loaded into every session, except these, which a

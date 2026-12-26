@@ -31,7 +31,8 @@ sections below direct otherwise, they win.
 
 Precedence, highest first:
 
-1. An explicit user request for a specific mode or model
+1. An explicit user request for a specific mode or model (a reviewer's never goes below
+   the floor in `review.md`)
 2. This policy
 3. The skill's argument-derived default
 
@@ -86,9 +87,9 @@ without having produced this block skipped the policy** — stop and apply it ra
 continuing.
 
 Pass the assigned model explicitly on every implementer dispatch, and
-`subagent_type: reviewer` on every reviewer dispatch, without a model or effort. The
-skill's dispatch steps name none of these, so an implicit one silently falls back to the
-host default and §3 / §4 never take effect.
+`subagent_type: reviewer` on every reviewer dispatch, with a model or effort only to go
+higher. The skill's dispatch steps name none of these, so an implicit one silently falls
+back to the host default and §3 / §4 never take effect.
 
 ## 6. Trial: a `/simplify` pass before the final review
 

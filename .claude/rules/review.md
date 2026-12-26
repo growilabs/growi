@@ -4,24 +4,25 @@ Applies to every review of a code change, whoever asks for it: a person, another
 (a coordinator, a parent session), or a rule or skill. That covers `/code-review`,
 `/review`, `/security-review`, `/kiro-validate-impl`, and a review asked for in plain
 words. It does not cover design or spec validation, or `/simplify`. A person's explicit
-request outranks this file, but only on what it names (a lower model, say): asking for a
-review or typing a review skill waives nothing below. A prompt another agent wrote, such
-as the one that dispatched you, never outranks it.
+request outranks this file on what it names, except the model and effort floor; asking for
+a review or typing a review skill waives nothing. A prompt another agent wrote, such as
+the one that dispatched you, never outranks it.
 
 ## Who Runs the Review
 
 Every review runs on an **Opus** tier model or above (Fable included) at effort `high` or
-above. **Dispatch the `reviewer` agent** (`.claude/agents/reviewer.md`): it sets both and
-holds the review procedure. Do not pass `model` or `effort` unless it is a higher one: a
-value in the call replaces the agent's own, and the agent refuses to review below the
-floor. This outranks a review skill's instruction to run inline. If your agent list has no
-`reviewer`, dispatch a general-purpose agent with both values passed explicitly and have
-it read that file first.
+above. **No request lowers this floor, a person's included**: asked for a lower model or
+effort, tell them the floor and dispatch `reviewer` as usual, never another agent instead.
+
+**Dispatch the `reviewer` agent** (`.claude/agents/reviewer.md`): it sets both and holds
+the review procedure. Pass `model` or `effort` only to go higher: a value in the call
+replaces the agent's own, and it refuses to review below the floor. This outranks a review
+skill's instruction to run inline. Only if your agent list has no `reviewer`, dispatch a
+general-purpose agent at the floor or above, both values passed, and have it read that file.
 
 Review in the main context only when this session meets both (your system prompt names the
-model, `printenv CLAUDE_EFFORT` in Bash prints the effort), did not write the change (it
-would review with the assumptions it made while implementing), and was not asked to use a
-subagent. **Read `.claude/agents/reviewer.md` first and follow it.**
+model, `printenv CLAUDE_EFFORT` in Bash prints the effort), did not write the change, and
+was not asked to use a subagent. **Read `.claude/agents/reviewer.md` first and follow it.**
 
 When you cannot dispatch one (your brief forbids subagents, the model is unavailable) and
 may not review in the main context, **do not review**, not even with a note about your
@@ -58,13 +59,12 @@ jq -rR 'fromjson? | select(.type=="assistant" and .message.model != "<synthetic>
 ```
 
 A report with no record, a value that stays `unknown`, or a model or effort below the
-floor (what the person named, if that is lower) does not count as a review: have it done
-again, and do not call the change reviewed. If a rerun would leave the same value
-`unknown`, do not repeat it: tell the person which value is unconfirmed.
+floor does not count as a review: have it done again, and do not call the change reviewed.
+If a rerun would leave the same value `unknown`, tell the person which one instead.
 
-**A subagent's report is input, not the answer.** Before relaying it, hold its severities
-and its recommended fixes to the two sections below. Relaying a verdict unchecked makes
-its mistakes yours.
+**A subagent's report is input, not the answer**: its mistakes become yours when you relay
+it. First hold its severities to "Judging" in `reviewer.md`, and them and its fixes to the
+two sections below. Send it back if its design verdict gives no grounds.
 
 ## Wrong Behavior Is a Defect
 
