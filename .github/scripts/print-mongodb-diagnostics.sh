@@ -42,10 +42,11 @@ in_container 'df -h /data/db; df -i /data/db'
 section 'number of databases'
 in_container 'mongosh --quiet --eval "db.adminCommand({ listDatabases: 1, nameOnly: true }).databases.length"'
 
-section 'mongod errors'
+# The first errors name the cause; the log tail below shows the end.
+section 'mongod errors (first ones)'
 docker logs "$CONTAINER_NAME" 2>&1 |
   grep -E '"s":"(E|F)"|Too many open files|No space left|WT_PANIC' |
-  tail -n 50 | cut -c 1-1000
+  head -n 40 | cut -c 1-1000
 
 section 'mongod log tail'
 docker logs --tail 50 "$CONTAINER_NAME" 2>&1 | cut -c 1-1000
