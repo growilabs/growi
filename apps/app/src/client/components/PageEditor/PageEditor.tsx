@@ -287,7 +287,12 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
     if (hasSyncedYdoc) {
       return false;
     }
-    toastWarning(t('page_edit.not_saved_before_sync'));
+    // stays until closed: it is long, and tells the user what to do
+    toastWarning(t('page_edit.not_saved_before_sync'), {
+      toastId: 'not-saved-before-sync',
+      autoClose: false,
+      closeButton: true,
+    });
     return true;
   }, [hasSyncedYdoc, t]);
 
