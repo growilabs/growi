@@ -136,7 +136,7 @@ describe('AuditLogBulkExportService', () => {
           where: { id: jobId },
         });
         expect(createdJob?.filters.actions).toEqual(['PAGE_CREATE']);
-        expect(createdJob?.filters.users).toContain(user._id.toString());
+        expect(createdJob?.filters.usernames).toEqual([user.username]);
       });
 
       it('should reset existing job when restartJob is true', async () => {
@@ -244,6 +244,24 @@ describe('AuditLogBulkExportService', () => {
         expect(firstJobId).not.toBe(secondJobId);
       });
 
+      it('should not treat requests differing only in usernames as duplicates', async () => {
+        const createJob = (usernames?: string[]) =>
+          auditLogBulkExportService.createOrResetExportJob(
+            { actions: ['PAGE_VIEW'], usernames },
+            AuditLogBulkExportFormat.json,
+            user._id,
+          );
+
+        const jobIds = [
+          await createJob(),
+          await createJob(['deleted user 1']),
+          await createJob(['deleted user 2']),
+          await createJob([user.username]),
+        ];
+
+        expect(new Set(jobIds).size).toBe(jobIds.length);
+      });
+
       it('should not throw error if previous job is completed', async () => {
         const filters: { actions: SupportedActionType[] } = {
           actions: ['PAGE_VIEW'],
@@ -300,6 +318,22 @@ describe('AuditLogBulkExportService', () => {
   });
 
   describe('filter canonicalization', () => {
+    it('should ignore repeated usernames when detecting duplicates', async () => {
+      await auditLogBulkExportService.createOrResetExportJob(
+        { usernames: ['alice', 'alice'] },
+        AuditLogBulkExportFormat.json,
+        user._id,
+      );
+
+      await expect(
+        auditLogBulkExportService.createOrResetExportJob(
+          { usernames: ['alice'] },
+          AuditLogBulkExportFormat.json,
+          user._id,
+        ),
+      ).rejects.toThrow(DuplicateAuditLogBulkExportJobError);
+    });
+
     it('should generate same job for logically equivalent filters', async () => {
       const filters1: { actions: SupportedActionType[]; usernames: string[] } =
         {

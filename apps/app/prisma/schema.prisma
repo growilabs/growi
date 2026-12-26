@@ -143,10 +143,12 @@ type AichatreadledgersEntries {
 }
 
 type AuditlogbulkexportjobsFilters {
-  users    String[]  @default([]) @db.ObjectId
-  actions  String[]  @default([])
-  dateFrom DateTime?
-  dateTo   DateTime?
+  usernames String[]  @default([])
+  // Only set on jobs queued before `usernames` was introduced
+  users     String[]  @default([]) @db.ObjectId
+  actions   String[]  @default([])
+  dateFrom  DateTime?
+  dateTo    DateTime?
 }
 
 type PageoperationsExPage {

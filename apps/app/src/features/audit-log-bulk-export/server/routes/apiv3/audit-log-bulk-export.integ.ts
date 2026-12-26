@@ -227,13 +227,16 @@ describe('POST /_api/v3/audit-log-bulk-export', () => {
       expect(res.body?.errors).toBeDefined();
     });
 
-    it('returns 400 when usernames contains non-string values', async () => {
+    it.each([
+      ['numbers', [123, 456]],
+      ['null', [null]],
+    ])('returns 400 when usernames contains %s', async (_label, usernames) => {
       const app = buildApp();
       const res = await request(app)
         .post('/_api/v3/audit-log-bulk-export')
         .send({
           filters: {
-            usernames: [123, 456],
+            usernames,
           },
         });
 

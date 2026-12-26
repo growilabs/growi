@@ -30,7 +30,7 @@ export interface IAuditLogBulkExportRequestFilters {
   dateTo?: Date;
 }
 export interface IAuditLogBulkExportFilters {
-  users?: Array<Ref<IUser>>;
+  usernames?: string[]; // matched against the username recorded in each audit log
   actions?: SupportedActionType[];
   dateFrom?: Date;
   dateTo?: Date;
