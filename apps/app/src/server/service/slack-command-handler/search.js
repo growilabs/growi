@@ -7,6 +7,7 @@ import { generateLastUpdateMrkdwn } from '@growi/slack/dist/utils/generate-last-
 import loggerFactory from '~/utils/logger';
 
 import { growiInfoService } from '../growi-info';
+import { searchAsGuest } from './search-as-guest';
 import BaseSlackCommandHandler from './slack-command-handler';
 
 const logger = loggerFactory('growi:service:SlackCommandHandler:search');
@@ -45,12 +46,7 @@ export const setup = (crowi) => {
 
     const { searchService } = crowi;
     const options = { limit: PAGINGLIMIT, offset };
-    const [results] = await searchService.searchKeyword(
-      keywords,
-      null,
-      {},
-      options,
-    );
+    const [results] = await searchAsGuest(searchService, keywords, options);
     const resultsTotal = results.meta.total;
 
     const pages = results.data.map((data) => {
