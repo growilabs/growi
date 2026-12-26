@@ -153,12 +153,13 @@ const AuditLogExportModalSubstance = ({
               {selectedEndpoints.map((endpoint) => (
                 <span
                   key={endpoint}
-                  className="badge bg-secondary d-inline-flex align-items-center"
+                  // Long URLs wrap inside the badge instead of overflowing the modal
+                  className="badge bg-secondary d-inline-flex align-items-center mw-100 text-wrap text-break text-start"
                 >
                   {endpoint}
                   <button
                     type="button"
-                    className="btn-close btn-close-white ms-2"
+                    className="btn-close btn-close-white ms-2 flex-shrink-0"
                     aria-label={t(
                       'audit_log_management.export_endpoints.remove',
                       { url: endpoint },
