@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -57,6 +58,7 @@ describe('setupLoadedConnection', () => {
   });
 
   afterEach(async () => {
+    vi.useRealTimers();
     for (const client of clients.splice(0)) {
       client.destroy();
     }
@@ -100,14 +102,57 @@ describe('setupLoadedConnection', () => {
     expect(await staying.textAtSync).toBe(BODY);
   });
 
-  it('does not tell a client it is synced when the loading fails, and loads again next time', async () => {
-    mdb.getYDoc.mockRejectedValueOnce(new Error('database is down'));
-    const { client, textAtSync } = connect('page-3');
-    const closeCodes: number[] = [];
-    client.on('connection-close', (event) => closeCodes.push(event?.code ?? 0));
+  const connectRaw = async (docName: string) => {
+    const ws = new WebSocket(`${serverUrl}/${docName}`);
+    const received: number[][] = [];
+    ws.on('message', (data: Buffer) => received.push([...data]));
+    await once(ws, 'open');
+    return { ws, received };
+  };
 
-    // the client reconnects by itself, and the next load succeeds
-    expect(await textAtSync).toBe(BODY);
-    expect(closeCodes).toEqual([1011]);
+  it('keeps sending something while a load outlasts the client timeout', async () => {
+    let finishLoading = () => {};
+    mdb.getYDoc.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishLoading = () => resolve(new Y.Doc());
+        }),
+    );
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const { ws, received } = await connectRaw('page-3');
+
+    // y-websocket gives up after 30 seconds of silence
+    await vi.advanceTimersByTimeAsync(29_000);
+    await sleep(50);
+    expect(received).toContainEqual([1, 1, 0]);
+
+    finishLoading();
+    await sleep(200);
+    received.length = 0;
+    await vi.advanceTimersByTimeAsync(29_000);
+    await sleep(50);
+    expect(received).not.toContainEqual([1, 1, 0]);
+
+    vi.useRealTimers();
+    ws.close();
+  });
+
+  it('does not tell a client it is synced when the loading fails, and closes it only after a while', async () => {
+    mdb.getYDoc.mockRejectedValueOnce(new Error('database is down'));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { ws, received } = await connectRaw('page-4');
+    const closed = once(ws, 'close');
+
+    // closing at once would make the client retry many times a second
+    await sleep(200);
+    expect(ws.readyState).toBe(WebSocket.OPEN);
+    await vi.advanceTimersByTimeAsync(5_000);
+    vi.useRealTimers();
+
+    const [code] = await closed;
+    expect(code).toBe(1011);
+    expect(received).toEqual([]);
+    // the next connection loads the document again
+    expect(await connect('page-4').textAtSync).toBe(BODY);
   });
 });

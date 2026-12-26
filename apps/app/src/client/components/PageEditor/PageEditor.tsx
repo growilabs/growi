@@ -25,7 +25,12 @@ import {
   useUpdatePage,
 } from '~/client/services/update-page';
 import { uploadAttachments } from '~/client/services/upload-attachments';
-import { toastError, toastSuccess, toastWarning } from '~/client/util/toastr';
+import {
+  dismissToast,
+  toastError,
+  toastSuccess,
+  toastWarning,
+} from '~/client/util/toastr';
 import { useShouldExpandContent } from '~/services/layout/use-should-expand-content';
 import { useCurrentPathname, useCurrentUser } from '~/states/global';
 import {
@@ -81,6 +86,8 @@ import { useFitToVisualViewport } from './use-fit-to-visual-viewport';
 import '../GrowiEditor.vendor-styles.prebuilt';
 
 const logger = loggerFactory('growi:PageEditor');
+
+const NOT_SYNCED_TOAST_ID = 'not-saved-before-sync';
 
 export type SaveOptions = {
   wip: boolean;
@@ -289,12 +296,19 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
     }
     // stays until closed: it is long, and tells the user what to do
     toastWarning(t('page_edit.not_saved_before_sync'), {
-      toastId: 'not-saved-before-sync',
+      toastId: NOT_SYNCED_TOAST_ID,
       autoClose: false,
       closeButton: true,
     });
     return true;
   }, [hasSyncedYdoc, t]);
+
+  // The notice is about the state it was raised in: close it once the editor
+  // syncs, is left, or moves to another page
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the dependencies are what closes it
+  useEffect(() => {
+    return () => dismissToast(NOT_SYNCED_TOAST_ID);
+  }, [hasSyncedYdoc, editorMode, pageId]);
 
   const saveAndReturnToViewHandler = useCallback(
     async (evt: CustomEvent<SaveOptions>) => {

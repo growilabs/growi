@@ -218,6 +218,7 @@ interface YWebsocketPersistence {
 - `writeState`: Flushes document state to MongoDB on last-client disconnect
 - Ordering within `bindState` is guaranteed (persistence load → sync → awareness registration)
 - The load is exposed as `ydoc.whenInitialized`. `setupLoadedConnection` calls `setupWSConnection` only after it resolves, because y-websocket otherwise answers a sync request with the still empty document, and the client would take that for the page body
+- While loading, `setupLoadedConnection` sends an empty awareness message periodically, or the client would give up after 30 seconds and restart the load forever
 - The editor refuses to save the document content until its connection has completed the first sync (`onInitialSyncChange`); a drop after that does not block saving
 
 ### AwarenessBridge
@@ -253,7 +254,7 @@ No custom data models. Uses the existing `yjs-writings` MongoDB collection via `
 |------------|----------|----------|
 | Auth Failure | Invalid/expired session cookie | 401 on upgrade, socket destroyed |
 | Access Denied | User lacks page access | 403 on upgrade, socket destroyed |
-| Persistence Error | MongoDB read failure in bindState | Log error, discard the doc and close the connection (1011); the next connection loads it again |
+| Persistence Error | MongoDB read failure in bindState | Log error, discard the doc and close the connection (1011) after a few seconds, so that the client does not retry in a tight loop; the next connection loads it again |
 | WebSocket Close | Client network failure | Automatic reconnect with exponential backoff (WebsocketProvider built-in) |
 | Document Not Found | getCurrentYdoc for non-active doc | Return undefined |
 

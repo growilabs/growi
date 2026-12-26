@@ -13,7 +13,9 @@ type EditorProps = {
 
 const mocks = vi.hoisted(() => ({
   updatePage: vi.fn(),
-  toastWarning: vi.fn(),
+  // ids of the notices on screen
+  openToasts: new Set<string>(),
+  editorMode: { current: 'editor' },
   onConflict: vi.fn(),
   editorProps: {} as { current?: unknown },
 }));
@@ -24,7 +26,17 @@ vi.mock('next-i18next', () => ({
 vi.mock('~/client/util/toastr', () => ({
   toastError: vi.fn(),
   toastSuccess: vi.fn(),
-  toastWarning: mocks.toastWarning,
+  toastWarning: (_message: string, option?: { toastId: string }) => {
+    if (option != null) mocks.openToasts.add(option.toastId);
+  },
+  dismissToast: (toastId: string) => mocks.openToasts.delete(toastId),
+}));
+vi.mock('~/states/ui/editor', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('~/states/ui/editor')>()),
+  useEditorMode: () => ({
+    editorMode: mocks.editorMode.current,
+    setEditorMode: vi.fn(),
+  }),
 }));
 vi.mock('~/client/services/update-page', () => ({
   useUpdatePage: () => mocks.updatePage,
@@ -74,7 +86,7 @@ vi.mock('@growi/editor', () => ({
   useSetResolvedTheme: () => vi.fn(),
 }));
 vi.mock('@growi/editor/dist/client/stores/codemirror-editor', () => {
-  const data = { getDocString: () => 'editor content' };
+  const data = { getDocString: () => 'editor content', focus: () => {} };
   return { useCodeMirrorEditorIsolated: () => ({ data }) };
 });
 vi.mock('@growi/editor/dist/client/components/CodeMirrorEditorMain', () => ({
@@ -123,14 +135,24 @@ const saveOperations = {
 };
 
 describe('PageEditor: saving and the initial sync', () => {
+  let leaveEditor: () => void;
+
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.openToasts.clear();
+    mocks.editorMode.current = 'editor';
     mocks.updatePage.mockResolvedValue({ page: { _id: 'page-id' } });
-    render(
-      <Provider store={createStore()}>
+    const store = createStore();
+    const ui = () => (
+      <Provider store={store}>
         <PageEditorSubstance visibility />
-      </Provider>,
+      </Provider>
     );
+    const { rerender } = render(ui());
+    leaveEditor = () => {
+      mocks.editorMode.current = 'view';
+      rerender(ui());
+    };
   });
 
   it.each(
@@ -139,10 +161,7 @@ describe('PageEditor: saving and the initial sync', () => {
     await saveOperations[name]();
 
     expect(mocks.updatePage).not.toHaveBeenCalled();
-    expect(mocks.toastWarning).toHaveBeenCalledWith(
-      'page_edit.not_saved_before_sync',
-      expect.anything(),
-    );
+    expect(mocks.openToasts.size).toBe(1);
 
     setSynced(true);
     await saveOperations[name]();
@@ -167,5 +186,17 @@ describe('PageEditor: saving and the initial sync', () => {
     expect(mocks.updatePage).toHaveBeenLastCalledWith(
       expect.objectContaining({ body: 'resolved body' }),
     );
+  });
+
+  it.each([
+    ['the editor has synced', () => setSynced(true)],
+    ['the editor is left', () => act(() => leaveEditor())],
+  ])('closes the "not saved" notice once %s', async (_case, change) => {
+    await saveOperations['the shortcut key']();
+    expect(mocks.openToasts.size).toBe(1);
+
+    change();
+
+    expect(mocks.openToasts.size).toBe(0);
   });
 });
