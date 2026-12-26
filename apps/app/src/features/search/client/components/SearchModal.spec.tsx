@@ -775,8 +775,7 @@ describe('SearchModal search history recording', () => {
       await screen.findByText('first');
       await userEvent.type(getInput(), '{Delete}');
 
-      const deletedUrls = mocks.apiv3Delete.mock.calls.map(([url]) => url);
-      expect(deletedUrls).not.toContain('/search-history/h2');
+      expect(mocks.apiv3Delete).toHaveBeenLastCalledWith('/search-history/h3');
       expect(screen.getByText('second')).toBeTruthy();
     });
 
@@ -790,6 +789,132 @@ describe('SearchModal search history recording', () => {
       expect(screen.queryByText(HISTORY_SECTION_TITLE)).toBeNull();
       expect(getOptions()).toHaveLength(1);
       expect(status().isOpened).toBe(true);
+    });
+  });
+
+  describe('when the list changes under the highlight', () => {
+    const first = buildHistory('h1', 'first', '2026-01-03T00:00:00Z');
+    const second = buildHistory('h2', 'second', '2026-01-02T00:00:00Z');
+    const third = buildHistory('h3', 'third', '2026-01-01T00:00:00Z');
+
+    type Deferred<T> = {
+      promise: Promise<T>;
+      resolve: (value: T) => void;
+      reject: (reason: unknown) => void;
+    };
+    const deferred = <T,>(): Deferred<T> => {
+      let resolve: (value: T) => void = () => {};
+      let reject: (reason: unknown) => void = () => {};
+      const promise = new Promise<T>((res, rej) => {
+        resolve = res;
+        reject = rej;
+      });
+      return { promise, resolve, reject };
+    };
+
+    // Deletes 'first' with its button, then reopens the modal before the DELETE
+    // is answered; the refetch of the reopened modal stays pending until resolved
+    const reopenWhileDeletingFirst = async () => {
+      const pendingDelete = deferred<unknown>();
+      const refetch = deferred<ISearchHistory[]>();
+      mocks.getSearchHistories
+        .mockResolvedValueOnce([first, second, third])
+        .mockReturnValue(refetch.promise);
+      mocks.apiv3Delete
+        .mockReturnValueOnce(pendingDelete.promise)
+        .mockResolvedValue({ data: {} });
+      const { actions } = renderOpenedModal();
+      await screen.findByText('third');
+      await userEvent.click(
+        screen.getByRole('button', {
+          name: 'search_history.delete_aria_label(first)',
+        }),
+      );
+      act(() => actions().close());
+      await waitFor(() => expect(screen.queryByText('third')).toBeNull());
+      act(() => actions().open());
+      await screen.findByText('third');
+      return { pendingDelete, refetch };
+    };
+
+    const pressDeleteKey = async (): Promise<void> => {
+      await userEvent.type(getInput(), '{Delete}');
+    };
+
+    it('keeps the chosen history highlighted when a failed deletion puts another one back', async () => {
+      const { pendingDelete } = await reopenWhileDeletingFirst();
+      await userEvent.type(getInput(), '{ArrowDown}'.repeat(3));
+      expect(activeOptionText()).toContain('third');
+
+      await act(async () => pendingDelete.reject([new Error('failed')]));
+      await screen.findByText('first');
+
+      expect(activeOptionText()).toContain('third');
+      await pressDeleteKey();
+      expect(mocks.apiv3Delete).toHaveBeenLastCalledWith('/search-history/h3');
+    });
+
+    it('keeps the chosen history highlighted when a refetch brings a deleted one back', async () => {
+      const { refetch } = await reopenWhileDeletingFirst();
+      await userEvent.type(getInput(), '{ArrowDown}'.repeat(3));
+
+      await act(async () => refetch.resolve([first, second, third]));
+      await screen.findByText('first');
+
+      expect(activeOptionText()).toContain('third');
+      await pressDeleteKey();
+      expect(mocks.apiv3Delete).toHaveBeenLastCalledWith('/search-history/h3');
+    });
+
+    it('keeps the chosen history highlighted when the successful deletion removes a refetched one again', async () => {
+      const { pendingDelete, refetch } = await reopenWhileDeletingFirst();
+      await act(async () => refetch.resolve([first, second, third]));
+      await screen.findByText('first');
+      await userEvent.type(getInput(), '{ArrowDown}'.repeat(3));
+      expect(activeOptionText()).toContain('second');
+
+      await act(async () => pendingDelete.resolve({ data: {} }));
+      await waitFor(() => expect(screen.queryByText('first')).toBeNull());
+
+      expect(activeOptionText()).toContain('second');
+      await pressDeleteKey();
+      expect(mocks.apiv3Delete).toHaveBeenLastCalledWith('/search-history/h2');
+    });
+
+    it('deletes the highlighted history after the failed deletion of the previously chosen one puts it back', async () => {
+      const pendingDelete = deferred<unknown>();
+      mocks.getSearchHistories.mockResolvedValue([first, second, third]);
+      mocks.apiv3Delete
+        .mockReturnValueOnce(pendingDelete.promise)
+        .mockResolvedValue({ data: {} });
+      renderOpenedModal();
+      await screen.findByText('third');
+      await userEvent.type(getInput(), '{ArrowDown}'.repeat(3));
+      expect(activeOptionText()).toContain('second');
+      await pressDeleteKey();
+      expect(activeOptionText()).toContain('third');
+
+      await act(async () => pendingDelete.reject([new Error('failed')]));
+      await screen.findByText('second');
+
+      expect(activeOptionText()).toContain('third');
+      await pressDeleteKey();
+      expect(mocks.apiv3Delete).toHaveBeenLastCalledWith('/search-history/h3');
+    });
+
+    it('highlights nothing when the chosen history itself disappears', async () => {
+      const { pendingDelete, refetch } = await reopenWhileDeletingFirst();
+      await act(async () => refetch.resolve([first, second, third]));
+      await screen.findByText('first');
+      await userEvent.type(getInput(), '{ArrowDown}'.repeat(2));
+      expect(activeOptionText()).toContain('first');
+
+      await act(async () => pendingDelete.resolve({ data: {} }));
+      await waitFor(() => expect(screen.queryByText('first')).toBeNull());
+
+      expect(activeOptionText()).toBeNull();
+      await pressDeleteKey();
+      expect(mocks.apiv3Delete).toHaveBeenCalledTimes(1);
     });
   });
 
