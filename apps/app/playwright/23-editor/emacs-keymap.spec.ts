@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 
+import { waitForEditorSync } from '../utils/wait-for-editor-sync';
+
 /**
  * Tests for Emacs keymap functionality in the editor.
  * Verifies that the registered EmacsHandler bindings produce the expected
@@ -144,6 +146,7 @@ test.describe
     });
 
     test('C-x C-s should save the page (Req 6.1)', async ({ page }) => {
+      await waitForEditorSync(page);
       // Type content to ensure there is something to save
       await page.locator('.cm-content').click();
       await page.keyboard.type('Emacs save test');

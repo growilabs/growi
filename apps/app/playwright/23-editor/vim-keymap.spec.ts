@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 
 import { appendTextToEditorUntilContains } from '../utils/append-text-to-editor-until-contains';
+import { waitForEditorSync } from '../utils/wait-for-editor-sync';
 
 /**
  * Tests for Vim keymap functionality in the editor
@@ -116,6 +117,8 @@ test.describe
       // need a keystroke to settle into Normal mode on webkit.
       await page.locator('.cm-content').click();
       await page.keyboard.press('Escape');
+
+      await waitForEditorSync(page);
 
       // Enter command mode
       await page.keyboard.type(':');

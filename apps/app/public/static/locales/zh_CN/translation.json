@@ -380,6 +380,7 @@
     }
   },
   "page_edit": {
+    "not_saved_before_sync": "未保存：编辑器尚未与服务器同步。请稍候再试。如果问题持续出现，请先复制已输入的内容，然后重新加载页面，并请管理员确认（例如代理服务器）是否允许连接到 /yjs 的 WebSocket。",
     "input_channels": "频道名",
     "theme": "主题",
     "keymap": "键表",

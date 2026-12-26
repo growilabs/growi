@@ -4,7 +4,7 @@ import mongoose from 'mongoose';
 import type { Server } from 'socket.io';
 import { WebSocketServer } from 'ws';
 import type { WSSharedDoc } from 'y-websocket/bin/utils';
-import { docs, setPersistence, setupWSConnection } from 'y-websocket/bin/utils';
+import { docs, setPersistence } from 'y-websocket/bin/utils';
 
 import type { SessionConfig } from '~/interfaces/session-config';
 import type { SyncLatestRevisionBody } from '~/interfaces/yjs';
@@ -16,6 +16,7 @@ import { createIndexes } from './create-indexes';
 import { createMongoDBPersistence } from './create-mongodb-persistence';
 import { MongodbPersistence } from './extended/mongodb-persistence';
 import { guardSocket } from './guard-socket';
+import { setupLoadedConnection } from './setup-loaded-connection';
 import { syncYDoc } from './sync-ydoc';
 import { createUpgradeHandler } from './upgrade-handler';
 
@@ -98,7 +99,7 @@ class YjsService implements IYjsService {
 
         wss.handleUpgrade(result.request, socket, head, (ws) => {
           wss.emit('connection', ws, result.request);
-          setupWSConnection(ws, result.request, { docName: result.pageId });
+          setupLoadedConnection(ws, result.request, result.pageId);
         });
       } catch (err) {
         guard.restore();

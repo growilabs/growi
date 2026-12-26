@@ -44,3 +44,7 @@ export const toastWarning = (
 ): void => {
   toast.warning(content, option);
 };
+
+export const dismissToast = (toastId: string): void => {
+  toast.dismiss(toastId);
+};

@@ -386,6 +386,7 @@
     }
   },
   "page_edit": {
+    "not_saved_before_sync": "Non enregistré : l'éditeur n'est pas encore synchronisé avec le serveur. Patientez un instant puis réessayez. Si le problème persiste, copiez votre saisie, rechargez la page et demandez à votre administrateur de vérifier que les connexions WebSocket vers /yjs sont autorisées (par exemple par le proxy).",
     "input_channels": "Canal Slack...",
     "theme": "Thème",
     "keymap": "Raccourcis",

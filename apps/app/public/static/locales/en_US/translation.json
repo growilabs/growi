@@ -388,6 +388,7 @@
     }
   },
   "page_edit": {
+    "not_saved_before_sync": "Not saved: the editor is not yet in sync with the server. Wait a moment and try again. If this continues, copy what you have typed, reload the page, and ask your administrator to check that WebSocket connections to /yjs are allowed (e.g. by the proxy).",
     "input_channels": "Slack channel name...",
     "theme": "Theme",
     "keymap": "Keymap",
