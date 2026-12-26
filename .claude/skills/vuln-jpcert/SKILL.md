@@ -52,6 +52,8 @@ published, the numbers and everything about JPCERT/CC go only in `社内メモ`
 Every mail sent or received and every document from the portal is kept as
 common.md's "Mail" section says, under `## JPCERT/CC とのやりとり`. Get the text of
 what was sent or received from the person, the mail or the portal tab as above.
+A file itself (the draft PDF, a mail attachment) is kept as common.md's "Never
+attach files to an advisory" says.
 
 Use the CVE number JPCERT/CC assigns ("CVE and JVN numbers" in common.md).
 Ask for a mail to be sent as common.md's "Mail" section says.

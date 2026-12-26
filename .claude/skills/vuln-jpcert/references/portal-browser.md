@@ -46,7 +46,8 @@ has described them yet. When a screen may be it, press nothing and ask.
 3. Wait until they say it is done. Then read what the tab shows for that case,
    including the draft PDF. If the question appears again, stop and ask again.
 4. Write what you read only to the places common.md's "Information from
-   JPCERT/CC" allows.
+   JPCERT/CC" allows. A downloaded draft PDF is stored as it says there, not
+   left in the temporary directory.
 
 ## Before filing
 

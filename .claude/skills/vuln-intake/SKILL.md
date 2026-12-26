@@ -47,8 +47,9 @@ person to send.
    it is.
 4. **Keep the original report** verbatim under `## 報告の原文`, fenced and placed
    as in common.md, so later edits of the body lose nothing. Text only, no
-   attachments. Later mail, and JPCERT/CC's portal documents, go into the
-   comments of common.md's "Mail" section.
+   attachments: files that came with the report are kept as common.md's "Never
+   attach files to an advisory" says. Later mail, and JPCERT/CC's portal
+   documents, go into the comments of common.md's "Mail" section.
 5. **Status comment**: ask who takes the case (`担当`). Fill the template (stage
    受付, date and channel, reporter, next action `受領の返信` with its deadline;
    `自社製品届出: 不要` for a JPCERT/CC case) and post it as common.md says.
