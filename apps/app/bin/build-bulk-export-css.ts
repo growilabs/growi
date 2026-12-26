@@ -62,6 +62,12 @@ const SCSS_ENTRY_CONTENT = `
 // 3. Inline-code border/padding/radius (reused from the app's own atoms/_code.scss,
 //    the single source for the bordered inline-code "pill" the web renderer shows).
 @use 'styles/atoms/code';
+
+// 4. The exported HTML only ever becomes a PDF, but pdf-converter renders it with
+//    the screen media type, so the print-only wrapping in _wiki.scss does not apply.
+.wiki {
+  @include wiki-content.wrap-code-blocks;
+}
 `;
 
 // biome-ignore lint/suspicious/noConsole: build script — console output is expected

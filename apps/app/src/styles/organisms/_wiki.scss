@@ -1,6 +1,18 @@
 @use '@growi/core-styles/scss/bootstrap/utilities' as bs;
 @use '../variables' as var;
 
+// Paper has no horizontal scrollbar, so a long line in a code block must wrap
+// instead of being clipped. !important overrides the inline `white-space: pre`
+// and `overflow: auto` that the code block renderers set.
+@mixin wrap-code-blocks {
+  pre,
+  pre * {
+    overflow: visible !important;
+    overflow-wrap: anywhere !important;
+    white-space: pre-wrap !important;
+  }
+}
+
 .wiki {
   @mixin add-left-border($width) {
     &::before {
@@ -308,6 +320,10 @@
       font-size: 0.8em;
       font-weight: normal;
     }
+  }
+
+  @media print {
+    @include wrap-code-blocks;
   }
 }
 
