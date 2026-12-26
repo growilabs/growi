@@ -156,7 +156,7 @@ const PageAccessoriesModalSubstance = ({
           />
         )}
       </ModalHeader>
-      <ModalBody className="overflow-auto grw-modal-body-style">
+      <ModalBody className="overflow-auto">
         {!isDeviceLargerThanLg && (
           <CustomNavDropdown
             activeTab={status.activatedContents}
