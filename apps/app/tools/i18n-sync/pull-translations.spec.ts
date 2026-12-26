@@ -21,6 +21,7 @@ import {
 import {
   type NamespaceSyncEntry,
   SHARED_POEDITOR_PROJECT_ID,
+  SYNC_TARGETS,
 } from './sync-config.ts';
 
 // A small 3-entry fixture mirroring the shape of the real SYNC_TARGETS
@@ -278,6 +279,7 @@ describe('collectClassifications', () => {
         language: 'ja_JP',
         addedKeys: ['t3'],
         removedKeys: [],
+        markupKeys: [],
         filePath: '/base/locales/ja_JP/translation.json',
         exportedContent: { t1: 'a', t2: 'b', t3: 'c' },
       },
@@ -371,6 +373,7 @@ describe('collectClassifications', () => {
       // declared in en_US, so it must NOT appear here (PR #11935's
       // regression -- see `restoreKeysStillInSource`).
       removedKeys: ['k2'],
+      markupKeys: [],
       // Same reasoning as translationOnly's absoluteFilePath/content above,
       // under different field names (see StructuralCombination's doc
       // comment).
@@ -999,6 +1002,7 @@ const buildStructuralCombination = (
   language: 'zh_CN',
   addedKeys: ['k3'],
   removedKeys: ['k2'],
+  markupKeys: [],
   filePath: '/base/locales/zh_CN/admin.json',
   exportedContent: { k1: 'v1', k3: 'v3' },
   ...overrides,
@@ -1026,6 +1030,10 @@ const buildStructuralHarness = (): StructuralHarness => {
   let openPullRequest: PullRequestRef | null = null;
 
   const prPublisher = mock<StructuralPrPublisher>();
+  prPublisher.dismissApprovals.mockImplementation(() => {
+    calls.push('dismissApprovals');
+    return Promise.resolve();
+  });
   prPublisher.publishBranch.mockImplementation(() => {
     calls.push('publishBranch');
     return Promise.resolve();
@@ -1095,8 +1103,8 @@ describe('applyStructuralChanges', () => {
     expect(harness.calls).toEqual([
       'write:/base/locales/zh_CN/admin.json',
       'write:/base/locales/fr_FR/translation.json',
-      'publishBranch',
       'findExistingPr',
+      'publishBranch',
       'createPr',
     ]);
 
@@ -1141,6 +1149,100 @@ describe('applyStructuralChanges', () => {
       }),
     );
   });
+});
+
+describe('applyStructuralChanges and earlier approvals', () => {
+  it('withdraws approvals on the open PR before replacing its content', async () => {
+    const harness = buildStructuralHarness();
+    const run = () =>
+      applyStructuralChanges({
+        combinations: [buildStructuralCombination()],
+        writeLocaleFile: harness.writeLocaleFile,
+        prPublisher: harness.prPublisher,
+      });
+    await run();
+    harness.calls.length = 0;
+
+    await run();
+
+    expect(harness.calls.slice(1)).toEqual([
+      'findExistingPr',
+      'dismissApprovals',
+      'publishBranch',
+      'updatePr',
+    ]);
+  });
+
+  it('does not push when the approvals cannot be withdrawn', async () => {
+    const harness = buildStructuralHarness();
+    const run = () =>
+      applyStructuralChanges({
+        combinations: [buildStructuralCombination()],
+        writeLocaleFile: harness.writeLocaleFile,
+        prPublisher: harness.prPublisher,
+      });
+    await run();
+    harness.calls.length = 0;
+    vi.mocked(harness.prPublisher.dismissApprovals).mockRejectedValue(
+      new Error('status 403'),
+    );
+
+    await expect(run()).rejects.toThrow('status 403');
+
+    expect(harness.calls).not.toContain('publishBranch');
+  });
+
+  it('lists the keys with markup in the PR body', async () => {
+    const harness = buildStructuralHarness();
+
+    await applyStructuralChanges({
+      combinations: [
+        buildStructuralCombination({
+          addedKeys: [],
+          removedKeys: [],
+          markupKeys: ['how_to.desc'],
+        }),
+      ],
+      writeLocaleFile: harness.writeLocaleFile,
+      prPublisher: harness.prPublisher,
+    });
+
+    expect(harness.prPublisher.createPr).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: expect.stringContaining('`how_to.desc`'),
+      }),
+    );
+  });
+});
+
+describe('collectClassifications with markup', () => {
+  it.each`
+    before                      | after
+    ${'Save'}                   | ${'<b>Save</b>'}
+    ${'<a href="/a">Guide</a>'} | ${'<a href="/a">Manual</a>'}
+  `(
+    'keeps $after out of the automatically approved group',
+    async ({ before, after }) => {
+      const poeditorClient = mock<PoeditorClient>();
+      poeditorClient.exportTranslations.mockResolvedValue({
+        ok: true,
+        value: JSON.stringify({ admin: { k: after } }),
+      });
+
+      const result = await collectClassifications({
+        poeditorClient,
+        targets: [SYNC_TARGETS[0]],
+        languages: ['ja_JP'],
+        readNamespaceFile: () => Promise.resolve(JSON.stringify({ k: before })),
+      });
+
+      expect(result).toMatchObject({
+        ok: true,
+        translationOnly: [],
+        structural: [{ markupKeys: ['k'] }],
+      });
+    },
+  );
 });
 
 describe('translation-only-empty / structural-only integration', () => {
@@ -1474,6 +1576,7 @@ describe('main', () => {
     // approval capability of its own.
     expect(Object.keys(capturedStructuralPublisher ?? {}).sort()).toEqual([
       'createPr',
+      'dismissApprovals',
       'findExistingPr',
       'publishBranch',
       'updatePr',

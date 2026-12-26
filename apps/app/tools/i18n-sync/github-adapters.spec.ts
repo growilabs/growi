@@ -99,6 +99,40 @@ const buildPublishers = (): PublisherHarness => {
 
 // ---------------------------------------------------------------------------
 
+describe('createStructuralPrPublisher dismissApprovals', () => {
+  it('dismisses only the approving reviews, across pages, as the publishing identity', async () => {
+    const { structural, fetchFn } = buildPublishers();
+    const comments = Array.from({ length: 99 }, (_, i) => ({
+      id: 100 + i,
+      state: 'COMMENTED',
+    }));
+    fetchFn
+      .mockResolvedValueOnce(
+        jsonResponse(200, [{ id: 1, state: 'APPROVED' }, ...comments]),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse(200, [
+          { id: 2, state: 'CHANGES_REQUESTED' },
+          { id: 3, state: 'APPROVED' },
+        ]),
+      )
+      .mockImplementation(() => Promise.resolve(jsonResponse(200, {})));
+
+    await structural.dismissApprovals({ pullRequest: { number: 7 } });
+
+    const dismissals = fetchFn.mock.calls.filter(
+      ([, init]) => init.method === 'PUT',
+    );
+    expect(dismissals.map(([url]) => new URL(url).pathname)).toEqual([
+      `/repos/${REPOSITORY}/pulls/7/reviews/1/dismissals`,
+      `/repos/${REPOSITORY}/pulls/7/reviews/3/dismissals`,
+    ]);
+    expect(headerOf(dismissals[0][1], 'authorization')).toBe(
+      `Bearer ${PUBLISH_TOKEN}`,
+    );
+  });
+});
+
 describe('createTranslationOnlyPrPublisher', () => {
   describe('publishBranch', () => {
     it('branches off the resolved base ref, stages only the given paths, commits and force-pushes', async () => {

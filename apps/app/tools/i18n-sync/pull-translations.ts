@@ -5,10 +5,11 @@
  * `NamespaceEnvelope`, classifies each (namespace, language) combination
  * against the current repository content via `DiffClassifier`, and groups
  * the results into exactly two
- * collections: every combination that only changed translation values goes
- * into one pull request, and every combination that added or removed a key
- * goes into a separate one — a structural change must never ride along in
- * the same pull request as a translation-only one.
+ * collections: every combination that only changed plain translation values
+ * goes into one pull request, and every combination that added or removed a
+ * key, or changed a value involving markup, goes into a separate one that a
+ * person reviews — such a change must never ride along in the same pull
+ * request as a translation-only one.
  *
  * `collectClassifications` builds exactly that grouping as data: every
  * `translation_only` combination goes into `translationOnly`, every
@@ -124,6 +125,7 @@ export interface StructuralCombination {
   readonly language: string;
   readonly addedKeys: readonly string[];
   readonly removedKeys: readonly string[];
+  readonly markupKeys: readonly string[];
   /**
    * The locale file this combination's `before` content was read from, and
    * `applyStructuralChanges` writes back to.
@@ -596,6 +598,7 @@ export const collectClassifications = async (
         language: input.language,
         addedKeys: result.addedKeys,
         removedKeys: result.removedKeys,
+        markupKeys: result.markupKeys,
         filePath: input.absoluteFilePath,
         exportedContent: mergeTranslations(before, after),
       });
@@ -779,9 +782,9 @@ const buildPrBody = (
   );
   return [
     'Translations pulled from POEditor. Every combination below changes only the',
-    'values of existing keys — the leaf key set is identical before and after —',
-    'so this pull request takes the automatic path and is approved by the sync',
-    'bot once `lint:i18n` passes.',
+    'values of existing keys — the leaf key set is identical before and after,',
+    'and no changed value involves markup — so this pull request takes the',
+    'automatic path and is approved by the sync bot once `lint:i18n` passes.',
     '',
     ...lines,
   ].join('\n');
@@ -812,8 +815,9 @@ const PR_TITLE = 'chore(i18n): apply translation-only updates from POEditor';
  * **Why writing whole files is safe.** `translation_only` means the two leaf
  * key sets are identical, so overwriting the file with `combination.content`
  * (`mergeTranslations(before, after)`, not the raw export -- see
- * diff-classifier.ts) can only change values, never the key set — the
- * property that makes this change eligible for the no-human-review path.
+ * diff-classifier.ts) can only change values, never the key set. Together with
+ * no changed value involving markup, that makes this change eligible for the
+ * no-human-review path.
  *
  * On a gate failure nothing is approved and the PR is deliberately left open
  * with its failing check; the failure is returned so the caller can fail the
@@ -936,6 +940,14 @@ export interface StructuralPrPublisher {
     readonly pullRequest: PullRequestRef;
     readonly body: string;
   }): Promise<void>;
+  /**
+   * Withdraws every approving review on `pullRequest`. GitHub keeps an
+   * approval across a force-push, so without this a new push could merge on
+   * the strength of a review of the previous content.
+   */
+  dismissApprovals(input: {
+    readonly pullRequest: PullRequestRef;
+  }): Promise<void>;
 }
 
 export interface ApplyStructuralChangesOptions {
@@ -956,18 +968,31 @@ export type ApplyStructuralChangesResult =
       readonly created: boolean;
     };
 
+/** Keeps the body within GitHub's size limit. */
+const MAX_LISTED_MARKUP_KEYS = 50;
+
 const buildStructuralPrBody = (
   combinations: readonly StructuralCombination[],
 ): string => {
-  const lines = combinations.map((combination) => {
+  const lines = combinations.flatMap((combination) => {
     const added = combination.addedKeys.length;
     const removed = combination.removedKeys.length;
-    return `- \`${combination.namespace}\` / \`${combination.language}\`: +${added} key(s), -${removed} key(s)`;
+    const { markupKeys } = combination;
+    const omitted = markupKeys.length - MAX_LISTED_MARKUP_KEYS;
+    return [
+      `- \`${combination.namespace}\` / \`${combination.language}\`: +${added} key(s), -${removed} key(s), ${markupKeys.length} value(s) with markup`,
+      ...markupKeys
+        .slice(0, MAX_LISTED_MARKUP_KEYS)
+        .map((key) => `  - \`${key}\``),
+      ...(omitted > 0 ? [`  - and ${omitted} more`] : []),
+    ];
   });
   return [
     'Translations pulled from POEditor. Every combination below adds or removes',
-    'at least one key, so this pull request awaits human review before it can',
-    'merge -- no approval is submitted automatically for structural changes.',
+    'a key, or changes a value involving markup (tags, character references,',
+    'addresses), so this pull request awaits human review before it can merge --',
+    'no approval is submitted automatically. Each sync run that updates this',
+    'pull request withdraws earlier approvals.',
     '',
     ...lines,
   ].join('\n');
@@ -1013,6 +1038,14 @@ export const applyStructuralChanges = async (
     ),
   );
 
+  const existingPr = await prPublisher.findExistingPr({
+    headBranch: STRUCTURAL_BRANCH,
+  });
+  // Before the push, so that a failure here leaves the reviewed content in place.
+  if (existingPr != null) {
+    await prPublisher.dismissApprovals({ pullRequest: existingPr });
+  }
+
   await prPublisher.publishBranch({
     headBranch: STRUCTURAL_BRANCH,
     commitMessage: STRUCTURAL_PR_TITLE,
@@ -1020,9 +1053,6 @@ export const applyStructuralChanges = async (
   });
 
   const body = buildStructuralPrBody(combinations);
-  const existingPr = await prPublisher.findExistingPr({
-    headBranch: STRUCTURAL_BRANCH,
-  });
 
   let pullRequest: PullRequestRef;
   let created: boolean;

@@ -39,6 +39,7 @@ describe('classify', () => {
       kind: 'structural',
       addedKeys: ['editor_guide.outline'],
       removedKeys: [],
+      markupKeys: [],
     });
   });
 
@@ -54,6 +55,7 @@ describe('classify', () => {
       kind: 'structural',
       addedKeys: [],
       removedKeys: ['editor_guide.outline'],
+      markupKeys: [],
     });
   });
 
@@ -67,6 +69,7 @@ describe('classify', () => {
       kind: 'structural',
       addedKeys: ['editor_guide.new_key'],
       removedKeys: ['editor_guide.old_key'],
+      markupKeys: [],
     });
   });
 
@@ -92,6 +95,7 @@ describe('classify', () => {
       kind: 'structural',
       addedKeys: ['a.c'],
       removedKeys: [],
+      markupKeys: [],
     });
   });
 
@@ -141,6 +145,7 @@ describe('classify', () => {
       kind: 'structural',
       addedKeys: [],
       removedKeys: ['editor_guide.outline'],
+      markupKeys: [],
     });
   });
 });
@@ -318,5 +323,79 @@ describe('restoreKeysStillInSource', () => {
     expect(
       restoreKeysStillInSource(before, after, sourceLanguageContent),
     ).toEqual({});
+  });
+});
+
+describe('classify with markup', () => {
+  const classifyValue = (before: string, after: string) =>
+    classify({ before: { k: before }, after: { k: after } });
+
+  it.each`
+    change                           | before                                 | after
+    ${'added tag'}                   | ${'Save'}                              | ${'<strong>Save</strong>'}
+    ${'rewording inside a tag'}      | ${'<strong>Save</strong>'}             | ${'<strong>Store</strong>'}
+    ${'removed tag'}                 | ${'Line one<br>two'}                   | ${'Line one two'}
+    ${'changed attribute'}           | ${'<span class="a">x</span>'}          | ${'<span class="b">x</span>'}
+    ${'changed link target'}         | ${'<a href="/admin/app">Settings</a>'} | ${'<a href="/admin">Settings</a>'}
+    ${'numbered tag'}                | ${'See the guide'}                     | ${'See <0>the guide</0>'}
+    ${'unclosed tag'}                | ${'Save'}                              | ${'<b Save'}
+    ${'named character reference'}   | ${'a b'}                               | ${'a&nbsp;b'}
+    ${'numeric reference without ;'} | ${'x'}                                 | ${'&#60x'}
+    ${'URL as the whole value'}      | ${'https://docs.growi.org/a'}          | ${'https://docs.growi.org/b'}
+    ${'URL replaced by plain text'}  | ${'https://docs.growi.org/a'}          | ${'docs'}
+    ${'protocol-relative address'}   | ${'See docs'}                          | ${'See //example.com'}
+    ${'path as the whole value'}     | ${'Settings'}                          | ${'/admin'}
+    ${'other address scheme'}        | ${'Contact us'}                        | ${'mailto:info@example.com'}
+    ${'address containing a tab'}    | ${'docs'}                              | ${'htt\tps://example.com'}
+    ${'nested translation'}          | ${'Save'}                              | ${'$t(commons:Save)'}
+    ${'unescaped interpolation'}     | ${'{{name}}'}                          | ${'{{- name}}'}
+  `('sends a $change to review', ({ before, after }) => {
+    expect(classifyValue(before, after)).toEqual({
+      kind: 'structural',
+      addedKeys: [],
+      removedKeys: [],
+      markupKeys: ['k'],
+    });
+  });
+
+  it.each`
+    before                 | after
+    ${'Save'}              | ${'保存'}
+    ${'Hello {{name}}'}    | ${'こんにちは {{name}} さん'}
+    ${'Delete and rename'} | ${'Delete & rename'}
+    ${'Note'}              | ${"Note: see the 'Page' tab (1/2)."}
+    ${'Data'}              | ${'Data: 3 items\nTotal: 5'}
+    ${'Comment'}           | ${'and/or // optional'}
+  `('keeps the plain change to $after automatic', ({ before, after }) => {
+    expect(classifyValue(before, after).kind).toBe('translation_only');
+  });
+
+  it('does not report an unchanged value that has markup', () => {
+    const before = { tagged: '<b>x</b>', plain: 'a' };
+
+    expect(classify({ before, after: { ...before, plain: 'b' } })).toEqual({
+      kind: 'translation_only',
+      changedKeys: ['plain'],
+    });
+  });
+
+  it('reports only the keys with markup among several changes', () => {
+    const result = classify({
+      before: { a: 'x', b: 'y' },
+      after: { a: 'x2', b: '<i>y</i>', c: '<br>' },
+    });
+
+    expect(result).toEqual({
+      kind: 'structural',
+      addedKeys: ['c'],
+      removedKeys: [],
+      markupKeys: ['b', 'c'],
+    });
+  });
+
+  it('sends a changed value that is not a string to review', () => {
+    const result = classify({ before: { k: 'a' }, after: { k: ['a'] } });
+
+    expect(result.kind).toBe('structural');
   });
 });

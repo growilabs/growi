@@ -160,7 +160,7 @@ interface GitHubRequestOptions {
   readonly apiBaseUrl: string;
   readonly token: string;
   readonly repository: string;
-  readonly method: 'GET' | 'POST' | 'PATCH';
+  readonly method: 'GET' | 'POST' | 'PATCH' | 'PUT';
   /** Path below `/repos/{repository}`, e.g. `/pulls/42/reviews`. */
   readonly path: string;
   readonly query?: Readonly<Record<string, string>>;
@@ -229,6 +229,13 @@ export interface PrPublisherOptions {
   readonly labels?: readonly string[];
 }
 
+interface ReviewApiItem {
+  readonly id: number;
+  readonly state: string;
+}
+
+const REVIEWS_PER_PAGE = 100;
+
 interface PullRequestApiItem {
   readonly number: number;
   readonly head?: { readonly ref?: string };
@@ -282,7 +289,42 @@ const createPrPublisher = (options: PrPublisherOptions) => {
       ...extra,
     });
 
+  const listApprovalIds = async (
+    pullNumber: number,
+    page = 1,
+  ): Promise<readonly number[]> => {
+    const reviews = (await request('GET', `/pulls/${pullNumber}/reviews`, {
+      query: { per_page: String(REVIEWS_PER_PAGE), page: String(page) },
+    })) as readonly ReviewApiItem[];
+    const ids = reviews
+      .filter((review) => review.state === 'APPROVED')
+      .map((review) => review.id);
+    return reviews.length < REVIEWS_PER_PAGE
+      ? ids
+      : [...ids, ...(await listApprovalIds(pullNumber, page + 1))];
+  };
+
   return {
+    async dismissApprovals(input: {
+      readonly pullRequest: PullRequestRef;
+    }): Promise<void> {
+      const { number } = input.pullRequest;
+      for (const reviewId of await listApprovalIds(number)) {
+        // biome-ignore lint/performance/noAwaitInLoops: one write at a time, stopping at the first failure
+        await request(
+          'PUT',
+          `/pulls/${number}/reviews/${reviewId}/dismissals`,
+          {
+            body: {
+              message:
+                'The sync is replacing the content of this pull request. Please review it again.',
+              event: 'DISMISS',
+            },
+          },
+        );
+      }
+    },
+
     async publishBranch(input: {
       readonly headBranch: string;
       readonly commitMessage: string;
@@ -383,7 +425,11 @@ const createPrPublisher = (options: PrPublisherOptions) => {
 
 export const createTranslationOnlyPrPublisher = (
   options: PrPublisherOptions,
-): TranslationOnlyPrPublisher => createPrPublisher(options);
+): TranslationOnlyPrPublisher => {
+  // Dismissing reviews belongs to the human-review path only.
+  const { dismissApprovals: _, ...publisher } = createPrPublisher(options);
+  return publisher;
+};
 
 export const createStructuralPrPublisher = (
   options: PrPublisherOptions,

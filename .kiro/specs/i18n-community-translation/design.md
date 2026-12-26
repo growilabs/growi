@@ -165,7 +165,7 @@ sequenceDiagram
 flowchart TD
     Start[Scheduled or manual run] --> ExportLang[Export combined JSON per language from shared project]
     ExportLang --> Split[Extract each namespace content via NamespaceEnvelope]
-    Split --> Classify[Diff Classifier compares key sets per namespace times language]
+    Split --> Classify[Diff Classifier compares key sets and changed values per namespace times language]
     Classify --> Group[Group results into two PRs]
     Group -->|translation only combinations| GatePR[Open translation only PR]
     Group -->|structural combinations| ReviewPR[Open structural review PR]
@@ -178,10 +178,10 @@ flowchart TD
     ReviewPR --> HumanReview[Awaits human approval, then existing Automatic queue to merge rule]
 ```
 - export は namespace ごとではなく**言語ごとに1回**行う。単一の共有プロジェクトなので、1回の export で全 namespace を含む統合JSONが得られる。これを namespace ごとに分割してから分類する
-- 判定基準: namespace×言語ごとに、取り込み前後のキー集合（ネストしたリーフパス）が完全一致すれば「訳文のみ」、1件でも増減があれば「構造変更」
+- 判定基準: namespace×言語ごとに、取り込み前後のキー集合（ネストしたリーフパス）が完全一致し、かつ変更された値がどれもマークアップを含まなければ「訳文のみ」。キーが1件でも増減するか、マークアップを含む値（変更前か変更後のどちらか）が1件でも変わるか追加されれば「構造変更」（人がレビューする側）。マークアップかどうかは `markup-detection.ts` が判定し、迷う値はレビューに回す。レビューの単位は namespace×言語のファイルなので、同じファイルの他の訳文も一緒にレビューを待つ
 - **PRの粒度（不変条件）**: 1回のpull実行で対象になる最大12通り（namespace3×非ソース言語4）の判定結果は、**必ず2本以下のPRに分ける**。「訳文のみ」の組み合わせは1本のPRにまとめ、「構造変更」の組み合わせは（本 spec では）別の1本のPRにまとめる。**同一PRの中に構造変更の組み合わせを1件でも含めてはならない。** これに違反すると、構造変更が人レビューを経ずに反映されてしまい Requirement 3.2 を破る
 - 「訳文のみ」PRは人レビューを要求しないが、必ず PR を経由し既存の i18n CI ゲート（`ci-app-lint` が包含する `lint:i18n`）を通過させる。通過した場合のみ、PR作成者とは別のID（承認ボット、`Security Considerations`参照）が承認レビューを送り、承認1件以上の条件を保ったまま `ci-app-lint` の成功のみを条件にする軽量キュー `i18n-sync-translation-only`（`.github/mergify.yml`、`author = growi-i18n-pr-publisher[bot]` かつ変更ファイルが `apps/app/public/static/locales/` 配下に限定されることで対象を絞る）に乗せる。ゲートに失敗した場合は承認を送らず、default branch には反映しない（Requirement 3.3, 3.4）
-- 「構造変更」PRは通常の人レビュー待ちとし、承認ボットは関与しない。人が承認すれば同じ「Automatic queue to merge」ルールでキューに乗る
+- 「構造変更」PRは通常の人レビュー待ちとし、承認ボットは関与しない。人が承認すれば同じ「Automatic queue to merge」ルールでキューに乗る。master の保護設定は push で承認を取り消さないので、同期は既存の「構造変更」PRを force-push する前に、そのPRの承認をすべて取り消す（取り消せなければ push しない）
 - POEditor の未翻訳キーは export 結果で空文字列 `""` として現れる（キー自体は省略されない）。この空文字列は「POEditor側で未翻訳（情報なし）」を意味するため、分類（追加・削除・変更のどれにも数えない）でも、実際にファイルへ書き込む内容の合成でも、既存の非空の値を上書きしないよう扱う。生の値をそのまま書き込むと、同じファイル内の別キーが実際に変更されただけで未翻訳キーが空文字列に上書きされる、より発見しにくい不具合になる（実装レビューで発見。`research.md` のDecision参照）
 
 ## Components and Interfaces
@@ -192,7 +192,7 @@ flowchart TD
 | NamespaceEnvelope | Sync Tooling | namespaceのJSONラップ/アンラップを行うpure function | 2.1, 2.2, 3.1, 9.1 |
 | LanguageCodeMap | Sync Tooling | GROWIロケールコード→POEditor言語コードの対応表（pure function） | 10.1, 10.2 |
 | PoeditorClient | Sync Tooling | POEditor API v2 の薄いラッパー（`sync_terms`/`tags` に対応） | 2.1, 3.1, 9.1 |
-| DiffClassifier | Sync Tooling | 訳文のみ/構造変更を判定するpure function | 3.1, 3.2 |
+| DiffClassifier | Sync Tooling | 訳文のみ/構造変更（マークアップを含む値の変更を含む）を判定するpure function | 3.1, 3.2 |
 | PushSourceSync | Sync Tooling | en_USを統合アップロード+namespace別タグ付けの2段階でpushするCLI | 2.1, 2.2, 2.3, 8.1, 9.1, 10.1 |
 | PullTranslationSync | Sync Tooling | 言語ごとに統合exportし、namespaceへ分割して分類結果に応じて反映するCLI | 3.1, 3.2, 3.3, 3.4, 8.1, 10.1 |
 | Contributor Guide | Docs | 貢献手順・進捗の見方の文書 | 1.3, 5.1, 5.2 |
@@ -244,4 +244,4 @@ flowchart TD
 - 同期ワークフロー自体（`i18n-sync-push.yml` / `i18n-sync-pull.yml`）の既定の `GITHUB_TOKEN` は `permissions: contents: read` に限定する。実際の push・PR作成・承認は上記の App が発行したトークンで行うため、ワークフロー自身のデフォルトトークンに書き込み権限を持たせる必要はない
 - Appの秘密鍵登録が漏れていた場合に `|| secrets.GITHUB_TOKEN` のようなフォールバックへ静かに切り替わることを避けるため、token発行ステップにフォールバックは書かない。登録漏れはその場で失敗させる（`docs/i18n-community-translation-setup.md` §4.4）
 - 「訳文のみ」PRの軽量マージ経路（`.github/mergify.yml` の `i18n-sync-translation-only` キュー）は、publish App の秘密鍵が万一漏れた場合に任意のコードを含むPRが軽量経路に乗ることを防ぐため、`author = growi-i18n-pr-publisher[bot]` と、変更ファイルが `apps/app/public/static/locales/` 配下に限られることの両方で対象を絞る
-- POEditorから取り込む翻訳文字列はそのままJSONファイルへ書き込まれる。GROWI側での表示時のサニタイズは既存のi18next/Reactのレンダリング経路にすでに存在するため、本機能側で追加のサニタイズは行わない(Non-Goal)
+- POEditorから取り込む翻訳文字列はそのままJSONファイルへ書き込まれる。本機能は値を書き換えない(Non-Goal)。マークアップを含む値の変更は人が確認する
