@@ -125,7 +125,8 @@ renamed path reads broken until the next save. A run over skipped pages that ign
 can still crash a small-memory server once per such page. A recorded page counts as no longer
 missing once its content is saved again, even if indexing that save failed too. A page created
 during a run is missing from that run's path map, so links to it read broken until the linking page
-is saved again. The load on a shared cluster was measured only on a single-node replica set. After a
+is saved again. Load was measured for one app against a local single-node replica set; the cost of
+overlapping runs is only an estimate. After a
 scale-in, if no other instance is polling, the job stays `running` until an instance restarts or the
 administrator stops it.
 
@@ -139,8 +140,9 @@ administrator stops it.
 4. Where a link identifies its target by page ID (permalink), the Backlinks feature shall maintain the association across the target's rename or move with no re-association step, because the page ID is stable across path changes.
 
 **Not covered by automated tests:** redirect chains deeper than `REDIRECT_CHAIN_MAX_DEPTH` read
-broken at save time. On a v4 install a page can coexist with a redirect at its own path; the link
-then resolves through the redirect, as page view does. If the path update of a batch of moved
+broken at save time. A page can coexist with a redirect at its own path (on a v4 install, or after
+being renamed onto a redirected path); the link then resolves through the redirect, as page view
+does. If the path update of a batch of moved
 descendants fails partway, the pages it had already moved keep stale relative links until their
 next save.
 

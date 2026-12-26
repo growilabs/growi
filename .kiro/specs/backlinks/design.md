@@ -265,6 +265,7 @@ sequenceDiagram
     participant UI as BacklinksPanel
     participant API as backlinks route
     participant DB as PageLink
+    participant Job as PageLinkBackfillJob
     participant Grant as viewer grant filter
 
     UI->>API: GET backlinks pageId
@@ -278,8 +279,10 @@ sequenceDiagram
     and findForwardLinkHealth
         API->>DB: find fromPage == pageId -> outbound rows
         API->>Grant: trashed targets + user + groups
+    and index coverage
+        API->>Job: read coverage, coveredSince
     end
-    API-->>UI: { backlinks [pageId, path], linkTargets }; empty state if none
+    API-->>UI: { backlinks [pageId, path], linkTargets, indexState }; empty state if none
 ```
 
 ### Delete-family reconcile (uniform, state-based)
@@ -449,12 +452,15 @@ page that no longer exists. They are filtered at read instead: a gone source mat
   redirect coexist at one path in ordinary operation on a not-yet-migrated install: `createV4`,
   taken whenever `app:isV5Compatible` is false, never touches `PageRedirect`. (The v5 `create`
   deletes the path's redirect before writing the page and refuses to create when that fails, but
-  data written before it did so can still hold both.) Matching the precedence keeps a backlink from
+  data written before it did so can still hold both.) A rename produces the pair on v5 too: neither
+  the rename route nor `renamePage` checks or clears a redirect at the destination, so after `/a`
+  is renamed to `/b` with a redirect left behind, renaming another page to `/a` leaves a live page
+  and the redirect at `/a`. Matching the precedence keeps a backlink from
   being filed under a page no click reaches, which is why the redirect lookup cannot stop at the
   paths that missed.
   - **Cost, accepted deliberately**: one aggregation on every save of a page that has links, and
     three concurrent queries instead of two when everything resolves. Restoring live-page-first to
-    win that query back reintroduces the disagreement; the v4 path keeps it necessary.
+    win that query back reintroduces the disagreement; the v4 path and renames keep it necessary.
 - **Cycles resolve one hop, they do not fall out as unresolved.** `$graphLookup` visits each
   document once, so a cycle brings the walk back to the starting document, which is then the
   deepest hop — `end` collapses to `start`. Never a hang, and page view lands on the same hop

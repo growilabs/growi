@@ -213,15 +213,18 @@
   a redirect. On a not-yet-migrated install that state is the *normal* outcome, not a failure case:
   the v4 path (`createV4`, taken whenever `app:isV5Compatible` is false) never touches
   `PageRedirect`. The v5 `create` deletes the path's redirect before writing the page (and refuses
-  to create when that fails), but data written before it did so can still hold both. Precedence
+  to create when that fails), but data written before it did so can still hold both. A rename
+  produces the pair on v5 too: neither the rename route nor `renamePage` checks or clears a redirect
+  at the destination, so after `/a` is renamed to `/b` with a redirect left behind, renaming another
+  page to `/a` leaves a live page and the redirect at `/a`. Precedence
   cannot be treated as a defense against a rare failure.
 
   **Cost of the agreement, accepted deliberately**: the redirect aggregation cannot be limited to the
   paths that missed — a live hit does not settle the answer — so it runs on every save (three
   concurrent queries instead of two, plus the endpoint query only for endpoints the path query did
   not already answer). Agreeing with a click is worth more than the query. Do **not** restore
-  live-page-first as an optimization: it reintroduces the disagreement, and the v4 path keeps it
-  necessary.
+  live-page-first as an optimization: it reintroduces the disagreement, and the v4 path and renames
+  keep it necessary.
 - **Batched on the model, not per link**: a page commonly carries several paths that resolve to
   nothing — renamed targets, but also the ordinary habit of linking to not-yet-created pages — and
   every save re-resolves all of them. Matching with `$in` keeps that at one aggregation regardless
