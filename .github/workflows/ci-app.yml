@@ -17,6 +17,7 @@ on:
       - .github/mergify.yml
       - .github/workflows/ci-app.yml
       - .github/scripts/start-mongodb-replica-set.sh
+      - .github/scripts/print-mongodb-diagnostics.sh
       - biome.json
       - tsconfig.base.json
       - turbo.json
@@ -31,6 +32,7 @@ on:
       - .github/mergify.yml
       - .github/workflows/ci-app.yml
       - .github/scripts/start-mongodb-replica-set.sh
+      - .github/scripts/print-mongodb-diagnostics.sh
       - biome.json
       - tsconfig.base.json
       - turbo.json
@@ -180,6 +182,11 @@ jobs:
           turbo run test --filter=./packages/* --env-mode=loose
 
 
+      - &mongodb-diagnostics-step
+        name: Print MongoDB diagnostics
+        if: failure()
+        run: .github/scripts/print-mongodb-diagnostics.sh
+
       - name: Slack Notification
         uses: weseek/ghaction-slack-notification@master
         if: failure()
@@ -259,6 +266,8 @@ jobs:
           MONGO_URI: mongodb://localhost:27017/growi_test?replicaSet=rs0
           VITE_ELASTICSEARCH_URI: http://localhost:9200/growi
           VITE_ELASTICSEARCH_VERSION: ${{ matrix.elasticsearch-version.env }}
+
+      - *mongodb-diagnostics-step
 
       - name: Slack Notification
         uses: weseek/ghaction-slack-notification@master
