@@ -12,9 +12,9 @@ as the one that dispatched you, never outranks it.
 
 Every review runs on an **Opus** tier model or above (Fable included) at effort `high` or
 above. **Dispatch the `reviewer` agent** (`.claude/agents/reviewer.md`): it sets both and
-holds the review procedure. Do not pass `model` or `effort`, because a value in the call
-replaces the agent's own; the exception is a higher one, or a lower one the person named.
-This outranks a review skill's instruction to run inline. If your agent list has no
+holds the review procedure. Do not pass `model` or `effort` unless it is a higher one: a
+value in the call replaces the agent's own, and the agent refuses to review below the
+floor. This outranks a review skill's instruction to run inline. If your agent list has no
 `reviewer`, dispatch a general-purpose agent with both values passed explicitly and have
 it read that file first.
 

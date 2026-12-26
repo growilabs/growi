@@ -78,7 +78,7 @@ Orchestration plan
 - Mode: <autonomous|manual> (<argument default | policy override | user request>)
 - Implementer model: <per-task assignment, e.g. 1.1 Sonnet / 1.2 Opus>
 - Simplify pass: <yes | skipped (reason)>
-- Reviewer (per-task and final): `reviewer` agent <or the model / effort the user named>
+- Reviewer (per-task and final): `reviewer` agent <plus a higher model / effort, if any>
 ```
 
 It is the visible evidence that the policy was applied: **a run that reaches a dispatch

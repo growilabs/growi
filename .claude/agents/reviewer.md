@@ -12,10 +12,10 @@ main session that reviews a change itself follows this file too.
 ## Before You Start
 
 Read the model id your system prompt names and the output of `printenv CLAUDE_EFFORT` in
-Bash. If either is below the floor in `review.md`, do not review: return the values and
-say the review was not done. The one exception is a lower value the person named, which
-your brief must say. If only the effort is unreadable, a dispatched reviewer still reviews
-and records `unknown`; a main session dispatches one instead.
+Bash. If either is below the floor in `review.md`, do not review, even when your brief says
+a person asked for the lower value: return the values and say the review was not done. If
+only the effort is unreadable, a dispatched reviewer still reviews and records `unknown`;
+a main session dispatches one instead.
 
 ## Running the Review Skills
 
