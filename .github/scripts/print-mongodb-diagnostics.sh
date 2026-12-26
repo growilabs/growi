@@ -13,9 +13,10 @@ section() {
   echo "=== $1 ==="
 }
 
-# mongod is PID 1, and only its own user may list its file descriptors.
+# mongod is PID 1, and only its own user may list its file descriptors. mongosh
+# needs a HOME of its own: the start script's runs as root already own /tmp/.mongodb.
 in_container() {
-  timeout 30 docker exec --user mongodb --env HOME=/tmp "$CONTAINER_NAME" sh -c "$1"
+  timeout 30 docker exec --user mongodb --env HOME=/tmp/diagnostics "$CONTAINER_NAME" sh -c "$1"
 }
 
 if ! docker inspect "$CONTAINER_NAME" >/dev/null 2>&1; then
