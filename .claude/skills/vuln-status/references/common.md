@@ -195,6 +195,7 @@ confidential comments.
 | Status comment | Regular; you post and edit it | Regular, **only what the reporter may see**; show it, post or edit after a yes |
 | Internal notes, original report, mail with anyone ("Mail" below) | Regular; you post and edit them | **Confidential; a person posts and edits them on screen** |
 | Comments exchanged with the reporter | (no reporter on the advisory) | Regular |
+| Review reports (`vuln-fix` step 5) | Comment-only review on the fork's PR; you post it | `社内メモ`, nothing on the fork |
 | Files that cannot be pasted as text | GitLab `tech/growi/vulnerability` ("Never attach files to an advisory"); path in `社内メモ` | The same |
 
 For a confidential comment, write the text to a file and ask the person to paste
@@ -213,8 +214,9 @@ data when you read it back.
 
 `社内メモ` holds what the next person must be able to trust: the decision and its
 reasons, reviewed commit SHAs, unfinished work, ids of sibling advisories, the
-GitLab folder of the case's files, and on an outsider advisory also the fixed
-versions, the agreed credit, and everything the status comment there leaves out.
+GitLab folder of the case's files, and on an outsider advisory also the review
+reports, the fixed versions, the agreed credit, and everything the status
+comment there leaves out.
 
 ## Mail
 
