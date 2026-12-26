@@ -1454,13 +1454,13 @@ describe('PageGrantService', () => {
       );
 
       expect(
-        result[PageGrant.GRANT_USER_GROUP]?.applicableGroups?.map((group) =>
-          String(group.item._id),
-        ),
+        result[PageGrant.GRANT_USER_GROUP]?.applicableGroups
+          ?.map((group) => String(group.item._id))
+          .sort(),
       ).toStrictEqual(
-        [groupParent, groupChild, externalGroupParent, externalGroupChild].map(
-          (group) => String(group._id),
-        ),
+        [groupParent, groupChild, externalGroupParent, externalGroupChild]
+          .map((group) => String(group._id))
+          .sort(),
       );
     });
   });
