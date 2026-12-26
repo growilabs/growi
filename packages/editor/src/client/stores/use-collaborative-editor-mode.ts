@@ -26,6 +26,11 @@ type Configuration = {
   user?: IUserHasId;
   pageId?: string;
   reviewMode?: boolean;
+  /**
+   * Reports whether the current connection has completed its first sync. It
+   * stays true when that connection drops later. Must be a stable function.
+   */
+  onInitialSyncChange?: (hasSynced: boolean) => void;
   onEditorsUpdated?: (clientList: EditingClient[]) => void;
   onScrollToRemoteCursorReady?: (
     scrollFn: ((clientId: number) => void) | null,
@@ -91,6 +96,7 @@ export const useCollaborativeEditorMode = (
     user,
     pageId,
     onEditorsUpdated,
+    onInitialSyncChange,
     reviewMode,
     onScrollToRemoteCursorReady,
   } = configuration ?? {};
@@ -150,7 +156,9 @@ export const useCollaborativeEditorMode = (
     };
 
     const providerSyncHandler = (isSync: boolean) => {
-      if (isSync) emitEditorList();
+      if (!isSync) return;
+      onInitialSyncChange?.(true);
+      emitEditorList();
     };
 
     _provider.on('sync', providerSyncHandler);
@@ -173,8 +181,16 @@ export const useCollaborativeEditorMode = (
       _provider.off('sync', providerSyncHandler);
       _provider.disconnect();
       _provider.destroy();
+      onInitialSyncChange?.(false);
     };
-  }, [isEnabled, primaryDoc, onEditorsUpdated, pageId, user]);
+  }, [
+    isEnabled,
+    primaryDoc,
+    onEditorsUpdated,
+    onInitialSyncChange,
+    pageId,
+    user,
+  ]);
 
   // Setup Ydoc Extensions
   useEffect(() => {

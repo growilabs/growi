@@ -30,6 +30,7 @@ import { useDeviceLargerThanMd } from '~/states/ui/device';
 import {
   EditorMode,
   useEditorMode,
+  useHasSyncedYdoc,
   useIsSlackEnabled,
   useSelectedGrant,
   useSyncSelectedGrantWithCurrentPage,
@@ -55,6 +56,7 @@ const SavePageButton = (props: {
   const [isSavePageModalShown, setIsSavePageModalShown] =
     useState<boolean>(false);
   const [selectedGrant] = useSelectedGrant();
+  const hasSyncedYdoc = useHasSyncedYdoc();
 
   const { slackChannels, isSlackEnabled = false, isDeviceLargerThanMd } = props;
 
@@ -116,7 +118,12 @@ const SavePageButton = (props: {
           id="caret"
           data-testid="save-page-btn"
           color="primary"
-          className="btn-submit"
+          // Looks disabled but stays clickable: the click tells the user why
+          className={`btn-submit ${hasSyncedYdoc ? '' : 'opacity-50'}`}
+          aria-disabled={!hasSyncedYdoc}
+          title={
+            hasSyncedYdoc ? undefined : t('page_edit.not_saved_before_sync')
+          }
           onClick={save}
           disabled={isWaitingSaveProcessing}
         >

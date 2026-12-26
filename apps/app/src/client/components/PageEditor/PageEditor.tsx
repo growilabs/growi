@@ -50,8 +50,10 @@ import {
   useCurrentIndentSizeActions,
   useEditingMarkdown,
   useEditorMode,
+  useHasSyncedYdoc,
   useReservedNextCaretLineValue,
   useSelectedGrant,
+  useSetHasSyncedYdoc,
   useSetReservedNextCaretLine,
   useWaitingSaveProcessingActions,
 } from '~/states/ui/editor';
@@ -130,6 +132,8 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
   const user = useCurrentUser();
   const setEditingClients = useSetEditingClients();
   const setScrollToRemoteCursor = useSetScrollToRemoteCursor();
+  const hasSyncedYdoc = useHasSyncedYdoc();
+  const setHasSyncedYdoc = useSetHasSyncedYdoc();
   const onConflict = useConflictResolver();
   const reservedNextCaretLine = useReservedNextCaretLineValue();
   const setReservedNextCaretLine = useSetReservedNextCaretLine();
@@ -277,8 +281,21 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
     ],
   );
 
+  // Guards the saves which send the editor content. `save` itself is not guarded
+  // because the conflict resolution passes it a body of its own.
+  const warnIfNotSynced = useCallback((): boolean => {
+    if (hasSyncedYdoc) {
+      return false;
+    }
+    toastWarning(t('page_edit.not_saved_before_sync'));
+    return true;
+  }, [hasSyncedYdoc, t]);
+
   const saveAndReturnToViewHandler = useCallback(
     async (evt: CustomEvent<SaveOptions>) => {
+      if (warnIfNotSynced()) {
+        return;
+      }
       const markdown = codeMirrorEditor?.getDocString();
       const revisionId = isRevisionIdRequiredForPageUpdate
         ? currentRevisionId
@@ -299,10 +316,14 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
       onConflict,
       save,
       updateStateAfterSave,
+      warnIfNotSynced,
     ],
   );
 
   const saveWithShortcut = useCallback(async () => {
+    if (warnIfNotSynced()) {
+      return;
+    }
     const markdown = codeMirrorEditor?.getDocString();
     const revisionId = isRevisionIdRequiredForPageUpdate
       ? currentRevisionId
@@ -322,6 +343,7 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
     save,
     t,
     updateStateAfterSave,
+    warnIfNotSynced,
   ]);
 
   // the upload event handler
@@ -468,6 +490,7 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
             pageId={pageId ?? undefined}
             editorSettings={editorSettings}
             onEditorsUpdated={setEditingClients}
+            onInitialSyncChange={setHasSyncedYdoc}
             onScrollToRemoteCursorReady={setScrollToRemoteCursor}
             cmProps={cmProps}
           />
