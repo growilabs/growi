@@ -31,7 +31,8 @@ sections below direct otherwise, they win.
 
 Precedence, highest first:
 
-1. An explicit user request for a specific mode or model
+1. An explicit user request for a specific mode or model (a reviewer's never goes below
+   the floor in `review.md`)
 2. This policy
 3. The skill's argument-derived default
 
@@ -67,7 +68,7 @@ After all tasks are implemented (and after the §6 simplify pass), the feature-l
 review/validation gate
 (`/kiro-validate-impl`, applying the `kiro-review` protocol) must run as a **fresh**
 subagent — never the implementer reviewing its own work — in addition to the per-task
-reviewer. Both need the model and effort that `review.md` sets.
+reviewer. Dispatch both as the `reviewer` agent (`review.md`).
 
 ## 5. State the plan before dispatching
 
@@ -78,16 +79,17 @@ Orchestration plan
 - Mode: <autonomous|manual> (<argument default | policy override | user request>)
 - Implementer model: <per-task assignment, e.g. 1.1 Sonnet / 1.2 Opus>
 - Simplify pass: <yes | skipped (reason)>
-- Reviewer model / effort (per-task and final): <model> / <effort>
+- Reviewer (per-task and final): `reviewer` agent <plus a higher model / effort, if any>
 ```
 
 It is the visible evidence that the policy was applied: **a run that reaches a dispatch
 without having produced this block skipped the policy** — stop and apply it rather than
 continuing.
 
-Pass the assigned model explicitly on every Agent dispatch, and the effort too for a
-reviewer. The skill's dispatch steps name neither, so an implicit one silently falls back
-to the host default and §3 / §4 never take effect.
+Pass the assigned model explicitly on every implementer dispatch, and
+`subagent_type: reviewer` on every reviewer dispatch, with a model or effort only to go
+higher. The skill's dispatch steps name none of these, so an implicit one silently falls
+back to the host default and §3 / §4 never take effect.
 
 ## 6. Trial: a `/simplify` pass before the final review
 
