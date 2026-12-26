@@ -64,7 +64,8 @@ it unchanged):
 
 **Whoever asked for the review checks the record before using the report**, against the
 reviewer's transcript and those of the agents it started, and corrects every value that
-differs or is `unknown`. If the transcript cannot be read, leave `unknown` as it is.
+differs or is `unknown`. If the transcript cannot be read, leave `unknown` as it is and
+say the record is unverified.
 
 ```bash
 # <transcript>: ~/.claude/projects/*/<session-id>.jsonl; for every agent started in that

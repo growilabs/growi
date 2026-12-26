@@ -82,11 +82,15 @@ cd ~/growi-vuln/{ghsa_id} &&
 git fetch https://github.com/growilabs/growi.git +<base>:refs/remotes/public/<base> &&
 # the fork's own default branch may be older than the public one
 git symbolic-ref refs/remotes/origin/HEAD refs/remotes/public/<base> &&
-git diff --stat origin/HEAD...   # your change and nothing else
+git diff --stat origin/HEAD...
+```
 
+Only after that diff shows your change and nothing else:
+
+```bash
 cd ~/growi-vuln/{ghsa_id} && claude -p --model opus --effort high --strict-mcp-config \
   --settings '{"disableAllHooks":true}' --output-format json \
-  --permission-mode manual --disallowedTools "WebFetch" "WebSearch" \
+  --permission-mode manual --tools "Bash" "Read" "Grep" "Glob" "Skill" "Agent" \
   --allowedTools "Skill(code-review)" "Skill(security-review)" "Bash(printenv CLAUDE_EFFORT)" \
   < <brief-file> > <result-file>
 ```
@@ -99,12 +103,14 @@ cd ~/growi-vuln/{ghsa_id} && claude -p --model opus --effort high --strict-mcp-c
   background with a long timeout: a review can outlast a foreground command.
 - `jq -r '.earlier_results[]?, .result' <result-file>` prints the report, and
   `.session_id` finds the transcript for checking the record.
-- `manual` refuses what would need approval, such as `curl` and `gh`. Under `auto`,
-  which your settings may make the default, `--allowedTools` is not a limit and they
-  run. `manual` still lets `WebFetch` read some documentation sites, hence
-  `--disallowedTools`. It also follows the `permissions.allow` rules in your
-  settings: if one lets a command connect out, add it to `--disallowedTools`. See
-  in `.permission_denials` whether a refusal left a gap in the review.
+- `--tools` leaves out the built-in tools that connect out (`WebFetch`, messaging,
+  scheduling), for the agents the reviewer starts too. In Bash, `manual` refuses
+  what would need approval, such as `curl` and `gh`; under `auto`, which your
+  settings may make the default, `--allowedTools` is not a limit and they run.
+  `manual` still follows the `permissions.allow` rules in your settings: if one
+  lets a command connect out, add `--disallowedTools` with it, for example
+  `"Bash(curl *)"`. See in `.permission_denials` whether a refusal left a gap in
+  the review.
 
 Give it **your own** restatement of the flaw (not the report's text), **not** your
 conclusion about the fix, and ask for:
