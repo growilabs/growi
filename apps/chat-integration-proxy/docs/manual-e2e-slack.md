@@ -165,7 +165,7 @@ https://<workspace>.slack.com/oauth/v2/authorize?client_id=<Client ID>&scope=<�
 |---|---|---|
 | 1 | `/invite @GROWI` → `@GROWI register` | 本人にだけ見える登録コード（10 分で失効） |
 | 2 | GROWI の `/admin/chat-integration` でコードを入力（Proxy URI `http://localhost:8080`、GROWI URI `http://localhost:3000`） | ペアリングが成立する |
-| 3 | `@GROWI help` | 使えるコマンドの一覧（使い方が `/growi …` の形で出るのは既知の食い違い） |
+| 3 | `@GROWI help` | 使えるコマンドの一覧。使い方は `@GROWI search …` のように、メンションの形で出る |
 | 4 | `@GROWI link` → 届いた URL を開いて承認 | アカウントが紐づく。紐付け前の `search` は紐付けの案内が本人に届く |
 | 5 | `@GROWI search <語>` | 結果の一覧、または「結果は得られませんでした」。結果は呼びかけた本人にだけ見える。別のアカウントで同じチャンネルを見ても結果は見えない |
 | 6 | 管理画面で `create-page` を「Only these channels」にして `#growi-test` の ID を入力 → `@GROWI create-page /chat-test/hello こんにちは` | ページが作られ、作成者は紐付けた GROWI ユーザー |

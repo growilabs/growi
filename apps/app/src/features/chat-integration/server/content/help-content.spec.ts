@@ -25,11 +25,14 @@ describe('buildHelpContent', () => {
     );
   });
 
-  it('shows agent as a mention, since it is not a slash command', () => {
-    const agent = buildHelpContent({ aiReady: true }).find(
-      (command) => command.name === COMMAND_NAMES.agent,
+  it('shows every typed command as a mention of the bot followed by its name', () => {
+    // A link preview starts from a pasted URL, so it has no command to type.
+    const typedCommands = buildHelpContent({ aiReady: true }).filter(
+      (command) => command.name !== COMMAND_NAMES.linkPreview,
     );
 
-    expect(agent?.usage).toMatch(/^@GROWI agent /);
+    for (const { name, usage } of typedCommands) {
+      expect(usage.split(' ').slice(0, 2)).toEqual(['@GROWI', name]);
+    }
   });
 });

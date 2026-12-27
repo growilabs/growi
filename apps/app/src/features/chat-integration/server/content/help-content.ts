@@ -28,13 +28,13 @@ interface HelpCommandDeclaration extends HelpCommandEntry {
 const HELP_COMMANDS: ReadonlyArray<HelpCommandDeclaration> = [
   {
     name: COMMAND_NAMES.search,
-    usage: '/growi search [keyword]',
+    usage: '@GROWI search [keyword]',
     description: 'Search pages across every GROWI linked to this channel.',
     requiresAi: false,
   },
   {
     name: COMMAND_NAMES.createPage,
-    usage: '/growi create-page',
+    usage: '@GROWI create-page',
     description: 'Create a new GROWI page from this channel.',
     requiresAi: false,
   },
@@ -54,7 +54,7 @@ const HELP_COMMANDS: ReadonlyArray<HelpCommandDeclaration> = [
   },
   {
     name: COMMAND_NAMES.help,
-    usage: '/growi help',
+    usage: '@GROWI help',
     description: 'Show this list of commands.',
     requiresAi: false,
   },
