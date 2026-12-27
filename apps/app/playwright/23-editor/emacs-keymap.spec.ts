@@ -46,6 +46,7 @@ test.describe
       await page.getByTestId('editor-button').click();
       await expect(page.locator('.cm-content')).toBeVisible();
       await expect(page.getByTestId('grw-editor-navbar-bottom')).toBeVisible();
+      await waitForEditorSync(page);
     });
 
     test('C-c C-s b should wrap text in bold markdown markers (Req 4.1)', async ({
@@ -146,7 +147,6 @@ test.describe
     });
 
     test('C-x C-s should save the page (Req 6.1)', async ({ page }) => {
-      await waitForEditorSync(page);
       // Type content to ensure there is something to save
       await page.locator('.cm-content').click();
       await page.keyboard.type('Emacs save test');

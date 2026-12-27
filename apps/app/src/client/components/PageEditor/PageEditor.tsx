@@ -25,12 +25,7 @@ import {
   useUpdatePage,
 } from '~/client/services/update-page';
 import { uploadAttachments } from '~/client/services/upload-attachments';
-import {
-  dismissToast,
-  toastError,
-  toastSuccess,
-  toastWarning,
-} from '~/client/util/toastr';
+import { toastError, toastSuccess, toastWarning } from '~/client/util/toastr';
 import { useShouldExpandContent } from '~/services/layout/use-should-expand-content';
 import { useCurrentPathname, useCurrentUser } from '~/states/global';
 import {
@@ -79,6 +74,7 @@ import {
 import { EditorGuideModalLazyLoaded } from './EditorGuideModal/dynamic';
 import { EditorNavbar } from './EditorNavbar';
 import { EditorNavbarBottom } from './EditorNavbarBottom';
+import { InitialSyncAlert } from './InitialSyncAlert';
 import Preview from './Preview';
 import { useScrollSync } from './scroll-sync';
 import { useFitToVisualViewport } from './use-fit-to-visual-viewport';
@@ -86,8 +82,6 @@ import { useFitToVisualViewport } from './use-fit-to-visual-viewport';
 import '../GrowiEditor.vendor-styles.prebuilt';
 
 const logger = loggerFactory('growi:PageEditor');
-
-const NOT_SYNCED_TOAST_ID = 'not-saved-before-sync';
 
 export type SaveOptions = {
   wip: boolean;
@@ -141,6 +135,8 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
   const setScrollToRemoteCursor = useSetScrollToRemoteCursor();
   const hasSyncedYdoc = useHasSyncedYdoc();
   const setHasSyncedYdoc = useSetHasSyncedYdoc();
+  const isWaitingForFirstSync =
+    editorMode === EditorMode.Editor && !hasSyncedYdoc;
   const onConflict = useConflictResolver();
   const reservedNextCaretLine = useReservedNextCaretLineValue();
   const setReservedNextCaretLine = useSetReservedNextCaretLine();
@@ -288,31 +284,11 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
     ],
   );
 
-  // Guards the saves which send the editor content. `save` itself is not guarded
-  // because the conflict resolution passes it a body of its own.
-  const warnIfNotSynced = useCallback((): boolean => {
-    if (hasSyncedYdoc) {
-      return false;
-    }
-    // stays until closed: it is long, and tells the user what to do
-    toastWarning(t('page_edit.not_saved_before_sync'), {
-      toastId: NOT_SYNCED_TOAST_ID,
-      autoClose: false,
-      closeButton: true,
-    });
-    return true;
-  }, [hasSyncedYdoc, t]);
-
-  // The notice is about the state it was raised in: close it once the editor
-  // syncs, is left, or moves to another page
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the dependencies are what closes it
-  useEffect(() => {
-    return () => dismissToast(NOT_SYNCED_TOAST_ID);
-  }, [hasSyncedYdoc, editorMode, pageId]);
-
+  // `save` itself does not check `hasSyncedYdoc` because the conflict resolution
+  // passes it a body of its own.
   const saveAndReturnToViewHandler = useCallback(
     async (evt: CustomEvent<SaveOptions>) => {
-      if (warnIfNotSynced()) {
+      if (!hasSyncedYdoc) {
         return;
       }
       const markdown = codeMirrorEditor?.getDocString();
@@ -332,15 +308,15 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
       currentRevisionId,
       isRevisionIdRequiredForPageUpdate,
       setEditorMode,
+      hasSyncedYdoc,
       onConflict,
       save,
       updateStateAfterSave,
-      warnIfNotSynced,
     ],
   );
 
   const saveWithShortcut = useCallback(async () => {
-    if (warnIfNotSynced()) {
+    if (!hasSyncedYdoc) {
       return;
     }
     const markdown = codeMirrorEditor?.getDocString();
@@ -358,11 +334,11 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
     codeMirrorEditor,
     currentRevisionId,
     isRevisionIdRequiredForPageUpdate,
+    hasSyncedYdoc,
     onConflict,
     save,
     t,
     updateStateAfterSave,
-    warnIfNotSynced,
   ]);
 
   // the upload event handler
@@ -498,6 +474,7 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
     <>
       <div className={`flex-expand-horiz ${props.visibility ? '' : 'd-none'}`}>
         <div className="page-editor-editor-container flex-expand-vert border-end">
+          {isWaitingForFirstSync && <InitialSyncAlert />}
           <CodeMirrorEditorMain
             enableCollaboration={editorMode === EditorMode.Editor}
             onSave={saveWithShortcut}
@@ -510,6 +487,7 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
             editorSettings={editorSettings}
             onEditorsUpdated={setEditingClients}
             onInitialSyncChange={setHasSyncedYdoc}
+            isInputLocked={isWaitingForFirstSync}
             onScrollToRemoteCursorReady={setScrollToRemoteCursor}
             cmProps={cmProps}
           />

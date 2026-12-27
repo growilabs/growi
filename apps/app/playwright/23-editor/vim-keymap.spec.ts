@@ -84,6 +84,7 @@ test.describe
       await page.getByTestId('editor-button').click();
       await expect(page.locator('.cm-content')).toBeVisible();
       await expect(page.getByTestId('grw-editor-navbar-bottom')).toBeVisible();
+      await waitForEditorSync(page);
     });
 
     test('Insert mode should persist while typing multiple characters', async ({
@@ -117,8 +118,6 @@ test.describe
       // need a keystroke to settle into Normal mode on webkit.
       await page.locator('.cm-content').click();
       await page.keyboard.press('Escape');
-
-      await waitForEditorSync(page);
 
       // Enter command mode
       await page.keyboard.type(':');

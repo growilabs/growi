@@ -1,7 +1,5 @@
 import { expect, test } from '@playwright/test';
 
-import { waitForEditorSync } from '../utils/wait-for-editor-sync';
-
 test('Presentation', async ({ page }) => {
   await page.goto('/');
 
@@ -41,7 +39,6 @@ test('Slide page (slide: true frontmatter) renders without crashing', async ({
   await expect(previewSlides).toHaveCount(2);
 
   // save
-  await waitForEditorSync(page);
   await page.keyboard.press('Control+s');
 
   // The editor stays mounted but hidden (d-none) after switching to view mode,
@@ -80,7 +77,6 @@ test('Marp page (marp: true frontmatter) renders without crashing', async ({
   await expect(previewSlides).toHaveCount(2);
 
   // save
-  await waitForEditorSync(page);
   await page.keyboard.press('Control+s');
 
   // Scope to the visible deck; the hidden editor preview also holds one.

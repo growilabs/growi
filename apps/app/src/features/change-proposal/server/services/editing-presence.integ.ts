@@ -2,9 +2,6 @@ import http from 'node:http';
 import { Types } from 'mongoose';
 import type { Server } from 'socket.io';
 import { mock } from 'vitest-mock-extended';
-import type { WebSocket } from 'ws';
-import type { WSSharedDoc } from 'y-websocket/bin/utils';
-import { docs } from 'y-websocket/bin/utils';
 
 import { getYjsService, initializeYjsService } from '~/server/service/yjs';
 import { prisma } from '~/utils/prisma';
@@ -59,8 +56,8 @@ describe('checkEditingPresence (with the real YjsService)', () => {
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     await prisma.revisions.deleteMany();
-    docs.clear();
   });
 
   const createRevision = async (pageId: string): Promise<Date> => {
@@ -73,11 +70,9 @@ describe('checkEditingPresence (with the real YjsService)', () => {
   it('is being edited (connected-in-this-process) while a connection exists', async () => {
     const pageId = new Types.ObjectId().toString();
     await createRevision(pageId);
-    docs.set(
-      pageId,
-      mock<WSSharedDoc>({
-        conns: new Map([[mock<WebSocket>(), new Set<number>()]]),
-      }),
+    // how connections are counted is covered by yjs.integ.ts
+    vi.spyOn(getYjsService(), 'getConnectionCount').mockImplementation((id) =>
+      id === pageId ? 1 : 0,
     );
 
     await expect(

@@ -61,6 +61,7 @@ const SavePageButton = (props: {
   const { slackChannels, isSlackEnabled = false, isDeviceLargerThanMd } = props;
 
   const isWaitingSaveProcessing = _isWaitingSaveProcessing === true; // ignore undefined
+  const isDisabled = isWaitingSaveProcessing || !hasSyncedYdoc;
 
   const save = useCallback(async (): Promise<void> => {
     // save
@@ -118,25 +119,16 @@ const SavePageButton = (props: {
           id="caret"
           data-testid="save-page-btn"
           color="primary"
-          // Looks disabled but stays clickable: the click tells the user why
-          className={`btn-submit ${hasSyncedYdoc ? '' : 'opacity-50'}`}
-          aria-disabled={!hasSyncedYdoc}
-          title={
-            hasSyncedYdoc ? undefined : t('page_edit.not_saved_before_sync')
-          }
+          className="btn-submit"
           onClick={save}
-          disabled={isWaitingSaveProcessing}
+          disabled={isDisabled}
         >
           {isWaitingSaveProcessing && <LoadingSpinner />}
           {labelSubmitButton}
         </Button>
         {isDeviceLargerThanMd ? (
           <>
-            <DropdownToggle
-              caret
-              color="primary"
-              disabled={isWaitingSaveProcessing}
-            />
+            <DropdownToggle caret color="primary" disabled={isDisabled} />
             <DropdownMenu container="body" end>
               <NotAvailable
                 isDisabled={selectedGrant?.grant === PageGrant.GRANT_RESTRICTED}
@@ -157,7 +149,7 @@ const SavePageButton = (props: {
             <DropdownToggle
               caret
               color="primary"
-              disabled={isWaitingSaveProcessing}
+              disabled={isDisabled}
               onClick={() => setIsSavePageModalShown(true)}
             />
             <Modal

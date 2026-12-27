@@ -2,7 +2,7 @@ import type http from 'node:http';
 import { YDocStatus, YJS_WEBSOCKET_BASE_PATH } from '@growi/core/dist/consts';
 import mongoose from 'mongoose';
 import type { Server } from 'socket.io';
-import { WebSocketServer } from 'ws';
+import { type WebSocket, WebSocketServer } from 'ws';
 import type { WSSharedDoc } from 'y-websocket/bin/utils';
 import { docs, setPersistence } from 'y-websocket/bin/utils';
 
@@ -38,6 +38,9 @@ export interface IYjsService {
 
 class YjsService implements IYjsService {
   private mdb: MongodbPersistence;
+
+  /** Includes the connections still waiting for their document to be loaded */
+  private readonly openConnections = new Map<WebSocket, { pageId: string }>();
 
   constructor(
     httpServer: http.Server,
@@ -99,6 +102,8 @@ class YjsService implements IYjsService {
 
         wss.handleUpgrade(result.request, socket, head, (ws) => {
           wss.emit('connection', ws, result.request);
+          this.openConnections.set(ws, { pageId: result.pageId });
+          ws.once('close', () => this.openConnections.delete(ws));
           setupLoadedConnection(ws, result.request, result.pageId);
         });
       } catch (err) {
@@ -190,7 +195,9 @@ class YjsService implements IYjsService {
   }
 
   public getConnectionCount(pageId: string): number {
-    return docs.get(pageId)?.conns.size ?? 0;
+    return [...this.openConnections.values()].filter(
+      (connection) => connection.pageId === pageId,
+    ).length;
   }
 }
 

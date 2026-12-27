@@ -1,9 +1,9 @@
 import { expect, type Page } from '@playwright/test';
 
 /**
- * Saving is refused until the editor has synced with the server. A click on the
- * save button waits for that by itself; wait with this before typing or before
- * saving with the keyboard.
+ * The editor ignores typing and the save key until it has synced with the server.
+ * `fill()` and a click on the save button wait for that by themselves; call this
+ * before using the keyboard.
  */
 export const waitForEditorSync = async (page: Page) => {
   await expect(page.getByTestId('save-page-btn')).toBeEnabled();

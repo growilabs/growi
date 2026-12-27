@@ -1,5 +1,5 @@
 import { globalEventTarget } from '@growi/core/dist/utils';
-import { act, render, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { createStore, Provider } from 'jotai';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -9,13 +9,11 @@ import { PageEditorSubstance } from './PageEditor';
 type EditorProps = {
   onSave: () => Promise<void>;
   onInitialSyncChange: (hasSynced: boolean) => void;
+  isInputLocked: boolean;
 };
 
 const mocks = vi.hoisted(() => ({
   updatePage: vi.fn(),
-  // ids of the notices on screen
-  openToasts: new Set<string>(),
-  editorMode: { current: 'editor' },
   onConflict: vi.fn(),
   editorProps: {} as { current?: unknown },
 }));
@@ -26,15 +24,12 @@ vi.mock('next-i18next', () => ({
 vi.mock('~/client/util/toastr', () => ({
   toastError: vi.fn(),
   toastSuccess: vi.fn(),
-  toastWarning: (_message: string, option?: { toastId: string }) => {
-    if (option != null) mocks.openToasts.add(option.toastId);
-  },
-  dismissToast: (toastId: string) => mocks.openToasts.delete(toastId),
+  toastWarning: vi.fn(),
 }));
 vi.mock('~/states/ui/editor', async (importOriginal) => ({
   ...(await importOriginal<typeof import('~/states/ui/editor')>()),
   useEditorMode: () => ({
-    editorMode: mocks.editorMode.current,
+    editorMode: 'editor',
     setEditorMode: vi.fn(),
   }),
 }));
@@ -118,7 +113,7 @@ vi.mock('../GrowiEditor.vendor-styles.prebuilt', () => ({}));
 
 const editor = () => mocks.editorProps.current as EditorProps;
 
-const setSynced = (hasSynced: boolean) =>
+const setHasSynced = (hasSynced: boolean) =>
   act(() => editor().onInitialSyncChange(hasSynced));
 
 const saveOperations = {
@@ -135,35 +130,23 @@ const saveOperations = {
 };
 
 describe('PageEditor: saving and the initial sync', () => {
-  let leaveEditor: () => void;
-
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.openToasts.clear();
-    mocks.editorMode.current = 'editor';
     mocks.updatePage.mockResolvedValue({ page: { _id: 'page-id' } });
-    const store = createStore();
-    const ui = () => (
-      <Provider store={store}>
+    render(
+      <Provider store={createStore()}>
         <PageEditorSubstance visibility />
-      </Provider>
+      </Provider>,
     );
-    const { rerender } = render(ui());
-    leaveEditor = () => {
-      mocks.editorMode.current = 'view';
-      rerender(ui());
-    };
   });
 
   it.each(
     Object.keys(saveOperations) as (keyof typeof saveOperations)[],
   )('saves the editor content with %s only once synced', async (name) => {
     await saveOperations[name]();
-
     expect(mocks.updatePage).not.toHaveBeenCalled();
-    expect(mocks.openToasts.size).toBe(1);
 
-    setSynced(true);
+    setHasSynced(true);
     await saveOperations[name]();
 
     expect(mocks.updatePage).toHaveBeenCalledWith(
@@ -173,12 +156,12 @@ describe('PageEditor: saving and the initial sync', () => {
 
   it('saves the body chosen in the conflict resolution even when not synced', async () => {
     mocks.updatePage.mockRejectedValueOnce({ remote: {} });
-    setSynced(true);
+    setHasSynced(true);
     await saveOperations['the Update button']();
     await waitFor(() => expect(mocks.onConflict).toHaveBeenCalled());
     const save: Save = mocks.onConflict.mock.calls[0][2];
 
-    setSynced(false);
+    setHasSynced(false);
     await act(async () => {
       await save('latest-rev-id', 'resolved body');
     });
@@ -188,15 +171,14 @@ describe('PageEditor: saving and the initial sync', () => {
     );
   });
 
-  it.each([
-    ['the editor has synced', () => setSynced(true)],
-    ['the editor is left', () => act(() => leaveEditor())],
-  ])('closes the "not saved" notice once %s', async (_case, change) => {
-    await saveOperations['the shortcut key']();
-    expect(mocks.openToasts.size).toBe(1);
+  it('refuses input and keeps telling why until the editor has synced', async () => {
+    expect(editor().isInputLocked).toBe(true);
+    expect((await screen.findByRole('status')).textContent).toBe(
+      'page_edit.waiting_for_first_sync',
+    );
 
-    change();
-
-    expect(mocks.openToasts.size).toBe(0);
+    setHasSynced(true);
+    expect(editor().isInputLocked).toBe(false);
+    expect(screen.queryByRole('status')).toBeNull();
   });
 });

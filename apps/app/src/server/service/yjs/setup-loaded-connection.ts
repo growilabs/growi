@@ -1,5 +1,6 @@
 import type { IncomingMessage } from 'node:http';
-import type { RawData, WebSocket } from 'ws';
+import { setImmediate as yieldToOthers } from 'node:timers/promises';
+import type { WebSocket } from 'ws';
 import { docs, getYDoc, setupWSConnection } from 'y-websocket/bin/utils';
 
 import loggerFactory from '~/utils/logger';
@@ -13,11 +14,15 @@ const EMPTY_AWARENESS_MESSAGE = new Uint8Array([1, 1, 0]);
 // The client retries 100ms after a connection which had opened is closed
 const LOAD_FAILURE_CLOSE_DELAY_MS = 5_000;
 
+// The first bytes of a y-websocket message
+const isSyncMessage = (message: ArrayBuffer): boolean =>
+  new Uint8Array(message)[0] === 0;
+const isSyncRequest = (message: ArrayBuffer): boolean =>
+  isSyncMessage(message) && new Uint8Array(message)[1] === 0;
+
 /**
- * setupWSConnection answers a sync request with whatever the document holds at
- * that moment, without waiting for persistence.bindState. A client would then
- * regard an empty document as in sync, and saving it would erase the page body.
- * So attach the connection only after the document has been loaded.
+ * Attach a connection to its document once the document has been loaded.
+ * See "Document Manager" in the collaborative-editor design.md for why.
  */
 export const setupLoadedConnection = async (
   ws: WebSocket,
@@ -25,13 +30,17 @@ export const setupLoadedConnection = async (
   docName: string,
 ): Promise<void> => {
   // the client starts syncing as soon as the socket opens: keep its messages
-  const received: RawData[] = [];
-  const keep = (data: RawData) => received.push(data);
+  let received: ArrayBuffer[] = [];
+  const keep = (message: ArrayBuffer) => {
+    // the client repeats its request, and each one is answered with the whole body
+    if (isSyncRequest(message)) {
+      received = received.filter((m) => !isSyncRequest(m));
+    }
+    received.push(message);
+  };
   ws.binaryType = 'arraybuffer';
   ws.on('message', keep);
 
-  // Without this, a load longer than the client's timeout would never complete:
-  // each reconnection discards the document and starts loading it again
   const keepAlive = setInterval(() => {
     if (ws.readyState === ws.OPEN) ws.send(EMPTY_AWARENESS_MESSAGE);
   }, KEEP_ALIVE_INTERVAL_MS);
@@ -39,6 +48,9 @@ export const setupLoadedConnection = async (
   let doc = getYDoc(docName);
   try {
     await doc.whenInitialized;
+    // Releasing the only attached connection discards the document, so let those
+    // which stay attach first
+    if (ws.readyState !== ws.OPEN) await yieldToOthers();
     // the document can be discarded while waiting, when its last connection closes
     while (docs.get(docName) !== doc) {
       doc = getYDoc(docName);
@@ -65,13 +77,20 @@ export const setupLoadedConnection = async (
   ws.off('message', keep);
   setupWSConnection(ws, request, { docName });
 
-  // closed while waiting: emit 'close' again so that y-websocket releases it
-  if (ws.readyState !== ws.OPEN) {
-    ws.emit('close');
+  if (ws.readyState === ws.OPEN) {
+    for (const message of received) {
+      ws.emit('message', message);
+    }
     return;
   }
 
-  for (const data of received) {
-    ws.emit('message', data);
+  // Closed while waiting. Keep what the user typed, but not the awareness, which
+  // would show someone who has left. Then emit 'close' again so that y-websocket
+  // releases the connection.
+  for (const message of received) {
+    if (isSyncMessage(message) && !isSyncRequest(message)) {
+      ws.emit('message', message);
+    }
   }
+  ws.emit('close');
 };

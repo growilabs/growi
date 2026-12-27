@@ -1,6 +1,7 @@
 import type { DetailedHTMLProps, JSX } from 'react';
 import { forwardRef, useEffect, useMemo, useRef } from 'react';
 import { indentUnit } from '@codemirror/language';
+import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { AcceptedUploadFileType } from '@growi/core';
 import type { ReactCodeMirrorProps } from '@uiw/react-codemirror';
@@ -61,6 +62,8 @@ export type CodeMirrorEditorProps = {
    * and, via this public type, by CodeMirrorEditorComment.
    */
   hideToolbar?: boolean;
+  /** Refuse input from the user. The text can still be selected and copied. */
+  isInputLocked?: boolean;
 };
 
 type Props = CodeMirrorEditorProps & {
@@ -73,15 +76,21 @@ export const CodeMirrorEditor = (props: Props): JSX.Element => {
     editorKey,
     className,
     hideToolbar,
+    isInputLocked = false,
 
     cmProps,
-    acceptedUploadFileType = AcceptedUploadFileType.NONE,
+    acceptedUploadFileType:
+      _acceptedUploadFileType = AcceptedUploadFileType.NONE,
     indentSize,
     editorSettings,
     onSave,
     onUpload,
     onScroll,
   } = props;
+
+  const acceptedUploadFileType = isInputLocked
+    ? AcceptedUploadFileType.NONE
+    : _acceptedUploadFileType;
 
   const containerRef = useRef(null);
 
@@ -106,6 +115,14 @@ export const CodeMirrorEditor = (props: Props): JSX.Element => {
     return cleanupFunction;
   }, [codeMirrorEditor, indentSize]);
 
+  useEffect(() => {
+    if (!isInputLocked) {
+      return;
+    }
+    // Not `EditorView.editable`, which would take the focus and the key bindings away
+    return codeMirrorEditor?.appendExtensions?.(EditorState.readOnly.of(true));
+  }, [codeMirrorEditor, isInputLocked]);
+
   const pasteMode = editorSettings?.pasteMode;
   useEffect(() => {
     const handlePaste = (event: ClipboardEvent) => {
@@ -113,7 +130,11 @@ export const CodeMirrorEditor = (props: Props): JSX.Element => {
 
       const editor = codeMirrorEditor?.view;
 
-      if (editor == null || event.clipboardData == null) {
+      if (
+        editor == null ||
+        editor.state.readOnly ||
+        event.clipboardData == null
+      ) {
         return;
       }
 
@@ -246,11 +267,13 @@ export const CodeMirrorEditor = (props: Props): JSX.Element => {
         <CodeMirrorEditorContainer ref={containerRef} />
       </div>
       {!hideToolbar && (
-        <Toolbar
-          editorKey={editorKey}
-          acceptedUploadFileType={acceptedUploadFileType}
-          onUpload={onUpload}
-        />
+        <fieldset disabled={isInputLocked}>
+          <Toolbar
+            editorKey={editorKey}
+            acceptedUploadFileType={acceptedUploadFileType}
+            onUpload={onUpload}
+          />
+        </fieldset>
       )}
     </div>
   );

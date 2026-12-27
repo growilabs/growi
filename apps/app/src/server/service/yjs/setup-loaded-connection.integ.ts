@@ -110,7 +110,7 @@ describe('setupLoadedConnection', () => {
     return { ws, received };
   };
 
-  it('keeps sending something while a load outlasts the client timeout', async () => {
+  const holdNextLoading = () => {
     let finishLoading = () => {};
     mdb.getYDoc.mockImplementationOnce(
       () =>
@@ -118,6 +118,84 @@ describe('setupLoadedConnection', () => {
           finishLoading = () => resolve(new Y.Doc());
         }),
     );
+    return () => finishLoading();
+  };
+
+  const updateInserting = (text: string) => {
+    const doc = new Y.Doc();
+    doc.getText('codemirror').insert(0, text);
+    return Y.encodeStateAsUpdate(doc);
+  };
+
+  const storedText = () => {
+    const doc = new Y.Doc();
+    for (const [, update] of mdb.storeUpdate.mock.calls) {
+      Y.applyUpdate(doc, update);
+    }
+    return doc.getText('codemirror').toString();
+  };
+
+  describe('when a client leaves during the loading', () => {
+    /** Types, shows its cursor, and closes the tab before the document is loaded */
+    const typeAndLeave = async (docName: string, text: string) => {
+      const { ws } = await connectRaw(docName);
+      const update = updateInserting(text);
+      ws.send(new Uint8Array([0, 2, update.length, ...update]));
+      // awareness (1): one client (1), its id (7), clock (1), and state
+      const state = Buffer.from(JSON.stringify({ name: 'left' }));
+      const awareness = [1, 7, 1, state.length, ...state];
+      ws.send(new Uint8Array([1, awareness.length, ...awareness]));
+      ws.close();
+      await once(ws, 'close');
+    };
+
+    it('keeps what it typed', async () => {
+      const finishLoading = holdNextLoading();
+      await typeAndLeave('page-5', 'typed;');
+
+      finishLoading();
+
+      await vi.waitFor(() => expect(storedText()).toContain('typed;'));
+      expect(storedText()).toContain(BODY);
+      await vi.waitFor(() => expect(docs.size).toBe(0));
+    });
+
+    it('hands what it typed to the others, does not show it as present, and loads only once', async () => {
+      const finishLoading = holdNextLoading();
+      await typeAndLeave('page-6', 'typed;');
+      const { client, textAtSync } = connect('page-6');
+      await vi.waitFor(() => expect(client.wsconnected).toBe(true));
+
+      finishLoading();
+
+      expect(await textAtSync).toContain(BODY);
+      await vi.waitFor(() =>
+        expect(client.doc.getText('codemirror').toString()).toContain('typed;'),
+      );
+      expect([...client.awareness.getStates().values()]).not.toContainEqual({
+        name: 'left',
+      });
+      expect(mdb.getYDoc).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('answers the sync requests repeated during the loading only once', async () => {
+    const finishLoading = holdNextLoading();
+    const { ws, received } = await connectRaw('page-7');
+    // sync request (0, 0) carrying a state vector (1 byte) of nothing (0)
+    for (let i = 0; i < 5; i++) ws.send(new Uint8Array([0, 0, 1, 0]));
+
+    finishLoading();
+
+    const answers = () => received.filter((m) => m[0] === 0 && m[1] === 1);
+    await vi.waitFor(() => expect(answers()).toHaveLength(1));
+    await sleep(50);
+    expect(answers()).toHaveLength(1);
+    ws.close();
+  });
+
+  it('keeps sending something while a load outlasts the client timeout', async () => {
+    const finishLoading = holdNextLoading();
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     const { ws, received } = await connectRaw('page-3');
 
