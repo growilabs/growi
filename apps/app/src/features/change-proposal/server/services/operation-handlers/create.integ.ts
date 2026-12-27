@@ -6,6 +6,8 @@ import { mock } from 'vitest-mock-extended';
 
 import { getInstance } from '^/test/setup/crowi';
 
+import { ChatNotificationDestination } from '~/features/chat-integration/server/models/chat-notification-destination';
+import { ChatOutboxRow } from '~/features/chat-integration/server/outbox/models/chat-outbox';
 import type Crowi from '~/server/crowi';
 import { GlobalNotificationSettingEvent } from '~/server/models/GlobalNotificationSetting/consts';
 import type { PageDocument, PageModel } from '~/server/models/page';
@@ -477,6 +479,36 @@ describe('create operation handler', () => {
           where: { target: outcome.resultPageId },
         }),
       ).toBe(0);
+    });
+
+    it('queues a chat message with an excerpt of the created page for a configured channel', async () => {
+      installNotificationSpies();
+      const handler = createCreateHandler(crowi);
+      const parent = await createParent(PageGrant.GRANT_PUBLIC);
+      const op = createOp(`${parent.path}/child`);
+      const ctx = contextFor(op, true);
+      const relationId = 'rel-cp-create-handler-integ';
+      await ChatNotificationDestination.create({
+        relationId,
+        platform: 'slack',
+        channelId: 'C0PROPOSAL',
+        channelName: 'general',
+        pathPattern: op.path,
+        triggerEvents: ['pageCreate'],
+      });
+
+      try {
+        const outcome = expectApplied(await handler.execute(op, ctx));
+        await handler.sendPerPageNotifications(op, outcome, ctx);
+        await waitForPageOperationsToFinish();
+
+        const rows = await ChatOutboxRow.find({ relationId }).lean();
+        expect(rows).toHaveLength(1);
+        expect(rows[0].markdown).toContain(op.body);
+      } finally {
+        await ChatNotificationDestination.deleteMany({ relationId });
+        await ChatOutboxRow.deleteMany({ relationId });
+      }
     });
   });
 });
