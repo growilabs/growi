@@ -132,7 +132,7 @@
   - core の `spec.json` の `updated_at` を更新し、ai-agent の design.md で差分を作る処理の場所に触れている箇所があれば直してある
   - _Requirements: 1.3_
 - [ ] 6.3 roadmap を直し、この spec を消す
-  - umbrella と steering の roadmap、umbrella の `spec.json` から、この spec への言及を、viewer を指す形に直すか消す
+  - umbrella と steering の roadmap、umbrella の `spec.json`、`change-proposal-mcp` の design.md と research.md から、この spec への言及を、viewer を指す形に直すか消す
   - `.kiro/specs/change-proposal-viewer-approval/` を消し、リポジトリの中にこの spec の名前が残っていない
   - _Depends: 5.2, 5.3, 6.1, 6.2_
   - _Requirements: 5.1_
@@ -143,6 +143,8 @@
 - 確認のダイアログのボタンは、キャンセルに共通の `t('Cancel')`、確定に `decision.approve_all` と `decision.discard` を使う。専用のキーは作っていない。
 - `apiv3-client` は HTTP の状態を捨てるので、ログイン切れ（本文が JSON でない 403）やプロキシの 502・504 も `no-response` になる。core では操作が済んでいることがあるので、操作の題を付けず、`decision.failure.no_response` だけを出す。
 - `useProposalDecision` と `useRevertAll` は、操作中かどうかと届いた結果を Change Proposal ごとに atom に持つ。同じ部品の中で `proposalId` を変えない前提で、`ChangeProposalDetail` が `key` で守っている。返す関数は描画のたびに新しくなるので、`useEffect` の依存に入れない。部品のテストでは、テストごとに Jotai の `Provider` で包む。
-- 3.2: 確認のダイアログのパスは `operation.page?.path ?? operation.path` で作る。`RevertAllButton` の `toRevertTarget` は移動で移動先のパスを返すので、使い回さない。
+- 3.2: 確認のダイアログのパスは `page?.path ?? path ?? fromPath` で作る。core は、移動では `path` を返さず、ページが無いときは `page` も返さない。`RevertAllButton` の `toRevertTarget` は移動で移動先のパスを返すので、使い回さない。
+- 4.1: 同じ名前の「承認」「スキップ」が並ぶので、`OperationItem` の見出しに id を付けて `OperationDecision` に渡し、ボタンの `aria-describedby` でどのページのものかを示す。
+- 4.1・4.2: 操作が成功すると、押したボタンが消えてキーボードのフォーカスが失われる。`OperationItem` か `ChangeProposalDetail` が持つ、消えない要素に移す。移す先は、置き場所と一緒に 4.1 で決める。
 - 4.2: 切り替えを出すかどうかは `selectSwitchablePerPageNotifications` で決める。`ProposalSummaryHeader` の値の表示を隠す条件にも同じ関数を使い、別の条件を書かない。
 - 4.2: 「前の内容があるときは、取り直しに失敗しても表示を残す」は、2.3 の直しの中で先に入れた。4.2 では、操作をつないだ状態で確かめるだけでよい。

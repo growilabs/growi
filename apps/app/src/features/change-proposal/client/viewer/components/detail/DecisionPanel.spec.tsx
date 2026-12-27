@@ -51,6 +51,14 @@ const pendingMove: OperationView = {
   fromPath: '/move-from',
   toPath: '/move-to',
 };
+// Core returns no page once it is gone, and never a path for a move.
+const moveOfGonePage: OperationView = {
+  key: 'op-move-gone',
+  type: 'move',
+  status: 'pending',
+  fromPath: '/gone-from',
+  toPath: '/gone-to',
+};
 const awaitingApply: OperationView = {
   key: 'op-awaiting',
   type: 'edit',
@@ -106,14 +114,20 @@ const setup = ({
   const decision = mock<ProposalDecision>({ isBusy });
   // Assigned as is: a mock would wrap the object.
   Object.assign(decision, { failure });
-  const { container } = render(
+  const panelOf = (shown: readonly OperationView[]) => (
     <DecisionPanel
-      proposal={createProposal(operations, requesterState)}
+      proposal={createProposal(shown, requesterState)}
       role={role}
       decision={decision}
-    />,
+    />
   );
-  return { decision, container, user: userEvent.setup() };
+  const { container, rerender } = render(panelOf(operations));
+  return {
+    decision,
+    container,
+    user: userEvent.setup(),
+    refetchWith: (shown: readonly OperationView[]) => rerender(panelOf(shown)),
+  };
 };
 
 const button = (name: string): HTMLButtonElement | null =>
@@ -141,15 +155,19 @@ describe('DecisionPanel', () => {
       expect(button(DISCARD)).toBeNull();
     });
 
-    it('cannot be pressed while an action is running', () => {
-      setup({ isBusy: true });
-      expect(button(APPROVE_ALL)?.disabled).toBe(true);
-      expect(button(DISCARD)?.disabled).toBe(true);
-      expect(notificationsSwitch()?.disabled).toBe(true);
+    it.each([
+      APPROVE_ALL,
+      DISCARD,
+    ])('does not open the confirmation of %s while an action is running', async (name) => {
+      const { user } = setup({ isBusy: true });
+      const target = screen.getByRole('button', { name });
+      expect(target.getAttribute('aria-disabled')).toBe('true');
+      await user.click(target);
+      expect(screen.queryByRole('dialog')).toBeNull();
     });
 
-    it('shows that an action is running only while one is', () => {
-      setup({ isBusy: true });
+    it('shows that an action is running only while one is, even with only the switch', () => {
+      setup({ isBusy: true, operations: [awaitingApply] });
       expect(screen.queryByRole('status')).not.toBeNull();
       cleanup();
       setup();
@@ -165,6 +183,7 @@ describe('DecisionPanel', () => {
       sent: 'approve' as const,
       args: ['all'],
       other: 'discard' as const,
+      listed: ['/edited', '/created', '/move-from', '/gone-from'],
     },
     {
       open: DISCARD,
@@ -173,6 +192,8 @@ describe('DecisionPanel', () => {
       sent: 'discard' as const,
       args: [],
       other: 'approve' as const,
+      // An operation approved but not applied yet is given up as well.
+      listed: ['/edited', '/created', '/move-from', '/gone-from', '/awaiting'],
     },
   ])('confirmation of $open', ({
     open,
@@ -181,13 +202,15 @@ describe('DecisionPanel', () => {
     sent,
     args,
     other,
+    listed,
   }) => {
-    it('lists the paths of only the operations that can be approved', async () => {
+    it('lists the paths of the operations it decides', async () => {
       const { user } = setup({
         operations: [
           pendingEdit,
           pendingCreate,
           pendingMove,
+          moveOfGonePage,
           awaitingApply,
           applied,
         ],
@@ -199,7 +222,20 @@ describe('DecisionPanel', () => {
       expect(dialog.getByText(description)).toBeTruthy();
       expect(
         dialog.getAllByRole('listitem').map((item) => item.textContent),
-      ).toEqual(['/edited', '/created', '/move-from']);
+      ).toEqual(listed);
+    });
+
+    it('drops a path that was applied elsewhere while it is open', async () => {
+      const { user, refetchWith } = setup({
+        operations: [pendingEdit, pendingCreate],
+      });
+      await user.click(screen.getByRole('button', { name: open }));
+      const dialog = within(await screen.findByRole('dialog'));
+
+      refetchWith([{ ...pendingEdit, status: 'applied' }, pendingCreate]);
+      expect(
+        dialog.getAllByRole('listitem').map((item) => item.textContent),
+      ).toEqual(['/created']);
     });
 
     it('sends only after it is confirmed, and closes', async () => {
@@ -250,6 +286,13 @@ describe('DecisionPanel', () => {
       const { decision, user } = setup();
       await user.click(screen.getByRole('switch', { name: SWITCH }));
       expect(decision.setPerPageNotifications.mock.calls).toEqual([[false]]);
+      expect(notificationsSwitch()?.checked).toBe(true);
+    });
+
+    it('asks nothing while an action is running', async () => {
+      const { decision, user } = setup({ isBusy: true });
+      await user.click(screen.getByRole('switch', { name: SWITCH }));
+      expect(decision.setPerPageNotifications).not.toHaveBeenCalled();
       expect(notificationsSwitch()?.checked).toBe(true);
     });
 

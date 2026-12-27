@@ -4,6 +4,7 @@ import { useTranslation } from 'next-i18next';
 import type { OperationView } from '../../../interfaces';
 import type { DecisionRole, OperationDecisionState } from '../domain';
 import type { ProposalDecision } from '../stores/use-proposal-decision';
+import { DecisionButton } from './DecisionButton';
 import { SymbolIcon } from './SymbolIcon';
 
 import styles from './OperationDecision.module.scss';
@@ -63,23 +64,21 @@ export const OperationDecision = ({
         />
       )}
       <div className={styles.actions}>
-        <button
-          type="button"
-          className="btn btn-sm btn-primary"
-          disabled={isBusy}
+        <DecisionButton
+          className="btn-sm btn-primary"
+          isBusy={isBusy}
           onClick={() => approve([operation.key])}
         >
           {t('change_proposal_viewer.decision.approve')}
-        </button>
+        </DecisionButton>
         {role === 'requester' && (
-          <button
-            type="button"
-            className="btn btn-sm btn-outline-neutral-secondary text-body"
-            disabled={isBusy}
+          <DecisionButton
+            className="btn-sm btn-outline-neutral-secondary text-body"
+            isBusy={isBusy}
             onClick={() => skip([operation.key])}
           >
             {t('change_proposal_viewer.decision.skip')}
-          </button>
+          </DecisionButton>
         )}
       </div>
     </div>

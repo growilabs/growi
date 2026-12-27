@@ -11,6 +11,7 @@ import {
   deriveOperationDecision,
   hasSamePageApprovable,
   selectApprovableOperations,
+  selectPendingOperations,
   selectSwitchablePerPageNotifications,
 } from './derive-decision';
 
@@ -109,6 +110,21 @@ describe('selectApprovableOperations', () => {
     expect(selectApprovableOperations(operations).map((o) => o.key)).toEqual([
       'a',
       'd',
+    ]);
+  });
+});
+
+describe('selectPendingOperations', () => {
+  it('also keeps the operations that await apply', () => {
+    const operations = [
+      operation('a'),
+      operation('b', { approval }),
+      operation('c', { status: 'applied' }),
+    ];
+
+    expect(selectPendingOperations(operations).map((o) => o.key)).toEqual([
+      'a',
+      'b',
     ]);
   });
 });

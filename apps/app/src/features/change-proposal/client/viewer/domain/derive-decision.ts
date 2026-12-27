@@ -30,6 +30,12 @@ export const deriveOperationDecision = (
   return operation.approval != null ? 'awaiting-apply' : 'approvable';
 };
 
+// What a discard ends: also those approved but not applied yet.
+export const selectPendingOperations = (
+  operations: readonly OperationView[],
+): readonly OperationView[] =>
+  operations.filter((operation) => deriveOperationDecision(operation) != null);
+
 export const selectApprovableOperations = (
   operations: readonly OperationView[],
 ): readonly OperationView[] =>

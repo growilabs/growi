@@ -75,10 +75,19 @@ describe('OperationDecision', () => {
       expect(decision.approve).not.toHaveBeenCalled();
     });
 
-    it('cannot be pressed while an action is running', () => {
-      setup({}, true);
-      expect(button(APPROVE)?.disabled).toBe(true);
-      expect(button(SKIP)?.disabled).toBe(true);
+    it.each([
+      APPROVE,
+      SKIP,
+    ])('sends nothing from %s while an action is running, and keeps the focus', async (name) => {
+      const { decision, user } = setup({}, true);
+      const target = screen.getByRole('button', { name });
+      expect(target.getAttribute('aria-disabled')).toBe('true');
+
+      target.focus();
+      await user.keyboard('{Enter}');
+      expect(decision.approve).not.toHaveBeenCalled();
+      expect(decision.skip).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(target);
     });
   });
 

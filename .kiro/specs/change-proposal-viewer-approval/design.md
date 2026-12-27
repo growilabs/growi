@@ -132,6 +132,7 @@ CP/client/
     │   └── use-proposal-decision.ts        # Runs one action at a time, keeps the last failure, refreshes
     └── components/
         ├── OperationDecision.tsx           # Per-operation approve / skip, notices
+        ├── DecisionButton.tsx              # A button that keeps the focus while an action runs
         └── detail/
             ├── DecisionPanel.tsx           # Approve all / discard with their confirmations; places the switch and the failure message
             ├── DecisionFailureMessage.tsx  # The last failure and its reason
@@ -275,6 +276,11 @@ declare const deriveOperationDecision: (
   operation: OperationView,
 ) => OperationDecisionState | null;
 
+// What a discard ends: also those approved but not applied yet
+declare const selectPendingOperations: (
+  operations: readonly OperationView[],
+) => readonly OperationView[];
+
 declare const selectApprovableOperations: (
   operations: readonly OperationView[],
 ) => readonly OperationView[];
@@ -388,10 +394,12 @@ type DecisionPanelProps = {
 ```
 
 - `ChangeProposalDetail` は、`role` が `null` でないときだけ描画する。承認できる Change オペレーションが無く、切り替えも失敗の表示も無ければ、何も出さない。
-- 「すべて適用」の確認は、承認できる Change オペレーションのパスを並べる。「残りを適用せずに閉じる」の確認は、残りを以後適用しないことを書き、同じようにパスを並べる。
+- 「すべて適用」の確認は、承認できる Change オペレーションのパスを並べる。「残りを適用せずに閉じる」の確認は、残りを以後適用しないことを書き、`pending` のものすべてのパスを並べる。破棄は、承認済みで適用を待っているものも取りやめるためである。
+- 確認の一覧は、開いたときのものを固定せず、今の表示の内容から毎回作る。どれが対象になるかは、送ったあとに core が決めるためである。
 - 失敗の表示は、全体の操作のときも Change オペレーションごとの操作のときも、この部品に `role="alert"` で出す。
 - 確認のダイアログは、確定したらすぐに閉じてから送る。失敗の表示はページの側に出るので、開いたままだと隠れるためである。
-- 操作中は、押したボタンを区別せず、全体の操作の並びの終わりに処理中の印を出す。
+- 操作中は、押したボタンを区別せず、この部品の右上に処理中の印を出す。
+- 操作中のボタンと切り替えは、`disabled` ではなく `aria-disabled` にし、押しても何もしない（`DecisionButton`）。`disabled` にすると、押した本人のキーボードのフォーカスが失われるためである。
 - `PerPageNotificationsSwitch` は、Proposal 作成者で、`requesterState` のライフサイクルが `open` で、`isEnabledBySettings` が真のときだけ出す（`selectSwitchablePerPageNotifications`）。値は core の値だけを使い、先回りして変えない。
 
 #### OperationDecision

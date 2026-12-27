@@ -59,10 +59,6 @@ export const RevertAllButton = ({
   };
 
   const confirm = async (): Promise<void> => {
-    // The button can still be pressed while the dialog fades out.
-    if (!isConfirming) {
-      return;
-    }
     await revert(targets);
     close();
   };

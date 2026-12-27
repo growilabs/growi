@@ -1,4 +1,4 @@
-import { type JSX, useRef } from 'react';
+import { type JSX, useId, useRef } from 'react';
 import { useTranslation } from 'next-i18next';
 import { Modal, ModalBody, ModalFooter, ModalHeader } from 'reactstrap';
 
@@ -34,6 +34,7 @@ export const ConfirmOperationsModal = ({
   onConfirm,
 }: ConfirmOperationsModalProps): JSX.Element => {
   const { t } = useTranslation();
+  const titleId = useId();
   const cancelButtonRef = useRef<HTMLButtonElement>(null);
 
   // Header x, backdrop and Esc all go through reactstrap's toggle.
@@ -43,14 +44,24 @@ export const ConfirmOperationsModal = ({
     }
   };
 
+  // The button can still be pressed while the dialog fades out.
+  const confirm = (): void => {
+    if (isOpen) {
+      onConfirm();
+    }
+  };
+
   return (
     <Modal
+      labelledBy={titleId}
       isOpen={isOpen}
       toggle={cancel}
       autoFocus={false}
       onOpened={() => cancelButtonRef.current?.focus()}
     >
-      <ModalHeader toggle={cancel}>{title}</ModalHeader>
+      <ModalHeader toggle={cancel}>
+        <span id={titleId}>{title}</span>
+      </ModalHeader>
       <ModalBody>
         <p>{description}</p>
         <ul className={styles['confirm-list']}>
@@ -82,7 +93,7 @@ export const ConfirmOperationsModal = ({
           type="button"
           className={`btn btn-${confirmKind}`}
           disabled={isSending}
-          onClick={onConfirm}
+          onClick={confirm}
         >
           {isSending && (
             <span

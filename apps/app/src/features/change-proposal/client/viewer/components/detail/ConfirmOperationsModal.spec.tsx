@@ -26,9 +26,9 @@ const setup = ({
 }: RenderOptions = {}) => {
   const onCancel = vi.fn();
   const onConfirm = vi.fn();
-  render(
+  const modalOf = (isOpen: boolean) => (
     <ConfirmOperationsModal
-      isOpen
+      isOpen={isOpen}
       title="the title"
       description="the description"
       targets={targets}
@@ -37,9 +37,10 @@ const setup = ({
       isSending={isSending}
       onCancel={onCancel}
       onConfirm={onConfirm}
-    />,
+    />
   );
-  return { onCancel, onConfirm };
+  const { rerender } = render(modalOf(true));
+  return { onCancel, onConfirm, close: () => rerender(modalOf(false)) };
 };
 
 describe('ConfirmOperationsModal', () => {
@@ -85,6 +86,20 @@ describe('ConfirmOperationsModal', () => {
 
     expect(onConfirm).toHaveBeenCalledTimes(1);
     expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  it('does not confirm again while it fades out', () => {
+    const { onConfirm, close } = setup();
+    const confirm = screen.getByRole('button', { name: 'the confirm' });
+
+    close();
+    fireEvent.click(confirm);
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it('is announced by its title', () => {
+    setup();
+    expect(screen.getByRole('dialog', { name: 'the title' })).toBeTruthy();
   });
 
   it('calls onCancel when the cancel button is pressed', async () => {

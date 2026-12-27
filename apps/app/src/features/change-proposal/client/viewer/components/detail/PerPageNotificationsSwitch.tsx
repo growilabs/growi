@@ -30,8 +30,14 @@ export const PerPageNotificationsSwitch = ({
           role="switch"
           aria-describedby={helpId}
           checked={value}
-          disabled={decision.isBusy}
-          onChange={() => decision.setPerPageNotifications(!value)}
+          // Keeps the keyboard focus, as DecisionButton does.
+          aria-disabled={decision.isBusy}
+          className={decision.isBusy ? 'opacity-50' : undefined}
+          onChange={() => {
+            if (!decision.isBusy) {
+              decision.setPerPageNotifications(!value);
+            }
+          }}
         />
         <Label for={id} check>
           {t('change_proposal_viewer.decision.per_page_notifications.label')}
