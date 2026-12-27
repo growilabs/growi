@@ -107,7 +107,7 @@ const ExternalAccountTable = (
                     <strong>{ea.user.username}</strong>
                   </td>
                   <td>
-                    {ea.user.password ? (
+                    {ea.user.isPasswordSet ? (
                       <span className="badge bg-info">
                         {t('user_management.set')}
                       </span>

@@ -1,29 +1,18 @@
-import type { BasedOn } from '~/features/change-proposal/interfaces';
+import type {
+  BasedOn,
+  ResolvedOperationInput,
+} from '~/features/change-proposal/interfaces';
 
 import type { AiRecordState, HoldReason } from '../../interfaces';
 
-export type ResolvedOperation =
-  | {
-      readonly type: 'edit';
-      readonly page: { readonly id: string; readonly path: string };
-      readonly baseRevisionId: string;
-      readonly body: string;
-    }
-  | { readonly type: 'create'; readonly path: string; readonly body: string }
-  | {
-      readonly type: 'move';
-      readonly page: { readonly id: string; readonly path: string };
-      readonly toPath: string;
-    };
-
-export type DraftOperation = ResolvedOperation & {
+export type DraftOperation = ResolvedOperationInput & {
   readonly key: string;
   readonly isAiSuggestion: boolean;
   readonly narrowerReadPageIds: readonly string[];
 };
 
 // A held operation before createRecord assigns its key
-export type NewDraftOperation = ResolvedOperation & {
+export type NewDraftOperation = ResolvedOperationInput & {
   readonly isAiSuggestion: boolean;
   readonly narrowerReadPageIds: readonly string[];
 };

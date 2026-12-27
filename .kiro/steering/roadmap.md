@@ -27,11 +27,11 @@
 | Umbrella spec | Status | Sub-spec roadmap |
 |---|---|---|
 | [growi-vault](../specs/growi-vault/) | resilience / reconcile 完了、page-placement はタスク 1〜8 を実装（最後の検証の前）、ha は brief 段階 | [roadmap.md](../specs/growi-vault/roadmap.md) |
-| [editor-commands](../specs/editor-commands/) | spec 整備中（slash-command は tasks 生成済み、extended-elements / selection-palette は WIP） | [roadmap.md](../specs/editor-commands/roadmap.md) |
+| [editor-commands](../specs/editor-commands/) | spec 整備中（slash-command は tasks 生成済み、extended-elements / selection-bubble は WIP） | [roadmap.md](../specs/editor-commands/roadmap.md) |
 | [ai-usage](../specs/ai-usage/) | sub-spec 3 本（計測の中核・GROWI.cloud 連携・fair-use 上限）に分割。計測の中核は tasks 承認済み | [roadmap.md](../specs/ai-usage/roadmap.md) |
 | [i18n](../specs/i18n/) | sub-spec 2 本（検出ゲート・コミュニティ翻訳導線）は実装完了。翻訳ファイル構成の整理方式（namespace 再編かコンパイラ移行か）が未決のまま残っており、umbrella はその判断待ちで継続中 | [roadmap.md](../specs/i18n/roadmap.md) |
 | [comment-reactions](../specs/comment-reactions/)（絵文字イニシアチブ: コメントリアクション → Slack カスタム絵文字） | コメントリアクションは実装完了。Slack カスタム絵文字は未着手（別 spec）。絵文字基盤を独立パッケージへ出す構想あり | [brief.md](../specs/comment-reactions/brief.md) |
-| [change-proposal](../specs/change-proposal/) | core・viewer・ai-agent は実装完了。詳細ページから承認できるようにする amend spec `change-proposal-viewer-approval` はタスクまで承認済みで、実装はまだ始まっていない。承認者の機能の公開は、承認者向けの画面と承認者を指定する画面（受け持つ spec は未定）がそろい、デザイナーが整え終わるのを待つ | [roadmap.md](../specs/change-proposal/roadmap.md) |
+| [change-proposal](../specs/change-proposal/) | core・viewer・ai-agent は実装完了。詳細ページから承認できるようにする amend spec `change-proposal-viewer-approval` は、土台と操作の部品まで実装し、詳細ページへの組み込みが残っている。承認者の機能の公開は、承認者向けの画面と承認者を指定する画面（受け持つ spec は未定）がそろい、デザイナーが整え終わるのを待つ | [roadmap.md](../specs/change-proposal/roadmap.md) |
 | [attachment-search](../specs/attachment-search/) | 抽出サービス（Node 版に書き直し済み）と索引づくりの 2 本は実装中、検索画面は要件定義の段階 | [roadmap.md](../specs/attachment-search/roadmap.md) |
 
 ---

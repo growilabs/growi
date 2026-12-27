@@ -1,8 +1,7 @@
-import type { StringEdit } from '@growi/core/dist/utils';
-
 import type {
   CreatableOperationType,
   OperationStatus,
+  StringEdit,
 } from '~/features/change-proposal/interfaces';
 
 import type { HoldReason } from './held-draft';

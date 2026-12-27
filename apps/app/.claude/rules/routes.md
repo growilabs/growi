@@ -59,7 +59,3 @@ Express 4 does not catch a rejected promise from an async handler. A throw outsi
 handler's own `try` / `catch` sends no response at all, and the client waits until it
 times out, even when the database write has already succeeded. Wrap the whole body and
 answer in the `catch` (`res.apiv3Err(...)` for apiv3).
-
-## In review
-
-Ask whether the route's authorization reads the same single source as the main app.

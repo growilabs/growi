@@ -17,6 +17,7 @@ describe('storage environment-only flags', () => {
           awsUseOnlyEnvVars: true,
           gcsUseOnlyEnvVars: true,
           azureUseOnlyEnvVars: true,
+          useOnlyEnvVarsForRelayMode: true,
         },
       },
     });
@@ -27,6 +28,7 @@ describe('storage environment-only flags', () => {
       awsUseOnlyEnvVars: true,
       gcsUseOnlyEnvVars: true,
       azureUseOnlyEnvVars: true,
+      relayModeUseOnlyEnvVars: true,
     });
   });
 
@@ -40,6 +42,7 @@ describe('storage environment-only flags', () => {
       awsUseOnlyEnvVars: false,
       gcsUseOnlyEnvVars: false,
       azureUseOnlyEnvVars: false,
+      relayModeUseOnlyEnvVars: false,
     });
   });
 });

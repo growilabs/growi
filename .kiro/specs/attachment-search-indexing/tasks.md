@@ -84,11 +84,11 @@
   - _Requirements: 1.1, 1.3, 1.4_
   - _Boundary: features/search-attachments/server/services_
 
-- [ ] 3.4 抽出の成功・失敗の件数と所要時間を、監視システムが収集できる形で公開する (Req 8.2。未実装)
-  - いまあるのは pino の構造化ログと ExtractionFailureLog だけで、件数と所要時間を数値として取り出す口が無い
-  - 既存の OpenTelemetry の仕組みに載せるか、別の公開の形にするかを決めてから実装する
+- [x] 3.4 抽出の成功・失敗の件数と所要時間を、監視システムが収集できる形で公開する
+  - GROWI 共通の OpenTelemetry の HTTP 計測が、抽出サービスの呼び出しの件数と時間を状態コードごとに集計しているので、専用の計測は足さない (research.md 15)
+  - どのくらいの app が機能を有効にしたかを数えられるように、`growi.configs` に `attachment_full_text_search_enabled` を足す (`opentelemetry` の Req 3.6)
   - _Requirements: 8.2_
-  - _Boundary: features/search-attachments/server/services_
+  - _Boundary: features/opentelemetry/server/custom-metrics/application-metrics.ts (と `.spec.ts`)_
 
 ## 4. Core: ES delegator 拡張と query builder 群
 
@@ -426,3 +426,13 @@
   - 結合テスト (`attachment-search-admin.integ.ts`) で、本物の応答の形 (`errors[0].code`) で 409 とコードが返ることと、監査ログが `ACTION_UNSETTLED` の 1 件だけで `ADMIN_ATTACHMENT_SEARCH_SETTINGS_UPDATE` が無いことを固定する
   - _Requirements: 5.8_
   - _Boundary: features/search-attachments/server/routes/apiv3/attachment-search-admin.ts (と `.spec.ts`、`.integ.ts`)_
+
+## 14. API 利用者 (AI など) のための追加
+
+- [x] 14.1 添付検索の API を、公開の OpenAPI 文書に載せる
+  - `GET /_api/v3/search/attachments` に OpenAPI の記述を書き、`bin/openapi/generate-spec-apiv3.sh` の読み込み対象に `search-attachments.ts` を足す。要求の引数 (`q`、`pageIds`)、応答 `{ enrichments }`、エラーの状態とエラーコードを、route の実際の動きに合わせて書く
+  - `GET /_api/search` の OpenAPI の応答の定義に、`facet=attachments` のときの形 (各項目の `meta.attachmentHits`、応答の `meta` の `facet`・`hitsCount`・`primaryResultIncomplete`) を書く
+  - 添付ヒットと抜粋の部品 `AttachmentHit` / `SnippetSegment` を `src/server/models/openapi/attachment-hit.ts` に書き、両方の文書から参照する。項目は `IAttachmentHit` / `ISnippetSegment` (`features/search-attachments/interfaces/attachment-search.ts`) と同じにする
+  - 生成した apiv1 と apiv3 の文書を、`lint:openapi:apiv1` / `lint:openapi:apiv3` と同じ検査 (`oas-validate`) に通す。生成した apiv3 の文書に `/search/attachments` が operationId 付きで入ること、部品の項目名が型と食い違わないことをテストで固定する
+  - _Requirements: 10.1, 10.2_
+  - _Boundary: features/search-attachments/server/routes/apiv3/search-attachments.ts, server/routes/search.ts (OpenAPI の記述だけ), server/models/openapi/attachment-hit.ts (新規), bin/openapi/generate-spec-apiv3.sh, bin/openapi/definition-apiv3.cjs (タグの分類 `x-tagGroups` だけ), それらのテスト_

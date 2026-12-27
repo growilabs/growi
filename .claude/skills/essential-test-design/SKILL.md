@@ -131,10 +131,3 @@ forever, guarding nothing.
 Real case: the `no-eager-*-imports.spec.ts` drift specs in apps/app each
 shipped with mutation evidence; boot-rooted walks caught two real leak paths
 (an admin route, a group-sync service) that module-rooted walks could not see.
-
-## When to Apply
-
-- Writing new test cases for any function or method
-- Reviewing existing tests for flakiness or brittleness
-- Refactoring tests after fixing flaky CI failures
-- Code review of test pull requests

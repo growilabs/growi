@@ -1,7 +1,7 @@
 import type { JSX } from 'react';
 import { useCallback } from 'react';
 import { useTranslation } from 'next-i18next';
-import { useController, useForm } from 'react-hook-form';
+import { Controller, useController, useForm } from 'react-hook-form';
 
 import { toastError, toastSuccess } from '~/client/util/toastr';
 import { FileUploadType } from '~/interfaces/file-uploader';
@@ -10,9 +10,34 @@ import { useGrowiAppIdForGrowiCloud, useGrowiCloudUri } from '~/states/global';
 import AdminUpdateButtonRow from '../Common/AdminUpdateButtonRow';
 import { AwsSettingMolecule } from './AwsSetting';
 import { AzureSettingMolecule } from './AzureSetting';
-import type { FileUploadFormValues } from './FileUploadSetting.types';
+import { FileDeliveryMethodField } from './FileDeliveryMethodField';
+import type {
+  FileUploadFormValues,
+  FileUploadSettingsData,
+} from './FileUploadSetting.types';
 import { GcsSettingMolecule } from './GcsSetting';
+import { RELAY_MODE_FIELD_NAMES } from './relay-mode-field-names';
 import { useFileUploadSettings } from './useFileUploadSettings';
+
+const toFormValues = (data: FileUploadSettingsData): FileUploadFormValues => ({
+  fileUploadType: data.fileUploadType,
+  s3Region: data.s3Region,
+  s3CustomEndpoint: data.s3CustomEndpoint,
+  s3Bucket: data.s3Bucket,
+  s3AccessKeyId: data.s3AccessKeyId,
+  s3SecretAccessKey: data.s3SecretAccessKey,
+  s3ReferenceFileWithRelayMode: data.s3ReferenceFileWithRelayMode,
+  gcsApiKeyJsonPath: data.gcsApiKeyJsonPath,
+  gcsBucket: data.gcsBucket,
+  gcsUploadNamespace: data.gcsUploadNamespace,
+  gcsReferenceFileWithRelayMode: data.gcsReferenceFileWithRelayMode,
+  azureTenantId: data.azureTenantId,
+  azureClientId: data.azureClientId,
+  azureClientSecret: data.azureClientSecret,
+  azureStorageAccountName: data.azureStorageAccountName,
+  azureStorageContainerName: data.azureStorageContainerName,
+  azureReferenceFileWithRelayMode: data.azureReferenceFileWithRelayMode,
+});
 
 const FileUploadSetting = (): JSX.Element => {
   const { t } = useTranslation(['admin', 'commons']);
@@ -21,30 +46,9 @@ const FileUploadSetting = (): JSX.Element => {
   const isCloud = growiCloudUri != null && growiAppIdForGrowiCloud != null;
   const { data, isLoading, error, updateSettings } = useFileUploadSettings();
 
-  const { register, handleSubmit, control, watch, formState } =
+  const { register, handleSubmit, control, watch, formState, reset } =
     useForm<FileUploadFormValues>({
-      values: data
-        ? {
-            fileUploadType: data.fileUploadType,
-            s3Region: data.s3Region,
-            s3CustomEndpoint: data.s3CustomEndpoint,
-            s3Bucket: data.s3Bucket,
-            s3AccessKeyId: data.s3AccessKeyId,
-            s3SecretAccessKey: data.s3SecretAccessKey,
-            s3ReferenceFileWithRelayMode: data.s3ReferenceFileWithRelayMode,
-            gcsApiKeyJsonPath: data.gcsApiKeyJsonPath,
-            gcsBucket: data.gcsBucket,
-            gcsUploadNamespace: data.gcsUploadNamespace,
-            gcsReferenceFileWithRelayMode: data.gcsReferenceFileWithRelayMode,
-            azureTenantId: data.azureTenantId,
-            azureClientId: data.azureClientId,
-            azureClientSecret: data.azureClientSecret,
-            azureStorageAccountName: data.azureStorageAccountName,
-            azureStorageContainerName: data.azureStorageContainerName,
-            azureReferenceFileWithRelayMode:
-              data.azureReferenceFileWithRelayMode,
-          }
-        : undefined,
+      values: data ? toFormValues(data) : undefined,
     });
 
   // Use controller for fileUploadType radio buttons
@@ -53,28 +57,16 @@ const FileUploadSetting = (): JSX.Element => {
     control,
   });
 
-  // Use controller for relay mode fields
-  const { field: s3RelayModeField } = useController({
-    name: 's3ReferenceFileWithRelayMode',
-    control,
-  });
-
-  const { field: gcsRelayModeField } = useController({
-    name: 'gcsReferenceFileWithRelayMode',
-    control,
-  });
-
-  const { field: azureRelayModeField } = useController({
-    name: 'azureReferenceFileWithRelayMode',
-    control,
-  });
-
   const fileUploadType = watch('fileUploadType');
+  const relayModeFieldName = RELAY_MODE_FIELD_NAMES[fileUploadType];
 
   const onSubmit = useCallback(
     async (formData: FileUploadFormValues) => {
       try {
-        await updateSettings(formData, formState.dirtyFields);
+        const saved = await updateSettings(formData, formState.dirtyFields);
+        // The `values` option does nothing when a save leaves the settings as
+        // they were, and would keep what was typed as if it were in effect.
+        reset(toFormValues(saved));
         toastSuccess(
           t('toaster.update_successed', {
             target: t('admin:app_setting.file_upload_settings'),
@@ -85,7 +77,7 @@ const FileUploadSetting = (): JSX.Element => {
         toastError(err);
       }
     },
-    [updateSettings, formState.dirtyFields, t],
+    [updateSettings, formState.dirtyFields, reset, t],
   );
 
   if (isLoading) {
@@ -171,24 +163,36 @@ const FileUploadSetting = (): JSX.Element => {
         )}
       </div>
 
+      {relayModeFieldName != null && (
+        <Controller
+          key={relayModeFieldName}
+          name={relayModeFieldName}
+          control={control}
+          render={({ field }) => (
+            <FileDeliveryMethodField
+              isRelayMode={field.value}
+              onChange={field.onChange}
+              isFixedByEnvVar={data.relayModeUseOnlyEnvVars}
+              isCloud={isCloud}
+            />
+          )}
+        />
+      )}
+
       {fileUploadType === 'aws' && (
         <AwsSettingMolecule
           register={register}
           awsUseOnlyEnvVars={data.awsUseOnlyEnvVars}
-          s3ReferenceFileWithRelayMode={s3RelayModeField.value}
-          onChangeS3ReferenceFileWithRelayMode={s3RelayModeField.onChange}
         />
       )}
 
       {fileUploadType === 'gcs' && (
         <GcsSettingMolecule
           register={register}
-          gcsReferenceFileWithRelayMode={gcsRelayModeField.value}
           gcsUseOnlyEnvVars={data.gcsUseOnlyEnvVars}
           envGcsApiKeyJsonPath={data.envGcsApiKeyJsonPath}
           envGcsBucket={data.envGcsBucket}
           envGcsUploadNamespace={data.envGcsUploadNamespace}
-          onChangeGcsReferenceFileWithRelayMode={gcsRelayModeField.onChange}
           isCloud={isCloud}
         />
       )}
@@ -196,14 +200,12 @@ const FileUploadSetting = (): JSX.Element => {
       {fileUploadType === 'azure' && (
         <AzureSettingMolecule
           register={register}
-          azureReferenceFileWithRelayMode={azureRelayModeField.value}
           azureUseOnlyEnvVars={data.azureUseOnlyEnvVars}
           envAzureTenantId={data.envAzureTenantId}
           envAzureClientId={data.envAzureClientId}
           envAzureClientSecret={data.envAzureClientSecret}
           envAzureStorageAccountName={data.envAzureStorageAccountName}
           envAzureStorageContainerName={data.envAzureStorageContainerName}
-          onChangeAzureReferenceFileWithRelayMode={azureRelayModeField.onChange}
           isCloud={isCloud}
         />
       )}

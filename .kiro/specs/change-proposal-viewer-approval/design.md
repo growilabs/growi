@@ -107,7 +107,7 @@ graph TB
 ```
 
 - **採用した形**: 既存の詳細ページの拡張。操作の状態を `ChangeProposalDetail` の 1 つの hook に集め、全体の操作と Change オペレーションごとの操作に渡す。同時に押せなくする制御（要件 2.8・4.3）が 1 か所で済む。
-- **置き場所**: 全体の操作は `ProposalSummaryHeader` のすぐ下の `DecisionPanel`。Change オペレーションごとの操作は `OperationItem` の中の、差分の上の `OperationDecision`。細かい配置は、実装の前にデザイナーと合わせる。
+- **置き場所**: 全体の操作は `ProposalSummaryHeader` のすぐ下の `DecisionPanel`。Change オペレーションごとの操作は `OperationItem` の中の、差分の上の `OperationDecision`。部品は自分の置き場所を決めず、呼ぶ側だけが決める。配置は、部品を先に作り、`dev/8.1.x` に取り込む前にデザイナーと合わせる。
 
 ### Technology Stack
 
@@ -464,5 +464,5 @@ Proposal 承認者から外されたあとの操作のように、取り直し�
 - 応答の中身を変えるので、実装のあとに `/security-review` を行う。
 
 ## Open Questions / Risks
-- 承認の部分の配置は、実装の前にデザイナーと合わせる。あとから Proposal 承認者の操作が `DecisionPanel` と `OperationDecision` に加わる前提で見てもらう。
+- 承認の部分の配置は、`dev/8.1.x` に取り込む前にデザイナーと合わせる。部品は先に作る（2026-12-26 に決めた）。あとから Proposal 承認者の操作が `DecisionPanel` と `OperationDecision` に加わる前提で見てもらう。
 - 新規作成を承認した Proposal 承認者が、作られたページを閲覧できない場合、詳細ページが「見つからない」に変わることがある（research.md の Risks）。

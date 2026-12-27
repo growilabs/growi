@@ -448,7 +448,8 @@
     "comparing_target": "ターゲット",
     "comparing_revisions": "差分を比較する",
     "compare_latest": "最新と比較",
-    "compare_previous": "1つ前のバージョンと比較"
+    "compare_previous": "1つ前のバージョンと比較",
+    "wrap_long_lines": "長い行を折り返す"
   },
   "modal_rename": {
     "label": {

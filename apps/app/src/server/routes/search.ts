@@ -171,17 +171,65 @@ export const setup = (crowi: Crowi, app) => {
    *                   - type: object
    *                     properties:
    *                       meta:
-   *                         $ref: '#/components/schemas/ElasticsearchResultMeta'
-   *                         description: Elasticsearch metadata
+   *                         description: |
+   *                           Elasticsearch metadata. With `facet=attachments`
+   *                           (attachment search enabled) it is the facet meta.
+   *                         oneOf:
+   *                           - $ref: '#/components/schemas/ElasticsearchResultMeta'
+   *                           - type: object
+   *                             required: [facet, total, hitsCount, primaryResultIncomplete]
+   *                             properties:
+   *                               facet:
+   *                                 type: string
+   *                                 enum: [attachments]
+   *                               total:
+   *                                 type: number
+   *                                 nullable: true
+   *                                 description: Always null for facet=attachments
+   *                               hitsCount:
+   *                                 type: integer
+   *                                 description: Number of items before pages that no longer exist were left out
+   *                                 example: 12
+   *                               primaryResultIncomplete:
+   *                                 type: boolean
+   *                                 description: true only when the attachment search or its permission lookup failed
    *                       totalCount:
    *                         type: integer
    *                         description: total count of pages
    *                         example: 35
    *                       data:
    *                         type: array
+   *                         description: page list; with `facet=attachments`, the parent pages of the hits
    *                         items:
-   *                           $ref: '#/components/schemas/Page'
-   *                         description: page list
+   *                           type: object
+   *                           description: |
+   *                             A page and its search metadata. The same shape for
+   *                             page search and `facet=attachments`.
+   *                           required: [data]
+   *                           properties:
+   *                             data:
+   *                               $ref: '#/components/schemas/Page'
+   *                             meta:
+   *                               type: object
+   *                               properties:
+   *                                 bookmarkCount:
+   *                                   type: integer
+   *                                   description: Omitted for a facet=attachments item whose page does not match the query itself
+   *                                 elasticSearchResult:
+   *                                   type: object
+   *                                   description: Page search snippet; for facet=attachments, present only when the page itself also matches the query
+   *                                   properties:
+   *                                     snippet:
+   *                                       type: string
+   *                                       nullable: true
+   *                                     highlightedPath:
+   *                                       type: string
+   *                                       nullable: true
+   *                                 attachmentHits:
+   *                                   type: array
+   *                                   description: Only with `facet=attachments`
+   *                                   items:
+   *                                     $ref: '#/components/schemas/AttachmentHit'
    *         403:
    *           $ref: '#/components/responses/Forbidden'
    *         500:

@@ -367,6 +367,7 @@ export const CONFIG_KEYS = [
   'env:useOnlyEnvVars:app:attachmentFullTextSearch',
   'env:useOnlyEnvVars:app:siteUrl',
   'env:useOnlyEnvVars:app:fileUploadType',
+  'env:useOnlyEnvVars:app:fileUploadRelayMode',
   'env:useOnlyEnvVars:security:passport-local',
   'env:useOnlyEnvVars:security:passport-saml',
   'env:useOnlyEnvVars:aws',
@@ -1671,6 +1672,10 @@ export const CONFIG_DEFINITIONS = {
     envVarName: 'FILE_UPLOAD_USES_ONLY_ENV_VAR_FOR_FILE_UPLOAD_TYPE',
     defaultValue: false,
   }),
+  'env:useOnlyEnvVars:app:fileUploadRelayMode': defineConfig<boolean>({
+    envVarName: 'FILE_UPLOAD_USES_ONLY_ENV_VARS_FOR_RELAY_MODE',
+    defaultValue: false,
+  }),
   'env:useOnlyEnvVars:security:passport-local': defineConfig<boolean>({
     envVarName: 'LOCAL_STRATEGY_USES_ONLY_ENV_VARS_FOR_SOME_OPTIONS',
     defaultValue: false,
@@ -1860,6 +1865,14 @@ export const ENV_ONLY_GROUPS: EnvOnlyGroup[] = [
     targetKeys: ['app:fileUploadType'],
   },
   {
+    controlKey: 'env:useOnlyEnvVars:app:fileUploadRelayMode',
+    targetKeys: [
+      'aws:referenceFileWithRelayMode',
+      'gcs:referenceFileWithRelayMode',
+      'azure:referenceFileWithRelayMode',
+    ],
+  },
+  {
     controlKey: 'env:useOnlyEnvVars:security:passport-local',
     targetKeys: ['security:passport-local:isEnabled'],
   },
@@ -1880,7 +1893,6 @@ export const ENV_ONLY_GROUPS: EnvOnlyGroup[] = [
       'aws:s3AccessKeyId',
       'aws:s3SecretAccessKey',
       'aws:s3CustomEndpoint',
-      'aws:referenceFileWithRelayMode',
       'aws:lifetimeSecForTemporaryUrl',
       'aws:s3ObjectCannedACL',
     ],
@@ -1891,7 +1903,6 @@ export const ENV_ONLY_GROUPS: EnvOnlyGroup[] = [
       'gcs:apiKeyJsonPath',
       'gcs:bucket',
       'gcs:uploadNamespace',
-      'gcs:referenceFileWithRelayMode',
       'gcs:lifetimeSecForTemporaryUrl',
     ],
   },
@@ -1903,7 +1914,6 @@ export const ENV_ONLY_GROUPS: EnvOnlyGroup[] = [
       'azure:clientSecret',
       'azure:storageAccountName',
       'azure:storageContainerName',
-      'azure:referenceFileWithRelayMode',
       'azure:lifetimeSecForTemporaryUrl',
     ],
   },

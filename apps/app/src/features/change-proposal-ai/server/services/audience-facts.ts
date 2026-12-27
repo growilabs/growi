@@ -2,12 +2,12 @@ import type { IGrantedGroup, Ref } from '@growi/core';
 import { GroupType, getIdStringForRef, PageGrant } from '@growi/core';
 import mongoose from 'mongoose';
 
+import type { ResolvedOperationInput } from '~/features/change-proposal/interfaces';
 import ExternalUserGroup from '~/features/external-user-group/server/models/external-user-group';
 import type { PageDocument, PageModel } from '~/server/models/page';
 import UserGroup from '~/server/models/user-group';
 
 import { type AudienceFacts, isReadPageNarrower } from '../domain';
-import type { ResolvedOperation } from '../models/types';
 import type { ReadEntry } from './read-ledger';
 
 type GrantFields = {
@@ -153,7 +153,7 @@ export const loadInheritedAudience = (path: string): Promise<AudienceFacts> =>
 const unknownAudience: AudienceFacts = { kind: 'unknown', pageId: null };
 
 export const findNarrowerReadsPerTarget = async (args: {
-  readonly targets: readonly ResolvedOperation[];
+  readonly targets: readonly ResolvedOperationInput[];
   readonly reads: readonly ReadEntry[];
   readonly requesterId: string;
 }): Promise<readonly (readonly string[])[]> => {

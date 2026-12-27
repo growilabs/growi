@@ -24,6 +24,7 @@ type RevisioinDiffProps = {
   currentRevision: IRevisionHasId;
   previousRevision: IRevisionHasId;
   revisionDiffOpened: boolean;
+  isWordWrapEnabled: boolean;
   currentPageId: string;
   currentPagePath: string;
   onClose: () => void;
@@ -36,6 +37,7 @@ export const RevisionDiff = (props: RevisioinDiffProps): JSX.Element => {
     currentRevision,
     previousRevision,
     revisionDiffOpened,
+    isWordWrapEnabled,
     currentPageId,
     currentPagePath,
     onClose,
@@ -59,7 +61,7 @@ export const RevisionDiff = (props: RevisioinDiffProps): JSX.Element => {
   const diffView = { __html: diffViewHTML };
 
   return (
-    <div className={moduleClass}>
+    <div className={`${moduleClass} ${isWordWrapEnabled ? 'word-wrap' : ''}`}>
       <div className="container">
         <div className="row mt-2">
           <div className="col px-0 py-2">

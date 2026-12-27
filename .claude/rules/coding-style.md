@@ -29,9 +29,6 @@ Invalid States Unrepresentable, Module Public Surface (one `index.ts` barrel per
 directory, exporting only what external callers need), and class fields that a
 base-class constructor sets (`declare`).
 
-The review conventions (formerly "Reviewing for Design Quality" in this file) are in
-`review.md`.
-
 ## Export Style
 
 **Prefer named exports** over default exports:

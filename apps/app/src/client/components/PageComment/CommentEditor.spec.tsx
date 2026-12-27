@@ -5,7 +5,8 @@
  * passes it (plus a `basicSetup` override that removes the line-number and fold
  * gutters) from `InlineCommentForm`. This file pins the fact that the *normal*
  * comment editor did not opt into either: it must keep its toolbar and its
- * default gutters, so the type change stays invisible here.
+ * default gutters, so the type change stays invisible here. It also pins that
+ * this is the comment editor that opts into the selection bubble.
  */
 
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -128,6 +129,12 @@ describe('CommentEditor', () => {
 
     expect(editorProps.current?.hideToolbar).toBeUndefined();
     expect(editorProps.current?.cmProps).not.toHaveProperty('basicSetup');
+  });
+
+  it('enables the selection bubble on the page-bottom comment editor', () => {
+    renderEditor();
+
+    expect(editorProps.current?.enableSelectionBubble).toBe(true);
   });
 
   describe('onSubmit override', () => {

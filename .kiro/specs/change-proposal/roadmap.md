@@ -69,7 +69,7 @@ GROWI の AI 機能は、今は検索と、読んだページをもとにした�
   - Proposal 承認者: Proposal 承認者の保存・判定・承認と却下・放棄の記録・通知・API は core が持つ（core の要件 15–22）。Proposal 作成者と Proposal 承認者に共通する承認の操作は、詳細ページに `change-proposal-viewer-approval` が置く。Proposal 承認者だけの操作、レビュー待ちの一覧、Proposal を作るときに Proposal 承認者を指定する画面は、受け持つ spec がまだ決まっていない（下の「残っている作業」）。**公開の順序**: これらの画面がそろい、デザイナーが見た目を整え終わるまで、core の設定キー `app:changeProposalReviewersEnabled`（初期値は無効）を有効にしない。無効の間、core は Proposal 承認者の指定と追加を受け付けないので、通知を受け取っても操作できない状態が生まれない。
   - 完了・適用率・`follow-up` (後続) Proposal と `rework` (見直し) Proposal のつながり（`basedOn`）: Proposal のライフサイクルの移り変わり、適用率の数え方、つながりの保存と検査、見る人ごとの絞り込みは core が持つ。後続・見直しの中身と、それを頼むボタンは Proposal を作る入口（ai-agent）が持つ。viewer は core が返したものを表示するだけにする（research.md の決定 7）。
 - **Cross-spec touchpoints**（複数の spec が触るもの）:
-  - `@growi/core` の変更: core がリビジョンの型に項目を足し、ai-agent が置き換えを当てる純関数 `applyStringEdits` を足す。どちらも changeset が要る。
+  - `@growi/core` の変更: core がリビジョンの型に項目を足す。changeset が要る。
   - 既存の `ai-agentic-search` の確かめ直し: ai-agent が `growi-agent.ts` と `post-message.ts` を書き換えるので、`ai-agentic-search` の Revalidation Triggers（`RequestContext` の新しいキー、指示文の構成の変更）に当たる。
   - 共有するファイル: `apiv3/index.js`、`generate-spec-apiv3.sh`、各言語の locale の JSON、`interfaces/activity.ts`、core の router の `index.ts`。
 
@@ -79,12 +79,13 @@ GROWI の AI 機能は、今は検索と、読んだページをもとにした�
 - [x] change-proposal-ai-agent -- GROWI AI Agent から Change Proposal を作る道具、書き込みの守り、チャット画面での承認。Dependencies: change-proposal-core（詳細ページへの部品の登録の 2 タスクだけ change-proposal-viewer にも依存）
 - [x] change-proposal-viewer -- 適用済みの Change Proposal の詳細ページ、ページ履歴と Recent Changes の印、画面からの取り消し。Dependencies: change-proposal-core
 - [ ] change-proposal-viewer-approval -- `change-proposal-viewer` の amend spec。詳細ページで、Proposal 作成者と Proposal 承認者が `pending` (適用待ち) の Change オペレーションの差分を見て承認し、Proposal 作成者がスキップ・破棄・ページごとの通知設定の切り替えをできるようにする。終わったら viewer に戻して消す。Dependencies: change-proposal-core, change-proposal-viewer
+- [ ] change-proposal-mcp -- 外部の AI クライアントが、MCP の道具から Change Proposal を作り、承認・スキップ・破棄する入口。Dependencies: change-proposal-core, remote-mcp-server-route, remote-mcp-server-oauth
 
 ## 残っている作業
 
-いまの状態: core と viewer は実装が終わって master に入っている。ai-agent も実装が終わり、v8.1.0 の開発ブランチ `dev/8.1.x` に入っている（master にはまだ無い）。`change-proposal-viewer-approval` はタスクまで承認済みで、実装はまだ始まっていない。
+いまの状態: core と viewer は実装が終わって master に入っている。ai-agent も実装が終わり、v8.1.0 の開発ブランチ `dev/8.1.x` に入っている（master にはまだ無い）。`change-proposal-viewer-approval` は、土台と操作の部品（タスク 1〜3）を実装し、詳細ページへの組み込みが残っている。v8.1.0 には、Proposal 作成者の承認の画面、Proposal 承認者向けの画面、`change-proposal-mcp` の 3 つを入れる（2026-12-26 に決めた）。
 
-画面の作り方: 足りない画面は開発が順番に実装し、デザイナーは実装済みの画面から順に見た目を整える。ただし詳細ページの承認の部分は、Proposal 作成者の操作に加えて、あとから Proposal 承認者の操作も入るので、配置の大枠だけは実装の前にデザイナーと合わせる。
+画面の作り方: 足りない画面は開発が順番に実装し、デザイナーは実装済みの画面から順に見た目を整える。詳細ページの承認の部分も、デザイナーの答えを待たずに部品を先に作り、置き場所はあとから変えられるようにする。Proposal 作成者の操作に加えて、あとから Proposal 承認者の操作も入る前提で、配置を合わせる。
 
 - **Proposal 承認者向けの画面**: 詳細ページの、Proposal 承認者だけの操作と表示（却下・放棄とコメント、承認・却下・放棄の記録、Proposal 承認者の一覧と追加・削除、Proposal の目的）、レビュー待ちの一覧、Proposal 承認者への通知とレビューの結果の通知の表示（snapshot の `kind` が `review-request` と `review-result` の通知）。viewer の spec には入っていない（viewer の要件 9 が扱う通知は、適用・取り消し・取り消しの依頼の 3 種類だけ）。新しい spec にするか viewer の amend spec にするかは未定。`change-proposal-viewer-approval` のあとに着手する。この画面と、下の Proposal 承認者を指定する画面がそろい、デザイナーが見た目を整え終わるまで、`app:changeProposalReviewersEnabled` を有効にしない（Boundary Strategy の「承認者」）。
   - Proposal 作成者と Proposal 承認者に共通する部分（`pending` (適用待ち) の差分の表示と、ページごと・全体の承認）は、`change-proposal-viewer-approval` が詳細ページに先に入れる。この画面は、Proposal 承認者だけの操作を同じ場所に足す。viewer の OQ-V3（Proposal 作成者が詳細ページから承認できるようにするか）と、Proposal 承認者に `open` (進行中) の Proposal を見せる要件のずれも、`change-proposal-viewer-approval` で扱う。AI チャットのカードのボタンは、その場ですぐ承認できる近道として残す。
@@ -93,7 +94,6 @@ GROWI の AI 機能は、今は検索と、読んだページをもとにした�
 ## Future (brief はまだ作らない)
 
 - **GROWI Vault からの push**: 決まった場所のブランチ（例: `refs/heads/proposals/*`）への push を Change Proposal に変換する。`growi-vault` ファミリー側の sub-spec として作る。前提として、配った commit を push のときまで残す仕組みと、ファイルから元のページとリビジョンをたどる仕組みが要る（`research.md` 参照）。
-- **MCP の入口**（`change-proposal-mcp`）: 外部の AI からの書き込みを Change Proposal として受け付ける。
 - **同じ Change Proposal の再レビュー**: Proposal 承認者の意見を受けて、同じ Change Proposal の Change オペレーションを差し替え、もう一度承認を頼む流れ。Vault からの push と一緒に考える。
 - **Recent Changes を Change Proposal 単位でまとめ直す**: ページの一覧ではなく、出来事の一覧として作り直す必要がある。
 - **見出し単位の承認、元の版が変わった案の自動の合わせ込み、AI が自分から始める作業**。

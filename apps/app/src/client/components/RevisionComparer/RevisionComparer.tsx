@@ -1,4 +1,4 @@
-import { type JSX, useState } from 'react';
+import { type JSX, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import type { IRevisionHasId } from '@growi/core';
 import { pagePathUtils } from '@growi/core/dist/utils';
@@ -9,6 +9,7 @@ import {
   DropdownItem,
   DropdownMenu,
   DropdownToggle,
+  UncontrolledTooltip,
 } from 'reactstrap';
 
 // diff2html is a large library used only for interactive diff viewing.
@@ -22,6 +23,8 @@ const RevisionDiff = dynamic(
 import styles from './RevisionComparer.module.scss';
 
 const { encodeSpaces } = pagePathUtils;
+
+const WORD_WRAP_STORAGE_KEY = 'isRevisionDiffWordWrapEnabled';
 
 const DropdownItemContents = ({ title, contents }) => (
   <>
@@ -57,6 +60,29 @@ export const RevisionComparer = (props: RevisionComparerProps): JSX.Element => {
     setDropdownOpen(!dropdownOpen);
   };
 
+  // Reading or writing localStorage throws when the browser denies storage or the
+  // quota is full; the preference is optional, so the toggle keeps working without it.
+  // Read during the first render: the page history modal is client-only (ssr: false),
+  // so there is no server render to mismatch.
+  const [isWordWrapEnabled, setWordWrapEnabled] = useState(() => {
+    try {
+      return window.localStorage.getItem(WORD_WRAP_STORAGE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const wordWrapButtonRef = useRef<HTMLButtonElement>(null);
+
+  const toggleWordWrap = () => {
+    const isEnabled = !isWordWrapEnabled;
+    setWordWrapEnabled(isEnabled);
+    try {
+      window.localStorage.setItem(WORD_WRAP_STORAGE_KEY, String(isEnabled));
+    } catch {
+      // the choice lasts until the comparer is closed
+    }
+  };
+
   const generateURL = (pathName: string) => {
     const { origin } = window.location;
 
@@ -87,38 +113,54 @@ export const RevisionComparer = (props: RevisionComparerProps): JSX.Element => {
         </h4>
 
         {!isNodiff && (
-          <Dropdown
-            className="grw-copy-dropdown align-self-center ms-auto"
-            isOpen={dropdownOpen}
-            toggle={() => toggleDropdown()}
-          >
-            <DropdownToggle className="btn-copy">
-              <span className="material-symbols-outlined">content_paste</span>
-            </DropdownToggle>
-            <DropdownMenu strategy="fixed" end>
-              {/* Page path URL */}
-              <CopyToClipboard text={generateURL(currentPagePath) ?? ''}>
-                <DropdownItem className="px-3">
-                  <DropdownItemContents
-                    title={t('copy_to_clipboard.Page URL', { ns: 'commons' })}
-                    contents={generateURL(currentPagePath)}
-                  />
-                </DropdownItem>
-              </CopyToClipboard>
-              {/* Permanent Link URL */}
-              <CopyToClipboard text={generateURL(currentPageId) ?? ''}>
-                <DropdownItem className="px-3">
-                  <DropdownItemContents
-                    title={t('copy_to_clipboard.Permanent link', {
-                      ns: 'commons',
-                    })}
-                    contents={generateURL(currentPageId)}
-                  />
-                </DropdownItem>
-              </CopyToClipboard>
-              <DropdownItem divider className="my-0"></DropdownItem>
-            </DropdownMenu>
-          </Dropdown>
+          <>
+            <button
+              ref={wordWrapButtonRef}
+              type="button"
+              className={`btn btn-word-wrap align-self-center ms-auto ${isWordWrapEnabled ? 'active' : ''}`}
+              aria-pressed={isWordWrapEnabled}
+              aria-label={t('page_history.wrap_long_lines')}
+              onClick={toggleWordWrap}
+            >
+              <span className="material-symbols-outlined">wrap_text</span>
+            </button>
+            <UncontrolledTooltip target={wordWrapButtonRef} fade={false}>
+              {t('page_history.wrap_long_lines')}
+            </UncontrolledTooltip>
+
+            <Dropdown
+              className="grw-copy-dropdown align-self-center"
+              isOpen={dropdownOpen}
+              toggle={() => toggleDropdown()}
+            >
+              <DropdownToggle className="btn-copy">
+                <span className="material-symbols-outlined">content_paste</span>
+              </DropdownToggle>
+              <DropdownMenu strategy="fixed" end>
+                {/* Page path URL */}
+                <CopyToClipboard text={generateURL(currentPagePath) ?? ''}>
+                  <DropdownItem className="px-3">
+                    <DropdownItemContents
+                      title={t('copy_to_clipboard.Page URL', { ns: 'commons' })}
+                      contents={generateURL(currentPagePath)}
+                    />
+                  </DropdownItem>
+                </CopyToClipboard>
+                {/* Permanent Link URL */}
+                <CopyToClipboard text={generateURL(currentPageId) ?? ''}>
+                  <DropdownItem className="px-3">
+                    <DropdownItemContents
+                      title={t('copy_to_clipboard.Permanent link', {
+                        ns: 'commons',
+                      })}
+                      contents={generateURL(currentPageId)}
+                    />
+                  </DropdownItem>
+                </CopyToClipboard>
+                <DropdownItem divider className="my-0"></DropdownItem>
+              </DropdownMenu>
+            </Dropdown>
+          </>
         )}
       </div>
 
@@ -128,6 +170,7 @@ export const RevisionComparer = (props: RevisionComparerProps): JSX.Element => {
         ) : (
           <RevisionDiff
             revisionDiffOpened
+            isWordWrapEnabled={isWordWrapEnabled}
             previousRevision={sourceRevision}
             currentRevision={targetRevision}
             currentPageId={currentPageId}
