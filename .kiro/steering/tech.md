@@ -6,7 +6,7 @@ The tech-stack overview lives in `AGENTS.md` / `apps/app/AGENTS.md` (auto-loaded
 
 ### Module System (native ESM)
 
-Native ESM is the baseline of GROWI v8 (the version now on the mainline): the workspace root, `apps/app`, and the 17 shared `@growi/*` packages under `packages/*` all declare `"type": "module"`. `apps/app`'s Express server emits native ESM under `dist/`, and **the runtime path contains no `ts-node` / `tsx`** — TypeScript runs via Node v24's built-in type stripping:
+Native ESM is the baseline of GROWI v8 (the version now on the mainline): the workspace root, `apps/app`, and 16 shared `@growi/*` packages under `packages/*` declare `"type": "module"`. The exceptions are the two orval-generated clients (`pdf-converter-client` and `attachment-text-extractor-client`), which stay CommonJS: orval 7.2.0 emits the import of `src/request.ts` without a file extension, and Node cannot resolve that in ESM. `apps/app`'s Express server emits native ESM under `dist/`, and **the runtime path contains no `ts-node` / `tsx`** — TypeScript runs via Node v24's built-in type stripping:
 
 - **Production**: `node --import ./bin/runtime/env-preload.mjs dist/server/app.js` (`server:ci` adds `--ci` for load-only smoke); `bin/runtime/` holds the self-contained runtime hooks and is the only `bin/` subset shipped in the production tarball
 - **Dev**: `nodemon` → Node v24 native TS + an in-thread resolve-only hook (`apps/app/bin/runtime/dev-esm-resolver.mjs`) that maps `~/`/`^/` aliases and `.js`→`.ts`
