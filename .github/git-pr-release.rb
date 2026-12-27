@@ -1,0 +1,22 @@
+# frozen_string_literal: true
+
+# Runs git-pr-release, leaving out the merged pull requests that the GitHub API
+# answers with 404. Every other error still fails the run.
+# The override below depends on the pinned version's internals.
+gem 'git-pr-release', '2.7.1'
+require 'git/pr/release'
+
+module SkipMissingPullRequests
+  def fetch_merged_pr_numbers_from_git_remote
+    super.reject do |number|
+      client.pull_request(repository, number)
+      false
+    rescue Octokit::NotFound
+      puts "::warning::Skipped pull request ##{number}: the GitHub API returns 404 for it."
+      true
+    end
+  end
+end
+
+Git::Pr::Release::CLI.prepend(SkipMissingPullRequests)
+Git::Pr::Release::CLI.start

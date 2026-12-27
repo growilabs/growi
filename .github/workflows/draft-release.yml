@@ -40,7 +40,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-  # Refs: https://github.com/bakunyo/git-pr-release-action
+  # Refs: https://github.com/x-motemen/git-pr-release
   update-release-pr:
     needs: update-release-draft
 
@@ -66,10 +66,14 @@ jobs:
           BASE_BRANCH=release/${{ github.ref_name == 'master' && 'current' || '$WILDCARD_VERSION' }}
           echo "BASE_BRANCH=$BASE_BRANCH" >> $GITHUB_OUTPUT
 
+      # The version is also pinned in .github/git-pr-release.rb
+      - name: Install git-pr-release
+        run: gem install --user-install --no-document git-pr-release -v 2.7.1
+
       - name: Create/Update Pull Request
-        uses: bakunyo/git-pr-release-action@master
+        run: ruby .github/git-pr-release.rb
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GIT_PR_RELEASE_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GIT_PR_RELEASE_BRANCH_PRODUCTION: ${{ steps.base-branch.outputs.BASE_BRANCH }}
           GIT_PR_RELEASE_BRANCH_STAGING: ${{ github.ref_name }}
           GIT_PR_RELEASE_TEMPLATE: .github/git-pr-release-template.erb
