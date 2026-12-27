@@ -1,15 +1,8 @@
 {
   "name": "@growi/pdf-converter-client",
   "version": "1.0.0",
-  "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
-  "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
-    }
-  },
   "license": "MIT",
   "private": true,
   "scripts": {
@@ -19,7 +12,7 @@
     "build": "pnpm gen:client-code && tsc -p tsconfig.json"
   },
   "dependencies": {
-    "axios": "^1.18.0",
+    "axios": "^1.22.0",
     "tslib": "^2.8.0"
   },
   "devDependencies": {

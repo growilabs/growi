@@ -3,6 +3,9 @@ module.exports = {
     input: './openapi.json',
     output: {
       target: './src/generated/index.ts',
+      override: {
+        mutator: { path: './src/request.ts', name: 'request' },
+      },
     },
   },
 };

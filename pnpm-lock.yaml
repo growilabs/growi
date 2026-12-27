@@ -6,7 +6,7 @@ settings:
 
 overrides:
   '@lykmapipo/common>mime': 3.0.0
-  axios: ~1.18.0
+  axios: ^1.22.0
   '@codemirror/commands': ^6.10.3
   '@babel/core': 7.29.7
   '@lezer/common': ^1.5.2
@@ -440,8 +440,8 @@ importers:
         specifier: ^1.0.3
         version: 1.0.3
       axios:
-        specifier: ~1.18.0
-        version: 1.18.1
+        specifier: ^1.22.0
+        version: 1.23.0
       babel-plugin-superjson-next:
         specifier: ^0.4.2
         version: 0.4.5(next@16.4.6(@babel/core@7.29.7)(@opentelemetry/api@1.9.0)(@playwright/test@1.64.1)(@types/node@24.19.5)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)(sass@1.77.6))(superjson@2.2.2)
@@ -1443,8 +1443,8 @@ importers:
         specifier: '=6.43.0'
         version: 6.43.0(typeorm@0.2.45(mysql2@2.3.3)(redis@3.1.2))
       axios:
-        specifier: ~1.18.0
-        version: 1.18.1
+        specifier: ^1.22.0
+        version: 1.23.0
       body-parser:
         specifier: ^1.20.9
         version: 1.20.9
@@ -1529,8 +1529,8 @@ importers:
   packages/attachment-text-extractor-client:
     dependencies:
       axios:
-        specifier: ~1.18.0
-        version: 1.18.1
+        specifier: ^1.22.0
+        version: 1.23.0
       tslib:
         specifier: ^2.8.0
         version: 2.8.1
@@ -1768,8 +1768,8 @@ importers:
   packages/pdf-converter-client:
     dependencies:
       axios:
-        specifier: ~1.18.0
-        version: 1.18.1
+        specifier: ^1.22.0
+        version: 1.23.0
       tslib:
         specifier: ^2.8.0
         version: 2.8.1
@@ -1904,8 +1904,8 @@ importers:
         specifier: workspace:^
         version: link:../ui
       axios:
-        specifier: ~1.18.0
-        version: 1.18.1
+        specifier: ^1.22.0
+        version: 1.23.0
       express:
         specifier: ^4.20.0
         version: 4.21.0
@@ -2127,8 +2127,8 @@ importers:
         specifier: ^3.0.4
         version: 3.0.4
       axios:
-        specifier: ~1.18.0
-        version: 1.18.1
+        specifier: ^1.22.0
+        version: 1.23.0
       hast-util-sanitize:
         specifier: ^5.0.1
         version: 5.0.1
@@ -2166,8 +2166,8 @@ importers:
         specifier: ^4.0.2
         version: 4.0.3
       axios:
-        specifier: ~1.18.0
-        version: 1.18.1
+        specifier: ^1.22.0
+        version: 1.23.0
       crypto:
         specifier: ^1.0.1
         version: 1.0.1
@@ -7798,8 +7798,8 @@ packages:
     engines: {node: '>= 10.0.0'}
     deprecated: The AWS SDK for JavaScript (v2) has reached end-of-support, and no longer receives updates. Please migrate your code to use AWS SDK for JavaScript (v3). More info https://a.co/cUPnyil
 
-  axios@1.18.1:
-    resolution: {integrity: sha512-3nTvFlvpn9Zu/RkHUqtc7/+al4UpRW5az71ap5zccp6e8RAYEzhMTecX8Dz1wWDYrPpUoB1HAQEGEAEvUr7S9g==}
+  axios@1.23.0:
+    resolution: {integrity: sha512-S/cGPf+AbgUwF3JU0/oGMEcYCKIcO7srHhHN+Y72g1cP/3pk/S0a7jF8plEXjc+d4QxmTshmK3m7tvSYnEYuCQ==}
 
   b4a@1.6.6:
     resolution: {integrity: sha512-5Tk1HLk6b6ctmjIkAcU/Ujv/1WqiDl0F0JdRCR80VsOcUlHcu7pWeWRlOqQLHfDEsVx9YH/aif5AG4ehoCtTmg==}
@@ -13600,10 +13600,6 @@ packages:
   proxy-from-env@1.1.0:
     resolution: {integrity: sha512-D+zkORCbA9f1tdWRK0RaCR3GPv50cMxcrz4X8k5LTSUD1Dkw47mKJEZQNunItRTkWwgtaUSo1RVFRIG9ZXiFYg==}
 
-  proxy-from-env@2.1.0:
-    resolution: {integrity: sha512-cJ+oHTW1VAEa8cJslgmUZrc+sjRKgAKl3Zyse6+PV38hZe/V6Z14TbCuXcan9F9ghlz4QrFr2c92TNF82UkYHA==}
-    engines: {node: '>=10'}
-
   prr@1.0.1:
     resolution: {integrity: sha512-yPw4Sng1gWghHQWj0B3ZggWUm4qVbPwPFcRG8KyxiU7J2OHFSoEHKS+EZ3fv5l1t9CyCiop6l/ZYeWbrgoQejw==}
 
@@ -19234,7 +19230,7 @@ snapshots:
 
   '@keycloak/keycloak-admin-client@18.0.2':
     dependencies:
-      axios: 1.18.1
+      axios: 1.23.0
       camelize-ts: 1.0.9
       keycloak-js: 17.0.1
       lodash: 4.18.1
@@ -21102,7 +21098,7 @@ snapshots:
       '@slack/types': 2.14.0
       '@types/is-stream': 1.1.0
       '@types/node': 24.19.5
-      axios: 1.18.1
+      axios: 1.23.0
       eventemitter3: 3.1.2
       form-data: 2.5.1
       is-electron: 2.2.2
@@ -21119,7 +21115,7 @@ snapshots:
       '@slack/types': 2.14.0
       '@types/node': 24.19.5
       '@types/retry': 0.12.0
-      axios: 1.18.1
+      axios: 1.23.0
       eventemitter3: 5.0.1
       form-data: 4.0.6
       is-electron: 2.2.2
@@ -21135,7 +21131,7 @@ snapshots:
     dependencies:
       '@slack/types': 1.10.0
       '@types/node': 24.19.5
-      axios: 1.18.1
+      axios: 1.23.0
     transitivePeerDependencies:
       - debug
       - supports-color
@@ -22218,7 +22214,7 @@ snapshots:
       '@types/fs-extra': 11.0.4
       '@types/inquirer': 9.0.7
       ajv: 8.18.0
-      axios: 1.18.1
+      axios: 1.23.0
       chalk: 5.6.2
       change-case: 5.4.4
       commander: 12.1.0
@@ -23819,12 +23815,11 @@ snapshots:
       uuid: 3.3.2
       xml2js: 0.4.19
 
-  axios@1.18.1:
+  axios@1.23.0:
     dependencies:
       follow-redirects: 1.16.3(debug@4.4.3)
       form-data: 4.0.6
       https-proxy-agent: 5.0.1
-      proxy-from-env: 2.1.0
     transitivePeerDependencies:
       - debug
       - supports-color
@@ -30223,8 +30218,6 @@ snapshots:
       - supports-color
 
   proxy-from-env@1.1.0: {}
-
-  proxy-from-env@2.1.0: {}
 
   prr@1.0.1:
     optional: true
