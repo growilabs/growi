@@ -179,6 +179,22 @@ describe('setupLoadedConnection', () => {
     });
   });
 
+  it('does not load the document again for those who left without typing', async () => {
+    const finishLoading = holdNextLoading();
+    for (let i = 0; i < 3; i++) {
+      const { ws } = await connectRaw('page-8');
+      ws.close();
+      await once(ws, 'close');
+    }
+
+    finishLoading();
+
+    await vi.waitFor(() => expect(docs.size).toBe(0));
+    await sleep(200);
+    expect(mdb.getYDoc).toHaveBeenCalledTimes(1);
+    expect(docs.size).toBe(0);
+  });
+
   it('answers the sync requests repeated during the loading only once', async () => {
     const finishLoading = holdNextLoading();
     const { ws, received } = await connectRaw('page-7');

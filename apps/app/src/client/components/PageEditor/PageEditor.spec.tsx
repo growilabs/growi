@@ -9,7 +9,6 @@ import { PageEditorSubstance } from './PageEditor';
 type EditorProps = {
   onSave: () => Promise<void>;
   onInitialSyncChange: (hasSynced: boolean) => void;
-  isInputLocked: boolean;
 };
 
 const mocks = vi.hoisted(() => ({
@@ -178,14 +177,12 @@ describe('PageEditor: saving and the initial sync', () => {
     );
   });
 
-  it('refuses input and keeps telling why until the editor has synced', async () => {
-    expect(editor().isInputLocked).toBe(true);
+  it('keeps telling why it cannot be saved until the editor has synced', async () => {
     expect((await screen.findByRole('status')).textContent).toBe(
       'page_edit.waiting_for_first_sync',
     );
 
     setHasSynced(true);
-    expect(editor().isInputLocked).toBe(false);
     expect(screen.queryByRole('status')).toBeNull();
   });
 
@@ -194,12 +191,10 @@ describe('PageEditor: saving and the initial sync', () => {
 
     mocks.pageId = undefined;
     rerender(ui());
-    expect(editor().isInputLocked).toBe(false);
     expect(screen.queryByRole('status')).toBeNull();
 
     mocks.pageId = 'created-page-id';
     rerender(ui());
-    expect(editor().isInputLocked).toBe(true);
     expect(await screen.findByRole('status')).toBeTruthy();
   });
 });

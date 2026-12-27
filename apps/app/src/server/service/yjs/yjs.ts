@@ -104,7 +104,12 @@ class YjsService implements IYjsService {
           wss.emit('connection', ws, result.request);
           this.openConnections.set(ws, { pageId: result.pageId });
           ws.once('close', () => this.openConnections.delete(ws));
-          setupLoadedConnection(ws, result.request, result.pageId);
+          setupLoadedConnection(ws, result.request, result.pageId).then(
+            (isLoaded) => {
+              // no one can edit through it, though it stays open for a while
+              if (!isLoaded) this.openConnections.delete(ws);
+            },
+          );
         });
       } catch (err) {
         guard.restore();

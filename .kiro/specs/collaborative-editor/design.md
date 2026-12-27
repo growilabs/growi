@@ -219,8 +219,8 @@ interface YWebsocketPersistence {
 - Ordering within `bindState` is guaranteed (persistence load → sync → awareness registration)
 - The load is exposed as `ydoc.whenInitialized`. `setupLoadedConnection` calls `setupWSConnection` only after it resolves, because y-websocket otherwise answers a sync request with the still empty document, and the client would take that for the page body
 - While loading, `setupLoadedConnection` sends an empty awareness message periodically, or the client would give up after 30 seconds and restart the load forever
-- The messages which arrive while loading are kept and handled afterwards. If the client has left by then, what it typed is still applied, so that it stays in the draft; its awareness is not
-- `getConnectionCount` counts the connections from the moment they open, so a user whose document is still loading counts as editing
+- The messages which arrive while loading are kept and handled afterwards. If the client has left by then, the updates it sent are still applied, so that they stay in the draft; its awareness is not. An update which builds on others that never arrived (typed while offline) cannot be applied
+- `getConnectionCount` counts the connections from the moment they open, so a user whose document is still loading counts as editing. A connection whose document failed to load does not count
 
 ### AwarenessBridge
 
@@ -242,7 +242,7 @@ interface YWebsocketPersistence {
 - Options: `connect: true`, `resyncInterval: 3000`
 - Awareness API: `provider.awareness.setLocalStateField`, `.on('update', ...)`
 - All side effects (provider creation, awareness setup) must be outside React state updaters to avoid render-phase violations
-- Until the current connection has completed its first sync (`onInitialSyncChange`), the editor holds nothing or an outdated copy. It does not accept input, the page cannot be saved, and an alert tells why. The user can still select and copy the text. A path without a page has no connection, so none of this applies there. A drop after the first sync does not block editing or saving
+- Until the current connection has completed its first sync (`onInitialSyncChange`), the editor holds nothing or an outdated copy. It is not bound to the Y.Doc yet and refuses every change (`EditorState.changeFilter`) other than `initDoc`, because `readOnly` alone leaves it to each command to comply. The page cannot be saved, and an alert tells why. The user can still select and copy the text. A path without a page has no connection, so none of this applies there. A drop after the first sync does not block editing or saving
 
 > **Note**: Client-side awareness display (EditingUserList stability, rich cursor rendering) is designed in the [`collaborative-editor-awareness`](../collaborative-editor-awareness/) spec.
 

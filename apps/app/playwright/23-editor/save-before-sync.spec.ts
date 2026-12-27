@@ -29,9 +29,11 @@ test('The page can be neither edited nor saved until the editor has synced', asy
   await expect(saveButton).toBeDisabled();
 
   await editor.click();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('ControlOrMeta+b');
   await page.keyboard.type('typed too early');
   await page.keyboard.press('ControlOrMeta+s');
-  await expect(editor).not.toContainText('typed too early');
+  await expect(editor).toHaveText('');
 
   isReachable = true;
   await expect(saveButton).toBeEnabled();

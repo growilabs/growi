@@ -209,6 +209,7 @@ describe('YjsService', () => {
 
   describe('getConnectionCount()', () => {
     let finishLoading = () => {};
+    let failLoading = () => {};
     const clients: WebSocket[] = [];
 
     const connect = async (pageId: string) => {
@@ -220,8 +221,9 @@ describe('YjsService', () => {
     };
 
     beforeEach(async () => {
-      const whenInitialized = new Promise<void>((resolve) => {
+      const whenInitialized = new Promise<void>((resolve, reject) => {
         finishLoading = resolve;
+        failLoading = () => reject(new Error('database is down'));
       });
       vi.mocked(getYDoc).mockImplementation((pageId) => {
         const existing = docs.get(pageId);
@@ -267,6 +269,20 @@ describe('YjsService', () => {
       client2.close();
       await vi.waitFor(() => expect(count()).toBe(0));
       expect(getYjsService().getConnectionCount(otherPageId)).toBe(1);
+    });
+
+    it('does not count a connection whose document failed to load', async () => {
+      const pageId = new ObjectId().toString();
+      const client = await connect(pageId);
+      expect(getYjsService().getConnectionCount(pageId)).toBe(1);
+
+      failLoading();
+
+      await vi.waitFor(() =>
+        expect(getYjsService().getConnectionCount(pageId)).toBe(0),
+      );
+      // it is closed later, so that the client does not retry at once
+      expect(client.readyState).toBe(WebSocket.OPEN);
     });
   });
 });

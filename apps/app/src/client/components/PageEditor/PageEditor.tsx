@@ -135,8 +135,6 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
   const setScrollToRemoteCursor = useSetScrollToRemoteCursor();
   const isWaitingForFirstSync = useIsWaitingForFirstSync();
   const setHasSyncedYdoc = useSetHasSyncedYdoc();
-  const isInputLocked =
-    editorMode === EditorMode.Editor && isWaitingForFirstSync;
   const onConflict = useConflictResolver();
   const reservedNextCaretLine = useReservedNextCaretLineValue();
   const setReservedNextCaretLine = useSetReservedNextCaretLine();
@@ -474,7 +472,9 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
     <>
       <div className={`flex-expand-horiz ${props.visibility ? '' : 'd-none'}`}>
         <div className="page-editor-editor-container flex-expand-vert border-end">
-          {isInputLocked && <InitialSyncAlert />}
+          {editorMode === EditorMode.Editor && isWaitingForFirstSync && (
+            <InitialSyncAlert />
+          )}
           <CodeMirrorEditorMain
             enableCollaboration={editorMode === EditorMode.Editor}
             onSave={saveWithShortcut}
@@ -487,7 +487,6 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
             editorSettings={editorSettings}
             onEditorsUpdated={setEditingClients}
             onInitialSyncChange={setHasSyncedYdoc}
-            isInputLocked={isInputLocked}
             onScrollToRemoteCursorReady={setScrollToRemoteCursor}
             cmProps={cmProps}
           />

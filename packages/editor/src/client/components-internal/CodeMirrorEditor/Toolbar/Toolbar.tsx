@@ -17,10 +17,11 @@ type Props = {
   editorKey: string | GlobalCodeMirrorEditorKey;
   acceptedUploadFileType: AcceptedUploadFileType;
   onUpload?: (files: File[]) => void;
+  isInputLocked: boolean;
 };
 
 export const Toolbar = memo((props: Props): JSX.Element => {
-  const { editorKey, acceptedUploadFileType, onUpload } = props;
+  const { editorKey, acceptedUploadFileType, onUpload, isInputLocked } = props;
   const simpleBarRef = useRef<SimpleBar>(null);
 
   const onTextFormatToolsCollapseChange = useCallback(() => {
@@ -34,11 +35,13 @@ export const Toolbar = memo((props: Props): JSX.Element => {
       <div
         className={`d-flex gap-2 py-1 px-2 px-md-3 border-top ${styles['codemirror-editor-toolbar']} align-items-center`}
       >
-        <AttachmentsDropup
-          editorKey={editorKey}
-          onUpload={onUpload}
-          acceptedUploadFileType={acceptedUploadFileType}
-        />
+        <fieldset disabled={isInputLocked}>
+          <AttachmentsDropup
+            editorKey={editorKey}
+            onUpload={onUpload}
+            acceptedUploadFileType={acceptedUploadFileType}
+          />
+        </fieldset>
         <div className="flex-grow-1">
           <SimpleBar
             ref={simpleBarRef}
@@ -46,16 +49,18 @@ export const Toolbar = memo((props: Props): JSX.Element => {
             style={{ overflowY: 'hidden' }}
           >
             <div className="d-flex gap-2">
-              <TextFormatTools
-                editorKey={editorKey}
-                onTextFormatToolsCollapseChange={
-                  onTextFormatToolsCollapseChange
-                }
-              />
-              <EmojiButton editorKey={editorKey} />
-              <TableButton editorKey={editorKey} />
-              <DiagramButton editorKey={editorKey} />
-              <TemplateButton editorKey={editorKey} />
+              <fieldset disabled={isInputLocked} className="d-flex gap-2">
+                <TextFormatTools
+                  editorKey={editorKey}
+                  onTextFormatToolsCollapseChange={
+                    onTextFormatToolsCollapseChange
+                  }
+                />
+                <EmojiButton editorKey={editorKey} />
+                <TableButton editorKey={editorKey} />
+                <DiagramButton editorKey={editorKey} />
+                <TemplateButton editorKey={editorKey} />
+              </fieldset>
               <EditorGuideButton />
             </div>
           </SimpleBar>

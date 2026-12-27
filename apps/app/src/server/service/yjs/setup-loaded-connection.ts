@@ -19,16 +19,21 @@ const isSyncMessage = (message: ArrayBuffer): boolean =>
   new Uint8Array(message)[0] === 0;
 const isSyncRequest = (message: ArrayBuffer): boolean =>
   isSyncMessage(message) && new Uint8Array(message)[1] === 0;
+/** What the user typed */
+const isUpdate = (message: ArrayBuffer): boolean =>
+  isSyncMessage(message) && !isSyncRequest(message);
 
 /**
  * Attach a connection to its document once the document has been loaded.
  * See "Document Manager" in the collaborative-editor design.md for why.
+ *
+ * @returns false if the document could not be loaded, true otherwise
  */
 export const setupLoadedConnection = async (
   ws: WebSocket,
   request: IncomingMessage,
   docName: string,
-): Promise<void> => {
+): Promise<boolean> => {
   // the client starts syncing as soon as the socket opens: keep its messages
   let received: ArrayBuffer[] = [];
   const keep = (message: ArrayBuffer) => {
@@ -53,6 +58,8 @@ export const setupLoadedConnection = async (
     if (ws.readyState !== ws.OPEN) await yieldToOthers();
     // the document can be discarded while waiting, when its last connection closes
     while (docs.get(docName) !== doc) {
+      const isLeaving = ws.readyState !== ws.OPEN;
+      if (isLeaving && !received.some(isUpdate)) return true;
       doc = getYDoc(docName);
       await doc.whenInitialized;
     }
@@ -69,7 +76,7 @@ export const setupLoadedConnection = async (
       LOAD_FAILURE_CLOSE_DELAY_MS,
     );
     ws.once('close', () => clearTimeout(closing));
-    return;
+    return false;
   } finally {
     clearInterval(keepAlive);
   }
@@ -81,16 +88,15 @@ export const setupLoadedConnection = async (
     for (const message of received) {
       ws.emit('message', message);
     }
-    return;
+    return true;
   }
 
   // Closed while waiting. Keep what the user typed, but not the awareness, which
   // would show someone who has left. Then emit 'close' again so that y-websocket
   // releases the connection.
-  for (const message of received) {
-    if (isSyncMessage(message) && !isSyncRequest(message)) {
-      ws.emit('message', message);
-    }
+  for (const message of received.filter(isUpdate)) {
+    ws.emit('message', message);
   }
   ws.emit('close');
+  return true;
 };

@@ -1,7 +1,7 @@
 import type { DetailedHTMLProps, JSX } from 'react';
 import { forwardRef, useEffect, useMemo, useRef } from 'react';
 import { indentUnit } from '@codemirror/language';
-import { EditorState } from '@codemirror/state';
+import { EditorState, type Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { AcceptedUploadFileType } from '@growi/core';
 import type { ReactCodeMirrorProps } from '@uiw/react-codemirror';
@@ -31,6 +31,14 @@ const moduleClass = style['codemirror-editor'];
 // ref: https://github.com/growilabs/growi/pull/9267
 // ref: https://discuss.codemirror.net/t/issue-with-google-japanese-ime-cursor-position-in-v6/8810/3
 (EditorView as unknown as { EDIT_CONTEXT: boolean }).EDIT_CONTEXT = false;
+
+const INPUT_LOCK: Extension = [
+  // `readOnly` only asks each command not to change the text, and not every
+  // command complies
+  EditorState.changeFilter.of(() => false),
+  // Not `EditorView.editable`, which would take the focus and the key bindings away
+  EditorState.readOnly.of(true),
+];
 
 const CodeMirrorEditorContainer = forwardRef<
   HTMLDivElement,
@@ -79,18 +87,15 @@ export const CodeMirrorEditor = (props: Props): JSX.Element => {
     isInputLocked = false,
 
     cmProps,
-    acceptedUploadFileType:
-      _acceptedUploadFileType = AcceptedUploadFileType.NONE,
+    acceptedUploadFileType = AcceptedUploadFileType.NONE,
     indentSize,
     editorSettings,
     onSave,
-    onUpload,
+    onUpload: _onUpload,
     onScroll,
   } = props;
 
-  const acceptedUploadFileType = isInputLocked
-    ? AcceptedUploadFileType.NONE
-    : _acceptedUploadFileType;
+  const onUpload = isInputLocked ? undefined : _onUpload;
 
   const containerRef = useRef(null);
 
@@ -119,8 +124,7 @@ export const CodeMirrorEditor = (props: Props): JSX.Element => {
     if (!isInputLocked) {
       return;
     }
-    // Not `EditorView.editable`, which would take the focus and the key bindings away
-    return codeMirrorEditor?.appendExtensions?.(EditorState.readOnly.of(true));
+    return codeMirrorEditor?.appendExtensions?.([INPUT_LOCK]);
   }, [codeMirrorEditor, isInputLocked]);
 
   const pasteMode = editorSettings?.pasteMode;
@@ -130,11 +134,7 @@ export const CodeMirrorEditor = (props: Props): JSX.Element => {
 
       const editor = codeMirrorEditor?.view;
 
-      if (
-        editor == null ||
-        editor.state.readOnly ||
-        event.clipboardData == null
-      ) {
+      if (editor == null || event.clipboardData == null) {
         return;
       }
 
@@ -263,17 +263,16 @@ export const CodeMirrorEditor = (props: Props): JSX.Element => {
         className={`dropzone  ${fileUploadState} flex-expand-vert`}
       >
         <input {...getInputProps()} />
-        <FileDropzoneOverlay isEnabled={isDragActive} />
+        <FileDropzoneOverlay isEnabled={isDragActive && !isInputLocked} />
         <CodeMirrorEditorContainer ref={containerRef} />
       </div>
       {!hideToolbar && (
-        <fieldset disabled={isInputLocked}>
-          <Toolbar
-            editorKey={editorKey}
-            acceptedUploadFileType={acceptedUploadFileType}
-            onUpload={onUpload}
-          />
-        </fieldset>
+        <Toolbar
+          editorKey={editorKey}
+          acceptedUploadFileType={acceptedUploadFileType}
+          onUpload={onUpload}
+          isInputLocked={isInputLocked}
+        />
       )}
     </div>
   );

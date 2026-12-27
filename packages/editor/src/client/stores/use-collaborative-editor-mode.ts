@@ -27,8 +27,9 @@ type Configuration = {
   pageId?: string;
   reviewMode?: boolean;
   /**
-   * Reports whether the current connection has completed its first sync. It
-   * stays true when that connection drops later. Must be a stable function.
+   * Reports whether the editor holds the document of a connection which has
+   * completed its first sync. It stays true when that connection drops later.
+   * Must be a stable function.
    */
   onInitialSyncChange?: (hasSynced: boolean) => void;
   onEditorsUpdated?: (clientList: EditingClient[]) => void;
@@ -91,7 +92,7 @@ export const useCollaborativeEditorMode = (
   isEnabled: boolean,
   codeMirrorEditor?: UseCodeMirrorEditor,
   configuration?: Configuration,
-): void => {
+): { isWaitingForFirstSync: boolean } => {
   const {
     user,
     pageId,
@@ -111,7 +112,11 @@ export const useCollaborativeEditorMode = (
       useSecondary: reviewMode,
     }) ?? {};
 
-  const [provider, setProvider] = useState<WebsocketProvider>();
+  // Set once the connection has completed its first sync
+  const [syncedProvider, setSyncedProvider] = useState<WebsocketProvider>();
+  // It is still the one of the previous page right after moving to another
+  const provider =
+    syncedProvider?.doc === primaryDoc ? syncedProvider : undefined;
 
   // reset editors
   useEffect(() => {
@@ -122,7 +127,6 @@ export const useCollaborativeEditorMode = (
   // Setup provider
   useEffect(() => {
     if (!isEnabled || pageId == null || primaryDoc == null) {
-      setProvider(undefined);
       return;
     }
 
@@ -157,7 +161,7 @@ export const useCollaborativeEditorMode = (
 
     const providerSyncHandler = (isSync: boolean) => {
       if (!isSync) return;
-      onInitialSyncChange?.(true);
+      setSyncedProvider(_provider);
       emitEditorList();
     };
 
@@ -173,61 +177,55 @@ export const useCollaborativeEditorMode = (
 
     awareness.on('update', updateAwarenessHandler);
 
-    setProvider(_provider);
-
     return () => {
+      setSyncedProvider(undefined);
       _provider.awareness.setLocalState(null);
       _provider.awareness.off('update', updateAwarenessHandler);
       _provider.off('sync', providerSyncHandler);
       _provider.disconnect();
       _provider.destroy();
-      onInitialSyncChange?.(false);
     };
-  }, [
-    isEnabled,
-    primaryDoc,
-    onEditorsUpdated,
-    onInitialSyncChange,
-    pageId,
-    user,
-  ]);
+  }, [isEnabled, primaryDoc, onEditorsUpdated, pageId, user]);
 
   // Setup Ydoc Extensions
   useEffect(() => {
-    if (
-      !isEnabled ||
-      !primaryDoc ||
-      !activeDoc ||
-      !provider ||
-      !codeMirrorEditor
-    ) {
+    if (!isEnabled || !activeDoc || !codeMirrorEditor) {
       return;
     }
 
     const activeText = activeDoc.getText('codemirror');
 
-    const undoManager = new Y.UndoManager(activeText);
-
     // initialize document with activeDoc text
     codeMirrorEditor.initDoc(activeText.toString());
 
-    const extensions = [
-      keymap.of(yUndoManagerKeymap),
-      yCollab(activeText, null, { undoManager }),
-      yRichCursors(provider.awareness, { onClickIndicator: scrollCallbackRef }),
-    ];
+    // Until the first sync the text is only shown: it is what an earlier visit
+    // left, and an edit based on it must not reach the document
+    const extensions =
+      provider == null
+        ? []
+        : [
+            keymap.of(yUndoManagerKeymap),
+            yCollab(activeText, null, {
+              undoManager: new Y.UndoManager(activeText),
+            }),
+            yRichCursors(provider.awareness, {
+              onClickIndicator: scrollCallbackRef,
+            }),
+          ];
 
     const cleanupFunctions = extensions.map((ext) =>
       codeMirrorEditor.appendExtensions([ext]),
     );
+    onInitialSyncChange?.(provider != null);
 
     return () => {
+      onInitialSyncChange?.(false);
       cleanupFunctions.forEach((cleanup) => {
         cleanup?.();
       });
       codeMirrorEditor.initDoc('');
     };
-  }, [isEnabled, codeMirrorEditor, provider, primaryDoc, activeDoc]);
+  }, [isEnabled, codeMirrorEditor, provider, activeDoc, onInitialSyncChange]);
 
   // Setup scroll-to-remote-cursor callback
   useEffect(() => {
@@ -261,4 +259,8 @@ export const useCollaborativeEditorMode = (
     codeMirrorEditor,
     onScrollToRemoteCursorReady,
   ]);
+
+  return {
+    isWaitingForFirstSync: isEnabled && pageId != null && provider == null,
+  };
 };

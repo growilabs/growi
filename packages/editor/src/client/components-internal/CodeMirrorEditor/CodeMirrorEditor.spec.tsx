@@ -18,6 +18,7 @@ import {
   vi,
 } from 'vitest';
 
+import type { UseCodeMirrorEditor } from '../../services/index.js';
 import { useCodeMirrorEditorIsolated } from '../../stores/codemirror-editor.js';
 import { CodeMirrorEditor } from './CodeMirrorEditor.js';
 
@@ -49,9 +50,9 @@ describe('CodeMirrorEditor: isInputLocked', () => {
   const setup = async (isInputLocked: boolean) => {
     const editorKey = `input-lock-spec-${keySeq++}`;
     const onUpload = vi.fn();
-    let view: EditorView | undefined;
+    let codeMirrorEditor: UseCodeMirrorEditor | undefined;
     const Probe = (): null => {
-      view = useCodeMirrorEditorIsolated(editorKey).data?.view;
+      codeMirrorEditor = useCodeMirrorEditorIsolated(editorKey).data;
       return null;
     };
     const ui = (isLocked: boolean) => (
@@ -66,8 +67,9 @@ describe('CodeMirrorEditor: isInputLocked', () => {
       </>
     );
     const { container, rerender } = render(ui(isInputLocked));
-    await waitFor(() => expect(view).toBeDefined());
-    const content = (view as EditorView).contentDOM;
+    await waitFor(() => expect(codeMirrorEditor?.view).toBeDefined());
+    const content = (codeMirrorEditor?.view as EditorView).contentDOM;
+    act(() => codeMirrorEditor?.initDoc('body'));
 
     const paste = (data: { text?: string; files?: File[] }) =>
       act(() => {
@@ -80,48 +82,82 @@ describe('CodeMirrorEditor: isInputLocked', () => {
         });
       });
 
+    /** Drag a file over the text and drop it there */
+    const dropFile = async () => {
+      const files = [new File([''], 'a.png', { type: 'image/png' })];
+      const dataTransfer = { files, types: ['Files'] };
+      await act(async () => {
+        fireEvent.dragEnter(content, { dataTransfer });
+      });
+      const isOverlayShown = container.querySelector('.overlay') != null;
+      await act(async () => {
+        fireEvent.drop(content, { dataTransfer });
+      });
+      return { isOverlayShown };
+    };
+
+    const isToolbarButtonDisabled = (icon: string) =>
+      [...container.querySelectorAll('.btn-toolbar-button')]
+        .find((button) => button.textContent === icon)
+        ?.matches(':disabled');
+
     return {
       content,
       paste,
+      dropFile,
       onUpload,
-      text: () => view?.state.doc.toString(),
-      toolbarButtons: () => [
-        ...container.querySelectorAll('.btn-toolbar-button'),
-      ],
+      press: (key: object) => act(() => fireEvent.keyDown(content, key)),
+      text: () => codeMirrorEditor?.view?.state.doc.toString(),
+      isToolbarButtonDisabled,
       unlock: () => rerender(ui(false)),
     };
   };
 
-  it('refuses typing, pasting, uploading and the toolbar, but keeps the focus', async () => {
+  it.each([
+    ['Enter', { key: 'Enter', keyCode: 13 }],
+    ['Ctrl+B', { key: 'b', keyCode: 66, ctrlKey: true }],
+  ])('leaves the text as it is when %s is pressed', async (_name, key) => {
+    const editor = await setup(true);
+
+    editor.press(key);
+    expect(editor.text()).toBe('body');
+
+    editor.unlock();
+    editor.press(key);
+    expect(editor.text()).not.toBe('body');
+  });
+
+  it('refuses pasting, uploading and the toolbar, but keeps the focus', async () => {
     const editor = await setup(true);
     editor.content.focus();
 
     editor.paste({ text: 'pasted' });
     editor.paste({ files: [new File([''], 'a.png')] });
+    const { isOverlayShown } = await editor.dropFile();
 
-    expect(editor.text()).toBe('');
+    expect(editor.text()).toBe('body');
     expect(editor.onUpload).not.toHaveBeenCalled();
-    // typing is up to CodeMirror, which announces it like this
+    // it would say that uploading is disabled, or that the file is accepted
+    expect(isOverlayShown).toBe(false);
     expect(editor.content.getAttribute('aria-readonly')).toBe('true');
     expect(document.activeElement).toBe(editor.content);
-    expect(editor.toolbarButtons()).not.toHaveLength(0);
-    for (const button of editor.toolbarButtons()) {
-      expect(button.matches(':disabled')).toBe(true);
-    }
+    expect(editor.isToolbarButtonDisabled('emoji_emotions')).toBe(true);
+    // does not change the text
+    expect(editor.isToolbarButtonDisabled('editor_guide')).toBe(false);
   });
 
   it('accepts all of them once unlocked', async () => {
     const editor = await setup(true);
 
     editor.unlock();
-    editor.paste({ text: 'pasted' });
+    editor.paste({ text: 'pasted ' });
     editor.paste({ files: [new File([''], 'a.png')] });
+    const { isOverlayShown } = await editor.dropFile();
 
-    expect(editor.text()).toBe('pasted');
-    expect(editor.onUpload).toHaveBeenCalledOnce();
+    expect(editor.text()).toBe('pasted body');
+    expect(editor.onUpload).toHaveBeenCalledTimes(2);
+    expect(isOverlayShown).toBe(true);
     expect(editor.content.getAttribute('aria-readonly')).toBeNull();
-    for (const button of editor.toolbarButtons()) {
-      expect(button.matches(':disabled')).toBe(false);
-    }
+    expect(editor.isToolbarButtonDisabled('emoji_emotions')).toBe(false);
   });
 });
