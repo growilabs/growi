@@ -1,5 +1,11 @@
 # @growi/pdf-converter
 
+## 1.2.2
+
+### Patch Changes
+
+- [#12647](https://github.com/growilabs/growi/pull/12647) [`5fa324e`](https://github.com/growilabs/growi/commit/5fa324e69c24f6131d6407bd48a0c8c1d93c2cea) Thanks [@yuki-takei](https://github.com/yuki-takei)! - Fix the server failing to start with `ERR_MODULE_NOT_FOUND` in 1.2.1. A failed startup now also exits with a non-zero status.
+
 ## 1.2.1
 
 ### Patch Changes
