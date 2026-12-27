@@ -1,0 +1,87 @@
+import type { JSX } from 'react';
+import { useTranslation } from 'next-i18next';
+
+import type { OperationView } from '../../../interfaces';
+import type { DecisionRole, OperationDecisionState } from '../domain';
+import type { ProposalDecision } from '../stores/use-proposal-decision';
+import { SymbolIcon } from './SymbolIcon';
+
+import styles from './OperationDecision.module.scss';
+
+type OperationDecisionProps = {
+  readonly operation: OperationView;
+  readonly state: OperationDecisionState;
+  readonly role: DecisionRole;
+  readonly approvesSamePage: boolean;
+  readonly decision: Pick<ProposalDecision, 'isBusy' | 'approve' | 'skip'>;
+};
+
+const Notice = ({
+  icon,
+  text,
+}: {
+  readonly icon: string;
+  readonly text: string;
+}): JSX.Element => (
+  <p className={styles.notice}>
+    <SymbolIcon name={icon} className={styles['notice-icon']} />
+    {text}
+  </p>
+);
+
+export const OperationDecision = ({
+  operation,
+  state,
+  role,
+  approvesSamePage,
+  decision,
+}: OperationDecisionProps): JSX.Element => {
+  const { t } = useTranslation();
+  const { isBusy, approve, skip } = decision;
+
+  if (state === 'awaiting-apply') {
+    return (
+      <Notice
+        icon="hourglass_top"
+        text={t('change_proposal_viewer.decision.awaiting_apply')}
+      />
+    );
+  }
+
+  return (
+    <div className={styles.decision}>
+      {operation.baseIsLatest === false && (
+        <Notice
+          icon="warning"
+          text={t('change_proposal_viewer.decision.stale_notice')}
+        />
+      )}
+      {approvesSamePage && (
+        <Notice
+          icon="info"
+          text={t('change_proposal_viewer.decision.grouped_notice')}
+        />
+      )}
+      <div className={styles.actions}>
+        <button
+          type="button"
+          className="btn btn-sm btn-primary"
+          disabled={isBusy}
+          onClick={() => approve([operation.key])}
+        >
+          {t('change_proposal_viewer.decision.approve')}
+        </button>
+        {role === 'requester' && (
+          <button
+            type="button"
+            className="btn btn-sm btn-outline-neutral-secondary text-body"
+            disabled={isBusy}
+            onClick={() => skip([operation.key])}
+          >
+            {t('change_proposal_viewer.decision.skip')}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+};

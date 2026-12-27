@@ -1,4 +1,9 @@
-import type { OperationView, ViewerRole } from '../../../interfaces';
+import type {
+  ChangeProposalView,
+  OperationView,
+  PerPageNotificationsView,
+  ViewerRole,
+} from '../../../interfaces';
 
 export type DecisionRole = Exclude<ViewerRole, 'other'>;
 
@@ -53,4 +58,16 @@ export const hasSamePageApprovable = (
   return selectApprovableOperations(operations).some(
     (other) => other.key !== operation.key && pageKeyOf(other) === key,
   );
+};
+
+// null: the setting is only read, or not shown at all.
+export const selectSwitchablePerPageNotifications = (
+  { requesterState }: Pick<ChangeProposalView, 'requesterState'>,
+  role: DecisionRole | null,
+): PerPageNotificationsView | null => {
+  if (role !== 'requester' || requesterState?.lifecycle !== 'open') {
+    return null;
+  }
+  const { perPageNotifications } = requesterState;
+  return perPageNotifications.isEnabledBySettings ? perPageNotifications : null;
 };

@@ -127,13 +127,14 @@ CP/client/
 │   └── proposed-diff.ts                    # Fetch the base body, normalize line endings, build the unified diff
 └── viewer/
     ├── domain/
-    │   └── derive-decision.ts              # Pure rules: the viewer's decision role and each operation's decision state
+    │   └── derive-decision.ts              # Pure rules: the viewer's decision role and each operation's decision state, and whether the switch is offered
     ├── stores/
     │   └── use-proposal-decision.ts        # Runs one action at a time, keeps the last failure, refreshes
     └── components/
         ├── OperationDecision.tsx           # Per-operation approve / skip, notices
         └── detail/
-            ├── DecisionPanel.tsx           # Approve all / discard, the switch, the failure message
+            ├── DecisionPanel.tsx           # Approve all / discard with their confirmations; places the switch and the failure message
+            ├── DecisionFailureMessage.tsx  # The last failure and its reason
             ├── PerPageNotificationsSwitch.tsx
             └── ConfirmOperationsModal.tsx  # Confirmation listing paths, extracted from RevertAllButton
 ```
@@ -283,6 +284,12 @@ declare const hasSamePageApprovable: (
   operation: OperationView,
   operations: readonly OperationView[],
 ) => boolean;
+
+// null: this viewer cannot switch the setting now
+declare const selectSwitchablePerPageNotifications: (
+  proposal: Pick<ChangeProposalView, 'requesterState'>,
+  role: DecisionRole | null,
+) => PerPageNotificationsView | null;
 ```
 
 - ライフサイクルは見ない。`pending` があることが `open` であることを含む（research.md の「`pending` とライフサイクルの関係」）。
@@ -383,7 +390,9 @@ type DecisionPanelProps = {
 - `ChangeProposalDetail` は、`role` が `null` でないときだけ描画する。承認できる Change オペレーションが無く、切り替えも失敗の表示も無ければ、何も出さない。
 - 「すべて適用」の確認は、承認できる Change オペレーションのパスを並べる。「残りを適用せずに閉じる」の確認は、残りを以後適用しないことを書き、同じようにパスを並べる。
 - 失敗の表示は、全体の操作のときも Change オペレーションごとの操作のときも、この部品に `role="alert"` で出す。
-- `PerPageNotificationsSwitch` は、`requesterState` のライフサイクルが `open` で、`isEnabledBySettings` が真のときだけ出す。値は core の値だけを使い、先回りして変えない。
+- 確認のダイアログは、確定したらすぐに閉じてから送る。失敗の表示はページの側に出るので、開いたままだと隠れるためである。
+- 操作中は、押したボタンを区別せず、全体の操作の並びの終わりに処理中の印を出す。
+- `PerPageNotificationsSwitch` は、Proposal 作成者で、`requesterState` のライフサイクルが `open` で、`isEnabledBySettings` が真のときだけ出す（`selectSwitchablePerPageNotifications`）。値は core の値だけを使い、先回りして変えない。
 
 #### OperationDecision
 

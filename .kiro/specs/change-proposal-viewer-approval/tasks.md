@@ -70,8 +70,8 @@
   - _Requirements: 3.7_
   - _Boundary: proposal-actions, useRevertAll, RevertAllButton, locale の JSON_
 
-- [ ] 3. 操作の部品
-- [ ] 3.1 (P) Change オペレーションごとの操作と注意の部品を作る
+- [x] 3. 操作の部品
+- [x] 3.1 (P) Change オペレーションごとの操作と注意の部品を作る
   - 承認できるときは「承認」を、Proposal 作成者にはさらに「スキップ」を出し、押したらすぐにその Change オペレーションだけを送る
   - 元のリビジョンがもう最新でないときの注意と、同じページのほかの変更も一緒に適用される説明を出す
   - 承認済みで適用を待っているときは、操作の代わりに、そのことと、読み直すと結果が分かることを出す
@@ -79,7 +79,7 @@
   - _Depends: 1.3, 2.1, 2.3_
   - _Requirements: 1.3, 2.1, 2.3, 2.4, 2.5, 2.8, 2.9, 2.12_
   - _Boundary: OperationDecision_
-- [ ] 3.2 (P) 全体の操作、通知設定の切り替え、失敗の表示の部品を作る
+- [x] 3.2 (P) 全体の操作、通知設定の切り替え、失敗の表示の部品を作る
   - 承認できる Change オペレーションが 1 つ以上あるとき、「すべて適用」を、Proposal 作成者にはさらに「残りを適用せずに閉じる」を出す。どちらもパスを並べて確かめ、確定するまで送らない
   - 進行中で、管理者の設定が有効なときだけ、Proposal 作成者に切り替えを、これから適用する変更にだけ使われるという説明とともに出す。表示する値は core の値だけにする
   - Change オペレーションごとの操作の失敗も含めて、最後の失敗を理由とともに、読み上げられる形で出す
@@ -144,4 +144,5 @@
 - `apiv3-client` は HTTP の状態を捨てるので、ログイン切れ（本文が JSON でない 403）やプロキシの 502・504 も `no-response` になる。core では操作が済んでいることがあるので、操作の題を付けず、`decision.failure.no_response` だけを出す。
 - `useProposalDecision` と `useRevertAll` は、操作中かどうかと届いた結果を Change Proposal ごとに atom に持つ。同じ部品の中で `proposalId` を変えない前提で、`ChangeProposalDetail` が `key` で守っている。返す関数は描画のたびに新しくなるので、`useEffect` の依存に入れない。部品のテストでは、テストごとに Jotai の `Provider` で包む。
 - 3.2: 確認のダイアログのパスは `operation.page?.path ?? operation.path` で作る。`RevertAllButton` の `toRevertTarget` は移動で移動先のパスを返すので、使い回さない。
+- 4.2: 切り替えを出すかどうかは `selectSwitchablePerPageNotifications` で決める。`ProposalSummaryHeader` の値の表示を隠す条件にも同じ関数を使い、別の条件を書かない。
 - 4.2: 「前の内容があるときは、取り直しに失敗しても表示を残す」は、2.3 の直しの中で先に入れた。4.2 では、操作をつないだ状態で確かめるだけでよい。

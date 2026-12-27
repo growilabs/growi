@@ -2,6 +2,7 @@ import type {
   ApprovalView,
   OperationStatus,
   OperationView,
+  RequesterProposalState,
   ViewerRole,
 } from '../../../interfaces';
 import {
@@ -10,6 +11,7 @@ import {
   deriveOperationDecision,
   hasSamePageApprovable,
   selectApprovableOperations,
+  selectSwitchablePerPageNotifications,
 } from './derive-decision';
 
 const approval: ApprovalView = {
@@ -185,5 +187,49 @@ describe('hasSamePageApprovable', () => {
     const other = operation('b', { page: undefined });
 
     expect(hasSamePageApprovable(target, [target, other])).toBe(false);
+  });
+});
+
+describe('selectSwitchablePerPageNotifications', () => {
+  const setting = { value: false, isEnabledBySettings: true };
+  const open: RequesterProposalState = {
+    lifecycle: 'open',
+    perPageNotifications: setting,
+  };
+
+  it('is the setting for the requester of an open proposal', () => {
+    expect(
+      selectSwitchablePerPageNotifications(
+        { requesterState: open },
+        'requester',
+      ),
+    ).toEqual(setting);
+  });
+
+  it.each<{
+    name: string;
+    requesterState?: RequesterProposalState;
+    role: DecisionRole | null;
+  }>([
+    { name: 'a reviewer', requesterState: open, role: 'reviewer' },
+    { name: 'a viewer who may not act', requesterState: open, role: null },
+    { name: 'a missing requester state', role: 'requester' },
+    {
+      name: 'a proposal that is no longer open',
+      requesterState: { ...open, lifecycle: 'settled' },
+      role: 'requester',
+    },
+    {
+      name: 'a setting turned off by the admin',
+      requesterState: {
+        ...open,
+        perPageNotifications: { value: true, isEnabledBySettings: false },
+      },
+      role: 'requester',
+    },
+  ])('is null for $name', ({ requesterState, role }) => {
+    expect(
+      selectSwitchablePerPageNotifications({ requesterState }, role),
+    ).toBeNull();
   });
 });
