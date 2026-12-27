@@ -1376,7 +1376,7 @@
           "per_page_notifications": "Impossible de modifier le paramètre de notification."
         },
         "reason": {
-          "not_found": "Ce Change Proposal est introuvable.",
+          "not_found": "Ce Change Proposal est introuvable, ou vous n'êtes plus autorisé à agir dessus.",
           "not_open": "Ce Change Proposal n'est plus en cours.",
           "not_allowed": "Vous n'êtes pas autorisé à modifier ce Change Proposal.",
           "unknown": "Une erreur inattendue s'est produite."

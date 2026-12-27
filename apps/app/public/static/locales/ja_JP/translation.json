@@ -1411,7 +1411,7 @@
           "per_page_notifications": "通知設定を変えられませんでした。"
         },
         "reason": {
-          "not_found": "この Change Proposal が見つかりません。",
+          "not_found": "この Change Proposal が見つからないか、操作する権限がありません。",
           "not_open": "この Change Proposal は、もう進行中ではありません。",
           "not_allowed": "この Change Proposal を変更する権限がありません。",
           "unknown": "予期しない誤りが起きました。"

@@ -19,6 +19,7 @@ import { RequesterOnlySection } from '../RequesterOnlySection';
 import { StatePanel } from '../StatePanel';
 import { useFocusFallback } from '../use-focus-fallback';
 import { ChangeProposalNotFound } from './ChangeProposalNotFound';
+import { DecisionFailureMessage } from './DecisionFailureMessage';
 import { DecisionPanel } from './DecisionPanel';
 import { ProposalSummaryHeader } from './ProposalSummaryHeader';
 import { RemainingOperationsList } from './RemainingOperationsList';
@@ -107,8 +108,6 @@ const Detail = ({
   const { operations } = proposal;
   const role = deriveDecisionRole(proposal.viewerRole, { isGuest, isReadOnly });
 
-  // The only place that knows where the decision controls sit: they do not
-  // place themselves, so moving them is a change here and in OperationItem.
   const toOperationDecision = (
     operation: OperationView,
   ): OperationItemProps['decision'] => {
@@ -132,6 +131,11 @@ const Detail = ({
           selectSwitchablePerPageNotifications(proposal, role) == null
         }
       />
+      {/* Not in the panel, which goes away with the role: a refusal may be
+          because the viewer has just been removed from the reviewers. */}
+      {decision.failure != null && (
+        <DecisionFailureMessage failure={decision.failure} />
+      )}
       {role != null && (
         <DecisionPanel proposal={proposal} role={role} decision={decision} />
       )}

@@ -20,6 +20,8 @@ type FocusFallback<T extends HTMLElement> = {
  * Moves the keyboard focus to an element that stays when the control that held
  * it disappears, as a button does once its action has succeeded. Otherwise the
  * browser starts again from the top of the page.
+ * A control must not become `disabled` while it holds the focus: browsers blur
+ * it, which looks the same as the viewer leaving it. See BusyButton.
  */
 export const useFocusFallback = <T extends HTMLElement>(): FocusFallback<T> => {
   const fallbackRef = useRef<T>(null);

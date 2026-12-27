@@ -15,10 +15,7 @@ import type {
   OperationView,
   RequesterProposalState,
 } from '../../../../interfaces';
-import type {
-  DecisionFailure,
-  ProposalDecision,
-} from '../../stores/use-proposal-decision';
+import type { ProposalDecision } from '../../stores/use-proposal-decision';
 import { DecisionPanel } from './DecisionPanel';
 
 vi.mock('next-i18next', () => ({
@@ -103,17 +100,13 @@ const setup = ({
   role = 'requester',
   requesterState = role === 'requester' ? openState : undefined,
   isBusy = false,
-  failure = null,
 }: {
   readonly operations?: readonly OperationView[];
   readonly role?: 'requester' | 'reviewer';
   readonly requesterState?: RequesterProposalState;
   readonly isBusy?: boolean;
-  readonly failure?: DecisionFailure | null;
 } = {}) => {
   const decision = mock<ProposalDecision>({ isBusy });
-  // Assigned as is: a mock would wrap the object.
-  Object.assign(decision, { failure });
   const panelOf = (shown: readonly OperationView[]) => (
     <DecisionPanel
       proposal={createProposal(shown, requesterState)}
@@ -260,12 +253,6 @@ describe('DecisionPanel', () => {
       expect(decision.approve).not.toHaveBeenCalled();
       expect(decision.discard).not.toHaveBeenCalled();
     });
-
-    it('opens even while the failure of an earlier action is shown', async () => {
-      const { user } = setup({ failure: { type: 'no-response' } });
-      await user.click(screen.getByRole('button', { name: open }));
-      expect(await screen.findByRole('dialog')).toBeTruthy();
-    });
   });
 
   describe('per-page notifications', () => {
@@ -322,52 +309,6 @@ describe('DecisionPanel', () => {
     it('is not offered to a reviewer', () => {
       setup({ role: 'reviewer' });
       expect(notificationsSwitch()).toBeNull();
-    });
-  });
-
-  describe('failure', () => {
-    it.each([
-      { reason: 'not-found', key: 'not_found' },
-      { reason: 'not-open', key: 'not_open' },
-      { reason: 'not-allowed', key: 'not_allowed' },
-      { reason: 'unknown', key: 'unknown' },
-    ] as const)('announces a refused decision with its reason ($reason)', ({
-      reason,
-      key,
-    }) => {
-      setup({ failure: { type: 'refused', action: 'decision', reason } });
-      const alert = screen.getByRole('alert');
-      expect(alert.textContent).toContain(`${KEY}.failure.title.decision`);
-      expect(alert.textContent).toContain(`${KEY}.failure.reason.${key}`);
-    });
-
-    it('names the notification setting when that is what was refused', () => {
-      setup({
-        failure: {
-          type: 'refused',
-          action: 'per-page-notifications',
-          reason: 'not-open',
-        },
-      });
-      expect(screen.getByRole('alert').textContent).toContain(
-        `${KEY}.failure.title.per_page_notifications`,
-      );
-    });
-
-    it('does not call an unanswered action failed', () => {
-      setup({ failure: { type: 'no-response' } });
-      const { textContent } = screen.getByRole('alert');
-      expect(textContent).toContain(`${KEY}.failure.no_response`);
-      expect(textContent).not.toContain(`${KEY}.failure.title`);
-    });
-
-    it('stays visible when nothing else is left to show', () => {
-      setup({
-        operations: [applied],
-        role: 'reviewer',
-        failure: { type: 'refused', action: 'decision', reason: 'not-open' },
-      });
-      expect(screen.getByRole('alert')).toBeTruthy();
     });
   });
 

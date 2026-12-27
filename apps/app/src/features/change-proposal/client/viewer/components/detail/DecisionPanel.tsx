@@ -9,9 +9,8 @@ import {
   selectSwitchablePerPageNotifications,
 } from '../../domain';
 import type { ProposalDecision } from '../../stores/use-proposal-decision';
-import { DecisionButton } from '../DecisionButton';
+import { BusyButton } from '../BusyButton';
 import { ConfirmOperationsModal } from './ConfirmOperationsModal';
-import { DecisionFailureMessage } from './DecisionFailureMessage';
 import { PerPageNotificationsSwitch } from './PerPageNotificationsSwitch';
 
 import styles from './DecisionPanel.module.scss';
@@ -19,7 +18,7 @@ import styles from './DecisionPanel.module.scss';
 type DecisionPanelProps = {
   readonly proposal: ChangeProposalView;
   readonly role: DecisionRole;
-  readonly decision: ProposalDecision;
+  readonly decision: Omit<ProposalDecision, 'failure'>;
 };
 
 // None is applied yet, so a move is still at its original path.
@@ -53,13 +52,13 @@ const WholeDecisions = ({
   // the current proposal instead of the moment the button was pressed.
   return (
     <div className={styles.actions}>
-      <DecisionButton
+      <BusyButton
         className="btn-primary"
         isBusy={isBusy}
         onClick={() => setConfirming('approve-all')}
       >
         {t('change_proposal_viewer.decision.approve_all')}
-      </DecisionButton>
+      </BusyButton>
       <ConfirmOperationsModal
         isOpen={confirming === 'approve-all'}
         title={t('change_proposal_viewer.decision.approve_all_confirm.title')}
@@ -77,13 +76,13 @@ const WholeDecisions = ({
       />
       {role === 'requester' && (
         <>
-          <DecisionButton
+          <BusyButton
             className="btn-outline-neutral-secondary text-body"
             isBusy={isBusy}
             onClick={() => setConfirming('discard')}
           >
             {t('change_proposal_viewer.decision.discard')}
-          </DecisionButton>
+          </BusyButton>
           <ConfirmOperationsModal
             isOpen={confirming === 'discard'}
             title={t('change_proposal_viewer.decision.discard_confirm.title')}
@@ -114,15 +113,14 @@ export const DecisionPanel = ({
   const hasApprovable =
     selectApprovableOperations(proposal.operations).length > 0;
   const notifications = selectSwitchablePerPageNotifications(proposal, role);
-  const { isBusy, failure } = decision;
+  const { isBusy } = decision;
 
-  if (!hasApprovable && notifications == null && failure == null) {
+  if (!hasApprovable && notifications == null) {
     return null;
   }
 
   return (
     <div className={styles.panel}>
-      {failure != null && <DecisionFailureMessage failure={failure} />}
       {hasApprovable && (
         <WholeDecisions proposal={proposal} role={role} decision={decision} />
       )}

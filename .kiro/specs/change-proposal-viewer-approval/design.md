@@ -132,10 +132,10 @@ CP/client/
     │   └── use-proposal-decision.ts        # Runs one action at a time, keeps the last failure, refreshes
     └── components/
         ├── OperationDecision.tsx           # Per-operation approve / skip, notices
-        ├── DecisionButton.tsx              # A button that keeps the focus while an action runs
+        ├── BusyButton.tsx              # A button that keeps the focus while an action runs
         ├── use-focus-fallback.ts           # Moves the focus to a heading when the control that held it goes away
         └── detail/
-            ├── DecisionPanel.tsx           # Approve all / discard with their confirmations; places the switch and the failure message
+            ├── DecisionPanel.tsx           # Approve all / discard with their confirmations; places the switch
             ├── DecisionFailureMessage.tsx  # The last failure and its reason
             ├── PerPageNotificationsSwitch.tsx
             └── ConfirmOperationsModal.tsx  # Confirmation listing paths, extracted from RevertAllButton
@@ -231,13 +231,13 @@ sequenceDiagram
 | 3.2 | Recent Changes と印の更新 | useProposalDecision | `refreshAfterPageChange` |
 | 3.3 | 共同編集中で残った場合 | OperationItem, OperationDecision | `reason` の表示と `approvable` |
 | 3.4 | Proposal 承認者の承認で適用されなかった場合 | OperationItem | 取り直した状態と理由 |
-| 3.5 | core が断った場合 | useProposalDecision, DecisionPanel | 理由の文言と取り直し |
+| 3.5 | core が断った場合 | useProposalDecision, ChangeProposalDetail | 理由の文言と取り直し |
 | 3.6 | 応答を受け取れない場合 | useProposalDecision, ChangeProposalDetail | 取り直し。取れなければ表示を残す |
 | 3.7 | 取り消しの応答を受け取れない場合 | useRevertAll, ChangeProposalDetail | `RevertActionResult` の `no-response` |
 | 4.1 | 切り替えの表示 | PerPageNotificationsSwitch, DecisionPanel | `requesterState` |
 | 4.2 | 切り替えと説明 | PerPageNotificationsSwitch, useProposalDecision | `setPerPageNotifications` |
 | 4.3 | 待つ間は押せない | useProposalDecision | `isBusy` |
-| 4.4 | 失敗の表示 | useProposalDecision, DecisionPanel | 理由の文言と取り直し |
+| 4.4 | 失敗の表示 | useProposalDecision, ChangeProposalDetail | 理由の文言と取り直し |
 | 4.5 | 切り替えを出さない場合 | DecisionPanel, ProposalSummaryHeader | `PerPageNotificationsLabel` を続ける |
 | 5.1 | Proposal 作成元で変えない | derive-decision, DecisionPanel, OperationDecision | `entry` を読まない |
 | 5.2 | 宣言の表とは別に出す | ChangeProposalDetail, OperationItem | `REQUESTER_ACTION_SLOTS` を使わない |
@@ -253,7 +253,7 @@ sequenceDiagram
 | derive-decision | domain | 操作を出すかどうかの規則 | 1.5, 1.6, 2.1–2.3, 2.9–2.12, 5.1, 5.3 | interfaces (P0) |
 | proposed-diff | core shared | 変更後の本文から差分を作る | 1.1, 1.2, 1.4 | `diff`, `GET /revisions/:id` (P0) |
 | useProposalDecision | stores | 送信、同時に押せない制御、失敗、取り直し | 2.4–2.8, 3.1, 3.2, 3.5, 3.6, 4.2–4.4 | proposal-actions (P0) |
-| DecisionPanel | components | 全体の操作、切り替え、失敗の表示 | 2.2, 2.3, 2.6, 2.7, 3.5, 4.1, 4.5 | useProposalDecision (P0) |
+| DecisionPanel | components | 全体の操作、切り替え | 2.2, 2.3, 2.6, 2.7, 4.1, 4.5 | useProposalDecision (P0) |
 | OperationDecision | components | Change オペレーションごとの操作と注意 | 1.3, 2.1, 2.3–2.5, 2.9, 2.12 | derive-decision (P0) |
 | core の取得の変更 | server | Proposal 作成者に `baseIsLatest` を返す | 1.3 | 既存の `reviewTargetValuesOf` (P0) |
 
@@ -394,13 +394,13 @@ type DecisionPanelProps = {
 };
 ```
 
-- `ChangeProposalDetail` は、`role` が `null` でないときだけ描画する。承認できる Change オペレーションが無く、切り替えも失敗の表示も無ければ、何も出さない。
+- `ChangeProposalDetail` は、`role` が `null` でないときだけ描画する。承認できる Change オペレーションも切り替えも無ければ、何も出さない。
 - 「すべて適用」の確認は、承認できる Change オペレーションのパスを並べる。「残りを適用せずに閉じる」の確認は、残りを以後適用しないことを書き、`pending` のものすべてのパスを並べる。破棄は、承認済みで適用を待っているものも取りやめるためである。
 - 確認の一覧は、開いたときのものを固定せず、今の表示の内容から毎回作る。どれが対象になるかは、送ったあとに core が決めるためである。
-- 失敗の表示は、全体の操作のときも Change オペレーションごとの操作のときも、この部品に `role="alert"` で出す。
+- 失敗の表示は、全体の操作のときも Change オペレーションごとの操作のときも、`ChangeProposalDetail` がこの部品のすぐ上に `role="alert"` で出す。この部品は `role` が `null` になると消えるが、断られた理由が、Proposal 承認者から外されたことである場合があるためである。
 - 確認のダイアログは、確定したらすぐに閉じてから送る。失敗の表示はページの側に出るので、開いたままだと隠れるためである。
 - 操作中は、押したボタンを区別せず、この部品の右上に処理中の印を出す。
-- 操作中のボタンと切り替えは、`disabled` ではなく `aria-disabled` にし、押しても何もしない（`DecisionButton`）。`disabled` にすると、押した本人のキーボードのフォーカスが失われるためである。
+- 操作中のボタンと切り替えは、`disabled` ではなく `aria-disabled` にし、押しても何もしない（`BusyButton`）。確認のダイアログの 2 つのボタンと「戻せるものを全部戻す」も同じである。`disabled` にすると、押した本人のキーボードのフォーカスが失われるためである。
 - `PerPageNotificationsSwitch` は、Proposal 作成者で、`requesterState` のライフサイクルが `open` で、`isEnabledBySettings` が真のときだけ出す（`selectSwitchablePerPageNotifications`）。値は core の値だけを使い、先回りして変えない。
 
 #### OperationDecision
@@ -424,7 +424,7 @@ type OperationDecisionProps = {
 #### そのほかの部品（summary）
 - `ConfirmOperationsModal`: 題・説明・パスの一覧・確定のボタンの文言と種類・送信中かどうかを受け取る。最初のフォーカスは「キャンセル」に置く。送信中は閉じない。
 - `ProposalSummaryHeader`: 切り替えを出すときは、同じ値の `PerPageNotificationsLabel` を出さない。出すかどうかは `ChangeProposalDetail` が `showsPerPageNotifications` で渡す。
-- `useFocusFallback`: 囲んだ範囲の中でフォーカスを持っていた部品が消えたら、消えない見出しに移す。`OperationItem` はパスの見出しに、`ChangeProposalDetail` は一覧の見出しに移す。
+- `useFocusFallback`: 囲んだ範囲の中でフォーカスを持っていた部品が消えたら、消えない見出しに移す。フォーカスを持つ部品を `disabled` にすると、ブラウザーがフォーカスを外し、見る人が離れたのと区別できなくなるので、`BusyButton` を使う。`OperationItem` はパスの見出しに、`ChangeProposalDetail` は一覧の見出しに移す。
 - `RevertAllButton`: core が断ったときの表示も、応答が無いときの表示も、`ChangeProposalDetail` が出す。取り直したあとに戻せるものが無くなると、この部品は消えるためである。取り消しの結果が出たあとと、応答が無かったあとは、取り直しの結果が「見つからない」でも前の表示を残す。ページを消してから元の Change オペレーションに印を付けるまでの間に、「見つからない」が返ることがあるためである。断られたあとは、core で何も変わっていないので残さない。
 - `RevertRequestModal`: 今の条件に、状態が `APPLIED_AT_LEAST_ONCE_STATUSES` に入る Change オペレーションが 1 つ以上あることを足す（要件 5.6）。
 - `ChangeProposalDetail`: 取得の失敗の表示は、前の内容が無いときだけにする。中身の部品に `key={proposalId}` を付け、別の Change Proposal に移ったら、開いていた確認と入力と結果を捨てる。1 つの Change Proposal のパスを見せて、別の Change Proposal に送らないためである。

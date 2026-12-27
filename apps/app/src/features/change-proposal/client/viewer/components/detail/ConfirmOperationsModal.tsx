@@ -2,6 +2,8 @@ import { type JSX, useId, useRef } from 'react';
 import { useTranslation } from 'next-i18next';
 import { Modal, ModalBody, ModalFooter, ModalHeader } from 'reactstrap';
 
+import { BusyButton } from '../BusyButton';
+
 import styles from './ConfirmOperationsModal.module.scss';
 
 type ConfirmTarget = {
@@ -80,19 +82,17 @@ export const ConfirmOperationsModal = ({
       </ModalBody>
       <ModalFooter>
         {/* Focus starts on the safe choice of this confirmation. */}
-        <button
+        <BusyButton
           ref={cancelButtonRef}
-          type="button"
-          className="btn btn-outline-secondary"
-          disabled={isSending}
+          className="btn-outline-secondary"
+          isBusy={isSending}
           onClick={cancel}
         >
           {t('Cancel')}
-        </button>
-        <button
-          type="button"
-          className={`btn btn-${confirmKind}`}
-          disabled={isSending}
+        </BusyButton>
+        <BusyButton
+          className={`btn-${confirmKind}`}
+          isBusy={isSending}
           onClick={confirm}
         >
           {isSending && (
@@ -102,7 +102,7 @@ export const ConfirmOperationsModal = ({
             />
           )}
           {confirmLabel}
-        </button>
+        </BusyButton>
       </ModalFooter>
     </Modal>
   );

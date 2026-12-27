@@ -159,13 +159,25 @@ describe('ConfirmOperationsModal', () => {
   });
 
   describe('while sending', () => {
-    it('disables both buttons and shows a spinner', () => {
-      setup({ isSending: true });
+    it('takes no press on either button, keeps the focus and shows a spinner', async () => {
+      const { onCancel, onConfirm } = setup({ isSending: true });
+      const user = userEvent.setup();
 
-      expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
-      const confirm = screen.getByRole('button', { name: 'the confirm' });
-      expect(confirm).toBeDisabled();
-      expect(confirm.querySelector('.spinner-border')).not.toBeNull();
+      for (const name of ['Cancel', 'the confirm']) {
+        const target = screen.getByRole('button', { name });
+        target.focus();
+        await user.keyboard('{Enter}');
+        expect(target).toHaveFocus();
+        expect(target).toBeEnabled();
+        expect(target).toHaveAttribute('aria-disabled', 'true');
+      }
+      expect(onCancel).not.toHaveBeenCalled();
+      expect(onConfirm).not.toHaveBeenCalled();
+      expect(
+        screen
+          .getByRole('button', { name: 'the confirm' })
+          .querySelector('.spinner-border'),
+      ).not.toBeNull();
     });
 
     it('does not close from the header close button, Esc or the backdrop', async () => {

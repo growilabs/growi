@@ -259,12 +259,12 @@ describe('RevertAllButton', () => {
 
       expect(revertOperations).toHaveBeenCalledTimes(1);
       await waitFor(() => {
-        expect(submit.hasAttribute('disabled')).toBe(true);
+        expect(submit.getAttribute('aria-disabled')).toBe('true');
       });
       const opener = screen
         .getAllByRole('button', { name: BUTTON, hidden: true })
         .at(0);
-      expect(opener?.hasAttribute('disabled')).toBe(true);
+      expect(opener?.getAttribute('aria-disabled')).toBe('true');
 
       pending.resolve({ type: 'done', result });
       await waitFor(() => {
@@ -283,11 +283,13 @@ describe('RevertAllButton', () => {
 
       await waitFor(() => expect(screen.queryByText(CONFIRM_TITLE)).toBeNull());
       const opener = screen.getByRole('button', { name: BUTTON });
-      expect(opener.hasAttribute('disabled')).toBe(true);
+      expect(opener.getAttribute('aria-disabled')).toBe('true');
 
       refresh.reject(new Error('offline'));
 
-      await waitFor(() => expect(opener.hasAttribute('disabled')).toBe(false));
+      await waitFor(() =>
+        expect(opener.getAttribute('aria-disabled')).toBe('false'),
+      );
       await user.click(opener);
       expect(await screen.findByText(CONFIRM_TITLE)).toBeTruthy();
     });

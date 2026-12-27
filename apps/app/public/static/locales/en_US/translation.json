@@ -1428,7 +1428,7 @@
           "per_page_notifications": "The notification setting could not be changed."
         },
         "reason": {
-          "not_found": "This Change Proposal could not be found.",
+          "not_found": "This Change Proposal could not be found, or you no longer have permission to act on it.",
           "not_open": "This Change Proposal is no longer open.",
           "not_allowed": "You are not allowed to change this Change Proposal.",
           "unknown": "An unexpected error occurred."

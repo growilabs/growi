@@ -33,7 +33,7 @@ export const PerPageNotificationsSwitch = ({
           role="switch"
           aria-describedby={helpId}
           checked={value}
-          // Keeps the keyboard focus, as DecisionButton does.
+          // Keeps the keyboard focus, as BusyButton does.
           aria-disabled={decision.isBusy}
           onChange={() => {
             if (!decision.isBusy) {

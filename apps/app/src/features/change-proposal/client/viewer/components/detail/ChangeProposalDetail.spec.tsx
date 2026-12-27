@@ -624,8 +624,10 @@ describe('ChangeProposalDetail with a revert', () => {
     rerender(<Page isDetail={false} />);
     rerender(<Page isDetail />);
     expect(
-      screen.getByRole('button', { name: BUTTON }).hasAttribute('disabled'),
-    ).toBe(true);
+      screen
+        .getByRole('button', { name: BUTTON })
+        .getAttribute('aria-disabled'),
+    ).toBe('true');
 
     await act(async () => request.resolve({ type: 'done', result }));
     expect(screen.getByText(RESULT_TITLE)).toBeTruthy();

@@ -1354,7 +1354,7 @@
           "per_page_notifications": "알림 설정을 변경하지 못했습니다."
         },
         "reason": {
-          "not_found": "이 Change Proposal을 찾을 수 없습니다.",
+          "not_found": "이 Change Proposal을 찾을 수 없거나 더 이상 작업할 권한이 없습니다.",
           "not_open": "이 Change Proposal은 더 이상 진행 중이 아닙니다.",
           "not_allowed": "이 Change Proposal을 변경할 권한이 없습니다.",
           "unknown": "예기치 않은 오류가 발생했습니다."

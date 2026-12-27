@@ -4,10 +4,6 @@
   flex-direction: column;
   gap: 0.75rem;
   padding-right: 1.5rem;
-
-  > :global(.alert) {
-    margin: 0;
-  }
 }
 
 // Out of the flow, so the page does not shift each time an action starts.

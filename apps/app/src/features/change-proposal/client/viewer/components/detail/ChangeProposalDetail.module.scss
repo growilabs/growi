@@ -3,6 +3,10 @@
   flex-direction: column;
   gap: 1.25rem;
   padding-bottom: 3rem;
+
+  > :global(.alert) {
+    margin: 0;
+  }
 }
 
 // Both buttons hide themselves for guests, read-only users and when nothing applies.

@@ -6,6 +6,7 @@ import { useIsGuestUser, useIsReadOnlyUser } from '~/states/context';
 import type { ChangeProposalView, OperationView } from '../../../../interfaces';
 import { selectRevertibleOperations } from '../../domain';
 import type { RevertAll, RevertTarget } from '../../stores/use-revert-all';
+import { BusyButton } from '../BusyButton';
 import { SymbolIcon } from '../SymbolIcon';
 import { ConfirmOperationsModal } from './ConfirmOperationsModal';
 
@@ -65,15 +66,14 @@ export const RevertAllButton = ({
   // A fragment so the button sits directly in the parent's action row.
   return (
     <>
-      <button
-        type="button"
-        className={`btn btn-outline-danger ${styles['action-button']}`}
-        disabled={isSending}
+      <BusyButton
+        className={`btn-outline-danger ${styles['action-button']}`}
+        isBusy={isSending}
         onClick={open}
       >
         <SymbolIcon name="undo" className={styles['action-icon']} />
         {t('change_proposal_viewer.revert_all.button')}
-      </button>
+      </BusyButton>
       <ConfirmOperationsModal
         // Closes as soon as the outcome is known; the refresh may still be running.
         isOpen={isConfirming && failure == null}

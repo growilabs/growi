@@ -279,6 +279,34 @@ describe('ChangeProposalDetail with decisions', () => {
       await item('/a').findByText(OPERATION_STATUS_LABEL_KEYS.skipped);
     });
 
+    it('shows why it was refused to a reviewer who has just been removed', async () => {
+      const asReviewer = {
+        isRequester: false,
+        viewerRole: 'reviewer',
+        requesterState: undefined,
+      } as const;
+      const user = await open(
+        createProposal(
+          [withStatus('a', 'applied'), pendingEdit('b')],
+          asReviewer,
+        ),
+      );
+      mockedPost.mockRejectedValue([{ message: '', code: 'notfound' }]);
+      serve(
+        createProposal([withStatus('a', 'applied')], {
+          ...asReviewer,
+          viewerRole: 'other',
+        }),
+      );
+
+      await user.click(item('/b').getByRole('button', { name: APPROVE }));
+
+      await waitFor(() => expect(button(APPROVE_ALL)).toBeNull());
+      expect(screen.getByRole('alert').textContent).toContain(
+        `${D}.failure.reason.not_found`,
+      );
+    });
+
     it('keeps the previous display when the refetch fails too', async () => {
       const user = await open(createProposal([pendingEdit('a')]));
       mockedPost.mockRejectedValue(NO_RESPONSE);
