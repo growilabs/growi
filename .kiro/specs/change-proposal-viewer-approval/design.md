@@ -133,6 +133,7 @@ CP/client/
     └── components/
         ├── OperationDecision.tsx           # Per-operation approve / skip, notices
         ├── DecisionButton.tsx              # A button that keeps the focus while an action runs
+        ├── use-focus-fallback.ts           # Moves the focus to a heading when the control that held it goes away
         └── detail/
             ├── DecisionPanel.tsx           # Approve all / discard with their confirmations; places the switch and the failure message
             ├── DecisionFailureMessage.tsx  # The last failure and its reason
@@ -146,7 +147,7 @@ CP/client/
 - `CP/client/viewer/components/OperationItem.tsx` — `decision` を受け取り、`OperationDecision` と適用待ちの差分を出す
 - `CP/client/viewer/components/OperationDiff.tsx`、`CP/client/viewer/stores/use-swrx-operation-diff.ts` — 適用待ちの差分の作り方を足す
 - `CP/client/viewer/components/detail/ProposalSummaryHeader.tsx` — 切り替えを出すときは `PerPageNotificationsLabel` を出さない
-- `CP/client/viewer/components/detail/RevertAllButton.tsx` — ダイアログを `ConfirmOperationsModal` に置き換える（挙動は同じ）
+- `CP/client/viewer/components/detail/RevertAllButton.tsx` — ダイアログを `ConfirmOperationsModal` に置き換え、失敗の表示を `ChangeProposalDetail` に移す
 - `CP/client/viewer/components/detail/RevertRequestModal.tsx` — ボタンを出す条件（要件 5.6）
 - `CP/client/viewer/stores/proposal-actions.ts` — 4 つの操作を送る関数。`refreshAfterRevert` を、適用と取り消しの両方で使う `refreshAfterPageChange` に改名する
 - `CP/client/viewer/stores/use-revert-progress.ts` — 上の改名に合わせる
@@ -232,7 +233,7 @@ sequenceDiagram
 | 3.4 | Proposal 承認者の承認で適用されなかった場合 | OperationItem | 取り直した状態と理由 |
 | 3.5 | core が断った場合 | useProposalDecision, DecisionPanel | 理由の文言と取り直し |
 | 3.6 | 応答を受け取れない場合 | useProposalDecision, ChangeProposalDetail | 取り直し。取れなければ表示を残す |
-| 3.7 | 取り消しの応答を受け取れない場合 | useRevertAll, RevertAllButton | `RevertActionResult` の `no-response` |
+| 3.7 | 取り消しの応答を受け取れない場合 | useRevertAll, ChangeProposalDetail | `RevertActionResult` の `no-response` |
 | 4.1 | 切り替えの表示 | PerPageNotificationsSwitch, DecisionPanel | `requesterState` |
 | 4.2 | 切り替えと説明 | PerPageNotificationsSwitch, useProposalDecision | `setPerPageNotifications` |
 | 4.3 | 待つ間は押せない | useProposalDecision | `isBusy` |
@@ -410,18 +411,21 @@ type OperationDecisionProps = {
   readonly state: OperationDecisionState;
   readonly role: DecisionRole;
   readonly approvesSamePage: boolean;
+  readonly titleId: string;
   readonly decision: Pick<ProposalDecision, 'isBusy' | 'approve' | 'skip'>;
 };
 ```
 
-- `OperationItem` は、任意の `decision` として、上から `operation` を除いた値を受け取る。値があるときだけ、`OperationDecision` と適用待ちの差分を出す。無ければ今までの表示（状態と理由だけ）になる。
+- `OperationItem` は、任意の `decision` として、上から `operation` と `titleId` を除いた値を受け取る。値があるときだけ、`OperationDecision` と適用待ちの差分を出す。無ければ今までの表示（状態と理由だけ）になる。
+- `titleId` は `OperationItem` の見出しの id で、「承認」と「スキップ」の `aria-describedby` に使う。同じ名前のボタンが並ぶので、どのページのものかを読み上げで示す。
 - `approvable` のとき、`baseIsLatest === false` なら見送りになることがある注意を、`approvesSamePage` なら同じページのほかの Change オペレーションも一緒に適用される説明を出す。
 - `awaiting-apply` のときは、操作の代わりに、承認済みで適用を待っていることと、読み直すと結果が分かることを出す。
 
 #### そのほかの部品（summary）
 - `ConfirmOperationsModal`: 題・説明・パスの一覧・確定のボタンの文言と種類・送信中かどうかを受け取る。最初のフォーカスは「キャンセル」に置く。送信中は閉じない。
-- `ProposalSummaryHeader`: 切り替えを出すときは、同じ値の `PerPageNotificationsLabel` を出さない。
-- `RevertAllButton`: core が断ったときの表示は、今までどおりこの部品が出す。応答が無いときの表示は、`ChangeProposalDetail` が出す。取り直したあとに戻せるものが無くなると、この部品は消えるためである。取り消しの結果が出たあとと、応答が無かったあとは、取り直しの結果が「見つからない」でも前の表示を残す。ページを消してから元の Change オペレーションに印を付けるまでの間に、「見つからない」が返ることがあるためである。断られたあとは、core で何も変わっていないので残さない。
+- `ProposalSummaryHeader`: 切り替えを出すときは、同じ値の `PerPageNotificationsLabel` を出さない。出すかどうかは `ChangeProposalDetail` が `showsPerPageNotifications` で渡す。
+- `useFocusFallback`: 囲んだ範囲の中でフォーカスを持っていた部品が消えたら、消えない見出しに移す。`OperationItem` はパスの見出しに、`ChangeProposalDetail` は一覧の見出しに移す。
+- `RevertAllButton`: core が断ったときの表示も、応答が無いときの表示も、`ChangeProposalDetail` が出す。取り直したあとに戻せるものが無くなると、この部品は消えるためである。取り消しの結果が出たあとと、応答が無かったあとは、取り直しの結果が「見つからない」でも前の表示を残す。ページを消してから元の Change オペレーションに印を付けるまでの間に、「見つからない」が返ることがあるためである。断られたあとは、core で何も変わっていないので残さない。
 - `RevertRequestModal`: 今の条件に、状態が `APPLIED_AT_LEAST_ONCE_STATUSES` に入る Change オペレーションが 1 つ以上あることを足す（要件 5.6）。
 - `ChangeProposalDetail`: 取得の失敗の表示は、前の内容が無いときだけにする。中身の部品に `key={proposalId}` を付け、別の Change Proposal に移ったら、開いていた確認と入力と結果を捨てる。1 つの Change Proposal のパスを見せて、別の Change Proposal に送らないためである。
 

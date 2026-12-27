@@ -9,11 +9,13 @@ import { SymbolIcon } from './SymbolIcon';
 
 import styles from './OperationDecision.module.scss';
 
-type OperationDecisionProps = {
+export type OperationDecisionProps = {
   readonly operation: OperationView;
   readonly state: OperationDecisionState;
   readonly role: DecisionRole;
   readonly approvesSamePage: boolean;
+  // The element naming the page: the same buttons repeat for every operation.
+  readonly titleId: string;
   readonly decision: Pick<ProposalDecision, 'isBusy' | 'approve' | 'skip'>;
 };
 
@@ -35,6 +37,7 @@ export const OperationDecision = ({
   state,
   role,
   approvesSamePage,
+  titleId,
   decision,
 }: OperationDecisionProps): JSX.Element => {
   const { t } = useTranslation();
@@ -67,6 +70,7 @@ export const OperationDecision = ({
         <DecisionButton
           className="btn-sm btn-primary"
           isBusy={isBusy}
+          describedBy={titleId}
           onClick={() => approve([operation.key])}
         >
           {t('change_proposal_viewer.decision.approve')}
@@ -75,6 +79,7 @@ export const OperationDecision = ({
           <DecisionButton
             className="btn-sm btn-outline-neutral-secondary text-body"
             isBusy={isBusy}
+            describedBy={titleId}
             onClick={() => skip([operation.key])}
           >
             {t('change_proposal_viewer.decision.skip')}

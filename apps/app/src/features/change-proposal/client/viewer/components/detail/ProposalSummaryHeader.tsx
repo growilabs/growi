@@ -23,6 +23,8 @@ import styles from './ProposalSummaryHeader.module.scss';
 
 type ProposalSummaryHeaderProps = {
   readonly proposal: ChangeProposalView;
+  // False while the page offers the switch, which shows the same value.
+  readonly showsPerPageNotifications: boolean;
 };
 
 const Fact = ({
@@ -40,6 +42,7 @@ const Fact = ({
 
 export const ProposalSummaryHeader = ({
   proposal,
+  showsPerPageNotifications,
 }: ProposalSummaryHeaderProps): JSX.Element => {
   const { t } = useTranslation();
   const {
@@ -62,7 +65,9 @@ export const ProposalSummaryHeader = ({
           label={t(PROPOSAL_STATUS_LABEL_KEYS[status])}
         />
         <ProposalProgressLabel view={proposal} />
-        <PerPageNotificationsLabel view={proposal} />
+        {showsPerPageNotifications && (
+          <PerPageNotificationsLabel view={proposal} />
+        )}
       </div>
       <dl className="row row-cols-auto gx-4 gy-3 mb-0">
         <Fact label={t('change_proposal_viewer.detail.requested_by')}>

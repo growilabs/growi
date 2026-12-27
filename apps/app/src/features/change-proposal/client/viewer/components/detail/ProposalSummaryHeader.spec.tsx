@@ -40,6 +40,7 @@ describe('ProposalSummaryHeader', () => {
   it('places the progress word, the per-page notification wording and the based-on link for core-provided data', () => {
     render(
       <ProposalSummaryHeader
+        showsPerPageNotifications
         proposal={createProposal({
           isRequester: true,
           viewerRole: 'requester',
@@ -71,14 +72,24 @@ describe('ProposalSummaryHeader', () => {
   });
 
   it('places none of them when core returned no requester state and no base', () => {
-    render(<ProposalSummaryHeader proposal={createProposal()} />);
+    render(
+      <ProposalSummaryHeader
+        proposal={createProposal()}
+        showsPerPageNotifications
+      />,
+    );
     expect(screen.queryByText(/change_proposal.achievement/)).toBeNull();
     expect(screen.queryByText(/per_page_notifications/)).toBeNull();
     expect(screen.queryByText('change_proposal.link.based_on')).toBeNull();
   });
 
   it('omits the model name when core returned none', () => {
-    render(<ProposalSummaryHeader proposal={createProposal()} />);
+    render(
+      <ProposalSummaryHeader
+        proposal={createProposal()}
+        showsPerPageNotifications
+      />,
+    );
     expect(
       screen.queryByText('change_proposal_viewer.detail.model'),
     ).toBeNull();
@@ -87,6 +98,7 @@ describe('ProposalSummaryHeader', () => {
   it('shows the model name when core returned one', () => {
     render(
       <ProposalSummaryHeader
+        showsPerPageNotifications
         proposal={createProposal({ modelLabel: 'model-y' })}
       />,
     );
@@ -108,6 +120,7 @@ describe('ProposalSummaryHeader', () => {
       };
       render(
         <ProposalSummaryHeader
+          showsPerPageNotifications
           proposal={createProposal({ isRequester: true })}
         />,
       );
@@ -120,7 +133,12 @@ describe('ProposalSummaryHeader', () => {
     it('places nothing for a non-requester', async () => {
       const loader = vi.fn();
       mocks.slots.mcp = { proposal: loader };
-      render(<ProposalSummaryHeader proposal={createProposal()} />);
+      render(
+        <ProposalSummaryHeader
+          proposal={createProposal()}
+          showsPerPageNotifications
+        />,
+      );
 
       await new Promise((resolve) => setTimeout(resolve, 20));
       expect(screen.queryByTestId('header-slot')).toBeNull();

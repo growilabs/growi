@@ -652,7 +652,7 @@ describe('ChangeProposalDetail with a revert', () => {
     expect(screen.queryByText('/created-page')).toBeNull();
   });
 
-  it('drops the refusal once a later refetch leaves nothing to revert', async () => {
+  it('keeps telling that the revert was refused when a refetch leaves nothing to revert', async () => {
     vi.mocked(revertOperations).mockResolvedValue({ type: 'refused' });
     mockFound(beforeRevert);
     const { rerender } = render(
@@ -675,9 +675,10 @@ describe('ChangeProposalDetail with a revert', () => {
     );
     rerender(<ChangeProposalDetail proposalId="proposal-1" />);
 
+    expect(screen.queryByRole('button', { name: BUTTON })).toBeNull();
     expect(
-      screen.queryByText('change_proposal_viewer.revert_all.error'),
-    ).toBeNull();
+      screen.getByText('change_proposal_viewer.revert_all.error'),
+    ).toBeTruthy();
   });
 });
 

@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 
+import type { ComponentProps } from 'react';
 import { render, screen } from '@testing-library/react';
+import { mock } from 'vitest-mock-extended';
 
 import type { ChangeProposalView, OperationView } from '../../../interfaces';
 import {
@@ -9,6 +11,7 @@ import {
   OPERATION_TYPE_LABEL_KEYS,
   REVERT_REFUSAL_REASON_LABEL_KEYS,
 } from '../../shared';
+import type { ProposalDecision } from '../stores/use-proposal-decision';
 import { OperationItem } from './OperationItem';
 import type { OperationActionSlotProps } from './requester-action-slots';
 
@@ -406,6 +409,86 @@ describe('OperationItem', () => {
       );
 
       expect(screen.queryByRole('link')).toBeNull();
+    });
+  });
+
+  describe('decision', () => {
+    const APPROVE = 'change_proposal_viewer.decision.approve';
+    const SKIP = 'change_proposal_viewer.decision.skip';
+    const decision: ComponentProps<typeof OperationItem>['decision'] = {
+      state: 'approvable',
+      role: 'requester',
+      approvesSamePage: false,
+      decision: mock<ProposalDecision>({ isBusy: false }),
+    };
+    const pending = createOperation({
+      status: 'pending',
+      resultRevisionId: undefined,
+      proposedBody: 'new body',
+    });
+
+    it('offers the decision with the pending diff only when it is given', () => {
+      const { rerender } = render(
+        <OperationItem proposal={proposal} operation={pending} />,
+      );
+      expect(screen.queryByRole('button', { name: APPROVE })).toBeNull();
+      expect(screen.queryByTestId('diff-control')).toBeNull();
+
+      rerender(
+        <OperationItem
+          proposal={proposal}
+          operation={pending}
+          decision={decision}
+        />,
+      );
+      expect(screen.getByRole('button', { name: APPROVE })).toBeTruthy();
+      expect(screen.getByTestId('diff-control')).toBeTruthy();
+    });
+
+    it('offers no diff for a pending move', () => {
+      render(
+        <OperationItem
+          proposal={proposal}
+          operation={createOperation({
+            type: 'move',
+            status: 'pending',
+            toPath: '/to',
+          })}
+          decision={decision}
+        />,
+      );
+      expect(screen.getByRole('button', { name: APPROVE })).toBeTruthy();
+      expect(screen.queryByTestId('diff-control')).toBeNull();
+    });
+
+    it('shows why the operation is still pending beside the approve button', () => {
+      render(
+        <OperationItem
+          proposal={proposal}
+          operation={{ ...pending, reason: 'page-being-edited' }}
+          decision={decision}
+        />,
+      );
+      expect(
+        screen.getByText(OPERATION_REASON_LABEL_KEYS['page-being-edited']),
+      ).toBeTruthy();
+      expect(screen.getByRole('button', { name: APPROVE })).toBeTruthy();
+    });
+
+    it.each([APPROVE, SKIP])('tells which page %s is for', (name) => {
+      render(
+        <OperationItem
+          proposal={proposal}
+          operation={pending}
+          decision={decision}
+        />,
+      );
+      const describedBy = screen
+        .getByRole('button', { name })
+        .getAttribute('aria-describedby');
+      expect(document.getElementById(describedBy ?? '')?.textContent).toBe(
+        '/current/path',
+      );
     });
   });
 

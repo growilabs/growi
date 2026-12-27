@@ -35,6 +35,7 @@ const setup = (overrides: Partial<Props> = {}, isBusy = false) => {
     state: 'approvable',
     role: 'requester',
     approvesSamePage: false,
+    titleId: 'title-1',
     decision,
     ...overrides,
   };

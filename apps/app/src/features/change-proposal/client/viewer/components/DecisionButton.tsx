@@ -3,6 +3,7 @@ import type { JSX, ReactNode } from 'react';
 type DecisionButtonProps = {
   readonly className: string;
   readonly isBusy: boolean;
+  readonly describedBy?: string;
   readonly onClick: () => void;
   readonly children: ReactNode;
 };
@@ -12,6 +13,7 @@ type DecisionButtonProps = {
 export const DecisionButton = ({
   className,
   isBusy,
+  describedBy,
   onClick,
   children,
 }: DecisionButtonProps): JSX.Element => (
@@ -19,6 +21,7 @@ export const DecisionButton = ({
     type="button"
     className={`btn ${className} ${isBusy ? 'disabled' : ''}`}
     aria-disabled={isBusy}
+    aria-describedby={describedBy}
     onClick={() => {
       if (!isBusy) {
         onClick();

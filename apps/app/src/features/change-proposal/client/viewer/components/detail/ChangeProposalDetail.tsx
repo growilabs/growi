@@ -1,13 +1,25 @@
 import { type JSX, useEffect, useState } from 'react';
 import { useTranslation } from 'next-i18next';
 
-import type { ChangeProposalView } from '../../../../interfaces';
+import { useIsGuestUser, useIsReadOnlyUser } from '~/states/context';
+
+import type { ChangeProposalView, OperationView } from '../../../../interfaces';
+import {
+  deriveDecisionRole,
+  deriveOperationDecision,
+  hasSamePageApprovable,
+  selectSwitchablePerPageNotifications,
+} from '../../domain';
+import { useProposalDecision } from '../../stores/use-proposal-decision';
+import type { RevertFailure } from '../../stores/use-revert-all';
 import { useRevertAll } from '../../stores/use-revert-all';
 import { useSWRxChangeProposal } from '../../stores/use-swrx-change-proposal';
-import { OperationItem } from '../OperationItem';
+import { OperationItem, type OperationItemProps } from '../OperationItem';
 import { RequesterOnlySection } from '../RequesterOnlySection';
 import { StatePanel } from '../StatePanel';
+import { useFocusFallback } from '../use-focus-fallback';
 import { ChangeProposalNotFound } from './ChangeProposalNotFound';
+import { DecisionPanel } from './DecisionPanel';
 import { ProposalSummaryHeader } from './ProposalSummaryHeader';
 import { RemainingOperationsList } from './RemainingOperationsList';
 import { RevertAllButton } from './RevertAllButton';
@@ -29,6 +41,11 @@ const useLastFoundProposal = (
   }, [current]);
   return lastFound;
 };
+
+const REVERT_FAILURE_LABEL_KEYS = {
+  refused: 'change_proposal_viewer.revert_all.error',
+  'no-response': 'change_proposal_viewer.revert_all.no_response',
+} as const satisfies Record<RevertFailure, string>;
 
 const SKELETON_OPERATION_KEYS = ['a', 'b'] as const;
 
@@ -61,6 +78,10 @@ const Detail = ({
   const { data, error } = useSWRxChangeProposal(proposalId);
   const revertAll = useRevertAll(proposalId);
   const revertRun = revertAll.lastRun;
+  const decision = useProposalDecision(proposalId);
+  const isGuest = useIsGuestUser();
+  const isReadOnly = useIsReadOnlyUser();
+  const { fallbackRef, focusProps } = useFocusFallback<HTMLHeadingElement>();
 
   const found = data?.type === 'found' ? data.proposal : null;
   const lastFound = useLastFoundProposal(found);
@@ -83,15 +104,43 @@ const Detail = ({
     return <ChangeProposalNotFound />;
   }
 
+  const { operations } = proposal;
+  const role = deriveDecisionRole(proposal.viewerRole, { isGuest, isReadOnly });
+
+  // The only place that knows where the decision controls sit: they do not
+  // place themselves, so moving them is a change here and in OperationItem.
+  const toOperationDecision = (
+    operation: OperationView,
+  ): OperationItemProps['decision'] => {
+    const state = deriveOperationDecision(operation);
+    if (role == null || state == null) {
+      return undefined;
+    }
+    return {
+      state,
+      role,
+      approvesSamePage: hasSamePageApprovable(operation, operations),
+      decision,
+    };
+  };
+
   return (
-    <div className={styles.detail}>
-      <ProposalSummaryHeader proposal={proposal} />
+    <div className={styles.detail} {...focusProps}>
+      <ProposalSummaryHeader
+        proposal={proposal}
+        showsPerPageNotifications={
+          selectSwitchablePerPageNotifications(proposal, role) == null
+        }
+      />
+      {role != null && (
+        <DecisionPanel proposal={proposal} role={role} decision={decision} />
+      )}
       <div className={styles.actions}>
         <RevertAllButton proposal={proposal} revertAll={revertAll} />
         {/* Not in the button, which goes away with the last revertible operation. */}
-        {revertAll.failure === 'no-response' && (
+        {revertAll.failure != null && (
           <StatePanel icon="error" variant="error">
-            {t('change_proposal_viewer.revert_all.no_response')}
+            {t(REVERT_FAILURE_LABEL_KEYS[revertAll.failure])}
           </StatePanel>
         )}
         <RevertRequestModal proposal={proposal} />
@@ -100,19 +149,23 @@ const Detail = ({
         <RevertResultList
           proposalId={proposalId}
           run={revertRun}
-          originalOperations={proposal.operations}
+          originalOperations={operations}
         />
       )}
       <RequesterOnlySection view={proposal} />
       <RemainingOperationsList view={proposal} />
       <section className={styles.operations}>
-        <h2 className={styles['section-title']}>
+        <h2 ref={fallbackRef} tabIndex={-1} className={styles['section-title']}>
           {t('change_proposal_viewer.detail.operations')}
         </h2>
         <ul className={styles['operation-list']}>
-          {proposal.operations.map((operation) => (
+          {operations.map((operation) => (
             <li key={operation.key}>
-              <OperationItem proposal={proposal} operation={operation} />
+              <OperationItem
+                proposal={proposal}
+                operation={operation}
+                decision={toOperationDecision(operation)}
+              />
             </li>
           ))}
         </ul>

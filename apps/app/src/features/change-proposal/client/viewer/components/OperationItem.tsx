@@ -1,4 +1,4 @@
-import type { JSX } from 'react';
+import { type JSX, useId } from 'react';
 import Link from 'next/link';
 import { useTranslation } from 'next-i18next';
 
@@ -13,6 +13,10 @@ import {
 } from '../../shared';
 import { toDiffSource } from '../stores/use-swrx-operation-diff';
 import { ProposalLinkChips } from './detail/ProposalLinkChips';
+import {
+  OperationDecision,
+  type OperationDecisionProps,
+} from './OperationDecision';
 import { OperationDiff } from './OperationDiff';
 import { RequesterActionSlot } from './RequesterActionSlot';
 import { StatusBadge } from './StatusBadge';
@@ -21,12 +25,15 @@ import {
   OPERATION_STATUS_APPEARANCE,
   OPERATION_TYPE_ICONS,
 } from './status-appearance';
+import { useFocusFallback } from './use-focus-fallback';
 
 import styles from './OperationItem.module.scss';
 
-type OperationItemProps = {
+export type OperationItemProps = {
   readonly proposal: ChangeProposalView;
   readonly operation: OperationView;
+  // Absent when this viewer has nothing to decide on this operation.
+  readonly decision?: Omit<OperationDecisionProps, 'operation' | 'titleId'>;
 };
 
 const PathText = ({ value }: { readonly value: string }): JSX.Element => (
@@ -36,8 +43,11 @@ const PathText = ({ value }: { readonly value: string }): JSX.Element => (
 export const OperationItem = ({
   proposal,
   operation,
+  decision,
 }: OperationItemProps): JSX.Element => {
   const { t } = useTranslation();
+  const titleId = useId();
+  const { fallbackRef, focusProps } = useFocusFallback<HTMLHeadingElement>();
   const {
     type,
     status,
@@ -98,6 +108,7 @@ export const OperationItem = ({
     <article
       className={styles.operation}
       data-testid="change-proposal-operation"
+      {...focusProps}
     >
       <div className={styles.head}>
         <span className={styles.type}>
@@ -112,7 +123,9 @@ export const OperationItem = ({
           label={t(OPERATION_STATUS_LABEL_KEYS[status])}
         />
       </div>
-      <h3 className={styles.title}>{renderPaths()}</h3>
+      <h3 id={titleId} ref={fallbackRef} tabIndex={-1} className={styles.title}>
+        {renderPaths()}
+      </h3>
       <div className={styles.notes}>
         {reason != null && (
           <span className={styles.note}>
@@ -141,10 +154,18 @@ export const OperationItem = ({
         />
         <RequesterActionSlot proposal={proposal} operation={operation} />
       </div>
-      {/* A pending diff is for those who may decide on it, which is not wired up yet. */}
-      {status !== 'pending' && toDiffSource(operation).type !== 'no-diff' && (
-        <OperationDiff operation={operation} />
+      {decision != null && (
+        <OperationDecision
+          {...decision}
+          operation={operation}
+          titleId={titleId}
+        />
       )}
+      {/* A pending diff is only for those who may decide on it. */}
+      {(status !== 'pending' || decision != null) &&
+        toDiffSource(operation).type !== 'no-diff' && (
+          <OperationDiff operation={operation} />
+        )}
     </article>
   );
 };
