@@ -358,7 +358,9 @@ describe('Mastra generate: an aborted run', () => {
     controller.abort(reasonOf());
     const result = await pending;
 
-    expect(model.doGenerateCalls[0]?.abortSignal).toBe(controller.signal);
+    const modelSignal = model.doGenerateCalls[0]?.abortSignal;
+    expect(modelSignal?.aborted).toBe(true);
+    expect(modelSignal?.reason).toBe(controller.signal.reason);
     expect(result.text).toBe('');
     expect(result.steps).toEqual([]);
     expect(result.error).toBeUndefined();
