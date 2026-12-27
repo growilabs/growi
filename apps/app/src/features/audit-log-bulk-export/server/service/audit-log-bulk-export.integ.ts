@@ -151,7 +151,7 @@ describe('AuditLogBulkExportService', () => {
           user._id,
         );
 
-        // Raw read: Prisma does not tell a missing key from a stored value.
+        // Check the document exactly as it is stored in the database.
         const storedJob = await mongoose.connection
           .collection('auditlogbulkexportjobs')
           .findOne({ _id: new mongoose.Types.ObjectId(jobId) });
