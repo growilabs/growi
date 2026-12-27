@@ -117,9 +117,6 @@ describe('viewer-page-filter', () => {
       expect(await survives(page, anonymousActor)).toBe(false);
     });
 
-    // The bug in `SearchService.canShowSnippet` this must not reproduce:
-    // GRANT_SPECIFIED matches none of its branches and falls through to
-    // `return true`, so a page restricted to named users passes for anyone.
     it('drops a GRANT_SPECIFIED page for a linked actor who is not among the granted users', async () => {
       const granted = await createUser();
       const other = await createUser();
@@ -135,9 +132,6 @@ describe('viewer-page-filter', () => {
       );
     });
 
-    // The same function's bug in the opposite direction: it compares
-    // `grantedGroups` -- whose elements are `{ type, item }` -- against plain
-    // id strings, so it never matches and drops a genuine member.
     it('keeps a GRANT_USER_GROUP page for a member of the granted group', async () => {
       const member = await createUser();
       const groupId = new mongoose.Types.ObjectId();
@@ -153,9 +147,7 @@ describe('viewer-page-filter', () => {
 
     // `resolveActor` merges both group sources, and `generateGrantCondition`
     // matches on `item` while ignoring `type`, so an externally-synced group
-    // works the same way. Pinned rather than assumed: "correct by
-    // construction" is exactly the reasoning under which `canShowSnippet`'s
-    // group comparison stayed broken without anyone noticing.
+    // works the same way.
     it('keeps a GRANT_USER_GROUP page for a member of a granted external user group', async () => {
       const member = await createUser();
       const groupId = new mongoose.Types.ObjectId();

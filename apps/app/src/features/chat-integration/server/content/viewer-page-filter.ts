@@ -18,14 +18,9 @@
 // present reads it, so this feature applies the decision itself before
 // answering.
 //
-// `SearchService.canShowSnippet` must NOT be copied -- it is wrong in both
-// directions:
-//   - GRANT_SPECIFIED matches none of its four branches and falls through to
-//     `return true`, so a page restricted to named users passes for anyone;
-//   - for GRANT_USER_GROUP it compares `grantedGroups` -- whose elements are
-//     `{ type, item }` -- against plain id strings, so it never matches and a
-//     genuine member of the group is dropped.
-// The spec beside this file pins both directions.
+// `SearchService.canShowSnippet` grants the same readers, but it judges a page
+// document that has already been loaded. This filter holds only the hits' ids,
+// so it puts `generateGrantCondition` into the one query that looks them up.
 
 import type { IUser } from '@growi/core';
 import mongoose, { type HydratedDocument } from 'mongoose';
