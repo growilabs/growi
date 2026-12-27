@@ -10,6 +10,7 @@ import mongoose from 'mongoose';
 import multer from 'multer';
 import path from 'pathe';
 
+import { recordG2GTransfer } from '~/features/opentelemetry/server';
 import { isCoherentOptionsMap } from '~/models/admin/g2g-transfer-preset';
 import type { GrowiArchiveImportOption } from '~/models/admin/growi-archive-import-option';
 import { accessTokenParser } from '~/server/middlewares/access-token-parser';
@@ -32,11 +33,15 @@ import {
 } from '~/server/models/vo/g2g-transfer-error';
 import { configManager } from '~/server/service/config-manager';
 import { exportService } from '~/server/service/export';
+import { ExportAlreadyRunningError } from '~/server/service/export-already-running-error';
 import type {
   IDataGROWIInfo,
   ImportCollectionsResult,
 } from '~/server/service/g2g-transfer';
-import { X_GROWI_TRANSFER_KEY_HEADER_NAME } from '~/server/service/g2g-transfer';
+import {
+  isTransferImportIncomplete,
+  X_GROWI_TRANSFER_KEY_HEADER_NAME,
+} from '~/server/service/g2g-transfer';
 import type { ImportSettings } from '~/server/service/import';
 import { getImportService } from '~/server/service/import';
 import type { UniqueConflictReport } from '~/server/service/import/detect-unique-conflicts';
@@ -63,6 +68,26 @@ import type { ApiV3Response } from './interfaces/apiv3-response';
 interface AuthorizedRequest extends Request {
   user?: any;
 }
+
+/** How a received transfer ended, already answered to the source. */
+type ReceiveOutcome =
+  // Refused on its request fields before anything was imported; not counted as a transfer.
+  | { readonly kind: 'refused' }
+  | { readonly kind: 'failed' }
+  | {
+      readonly kind: 'imported';
+      readonly importResult: ImportCollectionsResult;
+    };
+
+const recordReceiveOutcome = (outcome: ReceiveOutcome): void => {
+  if (outcome.kind === 'refused') {
+    return;
+  }
+  const succeeded =
+    outcome.kind === 'imported' &&
+    !isTransferImportIncomplete(outcome.importResult);
+  recordG2GTransfer('destination', succeeded ? 'success' : 'failure');
+};
 
 const logger = loggerFactory('growi:routes:apiv3:transfer');
 
@@ -476,7 +501,7 @@ export const setup = (crowi: Crowi): Router => {
   const receiveTransferData = async (
     req: Request & { file: any },
     res: ApiV3Response,
-  ): Promise<void> => {
+  ): Promise<ReceiveOutcome> => {
     const { file } = req;
     const {
       collections: strCollections,
@@ -497,13 +522,14 @@ export const setup = (crowi: Crowi): Router => {
       sourceGROWIUploadConfigs = JSON.parse(strUploadConfigs);
     } catch (err) {
       logger.error(err);
-      return res.apiv3Err(
+      res.apiv3Err(
         new ErrorV3(
           'Failed to parse request body.',
           G2G_PARSE_FAILED_ERROR_CODE,
         ),
-        500,
+        400,
       );
+      return { kind: 'refused' };
     }
 
     /*
@@ -522,13 +548,14 @@ export const setup = (crowi: Crowi): Router => {
         { protectedCollections },
         'Refused the transfer import: the request names collections that must not be transferred',
       );
-      return res.apiv3Err(
+      res.apiv3Err(
         new ErrorV3(
           `These collections must not be transferred: ${protectedCollections.join(', ')}`,
           G2G_PROTECTED_COLLECTION_ERROR_CODE,
         ),
         400,
       );
+      return { kind: 'refused' };
     }
 
     /*
@@ -549,13 +576,14 @@ export const setup = (crowi: Crowi): Router => {
         { collections },
         'Refused the transfer import: the import-method assignment mixes replacing and appending',
       );
-      return res.apiv3Err(
+      res.apiv3Err(
         new ErrorV3(
           'The import-method assignment must either replace every collection or replace none of them.',
           G2G_MIXED_IMPORT_MODES_ERROR_CODE,
         ),
         400,
       );
+      return { kind: 'refused' };
     }
 
     /*
@@ -576,13 +604,14 @@ export const setup = (crowi: Crowi): Router => {
       meta = zipFileStat?.meta;
     } catch (err) {
       logger.error(err);
-      return res.apiv3Err(
+      res.apiv3Err(
         new ErrorV3(
           'Failed to validate transfer data file.',
           G2G_VALIDATION_FAILED_ERROR_CODE,
         ),
         500,
       );
+      return { kind: 'failed' };
     }
 
     /*
@@ -592,13 +621,14 @@ export const setup = (crowi: Crowi): Router => {
       importService.validate(meta);
     } catch (err) {
       logger.error(err);
-      return res.apiv3Err(
+      res.apiv3Err(
         new ErrorV3(
           'The version of this GROWI and the uploaded GROWI data are not the same',
           G2G_VERSION_INCOMPATIBLE_ERROR_CODE,
         ),
         500,
       );
+      return { kind: 'failed' };
     }
 
     /*
@@ -613,12 +643,13 @@ export const setup = (crowi: Crowi): Router => {
       );
     } catch (err) {
       logger.error(err);
-      return res.apiv3Err(
+      res.apiv3Err(
         new ErrorV3(
           'Import settings are invalid. See GROWI docs about details.',
           G2G_IMPORT_SETTINGS_INVALID_ERROR_CODE,
         ),
       );
+      return { kind: 'refused' };
     }
 
     /*
@@ -644,13 +675,14 @@ export const setup = (crowi: Crowi): Router => {
       // A detection that could not complete says nothing about whether the archive
       // collides, and importing on that basis is exactly what drops documents
       // silently and breaks group-granted pages (issue #10151). Fail instead.
-      return res.apiv3Err(
+      res.apiv3Err(
         new ErrorV3(
           'Failed to detect data conflicts before import.',
           G2G_CONFLICT_DETECTION_FAILED_ERROR_CODE,
         ),
         500,
       );
+      return { kind: 'failed' };
     }
 
     if (hasConflicts(conflictReport)) {
@@ -674,13 +706,14 @@ export const setup = (crowi: Crowi): Router => {
         },
         'Aborted the transfer import before writing anything: the transfer data conflicts with existing data',
       );
-      return res.apiv3Err(
+      res.apiv3Err(
         new ErrorV3(
           summarizeUniqueConflicts(conflictReport),
           G2G_DATA_CONFLICT_ERROR_CODE,
         ),
         409,
       );
+      return { kind: 'failed' };
     }
 
     let importResult: ImportCollectionsResult;
@@ -692,13 +725,14 @@ export const setup = (crowi: Crowi): Router => {
       );
     } catch (err) {
       logger.error(err);
-      return res.apiv3Err(
+      res.apiv3Err(
         new ErrorV3(
           'Failed to import MongoDB collections',
           G2G_MONGO_COLLECTION_IMPORT_FAILURE_ERROR_CODE,
         ),
         500,
       );
+      return { kind: 'failed' };
     }
 
     // The response body is the only way anything that happened over here reaches the
@@ -710,7 +744,7 @@ export const setup = (crowi: Crowi): Router => {
     // Answered as a success even when the import aborted: the source transfers no
     // attachment at all unless it is (requirement 5.2, which outranks 2.8 here), and
     // `importAborted` is what keeps that success from reading as a finished transfer.
-    return res.apiv3({
+    res.apiv3({
       message: 'Successfully started to receive transfer data.',
       failedCollections: importResult.failedCollections,
       importAborted: importResult.importAborted,
@@ -719,6 +753,7 @@ export const setup = (crowi: Crowi): Router => {
       postProcessFailures: importResult.postProcessFailures,
       maintenanceModeReleased: importResult.maintenanceModeReleased,
     });
+    return { kind: 'imported', importResult };
   };
 
   /**
@@ -820,8 +855,10 @@ export const setup = (crowi: Crowi): Router => {
       // it.
       const importJob = takeImportJob(req);
 
+      // Stays 'failed' when receiveTransferData throws.
+      let outcome: ReceiveOutcome = { kind: 'failed' };
       try {
-        await receiveTransferData(req, res);
+        outcome = await receiveTransferData(req, res);
       } finally {
         // Both run whether the transfer succeeded or failed: a failed one leaves just as
         // much on disk, and the retry it invites would pile another copy on top. The
@@ -829,6 +866,7 @@ export const setup = (crowi: Crowi): Router => {
         // shared directory.
         await deleteReceivedArchive(importService.baseDir, req.file);
         importJob?.release();
+        recordReceiveOutcome(outcome);
       }
     },
   );
@@ -1352,13 +1390,26 @@ export const setup = (crowi: Crowi): Router => {
       // Start transfer
       // DO NOT "await". Let it run in the background.
       // Errors should be emitted through websocket.
-      g2gTransferPusherService.startTransfer(
-        tk,
-        req.user,
-        collections,
-        optionsMap,
-        destGROWIInfo,
-      );
+      // Not every rejection path inside startTransfer logs before throwing, so log here too.
+      g2gTransferPusherService
+        .startTransfer(tk, req.user, collections, optionsMap, destGROWIInfo)
+        .then(
+          ({ importIncomplete }) =>
+            recordG2GTransfer(
+              'source',
+              importIncomplete ? 'failure' : 'success',
+            ),
+          (err) => {
+            // A data archive export running at the same time stops the transfer before
+            // anything is sent; not counted as a transfer.
+            if (err instanceof ExportAlreadyRunningError) {
+              logger.warn({ err }, 'Refused to start the G2G transfer');
+              return;
+            }
+            recordG2GTransfer('source', 'failure');
+            logger.error({ err }, 'G2G transfer failed');
+          },
+        );
 
       return res.apiv3({ message: 'Successfully requested auto transfer.' });
     },

@@ -13,6 +13,7 @@ import type CollectionProgress from '../models/vo/collection-progress';
 import CollectionProgressingStatus from '../models/vo/collection-progressing-status';
 import type AppService from './app';
 import { configManager } from './config-manager';
+import { ExportAlreadyRunningError } from './export-already-running-error';
 import type { GrowiBridgeService } from './growi-bridge';
 import { growiInfoService } from './growi-info';
 import type { ZipFileStat } from './interfaces/export';
@@ -280,20 +281,16 @@ class ExportService {
 
   async export(collections: string[]): Promise<ZipFileStat | null> {
     if (this.currentProgressingStatus != null) {
-      throw new Error('There is an exporting process running.');
+      throw new ExportAlreadyRunningError();
     }
 
     this.currentProgressingStatus = new ExportProgressingStatus(collections);
-    await this.currentProgressingStatus.init();
-
-    let zipFileStat: ZipFileStat | null;
     try {
-      zipFileStat = await this.exportCollectionsToZippedJson(collections);
+      await this.currentProgressingStatus.init();
+      return await this.exportCollectionsToZippedJson(collections);
     } finally {
       this.currentProgressingStatus = null;
     }
-
-    return zipFileStat;
   }
 
   /**
