@@ -6,6 +6,7 @@
  * a previous run stopped.
  */
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { Writable } from 'node:stream';
@@ -20,8 +21,29 @@ import type { pagebulkexportjobs } from '~/generated/prisma/client';
 import { configManager } from '~/server/service/config-manager';
 import { prisma } from '~/utils/prisma';
 
+import type { LookupAll } from '../../external-image';
 import type { IPageBulkExportJobCronService } from '..';
 import { exportPagesToFsAsync } from './export-pages-to-fs-async';
+
+/** Resolves to the loopback image server started below. */
+const TEST_IMAGE_HOST = 'img.example.test';
+
+// The production lookup and address policy can never reach a loopback server
+// (loopback is always rejected), so the tests swap only those two; the allowed
+// list check and the fetch itself stay real.
+vi.mock('../../external-image', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../external-image')>();
+  return {
+    ...actual,
+    lookupAll: ((hostname) =>
+      hostname === TEST_IMAGE_HOST
+        ? Promise.resolve([{ address: '127.0.0.1', family: 4 }])
+        : Promise.reject(
+            new Error(`unexpected lookup: ${hostname}`),
+          )) satisfies LookupAll,
+    createAddressPolicy: () => (address: string) => address === '127.0.0.1',
+  };
+});
 
 const newObjectId = (): string => new mongoose.Types.ObjectId().toHexString();
 
@@ -144,5 +166,95 @@ describe('exportPagesToFsAsync (real database)', () => {
     await runExport(resumed, 2);
 
     expect(listExportedFiles()).toEqual(['b.md', 'c.md']);
+  });
+  describe('external images', () => {
+    const PNG_BYTES = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);
+    let imageServer: http.Server;
+    let imageRequests: string[];
+    let imageUrl: string;
+
+    beforeEach(async () => {
+      imageRequests = [];
+      imageServer = http.createServer((req, res) => {
+        imageRequests.push(req.url ?? '');
+        res.writeHead(200, { 'Content-Type': 'image/png' });
+        res.end(PNG_BYTES);
+      });
+      await new Promise<void>((resolve) => {
+        imageServer.listen(0, '127.0.0.1', resolve);
+      });
+      const address = imageServer.address();
+      if (address == null || typeof address === 'string') {
+        throw new Error('the image server is not listening on a TCP port');
+      }
+      imageUrl = `http://${TEST_IMAGE_HOST}:${address.port}/diagram.png`;
+    });
+
+    afterEach(async () => {
+      await new Promise<void>((resolve) => {
+        imageServer.close(() => resolve());
+      });
+      await configManager.removeConfigs(
+        ['app:bulkExportExternalImageAllowedHosts'],
+        { skipPubsub: true },
+      );
+    });
+
+    const allowTestImageHost = (): Promise<void> =>
+      configManager.updateConfig(
+        'app:bulkExportExternalImageAllowedHosts',
+        [TEST_IMAGE_HOST],
+        { skipPubsub: true },
+      );
+
+    const asPdfJob = (): Promise<pagebulkexportjobs> =>
+      prisma.pagebulkexportjobs.update({
+        where: { id: job.id },
+        data: { format: PageBulkExportFormat.pdf },
+      });
+
+    const readImgSrcs = (html: string): string[] =>
+      [...html.matchAll(/<img\b[^>]*?\ssrc="([^"]*)"/g)].map((m) => m[1]);
+
+    it('fetches nothing for a pdf job while the allowed list is empty', async () => {
+      await seedSnapshot('/docs/a', `![diagram](${imageUrl})`);
+
+      await runExport(await asPdfJob(), 10);
+
+      expect(imageRequests).toEqual([]);
+      const html = fs.readFileSync(path.join(tmpDir, 'docs/a.html'), 'utf8');
+      expect(readImgSrcs(html)).toEqual([imageUrl]);
+      expect(fs.existsSync(path.join(tmpDir, '_bulk-export-assets'))).toBe(
+        false,
+      );
+    });
+
+    it('fetches nothing for an md job even when the host is allowed', async () => {
+      await allowTestImageHost();
+      const body = `<img src="${imageUrl}">\n\n![diagram](${imageUrl})`;
+      await seedSnapshot('/docs/a', body);
+
+      await runExport(job, 10);
+
+      expect(imageRequests).toEqual([]);
+      expect(fs.readFileSync(path.join(tmpDir, 'docs/a.md'), 'utf8')).toBe(
+        body,
+      );
+    });
+
+    it('saves an allowed external image as a job asset and points src at it relatively', async () => {
+      await allowTestImageHost();
+      await seedSnapshot('/docs/a', `![diagram](${imageUrl})`);
+
+      await runExport(await asPdfJob(), 10);
+
+      const htmlFile = path.join(tmpDir, 'docs/a.html');
+      const [src] = readImgSrcs(fs.readFileSync(htmlFile, 'utf8'));
+      expect(src).toMatch(/^\.\.\/_bulk-export-assets\/ext-[0-9a-f]{32}\.png$/);
+      expect(
+        fs.readFileSync(path.resolve(path.dirname(htmlFile), src)),
+      ).toEqual(PNG_BYTES);
+      expect(imageRequests).toEqual(['/diagram.png']);
+    });
   });
 });

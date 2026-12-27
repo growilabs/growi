@@ -53,6 +53,15 @@ Apply this one test to every keep/remove call, and leave it in the spec as `desi
 
 **When in doubt, leave it out.** Code-readable content placed in a spec goes stale the moment the code changes, and one stale section costs the whole document its credibility.
 
+### Write it as the starting point for the next change
+
+A later behavior change should begin from this spec, then the code (a change to a completed spec's contract goes through an amend spec; see `.claude/rules/spec-lifecycle.md`). Keep the documents usable that way:
+
+- `design.md` has a short "how to change this spec" procedure: edit the relevant section first and check it against the shapes already rejected, update the acceptance criteria, change the code and see the test fail first, do the manual checks for what tests cannot catch, and re-check the Revalidation Triggers.
+- This Spec Owns names the **behavior** the spec owns ("change this document when you change X"), not what the document records.
+- Non-Goals lists only real boundaries (other systems, other packages' internals). "Does not change the code's behavior" is not a boundary, and it stops the spec from being used for the next change.
+- A spec is not framed as the record of one PR. PRs and issues may be cited, in a references section.
+
 ### What the test does not apply to: requirements.md's Acceptance Criteria
 
 The Write / Don't-Write test asks "could a reader reconstruct this from the code?" — a question that only makes sense for **explanatory** content. Never point it at `requirements.md`'s Acceptance Criteria. A criterion is not a description of the implementation; it is the **contract the implementation is measured against**. "The tests already encode it" is the intended end state of a requirement, not evidence that the requirement is redundant.

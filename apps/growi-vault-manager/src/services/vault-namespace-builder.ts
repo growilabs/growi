@@ -1,34 +1,25 @@
 /**
  * VaultNamespaceBuilder
  *
- * Executes a single VaultInstructionDoc and updates the corresponding
- * namespace ref(s) inside the shared bare repository.
+ * Writes namespace trees inside the shared bare repository: revision bodies
+ * as blobs (writeRevisionBlobs), file writes and deletes in one commit per
+ * namespace (applyNamespaceChanges), and the wipe of a rebuild (wipeVault).
  *
- * Supported ops:
- *  - upsert            — add or update a single page blob in a namespace tree
- *  - remove            — delete a single page blob from a namespace tree
- *  - bulk-upsert       — add or update N page blobs in one commit (concurrency 16)
- *  - rename-prefix     — move a subtree within the same namespace (no blob re-write)
- *  - grant-change-prefix — move a subtree between two namespaces
- *  - reset-all         — delete all namespace refs and clear state; keep object pool
- *
- * All ops are idempotent: submitting the same instruction twice produces the
- * same resulting commit OID (content-addressed git objects + deterministic
- * file paths guarantee convergence).
+ * Writes are idempotent: the same changes converge to the same tree, as git
+ * objects are content-addressed.
  */
 
-import type { VaultInstructionDoc } from '@growi/core/dist/interfaces/vault';
-import { loggerFactory } from '@growi/logger';
+import { VAULT_PLACEMENT_FORMAT_VERSION } from '@growi/core/dist/interfaces/vault';
 
 import { RevisionModel } from '../models/revision.js';
 import { VaultNamespaceStateModel } from '../models/vault-namespace-state.js';
+import { VaultPagePlacementModel } from '../models/vault-page-placement.js';
+import { VaultSyncStateModel } from '../models/vault-sync-state.js';
 import { VaultUserViewModel } from '../models/vault-user-view.js';
-import * as VaultBlobHasher from './vault-blob-hasher.js';
-import * as VaultPathMapper from './vault-path-mapper.js';
+import type { FileChange } from './placement/types.js';
+import { withNamespaceLock } from './vault-namespace-lock.js';
 import type { TreeEntry } from './vault-repo-storage.js';
 import * as VaultRepoStorage from './vault-repo-storage.js';
-
-const logger = loggerFactory('growi:vault-manager:vault-namespace-builder');
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -40,8 +31,8 @@ const VAULT_BOT = {
   email: 'vault-bot@growi.internal',
 } as const;
 
-/** Maximum number of parallel blob-hash + blob-write tasks in bulk-upsert. */
-const BULK_CONCURRENCY = 16;
+/** Maximum number of blob writes in flight in writeRevisionBlobs. */
+const BLOB_WRITE_CONCURRENCY = 16;
 
 /** Ref path pattern for a namespace HEAD commit. */
 function nsRef(namespace: string): string {
@@ -70,231 +61,293 @@ async function readRootTree(
 }
 
 /**
- * Recursively inserts or replaces `blobOid` at `segments` depth inside the
- * provided tree entries, rebuilding and writing parent trees bottom-up.
- *
- * @param entries   - Current tree entries at this directory level.
- * @param segments  - Remaining path components below this level.
- * @param blobOid   - 40-char SHA-1 of the blob to store.
- * @returns New root-level tree OID after all subtrees have been written.
+ * A directory being rebuilt: its entries, the subdirectories opened below it,
+ * and whether anything at or below it changed.
  */
-async function upsertEntryInTree(
-  entries: ReadonlyArray<TreeEntry>,
-  segments: string[],
-  blobOid: string,
-): Promise<string> {
-  const [head, ...rest] = segments;
+interface DirectoryUpdate {
+  readonly entries: Map<string, TreeEntry>;
+  readonly openedDirs: Map<string, DirectoryUpdate>;
+  changed: boolean;
+}
 
-  if (rest.length === 0) {
-    // Leaf level: replace or insert a blob entry.
-    const updated: TreeEntry[] = entries
-      .filter((e) => e.path !== head)
-      .concat([{ mode: '100644', path: head, oid: blobOid, type: 'blob' }]);
-    return VaultRepoStorage.writeTree(updated);
-  }
-
-  // Directory level: find or create the subtree entry, recurse into it.
-  const existing = entries.find((e) => e.path === head && e.type === 'tree');
-  const childEntries: ReadonlyArray<TreeEntry> =
-    existing != null ? await VaultRepoStorage.readTree(existing.oid) : [];
-
-  const childTreeOid = await upsertEntryInTree(childEntries, rest, blobOid);
-
-  const updated: TreeEntry[] = entries
-    .filter((e) => e.path !== head)
-    .concat([{ mode: '040000', path: head, oid: childTreeOid, type: 'tree' }]);
-  return VaultRepoStorage.writeTree(updated);
+function directoryUpdate(entries: ReadonlyArray<TreeEntry>): DirectoryUpdate {
+  return {
+    entries: new Map(entries.map((e) => [e.path, e])),
+    openedDirs: new Map(),
+    changed: false,
+  };
 }
 
 /**
- * Recursively removes the entry at `segments` depth from the tree.
- * Empty intermediate directories are pruned from their parent trees.
- *
- * @param entries  - Current tree entries at this directory level.
- * @param segments - Remaining path components below this level.
- * @returns New root-level tree OID, or null when the resulting tree is empty.
+ * Starts rebuilding the directory `entry` names; a file of the same name
+ * gives way to a new, empty directory.
  */
-async function removeEntryFromTree(
-  entries: ReadonlyArray<TreeEntry>,
-  segments: string[],
+async function openDirectory(
+  entry: TreeEntry | undefined,
+): Promise<DirectoryUpdate> {
+  return directoryUpdate(
+    entry?.type === 'tree' ? await VaultRepoStorage.readTree(entry.oid) : [],
+  );
+}
+
+/**
+ * Writes the changed subdirectories bottom-up, then the directory itself, one
+ * tree at a time: each write holds compression buffers outside the V8 heap
+ * (research.md, Decision Y). A directory left empty is dropped from its parent.
+ *
+ * @returns OID of the directory's tree, or null when it ends up empty.
+ */
+async function writeDirectoryUpdate(
+  dir: DirectoryUpdate,
 ): Promise<string | null> {
-  const [head, ...rest] = segments;
-
-  if (rest.length === 0) {
-    // Leaf level: drop the blob entry.
-    const updated = entries.filter((e) => e.path !== head);
-    if (updated.length === 0) {
-      return null; // signal empty — parent will prune this directory
+  for (const [name, child] of dir.openedDirs) {
+    if (!child.changed) {
+      continue;
     }
-    return VaultRepoStorage.writeTree(updated);
+    // biome-ignore lint/performance/noAwaitInLoops: one tree write at a time bounds off-heap memory
+    const oid = await writeDirectoryUpdate(child);
+    if (oid == null) {
+      dir.entries.delete(name);
+    } else {
+      dir.entries.set(name, { mode: '040000', path: name, oid, type: 'tree' });
+    }
   }
-
-  // Directory level: recurse.
-  const existing = entries.find((e) => e.path === head && e.type === 'tree');
-  if (existing == null) {
-    // Path not found — tree is already in the desired state.
-    return VaultRepoStorage.writeTree([...entries]);
-  }
-
-  const childEntries = await VaultRepoStorage.readTree(existing.oid);
-  const childTreeOid = await removeEntryFromTree(childEntries, rest);
-
-  let updated: TreeEntry[];
-  if (childTreeOid == null) {
-    // Child tree is now empty — prune it.
-    updated = entries.filter((e) => e.path !== head);
-  } else {
-    updated = entries
-      .filter((e) => e.path !== head)
-      .concat([
-        { mode: '040000', path: head, oid: childTreeOid, type: 'tree' },
-      ]);
-  }
-
-  if (updated.length === 0) {
+  if (dir.entries.size === 0) {
     return null;
   }
-  return VaultRepoStorage.writeTree(updated);
+  return VaultRepoStorage.writeTree([...dir.entries.values()]);
 }
 
-/**
- * Applies a batch of (filePath, blobOid) pairs to a tree in a single
- * bottom-up rebuild.  Each entry is applied sequentially to accumulate
- * the mutations; the caller is responsible for computing blobs in
- * parallel beforehand.
- *
- * @param rootEntries - Starting root tree entries (may be empty for a new namespace).
- * @param patches     - List of (filePath, blobOid) to upsert.
- * @returns OID of the resulting root tree.
- */
-async function applyPatchesToTree(
-  rootEntries: ReadonlyArray<TreeEntry>,
-  patches: ReadonlyArray<{ filePath: string; blobOid: string }>,
-): Promise<string> {
-  let currentEntries: ReadonlyArray<TreeEntry> = rootEntries;
+/** Writes the rebuilt root tree; an emptied root is written as the empty tree. */
+async function writeRootUpdate(root: DirectoryUpdate): Promise<string> {
+  return (await writeDirectoryUpdate(root)) ?? VaultRepoStorage.writeTree([]);
+}
 
-  for (const { filePath, blobOid } of patches) {
-    const segments = filePath.split('/');
-    // biome-ignore lint/performance/noAwaitInLoops: tree updates are intentionally sequential — each depends on the previous result
-    const newTreeOid = await upsertEntryInTree(
-      currentEntries,
-      segments,
-      blobOid,
+// ---------------------------------------------------------------------------
+// Namespace changes (write / delete files in one commit)
+// ---------------------------------------------------------------------------
+
+/**
+ * A namespace change that a git tree cannot hold: a file and a directory of
+ * the same name, or two changes to one path. Nothing was written.
+ */
+export class NamespaceChangeConflictError extends Error {
+  constructor(
+    readonly namespace: string,
+    /** The path of the change that could not be applied. */
+    readonly filePath: string,
+    /** The path that blocks it: a file where a directory is needed, a non-empty directory, or the same path. */
+    readonly blockingPath: string,
+  ) {
+    super(
+      `cannot apply ${filePath} in namespace ${namespace}: ${blockingPath} is in the way`,
     );
-    currentEntries = await VaultRepoStorage.readTree(newTreeOid);
+    this.name = 'NamespaceChangeConflictError';
   }
-
-  // If patches is empty, write an empty tree so we always return an OID.
-  return VaultRepoStorage.writeTree([...currentEntries]);
 }
 
-// ---------------------------------------------------------------------------
-// Subtree extraction / mounting helpers (rename-prefix / grant-change-prefix)
-// ---------------------------------------------------------------------------
+/** True when the directory, as rebuilt so far, holds no file at any depth. */
+function isEmptyDirectory(dir: DirectoryUpdate): boolean {
+  const names = new Set([...dir.entries.keys(), ...dir.openedDirs.keys()]);
+  return [...names].every((name) => {
+    const opened = dir.openedDirs.get(name);
+    return opened != null && isEmptyDirectory(opened);
+  });
+}
+
+/** The directories from the root down to a file's parent, or why there are none. */
+type ParentLookup =
+  | { readonly kind: 'found'; readonly chain: readonly DirectoryUpdate[] }
+  /** A file stands where the directory at `depth` is needed. */
+  | { readonly kind: 'file'; readonly depth: number };
 
 /**
- * Reads the subtree OID at the given directory prefix within the root tree.
- * Returns null when the prefix does not exist.
- *
- * @param rootEntries - Root-level tree entries.
- * @param segments    - Directory segments of the prefix path.
+ * Walks from the root down through `dirNames`, opening each level once. A
+ * missing level opens empty; it is written only if a file is added to it.
  */
-async function getSubtreeOid(
-  rootEntries: ReadonlyArray<TreeEntry>,
-  segments: string[],
-): Promise<string | null> {
-  let entries = rootEntries;
-  for (const seg of segments) {
-    const found = entries.find((e) => e.path === seg && e.type === 'tree');
-    if (found == null) {
-      return null;
+async function lookUpParent(
+  root: DirectoryUpdate,
+  dirNames: readonly string[],
+): Promise<ParentLookup> {
+  const chain = [root];
+  let dir = root;
+  for (const [depth, name] of dirNames.entries()) {
+    let child = dir.openedDirs.get(name);
+    if (child == null) {
+      const entry = dir.entries.get(name);
+      if (entry?.type === 'blob') {
+        return { kind: 'file', depth };
+      }
+      // biome-ignore lint/performance/noAwaitInLoops: each level must be read before descending into it
+      child = await openDirectory(entry);
+      dir.openedDirs.set(name, child);
     }
-    // biome-ignore lint/performance/noAwaitInLoops: each level of the tree path must be read before descending
-    entries = await VaultRepoStorage.readTree(found.oid);
+    dir = child;
+    chain.push(dir);
   }
-  // The subtree OID of the innermost directory — write the current entries
-  // so we have a stable OID reference.
-  return VaultRepoStorage.writeTree([...entries]);
+  return { kind: 'found', chain };
+}
+
+function markChanged(chain: readonly DirectoryUpdate[]): void {
+  for (const dir of chain) {
+    dir.changed = true;
+  }
+}
+
+async function deleteFile(
+  root: DirectoryUpdate,
+  segments: readonly string[],
+): Promise<void> {
+  const parent = await lookUpParent(root, segments.slice(0, -1));
+  if (parent.kind === 'file') {
+    return; // the file is already absent
+  }
+  const dir = parent.chain[parent.chain.length - 1];
+  const fileName = segments[segments.length - 1];
+  // Only a file is removed; a directory of that name holds other paths.
+  if (dir.entries.get(fileName)?.type === 'blob') {
+    dir.entries.delete(fileName);
+    markChanged(parent.chain);
+  }
+}
+
+async function writeFile(
+  namespace: string,
+  root: DirectoryUpdate,
+  segments: readonly string[],
+  blobOid: string,
+): Promise<void> {
+  const filePath = segments.join('/');
+  const parent = await lookUpParent(root, segments.slice(0, -1));
+  if (parent.kind === 'file') {
+    throw new NamespaceChangeConflictError(
+      namespace,
+      filePath,
+      segments.slice(0, parent.depth + 1).join('/'),
+    );
+  }
+  const dir = parent.chain[parent.chain.length - 1];
+  const fileName = segments[segments.length - 1];
+
+  const openedDir = dir.openedDirs.get(fileName);
+  const existing = dir.entries.get(fileName);
+  const blockedByDirectory =
+    openedDir != null
+      ? !isEmptyDirectory(openedDir)
+      : existing?.type === 'tree';
+  if (blockedByDirectory) {
+    throw new NamespaceChangeConflictError(namespace, filePath, filePath);
+  }
+  if (
+    openedDir == null &&
+    existing?.type === 'blob' &&
+    existing.oid === blobOid
+  ) {
+    return; // already in place
+  }
+  // A directory emptied by this call's deletes gives way to the file.
+  dir.openedDirs.delete(fileName);
+  dir.entries.set(fileName, {
+    mode: '100644',
+    path: fileName,
+    oid: blobOid,
+    type: 'blob',
+  });
+  markChanged(parent.chain);
 }
 
 /**
- * Inserts a subtree OID at `segments` depth inside the provided tree,
- * writing all ancestor trees bottom-up.
- *
- * @param entries    - Current tree entries at this level.
- * @param segments   - Directory path components.
- * @param subtreeOid - OID of the subtree to mount.
- * @returns OID of the updated tree at this level.
+ * Applies the changes to a namespace tree in memory: deletes first, then
+ * writes, so the order of `changes` does not matter. Throws
+ * NamespaceChangeConflictError before anything is written when a write cannot
+ * be placed, as `git update-index --add` without `--replace` refuses it.
  */
-async function mountSubtreeInTree(
-  entries: ReadonlyArray<TreeEntry>,
-  segments: string[],
-  subtreeOid: string,
-): Promise<string> {
-  const [head, ...rest] = segments;
-
-  if (rest.length === 0) {
-    // Mount the subtree directly here.
-    const updated: TreeEntry[] = entries
-      .filter((e) => e.path !== head)
-      .concat([{ mode: '040000', path: head, oid: subtreeOid, type: 'tree' }]);
-    return VaultRepoStorage.writeTree(updated);
+async function applyChangesToTree(
+  namespace: string,
+  rootEntries: ReadonlyArray<TreeEntry>,
+  changes: readonly FileChange[],
+): Promise<DirectoryUpdate> {
+  const seen = new Set<string>();
+  for (const { filePath } of changes) {
+    if (seen.has(filePath)) {
+      throw new NamespaceChangeConflictError(namespace, filePath, filePath);
+    }
+    seen.add(filePath);
   }
 
-  // Recurse into the existing child, or start with empty entries.
-  const existing = entries.find((e) => e.path === head && e.type === 'tree');
-  const childEntries: ReadonlyArray<TreeEntry> =
-    existing != null ? await VaultRepoStorage.readTree(existing.oid) : [];
-
-  const childTreeOid = await mountSubtreeInTree(childEntries, rest, subtreeOid);
-
-  const updated: TreeEntry[] = entries
-    .filter((e) => e.path !== head)
-    .concat([{ mode: '040000', path: head, oid: childTreeOid, type: 'tree' }]);
-  return VaultRepoStorage.writeTree(updated);
-}
-
-/**
- * Removes the subtree at `segments` depth from the root tree.
- * Returns null when the result is an empty tree.
- */
-async function removeSubtreeFromTree(
-  entries: ReadonlyArray<TreeEntry>,
-  segments: string[],
-): Promise<string | null> {
-  const [head, ...rest] = segments;
-
-  if (rest.length === 0) {
-    const updated = entries.filter((e) => e.path !== head);
-    if (updated.length === 0) return null;
-    return VaultRepoStorage.writeTree(updated);
+  const root = directoryUpdate(rootEntries);
+  for (const change of changes) {
+    if (change.kind === 'delete') {
+      // biome-ignore lint/performance/noAwaitInLoops: changes share directories, so they are applied in turn
+      await deleteFile(root, change.filePath.split('/'));
+    }
   }
-
-  const existing = entries.find((e) => e.path === head && e.type === 'tree');
-  if (existing == null) {
-    // Already absent — idempotent
-    return VaultRepoStorage.writeTree([...entries]);
+  for (const change of changes) {
+    if (change.kind === 'write') {
+      // biome-ignore lint/performance/noAwaitInLoops: changes share directories, so they are applied in turn
+      await writeFile(
+        namespace,
+        root,
+        change.filePath.split('/'),
+        change.blobOid,
+      );
+    }
   }
-
-  const childEntries = await VaultRepoStorage.readTree(existing.oid);
-  const childOid = await removeSubtreeFromTree(childEntries, rest);
-
-  let updated: TreeEntry[];
-  if (childOid == null) {
-    updated = entries.filter((e) => e.path !== head);
-  } else {
-    updated = entries
-      .filter((e) => e.path !== head)
-      .concat([{ mode: '040000', path: head, oid: childOid, type: 'tree' }]);
-  }
-
-  if (updated.length === 0) return null;
-  return VaultRepoStorage.writeTree(updated);
+  return root;
 }
 
 // ---------------------------------------------------------------------------
 // Commit + ref update helpers
 // ---------------------------------------------------------------------------
+
+/**
+ * The namespace ref has moved to the new commit, but vault_namespace_state
+ * was not updated; retry with `completeRecording`, not by re-applying (see
+ * research.md).
+ */
+export class NamespaceStateNotRecordedError extends Error {
+  /** The namespaces whose ref moved without their state being recorded. */
+  readonly namespaces: readonly string[];
+
+  /**
+   * Records the commit each namespace ref points to when called. Must not be
+   * called while holding these namespaces' lock: the lock is not reentrant.
+   */
+  readonly completeRecording: () => Promise<void>;
+
+  constructor(list: readonly string[], cause: unknown) {
+    const reason = cause instanceof Error ? cause.message : String(cause);
+    super(
+      `vault_namespace_state for ${list.join(', ')} was not recorded after its ref moved: ${reason}`,
+      { cause },
+    );
+    this.name = 'NamespaceStateNotRecordedError';
+    this.namespaces = list;
+    this.completeRecording = () =>
+      withNamespaceLock(list, async () => {
+        for (const namespace of list) {
+          // biome-ignore lint/performance/noAwaitInLoops: one state write per namespace, as each commit made one
+          await recordCurrentRef(namespace);
+        }
+      });
+  }
+}
+
+/**
+ * Writes vault_namespace_state from the ref as it is now, not from the
+ * applied commit: a squash may have rewritten the ref since (see design.md,
+ * VaultNamespaceBuilder, "ref が進んだあとの失敗").
+ */
+async function recordCurrentRef(namespace: string): Promise<void> {
+  const commitOid = await VaultRepoStorage.readRef(nsRef(namespace));
+  if (commitOid == null) {
+    // No writer deletes a ref between an apply and its continuation.
+    throw new Error(
+      `namespace ${namespace} has no ref to record after its instruction was applied`,
+    );
+  }
+  await VaultNamespaceStateModel.upsertNamespace(namespace, commitOid);
+}
 
 /**
  * Creates a commit on top of the current namespace HEAD and updates the ref.
@@ -322,343 +375,34 @@ async function commitAndUpdateRef(
   });
 
   await VaultRepoStorage.updateRef(nsRef(namespace), commitOid);
-  await VaultNamespaceStateModel.upsertNamespace(namespace, commitOid);
+  try {
+    await VaultNamespaceStateModel.upsertNamespace(namespace, commitOid);
+  } catch (err) {
+    throw new NamespaceStateNotRecordedError([namespace], err);
+  }
 
   return commitOid;
 }
 
-// ---------------------------------------------------------------------------
-// Simple concurrency limiter (avoids external dependencies)
-// ---------------------------------------------------------------------------
-
-/**
- * Runs `tasks` with at most `concurrency` promises in-flight at a time.
- * Returns results in the same order as the input array.
- *
- * @param tasks       - Array of async factory functions.
- * @param concurrency - Maximum parallel in-flight tasks.
- */
-async function withConcurrency<T>(
-  tasks: ReadonlyArray<() => Promise<T>>,
-  concurrency: number,
-): Promise<T[]> {
-  const results: T[] = new Array(tasks.length);
-  let index = 0;
-
-  async function worker(): Promise<void> {
-    while (true) {
-      const i = index++;
-      if (i >= tasks.length) break;
-      // biome-ignore lint/performance/noAwaitInLoops: worker intentionally processes tasks sequentially within its own concurrency slot
-      results[i] = await tasks[i]();
-    }
-  }
-
-  const workers = Array.from(
-    { length: Math.min(concurrency, tasks.length) },
-    () => worker(),
-  );
-  await Promise.all(workers);
-  return results;
-}
-
-// ---------------------------------------------------------------------------
-// Op implementations
-// ---------------------------------------------------------------------------
-
-/**
- * Handles op === 'upsert': write a single page blob and update the namespace tree.
- */
-async function applyUpsert(instruction: VaultInstructionDoc): Promise<void> {
-  const { namespace, pageId, pagePath, revisionId } = instruction.payload;
-
-  if (
-    namespace == null ||
-    pageId == null ||
-    pagePath == null ||
-    revisionId == null
-  ) {
-    throw new Error(
-      `upsert instruction ${instruction._id} is missing required payload fields`,
-    );
-  }
-
-  const filePath = VaultPathMapper.map(pagePath);
-
-  const revision = await RevisionModel.findBodyById(revisionId);
-  if (revision == null) {
-    throw new Error(
-      `Revision ${revisionId} not found for upsert instruction ${instruction._id}`,
-    );
-  }
-
-  const bodyBuffer = Buffer.from(revision.body);
-  const blobOid = await VaultBlobHasher.hashBlob(bodyBuffer);
-  await VaultRepoStorage.writeBlob(bodyBuffer);
-
-  const rootEntries = await readRootTree(namespace);
-  const newTreeOid = await upsertEntryInTree(
-    rootEntries,
-    filePath.split('/'),
-    blobOid,
-  );
-
-  const message =
-    `vault: ${namespace} upsert ${pagePath}\n\n` +
-    `operation: upsert\n` +
-    `pageId: ${pageId}\n` +
-    `revisionId: ${revisionId}\n` +
-    `issuedAt: ${instruction.issuedAt.toISOString()}`;
-
-  await commitAndUpdateRef(namespace, newTreeOid, message);
+/** Every namespace that has a vault_namespace_state document. */
+async function recordedNamespaces(): Promise<string[]> {
+  const docs = await VaultNamespaceStateModel.find({}, { namespace: 1 }).lean<
+    { namespace: string }[]
+  >();
+  return docs.map((doc) => doc.namespace);
 }
 
 /**
- * Handles op === 'remove': delete a page blob entry from the namespace tree.
+ * Deletes every namespace ref on disk, including view refs and refs
+ * vault_namespace_state has no record of, and clears what records them:
+ * vault_namespace_state, vault_user_views and vault_page_placements. The
+ * object pool is preserved; reconcile run records are kept.
  */
-async function applyRemove(instruction: VaultInstructionDoc): Promise<void> {
-  const { namespace, pageId, pagePath } = instruction.payload;
-
-  if (namespace == null || pageId == null || pagePath == null) {
-    throw new Error(
-      `remove instruction ${instruction._id} is missing required payload fields`,
-    );
-  }
-
-  // Skip excluded paths (e.g. /trash/) — no commit, no vault_namespace_state update.
-  if (VaultPathMapper.isExcludedFromVault(pagePath)) {
-    return;
-  }
-
-  const filePath = VaultPathMapper.map(pagePath);
-  const rootEntries = await readRootTree(namespace);
-  const newTreeOid = await removeEntryFromTree(
-    rootEntries,
-    filePath.split('/'),
-  );
-
-  // If the tree is empty after removal, write an empty tree.
-  const finalTreeOid = newTreeOid ?? (await VaultRepoStorage.writeTree([]));
-
-  const message =
-    `vault: ${namespace} remove ${pagePath}\n\n` +
-    `operation: remove\n` +
-    `pageId: ${pageId}\n` +
-    `issuedAt: ${instruction.issuedAt.toISOString()}`;
-
-  await commitAndUpdateRef(namespace, finalTreeOid, message);
-}
-
-/**
- * Handles op === 'bulk-upsert': write N page blobs in parallel then rebuild
- * the namespace tree in a single commit.
- */
-async function applyBulkUpsert(
-  instruction: VaultInstructionDoc,
-): Promise<void> {
-  const { namespace, entries } = instruction.payload;
-
-  if (namespace == null || entries == null || entries.length === 0) {
-    throw new Error(
-      `bulk-upsert instruction ${instruction._id} is missing required payload fields`,
-    );
-  }
-
-  // Filter out excluded paths (e.g. /trash/) before processing.
-  const filteredEntries = entries.filter(
-    (e) => !VaultPathMapper.isExcludedFromVault(e.pagePath),
-  );
-  if (filteredEntries.length === 0) {
-    // Trash-only instruction — no commit, no vault_namespace_state update.
-    return;
-  }
-
-  // Fetch all revision bodies in one query using cursor streaming.
-  const revisionIds = filteredEntries.map((e) => e.revisionId);
-  const revisionMap = new Map<string, string>(); // revisionId → body
-
-  const { query, skippedIds } = RevisionModel.bodyQueryByIds(revisionIds);
-  if (skippedIds.length > 0) {
-    logger.warn(
-      {
-        instructionId: String(instruction._id),
-        skippedCount: skippedIds.length,
-        skippedIds,
-      },
-      'bulk-upsert: skipped invalid revisionId(s) in instruction',
-    );
-  }
-  const cursor = query.cursor();
-  for await (const rawDoc of cursor) {
-    // Mongoose document cursor yields typed documents; cast for safe field access.
-    const doc = rawDoc as { _id: unknown; body: string };
-    revisionMap.set(String(doc._id), doc.body);
-  }
-
-  // Compute (filePath, blobOid) in parallel with concurrency 16.
-  const tasks: Array<() => Promise<{ filePath: string; blobOid: string }>> =
-    filteredEntries.map((entry) => async () => {
-      const filePath = VaultPathMapper.map(entry.pagePath);
-      const body = revisionMap.get(entry.revisionId) ?? '';
-      const bodyBuffer = Buffer.from(body);
-      const blobOid = await VaultBlobHasher.hashBlob(bodyBuffer);
-      await VaultRepoStorage.writeBlob(bodyBuffer);
-      return { filePath, blobOid };
-    });
-
-  const patches = await withConcurrency(tasks, BULK_CONCURRENCY);
-
-  // Rebuild the namespace tree once with all patches.
-  const rootEntries = await readRootTree(namespace);
-  const newTreeOid = await applyPatchesToTree(rootEntries, patches);
-
-  const firstEntry = filteredEntries[0];
-  const lastEntry = filteredEntries[filteredEntries.length - 1];
-
-  const message =
-    `vault: ${namespace} bulk-upsert ${filteredEntries.length} entries\n\n` +
-    `operation: bulk-upsert\n` +
-    `entryCount: ${filteredEntries.length}\n` +
-    `firstPageId: ${firstEntry.pageId}\n` +
-    `lastPageId: ${lastEntry.pageId}\n` +
-    `issuedAt: ${instruction.issuedAt.toISOString()}`;
-
-  await commitAndUpdateRef(namespace, newTreeOid, message);
-}
-
-/**
- * Handles op === 'rename-prefix': move a subtree within the same namespace.
- * Blobs are not re-written — only tree objects change.
- */
-async function applyRenamePrefix(
-  instruction: VaultInstructionDoc,
-): Promise<void> {
-  const { namespace, oldPrefix, newPrefix } = instruction.payload;
-
-  if (namespace == null || oldPrefix == null || newPrefix == null) {
-    throw new Error(
-      `rename-prefix instruction ${instruction._id} is missing required payload fields`,
-    );
-  }
-
-  const oldFilePrefix = VaultPathMapper.mapPrefix(oldPrefix);
-  const newFilePrefix = VaultPathMapper.mapPrefix(newPrefix);
-
-  const rootEntries = await readRootTree(namespace);
-  const oldSegments = oldFilePrefix.split('/');
-
-  // Extract the subtree at oldFilePrefix.
-  const subtreeOid = await getSubtreeOid(rootEntries, oldSegments);
-
-  // Remove the old prefix location.
-  const afterRemoveOid = await removeSubtreeFromTree(rootEntries, oldSegments);
-  const afterRemoveEntries: ReadonlyArray<TreeEntry> =
-    afterRemoveOid != null
-      ? await VaultRepoStorage.readTree(afterRemoveOid)
-      : [];
-
-  // Mount the subtree at newFilePrefix (if subtree existed).
-  let newTreeOid: string;
-  if (subtreeOid != null) {
-    const newSegments = newFilePrefix.split('/');
-    newTreeOid = await mountSubtreeInTree(
-      afterRemoveEntries,
-      newSegments,
-      subtreeOid,
-    );
-  } else {
-    // Source prefix did not exist — tree is already in desired state.
-    newTreeOid = afterRemoveOid ?? (await VaultRepoStorage.writeTree([]));
-  }
-
-  const message =
-    `vault: ${namespace} rename-prefix ${oldPrefix}→${newPrefix}\n\n` +
-    `operation: rename-prefix\n` +
-    `oldPrefix: ${oldPrefix}\n` +
-    `newPrefix: ${newPrefix}\n` +
-    `issuedAt: ${instruction.issuedAt.toISOString()}`;
-
-  await commitAndUpdateRef(namespace, newTreeOid, message);
-}
-
-/**
- * Handles op === 'grant-change-prefix': move a subtree from `fromNamespace`
- * to the target `namespace`.  Both namespaces receive a commit.
- */
-async function applyGrantChangePrefix(
-  instruction: VaultInstructionDoc,
-): Promise<void> {
-  const { namespace, fromNamespace, oldPrefix } = instruction.payload;
-
-  if (namespace == null || fromNamespace == null || oldPrefix == null) {
-    throw new Error(
-      `grant-change-prefix instruction ${instruction._id} is missing required payload fields`,
-    );
-  }
-
-  const filePrefix = VaultPathMapper.mapPrefix(oldPrefix);
-  const segments = filePrefix.split('/');
-
-  // --- source namespace: extract and remove ---
-  const fromRootEntries = await readRootTree(fromNamespace);
-  const subtreeOid = await getSubtreeOid(fromRootEntries, segments);
-
-  const fromAfterOid = await removeSubtreeFromTree(fromRootEntries, segments);
-  const fromFinalTreeOid =
-    fromAfterOid ?? (await VaultRepoStorage.writeTree([]));
-
-  const fromMessage =
-    `vault: ${fromNamespace} grant-change-prefix (source) ${oldPrefix}→${namespace}\n\n` +
-    `operation: grant-change-prefix\n` +
-    `fromNamespace: ${fromNamespace}\n` +
-    `oldPrefix: ${oldPrefix}\n` +
-    `issuedAt: ${instruction.issuedAt.toISOString()}`;
-
-  await commitAndUpdateRef(fromNamespace, fromFinalTreeOid, fromMessage);
-
-  // --- destination namespace: mount ---
-  const toRootEntries = await readRootTree(namespace);
-  let toNewTreeOid: string;
-  if (subtreeOid != null) {
-    toNewTreeOid = await mountSubtreeInTree(
-      toRootEntries,
-      segments,
-      subtreeOid,
-    );
-  } else {
-    toNewTreeOid = await VaultRepoStorage.writeTree([...toRootEntries]);
-  }
-
-  const toMessage =
-    `vault: ${namespace} grant-change-prefix (destination) ${oldPrefix} from ${fromNamespace}\n\n` +
-    `operation: grant-change-prefix\n` +
-    `fromNamespace: ${fromNamespace}\n` +
-    `oldPrefix: ${oldPrefix}\n` +
-    `issuedAt: ${instruction.issuedAt.toISOString()}`;
-
-  await commitAndUpdateRef(namespace, toNewTreeOid, toMessage);
-}
-
-/**
- * Handles op === 'reset-all': delete every namespace ref and clear
- * vault_namespace_state + vault_user_views.  The object pool is preserved.
- */
-async function applyResetAll(): Promise<void> {
-  // Collect all known namespaces from vault_namespace_state.
-  // Lean query to get all namespace strings without loading full docs.
-  const allDocs = await VaultNamespaceStateModel.find(
-    {},
-    { namespace: 1 },
-  ).lean<{ namespace: string }[]>();
-
-  // Delete every namespace ref from the bare repository.
-  await Promise.all(
-    allDocs.map((doc) => VaultRepoStorage.deleteRef(nsRef(doc.namespace))),
-  );
-
-  // Clear MongoDB state collections.
+async function clearVaultContent(): Promise<void> {
+  await VaultRepoStorage.deleteAllNamespaceRefs();
   await VaultNamespaceStateModel.deleteAll();
   await VaultUserViewModel.deleteAll();
+  await VaultPagePlacementModel.deleteAll();
 }
 
 // ---------------------------------------------------------------------------
@@ -666,44 +410,97 @@ async function applyResetAll(): Promise<void> {
 // ---------------------------------------------------------------------------
 
 /**
- * Applies a single VaultInstructionDoc to the shared bare repository.
+ * Writes the body of each revision found as a blob while the revisions are
+ * still being read, so only the bodies being written are held in memory
+ * (see research.md, Decision Z).
  *
- * The function dispatches to the appropriate op handler based on
- * `instruction.op` and resolves when all git objects, refs, and
- * MongoDB state have been updated atomically within each namespace.
- *
- * Idempotency guarantee: submitting the same instruction twice converges
- * to the same commit OID because git object storage is content-addressed
- * and VaultPathMapper is a pure function.
- *
- * @param instruction - The instruction document to process.
+ * @returns revisionId → blob OID, for the revisions that were found.
  */
-export async function applyInstruction(
-  instruction: VaultInstructionDoc,
-): Promise<void> {
-  switch (instruction.op) {
-    case 'upsert':
-      await applyUpsert(instruction);
-      break;
-    case 'remove':
-      await applyRemove(instruction);
-      break;
-    case 'bulk-upsert':
-      await applyBulkUpsert(instruction);
-      break;
-    case 'rename-prefix':
-      await applyRenamePrefix(instruction);
-      break;
-    case 'grant-change-prefix':
-      await applyGrantChangePrefix(instruction);
-      break;
-    case 'reset-all':
-      await applyResetAll();
-      break;
-    default: {
-      // TypeScript exhaustiveness check
-      const _exhaustive: never = instruction.op;
-      throw new Error(`Unknown vault instruction op: ${_exhaustive}`);
+export async function writeRevisionBlobs(
+  revisionIds: ReadonlyArray<string>,
+): Promise<Map<string, string>> {
+  const blobOids = new Map<string, string>();
+  const inFlight = new Set<Promise<void>>();
+  let failure: { readonly error: unknown } | undefined;
+
+  const { query } = RevisionModel.bodyQueryByIds(revisionIds);
+  try {
+    for await (const doc of query.cursor()) {
+      // A write never rejects: its failure is kept and rethrown below, so a
+      // write still in flight cannot reject with nobody listening.
+      const write = (async () => {
+        try {
+          // A document without a body field is written as an empty file.
+          const blobOid = await VaultRepoStorage.writeBlob(
+            Buffer.from(doc.body ?? ''),
+          );
+          blobOids.set(String(doc._id), blobOid);
+        } catch (error) {
+          failure ??= { error };
+        }
+      })();
+      inFlight.add(write);
+      write.finally(() => inFlight.delete(write));
+      if (inFlight.size >= BLOB_WRITE_CONCURRENCY) {
+        await Promise.race(inFlight);
+      }
+      if (failure != null) {
+        break; // leaving the loop closes the cursor
+      }
     }
+  } finally {
+    await Promise.all(inFlight);
   }
+  if (failure != null) {
+    throw failure.error;
+  }
+  return blobOids;
+}
+
+/**
+ * Applies file changes to one namespace in a single commit, writing each
+ * changed directory once; makes no commit when the tree would not change.
+ * After it returns, every write is at its path and every delete is absent;
+ * a directory emptied by the deletes is removed.
+ *
+ * The caller holds withNamespaceLock for `namespace`; this never takes it
+ * (the lock is not reentrant), so call NamespaceStateNotRecordedError's
+ * `completeRecording` only after releasing it.
+ *
+ * @throws NamespaceChangeConflictError, with nothing written, when a write
+ *   meets a file where it needs a directory or a non-empty directory where
+ *   its file goes, or when two changes name the same path.
+ */
+export async function applyNamespaceChanges(
+  namespace: string,
+  changes: readonly FileChange[],
+  message: string,
+): Promise<void> {
+  const root = await applyChangesToTree(
+    namespace,
+    await readRootTree(namespace),
+    changes,
+  );
+  if (!root.changed) {
+    return;
+  }
+  await commitAndUpdateRef(namespace, await writeRootUpdate(root), message);
+}
+
+/**
+ * Wipes the Vault for a rebuild: deletes every namespace ref and view, forgets
+ * every placement, and records the current content format version. Takes the
+ * lock of every recorded namespace itself, so the caller must hold none.
+ */
+export async function wipeVault(): Promise<void> {
+  await withNamespaceLock(await recordedNamespaces(), async () => {
+    await clearVaultContent();
+    // Last but one: packed-refs is what keeps refs unreadable, so a wipe that
+    // fails halfway must leave it in place (see design.md,
+    // VaultMaintenanceScheduler); the version, which claims a finished wipe, last.
+    await VaultRepoStorage.dropPackedNamespaceRefs();
+    await VaultSyncStateModel.setContentFormatVersion(
+      VAULT_PLACEMENT_FORMAT_VERSION,
+    );
+  });
 }

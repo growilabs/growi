@@ -1,5 +1,5 @@
 import type { Nullable } from '@growi/core';
-import type { SWRResponse } from 'swr';
+import type { SWRConfiguration, SWRResponse } from 'swr';
 import useSWR from 'swr';
 
 import { apiv3Get } from '~/client/util/apiv3-client';
@@ -21,6 +21,7 @@ const normalizeShareLinkId = (
 
 export const useSWRxCommentList = (
   pageId: Nullable<string>,
+  config?: SWRConfiguration<ICommentListItem[], Error>,
 ): SWRResponse<ICommentListItem[], Error> => {
   const shareLinkId = normalizeShareLinkId(useShareLinkId());
 
@@ -33,5 +34,6 @@ export const useSWRxCommentList = (
         pageId,
         ...(shareLinkId != null && { shareLinkId }),
       }).then((response) => response.data.comments),
+    config,
   );
 };

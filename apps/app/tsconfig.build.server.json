@@ -36,6 +36,7 @@
     "src/**/*.jsx",
     "src/**/*.tsx",
     "src/**/*.spec.ts",
-    "src/**/*.integ.ts"
+    "src/**/*.integ.ts",
+    "src/**/*.test-kit.ts"
   ]
 }

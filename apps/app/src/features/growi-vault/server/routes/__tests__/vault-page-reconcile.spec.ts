@@ -21,7 +21,12 @@ import express from 'express';
 import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import addCustomFunctionToResponse from '~/server/routes/apiv3/response';
+
 import { createVaultPageRouter } from '../vault-page';
+
+// The app installs res.apiv3Err once at boot; the routes under test rely on it.
+addCustomFunctionToResponse(express);
 
 // ---------------------------------------------------------------------------
 // Module mocks — declared before imports so vi.mock() hoisting applies.
@@ -80,7 +85,6 @@ function buildApp() {
 const acceptedResult = {
   status: 'accepted' as const,
   reconcileId: 'test-uuid-5678',
-  descendantCount: 5,
 };
 
 // ---------------------------------------------------------------------------
@@ -102,10 +106,9 @@ describe('VaultPageRouter — POST /page/reconcile', () => {
 
     expect(res.status).toBe(202);
     expect(res.body.ok).toBe(true);
-    expect(res.body.data).toMatchObject({
+    expect(res.body.data).toEqual({
       status: 'accepted',
       reconcileId: 'test-uuid-5678',
-      descendantCount: 5,
     });
   });
 
@@ -151,8 +154,7 @@ describe('VaultPageRouter — POST /page/reconcile', () => {
       .send({ targetType: 'page', targetPath: '/nonexistent' });
 
     expect(res.status).toBe(400);
-    expect(res.body.ok).toBe(false);
-    expect(res.body.data.reason).toBe('invalid-target');
+    expect(res.body.errors[0].code).toBe('invalid-target');
   });
 
   it('returns 409 when submit rejects with bootstrap-not-done', async () => {
@@ -167,15 +169,13 @@ describe('VaultPageRouter — POST /page/reconcile', () => {
       .send({ targetType: 'sub-tree', targetPath: '/my-page' });
 
     expect(res.status).toBe(409);
-    expect(res.body.ok).toBe(false);
-    expect(res.body.data.reason).toBe('bootstrap-not-done');
+    expect(res.body.errors[0].code).toBe('bootstrap-not-done');
   });
 
   it('returns 422 when submit rejects with page-count-exceeds-user-limit', async () => {
     mockReconcileService.submit.mockResolvedValue({
       status: 'rejected',
       reason: 'page-count-exceeds-user-limit',
-      descendantCount: 2000,
       roleLimit: 1000,
     });
 
@@ -185,10 +185,8 @@ describe('VaultPageRouter — POST /page/reconcile', () => {
       .send({ targetType: 'sub-tree', targetPath: '/large-tree' });
 
     expect(res.status).toBe(422);
-    expect(res.body.ok).toBe(false);
-    expect(res.body.data.reason).toBe('page-count-exceeds-user-limit');
-    expect(res.body.data.descendantCount).toBe(2000);
-    expect(res.body.data.roleLimit).toBe(1000);
+    expect(res.body.errors[0].code).toBe('page-count-exceeds-user-limit');
+    expect(res.body.errors[0].args.roleLimit).toBe(1000);
   });
 
   it('returns 429 when submit rejects with user-concurrency-limit', async () => {
@@ -203,8 +201,7 @@ describe('VaultPageRouter — POST /page/reconcile', () => {
       .send({ targetType: 'page', targetPath: '/busy-page' });
 
     expect(res.status).toBe(429);
-    expect(res.body.ok).toBe(false);
-    expect(res.body.data.reason).toBe('user-concurrency-limit');
+    expect(res.body.errors[0].code).toBe('user-concurrency-limit');
   });
 
   it('returns 429 when submit rejects with system-concurrency-limit', async () => {
@@ -219,8 +216,22 @@ describe('VaultPageRouter — POST /page/reconcile', () => {
       .send({ targetType: 'page', targetPath: '/full-system' });
 
     expect(res.status).toBe(429);
-    expect(res.body.ok).toBe(false);
-    expect(res.body.data.reason).toBe('system-concurrency-limit');
+    expect(res.body.errors[0].code).toBe('system-concurrency-limit');
+  });
+
+  it('returns 503 when the reconcile instruction could not be written', async () => {
+    mockReconcileService.submit.mockResolvedValue({
+      status: 'rejected',
+      reason: 'instruction-write-failed',
+    });
+
+    const app = buildApp();
+    const res = await request(app)
+      .post('/_api/v3/vault/page/reconcile')
+      .send({ targetType: 'page', targetPath: '/my-page' });
+
+    expect(res.status).toBe(503);
+    expect(res.body.errors[0].code).toBe('instruction-write-failed');
   });
 
   it('returns 401 when crowi is provided and loginRequired middleware blocks the request', async () => {

@@ -1,25 +1,15 @@
 import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import type {
-  IDataWithMeta,
-  IPage,
-  IPageInfoExt,
-  IPageNotFoundInfo,
-} from '@growi/core';
+import type { IPage } from '@growi/core';
 import {
   AllSubscriptionStatusType,
   getIdForRef,
-  isIPageNotFoundInfo,
   PageGrant,
   SCOPE,
   SubscriptionStatusType,
 } from '@growi/core';
 import { ErrorV3 } from '@growi/core/dist/models';
-import {
-  convertToNewAffiliationPath,
-  isUserPage,
-  isUsersTopPage,
-} from '@growi/core/dist/utils/page-path-utils';
+import { convertToNewAffiliationPath } from '@growi/core/dist/utils/page-path-utils';
 import { normalizePath } from '@growi/core/dist/utils/path-utils';
 import type { HydratedDocument } from 'mongoose';
 import mongoose from 'mongoose';
@@ -1112,6 +1102,8 @@ export const setup = (crowi: Crowi): Router => {
    *              application/json:
    *                schema:
    *                  $ref: '#/components/schemas/Page'
+   *          404:
+   *            description: Page is not found or forbidden (subscribing only; unsubscribing is always allowed).
    *          500:
    *            description: Internal server error.
    */
@@ -1127,6 +1119,20 @@ export const setup = (crowi: Crowi): Router => {
       const userId = req.user._id;
 
       try {
+        // Unsubscribing stays allowed so a user who lost access can still opt out.
+        if (
+          status === SubscriptionStatusType.SUBSCRIBE &&
+          (await Page.countByIdAndViewer(pageId, req.user, null, true)) === 0
+        ) {
+          return res.apiv3Err(
+            new ErrorV3(
+              `Page '${pageId}' is not found or forbidden`,
+              'notfound_or_forbidden',
+            ),
+            404,
+          );
+        }
+
         const subscription = await Subscription.subscribeByPageId(
           userId,
           pageId,

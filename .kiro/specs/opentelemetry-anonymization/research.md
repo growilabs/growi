@@ -66,6 +66,16 @@
 - **Findings**: Mongoose は `dbStatementSerializer` を設定したときだけ `db.statement` を記録する。GROWI は設定していない。MongoDB は `enhancedDatabaseReporting` が既定で無効で、クエリの値を記録しない。
 - **Implications**: 現在の設定では DB の span からページパスなどは漏れない。これらの設定を変える場合は再確認が必要（Revalidation Triggers に記載）。
 
+### Next.js のサーバー側の span
+
+- **Sources Consulted**: `next` 16.4.1 `dist/server/base-server.js`（`handleRequest`）、`dist/server/lib/trace/tracer.js`、`@opentelemetry/sdk-trace-base` 2.7.1 `build/src/Span.js`、`@opentelemetry/sdk-node` 0.217.0 `build/src/sdk.js`、ローカルの OTel Collector（debug exporter）で受け取ったトレース。
+- **Findings**:
+  - Next.js は登録済みの tracer provider があると、リクエストごとに scope `next.js`・種類 `SERVER` の span（`GET /[[...path]]`、`next.span_type` は `BaseServer.handleRequest`）を作り、作成時の属性に `'http.target': req.url` を渡す。`startIncomingSpanHook` は HTTP の計測部品の span にしか効かないため、匿名化を有効にしてもページ表示のたびにページパスが平文で記録されていた。
+  - 同じリクエストの Next.js のほかの span（`getServerSideProps` など）と、終了時に足される属性（`http.route`、`next.route`）はルートの型（`/[[...path]]`）だけで、利用者データを含まない。
+  - SDK の Span は作成時の属性を設定してから span processor の `onStart` を呼ぶ。`onStart` の時点では span はまだ書き換えられる。
+  - NodeSDK は `spanProcessors` を渡すと `traceExporter` を使わない（`spanProcessors ?? [new BatchSpanProcessor(traceExporter)]`）。
+- **Implications**: span processor の `onStart` で `http.target` を書き換えれば、Next.js の span も HTTP の計測部品の span と同じ値にできる。Next.js の更新で属性の付け方が変わると効かなくなる（design.md の Revalidation Triggers）。
+
 ## Architecture Pattern Evaluation
 
 | Option | Description | Strengths | Risks / Limitations | Notes |
@@ -90,10 +100,17 @@
 ### Decision: クエリパラメータは名前で匿名化する
 
 - **Context**: エンドポイントごとにパラメータを並べると、新しいエンドポイントのたびに規則の追加が要る。GROWI では `path`・`q` などの名前が多くのエンドポイントで同じ意味に使われている。
-- **Selected Approach**: `q`、`nq`、`path`、`paths`、`fromPath`、`toPath`、`searchText`、`searchWord`、`username`、`shareLinkId`、`searchFilter`、`access_token` を、どの URL に付いていても `[ANONYMIZED]` に置き換える。
+- **Selected Approach**: `q`、`nq`、`path`、`paths`、`fromPath`、`toPath`、`searchText`、`searchWord`、`username`、`shareLinkId`、`searchFilter`、`access_token`、`pagePath`、`prefix`、`fileNameOrId`、`options` を、どの URL に付いていても `[ANONYMIZED]` に置き換える。
 - **Rationale**: 新しいエンドポイントが既存の名前を使う限り、規則の追加なしで匿名化される。途中に `_search` を含むページ URL の `q` のような、どの規則も想定していない組み合わせも匿名化される。
 - **Trade-offs**: 利用者データでない `q` や `path` も匿名化される（トレースの読みやすさが少し落ちるだけで、害は無い）。新しい名前のパラメータは名前を足すまで漏れる（Revalidation Triggers に記載）。要件 2.5 を「パス部分を書き換えない」に改めた。
 - **Follow-up**: 一覧表の各 API 行は、この名前の一覧が実際にそのエンドポイントを覆っていることを示す例として残す。
+
+### Decision: プラグインのルートのクエリ名も一覧に入れる
+
+- **Context**: `packages/` のプラグイン（remark-lsx の `/_api/lsx`、remark-attachment-refs の `/_api/attachment-refs/*`）は、ページ表示のたびにページパスを `pagePath`・`prefix` で送るが、一覧表にも名前の一覧にも無く、平文で記録されていた。`packages/` でサーバーのルートを持つのはこの 2 つだけで、読むクエリは `pagePath`・`prefix`・`fileNameOrId`・`options`・`offset`・`limit`。
+- **Selected Approach**: `pagePath`・`prefix`・`fileNameOrId`・`options` を名前の一覧に加える。`options` は `options[filter]` のような形で送られるため、`options` の名前ごと匿名化する。
+- **Rationale**: `options` の中には利用者データ（lsx の `filter`・`except`・`tag`、attachment-refs の `regexp`）とそうでない値（`depth`・`sort`・`reverse` など）が混ざるが、名前は最初の `[` より前で比べるため、一部だけを残すには照合の仕組みを変える必要がある。添付ファイル名はページの内容を表すことが多いため、利用者データとして扱う。
+- **Trade-offs**: `options[depth]` などの利用者データでない値もトレースから読めなくなる。`GET /_api/v3/users/usernames` の `options`（表示するユーザーの種類を選ぶ真偽値の JSON）も匿名化されるが、害は無い。
 
 ### Decision: 置き換えたパラメータ以外のクエリを再エンコードしない
 
@@ -106,6 +123,18 @@
 
 - **Selected Approach**: 共有リンク ID・トークンは `[ANONYMIZED]` に置き換える。
 - **Rationale**: ObjectId は推測可能で、ハッシュからでも総当たりで割り出せる（要件 7.3）。
+
+### Decision: Next.js の span は span processor の onStart で匿名化する
+
+- **Context**: Next.js のサーバー側の span の `http.target` に生の URL が残る（Research Log「Next.js のサーバー側の span」）。
+- **Alternatives Considered**:
+  1. exporter を包んで、送る直前に属性を書き換える — 終了済みの span（`ReadableSpan`）の属性は読み取り専用の型で、書き換えるには型を崩す必要がある。
+  2. Next.js の span を送らない — span の木から中間の span が抜け、子の span（DB など）の親が欠ける。Next.js のルートの型（`http.route`）という有用な情報も失う。
+  3. Next.js のトレースを止める — Next.js に止める設定がない。
+  4. span processor の `onStart` で書き換える — 公開の API（`span.setAttribute`）だけで済み、span の木も保つ。
+- **Selected Approach**: 4。種類が `SERVER` で、scope が HTTP の計測部品でない span の `http.target` を、hook と同じ規則・同じ実行関数に通す。
+- **Rationale**: 同じリクエストの 2 つの span が同じハッシュ値になり、受信側で突き合わせられる。scope を `next.js` に限らず「HTTP の計測部品以外のサーバー側の span」とした（除外するものを並べる形）のは、同じように生の URL を記録する tracer が加わっても対象に入るようにするため。対象を `next.js` に限る形では、Next.js が tracer 名を変えたときや新しい tracer が加わったときに平文で漏れる。除外する形で外れた場合に起きるのは二重のハッシュ化で、平文は漏れないため、こちらを選んだ。HTTP の計測部品の span を除くのは、開始時点で hook が匿名化した値（`/[HASHED:...]`）を持っており、もう一度通すとページパスとしてハッシュ化し直してしまうため（要件 9）。
+- **Trade-offs**: 扱うのは `onStart` の時点で入っている `http.target` だけ。Next.js が開始後に URL 属性を設定するようになると効かない。単体テストでは Next.js の実際の span を作れないため、Next.js の更新時はローカルの Collector で確かめる。
 
 ### Decision: 匿名化の処理が失敗したら、URL を残さない
 

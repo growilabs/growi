@@ -14,11 +14,10 @@
 
 ### 何が変わるべきか
 `apps/app/src/features/growi-vault/` 配下に feature-based 構成で以下の責務を実装する:
-- git smart HTTP の唯一の対外エンドポイント（認証・ACL・proxy・audit を担当）
-- PAT 認証ミドルウェア（access-token-parser を vault スコープで利用）
-- ACL ベースの namespace 集合計算（VaultNamespaceMapper）
-- ページ変更イベントの dispatcher（vault_instructions への durable 書き込み）
-- 初回有効化 / 災害復旧 bootstrap 主導（VaultBootstrapper）
+- git smart HTTP の唯一の対外エンドポイント（認証・clone の受け付けの判定・proxy・audit を担当）
+- PAT 認証ミドルウェア（PAT から利用者を特定する）
+- 読む人の情報の組み立て（特定した利用者と、その利用者が属するグループの ID）
+- 初回有効化 / 災害復旧 bootstrap の入口（VaultBootstrapper）
 - vault-manager RPC クライアント（compose-view RPC + git body proxy）
 - 設定サービス（VaultSettingsService）
 - 管理者 UI（VaultAdminSettings）
@@ -30,28 +29,33 @@
 **スコープ内（本 spec が実装する）**:
 - `VaultGatewayRouter` — `GET/POST /vault.git/...` エンドポイント
 - `VaultPatAuth` ミドルウェア — HTTP Basic → PAT → ユーザー解決
-- `VaultNamespaceMapper` — GROWI ACL → namespace 集合 / ページ → namespace 判定
-- `VaultDispatcher` — PageService event 購読 + vault_instructions 書き込み（coalesce 含む）
-- `VaultBootstrapper` — reset-all 発行 + pages cursor stream + seed instructions 発行
+- `ReaderIdentity` — 利用者の所属グループの ID を引き、読む人の情報（`VaultReader` = `{ userId, groupIds }`）を組み立てる
+- `VaultBootstrapper` — bootstrap の入口（起動時の環境変数、admin UI の Wipe Vault）と状態の取得をまとめる facade
 - `VaultManagerClient` — vault-manager への HTTP RPC + git body proxy
 - `VaultSettingsService` — vaultEnabled / endpoint / secret の設定解決
-- `VaultAdminSettings` UI — 機能 ON/OFF + bootstrap 進捗 + audit log フィルターリンク
-- `vault_instructions` Mongoose model（書き込みオーナー: apps/app）
+- `VaultAdminSettings` UI — 機能の状態 + bootstrap 進捗 + Wipe Vault + audit log フィルターリンク
+- `vault_instructions` Mongoose model（書き込みオーナー: apps/app。指示の種類と payload の形はスコープ外）
 - `vault_sync_state` の bootstrap* フィールド（書き込みオーナー: apps/app）
 - 既存 audit log への vault イベント記録
 - `app:vaultEnabled` / `app:vaultManagerEndpoint` / `app:vaultManagerInternalSecret` の config 定義
-- `packages/core/src/interfaces/vault/` の共通 DTO 型定義
+- `packages/core/src/interfaces/vault/` の置き場所と export（各型の形の持ち主はスコープ外を参照）
+- 権限を書き換える保存の条件（GROWI 本体。要件 4.30）
 
 **スコープ外（本 spec が扱わない）**:
 - bare repo 操作・git object I/O・git upload-pack の spawn → `growi-vault-manager`
 - namespace tree の更新・per-user view ref 合成 → `growi-vault-manager`
 - vault_instructions の change stream 消化 → `growi-vault-manager`
+- 配置先の規則（ページの権限から namespace を決める規則を含む）と、読む人が読める namespace を決める規則 → `growi-vault-page-placement`（要件 1、10.1）
+- ページの変更の知らせ、指示の書き込み、配置の反映 → `growi-vault-page-placement`（要件 2、3、5）
+- 指示の種類と payload の形、compose-view の受け渡しの形（`ComposeViewRequest`）、配置先の一覧の形式のバージョン → `growi-vault-page-placement`
+- 作り直しが要る状態・vault-manager とのバージョンの不一致で clone を断ること、それを管理画面に出すこと → `growi-vault-page-placement`（要件 7.2、9）
+- bootstrap が作り直しを `rebuild` の指示で行い、突合の記録を待つこと → `growi-vault-page-placement`（要件 7）。bootstrap の状態機械の状態と遷移、再試行、heartbeat → `growi-vault-resilience`
 - shared secret の発行・rotation 機構（env var 注入のみ）
 - PAT 発行・管理 UI（既存 AccessToken 機能に委譲）
-- GROWI ACL 評価ロジック本体（page-grant.ts に委譲）
 
 **隣接する期待**:
-- 既存 `pages` / `revisions` / `accesstokens` / `usergrouprelations` モデルはスキーマ変更なしに read-only で利用
+- 既存 `accesstokens` / `usergrouprelations` / `externalusergrouprelations` モデルはスキーマ変更なしに read-only で利用
+- vault-manager は、読む人の情報から読める namespace を決め、ビューを合成する（growi-vault-page-placement の要件 10.1、growi-vault-manager）
 - vault-manager との通信は本 spec の実装後も vault-manager が未起動の場合は 502/503 で graceful に失敗する
 
 ---
@@ -68,7 +72,7 @@
 2. When `POST /vault.git/git-upload-pack` リクエストを受信した場合, the GROWI Vault Gateway shall 認証済みリクエストの HTTP body を vault-manager へ透過的にプロキシし、レスポンス body をクライアントへストリーム転送する
 3. When `/vault.git/git-receive-pack` に対するリクエスト（push 試行）を受信した場合, the GROWI Vault Gateway shall HTTP 403 `read-only repository` を返し書き込みを拒否する
 4. When 環境変数 `VAULT_ENABLED` が `false`（またはデフォルト）の場合, the GROWI Vault Gateway shall `/vault.git/info/refs` および `/vault.git/git-upload-pack` に対して HTTP 404 を返す（環境変数による永続的な設定状態であり Retry-After は付与しない。git-receive-pack は機能フラグに関わらず常に 403 read-only を返す）
-5. When bootstrapState が `done` 以外（`pending` または `running`）の場合, the GROWI Vault Gateway shall すべての clone / fetch リクエストに対して `503 Service Unavailable` と `Retry-After` ヘッダーを返す
+5. When bootstrapState が `done` でない場合, the GROWI Vault Gateway shall 利用者を特定できたすべての clone / fetch リクエストに `503 Service Unavailable` を返す。bootstrapState が `running` または `verifying`（作り直しの途中）のときは `Retry-After` ヘッダーを付ける。`pending` と `failed` のときは管理者の操作が要ることを、`retrying` と `escalated` のときは後でやり直すよう本文で伝え、どちらも `Retry-After` を付けない。作り直しの途中と、作り直しが要る状態（Vault の形式のバージョンが合わない）で clone を断る約束は growi-vault-page-placement の要件 7.2・9.1 が持ち、vault-manager とのバージョンの不一致で断る約束は同じく要件 9.4 が持つ
 6. The GROWI Vault Gateway shall 各 clone / fetch 操作の成功・失敗を既存 audit log（タイムスタンプ・ユーザー・操作種別）に記録する
 7. The GROWI Vault Gateway shall `git-upload-pack` に関係しない URL パス（例: `/vault.git/HEAD` 等）に対して HTTP 404 を返す
 
@@ -81,39 +85,37 @@
 1. When git クライアントが `Authorization: Basic base64(anyuser:PAT)` ヘッダーを送信した場合, the GROWI Vault Gateway shall 既存の access-token-parser を使用して PAT を検証し、対応するユーザーの userId と scopes を解決する
 2. When 提示された PAT が存在しない、無効、または revoke されている場合, the GROWI Vault Gateway shall `WWW-Authenticate: Basic realm="GROWI Vault"` ヘッダーを含む HTTP 401 を返す
 3. When 認証失敗応答を返す場合, the GROWI Vault Gateway shall エラーメッセージにページリストや存在情報を含めない
-4. When 認証ヘッダーが存在せず、かつ `aclService.isGuestAllowedToRead()` が `true`（`security:wikiMode='public'` または `security:restrictGuestMode='Readonly'`）の場合, the GROWI Vault Gateway shall `userId: null`（匿名）として処理を継続し、public namespace のみにアクセスさせる
-4a. When 認証ヘッダーが存在せず、かつ `aclService.isGuestAllowedToRead()` が `false`（デフォルトの `security:restrictGuestMode='Deny'` や `security:wikiMode='private'` を含む）の場合, the GROWI Vault Gateway shall 匿名アクセスを拒否し、`WWW-Authenticate: Basic realm="GROWI Vault"` を含む HTTP 401 を返して PAT を要求する（public namespace すら応答しない）
-5. Where PAT がスコープ制限を持つ場合, the GROWI Vault Gateway shall そのスコープを namespace 計算に反映させる
+4. When 利用者を特定できない clone / fetch リクエストを受信した場合, the GROWI Vault Gateway shall ゲスト閲覧の設定（`security:wikiMode` / `security:restrictGuestMode`）によらず、`WWW-Authenticate: Basic realm="GROWI Vault"` を含む本文なしの HTTP 401 を返して PAT を要求し、所属グループの解決も compose-view RPC も行わない
+4a. When ゲスト閲覧が許可されていない設定のもとで利用者を特定できない clone / fetch リクエストを受信した場合, the GROWI Vault Gateway shall 要件 2.4 のとおり応答する
+5. The GROWI Vault Gateway shall 現在、PAT のスコープで読める namespace を絞らない。PAT から利用者を解決するときは、スコープ `read:features:page` を持つ PAT だけを受け付ける。スコープで読める範囲を絞るかどうかは未決で、growi-vault-page-placement の research.md の Open Questions にある。絞ることにした場合は、apps/app がその情報を読む人の情報（`VaultReader`）に入れ、growi-vault-page-placement の読む人の namespace の規則がそれを当てはめる
 6. While GROWI が Basic 認証を行う reverse proxy の背後に配置される場合, the GROWI Vault Gateway shall git クライアントが「proxy の Basic 認証資格情報」と「vault の PAT」を同時に提示でき、両者が単一の `Authorization` ヘッダー上で衝突しない認証手段を提供する。具体的には PAT を `X-GROWI-ACCESS-TOKEN` リクエストヘッダーで受理する。proxy が無い通常ケースでは git ネイティブの `Authorization: Basic base64(x:PAT)` も従来どおり受理する
+7. When PAT を含まない clone / fetch リクエストが GROWI のログイン中のセッション（セッション cookie）を伴う場合, the GROWI Vault Gateway shall そのセッションの利用者を使わず、利用者を特定できないリクエストとして要件 2.4 のとおり応答する
 
-### 要件 3: ACL ベース namespace 計算（VaultNamespaceMapper）
+### 要件 3: 読む人の情報（ReaderIdentity）
 
 **目的:** GROWI 管理者・ユーザーとして、既存の GROWI ACL が git 経由アクセスでも一貫して適用されることを保証したい。
 
 #### 受入条件
 
-1. When 認証済みユーザーの accessible namespace 集合を計算する場合, the GROWI Vault Gateway shall `['public', 'restricted-link', 'group-<gid>', ..., 'user-<uid>-only-me']` 形式で namespace 一覧を返す
-2. When 匿名ユーザー（要件 2.4 によりゲスト読み取りが許可されている場合のみ到達する）の accessible namespace 集合を計算する場合, the GROWI Vault Gateway shall `['public']` のみを返す。ゲスト読み取りが許可されていない場合は要件 2.4a により namespace 計算前に 401 で拒否されるため、本計算には到達しない
-3. When GRANT_PUBLIC のページの namespace を計算する場合, the GROWI Vault Gateway shall `'public'` namespace を返す
-4. When GRANT_USER_GROUP のページの namespace を計算する場合, the GROWI Vault Gateway shall `'group-<gid>'` 形式で grantedGroups に対応する namespace を返す（複数グループが設定されている場合は複数の namespace を返す）
-5. When GRANT_OWNER のページの namespace を計算する場合, the GROWI Vault Gateway shall `'user-<creator-id>-only-me'` namespace を返す
-6. When status が `published` でないページ、または `/trash` 配下のページの namespace を計算する場合, the GROWI Vault Gateway shall namespace を発行しない（除外する）
-7. When ページの ACL が変更された場合, the GROWI Vault Gateway shall `previous` namespace と `current` namespace の両方を返し、dispatcher が remove + upsert の 2 件の instruction を発行できるようにする
-8. The GROWI Vault Gateway shall ユーザーが閲覧権限を持たないページの存在がいかなる応答経路からも推測不可能であることを保証する（namespace 計算時点で未認可ページを namespace に含めない）
+1. この番号の約束（読む人が読める namespace の集まりを決める規則）は、growi-vault-page-placement の要件 10.1 と、その design.md の ReaderNamespaces が持つ。
+2. The GROWI Vault Gateway shall 読む人の情報を、要件 2 の認証で特定された利用者に対してだけ作る。利用者を特定できないリクエストは、要件 2.4 により、所属グループの解決と compose-view RPC の前に 401 で拒否する
+3. この番号の約束は、growi-vault-page-placement の要件 1.2 と、その design.md の PlacementRule が持つ。
+4. この番号の約束は、growi-vault-page-placement の要件 1.2 と、その design.md の PlacementRule が持つ。
+5. この番号の約束は、growi-vault-page-placement の要件 1.2 と、その design.md の PlacementRule が持つ。
+6. この番号の約束は、growi-vault-page-placement の要件 1.3 が持つ。
+7. この番号の約束は、growi-vault-page-placement の要件 2.2・2.6 が持つ。
+8. The GROWI Vault Gateway shall 読む人の情報に、特定された利用者の ID と、その利用者が属するグループの ID だけを入れる。また、どの応答の経路にも、利用者が閲覧権限を持たないページの存在が分かる情報を含めない（どのページが読めるかは、growi-vault-page-placement の読む人の namespace の規則が、この情報から決める）
+9. When 読む人の情報を作る場合, the GROWI Vault Gateway shall 利用者が属するグループの ID を、GROWI の内部グループ（`UserGroupRelation`）と外部グループ（`ExternalUserGroupRelation`）の両方から引き、重複を除いて `{ userId, groupIds }` にする
 
-### 要件 4: vault_instructions への durable 書き込み（VaultDispatcher）
+### 要件 4: ページの変更の Vault への反映と、権限を書き換える保存の条件
 
-**目的:** GROWI ページ変更が vault-manager に確実に伝達されるように、durable な outbox として vault_instructions コレクションへ指示を書き込みたい。
+**目的:** GROWI ページ変更が vault-manager に確実に伝達されるようにしたい。また、ページの権限の変更が重なっても、保存が置き換えた権限を正しく知らせたい。
 
 #### 受入条件
 
-1. When ページが作成または更新された場合, the GROWI Vault Gateway shall 対応する namespace に `op: 'upsert'` instruction を vault_instructions に挿入する（pageId・pagePath・revisionId・issuedAt を含む）
-2. When ページが削除された場合, the GROWI Vault Gateway shall 対応する namespace に `op: 'remove'` instruction を vault_instructions に挿入する（pagePath は削除直前の値）
-3. When 単一ページの ACL が変更された場合, the GROWI Vault Gateway shall 旧 namespace に `op: 'remove'` + 新 namespace に `op: 'upsert'` の 2 件を vault_instructions に挿入する
-4. When 親ページが rename された場合, the GROWI Vault Gateway shall 影響を受ける各 namespace に `op: 'rename-prefix'` instruction を 1 件ずつ挿入する（descendants 数に依らず namespace 数 M 件で収束する）
-5. When 親ページの grant が一括変更された場合, the GROWI Vault Gateway shall 影響を受けた各 page に対して per-page `acl-change` instruction を発行する（remove from previous namespaces + upsert to current namespaces）
-6. When 同一 namespace 向けの `upsert` イベントが coalesce window（既定 1 秒）内に 100 件以上発生した場合, the GROWI Vault Gateway shall それらを 1 件の `op: 'bulk-upsert'` instruction にまとめる（chunk size 上限 1000 entries）
-7. When vault_instructions への書き込みが一時的に失敗した場合, the GROWI Vault Gateway shall WARN ログを記録してリトライする（ページ編集レスポンスとは切り離して処理する）
+受入条件 4.1〜4.29 の約束は、growi-vault-page-placement の要件 2・3（知らせの書き込みの失敗は要件 5.4）が持つ。
+
+30. The GROWI Vault Gateway shall ページの権限（`grant`・`grantedGroups`・`grantedUsers`）を書き換える保存を、保存の要求が読んだ権限が DB に残っているときだけ書き、残っていなければ何も書かずに `PageGrantConflictError` で断る。そのため、`update` イベントの第 3 引数で知らせる変更前の権限は、その保存が実際に置き換えた権限である
 
 ### 要件 5: bootstrap 主導（VaultBootstrapper）
 
@@ -124,11 +126,11 @@
 1. When 環境変数 `VAULT_BOOTSTRAP_ON_START=true` が設定されている場合, the GROWI Vault Gateway shall apps/app 起動時に自動的に bootstrap を開始する
 2. When bootstrap が完了した場合, the GROWI Vault Gateway shall bootstrapState を `done` に遷移させる
 3. When bootstrap 中に failure が発生した場合, the GROWI Vault Gateway shall bootstrapState を `failed` に遷移させ、lastError を記録する
-4. When bootstrap が失敗後に再実行される場合, the GROWI Vault Gateway shall bootstrapCursor に保存された最後の page._id から処理を再開する（resume 可能）
-5. When pages cursor stream を走査する場合, the GROWI Vault Gateway shall `status: 'published'` かつ `/trash` 配下でないページのみを対象とし、namespace 単位のバッファに蓄積し CHUNK_SIZE（既定 1000）に達するたびに `bulk-upsert` instruction を発行する
-6. When bootstrapState が `running` または `pending` の場合, the GROWI Vault Gateway shall VaultBootstrapper.getStatus() が `state / processed / totalEstimated / cursor / startedAt / completedAt / lastError` を返す
+4. この番号の約束（失敗の後の再実行で、途中から続ける）は、growi-vault-page-placement の要件 7.4 が持つ。
+5. この番号の約束（全ページを Vault に入れる）は、growi-vault-page-placement の要件 7.1 が持つ。
+6. The GROWI Vault Gateway shall VaultBootstrapper.getStatus() が `state / processed / totalEstimated / startedAt / completedAt / lastError` を返す。`processed` は、bootstrap が待っている作り直しで vault-manager がこれまでに配置したページの数である
 7. The GROWI Vault Gateway shall bootstrap の二重起動を防止するため、bootstrapState が `running` の間は新たな bootstrap を開始しない
-8. When admin UI の "Wipe Vault" ボタンが押された場合, the GROWI Vault Gateway shall triggerSource `admin-force-wipe` で forceWipe フローを発火し、`op: 'reset-all'` instruction を発行して全 namespace の repository を破棄し、bootstrapState を `running` に強制遷移させた後 pages cursor stream の再投入を開始する
+8. When admin UI の "Wipe Vault" ボタンが押された場合, the GROWI Vault Gateway shall triggerSource `admin-force-wipe` で bootstrap を開始し、bootstrapState を `running` に遷移させる。Vault の中身を捨てて全ページを配置し直す約束は、growi-vault-page-placement の要件 7.1 が持つ
 9. When admin UI から Wipe Vault が発火された場合, the GROWI Vault Gateway shall 操作を audit log に `vault.wipe` として記録する（タイムスタンプ・実行ユーザを含む）
 10. The GROWI Vault Gateway shall 「Prepare GROWI Vault」「Bootstrap」等の独立した非破壊的 bootstrap 発火 API・ボタンを提供しない
 
@@ -138,10 +140,10 @@
 
 #### 受入条件
 
-1. When compose-view を呼び出す場合, the GROWI Vault Gateway shall `POST /internal/compose-view` を vault-manager の endpoint に送信し、`{ userId, namespaces }` をリクエスト body に含め、`{ viewRef, commitOid }` を受け取る
+1. When compose-view を呼び出す場合, the GROWI Vault Gateway shall `POST /internal/compose-view` を vault-manager の endpoint に送信し、読む人の情報（`{ reader: { userId, groupIds } }`）をリクエスト body に含め、期待する形式のバージョンをヘッダー `VAULT_CLIENT_FORMAT_HEADER` で送り、`{ viewRef, commitOid }` を受け取る。この受け渡しの形は growi-vault-page-placement が持つ
 2. When git body proxy を実行する場合, the GROWI Vault Gateway shall リクエスト body を vault-manager にストリーム転送し、vault-manager のレスポンス body をクライアントにストリーム転送する（apps/app 上でフルバッファ化しない）
 3. When vault-manager へのすべてのリクエストを送信する場合, the GROWI Vault Gateway shall `Authorization: Bearer ${VAULT_MANAGER_INTERNAL_SECRET}` ヘッダーを付与する
-4. When vault-manager が HTTP エラーを返した場合, the GROWI Vault Gateway shall git クライアントに HTTP 502 を返す
+4. When vault-manager が HTTP エラーを返した場合, the GROWI Vault Gateway shall git クライアントに HTTP 502 を返す。ただし compose-view RPC が 409 または 400 を返した場合は vault-manager のバージョンが合わないことを伝える 503 を、503 を返した場合は Vault の作り直しが要ることを伝える 503 を返す
 5. When vault-manager に接続できない場合, the GROWI Vault Gateway shall git クライアントに HTTP 503 を返し warning ログを記録する
 6. When admin UI のストレージ観測セクションがデータを必要とする場合, the GROWI Vault Gateway shall `GET /internal/storage-stats` を vault-manager に呼び出し、`StorageStatsResponse`（`namespaceCount` / `totalCommitCount` / `looseObjectCount` / `repoSizeBytes` / `lastSquashAt` / `lastGcAt`）を取得する。`vault_namespace_state` を直接 read することはしない（owner 越境禁止）
 
@@ -176,8 +178,8 @@
 
 #### 受入条件
 
-1. The GROWI Vault Gateway shall `packages/core/src/interfaces/vault/vault-instruction.ts` に `VaultInstructionDoc`・`VaultInstructionOp`・`VaultBulkUpsertEntry`・`VaultInstructionPayload` 型を定義する
-2. The GROWI Vault Gateway shall `packages/core/src/interfaces/vault/vault-compose-view.ts` に `ComposeViewRequest`・`ComposeViewResponse`・`Namespace` 型を定義する
+1. The GROWI Vault Gateway shall `packages/core/src/interfaces/vault/vault-instruction.ts` に指示の型と定数（`VAULT_INSTRUCTION_OPS`・`VaultInstructionOp`・`VaultReconcileScope`・`VaultInstruction`・`VAULT_PLACEMENT_BATCH_SIZE`・`Namespace`）を置く。指示の種類と payload の形は growi-vault-page-placement が持つ
+2. The GROWI Vault Gateway shall `packages/core/src/interfaces/vault/vault-compose-view.ts` に `VaultReader`・`ComposeViewRequest`・`ComposeViewResponse` 型を置く。compose-view の受け渡しの形は growi-vault-page-placement が持つ
 3. The GROWI Vault Gateway shall `packages/core/src/interfaces/vault/vault-storage-stats.ts` に `StorageStatsResponse` 型を定義する
 4. The GROWI Vault Gateway shall `packages/core/src/interfaces/vault/index.ts` をバレルとして作成し、上記の全型をエクスポートする
 5. The GROWI Vault Gateway shall `packages/core/package.json` の exports フィールドに `./dist/interfaces/vault` を追加する
@@ -189,21 +191,19 @@
 #### 受入条件
 
 1. When 認証失敗が発生した場合, the GROWI Vault Gateway shall ページリスト・存在情報を含まないエラーメッセージで 401 を返す
-2. When ACL 評価中にエラーが発生した場合, the GROWI Vault Gateway shall 500 を返しエラーをログに記録した後、接続を閉じる
+2. When 読む人の所属グループの解決中にエラーが発生した場合, the GROWI Vault Gateway shall 500 を返し、エラーをログに記録する
 3. The GROWI Vault Gateway shall `/vault.git/*` エンドポイントに既存 GROWI のレート制限を適用する
 4. The GROWI Vault Gateway shall 認証失敗（auth-failure）イベントを audit log に記録し、ブルートフォース検出を可能にする
-5. When compose-view RPC または upload-pack proxy が失敗した場合, the GROWI Vault Gateway shall vault-manager から受け取ったエラーに GROWI 内部情報を上乗せせずに 502 をクライアントに返す
+5. When compose-view RPC または upload-pack proxy が失敗した場合, the GROWI Vault Gateway shall vault-manager から受け取ったエラーの内容も GROWI 内部の情報も応答に含めず、要件 6.4・6.5 の状態コードと決まった文言だけをクライアントに返す
 
 ### 要件 11: apps/app 標準 middleware 構成との整合（単一情報源・並行実装の排除）
 
-**目的:** GROWI 管理者として、ゲストモード・wikiMode・read-only ユーザー・将来の認可仕様変更が、別経路である vault gateway でも追加のコード変更なしに一貫適用されることを保証したい。gateway が認証・認可を独自に再実装して GROWI 本体と乖離する（例: ゲスト拒否設定下でも public ページが匿名 clone できてしまう）ことを防ぐ。
-
-> 背景: 現状の `/vault.git` ルータは apps/app 標準の middleware チェーン（`accessTokenParser` → `loginRequiredFactory(crowi, isGuestAllowed=true)` → …）を通さない独立実装であり、同一 feature 内の `vault-admin` / `vault-page` ルータが `loginRequiredFactory(crowi)` / `adminRequiredFactory(crowi)` を使うのとも不整合である。git smart HTTP のトランスポート差異（HTTP Basic→PAT）を超えて認可ロジックまで再実装したことが、要件 2.4a で是正する ACL すり抜けの根本原因であった。
+**目的:** GROWI 管理者として、ユーザーの解決・ユーザー必須化・将来の認可仕様変更が、別経路である vault gateway でも追加のコード変更なしに一貫適用されることを保証したい。gateway が認証・認可を独自に再実装して GROWI 本体と乖離することを防ぐ。
 
 #### 受入条件
 
-1. The GROWI Vault Gateway shall 認可（ゲスト/匿名可否・ユーザー解決）を gateway 独自ロジックで再実装せず、apps/app 標準の middleware 構成（`accessTokenParser` 相当のトークン解決 + `loginRequiredFactory(crowi, isGuestAllowed=true)` の `isGuestAllowedToRead()` 判定）と同一セマンティクスを共有する
+1. The GROWI Vault Gateway shall 認可（ユーザー解決・ユーザー必須化）を gateway 独自ロジックで再実装せず、apps/app 標準の middleware 構成（`accessTokenParser` 相当のトークン解決 + `loginRequiredFactory(crowi, isGuestAllowed=false)`）と同一セマンティクスを共有する。ゲストは通さず、ゲスト閲覧の設定は参照しない
 2. The GROWI Vault Gateway shall git smart HTTP 固有の差異のみを明示的な adapter として局所化する。具体的には (a) `Authorization: Basic base64(x:PAT)` から PAT を取り出し標準トークン解決へ橋渡しする credential adapter、(b) 認証失敗時に `/login` へのリダイレクトではなく git 互換の `401 + WWW-Authenticate: Basic` を返す `loginRequired` の `fallback`、の 2 点に限定する
-3. The GROWI Vault Gateway shall `security:restrictGuestMode` / `security:wikiMode` / read-only ユーザー等の判定が、gateway 側のコード変更なしに clone / fetch の認可結果へ反映されることを保証する
+3. The GROWI Vault Gateway shall `loginRequired` によるユーザーの判定（アクティブなユーザーだけを通す等）が、gateway 側のコード変更なしに clone / fetch の認可結果へ反映されることを保証する。ゲスト閲覧の設定（`security:restrictGuestMode` / `security:wikiMode`）は clone / fetch の可否に影響しない
 4. Where 標準チェーンの一部を git のために意図的に外す場合（例: ブラウザ専用の CSRF / `certifyOrigin`、read-only ユーザーの clone 可否）, the GROWI Vault Gateway shall その逸脱を設計上の明示的決定として文書化し、暗黙の差分として残さない
-5. The GROWI Vault Gateway shall 再検証トリガーとして `aclService` / `loginRequired` / `accessTokenParser` のインターフェース変更、および `security:restrictGuestMode` / `security:wikiMode` の仕様変更を扱う
+5. The GROWI Vault Gateway shall 再検証トリガーとして `loginRequired` / `accessTokenParser` のインターフェース変更を扱う

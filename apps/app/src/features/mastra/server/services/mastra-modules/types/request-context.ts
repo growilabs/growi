@@ -1,6 +1,15 @@
 import type { IUserHasId } from '@growi/core';
 
 import type { UsageMeter } from '~/features/ai-usage/server';
+import type {
+  BasedOn,
+  CreatableOperationType,
+} from '~/features/change-proposal/interfaces';
+import type { ChangeProposalService } from '~/features/change-proposal/server';
+import type {
+  UserText,
+  WriteCapability,
+} from '~/features/change-proposal-ai/server';
 import type SearchService from '~/server/service/search';
 
 /**
@@ -41,4 +50,31 @@ export type MastraRequestContextShape = {
   searchService: SearchService;
   modelKey?: string;
   usageMeter?: UsageMeter;
+  writeCapability?: WriteCapability;
+  changeProposal?: ChangeProposalRunContext;
+  readRecording?: ReadRecordingContext;
+};
+
+/**
+ * Set only on runs that offer the write tool (proposeChangesTool).
+ * `basedOn` comes from the chat API input `proposalBase`, never from the tool input.
+ */
+export type ChangeProposalRunContext = {
+  readonly threadId: string;
+  readonly runId: string;
+  readonly userText: UserText;
+  readonly enabledOperationTypes: ReadonlySet<CreatableOperationType>;
+  readonly modelLabel: string;
+  readonly request: { readonly ip?: string; readonly endpoint?: string };
+  readonly basedOn?: BasedOn;
+  readonly coreService: ChangeProposalService;
+};
+
+/**
+ * Set only while the change proposal write feature is enabled.
+ * `isComplete` is mutable: a read tool sets it to false when recording fails.
+ */
+export type ReadRecordingContext = {
+  readonly threadId: string;
+  isComplete: boolean;
 };

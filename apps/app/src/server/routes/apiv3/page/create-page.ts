@@ -18,16 +18,13 @@ import { body } from 'express-validator';
 import type { HydratedDocument } from 'mongoose';
 import mongoose from 'mongoose';
 
-import type { Gen2Destination } from '~/features/chat-integration/server/notification';
 import { SupportedAction, SupportedTargetModel } from '~/interfaces/activity';
 import type { IApiv3PageCreateParams } from '~/interfaces/apiv3';
-import { subscribeRuleNames } from '~/interfaces/in-app-notification';
 import type { IOptionsForCreate } from '~/interfaces/page';
 import type Crowi from '~/server/crowi';
 import { accessTokenParser } from '~/server/middlewares/access-token-parser';
 import { generateAddActivityMiddleware } from '~/server/middlewares/add-activity';
 import loginRequiredFactory from '~/server/middlewares/login-required';
-import { GlobalNotificationSettingEvent } from '~/server/models/GlobalNotificationSetting';
 import type { PageDocument, PageModel } from '~/server/models/page';
 import {
   serializePageSecurely,
@@ -35,6 +32,7 @@ import {
 } from '~/server/models/serializers';
 import { configManager } from '~/server/service/config-manager';
 import { getTranslation } from '~/server/service/i18next';
+import { runAfterHumanCreate } from '~/server/service/page-save';
 import loggerFactory from '~/utils/logger';
 import { prisma } from '~/utils/prisma';
 
@@ -254,62 +252,6 @@ export const createPageHandlersFactory = (crowi: Crowi): RequestHandler[] => {
     }
   }
 
-  async function postAction(
-    req: CreatePageRequest,
-    createdPage: HydratedDocument<PageDocument>,
-  ) {
-    // global notification
-    try {
-      await crowi.globalNotificationService.fire(
-        GlobalNotificationSettingEvent.PAGE_CREATE,
-        createdPage,
-        req.user,
-      );
-    } catch (err) {
-      logger.error('Create grobal notification failed', err);
-    }
-
-    // user notification
-    const { isSlackEnabled, slackChannels, chatIntegrationDestinations } =
-      req.body;
-    const gen2Destinations: Gen2Destination[] =
-      chatIntegrationDestinations ?? [];
-    // Gen 2 must be reachable even when Gen 1's isSlackEnabled is off
-    // (Requirement 12.1, 12.2, 12.3).
-    if (isSlackEnabled || gen2Destinations.length > 0) {
-      try {
-        const results = await crowi.userNotificationService.fire(
-          createdPage,
-          req.user,
-          slackChannels,
-          'create',
-          undefined,
-          {},
-          gen2Destinations,
-          isSlackEnabled,
-        );
-        results.forEach((result) => {
-          if (result.status === 'rejected') {
-            logger.error('Create user notification failed', result.reason);
-          }
-        });
-      } catch (err) {
-        logger.error('Create user notification failed', err);
-      }
-    }
-
-    // create subscription
-    try {
-      await crowi.inAppNotificationService.createSubscription(
-        req.user._id,
-        createdPage._id,
-        subscribeRuleNames.PAGE_CREATE,
-      );
-    } catch (err) {
-      logger.error('Failed to create subscription document', err);
-    }
-  }
-
   const addActivity = generateAddActivityMiddleware();
 
   return [
@@ -409,7 +351,13 @@ export const createPageHandlersFactory = (crowi: Crowi): RequestHandler[] => {
 
       res.apiv3(result, 201);
 
-      postAction(req, createdPage);
+      runAfterHumanCreate(crowi, {
+        page: createdPage,
+        user: req.user,
+        isSlackEnabled: req.body.isSlackEnabled,
+        slackChannels: req.body.slackChannels,
+        chatIntegrationDestinations: req.body.chatIntegrationDestinations,
+      });
     },
   ];
 };

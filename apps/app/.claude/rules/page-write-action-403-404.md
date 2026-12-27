@@ -123,6 +123,14 @@ which one justified it in a comment at the call site:
 
 If neither holds, use a uniform 404.
 
+## Changing an error code changes what users see
+
+Because the client switches on the error code, renaming or adding a code on a page
+route is a UI change: `client/components/PageManagement/ApiErrorMessage.jsx` has no
+`case` for an unknown code, so it falls to `default` and shows the server's message
+untranslated. Either add the `case` with its `page_api_error` keys in every locale, or
+keep the code and change only the HTTP status.
+
 ## Known cases
 
 Found via `grep -rn isForbidden apps/app/src/server/routes/apiv3` while

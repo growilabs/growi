@@ -6,17 +6,18 @@
  *   - Best-effort on a NON-duplicate-key create failure: the function must
  *     not throw (the caller is a `res` finalizer with the request already
  *     ending), and the failure is surfaced via logger.error, not swallowed
- *     silently (req 4.1; design.md Error Handling: finalizer の作成失敗).
+ *     silently (req 4.7; design.md Error Handling: finalizer の作成失敗).
  *   - No pre-read: recordFailsafeAttempt must call ONLY the create port.
  *     It must never call an existence-check method (`findFirst`) first --
  *     duplicate-key absorption on the create itself is the ONLY
  *     double-create guard (Issue 1; design.md: 事前 read はしない).
  *
  * The duplicate-key-is-swallowed-and-no-second-row-is-created contract
- * itself is proven against the REAL Prisma duplicate-key error shape in
- * record-failsafe-attempt.integ.ts -- asserting it here too, against a
- * hand-built error object, would just re-assert the mechanism instead of
- * the observable outcome (essential-test-design).
+ * is proven against the REAL DB in record-failsafe-attempt.integ.ts, which
+ * also pins the `meta.target` value the swallow decision depends on. Here the
+ * duplicate-key errors are real PrismaClientKnownRequestError instances, used
+ * only to assert which of them are logged: a P2002 on any index other than
+ * the primary key must be surfaced, a P2002 on the primary key must not.
  *
  * The create port (`prisma.activities.createByParameters`) and the
  * existence-check port (`findFirst`) are mocked type-safely via `mock<T>()`
@@ -25,6 +26,7 @@
  */
 import { mock } from 'vitest-mock-extended';
 
+import { Prisma } from '~/generated/prisma/client';
 import { SupportedAction } from '~/interfaces/activity';
 import { prisma } from '~/utils/prisma';
 
@@ -109,7 +111,7 @@ describe('recordFailsafeAttempt', () => {
     expect(mockFindFirst).not.toHaveBeenCalled();
   });
 
-  it('does not throw and logs via logger.error on a non-duplicate-key create failure (best-effort -- req 4.1)', async () => {
+  it('does not throw and logs via logger.error on a non-duplicate-key create failure (best-effort -- req 4.7)', async () => {
     const unexpectedError = new Error('connection reset');
     mockCreateByParameters.mockRejectedValueOnce(unexpectedError);
 
@@ -120,7 +122,47 @@ describe('recordFailsafeAttempt', () => {
     ).resolves.toBeUndefined();
 
     expect(mockLoggerError).toHaveBeenCalledTimes(1);
-    expect(mockLoggerError.mock.calls[0]).toContain(unexpectedError);
+    expect(mockLoggerError.mock.calls[0]).toContainEqual(
+      expect.objectContaining({ err: unexpectedError }),
+    );
     expect(mockFindFirst).not.toHaveBeenCalled();
+  });
+
+  const buildP2002 = (target: unknown): Prisma.PrismaClientKnownRequestError =>
+    new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+      code: 'P2002',
+      clientVersion: 'test',
+      meta: { target },
+    });
+
+  it('does not throw and logs the activityId and endpoint when the duplicate key is on an index other than the primary key', async () => {
+    const otherIndexError = buildP2002('some_other_index');
+    mockCreateByParameters.mockRejectedValueOnce(otherIndexError);
+
+    const activityId = '507f1f77bcf86cd799439099';
+    const context = buildContext();
+
+    await expect(
+      recordFailsafeAttempt(activityId, context),
+    ).resolves.toBeUndefined();
+
+    expect(mockLoggerError).toHaveBeenCalledTimes(1);
+    expect(mockLoggerError.mock.calls[0]).toContainEqual(
+      expect.objectContaining({
+        activityId,
+        endpoint: context.endpoint,
+        err: otherIndexError,
+      }),
+    );
+  });
+
+  it('does not log when the duplicate key is on the primary key (the same request was already recorded)', async () => {
+    mockCreateByParameters.mockRejectedValueOnce(buildP2002('_id_'));
+
+    await expect(
+      recordFailsafeAttempt('507f1f77bcf86cd799439099', buildContext()),
+    ).resolves.toBeUndefined();
+
+    expect(mockLoggerError).not.toHaveBeenCalled();
   });
 });

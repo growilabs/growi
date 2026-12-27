@@ -1,4 +1,4 @@
-import { fireEvent, render } from '@testing-library/react';
+import { render } from '@testing-library/react';
 import { useForm } from 'react-hook-form';
 
 import { AwsSettingMolecule } from './AwsSetting';
@@ -7,27 +7,22 @@ import type { FileUploadFormValues } from './FileUploadSetting.types';
 import { GcsSettingMolecule } from './GcsSetting';
 
 vi.mock('next-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    t: (key: string, options?: Record<string, string>) =>
+      options == null ? key : `${key} ${JSON.stringify(options)}`,
+  }),
 }));
 
-const Harness = ({
-  provider,
-  locked,
-  onChange,
-}: {
+type HarnessProps = {
   provider: 'aws' | 'gcs' | 'azure';
   locked: boolean;
-  onChange: (value: boolean) => void;
-}) => {
+};
+
+const Harness = ({ provider, locked }: HarnessProps) => {
   const { register } = useForm<FileUploadFormValues>();
   if (provider === 'aws') {
     return (
-      <AwsSettingMolecule
-        register={register}
-        awsUseOnlyEnvVars={locked}
-        s3ReferenceFileWithRelayMode={false}
-        onChangeS3ReferenceFileWithRelayMode={onChange}
-      />
+      <AwsSettingMolecule register={register} awsUseOnlyEnvVars={locked} />
     );
   }
   if (provider === 'gcs') {
@@ -35,8 +30,6 @@ const Harness = ({
       <GcsSettingMolecule
         register={register}
         gcsUseOnlyEnvVars={locked}
-        gcsReferenceFileWithRelayMode={false}
-        onChangeGcsReferenceFileWithRelayMode={onChange}
         isCloud={false}
       />
     );
@@ -45,8 +38,6 @@ const Harness = ({
     <AzureSettingMolecule
       register={register}
       azureUseOnlyEnvVars={locked}
-      azureReferenceFileWithRelayMode={false}
-      onChangeAzureReferenceFileWithRelayMode={onChange}
       isCloud={false}
     />
   );
@@ -56,48 +47,34 @@ describe.each([
   'aws',
   'gcs',
   'azure',
-] as const)('%s storage settings', (provider) => {
-  it('locks all configured fields and delivery-mode choices when hosted', () => {
-    const onChange = vi.fn();
+] as const)('%s connection settings', (provider) => {
+  const setup = (locked: boolean) => {
     const { container } = render(
-      <Harness provider={provider} locked onChange={onChange} />,
+      <Harness provider={provider} locked={locked} />,
     );
     const inputs = container.querySelectorAll(
       'input[name]:not([tabindex="-1"])',
     );
     expect(inputs.length).toBeGreaterThan(0);
+    return { container, inputs };
+  };
+  const envKey = `${provider.toUpperCase()}_USES_ONLY_ENV_VARS_FOR_SOME_OPTIONS`;
+
+  it('are read-only and name the variable that fixes them when hosted', () => {
+    const { container, inputs } = setup(true);
+
     for (const input of inputs) {
       expect(input).toHaveAttribute('readonly');
     }
-    const choices =
-      container.querySelectorAll<HTMLButtonElement>('.dropdown button');
-    expect(choices).toHaveLength(3);
-    for (const button of choices) {
-      expect(button).toBeDisabled();
-      fireEvent.click(button);
-    }
-    expect(onChange).not.toHaveBeenCalled();
+    expect(container).toHaveTextContent(envKey);
   });
 
-  it('keeps fields editable and delivery mode selectable when owned', () => {
-    const onChange = vi.fn();
-    const { container } = render(
-      <Harness provider={provider} locked={false} onChange={onChange} />,
-    );
-    const inputs = container.querySelectorAll(
-      'input[name]:not([tabindex="-1"])',
-    );
-    expect(inputs.length).toBeGreaterThan(0);
+  it('are editable when owned', () => {
+    const { container, inputs } = setup(false);
+
     for (const input of inputs) {
       expect(input).not.toHaveAttribute('readonly');
     }
-    const buttons =
-      container.querySelectorAll<HTMLButtonElement>('.dropdown button');
-    expect(buttons).toHaveLength(3);
-    for (const button of buttons) expect(button).toBeEnabled();
-    const relay = container.querySelector<HTMLButtonElement>('.dropdown-item');
-    expect(relay).not.toBeNull();
-    if (relay) fireEvent.click(relay);
-    expect(onChange).toHaveBeenCalledWith(true);
+    expect(container).not.toHaveTextContent(envKey);
   });
 });

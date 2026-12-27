@@ -87,7 +87,17 @@
     "notifications": "Notifications",
     "filter_all": "All",
     "no_news": "No news available",
-    "view_detail": "View details"
+    "view_detail": "View details",
+    "change_proposal": {
+      "applied": "applied a Change Proposal",
+      "reverted": "reverted a Change Proposal",
+      "revert_requested": "asked you to revert a Change Proposal",
+      "other_pages": "and other pages"
+    },
+    "page_duplicate_interrupted": {
+      "summary": "The copy at {{toPath}} is incomplete: {{copiedPageCount}} of {{sourcePageCount}} pages were copied from {{fromPath}}.",
+      "advice": "You can delete the incomplete copy, or duplicate again under a different name."
+    }
   },
   "personal_dropdown": {
     "home": "Home",
@@ -263,7 +273,9 @@
         "page-count-exceeds-user-limit": "The target contains too many pages. Please narrow the scope or ask an administrator to run the reconcile.",
         "page-count-exceeds-admin-limit": "The target contains too many pages. Please narrow the scope or consider using VAULT_BOOTSTRAP_ON_START=force for a full re-bootstrap.",
         "user-concurrency-limit": "You already have a reconcile in progress. Please wait for it to complete before starting another.",
-        "system-concurrency-limit": "The system reconcile limit has been reached. Please wait for a reconcile to complete before starting another."
+        "system-concurrency-limit": "The system reconcile limit has been reached. Please wait for a reconcile to complete before starting another.",
+        "instruction-write-failed": "The reconcile could not be started. Please try again later.",
+        "request-failed": "The reconcile request failed. Please try again later."
       },
       "accepted": {
         "message": "Reconcile started successfully."

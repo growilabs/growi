@@ -43,6 +43,7 @@ import {
 } from '~/components/ai-elements/reasoning';
 import { Response } from '~/components/ai-elements/response';
 import { Button } from '~/components/ui/button';
+import { ProposeChangesToolPart } from '~/features/change-proposal-ai/client/chat';
 import {
   PageMentionInput,
   type PageMentionInputHandle,
@@ -57,6 +58,7 @@ import {
 import {
   useChatSidebarActions,
   useChatSidebarStatus,
+  usePendingChatRequest,
 } from '../../status/chat-sidebar';
 import { useSWRxMessages } from '../../stores/message';
 import { useSWRxChatModels } from '../../stores/models';
@@ -107,7 +109,8 @@ export const ChatSidebar = (): JSX.Element => {
   // server (the server creates the thread on first use).
   const [chatThreadId] = useState<string>(() => threadId ?? uuid());
 
-  const { data: savedMessages } = useSWRxMessages(threadId);
+  const { data: savedMessages, mutate: mutateSavedMessages } =
+    useSWRxMessages(threadId);
   const swrInfiniteThreads = useSWRINFxRecentThreads();
   const { data: threadPages, mutate: mutateRecentThreads } = swrInfiniteThreads;
 
@@ -226,12 +229,75 @@ export const ChatSidebar = (): JSX.Element => {
     setMessages(savedMessages);
   }, [savedMessages, setMessages]);
 
+  // The input stays editable while the assistant responds so the user can
+  // compose the next message, but starting a new request is suppressed until
+  // the current one settles: the chat runs one request at a time. This guards
+  // the submit button, the keymap's Enter→requestSubmit path (#5) and the
+  // requests the change-proposal cards send.
+  const isBusy = status === 'submitted' || status === 'streaming';
+  const sendWhenIdle = useCallback(
+    (
+      message: { readonly text: string },
+      options?: { readonly body?: object },
+    ): Promise<void> =>
+      isBusy ? Promise.resolve() : sendMessage(message, options),
+    [isBusy, sendMessage],
+  );
+
+  // Send the request openChatAndSend left for this open, once, when the chat is
+  // idle. For an existing thread, first fetch its saved messages afresh: SWR may
+  // hand cached ones on the first render, and a later revalidation would make
+  // setMessages replace the sent message. The setMessages effect above is
+  // declared first, so it applies the fresh messages before this one sends.
+  const { pendingRequest, clearPendingRequest } = usePendingChatRequest();
+  const isRequestForThisOpen =
+    pendingRequest != null &&
+    pendingRequest.openSeq === openSeq &&
+    pendingRequest.threadId === threadId;
+  const refreshedOpenSeqRef = useRef<number | null>(null);
+  const [freshOpenSeq, setFreshOpenSeq] = useState<number | null>(null);
+  useEffect(() => {
+    if (
+      !isRequestForThisOpen ||
+      threadId == null ||
+      isBusy ||
+      refreshedOpenSeqRef.current === openSeq
+    ) {
+      return;
+    }
+    refreshedOpenSeqRef.current = openSeq;
+    // A failed fetch still ends the wait: the request is sent rather than lost.
+    const markFresh = () => setFreshOpenSeq(openSeq);
+    mutateSavedMessages().then(markFresh, markFresh);
+  }, [isRequestForThisOpen, threadId, isBusy, openSeq, mutateSavedMessages]);
+
+  const isRequestThreadFresh = threadId == null || freshOpenSeq === openSeq;
+  const sentOpenSeqRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (
+      pendingRequest == null ||
+      !isRequestForThisOpen ||
+      !isRequestThreadFresh ||
+      isBusy ||
+      sentOpenSeqRef.current === pendingRequest.openSeq
+    ) {
+      return;
+    }
+    sentOpenSeqRef.current = pendingRequest.openSeq;
+    clearPendingRequest();
+    sendMessage({ text: pendingRequest.text }, { body: pendingRequest.body });
+  }, [
+    pendingRequest,
+    isRequestForThisOpen,
+    isRequestThreadFresh,
+    isBusy,
+    clearPendingRequest,
+    sendMessage,
+  ]);
+
   const handleSubmit = (message: PromptInputMessage) => {
-    // The input stays editable while the assistant responds so the user can
-    // compose the next message, but starting a new request is suppressed until
-    // the current one settles. This guards both the submit button and the
-    // keymap's Enter→requestSubmit path against double-sending while busy (#5).
-    if (status === 'submitted' || status === 'streaming') {
+    // Keep the composed text when nothing is sent.
+    if (isBusy) {
       return;
     }
     // Nothing to send for an empty (or whitespace-only) message.
@@ -327,6 +393,14 @@ export const ChatSidebar = (): JSX.Element => {
                             <ReasoningTrigger />
                             <ReasoningContent>{part.text}</ReasoningContent>
                           </Reasoning>
+                        );
+                      case 'tool-proposeChangesTool':
+                        return (
+                          <ProposeChangesToolPart
+                            key={part.toolCallId}
+                            part={part}
+                            sendMessage={sendWhenIdle}
+                          />
                         );
                       default:
                         return null;

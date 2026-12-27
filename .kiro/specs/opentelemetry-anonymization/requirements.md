@@ -10,7 +10,7 @@
 
 用語:
 
-- **利用者データ**: ページパス、検索キーワード（名前付き検索の名前を含む）、タグ名、ユーザー名、およびそれらの入力途中の断片。
+- **利用者データ**: ページパス、検索キーワード（名前付き検索の名前を含む）、タグ名、ユーザー名、添付ファイル名、およびそれらの入力途中の断片。
 - **秘密の値**: 知っているだけでアクセスや操作ができてしまう値。共有リンク ID、パスワード再設定トークン、ユーザー有効化トークン。
 - **URL 属性**: トレースの span に記録される、リクエスト URL を含む属性。`http.target`、`http.url`、`url.path`、`url.query`。
 - **一覧表**: 本 spec の「匿名化対象一覧」節。URL の形ごとに扱いを定める。
@@ -18,7 +18,7 @@
 ## Boundary Context
 
 - **In scope**:
-  - GROWI サーバーが受け取る HTTP リクエスト（サーバー側の span）の URL 属性。
+  - GROWI サーバーが受け取る HTTP リクエスト（サーバー側の span）の URL 属性。HTTP の計測部品の span に加え、Next.js が同じリクエストについて作るサーバー側の span を含む。
   - 匿名化を有効・無効にしたときの挙動と、匿名化した値をすべての URL 属性に反映すること。
   - 利用者データと秘密の値を、パスまたはクエリに含むすべての URL の形。Next.js の画面内遷移用データ URL（`/_next/data/...`）を含む。
   - 一覧表の作成と、一覧表と実際の挙動・実際のルートとのずれを検出する自動テスト。
@@ -44,6 +44,7 @@
 3. When リクエストの URL を匿名化したとき, the GROWI server shall `http.target` と `http.url` の両方に、匿名化した後の値を記録する。`http.url` には、元の URL のスキームとホストに匿名化した後のパスとクエリをつないだ値を記録する。
 4. Where 環境変数 `OTEL_SEMCONV_STABILITY_OPT_IN` で HTTP の新しい形式の属性が有効になっている, the GROWI server shall `url.path` と `url.query` にも、匿名化した後の値を記録する。
 5. When リクエストの URL が匿名化の対象に当てはまらないとき, the GROWI server shall URL 属性を書き換えない。
+6. While `otel:anonymizeInBestEffort` が `true` のとき, the GROWI server shall Next.js が受け取ったリクエストについて作るサーバー側の span の `http.target` にも、同じリクエストの HTTP の計測部品の span と同じ匿名化した値を記録する。
 
 ### Requirement 2: 匿名化対象の一覧表
 
@@ -138,7 +139,7 @@
 
 | ID | パラメータ名 | 扱い | 規則 | 置換後の形 |
 |---|---|---|---|---|
-| `Q01` | `q`、`nq`、`path`、`paths`、`fromPath`、`toPath`、`searchText`、`searchWord`、`username`、`shareLinkId`、`searchFilter`、`access_token`（名前は最初の `[` より前の部分で比べるので、`name[]`・`name[0]`・`name[a][0]` の形も含む） | 匿名化する | `sensitive-query-params` | 値を `[ANONYMIZED]`（JSON 配列なら `["[ANONYMIZED]"]`） |
+| `Q01` | `q`、`nq`、`path`、`paths`、`fromPath`、`toPath`、`searchText`、`searchWord`、`username`、`shareLinkId`、`searchFilter`、`access_token`、`pagePath`、`prefix`、`fileNameOrId`、`options`（名前は最初の `[` より前の部分で比べるので、`name[]`・`name[0]`・`name[a][0]` の形も含む） | 匿名化する | `sensitive-query-params` | 値を `[ANONYMIZED]`（JSON 配列なら `["[ANONYMIZED]"]`） |
 
 ### ページ表示
 
@@ -199,6 +200,9 @@
 | `A07` | `GET /_api/v3/pages/list?path=`、`/subordinated-list?path=` | ページパス（`path`） | 匿名化する。`limit` などは残す | `sensitive-query-params` | `path=[ANONYMIZED]` |
 | `A08` | `GET /_api/pages.updatePost?path=` | ページパス（`path`） | 匿名化する | `sensitive-query-params` | `path=[ANONYMIZED]` |
 | `A09` | `/_api/v3/page/info?pageId=`、`/_api/v3/revisions/<id>` など、API で ID だけを含む URL | ページ・版の ID | 意図的にそのまま残す（ObjectId は利用者データでなく、閲覧には権限が要る） | （規則なし） | 変更なし |
+| `A10` | `GET /_api/lsx?pagePath=&options[filter]=&options[except]=&options[tag]=`（lsx プラグイン） | ページパス（`pagePath`）・ページパスの断片とタグ名（`options[...]`） | 匿名化する。`offset`・`limit` は残す。`options[depth]` なども同じ名前なのでまとめて匿名化される | `sensitive-query-params` | `pagePath=[ANONYMIZED]&options[filter]=[ANONYMIZED]&...` |
+| `A11` | `GET /_api/attachment-refs/ref?pagePath=&fileNameOrId=`（attachment-refs プラグイン） | ページパス（`pagePath`）・添付ファイル名（`fileNameOrId`） | 匿名化する | `sensitive-query-params` | `pagePath=[ANONYMIZED]&fileNameOrId=[ANONYMIZED]` |
+| `A12` | `GET /_api/attachment-refs/refs?pagePath=&prefix=&options[regexp]=`（attachment-refs プラグイン） | ページパス（`pagePath`・`prefix`）・ページパスの正規表現（`options[...]`） | 匿名化する | `sensitive-query-params` | `pagePath=[ANONYMIZED]&prefix=[ANONYMIZED]&options[regexp]=[ANONYMIZED]` |
 
 ### 秘密の値
 

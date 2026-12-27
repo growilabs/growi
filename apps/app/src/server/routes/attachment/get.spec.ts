@@ -132,4 +132,18 @@ describe('retrieveAttachmentFromIdParam', () => {
     expect(modelSpy).not.toHaveBeenCalled();
     expect(next).toHaveBeenCalled();
   });
+
+  it('passes a failed attachment lookup to the error handler instead of leaving the request pending', async () => {
+    const lookupError = new Error('lookup failed');
+    vi.spyOn(prisma.attachments, 'findUnique').mockRejectedValue(lookupError);
+    const { req, res, next } = buildReqResNext({
+      user: mock<HydratedDocument<IUser>>(),
+      isSharedPage: false,
+    });
+
+    await retrieveAttachmentFromIdParam(req as never, res as never, next);
+
+    expect(next).toHaveBeenCalledWith(lookupError);
+    expect(res.locals.attachment).toBeUndefined();
+  });
 });

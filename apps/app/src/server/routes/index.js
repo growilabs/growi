@@ -81,6 +81,7 @@ export const setup = (crowi, app) => {
   );
 
   // Rate limiter
+  // Applies to every route mounted after this line, /_api/v3 included.
   app.use(rateLimiterFactory());
 
   // GROWI Vault git gateway — must be registered before the catch-all page routes

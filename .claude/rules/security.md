@@ -1,33 +1,10 @@
-# Security Guidelines
+# Security
 
-## Mandatory Security Checks
-
-Before ANY commit:
-- [ ] No hardcoded secrets (API keys, passwords, tokens)
-- [ ] All user inputs validated and sanitized
-- [ ] NoSQL injection prevention (use Mongoose properly)
-- [ ] XSS prevention (sanitize HTML output)
-- [ ] CSRF protection enabled
-- [ ] Authentication/authorization verified
-- [ ] Error messages don't leak sensitive data
-
-## Secret Management
-
-```typescript
-// NEVER: Hardcoded secrets
-const apiKey = "sk-xxxxx"
-
-// ALWAYS: Environment variables
-const apiKey = process.env.API_KEY
-if (!apiKey) {
-  throw new Error('API_KEY not configured')
-}
-```
-
-## Security Response Protocol
-
-If security issue found:
-1. STOP immediately
-2. Use **security-reviewer** agent
-3. Fix CRITICAL issues before continuing
-4. Rotate any exposed secrets
+- **Secrets**: Never write API keys, passwords, or tokens into code, tests, or docs; read
+  them from environment variables or the app's config. If you find one already
+  committed, tell the user so it can be rotated.
+- **Security-sensitive changes**: When a change touches authentication, authorization,
+  what data a response or error message exposes, or passes request-derived values into
+  a database query (including `$regex`), a file path, an outbound URL, or HTML output,
+  run a security review of it (in Claude Code: `/security-review`) before calling the
+  work done.

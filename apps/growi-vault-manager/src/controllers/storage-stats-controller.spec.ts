@@ -29,13 +29,13 @@ vi.mock('../models/vault-namespace-state.js', () => ({
   },
 }));
 
-const { mockCountDocuments } = vi.hoisted(() => ({
-  mockCountDocuments: vi.fn(),
+const { mockCountAbandoned } = vi.hoisted(() => ({
+  mockCountAbandoned: vi.fn(),
 }));
 
 vi.mock('../models/vault-instruction.js', () => ({
   VaultInstructionModel: {
-    countDocuments: mockCountDocuments,
+    countAbandoned: mockCountAbandoned,
   },
 }));
 
@@ -137,8 +137,8 @@ describe('StorageStatsController', () => {
   beforeEach(() => {
     controller = new StorageStatsController();
 
-    // Default: no stuck instructions.
-    mockCountDocuments.mockResolvedValue(0);
+    // Default: no abandoned instructions.
+    mockCountAbandoned.mockResolvedValue(0);
 
     // Default: scheduler returns null for both timestamps.
     vi.mocked(getSchedulerInstance).mockReturnValue({
@@ -228,50 +228,45 @@ describe('StorageStatsController', () => {
   });
 
   // -------------------------------------------------------------------------
-  // 13.3 — stuckInstructionCount
+  // abandonedInstructionCount
   // -------------------------------------------------------------------------
 
-  describe('stuckInstructionCount (task 13.3)', () => {
-    it('includes stuckInstructionCount in the response when there are stuck instructions', async () => {
-      mockAggregate(2, 8);
-      mockExecFile('3 objects, 10 kilobytes\n');
-      mockCountDocuments.mockResolvedValue(3);
+  describe('abandonedInstructionCount', () => {
+    it('reports the number of abandoned instructions and no stuckInstructionCount', async () => {
+      mockAggregate(2, 4);
+      mockExecFile('3 objects, 0 kilobytes\n');
+      mockCountAbandoned.mockResolvedValue(1);
 
       const { res, status, json } = makeRes();
       await controller.getStorageStats(res);
 
       expect(status).toHaveBeenCalledWith(200);
-      expect(json).toHaveBeenCalledWith(
-        expect.objectContaining({ stuckInstructionCount: 3 }),
-      );
+      const body = json.mock.calls[0][0];
+      expect(body.abandonedInstructionCount).toBe(1);
+      expect(body).not.toHaveProperty('stuckInstructionCount');
     });
 
-    it('includes stuckInstructionCount: 0 when no instructions are stuck', async () => {
+    it('reports 0 when no instruction was abandoned', async () => {
       mockAggregate(1, 4);
       mockExecFile('0 objects, 0 kilobytes\n');
-      mockCountDocuments.mockResolvedValue(0);
+      mockCountAbandoned.mockResolvedValue(0);
 
       const { res, status, json } = makeRes();
       await controller.getStorageStats(res);
 
       expect(status).toHaveBeenCalledWith(200);
-      expect(json).toHaveBeenCalledWith(
-        expect.objectContaining({ stuckInstructionCount: 0 }),
-      );
+      expect(json.mock.calls[0][0].abandonedInstructionCount).toBe(0);
     });
 
-    it('queries VaultInstructionModel.countDocuments with processedAt: null and attempts $gte 5', async () => {
-      mockAggregate(1, 2);
+    it('responds with 500 when counting abandoned instructions fails', async () => {
+      mockAggregate(1, 4);
       mockExecFile('0 objects, 0 kilobytes\n');
-      mockCountDocuments.mockResolvedValue(0);
+      mockCountAbandoned.mockRejectedValue(new Error('MongoNetworkError'));
 
-      const { res } = makeRes();
+      const { res, status } = makeRes();
       await controller.getStorageStats(res);
 
-      expect(mockCountDocuments).toHaveBeenCalledWith({
-        processedAt: null,
-        attempts: { $gte: 5 },
-      });
+      expect(status).toHaveBeenCalledWith(500);
     });
   });
 

@@ -8,6 +8,20 @@ import type { PendingActivityContext } from './pending-activity-context';
 const logger = loggerFactory('growi:service:activity:record-failsafe-attempt');
 
 /**
+ * Whether `err` means this same request's attempt row already exists: a
+ * duplicate key on the primary key (`_id_`), i.e. settle created the real-action
+ * row under the pre-minted id. A duplicate on any other index is a different
+ * problem and must not be mistaken for it.
+ */
+function isDuplicateOfThisRequest(err: unknown): boolean {
+  return (
+    err instanceof Prisma.PrismaClientKnownRequestError &&
+    err.code === 'P2002' &&
+    String(err.meta?.target) === '_id_'
+  );
+}
+
+/**
  * Create exactly one ACTION_UNSETTLED "attempt was made" row for a request
  * that ended in failure or interruption before record-eligibility could be
  * determined (called only by registerFailsafeFinalizer, after it has
@@ -15,18 +29,14 @@ const logger = loggerFactory('growi:service:activity:record-failsafe-attempt');
  *
  * No pre-read: the pre-minted `activityId` is the row's primary key, so if
  * settle already created the real-action row for this id, `create` fails
- * with a duplicate-key error (Prisma P2002 -- verified against the real DB
- * in record-failsafe-attempt.integ.ts), which is swallowed here as benign.
- * Deliberately does NOT call `findFirst`/any existence check first -- that
- * would add a read to the failure path, which the design explicitly avoids
- * (Issue 1; design.md: Service / fail-safe > recordFailsafeAttempt).
+ * with a duplicate-key error on `_id_` (Prisma P2002, pinned against the real
+ * DB in record-failsafe-attempt.integ.ts). Only that error is swallowed
+ * silently; every other failure, including P2002 on another index, is logged.
  *
- * Best-effort: never rejects. A non-duplicate-key failure is logged via
- * `logger.error` and swallowed too -- the request is already ending, and a
- * failed audit write must not affect it (design.md Error Handling: finalizer
- * の作成失敗).
+ * Best-effort: never rejects -- the request is already ending, and a failed
+ * audit write must not affect it.
  *
- * Requirements: 4.1, 4.2, 4.3
+ * Requirements: 4.1, 4.2, 4.3, 4.7, 4.8, 4.9
  */
 export async function recordFailsafeAttempt(
   activityId: string,
@@ -48,15 +58,12 @@ export async function recordFailsafeAttempt(
       snapshot: { username: context.username },
     });
   } catch (err) {
-    if (
-      err instanceof Prisma.PrismaClientKnownRequestError &&
-      err.code === 'P2002'
-    ) {
-      // Benign: settle already created the real-action row for this id
-      // (Issue 1 -- the rare race the design accepts). Nothing to log; this
-      // is the expected/designed outcome, not a failure.
+    if (isDuplicateOfThisRequest(err)) {
       return;
     }
-    logger.error('Failed to record failsafe attempt', err);
+    logger.error(
+      { activityId, endpoint: context.endpoint, err },
+      'Failed to record failsafe attempt',
+    );
   }
 }

@@ -7,6 +7,7 @@ import { body } from 'express-validator';
 import nextI18nextConfig from '^/config/next-i18next.config.mjs';
 
 import { SupportedAction } from '~/interfaces/activity';
+import { subscribeRuleNames } from '~/interfaces/in-app-notification';
 import { accessTokenParser } from '~/server/middlewares/access-token-parser';
 import loginRequiredFactory from '~/server/middlewares/login-required';
 import loggerFactory from '~/utils/logger';
@@ -15,7 +16,6 @@ import { prisma } from '~/utils/prisma';
 import { generateAddActivityMiddleware } from '../../../middlewares/add-activity';
 import { apiV3FormValidator } from '../../../middlewares/apiv3-form-validator';
 import EditorSettings from '../../../models/editor-settings';
-import InAppNotificationSettings from '../../../models/in-app-notification-settings';
 import { deleteAccessTokenHandlersFactory } from './delete-access-token';
 import { deleteAllAccessTokensHandlersFactory } from './delete-all-access-tokens';
 import { generateAccessTokenHandlerFactory } from './generate-access-token';
@@ -138,8 +138,11 @@ export const setup = (crowi) => {
       body('autoFormatMarkdownTable').optional().isBoolean(),
     ],
     inAppNotificationSettings: [
-      body('defaultSubscribeRules.*.name').isString(),
-      body('defaultSubscribeRules.*.isEnabled').optional().isBoolean(),
+      body('subscribeRules').isArray(),
+      body('subscribeRules.*.name')
+        .isString()
+        .isIn(Object.values(subscribeRuleNames)),
+      body('subscribeRules.*.isEnabled').optional().isBoolean({ strict: true }),
     ],
   };
 
@@ -883,20 +886,15 @@ export const setup = (crowi) => {
     validator.inAppNotificationSettings,
     apiV3FormValidator,
     async (req, res) => {
-      const query = { userId: req.user.id };
       const subscribeRules = req.body.subscribeRules;
 
-      if (subscribeRules == null) {
-        return res.apiv3Err('no-rules-found');
-      }
-
-      const options = { upsert: true, new: true, runValidators: true };
       try {
-        const response = await InAppNotificationSettings.findOneAndUpdate(
-          query,
-          { $set: { subscribeRules } },
-          options,
-        );
+        const response =
+          await prisma.inappnotificationsettings.upsertSubscribeRules(
+            req.user.id,
+            // omit unknown properties
+            subscribeRules.map(({ name, isEnabled }) => ({ name, isEnabled })),
+          );
 
         const parameters = {
           action:
@@ -936,9 +934,10 @@ export const setup = (crowi) => {
     accessTokenParser([SCOPE.READ.USER_SETTINGS.IN_APP_NOTIFICATION]),
     loginRequiredStrictly,
     async (req, res) => {
-      const query = { userId: req.user.id };
       try {
-        const response = await InAppNotificationSettings.findOne(query);
+        const response = await prisma.inappnotificationsettings.findFirst({
+          where: { userId: req.user.id },
+        });
         return res.apiv3(response);
       } catch (err) {
         logger.error(err);

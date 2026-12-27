@@ -67,7 +67,7 @@
 - `SupportedTargetModel` への値追加・変更。
 - `ActivitiesSnapshot` composite type のフィールド変更。
 - 移行済みの `ActivityExtension`（`activities-prisma-migration`）が `createByParameters` / `updateByParameters` / `paginate` / `findSnapshotUsernamesByUsernameRegex(WithTotalCount)` のシグネチャを変えた場合。
-- 複合 unique index `{ userId, target, action, createdAt }` の定義変更（本スペックは変更しない前提で設計している）。
+- activities の複合索引 `{ userId, target, action, createdAt }` を一意にする変更（同じ利用者が同じ添付を同じミリ秒に2回ダウンロードした記録など、4つの値が同じ記録の2件目が書き込めなくなる）。索引の定義は `activity-log` の design.md が持つ。
 - `activityEvent.emit('update', ...)` の呼び出し元が新たに `snapshot` を渡し始めた場合（`updateByParameters` は素の `ISnapshot` を受けて内部で envelope 化する前提のため、envelope 形で渡すと二重ラップになる）。
 
 ## Architecture
@@ -218,7 +218,7 @@ sequenceDiagram
 
 `removeAllAttachments`（ストレージ削除）の**前**に snapshot を取り activity を作る（要件 3.4）。完全削除・ゴミ箱を空にする操作はいずれも最終的に `deleteCompletelyOperation` に収束するため、記録ロジック自体はここ1箇所で要件 3.1・3.2 を満たす。`deleteCompletelyOperation` に actor を届けるのは、Parameter Object（`ActivityActor`）を新引数に足し、3つの直接呼び出し元と `deleteMultipleCompletely` の seam で組む最小改修で足りる（上の File Structure Plan「actor の受け渡し設計」）。`pageId → path` は `deleteCompletelyOperation` が受け取る `pageIds` / `pagePaths` の対応から作る（添付は Mongoose の `attachment.page` で `pageId` に読み替え）。再帰・ゴミ箱空の主経路では actor が user のみで `ip`/`endpoint` を欠くため、snapshot の `username` は取れるが ip/endpoint は activity に乗らないことがある（許容）。
 
-**unique index 衝突の回避**: 各 activity の `target` を各添付の `_id` にするため、複合 unique index `{ userId, target, action, createdAt }` は添付ごとに一意となり、同一ページ配下の複数添付・同一ミリ秒でも衝突しない。index は変更しない（`research.md` D-2 方針2）。
+**添付ごとの記録の `target`**: 各 activity の `target` を各添付の `_id` にする（`research.md` D-2 方針2）。添付ごとに1件の記録（要件 3.1・3.2）は、それぞれどの添付のものかを `target` で示す。同じページ配下の複数の添付を同じミリ秒に記録しても、記録は添付ごとに1件ずつ残る。
 
 ## Requirements Traceability
 
@@ -379,7 +379,7 @@ export const recordCascadeAttachmentRemovals = async (
 };
 ```
 - Preconditions: `attachments` は削除前（ストレージ削除はこの後）。
-- Postconditions: 記録対象設定なら添付ごとに1件作成。各 activity の `target` が一意なので unique index に衝突しない。
+- Postconditions: 記録対象設定なら添付ごとに1件作成。各 activity の `target` はその添付の `_id`。
 - Invariants: 1件の作成失敗が削除処理全体を止めないようにする（下記 Error Handling 参照）。
 
 **Implementation Notes**
@@ -400,7 +400,7 @@ export const recordCascadeAttachmentRemovals = async (
 
 ##### Event Contract
 - Published: `activityEvent.emit('update', res.locals.activity._id, { action: ACTION_ATTACHMENT_REMOVE, target: attachment._id, targetModel: MODEL_ATTACHMENT, snapshot })`
-- 既存 activity（middleware が作成済み）を更新する経路。1リクエスト1更新で unique index に衝突しない。
+- 既存 activity（middleware が作成済み）を更新する経路。1リクエスト1更新。
 - delivery/idempotency: 既存の `emit('update')` 経路をそのまま使う。snapshot は削除前に生成済み。
 
 **Implementation Notes**
@@ -440,7 +440,7 @@ type ActivitiesSnapshot {
 }
 ```
 - 既存ドキュメントは `username` のみ。追加フィールドは optional のため、既存データの破壊的移行は不要（要件 4.2）。
-- `activities` モデル本体・index（`@@unique([userId, target, action, createdAt])` 等）は変更しない。
+- `activities` モデル本体と索引は変更しない（索引の定義は `activity-log` の design.md が持つ）。
 - **composite type にフィールドを足すだけでは保存されない**: 書き込み口は2つあり（カスケード削除の `createByParameters`・直接削除の `updateByParameters`）、どちらも snapshot をそのままは保存しない（`createByParameters` は手組みで添付フィールドを捨て、`updateByParameters` は composite 更新の `set`／`update` envelope 形にしないと保存されない）。この schema 変更と対で **両関数の改修**（This Spec Owns 参照）が必須。片方でも欠けると、その経路は「型は通るが保存されない」状態になる。
 
 ## Error Handling
@@ -465,7 +465,7 @@ type ActivitiesSnapshot {
 
 - **保存口の直接検証（C1 ガード）**: `createByParameters` に添付フィールド入り snapshot を渡して作成 → DB から読み直し4フィールドが乗ることを確認。`updateByParameters` でも同様に、composite の `set` 後に4フィールドが保存され、既存 `snapshot._id`・`username` が壊れないことを確認する。
 - 直接削除（`attachments.remove`）後、対象 activity を**取り直して** `snapshot` に添付フィールド4つと `username` が入り、`target` が添付 `_id`・`targetModel` が `Attachment` になる（要件 2.1, 2.2）。
-- 完全削除で1ページ複数添付を消したとき、添付ごとに `ACTION_ATTACHMENT_REMOVE` activity が作成され（**E11000 が発生しない** — target が添付ごとに一意）、各レコードを取り直して4フィールドが保存されていること、`pageId`/`pagePath` が `undefined` に落ちていないこと（C3 の `page → pageId` 読み替えの検証）を確認する（要件 3.1, 3.3, 3.4）。
+- 完全削除で1ページ複数添付を消したとき、添付ごとに `ACTION_ATTACHMENT_REMOVE` activity が1件ずつ作成され（件数が添付の数と一致し、各 `target` が各添付の `_id`）、各レコードを取り直して4フィールドが保存されていること、`pageId`/`pagePath` が `undefined` に落ちていないこと（C3 の `page → pageId` 読み替えの検証）を確認する（要件 3.1, 3.3, 3.4）。
 - ゴミ箱を空にする操作でも同様に添付ごとの activity が作られ、4フィールドが保存される（要件 3.2）。**あわせて `handlePrivatePagesForGroupsToDelete`（グループ削除）経由でも記録されることを1ケース確認**し、actor 貫通が `deleteMultipleCompletely` の seam で効いていることを担保する。
 - 監査ログ API の応答に snapshot 添付フィールドが乗る／`username` のみの既存 activity も問題なく返る（要件 4.1, 4.2）。
 
@@ -709,7 +709,7 @@ export const buildAttachmentDownloadSnapshot: (
 - Trigger: 添付追加 API 成功時（既存の `addActivity` が作った UNSETTLED activity を更新）。
 - Payload 追加: `target = attachment._id`、`targetModel = MODEL_ATTACHMENT`、`snapshot = AttachmentSnapshot`。
 - 読み替え: `attachment.page`(ObjectId) は string 化して builder の `pageId` へ渡す（読み替え漏れは型で捕まらず `pageId`/`pagePath` が silently 欠落する。REMOVE で踏んだ落とし穴）。pagePath は既ロードの `page.path` をそのまま渡す（追加フェッチなし）。
-- Idempotency: 1リクエスト＝1更新（emit 更新経路）。unique index 衝突なし。
+- Idempotency: 1リクエスト＝1更新（emit 更新経路）。
 - 要件6.1/6.2（4フィールド＋username）、6.3（添付識別子は `target` に置く＝viewer の DL リンク用）、6.4（欠損許容）。
 
 ### DOWNLOAD Capture Integration
@@ -717,7 +717,7 @@ export const buildAttachmentDownloadSnapshot: (
 ##### Event Contract（createActivity）
 - Trigger: ダウンロード成功処理に付随（`getAction` の後、応答を待たせない fire-and-forget）。
 - Payload: `action = ACTION_ATTACHMENT_DOWNLOAD`、`user = req.user?._id`、`ip/endpoint`、`target = attachment._id`、`targetModel = MODEL_ATTACHMENT`、`snapshot = await buildAttachmentDownloadSnapshot(...)`。
-- Delivery/Idempotency: best-effort（要件7.4）。記録失敗・pagePath 解決失敗・重複キー（同一ユーザーが同一添付を同一 ms に二重 DL）は握りつぶし、**ダウンロード応答を壊さない**。
+- Delivery/Idempotency: best-effort（要件7.4）。記録失敗・pagePath 解決失敗は握りつぶし、**ダウンロード応答を壊さない**。同じ利用者が同じ添付を同じミリ秒に2回ダウンロードしても、記録は2件とも残る（activities の複合索引は一意でない）。
 - 実行順序（重要）: `buildAttachmentDownloadSnapshot` の `await`（pagePath の `Page.findById` を含む）は、**ファイル応答を返した後の fire-and-forget な記録クロージャの内側**で行う。応答を返す前に await しない（ダウンロード応答のレイテンシを増やさないため。research.md I-4 決定1）。
 - 型: 呼び出し口の parameters は緩いが、snapshot を型付き builder 経由で構築し `IActivityParameters` 形で渡す（`any` を増やさない・決定3）。
 - 要件7.1（取得可分＋添付識別子）、7.2（authed=username 記録 / guest=省略）、7.3（pagePath 引き当て or 省略）、7.4（best-effort）。
@@ -754,7 +754,6 @@ export const buildAttachmentDownloadSnapshot: (
 - データ移行なし（composite type は既存・後方互換）。既存の ADD/DOWNLOAD レコード（snapshot 無し or username のみ）はそのまま有効。
 
 ## Open Questions / Risks（増分）
-- DOWNLOAD の unique index 衝突は「同一ユーザー・同一添付・同一ミリ秒の二重 DL」時のみで、target=添付 `_id` により従来より衝突しにくい。best-effort で握りつぶす（research.md I-5）。
 - 大量ダウンロードによる activity 増加は記録ゲート設定（Medium 以上時のみ記録）に依存。ボリューム制御はスコープ外（既存 Open Question と同じ扱い）。
 
 ## Security Considerations（増分）

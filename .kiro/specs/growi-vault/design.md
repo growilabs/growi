@@ -1,9 +1,12 @@
 # Design Document(Umbrella)
 
-> **Umbrella spec**: 本ドキュメントは GROWI Vault 機能全体の **user-facing 仕様** と **2 子 spec を束ねる境界・共有契約** のみを記述する。コンポーネント単位の詳細設計・データモデル・テスト戦略・実装計画は各子 spec の `design.md` / `tasks.md` に委譲する。
+> **Umbrella spec**: 本ドキュメントは GROWI Vault 機能全体の **user-facing 仕様** と **子 spec を束ねる境界・共有契約** のみを記述する。コンポーネント単位の詳細設計・データモデル・テスト戦略・実装計画は各子 spec の `design.md` / `tasks.md` に委譲する。
 >
 > - 子 spec(apps/app 側): [`growi-vault-gateway`](../growi-vault-gateway/design.md)
 > - 子 spec(vault-manager 側): [`growi-vault-manager`](../growi-vault-manager/design.md)
+> - 子 spec(ページの配置): [`growi-vault-page-placement`](../growi-vault-page-placement/design.md)
+> - 子 spec(bootstrap の信頼性): [`growi-vault-resilience`](../growi-vault-resilience/design.md)
+> - 子 spec(手動の再同期): [`growi-vault-reconcile`](../growi-vault-reconcile/design.md)
 > - 設計判断の根拠(Build vs Adopt / Architecture Pattern Evaluation 等): [`research.md`](./research.md)
 
 ---
@@ -46,8 +49,11 @@ GROWI Vault は、GROWI のページ群を標準 git クライアントで read-
 |------|---------|-----------|
 | [`growi-vault-gateway`](../growi-vault-gateway/design.md) | `apps/app/src/features/growi-vault/` | git smart HTTP の唯一の対外エンドポイント・PAT 認証・GROWI ACL 評価・namespace 集合計算・`vault_instructions` への durable 書き込み・bootstrap 主導・vault-manager RPC クライアント・admin UI |
 | [`growi-vault-manager`](../growi-vault-manager/design.md) | `apps/growi-vault-manager/`(新規 Ts.ED アプリ) | `vault_instructions` change stream 購読・namespace tree 更新・per-user view ref 合成・`git upload-pack` spawn・周期 squash + gc の自走スケジューリング・shared secret 認証 |
+| [`growi-vault-page-placement`](../growi-vault-page-placement/design.md) | `apps/growi-vault-manager/` と `apps/app/src/features/growi-vault/` と `@growi/core` の型 | ページの配置先の規則・指示(`upsert` / `reconcile` / `rebuild` など)と合成の依頼の形・突合の記録(`vault_reconcile_runs`)・定期の全件の突合・作り直しの中身・Vault の形式のバージョン |
+| [`growi-vault-resilience`](../growi-vault-resilience/design.md) | `apps/app/src/features/growi-vault/server/services/resilience/` | bootstrap の状態機械・`VAULT_BOOTSTRAP_ON_START` の 3 値・自動再試行と escalation・実行が途絶えた bootstrap の復旧・admin UI の信頼性指標 |
+| [`growi-vault-reconcile`](../growi-vault-reconcile/design.md) | `apps/app/src/features/growi-vault/server/services/reconcile/` と admin UI・ページ画面 | 手動の再同期の入口(受付ゲート・起点の確認・履歴)。突合の中身は growi-vault-page-placement |
 
-両 spec は共有契約(下記「Shared Contracts」)を介してのみ結合し、互いに hard dependency を持たない。並列実装可能。
+各 spec は共有契約(下記「Shared Contracts」)を介してのみ結合し、互いに hard dependency を持たない。並列実装可能。
 
 ---
 
@@ -123,7 +129,7 @@ graph TB
 ### vault-manager(`growi-vault-manager`)の責務
 
 - 共有 filesystem 上の bare repository の維持(object pool + namespace refs)
-- `vault_instructions` の change stream 購読 → 6 op(upsert / bulk-upsert / remove / rename-prefix / grant-change-prefix / reset-all)の冪等実行
+- `vault_instructions` の change stream 購読 → 5 op(upsert / bulk-upsert / remove / rename-prefix / reset-all)の冪等実行
 - `revisions` コレクションからの **body フィールドのみ ID 指定 lookup**(`pages` は直接 read しない)
 - per-user view ref の合成(指定 namespace 集合の tree merge + sourceVersions cache)
 - `git upload-pack` の spawn と stdin/stdout の HTTP body へのパイプ
@@ -157,23 +163,21 @@ graph TB
 
 ## Shared Contracts(共有契約サマリ)
 
-両子 spec が同期して維持すべき契約。詳細スキーマ・型定義は `growi-vault-gateway/design.md` の「データモデル」「@growi/core 共通 DTO 型」セクションを normative source とし、`growi-vault-manager` 側はそれを import して整合させる。
+各 spec が同期して維持すべき契約。指示の形、合成の依頼、共有の型は growi-vault-page-placement の design.md が持つ。ほかの spec はそれに合わせる。
 
 ### 1. `vault_instructions` コレクション(durable outbox)
 
-- **Owner(write)**: `growi-vault-gateway` の `VaultDispatcher` / `VaultBootstrapper` が `op` / `payload` / `issuedAt` を insert
-- **Owner(processedAt 更新)**: `growi-vault-manager` の `VaultInstructionWatcher` が `processedAt` / `attempts` / `lastError` を update
-- **op 種別(6 種)**: `upsert` / `bulk-upsert` / `remove` / `rename-prefix` / `grant-change-prefix` / `reset-all`
+- **指示の種類と書き手**: 指示の形(`op` / `payload`)は growi-vault-page-placement の design.md の「Vault instruction contract」が持つ。ここには書かない
+- **Owner(processedAt 更新)**: `growi-vault-manager` の `VaultInstructionWatcher` が `processedAt` / `abandonedAt` / `attempts` / `lastError` を update
 - **TTL**: `processedAt` に対して `expireAfterSeconds: 86400`(処理済み doc の自動削除)
-- **at-least-once 配送**: change stream + 起動時 drain で取りこぼしを回避。冪等性は manager 側の op 実装が保証
+- **at-least-once 配送**: change stream + 起動時 drain で取りこぼしを回避。冪等性は manager 側の指示の適用が保証
 
 ### 2. `compose-view` RPC
 
 - **Endpoint**: `POST /internal/compose-view`(vault-manager)
 - **Auth**: `Authorization: Bearer ${VAULT_MANAGER_INTERNAL_SECRET}`
-- **Request**: `{ userId: string | null, namespaces: ReadonlyArray<Namespace> }`
-- **Response**: `{ viewRef: string, commitOid: string }`
-- **匿名アクセス**: `userId: null` のとき、namespace 集合は `['public']` で gateway が呼び出し、manager は `'anonymous-view'` ref を返す
+- **依頼と応答の形**: growi-vault-page-placement の design.md の「ComposeViewController」が持つ
+- **利用者**: gateway は利用者を特定できない要求に対して、この RPC を呼ばない(growi-vault-gateway の要件 3.4)。view ref は常に `user-<uid>-view` で、1 本の view は 1 人の利用者にだけ対応する
 
 ### 2.1 `storage-stats` RPC(admin UI 観測用)
 
@@ -196,7 +200,6 @@ refs/namespaces/restricted-link/refs/heads/main          # anyone-with-link tree
 refs/namespaces/group-<gid>/refs/heads/main             # グループ ACL ページ tree
 refs/namespaces/user-<uid>-only-me/refs/heads/main      # only-me ページ tree
 refs/namespaces/user-<uid>-view/refs/heads/main         # per-user 合成 view ref
-refs/namespaces/anonymous-view/refs/heads/main          # 匿名 view ref
 ```
 
 衝突解消優先順位(per-user view 合成時): `user-<uid>-only-me` > `group-*` > `restricted-link` > `public`
@@ -213,7 +216,7 @@ refs/namespaces/anonymous-view/refs/heads/main          # 匿名 view ref
 ### 6. `@growi/core/interfaces/vault/` DTO 型
 
 - **配置**: `packages/core/src/interfaces/vault/`(barrel: `index.ts`)
-- **型**: `VaultInstructionDoc` / `VaultInstructionOp` / `VaultBulkUpsertEntry` / `VaultInstructionPayload` / `ComposeViewRequest` / `ComposeViewResponse` / `StorageStatsResponse` / `Namespace`
+- **型**: 型の名前と形は growi-vault-page-placement の design.md の「Vault instruction contract」が持つ
 - **Owner(define)**: `growi-vault-gateway` spec が定義し、`packages/core/package.json` の exports に `./dist/interfaces/vault` を追加する
 - **Consumer**: `growi-vault-manager` は import して contract に整合させる(独自定義しない)
 
@@ -233,7 +236,7 @@ refs/namespaces/anonymous-view/refs/heads/main          # 匿名 view ref
 | 6 | shared secret は env var only(DB 保存なし) | research.md Decision 6 |
 | 7 | 監査ログは既存 audit log collection を再利用 | research.md Decision 7 |
 | 8 | パスマッピング・ACL 規則は v1 確定後 immutable | research.md Decision 8 |
-| 9 | 単一 writer は StatefulSet replicas=1 で物理保証(leader election 機構なし) | 子 spec design.md / research.md |
+| 9 | 単一 writer は StatefulSet replicas=1 で物理保証(leader election 機構なし) | growi-vault-manager design.md「スケーラビリティ」 |
 | 10 | GROWI Cloud は Filestore(POSIX NFS)必須・GCSFuse 非対応 | 子 spec design.md "Storage Requirements" |
 
 ---

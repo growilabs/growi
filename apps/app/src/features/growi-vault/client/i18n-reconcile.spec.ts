@@ -11,6 +11,7 @@
  *   - growi-vault.reconcile.rejected.page-count-exceeds-admin-limit
  *   - growi-vault.reconcile.rejected.user-concurrency-limit
  *   - growi-vault.reconcile.rejected.system-concurrency-limit
+ *   - growi-vault.reconcile.rejected.instruction-write-failed
  *   - growi-vault.reconcile.accepted.message
  *   - growi-vault.reconcile.section.title
  *
@@ -60,6 +61,7 @@ const REQUIRED_KEYS = [
   'growi-vault.reconcile.rejected.page-count-exceeds-admin-limit',
   'growi-vault.reconcile.rejected.user-concurrency-limit',
   'growi-vault.reconcile.rejected.system-concurrency-limit',
+  'growi-vault.reconcile.rejected.instruction-write-failed',
   // Submit feedback / admin UI keys
   'growi-vault.reconcile.accepted.message',
   'growi-vault.reconcile.section.title',

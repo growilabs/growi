@@ -51,7 +51,7 @@ async function setVaultEnabled(enabled: boolean): Promise<void> {
 }
 
 async function setBootstrapState(
-  state: 'pending' | 'running' | 'done' | 'failed',
+  state: 'pending' | 'running' | 'verifying' | 'done' | 'failed',
 ): Promise<void> {
   await db()
     .collection('vault_sync_state')
@@ -148,7 +148,7 @@ describe('GROWI Vault — gateway contracts', () => {
       expect(res.headers.get('retry-after')).toBeNull();
     });
 
-    it('returns 404 for anonymous info/refs when VAULT_ENABLED=false', async () => {
+    it('returns 404 for a credential-less info/refs when VAULT_ENABLED=false', async () => {
       const res = await probeInfoRefs({});
       expect(res.status).toBe(404);
     });
@@ -191,6 +191,13 @@ describe('GROWI Vault — gateway contracts', () => {
   describe('bootstrap state', () => {
     it('returns 503 with Retry-After while bootstrapState=running', async () => {
       await setBootstrapState('running');
+      const res = await probeInfoRefs({ pat: VAULT_E2E_CONFIG.admin.pat });
+      expect(res.status).toBe(503);
+      expect(res.headers.get('retry-after')).toBeTruthy();
+    });
+
+    it('returns 503 with Retry-After while bootstrapState=verifying (rebuild in progress)', async () => {
+      await setBootstrapState('verifying');
       const res = await probeInfoRefs({ pat: VAULT_E2E_CONFIG.admin.pat });
       expect(res.status).toBe(503);
       expect(res.headers.get('retry-after')).toBeTruthy();
@@ -245,57 +252,35 @@ describe('GROWI Vault — gateway contracts', () => {
   });
 
   // ----------------------------------------------------------------------
-  // Contract: when many page updates on a single namespace land inside the
-  // coalesce window, the dispatcher must emit a single 'bulk-upsert'
-  // instruction (instead of N individual 'upsert' instructions).
-  //
-  // Regression catch: changing the coalesce threshold/window or the
-  // dispatcher's flush condition would cause N upserts to be written,
-  // which we'd catch by counting the documents on the vault_instructions
-  // outbox.
+  // Contract: a request without a credential is refused with 401 and the git
+  // challenge, and its body carries nothing. This fixture mounts the gateway
+  // without crowi, so the refusal comes from the handler itself.
   // ----------------------------------------------------------------------
-  it('high-frequency edits on one namespace coalesce into bulk-upsert', async () => {
-    // Pre-state: remove any prior instructions on the public namespace so
-    // assertions below are not polluted by the bootstrap that ran during
-    // provisioning.
-    const namespaceFilter = { 'payload.namespace': 'public' };
-    await db().collection('vault_instructions').deleteMany(namespaceFilter);
-
-    // Drive the dispatcher directly via its public entry point. Each call
-    // emits an update for a public-grant page; the dispatcher's coalescer
-    // is responsible for merging the burst into one bulk-upsert.
-    const { dispatcher } = getVaultE2eHandle();
-    const N = 150;
-    const updates = Array.from({ length: N }, (_, i) => {
-      const pageId = new mongoose.Types.ObjectId();
-      const revisionId = new mongoose.Types.ObjectId();
-      return dispatcher.onPageChanged({
-        type: 'update',
-        page: {
-          _id: pageId,
-          path: `/vault-e2e-coalesce/page-${i}`,
-          grant: 1, // GRANT_PUBLIC
-          status: 'published',
-          revision: revisionId,
-          // biome-ignore lint: minimal IPage shape sufficient for the dispatcher
-        } as any,
-        revisionId: revisionId.toString(),
-      });
+  describe('credential-less request at steady state', () => {
+    it('returns 401 with a Basic challenge for info/refs', async () => {
+      const res = await probeInfoRefs({});
+      expect(res.status).toBe(401);
+      expect(res.headers.get('www-authenticate')).toBe(
+        'Basic realm="GROWI Vault"',
+      );
     });
-    await Promise.all(updates);
 
-    // Wait for one coalesce window + buffer.
-    await new Promise((r) => setTimeout(r, 1500));
-
-    const docs = await db()
-      .collection('vault_instructions')
-      .find(namespaceFilter)
-      .toArray();
-    const bulkUpserts = docs.filter((d) => d.op === 'bulk-upsert').length;
-    const upserts = docs.filter((d) => d.op === 'upsert').length;
-
-    expect(bulkUpserts).toBeGreaterThanOrEqual(1);
-    expect(upserts).toBe(0);
+    it('returns 401 with an empty body for git-upload-pack', async () => {
+      const res = await fetch(
+        `${VAULT_E2E_CONFIG.baseUrl}/vault.git/git-upload-pack`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-git-upload-pack-request' },
+          body: '0011want abc\n0000',
+          redirect: 'manual',
+        },
+      );
+      expect(res.status).toBe(401);
+      expect(res.headers.get('www-authenticate')).toBe(
+        'Basic realm="GROWI Vault"',
+      );
+      expect(await res.text()).toBe('');
+    });
   });
 
   // ----------------------------------------------------------------------

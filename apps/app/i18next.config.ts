@@ -27,6 +27,7 @@ export default defineConfig({
       '**/*.spec.ts',
       '**/*.spec.tsx',
       '**/*.integ.ts',
+      '**/*.test-kit.ts',
       '**/__tests__/**',
       '**/__mocks__/**',
     ],
@@ -136,6 +137,57 @@ export default defineConfig({
       // this file being touched.
       'slash_command.*.label',
       'slash_command.*.description',
+      // Keys are built at runtime from features/change-proposal/client/shared/label-keys.ts.
+      'change_proposal.operation_type.*',
+      'change_proposal.operation_status.*',
+      'change_proposal.proposal_status.*',
+      'change_proposal.reason.*',
+      'change_proposal.revert_refusal_reason.*',
+      'change_proposal.lifecycle.*',
+      'change_proposal.link.*',
+      'change_proposal.achievement.*',
+      'change_proposal.review_term.*',
+      // Keys are built at runtime from features/change-proposal/client/viewer/domain/entry-labels.ts.
+      // Enumerated, not `change_proposal_viewer.entry.*`: the same prefix
+      // family also has static `t()` call sites.
+      'change_proposal_viewer.entry.ai_chat',
+      'change_proposal_viewer.entry.vault',
+      'change_proposal_viewer.entry.mcp',
+      'change_proposal_viewer.entry.revert',
+      // Keys are built at runtime from features/change-proposal/client/viewer/components/detail/RevertRequestModal.tsx.
+      'change_proposal_viewer.revert_request.result.sent',
+      'change_proposal_viewer.revert_request.result.not_found',
+      'change_proposal_viewer.revert_request.result.too_long',
+      'change_proposal_viewer.revert_request.result.recently_sent',
+      'change_proposal_viewer.revert_request.result.own_proposal',
+      'change_proposal_viewer.revert_request.result.requester_unavailable',
+      'change_proposal_viewer.revert_request.result.error',
+      // Keys are looked up at runtime from the tables in features/change-proposal-ai/client/chat/hold-reason-labels.ts
+      // (hold reasons, confirm error codes) and the based-on request builder.
+      // Enumerated, not `change_proposal_chat.hold_reason.*` and so on: the
+      // same prefix family also has static `t()` call sites.
+      'change_proposal_chat.hold_reason.ai_suggested_target',
+      'change_proposal_chat.hold_reason.narrower_read',
+      'change_proposal_chat.hold_reason.read_record_incomplete',
+      'change_proposal_chat.confirm_error.notfound',
+      'change_proposal_chat.confirm_error.not_held',
+      'change_proposal_chat.confirm_error.acknowledgement_required',
+      'change_proposal_chat.confirm_error.invalid_selection',
+      'change_proposal_chat.confirm_error.input_rejected',
+      'change_proposal_chat.confirm_error.feature_disabled',
+      'change_proposal_chat.confirm_error.daily_limit_reached',
+      'change_proposal_chat.confirm_error.target_unavailable',
+      'change_proposal_chat.confirm_error.base_revision_changed',
+      'change_proposal_chat.confirm_error.user_not_allowed',
+      'change_proposal_chat.confirm_error.based_on_unavailable',
+      'change_proposal_chat.confirm_error.based_on_operation_not_eligible',
+      'change_proposal_chat.confirm_error.core_unexpected_error',
+      'change_proposal_chat.request.follow_up',
+      'change_proposal_chat.request.rework',
+      // features/change-proposal-ai/client/chat/operation-outcomes.ts (core write refusal codes)
+      'change_proposal_chat.action_error.notfound',
+      'change_proposal_chat.action_error.not_open',
+      'change_proposal_chat.action_error.user_not_allowed',
     ],
 
     primaryLanguage: 'en_US',

@@ -161,7 +161,7 @@ UNSETTLED 行は起源が3種類あり、混同してはいけない:
 - ところが settle する `update` リスナーは **`req`/`res` を持たず `activityId` しか受け取らない**（`service/activity.ts:103-110`）。emit のパラメータにも ip/endpoint/user は載っていない。
 - したがって事前作成を廃止すると、ip/endpoint を記録行に載せる手段が失われる（要件 2.6 の非回帰）。**C はこの突き合わせを自前で用意する必要がある**:
   1. **プロセス内の `activityId → リクエスト文脈` マップ**（新規モジュール）。middleware が `set`、リスナーが settle 時に**同期的に**（await より前に）`take`（get + delete）して create に混ぜ、finalizer が残りを後始末する。同期読みにすることで「finalizer の後始末」と「非同期リスナーの読み取り」の競合を避ける。
-  2. **失敗・中断時の fail-safe finalizer**（middleware 内で `res` に登録）。`res.on('finish')` で `res.statusCode >= 400` のとき、`res.on('close')` で `res.writableFinished === false`（真の中断）のときだけ、採番済み id で `ACTION_UNSETTLED` を create する。二重作成防止（settle が既に作っていれば作らない・duplicate-key は良性として握りつぶす）。
+  2. **失敗・中断時の fail-safe finalizer**（middleware 内で `res` に登録）。`res.on('finish')` で `res.statusCode >= 400` のとき、`res.on('close')` で `res.writableFinished === false`（真の中断）のときだけ、採番済み id で `ACTION_UNSETTLED` を create する。二重作成防止（settle が既に作っていれば作らない・主キー `_id_` の duplicate-key だけを良性として握りつぶす。§11 Decision 3）。
 
 ### Decision 2: 第2作成源（復元フロー）は改修が必要（Research Needed #5 を C 向けに再解決）
 
@@ -181,7 +181,7 @@ UNSETTLED 行は起源が3種類あり、混同してはいけない:
 
 ### 実コード再確認で確定した事実（C 版）
 - **ObjectId の採番**: `new Types.ObjectId().toString()`（mongoose。`models/activity.ts` で既に使用。snapshot の sub-id 採番と同じ手）。middleware は現状 `prisma` のみ import なので `Types` の import を足す。
-- **`createByParameters` は採番 id を受け付けられる**（`models/activity.ts:368-416`）: 本体は `...rest` を `Prisma.activitiesUncheckedCreateInput` に展開しており、unchecked create は明示 `id` を通す。`IActivityParameters`（`:195-206`）に `id?: string` を足す（`_id` を渡す場合は `id` にマップ）だけでよい。`id` はスキーマ上 `String @db.ObjectId`（24桁 hex）で、採番値は妥当。unique index `@@unique([userId, target, action, createdAt])` は id 事前採番で変わらない。
+- **`createByParameters` は採番 id を受け付けられる**（`models/activity.ts:368-416`）: 本体は `...rest` を `Prisma.activitiesUncheckedCreateInput` に展開しており、unchecked create は明示 `id` を通す。`IActivityParameters`（`:195-206`）に `id?: string` を足す（`_id` を渡す場合は `id` にマップ）だけでよい。`id` はスキーマ上 `String @db.ObjectId`（24桁 hex）で、採番値は妥当。同じリクエストの行を 1 件に保つのは、採番 id を入れる主キー `_id_` である。複合索引 `user_1_target_1_action_1_createdAt_1` は一意でない（§11）。
 - **37 箇所の emit は `res.locals.activity._id` しか読まない**（唯一 `update-page.ts:125` が `getIdStringForRef(res.locals.activity)` だが、`{ _id }` の plain object に対しても `._id` を返すので動く）。→ **採番した `{ _id }` を stash すれば 37 箇所は無改修**。
 - **失敗時フックの土台がある**: global error handler は `crowi/index.ts:733` → `http-error-handler.ts` でエラー応答を送る。加えて apiv3 の多くは内部で `res.apiv3Err(...)` を返す。いずれも `res.on('finish')` を `status >= 400` で発火させるので、**status ベースの finalizer が throw / catch の両経路を一様に捕捉できる**。`res.on('close')` は現代 Node では正常完了時にも発火するため、真の中断は `res.writableFinished === false` で判定する。
 - **contribution は行の存在に非依存**（Research Needed #6）: `resolveContributor` は `contributor?._id != null` で即 return（`contribution-migration-service.ts:86-88`）。別コレクション `Contribution` に記録されるため、行を遅延作成しても集計は不変（要件 2.4 安全）。contribution 処理は settle より前に走る（`activity.ts:124-145`）ので、create-at-settle でも順序は保たれる。
@@ -195,7 +195,47 @@ UNSETTLED 行は起源が3種類あり、混同してはいけない:
 - `settleActivityRecord` の抽出時、`update` リスナーの「contribution 先行 → settle → 対象内かつ作成成功時のみ notify」という**順序と notify 条件を厳密に保存**する（要件 2.3/2.4 の回帰防止）。
 - 文脈マップは**リスナーが await より前に同期 `take`** する規律を守る（finalizer の後始末との競合回避）。emit が飛ばない経路（成功・no-emit / emit 前 throw）で残るエントリは finalizer が掃除する。多重プロセス構成でも、あるリクエストの middleware とリスナーは同一プロセスで動くためマップはプロセスローカルで十分。leak 対策として有界化／掃引も検討。
 - finalizer の fail-safe create 失敗（DB エラー）は logger.error して握りつぶし、リクエスト本体を止めない（記録は best-effort な副系）。settle 失敗も現行の update 失敗時と同様に logger.error して notify せず return。
-- 二重作成の競合: 稀に「emit 済み・在庫内で settle が in-flight・かつ status≥400」だと finalizer と settle が競合しうる。finalizer は「id で DB 探索 → 無ければ create、duplicate-key は良性として握りつぶす」で守る。この稀な競合で real action の代わりに UNSETTLED が残ることは受容する（失敗応答時のため実害小）。
+- 二重作成の競合: 稀に「emit 済み・在庫内で settle が in-flight・かつ status≥400」だと finalizer と settle が競合しうる。finalizer は事前に読まずに create し、主キー `_id_` の duplicate-key だけを良性として握りつぶす（§11 Decision 3）。この稀な競合で real action の代わりに UNSETTLED が残ることは受容する（失敗応答時のため実害小）。
+
+## 11. activities の複合索引を一意でない索引にする判断（要件 4.5〜4.12）
+
+### 調べて分かったこと
+- **一意の索引で記録が消える条件**: 複合索引 `user_1_target_1_action_1_createdAt_1` が一意だと、同じ利用者・target なし・同じ action の失敗リクエストが同じミリ秒に重なったとき、2 件目以降の試行記録が重複エラー（P2002）で弾かれる。finalizer がその重複も「同じリクエストの記録がすでにある」とみなして黙って捨てると、記録が失われる（change-proposal の統合テストで、手元 31 回中 3 回再現。どの回も `meta.target` が索引名だった）。
+- **主キーの重複との見分け方**: Prisma の P2002 の `meta.target` は、主キーの重複なら `"_id_"`、複合索引の重複なら索引名になる（同じ id で `createByParameters` を 2 回呼んで実測）。
+- **索引の由来**: 索引は activity モデルを最初に作ったとき（2021-08、PR #4188 / #4792）から一意だった。一意にした理由はコミットにも PR にも書かれていない。Prisma の複合一意キー（`userId_target_action_createdAt`）を使うコードは生成物以外に無く、重複を弾くことを前提にした呼び出し元も無い。
+- **索引を作っている場所**: アプリの起動時に `ActivityService.createTtlIndex` が `Activity.createIndexes()` を呼び、Mongoose スキーマに書かれた索引を作る。Docker の起動処理は、サーバーを立ち上げる前に migrate-mongo を実行する。
+- **テスト用 DB でこの索引を作っているもの**: `MONGO_URI` なし（手元）では migration を一切走らせない。`MONGO_URI` あり（CI）では、migration を実行したひな型 DB を各テストファイルが複製する。どちらの場合も、この索引を一意で作っていたのは Mongoose の宣言だけだった。そのため、既存環境の一意の索引を作り直せることを確かめられるのは、migration 自身の統合テストだけである。そのテストは同じ worker の DB ではなく専用の DB で動かす（同じ worker の DB にはほかのテストが入れた「同じ 4 つの値を持つ行」が残りうるので、そこで一意の索引を作ると実行順しだいで失敗する）。
+- **ログの書き方（pino）**: `~/utils/logger`（`@growi/logger`、pino）は、`logger.error('メッセージ', err)` のようにメッセージを先に渡すと、後ろの `err` をログに出さない（pino 9.14.0 で実測。`@growi/logger` に引数を並べ替える仕組みは無い）。記録を書けなかったときのログは `logger.error({ 識別子, err }, 'メッセージ')` の形で書く。
+
+### Decision 1: 複合索引を、同じキー・同じ名前の一意でない索引にする
+- **理由**: 一意にしておく理由が残っていない。1 つのリクエストの記録を 1 件に保つのは、採番 id を入れる主キー `_id_` である（要件 4.9）。一意でなくせば、時刻が重なった別々のリクエストの記録は、試行記録も確定した記録もどちらも書き込める（要件 4.5・4.6）。キーと名前を変えないので、一覧の問い合わせが使う索引の形も変わらない（要件 4.12）。
+- **作り直しの間**: migration は一意の索引を消してから一意でない索引を作るので、その間は索引が無い。この間アプリは動いていない前提である（Docker の起動処理が migrate → server の順であることと、`apps/app/package.json` の `preserver` が `server` の前に `migrate` を実行することで確かめた。古い版のサーバーが動いたまま更新する構成は確かめていない）。activities は TTL で保持期間より古い行が消えるので、作り直しにかかる時間は保持期間ぶんの大きさに限られる。
+
+採らなかった案:
+
+| 案 | 内容 | 採らなかった理由 |
+|----|------|------------------|
+| 重なったら時刻を 1ms ずらして書き直す | P2002 を受けたら `createdAt` を進めて再試行する | 監査ログの時刻が実際の到着時刻とずれる。確定した記録の側にも同じ処理が要り、再試行の回数も決めなければならない |
+| 捨てずにログへ出すだけ | 索引の重複を logger.error に出す | 記録は失われたままで、要件 4.5・4.6 を満たさない（Decision 3・4 のログは、この案を補助として取り入れたもの） |
+| 索引を消す | 一意でない索引も作らない | この索引のキーを使う問い合わせが遅くならないかを確かめていない（要件 4.12） |
+
+### Decision 2: 索引の持ち主を migration にし、Mongoose スキーマから宣言を外す
+- **理由**: `.claude/rules/model.md` の方針（索引は migration で作り、Mongoose スキーマには書かない）に合わせる。スキーマに一意の宣言を残すと、起動時の `Activity.createIndexes()` が同じ名前の一意の索引を作ろうとして、一意でない索引とぶつかり（IndexOptionsConflict）、例外になる。
+- **検討した別案**: スキーマの宣言から `unique: true` だけを外す案でもぶつからないが、同じ索引を 2 か所で定義することになり、片方だけ変えたときに再びずれる。
+- `schema.prisma` は同じ名前の `@@index` として宣言する。配備では `prisma db push` を実行しないので、この宣言は生成されるクライアントの型にだけ効く。新規インストールでも既存環境でも、サーバーの起動前に migration が走るので、同じ索引の状態になる（要件 4.11）。
+
+### Decision 3: finalizer が黙って捨てる重複を、主キー `_id_` の重複だけにする
+- **理由**: 捨ててよい理由（同じリクエストの記録がすでにある）が成り立つのは、主キーの重複だけである。`recordFailsafeAttempt` は P2002 のうち `meta.target` が `"_id_"` のものだけを何もせずに返し、それ以外（ほかの索引の重複を含む）は `activityId`・`endpoint` と元の例外を付けて logger.error に出す（要件 4.7・4.8）。将来 activities に別の一意索引が足されても、記録が黙って消えることはない。
+- **頼っている値**: Prisma が `meta.target` に入れる値に頼る。統合テストで、同じ id の 2 回目の書き込みの `meta.target` が `"_id_"` であることを実際の DB で確かめている。
+
+### Decision 4: 確定した記録の流れは変えず、書き込めなかったときのログに識別子と元の例外を含める
+- 索引を一意でなくせば、確定した記録も時刻の重なりで弾かれなくなるので、settle の流れ（失敗したら通知せずに返る）は変えない。
+- ただし、どの記録が失われたかがログから分からないと要件 4.7 を満たさない。settle の失敗ログには `activityId` を、GET 経路の `createActivity` の失敗ログには `action`・`endpoint` を、どちらも元の例外と一緒に含める（上の「ログの書き方」の形）。
+
+### リスク
+- **`down` で一意の索引に戻すとき**: 一意でなくした後に「同じ 4 つの値を持つ行」が入っていると、一意の索引を作れない。`down` はその例外をそのまま投げ、行を消して通すことはしない。重複を整理するまで、複合索引は無いままになる。巻き戻しは稀で、その場合は運用者が重複を整理する。
+- **`up` の作り直し**: 既存環境には一意の索引があったので、同じ 4 つの値を持つ行は無い。新しい索引は一意でないので、作り直しが重複で失敗することはない。
+- **Prisma の `meta.target` の値が将来の版で変わる**: 統合テストで、主キーの重複が捨てられること（行が 1 件のまま）と、時刻が重なった別々の記録が残ることの両方を確かめている。
 
 ---
 

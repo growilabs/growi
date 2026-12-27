@@ -23,7 +23,8 @@ type OnCreated = () => void;
  */
 type OnAborted = () => void;
 /**
- * Always invoked after processing is terminated
+ * Always invoked after processing is terminated,
+ * including when the creation is handed over to the granted groups inheritance modal
  */
 type OnTerminated = () => void;
 
@@ -132,6 +133,7 @@ export const useCreatePage: UseCreatePage = () => {
           await getIsNonUserRelatedGroupsGranted(params.parentPath);
         if (isNonUserRelatedGroupsGranted) {
           // create and transit request will be made from modal
+          onTerminated?.();
           openGrantedGroupsInheritanceSelectModal(_create);
           return;
         }

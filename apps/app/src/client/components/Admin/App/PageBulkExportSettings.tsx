@@ -9,6 +9,9 @@ import { useSWRxAppSettings } from '~/stores/admin/app-settings';
 import AdminUpdateButtonRow from '../Common/AdminUpdateButtonRow';
 import { ConfirmModal } from './ConfirmModal';
 
+const toAllowedHostsText = (hosts: string[] | undefined): string =>
+  (hosts ?? []).join('\n');
+
 const PageBulkExportSettings = (): JSX.Element => {
   const { t } = useTranslation(['admin', 'commons']);
 
@@ -21,6 +24,12 @@ const PageBulkExportSettings = (): JSX.Element => {
     bulkExportDownloadExpirationSeconds,
     setBulkExportDownloadExpirationSeconds,
   ] = useState(data?.bulkExportDownloadExpirationSeconds);
+
+  const [allowedHostsText, setAllowedHostsText] = useState(
+    toAllowedHostsText(data?.bulkExportExternalImageAllowedHosts),
+  );
+  const isAllowedHostsFixedByEnvVar =
+    data?.useOnlyEnvVarsForBulkExportExternalImageAllowedHosts === true;
 
   const [isReloadModalOpen, setReloadModalOpen] = useState(false);
 
@@ -39,9 +48,17 @@ const PageBulkExportSettings = (): JSX.Element => {
     const isEnabledFlagChanged =
       isBulkExportPagesEnabled !== data?.isBulkExportPagesEnabled;
     try {
+      // The server answers 409 when the list is sent while it is fixed by env var
+      const externalImageAllowedHosts = isAllowedHostsFixedByEnvVar
+        ? undefined
+        : allowedHostsText
+            .split('\n')
+            .map((line) => line.trim())
+            .filter((line) => line !== '');
       await apiv3Put('/app-settings/page-bulk-export-settings', {
         isBulkExportPagesEnabled,
         bulkExportDownloadExpirationSeconds,
+        ...(externalImageAllowedHosts != null && { externalImageAllowedHosts }),
       });
       toastSuccess(
         t('commons:toaster.update_successed', {
@@ -58,6 +75,8 @@ const PageBulkExportSettings = (): JSX.Element => {
   }, [
     isBulkExportPagesEnabled,
     bulkExportDownloadExpirationSeconds,
+    allowedHostsText,
+    isAllowedHostsFixedByEnvVar,
     data,
     mutate,
     t,
@@ -71,6 +90,9 @@ const PageBulkExportSettings = (): JSX.Element => {
     }
     setBulkExportDownloadExpirationSeconds(
       data?.bulkExportDownloadExpirationSeconds,
+    );
+    setAllowedHostsText(
+      toAllowedHostsText(data?.bulkExportExternalImageAllowedHosts),
     );
   }, [data]);
 
@@ -162,6 +184,56 @@ const PageBulkExportSettings = (): JSX.Element => {
                     </option>
                   ))}
                 </select>
+              </div>
+            </div>
+          </div>
+
+          <div className="mb-4">
+            <div className="row">
+              <label
+                className="text-start text-md-end col-md-3 col-form-label"
+                htmlFor="admin-page-bulk-export-external-image-allowed-hosts"
+              >
+                {t('app_setting.bulk_export_external_image_allowed_hosts')}
+              </label>
+
+              <div className="col-md-6">
+                <textarea
+                  className="form-control font-monospace"
+                  id="admin-page-bulk-export-external-image-allowed-hosts"
+                  rows={5}
+                  placeholder={'images.example.com\n*.cdn.example.net'}
+                  value={allowedHostsText}
+                  disabled={isAllowedHostsFixedByEnvVar}
+                  onChange={(e) => setAllowedHostsText(e.target.value)}
+                />
+                {isAllowedHostsFixedByEnvVar && (
+                  <p className="form-text text-muted mb-1">
+                    <b
+                      // biome-ignore lint/security/noDangerouslySetInnerHtml: includes markup from i18n strings
+                      dangerouslySetInnerHTML={{
+                        __html: t('admin:app_setting.fixed_by_env_var', {
+                          envKey: 'BULK_EXPORT_EXTERNAL_IMAGE_ALLOWED_HOSTS',
+                          envVar: JSON.stringify(
+                            data?.bulkExportExternalImageAllowedHosts ?? [],
+                          ),
+                          // The value is free-form text from an env var
+                          interpolation: { escapeValue: true },
+                        }),
+                      }}
+                    />
+                  </p>
+                )}
+                <p className="form-text text-muted mb-1">
+                  {t(
+                    'app_setting.bulk_export_external_image_allowed_hosts_description',
+                  )}
+                </p>
+                <p className="form-text text-muted">
+                  {t(
+                    'app_setting.bulk_export_external_image_allowed_hosts_notice',
+                  )}
+                </p>
               </div>
             </div>
           </div>

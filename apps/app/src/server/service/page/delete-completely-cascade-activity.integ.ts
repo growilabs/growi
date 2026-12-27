@@ -12,13 +12,10 @@
  * parent (migrated); PageOperation is empty so canOperate passes.
  *
  * Every assertion READS THE ACTIVITIES BACK FROM THE REAL DATABASE:
- * createActivity (and the recorder) swallow persistence errors — a unique
- * index collision (E11000) would NOT reject deleteCompletely, it would
- * surface as a MISSING row. Asserting count === number of attachments is
- * therefore the E11000 evidence (design.md: unique index 衝突の回避 — the
- * compound unique index { userId, target, action, createdAt } stays unique
- * because target is each attachment's own _id, even within one cascade at
- * the same millisecond).
+ * createActivity (and the recorder) swallow persistence errors — a failed
+ * write would NOT reject deleteCompletely, it would surface as a MISSING
+ * row. Asserting count === number of attachments is therefore the evidence
+ * that every row was written.
  *
  * Recording gate: injected through the explicit configManager API
  * (DB-backed updateConfigs, which getConfig prefers over env) — process.env
@@ -28,9 +25,8 @@
  * per-worker DB isolation via test/setup/mongo + test/setup/prisma).
  *
  * Requirements: 3.1, 3.3, 3.4
- * Design: Testing Strategy（完全削除で1ページ複数添付 — E11000 なし・4フィールド
- *   読み直し・pageId/pagePath 非劣化）, System Flows > カスケード削除（要件 3）,
- *   unique index 衝突の回避
+ * Design: Testing Strategy（完全削除で1ページ複数添付 — 4フィールド
+ *   読み直し・pageId/pagePath 非劣化）, System Flows > カスケード削除（要件 3）
  */
 
 import type { IPage, IUserHasId } from '@growi/core';
@@ -187,10 +183,8 @@ describe('deleteCompletely — cascade attachment removal activities (read back 
     });
 
     // One activity per attachment. createActivity/the recorder swallow
-    // persistence errors, so an E11000 collision on the unique index
-    // { userId, target, action, createdAt } would NOT throw — it would leave
-    // a missing row. deleteCompletely resolving + this exact count IS the
-    // no-collision evidence (target differs per attachment; req 3.1).
+    // persistence errors, so the exact count is the evidence that every row
+    // was written (req 3.1).
     expect(cascadeActivities).toHaveLength(ATTACHMENT_FIXTURES.length);
 
     // target is each attachment's own _id — unique across the cascade.

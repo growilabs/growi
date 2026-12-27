@@ -80,8 +80,6 @@ export const recordCascadeAttachmentRemovals = async (
     );
 
     try {
-      // Each activity targets the attachment's own _id, so records never
-      // collide on the unique index even within one cascade.
       // biome-ignore lint/performance/noAwaitInLoops: sequential on purpose — a cascade may hold thousands of attachments, and unbounded parallel createActivity calls would flood the DB (design: Risks / Open Questions on cascade volume)
       await activityService.createActivity({
         action: SupportedAction.ACTION_ATTACHMENT_REMOVE,

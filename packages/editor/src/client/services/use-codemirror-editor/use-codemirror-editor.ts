@@ -22,6 +22,7 @@ import {
 import { type InsertPrefix, useInsertPrefix } from './utils/insert-prefix.js';
 import { type InsertText, useInsertText } from './utils/insert-text.js';
 import { type ReplaceText, useReplaceText } from './utils/replace-text.js';
+import { type RevealCaret, useRevealCaret } from './utils/reveal-caret.js';
 import { type SetCaretLine, useSetCaretLine } from './utils/set-caret-line.js';
 
 type UseCodeMirrorEditorUtils = {
@@ -31,6 +32,7 @@ type UseCodeMirrorEditorUtils = {
   getDocString: GetDocString;
   focus: Focus;
   setCaretLine: SetCaretLine;
+  revealCaret: RevealCaret;
   insertText: InsertText;
   replaceText: ReplaceText;
   insertMarkdownElements: InsertMarkdownElements;
@@ -85,6 +87,7 @@ export const useCodeMirrorEditor = (
   const getDocString = useGetDocString(view);
   const focus = useFocus(view);
   const setCaretLine = useSetCaretLine(view);
+  const revealCaret = useRevealCaret(view);
   const insertText = useInsertText(view);
   const replaceText = useReplaceText(view);
   const insertMarkdownElements = useInsertMarkdownElements(view);
@@ -100,6 +103,7 @@ export const useCodeMirrorEditor = (
     getDocString,
     focus,
     setCaretLine,
+    revealCaret,
     insertText,
     replaceText,
     insertMarkdownElements,

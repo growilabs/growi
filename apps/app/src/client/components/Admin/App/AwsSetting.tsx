@@ -7,8 +7,6 @@ import type { FileUploadFormValues } from './FileUploadSetting.types';
 export type AwsSettingMoleculeProps = {
   register: UseFormRegister<FileUploadFormValues>;
   awsUseOnlyEnvVars: boolean;
-  s3ReferenceFileWithRelayMode: boolean;
-  onChangeS3ReferenceFileWithRelayMode: (val: boolean) => void;
 };
 
 export const AwsSettingMolecule = (
@@ -30,59 +28,6 @@ export const AwsSettingMolecule = (
           }}
         />
       )}
-      <div className="row my-3">
-        <span className="text-start text-md-end col-md-3 col-form-label">
-          {t('admin:app_setting.file_delivery_method')}
-        </span>
-
-        <div className="col-md-6">
-          <div className="dropdown">
-            <button
-              className="btn btn-outline-secondary dropdown-toggle"
-              type="button"
-              id="ddS3ReferenceFileWithRelayMode"
-              data-bs-toggle="dropdown"
-              aria-haspopup="true"
-              aria-expanded="true"
-              disabled={props.awsUseOnlyEnvVars}
-            >
-              {props.s3ReferenceFileWithRelayMode &&
-                t('admin:app_setting.file_delivery_method_relay')}
-              {!props.s3ReferenceFileWithRelayMode &&
-                t('admin:app_setting.file_delivery_method_redirect')}
-            </button>
-            <div className="dropdown-menu">
-              <button
-                className="dropdown-item"
-                disabled={props.awsUseOnlyEnvVars}
-                type="button"
-                onClick={() => {
-                  props.onChangeS3ReferenceFileWithRelayMode(true);
-                }}
-              >
-                {t('admin:app_setting.file_delivery_method_relay')}
-              </button>
-              <button
-                className="dropdown-item"
-                disabled={props.awsUseOnlyEnvVars}
-                type="button"
-                onClick={() => {
-                  props.onChangeS3ReferenceFileWithRelayMode(false);
-                }}
-              >
-                {t('admin:app_setting.file_delivery_method_redirect')}
-              </button>
-            </div>
-
-            <p className="form-text text-muted small">
-              {t('admin:app_setting.file_delivery_method_redirect_info')}
-              <br />
-              {t('admin:app_setting.file_delivery_method_relay_info')}
-            </p>
-          </div>
-        </div>
-      </div>
-
       <div className="row">
         <label
           className="text-start text-md-end col-md-3 col-form-label"

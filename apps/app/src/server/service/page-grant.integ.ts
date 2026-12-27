@@ -1392,6 +1392,37 @@ describe('PageGrantService', () => {
     });
   });
 
+  describe('calcApplicableGrantData with a group and its child both granted', () => {
+    it('lists each applicable group once', async () => {
+      const parentPage = await Page.create({
+        path: '/ParentAndChildGroups',
+        grant: Page.GRANT_USER_GROUP,
+        grantedGroups: [
+          { item: groupParent._id, type: GroupType.userGroup },
+          { item: groupChild._id, type: GroupType.userGroup },
+          { item: externalGroupParent._id, type: GroupType.externalUserGroup },
+          { item: externalGroupChild._id, type: GroupType.externalUserGroup },
+        ],
+        parent: rootPage._id,
+      });
+
+      const result = await pageGrantService.calcApplicableGrantData(
+        { path: `${parentPage.path}/child`, parent: parentPage._id },
+        user1,
+      );
+
+      expect(
+        result[PageGrant.GRANT_USER_GROUP]?.applicableGroups?.map((group) =>
+          String(group.item._id),
+        ),
+      ).toStrictEqual(
+        [groupParent, groupChild, externalGroupParent, externalGroupChild].map(
+          (group) => String(group._id),
+        ),
+      );
+    });
+  });
+
   describe('Test for getPageGroupGrantData', () => {
     it('return expected group grant data', async () => {
       const groupGrantDataTestChildPage = await Page.findOne({

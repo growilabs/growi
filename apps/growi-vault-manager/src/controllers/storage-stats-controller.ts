@@ -12,6 +12,9 @@
  *   - lastSquashAt        — ISO 8601 timestamp of the last squash run, or null if never run
  *   - lastGcAt            — ISO 8601 timestamp of the last GC run, or null if never run
  *
+ * The response also carries abandonedInstructionCount (instructions the manager
+ * gave up on and still retains), which is not part of StorageStatsResponse.
+ *
  * Returns 200 with StorageStatsResponse on success.
  * Returns 500 on any collection or git failure.
  */
@@ -23,6 +26,7 @@ import type { StorageStatsResponse } from '@growi/core/dist/interfaces/vault';
 import { Controller, Get, Res, Use } from '@tsed/common';
 import type { Response } from 'express';
 
+import { ClientFormatGuard } from '../middlewares/client-format-guard.js';
 import { SharedSecretAuth } from '../middlewares/shared-secret-auth.js';
 import { VaultInstructionModel } from '../models/vault-instruction.js';
 import { VaultNamespaceStateModel } from '../models/vault-namespace-state.js';
@@ -143,7 +147,7 @@ export class StorageStatsController {
    * Protected by SharedSecretAuth (Authorization: Bearer <token>).
    */
   @Get('/storage-stats')
-  @Use(SharedSecretAuth)
+  @Use(SharedSecretAuth, ClientFormatGuard)
   async getStorageStats(@Res() res: Response): Promise<void> {
     try {
       const repoPath = getRepoPath();
@@ -153,15 +157,12 @@ export class StorageStatsController {
         namespaceStats,
         looseObjectCount,
         repoSizeBytes,
-        stuckInstructionCount,
+        abandonedInstructionCount,
       ] = await Promise.all([
         collectNamespaceStats(),
         getLooseObjectCount(repoPath),
         computeDirectorySizeBytes(repoPath),
-        VaultInstructionModel.countDocuments({
-          processedAt: null,
-          attempts: { $gte: 5 },
-        }),
+        VaultInstructionModel.countAbandoned(),
       ]);
 
       const scheduler = getSchedulerInstance();
@@ -177,10 +178,7 @@ export class StorageStatsController {
         lastGcAt,
       };
 
-      // stuckInstructionCount is not part of the shared StorageStatsResponse type;
-      // extend the response locally so admin UIs can observe dead-lettered instructions
-      // without modifying @growi/core.
-      res.status(200).json({ ...body, stuckInstructionCount });
+      res.status(200).json({ ...body, abandonedInstructionCount });
     } catch (err) {
       // Log context so operators can diagnose failures without leaking details
       // to the caller

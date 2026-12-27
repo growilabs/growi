@@ -1,21 +1,11 @@
 /**
- * services/reconcile/index.ts — public barrel for the vault reconcile module.
- *
- * This is the ONLY entry point for external consumers. Internal modules
- * (target-resolver, acl-evaluator, concurrency-controller, orchestrator,
- * history-store) are NOT re-exported from here — callers must go through
- * this barrel.
- *
- * Exported surface:
- *   - createVaultReconcileService(deps): VaultReconcileService  (factory)
- *   - VaultReconcileServiceDeps                                  (dep interface)
- *   - VaultReconcileService                                      (return interface)
- *   - ReconcileSubmitResult / ReconcileRequest / ReconcileRejectReason
- *   - ReconcileTargetType
- *   - ReconcileLogEntry                                          (history entry type)
+ * Public barrel for the vault reconcile module: the service factory and the
+ * two collaborators the feature's startup wires into it.
  */
 
+export { createHistoryStore } from './reconcile-history-store';
 export type {
+  ReconcileConfigManager,
   ReconcileLogEntry,
   ReconcileRejectReason,
   ReconcileRequest,
@@ -25,3 +15,4 @@ export type {
   VaultReconcileServiceDeps,
 } from './reconcile-service';
 export { createVaultReconcileService } from './reconcile-service';
+export { createReconcileTargetFinder } from './reconcile-target';

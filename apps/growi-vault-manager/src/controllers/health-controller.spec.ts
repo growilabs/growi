@@ -5,6 +5,7 @@
  * tests run without a real MongoDB or filesystem.
  */
 
+import { VAULT_PLACEMENT_FORMAT_VERSION } from '@growi/core/dist/interfaces/vault';
 import type { Response } from 'express';
 import mongoose from 'mongoose';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -21,6 +22,25 @@ vi.mock('../services/vault-repo-storage.js', async (importOriginal) => {
     getRepoPath: vi.fn(() => '/data/vault-repo.git'),
   };
 });
+
+const { mockReadFormatState, mockGetSingleton, mockCurrentApplyRetry } =
+  vi.hoisted(() => ({
+    mockReadFormatState: vi.fn(),
+    mockGetSingleton: vi.fn(),
+    mockCurrentApplyRetry: vi.fn(),
+  }));
+
+vi.mock('../services/instruction-retry-state.js', () => ({
+  currentApplyRetry: mockCurrentApplyRetry,
+}));
+
+vi.mock('../services/vault-format-gate.js', () => ({
+  readFormatState: mockReadFormatState,
+}));
+
+vi.mock('../models/vault-sync-state.js', () => ({
+  VaultSyncStateModel: { getSingleton: mockGetSingleton },
+}));
 
 // ---------------------------------------------------------------------------
 // Module under test (imported after mocks are declared)
@@ -68,6 +88,9 @@ describe('HealthController', () => {
       .mockResolvedValue(undefined);
     // Default: MongoDB connected
     setMongoReadyState(1);
+    mockReadFormatState.mockReturnValue({ kind: 'ready' });
+    mockGetSingleton.mockResolvedValue(null);
+    mockCurrentApplyRetry.mockReturnValue(null);
   });
 
   afterEach(() => {
@@ -85,7 +108,57 @@ describe('HealthController', () => {
       await controller.check(res);
 
       expect(status).toHaveBeenCalledWith(200);
-      expect(json).toHaveBeenCalledWith({ status: 'ok' });
+      expect(json).toHaveBeenCalledWith({
+        status: 'ok',
+        formatVersion: VAULT_PLACEMENT_FORMAT_VERSION,
+        formatState: 'ready',
+        applyRetry: null,
+      });
+      expect(mockGetSingleton).not.toHaveBeenCalled();
+    });
+
+    it('reports rebuild-required while the vault content needs a rebuild', async () => {
+      mockReadFormatState.mockReturnValue({
+        kind: 'rebuild-required',
+        contentFormatVersion: null,
+      });
+      const { res, status, json } = makeRes();
+
+      await controller.check(res);
+
+      expect(status).toHaveBeenCalledWith(200);
+      expect(json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 'ok',
+          formatState: 'rebuild-required',
+        }),
+      );
+    });
+
+    it('stays ok and carries the retrying instruction without its error message', async () => {
+      const retry = {
+        op: 'place-pages',
+        attempts: 3,
+        since: new Date('2026-12-01T00:00:00Z'),
+        lastError: 'boom',
+      };
+      mockCurrentApplyRetry.mockReturnValue(retry);
+      const { res, status, json } = makeRes();
+
+      await controller.check(res);
+
+      expect(status).toHaveBeenCalledWith(200);
+      expect(json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 'ok',
+          applyRetry: {
+            op: 'place-pages',
+            attempts: 3,
+            since: '2026-12-01T00:00:00.000Z',
+          },
+        }),
+      );
+      expect(mockGetSingleton).not.toHaveBeenCalled();
     });
   });
 

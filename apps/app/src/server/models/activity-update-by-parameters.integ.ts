@@ -124,6 +124,27 @@ describe('updateByParameters — snapshot persistence (read back from DB)', () =
     expect(persisted.snapshot.id).toBe(unsettled.snapshot.id);
   });
 
+  it('persists the emoji passed on update and keeps the existing snapshot._id and username', async () => {
+    const unsettled = await arrangeUnsettledActivity({
+      userId: new Types.ObjectId().toHexString(),
+      username: 'erin',
+    });
+
+    await prisma.activities.updateByParameters(unsettled.id, {
+      action: SupportedAction.ACTION_COMMENT_REACTION_REMOVE,
+      snapshot: { emoji: 'tada' },
+    });
+
+    const persisted = await prisma.activities.findUniqueOrThrow({
+      where: { id: unsettled.id },
+    });
+    expect(persisted.snapshot).toMatchObject({
+      username: 'erin',
+      emoji: 'tada',
+    });
+    expect(persisted.snapshot.id).toBe(unsettled.snapshot.id);
+  });
+
   it('req 2.2 — an update snapshot that omits username leaves the middleware-written username intact', async () => {
     // Arrange
     const unsettled = await arrangeUnsettledActivity({
@@ -152,6 +173,29 @@ describe('updateByParameters — snapshot persistence (read back from DB)', () =
     // Fields the update did not provide stay unset (null on Prisma read)
     expect(persisted.snapshot.pagePath).toBeNull();
     expect(persisted.snapshot.pageId).toBeNull();
+  });
+
+  it('Req 20.8 — an update snapshot carrying only the review channel persists it and keeps the existing username', async () => {
+    const unsettled = await arrangeUnsettledActivity({
+      userId: new Types.ObjectId().toHexString(),
+      username: 'grace',
+    });
+
+    await prisma.activities.updateByParameters(unsettled.id, {
+      action: SupportedAction.ACTION_CHANGE_PROPOSAL_REJECT,
+      targetModel: SupportedTargetModel.MODEL_CHANGE_PROPOSAL,
+      snapshot: { reviewChannel: 'ui' },
+    });
+
+    const persisted = await prisma.activities.findUniqueOrThrow({
+      where: { id: unsettled.id },
+    });
+    expect(persisted.action).toBe(
+      SupportedAction.ACTION_CHANGE_PROPOSAL_REJECT,
+    );
+    expect(persisted.snapshot.reviewChannel).toBe('ui');
+    expect(persisted.snapshot.username).toBe('grace');
+    expect(persisted.snapshot.id).toBe(unsettled.snapshot.id);
   });
 
   it('req 2.1/2.2 — settles a user-less UNSETTLED activity (snapshot: {_id} only) and persists a username provided at update time', async () => {

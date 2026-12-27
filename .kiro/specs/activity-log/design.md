@@ -18,6 +18,7 @@
 - 失敗・中断（エラー応答 4xx/5xx・クライアント中断）で記録可否が確定しなかった操作の試行記録（操作者・時刻・エンドポイント・IP）を、記録対象内で正常記録された操作と区別できる形で保持する。
 - 記録される行が従来どおり操作文脈（IP・エンドポイント・操作者・操作者名）を保持する（事前作成廃止で記録行のフィールドを欠損させない）。
 - 記録行の作成時刻（`createdAt`）を、行を作る settle/finalizer 時点ではなく**リクエスト到着時刻**に保つ（事前作成廃止で監査時刻を後ろ倒しにしない。文脈に到着時刻を含めて `createByParameters` に渡す＝Issue 3）。
+- 同じ操作者・同じ対象・同じ操作・同じ到着時刻（ミリ秒）で重なった別々のリクエストの記録を、1 件ずつ残す（要件 4.5・4.6）。1 つのリクエストの記録は主キーで 1 件に保つ（要件 4.8・4.9）。書き込めなかった記録は、どのリクエストの記録かが分かる形でエラーログに残す（要件 4.7）。
 - 記録ゲートの責務（記録可否の判断・記録ライフサイクルの確定）を、貢献度グラフ・通知・snapshot 内容・ルート固有ペイロードから独立させる。
 
 ### Non-Goals
@@ -40,6 +41,9 @@
 - **失敗・中断時の fail-safe 試行記録**: リクエストがエラー応答（4xx/5xx）またはクライアント中断で終わった場合に、`ACTION_UNSETTLED` の試行記録を1件だけ作る finalizer。二重作成防止付き。
 - **記録可否判定の単一情報源の維持**: 既存の `getAvailableActions` / `shoudUpdateActivity` を記録ゲートの唯一の判定として使い続けること（複製・分岐を作らない）。
 - **未確定行の意味の確定（C 版）**: 本変更後、残存する `ACTION_UNSETTLED` 行は finalizer が作るものだけ、すなわち**「失敗・中断した試行」に限定される**という不変条件。記録対象外だった操作（②）はそもそも作られないため、残存 UNSETTLED に混ざらない。
+- **activities の複合索引 `user_1_target_1_action_1_createdAt_1` の定義**: キー `{ user, target, action, createdAt }` の**一意でない**索引。migrate-mongo の migration（`20261203120000-make-activity-user-target-action-created-at-index-non-unique.js`）が作り、Mongoose スキーマには宣言しない。`schema.prisma` は同じ名前の `@@index` として宣言する（要件 4.5・4.6・4.10・4.11）。
+- **捨ててよい書き込み失敗の判定**: `recordFailsafeAttempt` が黙って捨てるのは、主キー（`_id_`）の重複だけ（同じリクエストの記録がすでにある、という意味になるのはこれだけ）。
+- **記録を書けなかったときのエラーログの中身**: `recordFailsafeAttempt`・`update` リスナー・`createActivity` が出すエラーログに、どのリクエスト（操作）の記録かを示す識別子と元の例外を含める（要件 4.7）。
 
 ### Out of Boundary
 
@@ -47,6 +51,7 @@
 - **snapshot の型・capture・中身**（`activity-log-snapshot`）。
 - **貢献度グラフ・通知の内部**。記録ゲートは「どの行が残るか」を決めるだけで、これらの観察可能な挙動を変えない。
 - **既存残骸の掃除・移行、TTL 値、action グループ構成**。
+- **activities のほかの索引**（`user_1`・`target_1_action_1`・`snapshot.username_1`・TTL の `createdAt_1`）と、TTL 索引を作る `createTtlIndex` の処理。
 - **プロセス即時終了時の試行記録**（要件 4.4・Non-Goals）。
 
 ### Allowed Dependencies
@@ -55,6 +60,8 @@
 - Prisma activities extension（`models/activity.ts`）の保存口 — `createByParameters`（**採番 id を受け付けるよう `IActivityParameters` に `id?` を追加**）。`updateByParameters` は本経路では使わなくなる（他経路の既存利用は温存）。
 - `mongoose` の `Types.ObjectId` — id 採番（既存 `models/activity.ts` と同じ手）。
 - Express の `res`（`res.on('finish' | 'close')`, `res.statusCode`, `res.writableFinished`）— finalizer のフック。
+- Prisma のエラー型 `Prisma.PrismaClientKnownRequestError` の `code` と `meta.target` — 重複エラー（P2002）がどの索引で起きたかを見分ける。
+- migrate-mongo の migration（`up(db)` / `down(db)` の名前付き export）— 複合索引を作る。
 - 依存してはならない: 貢献度グラフ内部、通知／pre-notify 内部、snapshot の中身、個々のルート固有ペイロード、一覧・表示のクエリ整形（`activity-log-snapshot-viewer` の責務）。
 
 ### Revalidation Triggers
@@ -65,6 +72,7 @@
 - **事前作成の廃止**: middleware は非 GET で DB に書かなくなる（id 採番＋文脈 stash＋finalizer 登録のみ）。「middleware が必ず行を1件作る」ことを前提にしていた消費者は再確認する。`res.locals.activity` は DB から読んだ行ではなく `{ _id }` の in-memory オブジェクトになる（`_id` 以外のフィールドを読む消費者がいれば要修正。現状は `_id` のみ読む 37 箇所と `getIdStringForRef` 1 箇所で問題なし）。
 - **記録行の生成タイミングの後ろ倒し**: 記録対象内の行は「リクエスト前」ではなく「settle 時」に作られる。行 id を事前に採番して返すので id は不変だが、「middleware 直後に DB を引けば行がある」ことを前提にしていた箇所は再確認する。
 - **新しい記録経路の追加規約**: 新たに更新系の記録経路を足す場合、(1) 文脈を stash して id を採番し（middleware 経由なら自動）、(2) 実 action で `activityEvent.emit('update', ...)` を発火すれば、記録可否ゲートは単一情報源で決まる。記録ゲート側に action 固有の分岐を足す必要はない。
+- **activities の複合索引は一意でない**: 同じ利用者・同じ target・同じ action・同じ `createdAt` の行は複数ありうる。この組み合わせで行が 1 件に決まることを前提にした処理（複合キーでの検索・upsert など）を足してはならない（今そのような呼び出し元は無い）。また activities に新しい一意索引を足すと、その重複で書き込めなかった試行記録は `recordFailsafeAttempt` が捨てずにエラーログへ出す（黙って捨てるのは主キーの重複だけ）。
 
 ## Architecture
 
@@ -72,7 +80,7 @@
 
 活動記録は2系統ある。
 
-- **GET 経路**: `ActivityService.createActivity`（`service/activity.ts`）が保存前に `shoudUpdateActivity` で判定し、対象外なら行を作らない。**既に要件どおり**（本設計では変更しない）。この「gated-create」は C が更新系に導入するパターンと同型である。
+- **GET 経路**: `ActivityService.createActivity`（`service/activity.ts`）が保存前に `shoudUpdateActivity` で判定し、対象外なら行を作らない。**既に要件どおり**（本設計では記録の判定を変更しない）。この「gated-create」は C が更新系に導入するパターンと同型である。
 - **更新系（非 GET）経路**（現行 = 二段構え）:
   1. `add-activity.ts` middleware が apiv3 認証チェーン内・ルート本体の**前**で、action 判定なしに `ACTION_UNSETTLED` の仮行を1件作成（`createByParameters`）し `res.locals.activity` に格納する。この行が「実行前に文脈（IP・エンドポイント・操作者・時刻）を焼き付ける」fail-safe と、「後から action を突き合わせる合流点」の**両方**を兼ねている。
   2. 各ルートが処理後半で `activityEvent.emit('update', activityId, parameters, ...)` を発火（実 action を emit する呼び出し元。テスト除きで 37 箇所 / 19 ファイル）。第1引数は実質すべて `res.locals.activity._id`。
@@ -121,7 +129,7 @@ graph TB
     LIS -.updated.-> Notify[通知 pre-notify - 不変]
     LIS -.先行.-> Contrib[contribution - 不変]
     FIN -->|status>=400 / 中断| RFA
-    RFA -->|create＋dup-key吸収| CRE
+    RFA -->|create＋主キー重複だけ吸収| CRE
     RFA -.後始末.-> MAP
 ```
 
@@ -141,7 +149,8 @@ graph TB
 |-------|------------------|-----------------|-------|
 | Backend / Middleware | Express（既存の Node v24 native ESM ランタイム） | 事前作成廃止・id 採番・文脈 stash・`res` finalizer 登録 | `mongoose` の `Types.ObjectId` を利用 |
 | Backend / Services | Express `activityEvent` リスナー | settle 時の gated-create、contribution・通知の orchestration | 新規依存なし |
-| Data / Storage | MongoDB（レプリカセット rs0） + Prisma activities extension | `activities` の create（採番 id 指定）。update/delete は本経路で使わない | スキーマ変更なし。`IActivityParameters` に `id?` 追加 |
+| Data / Storage | MongoDB（レプリカセット rs0） + Prisma activities extension | `activities` の create（採番 id 指定）。update/delete は本経路で使わない | ドキュメントの形は変えない。`IActivityParameters` に `id?` 追加 |
+| Data / Migration | migrate-mongo（既存） | activities の複合索引 `user_1_target_1_action_1_createdAt_1` を一意でない索引として作る | Mongoose スキーマ・`prisma db push` では作らない |
 | In-process state | プロセスローカル `Map`（新規モジュール） | `activityId → リクエスト文脈` の突き合わせ | 単一プロセス内で完結。掃除はイベント駆動で確定的（middleware=`res` close/finish、復元=emit 経路の error ハンドラ）。時間・サイズによる live エントリの追い出しはしない（数分かかる処理でも誤 sweep しない） |
 | Messaging / Events | `activityEvent`（既存 EventEmitter、`update` / `updated`） | settle の起点と通知の送出 | 契約変更なし（対象内で更新→作成に変わる内部挙動のみ） |
 
@@ -150,11 +159,15 @@ graph TB
 ### Directory Structure
 
 ```
+apps/app/prisma/
+└── schema.prisma                     # activities の複合索引を @@index（一意でない）として宣言
+apps/app/src/migrations/
+└── 20261203120000-make-activity-user-target-action-created-at-index-non-unique.js  # 複合索引を一意でない索引として作る（.integ.ts を併置）
 apps/app/src/server/
 ├── middlewares/
 │   └── add-activity.ts               # 変更: DB書き込み廃止。薄いアダプタ（beginActivity + registerFailsafeFinalizer を呼ぶ）
 ├── models/
-│   └── activity.ts                   # 変更: IActivityParameters に id? を追加（createByParameters が採番idで作成可能に）
+│   └── activity.ts                   # 変更: IActivityParameters に id? を追加（createByParameters が採番idで作成可能に）。複合索引は宣言しない
 ├── service/
 │   ├── activity.ts                   # 変更: update リスナーを settle-create に組み替え（文脈を同期take）
 │   └── activity/
@@ -163,7 +176,7 @@ apps/app/src/server/
 │       ├── begin-activity.ts         # 新規: id採番＋文脈stash の共有ヘルパ（middleware/復元 共用）
 │       ├── register-failsafe-finalizer.ts # 新規: 失敗判定＋res配線＋clear を middleware から分離
 │       ├── settle-activity-record.ts # 新規: 対象内なら作成・対象外なら null の薄い純関数
-│       ├── record-failsafe-attempt.ts# 新規: UNSETTLED を作る（create＋duplicate-key吸収・事前readなし）
+│       ├── record-failsafe-attempt.ts# 新規: UNSETTLED を作る（create＋主キー重複だけ吸収・事前readなし）
 │       └── update-activity-logic.ts  # 変更なし（shouldGenerateUpdate は既存のまま）
 └── service/page/
     └── index.ts                      # 変更: revertDeletedPage の自前 pre-create を id採番＋stash＋emit に畳む
@@ -171,12 +184,14 @@ apps/app/src/server/
 
 ### Modified Files
 
-- `apps/app/src/server/models/activity.ts` — `IActivityParameters` に `id?: string` を追加し、`createByParameters` が呼び出し側で採番した id で行を作れるようにする（Prisma unchecked create は明示 id を通す。本体の `...rest` 展開で既に流れるため、型に足すのが主変更）。`_id` で渡された場合は `id` にマップする。（**`createdAt?: Date` は既に受け付けるため、Issue 3＝到着時刻の保持に models 変更は不要**。）
+- `apps/app/src/server/models/activity.ts` — `IActivityParameters` に `id?: string` を追加し、`createByParameters` が呼び出し側で採番した id で行を作れるようにする（Prisma unchecked create は明示 id を通す。本体の `...rest` 展開で既に流れるため、型に足すのが主変更）。`_id` で渡された場合は `id` にマップする。（**`createdAt?: Date` は既に受け付けるため、Issue 3＝到着時刻の保持に models 変更は不要**。）Mongoose の `activitySchema` には複合索引 `{ user, target, action, createdAt }` を宣言しない（索引の持ち主は migration。宣言があると起動時の `createTtlIndex` → `Activity.createIndexes()` が同じ名前の一意の索引を作ろうとしてぶつかる）。
+- `apps/app/prisma/schema.prisma` — activities の複合索引を `@@index([userId, target, action, createdAt], map: "user_1_target_1_action_1_createdAt_1")` として宣言する。Prisma は配備時に索引を作らない（`prisma db push` を実行しない）ので、この宣言は生成されるクライアントの型にだけ効く。複合一意キーでの `findUnique` は生成されない。
+- `apps/app/src/migrations/20261203120000-make-activity-user-target-action-created-at-index-non-unique.js` — 複合索引を、キー `{ user: 1, target: 1, action: 1, createdAt: 1 }`・名前 `user_1_target_1_action_1_createdAt_1` の一意でない索引にする（詳細は §ActivityIndexMigration）。
 - `apps/app/src/server/middlewares/add-activity.ts` — 非 GET で DB に書かない**薄いアダプタ**にする。文脈（IP・エンドポイント・user・snapshot.username・**到着時刻 createdAt**）を1つ組み立て、`beginActivity(context)` で id 採番＋stash（共有ヘルパ）し、`res.locals.activity = { _id: activityId }`（37 箇所の emit を無改修で温存）、`registerFailsafeFinalizer(res, activityId, context)` を呼ぶ。失敗判定（`statusCode >= 400` / `writableFinished === false`）と `res.on` 配線・`clear` は `registerFailsafeFinalizer` の責務で、middleware は判断ロジックを持たない。beginActivity と registerFailsafeFinalizer は隣接する同期呼び出しで間に throw が無いため、掃除役の付かない窓は生じない。
 - `apps/app/src/server/service/activity/pending-activity-context.ts` — **新規**。`activityId → { ip, endpoint, userId, username, createdAt }` のプロセスローカル `Map`。`set(id, ctx)` / `take(id)`（get + delete・同期）/ `clear(id)`。**掃除の所有者**だが、掃除は時間・サイズでなく**イベント駆動**で確定的に行う（middleware=`res` close/finish、復元=emit 経路の error ハンドラ）。time-based TTL 掃引や insertion-order eviction のような **live エントリを誤って消す仕組みは持たない**（数分かかる処理でも in-flight のまま安全に保持される・要件 2.6 非回帰。根拠は §Error Handling の実測）。map サイズは in-flight 分で自然に有界。掃除漏れ（＝バグ）の観測手段（例: サイズ高水位で warning ログ）は実装裁量で、追い出しはしない。
 - `apps/app/src/server/service/activity/settle-activity-record.ts` — **新規**。`shouldPersist` と、リスナーがマップから取り出した文脈＋emit パラメータを引数で受け取り、真なら `createByParameters`（採番 id 指定・文脈と action をマージ）、偽なら `null`（何もしない）を返す薄い純関数。contribution・通知・snapshot・ルート固有データ・記録可否判断に依存しない（要件 3.1/3.2）。
-- `apps/app/src/server/service/activity/record-failsafe-attempt.ts` — **新規**。採番済み id・文脈を受け取り、`ACTION_UNSETTLED` を `createByParameters`（採番 id 指定）で1件作る。**事前 read はしない**: 二重作成防止は「採番 id は主キーなので、settle が既に作っていれば create が duplicate-key で弾かれる。それを良性として握りつぶす」だけで担保する（Issue 1 の確定。失敗経路に read を足さず現行と同等の 1 write に保つ）。best-effort（duplicate-key 以外の例外は logger で握りつぶし、リクエスト本体を止めない）。
-- `apps/app/src/server/service/activity.ts` — `update` リスナーを組み替える。「(1) `activityId` の文脈をマップから**同期 take**（await より前）→ (2) `contributor` 分離 → (3) contribution 先行（不変）→ (4) `shouldPersist = shoudUpdateActivity(action)` を算出 → (5) `settleActivityRecord({ activityId, shouldPersist, context, activityParameters })` で作成 or 何もしない → (6) 戻り値が非 null（＝対象内かつ作成成功）のときのみ従来どおり `updated` を emit」。対象外分岐がこれまでの no-op のまま（ただし残す行がないので実害は元からない）。
+- `apps/app/src/server/service/activity/record-failsafe-attempt.ts` — **新規**。採番済み id・文脈を受け取り、`ACTION_UNSETTLED` を `createByParameters`（採番 id 指定）で1件作る。**事前 read はしない**: 二重作成防止は「採番 id は主キーなので、settle が既に作っていれば create が主キー（`_id_`）の重複エラーで弾かれる。それだけを良性として握りつぶす」ことで担保する（Issue 1 の確定。失敗経路に read を足さず現行と同等の 1 write に保つ）。best-effort（それ以外の例外は、ほかの索引の重複も含めて `activityId`・`endpoint` 付きで logger.error に出し、リクエスト本体を止めない）。
+- `apps/app/src/server/service/activity.ts` — `update` リスナーを組み替える。「(1) `activityId` の文脈をマップから**同期 take**（await より前）→ (2) `contributor` 分離 → (3) contribution 先行（不変）→ (4) `shouldPersist = shoudUpdateActivity(action)` を算出 → (5) `settleActivityRecord({ activityId, shouldPersist, context, activityParameters })` で作成 or 何もしない → (6) 戻り値が非 null（＝対象内かつ作成成功）のときのみ従来どおり `updated` を emit」。対象外分岐がこれまでの no-op のまま（ただし残す行がないので実害は元からない）。settle が失敗したときのエラーログには `activityId` と元の例外を含める。GET 経路の `createActivity` も、作成に失敗したときのエラーログに `action`・`endpoint` と元の例外を含める（§ログの書き方）。
 - `apps/app/src/server/service/activity/index.ts` — バレルに新規3モジュールの re-export を追加（親 `service/activity.ts` と `add-activity.ts` はバレル経由で import する）。
 - `apps/app/src/server/service/page/index.ts` — `revertDeletedPage` の自前 pre-create（現行 L2830 付近）を廃止。`beginActivity(context)`（文脈は ip/endpoint/user/username＋**到着時刻 createdAt**）で id 採番＋stash し、その id で `emit('update', ...)`（L2847 / 2912 / 2990）。`revertRecursivelyMainOperation` へは `activity` オブジェクトでなく id 文字列を渡す。**掃除は emit を含む async スコープの error ハンドラでのみ `pendingActivityContext.clear(activityId)`**（emit 前 throw の孤児を確定的に消す。同期 emit 経路と、切り離し実行される再帰経路の catch の両方に置く。middleware と違い `res` finalizer を持たないため）。emit が飛べば listener の同期 `take` が消すので正常時は何もしない。
 
@@ -185,7 +200,7 @@ apps/app/src/server/
 - `apps/app/src/server/service/activity/update-activity-logic.ts`（`shouldGenerateUpdate`）— 既存のまま。`currentActivityId` は除外フィルタにのみ使い行の存在を要求しないため、遅延作成でも問題ない。
 - 37 箇所の `activityEvent.emit('update', ...)` 呼び出し元 — 無改修（`res.locals.activity._id` を読むだけ）。
 - `apps/app/src/server/routes/apiv3/build-activity-list-where.ts` — 表示フィルタは対象外。
-- GET 経路 `createActivity`（`service/activity.ts`）— 既に gated-create。維持のみ。
+- GET 経路 `createActivity`（`service/activity.ts`）の記録の判定 — 既に gated-create。維持のみ（失敗時のエラーログの中身だけを決める。上の `service/activity.ts` の項）。
 
 ## System Flows
 
@@ -242,7 +257,7 @@ sequenceDiagram
         Note over Res: 何もしない（成功時は試行記録を作らない）
     end
     RFA->>Ext: createByParameters(採番id + UNSETTLED + 文脈) を実行（事前 read なし）
-    Note over RFA,Ext: settle が既に作っていれば主キー重複 → duplicate-key を良性として握りつぶす
+    Note over RFA,Ext: settle が既に作っていれば主キー _id_ の重複 P2002 → 何もしない。ほかの失敗は activityId・endpoint 付きで logger.error
     RFA-->>Res: registerFailsafeFinalizer が全経路で clear
 ```
 
@@ -281,10 +296,18 @@ stateDiagram-v2
 | 3.1 | 記録可否は action のみで判断（ペイロード非依存） | `shoudUpdateActivity`, `settleActivityRecord`（結果を引数で受領） | — |
 | 3.2 | ゲート責務を記録可否に限定（貢献度・通知に非依存） | `settleActivityRecord`（分離された薄い純関数） | — |
 | 3.3 | 新 action / 新経路は単一情報源で決まる（分岐追加不要） | ゲートのデータ駆動維持 + 復元フローの共通リスナー | settle シーケンス（共通経路） |
-| 4.1 | 失敗・中断時の試行記録を保持 | `registerFailsafeFinalizer`（失敗判定＋res フック）, `recordFailsafeAttempt`（create＋dup-key吸収） | finalizer シーケンス（status>=400 / 中断） |
+| 4.1 | 失敗・中断時の試行記録を保持 | `registerFailsafeFinalizer`（失敗判定＋res フック）, `recordFailsafeAttempt`（create＋主キー重複だけ吸収） | finalizer シーケンス（status>=400 / 中断） |
 | 4.2 | 未確定の試行記録を「確定して対象外」と区別 | ②はそもそも作られないため、残存 UNSETTLED は finalizer 由来の失敗・中断に限られ、②と自然に区別される | UNSETTLED ライフサイクル |
 | 4.3 | 未確定であることを区別できる形で保持 | `ACTION_UNSETTLED` を行に保持（finalizer が付与） | UNSETTLED ライフサイクル |
 | 4.4 | プロセス即死時の試行記録は対象外 | finalizer は `res` イベント依存のため即死では発火しない（受容済み） | UNSETTLED ライフサイクル（Lost 分岐） |
+| 4.5 | 時刻が重なった別々の失敗リクエストの試行記録を 1 件ずつ残す | ActivityIndexMigration（一意でない複合索引）, `models/activity.ts`（索引を宣言しない）, `schema.prisma`（`@@index`） | finalizer シーケンス |
+| 4.6 | 時刻が重なった別々の確定した記録を 1 件ずつ残す | ActivityIndexMigration, `models/activity.ts`, `schema.prisma` | settle シーケンス（対象内分岐） |
+| 4.7 | 書き込めなかった記録を黙って捨てずログに残す | `recordFailsafeAttempt`, update listener, `createActivity` | §ログの書き方 |
+| 4.8 | 確定した記録と試行記録がぶつかったら確定した記録 1 件だけ | `recordFailsafeAttempt`（主キー `_id_` の重複だけ何もしない） | finalizer シーケンス |
+| 4.9 | 1 リクエストの記録を 2 件以上作らない | 主キー（採番 id）, `recordFailsafeAttempt` | — |
+| 4.10 | 更新前の記録を変えず消さない | ActivityIndexMigration（行を読まない・書かない・消さない） | Migration Strategy |
+| 4.11 | 更新後は新規インストールと同じ挙動 | ActivityIndexMigration, `models/activity.ts`（起動時に一意の索引を作らない） | Migration Strategy |
+| 4.12 | 時刻が重なった別々の記録も、一覧・絞り込みでほかの記録と同じ条件で 1 件ずつ結果に含める | ActivityIndexMigration（一意でない索引）、一覧の問い合わせ（変更なし） | — |
 
 ## Components and Interfaces
 
@@ -294,13 +317,15 @@ stateDiagram-v2
 | add-activity middleware | Middleware / 事前作成廃止 | 薄いアダプタ: beginActivity と registerFailsafeFinalizer を呼ぶだけ（DB に書かない・判断ロジックなし） | 2.6, 4.1 | beginActivity (P0), registerFailsafeFinalizer (P0) | Service |
 | beginActivity | Service / 記録開始 | id 採番＋文脈 stash の共有ヘルパ（middleware と復元フローが共用） | 2.6 | pendingActivityContext.set (P0), Types.ObjectId (P0) | Service |
 | registerFailsafeFinalizer | Service / fail-safe | 失敗判定（statusCode/writableFinished）と res 配線＋clear を集約（middleware から分離） | 4.1 | recordFailsafeAttempt (P0), pendingActivityContext.clear (P0) | Service |
-| recordFailsafeAttempt | Service / fail-safe | 失敗・中断時に UNSETTLED を1件作る（create＋duplicate-key吸収・事前readなし） | 4.1, 4.2, 4.3 | createByParameters (P0) | Service |
+| recordFailsafeAttempt | Service / fail-safe | 失敗・中断時に UNSETTLED を1件作る（create＋主キー重複だけ吸収・事前readなし） | 4.1, 4.2, 4.3, 4.7, 4.8, 4.9 | createByParameters (P0), Prisma error (P0) | Service |
 | settleActivityRecord | Service / 記録ライフサイクル | 対象内なら作成・対象外なら null | 1.1, 1.2, 2.6, 3.1, 3.2 | createByParameters (P0) | Service |
-| ActivityService update listener | Service / orchestrator | 文脈 take → ゲート判定 → contribution → settle → 通知 | 1.1, 1.2, 1.4, 2.1, 2.3, 2.4, 3.3 | pendingActivityContext (P0), shoudUpdateActivity (P0), settleActivityRecord (P0) | Event |
+| ActivityService update listener | Service / orchestrator | 文脈 take → ゲート判定 → contribution → settle → 通知 | 1.1, 1.2, 1.4, 2.1, 2.3, 2.4, 3.3, 4.7 | pendingActivityContext (P0), shoudUpdateActivity (P0), settleActivityRecord (P0) | Event |
+| ActivityService.createActivity | Service / GET 経路 | 記録対象なら作成（gated-create）。失敗時は `action`・`endpoint` 付きでログに残し `null` を返す | 1.3, 4.7 | shoudUpdateActivity (P0), createByParameters (P0) | Service |
 | ActivityExtension.createByParameters | Data / 保存口 | 採番 id 指定で activity 行を作成 | 1.2, 2.6, 4.1 | Prisma client (P0) | Service |
+| ActivityIndexMigration | Data / migration | 複合索引を一意でない索引として作る（既存の一意の索引は作り直す） | 4.5, 4.6, 4.10, 4.11 | MongoDB driver (P0) | Batch |
 | getAvailableActions / shoudUpdateActivity | Service / 単一情報源 | 記録対象集合の算出と可否判定（再利用） | 1.4, 2.1, 2.2, 3.1, 3.3 | configManager (P0) | Service（不変） |
 
-詳細ブロックは新規／変更で境界が動くコンポーネントのみ記す。`getAvailableActions` / `createActivity` は不変のため要約行のみ。
+詳細ブロックは新規／変更で境界が動くコンポーネントのみ記す。`getAvailableActions` は不変、`createActivity` は失敗時のログの中身（§ログの書き方）だけを決めるため、要約行のみ。
 
 ### Service / in-process state
 
@@ -433,25 +458,27 @@ export function clear(activityId: string): void;
 | Field | Detail |
 |-------|--------|
 | Intent | 失敗・中断時に `ACTION_UNSETTLED` の試行記録を1件だけ作る |
-| Requirements | 4.1, 4.2, 4.3 |
+| Requirements | 4.1, 4.2, 4.3, 4.7, 4.8, 4.9 |
 
 **Responsibilities & Constraints**
 
 - 採番済み `activityId` と文脈（到着時刻 `createdAt` を含む）を受け取り、`createByParameters({ id: activityId, action: ACTION_UNSETTLED, createdAt, ...文脈 })` で1件作る。
-- 二重作成防止（**事前 read なし**・Issue 1）: 採番 id は主キーなので、settle が対象内で既に作っていれば create が duplicate-key（同一 id）で弾かれる。それを**良性として握りつぶす**だけで守る。`findFirst` 等の先読みはしない（失敗経路に read を足さない）。この稀な競合（emit 済み・settle in-flight・かつ失敗応答）で実 action の代わりに UNSETTLED が残るのは受容（失敗応答時のため実害小）。
+- 二重作成防止（**事前 read なし**・Issue 1）: 採番 id は主キーなので、settle が対象内で既に作っていれば create が主キーの重複で弾かれる。`createByParameters` が `Prisma.PrismaClientKnownRequestError` で `code === 'P2002'`（一意の制約に反した、という Prisma のエラーコード）かつ `meta.target === '_id_'`（重複が起きた索引が主キー）を投げたときだけ、**良性として何もせずに返る**（要件 4.8・4.9）。`findFirst` 等の先読みはしない（失敗経路に read を足さない）。この稀な競合（emit 済み・settle in-flight・かつ失敗応答）で実 action の代わりに UNSETTLED が残るのは受容（失敗応答時のため実害小）。
+- 主キーの重複かどうかの判定は小さな純粋関数（`isDuplicateOfThisRequest`）に切り出す。`meta.target` は Prisma の型では `unknown` なので、文字列にして比べる。
 - 呼ばれるのは**失敗・中断時のみ**（`registerFailsafeFinalizer` が status>=400 / 中断を判定済み）。成功完了時は呼ばれない。
-- best-effort: duplicate-key 以外の例外は logger.error して握りつぶす（リクエストは既に終了処理中で、記録失敗が本体に影響してはならない）。
+- best-effort: それ以外の例外（ほかの索引の P2002 を含む）は、どのリクエストの記録かが分かるよう `logger.error({ activityId, endpoint, err }, ...)` に出して握りつぶす（要件 4.7。リクエストは既に終了処理中で、記録失敗が本体に影響してはならない）。
 
 **Dependencies**
 
-- Outbound: `createByParameters`（採番 id 指定・P0）。**`findFirst` 等の事前存在確認は使わない**（duplicate-key 吸収で代替・Issue 1）。
+- Outbound: `createByParameters`（採番 id 指定・P0）。**`findFirst` 等の事前存在確認は使わない**（主キー重複の吸収で代替・Issue 1）。
+- External: `Prisma.PrismaClientKnownRequestError` — 重複がどの索引で起きたかを見分ける（P0）。
 - 依存してはならない: 記録可否ゲート（失敗時は action 未確定なので UNSETTLED 固定）, 通知, 貢献度
 
 **Contracts**: Service [x]
 
 - Preconditions: `registerFailsafeFinalizer` が失敗・中断を判定済み。`activityId` は採番済み。
-- Postconditions: UNSETTLED を高々1件作成（既存 id との競合は duplicate-key として握りつぶす）。例外は投げない。
-- Invariants: 作るのは高々1件。action は常に `ACTION_UNSETTLED`。事前 read しない。
+- Postconditions: UNSETTLED を1件作る。または、同じ id の記録がすでにあって何も作らない。または、作れずに logger.error を1回出す。例外は投げない。
+- Invariants: 作るのは高々1件。action は常に `ACTION_UNSETTLED`。事前 read しない。黙って捨てるのは主キーの重複だけ。
 
 ### Service / 記録ライフサイクル
 
@@ -515,13 +542,13 @@ export function settleActivityRecord(
 | Field | Detail |
 |-------|--------|
 | Intent | `update` イベントを受けて「文脈 take → ゲート判定 → contribution → settle → 通知」を統括 |
-| Requirements | 1.1, 1.2, 1.4, 2.1, 2.3, 2.4, 3.3 |
+| Requirements | 1.1, 1.2, 1.4, 2.1, 2.3, 2.4, 3.3, 4.7 |
 
 **Responsibilities & Constraints**
 
 - 順序と条件を厳密に保存する: (1) **`activityId` の文脈を `pendingActivityContext.take` で同期取得**（await より前・競合回避）、(2) `contributor` を分離、(3) contribution を settle より先に処理（不変・要件 2.4）、(4) `shouldPersist = this.shoudUpdateActivity(action)` を単一情報源で算出（要件 1.4/3.1）、(5) `settleActivityRecord` に文脈と結果を渡して委譲、(6) 戻り値が非 null のときのみ従来どおり `updated` を emit（`generatePreNotify` 有無の分岐も保存・要件 2.3）。
 - 変更点は「対象内分岐で update ではなく create を呼ぶ」点と「先頭で文脈を take する」点。対象外分岐は従来どおり何もしない（残す行がないので実害は元からない）。
-- 記録（settle）の失敗はリクエスト本体を止めない: settle 呼び出しを try/catch で囲み、エラーは `logger.error` して通知せず return（現行の update 失敗時挙動を踏襲）。
+- 記録（settle）の失敗はリクエスト本体を止めない: settle 呼び出しを try/catch で囲み、エラーは `logger.error({ activityId, err }, 'Settle activity failed')` に出して通知せず return（現行の update 失敗時挙動を踏襲）。`activityId` を含めるのは、どのリクエストの記録が失われたかを運用者が確かめられるようにするため（要件 4.7）。
 
 **Dependencies**
 
@@ -554,14 +581,53 @@ export function settleActivityRecord(
 **Responsibilities & Constraints**
 
 - `IActivityParameters` に `id?: string` を追加（`_id` で渡された場合は `id` にマップ）。Prisma unchecked create は明示 id を通すため、本体の `...rest` 展開で id が persist される。
-- スキーマ変更なし（`id` は `String @db.ObjectId`。採番値 `new Types.ObjectId().toString()` は妥当な 24 桁 hex）。
-- unique index `@@unique([userId, target, action, createdAt])` は id 事前採番で意味が変わらない。duplicate-key は finalizer 側で良性として握りつぶす。
+- フィールドの形は変えない（`id` は `String @db.ObjectId`。採番値 `new Types.ObjectId().toString()` は妥当な 24 桁 hex）。
+- 1 つのリクエストの行を 1 件に保つのは、採番 id を入れる主キー `_id_` だけである。複合索引 `user_1_target_1_action_1_createdAt_1` は一意でないので、同じ利用者・target・action・`createdAt` の別々の行はどれも書き込める（要件 4.5・4.6）。主キーの重複は finalizer 側（`recordFailsafeAttempt`）で良性として扱う。
 
 **Contracts**: Service [x]（既存インターフェースに `id?` を足す非破壊拡張）
 
+### Data / migration
+
+#### ActivityIndexMigration
+
+| Field | Detail |
+|-------|--------|
+| Intent | `user_1_target_1_action_1_createdAt_1` を、キー `{ user: 1, target: 1, action: 1, createdAt: 1 }` の一意でない索引にする |
+| Requirements | 4.5, 4.6, 4.10, 4.11 |
+
+**Responsibilities & Constraints**
+
+- `apps/app/src/migrations/20261203120000-make-activity-user-target-action-created-at-index-non-unique.js`。
+- 同じ名前の索引が一意なら消してから、同じキー・同じ名前で一意でない索引を作る（同じ名前で設定だけ違う索引を `createIndex` すると、何もしないのではなく例外になるため）。すでに一意でない索引があれば何もしない。索引もコレクションも無ければ作る（`createIndex` はコレクションが無ければ作る）。
+- 行（ドキュメント）は読まない・書かない・消さない（要件 4.10）。
+- キーの並びと名前は変えない（`schema.prisma` の `map:` 名と `down` の名前をそろえ、一覧の問い合わせが使う索引の形を変えないため）。
+- この索引の持ち主は migration だけである。Mongoose スキーマには宣言しない（`.claude/rules/model.md` の方針。宣言を残すと、起動時の `Activity.createIndexes()` が同じ名前の一意の索引を作ろうとしてぶつかり IndexOptionsConflict になる）。新規インストールでも既存環境でも、サーバーの起動前に migration が走るので同じ状態になる（要件 4.11）。
+
+**Contracts**: Batch [x]
+
+##### Batch / Job Contract
+
+- Trigger: migrate-mongo の `up` / `down`（サーバー起動前の migrate、統合テストのひな型 DB 作成）。
+- Input: `db`（migrate-mongo が渡す MongoDB の Db）。
+- Output: `up` の後、activities に `name: "user_1_target_1_action_1_createdAt_1"`、`key: { user: 1, target: 1, action: 1, createdAt: 1 }`、`unique` 無しの索引が 1 つある。
+- `down`: 一意でない索引があれば消し、同じキー・同じ名前で `unique: true` の索引を作る。同じ 4 つの値を持つ行が入っていると作成に失敗し、その例外をそのまま投げる（行を消して通すことはしない。重複を整理するまで複合索引は無いままになる）。コレクションが無ければ何もしない。
+- Idempotency: `up` は何度実行しても同じ索引の状態になる。
+
+**Implementation Notes**
+
+- 判定には `collection.indexes()` で同じ名前の索引を探し、`unique === true` かを見る。コレクションが無いと `indexes()` が例外を投げるので、`listCollections` で先に確かめる。
+- Risks: 既存環境の activities が大きいと、索引の作り直しに時間がかかる。activities は TTL で保持期間より古い行が消えるので、大きさは保持期間ぶんに限られる。
+
 ## Data Models
 
-**スキーマ変更なし。** `activities` コレクションと `ACTION_UNSETTLED` の扱いは現行のまま。本設計が変えるのは「行をいつ・どの条件で作るか」という挙動のみ。`IActivityParameters` に `id?` を足すのは型の拡張であり、フィールドの DB スキーマは変えない。
+**ドキュメントの形は変えない。** `activities` のフィールドと `ACTION_UNSETTLED` の扱いは現行のまま。本設計が変えるのは「行をいつ・どの条件で作るか」という挙動と、複合索引 `user_1_target_1_action_1_createdAt_1` が一意でないこと。`IActivityParameters` に `id?` を足すのは型の拡張であり、フィールドの DB スキーマは変えない。
+
+| 索引名 | キー | 一意か | 作るもの |
+|--------|------|--------|----------|
+| `_id_` | `{ _id: 1 }` | 一意 | MongoDB（主キー。1 つのリクエストの行を 1 件に保つ） |
+| `user_1_target_1_action_1_createdAt_1` | `{ user: 1, target: 1, action: 1, createdAt: 1 }` | 一意でない | migration（§ActivityIndexMigration） |
+
+ほかの索引（`user_1`、`target_1_action_1`、`snapshot.username_1`、TTL の `createdAt_1`）は本設計の対象外。
 
 - **Domain invariant（本変更で確立）**: 更新系経路で確定した action が記録対象外の場合、その activity 行は作られない（write が発生しない）。記録対象内の場合は settle 時に、middleware が焼き付けていた文脈（IP・エンドポイント・操作者・操作者名）と実 action を合流させた行が1件作られる。残存する `ACTION_UNSETTLED` 行は finalizer 由来の「失敗・中断した試行」に限られる。
 - **id 採番の性質**: id は middleware（または復元フロー）で採番され、`res.locals.activity._id` として emit へ流れる。作成は settle 時（またはエラー時 finalizer）に、この採番 id を明示指定して行う。行はそのリクエストの中でだけ触られる（採番→emit→作成が同一リクエスト・同一プロセス）ため、トランザクションや排他制御は不要。
@@ -575,17 +641,27 @@ export function settleActivityRecord(
 
 ### Error Categories and Responses
 
-- **作成の DB エラー（System 5xx 相当）**: `settleActivityRecord` は想定外エラーを伝播し、listener が try/catch で `logger.error` して通知せず return（現行の update 失敗時挙動と同じ）。リクエスト本体は継続。
+- **作成の DB エラー（System 5xx 相当）**: `settleActivityRecord` は想定外エラーを伝播し、listener が try/catch で `activityId` 付きで `logger.error` して通知せず return（現行の update 失敗時挙動と同じ）。リクエスト本体は継続。GET 経路の `createActivity` は、作成の失敗を `action`・`endpoint` 付きで `logger.error` に出して `null` を返す。
 - **記録対象外**: `settleActivityRecord` は `null` を返すだけ（作成なし）。listener は非 null 時のみ通知するため、通知なしで正常終了。write は発生しない。
-- **finalizer の作成失敗**: `recordFailsafeAttempt` は例外を握りつぶし logger.error する（リクエストは既に終了処理中）。試行記録を1件作れなくても本体に影響しない。
-- **二重作成の競合（稀）**: 「emit 済み・対象内 settle が in-flight・かつ status>=400」だと finalizer と settle が競合しうる。`recordFailsafeAttempt` は**事前 read せず**、採番 id（主キー）による create の duplicate-key を良性として握りつぶすことで守る（Issue 1）。この稀な競合で実 action の代わりに UNSETTLED が残ることは受容する（失敗応答時のため実害小）。
+- **finalizer の作成失敗**: `recordFailsafeAttempt` は主キーの重複以外の例外（ほかの索引の重複を含む）を握りつぶし、`activityId`・`endpoint` 付きで logger.error する（リクエストは既に終了処理中）。試行記録を1件作れなくても本体に影響しない。
+- **二重作成の競合（稀）**: 「emit 済み・対象内 settle が in-flight・かつ status>=400」だと finalizer と settle が競合しうる。`recordFailsafeAttempt` は**事前 read せず**、採番 id（主キー）による create の主キー（`_id_`）の重複だけを良性として握りつぶすことで守る（Issue 1）。この稀な競合で実 action の代わりに UNSETTLED が残ることは受容する（失敗応答時のため実害小）。
+- **migration の失敗**: `up` の索引の削除・作成の失敗はそのまま投げる（migrate が止まりサーバーは起動しない。索引が中途半端なまま動かないようにする）。`down` で一意の索引を作れない（同じ値の行がある）ときもそのまま投げる。
 - **長時間リクエストの誤 sweep（設計上あってはならない）**: 数分かかる処理は emit も activity 作成も終盤までされないが、その間 map エントリは in-flight として保持される。掃除はイベント駆動（`res` close/finish）でのみ起きるため、処理中に消えることはない（time-based TTL や最古 eviction を採用しない理由・要件 2.6 の非回帰）。**根拠（実測で検証済み）**: (1) GROWI は server timeout を設定せず `http.createServer` の既定に委ねる（`crowi/index.ts:636`）。既定 `requestTimeout`（5分）は"リクエストの受信"の制限であって受信後のサーバ処理時間には効かないため、数分かかる処理でリクエストが途中で切られることはない。(2) Node 24（実測 v24.17.0）では `res` の `finish`/`close` は応答の**実終了時**に発火する（300ms 処理の正常応答で `finish`/`close` とも約 304ms＝処理完了時に発火し、タイマーで早期発火しない・`writableFinished=true`／クライアント中断では `close` のみ `writableFinished=false` で発火し `finish` は出ない）。よって掃除は「リクエストの実際の終了時に1回」だけ走る。結合試験（Task 7.3）で実挙動を再確認する。
 - **プロセス即時終了（SIGKILL / OOM）**: finalizer（`res` イベント）に到達しないため試行記録は残らない（要件 4.4・対象外）。
 - **文脈欠損**: `take` が `undefined`（emit 前にマップが掃除された等の異常）なら、記録行の一部フィールドが欠けうる。同期 take の規律と、掃除をイベント駆動に限る設計（live エントリを時間・サイズで消さない）でこの窓を無くす。
 
+### ログの書き方
+
+- `~/utils/logger`（`@growi/logger`、pino）は、`logger.error('メッセージ', err)` のようにメッセージを先に渡すと、後ろの `err` をログに出さない（pino 9.14.0 で実測。`@growi/logger` に引数を並べ替える仕掛けは無い）。記録を書けなかったときのエラーログは、すべて `logger.error({ 識別子, err }, 'メッセージ')` の形にする。
+- 識別子は、どの記録が失われたかを運用者が特定できるもの（要件 4.7）:
+  - `recordFailsafeAttempt`: `activityId`・`endpoint`（'Failed to record failsafe attempt'）
+  - update listener: `activityId`（'Settle activity failed'）
+  - `createActivity`: `action`・`endpoint`（'Create activity failed'）。この経路は id を事前に採番しないので、この 2 つで特定する。
+
 ### Monitoring
 
 - 既存の `growi:service:ActivityService` / `growi:middlewares:add-activity` logger を使用。finalizer の試行記録作成時・settle の対象外スキップ時に debug ログを1行残すと運用観測に有用（任意）。新たな監視基盤は追加しない。
+- 記録を書けなかったときは、§ログの書き方の識別子と元の例外が logger.error に出る。複合索引が一意でないので、`recordFailsafeAttempt` がほかの索引の重複でこの経路に入るのは、activities に一意索引が足されたときだけである。
 
 ## Testing Strategy
 
@@ -596,7 +672,10 @@ export function settleActivityRecord(
 - `pendingActivityContext`: `set` → `take` で文脈が返り、`take` 後は空になる（get+delete の同期性）。存在しない id の `take` は `undefined`。(2.6)
 - `settleActivityRecord`（`shouldPersist=false`）: `createByParameters` を呼ばず `null` を返す。(1.1)
 - `settleActivityRecord`（`shouldPersist=true`）: `createByParameters` を「採番 id ＋文脈＋action をマージした引数」で呼び、作成 activity を返す。(1.2, 2.6)
-- `recordFailsafeAttempt`: `ACTION_UNSETTLED` を採番 id で1件作る。settle が既に作った id → create が duplicate-key で弾かれ、それを良性として握りつぶす（**事前 read しない**・Issue 1）。作成失敗時は例外を投げず logger.error。(4.1, 4.2)
+- `recordFailsafeAttempt`: `ACTION_UNSETTLED` を採番 id で1件作る。settle が既に作った id → create が主キーの重複で弾かれ、それを良性として握りつぶす（**事前 read しない**・Issue 1）。作成失敗時は例外を投げず logger.error。(4.1, 4.2)
+- `recordFailsafeAttempt`（重複の種類）: `meta.target` を主キー以外にした P2002 では、例外を投げず logger.error が1回出て、その中に `activityId`・`endpoint` と元の例外が含まれる。`meta.target` が `"_id_"` の P2002 では logger.error を出さない。(4.7, 4.8)
+- update listener（settle 失敗）: `settleActivityRecord` が例外を投げると logger.error が1回出て、その中に `activityId` が含まれる。(4.7)
+- `createActivity`（作成失敗）: `createByParameters` が例外を投げると `null` が返り、logger.error が1回出て、その中に `action`・`endpoint` と元の例外が含まれる。(4.7)
 - update listener（対象外・非 essential かつ `auditLogEnabled=false`）: `createByParameters` を呼ばず、行を作らず、`updated` を emit しない（既存 `activity.spec.ts` L247-267 の契約を「skips update」から「creates nothing」へ改訂）。(1.1)
 - update listener（essential action）: 文脈を `take` し、`createByParameters` を呼んで `updated` を emit（不変）。contribution 先行・通知条件も保存。(1.2, 2.1, 2.3, 2.4, 2.6)
 - add-activity middleware: DB に書かず、`beginActivity` で id 採番＋文脈 stash（`createdAt` に到着時刻）、`res.locals.activity._id` に格納し、`registerFailsafeFinalizer` を呼ぶ（既存 `add-activity.spec.ts` の「無条件 create」契約を改訂。失敗判定は middleware でなく registerFailsafeFinalizer 側でテスト）。(2.6, 4.1)
@@ -610,6 +689,22 @@ export function settleActivityRecord(
 - `auditLogEnabled=false` → essential のみ作成、非 essential は作られない。(2.1, 2.2)
 - contribution action（例: `ACTION_PAGE_CREATE`）→ 変更前後で貢献度集計が不変。(2.4)
 - ページ復元フロー（`revertDeletedPage`）→ 自前 pre-create を畳んでも実 action の行が作られ、通知・貢献度が従来どおり。(1.2, 3.3)
+- 同じ操作者・target なし・同じ `createdAt` で、別々の id の試行記録を `recordFailsafeAttempt` で2回書く → 2行とも残る。(4.5)
+- 同じ操作者・同じ target・同じ確定した action・同じ `createdAt` の記録を、別々の id で `createByParameters` から2件書く → 2行とも残る。(4.6)
+- 同じ id で `createByParameters` を2回呼ぶ → 2回目は P2002 で失敗し、その `meta.target` が `"_id_"` である（`recordFailsafeAttempt` の判定が頼っている Prisma の値を、実際の DB で確かめる）。(4.8)
+
+### migration の統合テスト
+
+`20261203120000-make-activity-user-target-action-created-at-index-non-unique.integ.ts` で確かめる。
+
+- 一意の索引がある状態で `up` を実行すると、同じ名前・同じキーの一意でない索引になる。(4.11)
+- `up` の前に入れておいた行が、`up` の後もすべて同じ内容で残る。(4.10)
+- 一意の索引がある状態から `up` を実行した後、同じ4つの値を持つ別々の行を書ける。(4.5, 4.6, 4.11)
+- `up` を2回実行しても索引の状態が変わらない。
+- 索引が無い状態・コレクションが無い状態から `up` を実行すると、一意でない索引ができる（新規インストール）。(4.11)
+- `down` で一意の索引に戻る。同じ4つの値の行があると `down` は失敗し、行は消さない。コレクションが無いときの `down` は失敗しない。
+- **テスト用 DB での索引の出どころ**: 統合テストを `MONGO_URI` なしで回すと（手元）migration は走らない。`MONGO_URI` ありで回すと（CI）migration を実行したひな型 DB を複製するが、そこでの複合索引は一意でない。したがって、既存環境に残っている一意の索引を作り直せること（4.11）を確かめられるのは、このテストだけである。各ケースは必要な状態（一意の索引がある／索引が無い／コレクションが無い）を自分で作ってから `up` / `down` を実行する。
+- このテストは同じ worker の DB ではなく、このテスト専用の DB（同じ接続から別の名前で開く）で動かし、各ケースの前と最後にその DB を消す。同じ worker の DB はほかのテストも使い、同じ4つの値を持つ行が残りうるので、そこで一意の索引を作ると実行順しだいで失敗するため。
 
 ### E2E/UI Tests
 
@@ -624,9 +719,24 @@ export function settleActivityRecord(
   - 失敗・中断: finalizer が **1 create**（稀）。
   - 既定 Small では記録対象外が多数を占めるため、削減効果は大きい。加えて事前作成をホットパスから外すことで、全更新系リクエストの**遅延も減る**。
 - **保管量**は主眼ではない（残骸は従来どおり TTL で回収）。本方式は保管量も同時に減らすが、それは副次効果。
-- **新しいコスト**: プロセスローカルマップ（メモリは in-flight リクエスト分のみ・イベント駆動で確定的に掃除。時間/サイズによる live 追い出しなし＝数分かかる処理でも誤 sweep しない）と、`res` リスナー2本／リクエスト（使い捨て `res` に付くので蓄積しない）。**失敗・中断経路は事前 read を持たない**（Issue 1: create＋duplicate-key 吸収）ので、失敗時も現行と同等の 1 write のまま。いずれも軽量で、正常系の主流には載らない。
+- **新しいコスト**: プロセスローカルマップ（メモリは in-flight リクエスト分のみ・イベント駆動で確定的に掃除。時間/サイズによる live 追い出しなし＝数分かかる処理でも誤 sweep しない）と、`res` リスナー2本／リクエスト（使い捨て `res` に付くので蓄積しない）。**失敗・中断経路は事前 read を持たない**（Issue 1: create＋主キー重複の吸収）ので、失敗時も現行と同等の 1 write のまま。いずれも軽量で、正常系の主流には載らない。
 - 大量カスケード削除時のボリューム制御・スロットリングは将来課題（flagship の関心マップ参照）で本スペックの対象外。
 
 ## Migration Strategy
 
-データ移行なし。既に DB に溜まっている未確定／対象外の残骸行（旧②を含む）の遡及掃除は対象外（要件 Out of scope）で、従来どおり TTL（既定30日）で消える。本変更は「今後 settle される行」の挙動のみを変える。移行期間中は、旧データの残骸 `ACTION_UNSETTLED`（②混在）と、新データの `ACTION_UNSETTLED`（失敗・中断のみ）が TTL 満了まで併存する点に留意（viewer への申し送り）。ロールバックはコード revert で足りる（スキーマ・データの不可逆変更がない）。
+行（ドキュメント）の移行はしない。既に DB に溜まっている未確定／対象外の残骸行（旧②を含む）の遡及掃除は対象外（要件 Out of scope）で、従来どおり TTL（既定30日）で消える。本変更は「今後 settle される行」の挙動のみを変える。移行期間中は、旧データの残骸 `ACTION_UNSETTLED`（②混在）と、新データの `ACTION_UNSETTLED`（失敗・中断のみ）が TTL 満了まで併存する点に留意（viewer への申し送り）。
+
+複合索引は migration（§ActivityIndexMigration）が作る。
+
+```mermaid
+flowchart TD
+  S[更新: migrate-mongo up] --> Q{activities に同じ名前の索引がある?}
+  Q -->|一意| D[消す] --> C[一意でない索引を作る]
+  Q -->|一意でない| N[何もしない]
+  Q -->|無い| C
+  C --> A[サーバー起動: createTtlIndex / Activity.createIndexes はこの索引に触れない]
+  N --> A
+```
+
+- 新規インストールでも既存環境でも、起動前に migration が走るので同じ状態になる（要件 4.11）。行には触れないので、既存の記録はそのまま残る（要件 4.10）。
+- 巻き戻しは migration の `down` で一意の索引に戻す。同じ4つの値を持つ行が入っていると `down` は失敗する（行は消さない）。そのときは利用者が重複を整理してから実行する。
