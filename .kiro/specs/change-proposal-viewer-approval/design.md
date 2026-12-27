@@ -132,7 +132,7 @@ CP/client/
     │   └── use-proposal-decision.ts        # Runs one action at a time, keeps the last failure, refreshes
     └── components/
         ├── OperationDecision.tsx           # Per-operation approve / skip, notices
-        ├── BusyButton.tsx              # A button that keeps the focus while an action runs
+        ├── BusyButton.tsx                  # A button that keeps the focus while an action runs
         ├── use-focus-fallback.ts           # Moves the focus to a heading when the control that held it goes away
         └── detail/
             ├── DecisionPanel.tsx           # Approve all / discard with their confirmations; places the switch
@@ -390,7 +390,7 @@ declare const useProposalDecision: (proposalId: string) => ProposalDecision;
 type DecisionPanelProps = {
   readonly proposal: ChangeProposalView;
   readonly role: DecisionRole;
-  readonly decision: ProposalDecision;
+  readonly decision: Omit<ProposalDecision, 'failure'>;
 };
 ```
 
