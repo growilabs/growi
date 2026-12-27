@@ -123,13 +123,13 @@ export async function exportAuditLogsToFsAsync(
   }
   // Match the recorded username like the audit log list does, so that the logs
   // of users who no longer exist can be exported.
-  // Despite its type, `usernames` reads as null on jobs queued before it was
-  // introduced: Prisma does not apply @default when reading a composite.
+  // A job has either `usernames` or, when queued before that was introduced,
+  // `users`. Despite its type, the missing one reads as null: Prisma does not
+  // fill in missing lists when reading a composite.
   if (filters.usernames?.length > 0) {
     where.snapshot = { is: { username: { in: filters.usernames } } };
   }
-  // Only jobs queued before `usernames` was introduced have this
-  if (filters.users.length > 0) {
+  if (filters.users?.length > 0) {
     where.userId = { in: filters.users };
   }
 

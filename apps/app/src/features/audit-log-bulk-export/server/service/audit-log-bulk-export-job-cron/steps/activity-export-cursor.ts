@@ -4,8 +4,8 @@ import type { PrismaClient } from '~/utils/prisma';
 /**
  * The subset of `activitiesWhereInput` carried by the cursor executor.
  *
- * The caller provides the base filter (action / createdAt / userId); the
- * executor merges the `id.gt` resume field internally on every iteration.
+ * The caller provides the base filter; the executor merges the `id.gt` resume
+ * field internally on every iteration.
  * This type intentionally omits `id` so callers cannot accidentally pass it
  * as part of `where` — the resume is controlled via `startAfterId`.
  */
@@ -31,7 +31,7 @@ export type ActivityCursorWhere = Omit<Prisma.activitiesWhereInput, 'id'>;
  *   ascending order as before, requirement 3.3).
  *
  * @param prisma      - Prisma client instance (injected; executor owns no singleton).
- * @param where       - Base filter (action/createdAt/userId). Must not include `id`.
+ * @param where       - Base filter. Must not include `id`.
  * @param batchSize   - Number of docs to fetch per findMany call.
  * @param startAfterId - Optional resume point (= job.lastExportedId).  When
  *                      provided, the first batch starts after this id.

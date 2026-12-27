@@ -139,6 +139,28 @@ describe('AuditLogBulkExportService', () => {
         expect(createdJob?.filters.usernames).toEqual([user.username]);
       });
 
+      // Versions that filter by `users` take an empty array as "no user filter"
+      // and would export the records of every user.
+      it.each([
+        ['given', ['alice']],
+        ['omitted', undefined],
+      ])('should not store users when usernames is %s', async (_label, usernames) => {
+        const jobId = await auditLogBulkExportService.createOrResetExportJob(
+          { usernames },
+          AuditLogBulkExportFormat.json,
+          user._id,
+        );
+
+        // Raw read: Prisma does not tell a missing key from a stored value.
+        const storedJob = await mongoose.connection
+          .collection('auditlogbulkexportjobs')
+          .findOne({ _id: new mongoose.Types.ObjectId(jobId) });
+        expect(storedJob?.filters).toEqual({
+          usernames: usernames ?? [],
+          actions: [],
+        });
+      });
+
       it('should reset existing job when restartJob is true', async () => {
         const filters: { actions: SupportedActionType[] } = {
           actions: ['PAGE_VIEW'],

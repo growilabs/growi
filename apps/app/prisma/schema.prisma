@@ -144,8 +144,10 @@ type AichatreadledgersEntries {
 
 type AuditlogbulkexportjobsFilters {
   usernames String[]  @default([])
-  // Only set on jobs queued before `usernames` was introduced
-  users     String[]  @default([]) @db.ObjectId
+  // Only set on jobs queued before `usernames` was introduced. No @default:
+  // versions that filter by `users` take an empty array as "no user filter" and
+  // would export the records of every user.
+  users     String[]  @db.ObjectId
   actions   String[]  @default([])
   dateFrom  DateTime?
   dateTo    DateTime?
