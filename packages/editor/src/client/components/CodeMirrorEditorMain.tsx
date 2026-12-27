@@ -29,7 +29,7 @@ type Props = Omit<CodeMirrorEditorProps, 'isInputLocked'> & {
   enableCollaboration?: boolean;
   enableUnifiedMergeView?: boolean;
   onEditorsUpdated?: (clientList: EditingClient[]) => void;
-  onInitialSyncChange?: (hasSynced: boolean) => void;
+  onSyncedPageChange?: (pageId: string | undefined) => void;
   onScrollToRemoteCursorReady?: (
     scrollFn: ((clientId: number) => void) | null,
   ) => void;
@@ -44,7 +44,7 @@ export const CodeMirrorEditorMain = (props: Props): JSX.Element => {
     cmProps,
     onSave,
     onEditorsUpdated,
-    onInitialSyncChange,
+    onSyncedPageChange,
     onScrollToRemoteCursorReady,
     ...otherProps
   } = props;
@@ -62,7 +62,7 @@ export const CodeMirrorEditorMain = (props: Props): JSX.Element => {
       user,
       pageId,
       onEditorsUpdated,
-      onInitialSyncChange,
+      onSyncedPageChange,
       onScrollToRemoteCursorReady,
       reviewMode: enableUnifiedMergeView,
     },

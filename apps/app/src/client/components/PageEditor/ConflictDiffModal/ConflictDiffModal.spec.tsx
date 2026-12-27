@@ -33,6 +33,9 @@ vi.mock('~/states/ui/modal/conflict-diff', () => ({
   useConflictDiffModalStatus: () => ({ isOpened: true }),
   useConflictDiffModalActions: () => ({ close: h.close }),
 }));
+vi.mock('~/states/ui/editor', () => ({
+  useIsEditorWaitingForFirstSync: () => false,
+}));
 vi.mock('~/stores/page', () => ({
   useSWRxPageRevision: () => h.revision,
 }));

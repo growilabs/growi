@@ -14,8 +14,6 @@ export const useInitDoc = (view?: EditorView): InitDoc => {
           insert: doc,
         },
         annotations: Transaction.addToHistory.of(false),
-        // also while input from the user is refused
-        filter: false,
       });
     },
     [view],

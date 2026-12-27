@@ -16,6 +16,9 @@ vi.mock('next-i18next', () => ({
 vi.mock('~/states/global', () => ({
   useCurrentUser: () => ({ _id: 'user1', username: 'alice' }),
 }));
+vi.mock('~/states/ui/editor', () => ({
+  useIsEditorWaitingForFirstSync: () => false,
+}));
 vi.mock('~/states/page', () => {
   const lastUpdateUser = { username: 'bob' };
   return {

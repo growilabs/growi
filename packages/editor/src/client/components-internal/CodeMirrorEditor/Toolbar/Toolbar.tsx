@@ -49,7 +49,10 @@ export const Toolbar = memo((props: Props): JSX.Element => {
             style={{ overflowY: 'hidden' }}
           >
             <div className="d-flex gap-2">
-              <fieldset disabled={isInputLocked} className="d-flex gap-2">
+              <fieldset
+                disabled={isInputLocked}
+                className="d-flex gap-2 flex-shrink-0"
+              >
                 <TextFormatTools
                   editorKey={editorKey}
                   onTextFormatToolsCollapseChange={

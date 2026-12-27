@@ -17,6 +17,7 @@ import {
   useRemoteRevisionLastUpdatedAt,
   useRemoteRevisionLastUpdateUser,
 } from '~/states/page';
+import { useIsEditorWaitingForFirstSync } from '~/states/ui/editor';
 import {
   useConflictDiffModalActions,
   useConflictDiffModalStatus,
@@ -111,6 +112,9 @@ const ConflictDiffModalSubstance = (
     latest.revisionId,
   );
   const isLatestUnconfirmed = confirmedRevisionId !== latest.revisionId;
+
+  // The editor would refuse the resolved body
+  const isEditorWaitingForFirstSync = useIsEditorWaitingForFirstSync();
 
   const { t } = useTranslation();
   const conflictDiffModalStatus = useConflictDiffModalStatus();
@@ -315,7 +319,10 @@ const ConflictDiffModalSubstance = (
           className="btn btn-primary ms-3"
           onClick={resolveConflictHandler}
           disabled={
-            !isRevisionselected || isLatestOutdated || isLatestUnconfirmed
+            !isRevisionselected ||
+            isLatestOutdated ||
+            isLatestUnconfirmed ||
+            isEditorWaitingForFirstSync
           }
         >
           {t('modal_resolve_conflict.resolve_and_save')}

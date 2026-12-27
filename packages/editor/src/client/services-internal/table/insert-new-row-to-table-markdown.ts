@@ -1,3 +1,4 @@
+import type { Text } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 
 import { MarkdownTable } from '../../../models/index.js';
@@ -76,6 +77,23 @@ export const mergeMarkdownTable = (
   return new MarkdownTable(newTable, options);
 };
 
+/**
+ * The caret has to go in the same transaction as the change, or it would move
+ * even when the editor refuses the change.
+ */
+const replaceAndMoveCaret = (
+  editor: EditorView,
+  change: { from: number; to: number; insert?: string },
+  getCaretPos: (newDoc: Text) => number,
+): void => {
+  const changes = editor.state.changes(change);
+  const newDoc = changes.apply(editor.state.doc);
+  editor.dispatch({
+    changes,
+    selection: { anchor: Math.min(getCaretPos(newDoc), newDoc.length) },
+  });
+};
+
 const addRow = (editor: EditorView) => {
   const strFromBot = getStrFromBot(editor);
 
@@ -99,19 +117,11 @@ const addRow = (editor: EditorView) => {
   const botPos = getBot(editor);
   const eotPos = getEot(editor);
 
-  editor.dispatch({
-    changes: {
-      from: botPos,
-      to: eotPos,
-      insert: table.toString(),
-    },
-  });
-
-  const nextCurPos = editor.state.doc.line(nextLine).from + 2;
-
-  editor.dispatch({
-    selection: { anchor: nextCurPos },
-  });
+  replaceAndMoveCaret(
+    editor,
+    { from: botPos, to: eotPos, insert: table.toString() },
+    (newDoc) => newDoc.line(nextLine).from + 2,
+  );
 };
 
 const removeRow = (editor: EditorView) => {
@@ -122,18 +132,12 @@ const removeRow = (editor: EditorView) => {
   const bolPos = editor.state.doc.line(curLine).from;
   const eolPos = editor.state.doc.line(curLine).to;
 
-  editor.dispatch({
-    changes: {
-      from: bolPos,
-      to: eolPos,
-    },
-  });
-
-  const nextCurPos = editor.state.doc.lineAt(getCurPos(editor)).to + 1;
-
-  editor.dispatch({
-    selection: { anchor: nextCurPos },
-  });
+  replaceAndMoveCaret(
+    editor,
+    { from: bolPos, to: eolPos },
+    // the beginning of the line after the emptied one
+    () => bolPos + 1,
+  );
 };
 
 const reformTable = (editor: EditorView) => {
@@ -152,21 +156,12 @@ const reformTable = (editor: EditorView) => {
 
   const isLastRow = getStrToEot(editor) === strToEol;
 
-  editor.dispatch({
-    changes: {
-      from: botPos,
-      to: eotPos,
-      insert: table.toString(),
-    },
-  });
-
-  const nextCurPos = isLastRow
-    ? editor.state.doc.line(curLine).to
-    : editor.state.doc.line(nextLine).from + 2;
-
-  editor.dispatch({
-    selection: { anchor: nextCurPos },
-  });
+  replaceAndMoveCaret(
+    editor,
+    { from: botPos, to: eotPos, insert: table.toString() },
+    (newDoc) =>
+      isLastRow ? newDoc.line(curLine).to : newDoc.line(nextLine).from + 2,
+  );
 };
 
 export const insertNewRowToMarkdownTable = (editor: EditorView): void => {

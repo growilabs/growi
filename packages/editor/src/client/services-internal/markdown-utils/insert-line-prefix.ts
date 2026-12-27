@@ -82,8 +82,8 @@ export const insertLinePrefix = (
       totalLengthChange += insertText.length - (line.to - line.from);
     }
 
-    view.dispatch({ changes });
     view.dispatch({
+      changes,
       selection: {
         anchor: from + totalLengthChange,
         head: to + totalLengthChange,
@@ -151,9 +151,8 @@ export const insertLinePrefix = (
   }
 
   if (changes.length > 0) {
-    view.dispatch({ changes });
-
     view.dispatch({
+      changes,
       selection: {
         anchor: from,
         head: to + totalLengthChange,

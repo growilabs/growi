@@ -3,19 +3,31 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import { createStore, Provider } from 'jotai';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { EditorMode, useSetReservedNextCaretLine } from '~/states/ui/editor';
+import { editorModeAtom } from '~/states/ui/editor/editor-mode';
+
 import type { Save } from './PageEditor';
 import { PageEditorSubstance } from './PageEditor';
 
 type EditorProps = {
   onSave: () => Promise<void>;
-  onInitialSyncChange: (hasSynced: boolean) => void;
+  onUpload: (files: File[]) => void;
+  onSyncedPageChange: (pageId: string | undefined) => void;
 };
 
 const mocks = vi.hoisted(() => ({
   updatePage: vi.fn(),
   onConflict: vi.fn(),
   pageId: undefined as string | undefined,
+  uploadAttachments: vi.fn(),
   editorProps: {} as { current?: unknown },
+  editor: {
+    getDocString: () => 'editor content',
+    focus: () => {},
+    setCaretLine: vi.fn(),
+    insertText: vi.fn(),
+    view: { state: { selection: { main: { anchor: 0, head: 0 } } } },
+  },
 }));
 
 vi.mock('next-i18next', () => ({
@@ -26,13 +38,6 @@ vi.mock('~/client/util/toastr', () => ({
   toastSuccess: vi.fn(),
   toastWarning: vi.fn(),
 }));
-vi.mock('~/states/ui/editor', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('~/states/ui/editor')>()),
-  useEditorMode: () => ({
-    editorMode: 'editor',
-    setEditorMode: vi.fn(),
-  }),
-}));
 vi.mock('~/client/services/update-page', () => ({
   useUpdatePage: () => mocks.updatePage,
   extractRemoteRevisionDataFromErrorObj: (error: { remote?: unknown }) =>
@@ -42,7 +47,7 @@ vi.mock('~/client/services/page-operation', () => ({
   useUpdateStateAfterSave: () => undefined,
 }));
 vi.mock('~/client/services/upload-attachments', () => ({
-  uploadAttachments: vi.fn(),
+  uploadAttachments: mocks.uploadAttachments,
 }));
 vi.mock('~/states/page', () => ({
   useCurrentPageData: () => ({ _id: 'page-id', revision: { _id: 'rev-id' } }),
@@ -80,10 +85,9 @@ vi.mock('@growi/editor', () => ({
   GlobalCodeMirrorEditorKey: { MAIN: 'main' },
   useSetResolvedTheme: () => vi.fn(),
 }));
-vi.mock('@growi/editor/dist/client/stores/codemirror-editor', () => {
-  const data = { getDocString: () => 'editor content', focus: () => {} };
-  return { useCodeMirrorEditorIsolated: () => ({ data }) };
-});
+vi.mock('@growi/editor/dist/client/stores/codemirror-editor', () => ({
+  useCodeMirrorEditorIsolated: () => ({ data: mocks.editor }),
+}));
 vi.mock('@growi/editor/dist/client/components/CodeMirrorEditorMain', () => ({
   CodeMirrorEditorMain: (props: unknown) => {
     mocks.editorProps.current = props;
@@ -114,7 +118,7 @@ vi.mock('../GrowiEditor.vendor-styles.prebuilt', () => ({}));
 const editor = () => mocks.editorProps.current as EditorProps;
 
 const setHasSynced = (hasSynced: boolean) =>
-  act(() => editor().onInitialSyncChange(hasSynced));
+  act(() => editor().onSyncedPageChange(hasSynced ? mocks.pageId : undefined));
 
 const saveOperations = {
   'the Update button': async () => {
@@ -142,6 +146,7 @@ describe('PageEditor: saving and the initial sync', () => {
     vi.clearAllMocks();
     mocks.pageId = 'page-id';
     store = createStore();
+    store.set(editorModeAtom, EditorMode.Editor);
     mocks.updatePage.mockResolvedValue({ page: { _id: 'page-id' } });
     ({ rerender } = render(ui()));
   });
@@ -196,5 +201,129 @@ describe('PageEditor: saving and the initial sync', () => {
     mocks.pageId = 'created-page-id';
     rerender(ui());
     expect(await screen.findByRole('status')).toBeTruthy();
+  });
+});
+
+describe('PageEditor: what has to wait for the initial sync', () => {
+  let store: ReturnType<typeof createStore>;
+  let rerender: ReturnType<typeof render>['rerender'];
+  let reserveCaretLine: (line: number) => void;
+
+  const Reserve = () => {
+    reserveCaretLine = useSetReservedNextCaretLine();
+    return null;
+  };
+  const ui = () => (
+    <Provider store={store}>
+      <Reserve />
+      <PageEditorSubstance visibility />
+    </Provider>
+  );
+  const switchTo = (mode: EditorMode) =>
+    act(() => store.set(editorModeAtom, mode));
+  const moveTo = (pageId: string) => {
+    mocks.pageId = pageId;
+    rerender(ui());
+  };
+
+  /** @returns finishes the upload */
+  const upload = (name: string) => {
+    act(() => editor().onUpload([new File([''], name)]));
+    const { onUploaded } = mocks.uploadAttachments.mock.lastCall?.[2] ?? {};
+    return () =>
+      act(() =>
+        onUploaded({
+          originalName: name,
+          fileFormat: 'text/plain',
+          filePathProxied: `/attachment/${name}`,
+        }),
+      );
+  };
+  const insertedTexts = () =>
+    mocks.editor.insertText.mock.calls.map(([text]) => text);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.pageId = 'page-id';
+    mocks.editor.view.state.selection.main = { anchor: 0, head: 0 };
+    store = createStore();
+    store.set(editorModeAtom, EditorMode.Editor);
+    ({ rerender } = render(ui()));
+  });
+
+  describe('the link to an uploaded file', () => {
+    beforeEach(() => setHasSynced(true));
+
+    it('is inserted right away while the page is being edited', () => {
+      upload('a.txt')();
+      expect(insertedTexts()).toEqual(['[a.txt](/attachment/a.txt)\n']);
+    });
+
+    it('is inserted once, after the sync, when the upload finishes before it', () => {
+      const finish = upload('a.txt');
+      setHasSynced(false);
+      finish();
+      expect(insertedTexts()).toEqual([]);
+
+      setHasSynced(true);
+      expect(insertedTexts()).toEqual(['[a.txt](/attachment/a.txt)\n']);
+
+      setHasSynced(false);
+      setHasSynced(true);
+      expect(insertedTexts()).toHaveLength(1);
+    });
+
+    it('is inserted on coming back when the upload finishes in the view', () => {
+      const finish = upload('a.txt');
+      switchTo(EditorMode.View);
+      setHasSynced(false);
+      finish();
+      switchTo(EditorMode.Editor);
+      expect(insertedTexts()).toEqual([]);
+
+      setHasSynced(true);
+      expect(insertedTexts()).toEqual(['[a.txt](/attachment/a.txt)\n']);
+    });
+
+    it('waits for its own page while another one is being edited', () => {
+      const finish = upload('a.txt');
+      moveTo('another-page-id');
+      finish();
+      setHasSynced(true);
+      expect(insertedTexts()).toEqual([]);
+
+      moveTo('page-id');
+      expect(insertedTexts()).toEqual([]);
+      setHasSynced(true);
+      expect(insertedTexts()).toEqual(['[a.txt](/attachment/a.txt)\n']);
+    });
+  });
+
+  describe('the line of the heading whose edit button was clicked', () => {
+    it('gets the caret once, after the sync', () => {
+      act(() => reserveCaretLine(5));
+      expect(mocks.editor.setCaretLine).not.toHaveBeenCalled();
+
+      setHasSynced(true);
+      expect(mocks.editor.setCaretLine.mock.calls).toEqual([[5]]);
+
+      setHasSynced(false);
+      setHasSynced(true);
+      expect(mocks.editor.setCaretLine).toHaveBeenCalledTimes(1);
+    });
+
+    it('gives way to where the user has put the caret meanwhile', () => {
+      act(() => reserveCaretLine(5));
+      mocks.editor.view.state.selection.main = { anchor: 3, head: 3 };
+
+      setHasSynced(true);
+
+      expect(mocks.editor.setCaretLine).not.toHaveBeenCalled();
+    });
+  });
+
+  it('leaves the caret alone when no heading was clicked', () => {
+    setHasSynced(true);
+    expect(mocks.editor.setCaretLine).not.toHaveBeenCalled();
   });
 });

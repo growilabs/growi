@@ -34,8 +34,9 @@ const moduleClass = style['codemirror-editor'];
 
 const INPUT_LOCK: Extension = [
   // `readOnly` only asks each command not to change the text, and not every
-  // command complies
-  EditorState.changeFilter.of(() => false),
+  // command complies. Drop the whole transaction, as its selection belongs to
+  // the text which it would have made
+  EditorState.transactionFilter.of((tr) => (tr.docChanged ? [] : tr)),
   // Not `EditorView.editable`, which would take the focus and the key bindings away
   EditorState.readOnly.of(true),
 ];

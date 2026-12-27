@@ -47,7 +47,7 @@ afterEach(() => {
 describe('CodeMirrorEditor: isInputLocked', () => {
   let keySeq = 0;
 
-  const setup = async (isInputLocked: boolean) => {
+  const setup = async (isInputLocked: boolean, body = 'body') => {
     const editorKey = `input-lock-spec-${keySeq++}`;
     const onUpload = vi.fn();
     let codeMirrorEditor: UseCodeMirrorEditor | undefined;
@@ -66,10 +66,11 @@ describe('CodeMirrorEditor: isInputLocked', () => {
         <Probe />
       </>
     );
-    const { container, rerender } = render(ui(isInputLocked));
+    const { container, rerender } = render(ui(false));
     await waitFor(() => expect(codeMirrorEditor?.view).toBeDefined());
     const content = (codeMirrorEditor?.view as EditorView).contentDOM;
-    act(() => codeMirrorEditor?.initDoc('body'));
+    act(() => codeMirrorEditor?.initDoc(body));
+    rerender(ui(isInputLocked));
 
     const paste = (data: { text?: string; files?: File[] }) =>
       act(() => {
@@ -106,7 +107,22 @@ describe('CodeMirrorEditor: isInputLocked', () => {
       paste,
       dropFile,
       onUpload,
-      press: (key: object) => act(() => fireEvent.keyDown(content, key)),
+      /** @returns whether it was left to the browser */
+      press: (key: object) => {
+        let isLeft = false;
+        act(() => {
+          isLeft = fireEvent.keyDown(content, key);
+        });
+        return isLeft;
+      },
+      select: (anchor: number, head: number) =>
+        act(() =>
+          codeMirrorEditor?.view?.dispatch({ selection: { anchor, head } }),
+        ),
+      selection: () => {
+        const main = codeMirrorEditor?.view?.state.selection.main;
+        return [main?.anchor, main?.head];
+      },
       text: () => codeMirrorEditor?.view?.state.doc.toString(),
       isToolbarButtonDisabled,
       unlock: () => rerender(ui(false)),
@@ -125,6 +141,44 @@ describe('CodeMirrorEditor: isInputLocked', () => {
     editor.unlock();
     editor.press(key);
     expect(editor.text()).not.toBe('body');
+  });
+
+  const TABLE = '| a | b |\n| --- | --- |\n| 1 | 2 |\n';
+  it.each([
+    { name: 'bold', key: 'b', keyCode: 66 },
+    { name: 'italic', key: 'I', keyCode: 73, shiftKey: true },
+    { name: 'a quote', key: '(', keyCode: 57, shiftKey: true },
+    { name: 'a list', key: '*', keyCode: 56, shiftKey: true },
+  ])('takes the key for $name without moving the caret or the selection', async (key) => {
+    const empty = await setup(true, '');
+    expect(empty.press({ ...key, ctrlKey: true })).toBe(false);
+    expect(empty.selection()).toEqual([0, 0]);
+    cleanup();
+
+    const editor = await setup(true, 'some words');
+    for (const [anchor, head] of [
+      [2, 2],
+      [2, 7],
+      [7, 2],
+    ]) {
+      editor.select(anchor, head);
+      expect(editor.press({ ...key, ctrlKey: true })).toBe(false);
+      expect(editor.text()).toBe('some words');
+      expect(editor.selection()).toEqual([anchor, head]);
+    }
+  });
+
+  it.each([
+    ['in the middle of a cell', 26],
+    ['at the end of a row', 33],
+  ])('does not move the caret by Enter %s of a table', async (_name, pos) => {
+    const editor = await setup(true, TABLE);
+    editor.select(pos, pos);
+
+    expect(editor.press({ key: 'Enter', keyCode: 13 })).toBe(false);
+
+    expect(editor.text()).toBe(TABLE);
+    expect(editor.selection()).toEqual([pos, pos]);
   });
 
   it('refuses pasting, uploading and the toolbar, but keeps the focus', async () => {

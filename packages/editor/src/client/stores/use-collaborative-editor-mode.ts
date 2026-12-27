@@ -10,6 +10,12 @@ import { userColor } from '../../consts/index.js';
 import type { EditingClient } from '../../interfaces/index.js';
 import type { UseCodeMirrorEditor } from '../services/index.js';
 import { yRichCursors } from '../services-internal/extensions/y-rich-cursors/index.js';
+import {
+  closeYText,
+  openYText,
+  shareYText,
+  showYText,
+} from '../services-internal/extensions/y-text-link.js';
 import { useSecondaryYdocs } from './use-secondary-ydocs.js';
 
 type Awareness = WebsocketProvider['awareness'];
@@ -27,11 +33,11 @@ type Configuration = {
   pageId?: string;
   reviewMode?: boolean;
   /**
-   * Reports whether the editor holds the document of a connection which has
-   * completed its first sync. It stays true when that connection drops later.
-   * Must be a stable function.
+   * Reports the page whose document the editor shares, that is, since its
+   * connection has completed the first sync. It stays when that connection drops
+   * later. Must be a stable function.
    */
-  onInitialSyncChange?: (hasSynced: boolean) => void;
+  onSyncedPageChange?: (pageId: string | undefined) => void;
   onEditorsUpdated?: (clientList: EditingClient[]) => void;
   onScrollToRemoteCursorReady?: (
     scrollFn: ((clientId: number) => void) | null,
@@ -97,7 +103,7 @@ export const useCollaborativeEditorMode = (
     user,
     pageId,
     onEditorsUpdated,
-    onInitialSyncChange,
+    onSyncedPageChange,
     reviewMode,
     onScrollToRemoteCursorReady,
   } = configuration ?? {};
@@ -187,45 +193,42 @@ export const useCollaborativeEditorMode = (
     };
   }, [isEnabled, primaryDoc, onEditorsUpdated, pageId, user]);
 
-  // Setup Ydoc Extensions
+  const view = codeMirrorEditor?.view;
+
+  // Open the document
   useEffect(() => {
-    if (!isEnabled || !activeDoc || !codeMirrorEditor) {
+    if (!isEnabled || view == null || activeDoc == null) {
+      return;
+    }
+    openYText(view, activeDoc.getText('codemirror'));
+    return () => closeYText(view);
+  }, [isEnabled, view, activeDoc]);
+
+  // Only show it until the first sync: it is what an earlier visit left, and an
+  // edit based on it must not reach the document
+  useEffect(() => {
+    if (!isEnabled || view == null || activeDoc == null) {
+      return;
+    }
+    const activeText = activeDoc.getText('codemirror');
+
+    if (provider == null) {
+      showYText(view, activeText);
       return;
     }
 
-    const activeText = activeDoc.getText('codemirror');
-
-    // initialize document with activeDoc text
-    codeMirrorEditor.initDoc(activeText.toString());
-
-    // Until the first sync the text is only shown: it is what an earlier visit
-    // left, and an edit based on it must not reach the document
-    const extensions =
-      provider == null
-        ? []
-        : [
-            keymap.of(yUndoManagerKeymap),
-            yCollab(activeText, null, {
-              undoManager: new Y.UndoManager(activeText),
-            }),
-            yRichCursors(provider.awareness, {
-              onClickIndicator: scrollCallbackRef,
-            }),
-          ];
-
-    const cleanupFunctions = extensions.map((ext) =>
-      codeMirrorEditor.appendExtensions([ext]),
-    );
-    onInitialSyncChange?.(provider != null);
-
-    return () => {
-      onInitialSyncChange?.(false);
-      cleanupFunctions.forEach((cleanup) => {
-        cleanup?.();
-      });
-      codeMirrorEditor.initDoc('');
-    };
-  }, [isEnabled, codeMirrorEditor, provider, activeDoc, onInitialSyncChange]);
+    shareYText(view, [
+      keymap.of(yUndoManagerKeymap),
+      yCollab(activeText, null, {
+        undoManager: new Y.UndoManager(activeText),
+      }),
+      yRichCursors(provider.awareness, {
+        onClickIndicator: scrollCallbackRef,
+      }),
+    ]);
+    onSyncedPageChange?.(pageId);
+    return () => onSyncedPageChange?.(undefined);
+  }, [isEnabled, view, activeDoc, provider, pageId, onSyncedPageChange]);
 
   // Setup scroll-to-remote-cursor callback
   useEffect(() => {

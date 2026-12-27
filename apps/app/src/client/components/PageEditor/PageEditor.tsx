@@ -50,11 +50,12 @@ import {
   useCurrentIndentSizeActions,
   useEditingMarkdown,
   useEditorMode,
+  useIsEditorWaitingForFirstSync,
   useIsWaitingForFirstSync,
   useReservedNextCaretLineValue,
   useSelectedGrant,
-  useSetHasSyncedYdoc,
   useSetReservedNextCaretLine,
+  useSetSyncedPageId,
   useWaitingSaveProcessingActions,
 } from '~/states/ui/editor';
 import { useSetEditingClients } from '~/states/ui/editor/editing-clients';
@@ -78,6 +79,7 @@ import { InitialSyncAlert } from './InitialSyncAlert';
 import Preview from './Preview';
 import { useScrollSync } from './scroll-sync';
 import { useFitToVisualViewport } from './use-fit-to-visual-viewport';
+import { useInsertIntoPageEditor } from './use-insert-into-page-editor';
 
 import '../GrowiEditor.vendor-styles.prebuilt';
 
@@ -134,7 +136,8 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
   const setEditingClients = useSetEditingClients();
   const setScrollToRemoteCursor = useSetScrollToRemoteCursor();
   const isWaitingForFirstSync = useIsWaitingForFirstSync();
-  const setHasSyncedYdoc = useSetHasSyncedYdoc();
+  const isEditorWaitingForFirstSync = useIsEditorWaitingForFirstSync();
+  const setSyncedPageId = useSetSyncedPageId();
   const onConflict = useConflictResolver();
   const reservedNextCaretLine = useReservedNextCaretLineValue();
   const setReservedNextCaretLine = useSetReservedNextCaretLine();
@@ -339,6 +342,37 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
     updateStateAfterSave,
   ]);
 
+  const isAcceptingInput =
+    editorMode === EditorMode.Editor && !isWaitingForFirstSync;
+
+  // set caret line if the edit button next to Header is clicked.
+  useEffect(() => {
+    if (
+      !isAcceptingInput ||
+      codeMirrorEditor?.view == null ||
+      reservedNextCaretLine === 0
+    ) {
+      return;
+    }
+    setReservedNextCaretLine(0);
+
+    // unless the user has already moved the caret while waiting
+    const { anchor, head } = codeMirrorEditor.view.state.selection.main;
+    if (anchor === 0 && head === 0) {
+      codeMirrorEditor.setCaretLine(reservedNextCaretLine);
+    }
+  }, [
+    codeMirrorEditor,
+    isAcceptingInput,
+    reservedNextCaretLine,
+    setReservedNextCaretLine,
+  ]);
+
+  const insertIntoPageEditor = useInsertIntoPageEditor(
+    isAcceptingInput ? (pageId ?? undefined) : undefined,
+    codeMirrorEditor?.insertText,
+  );
+
   // the upload event handler
   const uploadHandler = useCallback(
     (files: File[]) => {
@@ -356,14 +390,14 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
             : '';
           const insertText = `${prefix}[${fileName}](${attachment.filePathProxied})\n`;
 
-          codeMirrorEditor?.insertText(insertText);
+          insertIntoPageEditor(pageId, insertText);
         },
         onError: (error) => {
           toastError(error);
         },
       });
     },
-    [codeMirrorEditor, pageId],
+    [insertIntoPageEditor, pageId],
   );
 
   const onChangeHandler = useCallback(
@@ -428,16 +462,6 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
     }
   }, [initialValue, isIndentSizeForced, mutateCurrentIndentSize]);
 
-  // set caret line if the edit button next to Header is clicked.
-  useEffect(() => {
-    if (codeMirrorEditor?.setCaretLine == null) {
-      return;
-    }
-    if (editorMode === EditorMode.Editor) {
-      codeMirrorEditor.setCaretLine(reservedNextCaretLine ?? 0, true);
-    }
-  }, [codeMirrorEditor, editorMode, reservedNextCaretLine]);
-
   // reset caret line if returning to the View.
   useEffect(() => {
     if (editorMode === EditorMode.View) {
@@ -472,9 +496,7 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
     <>
       <div className={`flex-expand-horiz ${props.visibility ? '' : 'd-none'}`}>
         <div className="page-editor-editor-container flex-expand-vert border-end">
-          {editorMode === EditorMode.Editor && isWaitingForFirstSync && (
-            <InitialSyncAlert />
-          )}
+          {isEditorWaitingForFirstSync && <InitialSyncAlert />}
           <CodeMirrorEditorMain
             enableCollaboration={editorMode === EditorMode.Editor}
             onSave={saveWithShortcut}
@@ -486,7 +508,7 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
             pageId={pageId ?? undefined}
             editorSettings={editorSettings}
             onEditorsUpdated={setEditingClients}
-            onInitialSyncChange={setHasSyncedYdoc}
+            onSyncedPageChange={setSyncedPageId}
             onScrollToRemoteCursorReady={setScrollToRemoteCursor}
             cmProps={cmProps}
           />

@@ -15,8 +15,11 @@ import { useDrawioModalLauncherForView } from '~/client/services/side-effects/dr
 import { useHandsontableModalLauncherForView } from '~/client/services/side-effects/handsontable-modal-launcher-for-view';
 import {
   currentPageDataAtom,
+  currentPageEntityIdAtom,
   remoteRevisionIdAtom,
 } from '~/states/page/internal-atoms';
+import { EditorMode, useSetSyncedPageId } from '~/states/ui/editor';
+import { editorModeAtom } from '~/states/ui/editor/editor-mode';
 
 import { useConflictResolver } from '../conflict';
 import type { Save } from '../PageEditor';
@@ -45,7 +48,13 @@ vi.mock('react-i18next', () => ({
 vi.mock('react-toastify', () => ({
   toast: { error: vi.fn(), success: vi.fn() },
 }));
-vi.mock('~/states/global', () => ({
+vi.mock('~/states/context', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('~/states/context')>()),
+  useIsGuestUser: () => false,
+  useIsReadOnlyUser: () => false,
+}));
+vi.mock('~/states/global', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('~/states/global')>()),
   useCurrentUser: () => ({ _id: 'user1', username: 'alice' }),
 }));
 vi.mock('~/states/ui/modal/drawio', () => ({
@@ -147,6 +156,7 @@ const fetchRevision = (responses: Record<string, () => Promise<unknown>>) => {
 
 const renderWithModal = (Screen: () => null) => {
   const store = createStore();
+  store.set(currentPageEntityIdAtom, 'page1');
   store.set(
     currentPageDataAtom,
     mock<IPagePopulatedToShowRevision>({
@@ -188,6 +198,8 @@ const confirmLatest = () => {
 };
 
 beforeEach(() => {
+  // the screen is decided by the hash
+  window.history.replaceState(null, '', '/');
   h.apiv3Put.mockReset();
   h.apiv3Get.mockReset();
   h.submitEdit = null;
@@ -396,8 +408,10 @@ describe.each([
 describe('resolving a conflict on the editor screen', () => {
   const save = vi.fn<Save>();
   let receiveConflict: (revisionId: string) => void;
+  let setSyncedPageId: ReturnType<typeof useSetSyncedPageId>;
   const EditorScreen = () => {
     const resolveConflict = useConflictResolver();
+    setSyncedPageId = useSetSyncedPageId();
     receiveConflict = (revisionId) =>
       resolveConflict(conflictData(revisionId), 'my edit', save);
     return null;
@@ -418,6 +432,21 @@ describe('resolving a conflict on the editor screen', () => {
 
   beforeEach(() => {
     save.mockReset();
+  });
+
+  it('cannot save until the editor, which takes the result, has synced', async () => {
+    fetchRevision({ rev2: () => revision('rev2') });
+    const store = await openModal();
+    expect(resolveButton()).toBeEnabled();
+
+    act(() => store.set(editorModeAtom, EditorMode.Editor));
+    await clickResolve();
+    expect(resolveButton()).toBeDisabled();
+    expect(save).not.toHaveBeenCalled();
+
+    act(() => setSyncedPageId('page1'));
+    await clickResolve();
+    expect(save).toHaveBeenCalledTimes(1);
   });
 
   it('cannot save while a newer version is not on screen', async () => {

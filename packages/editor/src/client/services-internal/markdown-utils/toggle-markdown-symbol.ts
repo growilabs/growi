@@ -10,7 +10,7 @@ export const toggleMarkdownSymbol = (
   prefix: string,
   suffix: string,
 ): void => {
-  const { from, to, head } = view.state.selection.main;
+  const { from, to } = view.state.selection.main;
   const selectedText = view.state.sliceDoc(from, to);
 
   let insertText: string;
@@ -25,9 +25,6 @@ export const toggleMarkdownSymbol = (
       ? { anchor: from + prefix.length }
       : { anchor: from, head: from + insertText.length };
 
-  const transaction = view.state.replaceSelection(insertText);
-  if (head == null) return;
-  view.dispatch(transaction);
-  view.dispatch({ selection });
+  view.dispatch({ ...view.state.replaceSelection(insertText), selection });
   view.focus();
 };

@@ -242,7 +242,20 @@ interface YWebsocketPersistence {
 - Options: `connect: true`, `resyncInterval: 3000`
 - Awareness API: `provider.awareness.setLocalStateField`, `.on('update', ...)`
 - All side effects (provider creation, awareness setup) must be outside React state updaters to avoid render-phase violations
-- Until the current connection has completed its first sync (`onInitialSyncChange`), the editor holds nothing or an outdated copy. It is not bound to the Y.Doc yet and refuses every change (`EditorState.changeFilter`) other than `initDoc`, because `readOnly` alone leaves it to each command to comply. The page cannot be saved, and an alert tells why. The user can still select and copy the text. A path without a page has no connection, so none of this applies there. A drop after the first sync does not block editing or saving
+- Until the current connection has completed its first sync, the editor holds nothing or an outdated copy. The page cannot be saved, and an alert tells why. The user can still select and copy the text. A path without a page has no connection, so none of this applies there. A drop after the first sync does not block editing or saving
+
+**Who may put what into the editor** (`services-internal/extensions/y-text-link.ts`):
+
+| | Y.Text → editor | editor → Y.Text | Anyone else (keys, commands, `initDoc`, `insertText`) |
+|---|---|---|---|
+| Before the first sync (*shown*) | yes | no | refused, as if it had not been attempted |
+| From the first sync on (*shared*) | yes | yes | yes, and it reaches the others |
+
+- The editor holds the same text as the Y.Text in both states. The sync therefore only replaces the link and never the text, which keeps the caret, the selection and an ongoing composition in place
+- `readOnly` alone leaves it to each command to comply, so a `transactionFilter` drops the whole transaction. A command must send its change and the new selection in one transaction, or the selection moves although the change is refused
+- The lock (`isInputLocked`) and the link change in the same React commit. If the lock stayed longer, it would drop the changes of the others
+- `onSyncedPageChange` reports the page and not a boolean: right after moving to another page, the state still belongs to the previous one
+- What gets ready at any time waits for its page to be *shared*: the caret line reserved by the edit button of a heading, and the link to an uploaded file. A conflict cannot be resolved in the editor until then either, because the result would be refused
 
 > **Note**: Client-side awareness display (EditingUserList stability, rich cursor rendering) is designed in the [`collaborative-editor-awareness`](../collaborative-editor-awareness/) spec.
 

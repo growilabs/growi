@@ -3,7 +3,10 @@ import { useTranslation } from 'next-i18next';
 
 import { useIsGuestUser, useIsReadOnlyUser } from '~/states/context';
 import { useRemoteRevisionLastUpdateUser } from '~/states/page';
-import { useEditorMode } from '~/states/ui/editor';
+import {
+  useEditorMode,
+  useIsEditorWaitingForFirstSync,
+} from '~/states/ui/editor';
 import { usePageStatusAlertStatus } from '~/states/ui/modal/page-status-alert';
 import { useIsRevisionOutdated } from '~/stores/page';
 
@@ -15,6 +18,7 @@ export const PageStatusAlert = (): JSX.Element => {
   const { t } = useTranslation();
 
   const { editorMode } = useEditorMode();
+  const isEditorWaitingForFirstSync = useIsEditorWaitingForFirstSync();
   const isGuestUser = useIsGuestUser();
   const isReadOnlyUser = useIsReadOnlyUser();
   const pageStatusAlertData = usePageStatusAlertStatus();
@@ -78,6 +82,8 @@ export const PageStatusAlert = (): JSX.Element => {
             <button
               type="button"
               onClick={onClickResolveConflict}
+              // the user's own text is not in the editor yet
+              disabled={isEditorWaitingForFirstSync}
               className="btn btn-outline-white"
             >
               <span className="material-symbols-outlined">description</span>
