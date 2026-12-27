@@ -8,6 +8,10 @@
 # The disk's speed differs from runner to runner, and a slow one slows every
 # write-heavy integration test at once (growilabs/growi#12193). The data is
 # thrown away with the runner anyway.
+#
+# The open file limit is raised because the integration tests keep one database
+# per test file, at about 180 files each: at the runner's default of 65536,
+# mongod crashes ("Too many open files") at about 360 test files.
 set -euo pipefail
 
 MONGODB_VERSION="${1:?usage: start-mongodb-replica-set.sh <mongodb-version>}"
@@ -38,6 +42,7 @@ wait_until() {
 docker run --name "$CONTAINER_NAME" --detach \
   --publish 27017:27017 \
   --tmpfs /data/db \
+  --ulimit nofile=1048576:1048576 \
   -e GLIBC_TUNABLES=glibc.pthread.rseq=1 \
   "mongo:${MONGODB_VERSION}" \
   mongod --port 27017 --replSet rs0
@@ -47,3 +52,6 @@ wait_until 'accepting connections' 30 'db.adminCommand("ping").ok === 1'
 run_mongosh 'rs.initiate({ _id: "rs0", members: [{ _id: 0, host: "localhost:27017" }] })'
 
 wait_until 'becoming primary' 60 'db.hello().isWritablePrimary'
+
+# Shows in every run's log which limit mongod actually got.
+docker exec "$CONTAINER_NAME" grep 'Max open files' /proc/1/limits
