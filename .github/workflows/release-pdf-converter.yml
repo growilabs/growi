@@ -80,6 +80,26 @@ jobs:
       id: buildx
       uses: docker/setup-buildx-action@v3
 
+    - name: Build the image to check
+      uses: docker/build-push-action@v6
+      with:
+        context: .
+        file: ./apps/pdf-converter/docker/Dockerfile
+        platforms: linux/amd64
+        load: true
+        builder: ${{ steps.buildx.outputs.name }}
+        cache-from: type=gha
+        tags: pdf-converter:startup-check
+
+    - name: Check that the image starts
+      run: |
+        docker run -d --name startup-check -p 3010:3010 pdf-converter:startup-check
+        if ! timeout 60 bash -c 'until curl -fs -o /dev/null http://localhost:3010/health; do sleep 1; done'; then
+          docker logs startup-check
+          exit 1
+        fi
+        docker rm -f startup-check
+
     - name: Build and push
       uses: docker/build-push-action@v6
       with:

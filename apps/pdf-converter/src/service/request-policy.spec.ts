@@ -1,6 +1,6 @@
 import { pathToFileURL } from 'node:url';
 
-import { isAllowedRequest } from './request-policy';
+import { isAllowedRequest } from './request-policy.js';
 
 const JOB_DIR = '/tmp/page-bulk-export/html/64d2fa8b2f9c1e4a9b5e3d77';
 
