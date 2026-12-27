@@ -14,9 +14,8 @@
 // dropped. `SearchService.canShowSnippet` then removes the body excerpt but
 // leaves the path and the title.
 //
-// A Gen 2 search result is posted into a chat channel, where everyone
-// present reads it, so this feature applies the decision itself before
-// answering.
+// A Gen 2 search result must list only the pages the person who asked may
+// read, so this feature applies the decision itself before answering.
 //
 // `SearchService.canShowSnippet` grants the same readers, but it judges a page
 // document that has already been loaded. This filter holds only the hits' ids,
@@ -73,7 +72,7 @@ export interface PageCandidate {
  * `generateGrantCondition` is called with two arguments on purpose. Its third
  * parameter, `includeAnyoneWithTheLink`, defaults to `false`; the reference
  * implementation `Page.isAccessiblePageByViewer` passes `true`, and copying
- * that would put link-only (GRANT_RESTRICTED) pages into a chat channel.
+ * that would put link-only (GRANT_RESTRICTED) pages into the search result.
  *
  * The condition is applied here rather than inside `findPageListByIds`,
  * which GROWI's own search also uses: adding a filter there would change
