@@ -1,6 +1,5 @@
 /**
- * A thin wrapper around the POEditor API v2's upload/export/languages
- * endpoints.
+ * A thin wrapper around the POEditor API v2's upload/export endpoints.
  *
  * - The API token is injected by the caller (`createPoeditorClient`'s
  *   `apiToken`) — this file never reads `process.env` directly.
@@ -45,12 +44,6 @@ export interface PoeditorClient {
     projectId: string;
     language: string;
   }): Promise<Result<string, PoeditorApiError>>; // resolves to the downloaded file content
-
-  listLanguages(input: {
-    projectId: string;
-  }): Promise<
-    Result<readonly { code: string; percentage: number }[], PoeditorApiError>
-  >;
 }
 
 /** Injectable sleep function so tests can fake the upload throttle wait. */
@@ -249,33 +242,6 @@ class PoeditorClientImpl implements PoeditorClient {
       }
       const fileContent = await downloadRes.text();
       return { ok: true, value: fileContent };
-    });
-  }
-
-  listLanguages(input: {
-    projectId: string;
-  }): Promise<
-    Result<readonly { code: string; percentage: number }[], PoeditorApiError>
-  > {
-    return runCatchingNetworkError(async () => {
-      const form = new FormData();
-      form.set('id', input.projectId);
-      form.set('api_token', this.apiToken);
-
-      const res = await fetch(`${POEDITOR_API_BASE}/languages/list`, {
-        method: 'POST',
-        body: form,
-      });
-
-      return parseSuccessBody(
-        res,
-        (body) =>
-          (
-            body as {
-              result: { languages: { code: string; percentage: number }[] };
-            }
-          ).result.languages,
-      );
     });
   }
 

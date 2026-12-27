@@ -35,20 +35,18 @@ jobs:
   my-job:
     if: |
       ( github.event_name == 'push' )
-      # Skip when this is the bot's translation-only PR's branch
-      && github.head_ref != 'i18n-sync/translation-only'
+      # Skip when this is the release bot's PR's branch
+      && github.head_ref != 'changeset-release/master'
 
 # ✅ CORRECT — comment sits above if: as an ordinary job-level YAML comment;
 # the if: | scalar itself is bare expression syntax
 jobs:
-  # Skip when this is the bot's translation-only PR's branch
+  # Skip when this is the release bot's PR's branch
   my-job:
     if: |
       ( github.event_name == 'push' )
-      && github.head_ref != 'i18n-sync/translation-only'
+      && github.head_ref != 'changeset-release/master'
 ```
-
-`ci-app.yml`'s `ci-app-test` job already uses the correct pattern.
 
 ## Verifying an `if:` fix before trusting it
 

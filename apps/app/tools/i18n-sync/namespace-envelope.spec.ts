@@ -35,19 +35,12 @@ describe('extractNamespaceContent', () => {
     expect(result).toEqual({ title: 'Admin' });
   });
 
-  it('returns an empty object when the target namespace key is absent, without throwing', () => {
-    const combined = { admin: { title: 'Admin' } };
-
-    const result = extractNamespaceContent(combined, 'commons');
-
-    expect(result).toEqual({});
-  });
-
-  it('returns an empty object when the value at the namespace key is not an object', () => {
-    const combined = { admin: 'not-an-object' };
-
-    const result = extractNamespaceContent(combined, 'admin');
-
-    expect(result).toEqual({});
+  it.each([
+    ['the namespace is absent', { admin: { title: 'Admin' } }],
+    ['the namespace is not an object', { commons: 'not-an-object' }],
+    ['the export is an array', []],
+    ['the export is null', null],
+  ])('returns undefined when %s', (_, combined) => {
+    expect(extractNamespaceContent(combined, 'commons')).toBeUndefined();
   });
 });
