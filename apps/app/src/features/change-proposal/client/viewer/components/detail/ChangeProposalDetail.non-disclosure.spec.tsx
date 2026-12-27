@@ -9,6 +9,10 @@ import type {
   OperationView,
   ProposalEntry,
 } from '../../../../interfaces';
+import {
+  OPERATION_STATUS_LABEL_KEYS,
+  PROPOSAL_STATUS_LABEL_KEYS,
+} from '../../../shared';
 import type { ChangeProposalFetchResult } from '../../stores/use-swrx-change-proposal';
 import { useSWRxChangeProposal } from '../../stores/use-swrx-change-proposal';
 import { ChangeProposalDetail } from './ChangeProposalDetail';
@@ -181,6 +185,38 @@ describe('ChangeProposalDetail does not disclose how many operations exist', () 
 
     expectSameShapeForEveryCount(pageShapes);
     expectSameShapeForEveryCount(confirmShapes);
+  });
+});
+
+describe('ChangeProposalDetail does not hint at pending changes to someone who may not decide', () => {
+  beforeEach(() => {
+    vi.mocked(useSWRxChangeProposal).mockReset();
+  });
+
+  // Core leaves the pending operations out for such a viewer.
+  it.each(ENTRIES)('says nothing of them for the %s entry', (entry) => {
+    mockFound(
+      buildProposal({
+        entry,
+        revertOf: entry === 'revert' ? 'originalproposal' : undefined,
+        operations: [buildAppliedEdit(0)],
+      }),
+    );
+    const { container } = render(
+      <ChangeProposalDetail proposalId="proposalabc" />,
+    );
+
+    // Every wording about pending changes and about deciding on them.
+    const text = container.textContent ?? '';
+    expect(text).not.toContain(OPERATION_STATUS_LABEL_KEYS.pending);
+    expect(text).not.toContain(PROPOSAL_STATUS_LABEL_KEYS.pending);
+    expect(text).not.toContain('change_proposal_viewer.decision.');
+    expect(text).not.toContain('per_page_notifications');
+    expect(text).not.toContain('achievement');
+    expect(text).not.toContain('remaining_operations');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByRole('switch')).toBeNull();
   });
 });
 

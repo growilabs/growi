@@ -9,7 +9,13 @@ import { mock } from 'vitest-mock-extended';
 
 import * as apiv3Client from '~/client/util/apiv3-client';
 
-import type { ChangeProposalView, OperationView } from '../../../../interfaces';
+import type {
+  ChangeProposalView,
+  OperationView,
+  ProposalEntry,
+  RequesterProposalState,
+  ViewerRole,
+} from '../../../../interfaces';
 import {
   OPERATION_REASON_LABEL_KEYS,
   OPERATION_STATUS_LABEL_KEYS,
@@ -17,6 +23,7 @@ import {
 import { ChangeProposalDetail } from './ChangeProposalDetail';
 
 const viewer = vi.hoisted(() => ({ isGuest: false, isReadOnly: false }));
+const slots = vi.hoisted((): Record<string, unknown> => ({}));
 
 vi.mock('next-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
@@ -30,7 +37,7 @@ vi.mock('~/stores/page-listing', () => ({ mutateRecentlyUpdated: vi.fn() }));
 vi.mock('../../stores/use-swrx-revision-marks', () => ({
   mutateAllRevisionMarks: vi.fn(),
 }));
-vi.mock('../requester-action-slots', () => ({ REQUESTER_ACTION_SLOTS: {} }));
+vi.mock('../requester-action-slots', () => ({ REQUESTER_ACTION_SLOTS: slots }));
 vi.mock('../requester-only-sections', () => ({ REQUESTER_ONLY_SECTIONS: {} }));
 vi.mock('../OperationDiff', () => ({
   OperationDiff: ({ operation }: { operation: OperationView }) => (
@@ -147,6 +154,7 @@ describe('ChangeProposalDetail with decisions', () => {
   beforeEach(() => {
     viewer.isGuest = false;
     viewer.isReadOnly = false;
+    delete slots.mcp;
     mockedGet.mockReset();
     mockedPost.mockReset();
     mockedPost.mockResolvedValue(buildResponse({}));
@@ -155,40 +163,121 @@ describe('ChangeProposalDetail with decisions', () => {
   });
 
   describe('who is offered the controls', () => {
-    it('offers the requester the controls and the pending diff', async () => {
-      await open(createProposal([pendingEdit('a')]));
+    const ENTRIES: readonly ProposalEntry[] = [
+      'ai-chat',
+      'vault',
+      'mcp',
+      'revert',
+    ];
 
-      for (const name of [APPROVE_ALL, DISCARD, APPROVE, SKIP]) {
-        expect(button(name)).not.toBeNull();
-      }
-      expect(screen.getByTestId('diff').textContent).toBe('a');
+    const NOTHING = { controls: [], hasSwitch: false, diffs: [] };
+    const VIEWERS: ReadonlyArray<{
+      name: string;
+      viewerRole: ViewerRole;
+      isGuest?: boolean;
+      isReadOnly?: boolean;
+      offered: ReturnType<typeof readOffered>;
+    }> = [
+      {
+        name: 'the requester',
+        viewerRole: 'requester',
+        offered: {
+          controls: [APPROVE, APPROVE_ALL, DISCARD, SKIP],
+          hasSwitch: true,
+          diffs: ['a'],
+        },
+      },
+      {
+        name: 'a reviewer',
+        viewerRole: 'reviewer',
+        offered: {
+          controls: [APPROVE, APPROVE_ALL],
+          hasSwitch: false,
+          diffs: ['a'],
+        },
+      },
+      { name: 'another user', viewerRole: 'other', offered: NOTHING },
+      {
+        name: 'a guest',
+        viewerRole: 'other',
+        isGuest: true,
+        offered: NOTHING,
+      },
+      {
+        name: 'a read-only requester',
+        viewerRole: 'requester',
+        isReadOnly: true,
+        offered: NOTHING,
+      },
+      {
+        name: 'a read-only reviewer',
+        viewerRole: 'reviewer',
+        isReadOnly: true,
+        offered: NOTHING,
+      },
+    ];
+
+    // What is on the page, wherever it is placed.
+    const readOffered = () => ({
+      controls: [APPROVE, APPROVE_ALL, DISCARD, SKIP].filter(
+        (name) => button(name) != null,
+      ),
+      hasSwitch: screen.queryByRole('switch') != null,
+      diffs: screen.queryAllByTestId('diff').map((diff) => diff.textContent),
     });
 
-    it.each([
-      { name: 'a read-only user', isReadOnly: true, isGuest: false },
-      { name: 'a guest', isReadOnly: false, isGuest: true },
-    ])('offers $name nothing', async ({ isReadOnly, isGuest }) => {
-      Object.assign(viewer, { isReadOnly, isGuest });
-      await open(createProposal([pendingEdit('a')]));
+    describe.each(ENTRIES)('for the %s entry', (entry) => {
+      it.each(VIEWERS)('offers $name what the role allows', async ({
+        viewerRole,
+        isGuest = false,
+        isReadOnly = false,
+        offered,
+      }) => {
+        Object.assign(viewer, { isGuest, isReadOnly });
+        const isRequester = viewerRole === 'requester';
+        await open(
+          createProposal([pendingEdit('a')], {
+            entry,
+            isRequester,
+            viewerRole,
+            ...(isRequester ? {} : { requesterState: undefined }),
+          }),
+        );
 
-      for (const name of [APPROVE_ALL, DISCARD, APPROVE, SKIP]) {
-        expect(button(name)).toBeNull();
-      }
-      expect(screen.queryByRole('switch')).toBeNull();
-      expect(screen.queryByTestId('diff')).toBeNull();
+        expect(readOffered()).toEqual(offered);
+      });
     });
 
-    it('offers another viewer nothing', async () => {
+    it('offers them beside the actions the entry declares for the requester', async () => {
+      slots.mcp = {
+        operation: async () => () => <button type="button">declared</button>,
+      };
+      await open(createProposal([pendingEdit('a')]));
+
+      expect(
+        await screen.findByRole('button', { name: 'declared' }),
+      ).toBeTruthy();
+      expect(readOffered()).toEqual(VIEWERS[0].offered);
+    });
+
+    it.each<RequesterProposalState['lifecycle']>([
+      'settled',
+      'discarded',
+      'expired',
+      'withdrawn',
+    ])('offers the requester nothing once the proposal is %s', async (lifecycle) => {
       await open(
-        createProposal([pendingEdit('a')], {
-          isRequester: false,
-          viewerRole: 'other',
-          requesterState: undefined,
+        createProposal([withStatus('a', 'skipped')], {
+          status: 'not-applied',
+          requesterState: {
+            lifecycle,
+            achievement: { applied: 0, attempted: 0 },
+            perPageNotifications: { value: true, isEnabledBySettings: true },
+          },
         }),
       );
-      expect(button(APPROVE_ALL)).toBeNull();
-      expect(button(APPROVE)).toBeNull();
-      expect(screen.queryByTestId('diff')).toBeNull();
+
+      expect(readOffered()).toEqual(NOTHING);
     });
 
     it('tells that approving one also applies the others on the same page', async () => {
