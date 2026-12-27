@@ -9,7 +9,7 @@ import { Logger } from '@tsed/logger';
 import type { PuppeteerNodeLaunchOptions } from 'puppeteer';
 import { Cluster } from 'puppeteer-cluster';
 
-import { isAllowedRequest } from './request-policy';
+import { isAllowedRequest } from './request-policy.js';
 
 interface PageInfo {
   htmlFilePath: string;

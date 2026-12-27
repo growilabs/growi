@@ -3,7 +3,7 @@ import type { HTTPRequest, Page } from 'puppeteer';
 import { Cluster } from 'puppeteer-cluster';
 import { mock } from 'vitest-mock-extended';
 
-import PdfConvertService from './pdf-convert';
+import PdfConvertService from './pdf-convert.js';
 
 vi.mock('puppeteer-cluster', () => ({
   Cluster: { launch: vi.fn(), CONCURRENCY_CONTEXT: 2 },
