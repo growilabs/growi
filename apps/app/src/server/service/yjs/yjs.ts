@@ -45,9 +45,8 @@ class YjsService implements IYjsService {
   ) {
     const mdb = new MongodbPersistence(
       {
-        // TODO: Required upgrading mongoose and unifying the versions of mongodb to omit 'as any'
-        client: mongoose.connection.getClient() as any,
-        db: mongoose.connection.db as any,
+        client: mongoose.connection.getClient(),
+        db: mongoose.connection.db,
       },
       {
         collectionName: MONGODB_PERSISTENCE_COLLECTION_NAME,
