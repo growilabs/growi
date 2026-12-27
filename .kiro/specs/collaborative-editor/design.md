@@ -242,7 +242,7 @@ interface YWebsocketPersistence {
 - Options: `connect: true`, `resyncInterval: 3000`
 - Awareness API: `provider.awareness.setLocalStateField`, `.on('update', ...)`
 - All side effects (provider creation, awareness setup) must be outside React state updaters to avoid render-phase violations
-- Until the current connection has completed its first sync (`onInitialSyncChange`), the editor holds nothing or an outdated copy. It does not accept input, the page cannot be saved, and an alert tells why. The user can still select and copy the text. A drop after the first sync does not block editing or saving
+- Until the current connection has completed its first sync (`onInitialSyncChange`), the editor holds nothing or an outdated copy. It does not accept input, the page cannot be saved, and an alert tells why. The user can still select and copy the text. A path without a page has no connection, so none of this applies there. A drop after the first sync does not block editing or saving
 
 > **Note**: Client-side awareness display (EditingUserList stability, rich cursor rendering) is designed in the [`collaborative-editor-awareness`](../collaborative-editor-awareness/) spec.
 

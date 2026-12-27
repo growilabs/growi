@@ -50,7 +50,7 @@ import {
   useCurrentIndentSizeActions,
   useEditingMarkdown,
   useEditorMode,
-  useHasSyncedYdoc,
+  useIsWaitingForFirstSync,
   useReservedNextCaretLineValue,
   useSelectedGrant,
   useSetHasSyncedYdoc,
@@ -133,10 +133,10 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
   const user = useCurrentUser();
   const setEditingClients = useSetEditingClients();
   const setScrollToRemoteCursor = useSetScrollToRemoteCursor();
-  const hasSyncedYdoc = useHasSyncedYdoc();
+  const isWaitingForFirstSync = useIsWaitingForFirstSync();
   const setHasSyncedYdoc = useSetHasSyncedYdoc();
-  const isWaitingForFirstSync =
-    editorMode === EditorMode.Editor && !hasSyncedYdoc;
+  const isInputLocked =
+    editorMode === EditorMode.Editor && isWaitingForFirstSync;
   const onConflict = useConflictResolver();
   const reservedNextCaretLine = useReservedNextCaretLineValue();
   const setReservedNextCaretLine = useSetReservedNextCaretLine();
@@ -284,11 +284,11 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
     ],
   );
 
-  // `save` itself does not check `hasSyncedYdoc` because the conflict resolution
+  // `save` itself does not check `isWaitingForFirstSync` because the conflict resolution
   // passes it a body of its own.
   const saveAndReturnToViewHandler = useCallback(
     async (evt: CustomEvent<SaveOptions>) => {
-      if (!hasSyncedYdoc) {
+      if (isWaitingForFirstSync) {
         return;
       }
       const markdown = codeMirrorEditor?.getDocString();
@@ -308,7 +308,7 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
       currentRevisionId,
       isRevisionIdRequiredForPageUpdate,
       setEditorMode,
-      hasSyncedYdoc,
+      isWaitingForFirstSync,
       onConflict,
       save,
       updateStateAfterSave,
@@ -316,7 +316,7 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
   );
 
   const saveWithShortcut = useCallback(async () => {
-    if (!hasSyncedYdoc) {
+    if (isWaitingForFirstSync) {
       return;
     }
     const markdown = codeMirrorEditor?.getDocString();
@@ -334,7 +334,7 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
     codeMirrorEditor,
     currentRevisionId,
     isRevisionIdRequiredForPageUpdate,
-    hasSyncedYdoc,
+    isWaitingForFirstSync,
     onConflict,
     save,
     t,
@@ -474,7 +474,7 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
     <>
       <div className={`flex-expand-horiz ${props.visibility ? '' : 'd-none'}`}>
         <div className="page-editor-editor-container flex-expand-vert border-end">
-          {isWaitingForFirstSync && <InitialSyncAlert />}
+          {isInputLocked && <InitialSyncAlert />}
           <CodeMirrorEditorMain
             enableCollaboration={editorMode === EditorMode.Editor}
             onSave={saveWithShortcut}
@@ -487,7 +487,7 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
             editorSettings={editorSettings}
             onEditorsUpdated={setEditingClients}
             onInitialSyncChange={setHasSyncedYdoc}
-            isInputLocked={isWaitingForFirstSync}
+            isInputLocked={isInputLocked}
             onScrollToRemoteCursorReady={setScrollToRemoteCursor}
             cmProps={cmProps}
           />

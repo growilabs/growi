@@ -30,8 +30,8 @@ import { useDeviceLargerThanMd } from '~/states/ui/device';
 import {
   EditorMode,
   useEditorMode,
-  useHasSyncedYdoc,
   useIsSlackEnabled,
+  useIsWaitingForFirstSync,
   useSelectedGrant,
   useSyncSelectedGrantWithCurrentPage,
   useWaitingSaveProcessing,
@@ -56,12 +56,12 @@ const SavePageButton = (props: {
   const [isSavePageModalShown, setIsSavePageModalShown] =
     useState<boolean>(false);
   const [selectedGrant] = useSelectedGrant();
-  const hasSyncedYdoc = useHasSyncedYdoc();
+  const isWaitingForFirstSync = useIsWaitingForFirstSync();
 
   const { slackChannels, isSlackEnabled = false, isDeviceLargerThanMd } = props;
 
   const isWaitingSaveProcessing = _isWaitingSaveProcessing === true; // ignore undefined
-  const isDisabled = isWaitingSaveProcessing || !hasSyncedYdoc;
+  const isDisabled = isWaitingSaveProcessing || isWaitingForFirstSync;
 
   const save = useCallback(async (): Promise<void> => {
     // save

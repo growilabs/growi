@@ -15,6 +15,7 @@ type EditorProps = {
 const mocks = vi.hoisted(() => ({
   updatePage: vi.fn(),
   onConflict: vi.fn(),
+  pageId: undefined as string | undefined,
   editorProps: {} as { current?: unknown },
 }));
 
@@ -46,7 +47,7 @@ vi.mock('~/client/services/upload-attachments', () => ({
 }));
 vi.mock('~/states/page', () => ({
   useCurrentPageData: () => ({ _id: 'page-id', revision: { _id: 'rev-id' } }),
-  useCurrentPageId: () => 'page-id',
+  useCurrentPageId: () => mocks.pageId,
   useCurrentPagePath: () => '/page',
   useIsEditable: () => true,
   useIsUntitledPage: () => false,
@@ -130,14 +131,20 @@ const saveOperations = {
 };
 
 describe('PageEditor: saving and the initial sync', () => {
+  const ui = () => (
+    <Provider store={store}>
+      <PageEditorSubstance visibility />
+    </Provider>
+  );
+  let store: ReturnType<typeof createStore>;
+  let rerender: ReturnType<typeof render>['rerender'];
+
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.pageId = 'page-id';
+    store = createStore();
     mocks.updatePage.mockResolvedValue({ page: { _id: 'page-id' } });
-    render(
-      <Provider store={createStore()}>
-        <PageEditorSubstance visibility />
-      </Provider>,
-    );
+    ({ rerender } = render(ui()));
   });
 
   it.each(
@@ -180,5 +187,19 @@ describe('PageEditor: saving and the initial sync', () => {
     setHasSynced(true);
     expect(editor().isInputLocked).toBe(false);
     expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('waits for the sync only while there is a page to sync', async () => {
+    await screen.findByRole('status');
+
+    mocks.pageId = undefined;
+    rerender(ui());
+    expect(editor().isInputLocked).toBe(false);
+    expect(screen.queryByRole('status')).toBeNull();
+
+    mocks.pageId = 'created-page-id';
+    rerender(ui());
+    expect(editor().isInputLocked).toBe(true);
+    expect(await screen.findByRole('status')).toBeTruthy();
   });
 });
