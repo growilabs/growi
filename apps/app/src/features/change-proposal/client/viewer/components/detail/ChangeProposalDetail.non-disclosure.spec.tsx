@@ -11,17 +11,23 @@ import type {
 } from '../../../../interfaces';
 import {
   OPERATION_STATUS_LABEL_KEYS,
+  OPERATION_TYPE_LABEL_KEYS,
   PROPOSAL_STATUS_LABEL_KEYS,
 } from '../../../shared';
+import { ENTRY_LABEL_KEYS } from '../../domain';
 import type { ChangeProposalFetchResult } from '../../stores/use-swrx-change-proposal';
 import { useSWRxChangeProposal } from '../../stores/use-swrx-change-proposal';
 import { ChangeProposalDetail } from './ChangeProposalDetail';
 
+const wording = vi.hoisted(() => ({ usedKeys: new Set<string>() }));
+
 // Interpolation values are rendered, so a count passed to t() shows up in the text.
 vi.mock('next-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string, options?: Record<string, unknown>) =>
-      options == null ? key : `${key}${JSON.stringify(options)}`,
+    t: (key: string, options?: Record<string, unknown>) => {
+      wording.usedKeys.add(key);
+      return options == null ? key : `${key}${JSON.stringify(options)}`;
+    },
   }),
 }));
 
@@ -193,8 +199,26 @@ describe('ChangeProposalDetail does not hint at pending changes to someone who m
     vi.mocked(useSWRxChangeProposal).mockReset();
   });
 
+  // All that a page showing only an applied edit has to say. Listing what is
+  // allowed also catches a wording added later.
+  const ALLOWED_KEYS: readonly string[] = [
+    OPERATION_STATUS_LABEL_KEYS.applied,
+    PROPOSAL_STATUS_LABEL_KEYS.applied,
+    OPERATION_TYPE_LABEL_KEYS.edit,
+    ...Object.values(ENTRY_LABEL_KEYS),
+    'Cancel',
+  ];
+  const ALLOWED_GROUPS: readonly string[] = [
+    'change_proposal_viewer.detail.',
+    'change_proposal_viewer.operation.',
+    'change_proposal_viewer.revert_all.',
+    'change_proposal_viewer.revert_request.',
+  ];
+
   // Core leaves the pending operations out for such a viewer.
-  it.each(ENTRIES)('says nothing of them for the %s entry', (entry) => {
+  it.each(
+    ENTRIES,
+  )('says only what the applied changes need for the %s entry', (entry) => {
     mockFound(
       buildProposal({
         entry,
@@ -202,21 +226,16 @@ describe('ChangeProposalDetail does not hint at pending changes to someone who m
         operations: [buildAppliedEdit(0)],
       }),
     );
-    const { container } = render(
-      <ChangeProposalDetail proposalId="proposalabc" />,
-    );
+    wording.usedKeys.clear();
+    render(<ChangeProposalDetail proposalId="proposalabc" />);
 
-    // Every wording about pending changes and about deciding on them.
-    const text = container.textContent ?? '';
-    expect(text).not.toContain(OPERATION_STATUS_LABEL_KEYS.pending);
-    expect(text).not.toContain(PROPOSAL_STATUS_LABEL_KEYS.pending);
-    expect(text).not.toContain('change_proposal_viewer.decision.');
-    expect(text).not.toContain('per_page_notifications');
-    expect(text).not.toContain('achievement');
-    expect(text).not.toContain('remaining_operations');
-    expect(screen.queryByRole('alert')).toBeNull();
-    expect(screen.queryByRole('status')).toBeNull();
-    expect(screen.queryByRole('switch')).toBeNull();
+    expect(wording.usedKeys).toContain(OPERATION_STATUS_LABEL_KEYS.applied);
+    const unexpected = [...wording.usedKeys].filter(
+      (key) =>
+        !ALLOWED_KEYS.includes(key) &&
+        !ALLOWED_GROUPS.some((group) => key.startsWith(group)),
+    );
+    expect(unexpected).toEqual([]);
   });
 });
 

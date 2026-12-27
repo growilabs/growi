@@ -83,12 +83,13 @@ GROWI の AI 機能は、今は検索と、読んだページをもとにした�
 
 ## 残っている作業
 
-いまの状態: core と viewer は実装が終わって master に入っている。ai-agent も実装が終わり、v8.1.0 の開発ブランチ `dev/8.1.x` に入っている（master にはまだ無い）。`change-proposal-viewer-approval` は、土台・操作の部品・詳細ページへの組み込み（タスク 1〜4）まで実装し、検証（タスク 5）と、デザイナーとの配置の相談が残っている。v8.1.0 には、Proposal 作成者の承認の画面、Proposal 承認者向けの画面、`change-proposal-mcp` の 3 つを入れる（2026-12-26 に決めた）。
+いまの状態: core と viewer は実装が終わって master に入っている。ai-agent も実装が終わり、v8.1.0 の開発ブランチ `dev/8.1.x` に入っている（master にはまだ無い）。`change-proposal-viewer-approval` は、土台・操作の部品・詳細ページへの組み込みを実装し、検証も終えた（タスク 1〜5）。デザイナーとの配置の相談と、元の spec に戻す作業（タスク 6）が残っている。v8.1.0 には、Proposal 作成者の承認の画面、Proposal 承認者向けの画面、`change-proposal-mcp` の 3 つを入れる（2026-12-26 に決めた）。
 
 画面の作り方: 足りない画面は開発が順番に実装し、デザイナーは実装済みの画面から順に見た目を整える。詳細ページの承認の部分も、デザイナーの答えを待たずに部品を先に作り、置き場所はあとから変えられるようにする。Proposal 作成者の操作に加えて、あとから Proposal 承認者の操作も入る前提で、配置を合わせる。
 
 - **Proposal 承認者向けの画面**: 詳細ページの、Proposal 承認者だけの操作と表示（却下・放棄とコメント、承認・却下・放棄の記録、Proposal 承認者の一覧と追加・削除、Proposal の目的）、レビュー待ちの一覧、Proposal 承認者への通知とレビューの結果の通知の表示（snapshot の `kind` が `review-request` と `review-result` の通知）。viewer の spec には入っていない（viewer の要件 9 が扱う通知は、適用・取り消し・取り消しの依頼の 3 種類だけ）。新しい spec にするか viewer の amend spec にするかは未定。`change-proposal-viewer-approval` のあとに着手する。この画面と、下の Proposal 承認者を指定する画面がそろい、デザイナーが見た目を整え終わるまで、`app:changeProposalReviewersEnabled` を有効にしない（Boundary Strategy の「承認者」）。
   - Proposal 作成者と Proposal 承認者に共通する部分（`pending` (適用待ち) の差分の表示と、ページごと・全体の承認）は、`change-proposal-viewer-approval` が詳細ページに先に入れる。この画面は、Proposal 承認者だけの操作を同じ場所に足す。viewer の OQ-V3（Proposal 作成者が詳細ページから承認できるようにするか）と、Proposal 承認者に `open` (進行中) の Proposal を見せる要件のずれも、`change-proposal-viewer-approval` で扱う。AI チャットのカードのボタンは、その場ですぐ承認できる近道として残す。
+  - 先に直すこと: Proposal 承認者を足す・外す API（`PATCH /change-proposals/:id/reviewers`）は、動いているサーバーでは必ず 403（`invalid csrf token`）になる。`express-init.js` の CSRF の検査が `PATCH` を免除していないためで、core の結合テストはこの検査を通らないので気づけない。免除に `PATCH` を足すと 204 が返ることは、開発用サーバーで確かめた（2026-12-27）。別のサイトからの要求は、すぐ後ろの `CertifyOrigin` が `PUT` や `DELETE` と同じように断る。認証の前段に触れるので、直すときは `/security-review` を行う。
 - **AI チャットの、Proposal 承認者に関わる画面**: Proposal を作るときに Proposal 承認者と目的を指定する画面と、カードに承認・却下・放棄の記録を出すこと。`change-proposal-ai-agent` は Out of scope としていて、受け持つ spec は未定。上の「Proposal 承認者向けの画面」と一緒に足す。
 
 ## Future (brief はまだ作らない)

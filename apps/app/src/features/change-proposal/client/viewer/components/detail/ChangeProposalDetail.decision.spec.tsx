@@ -197,9 +197,10 @@ describe('ChangeProposalDetail with decisions', () => {
         },
       },
       { name: 'another user', viewerRole: 'other', offered: NOTHING },
+      // Core gives a guest no role; the login state alone must be enough.
       {
-        name: 'a guest',
-        viewerRole: 'other',
+        name: 'a guest, whatever the role',
+        viewerRole: 'requester',
         isGuest: true,
         offered: NOTHING,
       },
