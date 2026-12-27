@@ -15,7 +15,7 @@ module SkipMissingPullRequests
       false
     rescue Octokit::NotFound
       puts "::warning::Skipped pull request ##{number}: the GitHub API returns 404 for it. " \
-        'Check that the release notes mention it.'
+        'Check that the description of the release pull request mentions it.'
       true
     end
   end
