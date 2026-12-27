@@ -289,9 +289,12 @@ describe('DecisionPanel', () => {
       expect(notificationsSwitch()?.checked).toBe(true);
     });
 
-    it('asks nothing while an action is running', async () => {
+    it('asks nothing while an action is running, and keeps the focus', async () => {
       const { decision, user } = setup({ isBusy: true });
-      await user.click(screen.getByRole('switch', { name: SWITCH }));
+      const target = screen.getByRole('switch', { name: SWITCH });
+      target.focus();
+      await user.keyboard(' ');
+      expect(document.activeElement).toBe(target);
       expect(decision.setPerPageNotifications).not.toHaveBeenCalled();
       expect(notificationsSwitch()?.checked).toBe(true);
     });

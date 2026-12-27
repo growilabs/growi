@@ -23,7 +23,10 @@ export const PerPageNotificationsSwitch = ({
 
   return (
     <div>
-      <FormGroup switch className="mb-0">
+      <FormGroup
+        switch
+        className={`mb-0 ${decision.isBusy ? 'opacity-50' : ''}`}
+      >
         <Input
           id={id}
           type="switch"
@@ -32,7 +35,6 @@ export const PerPageNotificationsSwitch = ({
           checked={value}
           // Keeps the keyboard focus, as DecisionButton does.
           aria-disabled={decision.isBusy}
-          className={decision.isBusy ? 'opacity-50' : undefined}
           onChange={() => {
             if (!decision.isBusy) {
               decision.setPerPageNotifications(!value);
