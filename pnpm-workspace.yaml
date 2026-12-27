@@ -54,6 +54,12 @@ overrides:
   # streamdown shares the rehype-katex above but lazy-loads katex.min.css from
   # its own katex, so it must follow the same version.
   'streamdown>katex': ^0.18.2
+  # Keep y-mongodb-provider on the driver mongoose uses, so that startup loads one MongoDB
+  # driver. It declares mongodb ^6, but GROWI hands it mongoose's own client and db (see
+  # service/yjs/yjs.ts), so the v6 driver was loaded without ever opening a connection.
+  # Change this together with mongoose's driver, and drop it once mongoose is on mongodb ^6.
+  # (@mastra/mongodb is separate: it brings its own v7, loaded on the first AI request.)
+  'y-mongodb-provider>mongodb': ^4.17.2
 
 packageExtensions:
   # @orval/core bundles @stoplight/json-ref-resolver which requires lodash/get at runtime,
