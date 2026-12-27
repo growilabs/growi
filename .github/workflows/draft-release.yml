@@ -74,6 +74,8 @@ jobs:
         run: ruby .github/git-pr-release.rb
         env:
           GIT_PR_RELEASE_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Without a UTF-8 locale, Ruby cannot merge a body that contains emoji
+          LC_ALL: C.UTF-8
           GIT_PR_RELEASE_BRANCH_PRODUCTION: ${{ steps.base-branch.outputs.BASE_BRANCH }}
           GIT_PR_RELEASE_BRANCH_STAGING: ${{ github.ref_name }}
           GIT_PR_RELEASE_TEMPLATE: .github/git-pr-release-template.erb
