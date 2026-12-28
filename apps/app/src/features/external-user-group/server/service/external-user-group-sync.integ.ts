@@ -14,6 +14,7 @@ import { mock } from 'vitest-mock-extended';
 import { getInstance } from '^/test/setup/crowi';
 
 import type { ExternalUserGroupRow } from '~/features/external-user-group/server/models/external-user-group';
+import { SocketEventName } from '~/interfaces/websocket';
 import type Crowi from '~/server/crowi';
 import type { PageModel } from '~/server/models/page';
 import PageOperation from '~/server/models/page-operation';
@@ -467,6 +468,27 @@ describe('ExternalUserGroupSyncService.syncExternalUserGroups', () => {
         },
       });
       expect(staleGroups).toHaveLength(0);
+    });
+
+    it('fails without deleting anything when no groups are fetched', async () => {
+      const emit = vi.fn();
+      const service = new TestExternalUserGroupSyncService(null, {
+        getAdminSocket: () => ({ emit }),
+      });
+      vi.spyOn(service, 'generateExternalUserGroupTrees').mockResolvedValue([]);
+      const groupCount = await prisma.externalusergroups.count();
+      const relationCount = await ExternalUserGroupRelation.countDocuments();
+
+      await service.syncExternalUserGroups();
+
+      expect(await prisma.externalusergroups.count()).toBe(groupCount);
+      expect(await ExternalUserGroupRelation.countDocuments()).toBe(
+        relationCount,
+      );
+      const { GroupSyncFailed, GroupSyncCompleted } =
+        SocketEventName.externalUserGroup.ldap;
+      expect(emit).toHaveBeenCalledWith(GroupSyncFailed);
+      expect(emit).not.toHaveBeenCalledWith(GroupSyncCompleted);
     });
   });
 });

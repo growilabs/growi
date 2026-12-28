@@ -148,6 +148,15 @@ abstract class ExternalUserGroupSyncService implements S2sMessageHandlable {
 
     try {
       const trees = await this.generateExternalUserGroupTrees();
+      // An empty result usually means a misconfigured provider. Continuing would
+      // delete every group, and a later sync recreates them with new ids, so
+      // page grants to the old ones would be lost.
+      if (trees.length === 0) {
+        throw new Error(
+          `No external user groups were fetched from ${this.groupProviderType}`,
+        );
+      }
+
       const totalCount = trees
         .map((tree) => this.getGroupCountOfTree(tree))
         .reduce((sum, current) => sum + current, 0);
