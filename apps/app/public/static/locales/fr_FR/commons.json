@@ -42,7 +42,8 @@
     "remove_share_link": "{{count}} liens de partage supprimés",
     "remove_share_link_success": "Lien de partage {{shareLinkId}} supprimé",
     "update_failed": "Échec de mise à jour de {{target}}",
-    "update_successed": "Succès de mise à jour de {{target}}"
+    "update_successed": "Succès de mise à jour de {{target}}",
+    "fetch_failed": "Échec du chargement de {{target}}"
   },
   "alert": {
     "siteUrl_is_not_set": "'URL du site' n'est pas renseigné. Remplir depuis {{link}}",

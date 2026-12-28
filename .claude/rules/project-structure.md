@@ -15,6 +15,7 @@ growi/
 │   ├── editor/        # Markdown editor
 │   └── pluginkit/     # Plugin framework
 └── .claude/
+    ├── agents/        # Subagent definitions (`reviewer`)
     ├── rules/         # Always loaded into every session
     └── skills/        # Load on demand via Skill tool
 ```

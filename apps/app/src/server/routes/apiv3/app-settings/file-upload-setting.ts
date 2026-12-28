@@ -4,7 +4,7 @@ import {
   toNonBlankStringOrUndefined,
 } from '@growi/core/dist/interfaces';
 import { ErrorV3 } from '@growi/core/dist/models';
-import type { Router } from 'express';
+import type { RequestHandler, Router } from 'express';
 import express from 'express';
 import { body } from 'express-validator';
 
@@ -14,11 +14,14 @@ import { accessTokenParser } from '~/server/middlewares/access-token-parser';
 import adminRequiredFactory from '~/server/middlewares/admin-required';
 import loginRequiredFactory from '~/server/middlewares/login-required';
 import { configManager } from '~/server/service/config-manager';
+import type { ConfigKey } from '~/server/service/config-manager/config-definition';
 import { getTranslation } from '~/server/service/i18next';
 import loggerFactory from '~/utils/logger';
 
 import { generateAddActivityMiddleware } from '../../../middlewares/add-activity';
 import { apiV3FormValidator } from '../../../middlewares/apiv3-form-validator';
+import type { ApiV3Response } from '../interfaces/apiv3-response';
+import { getFileUploadSettingParams } from './file-upload-setting-params';
 
 const logger = loggerFactory(
   'growi:routes:apiv3:app-settings:file-upload-setting',
@@ -26,39 +29,45 @@ const logger = loggerFactory(
 
 const router = express.Router();
 
-type BaseResponseParams = {
-  fileUploadType: string;
-};
+const RELAY_MODE_FIELDS = [
+  {
+    storage: 'aws',
+    configKey: 'aws:referenceFileWithRelayMode',
+    bodyKey: 's3ReferenceFileWithRelayMode',
+  },
+  {
+    storage: 'gcs',
+    configKey: 'gcs:referenceFileWithRelayMode',
+    bodyKey: 'gcsReferenceFileWithRelayMode',
+  },
+  {
+    storage: 'azure',
+    configKey: 'azure:referenceFileWithRelayMode',
+    bodyKey: 'azureReferenceFileWithRelayMode',
+  },
+] as const;
 
-type GcsResponseParams = BaseResponseParams & {
-  gcsApiKeyJsonPath?: string;
-  gcsBucket?: string;
-  gcsUploadNamespace?: string;
-  gcsReferenceFileWithRelayMode?: boolean;
+// Runs after addActivity and before the validators, so the refused attempt is
+// audited and no part of the body is checked or saved.
+const refuseRelayModeWhileLockedByEnvVar: RequestHandler = (
+  req,
+  res: ApiV3Response,
+  next,
+) => {
+  if (
+    RELAY_MODE_FIELDS.some(({ bodyKey }) => req.body[bodyKey] != null) &&
+    configManager.getConfig('env:useOnlyEnvVars:app:fileUploadRelayMode')
+  ) {
+    return res.apiv3Err(
+      new ErrorV3(
+        'The file delivery method is fixed by an environment variable and cannot be changed here',
+        'config_locked_by_env_vars',
+      ),
+      409,
+    );
+  }
+  return next();
 };
-
-type AwsResponseParams = BaseResponseParams & {
-  s3Region?: string;
-  s3CustomEndpoint?: string;
-  s3Bucket?: string;
-  s3AccessKeyId?: string;
-  s3ReferenceFileWithRelayMode?: boolean;
-};
-
-type AzureResponseParams = BaseResponseParams & {
-  azureTenantId?: string;
-  azureClientId?: string;
-  azureClientSecret?: string;
-  azureStorageAccountName?: string;
-  azureStorageContainerName?: string;
-  azureReferenceFileWithRelayMode?: boolean;
-};
-
-type ResponseParams =
-  | BaseResponseParams
-  | GcsResponseParams
-  | AwsResponseParams
-  | AzureResponseParams;
 
 const validator = {
   fileUploadSetting: [
@@ -110,6 +119,25 @@ const validator = {
 };
 
 /**
+ * Save the settings that may be left empty. The admin form sends only the ones
+ * the administrator changed, so a missing value keeps the saved one; only a
+ * blank value removes it.
+ */
+const updateOptionalSettings = async (
+  requested: Partial<Record<ConfigKey, string | null>>,
+): Promise<void> => {
+  const updates = Object.fromEntries(
+    Object.entries(requested)
+      .filter(([, value]) => value !== undefined)
+      .map(([key, value]) => [key, toNonBlankStringOrUndefined(value)]),
+  );
+  await configManager.updateConfigs(updates, {
+    skipPubsub: true,
+    removeIfUndefined: true,
+  });
+};
+
+/**
  * @swagger
  *
  *    /app-settings/file-upload-settings:
@@ -118,7 +146,7 @@ const validator = {
  *        security:
  *          - cookieAuth: []
  *        summary: /app-settings/file-upload-setting
- *        description: Update fileUploadSetting
+ *        description: Update fileUploadSetting. An optional setting missing from the request keeps its saved value; a blank value removes it.
  *        requestBody:
  *          required: true
  *          content:
@@ -136,6 +164,8 @@ const validator = {
  *                    responseParams:
  *                      type: object
  *                      $ref: '#/components/schemas/FileUploadSettingParams'
+ *          409:
+ *            description: The file delivery method is fixed by an environment variable. Nothing was saved
  */
 export const setup = (crowi: Crowi): Router => {
   const loginRequiredStrictly = loginRequiredFactory(crowi);
@@ -150,6 +180,7 @@ export const setup = (crowi: Crowi): Router => {
     loginRequiredStrictly,
     adminRequired,
     addActivity,
+    refuseRelayModeWhileLockedByEnvVar,
     validator.fileUploadSetting,
     apiV3FormValidator,
     async (req, res) => {
@@ -199,53 +230,15 @@ export const setup = (crowi: Crowi): Router => {
               'app:fileUploadType': fileUploadType,
               'aws:s3Region': toNonBlankString(req.body.s3Region),
               'aws:s3Bucket': toNonBlankString(req.body.s3Bucket),
-              'aws:referenceFileWithRelayMode':
-                req.body.s3ReferenceFileWithRelayMode,
             },
             { skipPubsub: true },
           );
 
-          // Update optional non-secret fields (can be removed if undefined)
-          await configManager.updateConfigs(
-            {
-              'aws:s3CustomEndpoint': toNonBlankStringOrUndefined(
-                req.body.s3CustomEndpoint,
-              ),
-            },
-            {
-              skipPubsub: true,
-              removeIfUndefined: true,
-            },
-          );
-
-          // Update secret fields only if explicitly provided in request
-          if (req.body.s3AccessKeyId !== undefined) {
-            await configManager.updateConfigs(
-              {
-                'aws:s3AccessKeyId': toNonBlankStringOrUndefined(
-                  req.body.s3AccessKeyId,
-                ),
-              },
-              {
-                skipPubsub: true,
-                removeIfUndefined: true,
-              },
-            );
-          }
-
-          if (req.body.s3SecretAccessKey !== undefined) {
-            await configManager.updateConfigs(
-              {
-                'aws:s3SecretAccessKey': toNonBlankStringOrUndefined(
-                  req.body.s3SecretAccessKey,
-                ),
-              },
-              {
-                skipPubsub: true,
-                removeIfUndefined: true,
-              },
-            );
-          }
+          await updateOptionalSettings({
+            'aws:s3CustomEndpoint': req.body.s3CustomEndpoint,
+            'aws:s3AccessKeyId': req.body.s3AccessKeyId,
+            'aws:s3SecretAccessKey': req.body.s3SecretAccessKey,
+          });
         } catch (err) {
           const msg = `Error occurred in updating AWS S3 settings: ${err.message}`;
           logger.error('Error', err);
@@ -258,34 +251,15 @@ export const setup = (crowi: Crowi): Router => {
           await configManager.updateConfigs(
             {
               'app:fileUploadType': fileUploadType,
-              'gcs:referenceFileWithRelayMode':
-                req.body.gcsReferenceFileWithRelayMode,
             },
             { skipPubsub: true },
           );
 
-          // Update optional non-secret fields (can be removed if undefined)
-          await configManager.updateConfigs(
-            {
-              'gcs:bucket': toNonBlankStringOrUndefined(req.body.gcsBucket),
-              'gcs:uploadNamespace': toNonBlankStringOrUndefined(
-                req.body.gcsUploadNamespace,
-              ),
-            },
-            { skipPubsub: true, removeIfUndefined: true },
-          );
-
-          // Update secret fields only if explicitly provided in request
-          if (req.body.gcsApiKeyJsonPath !== undefined) {
-            await configManager.updateConfigs(
-              {
-                'gcs:apiKeyJsonPath': toNonBlankStringOrUndefined(
-                  req.body.gcsApiKeyJsonPath,
-                ),
-              },
-              { skipPubsub: true, removeIfUndefined: true },
-            );
-          }
+          await updateOptionalSettings({
+            'gcs:bucket': req.body.gcsBucket,
+            'gcs:uploadNamespace': req.body.gcsUploadNamespace,
+            'gcs:apiKeyJsonPath': req.body.gcsApiKeyJsonPath,
+          });
         } catch (err) {
           const msg = `Error occurred in updating GCS settings: ${err.message}`;
           logger.error('Error', err);
@@ -298,42 +272,17 @@ export const setup = (crowi: Crowi): Router => {
           await configManager.updateConfigs(
             {
               'app:fileUploadType': fileUploadType,
-              'azure:referenceFileWithRelayMode':
-                req.body.azureReferenceFileWithRelayMode,
             },
             { skipPubsub: true },
           );
 
-          // Update optional non-secret fields (can be removed if undefined)
-          await configManager.updateConfigs(
-            {
-              'azure:tenantId': toNonBlankStringOrUndefined(
-                req.body.azureTenantId,
-              ),
-              'azure:clientId': toNonBlankStringOrUndefined(
-                req.body.azureClientId,
-              ),
-              'azure:storageAccountName': toNonBlankStringOrUndefined(
-                req.body.azureStorageAccountName,
-              ),
-              'azure:storageContainerName': toNonBlankStringOrUndefined(
-                req.body.azureStorageContainerName,
-              ),
-            },
-            { skipPubsub: true, removeIfUndefined: true },
-          );
-
-          // Update secret fields only if explicitly provided in request
-          if (req.body.azureClientSecret !== undefined) {
-            await configManager.updateConfigs(
-              {
-                'azure:clientSecret': toNonBlankStringOrUndefined(
-                  req.body.azureClientSecret,
-                ),
-              },
-              { skipPubsub: true, removeIfUndefined: true },
-            );
-          }
+          await updateOptionalSettings({
+            'azure:tenantId': req.body.azureTenantId,
+            'azure:clientId': req.body.azureClientId,
+            'azure:clientSecret': req.body.azureClientSecret,
+            'azure:storageAccountName': req.body.azureStorageAccountName,
+            'azure:storageContainerName': req.body.azureStorageContainerName,
+          });
         } catch (err) {
           const msg = `Error occurred in updating Azure settings: ${err.message}`;
           logger.error('Error', err);
@@ -342,61 +291,35 @@ export const setup = (crowi: Crowi): Router => {
       }
 
       try {
+        const relayModeField = RELAY_MODE_FIELDS.find(
+          ({ storage }) => storage === fileUploadType,
+        );
+
+        if (relayModeField != null) {
+          const relayMode = req.body[relayModeField.bodyKey];
+          if (relayMode != null) {
+            await configManager.updateConfig(
+              relayModeField.configKey,
+              relayMode,
+              { skipPubsub: true },
+            );
+          }
+        }
+      } catch (err) {
+        const msg = `Error occurred in updating ${fileUploadType} relay mode: ${err.message}`;
+        logger.error('Error', err);
+        return res.apiv3Err(new ErrorV3(msg, 'update-fileUploadType-failed'));
+      }
+
+      try {
         await crowi.setUpFileUpload(true);
         crowi.fileUploaderSwitchService.publishUpdatedMessage();
-
-        let responseParams: ResponseParams = {
-          fileUploadType: configManager.getConfig('app:fileUploadType'),
-        };
-
-        if (fileUploadType === 'gcs') {
-          responseParams = {
-            fileUploadType: configManager.getConfig('app:fileUploadType'),
-            gcsApiKeyJsonPath: configManager.getConfig('gcs:apiKeyJsonPath'),
-            gcsBucket: configManager.getConfig('gcs:bucket'),
-            gcsUploadNamespace: configManager.getConfig('gcs:uploadNamespace'),
-            gcsReferenceFileWithRelayMode: configManager.getConfig(
-              'gcs:referenceFileWithRelayMode',
-            ),
-          };
-        }
-
-        if (fileUploadType === 'aws') {
-          responseParams = {
-            fileUploadType: configManager.getConfig('app:fileUploadType'),
-            s3Region: configManager.getConfig('aws:s3Region'),
-            s3CustomEndpoint: configManager.getConfig('aws:s3CustomEndpoint'),
-            s3Bucket: configManager.getConfig('aws:s3Bucket'),
-            s3AccessKeyId: configManager.getConfig('aws:s3AccessKeyId'),
-            s3ReferenceFileWithRelayMode: configManager.getConfig(
-              'aws:referenceFileWithRelayMode',
-            ),
-          };
-        }
-
-        if (fileUploadType === 'azure') {
-          responseParams = {
-            fileUploadType: configManager.getConfig('app:fileUploadType'),
-            azureTenantId: configManager.getConfig('azure:tenantId'),
-            azureClientId: configManager.getConfig('azure:clientId'),
-            azureClientSecret: configManager.getConfig('azure:clientSecret'),
-            azureStorageAccountName: configManager.getConfig(
-              'azure:storageAccountName',
-            ),
-            azureStorageContainerName: configManager.getConfig(
-              'azure:storageContainerName',
-            ),
-            azureReferenceFileWithRelayMode: configManager.getConfig(
-              'azure:referenceFileWithRelayMode',
-            ),
-          };
-        }
 
         const parameters = {
           action: SupportedAction.ACTION_ADMIN_FILE_UPLOAD_CONFIG_UPDATE,
         };
         activityEvent.emit('update', res.locals.activity._id, parameters);
-        return res.apiv3({ responseParams });
+        return res.apiv3({ responseParams: getFileUploadSettingParams() });
       } catch (err) {
         const msg = 'Error occurred in retrieving file upload configurations';
         logger.error('Error', err);

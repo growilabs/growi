@@ -42,7 +42,8 @@
     "remove_share_link": "Succeeded to remove {{count}} share links",
     "remove_share_link_success": "Succeeded to remove {{shareLinkId}}",
     "update_failed": "Failed to update {{target}}",
-    "update_successed": "Succeeded to update {{target}}"
+    "update_successed": "Succeeded to update {{target}}",
+    "fetch_failed": "Failed to load {{target}}"
   },
   "alert": {
     "siteUrl_is_not_set": "'Site URL' is NOT set. Set it from the {{link}}",

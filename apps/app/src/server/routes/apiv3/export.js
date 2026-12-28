@@ -5,11 +5,13 @@ import { body, param } from 'express-validator';
 import mongoose from 'mongoose';
 import sanitize from 'sanitize-filename';
 
+import { recordArchiveOperation } from '~/features/opentelemetry/server';
 import { SupportedAction } from '~/interfaces/activity';
 import { accessTokenParser } from '~/server/middlewares/access-token-parser';
 import adminRequiredFactory from '~/server/middlewares/admin-required';
 import loginRequiredFactory from '~/server/middlewares/login-required';
 import { exportService } from '~/server/service/export';
+import { ExportAlreadyRunningError } from '~/server/service/export-already-running-error';
 import loggerFactory from '~/utils/logger';
 
 import { generateAddActivityMiddleware } from '../../middlewares/add-activity';
@@ -264,7 +266,25 @@ export const setup = (crowi) => {
       try {
         const { collections } = req.body;
 
-        exportService.export(collections);
+        // Not awaited: the response is returned without waiting for the export to finish.
+        // A null result means nothing was produced and counts as a failure. A request
+        // refused because another export is running is not counted.
+        exportService.export(collections).then(
+          (zipFileStat) => {
+            recordArchiveOperation(
+              'create',
+              zipFileStat != null ? 'success' : 'failure',
+            );
+          },
+          (err) => {
+            if (err instanceof ExportAlreadyRunningError) {
+              logger.warn({ err }, 'Refused to export collections');
+              return;
+            }
+            recordArchiveOperation('create', 'failure');
+            logger.error({ err }, 'Failed to export collections');
+          },
+        );
 
         const parameters = {
           action: SupportedAction.ACTION_ADMIN_ARCHIVE_DATA_CREATE,

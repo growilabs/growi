@@ -1,6 +1,6 @@
 {
   "name": "@growi/pdf-converter",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "license": "MIT",
@@ -9,7 +9,6 @@
   "scripts": {
     "dev:pdf-converter:ci": "node --import @swc-node/register/esm-register -r \"dotenv-flow/config\" src/index.ts --ci",
     "dev:pdf-converter": "nodemon -r \"dotenv-flow/config\" src/index.ts",
-    "start:prod:ci": "pnpm start:prod --ci",
     "start:prod": "node dist/index.js",
     "lint:biome": "biome check",
     "lint:typecheck": "tsgo --noEmit",

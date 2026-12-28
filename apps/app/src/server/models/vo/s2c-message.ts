@@ -16,8 +16,6 @@ export class S2cMessagePageUpdated {
 
   revisionId: string;
 
-  revisionBody: string;
-
   revisionUpdateAt: Date;
 
   revisionOrigin: string | undefined;
@@ -26,6 +24,9 @@ export class S2cMessagePageUpdated {
 
   lastUpdateUsername?: string;
 
+  // NOTE: the revision body is deliberately NOT carried here. It is private page
+  // content and this VO is broadcast over socket.io / relayed between nodes;
+  // clients fetch the body on demand through the ACL-gated GET /revisions/:id.
   constructor(page: IPage, user?: IUser) {
     const serializedPage = serializePageSecurely(page);
 
@@ -35,7 +36,6 @@ export class S2cMessagePageUpdated {
 
     this.pageId = _id;
     this.revisionId = revision;
-    this.revisionBody = page.revision.body;
     this.revisionUpdateAt = updatedAt;
     this.revisionOrigin = page.revision.origin;
 

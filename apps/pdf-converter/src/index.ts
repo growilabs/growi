@@ -21,6 +21,7 @@ async function bootstrap() {
     }
   } catch (error) {
     $log.error(error);
+    process.exit(1);
   }
 }
 

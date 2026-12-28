@@ -31,7 +31,6 @@ export const usePageUpdatedEffect = (): void => {
 
       const remoteData: RemoteRevisionData = {
         remoteRevisionId: s2cMessagePageUpdated.revisionId,
-        remoteRevisionBody: s2cMessagePageUpdated.revisionBody,
         remoteRevisionLastUpdateUser:
           s2cMessagePageUpdated.remoteLastUpdateUser,
         remoteRevisionLastUpdatedAt: s2cMessagePageUpdated.revisionUpdateAt,

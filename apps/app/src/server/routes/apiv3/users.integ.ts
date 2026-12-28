@@ -11,6 +11,7 @@ import { SupportedAction } from '~/interfaces/activity';
 import type Crowi from '~/server/crowi';
 import Activity from '~/server/models/activity';
 import { UserStatus } from '~/server/models/user/conts';
+import { prisma } from '~/utils/prisma';
 
 interface TestRequest extends Request {
   user?: unknown;
@@ -43,6 +44,14 @@ vi.mock('~/server/middlewares/login-required', () => ({
         res.sendStatus(403);
         return;
       }
+      next();
+    },
+}));
+
+vi.mock('~/server/middlewares/add-activity', () => ({
+  generateAddActivityMiddleware:
+    () => (_req: Request, res: Response, next: NextFunction) => {
+      res.locals.activity = { _id: 'activity-id' };
       next();
     },
 }));
@@ -537,6 +546,209 @@ describe('GET /usernames', () => {
     ]);
     expect(new Set(response.body.mixedUsernames)).toEqual(
       new Set(['somejohnson']),
+    );
+  });
+});
+
+describe('PUT /reset-password', () => {
+  let app: express.Application;
+  // biome-ignore lint/suspicious/noImplicitAnyLet: the User model factory is untyped JS
+  let User;
+  const createdUserIds: Types.ObjectId[] = [];
+
+  beforeAll(async () => {
+    const crowi = await getInstance();
+    User = crowi.models.User;
+    const { default: addCustomFunctionToResponse } = await import('./response');
+    addCustomFunctionToResponse(express);
+
+    const { setup } = await import('./users');
+    app = express();
+    app.use(express.json());
+    app.use('/', setup(crowi));
+  });
+
+  afterEach(async () => {
+    currentUser.value = null;
+    await User.deleteMany({ _id: { $in: createdUserIds } });
+    createdUserIds.length = 0;
+  });
+
+  it("returns the new password without the target user's credentials", async () => {
+    const admin = await User.create({
+      name: 'Reset Admin',
+      username: 'reset-admin',
+      email: 'reset-admin@example.com',
+      admin: true,
+    });
+    const target = await User.create({
+      name: 'Reset Target',
+      username: 'reset-target',
+      email: 'reset-target@example.com',
+    });
+    createdUserIds.push(admin._id, target._id);
+    await target.updateApiToken();
+    currentUser.value = admin;
+
+    const response = await request(app)
+      .put('/reset-password')
+      .send({ id: target._id });
+
+    expect(response.status).toBe(200);
+    expect(response.body.newPassword).toEqual(expect.any(String));
+    expect(response.body.user.username).toBe('reset-target');
+    const { apiToken, password } = await User.findById(target._id);
+    const body = JSON.stringify(response.body);
+    expect(body).not.toContain(apiToken);
+    expect(body).not.toContain(password);
+  });
+});
+
+describe('POST /invite', () => {
+  let app: express.Application;
+  // biome-ignore lint/suspicious/noImplicitAnyLet: the User model factory is untyped JS
+  let User;
+  const email = 'invited-by-test@example.com';
+
+  beforeAll(async () => {
+    const crowi = await getInstance();
+    User = crowi.models.User;
+    const { default: addCustomFunctionToResponse } = await import('./response');
+    addCustomFunctionToResponse(express);
+
+    const { setup } = await import('./users');
+    app = express();
+    app.use(express.json());
+    app.use('/', setup(crowi));
+  });
+
+  afterEach(async () => {
+    currentUser.value = null;
+    await User.deleteMany({
+      email: { $in: [email, 'invite-admin@example.com'] },
+    });
+  });
+
+  it('returns the invited user in its serialized form', async () => {
+    currentUser.value = await User.create({
+      name: 'Invite Admin',
+      username: 'invite-admin',
+      email: 'invite-admin@example.com',
+      admin: true,
+    });
+
+    const response = await request(app)
+      .post('/invite')
+      .send({ shapedEmailList: [email], sendEmail: false });
+
+    expect(response.status).toBe(201);
+    const [created] = response.body.createdUserList;
+    expect(created.email).toBe(email);
+    expect(created.password).toEqual(expect.any(String));
+    expect(created.user).not.toHaveProperty('password');
+    const { password } = await User.findOne({ email });
+    expect(JSON.stringify(response.body)).not.toContain(password);
+  });
+});
+
+describe('GET /external-accounts', () => {
+  let app: express.Application;
+  let User: Model<IUser>;
+  const createdUserIds: Types.ObjectId[] = [];
+
+  beforeAll(async () => {
+    const crowi = await getInstance();
+    User = mongoose.model<IUser>('User');
+    const responseModule = await import('./response');
+    const addCustomFunctionToResponse =
+      'default' in responseModule ? responseModule.default : responseModule;
+    if (typeof addCustomFunctionToResponse !== 'function') {
+      throw new Error('Module does not export a function');
+    }
+    addCustomFunctionToResponse(express);
+
+    app = express();
+    app.use(express.json());
+    app.use((req: TestRequest, _res, next) => {
+      req.crowi = crowi;
+      next();
+    });
+    const { setup } = await import('./users');
+    app.use('/', setup(crowi));
+  });
+
+  afterEach(async () => {
+    currentUser.value = null;
+    await prisma.externalaccounts.deleteMany({
+      where: { userId: { in: createdUserIds.map((id) => id.toString()) } },
+    });
+    await User.deleteMany({ _id: { $in: createdUserIds } });
+    createdUserIds.length = 0;
+  });
+
+  const createLinkedUser = async (
+    username: string,
+    credentials: Partial<Pick<IUser, 'password' | 'apiToken'>>,
+  ) => {
+    const user = await User.create({
+      name: username,
+      username,
+      email: `${username}@example.com`,
+      status: UserStatus.STATUS_ACTIVE,
+      ...credentials,
+    });
+    createdUserIds.push(user._id);
+    const account = await prisma.externalaccounts.create({
+      data: {
+        providerType: 'ldap',
+        accountId: `ldap-${username}`,
+        userId: user._id.toString(),
+      },
+    });
+    return { user, account };
+  };
+
+  it('lists the linked users without their credentials, telling only whether a password is set', async () => {
+    const admin = await User.create({
+      name: 'EA Admin',
+      username: 'ea-admin',
+      email: 'ea-admin@example.com',
+      admin: true,
+    });
+    createdUserIds.push(admin._id);
+    currentUser.value = admin;
+
+    const withPassword = await createLinkedUser('ea-with-password', {
+      password: 'ea-password-hash',
+      apiToken: 'ea-legacy-api-token',
+    });
+    const withoutPassword = await createLinkedUser('ea-without-password', {});
+
+    const response = await request(app).get('/external-accounts');
+
+    expect(response.status).toBe(200);
+    expect(response.text).not.toContain('ea-password-hash');
+    expect(response.text).not.toContain('ea-legacy-api-token');
+
+    expect(response.body.paginateResult.docs).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          _id: withPassword.account.id,
+          accountId: 'ldap-ea-with-password',
+          user: expect.objectContaining({
+            _id: withPassword.user._id.toString(),
+            username: 'ea-with-password',
+            isPasswordSet: true,
+          }),
+        }),
+        expect.objectContaining({
+          _id: withoutPassword.account.id,
+          user: expect.objectContaining({
+            username: 'ea-without-password',
+            isPasswordSet: false,
+          }),
+        }),
+      ]),
     );
   });
 });

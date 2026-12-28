@@ -1,5 +1,13 @@
 # @growi/core
 
+## 3.4.3
+
+### Patch Changes
+
+- [#12581](https://github.com/growilabs/growi/pull/12581) [`c533882`](https://github.com/growilabs/growi/commit/c533882a07ada38c757ec8f5669f886ba605489e) Thanks [@yuki-takei](https://github.com/yuki-takei)! - `IAdminExternalAccount['user']` no longer has `password` and `apiToken`, and `email` is present only when the user publishes it. Use the new `isPasswordSet` to tell whether the user has a password.
+
+- [#12531](https://github.com/growilabs/growi/pull/12531) [`d7ca0e2`](https://github.com/growilabs/growi/commit/d7ca0e234c4423a72f4620c8feac21f08575033a) Thanks [@yuki-takei](https://github.com/yuki-takei)! - Make path-prefix queries faster for page paths that contain `-`: `escapeStringForMongoRegex` no longer escapes `-`, so MongoDB can use the full literal prefix of the anchored regex as an index range instead of scanning every key under the part before the first `-`.
+
 ## 3.4.2
 
 ### Patch Changes
