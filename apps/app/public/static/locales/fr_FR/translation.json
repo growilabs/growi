@@ -387,6 +387,7 @@
   },
   "page_edit": {
     "waiting_for_first_sync": "Connexion au serveur d'édition collaborative et chargement de la page. Vous pourrez modifier et enregistrer la page une fois cette opération terminée. Si elle n'aboutit pas, demandez à votre administrateur de vérifier que les connexions WebSocket vers /yjs sont autorisées (par exemple par le proxy) et de consulter les erreurs dans les journaux du serveur.",
+    "uploaded_without_link": "{{fileName}} a été joint. Le lien n'a pas été inséré dans le texte, car la page concernée ne pouvait pas être modifiée à ce moment-là.",
     "input_channels": "Canal Slack...",
     "theme": "Thème",
     "keymap": "Raccourcis",

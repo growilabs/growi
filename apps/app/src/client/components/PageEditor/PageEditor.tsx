@@ -12,7 +12,10 @@ import type { IPageHasId } from '@growi/core/dist/interfaces';
 import { globalEventTarget, pathUtils } from '@growi/core/dist/utils';
 import { GlobalCodeMirrorEditorKey, useSetResolvedTheme } from '@growi/editor';
 import { CodeMirrorEditorMain } from '@growi/editor/dist/client/components/CodeMirrorEditorMain';
-import { useCodeMirrorEditorIsolated } from '@growi/editor/dist/client/stores/codemirror-editor';
+import {
+  useCodeMirrorEditorIsolated,
+  useGetCodeMirrorEditorIsolated,
+} from '@growi/editor/dist/client/stores/codemirror-editor';
 import detectIndent from 'detect-indent';
 import { useAtomValue } from 'jotai';
 import { useTranslation } from 'next-i18next';
@@ -50,6 +53,7 @@ import {
   useCurrentIndentSizeActions,
   useEditingMarkdown,
   useEditorMode,
+  useGetSyncedPageId,
   useIsEditorWaitingForFirstSync,
   useIsWaitingForFirstSync,
   useReservedNextCaretLineValue,
@@ -79,7 +83,6 @@ import { InitialSyncAlert } from './InitialSyncAlert';
 import Preview from './Preview';
 import { useScrollSync } from './scroll-sync';
 import { useFitToVisualViewport } from './use-fit-to-visual-viewport';
-import { useInsertIntoPageEditor } from './use-insert-into-page-editor';
 
 import '../GrowiEditor.vendor-styles.prebuilt';
 
@@ -138,6 +141,7 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
   const isWaitingForFirstSync = useIsWaitingForFirstSync();
   const isEditorWaitingForFirstSync = useIsEditorWaitingForFirstSync();
   const setSyncedPageId = useSetSyncedPageId();
+  const getSyncedPageId = useGetSyncedPageId();
   const onConflict = useConflictResolver();
   const reservedNextCaretLine = useReservedNextCaretLineValue();
   const setReservedNextCaretLine = useSetReservedNextCaretLine();
@@ -196,6 +200,9 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
   }, [initialValue]);
 
   const { data: codeMirrorEditor } = useCodeMirrorEditorIsolated(
+    GlobalCodeMirrorEditorKey.MAIN,
+  );
+  const getCodeMirrorEditor = useGetCodeMirrorEditorIsolated(
     GlobalCodeMirrorEditorKey.MAIN,
   );
 
@@ -368,12 +375,6 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
     setReservedNextCaretLine,
   ]);
 
-  const prepareInsertion = useInsertIntoPageEditor(
-    isAcceptingInput ? (pageId ?? undefined) : undefined,
-    codeMirrorEditor?.insertText,
-    codeMirrorEditor?.appendParagraph,
-  );
-
   // the upload event handler
   const uploadHandler = useCallback(
     (files: File[]) => {
@@ -382,22 +383,31 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
         throw new Error('pageId is invalid');
       }
 
-      const insertLink = prepareInsertion(pageId);
       uploadAttachments(pageId, files, {
         onUploaded: (attachment) => {
           const fileName = attachment.originalName;
 
+          // The user may have left the editor or the page during the upload
+          const editor =
+            getSyncedPageId() === pageId ? getCodeMirrorEditor() : null;
+          if (editor == null) {
+            toastWarning(t('page_edit.uploaded_without_link', { fileName }));
+            return;
+          }
+
           const prefix = attachment.fileFormat.startsWith('image/')
             ? '!' // use "![fileName](url)" syntax when image
             : '';
-          insertLink(`${prefix}[${fileName}](${attachment.filePathProxied})\n`);
+          const insertText = `${prefix}[${fileName}](${attachment.filePathProxied})\n`;
+
+          editor.insertText(insertText);
         },
         onError: (error) => {
           toastError(error);
         },
       });
     },
-    [prepareInsertion, pageId],
+    [getCodeMirrorEditor, getSyncedPageId, pageId, t],
   );
 
   const onChangeHandler = useCallback(

@@ -3,6 +3,7 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import { createStore, Provider } from 'jotai';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { toastError, toastWarning } from '~/client/util/toastr';
 import { EditorMode, useSetReservedNextCaretLine } from '~/states/ui/editor';
 import { editorModeAtom } from '~/states/ui/editor/editor-mode';
 
@@ -26,13 +27,15 @@ const mocks = vi.hoisted(() => ({
     focus: () => {},
     setCaretLine: vi.fn(),
     insertText: vi.fn(),
-    appendParagraph: vi.fn(),
     view: { state: { selection: { main: { anchor: 0, head: 0 } } } },
   },
 }));
 
 vi.mock('next-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    t: (key: string, options?: { fileName: string }) =>
+      options == null ? key : `${key}: ${options.fileName}`,
+  }),
 }));
 vi.mock('~/client/util/toastr', () => ({
   toastError: vi.fn(),
@@ -88,6 +91,7 @@ vi.mock('@growi/editor', () => ({
 }));
 vi.mock('@growi/editor/dist/client/stores/codemirror-editor', () => ({
   useCodeMirrorEditorIsolated: () => ({ data: mocks.editor }),
+  useGetCodeMirrorEditorIsolated: () => () => mocks.editor,
 }));
 vi.mock('@growi/editor/dist/client/components/CodeMirrorEditorMain', () => ({
   CodeMirrorEditorMain: (props: unknown) => {
@@ -205,7 +209,7 @@ describe('PageEditor: saving and the initial sync', () => {
   });
 });
 
-describe('PageEditor: what has to wait for the initial sync', () => {
+describe('PageEditor: what gets ready at any time', () => {
   let store: ReturnType<typeof createStore>;
   let rerender: ReturnType<typeof render>['rerender'];
   let reserveCaretLine: (line: number) => void;
@@ -242,9 +246,8 @@ describe('PageEditor: what has to wait for the initial sync', () => {
   };
   const insertedTexts = () =>
     mocks.editor.insertText.mock.calls.map(([text]) => text);
-  /** those which do not go to the caret */
-  const appendedParagraphs = () =>
-    mocks.editor.appendParagraph.mock.calls.map(([text]) => text);
+  const warnings = () =>
+    vi.mocked(toastWarning).mock.calls.map(([content]) => content);
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -258,110 +261,65 @@ describe('PageEditor: what has to wait for the initial sync', () => {
   describe('the link to an uploaded file', () => {
     beforeEach(() => setHasSynced(true));
 
-    it('is inserted right away, at the caret, while the page is being edited', () => {
+    it('is inserted while the page is being edited', () => {
       upload('a.txt')();
       upload('b.txt')();
       expect(insertedTexts()).toEqual([
         '[a.txt](/attachment/a.txt)\n',
         '[b.txt](/attachment/b.txt)\n',
       ]);
-      expect(appendedParagraphs()).toEqual([]);
+      expect(warnings()).toEqual([]);
     });
 
-    it('is inserted once, after the sync, when the upload finishes before it', () => {
+    it('is inserted when the upload finishes after coming back', () => {
       const finish = upload('a.txt');
       setHasSynced(false);
+      setHasSynced(true);
       finish();
-      expect(appendedParagraphs()).toEqual([]);
-
-      setHasSynced(true);
-      expect(appendedParagraphs()).toEqual(['[a.txt](/attachment/a.txt)\n']);
-
-      setHasSynced(false);
-      setHasSynced(true);
-      expect(appendedParagraphs()).toHaveLength(1);
+      expect(insertedTexts()).toEqual(['[a.txt](/attachment/a.txt)\n']);
+      expect(warnings()).toEqual([]);
     });
 
-    it('is inserted on coming back when the upload finishes in the view', () => {
-      const finish = upload('a.txt');
-      switchTo(EditorMode.View);
-      setHasSynced(false);
-      finish();
-      switchTo(EditorMode.Editor);
-      expect(appendedParagraphs()).toEqual([]);
-
-      setHasSynced(true);
-      expect(appendedParagraphs()).toEqual(['[a.txt](/attachment/a.txt)\n']);
-    });
-
-    it('does not go to the caret when the upload finishes after coming back', () => {
+    it.each<[string, () => void]>([
+      [
+        'in the view',
+        () => {
+          switchTo(EditorMode.View);
+          setHasSynced(false);
+        },
+      ],
+      ['before the sync', () => setHasSynced(false)],
+      [
+        'while another page is being edited',
+        () => {
+          moveTo('another-page-id');
+          setHasSynced(true);
+        },
+      ],
+    ])('is not inserted, also not later, and the user is told once for each file, when the upload finishes %s', (_name, leave) => {
       const finishA = upload('a.txt');
       const finishB = upload('b.txt');
-      switchTo(EditorMode.View);
-      setHasSynced(false);
-      switchTo(EditorMode.Editor);
-      setHasSynced(true);
-      finishB();
-      finishA();
-      expect(appendedParagraphs()).toEqual([
-        '[b.txt](/attachment/b.txt)\n',
-        '[a.txt](/attachment/a.txt)\n',
-      ]);
-      expect(insertedTexts()).toEqual([]);
-
-      upload('c.txt')();
-      expect(insertedTexts()).toEqual(['[c.txt](/attachment/c.txt)\n']);
-    });
-
-    it('waits for its own page while another one is being edited', () => {
-      const finish = upload('a.txt');
-      moveTo('another-page-id');
-      finish();
-      setHasSynced(true);
-      expect(appendedParagraphs()).toEqual([]);
-
-      moveTo('page-id');
-      expect(appendedParagraphs()).toEqual([]);
-      setHasSynced(true);
-      expect(appendedParagraphs()).toEqual(['[a.txt](/attachment/a.txt)\n']);
-    });
-
-    it('is inserted only into its own page when those of two pages are waiting', () => {
-      const finishA = upload('a.txt');
-      moveTo('another-page-id');
-      setHasSynced(true);
-      const finishB = upload('b.txt');
-      switchTo(EditorMode.View);
-      setHasSynced(false);
+      leave();
       finishA();
       finishB();
 
       switchTo(EditorMode.Editor);
-      setHasSynced(true);
-      expect(appendedParagraphs()).toEqual(['[b.txt](/attachment/b.txt)\n']);
-
       moveTo('page-id');
       setHasSynced(true);
-      expect(appendedParagraphs()).toEqual([
-        '[b.txt](/attachment/b.txt)\n',
-        '[a.txt](/attachment/a.txt)\n',
-      ]);
       expect(insertedTexts()).toEqual([]);
+      expect(warnings()).toEqual([
+        'page_edit.uploaded_without_link: a.txt',
+        'page_edit.uploaded_without_link: b.txt',
+      ]);
     });
 
-    it('is inserted in the order in which the uploads finish', () => {
-      const finishA = upload('a.txt');
-      const finishB = upload('b.txt');
-      switchTo(EditorMode.View);
+    it('is not mentioned when the upload fails', () => {
+      upload('a.txt');
       setHasSynced(false);
-      finishB();
-      finishA();
-
-      switchTo(EditorMode.Editor);
-      setHasSynced(true);
-      expect(appendedParagraphs()).toEqual([
-        '[b.txt](/attachment/b.txt)\n[a.txt](/attachment/a.txt)\n',
-      ]);
+      const error = new Error('failed');
+      mocks.uploadAttachments.mock.lastCall?.[2].onError(error);
+      expect(vi.mocked(toastError).mock.calls).toEqual([[error]]);
+      expect(warnings()).toEqual([]);
     });
   });
 

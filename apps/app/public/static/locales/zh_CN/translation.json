@@ -381,6 +381,7 @@
   },
   "page_edit": {
     "waiting_for_first_sync": "正在连接协同编辑服务器并加载页面。完成之前无法编辑或保存。如果一直无法完成，请管理员确认（例如代理服务器）是否允许连接到 /yjs 的 WebSocket，并查看服务器日志中是否有错误。",
+    "uploaded_without_link": "已添加附件 {{fileName}}。由于当时无法编辑该附件所在的页面，因此未在正文中插入链接。",
     "input_channels": "频道名",
     "theme": "主题",
     "keymap": "键表",

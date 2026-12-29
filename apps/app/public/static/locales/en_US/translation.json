@@ -389,6 +389,7 @@
   },
   "page_edit": {
     "waiting_for_first_sync": "Connecting to the collaborative editing server and loading the page. You can edit and save the page once this finishes. If it does not finish, ask your administrator to check that WebSocket connections to /yjs are allowed (e.g. by the proxy), and to check the server log for errors.",
+    "uploaded_without_link": "{{fileName}} has been attached. The link to it is not in the text, because its page could not be edited at that moment.",
     "input_channels": "Slack channel name...",
     "theme": "Theme",
     "keymap": "Keymap",

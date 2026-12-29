@@ -1,4 +1,6 @@
+import { useCallback } from 'react';
 import { atom, useAtomValue, useSetAtom } from 'jotai';
+import { useAtomCallback } from 'jotai/utils';
 
 import { useCurrentPageId } from '~/states/page';
 
@@ -29,3 +31,7 @@ export const useIsEditorWaitingForFirstSync = (): boolean => {
 export const useSetSyncedPageId = () => {
   return useSetAtom(syncedPageIdAtom);
 };
+
+/** To ask at the time of the call, for what runs later than the render */
+export const useGetSyncedPageId = (): (() => string | undefined) =>
+  useAtomCallback(useCallback((get) => get(syncedPageIdAtom), []));

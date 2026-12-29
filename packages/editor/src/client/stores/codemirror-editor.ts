@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { deepEquals } from '@growi/core/dist/utils';
 import type {
   ReactCodeMirrorProps,
   UseCodeMirror,
 } from '@uiw/react-codemirror';
 import { atom, useAtom } from 'jotai';
-import { atomFamily } from 'jotai/utils';
+import { atomFamily, useAtomCallback } from 'jotai/utils';
 import deepmerge from 'ts-deepmerge';
 
 import {
@@ -106,3 +106,14 @@ export const useCodeMirrorEditorIsolated = (
     data: key != null ? (storedData ?? undefined) : undefined,
   };
 };
+
+/**
+ * Hook to get the current instance at the time of the call, for what runs later
+ * than the render. The one from the render may have been destroyed by then.
+ */
+export const useGetCodeMirrorEditorIsolated = (
+  key: string,
+): (() => UseCodeMirrorEditor | null) =>
+  useAtomCallback(
+    useCallback((get) => get(codeMirrorEditorAtomFamily(key)), [key]),
+  );

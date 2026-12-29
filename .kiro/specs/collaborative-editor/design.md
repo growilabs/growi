@@ -255,8 +255,8 @@ interface YWebsocketPersistence {
 - `readOnly` alone leaves it to each command to comply, so a `transactionFilter` drops the whole transaction. A command must send its change and the new selection in one transaction, or the selection moves although the change is refused
 - The lock (`isInputLocked`) and the link change in the same React commit. If the lock stayed longer, it would drop the changes of the others
 - `onSyncedPageChange` reports the page and not a boolean: right after moving to another page, the state still belongs to the previous one
-- What gets ready at any time waits for its page to be *shared*: the caret line reserved by the edit button of a heading, and the link to an uploaded file. A conflict cannot be resolved in the editor until then either, because the result would be refused
-- A link goes to the caret if the user has kept editing the page since the file was added. If not, also when the upload finishes after coming back, it goes to the end of the text, as a paragraph of its own: the place where the file was added is not known any more. There it does not break anything, such as the front matter, a heading or a table. It is put into the Y.Text with an origin of its own rather than by the editor, so that undoing what one has typed does not also remove a link which may be out of sight
+- The caret line reserved by the edit button of a heading waits for its page to be *shared*. A conflict cannot be resolved in the editor until then either, because the result would be refused
+- The link to an uploaded file goes to the caret if its page is *shared* when the upload finishes. Otherwise a toast tells that the file is attached but the link is not in the text. The link is not kept for later: the caret is no longer where it was meant for
 
 > **Note**: Client-side awareness display (EditingUserList stability, rich cursor rendering) is designed in the [`collaborative-editor-awareness`](../collaborative-editor-awareness/) spec.
 
