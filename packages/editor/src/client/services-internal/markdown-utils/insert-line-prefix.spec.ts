@@ -67,6 +67,13 @@ describe('insertLinePrefix', () => {
     expect(view.state.selection.main.head).toBe(doc.length);
   });
 
+  it('should move the caret at the beginning of a line behind the prefix', () => {
+    const view = createView('foo', 0);
+    insertLinePrefix(view, '-');
+    expect(view.state.doc.toString()).toBe('- foo');
+    expect(view.state.selection.main.head).toBe(2);
+  });
+
   it('should keep the same words selected when removing and adding prefix', () => {
     const doc = '- one\n- two\n- three';
     const view = createView(doc, 3, doc.indexOf('o\n- three'));
