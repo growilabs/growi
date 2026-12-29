@@ -1,4 +1,9 @@
-import type { ChangeSpec, Line, Text } from '@codemirror/state';
+import {
+  type ChangeSpec,
+  EditorSelection,
+  type Line,
+  type Text,
+} from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 
 // https://regex101.com/r/5ILXUX/1
@@ -15,23 +20,31 @@ const removePrefix = (text: string, prefix: string): string => {
 };
 
 /**
- * Keep the end of the line which stays the same out of the change, so that the
- * caret and the selection in it can be mapped through the change.
+ * Keep both ends of the line which stay the same out of the change, so that the
+ * caret and the selection in them can be mapped through the change.
  */
-const replaceLineHead = (line: Line, newText: string): ChangeSpec => {
+const replaceChangedPart = (line: Line, newText: string): ChangeSpec => {
   const oldText = line.text;
-  const maxLength = Math.min(oldText.length, newText.length);
-  let kept = 0;
-  while (
-    kept < maxLength &&
-    oldText[oldText.length - 1 - kept] === newText[newText.length - 1 - kept]
-  ) {
-    kept++;
+  const minLength = Math.min(oldText.length, newText.length);
+
+  let keptHead = 0;
+  while (keptHead < minLength && oldText[keptHead] === newText[keptHead]) {
+    keptHead++;
   }
+
+  let keptTail = 0;
+  while (
+    keptTail < minLength - keptHead &&
+    oldText[oldText.length - 1 - keptTail] ===
+      newText[newText.length - 1 - keptTail]
+  ) {
+    keptTail++;
+  }
+
   return {
-    from: line.from,
-    to: line.to - kept,
-    insert: newText.slice(0, newText.length - kept),
+    from: line.from + keptHead,
+    to: line.to - keptTail,
+    insert: newText.slice(keptHead, newText.length - keptTail),
   };
 };
 
@@ -143,7 +156,7 @@ export const insertLinePrefix = (
           newLine = `${newIndent}${prefixRemovedText}`;
         }
 
-        changes.push(replaceLineHead(line, newLine));
+        changes.push(replaceChangedPart(line, newLine));
       }
     } else {
       if (noSpaceIfPrefixExists && contentTrimmed.startsWith(prefix)) {
@@ -152,15 +165,26 @@ export const insertLinePrefix = (
         newLine = `${leadingSpaces}${prefix} ${contentTrimmed}`;
       }
 
-      changes.push(replaceLineHead(line, newLine));
+      changes.push(replaceChangedPart(line, newLine));
     }
   }
 
   if (changes.length > 0) {
+    const { selection } = view.state;
     const changeSet = view.state.changes(changes);
     view.dispatch({
       changes: changeSet,
-      selection: view.state.selection.map(changeSet, 1),
+      // Not selection.map(): it maps the two ends of a range toward each other,
+      // so they would swap when both are inside the replaced part
+      selection: EditorSelection.create(
+        selection.ranges.map(({ anchor, head }) =>
+          EditorSelection.range(
+            changeSet.mapPos(anchor, 1),
+            changeSet.mapPos(head, 1),
+          ),
+        ),
+        selection.mainIndex,
+      ),
     });
     view.focus();
   }

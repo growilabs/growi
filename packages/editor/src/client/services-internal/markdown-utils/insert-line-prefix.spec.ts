@@ -91,6 +91,30 @@ describe('insertLinePrefix', () => {
     expect(selectedText()).toBe('ne\n- tw');
   });
 
+  it.each([
+    { doc: '  - foo', selected: [1, 2], result: '  foo', typed: ' xfoo' },
+    { doc: '    - foo', selected: [1, 4], result: '    foo', typed: ' xfoo' },
+    {
+      doc: '    foo',
+      selected: [1, 2],
+      result: '    - foo',
+      typed: ' x  - foo',
+    },
+  ])('should let the user type over the part of the indent selected in "$doc"', ({
+    doc,
+    selected: [anchor, head],
+    result,
+    typed,
+  }) => {
+    const view = createView(doc, anchor, head);
+
+    insertLinePrefix(view, '-');
+    expect(view.state.doc.toString()).toBe(result);
+
+    view.dispatch(view.state.replaceSelection('x'));
+    expect(view.state.doc.toString()).toBe(typed);
+  });
+
   it('should handle heading prefix (#)', () => {
     const view = createView('hello', 0, 5);
     insertLinePrefix(view, '#');
