@@ -139,10 +139,6 @@ export const Header = (props: HeaderProps): JSX.Element => {
     };
   }, [activateByHash]);
 
-  // TODO: currentPageYjsData?.hasYdocsNewerThanLatestRevision === false make to hide the edit button when a Yjs draft exists
-  // This is because the current conditional logic cannot handle cases where the draft is an empty string.
-  // It will be possible to address this TODO ySyncAnnotation become available for import.
-  // Ref: https://github.com/yjs/y-codemirror.next/pull/30
   const showEditButton =
     !isGuestUser &&
     !isReadOnlyUser &&
