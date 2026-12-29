@@ -32,6 +32,14 @@ describe('insertParagraph', () => {
     expect(run(before)).toBe(after);
   });
 
+  it.each([
+    ['a paragraph', 'text'],
+    ['a table', '| a |\n| - |\n| 1 |'],
+    ['a list', '- a'],
+  ])('does not continue %s which ends right above', (_name, above) => {
+    expect(run(`${above}\n# h^`)).toBe(`${above}\n\n[a](/a)\n\n# h^`);
+  });
+
   it('keeps several lines together', () => {
     expect(run('# h^', '[a](/a)\n[b](/b)\n')).toBe('[a](/a)\n[b](/b)\n\n# h^');
   });
