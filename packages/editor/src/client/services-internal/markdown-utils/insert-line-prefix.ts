@@ -14,6 +14,27 @@ const removePrefix = (text: string, prefix: string): string => {
   return text;
 };
 
+/**
+ * Keep the end of the line which stays the same out of the change, so that the
+ * caret and the selection in it can be mapped through the change.
+ */
+const replaceLineHead = (line: Line, newText: string): ChangeSpec => {
+  const oldText = line.text;
+  const maxLength = Math.min(oldText.length, newText.length);
+  let kept = 0;
+  while (
+    kept < maxLength &&
+    oldText[oldText.length - 1 - kept] === newText[newText.length - 1 - kept]
+  ) {
+    kept++;
+  }
+  return {
+    from: line.from,
+    to: line.to - kept,
+    insert: newText.slice(0, newText.length - kept),
+  };
+};
+
 const allLinesEmpty = (doc: Text, startLine: Line, endLine: Line): boolean => {
   for (let i = startLine.number; i <= endLine.number; i++) {
     const line = doc.line(i);
@@ -62,11 +83,11 @@ export const insertLinePrefix = (
   const endLine = doc.lineAt(to);
 
   const changes: ChangeSpec[] = [];
-  let totalLengthChange = 0;
 
   const isPrefixRemoval = allLinesHavePrefix(doc, startLine, endLine, prefix);
 
   if (allLinesEmpty(doc, startLine, endLine)) {
+    let totalLengthChange = 0;
     for (let i = startLine.number; i <= endLine.number; i++) {
       const line = view.state.doc.line(i);
       const leadingSpaces = line.text.match(LEADING_SPACES)?.[0] || '';
@@ -104,7 +125,6 @@ export const insertLinePrefix = (
     }
 
     let newLine = '';
-    let lengthChange = 0;
 
     if (isPrefixRemoval) {
       const prefixPattern = createPrefixPattern(prefix);
@@ -123,13 +143,7 @@ export const insertLinePrefix = (
           newLine = `${newIndent}${prefixRemovedText}`;
         }
 
-        lengthChange = newLine.length - (line.to - line.from);
-
-        changes.push({
-          from: line.from,
-          to: line.to,
-          insert: newLine,
-        });
+        changes.push(replaceLineHead(line, newLine));
       }
     } else {
       if (noSpaceIfPrefixExists && contentTrimmed.startsWith(prefix)) {
@@ -138,25 +152,15 @@ export const insertLinePrefix = (
         newLine = `${leadingSpaces}${prefix} ${contentTrimmed}`;
       }
 
-      lengthChange = newLine.length - (line.to - line.from);
-
-      changes.push({
-        from: line.from,
-        to: line.to,
-        insert: newLine,
-      });
+      changes.push(replaceLineHead(line, newLine));
     }
-
-    totalLengthChange += lengthChange;
   }
 
   if (changes.length > 0) {
+    const changeSet = view.state.changes(changes);
     view.dispatch({
-      changes,
-      selection: {
-        anchor: from,
-        head: to + totalLengthChange,
-      },
+      changes: changeSet,
+      selection: view.state.selection.map(changeSet, 1),
     });
     view.focus();
   }

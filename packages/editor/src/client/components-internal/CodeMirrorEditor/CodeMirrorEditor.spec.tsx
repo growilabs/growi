@@ -169,6 +169,24 @@ describe('CodeMirrorEditor: isInputLocked', () => {
   });
 
   it.each([
+    ['a list', '- foo', { key: '*', keyCode: 56 }],
+    ['a numbered list', '1. foo', { key: '&', keyCode: 55 }],
+    ['a quote', '> foo', { key: '(', keyCode: 57 }],
+  ])('takes the key to remove the mark of %s at the end of the text', async (_name, body, key) => {
+    const press = { ...key, ctrlKey: true, shiftKey: true };
+    const editor = await setup(true, body);
+    editor.select(body.length, body.length);
+
+    expect(editor.press(press)).toBe(false);
+    expect(editor.text()).toBe(body);
+    expect(editor.selection()).toEqual([body.length, body.length]);
+
+    editor.unlock();
+    expect(editor.press(press)).toBe(false);
+    expect(editor.text()).toBe('foo');
+  });
+
+  it.each([
     ['in the middle of a cell', 26],
     ['at the end of a row', 33],
   ])('does not move the caret by Enter %s of a table', async (_name, pos) => {

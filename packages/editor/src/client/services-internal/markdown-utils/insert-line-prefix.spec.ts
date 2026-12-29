@@ -51,6 +51,39 @@ describe('insertLinePrefix', () => {
     expect(view.state.doc.toString()).toBe('> line one\n\n> line three');
   });
 
+  it.each([
+    ['a list', '-', 'intro\n- foo'],
+    ['a numbered list', '1.', 'intro\n1. foo'],
+    ['a quote', '>', 'intro\n> foo'],
+  ])('should remove the mark of %s with the caret at the end of the text, and put it back', (_name, prefix, doc) => {
+    const view = createView(doc, doc.length);
+
+    insertLinePrefix(view, prefix);
+    expect(view.state.doc.toString()).toBe('intro\nfoo');
+    expect(view.state.selection.main.head).toBe('intro\nfoo'.length);
+
+    insertLinePrefix(view, prefix);
+    expect(view.state.doc.toString()).toBe(doc);
+    expect(view.state.selection.main.head).toBe(doc.length);
+  });
+
+  it('should keep the same words selected when removing and adding prefix', () => {
+    const doc = '- one\n- two\n- three';
+    const view = createView(doc, 3, doc.indexOf('o\n- three'));
+    const selectedText = () => {
+      const { from, to } = view.state.selection.main;
+      return view.state.sliceDoc(from, to);
+    };
+
+    insertLinePrefix(view, '-');
+    expect(view.state.doc.toString()).toBe('one\ntwo\n- three');
+    expect(selectedText()).toBe('ne\ntw');
+
+    insertLinePrefix(view, '-');
+    expect(view.state.doc.toString()).toBe(doc);
+    expect(selectedText()).toBe('ne\n- tw');
+  });
+
   it('should handle heading prefix (#)', () => {
     const view = createView('hello', 0, 5);
     insertLinePrefix(view, '#');
