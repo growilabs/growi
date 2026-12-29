@@ -371,6 +371,7 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
   const insertIntoPageEditor = useInsertIntoPageEditor(
     isAcceptingInput ? (pageId ?? undefined) : undefined,
     codeMirrorEditor?.insertText,
+    codeMirrorEditor?.insertParagraph,
   );
 
   // the upload event handler

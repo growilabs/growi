@@ -132,6 +132,59 @@ test.describe('What the user sees around the sync', () => {
     });
   }
 
+  for (const { by, caretLine } of [
+    { by: 'the edit button', caretLine: '# heading 0' },
+    { by: 'the edit button of a heading', caretLine: '# heading 20' },
+  ]) {
+    test(`the link to a file whose upload has finished in the view does not change the line of the caret, on coming back by ${by}`, async ({
+      page,
+    }) => {
+      const { editor, saveButton } = await setupPage(page);
+      let finishUpload = () => {};
+      const isUploadAllowed = new Promise<void>((resolve) => {
+        finishUpload = resolve;
+      });
+      await page.route('**/_api/v3/attachment', async (route) => {
+        await isUploadAllowed;
+        await route.continue();
+      });
+      await page.getByTestId('editor-button').click();
+      await expect(saveButton).toBeEnabled();
+
+      const uploading = page.waitForRequest('**/_api/v3/attachment');
+      await page
+        .locator('.dropzone > input[type=file]')
+        .first()
+        .setInputFiles({
+          name: 'a.txt',
+          mimeType: 'text/plain',
+          buffer: Buffer.from('x'),
+        });
+      await uploading;
+      await page.getByTestId('view-button').click();
+      const uploaded = page.waitForResponse('**/_api/v3/attachment');
+      finishUpload();
+      await uploaded;
+
+      const heading = page.getByRole('heading', { name: 'heading 20' });
+      const editButton =
+        by === 'the edit button'
+          ? page.getByTestId('editor-button')
+          : heading.getByRole('button');
+      await heading.hover();
+      await editButton.click();
+
+      const link = editor.locator('.cm-line', { hasText: '[a.txt](' });
+      await expect(link).toHaveText(/^\[a\.txt\]\(\/attachment\/\w+\)$/);
+      await expect(link.locator('+ .cm-line')).toHaveText('');
+      await expect(link.locator('+ .cm-line + .cm-line')).toHaveText(caretLine);
+
+      await page.keyboard.press('End');
+      await page.keyboard.type(' typed');
+      await expect(editor.getByText(`${caretLine} typed`)).toBeVisible();
+    });
+  }
+
   test('the toolbar buttons do not overlap in a narrow editor', async ({
     page,
   }) => {

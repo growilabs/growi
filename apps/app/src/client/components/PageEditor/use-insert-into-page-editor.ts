@@ -19,15 +19,29 @@ const takeTextsAtom = atom(null, (get, set, pageId: string) => {
  * It waits until the editor accepts input for the page it belongs to.
  *
  * @param acceptingPageId the page for which the editor accepts input now
- * @param insertText puts a text into the editor
+ * @param insertText puts a text at the caret, where the user is writing
+ * @param insertParagraph puts a text which had to wait. The caret is no longer
+ *   where the text was meant for, and may be in a heading
  */
 export const useInsertIntoPageEditor = (
   acceptingPageId: string | undefined,
   insertText: ((text: string) => void) | undefined,
+  insertParagraph: ((text: string) => void) | undefined,
 ): ((pageId: string, text: string) => void) => {
   const waitingTexts = useAtomValue(waitingTextsAtom);
   const setWaitingTexts = useSetAtom(waitingTextsAtom);
   const takeTexts = useSetAtom(takeTextsAtom);
+
+  // Before the effect below, which takes what gets ready from then on
+  useEffect(() => {
+    if (acceptingPageId == null || insertParagraph == null) {
+      return;
+    }
+    const texts = takeTexts(acceptingPageId).map(({ text }) => text);
+    if (texts.length > 0) {
+      insertParagraph(texts.join(''));
+    }
+  }, [acceptingPageId, insertParagraph, takeTexts]);
 
   useEffect(() => {
     if (
