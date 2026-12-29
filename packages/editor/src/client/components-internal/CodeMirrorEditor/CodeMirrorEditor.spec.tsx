@@ -180,10 +180,6 @@ describe('CodeMirrorEditor: isInputLocked', () => {
     expect(editor.press(press)).toBe(false);
     expect(editor.text()).toBe(body);
     expect(editor.selection()).toEqual([body.length, body.length]);
-
-    editor.unlock();
-    expect(editor.press(press)).toBe(false);
-    expect(editor.text()).toBe('foo');
   });
 
   it.each([

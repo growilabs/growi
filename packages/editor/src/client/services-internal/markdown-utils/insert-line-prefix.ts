@@ -1,9 +1,4 @@
-import {
-  type ChangeSpec,
-  EditorSelection,
-  type Line,
-  type Text,
-} from '@codemirror/state';
+import type { ChangeSpec, Line, Text } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 
 // https://regex101.com/r/5ILXUX/1
@@ -17,35 +12,6 @@ const removePrefix = (text: string, prefix: string): string => {
     return text.slice(prefix.length).trimStart();
   }
   return text;
-};
-
-/**
- * Keep both ends of the line which stay the same out of the change, so that the
- * caret and the selection in them can be mapped through the change.
- */
-const replaceChangedPart = (line: Line, newText: string): ChangeSpec => {
-  const oldText = line.text;
-  const minLength = Math.min(oldText.length, newText.length);
-
-  let keptHead = 0;
-  while (keptHead < minLength && oldText[keptHead] === newText[keptHead]) {
-    keptHead++;
-  }
-
-  let keptTail = 0;
-  while (
-    keptTail < minLength - keptHead &&
-    oldText[oldText.length - 1 - keptTail] ===
-      newText[newText.length - 1 - keptTail]
-  ) {
-    keptTail++;
-  }
-
-  return {
-    from: line.from + keptHead,
-    to: line.to - keptTail,
-    insert: newText.slice(keptHead, newText.length - keptTail),
-  };
 };
 
 const allLinesEmpty = (doc: Text, startLine: Line, endLine: Line): boolean => {
@@ -96,11 +62,11 @@ export const insertLinePrefix = (
   const endLine = doc.lineAt(to);
 
   const changes: ChangeSpec[] = [];
+  let totalLengthChange = 0;
 
   const isPrefixRemoval = allLinesHavePrefix(doc, startLine, endLine, prefix);
 
   if (allLinesEmpty(doc, startLine, endLine)) {
-    let totalLengthChange = 0;
     for (let i = startLine.number; i <= endLine.number; i++) {
       const line = view.state.doc.line(i);
       const leadingSpaces = line.text.match(LEADING_SPACES)?.[0] || '';
@@ -116,8 +82,9 @@ export const insertLinePrefix = (
       totalLengthChange += insertText.length - (line.to - line.from);
     }
 
+    view.dispatch({ changes });
+    if (view.state.doc === doc) return; // refused
     view.dispatch({
-      changes,
       selection: {
         anchor: from + totalLengthChange,
         head: to + totalLengthChange,
@@ -138,6 +105,7 @@ export const insertLinePrefix = (
     }
 
     let newLine = '';
+    let lengthChange = 0;
 
     if (isPrefixRemoval) {
       const prefixPattern = createPrefixPattern(prefix);
@@ -156,7 +124,13 @@ export const insertLinePrefix = (
           newLine = `${newIndent}${prefixRemovedText}`;
         }
 
-        changes.push(replaceChangedPart(line, newLine));
+        lengthChange = newLine.length - (line.to - line.from);
+
+        changes.push({
+          from: line.from,
+          to: line.to,
+          insert: newLine,
+        });
       }
     } else {
       if (noSpaceIfPrefixExists && contentTrimmed.startsWith(prefix)) {
@@ -165,26 +139,27 @@ export const insertLinePrefix = (
         newLine = `${leadingSpaces}${prefix} ${contentTrimmed}`;
       }
 
-      changes.push(replaceChangedPart(line, newLine));
+      lengthChange = newLine.length - (line.to - line.from);
+
+      changes.push({
+        from: line.from,
+        to: line.to,
+        insert: newLine,
+      });
     }
+
+    totalLengthChange += lengthChange;
   }
 
   if (changes.length > 0) {
-    const { selection } = view.state;
-    const changeSet = view.state.changes(changes);
+    view.dispatch({ changes });
+    if (view.state.doc === doc) return; // refused
+
     view.dispatch({
-      changes: changeSet,
-      // Not selection.map(): it maps the two ends of a range toward each other,
-      // so they would swap when both are inside the replaced part
-      selection: EditorSelection.create(
-        selection.ranges.map(({ anchor, head }) =>
-          EditorSelection.range(
-            changeSet.mapPos(anchor, 1),
-            changeSet.mapPos(head, 1),
-          ),
-        ),
-        selection.mainIndex,
-      ),
+      selection: {
+        anchor: from,
+        head: to + totalLengthChange,
+      },
     });
     view.focus();
   }

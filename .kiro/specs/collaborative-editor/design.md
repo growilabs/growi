@@ -252,7 +252,7 @@ interface YWebsocketPersistence {
 | From the first sync on (*shared*) | yes | yes | yes, and it reaches the others |
 
 - The editor holds the same text as the Y.Text in both states. The sync therefore only replaces the link and never the text, which keeps the caret, the selection and an ongoing composition in place
-- `readOnly` alone leaves it to each command to comply, so a `transactionFilter` drops the whole transaction. A command must send its change and the new selection in one transaction, or the selection moves although the change is refused
+- `readOnly` alone leaves it to each command to comply, so a `transactionFilter` drops the whole transaction. A command must send its change and the new selection in one transaction, or stop when `state.doc` is still the same object after the change. Otherwise the selection moves although the change is refused, or throws because it is outside the text
 - The lock (`isInputLocked`) and the link change in the same React commit. If the lock stayed longer, it would drop the changes of the others
 - `onSyncedPageChange` reports the page and not a boolean: right after moving to another page, the state still belongs to the previous one
 - The caret line reserved by the edit button of a heading waits for its page to be *shared*. A conflict cannot be resolved in the editor until then either, because the result would be refused
