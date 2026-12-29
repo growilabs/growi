@@ -9,6 +9,10 @@ import {
   type AppendExtensions,
   useAppendExtensions,
 } from './utils/append-extensions.js';
+import {
+  type AppendParagraph,
+  useAppendParagraph,
+} from './utils/append-paragraph.js';
 import { type Focus, useFocus } from './utils/focus.js';
 import type { FoldDrawio } from './utils/fold-drawio.js';
 import { useFoldDrawio } from './utils/fold-drawio.js';
@@ -19,10 +23,6 @@ import {
   type InsertMarkdownElements,
   useInsertMarkdownElements,
 } from './utils/insert-markdown-elements.js';
-import {
-  type InsertParagraph,
-  useInsertParagraph,
-} from './utils/insert-paragraph.js';
 import { type InsertPrefix, useInsertPrefix } from './utils/insert-prefix.js';
 import { type InsertText, useInsertText } from './utils/insert-text.js';
 import { type ReplaceText, useReplaceText } from './utils/replace-text.js';
@@ -38,7 +38,7 @@ type UseCodeMirrorEditorUtils = {
   setCaretLine: SetCaretLine;
   revealCaret: RevealCaret;
   insertText: InsertText;
-  insertParagraph: InsertParagraph;
+  appendParagraph: AppendParagraph;
   replaceText: ReplaceText;
   insertMarkdownElements: InsertMarkdownElements;
   insertPrefix: InsertPrefix;
@@ -94,7 +94,7 @@ export const useCodeMirrorEditor = (
   const setCaretLine = useSetCaretLine(view);
   const revealCaret = useRevealCaret(view);
   const insertText = useInsertText(view);
-  const insertParagraph = useInsertParagraph(view);
+  const appendParagraph = useAppendParagraph(view);
   const replaceText = useReplaceText(view);
   const insertMarkdownElements = useInsertMarkdownElements(view);
   const insertPrefix = useInsertPrefix(view);
@@ -111,7 +111,7 @@ export const useCodeMirrorEditor = (
     setCaretLine,
     revealCaret,
     insertText,
-    insertParagraph,
+    appendParagraph,
     replaceText,
     insertMarkdownElements,
     insertPrefix,

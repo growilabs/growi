@@ -26,7 +26,7 @@ const mocks = vi.hoisted(() => ({
     focus: () => {},
     setCaretLine: vi.fn(),
     insertText: vi.fn(),
-    insertParagraph: vi.fn(),
+    appendParagraph: vi.fn(),
     view: { state: { selection: { main: { anchor: 0, head: 0 } } } },
   },
 }));
@@ -242,9 +242,9 @@ describe('PageEditor: what has to wait for the initial sync', () => {
   };
   const insertedTexts = () =>
     mocks.editor.insertText.mock.calls.map(([text]) => text);
-  /** those which leave the line of the caret alone */
-  const insertedParagraphs = () =>
-    mocks.editor.insertParagraph.mock.calls.map(([text]) => text);
+  /** those which do not go to the caret */
+  const appendedParagraphs = () =>
+    mocks.editor.appendParagraph.mock.calls.map(([text]) => text);
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -265,21 +265,21 @@ describe('PageEditor: what has to wait for the initial sync', () => {
         '[a.txt](/attachment/a.txt)\n',
         '[b.txt](/attachment/b.txt)\n',
       ]);
-      expect(insertedParagraphs()).toEqual([]);
+      expect(appendedParagraphs()).toEqual([]);
     });
 
     it('is inserted once, after the sync, when the upload finishes before it', () => {
       const finish = upload('a.txt');
       setHasSynced(false);
       finish();
-      expect(insertedParagraphs()).toEqual([]);
+      expect(appendedParagraphs()).toEqual([]);
 
       setHasSynced(true);
-      expect(insertedParagraphs()).toEqual(['[a.txt](/attachment/a.txt)\n']);
+      expect(appendedParagraphs()).toEqual(['[a.txt](/attachment/a.txt)\n']);
 
       setHasSynced(false);
       setHasSynced(true);
-      expect(insertedParagraphs()).toHaveLength(1);
+      expect(appendedParagraphs()).toHaveLength(1);
     });
 
     it('is inserted on coming back when the upload finishes in the view', () => {
@@ -288,10 +288,10 @@ describe('PageEditor: what has to wait for the initial sync', () => {
       setHasSynced(false);
       finish();
       switchTo(EditorMode.Editor);
-      expect(insertedParagraphs()).toEqual([]);
+      expect(appendedParagraphs()).toEqual([]);
 
       setHasSynced(true);
-      expect(insertedParagraphs()).toEqual(['[a.txt](/attachment/a.txt)\n']);
+      expect(appendedParagraphs()).toEqual(['[a.txt](/attachment/a.txt)\n']);
     });
 
     it('waits for its own page while another one is being edited', () => {
@@ -299,12 +299,12 @@ describe('PageEditor: what has to wait for the initial sync', () => {
       moveTo('another-page-id');
       finish();
       setHasSynced(true);
-      expect(insertedParagraphs()).toEqual([]);
+      expect(appendedParagraphs()).toEqual([]);
 
       moveTo('page-id');
-      expect(insertedParagraphs()).toEqual([]);
+      expect(appendedParagraphs()).toEqual([]);
       setHasSynced(true);
-      expect(insertedParagraphs()).toEqual(['[a.txt](/attachment/a.txt)\n']);
+      expect(appendedParagraphs()).toEqual(['[a.txt](/attachment/a.txt)\n']);
     });
 
     it('is inserted only into its own page when those of two pages are waiting', () => {
@@ -319,33 +319,30 @@ describe('PageEditor: what has to wait for the initial sync', () => {
 
       switchTo(EditorMode.Editor);
       setHasSynced(true);
-      expect(insertedParagraphs()).toEqual(['[b.txt](/attachment/b.txt)\n']);
+      expect(appendedParagraphs()).toEqual(['[b.txt](/attachment/b.txt)\n']);
 
       moveTo('page-id');
       setHasSynced(true);
-      expect(insertedParagraphs()).toEqual([
+      expect(appendedParagraphs()).toEqual([
         '[b.txt](/attachment/b.txt)\n',
         '[a.txt](/attachment/a.txt)\n',
       ]);
       expect(insertedTexts()).toEqual([]);
     });
 
-    it('is inserted after the caret has gone to the heading whose edit button was clicked', () => {
-      const finish = upload('a.txt');
+    it('is inserted in the order in which the uploads finish', () => {
+      const finishA = upload('a.txt');
+      const finishB = upload('b.txt');
       switchTo(EditorMode.View);
       setHasSynced(false);
-      finish();
+      finishB();
+      finishA();
 
-      act(() => reserveCaretLine(5));
       switchTo(EditorMode.Editor);
       setHasSynced(true);
-
-      expect(insertedParagraphs()).toEqual(['[a.txt](/attachment/a.txt)\n']);
-      expect(insertedTexts()).toEqual([]);
-      const [caretAt] = mocks.editor.setCaretLine.mock.invocationCallOrder;
-      const [insertedAt] =
-        mocks.editor.insertParagraph.mock.invocationCallOrder;
-      expect(caretAt).toBeLessThan(insertedAt);
+      expect(appendedParagraphs()).toEqual([
+        '[b.txt](/attachment/b.txt)\n[a.txt](/attachment/a.txt)\n',
+      ]);
     });
   });
 

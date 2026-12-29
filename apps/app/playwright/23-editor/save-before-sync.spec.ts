@@ -136,7 +136,7 @@ test.describe('What the user sees around the sync', () => {
     { by: 'the edit button', caretLine: '# heading 0' },
     { by: 'the edit button of a heading', caretLine: '# heading 20' },
   ]) {
-    test(`the link to a file whose upload has finished in the view does not change the line of the caret, on coming back by ${by}`, async ({
+    test(`the link to a file whose upload has finished in the view goes to the end of the text and leaves the caret alone, on coming back by ${by}`, async ({
       page,
     }) => {
       const { editor, saveButton } = await setupPage(page);
@@ -174,10 +174,11 @@ test.describe('What the user sees around the sync', () => {
       await heading.hover();
       await editButton.click();
 
-      const link = editor.locator('.cm-line', { hasText: '[a.txt](' });
-      await expect(link).toHaveText(/^\[a\.txt\]\(\/attachment\/\w+\)$/);
-      await expect(link.locator('+ .cm-line')).toHaveText('');
-      await expect(link.locator('+ .cm-line + .cm-line')).toHaveText(caretLine);
+      const lastLine = '.cm-line:has-text("line 39")';
+      await expect(editor.locator(`${lastLine} + .cm-line`)).toHaveText('');
+      await expect(
+        editor.locator(`${lastLine} + .cm-line + .cm-line`),
+      ).toHaveText(/^\[a\.txt\]\(\/attachment\/\w+\)$/);
 
       await page.keyboard.press('End');
       await page.keyboard.type(' typed');

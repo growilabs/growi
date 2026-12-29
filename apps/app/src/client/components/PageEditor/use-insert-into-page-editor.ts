@@ -20,13 +20,13 @@ const takeTextsAtom = atom(null, (get, set, pageId: string) => {
  *
  * @param acceptingPageId the page for which the editor accepts input now
  * @param insertText puts a text at the caret, where the user is writing
- * @param insertParagraph puts a text which had to wait. The caret is no longer
- *   where the text was meant for, and may be in a heading
+ * @param appendParagraph puts the texts which had to wait, in the order they got
+ *   ready. The caret is no longer where they were meant for
  */
 export const useInsertIntoPageEditor = (
   acceptingPageId: string | undefined,
   insertText: ((text: string) => void) | undefined,
-  insertParagraph: ((text: string) => void) | undefined,
+  appendParagraph: ((text: string) => void) | undefined,
 ): ((pageId: string, text: string) => void) => {
   const waitingTexts = useAtomValue(waitingTextsAtom);
   const setWaitingTexts = useSetAtom(waitingTextsAtom);
@@ -34,14 +34,14 @@ export const useInsertIntoPageEditor = (
 
   // Before the effect below, which takes what gets ready from then on
   useEffect(() => {
-    if (acceptingPageId == null || insertParagraph == null) {
+    if (acceptingPageId == null || appendParagraph == null) {
       return;
     }
     const texts = takeTexts(acceptingPageId).map(({ text }) => text);
     if (texts.length > 0) {
-      insertParagraph(texts.join(''));
+      appendParagraph(texts.join(''));
     }
-  }, [acceptingPageId, insertParagraph, takeTexts]);
+  }, [acceptingPageId, appendParagraph, takeTexts]);
 
   useEffect(() => {
     if (
