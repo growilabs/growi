@@ -256,7 +256,7 @@ interface YWebsocketPersistence {
 - The lock (`isInputLocked`) and the link change in the same React commit. If the lock stayed longer, it would drop the changes of the others
 - `onSyncedPageChange` reports the page and not a boolean: right after moving to another page, the state still belongs to the previous one
 - What gets ready at any time waits for its page to be *shared*: the caret line reserved by the edit button of a heading, and the link to an uploaded file. A conflict cannot be resolved in the editor until then either, because the result would be refused
-- A link which has waited goes to the end of the text, as a paragraph of its own: the place where the file was added is not known any more. There it does not break anything, such as the front matter, a heading or a table. A link which gets ready while the page is being edited goes to the caret
+- A link goes to the caret if the user has kept editing the page since the file was added. If not, also when the upload finishes after coming back, it goes to the end of the text, as a paragraph of its own: the place where the file was added is not known any more. There it does not break anything, such as the front matter, a heading or a table
 
 > **Note**: Client-side awareness display (EditingUserList stability, rich cursor rendering) is designed in the [`collaborative-editor-awareness`](../collaborative-editor-awareness/) spec.
 

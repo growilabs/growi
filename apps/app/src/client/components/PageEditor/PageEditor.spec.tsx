@@ -294,6 +294,25 @@ describe('PageEditor: what has to wait for the initial sync', () => {
       expect(appendedParagraphs()).toEqual(['[a.txt](/attachment/a.txt)\n']);
     });
 
+    it('does not go to the caret when the upload finishes after coming back', () => {
+      const finishA = upload('a.txt');
+      const finishB = upload('b.txt');
+      switchTo(EditorMode.View);
+      setHasSynced(false);
+      switchTo(EditorMode.Editor);
+      setHasSynced(true);
+      finishB();
+      finishA();
+      expect(appendedParagraphs()).toEqual([
+        '[b.txt](/attachment/b.txt)\n',
+        '[a.txt](/attachment/a.txt)\n',
+      ]);
+      expect(insertedTexts()).toEqual([]);
+
+      upload('c.txt')();
+      expect(insertedTexts()).toEqual(['[c.txt](/attachment/c.txt)\n']);
+    });
+
     it('waits for its own page while another one is being edited', () => {
       const finish = upload('a.txt');
       moveTo('another-page-id');

@@ -368,7 +368,7 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
     setReservedNextCaretLine,
   ]);
 
-  const insertIntoPageEditor = useInsertIntoPageEditor(
+  const prepareInsertion = useInsertIntoPageEditor(
     isAcceptingInput ? (pageId ?? undefined) : undefined,
     codeMirrorEditor?.insertText,
     codeMirrorEditor?.appendParagraph,
@@ -382,6 +382,7 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
         throw new Error('pageId is invalid');
       }
 
+      const insertLink = prepareInsertion(pageId);
       uploadAttachments(pageId, files, {
         onUploaded: (attachment) => {
           const fileName = attachment.originalName;
@@ -389,16 +390,14 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
           const prefix = attachment.fileFormat.startsWith('image/')
             ? '!' // use "![fileName](url)" syntax when image
             : '';
-          const insertText = `${prefix}[${fileName}](${attachment.filePathProxied})\n`;
-
-          insertIntoPageEditor(pageId, insertText);
+          insertLink(`${prefix}[${fileName}](${attachment.filePathProxied})\n`);
         },
         onError: (error) => {
           toastError(error);
         },
       });
     },
-    [insertIntoPageEditor, pageId],
+    [prepareInsertion, pageId],
   );
 
   const onChangeHandler = useCallback(

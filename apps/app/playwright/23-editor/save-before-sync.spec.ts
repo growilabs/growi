@@ -132,11 +132,24 @@ test.describe('What the user sees around the sync', () => {
     });
   }
 
-  for (const { by, caretLine } of [
-    { by: 'the edit button', caretLine: '# heading 0' },
-    { by: 'the edit button of a heading', caretLine: '# heading 20' },
+  for (const { by, caretLine, finishes } of [
+    {
+      by: 'the edit button',
+      caretLine: '# heading 0',
+      finishes: 'in the view',
+    },
+    {
+      by: 'the edit button of a heading',
+      caretLine: '# heading 20',
+      finishes: 'in the view',
+    },
+    {
+      by: 'the edit button of a heading',
+      caretLine: '# heading 20',
+      finishes: 'after coming back',
+    },
   ]) {
-    test(`the link to a file whose upload has finished in the view goes to the end of the text and leaves the caret alone, on coming back by ${by}`, async ({
+    test(`the link to a file whose upload finishes ${finishes} goes to the end of the text and leaves the caret alone, on coming back by ${by}`, async ({
       page,
     }) => {
       const { editor, saveButton } = await setupPage(page);
@@ -162,9 +175,14 @@ test.describe('What the user sees around the sync', () => {
         });
       await uploading;
       await page.getByTestId('view-button').click();
-      const uploaded = page.waitForResponse('**/_api/v3/attachment');
-      finishUpload();
-      await uploaded;
+      const finishAndWait = async () => {
+        const uploaded = page.waitForResponse('**/_api/v3/attachment');
+        finishUpload();
+        await uploaded;
+      };
+      if (finishes === 'in the view') {
+        await finishAndWait();
+      }
 
       const heading = page.getByRole('heading', { name: 'heading 20' });
       const editButton =
@@ -173,6 +191,10 @@ test.describe('What the user sees around the sync', () => {
           : heading.getByRole('button');
       await heading.hover();
       await editButton.click();
+      if (finishes === 'after coming back') {
+        await expect(saveButton).toBeEnabled();
+        await finishAndWait();
+      }
 
       const lastLine = '.cm-line:has-text("line 39")';
       await expect(editor.locator(`${lastLine} + .cm-line`)).toHaveText('');
