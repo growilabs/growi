@@ -12,6 +12,7 @@ import { accessTokenParser } from '~/server/middlewares/access-token-parser';
 import loginRequiredFactory from '~/server/middlewares/login-required';
 import { AccessToken } from '~/server/models/access-token';
 import type { PageDocument, PageModel } from '~/server/models/page';
+import { configManager } from '~/server/service/config-manager';
 import { prisma } from '~/utils/prisma';
 
 import { MARKDOWN_FOOTER_MAX_LINKS } from '../services/constants';
@@ -646,6 +647,84 @@ describe('page-markdown route (integration)', () => {
 
       expect(res.status).toBe(200);
       expect(res.text).toBe(SENTINEL);
+    });
+  });
+
+  describe('a user page while security:disableUserPages is toggled (Requirement 2.1, 6.1 of disable-user-pages-viewer-scope)', () => {
+    const userPagePath = `/user/mdroute-${WORKER_ID}/memo`;
+    const bodyUserPage = `USER-PAGE-BODY-${WORKER_ID}`;
+    let userPageId: string;
+
+    const answerOf = async (url: string) => {
+      const res = await request(app).get(url);
+      return {
+        status: res.status,
+        contentType: res.headers['content-type'],
+        text: res.text,
+      };
+    };
+
+    beforeAll(async () => {
+      await Page.deleteMany({ path: userPagePath });
+      // Public and owned by the requester, so only the setting can hide it.
+      const userPage = await Page.create({
+        path: userPagePath,
+        grant: Page.GRANT_PUBLIC,
+        creator: testUser._id,
+        lastUpdateUser: testUser._id,
+        descendantCount: 0,
+      });
+      userPageId = String(userPage._id);
+      const revision = await prisma.revisions.create({
+        data: {
+          pageId: userPageId,
+          body: bodyUserPage,
+          format: 'markdown',
+          authorId: testUser._id.toString(),
+        },
+      });
+      await Page.updateOne(
+        { _id: userPage._id },
+        { $set: { revision: revision.id } },
+      );
+    });
+
+    afterEach(async () => {
+      await configManager.updateConfigs(
+        { 'security:disableUserPages': undefined },
+        { removeIfUndefined: true },
+      );
+    });
+
+    afterAll(async () => {
+      await prisma.revisions.deleteMany({ where: { pageId: userPageId } });
+      await Page.deleteMany({ _id: userPageId });
+    });
+
+    it.each([
+      ['the permalink', () => `/${userPageId}.md`, () => `/${secretId}.md`],
+      ['the path', () => `${userPagePath}.md`, () => `${BASE}/secret.md`],
+    ])('answers its owner through %s exactly as it answers a forbidden page while the setting is on', async (_label, userPageUrl, forbiddenUrl) => {
+      await configManager.updateConfigs({ 'security:disableUserPages': true });
+      currentUser = testUser;
+
+      const userPageAnswer = await answerOf(userPageUrl());
+      const forbiddenAnswer = await answerOf(forbiddenUrl());
+
+      expect(forbiddenAnswer.status).toBe(403);
+      expect(userPageAnswer).toEqual(forbiddenAnswer);
+      expect(userPageAnswer.text).not.toContain(bodyUserPage);
+    });
+
+    it('serves its markdown again once the setting is turned back off', async () => {
+      await configManager.updateConfigs({ 'security:disableUserPages': true });
+      await configManager.updateConfigs({ 'security:disableUserPages': false });
+      currentUser = testUser;
+
+      const res = await request(app).get(`${userPagePath}.md`);
+
+      expect(res.status).toBe(200);
+      expect(res.text).toContain(bodyUserPage);
     });
   });
 });
