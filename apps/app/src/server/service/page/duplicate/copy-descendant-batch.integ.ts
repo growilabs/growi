@@ -558,6 +558,41 @@ describe('copyDescendantBatch', () => {
         memberGroup,
       ]);
     });
+
+    it('copies the only-me pages of the user but not those of other users', async () => {
+      const user = await createUser();
+      const pages = await seedSourcePages([
+        {
+          path: `${PATH_ROOT}/grant-owner/own`,
+          grant: PageGrant.GRANT_OWNER,
+          grantedUserIds: [user._id.toString()],
+          bodies: ['own'],
+        },
+        {
+          path: `${PATH_ROOT}/grant-owner/foreign`,
+          grant: PageGrant.GRANT_OWNER,
+          grantedUserIds: [newId()],
+          bodies: ['foreign'],
+        },
+      ]);
+
+      const result = await run(
+        batchInput(
+          { pages, user, onlyDuplicateUserRelatedResources: true },
+          'grant-owner',
+        ),
+      );
+
+      expect(result.insertedPageCount).toBe(1);
+      const copies = await findCopiedPages(user);
+      expect(copies.map((p) => p.path)).toEqual([
+        `${PATH_ROOT}/grant-owner-copy/own`,
+      ]);
+      expect(copies[0].grant).toBe(PageGrant.GRANT_OWNER);
+      expect(copies[0].grantedUsers?.map((u) => u.toString())).toEqual([
+        user._id.toString(),
+      ]);
+    });
   });
 
   describe('when recording progress fails', () => {
