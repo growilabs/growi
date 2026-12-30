@@ -46,18 +46,21 @@ on it (its hooks and `CLAUDE.md` would load) before reading it.
 
 ## 2. Fix
 
+- For a flaw in a dependency, first read or test the newest release of the major
+  version in use and the latest stable one: does either fix the flaw, or have an
+  option that prevents it?
 - Before writing, have another agent design the fix without seeing yours: asked
-  about a finished diff, it tends to look for reasons to accept that shape. Run the
-  step 4 command with its model, effort and safeguards, but tell it only the flaw,
-  in your words, and what not to read: other branches, notes and transcripts that
-  hold your draft, the reporter's fix or earlier findings. Ask for no code, but the
+  about a finished diff, it tends to look for reasons to accept that shape. Commit
+  any unfinished work and `git switch --detach public/<base>`, then run the step 4
+  command, with its `--add-dir` for a dependency. In the brief, put step 4's
+  paragraph on untrusted data and connections, but tell it only the flaw, in your
+  words, and what not to read: other branches, notes and transcripts that hold your
+  draft, the reporter's fix or earlier findings. Ask for no code, but the
   candidates compared, how it verified the deciding facts, what stays unsolved, and
   two or three sentences telling users or admins what to do. Compare it with your
   idea; if they would see the difference, ask the person which to take.
-- Write the failing test first, then the fix (`.claude/rules/testing.md`).
-- Before patching or working around a dependency's flaw, read or test the newest
-  release of the major version in use and the latest stable one: does either fix
-  the flaw, or have an option that prevents it?
+- Back on your branch, write the failing test first, then the fix
+  (`.claude/rules/testing.md`).
 - Search for the same root cause elsewhere and report every place found,
   fixed or not. One that will not be fixed together gets its own draft advisory
   (common.md, "Sibling places not fixed together"), never a comment.
@@ -188,7 +191,8 @@ advisory" first:
   there. It goes in `社内メモ` (confidential; a person pastes it).
 
 For each release line the team decided to fix, repeat 2–5 on a branch from that
-line.
+line. Keep the chosen design; ask for a new one only if that line's code or
+dependency versions change a deciding fact.
 
 ## 6. Merge and release — human gate
 
