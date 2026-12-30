@@ -12,11 +12,11 @@ overrides:
   # Mime instance, so the accesses work. Pin retained until @lykmapipo/common is dropped or
   # ships ESM-aware mime access.
   '@lykmapipo/common>mime': 3.0.0
-  # CVE-2026-40175 / GHSA-fvcv-3m26-pcqx: Unrestricted Cloud Metadata Exfiltration via CRLF
-  # header-injection chain that combines Prototype Pollution from other deps with Axios'
-  # unsanitised header merge, enabling HTTP Request Smuggling and AWS IMDSv2 bypass
-  # (CVSS Critical). Fixed in 1.15.0 - see https://github.com/advisories/GHSA-fvcv-3m26-pcqx
-  axios: ^1.15.0
+  # Security floor for axios, transitive copies included: GHSA-fvcv-3m26-pcqx (1.15.0) up to
+  # the advisories fixed in 1.22.0. Raise the floor together with every upgrade: with a low
+  # floor the lockfile can fall back to an old version unnoticed. Keep this entry: without it
+  # dependencies such as @slack/webhook resolve to 0.x.
+  axios: ^1.22.0
   # Dedupe @codemirror/commands to a single version. <= 6.10.2 has a bug where
   # Shift+Arrow selection gets stuck on soft-wrapped lines (growilabs/growi#11093);
   # fixed in 6.10.3. Without this, transitive consumers (@uiw/*, codemirror) keep

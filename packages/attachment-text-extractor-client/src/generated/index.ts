@@ -5,11 +5,7 @@
  * Attachment text extraction microservice for GROWI.
  * OpenAPI spec version: 1.1.0
  */
-import axios from 'axios'
-import type {
-  AxiosRequestConfig,
-  AxiosResponse
-} from 'axios'
+import { request } from '../request';
 export type PostExtractBody = {
   file: Blob;
   mimeType?: string;
@@ -73,37 +69,48 @@ export interface ExtractResponse {
 
 
 
+type SecondParameter<T extends (...args: any) => any> = Parameters<T>[1];
 
-  export const getHealthz = <TData = AxiosResponse<GetHealthz200>>(
-     options?: AxiosRequestConfig
- ): Promise<TData> => {
-    return axios.get(
-      `/healthz`,options
-    );
-  }
 
-export const getReadyz = <TData = AxiosResponse<GetReadyz200>>(
-     options?: AxiosRequestConfig
- ): Promise<TData> => {
-    return axios.get(
-      `/readyz`,options
-    );
-  }
-
-export const postExtract = <TData = AxiosResponse<ExtractResponse>>(
-    postExtractBody: PostExtractBody, options?: AxiosRequestConfig
- ): Promise<TData> => {const formData = new FormData();
+  export const getHealthz = (
+    
+ options?: SecondParameter<typeof request>,) => {
+      return request<GetHealthz200>(
+      {url: `/healthz`, method: 'GET'
+    },
+      options);
+    }
+  
+export const getReadyz = (
+    
+ options?: SecondParameter<typeof request>,) => {
+      return request<GetReadyz200>(
+      {url: `/readyz`, method: 'GET'
+    },
+      options);
+    }
+  
+export const postExtract = (
+    postExtractBody: PostExtractBody,
+ options?: SecondParameter<typeof request>,) => {const formData = new FormData();
 formData.append('file', postExtractBody.file)
 if(postExtractBody.mimeType !== undefined) {
  formData.append('mimeType', postExtractBody.mimeType)
  }
 
-    return axios.post(
-      `/extract`,
-      formData,options
-    );
-  }
+      return request<ExtractResponse>(
+      {url: `/extract`, method: 'POST',
+      headers: {'Content-Type': 'multipart/form-data', },
+       data: formData
+    },
+      options);
+    }
+  
 
-export type GetHealthzResult = AxiosResponse<GetHealthz200>
-export type GetReadyzResult = AxiosResponse<GetReadyz200>
-export type PostExtractResult = AxiosResponse<ExtractResponse>
+type AwaitedInput<T> = PromiseLike<T> | T;
+
+    type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
+
+export type GetHealthzResult = NonNullable<Awaited<ReturnType<typeof getHealthz>>>
+export type GetReadyzResult = NonNullable<Awaited<ReturnType<typeof getReadyz>>>
+export type PostExtractResult = NonNullable<Awaited<ReturnType<typeof postExtract>>>

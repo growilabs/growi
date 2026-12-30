@@ -254,6 +254,7 @@ packages/attachment-text-extractor-client/
 ├── package.json
 └── src/
     ├── index.ts                                   # re-export generated、commit する (pdf-converter-client 同パターン)
+    ├── request.ts                                 # orval の mutator。生成コードはここを通して axios を呼ぶ (axios 1.19 以降と型を合わせるため)
     └── generated/                                 # orval 出力、commit する (build 時に再生成されるが diff check で drift を検知)
 ```
 

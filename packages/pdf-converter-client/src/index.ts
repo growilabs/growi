@@ -4,11 +4,7 @@
  * Api documentation
  * OpenAPI spec version: 1.0.0
  */
-import axios from 'axios'
-import type {
-  AxiosRequestConfig,
-  AxiosResponse
-} from 'axios'
+import { request } from './request';
 export type PdfCtrlSyncJobStatus202Status = typeof PdfCtrlSyncJobStatus202Status[keyof typeof PdfCtrlSyncJobStatus202Status];
 
 
@@ -83,6 +79,8 @@ export interface InternalServerError {
 
 
 
+type SecondParameter<T extends (...args: any) => any> = Parameters<T>[1];
+
 
   /**
  * 
@@ -91,13 +89,20 @@ export interface InternalServerError {
     Return resulting status of job to GROWI.
   
  */
-export const pdfCtrlSyncJobStatus = <TData = AxiosResponse<PdfCtrlSyncJobStatus202>>(
-    pdfCtrlSyncJobStatusBody: PdfCtrlSyncJobStatusBody, options?: AxiosRequestConfig
- ): Promise<TData> => {
-    return axios.post(
-      `/pdf/sync-job`,
-      pdfCtrlSyncJobStatusBody,options
-    );
-  }
+export const pdfCtrlSyncJobStatus = (
+    pdfCtrlSyncJobStatusBody: PdfCtrlSyncJobStatusBody,
+ options?: SecondParameter<typeof request>,) => {
+      return request<PdfCtrlSyncJobStatus202>(
+      {url: `/pdf/sync-job`, method: 'POST',
+      headers: {'Content-Type': 'application/json', },
+      data: pdfCtrlSyncJobStatusBody
+    },
+      options);
+    }
+  
 
-export type PdfCtrlSyncJobStatusResult = AxiosResponse<PdfCtrlSyncJobStatus202>
+type AwaitedInput<T> = PromiseLike<T> | T;
+
+    type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
+
+export type PdfCtrlSyncJobStatusResult = NonNullable<Awaited<ReturnType<typeof pdfCtrlSyncJobStatus>>>
