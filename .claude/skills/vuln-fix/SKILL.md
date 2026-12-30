@@ -47,6 +47,11 @@ on it (its hooks and `CLAUDE.md` would load) before reading it.
 ## 2. Fix
 
 - Write the failing test first, then the fix (`.claude/rules/testing.md`).
+- For a flaw in a dependency, check its latest stable release before writing a patch or
+  a workaround: read its code or run the test against it to see whether it fixes the
+  flaw or has an option that prevents it. If you still patch, say in the PR body what
+  the upgrade lacks, and give the step 4 reviewer that release's unpacked source
+  (`--add-dir`), since it cannot download it.
 - Search for the same root cause elsewhere and report every place found,
   fixed or not. One that will not be fixed together gets its own draft advisory
   (common.md, "Sibling places not fixed together"), never a comment.

@@ -64,7 +64,8 @@ If a rerun would leave the same value `unknown`, tell the person which one inste
 
 **A subagent's report is input, not the answer**: its mistakes become yours when you relay
 it. First hold its severities to "Judging" in `reviewer.md`, and them and its fixes to the
-two sections below. Send it back if its design verdict gives no grounds.
+two sections below. Send it back if its design verdict gives no grounds; if the verdict is
+undecided, check the fact it names and send the reviewer what you found.
 
 ## Wrong Behavior Is a Defect
 
@@ -89,6 +90,11 @@ well.
 The phrase is used on purpose instead of criteria: 「筋の良い」 asks each model for the
 best its own intelligence can see, so the bar rises with every stronger model. When a
 review misses something, sharpen the question or add an action to take, not a criterion.
+
+When a change adds a setting, an environment variable, or a case its users or admins must
+tell apart, write in the verdict the two or three sentences that would tell them what to
+do, in words they know. If you cannot, doubt the shape, not the wording: weigh an
+alternative in which that choice does not exist.
 
 **A fix you recommend is an implementation too.** Hold it to the same question, in a
 finding, in chat, or when relaying a subagent's — more strictly, since nobody reviews it
