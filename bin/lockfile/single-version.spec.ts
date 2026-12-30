@@ -17,6 +17,9 @@ importers:
 
 packages:
 
+  '@codemirror/state@6.7.6':
+    resolution: {integrity: sha512-eee==}
+
   '@codemirror/view@6.44.4':
     resolution: {integrity: sha512-aaa==}
 
@@ -30,6 +33,8 @@ packages:
     resolution: {integrity: sha512-ddd==}
 
 snapshots:
+
+  '@codemirror/state@6.7.6': {}
 
   '@codemirror/view@6.44.4':
     dependencies:
@@ -79,8 +84,22 @@ describe('findVersionSplits', () => {
     ]);
   });
 
-  it('throws instead of passing when no watched package can be read', () => {
-    expect(() => findVersionSplits('lockfileVersion: 99\n')).toThrow(
+  it.each([
+    ['nothing is readable', 'lockfileVersion: 99\n'],
+    ['keys are double-quoted', SPLIT.replaceAll("'", '"')],
+    [
+      'package keys start with a slash',
+      SPLIT.replace(/^( {2}'?)(?=\S+@\d)/gm, '$1/'),
+    ],
+    [
+      'the sections are renamed',
+      SPLIT.replace('packages:\n\n', 'pkgs:\n\n').replace(
+        'snapshots:',
+        'graph:',
+      ),
+    ],
+  ])('throws instead of missing a split when %s', (_, lockfile) => {
+    expect(() => findVersionSplits(lockfile)).toThrow(
       /format may have changed/,
     );
   });

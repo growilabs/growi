@@ -42,7 +42,7 @@ the prod deploy (commonly an **optional** peer like `next`'s `@babel/core`, pres
 re-resolved to a different patch in prod), it lands in a differently-hashed `.pnpm` dir and the
 build-time symlink dangles — even though the package is in the tarball. Do **not** add such a
 package to `ALLOWED_BROKEN` (it is SSR-dereferenced → `ERR_MODULE_NOT_FOUND` in prod). Instead
-run `pnpm dedupe` so that the lockfile holds one version of the peer. Full procedure: `fix-broken-next-symlinks`
+run `pnpm dedupe --config.minimumReleaseAge=0` so that the lockfile holds one version of the peer. Full procedure: `fix-broken-next-symlinks`
 skill, Step 3c.
 
 ## Packages Confirmed as devDependencies (Verified)

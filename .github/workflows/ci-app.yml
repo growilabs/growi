@@ -84,10 +84,12 @@ jobs:
           pnpm install --frozen-lockfile
 
       # Why this is required: .claude/rules/project-structure.md "Duplicate Versions"
+      # minimumReleaseAge=0: without it, pnpm also fails when the lockfile holds a version
+      # published in the last 24 hours, because it wants to move it back to an older one
       - name: Check duplicate dependencies
         run: |
-          if ! pnpm dedupe --check; then
-            echo "::error title=Duplicate dependencies in pnpm-lock.yaml::Run 'pnpm dedupe' at the repository root and commit pnpm-lock.yaml. The log above lists the packages that would change."
+          if ! pnpm dedupe --check --config.minimumReleaseAge=0; then
+            echo "::error title=pnpm dedupe --check failed::If the log above says ERR_PNPM_DEDUPE_CHECK_ISSUES, pnpm-lock.yaml has duplicates: run 'pnpm dedupe --config.minimumReleaseAge=0' at the repository root and commit pnpm-lock.yaml. Any other error (for example ERR_PNPM_META_FETCH_FAIL, a network failure) is not about duplicates: re-run this job."
             exit 1
           fi
 

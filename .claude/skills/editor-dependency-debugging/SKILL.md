@@ -42,7 +42,7 @@ Bumping a neighboring package (for example `@codemirror/view` for a bug in
 
 - **Duplicates by version**: bumping a direct dependency in `package.json` does not move
   transitive copies (`@uiw/*`, `codemirror`, `@replit/codemirror-*` keep their own
-  ranges). Run `pnpm dedupe` at the repository root and check which packages the lockfile
+  ranges). Run `pnpm dedupe --config.minimumReleaseAge=0` at the repository root and check which packages the lockfile
   diff moves. If two versions remain, their ranges do not overlap: update the dependent that
   holds the old range, or add a scoped `overrides:` entry (see "Duplicate Versions" in
   `.claude/rules/project-structure.md`).

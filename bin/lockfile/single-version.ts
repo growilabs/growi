@@ -5,6 +5,12 @@
  */
 const SINGLE_VERSION_PACKAGES = /^(?:@codemirror\/.+|@lezer\/.+|yjs)$/;
 
+/**
+ * Must be readable in `packages:`, which lists every installed version. If one
+ * is missing, the format is not the one parsed here and a split could go unseen.
+ */
+const REQUIRED_PACKAGES = ['@codemirror/state', '@codemirror/view', 'yjs'];
+
 export type VersionSplit = {
   name: string;
   /** Each installed version with its dependents, fewest dependents first */
@@ -15,10 +21,15 @@ const stripPeers = (value: string): string => value.replace(/\(.*$/, '');
 
 const unquote = (value: string): string => value.replace(/^'(.*)'$/, '$1');
 
-/** `name -> version -> dependents`, for the packages that must be single. */
-const collectVersions = (
-  lockfile: string,
-): Map<string, Map<string, Set<string>>> => {
+type CollectedVersions = {
+  /** `name -> version -> dependents`, for the packages that must be single */
+  found: Map<string, Map<string, Set<string>>>;
+  /** Names read from the `packages:` section */
+  listed: Set<string>;
+};
+
+const collectVersions = (lockfile: string): CollectedVersions => {
+  const listed = new Set<string>();
   const found = new Map<string, Map<string, Set<string>>>();
   const add = (name: string, version: string, dependent?: string): void => {
     if (!SINGLE_VERSION_PACKAGES.test(name)) {
@@ -48,7 +59,9 @@ const collectVersions = (
       owner = stripPeers(unquote(key));
       if (section === 'packages') {
         const at = owner.lastIndexOf('@');
-        add(owner.slice(0, at), owner.slice(at + 1));
+        const name = owner.slice(0, at);
+        listed.add(name);
+        add(name, owner.slice(at + 1));
       }
     } else if (indent.length === 6 && section === 'importers') {
       dependency = unquote(key);
@@ -62,15 +75,15 @@ const collectVersions = (
       add(dependency, stripPeers(unquote(value)), owner);
     }
   }
-  return found;
+  return { found, listed };
 };
 
 export const findVersionSplits = (lockfile: string): VersionSplit[] => {
-  const found = collectVersions(lockfile);
-  // Without this, a change in the lockfile format would make the check pass.
-  if (found.size === 0) {
+  const { found, listed } = collectVersions(lockfile);
+  const missing = REQUIRED_PACKAGES.filter((name) => !listed.has(name));
+  if (missing.length > 0) {
     throw new Error(
-      'No CodeMirror, Lezer or Yjs package was found in the lockfile. Its format may have changed.',
+      `Could not read ${missing.join(', ')} from "packages:" in the lockfile. The lockfile format may have changed; update bin/lockfile/single-version.ts.`,
     );
   }
   return [...found]
@@ -100,7 +113,8 @@ export const formatVersionSplits = (splits: VersionSplit[]): string =>
     ]),
     '',
     'How to fix:',
-    "  1. Run 'pnpm dedupe' at the repository root and commit pnpm-lock.yaml.",
+    "  1. Run 'pnpm dedupe --config.minimumReleaseAge=0' at the repository root and commit",
+    '     pnpm-lock.yaml.',
     '  2. If two versions remain, the ranges of the dependents above do not overlap.',
     '     Update the dependent that holds the odd version, or align the ranges when',
     '     it is one of our own package.json files.',

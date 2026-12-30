@@ -64,8 +64,11 @@ After editing `package.json`, run `pnpm install` from the repo root to update th
 ## Duplicate Versions
 
 `ci-app-lint` runs `pnpm dedupe --check` and fails when `pnpm-lock.yaml` holds two versions
-of a package where one would satisfy every range. To fix it, run `pnpm dedupe` at the repo
-root and commit the lockfile. New npm releases alone do not make the check fail.
+of a package where one would satisfy every range. To fix it, run
+`pnpm dedupe --config.minimumReleaseAge=0` at the repo root and commit the lockfile. New npm
+releases alone do not make the check fail. Keep the option, as CI does: pnpm otherwise avoids
+versions published in the last 24 hours and moves such a version in the lockfile back to an
+older one.
 
 CodeMirror, Lezer and Yjs packages must have exactly one version, also when the ranges do not
 overlap (`pnpm dedupe` leaves both versions then). `bin/lockfile/check-single-version.ts`

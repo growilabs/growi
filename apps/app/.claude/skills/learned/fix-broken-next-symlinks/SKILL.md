@@ -106,7 +106,7 @@ The differing token between the two `.pnpm` dir names is the drifting peer (comm
 **optional** peer such as `next`'s `@babel/core` — present in dev, re-resolved to another
 patch in prod).
 
-**Fix** — run `pnpm dedupe` at the repository root so that the lockfile holds a single version
+**Fix** — run `pnpm dedupe --config.minimumReleaseAge=0` at the repository root so that the lockfile holds a single version
 of the drifting peer, then repeat the comparison above. CI runs `pnpm dedupe --check`, so
 this usually means the lockfile was changed without it.
 
