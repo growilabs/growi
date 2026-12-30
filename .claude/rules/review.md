@@ -64,8 +64,9 @@ If a rerun would leave the same value `unknown`, tell the person which one inste
 
 **A subagent's report is input, not the answer**: its mistakes become yours when you relay
 it. First hold its severities to "Judging" in `reviewer.md`, and them and its fixes to the
-two sections below. Send it back if its design verdict gives no grounds; if the verdict is
-undecided, check the fact it names and send the reviewer what you found.
+two sections below. Send it back if its design verdict gives no grounds. If the verdict is
+undecided, check the fact it names and send the reviewer what you found; if you cannot
+check it either, tell the person which fact is open.
 
 ## Wrong Behavior Is a Defect
 
