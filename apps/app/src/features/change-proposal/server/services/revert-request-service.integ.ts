@@ -33,7 +33,15 @@ const TEST_IP = '10.0.0.241';
 const PREFIX = '/cp-revert-request-service-integ';
 const BACKGROUND = { kind: 'background' } as const;
 const NOT_FOUND = { ok: false, error: { code: 'not-found' } } as const;
-const NOW = new Date('2026-11-12T00:00:00.000Z');
+// A wall-clock-relative anchor, not a fixed calendar literal: the cooldown
+// tests seed an `activities` row backdated from NOW, and `activities`
+// carries a real TTL index on `createdAt` (ActivityService#createTtlIndex,
+// default 30 days). A fixed-literal NOW drifts further from the real clock
+// every day this suite exists, and once that drift exceeds the TTL window
+// the seeded row is deletable by Mongo's background TTL sweep the instant
+// it is inserted, racing that sweep against this test's own read (flaky:
+// issue #12573).
+const NOW = new Date();
 
 describe('RevertRequestService.sendRevertRequest', () => {
   let crowi: Crowi;
