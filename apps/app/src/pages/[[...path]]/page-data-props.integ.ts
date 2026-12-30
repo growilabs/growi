@@ -10,7 +10,7 @@ import type { PageDocument, PageModel } from '~/server/models/page';
 import { configManager } from '~/server/service/config-manager';
 import { prisma } from '~/utils/prisma';
 
-import { getPageDataForInitial } from './page-data-props';
+type PageDataProps = typeof import('./page-data-props');
 
 // Wiring-level integration test for Requirement 6.2 / 6.3: getServerSideProps
 // must advertise the page's Markdown alternate via the HTTP `Link` response
@@ -27,6 +27,16 @@ import { getPageDataForInitial } from './page-data-props';
 const WORKER_ID = process.env.VITEST_WORKER_ID ?? '1';
 const BASE_SEGMENT = `mdprops-${WORKER_ID}`;
 const BASE = `/${BASE_SEGMENT}`;
+
+let getPageDataForInitial: PageDataProps['getPageDataForInitial'];
+
+beforeAll(async () => {
+  await getInstance();
+  // Next.js bundles the pages apart from the Express server, so module-level
+  // singletons (e.g. configManager) are other, never-initialized instances there.
+  vi.resetModules();
+  ({ getPageDataForInitial } = await import('./page-data-props'));
+}, 60_000);
 
 type HeaderValue = number | string | string[];
 

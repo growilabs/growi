@@ -149,6 +149,7 @@ apps/app/
 - `apps/app/src/server/models/page.ts` — `addViewerCondition` の最後で、`addConditionToExcludeDisabledUserPages()` を呼ぶ。`findByIdAndViewer`、`countByIdAndViewer` を `addViewerCondition` 経由に付け替える。
 - `apps/app/src/server/models/obsolete-page.js` — `addConditionToFilteringByViewerForList` と `isAccessiblePageByViewer` を `addViewerCondition` 経由に付け替え、`isAccessiblePageByViewer` の取得後の判定を消す。`findManageableListWithDescendants` の GRANT_RESTRICTED のページを足す処理を、無効なユーザーページでは行わない。
 - `apps/app/src/server/service/page/find-page-and-meta-data-by-viewer.ts` — 共有リンクの分岐で、取得したページが無効なユーザーページなら `null` として扱う。
+- `apps/app/src/server/service/page/index.ts` と `page-service.ts` — `isDisabledUserPagePath` に判定を任せるメソッド `isDisabledUserPage(path)` を、`PageService` と `IPageService` に足す。
 - `apps/app/src/server/middlewares/certify-shared-page.js` — 対象が無効なユーザーページなら印を付けない。
 - `apps/app/src/server/middlewares/certify-shared-page-attachment/certify-shared-page-attachment.ts` — 同上。
 - `apps/app/src/pages/share/[[...path]]/page-data-props.ts` — 共有リンクの分岐が `null` を返したとき、`meta.isForbidden` に応じて閲覧不可の props を返す（今の無効なユーザーページの分岐と同じ形）。
