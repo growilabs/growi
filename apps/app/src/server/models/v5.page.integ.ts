@@ -11,7 +11,6 @@ import mongoose, { type HydratedDocument, type Model } from 'mongoose';
 import { getInstance } from '^/test/setup/crowi';
 
 import { ExternalGroupProviderType } from '~/features/external-user-group/interfaces/external-user-group';
-import ExternalUserGroup from '~/features/external-user-group/server/models/external-user-group';
 import ExternalUserGroupRelation from '~/features/external-user-group/server/models/external-user-group-relation';
 import { PageActionType } from '~/interfaces/page-operation';
 import type Crowi from '~/server/crowi';
@@ -22,6 +21,7 @@ import type {
 } from '~/server/models/page-operation';
 import UserGroup from '~/server/models/user-group';
 import UserGroupRelation from '~/server/models/user-group-relation';
+import { prisma } from '~/utils/prisma';
 
 import type { IPageService } from '../service/page';
 
@@ -213,43 +213,45 @@ describe('Page', () => {
     // Use to test
     //   - ExternalUserGroup
     //   - Case of multiple grantedGroups for Page
-    await ExternalUserGroup.insertMany([
-      {
-        _id: upodExternalUserGroupIdAB,
-        name: 'upodExternalGroupAB',
-        parent: null,
-        externalId: 'upodExternalGroupAB',
-        provider: ExternalGroupProviderType.ldap,
-      },
-      {
-        _id: upodExternalUserGroupIdA,
-        name: 'upodExternalGroupA',
-        parent: upodExternalUserGroupIdAB,
-        externalId: 'upodExternalGroupA',
-        provider: ExternalGroupProviderType.ldap,
-      },
-      {
-        _id: upodExternalUserGroupIdAIsolated,
-        name: 'upodExternalGroupAIsolated',
-        parent: null,
-        externalId: 'upodExternalGroupAIsolated',
-        provider: ExternalGroupProviderType.ldap,
-      },
-      {
-        _id: upodExternalUserGroupIdB,
-        name: 'upodExternalGroupB',
-        parent: upodExternalUserGroupIdAB,
-        externalId: 'upodExternalGroupB',
-        provider: ExternalGroupProviderType.ldap,
-      },
-      {
-        _id: upodExternalUserGroupIdC,
-        name: 'upodExternalGroupC',
-        parent: null,
-        externalId: 'upodExternalGroupC',
-        provider: ExternalGroupProviderType.ldap,
-      },
-    ]);
+    await prisma.externalusergroups.createMany({
+      data: [
+        {
+          id: upodExternalUserGroupIdAB.toString(),
+          name: 'upodExternalGroupAB',
+          parentId: null,
+          externalId: 'upodExternalGroupAB',
+          provider: ExternalGroupProviderType.ldap,
+        },
+        {
+          id: upodExternalUserGroupIdA.toString(),
+          name: 'upodExternalGroupA',
+          parentId: upodExternalUserGroupIdAB.toString(),
+          externalId: 'upodExternalGroupA',
+          provider: ExternalGroupProviderType.ldap,
+        },
+        {
+          id: upodExternalUserGroupIdAIsolated.toString(),
+          name: 'upodExternalGroupAIsolated',
+          parentId: null,
+          externalId: 'upodExternalGroupAIsolated',
+          provider: ExternalGroupProviderType.ldap,
+        },
+        {
+          id: upodExternalUserGroupIdB.toString(),
+          name: 'upodExternalGroupB',
+          parentId: upodExternalUserGroupIdAB.toString(),
+          externalId: 'upodExternalGroupB',
+          provider: ExternalGroupProviderType.ldap,
+        },
+        {
+          id: upodExternalUserGroupIdC.toString(),
+          name: 'upodExternalGroupC',
+          parentId: null,
+          externalId: 'upodExternalGroupC',
+          provider: ExternalGroupProviderType.ldap,
+        },
+      ],
+    });
 
     // ExternalUserGroupRelations
     await ExternalUserGroupRelation.insertMany([
@@ -694,34 +696,36 @@ describe('Page', () => {
     externalUserGroupIdPModelA = new mongoose.Types.ObjectId();
     externalUserGroupIdPModelB = new mongoose.Types.ObjectId();
     externalUserGroupIdPModelC = new mongoose.Types.ObjectId();
-    await ExternalUserGroup.insertMany([
-      {
-        _id: externalUserGroupIdPModelIsolate,
-        name: 'pModel_externalGroupIsolate',
-        externalId: 'pModel_externalGroupIsolate',
-        provider: ExternalGroupProviderType.ldap,
-      },
-      {
-        _id: externalUserGroupIdPModelA,
-        name: 'pModel_externalGroupA',
-        externalId: 'pModel_externalGroupA',
-        provider: ExternalGroupProviderType.ldap,
-      },
-      {
-        _id: externalUserGroupIdPModelB,
-        name: 'pModel_externalGroupB',
-        parent: externalUserGroupIdPModelA,
-        externalId: 'pModel_externalGroupB',
-        provider: ExternalGroupProviderType.ldap,
-      },
-      {
-        _id: externalUserGroupIdPModelC,
-        name: 'pModel_externalGroupC',
-        parent: externalUserGroupIdPModelB,
-        externalId: 'pModel_externalGroupC',
-        provider: ExternalGroupProviderType.ldap,
-      },
-    ]);
+    await prisma.externalusergroups.createMany({
+      data: [
+        {
+          id: externalUserGroupIdPModelIsolate.toString(),
+          name: 'pModel_externalGroupIsolate',
+          externalId: 'pModel_externalGroupIsolate',
+          provider: ExternalGroupProviderType.ldap,
+        },
+        {
+          id: externalUserGroupIdPModelA.toString(),
+          name: 'pModel_externalGroupA',
+          externalId: 'pModel_externalGroupA',
+          provider: ExternalGroupProviderType.ldap,
+        },
+        {
+          id: externalUserGroupIdPModelB.toString(),
+          name: 'pModel_externalGroupB',
+          parentId: externalUserGroupIdPModelA.toString(),
+          externalId: 'pModel_externalGroupB',
+          provider: ExternalGroupProviderType.ldap,
+        },
+        {
+          id: externalUserGroupIdPModelC.toString(),
+          name: 'pModel_externalGroupC',
+          parentId: externalUserGroupIdPModelB.toString(),
+          externalId: 'pModel_externalGroupC',
+          provider: ExternalGroupProviderType.ldap,
+        },
+      ],
+    });
 
     await ExternalUserGroupRelation.insertMany([
       {

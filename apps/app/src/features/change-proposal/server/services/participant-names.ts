@@ -1,5 +1,5 @@
-import ExternalUserGroup from '~/features/external-user-group/server/models/external-user-group';
 import UserGroup from '~/server/models/user-group';
+import { prisma } from '~/utils/prisma';
 
 import type { ReviewerKind, ReviewerRef } from '../../interfaces';
 import { readRequesters } from './proposal-view-parts';
@@ -20,9 +20,10 @@ const GROUP_READERS: Record<
       .lean()
       .exec(),
   'external-user-group': (ids) =>
-    ExternalUserGroup.find({ _id: { $in: [...ids] } }, { name: 1 })
-      .lean()
-      .exec(),
+    prisma.externalusergroups.findMany({
+      where: { id: { in: [...ids] } },
+      select: { _id: true, name: true },
+    }),
 };
 
 const readGroupNamesOf = async (

@@ -2,7 +2,7 @@ import { GroupType } from '@growi/core';
 import mongoose from 'mongoose';
 import { mock } from 'vitest-mock-extended';
 
-import type { ExternalUserGroupDocument } from '~/features/external-user-group/server/models/external-user-group';
+import type { ExternalUserGroupRow } from '~/features/external-user-group/server/models/external-user-group';
 import type { ExternalUserGroupRelationDocument } from '~/features/external-user-group/server/models/external-user-group-relation';
 import type { PopulatedGrantedGroup } from '~/interfaces/page-grant';
 import type { UserGroupDocument } from '~/server/models/user-group';
@@ -58,10 +58,7 @@ const makeExternalGroup = (
   name = 'ext-group',
 ): PopulatedGrantedGroup => ({
   type: GroupType.externalUserGroup,
-  item: mock<ExternalUserGroupDocument>({
-    _id: new mongoose.Types.ObjectId(id),
-    name,
-  }),
+  item: mock<ExternalUserGroupRow>({ _id: id, name }),
 });
 
 /** Build a fake relation document */

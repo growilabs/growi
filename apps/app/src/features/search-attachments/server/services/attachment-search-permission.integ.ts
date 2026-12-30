@@ -3,7 +3,6 @@ import mongoose, { type Model } from 'mongoose';
 
 import { getInstance } from '^/test/setup/crowi';
 
-import ExternalUserGroup from '~/features/external-user-group/server/models/external-user-group';
 import ExternalUserGroupRelation from '~/features/external-user-group/server/models/external-user-group-relation';
 import type { IFormattedSearchResult } from '~/interfaces/search';
 import type Crowi from '~/server/crowi';
@@ -340,14 +339,17 @@ describe.skipIf(esUri == null)(
         relatedGroup: userGroup._id,
         relatedUser: users.groupMember._id,
       });
-      const externalGroup = await ExternalUserGroup.create({
-        name: `attperm-eg-${RUN}`,
-        externalId: `attperm-eg-${RUN}`,
-        provider: 'ldap',
+      const externalGroup = await prisma.externalusergroups.create({
+        data: {
+          name: `attperm-eg-${RUN}`,
+          externalId: `attperm-eg-${RUN}`,
+          provider: 'ldap',
+        },
       });
-      createdExternalGroupIds.push(externalGroup._id);
+      const externalGroupId = new mongoose.Types.ObjectId(externalGroup.id);
+      createdExternalGroupIds.push(externalGroupId);
       await ExternalUserGroupRelation.create({
-        relatedGroup: externalGroup._id,
+        relatedGroup: externalGroupId,
         relatedUser: users.externalGroupMember._id,
       });
       const userGroupGrant = [
@@ -372,7 +374,7 @@ describe.skipIf(esUri == null)(
       await seedPage('externalGroup', {
         grant: PageGrant.GRANT_USER_GROUP,
         grantedGroups: [
-          { item: externalGroup._id, type: GroupType.externalUserGroup },
+          { item: externalGroupId, type: GroupType.externalUserGroup },
         ],
       });
 
@@ -527,8 +529,8 @@ describe.skipIf(esUri == null)(
       await ExternalUserGroupRelation.deleteMany({
         relatedGroup: { $in: createdExternalGroupIds },
       });
-      await ExternalUserGroup.deleteMany({
-        _id: { $in: createdExternalGroupIds },
+      await prisma.externalusergroups.deleteMany({
+        where: { id: { in: createdExternalGroupIds.map(String) } },
       });
       await mongoose
         .model('User')

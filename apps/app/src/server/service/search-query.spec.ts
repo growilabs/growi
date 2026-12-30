@@ -1,12 +1,13 @@
 import { vi } from 'vitest';
 import { type MockProxy, mock, mockDeep } from 'vitest-mock-extended';
 
-import ExternalUserGroup from '~/features/external-user-group/server/models/external-user-group';
+import type { ExternalUserGroupRow } from '~/features/external-user-group/server/models/external-user-group';
 import { SEARCH_FILTER_PREFIXES } from '~/features/search/utils/filter-fields';
 import { SearchDelegatorName } from '~/interfaces/named-query';
 import type Crowi from '~/server/crowi';
 import UserGroup from '~/server/models/user-group';
 import { configManager } from '~/server/service/config-manager/config-manager';
+import { prisma } from '~/utils/prisma';
 
 import type { QueryTerms, SearchDelegator } from '../interfaces/search';
 import NamedQuery from '../models/named-query';
@@ -25,20 +26,13 @@ vi.mock('~/server/models/user-group', () => {
     UserGroup: mockModel,
   };
 });
-vi.mock(
-  '~/features/external-user-group/server/models/external-user-group',
-  () => {
-    const mockModel = {
-      find: vi.fn(),
-      findOne: vi.fn(),
-    };
-
-    return {
-      default: mockModel,
-      ExternalUserGroup: mockModel,
-    };
+vi.mock('~/utils/prisma', () => ({
+  prisma: {
+    externalusergroups: {
+      findMany: vi.fn(),
+    },
   },
-);
+}));
 
 // Mock NamedQuery
 vi.mock('~/server/models/named-query', () => {
@@ -185,7 +179,6 @@ describe('searchParseQuery()', () => {
 });
 
 type MockGroupDoc = { id: string; name: string };
-const mockExternalQuery = mockDeep<ReturnType<typeof ExternalUserGroup.find>>();
 const mockInternalQuery = mockDeep<ReturnType<typeof UserGroup.find>>();
 
 // Builds the find().select().exec() chain for both group models.
@@ -193,13 +186,12 @@ const mockGroupFinds = (
   internal: MockGroupDoc[],
   external: MockGroupDoc[],
 ): void => {
-  mockExternalQuery.select.mockReturnThis();
-  mockExternalQuery.exec.mockResolvedValue(external);
-
   mockInternalQuery.select.mockReturnThis();
   mockInternalQuery.exec.mockResolvedValue(internal);
 
-  vi.mocked(ExternalUserGroup.find).mockReturnValue(mockExternalQuery);
+  vi.mocked(prisma.externalusergroups.findMany).mockResolvedValue(
+    external.map((group) => mock<ExternalUserGroupRow>(group)),
+  );
   vi.mocked(UserGroup.find).mockReturnValue(mockInternalQuery);
 };
 
@@ -277,7 +269,7 @@ describe('resolveFilterData()', () => {
 
     expect(resolvedIds).toStrictEqual(expectedResolvedIds);
     expect(UserGroup.find).toHaveBeenCalled();
-    expect(ExternalUserGroup.find).toHaveBeenCalled();
+    expect(prisma.externalusergroups.findMany).toHaveBeenCalled();
   });
 
   it('returns early without querying when the user belongs to no groups', async () => {
@@ -296,7 +288,7 @@ describe('resolveFilterData()', () => {
 
     expect(resolvedIds).toStrictEqual(expectedResolvedIds);
     expect(UserGroup.find).not.toHaveBeenCalled();
-    expect(ExternalUserGroup.find).not.toHaveBeenCalled();
+    expect(prisma.externalusergroups.findMany).not.toHaveBeenCalled();
   });
 
   it('does not resolve any ids on empty group terms', async () => {
@@ -315,7 +307,7 @@ describe('resolveFilterData()', () => {
 
     expect(resolvedIds).toStrictEqual(expectedResolvedIds);
     expect(UserGroup.find).not.toHaveBeenCalled();
-    expect(ExternalUserGroup.find).not.toHaveBeenCalled();
+    expect(prisma.externalusergroups.findMany).not.toHaveBeenCalled();
   });
 
   it('resolves the ids for not-groups', async () => {
@@ -383,7 +375,7 @@ describe('resolveFilterData()', () => {
 
     expect(resolvedIds).toStrictEqual(expectedResolvedIds);
     expect(UserGroup.find).not.toHaveBeenCalled();
-    expect(ExternalUserGroup.find).not.toHaveBeenCalled();
+    expect(prisma.externalusergroups.findMany).not.toHaveBeenCalled();
   });
 
   it('returns early for a guest without querying groups (null userGroups)', async () => {
@@ -402,7 +394,7 @@ describe('resolveFilterData()', () => {
 
     expect(resolvedIds).toStrictEqual(expectedResolvedIds);
     expect(UserGroup.find).not.toHaveBeenCalled();
-    expect(ExternalUserGroup.find).not.toHaveBeenCalled();
+    expect(prisma.externalusergroups.findMany).not.toHaveBeenCalled();
   });
 
   it('resolves to correct ids when group names are identical', async () => {

@@ -7,7 +7,6 @@ import type { Model } from 'mongoose';
 import mongoose from 'mongoose';
 import { mock } from 'vitest-mock-extended';
 
-import ExternalUserGroup from '~/features/external-user-group/server/models/external-user-group';
 import { GrowiArchiveImportOption } from '~/models/admin/growi-archive-import-option';
 import { ImportMode } from '~/models/admin/import-mode';
 import type Crowi from '~/server/crowi';
@@ -17,11 +16,16 @@ import {
 } from '~/server/crowi/setup-models';
 import type UserEvent from '~/server/events/user';
 import UserGroupRelation from '~/server/models/user-group-relation';
+import { prisma } from '~/utils/prisma';
 
 import { G2GTransferReceiverService } from '../g2g-transfer';
 import { GrowiBridgeService } from '../growi-bridge';
 import type { UniqueConflictReport } from './detect-unique-conflicts';
-import { detectUniqueConflicts, toLookup } from './detect-unique-conflicts';
+import {
+  detectUniqueConflicts,
+  toLookup,
+  toPrismaLookup,
+} from './detect-unique-conflicts';
 import { ImportService } from './import';
 
 // Fixture values carry a distinctive prefix so they cannot collide with documents that
@@ -205,10 +209,10 @@ describe('detectUniqueConflicts', () => {
   };
 
   const seedExistingExternalUserGroup = async (): Promise<string> => {
-    const created = await ExternalUserGroup.create({
-      ...EXISTING_EXTERNAL_USER_GROUP,
+    const created = await prisma.externalusergroups.create({
+      data: { ...EXISTING_EXTERNAL_USER_GROUP },
     });
-    return String(created._id);
+    return created.id;
   };
 
   const removeFixtures = async (): Promise<void> => {
@@ -235,26 +239,28 @@ describe('detectUniqueConflicts', () => {
         { _id: { $in: [ARCHIVE_EXTERNAL_ACCOUNT_ID] } },
       ],
     });
-    await ExternalUserGroup.deleteMany({
-      $or: [
-        {
-          externalId: {
-            $in: [
-              EXISTING_EXTERNAL_USER_GROUP.externalId,
-              ARCHIVE_EXTERNAL_USER_GROUP.externalId,
-            ],
+    await prisma.externalusergroups.deleteMany({
+      where: {
+        OR: [
+          {
+            externalId: {
+              in: [
+                EXISTING_EXTERNAL_USER_GROUP.externalId,
+                ARCHIVE_EXTERNAL_USER_GROUP.externalId,
+              ],
+            },
           },
-        },
-        {
-          name: {
-            $in: [
-              EXISTING_EXTERNAL_USER_GROUP.name,
-              ARCHIVE_EXTERNAL_USER_GROUP.name,
-            ],
+          {
+            name: {
+              in: [
+                EXISTING_EXTERNAL_USER_GROUP.name,
+                ARCHIVE_EXTERNAL_USER_GROUP.name,
+              ],
+            },
           },
-        },
-        { _id: { $in: [ARCHIVE_EXTERNAL_USER_GROUP_ID] } },
-      ],
+          { id: ARCHIVE_EXTERNAL_USER_GROUP_ID },
+        ],
+      },
     });
   };
 
@@ -612,7 +618,7 @@ describe('detectUniqueConflicts', () => {
           {
             collection: 'externalusergroups',
             jsonPath: input.groupsJsonPath,
-            lookup: toLookup(ExternalUserGroup),
+            lookup: toPrismaLookup(prisma.externalusergroups),
           },
         ],
       });
@@ -1615,6 +1621,8 @@ describe('detectUniqueConflicts', () => {
       name: 'g2g-detect-extauth-import-external-group',
       externalId: 'g2g-detect-extauth-import-external-id',
       provider: 'keycloak',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
     } satisfies ArchiveDoc;
 
     // Destination-side documents that collide with nothing in the archive above: they must
@@ -1681,7 +1689,7 @@ describe('detectUniqueConflicts', () => {
           {
             collection: 'externalusergroups',
             jsonPath: archivePath('externalusergroups'),
-            lookup: toLookup(ExternalUserGroup),
+            lookup: toPrismaLookup(prisma.externalusergroups),
           },
         ],
       });
@@ -1718,13 +1726,13 @@ describe('detectUniqueConflicts', () => {
         ...DESTINATION_EXTAUTH_ACCOUNT,
         user: user._id,
       });
-      const group = await ExternalUserGroup.create({
-        ...DESTINATION_EXTAUTH_GROUP,
+      const group = await prisma.externalusergroups.create({
+        data: { ...DESTINATION_EXTAUTH_GROUP },
       });
       return {
         userId: String(user._id),
         accountId: String(account._id),
-        groupId: String(group._id),
+        groupId: group.id,
       };
     };
 
@@ -1737,16 +1745,18 @@ describe('detectUniqueConflicts', () => {
           ],
         },
       });
-      await ExternalUserGroup.deleteMany({
-        $or: [
-          { externalId: SOURCE_EXTAUTH_GROUP.externalId },
-          { externalId: DESTINATION_EXTAUTH_GROUP.externalId },
-          {
-            name: {
-              $in: [SOURCE_EXTAUTH_GROUP.name, DESTINATION_EXTAUTH_GROUP.name],
+      await prisma.externalusergroups.deleteMany({
+        where: {
+          OR: [
+            { externalId: SOURCE_EXTAUTH_GROUP.externalId },
+            { externalId: DESTINATION_EXTAUTH_GROUP.externalId },
+            {
+              name: {
+                in: [SOURCE_EXTAUTH_GROUP.name, DESTINATION_EXTAUTH_GROUP.name],
+              },
             },
-          },
-        ],
+          ],
+        },
       });
       await User.deleteMany({
         username: {
@@ -1844,8 +1854,8 @@ describe('detectUniqueConflicts', () => {
 
       await runImport();
 
-      const byExternalId = await ExternalUserGroup.findOne({
-        externalId: SOURCE_EXTAUTH_GROUP.externalId,
+      const byExternalId = await prisma.externalusergroups.findUnique({
+        where: { externalId: SOURCE_EXTAUTH_GROUP.externalId },
       });
       if (byExternalId == null) {
         throw new Error(
@@ -1854,16 +1864,18 @@ describe('detectUniqueConflicts', () => {
       }
       expect(byExternalId.name).toBe(SOURCE_EXTAUTH_GROUP.name);
 
-      const byNameAndProvider = await ExternalUserGroup.findOne({
-        name: SOURCE_EXTAUTH_GROUP.name,
-        provider: SOURCE_EXTAUTH_GROUP.provider,
+      const byNameAndProvider = await prisma.externalusergroups.findFirst({
+        where: {
+          name: SOURCE_EXTAUTH_GROUP.name,
+          provider: SOURCE_EXTAUTH_GROUP.provider,
+        },
       });
       if (byNameAndProvider == null) {
         throw new Error(
           'Imported ExternalUserGroup was not resolvable by name+provider',
         );
       }
-      expect(String(byNameAndProvider._id)).toBe(String(byExternalId._id));
+      expect(byNameAndProvider.id).toBe(byExternalId.id);
     });
 
     test('leaves the destination account and group resolvable and unaffected by the insert', async () => {
@@ -1900,9 +1912,9 @@ describe('detectUniqueConflicts', () => {
         DESTINATION_EXTAUTH_ACCOUNT.accountId,
       );
 
-      const destinationGroup = await ExternalUserGroup.findById(
-        destination.groupId,
-      );
+      const destinationGroup = await prisma.externalusergroups.findUnique({
+        where: { id: destination.groupId },
+      });
       if (destinationGroup == null) {
         throw new Error('Destination ExternalUserGroup was not found');
       }
