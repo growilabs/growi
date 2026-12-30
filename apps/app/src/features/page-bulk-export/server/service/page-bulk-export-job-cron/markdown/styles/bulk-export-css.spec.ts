@@ -14,6 +14,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import postcss from 'postcss';
 import { describe, expect, it } from 'vitest';
 
 import { BULK_EXPORT_CSS } from './bulk-export.generated';
@@ -73,6 +74,39 @@ describe('BULK_EXPORT_CSS', () => {
       expect(BULK_EXPORT_CSS).toMatch(
         /code:not\(\[class\^=['"]?language-['"]?\]\)/,
       );
+    });
+  });
+
+  // pdf-converter renders with the screen media type, so a rule inside
+  // `@media print` never reaches the PDF: the wrapping must be unconditional.
+  describe('code block wrapping', () => {
+    const root = postcss.parse(BULK_EXPORT_CSS);
+
+    // Root.each visits only top-level nodes, so rules nested in @media are skipped.
+    const unconditionalDecls = (selector: string): Record<string, string> => {
+      const decls: Record<string, string> = {};
+      root.each((node) => {
+        if (node.type !== 'rule' || !node.selectors.includes(selector)) return;
+        node.walkDecls((decl) => {
+          decls[decl.prop] = decl.important
+            ? `${decl.value} !important`
+            : decl.value;
+        });
+      });
+      return decls;
+    };
+
+    // `pre *` matters because the code block renderers put inline styles on
+    // the descendants of <pre>, not only on <pre> itself.
+    it.each([
+      '.wiki pre',
+      '.wiki pre *',
+    ])('wraps %s outside any @media rule', (selector) => {
+      expect(unconditionalDecls(selector)).toMatchObject({
+        overflow: 'visible !important',
+        'overflow-wrap': 'anywhere !important',
+        'white-space': 'pre-wrap !important',
+      });
     });
   });
 
