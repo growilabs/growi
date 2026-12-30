@@ -130,7 +130,7 @@ const DescendantsPageListModalSubstance = ({
   );
 
   return (
-    <div>
+    <>
       <ModalHeader
         className={isDeviceLargerThanLg ? 'p-0' : ''}
         toggle={closeModal}
@@ -146,7 +146,7 @@ const DescendantsPageListModalSubstance = ({
           />
         )}
       </ModalHeader>
-      <ModalBody>
+      <ModalBody className="overflow-auto">
         {!isDeviceLargerThanLg && (
           <CustomNavDropdown
             activeTab={activeTab}
@@ -164,7 +164,7 @@ const DescendantsPageListModalSubstance = ({
           }
         />
       </ModalBody>
-    </div>
+    </>
   );
 };
 
