@@ -21,7 +21,6 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { filterToKnownKeys } from './diff-classifier.ts';
 import { toPoeditorLanguageCode } from './language-code-map.ts';
 import { combineNamespaceContents } from './namespace-envelope.ts';
 import {
@@ -35,6 +34,7 @@ import {
   SHARED_POEDITOR_PROJECT_ID,
   SYNC_TARGETS,
 } from './sync-config.ts';
+import { filterToKnownKeys } from './translation-diff.ts';
 
 /** Injectable file-reading function, so tests can simulate a read failure without touching the real filesystem. */
 export type ReadNamespaceFile = (absolutePath: string) => Promise<string>;

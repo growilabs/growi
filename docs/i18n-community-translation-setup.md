@@ -1,6 +1,6 @@
 # GROWI 翻訳プログラム運用準備手順（メンテナー向け）
 
-このドキュメントは、GROWI のコミュニティ翻訳の受け皿となる POEditor 環境と、リポジトリ側の自動反映に必要な承認ボットアカウントを、メンテナーが実際に用意するための手順書です。
+このドキュメントは、GROWI のコミュニティ翻訳の受け皿となる POEditor 環境と、翻訳の取り込みに必要な GitHub App を、メンテナーが実際に用意するための手順書です。
 
 対象読者は、GROWI 組織の GitHub リポジトリ設定権限と、GROWI 用の POEditor アカウントを作成できる立場にあるメンテナーです。貢献者（翻訳者）向けの案内は [`docs/i18n-community-translation.md`](./i18n-community-translation.md) を参照してください。この文書はその前提となる環境を作る側の手順です。
 
@@ -95,74 +95,37 @@ POEDITOR_API_TOKEN=<token> I18N_SYNC_SEED_LANGUAGE=ko_KR pnpm run i18n:sync:seed
 
 参加した利用者は、POEditor アカウント自体は必要です（匿名投稿はできません）が、個別の招待メールを待つ必要はありません（`.kiro/specs/i18n-community-translation/brief.md` の Constraints 節）。
 
-## 4. 承認ボットアカウントを用意する
+## 4. 取り込みの PR を作る GitHub App を用意する
 
 ### 4.1 なぜ必要か
 
-「訳文のみ」の変更提案 PR は、既存の i18n CI ゲート（`lint:i18n`、`ci-app-lint` に含まれる）を通過した場合に限り、人レビューを待たずに反映されます。承認1件以上・変更要求レビュー無しという既存の条件は保ったまま、この訳文のみPR（ブランチ名 `i18n-sync/translation-only`）だけを `ci-app-lint` の成功のみを条件にする軽量な Mergify キュー（`.github/mergify.yml` の `i18n-sync-translation-only`）へ振り分けます。対象はボット自身が作った PR（`author = growi-i18n-pr-publisher[bot]`）かつ変更ファイルが翻訳ロケール配下に限られる場合だけに絞っており、それ以外の PR は通常の「Automatic queue to merge」ルール（フルの test/build/Playwright を要求）に残ります。
+取り込みのワークフロー（`.github/workflows/i18n-sync-pull.yml`）は、POEditor の翻訳を1つの PR にして提案します。ワークフロー既定の `GITHUB_TOKEN` で作った PR は他のワークフローを起動しないため、マージに必要な CI が動きません。そこで、PR を作る専用の GitHub App（publish 用 App）を用意します。
 
-GitHub は PR 作成者自身による自己承認を拒否するため、「PR を作る ID」とは別の ID が承認レビューを送る必要があります。この別 ID が、ここで用意する承認ボットアカウントです（`.kiro/specs/i18n-community-translation/design.md` の Boundary Commitments「承認ボットの必要性」、および Security Considerations）。
+### 4.2 用意する GitHub App
 
-「構造変更」を伴う PR（namespace 内のキーの増減など）には承認ボットは関与しません。これは通常の人レビュー必須 PR として作成され、人が承認すれば同じ既存ルールでキューに乗ります。
+次の権限を持つ GitHub App を1つ作成し、リポジトリにインストールします。
 
-### 4.2 用意する2つの GitHub App
+- `contents: write`（取り込み用ブランチの push）
+- `pull_requests: write`（PR の作成）
 
-この仕組みでは、「PR を作る identity」と「PR を承認する identity」を、別々の GitHub App として用意します。
+### 4.3 リポジトリに保存するもの
 
-- **publish 用 App**（PR を作る側）
-  - 権限: `contents: write`（同期ブランチの push）、`pull_requests: write`（PR の作成・更新）
-  - リポジトリにインストールしておく
-- **approval 用 App**（承認レビューを送る側）
-  - 権限: `pull_requests: write` のみ
-  - `contents: write` は付与しない（ブランチや PR の中身を書き換える権限を持たせない）
-  - リポジトリにインストールしておく
+- repository **secret**: `I18N_SYNC_PUBLISH_APP_PRIVATE_KEY` — App の秘密鍵（PEM 形式）
+- repository **variable**: `I18N_SYNC_PUBLISH_APP_ID` — App ID（秘密ではない値）
 
-2つに分ける理由は、GitHub が PR 作成者自身による自己承認を拒否するためです（4.1 参照）。この制限は人のアカウントだけでなく GitHub App にも同様に働きます。つまり、publish 用 App が作った PR を、別の App（approval 用 App）としてインストールした identity から承認すれば、自己承認とはみなされません。
+installation token は1時間ほどで失効する値なので、保存しません。ワークフローが実行のたびに [`actions/create-github-app-token`](https://github.com/actions/create-github-app-token) で発行します。人が作り直す作業は要りません。
 
-### 4.3 リポジトリに保存するもの（長期保存するのは秘密鍵だけ）
+> 重要: ワークフローに `|| secrets.GITHUB_TOKEN` のようなフォールバックは書きません。秘密鍵の登録が漏れていたときに `GITHUB_TOKEN` へ静かに切り替わると、CI の動かない PR ができ、マージできない理由が分かりにくくなります。発行のステップをその場で失敗させます。
 
-GitHub App の installation token は数十分〜1時間程度で失効する短命な値です。この短命な token を repository secret として固定で保存し使い回す設計は避けます。長期保存してよいのは「秘密鍵」（と、秘密ではない App ID）だけです。
+### 4.4 取り込みの PR を確認する
 
-- repository **secrets**（暗号化して保存）
-  - `I18N_SYNC_PUBLISH_APP_PRIVATE_KEY` — publish 用 App の秘密鍵（PEM 形式）
-  - `I18N_SYNC_APPROVAL_APP_PRIVATE_KEY` — approval 用 App の秘密鍵（PEM 形式）
-- repository **variables**（暗号化不要・秘密ではない値）
-  - `I18N_SYNC_PUBLISH_APP_ID` — publish 用 App の App ID
-  - `I18N_SYNC_APPROVAL_APP_ID` — approval 用 App の App ID
+取り込みは毎日1回動き、変更があれば `i18n-sync/structural-review` ブランチから PR を1つ作ります。本文には、変わったキーと件数だけが載ります。訳文の意味、リンク、記号、`{{name}}` のような変数の抜けは、差分を見て確かめてください。
 
-installation ID は保存不要です（後述の `actions/create-github-app-token` が、対象リポジトリへのインストールから自動的に解決します）。
+- **問題がなければ**、承認します。通常の PR と同じく、CI を通るとマージされます。
+- **訳文に誤りがあれば**、先に POEditor で直してから PR を閉じます。次の実行が、直した内容で PR を作り直します。POEditor を直さずに閉じると、同じ訳文がまた提案されます。
+- **`master` と衝突したときは**、PR を閉じます。次の実行が、最新の `master` に POEditor の訳文を重ねて作り直します。`master` 側の訳文を残したいときは、先に POEditor を同じ内容に直してから閉じます。直さずに閉じると、`master` 側の訳文を元に戻す PR ができます。
 
-`I18N_SYNC_PUBLISH_TOKEN` / `I18N_SYNC_APPROVAL_TOKEN` という名前の値そのものを repository secret として保存することはしません。これらは次節の通り、workflow を実行するたびにその場で発行する一時的な値として扱います。
-
-### 4.4 workflow 実行時に token を発行する
-
-各 App の秘密鍵から installation token を発行するには、公式の [`actions/create-github-app-token`](https://github.com/actions/create-github-app-token)（現時点の最新版 `v3.2.0`。今後さらに新しいバージョンが出ている場合はそちらを確認して固定してください）を使います。JWT の作成や `/app/installations/{id}/access_tokens` の呼び出しをこの action がまとめて行うため、自前でその手順を組む必要はありません。
-
-```yaml
-- name: Mint publish app token
-  id: mint-publish
-  uses: actions/create-github-app-token@v3.2.0
-  with:
-    app-id: ${{ vars.I18N_SYNC_PUBLISH_APP_ID }}
-    private-key: ${{ secrets.I18N_SYNC_PUBLISH_APP_PRIVATE_KEY }}
-
-- name: Mint approval app token
-  id: mint-approval
-  uses: actions/create-github-app-token@v3.2.0
-  with:
-    app-id: ${{ vars.I18N_SYNC_APPROVAL_APP_ID }}
-    private-key: ${{ secrets.I18N_SYNC_APPROVAL_APP_PRIVATE_KEY }}
-```
-
-発行した token は、それぞれの用途に直接渡します。`steps.mint-publish.outputs.token` は `actions/checkout` の `token`、PR 作成コマンドの認証情報として使い、`steps.mint-approval.outputs.token` は承認レビュー送信コマンドの認証情報として使います。
-
-> 重要: `|| secrets.GITHUB_TOKEN` のようなフォールバックは書きません。秘密鍵の登録が漏れていた場合、この発行ステップ自体をその場で失敗させます。フォールバックで `GITHUB_TOKEN` に静かに切り替わると、`GITHUB_TOKEN` が作った PR イベントは他のワークフローを起動しないため `ci-app-lint` が付かず、承認されてもマージキューに気づかれないまま残り続けるという分かりにくい失敗になります。
-
-### 4.5 人が毎回 token を作り直す必要はない
-
-一度2つの App を作成してリポジトリにインストールし、それぞれの秘密鍵と App ID を登録すれば、以降は workflow の実行のたびに installation token が自動で発行されます。installation token 自体は短時間で失効しますが、次の実行では新しい token がその場で発行されるため、人が期限切れに気づいて再発行する作業は発生しません。
-
-人の手作業が必要なのは、最初に2つの App を作成・インストールし、秘密鍵と App ID を登録する一度限りの作業（4.2 のプロビジョニング）だけです。
+PR が開いている間、取り込みは何もしません。承認した内容が後から変わることはありませんが、PR を放置すると新しい翻訳も取り込まれません。すぐに作り直したいときは、PR を閉じてからワークフローを手動で実行してください。
 
 ## 5. POEditor API トークンを用意する
 
@@ -174,13 +137,12 @@ installation ID は保存不要です（後述の `actions/create-github-app-tok
 
 - POEditor 上の1プロジェクトと、その public join page の URL
 - `apps/app/tools/i18n-sync/sync-config.ts` の `SHARED_POEDITOR_PROJECT_ID` プレースホルダー値を置き換えるためのプロジェクト ID
-- 2つの GitHub App（publish 用・approval 用）とそれぞれの private key、App ID（長期保存するのはこれらのみ。installation ID は保存不要）
-- 実行時に `actions/create-github-app-token` で installation token を mint する運用手順（publish 用と approval 用で別 identity になることを含む）
+- GitHub App（publish 用）とその private key、App ID
 - POEditor API トークン（`POEDITOR_API_TOKEN` として登録予定）
 
 これらは以下の後続タスクが直接使う前提です。
 
-- タスク5.1（push ワークフローの配線）・5.2（pull ワークフローの配線、承認ボット・GitHub 操作の実アダプタ実装）・5.3（pull ワークフローの GitHub 認証を runtime 発行 token 方式へ移行）は、上記のシークレット（`POEDITOR_API_TOKEN`、および2つの App の private key / App ID）と、置き換え済みのプロジェクト ID を前提に配線します。
+- タスク5.1（push ワークフローの配線）・5.2（pull ワークフローの配線、GitHub 操作の実装）・5.3（pull ワークフローの GitHub 認証を runtime 発行 token 方式へ移行）は、上記のシークレット（`POEDITOR_API_TOKEN`、および App の private key / App ID）と、置き換え済みのプロジェクト ID を前提に配線します。
 - タスク6.1（push 経路の実環境確認）・6.2（pull 経路の実環境確認）は、実際の POEditor プロジェクト（本番用のプロジェクト、または OSS プラン承認前であればテスト用の POEditor プロジェクト）に対して動作確認を行うために、この手順で用意した環境を使います。
 
 OSS プラン承認前にタスク6.1・6.2を進める場合は、本ドキュメント冒頭の「この手順が満たすべき条件」に従い、本番のプロジェクトではなくテスト用のプロジェクトを使ってください。

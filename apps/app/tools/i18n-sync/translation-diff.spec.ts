@@ -1,146 +1,29 @@
 import {
-  classify,
+  diffTranslations,
   filterToKnownKeys,
   mergeTranslations,
   restoreKeysStillInSource,
-} from './diff-classifier';
+} from './translation-diff';
 
-describe('classify', () => {
-  it('returns no_change when before and after are identical', () => {
-    const before = { editor_guide: { decoration: 'Decoration' } };
-    const after = { editor_guide: { decoration: 'Decoration' } };
+describe('diffTranslations', () => {
+  const NO_DIFF = { addedKeys: [], removedKeys: [], changedKeys: [] };
 
-    const result = classify({ before, after });
-
-    expect(result).toEqual({ kind: 'no_change' });
+  it('reports nothing when only the key order differs', () => {
+    expect(
+      diffTranslations({ a: { b: 'x', c: 'y' } }, { a: { c: 'y', b: 'x' } }),
+    ).toEqual(NO_DIFF);
   });
 
-  it('returns translation_only with the changed leaf key path when only a value changes', () => {
-    const before = { editor_guide: { decoration: 'Decoration' } };
-    const after = { editor_guide: { decoration: 'Décoration' } };
-
-    const result = classify({ before, after });
-
-    expect(result).toEqual({
-      kind: 'translation_only',
-      changedKeys: ['editor_guide.decoration'],
-    });
-  });
-
-  it('returns structural with the added leaf key path and empty removedKeys when a key is added', () => {
-    const before = { editor_guide: { decoration: 'Decoration' } };
-    const after = {
-      editor_guide: { decoration: 'Decoration', outline: 'Outline' },
-    };
-
-    const result = classify({ before, after });
-
-    expect(result).toEqual({
-      kind: 'structural',
-      addedKeys: ['editor_guide.outline'],
-      removedKeys: [],
-    });
-  });
-
-  it('returns structural with the removed leaf key path and empty addedKeys when a key is removed', () => {
-    const before = {
-      editor_guide: { decoration: 'Decoration', outline: 'Outline' },
-    };
-    const after = { editor_guide: { decoration: 'Decoration' } };
-
-    const result = classify({ before, after });
-
-    expect(result).toEqual({
-      kind: 'structural',
-      addedKeys: [],
-      removedKeys: ['editor_guide.outline'],
-    });
-  });
-
-  it('classifies a rename as add+remove (no dedicated rename kind exists)', () => {
-    const before = { editor_guide: { old_key: 'Old' } };
-    const after = { editor_guide: { new_key: 'Old' } };
-
-    const result = classify({ before, after });
-
-    expect(result).toEqual({
-      kind: 'structural',
-      addedKeys: ['editor_guide.new_key'],
-      removedKeys: ['editor_guide.old_key'],
-    });
-  });
-
-  it('does not conflate translation_only with structural: a value-only change never reports added/removed keys', () => {
-    const before = { a: { b: 'x' } };
-    const after = { a: { b: 'y' } };
-
-    const result = classify({ before, after });
-
-    expect(result.kind).toBe('translation_only');
-    expect(result).not.toHaveProperty('addedKeys');
-    expect(result).not.toHaveProperty('removedKeys');
-  });
-
-  it('does not report no_change when a key set actually differs (guards against an always-no_change stub)', () => {
-    const before = { a: { b: 'x' } };
-    const after = { a: { b: 'x', c: 'y' } };
-
-    const result = classify({ before, after });
-
-    expect(result.kind).not.toBe('no_change');
-    expect(result).toEqual({
-      kind: 'structural',
-      addedKeys: ['a.c'],
-      removedKeys: [],
-    });
-  });
-
-  it('ignores an existing key whose after value is empty (no translation yet, not a removal)', () => {
-    const before = { editor_guide: { decoration: 'Decoration' } };
-    const after = { editor_guide: { decoration: '' } };
-
-    const result = classify({ before, after });
-
-    expect(result).toEqual({ kind: 'no_change' });
-  });
-
-  it('ignores a newly-termed key whose after value is empty (no translation yet, not an addition)', () => {
-    const before = { editor_guide: { decoration: 'Decoration' } };
-    const after = { editor_guide: { decoration: 'Decoration', outline: '' } };
-
-    const result = classify({ before, after });
-
-    expect(result).toEqual({ kind: 'no_change' });
-  });
-
-  it('still reports a real translation_only change alongside other keys left empty (untranslated)', () => {
-    const before = {
-      editor_guide: { decoration: 'Decoration', outline: 'Outline' },
-    };
-    const after = {
-      editor_guide: { decoration: 'Décoration', outline: '' },
-    };
-
-    const result = classify({ before, after });
-
-    expect(result).toEqual({
-      kind: 'translation_only',
-      changedKeys: ['editor_guide.decoration'],
-    });
-  });
-
-  it('still reports a genuine removal when a key is truly absent from after (not merely empty)', () => {
-    const before = {
-      editor_guide: { decoration: 'Decoration', outline: 'Outline' },
-    };
-    const after = { editor_guide: { decoration: '' } };
-
-    const result = classify({ before, after });
-
-    expect(result).toEqual({
-      kind: 'structural',
-      addedKeys: [],
-      removedKeys: ['editor_guide.outline'],
+  it('reports the leaf key path of each added, removed, and changed value', () => {
+    expect(
+      diffTranslations(
+        { a: { kept: 'x', gone: 'x', reworded: 'x' } },
+        { a: { kept: 'x', reworded: 'y', fresh: 'x' } },
+      ),
+    ).toEqual({
+      addedKeys: ['a.fresh'],
+      removedKeys: ['a.gone'],
+      changedKeys: ['a.reworded'],
     });
   });
 });

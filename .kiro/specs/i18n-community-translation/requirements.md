@@ -8,9 +8,9 @@ GROWI は現在 5 言語（en_US / ja_JP / zh_CN / fr_FR / ko_KR）を提供し�
 
 ## Boundary Context
 
-- **In scope**: POEditor への OSS プラン申請と条件充足の確認、POEditor プロジェクト構成の決定、リポジトリ⇔POEditor の双方向同期、GitHub を使わない貢献者向けの参加導線とガイド、変更の種類に応じたレビュー体制（既存キーの訳文更新は自動反映・キーの追加/削除/リネームを伴う変更は人によるレビュー必須）、翻訳進捗の可視化（POEditor 自体の画面を使う）
+- **In scope**: POEditor への OSS プラン申請と条件充足の確認、POEditor プロジェクト構成の決定、リポジトリ⇔POEditor の双方向同期、GitHub を使わない貢献者向けの参加導線とガイド、POEditor から取り込む変更を、すべて人がレビューする体制、翻訳進捗の可視化（POEditor 自体の画面を使う）
 - **Out of scope**: 翻訳そのものを埋める作業、`apps/app/resource/locales/` 配下（`welcome.md` 等の markdown・メール ejs テンプレート）、i18next の namespace 再編、機械翻訳の導入や翻訳内容そのものの品質保証、GROWI 側での独自の進捗表示 UI の構築
-- **Adjacent expectations**: 同期は既存の i18n CI ゲート（未使用キー・言語間欠損・存在しないキー参照の検出）を迂回してはならず、このゲートは自動反映・レビュー必須のどちらの経路でも同じように適用される。`packages/editor` の `toolbar.*` キーは `apps/app` の `translation.json` に同居しているため、本機能の同期対象に含まれる
+- **Adjacent expectations**: 同期は既存の i18n CI ゲート（未使用キー・言語間欠損・存在しないキー参照の検出）を迂回してはならず、取り込みの変更提案にも、他の変更と同じように適用される。`packages/editor` の `toolbar.*` キーは `apps/app` の `translation.json` に同居しているため、本機能の同期対象に含まれる
 
 ## Requirements
 
@@ -38,18 +38,20 @@ _残存ギャップ: 実際に GitHub の知識がない利用者が POEditor �
 
 _残存ギャップ: テストプロジェクトでの実測により正しく動作することは確認済みだが、POEditor 側の API 仕様が将来変わったこと自体は自動テストでは検知できない(design.md の Revalidation Triggers 参照)。_
 
-### Requirement 3: 変更の種類に応じたレビュー体制（POEditor→リポジトリ同期）
+### Requirement 3: 人によるレビュー体制（POEditor→リポジトリ同期）
 
-**Objective:** As a GROWI メンテナー, I want 既存キーの訳文更新は自動でリポジトリに反映され、キー構造に影響する変更は人がレビューしてから反映されること, so that 定常的な翻訳作業がメンテナーのボトルネックにならず、かつ構造的な変更のリスクは人の目でチェックできる
+**Objective:** As a GROWI メンテナー, I want POEditor から取り込む変更をすべて人がレビューしてから反映すること, so that 訳文の意味・リンク・記号・変数の誤りを、反映する前に人の目で見つけられる
 
 #### Acceptance Criteria
 
-1. When POEditor から取り込む更新が既存キーの訳文のみを変更しており、かつ既存の i18n CI ゲートを通過したとき、the Sync Workflow shall 人による承認を必要とせず default branch へ反映する
-2. When POEditor から取り込む更新がキーの追加・削除・リネームを含むとき、the Sync Workflow shall その更新を人によるレビューを経る変更提案（pull request 等）として提示し、承認されるまで default branch へ反映しない
-3. If POEditor から取り込む更新が既存の i18n CI ゲート（未使用キー・言語間欠損・存在しないキー参照の検出）に失敗した場合、the Sync Workflow shall その更新が default branch へ反映されることを止め、メンテナーに知らせる
-4. The Sync Workflow shall 自動反映・レビュー必須のどちらの経路であっても、既存の i18n CI ゲートを迂回しない
+1. When POEditor の翻訳とリポジトリの翻訳に差があり、取り込み用の変更提案（pull request）が開いていないとき、the Sync Workflow shall すべての言語・namespace の差を 1 つの変更提案にまとめて提示する
+2. The Sync Workflow shall 取り込む変更を、種類によらず、人が承認するまで default branch へ反映しない
+3. If 取り込みの変更提案が既存の i18n CI ゲート（未使用キー・言語間欠損・存在しないキー参照の検出）に失敗した場合、the Sync Workflow shall その更新が default branch へ反映されることを止め、メンテナーに知らせる
+4. The Sync Workflow shall 既存の i18n CI ゲートを迂回しない
+5. While 取り込み用の変更提案が開いている間、the Sync Workflow shall その内容を変えず、閉じず、新しい変更提案も作らない（承認した内容と異なる内容を default branch へ反映しないため）
+6. If いずれかの言語の翻訳を POEditor から正しく取り出せない場合、the Sync Workflow shall 何も取り込まずに失敗として終える
 
-_残存ギャップ: `master` の branch protection / Mergify のルール構成が変わった場合に、この自動反映の仕組みが引き続き成立するかは自動テストの対象外(design.md の Revalidation Triggers 参照)。_
+_残存ギャップ: `master` の branch protection / Mergify のルール構成が変わった場合に、承認と CI の両方がマージの条件であり続けるかは自動テストの対象外(design.md の Revalidation Triggers 参照)。_
 
 ### Requirement 4: 実行時の外部サービス非依存
 

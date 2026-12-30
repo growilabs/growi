@@ -1,5 +1,7 @@
 # Implementation Plan
 
+> これは実装時点（2026-09）の記録である。取り込み（pull）の流れは、この後に「すべて人が確認する1つの PR」へ変わった。現在の設計・決定は `design.md` / `requirements.md` / `research.md` を参照し、食い違う場合はそちらを優先する。
+
 ## 1. Foundation: 同期の共有部品
 
 - [x] 1.1 (P) namespaceとPOEditorプロジェクトIDの対応関係を宣言する

@@ -1,29 +1,13 @@
 /**
- * Compares a locale namespace's leaf key paths before/after a POEditor
- * export and classifies the change as one of `no_change` /
- * `translation_only` / `structural`.
- *
- * Pure function, no I/O — reading files and calling POEditor is
- * `PullTranslationSync`'s responsibility, not this module's.
+ * Compares and combines the JSON of one locale file before and after a
+ * POEditor export. Pure functions, no I/O.
  */
 
-export type ClassificationResult =
-  | { readonly kind: 'no_change' }
-  | {
-      readonly kind: 'translation_only';
-      readonly changedKeys: readonly string[];
-    }
-  | {
-      readonly kind: 'structural';
-      readonly addedKeys: readonly string[];
-      readonly removedKeys: readonly string[];
-    };
-
-export interface DiffClassifierInput {
-  /** The JSON currently committed in the repository. */
-  readonly before: Readonly<Record<string, unknown>>;
-  /** The JSON exported from POEditor. */
-  readonly after: Readonly<Record<string, unknown>>;
+/** Leaf key paths (e.g. "a.b.c") that differ between the two sides. */
+export interface TranslationDiff {
+  readonly addedKeys: readonly string[];
+  readonly removedKeys: readonly string[];
+  readonly changedKeys: readonly string[];
 }
 
 /**
@@ -58,62 +42,33 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> => {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 };
 
-/**
- * Compares the leaf key sets of `before`/`after` and classifies the change.
- * `before`/`after` must be the same namespace/language's JSON.
- */
-export const classify = (input: DiffClassifierInput): ClassificationResult => {
-  const beforeLeaves = flattenToLeafPaths(input.before);
-  const afterLeaves = flattenToLeafPaths(input.after);
+export const diffTranslations = (
+  before: Readonly<Record<string, unknown>>,
+  after: Readonly<Record<string, unknown>>,
+): TranslationDiff => {
+  const beforeLeaves = flattenToLeafPaths(before);
+  const afterLeaves = flattenToLeafPaths(after);
 
-  const addedKeys: string[] = [];
-  const removedKeys: string[] = [];
-  const changedKeys: string[] = [];
-
-  for (const [path, afterValue] of afterLeaves) {
-    // '' means "not yet translated in POEditor", never a real value (see
-    // research.md's fallback-language Decision).
-    if (afterValue === '') {
-      continue;
-    }
-
-    if (!beforeLeaves.has(path)) {
-      addedKeys.push(path);
-      continue;
-    }
-
-    const beforeValue = beforeLeaves.get(path);
-    if (beforeValue !== afterValue) {
-      changedKeys.push(path);
-    }
-  }
-
-  for (const path of beforeLeaves.keys()) {
-    if (!afterLeaves.has(path)) {
-      removedKeys.push(path);
-    }
-  }
-
-  if (addedKeys.length > 0 || removedKeys.length > 0) {
-    return { kind: 'structural', addedKeys, removedKeys };
-  }
-
-  if (changedKeys.length > 0) {
-    return { kind: 'translation_only', changedKeys };
-  }
-
-  return { kind: 'no_change' };
+  return {
+    addedKeys: [...afterLeaves.keys()].filter((key) => !beforeLeaves.has(key)),
+    removedKeys: [...beforeLeaves.keys()].filter(
+      (key) => !afterLeaves.has(key),
+    ),
+    changedKeys: [...afterLeaves.keys()].filter(
+      (key) =>
+        beforeLeaves.has(key) && beforeLeaves.get(key) !== afterLeaves.get(key),
+    ),
+  };
 };
 
 /**
- * The write-side counterpart to `classify`'s read-side skip rule: `before`
- * with `after`'s non-empty leaves applied over it, recursively. Writing the
- * raw `after` export instead would blank existing translations wherever a
- * term is still untranslated (see research.md's fallback-language Decision).
+ * The content to write: `after`, except that a `''` leaf, which means "not yet
+ * translated in POEditor", keeps the value of `before` or is left out (see
+ * research.md's fallback-language Decision). A new nested object with nothing
+ * translated is left out too.
  *
- * A newly-added nested object whose every leaf is `''` is omitted rather
- * than kept as `{}`, so it never changes the key set without a matching
- * entry in `classify`'s `addedKeys`.
+ * Keys stay in the order of `before`, with new ones last, because POEditor
+ * orders keys differently and a reviewer reads the line diff.
  */
 export const mergeTranslations = (
   before: Readonly<Record<string, unknown>>,
@@ -121,7 +76,12 @@ export const mergeTranslations = (
 ): Record<string, unknown> => {
   const result: Record<string, unknown> = {};
 
-  for (const [key, afterValue] of Object.entries(after)) {
+  for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    if (!(key in after)) {
+      continue;
+    }
+
+    const afterValue = after[key];
     if (isPlainObject(afterValue)) {
       const beforeValue = before[key];
       const mergedNested = mergeTranslations(
@@ -153,21 +113,15 @@ export const mergeTranslations = (
  * `after` added back (using `before`'s own value), whenever that leaf still
  * exists in `sourceLanguageContent` (en_US, the source language).
  *
- * `classify`/`mergeTranslations` cannot themselves tell "the translator
- * genuinely deleted this key" apart from "POEditor's export for this
- * language just hasn't caught up with a key en_US still declares" -- both
- * look identical as "missing from `after`". Feeding `classify` and
- * `mergeTranslations` this function's output instead of the raw POEditor
- * export folds that distinction in up front: a key still declared in en_US
- * is left unchanged rather than proposed for removal, so a lagging POEditor
- * export can never turn into a proposed deletion of a key the source
- * language still has (see PR #11935, where `ai_sidebar.sources_one` /
- * `ai_sidebar.sources_other` were nearly deleted from `fr_FR` this way even
- * though `en_US` -- and the code that reads them -- still had them).
+ * `mergeTranslations` cannot itself tell "this key was deleted" apart from
+ * "POEditor's export for this language just hasn't caught up with a key en_US
+ * still declares" -- both look identical as "missing from `after`". Feeding it
+ * this function's output instead of the raw export means a lagging export never
+ * turns into a proposed deletion of a key the source language still has.
  *
  * A leaf missing from both `after` and `sourceLanguageContent` is left
- * missing: that is a genuine removal (the key is gone from the source
- * language too), which `classify` must still report.
+ * missing: the key is gone from the source language too, so removing it is
+ * right.
  */
 export const restoreKeysStillInSource = (
   before: Readonly<Record<string, unknown>>,

@@ -45,22 +45,13 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> => {
 };
 
 /**
- * Extracts one namespace's content out of a combined JSON (used to split a
- * per-language POEditor export back into namespaces for the pull workflow).
- *
- * Returns an empty object — never throws — when the target namespace's key
- * is absent or its value is not an object, which means POEditor does not
- * yet hold any content for that namespace.
+ * Extracts one namespace's content out of a parsed per-language POEditor
+ * export, or `undefined` when the export does not hold that namespace.
  */
 export const extractNamespaceContent = (
-  combined: Readonly<Record<string, unknown>>,
+  combined: unknown,
   namespace: string,
-): Record<string, unknown> => {
-  const value = combined[namespace];
-
-  if (!isPlainObject(value)) {
-    return {};
-  }
-
-  return value;
+): Record<string, unknown> | undefined => {
+  const value = isPlainObject(combined) ? combined[namespace] : undefined;
+  return isPlainObject(value) ? value : undefined;
 };
