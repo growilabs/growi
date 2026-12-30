@@ -22,6 +22,7 @@ on:
       - tsconfig.base.json
       - turbo.json
       - pnpm-lock.yaml
+      - bin/lockfile/**
       - package.json
       - apps/app/**
       - '!apps/app/docker/**'
@@ -37,6 +38,7 @@ on:
       - tsconfig.base.json
       - turbo.json
       - pnpm-lock.yaml
+      - bin/lockfile/**
       - package.json
       - apps/app/**
       - '!apps/app/docker/**'
@@ -80,6 +82,18 @@ jobs:
         run: |
           pnpm add turbo --global
           pnpm install --frozen-lockfile
+
+      # Why this is required: .claude/rules/project-structure.md "Duplicate Versions"
+      - name: Check duplicate dependencies
+        run: |
+          if ! pnpm dedupe --check; then
+            echo "::error title=Duplicate dependencies in pnpm-lock.yaml::Run 'pnpm dedupe' at the repository root and commit pnpm-lock.yaml. The log above lists the packages that would change."
+            exit 1
+          fi
+
+      # Not covered by the check above, which passes when the ranges do not overlap
+      - name: Check that CodeMirror, Lezer and Yjs have a single version
+        run: node bin/lockfile/check-single-version.ts
 
       - name: Check attachment-text-extractor-client orval drift
         run: |

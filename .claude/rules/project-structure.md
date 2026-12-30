@@ -61,6 +61,28 @@ When referencing another package in the monorepo, use the `workspace:` protocol 
 
 After editing `package.json`, run `pnpm install` from the repo root to update the lockfile.
 
+## Duplicate Versions
+
+`ci-app-lint` runs `pnpm dedupe --check` and fails when `pnpm-lock.yaml` holds two versions
+of a package where one would satisfy every range. To fix it, run `pnpm dedupe` at the repo
+root and commit the lockfile. New npm releases alone do not make the check fail.
+
+CodeMirror, Lezer and Yjs packages must have exactly one version, also when the ranges do not
+overlap (`pnpm dedupe` leaves both versions then). `bin/lockfile/check-single-version.ts`
+checks that in the same job and prints which dependent holds the other version. When you
+raise `@codemirror/view` or `@codemirror/state` in one `package.json`, raise both packages
+in every `package.json` that declares them.
+
+Ordinary updates create such duplicates in packages they do not mention. Two copies break
+CodeMirror / Lezer at runtime (see the `editor-dependency-debugging` skill) and
+`.next/node_modules` symlinks in production (see
+`apps/app/.claude/rules/package-dependencies.md`).
+
+Do not add an `overrides:` entry in `pnpm-workspace.yaml` just to remove a duplicate. Use one
+only when `pnpm dedupe` cannot reach the version you need (the ranges do not overlap), scope
+it as `parent>child`, and write in its comment what breaks without it and when it can be
+removed.
+
 ## New Package Defaults
 
 When creating a new package, use **Biome + Vitest** from the start (not ESLint/Prettier/Jest):
