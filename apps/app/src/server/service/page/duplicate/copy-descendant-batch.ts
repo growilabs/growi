@@ -2,6 +2,7 @@ import { getIdStringForRef, type IPage, type IUserHasId } from '@growi/core';
 import { convertToNewAffiliationPath } from '@growi/core/dist/utils/page-path-utils';
 import mongoose, { Types } from 'mongoose';
 
+import type { PageCopyDescendantsEvent } from '~/server/events/page';
 import type { PageDocument, PageModel } from '~/server/models/page';
 import loggerFactory from '~/utils/logger';
 import { prisma } from '~/utils/prisma';
@@ -196,7 +197,7 @@ const insertPages = async (
  * recording progress right before each write (design.md 書き込みの規則).
  */
 export async function copyDescendantBatch(
-  deps: Pick<DuplicateDeps, 'pageGrantService'>,
+  deps: Pick<DuplicateDeps, 'pageGrantService' | 'pageEvent'>,
   input: DescendantBatchInput,
 ): Promise<{ readonly insertedPageCount: number }> {
   const { targets, grantedGroupsOf } = await selectTargetPages(
@@ -227,6 +228,12 @@ export async function copyDescendantBatch(
   if (insertedCopies.length === 0) {
     return { insertedPageCount: 0 };
   }
+
+  // Before the steps that can still fail: the recovery keeps the pages inserted so far.
+  const event: PageCopyDescendantsEvent = {
+    pageIds: insertedCopies.map((c) => c.newPage._id),
+  };
+  deps.pageEvent.emit('copyDescendants', event);
 
   await input.recordProgress();
   await copyTags(insertedCopies);

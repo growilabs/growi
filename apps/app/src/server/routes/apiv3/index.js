@@ -4,6 +4,8 @@ import express from 'express';
 import { factory as aiToolsRouteFactory } from '~/features/ai-tools/server/routes/apiv3';
 import { createAiUsageRouter } from '~/features/ai-usage/server';
 import { factory as auditLogBulkExportRouteFactory } from '~/features/audit-log-bulk-export/server/routes/apiv3';
+import { getBacklinksHandlerFactory } from '~/features/backlinks/server/routes/backlinks';
+import { createBacklinksBackfillAdminRouter } from '~/features/backlinks/server/routes/backlinks-backfill-admin';
 import {
   createChangeProposalAdminRouter,
   createChangeProposalRouter,
@@ -134,6 +136,10 @@ export const setup = (crowi, app) => {
   routerForAdmin.use('/export', setupExport(crowi));
   routerForAdmin.use('/import', importRoute(crowi));
   routerForAdmin.use('/search', setupSearch(crowi));
+  routerForAdmin.use(
+    '/backlinks-backfill',
+    createBacklinksBackfillAdminRouter(crowi),
+  );
   // Not feature-gated: this is where an admin enables attachment search.
   routerForAdmin.use(
     '/admin/attachment-search',
@@ -225,7 +231,12 @@ export const setup = (crowi, app) => {
   router.use('/attachments', createAttachmentReextractRouter(crowi));
   router.use('/search', setupSearch(crowi));
 
-  router.use('/page', setupPage(crowi));
+  {
+    const pageRouter = setupPage(crowi);
+    pageRouter.get('/backlinks', getBacklinksHandlerFactory(crowi));
+    router.use('/page', pageRouter);
+  }
+
   router.use('/pages', setupPages(crowi));
   {
     const revisionsRouter = setupRevisions(crowi);
