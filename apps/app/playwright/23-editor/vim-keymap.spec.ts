@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 
 import { appendTextToEditorUntilContains } from '../utils/append-text-to-editor-until-contains';
+import { waitForEditorSync } from '../utils/wait-for-editor-sync';
 
 /**
  * Tests for Vim keymap functionality in the editor
@@ -83,6 +84,7 @@ test.describe
       await page.getByTestId('editor-button').click();
       await expect(page.locator('.cm-content')).toBeVisible();
       await expect(page.getByTestId('grw-editor-navbar-bottom')).toBeVisible();
+      await waitForEditorSync(page);
     });
 
     test('Insert mode should persist while typing multiple characters', async ({

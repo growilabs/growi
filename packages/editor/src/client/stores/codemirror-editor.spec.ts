@@ -9,7 +9,8 @@ vi.mock('../services/index.js', () => ({
   useCodeMirrorEditor: (...args: unknown[]) => useCodeMirrorEditorMock(...args),
 }));
 
-const { useCodeMirrorEditorIsolated } = await import('./codemirror-editor.js');
+const { useCodeMirrorEditorIsolated, useGetCodeMirrorEditorIsolated } =
+  await import('./codemirror-editor.js');
 
 /**
  * Builds a UseCodeMirrorEditor-shaped value. `state` / `view` are undefined
@@ -148,5 +149,36 @@ describe('useCodeMirrorEditorIsolated', () => {
 
     expect(second.result.current.data).toBeUndefined();
     expect(second.result.current.data).not.toBe(firstEditor);
+  });
+});
+
+describe('useGetCodeMirrorEditorIsolated', () => {
+  it('gets the editor of the moment, also after the one of the render is gone', () => {
+    const buildReadyEditor = () =>
+      buildEditor({
+        state: { doc: 'ready' } as unknown as UseCodeMirrorEditor['state'],
+        view: { docView: {} } as unknown as UseCodeMirrorEditor['view'],
+      });
+    const key = nextKey();
+    const mount = (editor: UseCodeMirrorEditor) => {
+      useCodeMirrorEditorMock.mockReturnValue(editor);
+      const container = document.createElement('div');
+      return renderHook(() => {
+        useCodeMirrorEditorIsolated(key, container);
+        return useGetCodeMirrorEditorIsolated(key);
+      });
+    };
+
+    const firstEditor = buildReadyEditor();
+    const { result, unmount } = mount(firstEditor);
+    const getEditor = result.current;
+    expect(getEditor()).toBe(firstEditor);
+
+    unmount();
+    expect(getEditor()).toBeNull();
+
+    const secondEditor = buildReadyEditor();
+    mount(secondEditor);
+    expect(getEditor()).toBe(secondEditor);
   });
 });

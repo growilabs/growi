@@ -83,6 +83,7 @@ export const insertLinePrefix = (
     }
 
     view.dispatch({ changes });
+    if (view.state.doc === doc) return; // refused
     view.dispatch({
       selection: {
         anchor: from + totalLengthChange,
@@ -152,6 +153,7 @@ export const insertLinePrefix = (
 
   if (changes.length > 0) {
     view.dispatch({ changes });
+    if (view.state.doc === doc) return; // refused
 
     view.dispatch({
       selection: {

@@ -104,12 +104,12 @@ sequenceDiagram
         UH-->>C: 401/403, destroy socket
     else Authorized
         UH->>WSS: handleUpgrade
-        WSS->>DM: setupWSConnection
-        DM->>DM: getYDoc - atomic get or create
+        WSS->>DM: getYDoc - atomic get or create
         alt New document
             DM->>MDB: bindState - load persisted state
             MDB-->>DM: Y.Doc state
         end
+        WSS->>DM: setupWSConnection - after the load completes
         DM-->>C: Sync Step 1 - state vector
         C-->>DM: Sync Step 2 - diff
         DM-->>C: Awareness states
@@ -217,6 +217,10 @@ interface YWebsocketPersistence {
 - `bindState`: Loads persisted state → determines YDocStatus → calls `syncYDoc` → registers awareness event bridge
 - `writeState`: Flushes document state to MongoDB on last-client disconnect
 - Ordering within `bindState` is guaranteed (persistence load → sync → awareness registration)
+- The load is exposed as `ydoc.whenInitialized`. `setupLoadedConnection` calls `setupWSConnection` only after it resolves, because y-websocket otherwise answers a sync request with the still empty document, and the client would take that for the page body
+- While loading, `setupLoadedConnection` sends an empty awareness message periodically, or the client would give up after 30 seconds and restart the load forever
+- The messages which arrive while loading are kept and handled afterwards. If the client has left by then, the updates it sent are still applied, so that they stay in the draft; its awareness is not. An update which builds on others that never arrived (typed while offline) cannot be applied
+- `getConnectionCount` counts the connections from the moment they open, so a user whose document is still loading counts as editing. A connection whose document failed to load does not count
 
 ### AwarenessBridge
 
@@ -238,6 +242,21 @@ interface YWebsocketPersistence {
 - Options: `connect: true`, `resyncInterval: 3000`
 - Awareness API: `provider.awareness.setLocalStateField`, `.on('update', ...)`
 - All side effects (provider creation, awareness setup) must be outside React state updaters to avoid render-phase violations
+- Until the current connection has completed its first sync, the editor holds nothing or an outdated copy. The page cannot be saved, and an alert tells why. The user can still select and copy the text. A path without a page has no connection, so none of this applies there. A drop after the first sync does not block editing or saving
+
+**Who may put what into the editor** (`services-internal/extensions/y-text-link.ts`):
+
+| | Y.Text → editor | editor → Y.Text | Anyone else (keys, commands, `initDoc`, `insertText`) |
+|---|---|---|---|
+| Before the first sync (*shown*) | yes | no | refused, as if it had not been attempted |
+| From the first sync on (*shared*) | yes | yes | yes, and it reaches the others |
+
+- The editor holds the same text as the Y.Text in both states. The sync therefore only replaces the link and never the text, which keeps the caret, the selection and an ongoing composition in place
+- `readOnly` alone leaves it to each command to comply, so a `transactionFilter` drops the whole transaction. A command must send its change and the new selection in one transaction, or stop when `state.doc` is still the same object after the change. Otherwise the selection moves although the change is refused, or throws because it is outside the text
+- The lock (`isInputLocked`) and the link change in the same React commit. If the lock stayed longer, it would drop the changes of the others
+- `onSyncedPageChange` reports the page and not a boolean: right after moving to another page, the state still belongs to the previous one
+- The caret line reserved by the edit button of a heading waits for its page to be *shared*. A conflict cannot be resolved in the editor until then either, because the result would be refused
+- The link to an uploaded file goes to the caret if its page is *shared* when the upload finishes. Otherwise a toast tells that the file is attached but the link is not in the text. The link is not kept for later: the caret is no longer where it was meant for
 
 > **Note**: Client-side awareness display (EditingUserList stability, rich cursor rendering) is designed in the [`collaborative-editor-awareness`](../collaborative-editor-awareness/) spec.
 
@@ -251,7 +270,7 @@ No custom data models. Uses the existing `yjs-writings` MongoDB collection via `
 |------------|----------|----------|
 | Auth Failure | Invalid/expired session cookie | 401 on upgrade, socket destroyed |
 | Access Denied | User lacks page access | 403 on upgrade, socket destroyed |
-| Persistence Error | MongoDB read failure in bindState | Log error, serve empty doc (clients sync from each other) |
+| Persistence Error | MongoDB read failure in bindState | Log error, discard the doc and close the connection (1011) after a few seconds, so that the client does not retry in a tight loop; the next connection loads it again |
 | WebSocket Close | Client network failure | Automatic reconnect with exponential backoff (WebsocketProvider built-in) |
 | Document Not Found | getCurrentYdoc for non-active doc | Return undefined |
 

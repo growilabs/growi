@@ -31,6 +31,7 @@ import {
   EditorMode,
   useEditorMode,
   useIsSlackEnabled,
+  useIsWaitingForFirstSync,
   useSelectedGrant,
   useSyncSelectedGrantWithCurrentPage,
   useWaitingSaveProcessing,
@@ -55,10 +56,12 @@ const SavePageButton = (props: {
   const [isSavePageModalShown, setIsSavePageModalShown] =
     useState<boolean>(false);
   const [selectedGrant] = useSelectedGrant();
+  const isWaitingForFirstSync = useIsWaitingForFirstSync();
 
   const { slackChannels, isSlackEnabled = false, isDeviceLargerThanMd } = props;
 
   const isWaitingSaveProcessing = _isWaitingSaveProcessing === true; // ignore undefined
+  const isDisabled = isWaitingSaveProcessing || isWaitingForFirstSync;
 
   const save = useCallback(async (): Promise<void> => {
     // save
@@ -118,18 +121,14 @@ const SavePageButton = (props: {
           color="primary"
           className="btn-submit"
           onClick={save}
-          disabled={isWaitingSaveProcessing}
+          disabled={isDisabled}
         >
           {isWaitingSaveProcessing && <LoadingSpinner />}
           {labelSubmitButton}
         </Button>
         {isDeviceLargerThanMd ? (
           <>
-            <DropdownToggle
-              caret
-              color="primary"
-              disabled={isWaitingSaveProcessing}
-            />
+            <DropdownToggle caret color="primary" disabled={isDisabled} />
             <DropdownMenu container="body" end>
               <NotAvailable
                 isDisabled={selectedGrant?.grant === PageGrant.GRANT_RESTRICTED}
@@ -150,7 +149,7 @@ const SavePageButton = (props: {
             <DropdownToggle
               caret
               color="primary"
-              disabled={isWaitingSaveProcessing}
+              disabled={isDisabled}
               onClick={() => setIsSavePageModalShown(true)}
             />
             <Modal

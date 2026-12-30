@@ -2,9 +2,9 @@ import type http from 'node:http';
 import { YDocStatus, YJS_WEBSOCKET_BASE_PATH } from '@growi/core/dist/consts';
 import mongoose from 'mongoose';
 import type { Server } from 'socket.io';
-import { WebSocketServer } from 'ws';
+import { type WebSocket, WebSocketServer } from 'ws';
 import type { WSSharedDoc } from 'y-websocket/bin/utils';
-import { docs, setPersistence, setupWSConnection } from 'y-websocket/bin/utils';
+import { docs, setPersistence } from 'y-websocket/bin/utils';
 
 import type { SessionConfig } from '~/interfaces/session-config';
 import type { SyncLatestRevisionBody } from '~/interfaces/yjs';
@@ -16,6 +16,7 @@ import { createIndexes } from './create-indexes';
 import { createMongoDBPersistence } from './create-mongodb-persistence';
 import { MongodbPersistence } from './extended/mongodb-persistence';
 import { guardSocket } from './guard-socket';
+import { setupLoadedConnection } from './setup-loaded-connection';
 import { syncYDoc } from './sync-ydoc';
 import { createUpgradeHandler } from './upgrade-handler';
 
@@ -37,6 +38,9 @@ export interface IYjsService {
 
 class YjsService implements IYjsService {
   private mdb: MongodbPersistence;
+
+  /** Includes the connections still waiting for their document to be loaded */
+  private readonly openConnections = new Map<WebSocket, { pageId: string }>();
 
   constructor(
     httpServer: http.Server,
@@ -98,7 +102,14 @@ class YjsService implements IYjsService {
 
         wss.handleUpgrade(result.request, socket, head, (ws) => {
           wss.emit('connection', ws, result.request);
-          setupWSConnection(ws, result.request, { docName: result.pageId });
+          this.openConnections.set(ws, { pageId: result.pageId });
+          ws.once('close', () => this.openConnections.delete(ws));
+          setupLoadedConnection(ws, result.request, result.pageId).then(
+            (isLoaded) => {
+              // no one can edit through it, though it stays open for a while
+              if (!isLoaded) this.openConnections.delete(ws);
+            },
+          );
         });
       } catch (err) {
         guard.restore();
@@ -189,7 +200,9 @@ class YjsService implements IYjsService {
   }
 
   public getConnectionCount(pageId: string): number {
-    return docs.get(pageId)?.conns.size ?? 0;
+    return [...this.openConnections.values()].filter(
+      (connection) => connection.pageId === pageId,
+    ).length;
   }
 }
 

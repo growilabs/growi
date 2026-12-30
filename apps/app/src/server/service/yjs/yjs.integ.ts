@@ -1,11 +1,13 @@
+import { once } from 'node:events';
 import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { YDocStatus } from '@growi/core/dist/consts';
 import { Types } from 'mongoose';
 import type { Server } from 'socket.io';
 import { mock } from 'vitest-mock-extended';
-import type { WebSocket } from 'ws';
+import WebSocket from 'ws';
 import type { WSSharedDoc } from 'y-websocket/bin/utils';
-import { docs } from 'y-websocket/bin/utils';
+import { docs, getYDoc, setupWSConnection } from 'y-websocket/bin/utils';
 
 import { prisma } from '~/utils/prisma';
 
@@ -28,6 +30,14 @@ vi.mock('../revision/normalize-latest-revision-if-broken', () => ({
   normalizeLatestRevisionIfBroken: vi.fn(),
 }));
 
+vi.mock('./upgrade-handler', () => ({
+  createUpgradeHandler: () => async (request: http.IncomingMessage) => ({
+    authorized: true,
+    request,
+    pageId: request.url?.split('/').pop(),
+  }),
+}));
+
 const ObjectId = Types.ObjectId;
 
 const getPrivateMdbInstance = (yjsService: IYjsService): MongodbPersistence => {
@@ -36,9 +46,10 @@ const getPrivateMdbInstance = (yjsService: IYjsService): MongodbPersistence => {
 };
 
 describe('YjsService', () => {
+  const httpServer = http.createServer();
+
   beforeAll(() => {
     const ioMock = mock<Server>();
-    const httpServer = http.createServer();
     const sessionConfig = {
       rolling: true,
       secret: 'test-secret',
@@ -197,46 +208,81 @@ describe('YjsService', () => {
   });
 
   describe('getConnectionCount()', () => {
-    afterEach(() => {
+    let finishLoading = () => {};
+    let failLoading = () => {};
+    const clients: WebSocket[] = [];
+
+    const connect = async (pageId: string) => {
+      const { port } = httpServer.address() as AddressInfo;
+      const client = new WebSocket(`ws://127.0.0.1:${port}/yjs/${pageId}`);
+      clients.push(client);
+      await once(client, 'open');
+      return client;
+    };
+
+    beforeEach(async () => {
+      const whenInitialized = new Promise<void>((resolve, reject) => {
+        finishLoading = resolve;
+        failLoading = () => reject(new Error('database is down'));
+      });
+      vi.mocked(getYDoc).mockImplementation((pageId) => {
+        const existing = docs.get(pageId);
+        if (existing != null) return existing;
+        const doc = mock<WSSharedDoc>();
+        doc.whenInitialized = whenInitialized;
+        docs.set(pageId, doc);
+        return doc;
+      });
+      httpServer.listen(0, '127.0.0.1');
+      await once(httpServer, 'listening');
+    });
+
+    afterEach(async () => {
+      for (const client of clients.splice(0)) client.terminate();
+      finishLoading();
+      httpServer.close();
+      await once(httpServer, 'close');
       docs.clear();
     });
 
-    it('returns 0 when no doc exists for the page', () => {
+    it('returns 0 when nobody has connected', () => {
       expect(
         getYjsService().getConnectionCount(new ObjectId().toString()),
       ).toBe(0);
     });
 
-    it('returns the number of connections while connected and 0 after all disconnect', () => {
-      const pageId = new ObjectId().toString();
-      const conns = new Map<WebSocket, Set<number>>();
-      docs.set(pageId, mock<WSSharedDoc>({ conns }));
-      const ws1 = mock<WebSocket>();
-      const ws2 = mock<WebSocket>();
-
-      conns.set(ws1, new Set());
-      expect(getYjsService().getConnectionCount(pageId)).toBe(1);
-
-      conns.set(ws2, new Set());
-      expect(getYjsService().getConnectionCount(pageId)).toBe(2);
-
-      conns.delete(ws1);
-      conns.delete(ws2);
-      expect(getYjsService().getConnectionCount(pageId)).toBe(0);
-    });
-
-    it('counts only the connections of the given page', () => {
+    it('counts the connections of the given page while its document is loading, and after that', async () => {
       const pageId = new ObjectId().toString();
       const otherPageId = new ObjectId().toString();
-      docs.set(
-        otherPageId,
-        mock<WSSharedDoc>({
-          conns: new Map([[mock<WebSocket>(), new Set<number>()]]),
-        }),
-      );
+      const count = () => getYjsService().getConnectionCount(pageId);
 
-      expect(getYjsService().getConnectionCount(pageId)).toBe(0);
+      const client1 = await connect(pageId);
+      const client2 = await connect(pageId);
+      await connect(otherPageId);
+      expect(count()).toBe(2);
+
+      finishLoading();
+      await vi.waitFor(() => expect(setupWSConnection).toHaveBeenCalled());
+      expect(count()).toBe(2);
+
+      client1.close();
+      client2.close();
+      await vi.waitFor(() => expect(count()).toBe(0));
       expect(getYjsService().getConnectionCount(otherPageId)).toBe(1);
+    });
+
+    it('does not count a connection whose document failed to load', async () => {
+      const pageId = new ObjectId().toString();
+      const client = await connect(pageId);
+      expect(getYjsService().getConnectionCount(pageId)).toBe(1);
+
+      failLoading();
+
+      await vi.waitFor(() =>
+        expect(getYjsService().getConnectionCount(pageId)).toBe(0),
+      );
+      // it is closed later, so that the client does not retry at once
+      expect(client.readyState).toBe(WebSocket.OPEN);
     });
   });
 });

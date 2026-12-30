@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 
+import { waitForEditorSync } from '../utils/wait-for-editor-sync';
+
 /**
  * Tests for Emacs keymap functionality in the editor.
  * Verifies that the registered EmacsHandler bindings produce the expected
@@ -44,6 +46,7 @@ test.describe
       await page.getByTestId('editor-button').click();
       await expect(page.locator('.cm-content')).toBeVisible();
       await expect(page.getByTestId('grw-editor-navbar-bottom')).toBeVisible();
+      await waitForEditorSync(page);
     });
 
     test('C-c C-s b should wrap text in bold markdown markers (Req 4.1)', async ({

@@ -22,13 +22,14 @@ import { useSelectionBubble } from '../stores/use-selection-bubble.js';
 
 const additionalExtensions: Extension[] = [[scrollPastEnd(), setDataLine]];
 
-type Props = CodeMirrorEditorProps & {
+type Props = Omit<CodeMirrorEditorProps, 'isInputLocked'> & {
   user?: IUserHasId;
   pageId?: string;
   initialValue?: string;
   enableCollaboration?: boolean;
   enableUnifiedMergeView?: boolean;
   onEditorsUpdated?: (clientList: EditingClient[]) => void;
+  onSyncedPageChange?: (pageId: string | undefined) => void;
   onScrollToRemoteCursorReady?: (
     scrollFn: ((clientId: number) => void) | null,
   ) => void;
@@ -43,6 +44,7 @@ export const CodeMirrorEditorMain = (props: Props): JSX.Element => {
     cmProps,
     onSave,
     onEditorsUpdated,
+    onSyncedPageChange,
     onScrollToRemoteCursorReady,
     ...otherProps
   } = props;
@@ -51,13 +53,20 @@ export const CodeMirrorEditorMain = (props: Props): JSX.Element => {
     GlobalCodeMirrorEditorKey.MAIN,
   );
 
-  useCollaborativeEditorMode(enableCollaboration, codeMirrorEditor, {
-    user,
-    pageId,
-    onEditorsUpdated,
-    onScrollToRemoteCursorReady,
-    reviewMode: enableUnifiedMergeView,
-  });
+  // Lock from here rather than by a prop: the lock has to go in the same render
+  // which binds the editor to the document, or it would drop remote changes
+  const { isWaitingForFirstSync } = useCollaborativeEditorMode(
+    enableCollaboration,
+    codeMirrorEditor,
+    {
+      user,
+      pageId,
+      onEditorsUpdated,
+      onSyncedPageChange,
+      onScrollToRemoteCursorReady,
+      reviewMode: enableUnifiedMergeView,
+    },
+  );
 
   useUnifiedMergeView(enableUnifiedMergeView, codeMirrorEditor, { pageId });
 
@@ -110,6 +119,7 @@ export const CodeMirrorEditorMain = (props: Props): JSX.Element => {
       className={codemirrorEditorClassForUnifiedMergeView}
       onSave={onSave}
       cmProps={cmPropsOverride}
+      isInputLocked={isWaitingForFirstSync}
       {...otherProps}
     />
   );

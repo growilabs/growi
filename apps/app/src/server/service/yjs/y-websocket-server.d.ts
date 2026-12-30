@@ -13,7 +13,7 @@ declare module 'y-websocket/bin/utils' {
   }
 
   export interface YWebsocketPersistence {
-    bindState: (docName: string, ydoc: WSSharedDoc) => void;
+    bindState: (docName: string, ydoc: WSSharedDoc) => void | Promise<void>;
     writeState: (docName: string, ydoc: WSSharedDoc) => Promise<void>;
     provider: unknown;
   }

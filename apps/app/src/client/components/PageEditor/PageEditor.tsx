@@ -12,7 +12,10 @@ import type { IPageHasId } from '@growi/core/dist/interfaces';
 import { globalEventTarget, pathUtils } from '@growi/core/dist/utils';
 import { GlobalCodeMirrorEditorKey, useSetResolvedTheme } from '@growi/editor';
 import { CodeMirrorEditorMain } from '@growi/editor/dist/client/components/CodeMirrorEditorMain';
-import { useCodeMirrorEditorIsolated } from '@growi/editor/dist/client/stores/codemirror-editor';
+import {
+  useCodeMirrorEditorIsolated,
+  useGetCodeMirrorEditorIsolated,
+} from '@growi/editor/dist/client/stores/codemirror-editor';
 import detectIndent from 'detect-indent';
 import { useAtomValue } from 'jotai';
 import { useTranslation } from 'next-i18next';
@@ -50,9 +53,13 @@ import {
   useCurrentIndentSizeActions,
   useEditingMarkdown,
   useEditorMode,
+  useGetSyncedPageId,
+  useIsEditorWaitingForFirstSync,
+  useIsWaitingForFirstSync,
   useReservedNextCaretLineValue,
   useSelectedGrant,
   useSetReservedNextCaretLine,
+  useSetSyncedPageId,
   useWaitingSaveProcessingActions,
 } from '~/states/ui/editor';
 import { useSetEditingClients } from '~/states/ui/editor/editing-clients';
@@ -72,6 +79,7 @@ import {
 import { EditorGuideModalLazyLoaded } from './EditorGuideModal/dynamic';
 import { EditorNavbar } from './EditorNavbar';
 import { EditorNavbarBottom } from './EditorNavbarBottom';
+import { InitialSyncAlert } from './InitialSyncAlert';
 import Preview from './Preview';
 import { useScrollSync } from './scroll-sync';
 import { useFitToVisualViewport } from './use-fit-to-visual-viewport';
@@ -130,6 +138,10 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
   const user = useCurrentUser();
   const setEditingClients = useSetEditingClients();
   const setScrollToRemoteCursor = useSetScrollToRemoteCursor();
+  const isWaitingForFirstSync = useIsWaitingForFirstSync();
+  const isEditorWaitingForFirstSync = useIsEditorWaitingForFirstSync();
+  const setSyncedPageId = useSetSyncedPageId();
+  const getSyncedPageId = useGetSyncedPageId();
   const onConflict = useConflictResolver();
   const reservedNextCaretLine = useReservedNextCaretLineValue();
   const setReservedNextCaretLine = useSetReservedNextCaretLine();
@@ -188,6 +200,9 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
   }, [initialValue]);
 
   const { data: codeMirrorEditor } = useCodeMirrorEditorIsolated(
+    GlobalCodeMirrorEditorKey.MAIN,
+  );
+  const getCodeMirrorEditor = useGetCodeMirrorEditorIsolated(
     GlobalCodeMirrorEditorKey.MAIN,
   );
 
@@ -277,8 +292,13 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
     ],
   );
 
+  // `save` itself does not check `isWaitingForFirstSync` because the conflict resolution
+  // passes it a body of its own.
   const saveAndReturnToViewHandler = useCallback(
     async (evt: CustomEvent<SaveOptions>) => {
+      if (isWaitingForFirstSync) {
+        return;
+      }
       const markdown = codeMirrorEditor?.getDocString();
       const revisionId = isRevisionIdRequiredForPageUpdate
         ? currentRevisionId
@@ -296,6 +316,7 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
       currentRevisionId,
       isRevisionIdRequiredForPageUpdate,
       setEditorMode,
+      isWaitingForFirstSync,
       onConflict,
       save,
       updateStateAfterSave,
@@ -303,6 +324,9 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
   );
 
   const saveWithShortcut = useCallback(async () => {
+    if (isWaitingForFirstSync) {
+      return;
+    }
     const markdown = codeMirrorEditor?.getDocString();
     const revisionId = isRevisionIdRequiredForPageUpdate
       ? currentRevisionId
@@ -318,10 +342,37 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
     codeMirrorEditor,
     currentRevisionId,
     isRevisionIdRequiredForPageUpdate,
+    isWaitingForFirstSync,
     onConflict,
     save,
     t,
     updateStateAfterSave,
+  ]);
+
+  const isAcceptingInput =
+    editorMode === EditorMode.Editor && !isWaitingForFirstSync;
+
+  // set caret line if the edit button next to Header is clicked.
+  useEffect(() => {
+    if (
+      !isAcceptingInput ||
+      codeMirrorEditor?.view == null ||
+      reservedNextCaretLine === 0
+    ) {
+      return;
+    }
+    setReservedNextCaretLine(0);
+
+    // unless the user has already moved the caret while waiting
+    const { anchor, head } = codeMirrorEditor.view.state.selection.main;
+    if (anchor === 0 && head === 0) {
+      codeMirrorEditor.setCaretLine(reservedNextCaretLine);
+    }
+  }, [
+    codeMirrorEditor,
+    isAcceptingInput,
+    reservedNextCaretLine,
+    setReservedNextCaretLine,
   ]);
 
   // the upload event handler
@@ -336,19 +387,27 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
         onUploaded: (attachment) => {
           const fileName = attachment.originalName;
 
+          // The user may have left the editor or the page during the upload
+          const editor =
+            getSyncedPageId() === pageId ? getCodeMirrorEditor() : null;
+          if (editor == null) {
+            toastWarning(t('page_edit.uploaded_without_link', { fileName }));
+            return;
+          }
+
           const prefix = attachment.fileFormat.startsWith('image/')
             ? '!' // use "![fileName](url)" syntax when image
             : '';
           const insertText = `${prefix}[${fileName}](${attachment.filePathProxied})\n`;
 
-          codeMirrorEditor?.insertText(insertText);
+          editor.insertText(insertText);
         },
         onError: (error) => {
           toastError(error);
         },
       });
     },
-    [codeMirrorEditor, pageId],
+    [getCodeMirrorEditor, getSyncedPageId, pageId, t],
   );
 
   const onChangeHandler = useCallback(
@@ -413,16 +472,6 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
     }
   }, [initialValue, isIndentSizeForced, mutateCurrentIndentSize]);
 
-  // set caret line if the edit button next to Header is clicked.
-  useEffect(() => {
-    if (codeMirrorEditor?.setCaretLine == null) {
-      return;
-    }
-    if (editorMode === EditorMode.Editor) {
-      codeMirrorEditor.setCaretLine(reservedNextCaretLine ?? 0, true);
-    }
-  }, [codeMirrorEditor, editorMode, reservedNextCaretLine]);
-
   // reset caret line if returning to the View.
   useEffect(() => {
     if (editorMode === EditorMode.View) {
@@ -457,6 +506,7 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
     <>
       <div className={`flex-expand-horiz ${props.visibility ? '' : 'd-none'}`}>
         <div className="page-editor-editor-container flex-expand-vert border-end">
+          {isEditorWaitingForFirstSync && <InitialSyncAlert />}
           <CodeMirrorEditorMain
             enableCollaboration={editorMode === EditorMode.Editor}
             onSave={saveWithShortcut}
@@ -468,6 +518,7 @@ export const PageEditorSubstance = (props: Props): JSX.Element => {
             pageId={pageId ?? undefined}
             editorSettings={editorSettings}
             onEditorsUpdated={setEditingClients}
+            onSyncedPageChange={setSyncedPageId}
             onScrollToRemoteCursorReady={setScrollToRemoteCursor}
             cmProps={cmProps}
           />
