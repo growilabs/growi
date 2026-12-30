@@ -1,5 +1,7 @@
 # Brief: chat-integration-admin-ui
 
+> discovery 時点の記録である。今の事実は、umbrella の [requirements.md](../chat-integration/requirements.md) とこの spec の design.md を正とする（食い違うときは、そちらに従う）。
+
 管理画面（`/admin/chat-integration`）を受け持つ sub-spec。umbrella `chat-integration` の下に、`chat-integration-protocol`・`-proxy`・`-app` と並ぶ 4 つ目の sub-spec として常に置く（[roadmap.md](../chat-integration/roadmap.md) の順 8 で作り直す）。
 接続の追加から、権限と通知先の設定、切断と再接続までを、管理者が画面の案内だけで進められるようにする。
 protocol と proxy の契約は変えない。app の管理画面と、その API だけを変える。
@@ -13,7 +15,7 @@ protocol と proxy の契約は変えない。app の管理画面と、その AP
 | roadmap.md | Sub-specs の表にこの spec を足し、`chat-integration-app` の行の責務から「管理画面」を外す。順 8 の対象は今「チャンネルの権限と『できること』の表」だけなので、この spec の範囲（上の表と Scope）に広げる。順 8 の行は、完了したときに消す |
 
 - Revalidation Triggers への影響: protocol と proxy の契約は変えない（管理画面の API は app の中で完結する）。app の Revalidation Triggers に「権限や通知先の model を変えたら、`chat-integration-admin-ui` も確かめ直す」を足す。
-- 前提: roadmap は「`agent`（順 7）が権限と能力表に行を足した後に作り直す」としている。`chat-integration-agent` の task 5.8（`agent` の行、DM の欄）と 6.1（`keep` の除去）は完了済みで、この前提は満たされている。agent の残りのタスクが管理画面に触れるかは、未確認。
+- 前提: 権限の行には、`agent` の行（DM の欄、ページを作りうることの注意書き）がすでにあり、コマンドの語彙に `keep` は無い。`agent` の権限の要件は umbrella の [requirements.md](../chat-integration/requirements.md) の要件 11.6〜11.8、保存と検査は [chat-integration-app の design.md](../chat-integration-app/design.md)「`agent` の権限の保存（要件 11.6・11.7）」にある。
 
 ## なぜ amend spec ではなく sub-spec にするか
 
@@ -71,9 +73,8 @@ protocol と proxy の契約は変えない。app の管理画面と、その AP
 ## 未決（requirements フェーズで決める）
 
 - 「既定値」と「すべてのチャンネルで使う」が並ぶことで、読み取り系の 2 つが同じ結果になる。この区別をどう見せるかは後回し（チームで合意済み）。
-- i18n の対象言語。`chat-integration-agent` は新しい文言を 5 言語で用意する方針。ja/en だけにするか、5 言語にするか。
+- i18n の対象言語。ja/en だけにするか、GROWI の 5 言語にするか。
 - 通知先の削除、配信イベントの検査、切断後の案内を、既存の要件の範囲で足りるとするか、新しい要件を足すか。
-- `chat-integration-agent` の残りのタスクが、管理画面（権限の行、文言）に触れるか。
 
 ## 出典と後始末
 

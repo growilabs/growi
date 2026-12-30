@@ -39,7 +39,7 @@ const PATH_MAX = 4000;
  */
 const BODY_MAX = 200_000;
 const PAGE_URL_MAX = 2000;
-/** `agent`'s request text and conversation key bounds (design.md CommandVocabulary). */
+/** `agent`'s request text and conversation key bounds (design.md「コマンド名の語彙」). */
 const AGENT_TEXT_MAX = 8000;
 const CONVERSATION_KEY_MAX = 256;
 

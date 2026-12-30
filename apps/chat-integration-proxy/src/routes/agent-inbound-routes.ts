@@ -1,7 +1,7 @@
 // The two endpoints GROWI calls about an `agent` request it accepted:
 // `command-answer` (here is the answer) and `conversation` (what was said
-// where the request was made). design.md's CommandAnswerContract and
-// ConversationContract; Requirements 5.7, 5.14, 15.7.
+// where the request was made). chat-integration-protocol design.md's
+// 「`agent` の答えの契約」 and 「会話の求めの契約」; Requirements 5.7, 5.14, 15.7.
 //
 // Built the way `notification-routes.ts` is, for the reasons its header gives:
 // this module builds its own guard, takes its paths from the guard's table,
@@ -13,8 +13,8 @@
 // nothing of the failure in it: a storage failure, or a conversation read that
 // failed for no reason the protocol names. GROWI retries an answer that met a
 // 500; a conversation request that met one becomes GROWI's `rate-limited`
-// answer to the requester, telling them to try again later (design.md
-// RunAgentRequest), so the proxy does not pick a reason for it.
+// answer to the requester, telling them to try again later (chat-integration-app
+// design.md「RunAgentRequest」), so the proxy does not pick a reason for it.
 import {
   OP_NAMES,
   parseCommandAnswerRequest,

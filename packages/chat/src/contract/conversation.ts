@@ -47,7 +47,7 @@ export type ConversationResult =
       readonly ok: true;
       readonly messages: ReadonlyArray<ConversationMessage>;
       readonly range: ConversationRange;
-      /** True when older messages remained unread. */
+      /** True when the whole conversation could not be read (same meaning as `AgentAnswer`'s `page-created`). */
       readonly truncated: boolean;
     }
   | { readonly ok: false; readonly failure: ConversationFailure };

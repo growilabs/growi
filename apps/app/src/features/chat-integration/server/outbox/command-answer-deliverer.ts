@@ -1,7 +1,7 @@
 // How ONE `command-answer` outbox row is sent (Requirements 15.6, 15.11).
 // Claiming, backoff, giving up and removing the sent body belong to
-// `outbox-dispatcher.ts`; which proxy answers end the row is design.md
-// CommandAnswerContract.
+// `outbox-dispatcher.ts`; which proxy answers end the row is
+// chat-integration-protocol design.md「`agent` の答えの契約」.
 
 import type { CommandAnswerResult } from '@growi/chat';
 
@@ -32,7 +32,7 @@ const failedWith = (failure: string): DeliveryVerdict => ({
 
 /**
  * Anything but a final status is an ordinary `retry` that counts toward
- * giving up -- `in-progress` included (design.md AnswerFlow: GROWI counts it),
+ * giving up -- `in-progress` included (chat-integration-proxy design.md「AnswerFlow」: GROWI counts it),
  * so a proxy that keeps answering `in-progress` still ends in `given-up`.
  */
 export const createCommandAnswerDeliverer = (

@@ -4,12 +4,11 @@
 
 - **Feature**: `chat-integration-admin-ui`
 - **Discovery Scope**: Extension（既存の管理画面の作り直し。light discovery）
-- **調査日**: 2026-11-24。突き合わせ先: `brief.md`・`requirements.md` と、現行コード（`packages/chat`、`apps/app/src/features/chat-integration`、`apps/chat-integration-proxy`）。
+- **調査日**: 2026-11-24。突き合わせ先: `brief.md`・[chat-integration の requirements.md](../chat-integration/requirements.md)（要件 1.23〜1.24、2.15〜2.17、9.14〜9.29、11.9〜11.20、16.1〜16.10）と、現行コード（`packages/chat`、`apps/app/src/features/chat-integration`、`apps/chat-integration-proxy`）。
 - **Key Findings**:
   - 方向性は brief.md の決定と一致し、`@growi/chat` と proxy の契約を変えずに収まる。
   - brief.md の記述と現行コードの食い違いが 2 つある（通知先の配信イベント 0 件、`keep`）。どちらも、要件・design は現行コードに合わせてある。
   - 要件 2.16 の「以降」には、outbox に書き留め済みの通知が絡む。解釈を design に明記した。
-  - `chat-integration-agent` の残りのタスク（6.3 と 7）のうち、7.1 が `chat-integration-app` の design.md の管理画面の項を書き換える。この spec のタスク 7.3（app の design.md から管理画面の節を除く）の順番に制約がある。
 
 ## Research Log
 
@@ -26,7 +25,7 @@
 
 ### 現行のコマンドの語彙
 
-- **Findings**: `COMMAND_NAMES` は `search`・`create-page`・`agent`・`link-preview`・`help`。`keep` は `chat-integration-agent` のタスク 6.1 で除かれた。書き込み系は `create-page` と `agent`。`CommandTraits` は `writes`・`targeting`・`directMessagePolicy`・`mayCreatePages` を持つ。`judge()` の既定は、行が無ければ書き込み系を拒否、それ以外を許可。
+- **Findings**: `COMMAND_NAMES` は `search`・`create-page`・`agent`・`link-preview`・`help`。brief.md が挙げる `keep` は、語彙に無い。書き込み系は `create-page` と `agent`。`CommandTraits` は `writes`・`targeting`・`directMessagePolicy`・`mayCreatePages` を持つ。`judge()` の既定は、行が無ければ書き込み系を拒否、それ以外を許可。
 - **Implications**: 「既定値」の表示は `COMMAND_TRAITS[c].writes` から決め、コマンド名で分岐しない。
 
 ### 通知の送出と、通知先の削除（要件 2.16）
@@ -51,9 +50,9 @@
 
 ### i18n の検査
 
-- **Findings**: `pnpm run lint:i18n`（`tools/i18n-audit`）は `i18next-cli status` を使い、未訳と未使用のキーの数を `baseline.json` と比べる。`chat-integration-agent` は新しいキーを 5 言語に同時に足し、基準値を上げていない。
+- **Findings**: `pnpm run lint:i18n`（`tools/i18n-audit`）は `i18next-cli status` を使い、未訳と未使用のキーの数を `baseline.json` と比べる。
 - **Findings（namespace）**: i18next-cli 1.71 は、キーの namespace を「`t()` の `ns` の指定 > `ns:key` の前置き > 同じ関数のスコープの `useTranslation('…')` > `defaultNS`」の順で決める。`apps/app/i18next.config.ts` は `defaultNS` を持たないので、既定は `translation`。scratchpad で `extract` を試した結果、`useTranslation('admin')` を呼ぶ hook が返す関数（closure）の中の `t('…')` は `admin.json` に、`t: TFunction` を引数で受ける関数の中の `t('…')` は `translation.json` に振り分けられた。apps/app の client には、`t` を引数で渡す書き方の前例が無い。管理画面の部品（`useTranslation('admin')` を呼ぶもの 87 ファイル）は、どれも部品の中で `t('…')` を呼ぶ。
-- **Implications**: キーは 5 言語に同時に足す。動的に組み立てたキー（`` t(`prefix.${value}`) ``）は、未使用として数えられるおそれがあるので、既知の値は `switch` の各 `case` に、文字列リテラルの `t()` を書く。例外は、Gen 1 が既に使っている `notification_settings.event_<値>`（既存のキーの再利用）。`t()` は、`useTranslation('admin')` を呼ぶ部品か文言の hook の中にだけ書く（下の決定）。実装のタスクで、`lint:i18n` を実際に回して確かめる。
+- **Implications**: キーは 5 言語に同時に足す。動的に組み立てたキー（`` t(`prefix.${value}`) ``）は、未使用として数えられるおそれがあるので、既知の値ごとに、文字列リテラルの `t()` を 1 つずつ書く。例外は、Gen 1 が既に使っている `notification_settings.event_<値>`（既存のキーの再利用）。`t()` は、`useTranslation('admin')` を呼ぶ部品か文言の hook の中にだけ書く（下の決定）。実装のタスクで、`lint:i18n` を実際に回して確かめる。
 
 ### 画面幅の区切り
 
@@ -64,11 +63,6 @@
 
 - **Findings**: どちらも `~/states/global`。`siteUrl`・`appTitle` は、管理画面の共通の props（`getServerSideAdminCommonProps` → `getServerSideCommonInitialProps`）から atom に載る。管理画面の別の機能が `useSiteUrl` を使っている。
 - **Implications**: 追加の取得は要らない。
-
-### `chat-integration-agent` の残りのタスクとの干渉
-
-- **Findings**: 残りは 6.3（実機の確認と能力表・導入ドキュメントの合わせ）と 7（書き戻し）。7.1 は、`chat-integration-app` の design.md の管理画面の項に、権限の行の 2 つの性質（コマンドの注意書きと DM の欄）と、DM だけを許す行が `allowedChannels: 'none'` で保存されることを書く。6.3 は、実機の確認の結果、能力表の値を合わせる可能性がある。
-- **Implications**: 本 spec のタスク 7 は、agent の 7 が済んでから行う。能力表の値が変わっても、本 spec の画面は、知らない値を生のまま出し、既知の値を言葉に置き換えるだけなので壊れない（言葉が未登録になるだけ）。
 
 ## Architecture Pattern Evaluation
 
@@ -102,7 +96,7 @@
   2. 同じ関数で、引数の型を `TFunction<'admin'>` にする（i18next-cli はこの型を読み、`admin` に振り分ける）
   3. 中で `useTranslation('admin')` を呼び、文を返す関数を返す hook（`useXLabels()`）
 - **Selected Approach**: 3。
-- **Rationale**: 1 は、`lint:i18n` がキーを `translation` として数え、基準値が上がる（上の「i18n の検査」）。2 は動くが、apps/app で前例のない書き方になる。3 は、ほかの管理画面と同じく「`useTranslation('admin')` を呼ぶ場所で `t()` を書く」形に収まる。文言を引く対応は `switch` で `t()` を選ぶだけなので、純粋な関数に出してもテストのしやすさはほとんど変わらない。hook は `renderHook` と、キーをそのまま返す `t` の差し替えで試せる。
+- **Rationale**: 1 は、`lint:i18n` がキーを `translation` として数え、基準値が上がる（上の「i18n の検査」）。2 は動くが、apps/app で前例のない書き方になる。3 は、ほかの管理画面と同じく「`useTranslation('admin')` を呼ぶ場所で `t()` を書く」形に収まる。文言を引く対応は値ごとに `t()` を選ぶだけなので、純粋な関数に出してもテストのしやすさはほとんど変わらない。hook は `renderHook` と、キーをそのまま返す `t` の差し替えで試せる。
 - **Trade-offs**: 文言の対応は React の外から呼べない。今、React の外で使う予定は無い。
 - **Follow-up**: 既定値の分類・フォームの変換・行の組み立て・並び順のように、文言を引かない処理は、純粋な関数のまま置く。
 
@@ -134,11 +128,10 @@
 
 ### Decision: DM だけを許す行は、既定の挙動に等しい `allowedChannels` で書く
 
-- **Context**: `chat-integration-agent` は、`separate-flag` のコマンドの DM の許可を、行の中に置く。要件 11.13 は、「既定値」では行を保存しないとする。
-- **要件との関係**: design レビューで、この例外が承認済みの 11.13 に書かれていないことが分かった。代わりに「『既定値』のあいだは DM の欄を無効にする」（例外そのものを無くす）も検討したが、DM の欄は `chat-integration-agent` の範囲で、この spec が振る舞いを変えるべきでないため採らず、11.13 にただし書きを足した。
+- **Context**: `separate-flag` のコマンドの DM の許可は、行の中に置く（`allowedInDirectMessage`。[chat-integration-app の design.md](../chat-integration-app/design.md)「`agent` の権限の保存（要件 11.6・11.7）」）。要件 11.13 は、「既定値」では行を保存しないとする。
+- **要件との関係**: design レビューで、この例外が承認済みの 11.13 に書かれていないことが分かった。代わりに「『既定値』のあいだは DM の欄を無効にする」（例外そのものを無くす）も検討したが、DM の許可の意味（要件 11.7）と保存の検査は `chat-integration-app` と protocol の範囲で、この spec が振る舞いを変えるべきでないため採らず、11.13 にただし書きを足した。
 - **Selected Approach**: `default` のコマンドで DM を許したときだけ、行を書く。`allowedChannels` は、そのコマンドの既定の挙動（`deny` → `'none'`、`allow` → `'all'`）。
 - **Rationale**: 今の実装は `'none'` を固定で書く。`agent`（書き込み系）では同じ結果。読み取り系に `separate-flag` が足されても、チャンネルでの挙動が変わらない。
-- **Follow-up**: タスク 7.3 で app の design.md から管理画面の節を除くとき、agent の 7.1 が書く「DM だけを許す行は `'none'`」の記述も取り除き、この spec の design.md の説明（既定の挙動に等しい `allowedChannels`）への参照にする。
 
 ### Decision: 変更の検出は、保存の形に正規化した結果どうしで比べる
 
@@ -160,11 +153,11 @@
 - **Rationale**: 無効の `<option>` には、なぜ選べないかを示せない（ツールチップもほぼ出ない）。2 でも、新しく `listed` にした行は 0 件のままで、11.20 の検査で保存が止まるので、誤った設定は保存されない。保存済みの `listed` の行は、別の選択から戻せる。1 にあった「保存済みの選択で項目の有効・無効を変える」分岐も要らない。
 - **Trade-offs**: 保存を押すまで、新しい `listed` の行が保存できないことは、行の中の案内でしか分からない。保存時のエラーの文は、一覧が取れないときは「選べない」理由を示す（「選んでください」と言わない）。
 
-### Decision: ラベルは `switch` の文字列リテラルの `t()`。知らない値は生のまま
+### Decision: ラベルは、既知の値ごとに文字列リテラルの `t()`。知らない値は生のまま
 
 - **Context**: 要件 1.24・9.29 は、知らない値を欠落させず、そのまま示す。i18n の検査は、動的なキーを未使用と数えるおそれがある。
-- **Selected Approach**: 既知の値ごとに `case` を書き、`default` は値を返す。`t` を引数に取る純粋な関数にし、テストでは偽の `t` を渡す。
-- **Trade-offs**: `case` の数だけ書く（機能の名前が 15、程度が 4）。proxy が値を足すたびに `case` を足す。足さなくても壊れない。
+- **Selected Approach**: 既知の値ごとに、文字列リテラルの `t('chat_integration.…')` を 1 つずつ書き、表に無い値は受け取った値を返す。書く場所は、`useTranslation('admin')` を呼ぶ文言の hook の中（上の「文言は、`useTranslation('admin')` を呼ぶ hook で引く」）。値から文への対応の形（`Map` の thunk か `switch` か）は問わない。`lint:i18n` のキーの抽出は、どちらでも文字列リテラルの `t()` を拾う（`Map` の thunk で確認済み）。
+- **Trade-offs**: 値の数だけ書く（機能の名前が 15、程度が 4）。proxy が値を足すたびに対応を足す。足さなくても壊れない。
 
 ### Decision: `already-paired` の `unregister` の手順は、常に出す
 
@@ -191,13 +184,12 @@
 
 ## Synthesis
 
-- **Generalization**: チャンネルを選ぶ部品は、権限という用途とサービスに依存しない平らなデータの部品にした。通知先の追加の側は今の `<select>` のままだが、チャンネルの表示（`describeChannel`）は、同じ関数に揃える。「既知の値は言葉に、知らない値は生のまま」の型は、機能表・状態・サービス名で同じにした。
+- **Generalization**: チャンネルを選ぶ部品は、権限という用途とサービスに依存しない平らなデータの部品にした。通知先の追加の側は今の `<select>` のままだが、チャンネルの表示（`useDescribeChannel`）は、同じ hook に揃える。「既知の値は言葉に、知らない値は生のまま」の型は、機能表・状態・サービス名で同じにした。
 - **Build vs. Adopt**: 折りたたみとモーダルは、reactstrap の既存の部品を使う。チャンネルの選択は、`react-bootstrap-typeahead`（既に依存にある）を検討したが、チームが採らないと決めた。新しい依存は足さない。
 - **Simplification**: 画面の状態を、共有の store に置かない。変更の検出は、保存済みから作ったフォームとの比較だけ。通知先の削除に確認を設けない。outbox の書き換えを足さない。
 
 ## Risks & Mitigations
 
-- **app の design.md の同じ節に触れる**（agent の 7.1 が書き換え、本 spec の 7.3 が取り除く）— 順番を守る。tasks.md のタスク 7.1 に、先に agent の 7 が済んでいることの確認を置く。
 - **i18n の基準値**（未使用・未訳の数が増える）— キーは 5 言語に同時に足し、文字列リテラルの `t()` で書く。実装の途中と最後に `lint:i18n` を回す。
 - **zh_CN・fr_FR・ko_KR の訳の質** — en・ja を正とし、ほかの 3 言語は初稿として足す。母語の確認が望ましい。
 - **2 列のカードで権限の行が崩れる** — 権限の行は、半分の幅でも読める縦積みにする。実装の最後に画面で確かめる。
@@ -207,7 +199,57 @@
 
 ## References
 
-- [chat-integration-app の design.md](../chat-integration-app/design.md) — 「管理画面の関係の状態」「触れない部品」
+- [chat-integration-app の design.md](../chat-integration-app/design.md) — 「管理画面」「`agent` の権限の保存」
 - [chat-integration の requirements.md](../chat-integration/requirements.md) — 要件 1・2・9・11
-- [chat-integration-agent の tasks.md](../chat-integration-agent/tasks.md) — タスク 6.3・7
 - [spec-lifecycle.md](../../../.claude/rules/spec-lifecycle.md) — amend spec の扱い。この spec は amend spec ではなく sub-spec として置くので、書き戻して自分を消す手順は当てはめない（brief.md）
+
+## 開発サーバーでの画面確認（タスク 6.1）
+
+### 環境
+
+- devcontainer 内で開発サーバー（`pnpm run dev`、nodemon）を起動し、実ブラウザ（Playwright 1.64.1 の chromium headless shell、arm64）で `/admin/chat-integration` を操作した。
+- データは使い捨ての MongoDB `growi_smoke_chatui`（シェルの環境変数 `MONGO_URI` で上書き。`apps/app/.env.development.local` は既存のため変更していない）に置いた。管理者はインストーラーの画面から作成した。検索は `ELASTICSEARCH_URI` を空にして無効にした。確認後、サーバーを止め、この DB だけを drop した。確認中に作られた Elasticsearch の同名の索引 `growi_smoke_chatui` も、同名だけを消した。
+- 実機の chat-integration proxy は無い。接続の状態・機能表・チャンネルの一覧・接続の追加は proxy を呼ぶため、失敗する（HTTP 502、または `call-failed`）。これは想定どおりで、画面の縮退（読めない理由と手立てを出し、落ちない）を確かめた。
+- 関係は `chat_relations` に 4 件を直接入れた（active 3 件: Mattermost・Discord・Slack、unpaired 1 件: Slack）。`proxyUri` は接続を即座に拒否される `http://127.0.0.1:1`。
+- ブラウザの実行には、この環境に無い共有ライブラリ（libnspr4 ほか）とフォントが要った。リポジトリの外（作業用の一時ディレクトリ）へ deb を展開して `LD_LIBRARY_PATH` と `FONTCONFIG_FILE` で与えた。リポジトリは変更していない。
+- 開発サーバーの注意: Next.js の開発オーバーレイ（`nextjs-portal`、`_clientMiddlewareManifest.js` の MIME 種別エラーがコンソールに出る）が、ログイン画面のボタンのクリックを遮った。この機能とは無関係の開発サーバー由来のため、確認では CSS で隠した。また、`next` の「セキュリティ更新の案内」で開発サーバーが 1 回おきに終了コード 1 で落ちる（再起動で起動する）。
+
+### 確認できた項目
+
+| # | 項目 | 結果 | 根拠 |
+|---|------|------|------|
+| 1 | 幅 1200px 以上で 2 列、未満で 1 列 | VERIFIED | 幅 1400px: カードの x が 382 と 877（2 列、幅 471px）。1200px: 327 と 755（2 列）。1199px と 1000px: x が 372 / 272 の 1 列、幅は 1 列分。測定は `getBoundingClientRect`。画面: `layout-1400.png`・`layout-1000-open.png` |
+| 1 | 設定の折りたたみを開いても隣のカードが伸びない | VERIFIED | 幅 1400px で左上のカードを開くと高さ 185px → 1048px、右上の隣のカードは 185px のまま、y も 194px のまま（`layout-1400-open.png`）。2 列目の下の段は左の高さに合わせて下がるだけで、同じ段の隣は伸びない |
+| 1 | 2 列のカードの中で権限の行が崩れない | VERIFIED（体裁に軽微な指摘あり） | 権限の行はカードの内側（左右 5px 余白）に収まり、折り返し・はみ出しは無い。DM を許す行の説明とチェックも折り返して収まる。ただし下の「見つかった問題」の選択肢の切れ |
+| 2 | 5 言語でキーの文字が出ない | VERIFIED | en_US・ja_JP・zh_CN・fr_FR・ko_KR のそれぞれで、通常の画面・折りたたみを開いた状態・切断の確認のモーダル・接続の追加のモーダル（欄の例と補足を含む）の全文に、`chat_integration.*` などキーの形の文字列が 0 件（`document.documentElement.lang` も各言語）。見出し: 接続／できること／チャンネル権限 に当たる語が各言語で出る（例: ja「接続」「できること」、zh「连接」「可用功能」、fr「Connexions」「Fonctionnalités disponibles」、ko「연결」「사용 가능한 기능」） |
+| 3 | 既定値の文言が、読み取りと書き込みで違う | VERIFIED | `search`・`link-preview`・`help`:「既定値（すべてのチャンネルで許可）」、`create-page`・`agent`:「既定値（許可しない）」（英語: `Default (allowed in all channels)` / `Default (not allowed)`）。5 言語とも同様 |
+| 3 | 変更すると「保存していない変更があります」が出て保存を押せる。戻すと押せなくなる | VERIFIED | 初期は保存が disabled。`search` を「許可しない」にすると enabled、`You have unsaved changes.` が出る。既定値に戻すと再び disabled |
+| 3 | 「指定したチャンネルのみ」で 0 件のとき保存が止まりエラーが出る | VERIFIED | 一覧が取れない状態では、「チャンネルを選ぶ」ボタンが disabled で、`aria-describedby` が理由と手立ての文（`Channels cannot be chosen because the channel list could not be retrieved. Reload this screen later and try again.`）に付く。4 つの選択肢は選べる。この状態で保存を押すと、API を呼ばずに行のエラー `Channels cannot be chosen because the channel list could not be retrieved. Choose another option, or try again later` が出る（「選んでください」ではなく選べない理由。PUT/POST の呼び出し 0 件） |
+| 3 | 一覧が取れないときの縮退 | VERIFIED | 節の上部に「チャンネルの一覧を取得できませんでした。」と「この接続は、今は使えない状態です。もう一度接続し直してください。」が出る。proxy の理由の生の文字列やトークンは出ない。画面は落ちない |
+| 3 | 保存 | VERIFIED | proxy が無いので、`POST .../settings` は 200 で、`Settings saved, but they have not been applied to the chat service yet. They will be applied automatically after a short delay.`（toastWarning）が出る。保存後は保存ボタンが disabled に戻る。`chat_channel_permissions` に `{relationId: rel-smoke-d, commandName: search, channelScope: none, allowedChannels: []}` が保存され、`settingsVersion` が 0 → 1。再読み込み後も `search` は「許可しない」のまま |
+| 4 | 接続の追加の手がかりと初期値 | VERIFIED | 4 つの欄すべてに、欄の中の例（`Paste the code you were given` / `https://chat-proxy.example.com` / `https://wiki.example.com` / `Example: Team Wiki`）と欄の下の補足がある。「この GROWI の URL」の初期値は `http://localhost:3000`（`APP_SITE_URL`）、「表示名」の初期値は `GROWI`（アプリ名）。書き換えられる |
+| 4 | 失敗の知らせ | VERIFIED | 適当な登録コードと `http://127.0.0.1:1`／`http://no-such-proxy.invalid`／`not a url` で送ると、`POST /admin/pairing` は 200 `{status: "call-failed", reason: "unreachable"}`。モーダルの中に、見出し `Could not reach the proxy. (Details: unreachable)` と 2 つの手順（「Proxy URL」が正しいか、proxy が起動しているか）のアラートが出て、モーダルは閉じない。入力を直している間はアラートが残り、次の送信を始めると置き換わり、モーダルを閉じて開き直すと消える（欄は初期値に戻る）。通信そのものの失敗（リクエストを abort）では、同じ場所に汎用の `The connection could not be added. Please try again in a moment.` が出る（9.20 の `reason` を補足に添える仕様どおり） |
+| 5 | 切断の確認 | VERIFIED | 稼働中のカードの折りたたみの「切断」から開く。題名に名前（`Disconnect from "Engineering Slack"?`）、節の見出しが「削除されるもの／残るもの／注意」の 3 つ（5 言語とも）。「キャンセル」で閉じ、API 呼び出しは 0 件でカードは稼働中のまま。使い捨て DB なので 1 回だけ確定した: `POST .../unpair` が 200 `{status: "unpaired"}`、一覧が読み直され、そのカードは「切断済み」になり、DB は `state: unpaired`・`unpairedAt` が入った。並びは 稼働中 → 切断済み の順 |
+| 6 | 切断済みのカード | VERIFIED | ボタンも折りたたみも無い（`button` 0 個、`.collapse` 0 個）。「消える日」（`Removed automatically on 2027-01-16 (45 days after disconnection).`）と再接続の手順を出す。5 言語とも |
+| 7 | 暗号化キーの警告・追加ボタン・空の表示 | VERIFIED | キー有り: 警告なし、追加が押せる。キー無し（環境変数を空にして再起動）: 「Chat integration is not available」の警告（`CHAT_INTEGRATION_KEY_ENCRYPTION_KEY is not set` と `openssl rand -base64 32`）が出て、追加ボタンが disabled。関係 0 件: キー有りは「接続がありません。「接続を追加」から…」、キー無しは「暗号化キーが未設定のため、接続を追加できません。」（警告も出る） |
+
+### 確認できなかった項目
+
+| 項目 | 理由 |
+|------|------|
+| 接続の追加の成功（登録コードで紐付けが成立する） | 実機の proxy が無いため。成功時の「閉じて一覧を読み直し、内部の用語を含まない言葉で知らせる」は、部品の試験でのみ確かめている |
+| チャンネルの選択のモーダルの実機の操作（絞り込み・チェック・決定・一覧に無い行） | proxy が無く、チャンネルの一覧が取れないため、「チャンネルを選ぶ」が disabled でモーダルを開けない。部品の試験（`ChannelPickerModal.spec.tsx`）のみ |
+| 稼働中のカードの接続状態・機能表・チャンネル名の表示（正常系） | proxy が無く、いずれも 502 になる。失敗時の表示（「取得できませんでした」の文）のみ確認した |
+| 「接続が切れた」バッジ（`connection-lost`） | proxy の署名拒否の応答が必要なため。部品の試験のみ |
+| 保存が proxy に反映された場合の成功の文（`Settings saved.`） | proxy が無いため。「反映の遅れ」の警告のみ確認した |
+| 日本時間の日付表示 | 「消える日」は UTC の日付（tasks.md の 4.8 の既知の差）。ブラウザのタイムゾーンは確かめていない |
+
+上の表の、実機の proxy・チャット側が要る項目の確認は、この spec の実装の流れの中では行わない。実装とは別枠の、Redmine #194404「動作確認」で追跡する（#193415 の子チケット）。この spec の完了の条件は、「確認できなかった項目が、理由つきで、ここに記録されていること」までである。
+
+### 見つかった問題
+
+致命的な不具合は無かった。体裁・文言の軽微な指摘が 3 つある（いずれも修正はしていない）。
+
+1. 権限の行の選択肢が切れる（体裁）。`apps/app/src/features/chat-integration/client/admin/permissions/PermissionRow.tsx` の `<div className="col-4">`（135 行目付近）が `select` を行幅の 1/3 に固定するため、「Default (allowed in all channels)」が「Default (allowed in all c」のように途中で切れて表示される。幅 1000px（1 列）でも起きるが、幅 1200〜1400px の 2 列のカードでは、「Default (allc」まで短くなる（「Not allowed」も「Not allowec」と切れる）。選択肢の意味（既定値／許可しない）は先頭の語で区別できるが、読みづらい。再現: 幅 1400px で稼働中のカードの「Connection settings」を開く（`layout-1400-open.png`）。直すなら `col-4` を広げる（または 2 列のとき `col-12 col-md-…` で積む）か、`select` の幅を内容に合わせる。
+2. 再接続の手順の文に、バッククォートがそのまま出る（文言）。切断済みのカードと切断の確認のモーダルの `` `unregister` ``（5 言語とも）が、コード表示にならず、バッククォート付きの文字として出る。`Trans` や `<code>` を使わない（5.1 の記録と同じ事情）ため、記号が見えている。
+3. 失敗の文に、見出しの語が埋まる（文言）。機能表・接続状態の取得失敗の文が、英語で `What this service can do could not be loaded.`、日本語で「「できること」を取得できませんでした。」のように、見出しの語を文に引いて出る。意味は通るが、英語の見出しが長い（`What this service can do`）ため文として不自然。

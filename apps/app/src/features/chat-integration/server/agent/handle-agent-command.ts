@@ -120,7 +120,7 @@ export const handleAgentCommand = async (params: {
       throw error;
     }
     // Which unique index reports the duplicate is not fixed, so the row
-    // itself decides (tasks.md 5.2 notes): this request's own row means a
+    // itself decides (chat-integration-app design.md「HandleAgentCommand」): this request's own row means a
     // re-send, which must not be refused -- the proxy would drop its record
     // and lose the answer that is still coming.
     const sameRequest = await ChatAgentRequest.exists({

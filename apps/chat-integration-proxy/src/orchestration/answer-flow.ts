@@ -57,7 +57,7 @@ export interface AnswerFlowDeps {
   readonly now?: () => Date;
 }
 
-/** design.md ConversationContract: at most 200 messages. */
+/** chat-integration-protocol design.md「会話の求めの契約」: at most 200 messages. */
 const CONVERSATION_READ_LIMIT = 200;
 
 type DeliveryResult = 'delivered' | 'undeliverable';

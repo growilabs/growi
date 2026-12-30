@@ -1,5 +1,4 @@
-import { isErrorV3 } from '@growi/core/dist/models';
-
+import { firstErrorCode } from './first-error-code';
 import type { AdminRelationListItem } from './types';
 
 export type RelationBadge = 'unpaired' | 'active' | 'connection-lost';
@@ -11,11 +10,7 @@ export type RelationBadge = 'unpaired' | 'active' | 'connection-lost';
  * login); `apiv3` surfaces it as an array of such errors.
  */
 export const isConnectionRejected = (error: unknown): boolean => {
-  if (!Array.isArray(error)) {
-    return false;
-  }
-  const first: unknown = error[0];
-  return isErrorV3(first) && first.code === 'rejected';
+  return firstErrorCode(error) === 'rejected';
 };
 
 /**

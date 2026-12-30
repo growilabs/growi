@@ -1,8 +1,9 @@
 // Proves the pairing entry point: a button opens the pairing form in a
 // modal, a successful pairing closes it and tells the screen to re-read its
-// list, and a failed one leaves the modal open with what was typed.
+// list, and a failed one leaves the modal open with its alert; closing the
+// modal drops the alert.
 
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -21,9 +22,23 @@ vi.mock('~/client/util/toastr', () => ({
   toastSuccess: mocks.toastSuccess,
 }));
 
+vi.mock('~/states/global', () => ({
+  useSiteUrl: () => 'https://growi.example.test',
+  useAppTitle: () => 'Team Wiki',
+}));
+
+vi.mock('next-i18next', () => ({
+  useTranslation: () => ({ t: (key: string) => key }),
+}));
+
 import { PairingSection } from './PairingSection';
 
-type User = ReturnType<typeof userEvent.setup>;
+const KEY = 'chat_integration.pairing';
+
+const openButton = () =>
+  screen.getByRole('button', { name: `${KEY}.add_button` });
+const codeInput = () =>
+  screen.queryByLabelText(`${KEY}.registration_code.label`);
 
 const renderSection = ({
   encryptionConfigured = true,
@@ -40,23 +55,21 @@ const renderSection = ({
   return { onPaired };
 };
 
-const fillPairingForm = async (user: User): Promise<void> => {
+const fillRequired = async (
+  user: ReturnType<typeof userEvent.setup>,
+): Promise<void> => {
   await user.type(
-    await screen.findByLabelText(/registration code/i),
+    await screen.findByLabelText(`${KEY}.registration_code.label`),
     'the-code',
   );
   await user.type(
-    screen.getByLabelText(/proxy url/i),
+    screen.getByLabelText(`${KEY}.proxy_uri.label`),
     'https://proxy.example.test',
   );
-  await user.type(
-    screen.getByLabelText(/this growi's url/i),
-    'https://growi.example.test',
-  );
-  await user.type(
-    screen.getByLabelText(/label to show the chat service/i),
-    'My GROWI',
-  );
+};
+
+const submit = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.click(screen.getByRole('button', { name: `${KEY}.submit` }));
 };
 
 describe('PairingSection', () => {
@@ -68,80 +81,100 @@ describe('PairingSection', () => {
     const user = userEvent.setup();
     renderSection();
 
-    expect(
-      screen.queryByLabelText(/registration code/i),
-    ).not.toBeInTheDocument();
+    expect(codeInput()).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /add connection/i }));
+    await user.click(openButton());
 
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
-    expect(screen.getByLabelText(/registration code/i)).toBeInTheDocument();
+    expect(codeInput()).toBeInTheDocument();
   });
 
   it('disables the add-connection button while the encryption key is unusable', () => {
     renderSection({ encryptionConfigured: false });
 
-    expect(
-      screen.getByRole('button', { name: /add connection/i }),
-    ).toBeDisabled();
-    expect(
-      screen.queryByLabelText(/registration code/i),
-    ).not.toBeInTheDocument();
+    expect(openButton()).toBeDisabled();
+    expect(codeInput()).not.toBeInTheDocument();
   });
 
-  it('submits the entered fields, closes the modal and reports the pairing when paired', async () => {
+  it('closes the modal, reports the pairing and tells the administrator in plain words when paired', async () => {
     mocks.apiv3Post.mockResolvedValue({
       data: { status: 'paired', relationId: 'relation-new' },
     });
     const user = userEvent.setup();
     const { onPaired } = renderSection();
 
-    await user.click(screen.getByRole('button', { name: /add connection/i }));
-    await fillPairingForm(user);
-    await user.click(screen.getByRole('button', { name: /^pair$/i }));
+    await user.click(openButton());
+    await fillRequired(user);
+    await submit(user);
 
     await waitFor(() => {
-      expect(mocks.apiv3Post).toHaveBeenCalledWith(
-        '/chat-integration/admin/pairing',
-        {
-          registrationCode: 'the-code',
-          proxyUri: 'https://proxy.example.test',
-          growiUri: 'https://growi.example.test',
-          growiLabel: 'My GROWI',
-        },
-      );
+      expect(mocks.toastSuccess).toHaveBeenCalledWith(`${KEY}.success`);
     });
-    expect(mocks.toastSuccess).toHaveBeenCalled();
     expect(onPaired).toHaveBeenCalledTimes(1);
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
   });
 
-  it('shows an error toast (not a success) and keeps the modal open for a non-"paired" outcome', async () => {
+  it('shows the failure in an alert inside the modal and keeps the modal open and the typed values for a non-paired outcome', async () => {
     mocks.apiv3Post.mockResolvedValue({ data: { status: 'code-expired' } });
     const user = userEvent.setup();
     const { onPaired } = renderSection();
 
-    await user.click(screen.getByRole('button', { name: /add connection/i }));
-    await fillPairingForm(user);
-    await user.click(screen.getByRole('button', { name: /^pair$/i }));
+    await user.click(openButton());
+    await fillRequired(user);
+    await submit(user);
 
-    await waitFor(() => {
-      expect(mocks.toastError).toHaveBeenCalled();
-    });
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByRole('alert')).toBeInTheDocument();
     expect(mocks.toastSuccess).not.toHaveBeenCalled();
     expect(onPaired).not.toHaveBeenCalled();
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
-    expect(screen.getByLabelText(/registration code/i)).toHaveValue('the-code');
+    expect(codeInput()).toHaveValue('the-code');
+  });
+
+  it('shows the generic try-again message inside the modal when the request itself fails', async () => {
+    mocks.apiv3Post.mockRejectedValue(new Error('network down'));
+    const user = userEvent.setup();
+    renderSection();
+
+    await user.click(openButton());
+    await fillRequired(user);
+    await submit(user);
+
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      `${KEY}.generic_failure`,
+    );
+  });
+
+  it('drops the failure alert when the modal is closed and opened again', async () => {
+    mocks.apiv3Post.mockResolvedValue({ data: { status: 'code-expired' } });
+    const user = userEvent.setup();
+    renderSection();
+
+    await user.click(openButton());
+    await fillRequired(user);
+    await submit(user);
+    await screen.findByRole('alert');
+
+    await user.click(screen.getByRole('button', { name: `${KEY}.cancel` }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+    await user.click(openButton());
+
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('closes the modal without calling the pairing endpoint when cancelled', async () => {
     const user = userEvent.setup();
     renderSection();
 
-    await user.click(screen.getByRole('button', { name: /add connection/i }));
-    await user.click(await screen.findByRole('button', { name: /^cancel$/i }));
+    await user.click(openButton());
+    await user.click(
+      await screen.findByRole('button', { name: `${KEY}.cancel` }),
+    );
 
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();

@@ -433,7 +433,7 @@ export const fetchChannels = (
 /**
  * Requirement 15.6: deliver the answer to an `agent` request, however long
  * after the request it is ready. The caller (the outbox) decides what to do
- * with each result; see design.md CommandAnswerContract.
+ * with each result; see chat-integration-protocol design.md「`agent` の答えの契約」.
  */
 export const sendCommandAnswer = (
   relationId: string,

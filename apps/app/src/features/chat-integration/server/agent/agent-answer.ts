@@ -1,5 +1,5 @@
 // Turning what a run produced into the `AgentAnswer` the proxy accepts
-// (design.md CommandAnswerContract). The proxy refuses a whole answer that
+// (chat-integration-protocol design.md「`agent` の答えの契約」). The proxy refuses a whole answer that
 // breaks one of its bounds, and a refused answer is never retried into
 // success, so every value is brought inside the bounds here.
 

@@ -2,8 +2,8 @@
 // made in, or -- outside a thread -- the latest messages of the place, read in
 // one call, oldest first, without the bot's own messages and the request
 // itself (Requirement 5.7). A refusal the reader can act on, or wait out,
-// becomes a reason (5.13, 5.15, 5.17); whether older messages remain becomes
-// `truncated` (5.16).
+// becomes a reason (5.13, 5.15, 5.17); a read that could not cover the whole
+// conversation becomes `truncated` (5.16).
 //
 // How each service is read, and how many messages one read may ask it for, is
 // declared once in `CONVERSATION_SOURCES`; the executor below never branches

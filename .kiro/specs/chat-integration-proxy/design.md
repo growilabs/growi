@@ -2,8 +2,8 @@
 
 > umbrella spec: [chat-integration](../chat-integration/)。要件は umbrella の `requirements.md` が持つ。
 > 通信契約・署名・チャンネル権限の判定は [chat-integration-protocol](../chat-integration-protocol/) が持つ。
-> 4 つの spec に共通する設計判断の根拠（決定 1〜14）は umbrella の `research.md`。本書で「決定 N」とだけ書くものはこちらを指す。
-> proxy に固有の判断（本人宛ての返事の届け方の決定 P1〜P12、Discord の Gateway の開き方の決定 P13、接続の更新の失敗の決定 P14、Enterprise Grid のチャンネル一覧の決定 P15、イベントの installation の決定 P16）の根拠と、未解決の既知の問題は、本ディレクトリの `research.md`。
+> 4 つの spec に共通する設計判断の根拠（決定 1〜22）は umbrella の `research.md`。本書で「決定 N」とだけ書くものはこちらを指す。
+> proxy に固有の判断（本人宛ての返事の届け方の決定 P1〜P12（決定 P8 は廃止）、Discord の Gateway の開き方の決定 P13、接続の更新の失敗の決定 P14、Enterprise Grid のチャンネル一覧の決定 P15、イベントの installation の決定 P16、`agent` の依頼・答え・会話の読み取り・Slack の AI アプリの画面の決定 P17〜P25）の根拠と、未解決の既知の問題は、本ディレクトリの `research.md`。
 
 ## Overview
 
@@ -17,6 +17,9 @@
 - GROWI の権限判定・検索・ページ作成（`chat-integration-app`）
 - 通信契約・署名・チャンネル権限の判定そのもの（`chat-integration-protocol`）
 - Cloudflare Workers 向けの 2 つ目のビルド（決定 10 で不採用）
+- `agent` の答えの少しずつの書き出し（答えは 1 通で届ける）
+- Slack の AI アプリの画面での、依頼の例の表示・利用者が画面を開いたことや見ているものの変化への対応・止めるボタン（`agent_session_stopped`）への対応
+- スラッシュコマンドからの `agent`、Discord の DM からの依頼（「CommandSet」「どの installation のイベントか」）
 
 ---
 
@@ -27,6 +30,7 @@
 - 4 サービスとのやり取り（Chat SDK 経由）と、**常時接続の生涯**
 - 関係管理（1 workspace 対 N GROWI）、ペアリングの proxy 側、鍵の保管（PostgreSQL）
 - コマンドの解釈、引数の収集、GROWI の選択、検索の待ち合わせと統合
+- `agent` の依頼の受け付け（答えを待つ依頼の記録）、あとから届く答えの配達、要約する会話の読み取り、Slack の AI アプリの画面での受け答え（要件 5・15）
 - 本人宛ての返事の届け方（本人にだけ見えるメッセージ → 本人への DM → 内容を含まない知らせ。要件 1.6〜1.19・3.10〜3.14。能力表の届き方の行と導入ドキュメントの説明を含む）
 - proxy 側の PostgreSQL スキーマ
 - 閉域向け推奨構成のドキュメント
@@ -41,6 +45,7 @@
 | 依存先 | 使ってよい層 | 制約 |
 |---|---|---|
 | `chat@=4.38.1`、`@chat-adapter/{slack,discord,teams}@=4.38.1`、`chat-adapter-mattermost@=1.1.3`、`@chat-adapter/state-pg@=4.38.1` | **`src/platform/**` のみ** | 完全固定。他の層からの import を lint で禁止する |
+| `@slack/web-api@^7.18.0` | **`src/platform/slack-conversation.ts` のみ** | `@chat-adapter/slack` と同じ範囲。Slack の会話の読み取りだけを、アダプタを通さずに呼ぶため（「ConversationReader」） |
 | `@growi/chat` | すべての層 | 契約型・署名・権限判定 |
 | `@prisma/client` 6.19.2 | `src/db/` と repository | apps/app と同じ版 |
 | `hono@^4.13.5` | `src/routes/` と `src/runtime/` | 依存ゼロ。Web 標準の `Request`/`Response` を扱う |
@@ -66,7 +71,7 @@ types → capabilities → db → platform → command → relation → growi �
 ### Revalidation Triggers
 
 - `@growi/chat` の契約が変わったとき
-- 対応するチャットサービスが増減したとき（能力表と要件 1.2 / 5.6 / 6.5 の対象が変わる）
+- 対応するチャットサービスが増減したとき（能力表と要件 1.2 / 1.20 / 5.15 / 6.5 の対象が変わる）
 - Chat SDK を更新したとき — **能力表を必ず突き合わせる**（docs が `protected` 拡張面を「まだ安定と見なしていない」と明記）
 - 能力表の「要確認」の行を実物で確かめたとき（`plainReply`）
 - Discord のアダプタを更新したとき — **`startGatewayListener` の約束を突き合わせる**: 聞き続ける処理の promise を `waitUntil` で渡す、
@@ -75,8 +80,16 @@ types → capabilities → db → platform → command → relation → growi �
 - Chat SDK かアダプタを更新したとき — **`postEphemeral`・`openDM`・`addReaction` の振る舞いも突き合わせる**。
   本人だけのメッセージは `ChannelImpl` を通さずアダプタを直接呼び、DM への切り替えも proxy が自分で行う（proxy の research.md の決定 P2）ので、SDK 側の変更に自動では追従しない。
   `private-reply-adapters.integ.ts` を流し、DM のチャンネル id の一致・DM の本文の先頭の形・同じリアクションの 2 回付けを確かめ直す
-- **`PrivateReplier` のインターフェース（`PrivateReplyOrigin`・`PrivateReplyOutcome`）を変えたとき** — `chat-integration-agent` が使う。
-  「スレッドの中で本人だけに見せる」ためにスレッドの根元を `PrivateReplyOrigin` に足すのは、この変更に当たる
+- **`PrivateReplier` のインターフェース（`PrivateReplyOrigin`・`PrivateReplyOptions`・`PrivateReplyOutcome`）を変えたとき** — ほかのコマンドに加えて、
+  `agent` の答えの配達（`AnswerFlow`）が使う。ほかのコマンド（聞き返しを含む）と答えの配達の両方を確かめ直す
+- **`PlatformEvent` の `mention` か `Invocation` のスレッドの根元の欄（`threadRootId`・`replyThreadRootId`）、または `textWithoutBotAddress` を変えたとき** —
+  答えの置き場所・会話の鍵・会話の読み取り元が変わる。ほかのコマンド（聞き返しを含む）も同じ文章から引数を取るので、合わせて確かめ直す
+- **Slack の `agentView` の既定値（`SLACK_AGENT_VIEW`）か、Slack のアダプタの版を変えたとき** — DM のスレッドの欄の入り方が変わりうる。
+  DM へ届け直す動き（`private-reply-adapters.integ.ts`）と DM での聞き返しを、`agentView` の有効・無効の両方で確かめ直す
+- **Mattermost のアダプタの版を変えたとき** — 場所の直近の発言の読み取りを `unsupported` にしている理由（アダプタが問い合わせの部分を URL のパスに入れる）が
+  直っているかを確かめる。`conversation-history.integ.ts` の固定の試験が、直ったときに落ちて知らせる
+- **`ANSWER_DELIVERY_RECLAIM_MS`（2 分）か、Slack の呼び出しの打ち切り（`SLACK_REQUEST_DEADLINE_MS`、10 秒）を変えたとき** —
+  「1 回の配達の最長が取り直しの時間より短い」関係（「AnswerFlow」）を計算し直す
 - **`PlatformFacade` の `postEphemeral`・`postDirect`・`addReaction` の約束を変えたとき** — 例外を投げない、`postEphemeral` は DM に切り替えない、
   同じリアクションが既に付いていれば成功、DM の結果に DM のチャンネルを返す、の 4 つに `PrivateReplier` が寄りかかっている
 - 能力表の `ephemeralMessage`・`directMessage` の値か、能力の名前を変えたとき — GROWI の管理画面（要件 1.3・1.17）と導入ドキュメントの説明が変わる
@@ -85,6 +98,7 @@ types → capabilities → db → platform → command → relation → growi �
 - Slack アプリのマニフェストの権限・設定（`im:write`、`features.app_home`）を変えたとき — 導入済みの workspace は導入し直すまで新しい権限を持たない
 - **Chat SDK の並行処理（`concurrency`）を既定の `drop` から変えるとき** — イベントの installation は、ハンドラが受けたイベントと同じ非同期の流れの中で Slack の bot トークンを読んで決める（「どの installation のイベントか」）。`queue`・`debounce`・`burst` では待たされたメッセージが前のイベントの流れの中で処理され、別のイベントの workspace に決まりうる（proxy の research.md の決定 P16）
 - **`ADAPTER_FACTORIES` の `workspaceOfEvent` を変えたとき、または Teams の installation を作る入口を足したとき** — DM と一覧に無いチャンネルでのコマンドがどの installation で動くかが変わる。`event-installation-adapters.integ.ts` を流す
+- **Gen 2 をリリースした後で、protocol の契約（口・本文の形・コマンドの語彙）を変えるとき** — この設計は、Gen 2 が未リリースであることを前提に、版の違う proxy と GROWI が混ざる組み合わせを扱わない。リリースした後の契約の変更では、片側だけを更新した組み合わせでの振る舞いを決める
 
 ---
 
@@ -113,6 +127,34 @@ types → capabilities → db → platform → command → relation → growi �
 | `linkPreview` | ○ | × | × | × | 要件 6.5 に従い「使えない」と示す（Slack の `link_shared` に相当するものが他に無い） |
 | `fetchMessages` | ○ | ○ | ○ | ○ | — |
 | `plainReply` | 要確認 | 要確認 | 要確認 | 要確認 | **呼びかけ付きの返信にする**（下記） |
+| `agent-answer-in-thread`（`agent` の答えをスレッドの中に出す） | 要確認 | × | 要確認 | 要確認 | — |
+| `agent-continue-conversation`（チャンネルでの答えのあと、bot と続けてやり取りできる場所がある） | ○ | × | × | ○ | — |
+| `conversation-summary`（会話の要約。読める範囲が限られるかを段階で示す） | △ | △ | 要確認 | △ | — |
+| `ephemeral-in-unreplied-thread`（返事の無いメッセージのスレッドに本人だけのメッセージを出す） | 要確認 | × | 要確認 | 要確認 | 本人だけのメッセージをスレッドの中ではなくチャンネルの階層に出す（proxy の research.md の「Slack のチャンネルでの答えの出し方」） |
+| `free-text-agent-in-direct`（Slack の AI アプリの画面の文章を、コマンドの名前なしで `agent` にする） | △ | × | × | × | — |
+
+**`agent` の 5 行**（要件 1.20・15.8・15.9・15.15）:
+
+- `agent-answer-in-thread` と `ephemeral-in-unreplied-thread` の `要確認` は、呼び出しはつないであるが、実際のクライアントでの見え方を実機で確かめていないという意味である
+- `agent-continue-conversation`: Slack は bot との DM（`SLACK_AGENT_VIEW` が有効ならその DM が AI アプリの画面になる）、Mattermost は bot との DM で続けられる。
+  Teams の 1 対 1 の会話には返信の階層が無く、Discord は DM からの依頼を断る（「どの installation のイベントか」）ので、どちらも ×
+- `conversation-summary` の △ は、1 回の読み取りの上限（「ConversationReader」の `CONVERSATION_SOURCES`）を超える会話を全部は読めないことを表す。
+  Mattermost はさらに、スレッドの外の依頼で場所の直近の発言を読めない（`unsupported`）。Teams は上限を実機で確かめるまで `要確認`
+- `free-text-agent-in-direct` の Slack の △ は、`SLACK_AGENT_VIEW` が既定で無効なためである。**能力の報告は静的で、有効にしても △ のまま。**
+  `EventSink` の振り分けはこの行を見ず、実際の `agentView` の設定で決める（「イベントの振り分け」）
+- **処理中の表示は能力表の行にしない。** 出せるかは `ADAPTER_FACTORIES` の `processingStatus(appConfig)` が単独で持つ（Slack で `agentView` が有効なときだけ。それ以外は `null` で何もしない）
+
+**続けられる場所の表**（`capabilities/platform-capabilities.ts` の `CONTINUE_PLACE`）は能力表とは別に持つ。場所の種類を名指しする必要があり、能力の段階では表せないためである。
+
+```typescript
+export type ContinuePlace = 'direct-message' | 'none';
+export const CONTINUE_PLACE: Readonly<Record<PlatformName, ContinuePlace>> = {
+  slack: 'direct-message', discord: 'none', teams: 'none', mattermost: 'direct-message',
+};
+```
+
+Slack は `agentView` の設定にかかわらず `'direct-message'` である（AI アプリの画面を有効にすると、bot との DM がそのまま AI アプリの画面になるため）。
+`agent-continue-conversation` の行と食い違わないことを試験で確かめる。
 
 **接続をどの単位で張るか**は能力ではなく別の軸なので、表とは別に持つ。
 
@@ -309,16 +351,36 @@ mention から直接 modal を開こうとして手がかりが無い。この�
 | `reply` | **受け取らない。** `plainReply` に依存しないと決めた（上記）ので、呼びかけ無しの返信は扱わない。`PlatformEvent` の型からも外す |
 | `link-posted` | `link-preview` として扱う（要件 6.1）。**コマンドの解釈を通さない** |
 
-`mention` の振り分け順序:
+`mention` の振り分け順序（チャンネルと、ふつうの DM）:
 
 1. まず `CommandInvocation.normalize` を試す
 2. コマンド名として解釈できなければ `ArgumentCollector.resume` に渡す
-3. `resume` が `not-mine` を返したら通常のメッセージとして扱う（何もしない）
+3. `resume` が `not-mine` を返したら通常のメッセージとして扱う（何もしない）。語彙に無い言葉（打てないコマンドの名前を含む）もここに落ちる
 
 **新しいコマンドが優先される。** 途中経過がある状態でコマンド名を打てば、古い途中経過は破棄される。
 ただし、聞き返しを DM に届けて答えの経路を DM に向けただけの行（元は別のチャンネルの依頼）は、DM で新しいコマンドを打っても破棄しない。
 
-`mention` は、DM の中で届いたか（`inDirectMessage`）と、依頼のメッセージの id（`messageId`）を運ぶ。
+**Slack の AI アプリの画面**（`orchestration/event-sink.ts` の `inAgentView`。イベントが DM で、サービスが `agentViewPlatforms` に含まれるとき）は、
+「GROWI の AI と話す欄」として振り分ける（要件 15.15）:
+
+1. その場所に、その利用者の聞き返しが残っていて、文章がその答えとして解釈できる → 聞き返しへの答えとして扱う（`ArgumentCollector.resume(event, { releaseUnanswered: true })`）。
+   GROWI の選択の番号は、前後の空白を除いた文章全体が数字だけのときだけ番号として読む（「1月の議事録を探して」は新しい依頼）。
+   答えとして解釈できない文章なら、聞き返しの記録を消し、「前の `x` コマンドの入力は取り消しました。」を本人に知らせて 2 へ進む
+   （この欄には、ほかに聞き返しから抜け出す手段が無い）
+2. それ以外 → 先頭の語にかかわらず、`agent` の依頼として始める（`CommandInvocation.agentRequest`。`argsText` は呼びかけを外した文章の全体。
+   「search for …」と書いても `search` にはしない）
+
+- AI アプリの画面では、`agent` 以外のコマンド（`link` や運用者のコマンドを含む）は始まらない。紐付けが無いときの返事には紐付けの URL が入るので、`link` が使えなくても困らない
+- `agentViewPlatforms` は `platform/index.ts` の `agentViewPlatforms(appConfig)`（`ADAPTER_FACTORIES` の `agentView?` を読む。宣言を持つのは Slack だけで、`appConfig.slack?.agentView === true` のとき）を
+  `runtime/dependencies.ts` が `EventSink` に渡す。**省略できる依存で、省略すると「どのサービスにも AI アプリの画面は無い」になる。**
+  渡し忘れても試験が落ちずに機能が黙って止まるので、`runtime/dependencies.spec.ts` が配線を確かめる
+- 既知の制限: 期限の切れた聞き返しは知らせなしで `agent` の依頼になる。引数の聞き返し（`awaiting` がある行）にはどんな文章も答えとして受け付ける
+  （チャンネルの `create-page` の本文の聞き返しが DM に回された後は、次の発言がページの本文になる）。URL を貼ってもリンクの展開ではなく `agent` の依頼になる
+  （DM の発言はいつも `mention` として届く）。`agent` の文章が空のときの聞き返しの文面は、AI アプリの画面に合っていない。
+  `slash-command` のイベントには DM かどうかの印が無いので、AI アプリの画面で打たれても振り分けは変わらない
+
+`mention` は、DM の中で届いたか（`inDirectMessage`）、依頼のメッセージの id（`messageId`）、スレッドの 2 つの根元（`threadRootId`・`replyThreadRootId`）、
+bot 自身への呼びかけだけを外した文章（`textWithoutBotAddress`）を運ぶ（「EventMapping — スレッドの根元と、呼びかけを外した文章」）。
 Chat SDK は DM のメッセージを mention として届けるので、DM で打たれた答えもここを通る。
 
 #### どの installation のイベントか（proxy の research.md の決定 P16）
@@ -343,7 +405,7 @@ Chat SDK は DM のメッセージを mention として届けるので、DM で�
 - `no-workspace`（Discord の DM）: 「Discord では DM から bot に呼びかけることはできません。bot を追加したチャンネルで呼びかけてください。」（`orchestration/no-workspace-wording.ts`。`CommandFlow` と `AdminFlow` が同じ文を使う）。`AdminFlow` は権限を読む前にこれを返す（権限は installation を通して読むので、先に読むと「proxy の設定の問題」と誤って案内する）。リンクの展開は何も言わない（要件 6.4）
 - それ以外（イベントの workspace に installation が無く、一覧にも無い）: 今までどおり「このチャットの workspace がまだ登録されていません。」
 
-**DM で installation が決まったあと**: DM でも、チャンネル単位の権限の判定（`@growi/chat` の `judge`。proxy の `judgeEach` と GROWI の `checkChannelPermission` が同じ関数を使う）にそのまま届く。読み取りのコマンドは既定で許される。書き込みのコマンドは、権限の行が無ければ `no-settings` で断られるが、関係の権限が `'all'`（管理画面の「すべてのチャンネル」）なら DM からも許される（`create-page` など）。このときも GROWI では紐付けた利用者として動き、他の workspace の GROWI には届かない。**「すべてのチャンネル」には DM を含める**（利用者が決めた）。Discord の DM の扱いは未決で、`chat-integration-agent` が要件 11 に DM の扱いを足すときに決める。リンクの展開も DM で動く（出る中身はチャンネルに貼ったときと同じで、要件 6 のとおり GROWI が決める。下記「CommandFlow.previewLinks — URL の展開の表示」）
+**DM で installation が決まったあと**: DM でも、チャンネル単位の権限の判定（`@growi/chat` の `judge`。proxy の `judgeEach` と GROWI の `checkChannelPermission` が同じ関数を使う）にそのまま届く。読み取りのコマンドは既定で許される。書き込みのコマンドは、権限の行が無ければ `no-settings` で断られるが、関係の権限が `'all'`（管理画面の「すべてのチャンネル」）なら DM からも許される（`create-page` など）。このときも GROWI では紐付けた利用者として動き、他の workspace の GROWI には届かない。**「すべてのチャンネル」には DM を含める**（利用者が決めた）。ただし `directMessagePolicy` が `'separate-flag'` のコマンド（`agent`）は、DM ではチャンネルの設定を見ず、`allowedInDirectMessage` が真のときだけ許される（要件 11.7。`'all'` でも欄が偽なら断る。protocol の design.md の ChannelPermission）。Discord の DM は installation が `no-workspace` に決まるので、どのコマンドも上の文で断る。リンクの展開も DM で動く（出る中身はチャンネルに貼ったときと同じで、要件 6 のとおり GROWI が決める。下記「CommandFlow.previewLinks — URL の展開の表示」）
 
 #### 聞き返しの届け方と、DM での答え（要件 1.14・1.16）
 
@@ -358,11 +420,8 @@ Chat SDK は DM のメッセージを mention として届けるので、DM で�
 2. `resume` の `findInFlight(platform, チャンネル, 本人)` は、まず行のチャンネルで探し、見つからなければ `answer_channel_id` で探す（元のチャンネルの行が優先）
 3. 答えを受け付けたあとは、保存した invocation（元のチャンネル）で続ける。installation は、保存した invocation が持つ、依頼のイベントが名指しした installation で引き、無ければ元のチャンネルで引く（上の「どの installation のイベントか」）
 
-**答えの本文から呼びかけを外す規則**（`command/invocation.ts` の `stripAddressToken`。`CommandInvocation.normalize` も同じ規則）:
-
-- チャンネルでは、先頭の語をいつも呼びかけとして落とす
-- DM では、先頭の語が bot への呼びかけの形（`@語` か `<@…>`）のときだけ落とす。command 層には bot 自身の名前や id が届かないので、名前ではなく形で判定する
-  （各サービスの実際の形と、この規則の弱点は proxy の research.md の決定 P8）
+**答えの本文は `textWithoutBotAddress` から取る。** bot 自身への呼びかけは platform 層が外してから渡すので（「EventMapping — スレッドの根元と、呼びかけを外した文章」）、
+`CommandInvocation.normalize` も聞き返しへの答えも、チャンネルと DM で同じ文章をそのまま読む。command 層は呼びかけの形を推測しない
 
 ---
 
@@ -372,13 +431,13 @@ Chat SDK は DM のメッセージを mention として届けるので、DM で�
 apps/chat-integration-proxy/
 ├── prisma/
 │   ├── schema.prisma
-│   └── migrations/            # pending_collection の answer_channel_id と索引の migration を含む
+│   └── migrations/            # pending_collection の answer_channel_id と索引、pending_agent_request、channel_permission の allowed_in_direct_message の migration を含む
 ├── src/
 │   ├── types/
-│   │   ├── index.ts               # InteractionRef / TimeRange / ModalForm / FieldSpec
+│   │   ├── index.ts               # InteractionRef / ModalForm / FieldSpec
 │   │   ├── relation.ts            # Relation（db が返す型。上の層順の理由でここに置く）
-│   │   ├── invocation.ts          # Invocation（同上。sourceMessageId は保存済みの行に無いことがあるので省略可）
-│   │   ├── outbound-message.ts    # OutboundMessage / HistoryMessage / HistoryOutcome、本人だけのメッセージ・DM・リアクションの結果の型（SDK 型を含まない）
+│   │   ├── invocation.ts          # Invocation（同上。sourceMessageId・スレッドの根元・isDirectMessage は保存済みの行に無いことがあるので省略可）
+│   │   ├── outbound-message.ts    # OutboundMessage / HistoryMessage、本人だけのメッセージ・DM・リアクションの結果の型（SDK 型を含まない）
 │   │   ├── distributed-lock.ts    # DistributedLock（SDK 型を含まない）
 │   │   └── platform-event.ts      # PlatformEvent / PlatformAppConfig / InstallationCredentials
 │   ├── capabilities/
@@ -398,21 +457,26 @@ apps/chat-integration-proxy/
 │   │       ├── channel-permission-repository.ts
 │   │       ├── pairing-order-repository.ts
 │   │       ├── pending-collection-repository.ts
+│   │       ├── pending-agent-request-repository.ts  # 答えを待つ `agent` の依頼の記録（宛先と配達の状態）
 │   │       ├── processed-notification-repository.ts # 宛先ごとの通知の記録
 │   │       └── request-nonce-repository.ts
 │   ├── platform/                  # Chat SDK に触れてよい唯一の層
 │   │   ├── index.ts
 │   │   ├── bot-factory.ts
-│   │   ├── adapter-set.ts         # 接続情報を受け取ってアダプタと state を組み立てる
+│   │   ├── adapter-set.ts         # 接続情報を受け取ってアダプタと state を組み立てる。agentView・処理中の表示・Slack の呼び出しの打ち切り
 │   │   ├── connection-manager.ts  # 常時接続の生涯
 │   │   ├── listener-loop.ts       # 期間を区切って聞くサービス（Discord の Gateway）を開き直し続ける
 │   │   ├── installation-provider.ts
 │   │   ├── installation-store.ts  # installation を作る・消す
 │   │   ├── event-mapping.ts       # SDK のイベント → PlatformEvent（SDK 型はここで止まる）
+│   │   ├── thread-roots.ts        # スレッドの 2 つの根元の読み方（サービスごとの宣言）
+│   │   ├── bot-address.ts         # bot 自身への呼びかけの外し方（サービスごとの宣言）
 │   │   ├── event-installation.ts  # イベントがどの installation のものか（コマンドと bot の追加で共通の規則）
-│   │   ├── outbound.ts            # 投稿・本人だけのメッセージ・DM・リアクション・差し替え・URL の展開
+│   │   ├── outbound.ts            # 投稿・本人だけのメッセージ・DM・リアクション・差し替え・URL の展開・スレッドの中への投稿
 │   │   ├── prompt.ts              # modal の開閉
-│   │   ├── history.ts
+│   │   ├── conversation-history.ts # 会話の読み取り（スレッドか、場所の直近）。サービスごとの上限の表 CONVERSATION_SOURCES
+│   │   ├── slack-conversation.ts  # Slack の会話の読み取り（@slack/web-api。頻度の制限をやり直さずに返す）
+│   │   ├── answer-delivery-window.ts # 答えの配達の取り直しの時間と、Slack の呼び出しの打ち切り
 │   │   ├── channels.ts            # listChannels（周期で取り直して保存）
 │   │   ├── actor-roles.ts         # observeActorRoles（要件9.1・チャット起点の運用者判定）
 │   │   ├── private-reply-adapters.integ.ts # 本物の 4 アダプタで DM・リアクション・DM の本文の形を確かめる（Chat SDK を import できるのはこの層だけなので testing/ ではなくここに置く）
@@ -439,8 +503,14 @@ apps/chat-integration-proxy/
 │   │   └── search-fusion.ts
 │   ├── orchestration/             # ★ イベントを受けて各層を順に呼ぶ
 │   │   ├── index.ts
-│   │   ├── event-sink.ts          # PlatformEventSink の実装
-│   │   ├── command-flow.ts        # 権限 → GROWI 選択 → 引数収集 → 送信 → 投稿
+│   │   ├── event-sink.ts          # PlatformEventSink の実装（Slack の AI アプリの画面の振り分けを含む）
+│   │   ├── command-flow.ts        # 権限 → GROWI 選択 → 引数収集 → 送信 → 投稿。`agent` は agent-flow へ渡す
+│   │   ├── growi-reply-wording.ts # GROWI の応答を本人への文面にする（command-flow と agent-flow が共有）
+│   │   ├── agent-flow.ts          # `agent` の受け付け（依頼の記録 → 受け付けの表示 → GROWI へ送る）
+│   │   ├── conversation-key.ts    # 会話の鍵（conversationKey）の組み立て
+│   │   ├── answer-flow.ts         # あとから届く答えの配達と、会話の求めへの応答
+│   │   ├── agent-answer-message.ts # 答えを投稿の文面にする純粋関数
+│   │   ├── conversation-result.ts # 読んだ会話を protocol の ConversationResult にする純粋関数
 │   │   └── inbound-flow.ts        # GROWI からの通知・設定・鍵
 │   ├── routes/                    # Hono
 │   │   ├── index.ts               # この層の公開窓口
@@ -448,6 +518,7 @@ apps/chat-integration-proxy/
 │   │   ├── install-routes.ts      # OAuth の折り返し（Slack / Discord）。**installation を作る唯一の HTTP 経路**
 │   │   ├── webhook-routes.ts      # Teams の受け口ほか
 │   │   ├── growi-routes.ts        # 通知・設定・能力・鍵・ペアリング
+│   │   ├── agent-inbound-routes.ts # `command-answer`・`conversation` の受け口
 │   │   └── health-routes.ts
 │   └── runtime/
 │       ├── index.ts               # この層の公開窓口
@@ -459,9 +530,9 @@ apps/chat-integration-proxy/
 │       └── sweeper.ts             # 期限切れの掃除。**`DistributedLock` を引数で受け取る**（facade 全体は受け取らない）
 ├── docs/                          # ★ 要件 1.5。部品は文書を書かないので、置き場所をここで決める
 │   ├── closed-network-deployment.md
-│   ├── setup-slack.md             # アプリ作成・Socket Mode 有効化・appToken の取り方
+│   ├── setup-slack.md             # アプリ作成・Socket Mode 有効化・appToken の取り方。AI アプリの画面に要る設定・権限・イベントと、有効にしたときの DM の変化（要件 1.21）
 │   ├── setup-discord.md           # アプリ作成・bot トークン・Gateway intents
-│   ├── setup-teams.md             # **Azure Bot の登録。4 つで最も重い**
+│   ├── setup-teams.md             # **Azure Bot の登録。4 つで最も重い**。1 対 1 の会話に要る導入の範囲（要件 1.22。実機で未確認と明記）
 │   ├── setup-mattermost.md        # bot アカウント作成・接続先 URL の設定
 │   └── rate-limit-notes.md        # GROWI の全体レート制限との関係（下記）
 ├── turbo.json                     # build / dev / lint / test。@growi/chat#build に依存
@@ -474,27 +545,34 @@ apps/chat-integration-proxy/
 
 | Component | File | Intent | Req Coverage |
 |---|---|---|---|
-| `PlatformCapabilities` | `capabilities/platform-capabilities.ts` | 能力差を 1 か所のデータで持つ | 1.2, 1.17, 5.1, 5.6, 6.5, 13.2 |
-| `PlatformFacade` | `platform/index.ts` ほか | Chat SDK に触れる唯一の層 | 1.1, 1.4, 1.7–1.10, 2.4, 5.4, 6.1 |
+| `PlatformCapabilities` | `capabilities/platform-capabilities.ts` | 能力差を 1 か所のデータで持つ | 1.2, 1.17, 1.20, 5.15, 5.16, 6.5, 13.2, 15.9 |
+| `PlatformFacade` | `platform/index.ts` ほか | Chat SDK に触れる唯一の層 | 1.1, 1.4, 1.7–1.10, 2.4, 6.1, 15.8, 15.16 |
+| `EventMapping` | `platform/event-mapping.ts`・`thread-roots.ts`・`bot-address.ts` | スレッドの根元と、bot への呼びかけを外した文章をイベントに載せる | 15.8, 15.14, 15.17 |
+| `ConversationReader` | `platform/conversation-history.ts`・`slack-conversation.ts` | 依頼のあったスレッドか、場所の直近の発言を読む | 5.7, 5.13, 5.15–5.17 |
+| `PendingAgentRequestRepository` | `db/repositories/pending-agent-request-repository.ts` | 答えを待つ `agent` の依頼の宛先と配達の状態を持つ | 15.7, 15.11 |
 | `ConnectionManager` | `platform/connection-manager.ts` | 常時接続の生涯 | 1.1, 1.4, 13.2 |
 | `ChannelDirectory` | `platform/channels.ts` | installation のチャンネル一覧を周期で取り直して保存 | 2.2, 2.4, 11.1 |
 | `InstallationProvider` | `platform/installation-provider.ts` | workspace ごとの資格情報を解決 | 1.1, 8.1 |
 | `InstallationStore` | `platform/installation-store.ts` | **installation を作る・消す。** OAuth の折り返しと、Mattermost の設定ファイルから呼ぶ | 1.1, 8.1 |
 | `CommandInvocation` | `command/invocation.ts` | mention / slash を 1 つの内部表現へ | 1.2, 1.16, 3.1, 4.1, 14.1 |
-| `ArgumentCollector` | `command/argument-collector.ts` | 値を集め、途中経過を保存して再開 | 1.2, 1.14, 1.16, 4.1, 5.2, 8.2, 11.5 |
+| `ArgumentCollector` | `command/argument-collector.ts` | 値を集め、途中経過を保存して再開 | 1.2, 1.14, 1.16, 4.1, 8.2, 11.5 |
 | **`PrivateReplier`** | `command/private-reply.ts` | **本人宛ての返事の届け方を決める唯一の場所**（本人だけのメッセージ → DM → 内容を含まない知らせ） | 1.6–1.15, 3.12, 3.13 |
-| `CommandSet` | `command/command-set.ts` | **利用者向けコマンドの宣言。** 名前・集める値・対象の決まり方を 1 か所のデータで持つ | 3.1, 4.1, 5.1, 7.3, 14.1 |
+| `CommandSet` | `command/command-set.ts` | **利用者向けコマンドの宣言。** 名前・集める値・対象の決まり方を 1 か所のデータで持つ | 3.1, 4.1, 7.3, 14.1, 15.1, 15.13 |
 | `AdminCommandSet` | `command/admin-command-set.ts` | 運用者の入り口（**文字列の解釈と結果の組み立てだけ**） | 3.8, 9.1, 9.7, 10.5, 13.4 |
 | `RelationKeyService` | `relation/relation-key-service.ts` | **proxy 自身の鍵を作り、保管し、GROWI へ配る** | 9.5, 9.6, 10.5, 10.6 |
 | `GrowiSelector` | `relation/growi-selection.ts` | どの GROWI に対して実行するか | 6.4, 8.1–8.4, 8.6 |
 | `PairingService` | `relation/pairing-service.ts` | ペアリングの proxy 側 | 9.1–9.7 |
 | `FanOutCollector` | `growi/fan-out-collector.ts` | 複数 GROWI への配信と待ち合わせ | 3.1, 3.4, 3.5, 14.5 |
 | `SearchFusion` | `growi/search-fusion.ts` | 重みつきの式で 1 本に統合 | 3.2, 3.3, 3.8 |
-| `GrowiClient` | `growi/growi-client.ts` | 署名つきで GROWI を呼ぶ（`GrowiUriResolver` を通す）。**受け取った応答は必ず検査関数を通す**（`parseCommandResponse` ほか。応答に署名は付かないので形の確かめが唯一の受け入れ条件） | 3.1, 4.2, 5.2, 7.3, 9.2, 10.1, 10.5, 14.2 |
-| `EventSink` | `orchestration/event-sink.ts` | イベントを受けて各層を呼ぶ | 1.1, 1.2, 3.1, 4.1, 6.1, 14.1 |
+| `GrowiClient` | `growi/growi-client.ts` | 署名つきで GROWI を呼ぶ（`GrowiUriResolver` を通す）。**受け取った応答は必ず検査関数を通す**（`parseCommandResponse` ほか。応答に署名は付かないので形の確かめが唯一の受け入れ条件） | 3.1, 4.2, 7.3, 9.2, 10.1, 10.5, 14.2, 15.1 |
+| `EventSink` | `orchestration/event-sink.ts` | イベントを受けて各層を呼ぶ | 1.1, 1.2, 3.1, 4.1, 6.1, 14.1, 15.15 |
+| `AgentFlow` | `orchestration/agent-flow.ts` | `agent` の依頼を記録してから GROWI へ送り、すぐ返る応答を扱う | 15.1, 15.3–15.5, 15.12, 15.13, 15.16 |
+| `AnswerFlow` | `orchestration/answer-flow.ts` | あとから届く答えを本人に届け、会話の求めに応える | 5.7, 5.14, 15.7, 15.8, 15.11 |
+| `AgentAnswerMessage` | `orchestration/agent-answer-message.ts` | 答えを投稿の文面にする純粋関数 | 5.11–5.17, 15.9, 15.10 |
 | `CommandFlow` / `AdminFlow` | `orchestration/command-flow.ts`・`admin-flow.ts` | コマンドを順に実行する。本人宛ての返事は `PrivateReplier` で、チャンネル向けの返事は `post` で出す | 1.14, 3.10–3.14, 6.13 ほか |
 | **`SignatureGuard`** | `routes/signature-guard.ts` | **届くリクエストの署名を検証する。この proxy の一番外側の守り** | **10.1, 10.2, 10.3, 10.4** |
-| `InboundFlow` | `orchestration/inbound-flow.ts` | GROWI からの通知・設定・鍵の追加と失効 | 2.1–2.6, **10.5**, **10.7**, 11.4 |
+| `InboundFlow` | `orchestration/inbound-flow.ts` | GROWI からの通知・設定・鍵の追加と失効 | 2.1–2.6, **10.5**, **10.7**, 11.4, 11.7 |
+| `AgentInboundRoutes` | `routes/agent-inbound-routes.ts` | 署名を通った `command-answer`・`conversation` を検査関数に通して `AnswerFlow` へ渡す | 5.7, 15.7, 15.19 |
 
 ### CommandSet — 利用者が打てるコマンドの宣言
 
@@ -505,12 +583,16 @@ apps/chat-integration-proxy/
 |---|---|---|---|---|
 | `search <語>` | `keyword`（必須・自由入力） | `CommandRequest`（`search`）。**`limit` は proxy が決める（既定 10）** — 利用者には聞かない | 許可している全 GROWI | `search` |
 | `create-page` | `path`（必須）, `body`（必須・複数行） | `CommandRequest`（`create-page`） | 1 つに定まる | `create-page` |
-| `keep` | `range`（必須・`TimeRange`）, `path`（必須） | `CommandRequest`（`keep`） | 1 つに定まる | `keep` |
+| `agent <依頼>` | `text`（必須・複数行） | `CommandRequest`（`agent`）。**`conversationKey` は proxy が作る**（`orchestration/conversation-key.ts`）。送る前の記録と受け付けは `AgentFlow` が受け持つ | 1 つに定まる | `agent` |
 | `help` | なし | `CommandRequest`（`help`） | 許可している全 GROWI | `help` |
 | `link` | なし | **`AccountLinkStartRequest`** | **紐づく全 GROWI から選ばせる**（下記） | **判定しない**（下記） |
 | （URL の投稿） | — | `CommandRequest`（`link-preview`） | URL の一致で決まる | `link-preview` |
 
-**`title` は集めない。** `CommandRequest` の `create-page` と `keep` は `title` を運ばないので、
+**`agent` はメンションから始める。** スラッシュコマンドからの `agent` は、依頼のメッセージの id も返信先の根元も無く会話の鍵を作れないので、
+「`agent` は今使えません。」と返す（能力表の `slashCommand` は全サービス ×）。この宣言に無い言葉は打てないので、語彙に無い名前を打っても
+「イベントの振り分け」の 3 に落ちて何も返さない（スラッシュコマンドでは「`<語>` というコマンドはありません。」と返す）。
+
+**`title` は集めない。** `CommandRequest` の `create-page` は `title` を運ばないので、
 集めても捨てることになる。ページの題は本文の先頭の見出しかパスの末尾から決まる、という GROWI の
 既定の振る舞いに任せる。**題を別に指定できるようにするなら、先に契約（protocol spec）へ足す。**
 
@@ -520,15 +602,14 @@ export interface FieldSpec {
   readonly name: string;
   readonly label: string;
   readonly required: boolean;
-  readonly kind: 'text' | 'multiline' | 'path' | 'time-range';
+  readonly kind: 'text' | 'multiline' | 'path';
   readonly maxLength?: number;
 }
 ```
 
 **`FieldSpec` 1 つは、modal の入力欄 1 つになる**（欄の名前は `FieldSpec.name`、
-`modal-submit` の `values` の鍵もこれ）。`time-range` も 1 欄で、範囲は 1 つの文字列として書いてもらう —
-聞き返しの経路は 1 つの問いに 1 つの答えしか作れないので、modal だけ 2 欄（開始日・終了日）にすると
-両方の経路で `values` の形が変わり、`ArgumentCollector` がどちらから来たかを知る必要が出てしまう。
+`modal-submit` の `values` の鍵もこれ）。聞き返しの経路は 1 つの問いに 1 つの答えしか作れないので、
+1 つの値を modal で複数の欄に分けない — 分けると両方の経路で `values` の形が変わり、`ArgumentCollector` がどちらから来たかを知る必要が出てしまう。
 
 **`link` だけ送るものが違う。** 紐付けの開始は `CommandRequest` ではなく `AccountLinkStartRequest` という
 別の契約なので、**`COMMAND_NAMES` には足さない**。共有する契約を広げずに済み、
@@ -752,8 +833,9 @@ export interface InstallationStore {
 
 /** platform 層が外へ渡すイベント。**Chat SDK の型を含めない** */
 export type PlatformEvent = (
-  /** `inDirectMessage`: bot との 1 対 1 の会話の中か（非公開チャンネルでも真になる `channel.isPrivate` とは別）。`messageId`: 依頼のメッセージ自身の id */
-  | { readonly kind: 'mention';       readonly platform: PlatformName; readonly channel: ChannelRef; readonly actor: ChatAccountRef; readonly text: string; readonly inDirectMessage: boolean; readonly messageId: string; readonly interaction: InteractionRef | null }
+  /** `inDirectMessage`: bot との 1 対 1 の会話の中か（非公開チャンネルでも真になる `channel.isPrivate` とは別）。`messageId`: 依頼のメッセージ自身の id。
+   *  `textWithoutBotAddress`・`threadRootId`・`replyThreadRootId`: 下の「EventMapping — スレッドの根元と、呼びかけを外した文章」 */
+  | { readonly kind: 'mention';       readonly platform: PlatformName; readonly channel: ChannelRef; readonly actor: ChatAccountRef; readonly text: string; readonly textWithoutBotAddress: string; readonly inDirectMessage: boolean; readonly messageId: string; readonly threadRootId: string | null; readonly replyThreadRootId: string | null; readonly interaction: InteractionRef | null }
   | { readonly kind: 'slash-command'; readonly platform: PlatformName; readonly channel: ChannelRef; readonly actor: ChatAccountRef; readonly command: string; readonly text: string; readonly interaction: InteractionRef | null }
   | { readonly kind: 'modal-submit';  readonly platform: PlatformName; readonly channel: ChannelRef; readonly actor: ChatAccountRef; readonly correlationId: string; readonly values: Readonly<Record<string, string>> }
   | { readonly kind: 'action';        readonly platform: PlatformName; readonly channel: ChannelRef; readonly actor: ChatAccountRef; readonly correlationId: string; readonly actionId: string; readonly value: string | null; readonly interaction: InteractionRef | null }
@@ -818,11 +900,7 @@ export type OutboundMessage =
       readonly correlationId: string;
       readonly options: ReadonlyArray<{ readonly id: string; readonly label: string }> };
 
-export type HistoryOutcome =
-  | { readonly ok: true; readonly messages: ReadonlyArray<HistoryMessage> }
-  | { readonly ok: false; readonly reason: 'not-in-channel' | 'not-permitted' | 'unsupported'; readonly remedy: string };
-
-/** `fetchMessages` が返す 1 発言。`KeepMessage`（protocol）へ変換して GROWI へ送る */
+/** 会話の読み取り（`fetchConversation`）が返す 1 発言。`ConversationMessage`（protocol）へ変換して GROWI へ渡す */
 export interface HistoryMessage {
   readonly postedAt: string;
   readonly author: ChatAccountRef;
@@ -844,7 +922,16 @@ export interface PlatformFacade {
     /** `installationId` は他の呼び出しと同じ。`requestMessageId` は依頼のメッセージの id で、Slack だけが使う
      *  （依頼と同じ秒に出して返事が依頼より上に並ぶのを避けるため、次の秒まで待つ。決定 P12）。
      *  Slack の ts の形（`^\d+\.\d+$`）でなければ待たない */
-    scope?: { readonly installationId?: string; readonly requestMessageId?: string | null }): Promise<EphemeralPostOutcome>;
+    /** `threadRootId` を渡すと、チャンネルの階層ではなくそのスレッドの中に出す（`agent` の答え。要件 15.8） */
+    scope?: { readonly installationId?: string; readonly requestMessageId?: string | null; readonly threadRootId?: string | null }): Promise<EphemeralPostOutcome>;
+  /** `threadRootId` を根元とするスレッドに、スレッドの全員に見える投稿をする。イベントの処理の外から呼ぶので installation は必須。
+   *  DM の `agent` の答えに使う（DM は本人しか読めない） */
+  postInThread(target: ChannelRef, threadRootId: string, message: OutboundMessage,
+    scope: { readonly installationId: string }): Promise<PostOutcome>;
+  /** `threadRootId` のスレッドの依頼を処理中であることを示す（要件 15.16）。表示の手段が無いサービス・運用者が無効にしたとき・
+   *  サービスが拒んだときは何もしない。イベントの処理の外から呼ぶので installation は必須 */
+  setProcessingStatus(target: ChannelRef, threadRootId: string,
+    scope: { readonly installationId: string }): Promise<void>;
   /** 本人との 1 対 1 の会話を開き（既にあれば使い）、そこに投稿する。`near` は依頼が来たチャンネルで、
    *  `postEphemeral` の `target` と同じく、サービスと接続（`scope` があればその installation）を選ぶのに使う */
   postDirect(near: ChannelRef, user: ChatAccountRef, message: OutboundMessage,
@@ -860,7 +947,9 @@ export interface PlatformFacade {
   listChannels(installationId: string): Promise<ChannelInventory>;
   /** 要件 6.1 */
   attachPreview(target: MessageRef, preview: OutboundMessage): Promise<PostOutcome>;
-  fetchHistory(target: ChannelRef, range: TimeRange): Promise<HistoryOutcome>;
+  /** 会話の読み取り（「ConversationReader」）。イベントの処理の外から呼ぶので installation は必須 */
+  fetchConversation(target: ChannelRef, range: ConversationReadRange,
+    scope: { readonly installationId: string }): Promise<ConversationOutcome>;
   /** 先に受け付けを返した後、その投稿を差し替える。
    *  Slack は 3 秒、Discord は一次応答に 3 秒の期限があるため、ヘルプはこの経路を通る
    *  （検索は本人宛てなので使わない。「FanOutCollector」の段取り） */
@@ -910,7 +999,7 @@ Bot Framework の利用者 ID しか運ばず、Graph が所属を引くため�
   コマンド全体を投げ出す理由にはならない）
 - Postconditions: `post` は例外を投げず、必ず `PostOutcome` を返す（要件 1.4 / 2.4）
 - Invariants: **platform 層の出入口に Chat SDK の型を含めない。** 出入口は `PlatformAppConfig` / `InstallationCredentials` /
-  `PlatformEvent` / `OutboundMessage` / `HistoryOutcome` / `HistoryMessage` / `DistributedLock` の 7 つと、各操作の結果の型（`PostOutcome`・`EphemeralPostOutcome`・`DirectPostOutcome`・`ReactionOutcome`）。これらがどれも proxy 自身の型だけで書けることが、
+  `PlatformEvent` / `OutboundMessage` / `HistoryMessage` / `DistributedLock` の 6 つと、各操作の引数と結果の型（`PostOutcome`・`EphemeralPostOutcome`・`DirectPostOutcome`・`ReactionOutcome`・`ConversationReadRange`・`ConversationOutcome`）。これらがどれも proxy 自身の型だけで書けることが、
   lint（`chat` / `@chat-adapter/*` の import を `platform/**` 以外で禁止）を**例外なしに**書ける条件
 
 **一覧の描き方**（`platform/outbound.ts` の `toPostable`）:
@@ -935,6 +1024,71 @@ Bot Framework の利用者 ID しか運ばず、Graph が所属を引くため�
   返す `channel` は、利用者がその DM に書いたときのイベントと同じ形で作る（`event-mapping.ts` の `directMessageChannelRef`）。4 サービスとも一致することを結合試験で確かめた。id を読めないときは「届かなかった」とする。Slack は `im:write` が無いと会話を開けない
 - `addReaction`: アダプタの `addReaction` を `channelThreadId` で作ったスレッドの id で呼ぶ。同じリアクションが既に付いている（Slack の `already_reacted`）ときは成功を返す。どのサービスの応答を「既に付いている」と読むかは、表（`ALREADY_REACTED_ROWS`）の行で持つ
 - 3 つとも例外を投げない
+
+**`agent` のための Slack のアダプタの設定**（`platform/adapter-set.ts` の `ADAPTER_FACTORIES.slack`）:
+
+- `appConfig.slack.agentView` が真のとき（環境変数 `SLACK_AGENT_VIEW` が `true` か `1`。既定は無効）だけ、アダプタに `agentView: true` を渡す。
+  `docs/setup-slack.md` に、AI アプリの画面に要る設定・権限（`assistant:write`）・イベントと、有効にしたときの DM の変化を書く（要件 1.21）
+- 処理中の表示は、`agentView` が有効なときだけ `processingStatus(appConfig)` が文言「考えています…」で出す。それ以外のサービスと設定では `null` で、`setProcessingStatus` は何もしない
+- **Slack の API の呼び出しは、1 回ごとに 10 秒（`SLACK_REQUEST_DEADLINE_MS`）で打ち切り、やり直さず、429 でも待たずにすぐ失敗にする。**
+  `requestInterceptor` で `AbortSignal.timeout` を付ける（`WebClient` の `timeout` は通信が止まっている時間しか測らないので使わない）。
+  この上限はアダプタのすべての Slack の呼び出し（イベントへの返事や通知を含む）にかかる。答えの配達の最長を取り直しの時間より短くするためである（「AnswerFlow」）
+
+### EventMapping — スレッドの根元と、呼びかけを外した文章
+
+`platform/event-mapping.ts` が `mention` のイベントに載せる。どちらもサービスごとの読み方を宣言の表に持ち、規則は 4 サービスで同じである。
+
+**スレッドの根元は 2 つの欄に分ける**（`platform/thread-roots.ts` の `THREAD_ROOT_READINGS`）。1 つの欄に「答えを置く場所」と
+「利用者が実際にスレッドの中で書いたか」を兼ねさせると、答えの置き場所のための決まりが会話の読み取りに効いてしまうためである。
+
+| 欄 | 値 | 使う場所 |
+|---|---|---|
+| `threadRootId` | 依頼がスレッドの中の発言なら、そのスレッドの根元。スレッドの外の発言なら `null`（DM でも同じ） | 会話の読み取り（`ConversationReader`） |
+| `replyThreadRootId` | スレッドの中の発言なら `threadRootId` と同じ。チャンネルのスレッドの外の発言なら `null`。DM のスレッドの外の発言は、`agentView` の有無にかかわらず、その発言そのもの（Slack の DM は、`agentView` が無効だと先頭の発言のスレッドの欄が空になるため）。DM に返信の階層の無いサービス（Teams）と、DM でスレッドを作れない Discord では `null` | 答えを置く場所、会話の鍵 |
+
+- **会話の鍵**（`orchestration/conversation-key.ts` の `conversationKeyOf`）は `<サービス名>:<ネイティブのチャンネル ID>:<replyThreadRootId、無ければ依頼の発言の id>`。
+  `threadRootId` は使わず、利用者の区別も入れない（GROWI が連携・利用者・鍵から会話の id を計算する）。DM の答えは依頼のスレッドの中に置かれ、
+  利用者がそのスレッドで返信すると根元が依頼の発言の id になって、1 本の会話になる（要件 15.14）
+- `Invocation` には `threadRootId`・`replyThreadRootId`・`isDirectMessage` を、どれも省略できる欄として写す（`pending_collection` の JSON に残るため）。
+  `PrivateReplyOrigin` も 2 つの根元と場所の種類（`place: 'channel' | 'direct'`）を、省略できる欄として持つ（省略は根元なし・チャンネル）
+
+**bot への呼びかけは、アダプタが知っている bot 自身の id・名前と突き合わせて外す**（`platform/bot-address.ts`。要件 15.17）。
+`textWithoutBotAddress` は bot 自身への呼びかけだけを外した文章で、ほかの利用者への言及は、文章の先頭にあるものも打たれたとおりに残る。
+各サービスが `Message.text` に入れる bot の形と名前の比べ方（大文字小文字の扱い、名前の続きとみなす文字）はサービスごとに違うので、宣言の表に持つ。
+ほかのコマンドの引数も、`agent` の依頼の文章も、この文章から取る（proxy の research.md の「依頼の文章は、platform 層で bot への呼びかけを外してから渡す」）。
+
+### ConversationReader — 会話を読む
+
+`platform/conversation-history.ts` の `fetchConversation`。`AnswerFlow.readConversation` が GROWI の求めに応じて呼ぶ（要件 5.7）。
+
+```typescript
+export interface ConversationReadRange {
+  readonly threadRootId: string | null;     // 読むスレッド。null なら場所の直近
+  readonly requestMessageId: string | null; // 依頼の発言そのもの。結果から除く
+  readonly limit: number;
+}
+
+export type ConversationOutcome =
+  | { readonly ok: true; readonly messages: ReadonlyArray<HistoryMessage>; readonly truncated: boolean }
+  | { readonly ok: false; readonly reason: 'not-in-channel' | 'not-permitted' | 'unsupported' | 'rate-limited'; readonly remedy: string | null };
+```
+
+- `threadRootId` があればそのスレッドの発言を、無ければその場所の直近の発言を、新しい側から読み、古い順に並べて返す。1 回の読み取りで終える。
+  bot 自身の発言と依頼の発言（`requestMessageId`）は除く。本文も表示名も長さで切らずに返す（切るのは `AnswerFlow` の `conversationResultOf`）
+- **1 回で読む件数はサービスごとの表**（`CONVERSATION_SOURCES`）: Slack 200（長いスレッドは 1 回の呼び出しで最大 1000 件取り、新しい側の 200 件を返す）・
+  Discord 100・Teams 50・Mattermost 200。Mattermost の「スレッドの外の依頼の直近」は、アダプタ（`chat-adapter-mattermost` 1.1.3）が問い合わせの部分を
+  URL のパスに入れるので、アダプタが直るまで `unsupported` を返す（要件 5.15）
+- `truncated` は「会話の全部は読めていない」を表す（要件 5.16）。サービスが「まだ古い発言がある」と答えたときに加え、読める件数が限られる構成
+  （Marketplace の外で配布した Slack アプリは 1 回 15 件・1 分に 1 回まで）や、1000 件を超える Slack のスレッドで返る 200 件が最新でないときも真になる
+- **Slack は、アダプタを通さず `@slack/web-api` で読む**（`platform/slack-conversation.ts`）。installation のトークンで作った `WebClient` に
+  `rejectRateLimitedCalls: true`・5 秒の打ち切り・やり直し 0・`attachOriginalToWebAPIRequestError: false`・何も出さない logger を渡す。
+  アダプタの既定では制限された呼び出し（HTTP 429）を待ってやり直すので、制限が proxy から見えないためである。429 はすぐ `rate-limited` にする（要件 5.17）。
+  発言者の表示名は `users.info` で引く
+- bot がいない・読む権限が無いときは `not-in-channel`・`not-permitted` と、読めるようにする操作（`remedy`）を返す（要件 5.13）
+- 名前の付かない失敗（時間内に答えないなど）は、元の `name` と `message` だけを持つ新しい `Error` として投げる（トークンを含めないため）
+- 既知の制限: 読み取り全体が GROWI の「会話の求め」の打ち切り（10 秒）より長くなりうる（bot の id が未取得なら約 15 秒。書き手が多いと延びる）。
+  打ち切られた GROWI は「時間を置いて」の答えにするので、誤ったデータにはならない。Teams のチャンネルのスレッドは、アダプタが返信の全ページをたどる。
+  その 2 ページ目以降の 429・403・404 は分類の表に当たらず、名前の付かない失敗になる
 
 ### ArgumentCollector
 
@@ -1016,6 +1170,15 @@ export interface PrivateReplyOrigin {
   readonly requestSummary: string;
   /** `null` when the caller does not know it yet; the replier then resolves it from `channel`. */
   readonly installationId: string | null;
+  /** Where in the place the request was made (EventMapping). Omitted means no thread root / a channel. */
+  readonly threadRootId?: string | null;
+  readonly replyThreadRootId?: string | null;
+  readonly place?: 'channel' | 'direct';
+}
+
+/** How one reply is placed beyond what its origin says. `threadRootId` absent or `null`: shown where replies always are. */
+export interface PrivateReplyOptions {
+  readonly threadRootId?: string | null;
 }
 
 export type PrivateReplyOutcome =
@@ -1024,7 +1187,7 @@ export type PrivateReplyOutcome =
   | { readonly kind: 'undeliverable' };
 
 export interface PrivateReplier {
-  reply(origin: PrivateReplyOrigin, message: OutboundMessage): Promise<PrivateReplyOutcome>;
+  reply(origin: PrivateReplyOrigin, message: OutboundMessage, options?: PrivateReplyOptions): Promise<PrivateReplyOutcome>;
   /** A reaction on the request message, or -- when there is none or it fails -- `fallback` sent through `reply`. */
   acknowledge(origin: PrivateReplyOrigin, fallback: OutboundMessage): Promise<void>;
 }
@@ -1052,6 +1215,8 @@ export const privateReplyOriginOf: (invocation: Invocation, installationId: stri
 
 - Postconditions: `in-place` なら本人だけのメッセージが出た。`direct` なら DM が届いた（知らせの成否は問わない）。`undeliverable` なら返事は誰にも届いておらず、運用者への報告を済ませた
 - Invariants: 返事の内容を含む `post` を呼ばない
+- `options.threadRootId` は本人だけのメッセージを出すスレッドで、`postEphemeral` の `scope.threadRootId` に渡る。`options` を省くと scope にこの鍵を入れない。
+  `origin.threadRootId`（依頼が実際にあったスレッド）は読まない。どのスレッドに出すかは呼ぶ側（`AnswerFlow`）が決める
 
 **宛先の情報の作り方**（呼び出し元ごと）:
 
@@ -1061,6 +1226,8 @@ export const privateReplyOriginOf: (invocation: Invocation, installationId: stri
 | `ArgumentCollector`（聞き返し） | 同上 | 同上 | イベントが名指しした installation。無ければ `null`（`PrivateReplier` が元のチャンネルから引く） |
 | `CommandFlow.previewLinks`（GROWI を選べなかった説明） | 「リンクの展開」 | リンクを貼ったメッセージ | `previewLinks` が引いた値 |
 | `CommandFlow.reportExpired`（入力の期限切れ） | 「入力の続き」 | mention なら `messageId`、それ以外は `null` | イベントが名指しした installation。無ければ `null` |
+| `AgentFlow`（受け付けの表示・断られたときの返事） | `privateReplyOriginOf` が作る | 依頼の発言 | 選んだ GROWI の関係の `installationId` |
+| `AnswerFlow`（あとから届く答え） | 依頼の記録の `StoredAnswerOrigin` のもの | 同上 | 依頼の記録の `installationId` |
 
 **組み立て**: `runtime/dependencies.ts` が facade、`describePlace`（`runtime/describe-place.ts`）、既存の `resolveInstallationId`、
 `reportOperationalFailure` を渡して 1 つ作り、`CommandFlow`・`AdminFlow`・`ArgumentCollector` に渡す。
@@ -1068,7 +1235,8 @@ export const privateReplyOriginOf: (invocation: Invocation, installationId: stri
 
 **道が 1 つであることの守り**（要件 1.6）:
 
-- `CommandFlowPlatform`（`post`・`replace`・`attachPreview`・`fetchHistory`）、`AdminFlowPlatform`（`post`）、`ArgumentCollectorPlatform`（`openModal`）は
+- `CommandFlowPlatform`（`post`・`replace`・`attachPreview`）、`AdminFlowPlatform`（`post`）、`ArgumentCollectorPlatform`（`openModal`）、
+  `AnswerFlow` が受け取る facade（`post`・`postInThread`・`fetchConversation`）は
   `postEphemeral` を持たない。本人宛ての返事は `PrivateReplier` 経由でしか出せない
 - `architecture.spec.ts` が、`src/platform/**` の外で `postEphemeral(`・`postDirect(` を呼ぶのは `command/private-reply.ts` だけであることを確かめる
 - 呼ぶ側の型には `post`・`replace` が残るので、「本人宛てにすべき返事を誤ってチャンネルに出す」ことは型では止まらない。
@@ -1083,7 +1251,7 @@ export const privateReplyOriginOf: (invocation: Invocation, installationId: stri
 | Teams | その場（本人だけのメッセージ。24 時間で消える）。失敗したときは DM | DM を開くには、利用者が一度 bot に呼びかけている必要がある |
 | Mattermost | bot にシステム管理者の権限があればその場、無ければ DM | 権限を与えるかを運用者が選ぶ |
 
-既知の問題（DM の先頭の `@誰か` など）は proxy の research.md の「既知の問題」。
+既知の問題（Teams の `email` リアクションが受け付けられるかなど）は proxy の research.md の「既知の問題」。
 
 
 ### CommandFlow.previewLinks — URL の展開の表示
@@ -1149,8 +1317,105 @@ export const fanOut: <T>(args: {
   **どの GROWI のヘルプかが分かる形で区別して示す**（要件 14.3）。
   ヘルプの内容は GROWI ごとに違いうる（バージョンによって提供するコマンドが変わるため）
 
-**取り込む範囲に発言が 1 件も無いとき**（要件 5.5）は、ページを作らず「その範囲に発言がありません」と利用者に示す。
-`fetchHistory` が空を返した時点で打ち切り、GROWI へは送らない。
+### AgentFlow — `agent` の依頼を受け付ける
+
+`orchestration/agent-flow.ts` の `createAgentFlow(deps)` が、`CommandFlow` から渡される `agent` の入口
+（`CommandFlowDeps.commandHandlers.agent`。`(input: { invocation, origin, relation, text, conversationKey }) => Promise<void>`）を実装する。
+GROWI の選択はほかのコマンドと同じ `selector.select`（`targeting: 'single'` なので要件 8.2・8.3 がそのまま働く。要件 15.13）。
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant P as Proxy
+    participant G as GROWI
+    U->>P: agent request
+    P->>P: save pending request
+    P->>U: acknowledge
+    P->>G: command agent
+    G-->>P: accepted
+    Note over G: runs the AI after responding
+    G->>P: conversation (summary only)
+    P-->>G: messages and range
+    G->>P: command answer
+    P->>U: private reply
+    P-->>G: delivered
+```
+
+1. **長さを確かめる。** `text` が 8000 文字を超えたら「依頼の文章が長すぎます。8000 文字以内に縮めて、もう一度依頼してください。」と本人に返す。
+   会話の鍵が 256 文字を超えたら（利用者が打つものではないので「長すぎる」とは言わず）「`agent` は今使えません。」と返す。
+   上限は protocol の検査関数と同じ値を写しで持ち、試験で一致を確かめる
+2. **依頼の記録を保存してから、GROWI へ送る。** 順序を逆にすると、答えが記録より先に届きうる。記録には関係の `installationId`、24 時間の期限、宛先（`StoredAnswerOrigin`）を入れる
+3. **受け付けたことを示す**（要件 15.5）: `PrivateReplier.acknowledge`（`eyes` のリアクション。付けられなければ「GROWI「X」に依頼しています…」を本人宛ての返事で出す）。
+   場所が `direct` で返信の根元があるときだけ、`setProcessingStatus` を `replyThreadRootId`（依頼の発言そのもの）で呼ぶ（要件 15.16）。チャンネルでは呼ばない（Slack の AI アプリの画面のスレッドは DM 専用）
+4. **GROWI の応答**: `accepted` なら記録を残して終わる。`account-link-required`・`error`（`ai-unavailable`・`busy` などの理由つき）・想定外の応答・`unreachable` 以外の送信の失敗なら、
+   本人に返事を送ってから記録を消す（要件 15.3・15.4・15.12。消す操作が失敗しても返事は届く）
+5. **`unreachable`（10 秒以内に応答が無かった、または送れなかった）は記録を消さない。** GROWI が受け付けたかどうかが proxy からは分からないためである
+   （待つのをやめても、GROWI への要求は取り消されない）。本人には「GROWI「X」から、受け付けの返事が時間内に届きませんでした。依頼が受け付けられていれば、答えが後から届くことがあります。」と返し、
+   運用のログに文字列で書く。記録は 24 時間で掃除される
+
+- 既知の制限: `growi-client` は送信の失敗をまとめて `unreachable` にするので、接続の拒否も時間切れと同じ文面になる（文面は条件付きなので誤りではない）。
+  GROWI に断られたとき・時間切れのとき、DM の処理中の表示を消す処理は無い（Slack は bot が同じスレッドに投稿すると消える）。
+  依頼のたびに新しい `requestId` を作るので、チャットのイベントが再送されると GROWI の「同じ `requestId` の再送」の扱いが効かず、2 件目は `busy` で断られうる（ほかのコマンドの `envelopeFor` も同じ作り）
+
+### AnswerFlow — あとから届く答えを届け、会話の求めに応える
+
+`orchestration/answer-flow.ts` の `createAnswerFlow(deps)`。`routes/agent-inbound-routes.ts` が、署名と検査関数を通った本文を渡す。
+
+```typescript
+interface AnswerFlow {
+  deliver(request: CommandAnswerRequest): Promise<CommandAnswerResult>;
+  readConversation(request: ConversationRequest): Promise<ConversationResult>;
+}
+```
+
+**`deliver`**（要件 15.7・15.8・15.11）:
+
+- 依頼の記録を引く。無いか期限（`expiresAt <= now`）を過ぎていれば、掃除の前でも `unknown-request`。`deliveryStatus` が `delivered` か `undeliverable` なら、それを返す
+- そうでなければ、リポジトリの `claimDelivery(relationId, requestId, claimedAt, staleBefore)` で、1 回の条件つき更新で記録を `delivering` にする。
+  条件は「`deliveryStatus` が空」か「`delivering` で、取ってから `ANSWER_DELIVERY_RECLAIM_MS`（2 分）を過ぎた」。
+  取れたら、文面を作って届け、`recordDeliveryResult`（いまの印を持つ配達だけが書ける）で `delivered` か `undeliverable` を記録する
+- まだ新しい `delivering` に当たったときは `in-progress` を返す。GROWI はこれを数える送り直しとして扱う。
+  proxy が届けている途中で止まった答えは、2 分後の送り直しで届け直される。止まる直前に投稿が済んでいた場合は 2 回届きうる
+  （答えを黙って失うよりよいとして受け入れている）
+- **1 回の配達の最長は、取り直しの 2 分より短い。** チャンネルへの答えは最悪 5 回 Slack を呼ぶので、5 × 10 秒 + 並び順の待ち 1.5 秒 = 51.5 秒である（「PlatformFacade」の Slack の打ち切り）。
+  2 つの値は `platform/answer-delivery-window.ts` に置き、`AnswerFlow` はそこから import する
+- 届けられなかった答え（`PostOutcome` の失敗）は `undeliverable` を記録し、届け直さない
+- 届け方は、記録の `place` で決める
+  - `channel`: `PrivateReplier.reply`（要件 1.6〜1.13 の順）。スレッドの根元（`channelAnswerRootOf`）は、依頼がスレッドの中にあったとき（`threadRootId`）か、
+    能力表の `ephemeral-in-unreplied-thread` が `full` のとき（依頼の発言）だけ渡す。Slack は `要確認` なので、スレッドの外の依頼への答えはチャンネルの階層に出る
+  - `direct`: その DM の、依頼のスレッドの中に、ふつうの投稿として返す（`replyThreadRootId` があれば `postInThread`、無ければ `post`）。
+    DM は本人しか読めないので、本人にだけ見えるメッセージにする必要が無い。届けられなかったときは、`reportOperationalFailure` に
+    `agent answer for request <requestId> could not be posted in the <platform> DM <channelId>: <reason>` の文字列だけを渡す
+- 既知の制限: Discord・Mattermost は素の `fetch`（Node の既定。少しずつ送り続ける相手には合計の上限が無い）、Teams のクライアントは打ち切りが無く、
+  どれもアダプタの設定から変えられないので、止まったサーバーが相手だと 1 回の投稿が 2 分より長く続きうる（3 つとも投稿の失敗を自分ではやり直さない）。
+  Slack が投稿を受け付けたあとで応答だけが失われると時間切れになり、チャンネル宛てでは DM へ回って両方が届きうる。DM 宛てでは届いていても `undeliverable` と記録されうる。
+  配達中の DB の処理と、`WebClient` の中の順番待ちの時間には上限が無い
+
+**文面**（`orchestration/agent-answer-message.ts` の `agentAnswerMessage(answer, { place, continuePlace, growiLabel })`。純粋関数で、戻り値は常に `markdown`）:
+
+- どの種類の答えも、先頭に `GROWI「<label>」からの答え:` の 1 行を付ける。複数の GROWI を使う利用者が、どの GROWI の答えかを見分けるためである。
+  label は `AnswerFlow` が関係（`relations.findById`）から引き、引けなければ（`growiLabel: null`）行を付けずに届ける。引くのに失敗しても運用者に知らせたうえで配達を続ける
+- `text`: 本文と出典の一覧（`出典:`）。場所が `channel` で、`CONTINUE_PLACE[platform]` が `direct-message` のときだけ、
+  「この続きは、bot との DM で聞けます。DM の同じスレッドで続けて依頼すると、それまでのやり取りを踏まえて答えます。」を添える（要件 15.9）
+- `page-created`: 「会話を要約したページを作りました: <URL>」、要約した発言の件数と最初・最後の日時（`YYYY-MM-DD HH:MM UTC`。proxy は閲覧者のタイムゾーンを知らないため。要件 5.12）、
+  `truncated` なら「読めた範囲だけを要約しています。会話の全部は読めていません。」（要件 5.16）
+- `failed`: 理由ごとの文（要件 5.11・15.10）。`conversation-unavailable` は `conversationFailure` の理由と `remedy` から作り（要件 5.13〜5.15・5.17）、
+  `conversationFailure` が無ければ「会話を読めませんでした。時間を置いて、もう一度依頼してください。」
+- リンクの URL の符号化は `platform/outbound.ts` の `encodeLinkUrl` と同じ規則で、写しが元とずれないよう試験で固定する
+- 既知の制限: AI の本文と出典の題名に含まれるメンション（`<!channel>`・`@here`・`@everyone` など）は無害化せず、そのまま投稿に載る（`search` の結果の題名も同じ）。
+  Slack の `markdown_text` でそれらの通知が実際に飛ぶかは確かめていない。無害化を置くなら、platform の `markdown` の送信に共通の処理として置く
+- 既知の制限: 出典の URL のスキーム（`javascript:` など）は検査しない。URL は GROWI がページ ID から作る値で、題名と違いページの編集者が自由にできないためである。
+  GROWI が送った URL は、スキームにかかわらずそのままリンクになる
+
+**`readConversation`**（要件 5.7・5.14）:
+
+- 依頼の記録（24 時間のうち。配達済み・`undeliverable` でも読める）の `channel`・`threadRootId`・`sourceMessageId`（`requestMessageId` として）・`installationId` で、
+  `fetchConversation` を `limit: 200` で呼ぶ。`replyThreadRootId` は使わない。DM のスレッドの外の依頼は `threadRootId` が `null` なので、その DM の直近を読む
+- 純粋関数 `conversationResultOf`（`orchestration/conversation-result.ts`）が protocol の形に直す: 0 件なら `empty`、`range` は渡す発言の件数と最初・最後の日時から作る。
+  本文は 20,000 文字（UTF-16 の単位。サロゲートペアを割らず、切ったら末尾に `…`）、表示名と accountId は 200 文字に収め、表示名が空なら accountId で代用する。
+  `truncated` は読み取りの値をそのまま使い、本文を切っても真にしない
+- **GROWI は、どの会話を読むかも、答えをどこへ届けるかも指定できない。** 読めるのは依頼が行われた場所（またはスレッド）だけで、依頼の記録が残っている 24 時間に限られる。
+  その 24 時間は何度でも読める（ふつうの質問の依頼でも同じ）。侵害された GROWI ができるのは、実際に依頼した人に偽の答えを返すことと、依頼のあった場所の直近 200 件を 24 時間読むことまでである
 
 ### SearchFusion
 
@@ -1226,6 +1491,8 @@ export const signatureGuard = (deps: {
 | `capabilities` | `/chat-integration/capabilities` | `OpOnlyRequest` | `parseOpEnvelope` | `CapabilityReport` | **proxy 全体**（能力表は静的で、どの workspace にも同じ。ここは範囲の問題が無い） | 1.3 |
 | `connection-status` | `/chat-integration/connection-status` | `OpOnlyRequest` | `parseOpEnvelope` | **`ConnectionStatusView`**（`@growi/chat`。下記） | **その関係の installation を受け持つ接続 1 件だけ** | 1.4 |
 | `channels` | `/chat-integration/channels` | `OpOnlyRequest` | `parseOpEnvelope` | **`ChannelInventory`** | **その関係の installation の分だけ** | 2.2, 11.1（管理画面が宛先を選ぶため） |
+| `command-answer` | `/chat-integration/command-answer` | `CommandAnswerRequest` | `parseCommandAnswerRequest` | `CommandAnswerResult` | **その関係の依頼の記録の宛先だけ**（宛先は本文から取らない） | 15.7, 15.19 |
+| `conversation` | `/chat-integration/conversation` | `ConversationRequest` | `parseConversationRequest` | `ConversationResult` | **その関係の依頼の記録が指す場所（またはスレッド）だけ** | 5.7, 5.13–5.17, 15.19 |
 | （署名なし） | `/chat-integration/pairing/submit` | `PairingSubmission` | **`parsePairingSubmission`** | `PairingResult` | — | 9.1–9.5（**署名なし。本文の検査だけが守りなので必ず通す**） |
 
 > **「返す範囲」の列が無いと、既定の実装は「全部返す」に倒れる** — 内部の状態をそのまま JSON にするのが
@@ -1257,9 +1524,14 @@ export const signatureGuard = (deps: {
 **署名を確かめた後、`acceptEnvelope()` で本体の `relationId` と `op` を突き合わせてから処理する。**
 `op` の突き合わせが、署名を別の口へ流用させない唯一の縛りである（protocol spec）。
 
+**`command-answer` と `conversation` の受け口**（`routes/agent-inbound-routes.ts` の `registerAgentInboundRoutes`。依存は `{ signature, answerFlow }` で、`RoutesAppDeps.agentInbound` として渡す）:
+署名の検査（`signatureGuard`、`INBOUND_OP_BY_PATH`）を通った本文を protocol の検査関数で確かめ、形が違えば空の 400 を返す。
+protocol が名前を付けた結果（`unknown-request` や会話の失敗も）は 200 で返す。想定外の例外は Hono の 500 になり、応答に例外の中身は入らない。
+`runtime/dependencies.spec.ts` が、`agent` の入口と `agentInbound` が配線されていることを確かめる（どちらも省略できる依存なので、渡し忘れても他の試験が通るため）。
+
 #### 二重に処理しないための手立ては口によって違う（要件 10.7）
 
-**`requestId` を持つのは `NotificationRequest` だけ**なので、他の口を同じ形では守れない。
+**`requestId` を持つのは `NotificationRequest` と、`agent` の依頼を指す `CommandAnswerRequest`・`ConversationRequest` だけ**なので、他の口を同じ形では守れない。
 `nonce`（使い捨ての値）は再送のたびに取り直す決まりなので、**再送を見分ける役には立たない**。
 
 | 口 | どう守るか |
@@ -1269,9 +1541,12 @@ export const signatureGuard = (deps: {
 | `key-register-to-proxy` | `(relation_id, key_id)` が一意なので、同じ鍵の 2 度目の登録は**何も変えずに成功を返す** |
 | `key-revoke-to-proxy` | 失効は「`revoked_at` を立てる」だけなので、2 度目も結果が変わらない |
 | `capabilities` / `connection-status` / `channels` | 読み取りだけなので、何度呼ばれても変わらない |
+| `command-answer` | `pending_agent_request` の配達の状態を条件つき更新で取った 1 本だけが届ける。届け終えた依頼の 2 回目は、記録した `delivered`・`undeliverable` をそのまま返し、届け直さない |
+| `conversation` | 読み取りだけなので、何度呼ばれても記録は変わらない |
 | `pairing/submit`（署名なし） | `pairing_order.consumed_at` を**条件つき更新で立てた 1 本だけ**が先へ進む。2 度目は同じ `PairingResult` を返す（新しい関係を作らない）。**署名も nonce も無い 2 つの入口の 1 つなので（もう 1 つは GROWI 側の ⑤）、ここが最も再送されやすい** |
 
-**どの口も「2 度目が来ても結果が変わらない」形にしてある**ので、記録した応答を返し直す仕組みは要らない。
+**どの口も「2 度目が来ても結果が変わらない」形にしてある**ので、記録した応答を返し直す仕組みは要らない
+（`command-answer` が返す記録済みの結果は、依頼の記録の配達の状態そのものである）。
 
 > **通知は宛先ごとに記録する。** 同じ `requestId` の 2 回目は、**`posted` になっていない宛先だけを投稿し直す**。
 > `(relation_id, request_id)` で丸ごと弾くと、やり直しは記録を読み直すだけで投稿を一度も試みず、
@@ -1395,19 +1670,23 @@ custom proxy 向けに、許す宛先を運用者が設定で明示できるよ�
 | `own_key` | `id`, `relation_id`, `key_id`, `private_key_pem`（暗号化）, `valid_from`, `revoked_at`, **`superseded_key_id`**, **`delivered_to_peer_at`** | 同上。**相手ごとに鍵を分ける** — 1 つの関係の鍵が漏れても他へ波及しないため。後ろ 2 列は入れ替えの途中経過（上記） |
 | `pairing_order` | `id`, `installation_id`, `code_hash`, `attempts`, `expires_at`, `consumed_at`, **`relation_id`** | `code_hash` 一意。`attempts` に上限。**`relation_id` は 2 度目の申請に同じ `PairingResult` を返すための材料** — これが無いと「2 度目は同じものを返す」を実装できない |
 | `request_nonce` | `relation_id`, `key_id`, `nonce`, `expires_at` | **主キー `(relation_id, key_id, nonce)`** |
-| ~~`processed_request`~~ | — | **持たない。** コマンドは proxy から GROWI へ送る側なので、`CommandRequest` は proxy に届かない（下記の口の表）。GROWI から届くもののうち `requestId` を持つのは `NotificationRequest` だけで、それは `processed_notification_target` が受け持つ |
+| ~~`processed_request`~~ | — | **持たない。** コマンドは proxy から GROWI へ送る側なので、`CommandRequest` は proxy に届かない（下記の口の表）。GROWI から届くもののうち `requestId` を持つのは `NotificationRequest` と `agent` の答え・会話の求めで、前者は `processed_notification_target`、後者は `pending_agent_request` が受け持つ |
 | `processed_notification_target` | `relation_id`, `request_id`, `platform`, `channel_id`, `status`, `detail`, `processed_at`, `expires_at` | **主キー `(relation_id, request_id, platform, channel_id)`。通知用** — `posted` の宛先は次のやり直しで飛ばす。**コマンドと同じ表に混ぜない**（主キーの意味が違い、読む人が取り違える） |
 | `installation_channel` | `installation_id`, `platform`, `channel_id`, `channel_name`, `is_private`, `refreshed_at` | **主キー `(installation_id, channel_id)`。** 通知の宛先の検査に使う唯一の材料。周期で取り直す |
-| `channel_permission` | `id`, `relation_id`, `command_name`, `channels` | **`(relation_id, command_name)` 一意。** `scope` も行ごとの `updated_at` も持たない — 前者は `COMMAND_TRAITS` の `targeting` で決まり、後者は**関係ごとに 1 つ**（`relation.settings_version`）だから |
+| `channel_permission` | `id`, `relation_id`, `command_name`, `channels`, **`allowed_in_direct_message`**（`Boolean`、既定 `false`） | **`(relation_id, command_name)` 一意。** `scope` も行ごとの `updated_at` も持たない — 前者は `COMMAND_TRAITS` の `targeting` で決まり、後者は**関係ごとに 1 つ**（`relation.settings_version`）だから。**`allowed_in_direct_message`** は protocol の `allowedInDirectMessage`（要件 11.7）で、`directMessagePolicy` が `'separate-flag'` のコマンドだけが読む。省略して届いた値は `false` として保存する。行を読むのは宣言されたコマンドの名前で引く `find(relationId, commandName)` だけなので、宣言に無い名前の行は読まれず、次の設定の押し込み（関係の行を全部消して書き直す）で消える |
+| `pending_agent_request` | `relation_id`, `request_id`, `installation_id`, `origin`(JSON。`StoredAnswerOrigin`), `delivery_status`（nullable。`delivering` / `delivered` / `undeliverable`）, `delivery_claimed_at`（nullable）, `expires_at`（受け付けから 24 時間） | **主キー `(relation_id, request_id)`**。`expires_at` に索引。`relation_id`・`installation_id` への外部キーは `Restrict`（`installation_id` には必ず関係の installation を入れる）。答えを待つ `agent` の依頼の宛先で、**チャット側の id と `requestId` だけを持ち、GROWI ユーザーを持たない**（要件 7.8）。`delivery_status` が `NULL` なら配達を始めていない。`origin` は `channel`・`actor`・`sourceMessageId`・`threadRootId`・`replyThreadRootId`・`place`（`'channel' \| 'direct'`。`'direct'` は bot との DM で、AI アプリの画面を含む）・`requestSummary` |
 | `pending_collection` | `correlation_id`, `relation_id`（**GROWI 選択中は空**）, `platform`, `channel_id`, `actor_account_id`, `command_name`, `invocation`(JSON), `collected`(JSON), **`offered_options`(JSON)**, `expires_at`, **`answer_channel_id`（nullable）** | `correlation_id` 主キー。`(platform, channel_id, actor_account_id)` と `(platform, answer_channel_id, actor_account_id)` に索引。**`answer_channel_id`** は聞き返しを DM に届けたときの、その DM のチャンネル id で、答えはここでも受け付ける（要件 1.16）。同じ (platform, `answer_channel_id`, `actor_account_id`) を持つ行は高々 1 つ（`routeAnswersVia` が 1 つの UPDATE 文で、古い行の経路を外しながら書く。repository は transaction を開かないため。proxy の research.md の決定 P7）。**`invocation` の `sourceMessageId`**（依頼のメッセージの id）は無い行もあり、`null` として読む |
 
 Chat SDK の state（購読・分散ロック・重複排除）は `@chat-adapter/state-pg` が別スキーマに持つ。**触らない。**
 
-**期限切れの掃除**: `request_nonce` / **`processed_notification_target`** / `pending_collection` / `pairing_order` を
+**`agent` は、関係の設定に `agent` の行が届くまで、どこでも使えない。** 書き込みのコマンドなので、`channel_permission` に行が無ければ `judge` が `no-settings` で断る。
+管理者が GROWI で権限を保存すると、押し込みで行が届く（要件 11.6）。
+
+**期限切れの掃除**: `request_nonce` / **`processed_notification_target`** / `pending_collection` / `pairing_order` / `pending_agent_request` を
 `runtime/sweeper.ts` が定期的に削除する。**分散ロックで 1 台だけが実行する。**
 
 **紐付けを解除したとき（要件 9.7）**: `relation` に連なる `own_key` / `peer_key` / `channel_permission` /
-`pending_collection` / `processed_notification_target` を削除し、**最後に `relation` の行そのものを削除する**。
+`pending_collection` / `pending_agent_request` / `processed_notification_target` を削除し、**最後に `relation` の行そのものを削除する**。
 **秘密鍵を残さない。** `request_nonce` は期限切れで自然に消えるので触らない。
 
 - **`relation` の行を消さないと繋ぎ直せない。** `(installation_id, growi_uri)` が一意なので、
@@ -1425,7 +1704,7 @@ Chat SDK の state（購読・分散ロック・重複排除）は `@chat-adapte
 親を先に消そうとすると DB に拒否される。
 
 1. その installation の関係を 1 つずつ、**1 つの関係を消し終えてから次の関係へ進む**:
-   `own_key` → `peer_key` → `channel_permission` → `pending_collection` →
+   `own_key` → `peer_key` → `channel_permission` → `pending_collection` → `pending_agent_request` →
    `processed_notification_target` → 最後にその `relation` の行
 2. `pairing_order` の行。`installation_id` への外部キーが `Restrict` なので、
    関係の削除で `relation_id` が `SetNull` により空になっても**行は残り、installation の削除を妨げる**
@@ -1494,6 +1773,14 @@ Chat SDK の state（購読・分散ロック・重複排除）は `@chat-adapte
 7. **DM での答え** — 聞き返しが DM に届いたら答えの経路が記録され、DM での答えで元の依頼が進み、同じ DM に 2 つ目の聞き返しが届いたら DM での答えは新しいほうに渡ること（`argument-collector.spec.ts`。1.16）
 8. **検索は本人にだけ** — `search` が `post`・`replace` を一度も呼ばず、結果と注記が本人宛ての返事 1 通で届き、並べ方と注記の文が変わらないこと。ヘルプ・ページ作成の成功の知らせ・チャンネル向けの運用者コマンドの返事はチャンネルに出ること（`command-flow.spec.ts`・`admin-flow.spec.ts`。3.10〜3.14・1.14）
 9. **道が 1 つ** — `src/platform/**` の外で `postEphemeral(`・`postDirect(` を呼ぶのは `command/private-reply.ts` だけであること（`architecture.spec.ts`。1.6）
+10. **能力表の `agent` の行** — 5 行がサービスごとの段階で能力の報告に出ること。`CONTINUE_PLACE` が `agent-continue-conversation` の行と食い違わないこと（`platform-capabilities.spec.ts`。1.20・15.9）
+11. **呼びかけを外した文章** — 4 サービスで、bot への呼びかけだけが外れ、先頭のほかの利用者への言及が残ること（`event-mapping.spec.ts`。15.17）
+12. **スレッドの根元** — Slack の DM（`agentView` が無効）で依頼の発言が `replyThreadRootId` になり、そのスレッドでの返信が同じ会話の鍵になること。Teams・Discord の DM では `null`（`event-mapping.spec.ts`。15.8・15.14）
+13. **答えの文面**（`agent-answer-message.spec.ts`）— 答えの種類・場所・続けられる場所の組み合わせごとの文面。続きの案内がチャンネルでの `text` の答えで、`direct-message` のサービスにだけ付くこと。
+    範囲と「会話の全部は読めていません」の表示。GROWI の名前の行。URL の符号化が `encodeLinkUrl` と同じこと（5.12〜5.17・15.9）
+14. **AI アプリの画面の振り分け**（`event-sink.spec.ts`）— 「search for …」が AI アプリの画面では `agent` に、ふつうの DM では `search` になること。
+    GROWI の選択が残っていても、番号でない文章で新しい `agent` の依頼が始まり、聞き返しが取り消されること（15.15）
+15. **`agent` の受け付け**（`agent-flow.spec.ts`）— `accepted`・紐付けが要る・エラー・時間切れのそれぞれで、依頼の記録の有無と本人に届く文面。長すぎる依頼が GROWI へ送られないこと（15.1・15.3〜15.5・15.12）
 
 ### Integration Tests
 
@@ -1533,6 +1820,15 @@ Chat SDK の state（購読・分散ロック・重複排除）は `@chat-adapte
     installation が 2 つ開いていて `scope` が無ければ何も送らないこと。同じリアクションの 2 回付けが成功になること。各サービスの DM の本文の先頭の形（1.7〜1.10・1.16）
 14. **答えの経路の保存**（`db/repositories/storage-round-trip.integ.ts`）— `routeAnswersVia` が古い行の経路を外すこと。`findInFlight` が元のチャンネルと `answer_channel_id` の両方で見つけ、元のチャンネルを優先すること。`sourceMessageId` の無い行を読めること（1.16）
 15. **検索の届け方**（`testing/command-flow-e2e.integ.ts`）— 検索の結果と注記がチャンネルへの投稿にも差し替えにも含まれず、本人宛てに届き、受け付けのリアクションが付くこと。能力表の値（3.10〜3.12・1.17）
+16. **答えの配達**（`testing/answer-flow-delivery.integ.ts`）— 依頼の記録どおりの場所・スレッド・本人に届くこと。同じ答えが 2 つ同時に届いても 1 回しか届けないこと。
+    `delivering` のまま 2 分を過ぎた記録が送り直しで届け直され、まだ新しい `delivering` には `in-progress` を返すこと。GROWI が 10 秒以内に応答しなかった依頼でも、後から届いた答えが本人に届くこと。記録が無ければ `unknown-request`（15.7・15.8・15.11）
+17. **2 つの口の受け口**（`testing/agent-inbound-round-trip.integ.ts`）— 偽の GROWI から署名つきで呼んで両方の口が結果を返すこと。DM のスレッドの外で要約を頼むと、その DM の直近を読むこと（5.7・5.14・15.7・15.19）
+18. **会話の読み取り**（`platform/conversation-history.integ.ts`、本物のアダプタと代役）— スレッドの読み取り、直近の読み取り、まだ古い発言がある場合の `truncated`、bot が参加していないこと、
+    Slack の 429 で待たずに `rate-limited` を返すこと。Mattermost の直近の読み取りが `unsupported` になること（アダプタが直ると落ちて知らせる）（5.7・5.13・5.15〜5.17）
+19. **スレッドの中への投稿と処理中の表示**（`platform/thread-posting.integ.ts`・`processing-status-facade.integ.ts`）— スレッドの根元が各サービスの投稿に渡ること。処理中の表示が、`agentView` が有効なときだけ Slack に送られること（15.8・15.16）
+20. **`agentView` の有効・無効**（`platform/slack-agent-view-direct-message.integ.ts`・`private-reply-adapters.integ.ts`）— 両方の設定で、DM へ届け直す動きと DM での聞き返しが変わらないこと（15.15・15.16）
+21. **配線**（`runtime/dependencies.spec.ts`）— `agent` の入口・`agentInbound`・`agentViewPlatforms` が配線され、`SLACK_AGENT_VIEW` が有効なら Slack の DM が `agent` に回ること。
+    `pending_agent_request` が掃除の一覧と、関係・installation を消す順序に入っていること（`storage-round-trip.integ.ts`）
 
 > **DM に落ちる経路は、実機の手順では確かめない。** Slack では bot がいないチャンネルの呼びかけはイベントが届かず、聞き返しは本人がチャンネルにいる間に出るので、手で DM に落とせない。
 > 見出し・封筒のリアクション・内容を含まない知らせ・DM での答えは、上の単体試験 5・7 と結合試験 13・14 が守る（proxy の research.md の Research Log）。
@@ -1549,3 +1845,12 @@ Chat SDK の state（購読・分散ロック・重複排除）は `@chat-adapte
    Gen 1 で最も使われている機能なので、コマンドの流れと同じだけ確かめる
 6. **紐付け**（要件 7）: 紐付いていない利用者が `create-page` を打つ →
    `account-link-required` が**本人宛ての返事**で返る → `link` でも同じ経路が使えること（7.3・7.6）
+7. **`agent`**（`testing/` の偽の GROWI と偽のチャットサービス。本物の `startProxy` と PostgreSQL）:
+   - チャンネルで `agent` を頼む → リアクション → 答えが本人にだけ届く。スレッドの中の依頼では会話の鍵がスレッドの根元になり、答えもそのスレッドに出る（`agent-channel-flow-e2e.integ.ts`。15.1・15.5・15.7）
+   - Slack の AI アプリの画面（`agentView` が有効）で、コマンドの名前なしの文章 → 処理中の表示 → 同じスレッドに答え。続けて頼むと同じ会話の鍵が送られる（`agent-view-flow-e2e.integ.ts`。15.14〜15.16）
+   - スレッドで「この会話を要約してページにして」→ 会話の求め → そのスレッドだけを読む → `page-created` の文面（`agent-summary-flow-e2e.integ.ts`。5.7・5.8・5.12）
+   - 署名の無い・別の鍵で署名した `command-answer`・`conversation` が 401 で断られ、何も投稿されず会話も読まれないこと
+
+> **`agent` の次の項目は、実機で確かめていない。** Slack で返事の無いメッセージのスレッドに本人だけのメッセージが見えるか、AI アプリの画面が無料のプランで使えるか、
+> 処理中の表示が答えが届くまで残るか（答えはふつう GROWI の実行の上限 5 分の内に届くが、止まった実行への `timeout` の答えは、受け付けてから 7 分（`startedAt`）を過ぎた行を、GROWI の掃除がその後の最初の定期処理（5 分に 1 回）で書き留めるので、受け付けからおよそ 7〜12 分後に届く。chat-integration-app の design.md「RunAgentRequest」）、Teams で本人だけのメッセージがスレッドの中に出るか・1 対 1 の会話にアプリを個人の範囲でも入れる必要があるか（要件 1.22）など。
+> 確かめるまで、能力表の該当の行は `要確認` のまま、導入ドキュメントには「未確認」と明記する。項目の一覧は proxy の research.md の「実機での確認を #194404 へ引き継ぐ項目（未確認）」

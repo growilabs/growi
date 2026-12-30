@@ -128,10 +128,10 @@ export const CAPABILITY_TABLE: Readonly<Record<CapabilityName, CapabilityRow>> =
       teams: 'unverified',
       mattermost: 'unverified',
     },
-    // Rows below are the `agent` command's (chat-integration-agent spec,
-    // design.md 'PlatformFacade に足す操作'). 'unverified' on the first and
-    // fourth means the API call is wired but how a real client renders it has
-    // not been confirmed (spec tasks 6.3).
+    // Rows below are the `agent` command's (chat-integration-proxy design.md
+    // 「PlatformFacade」). 'unverified' on the first and fourth means the API
+    // call is wired but how a real client renders it has not been confirmed
+    // (see chat-integration-proxy research.md「実機での確認を #194404 へ引き継ぐ項目（未確認）」).
     'agent-answer-in-thread': {
       slack: 'unverified',
       discord: 'none',
@@ -210,7 +210,7 @@ export const CAPABILITY_SUBSTITUTE: Readonly<
     'Tell the user that link previews are unavailable on this service.',
   // 呼びかけ付きの返信にする
   plainReply: 'Reply with the user mentioned in the message.',
-  // research.md の「Slack のチャンネルでの答えの出し方」の決定 2
+  // chat-integration-proxy research.md の決定 P18「Slack のチャンネルでの答えの出し方」の案 2
   'ephemeral-in-unreplied-thread':
     'Post the private answer at the channel level instead of inside the thread.',
 };

@@ -278,3 +278,55 @@ export const saveNotificationDestination = async (
     },
   };
 };
+
+export type DeleteNotificationDestinationOutcome =
+  | { readonly status: 'deleted' }
+  | { readonly status: 'invalid-destination'; readonly detail: string }
+  | { readonly status: 'destination-not-found' };
+
+const isIdentifyingString = (
+  value: unknown,
+  maxLength: number,
+): value is string =>
+  typeof value === 'string' && value.length > 0 && value.length <= maxLength;
+
+/**
+ * Deletes the one destination identified by
+ * `(relationId, channelId, pathPattern)`.
+ *
+ * `raw` is the parsed query string, so a value may be an array or an object
+ * (`?channelId[$ne]=x`). Anything that is not a plain string is refused
+ * BEFORE it can reach the filter below, where it would be read as a query
+ * operator and could delete rows the request never named.
+ *
+ * `pathPattern` is only length-checked, not required to start with `/` as
+ * the save does: a row that exists is always deletable by its own value.
+ */
+export const deleteNotificationDestination = async (
+  relationId: string,
+  raw: unknown,
+): Promise<DeleteNotificationDestinationOutcome> => {
+  const query: Record<string, unknown> =
+    typeof raw === 'object' && raw != null ? { ...raw } : {};
+  const { channelId, pathPattern } = query;
+
+  if (
+    !isIdentifyingString(channelId, CHANNEL_ID_MAX_LENGTH) ||
+    !isIdentifyingString(pathPattern, PATH_PATTERN_MAX_LENGTH)
+  ) {
+    return {
+      status: 'invalid-destination',
+      detail: `'channelId' (at most ${CHANNEL_ID_MAX_LENGTH} characters) and 'pathPattern' (at most ${PATH_PATTERN_MAX_LENGTH} characters) must each be a single non-empty string`,
+    };
+  }
+
+  const result = await ChatNotificationDestination.deleteOne({
+    relationId,
+    channelId,
+    pathPattern,
+  });
+
+  return result.deletedCount === 0
+    ? { status: 'destination-not-found' }
+    : { status: 'deleted' };
+};
