@@ -92,11 +92,6 @@ The phrase is used on purpose instead of criteria: 「筋の良い」 asks each 
 best its own intelligence can see, so the bar rises with every stronger model. When a
 review misses something, sharpen the question or add an action to take, not a criterion.
 
-When a change adds a setting, an environment variable, or a case its users or admins must
-tell apart, write in the verdict the two or three sentences that would tell them what to
-do, in words they know. If you cannot, doubt the shape, not the wording: weigh an
-alternative in which that choice does not exist.
-
 **A fix you recommend is an implementation too.** Hold it to the same question, in a
 finding, in chat, or when relaying a subagent's — more strictly, since nobody reviews it
 after you. A fix conceived at the line that shows the symptom tends to be a patch at that

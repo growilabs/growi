@@ -75,6 +75,11 @@ and say which you did. If you could not, the verdict is undecided, not a win for
 current shape: name the fact left to check. "The design is sound" without grounds means
 the question was not asked; settle it before you report.
 
+When a change adds a setting, an environment variable, or a case its users or admins must
+tell apart, write in the shape verdict the two or three sentences that would tell them
+what to do, in words they know. If you cannot, doubt the shape, not the wording: weigh an
+alternative in which that choice does not exist.
+
 `coding-style.md` and `module-design.md` are the repo's usual defaults (read
 `module-design.md` before judging module shape from a diff alone). A deviation whose
 tradeoff you can name can itself be 筋が良い, and then the default is what to revisit;
