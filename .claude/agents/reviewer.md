@@ -70,7 +70,7 @@ Every review reports the shape verdict with its grounds, also when there is no f
 why the shape is 筋が良い or not, the tradeoff behind that, and the strongest alternative
 you weighed and why it wins or loses. The fact an alternative loses on is a claim to
 verify: read the code it concerns (for a library, that version's code or official
-documentation; for an upgrade, the latest stable release, its options included) or run it,
+documentation; for an upgrade, the newest ones it could move to, options included) or run it,
 and say which you did. If you could not, the verdict is undecided, not a win for the
 current shape: name the fact left to check. "The design is sound" without grounds means
 the question was not asked; settle it before you report.
