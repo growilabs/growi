@@ -46,6 +46,14 @@ on it (its hooks and `CLAUDE.md` would load) before reading it.
 
 ## 2. Fix
 
+- Before writing, have another agent design the fix without seeing yours: asked
+  about a finished diff, it tends to look for reasons to accept that shape. Run the
+  step 4 command with its model, effort and safeguards, but tell it only the flaw,
+  in your words, and what not to read: other branches, notes and transcripts that
+  hold your draft, the reporter's fix or earlier findings. Ask for no code, but the
+  candidates compared, how it verified the deciding facts, what stays unsolved, and
+  two or three sentences telling users or admins what to do. Compare it with your
+  idea; if they would see the difference, ask the person which to take.
 - Write the failing test first, then the fix (`.claude/rules/testing.md`).
 - Before patching or working around a dependency's flaw, read or test the newest
   release of the major version in use and the latest stable one: does either fix
