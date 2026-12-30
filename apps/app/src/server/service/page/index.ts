@@ -344,6 +344,10 @@ class PageService implements IPageService {
     );
   }
 
+  isDisabledUserPage(path: string): boolean {
+    return isDisabledUserPagePath(path);
+  }
+
   canDeleteUserHomepageByConfig(): boolean {
     return (
       configManager.getConfig('security:user-homepage-deletion:isEnabled') ??

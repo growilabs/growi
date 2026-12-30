@@ -319,7 +319,7 @@ export const isDisabledUserPagePath = (path: string): boolean;
 **Responsibilities & Constraints**
 - `certifySharedPage`: 共有リンクが有効だと確かめたあと、対象ページのパスを取り、`isDisabledUserPagePath` なら印を付けずに `next()` する。パスを取る検索が 1 回増える。
 - `certify-shared-page-attachment`: `shareLink.relatedPageId` のページのパスで同じ判定をする。
-- `findPageAndMetaDataByViewer` の共有リンクの分岐: `Page.findOne` の結果が無効なユーザーページなら `null` として扱い、通常の分岐と同じ `isNotFound: true, isForbidden: true` を返す。
+- `findPageAndMetaDataByViewer` の共有リンクの分岐: `Page.findOne` の結果が無効なユーザーページなら `null` として扱い、通常の分岐と同じ `isNotFound: true, isForbidden: true` を返す。判定は引数の `pageService.isDisabledUserPage` に頼む。この関数は Next.js の画面側にも別に組み込まれ、そこで import した `configManager` は設定が読み込まれておらず、`getConfig` が例外を投げるため。
 - 印を付けないだけで、各ルート（v1 コメント、`canViewCommentsOfPage`、添付、リビジョン、`/page/info`）は変えない。
 
 **Contracts**: Service [x]

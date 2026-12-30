@@ -11,7 +11,7 @@ import type { PageDocument, PageModel } from '~/server/models/page';
 import { configManager } from '~/server/service/config-manager';
 import { prisma } from '~/utils/prisma';
 
-import { getPageDataForInitial } from './page-data-props';
+type PageDataProps = typeof import('./page-data-props');
 
 const WORKER_ID = process.env.VITEST_WORKER_ID ?? '1';
 const OWNER_NAME = `share-ssr-owner-${WORKER_ID}`;
@@ -30,6 +30,7 @@ const createContext = (
 
 describe('getPageDataForInitial of the shared page', () => {
   let crowi: Crowi;
+  let getPageDataForInitial: PageDataProps['getPageDataForInitial'];
   let Page: PageModel;
   let User: Model<IUser>;
   let owner: HydratedDocument<IUser>;
@@ -67,6 +68,11 @@ describe('getPageDataForInitial of the shared page', () => {
 
   beforeAll(async () => {
     crowi = await getInstance();
+    // Next.js bundles the pages apart from the Express server, so module-level
+    // singletons (e.g. configManager) are other, never-initialized instances there.
+    vi.resetModules();
+    ({ getPageDataForInitial } = await import('./page-data-props'));
+
     Page = mongoose.model<PageDocument, PageModel>('Page');
     User = mongoose.model<IUser>('User');
 

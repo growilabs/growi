@@ -19,7 +19,6 @@ import type { IPageGrantService } from '~/server/service/page-grant';
 import { prisma } from '~/utils/prisma';
 
 import Subscription from '../../models/subscription';
-import { isDisabledUserPagePath } from './is-disabled-user-page-path';
 import type { IPageService } from './page-service';
 
 // ============================================================
@@ -82,10 +81,12 @@ export async function findPageAndMetaDataByViewer(
   let page: PageDoc | null;
   if (isSharedPage && pageId != null) {
     // Share link access already validated upstream; skip permission filtering
-    // except for the user pages the setting hides from everyone
+    // except for the user pages the setting hides from everyone.
+    // Ask pageService: Next.js bundles this module with its own configManager,
+    // which is never loaded.
     const sharedPage = await Page.findOne({ _id: { $eq: pageId } });
     page =
-      sharedPage != null && isDisabledUserPagePath(sharedPage.path)
+      sharedPage != null && pageService.isDisabledUserPage(sharedPage.path)
         ? null
         : sharedPage;
   } else if (pageId != null) {
