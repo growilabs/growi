@@ -81,7 +81,7 @@ export class RelationsService {
 
     const isDataNull =
       relation.permissionsForBroadcastUseCommands == null ||
-      relation.permissionsForBroadcastUseCommands == null;
+      relation.permissionsForSingleUseCommands == null;
     const distanceMillisecondsToExpiredAt =
       relation.getDistanceInMillisecondsToExpiredAt(new Date());
     const isExpired = distanceMillisecondsToExpiredAt < 0;
