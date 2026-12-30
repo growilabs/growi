@@ -4,14 +4,6 @@ packages:
   - 'bin'
 
 overrides:
-  # KEEP: mime v4 is ESM-only (no `require` export). @lykmapipo/common is CommonJS and reads
-  # `mime.getType` / `mime.getExtension` off the require() result (exposed as mimeTypeOf /
-  # mimeExtensionOf). Under Node 24 require(esm), mime v4 resolves to a module *namespace*
-  # whose getType/getExtension live on `.default`, so those top-level accesses are undefined
-  # and mimeTypeOf/mimeExtensionOf throw "is not a function". mime v3's module.exports IS the
-  # Mime instance, so the accesses work. Pin retained until @lykmapipo/common is dropped or
-  # ships ESM-aware mime access.
-  '@lykmapipo/common>mime': 3.0.0
   # CVE-2026-40175 / GHSA-fvcv-3m26-pcqx: Unrestricted Cloud Metadata Exfiltration via CRLF
   # header-injection chain that combines Prototype Pollution from other deps with Axios'
   # unsanitised header merge, enabling HTTP Request Smuggling and AWS IMDSv2 bypass
