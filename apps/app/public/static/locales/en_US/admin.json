@@ -28,6 +28,7 @@
     "Fixed by env var": "This is fixed by the env var <code>{{key}}={{value}}</code>.",
     "register_limitation": "Register limitation",
     "register_limitation_desc": "Restriction of new users' registration",
+    "register_limitation_external_auth_desc": "This does not apply to the first login with external authentication (LDAP / OAuth / OIDC / SAML).",
     "The whitelist of registration permission E-mail address": "The whitelist of registration permission E-mail address",
     "users_without_account": "Users without account is not accessible",
     "example": "Example",

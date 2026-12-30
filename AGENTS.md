@@ -35,7 +35,8 @@ things that genuinely hold monorepo-wide (coding style, security, testing, proje
 structure).
 
 Both tiers use the same layout: `rules/` (loaded as described under Always-Loaded
-Context below), `skills/` (loaded on demand via the Skill tool), and root `commands/`.
+Context below), `skills/` (loaded on demand via the Skill tool), and root `commands/` and
+`agents/` (subagent definitions, whose text only that subagent loads).
 
 ### CLAUDE.md is partly generated
 
@@ -47,9 +48,9 @@ described as not auto-loaded, the spec-language line keeping template headings i
 and the spec-lifecycle and Phase 3 lines kept.
 
 The same upgrade regenerates the `kiro-*` skills, so do not edit them: put anything a
-generated skill should also do into a rule, as `review.md` does for the design-quality
-check in `kiro-review` and `kiro-validate-impl`. (`kiro-spec-cleanup` is this repository's
-own skill, not generated.)
+generated skill should also do into a rule or an agent, as `.claude/agents/reviewer.md`
+does for the design-quality check in `kiro-review` and `kiro-validate-impl`.
+(`kiro-spec-cleanup` is this repository's own skill, not generated.)
 
 ### Cursor Agent (no dual management)
 
@@ -64,6 +65,10 @@ dual management. Instead, a project `sessionStart` hook
 `.claude/rules/` and `apps/app/.claude/rules/` markdown and injects them as
 `additional_context`. **Edit rules only under `.claude/`.** Do not hand-maintain
 rule bodies under `.cursor/`.
+
+Cursor also loads `.claude/agents/`, but it has no `effort` field, does not document the
+`opus` alias, and may fall back to another model, so `reviewer` does not guarantee the
+review floor there.
 
 ### Always-Loaded Context
 

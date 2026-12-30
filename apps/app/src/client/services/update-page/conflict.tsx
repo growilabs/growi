@@ -12,7 +12,6 @@ export const extractRemoteRevisionDataFromErrorObj = (
 
       const remoteRevidsionData = {
         remoteRevisionId: latestRevision.revisionId,
-        remoteRevisionBody: latestRevision.revisionBody,
         remoteRevisionLastUpdateUser: latestRevision.user,
         remoteRevisionLastUpdatedAt: latestRevision.createdAt,
       };

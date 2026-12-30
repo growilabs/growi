@@ -64,8 +64,9 @@ export const isUntitledPageAtom = atom(
   },
 );
 
-// Remote revision data atoms
-export const remoteRevisionBodyAtom = atom<string>();
+// Remote revision data atoms. The body is not held here; it is fetched by id
+// when needed (see the rationale on S2cMessagePageUpdated in s2c-message.ts).
+export const remoteRevisionIdAtom = atom<string>();
 export const remoteRevisionLastUpdateUserAtom = atom<IUserHasId>();
 export const remoteRevisionLastUpdatedAtAtom = atom<Date>();
 
@@ -94,13 +95,13 @@ export const setRemoteRevisionDataAtom = atom(
     _get,
     set,
     data: {
-      body?: string;
+      revisionId?: string;
       lastUpdateUser?: IUserHasId;
       lastUpdatedAt?: Date;
     },
   ) => {
-    if (data.body !== undefined) {
-      set(remoteRevisionBodyAtom, data.body);
+    if (data.revisionId !== undefined) {
+      set(remoteRevisionIdAtom, data.revisionId);
     }
     if (data.lastUpdateUser !== undefined) {
       set(remoteRevisionLastUpdateUserAtom, data.lastUpdateUser);

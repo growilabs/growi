@@ -24,7 +24,7 @@
     "@prometheus-io/client": "^0.16.1",
     "@xmldom/xmldom": "^0.9.12",
     "entities": "^8.1.0",
-    "hono": "^4.13.16",
+    "hono": "^4.13.26",
     "hono-openapi": "^1.5.0",
     "htmlparser2": "=12.0.0",
     "yauzl": "^3.4.0",

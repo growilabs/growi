@@ -39,6 +39,20 @@ export const useSWRxPersonalSettings = (
   );
 };
 
+// null = not issued; undefined is left to mean "not loaded yet" so that SWR
+// does not report a revalidation as a first load
+export const useSWRxApiToken = (): SWRResponse<string | null, Error> => {
+  const isGuestUser = useIsGuestUser();
+
+  return useSWR(
+    !isGuestUser ? '/personal-setting/api-token' : null,
+    (endpoint) =>
+      apiv3Get<{ apiToken?: string }>(endpoint).then(
+        (response) => response.data.apiToken ?? null,
+      ),
+  );
+};
+
 /**
  * Hook for updating basic user information using SWR Mutation
  * This hook returns a trigger function that updates the user's basic info

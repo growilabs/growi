@@ -28,6 +28,7 @@
     "Fixed by env var": "Configuré par la variable d'environnement <code>{{key}}={{value}}</code>.",
     "register_limitation": "Paramètres d'inscription",
     "register_limitation_desc": "Restreindre l'inscription de nouveaux utilisateurs",
+    "register_limitation_external_auth_desc": "Ne s'applique pas à la première connexion avec une authentification externe (LDAP / OAuth / OIDC / SAML).",
     "The whitelist of registration permission E-mail address": "Autoriser l'inscription à ces adresses courriel",
     "users_without_account": "Inaccessible aux utilisateurs sans compte",
     "example": "Exemple",

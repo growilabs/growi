@@ -1,8 +1,8 @@
 import { PlatformTest } from '@tsed/platform-http/testing';
 import SuperTest from 'supertest';
 
-import Server from '../server';
-import { JobStatus, JobStatusSharedWithGrowi } from '../service/pdf-convert';
+import Server from '../server.js';
+import { JobStatus, JobStatusSharedWithGrowi } from '../service/pdf-convert.js';
 
 describe('PdfCtrl', () => {
   beforeAll(PlatformTest.bootstrap(Server));

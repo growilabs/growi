@@ -28,10 +28,10 @@ export type ConflictHandler = (
 ) => void;
 
 type GenerateResolveConflicthandler = () => (
-  revisionId: string,
+  getRevisionId: () => string,
   save: Save,
   saveOptions?: SaveOptions,
-  onConflict?: () => void,
+  onConflict?: (remoteRevisionData: RemoteRevisionData) => void,
 ) => (newMarkdown: string) => Promise<void>;
 
 const useGenerateResolveConflictHandler: GenerateResolveConflicthandler =
@@ -49,10 +49,10 @@ const useGenerateResolveConflictHandler: GenerateResolveConflicthandler =
     });
 
     return useCallback(
-      (revisionId, save, saveOptions, onConflict) => {
+      (getRevisionId, save, saveOptions, onConflict) => {
         return async (newMarkdown) => {
           const page = await save(
-            revisionId,
+            getRevisionId(),
             newMarkdown,
             saveOptions,
             onConflict,
@@ -91,21 +91,27 @@ export const useConflictResolver: ConflictResolver = () => {
 
   return useCallback(
     (remoteRevidsionData, requestMarkdown, save, saveOptions) => {
-      const conflictHandler = () => {
-        const resolveConflictHandler = generateResolveConflictHandler(
-          remoteRevidsionData.remoteRevisionId,
-          save,
-          saveOptions,
-          conflictHandler,
-        );
+      // The version reported by the latest conflict. The resolve handler reads it
+      // when it saves, so a modal which stays open moves on with it.
+      let reportedRevisionId: string;
+
+      const conflictHandler = (latestData: RemoteRevisionData) => {
+        reportedRevisionId = latestData.remoteRevisionId;
         openPageStatusAlert({
           onResolveConflict: () =>
             openConflictDiffModal(requestMarkdown, resolveConflictHandler),
         });
-        setRemoteLatestPageData(remoteRevidsionData);
+        setRemoteLatestPageData(latestData);
       };
 
-      conflictHandler();
+      const resolveConflictHandler = generateResolveConflictHandler(
+        () => reportedRevisionId,
+        save,
+        saveOptions,
+        conflictHandler,
+      );
+
+      conflictHandler(remoteRevidsionData);
     },
     [
       generateResolveConflictHandler,
@@ -153,6 +159,15 @@ export const useConflictEffect = (): void => {
     (data) => {
       const { s2cMessagePageUpdated } = data;
 
+      // An update for another page is never a conflict for the current one;
+      // guard against a stale page-room delivery raising a spurious conflict.
+      if (
+        currentPage?._id == null ||
+        currentPage._id !== s2cMessagePageUpdated.pageId
+      ) {
+        return;
+      }
+
       const remoteRevisionId = s2cMessagePageUpdated.revisionId;
       const remoteRevisionOrigin = s2cMessagePageUpdated.revisionOrigin;
       const currentRevisionId = currentPage?.revision?._id;
@@ -177,6 +192,7 @@ export const useConflictEffect = (): void => {
     },
     [
       closePageStatusAlert,
+      currentPage?._id,
       currentPage?.revision?._id,
       editorMode,
       conflictHandler,

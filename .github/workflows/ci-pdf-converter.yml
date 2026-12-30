@@ -97,9 +97,6 @@ jobs:
         url: ${{ secrets.SLACK_WEBHOOK_URL }}
 
   ci-pdf-converter-launch-prod:
-
-    if: startsWith(github.head_ref, 'mergify/merge-queue/')
-
     runs-on: ubuntu-latest
 
     strategy:
@@ -124,16 +121,6 @@ jobs:
       run: |
         pnpm install --frozen-lockfile
 
-    - name: Restore dist
-      uses: actions/cache/restore@v4
-      with:
-        path: |
-          **/.turbo
-          **/dist
-        key: dist-pdf-converter-prod-${{ runner.OS }}-node${{ matrix.node-version }}-${{ github.sha }}
-        restore-keys: |
-          dist-pdf-converter-prod-${{ runner.OS }}-node${{ matrix.node-version }}-
-
     - name: Build
       working-directory: ./apps/pdf-converter
       run: |
@@ -145,9 +132,14 @@ jobs:
         pnpm deploy out --prod --legacy --filter @growi/pdf-converter
         rm -rf apps/pdf-converter/node_modules && mv out/node_modules apps/pdf-converter/node_modules
 
-    - name: pnpm run start:prod:ci
+    # Without pnpm, as docker-entrypoint.sh does: `pnpm run` would first reinstall
+    # the node_modules assembled above.
+    - name: node dist/index.js --ci
       working-directory: ./apps/pdf-converter
-      run: pnpm run start:prod:ci
+      env:
+        # Nothing reads .env here, and pnpm does not download puppeteer's own browser
+        PUPPETEER_EXECUTABLE_PATH: /usr/bin/chromium
+      run: node dist/index.js --ci
 
     - name: Slack Notification
       uses: weseek/ghaction-slack-notification@master
@@ -158,11 +150,3 @@ jobs:
         channel: '#ci'
         isCompactMode: true
         url: ${{ secrets.SLACK_WEBHOOK_URL }}
-
-    - name: Cache dist
-      uses: actions/cache/save@v4
-      with:
-        path: |
-          **/.turbo
-          **/dist
-        key: dist-pdf-converter-prod-${{ runner.OS }}-node${{ matrix.node-version }}-${{ github.sha }}
