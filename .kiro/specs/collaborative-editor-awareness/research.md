@@ -137,6 +137,9 @@
 - **Context**: Off-screen indicators should reflect the remote cursor's column position horizontally.
 - **Finding**: `view.coordsAtPos()` cannot be called during `update()` (throws "Reading the editor layout" error). Horizontal positioning must be deferred.
 - **Solution**: After `replaceChildren()`, call `view.requestMeasure()` to schedule a read phase (`coordsAtPos` → screen X) and write phase (`style.left` + `transform: translateX(-50%)`). For virtualized positions (outside viewport), fall back to `contentDOM.getBoundingClientRect().left + col * view.defaultCharacterWidth`.
+- **Finding**: The document can shrink between the request and the read phase (a co-editor deletes text). A request that captured `headIndex` then calls `lineAt()` with a position outside the document and throws `RangeError: Invalid position`. CodeMirror logs the error and skips the request.
+- **Decision**: Pass one request object per plugin instance, whose read phase uses the indicators of the latest `update()`. CodeMirror ignores a request object that is already queued, so no `key` is needed.
+- **Alternative rejected**: Keep capturing the indicators, and replace the queued request through `key`. A captured request then survives whenever no new one follows, for example when the extension is removed from the editor, and throws in the same way.
 
 ### Phase 2 — Color-Matched Avatars & Click-to-Scroll
 
