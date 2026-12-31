@@ -267,6 +267,8 @@ export interface IPageService {
 
   canDeleteUserHomepageByConfig(): boolean;
 
+  isDisabledUserPage(path: string): boolean;
+
   isUsersHomepageOwnerAbsent(path: string): Promise<boolean>;
 
   // Normalize parent operations

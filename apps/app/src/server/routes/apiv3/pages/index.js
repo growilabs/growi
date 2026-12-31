@@ -5,8 +5,6 @@ import { serializeUserSecurely } from '@growi/core/dist/models/serializers';
 import {
   isCreatablePage,
   isTrashPage,
-  isUserPage,
-  isUsersTopPage,
 } from '@growi/core/dist/utils/page-path-utils';
 import {
   addHeadingSlash,
@@ -23,6 +21,7 @@ import loginRequiredFactory from '~/server/middlewares/login-required';
 import { GlobalNotificationSettingEvent } from '~/server/models/GlobalNotificationSetting';
 import { configManager } from '~/server/service/config-manager';
 import { findPageAndMetaDataByViewer } from '~/server/service/page/find-page-and-meta-data-by-viewer';
+import { findUserPageWriteRefusal } from '~/server/service/page/user-page-write-guard';
 import { preNotifyService } from '~/server/service/pre-notify';
 import loggerFactory from '~/utils/logger';
 import { prisma } from '~/utils/prisma';
@@ -196,9 +195,6 @@ export const setup = (crowi) => {
       const hideRestrictedByGroup = configManager.getConfig(
         'security:list-policy:hideRestrictedByGroup',
       );
-      const disableUserPages = configManager.getConfig(
-        'security:disableUserPages',
-      );
 
       /**
        * @type {import('~/server/models/page').FindRecentUpdatedPagesOption}
@@ -213,7 +209,6 @@ export const setup = (crowi) => {
         desc: -1,
         hideRestrictedByOwner,
         hideRestrictedByGroup,
-        disableUserPages,
       };
 
       try {
@@ -317,7 +312,7 @@ export const setup = (crowi) => {
    *                    page:
    *                      $ref: '#/components/schemas/Page'
    *          400:
-   *            description: revisionId is missing, or the destination is under a non-existent user's user page. An empty page may be renamed without revisionId.
+   *            description: revisionId is missing, the destination is under /user while user pages are disabled, or the destination is under a non-existent user's user page. An empty page may be renamed without revisionId.
    *          404:
    *            description: Page is not found or forbidden.
    *          409:
@@ -358,13 +353,14 @@ export const setup = (crowi) => {
         );
       }
 
-      if (isUserPage(newPagePath)) {
-        const isExistUser = await User.isExistUserByUserPagePath(newPagePath);
-        if (!isExistUser) {
-          return res.apiv3Err(
-            "Unable to rename a page under a non-existent user's user page",
-          );
-        }
+      const userPageRefusal = await findUserPageWriteRefusal(newPagePath);
+      if (userPageRefusal === 'user-pages-disabled') {
+        return res.apiv3Err('User pages are disabled');
+      }
+      if (userPageRefusal === 'user-home-owner-missing') {
+        return res.apiv3Err(
+          "Unable to rename a page under a non-existent user's user page",
+        );
       }
 
       // check whether path starts slash
@@ -683,15 +679,10 @@ export const setup = (crowi) => {
         includeTrashed = true;
       }
 
-      const disableUserPages = configManager.getConfig(
-        'security:disableUserPages',
-      );
-
       const queryOptions = {
         offset,
         limit,
         includeTrashed,
-        disableUserPages,
       };
 
       try {
@@ -784,13 +775,14 @@ export const setup = (crowi) => {
         );
       }
 
-      if (isUserPage(newPagePath)) {
-        const isExistUser = await User.isExistUserByUserPagePath(newPagePath);
-        if (!isExistUser) {
-          return res.apiv3Err(
-            "Unable to duplicate a page under a non-existent user's user page",
-          );
-        }
+      const userPageRefusal = await findUserPageWriteRefusal(newPagePath);
+      if (userPageRefusal === 'user-pages-disabled') {
+        return res.apiv3Err('User pages are disabled');
+      }
+      if (userPageRefusal === 'user-home-owner-missing') {
+        return res.apiv3Err(
+          "Unable to duplicate a page under a non-existent user's user page",
+        );
       }
 
       // check page existence
@@ -821,20 +813,6 @@ export const setup = (crowi) => {
           ),
           404,
         );
-      }
-
-      const disableUserPages = configManager.getConfig(
-        'security:disableUserPages',
-      );
-      if (disableUserPages) {
-        if (
-          isUsersTopPage(newPagePath) ||
-          isUserPage(newPagePath) ||
-          isUsersTopPage(page.path) ||
-          isUserPage(page.path)
-        ) {
-          return res.apiv3Err('User pages are disabled');
-        }
       }
 
       const isEmptyAndNotRecursively = page.isEmpty && !isRecursively;

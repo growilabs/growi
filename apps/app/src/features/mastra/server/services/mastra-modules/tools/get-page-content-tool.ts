@@ -9,7 +9,6 @@ import { z } from 'zod';
 
 import { populateDataToShowRevision } from '~/server/models/obsolete-page';
 import type { PageDocument, PageModel } from '~/server/models/page';
-import { isDisabledUserPagePath } from '~/server/service/page/is-disabled-user-page-path';
 import loggerFactory from '~/utils/logger';
 
 import type { MastraRequestContextShape } from '../types/request-context';
@@ -223,8 +222,7 @@ export const getPageContentTool = createTool({
               true,
             );
 
-      // The finders above do not apply security:disableUserPages.
-      if (page == null || isDisabledUserPagePath(page.path)) {
+      if (page == null) {
         return {
           result: 'not_found_or_forbidden' as const,
           reason: 'page not found or viewer is not permitted',
