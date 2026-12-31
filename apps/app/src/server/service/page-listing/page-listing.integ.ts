@@ -6,6 +6,7 @@ import mongoose from 'mongoose';
 import { PageActionStage, PageActionType } from '~/interfaces/page-operation';
 import type { PageModel } from '~/server/models/page';
 import type { IPageOperation } from '~/server/models/page-operation';
+import { configManager } from '~/server/service/config-manager';
 
 import { pageListingService } from './page-listing';
 
@@ -55,6 +56,9 @@ describe('page-listing store integration tests', () => {
   };
 
   beforeAll(async () => {
+    // The viewer condition reads security:disableUserPages
+    await configManager.loadConfigs();
+
     // setup models
     const setupPage = (await import('~/server/models/page')).default;
     setupPage(null);

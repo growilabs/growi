@@ -139,61 +139,6 @@ describe('respondWithSinglePage', () => {
       );
       expect(mockRes.apiv3).not.toHaveBeenCalled();
     });
-
-    it('should return 403 when disableUserPages=true and page is a user page', async () => {
-      // Arrange
-      const userPage = createMockPage('/user/john');
-      const mockMeta = createPageInfo();
-      const pageWithMeta: IDataWithMeta<
-        HydratedDocument<PageDocument>,
-        IPageInfoExt
-      > = {
-        data: userPage,
-        meta: mockMeta,
-      };
-
-      // Act
-      await respondWithSinglePage(mockRes, pageWithMeta, {
-        disableUserPages: true,
-      });
-
-      // Assert
-      expect(mockRes.apiv3Err).toHaveBeenCalledWith(
-        expect.objectContaining({
-          message: 'Page is forbidden',
-          code: 'page-is-forbidden',
-        }),
-        403,
-      );
-      expect(mockRes.apiv3).not.toHaveBeenCalled();
-    });
-
-    it('should return 403 when disableUserPages=true and page is a user top page', async () => {
-      // Arrange
-      const userTopPage = createMockPage('/user');
-      const mockMeta = createPageInfo();
-      const pageWithMeta: IDataWithMeta<
-        HydratedDocument<PageDocument>,
-        IPageInfoExt
-      > = {
-        data: userTopPage,
-        meta: mockMeta,
-      };
-
-      // Act
-      await respondWithSinglePage(mockRes, pageWithMeta, {
-        disableUserPages: true,
-      });
-
-      // Assert
-      expect(mockRes.apiv3Err).toHaveBeenCalledWith(
-        expect.objectContaining({
-          message: 'Page is forbidden',
-          code: 'page-is-forbidden',
-        }),
-        403,
-      );
-    });
   });
 
   describe('not-found case', () => {

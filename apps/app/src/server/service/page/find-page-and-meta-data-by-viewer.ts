@@ -81,7 +81,14 @@ export async function findPageAndMetaDataByViewer(
   let page: PageDoc | null;
   if (isSharedPage && pageId != null) {
     // Share link access already validated upstream; skip permission filtering
-    page = await Page.findOne({ _id: { $eq: pageId } });
+    // except for the user pages the setting hides from everyone.
+    // Ask pageService: Next.js bundles this module with its own configManager,
+    // which is never loaded.
+    const sharedPage = await Page.findOne({ _id: { $eq: pageId } });
+    page =
+      sharedPage != null && pageService.isDisabledUserPage(sharedPage.path)
+        ? null
+        : sharedPage;
   } else if (pageId != null) {
     // prioritized
     page = await Page.findByIdAndViewer(pageId, user, null, true);

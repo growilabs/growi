@@ -321,9 +321,9 @@ umbrella の判断（決定 1〜6）とコード上の事実は [../change-propo
 - **Selected Approach**: `isUsablePagePath` は、`path === normalizePath(path)` でないパスを `invalid-path`（Change オペレーションの番号つき）で断る。新規作成のパスと移動先の両方に当てる。`/` はもともと正規化された形なので扱いを変えない（作成のときは受け付け、適用のときに既にあるページとして `path-occupied` になる）。
 
 ### Decision: 適用でも、人の route と同じユーザーページの保護を通す
-- **Context**: 管理者がユーザーページを無効にしている（`security:disableUserPages`）とき、人の route は `/user` の下への書き込みを断る。適用がこれを通らないと、人ができない書き込みを Proposal でできてしまう。
-- **Selected Approach**: 作成のときと適用のときの両方で、人の route と同じ `isUsersTopPage` / `isUserPage` を使う共通の判定 `findUserPageWriteRefusal`（`server/service/page/user-page-write-guard.ts`）で確かめ、当たれば `target-unavailable` にする。存在しないユーザーのホームの下への作成も断る。移動は、無効の確認を移動元と移動先の両方で、持ち主がいるかの確認を移動先だけで行う。これは duplicate の route と同じ規則で、rename の route より厳しい。AI には、ページが無いか閲覧できない場合と同じ値で伝わる。
-- **Trade-offs**: `judgeRevertability` はこの規則を知らないので、ユーザーページを無効にしたあと、`/user` に触れる編集・移動の取り消しは、画面で「戻せる」と出ても、適用では `target-unavailable` で断られる。`delete-completely` (完全な削除) の Change オペレーションは、人の完全な削除と同じく `disableUserPages` を確かめない。
+- **Context**: 管理者がユーザーページを無効にしている（`security:disableUserPages`）とき、人の route は `/user` の下への書き込みを断る。適用がこれを通らないと、人ができない書き込みを Proposal でできてしまう。設定「ユーザーページを無効にする」（`security:disableUserPages`）の扱いは `disable-user-pages-viewer-scope` spec が持つ。
+- **Selected Approach**: 既にあるページを対象にする `edit`・`move` の移動元・`delete-completely`（取り消しの Proposal だけにある）は、対象を `findByIdAndViewer` で取るので、設定が有効なときのユーザーページは返らず、`target-unavailable` になる（個別の確認は持たない）。新しいパスに書く作成と `move` の移動先だけは、共通の判定 `findUserPageWriteRefusal`（`server/service/page/user-page-write-guard.ts`。`newPath` だけを渡す）で確かめ、無効の `/user` の下と、存在しないユーザーのホームの下を断って `target-unavailable` にする。AI には、ページが無いか閲覧できない場合と同じ値で伝わる。
+- **Trade-offs**: 取り消しの判定（`judgeRevertability`）に渡すページの情報は、取り消す人が閲覧できるものだけに絞って読むので、設定が有効なときは、`/user` の下のページの編集の取り消し、`/user` の下への移動の取り消し、`/user` の下の作成の取り消しは、判定の時点で `target-unavailable`（ページが無い）になる。差が残るのは、`/user` の下から外への `move` の取り消しだけである。移動後のページは `/user` の外にあって閲覧でき、判定は元のパスが空いているかしか見ないので「戻せる」と出るが、適用すると `/user` の下へ書き戻すことになり、`findUserPageWriteRefusal({ newPath })` が断って `target-unavailable`（`revert-refused`）になる。`delete-completely` (完全な削除) の Change オペレーションも、対象のページを `findByIdAndViewer` で取るので、設定が有効なときのユーザーページは取れず断られる（人の完全な削除の route も同じ）。
 
 ### Decision: Proposal 承認者の判定は 1 組の純関数にまとめる
 - **Context**: 要件 15–22。Proposal 承認者かどうかの判定と承認権限チェックは、取得・レビュー待ちの一覧・6 つの操作（承認・却下・全体の却下・放棄・Proposal 承認者の追加と削除）・通知のすべてで、同じ答えを出す必要がある。答えが食い違うと、ある応答だけから見えない Change オペレーションの存在が分かってしまう。

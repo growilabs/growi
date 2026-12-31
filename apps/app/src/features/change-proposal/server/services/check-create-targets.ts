@@ -56,13 +56,14 @@ const readViewablePages = async (
   );
 };
 
-// Same paths the edit / create / move handlers check at write time.
+// Same checks the edit / create / move handlers make at write time. A user page
+// that is hidden from the requester never reaches `pages`, so it is refused above.
 const isUnavailable = async (
   op: CreatableOperationInput,
   pages: ReadonlyMap<string, HydratedDocument<PageDocument>>,
 ): Promise<boolean> => {
   if (op.type === 'create') {
-    return (await findUserPageWriteRefusal({ newPath: op.path })) != null;
+    return (await findUserPageWriteRefusal(op.path)) != null;
   }
   const page = pages.get(op.pageId);
   if (page == null) {
@@ -76,12 +77,9 @@ const isUnavailable = async (
   ) {
     return true;
   }
-  const refusal = await findUserPageWriteRefusal(
-    op.type === 'move'
-      ? { existingPath: page.path, newPath: op.toPath }
-      : { existingPath: page.path },
+  return (
+    op.type === 'move' && (await findUserPageWriteRefusal(op.toPath)) != null
   );
-  return refusal != null;
 };
 
 const findUnavailableIndex = async (
