@@ -12,6 +12,7 @@ import {
   describe,
   expect,
   it,
+  onTestFinished,
   vi,
 } from 'vitest';
 
@@ -922,9 +923,83 @@ describe('AuditLogBulkExportJobCronService Integration Test', () => {
       expect(idsIn(uploads[0]).sort()).toEqual(await allActivityIds());
       await expectOneCompleteExport(jobId);
     });
+
+    it('should start over on the server where the previous run is still writing', async () => {
+      // Enough files for the two runs to work in the job's folder at once.
+      await Activity.insertMany(
+        Array.from({ length: 1500 }, () => testActivities[0]),
+      );
+      cronService.maxLogsPerFile = 1;
+      cronService.pageBatchSize = 100;
+      const job = await createJob();
+      const gate = holdAtFile(300);
+      const tick = cronService.executeJob();
+      await gate.reached;
+
+      await auditLogBulkExportService.resetExportJob(job);
+      gate.open();
+      await runToEnd(job.id);
+      await tick;
+
+      expect(uploads.map((upload) => idsIn(upload).sort())).toEqual([
+        await allActivityIds(),
+      ]);
+      await expectOneCompleteExport(job.id);
+      expect(fs.readdirSync(cronService.tmpOutputRootDir)).toEqual([]);
+    });
   });
 
   describe('5. Error Handling', () => {
+    describe('when the DB reports an error for the completion of the job', () => {
+      const failCompletion = (isWritten: boolean) => {
+        const jobs = prisma.auditlogbulkexportjobs;
+        const { updateAsHolder } = jobs;
+        // Not vi.spyOn: restoring it removes the method from a Prisma model.
+        onTestFinished(() => {
+          jobs.updateAsHolder = updateAsHolder;
+        });
+        jobs.updateAsHolder = async (id, token, now, data) => {
+          const isCompletion =
+            data?.status === AuditLogBulkExportJobStatus.completed;
+          const isHeld =
+            !isCompletion || isWritten
+              ? await updateAsHolder.call(jobs, id, token, now, data)
+              : false;
+          if (isCompletion) throw new Error('Connection lost');
+          return isHeld;
+        };
+      };
+
+      it('should delete the attachment once the job has failed', async () => {
+        failCompletion(false);
+        const job = await createJob();
+
+        await cronService.executeJob();
+
+        expect((await findJob(job.id)).status).toBe(
+          AuditLogBulkExportJobStatus.failed,
+        );
+        expect(notifiedActions()).toEqual([FAILED]);
+        expect(await prisma.attachments.count()).toBe(0);
+        expect(mockFileUploadService.deleteFile).toHaveBeenCalledTimes(1);
+      });
+
+      it('should keep the attachment when the completion was written after all', async () => {
+        failCompletion(true);
+        const job = await createJob();
+
+        await cronService.executeJob();
+
+        const attachments = await prisma.attachments.findMany();
+        expect(attachments).toHaveLength(1);
+        expect(await findJob(job.id)).toMatchObject({
+          status: AuditLogBulkExportJobStatus.completed,
+          attachmentId: attachments[0].id,
+        });
+        expect(mockFileUploadService.deleteFile).not.toHaveBeenCalled();
+      });
+    });
+
     it('should fail the job once when the upload fails', async () => {
       vi.mocked(mockFileUploadService.uploadAttachment).mockImplementationOnce(
         async (readable) => {

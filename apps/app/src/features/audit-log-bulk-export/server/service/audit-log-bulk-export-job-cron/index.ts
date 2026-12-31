@@ -110,8 +110,7 @@ class AuditLogBulkExportJobCronService
     // be writing.
     const outputDir = path.join(jobDir, token);
     try {
-      // left by a run that died on this server
-      await fs.promises.rm(jobDir, { recursive: true, force: true });
+      await this.removeLeftovers(jobDir);
       await this.exportAndUpload(job, lease, outputDir);
     } catch (err) {
       await this.handleRunError(err, job, lease);
@@ -178,11 +177,10 @@ class AuditLogBulkExportJobCronService
         },
       );
     } catch (err) {
-      if (lease.signal.aborted) {
-        // No job refers to it, so nothing else would ever delete it.
-        await this.crowi.attachmentService.removeAttachment(attachmentId);
+      const isCompletionRuledOut = await this.handleRunError(err, job, lease);
+      if (isCompletionRuledOut) {
+        await this.removeUnusedAttachment(attachmentId);
       }
-      throw err;
     }
   }
 
@@ -201,16 +199,22 @@ class AuditLogBulkExportJobCronService
     await this.notifyExportResult({ ...job, ...result, lease: null }, action);
   }
 
+  /**
+   * Fail the job unless this run has lost it.
+   *
+   * @returns whether it is certain that this run did not complete the job. An
+   *   error from the DB leaves that open: the completion may have been written
+   *   and only the reply lost.
+   */
   private async handleRunError(
     err: unknown,
     job: auditlogbulkexportjobs,
     lease: JobLease,
-  ): Promise<void> {
+  ): Promise<boolean> {
     if (lease.signal.aborted) {
       logger.info({ err, jobId: job.id }, 'Stopped a run that lost its job');
-      return;
+      return true;
     }
-    logger.error({ err, jobId: job.id }, 'Failed to export audit logs');
     try {
       await this.finish(
         job,
@@ -218,13 +222,29 @@ class AuditLogBulkExportJobCronService
         SupportedAction.ACTION_AUDIT_LOG_BULK_EXPORT_FAILED,
         { status: AuditLogBulkExportJobStatus.failed },
       );
+      logger.error({ err, jobId: job.id }, 'Failed to export audit logs');
+      return true;
     } catch (finishErr) {
-      // Lost, or the DB is unavailable: then the lease expires and a later tick
-      // starts over.
+      if (lease.signal.aborted) {
+        logger.info({ err, jobId: job.id }, 'Stopped a run that lost its job');
+        return false;
+      }
+      // The lease expires and a later tick starts over.
+      logger.error({ err, jobId: job.id }, 'Failed to export audit logs');
       logger.error(
         { err: finishErr, jobId: job.id },
         'Failed to record the failure of the job',
       );
+      return false;
+    }
+  }
+
+  /** No job refers to the attachment, so nothing else would ever delete it. */
+  private async removeUnusedAttachment(attachmentId: string): Promise<void> {
+    try {
+      await this.crowi.attachmentService.removeAttachment(attachmentId);
+    } catch (err) {
+      logger.error({ err, attachmentId }, 'Failed to remove the attachment');
     }
   }
 
@@ -238,6 +258,19 @@ class AuditLogBulkExportJobCronService
         { ...job, status: AuditLogBulkExportJobStatus.failed, lease: null },
         SupportedAction.ACTION_AUDIT_LOG_BULK_EXPORT_JOB_EXPIRED,
       );
+    }
+  }
+
+  /**
+   * Remove what a run that died on this server left. This fails when the
+   * previous run is alive and still writing, as after a restart of the job; that
+   * run removes its own files when it stops.
+   */
+  private async removeLeftovers(jobDir: string): Promise<void> {
+    try {
+      await fs.promises.rm(jobDir, { recursive: true, force: true });
+    } catch (err) {
+      logger.warn({ err, jobDir }, 'Left the files of a previous run');
     }
   }
 
