@@ -54,6 +54,7 @@ Guard / Drift Specs section of the `essential-test-design` skill.
 | `server/service/no-eager-passport-strategy-imports.spec.ts` | `openid-client`, `passport-ldapauth`, `ldapjs`, `passport-saml`, `passport-github`, `passport-google-oauth20` |
 | `.../llm-providers/no-eager-provider-imports.spec.ts` | `@ai-sdk/*`, `@azure/identity` (from the mastra provider graph) |
 | `server/service/markdown-pipeline/no-eager-markdown-pipeline-imports.spec.ts` | `unified`, `remark-*`, `rehype-*`, `mdast-*`, `hast-util-sanitize`, `katex` |
+| `features/mcp-server/server/routes/mcp/no-eager-mcp-imports.spec.ts` | `@modelcontextprotocol/*` (from boot, the MCP router and the MCP admin API); `@mastra/*` (from `mcp-request-handler.ts`); `@mastra/*` and `@modelcontextprotocol/*` (from `features/shared-ai-tools`) |
 
 History: the `openai` SDK and `@azure/identity` used to be boot-loaded through
 the legacy `features/openai` client-delegator until #11293 (agentic

@@ -10,6 +10,7 @@ import {
 import { DEFAULT_DURATION_SEC } from '../config';
 
 class RateLimiterFactory {
+  // TODO: create one limiter per limit value instead of one per key; this map never shrinks (https://redmine.weseek.co.jp/issues/197402)
   private rateLimiters: Map<string, RateLimiterMongo> = new Map();
 
   getOrCreateRateLimiter(key: string, maxRequests: number): RateLimiterMongo {

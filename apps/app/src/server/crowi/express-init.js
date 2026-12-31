@@ -12,6 +12,8 @@ import methodOverride from 'method-override';
 import passport from 'passport';
 import qs from 'qs';
 
+import { MCP_ENDPOINT_PATH } from '~/features/mcp-server/interfaces/mcp-settings';
+import { factory as mcpRouteFactory } from '~/features/mcp-server/server/routes/mcp';
 import { resolveFromRoot } from '~/server/util/project-dir-utils';
 
 import {
@@ -126,6 +128,9 @@ export const setup = (crowi, app) => {
 
   app.use(bodyParser.urlencoded({ extended: true, limit: '50mb' }));
   app.use(bodyParser.json({ limit: '50mb' }));
+  // Ahead of the session, CertifyOrigin and mongoSanitize, which the MCP
+  // endpoint must not go through (see remote-mcp-server-route's design.md).
+  app.use(MCP_ENDPOINT_PATH, mcpRouteFactory(crowi));
   app.use(cookieParser());
 
   // configure express-session

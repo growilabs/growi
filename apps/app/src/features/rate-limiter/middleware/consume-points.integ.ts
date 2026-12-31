@@ -107,4 +107,27 @@ describe('consume-points.ts', async () => {
     // See the maxRequest:500 case above — same fixed 3-round-trip cost
     // regardless of the randomized maxRequests value.
   }, 8_000);
+  it('applies the configured limit to ALL whatever methods the config lists', async () => {
+    const { consumePoints } = await import('./consume-points');
+    const key = `test-key-all-${faker.string.uuid()}`;
+    const config = { method: 'POST', maxRequests: 2 };
+
+    await consumePoints('ALL', key, config);
+    await consumePoints('ALL', key, config);
+
+    await expect(consumePoints('ALL', key, config)).rejects.toMatchObject({
+      remainingPoints: 0,
+    });
+  });
+
+  it('keeps the default limit for a method the config does not list', async () => {
+    const { consumePoints } = await import('./consume-points');
+    const key = `test-key-unlisted-${faker.string.uuid()}`;
+
+    await consumePoints('GET', key, { method: 'POST', maxRequests: 1 });
+
+    await expect(
+      consumePoints('GET', key, { method: 'POST', maxRequests: 1 }),
+    ).resolves.toMatchObject({ consumedPoints: 2 });
+  });
 });
