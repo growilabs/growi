@@ -26,9 +26,12 @@ vi.mock('./DateRangePicker', () => ({ DateRangePicker: () => null }));
 
 const AVAILABLE: SupportedActionType[] = ['PAGE_CREATE', 'PAGE_UPDATE'];
 
-const renderModal = (selectedActions: SupportedActionType[]) => {
+const renderModal = (
+  selectedActions: SupportedActionType[],
+  availableActions = AVAILABLE,
+) => {
   const store = createStore();
-  store.set(auditLogAvailableActionsAtom, AVAILABLE);
+  store.set(auditLogAvailableActionsAtom, availableActions);
 
   render(
     <Provider store={store}>
@@ -37,7 +40,7 @@ const renderModal = (selectedActions: SupportedActionType[]) => {
         onClose={vi.fn()}
         initialActionMap={
           new Map(
-            AVAILABLE.map((action) => [
+            availableActions.map((action) => [
               action,
               selectedActions.includes(action),
             ]),
@@ -82,12 +85,23 @@ describe('AuditLogExportModal', () => {
     const exportButton = renderModal([]);
 
     expect(exportButton).toBeDisabled();
-    expect(screen.getByText(REASON)).toBeVisible();
+    expect(screen.getByRole('status')).toHaveTextContent(REASON);
     expect(exportButton).toHaveAccessibleDescription(REASON);
+  });
+
+  it('does not ask for a selection when the settings leave no action to select', () => {
+    const exportButton = renderModal([], []);
+
+    expect(exportButton).toBeDisabled();
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'audit_log_management.no_available_actions',
+    );
+    expect(screen.queryByText(REASON)).not.toBeInTheDocument();
   });
 
   it('enables the export again once an action is selected', async () => {
     const exportButton = renderModal([]);
+    const status = screen.getByRole('status');
     expect(exportButton).toBeDisabled();
 
     await userEvent.click(
@@ -97,6 +111,8 @@ describe('AuditLogExportModal', () => {
     );
 
     expect(exportButton).toBeEnabled();
-    expect(screen.queryByText(REASON)).not.toBeInTheDocument();
+    // The live region itself stays, so that a screen reader reads later changes.
+    expect(screen.getByRole('status')).toBe(status);
+    expect(status).toBeEmptyDOMElement();
   });
 });

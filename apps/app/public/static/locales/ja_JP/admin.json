@@ -1037,6 +1037,7 @@
     "export_requested": "エクスポートリクエストを受け付けました。完了後に通知されます。",
     "export_failed": "エクスポートの開始に失敗しました",
     "export_requires_action": "エクスポートするアクションを 1 つ以上選択してください",
+    "no_available_actions": "現在の設定では、選択できるアクションがありません",
     "duplicate_export_confirm": "同じ条件のエクスポートが進行中です。やり直しますか？",
     "restart_export": "やり直す",
     "confirm_export": "エクスポートの確認",

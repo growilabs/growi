@@ -94,8 +94,16 @@ const AuditLogExportModalSubstance = ({
   const selectedActions = Array.from(actionMap.entries())
     .filter((v) => v[1])
     .map((v) => v[0]);
-  const isNoActionSelected = selectedActions.length === 0;
-  const noActionReasonId = useId();
+  const disabledReasonId = useId();
+  const disabledReason = (() => {
+    if (auditLogAvailableActionsData.length === 0) {
+      return t('audit_log_management.no_available_actions');
+    }
+    if (selectedActions.length === 0) {
+      return t('audit_log_management.export_requires_action');
+    }
+    return undefined;
+  })();
 
   const buildFilters = () => {
     const filters: IAuditLogBulkExportRequestFilters = {};
@@ -162,11 +170,15 @@ const AuditLogExportModalSubstance = ({
             onChangeAction={actionCheckboxChangedHandler}
             onChangeMultipleAction={multipleActionCheckboxChangedHandler}
           />
-          {isNoActionSelected && (
-            <div id={noActionReasonId} className="form-text text-danger">
-              {t('audit_log_management.export_requires_action')}
-            </div>
-          )}
+          {/* Always rendered: a screen reader reads only changes inside an
+              existing live region, and a disabled button takes no focus. */}
+          <div
+            id={disabledReasonId}
+            role="status"
+            className="form-text text-danger"
+          >
+            {disabledReason}
+          </div>
         </div>
       </ModalBody>
 
@@ -182,8 +194,8 @@ const AuditLogExportModalSubstance = ({
           type="button"
           className="btn btn-primary"
           onClick={exportHandler}
-          disabled={isExporting || isNoActionSelected}
-          aria-describedby={isNoActionSelected ? noActionReasonId : undefined}
+          disabled={isExporting || disabledReason != null}
+          aria-describedby={disabledReasonId}
         >
           {isExporting ? (
             <LoadingSpinner className="me-1 fs-3" />

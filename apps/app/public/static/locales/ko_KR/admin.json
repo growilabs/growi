@@ -1038,6 +1038,7 @@
     "export_requested": "내보내기 요청이 접수되었습니다. 내보내기가 완료되면 알림을 받게 됩니다.",
     "export_failed": "내보내기 시작에 실패했습니다",
     "export_requires_action": "내보낼 작업을 하나 이상 선택하세요",
+    "no_available_actions": "현재 설정에서는 선택할 수 있는 작업이 없습니다",
     "duplicate_export_confirm": "동일한 조건의 내보내기가 이미 진행 중입니다. 다시 시작하시겠습니까?",
     "restart_export": "내보내기 다시 시작",
     "confirm_export": "내보내기 확인",

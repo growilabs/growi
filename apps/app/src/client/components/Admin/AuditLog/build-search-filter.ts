@@ -13,7 +13,7 @@ type BuildActivitySearchFilterArgs = ActionSelection & {
 /**
  * Turn the action selection into the `actions` condition of a request, or
  * undefined (no condition) when every available action is selected. The list
- * and the export share it, so an export holds the activities the list shows.
+ * and the export share it, so both narrow the actions in the same way.
  *
  * The server treats an absent `actions` filter as "match every activity", so
  * sending the full action list adds nothing but weight. Historically that list
