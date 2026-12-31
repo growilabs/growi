@@ -263,13 +263,6 @@ describe('createByParameters — snapshot persistence (read back from DB)', () =
       user: { _id: userId, username: 'grace' },
       snapshot: { username: '' },
     });
-    await prisma.activities.createByParameters({
-      ...byUser,
-      action: SupportedAction.ACTION_PAGE_CREATE,
-      // @ts-expect-error -- an id without a name must not be recordable
-      user: userId,
-    });
-
     const found = await prisma.activities.findMany({
       where: {
         ...byUser,
@@ -287,6 +280,19 @@ describe('createByParameters — snapshot persistence (read back from DB)', () =
         userId,
       }),
     ]);
+  });
+
+  it('refuses to record a bare user id, which would leave the row without a name', async () => {
+    await expect(
+      prisma.activities.createByParameters({
+        ip: TEST_IP,
+        action: SupportedAction.ACTION_PAGE_CREATE,
+        // @ts-expect-error -- an untyped caller can still pass it
+        user: new Types.ObjectId().toHexString(),
+      }),
+    ).rejects.toThrow();
+
+    expect(await prisma.activities.count({ where: { ip: TEST_IP } })).toBe(0);
   });
 
   it("req 4.2 — a snapshot-less call still creates the activity; username stays unset (no '' placeholder)", async () => {

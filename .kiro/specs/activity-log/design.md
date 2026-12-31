@@ -532,7 +532,7 @@ export function settleActivityRecord(
 
 - Preconditions: `activityId` は採番済み。`shouldPersist` は単一情報源で算出済み。`context` はリスナーが `take` 済み。`activityParameters` から `contributor` は除去済み。
 - Postconditions: 戻り値が非 null なら「対象内かつ作成成功」。null なら「対象外で何も作らなかった」または「作成に失敗した」。どちらの null も通知はしない。
-- 操作したユーザーは、ID とユーザー名を組にした1つの値 `ActivityUser`（`{ _id, username }`、`server/models/activity.ts`）で渡す。ID だけでは型が通らない。`createByParameters` がこの値から `userId` と `snapshot.username` の両方を書くので、呼び出し側は `snapshot.username` を組み立てない（ユーザー名のない行は、監査ログをユーザー名で絞り込んだときに出てこないため）。ユーザーのいない記録（未認証のリクエスト、システムの処理）は `user` を省略する。`createActivity` で直接記録するときも同じ。
+- 操作したユーザーは、ID とユーザー名を組にした1つの値 `ActivityUser`（`{ _id, username }`、`server/models/activity.ts`）で渡す。ID だけでは型が通らず、型検査の効かない呼び出し元が渡しても例外になる。ジョブのように ID だけを持つ処理は `findActivityUser(userId)` で組を作る。ユーザーが削除済みか見つからないときの名前は `null`（分からない）で、ID は残る。削除するとユーザー名が `deleted_at_<時刻>` に書き換わるため、それを名前として記録しない。`createByParameters` がこの値から `userId` と `snapshot.username` の両方を書くので、呼び出し側は `snapshot.username` を組み立てない（ユーザー名のない行は、監査ログをユーザー名で絞り込んだときに出てこないため）。ユーザーのいない記録（未認証のリクエスト、システムの処理）は `user` を省略する。`createActivity` で直接記録するときも同じ。
 - Invariants: 記録可否の判断を内部で行わない。副系（記録）の失敗はリクエスト本体を止めない（想定外エラーは呼び出し側が捕捉）。
 
 ### Service / orchestrator

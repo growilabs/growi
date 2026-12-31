@@ -23,8 +23,9 @@ listener (`service/activity.ts`) takes the context **synchronously** (before any
 `user` is one value, `ActivityUser` (`{ _id, username }`), both there and in
 `createActivity()`; `createByParameters` writes `userId` and `snapshot.username`
 from it, because the audit log's username filter reads only the latter. Code that
-holds just a user id (a job, a recovery) looks the user up; do not cast an id into
-`user` or build `snapshot.username` yourself. Omit `user` when there is none.
+holds just a user id (a job) gets it from `findActivityUser(userId)`, which gives
+`username: null` for a deleted user instead of the `deleted_at_…` placeholder. Do not
+cast an id into `user` or build `snapshot.username` yourself. Omit `user` when there is none.
 
 ## Rule 1 — emit the activity BEFORE the response is sent
 

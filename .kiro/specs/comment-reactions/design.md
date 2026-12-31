@@ -686,7 +686,7 @@ declare function loadReactionChips(
 **Responsibilities & Constraints**
 - 順序は `accessTokenParser([SCOPE.WRITE.FEATURES.PAGE], { acceptLegacy: true })` → `loginRequiredFactory(crowi, false)` → `excludeReadOnlyUserIfCommentNotAllowed` → `addActivity` → validators → `apiV3FormValidator` → handler（`activity-recording.md` Rule 2）。`certifySharedPage` は通さない。
 - 対象の解決: `prisma.comments.findUnique({ where: { id }, select: { id, pageId } })` で存在を確認し、続けて `findPageAndMetaDataByViewer` で閲覧判定をする。どちらで失敗しても、同じ 404 `notfound_or_forbidden` を返す（要件 5.3、`page-write-action-403-404.md`）。
-- 監査ログ: `changed` が true のときだけ、`res.apiv3()` の前に `activityEvent.emit('update', res.locals.activity._id, { action, target: pageId, targetModel: MODEL_PAGE, event: commentId, eventModel: MODEL_COMMENT, snapshot: { username, emoji } })` を呼ぶ。
+- 監査ログ: `changed` が true のときだけ、`res.apiv3()` の前に `activityEvent.emit('update', res.locals.activity._id, { action, target: pageId, targetModel: MODEL_PAGE, event: commentId, eventModel: MODEL_COMMENT, snapshot: { emoji } })` を呼ぶ。
 - 応答のコメントは `getCommentListItem({ commentId, pageId, viewerId: req.user._id })` で作る。書き込みの後に読み直すので、他の利用者のリアクションも含めた最新の状態になる（要件 2.9）。読み直しの `await` は emit より前に済ませ、emit と `res.apiv3()` の間に `await` を挟まない（Rule 1）。
 - 読み直しが `null`（対象の解決のあと、書き込みか読み直しまでの間にコメントが削除された）のときは、この要求で行を追加していた（`isReacted: true` で `changed: true`）なら、その行を削除してから、emit せずに 404 `notfound_or_forbidden` を返す。削除は、削除済みのコメントに行が孤立して残らないようにするため。削除は努力目標で、失敗しても 404 を返し、失敗はログに残す（500 にしない）。利用者から見ると対象がもう無いので、対象の解決で見つからなかったときと同じ応答にそろえる。追加・解除としては記録せず（要件 9.4 の「拒否」と同じ扱い）、`addActivity` の finalizer が `ACTION_UNSETTLED` を残す。コメントの削除そのものは `COMMENT_REMOVE` で記録される。
 - 読み直しでリアクションの取り込みだけが失敗した（`comment.reactions` が `null`）ときは、書き込みは成功しているので、200 と `changed` の値をそのまま返す。クライアントはこの `comment` で置き換えず、一覧を取り直す（「useCommentReactions」を参照）。
@@ -756,7 +756,7 @@ type UpdateCommentReactionResponseBody = {
 - `ACTION_COMMENT_REACTION_ADD = 'COMMENT_REACTION_ADD'`、`ACTION_COMMENT_REACTION_REMOVE = 'COMMENT_REACTION_REMOVE'` を `SupportedAction` と `MediumActionGroup` に追加する（Large は継承）。`/^COMMENT_/` によって、監査ログの「コメント」カテゴリに自動で入る（要件 9.3）。
 - `EssentialActionGroup` には入れない。通知の生成対象にならない（要件 9.5）。`ActivityLogActions`（最近のアクティビティ）とコントリビューショングラフにも入れない。
 - snapshot: `CommentReactionSnapshot = DefaultSnapshot & { emoji: string }` を定義して `ISnapshot` に加える。`emoji` には `ReactionKey` の文字列を入れる。
-- **snapshot が保存されるまでの経路**（実コードで確認）: route の `activityEvent.emit('update', id, { ..., snapshot: { username, emoji } })` → `ActivityService` の `update` リスナー → `settleActivityRecord`（`service/activity/settle-activity-record.ts`。受け取った snapshot を、操作者の `user` とともにそのまま渡す）→ `prisma.activities.createByParameters`（`server/models/activity.ts`）。
+- **snapshot が保存されるまでの経路**（実コードで確認）: route の `activityEvent.emit('update', id, { ..., snapshot: { emoji } })` → `ActivityService` の `update` リスナー → `settleActivityRecord`（`service/activity/settle-activity-record.ts`。受け取った snapshot を、操作者の `user` とともにそのまま渡す）→ `prisma.activities.createByParameters`（`server/models/activity.ts`）。
   - `createByParameters` は、渡された snapshot をそのまま保存しない。`snapshotData` で `id`、`username`、`originalName`、`pagePath`、`pageId`、`fileSize` だけを取り出して組み立て直す。`updateByParameters` が使う `buildSnapshotUpdateEnvelope` も同じく、決まった項目だけを `{ update: { ... } }` に詰める。そのため、Prisma の `ActivitiesSnapshot` に `emoji` を足すだけでは、**`emoji` は黙って捨てられて保存されない**。
   - 両者は、受け取った snapshot を `AttachmentRemoveSnapshot`（添付ファイルの variant）の型として読んでいる。`CommentReactionSnapshot` もこの型に代入できてしまう（余分な項目があっても代入できる）ので、型の検査では `emoji` の取りこぼしに気づけない。
 - **変更**（`activity-log-snapshot` の「永続層は全 variant を許す superset」の方針に沿う）:
