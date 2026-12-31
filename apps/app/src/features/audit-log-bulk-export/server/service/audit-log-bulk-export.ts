@@ -33,9 +33,9 @@ export interface IAuditLogBulkExportService {
 function canonicalizeFilters(filters: IAuditLogBulkExportFilters) {
   const normalized: Record<string, unknown> = {};
 
-  if (filters.usernames?.length) {
-    normalized.usernames = [...new Set(filters.usernames)].sort();
-  }
+  // Kept even when empty, so that the hash never matches a job stored without
+  // usernames by an earlier version.
+  normalized.usernames = [...new Set(filters.usernames ?? [])].sort();
   if (filters.actions?.length) {
     normalized.actions = [...filters.actions].sort();
   }

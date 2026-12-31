@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import mongoose from 'mongoose';
 
 import type { SupportedActionType } from '~/interfaces/activity';
@@ -186,6 +187,42 @@ describe('AuditLogBulkExportService', () => {
           where: { id: firstJobId },
         });
         expect(job?.restartFlag).toBe(true);
+      });
+
+      // The cron fails a job without usernames, so restarting it would never export anything.
+      it.each([
+        ['no filter', {}],
+        ['an action filter', { actions: ['PAGE_VIEW' as const] }],
+      ])('should create a new job instead of restarting one stored without usernames, with %s', async (_label, filters) => {
+        const { insertedId } = await mongoose.connection
+          .collection('auditlogbulkexportjobs')
+          .insertOne({
+            user: user._id,
+            filters: { users: [], actions: [], ...filters },
+            // Earlier versions left empty conditions out of the hash.
+            filterHash: createHash('sha256')
+              .update(JSON.stringify(filters))
+              .digest('hex'),
+            format: AuditLogBulkExportFormat.json,
+            status: AuditLogBulkExportJobStatus.exporting,
+            restartFlag: false,
+            totalExportedCount: 0,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          });
+
+        const jobId = await auditLogBulkExportService.createOrResetExportJob(
+          filters,
+          AuditLogBulkExportFormat.json,
+          user._id,
+          true,
+        );
+
+        expect(jobId).not.toBe(insertedId.toString());
+        const createdJob = await prisma.auditlogbulkexportjobs.findUnique({
+          where: { id: jobId },
+        });
+        expect(createdJob?.filters.usernames).toEqual([]);
       });
     });
 
