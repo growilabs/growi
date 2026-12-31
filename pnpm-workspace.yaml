@@ -17,37 +17,6 @@ overrides:
   # unsanitised header merge, enabling HTTP Request Smuggling and AWS IMDSv2 bypass
   # (CVSS Critical). Fixed in 1.15.0 - see https://github.com/advisories/GHSA-fvcv-3m26-pcqx
   axios: ^1.15.0
-  # Dedupe @codemirror/commands to a single version. <= 6.10.2 has a bug where
-  # Shift+Arrow selection gets stuck on soft-wrapped lines (growilabs/growi#11093);
-  # fixed in 6.10.3. Without this, transitive consumers (@uiw/*, codemirror) keep
-  # pulling 6.8.0 alongside our direct 6.10.3.
-  '@codemirror/commands': ^6.10.3
-  # Dedupe @babel/core to a single patch so Turbopack's build-time
-  # .next/node_modules/<pkg>-<hash> symlinks survive `pnpm deploy --prod`.
-  # next@16 declares @babel/core as an optional peer, and pnpm bakes the resolved
-  # peer version into next's (and next-i18next's, which embeds next's) virtual-store
-  # dir name. The full dev install deduped it to 7.29.7, but `pnpm deploy --prod`
-  # re-resolved the prod-only graph to 7.29.0 — a different .pnpm dir name — so the
-  # symlinks Turbopack baked at build time dangled in the prod tarball
-  # (check-next-symlinks.sh failure). Both are patch-equal and babel is an unused
-  # optional peer here (GROWI builds with Turbopack/SWC), so pinning the higher patch
-  # is safe and keeps the dev build hash unchanged.
-  # See apps/app/.claude/rules/package-dependencies.md.
-  '@babel/core': 7.29.7
-  # Dedupe the CodeMirror/Lezer parser stack to a single copy each. CodeMirror and
-  # Lezer require exactly ONE instance of these packages at runtime: a syntax tree
-  # (Tree/TreeNode/TreeCursor from @lezer/common) built by one copy is traversed with
-  # the classes of whichever copy is imported at the traversal site, and across two
-  # copies an internal field is undefined -> "Cannot read properties of undefined
-  # (reading 'length')" in TreeNode.nextChild. The full install had drifted to two
-  # copies each (@lezer/common 1.5.1+1.5.2, @lezer/lr 1.4.8+1.4.10,
-  # @codemirror/language 6.12.2+6.12.3) via transitive @uiw/*/codemirror consumers.
-  # Pre-ESM bundling deduped them, masking the drift; after the ESM/Turbopack flip
-  # both copies land in separate client chunks, so a Yjs collaborative update -> reparse
-  # crosses the copies and crashes the editor (typed text vanishes on the next resync).
-  '@lezer/common': ^1.5.2
-  '@lezer/lr': ^1.4.10
-  '@codemirror/language': ^6.12.3
   # Match the katex.css bundled by apps/app (0.18 prefixed CSS classes).
   # Remove once rehype-katex allows katex ^0.18 (remarkjs/remark-math#121).
   'rehype-katex>katex': ^0.18.2
