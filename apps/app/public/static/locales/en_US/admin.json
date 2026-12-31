@@ -1037,6 +1037,7 @@
     "export_audit_log": "Export Audit Log",
     "export_requested": "Export request accepted. You will be notified when the export is complete.",
     "export_failed": "Failed to start export",
+    "export_requires_action": "Select at least one action to export",
     "duplicate_export_confirm": "An export with the same conditions is already in progress. Do you want to restart it?",
     "restart_export": "Restart Export",
     "confirm_export": "Confirm Export",

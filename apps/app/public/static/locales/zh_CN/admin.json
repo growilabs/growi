@@ -1036,6 +1036,7 @@
     "export_audit_log": "导出审核日志",
     "export_requested": "导出请求已接受。导出完成后将通知您。",
     "export_failed": "导出启动失败",
+    "export_requires_action": "请至少选择一个要导出的行动",
     "duplicate_export_confirm": "已有相同条件的导出正在进行中。是否要重新启动它？",
     "restart_export": "重新启动导出",
     "confirm_export": "确认导出",
