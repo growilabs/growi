@@ -78,13 +78,16 @@ jobs:
   # `push`, `github.event.pull_request` is absent and the comparison is
   # simply false, which is harmless since `github.head_ref` is already empty
   # there.
+  #
+  # `==` compares literally, so a wildcard never matches here, unlike in
+  # `on.push.branches` above. Use `startsWith` for a branch series.
   test-prod-node24:
     uses: ./.github/workflows/reusable-app-prod.yml
     if: |
       ( github.event_name == 'push'
         || github.base_ref == 'master'
-        || github.base_ref == 'dev/7.*.x'
-        || github.base_ref == 'dev/8.*.x'
+        || startsWith( github.base_ref, 'dev/7.' )
+        || startsWith( github.base_ref, 'dev/8.' )
         || startsWith( github.base_ref, 'release/' )
         || startsWith( github.head_ref, 'mergify/merge-queue/' ))
       && !( contains( github.event.pull_request.labels.*.name, 'flag/skip-heavy-ci' )
