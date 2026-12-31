@@ -139,12 +139,11 @@ describe('AuditLogBulkExportService', () => {
         expect(createdJob?.filters.usernames).toEqual([user.username]);
       });
 
-      // Versions that filter by `users` take an empty array as "no user filter"
-      // and would export the records of every user.
+      // The cron takes a job without the list for one stored by an earlier version.
       it.each([
         ['given', ['alice']],
         ['omitted', undefined],
-      ])('should not store users when usernames is %s', async (_label, usernames) => {
+      ])('should store the usernames as a list when they are %s', async (_label, usernames) => {
         const jobId = await auditLogBulkExportService.createOrResetExportJob(
           { usernames },
           AuditLogBulkExportFormat.json,

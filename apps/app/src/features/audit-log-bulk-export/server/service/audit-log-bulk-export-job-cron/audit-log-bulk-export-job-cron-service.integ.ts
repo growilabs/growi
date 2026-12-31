@@ -333,7 +333,7 @@ describe('AuditLogBulkExportJobCronService Integration Test', () => {
       });
     });
 
-    describe('1-2. With Filters (actions / dateFrom / dateTo / users)', () => {
+    describe('1-2. With Filters (actions / dateFrom / dateTo / usernames)', () => {
       it('should export only filtered activities', async () => {
         const job = await prisma.auditlogbulkexportjobs.create({
           data: {
@@ -345,7 +345,7 @@ describe('AuditLogBulkExportJobCronService Integration Test', () => {
               ],
               dateFrom: new Date('2023-01-01T00:00:00Z'),
               dateTo: new Date('2023-01-02T23:59:59Z'),
-              users: [testUser._id.toString()],
+              usernames: ['testuser'],
             },
             format: AuditLogBulkExportFormat.json,
             status: AuditLogBulkExportJobStatus.exporting,
@@ -582,7 +582,10 @@ describe('AuditLogBulkExportJobCronService Integration Test', () => {
       describe('jobs stored without usernames by an earlier version', () => {
         // Raw insert: prisma.create() would fill in the default for the key
         // that such jobs do not have.
-        const insertJob = async (users: mongoose.Types.ObjectId[]) => {
+        const insertJob = async (
+          users: mongoose.Types.ObjectId[],
+          status: AuditLogBulkExportJobStatus,
+        ) => {
           const jobId = new mongoose.Types.ObjectId();
           await mongoose.connection
             .collection('auditlogbulkexportjobs')
@@ -593,7 +596,7 @@ describe('AuditLogBulkExportJobCronService Integration Test', () => {
               filters: { users, actions: [LOGIN] },
               filterHash: 'job-without-usernames-hash',
               format: AuditLogBulkExportFormat.json,
-              status: AuditLogBulkExportJobStatus.exporting,
+              status,
               restartFlag: false,
               totalExportedCount: 0,
               createdAt: new Date(),
@@ -602,24 +605,55 @@ describe('AuditLogBulkExportJobCronService Integration Test', () => {
           return jobId.toString();
         };
 
-        it('should filter by the stored user IDs', async () => {
-          const ids = await seedActivities();
+        it.each([
+          ['exporting', 'with user IDs', () => [testUser._id]],
+          ['exporting', 'without user IDs', () => []],
+          ['uploading', 'with user IDs', () => [testUser._id]],
+        ] as const)('should fail a job that is %s %s instead of exporting it', async (status, _label, getUsers) => {
+          await seedActivities();
+          const jobId = await insertJob([...getUsers()], status);
 
-          const exported = await runExport(await insertJob([testUser._id]));
+          await cronService.executeJob();
 
-          expect(exported).toEqual(
-            [ids.active, ids.beforeRename, ids.noUsername].sort(),
+          const job = await prisma.auditlogbulkexportjobs.findUniqueOrThrow({
+            where: { id: jobId },
+          });
+          expect(job.status).toBe(AuditLogBulkExportJobStatus.failed);
+          expect(fs.existsSync(cronService.getTmpOutputDir(job))).toBe(false);
+          expect(uploadAttachmentSpy).not.toHaveBeenCalled();
+          expect(mockActivityService.createActivity).toHaveBeenCalledTimes(1);
+          expect(mockActivityService.createActivity).toHaveBeenCalledWith(
+            expect.objectContaining({
+              action: SupportedAction.ACTION_AUDIT_LOG_BULK_EXPORT_FAILED,
+              user: testUser._id.toString(),
+            }),
           );
         });
 
-        it('should not filter by user when no user IDs are stored', async () => {
+        it('should go on to the jobs queued after it', async () => {
           const ids = await seedActivities();
+          await insertJob([], AuditLogBulkExportJobStatus.exporting);
+          const nextJobId =
+            await auditLogBulkExportService.createOrResetExportJob(
+              { usernames: ['deleted-user'], actions: [LOGOUT] },
+              AuditLogBulkExportFormat.json,
+              testUser._id,
+            );
 
-          const exported = await runExport(await insertJob([]));
+          await cronService.executeJob();
+          await cronService.executeJob();
 
-          expect(exported).toEqual(
-            [ids.active, ids.deleted, ids.beforeRename, ids.noUsername].sort(),
+          const nextJob = await waitForJobStatus(
+            nextJobId,
+            AuditLogBulkExportJobStatus.uploading,
           );
+          const outputDir = cronService.getTmpOutputDir(nextJob);
+          const exported = fs
+            .readdirSync(outputDir)
+            .flatMap((file) =>
+              JSON.parse(fs.readFileSync(path.join(outputDir, file), 'utf8')),
+            );
+          expect(exported.map(({ _id }) => _id)).toEqual([ids.deletedLogout]);
         });
       });
     });
@@ -793,13 +827,13 @@ describe('AuditLogBulkExportJobCronService Integration Test', () => {
   });
 
   describe('4. Error Handling', () => {
-    describe('4-1. No Record for the Stored User IDs', () => {
-      it('should fail with no results when the user IDs stored by an earlier version match no record', async () => {
+    describe('4-1. Nonexistent Users Filter', () => {
+      it('should fail with no results for nonexistent usernames', async () => {
         const job = await prisma.auditlogbulkexportjobs.create({
           data: {
             userId: testUser._id.toString(),
             filters: {
-              users: [new mongoose.Types.ObjectId().toString()],
+              usernames: ['no-such-user'],
             },
             format: AuditLogBulkExportFormat.json,
             status: AuditLogBulkExportJobStatus.exporting,
