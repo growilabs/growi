@@ -125,8 +125,7 @@ describe('generateAddActivityMiddleware', () => {
       expect(mockBeginActivity).toHaveBeenCalledWith({
         ip: '127.0.0.1',
         endpoint: '/_api/v3/pages/revert',
-        userId: USER_ID_HEX,
-        username: 'alice',
+        user: { _id: USER_ID_HEX, username: 'alice' },
         createdAt: ARRIVAL_TIME,
       });
     });

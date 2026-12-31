@@ -756,7 +756,7 @@ type UpdateCommentReactionResponseBody = {
 - `ACTION_COMMENT_REACTION_ADD = 'COMMENT_REACTION_ADD'`、`ACTION_COMMENT_REACTION_REMOVE = 'COMMENT_REACTION_REMOVE'` を `SupportedAction` と `MediumActionGroup` に追加する（Large は継承）。`/^COMMENT_/` によって、監査ログの「コメント」カテゴリに自動で入る（要件 9.3）。
 - `EssentialActionGroup` には入れない。通知の生成対象にならない（要件 9.5）。`ActivityLogActions`（最近のアクティビティ）とコントリビューショングラフにも入れない。
 - snapshot: `CommentReactionSnapshot = DefaultSnapshot & { emoji: string }` を定義して `ISnapshot` に加える。`emoji` には `ReactionKey` の文字列を入れる。
-- **snapshot が保存されるまでの経路**（実コードで確認）: route の `activityEvent.emit('update', id, { ..., snapshot: { username, emoji } })` → `ActivityService` の `update` リスナー → `settleActivityRecord`（`service/activity/settle-activity-record.ts`。受け取った snapshot を展開して `username` を補い、そのまま渡す）→ `prisma.activities.createByParameters`（`server/models/activity.ts`）。
+- **snapshot が保存されるまでの経路**（実コードで確認）: route の `activityEvent.emit('update', id, { ..., snapshot: { username, emoji } })` → `ActivityService` の `update` リスナー → `settleActivityRecord`（`service/activity/settle-activity-record.ts`。受け取った snapshot を、操作者の `user` とともにそのまま渡す）→ `prisma.activities.createByParameters`（`server/models/activity.ts`）。
   - `createByParameters` は、渡された snapshot をそのまま保存しない。`snapshotData` で `id`、`username`、`originalName`、`pagePath`、`pageId`、`fileSize` だけを取り出して組み立て直す。`updateByParameters` が使う `buildSnapshotUpdateEnvelope` も同じく、決まった項目だけを `{ update: { ... } }` に詰める。そのため、Prisma の `ActivitiesSnapshot` に `emoji` を足すだけでは、**`emoji` は黙って捨てられて保存されない**。
   - 両者は、受け取った snapshot を `AttachmentRemoveSnapshot`（添付ファイルの variant）の型として読んでいる。`CommentReactionSnapshot` もこの型に代入できてしまう（余分な項目があっても代入できる）ので、型の検査では `emoji` の取りこぼしに気づけない。
 - **変更**（`activity-log-snapshot` の「永続層は全 variant を許す superset」の方針に沿う）:

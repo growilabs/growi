@@ -493,7 +493,7 @@ stateDiagram-v2
 - 作成・返信作成それぞれで `Activity` レコードを発行してから `CommentService.prepareMentionNotifications` を呼び出す（`prepareMentionNotifications` が `activityId` を要求するため）
 - 解決トグルの認可は、ページへのコメント権限を持つログイン済みユーザーであれば作成者に限定しない（4.2, 4.3の文言通り）。解決トグルは起点コメントに対してのみ行える（返信や通常コメントのIDを渡された場合は400を返す）
 - 一覧の取得は持たない。画面は、`useSWRxInlineComments` の取得部分（`comment` スペックが持つ）から、起点コメントと返信の親子の一覧を受け取る（取得と組み直しの規則は `comment` スペックの design.md を参照）。同じフックが返す書き込みの関数（作成・解決トグル・編集・削除）は本スペックが持つ（タスク 4.1）
-- `updateComment`／`updateReply` は形状（起点／返信）と `creatorId === actorId` を再検証してから `comment` を更新する（編集・削除の認可は投稿者本人限定。通常コメントの `comments.update`／`comments.remove` と同じ規律に従う）。`deleteComment` は形状・投稿者を検証したうえで `removeWithReplies(id)` を呼び返信も道連れに削除し、`deleteReply` は単純な単一行削除を行う
+- `updateComment`／`updateReply` は形状（起点／返信）と `creatorId === actor._id` を再検証してから `comment` を更新する（編集・削除の認可は投稿者本人限定。通常コメントの `comments.update`／`comments.remove` と同じ規律に従う）。`deleteComment` は形状・投稿者を検証したうえで `removeWithReplies(id)` を呼び返信も道連れに削除し、`deleteReply` は単純な単一行削除を行う
 
 **Dependencies**
 - Outbound: `crowi.commentService.prepareMentionNotifications` — メンション通知（P0）
@@ -518,13 +518,14 @@ interface CreateInlineCommentReplyInput {
 }
 
 interface InlineCommentService {
-  create(input: CreateInlineCommentInput, creatorId: string): Promise<IInlineComment>;
-  createReply(input: CreateInlineCommentReplyInput, creatorId: string): Promise<InlineCommentReply>;
-  setResolved(id: string, resolved: boolean, actorId: string): Promise<IInlineComment>;
-  updateComment(id: string, comment: string, actorId: string): Promise<IInlineComment>;
-  updateReply(id: string, comment: string, actorId: string): Promise<InlineCommentReply>;
-  deleteComment(id: string, actorId: string): Promise<void>;
-  deleteReply(id: string, actorId: string): Promise<void>;
+  // ActivityUser = { _id, username }: the audit log records both.
+  create(input: CreateInlineCommentInput, creator: ActivityUser): Promise<IInlineComment>;
+  createReply(input: CreateInlineCommentReplyInput, creator: ActivityUser): Promise<InlineCommentReply>;
+  setResolved(id: string, resolved: boolean, actor: ActivityUser): Promise<IInlineComment>;
+  updateComment(id: string, comment: string, actor: ActivityUser): Promise<IInlineComment>;
+  updateReply(id: string, comment: string, actor: ActivityUser): Promise<InlineCommentReply>;
+  deleteComment(id: string, actor: ActivityUser): Promise<void>;
+  deleteReply(id: string, actor: ActivityUser): Promise<void>;
 }
 ```
 - Preconditions: `create` は `anchor.quote` が空文字でないこと（1.7 はクライアント側でも防ぐが、サーバー側でも検証する）。`createReply` は `parentId` が指す行が `isInline: true` かつ `replyToId` が `null`（＝起点コメントである）こと。`updateComment`／`deleteComment` は `id` が起点コメントであること、`updateReply`／`deleteReply` は `id` が返信であることを要求し、いずれも `actorId` が対象行の `creatorId` と一致することを要求する
@@ -814,7 +815,7 @@ model comments {
 - 認可はすべて既存の `apiv3` ミドルウェアチェーン（`accessTokenParser` → `loginRequired`）を再利用し、独自の認可ロジックを新設しない。書き込み系の7ルート（作成・返信作成・解決トグル・編集2・削除2）はすべて、これに加えて `excludeReadOnlyUserIfCommentNotAllowed` も既存ミドルウェアとして再利用し、読み取り専用利用者の制限をサーバー側で最終判定する（要件1.10、4.7、18.9）
 - 新規の `inline-comment` ルートはすべて書き込みのルートで、`certifySharedPage` を一切経由しない。共有リンク経由でインラインコメントを作成・編集・削除・解決する経路は無い。共有リンク経由でインラインコメントを読めるかどうか（読める。読み取り専用）と、その根拠は `comment` スペック（要件 3.3、`research.md`）が持つ。共有リンク画面にインラインコメントを出さないこと（要件6.2）は、画面側の表示の範囲の決定であり、データを隠すための仕組みではない
 - 解決トグルはページへのコメント権限を持つ任意のログイン済みユーザーが行える（作成者限定ではない）。これは要件4.2/4.3の文言通りの決定であり、将来「作成者限定にすべきか」が論点になった場合は要件フェーズに立ち戻って明示的に決定する
-- 編集・削除は解決トグルとは異なり投稿者本人限定（`creatorId === actorId`）である。クライアント側の `creatorId === currentUser?._id` チェックはそれ自体では認可の境界にならず（クライアント側のstateは古い可能性・偽装される可能性がある）、`comments.update`／`comments.remove` とまったく同じく、サーバー側のルート・サービスが変更前に投稿者本人であることを独立に再検証する
+- 編集・削除は解決トグルとは異なり投稿者本人限定（`creatorId === actor._id`）である。クライアント側の `creatorId === currentUser?._id` チェックはそれ自体では認可の境界にならず（クライアント側のstateは古い可能性・偽装される可能性がある）、`comments.update`／`comments.remove` とまったく同じく、サーバー側のルート・サービスが変更前に投稿者本人であることを独立に再検証する
 
 ## 本文の markdown の一部を指定しての作成（要件26）
 

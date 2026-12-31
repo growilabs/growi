@@ -327,14 +327,14 @@ class PageBulkExportJobCronService
     pageBulkExportJob: pagebulkexportjobs,
     action: SupportedActionType,
   ) {
+    const user = await mongoose
+      .model<IUser>('User')
+      .findById(pageBulkExportJob.userId, 'username');
     const activity = await this.crowi.activityService.createActivity({
       action,
       targetModel: SupportedTargetModel.MODEL_PAGE_BULK_EXPORT_JOB,
       target: pageBulkExportJob,
-      user: pageBulkExportJob.userId,
-      snapshot: {
-        username: '',
-      },
+      user,
     });
     if (activity == null) {
       return;

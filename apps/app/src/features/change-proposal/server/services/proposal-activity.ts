@@ -75,8 +75,7 @@ export const recordProposalActivity = (
       : beginActivity({
           ip: request?.ip,
           endpoint: request?.endpoint,
-          userId: operator._id.toString(),
-          username: operator.username,
+          user: operator,
           createdAt: new Date(),
         });
 

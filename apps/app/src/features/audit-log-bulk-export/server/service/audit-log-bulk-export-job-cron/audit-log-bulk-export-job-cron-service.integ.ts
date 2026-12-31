@@ -742,7 +742,7 @@ describe('AuditLogBulkExportJobCronService Integration Test', () => {
         expect(mockActivityService.createActivity).toHaveBeenCalledWith(
           expect.objectContaining({
             action: SupportedAction.ACTION_AUDIT_LOG_BULK_EXPORT_COMPLETED,
-            user: testUser._id.toString(),
+            user: expect.objectContaining({ username: testUser.username }),
             target: expect.objectContaining({ id: job.id }),
           }),
         );

@@ -208,14 +208,14 @@ class AuditLogBulkExportJobCronService
       { targetModel: SupportedTargetModel.MODEL_AUDIT_LOG_BULK_EXPORT_JOB },
       'Creating activity with targetModel',
     );
+    const user = await mongoose
+      .model<IUser>('User')
+      .findById(auditLogBulkExportJob.userId, 'username');
     const activity = await this.crowi.activityService.createActivity({
       action,
       targetModel: SupportedTargetModel.MODEL_AUDIT_LOG_BULK_EXPORT_JOB,
       target: auditLogBulkExportJob,
-      user: auditLogBulkExportJob.userId,
-      snapshot: {
-        username: '',
-      },
+      user,
     });
     if (activity == null) {
       return;

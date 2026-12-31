@@ -179,9 +179,21 @@ function normalizeUpdateIdField(
 }
 
 /**
+ * The user an activity is recorded for. The id and the name are one value on
+ * purpose: the audit log is searched by the recorded name only, so a row that
+ * holds just the id is never found.
+ */
+export type ActivityUser = {
+  _id: string | Types.ObjectId;
+  username: string;
+};
+
+/**
  * Parameters accepted by createByParameters — mirrors the Mongoose static's
- * caller interface.  `user` and `target` may be either a bare ID string or a
- * Mongoose document / plain object (normalization is done inside the method).
+ * caller interface. `target` may be either a bare ID string or a Mongoose
+ * document / plain object (normalization is done inside the method). `user` is
+ * the acting user, from which both `userId` and `snapshot.username` are
+ * recorded; omit it for an activity without a user (e.g. a failed login).
  *
  * `id` lets the caller pre-mint the row's ObjectId (activity-log record
  * gate: the middleware mints the id up front and the row is created only at
@@ -198,7 +210,7 @@ function normalizeUpdateIdField(
 export type IActivityParameters = {
   id?: string;
   _id?: string;
-  user?: unknown;
+  user?: ActivityUser | null;
   target?: unknown;
   targetModel?: string;
   eventModel?: string;
@@ -413,9 +425,9 @@ export const extension = Prisma.defineExtension((client) => {
          * Create an activity from parameters.
          *
          * Mirrors the existing Mongoose static `createByParameters`.
-         * Defensively normalizes `user` and `target` from objects to ID
-         * strings so callers that pass Mongoose documents work unchanged
-         * (Key Decision 4: normalization lives inside the extension).
+         * Normalizes `user` and `target` to ID strings so callers that pass
+         * Mongoose documents work unchanged (Key Decision 4: normalization
+         * lives inside the extension).
          *
          * The full ISnapshot union is persisted: attachment-removal fields
          * (originalName / pagePath / pageId / fileSize) reach the stored
@@ -453,7 +465,7 @@ export const extension = Prisma.defineExtension((client) => {
           const snapshotData: Prisma.activitiesUncheckedCreateInput['snapshot'] =
             {
               id: new Types.ObjectId().toString(),
-              username: snap?.username,
+              username: user?.username ?? snap?.username,
               originalName: snap?.originalName,
               pagePath: snap?.pagePath,
               pageId: snap?.pageId,
