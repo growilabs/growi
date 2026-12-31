@@ -1,11 +1,5 @@
-export class AuditLogBulkExportJobExpiredError extends Error {
+export class AuditLogBulkExportJobLeaseLostError extends Error {
   constructor() {
-    super('Audit-log-bulk-export job has expired');
-  }
-}
-
-export class AuditLogBulkExportJobRestartedError extends Error {
-  constructor() {
-    super('Audit-log-bulk-export job has restarted');
+    super('Audit-log-bulk-export job is no longer held by this run');
   }
 }

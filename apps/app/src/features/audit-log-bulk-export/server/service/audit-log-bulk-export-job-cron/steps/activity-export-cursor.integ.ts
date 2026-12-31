@@ -1,9 +1,9 @@
 /**
- * Integration tests — audit-log export cursor: order and resume semantics (req 3.3).
+ * Integration tests — audit-log export cursor: order and batching (req 3.3).
  *
  * `exportActivityCursor` is the async generator that streams all activities
  * matching a filter in ascending `id` (_id) order, one batch at a time, using
- * Prisma `findMany` with `id: { gt: lastId }` to resume.  These tests seed
+ * Prisma `findMany` with `id: { gt: lastId }`.  These tests seed
  * activities via `prisma.activities.createMany` (explicit `_id` ObjectId strings —
  * research R4) into the same per-worker test DB, then assert the observable
  * contracts:
@@ -11,9 +11,6 @@
  *   - All matching activities are yielded in ascending `_id` order (req 3.3 order).
  *   - Batching: the cursor yields every record exactly once, even when batchSize
  *     is smaller than the total count (correctness across multiple fetch rounds).
- *   - Resume / `startAfterId`: passing a `lastExportedId` correctly skips records
- *     up to and including that id, yielding only what follows — no skips or dups
- *     (req 3.3 resume semantics).
  *   - The `where` base filter is respected: records not matching the filter are
  *     not included even when interspersed with matching records.
  *
@@ -23,7 +20,7 @@
  *
  * Requirements: 3.3
  * Design: activity-export-cursor executor; "CSV エクスポートの cursor バッチング (確定3)";
- *   "_id 昇順・id>lastExportedId で再開可能 … 現行 find().cursor() と同一順序 (要件 3.3)".
+ *   "_id 昇順・現行 find().cursor() と同一順序 (要件 3.3)".
  */
 
 import { Types } from 'mongoose';
@@ -139,40 +136,6 @@ describe('exportActivityCursor', () => {
     // Assert: all 7 seeded docs, no duplicates
     expect(collectedIds).toHaveLength(7);
     expect(new Set(collectedIds).size).toBe(7);
-  });
-
-  it('req 3.3 — resume via startAfterId: continues from lastExportedId without skips or dups', async () => {
-    // Arrange: seed 6 activities with stable, sortable IDs
-    const userId = new Types.ObjectId().toHexString();
-    // Generate IDs and sort them to know the exact ascending order
-    const ids = Array.from({ length: 6 }, () =>
-      new Types.ObjectId().toHexString(),
-    ).sort();
-
-    await prisma.activities.createMany({
-      data: ids.map((id) =>
-        makeActivityData({
-          id,
-          userId,
-          action: ActivityLogActions.ACTION_PAGE_CREATE,
-        }),
-      ),
-    });
-
-    // Simulate: first export run consumed the first 3 docs (ids[0..2])
-    const lastExportedId = ids[2];
-
-    const where: ActivityCursorWhere = { ip: TEST_IP };
-
-    // Act: resume from lastExportedId — should yield ids[3], ids[4], ids[5]
-    const resumed = await collectAll(
-      exportActivityCursor(prisma, where, 10, lastExportedId),
-    );
-    const resumedIds = resumed.map((doc) => doc.id);
-
-    // Assert: exactly the 3 remaining records, in ascending order
-    expect(resumedIds).toHaveLength(3);
-    expect(resumedIds).toEqual([ids[3], ids[4], ids[5]]);
   });
 
   it('req 3.3 — where filter excludes non-matching activities', async () => {

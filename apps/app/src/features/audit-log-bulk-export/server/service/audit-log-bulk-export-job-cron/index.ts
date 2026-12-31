@@ -1,6 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Readable } from 'node:stream';
 import type { IUser } from '@growi/core';
 import type archiver from 'archiver';
 import mongoose from 'mongoose';
@@ -9,9 +9,9 @@ import type { auditlogbulkexportjobs } from '~/generated/prisma/client';
 import type { SupportedActionType } from '~/interfaces/activity';
 import { SupportedAction, SupportedTargetModel } from '~/interfaces/activity';
 import type Crowi from '~/server/crowi';
-import type { ObjectIdLike } from '~/server/interfaces/mongoose-utils';
 import { findActivityUser } from '~/server/service/activity/index';
 import CronService from '~/server/service/cron';
+import { preNotifyService } from '~/server/service/pre-notify';
 import loggerFactory from '~/utils/logger';
 import { prisma } from '~/utils/prisma';
 
@@ -19,50 +19,26 @@ import {
   AuditLogBulkExportJobInProgressJobStatus,
   AuditLogBulkExportJobStatus,
 } from '../../../interfaces/audit-log-bulk-export';
-import {
-  AuditLogBulkExportJobExpiredError,
-  AuditLogBulkExportJobRestartedError,
-} from './errors';
+import { LEASE_DURATION_MS } from '../../models/audit-log-bulk-export-job';
+import { holdJobLease, type JobLease } from './job-lease';
+import { compressAndUpload } from './steps/compress-and-upload';
+import { exportAuditLogsToFsAsync } from './steps/exportAuditLogsToFsAsync';
 
 const logger = loggerFactory('growi:service:audit-log-export-job-cron');
 
 export interface IAuditLogBulkExportJobCronService {
   crowi: Crowi;
-  activityEvent: NodeJS.EventEmitter;
-  tmpOutputRootDir: string;
   pageBatchSize: number;
   maxLogsPerFile: number;
   compressFormat: archiver.Format;
   compressLevel: number;
-  proceedBulkExportJob(
-    auditLogBulkExportJob: auditlogbulkexportjobs,
-  ): Promise<void>;
-  getTmpOutputDir(auditLogBulkExportJob: auditlogbulkexportjobs): string;
-  getStreamInExecution(jobId: ObjectIdLike): Readable | undefined;
-  setStreamInExecution(jobId: ObjectIdLike, stream: Readable): void;
-  removeStreamInExecution(jobId: ObjectIdLike): void;
-  notifyExportResultAndCleanUp(
-    action: SupportedActionType,
-    auditLogBulkExportJob: auditlogbulkexportjobs,
-  ): Promise<void>;
-  handleError(
-    err: Error | null,
-    auditLogBulkExportJob: auditlogbulkexportjobs,
-  ): Promise<void>;
-  cleanUpExportJobResources(
-    auditLogBulkExportJob: auditlogbulkexportjobs,
-    restarted?: boolean,
-  ): Promise<void>;
 }
-
-import { preNotifyService } from '~/server/service/pre-notify';
-
-import { compressAndUpload } from './steps/compress-and-upload';
-import { exportAuditLogsToFsAsync } from './steps/exportAuditLogsToFsAsync';
 
 /**
  * Manages cronjob which proceeds AuditLogBulkExportJobs in progress.
- * If AuditLogBulkExportJob finishes the current step, the next step will be started on the next cron execution.
+ * One run takes a job from the first record to the uploaded file. The lease
+ * stored in the job keeps other cron ticks and other servers from starting it
+ * again meanwhile; when a run dies, its lease expires and a later tick starts over.
  */
 class AuditLogBulkExportJobCronService
   extends CronService
@@ -84,7 +60,8 @@ class AuditLogBulkExportJobCronService
 
   compressLevel = 6;
 
-  private streamInExecutionMemo: { [key: string]: Readable } = {};
+  // A lease survives three failed attempts to extend it
+  leaseExtendIntervalMs = LEASE_DURATION_MS / 4;
 
   constructor(crowi: Crowi) {
     super();
@@ -115,186 +92,224 @@ class AuditLogBulkExportJobCronService
     );
   }
 
-  async proceedBulkExportJob(auditLogBulkExportJob: auditlogbulkexportjobs) {
+  /**
+   * Run the job to the end, or do nothing when another run holds it.
+   */
+  async proceedBulkExportJob(job: auditlogbulkexportjobs): Promise<void> {
+    const token = randomUUID();
+    const isClaimed = await prisma.auditlogbulkexportjobs.claimLease(
+      job.id,
+      token,
+      new Date(),
+    );
+    if (!isClaimed) return;
+
+    const lease = holdJobLease(job.id, token, this.leaseExtendIntervalMs);
+    const jobDir = path.join(this.tmpOutputRootDir, job.id);
+    // Not shared with other runs of the job: one that lost its lease may still
+    // be writing.
+    const outputDir = path.join(jobDir, token);
     try {
-      // Queued before `usernames` was introduced, when users that could not be
-      // found were dropped from the filter: the result would be wrong, and the
-      // job does not tell whether any were. New jobs always store the list, even
-      // when it is empty. Despite its type, a missing one reads as null.
-      if (auditLogBulkExportJob.filters.usernames == null) {
-        await this.notifyExportResultAndCleanUp(
-          SupportedAction.ACTION_AUDIT_LOG_BULK_EXPORT_FAILED,
-          auditLogBulkExportJob,
-        );
-        return;
-      }
-      if (auditLogBulkExportJob.restartFlag) {
-        await this.cleanUpExportJobResources(auditLogBulkExportJob, true);
-        await prisma.auditlogbulkexportjobs.update({
-          where: { id: auditLogBulkExportJob.id },
-          data: {
-            restartFlag: false,
-            status: AuditLogBulkExportJobStatus.exporting,
-            lastExportedId: null,
-            totalExportedCount: 0,
-          },
-        });
-        return;
-      }
-      const User = mongoose.model<IUser>('User');
-      const user = await User.findById(auditLogBulkExportJob.userId);
-
-      if (!user) {
-        throw new Error(
-          `User not found for audit log export job: ${auditLogBulkExportJob.id}`,
-        );
-      }
-
-      if (
-        auditLogBulkExportJob.status === AuditLogBulkExportJobStatus.exporting
-      ) {
-        await exportAuditLogsToFsAsync.bind(this)(auditLogBulkExportJob);
-      } else if (
-        auditLogBulkExportJob.status === AuditLogBulkExportJobStatus.uploading
-      ) {
-        await compressAndUpload.bind(this)(user, auditLogBulkExportJob);
-      }
+      // left by a run that died on this server
+      await fs.promises.rm(jobDir, { recursive: true, force: true });
+      await this.exportAndUpload(job, lease, outputDir);
     } catch (err) {
-      logger.error(err);
+      await this.handleRunError(err, job, lease);
+    } finally {
+      lease.stopExtending();
+      await this.removeOutputDir(outputDir);
     }
   }
 
-  getTmpOutputDir(auditLogBulkExportJob: auditlogbulkexportjobs): string {
-    const jobId = auditLogBulkExportJob.id;
-    return path.join(this.tmpOutputRootDir, jobId);
-  }
-
-  /**
-   * Get the stream in execution for a job.
-   * A getter method that includes "undefined" in the return type
-   */
-  getStreamInExecution(jobId: ObjectIdLike): Readable | undefined {
-    return this.streamInExecutionMemo[jobId.toString()];
-  }
-
-  /**
-   * Set the stream in execution for a job
-   */
-  setStreamInExecution(jobId: ObjectIdLike, stream: Readable) {
-    this.streamInExecutionMemo[jobId.toString()] = stream;
-  }
-
-  /**
-   * Remove the stream in execution for a job
-   */
-  removeStreamInExecution(jobId: ObjectIdLike) {
-    delete this.streamInExecutionMemo[jobId.toString()];
-  }
-
-  async notifyExportResultAndCleanUp(
-    action: SupportedActionType,
-    auditLogBulkExportJob: auditlogbulkexportjobs,
+  private async exportAndUpload(
+    job: auditlogbulkexportjobs,
+    lease: JobLease,
+    outputDir: string,
   ): Promise<void> {
-    try {
-      const updatedJob = await prisma.auditlogbulkexportjobs.update({
-        where: { id: auditLogBulkExportJob.id },
-        data: {
-          status:
-            action === SupportedAction.ACTION_AUDIT_LOG_BULK_EXPORT_COMPLETED
-              ? AuditLogBulkExportJobStatus.completed
-              : AuditLogBulkExportJobStatus.failed,
-        },
-      });
-      await this.notifyExportResult(updatedJob, action);
-    } catch (err) {
-      logger.error(err);
+    // Queued before `usernames` was introduced, when users that could not be
+    // found were dropped from the filter: the result would be wrong, and the
+    // job does not tell whether any were. New jobs always store the list, even
+    // when it is empty. Despite its type, a missing one reads as null.
+    if (job.filters.usernames == null) {
+      throw new Error(`The filter of the job is out of date: ${job.id}`);
     }
-    await this.cleanUpExportJobResources(auditLogBulkExportJob);
+
+    const User = mongoose.model<IUser>('User');
+    const user = await User.findById(job.userId);
+    if (!user) {
+      throw new Error(`User not found for audit log export job: ${job.id}`);
+    }
+
+    const totalExportedCount = await exportAuditLogsToFsAsync.bind(this)(
+      job,
+      outputDir,
+      lease.signal,
+    );
+    if (totalExportedCount === 0) {
+      await this.finish(
+        job,
+        lease,
+        SupportedAction.ACTION_AUDIT_LOG_BULK_EXPORT_NO_RESULTS,
+        { status: AuditLogBulkExportJobStatus.failed },
+      );
+      return;
+    }
+
+    await lease.update({
+      status: AuditLogBulkExportJobStatus.uploading,
+      totalExportedCount,
+    });
+    const attachmentId = await compressAndUpload.bind(this)(
+      user,
+      job,
+      outputDir,
+      lease.signal,
+    );
+    try {
+      await this.finish(
+        job,
+        lease,
+        SupportedAction.ACTION_AUDIT_LOG_BULK_EXPORT_COMPLETED,
+        {
+          status: AuditLogBulkExportJobStatus.completed,
+          completedAt: new Date(),
+          totalExportedCount,
+          attachmentId,
+        },
+      );
+    } catch (err) {
+      if (lease.signal.aborted) {
+        // No job refers to it, so nothing else would ever delete it.
+        await this.crowi.attachmentService.removeAttachment(attachmentId);
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * End the job and notify the requester. Rejects without notifying when the
+   * lease is lost.
+   */
+  private async finish(
+    job: auditlogbulkexportjobs,
+    lease: JobLease,
+    action: SupportedActionType,
+    result: Partial<auditlogbulkexportjobs>,
+  ): Promise<void> {
+    lease.stopExtending();
+    await lease.update({ ...result, lease: { unset: true } });
+    await this.notifyExportResult({ ...job, ...result, lease: null }, action);
+  }
+
+  private async handleRunError(
+    err: unknown,
+    job: auditlogbulkexportjobs,
+    lease: JobLease,
+  ): Promise<void> {
+    if (lease.signal.aborted) {
+      logger.info({ err, jobId: job.id }, 'Stopped a run that lost its job');
+      return;
+    }
+    logger.error({ err, jobId: job.id }, 'Failed to export audit logs');
+    try {
+      await this.finish(
+        job,
+        lease,
+        SupportedAction.ACTION_AUDIT_LOG_BULK_EXPORT_FAILED,
+        { status: AuditLogBulkExportJobStatus.failed },
+      );
+    } catch (finishErr) {
+      // Lost, or the DB is unavailable: then the lease expires and a later tick
+      // starts over.
+      logger.error(
+        { err: finishErr, jobId: job.id },
+        'Failed to record the failure of the job',
+      );
+    }
+  }
+
+  /**
+   * Fail a job that has passed the time limit. A run that is still processing
+   * it stops when it next extends the lease.
+   */
+  async expireJob(job: auditlogbulkexportjobs): Promise<void> {
+    if (await prisma.auditlogbulkexportjobs.failIfInProgress(job.id)) {
+      await this.notifyExportResult(
+        { ...job, status: AuditLogBulkExportJobStatus.failed, lease: null },
+        SupportedAction.ACTION_AUDIT_LOG_BULK_EXPORT_JOB_EXPIRED,
+      );
+    }
+  }
+
+  private async removeOutputDir(outputDir: string): Promise<void> {
+    try {
+      await fs.promises.rm(outputDir, { recursive: true, force: true });
+      await fs.promises.rmdir(path.dirname(outputDir));
+    } catch (err) {
+      // The parent is missing when nothing was exported, and not empty when
+      // another run of the job has started on this server.
+      if (err.code !== 'ENOENT' && err.code !== 'ENOTEMPTY') {
+        logger.error(err);
+      }
+    }
+  }
+
+  async removeOutputDirsOlderThan(threshold: Date): Promise<void> {
+    const root = this.tmpOutputRootDir;
+    if (!fs.existsSync(root)) return;
+    const names = await fs.promises.readdir(root);
+    await Promise.all(
+      names.map(async (name) => {
+        const dir = path.join(root, name);
+        try {
+          const { mtime } = await fs.promises.stat(dir);
+          if (mtime < threshold) {
+            await fs.promises.rm(dir, { recursive: true, force: true });
+          }
+        } catch (err) {
+          logger.error(err);
+        }
+      }),
+    );
   }
 
   private async notifyExportResult(
     auditLogBulkExportJob: auditlogbulkexportjobs,
     action: SupportedActionType,
   ) {
-    logger.debug(
-      { targetModel: SupportedTargetModel.MODEL_AUDIT_LOG_BULK_EXPORT_JOB },
-      'Creating activity with targetModel',
-    );
-    const activity = await this.crowi.activityService.createActivity({
-      action,
-      targetModel: SupportedTargetModel.MODEL_AUDIT_LOG_BULK_EXPORT_JOB,
-      target: auditLogBulkExportJob,
-      user: await findActivityUser(auditLogBulkExportJob.userId),
-    });
-    if (activity == null) {
-      return;
-    }
-    // createActivity's result never has `user` populated (only `userId`) --
-    // reference the acting user we already have on hand instead.
-    const getAdditionalTargetUsers = async () => [auditLogBulkExportJob.userId];
-    const preNotify = preNotifyService.generatePreNotify(
-      activity,
-      getAdditionalTargetUsers,
-    );
-    this.activityEvent.emit(
-      'updated',
-      activity,
-      auditLogBulkExportJob,
-      preNotify,
-    );
-  }
-
-  async handleError(
-    err: Error | null,
-    auditLogBulkExportJob: auditlogbulkexportjobs,
-  ) {
-    if (err == null) return;
-
-    if (err instanceof AuditLogBulkExportJobExpiredError) {
-      logger.error(err);
-      await this.notifyExportResultAndCleanUp(
-        SupportedAction.ACTION_AUDIT_LOG_BULK_EXPORT_JOB_EXPIRED,
-        auditLogBulkExportJob,
+    try {
+      logger.debug(
+        { targetModel: SupportedTargetModel.MODEL_AUDIT_LOG_BULK_EXPORT_JOB },
+        'Creating activity with targetModel',
       );
-    } else if (err instanceof AuditLogBulkExportJobRestartedError) {
-      logger.info(err.message);
-      await this.cleanUpExportJobResources(auditLogBulkExportJob);
-    } else {
-      logger.error(err);
-      await this.notifyExportResultAndCleanUp(
-        SupportedAction.ACTION_AUDIT_LOG_BULK_EXPORT_FAILED,
-        auditLogBulkExportJob,
-      );
-    }
-  }
-
-  async cleanUpExportJobResources(
-    auditLogBulkExportJob: auditlogbulkexportjobs,
-    restarted = false,
-  ) {
-    const streamInExecution = this.getStreamInExecution(
-      auditLogBulkExportJob.id,
-    );
-    if (streamInExecution != null) {
-      if (restarted) {
-        streamInExecution.destroy(new AuditLogBulkExportJobRestartedError());
-      } else {
-        streamInExecution.destroy(new AuditLogBulkExportJobExpiredError());
+      const activity = await this.crowi.activityService.createActivity({
+        action,
+        targetModel: SupportedTargetModel.MODEL_AUDIT_LOG_BULK_EXPORT_JOB,
+        target: auditLogBulkExportJob,
+        user: await findActivityUser(auditLogBulkExportJob.userId),
+      });
+      if (activity == null) {
+        return;
       }
-      this.removeStreamInExecution(auditLogBulkExportJob.id);
+      // createActivity's result never has `user` populated (only `userId`) --
+      // reference the acting user we already have on hand instead.
+      const getAdditionalTargetUsers = async () => [
+        auditLogBulkExportJob.userId,
+      ];
+      const preNotify = preNotifyService.generatePreNotify(
+        activity,
+        getAdditionalTargetUsers,
+      );
+      this.activityEvent.emit(
+        'updated',
+        activity,
+        auditLogBulkExportJob,
+        preNotify,
+      );
+    } catch (err) {
+      // The job has ended; a failed notice must not change its result.
+      logger.error(err);
     }
-
-    const promises = [
-      fs.promises.rm(this.getTmpOutputDir(auditLogBulkExportJob), {
-        recursive: true,
-        force: true,
-      }),
-    ];
-
-    const results = await Promise.allSettled(promises);
-    results.forEach((result) => {
-      if (result.status === 'rejected') logger.error(result.reason);
-    });
   }
 }
 

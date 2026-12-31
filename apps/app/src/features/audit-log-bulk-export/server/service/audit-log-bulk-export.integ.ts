@@ -173,6 +173,12 @@ describe('AuditLogBulkExportService', () => {
             user._id,
           );
 
+        await prisma.auditlogbulkexportjobs.claimLease(
+          firstJobId,
+          'running',
+          new Date(),
+        );
+
         const secondJobId =
           await auditLogBulkExportService.createOrResetExportJob(
             filters,
@@ -186,7 +192,7 @@ describe('AuditLogBulkExportService', () => {
         const job = await prisma.auditlogbulkexportjobs.findUnique({
           where: { id: firstJobId },
         });
-        expect(job?.restartFlag).toBe(true);
+        expect(job?.lease).toBeNull();
       });
 
       // The cron fails a job without usernames, so restarting it would never export anything.
@@ -350,28 +356,24 @@ describe('AuditLogBulkExportService', () => {
   });
 
   describe('resetExportJob', () => {
-    it('should set restartFlag to true', async () => {
-      const filters = { actions: ['PAGE_VIEW'] as SupportedActionType[] };
-
+    it('should take the job away from its run and let another one claim it', async () => {
+      const jobs = prisma.auditlogbulkexportjobs;
       const jobId = await auditLogBulkExportService.createOrResetExportJob(
-        filters,
+        { actions: ['PAGE_VIEW'] },
         AuditLogBulkExportFormat.json,
         user._id,
       );
+      expect(await jobs.claimLease(jobId, 'running', new Date())).toBe(true);
+      expect(await jobs.claimLease(jobId, 'next', new Date())).toBe(false);
 
-      const job = await prisma.auditlogbulkexportjobs.findUnique({
-        where: { id: jobId },
-      });
-      expect(job?.restartFlag).toBeFalsy();
+      await auditLogBulkExportService.resetExportJob(
+        await jobs.findUniqueOrThrow({ where: { id: jobId } }),
+      );
 
-      if (job) {
-        await auditLogBulkExportService.resetExportJob(job);
-      }
-
-      const updatedJob = await prisma.auditlogbulkexportjobs.findUnique({
-        where: { id: jobId },
-      });
-      expect(updatedJob?.restartFlag).toBe(true);
+      expect(await jobs.updateAsHolder(jobId, 'running', new Date())).toBe(
+        false,
+      );
+      expect(await jobs.claimLease(jobId, 'next', new Date())).toBe(true);
     });
   });
 
