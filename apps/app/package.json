@@ -102,7 +102,7 @@
     "@codemirror/lang-html": "^6.4.5",
     "@codemirror/lang-javascript": "^6.1.9",
     "@codemirror/lang-markdown": "^6.3.2",
-    "@codemirror/language": "^6.12.1",
+    "@codemirror/language": "^6.12.3",
     "@codemirror/language-data": "^6.5.1",
     "@codemirror/merge": "^6.8.0",
     "@codemirror/state": "^6.7.6",
