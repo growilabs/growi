@@ -925,20 +925,19 @@ describe('AuditLogBulkExportJobCronService Integration Test', () => {
     });
 
     it('should start over on the server where the previous run is still writing', async () => {
-      // Enough files for the two runs to work in the job's folder at once.
-      await Activity.insertMany(
-        Array.from({ length: 1500 }, () => testActivities[0]),
-      );
-      cronService.maxLogsPerFile = 1;
-      cronService.pageBatchSize = 100;
       const job = await createJob();
-      const gate = holdAtFile(300);
+      const gate = holdAtFile(4);
       const tick = cronService.executeJob();
       await gate.reached;
 
       await auditLogBulkExportService.resetExportJob(job);
-      gate.open();
+      // A file written during the removal makes it fail with ENOTEMPTY; removing
+      // only the folder itself, which has files, fails in the same way every time.
+      vi.spyOn(fs.promises, 'rm').mockImplementationOnce((dir) =>
+        fs.promises.rmdir(dir),
+      );
       await runToEnd(job.id);
+      gate.open();
       await tick;
 
       expect(uploads.map((upload) => idsIn(upload).sort())).toEqual([
