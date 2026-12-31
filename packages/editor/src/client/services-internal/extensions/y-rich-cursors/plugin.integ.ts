@@ -585,16 +585,21 @@ describe('Off-screen indicator positioning when the document shrinks before the 
   };
 
   it('positions the remaining indicator at the new position', async () => {
-    const { ytext, onException, placeRemoteCursor, indicators } = await setup();
+    const { ytext, view, onException, placeRemoteCursor, indicators } =
+      await setup();
+    // At the end of the last line, so that the expected position is not 0
     placeRemoteCursor(2, CONTENT.length - 1);
     expect(indicators()).toHaveLength(1);
 
-    ytext.delete(LINE.length * 10, CONTENT.length - LINE.length * 10);
+    // Keep the first 10 lines and the last one
+    ytext.delete(LINE.length * 10, CONTENT.length - LINE.length * 11);
     await nextFrame();
 
     expect(onException).not.toHaveBeenCalled();
     expect(indicators()).toHaveLength(1);
-    expect(indicators()[0].style.left).toMatch(/^-?[\d.]+px$/);
+    expect(indicators()[0].style.left).toBe(
+      `${'Line'.length * view.defaultCharacterWidth}px`,
+    );
   });
 
   it('does not throw when no indicator remains', async () => {
