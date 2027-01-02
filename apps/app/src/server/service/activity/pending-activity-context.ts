@@ -1,8 +1,9 @@
+import type { ActivityUser } from '~/server/models/activity';
+
 export type PendingActivityContext = {
   ip?: string;
   endpoint?: string;
-  userId?: string; // req.user?._id
-  username?: string; // req.user?.username → snapshot.username
+  user?: ActivityUser; // absent when the request has no authenticated user
   createdAt: Date; // request-arrival time; carried to the created row
 };
 

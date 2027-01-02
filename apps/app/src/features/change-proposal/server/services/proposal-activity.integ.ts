@@ -138,8 +138,7 @@ describe('recordProposalActivity', () => {
     const { activityId: routeActivityId } = beginActivity({
       ip: TEST_IP,
       endpoint: TEST_ENDPOINT,
-      userId: reverter._id.toString(),
-      username: reverter.username,
+      user: reverter,
       createdAt: new Date(),
     });
 
@@ -170,8 +169,7 @@ describe('recordProposalActivity', () => {
     const { activityId: routeActivityId } = beginActivity({
       ip: TEST_IP,
       endpoint: TEST_ENDPOINT,
-      userId: reviewer._id.toString(),
-      username: reviewer.username,
+      user: reviewer,
       createdAt: new Date(),
     });
 

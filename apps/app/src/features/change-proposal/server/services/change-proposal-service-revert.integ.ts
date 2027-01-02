@@ -326,8 +326,7 @@ describe('ChangeProposalService.revert', () => {
       const { activityId } = beginActivity({
         ip: TEST_IP,
         endpoint: TEST_ENDPOINT,
-        userId: users.requester._id.toString(),
-        username: users.requester.username,
+        user: users.requester,
         createdAt: new Date(),
       });
 

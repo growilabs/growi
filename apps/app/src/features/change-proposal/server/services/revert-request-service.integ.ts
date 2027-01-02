@@ -130,13 +130,12 @@ describe('RevertRequestService.sendRevertRequest', () => {
     readonly createdAt: Date;
   }) =>
     prisma.activities.createByParameters({
-      user: args.sender._id.toString(),
+      user: args.sender,
       target: args.proposalId,
       targetModel: SupportedTargetModel.MODEL_CHANGE_PROPOSAL,
       action: args.action,
       ip: TEST_IP,
       createdAt: args.createdAt,
-      snapshot: { username: args.sender.username },
     });
 
   beforeAll(async () => {

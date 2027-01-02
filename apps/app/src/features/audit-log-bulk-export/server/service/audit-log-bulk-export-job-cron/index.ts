@@ -10,6 +10,7 @@ import type { SupportedActionType } from '~/interfaces/activity';
 import { SupportedAction, SupportedTargetModel } from '~/interfaces/activity';
 import type Crowi from '~/server/crowi';
 import type { ObjectIdLike } from '~/server/interfaces/mongoose-utils';
+import { findActivityUser } from '~/server/service/activity/index';
 import CronService from '~/server/service/cron';
 import loggerFactory from '~/utils/logger';
 import { prisma } from '~/utils/prisma';
@@ -116,6 +117,17 @@ class AuditLogBulkExportJobCronService
 
   async proceedBulkExportJob(auditLogBulkExportJob: auditlogbulkexportjobs) {
     try {
+      // Queued before `usernames` was introduced, when users that could not be
+      // found were dropped from the filter: the result would be wrong, and the
+      // job does not tell whether any were. New jobs always store the list, even
+      // when it is empty. Despite its type, a missing one reads as null.
+      if (auditLogBulkExportJob.filters.usernames == null) {
+        await this.notifyExportResultAndCleanUp(
+          SupportedAction.ACTION_AUDIT_LOG_BULK_EXPORT_FAILED,
+          auditLogBulkExportJob,
+        );
+        return;
+      }
       if (auditLogBulkExportJob.restartFlag) {
         await this.cleanUpExportJobResources(auditLogBulkExportJob, true);
         await prisma.auditlogbulkexportjobs.update({
@@ -212,10 +224,7 @@ class AuditLogBulkExportJobCronService
       action,
       targetModel: SupportedTargetModel.MODEL_AUDIT_LOG_BULK_EXPORT_JOB,
       target: auditLogBulkExportJob,
-      user: auditLogBulkExportJob.userId,
-      snapshot: {
-        username: '',
-      },
+      user: await findActivityUser(auditLogBulkExportJob.userId),
     });
     if (activity == null) {
       return;

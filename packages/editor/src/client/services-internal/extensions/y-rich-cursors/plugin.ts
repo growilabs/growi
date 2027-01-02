@@ -45,6 +45,38 @@ export class YRichCursorsPluginValue {
   }) => void;
   private readonly topContainer: HTMLElement;
   private readonly bottomContainer: HTMLElement;
+  /** Off-screen indicators as of the latest update; `headIndex` is valid only for that document */
+  private indicators: IndicatorEntry[] = [];
+
+  /**
+   * Horizontal positioning, deferred to CodeMirror's measure phase.
+   *
+   * The document can change between the request and the measure, so `read` takes
+   * the current `indicators` instead of capturing the ones at request time.
+   */
+  private readonly horizontalPositioning = {
+    read: (view: EditorView): { el: HTMLElement; left: number }[] => {
+      const editorLeft = view.dom.getBoundingClientRect().left;
+      return this.indicators.map(({ el, headIndex }) => {
+        const coords = view.coordsAtPos(headIndex, 1);
+        if (coords != null) {
+          return { el, left: coords.left - editorLeft };
+        }
+        // Fallback for virtualised positions (outside CodeMirror's viewport)
+        const line = view.state.doc.lineAt(headIndex);
+        const col = headIndex - line.from;
+        const contentLeft =
+          view.contentDOM.getBoundingClientRect().left - editorLeft;
+        return { el, left: contentLeft + col * view.defaultCharacterWidth };
+      });
+    },
+    write: (positions: { el: HTMLElement; left: number }[]): void => {
+      for (const { el, left } of positions) {
+        el.style.left = `${left}px`;
+        el.style.transform = 'translateX(-50%)';
+      }
+    },
+  };
 
   constructor(
     view: EditorView,
@@ -93,6 +125,7 @@ export class YRichCursorsPluginValue {
   destroy(): void {
     this.awareness.off('change', this.changeListener);
     this.activityTracker.destroy();
+    this.indicators = [];
     this.topContainer.remove();
     this.bottomContainer.remove();
   }
@@ -110,6 +143,7 @@ export class YRichCursorsPluginValue {
     // Rebuild remote cursor decorations
     if (ytext == null || ydoc == null) {
       this.decorations = RangeSet.of([]);
+      this.indicators = [];
       this.topContainer.replaceChildren();
       this.bottomContainer.replaceChildren();
       return;
@@ -124,10 +158,10 @@ export class YRichCursorsPluginValue {
       ...belowIndicators.map(({ el }) => el),
     );
 
-    this.positionIndicatorsHorizontally(viewUpdate, [
-      ...aboveIndicators,
-      ...belowIndicators,
-    ]);
+    this.indicators = [...aboveIndicators, ...belowIndicators];
+    if (this.indicators.length > 0) {
+      viewUpdate.view.requestMeasure(this.horizontalPositioning);
+    }
   }
 
   /** Iterates remote awareness states and builds decorations / off-screen indicators. */
@@ -240,37 +274,5 @@ export class YRichCursorsPluginValue {
     });
 
     return { decorations, aboveIndicators, belowIndicators };
-  }
-
-  /** Defers horizontal positioning to CodeMirror's measure phase. */
-  private positionIndicatorsHorizontally(
-    viewUpdate: ViewUpdate,
-    indicators: IndicatorEntry[],
-  ): void {
-    if (indicators.length === 0) return;
-
-    viewUpdate.view.requestMeasure({
-      read: (view) => {
-        const editorLeft = view.dom.getBoundingClientRect().left;
-        return indicators.map(({ headIndex }) => {
-          const coords = view.coordsAtPos(headIndex, 1);
-          if (coords != null) {
-            return coords.left - editorLeft;
-          }
-          // Fallback for virtualised positions (outside CodeMirror's viewport)
-          const line = view.state.doc.lineAt(headIndex);
-          const col = headIndex - line.from;
-          const contentLeft =
-            view.contentDOM.getBoundingClientRect().left - editorLeft;
-          return contentLeft + col * view.defaultCharacterWidth;
-        });
-      },
-      write: (positions) => {
-        indicators.forEach(({ el }, i) => {
-          el.style.left = `${positions[i]}px`;
-          el.style.transform = 'translateX(-50%)';
-        });
-      },
-    });
   }
 }

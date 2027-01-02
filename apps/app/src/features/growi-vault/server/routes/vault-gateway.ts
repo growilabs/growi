@@ -133,6 +133,11 @@ async function assertGatewayReady(
   return true;
 }
 
+interface VaultReader {
+  readonly _id: string;
+  readonly username: string;
+}
+
 /**
  * Read the authenticated identity off the request.
  *
@@ -141,12 +146,11 @@ async function assertGatewayReady(
  * vault-manager comes from this identity only (req 10.1). Returns null when no user is present, which happens on
  * the crowi-less path where `loginRequiredFactory` does not run.
  */
-function readIdentity(req: Request): string | null {
-  const authedReq = req as VaultAuthenticatedReq;
-  const rawUser = authedReq.user as
-    | { _id?: { toString(): string } }
-    | undefined;
-  return rawUser?._id?.toString() ?? null;
+function readIdentity(req: Request): VaultReader | null {
+  const { user } = req as VaultAuthenticatedReq;
+  return user == null
+    ? null
+    : { _id: user._id.toString(), username: user.username };
 }
 
 /**
@@ -294,15 +298,15 @@ export const createVaultGatewayRouter = (
       }
 
       // Identity resolved by the credential adapter + loginRequired chain.
-      const userId = readIdentity(req);
-      if (userId == null) {
+      const reader = readIdentity(req);
+      if (reader == null) {
         rejectWithChallenge(req, res);
         return;
       }
 
       // Resolve the reader's groups and compose the per-user view in
       // vault-manager (req 6.1, 10.1)
-      const composed = await composeViewOrRespond(userId, res, 'info/refs');
+      const composed = await composeViewOrRespond(reader._id, res, 'info/refs');
       if (!composed.ok) return;
       const { viewRef } = composed;
 
@@ -311,8 +315,7 @@ export const createVaultGatewayRouter = (
         ip: req.ip,
         endpoint: req.originalUrl,
         action: SupportedAction.ACTION_VAULT_CLONE_PREPARE,
-        user: userId,
-        snapshot: {},
+        user: reader,
       }).catch((err) =>
         logger.warn({ err }, 'Failed to record clone-prepare activity'),
       );
@@ -373,8 +376,8 @@ export const createVaultGatewayRouter = (
       if (!ready) return;
 
       // Identity resolved by the credential adapter + loginRequired chain.
-      const userId = readIdentity(req);
-      if (userId == null) {
+      const reader = readIdentity(req);
+      if (reader == null) {
         rejectWithChallenge(req, res);
         return;
       }
@@ -382,7 +385,7 @@ export const createVaultGatewayRouter = (
       // Resolve the reader's groups and compose the per-user view in
       // vault-manager (req 6.1, 10.1)
       const composed = await composeViewOrRespond(
-        userId,
+        reader._id,
         res,
         'git-upload-pack',
       );
@@ -428,8 +431,7 @@ export const createVaultGatewayRouter = (
         ip: req.ip,
         endpoint: req.originalUrl,
         action: SupportedAction.ACTION_VAULT_CLONE_COMPLETE,
-        user: userId,
-        snapshot: {},
+        user: reader,
       }).catch((err) =>
         logger.warn({ err }, 'Failed to record clone-complete activity'),
       );

@@ -89,7 +89,7 @@ describe('notifyDuplicateInterrupted', () => {
         activityEvent: crowi.events.activity,
       },
       {
-        userId: String(actor._id),
+        user: actor,
         copyTopPage: copyTop,
         fromPath: `${PREFIX}/from`,
         toPath: copyTop.path,

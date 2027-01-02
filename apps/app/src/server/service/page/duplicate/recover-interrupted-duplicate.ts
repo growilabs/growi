@@ -1,6 +1,7 @@
 import type { IUserHasId } from '@growi/core';
 import mongoose from 'mongoose';
 
+import type { ActivityUser } from '~/server/models/activity';
 import type { PageDocument, PageModel } from '~/server/models/page';
 import { UserStatus } from '~/server/models/user/conts';
 import loggerFactory from '~/utils/logger';
@@ -75,12 +76,13 @@ const ownershipLostOrRethrow = (
 };
 
 // A user deleted by an admin keeps its document with the deleted status.
-const isUserPresent = async (userId: string): Promise<boolean> => {
-  const user = await mongoose
+const findPresentUser = async (userId: string): Promise<ActivityUser | null> =>
+  mongoose
     .model<IUserHasId>('User')
-    .exists({ _id: userId, status: { $ne: UserStatus.STATUS_DELETED } });
-  return user != null;
-};
+    .findOne(
+      { _id: userId, status: { $ne: UserStatus.STATUS_DELETED } },
+      'username',
+    );
 
 /**
  * Runs the sub operation, deletes the PageOperation, then notifies the
@@ -141,7 +143,8 @@ export async function recoverInterruptedDuplicate(
     'Recovered an interrupted duplicate',
   );
 
-  if (!(await isUserPresent(target.userId))) {
+  const user = await findPresentUser(target.userId);
+  if (user == null) {
     logger.warn(
       describeTarget(target),
       'The duplicating user no longer exists; skipping the notification',
@@ -150,7 +153,7 @@ export async function recoverInterruptedDuplicate(
   }
 
   await notifyDuplicateInterrupted(deps, {
-    userId: target.userId,
+    user,
     copyTopPage,
     fromPath: target.fromPath,
     toPath: target.toPath,
