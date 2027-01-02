@@ -47,7 +47,7 @@ export const factory = (crowi: Crowi): Router => {
     auditLogBulkExport: [
       body('filters').exists({ checkFalsy: true }).isObject(),
       body('filters.usernames').optional({ nullable: true }).isArray(),
-      body('filters.usernames.*').optional({ nullable: true }).isString(),
+      body('filters.usernames.*').isString(),
       body('filters.actions').optional({ nullable: true }).isArray(),
       body('filters.actions.*').isString().isIn(AllSupportedActions),
       body('filters.dateFrom')
