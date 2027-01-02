@@ -1,15 +1,19 @@
 import type { ISearchFilter, SupportedActionType } from '~/interfaces/activity';
 
-type BuildActivitySearchFilterArgs = {
+type ActionSelection = {
   selectedActions: SupportedActionType[];
   availableActions: SupportedActionType[];
+};
+
+type BuildActivitySearchFilterArgs = ActionSelection & {
   dates: ISearchFilter['dates'];
   usernames: string[];
 };
 
 /**
- * Build the audit-log list search filter, omitting `actions` when every
- * available action is selected.
+ * Turn the action selection into the `actions` condition of a request, or
+ * undefined (no condition) when every available action is selected. The list
+ * and the export share it, so both narrow the actions in the same way.
  *
  * The server treats an absent `actions` filter as "match every activity", so
  * sending the full action list adds nothing but weight. Historically that list
@@ -18,6 +22,18 @@ type BuildActivitySearchFilterArgs = {
  * therefore sent only when the selection is a strict subset; the all-selected
  * default (and the "clear" reset) omit it entirely.
  */
+export const buildActionsFilter = ({
+  selectedActions,
+  availableActions,
+}: ActionSelection): SupportedActionType[] | undefined => {
+  const selectedSet = new Set<SupportedActionType>(selectedActions);
+  const isAllSelected =
+    availableActions.length > 0 &&
+    availableActions.every((action) => selectedSet.has(action));
+
+  return isAllSelected ? undefined : selectedActions;
+};
+
 export const buildActivitySearchFilter = ({
   selectedActions,
   availableActions,
@@ -26,13 +42,9 @@ export const buildActivitySearchFilter = ({
 }: BuildActivitySearchFilterArgs): ISearchFilter => {
   const filter: ISearchFilter = { usernames, dates };
 
-  const selectedSet = new Set<SupportedActionType>(selectedActions);
-  const isAllSelected =
-    availableActions.length > 0 &&
-    availableActions.every((action) => selectedSet.has(action));
-
-  if (!isAllSelected) {
-    filter.actions = selectedActions;
+  const actions = buildActionsFilter({ selectedActions, availableActions });
+  if (actions != null) {
+    filter.actions = actions;
   }
 
   return filter;

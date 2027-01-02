@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useId, useState } from 'react';
 import { LoadingSpinner } from '@growi/ui/dist/components';
 import { useAtomValue } from 'jotai';
 import { useTranslation } from 'react-i18next';
@@ -9,6 +9,7 @@ import type { SupportedActionType } from '~/interfaces/activity';
 import { auditLogAvailableActionsAtom } from '~/states/server-configurations';
 
 import { AuditLogUsernameTypeahead } from './AuditLogUsernameTypeahead';
+import { buildActionsFilter } from './build-search-filter';
 import { DateRangePicker } from './DateRangePicker';
 import { DuplicateExportConfirmModal } from './DuplicateExportConfirmModal';
 import { SelectActionDropdown } from './SelectActionDropdown';
@@ -90,18 +91,32 @@ const AuditLogExportModalSubstance = ({
     setSelectedUsernames(usernames);
   }, []);
 
-  const buildFilters = useCallback(() => {
-    const selectedActionList = Array.from(actionMap.entries())
-      .filter((v) => v[1])
-      .map((v) => v[0]);
+  const selectedActions = Array.from(actionMap.entries())
+    .filter((v) => v[1])
+    .map((v) => v[0]);
+  const disabledReasonId = useId();
+  const disabledReason = (() => {
+    if (auditLogAvailableActionsData.length === 0) {
+      return t('audit_log_management.no_available_actions');
+    }
+    if (selectedActions.length === 0) {
+      return t('audit_log_management.export_requires_action');
+    }
+    return undefined;
+  })();
 
+  const buildFilters = () => {
     const filters: IAuditLogBulkExportRequestFilters = {};
 
     if (selectedUsernames.length > 0) {
       filters.usernames = selectedUsernames;
     }
-    if (selectedActionList.length > 0) {
-      filters.actions = selectedActionList;
+    const actions = buildActionsFilter({
+      selectedActions,
+      availableActions: auditLogAvailableActionsData,
+    });
+    if (actions != null) {
+      filters.actions = actions;
     }
     if (startDate != null) {
       filters.dateFrom = startDate;
@@ -113,7 +128,7 @@ const AuditLogExportModalSubstance = ({
     }
 
     return filters;
-  }, [actionMap, selectedUsernames, startDate, endDate]);
+  };
 
   const {
     isExporting,
@@ -155,6 +170,15 @@ const AuditLogExportModalSubstance = ({
             onChangeAction={actionCheckboxChangedHandler}
             onChangeMultipleAction={multipleActionCheckboxChangedHandler}
           />
+          {/* Always rendered: a screen reader reads only changes inside an
+              existing live region, and a disabled button takes no focus. */}
+          <div
+            id={disabledReasonId}
+            role="status"
+            className="form-text text-danger"
+          >
+            {disabledReason}
+          </div>
         </div>
       </ModalBody>
 
@@ -170,7 +194,8 @@ const AuditLogExportModalSubstance = ({
           type="button"
           className="btn btn-primary"
           onClick={exportHandler}
-          disabled={isExporting}
+          disabled={isExporting || disabledReason != null}
+          aria-describedby={disabledReasonId}
         >
           {isExporting ? (
             <LoadingSpinner className="me-1 fs-3" />

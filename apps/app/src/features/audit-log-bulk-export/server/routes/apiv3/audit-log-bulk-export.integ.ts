@@ -313,6 +313,16 @@ describe('POST /_api/v3/audit-log-bulk-export', () => {
       expect(res.body.jobId).toBe('job-789');
     });
 
+    it('returns 400 without creating a job when actions is empty', async () => {
+      const app = buildApp();
+      const res = await request(app)
+        .post('/_api/v3/audit-log-bulk-export')
+        .send({ filters: { actions: [] } });
+
+      expect(res.status).toBe(400);
+      expect(createOrReset).not.toHaveBeenCalled();
+    });
+
     it('returns 400 when actions is not an array', async () => {
       const app = buildApp();
       const res = await request(app)
