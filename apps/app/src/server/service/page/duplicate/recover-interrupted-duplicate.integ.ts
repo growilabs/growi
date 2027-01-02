@@ -321,8 +321,7 @@ describe('recoverInterruptedDuplicate', () => {
           ...buildActivityListWhere({
             usernames: [owner.username],
             actions: undefined,
-            startDate: undefined,
-            endDate: undefined,
+            createdAt: undefined,
           }),
           target: String(seeded.copyTop._id),
         },

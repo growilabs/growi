@@ -40,6 +40,11 @@ const CustomInput = forwardRef<HTMLInputElement, CustomInputProps>(
 
 CustomInput.displayName = 'CustomInput';
 
+// Ignores a year of five digits or more, which is easy to type by accident and
+// which the server rejects. The last day of 9999 would end in the year 10000 in
+// UTC in a time zone behind UTC.
+const MAX_DATE = new Date(9998, 11, 31);
+
 type DateRangePickerProps = {
   startDate: Date | null;
   endDate: Date | null;
@@ -73,6 +78,7 @@ export const DateRangePicker: FC<DateRangePickerProps> = (
         selectsRange
         startDate={startDate}
         endDate={endDate}
+        maxDate={MAX_DATE}
         onChange={changeHandler}
         customInput={<CustomInput />}
       />

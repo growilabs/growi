@@ -1,3 +1,6 @@
+import { endOfDay } from 'date-fns/endOfDay';
+import { startOfDay } from 'date-fns/startOfDay';
+
 import type { ISearchFilter, SupportedActionType } from '~/interfaces/activity';
 
 type ActionSelection = {
@@ -6,7 +9,8 @@ type ActionSelection = {
 };
 
 type BuildActivitySearchFilterArgs = ActionSelection & {
-  dates: ISearchFilter['dates'];
+  startDate: Date | null;
+  endDate: Date | null;
   usernames: string[];
 };
 
@@ -34,13 +38,41 @@ export const buildActionsFilter = ({
   return isAllSelected ? undefined : selectedActions;
 };
 
+/**
+ * Turn the selected days into the period of a request, both ends inclusive. A
+ * start date alone covers that single day. The list and the export share it, so
+ * both split the days in the time zone of the browser, which also displays the
+ * date of each record.
+ */
+export const buildDateFilter = (
+  startDate: Date | null,
+  endDate: Date | null,
+): { dateFrom?: Date; dateTo?: Date } => {
+  if (startDate == null) {
+    return {};
+  }
+  return {
+    dateFrom: startOfDay(startDate),
+    dateTo: endOfDay(endDate ?? startDate),
+  };
+};
+
 export const buildActivitySearchFilter = ({
   selectedActions,
   availableActions,
-  dates,
+  startDate,
+  endDate,
   usernames,
 }: BuildActivitySearchFilterArgs): ISearchFilter => {
-  const filter: ISearchFilter = { usernames, dates };
+  const filter: ISearchFilter = { usernames };
+
+  const { dateFrom, dateTo } = buildDateFilter(startDate, endDate);
+  if (dateFrom != null) {
+    filter.dateFrom = dateFrom.toISOString();
+  }
+  if (dateTo != null) {
+    filter.dateTo = dateTo.toISOString();
+  }
 
   const actions = buildActionsFilter({ selectedActions, availableActions });
   if (actions != null) {

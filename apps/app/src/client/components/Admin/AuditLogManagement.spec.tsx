@@ -29,7 +29,28 @@ vi.mock('./AuditLog/AuditLogUsernameTypeahead', () => ({
   AuditLogUsernameTypeahead: () => null,
 }));
 // Imports a stylesheet module that only a build generates.
-vi.mock('./AuditLog/DateRangePicker', () => ({ DateRangePicker: () => null }));
+vi.mock('./AuditLog/DateRangePicker', () => ({
+  DateRangePicker: ({
+    onChange,
+  }: {
+    onChange: (dates: [Date, Date | null]) => void;
+  }) => (
+    <>
+      <button
+        type="button"
+        onClick={() => onChange([new Date(2026, 11, 1), null])}
+      >
+        pick one day
+      </button>
+      <button
+        type="button"
+        onClick={() => onChange([new Date(2026, 11, 1), new Date(2026, 11, 3)])}
+      >
+        pick three days
+      </button>
+    </>
+  ),
+}));
 
 const AVAILABLE: SupportedActionType[] = ['PAGE_CREATE', 'PAGE_UPDATE'];
 
@@ -53,6 +74,7 @@ const openExport = async () => {
   return within(screen.getByRole('dialog'));
 };
 
+const listFilter = () => useSWRxActivity.mock.lastCall?.[2];
 const listActions = () => useSWRxActivity.mock.lastCall?.[2].actions;
 
 describe('AuditLogManagement', () => {
@@ -106,5 +128,28 @@ describe('AuditLogManagement', () => {
       screen.getByRole('button', { name: 'admin:audit_log_management.clear' }),
     );
     expect(category).toBeChecked();
+  });
+
+  it.each([
+    { pick: 'pick one day', dateTo: new Date(2026, 11, 1, 23, 59, 59, 999) },
+    { pick: 'pick three days', dateTo: new Date(2026, 11, 3, 23, 59, 59, 999) },
+  ])('requests the same period for the list and the export after "$pick"', async ({
+    pick,
+    dateTo,
+  }) => {
+    renderList();
+    await userEvent.click(screen.getByRole('button', { name: pick }));
+
+    const dialog = await openExport();
+    await userEvent.click(dialog.getByRole('button', { name: EXPORT }));
+
+    const period = {
+      dateFrom: new Date(2026, 11, 1).toISOString(),
+      dateTo: dateTo.toISOString(),
+    };
+    expect(listFilter()).toEqual({ usernames: [], ...period });
+    // Compared as sent: JSON turns a Date into its ISO string.
+    const [, exportBody] = apiv3Post.mock.calls[0];
+    expect(JSON.parse(JSON.stringify(exportBody))).toEqual({ filters: period });
   });
 });

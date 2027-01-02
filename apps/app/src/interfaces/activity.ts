@@ -1004,7 +1004,11 @@ export type UserActivitiesResult = {
 
 export type ISearchFilter = {
   usernames?: string[];
+  /** Days (yyyy-MM-dd) in the time zone of the server. */
   dates?: { startDate: string | null; endDate: string | null };
+  /** Instants (ISO 8601 with a time zone), both inclusive. Exclusive with `dates`. */
+  dateFrom?: string | null;
+  dateTo?: string | null;
   actions?: SupportedActionType[];
 };
 

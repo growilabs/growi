@@ -325,6 +325,9 @@ export const setup = (crowi: Crowi): Router => {
    *       - name: searchFilter
    *         in: query
    *         required: false
+   *         description: >-
+   *           JSON string with the same properties as `searchFilter` of
+   *           `POST /activity/list`.
    *         schema:
    *           type: string
    *     responses:
@@ -426,6 +429,9 @@ export const setup = (crowi: Crowi): Router => {
    *                       type: string
    *                   dates:
    *                     type: object
+   *                     description: >-
+   *                       Days in the time zone of the server. Use `dateFrom`
+   *                       and `dateTo` to choose the time zone.
    *                     properties:
    *                       startDate:
    *                         type: string
@@ -433,6 +439,21 @@ export const setup = (crowi: Crowi): Router => {
    *                       endDate:
    *                         type: string
    *                         nullable: true
+   *                   dateFrom:
+   *                     type: string
+   *                     format: date-time
+   *                     nullable: true
+   *                     description: >-
+   *                       Match the activities at or after this time. A time zone
+   *                       (`Z` or an offset such as `+09:00`) is required. The
+   *                       request fails with 400 when `dates` is given as well.
+   *                   dateTo:
+   *                     type: string
+   *                     format: date-time
+   *                     nullable: true
+   *                     description: >-
+   *                       Match the activities at or before this time. The same
+   *                       rules as for `dateFrom` apply.
    *     responses:
    *       200:
    *         description: Activity fetched successfully

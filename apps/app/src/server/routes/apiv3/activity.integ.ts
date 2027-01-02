@@ -798,4 +798,81 @@ describe('GET /api/v3/activity', () => {
       expect(totalDocs).toBeGreaterThanOrEqual(3);
     });
   });
+
+  describe('dateFrom / dateTo', () => {
+    // Recent, because the collection deletes old records automatically.
+    const dateTo = new Date(Date.now() - 60 * 60 * 1000);
+    const dateFrom = new Date(dateTo.getTime() - 24 * 60 * 60 * 1000 + 1);
+
+    const requests = [
+      {
+        method: 'GET',
+        list: (searchFilter: object) =>
+          request(app)
+            .get('/api/v3/activity')
+            .query({
+              limit: 10,
+              offset: 0,
+              searchFilter: JSON.stringify(searchFilter),
+            }),
+      },
+      {
+        method: 'POST',
+        list: (searchFilter: object) =>
+          request(app)
+            .post('/api/v3/activity/list')
+            .send({ limit: 10, offset: 0, searchFilter }),
+      },
+    ];
+
+    it.each(
+      requests,
+    )('$method returns the records from dateFrom to dateTo, both included', async ({
+      list,
+    }) => {
+      const at = (action: string, createdAt: number) =>
+        makeActivityData({
+          userId: userId1,
+          username: 'alice',
+          action,
+          createdAt: new Date(createdAt),
+        });
+      await prisma.activities.createMany({
+        data: [
+          at('PAGE_LIKE', dateFrom.getTime() - 1),
+          at('PAGE_CREATE', dateFrom.getTime()),
+          at('PAGE_UPDATE', dateTo.getTime()),
+          at('PAGE_DELETE', dateTo.getTime() + 1),
+        ],
+      });
+
+      const res = await list({ usernames: ['alice'], dateFrom, dateTo });
+
+      expect(res.status).toBe(200);
+      const { docs } = res.body.data.serializedPaginationResult;
+      expect(docs.map((doc: { action: string }) => doc.action)).toEqual([
+        'PAGE_UPDATE',
+        'PAGE_CREATE',
+      ]);
+    });
+
+    it.each(requests)('$method returns 400 for a malformed value', async ({
+      list,
+    }) => {
+      const res = await list({ dateFrom: '2026-12-01' });
+
+      expect(res.status).toBe(400);
+    });
+
+    it.each(
+      requests,
+    )('$method returns 400 when dates is given as well', async ({ list }) => {
+      const res = await list({
+        dateFrom,
+        dates: { startDate: '2026-12-01', endDate: '' },
+      });
+
+      expect(res.status).toBe(400);
+    });
+  });
 });
