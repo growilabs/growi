@@ -34,6 +34,7 @@ class AuditLogBulkExportJobCleanUpCronService extends CronService {
     await this.deleteExpiredExportJobs();
     await this.deleteDownloadExpiredExportJobs();
     await this.deleteFailedExportJobs();
+    await this.deleteAbandonedOutputDirs();
   }
 
   /**
@@ -55,14 +56,18 @@ class AuditLogBulkExportJobCleanUpCronService extends CronService {
       },
     });
 
-    if (auditLogBulkExportJobCronService != null) {
-      await this.cleanUpAndDeleteBulkExportJobs(
-        expiredExportJobs,
-        auditLogBulkExportJobCronService.cleanUpExportJobResources.bind(
-          auditLogBulkExportJobCronService,
-        ),
-      );
-    }
+    await Promise.all(
+      expiredExportJobs.map((job) =>
+        auditLogBulkExportJobCronService?.expireJob(job),
+      ),
+    );
+    await prisma.auditlogbulkexportjobs.deleteMany({
+      where: {
+        id: { in: expiredExportJobs.map(({ id }) => id) },
+        // completed just before it could be failed
+        status: { not: AuditLogBulkExportJobStatus.completed },
+      },
+    });
   }
 
   /**
@@ -85,8 +90,6 @@ class AuditLogBulkExportJobCleanUpCronService extends CronService {
       });
 
     const cleanUp = async (job: auditlogbulkexportjobs) => {
-      await auditLogBulkExportJobCronService?.cleanUpExportJobResources(job);
-
       if (job.attachmentId == null) return;
 
       const hasSameAttachmentAndDownloadNotExpired =
@@ -112,18 +115,22 @@ class AuditLogBulkExportJobCleanUpCronService extends CronService {
    * Delete audit log bulk export jobs which have failed
    */
   async deleteFailedExportJobs() {
-    const failedExportJobs = await prisma.auditlogbulkexportjobs.findMany({
+    await prisma.auditlogbulkexportjobs.deleteMany({
       where: { status: AuditLogBulkExportJobStatus.failed },
     });
+  }
 
-    if (auditLogBulkExportJobCronService != null) {
-      await this.cleanUpAndDeleteBulkExportJobs(
-        failedExportJobs,
-        auditLogBulkExportJobCronService.cleanUpExportJobResources.bind(
-          auditLogBulkExportJobCronService,
-        ),
-      );
-    }
+  /**
+   * Delete the files on this server that an interrupted run left behind. A run
+   * cannot be older than the time limit, because its job is deleted by then.
+   */
+  async deleteAbandonedOutputDirs() {
+    const exportJobExpirationSeconds = configManager.getConfig(
+      'app:bulkExportJobExpirationSeconds',
+    );
+    await auditLogBulkExportJobCronService?.removeOutputDirsOlderThan(
+      new Date(Date.now() - exportJobExpirationSeconds * 1000),
+    );
   }
 
   async cleanUpAndDeleteBulkExportJobs(

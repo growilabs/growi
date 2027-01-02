@@ -126,13 +126,10 @@ class AuditLogBulkExportService implements IAuditLogBulkExportService {
   }
 
   /**
-   * Reset audit-log export job in progress
+   * Make the job in progress start over from the first record
    */
   async resetExportJob(job: auditlogbulkexportjobs): Promise<void> {
-    await prisma.auditlogbulkexportjobs.update({
-      where: { id: job.id },
-      data: { restartFlag: true },
-    });
+    await prisma.auditlogbulkexportjobs.revokeLease(job.id);
   }
 }
 
