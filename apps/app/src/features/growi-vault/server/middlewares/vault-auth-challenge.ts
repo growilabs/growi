@@ -30,8 +30,6 @@ export const createVaultAuthChallenge = (
       ip: req.ip,
       endpoint: req.originalUrl,
       action: SupportedAction.ACTION_VAULT_AUTH_FAILURE,
-      user: undefined,
-      snapshot: {},
     }).catch((err) =>
       logger.warn({ err }, 'Failed to record auth-failure activity'),
     );

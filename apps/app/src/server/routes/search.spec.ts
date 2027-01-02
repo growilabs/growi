@@ -318,7 +318,7 @@ describe('GET /_api/search', () => {
       expect(activityService.createActivity).toHaveBeenCalledWith(
         expect.objectContaining({
           action: 'SEARCH_PAGE',
-          user: loggedInUser._id,
+          user: loggedInUser,
         }),
       );
     });

@@ -44,22 +44,15 @@ export function settleActivityRecord(
     return Promise.resolve(null);
   }
 
-  // Map the pending context onto the SHAPE `createByParameters` actually reads
-  // (models/activity.ts), NOT a raw spread. `createByParameters` derives the
-  // row's `userId` from `user` (via `normalizeToId(user)`) and never consumes
-  // a top-level `userId`; and the operator NAME lives only inside the snapshot
-  // composite as `snapshot.username` -- the `activities` model/schema has no
-  // top-level `username` column, so a stray top-level `username` would make
-  // Prisma `create` throw (Unknown argument). Hence:
-  //   - operator id   -> `user`            (Req 1.2/2.6: userId must survive)
-  //   - operator name -> `snapshot.username` (Req 2.6: 操作者名 must survive)
-  //   - arrival time  -> `createdAt`        (Issue 3: not the settle time)
+  // The context carries what is known only at request time: the operator
+  // (Req 1.2/2.6) and the arrival time, which must be recorded as `createdAt`
+  // instead of the settle time (Issue 3).
   const params: IActivityParameters = {
     id: activityId,
     ip: context?.ip,
     endpoint: context?.endpoint,
     createdAt: context?.createdAt,
-    user: context?.userId,
+    user: context?.user,
     // `activityParameters` is typed from Prisma's UPDATE input
     // (IActivityUpdateParameters), whose fields permit field-update-operation
     // envelopes (`{ set: ... }`) and nullable variants that the flat create
@@ -71,20 +64,9 @@ export function settleActivityRecord(
     // personal-setting/generate-access-token.ts, apiv3/page/index.ts), never an
     // envelope. So the runtime shape already matches the create input; this
     // narrow cast (scoped to the spread source only) bridges the static
-    // update-vs-create type gap. The context fields above and the snapshot
-    // below stay fully type-checked.
+    // update-vs-create type gap. The context fields above stay fully
+    // type-checked.
     ...(activityParameters as IActivityParameters),
-    snapshot: {
-      // Preserve any action-specific snapshot fields (originalName/pagePath/...)
-      // the caller supplied, then settle the operator username. Precedence
-      // mirrors the baseline updateByParameters merge (buildSnapshotUpdateEnvelope):
-      // an explicitly-provided snapshot username wins, and when absent the
-      // operator's context username (burned in by the middleware) is kept, so
-      // it is never dropped (Req 2.6). No current emit('update') caller sets a
-      // snapshot username, so in practice context.username is authoritative.
-      ...activityParameters.snapshot,
-      username: activityParameters.snapshot?.username ?? context?.username,
-    },
   };
 
   return prisma.activities.createByParameters(params);

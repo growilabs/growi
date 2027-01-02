@@ -9,6 +9,7 @@ import type { SupportedActionType } from '~/interfaces/activity';
 import { SupportedAction, SupportedTargetModel } from '~/interfaces/activity';
 import type Crowi from '~/server/crowi';
 import type { ObjectIdLike } from '~/server/interfaces/mongoose-utils';
+import { findActivityUser } from '~/server/service/activity/index';
 import { configManager } from '~/server/service/config-manager';
 import CronService from '~/server/service/cron';
 import { preNotifyService } from '~/server/service/pre-notify';
@@ -331,10 +332,7 @@ class PageBulkExportJobCronService
       action,
       targetModel: SupportedTargetModel.MODEL_PAGE_BULK_EXPORT_JOB,
       target: pageBulkExportJob,
-      user: pageBulkExportJob.userId,
-      snapshot: {
-        username: '',
-      },
+      user: await findActivityUser(pageBulkExportJob.userId),
     });
     if (activity == null) {
       return;

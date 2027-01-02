@@ -56,8 +56,7 @@ const mockCreateByParameters = vi.mocked(prisma.activities.createByParameters);
 const buildContext = (): PendingActivityContext => ({
   ip: '192.0.2.1',
   endpoint: '/_api/v3/pages/rename',
-  userId: '507f1f77bcf86cd799439011',
-  username: 'alice',
+  user: { _id: '507f1f77bcf86cd799439011', username: 'alice' },
   createdAt: new Date('2026-07-08T00:00:00.000Z'),
 });
 
@@ -94,14 +93,12 @@ describe('settleActivityRecord', () => {
 
   describe('shouldPersist=true (in-gate)', () => {
     // Assert the call shape createByParameters ACTUALLY consumes
-    // (models/activity.ts): the operator id must go in `user` (it derives the
-    // row's userId via normalizeToId(user); a top-level `userId` is ignored),
-    // and the operator name must go in `snapshot.username` (the activities
-    // model has no top-level `username` column -- a stray one would make Prisma
-    // create throw). Asserting the raw context shape (top-level userId/username)
+    // (models/activity.ts): the operator's id and name must go in `user`; a
+    // top-level `userId` is ignored, and a stray top-level `username` would make
+    // Prisma create throw. Asserting the raw context shape (top-level userId/username)
     // would encode a mechanism that never persists (essential-test-design);
     // the authoritative read-back-from-DB proof is Task 7.2's integ test.
-    it('calls the create port once with id + ip + endpoint + arrival-time createdAt + operator id (as `user`) + operator name (as `snapshot.username`) + emit action/target, and returns the created activity', async () => {
+    it('calls the create port once with id + ip + endpoint + arrival-time createdAt + operator (as `user`) + emit action/target, and returns the created activity', async () => {
       const createdActivity = {
         action: SupportedAction.ACTION_PAGE_UPDATE,
         createdAt: new Date('2026-07-08T00:00:00.000Z'),
@@ -129,15 +126,11 @@ describe('settleActivityRecord', () => {
         ip: context.ip,
         endpoint: context.endpoint,
         createdAt: context.createdAt,
-        // operator id -> `user` (createByParameters normalizes it to userId)
-        user: context.userId,
+        // Req 2.6: the operator's id and name both survive
+        user: context.user,
         action: SupportedAction.ACTION_PAGE_UPDATE,
         target: 'page-1',
       });
-      // operator name -> `snapshot.username` (Req 2.6)
-      expect(arg.snapshot).toEqual(
-        expect.objectContaining({ username: context.username }),
-      );
 
       // Guard against the persistence-breaking regression: the operator must
       // NOT be passed as a top-level `userId`/`username` (dropped / rejected by
@@ -148,26 +141,7 @@ describe('settleActivityRecord', () => {
       expect(result).toEqual(createdActivity);
     });
 
-    it('keeps the operator username from context when the emit params carry no snapshot (Req 2.6 -- operator name is not dropped)', async () => {
-      mockCreateByParameters.mockResolvedValueOnce({
-        action: SupportedAction.ACTION_PAGE_UPDATE,
-        createdAt: new Date('2026-07-08T00:00:00.000Z'),
-      });
-
-      const context = buildContext();
-
-      await settleActivityRecord({
-        activityId: '507f1f77bcf86cd799439099',
-        shouldPersist: true,
-        context,
-        activityParameters: { action: SupportedAction.ACTION_PAGE_UPDATE },
-      });
-
-      const arg = mockCreateByParameters.mock.calls[0][0];
-      expect(arg.snapshot?.username).toBe(context.username);
-    });
-
-    it('lets an action-specific snapshot username win while preserving its other snapshot fields (precedence + no field loss)', async () => {
+    it('passes the action-specific snapshot fields on without losing the operator', async () => {
       mockCreateByParameters.mockResolvedValueOnce({
         action: SupportedAction.ACTION_ATTACHMENT_REMOVE,
         createdAt: new Date('2026-07-08T00:00:00.000Z'),
@@ -181,20 +155,13 @@ describe('settleActivityRecord', () => {
         context,
         activityParameters: {
           action: SupportedAction.ACTION_ATTACHMENT_REMOVE,
-          snapshot: {
-            username: 'operator-from-snapshot',
-            originalName: 'diagram.png',
-          },
+          snapshot: { originalName: 'diagram.png' },
         },
       });
 
       const arg = mockCreateByParameters.mock.calls[0][0];
-      // Provided snapshot username wins over the context username...
-      expect(arg.snapshot?.username).toBe('operator-from-snapshot');
-      // ...and the action-specific snapshot field is not dropped by the merge.
-      expect(arg.snapshot).toEqual(
-        expect.objectContaining({ originalName: 'diagram.png' }),
-      );
+      expect(arg.user).toEqual(context.user);
+      expect(arg.snapshot).toEqual({ originalName: 'diagram.png' });
     });
   });
 });

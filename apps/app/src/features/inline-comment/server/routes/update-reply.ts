@@ -211,11 +211,7 @@ export const updateInlineCommentReplyRouteHandlersFactory = (
       });
 
       try {
-        const inlineCommentReply = await service.updateReply(
-          id,
-          comment,
-          user._id.toString(),
-        );
+        const inlineCommentReply = await service.updateReply(id, comment, user);
         return res.apiv3({ inlineCommentReply });
       } catch (err) {
         // Preconditions were already checked above; an Error here can only come from a race.

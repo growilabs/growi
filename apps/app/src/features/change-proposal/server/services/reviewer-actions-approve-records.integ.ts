@@ -284,8 +284,7 @@ describe('ChangeProposalService.approve: the records an approval leaves', () => 
       const { activityId } = beginActivity({
         ip: TEST_IP,
         endpoint: TEST_ENDPOINT,
-        userId: users.subscriber._id.toString(),
-        username: users.subscriber.username,
+        user: users.subscriber,
         createdAt: new Date(),
       });
 
