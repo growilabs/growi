@@ -8,9 +8,6 @@
  * Requirements: 2.2 (filter conversion), design.md "apiv3/activity.ts" section.
  */
 
-import { addMinutes } from 'date-fns/addMinutes';
-import { parseISO } from 'date-fns/parseISO';
-
 import { buildActivityListWhere } from './build-activity-list-where';
 
 describe('buildActivityListWhere', () => {
@@ -19,8 +16,7 @@ describe('buildActivityListWhere', () => {
       const where = buildActivityListWhere({
         usernames: ['alice', 'bob'],
         actions: undefined,
-        startDate: undefined,
-        endDate: undefined,
+        createdAt: undefined,
       });
 
       expect(where).toMatchObject({
@@ -32,8 +28,7 @@ describe('buildActivityListWhere', () => {
       const where = buildActivityListWhere({
         usernames: undefined,
         actions: undefined,
-        startDate: undefined,
-        endDate: undefined,
+        createdAt: undefined,
       });
 
       expect(where).not.toHaveProperty('snapshot');
@@ -43,8 +38,7 @@ describe('buildActivityListWhere', () => {
       const where = buildActivityListWhere({
         usernames: [],
         actions: undefined,
-        startDate: undefined,
-        endDate: undefined,
+        createdAt: undefined,
       });
 
       expect(where).not.toHaveProperty('snapshot');
@@ -56,8 +50,7 @@ describe('buildActivityListWhere', () => {
       const where = buildActivityListWhere({
         usernames: undefined,
         actions: ['PAGE_CREATE', 'PAGE_UPDATE'],
-        startDate: undefined,
-        endDate: undefined,
+        createdAt: undefined,
       });
 
       expect(where).toMatchObject({
@@ -69,8 +62,7 @@ describe('buildActivityListWhere', () => {
       const where = buildActivityListWhere({
         usernames: undefined,
         actions: undefined,
-        startDate: undefined,
-        endDate: undefined,
+        createdAt: undefined,
       });
 
       expect(where).not.toHaveProperty('action');
@@ -87,8 +79,7 @@ describe('buildActivityListWhere', () => {
       const where = buildActivityListWhere({
         usernames: undefined,
         actions: [],
-        startDate: undefined,
-        endDate: undefined,
+        createdAt: undefined,
       });
 
       expect(where).toMatchObject({ action: { in: [] } });
@@ -98,14 +89,12 @@ describe('buildActivityListWhere', () => {
       const whereAbsent = buildActivityListWhere({
         usernames: undefined,
         actions: undefined,
-        startDate: undefined,
-        endDate: undefined,
+        createdAt: undefined,
       });
       const whereEmpty = buildActivityListWhere({
         usernames: undefined,
         actions: [],
-        startDate: undefined,
-        endDate: undefined,
+        createdAt: undefined,
       });
 
       // absent → no clause (all results); empty → in:[] (zero results)
@@ -115,101 +104,37 @@ describe('buildActivityListWhere', () => {
     });
   });
 
-  describe('date range filter', () => {
-    it('includes createdAt.gte/lt when both startDate and endDate are valid', () => {
-      const start = parseISO('2025-01-01T00:00:00.000Z');
-      const end = parseISO('2025-01-31T00:00:00.000Z');
+  describe('createdAt filter', () => {
+    it('uses the given period as it is', () => {
+      const createdAt = {
+        gte: new Date('2025-01-01T00:00:00.000Z'),
+        lte: new Date('2025-01-31T23:59:59.999Z'),
+      };
 
       const where = buildActivityListWhere({
         usernames: undefined,
         actions: undefined,
-        startDate: start,
-        endDate: end,
+        createdAt,
       });
 
-      expect(where).toMatchObject({
-        createdAt: {
-          gte: start,
-          lt: addMinutes(end, 1439),
-        },
-      });
-    });
-
-    it('adds 1439 minutes to endDate for the lt bound when both dates provided', () => {
-      const start = parseISO('2025-06-01T00:00:00.000Z');
-      const end = parseISO('2025-06-01T00:00:00.000Z');
-      const expectedLt = addMinutes(end, 1439);
-
-      const where = buildActivityListWhere({
-        usernames: undefined,
-        actions: undefined,
-        startDate: start,
-        endDate: end,
-      });
-
-      expect(where.createdAt).toEqual({ gte: start, lt: expectedLt });
-    });
-
-    it('uses startDate for both bounds (+1439 min) when only startDate is valid', () => {
-      const start = parseISO('2025-03-15T00:00:00.000Z');
-
-      const where = buildActivityListWhere({
-        usernames: undefined,
-        actions: undefined,
-        startDate: start,
-        endDate: undefined,
-      });
-
-      expect(where).toMatchObject({
-        createdAt: {
-          gte: start,
-          lt: addMinutes(start, 1439),
-        },
-      });
-    });
-
-    it('omits createdAt clause when both dates are invalid/undefined', () => {
-      const where = buildActivityListWhere({
-        usernames: undefined,
-        actions: undefined,
-        startDate: undefined,
-        endDate: undefined,
-      });
-
-      expect(where).not.toHaveProperty('createdAt');
-    });
-
-    it('omits createdAt clause when only endDate is provided (no startDate)', () => {
-      const end = parseISO('2025-01-31T00:00:00.000Z');
-
-      const where = buildActivityListWhere({
-        usernames: undefined,
-        actions: undefined,
-        startDate: undefined,
-        endDate: end,
-      });
-
-      // Mirrors existing logic: only startDate-only branch exists, no endDate-only branch
-      expect(where).not.toHaveProperty('createdAt');
+      expect(where).toEqual({ createdAt });
     });
   });
 
   describe('combined filters', () => {
     it('combines all clauses when all filters are present', () => {
-      const start = parseISO('2025-01-01T00:00:00.000Z');
-      const end = parseISO('2025-01-31T00:00:00.000Z');
+      const createdAt = { gte: new Date('2025-01-01T00:00:00.000Z') };
 
       const where = buildActivityListWhere({
         usernames: ['alice'],
         actions: ['PAGE_CREATE'],
-        startDate: start,
-        endDate: end,
+        createdAt,
       });
 
       expect(where).toMatchObject({
         snapshot: { is: { username: { in: ['alice'] } } },
         action: { in: ['PAGE_CREATE'] },
-        createdAt: { gte: start, lt: addMinutes(end, 1439) },
+        createdAt,
       });
     });
 
@@ -217,8 +142,7 @@ describe('buildActivityListWhere', () => {
       const where = buildActivityListWhere({
         usernames: undefined,
         actions: undefined,
-        startDate: undefined,
-        endDate: undefined,
+        createdAt: undefined,
       });
 
       expect(where).toEqual({});

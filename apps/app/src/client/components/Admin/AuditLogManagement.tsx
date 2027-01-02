@@ -2,7 +2,6 @@ import type React from 'react';
 import type { FC } from 'react';
 import { useCallback, useRef, useState } from 'react';
 import { LoadingSpinner } from '@growi/ui/dist/components';
-import { format } from 'date-fns/format';
 import { useAtomValue } from 'jotai';
 import { useTranslation } from 'react-i18next';
 
@@ -25,13 +24,6 @@ import { AuditLogUsernameTypeahead } from './AuditLog/AuditLogUsernameTypeahead'
 import { buildActivitySearchFilter } from './AuditLog/build-search-filter';
 import { DateRangePicker } from './AuditLog/DateRangePicker';
 import { SelectActionDropdown } from './AuditLog/SelectActionDropdown';
-
-const formatDate = (date: Date | null) => {
-  if (date == null) {
-    return '';
-  }
-  return format(new Date(date), 'yyyy-MM-dd');
-};
 
 const PAGING_LIMIT = 10;
 
@@ -70,17 +62,14 @@ export const AuditLogManagement: FC = () => {
   /*
    * Fetch
    */
-  const selectedDate = {
-    startDate: formatDate(startDate),
-    endDate: formatDate(endDate),
-  };
   const selectedActionList = Array.from(actionMap.entries())
     .filter((v) => v[1])
     .map((v) => v[0]);
   const searchFilter = buildActivitySearchFilter({
     selectedActions: selectedActionList,
     availableActions: auditLogAvailableActionsData ?? [],
-    dates: selectedDate,
+    startDate,
+    endDate,
     usernames: selectedUsernames,
   });
 

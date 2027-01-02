@@ -11,14 +11,83 @@
  * Crowi/DB (coding-style: executors take their work-set as input).
  */
 
+import { ErrorV3 } from '@growi/core/dist/models';
 import { serializeUserSecurely } from '@growi/core/dist/models/serializers';
+import { addMinutes } from 'date-fns/addMinutes';
 import { isValid } from 'date-fns/isValid';
 import { parseISO } from 'date-fns/parseISO';
+import { z } from 'zod';
 
 import type { ISearchFilter } from '~/interfaces/activity';
 import { prisma } from '~/utils/prisma';
 
-import { buildActivityListWhere } from './build-activity-list-where';
+import {
+  type ActivityListFilterInput,
+  buildActivityListWhere,
+} from './build-activity-list-where';
+
+/**
+ * A date-time without a time zone is rejected, because it would be read in the
+ * time zone of the server.
+ */
+function parseInstant(
+  name: 'dateFrom' | 'dateTo',
+  value: unknown,
+): Date | undefined {
+  if (value == null) {
+    return undefined;
+  }
+  const result = z.iso.datetime({ offset: true }).safeParse(value);
+  if (result.success) {
+    const date = new Date(result.data);
+    // The offset can move the year out of the four digits Prisma can convert.
+    const utcYear = date.getUTCFullYear();
+    if (utcYear >= 0 && utcYear <= 9999) {
+      return date;
+    }
+  }
+  throw new ErrorV3(
+    `searchFilter.${name} must be an ISO 8601 date-time with a time zone`,
+    'invalid_date_filter',
+  );
+}
+
+/**
+ * Resolve the two ways to give a period into one `createdAt` condition.
+ *
+ * - `dates`: days in the time zone of the server. The last day, or the day of
+ *   `startDate` when it is alone, counts as 23 hours 59 minutes. `endDate` alone
+ *   and invalid values are no condition (req 2.2, same as the Mongoose route).
+ * - `dateFrom` / `dateTo`: used as they are, like the audit log export.
+ *
+ * Throws when `dateFrom` / `dateTo` is malformed, or comes together with `dates`.
+ */
+function resolvePeriod(
+  filter: ISearchFilter,
+): ActivityListFilterInput['createdAt'] {
+  const { dates } = filter;
+  const startDate = parseISO(dates?.startDate || '');
+  const endDate = parseISO(dates?.endDate || '');
+
+  const dateFrom = parseInstant('dateFrom', filter.dateFrom);
+  const dateTo = parseInstant('dateTo', filter.dateTo);
+
+  if (dateFrom != null || dateTo != null) {
+    if (dates?.startDate || dates?.endDate) {
+      throw new ErrorV3(
+        'searchFilter.dates cannot be combined with searchFilter.dateFrom or searchFilter.dateTo',
+        'invalid_date_filter',
+      );
+    }
+    return { gte: dateFrom, lte: dateTo };
+  }
+
+  if (!isValid(startDate)) {
+    return undefined;
+  }
+  const lastDate = isValid(endDate) ? endDate : startDate;
+  return { gte: startDate, lt: addMinutes(lastDate, 1439) };
+}
 
 /**
  * Convert a parsed search filter into a Prisma `where` object.
@@ -28,6 +97,8 @@ import { buildActivityListWhere } from './build-activity-list-where';
  * is preserved for buildActivityListWhere (req 2.2):
  *  - `actions` absent (undefined)        → searchableActions undefined → clause omitted → all results
  *  - `actions` present but all invalid   → searchableActions []        → in:[]          → zero results
+ *
+ * Throws when the period is malformed (see resolvePeriod).
  */
 export function resolveActivityListWhere(
   availableActions: readonly string[],
@@ -40,14 +111,10 @@ export function resolveActivityListWhere(
     );
   }
 
-  const startDate = parseISO(parsedSearchFilter?.dates?.startDate || '');
-  const endDate = parseISO(parsedSearchFilter?.dates?.endDate || '');
-
   return buildActivityListWhere({
     usernames: parsedSearchFilter.usernames,
     actions: searchableActions,
-    startDate: isValid(startDate) ? startDate : undefined,
-    endDate: isValid(endDate) ? endDate : undefined,
+    createdAt: resolvePeriod(parsedSearchFilter),
   });
 }
 

@@ -9,7 +9,7 @@ import type { SupportedActionType } from '~/interfaces/activity';
 import { auditLogAvailableActionsAtom } from '~/states/server-configurations';
 
 import { AuditLogUsernameTypeahead } from './AuditLogUsernameTypeahead';
-import { buildActionsFilter } from './build-search-filter';
+import { buildActionsFilter, buildDateFilter } from './build-search-filter';
 import { DateRangePicker } from './DateRangePicker';
 import { DuplicateExportConfirmModal } from './DuplicateExportConfirmModal';
 import { SelectActionDropdown } from './SelectActionDropdown';
@@ -106,7 +106,10 @@ const AuditLogExportModalSubstance = ({
   })();
 
   const buildFilters = () => {
-    const filters: IAuditLogBulkExportRequestFilters = {};
+    const filters: IAuditLogBulkExportRequestFilters = buildDateFilter(
+      startDate,
+      endDate,
+    );
 
     if (selectedUsernames.length > 0) {
       filters.usernames = selectedUsernames;
@@ -117,14 +120,6 @@ const AuditLogExportModalSubstance = ({
     });
     if (actions != null) {
       filters.actions = actions;
-    }
-    if (startDate != null) {
-      filters.dateFrom = startDate;
-    }
-    if (endDate != null) {
-      const endOfDay = new Date(endDate);
-      endOfDay.setHours(23, 59, 59, 999);
-      filters.dateTo = endOfDay;
     }
 
     return filters;

@@ -72,8 +72,7 @@ describe('activity of the audit-log export result', () => {
       where: buildActivityListWhere({
         usernames: [USERNAME],
         actions: undefined,
-        startDate: undefined,
-        endDate: undefined,
+        createdAt: undefined,
       }),
     });
     expect(found).toEqual([

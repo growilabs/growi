@@ -9,8 +9,6 @@
  * Design: "apiv3/activity.ts" node in File Structure Plan
  */
 
-import { addMinutes } from 'date-fns/addMinutes';
-
 import type { Prisma } from '~/generated/prisma/client';
 
 export type ActivityListWhereInput = Prisma.activitiesWhereInput;
@@ -25,10 +23,8 @@ export type ActivityListFilterInput = {
    * `{ action: [] }` $in:[] behaviour, req 2.2).
    */
   actions: string[] | undefined;
-  /** Valid start Date (undefined → clause omitted unless start-only branch) */
-  startDate: Date | undefined;
-  /** Valid end Date (undefined → start-only branch when startDate present) */
-  endDate: Date | undefined;
+  /** Period to match (undefined → clause omitted) */
+  createdAt: Prisma.DateTimeFilter<'activities'> | undefined;
 };
 
 /**
@@ -37,18 +33,13 @@ export type ActivityListFilterInput = {
  * Each clause is only included when the corresponding filter has a meaningful
  * value, mirroring the existing Mongoose conditional `Object.assign` logic.
  *
- * Date logic (req 2.2, preserved exactly from Mongoose route):
- * - Both startDate + endDate valid → gte:start, lt:addMinutes(end, 1439)
- * - startDate only valid          → gte:start, lt:addMinutes(start, 1439)
- * - Neither valid                 → no createdAt clause
- *
  * Username filter uses Prisma composite-type filter syntax (design R1 option a):
  *   snapshot: { is: { username: { in: [...] } } }
  */
 export function buildActivityListWhere(
   input: ActivityListFilterInput,
 ): ActivityListWhereInput {
-  const { usernames, actions, startDate, endDate } = input;
+  const { usernames, actions, createdAt } = input;
   const where: ActivityListWhereInput = {};
 
   // username → snapshot composite type filter
@@ -76,19 +67,8 @@ export function buildActivityListWhere(
     where.action = { in: actions };
   }
 
-  // date range filter — preserve the exact existing logic including start-only branch
-  if (startDate != null && endDate != null) {
-    where.createdAt = {
-      gte: startDate,
-      // + 23 hours 59 minutes (same as Mongoose route)
-      lt: addMinutes(endDate, 1439),
-    };
-  } else if (startDate != null) {
-    where.createdAt = {
-      gte: startDate,
-      // + 23 hours 59 minutes
-      lt: addMinutes(startDate, 1439),
-    };
+  if (createdAt != null) {
+    where.createdAt = createdAt;
   }
 
   return where;
