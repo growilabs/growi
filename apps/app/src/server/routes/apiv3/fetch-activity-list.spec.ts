@@ -75,6 +75,40 @@ describe('resolveActivityListWhere', () => {
       });
     });
 
+    it('covers the day of startDate alone when endDate is blank', () => {
+      const startDate = '2025-03-15T00:00:00.000Z';
+
+      const where = resolveActivityListWhere(AVAILABLE, {
+        dates: { startDate, endDate: '' },
+      });
+
+      expect(where.createdAt).toEqual({
+        gte: parseISO(startDate),
+        lt: addMinutes(parseISO(startDate), 1439),
+      });
+    });
+
+    it('covers one day when startDate and endDate are the same', () => {
+      const day = '2025-06-01T00:00:00.000Z';
+
+      const where = resolveActivityListWhere(AVAILABLE, {
+        dates: { startDate: day, endDate: day },
+      });
+
+      expect(where.createdAt).toEqual({
+        gte: parseISO(day),
+        lt: addMinutes(parseISO(day), 1439),
+      });
+    });
+
+    it('omits the createdAt clause when only endDate is given', () => {
+      const where = resolveActivityListWhere(AVAILABLE, {
+        dates: { startDate: null, endDate: '2025-01-31T00:00:00.000Z' },
+      });
+
+      expect(where).not.toHaveProperty('createdAt');
+    });
+
     it('omits the createdAt clause when the dates are empty strings', () => {
       const where = resolveActivityListWhere(AVAILABLE, {
         dates: { startDate: '', endDate: '' },
@@ -129,6 +163,19 @@ describe('resolveActivityListWhere', () => {
       { name: 'a day not on the calendar', value: '2026-02-30T00:00:00Z' },
       { name: 'free text', value: 'yesterday' },
       { name: 'a week date', value: '2026-W49-2T00:00:00Z' },
+      {
+        name: 'a year of more than four digits',
+        value: '+020261-01-01T00:00:00.000Z',
+      },
+      // The database cannot compare with these two.
+      {
+        name: 'a time after the year 9999 in UTC',
+        value: '9999-12-31T23:59:59-12:00',
+      },
+      {
+        name: 'a time before the year 0 in UTC',
+        value: '0000-01-01T00:00:00+12:00',
+      },
       { name: 'an empty string', value: '' },
       { name: 'a number', value: 1764547200000 },
       { name: 'an array', value: ['2026-12-01T00:00:00Z'] },

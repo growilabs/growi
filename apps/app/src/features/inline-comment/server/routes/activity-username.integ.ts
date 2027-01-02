@@ -143,8 +143,7 @@ describe('activities of inline-comment operations', () => {
       where: buildActivityListWhere({
         usernames: [USERNAME],
         actions: undefined,
-        startDate: undefined,
-        endDate: undefined,
+        createdAt: undefined,
       }),
     });
     expect(found.map((activity) => activity.action).sort()).toEqual(

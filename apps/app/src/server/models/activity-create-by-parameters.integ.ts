@@ -269,8 +269,7 @@ describe('createByParameters — snapshot persistence (read back from DB)', () =
         ...buildActivityListWhere({
           usernames: ['grace'],
           actions: undefined,
-          startDate: undefined,
-          endDate: undefined,
+          createdAt: undefined,
         }),
       },
     });
