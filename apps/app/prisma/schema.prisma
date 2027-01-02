@@ -142,6 +142,11 @@ type AichatreadledgersEntries {
   firstReadAt DateTime
 }
 
+type AuditlogbulkexportjobsLease {
+  token     String
+  expiresAt DateTime
+}
+
 type AuditlogbulkexportjobsFilters {
   usernames String[]  @default([])
   actions   String[]  @default([])
@@ -277,9 +282,9 @@ model auditlogbulkexportjobs {
   filterHash         String
   format             String                        @default("json")
   status             String                        @default("exporting")
-  lastExportedId     String?
+  // Held by the run that is processing the job; see claimLease in the model
+  lease              AuditlogbulkexportjobsLease?
   completedAt        DateTime?
-  restartFlag        Boolean                       @default(false)
   totalExportedCount Int?                          @default(0)
   // optional: the attachment is hard-deleted by the download-expiration cleanup
   // (AuditLogBulkExportJobCleanUpCronService) while the job row survives until the

@@ -20,7 +20,7 @@ const DELETED_USERNAME = `deleted_at_${USERNAME}`;
 describe('activity of the audit-log export result', () => {
   let userId: string;
 
-  const finishJobOf = async (ownerId: string): Promise<string> => {
+  const expireJobOf = async (ownerId: string): Promise<string> => {
     const job = await prisma.auditlogbulkexportjobs.create({
       data: {
         userId: ownerId,
@@ -28,15 +28,10 @@ describe('activity of the audit-log export result', () => {
         format: AuditLogBulkExportFormat.json,
         status: AuditLogBulkExportJobStatus.uploading,
         filterHash: `${USERNAME}-${ownerId}`,
-        restartFlag: false,
-        totalExportedCount: 0,
       },
     });
     assert(auditLogBulkExportJobCronService != null);
-    await auditLogBulkExportJobCronService.notifyExportResultAndCleanUp(
-      SupportedAction.ACTION_AUDIT_LOG_BULK_EXPORT_COMPLETED,
-      job,
-    );
+    await auditLogBulkExportJobCronService.expireJob(job);
     return job.id;
   };
 
@@ -71,7 +66,7 @@ describe('activity of the audit-log export result', () => {
   });
 
   it('is found by the name of the user who requested the export', async () => {
-    const jobId = await finishJobOf(userId);
+    const jobId = await expireJobOf(userId);
 
     const found = await prisma.activities.findMany({
       where: buildActivityListWhere({
@@ -83,7 +78,7 @@ describe('activity of the audit-log export result', () => {
     });
     expect(found).toEqual([
       expect.objectContaining({
-        action: SupportedAction.ACTION_AUDIT_LOG_BULK_EXPORT_COMPLETED,
+        action: SupportedAction.ACTION_AUDIT_LOG_BULK_EXPORT_JOB_EXPIRED,
         target: jobId,
         userId,
       }),
@@ -106,13 +101,13 @@ describe('activity of the audit-log export result', () => {
       });
     }
 
-    const jobId = await finishJobOf(requesterId);
+    const jobId = await expireJobOf(requesterId);
 
     expect(
       await prisma.activities.findMany({ where: { target: jobId } }),
     ).toEqual([
       expect.objectContaining({
-        action: SupportedAction.ACTION_AUDIT_LOG_BULK_EXPORT_COMPLETED,
+        action: SupportedAction.ACTION_AUDIT_LOG_BULK_EXPORT_JOB_EXPIRED,
         userId: requesterId,
         snapshot: expect.objectContaining({ username: null }),
       }),

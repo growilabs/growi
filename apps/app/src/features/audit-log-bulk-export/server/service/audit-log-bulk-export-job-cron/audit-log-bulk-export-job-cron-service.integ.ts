@@ -1,10 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { PassThrough } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
+import { type Duplex, PassThrough, type Readable } from 'node:stream';
 import type { IUser } from '@growi/core';
 import mongoose from 'mongoose';
-import type { MockedFunction } from 'vitest';
+import unzipStream, { type Entry } from 'unzip-stream';
 import {
   afterAll,
   afterEach,
@@ -13,15 +12,16 @@ import {
   describe,
   expect,
   it,
+  onTestFinished,
   vi,
 } from 'vitest';
 
-import type { auditlogbulkexportjobs } from '~/generated/prisma/client';
+import type { Prisma } from '~/generated/prisma/client';
 import { SupportedAction } from '~/interfaces/activity';
 import type Crowi from '~/server/crowi';
 import { ResponseMode } from '~/server/interfaces/attachment';
-import Activity, { type ActivityDocument } from '~/server/models/activity';
-import type { AttachmentDraft } from '~/server/models/attachment';
+import Activity from '~/server/models/activity';
+import { AttachmentService } from '~/server/service/attachment';
 import { configManager } from '~/server/service/config-manager';
 import type { FileUploader } from '~/server/service/file-uploader/file-uploader';
 import { MultipartUploader } from '~/server/service/file-uploader/multipart-uploader';
@@ -32,19 +32,47 @@ import {
   AuditLogBulkExportJobStatus,
 } from '../../../interfaces/audit-log-bulk-export';
 import { auditLogBulkExportService } from '../audit-log-bulk-export';
-import {
-  AuditLogBulkExportJobExpiredError,
-  AuditLogBulkExportJobRestartedError,
-} from './errors';
 import instanciateAuditLogBulkExportJobCronService, {
   auditLogBulkExportJobCronService,
 } from './index';
 
-type ExportedActivityData = Pick<
-  ActivityDocument,
-  '_id' | 'action' | 'user'
-> & {
-  createdAt: Date;
+type ExportedActivityData = {
+  _id: string;
+  action: string;
+  user?: string;
+  createdAt: string;
+};
+
+const readZip = async (
+  readable: NodeJS.ReadableStream,
+): Promise<ExportedActivityData[][]> => {
+  const files: ExportedActivityData[][] = [];
+  const parser = unzipStream.Parse() as unknown as Duplex;
+  readable.on('error', (err) => parser.destroy(err));
+  for await (const entry of readable.pipe(parser) as AsyncIterable<Entry>) {
+    const chunks: Buffer[] = [];
+    for await (const chunk of entry) chunks.push(chunk as Buffer);
+    expect(entry.path).toMatch(/^audit-logs-[0-9a-f]{24}-\d+\.json$/);
+    files.push(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+  }
+  return files;
+};
+
+// A point in the export that a test holds until it lets go.
+const createGate = () => {
+  let open = () => {};
+  let reach = () => {};
+  const opened = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  const reached = new Promise<void>((resolve) => {
+    reach = resolve;
+  });
+  const pass = () => {
+    reach();
+    return opened;
+  };
+  return { open, reached, pass };
 };
 
 const userSchema = new mongoose.Schema(
@@ -77,25 +105,6 @@ async function waitForCondition(
 
     await new Promise((resolve) => setTimeout(resolve, intervalMs));
   }
-}
-
-async function waitForJobStatus(
-  jobId: string,
-  status: AuditLogBulkExportJobStatus,
-): Promise<auditlogbulkexportjobs> {
-  let latest: auditlogbulkexportjobs | null = null;
-
-  await waitForCondition(async () => {
-    latest = await prisma.auditlogbulkexportjobs.findUnique({
-      where: { id: jobId },
-    });
-    return latest?.status === status;
-  });
-
-  if (!latest) {
-    throw new Error('Job not found after waitForCondition succeeded');
-  }
-  return latest;
 }
 
 class MockMultipartUploader extends MultipartUploader {
@@ -153,25 +162,138 @@ const mockEventEmitter = {
 type MockCrowi = Pick<Crowi, 'fileUploadService'> & {
   events: { activity: typeof mockEventEmitter };
   activityService: typeof mockActivityService;
+  attachmentService?: AttachmentService;
 };
 
-const createMockCrowi = (): MockCrowi => ({
-  fileUploadService: mockFileUploadService,
-  events: { activity: mockEventEmitter },
-  activityService: mockActivityService,
-});
+const createMockCrowi = (): MockCrowi => {
+  const crowi: MockCrowi = {
+    fileUploadService: mockFileUploadService,
+    events: { activity: mockEventEmitter },
+    activityService: mockActivityService,
+  };
+  // Real, so that a removed attachment is gone from the DB as well.
+  crowi.attachmentService = new AttachmentService(crowi as unknown as Crowi);
+  return crowi;
+};
 
 describe('AuditLogBulkExportJobCronService Integration Test', () => {
-  let cronService: NonNullable<typeof auditLogBulkExportJobCronService>;
-  let crowi: MockCrowi;
+  type CronService = NonNullable<typeof auditLogBulkExportJobCronService>;
+
+  let cronService: CronService;
   let testUser: IUser & mongoose.Document;
   let testTmpDir: string;
-  let uploadAttachmentSpy: MockedFunction<
+  // The files in each uploaded ZIP, in the order the uploads finished
+  let uploads: ExportedActivityData[][][];
+
+  // Each call stands for one server: its own service and its own disk.
+  const startServer = (name: string): CronService => {
+    instanciateAuditLogBulkExportJobCronService(
+      createMockCrowi() as unknown as Crowi,
+    );
+    if (!auditLogBulkExportJobCronService) {
+      throw new Error('auditLogBulkExportJobCronService was not initialized');
+    }
+    const service = auditLogBulkExportJobCronService;
+    service.tmpOutputRootDir = path.join(testTmpDir, name);
+    service.maxLogsPerFile = 10;
+    service.pageBatchSize = 5;
+    return service;
+  };
+
+  const createJob = (
+    data: Partial<Prisma.auditlogbulkexportjobsUncheckedCreateInput> = {},
+  ) =>
+    prisma.auditlogbulkexportjobs.create({
+      data: {
+        userId: testUser._id.toString(),
+        filters: {},
+        filterHash: 'test-hash',
+        ...data,
+      },
+    });
+
+  const findJob = (id: string) =>
+    prisma.auditlogbulkexportjobs.findUniqueOrThrow({ where: { id } });
+
+  const readStoredJob = (id: string) =>
+    mongoose.connection
+      .collection('auditlogbulkexportjobs')
+      .findOne({ _id: new mongoose.Types.ObjectId(id) });
+
+  // Ticks the cron until the job has ended.
+  const runToEnd = async (jobId: string, service = cronService) => {
+    await waitForCondition(async () => {
+      await service.executeJob();
+      return !['exporting', 'uploading'].includes(
+        (await findJob(jobId)).status,
+      );
+    });
+    return findJob(jobId);
+  };
+
+  const idsIn = (upload: ExportedActivityData[][]) =>
+    upload.flat().map(({ _id }) => _id);
+
+  const allActivityIds = async () =>
+    (await Activity.find({}).sort({ _id: 1 })).map(({ _id }) => _id.toString());
+
+  const notifiedActions = () =>
     (
-      readable: NodeJS.ReadableStream,
-      attachment: AttachmentDraft,
-    ) => Promise<void>
-  >;
+      mockActivityService.createActivity.mock.calls as unknown as [
+        { action: string },
+      ][]
+    ).map(([{ action }]) => action);
+
+  const COMPLETED = SupportedAction.ACTION_AUDIT_LOG_BULK_EXPORT_COMPLETED;
+  const FAILED = SupportedAction.ACTION_AUDIT_LOG_BULK_EXPORT_FAILED;
+  const NO_RESULTS = SupportedAction.ACTION_AUDIT_LOG_BULK_EXPORT_NO_RESULTS;
+  const EXPIRED = SupportedAction.ACTION_AUDIT_LOG_BULK_EXPORT_JOB_EXPIRED;
+
+  // Holds the run that writes the `count`-th file from now.
+  const holdAtFile = (count: number) => {
+    const gate = createGate();
+    const writeFile = fs.promises.writeFile;
+    let written = 0;
+    vi.spyOn(fs.promises, 'writeFile').mockImplementation(async (...args) => {
+      written += 1;
+      if (written === count) await gate.pass();
+      return writeFile(...args);
+    });
+    return gate;
+  };
+
+  const holdNextUpload = () => {
+    const gate = createGate();
+    vi.mocked(mockFileUploadService.uploadAttachment).mockImplementationOnce(
+      async (readable) => {
+        const files = await readZip(readable as unknown as Readable);
+        await gate.pass();
+        uploads.push(files);
+      },
+    );
+    return gate;
+  };
+
+  // What is left once the process that held the job is gone and time has passed
+  const expireLease = async (jobId: string) => {
+    await mongoose.connection
+      .collection('auditlogbulkexportjobs')
+      .updateOne(
+        { _id: new mongoose.Types.ObjectId(jobId) },
+        { $set: { 'lease.expiresAt': new Date(0) } },
+      );
+  };
+
+  const expectOneCompleteExport = async (jobId: string) => {
+    expect(notifiedActions()).toEqual([COMPLETED]);
+    const attachments = await prisma.attachments.findMany();
+    expect(attachments).toHaveLength(1);
+    expect(await findJob(jobId)).toMatchObject({
+      status: AuditLogBulkExportJobStatus.completed,
+      attachmentId: attachments[0].id,
+      totalExportedCount: await Activity.countDocuments({}),
+    });
+  };
 
   const testActivities = [
     {
@@ -219,44 +341,19 @@ describe('AuditLogBulkExportJobCronService Integration Test', () => {
   });
 
   beforeEach(async () => {
-    crowi = createMockCrowi();
-    instanciateAuditLogBulkExportJobCronService(crowi as unknown as Crowi);
-    if (!auditLogBulkExportJobCronService) {
-      throw new Error('auditLogBulkExportJobCronService was not initialized');
-    }
-    cronService = auditLogBulkExportJobCronService;
-
     testTmpDir = fs.mkdtempSync(path.join('/tmp', 'audit-log-export-test-'));
-    cronService.tmpOutputRootDir = testTmpDir;
+    cronService = startServer('server');
 
-    cronService.maxLogsPerFile = 10;
-    cronService.pageBatchSize = 5;
-
-    uploadAttachmentSpy = vi
-      .fn()
-      .mockImplementation(
-        async (
-          readable: NodeJS.ReadableStream,
-          attachment: AttachmentDraft,
-        ) => {
-          const passThrough = new PassThrough();
-          let totalSize = 0;
-
-          passThrough.on('data', (chunk) => {
-            totalSize += chunk.length;
-          });
-
-          await pipeline(readable, passThrough);
-
-          attachment.fileSize = totalSize;
-        },
-      );
-    mockFileUploadService.uploadAttachment = uploadAttachmentSpy;
+    uploads = [];
+    mockFileUploadService.uploadAttachment = vi.fn(async (readable) => {
+      uploads.push(await readZip(readable as unknown as Readable));
+    });
 
     await Activity.insertMany(testActivities);
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     await Activity.deleteMany({});
     await prisma.auditlogbulkexportjobs.deleteMany();
     await prisma.attachments.deleteMany({});
@@ -265,7 +362,8 @@ describe('AuditLogBulkExportJobCronService Integration Test', () => {
       fs.rmSync(testTmpDir, { recursive: true, force: true });
     }
 
-    vi.clearAllMocks();
+    mockActivityService.createActivity.mockClear();
+    mockEventEmitter.emit.mockClear();
   });
 
   afterAll(async () => {
@@ -275,163 +373,87 @@ describe('AuditLogBulkExportJobCronService Integration Test', () => {
   describe('1. Basic Operations (Happy Path)', () => {
     describe('1-1. No Filter → Export → ZIP → Upload', () => {
       it('should export all activities, create JSON files, and upload ZIP', async () => {
-        const job = await prisma.auditlogbulkexportjobs.create({
-          data: {
-            userId: testUser._id.toString(),
-            filters: {},
-            format: AuditLogBulkExportFormat.json,
-            status: AuditLogBulkExportJobStatus.exporting,
-            filterHash: 'test-hash',
-            restartFlag: false,
-            totalExportedCount: 0,
-          },
-        });
+        const job = await createJob();
 
-        await cronService.proceedBulkExportJob(job);
-        const afterExport = await waitForJobStatus(
-          job.id,
-          AuditLogBulkExportJobStatus.uploading,
+        await runToEnd(job.id);
+
+        expect(uploads).toHaveLength(1);
+        expect(idsIn(uploads[0]).sort()).toEqual(await allActivityIds());
+        for (const file of uploads[0]) {
+          expect(file.length).toBeLessThanOrEqual(cronService.maxLogsPerFile);
+        }
+        const [, attachment] = vi.mocked(mockFileUploadService.uploadAttachment)
+          .mock.calls[0];
+        expect(attachment.originalName).toBe('audit-logs-test-hash.zip');
+        expect(attachment.fileName).toMatch(/\.zip$/);
+        await expectOneCompleteExport(job.id);
+      });
+
+      it('should notify the job owner of the completion', async () => {
+        const job = await createJob();
+
+        await runToEnd(job.id);
+
+        expect(mockActivityService.createActivity).toHaveBeenCalledWith(
+          expect.objectContaining({
+            action: COMPLETED,
+            user: expect.objectContaining({ username: testUser.username }),
+            target: expect.objectContaining({ id: job.id }),
+          }),
         );
-
-        const outputDir = cronService.getTmpOutputDir(afterExport);
-        let hasFiles = false;
-        let jsonFiles: string[] = [];
-
-        if (fs.existsSync(outputDir)) {
-          const files = fs.readdirSync(outputDir);
-          jsonFiles = files.filter((file) => file.endsWith('.json'));
-          hasFiles = jsonFiles.length > 0;
-        }
-
-        if (hasFiles) {
-          expect(jsonFiles.length).toBeGreaterThan(0);
-
-          const firstFile = path.join(outputDir, jsonFiles[0]);
-          const content = JSON.parse(fs.readFileSync(firstFile, 'utf8'));
-          expect(Array.isArray(content)).toBe(true);
-          expect(content.length).toBeLessThanOrEqual(
-            cronService.maxLogsPerFile,
-          );
-        }
-
-        await cronService.proceedBulkExportJob(afterExport);
-        await waitForCondition(() => uploadAttachmentSpy.mock.calls.length > 0);
-
-        expect(uploadAttachmentSpy).toHaveBeenCalledTimes(1);
-        const [readable, attachment] = uploadAttachmentSpy.mock.calls[0];
-        expect(readable).toBeDefined();
-        expect(attachment.originalName).toMatch(/audit-logs-.*\.zip$/);
-
-        const updatedJob = await prisma.auditlogbulkexportjobs.findUnique({
-          where: { id: job.id },
-        });
-        expect([
-          AuditLogBulkExportJobStatus.uploading,
-          AuditLogBulkExportJobStatus.completed,
-        ]).toContain(updatedJob?.status);
-        expect(updatedJob?.totalExportedCount).toBeGreaterThan(0);
+        expect(mockEventEmitter.emit).toHaveBeenCalledWith(
+          'updated',
+          expect.anything(),
+          expect.objectContaining({
+            id: job.id,
+            status: AuditLogBulkExportJobStatus.completed,
+          }),
+          expect.anything(),
+        );
       });
     });
 
     describe('1-2. With Filters (actions / dateFrom / dateTo / usernames)', () => {
       it('should export only filtered activities', async () => {
-        const job = await prisma.auditlogbulkexportjobs.create({
-          data: {
-            userId: testUser._id.toString(),
-            filters: {
-              actions: [
-                SupportedAction.ACTION_PAGE_CREATE,
-                SupportedAction.ACTION_PAGE_UPDATE,
-              ],
-              dateFrom: new Date('2023-01-01T00:00:00Z'),
-              dateTo: new Date('2023-01-02T23:59:59Z'),
-              usernames: ['testuser'],
-            },
-            format: AuditLogBulkExportFormat.json,
-            status: AuditLogBulkExportJobStatus.exporting,
-            filterHash: 'filtered-hash',
-            restartFlag: false,
-            totalExportedCount: 0,
+        const job = await createJob({
+          filters: {
+            actions: [
+              SupportedAction.ACTION_PAGE_CREATE,
+              SupportedAction.ACTION_PAGE_UPDATE,
+            ],
+            dateFrom: new Date('2023-01-01T00:00:00Z'),
+            dateTo: new Date('2023-01-02T23:59:59Z'),
+            usernames: ['testuser'],
           },
         });
 
-        await cronService.proceedBulkExportJob(job);
-        const afterExport = await waitForJobStatus(
-          job.id,
-          AuditLogBulkExportJobStatus.uploading,
-        );
+        await runToEnd(job.id);
 
-        const outputDir = cronService.getTmpOutputDir(afterExport);
-        const files = fs.readdirSync(outputDir);
-        const jsonFiles = files.filter((file) => file.endsWith('.json'));
-
-        if (jsonFiles.length > 0) {
-          const content = JSON.parse(
-            fs.readFileSync(path.join(outputDir, jsonFiles[0]), 'utf8'),
-          );
-
-          content.forEach((activity: ExportedActivityData) => {
-            expect([
-              SupportedAction.ACTION_PAGE_CREATE,
-              SupportedAction.ACTION_PAGE_UPDATE,
-            ]).toContain(activity.action);
-            expect(new Date(activity.createdAt)).toBeInstanceOf(Date);
-            expect(activity.user).toBe(testUser._id.toString());
-          });
-        }
-
-        const updatedJob = await prisma.auditlogbulkexportjobs.findUnique({
-          where: { id: job.id },
-        });
-        expect(updatedJob?.totalExportedCount).toBeLessThanOrEqual(2);
+        expect(uploads[0].flat()).toEqual([
+          expect.objectContaining({
+            action: SupportedAction.ACTION_PAGE_CREATE,
+            user: testUser._id.toString(),
+          }),
+          expect.objectContaining({
+            action: SupportedAction.ACTION_PAGE_UPDATE,
+            user: testUser._id.toString(),
+          }),
+        ]);
       });
     });
 
     describe('1-3. Zero Results', () => {
       it('should handle cases with no matching activities', async () => {
-        const job = await prisma.auditlogbulkexportjobs.create({
-          data: {
-            userId: testUser._id.toString(),
-            filters: {
-              actions: [SupportedAction.ACTION_USER_LOGOUT],
-            },
-            format: AuditLogBulkExportFormat.json,
-            status: AuditLogBulkExportJobStatus.exporting,
-            filterHash: 'no-match-hash',
-            restartFlag: false,
-            totalExportedCount: 0,
-          },
+        const job = await createJob({
+          filters: { actions: [SupportedAction.ACTION_USER_LOGOUT] },
         });
 
-        const notifySpy = vi.spyOn(cronService, 'notifyExportResultAndCleanUp');
+        const ended = await runToEnd(job.id);
 
-        await cronService.proceedBulkExportJob(job);
-        await waitForCondition(async () => {
-          const updatedJob = await prisma.auditlogbulkexportjobs.findUnique({
-            where: { id: job.id },
-          });
-          return updatedJob?.status !== AuditLogBulkExportJobStatus.exporting;
-        });
-
-        const afterExport = await prisma.auditlogbulkexportjobs.findUnique({
-          where: { id: job.id },
-        });
-        if (!afterExport) {
-          throw new Error('Job not found after export phase');
-        }
-
-        const outputDir = cronService.getTmpOutputDir(afterExport);
-        const files = fs.existsSync(outputDir) ? fs.readdirSync(outputDir) : [];
-        const jsonFiles = files.filter((file) => file.endsWith('.json'));
-
-        expect(jsonFiles.length).toBeLessThanOrEqual(1);
-
-        expect(afterExport.totalExportedCount).toBe(0);
-
-        expect(notifySpy).toHaveBeenCalledWith(
-          SupportedAction.ACTION_AUDIT_LOG_BULK_EXPORT_NO_RESULTS,
-          expect.objectContaining({ id: job.id }),
-        );
+        expect(ended.status).toBe(AuditLogBulkExportJobStatus.failed);
+        expect(ended.totalExportedCount).toBe(0);
+        expect(uploads).toEqual([]);
+        expect(notifiedActions()).toEqual([NO_RESULTS]);
       });
     });
 
@@ -478,26 +500,9 @@ describe('AuditLogBulkExportJobCronService Integration Test', () => {
       };
 
       const runExport = async (jobId: string) => {
-        const job = await prisma.auditlogbulkexportjobs.findUniqueOrThrow({
-          where: { id: jobId },
-        });
-        await cronService.proceedBulkExportJob(job);
-        await waitForCondition(async () => {
-          const { status } =
-            await prisma.auditlogbulkexportjobs.findUniqueOrThrow({
-              where: { id: jobId },
-            });
-          return status !== AuditLogBulkExportJobStatus.exporting;
-        });
-
-        const outputDir = cronService.getTmpOutputDir(job);
-        const files = fs.existsSync(outputDir) ? fs.readdirSync(outputDir) : [];
-        return files
-          .flatMap((file) =>
-            JSON.parse(fs.readFileSync(path.join(outputDir, file), 'utf8')),
-          )
-          .map((activity) => String(activity._id))
-          .sort();
+        const uploadCount = uploads.length;
+        await runToEnd(jobId);
+        return idsIn(uploads.slice(uploadCount).flat()).sort();
       };
 
       const requestExport = async (
@@ -557,15 +562,11 @@ describe('AuditLogBulkExportJobCronService Integration Test', () => {
 
       it('should export nothing when no record has the username', async () => {
         await seedActivities();
-        const notifySpy = vi.spyOn(cronService, 'notifyExportResultAndCleanUp');
 
         const exported = await requestExport({ usernames: ['no-such-user'] });
 
         expect(exported).toEqual([]);
-        expect(notifySpy).toHaveBeenCalledWith(
-          SupportedAction.ACTION_AUDIT_LOG_BULK_EXPORT_NO_RESULTS,
-          expect.anything(),
-        );
+        expect(notifiedActions()).toEqual([NO_RESULTS]);
       });
 
       it.each([
@@ -615,428 +616,457 @@ describe('AuditLogBulkExportJobCronService Integration Test', () => {
 
           await cronService.executeJob();
 
-          const job = await prisma.auditlogbulkexportjobs.findUniqueOrThrow({
-            where: { id: jobId },
-          });
-          expect(job.status).toBe(AuditLogBulkExportJobStatus.failed);
-          expect(fs.existsSync(cronService.getTmpOutputDir(job))).toBe(false);
-          expect(uploadAttachmentSpy).not.toHaveBeenCalled();
-          expect(mockActivityService.createActivity).toHaveBeenCalledTimes(1);
-          expect(mockActivityService.createActivity).toHaveBeenCalledWith(
-            expect.objectContaining({
-              action: SupportedAction.ACTION_AUDIT_LOG_BULK_EXPORT_FAILED,
-              user: expect.objectContaining({ username: testUser.username }),
-            }),
+          expect((await findJob(jobId)).status).toBe(
+            AuditLogBulkExportJobStatus.failed,
           );
+          expect(uploads).toEqual([]);
+          expect(notifiedActions()).toEqual([FAILED]);
         });
 
         it('should go on to the jobs queued after it', async () => {
           const ids = await seedActivities();
           await insertJob([], AuditLogBulkExportJobStatus.exporting);
-          const nextJobId =
-            await auditLogBulkExportService.createOrResetExportJob(
-              { usernames: ['deleted-user'], actions: [LOGOUT] },
-              AuditLogBulkExportFormat.json,
-              testUser._id,
-            );
 
-          await cronService.executeJob();
-          await cronService.executeJob();
-
-          const nextJob = await waitForJobStatus(
-            nextJobId,
-            AuditLogBulkExportJobStatus.uploading,
-          );
-          const outputDir = cronService.getTmpOutputDir(nextJob);
-          const exported = fs
-            .readdirSync(outputDir)
-            .flatMap((file) =>
-              JSON.parse(fs.readFileSync(path.join(outputDir, file), 'utf8')),
-            );
-          expect(exported.map(({ _id }) => _id)).toEqual([ids.deletedLogout]);
-        });
-      });
-    });
-  });
-
-  describe('2. Resumability', () => {
-    describe('2-1. Resume from lastExportedId', () => {
-      it('should resume export from the last exported ID without duplicates', async () => {
-        const activities = await Activity.find({}).sort({ _id: 1 });
-        const middleIndex = Math.floor(activities.length / 2);
-        const lastExportedId = activities[middleIndex]._id.toString();
-
-        const job = await prisma.auditlogbulkexportjobs.create({
-          data: {
-            userId: testUser._id.toString(),
-            filters: {},
-            format: AuditLogBulkExportFormat.json,
-            status: AuditLogBulkExportJobStatus.exporting,
-            filterHash: 'resume-hash',
-            restartFlag: false,
-            totalExportedCount: middleIndex,
-            lastExportedId: lastExportedId,
-          },
-        });
-
-        await cronService.proceedBulkExportJob(job);
-        const afterExport = await waitForJobStatus(
-          job.id,
-          AuditLogBulkExportJobStatus.uploading,
-        );
-
-        const outputDir = cronService.getTmpOutputDir(afterExport);
-        const files = fs.readdirSync(outputDir);
-        const jsonFiles = files.filter((file) => file.endsWith('.json'));
-
-        if (jsonFiles.length > 0) {
-          const allExportedActivities: ExportedActivityData[] = [];
-
-          for (const file of jsonFiles) {
-            const content = JSON.parse(
-              fs.readFileSync(path.join(outputDir, file), 'utf8'),
-            );
-            allExportedActivities.push(...content);
-          }
-
-          allExportedActivities.forEach((activity) => {
-            expect(activity._id).not.toBe(lastExportedId);
-            expect(
-              new mongoose.Types.ObjectId(activity._id).getTimestamp(),
-            ).toBeInstanceOf(Date);
+          const exported = await requestExport({
+            usernames: ['deleted-user'],
+            actions: [LOGOUT],
           });
-        }
 
-        const updatedJob = await prisma.auditlogbulkexportjobs.findUnique({
-          where: { id: job.id },
+          expect(exported).toEqual([ids.deletedLogout]);
         });
-        expect(updatedJob?.totalExportedCount).toBeGreaterThan(middleIndex);
-      });
-    });
-
-    describe('2-2. totalExportedCount and lastExportedId Updates', () => {
-      it('should properly update totalExportedCount and lastExportedId', async () => {
-        const job = await prisma.auditlogbulkexportjobs.create({
-          data: {
-            userId: testUser._id.toString(),
-            filters: {},
-            format: AuditLogBulkExportFormat.json,
-            status: AuditLogBulkExportJobStatus.exporting,
-            filterHash: 'count-test-hash',
-            restartFlag: false,
-            totalExportedCount: 0,
-          },
-        });
-
-        const initialCount = job.totalExportedCount ?? 0;
-
-        await cronService.proceedBulkExportJob(job);
-        const updatedJob = await waitForJobStatus(
-          job.id,
-          AuditLogBulkExportJobStatus.uploading,
-        );
-        expect(updatedJob?.totalExportedCount).toBeGreaterThan(initialCount);
-        expect(updatedJob?.lastExportedId).not.toBeNull();
-
-        const totalActivities = await Activity.countDocuments({});
-        expect(updatedJob?.totalExportedCount).toBeLessThanOrEqual(
-          totalActivities,
-        );
       });
     });
   });
 
-  describe('3. Upload and Compression', () => {
-    describe('3-1. ZIP Content Validity', () => {
-      it('should create valid ZIP with JSON files in root', async () => {
-        const job = await prisma.auditlogbulkexportjobs.create({
-          data: {
-            userId: testUser._id.toString(),
-            filters: {},
-            format: AuditLogBulkExportFormat.json,
-            status: AuditLogBulkExportJobStatus.exporting,
-            filterHash: 'zip-test-hash',
-            restartFlag: false,
-            totalExportedCount: 0,
-          },
-        });
+  describe('2. One Run per Job', () => {
+    it('should not start a job again while its export is still running', async () => {
+      const job = await createJob();
+      const gate = holdAtFile(3);
 
-        await cronService.proceedBulkExportJob(job);
-        const afterExport = await waitForJobStatus(
-          job.id,
-          AuditLogBulkExportJobStatus.uploading,
-        );
+      const firstTick = cronService.executeJob();
+      await gate.reached;
+      await cronService.executeJob();
+      await cronService.executeJob();
+      gate.open();
+      await firstTick;
+      await runToEnd(job.id);
 
-        await cronService.proceedBulkExportJob(afterExport);
-        await waitForCondition(() => uploadAttachmentSpy.mock.calls.length > 0);
-
-        expect(uploadAttachmentSpy).toHaveBeenCalledTimes(1);
-        const [readable, attachment] = uploadAttachmentSpy.mock.calls[0];
-        expect(readable).toBeDefined();
-        expect(attachment.fileName).toMatch(/\.zip$/);
-      });
+      expect(uploads.map((upload) => idsIn(upload).sort())).toEqual([
+        await allActivityIds(),
+      ]);
+      await expectOneCompleteExport(job.id);
     });
 
-    describe('3-2. Upload Failure Handling', () => {
-      it('should handle upload failures gracefully', async () => {
-        uploadAttachmentSpy.mockImplementationOnce(async (readable) => {
-          readable.on('error', () => {});
-          readable.resume();
-          throw new Error('Upload failed');
-        });
+    it('should not upload again while the upload is still running', async () => {
+      const job = await createJob();
+      const gate = holdNextUpload();
 
-        const job = await prisma.auditlogbulkexportjobs.create({
-          data: {
-            userId: testUser._id.toString(),
-            filters: {},
-            format: AuditLogBulkExportFormat.json,
-            status: AuditLogBulkExportJobStatus.uploading,
-            filterHash: 'upload-fail-hash',
-            restartFlag: false,
-            totalExportedCount: 10,
-          },
-        });
-
-        const notifySpy = vi.spyOn(cronService, 'notifyExportResultAndCleanUp');
-        const cleanSpy = vi.spyOn(cronService, 'cleanUpExportJobResources');
-        const handleSpy = vi.spyOn(cronService, 'handleError');
-
-        await expect(
-          cronService.proceedBulkExportJob(job),
-        ).resolves.toBeUndefined();
-
-        expect(uploadAttachmentSpy).toHaveBeenCalledTimes(1);
-        expect(handleSpy).toHaveBeenCalledTimes(1);
-        expect(notifySpy).toHaveBeenCalledWith(
-          expect.anything(),
-          expect.objectContaining({ id: job.id }),
-        );
-        expect(cleanSpy).toHaveBeenCalledWith(
-          expect.objectContaining({ id: job.id }),
-        );
-
-        const reloaded = await prisma.auditlogbulkexportjobs.findUnique({
-          where: { id: job.id },
-        });
-        expect(reloaded?.status).toBe(AuditLogBulkExportJobStatus.failed);
-
-        const s = cronService.getStreamInExecution(job.id);
-        expect(s).toBeUndefined();
+      const ticks: Promise<void>[] = [];
+      let isUploading = false;
+      gate.reached.then(() => {
+        isUploading = true;
       });
-    });
-  });
-
-  describe('4. Error Handling', () => {
-    describe('4-1. Nonexistent Users Filter', () => {
-      it('should fail with no results for nonexistent usernames', async () => {
-        const job = await prisma.auditlogbulkexportjobs.create({
-          data: {
-            userId: testUser._id.toString(),
-            filters: {
-              usernames: ['no-such-user'],
-            },
-            format: AuditLogBulkExportFormat.json,
-            status: AuditLogBulkExportJobStatus.exporting,
-            filterHash: 'bad-user-hash',
-            restartFlag: false,
-            totalExportedCount: 0,
-          },
-        });
-
-        await cronService.proceedBulkExportJob(job);
-        await waitForCondition(async () => {
-          const updatedJob = await prisma.auditlogbulkexportjobs.findUnique({
-            where: { id: job.id },
-          });
-          return updatedJob?.status === AuditLogBulkExportJobStatus.failed;
-        });
-
-        const updatedJob = await prisma.auditlogbulkexportjobs.findUnique({
-          where: { id: job.id },
-        });
-        expect(updatedJob?.status).toBe(AuditLogBulkExportJobStatus.failed);
+      await waitForCondition(() => {
+        ticks.push(cronService.executeJob());
+        return isUploading;
       });
+      await cronService.executeJob();
+      gate.open();
+      await Promise.all(ticks);
+      await runToEnd(job.id);
+
+      expect(uploads).toHaveLength(1);
+      await expectOneCompleteExport(job.id);
     });
 
-    describe('4-2. Stream/FS Errors', () => {
-      it('should handle filesystem errors', async () => {
-        cronService.tmpOutputRootDir = '/invalid/path/that/does/not/exist';
+    it('should let only one of two servers process a job', async () => {
+      const job = await createJob();
+      const another = startServer('another');
 
-        const job = await prisma.auditlogbulkexportjobs.create({
-          data: {
-            userId: testUser._id.toString(),
-            filters: {},
-            format: AuditLogBulkExportFormat.json,
-            status: AuditLogBulkExportJobStatus.exporting,
-            filterHash: 'fs-error-hash',
-            restartFlag: false,
-            totalExportedCount: 0,
-          },
-        });
+      await Promise.all([runToEnd(job.id), runToEnd(job.id, another)]);
 
-        await expect(async () => {
-          await cronService.proceedBulkExportJob(job);
-        }).not.toThrow();
-      });
+      expect(uploads.map((upload) => idsIn(upload).sort())).toEqual([
+        await allActivityIds(),
+      ]);
+      await expectOneCompleteExport(job.id);
     });
 
-    describe('4-3. Job Expiry and Restart Errors', () => {
-      it('should handle AuditLogBulkExportJobExpiredError', async () => {
-        const job = await prisma.auditlogbulkexportjobs.create({
-          data: {
-            userId: testUser._id.toString(),
-            filters: {},
-            format: AuditLogBulkExportFormat.json,
-            status: AuditLogBulkExportJobStatus.exporting,
-            filterHash: 'expired-error-hash',
-            restartFlag: false,
-            totalExportedCount: 0,
-          },
-        });
+    it('should give a job to exactly one of the runs that claim it at once', async () => {
+      const jobs = await Promise.all(
+        Array.from({ length: 10 }, () => createJob()),
+      );
 
-        const expiredError = new AuditLogBulkExportJobExpiredError();
+      const claims = await Promise.all(
+        jobs.map(({ id }) =>
+          Promise.all(
+            ['a', 'b', 'c', 'd'].map((token) =>
+              prisma.auditlogbulkexportjobs.claimLease(id, token, new Date()),
+            ),
+          ),
+        ),
+      );
 
-        await cronService.handleError(expiredError, job);
+      for (const results of claims) {
+        expect(results.filter((isClaimed) => isClaimed)).toHaveLength(1);
+      }
+    });
 
-        const updatedJob = await prisma.auditlogbulkexportjobs.findUnique({
-          where: { id: job.id },
-        });
-        expect(updatedJob?.status).toBe(AuditLogBulkExportJobStatus.failed);
+    it('should extend the lease for as long as the run lasts', async () => {
+      const job = await createJob();
+      const gate = holdNextUpload();
+      cronService.leaseExtendIntervalMs = 20;
+
+      const tick = cronService.executeJob();
+      await gate.reached;
+      const { lease } = await findJob(job.id);
+      await waitForCondition(async () => {
+        const latest = (await findJob(job.id)).lease;
+        return Number(latest?.expiresAt) > Number(lease?.expiresAt);
       });
+      gate.open();
+      await tick;
 
-      it('should handle AuditLogBulkExportJobRestartedError', async () => {
-        const job = await prisma.auditlogbulkexportjobs.create({
-          data: {
-            userId: testUser._id.toString(),
-            filters: {},
-            format: AuditLogBulkExportFormat.json,
-            status: AuditLogBulkExportJobStatus.exporting,
-            filterHash: 'restarted-error-hash',
-            restartFlag: false,
-            totalExportedCount: 0,
-          },
-        });
-
-        const restartedError = new AuditLogBulkExportJobRestartedError();
-
-        await cronService.handleError(restartedError, job);
-      });
+      await expectOneCompleteExport(job.id);
+      expect((await findJob(job.id)).lease).toBeNull();
     });
   });
 
-  describe('5. State Transitions and Execution Control', () => {
-    describe('5-1. State Flow', () => {
-      it('should follow correct state transitions: exporting → uploading → completed', async () => {
-        const job = await prisma.auditlogbulkexportjobs.create({
-          data: {
-            userId: testUser._id.toString(),
-            filters: {},
-            format: AuditLogBulkExportFormat.json,
-            status: AuditLogBulkExportJobStatus.exporting,
-            filterHash: 'state-flow-hash',
-            restartFlag: false,
-            totalExportedCount: 0,
-          },
-        });
+  describe('3. Taking over an Interrupted Job', () => {
+    it.each([
+      ['on the server that has the files of the interrupted run', 'server'],
+      ['on a server without those files', 'another'],
+    ])('should export every record from the start %s', async (_label, name) => {
+      const job = await createJob();
+      // Never opened: the process is gone.
+      const gate = holdAtFile(4);
+      cronService.executeJob();
+      await gate.reached;
+      await expireLease(job.id);
 
-        expect(job.status).toBe(AuditLogBulkExportJobStatus.exporting);
+      const successor = startServer(name);
+      await runToEnd(job.id, successor);
 
-        await cronService.proceedBulkExportJob(job);
-        const afterExport = await waitForJobStatus(
-          job.id,
-          AuditLogBulkExportJobStatus.uploading,
-        );
+      expect(uploads.map((upload) => idsIn(upload).sort())).toEqual([
+        await allActivityIds(),
+      ]);
+      await expectOneCompleteExport(job.id);
+      expect(fs.existsSync(path.join(successor.tmpOutputRootDir, job.id))).toBe(
+        false,
+      );
+    });
 
-        expect(afterExport?.status).toBe(AuditLogBulkExportJobStatus.uploading);
+    it('should start over a job that was interrupted while uploading', async () => {
+      const job = await createJob({
+        status: AuditLogBulkExportJobStatus.uploading,
+        totalExportedCount: 10,
+      });
 
-        await cronService.proceedBulkExportJob(afterExport);
-        await waitForCondition(() => uploadAttachmentSpy.mock.calls.length > 0);
+      await runToEnd(job.id);
 
-        await cronService.notifyExportResultAndCleanUp(
-          SupportedAction.ACTION_AUDIT_LOG_BULK_EXPORT_COMPLETED,
-          afterExport,
-        );
+      expect(idsIn(uploads[0]).sort()).toEqual(await allActivityIds());
+      await expectOneCompleteExport(job.id);
+    });
 
-        const finalJob = await prisma.auditlogbulkexportjobs.findUnique({
-          where: { id: job.id },
-        });
-        expect(finalJob?.status).toBe(AuditLogBulkExportJobStatus.completed);
+    it('should start over a job stored before leases were introduced', async () => {
+      const _id = new mongoose.Types.ObjectId();
+      const activityIds = await allActivityIds();
+      await mongoose.connection.collection('auditlogbulkexportjobs').insertOne({
+        _id,
+        __v: 0,
+        user: testUser._id,
+        filters: { usernames: [], actions: [] },
+        filterHash: 'stored-before-leases',
+        format: AuditLogBulkExportFormat.json,
+        status: AuditLogBulkExportJobStatus.exporting,
+        restartFlag: false,
+        lastExportedId: activityIds[29],
+        totalExportedCount: 30,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
 
-        // The completion notice must reach the job owner.
-        expect(mockActivityService.createActivity).toHaveBeenCalledWith(
-          expect.objectContaining({
-            action: SupportedAction.ACTION_AUDIT_LOG_BULK_EXPORT_COMPLETED,
-            user: expect.objectContaining({ username: testUser.username }),
-            target: expect.objectContaining({ id: job.id }),
+      await runToEnd(_id.toString());
+
+      expect(idsIn(uploads[0]).sort()).toEqual(activityIds);
+      await expectOneCompleteExport(_id.toString());
+    });
+
+    it('should delete old files that no run came back for', async () => {
+      const root = cronService.tmpOutputRootDir;
+      for (const name of ['old', 'recent']) {
+        fs.mkdirSync(path.join(root, name, 'run'), { recursive: true });
+      }
+      fs.utimesSync(path.join(root, 'old'), new Date(0), new Date(0));
+
+      await cronService.removeOutputDirsOlderThan(
+        new Date(Date.now() - 60 * 60 * 1000),
+      );
+
+      expect(fs.readdirSync(root)).toEqual(['recent']);
+    });
+  });
+
+  describe('4. Losing the Job', () => {
+    it('should stop exporting without touching the job or notifying', async () => {
+      const job = await createJob();
+      const gate = holdAtFile(2);
+      cronService.leaseExtendIntervalMs = 20;
+
+      const tick = cronService.executeJob();
+      await gate.reached;
+      const heldBySuccessor = {
+        token: 'successor',
+        expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+      };
+      await prisma.auditlogbulkexportjobs.update({
+        where: { id: job.id },
+        data: { lease: { set: heldBySuccessor } },
+      });
+      const taken = await readStoredJob(job.id);
+      gate.open();
+      await tick;
+
+      expect(await readStoredJob(job.id)).toEqual(taken);
+      expect(uploads).toEqual([]);
+      expect(notifiedActions()).toEqual([]);
+      expect(fs.readdirSync(cronService.tmpOutputRootDir)).toEqual([]);
+    });
+
+    it.each([
+      [
+        'reports the error of the stream',
+        (readable: Readable, reject: (err: Error) => void) => {
+          readable.on('error', reject);
+        },
+      ],
+      ['only pipes the stream', () => {}],
+    ])('should cut off an upload in progress when the uploader %s', async (_label, watch) => {
+      const job = await createJob();
+      const uploadStarted = createGate();
+      vi.mocked(mockFileUploadService.uploadAttachment).mockImplementationOnce(
+        (readable) =>
+          new Promise((_resolve, reject) => {
+            watch(readable as unknown as Readable, reject);
+            uploadStarted.pass();
           }),
+      );
+      cronService.leaseExtendIntervalMs = 20;
+
+      const tick = cronService.executeJob();
+      await uploadStarted.reached;
+      await auditLogBulkExportService.resetExportJob(job);
+      await tick;
+
+      expect((await findJob(job.id)).status).toBe(
+        AuditLogBulkExportJobStatus.uploading,
+      );
+      expect(await prisma.attachments.count()).toBe(0);
+      expect(notifiedActions()).toEqual([]);
+    });
+
+    it('should leave one attachment and one notice when the job is taken during the upload', async () => {
+      const job = await createJob();
+      const gate = holdNextUpload();
+      const tick = cronService.executeJob();
+      await gate.reached;
+      await expireLease(job.id);
+
+      await runToEnd(job.id, startServer('another'));
+      const ended = await readStoredJob(job.id);
+      gate.open();
+      await tick;
+
+      expect(await readStoredJob(job.id)).toEqual(ended);
+      await expectOneCompleteExport(job.id);
+      expect(mockFileUploadService.deleteFile).toHaveBeenCalledTimes(1);
+    });
+
+    it('should not fail the job when the run that lost it fails', async () => {
+      const job = await createJob();
+      const gate = createGate();
+      vi.mocked(mockFileUploadService.uploadAttachment).mockImplementationOnce(
+        async (readable) => {
+          await readZip(readable as unknown as Readable);
+          await gate.pass();
+          throw new Error('Upload failed');
+        },
+      );
+      const tick = cronService.executeJob();
+      await gate.reached;
+      await expireLease(job.id);
+
+      await runToEnd(job.id, startServer('another'));
+      gate.open();
+      await tick;
+
+      await expectOneCompleteExport(job.id);
+    });
+
+    it('should start over when the job is restarted, wherever it is running', async () => {
+      const request = (restartJob: boolean) =>
+        auditLogBulkExportService.createOrResetExportJob(
+          {},
+          AuditLogBulkExportFormat.json,
+          testUser._id,
+          restartJob,
         );
-        expect(mockEventEmitter.emit).toHaveBeenCalledWith(
-          'updated',
-          expect.anything(),
-          expect.objectContaining({ id: job.id }),
-          expect.anything(),
+      const jobId = await request(false);
+      const gate = holdAtFile(4);
+      const tick = cronService.executeJob();
+      await gate.reached;
+
+      expect(await request(true)).toBe(jobId);
+      await runToEnd(jobId, startServer('another'));
+      gate.open();
+      await tick;
+
+      expect(idsIn(uploads[0]).sort()).toEqual(await allActivityIds());
+      await expectOneCompleteExport(jobId);
+    });
+
+    it('should start over on the server where the previous run is still writing', async () => {
+      const job = await createJob();
+      const gate = holdAtFile(4);
+      const tick = cronService.executeJob();
+      await gate.reached;
+
+      await auditLogBulkExportService.resetExportJob(job);
+      // A file written during the removal makes it fail with ENOTEMPTY; removing
+      // only the folder itself, which has files, fails in the same way every time.
+      vi.spyOn(fs.promises, 'rm').mockImplementationOnce((dir) =>
+        fs.promises.rmdir(dir),
+      );
+      await runToEnd(job.id);
+      gate.open();
+      await tick;
+
+      expect(uploads.map((upload) => idsIn(upload).sort())).toEqual([
+        await allActivityIds(),
+      ]);
+      await expectOneCompleteExport(job.id);
+      expect(fs.readdirSync(cronService.tmpOutputRootDir)).toEqual([]);
+    });
+  });
+
+  describe('5. Error Handling', () => {
+    describe('when the DB reports an error for the completion of the job', () => {
+      const failCompletion = (isWritten: boolean) => {
+        const jobs = prisma.auditlogbulkexportjobs;
+        const { updateAsHolder } = jobs;
+        // Not vi.spyOn: restoring it removes the method from a Prisma model.
+        onTestFinished(() => {
+          jobs.updateAsHolder = updateAsHolder;
+        });
+        jobs.updateAsHolder = async (id, token, now, data) => {
+          const isCompletion =
+            data?.status === AuditLogBulkExportJobStatus.completed;
+          const isHeld =
+            !isCompletion || isWritten
+              ? await updateAsHolder.call(jobs, id, token, now, data)
+              : false;
+          if (isCompletion) throw new Error('Connection lost');
+          return isHeld;
+        };
+      };
+
+      it('should delete the attachment once the job has failed', async () => {
+        failCompletion(false);
+        const job = await createJob();
+
+        await cronService.executeJob();
+
+        expect((await findJob(job.id)).status).toBe(
+          AuditLogBulkExportJobStatus.failed,
         );
+        expect(notifiedActions()).toEqual([FAILED]);
+        expect(await prisma.attachments.count()).toBe(0);
+        expect(mockFileUploadService.deleteFile).toHaveBeenCalledTimes(1);
+      });
+
+      it('should keep the attachment when the completion was written after all', async () => {
+        failCompletion(true);
+        const job = await createJob();
+
+        await cronService.executeJob();
+
+        const attachments = await prisma.attachments.findMany();
+        expect(attachments).toHaveLength(1);
+        expect(await findJob(job.id)).toMatchObject({
+          status: AuditLogBulkExportJobStatus.completed,
+          attachmentId: attachments[0].id,
+        });
+        expect(mockFileUploadService.deleteFile).not.toHaveBeenCalled();
       });
     });
 
-    describe('5-2. Stream Lifecycle', () => {
-      it('should properly manage stream execution lifecycle', async () => {
-        const job = await prisma.auditlogbulkexportjobs.create({
-          data: {
-            userId: testUser._id.toString(),
-            filters: {},
-            format: AuditLogBulkExportFormat.json,
-            status: AuditLogBulkExportJobStatus.exporting,
-            filterHash: 'stream-lifecycle-hash',
-            restartFlag: false,
-            totalExportedCount: 0,
-          },
-        });
+    it('should fail the job once when the upload fails', async () => {
+      vi.mocked(mockFileUploadService.uploadAttachment).mockImplementationOnce(
+        async (readable) => {
+          (readable as unknown as Readable).on('error', () => {}).resume();
+          throw new Error('Upload failed');
+        },
+      );
+      const job = await createJob();
 
-        await cronService.proceedBulkExportJob(job);
-        const afterExport = await waitForJobStatus(
-          job.id,
-          AuditLogBulkExportJobStatus.uploading,
-        );
+      const ended = await runToEnd(job.id);
 
-        await cronService.cleanUpExportJobResources(afterExport);
-        const streamAfterCleanup = cronService.getStreamInExecution(job.id);
-        expect(streamAfterCleanup).toBeUndefined();
-      });
+      expect(ended.status).toBe(AuditLogBulkExportJobStatus.failed);
+      expect(ended.lease).toBeNull();
+      expect(notifiedActions()).toEqual([FAILED]);
+      expect(await prisma.attachments.count()).toBe(0);
+      expect(fs.readdirSync(cronService.tmpOutputRootDir)).toEqual([]);
     });
 
-    describe('5-3. Restart Flag Handling', () => {
-      it('should handle restartFlag correctly', async () => {
-        const job = await prisma.auditlogbulkexportjobs.create({
-          data: {
-            userId: testUser._id.toString(),
-            filters: {},
-            format: AuditLogBulkExportFormat.json,
-            status: AuditLogBulkExportJobStatus.exporting,
-            filterHash: 'restart-flag-hash',
-            restartFlag: true,
-            totalExportedCount: 50,
-            lastExportedId: 'some-previous-id',
-          },
-        });
+    it('should fail the job when the files cannot be written', async () => {
+      fs.writeFileSync(path.join(testTmpDir, 'not-a-directory'), '');
+      cronService.tmpOutputRootDir = path.join(testTmpDir, 'not-a-directory');
+      const job = await createJob();
 
-        await cronService.proceedBulkExportJob(job);
-        await waitForCondition(async () => {
-          const updatedJob = await prisma.auditlogbulkexportjobs.findUnique({
-            where: { id: job.id },
-          });
-          return updatedJob?.restartFlag === false;
-        });
+      const ended = await runToEnd(job.id);
 
-        const updatedJob = await prisma.auditlogbulkexportjobs.findUnique({
-          where: { id: job.id },
-        });
+      expect(ended.status).toBe(AuditLogBulkExportJobStatus.failed);
+      expect(notifiedActions()).toEqual([FAILED]);
+    });
 
-        expect(updatedJob?.restartFlag).toBe(false);
-        expect(updatedJob?.totalExportedCount).toBe(0);
-        expect(updatedJob?.lastExportedId).toBeNull();
-        expect(updatedJob?.status).toBe(AuditLogBulkExportJobStatus.exporting);
+    it('should keep the completed export when the notice fails', async () => {
+      mockActivityService.createActivity.mockRejectedValueOnce(
+        new Error('Failed to notify'),
+      );
+      const job = await createJob();
+
+      const ended = await runToEnd(job.id);
+
+      expect(ended.status).toBe(AuditLogBulkExportJobStatus.completed);
+      expect(await prisma.attachments.count()).toBe(1);
+    });
+
+    it('should fail with no results for nonexistent usernames', async () => {
+      const job = await createJob({
+        filters: { usernames: ['no-such-user'] },
       });
+
+      const ended = await runToEnd(job.id);
+
+      expect(ended.status).toBe(AuditLogBulkExportJobStatus.failed);
+      expect(notifiedActions()).toEqual([NO_RESULTS]);
+    });
+
+    it('should notify once and stop the run when the job has passed the time limit', async () => {
+      const job = await createJob();
+      const gate = holdNextUpload();
+      const tick = cronService.executeJob();
+      await gate.reached;
+
+      const another = startServer('another');
+      await Promise.all([cronService.expireJob(job), another.expireJob(job)]);
+      gate.open();
+      await tick;
+
+      expect((await findJob(job.id)).status).toBe(
+        AuditLogBulkExportJobStatus.failed,
+      );
+      expect(notifiedActions()).toEqual([EXPIRED]);
+      expect(await prisma.attachments.count()).toBe(0);
     });
   });
 });

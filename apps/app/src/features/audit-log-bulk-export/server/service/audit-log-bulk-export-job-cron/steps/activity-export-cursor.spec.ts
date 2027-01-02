@@ -198,33 +198,7 @@ describe('exportActivityCursor — DB-free unit', () => {
   });
 
   // -------------------------------------------------------------------------
-  // Scenario 6: resume from startAfterId (lastExportedId semantics)
-  // -------------------------------------------------------------------------
-
-  it('resumes from startAfterId by including id.gt in the first findMany call', async () => {
-    const batch = [makeActivity('resume-doc')];
-    const mockFindMany = vi
-      .fn()
-      .mockResolvedValueOnce(batch)
-      .mockResolvedValueOnce([]);
-
-    const mockPrisma = mock<PrismaClient>({
-      activities: { findMany: mockFindMany },
-    });
-
-    await collect(exportActivityCursor(mockPrisma, {}, 10, 'previous-last-id'));
-
-    // First call must already have id.gt = 'previous-last-id'
-    expect(mockFindMany).toHaveBeenNthCalledWith(
-      1,
-      expect.objectContaining({
-        where: expect.objectContaining({ id: { gt: 'previous-last-id' } }),
-      }),
-    );
-  });
-
-  // -------------------------------------------------------------------------
-  // Scenario 7: orderBy is always id asc
+  // Scenario 6: orderBy is always id asc
   // -------------------------------------------------------------------------
 
   it('always orders by id ascending regardless of where filter content', async () => {
