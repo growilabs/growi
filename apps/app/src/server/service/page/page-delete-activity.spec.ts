@@ -178,7 +178,7 @@ beforeEach(() => {
 
 describe('PageService.revertDeletedPage — activity recording (Task 6)', () => {
   describe('mint + emit wiring', () => {
-    it('mints via beginActivity (ip/endpoint from activityParameters, userId/username from user, createdAt at arrival time) and emits update with the minted id -- V4 path', async () => {
+    it('mints via beginActivity (ip/endpoint from activityParameters, user from the operator, createdAt at arrival time) and emits update with the minted id -- V4 path', async () => {
       vi.useFakeTimers();
       const arrivalTime = new Date('2026-07-09T00:00:00.000Z');
       vi.setSystemTime(arrivalTime);
@@ -219,8 +219,7 @@ describe('PageService.revertDeletedPage — activity recording (Task 6)', () => 
         expect(mockBeginActivity).toHaveBeenCalledWith({
           ip: '127.0.0.1',
           endpoint: '/api/v3/revert',
-          userId: 'user-object-id',
-          username: 'alice',
+          user,
           createdAt: arrivalTime,
         });
 

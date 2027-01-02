@@ -223,7 +223,7 @@ packages/core/src/interfaces/vault/
 - `decideReadiness`（growi-vault-page-placement の VaultReadiness）が `ready` 以外を返したら、利用者を特定できた clone / fetch に 503 と理由ごとの文言を返す。`Retry-After: 60` は bootstrap が `running`・`verifying` のときだけ付ける（要件 1.5）
 - `git-receive-pack` への全リクエストに 403 `read-only repository`
 - 受け付けたら、`resolveGroupIds` で所属グループを引き、`composeView({ reader: { userId, groupIds } })` を呼ぶ。形式のバージョンは、`VaultManagerClient` が全要求に付けるヘッダー `VAULT_CLIENT_FORMAT_HEADER` で伝わり、vault-manager の ClientFormatGuard が確かめる（要件 3、6.1）
-- 成功・失敗とも既存 audit log にイベントを記録する
+- 成功・失敗とも既存 audit log にイベントを記録する。利用者を特定できているときは、ID とユーザー名を組にして `user` に渡す（ユーザー名でも絞り込めるようにするため）
 - 認証・認可は標準 middleware チェーンに委譲する（下記「認証・認可ミドルウェア構成」参照）。利用者を特定できない要求は、ゲスト閲覧の設定によらず 401 で拒否する（要件 2.4）
 - apps/app は git wire format を解釈せず、HTTP body を vault-manager にパイプし stdout をクライアントにパイプするだけ
 
@@ -322,9 +322,8 @@ type VaultActivityRecorder = (params: {
   ip: string | undefined;
   endpoint: string;
   action: string;
-  user: string | undefined;
-  snapshot: { username?: string };
-}) => Promise<void>;
+  user?: ActivityUser | null; // { _id, username }; omitted when the reader is unknown
+}) => Promise<unknown>;
 ```
 
 - 応答は `401` + `WWW-Authenticate: Basic realm="GROWI Vault"`、本文なし（要件 2.3）

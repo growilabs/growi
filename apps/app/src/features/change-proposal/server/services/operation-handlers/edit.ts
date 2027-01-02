@@ -151,8 +151,7 @@ export const createEditHandler = (
       const { activityId } = beginActivity({
         ip: activityParameters.ip,
         endpoint: activityParameters.endpoint,
-        userId: requester._id.toString(),
-        username: requester.username,
+        user: requester,
         createdAt: new Date(),
       });
       let emitted = false;

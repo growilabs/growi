@@ -187,13 +187,13 @@ apps/app/src/server/
 - `apps/app/src/server/models/activity.ts` — `IActivityParameters` に `id?: string` を追加し、`createByParameters` が呼び出し側で採番した id で行を作れるようにする（Prisma unchecked create は明示 id を通す。本体の `...rest` 展開で既に流れるため、型に足すのが主変更）。`_id` で渡された場合は `id` にマップする。（**`createdAt?: Date` は既に受け付けるため、Issue 3＝到着時刻の保持に models 変更は不要**。）Mongoose の `activitySchema` には複合索引 `{ user, target, action, createdAt }` を宣言しない（索引の持ち主は migration。宣言があると起動時の `createTtlIndex` → `Activity.createIndexes()` が同じ名前の一意の索引を作ろうとしてぶつかる）。
 - `apps/app/prisma/schema.prisma` — activities の複合索引を `@@index([userId, target, action, createdAt], map: "user_1_target_1_action_1_createdAt_1")` として宣言する。Prisma は配備時に索引を作らない（`prisma db push` を実行しない）ので、この宣言は生成されるクライアントの型にだけ効く。複合一意キーでの `findUnique` は生成されない。
 - `apps/app/src/migrations/20261203120000-make-activity-user-target-action-created-at-index-non-unique.js` — 複合索引を、キー `{ user: 1, target: 1, action: 1, createdAt: 1 }`・名前 `user_1_target_1_action_1_createdAt_1` の一意でない索引にする（詳細は §ActivityIndexMigration）。
-- `apps/app/src/server/middlewares/add-activity.ts` — 非 GET で DB に書かない**薄いアダプタ**にする。文脈（IP・エンドポイント・user・snapshot.username・**到着時刻 createdAt**）を1つ組み立て、`beginActivity(context)` で id 採番＋stash（共有ヘルパ）し、`res.locals.activity = { _id: activityId }`（37 箇所の emit を無改修で温存）、`registerFailsafeFinalizer(res, activityId, context)` を呼ぶ。失敗判定（`statusCode >= 400` / `writableFinished === false`）と `res.on` 配線・`clear` は `registerFailsafeFinalizer` の責務で、middleware は判断ロジックを持たない。beginActivity と registerFailsafeFinalizer は隣接する同期呼び出しで間に throw が無いため、掃除役の付かない窓は生じない。
-- `apps/app/src/server/service/activity/pending-activity-context.ts` — **新規**。`activityId → { ip, endpoint, userId, username, createdAt }` のプロセスローカル `Map`。`set(id, ctx)` / `take(id)`（get + delete・同期）/ `clear(id)`。**掃除の所有者**だが、掃除は時間・サイズでなく**イベント駆動**で確定的に行う（middleware=`res` close/finish、復元=emit 経路の error ハンドラ）。time-based TTL 掃引や insertion-order eviction のような **live エントリを誤って消す仕組みは持たない**（数分かかる処理でも in-flight のまま安全に保持される・要件 2.6 非回帰。根拠は §Error Handling の実測）。map サイズは in-flight 分で自然に有界。掃除漏れ（＝バグ）の観測手段（例: サイズ高水位で warning ログ）は実装裁量で、追い出しはしない。
+- `apps/app/src/server/middlewares/add-activity.ts` — 非 GET で DB に書かない**薄いアダプタ**にする。文脈（IP・エンドポイント・user（ID とユーザー名の組）・**到着時刻 createdAt**）を1つ組み立て、`beginActivity(context)` で id 採番＋stash（共有ヘルパ）し、`res.locals.activity = { _id: activityId }`（37 箇所の emit を無改修で温存）、`registerFailsafeFinalizer(res, activityId, context)` を呼ぶ。失敗判定（`statusCode >= 400` / `writableFinished === false`）と `res.on` 配線・`clear` は `registerFailsafeFinalizer` の責務で、middleware は判断ロジックを持たない。beginActivity と registerFailsafeFinalizer は隣接する同期呼び出しで間に throw が無いため、掃除役の付かない窓は生じない。
+- `apps/app/src/server/service/activity/pending-activity-context.ts` — **新規**。`activityId → { ip, endpoint, user, createdAt }` のプロセスローカル `Map`。`set(id, ctx)` / `take(id)`（get + delete・同期）/ `clear(id)`。**掃除の所有者**だが、掃除は時間・サイズでなく**イベント駆動**で確定的に行う（middleware=`res` close/finish、復元=emit 経路の error ハンドラ）。time-based TTL 掃引や insertion-order eviction のような **live エントリを誤って消す仕組みは持たない**（数分かかる処理でも in-flight のまま安全に保持される・要件 2.6 非回帰。根拠は §Error Handling の実測）。map サイズは in-flight 分で自然に有界。掃除漏れ（＝バグ）の観測手段（例: サイズ高水位で warning ログ）は実装裁量で、追い出しはしない。
 - `apps/app/src/server/service/activity/settle-activity-record.ts` — **新規**。`shouldPersist` と、リスナーがマップから取り出した文脈＋emit パラメータを引数で受け取り、真なら `createByParameters`（採番 id 指定・文脈と action をマージ）、偽なら `null`（何もしない）を返す薄い純関数。contribution・通知・snapshot・ルート固有データ・記録可否判断に依存しない（要件 3.1/3.2）。
 - `apps/app/src/server/service/activity/record-failsafe-attempt.ts` — **新規**。採番済み id・文脈を受け取り、`ACTION_UNSETTLED` を `createByParameters`（採番 id 指定）で1件作る。**事前 read はしない**: 二重作成防止は「採番 id は主キーなので、settle が既に作っていれば create が主キー（`_id_`）の重複エラーで弾かれる。それだけを良性として握りつぶす」ことで担保する（Issue 1 の確定。失敗経路に read を足さず現行と同等の 1 write に保つ）。best-effort（それ以外の例外は、ほかの索引の重複も含めて `activityId`・`endpoint` 付きで logger.error に出し、リクエスト本体を止めない）。
 - `apps/app/src/server/service/activity.ts` — `update` リスナーを組み替える。「(1) `activityId` の文脈をマップから**同期 take**（await より前）→ (2) `contributor` 分離 → (3) contribution 先行（不変）→ (4) `shouldPersist = shoudUpdateActivity(action)` を算出 → (5) `settleActivityRecord({ activityId, shouldPersist, context, activityParameters })` で作成 or 何もしない → (6) 戻り値が非 null（＝対象内かつ作成成功）のときのみ従来どおり `updated` を emit」。対象外分岐がこれまでの no-op のまま（ただし残す行がないので実害は元からない）。settle が失敗したときのエラーログには `activityId` と元の例外を含める。GET 経路の `createActivity` も、作成に失敗したときのエラーログに `action`・`endpoint` と元の例外を含める（§ログの書き方）。
 - `apps/app/src/server/service/activity/index.ts` — バレルに新規3モジュールの re-export を追加（親 `service/activity.ts` と `add-activity.ts` はバレル経由で import する）。
-- `apps/app/src/server/service/page/index.ts` — `revertDeletedPage` の自前 pre-create（現行 L2830 付近）を廃止。`beginActivity(context)`（文脈は ip/endpoint/user/username＋**到着時刻 createdAt**）で id 採番＋stash し、その id で `emit('update', ...)`（L2847 / 2912 / 2990）。`revertRecursivelyMainOperation` へは `activity` オブジェクトでなく id 文字列を渡す。**掃除は emit を含む async スコープの error ハンドラでのみ `pendingActivityContext.clear(activityId)`**（emit 前 throw の孤児を確定的に消す。同期 emit 経路と、切り離し実行される再帰経路の catch の両方に置く。middleware と違い `res` finalizer を持たないため）。emit が飛べば listener の同期 `take` が消すので正常時は何もしない。
+- `apps/app/src/server/service/page/index.ts` — `revertDeletedPage` の自前 pre-create（現行 L2830 付近）を廃止。`beginActivity(context)`（文脈は ip/endpoint/user＋**到着時刻 createdAt**）で id 採番＋stash し、その id で `emit('update', ...)`（L2847 / 2912 / 2990）。`revertRecursivelyMainOperation` へは `activity` オブジェクトでなく id 文字列を渡す。**掃除は emit を含む async スコープの error ハンドラでのみ `pendingActivityContext.clear(activityId)`**（emit 前 throw の孤児を確定的に消す。同期 emit 経路と、切り離し実行される再帰経路の catch の両方に置く。middleware と違い `res` finalizer を持たないため）。emit が飛べば listener の同期 `take` が消すので正常時は何もしない。
 
 ### 変更しないファイル（意図的に対象外）
 
@@ -217,7 +217,7 @@ sequenceDiagram
     participant Ext as activities extension
 
     MW->>MW: activityId = new ObjectId
-    MW->>Map: set(activityId, 文脈 ip/endpoint/user/username)
+    MW->>Map: set(activityId, 文脈 ip/endpoint/user)
     MW->>Route: res.locals.activity = { _id: activityId }
     Note over MW: DB には書かない（事前作成廃止）
     Route->>Route: 本体処理（実 action 確定）
@@ -338,7 +338,7 @@ stateDiagram-v2
 
 **Responsibilities & Constraints**
 
-- `activityId → { ip, endpoint, userId, username, createdAt }` のプロセスローカル `Map`。事前作成を廃止した結果、記録行に IP・エンドポイント・到着時刻を載せるための唯一の合流点になる。
+- `activityId → { ip, endpoint, user, createdAt }` のプロセスローカル `Map`。事前作成を廃止した結果、記録行に IP・エンドポイント・到着時刻を載せるための唯一の合流点になる。
 - `take(id)` は get と delete を**同期的に**行う。リスナーは await の前に `take` を呼び、掃除との競合を避ける。
 - あるリクエストの middleware とリスナーは同一プロセスで動くため、プロセスローカルで十分（クラスタ構成でも問題ない）。
 - **掃除はイベント駆動で確定的**（時間・サイズに依存しない）: middleware 経路は `res` の `'close'`／`'finish'` で `clear` する。復元経路は emit を含む async スコープの **error ハンドラでのみ** `clear`（emit 済みは listener の同期 `take` が消す）。**time-based TTL 掃引や「最古を追い出す」eviction は採用しない**——"遅いが生きているエントリ"（数分かかる処理で emit 前の in-flight）を誤って消し、記録行の文脈欠損（要件 2.6 回帰）を招くため。
@@ -356,8 +356,7 @@ stateDiagram-v2
 export type PendingActivityContext = {
   ip?: string;
   endpoint?: string;
-  userId?: string;   // req.user?._id
-  username?: string; // req.user?.username → snapshot.username
+  user?: ActivityUser; // { _id, username } of req.user; undefined when unauthenticated
   createdAt: Date;   // request-arrival time; carried to the created row (Issue 3)
 };
 
@@ -391,7 +390,7 @@ export function clear(activityId: string): void;
 
 **Responsibilities & Constraints**
 
-- 非 GET リクエストで文脈 `{ ip: req.ip, endpoint: req.originalUrl, userId: req.user?._id, username: req.user?.username, createdAt: new Date() }` を1つ組み立てる（`req.user` は Passport で同期的に確定済み。`createdAt` は到着時刻＝Issue 3）。
+- 非 GET リクエストで文脈 `{ ip: req.ip, endpoint: req.originalUrl, user: { _id, username }, createdAt: new Date() }` を1つ組み立てる（未認証なら `user` は `undefined`。`req.user` は Passport で同期的に確定済み。`createdAt` は到着時刻＝Issue 3）。
 - `const { activityId } = beginActivity(context)` で id 採番＋stash（共有ヘルパ。復元フローと同じ）。`res.locals.activity = { _id: activityId }`（37 箇所の emit と `getIdStringForRef` を無改修で温存）。
 - `registerFailsafeFinalizer(res, activityId, context)` を呼ぶ。失敗判定（`statusCode >= 400`／中断は `writableFinished === false`）と `res.on('finish'|'close')` 配線・`clear` はこのモジュールが持ち、**middleware は判断ロジックを持たない**。beginActivity と registerFailsafeFinalizer は隣接する同期呼び出しで間に throw が無いため、掃除役の付かない窓は生じない。
 - **DB には書かない**（事前作成廃止）。ここが現行との最大差分。
@@ -492,7 +491,7 @@ export function clear(activityId: string): void;
 **Responsibilities & Constraints**
 
 - 記録可否の**判断は行わない**。判断結果 `shouldPersist: boolean`（`= ActivityService.shoudUpdateActivity(action)`）を**引数で受け取る**（単一情報源を複製しない・要件 1.4/3.1）。
-- リスナーがマップから取り出した**文脈**（IP・エンドポイント・user・username・**到着時刻 createdAt**）と emit パラメータ（action・target・snapshot 等）を受け取り、`shouldPersist=true` のとき両者をマージして `createByParameters({ id: activityId, ...文脈, ...activityParameters })` を呼び、作成された activity を返す（`createdAt` は文脈経由で到着時刻が入る＝Issue 3）。`shouldPersist=false` のとき **`null` を返し何もしない**（対象外の write を発生させない・要件 1.1）。
+- リスナーがマップから取り出した**文脈**（IP・エンドポイント・user・**到着時刻 createdAt**）と emit パラメータ（action・target・snapshot 等）を受け取り、`shouldPersist=true` のとき両者をマージして `createByParameters({ id: activityId, ...文脈, ...activityParameters })` を呼び、作成された activity を返す（`createdAt` は文脈経由で到着時刻が入る＝Issue 3）。`shouldPersist=false` のとき **`null` を返し何もしない**（対象外の write を発生させない・要件 1.1）。
 - 通知の送出・contribution 処理・文脈の取得（`take`）は**呼び出し側（listener）に残す**。この関数の戻り値（activity or null）で「通知すべきか」を呼び出し側が判断できる。
 
 **Dependencies**
@@ -533,6 +532,7 @@ export function settleActivityRecord(
 
 - Preconditions: `activityId` は採番済み。`shouldPersist` は単一情報源で算出済み。`context` はリスナーが `take` 済み。`activityParameters` から `contributor` は除去済み。
 - Postconditions: 戻り値が非 null なら「対象内かつ作成成功」。null なら「対象外で何も作らなかった」または「作成に失敗した」。どちらの null も通知はしない。
+- 操作したユーザーは、ID とユーザー名を組にした1つの値 `ActivityUser`（`{ _id, username }`、`server/models/activity.ts`）で渡す。ID だけでは型が通らず、型検査の効かない呼び出し元が渡しても例外になる。ジョブのように ID だけを持つ処理は `findActivityUser(userId)` で組を作る。ユーザーが削除済みか見つからないときの名前は `null`（分からない）で、ID は残る。削除するとユーザー名が `deleted_at_<時刻>` に書き換わるため、それを名前として記録しない。`createByParameters` がこの値から `userId` と `snapshot.username` の両方を書くので、呼び出し側は `snapshot.username` を組み立てない（ユーザー名のない行は、監査ログをユーザー名で絞り込んだときに出てこないため）。ユーザーのいない記録（未認証のリクエスト、システムの処理）は `user` を省略する。`createActivity` で直接記録するときも同じ。
 - Invariants: 記録可否の判断を内部で行わない。副系（記録）の失敗はリクエスト本体を止めない（想定外エラーは呼び出し側が捕捉）。
 
 ### Service / orchestrator

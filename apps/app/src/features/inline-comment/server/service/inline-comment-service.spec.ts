@@ -4,6 +4,7 @@ import { mock } from 'vitest-mock-extended';
 
 import type { IActivity, SupportedActionType } from '~/interfaces/activity';
 import { SupportedAction } from '~/interfaces/activity';
+import type { ActivityUser } from '~/server/models/activity';
 import type CommentService from '~/server/service/comment';
 import type { PrismaClient } from '~/utils/prisma';
 
@@ -23,6 +24,11 @@ import { InlineCommentService } from './inline-comment-service';
 function makeId(): string {
   return new Types.ObjectId().toString();
 }
+
+const actorOf = (id: string): ActivityUser => ({
+  _id: id,
+  username: `name-of-${id}`,
+});
 
 type CommentsRow =
   ReturnType<PrismaClient['comments']['create']> extends Promise<infer R>
@@ -361,7 +367,7 @@ describe('InlineCommentService.create', () => {
           approxOffset: 5,
         },
       },
-      creatorId,
+      actorOf(creatorId),
     );
 
     // What was actually sent to persistence must be byte-for-byte the
@@ -396,7 +402,7 @@ describe('InlineCommentService.create', () => {
           comment: 'x',
           anchor: { quote: '', prefix: '', suffix: '', approxOffset: 0 },
         },
-        makeId(),
+        actorOf(makeId()),
       ),
     ).rejects.toThrow();
 
@@ -426,7 +432,7 @@ describe('InlineCommentService.create', () => {
         comment: 'x',
         anchor: { quote: 'q', prefix: 'p', suffix: 's', approxOffset: 0 },
       },
-      creatorId,
+      actorOf(creatorId),
     );
 
     const createArgs = vi.mocked(deps.prisma.comments.create).mock
@@ -454,7 +460,7 @@ describe('InlineCommentService.create', () => {
         comment: 'x',
         anchor: { quote: 'q', prefix: 'p', suffix: 's', approxOffset: 0 },
       },
-      makeId(),
+      actorOf(makeId()),
     );
 
     const createArgs = vi.mocked(deps.prisma.comments.create).mock
@@ -492,7 +498,7 @@ describe('InlineCommentService.create', () => {
         comment: 'x',
         anchor: { quote: 'q', prefix: 'p', suffix: 's', approxOffset: 0 },
       },
-      createdRow.creatorId as string,
+      actorOf(createdRow.creatorId as string),
     );
 
     expect(callOrder).toEqual([
@@ -513,7 +519,7 @@ describe('InlineCommentService.create', () => {
         comment: 'x',
         anchor: { quote: 'q', prefix: 'p', suffix: 's', approxOffset: 0 },
       },
-      createdRow.creatorId as string,
+      actorOf(createdRow.creatorId as string),
     );
 
     // The activity id is minted by the service (createByParameters' real
@@ -560,7 +566,10 @@ describe('InlineCommentService.createReply', () => {
         });
 
         await expect(
-          service.createReply({ parentId: makeId(), comment: 'x' }, makeId()),
+          service.createReply(
+            { parentId: makeId(), comment: 'x' },
+            actorOf(makeId()),
+          ),
         ).rejects.toThrow();
 
         expect(prisma.comments.create).not.toHaveBeenCalled();
@@ -583,7 +592,7 @@ describe('InlineCommentService.createReply', () => {
 
     const result = await service.createReply(
       { parentId, comment: replyRow.comment },
-      creatorId,
+      actorOf(creatorId),
     );
 
     const createArgs = vi.mocked(deps.prisma.comments.create).mock
@@ -632,7 +641,7 @@ describe('InlineCommentService.createReply', () => {
     const deps = makeReplyDeps(parentRow, replyRow);
     const service = new InlineCommentService(deps);
 
-    await service.createReply({ parentId, comment: 'x' }, makeId());
+    await service.createReply({ parentId, comment: 'x' }, actorOf(makeId()));
 
     const createArgs = vi.mocked(deps.prisma.comments.create).mock
       .calls[0][0] as {
@@ -671,7 +680,7 @@ describe('InlineCommentService.createReply', () => {
     });
 
     const service = new InlineCommentService(deps);
-    await service.createReply({ parentId, comment: 'x' }, makeId());
+    await service.createReply({ parentId, comment: 'x' }, actorOf(makeId()));
 
     expect(callOrder).toEqual([
       'activity-created',
@@ -698,7 +707,7 @@ describe('InlineCommentService.setResolved', () => {
     const deps = makeSetResolvedDeps(targetRow, updatedRow);
     const service = new InlineCommentService(deps);
 
-    const result = await service.setResolved(id, true, actorId);
+    const result = await service.setResolved(id, true, actorOf(actorId));
 
     const updateArgs = vi.mocked(deps.prisma.comments.update).mock
       .calls[0][0] as { where: { id: string }; data: Record<string, unknown> };
@@ -715,7 +724,7 @@ describe('InlineCommentService.setResolved', () => {
     expect(activityParams.action).toBe(
       SupportedAction.ACTION_INLINE_COMMENT_RESOLVE,
     );
-    expect(activityParams.user).toBe(actorId);
+    expect(activityParams.user).toEqual(actorOf(actorId));
 
     // Unlike create()/createReply(), the resolve toggle does not kick off
     // mention notifications — see setResolved()'s doc for why (design.md's
@@ -743,7 +752,7 @@ describe('InlineCommentService.setResolved', () => {
     const deps = makeSetResolvedDeps(targetRow, updatedRow);
     const service = new InlineCommentService(deps);
 
-    const result = await service.setResolved(id, false, actorId);
+    const result = await service.setResolved(id, false, actorOf(actorId));
 
     const updateArgs = vi.mocked(deps.prisma.comments.update).mock
       .calls[0][0] as { where: { id: string }; data: Record<string, unknown> };
@@ -790,11 +799,19 @@ describe('InlineCommentService.setResolved', () => {
       updateCommentCount: vi.fn().mockResolvedValue(undefined),
     });
 
-    const resolvedResult = await service.setResolved(id, true, actorId);
+    const resolvedResult = await service.setResolved(
+      id,
+      true,
+      actorOf(actorId),
+    );
     expect(resolvedResult.resolvedById).toBe(actorId);
     expect(resolvedResult.resolvedAt).not.toBeNull();
 
-    const unresolvedResult = await service.setResolved(id, false, actorId);
+    const unresolvedResult = await service.setResolved(
+      id,
+      false,
+      actorOf(actorId),
+    );
     expect(unresolvedResult.resolvedById).toBeNull();
     expect(unresolvedResult.resolvedAt).toBeNull();
   });
@@ -814,7 +831,7 @@ describe('InlineCommentService.setResolved', () => {
         const service = new InlineCommentService(deps);
 
         await expect(
-          service.setResolved(makeId(), true, makeId()),
+          service.setResolved(makeId(), true, actorOf(makeId())),
         ).rejects.toThrow();
 
         expect(deps.prisma.comments.update).not.toHaveBeenCalled();
@@ -840,7 +857,7 @@ describe('InlineCommentService.updateComment', () => {
         const service = new InlineCommentService(deps);
 
         await expect(
-          service.updateComment(makeId(), 'edited', makeId()),
+          service.updateComment(makeId(), 'edited', actorOf(makeId())),
         ).rejects.toThrow();
 
         expect(deps.prisma.comments.update).not.toHaveBeenCalled();
@@ -860,7 +877,7 @@ describe('InlineCommentService.updateComment', () => {
     const service = new InlineCommentService(deps);
 
     await expect(
-      service.updateComment(id, 'edited', otherActorId),
+      service.updateComment(id, 'edited', actorOf(otherActorId)),
     ).rejects.toThrow();
 
     expect(deps.prisma.comments.update).not.toHaveBeenCalled();
@@ -884,7 +901,11 @@ describe('InlineCommentService.updateComment', () => {
     const deps = makeUpdateDeps(targetRow, updatedRow);
     const service = new InlineCommentService(deps);
 
-    const result = await service.updateComment(id, 'edited comment', creatorId);
+    const result = await service.updateComment(
+      id,
+      'edited comment',
+      actorOf(creatorId),
+    );
 
     const updateArgs = vi.mocked(deps.prisma.comments.update).mock
       .calls[0][0] as { where: { id: string }; data: Record<string, unknown> };
@@ -903,7 +924,7 @@ describe('InlineCommentService.updateComment', () => {
     expect(activityParams.action).toBe(
       SupportedAction.ACTION_INLINE_COMMENT_UPDATE,
     );
-    expect(activityParams.user).toBe(creatorId);
+    expect(activityParams.user).toEqual(actorOf(creatorId));
   });
 });
 
@@ -920,7 +941,7 @@ describe('InlineCommentService.updateReply', () => {
         const service = new InlineCommentService(deps);
 
         await expect(
-          service.updateReply(makeId(), 'edited', makeId()),
+          service.updateReply(makeId(), 'edited', actorOf(makeId())),
         ).rejects.toThrow();
 
         expect(deps.prisma.comments.update).not.toHaveBeenCalled();
@@ -940,7 +961,7 @@ describe('InlineCommentService.updateReply', () => {
     const service = new InlineCommentService(deps);
 
     await expect(
-      service.updateReply(id, 'edited', otherActorId),
+      service.updateReply(id, 'edited', actorOf(otherActorId)),
     ).rejects.toThrow();
 
     expect(deps.prisma.comments.update).not.toHaveBeenCalled();
@@ -956,7 +977,11 @@ describe('InlineCommentService.updateReply', () => {
     const deps = makeUpdateDeps(targetRow, updatedRow);
     const service = new InlineCommentService(deps);
 
-    const result = await service.updateReply(id, 'edited reply', creatorId);
+    const result = await service.updateReply(
+      id,
+      'edited reply',
+      actorOf(creatorId),
+    );
 
     const updateArgs = vi.mocked(deps.prisma.comments.update).mock
       .calls[0][0] as { where: { id: string }; data: Record<string, unknown> };
@@ -972,7 +997,7 @@ describe('InlineCommentService.updateReply', () => {
     expect(activityParams.action).toBe(
       SupportedAction.ACTION_INLINE_COMMENT_REPLY_UPDATE,
     );
-    expect(activityParams.user).toBe(creatorId);
+    expect(activityParams.user).toEqual(actorOf(creatorId));
   });
 });
 
@@ -990,7 +1015,7 @@ describe('InlineCommentService.deleteComment', () => {
         const service = new InlineCommentService(deps);
 
         await expect(
-          service.deleteComment(makeId(), makeId()),
+          service.deleteComment(makeId(), actorOf(makeId())),
         ).rejects.toThrow();
 
         expect(deps.prisma.comments.removeWithReplies).not.toHaveBeenCalled();
@@ -1009,7 +1034,9 @@ describe('InlineCommentService.deleteComment', () => {
     const deps = makeDeleteCommentDeps(targetRow);
     const service = new InlineCommentService(deps);
 
-    await expect(service.deleteComment(id, otherActorId)).rejects.toThrow();
+    await expect(
+      service.deleteComment(id, actorOf(otherActorId)),
+    ).rejects.toThrow();
 
     expect(deps.prisma.comments.removeWithReplies).not.toHaveBeenCalled();
     expect(deps.prisma.activities.createByParameters).not.toHaveBeenCalled();
@@ -1022,7 +1049,7 @@ describe('InlineCommentService.deleteComment', () => {
     const deps = makeDeleteCommentDeps(targetRow);
     const service = new InlineCommentService(deps);
 
-    await service.deleteComment(id, creatorId);
+    await service.deleteComment(id, actorOf(creatorId));
 
     expect(deps.prisma.comments.removeWithReplies).toHaveBeenCalledWith(id);
 
@@ -1032,7 +1059,7 @@ describe('InlineCommentService.deleteComment', () => {
     expect(activityParams.action).toBe(
       SupportedAction.ACTION_INLINE_COMMENT_DELETE,
     );
-    expect(activityParams.user).toBe(creatorId);
+    expect(activityParams.user).toEqual(actorOf(creatorId));
   });
 });
 
@@ -1048,7 +1075,9 @@ describe('InlineCommentService.deleteReply', () => {
         const deps = makeDeleteReplyDeps(targetRow);
         const service = new InlineCommentService(deps);
 
-        await expect(service.deleteReply(makeId(), makeId())).rejects.toThrow();
+        await expect(
+          service.deleteReply(makeId(), actorOf(makeId())),
+        ).rejects.toThrow();
 
         expect(deps.prisma.comments.delete).not.toHaveBeenCalled();
         expect(
@@ -1066,7 +1095,9 @@ describe('InlineCommentService.deleteReply', () => {
     const deps = makeDeleteReplyDeps(targetRow);
     const service = new InlineCommentService(deps);
 
-    await expect(service.deleteReply(id, otherActorId)).rejects.toThrow();
+    await expect(
+      service.deleteReply(id, actorOf(otherActorId)),
+    ).rejects.toThrow();
 
     expect(deps.prisma.comments.delete).not.toHaveBeenCalled();
     expect(deps.prisma.activities.createByParameters).not.toHaveBeenCalled();
@@ -1080,7 +1111,7 @@ describe('InlineCommentService.deleteReply', () => {
     const deps = makeDeleteReplyDeps(targetRow);
     const service = new InlineCommentService(deps);
 
-    await service.deleteReply(id, creatorId);
+    await service.deleteReply(id, actorOf(creatorId));
 
     expect(deps.prisma.comments.delete).toHaveBeenCalledWith({
       where: { id },
@@ -1094,7 +1125,7 @@ describe('InlineCommentService.deleteReply', () => {
     expect(activityParams.action).toBe(
       SupportedAction.ACTION_INLINE_COMMENT_REPLY_DELETE,
     );
-    expect(activityParams.user).toBe(creatorId);
+    expect(activityParams.user).toEqual(actorOf(creatorId));
   });
 });
 
@@ -1119,7 +1150,10 @@ describe('InlineCommentService page comment count refresh', () => {
       settled = true;
     });
 
-    await new InlineCommentService(deps).create(originInput(pageId), makeId());
+    await new InlineCommentService(deps).create(
+      originInput(pageId),
+      actorOf(makeId()),
+    );
 
     expect(deps.updateCommentCount).toHaveBeenCalledWith(pageId);
     expect(settled).toBe(true);
@@ -1133,7 +1167,7 @@ describe('InlineCommentService page comment count refresh', () => {
           ...originInput(makeId()),
           anchor: { quote: '', prefix: '', suffix: '', approxOffset: 0 },
         },
-        makeId(),
+        actorOf(makeId()),
       ),
     ).rejects.toThrow();
     expect(deps.updateCommentCount).not.toHaveBeenCalled();
@@ -1146,7 +1180,7 @@ describe('InlineCommentService page comment count refresh', () => {
 
     const result = await new InlineCommentService(deps).create(
       originInput(createdRow.pageId),
-      makeId(),
+      actorOf(makeId()),
     );
 
     expect(result.id).toBe(createdRow.id);
@@ -1160,7 +1194,7 @@ describe('InlineCommentService page comment count refresh', () => {
 
     const result = await new InlineCommentService(deps).createReply(
       { parentId: parentRow.id, comment: 'r' },
-      makeId(),
+      actorOf(makeId()),
     );
 
     expect(deps.updateCommentCount).toHaveBeenCalledWith(parentRow.pageId);
@@ -1174,7 +1208,10 @@ describe('InlineCommentService page comment count refresh', () => {
     rejectCount(deps);
 
     await expect(
-      new InlineCommentService(deps).deleteComment(targetRow.id, creatorId),
+      new InlineCommentService(deps).deleteComment(
+        targetRow.id,
+        actorOf(creatorId),
+      ),
     ).resolves.toBeUndefined();
 
     expect(deps.updateCommentCount).toHaveBeenCalledWith(targetRow.pageId);
@@ -1187,7 +1224,10 @@ describe('InlineCommentService page comment count refresh', () => {
     rejectCount(deps);
 
     await expect(
-      new InlineCommentService(deps).deleteReply(targetRow.id, creatorId),
+      new InlineCommentService(deps).deleteReply(
+        targetRow.id,
+        actorOf(creatorId),
+      ),
     ).resolves.toBeUndefined();
 
     expect(deps.updateCommentCount).toHaveBeenCalledWith(targetRow.pageId);
@@ -1207,7 +1247,10 @@ describe('InlineCommentService page comment count refresh', () => {
       rejectActivity(deps);
 
       await expect(
-        new InlineCommentService(deps).create(originInput(pageId), makeId()),
+        new InlineCommentService(deps).create(
+          originInput(pageId),
+          actorOf(makeId()),
+        ),
       ).rejects.toBe(activityError);
 
       expect(deps.updateCommentCount).toHaveBeenCalledWith(pageId);
@@ -1222,7 +1265,7 @@ describe('InlineCommentService page comment count refresh', () => {
       await expect(
         new InlineCommentService(deps).createReply(
           { parentId: parentRow.id, comment: 'r' },
-          makeId(),
+          actorOf(makeId()),
         ),
       ).rejects.toBe(activityError);
 
@@ -1236,7 +1279,10 @@ describe('InlineCommentService page comment count refresh', () => {
       rejectActivity(deps);
 
       await expect(
-        new InlineCommentService(deps).deleteComment(targetRow.id, creatorId),
+        new InlineCommentService(deps).deleteComment(
+          targetRow.id,
+          actorOf(creatorId),
+        ),
       ).rejects.toBe(activityError);
 
       expect(deps.updateCommentCount).toHaveBeenCalledWith(targetRow.pageId);
@@ -1249,7 +1295,10 @@ describe('InlineCommentService page comment count refresh', () => {
       rejectActivity(deps);
 
       await expect(
-        new InlineCommentService(deps).deleteReply(targetRow.id, creatorId),
+        new InlineCommentService(deps).deleteReply(
+          targetRow.id,
+          actorOf(creatorId),
+        ),
       ).rejects.toBe(activityError);
 
       expect(deps.updateCommentCount).toHaveBeenCalledWith(targetRow.pageId);
@@ -1259,7 +1308,7 @@ describe('InlineCommentService page comment count refresh', () => {
   it('削除の前提条件に失敗したときは件数更新を呼ばない', async () => {
     const deps = makeDeleteCommentDeps(null);
     await expect(
-      new InlineCommentService(deps).deleteComment(makeId(), makeId()),
+      new InlineCommentService(deps).deleteComment(makeId(), actorOf(makeId())),
     ).rejects.toThrow();
     expect(deps.updateCommentCount).not.toHaveBeenCalled();
   });
@@ -1273,19 +1322,19 @@ describe('InlineCommentService page comment count refresh', () => {
     await new InlineCommentService(resolveDeps).setResolved(
       origin.id,
       true,
-      creatorId,
+      actorOf(creatorId),
     );
     const updateDeps = makeUpdateDeps(origin, origin);
     await new InlineCommentService(updateDeps).updateComment(
       origin.id,
       'edited',
-      creatorId,
+      actorOf(creatorId),
     );
     const replyDeps = makeUpdateDeps(reply, reply);
     await new InlineCommentService(replyDeps).updateReply(
       reply.id,
       'edited',
-      creatorId,
+      actorOf(creatorId),
     );
 
     expect(resolveDeps.updateCommentCount).not.toHaveBeenCalled();

@@ -982,10 +982,7 @@ export const setup = (crowi: Crowi): Router => {
         ip: req.ip,
         endpoint: req.originalUrl,
         action: SupportedAction.ACTION_PAGE_EXPORT,
-        user: req.user?._id,
-        snapshot: {
-          username: req.user?.username,
-        },
+        user: req.user,
       };
       await crowi.activityService.createActivity(parameters);
 

@@ -2,12 +2,13 @@ import type { IPage } from '@growi/core';
 
 import { SupportedAction, SupportedTargetModel } from '~/interfaces/activity';
 import { pageDuplicateInterruptedSnapshot } from '~/models/serializers/in-app-notification-snapshot/page-duplicate-interrupted';
+import type { ActivityUser } from '~/server/models/activity';
 import type { PreNotify } from '~/server/service/pre-notify';
 
 import type { DuplicateDeps } from './duplicate-page-port';
 
 export interface DuplicateInterruptedNotice {
-  readonly userId: string;
+  readonly user: ActivityUser;
   readonly copyTopPage: IPage & { _id: unknown };
   readonly fromPath: string;
   readonly toPath: string;
@@ -20,14 +21,13 @@ export const notifyDuplicateInterrupted = async (
   input: DuplicateInterruptedNotice,
 ): Promise<void> => {
   const { activityService, activityEvent } = deps;
-  const { userId, copyTopPage } = input;
+  const { user, copyTopPage } = input;
 
   const activity = await activityService.createActivity({
     action: SupportedAction.ACTION_PAGE_DUPLICATE_INTERRUPTED,
     targetModel: SupportedTargetModel.MODEL_PAGE,
     target: copyTopPage,
-    user: userId,
-    snapshot: { username: '' },
+    user,
   });
   if (activity == null) {
     return;
@@ -36,7 +36,7 @@ export const notifyDuplicateInterrupted = async (
   // Only the duplicating user is told; the default preNotify would also reach
   // subscribers of the copy top page.
   const preNotify: PreNotify = (props) => {
-    props.notificationTargetUsers?.push(userId);
+    props.notificationTargetUsers?.push(user._id);
     return Promise.resolve();
   };
 

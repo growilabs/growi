@@ -46,8 +46,6 @@ describe('createVaultAuthChallenge', () => {
       ip: expect.any(String),
       endpoint: '/vault.git/info/refs?service=git-upload-pack',
       action: 'VAULT_AUTH_FAILURE',
-      user: undefined,
-      snapshot: {},
     });
   });
 
