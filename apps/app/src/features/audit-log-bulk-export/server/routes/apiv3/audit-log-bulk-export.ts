@@ -48,7 +48,9 @@ export const factory = (crowi: Crowi): Router => {
       body('filters').exists({ checkFalsy: true }).isObject(),
       body('filters.usernames').optional({ nullable: true }).isArray(),
       body('filters.usernames.*').isString(),
-      body('filters.actions').optional({ nullable: true }).isArray(),
+      // An export without an actions condition holds every action, so an empty
+      // selection must not reach the job as "no condition".
+      body('filters.actions').optional({ nullable: true }).isArray({ min: 1 }),
       body('filters.actions.*').isString().isIn(AllSupportedActions),
       body('filters.dateFrom')
         .optional({ nullable: true })
