@@ -1,4 +1,4 @@
-import { EditorState } from '@codemirror/state';
+import { Compartment, EditorState } from '@codemirror/state';
 import type { ViewUpdate } from '@codemirror/view';
 import { EditorView } from '@codemirror/view';
 import { yCollab } from 'y-codemirror.next';
@@ -517,6 +517,115 @@ describe('Task 20.2 — Off-screen indicator click wires through scrollCallbackR
 
     view.destroy();
     container.remove();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Off-screen indicators when the document shrinks before the measure phase
+// ---------------------------------------------------------------------------
+
+describe('Off-screen indicator positioning when the document shrinks before the next measure', () => {
+  const LINE = 'Line\n';
+  const CONTENT = LINE.repeat(200);
+
+  const nextFrame = () =>
+    new Promise((resolve) => {
+      requestAnimationFrame(resolve);
+    });
+
+  const setup = async () => {
+    const ydoc = new Y.Doc();
+    const ytext = ydoc.getText('codemirror');
+    ytext.insert(0, CONTENT);
+    const awareness = new FakeAwareness(ydoc);
+    const onException = vi.fn();
+    const richCursors = new Compartment();
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const view = new EditorView({
+      state: EditorState.create({
+        doc: CONTENT,
+        extensions: [
+          yCollab(ytext, null),
+          richCursors.of(yRichCursors(awareness as never)),
+          EditorView.exceptionSink.of(onException),
+        ],
+      }),
+      parent: container,
+    });
+    onTestFinished(() => {
+      view.destroy();
+      container.remove();
+    });
+    // Let the measure scheduled by the constructor finish
+    await nextFrame();
+
+    const placeRemoteCursor = (clientId: number, index: number) => {
+      const position = Y.createRelativePositionFromTypeIndex(ytext, index);
+      awareness.setRemoteClientState(clientId, {
+        editors: makeClient(clientId, `User ${clientId}`),
+        cursor: { anchor: position, head: position },
+      });
+    };
+    const indicators = () =>
+      Array.from(
+        view.dom.querySelectorAll<HTMLElement>('.cm-offScreenIndicator'),
+      );
+
+    return {
+      ytext,
+      awareness,
+      view,
+      richCursors,
+      onException,
+      placeRemoteCursor,
+      indicators,
+    };
+  };
+
+  it('positions the remaining indicator at the new position', async () => {
+    const { ytext, view, onException, placeRemoteCursor, indicators } =
+      await setup();
+    // At the end of the last line, so that the expected position is not 0
+    placeRemoteCursor(2, CONTENT.length - 1);
+    expect(indicators()).toHaveLength(1);
+
+    // Keep the first 10 lines and the last one
+    ytext.delete(LINE.length * 10, CONTENT.length - LINE.length * 11);
+    await nextFrame();
+
+    expect(onException).not.toHaveBeenCalled();
+    expect(indicators()).toHaveLength(1);
+    expect(indicators()[0].style.left).toBe(
+      `${'Line'.length * view.defaultCharacterWidth}px`,
+    );
+  });
+
+  it('does not throw when no indicator remains', async () => {
+    const { ytext, awareness, onException, placeRemoteCursor, indicators } =
+      await setup();
+    placeRemoteCursor(2, CONTENT.length - 1);
+    expect(indicators()).toHaveLength(1);
+
+    awareness.setRemoteClientState(2, null);
+    ytext.delete(LINE.length, CONTENT.length - LINE.length);
+    await nextFrame();
+
+    expect(onException).not.toHaveBeenCalled();
+    expect(indicators()).toHaveLength(0);
+  });
+
+  it('does not throw when the extension is removed', async () => {
+    const { ytext, view, richCursors, onException, placeRemoteCursor } =
+      await setup();
+    placeRemoteCursor(2, CONTENT.length - 1);
+
+    view.dispatch({ effects: richCursors.reconfigure([]) });
+    ytext.delete(LINE.length, CONTENT.length - LINE.length);
+    await nextFrame();
+
+    expect(onException).not.toHaveBeenCalled();
   });
 });
 
