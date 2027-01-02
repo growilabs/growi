@@ -104,9 +104,13 @@ const mockReconcileRuns = {
 };
 
 /** Build a minimal Express app with the vault admin router mounted. */
-function buildApp() {
+function buildApp(crowi?: unknown, user?: unknown) {
   const app = express();
   app.use(express.json());
+  app.use((req, _res, next) => {
+    Object.assign(req, { user });
+    next();
+  });
   app.use(
     '/_api/admin/vault',
     createVaultAdminRouter({
@@ -115,7 +119,7 @@ function buildApp() {
       readSyncState: mockSyncState.read,
       reconcileRuns: mockReconcileRuns,
       fullReconcileIntervalMs: () => FULL_RECONCILE_INTERVAL_MS,
-      // No crowi → auth middleware is skipped in tests.
+      crowi,
     }),
   );
   return app;
@@ -504,6 +508,29 @@ describe('VaultAdminRouter', () => {
       expect(res.body.ok).toBe(true);
       expect(mockBootstrapper.wipeAndRebootstrap).toHaveBeenCalledWith(
         expect.objectContaining({ triggerSource: 'admin-force-wipe' }),
+      );
+    });
+
+    it('records the wipe with the id and the name of the administrator', async () => {
+      mockBootstrapper.wipeAndRebootstrap.mockImplementation(
+        async (opts: { triggerSource: string; onRunning?: () => void }) => {
+          opts.onRunning?.();
+        },
+      );
+      const administrator = {
+        _id: '6500000000000000000000aa',
+        username: 'admin',
+      };
+      const createActivity = vi.fn();
+
+      const app = buildApp(
+        { activityService: { createActivity } },
+        administrator,
+      );
+      await request(app).post('/_api/admin/vault/wipe');
+
+      expect(createActivity).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'vault.wipe', user: administrator }),
       );
     });
 

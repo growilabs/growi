@@ -10,6 +10,7 @@ import { pageDuplicateInterruptedSnapshot } from '~/models/serializers/in-app-no
 import type Crowi from '~/server/crowi';
 import type { PageDocument, PageModel } from '~/server/models/page';
 import PageOperation from '~/server/models/page-operation';
+import { buildActivityListWhere } from '~/server/routes/apiv3/build-activity-list-where';
 import { prisma } from '~/utils/prisma';
 
 import {
@@ -305,6 +306,33 @@ describe('recoverInterruptedDuplicate', () => {
         copiedPageCount: 2,
         sourcePageCount: 3,
       });
+    });
+
+    it('records an activity found by the name of the duplicating user', async () => {
+      const seeded = await seedCase(`${cause}-activity`, String(owner._id));
+
+      await recoverInterruptedDuplicate(
+        deps,
+        await target(seeded, String(owner._id)),
+      );
+
+      const found = await prisma.activities.findMany({
+        where: {
+          ...buildActivityListWhere({
+            usernames: [owner.username],
+            actions: undefined,
+            startDate: undefined,
+            endDate: undefined,
+          }),
+          target: String(seeded.copyTop._id),
+        },
+      });
+      expect(found).toEqual([
+        expect.objectContaining({
+          action: SupportedAction.ACTION_PAGE_DUPLICATE_INTERRUPTED,
+          userId: String(owner._id),
+        }),
+      ]);
     });
 
     it('keeps the partial copy and does not copy the rest (Req 4.1, 4.6)', async () => {

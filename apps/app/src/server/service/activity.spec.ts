@@ -281,8 +281,7 @@ describe('ActivityService activityEvent("update") handler', () => {
     const fakeContext = {
       ip: '1.2.3.4',
       endpoint: '/test',
-      userId: 'actor-user-id',
-      username: 'alice',
+      user: { _id: 'actor-user-id', username: 'alice' },
       createdAt: new Date('2026-07-08T00:00:00.000Z'),
     };
     const fakeActivity = {
@@ -420,8 +419,7 @@ describe('ActivityService activityEvent("update") handler', () => {
     const fakeContext = {
       ip: '1.2.3.4',
       endpoint: '/test',
-      userId: 'actor-user-id',
-      username: 'alice',
+      user: { _id: 'actor-user-id', username: 'alice' },
       createdAt: new Date('2026-07-08T00:00:00.000Z'),
     };
     const fakeActivity = {

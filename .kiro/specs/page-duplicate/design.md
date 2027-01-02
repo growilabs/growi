@@ -720,7 +720,7 @@ export function deleteDuplicatePageOperation(
 
 **Responsibilities & Constraints**
 
-- 一括エクスポートの失敗通知と同じ流れにする: `createActivity`（種類 `PAGE_DUPLICATE_INTERRUPTED`、対象は写しの先頭ページ）→ 本人の ID だけを通知先に加える `PreNotify` → `activityEvent.emit('updated', activity, targetPage, preNotify, snapshot)`。
+- 一括エクスポートの失敗通知と同じ流れにする: `createActivity`（種類 `PAGE_DUPLICATE_INTERRUPTED`、対象は写しの先頭ページ、ユーザーは複製した本人の ID とユーザー名）→ 本人の ID だけを通知先に加える `PreNotify` → `activityEvent.emit('updated', activity, targetPage, preNotify, snapshot)`。
 - 既定の通知先の決め方（`generatePreNotify`）は、対象ページの購読者にも送るので使わない（5.5）。
 - 付帯情報（snapshot）は `pageDuplicateInterruptedSnapshot.stringify` で組み立てて渡す。
 

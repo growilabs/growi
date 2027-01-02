@@ -43,8 +43,10 @@ function buildContext(
   return {
     ip: TEST_IP,
     endpoint: TEST_ENDPOINT,
-    userId: new Types.ObjectId().toHexString(),
-    username: 'failsafe_operator',
+    user: {
+      _id: new Types.ObjectId().toHexString(),
+      username: 'failsafe_operator',
+    },
     // Arrival time distinct from "now" so the assertion cannot pass by
     // coincidence with the finalizer's own clock (Issue 3 precedent).
     createdAt: new Date(Date.now() - 60_000),
@@ -75,8 +77,8 @@ describe('recordFailsafeAttempt (real DB)', () => {
     expect(rows).toHaveLength(1);
     const [row] = rows;
     expect(row.action).toBe(SupportedAction.ACTION_UNSETTLED);
-    expect(row.userId).toBe(context.userId);
-    expect(row.snapshot.username).toBe(context.username);
+    expect(row.userId).toBe(context.user?._id);
+    expect(row.snapshot.username).toBe(context.user?.username);
     expect(row.ip).toBe(context.ip);
     expect(row.endpoint).toBe(context.endpoint);
     expect(row.createdAt.getTime()).toBe(context.createdAt.getTime());
@@ -95,8 +97,7 @@ describe('recordFailsafeAttempt (real DB)', () => {
       ip: context.ip,
       endpoint: context.endpoint,
       createdAt: context.createdAt,
-      user: context.userId,
-      snapshot: { username: context.username },
+      user: context.user,
     });
 
     // Act: the finalizer still fires (request ended in failure) and calls
@@ -122,8 +123,10 @@ describe('recordFailsafeAttempt (real DB)', () => {
       ip: TEST_IP,
       endpoint: TEST_ENDPOINT,
       createdAt: new Date(),
-      user: new Types.ObjectId().toHexString(),
-      snapshot: { username: 'failsafe_operator' },
+      user: {
+        _id: new Types.ObjectId().toHexString(),
+        username: 'failsafe_operator',
+      },
     };
     await prisma.activities.createByParameters(params);
 
@@ -165,9 +168,8 @@ describe('recordFailsafeAttempt (real DB)', () => {
       ip: context.ip,
       endpoint: context.endpoint,
       createdAt: context.createdAt,
-      user: context.userId,
+      user: context.user,
       target,
-      snapshot: { username: context.username },
     };
     await prisma.activities.createByParameters({
       ...settledParams,

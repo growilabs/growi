@@ -74,10 +74,7 @@ export const setup = (crowi, app) => {
       ip: req.ip,
       endpoint: req.originalUrl,
       action,
-      user: req.user?._id,
-      snapshot: {
-        username: req.user.username,
-      },
+      user: req.user,
     };
 
     await crowi.activityService.createActivity(parameters);

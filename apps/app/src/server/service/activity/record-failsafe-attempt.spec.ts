@@ -66,8 +66,7 @@ const mockFindFirst = vi.mocked(prisma.activities.findFirst);
 const buildContext = (): PendingActivityContext => ({
   ip: '192.0.2.9',
   endpoint: '/_api/v3/pages/update',
-  userId: '507f1f77bcf86cd799439022',
-  username: 'operator',
+  user: { _id: '507f1f77bcf86cd799439022', username: 'operator' },
   createdAt: new Date('2026-07-08T00:00:00.000Z'),
 });
 
@@ -95,13 +94,8 @@ describe('recordFailsafeAttempt', () => {
       ip: context.ip,
       endpoint: context.endpoint,
       createdAt: context.createdAt,
-      // operator id -> `user` (createByParameters normalizes it to userId;
-      // a top-level `userId` is ignored -- Implementation Note 2)
-      user: context.userId,
+      user: context.user,
     });
-    expect(arg.snapshot).toEqual(
-      expect.objectContaining({ username: context.username }),
-    );
     // Guard against the persistence-breaking regression: never a stray
     // top-level userId/username (dropped / rejected by Prisma respectively).
     expect(arg).not.toHaveProperty('userId');

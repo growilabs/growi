@@ -60,10 +60,7 @@ export const setup = (crowi: Crowi, app) => {
       ip: req.ip,
       endpoint: req.originalUrl,
       action: SupportedAction.ACTION_SEARCH_PAGE,
-      user: req.user?._id,
-      snapshot: {
-        username: req.user?.username,
-      },
+      user: req.user,
     };
     await crowi.activityService.createActivity(parameters);
   };

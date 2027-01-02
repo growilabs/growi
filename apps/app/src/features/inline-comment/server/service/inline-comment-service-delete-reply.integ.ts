@@ -91,7 +91,10 @@ describe('InlineCommentService.deleteReply (reaction cleanup)', () => {
     await addReactions(reply.id);
 
     await expect(
-      service.deleteReply(reply.id, reply.creatorId),
+      service.deleteReply(reply.id, {
+        _id: reply.creatorId,
+        username: 'reply-author',
+      }),
     ).resolves.toBeUndefined();
 
     await expect(

@@ -1,3 +1,4 @@
+import type { IUserHasId } from '@growi/core/dist/interfaces';
 import type {
   StorageStatsResponse,
   VaultApplyRetry,
@@ -10,6 +11,7 @@ import express from 'express';
 import adminRequiredFactory from '~/server/middlewares/admin-required';
 import loginRequiredFactory from '~/server/middlewares/login-required';
 import type { ApiV3Response } from '~/server/routes/apiv3/interfaces/apiv3-response';
+import type ActivityService from '~/server/service/activity';
 import { configManager } from '~/server/service/config-manager';
 import loggerFactory from '~/utils/logger';
 
@@ -406,11 +408,12 @@ export const createVaultAdminRouter = (
     // Best-effort audit log — vault.wipe is recorded with the acting user.
     // Failures to write the audit row must not affect the wipe response.
     try {
-      const activityService = crowi?.activityService;
+      const activityService: ActivityService | undefined =
+        crowi?.activityService;
       if (activityService?.createActivity != null) {
         // req.user is populated by loginRequired middleware. Express's base
         // Request type doesn't include it, so widen via a local cast.
-        const user = (req as { user?: unknown }).user ?? null;
+        const { user } = req as { user?: IUserHasId };
         await activityService.createActivity({
           action: 'vault.wipe',
           user,

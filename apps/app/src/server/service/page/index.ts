@@ -591,9 +591,6 @@ class PageService implements IPageService {
       user,
       targetModel: 'Page',
       target: page,
-      snapshot: {
-        username: user.username,
-      },
     };
 
     const activity =
@@ -1574,9 +1571,6 @@ class PageService implements IPageService {
       user,
       target: page,
       targetModel: 'Page',
-      snapshot: {
-        username: user.username,
-      },
     };
 
     const activity =
@@ -1986,9 +1980,6 @@ class PageService implements IPageService {
       user,
       target: page,
       targetModel: 'Page',
-      snapshot: {
-        username: user.username,
-      },
     };
 
     const activity =
@@ -2150,9 +2141,6 @@ class PageService implements IPageService {
       action: SupportedAction.ACTION_PAGE_RECURSIVELY_DELETE_COMPLETELY,
       user,
       targetModel: 'Page',
-      snapshot: {
-        username: user.username,
-      },
     };
 
     const activity =
@@ -2362,8 +2350,7 @@ class PageService implements IPageService {
     const { activityId } = beginActivity({
       ip: activityParameters?.ip,
       endpoint: activityParameters?.endpoint,
-      userId: user._id?.toString(),
-      username: user.username,
+      user,
       createdAt: new Date(),
     });
 

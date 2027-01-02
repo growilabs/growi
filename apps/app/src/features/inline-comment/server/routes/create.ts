@@ -644,7 +644,7 @@ export const createInlineCommentRouteHandlersFactory = (
       try {
         const inlineComment = await service.create(
           { pageId, comment, ...resolution.target },
-          user._id.toString(),
+          user,
         );
         return res.apiv3({ inlineComment }, 201);
       } catch (err) {

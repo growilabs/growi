@@ -39,6 +39,7 @@
 import { Types } from 'mongoose';
 
 import { SupportedAction, SupportedTargetModel } from '~/interfaces/activity';
+import type { ActivityUser } from '~/server/models/activity';
 import { prisma } from '~/utils/prisma';
 
 // Sentinel values so cleanup deletes only this suite's rows.
@@ -47,20 +48,15 @@ const TEST_ENDPOINT = '/test/update-by-parameters';
 
 /**
  * Create an ACTION_UNSETTLED activity exactly the way the add-activity
- * middleware does (src/server/middlewares/add-activity.ts): a snapshot is
- * always passed; username is undefined for unauthenticated requests.
+ * fail-safe does; `user` is omitted for unauthenticated requests.
  * Returns the persisted row read back from the DB (id + snapshot pre-state).
  */
-async function arrangeUnsettledActivity(options: {
-  userId?: string;
-  username?: string;
-}) {
+async function arrangeUnsettledActivity(user?: ActivityUser) {
   await prisma.activities.createByParameters({
     ip: TEST_IP,
     endpoint: TEST_ENDPOINT,
     action: SupportedAction.ACTION_UNSETTLED,
-    user: options.userId,
-    snapshot: { username: options.username },
+    user,
   });
   // Read the seeded row back so the test works with the actual DB state
   // (each test creates exactly one UNSETTLED row; beforeEach cleans up).
@@ -83,7 +79,7 @@ describe('updateByParameters — snapshot persistence (read back from DB)', () =
     // Premise check (fixes the { update } envelope choice): the middleware-
     // created row already carries snapshot._id and username in the DB.
     const unsettled = await arrangeUnsettledActivity({
-      userId: new Types.ObjectId().toHexString(),
+      _id: new Types.ObjectId().toHexString(),
       username: 'alice',
     });
     expect(unsettled.snapshot.id.length).toBeGreaterThan(0);
@@ -126,7 +122,7 @@ describe('updateByParameters — snapshot persistence (read back from DB)', () =
 
   it('persists the emoji passed on update and keeps the existing snapshot._id and username', async () => {
     const unsettled = await arrangeUnsettledActivity({
-      userId: new Types.ObjectId().toHexString(),
+      _id: new Types.ObjectId().toHexString(),
       username: 'erin',
     });
 
@@ -148,7 +144,7 @@ describe('updateByParameters — snapshot persistence (read back from DB)', () =
   it('req 2.2 — an update snapshot that omits username leaves the middleware-written username intact', async () => {
     // Arrange
     const unsettled = await arrangeUnsettledActivity({
-      userId: new Types.ObjectId().toHexString(),
+      _id: new Types.ObjectId().toHexString(),
       username: 'bob',
     });
 
@@ -177,7 +173,7 @@ describe('updateByParameters — snapshot persistence (read back from DB)', () =
 
   it('Req 20.8 — an update snapshot carrying only the review channel persists it and keeps the existing username', async () => {
     const unsettled = await arrangeUnsettledActivity({
-      userId: new Types.ObjectId().toHexString(),
+      _id: new Types.ObjectId().toHexString(),
       username: 'grace',
     });
 
@@ -201,7 +197,7 @@ describe('updateByParameters — snapshot persistence (read back from DB)', () =
   it('req 2.1/2.2 — settles a user-less UNSETTLED activity (snapshot: {_id} only) and persists a username provided at update time', async () => {
     // Arrange: unauthenticated middleware call — snapshot has _id only
     // (73/912 real UNSETTLED docs have this shape; see premise note above)
-    const unsettled = await arrangeUnsettledActivity({});
+    const unsettled = await arrangeUnsettledActivity();
     expect(unsettled.snapshot.username).toBeNull();
 
     // Act
@@ -228,7 +224,7 @@ describe('updateByParameters — snapshot persistence (read back from DB)', () =
   it("req 4.2 — snapshot-less parameters (every current emit('update') caller) leave the stored snapshot untouched", async () => {
     // Arrange
     const unsettled = await arrangeUnsettledActivity({
-      userId: new Types.ObjectId().toHexString(),
+      _id: new Types.ObjectId().toHexString(),
       username: 'dave',
     });
 

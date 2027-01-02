@@ -10,6 +10,7 @@ import type { SupportedActionType } from '~/interfaces/activity';
 import { SupportedAction, SupportedTargetModel } from '~/interfaces/activity';
 import type Crowi from '~/server/crowi';
 import type { ObjectIdLike } from '~/server/interfaces/mongoose-utils';
+import { findActivityUser } from '~/server/service/activity/index';
 import CronService from '~/server/service/cron';
 import loggerFactory from '~/utils/logger';
 import { prisma } from '~/utils/prisma';
@@ -212,10 +213,7 @@ class AuditLogBulkExportJobCronService
       action,
       targetModel: SupportedTargetModel.MODEL_AUDIT_LOG_BULK_EXPORT_JOB,
       target: auditLogBulkExportJob,
-      user: auditLogBulkExportJob.userId,
-      snapshot: {
-        username: '',
-      },
+      user: await findActivityUser(auditLogBulkExportJob.userId),
     });
     if (activity == null) {
       return;
