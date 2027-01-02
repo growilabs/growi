@@ -93,6 +93,12 @@ export const updatePageHandlersFactory = (crowi: Crowi): RequestHandler[] => {
       .optional()
       .isString()
       .withMessage('slackChannels must be string'),
+    // Gen 2's save-time destinations (Requirement 2.2). Separate field --
+    // Gen 1's isSlackEnabled/slackChannels above are left completely intact.
+    body('chatIntegrationDestinations')
+      .optional()
+      .isArray()
+      .withMessage('chatIntegrationDestinations must be array'),
     body('origin')
       .optional()
       .isIn(allOrigin)
@@ -257,6 +263,7 @@ export const updatePageHandlersFactory = (crowi: Crowi): RequestHandler[] => {
         previousRevision,
         isSlackEnabled: req.body.isSlackEnabled,
         slackChannels: req.body.slackChannels,
+        chatIntegrationDestinations: req.body.chatIntegrationDestinations,
       });
     },
   ];

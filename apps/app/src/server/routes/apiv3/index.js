@@ -9,6 +9,7 @@ import {
   createChangeProposalRouter,
 } from '~/features/change-proposal/server';
 import { createChangeProposalAiRouter } from '~/features/change-proposal-ai/server';
+import { createChatIntegrationRouter } from '~/features/chat-integration/server';
 import { getCommentRouteHandlersFactory } from '~/features/comment/server/routes/get';
 import { listCommentsRouteHandlersFactory } from '~/features/comment/server/routes/list';
 import { updateCommentReactionRouteHandlersFactory } from '~/features/comment-reaction/server/routes/update';
@@ -322,6 +323,7 @@ export const setup = (crowi, app) => {
   router.use('/templates', setupTemplates(crowi));
   router.use('/page-bulk-export', setupPageBulkExport(crowi));
   router.use('/audit-log-bulk-export', auditLogBulkExportRouteFactory(crowi));
+  router.use('/chat-integration', createChatIntegrationRouter(crowi));
 
   router.use('/mastra', mastraRouteFactory(crowi));
 

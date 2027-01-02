@@ -93,7 +93,10 @@ export const createCreateHandler = (
 
   async sendPerPageNotifications(_op, outcome, ctx) {
     try {
-      const page = await pageModel().findById(outcome.resultPageId);
+      // The chat notification of a new page carries an excerpt of its body.
+      const page = await pageModel()
+        .findById(outcome.resultPageId)
+        .populate('revision');
       if (page == null) {
         return;
       }

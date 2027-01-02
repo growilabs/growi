@@ -143,6 +143,9 @@ describe('runAfterHumanUpdate', () => {
       'general',
       'update',
       { previousRevision },
+      {},
+      [],
+      true,
     );
   });
 
@@ -165,6 +168,9 @@ describe('runAfterHumanUpdate', () => {
       'general',
       'update',
       undefined,
+      {},
+      [],
+      true,
     );
   });
 
@@ -224,6 +230,10 @@ describe('runAfterHumanCreate', () => {
       user,
       'general',
       'create',
+      undefined,
+      {},
+      [],
+      true,
     );
     expect(inAppNotificationService.createSubscription).toHaveBeenCalledWith(
       userId.toString(),
@@ -251,6 +261,34 @@ describe('runAfterHumanCreate', () => {
     expect(userNotificationService.fire).not.toHaveBeenCalled();
     expect(inAppNotificationService.createSubscription).toHaveBeenCalledTimes(
       1,
+    );
+  });
+
+  it.each([
+    ['disabled', false],
+    ['not specified', undefined],
+  ])('sends to the picked chat channels, and not to Slack, when Slack is %s', async (_label, isSlackEnabled) => {
+    const { crowi, userNotificationService } = setup();
+    const chatIntegrationDestinations = [
+      { relationId: 'rel-1', platform: 'slack', channelId: 'C1' },
+    ];
+
+    await runAfterHumanCreate(crowi, {
+      page,
+      user,
+      isSlackEnabled,
+      chatIntegrationDestinations,
+    });
+
+    expect(userNotificationService.fire).toHaveBeenCalledWith(
+      page,
+      user,
+      undefined,
+      'create',
+      undefined,
+      {},
+      chatIntegrationDestinations,
+      false,
     );
   });
 });

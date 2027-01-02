@@ -113,6 +113,7 @@
     "@godaddy/terminus": "^4.9.0",
     "@google-cloud/storage": "^5.8.5",
     "@growi/attachment-text-extractor-client": "workspace:^",
+    "@growi/chat": "workspace:^",
     "@growi/core": "workspace:^",
     "@growi/emoji-mart-data": "workspace:^",
     "@growi/logger": "workspace:*",

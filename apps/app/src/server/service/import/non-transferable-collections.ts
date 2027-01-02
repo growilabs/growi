@@ -70,6 +70,17 @@ export const NON_TRANSFERABLE_COLLECTIONS: ReadonlySet<string> = new Set([
   'vault_sync_state',
   'vault_user_views',
 
+  // Chat integration state that is short-lived or in progress in this environment:
+  // replay guards, pairing / account-link handshakes, and messages waiting to be sent.
+  'chat_account_link_orders',
+  'chat_agent_requests',
+  'chat_challenge_attempts',
+  'chat_notification_outbox',
+  'chat_oauth_install_states',
+  'chat_pending_pairings',
+  'chat_processed_requests',
+  'chat_request_nonces',
+
   // The attachment payloads. They travel over the dedicated attachment endpoint after
   // the collections are imported, not inside the archive.
   'attachmentFiles.files',
@@ -99,6 +110,11 @@ export const TRANSFERABLE_COLLECTIONS: ReadonlySet<string> = new Set([
   'bookmarks',
   'changeproposalairecords',
   'changeproposals',
+  'chat_account_links',
+  'chat_channel_permissions',
+  'chat_integration_keys',
+  'chat_notification_destinations',
+  'chat_relations',
   'commentreactions',
   'comments',
   'configs',
