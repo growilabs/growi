@@ -1,7 +1,8 @@
-import type {
-  VaultInstructionDoc,
-  VaultInstructionOp,
-  VaultInstructionPayload,
+import {
+  VAULT_INSTRUCTION_OPS,
+  VAULT_RECONCILE_SCOPE_KINDS,
+  type VaultInstructionOp,
+  type VaultReconcileScope,
 } from '@growi/core/dist/interfaces/vault';
 import type { Document, Model } from 'mongoose';
 import mongoose, { Schema } from 'mongoose';
@@ -14,53 +15,63 @@ const { ObjectId } = mongoose.Schema.Types;
  * Mongoose document type for vault_instructions collection.
  * apps/app is the write owner of this collection.
  * vault-manager reads documents and updates processedAt.
- *
- * Note: _id is typed as mongoose.Types.ObjectId (not string) because Mongoose
- * stores it as an ObjectId at runtime. The VaultInstructionDoc interface from
- * @growi/core uses string for cross-package portability (serialised form).
  */
-export interface VaultInstructionDocument
-  extends Omit<VaultInstructionDoc, '_id'>,
-    Document {
+export interface VaultInstructionDocument extends Document {
   _id: mongoose.Types.ObjectId;
+  op: VaultInstructionOp;
+  payload: StoredPayload;
+  issuedAt: Date;
+  processedAt: Date | null;
+  abandonedAt: Date | null;
+  attempts: number;
+  lastError: string | null;
 }
 
-export interface VaultInstructionModel
-  extends Model<VaultInstructionDocument> {}
+export interface VaultInstructionModel extends Model<VaultInstructionDocument> {
+  /**
+   * The run ids of the `op` instructions still waiting for vault-manager
+   * (neither processed nor abandoned), limited to `runIds` and, for
+   * `reconcile`, to a scope kind when given.
+   */
+  findPendingRunIds(
+    op: 'reconcile' | 'rebuild',
+    runIds?: readonly string[],
+    filter?: { scopeKind?: VaultReconcileScope['kind'] },
+  ): Promise<string[]>;
+}
 
-/**
- * Sub-schema for the entries array used in bulk-upsert instructions.
- * Each entry identifies a single page to be synced.
- */
-const bulkUpsertEntrySchema = new Schema(
+const reconcileScopeSchema = new Schema<VaultReconcileScope>(
   {
-    pageId: { type: String, required: true },
-    pagePath: { type: String, required: true },
-    revisionId: { type: String, required: true },
+    kind: {
+      type: String,
+      enum: [...VAULT_RECONCILE_SCOPE_KINDS],
+      required: true,
+    },
+    pagePath: { type: String },
   },
   { _id: false },
 );
+
+/** The fields of every payload shape in one document. */
+type StoredPayload = {
+  pageIds?: string[];
+  runId?: string;
+  scope?: VaultReconcileScope;
+  /** null for system runs. */
+  maxPages?: number | null;
+};
 
 /**
  * Sub-schema for the payload embedded in each vault instruction.
  * All fields are optional — the applicable subset depends on the op type.
  */
-const payloadSchema = new Schema<VaultInstructionPayload>(
+const payloadSchema = new Schema<StoredPayload>(
   {
-    /** Target namespace; undefined when op === 'reset-all'. */
-    namespace: { type: String },
-    /** Affected page identifier (upsert / remove). */
-    pageId: { type: String },
-    /** Affected page path (upsert / remove). */
-    pagePath: { type: String },
-    /** Revision to sync (upsert). */
-    revisionId: { type: String },
-    /** Entries for bulk-upsert instructions. */
-    entries: { type: [bulkUpsertEntrySchema], default: undefined },
-    /** Old path prefix for rename-prefix instructions. */
-    oldPrefix: { type: String },
-    /** New path prefix for rename-prefix instructions. */
-    newPrefix: { type: String },
+    // No defaults, so a payload carries only what was written.
+    pageIds: { type: [String], default: undefined },
+    runId: { type: String },
+    scope: { type: reconcileScopeSchema, default: undefined },
+    maxPages: { type: Number },
   },
   { _id: false },
 );
@@ -81,13 +92,7 @@ const vaultInstructionSchema = new Schema<
   {
     op: {
       type: String,
-      enum: [
-        'upsert',
-        'bulk-upsert',
-        'remove',
-        'rename-prefix',
-        'reset-all',
-      ] satisfies VaultInstructionOp[],
+      enum: [...VAULT_INSTRUCTION_OPS],
       required: true,
     },
     payload: { type: payloadSchema, required: true },
@@ -105,6 +110,34 @@ const vaultInstructionSchema = new Schema<
     timestamps: false,
   },
 );
+
+vaultInstructionSchema.statics.findPendingRunIds = async function (
+  this: VaultInstructionModel,
+  op: 'reconcile' | 'rebuild',
+  runIds?: readonly string[],
+  filter?: { scopeKind?: VaultReconcileScope['kind'] },
+): Promise<string[]> {
+  if (runIds?.length === 0) {
+    return [];
+  }
+  const pending = await this.find(
+    {
+      op,
+      processedAt: null,
+      abandonedAt: null,
+      ...(runIds != null && { 'payload.runId': { $in: [...runIds] } }),
+      ...(filter?.scopeKind != null && {
+        'payload.scope.kind': filter.scopeKind,
+      }),
+    },
+    { 'payload.runId': 1 },
+  )
+    .lean()
+    .exec();
+  return pending.flatMap((instruction) =>
+    instruction.payload.runId == null ? [] : [instruction.payload.runId],
+  );
+};
 
 // Compound index used by vault-manager to fetch pending instructions in order.
 vaultInstructionSchema.index({ processedAt: 1, issuedAt: 1 });

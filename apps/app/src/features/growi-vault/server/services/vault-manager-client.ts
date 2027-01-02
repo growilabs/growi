@@ -3,12 +3,22 @@ import type {
   ComposeViewRequest,
   ComposeViewResponse,
   StorageStatsResponse,
+  VaultManagerHealth,
+} from '@growi/core/dist/interfaces/vault';
+import {
+  VAULT_CLIENT_FORMAT_HEADER,
+  VAULT_PLACEMENT_FORMAT_VERSION,
 } from '@growi/core/dist/interfaces/vault';
 
+import { VaultManagerHttpError } from './vault-manager-http-error';
 import { vaultSettingsService } from './vault-settings-service';
 
 // Timeout for all vault-manager requests: 10 minutes in milliseconds.
 const REQUEST_TIMEOUT_MS = 600_000;
+
+// The admin status page waits on /health, so an unresponsive vault-manager
+// must not hold it for the long request timeout above.
+const HEALTH_TIMEOUT_MS = 5_000;
 
 /**
  * HTTP client for communicating with the growi-vault-manager service.
@@ -47,6 +57,12 @@ export interface VaultManagerClient {
    * Used by the admin UI to display namespace counts, repo sizes, and GC timestamps.
    */
   getStorageStats(): Promise<StorageStatsResponse>;
+
+  /**
+   * Read vault-manager's GET /health (no authentication required). Rejects when
+   * the checks fail (503) or vault-manager does not answer in time.
+   */
+  getHealth(): Promise<VaultManagerHealth>;
 }
 
 // ---------------------------------------------------------------------------
@@ -59,6 +75,7 @@ export interface VaultManagerClient {
 function buildCommonHeaders(secret: string): Record<string, string> {
   return {
     Authorization: `Bearer ${secret}`,
+    [VAULT_CLIENT_FORMAT_HEADER]: String(VAULT_PLACEMENT_FORMAT_VERSION),
   };
 }
 
@@ -73,8 +90,9 @@ async function assertOk(res: Response, context: string): Promise<void> {
     } catch {
       // Ignore errors when reading the error body.
     }
-    throw new Error(
+    throw new VaultManagerHttpError(
       `vault-manager ${context} failed: HTTP ${res.status} ${res.statusText}${body ? ` — ${body}` : ''}`,
+      res.status,
     );
   }
 }
@@ -192,6 +210,23 @@ class VaultManagerClientImpl implements VaultManagerClient {
     await assertOk(res, 'GET /internal/storage-stats');
 
     return res.json() as Promise<StorageStatsResponse>;
+  }
+
+  async getHealth(): Promise<VaultManagerHealth> {
+    const { managerEndpoint } = await vaultSettingsService.getSettings();
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), HEALTH_TIMEOUT_MS);
+    try {
+      const res = await fetch(`${managerEndpoint}/health`, {
+        method: 'GET',
+        signal: controller.signal,
+      });
+      await assertOk(res, 'GET /health');
+      return (await res.json()) as VaultManagerHealth;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 }
 

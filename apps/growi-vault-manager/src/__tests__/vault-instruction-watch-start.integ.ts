@@ -38,8 +38,8 @@ async function insertInstruction(
 ): Promise<string> {
   const doc = await VaultInstructionModel.create({
     _id: id,
-    op: 'upsert',
-    payload: { namespace: 'public', pageId: randomUUID() },
+    op: 'place-pages',
+    payload: { pageIds: [randomUUID()] },
     issuedAt: new Date(),
   });
   return String(doc._id);

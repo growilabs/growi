@@ -6,7 +6,6 @@ import type Crowi from '~/server/crowi';
 import { apiV3FormValidator } from '~/server/middlewares/apiv3-form-validator';
 import { setup as certifySharedPageFactory } from '~/server/middlewares/certify-shared-page';
 import { rejectLinkSharingDisabled } from '~/server/middlewares/reject-link-sharing-disabled';
-import { configManager } from '~/server/service/config-manager';
 import { findPageAndMetaDataByViewer } from '~/server/service/page/find-page-and-meta-data-by-viewer';
 import loggerFactory from '~/utils/logger';
 
@@ -105,10 +104,7 @@ export const getPageByShareLinkHandlerFactory = (
           },
         );
 
-        const disableUserPages = configManager.getConfig(
-          'security:disableUserPages',
-        );
-        return respondWithSinglePage(res, pageWithMeta, { disableUserPages });
+        return respondWithSinglePage(res, pageWithMeta);
       } catch (err) {
         logger.error('get-page-by-share-link-failed', err);
         return res.apiv3Err(err, 500);

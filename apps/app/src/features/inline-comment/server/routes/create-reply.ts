@@ -200,7 +200,7 @@ export const createInlineCommentReplyRouteHandlersFactory = (
       try {
         const inlineCommentReply = await service.createReply(
           { parentId, comment },
-          user._id.toString(),
+          user,
         );
         return res.apiv3({ inlineCommentReply }, 201);
       } catch (err) {

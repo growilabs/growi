@@ -1,7 +1,7 @@
 /**
  * VaultInstructionWatcher reconnecting after its change stream breaks, with
- * the real processor, the real namespace builder, a real bare repository and
- * a real MongoDB.
+ * the real processor, the real placer, a real bare repository and a real
+ * MongoDB.
  *
  * The stream is broken the two ways research.md measured ("指示を受け取る接続
  * のエラー"): the server kills its cursor ('close' only), or it is opened from
@@ -20,7 +20,6 @@ import mongoose from 'mongoose';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockProxy } from 'vitest-mock-extended';
 
-import { RevisionModel } from '../models/revision.js';
 import {
   type VaultChangeStream,
   VaultInstructionModel,
@@ -29,18 +28,22 @@ import { VaultSyncStateModel } from '../models/vault-sync-state.js';
 import { createVaultInstructionWatcher } from '../services/vault-instruction-watcher.js';
 import {
   deferred,
-  issueInstruction,
-  issueUpsert,
+  issuePlacePages,
+  markFormatCurrent,
   noWait,
   readFileAtHead,
-  revisionFixtures,
   runWatcher,
   type Sleep,
-  uniqueNamespace,
   waitUntil,
   waitUntilSettled,
   withinTimeout,
 } from './setup/instruction-integ-helpers.js';
+import {
+  groups,
+  interceptPlacementReads,
+  ns,
+  pageFixtures,
+} from './setup/placement-integ-helpers.js';
 import { withServerStopped } from './setup/with-server-stopped.js';
 
 const loggers = vi.hoisted(() => new Map<string, MockProxy<Logger>>());
@@ -69,8 +72,24 @@ const RECONNECT_FAILED =
   'vault-instruction-watcher: reconnecting failed; retrying until it succeeds';
 
 const REVISION_BODY_PREFIX = 'watcher-reconnect-integ body ';
-const { insertRevision, deleteOwnRevisions } =
-  revisionFixtures(REVISION_BODY_PREFIX);
+const { seedPage, revisePage, deleteOwnPages } =
+  pageFixtures(REVISION_BODY_PREFIX);
+const body = (label: string): string => `${REVISION_BODY_PREFIX}${label}`;
+
+/** Seeds one page in a namespace of its own; returns its id and namespace. */
+async function seedOwnPage(
+  path: string,
+  label: string,
+): Promise<{ pageId: string; namespace: string }> {
+  const [gid] = groups(1);
+  return { pageId: await seedPage(path, gid, label), namespace: ns(gid) };
+}
+
+/** Places a page nothing else reads, and waits until that is settled. */
+async function settleSentinel(label: string): Promise<void> {
+  const { pageId } = await seedOwnPage(`/sentinel-${label}`, label);
+  await waitUntilSettled(await issuePlacePages([pageId]));
+}
 
 // stop() aborts the wait between attempts, so it should finish almost at once.
 const STOP_TIMEOUT_MS = 1_000;
@@ -136,33 +155,25 @@ async function killCursorOf(stream: VaultChangeStream): Promise<void> {
 }
 
 type HeldRead = {
-  readonly revisionId: string;
+  readonly pageId: string;
   readonly reading: Promise<void>;
   /** Idempotent; call it in `finally` too, or a failing test leaves stop() waiting. */
   readonly release: () => void;
 };
 
-/** Holds every read of `revisionId` until `release`; `reading` resolves once one has started. */
-function holdRevisionRead(revisionId: string): HeldRead {
+/** Holds every placement read of `pageId` until `release`; `reading` resolves once one has started. */
+function holdPlacementRead(pageId: string): HeldRead {
   const reading = deferred();
   const released = deferred();
-  const read = RevisionModel.findBodyById.bind(RevisionModel);
-  vi.spyOn(RevisionModel, 'findBodyById').mockImplementation(async (id) => {
-    if (id === revisionId) {
-      reading.resolve();
-      await released.promise;
-    }
-    return read(id);
+  interceptPlacementReads(pageId, async () => {
+    reading.resolve();
+    await released.promise;
   });
-  return {
-    revisionId,
-    reading: reading.promise,
-    release: released.resolve,
-  };
+  return { pageId, reading: reading.promise, release: released.resolve };
 }
 
 /**
- * Issues an instruction whose revision read is held, and once the watcher is
+ * Issues an instruction whose placement read is held, and once the watcher is
  * applying it, kills the cursor of `stream` and waits until the watcher has
  * logged the breakage. The reconnect then waits for `held.release()`.
  */
@@ -170,11 +181,7 @@ async function breakStreamDuringAnInstruction(
   held: HeldRead,
   stream: () => VaultChangeStream,
 ): Promise<void> {
-  await issueUpsert(
-    uniqueNamespace('in-progress'),
-    '/in-progress',
-    held.revisionId,
-  );
+  await issuePlacePages([held.pageId]);
   await withinTimeout(held.reading, 'the instruction in progress');
   await killCursorOf(stream());
   await waitUntil(
@@ -187,9 +194,15 @@ function inStoppedServer(scenario: () => Promise<void>): Promise<void> {
   return withServerStopped(
     async () => {
       await VaultSyncStateModel.clearResumeToken();
+      await markFormatCurrent();
       await scenario();
     },
-    { cleanup: deleteOwnRevisions },
+    {
+      cleanup: async () => {
+        vi.restoreAllMocks();
+        await deleteOwnPages();
+      },
+    },
   );
 }
 
@@ -204,41 +217,37 @@ function inStoppedServer(scenario: () => Promise<void>): Promise<void> {
       vi.restoreAllMocks();
     });
 
-    it('reconnects after the server kills its cursor and applies, in issue order, an update issued while broken and one issued after', async () => {
+    it('reconnects after the server kills its cursor and applies an instruction issued while broken and one issued after', async () => {
       await inStoppedServer(async () => {
-        const namespace = uniqueNamespace('killed');
-        const pageId = new mongoose.Types.ObjectId().toHexString();
-        const revision1 = await insertRevision('issued while broken');
-        const revision2 = await insertRevision('issued after reconnecting');
-        const held = holdRevisionRead(await insertRevision('in progress'));
+        const { pageId, namespace } = await seedOwnPage(
+          '/killed/page',
+          'issued while broken',
+        );
+        const held = holdPlacementRead(
+          (await seedOwnPage('/in-progress', 'in progress')).pageId,
+        );
         const streams = captureStreams();
 
         await runWatcher({ sleep: noWait }, async () => {
           try {
             await breakStreamDuringAnInstruction(held, () => streams[0]);
-            const whileBroken = await issueUpsert(
-              namespace,
-              '/killed/page',
-              revision1,
-              pageId,
-            );
+            const whileBroken = await issuePlacePages([pageId]);
             held.release();
             expect(
               (await waitUntilSettled(whileBroken)).processedAt,
             ).not.toBeNull();
-
-            const afterReconnecting = await issueUpsert(
-              namespace,
-              '/killed/page',
-              revision2,
-              pageId,
+            expect(await readFileAtHead(namespace, 'killed/page.md')).toBe(
+              body('issued while broken'),
             );
+
+            await revisePage(pageId, 'issued after reconnecting');
+            const afterReconnecting = await issuePlacePages([pageId]);
 
             expect(
               (await waitUntilSettled(afterReconnecting)).processedAt,
             ).not.toBeNull();
             expect(await readFileAtHead(namespace, 'killed/page.md')).toBe(
-              `${REVISION_BODY_PREFIX}issued after reconnecting`,
+              body('issued after reconnecting'),
             );
             expect(streams).toHaveLength(2);
             // Close-only, no 'error': the driver behaviour design.md asks to re-check on upgrades.
@@ -254,20 +263,16 @@ function inStoppedServer(scenario: () => Promise<void>): Promise<void> {
 
     it('recovers by itself from an unusable saved resume token and replaces it', async () => {
       await inStoppedServer(async () => {
-        const namespace = uniqueNamespace('bad-token');
-        const pageId = new mongoose.Types.ObjectId().toHexString();
-        const drainedRevision = await insertRevision('drained at startup');
-        const revision1 = await insertRevision('issued while broken');
-        const revision2 = await insertRevision('issued after reconnecting');
+        const { pageId, namespace } = await seedOwnPage(
+          '/bad-token/page',
+          'issued while broken',
+        );
+        const drained = await seedOwnPage('/drained', 'drained at startup');
         const unusable = { _data: 'deadbeef' };
         await VaultSyncStateModel.saveResumeToken(unusable);
         // Keeps the startup drain busy, so the reconnect has to wait for it.
-        await issueUpsert(
-          uniqueNamespace('drained'),
-          '/drained',
-          drainedRevision,
-        );
-        const { reading, release } = holdRevisionRead(drainedRevision);
+        await issuePlacePages([drained.pageId]);
+        const { reading, release } = holdPlacementRead(drained.pageId);
         const watcher = createVaultInstructionWatcher({ sleep: noWait });
 
         const starting = watcher.start();
@@ -277,29 +282,20 @@ function inStoppedServer(scenario: () => Promise<void>): Promise<void> {
             () => breakageLogs().length > 0,
             'the watcher to log the breakage',
           );
-          const whileBroken = await issueUpsert(
-            namespace,
-            '/bad-token/page',
-            revision1,
-            pageId,
-          );
+          const whileBroken = await issuePlacePages([pageId]);
           release();
           await starting;
           expect(
             (await waitUntilSettled(whileBroken)).processedAt,
           ).not.toBeNull();
-          const afterReconnecting = await issueUpsert(
-            namespace,
-            '/bad-token/page',
-            revision2,
-            pageId,
-          );
+          await revisePage(pageId, 'issued after reconnecting');
+          const afterReconnecting = await issuePlacePages([pageId]);
 
           expect(
             (await waitUntilSettled(afterReconnecting)).processedAt,
           ).not.toBeNull();
           expect(await readFileAtHead(namespace, 'bad-token/page.md')).toBe(
-            `${REVISION_BODY_PREFIX}issued after reconnecting`,
+            body('issued after reconnecting'),
           );
           // Discarded before the reconnect's drain; null, or a newer token once one was saved.
           expect(await storedResumeToken()).not.toEqual(unusable);
@@ -315,40 +311,34 @@ function inStoppedServer(scenario: () => Promise<void>): Promise<void> {
 
     it('applies an instruction once when both the drain after reconnecting and the new stream deliver it', async () => {
       await inStoppedServer(async () => {
-        const namespace = uniqueNamespace('twice');
-        const revision = await insertRevision('nested once');
-        const held = holdRevisionRead(await insertRevision('in progress'));
+        const { pageId, namespace } = await seedOwnPage('/twice', 'once');
+        const held = holdPlacementRead(
+          (await seedOwnPage('/in-progress', 'in progress')).pageId,
+        );
+        let placements = 0;
+        interceptPlacementReads(pageId, () => {
+          placements += 1;
+          return Promise.resolve();
+        });
         const streams = captureStreams();
 
         await runWatcher({ sleep: noWait }, async () => {
           try {
-            await waitUntilSettled(
-              await issueUpsert(namespace, '/a/x', revision),
-            );
+            await settleSentinel('before breakage');
             await breakStreamDuringAnInstruction(held, () => streams[0]);
             // Issued after the token the in-progress instruction saves, so the new stream delivers it too.
-            const rename = await issueInstruction('rename-prefix', {
-              namespace,
-              oldPrefix: '/a',
-              newPrefix: '/a/b',
-            });
+            const twice = await issuePlacePages([pageId]);
             held.release();
-            await waitUntilSettled(rename);
+            await waitUntilSettled(twice);
             // Stream events arrive in insertion order: once the sentinel is
-            // settled, the new stream's copy of the rename has been handled too.
-            await waitUntilSettled(
-              await issueUpsert(
-                uniqueNamespace('sentinel'),
-                '/sentinel',
-                revision,
-              ),
-            );
+            // settled, the new stream's copy of the instruction has been handled too.
+            await settleSentinel('after reconnecting');
 
             expect(streams).toHaveLength(2);
-            expect(await readFileAtHead(namespace, 'a/b/x.md')).toBe(
-              `${REVISION_BODY_PREFIX}nested once`,
+            expect(placements).toBe(1);
+            expect(await readFileAtHead(namespace, 'twice.md')).toBe(
+              body('once'),
             );
-            expect(await readFileAtHead(namespace, 'a/b/b/x.md')).toBeNull();
           } finally {
             held.release();
           }
@@ -358,7 +348,6 @@ function inStoppedServer(scenario: () => Promise<void>): Promise<void> {
 
     it('stops while waiting between reconnect attempts', async () => {
       await inStoppedServer(async () => {
-        const revision = await insertRevision('delivered before the breakage');
         const streams = captureStreams();
         const waiting = deferred();
         const waitUntilAborted: Sleep = (_ms, signal) => {
@@ -373,13 +362,7 @@ function inStoppedServer(scenario: () => Promise<void>): Promise<void> {
         await watcher.start();
         try {
           // A stream that delivered something reconnects at once, so the first wait is between attempts.
-          await waitUntilSettled(
-            await issueUpsert(
-              uniqueNamespace('delivered'),
-              '/delivered',
-              revision,
-            ),
-          );
+          await settleSentinel('delivered before the breakage');
           const getSingleton = vi
             .spyOn(VaultSyncStateModel, 'getSingleton')
             .mockRejectedValue(new Error('sync state unavailable'));

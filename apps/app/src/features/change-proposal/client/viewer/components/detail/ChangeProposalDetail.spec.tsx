@@ -1,10 +1,13 @@
 // @vitest-environment happy-dom
 
 import type { ComponentType, JSX } from 'react';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { format } from 'date-fns/format';
+import { getDefaultStore } from 'jotai';
 import type { SWRResponse } from 'swr';
+
+import { aiEnabledAtom } from '~/states/server-configurations';
 
 import type {
   ChangeProposalView,
@@ -21,6 +24,7 @@ import { revertOperations } from '../../stores/proposal-actions';
 import { useRevertProgress } from '../../stores/use-revert-progress';
 import type { ChangeProposalFetchResult } from '../../stores/use-swrx-change-proposal';
 import { useSWRxChangeProposal } from '../../stores/use-swrx-change-proposal';
+import { REQUESTER_ACTION_SLOTS } from '../requester-action-slots';
 import type { RequesterOnlySectionProps } from '../requester-only-sections';
 import { ChangeProposalDetail } from './ChangeProposalDetail';
 
@@ -48,6 +52,22 @@ vi.mock('../../stores/proposal-actions', () => ({
 
 vi.mock('../../stores/use-revert-progress', () => ({
   useRevertProgress: vi.fn(),
+}));
+
+vi.mock('~/features/change-proposal-ai/client/record/use-ai-record', () => ({
+  useAiRecord: () => ({
+    data: {
+      type: 'found',
+      record: {
+        proposalId: 'proposal-1',
+        summary: 'AI summary text',
+        modelLabel: 'Model X',
+        thread: { id: 't1', isDeleted: true },
+        readPages: [],
+        createdAt: '2026-12-01T00:00:00.000Z',
+      },
+    },
+  }),
 }));
 
 const requesterOnlyMocks = vi.hoisted(() => {
@@ -535,5 +555,71 @@ describe('ChangeProposalDetail requester-only area', () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(screen.queryByTestId('requester-only-placeholder')).toBeNull();
     expect(requesterOnlyMocks.loader).not.toHaveBeenCalled();
+  });
+});
+
+describe('ChangeProposalDetail AI record section registration', () => {
+  beforeEach(async () => {
+    vi.mocked(useSWRxChangeProposal).mockReset();
+    for (const key of Object.keys(requesterOnlyMocks.sections)) {
+      delete requesterOnlyMocks.sections[key];
+    }
+    const actual = await vi.importActual<
+      typeof import('../requester-only-sections')
+    >('../requester-only-sections');
+    requesterOnlyMocks.sections['ai-chat'] =
+      actual.REQUESTER_ONLY_SECTIONS['ai-chat'];
+  });
+
+  it('shows the AI record to the requester', async () => {
+    mockFound(createProposal({ isRequester: true }));
+    render(<ChangeProposalDetail proposalId="proposal-1" />);
+
+    expect(await screen.findByText('AI summary text')).toBeTruthy();
+  });
+});
+
+describe('ChangeProposalDetail AI follow-up and rework actions', () => {
+  const FOLLOW_UP = 'change_proposal_chat.follow_up.button';
+  const REWORK = 'change_proposal_chat.rework.button';
+
+  const proposalWithRemaining = (isRequester: boolean): ChangeProposalView =>
+    createProposal({
+      isRequester,
+      status: 'partially-applied',
+      operations: [
+        createOperation('op-a'),
+        { ...createOperation('op-b'), status: 'stale' },
+      ],
+    });
+
+  beforeEach(() => {
+    vi.mocked(useSWRxChangeProposal).mockReset();
+    getDefaultStore().set(aiEnabledAtom, true);
+  });
+
+  afterEach(() => {
+    getDefaultStore().set(aiEnabledAtom, false);
+  });
+
+  it('offers the requester a follow-up and a rework of the applied operation', async () => {
+    mockFound(proposalWithRemaining(true));
+    render(<ChangeProposalDetail proposalId="proposal-1" />);
+
+    expect(await screen.findByRole('button', { name: FOLLOW_UP })).toBeTruthy();
+    expect(await screen.findAllByRole('button', { name: REWORK })).toHaveLength(
+      1,
+    );
+  });
+
+  it('offers neither to a non-requester', async () => {
+    mockFound(proposalWithRemaining(false));
+    render(<ChangeProposalDetail proposalId="proposal-1" />);
+
+    await REQUESTER_ACTION_SLOTS['ai-chat']?.proposal?.();
+    await REQUESTER_ACTION_SLOTS['ai-chat']?.operation?.();
+    await act(async () => {});
+    expect(screen.queryByRole('button', { name: FOLLOW_UP })).toBeNull();
+    expect(screen.queryByRole('button', { name: REWORK })).toBeNull();
   });
 });

@@ -108,8 +108,7 @@ describe('executeImport — settles the import activity with the operator captur
     const activityContext: PendingActivityContext = {
       ip: TEST_IP,
       endpoint: TEST_ENDPOINT,
-      userId: testUserId.toHexString(),
-      username: TEST_USERNAME,
+      user: { _id: testUserId.toHexString(), username: TEST_USERNAME },
       createdAt: new Date(),
     };
 

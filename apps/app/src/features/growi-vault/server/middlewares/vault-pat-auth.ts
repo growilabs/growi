@@ -25,7 +25,8 @@ const logger = loggerFactory(
  *
  * `user` mirrors what the standard accessTokenParser sets (a securely-serialized
  * user document) so the downstream `loginRequiredFactory` recognises an ACTIVE
- * user. `vaultScopes` carries the PAT's scopes for namespace computation (req 2.5).
+ * user. `vaultScopes` carries the PAT's scopes; nothing narrows the readable
+ * namespaces by them (gateway req 2.5).
  */
 export type VaultAuthenticatedReq = Request & {
   user?: IUserSerializedSecurely<IUserHasId>;
@@ -96,8 +97,9 @@ const resolvePatUser = async (
   pat: string,
 ): Promise<{ user: IUserHasId; scopes: ReadonlyArray<string> } | null> => {
   // We require the read:features:page scope for the lookup so an unscoped
-  // hash match alone cannot resolve a user. Scope-based namespace restriction
-  // is applied downstream by VaultNamespaceMapper (req 2.5).
+  // hash match alone cannot resolve a user. No scope-based namespace
+  // restriction is applied downstream (growi-vault-gateway req 2.5; see
+  // growi-vault-page-placement research.md P23).
   const tokenDoc = await AccessToken.findUserIdByToken(pat, [
     'read:features:page',
   ]);

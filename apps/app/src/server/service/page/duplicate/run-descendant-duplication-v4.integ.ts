@@ -162,6 +162,18 @@ describe('runDescendantDuplicationV4', () => {
     expect(emitted[0][1]).toBe(owner);
   });
 
+  it('emits pagesWrittenInBulk once with the destination path', async () => {
+    const src = `${PATH_ROOT}/bulk-emit`;
+    await createV4Page(src, ['root']);
+    await createV4Page(`${src}/a`, ['a']);
+    const emitted: unknown[][] = [];
+    pageEvent.on('pagesWrittenInBulk', (...args) => emitted.push(args));
+
+    await run(src, `${src}-copy`);
+
+    expect(emitted).toEqual([[{ subtreePath: `${src}-copy` }]]);
+  });
+
   it('keeps every granted group of a copied page, whether or not the user belongs to it', async () => {
     const src = `${PATH_ROOT}/groups`;
     const groupA = await UserGroup.create({

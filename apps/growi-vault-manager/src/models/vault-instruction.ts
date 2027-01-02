@@ -1,7 +1,10 @@
-import type {
-  VaultInstructionDoc,
-  VaultInstructionOp,
-  VaultInstructionPayload,
+import {
+  VAULT_INSTRUCTION_OPS,
+  VAULT_PLACEMENT_BATCH_SIZE,
+  VAULT_RECONCILE_SCOPE_KINDS,
+  type VaultInstruction,
+  type VaultInstructionOp,
+  type VaultReconcileScope,
 } from '@growi/core/dist/interfaces/vault';
 import mongoose, { type Document, type Model, Schema } from 'mongoose';
 
@@ -28,45 +31,133 @@ export type WatchInsertsStart =
 // ---- Mongoose document interface ----
 
 /**
- * Extends VaultInstructionDoc with Mongoose Document methods.
- * vault-manager owns only processedAt / abandonedAt / attempts / lastError writes.
+ * A stored instruction document with Mongoose Document methods. The op is
+ * the raw string stored, which may name an op vault-manager does not know
+ * (such as one an older version issued); check it with `isVaultInstructionOp`
+ * and read the instruction through `toStoredInstruction`, which checks the
+ * payload against the op.
+ * vault-manager owns only processedAt / abandonedAt / lastError writes.
  * apps/app is the write owner for all other fields.
  */
-export interface IVaultInstructionDocument
-  // Omit _id from VaultInstructionDoc so Mongoose Document's _id takes precedence
-  extends Omit<VaultInstructionDoc, '_id'>,
-    Document {
+export interface IVaultInstructionDocument extends Document {
+  readonly op: string;
+  readonly payload: StoredPayload;
+  readonly issuedAt: Date;
+  readonly processedAt: Date | null;
+  readonly abandonedAt: Date | null;
+  readonly attempts: number;
+  readonly lastError: string | null;
   /** Mark this instruction as successfully processed. */
   markProcessed(): Promise<void>;
   /** Mark this instruction as abandoned in a single update. */
-  markAbandoned(attempts: number, lastError: string): Promise<void>;
+  markAbandoned(lastError: string): Promise<void>;
 }
-
-// ---- Bulk-upsert entry sub-schema ----
-
-const bulkUpsertEntrySchema = new Schema(
-  {
-    pageId: { type: String, required: true },
-    pagePath: { type: String, required: true },
-    revisionId: { type: String, required: true },
-  },
-  { _id: false },
-);
 
 // ---- Payload sub-schema ----
 
-const payloadSchema = new Schema<VaultInstructionPayload>(
+const reconcileScopeSchema = new Schema<VaultReconcileScope>(
   {
-    namespace: { type: String },
-    pageId: { type: String },
+    kind: {
+      type: String,
+      enum: [...VAULT_RECONCILE_SCOPE_KINDS],
+      required: true,
+    },
     pagePath: { type: String },
-    revisionId: { type: String },
-    entries: { type: [bulkUpsertEntrySchema] },
-    oldPrefix: { type: String },
-    newPrefix: { type: String },
   },
   { _id: false },
 );
+
+/** The fields of every payload shape in one document. */
+export type StoredPayload = Partial<
+  Pick<
+    Extract<VaultInstruction, { op: 'place-pages' }>['payload'] &
+      Extract<VaultInstruction, { op: 'reconcile' }>['payload'],
+    'pageIds' | 'runId' | 'scope' | 'maxPages'
+  >
+>;
+
+const payloadSchema = new Schema<StoredPayload>(
+  {
+    // No defaults, so a payload carries only what was written
+    pageIds: { type: [String], default: undefined },
+    runId: { type: String },
+    scope: { type: reconcileScopeSchema, default: undefined },
+    maxPages: { type: Number },
+  },
+  { _id: false },
+);
+
+// ---- Reading the payload of a placement op ----
+
+function isGrowiPagePath(value: unknown): value is string {
+  return typeof value === 'string' && value.startsWith('/');
+}
+
+function toScope(
+  scope: StoredPayload['scope'],
+): VaultReconcileScope | undefined {
+  switch (scope?.kind) {
+    case 'all':
+      return { kind: 'all' };
+    case 'subtree':
+    case 'page':
+      return isGrowiPagePath(scope.pagePath)
+        ? { kind: scope.kind, pagePath: scope.pagePath }
+        : undefined;
+    default:
+      return undefined;
+  }
+}
+
+const KNOWN_OPS: ReadonlySet<string> = new Set(VAULT_INSTRUCTION_OPS);
+
+/**
+ * True for the ops vault-manager applies. The stored op is a raw string that
+ * may name an op an older version issued (upsert and the like) or no op at all.
+ */
+export function isVaultInstructionOp(op: unknown): op is VaultInstructionOp {
+  return typeof op === 'string' && KNOWN_OPS.has(op);
+}
+
+/**
+ * Narrows a stored document to the instruction its op names, as plain values
+ * (no Mongoose arrays or subdocuments). Returns undefined when the payload
+ * lacks what the op needs: such an instruction can never be applied.
+ */
+export function toStoredInstruction(
+  op: VaultInstructionOp,
+  payload: StoredPayload,
+): VaultInstruction | undefined {
+  switch (op) {
+    case 'place-pages': {
+      const pageIds = payload.pageIds;
+      if (
+        pageIds == null ||
+        pageIds.length > VAULT_PLACEMENT_BATCH_SIZE ||
+        !pageIds.every((id) => typeof id === 'string')
+      ) {
+        return undefined;
+      }
+      return { op, payload: { pageIds: [...pageIds] } };
+    }
+    case 'reconcile': {
+      const scope = toScope(payload.scope);
+      const maxPages = payload.maxPages ?? null;
+      if (
+        typeof payload.runId !== 'string' ||
+        scope == null ||
+        (maxPages != null && !Number.isInteger(maxPages))
+      ) {
+        return undefined;
+      }
+      return { op, payload: { runId: payload.runId, scope, maxPages } };
+    }
+    case 'rebuild':
+      return typeof payload.runId === 'string'
+        ? { op, payload: { runId: payload.runId } }
+        : undefined;
+  }
+}
 
 // ---- Model interface ----
 
@@ -106,6 +197,15 @@ export interface IVaultInstructionModel
    * `issuedAt` as processed, so a startup drain never replays it.
    */
   supersedeUnprocessedBefore(issuedAt: Date): Promise<void>;
+
+  /**
+   * The still-unprocessed, non-abandoned instructions of the given ops issued
+   * before `issuedAt`: those supersedeUnprocessedBefore would mark processed.
+   */
+  findUnprocessedBefore(
+    issuedAt: Date,
+    ops: readonly VaultInstructionOp[],
+  ): Promise<IVaultInstructionDocument[]>;
 }
 
 // ---- Main schema ----
@@ -118,13 +218,7 @@ const vaultInstructionSchema = new Schema<
     op: {
       type: String,
       required: true,
-      enum: [
-        'upsert',
-        'bulk-upsert',
-        'remove',
-        'rename-prefix',
-        'reset-all',
-      ] satisfies VaultInstructionOp[],
+      enum: [...VAULT_INSTRUCTION_OPS],
     },
     payload: { type: payloadSchema, required: true },
     issuedAt: { type: Date, required: true },
@@ -171,7 +265,7 @@ vaultInstructionSchema.index({ processedAt: 1, issuedAt: 1 });
 
 /**
  * Marks this instruction as successfully processed by setting processedAt to now.
- * vault-manager calls this after VaultNamespaceBuilder.applyInstruction succeeds.
+ * vault-manager calls this once the instruction has been applied.
  */
 vaultInstructionSchema.methods.markProcessed = async function (
   this: IVaultInstructionDocument,
@@ -188,12 +282,11 @@ vaultInstructionSchema.methods.markProcessed = async function (
  */
 vaultInstructionSchema.methods.markAbandoned = async function (
   this: IVaultInstructionDocument,
-  attempts: number,
   lastError: string,
 ): Promise<void> {
   await VaultInstructionModel.updateOne(
     { _id: this._id },
-    { $set: { abandonedAt: new Date(), attempts, lastError } },
+    { $set: { abandonedAt: new Date(), lastError } },
   );
 };
 
@@ -277,12 +370,25 @@ vaultInstructionSchema.statics.supersedeUnprocessedBefore = async function (
   );
 };
 
+vaultInstructionSchema.statics.findUnprocessedBefore = function (
+  this: IVaultInstructionModel,
+  issuedAt: Date,
+  ops: readonly VaultInstructionOp[],
+): Promise<IVaultInstructionDocument[]> {
+  return this.find({
+    op: { $in: ops },
+    processedAt: null,
+    abandonedAt: null,
+    issuedAt: { $lt: issuedAt },
+  }).exec();
+};
+
 // ---- Model export ----
 
 /**
  * Mongoose model for the vault_instructions collection.
  * vault-manager has read access and limited write access
- * (processedAt / abandonedAt / attempts / lastError only).
+ * (processedAt / abandonedAt / lastError only).
  */
 export const VaultInstructionModel = mongoose.model<
   IVaultInstructionDocument,

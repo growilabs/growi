@@ -1,6 +1,8 @@
 import { useCallback } from 'react';
 import { atom, useAtomValue, useSetAtom } from 'jotai';
 
+import type { BasedOn } from '~/features/change-proposal/interfaces';
+
 /**
  * Type definition for Chat Sidebar status
  */
@@ -24,6 +26,21 @@ export type ChatSidebarStatus = {
   openSeq: number;
 };
 
+export type ChatRequest = {
+  readonly text: string;
+  readonly body: { readonly proposalBase: BasedOn };
+};
+
+/**
+ * A request left by `openChatAndSend` for the chat sidebar to send once.
+ * `openSeq` ties it to that open: any later open bumps the sequence, so the
+ * request never reaches a chat the user opened afterwards.
+ */
+export type PendingChatRequest = ChatRequest & {
+  readonly openSeq: number;
+  readonly threadId?: string;
+};
+
 /**
  * Type definition for Chat Sidebar actions
  */
@@ -34,6 +51,11 @@ export type ChatSidebarActions = {
    *                    Omit to start a fresh chat.
    */
   openChat: (threadId?: string) => void;
+  /**
+   * Open the chat sidebar like `openChat` and have it send `request` once,
+   * after the thread's saved messages have loaded.
+   */
+  openChatAndSend: (threadId: string | undefined, request: ChatRequest) => void;
   close: () => void;
 };
 
@@ -44,6 +66,17 @@ const chatSidebarAtom = atom<ChatSidebarStatus>({
   isOpened: false,
   openSeq: 0,
 });
+
+const pendingChatRequestAtom = atom<PendingChatRequest | null>(null);
+
+const openChatAndSendAtom = atom(
+  null,
+  (get, set, threadId: string | undefined, request: ChatRequest) => {
+    const openSeq = get(chatSidebarAtom).openSeq + 1;
+    set(chatSidebarAtom, { isOpened: true, threadId, openSeq });
+    set(pendingChatRequestAtom, { ...request, openSeq, threadId });
+  },
+);
 
 /**
  * Hook to get the Chat Sidebar status
@@ -59,6 +92,7 @@ export const useChatSidebarStatus = (): ChatSidebarStatus => {
  */
 export const useChatSidebarActions = (): ChatSidebarActions => {
   const setSidebar = useSetAtom(chatSidebarAtom);
+  const openChatAndSend = useSetAtom(openChatAndSendAtom);
 
   const openChat = useCallback(
     (threadId?: string) => {
@@ -81,6 +115,23 @@ export const useChatSidebarActions = (): ChatSidebarActions => {
 
   return {
     openChat,
+    openChatAndSend,
     close,
   };
+};
+
+/**
+ * Hook for the chat sidebar to take the request left by `openChatAndSend`
+ */
+export const usePendingChatRequest = (): {
+  pendingRequest: PendingChatRequest | null;
+  clearPendingRequest: () => void;
+} => {
+  const pendingRequest = useAtomValue(pendingChatRequestAtom);
+  const setPendingRequest = useSetAtom(pendingChatRequestAtom);
+  const clearPendingRequest = useCallback(
+    () => setPendingRequest(null),
+    [setPendingRequest],
+  );
+  return { pendingRequest, clearPendingRequest };
 };

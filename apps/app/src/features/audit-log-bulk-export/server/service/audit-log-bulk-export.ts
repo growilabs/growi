@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 import { getIdStringForRef } from '@growi/core';
-import mongoose from 'mongoose';
 
 import type { auditlogbulkexportjobs } from '~/generated/prisma/client';
 import { prisma } from '~/utils/prisma';
@@ -34,9 +33,9 @@ export interface IAuditLogBulkExportService {
 function canonicalizeFilters(filters: IAuditLogBulkExportFilters) {
   const normalized: Record<string, unknown> = {};
 
-  if (filters.users?.length) {
-    normalized.users = filters.users.map(String).sort();
-  }
+  // Kept even when empty, so that the hash never matches a job stored without
+  // usernames by an earlier version.
+  normalized.usernames = [...new Set(filters.usernames ?? [])].sort();
   if (filters.actions?.length) {
     normalized.actions = [...filters.actions].sort();
   }
@@ -82,18 +81,12 @@ class AuditLogBulkExportService implements IAuditLogBulkExportService {
     restartJob?: boolean,
   ): Promise<string> {
     const filters: IAuditLogBulkExportFilters = {
+      usernames: requestFilters.usernames ?? [],
       // Prisma rejects null for the `actions String[]` composite field.
       actions: requestFilters.actions ?? [],
       dateFrom: requestFilters.dateFrom,
       dateTo: requestFilters.dateTo,
     };
-    if (requestFilters.usernames?.length) {
-      const User = mongoose.model('User');
-      const userIds = await User.find({
-        username: { $in: requestFilters.usernames },
-      }).distinct('_id');
-      filters.users = userIds;
-    }
 
     const normalizedFilters = canonicalizeFilters(filters);
     const filterHash = sha256(JSON.stringify(normalizedFilters));
@@ -118,7 +111,7 @@ class AuditLogBulkExportService implements IAuditLogBulkExportService {
       data: {
         userId: getIdStringForRef(currentUser),
         filters: {
-          users: filters.users?.map(getIdStringForRef),
+          usernames: filters.usernames,
           actions: filters.actions,
           dateFrom: filters.dateFrom,
           dateTo: filters.dateTo,
@@ -133,13 +126,10 @@ class AuditLogBulkExportService implements IAuditLogBulkExportService {
   }
 
   /**
-   * Reset audit-log export job in progress
+   * Make the job in progress start over from the first record
    */
   async resetExportJob(job: auditlogbulkexportjobs): Promise<void> {
-    await prisma.auditlogbulkexportjobs.update({
-      where: { id: job.id },
-      data: { restartFlag: true },
-    });
+    await prisma.auditlogbulkexportjobs.revokeLease(job.id);
   }
 }
 

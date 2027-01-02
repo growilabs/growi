@@ -12,4 +12,8 @@ export type RequesterOnlySections = Readonly<
   Partial<Record<ProposalEntry, RequesterOnlySectionLoader>>
 >;
 
-export const REQUESTER_ONLY_SECTIONS: RequesterOnlySections = {};
+export const REQUESTER_ONLY_SECTIONS: RequesterOnlySections = {
+  'ai-chat': async () =>
+    (await import('~/features/change-proposal-ai/client/record'))
+      .AiRecordSection,
+};

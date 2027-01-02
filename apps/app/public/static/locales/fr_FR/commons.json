@@ -266,5 +266,13 @@
   },
   "table_action": {
     "edit": "Modifier"
+  },
+  "growi-vault": {
+    "reconcile": {
+      "rejected": {
+        "instruction-write-failed": "Impossible de démarrer la réconciliation. Veuillez réessayer plus tard.",
+        "request-failed": "La demande de réconciliation a échoué. Veuillez réessayer plus tard."
+      }
+    }
   }
 }

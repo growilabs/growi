@@ -10,19 +10,26 @@ runtime: they compare objects by class identity (`instanceof`, internal fields),
 syntax tree or a document built by one copy breaks when another copy reads it. The
 failure shows up far from its cause, as a crash in a parser or as edits that do not
 merge, and it can appear after a change that touched no editor code (a dependency bump,
-a bundling change). The overrides and the patch that fixed past cases are commented in
+a bundling change). CI rejects a second version (`bin/lockfile/check-single-version.ts`,
+after `pnpm dedupe --check`); the patch that keeps Yjs to one instance is commented in
 `pnpm-workspace.yaml`.
 
 ## 1. Check for two copies
 
-Count the versions of the suspect package in the lockfile:
+Look for a second version in the lockfile:
 
 ```bash
-grep -oE "^  '?@(lezer/common|lezer/lr|codemirror/[a-z-]+)@[^:(']+" pnpm-lock.yaml | sort -u
+node bin/lockfile/check-single-version.ts
 ```
 
-Two versions of the same package are the likely cause. Then find which dependents pull
-the older one (`pnpm why <package>`).
+It prints each version with the dependents that hold it. Two versions of the same package
+are the likely cause. Known failures:
+
+- `@codemirror/state`: "Unrecognized extension value in extension set" when the editor is
+  created (#11849).
+- `@codemirror/view`: extensions that belong to the other copy (keymaps, decorations,
+  themes) are ignored without an error.
+- `@lezer/common`: a crash inside the parser, then typed text vanishes.
 
 ## 2. Find the package that owns the code path
 
@@ -35,15 +42,15 @@ Bumping a neighboring package (for example `@codemirror/view` for a bug in
 
 - **Duplicates by version**: bumping a direct dependency in `package.json` does not move
   transitive copies (`@uiw/*`, `codemirror`, `@replit/codemirror-*` keep their own
-  ranges). Add an entry to `overrides:` in `pnpm-workspace.yaml`, with a comment saying
-  why, as the existing CodeMirror / Lezer entries do.
+  ranges). Run `pnpm dedupe --config.minimumReleaseAge=0` at the repository root and check which packages the lockfile
+  diff moves. If two versions remain, their ranges do not overlap: update the dependent that
+  holds the old range, or add a scoped `overrides:` entry (see "Duplicate Versions" in
+  `.claude/rules/project-structure.md`).
 - **Duplicates by format**: when a package's `exports` sends `import` and `require` to
   different files, an ESM importer and a CommonJS-only dependent load two instances of
   the same version. An override cannot fix that; patch the `exports` with
   `patchedDependencies`, as `patches/yjs@13.6.19.patch` does (both conditions point at
   the ESM build).
-- Do not run a repository-wide `pnpm dedupe` for this: it moves unrelated dependencies
-  across the whole lockfile.
 
 ## 4. Verify
 

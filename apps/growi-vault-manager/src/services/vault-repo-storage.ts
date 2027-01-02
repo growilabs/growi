@@ -406,7 +406,7 @@ export async function assertRefsReadable(): Promise<void> {
 /**
  * Removes packed-refs, dropping every packed namespace ref and keeping any
  * other packed ref (e.g. sparse-filter anchors) as a loose file.  Only a full
- * wipe (reset-all) may call this.
+ * wipe (the wipe of a rebuild) may call this.
  */
 export async function dropPackedNamespaceRefs(): Promise<void> {
   let content: string;
@@ -455,7 +455,7 @@ function namespacesDir(): string {
 
 /**
  * Deletes every loose ref and HEAD under refs/namespaces/, including those
- * of namespaces the database has no record of.  Only a full wipe (reset-all)
+ * of namespaces the database has no record of.  Only a full wipe (the rebuild)
  * may call this.
  */
 export async function deleteAllNamespaceRefs(): Promise<void> {

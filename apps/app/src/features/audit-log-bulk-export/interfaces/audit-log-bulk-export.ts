@@ -30,7 +30,7 @@ export interface IAuditLogBulkExportRequestFilters {
   dateTo?: Date;
 }
 export interface IAuditLogBulkExportFilters {
-  users?: Array<Ref<IUser>>;
+  usernames?: string[]; // matched against the username recorded in each audit log
   actions?: SupportedActionType[];
   dateFrom?: Date;
   dateTo?: Date;
@@ -42,9 +42,8 @@ export interface IAuditLogBulkExportJob {
   filterHash: string; // hash string generated from the filter set to detect duplicate export jobs
   format: AuditLogBulkExportFormat; // export file format (currently only 'json' is supported)
   status: AuditLogBulkExportJobStatus; // current status of the export job
-  lastExportedId?: string; // ID of the last exported audit log record
+  lease?: { token: string; expiresAt: Date } | null; // held by the run that is processing the job
   completedAt?: Date | null; // the date when the job was completed
-  restartFlag: boolean; // flag indicating whether this job is a restarted one
   totalExportedCount?: number; // total number of exported audit log entries
   createdAt?: Date;
   updatedAt?: Date;

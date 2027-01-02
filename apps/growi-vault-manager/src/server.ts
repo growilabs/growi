@@ -2,7 +2,6 @@ import type { PlatformApplication } from '@tsed/common';
 import { Configuration, Inject } from '@tsed/di';
 import express from 'express';
 import '@tsed/swagger';
-import '@tsed/terminus';
 
 import '@tsed/platform-express';
 
@@ -38,9 +37,6 @@ const PORT = Number(process.env.PORT || 3001);
       specVersion: '3.0.1',
     },
   ],
-  terminus: {
-    signals: ['SIGINT', 'SIGTERM'],
-  },
 })
 export class Server {
   @Inject()

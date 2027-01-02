@@ -30,8 +30,7 @@ const User = mongoose.model<IUser>('User', userSchema);
 vi.mock('./audit-log-bulk-export-job-cron', () => {
   return {
     auditLogBulkExportJobCronService: {
-      cleanUpExportJobResources: vi.fn(() => Promise.resolve()),
-      notifyExportResultAndCleanUp: vi.fn(() => Promise.resolve()),
+      expireJob: vi.fn(() => Promise.resolve()),
     },
   };
 });
@@ -83,7 +82,6 @@ describe('AuditLogBulkExportJobCleanUpCronService', () => {
             filterHash: 'hash1',
             format: AuditLogBulkExportFormat.json,
             status: AuditLogBulkExportJobStatus.exporting,
-            restartFlag: false,
             createdAt: new Date(Date.now()),
           },
           {
@@ -93,7 +91,6 @@ describe('AuditLogBulkExportJobCleanUpCronService', () => {
             filterHash: 'hash2',
             format: AuditLogBulkExportFormat.json,
             status: AuditLogBulkExportJobStatus.exporting,
-            restartFlag: false,
             createdAt: new Date(Date.now() - 86400 * 1000 - 1),
           },
           {
@@ -103,7 +100,6 @@ describe('AuditLogBulkExportJobCleanUpCronService', () => {
             filterHash: 'hash3',
             format: AuditLogBulkExportFormat.json,
             status: AuditLogBulkExportJobStatus.uploading,
-            restartFlag: false,
             createdAt: new Date(Date.now() - 86400 * 1000 - 2),
           },
           {
@@ -113,7 +109,6 @@ describe('AuditLogBulkExportJobCleanUpCronService', () => {
             filterHash: 'hash4',
             format: AuditLogBulkExportFormat.json,
             status: AuditLogBulkExportJobStatus.failed,
-            restartFlag: false,
           },
         ],
       });
@@ -152,7 +147,6 @@ describe('AuditLogBulkExportJobCleanUpCronService', () => {
             filterHash: 'hash1',
             format: AuditLogBulkExportFormat.json,
             status: AuditLogBulkExportJobStatus.completed,
-            restartFlag: false,
             completedAt: new Date(Date.now()),
           },
           {
@@ -162,7 +156,6 @@ describe('AuditLogBulkExportJobCleanUpCronService', () => {
             filterHash: 'hash2',
             format: AuditLogBulkExportFormat.json,
             status: AuditLogBulkExportJobStatus.completed,
-            restartFlag: false,
             completedAt: new Date(Date.now() - 86400 * 1000 - 1),
           },
           {
@@ -172,7 +165,6 @@ describe('AuditLogBulkExportJobCleanUpCronService', () => {
             filterHash: 'hash3',
             format: AuditLogBulkExportFormat.json,
             status: AuditLogBulkExportJobStatus.exporting,
-            restartFlag: false,
           },
           {
             id: jobId4.toString(),
@@ -181,7 +173,6 @@ describe('AuditLogBulkExportJobCleanUpCronService', () => {
             filterHash: 'hash4',
             format: AuditLogBulkExportFormat.json,
             status: AuditLogBulkExportJobStatus.failed,
-            restartFlag: false,
           },
         ],
       });
@@ -295,7 +286,6 @@ describe('AuditLogBulkExportJobCleanUpCronService', () => {
             filterHash: 'hash1',
             format: AuditLogBulkExportFormat.json,
             status: AuditLogBulkExportJobStatus.failed,
-            restartFlag: false,
           },
           {
             id: jobId2.toString(),
@@ -304,7 +294,6 @@ describe('AuditLogBulkExportJobCleanUpCronService', () => {
             filterHash: 'hash2',
             format: AuditLogBulkExportFormat.json,
             status: AuditLogBulkExportJobStatus.exporting,
-            restartFlag: false,
           },
           {
             id: jobId3.toString(),
@@ -313,7 +302,6 @@ describe('AuditLogBulkExportJobCleanUpCronService', () => {
             filterHash: 'hash3',
             format: AuditLogBulkExportFormat.json,
             status: AuditLogBulkExportJobStatus.failed,
-            restartFlag: false,
           },
         ],
       });

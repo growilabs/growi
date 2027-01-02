@@ -2,30 +2,28 @@
 
 ## 概要
 
-`growi-vault-reconcile` は GROWI Vault に **user-triggered targeted reconcile** を導入する spec である。`growi-vault-resilience` が確立した system-triggered correctness（自動 drift detection）が構造的に拾えない局所 drift（path change drift / grant drop drift / hard delete drift など）を、admin または一般ユーザーが UI から ACL-scoped に手動補修できる経路を提供する。
+`growi-vault-reconcile` は、GROWI Vault の手動の再同期（reconcile）の入口を持つ spec である。管理者は `/admin/vault` から、一般ユーザーはページツリーと GrowiContextualSubNavigation から、1 ページか、あるページとその配下を範囲として再同期を起動する。
 
-実装本体は `apps/app/src/features/growi-vault/server/services/reconcile/` 配下の新規 module group、新規 `vault_reconcile_log` collection、admin / user 向け API endpoint、UI 拡張（`/admin/vault` セクション + PageTree action + GrowiContextualSubNavigation button）で構成される。`apps/growi-vault-manager` 側および `packages/core` の DTO 型は **不変** ——本 spec は既存 `bulk-upsert` op を再利用し、新規 instruction op を導入しないため、vault-manager の冪等性契約と既存 sub-spec の reference 性が維持される。
+apps/app は要求を受付ゲートに通し、受け付けたら `reconcile` の指示を `vault_instructions` に書き、受け付けの記録を `vault_reconcile_log` に書いて、すぐに応答する。範囲の中のページと、範囲の中に配置先があるページの配置の反映は、vault-manager の突合が行う。突合の中身、`reconcile` の指示の形、突合の記録（`vault_reconcile_runs`）は growi-vault-page-placement が持つ。履歴は、受け付けの記録に同じ ID の突合の記録を合わせて管理者に見せる。
 
-`growi-vault-gateway`（cleanup 済み reference）の PAT 認証 / ACL 評価 / namespace 計算 interface は本 spec の依存として再利用し、`growi-vault-resilience`（完了）の `vault_instructions` outbox 経路と `VaultNamespaceMapper` を共有する。Trash 責務分離原則（apps/app trash-agnostic / vault-manager 側 `isExcludedFromVault` filter）は resilience で確立済みであり、reconcile も同原則を踏襲する。
+実装は `apps/app/src/features/growi-vault/server/services/reconcile/`（受付ゲート、起点の確認、履歴）、`models/vault-reconcile-log.ts`、`routes/vault-admin.ts` と `routes/vault-page.ts` の API、`client/` の UI からなる。
 
 ### Goals
 
-- admin / 一般ユーザーが UI から page 単位または sub-tree 単位で reconcile を起動できる経路を提供する
-- ACL 評価により、一般ユーザーは write 権を持つページのみ reconcile 対象に含める
-- 既存 `bulk-upsert` op を再利用し、`vault-manager` の冪等性契約 / at-least-once 配送保証を破壊しない
-- リソース食い潰しを防ぐため、role 別の target page 数上限 + per-user / system-wide 同時実行上限を強制し、上限超過時はユーザーへ明示的な誘導メッセージを返す
-- reconcile の起動・進捗・完了・失敗・拒否を admin UI / PageTree / audit log の 3 経路で観測可能にする
+- 管理者と一般ユーザーが、UI から 1 ページまたは配下を範囲として再同期を起動できる
+- 一般ユーザーは、自分が閲覧できるページだけを起点にでき、閲覧できないページの存在やページ数を知ることができない
+- 範囲のページ数の上限と、利用者ごと・システム全体の同時実行数の上限を受付ゲートで守り、断るときは理由と次に取れる行動を返す
+- 受け付けと突合の結果を、管理画面の履歴で確かめられる
 
 ### Non-Goals
 
-- 新規 `vault_instructions` op の追加 → 既存 `bulk-upsert` を再利用
-- `growi-vault-manager` 側の op handler / dispatcher 挙動変更
-- `growi-vault-resilience` の state machine / 自動 drift detection ロジック変更
-- `growi-vault-gateway` の PAT 認証 / ACL 評価 / namespace 計算ロジック本体の変更
-- 双方向同期 / git → MongoDB push（vault は read-only 公開面のまま）
-- マルチレプリカ writer の serialize（`growi-vault-ha` の責務）
-- 新規 admin UI 画面の独立構築（既存 `/admin/vault` を拡張する形に閉じる）
-- Reconcile 中の自動 abort / 強制停止（要件 4.2 で禁止）
+- 範囲の配置の反映そのもの（growi-vault-page-placement の要件 8.1〜8.3、8.5）
+- 定期の全件の突合と Vault の作り直し（growi-vault-page-placement の要件 6・7）
+- bootstrap の状態機械の変更（growi-vault-resilience）
+- PAT 認証、clone の配信、所属グループを引く仕組みの変更（growi-vault-gateway）
+- 双方向同期 / git → MongoDB の push
+- 複数台で動かすときの排他（`growi-vault-ha` の責務）
+- 再同期のための管理画面を独立に作ること
 
 ---
 
@@ -33,52 +31,51 @@
 
 ### This Spec Owns
 
-- `apps/app/src/features/growi-vault/server/services/reconcile/` 配下の全モジュール（orchestrator / ACL evaluator / concurrency controller / target resolver / history store / barrel + factory）
-- 新規 `vault_reconcile_log` Mongoose model および collection schema
-- `apps/app/src/features/growi-vault/server/routes/vault-admin.ts` への admin 用 reconcile endpoint 追加（`POST /vault/reconcile`、`GET /vault/reconcile-history`）
-- `apps/app/src/features/growi-vault/server/routes/vault-page.ts` 新規ファイル — 一般ユーザー用 reconcile endpoint（`POST /vault/page/reconcile`、`GET /vault/page/reconcile-status/:pageId`）
-- `apps/app/src/features/growi-vault/client/admin/VaultAdminSettings.tsx` の Reconcile セクション追加（trigger UI + history table）
-- PageTree item action / GrowiContextualSubNavigation への reconcile entry point 追加
-- `apps/app/src/interfaces/activity.ts` への `ACTION_VAULT_RECONCILE_*` 定数追加
-- `apps/app/src/server/service/config-manager/config-definition.ts` への `app:vaultReconcile*` config 追加
-- `apps/app/src/features/growi-vault/server/index.ts` への reconcile service init + 起動時 stale-running 正規化ステップの追加
-- `vault.reconcile.*` audit log イベントの emission
+- `services/reconcile/reconcile-service.ts`: 受付ゲート（判定の順序、範囲のページ数の上限、同時実行数の上限との比較、bootstrap が終わっていないときの断り、断りの理由）
+- `services/reconcile/reconcile-target.ts`: 起点のページを 1 件探すこと
+- `services/reconcile/reconcile-history-store.ts`: 受け付けの記録の書き込み、終わっていない再同期の数の読み出し、履歴の組み立て
+- `services/reconcile/index.ts`（barrel）
+- `models/vault-reconcile-log.ts`（`vault_reconcile_log` collection）
+- `routes/vault-admin.ts` の `POST /vault/reconcile` と `GET /vault/reconcile-history`、`routes/vault-page.ts` の `POST /vault/page/reconcile`、`routes/reconcile-rejection.ts`（断りの理由から HTTP status への対応）
+- `client/admin/VaultAdminSettings.tsx` の再同期の節、`client/components/ReconcileTriggerModal.tsx`、`ReconcileHistoryTable.tsx`、`PageReconcileMenuItem.tsx`、ページツリー（`use-page-item-control.tsx`）と `GrowiContextualSubNavigation.tsx` の入口
+- i18n の `growi-vault.reconcile.*`（commons.json）と `growi-vault.admin-settings.reconcile-admin.*`（admin.json）。どちらも 5 言語
+- `config-definition.ts` の `app:vaultReconcileMaxPagesPerUserRequest`、`app:vaultReconcileMaxPagesPerAdminRequest`、`app:vaultReconcileMaxConcurrentPerUser`、`app:vaultReconcileMaxConcurrentSystem`、`app:vaultReconcileHistoryRetentionDays`、`app:vaultReconcileRejectWhenBootstrapNotDone`、`app:vaultReconcileAdminBypassCapacityLimit`
+- 監査ログの `vault.reconcile.rejected`
 
 ### Out of Boundary
 
-- `apps/growi-vault-manager/` 配下の op handler および dispatcher の挙動変更
-- `packages/core/src/interfaces/vault/` の `VaultInstructionOp` 型（新規 op 追加なし）
-- `growi-vault-resilience` の state machine / drift detector / bootstrap runner の挙動変更
-- `growi-vault-gateway` の `VaultPatAuth` / `VaultNamespaceMapper`（ACL 評価ロジック本体）の変更
-- 既存 `pages` / `revisions` / `accesstokens` / `vault_sync_state` / `vault_instructions` model のスキーマ変更
-- Reconcile 中の vault-manager 側 in-flight 処理への介入
-- Hard delete drift / path change drift / grant drop drift の検出ロジック自体（reconcile はユーザーがそれらを発見した後の **補修経路** であり、検出機構ではない）
-- マルチレプリカ writer 単一化の物理保証
-- PAT 認証 / git smart HTTP gateway / read-only 公開面（既存 gateway の責務範囲）
+- 範囲の突合（範囲の中のページと、範囲の中に配置先があるページを、利用者の権限によらず反映すること。取り除きを含む）と、範囲のページ数が `maxPages` を超えたときの `limit-exceeded` → growi-vault-page-placement（要件 8.1〜8.3、8.5、design.md の ReconcileRunner）
+- `reconcile` の指示の形（`runId`、範囲の種類、`maxPages`）と突合の記録（`vault_reconcile_runs`）の形 → growi-vault-page-placement
+- 同時に動いている再同期を何で数えるか → growi-vault-page-placement の research.md の Decision P15
+- 一般ユーザーの起点の確認の決め方と、一般ユーザーにページ数を返さないこと → growi-vault-page-placement の要件 8.6 と research.md の Decision P14
+- 指示の書き込みと、その 1 回のやり直し（`writeInstruction`）→ growi-vault-page-placement の design.md の InstructionWriter
+- 作り直しが前の再同期を置き換えること → growi-vault-page-placement の要件 7.1 と design.md の InstructionProcessor
+- bootstrap の状態機械 → growi-vault-resilience
+- PAT 認証、clone の配信、所属グループを引く仕組み（`reader-identity.ts` の `resolveGroupIds`）→ growi-vault-gateway
+- 既存の `pages` / `vault_sync_state` / `vault_instructions` の形の変更
 
 ### Allowed Dependencies
 
-- 既存 `Page` Mongoose model（read-only、`pageModel.find(query).cursor()` で stream）
-- 既存 `Revision` Mongoose model（read-only、revisionId 解決）
-- 既存 `VaultInstruction` model（write のみ、`bulk-upsert` op のみ発行）
-- 既存 `VaultNamespaceMapper`（read-only、`computePageNamespaces(page)` で grant → namespace 計算）
-- growi-vault-gateway の `RenameGate`（`admitMany` のみ。走っている改名の範囲の判定と保留の記録。中身は `growi-vault-gateway/design.md` の §RenameGate）
-- 既存 `growi-vault-resilience` の `VaultResilienceLayer.getStatus()`（read-only、`bootstrap.state` 取得）
-- 既存 `loginRequiredFactory(crowi)` / `adminRequiredFactory(crowi)` middleware
-- 既存 `IPageGrantService` および page-grant 評価 utility（ACL 評価の真実源）
-- 既存 `createActivity` audit log API
-- 既存 `configManager.getConfig(...)` 設定読み出し
-- 既存 `apiv3Get` / `apiv3Post` SWR pattern
-- React + reactstrap（admin UI セクション拡張、Modal、Alert）
+- `Page` モデル（読み取りのみ。起点のページの `findOne` と `generateGrantCondition`）
+- `resolveGroupIds(userId)`（`reader-identity.ts`。一般ユーザーの起点の確認で所属グループを引く）
+- `writeInstruction`（`vault-instruction-writer.ts`。`reconcile` の指示を書く）
+- `VaultInstruction` モデルの `findPendingRunIds`（読み取りのみ。処理待ちの `reconcile` の指示の runId）
+- `VaultReconcileRun` モデル（読み取りのみ。vault-manager が書く `vault_reconcile_runs`）
+- bootstrapper の `getResilienceStatus()`（読み取りのみ。`bootstrap.state`）
+- `loginRequiredFactory(crowi)` / `adminRequiredFactory(crowi)`
+- `createActivity`（監査ログ）
+- `configManager.getConfig(...)`
+- `apiv3Get` / `apiv3Post` と SWR、React + reactstrap
 
 ### Revalidation Triggers
 
-- 新規 `vault_reconcile_log` collection を追加 → 既存 spec / vault-manager への影響なし（read-only な参照もしない）
-- 起動時 migration ステップ（`status === 'running'` の正規化）を `features/growi-vault/server/index.ts` に追加 → 既存 resilience の migration block と並列、依存方向は resilience init → reconcile init で固定
-- 新規 env var `VAULT_RECONCILE_*` 追加 → consumer は reconcile service 内部のみ
-- `VaultInstructionOp` 型の不変 → 下流の vault-manager / gateway への再検証は不要
-- 一般ユーザー endpoint の追加 → 既存 GROWI 認証 middleware で保護される範囲内、外部公開 surface は変わらない
-- growi-vault-gateway の RenameGate の判定（「走っている改名」「改名の範囲」）や `admitMany` の約束が変わる → reconcile が書かずに済ませるページが変わる（§ReconcileOrchestrator の「改名の範囲にあるページ」）
+- growi-vault-page-placement が `reconcile` の指示の形（`runId`、範囲の種類 `page` / `subtree`、`maxPages` に役割ごとの上限を渡すこと）を変えたとき → 受付ゲートが書く指示と、範囲の種類の対応（`page` → `page`、`sub-tree` → `subtree`）を確かめる
+- growi-vault-page-placement が突合の記録の状態（`running` / `done` / `failed`）、失敗の理由（`limit-exceeded` / `rebuild-required` / `error`）、`runId` を記録の ID に使うことを変えたとき → `countUnfinished` の数え方と履歴の表示を確かめる
+- growi-vault-page-placement が、範囲のページ数が `maxPages` を超えたときの vault-manager の扱い（`limit-exceeded` の失敗）を変えたとき → 受付ゲートの上限判定と、断りの文言の案内を確かめる
+- growi-vault-page-placement の要件 8.6（一般ユーザーに読めないページの存在や数を返さない。ページ数の上限で受け付けたか断ったかの違いは除く）が変わったとき → 範囲のページ数の上限の判定（読めない配下も数える）と、一般ユーザーへの応答に `descendantCount` を含めないことを確かめる
+- growi-vault-page-placement の research.md の Decision P14 の起点の確認の規則（閲覧権で探す、「リンクを知っている人だけ」を除く、空のページを含む）が変わったとき → `reconcile-target.ts` の条件を合わせる
+- growi-vault-page-placement の作り直しの優先（作り直しの指示がそれより前の再同期を失敗にする）が変わったとき → 要件 4.2 の指し先と、履歴の失敗の表示を確かめる
+- GROWI 本体の `generateGrantCondition` の引数の意味や `pages.descendantCount` の意味が変わったとき → 起点の確認と範囲のページ数の上限を確かめる
 
 ---
 
@@ -88,105 +85,93 @@
 
 | 既存資産 | 役割 | 本 spec での扱い |
 |----------|------|------------------|
-| `VaultNamespaceMapper`（gateway） | grant → namespace 配列を返す純関数 | **read-only で再利用**、変更なし |
-| `vault_instructions` outbox（gateway / resilience） | apps/app → vault-manager の命令キュー | write 元として再利用（`bulk-upsert` op のみ発行） |
-| `VaultResilienceLayer`（resilience） | bootstrap state machine + drift detector + auto retry | **read-only で参照**、reconcile は `getStatus().bootstrap.state` を読む |
-| `VaultBootstrapper` facade（resilience の delegation） | bootstrap 開始 / 状態取得の公開 interface | 不変、reconcile は facade を経由せず直接 resilience layer を参照する場合も既存 import 経路を尊重 |
-| `Page` model + `pageModel.find().cursor()` | MongoDB の page collection への read access | resilience の bootstrap-runner / drift-detector と同 pattern で stream |
-| `loginRequiredFactory` / `adminRequiredFactory` | 既存 web セッション認証 middleware | reconcile endpoint の保護に再利用 |
-| `IPageGrantService` / page-grant 評価 | Page ACL 評価の真実源 | ACL filter のために再利用 |
-| `VaultAdminSettings.tsx` | 既存 8 セクションの admin UI（resilience までで 8 セクション） | **1 セクション追加** (Reconcile Section: trigger + history) |
-| PageTree `usePageItemControl` hook | bookmark / rename / delete 等の item action 集約 | reconcile action を追加 |
-| GrowiContextualSubNavigation `PageControls` | sub-navigation の dropdown action 集約 | reconcile button を追加 |
+| `vault_instructions` と `writeInstruction`（growi-vault-page-placement） | apps/app から vault-manager への指示の列 | 受け付けた再同期の `reconcile` の指示を書く |
+| `vault_reconcile_runs`（growi-vault-page-placement の vault-manager が書く） | 突合の記録 | 読むだけ。同時実行数の数え方と履歴に使う |
+| bootstrapper（growi-vault-resilience） | bootstrap の状態 | `getResilienceStatus().bootstrap.state` を読むだけ |
+| `Page.generateGrantCondition` | ページの閲覧の条件 | 一般ユーザーの起点の確認に使う |
+| `resolveGroupIds`（`reader-identity.ts`） | 内部・外部の所属グループを引く | 一般ユーザーの起点の確認に使う |
+| `loginRequiredFactory` / `adminRequiredFactory` | web セッション認証 | API の保護に使う |
+| `VaultAdminSettings.tsx` | Vault の管理画面 | 再同期の節を持つ |
+| ページツリーの `usePageItemControl`、`GrowiContextualSubNavigation` | ページの操作のメニュー | 再同期の入口を持つ |
 
 ### Architecture Pattern & Boundary Map
 
-採用パターン: **target-bounded sweep + accept/reject gate**。reconcile orchestrator は resilience の drift detector と同じ「cursor stream + namespace 計算 + chunk flush」pattern を target-bounded な query で実行する。受付時に accept/reject ゲート（ACL filter / role 別 page 数上限 / concurrency slot / bootstrap state check）を直列に通過させ、accept した request のみ async に処理を開始する。
+採用パターン: **受付ゲートで判定し、指示を書いて応答する**。apps/app は再同期の作業を持たず、判定と指示の書き込みと記録だけを行う。範囲の突合は vault-manager が指示を処理するときに行う。
 
 ```mermaid
 graph TB
-    subgraph Trigger [トリガー源]
+    subgraph Trigger [起動の入口]
         AdminUI[admin UI reconcile section]
         PageTreeBtn[PageTree item action]
-        SubNavBtn[GrowiContextualSubNavigation button]
+        SubNavBtn[GrowiContextualSubNavigation menu]
     end
 
     subgraph Routes [apps app routes]
         AdminRoute[admin POST reconcile]
-        UserRoute[user POST reconcile]
-        HistoryRoute[admin GET history]
-        StatusRoute[user GET status]
+        UserRoute[user POST page reconcile]
+        HistoryRoute[admin GET reconcile history]
     end
 
-    subgraph Reconcile [services reconcile module group]
+    subgraph Reconcile [services reconcile]
         Service[VaultReconcileService]
-        TargetResolver[TargetResolver]
-        AclEval[AclEvaluator]
-        Concurrency[ConcurrencyController]
-        Orchestrator[ReconcileOrchestrator]
+        Target[ReconcileTargetFinder]
         HistoryStore[HistoryStore]
     end
 
-    subgraph Existing [既存資産 不変]
-        Mapper[VaultNamespaceMapper]
-        ResStatus[VaultResilienceLayer getStatus]
-        PageGrant[IPageGrantService]
-        Audit[createActivity audit log]
+    subgraph Shared [他の spec の部品]
+        Writer[writeInstruction]
+        Groups[resolveGroupIds]
+        ResStatus[bootstrapper getResilienceStatus]
+        Audit[createActivity]
     end
 
     subgraph Mongo [MongoDB]
-        Pages[(pages read only)]
+        Pages[(pages)]
         Instr[(vault_instructions)]
         ReconcileLog[(vault_reconcile_log)]
+        Runs[(vault_reconcile_runs)]
     end
+
+    Manager[vault-manager ReconcileRunner]
 
     AdminUI --> AdminRoute
     AdminUI --> HistoryRoute
     PageTreeBtn --> UserRoute
-    PageTreeBtn --> StatusRoute
     SubNavBtn --> UserRoute
     AdminRoute --> Service
     UserRoute --> Service
     HistoryRoute --> Service
-    StatusRoute --> Service
-    Service --> TargetResolver
-    Service --> AclEval
-    Service --> Concurrency
-    Service --> Orchestrator
-    Service --> HistoryStore
-    TargetResolver --> Pages
-    AclEval --> PageGrant
     Service --> ResStatus
-    Orchestrator --> Pages
-    Orchestrator --> Mapper
-    Orchestrator --> Instr
-    Orchestrator --> Audit
-    HistoryStore --> ReconcileLog
+    Service --> Target
+    Target --> Groups
+    Target --> Pages
+    Service --> HistoryStore
+    Service --> Writer
     Service --> Audit
+    Writer --> Instr
+    HistoryStore --> ReconcileLog
+    HistoryStore --> Runs
+    HistoryStore --> Instr
+    Instr --> Manager
+    Manager --> Runs
 ```
 
 **Architecture Integration**:
-- Selected pattern: **gate-then-execute**（accept/reject の同期判定 → accept した request を async orchestrator が処理）。これにより API は即時応答（要件 1.3）し、long-running な page traversal を background で行える。
-- **Accept gate は cheap な single-document read のみで構成する**: target page を `findOne({ path: targetPath })` で取得し `descendantCount` を読むことで上限判定する（要件 6.2）。`countDocuments` 等の全 scan 系 query は accept gate で発行しない。これにより accept gate p99 ≤ 200ms（要件 6.10）を index-only seek だけで満たせる。
-- **手動 reconcile は局所補修用途に閉じる**: 1 reconcile あたり default 1000 ページ上限、system-wide 同時実行 default 3。大規模 sweep が必要な場合は resilience 経路（`VAULT_BOOTSTRAP_ON_START=force`）に誘導する。
-- **Defense in depth — orchestrator 側ハードキャップ**: `descendantCount` は eventually consistent なので、orchestrator の cursor に `limit(maxPages + 1)` を付け、+1 件目を見たら `limit-exceeded` で失敗させる（要件 6.11）。受付ゲートの見積もり違いによる暴走を有界化する。
-- Domain/feature boundaries: reconcile service は admin / user の差を request meta で受け取り、内部 logic は role に応じた env var で上限を切り替える。Endpoint 自体は admin / user で分離し、middleware で保護する。
-- Existing patterns preserved: factory + DI（`createXxx`）、`createActivity?.({...})` audit pattern、`configManager.getConfig(...)` 設定読み出し、`vault_instructions` outbox への write、cursor-based stream（`.lean()` 指定で memory 削減）、namespace バッファ + chunk flush。
-- New components rationale: reconcile orchestrator / ACL evaluator / concurrency controller / target resolver / history store は responsibility-based 分解（coding-style.md の「責務ベース module 分解」）に従う。各々 200 行以内、test 容易、parallel 実装可能。
-- Steering compliance: feature-based 構成（`features/growi-vault/`）に閉じる、@growi/core への変更なし、Biome 配下の新規ファイルのみ、changeset 不要（apps/app 内部）。
+- 受付ゲートは同期で判定し、受け付けたら reconcileId を返す（要件 1.3）。範囲のページ数は起点のページの `descendantCount` で判定し、`countDocuments` のような全件を数える query を使わない（要件 6.2）。
+- reconcileId は受け付けの記録の ID であり、`reconcile` の指示の `runId` でもある。履歴と同時実行数の数え方は、この ID で受け付けの記録と突合の記録と処理待ちの指示を結ぶ。
+- 同時実行数は DB から数えるので、apps/app を再起動しても、複数台で動かしても数え方が変わらない（growi-vault-page-placement の Decision P15）。
+- 既存のパターン（factory と依存の注入、`configManager.getConfig`、apiv3 のエラー形式、SWR）に従う。
 
 ### Technology Stack
 
 | Layer | Choice / Version | Role in Feature | Notes |
 |-------|------------------|-----------------|-------|
-| Backend / Services | Node.js 22.x（既存）/ TypeScript | reconcile service モジュール群 | 新規依存なし |
-| Data / Storage | MongoDB（既存 mongoose 6.13.x） | 新規 `vault_reconcile_log` collection、既存 `vault_instructions` write、`pages` read | 新規 collection 1 件のみ |
-| Frontend | React 18 + reactstrap（既存） | `VaultAdminSettings.tsx` セクション拡張、新規 modal / table コンポーネント、PageTree / SubNav の menu item | 新規依存なし |
-| Config | `configManager`（既存） | `VAULT_RECONCILE_*` env var 追加 | `defineConfig` パターン踏襲 |
-| Messaging | `vault_instructions` outbox（既存） | reconcile 補修 instruction の発行先 | 既存 `bulk-upsert` op のみ使用 |
-| i18n | 既存 next-i18next（既存） | reject reason → user-facing message の解決 | 新規 message key 追加（`growi-vault.reconcile.*`） |
-
-新規外部依存ゼロ。全て既存パターンの拡張で実装可能。
+| Backend / Services | Node.js / TypeScript（既存） | 受付ゲート、起点の確認、履歴 | 新規依存なし |
+| Data / Storage | MongoDB（既存 mongoose） | `vault_reconcile_log` の読み書き、`vault_reconcile_runs` と `vault_instructions` の読み取り、`pages` の読み取り | |
+| Frontend | React + reactstrap（既存） | 管理画面の節、起動のモーダル、履歴の表、メニューの項目 | |
+| Config | `configManager`（既存） | `app:vaultReconcile*` | `defineConfig` のパターン |
+| Messaging | `vault_instructions`（既存） | `reconcile` の指示の書き込み | 指示の形は growi-vault-page-placement |
+| i18n | next-i18next（既存） | 断りの理由ごとの文言 | `growi-vault.reconcile.*` |
 
 ---
 
@@ -195,92 +180,75 @@ graph TB
 ### Directory Structure
 
 ```
-apps/app/src/features/growi-vault/server/
-├── services/
-│   └── reconcile/                          # 新規 module group
-│       ├── index.ts                        # 公開 API: createVaultReconcileService + 型
-│       ├── reconcile-service.ts            # Orchestrator: gate + 受付 + 非同期処理 dispatch
-│       ├── reconcile-target-resolver.ts    # target spec → pageModel.find query 生成（純関数）
-│       ├── reconcile-acl-evaluator.ts      # user + page list → 編集権がある page list（adapter）
-│       ├── reconcile-concurrency-controller.ts # in-memory per-user + system-wide slot 管理
-│       ├── reconcile-orchestrator.ts       # async: cursor stream + namespace 計算 + bulk-upsert 発行
-│       ├── reconcile-history-store.ts      # vault_reconcile_log の CRUD wrapper
-│       └── __tests__/                      # *.spec.ts 群（テスト共置）
-│           ├── reconcile-service.spec.ts
-│           ├── reconcile-target-resolver.spec.ts
-│           ├── reconcile-acl-evaluator.spec.ts
-│           ├── reconcile-concurrency-controller.spec.ts
-│           ├── reconcile-orchestrator.spec.ts
-│           ├── reconcile-history-store.spec.ts
-│           └── reconcile-flow.integ.ts     # 実 MongoDB を含む end-to-end
-├── models/
-│   └── vault-reconcile-log.ts              # 新規 Mongoose model + schema
-└── routes/
-    ├── vault-admin.ts                      # 修正: admin endpoint 追加
-    └── vault-page.ts                       # 新規: 一般ユーザー endpoint
-
-apps/app/src/features/growi-vault/client/
-├── admin/
-│   └── VaultAdminSettings.tsx              # 修正: Reconcile セクション追加
-└── components/                              # 新規ディレクトリ（または既存 components/ に追加）
-    ├── ReconcileTriggerModal.tsx           # target 選択 + confirm modal
-    ├── ReconcileHistoryTable.tsx           # admin 用 history 表示
-    └── PageReconcileMenuItem.tsx           # PageTree item action 内で使う
+apps/app/src/features/growi-vault/
+├── server/
+│   ├── services/reconcile/
+│   │   ├── index.ts                      # barrel: createVaultReconcileService, createHistoryStore, createReconcileTargetFinder と型
+│   │   ├── reconcile-service.ts          # 受付ゲート
+│   │   ├── reconcile-target.ts           # 起点のページを 1 件探す
+│   │   ├── reconcile-history-store.ts    # 受け付けの記録、終わっていない数、履歴
+│   │   └── __tests__/
+│   │       └── reconcile-flow.exclusive.integ.ts
+│   ├── models/
+│   │   └── vault-reconcile-log.ts        # 受け付けの記録
+│   └── routes/
+│       ├── vault-admin.ts                # POST /vault/reconcile、GET /vault/reconcile-history
+│       ├── vault-page.ts                 # POST /vault/page/reconcile
+│       ├── reconcile-rejection.ts        # 断りの理由 → HTTP status
+│       └── __tests__/
+│           ├── vault-admin-reconcile.spec.ts
+│           └── vault-page-reconcile.spec.ts
+└── client/
+    ├── admin/VaultAdminSettings.tsx      # 再同期の節
+    └── components/
+        ├── ReconcileTriggerModal.tsx     # 範囲の種類とパスを選んで送る
+        ├── ReconcileHistoryTable.tsx     # 管理者用の履歴の表
+        └── PageReconcileMenuItem.tsx     # メニューの項目
 ```
-
-> 各サブモジュールは単一責任を持ち、1 ファイル < 300 行に収める。`reconcile-service.ts` は唯一の I/O orchestrator として target resolver / ACL evaluator / concurrency controller / orchestrator / history store を組み立てる factory + facade。`reconcile-orchestrator.ts` のみが async で長時間動作する。
 
 ### Modified Files
 
-- `apps/app/src/features/growi-vault/server/index.ts` — reconcile service の init を resilience init の後に追加。起動時 migration ステップとして `vault_reconcile_log.status === 'running'` を `failed` に正規化する処理を追加。graceful shutdown で reconcile service の `stop()` を呼ぶ。
-- `apps/app/src/features/growi-vault/server/routes/vault-admin.ts` — `POST /vault/reconcile`（任意 target、admin auth）と `GET /vault/reconcile-history`（history list）を追加。
-- `apps/app/src/features/growi-vault/client/admin/VaultAdminSettings.tsx` — Reconcile section を追加（trigger UI + history table）。SWR で `/vault/reconcile-history` を読み 5s 周期 refresh。
-- `apps/app/src/interfaces/activity.ts` — `ACTION_VAULT_RECONCILE_STARTED` / `_COMPLETED` / `_FAILED` / `_REJECTED` / `_PARTIAL_ACL_FILTERED` の 5 定数を追加。
-- `apps/app/src/server/service/config-manager/config-definition.ts` — `app:vaultReconcileMaxPagesPerUserRequest` / `_MaxPagesPerAdminRequest` / `_MaxConcurrentPerUser` / `_MaxConcurrentSystem` / `_ChunkSize` / `_HistoryRetentionDays` / `_RejectWhenBootstrapNotDone` / `_AdminBypassCapacityLimit` の 8 keys を追加。
-- `apps/app/src/client/components/Sidebar/PageTreeItem/use-page-item-control.tsx` — reconcile action（callback + menu item rendering）を追加。
-- `apps/app/src/client/components/Navbar/GrowiContextualSubNavigation.tsx`（または `PageControls.tsx` 配下） — reconcile button を sub-navigation に追加。
-
-> @growi/vault-manager / packages/core への変更なし。`@growi/core/interfaces/vault` の DTO 型は不変（新規 op 追加なし）。
+- `apps/app/src/features/growi-vault/server/index.ts` — bootstrapper の初期化のあとに `createVaultReconcileService` を組み立て、終了時に `stop()` を呼ぶ。
+- `apps/app/src/client/components/Sidebar/PageTreeItem/use-page-item-control.tsx` — メニューに `PageReconcileMenuItem` を足し、`ReconcileTriggerModal`（`/vault/page/reconcile`）をメニューの外に置く。
+- `apps/app/src/client/components/Navbar/GrowiContextualSubNavigation.tsx` — 同じく入口とモーダルを置く。
+- `apps/app/src/interfaces/activity.ts` — `ACTION_VAULT_RECONCILE_REJECTED`。
+- `apps/app/src/server/service/config-manager/config-definition.ts` — `app:vaultReconcile*` の 7 つの設定。
+- `apps/app/public/static/locales/*/commons.json` — `growi-vault.reconcile.*`（起動のモーダルと断りの文言）。
+- `apps/app/public/static/locales/*/admin.json` — `growi-vault.admin-settings.reconcile-admin.*`（管理画面の節の見出しと説明）。
 
 ---
 
 ## System Flows
 
-### Reconcile 受付 → accept/reject 判定 → async 処理
-
-**Key Decisions**:
-- 受付ゲートは **同期 cheap path** で実行し、target page 1 件の `findOne` のみ追加 DB I/O とする（要件 6.2 / 6.10）。accept/reject を即時に返す（要件 1.3）。
-- ACL filter は受付時点で確定し、実行中の ACL 変更は無視する（要件 2.5）。
-- ACL filter で 0 件 = no-op の判定は orchestrator 側に委ねる（cursor stream で 0 件処理 → `completed` で `processedCount: 0`）。受付ゲートでは `eligibleQuery` の build までしか行わない。
-- 受付ゲート上限判定は target page の `descendantCount`（raw value、pages collection の field）を読み、`plannedPageCount = (targetType === 'page') ? 1 : 1 + descendantCount` を計算して role 別上限（default 1000）と比較する。`descendantCount` は eventually consistent のため、**orchestrator 側で `cursor.limit(plannedPageCount + 1)` のハードキャップ**を併設し、+1 件目を見たら `limit-exceeded` で停止する（要件 6.11）。
-- `partial-acl-filtered` audit は accept 時ではなく orchestrator 完了時に emit する（accept 時に countDocuments を発行しないため、ACL filter 後の正確な処理対象件数は accept 時点では確定しない）。`processedCount < plannedPageCount` かつ非 admin なら ACL filter で差分が出たと判定する（trash 配下の空 namespace page 等も差分に含まれる ambiguous な heuristic である点は accepted trade-off）。
-- Concurrency slot は accept 時に acquire、orchestrator の `finally` で release。プロセス再起動時の orphan slot は起動 migration で正規化（後述）。
-- bootstrapState check は default で reject、`VAULT_RECONCILE_REJECT_WHEN_BOOTSTRAP_NOT_DONE=false` で override 可能（要件 4.4）。
-
-### 起動時 stale-running 正規化
+### 受付ゲート
 
 ```mermaid
 flowchart TB
-    Start[apps app 起動] --> ResMigration[resilience migration step<br/>vault_sync_state 7 state 化等]
-    ResMigration --> ReconcileMigration[reconcile migration step]
-    ReconcileMigration --> ReconcileNormalize[vault_reconcile_log<br/>status running を failed に正規化<br/>lastError process restarted]
-    ReconcileNormalize --> ResInit[resilience layer init]
-    ResInit --> ReconcileInit[reconcile service init<br/>in memory concurrency reset]
-    ReconcileInit --> RoutesReady[routes ready]
+    Req[POST reconcile] --> Shape{targetType と targetPath の形}
+    Shape -- 不正 --> R400[invalid-target 400]
+    Shape -- 正しい --> Boot{RejectWhenBootstrapNotDone かつ bootstrap が done でない}
+    Boot -- はい --> R409[bootstrap-not-done 409]
+    Boot -- いいえ --> Target{起点のページが見つかる}
+    Target -- いいえ --> R400
+    Target -- はい --> Count{1 + descendantCount が役割の上限を超える}
+    Count -- はい --> R422[page-count-exceeds 422 と受け付けの記録と監査]
+    Count -- いいえ --> Conc{終わっていない数が上限以上}
+    Conc -- はい --> R429[concurrency-limit 429 と受け付けの記録と監査]
+    Conc -- いいえ --> Write{reconcile の指示を書けた}
+    Write -- いいえ --> R503[instruction-write-failed 503 と監査]
+    Write -- はい --> Rec[受け付けの記録を書く]
+    Rec --> A202[202 と reconcileId]
 ```
 
 **Key Decisions**:
-- in-memory concurrency counter はプロセス起動時に 0 から始まる。停止前に `running` だった reconcile log は migration で `failed` 正規化される（resilience の `running + null instanceId` 正規化と同 pattern）。
-- migration の順序は `resilience migration → reconcile migration → resilience init → reconcile init` で固定し、依存方向を守る。
+- 判定は上の順で行い、最初に当たった断りを返す。
+- `invalid-target` と `bootstrap-not-done` は、受け付けの記録も監査ログも残さない（要件 2.7）。範囲のページ数と同時実行数の断りは、断りの理由を持つ受け付けの記録と監査ログを残す。指示の書き込みの失敗は、監査ログだけを残す。
+- 指示を書いてから受け付けの記録を書く。指示を書けなかった要求が、履歴に受け付けとして残らないようにするため。
+- 同時実行数は、受け付けの時点で数えてから指示と記録を書くので、同じ利用者の要求が並行して届くと、両方が上限の確認を通りうる（ゆるい上限。growi-vault-page-placement の research.md の「P15 の補足」）。
 
-### Reconcile orchestrator の内部処理
+### 受け付けたあと
 
-**Key Decisions**:
-- cursor stream pattern は resilience の bootstrap-runner / drift-detector と同 pattern（page-by-page、namespace バッファ、chunk flush）。
-- chunk size は `VAULT_RECONCILE_CHUNK_SIZE`（default 100）で env 制御。
-- trash 判定は行わない（apps/app trash-agnostic、vault-manager 側 `isExcludedFromVault` filter に委譲）。
-- namespace ごとのまとめ書きを挿入する直前に、growi-vault-gateway の RenameGate に通し、走っている改名の範囲にあるページは書かない。書く namespace は RenameGate が読んだ権限で決める（要件 3.7、3.8、3.9。§ReconcileOrchestrator の「改名の範囲にあるページ」）。
-- 失敗時は orchestrator が catch し、`vault_reconcile_log.lastError` に記録、audit log に `failed` event を emit、concurrency slot を release。orchestrator は他の reconcile を巻き込まずに自身のみ失敗する。
+受け付けた再同期の突合は vault-manager が行う（growi-vault-page-placement の design.md の「突合と作り直し」と ReconcileRunner）。apps/app の側で動く処理は無く、履歴は表示のたびに突合の記録を読む。
 
 ---
 
@@ -288,56 +256,49 @@ flowchart TB
 
 | Requirement | Summary | Components | Interfaces | Flows |
 |-------------|---------|------------|------------|-------|
-| 1.1 | 管理者: `/admin/vault` から target を指定して reconcile 起動 | VaultAdminSettings, ReconcileTriggerModal, ReconcileService, POST `/vault/reconcile` | API + Service | 受付フロー |
-| 1.2 | 一般ユーザー: PageTree / SubNav から reconcile 起動 | PageReconcileMenuItem, ReconcileTriggerModal, ReconcileService, POST `/vault/page/reconcile` | API + Service | 同上 |
-| 1.3 | reconcile ID 即時発行 + 同期完了を待たない | ReconcileService（accept 時に reconcileId 返却）, ReconcileOrchestrator（async 開始） | Service contract | 同上 |
-| 1.4 | target は page / sub-tree の 2 種類のみ | TargetResolver | 純関数 contract | (内部 logic) |
-| 1.5 | 無効 target → HTTP 400 | TargetResolver + ReconcileService | error envelope | 同上 |
-| 2.1 | 既存 web セッション認証要求 | route middleware (loginRequiredFactory) | middleware chain | — |
-| 2.2 | admin → 制約なし全ページ対象 | AclEvaluator（admin path） | Service contract | 同上 |
-| 2.3 | 一般ユーザー → write 権を持つページのみ | AclEvaluator（page-grant 評価） | Service contract | 同上 |
-| 2.4 | 未認可ページは silent に除外 | AclEvaluator | Service contract | 同上 |
-| 2.5 | ACL 評価は受付時点で確定 | AclEvaluator | timing contract | 同上 |
-| 2.6 | ACL 全除外 → no-op completed | ReconcileService（accept-as-noop） | Service contract | 同上 |
-| 3.1 | 対象ページ MongoDB から走査 + namespace 解決 | ReconcileOrchestrator（cursor stream） | (内部) | orchestrator フロー |
-| 3.2 | 既存 `bulk-upsert` op で `vault_instructions` 発行 | ReconcileOrchestrator | event contract | 同上 |
-| 3.3 | 新規 op 追加なし | (設計判断: VaultInstructionOp 不変) | — | — |
-| 3.4 | vault-manager op handler 不変 | (Out of Boundary 明示) | — | — |
-| 3.5 | 冪等性 / at-least-once 維持 | (設計判断、依存) | — | — |
-| 3.6 | trash 判定は vault-manager 側 filter に委譲 | ReconcileOrchestrator（trash-agnostic） | (内部) | orchestrator フロー |
-| 3.7 | 走っている改名の範囲にあるページは書かず、改名の終了時の反映に任せる | ReconcileOrchestrator, RenameGate（growi-vault-gateway） | `admitMany` | orchestrator フロー |
-| 3.8 | 保留したページも処理件数に数える | ReconcileOrchestrator | (内部) | orchestrator フロー |
-| 3.9 | 書く namespace は RenameGate がパスと一緒に読んだ権限で決める | ReconcileOrchestrator, RenameGate（growi-vault-gateway） | `admitMany` | orchestrator フロー |
-| 4.1 | drift detector と並行発行 → 最終状態一意収束 | (vault-manager 冪等性に依存) | — | — |
-| 4.2 | reconcile の自動 abort なし | ReconcileService / Orchestrator | lifecycle contract | — |
-| 4.3 | resilience の bootstrapState 遷移に介入しない | (Out of Boundary 明示) | — | — |
-| 4.4 | bootstrapState != done で default reject | ReconcileService（getStatus 参照） + 設定 `VAULT_RECONCILE_REJECT_WHEN_BOOTSTRAP_NOT_DONE` | Service contract | 受付フロー |
-| 4.5 | 並行発行で破壊しない | (vault-manager 冪等性に依存) | — | — |
-| 5.1 | 履歴永続化（reconcileId / 起動時刻 / user / target / processed / status / 完了時刻 / lastError） | HistoryStore + `vault_reconcile_log` schema | data model | — |
-| 5.2 | admin UI に history section | VaultAdminSettings + ReconcileHistoryTable + GET `/vault/reconcile-history` | API + UI | — |
-| 5.3 | admin UI に trigger UI | VaultAdminSettings + ReconcileTriggerModal | UI | — |
-| 5.4 | `vault.reconcile.*` audit event 記録 | ReconcileService + ReconcileOrchestrator + activity.ts 定数 | audit log contract | — |
-| 5.5 | 失敗時 lastError + WARN log + audit log | ReconcileOrchestrator + HistoryStore | error path | orchestrator フロー |
-| 5.6 | history は admin のみに閲覧許可 | route auth (adminRequiredFactory) | middleware | — |
-| 6.1 | role 別 max pages per request（default 一般 1000 / 管理 1000） | ReconcileService + config | config + Service contract | 受付フロー |
-| 6.2 | accept gate は `descendantCount` のみで判定、countDocuments 不発行 | ReconcileService（target findOne） | Service contract | 同上 |
-| 6.3 | 一般ユーザー上限超過 → 範囲を絞る / admin 依頼の誘導 | ReconcileService（reject reason） + i18n | error envelope | 同上 |
-| 6.4 | 管理者上限超過 → 範囲を絞る / force re-bootstrap の誘導 | 同上 | 同上 | 同上 |
-| 6.5 | 自動分割なし | ReconcileService | Service contract | — |
-| 6.6 | per-user 同時実行数上限（default 1） | ConcurrencyController | in-memory slot | 同上 |
-| 6.7 | system-wide 同時実行数上限（default 3） | ConcurrencyController | 同上 | 同上 |
-| 6.8 | 同時上限超過 → 進行中完了後再試行 案内 | ReconcileService（reject reason） + i18n | error envelope | 同上 |
-| 6.9 | 拒否を `vault.reconcile.rejected` audit event 記録 | ReconcileService + activity.ts | audit log contract | 同上 |
-| 6.10 | accept gate p99 ≤ 200ms / orchestrator ≤ 120s / instruction insert 件数有界 | ReconcileService + ReconcileOrchestrator + chunkSize config | non-functional target | — |
-| 6.11 | orchestrator cursor に `limit(plannedPageCount + 1)` のハードキャップ、`limit-exceeded` 失敗 | ReconcileOrchestrator | Service contract | orchestrator フロー |
-| 7.1 | vault-manager 冪等性破壊しない | (依存) | — | — |
-| 7.2 | at-least-once 配送破壊しない | (依存) | — | — |
-| 7.3 | resilience state machine 不変 | (Out of Boundary) | — | — |
-| 7.4 | gateway PAT / ACL / mapper 不変 | (Out of Boundary、依存利用のみ) | — | — |
-| 7.5 | 既存 op の挙動変更なし | (Out of Boundary) | — | — |
-| 7.6 | single-replica 運用前提 | (設計判断、in-memory concurrency) | — | — |
-| 7.7 | cleanup 済み sub-spec を再編集しない | (運用方針、新規 spec として置き換え設計) | — | — |
-| 7.8 | read-only 公開面の前提維持 | (Out of Boundary、git → MongoDB push なし) | — | — |
+| 1.1 | 管理者: `/admin/vault` から起動 | VaultAdminSettings, ReconcileTriggerModal, ReconcileService, POST `/vault/reconcile` | API + Service | 受付ゲート |
+| 1.2 | 一般ユーザー: ページツリー / サブナビゲーションから起動 | PageReconcileMenuItem, ReconcileTriggerModal, ReconcileService, POST `/vault/page/reconcile` | API + Service | 同上 |
+| 1.3 | reconcileId を返し、突合を待たない | ReconcileService | Service contract | 同上 |
+| 1.4 | 範囲は page / sub-tree の 2 種類 | ReconcileService（`isTargetType`） | Service contract | 同上 |
+| 1.5 | 無効な target → 400 | ReconcileService, ReconcileTargetFinder, reconcile-rejection | error envelope | 同上 |
+| 2.1 | web セッション認証 | route middleware | middleware chain | — |
+| 2.2 | 管理者はどのページも起点にできる | ReconcileTargetFinder | Service contract | 同上 |
+| 2.3 | 一般ユーザーは閲覧できるページだけを起点にできる | ReconcileTargetFinder | Service contract | 同上 |
+| 2.4 | — | growi-vault-page-placement（要件 8.2） | — | — |
+| 2.5 | 起点の確認は受付の時点 | ReconcileService | timing contract | 同上 |
+| 2.6 | — | growi-vault-page-placement（要件 8.2） | — | — |
+| 2.7 | 起点にできないページは存在しないページと同じ応答 | ReconcileTargetFinder, ReconcileService | error envelope | 同上 |
+| 3.1–3.9 | — | growi-vault-page-placement（要件 1・2、8.1〜8.3、8.5） | — | — |
+| 4.1 | — | growi-vault-page-placement（要件 2.3・2.7） | — | — |
+| 4.2 | — | growi-vault-page-placement（要件 7.1、InstructionProcessor の作り直しの優先） | — | — |
+| 4.3 | bootstrap の状態遷移に介入しない | （Out of Boundary） | — | — |
+| 4.4 | bootstrap が done でなければ既定で断る | ReconcileService + `app:vaultReconcileRejectWhenBootstrapNotDone` | Service contract | 受付ゲート |
+| 4.5 | — | growi-vault-page-placement（要件 2.3・2.7） | — | — |
+| 5.1 | 受け付けの記録と突合の記録を合わせた履歴 | HistoryStore, `vault_reconcile_log` | data model | — |
+| 5.2 | 管理画面の履歴 | VaultAdminSettings, ReconcileHistoryTable, GET `/vault/reconcile-history` | API + UI | — |
+| 5.3 | 管理画面の起動の操作 | VaultAdminSettings, ReconcileTriggerModal | UI | — |
+| 5.4 | 開始・完了・失敗は履歴で見せる | HistoryStore | — | — |
+| 5.5 | 失敗とその理由を履歴に出す | HistoryStore | data model | — |
+| 5.6 | 履歴は管理者だけ | route auth（adminRequiredFactory） | middleware | — |
+| 6.1 | 役割ごとのページ数の上限 | ReconcileService + config | Service contract | 受付ゲート |
+| 6.2 | `descendantCount` で判定し、全件を数えない | ReconcileService, ReconcileTargetFinder | Service contract | 同上 |
+| 6.3 | 一般ユーザーの上限超え → 範囲を絞るか管理者に頼む | ReconcileService + i18n | error envelope | 同上 |
+| 6.4 | 管理者の上限超え → 範囲を絞るか作り直す | 同上 | 同上 | 同上 |
+| 6.5 | 自動分割しない | ReconcileService | Service contract | — |
+| 6.6 | 利用者ごとの同時実行数（既定 1） | ReconcileService, HistoryStore.countUnfinished | Service contract | 同上 |
+| 6.7 | システム全体の同時実行数（既定 3） | 同上 | 同上 | 同上 |
+| 6.8 | 同時実行数の断り → 終わってから再試行 | ReconcileService + i18n | error envelope | 同上 |
+| 6.9 | 断りの監査ログ | ReconcileService + activity.ts | audit log contract | 同上 |
+| 6.10 | 受付ゲートの p99 ≤ 200ms | ReconcileService | non-functional target | — |
+| 6.11 | — | growi-vault-page-placement（ReconcileRunner） | — | — |
+| 7.1 | vault-manager の冪等性を壊さない | （依存） | — | — |
+| 7.2 | at-least-once を壊さない | （依存） | — | — |
+| 7.3 | bootstrap の状態機械を変えない | （Out of Boundary） | — | — |
+| 7.4 | PAT 認証と所属グループの引き方を変えない | （Out of Boundary、依存として使う） | — | — |
+| 7.5 | 指示の形を定めない | ReconcileService（`reconcile` を書くだけ） | — | — |
+| 7.6 | vault-manager は 1 台 | （前提） | — | — |
+| 7.7 | 他の spec の契約を参照するだけ | （この文書の書き方） | — | — |
+| 7.8 | 読み取り専用の公開面 | （Out of Boundary） | — | — |
 
 ---
 
@@ -347,52 +308,52 @@ flowchart TB
 
 ### Decision: Reconcile orchestrator は resilience drift-detector pattern を独立に流用
 
+- **現在**: この判断の仕組みは無い。範囲の突合は vault-manager の ReconcileRunner が行い、growi-vault-page-placement の research.md の Decision P1 と P14（と Synthesis Outcomes の Simplification）が置き換えた。
 - **Context**: reconcile は `pageModel.find(query).cursor()` で stream → namespace 計算 → `bulk-upsert` 発行という I/O pattern を持ち、これは resilience の drift-detector とほぼ同じ。
 - **Rejected**:
   1. drift-detector 内部を library 化して共有 — 過剰な抽象化。watermark 更新 / `bootstrapState !== 'done'` 早期 return 等は drift-detector 固有の責務
   2. drift-detector の private 関数を export して再利用 — barrel 設計原則違反、internal 詳細の漏洩
-- **Selected**: 両 component は同 pattern を **independent** に実装。pure な page→namespace 計算 (`VaultNamespaceMapper`) のみ共有、instruction 発行は両者が独立に `VaultInstruction.create` を呼ぶ。
+- **Selected**: 両 component は同 pattern を **independent** に実装。pure な page→namespace 計算のみ共有、instruction 発行は両者が独立に `VaultInstruction.create` を呼ぶ。
 - **Rationale**: drift-detector は「watermark sweep + observability」、reconcile orchestrator は「target-bounded sweep + user-triggered」と異なる責務に閉じる。同 pattern 2 箇所の duplication は spec boundary 維持コストより低い。
-- **Follow-up**: code duplication が痛点になれば、`services/_shared/` 等に pure helper（例: `streamPagesAndEmitBulkUpsert(query, mapper, ...)`）を抽出する検討（本 spec scope 外）。
 
 ### Decision: Concurrency 制御は in-memory counter + MongoDB log で実装
 
+- **現在**: この判断の仕組みは無い。growi-vault-page-placement の research.md の Decision P15 が置き換えた（同時実行数は受け付けの時点で DB から数える）。
 - **Context**: per-user + system-wide 同時実行上限の強制（要件 6.6 / 6.7）。
 - **Rejected**:
   1. Redis lease — 分散環境前提、GROWI に Redis 依存を追加するコスト大
   2. MongoDB atomic counter doc — race 制御は可能だが、in-memory より overhead 大
 - **Selected**: in-memory `Map<userId, count>` + system-wide active counter（Node.js single-thread の atomic 性に依存）。`vault_reconcile_log` は user-visible history の persist 専用で、concurrency 判定の source of truth ではない。
-- **Follow-up (multi-replica 化)**: `growi-vault-ha` 適用時に Redis lease 等への移行が必要 — Revalidation Triggers に記録済み。
 
 ### Decision: Reject reason は enum 値で API 返却、UI 側で i18n key 解決
 
-- **Context**: reject 時の誘導メッセージ（「範囲を絞る or admin 依頼」「範囲を絞る or force re-bootstrap」）の表示（要件 6.3 / 6.4）。
-- **Rejected**: サーバー側で i18n された message string を直接返す — locale 解決をサーバー側に持たせる必要があり、既存 REST API pattern と不整合。
-- **Selected**: API response は `{ status: 'rejected', reason: RejectReason, descendantCount?, roleLimit? }` の形で enum 値を返し、UI が `growi-vault.reconcile.rejected.<reason>` の i18n key を解決してローカライズ表示。
-- **Rationale**: API contract が pure data、UI が presentation を担う既存 GROWI pattern と整合。
+- **Context**: 断るときの案内（「範囲を絞る or 管理者に頼む」「範囲を絞る or 作り直す」）の表示（要件 6.3 / 6.4）。
+- **Rejected**: サーバー側で i18n した文言を返す — locale の解決をサーバーに持たせることになり、既存の REST API のパターンと合わない。
+- **Selected**: apiv3 のエラー形式で、断りの理由をエラーの code として返し、`ReconcileSubmitResult`（理由、`roleLimit`、管理者には `descendantCount`）を args に載せる。UI は `growi-vault.reconcile.rejected.<reason>` の i18n key で文言を出す。
+- **Rationale**: API は値だけを返し、表示は UI が持つという既存の GROWI のパターンに合う。
 
 ### Decision: `bootstrapState !== 'done'` の reject は default 有効、env override 可能
 
-- **Context**: 要件 4.4 で「拒否を default とする」と明示。一方で resilience retry が長引いている間も reconcile を試したい運用ニーズもありうる。
-- **Selected**: `VAULT_RECONCILE_REJECT_WHEN_BOOTSTRAP_NOT_DONE` env var、default `true`。`false` 設定時は bootstrap state によらず reconcile を受け付ける。
-- **Trade-off**: override 時に reconcile が部分的にしか効果を持たない可能性（bootstrap がまだ partial にしか書いていない状態で reconcile しても、後続 bootstrap で上書きされる）— admin UI で「override 中」を可視化する。
+- **Context**: 要件 4.4 で「拒否を default とする」と明示。一方で bootstrap の再試行が長引いている間も再同期を試したい運用ニーズもありうる。
+- **Selected**: `app:vaultReconcileRejectWhenBootstrapNotDone`（`VAULT_RECONCILE_REJECT_WHEN_BOOTSTRAP_NOT_DONE`）、default `true`。`false` のときは bootstrap の状態によらず受け付ける。
+- **Trade-off**: 作り直しの途中で受け付けた再同期は、作り直しの指示より前に書かれていれば作り直しに置き換えられて失敗として終わり、後に書かれていれば作り直しのあとに処理される（growi-vault-page-placement の要件 7.1 と design.md の InstructionProcessor の「作り直しの優先」）。管理画面には、この設定が `false` であることを出していない。
 
 ### Decision: Reconcile history は `vault_reconcile_log` 専用 collection に永続化
 
-- **Context**: 要件 5.1 で reconcile 履歴の永続化が必要。
+- **現在**: `vault_reconcile_log` は受け付けの記録（誰が、どこを、runId）だけを持ち、突合の状態と件数は vault-manager の `vault_reconcile_runs` にある（growi-vault-page-placement の research.md の Decision Updates の「P1 を改める」と Decision P16）。保存期間は model の定数（30 日）で決まり、`app:vaultReconcileHistoryRetentionDays` は読まれていない。
+- **Context**: 要件 5.1 で再同期の履歴の永続化が必要。
 - **Rejected**:
   1. `vault_sync_state` singleton 拡張 — singleton doc 肥大化、N 件管理困難
-  2. `activities` collection（既存 audit log）に統合 — audit log は append-only event 記録に特化、reconcile の status 更新（pending → running → completed）と相性が悪い
-- **Selected**: 新規 `vault_reconcile_log` collection、retention は env var `VAULT_RECONCILE_HISTORY_RETENTION_DAYS`（default 30 日）、TTL index を `triggeredAt` に張る。
-- **Caveat**: TTL の `expireAfterSeconds` は collection 作成時に固定。retention 日数を運用中に変更する場合は手動 `collMod` または index 再作成が必要。
+  2. `activities` collection（既存 audit log）に統合 — audit log は append-only event 記録に特化しており、履歴の表示に向かない
+- **Selected**: 新規 `vault_reconcile_log` collection、TTL index を `triggeredAt` に張る。
+- **Caveat**: TTL の `expireAfterSeconds` は index の作成時に固定される。値を変えるときは `collMod` か index の作り直しが要る。
 
 ## Risks & Mitigations
 
-- **R1: 大量 reconcile による DoS** — per-user 同時 1（default）で個人レベルの暴走を抑制、system-wide 3（default）で全体上限。admin bypass option (`VAULT_RECONCILE_ADMIN_BYPASS_CAPACITY_LIMIT`、default `false`) で緊急対応経路を確保。
-- **R2: ACL 評価と実行中の ACL 変更の race** — 要件 2.5 通り、ACL 評価はリクエスト時点で確定し、実行中の変更は次回 reconcile で反映する。途中の ACL 変更は冪等性に委ねる（vault-manager の content-addressing で最終状態は一意収束）。
-- **R3: drift-detector と user-triggered reconcile の同時発行** — vault-manager の冪等性で最終状態が一意収束（要件 4.1）。outbox の processedAt + ack 機構で attempts 重複は許容範囲。実運用で観測すれば coalesce を後付け検討。
-- **R4: 一般ユーザーが上限超過 reject 時に状況把握できない** — reject response に `descendantCount` を含めて返し、UI で「N 件が対象でした。上限 M 件以下に絞ってください」と明示。
-- **R5: in-memory concurrency counter のプロセス再起動リセット** — 起動時 migration で `vault_reconcile_log.status === 'running' | 'pending'` を `failed: process-restarted` に正規化（resilience の stale-running detection と同 pattern）。
+- **R1: 大量の再同期による負荷** — 利用者ごと同時 1、システム全体同時 3（既定）、1 回あたりのページ数の上限 1000（既定）。vault-manager は指示を 1 件ずつ処理し、各突合は `maxPages` で抑えられる。緊急時のために、管理者はシステム全体の上限を外せる（`app:vaultReconcileAdminBypassCapacityLimit`、既定 `false`。利用者ごとの上限は外れない）。
+- **R2: 同時実行数のゆるい上限** — 同じ利用者の要求が並行して届くと、両方が上限の確認を通りうる。排他の仕組みは足さない（growi-vault-page-placement の research.md の「P15 の補足」）。
+- **R3: 一般ユーザーが上限超えの断りで状況をつかめない** — 断りの応答に `roleLimit` を含める。読めない配下の数が分かってしまうので、一般ユーザーには `descendantCount` を返さない（growi-vault-page-placement の要件 8.6）。
+- **R4: `descendantCount` が実際の配下の数とずれる** — 受付ゲートの見積もりが少なすぎても、vault-manager が範囲のページ数を `maxPages` と比べて超えたら突合を失敗にする（growi-vault-page-placement）。
 
 ---
 
@@ -402,17 +363,14 @@ flowchart TB
 
 | Component | Domain/Layer | Intent | Req Coverage | Key Dependencies (P0/P1) | Contracts |
 |-----------|--------------|--------|--------------|--------------------------|-----------|
-| VaultReconcileService | services/reconcile | 受付 gate（target findOne + descendantCount 判定）+ accept 後 orchestrator dispatch + history 管理 | 1.1, 1.2, 1.3, 2.6, 4.4, 6.1-6.10 | TargetResolver (P0), AclEvaluator (P0), ConcurrencyController (P0), HistoryStore (P0), VaultResilienceLayer.getStatus (P0), Page model (P0) | Service, API |
-| TargetResolver | services/reconcile | target spec → `pageModel.find` query を生成する純関数 | 1.4, 1.5 | (pure) | Service |
-| AclEvaluator | services/reconcile | user + base query → ACL filter 後 `eligibleQuery` を生成する adapter（count は持たない） | 2.2, 2.3, 2.4, 2.5 | PageQueryBuilder (P0), IPageGrantService (P0) | Service |
-| ConcurrencyController | services/reconcile | per-user + system-wide slot の in-memory 管理 + tryRunInBackground による work dispatch | 6.6, 6.7, 6.8 | (in-memory) | State, Service |
-| ReconcileOrchestrator | services/reconcile | async cursor stream（`limit(plannedPageCount + 1).lean()`）+ namespace 計算 + bulk-upsert 発行 + ハードキャップ + 失敗ハンドリング | 3.1, 3.2, 3.6, 5.4, 5.5, 6.10, 6.11 | VaultNamespaceMapper (P0), VaultInstruction (P0), Page model (P0) | Service, Batch, Event |
-| HistoryStore | services/reconcile | `vault_reconcile_log` CRUD wrapper + retention | 5.1, 5.6 | vault_reconcile_log model (P0) | Service, State |
-| VaultReconcileLog | models | reconcile lifecycle record の Mongoose schema | 5.1, 7.6 (in-memory + persisted 整合) | mongoose (P0) | State |
-| Admin Route Handler | routes/vault-admin | admin reconcile + history endpoint | 1.1, 5.2, 5.6 | VaultReconcileService (P0) | API |
-| User Route Handler | routes/vault-page | 一般ユーザー reconcile endpoint | 1.2 | VaultReconcileService (P0) | API |
-| VaultAdminSettings Reconcile Section | client/admin | trigger UI + history table | 5.2, 5.3 | apiv3Get/Post, ReconcileHistoryTable (P1), ReconcileTriggerModal (P1) | UI |
-| PageReconcileMenuItem | client/components | PageTree item action としての reconcile 起動 | 1.2 | usePageItemControl (P1) | UI |
+| VaultReconcileService | services/reconcile | 受付ゲート、指示の書き込み、受け付けの記録、断りの監査ログ | 1.1–1.5, 2.5, 4.4, 6.1–6.10, 7.5 | ReconcileTargetFinder (P0), HistoryStore (P0), writeInstruction (P0), bootstrapper (P0), createActivity (P1) | Service |
+| ReconcileTargetFinder | services/reconcile | 起点のページを 1 件探す | 2.2, 2.3, 2.7, 6.2 | Page model (P0), resolveGroupIds (P0) | Service |
+| HistoryStore | services/reconcile | 受け付けの記録、終わっていない数、履歴 | 5.1, 5.4, 5.5, 6.6, 6.7 | vault_reconcile_log (P0), vault_reconcile_runs (P0), vault_instructions (P0) | Service, State |
+| VaultReconcileLog | models | 受け付けの記録の schema | 5.1 | mongoose (P0) | State |
+| Admin Route Handler | routes/vault-admin | 管理者の起動と履歴 | 1.1, 5.2, 5.6 | VaultReconcileService (P0) | API |
+| User Route Handler | routes/vault-page | 一般ユーザーの起動 | 1.2, 2.1 | VaultReconcileService (P0) | API |
+| VaultAdminSettings Reconcile Section | client/admin | 起動の操作と履歴の表 | 5.2, 5.3 | apiv3Get/Post, ReconcileHistoryTable (P1), ReconcileTriggerModal (P1) | UI |
+| PageReconcileMenuItem | client/components | ページツリーとサブナビゲーションの入口 | 1.2 | ReconcileTriggerModal (P1) | UI |
 
 ### services/reconcile
 
@@ -420,40 +378,14 @@ flowchart TB
 
 | Field | Detail |
 |-------|--------|
-| Intent | reconcile request の受付ゲート（target validate / bootstrapState / ACL filter / page count / concurrency slot）を直列に通し、accept 時に reconcileId を即時返却して async orchestrator を kick する。reject 時は reason enum を返す。 |
-| Requirements | 1.1, 1.2, 1.3, 2.6, 4.4, 6.1, 6.2, 6.3, 6.4, 6.5, 6.6, 6.7, 6.8 |
-
-**Responsibilities & Constraints**
-- 単一の I/O orchestrator として、TargetResolver / AclEvaluator / ConcurrencyController / HistoryStore / VaultResilienceLayer / ReconcileOrchestrator を組み立てる factory + facade。
-- 受付ゲートは **同期** で順次評価し、最初の reject 条件で即時 return（短絡評価）。
-- accept 時の reconcileId は UUID v4。
-- domain boundary: 「受付の決定（accept/reject）」と「accept 後の non-blocking dispatch」までを所有し、cursor stream や instruction 発行は orchestrator に委ねる。
-- 同時実行枠の制御は `ConcurrencyController.tryRunInBackground` に **委譲する** ことで本 component に閉じる。acquire / release の責務は controller の内部に閉じ、`submit` は枠の獲得失敗時の reject 分岐のみを扱う。
-
-**Dependencies**
-- Inbound: route handler — purpose: HTTP endpoint adapter (P0)
-- Outbound: TargetResolver — purpose: target spec の純関数 decode (P0)
-- Outbound: AclEvaluator — purpose: eligibleQuery build（ACL filter を Mongo query に AND merge、count は取らない） (P0)
-- Outbound: ConcurrencyController — purpose: `tryRunInBackground` 経由で枠取得 + work dispatch (P0)
-- Outbound: HistoryStore — purpose: lifecycle record の persist (P0)
-- Outbound: VaultResilienceLayer.getStatus — purpose: bootstrapState 取得 (P0)
-- Outbound: ReconcileOrchestrator — purpose: async 処理本体（controller の `work` callback として渡す） (P0)
-- Outbound: createActivity — purpose: audit log emit (P1)
-
-**Contracts**: Service [x] / API [ ] / Event [ ] / Batch [ ] / State [ ]
-
-##### Service Interface
+| Intent | 要求を受付ゲートに通し、受け付けたら `reconcile` の指示と受け付けの記録を書いて reconcileId を返す。断るときは理由を返す |
+| Requirements | 1.1, 1.2, 1.3, 1.4, 1.5, 2.5, 4.4, 6.1–6.10, 7.5 |
 
 ```typescript
-export type ReconcileTargetType = 'page' | 'sub-tree';
-
 export interface ReconcileRequest {
-  readonly targetType: ReconcileTargetType;
+  readonly targetType: ReconcileTargetType; // 'page' | 'sub-tree'
   readonly targetPath: string;
-  readonly triggeredBy: {
-    readonly userId: string;
-    readonly isAdmin: boolean;
-  };
+  readonly triggeredBy: { readonly userId: string; readonly isAdmin: boolean };
 }
 
 export type ReconcileRejectReason =
@@ -462,22 +394,15 @@ export type ReconcileRejectReason =
   | 'page-count-exceeds-user-limit'
   | 'page-count-exceeds-admin-limit'
   | 'user-concurrency-limit'
-  | 'system-concurrency-limit';
+  | 'system-concurrency-limit'
+  | 'instruction-write-failed';
 
+/** `descendantCount` is present for admins only. */
 export type ReconcileSubmitResult =
-  | {
-      readonly status: 'accepted';
-      readonly reconcileId: string;
-      /** Target page の descendantCount（raw value、pages collection の field）。
-       *  targetType === 'page' のときも target page 自身の descendantCount を記録するが、
-       *  実際の処理対象は target page 1 件のみ。UI 側は targetType と合わせて表示判断する。
-       *  plannedPageCount = (targetType === 'page') ? 1 : 1 + descendantCount として導出可能。 */
-      readonly descendantCount: number;
-    }
+  | { readonly status: 'accepted'; readonly reconcileId: string; readonly descendantCount?: number }
   | {
       readonly status: 'rejected';
       readonly reason: ReconcileRejectReason;
-      /** page-count-exceeds-*-limit の reject 時のみ含む。target page の生 descendantCount。 */
       readonly descendantCount?: number;
       readonly roleLimit?: number;
     };
@@ -488,274 +413,76 @@ export interface VaultReconcileService {
   stop(): Promise<void>;
 }
 
-export function createVaultReconcileService(
-  deps: VaultReconcileServiceDeps,
-): VaultReconcileService;
-```
-
-- Preconditions: `deps` の `pageModel` / `vaultInstruction` / `vaultReconcileLog` / `vaultNamespaceMapper` / `vaultResilienceLayer` / `pageGrantService` / `configManager` がすべて初期化済み。
-- Postconditions: `submit` は accept 後ただちに reconcileId を返し、orchestrator は非同期で動作する。reject の場合、`vault_reconcile_log` には status: `rejected` の record が `vault.reconcile.rejected` audit event とともに 1 件残る。
-- Invariants: 同時実行枠の獲得 / 解放はすべて `ConcurrencyController.tryRunInBackground` の内部に閉じる。`submit` 自身は acquire / release を直接扱わないため、release 漏れは型レベルで防がれる。
-
-##### State Management
-
-- State model: 受付の進行状態は呼び出しスタック上に閉じる（no persistent in-service state）。永続状態は `vault_reconcile_log` に閉じる。
-- Persistence & consistency: ACL filter の結果は受付時点で確定し、orchestrator 実行中の ACL 変更は次回 reconcile で反映する（要件 2.5）。
-- Concurrency strategy: ConcurrencyController が in-memory slot を管理。`submit` は `tryRunInBackground` の戻り値が `ok: false` ならその reason をそのまま reject reason に転写する。
-
-**Acceptance gate ordering** (target page 1 件の findOne のみ追加 DB I/O):
-1. TargetResolver で `targetPath` を validate → invalid なら invalid-target reject
-2. VaultResilienceLayer.getStatus で bootstrap state 確認 → bootstrap-not-done reject
-3. AclEvaluator で `{ eligibleQuery }` build（count は取らない）
-4. `pageModel.findOne({ $and: [eligibleQuery, { path: targetPath }] }, { descendantCount: 1, grant: 1, grantedUsers: 1, grantedGroups: 1 }).lean()` で target page 解決。一般ユーザーが reconcile 対象に含められない target は見つからない扱いになり、存在しない target と同じ invalid-target で拒否する（要件 2.7）
-5. `plannedPageCount = (targetType === 'page') ? 1 : 1 + targetPage.descendantCount` を roleLimit と比較
-6. HistoryStore に `status: pending` insert
-7. `ConcurrencyController.tryRunInBackground` で work dispatch
-
-**Lifecycle invariants**:
-- ACL 全除外による no-op completed（要件 2.6）と `partial-acl-filtered` 判定は accept gate ではなく orchestrator 完了時の `processedCount` で決定する（accept gate は `countDocuments` を打たないため正確な ACL filter 件数を知らない）。
-- 手順 6（`pending` insert）と手順 7（microtask schedule）の間で process crash した場合、`pending` 残留 record は起動時 migration の `normalizeStaleLifecycle('running' + 'pending')` で `failed: process-restarted` に正規化される。
-- bootstrapState check の race（getStatus 直後に bootstrap 完了）は受付タイミングを優先し、UI 側でリトライ提示する設計。
-
----
-
-#### TargetResolver
-
-| Field | Detail |
-|-------|--------|
-| Intent | `{ targetType, targetPath }` から `pageModel.find` 用の query object を生成する純関数。invalid path（空文字 / `/` 開始でない / 連続スラッシュ等）は decode 段階で `Err` を返す。 |
-| Requirements | 1.4, 1.5 |
-
-**Service Interface**
-
-```typescript
-export type TargetResolveResult =
-  | { readonly ok: true; readonly query: PageQueryFilter }
-  | { readonly ok: false; readonly reason: 'invalid-target' };
-
-export function resolveTarget(
-  targetType: ReconcileTargetType,
-  targetPath: string,
-): TargetResolveResult;
-```
-
-- `PageQueryFilter` は `mongoose.FilterQuery<IPageDocument>` の最小 subset。
-- `targetType === 'page'` → `{ path: targetPath }`（厳密一致、page 単体）。
-- `targetType === 'sub-tree'` → `{ $or: [{ path: targetPath }, { path: { $regex: '^' + escapeRegExp(targetPath) + '/' } }] }`（自身 + descendants）。
-
-**Design invariants**: 正規表現エスケープ必須（regex injection 対策）。`null` / 空文字 / 改行を含む path は invalid。
-
----
-
-#### AclEvaluator
-
-| Field | Detail |
-|-------|--------|
-| Intent | user + base query → ACL 評価で許可された page のみに絞り込んだ `eligibleQuery` を build する純 adapter。**count は持たない**（受付ゲートの上限判定は `descendantCount` ベースに移譲、ACL filter 由来の差分判定は orchestrator 完了時に `processedCount < plannedPageCount` の heuristic で行う）。admin は filter skip、一般ユーザーは既存 `PageQueryBuilder.addConditionToFilteringByViewer` を再利用して grant 条件を Mongo query 側に AND merge する。 |
-| Requirements | 2.2, 2.3, 2.4, 2.5 |
-
-**Service Interface**
-
-```typescript
-export interface AclFilterResult {
-  readonly eligibleQuery: PageQueryFilter;
-}
-
-export interface AclEvaluator {
-  buildEligibleQuery(opts: {
-    user: IUserHasId;
-    isAdmin: boolean;
-    baseQuery: PageQueryFilter;
-  }): Promise<AclFilterResult>;
-}
-
-export function createAclEvaluator(deps: {
-  pageModel: PageModel;
-  pageGrantService: IPageGrantService;
-}): AclEvaluator;
-```
-
-- `isAdmin === true` の場合: `eligibleQuery = baseQuery` をそのまま返す（追加の DB I/O なし）。
-- `isAdmin === false` の場合:
-  1. `userRelatedGroups = await pageGrantService.getUserRelatedGroups(user)` で user の所属 group を解決（1 query）
-  2. `new PageQueryBuilder(Page.find(baseQuery)).addConditionToFilteringByViewer(user, userRelatedGroups.map(g => g._id), false, false, false)` で grant 条件を AND merge した builder を作成
-  3. `eligibleQuery` は builder が保持する Mongoose query を `getFilter()` で取り出した object
-
-**Dependencies**
-- Outbound: PageQueryBuilder — purpose: `addConditionToFilteringByViewer` で grant 条件を Mongo FilterQuery にマージ (P0)
-- Outbound: IPageGrantService — purpose: `getUserRelatedGroups` で user の所属 group 解決 (P0)
-
-**Design invariants**:
-- Grant semantics: `addConditionToFilteringByViewer(user, groups, false, false, false)` で GRANT_PUBLIC / GRANT_OWNER / GRANT_SPECIFIED / 所属 group の GRANT_USER_GROUP を許可（GRANT_RESTRICTED と非所属 group は除外）。GROWI page-grant model の「閲覧 ≡ 編集」原則（read-only 専用 grant なし）により viewer 条件で「編集権」要件 2.3 を代用する。
-- DB cost: admin path は DB I/O なし、非 admin path も `getUserRelatedGroups` の 1 query のみ。`countDocuments` は呼ばない（accept gate cost は ReconcileService 側 `findOne` 1 件に閉じる）。
-- 副作用なし。`partial-acl-filtered` 判定は orchestrator 完了時。
-
----
-
-#### ConcurrencyController
-
-| Field | Detail |
-|-------|--------|
-| Intent | per-user および system-wide の reconcile 同時実行数を in-memory counter で管理。public surface は `tryRunInBackground` 1 本に集約し、「枠の獲得 → background 実行 → finally で枠の返却」を内部に閉じる。caller は release を呼ぶ責任を持たない。 |
-| Requirements | 6.5, 6.6, 6.7 |
-
-**Service Interface**
-
-```typescript
-export type SlotAcquireRejection = {
-  readonly ok: false;
-  readonly reason: 'user-concurrency-limit' | 'system-concurrency-limit';
-};
-export type SlotAcquireSuccess = { readonly ok: true };
-export type SlotAcquireResult = SlotAcquireSuccess | SlotAcquireRejection;
-
-export interface ConcurrencyController {
-  /**
-   * 同時実行枠が取れたら work を background で実行し、完了/失敗にかかわらず必ず枠を返す。
-   * 枠が取れなければ ok: false を返し、work は実行しない。
-   * 内部で acquire → microtask schedule → try { await work() } finally { release } を行うため、
-   * caller は release を呼ぶ責任を持たない（release は public surface に出さない）。
-   */
-  tryRunInBackground(opts: {
-    userId: string;
-    isAdmin: boolean;
-    work: () => Promise<void>;
-  }): SlotAcquireResult;
-
-  getActiveCount(opts?: { userId?: string }): number;
-  reset(): void; // test only
-}
-
-export function createConcurrencyController(config: {
-  maxConcurrentPerUser: number;
-  maxConcurrentSystem: number;
-  adminBypassCapacityLimit: boolean;
-}): ConcurrencyController;
-```
-
-**Internal contract**: `tryRunInBackground` は (a) Node.js single-thread の atomic な sync check-then-increment で acquire → (b) `Promise.resolve().then(...)` で `try { await work() } finally { release() }` を microtask schedule → (c) `ok: true | false` を即時 return。release は private に閉じ、caller は呼ばない。これにより increment と finally の間に例外が割り込む隙間がなく、release 漏れを型レベルで防ぐ。
-
-**State Management**
-- State model: `Map<userId, number>` + system-wide active count (number)。
-- Persistence & consistency: in-memory のみ。プロセス再起動時はリセット。再起動時に残留する `vault_reconcile_log.status === 'running'` は migration で `failed` 正規化される（in-memory counter はゼロから始まる）。
-- Concurrency strategy: Node.js single-threaded model に依存。private な acquire は check-then-increment を同期的に行い、JS event loop は atomic に動作するため race condition は発生しない。
-
-**Implementation Notes**
-- Public API は `tryRunInBackground` / `getActiveCount` / `reset` のみ。`releaseSlot` 相当は private に閉じ、外から呼ばせない（release 漏れを型レベルで防ぐ）。
-- `reset()` は test 用にのみ public、production runtime では呼ばない。
-- private な release は不正に多く呼ばれても counter が負にならないようガード。
-- Risks: multi-replica 化時には Redis lease 等への移行が必要 — Revalidation Triggers に明示済み（`growi-vault-ha` の責務）。
-
----
-
-#### ReconcileOrchestrator
-
-| Field | Detail |
-|-------|--------|
-| Intent | accept された reconcile を async に処理する worker。eligibleQuery を `pageModel.find().limit(plannedPageCount + 1).lean().cursor()` で stream し、`computePageNamespaces` で namespace 計算、namespace ごとの buffer に積み、`chunkSize` 到達時または stream 終了時に `bulk-upsert` instruction を `vault_instructions` に発行する。`plannedPageCount + 1` 件目を見たら `limit-exceeded` 失敗としてハードキャップを適用する。完了時 / 失敗時に `vault_reconcile_log` を更新し、audit event を emit する。concurrency slot 制御は `ConcurrencyController.tryRunInBackground` 側に閉じているため、本 component は枠の獲得 / 解放を直接扱わない。 |
-| Requirements | 3.1, 3.2, 3.6, 3.7, 3.8, 3.9, 5.4, 5.5, 6.10, 6.11 |
-
-**Service Interface**
-
-```typescript
-export interface ReconcileOrchestrator {
-  run(opts: {
-    reconcileId: string;
-    eligibleQuery: PageQueryFilter;
-    /** ReconcileService が `(targetType === 'page') ? 1 : 1 + descendantCount` で計算した処理予定 page 数。
-     *  orchestrator は `cursor.limit(plannedPageCount + 1)` のハードキャップに使用する。 */
-    plannedPageCount: number;
-    triggeredBy: { userId: string; isAdmin: boolean };
-    targetType: ReconcileTargetType;
-    targetPath: string;
-  }): Promise<void>;
-}
-
-export function createReconcileOrchestrator(deps: {
-  pageModel: PageModel;
-  vaultInstruction: Pick<VaultInstructionModel, 'create'>;
-  vaultNamespaceMapper: VaultNamespaceMapper;
-  vaultReconcileLog: VaultReconcileLogModel;
-  renameGate: Pick<RenameGate, 'admitMany'>;
+export interface VaultReconcileServiceDeps {
+  targetFinder: ReconcileTargetFinder;
+  historyStore: HistoryStore;
+  writeInstruction: (instruction: VaultInstruction) => Promise<boolean>;
+  resilienceLayer: { getStatus(): Promise<{ bootstrap: { state: string } }> };
+  configManager: ReconcileConfigManager;
   createActivity?: CreateActivity;
-  chunkSize: number;
-}): ReconcileOrchestrator;
+}
 ```
 
-**`run` の主要 invariants**:
-- `pageModel.find(eligibleQuery).limit(plannedPageCount + 1).lean().cursor()` で stream（`.lean()` 必須、`+1` ハードキャップで `descendantCount` stale 由来の暴走を有界化）
-- 各 page を `VaultNamespaceMapper.computePageNamespaces` で namespace 配列に展開、namespace ごとの buffer に積み、buffer ≥ `chunkSize` で `vault_instructions` に `bulk-upsert` instruction を発行、stream 完了後に残バッファ flush
-- buffer を flush するたびに、挿入の直前に RenameGate の `admitMany` を通し、`write` のページだけを RenameGate が返したパスで `bulk-upsert` に含める（下の「改名の範囲にあるページ」）
-- flush で含めるのは、RenameGate がパスと同じ読み取りで得た権限（`grantState`）から求めた namespace に、flush している namespace が入っているページだけ。その namespace に、ページがまだ積まれていない namespace が入っていれば、そのページをそちらの buffer にも積む（すでに flush した namespace でも積み直し、stream 完了後の flush ですべての buffer が空になるまで書く）。cursor で読んだときの権限は、最初に積む buffer を決めるのにだけ使う（読んでから書くまでのあいだに権限が狭まると、外れた namespace に書くため。要件 3.9）。積み直しはページと namespace の組ごとに 1 回なので、終わる。積み直しが要るのは、イベントを出さずに権限を書き換える経路（ユーザーグループの削除で、ページを別のグループへ移すときなど）があり、そのとき新しい namespace に書くのは積み直しだけになるため。buffer の扱いは bootstrap と同じ部品（`admitted-namespace-buffers.ts`）にまとめる
-- `plannedPageCount + 1` 件目を見たら stream 停止、`status: 'failed', lastError: 'limit-exceeded'` で audit `failed` emit（要件 6.11、defense-in-depth）
-- 非 admin かつ `processedCount < plannedPageCount` のとき `vault.reconcile.partial-acl-filtered` audit を emit（ACL filter 由来か空 namespace page か mid-flight 削除かを区別できない ambiguous heuristic）
-- 例外時は `status: 'failed'`、自身のみ失敗（他の reconcile を巻き込まない）
-- slot release は `ConcurrencyController` の finally に閉じるため、`run` 自身は slot 状態に依存しない
+**受付ゲートの順序**（System Flows の図と同じ）:
+1. `targetType` が `page` / `sub-tree` でない、または `targetPath` が文字列でない → `invalid-target`
+2. `app:vaultReconcileRejectWhenBootstrapNotDone` が `true` で、`bootstrap.state` が `done` でない → `bootstrap-not-done`
+3. `findReconcilableTarget` が `null`（パスにページが無い、または一般ユーザーが起点にできない）→ `invalid-target`
+4. `plannedPageCount = targetType === 'page' ? 1 : 1 + descendantCount` が役割の上限（`app:vaultReconcileMaxPagesPerUserRequest` / `...PerAdminRequest`）を超える → `page-count-exceeds-user-limit` / `page-count-exceeds-admin-limit`
+5. `countUnfinished(userId)` の `byUser` が `app:vaultReconcileMaxConcurrentPerUser` 以上 → `user-concurrency-limit`。`total` が `app:vaultReconcileMaxConcurrentSystem` 以上 → `system-concurrency-limit`（管理者で `app:vaultReconcileAdminBypassCapacityLimit` が `true` のときは、システム全体の比較をしない）
+6. `writeInstruction({ op: 'reconcile', payload: { runId: reconcileId, scope, maxPages: 役割の上限 } })`。`scope` は `page` なら `{ kind: 'page', pagePath }`、`sub-tree` なら `{ kind: 'subtree', pagePath }`。`false` が返ったら `instruction-write-failed`（指示の書き込みとそのやり直しは growi-vault-page-placement の InstructionWriter）
+7. 受け付けの記録（`rejectReason: null`）を書き、`accepted` を返す
 
-**Dependencies**
-- Outbound: Page model — purpose: cursor stream (P0)
-- Outbound: VaultNamespaceMapper — purpose: page → namespace 計算 (P0)
-- Outbound: VaultInstruction — purpose: bulk-upsert instruction 発行 (P0)
-- Outbound: VaultReconcileLog — purpose: lifecycle persist (P0)
-- Outbound: RenameGate（growi-vault-gateway） — purpose: 走っている改名の範囲にあるページの保留 (P0)
-- Outbound: createActivity — purpose: audit log emit (P1)
+- reconcileId は `crypto.randomUUID()`。
+- 手順 4・5 の断りは、断りの理由を持つ受け付けの記録を書き、監査ログ（`vault.reconcile.rejected`）を呼ぶ。手順 6 の断りは監査ログだけを呼ぶ。手順 1〜3 の断りは何も残さない。
+- 一般ユーザーへの応答には `descendantCount` を含めない（growi-vault-page-placement の要件 8.6）。
 
-**Contracts**: Service [x] / API [ ] / Event [x] / Batch [x] / State [x]
-
-##### Event Contract
-
-- Published events（audit log 経由）:
-  - `vault.reconcile.started` — payload: `{ reconcileId, userId, isAdmin, targetType, targetPath, descendantCount, plannedPageCount }`
-  - `vault.reconcile.completed` — payload: `{ reconcileId, processedCount, durationMs }`
-  - `vault.reconcile.failed` — payload: `{ reconcileId, processedCount, error }`
-  - `vault.reconcile.partial-acl-filtered` — payload: `{ reconcileId, plannedPageCount, processedCount }`（`processedCount < plannedPageCount` で一部除外時、ACL 由来とは限らない ambiguous な heuristic）
-- Ordering / delivery guarantees: audit log の既存契約に従う（at-least-once）。
-
-##### Batch / Job Contract
-
-- Trigger: ReconcileService.submit が accept 後に kick（async）
-- Input / validation: eligibleQuery は ReconcileService 側で validated 済み
-- Output / destination: `vault_instructions` への bulk-upsert instruction insert
-- Idempotency & recovery: 同一 reconcileId に対する run の二重実行は ConcurrencyController が防ぐ。失敗時に再 run はしない（要件 4.2 で abort を禁止しているが、retry も導入しない — user が再 trigger することで再実行可能）。
-
-##### State Management
-
-- State model: `vault_reconcile_log` の status 遷移を所有。`pending → running → completed | failed` の単方向遷移のみ。
-- Persistence & consistency: 各遷移は単一 `updateOne` で atomic。
-- Concurrency strategy: 同一 reconcileId に対する run は 1 process 内で 1 回のみ。
-
-**改名の範囲にあるページ（要件 3.7、3.8）**
-
-配下のあるページの改名が走っているあいだ、その範囲にあるページを reconcile で書くと、まだ移っていないページが旧パスに書かれ、Vault に旧パスのファイルが残る。そこで reconcile も dispatcher と同じ入口（growi-vault-gateway の RenameGate）を通す。RenameGate の判定の中身は `growi-vault-gateway/design.md` の §RenameGate、選定の理由は `growi-vault-gateway/research.md` の Decision 10〜18 にある。
-
-- **挿入の直前に判定する**: namespace の buffer を flush するたび、その `bulk-upsert` を挿入する直前に、buffer のページを `admitMany` に通す。cursor で読んだ時点で判定すると、書くまでのあいだに改名が始まった場合に旧パスで書かれ、改名後のパスと両方が Vault に残るため
-- `held`（改名の記録に残った）と `gone`（DB に無い）のページは `bulk-upsert` に含めない。`write` のページは RenameGate が返したパスで含める。含めるページが無ければ instruction を挿入しない。保留したページは改名の記録に残り、改名の終了時に書かれる
-- **処理件数は cursor で読んだ時点で数える**: 保留と `gone` のページも `processedCount` に数える（版の無いページを数えている既存の数え方と同じ）。そのため保留が `partial-acl-filtered` の判定に影響することは無い
-- **呼び出しの回数**: `admitMany` は namespace のまとめ書き 1 回ごとに 1 回呼ぶ。1 件ずつの判定（`admit`）より DB の往復はずっと少ないが、ページが小さな namespace に散らばっているほど呼び出しが増える
-- `admitMany` が失敗したら、その reconcile を失敗として扱う（既存の例外の扱いに乗せる）
-
-**Design invariants**: chunkSize は config（default 100、drift detector と同等以下）。1 未満の値と数値として読めない値は 1 として扱う（`admitted-namespace-buffers.ts`。環境変数の設定を誤っても、書き込みの繰り返しが終わる）。空 namespace 配列を返す page は skip。namespace バッファは namespace 単位で独立し chunk flush でクリアされるため memory は有界。
-
----
-
-#### HistoryStore
+#### ReconcileTargetFinder（`reconcile-target.ts`）
 
 | Field | Detail |
 |-------|--------|
-| Intent | `vault_reconcile_log` collection の CRUD wrapper。retention（TTL index）の管理。admin による history list 取得を提供。 |
-| Requirements | 5.1, 5.6 |
-
-**Service Interface**
+| Intent | 再同期の起点のページを 1 件探す。見つからないときと、一般ユーザーが起点にできないときは同じく `null` を返す |
+| Requirements | 2.2, 2.3, 2.7, 6.2 |
 
 ```typescript
+export interface ReconcileTarget {
+  readonly descendantCount: number;
+}
+
+export interface ReconcileTargetFinder {
+  findReconcilableTarget(targetPath: string, userId: string, isAdmin: boolean): Promise<ReconcileTarget | null>;
+}
+
+export function createReconcileTargetFinder(deps: { pageModel: ReconcileTargetPageModel }): ReconcileTargetFinder;
+```
+
+- 管理者: `{ path: targetPath }` で `findOne`。
+- 一般ユーザー: `resolveGroupIds(userId)` で所属グループを引き、`{ path: targetPath }` と `generateGrantCondition({ _id: userId }, groupIds, false, false, false)` の AND で `findOne`。公開、本人だけ・特定のユーザーに含まれるページ、所属グループのページが見つかる。「リンクを知っている人だけ」のページは見つからない。空のページは除かない。
+- projection は `descendantCount` だけ。`descendantCount` が無いページは 0 として返す。
+- パスは完全一致で探す。空文字や GROWI のパスの形でない値は、ページが見つからないので `invalid-target` になる（要件 1.5）。
+
+#### HistoryStore（`reconcile-history-store.ts`）
+
+| Field | Detail |
+|-------|--------|
+| Intent | 受け付けの記録を書き、終わっていない再同期を数え、受け付けの記録に突合の記録を合わせた履歴を返す |
+| Requirements | 5.1, 5.4, 5.5, 6.6, 6.7 |
+
+```typescript
+export interface ReconcileAcceptanceRecord {
+  readonly reconcileId: string;
+  readonly triggeredBy: { readonly userId: string; readonly isAdmin: boolean };
+  readonly targetType: ReconcileTargetType;
+  readonly targetPath: string;
+  readonly descendantCount: number;
+  readonly rejectReason: ReconcileRejectReason | null;
+  readonly triggeredAt: Date;
+}
+
 export interface ReconcileLogEntry {
   readonly reconcileId: string;
   readonly triggeredBy: { userId: string; isAdmin: boolean };
   readonly targetType: ReconcileTargetType;
   readonly targetPath: string;
-  /** target page の descendantCount（raw value、pages collection の field）。
-   *  rejected 時で target page が解決できない（invalid-target 等）場合は null。
-   *  plannedPageCount = (targetType === 'page') ? 1 : 1 + descendantCount として導出。 */
   readonly descendantCount: number | null;
   readonly processedCount: number;
   readonly status: 'pending' | 'running' | 'completed' | 'failed' | 'rejected';
@@ -767,86 +494,71 @@ export interface ReconcileLogEntry {
 }
 
 export interface HistoryStore {
-  create(entry: Omit<ReconcileLogEntry, 'startedAt' | 'completedAt' | 'lastError'>): Promise<void>;
-  updateStatus(
-    reconcileId: string,
-    patch: Partial<Pick<ReconcileLogEntry, 'status' | 'startedAt' | 'completedAt' | 'processedCount' | 'lastError' | 'rejectReason'>>,
-  ): Promise<void>;
-  listRecent(opts: { limit: number; offset?: number }): Promise<readonly ReconcileLogEntry[]>;
-  /** 起動時 migration が呼ぶ。status が 'running' / 'pending' の record を
-   *  status: 'failed', lastError: 'process-restarted', completedAt: now に bulk update し、件数を返す。
-   *  'pending' を含めるのは accept gate が log insert 後 / orchestrator promotion 前に crash した場合の
-   *  残留 record を吸収するため（VaultReconcileService の Acceptance gate ordering / Lifecycle invariants 参照）。 */
-  normalizeStaleLifecycle(): Promise<number>;
+  create(record: ReconcileAcceptanceRecord): Promise<void>;
+  countUnfinished(userId: string): Promise<{ readonly byUser: number; readonly total: number }>;
+  listRecent(opts: { limit: number; offset?: number }): Promise<readonly ReconcileLogEntry[]>; // newest first
 }
 ```
 
-**Implementation Notes**
-- `normalizeStaleLifecycle()` は起動時 migration から呼ばれ、`status: { $in: ['running', 'pending'] }` の record を `status: 'failed', lastError: 'process-restarted', completedAt: now` に正規化する。`pending` を対象に含めることで、accept gate の log insert（`status: 'pending'`）と `tryRunInBackground` の microtask schedule の間に process crash した場合の残留を吸収する。
-- TTL index は `triggeredAt` に `expireAfterSeconds = retentionDays * 86400` で張る。
+**`countUnfinished`**: `vault_reconcile_runs` の `running` の記録の ID と、`vault_instructions` で処理待ちの `reconcile` の指示の runId を集め、そのうち `vault_reconcile_log` に断りの理由を持たない受け付けの記録があるものを数える（全体と、その利用者の分）。受け付けの記録を持たない突合（定期の全件の突合など）は数えない。何を終わっていないと数えるかは growi-vault-page-placement の research.md の Decision P15 が決める。
 
----
+**`listRecent`**: `triggeredAt` と `_id` の新しい順に受け付けの記録を読み、受け付けた行の ID で突合の記録と処理待ちの指示を引いて、行ごとに次のとおり表示する。
+
+| 受け付けの記録 / 突合の記録 | status | processedCount | 時刻 / lastError |
+|------------------------------|--------|----------------|------------------|
+| 断りの理由あり | `rejected` | 0 | — |
+| 突合の記録なし、指示が処理待ち | `pending` | 0 | — |
+| 突合の記録なし、指示も処理待ちでない | `failed` | 0 | `lastError: 'not-started'` |
+| 突合の記録 `running` | `running` | `placedPageCount` | `startedAt` |
+| 突合の記録 `done` | `completed` | `placedPageCount` | `startedAt`、`completedAt` |
+| 突合の記録 `failed` | `failed` | `placedPageCount` | `startedAt`、`completedAt`、`lastError` は失敗の理由（`error` ならその文、それ以外は `limit-exceeded` などの種類） |
+
+突合の記録が無く、受け付けの記録が実行の欄（`status`、`processedCount`、`startedAt`、`completedAt`、`lastError`）を持つ古い形の行は、記録された値のとおりに表示する。終わっていない値の行は `failed`（`process-restarted`）として表示する。
 
 ### routes
 
-#### Admin Route Handler — `vault-admin.ts` 追記
+#### Admin Route Handler — `vault-admin.ts`
 
 | Field | Detail |
 |-------|--------|
-| Intent | `POST /vault/reconcile` と `GET /vault/reconcile-history` を追加。既存の `loginRequiredFactory + adminRequiredFactory` middleware chain で保護。 |
+| Intent | 管理者の起動と履歴。`loginRequiredFactory` と `adminRequiredFactory` で保護する |
 | Requirements | 1.1, 5.2, 5.6 |
 
-##### API Contract
-
 | Method | Endpoint | Request | Response | Errors |
 |--------|----------|---------|----------|--------|
-| POST | `/vault/reconcile` | `{ targetType: 'page' \| 'sub-tree', targetPath: string }` | `{ ok: true, data: ReconcileSubmitResult }` | 400 (invalid-target), 409 (bootstrap-not-done), 422 (page-count-exceeds-admin-limit), 429 (concurrency), 500 |
-| GET | `/vault/reconcile-history` | query: `limit, offset` | `{ ok: true, data: { entries: ReconcileLogEntry[], total: number } }` | 500 |
+| POST | `/_api/v3/vault/reconcile` | `{ targetType: 'page' \| 'sub-tree', targetPath: string }` | 202 `{ ok: true, data: ReconcileSubmitResult }` | 400, 409, 422, 429, 503（断りの理由）, 500 |
+| GET | `/_api/v3/vault/reconcile-history` | query: `limit`（既定 20）, `offset` | `{ ok: true, data: { entries: ReconcileLogEntry[], total: number } }`（`total` は返した行の数） | 500 |
 
-#### User Route Handler — `vault-page.ts` 新規
+#### User Route Handler — `vault-page.ts`
 
 | Field | Detail |
 |-------|--------|
-| Intent | 一般ユーザー向け endpoint。`loginRequiredFactory` のみで保護（admin 不要）。 |
-| Requirements | 1.2 |
-
-##### API Contract
+| Intent | 一般ユーザーの起動。`loginRequiredFactory` だけで保護し、`isAdmin: false` で `submit` を呼ぶ |
+| Requirements | 1.2, 2.1 |
 
 | Method | Endpoint | Request | Response | Errors |
 |--------|----------|---------|----------|--------|
-| POST | `/vault/page/reconcile` | `{ targetType: 'page' \| 'sub-tree', targetPath: string }` | `{ ok: true, data: ReconcileSubmitResult }` | 400, 409, 422, 429, 500 |
+| POST | `/_api/v3/vault/page/reconcile` | `{ targetType: 'page' \| 'sub-tree', targetPath: string }` | 202 `{ ok: true, data: ReconcileSubmitResult }` | 400, 409, 422, 429, 503（断りの理由）, 500 |
 
-- HTTP status code 対応:
-  - 400: invalid-target
-  - 409: bootstrap-not-done
-  - 422: page-count-exceeds-{user|admin}-limit（reject reason を body に含める）
-  - 429: user-concurrency-limit / system-concurrency-limit
-- response body には `reason`（reject 時） / `descendantCount` / `roleLimit` を含め、UI が i18n key 解決に使う。UI 側で `plannedPageCount = (targetType === 'page') ? 1 : 1 + descendantCount` を計算して「対象ページ数 N 件、上限 M 件」の表示に使う。
-
----
+- 断りは `reconcile-rejection.ts` の `respondReconcileRejected` が apiv3 のエラー形式で返す。エラーの code は断りの理由で、args に `ReconcileSubmitResult` を載せる。HTTP status は Error Handling の表のとおり。
 
 ### client
 
 #### VaultAdminSettings Reconcile Section
 
-| Field | Detail |
-|-------|--------|
-| Intent | 既存 VaultAdminSettings.tsx に Reconcile Section（trigger UI + history table）を追加。SWR で `/vault/reconcile-history` を 5 秒周期 refresh。 |
-| Requirements | 5.2, 5.3 |
-
-既存 8 セクションの並びに 9 番目として追加。trigger ボタン押下で `ReconcileTriggerModal` を表示、submit 後は SWR の `mutate` で history を即時更新。presentational のみで business logic を持たない。
+管理画面の 1 節。起動ボタンで `ReconcileTriggerModal`（`/vault/reconcile`）を開き、`ReconcileHistoryTable` に `/vault/reconcile-history` を SWR で 5 秒ごとに読み直して表示する。受け付けたら履歴を `mutate` する。
 
 #### ReconcileTriggerModal
 
-reactstrap Modal、内部に target type select + path input + confirm button。送信後の response が `rejected` ならエラー表示（reason に応じた i18n key）。`accepted` で modal close + history mutate。
+範囲の種類（ページだけ / ページと配下）とパスを選んで送る。断られたら `growi-vault.reconcile.rejected.<reason>`（理由が読めないときは `request-failed`）の文言を、受け付けたら `growi-vault.reconcile.accepted.message` を出す。管理者用と一般ユーザー用で送り先だけが違う。
 
 #### ReconcileHistoryTable
 
-history list を table 形式で表示。column: `triggeredAt / triggeredBy / target / processed / status / completedAt / lastError`。status が `failed` の行は danger 系の reactstrap badge。
+列は受付時刻 / 起動ユーザー / 範囲の種類 / パス / 反映したページ数 / 状態 / 完了時刻 / 最後のエラー。
 
 #### PageReconcileMenuItem
 
-PageTree item action として `usePageItemControl` 内で `onClickReconcile` callback を追加。クリック時に小型 modal で `targetType: 'page' | 'sub-tree'` を選び、`POST /vault/page/reconcile` を呼ぶ。submit 結果は modal 内のメッセージで feedback する（accepted / rejected reason をその場で表示）。
+ページツリーとサブナビゲーションのメニューの項目。押すと親が持つ `ReconcileTriggerModal`（`/vault/page/reconcile`）を開く。メニューが閉じてもモーダルが消えないよう、モーダルはメニューの外に置く。
 
 ---
 
@@ -856,7 +568,7 @@ PageTree item action として `usePageItemControl` 内で `onClickReconcile` ca
 
 | Aggregate | Root entity | Owned entities | Invariants |
 |-----------|-------------|----------------|------------|
-| Reconcile Lifecycle | `ReconcileLogEntry` (reconcileId) | — | status 遷移は `pending → running → completed \| failed` の単方向のみ。`rejected` は受付段階で `pending` を経ずに直接記録される派生形。 |
+| Reconcile Acceptance | `vault_reconcile_log` の 1 行（reconcileId） | — | 受け付けた行の reconcileId は `reconcile` の指示の runId と、突合の記録の `_id` に等しい。断った行は指示を持たない |
 
 ### Logical Data Model
 
@@ -865,43 +577,32 @@ PageTree item action として `usePageItemControl` 内で `onClickReconcile` ca
 | Field | Type | Index | Notes |
 |-------|------|-------|-------|
 | `_id` | ObjectId | — | mongoose default |
-| `reconcileId` | string (UUID v4) | unique | submit 時に発行、外部 referenceable |
-| `triggeredAt` | Date | TTL (`expireAfterSeconds = retentionDays * 86400`) | 受付時刻、retention 起点 |
-| `triggeredBy.userId` | ObjectId | (compound with triggeredAt) | reconcile を起動した user |
-| `triggeredBy.isAdmin` | boolean | — | 起動時点の admin 判定をスナップショット |
-| `targetType` | 'page' \| 'sub-tree' | — | enum |
-| `targetPath` | string | — | reconcile target |
-| `descendantCount` | number \| null | — | accept 時に target page から読んだ raw `descendantCount`（pages collection の field）。target page が解決できない reject（invalid-target / bootstrap-not-done 等）では null。`plannedPageCount = (targetType === 'page') ? 1 : 1 + descendantCount` として処理予定数を導出。 |
-| `processedCount` | number | — | orchestrator が処理した page 数（完了時に確定。`processedCount < plannedPageCount` で `partial-acl-filtered` を判定する heuristic に使用） |
-| `status` | enum | (compound with triggeredAt) | pending / running / completed / failed / rejected |
-| `rejectReason` | string \| null | — | rejected 時のみ |
-| `startedAt` | Date \| null | — | orchestrator 実行開始時刻 |
-| `completedAt` | Date \| null | — | 完了 / 失敗 / 拒否時刻 |
-| `lastError` | string \| null | — | failed 時の error message |
+| `reconcileId` | string (UUID) | unique | submit 時に発行。受け付けた行では `reconcile` の指示の runId |
+| `triggeredAt` | Date | TTL（30 日、model の定数 `RECONCILE_LOG_TTL_SECONDS`） | 受付時刻 |
+| `triggeredBy.userId` | ObjectId | `{ 'triggeredBy.userId': 1, triggeredAt: -1 }` | 起動した利用者 |
+| `triggeredBy.isAdmin` | boolean | — | 起動時点で管理者だったか |
+| `targetType` | 'page' \| 'sub-tree' | — | |
+| `targetPath` | string | — | 起点のパス |
+| `descendantCount` | number \| null | — | 受付時点の起点のページの `descendantCount`。`null` は古い形の行だけ |
+| `rejectReason` | string \| null | — | 受け付けた行は `null` |
+
+突合の状態、反映したページ数、時刻、失敗の理由は `vault_reconcile_runs`（growi-vault-page-placement）にあり、この collection には書かない。
 
 ### Data Contracts & Integration
 
-- 既存 `vault_instructions` collection への write: `bulk-upsert` op を既存 schema どおりに insert（payload shape は `growi-vault-gateway` design.md §VaultInstructionPayload を参照、変更なし）。
-- 新規 `vault_reconcile_log` collection は本 spec 内部のみで read/write される（vault-manager / gateway / resilience からの参照なし）。
+- `vault_instructions` への書き込み: `reconcile` の指示だけ（形は growi-vault-page-placement の `vault-instruction.ts`）。
+- `vault_reconcile_runs` と `vault_instructions` の処理待ちの指示は読むだけ。
+- `vault_reconcile_log` は apps/app のこの spec だけが読み書きする。
 
 ---
 
 ## Audit Events
 
-`apps/app/src/interfaces/activity.ts` に以下 5 定数を追加（既存 `ACTION_VAULT_RESILIENCE_*` の並びの直後）:
-
-```typescript
-export const ACTION_VAULT_RECONCILE_STARTED = 'vault.reconcile.started';
-export const ACTION_VAULT_RECONCILE_COMPLETED = 'vault.reconcile.completed';
-export const ACTION_VAULT_RECONCILE_FAILED = 'vault.reconcile.failed';
-export const ACTION_VAULT_RECONCILE_REJECTED = 'vault.reconcile.rejected';
-export const ACTION_VAULT_RECONCILE_PARTIAL_ACL_FILTERED = 'vault.reconcile.partial-acl-filtered';
-```
+`apps/app/src/interfaces/activity.ts` の `ACTION_VAULT_RECONCILE_REJECTED = 'vault.reconcile.rejected'`。
 
 Emission point:
-- `ReconcileService.submit`: rejected 時に `vault.reconcile.rejected` を emit。
-- `ReconcileService.submit` (no-op path): no-op completed として `vault.reconcile.completed` を emit。
-- `ReconcileOrchestrator.run`: started / completed / failed / partial-acl-filtered を emit。`partial-acl-filtered` は完了時に `!isAdmin && processedCount < plannedPageCount` のとき emit する（accept 時は countDocuments を打たないため正確な ACL filter 件数を知らず、orchestrator 完了時の `processedCount` を heuristic に使う）。
+- `ReconcileService.submit` は、依存に `createActivity` を受け取ったとき、範囲のページ数の上限・同時実行数の上限・指示の書き込みの失敗で断るたびに `vault.reconcile.rejected` を呼ぶ。data は `{ reconcileId, reason }` で、ページ数の断りには `descendantCount` と `roleLimit` を足す。
+- 受け付けた再同期の開始・完了・失敗は監査ログに出さない。突合の記録に残り、管理画面の履歴に出る（要件 5.4）。
 
 ---
 
@@ -909,68 +610,60 @@ Emission point:
 
 ### Error Strategy
 
-- **400 (invalid-target)**: TargetResolver が `reason: 'invalid-target'` を返したケース。response body に reason を含めて UI が i18n 解決。
-- **409 (bootstrap-not-done)**: resilience の `bootstrapState !== 'done'` で `VAULT_RECONCILE_REJECT_WHEN_BOOTSTRAP_NOT_DONE=true`（default）。UI に「bootstrap 完了後に再試行」を提示。
-- **422 (page-count-exceeds-*-limit)**: response body に `descendantCount` と `roleLimit` と `targetType` を含め、UI 側で `plannedPageCount = (targetType === 'page') ? 1 : 1 + descendantCount` を計算して「N 件が対象、上限 M 件以下に絞る」または admin 依頼への誘導を表示。
-- **429 (concurrency-limit)**: response body に reason（user / system）を含め、UI に「進行中の reconcile 完了後に再試行」を表示。
-- **500 (unexpected)**: lastError を server log に記録、UI には generic error メッセージ。
-- **200 + `noop: true`（ACL 全除外）**: ACL で対象が全除外された場合は 422 ではなく 200 + `noop: true` で返す（要件 2.6）。
+| 断りの理由 | HTTP | 記録 | 利用者への案内（i18n） |
+|------------|------|------|------------------------|
+| `invalid-target` | 400 | なし | target のパスが無効 |
+| `bootstrap-not-done` | 409 | なし | bootstrap が終わってから再試行 |
+| `page-count-exceeds-user-limit` | 422 | 受け付けの記録 + 監査ログ | 範囲を絞るか、管理者に頼む |
+| `page-count-exceeds-admin-limit` | 422 | 受け付けの記録 + 監査ログ | 範囲を絞るか、`VAULT_BOOTSTRAP_ON_START=force` で作り直す |
+| `user-concurrency-limit` | 429 | 受け付けの記録 + 監査ログ | 進行中の再同期が終わってから再試行 |
+| `system-concurrency-limit` | 429 | 受け付けの記録 + 監査ログ | いずれかの再同期が終わってから再試行 |
+| `instruction-write-failed` | 503 | 監査ログ | しばらくしてから再試行 |
+
+- 予期しない例外は 500 を返し、サーバーのログに残す。
+- 受け付けた再同期の突合の失敗（`limit-exceeded`、作り直しによる置き換え、そのほかのエラー）は vault-manager が突合の記録に書き、履歴に出る（growi-vault-page-placement の Error Strategy と ReconcileRunner）。
 
 ### Monitoring
 
-- 全 reject / failed は `vault.reconcile.*` audit event として記録される。
-- `vault_reconcile_log` の `status: 'failed'` 件数が異常に多い場合は運用側で確認するための観測点。
+- 断りは監査ログ（`createActivity` を受け取ったとき）と、上限による断りは履歴の `rejected` の行で確かめる。
+- 受け付けた再同期の失敗は、履歴の `failed` の行と `lastError` で確かめる。
 
 ---
 
 ## Security Considerations
 
-- 認証は GROWI 既存 web セッション middleware（`loginRequiredFactory` / `adminRequiredFactory`）に統一。PAT は使わない。
-- 一般ユーザーが他ユーザーの ACL を侵さないよう、AclEvaluator が必ず page-grant 評価で write 権を持つページのみを対象にする（要件 2.3 / 2.4）。
-- reject reason の enum 値以外に内部情報を response に含めない（情報漏洩の防止）。例えば「ACL で N 件除外された」を一般ユーザーには出さず、admin の history 画面でのみ集計を可視化する。
-- `targetPath` の regex injection を TargetResolver で escape。
+- 認証は GROWI の web セッション（`loginRequiredFactory` / `adminRequiredFactory`）。PAT は使わない。
+- 一般ユーザーは、閲覧できるページ（「リンクを知っている人だけ」を除く）だけを起点にできる。起点にできないページは存在しないページと同じ `invalid-target` で断り、履歴にも残さない（要件 2.3・2.7）。
+- 反映は範囲の中のページを利用者の権限によらず DB の記録に合わせるだけなので、利用者が読める namespace は広がらない（growi-vault-page-placement の要件 8.3）。
+- 一般ユーザーへの応答には `descendantCount` を含めない。範囲のページ数の上限で受け付けたか断ったかの違いからは、読めない配下が上限を超えるほどあることが分かりうる（growi-vault-page-placement の要件 8.6 の例外）。
+- 起点は `findOne` のパスの完全一致で探すので、パスを正規表現として使わない。
 
 ---
 
 ## Performance & Scalability
 
-**設計方針**: 手動 reconcile は **局所補修用途に閉じる**。大規模 sweep が必要な drift は resilience の自動補修（drift detector）または `VAULT_BOOTSTRAP_ON_START=force` の全 wipe 経路に誘導する。本 spec の reconcile は default で「1 request あたり最大 1000 page、system-wide 同時 3 reconcile」までしか受け付けない。
+**受付ゲート**（目標: p99 ≤ 200ms、要件 6.10）。DB の読み書きは次のとおり。
 
-**Accept gate（同期 path）の予算**
-- 追加 DB I/O: target page の `findOne({ path: targetPath }, { descendantCount: 1, grant: 1, grantedUsers: 1, grantedGroups: 1 }).lean()` のみ（`path` index による単一 lookup）。
-- 加えて非 admin path で `pageGrantService.getUserRelatedGroups(user)` 1 query。
-- 上限判定は `targetPage.descendantCount` の単純比較。**`countDocuments` は accept gate で発行しない**（要件 6.2）。
-- target SLO: accept gate p99 ≤ 200ms（要件 6.10）。
+- bootstrap の状態の読み出し（`app:vaultReconcileRejectWhenBootstrapNotDone` が `true` のとき）
+- 一般ユーザーだけ: `resolveGroupIds`（所属グループ）
+- 起点のページの `findOne`（`path` の index）
+- `countUnfinished`: `running` の突合の記録、処理待ちの `reconcile` の指示、その ID の `vault_reconcile_log`
+- `writeInstruction`（失敗したら 1 回やり直す）と、受け付けの記録の insert
 
-**Orchestrator（非同期 path）の予算**
-- 1 reconcile あたり最大 `plannedPageCount = (targetType === 'page') ? 1 : 1 + descendantCount`（≤ 1000）件の page を `pageModel.find(eligibleQuery).limit(plannedPageCount + 1).lean().cursor()` で stream。
-- `.lean()` 指定で Mongoose document inflate を回避（plain object は Mongoose document の概ね 1/3〜1/5 のメモリ）。
-- 同時保持 memory: 1 reconcile あたり namespace buffer の合計エントリ数 ≤ `plannedPageCount + chunkSize`（chunk flush 後のクリアと、unique namespace 数の上限が page 数で押さえられるため）。エントリ 1 件は数百 bytes 程度のため、1 reconcile あたり数 MB 以内。**system-wide 3 並列で peak ≈ 10 MB 程度**。
-- `vault_instructions` への insert 件数: 1 reconcile あたり ≤ `ceil(plannedPageCount / chunkSize) × (unique namespace 数)`。実用上は chunkSize=100 / plannedPageCount=1000 で最大数十件、3 並列でも 100 件オーダー以内。
-- target SLO: 1 reconcile の orchestrator 実行時間 ≤ 120 秒（default 上限値で完了する保守的目安、要件 6.10）。
+範囲のページ数の判定に `countDocuments` は使わない（要件 6.2）。
 
-**Defense-in-depth: orchestrator 側ハードキャップ**
-- `descendantCount` は GROWI 内部で `$inc` により eventually consistent に維持されるため瞬間的に stale になる可能性がある。
-- accept gate の見積もり違いに対する保険として、orchestrator の cursor に `limit(plannedPageCount + 1)` を付与し、+1 件目を見たら `status: 'failed', lastError: 'limit-exceeded'` で停止する（要件 6.11）。これにより accept gate が underestimate しても実処理 page 数は厳格に `plannedPageCount + 1` 以内に有界化される。
+**受け付けたあと**: apps/app で動く処理は無い。突合の時間と負荷は growi-vault-page-placement が持つ（vault-manager は指示を 1 件ずつ処理し、範囲を区切りごとに進める）。
 
-**同時実行と outbox 負荷**
-- per-user 同時 1（default）、system-wide 同時 3（default）。一般ユーザーの DoS を抑制しつつ、admin による複数並行操作の選択肢は残す。
-- outbox 滞留: peak で 3 並列 × 数十 instruction = 100 件オーダー。drift detector の通常負荷より十分小さく、vault-manager consumer の throughput に対して backpressure 機構は不要と判断。運用観測点として `vault_instructions` の depth を既存 resilience の監視に相乗りさせる。
+**履歴**: 1 画面の行数（既定 20）ぶんの受け付けの記録と、その ID の突合の記録と処理待ちの指示を読む。
 
-**Retention**
-- `vault_reconcile_log` の retention は TTL index（`expireAfterSeconds = retentionDays * 86400`）で自動削除。
-- 注意: TTL の `expireAfterSeconds` は collection 作成時に固定。`VAULT_RECONCILE_HISTORY_RETENTION_DAYS` を運用中に変更しても既存 index は更新されないため、変更時は manual `collMod` または再起動 + index 再作成が必要（運用ドキュメント側に明記）。
-
-**Multi-replica 化（将来）**
-- multi-replica 化（`growi-vault-ha`）が将来適用された場合、in-memory concurrency は Redis lease 等への移行が必要 — Revalidation Triggers に明示済み。
+**保存期間**: `vault_reconcile_log` は `triggeredAt` の TTL index（30 日）で消える。
 
 ---
 
 ## Supporting References
 
-- `.kiro/specs/growi-vault-gateway/design.md` — PAT 認証 / ACL / `VaultNamespaceMapper` の既存 interface
-- `.kiro/specs/growi-vault-manager/design.md` — `applyBulkUpsert` の冪等性契約 / `isExcludedFromVault` filter
-- `.kiro/specs/growi-vault-resilience/design.md` — Trash 責務分離原則 / drift-detector の cursor stream pattern / 7-state bootstrap state machine / `vault_instructions` outbox
-- `apps/app/src/features/growi-vault/server/services/resilience/drift-detector.ts` — cursor stream + namespace 計算 + chunk flush の参照実装
-- `apps/app/src/features/growi-vault/server/routes/vault-admin.ts` — admin route の既存 pattern
-- `apps/app/src/features/growi-vault/client/admin/VaultAdminSettings.tsx` — admin UI セクション拡張の参照実装
+- `.kiro/specs/growi-vault-page-placement/requirements.md` — 要件 8（手動の再同期）、要件 2・6・7
+- `.kiro/specs/growi-vault-page-placement/design.md` — ReconcileRunner、ReconcileService / ReconcileTarget / ReconcileHistoryStore（変更）、InstructionWriter、Error Strategy
+- `.kiro/specs/growi-vault-page-placement/research.md` — Decision P14、P15 と「P15 の補足」
+- `.kiro/specs/growi-vault-resilience/design.md` — bootstrap の状態機械
+- `apps/app/src/features/growi-vault/server/services/reconcile/` — 受付ゲート、起点の確認、履歴の実装

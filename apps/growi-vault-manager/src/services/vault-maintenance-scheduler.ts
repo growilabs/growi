@@ -259,7 +259,7 @@ export function createVaultMaintenanceScheduler(): VaultMaintenanceScheduler {
   ): Promise<void> {
     const currentCommitOid = await VaultRepoStorage.readRef(nsRef(namespace));
     if (currentCommitOid == null) {
-      // The ref was deleted (reset-all) while this squash was queued;
+      // The ref was deleted (by the wipe of a rebuild) while this squash was queued;
       // writing it back would resurrect the namespace.
       return;
     }

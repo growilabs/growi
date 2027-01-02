@@ -138,11 +138,17 @@ export const setup = (crowi, _app) => {
    * @apiParam {String} pageId
    */
   api.getPageTag = async (req, res) => {
+    const { pageId } = req.query;
     const result = {};
     try {
-      result.tags = await prisma.pagetagrelations.listTagNamesByPage(
-        req.query.pageId,
-      );
+      // A page the viewer cannot see answers as a page that does not exist
+      // (no tags), so the answer tells nothing about its existence.
+      const isAccessible =
+        typeof pageId === 'string' &&
+        (await Page.isAccessiblePageByViewer(pageId, req.user));
+      result.tags = isAccessible
+        ? await prisma.pagetagrelations.listTagNamesByPage(pageId)
+        : [];
     } catch (err) {
       return res.json(ApiResponse.error(err));
     }

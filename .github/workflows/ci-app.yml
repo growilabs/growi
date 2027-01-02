@@ -17,10 +17,12 @@ on:
       - .github/mergify.yml
       - .github/workflows/ci-app.yml
       - .github/scripts/start-mongodb-replica-set.sh
+      - .github/scripts/print-mongodb-diagnostics.sh
       - biome.json
       - tsconfig.base.json
       - turbo.json
       - pnpm-lock.yaml
+      - bin/lockfile/**
       - package.json
       - apps/app/**
       - '!apps/app/docker/**'
@@ -31,10 +33,12 @@ on:
       - .github/mergify.yml
       - .github/workflows/ci-app.yml
       - .github/scripts/start-mongodb-replica-set.sh
+      - .github/scripts/print-mongodb-diagnostics.sh
       - biome.json
       - tsconfig.base.json
       - turbo.json
       - pnpm-lock.yaml
+      - bin/lockfile/**
       - package.json
       - apps/app/**
       - '!apps/app/docker/**'
@@ -78,6 +82,20 @@ jobs:
         run: |
           pnpm add turbo --global
           pnpm install --frozen-lockfile
+
+      # Why this is required: .claude/rules/project-structure.md "Duplicate Versions"
+      # minimumReleaseAge=0: without it, pnpm also fails when the lockfile holds a version
+      # published in the last 24 hours, because it wants to move it back to an older one
+      - name: Check duplicate dependencies
+        run: |
+          if ! pnpm dedupe --check --config.minimumReleaseAge=0; then
+            echo "::error title=pnpm dedupe --check failed::If the log above says ERR_PNPM_DEDUPE_CHECK_ISSUES, pnpm-lock.yaml has duplicates: run 'pnpm dedupe --config.minimumReleaseAge=0' at the repository root and commit pnpm-lock.yaml. Any other error (for example ERR_PNPM_META_FETCH_FAIL, a network failure) is not about duplicates: re-run this job."
+            exit 1
+          fi
+
+      # Not covered by the check above, which passes when the ranges do not overlap
+      - name: Check that CodeMirror, Lezer and Yjs have a single version
+        run: node bin/lockfile/check-single-version.ts
 
       - name: Check attachment-text-extractor-client orval drift
         run: |
@@ -180,6 +198,11 @@ jobs:
           turbo run test --filter=./packages/* --env-mode=loose
 
 
+      - &mongodb-diagnostics-step
+        name: Print MongoDB diagnostics
+        if: failure()
+        run: .github/scripts/print-mongodb-diagnostics.sh
+
       - name: Slack Notification
         uses: weseek/ghaction-slack-notification@master
         if: failure()
@@ -259,6 +282,8 @@ jobs:
           MONGO_URI: mongodb://localhost:27017/growi_test?replicaSet=rs0
           VITE_ELASTICSEARCH_URI: http://localhost:9200/growi
           VITE_ELASTICSEARCH_VERSION: ${{ matrix.elasticsearch-version.env }}
+
+      - *mongodb-diagnostics-step
 
       - name: Slack Notification
         uses: weseek/ghaction-slack-notification@master

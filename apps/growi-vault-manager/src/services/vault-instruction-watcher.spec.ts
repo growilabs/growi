@@ -566,4 +566,125 @@ describe('VaultInstructionWatcher', () => {
       );
     });
   });
+
+  describe('requeueing', () => {
+    const REQUEUE_DELAY_MS = 1_000;
+
+    /** Answers a requeue on its first call for `id`, then the given outcome. */
+    function requeueOnceThen(
+      id: string,
+      delayMs: number,
+      then: InstructionOutcome = 'processed',
+    ): void {
+      let requeued = false;
+      processWith((current) => {
+        if (current === id && !requeued) {
+          requeued = true;
+          return Promise.resolve({ kind: 'requeue', delayMs });
+        }
+        return Promise.resolve(then);
+      });
+    }
+
+    /** A sleep that holds the requeue wait until opened or aborted, and passes any other wait. */
+    function heldRequeueWait(): {
+      readonly sleep: (ms: number, signal: AbortSignal) => Promise<void>;
+      readonly waits: number[];
+      readonly release: () => void;
+    } {
+      const released = gate();
+      const waits: number[] = [];
+      const sleep = (ms: number, signal: AbortSignal): Promise<void> => {
+        waits.push(ms);
+        if (ms !== REQUEUE_DELAY_MS) {
+          return Promise.resolve();
+        }
+        return Promise.race([released.opened, untilAborted(signal)]).then(
+          () => undefined,
+        );
+      };
+      return { sleep, waits, release: released.open };
+    }
+
+    it('puts an instruction requeued at once behind the instructions already queued', async () => {
+      mocks.pendingIds = ['step', 'other'];
+      requeueOnceThen('step', 0);
+
+      await startAndDrain(createVaultInstructionWatcher());
+
+      await vi.waitFor(() =>
+        expect(processedIds()).toEqual(['step', 'other', 'step']),
+      );
+    });
+
+    it('waits before putting a failed instruction back, while later instructions are processed', async () => {
+      mocks.pendingIds = ['failing', 'next'];
+      requeueOnceThen('failing', REQUEUE_DELAY_MS);
+      const { sleep, waits, release } = heldRequeueWait();
+      const watcher = createVaultInstructionWatcher({ sleep });
+
+      await startAndDrain(watcher);
+      deliver('later');
+      await vi.waitFor(() =>
+        expect(processedIds()).toEqual(['failing', 'next', 'later']),
+      );
+      expect(waits).toEqual([REQUEUE_DELAY_MS]);
+
+      release();
+      await vi.waitFor(() =>
+        expect(processedIds()).toEqual(['failing', 'next', 'later', 'failing']),
+      );
+      await watcher.stop();
+    });
+
+    it('skips another delivery of an instruction waiting to be put back', async () => {
+      mocks.pendingIds = ['failing'];
+      requeueOnceThen('failing', REQUEUE_DELAY_MS);
+      const { sleep, release } = heldRequeueWait();
+      const watcher = createVaultInstructionWatcher({ sleep });
+
+      await startAndDrain(watcher);
+      deliver('failing');
+      deliver('marker');
+      await vi.waitFor(() =>
+        expect(processedIds()).toEqual(['failing', 'marker']),
+      );
+
+      release();
+      await vi.waitFor(() =>
+        expect(processedIds()).toEqual(['failing', 'marker', 'failing']),
+      );
+      await watcher.stop();
+    });
+
+    it('puts nothing back once stopped, and processes it again on the next start', async () => {
+      mocks.pendingIds = ['failing'];
+      requeueOnceThen('failing', REQUEUE_DELAY_MS);
+      const { sleep } = heldRequeueWait();
+      const watcher = createVaultInstructionWatcher({ sleep });
+
+      await startAndDrain(watcher);
+      await watcher.stop();
+      await settle();
+      expect(processedIds()).toEqual(['failing']);
+
+      stream = new FakeChangeStream();
+      mocks.watchInserts.mockReturnValue(stream);
+      await startAndDrain(watcher);
+      expect(processedIds()).toEqual(['failing', 'failing']);
+      await watcher.stop();
+    });
+
+    it('counts the requeued instructions in the drain summary', async () => {
+      mocks.pendingIds = ['step', 'done'];
+      requeueOnceThen('step', 0);
+
+      await startAndDrain(createVaultInstructionWatcher());
+
+      expect(watcherLogger().info).toHaveBeenCalledWith(
+        expect.objectContaining({ processed: 1, requeued: 1 }),
+        'vault-instruction-watcher: drain complete',
+      );
+    });
+  });
 });

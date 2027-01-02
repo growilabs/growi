@@ -31,4 +31,18 @@ describe('AdminNavigation', () => {
 
     expect(aiLinks.length).toBeGreaterThan(0);
   });
+
+  it('renders a link to the Change Proposal settings page right after the AI settings link', () => {
+    // Act
+    render(<AdminNavigation />);
+
+    // Assert: in the desktop list-group, the link follows the AI settings link
+    const hrefs = screen
+      .getAllByRole('link')
+      .map((el) => el.getAttribute('href'));
+    const aiIndex = hrefs.indexOf('/admin/ai');
+
+    expect(aiIndex).toBeGreaterThanOrEqual(0);
+    expect(hrefs[aiIndex + 1]).toBe('/admin/change-proposal');
+  });
 });

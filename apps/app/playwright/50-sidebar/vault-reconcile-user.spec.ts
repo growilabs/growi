@@ -66,6 +66,8 @@ test.describe('User Vault Reconcile from page sub-nav', () => {
         'too many pages',
         'reconcile in progress',
         'system reconcile limit',
+        'could not be started',
+        'request failed',
       ];
       const matched = knownRejectFragments.some((frag) => text.includes(frag));
       expect(matched, `Unexpected reject message: "${text}"`).toBeTruthy();

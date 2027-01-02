@@ -9,7 +9,7 @@ GROWI は監視・可観測性のために OpenTelemetry を採用しており�
   - `@opentelemetry/api ^1.9.0`
   - `@opentelemetry/sdk-node ^0.217.0`
   - `@opentelemetry/instrumentation-http ^0.217.0`, `@opentelemetry/instrumentation-express ^0.65.0`, `@opentelemetry/instrumentation-mongodb ^0.70.0`, `@opentelemetry/instrumentation-mongoose ^0.63.0`（4 instrumentation を direct import で利用。`@opentelemetry/auto-instrumentations-node` は採用しない — Design Decisions 参照）
-  - `@opentelemetry/exporter-trace-otlp-grpc`, `@opentelemetry/exporter-metrics-otlp-grpc ^0.202.0`
+  - `@opentelemetry/exporter-trace-otlp-grpc`, `@opentelemetry/exporter-metrics-otlp-grpc ^0.217.0`
   - `@opentelemetry/sdk-metrics ^2.0.1`, `@opentelemetry/resources ^2.0.1`, `@opentelemetry/sdk-trace-node ^2.0.1`
   - `@opentelemetry/semantic-conventions ^1.34.0`
 - 全コードは server-only。クライアント側からの import は無い。

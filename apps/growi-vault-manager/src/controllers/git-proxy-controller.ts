@@ -26,6 +26,7 @@ import { Controller } from '@tsed/di';
 import { AcceptMime, Get, Post } from '@tsed/schema';
 import type { Request, Response } from 'express';
 
+import { ClientFormatGuard } from '../middlewares/client-format-guard.js';
 import { SharedSecretAuth } from '../middlewares/shared-secret-auth.js';
 import { encodePktLine } from '../services/vault-pkt-line.js';
 import { getRepoPath } from '../services/vault-repo-storage.js';
@@ -93,7 +94,7 @@ const UNSUPPORTED_FILTER_RESPONSE = encodePktLine(
 );
 
 @Controller('/internal/git')
-@UseBefore(SharedSecretAuth)
+@UseBefore(SharedSecretAuth, ClientFormatGuard)
 export class GitProxyController {
   /**
    * Advertise refs for git clone / fetch negotiation.

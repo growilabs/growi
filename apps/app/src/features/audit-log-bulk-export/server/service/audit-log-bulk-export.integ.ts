@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import mongoose from 'mongoose';
 
 import type { SupportedActionType } from '~/interfaces/activity';
@@ -136,7 +137,28 @@ describe('AuditLogBulkExportService', () => {
           where: { id: jobId },
         });
         expect(createdJob?.filters.actions).toEqual(['PAGE_CREATE']);
-        expect(createdJob?.filters.users).toContain(user._id.toString());
+        expect(createdJob?.filters.usernames).toEqual([user.username]);
+      });
+
+      // The cron takes a job without the list for one stored by an earlier version.
+      it.each([
+        ['given', ['alice']],
+        ['omitted', undefined],
+      ])('should store the usernames as a list when they are %s', async (_label, usernames) => {
+        const jobId = await auditLogBulkExportService.createOrResetExportJob(
+          { usernames },
+          AuditLogBulkExportFormat.json,
+          user._id,
+        );
+
+        // Check the document exactly as it is stored in the database.
+        const storedJob = await mongoose.connection
+          .collection('auditlogbulkexportjobs')
+          .findOne({ _id: new mongoose.Types.ObjectId(jobId) });
+        expect(storedJob?.filters).toEqual({
+          usernames: usernames ?? [],
+          actions: [],
+        });
       });
 
       it('should reset existing job when restartJob is true', async () => {
@@ -151,6 +173,12 @@ describe('AuditLogBulkExportService', () => {
             user._id,
           );
 
+        await prisma.auditlogbulkexportjobs.claimLease(
+          firstJobId,
+          'running',
+          new Date(),
+        );
+
         const secondJobId =
           await auditLogBulkExportService.createOrResetExportJob(
             filters,
@@ -164,7 +192,43 @@ describe('AuditLogBulkExportService', () => {
         const job = await prisma.auditlogbulkexportjobs.findUnique({
           where: { id: firstJobId },
         });
-        expect(job?.restartFlag).toBe(true);
+        expect(job?.lease).toBeNull();
+      });
+
+      // The cron fails a job without usernames, so restarting it would never export anything.
+      it.each([
+        ['no filter', {}],
+        ['an action filter', { actions: ['PAGE_VIEW' as const] }],
+      ])('should create a new job instead of restarting one stored without usernames, with %s', async (_label, filters) => {
+        const { insertedId } = await mongoose.connection
+          .collection('auditlogbulkexportjobs')
+          .insertOne({
+            user: user._id,
+            filters: { users: [], actions: [], ...filters },
+            // Earlier versions left empty conditions out of the hash.
+            filterHash: createHash('sha256')
+              .update(JSON.stringify(filters))
+              .digest('hex'),
+            format: AuditLogBulkExportFormat.json,
+            status: AuditLogBulkExportJobStatus.exporting,
+            restartFlag: false,
+            totalExportedCount: 0,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          });
+
+        const jobId = await auditLogBulkExportService.createOrResetExportJob(
+          filters,
+          AuditLogBulkExportFormat.json,
+          user._id,
+          true,
+        );
+
+        expect(jobId).not.toBe(insertedId.toString());
+        const createdJob = await prisma.auditlogbulkexportjobs.findUnique({
+          where: { id: jobId },
+        });
+        expect(createdJob?.filters.usernames).toEqual([]);
       });
     });
 
@@ -244,6 +308,24 @@ describe('AuditLogBulkExportService', () => {
         expect(firstJobId).not.toBe(secondJobId);
       });
 
+      it('should not treat requests differing only in usernames as duplicates', async () => {
+        const createJob = (usernames?: string[]) =>
+          auditLogBulkExportService.createOrResetExportJob(
+            { actions: ['PAGE_VIEW'], usernames },
+            AuditLogBulkExportFormat.json,
+            user._id,
+          );
+
+        const jobIds = [
+          await createJob(),
+          await createJob(['deleted user 1']),
+          await createJob(['deleted user 2']),
+          await createJob([user.username]),
+        ];
+
+        expect(new Set(jobIds).size).toBe(jobIds.length);
+      });
+
       it('should not throw error if previous job is completed', async () => {
         const filters: { actions: SupportedActionType[] } = {
           actions: ['PAGE_VIEW'],
@@ -274,32 +356,44 @@ describe('AuditLogBulkExportService', () => {
   });
 
   describe('resetExportJob', () => {
-    it('should set restartFlag to true', async () => {
-      const filters = { actions: ['PAGE_VIEW'] as SupportedActionType[] };
-
+    it('should take the job away from its run and let another one claim it', async () => {
+      const jobs = prisma.auditlogbulkexportjobs;
       const jobId = await auditLogBulkExportService.createOrResetExportJob(
-        filters,
+        { actions: ['PAGE_VIEW'] },
         AuditLogBulkExportFormat.json,
         user._id,
       );
+      expect(await jobs.claimLease(jobId, 'running', new Date())).toBe(true);
+      expect(await jobs.claimLease(jobId, 'next', new Date())).toBe(false);
 
-      const job = await prisma.auditlogbulkexportjobs.findUnique({
-        where: { id: jobId },
-      });
-      expect(job?.restartFlag).toBeFalsy();
+      await auditLogBulkExportService.resetExportJob(
+        await jobs.findUniqueOrThrow({ where: { id: jobId } }),
+      );
 
-      if (job) {
-        await auditLogBulkExportService.resetExportJob(job);
-      }
-
-      const updatedJob = await prisma.auditlogbulkexportjobs.findUnique({
-        where: { id: jobId },
-      });
-      expect(updatedJob?.restartFlag).toBe(true);
+      expect(await jobs.updateAsHolder(jobId, 'running', new Date())).toBe(
+        false,
+      );
+      expect(await jobs.claimLease(jobId, 'next', new Date())).toBe(true);
     });
   });
 
   describe('filter canonicalization', () => {
+    it('should ignore repeated usernames when detecting duplicates', async () => {
+      await auditLogBulkExportService.createOrResetExportJob(
+        { usernames: ['alice', 'alice'] },
+        AuditLogBulkExportFormat.json,
+        user._id,
+      );
+
+      await expect(
+        auditLogBulkExportService.createOrResetExportJob(
+          { usernames: ['alice'] },
+          AuditLogBulkExportFormat.json,
+          user._id,
+        ),
+      ).rejects.toThrow(DuplicateAuditLogBulkExportJobError);
+    });
+
     it('should generate same job for logically equivalent filters', async () => {
       const filters1: { actions: SupportedActionType[]; usernames: string[] } =
         {

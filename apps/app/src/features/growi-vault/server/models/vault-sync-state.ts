@@ -1,4 +1,4 @@
-import type mongoose from 'mongoose';
+import type { VaultApplyRetry } from '@growi/core/dist/interfaces/vault';
 import type { Document, Model } from 'mongoose';
 import { Schema } from 'mongoose';
 
@@ -8,7 +8,7 @@ import { getOrCreateModel } from '~/server/util/mongoose-utils';
  * Bootstrap lifecycle states managed by apps/app (VaultBootstrapper).
  *
  * States added in resilience phase (requirements 1.11, 1.12):
- *   verifying — post-sync completeness check in progress
+ *   verifying — waiting for vault-manager's rebuild run (bootstrapRunId)
  *   retrying  — waiting for the next automatic retry after a transient failure
  *   escalated — retry budget exhausted; manual intervention required
  */
@@ -26,7 +26,6 @@ export type BootstrapState =
  *
  * Field ownership:
  *   - bootstrap* fields — owned and written by apps/app (VaultBootstrapper)
- *   - drift* fields     — owned and written by apps/app (DriftSweeper)
  *   - resumeToken / lastProcessedAt / watcherInstanceId — owned and written by
  *     vault-manager; apps/app reads these fields but MUST NOT write them.
  */
@@ -41,9 +40,6 @@ export interface IVaultSyncState {
   /** Current phase of the bootstrap process. */
   bootstrapState: BootstrapState;
 
-  /** The _id of the last page processed during bootstrap (used for resume). Null until bootstrap starts. */
-  bootstrapCursor: mongoose.Types.ObjectId | null;
-
   /** When the current (or most recent) bootstrap run started. */
   bootstrapStartedAt: Date | null;
 
@@ -53,7 +49,7 @@ export interface IVaultSyncState {
   /** Estimated total number of pages to process, set at bootstrap start. */
   bootstrapTotalEstimated: number | null;
 
-  /** Number of pages processed so far in the current bootstrap run. */
+  /** Pages vault-manager has placed so far in the rebuild run this bootstrap waits on. */
   bootstrapProcessed: number;
 
   /**
@@ -104,50 +100,10 @@ export interface IVaultSyncState {
   bootstrapRetryAborted: boolean;
 
   /**
-   * Timestamp of the most recent post-sync completeness check (requirement 1.12).
+   * The vault_reconcile_runs id of the reconcile run that this bootstrap waits
+   * on. Null until a bootstrap has started its run.
    */
-  bootstrapCompletenessLastCheckedAt: Date | null;
-
-  /**
-   * Result of the most recent completeness check: 'ok' or 'failed' (requirement 1.12).
-   */
-  bootstrapCompletenessLastResult: 'ok' | 'failed' | null;
-
-  /**
-   * The maximum page _id seen in the change-stream snapshot taken at bootstrap
-   * start. Used to bound which pages the completeness check must verify (requirement 1.12).
-   */
-  bootstrapStreamSnapshotMaxId: mongoose.Types.ObjectId | null;
-
-  // -------------------------------------------------------------------------
-  // apps/app owned fields (DriftSweeper writes these — requirement 5.3)
-  // -------------------------------------------------------------------------
-
-  /**
-   * High-watermark timestamp for drift detection; pages modified before this
-   * point have already been reconciled.
-   */
-  driftLastWatermark: Date | null;
-
-  /** Timestamp of the most recent drift sweep execution. */
-  driftLastSweepAt: Date | null;
-
-  /**
-   * Cumulative count of drift events detected since the process last started.
-   * Reset on restart (in-memory semantics reflected here for persistence).
-   */
-  driftDetectedSinceBoot: number;
-
-  /**
-   * Cumulative count of repair instructions emitted since the process last started.
-   */
-  driftRepairsEmittedSinceBoot: number;
-
-  /**
-   * Error message from the most recent failed drift sweep.
-   * Null when last sweep succeeded.
-   */
-  driftLastError: string | null;
+  bootstrapRunId?: string | null;
 
   // -------------------------------------------------------------------------
   // vault-manager owned fields (apps/app reads only)
@@ -173,6 +129,19 @@ export interface IVaultSyncState {
    * apps/app MUST NOT write this field.
    */
   watcherInstanceId: string | null;
+
+  /**
+   * Format version of the vault content, written by vault-manager when a
+   * rebuild has wiped it. Absent on a vault never rebuilt with the placement
+   * list. apps/app MUST NOT write this field.
+   */
+  contentFormatVersion?: number | null;
+
+  /**
+   * The instruction vault-manager is retrying, or null when none is.
+   * apps/app MUST NOT write this field.
+   */
+  applyRetry?: VaultApplyRetry | null;
 }
 
 export interface VaultSyncStateDocument extends IVaultSyncState, Document {
@@ -210,7 +179,6 @@ const vaultSyncStateSchema = new Schema<
       required: true,
       default: 'pending',
     },
-    bootstrapCursor: { type: Schema.Types.ObjectId, default: null },
     bootstrapStartedAt: { type: Date, default: null },
     bootstrapCompletedAt: { type: Date, default: null },
     bootstrapTotalEstimated: { type: Number, default: null },
@@ -228,28 +196,27 @@ const vaultSyncStateSchema = new Schema<
     bootstrapRetryAttempts: { type: Number, required: true, default: 0 },
     bootstrapRetryNextAt: { type: Date, default: null },
     bootstrapRetryAborted: { type: Boolean, required: true, default: false },
-    bootstrapCompletenessLastCheckedAt: { type: Date, default: null },
-    bootstrapCompletenessLastResult: {
-      type: String,
-      enum: ['ok', 'failed', null],
-      default: null,
-    },
-    bootstrapStreamSnapshotMaxId: {
-      type: Schema.Types.ObjectId,
-      default: null,
-    },
 
-    // apps/app owned fields — drift sweeper (requirement 5.3)
-    driftLastWatermark: { type: Date, default: null },
-    driftLastSweepAt: { type: Date, default: null },
-    driftDetectedSinceBoot: { type: Number, required: true, default: 0 },
-    driftRepairsEmittedSinceBoot: { type: Number, required: true, default: 0 },
-    driftLastError: { type: String, default: null },
+    bootstrapRunId: { type: String, default: null },
 
     // vault-manager owned fields (read-only for apps/app)
     resumeToken: { type: Schema.Types.Mixed, default: null },
     lastProcessedAt: { type: Date, default: null },
     watcherInstanceId: { type: String, default: null },
+    // No defaults: apps/app never writes these, so an upsert must not add them.
+    contentFormatVersion: { type: Number },
+    applyRetry: {
+      type: new Schema(
+        {
+          op: { type: String, required: true },
+          attempts: { type: Number, required: true },
+          since: { type: Date, required: true },
+          lastError: { type: String, required: true },
+        },
+        { _id: false },
+      ),
+      default: undefined,
+    },
   },
   {
     collection: 'vault_sync_state',

@@ -64,7 +64,7 @@ requirements.md の受け入れ条件は、この基準で削らない。受け�
 - 人の保存と適用が共通に使う、ページごとの通知の処理（`server/service/page-save/page-notifications.ts`。グローバル通知の送信と、編集の `PAGE_UPDATE` の activity の記録）
 - 管理者の設定キー、設定の API、設定画面
 - Proposal の取得・一覧・承認・スキップ・破棄・取り消し・リビジョンの印の取得の REST API と、その応答の形
-- 兄弟の spec の画面で共通に使う client の部品（`features/change-proposal/client/shared/`）: Change オペレーションの種類・Change オペレーションの状態・全体の状態・理由・戻せない理由・Proposal のライフサイクル・つながりの関係・Proposal 承認者の機能の言葉（Proposal 承認者・承認・却下・放棄・コメント・Proposal の目的・レビュー）の表示名の表と適用率の文言、`translation` の名前空間の `change_proposal.*` の翻訳キー（5 言語）、`i18next.config.ts` の `preservePatterns`、適用率の割合と残りの Change オペレーションを決める純関数、diff2html の設定と CSS、詳細ページの URL を作る `buildProposalHref`。ページ履歴の差分（`RevisionDiff`）もこれを使う
+- 兄弟の spec の画面で共通に使う client の部品（`features/change-proposal/client/shared/`）: Change オペレーションの種類・Change オペレーションの状態・全体の状態・理由・戻せない理由・Proposal のライフサイクル・つながりの関係・Proposal 承認者の機能の言葉（Proposal 承認者・承認・却下・放棄・コメント・Proposal の目的・レビュー）の表示名の表と適用率の文言、`translation` の名前空間の `change_proposal.*` の翻訳キー（5 言語）、`i18next.config.ts` の `preservePatterns`、適用率の割合と残りの Change オペレーションを決める純関数、diff2html の設定と CSS、詳細ページの URL を作る `buildProposalHref`。ページ履歴の差分（`RevisionDiff`）もこれを使う。差分の文字列を表示する部品 `UnifiedDiffView` は、`client/shared/diff/` に置き、その barrel から export する（viewer の詳細ページと ai-agent のチャット画面が使う）
 - Proposal 承認者の保存（`reviewers`）と、Proposal 承認者かどうか・Proposal を取得するユーザーの役割・承認権限チェック・見えるライフサイクルの判定
 - 承認・却下・放棄・Proposal 承認者の追加と削除のサーバー側の処理と API、レビュー待ちの一覧（`GET /review-queue`）。承認の記録（Change オペレーションの項目）と、却下と放棄の記録（`reviews`）。却下と放棄は、Change オペレーションの状態・承認・Proposal のライフサイクル・適用率を変えない
 - Proposal 承認者への通知（`review-request`）と、Proposal 作成者へのレビューの結果の通知（`review-result`）の snapshot の契約と作成。レビューと Proposal 承認者の追加・削除の activity の 5 つの action と、activity の snapshot の項目 `reviewChannel`
@@ -81,6 +81,7 @@ requirements.md の受け入れ条件は、この基準で削らない。受け�
 - ページ履歴・Recent Changes・ページの見出しの印の画面（`change-proposal-viewer`）
 - 閲覧できるかどうかの新しい判定の規則。既存の `Page.findByIdAndViewer` / `findByIdsAndViewer` だけを使う
 - `isUpdatable` の判定の中身と、エディタが `revisionId` を送るかどうかの判定（変えない）
+- 設定「ユーザーページを無効にする」（`security:disableUserPages`）の扱いは `disable-user-pages-viewer-scope` spec が持つ（この spec の読み取り・書き込みの入口は、閲覧者の条件を通る取得に従う）
 
 ### Allowed Dependencies
 - `apps/app/src/server/service/page/`（`pageService.updatePage` / `create` / `renamePage` / `deleteCompletely`）と `pageOperationService.canOperate`
@@ -97,7 +98,7 @@ requirements.md の受け入れ条件は、この基準で削らない。受け�
 ### Revalidation Triggers
 次の変更をしたときは、`change-proposal-ai-agent` と `change-proposal-viewer` の結合を確かめ直す。
 - `ChangeProposalService` の公開の関数（作成・承認・取得）の入力と結果の形（作成の任意の `trigger` を含む）と、`ServiceError` の値
-- server の barrel が export するもの（`createChangeProposalService` と型 `ChangeProposalService`。`createProposal`・`approve`・`getForViewer` などは、この関数が返すサービスの関数である。ほかに型 `ProposalQuery`、`readChangeProposalSettings`、router を作る関数）と、`interfaces` の barrel が export するもの（型、`MAX_TOTAL_BODY_BYTES`、`ApplyTrigger` / `ApplyResult` / `RevertResult`）
+- server の barrel が export するもの（`createChangeProposalService` と型 `ChangeProposalService`。`createProposal`・`approve`・`getForViewer` などは、この関数が返すサービスの関数である。ほかに型 `ProposalQuery`、`readChangeProposalSettings`、router を作る関数、route の middleware の並び `readAccessChain` / `writeAccessChain` と、route の activity をサービスに渡す `requestTrigger`。`change-proposal-ai-agent` の route が使う。入口の入力から案を組み立てる `resolveOperationInputs`・`toCreatableOperationInputs` と型 `ResolveOperationInputsResult` は、`change-proposal-mcp` の design.md が決める）と、`interfaces` の barrel が export するもの（型、`MAX_TOTAL_BODY_BYTES`、`ApplyTrigger` / `ApplyResult` / `RevertResult`）
 - REST API の応答の形（`ChangeProposalView` / `OperationView` / `ApplyResult` / `RevertResult`）、戻せない理由の値（`RevertRefusalReason`）、Change オペレーションの種類・状態・理由の値。ページがもう無い Change オペレーションに返すパス（`recordedPathOf`。`delete-completely` (完全な削除) は取り消し対象の `create` (新規作成) の Change オペレーションのパス、`edit` (編集) は適用した時点に記録したパス `appliedPagePath`）と、一覧の要約の `pages` にそのパスを入れる扱い（`pages[].path` は任意である。パスを記録する前に適用した `edit` の Change オペレーションは、ページの ID だけで入る）
 - Proposal 作成者以外のユーザーに返す Change オペレーションの決まり（Proposal 作成者と、Proposal 作成者でも Proposal 承認者でもないユーザーは `selectVisibleOperations`、Proposal 承認者は `decideReviewScope`。対象のページがもう無い Change オペレーションを、取り消した人と取り消し対象 Proposal の作成者にも表示のために返し、取り消しの対象には入れない扱いを含む）と、Proposal 作成者以外に返す `lastAppliedAt` の決め方。viewer の詳細ページは、取り消しの Proposal と取り消し対象 Proposal のあいだのリンクを、取り消した人と取り消し対象 Proposal の作成者のどちらも開けることと、取り消したあとに取り直した詳細に、取り消した Change オペレーションが残ることを、この決まりに頼っている
 - まとめたアプリ内通知の snapshot の形と、`targetModel` の名前、受け取る人の決め方
@@ -121,6 +122,7 @@ requirements.md の受け入れ条件は、この基準で削らない。受け�
 - 通知の新しい種類（snapshot の `kind` が `review-request` と `review-result`）と、その形。この 2 つの通知の action は、きっかけになった activity の action（作成・Proposal 承認者の追加・承認・却下・放棄）なので、通知を読む側は、形を action ではなく snapshot の `kind` で選ぶ
 - activity の新しい 5 つの action（`CHANGE_PROPOSAL_APPROVE`・`_REJECT`・`_ABSTAIN`・`_REVIEWER_ADD`・`_REVIEWER_REMOVE`）と、snapshot の型 `ChangeProposalReviewSnapshot`（項目 `reviewChannel`）と type guard `isChangeProposalReviewActivity`。監査ログの表示・検索の処理が読む。Proposal 作成者の承認でも、承認の activity は求めの ID に、適用の activity は新しい ID（`ip` と `endpoint` が空）に記録されること
 - 公開の順序: viewer の承認の画面とレビュー待ちの一覧、ai-agent で Proposal 承認者を指定する仕組みが入ったあとで、設定キー `app:changeProposalReviewersEnabled` を有効にする（初期値は無効。無効の間は、Proposal 承認者の指定と追加を受け付けない）
+- `disable-user-pages-viewer-scope` が上の層の閲覧判定（`addViewerCondition` と、それを通る取得の関数）の動きを変えたら、この spec の該当の入口（`edit`・`move` の移動元・`delete-completely` の `findByIdAndViewer`、作成の確認の `check-create-targets.ts`、取り消しの判定の `findByIdsAndViewer`）を再確認する
 
 ## Architecture
 
@@ -621,7 +623,7 @@ function updateChangeProposalSettings(input: ChangeProposalSettingsUpdate): Prom
 - 適用と取り消しは `EssentialActionGroup` に入れ、監査ログの設定にかかわらず記録する（要件 7.5）。
 - 監査ログの分類（`SupportedActionCategory.CHANGE_PROPOSAL = 'ChangeProposal'`）の正規表現は `^CHANGE_PROPOSAL_` を直接書く。分類名を大文字にするだけの既存の書き方では `CHANGEPROPOSAL` になり、action の名前と合わないためである。
 - レビューと Proposal 承認者の追加・削除は、`CHANGE_PROPOSAL_APPROVE`・`CHANGE_PROPOSAL_REJECT`（Change オペレーションごとの却下と全体の却下）・`CHANGE_PROPOSAL_ABSTAIN`・`CHANGE_PROPOSAL_REVIEWER_ADD`・`CHANGE_PROPOSAL_REVIEWER_REMOVE` として記録する。5 つとも `EssentialActionGroup` と `MediumActionGroup` に入れ、監査ログの設定にかかわらず記録する（要件 20.8・20.10）。通知のためだけの action は作らない（ReviewNotifier の節）。
-- この 5 つでは、`recordProposalActivity` の引数 `channel` が必須で、snapshot の `reviewChannel` に経路（`ui` / `api` / `ai-tool`）を入れる。作成・適用・取り消しでは `channel` を渡せない（型で分けている）。`username` は保存の処理（`settle-activity-record.ts` の `?? context?.username`）が入れる。誰を追加・削除したかは activity に書かず、Proposal の `reviewers` の記録で分かる。1 つの求めは追加か削除のどちらか 1 つだけなので、1 つの求めにつき 1 行になる。作成のときの Proposal 承認者の指定は、作成の activity に含まれ、別には記録しない。
+- この 5 つでは、`recordProposalActivity` の引数 `channel` が必須で、snapshot の `reviewChannel` に経路（`ui` / `api` / `ai-tool`）を入れる。作成・適用・取り消しでは `channel` を渡せない（型で分けている）。`username` は保存の処理（`createByParameters`）が、記録する `user` から入れる。誰を追加・削除したかは activity に書かず、Proposal の `reviewers` の記録で分かる。1 つの求めは追加か削除のどちらか 1 つだけなので、1 つの求めにつき 1 行になる。作成のときの Proposal 承認者の指定は、作成の activity に含まれ、別には記録しない。
 - 経路を残す snapshot の型は `interfaces/activity.ts` の `ChangeProposalReviewSnapshot`（type guard は action で判別する `isChangeProposalReviewActivity`）で、`ISnapshot` の和集合に入っている。保存先の `ActivitiesSnapshot` は、すべての activity が共有する 1 つの composite 型なので、項目 `reviewChannel String?` を足している（「channel」だけだと Slack のチャンネルと取り違えやすい）。activity を実際に保存する経路（`emit('update')` → `settleActivityRecord` → `createByParameters`）は snapshot の項目を手で並べて組み立てるので、`ISnapshot` に新しい形を足すときは、`createByParameters`、`updateByParameters` が使う `buildSnapshotUpdateEnvelope`、`PersistableSnapshotFields`（`server/models/activity.ts`）の 3 か所を一緒に直す。直さないと、書いても保存されず黙って捨てられる。
 - 承認の activity は、HTTP の求めならその求めの activity の ID に記録する。承認の求めで動く適用は背景の適用として呼ぶので、適用の activity は新しい ID で、操作者は Proposal 作成者、`ip` と `endpoint` は空（DB には `''`）になる。Proposal 作成者の承認でも同じである。1 回の適用が複数の人の承認をまとめて書くことがあり、適用の activity に承認した人の `ip` を並べると監査ログを誤って読ませるためで、承認した人は承認の activity と Change オペレーションの `approvedBy` で分かる（要件 20.9）。却下・放棄・追加・削除の activity の `ip` と `endpoint` は、route の middleware が保存した値がそのまま入る。Proposal 承認者の `ip` が適用の activity に入りうる経路は、適用の結果の記録（`proposal-applier.ts` の `reportApplied`）に `request` を渡すときだけで、承認の入口は渡さない。
 - 何も書かなかった求め（同時の承認の 2 人目、適用済みのキーだけを求めた、衝突で書けなかった、すべて重複していた追加など）は、activity を記録しない。route の activity は記録されないまま、middleware の後始末で捨てられる（応答は成功のまま）。ただし削除は、読んだ時点の有効な Proposal 承認者の指定で決めるので、同時に同じ人を外した 2 つの求めの両方に REMOVE の行が残ることがある（誰が誰を外したかは `removedBy` と `removedAt` が持つので、受け入れる）。
@@ -635,7 +637,7 @@ function updateChangeProposalSettings(input: ChangeProposalSettingsUpdate): Prom
 | Intent | Proposal を作る側と route が Proposal を扱うときに呼ぶ、ただ 1 つのサービス |
 
 **Responsibilities & Constraints**
-- 作成: Proposal 作成者がゲスト・読み取り専用でないこと、`validateProposalInput`、1 日の件数（Proposal 作成者が、サーバーの日付の 0 時から作った、Proposal 作成元が `revert` (取り消し) でない Proposal の数）、対象のページを Proposal 作成者が閲覧できること（`findByIdAndViewer`、人の保存と同じ判定）、元のリビジョンが対象のページのものであること、`basedOn` があれば `validateBasedOn`（「後続と見直しの作成の流れ」）、を確かめてから保存する。閲覧できない場合と存在しない場合は同じ `target-unavailable` を返す（要件 1.11）。保存のあとで `selectAutoApplyTargets`（`basedOn` の関係を渡す。`rework` (見直し) なら空）の Change オペレーションに `approvedAt` を付け、`apply` を呼ぶ。ページごとの通知設定は、Proposal を作る側が `perPageNotifications` を渡せばその値、渡さなければ `true` で保存する。`follow-up` (後続) Proposal・`rework` (見直し) Proposal も同じ（要件 1.17）。Change オペレーションの数の上限は設定の値（初期値 50）で `validateProposalInput` が確かめ、1 日の件数は設定に数があるときだけ確かめる（初期値は値が無く、確かめない。要件 8.10）。（対象のページの確認では、適用時と同じ `findUserPageWriteRefusal` で、ユーザーページの保護（無効の `/user` 配下、存在しないユーザーのホームの下）にあたる Change オペレーションも `target-unavailable`（Change オペレーションの番号つき）で断る。AI には「ページが無いか、閲覧できない」と同じ値で伝わる）（対象のページの確認には、移動元が `isMovableSourcePath` を満たすこともある）
+- 作成: Proposal 作成者がゲスト・読み取り専用でないこと、`validateProposalInput`、1 日の件数（Proposal 作成者が、サーバーの日付の 0 時から作った、Proposal 作成元が `revert` (取り消し) でない Proposal の数）、対象のページを Proposal 作成者が閲覧できること（`findByIdAndViewer`、人の保存と同じ判定）、元のリビジョンが対象のページのものであること、`basedOn` があれば `validateBasedOn`（「後続と見直しの作成の流れ」）、を確かめてから保存する。閲覧できない場合と存在しない場合は同じ `target-unavailable` を返す（要件 1.11）。保存のあとで `selectAutoApplyTargets`（`basedOn` の関係を渡す。`rework` (見直し) なら空）の Change オペレーションに `approvedAt` を付け、`apply` を呼ぶ。ページごとの通知設定は、Proposal を作る側が `perPageNotifications` を渡せばその値、渡さなければ `true` で保存する。`follow-up` (後続) Proposal・`rework` (見直し) Proposal も同じ（要件 1.17）。Change オペレーションの数の上限は設定の値（初期値 50）で `validateProposalInput` が確かめ、1 日の件数は設定に数があるときだけ確かめる（初期値は値が無く、確かめない。要件 8.10）。（新規作成のパスと移動先は、適用時と同じ `findUserPageWriteRefusal` で確かめ、無効の `/user` の下と、存在しないユーザーのホームの下にあたる Change オペレーションを `target-unavailable`（Change オペレーションの番号つき）で断る。既にあるページは `findByIdAndViewer` が設定に従って除く（`disable-user-pages-viewer-scope` spec）。AI には「ページが無いか、閲覧できない」と同じ値で伝わる）（対象のページの確認には、移動元が `isMovableSourcePath` を満たすこともある）
 - 作成の Proposal 承認者と Proposal の目的: 入力の形と上限（Proposal 承認者は重複をまとめたあとで `MAX_REVIEWERS` = 20 まで、Proposal の目的は `MAX_PURPOSE_LENGTH` = 2000 コードポイントまで）は `normalize-create-input.ts` が確かめ、誤りは `input-rejected`（`too-many-reviewers` / `purpose-too-long` / `invalid-reviewer`）にする。渡された Proposal 承認者は、機能の切り替え（Settings の節）と、実在の確認（ユーザーは有効な状態の人だけ、グループは文書があるか。ID が ObjectId の形でないときも見つからない扱い）を通し、だめなら `reviewers-disabled` / `reviewer-not-found` を返す（要件 15.5）。Proposal 承認者を渡さなかった `follow-up` (後続) Proposal・`rework` (見直し) Proposal は、オリジナルの Proposal のその時点の有効な Proposal 承認者の指定を引き継ぐ（要件 22.4）。引き継いだ Proposal 承認者の指定の `addedBy` と `addedAt` は、Proposal 作成者と今回の作成の日時に付け直す（オリジナルの Proposal で Proposal 承認者を足した人が、Proposal 承認者への通知の「追加した人を除く」で誤って外れないため。追加の経緯はオリジナルの Proposal の記録に残る）。`follow-up` Proposal・`rework` Proposal で `reviewers: []` を明示すると、引き継がず Proposal 承認者なしになる。Proposal 承認者を渡さない通常の作成は、Proposal 承認者なし（Proposal 作成者だけが承認する）で保存する。
 - 作成の流れは「保存 → 作成の activity の記録 → 自動適用 → Proposal 承認者への通知」である。Proposal 承認者への通知（`notifyReviewRequest`）には、保存した Proposal をそのまま渡し、読み直さない。Proposal 作成者以外の Proposal 承認者がいれば自動適用は何も書かないので、保存したものが最新であり、読み直しは保存のあとで作成全体を失敗させうる経路を足すだけだからである。通知の宛先の候補は有効な個人の Proposal 承認者、追加した人は Proposal 作成者とする。activity の ID は作成の activity のものを使う。
 - ページごとの通知設定の変更: Proposal 作成者でなければ `not-found`、`lifecycle` が `open` でなければ `not-open` を返す（スキップと同じ。要件 7.14–7.16）。`setPerPageNotifications` で書き、すでに適用した Change オペレーションには何もしない。管理者の通知設定が無効のときも値は保存する（画面は、管理者の通知設定が有効なときだけ切り替えを出す）。
@@ -923,6 +925,7 @@ interface ProposalQueryService {
 - `change_proposal.` で始まるキーは、この表からだけ引く。画面ごとの文言は、兄弟の spec がそれぞれ `change_proposal_viewer.*` と `change_proposal_chat.*` に置く。
 - diff2html の設定は `RevisionDiff.tsx` から移し、`RevisionDiff` も同じ関数を使う。設定の値（`outputFormat: 'side-by-side'`、`drawFileList: false`）と、色の決め方（GROWI のテーマの明暗、テーマが両方に対応するときは利用者の明暗の設定、どちらも無ければ `AUTO`）は今のまま変えない（要件 11.3）。
 - diff2html の CSS は `diff2html.vendor-styles.ts` を入口にし、画面は prebuild で作られる `diff2html.vendor-styles.prebuilt` を読み込む（`vendor-styles-components` の決まり）。
+- `UnifiedDiffView`（差分の文字列を diff2html で表示する部品と、その CSS module）は、viewer の詳細ページと ai-agent のチャット画面が同じ見た目で使う。`client/shared/` の barrel（`index.ts`）には入れず、`client/shared/diff/` の barrel から export する。`client/shared/` の barrel は画面が最初に読み込む部品からも import されるので、そこに入れると diff2html とその CSS がそれらの部品と一緒に読み込まれるためである。
 - 状態 `stale` の表示名は、ページが先に変わっていたために見送ったことを表す言葉にし、対応が要る誤りとしては表さない。全体の状態 `discarded` とライフサイクル `discarded` の表示名は、残りの Change オペレーションを適用せずに閉じたことを表す言葉にする（要件 11.5。5 言語の文言は `translation.json` にある）。
 - 適用率の文言は、`ACHIEVEMENT_LABEL_KEY` に `percent`（`toAchievementPercent` の値）を渡して作る。`toAchievementPercent` が null（分母が 0）のときと、`achievement` が無い（取り消しの Proposal）ときは、ライフサイクル `settled` の表示名だけを出す。この文言は Proposal 作成者にだけ返る値から作るので、件数を画面に出さない決まり（viewer）には当たらない。
 - 残りの Change オペレーション（`selectRemainingOperations`）は、状態が `BASED_ON_ELIGIBLE_STATUSES['follow-up']` に入り、理由が `skipped-by-requester` でない Change オペレーションである。適用率の分母に入って分子に入らない Change オペレーションのうち、まだ承認できる `pending` (適用待ち) を除いたものに当たる。viewer の、適用されなかった Change オペレーションの一覧と、ai-agent で `follow-up` (後続) Proposal を作るときの対象が、どちらもこの関数を使う。
@@ -949,7 +952,7 @@ function selectRemainingOperations(operations: readonly OperationView[]): readon
 
 // proposal-links.ts
 function formatProposalShortId(proposalId: string): string; // '#' + the last 8 characters of the id
-function buildProposalHref(proposalId: string): string;      // `/me/change-proposals/${proposalId}`; the detail page route is owned by change-proposal-viewer
+export { buildProposalHref } from '../../interfaces/proposal-path'; // (proposalId: string) => string, `/me/change-proposals/${proposalId}`; the detail page route is owned by change-proposal-viewer
 
 // diff2html-options.ts
 function buildDiff2HtmlOptions(colorScheme: ColorSchemeType): Diff2HtmlConfig;
@@ -1113,7 +1116,7 @@ type ReviewRecord = {
 
 | キー | 型 | 初期値 | 環境変数 | 画面 |
 |---|---|---|---|---|
-| `app:changeProposalEnabled` | boolean | `false` | `CHANGE_PROPOSAL_ENABLED` | あり |
+| `app:changeProposalEnabled` | boolean | `true` | `CHANGE_PROPOSAL_ENABLED` | あり |
 | `changeProposal:isEditEnabled` | boolean | `true` | `CHANGE_PROPOSAL_IS_EDIT_ENABLED` | あり |
 | `changeProposal:isCreateEnabled` | boolean | `true` | `CHANGE_PROPOSAL_IS_CREATE_ENABLED` | あり |
 | `changeProposal:isMoveEnabled` | boolean | `true` | `CHANGE_PROPOSAL_IS_MOVE_ENABLED` | あり |
@@ -1129,7 +1132,7 @@ type ReviewRecord = {
 - Change オペレーションの数の上限の初期値は 50 である。管理者は数を変えられ、空にすると確かめない。1 日の件数の上限の初期値は `null`（値が無い）で、これは「上限なし」を意図した初期値である。管理者が数を入れたときだけ確かめる（要件 8.10）。
 - Proposal が `open` (進行中) のままでいられる期限の初期値は 30 日（`2592000` 秒）である（OQ-1 で決定）。作成のときに `createdAt` にこの秒数を足して `expiresAt` に入れ、保守用の cron はこの `expiresAt` を見て期限切れにする。値が 0 以下・数字以外のときは `null`（期限なし）と読み、期限切れにしない。この設定は画面に出していないので、期限をなくすには環境変数に `0` を入れる。
 - 管理者の通知設定の初期値は `false` である。初期の状態では、適用でページごとの通知を出さない（要件 8.9）。
-- Change オペレーションの種類ごとの有効化の初期値は有効にする。全体の書き込み機能が初期値で無効なので、管理者が有効にしたときに 3 つとも使える状態から始まる。
+- Change オペレーションの種類ごとの有効化の初期値は有効にする。全体の書き込み機能の初期値も有効なので、何も設定していない環境でも 3 つとも使える。
 
 ### Data Contracts & Integration
 

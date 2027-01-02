@@ -5,10 +5,6 @@ import type {
 } from '@growi/core';
 import { isIPageNotFoundInfo } from '@growi/core';
 import { ErrorV3 } from '@growi/core/dist/models';
-import {
-  isUserPage,
-  isUsersTopPage,
-} from '@growi/core/dist/utils/page-path-utils';
 import type { HydratedDocument } from 'mongoose';
 
 import type { PageDocument } from '~/server/models/page';
@@ -22,18 +18,17 @@ const logger = loggerFactory(
 
 export interface RespondWithSinglePageOptions {
   revisionId?: string;
-  disableUserPages?: boolean;
 }
 
 /**
  * Generate and send a single page response via Express.
  *
  * Handles success (200), not found (404), forbidden (403), and error (500) responses.
- * Optionally initializes revision field and checks disableUserPages setting.
+ * Optionally initializes revision field.
  *
  * @param res - Express response object
  * @param pageWithMeta - Page data with metadata (success or not-found states)
- * @param options - Optional revisionId and disableUserPages settings
+ * @param options - Optional revisionId
  */
 export async function respondWithSinglePage(
   res: ApiV3Response,
@@ -42,7 +37,7 @@ export async function respondWithSinglePage(
     | IDataWithMeta<null, IPageNotFoundInfo>,
   options: RespondWithSinglePageOptions = {},
 ): Promise<void> {
-  const { revisionId, disableUserPages = false } = options;
+  const { revisionId } = options;
   let { data: page } = pageWithMeta;
   const { meta } = pageWithMeta;
 
@@ -58,18 +53,6 @@ export async function respondWithSinglePage(
       new ErrorV3('Page is not found', 'page-not-found', undefined, meta),
       404,
     );
-  }
-
-  // Check disableUserPages setting
-  if (disableUserPages && page != null) {
-    const isTargetUserPage = isUserPage(page.path) || isUsersTopPage(page.path);
-
-    if (isTargetUserPage) {
-      return res.apiv3Err(
-        new ErrorV3('Page is forbidden', 'page-is-forbidden'),
-        403,
-      );
-    }
   }
 
   // Populate page data with revision information

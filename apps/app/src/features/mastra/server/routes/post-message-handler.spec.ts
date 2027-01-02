@@ -57,6 +57,18 @@ vi.mock('../services/get-or-create-thread', () => ({
 // runtime, which cannot resolve lodash in this sandbox. We invoke the handler
 // (the last middleware) directly, so stub the chain builder to keep the factory
 // import side-effect-free.
+// The change proposal wiring (token kind, ledger, run context) has its own
+// spec; here every run is one with the write feature disabled.
+vi.mock('./post-message-change-proposal', () => ({
+  prepareChangeProposalRun: () =>
+    Promise.resolve({
+      writeCapability: { offered: false, reason: 'feature-disabled' },
+      maxSteps: 10,
+    }),
+}));
+vi.mock('~/features/change-proposal-ai/server', () => ({
+  createCoreServiceGetter: () => vi.fn(),
+}));
 vi.mock('./post-message-validator', () => ({
   buildPostMessageValidator: () => [],
 }));

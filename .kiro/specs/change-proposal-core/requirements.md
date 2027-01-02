@@ -269,7 +269,7 @@ Change オペレーションの状態とは別に、Proposal 全体が動いて�
 
 **残っている差**（自動テストでは確かめられないこと）:
 - 5.9: 取り消しの結果を取り消し対象の Change オペレーションに書く処理が 3 回とも失敗すると、取り消し対象の Change オペレーションは `applied` (適用済み) のまま残る。もう一度取り消しを求めれば判定し直される（research.md の決定「取り消しの結果を取り消し対象の Change オペレーションに書く処理は、例外のときだけその場で 2 回までやり直す」）。
-- 5.14: 管理者がユーザーページを無効にしたあと、`/user` の下に触れる `edit` (編集)・`move` (移動) の取り消しは、5.14 の判定では「戻せる」と出ても、取り消しの Proposal の Change オペレーションを適用するときに `revert-refused` (取り消し不可)（対象のページが無い）になる（research.md の決定「適用でも、人の route と同じユーザーページの保護を通す」）。
+- 5.14: 管理者がユーザーページを無効にしたあと、`/user` の下のページの編集の取り消し、`/user` の下への移動の取り消し、`/user` の下の作成の取り消しは、判定に使うページの情報が閲覧者の条件で絞られるので、5.14 の判定の時点で `revert-refused` (取り消し不可)（対象のページが無い）になる。差が残るのは `/user` の下から外への `move` の取り消しだけで、5.14 の判定では「戻せる」と出るが、取り消しの Proposal の Change オペレーションを適用するときに、`/user` の下へ書き戻すことになるため `revert-refused` になる（research.md の決定「適用でも、人の route と同じユーザーページの保護を通す」。この設定の扱いは `disable-user-pages-viewer-scope` spec が持つ）。
 
 ### Requirement 6: 作った Change Proposal の記録
 
@@ -321,7 +321,7 @@ Change オペレーションの状態とは別に、Proposal 全体が動いて�
 **Objective:** 管理者として、AI などからの書き込みを許すかどうか、どの種類の Change オペレーションを許すか、どこまで自動で適用するか、どれだけの量を許すかを決めたい。wiki 全体に対する書き込みの量と範囲を管理するため。
 
 #### Acceptance Criteria
-1. The Change Proposal System shall 書き込み機能の有効・無効を管理者が設定できるようにし、初期値を無効にする。
+1. The Change Proposal System shall 書き込み機能の有効・無効を管理者が設定できるようにし、初期値を有効にする。
 2. The Change Proposal System shall `edit` (編集)・`create` (新規作成)・`move` (移動) のそれぞれの種類について、Change オペレーションの有効・無効を管理者が設定できるようにする。
 3. The Change Proposal System shall 自動適用の方針として「しない」「自分が作ったページだけ」「すべて」のいずれかを管理者が設定できるようにし、初期値を「しない」にする。
 4. The Change Proposal System shall 1 件の Proposal あたりの Change オペレーション数の上限と、Proposal 作成者ごとの 1 日あたりの Proposal の件数の上限を、管理者が設定できるようにする。

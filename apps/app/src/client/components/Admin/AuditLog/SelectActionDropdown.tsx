@@ -1,5 +1,5 @@
 import type { FC } from 'react';
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useId, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type {
@@ -32,6 +32,8 @@ type Props = {
 
 export const SelectActionDropdown: FC<Props> = (props: Props) => {
   const { t } = useTranslation();
+  // The list and the export dialog show this at the same time.
+  const id = useId();
   const {
     actionMap,
     availableActions,
@@ -132,7 +134,7 @@ export const SelectActionDropdown: FC<Props> = (props: Props) => {
       <button
         className="btn btn-outline-secondary dropdown-toggle"
         type="button"
-        id="dropdownMenuButton"
+        id={`${id}-toggle`}
         data-bs-toggle="dropdown"
       >
         <span className="material-symbols-outlined me-1">bolt</span>
@@ -140,7 +142,7 @@ export const SelectActionDropdown: FC<Props> = (props: Props) => {
       </button>
       <ul
         className="dropdown-menu select-action-dropdown"
-        aria-labelledby="dropdownMenuButton"
+        aria-labelledby={`${id}-toggle`}
       >
         {dropdownItems.map((item) => (
           <div key={item.actionCategory}>
@@ -149,8 +151,10 @@ export const SelectActionDropdown: FC<Props> = (props: Props) => {
                 <input
                   type="checkbox"
                   className="form-check-input"
-                  id={`checkboxCategory${item.actionCategory}`}
-                  defaultChecked
+                  id={`${id}-category-${item.actionCategory}`}
+                  checked={item.actions.every((action) =>
+                    actionMap.get(action),
+                  )}
                   onChange={(e) => {
                     multipleActionCheckboxChangedHandler(
                       item.actions,
@@ -160,7 +164,7 @@ export const SelectActionDropdown: FC<Props> = (props: Props) => {
                 />
                 <label
                   className="form-label form-check-label"
-                  htmlFor={`checkboxCategory${item.actionCategory}`}
+                  htmlFor={`${id}-category-${item.actionCategory}`}
                 >
                   {t(`admin:audit_log_action_category.${item.actionCategory}`)}
                 </label>
@@ -172,7 +176,7 @@ export const SelectActionDropdown: FC<Props> = (props: Props) => {
                   <input
                     type="checkbox"
                     className="form-check-input"
-                    id={`checkbox${action}`}
+                    id={`${id}-action-${action}`}
                     onChange={() => {
                       actionCheckboxChangedHandler(action);
                     }}
@@ -180,7 +184,7 @@ export const SelectActionDropdown: FC<Props> = (props: Props) => {
                   />
                   <label
                     className="form-check-label"
-                    htmlFor={`checkbox${action}`}
+                    htmlFor={`${id}-action-${action}`}
                   >
                     {t(`admin:audit_log_action.${action}`)}
                   </label>

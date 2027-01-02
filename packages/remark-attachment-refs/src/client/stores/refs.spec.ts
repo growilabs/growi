@@ -46,9 +46,10 @@ vi.mock('mongoose', async (importOriginal) => {
   class MockPageQueryBuilder {
     addConditionToListWithDescendants = vi.fn().mockReturnThis();
     addConditionToExcludeTrashed = vi.fn().mockReturnThis();
+    addViewerCondition = vi.fn().mockResolvedValue(this);
     query = {
       select: vi.fn().mockReturnValue({
-        exec: vi.fn().mockResolvedValue([{ id: '507f1f77bcf86cd799439013' }]),
+        exec: vi.fn().mockResolvedValue([{ _id: '507f1f77bcf86cd799439013' }]),
       }),
       and: vi.fn().mockImplementation(function () {
         return this;
@@ -59,18 +60,20 @@ vi.mock('mongoose', async (importOriginal) => {
   // Create Page model mock (the only model still fetched via mongoose.model
   // -- Attachment reads now go through crowi.prisma.attachments, mocked below)
   const createPageModel = () => ({
-    findByPathAndViewer: vi.fn().mockResolvedValue({
-      _id: '507f1f77bcf86cd799439013',
-      path: '/test-page',
-    }),
+    // answers one page with useFindOne, and an array without it
+    findByPathAndViewer: vi.fn(
+      async (_path, _user, _userGroups, useFindOne = false) => {
+        const page = { _id: '507f1f77bcf86cd799439013', path: '/test-page' };
+        return useFindOne ? page : [page];
+      },
+    ),
     isAccessiblePageByViewer: vi.fn().mockResolvedValue(true),
     find: vi.fn().mockReturnValue({
       select: vi.fn().mockReturnValue({
-        exec: vi.fn().mockResolvedValue([{ id: '507f1f77bcf86cd799439013' }]),
+        exec: vi.fn().mockResolvedValue([{ _id: '507f1f77bcf86cd799439013' }]),
       }),
       and: vi.fn().mockReturnThis(),
     }),
-    addConditionToFilteringByViewerForList: vi.fn(),
     PageQueryBuilder: MockPageQueryBuilder,
   });
 

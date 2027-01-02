@@ -1,9 +1,9 @@
 /**
  * Integration tests for processInstruction against a real MongoDB.
  *
- * Only VaultNamespaceBuilder.applyInstruction is replaced, so each test can
- * script how applying an instruction fails; the instruction documents are
- * read and written through the real VaultInstructionModel.
+ * Only placePages is replaced, so each test can script how applying a
+ * place-pages instruction goes; the instruction documents are read and
+ * written through the real VaultInstructionModel.
  *
  * This worker's in-process server is stopped while each test runs, otherwise
  * its change stream would pick up and apply the seeded instructions.
@@ -11,7 +11,7 @@
  * This test suite is enabled only when RUN_VAULT_INTEG=true is set.
  */
 
-import { randomUUID } from 'node:crypto';
+import { VAULT_PLACEMENT_FORMAT_VERSION } from '@growi/core/dist/interfaces/vault';
 import type { Logger } from '@growi/logger';
 import mongoose from 'mongoose';
 import {
@@ -26,18 +26,15 @@ import { type MockProxy, mockClear } from 'vitest-mock-extended';
 
 import { VaultInstructionModel } from '../models/vault-instruction.js';
 import { VaultSyncStateModel } from '../models/vault-sync-state.js';
+import { CLIENT_PAIRING_EXPLANATION } from '../services/client-pairing-message.js';
+import { placePages } from '../services/placement/index.js';
+import { loadFormatState } from '../services/vault-format-gate.js';
 import { processInstruction } from '../services/vault-instruction-processor.js';
-import {
-  applyInstruction,
-  NamespaceStateNotRecordedError,
-} from '../services/vault-namespace-builder.js';
 import { withServerStopped } from './setup/with-server-stopped.js';
 
-vi.mock('../services/vault-namespace-builder.js', async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import('../services/vault-namespace-builder.js')
-  >()),
-  applyInstruction: vi.fn(),
+vi.mock('../services/placement/index.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/placement/index.js')>()),
+  placePages: vi.fn(),
 }));
 
 // One logger per name: the in-process server shares this module graph, so
@@ -60,7 +57,9 @@ vi.mock('@growi/logger', async (importOriginal) => {
   };
 });
 
-const applyMock = vi.mocked(applyInstruction);
+const applyMock = vi.mocked(placePages);
+
+const PLACED = { placedPageCount: 1, touchedNamespaces: [] };
 
 function processorLogger(): MockProxy<Logger> {
   const logger = loggers.get('growi:vault-manager:vault-instruction-processor');
@@ -69,8 +68,6 @@ function processorLogger(): MockProxy<Logger> {
   }
   return logger;
 }
-
-const BOUNDED_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 15_000, 30_000];
 
 class CustomApplyError extends Error {}
 
@@ -81,13 +78,8 @@ async function insertInstruction(
 ): Promise<string> {
   const _id = new mongoose.Types.ObjectId();
   await VaultInstructionModel.collection.insertOne({
-    op: 'upsert',
-    payload: {
-      namespace: 'public',
-      pageId: randomUUID(),
-      pagePath: '/page',
-      revisionId: randomUUID(),
-    },
+    op: 'place-pages',
+    payload: { pageIds: [new mongoose.Types.ObjectId().toHexString()] },
     issuedAt: new Date(),
     processedAt: null,
     abandonedAt: null,
@@ -117,16 +109,6 @@ function recordingSleep(): {
   return { delays, sleep };
 }
 
-function failingTimes(count: number): void {
-  let calls = 0;
-  applyMock.mockImplementation(() => {
-    calls += 1;
-    return calls <= count
-      ? Promise.reject(new Error(`failure ${calls}`))
-      : Promise.resolve();
-  });
-}
-
 /** Makes the next `count` instruction writes (markProcessed / markAbandoned) reject. */
 function failingRecordWrites(
   count: number,
@@ -136,6 +118,24 @@ function failingRecordWrites(
     spy.mockRejectedValueOnce(new Error(`record failure ${i}`));
   }
   return spy;
+}
+
+/** Runs the scenario with the server stopped, on a vault whose content format is current. */
+function inStoppedServer(scenario: () => Promise<void>): Promise<void> {
+  return withServerStopped(async () => {
+    await VaultSyncStateModel.updateOne(
+      { _id: 'singleton' },
+      {
+        $set: {
+          contentFormatVersion: VAULT_PLACEMENT_FORMAT_VERSION,
+          applyRetry: null,
+        },
+      },
+      { upsert: true },
+    );
+    await loadFormatState();
+    await scenario();
+  });
 }
 
 (process.env.RUN_VAULT_INTEG === 'true' ? describe : describe.skip)(
@@ -148,69 +148,8 @@ function failingRecordWrites(
       }
     });
 
-    it('marks the instruction processed without writing attempts when a retry succeeds', async () => {
-      await withServerStopped(async () => {
-        failingTimes(2);
-        const { delays, sleep } = recordingSleep();
-        const id = await insertInstruction();
-        const startedAt = new Date();
-
-        const outcome = await processInstruction(id, {
-          signal: new AbortController().signal,
-          sleep,
-        });
-
-        expect(outcome).toBe('processed');
-        expect(delays).toEqual([1_000, 2_000]);
-        expect(applyMock).toHaveBeenLastCalledWith(
-          expect.objectContaining({ _id: id, op: 'upsert' }),
-        );
-        const raw = await findRaw(id);
-        expect(raw?.processedAt).toBeInstanceOf(Date);
-        expect(raw?.abandonedAt).toBeNull();
-        expect(raw?.attempts).toBe(0);
-        expect(raw?.lastError).toBeNull();
-        const syncState = await VaultSyncStateModel.getSingleton();
-        expect(syncState?.lastProcessedAt?.getTime()).toBeGreaterThanOrEqual(
-          startedAt.getTime(),
-        );
-      });
-    });
-
-    it('abandons a bounded-policy instruction with the attempt count and last error once the schedule is used up', async () => {
-      await withServerStopped(async () => {
-        failingTimes(Number.POSITIVE_INFINITY);
-        const { delays, sleep } = recordingSleep();
-        const id = await insertInstruction();
-
-        const outcome = await processInstruction(id, {
-          signal: new AbortController().signal,
-          sleep,
-        });
-
-        expect(outcome).toBe('abandoned');
-        expect(delays).toEqual(BOUNDED_DELAYS_MS);
-        const raw = await findRaw(id);
-        expect(raw?.abandonedAt).toBeInstanceOf(Date);
-        expect(raw?.attempts).toBe(7);
-        expect(raw?.lastError).toBe('failure 7');
-        expect(raw?.processedAt).toBeNull();
-        expect(processorLogger().error.mock.calls).toEqual([
-          [
-            expect.objectContaining({
-              instructionId: id,
-              op: 'upsert',
-              attempts: 7,
-              lastError: 'failure 7',
-            }),
-            expect.any(String),
-          ],
-        ]);
-      });
-    });
-
-    it('abandons an instruction whose op has no failure policy without applying or waiting', async () => {
-      await withServerStopped(async () => {
+    it('abandons an instruction of an unknown op without applying or waiting', async () => {
+      await inStoppedServer(async () => {
         const { delays, sleep } = recordingSleep();
         const id = await insertInstruction({
           op: 'grant-change-prefix',
@@ -229,7 +168,10 @@ function failingRecordWrites(
         expect(raw?.abandonedAt).toBeInstanceOf(Date);
         expect(raw?.attempts).toBe(0);
         expect(raw?.lastError).toEqual(
-          expect.stringContaining('grant-change-prefix'),
+          expect.stringContaining('unknown op "grant-change-prefix"'),
+        );
+        expect(raw?.lastError).not.toEqual(
+          expect.stringContaining(CLIENT_PAIRING_EXPLANATION),
         );
         expect(raw?.processedAt).toBeNull();
         expect(processorLogger().error.mock.calls).toEqual([
@@ -242,6 +184,56 @@ function failingRecordWrites(
             expect.any(String),
           ],
         ]);
+      });
+    });
+
+    it.each([
+      {
+        op: 'upsert',
+        payload: {
+          namespace: 'public',
+          pageId: 'p',
+          pagePath: '/a',
+          revisionId: 'r',
+        },
+      },
+      {
+        op: 'bulk-upsert',
+        payload: { namespace: 'public', entries: [] },
+      },
+      {
+        op: 'remove',
+        payload: { namespace: 'public', pageId: 'p', pagePath: '/a' },
+      },
+      {
+        op: 'rename-prefix',
+        payload: { namespace: 'public', oldPrefix: '/a', newPrefix: '/b' },
+      },
+      { op: 'reset-all', payload: {} },
+    ])('abandons an instruction of the removed op $op with the version pairing explained, without applying it', async ({
+      op,
+      payload,
+    }) => {
+      await inStoppedServer(async () => {
+        const { delays, sleep } = recordingSleep();
+        const id = await insertInstruction({ op, payload });
+
+        const outcome = await processInstruction(id, {
+          signal: new AbortController().signal,
+          sleep,
+        });
+
+        expect(outcome).toBe('abandoned');
+        expect(delays).toEqual([]);
+        expect(applyMock).not.toHaveBeenCalled();
+        const raw = await findRaw(id);
+        expect(raw?.abandonedAt).toBeInstanceOf(Date);
+        expect(raw?.processedAt).toBeNull();
+        expect(raw?.attempts).toBe(0);
+        expect(raw?.lastError).toEqual(
+          expect.stringContaining(CLIENT_PAIRING_EXPLANATION),
+        );
+        expect(raw?.lastError).toEqual(expect.stringContaining(`"${op}"`));
       });
     });
 
@@ -268,7 +260,7 @@ function failingRecordWrites(
     ])('skips an instruction that is $state without applying it', async ({
       seed,
     }) => {
-      await withServerStopped(async () => {
+      await inStoppedServer(async () => {
         const id = await seed();
         const before = await findRaw(id);
 
@@ -282,67 +274,8 @@ function failingRecordWrites(
       });
     });
 
-    it('keeps retrying reset-all past the bounded schedule until it succeeds, reporting attempts 1 and 21 as errors', async () => {
-      await withServerStopped(async () => {
-        failingTimes(21);
-        const { delays, sleep } = recordingSleep();
-        const id = await insertInstruction({ op: 'reset-all', payload: {} });
-
-        const outcome = await processInstruction(id, {
-          signal: new AbortController().signal,
-          sleep,
-        });
-
-        expect(outcome).toBe('processed');
-        expect(delays).toEqual([
-          ...BOUNDED_DELAYS_MS,
-          ...Array.from({ length: 15 }, () => 30_000),
-        ]);
-        const raw = await findRaw(id);
-        expect(raw?.processedAt).toBeInstanceOf(Date);
-        expect(raw?.abandonedAt).toBeNull();
-        expect(raw?.attempts).toBe(0);
-        const logger = processorLogger();
-        expect(logger.error.mock.calls).toEqual([
-          [
-            expect.objectContaining({ instructionId: id, attempt: 1 }),
-            expect.any(String),
-          ],
-          [
-            expect.objectContaining({ instructionId: id, attempt: 21 }),
-            expect.any(String),
-          ],
-        ]);
-        expect(logger.debug).toHaveBeenCalledTimes(21);
-      });
-    });
-
-    it('returns aborted and leaves the instruction untouched when stopped during a retry wait', async () => {
-      await withServerStopped(async () => {
-        failingTimes(Number.POSITIVE_INFINITY);
-        const controller = new AbortController();
-        const abortWhileWaiting = (): Promise<void> => {
-          controller.abort();
-          return Promise.resolve();
-        };
-        const id = await insertInstruction();
-
-        const outcome = await processInstruction(id, {
-          signal: controller.signal,
-          sleep: abortWhileWaiting,
-        });
-
-        expect(outcome).toBe('aborted');
-        const raw = await findRaw(id);
-        expect(raw?.processedAt).toBeNull();
-        expect(raw?.abandonedAt).toBeNull();
-        expect(raw?.attempts).toBe(0);
-        expect(raw?.lastError).toBeNull();
-      });
-    });
-
-    it('gives the same outcome whatever kind of error applying raises', async () => {
-      await withServerStopped(async () => {
+    it('requeues after the first delay whatever kind of error applying raises', async () => {
+      await inStoppedServer(async () => {
         const errors: readonly unknown[] = [
           new Error('plain'),
           new TypeError('type'),
@@ -368,16 +301,16 @@ function failingRecordWrites(
 
         expect(results).toEqual(
           errors.map(() => ({
-            outcome: 'abandoned',
-            delays: BOUNDED_DELAYS_MS,
-            attempts: 7,
+            outcome: { kind: 'requeue', delayMs: 1_000 },
+            delays: [],
+            attempts: 0,
           })),
         );
       });
     });
 
-    it('records the error name as lastError when the error message is empty', async () => {
-      await withServerStopped(async () => {
+    it('shows the error name as the last error of the retry state when the error message is empty', async () => {
+      await inStoppedServer(async () => {
         applyMock.mockRejectedValue(new RangeError(''));
         const { sleep } = recordingSleep();
         const id = await insertInstruction();
@@ -387,13 +320,14 @@ function failingRecordWrites(
           sleep,
         });
 
-        expect((await findRaw(id))?.lastError).toBe('RangeError');
+        const state = await VaultSyncStateModel.getSingleton();
+        expect(state?.applyRetry?.lastError).toBe('RangeError');
       });
     });
 
     it('still reports processed when updating lastProcessedAt fails', async () => {
-      await withServerStopped(async () => {
-        applyMock.mockResolvedValue(undefined);
+      await inStoppedServer(async () => {
+        applyMock.mockResolvedValue(PLACED);
         const touch = vi
           .spyOn(VaultSyncStateModel, 'touchLastProcessedAt')
           .mockRejectedValue(new Error('sync state unavailable'));
@@ -414,8 +348,8 @@ function failingRecordWrites(
     });
 
     it('retries only the processed record, not the apply, when markProcessed fails once', async () => {
-      await withServerStopped(async () => {
-        applyMock.mockResolvedValue(undefined);
+      await inStoppedServer(async () => {
+        applyMock.mockResolvedValue(PLACED);
         const { delays, sleep } = recordingSleep();
         const id = await insertInstruction();
         const writes = failingRecordWrites(1);
@@ -445,9 +379,9 @@ function failingRecordWrites(
       });
     });
 
-    it('keeps retrying the processed record past the bounded schedule, reporting attempts 1 and 21 as errors', async () => {
-      await withServerStopped(async () => {
-        applyMock.mockResolvedValue(undefined);
+    it('keeps retrying the processed record past the listed delays, reporting attempts 1 and 21 as errors', async () => {
+      await inStoppedServer(async () => {
+        applyMock.mockResolvedValue(PLACED);
         const { delays, sleep } = recordingSleep();
         const id = await insertInstruction();
         const writes = failingRecordWrites(21);
@@ -461,8 +395,12 @@ function failingRecordWrites(
           expect(outcome).toBe('processed');
           expect(applyMock).toHaveBeenCalledTimes(1);
           expect(delays).toEqual([
-            ...BOUNDED_DELAYS_MS,
-            ...Array.from({ length: 15 }, () => 30_000),
+            1_000,
+            2_000,
+            4_000,
+            8_000,
+            15_000,
+            ...Array.from({ length: 16 }, () => 30_000),
           ]);
           expect((await findRaw(id))?.processedAt).toBeInstanceOf(Date);
           expect(processorLogger().error.mock.calls).toEqual([
@@ -482,10 +420,12 @@ function failingRecordWrites(
     });
 
     it('retries the abandoned record and logs the abandon once, after the record is written', async () => {
-      await withServerStopped(async () => {
-        failingTimes(Number.POSITIVE_INFINITY);
+      await inStoppedServer(async () => {
         const { sleep } = recordingSleep();
-        const id = await insertInstruction();
+        const id = await insertInstruction({
+          op: 'grant-change-prefix',
+          payload: { namespace: 'public', oldPrefix: '/a', newPrefix: '/a' },
+        });
         const writes = failingRecordWrites(1);
 
         try {
@@ -497,8 +437,10 @@ function failingRecordWrites(
           expect(outcome).toBe('abandoned');
           const raw = await findRaw(id);
           expect(raw?.abandonedAt).toBeInstanceOf(Date);
-          expect(raw?.attempts).toBe(7);
-          expect(raw?.lastError).toBe('failure 7');
+          expect(raw?.attempts).toBe(0);
+          expect(raw?.lastError).toEqual(
+            expect.stringContaining('grant-change-prefix'),
+          );
           expect(raw?.processedAt).toBeNull();
           const { error } = processorLogger();
           expect(error.mock.calls).toEqual([
@@ -509,9 +451,8 @@ function failingRecordWrites(
             [
               expect.objectContaining({
                 instructionId: id,
-                op: 'upsert',
-                attempts: 7,
-                lastError: 'failure 7',
+                op: 'grant-change-prefix',
+                attempts: 0,
               }),
               expect.any(String),
             ],
@@ -527,8 +468,8 @@ function failingRecordWrites(
     });
 
     it('returns aborted while the processed record keeps failing when stopped during its retry wait', async () => {
-      await withServerStopped(async () => {
-        applyMock.mockResolvedValue(undefined);
+      await inStoppedServer(async () => {
+        applyMock.mockResolvedValue(PLACED);
         const controller = new AbortController();
         const abortWhileWaiting = (): Promise<void> => {
           controller.abort();
@@ -554,11 +495,11 @@ function failingRecordWrites(
     });
 
     it('records a successful apply as processed even when stopped while that apply was running', async () => {
-      await withServerStopped(async () => {
+      await inStoppedServer(async () => {
         const controller = new AbortController();
         applyMock.mockImplementation(() => {
           controller.abort();
-          return Promise.resolve();
+          return Promise.resolve(PLACED);
         });
         const id = await insertInstruction();
 
@@ -575,11 +516,11 @@ function failingRecordWrites(
     });
 
     it('returns aborted after one failed processed record when stopped while the successful apply was running', async () => {
-      await withServerStopped(async () => {
+      await inStoppedServer(async () => {
         const controller = new AbortController();
         applyMock.mockImplementation(() => {
           controller.abort();
-          return Promise.resolve();
+          return Promise.resolve(PLACED);
         });
         const { delays, sleep } = recordingSleep();
         const id = await insertInstruction();
@@ -610,8 +551,8 @@ function failingRecordWrites(
     });
 
     it('retries reloading the instruction when the read itself fails, then processes it', async () => {
-      await withServerStopped(async () => {
-        applyMock.mockResolvedValue(undefined);
+      await inStoppedServer(async () => {
+        applyMock.mockResolvedValue(PLACED);
         const { delays, sleep } = recordingSleep();
         const id = await insertInstruction();
         const reads = vi
@@ -634,8 +575,8 @@ function failingRecordWrites(
       });
     });
 
-    it('returns aborted from the reload without abandoning a no-policy instruction when the signal is already aborted', async () => {
-      await withServerStopped(async () => {
+    it('returns aborted from the reload without abandoning an unknown-op instruction when the signal is already aborted', async () => {
+      await inStoppedServer(async () => {
         const id = await insertInstruction({
           op: 'grant-change-prefix',
           payload: { namespace: 'public', oldPrefix: '/a', newPrefix: '/a' },
@@ -654,8 +595,8 @@ function failingRecordWrites(
       });
     });
 
-    it('returns aborted without writing the abandoned record when stopped before abandoning a no-policy instruction', async () => {
-      await withServerStopped(async () => {
+    it('returns aborted without writing the abandoned record when stopped before abandoning an unknown-op instruction', async () => {
+      await inStoppedServer(async () => {
         const id = await insertInstruction({
           op: 'grant-change-prefix',
           payload: { namespace: 'public', oldPrefix: '/a', newPrefix: '/a' },
@@ -681,37 +622,6 @@ function failingRecordWrites(
         } finally {
           reads.mockRestore();
         }
-      });
-    });
-
-    it('runs the pending state recording instead of re-applying after the ref moved, and abandons when it keeps failing', async () => {
-      await withServerStopped(async () => {
-        // A namespace with no ref makes every completeRecording() reject.
-        const namespace = `ns-without-ref-${randomUUID()}`;
-        applyMock.mockRejectedValueOnce(
-          new NamespaceStateNotRecordedError(
-            namespace,
-            new Error('state store unavailable'),
-          ),
-        );
-        const { delays, sleep } = recordingSleep();
-        const id = await insertInstruction();
-
-        const outcome = await processInstruction(id, {
-          signal: new AbortController().signal,
-          sleep,
-        });
-
-        expect(outcome).toBe('abandoned');
-        expect(applyMock).toHaveBeenCalledTimes(1);
-        expect(delays).toEqual(BOUNDED_DELAYS_MS);
-        const raw = await findRaw(id);
-        expect(raw?.abandonedAt).toBeInstanceOf(Date);
-        expect(raw?.attempts).toBe(7);
-        expect(raw?.lastError).toEqual(
-          expect.stringContaining(`namespace ${namespace} has no ref`),
-        );
-        expect(raw?.processedAt).toBeNull();
       });
     });
   },

@@ -19,7 +19,6 @@
     "test:integ": "RUN_VAULT_INTEG=true vitest run src/__tests__"
   },
   "dependencies": {
-    "@godaddy/terminus": "^4.12.1",
     "@growi/core": "workspace:^",
     "@growi/logger": "workspace:^",
     "@tsed/common": "=8.5.0",
@@ -33,7 +32,6 @@
     "@tsed/platform-http": "=8.5.0",
     "@tsed/schema": "=8.5.0",
     "@tsed/swagger": "=8.5.0",
-    "@tsed/terminus": "=8.5.0",
     "cross-env": "^7.0.0",
     "dotenv-flow": "^3.2.0",
     "express": "^4.19.2",

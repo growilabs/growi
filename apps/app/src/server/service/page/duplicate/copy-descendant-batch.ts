@@ -6,6 +6,7 @@ import type { PageDocument, PageModel } from '~/server/models/page';
 import loggerFactory from '~/utils/logger';
 import { prisma } from '~/utils/prisma';
 
+import { isDisabledUserPagePath } from '../is-disabled-user-page-path';
 import {
   copyCurrentRevisions,
   type RevisionCopyEntry,
@@ -45,7 +46,10 @@ interface PlannedCopy {
 
 const newObjectIdString = (): string => new Types.ObjectId().toHexString();
 
-/** Non-empty pages, narrowed to those the user can view when requested. */
+/**
+ * Non-empty pages other than the user pages the setting hides (reached only
+ * when duplicating `/`), narrowed to those the user can view when requested.
+ */
 const selectTargetPages = async (
   pageGrantService: DuplicateDeps['pageGrantService'],
   input: DescendantBatchInput,
@@ -54,17 +58,19 @@ const selectTargetPages = async (
   readonly grantedGroupsOf: (page: PageDocument) => IPage['grantedGroups'];
 }> => {
   const { pages, user, onlyDuplicateUserRelatedResources } = input;
-  const nonEmptyPages = pages.filter((page) => !page.isEmpty);
+  const copyablePages = pages.filter(
+    (page) => !page.isEmpty && !isDisabledUserPagePath(page.path),
+  );
   if (!onlyDuplicateUserRelatedResources) {
     return {
-      targets: nonEmptyPages,
+      targets: copyablePages,
       grantedGroupsOf: (page) => page.grantedGroups,
     };
   }
 
   const userRelatedGroups = await pageGrantService.getUserRelatedGroups(user);
   return {
-    targets: nonEmptyPages.filter((page) =>
+    targets: copyablePages.filter((page) =>
       pageGrantService.isUserGrantedPageAccess(page, user, userRelatedGroups),
     ),
     grantedGroupsOf: (page) =>

@@ -26,6 +26,7 @@ import type { StorageStatsResponse } from '@growi/core/dist/interfaces/vault';
 import { Controller, Get, Res, Use } from '@tsed/common';
 import type { Response } from 'express';
 
+import { ClientFormatGuard } from '../middlewares/client-format-guard.js';
 import { SharedSecretAuth } from '../middlewares/shared-secret-auth.js';
 import { VaultInstructionModel } from '../models/vault-instruction.js';
 import { VaultNamespaceStateModel } from '../models/vault-namespace-state.js';
@@ -146,7 +147,7 @@ export class StorageStatsController {
    * Protected by SharedSecretAuth (Authorization: Bearer <token>).
    */
   @Get('/storage-stats')
-  @Use(SharedSecretAuth)
+  @Use(SharedSecretAuth, ClientFormatGuard)
   async getStorageStats(@Res() res: Response): Promise<void> {
     try {
       const repoPath = getRepoPath();

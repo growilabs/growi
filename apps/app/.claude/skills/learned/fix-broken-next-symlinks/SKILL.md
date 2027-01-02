@@ -106,15 +106,14 @@ The differing token between the two `.pnpm` dir names is the drifting peer (comm
 **optional** peer such as `next`'s `@babel/core` — present in dev, re-resolved to another
 patch in prod).
 
-**Fix** — pin the drifting peer to a single version in `pnpm-workspace.yaml` → `overrides:`
-so dev and prod resolve identically (pick the version the full install already uses, to keep
-the build hash unchanged). Add a comment explaining why, then `pnpm install`. Example:
+**Fix** — run `pnpm dedupe --config.minimumReleaseAge=0` at the repository root so that the lockfile holds a single version
+of the drifting peer, then repeat the comparison above. CI runs `pnpm dedupe --check`, so
+this usually means the lockfile was changed without it.
 
-```yaml
-# pnpm-workspace.yaml
-overrides:
-  '@babel/core': 7.29.7   # keep next's peer-hash stable across `pnpm deploy --prod`
-```
+The check does not guarantee that the two graphs match: an optional peer can also be present
+in one graph and absent from the other. If the names still differ after `pnpm dedupe`, pin the
+drifting peer in `pnpm-workspace.yaml` → `overrides:`, to the version the full install already
+uses, with a comment explaining why.
 
 > GROWI's overrides live in `pnpm-workspace.yaml`, **not** `package.json` `pnpm.overrides`
 > (pnpm v11 ignores the latter when a workspace file is present).

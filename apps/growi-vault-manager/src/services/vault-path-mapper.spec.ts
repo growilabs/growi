@@ -7,14 +7,13 @@
  *  - Windows reserved filename prefixing
  *  - No uppercase suffix (case-insensitive fs collision avoidance is handled by tree normalisation)
  *  - Orphan page relocation to _orphaned/
- *  - mapPrefix behaviour
  *  - Names the tree reader refuses are prefixed with '_'
  */
 
 import { describe, expect, it } from 'vitest';
 
 import { isUnsafeName } from './git-entry-name.js';
-import { isExcludedFromVault, map, mapPrefix } from './vault-path-mapper.js';
+import { isExcludedFromVault, map } from './vault-path-mapper.js';
 
 // ---------------------------------------------------------------------------
 // Basic mapping
@@ -240,39 +239,7 @@ describe('map — trash pages are mapped without _orphaned/ prefix', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// mapPrefix
-// ---------------------------------------------------------------------------
-
-describe('mapPrefix', () => {
-  it('returns a directory prefix without .md extension', () => {
-    expect(mapPrefix('/a/b/c')).toBe('a/b/c');
-  });
-
-  it('encodes reserved characters in prefix segments', () => {
-    const result = mapPrefix('/a<b/c');
-    expect(result).toContain('%3C');
-    expect(result).not.toContain('<');
-  });
-
-  it('prefixes reserved names in prefix segments', () => {
-    const result = mapPrefix('/CON/sub');
-    expect(result.startsWith('_CON/')).toBe(true);
-  });
-
-  it('is a pure function — same input always produces same output', () => {
-    const prefix = '/Users/Admin';
-    expect(mapPrefix(prefix)).toBe(mapPrefix(prefix));
-  });
-
-  it('does not append .md', () => {
-    const result = mapPrefix('/hello/world');
-    expect(result.endsWith('.md')).toBe(false);
-    expect(result).toBe('hello/world');
-  });
-});
-
-describe('map / mapPrefix — names the tree reader refuses', () => {
+describe('map — names the tree reader refuses', () => {
   // Each of these, used as a directory name, would make the whole namespace
   // unreadable once written into a tree.
   const refusedDirectoryNames = [
@@ -292,22 +259,13 @@ describe('map / mapPrefix — names the tree reader refuses', () => {
   )('produces only readable entry names for a page under %j', (name) => {
     const pagePath = `/docs/${name}/hooks`;
 
-    const entries = [
-      ...map(pagePath).split('/'),
-      ...mapPrefix(pagePath).split('/'),
-    ];
-
-    expect(entries.filter(isUnsafeName)).toEqual([]);
+    expect(map(pagePath).split('/').filter(isUnsafeName)).toEqual([]);
   });
 
   it('prefixes a refused directory name with an underscore', () => {
     expect(map('/.git/hooks')).toBe('_.git/hooks.md');
     expect(map('/docs/.GIT/x')).toBe('docs/_.GIT/x.md');
-    expect(mapPrefix('/docs/git~1')).toBe('docs/_git~1');
-  });
-
-  it('places a page under the same directory that mapPrefix returns for its parent', () => {
-    expect(map('/docs/.git/hooks')).toBe(`${mapPrefix('/docs/.git')}/hooks.md`);
+    expect(map('/docs/git~1/x')).toBe('docs/_git~1/x.md');
   });
 
   it('keeps the file of a page named .git where it was, since a .md name is readable', () => {

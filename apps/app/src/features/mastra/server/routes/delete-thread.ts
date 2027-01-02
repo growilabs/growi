@@ -5,6 +5,10 @@ import type { Request, RequestHandler } from 'express';
 import { param, type ValidationChain } from 'express-validator';
 import { isHttpError } from 'http-errors';
 
+import {
+  deleteLedger,
+  markThreadDeleted,
+} from '~/features/change-proposal-ai/server';
 import type Crowi from '~/server/crowi';
 import { accessTokenParser } from '~/server/middlewares/access-token-parser';
 import { apiV3FormValidator } from '~/server/middlewares/apiv3-form-validator';
@@ -24,6 +28,25 @@ type ReqParams = {
 
 type Req = Request<ReqParams, Response, undefined> & {
   user: IUserHasId;
+};
+
+// The thread is already gone, so a failure here only leaves stale records and
+// must not change the delete response. The two steps are independent.
+const cleanUpChangeProposalRecords = async (
+  threadId: string,
+): Promise<void> => {
+  const results = await Promise.allSettled([
+    deleteLedger(threadId),
+    markThreadDeleted(threadId, new Date()),
+  ]);
+  for (const result of results) {
+    if (result.status === 'rejected') {
+      logger.error(
+        { threadId, err: result.reason },
+        'Failed to clean up change proposal records of a deleted thread',
+      );
+    }
+  }
 };
 
 export const deleteThreadHandlersFactory: DeleteThreadHandlersFactory = (
@@ -68,6 +91,7 @@ export const deleteThreadHandlersFactory: DeleteThreadHandlersFactory = (
         }
 
         await memory.deleteThread(threadId);
+        await cleanUpChangeProposalRecords(threadId);
 
         return res.apiv3({
           deletedThreadId: threadId,

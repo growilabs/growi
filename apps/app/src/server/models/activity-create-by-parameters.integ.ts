@@ -32,6 +32,7 @@ import {
   SupportedEventModel,
   SupportedTargetModel,
 } from '~/interfaces/activity';
+import { buildActivityListWhere } from '~/server/routes/apiv3/build-activity-list-where';
 import { settleActivityRecord } from '~/server/service/activity/settle-activity-record';
 import { prisma } from '~/utils/prisma';
 
@@ -58,11 +59,13 @@ describe('createByParameters — snapshot persistence (read back from DB)', () =
       action: SupportedAction.ACTION_ATTACHMENT_REMOVE,
       ip: TEST_IP,
       endpoint: TEST_ENDPOINT,
-      user: new Types.ObjectId().toHexString(),
+      user: {
+        _id: new Types.ObjectId().toHexString(),
+        username: 'alice',
+      },
       target: attachmentId,
       targetModel: SupportedTargetModel.MODEL_ATTACHMENT,
       snapshot: {
-        username: 'alice',
         originalName: 'design-v2.pdf',
         pagePath: '/Sandbox/specs',
         pageId,
@@ -94,9 +97,11 @@ describe('createByParameters — snapshot persistence (read back from DB)', () =
       action: SupportedAction.ACTION_ATTACHMENT_REMOVE,
       ip: TEST_IP,
       endpoint: TEST_ENDPOINT,
-      user: new Types.ObjectId().toHexString(),
-      snapshot: {
+      user: {
+        _id: new Types.ObjectId().toHexString(),
         username: 'carol',
+      },
+      snapshot: {
         originalName: 'orphan.png',
         fileSize: 111,
       },
@@ -124,12 +129,15 @@ describe('createByParameters — snapshot persistence (read back from DB)', () =
       action: SupportedAction.ACTION_COMMENT_REACTION_ADD,
       ip: TEST_IP,
       endpoint: TEST_ENDPOINT,
-      user: new Types.ObjectId().toHexString(),
+      user: {
+        _id: new Types.ObjectId().toHexString(),
+        username: 'alice',
+      },
       target: new Types.ObjectId().toHexString(),
       targetModel: SupportedTargetModel.MODEL_PAGE,
       event: commentId,
       eventModel: SupportedEventModel.MODEL_COMMENT,
-      snapshot: { username: 'alice', emoji: 'thumbsup' },
+      snapshot: { emoji: 'thumbsup' },
     });
 
     const persisted = await prisma.activities.findFirst({
@@ -169,8 +177,10 @@ describe('createByParameters — snapshot persistence (read back from DB)', () =
       action: SupportedAction.ACTION_PAGE_CREATE,
       ip: TEST_IP,
       endpoint: TEST_ENDPOINT,
-      user: new Types.ObjectId().toHexString(),
-      snapshot: { username: 'bob' },
+      user: {
+        _id: new Types.ObjectId().toHexString(),
+        username: 'bob',
+      },
     });
 
     // Assert: read back — username persisted, attachment fields untouched
@@ -190,10 +200,13 @@ describe('createByParameters — snapshot persistence (read back from DB)', () =
       action: SupportedAction.ACTION_CHANGE_PROPOSAL_APPROVE,
       ip: TEST_IP,
       endpoint: TEST_ENDPOINT,
-      user: new Types.ObjectId().toHexString(),
+      user: {
+        _id: new Types.ObjectId().toHexString(),
+        username: 'erin',
+      },
       target: new Types.ObjectId().toHexString(),
       targetModel: SupportedTargetModel.MODEL_CHANGE_PROPOSAL,
-      snapshot: { username: 'erin', reviewChannel: 'api' },
+      snapshot: { reviewChannel: 'api' },
     });
 
     const persisted = await prisma.activities.findFirst({
@@ -218,8 +231,7 @@ describe('createByParameters — snapshot persistence (read back from DB)', () =
       context: {
         ip: TEST_IP,
         endpoint: TEST_ENDPOINT,
-        userId: new Types.ObjectId().toHexString(),
-        username: 'frank',
+        user: { _id: new Types.ObjectId().toHexString(), username: 'frank' },
         createdAt: new Date(),
       },
       activityParameters: {
@@ -239,6 +251,47 @@ describe('createByParameters — snapshot persistence (read back from DB)', () =
     );
     expect(persisted?.snapshot.reviewChannel).toBe('ai-tool');
     expect(persisted?.snapshot.username).toBe('frank');
+  });
+
+  it('records the name of the user, so that the audit log finds the row by name', async () => {
+    const userId = new Types.ObjectId().toHexString();
+    const byUser = { ip: TEST_IP, endpoint: TEST_ENDPOINT };
+
+    await prisma.activities.createByParameters({
+      ...byUser,
+      action: SupportedAction.ACTION_VAULT_WIPE,
+      user: { _id: userId, username: 'grace' },
+      snapshot: { username: '' },
+    });
+    const found = await prisma.activities.findMany({
+      where: {
+        ...byUser,
+        ...buildActivityListWhere({
+          usernames: ['grace'],
+          actions: undefined,
+          createdAt: undefined,
+        }),
+      },
+    });
+    expect(found).toEqual([
+      expect.objectContaining({
+        action: SupportedAction.ACTION_VAULT_WIPE,
+        userId,
+      }),
+    ]);
+  });
+
+  it('refuses to record a bare user id, which would leave the row without a name', async () => {
+    await expect(
+      prisma.activities.createByParameters({
+        ip: TEST_IP,
+        action: SupportedAction.ACTION_PAGE_CREATE,
+        // @ts-expect-error -- an untyped caller can still pass it
+        user: new Types.ObjectId().toHexString(),
+      }),
+    ).rejects.toThrow();
+
+    expect(await prisma.activities.count({ where: { ip: TEST_IP } })).toBe(0);
   });
 
   it("req 4.2 — a snapshot-less call still creates the activity; username stays unset (no '' placeholder)", async () => {
@@ -315,9 +368,8 @@ describe('createByParameters — caller-minted id (read back from DB)', () => {
       action: SupportedAction.ACTION_PAGE_UPDATE,
       ip: MINTED_TEST_IP,
       endpoint: MINTED_TEST_ENDPOINT,
-      user: userId,
+      user: { _id: userId, username: 'dave' },
       createdAt: arrivalTime,
-      snapshot: { username: 'dave' },
     });
 
     // Assert: read the row back BY THE MINTED ID from the real DB
@@ -345,7 +397,7 @@ describe('createByParameters — caller-minted id (read back from DB)', () => {
       action: SupportedAction.ACTION_UNSETTLED,
       ip: MINTED_TEST_IP,
       endpoint: MINTED_TEST_ENDPOINT,
-      user: new Types.ObjectId().toHexString(),
+      user: { _id: new Types.ObjectId().toHexString(), username: 'dave' },
     });
 
     // Assert: the row exists under the minted id (mapped from `_id`)
@@ -362,7 +414,7 @@ describe('createByParameters — caller-minted id (read back from DB)', () => {
       action: SupportedAction.ACTION_PAGE_LIKE,
       ip: MINTED_TEST_IP,
       endpoint: MINTED_TEST_ENDPOINT,
-      user: new Types.ObjectId().toHexString(),
+      user: { _id: new Types.ObjectId().toHexString(), username: 'dave' },
     });
 
     // Assert: read back — a valid ObjectId was assigned by the DB layer

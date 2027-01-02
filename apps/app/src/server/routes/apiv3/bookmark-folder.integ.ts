@@ -1,4 +1,5 @@
 import type { IUser } from '@growi/core';
+import { PageGrant } from '@growi/core';
 import type { NextFunction, Request, Response } from 'express';
 import express from 'express';
 import mongoose, { type HydratedDocument } from 'mongoose';
@@ -7,6 +8,7 @@ import request from 'supertest';
 import { getInstance } from '^/test/setup/crowi';
 
 import type Crowi from '~/server/crowi';
+import { configManager } from '~/server/service/config-manager';
 import { prisma } from '~/utils/prisma';
 
 import type { ApiV3Response } from './interfaces/apiv3-response';
@@ -311,6 +313,70 @@ describe('bookmark-folder apiv3 routes', () => {
         .send({ pageId: pageId.toString(), folderId: folder.id });
 
       expect(res.status).toBe(403);
+    });
+  });
+
+  describe('GET /list/:userId with security:disableUserPages', () => {
+    const WORKER_ID = process.env.VITEST_WORKER_ID ?? '1';
+    const USER_PAGE_PATH = `/user/bookmark-folder-integ-${WORKER_ID}/memo`;
+    const OTHER_PAGE_PATH = `/users/bookmark-folder-integ-${WORKER_ID}/memo`;
+
+    afterEach(async () => {
+      await configManager.updateConfigs(
+        { 'security:disableUserPages': undefined },
+        { removeIfUndefined: true },
+      );
+      await mongoose
+        .model('Page')
+        .deleteMany({ path: { $in: [USER_PAGE_PATH, OTHER_PAGE_PATH] } });
+    });
+
+    const listBookmarkedPagePaths = async (): Promise<string[]> => {
+      const owner = await seedUser('owner');
+      currentUser = owner;
+      const Page = mongoose.model('Page');
+      await Page.deleteMany({
+        path: { $in: [USER_PAGE_PATH, OTHER_PAGE_PATH] },
+      });
+      const pages = await Promise.all(
+        [USER_PAGE_PATH, OTHER_PAGE_PATH].map((path) =>
+          Page.create({
+            path,
+            grant: PageGrant.GRANT_PUBLIC,
+            creator: owner._id,
+            lastUpdateUser: owner._id,
+          }),
+        ),
+      );
+      const folder = await seedFolder('folder', owner);
+      const bookmarks = await Promise.all(
+        pages.map((page) => seedBookmark(owner, page._id)),
+      );
+      await prisma.bookmarkfolders.update({
+        where: { id: folder.id },
+        data: { bookmarkIds: bookmarks.map((b) => b.id) },
+      });
+
+      const res = await request(app).get(`/list/${owner._id.toString()}`);
+
+      expect(res.status).toBe(200);
+      return res.body.bookmarkFolderItems[0].bookmarks.map(
+        (b: { page: { path: string } }) => b.page.path,
+      );
+    };
+
+    it('leaves out a bookmarked user page while the setting is on', async () => {
+      await configManager.updateConfigs({ 'security:disableUserPages': true });
+
+      expect(await listBookmarkedPagePaths()).toEqual([OTHER_PAGE_PATH]);
+    });
+
+    it('keeps a bookmarked user page while the setting is off', async () => {
+      await configManager.updateConfigs({ 'security:disableUserPages': false });
+
+      expect((await listBookmarkedPagePaths()).sort()).toEqual(
+        [OTHER_PAGE_PATH, USER_PAGE_PATH].sort(),
+      );
     });
   });
 });

@@ -227,6 +227,17 @@ describe('runDuplicateSubOperation', () => {
     expect(listener.mock.calls[0][0].path).toBe(toPath);
   });
 
+  it('emits pagesWrittenInBulk once, with the copy root path', async () => {
+    const { toPath } = await seedCase('bulk-event');
+    const pageEvent = new EventEmitter();
+    const listener = vi.fn();
+    pageEvent.on('pagesWrittenInBulk', listener);
+
+    await run(toPath, { kind: 'recount' }, {}, pageEvent);
+
+    expect(listener.mock.calls).toEqual([[{ subtreePath: toPath }]]);
+  });
+
   it('returns the number of non-empty pages under the copy, top page included', async () => {
     const { toPath } = await seedCase('count');
     // Pages that share only a name prefix with the copy are not part of it

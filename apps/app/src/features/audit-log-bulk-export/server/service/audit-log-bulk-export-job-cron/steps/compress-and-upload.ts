@@ -3,11 +3,8 @@ import type { Archiver } from 'archiver';
 import archiver from 'archiver';
 import type { HydratedDocument } from 'mongoose';
 
-import { AuditLogBulkExportJobStatus } from '~/features/audit-log-bulk-export/interfaces/audit-log-bulk-export';
 import type { auditlogbulkexportjobs } from '~/generated/prisma/client';
-import { SupportedAction } from '~/interfaces/activity';
 import { AttachmentType } from '~/server/interfaces/attachment';
-import type { AttachmentDraft } from '~/server/models/attachment';
 import type { FileUploader } from '~/server/service/file-uploader';
 import loggerFactory from '~/utils/logger';
 import { prisma } from '~/utils/prisma';
@@ -37,44 +34,20 @@ function setUpAuditLogArchiver(
   return auditLogArchiver;
 }
 
-async function postProcess(
-  this: IAuditLogBulkExportJobCronService,
-  auditLogBulkExportJob: auditlogbulkexportjobs,
-  draft: AttachmentDraft,
-  fileSize: number,
-): Promise<void> {
-  const attachment = await prisma.attachments.create({
-    data: { ...draft, fileSize },
-  });
-
-  const updatedJob = await prisma.auditlogbulkexportjobs.update({
-    where: { id: auditLogBulkExportJob.id },
-    data: {
-      completedAt: new Date(),
-      attachmentId: attachment.id,
-      status: AuditLogBulkExportJobStatus.completed,
-    },
-  });
-
-  this.removeStreamInExecution(updatedJob.id);
-  await this.notifyExportResultAndCleanUp(
-    SupportedAction.ACTION_AUDIT_LOG_BULK_EXPORT_COMPLETED,
-    updatedJob,
-  );
-}
-
 /**
  * Execute a pipeline that reads the audit log files from the temporal fs directory,
  * compresses them into a zip file, and uploads to the cloud storage.
+ *
+ * @returns the id of the created attachment
  */
 export async function compressAndUpload(
   this: IAuditLogBulkExportJobCronService,
   user: HydratedDocument<IUser>,
   job: auditlogbulkexportjobs,
-): Promise<void> {
+  outputDir: string,
+  signal: AbortSignal,
+): Promise<string> {
   const auditLogArchiver = setUpAuditLogArchiver.bind(this)();
-
-  if (job.filterHash == null) throw new Error('filterHash is not set');
 
   const originalName = `audit-logs-${job.filterHash}.zip`;
   const draft = prisma.attachments.createWithoutSave(
@@ -87,24 +60,26 @@ export async function compressAndUpload(
   );
   const fileUploadService: FileUploader = this.crowi.fileUploadService;
 
-  auditLogArchiver.directory(this.getTmpOutputDir(job), false);
-  auditLogArchiver.finalize();
-
-  this.setStreamInExecution(job.id, auditLogArchiver);
+  // An uploader that only pipes the stream (GridFS) neither handles its errors
+  // nor settles after one.
+  const archiveFailure = new Promise<never>((_resolve, reject) => {
+    auditLogArchiver.on('error', reject);
+  });
+  const stop = () => auditLogArchiver.destroy(signal.reason);
+  signal.addEventListener('abort', stop, { once: true });
   try {
-    await fileUploadService.uploadAttachment(auditLogArchiver, draft);
-  } catch (e) {
-    logger.error(e);
-    try {
-      await this.handleError(e as Error, job);
-    } catch (handleErrorErr) {
-      logger.error('Error in handleError:', handleErrorErr);
-    }
-    await prisma.auditlogbulkexportjobs.update({
-      where: { id: job.id },
-      data: { status: AuditLogBulkExportJobStatus.failed },
-    });
-    return;
+    auditLogArchiver.directory(outputDir, false);
+    auditLogArchiver.finalize();
+    await Promise.race([
+      fileUploadService.uploadAttachment(auditLogArchiver, draft),
+      archiveFailure,
+    ]);
+  } finally {
+    signal.removeEventListener('abort', stop);
   }
-  await postProcess.bind(this)(job, draft, auditLogArchiver.pointer());
+
+  const attachment = await prisma.attachments.create({
+    data: { ...draft, fileSize: auditLogArchiver.pointer() },
+  });
+  return attachment.id;
 }

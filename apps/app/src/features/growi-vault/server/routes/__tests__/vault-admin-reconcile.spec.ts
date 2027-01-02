@@ -18,15 +18,16 @@ import express from 'express';
 import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import addCustomFunctionToResponse from '~/server/routes/apiv3/response';
+
 import { createVaultAdminRouter } from '../vault-admin';
+
+// The app installs res.apiv3Err once at boot; the routes under test rely on it.
+addCustomFunctionToResponse(express);
 
 // ---------------------------------------------------------------------------
 // Module mocks — declared before imports so vi.mock() hoisting applies.
 // ---------------------------------------------------------------------------
-
-vi.mock('../../services/vault-namespace-mapper', () => ({
-  vaultNamespaceMapper: {},
-}));
 
 vi.mock('../../services/vault-bootstrapper', () => ({
   vaultBootstrapperFactory: vi.fn(() => mockBootstrapper),
@@ -75,6 +76,7 @@ const mockBootstrapper = {
 
 const mockManagerClient = {
   getStorageStats: vi.fn(),
+  getHealth: vi.fn(),
   composeView: vi.fn(),
   proxyGitRequest: vi.fn(),
 };
@@ -207,8 +209,7 @@ describe('VaultAdminRouter — reconcile endpoints', () => {
         .send({ targetType: 'page', targetPath: '/nonexistent' });
 
       expect(res.status).toBe(400);
-      expect(res.body.ok).toBe(false);
-      expect(res.body.data.reason).toBe('invalid-target');
+      expect(res.body.errors[0].code).toBe('invalid-target');
     });
 
     it('returns 409 when submit rejects with bootstrap-not-done', async () => {
@@ -223,8 +224,7 @@ describe('VaultAdminRouter — reconcile endpoints', () => {
         .send({ targetType: 'sub-tree', targetPath: '/foo' });
 
       expect(res.status).toBe(409);
-      expect(res.body.ok).toBe(false);
-      expect(res.body.data.reason).toBe('bootstrap-not-done');
+      expect(res.body.errors[0].code).toBe('bootstrap-not-done');
     });
 
     it('returns 422 when submit rejects with page-count-exceeds-user-limit', async () => {
@@ -241,10 +241,9 @@ describe('VaultAdminRouter — reconcile endpoints', () => {
         .send({ targetType: 'sub-tree', targetPath: '/large' });
 
       expect(res.status).toBe(422);
-      expect(res.body.ok).toBe(false);
-      expect(res.body.data.reason).toBe('page-count-exceeds-user-limit');
-      expect(res.body.data.descendantCount).toBe(2000);
-      expect(res.body.data.roleLimit).toBe(1000);
+      expect(res.body.errors[0].code).toBe('page-count-exceeds-user-limit');
+      expect(res.body.errors[0].args.descendantCount).toBe(2000);
+      expect(res.body.errors[0].args.roleLimit).toBe(1000);
     });
 
     it('returns 422 when submit rejects with page-count-exceeds-admin-limit', async () => {
@@ -261,8 +260,7 @@ describe('VaultAdminRouter — reconcile endpoints', () => {
         .send({ targetType: 'sub-tree', targetPath: '/huge' });
 
       expect(res.status).toBe(422);
-      expect(res.body.ok).toBe(false);
-      expect(res.body.data.reason).toBe('page-count-exceeds-admin-limit');
+      expect(res.body.errors[0].code).toBe('page-count-exceeds-admin-limit');
     });
 
     it('returns 429 when submit rejects with user-concurrency-limit', async () => {
@@ -277,8 +275,7 @@ describe('VaultAdminRouter — reconcile endpoints', () => {
         .send({ targetType: 'page', targetPath: '/busy' });
 
       expect(res.status).toBe(429);
-      expect(res.body.ok).toBe(false);
-      expect(res.body.data.reason).toBe('user-concurrency-limit');
+      expect(res.body.errors[0].code).toBe('user-concurrency-limit');
     });
 
     it('returns 429 when submit rejects with system-concurrency-limit', async () => {
@@ -293,8 +290,22 @@ describe('VaultAdminRouter — reconcile endpoints', () => {
         .send({ targetType: 'page', targetPath: '/full' });
 
       expect(res.status).toBe(429);
-      expect(res.body.ok).toBe(false);
-      expect(res.body.data.reason).toBe('system-concurrency-limit');
+      expect(res.body.errors[0].code).toBe('system-concurrency-limit');
+    });
+
+    it('returns 503 when the reconcile instruction could not be written', async () => {
+      mockReconcileService.submit.mockResolvedValue({
+        status: 'rejected',
+        reason: 'instruction-write-failed',
+      });
+
+      const app = buildApp();
+      const res = await request(app)
+        .post('/_api/admin/vault/reconcile')
+        .send({ targetType: 'page', targetPath: '/target' });
+
+      expect(res.status).toBe(503);
+      expect(res.body.errors[0].code).toBe('instruction-write-failed');
     });
 
     it('returns 500 when submit throws an unexpected error', async () => {

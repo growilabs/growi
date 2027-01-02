@@ -5,7 +5,8 @@
  * hands them, one at a time and in the order they were issued, to
  * processInstruction. Retrying, abandoning and recording an instruction's
  * outcome belong to the processor; this module owns the connection, the
- * startup drain, the order, and reconnecting after the stream breaks.
+ * startup drain, the order, putting a requeued instruction back at the tail,
+ * and reconnecting after the stream breaks.
  */
 
 import { loggerFactory } from '@growi/logger';
@@ -17,10 +18,17 @@ import {
   type WatchInsertsStart,
 } from '../models/vault-instruction.js';
 import { VaultSyncStateModel } from '../models/vault-sync-state.js';
+import { errorMessage } from './error-message.js';
 import {
+  requeueDelayMs,
   shouldReportRetry,
   UNBOUNDED_RETRY_SCHEDULE,
-} from './instruction-failure-policy.js';
+} from './instruction-retry-schedule.js';
+import {
+  createInstructionRetries,
+  type InstructionRetries,
+} from './instruction-retry-state.js';
+import { logRetryFailure } from './retry-log.js';
 import { retryWithBackoff, sleepUnlessAborted } from './retry-with-backoff.js';
 import {
   type InstructionOutcome,
@@ -45,7 +53,7 @@ type InsertEvent = {
   readonly documentKey?: { readonly _id?: unknown };
 };
 
-type DrainCounts = { processed: number; abandoned: number };
+type DrainCounts = { processed: number; abandoned: number; requeued: number };
 
 /** What connect() found pending on a freshly opened connection. */
 type PendingDrain = {
@@ -66,10 +74,6 @@ type Connection = {
   broken: boolean;
 };
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 // Instructions that failed under the previous version; see design.md "Migration Strategy".
 async function abandonLegacyFailures(): Promise<number> {
   const count = await VaultInstructionModel.abandonLegacyFailures();
@@ -85,12 +89,6 @@ async function abandonLegacyFailures(): Promise<number> {
 // Longer than the longest reconnect delay; also bounds the error logs of a stream killed periodically.
 const HEALTHY_CONNECTION_MS = 5 * 60 * 1_000;
 
-/** The wait before reconnecting after `fruitless` (>= 1) fruitless connections in a row. */
-function delayBeforeReconnecting(fruitless: number): number {
-  const { delaysMs } = UNBOUNDED_RETRY_SCHEDULE;
-  return delaysMs[Math.min(fruitless, delaysMs.length) - 1];
-}
-
 /** `fruitless`: connections in a row, this one included, that broke soon without delivering anything. */
 function reportBreakage(error: Error | undefined, fruitless: number): void {
   const payload =
@@ -101,11 +99,12 @@ function reportBreakage(error: Error | undefined, fruitless: number): void {
     error == null
       ? 'vault-instruction-watcher: change stream closed unexpectedly; reconnecting'
       : 'vault-instruction-watcher: change stream error; reconnecting';
-  if (fruitless === 0 || shouldReportRetry(fruitless)) {
-    logger.error(payload, message);
-  } else {
-    logger.debug(payload, message);
-  }
+  logRetryFailure(
+    logger,
+    fruitless === 0 || shouldReportRetry(fruitless),
+    payload,
+    message,
+  );
 }
 
 function reportReconnectFailure(failure: {
@@ -116,14 +115,11 @@ function reportReconnectFailure(failure: {
     attempt: failure.attempt,
     error: errorMessage(failure.error),
   };
-  if (shouldReportRetry(failure.attempt)) {
-    logger.error(
-      payload,
+  logRetryFailure(logger, shouldReportRetry(failure.attempt), payload, {
+    reported:
       'vault-instruction-watcher: reconnecting failed; retrying until it succeeds',
-    );
-  } else {
-    logger.debug(payload, 'vault-instruction-watcher: reconnecting failed');
-  }
+    quiet: 'vault-instruction-watcher: reconnecting failed',
+  });
 }
 
 /** Without a saved resume token, starts from a time taken before the drain. */
@@ -150,6 +146,10 @@ export function createVaultInstructionWatcher(
   let controller = new AbortController();
   const sleep = options.sleep ?? sleepUnlessAborted;
   let pipeline: Promise<void> = Promise.resolve();
+  let retries: InstructionRetries = createInstructionRetries();
+  // Requeued instructions waiting to run again. A drain or a delivery of one
+  // of them is skipped, so a reconnect cannot add a second copy to the queue.
+  let requeued = new Set<string>();
 
   // One instruction at a time is required for correctness, not just order:
   // commitAndUpdateRef reads the parent and moves the ref without a
@@ -166,15 +166,51 @@ export function createVaultInstructionWatcher(
     if (controller.signal.aborted) {
       return 'aborted';
     }
+    if (requeued.has(instructionId)) {
+      return 'skipped';
+    }
     const outcome = await processInstruction(instructionId, {
       signal: controller.signal,
       sleep,
+      retries,
     });
     if (outcome === 'aborted') {
       // Nothing after an aborted instruction may run before it does.
       controller.abort();
+    } else if (typeof outcome === 'object') {
+      requeue(instructionId, outcome.delayMs);
     }
     return outcome;
+  }
+
+  /**
+   * Puts the instruction back at the tail of the queue after `delayMs`, without
+   * holding the queue meanwhile (research.md P5). Bound to this run's signal:
+   * after stop() nothing is put back, and the next start() drains it.
+   */
+  function requeue(instructionId: string, delayMs: number): void {
+    const { signal } = controller;
+    const queue = (): void => {
+      if (signal.aborted) {
+        return;
+      }
+      enqueue(async () => {
+        requeued.delete(instructionId);
+        await runInstruction(instructionId);
+      }, 'vault-instruction-watcher: requeued instruction processing error');
+    };
+    requeued.add(instructionId);
+    if (delayMs === 0) {
+      queue();
+      return;
+    }
+    sleep(delayMs, signal).then(queue, (err: unknown) => {
+      logger.error(
+        { instructionId, err: errorMessage(err) },
+        'vault-instruction-watcher: waiting to requeue an instruction failed',
+      );
+      queue();
+    });
   }
 
   /** Returns false once an instruction was aborted. */
@@ -188,7 +224,9 @@ export function createVaultInstructionWatcher(
       if (outcome === 'aborted') {
         return false;
       }
-      if (outcome !== 'skipped') {
+      if (typeof outcome === 'object') {
+        counts.requeued += 1;
+      } else if (outcome !== 'skipped') {
         counts[outcome] += 1;
       }
     }
@@ -227,7 +265,7 @@ export function createVaultInstructionWatcher(
   /** Never rejects; start() does not wait for it (design.md, VaultInstructionWatcher). */
   async function processPending(pending: PendingDrain): Promise<void> {
     const { connection } = pending;
-    const counts: DrainCounts = { processed: 0, abandoned: 0 };
+    const counts: DrainCounts = { processed: 0, abandoned: 0, requeued: 0 };
     try {
       const completed =
         (await processInOrder(pending.instructionIds, counts)) &&
@@ -370,7 +408,7 @@ export function createVaultInstructionWatcher(
     await close(broken);
     if (fruitless > 0) {
       // An abort here leaves retryWithBackoff below to return 'aborted' without connecting.
-      await sleep(delayBeforeReconnecting(fruitless), controller.signal);
+      await sleep(requeueDelayMs(fruitless), controller.signal);
     }
     // Taken as unusable; see design.md "接続のつなぎ直し" and research.md's measurements.
     const discardResumeToken =
@@ -401,6 +439,8 @@ export function createVaultInstructionWatcher(
     async start(): Promise<void> {
       controller = new AbortController();
       fruitlessInARow = 0;
+      retries = createInstructionRetries();
+      requeued = new Set();
       const establishing = establish();
       // start() reports a failure to establish; stop() must not report it again.
       pipeline = establishing.then(processPending, () => undefined);

@@ -1,37 +1,28 @@
-import type { IPage } from '@growi/core';
 import type { Router } from 'express';
 
-import type { PageUpdateEventExtras } from '~/server/events/page';
 import { configManager } from '~/server/service/config-manager';
 import loggerFactory from '~/utils/logger';
 
 import { VaultInstruction } from './models/vault-instruction';
 import { VaultReconcileLog } from './models/vault-reconcile-log';
+import { VaultReconcileRun } from './models/vault-reconcile-run';
 import { VaultSyncState } from './models/vault-sync-state';
 import { createVaultAdminRouter } from './routes/vault-admin';
 import { createVaultGatewayRouter } from './routes/vault-gateway';
 import { createVaultPageRouter } from './routes/vault-page';
 import {
+  createHistoryStore,
+  createReconcileTargetFinder,
   createVaultReconcileService,
   type VaultReconcileService,
 } from './services/reconcile';
-import { createHistoryStore } from './services/reconcile/reconcile-history-store';
-import { createRenameGate } from './services/rename-gate';
 import { isStaleBootstrapRunner } from './services/resilience';
-import { resolveRevisionId } from './services/resolve-revision-id';
 import { createVaultBootstrapper } from './services/vault-bootstrapper';
+import { writeInstruction } from './services/vault-instruction-writer';
 import {
-  subscribeToDeleteCompletely,
-  subscribeToRevert,
-} from './services/vault-delete-completely-and-revert-handler';
-import { subscribeToDescendantsRename } from './services/vault-descendants-rename-handler';
-import { createVaultDispatcher } from './services/vault-dispatcher';
-import { vaultNamespaceMapper } from './services/vault-namespace-mapper';
-import {
-  createVaultPageUpdateHandler,
-  readStoredGrantState,
-} from './services/vault-page-update-handler';
-import { subscribeToRenameFinished } from './services/vault-rename-finished-handler';
+  createVaultPageNotifier,
+  type VaultPageNotifier,
+} from './services/vault-page-notifier';
 import { vaultSettingsService } from './services/vault-settings-service';
 
 export { createVaultAdminRouter } from './routes/vault-admin';
@@ -74,14 +65,13 @@ export const createVaultGatewayRouterWithDeps = (crowi: any): Router => {
  * Create the VaultAdminRouter wired to the given Crowi instance.
  *
  * Passes the Crowi instance so that the router can build its loginRequired and
- * adminRequired middleware, and reuses the default VaultBootstrapper singleton
- * (wired to the production VaultNamespaceMapper).
+ * adminRequired middleware, and creates a VaultBootstrapper for it.
  *
  * @param crowi - The Crowi application instance.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const createVaultAdminRouterWithDeps = (crowi: any): Router => {
-  const bootstrapper = createVaultBootstrapper(vaultNamespaceMapper);
+  const bootstrapper = createVaultBootstrapper();
   return createVaultAdminRouter({
     crowi,
     bootstrapper,
@@ -132,7 +122,8 @@ const DEFAULT_HEARTBEAT_STALE_MS = 60_000;
  *
  * Step 3: Normalize an in-flight state ('running' / 'verifying') that has no
  *         live runner behind it — see the step 3 body for why the heartbeat,
- *         not the instanceId, decides this.
+ *         not the instanceId, decides this. A 'verifying' state that waits on a
+ *         rebuild run is left alone: startup resumes the wait.
  *
  * Requirements: 1.11, 3.3
  */
@@ -152,7 +143,6 @@ export const runVaultSyncStateMigration = async (opts?: {
     {
       $setOnInsert: {
         bootstrapState: 'pending',
-        bootstrapCursor: null,
         bootstrapStartedAt: null,
         bootstrapCompletedAt: null,
         bootstrapTotalEstimated: null,
@@ -164,17 +154,9 @@ export const runVaultSyncStateMigration = async (opts?: {
         bootstrapRetryAttempts: 0,
         bootstrapRetryNextAt: null,
         bootstrapRetryAborted: false,
-        bootstrapCompletenessLastCheckedAt: null,
-        bootstrapCompletenessLastResult: null,
-        bootstrapStreamSnapshotMaxId: null,
         resumeToken: null,
         lastProcessedAt: null,
         watcherInstanceId: null,
-        driftLastWatermark: null,
-        driftLastSweepAt: null,
-        driftDetectedSinceBoot: 0,
-        driftRepairsEmittedSinceBoot: 0,
-        driftLastError: null,
       },
     },
     { upsert: true, new: false },
@@ -192,14 +174,6 @@ export const runVaultSyncStateMigration = async (opts?: {
         bootstrapRetryAttempts: 0,
         bootstrapRetryNextAt: null,
         bootstrapRetryAborted: false,
-        bootstrapCompletenessLastCheckedAt: null,
-        bootstrapCompletenessLastResult: null,
-        bootstrapStreamSnapshotMaxId: null,
-        driftLastWatermark: null,
-        driftLastSweepAt: null,
-        driftDetectedSinceBoot: 0,
-        driftRepairsEmittedSinceBoot: 0,
-        driftLastError: null,
       },
     },
   );
@@ -219,11 +193,15 @@ export const runVaultSyncStateMigration = async (opts?: {
   // rescuing. A live peer instance mid-bootstrap keeps its heartbeat fresh and
   // is left untouched.
   //
-  // bootstrapCursor is deliberately preserved: for a non-wipe run it is still a
-  // valid resume point, and a wipe clears it when it starts.
+  // A 'verifying' state with a run id is the exception: vault-manager drives
+  // that run, and the bootstrapper resumes waiting for it on startup
+  // (growi-vault-page-placement requirement 7.4).
   const doc = await VaultSyncState.findOne({ _id: 'singleton' }).lean();
+  const waitsOnRebuildRun =
+    doc?.bootstrapState === 'verifying' && doc.bootstrapRunId != null;
   if (
     doc != null &&
+    !waitsOnRebuildRun &&
     isStaleBootstrapRunner({
       state: doc.bootstrapState,
       heartbeatAt: doc.bootstrapHeartbeatAt,
@@ -258,9 +236,8 @@ export const runVaultSyncStateMigration = async (opts?: {
  * Initialize the GROWI Vault feature.
  *
  * This function:
- *  1. Reads the vaultEnabled flag and, if enabled, subscribes VaultDispatcher
- *     to PageService events (create / update / delete / deleteCompletely /
- *     revert / syncDescendantsUpdate / syncDescendantsDelete).
+ *  1. Reads the vaultEnabled flag and, if enabled, starts the page notifier,
+ *     which turns PageService events into vault instructions.
  *  2. Creates a VaultBootstrapper instance and, when the environment variable
  *     VAULT_BOOTSTRAP_ON_START=true is set, starts a bootstrap run immediately.
  *
@@ -271,7 +248,7 @@ export const runVaultSyncStateMigration = async (opts?: {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const initializeVaultFeature = async (crowi: any): Promise<void> => {
   // ------------------------------------------------------------------
-  // Step 1: Subscribe VaultDispatcher to PageService events
+  // Step 1: Start the page notifier on PageService events
   // ------------------------------------------------------------------
   let settings: Awaited<ReturnType<typeof vaultSettingsService.getSettings>>;
   try {
@@ -284,221 +261,14 @@ export const initializeVaultFeature = async (crowi: any): Promise<void> => {
     return;
   }
 
+  let notifier: VaultPageNotifier | undefined;
   if (settings.enabled) {
-    const dispatcher = createVaultDispatcher(vaultNamespaceMapper);
-    const pageEvent = crowi.events.page;
-
-    // Subscribe to single-page lifecycle events.
-    pageEvent.on(
-      'create',
-      (page: IPage & { _id: { toString(): string } }, _user: unknown) => {
-        const revisionId = resolveRevisionId(page.revision);
-
-        dispatcher
-          .onPageChanged({ type: 'create', page, revisionId })
-          .catch((err) => {
-            logger.warn(
-              { err },
-              'vault-dispatcher: error handling create event',
-            );
-          });
-      },
-    );
-
-    const handlePageUpdate = createVaultPageUpdateHandler(
-      dispatcher,
-      vaultNamespaceMapper,
-      readStoredGrantState,
-    );
-    pageEvent.on(
-      'update',
-      (
-        page: IPage & { _id: { toString(): string } },
-        _user: unknown,
-        extras?: PageUpdateEventExtras,
-      ) => {
-        handlePageUpdate(page, extras).catch((err) => {
-          logger.warn({ err }, 'vault-dispatcher: error handling update event');
-        });
-      },
-    );
-
-    pageEvent.on(
-      'delete',
-      (
-        page: IPage & { _id: { toString(): string } },
-        _deletedPage: unknown,
-        _user: unknown,
-      ) => {
-        // The first argument is the pre-deletion page state (contains the original path).
-        dispatcher.onPageChanged({ type: 'delete', page }).catch((err) => {
-          logger.warn({ err }, 'vault-dispatcher: error handling delete event');
-        });
-      },
-    );
-    subscribeToDeleteCompletely(pageEvent, dispatcher);
-    subscribeToRevert(pageEvent, dispatcher);
-
-    // ------------------------------------------------------------------
-    // Stage 2 (task 21.1-B) — rename propagation
-    // ------------------------------------------------------------------
-    //
-    // 'rename' (single page): GROWI core was extended to carry
-    //   { page, oldPath, newPath, user }. A page's own path is stored in the
-    //   namespace tree as a blob (`<name>.md`), not a directory, so a
-    //   rename-prefix (subtree move) cannot relocate it. We model the rename
-    //   as remove(oldPath) + upsert(newPath) via onPageRenamed instead.
-    //   Descendants are relocated separately by the 'updateMany' subscriber.
-    pageEvent.on(
-      'rename',
-      (payload?: {
-        page?: IPage & { _id: { toString(): string } };
-        oldPath?: string;
-        newPath?: string;
-        user?: unknown;
-      }) => {
-        if (
-          payload == null ||
-          payload.page == null ||
-          payload.oldPath == null ||
-          payload.newPath == null
-        ) {
-          logger.debug(
-            'vault-dispatcher: skipping rename without { page, oldPath, newPath } payload',
-          );
-          return;
-        }
-        dispatcher
-          .onPageRenamed({
-            page: payload.page,
-            oldPath: payload.oldPath,
-            newPath: payload.newPath,
-          })
-          .catch((err) => {
-            logger.warn(
-              { err },
-              'vault-dispatcher: error handling rename event',
-            );
-          });
-      },
-    );
-
-    subscribeToDescendantsRename(pageEvent, dispatcher, vaultNamespaceMapper);
-    subscribeToRenameFinished(pageEvent, dispatcher);
-
-    // syncDescendantsUpdate fires after a bulk rename completes. The bulk
-    // rename reaches the vault via 'updateMany', so this
-    // signal is informational only — vault has already been updated by the
-    // time this fires. Kept as a debug log so operators can correlate logs
-    // during incident response.
-    pageEvent.on(
-      'syncDescendantsUpdate',
-      (_targetPage: unknown, _user: unknown) => {
-        logger.debug(
-          'vault-dispatcher: received syncDescendantsUpdate (handled by updateMany subscriber)',
-        );
-      },
-    );
-
-    // syncDescendantsDelete fires after a recursive delete's bulk descendant
-    // removal (deleteDescendants()). Unlike the single-page delete path, GROWI
-    // core never emits an individual 'delete' event per descendant here — this
-    // bulk event is the only signal, so each descendant must be dispatched
-    // individually or its removal is silently dropped from vault_instructions.
-    pageEvent.on(
-      'syncDescendantsDelete',
-      (
-        pages:
-          | Array<IPage & { _id: { toString(): string } }>
-          | null
-          | undefined,
-        _user: unknown,
-      ) => {
-        if (!Array.isArray(pages) || pages.length === 0) return;
-
-        for (const page of pages) {
-          dispatcher.onPageChanged({ type: 'delete', page }).catch((err) => {
-            logger.warn(
-              { err },
-              'vault-dispatcher: error handling syncDescendantsDelete entry',
-            );
-          });
-        }
-      },
-    );
-
-    // 'descendantsGrantChanged' fires after updateChildPagesGrant has applied
-    // a bulk grant change to descendant pages. Without this signal, GROWI's
-    // updateChildPagesGrant performs a silent Page.bulkWrite() that leaves the
-    // vault holding the pre-change grant — an ACL leak.
-    //
-    // We translate the bulk event into N per-page acl-change events: each
-    // affected page gets remove instructions for its previous namespaces and
-    // upsert instructions for its current namespaces. The dispatcher already
-    // handles acl-change atomically (see VaultDispatcher.onPageChanged), so
-    // routing through it keeps the well-tested code path on the critical ACL
-    // path.
-    pageEvent.on(
-      'descendantsGrantChanged',
-      (payload?: {
-        affectedPages?: Array<{
-          page: IPage & { _id: { toString(): string }; revision?: unknown };
-          previousGrant: IPage['grant'];
-          previousGrantedGroups: IPage['grantedGroups'];
-          previousGrantedUsers: IPage['grantedUsers'];
-          newGrant: IPage['grant'];
-          newGrantedGroups: IPage['grantedGroups'];
-          newGrantedUsers: IPage['grantedUsers'];
-        }>;
-        user?: unknown;
-      }) => {
-        const items = payload?.affectedPages;
-        if (!Array.isArray(items) || items.length === 0) return;
-
-        for (const item of items) {
-          const previousNamespaces = vaultNamespaceMapper.computePageNamespaces(
-            {
-              grant: item.previousGrant,
-              grantedGroups: item.previousGrantedGroups,
-              grantedUsers: item.previousGrantedUsers,
-            },
-          ).current;
-
-          // item.page still holds the grant from before the bulk write, and
-          // it is a Mongoose document whose fields a spread would not copy.
-          const currentPageView = {
-            _id: item.page._id,
-            path: item.page.path,
-            grant: item.newGrant,
-            grantedGroups: item.newGrantedGroups,
-            grantedUsers: item.newGrantedUsers,
-          };
-
-          const revisionId = resolveRevisionId(item.page.revision);
-
-          dispatcher
-            .onPageChanged({
-              type: 'acl-change',
-              page: currentPageView,
-              previousNamespaces,
-              revisionId,
-            })
-            .catch((err) => {
-              logger.warn(
-                { err },
-                'vault-dispatcher: error handling descendantsGrantChanged entry',
-              );
-            });
-        }
-      },
-    );
-
-    logger.info(
-      'GROWI Vault: VaultDispatcher subscribed to PageService events',
-    );
+    notifier = createVaultPageNotifier({ pageEvent: crowi.events.page });
+    notifier.start();
+    logger.info('GROWI Vault: page notifier subscribed to PageService events');
   } else {
     logger.info(
-      'GROWI Vault: feature is disabled; VaultDispatcher not subscribed',
+      'GROWI Vault: feature is disabled; page notifier not subscribed',
     );
   }
 
@@ -516,35 +286,18 @@ export const initializeVaultFeature = async (crowi: any): Promise<void> => {
   });
 
   // ------------------------------------------------------------------
-  // Step 1.6: Reconcile history store — normalize stale lifecycle records.
-  //
-  // Any reconcile log entries left in 'running' or 'pending' state from a
-  // previous process run are marked 'failed' so the history is consistent
-  // after a restart. Must run before the resilience layer starts (req 7.3).
-  // ------------------------------------------------------------------
-  const historyStore = createHistoryStore({
-    vaultReconcileLog: VaultReconcileLog,
-  });
-  const staleCleaned = await historyStore.normalizeStaleLifecycle();
-  if (staleCleaned > 0) {
-    logger.info(
-      `GROWI Vault: normalized ${staleCleaned} stale reconcile log entries on startup`,
-    );
-  }
-
-  // ------------------------------------------------------------------
   // Step 2: VaultBootstrapper — BootstrapTriggerResolver-driven startup.
   //
   // initOnStartup() reads VAULT_BOOTSTRAP_ON_START internally and dispatches
   // to the resilience layer with the correct trigger source:
   //   'true'  → bootstrap('env-true')  via trigger resolver (skip if done)
   //   'force' → bootstrap('env-force') via trigger resolver (always wipe)
-  //   'false' → no bootstrap; drift detector still starts
+  //   'false' → no new bootstrap; a wait left in 'verifying' resumes
   //
-  // The drift detector starts in all cases so that drift sweeps run once
+  // The full reconcile scheduler starts in all cases so that it can write once
   // bootstrapState reaches 'done', regardless of the env value.
   // ------------------------------------------------------------------
-  const bootstrapper = createVaultBootstrapper(vaultNamespaceMapper);
+  const bootstrapper = createVaultBootstrapper();
 
   const vaultBootstrapOnStart = configManager.getConfig(
     'app:vaultBootstrapOnStart',
@@ -553,18 +306,20 @@ export const initializeVaultFeature = async (crowi: any): Promise<void> => {
     `GROWI Vault: VAULT_BOOTSTRAP_ON_START=${vaultBootstrapOnStart} — initialising resilience layer`,
   );
 
-  // initOnStartup() handles trigger resolution and drift detector startup.
-  // For env=true: returns once every page has been read; waiting for
-  // vault-manager to apply them continues in the background.
-  // For env=force / env=false: returns promptly (bootstrap is background or skipped).
+  // initOnStartup() handles trigger resolution and starts the full reconcile scheduler.
+  // For env=true: returns once the run waits for vault-manager's rebuild;
+  // the wait continues in the background.
+  // For env=force / env=false: returns promptly (a forced run, or resuming a
+  // wait left in 'verifying', continues in the background).
   await bootstrapper.initOnStartup();
 
   // ------------------------------------------------------------------
   // Step 3: VaultReconcileService — initialise after resilience layer is ready.
   //
-  // createVaultReconcileService wires the acceptance gate + concurrency
-  // controller + orchestrator. Must be created after initOnStartup() so the
-  // bootstrapper is ready to answer getStatus() calls (req 4.3).
+  // createVaultReconcileService wires the acceptance gate, which writes a
+  // reconcile instruction and counts running reconciles from the database.
+  // Must be created after initOnStartup() so the bootstrapper is ready to
+  // answer getStatus() calls (req 4.3).
   // ------------------------------------------------------------------
   // Resolve the Page Mongoose model via its factory; passing `crowi` so the
   // model picks up the crowi-bound schema augmentations defined in
@@ -580,49 +335,24 @@ export const initializeVaultFeature = async (crowi: any): Promise<void> => {
   };
 
   _reconcileService = createVaultReconcileService({
-    pageModel: pageModel as never,
-    targetResolver: await import(
-      './services/reconcile/reconcile-target-resolver'
-    ),
-    aclEvaluator: (
-      await import('./services/reconcile/reconcile-acl-evaluator')
-    ).createAclEvaluator({
-      pageModel: pageModel as never,
-      pageGrantService: crowi.pageGrantService,
-    }),
-    concurrencyController: (
-      await import('./services/reconcile/reconcile-concurrency-controller')
-    ).createConcurrencyController({
-      maxConcurrentPerUser: configManager.getConfig(
-        'app:vaultReconcileMaxConcurrentPerUser',
-      ),
-      maxConcurrentSystem: configManager.getConfig(
-        'app:vaultReconcileMaxConcurrentSystem',
-      ),
-      adminBypassCapacityLimit: configManager.getConfig(
-        'app:vaultReconcileAdminBypassCapacityLimit',
-      ),
-    }),
-    historyStore,
-    orchestrator: (
-      await import('./services/reconcile/reconcile-orchestrator')
-    ).createReconcileOrchestrator({
-      pageModel: pageModel as never,
-      vaultInstruction: VaultInstruction,
-      vaultNamespaceMapper,
+    targetFinder: createReconcileTargetFinder({ pageModel }),
+    historyStore: createHistoryStore({
       vaultReconcileLog: VaultReconcileLog,
-      renameGate: createRenameGate(),
-      chunkSize: configManager.getConfig('app:vaultReconcileChunkSize'),
+      vaultReconcileRun: VaultReconcileRun,
+      vaultInstruction: VaultInstruction,
     }),
+    writeInstruction,
     resilienceLayer: reconcileResilienceLayer,
     configManager,
   });
   logger.info('GROWI Vault: VaultReconcileService initialised');
 
   // ------------------------------------------------------------------
-  // Graceful shutdown: stop heartbeat, drift scheduler, and reconcile service.
+  // Graceful shutdown: stop the page notifier, heartbeat, full reconcile
+  // scheduler, and reconcile service.
   // ------------------------------------------------------------------
   const stopAll = () => {
+    notifier?.stop();
     bootstrapper.stop().catch((err) => {
       logger.error({ err }, 'GROWI Vault: error stopping resilience layer');
     });

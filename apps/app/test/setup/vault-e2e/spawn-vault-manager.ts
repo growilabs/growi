@@ -69,6 +69,8 @@ async function waitForHealth(
 export async function spawnVaultManager(opts: {
   mongoUri: string;
   internalSecret: string;
+  /** Reuse the repositories of a previous vault-manager (a restart) instead of a fresh directory. */
+  repoPath?: string;
 }): Promise<VaultManagerHandle> {
   if (!existsSync(VAULT_MANAGER_DIST)) {
     throw new Error(
@@ -79,7 +81,8 @@ export async function spawnVaultManager(opts: {
 
   const port = await findFreePort();
   const endpoint = `http://127.0.0.1:${port}`;
-  const repoPath = await mkdtemp(path.join(tmpdir(), 'vault-e2e-repo-'));
+  const repoPath =
+    opts.repoPath ?? (await mkdtemp(path.join(tmpdir(), 'vault-e2e-repo-')));
 
   const logDir = path.join(tmpdir(), 'vault-e2e');
   mkdirSync(logDir, { recursive: true });

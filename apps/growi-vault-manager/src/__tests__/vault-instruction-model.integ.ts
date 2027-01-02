@@ -32,8 +32,8 @@ type LegacyDoc = {
 async function insertRaw(doc: LegacyDoc): Promise<mongoose.Types.ObjectId> {
   const _id = doc._id ?? new mongoose.Types.ObjectId();
   await VaultInstructionModel.collection.insertOne({
-    op: 'upsert',
-    payload: { namespace: 'public', pageId: randomUUID() },
+    op: 'place-pages',
+    payload: { pageIds: [randomUUID()] },
     issuedAt: new Date(),
     processedAt: null,
     attempts: 0,
@@ -87,8 +87,8 @@ async function drainedIds(): Promise<string[]> {
         await VaultInstructionModel.collection.insertMany(
           ['3', '1', '2'].map((n) => ({
             _id: new mongoose.Types.ObjectId(`00000000000000000000000${n}`),
-            op: 'upsert',
-            payload: { namespace: 'public' },
+            op: 'place-pages',
+            payload: { pageIds: [] },
             issuedAt,
             processedAt: null,
             attempts: 0,
@@ -134,16 +134,15 @@ async function drainedIds(): Promise<string[]> {
       });
     });
 
-    it('records abandonedAt, attempts and lastError in markAbandoned', async () => {
+    it('records abandonedAt and lastError in markAbandoned', async () => {
       await withServerStopped(async () => {
         const id = await insertRaw({});
         const doc = await VaultInstructionModel.findById(id);
 
-        await doc?.markAbandoned(6, 'gave up');
+        await doc?.markAbandoned('gave up');
 
         const raw = await findRaw(id);
         expect(raw?.abandonedAt).toBeInstanceOf(Date);
-        expect(raw?.attempts).toBe(6);
         expect(raw?.lastError).toBe('gave up');
         expect(raw?.processedAt).toBeNull();
         expect(await drainedIds()).toEqual([]);

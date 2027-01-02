@@ -16,6 +16,8 @@ import {
   type UsageMeter,
   type UsageMeterOutcome,
 } from '~/features/ai-usage/server';
+import type { BasedOn } from '~/features/change-proposal/interfaces';
+import { createCoreServiceGetter } from '~/features/change-proposal-ai/server';
 import type Crowi from '~/server/crowi';
 import { accessTokenParser } from '~/server/middlewares/access-token-parser';
 import { apiV3FormValidator } from '~/server/middlewares/apiv3-form-validator';
@@ -30,6 +32,7 @@ import { getOrCreateThread } from '../services/get-or-create-thread';
 import { mastra } from '../services/mastra-modules';
 import type { MastraRequestContextShape } from '../services/mastra-modules/types/request-context';
 import { resolveChatErrorMessage } from './chat-error-message';
+import { prepareChangeProposalRun } from './post-message-change-proposal';
 import { buildPostMessageValidator } from './post-message-validator';
 
 const logger = loggerFactory('growi:routes:apiv3:mastra:post-message-handler');
@@ -42,6 +45,8 @@ type ReqBody = {
   // the default model rather than rejected here.
   modelKey?: string;
   messages: AIV6Type.UIMessage[];
+  // Original of a follow-up / rework request, chosen by the proposer's button
+  proposalBase?: BasedOn;
 };
 
 type Req = Request<Record<string, string>, Response, ReqBody> & {
@@ -54,6 +59,7 @@ export const postMessageHandlersFactory: PostMessageHandlersFactory = (
   crowi,
 ) => {
   const loginRequiredStrictly = loginRequiredFactory(crowi);
+  const getCoreService = createCoreServiceGetter(crowi);
 
   const validator = buildPostMessageValidator(validateUIMessages);
 
@@ -65,7 +71,10 @@ export const postMessageHandlersFactory: PostMessageHandlersFactory = (
     ...validator,
     apiV3FormValidator,
     async (req: Req, res: ApiV3Response) => {
-      const { threadId, modelKey, messages } = req.body;
+      // Taken before the thread may be created, so a thread created by this
+      // run counts as newer than the run (see startLedger)
+      const runStartedAt = new Date();
+      const { threadId, modelKey, messages, proposalBase } = req.body;
 
       const growiAgent = mastra.getAgent('growiAgent');
       const memory = await growiAgent.getMemory();
@@ -104,6 +113,29 @@ export const postMessageHandlersFactory: PostMessageHandlersFactory = (
         const effectiveModelKey = resolveEffectiveModelKey(modelKey);
         requestContext.set('modelKey', effectiveModelKey);
 
+        const changeProposalRun = await prepareChangeProposalRun({
+          req,
+          thread,
+          runStartedAt,
+          messages,
+          proposalBase,
+          effectiveModelKey,
+          getCoreService,
+        });
+        requestContext.set(
+          'writeCapability',
+          changeProposalRun.writeCapability,
+        );
+        if (changeProposalRun.readRecording != null) {
+          requestContext.set('readRecording', changeProposalRun.readRecording);
+        }
+        if (changeProposalRun.changeProposal != null) {
+          requestContext.set(
+            'changeProposal',
+            changeProposalRun.changeProposal,
+          );
+        }
+
         const meter = createUsageMeter({
           userId: req.user._id.toString(),
           feature: 'chat',
@@ -114,7 +146,7 @@ export const postMessageHandlersFactory: PostMessageHandlersFactory = (
 
         const stream = await growiAgent.stream(messages, {
           requestContext,
-          maxSteps: 10,
+          maxSteps: changeProposalRun.maxSteps,
           memory: {
             thread: thread.id,
             resource: thread.resourceId,

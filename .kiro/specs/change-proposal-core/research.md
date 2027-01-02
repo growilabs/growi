@@ -321,9 +321,9 @@ umbrella の判断（決定 1〜6）とコード上の事実は [../change-propo
 - **Selected Approach**: `isUsablePagePath` は、`path === normalizePath(path)` でないパスを `invalid-path`（Change オペレーションの番号つき）で断る。新規作成のパスと移動先の両方に当てる。`/` はもともと正規化された形なので扱いを変えない（作成のときは受け付け、適用のときに既にあるページとして `path-occupied` になる）。
 
 ### Decision: 適用でも、人の route と同じユーザーページの保護を通す
-- **Context**: 管理者がユーザーページを無効にしている（`security:disableUserPages`）とき、人の route は `/user` の下への書き込みを断る。適用がこれを通らないと、人ができない書き込みを Proposal でできてしまう。
-- **Selected Approach**: 作成のときと適用のときの両方で、人の route と同じ `isUsersTopPage` / `isUserPage` を使う共通の判定 `findUserPageWriteRefusal`（`server/service/page/user-page-write-guard.ts`）で確かめ、当たれば `target-unavailable` にする。存在しないユーザーのホームの下への作成も断る。移動は、無効の確認を移動元と移動先の両方で、持ち主がいるかの確認を移動先だけで行う。これは duplicate の route と同じ規則で、rename の route より厳しい。AI には、ページが無いか閲覧できない場合と同じ値で伝わる。
-- **Trade-offs**: `judgeRevertability` はこの規則を知らないので、ユーザーページを無効にしたあと、`/user` に触れる編集・移動の取り消しは、画面で「戻せる」と出ても、適用では `target-unavailable` で断られる。`delete-completely` (完全な削除) の Change オペレーションは、人の完全な削除と同じく `disableUserPages` を確かめない。
+- **Context**: 管理者がユーザーページを無効にしている（`security:disableUserPages`）とき、人の route は `/user` の下への書き込みを断る。適用がこれを通らないと、人ができない書き込みを Proposal でできてしまう。設定「ユーザーページを無効にする」（`security:disableUserPages`）の扱いは `disable-user-pages-viewer-scope` spec が持つ。
+- **Selected Approach**: 既にあるページを対象にする `edit`・`move` の移動元・`delete-completely`（取り消しの Proposal だけにある）は、対象を `findByIdAndViewer` で取るので、設定が有効なときのユーザーページは返らず、`target-unavailable` になる（個別の確認は持たない）。新しいパスに書く作成と `move` の移動先だけは、共通の判定 `findUserPageWriteRefusal`（`server/service/page/user-page-write-guard.ts`。`newPath` だけを渡す）で確かめ、無効の `/user` の下と、存在しないユーザーのホームの下を断って `target-unavailable` にする。AI には、ページが無いか閲覧できない場合と同じ値で伝わる。
+- **Trade-offs**: 取り消しの判定（`judgeRevertability`）に渡すページの情報は、取り消す人が閲覧できるものだけに絞って読むので、設定が有効なときは、`/user` の下のページの編集の取り消し、`/user` の下への移動の取り消し、`/user` の下の作成の取り消しは、判定の時点で `target-unavailable`（ページが無い）になる。差が残るのは、`/user` の下から外への `move` の取り消しだけである。移動後のページは `/user` の外にあって閲覧でき、判定は元のパスが空いているかしか見ないので「戻せる」と出るが、適用すると `/user` の下へ書き戻すことになり、`findUserPageWriteRefusal({ newPath })` が断って `target-unavailable`（`revert-refused`）になる。`delete-completely` (完全な削除) の Change オペレーションも、対象のページを `findByIdAndViewer` で取るので、設定が有効なときのユーザーページは取れず断られる（人の完全な削除の route も同じ）。
 
 ### Decision: Proposal 承認者の判定は 1 組の純関数にまとめる
 - **Context**: 要件 15–22。Proposal 承認者かどうかの判定と承認権限チェックは、取得・レビュー待ちの一覧・6 つの操作（承認・却下・全体の却下・放棄・Proposal 承認者の追加と削除）・通知のすべてで、同じ答えを出す必要がある。答えが食い違うと、ある応答だけから見えない Change オペレーションの存在が分かってしまう。
@@ -390,9 +390,9 @@ umbrella の判断（決定 1〜6）とコード上の事実は [../change-propo
 - **Trade-offs**: Proposal 作成者は、閲覧できなくなった親のページの下に作ろうとしたパスと、それへのコメントを見続ける。Proposal 承認者が書いたコメントの文面に、Proposal 作成者が閲覧できないページのことが書かれていても、それは Proposal 承認者が書いた内容として受け入れる。
 
 ### Decision: Proposal 承認者の機能は、Proposal 承認者を保存する 2 か所だけで切り替える
-- **Context**: 公開の順序（requirements の Adjacent expectations）。core はすでに出荷されているので、書き込み機能を有効にした環境では、承認の画面が無いまま Proposal 承認者の追加などの route が使えてしまう。
+- **Context**: 公開の順序（requirements の Adjacent expectations）。core はすでに出荷されているので、書き込み機能が有効な環境（初期値で有効）では、承認の画面が無いまま Proposal 承認者の追加などの route が使えてしまう。
 - **Alternatives Considered**:
-  1. 新しい切り替えを作らず、書き込み機能の初期値が無効であることと、spec の順序で守る。上の理由で守れない。
+  1. 新しい切り替えを作らず、spec の順序だけで守る。書き込み機能は初期値で有効なので、承認の画面より先に Proposal 承認者の追加などの route が使えてしまい、守れない。
   2. 切り替えが無効の間、Proposal 承認者の機能（指定、追加・削除、却下・放棄、一覧、通知）をすべて止める。サービスの 4 か所の確認と、純関数への引数が要る。
   3. Proposal 承認者を保存する 2 か所（作成で Proposal 承認者を渡すとき、Proposal 承認者の追加）だけで確かめる（採用。人が決めた）。
 - **Selected Approach**: 3。設定キー `app:changeProposalReviewersEnabled`（初期値は無効、環境変数 `CHANGE_PROPOSAL_REVIEWERS_ENABLED`、管理者の設定画面には出さない）。無効のとき、Proposal 作成者以外を含む Proposal 承認者の保存を `reviewers-disabled` で断る。
@@ -446,6 +446,22 @@ umbrella の判断（決定 1〜6）とコード上の事実は [../change-propo
   - 却下・放棄: 例外のまま返す（route では 500。利用者はやり直せる）。成功しても Change オペレーションの状態を変えないので、衝突を成功の応答で隠すと、保存できた場合と見分けがつかず、レビューとコメントが黙って失われる。応答に「この求めで書いたか」の印を足す形は、その値を応答に出さないと決めているので採らない。
   - Proposal 承認者の追加: 例外のまま返す（route では 500）。例外の前に保存された Proposal 承認者には、追加の activity も通知も出ない（足された人はレビュー待ちの一覧で見つけられる）。1 回の求めの中で最大 20 回、順に書くだけなので、めったに起きない。
 - **Follow-up**: Proposal 承認者の追加で通知の漏れを無くすなら、サービスの層で 1 件ずつモデルを呼んで足した人を積み、例外のときに通知と activity を出してから投げ直す形にできる。
+
+### Decision: 書き込み機能は初期値で有効にし、値の読み方は変えない
+- **Context**: Change Proposal を標準の機能にしつつ、使わない管理者が管理画面で無効にできるようにする。書き込み機能の値 `app:changeProposalEnabled` は、設定の共通の決め方（管理画面で保存した値 → 環境変数 → 初期値）で決まる。管理画面は、有効・無効を変えたときにだけその値を送る（`change-proposal-settings-form-values.ts` の差分の組み立て）。ほかの設定を保存しただけでは無効が DB に残らないので、「無効が保存されている環境」は、管理者が無効を選んだ環境に限られる。
+- **Alternatives Considered**:
+  1. このキーだけ DB を見ずに環境変数と初期値で決める — 管理画面で無効にできなくなる。
+  2. 更新時に migration で値を書き換える — 管理者が保存した値を上書きしてしまう。
+  3. 初期値だけを `true` にする（採用）
+- **Selected Approach**: `config-definition.ts` の `app:changeProposalEnabled` の初期値を `true` にする。値を読む側（サーバーは Change Proposal の機能の中と、画面へ渡す共通の値だけ）は変えない。
+- **Rationale**: 共通の決め方のまま、保存も環境変数もない環境だけが有効になる。管理者が保存した値と環境変数は、そのまま優先される。人の保存・作成・移動の流れはこの値を読まないので、無効のとき人の操作に影響しない（要件 8）という性質も、値に依存しないまま保たれる。保守用の定期処理も書き込み機能の値にかかわらず起動しているので、初期値のために全環境で新しく動き出す処理はない。
+- **Trade-offs**: 無効を保存した環境は、初期値が有効でもそのまま無効になる。有効のときは、全員の Recent Changes・ページ履歴の表示で、リビジョンの印の問い合わせが増える。問い合わせはリビジョンを id で引くだけで軽く、使わない環境は無効にできる。
+
+### Decision: 書き込み機能の値を AI 機能の設定と結びつけない
+- **Context**: Proposal を作る入口は、今は AI チャットだけだが、将来は MCP や Vault からも作れるようにする予定がある（roadmap の `change-proposal-mcp`）。Change Proposal の表示（アカウントメニューのリンク、Recent Changes・ページ履歴の印）は、書き込み機能の値だけを見ていて、AI 機能の設定を見る箇所はない。
+- **Selected Approach**: 表示と操作は、書き込み機能の値だけで決める。AI 機能の設定は見ない。
+- **Rationale**: 入口が AI チャットだけではなくなるので、AI 機能の設定で Change Proposal の表示を決めると、ほかの入口から作った Proposal が見えなくなる。
+- **Trade-offs**: AI 機能が無効で、ほかの入口もまだない環境では、一覧は空のまま表示される。使わない管理者は書き込み機能を無効にできる。
 
 ## References
 - `apps/app/.claude/skills/learned/page-save-origin-semantics/SKILL.md` — `origin` と上書き防止の確認の関係

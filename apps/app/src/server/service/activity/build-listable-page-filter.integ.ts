@@ -760,3 +760,108 @@ describe('aggregateUserActivities with the filter built by buildListablePageFilt
     expect(result.totalCount).toBe(expected.length);
   });
 });
+
+describe('aggregateUserActivities with the filter built by buildListablePageFilter while security:disableUserPages is set', () => {
+  const TAG = `user-pages-activities-${WORKER_ID}`;
+  const SEED_IP = '10.0.0.73';
+
+  const actorId = new Types.ObjectId().toHexString();
+  const viewer = mock<IUserHasId>({
+    _id: new Types.ObjectId().toHexString(),
+    admin: false,
+  });
+
+  const makePage = (path: string) => ({
+    _id: new Types.ObjectId(),
+    path,
+    grant: GRANT_PUBLIC,
+    grantedUsers: [],
+    grantedGroups: [],
+    status: 'published',
+  });
+
+  // `/user` itself and everything below it are user pages. The others only
+  // share the prefix or contain the segment deeper in the path.
+  const userPages = [
+    makePage('/user'),
+    makePage(`/user/${TAG}`),
+    makePage(`/user/${TAG}/deep/page`),
+  ];
+  const otherPages = [
+    makePage(`/users/${TAG}`),
+    makePage(`/user-${TAG}`),
+    makePage(`/trash/user/${TAG}`),
+    makePage(`/${TAG}/normal`),
+  ];
+  const allPages = [...userPages, ...otherPages];
+  const allPageIds = allPages.map((page) => page._id);
+
+  // Future timestamps: see the TTL note on the block above.
+  const fixtureEpoch = Date.now();
+  const activityOn = (target: Types.ObjectId, order: number) => ({
+    id: new Types.ObjectId().toHexString(),
+    v: 0,
+    action: ActivityLogActions.ACTION_PAGE_UPDATE,
+    createdAt: new Date(fixtureEpoch + order * 24 * 60 * 60 * 1000),
+    endpoint: '/test/user-activities-user-pages',
+    ip: SEED_IP,
+    snapshot: { id: new Types.ObjectId().toHexString(), username: 'testuser' },
+    userId: actorId,
+    target: target.toHexString(),
+    targetModel: 'Page',
+  });
+
+  const seeds = allPages.map((page, i) => ({
+    page,
+    seed: activityOn(page._id, i + 1),
+  }));
+
+  const listedPaths = async (): Promise<string[]> => {
+    const result = await aggregateUserActivities(prisma, {
+      targetUserId: actorId,
+      pageFilter: await buildListablePageFilter(viewer),
+      limit: 100,
+      offset: 0,
+    });
+    expect(result.totalCount).toBe(result.docs.length);
+    return result.docs.map((doc) => doc.target.path).sort();
+  };
+
+  const setDisableUserPages = (value: boolean) =>
+    configManager.updateConfigs(
+      { 'security:disableUserPages': value },
+      { skipPubsub: true },
+    );
+
+  beforeAll(async () => {
+    await getInstance();
+    // The unique path index allows one `/user` page per database.
+    await pagesCollection().deleteMany({ path: '/user' });
+    await pagesCollection().insertMany(allPages);
+    await prisma.activities.createMany({
+      data: seeds.map(({ seed }) => seed),
+    });
+  }, 60_000);
+
+  afterAll(async () => {
+    await setDisableUserPages(false);
+    await prisma.activities.deleteMany({ where: { ip: SEED_IP } });
+    await pagesCollection().deleteMany({ _id: { $in: allPageIds } });
+  });
+
+  it('lists the activities on user pages while the setting is off', async () => {
+    await setDisableUserPages(false);
+
+    expect(await listedPaths()).toEqual(
+      allPages.map((page) => page.path).sort(),
+    );
+  });
+
+  it('leaves out the activities on `/user` and the pages below it while the setting is on', async () => {
+    await setDisableUserPages(true);
+
+    expect(await listedPaths()).toEqual(
+      otherPages.map((page) => page.path).sort(),
+    );
+  });
+});

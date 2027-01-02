@@ -453,4 +453,70 @@ describe('crowi.setupRoutesForPlugins() -> $lsx tag wiring (integration)', () =>
       expect(resAsMember.body.total).toBe(3);
     });
   });
+
+  describe('user pages while security:disableUserPages is toggled', () => {
+    const USER_ROOT = `/user/lsx-wiring-${WORKER_ID}`;
+    const USERS_ROOT = `/users/lsx-wiring-${WORKER_ID}`;
+    const seededIds: string[] = [];
+
+    const lsxOf = async (pagePath: string) => {
+      const res = await request(app).get('/_api/lsx').query({ pagePath });
+      expect(res.status).toBe(200);
+      return {
+        paths: res.body.pages.map((p: { path: string }) => p.path),
+        total: res.body.total,
+      };
+    };
+
+    const setUserPagesDisabled = (value: boolean) =>
+      configManager.updateConfigs({ 'security:disableUserPages': value });
+
+    beforeAll(async () => {
+      await Page.deleteMany({
+        path: { $in: [`${USER_ROOT}/memo`, `${USERS_ROOT}/memo`] },
+      });
+      // Public pages of the viewer, so only the setting can hide them.
+      const pages = await Page.insertMany(
+        [`${USER_ROOT}/memo`, `${USERS_ROOT}/memo`].map((path) => ({
+          path,
+          grant: Page.GRANT_PUBLIC,
+          creator: testUser._id,
+          lastUpdateUser: testUser._id,
+        })),
+      );
+      seededIds.push(...pages.map((page) => String(page._id)));
+    });
+
+    afterEach(async () => {
+      await configManager.updateConfigs(
+        { 'security:disableUserPages': undefined },
+        { removeIfUndefined: true },
+      );
+    });
+
+    afterAll(async () => {
+      await Page.deleteMany({ _id: { $in: seededIds } });
+    });
+
+    it('lists and counts no page under /user, while still listing /users, while the setting is on', async () => {
+      await setUserPagesDisabled(true);
+
+      expect(await lsxOf('/user')).toEqual({ paths: [], total: 0 });
+      expect(await lsxOf(USER_ROOT)).toEqual({ paths: [], total: 0 });
+      expect(await lsxOf(USERS_ROOT)).toEqual({
+        paths: [`${USERS_ROOT}/memo`],
+        total: 1,
+      });
+    });
+
+    it('lists the user page again once the setting is turned back off', async () => {
+      await setUserPagesDisabled(true);
+      await setUserPagesDisabled(false);
+
+      expect(await lsxOf(USER_ROOT)).toEqual({
+        paths: [`${USER_ROOT}/memo`],
+        total: 1,
+      });
+    });
+  });
 });

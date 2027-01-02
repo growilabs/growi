@@ -36,8 +36,10 @@ export const generateAddActivityMiddleware = () =>
     const context: PendingActivityContext = {
       ip: req.ip,
       endpoint: req.originalUrl,
-      userId: req.user?._id?.toString(),
-      username: req.user?.username,
+      user:
+        req.user == null
+          ? undefined
+          : { _id: req.user._id.toString(), username: req.user.username },
       createdAt: new Date(),
     };
 

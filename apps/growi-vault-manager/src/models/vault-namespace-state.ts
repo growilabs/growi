@@ -67,7 +67,7 @@ export interface IVaultNamespaceStateModel
 
   /**
    * Removes all namespace state documents.
-   * Called during reset-all instruction processing.
+   * Called by the wipe of a rebuild.
    */
   deleteAll(): Promise<void>;
 }
