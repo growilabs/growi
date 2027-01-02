@@ -198,11 +198,7 @@ export const resolveInlineCommentRouteHandlersFactory = (
       });
 
       try {
-        const inlineComment = await service.setResolved(
-          id,
-          resolved,
-          user._id.toString(),
-        );
+        const inlineComment = await service.setResolved(id, resolved, user);
         return res.apiv3({ inlineComment });
       } catch (err) {
         // Preconditions were already checked above; an Error here can only come from a race.

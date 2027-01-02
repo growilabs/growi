@@ -46,10 +46,7 @@ export const setup = (crowi, app) => {
         ip: req.ip,
         endpoint: req.originalUrl,
         action: SupportedAction.ACTION_ADMIN_ARCHIVE_DATA_DOWNLOAD,
-        user: req.user?._id,
-        snapshot: {
-          username: req.user?.username,
-        },
+        user: req.user,
       };
       crowi.activityService.createActivity(parameters);
       return res.download(zipFile);

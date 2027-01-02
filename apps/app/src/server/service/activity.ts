@@ -16,7 +16,10 @@ import {
   AllSmallGroupActions,
   AllSupportedActions,
 } from '~/interfaces/activity';
-import Activity from '~/server/models/activity';
+import Activity, {
+  type ActivityUser,
+  type IActivityParameters,
+} from '~/server/models/activity';
 import {
   pendingActivityContext,
   settleActivityRecord,
@@ -49,7 +52,7 @@ const parseActionString = (actionsString: string): SupportedActionType[] => {
  * does NOT `include: { user: true }` (only `updateByParameters` does --
  * models/activity.ts Key Decision 5), so the settled row's `user` is always
  * absent. Re-attach the acting user's id from the context this listener
- * already `take`s from `pendingActivityContext` (`context.userId`), so the
+ * already `take`s from `pendingActivityContext` (`context.user`), so the
  * notify path can still identify -- and exclude -- the actor. A bare id
  * string is a valid `Ref<IUser>` (`Ref<T> = string | ObjectId | T`), so no
  * cast is needed. Without this, the actor would receive a notification
@@ -64,7 +67,7 @@ const parseActionString = (actionsString: string): SupportedActionType[] => {
  */
 const toGeneratePreNotifyActivity = (
   activity: IActivity,
-  actorId: string | undefined,
+  actorId: ActivityUser['_id'] | undefined,
 ): IActivity => ({
   ...activity,
   user: actorId,
@@ -166,7 +169,7 @@ class ActivityService {
 
         if (generatePreNotify != null) {
           const preNotify = generatePreNotify(
-            toGeneratePreNotifyActivity(activity, context?.userId),
+            toGeneratePreNotifyActivity(activity, context?.user?._id),
             getAdditionalTargetUsers,
           );
 
@@ -256,7 +259,9 @@ class ActivityService {
   // for GET request
   // No longer emits 'created' (dropped in the Prisma migration). Verified no
   // listeners depend on it; add it back here if a future caller needs it.
-  createActivity = async function (parameters): Promise<IActivity | null> {
+  createActivity = async function (
+    parameters: IActivityParameters,
+  ): Promise<IActivity | null> {
     const shoudCreateActivity = this.crowi.activityService.shoudUpdateActivity(
       parameters.action,
     );

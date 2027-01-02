@@ -181,7 +181,7 @@ export const deleteInlineCommentReplyRouteHandlersFactory = (
       });
 
       try {
-        await service.deleteReply(id, user._id.toString());
+        await service.deleteReply(id, user);
         return res.apiv3({});
       } catch (err) {
         // Preconditions were already checked above; an Error here can only come from a race.

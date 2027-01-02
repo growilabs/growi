@@ -129,7 +129,11 @@ function makeProxyOkResponse(contentType: string) {
 function authedAdapter(userId: string, scopes: ReadonlyArray<string> = []) {
   // biome-ignore lint/suspicious/noExplicitAny: minimal Express middleware stub
   return (req: any, _res: any, next: any) => {
-    req.user = { _id: userId, status: 2 /* STATUS_ACTIVE */ };
+    req.user = {
+      _id: userId,
+      username: `name-of-${userId}`,
+      status: 2 /* STATUS_ACTIVE */,
+    };
     req.vaultScopes = scopes;
     next();
   };
@@ -573,7 +577,10 @@ describe('VaultGatewayRouter', () => {
         }),
       );
       expect(createActivity).toHaveBeenCalledWith(
-        expect.objectContaining({ action: 'VAULT_CLONE_PREPARE' }),
+        expect.objectContaining({
+          action: 'VAULT_CLONE_PREPARE',
+          user: { _id: mockUserId, username: `name-of-${mockUserId}` },
+        }),
       );
     });
 
@@ -609,7 +616,10 @@ describe('VaultGatewayRouter', () => {
         }),
       );
       expect(createActivity).toHaveBeenCalledWith(
-        expect.objectContaining({ action: 'VAULT_CLONE_COMPLETE' }),
+        expect.objectContaining({
+          action: 'VAULT_CLONE_COMPLETE',
+          user: { _id: mockUserId, username: `name-of-${mockUserId}` },
+        }),
       );
     });
   });

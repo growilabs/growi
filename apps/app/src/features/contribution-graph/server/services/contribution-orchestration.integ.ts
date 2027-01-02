@@ -130,8 +130,7 @@ describe('ActivityService contribution orchestration', () => {
     const { activityId } = beginActivity({
       ip: TEST_IP,
       endpoint: '/test/contribution-orchestration',
-      userId: userId.toHexString(),
-      username: 'testuser',
+      user: { _id: userId.toHexString(), username: 'testuser' },
       createdAt: new Date(),
     });
 

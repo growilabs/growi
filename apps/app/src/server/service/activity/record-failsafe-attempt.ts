@@ -49,13 +49,7 @@ export async function recordFailsafeAttempt(
       ip: context.ip,
       endpoint: context.endpoint,
       createdAt: context.createdAt,
-      // Map context onto the shape createByParameters actually consumes
-      // (models/activity.ts): operator id -> `user`, operator name ->
-      // `snapshot.username` -- never top-level `userId`/`username`
-      // (Implementation Note 2; a stray top-level `username` makes Prisma
-      // `create` throw, since `activities` has no such column).
-      user: context.userId,
-      snapshot: { username: context.username },
+      user: context.user,
     });
   } catch (err) {
     if (isDuplicateOfThisRequest(err)) {
