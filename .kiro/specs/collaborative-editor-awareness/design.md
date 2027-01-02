@@ -510,6 +510,7 @@ export type OffScreenIndicatorOptions = {
 After `replaceChildren()`, the plugin calls `view.requestMeasure()`:
 - **read phase**: for each indicator, call `view.coordsAtPos(headIndex, 1)` to get screen X. If null (virtualized position), fall back to `contentDOM.getBoundingClientRect().left + col * view.defaultCharacterWidth`.
 - **write phase**: set `indicator.style.left = Xpx` and `indicator.style.transform = 'translateX(-50%)'` to center the indicator on the cursor column.
+- The read phase takes the indicators of the latest `update()` from the plugin instance, never the ones captured when the measure was requested: `headIndex` is valid only for the document it was computed from (see research.md, "Horizontal Positioning via `requestMeasure`"). `update()` replaces them on every run, and `destroy()` clears them.
 
 **Update cycle**:
 1. Classify all remote cursors (mode-dependent: rangedMode/coords/degenerate)
@@ -781,7 +782,7 @@ type CursorState = {
 
 Test files are co-located with source in `y-rich-cursors/`:
 - **Unit**: `widget.spec.ts` (DOM structure, eq, fallback), `off-screen-indicator.spec.ts` (indicator DOM, direction, fallback)
-- **Integration**: `plugin.integ.ts` (awareness filter, cursor broadcast, viewport classification, activity timers)
+- **Integration**: `plugin.integ.ts` (awareness filter, cursor broadcast, viewport classification, activity timers, off-screen indicators when the document shrinks before the measure phase)
 - **E2E** (Playwright, deferred): hover behavior, off-screen scroll transitions, pointer-events pass-through
 
 ### Additional Tests for Requirements 5, 6, 6.6–6.7, and 7
