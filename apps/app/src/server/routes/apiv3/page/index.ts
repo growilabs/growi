@@ -194,10 +194,6 @@ export const setup = (crowi: Crowi): Router => {
       const { user } = req;
       const { pageId, path, findAll, revisionId, includeEmpty } = req.query;
 
-      const disableUserPages = crowi.configManager.getConfig(
-        'security:disableUserPages',
-      );
-
       const isValid = pageId != null || path != null;
       if (!isValid) {
         return res.apiv3Err(
@@ -232,7 +228,7 @@ export const setup = (crowi: Crowi): Router => {
             path,
             user,
           }),
-          { revisionId, disableUserPages },
+          { revisionId },
         );
       } catch (err) {
         logger.error('get-page-failed', err);
@@ -986,10 +982,7 @@ export const setup = (crowi: Crowi): Router => {
         ip: req.ip,
         endpoint: req.originalUrl,
         action: SupportedAction.ACTION_PAGE_EXPORT,
-        user: req.user?._id,
-        snapshot: {
-          username: req.user?.username,
-        },
+        user: req.user,
       };
       await crowi.activityService.createActivity(parameters);
 

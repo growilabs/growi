@@ -3,10 +3,6 @@ import { allOrigin } from '@growi/core';
 import { SCOPE } from '@growi/core/dist/interfaces';
 import { ErrorV3 } from '@growi/core/dist/models';
 import { serializeUserSecurely } from '@growi/core/dist/models/serializers';
-import {
-  isUserPage,
-  isUsersTopPage,
-} from '@growi/core/dist/utils/page-path-utils';
 import type { Request, RequestHandler } from 'express';
 import type { ValidationChain } from 'express-validator';
 import { body } from 'express-validator';
@@ -27,7 +23,6 @@ import {
   serializePageSecurely,
   serializeRevisionSecurely,
 } from '~/server/models/serializers';
-import { configManager } from '~/server/service/config-manager/config-manager';
 import { isGrantImmutablePath } from '~/server/service/page/grant-immutable-path';
 import {
   emitPageUpdateActivity,
@@ -173,16 +168,6 @@ export const updatePageHandlersFactory = (crowi: Crowi): RequestHandler[] => {
           ),
           400,
         );
-      }
-
-      const disableUserPages = configManager.getConfig(
-        'security:disableUserPages',
-      );
-      if (
-        disableUserPages &&
-        (isUsersTopPage(currentPage.path) || isUserPage(currentPage.path))
-      ) {
-        return res.apiv3Err('User pages are disabled');
       }
 
       if (

@@ -72,7 +72,7 @@ const recordDownloadActivity = async (
       ip: actor.ip,
       endpoint: actor.endpoint,
       action: SupportedAction.ACTION_ATTACHMENT_DOWNLOAD,
-      user: actor.user?._id,
+      user: actor.user,
       target: attachmentId,
       targetModel: MODEL_ATTACHMENT,
       snapshot,

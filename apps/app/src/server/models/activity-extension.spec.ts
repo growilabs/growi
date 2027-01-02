@@ -116,7 +116,6 @@ describe('ActivityExtension.createByParameters - data-building contract', () => 
       target: pageObj,
       targetModel: 'Page',
       action: 'PAGE_VIEW',
-      snapshot: { username: 'alice' },
     });
 
     // Assert: create received normalized string IDs + defaults
@@ -146,8 +145,8 @@ describe('ActivityExtension.createByParameters - data-building contract', () => 
     expect(callData.createdAt).toBeInstanceOf(Date);
   });
 
-  it('passes ID strings through to create unchanged (the common caller path)', async () => {
-    // Arrange: add-activity.ts passes req.user?._id (a bare ID), no target
+  it('preserves explicit ip/endpoint', async () => {
+    // Arrange
     const { client, createSpy } = buildClient();
 
     // Act
@@ -155,11 +154,9 @@ describe('ActivityExtension.createByParameters - data-building contract', () => 
       ip: '127.0.0.1',
       endpoint: '/_api/v3/pages',
       action: 'PAGE_CREATE',
-      user: '507f1f77bcf86cd799439011',
-      snapshot: { username: 'bob' },
+      user: { _id: '507f1f77bcf86cd799439011', username: 'bob' },
     });
 
-    // Assert: string ID passes through; explicit ip/endpoint preserved
     expect(createSpy).toHaveBeenCalledWith({
       data: expect.objectContaining({
         userId: '507f1f77bcf86cd799439011',

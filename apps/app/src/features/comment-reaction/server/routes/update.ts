@@ -139,7 +139,6 @@ const recordReactionActivity = (
     event: target.commentId,
     eventModel: SupportedEventModel.MODEL_COMMENT,
     snapshot: {
-      username: req.user.username,
       emoji: change.isReacted ? change.emoji : change.loggedEmoji,
     },
   });

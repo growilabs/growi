@@ -90,8 +90,7 @@ function buildContext(
   return {
     ip: TEST_IP,
     endpoint: TEST_ENDPOINT,
-    userId,
-    username: TEST_USERNAME,
+    user: { _id: userId, username: TEST_USERNAME },
     createdAt: new Date(Date.now() - 60_000),
     ...overrides,
   };
@@ -437,8 +436,7 @@ describe('activity-log record gate — feature-level integration (Task 7.1–7.4
         ip: context.ip,
         endpoint: context.endpoint,
         createdAt: context.createdAt,
-        user: context.userId,
-        snapshot: { username: context.username },
+        user: context.user,
       });
 
       const today = new Date();
@@ -473,8 +471,7 @@ describe('activity-log record gate — feature-level integration (Task 7.1–7.4
         action: SupportedAction.ACTION_PAGE_EMPTY_TRASH,
         ip: TEST_IP,
         endpoint: TEST_ENDPOINT,
-        user: testUserId.toHexString(),
-        snapshot: { username: TEST_USERNAME },
+        user: { _id: testUserId, username: TEST_USERNAME },
       });
       expect(created).not.toBeNull();
       const inGateRows = await prisma.activities.findMany({
@@ -488,8 +485,7 @@ describe('activity-log record gate — feature-level integration (Task 7.1–7.4
         action: SupportedAction.ACTION_ADMIN_APP_SETTINGS_UPDATE,
         ip: TEST_IP,
         endpoint: TEST_ENDPOINT,
-        user: testUserId.toHexString(),
-        snapshot: { username: TEST_USERNAME },
+        user: { _id: testUserId, username: TEST_USERNAME },
       });
       expect(result).toBeNull();
       const outOfGateRows = await prisma.activities.findMany({

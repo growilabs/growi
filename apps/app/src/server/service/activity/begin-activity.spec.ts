@@ -9,8 +9,7 @@ import type { PendingActivityContext } from './pending-activity-context';
 const buildContext = (): PendingActivityContext => ({
   ip: '192.0.2.1',
   endpoint: '/_api/v3/pages/rename',
-  userId: '507f1f77bcf86cd799439011',
-  username: 'alice',
+  user: { _id: '507f1f77bcf86cd799439011', username: 'alice' },
   createdAt: new Date('2026-07-08T00:00:00.000Z'),
 });
 
@@ -32,14 +31,17 @@ describe('beginActivity', () => {
   });
 
   it('mints a distinct id per call, each mapping to its own context', () => {
-    const contextA = { ...buildContext(), username: 'alice' };
-    const contextB = { ...buildContext(), username: 'bob' };
+    const contextA = buildContext();
+    const contextB = {
+      ...buildContext(),
+      user: { _id: '507f1f77bcf86cd799439022', username: 'bob' },
+    };
 
     const { activityId: idA } = beginActivity(contextA);
     const { activityId: idB } = beginActivity(contextB);
 
     expect(idA).not.toBe(idB);
-    expect(pendingActivityContext.take(idA)?.username).toBe('alice');
-    expect(pendingActivityContext.take(idB)?.username).toBe('bob');
+    expect(pendingActivityContext.take(idA)?.user?.username).toBe('alice');
+    expect(pendingActivityContext.take(idB)?.user?.username).toBe('bob');
   });
 });

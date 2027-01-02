@@ -12,6 +12,7 @@ import {
   SupportedEventModel,
   SupportedTargetModel,
 } from '~/interfaces/activity';
+import type { ActivityUser } from '~/server/models/activity';
 import type CommentService from '~/server/service/comment';
 import loggerFactory from '~/utils/logger';
 import type { PrismaClient } from '~/utils/prisma';
@@ -248,8 +249,9 @@ export class InlineCommentService {
    */
   async create(
     input: CreateInlineCommentInput,
-    creatorId: string,
+    creator: ActivityUser,
   ): Promise<IInlineComment> {
+    const creatorId = creator._id.toString();
     if (input.anchor.quote === '') {
       throw new Error('anchor.quote must not be empty');
     }
@@ -284,7 +286,7 @@ export class InlineCommentService {
     await this.deps.prisma.activities.createByParameters({
       id: activityId,
       action: SupportedAction.ACTION_INLINE_COMMENT_CREATE,
-      user: creatorId,
+      user: creator,
       target: input.pageId,
       targetModel: SupportedTargetModel.MODEL_PAGE,
       event: created.id,
@@ -316,8 +318,9 @@ export class InlineCommentService {
    */
   async createReply(
     input: CreateInlineCommentReplyInput,
-    creatorId: string,
+    creator: ActivityUser,
   ): Promise<InlineCommentReply> {
+    const creatorId = creator._id.toString();
     const parent = await this.deps.prisma.comments.findUnique({
       where: { id: input.parentId },
       include: { page: true },
@@ -347,7 +350,7 @@ export class InlineCommentService {
     await this.deps.prisma.activities.createByParameters({
       id: activityId,
       action: SupportedAction.ACTION_INLINE_COMMENT_REPLY,
-      user: creatorId,
+      user: creator,
       target: parent.pageId,
       targetModel: SupportedTargetModel.MODEL_PAGE,
       event: created.id,
@@ -376,13 +379,14 @@ export class InlineCommentService {
    *
    * Authorization (does `actorId` hold comment permission on the page) is
    * deliberately NOT re-checked here — the route layer owns that check;
-   * `actorId` is used only to attribute the Activity record.
+   * `actor` is used only to attribute the resolution and the Activity record.
    */
   async setResolved(
     id: string,
     resolved: boolean,
-    actorId: string,
+    actor: ActivityUser,
   ): Promise<IInlineComment> {
+    const actorId = actor._id.toString();
     const target = await this.deps.prisma.comments.findUnique({
       where: { id },
     });
@@ -405,7 +409,7 @@ export class InlineCommentService {
       action: resolved
         ? SupportedAction.ACTION_INLINE_COMMENT_RESOLVE
         : SupportedAction.ACTION_INLINE_COMMENT_UNRESOLVE,
-      user: actorId,
+      user: actor,
       target: updated.pageId,
       targetModel: SupportedTargetModel.MODEL_PAGE,
       event: updated.id,
@@ -417,15 +421,16 @@ export class InlineCommentService {
 
   /**
    * Updates the body of an origin (anchored) inline comment. Rejects when
-   * `actorId` doesn't match the row's `creatorId` — the service-layer half
+   * `actor` isn't the row's creator — the service-layer half
    * of defense-in-depth authorization (the route layer re-checks the same
    * thing). Only `comment` is written; anchor/resolved fields are untouched.
    */
   async updateComment(
     id: string,
     comment: string,
-    actorId: string,
+    actor: ActivityUser,
   ): Promise<IInlineComment> {
+    const actorId = actor._id.toString();
     const target = await this.deps.prisma.comments.findUnique({
       where: { id },
     });
@@ -451,7 +456,7 @@ export class InlineCommentService {
     await this.deps.prisma.activities.createByParameters({
       id: activityId,
       action: SupportedAction.ACTION_INLINE_COMMENT_UPDATE,
-      user: actorId,
+      user: actor,
       target: updated.pageId,
       targetModel: SupportedTargetModel.MODEL_PAGE,
       event: updated.id,
@@ -465,8 +470,9 @@ export class InlineCommentService {
   async updateReply(
     id: string,
     comment: string,
-    actorId: string,
+    actor: ActivityUser,
   ): Promise<InlineCommentReply> {
+    const actorId = actor._id.toString();
     const target = await this.deps.prisma.comments.findUnique({
       where: { id },
     });
@@ -492,7 +498,7 @@ export class InlineCommentService {
     await this.deps.prisma.activities.createByParameters({
       id: activityId,
       action: SupportedAction.ACTION_INLINE_COMMENT_REPLY_UPDATE,
-      user: actorId,
+      user: actor,
       target: updated.pageId,
       targetModel: SupportedTargetModel.MODEL_PAGE,
       event: updated.id,
@@ -507,7 +513,8 @@ export class InlineCommentService {
    * via `prisma.comments.removeWithReplies(id)` (one transaction for the
    * origin and every reply).
    */
-  async deleteComment(id: string, actorId: string): Promise<void> {
+  async deleteComment(id: string, actor: ActivityUser): Promise<void> {
+    const actorId = actor._id.toString();
     const target = await this.deps.prisma.comments.findUnique({
       where: { id },
     });
@@ -532,7 +539,7 @@ export class InlineCommentService {
     await this.deps.prisma.activities.createByParameters({
       id: activityId,
       action: SupportedAction.ACTION_INLINE_COMMENT_DELETE,
-      user: actorId,
+      user: actor,
       target: target.pageId,
       targetModel: SupportedTargetModel.MODEL_PAGE,
       event: target.id,
@@ -544,7 +551,8 @@ export class InlineCommentService {
    * Deletes a single reply and its reactions in one transaction (reactions
    * first). A reply has no replies of its own, unlike `deleteComment()`.
    */
-  async deleteReply(id: string, actorId: string): Promise<void> {
+  async deleteReply(id: string, actor: ActivityUser): Promise<void> {
+    const actorId = actor._id.toString();
     const target = await this.deps.prisma.comments.findUnique({
       where: { id },
     });
@@ -574,7 +582,7 @@ export class InlineCommentService {
     await this.deps.prisma.activities.createByParameters({
       id: activityId,
       action: SupportedAction.ACTION_INLINE_COMMENT_REPLY_DELETE,
-      user: actorId,
+      user: actor,
       target: target.pageId,
       targetModel: SupportedTargetModel.MODEL_PAGE,
       event: target.id,

@@ -48,8 +48,7 @@ const mockClear = vi.mocked(pendingActivityContext.clear);
 const buildContext = (): PendingActivityContext => ({
   ip: '192.0.2.1',
   endpoint: '/_api/v3/pages/update',
-  userId: '507f1f77bcf86cd799439011',
-  username: 'alice',
+  user: { _id: '507f1f77bcf86cd799439011', username: 'alice' },
   createdAt: new Date('2026-07-08T00:00:00.000Z'),
 });
 

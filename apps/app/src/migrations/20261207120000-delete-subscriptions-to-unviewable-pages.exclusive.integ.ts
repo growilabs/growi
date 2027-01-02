@@ -12,6 +12,7 @@ import ExternalUserGroup from '~/features/external-user-group/server/models/exte
 import ExternalUserGroupRelation from '~/features/external-user-group/server/models/external-user-group-relation';
 import { SupportedTargetModel } from '~/interfaces/activity';
 import type { PageDocument, PageModel } from '~/server/models/page';
+import { configManager } from '~/server/service/config-manager';
 import Subscription from '~/server/models/subscription';
 import UserGroup from '~/server/models/user-group';
 import UserGroupRelation from '~/server/models/user-group-relation';
@@ -97,6 +98,7 @@ describe('delete-subscriptions-to-unviewable-pages', () => {
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     await Subscription.deleteMany({
       user: { $in: allUsers().map((user) => user._id) },
     });
@@ -257,5 +259,70 @@ describe('delete-subscriptions-to-unviewable-pages', () => {
     expect(await statusOf(outsider, page._id)).toBe(
       SubscriptionStatusType.SUBSCRIBE,
     );
+  });
+
+  describe('independence from the disableUserPages setting', () => {
+    const createUserPage = () =>
+      Page.create({
+        path: `/user/${owner.username}-dsup-${WORKER_ID}`,
+        creator: owner._id,
+        lastUpdateUser: owner._id,
+        grant: PageGrant.GRANT_PUBLIC,
+      });
+
+    afterEach(async () => {
+      await Page.deleteMany({
+        path: new RegExp(`^/user/.*-dsup-${WORKER_ID}(/|$)`),
+      });
+    });
+
+    it('keeps the subscription to a user page its subscriber can view while user pages are disabled', async () => {
+      const originalGetConfig = configManager.getConfig.bind(configManager);
+      vi.spyOn(configManager, 'getConfig').mockImplementation((key, source) =>
+        key === 'security:disableUserPages'
+          ? true
+          : originalGetConfig(key, source),
+      );
+      const userPage = await createUserPage();
+      const ownerOnlyUserPage = await Page.create({
+        path: `/user/${owner.username}-dsup-${WORKER_ID}/private`,
+        creator: owner._id,
+        lastUpdateUser: owner._id,
+        grant: PageGrant.GRANT_OWNER,
+        grantedUsers: [owner._id],
+      });
+      await subscribe(outsider, userPage._id);
+      await subscribe(outsider, ownerOnlyUserPage._id);
+
+      await up();
+
+      expect(await statusOf(outsider, userPage._id)).toBe(
+        SubscriptionStatusType.SUBSCRIBE,
+      );
+      expect(await statusOf(outsider, ownerOnlyUserPage._id)).toBeUndefined();
+    });
+
+    it('runs without reading any config, as under the migrate-mongo CLI', async () => {
+      const publicPage = await createPage('public-no-config', {
+        grant: PageGrant.GRANT_PUBLIC,
+      });
+      const ownerOnlyPage = await createPage('owner-only-no-config', {
+        grant: PageGrant.GRANT_OWNER,
+        grantedUsers: [owner._id],
+      });
+      await subscribe(outsider, publicPage._id);
+      await subscribe(outsider, ownerOnlyPage._id);
+
+      vi.spyOn(configManager, 'getConfig').mockImplementation(() => {
+        throw new Error('Config is not loaded');
+      });
+
+      await up();
+
+      expect(await statusOf(outsider, publicPage._id)).toBe(
+        SubscriptionStatusType.SUBSCRIBE,
+      );
+      expect(await statusOf(outsider, ownerOnlyPage._id)).toBeUndefined();
+    });
   });
 });

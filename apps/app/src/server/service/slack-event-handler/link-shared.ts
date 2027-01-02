@@ -1,4 +1,4 @@
-import { type IPage, PageGrant } from '@growi/core';
+import type { IPage } from '@growi/core';
 import type { GrowiBotEvent } from '@growi/slack';
 import { generateLastUpdateMrkdwn } from '@growi/slack/dist/utils/generate-last-update-markdown';
 import type { LinkUnfurls, MessageAttachment, WebClient } from '@slack/web-api';
@@ -163,12 +163,24 @@ export class LinkSharedEventHandler
       .lean()
       .exec();
 
+    // Slack shows the body to anyone in the channel, so only what a guest may
+    // view counts as public.
+    const publicPages = await Page.findByIdsAndViewer(
+      [...pagesByPaths, ...pagesByIds].map((page) => page._id.toString()),
+      null,
+    );
+    const publicPageIds = new Set(
+      publicPages.map((page) => page._id.toString()),
+    );
+
     const unfurlDataFromNormalLinks = this.generateDataForUnfurl(
       pagesByPaths,
+      publicPageIds,
       false,
     );
     const unfurlDataFromPermalinks = this.generateDataForUnfurl(
       pagesByIds,
+      publicPageIds,
       true,
     );
 
@@ -177,13 +189,14 @@ export class LinkSharedEventHandler
 
   private generateDataForUnfurl(
     pages: any,
+    publicPageIds: ReadonlySet<string>,
     isPermalink: boolean,
   ): DataForUnfurl[] {
     const unfurlData: DataForUnfurl[] = [];
 
     for (const page of pages) {
       // not send non-public page
-      if (page.grant !== PageGrant.GRANT_PUBLIC) {
+      if (!publicPageIds.has(page._id.toString())) {
         unfurlData.push({
           isPublic: false,
           isPermalink,

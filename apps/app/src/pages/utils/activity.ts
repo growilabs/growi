@@ -13,10 +13,7 @@ export const addActivity = async (
     ip: req.ip,
     endpoint: req.originalUrl,
     action,
-    user: req.user?._id,
-    snapshot: {
-      username: req.user?.username,
-    },
+    user: req.user,
   };
 
   await req.crowi.activityService.createActivity(parameters);

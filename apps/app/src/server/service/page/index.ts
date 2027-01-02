@@ -101,6 +101,11 @@ import {
 import { onSeen } from './events/seen';
 import { isGrantImmutablePath } from './grant-immutable-path';
 import {
+  areUserPagesDisabled,
+  isDisabledUserPagePath,
+  USER_PAGES_ROOT,
+} from './is-disabled-user-page-path';
+import {
   type DescendantWithRelativePath,
   PageCursorsForDescendantsFactory,
 } from './page-cursors-for-descendants';
@@ -337,6 +342,10 @@ class PageService implements IPageService {
       singleAuthority,
       recursiveAuthority,
     );
+  }
+
+  isDisabledUserPage(path: string): boolean {
+    return isDisabledUserPagePath(path);
   }
 
   canDeleteUserHomepageByConfig(): boolean {
@@ -582,9 +591,6 @@ class PageService implements IPageService {
       user,
       targetModel: 'Page',
       target: page,
-      snapshot: {
-        username: user.username,
-      },
     };
 
     const activity =
@@ -845,13 +851,7 @@ class PageService implements IPageService {
   }
 
   getExcludedPathsBySystem(): string[] {
-    const excludedPaths: string[] = [];
-
-    if (configManager.getConfig('security:disableUserPages')) {
-      excludedPaths.push('/user');
-    }
-
-    return excludedPaths;
+    return areUserPagesDisabled() ? [USER_PAGES_ROOT] : [];
   }
 
   async renameSubOperation(
@@ -1571,9 +1571,6 @@ class PageService implements IPageService {
       user,
       target: page,
       targetModel: 'Page',
-      snapshot: {
-        username: user.username,
-      },
     };
 
     const activity =
@@ -1983,9 +1980,6 @@ class PageService implements IPageService {
       user,
       target: page,
       targetModel: 'Page',
-      snapshot: {
-        username: user.username,
-      },
     };
 
     const activity =
@@ -2147,9 +2141,6 @@ class PageService implements IPageService {
       action: SupportedAction.ACTION_PAGE_RECURSIVELY_DELETE_COMPLETELY,
       user,
       targetModel: 'Page',
-      snapshot: {
-        username: user.username,
-      },
     };
 
     const activity =
@@ -2359,8 +2350,7 @@ class PageService implements IPageService {
     const { activityId } = beginActivity({
       ip: activityParameters?.ip,
       endpoint: activityParameters?.endpoint,
-      userId: user._id?.toString(),
-      username: user.username,
+      user,
       createdAt: new Date(),
     });
 
@@ -2670,6 +2660,8 @@ class PageService implements IPageService {
 
     // add grant conditions
     await Page.addConditionToFilteringByViewerToEdit(builder, user);
+    // Only '/' has user pages below it (see the spec's design.md, Out of Boundary).
+    builder.addConditionToExcludeDisabledUserPages();
 
     const grant = parentPage.grant;
 
@@ -3062,7 +3054,9 @@ class PageService implements IPageService {
     }
 
     if (pages.length === 0) {
-      const isForbidden = (await Page.count({ path, isEmpty: false })) > 0;
+      const isForbidden =
+        isDisabledUserPagePath(path) ||
+        (await Page.count({ path, isEmpty: false })) > 0;
       if (isForbidden) {
         throw new V5ConversionError(
           'It is not allowed to convert this page.',
