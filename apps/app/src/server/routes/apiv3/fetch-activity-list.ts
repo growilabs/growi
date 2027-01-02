@@ -11,6 +11,7 @@
  * Crowi/DB (coding-style: executors take their work-set as input).
  */
 
+import { ErrorV3 } from '@growi/core/dist/models';
 import { serializeUserSecurely } from '@growi/core/dist/models/serializers';
 import { isValid } from 'date-fns/isValid';
 import { parseISO } from 'date-fns/parseISO';
@@ -20,6 +21,36 @@ import { prisma } from '~/utils/prisma';
 
 import { buildActivityListWhere } from './build-activity-list-where';
 
+const ENDS_WITH_TIME_ZONE = /T.+(?:Z|[+-]\d{2}:\d{2})$/;
+
+/**
+ * A value without a time or a time zone is rejected, because it would be read in
+ * the time zone of the server. `parseISO` checks the calendar, which `Date` does
+ * not: it turns February 30 into March 2.
+ */
+function parseInstant(
+  name: 'dateFrom' | 'dateTo',
+  value: unknown,
+): Date | undefined {
+  if (value == null) {
+    return undefined;
+  }
+  if (
+    typeof value === 'string' &&
+    ENDS_WITH_TIME_ZONE.test(value) &&
+    isValid(parseISO(value))
+  ) {
+    const date = new Date(value);
+    if (isValid(date)) {
+      return date;
+    }
+  }
+  throw new ErrorV3(
+    `searchFilter.${name} must be an ISO 8601 date-time with a time zone`,
+    'invalid_date_filter',
+  );
+}
+
 /**
  * Convert a parsed search filter into a Prisma `where` object.
  *
@@ -28,6 +59,8 @@ import { buildActivityListWhere } from './build-activity-list-where';
  * is preserved for buildActivityListWhere (req 2.2):
  *  - `actions` absent (undefined)        → searchableActions undefined → clause omitted → all results
  *  - `actions` present but all invalid   → searchableActions []        → in:[]          → zero results
+ *
+ * Throws when `dateFrom` / `dateTo` is malformed, or comes together with `dates`.
  */
 export function resolveActivityListWhere(
   availableActions: readonly string[],
@@ -43,11 +76,26 @@ export function resolveActivityListWhere(
   const startDate = parseISO(parsedSearchFilter?.dates?.startDate || '');
   const endDate = parseISO(parsedSearchFilter?.dates?.endDate || '');
 
+  const dateFrom = parseInstant('dateFrom', parsedSearchFilter.dateFrom);
+  const dateTo = parseInstant('dateTo', parsedSearchFilter.dateTo);
+
+  const hasDates =
+    !!parsedSearchFilter.dates?.startDate ||
+    !!parsedSearchFilter.dates?.endDate;
+  if (hasDates && (dateFrom != null || dateTo != null)) {
+    throw new ErrorV3(
+      'searchFilter.dates cannot be combined with searchFilter.dateFrom or searchFilter.dateTo',
+      'invalid_date_filter',
+    );
+  }
+
   return buildActivityListWhere({
     usernames: parsedSearchFilter.usernames,
     actions: searchableActions,
     startDate: isValid(startDate) ? startDate : undefined,
     endDate: isValid(endDate) ? endDate : undefined,
+    dateFrom,
+    dateTo,
   });
 }
 

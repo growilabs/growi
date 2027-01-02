@@ -29,6 +29,10 @@ export type ActivityListFilterInput = {
   startDate: Date | undefined;
   /** Valid end Date (undefined → start-only branch when startDate present) */
   endDate: Date | undefined;
+  /** Start of the period, inclusive. Not combined with startDate / endDate. */
+  dateFrom?: Date;
+  /** End of the period, inclusive. Not combined with startDate / endDate. */
+  dateTo?: Date;
 };
 
 /**
@@ -42,13 +46,15 @@ export type ActivityListFilterInput = {
  * - startDate only valid          → gte:start, lt:addMinutes(start, 1439)
  * - Neither valid                 → no createdAt clause
  *
+ * dateFrom / dateTo are used as they are (gte / lte), like the audit log export.
+ *
  * Username filter uses Prisma composite-type filter syntax (design R1 option a):
  *   snapshot: { is: { username: { in: [...] } } }
  */
 export function buildActivityListWhere(
   input: ActivityListFilterInput,
 ): ActivityListWhereInput {
-  const { usernames, actions, startDate, endDate } = input;
+  const { usernames, actions, startDate, endDate, dateFrom, dateTo } = input;
   const where: ActivityListWhereInput = {};
 
   // username → snapshot composite type filter
@@ -89,6 +95,8 @@ export function buildActivityListWhere(
       // + 23 hours 59 minutes
       lt: addMinutes(startDate, 1439),
     };
+  } else if (dateFrom != null || dateTo != null) {
+    where.createdAt = { gte: dateFrom, lte: dateTo };
   }
 
   return where;
